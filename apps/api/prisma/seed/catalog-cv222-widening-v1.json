@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "revision": "cv2-22-widening-1",
+  "note": "CV2-22 M3 (20261110120200_catalog_cv222_widening, W0b): append-anchor widening of two existing leaf rules (spec 2.4, 4.1). The UPDATE appends the anchor only while the rule still equals the frozen pre state (allowed set and default); an admin-changed rule is kept with a NOTICE. Importer pins keep both mounts surface. Never edit after release; add a v2 file instead.",
+  "rows": [
+    {
+      "slug": "bilgisayar-yazici",
+      "pre": {
+        "allowed": ["SURFACE"],
+        "default": "SURFACE"
+      },
+      "append": "FLOOR"
+    },
+    {
+      "slug": "lavabo",
+      "pre": {
+        "allowed": ["SURFACE"],
+        "default": "SURFACE"
+      },
+      "append": "WALL"
+    }
+  ]
+}

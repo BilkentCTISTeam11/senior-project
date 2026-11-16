@@ -1,4 +1,4 @@
-import { SurfaceSpecDto, OpeningSpecDto } from './surface-spec.dto';
+import { CurtainSpecDto, SurfaceSpecDto, OpeningSpecDto } from './surface-spec.dto';
 import { ParamSpecResponse } from './param-spec.dto';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { ConfigModuleTypeSchema } from '@keyif/scene-schema';
@@ -152,6 +152,25 @@ export class BatchVariantResponse {
   @ApiProperty({ type: Boolean }) available!: boolean;
 }
 
+export class AssetDrapeResponse {
+  @ApiProperty({ type: Number }) version!: number;
+  @ApiProperty({ type: Number, description: 'Metres the skirt reaches beyond the support footprint on each side.' }) side!: number;
+  @ApiProperty({ type: Number, description: 'Metres the skirt reaches beyond the support footprint at the foot.' }) foot!: number;
+  @ApiProperty({ type: Number, description: 'Metres the longest hem hangs below the rest plane; the engine rests the model this far below the seat plane.' }) down!: number;
+  @ApiProperty({ type: Number, description: 'Reference mattress width (m) the model is built for.' }) refW!: number;
+  @ApiProperty({ type: Number, description: 'Reference mattress length (m) the model is built for.' }) refL!: number;
+}
+
+export class AssetFoldResponse {
+  @ApiProperty({ type: String }) glbUrl!: string;
+  @ApiProperty({ type: String }) mobileGlbUrl!: string;
+  @ApiProperty({ type: Number }) boundsWidth!: number;
+  @ApiProperty({ type: Number }) boundsDepth!: number;
+  @ApiProperty({ type: Number }) boundsHeight!: number;
+  @ApiProperty({ type: Number }) triangleCount!: number;
+  @ApiProperty({ type: Number }) fileSize!: number;
+}
+
 export class BatchAssetResponse {
   @ApiProperty({ type: String }) id!: string;
   @ApiProperty({ type: Number }) version!: number;
@@ -164,6 +183,8 @@ export class BatchAssetResponse {
   @ApiProperty({ type: Number, nullable: true }) boundsHeight!: number | null;
   @ApiProperty({ type: Number, nullable: true, description: 'Raw moderated recess depth (m): null inherits the category fallback, 0 is ordinary. For a CIRCLE ceiling spot it is the model height minus the visible flange thickness (CV2-04g).' }) recessDepth!: number | null;
   @ApiProperty({ type: String, nullable: true, description: 'Authored flange shape: RECTANGLE (surface sinks, worktops) or CIRCLE (recessed ceiling spots, CV2-04g). For CIRCLE the depth is the model height minus the visible flange thickness (the distance from the model top down to the flange top face, which lies in the ceiling plane), not the SURFACE "base to rim underside" meaning.' }) recessShape!: string | null;
+  @ApiProperty({ type: AssetDrapeResponse, nullable: true, required: false, description: 'CV2-24: per-asset drape of a duvet or bedspread (null or absent = flat).' }) drape?: AssetDrapeResponse | null;
+  @ApiProperty({ type: AssetFoldResponse, nullable: true, required: false, description: 'CV2-24: the folded model of a draped duvet or bedspread (null or absent = none).' }) fold?: AssetFoldResponse | null;
 }
 
 export class AssetVersionResponse {
@@ -184,6 +205,7 @@ export class ProductBatchResponse {
   @ApiProperty({ enum: ProductKind }) kind!: ProductKind;
   @ApiProperty({ type: SurfaceSpecResponse, nullable: true }) surface!: SurfaceSpecResponse | null;
   @ApiProperty({ type: OpeningSpecResponse, nullable: true }) opening!: OpeningSpecResponse | null;
+  @ApiProperty({ type: CurtainSpecDto, nullable: true, description: 'CV2-21: the curtain type; non-null only while the leaf category is perde and a type is set (null = unknown, the editor falls back to the name).' }) curtain!: CurtainSpecDto | null;
   @ApiProperty({ type: ParamSpecResponse, nullable: true, description: 'CV2-16e0b: stretch spec of a resizable OBJECT (null for an ordinary product).' }) paramSpec!: ParamSpecResponse | null;
   @ApiProperty({ type: String }) id!: string;
   @ApiProperty({ type: String }) slug!: string;
@@ -285,6 +307,7 @@ export class ProductDetailResponse {
   @ApiProperty({ type: String, description: 'CV2-18: leaf category slug (same field as the editor batch), so a detail payload can be priced like one.' }) categorySlug!: string;
   @ApiProperty({ type: SurfaceSpecResponse, nullable: true }) surface!: SurfaceSpecResponse | null;
   @ApiProperty({ type: OpeningSpecResponse, nullable: true }) opening!: OpeningSpecResponse | null;
+  @ApiProperty({ type: CurtainSpecDto, nullable: true, description: 'CV2-21: the curtain type; non-null only while the leaf category is perde and a type is set (null = unknown, the editor falls back to the name).' }) curtain!: CurtainSpecDto | null;
   @ApiProperty({ type: ParamSpecResponse, nullable: true, description: 'CV2-16e0b: stretch spec of a resizable OBJECT (null for an ordinary product).' }) paramSpec!: ParamSpecResponse | null;
   @ApiProperty({ type: String }) id!: string;
   @ApiProperty({ type: String }) slug!: string;

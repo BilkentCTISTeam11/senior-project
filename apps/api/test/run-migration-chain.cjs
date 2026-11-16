@@ -32,6 +32,14 @@
  *     other seeding migrations would otherwise leave fresh and upgraded databases with different rules. It also proves that the
  *     alignment migration 20261029100000_capture_rules_align_v2 moves only rows that still hold the exact M8-20 values.
  *
+ *     CV2-24 4c: the drape/fold columns and CHECKs of 20261114120000 (s3AssetDrape).
+ *  S7 P3-0 homes backfill: migrations before 20261111090000_homes, then rooms/designs/a template/an orphan, then the homes
+ *     migration; checks the one-room homes (ids reuse rooms.id), design home_id, skipped template/orphan and the user
+ *     cascade. S7b: an unlinkable design (owned template room) must make the DO $$ assertion abort the whole migration.
+ *  S8 P3-2a home capture: migrations before 20261111090100_home_capture, then a home with two spaces and a USER-era
+ *     connection, then the migration; old rows become source USER, capture_managed false, capture_key NULL, anchors 0;
+ *     the plain unique index allows many NULL keys, refuses a duplicate key and a non-UUID key; `migrate status` clean.
+ *
  * S2 and S5 are skipped (and say so) when no base ref can be resolved, e.g. the first push of a branch.
  */
 const { execFileSync, spawnSync } = require('node:child_process');
@@ -132,8 +140,60 @@ function resolveBase() {
   try { return git(['rev-parse', '--verify', '--quiet', `${wanted}^{commit}`]).trim(); } catch { return null; }
 }
 
+/** The enum labels of RoomType in storage order (appended values sort last; CV2-22 M1 adds five after RETAIL). */
+async function roomTypeLabels(client) {
+  const { rows } = await client.query(`SELECT e.enumlabel AS label FROM pg_enum e JOIN pg_type t ON t.oid = e.enumtypid WHERE t.typname = 'RoomType' ORDER BY e.enumsortorder`);
+  return rows.map((r) => r.label);
+}
+/** The labels `schema.prisma` declares for RoomType, in order (S4 compares the migrated enum with it too; this names the order). */
+function schemaRoomTypeLabels() {
+  const body = /enum RoomType \{([^}]*)\}/.exec(readFileSync(headSchema, 'utf8'));
+  if (!body) throw new Error('enum RoomType not found in schema.prisma');
+  return body[1].split('\n').map((l) => l.trim()).filter(Boolean);
+}
+
+
+/** CV2-22 M2/M3 (W0b): catalogue counts the S1 / S2 databases are compared by (base + delta, never absolute). */
+async function catalogueCounts(client) {
+  const one = async (text) => (await client.query(text)).rows[0].n;
+  return {
+    categories: await one(`SELECT count(*)::int AS n FROM categories WHERE id NOT LIKE 'chain-%'`),
+    rules: await one(`SELECT count(*)::int AS n FROM category_placement_rules r JOIN categories c ON c.id = r.category_id WHERE c.id NOT LIKE 'chain-%'`),
+    roots: await one(`SELECT count(*)::int AS n FROM categories WHERE parent_id IS NULL AND id NOT LIKE 'chain-%'`),
+    dekorasyonChildren: await one(`SELECT count(*)::int AS n FROM categories WHERE parent_id = (SELECT id FROM categories WHERE slug = 'dekorasyon')`),
+  };
+}
+/** The frozen CV2-22 shape on one database: 28 categories under their parents at the frozen depth, 20 rules, the widened pair, depth <= 2, no empty group. */
+async function assertCv222Shape(client, where) {
+  const frozen = JSON.parse(readFileSync(join(apiRoot, 'prisma/seed/catalog-cv222-tree-v1.json'), 'utf8')).categories;
+  const widening = JSON.parse(readFileSync(join(apiRoot, 'prisma/seed/catalog-cv222-widening-v1.json'), 'utf8')).rows;
+  const { rows } = await client.query(`SELECT c.slug, p.slug AS parent, c.depth FROM categories c LEFT JOIN categories p ON p.id = c.parent_id WHERE c.slug = ANY($1::text[])`, [frozen.map((c) => c.slug)]);
+  const parentOf = new Map(frozen.map((c) => [c.slug, c.parentSlug]));
+  const depthOf = (slug) => { const p = parentOf.get(slug); return p === null ? 0 : parentOf.has(p) ? depthOf(p) + 1 : 1; };
+  for (const c of frozen) {
+    const row = rows.find((r) => r.slug === c.slug);
+    if (!row) throw new Error(`${where}: frozen category ${c.slug} missing`);
+    if (row.parent !== c.parentSlug || row.depth !== depthOf(c.slug)) throw new Error(`${where}: ${c.slug} under ${row.parent} at depth ${row.depth}`);
+  }
+  const rules = (await client.query(`SELECT count(*)::int AS n FROM category_placement_rules r JOIN categories c ON c.id = r.category_id WHERE c.slug = ANY($1::text[])`, [frozen.filter((c) => c.leaf).map((c) => c.slug)])).rows[0].n;
+  if (rules !== 20) throw new Error(`${where}: ${rules} of 20 CV2-22 rules`);
+  const ruled = (await client.query(`SELECT c.slug FROM categories c JOIN category_placement_rules r ON r.category_id = c.id WHERE c.slug = ANY($1::text[])`, [frozen.filter((c) => !c.leaf).map((c) => c.slug)])).rows;
+  if (ruled.length) throw new Error(`${where}: a root or group has a placement rule: ${ruled.map((r) => r.slug).join(', ')}`);
+  const groups = frozen.filter((c) => !c.leaf).map((c) => c.slug);
+  const empty = (await client.query(`SELECT c.slug FROM categories c WHERE c.slug = ANY($1::text[]) AND NOT EXISTS (SELECT 1 FROM categories ch WHERE ch.parent_id = c.id)`, [groups])).rows;
+  if (empty.length) throw new Error(`${where}: group or root without children: ${empty.map((r) => r.slug).join(', ')}`);
+  const deep = (await client.query('SELECT count(*)::int AS n FROM categories WHERE depth > 2')).rows[0].n;
+  if (deep) throw new Error(`${where}: ${deep} categories deeper than 2`);
+  for (const w of widening) {
+    const r = (await client.query(`SELECT r.default_anchor::text AS d, r.allowed_anchors::text[] AS a FROM category_placement_rules r JOIN categories c ON c.id = r.category_id WHERE c.slug = $1`, [w.slug])).rows[0];
+    if (!r || r.d !== w.pre.default || JSON.stringify(r.a) !== JSON.stringify([...w.pre.allowed, w.append])) throw new Error(`${where}: widened rule of ${w.slug} is ${JSON.stringify(r)}`);
+  }
+  return frozen.length;
+}
+
 // ───────────────────────────────────────── S1
 async function s1() {
+  let shape;
   const name = await createScratch();
   deploy(name, headMigrations);
   const client = await connect(name);
@@ -141,9 +201,14 @@ async function s1() {
     const { rows } = await client.query('SELECT count(*)::int AS n FROM _prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL');
     const dirs = directoriesOf(headMigrations);
     if (rows[0].n !== dirs.length) throw new Error(`${rows[0].n} migrations applied, ${dirs.length} directories`);
+    // CV2-22 M1: RoomType holds the schema labels in order (13 base labels, then the five appended after RETAIL).
+    const labels = await roomTypeLabels(client);
+    if (JSON.stringify(labels) !== JSON.stringify(schemaRoomTypeLabels())) throw new Error(`RoomType labels differ from schema.prisma: ${labels.join(',')}`);
+    // CV2-22 M2/M3 (W0b): the 28 frozen categories, their 20 rules and the two widened rules exist on a fresh chain.
+    shape = await assertCv222Shape(client, 'S1');
   } finally { await client.end(); }
   assertStatusClean(name, headMigrations);
-  record('S1 empty -> head (migrate deploy)', 'ok', `${directoriesOf(headMigrations).length} migrations`);
+  record('S1 empty -> head (migrate deploy)', 'ok', `${directoriesOf(headMigrations).length} migrations, RoomType ${schemaRoomTypeLabels().length} labels in schema order, ${shape} CV2-22 categories`);
   return name;
 }
 
@@ -172,9 +237,13 @@ async function s2(base) {
   deploy(name, baseMigrations);
   const client = await connect(name);
   let before;
+  let baseRoomTypes;
+  let baseCounts;
   const baseCols = {};
   try {
+    baseRoomTypes = await roomTypeLabels(client);
     await client.query(readFileSync(join(__dirname, 'fixtures/chain-base.sql'), 'utf8'));
+    baseCounts = await catalogueCounts(client);
     before = {};
     for (const [table, key] of FINGERPRINT_TABLES) {
       const cols = await columnsOf(client, table);
@@ -192,11 +261,22 @@ async function s2(base) {
     const kinds = (await after.query(`SELECT id, kind::text AS kind FROM products WHERE id LIKE 'chain-%' ORDER BY id`)).rows;
     if (!kinds.find((r) => r.id === 'chain-obj' && r.kind === 'OBJECT')) throw new Error('chain-obj lost its kind');
     if (baseCols.product_surface_specs && !kinds.find((r) => r.id === 'chain-surf' && r.kind === 'SURFACE')) throw new Error('chain-surf lost its kind');
+    // The base labels keep their order and position; head only appends (CV2-22 M1: 13 -> 18).
+    const headRoomTypes = await roomTypeLabels(after);
+    if (JSON.stringify(headRoomTypes.slice(0, baseRoomTypes.length)) !== JSON.stringify(baseRoomTypes)) throw new Error(`RoomType base labels moved: ${baseRoomTypes.join(',')} -> ${headRoomTypes.join(',')}`);
+    if (JSON.stringify(headRoomTypes) !== JSON.stringify(schemaRoomTypeLabels())) throw new Error(`RoomType labels differ from schema.prisma after the head deploy: ${headRoomTypes.join(',')}`);
+    // CV2-22 M2/M3 (W0b), base + delta: when the base does not carry them yet, +28 categories, +20 rules, +2 roots, +4 children under dekorasyon.
+    const baseHasCv222 = existsSync(join(baseMigrations, '20261110120100_catalog_cv222_tree'));
+    const headCounts = await catalogueCounts(after);
+    const delta = baseHasCv222 ? [0, 0, 0, 0] : [28, 20, 2, 4];
+    const gotDelta = [headCounts.categories - baseCounts.categories, headCounts.rules - baseCounts.rules, headCounts.roots - baseCounts.roots, headCounts.dekorasyonChildren - baseCounts.dekorasyonChildren];
+    if (JSON.stringify(gotDelta) !== JSON.stringify(delta)) throw new Error(`categories / rules / roots / dekorasyon children changed by ${gotDelta.join('/')} across the base -> head deploy, expected ${delta.join('/')}`);
+    await assertCv222Shape(after, 'S2');
     const history = (await after.query('SELECT count(*)::int AS n FROM _prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL')).rows[0].n;
     if (history !== directoriesOf(headMigrations).length) throw new Error(`${history} applied migrations after the head deploy`);
   } finally { await after.end(); }
   assertStatusClean(name, headMigrations);
-  record('S2 base -> head (live path)', 'ok', `base ${base.slice(0, 9)}, ${directoriesOf(baseMigrations).length} -> ${directoriesOf(headMigrations).length} migrations, fixtures unchanged`);
+  record('S2 base -> head (live path)', 'ok', `base ${base.slice(0, 9)}, ${directoriesOf(baseMigrations).length} -> ${directoriesOf(headMigrations).length} migrations, fixtures unchanged, RoomType ${baseRoomTypes.length} -> ${schemaRoomTypeLabels().length} labels`);
   return name;
 }
 
@@ -435,10 +515,102 @@ async function s3(name) {
       if (d2 !== d1) throw new Error('a no-op opening spec update bumped the content version');
       count += 2;
     }
+    count += await s3CurtainSpecs(client, refused, accepted);
     count += await s3ConfigTemplates(client, refused, accepted);
     count += await s3ModularSystems(client, refused, accepted);
+    count += await s3AssetDrape(client);
   } finally { await client.end(); }
   record('S3 row-level contract', 'ok', `${count} cases`);
+}
+
+/**
+ * CV2-24 step 4c: the drape and fold columns of 20261114120000_catalog_asset_drape. Boundary values are accepted; a partial drape set, a
+ * partial fold set, a fold without drape, NaN/Infinity, version 0, out-of-range numbers and `down >= bounds_height` are refused. Every accepted
+ * case resets the row inside its own transaction, so the cases do not depend on each other.
+ */
+async function s3AssetDrape(client) {
+  const has = (await client.query("SELECT 1 FROM information_schema.columns WHERE table_name = 'assets_3d' AND column_name = 'drape_version'")).rowCount;
+  if (!has) throw new Error('s3AssetDrape: assets_3d.drape_version is missing after the head migration');
+  let cases = 0;
+  const refused = async (...args) => { await expectRefused(client, ...args); cases++; };
+  const accepted = async (...args) => { await expectAccepted(client, ...args); cases++; };
+  const ID = "'chain-drape'";
+  await client.query(`INSERT INTO assets_3d (id, product_id, tier, source_format, bounds_height, updated_at) VALUES (${ID}, 'chain-obj', 'TIER1_TEAM', 'GLB', 0.5, now())`);
+  const DRAPE = (over = {}) => {
+    const v = { drape_version: 1, drape_side: 0.055, drape_foot: 0.055, drape_down: 0.26, drape_ref_w: 1.0, drape_ref_l: 2.0, ...over };
+    return Object.entries(v).map(([k, x]) => `${k} = ${x}`).join(', ');
+  };
+  const FOLD = (over = {}) => {
+    const v = { fold_glb_url: "'u'", fold_mobile_glb_url: "'m'", fold_bounds_width: 1.1, fold_bounds_depth: 0.6, fold_bounds_height: 0.2, fold_triangle_count: 100, fold_file_size: 1000, ...over };
+    return Object.entries(v).map(([k, x]) => `${k} = ${x}`).join(', ');
+  };
+  const RESET = `UPDATE assets_3d SET drape_version = NULL, drape_side = NULL, drape_foot = NULL, drape_down = NULL, drape_ref_w = NULL, drape_ref_l = NULL, fold_glb_url = NULL, fold_mobile_glb_url = NULL, fold_bounds_width = NULL, fold_bounds_depth = NULL, fold_bounds_height = NULL, fold_triangle_count = NULL, fold_file_size = NULL WHERE id = ${ID}`;
+  const set = (assignments) => `UPDATE assets_3d SET ${assignments} WHERE id = ${ID}`;
+  await accepted('a flat asset has no drape columns', [RESET]);
+  await accepted('drape at the lower bounds', [set(DRAPE({ drape_side: 0, drape_foot: 0, drape_down: 0.01, drape_ref_w: 0.5, drape_ref_l: 0.5 })), RESET]);
+  await accepted('drape at the upper bounds (down = 0.49 < bounds_height 0.5)', [set(DRAPE({ drape_side: 0.35, drape_foot: 0.35, drape_down: 0.49, drape_ref_w: 2.5, drape_ref_l: 2.5 })), RESET]);
+  await accepted('drape and fold together', [set(`${DRAPE()}, ${FOLD()}`), RESET]);
+  await accepted('fold at the upper bounds', [set(`${DRAPE()}, ${FOLD({ fold_bounds_width: 2.5, fold_bounds_depth: 2.5, fold_bounds_height: 2.5 })}`), RESET]);
+  await refused('partial drape set', [set('drape_version = 1, drape_side = 0.05')], 'assets_3d_drape_all_or_none_check');
+  await refused('drape version only', [set('drape_version = 1')], 'assets_3d_drape_all_or_none_check');
+  await refused('drape without a version', [set(DRAPE({ drape_version: 'NULL' }))], 'assets_3d_drape_all_or_none_check');
+  await refused('drape version 0', [set(DRAPE({ drape_version: 0 }))], 'assets_3d_drape_range_check');
+  await refused('negative side', [set(DRAPE({ drape_side: -0.01 }))], 'assets_3d_drape_range_check');
+  await refused('side above 0.35', [set(DRAPE({ drape_side: 0.36 }))], 'assets_3d_drape_range_check');
+  await refused('foot above 0.35', [set(DRAPE({ drape_foot: 0.36 }))], 'assets_3d_drape_range_check');
+  await refused('down = 0', [set(DRAPE({ drape_down: 0 }))], 'assets_3d_drape_range_check');
+  await refused('down above 0.6', [set(`${DRAPE({ drape_down: 0.61 })}, bounds_height = 1`)], 'assets_3d_drape_range_check');
+  await refused('ref width below 0.5', [set(DRAPE({ drape_ref_w: 0.49 }))], 'assets_3d_drape_range_check');
+  await refused('ref length above 2.5', [set(DRAPE({ drape_ref_l: 2.51 }))], 'assets_3d_drape_range_check');
+  for (const bad of ["'NaN'::float8", "'Infinity'::float8", "'-Infinity'::float8"]) {
+    await refused(`side ${bad}`, [set(DRAPE({ drape_side: bad }))], 'assets_3d_drape_range_check');
+    // NaN and +Infinity sort above every number in PostgreSQL, so `down < bounds_height` refuses them first; -Infinity reaches the range check.
+    await refused(`down ${bad}`, [set(`${DRAPE({ drape_down: bad })}, bounds_height = 1`)], bad === "'-Infinity'::float8" ? 'assets_3d_drape_range_check' : 'assets_3d_drape_down_height_check');
+  }
+  await refused('down equal to bounds_height', [set(DRAPE({ drape_down: 0.5 }))], 'assets_3d_drape_down_height_check');
+  await refused('down above bounds_height', [set(DRAPE({ drape_down: 0.6 }))], 'assets_3d_drape_down_height_check');
+  await refused('fold without drape', [set(FOLD())], 'assets_3d_fold_needs_drape_check');
+  await refused('partial fold set', [set(`${DRAPE()}, fold_glb_url = 'u'`)], 'assets_3d_fold_all_or_none_check');
+  await refused('fold without its mobile url', [set(`${DRAPE()}, ${FOLD({ fold_mobile_glb_url: 'NULL' })}`)], 'assets_3d_fold_all_or_none_check');
+  await refused('empty fold url', [set(`${DRAPE()}, ${FOLD({ fold_glb_url: "''" })}`)], 'assets_3d_fold_range_check');
+  await refused('fold width 0', [set(`${DRAPE()}, ${FOLD({ fold_bounds_width: 0 })}`)], 'assets_3d_fold_range_check');
+  await refused('fold depth above 2.5', [set(`${DRAPE()}, ${FOLD({ fold_bounds_depth: 2.6 })}`)], 'assets_3d_fold_range_check');
+  await refused('fold height NaN', [set(`${DRAPE()}, ${FOLD({ fold_bounds_height: "'NaN'::float8" })}`)], 'assets_3d_fold_range_check');
+  await refused('fold triangle count 0', [set(`${DRAPE()}, ${FOLD({ fold_triangle_count: 0 })}`)], 'assets_3d_fold_range_check');
+  await refused('fold file size 0', [set(`${DRAPE()}, ${FOLD({ fold_file_size: 0 })}`)], 'assets_3d_fold_range_check');
+  await accepted('cleanup drape asset', [`DELETE FROM assets_3d WHERE id = ${ID}`]);
+  return cases;
+}
+
+/**
+ * CV2-21 step 21a0 (spec 3.5, R6): `product_curtain_specs` of 20261110140000. A type outside the enum is refused; a SURFACE product's row
+ * is refused on insert and on a `product_id` update (shared `require_object_product_parent`); an insert and a changed-value update bump
+ * `content_version`, a same-value update does not; deleting the product cascades through the spec row without error.
+ */
+async function s3CurtainSpecs(client, refused, accepted) {
+  let count = 0;
+  const ver = async (id) => (await client.query('SELECT content_version AS v FROM products WHERE id = $1', [id])).rows[0].v;
+  await accepted('curtain product (OBJECT)', [PRODUCT('chain-curt', 'OBJECT'), PRODUCT('chain-curt2', 'OBJECT')]);
+  await refused('curtain type outside the enum', ["INSERT INTO product_curtain_specs (product_id, curtain_type) VALUES ('chain-curt', 'VELVET')"], 'invalid input value for enum');
+  await refused('curtain spec on a SURFACE', ["INSERT INTO product_curtain_specs (product_id, curtain_type) VALUES ('chain-surf', 'SHEER')"], 'product_curtain_spec_object_only');
+  const c0 = await ver('chain-curt');
+  await client.query("INSERT INTO product_curtain_specs (product_id, curtain_type) VALUES ('chain-curt', 'SHEER')");
+  const c1 = await ver('chain-curt');
+  if (c1 !== c0 + 1) throw new Error(`curtain spec insert bumped the content version by ${c1 - c0}, expected 1`);
+  await accepted('second curtain spec row', ["INSERT INTO product_curtain_specs (product_id, curtain_type) VALUES ('chain-curt2', 'DRAPE')"]);
+  await refused('curtain spec re-pointed to a SURFACE', ["UPDATE product_curtain_specs SET product_id = 'chain-surf' WHERE product_id = 'chain-curt'"], 'product_curtain_spec_object_only');
+  await client.query("UPDATE product_curtain_specs SET curtain_type = 'SHEER' WHERE product_id = 'chain-curt'");
+  const c2 = await ver('chain-curt');
+  if (c2 !== c1) throw new Error('a same-value curtain spec update bumped the content version');
+  await client.query("UPDATE product_curtain_specs SET curtain_type = 'BLACKOUT' WHERE product_id = 'chain-curt'");
+  const c3 = await ver('chain-curt');
+  if (c3 !== c1 + 1) throw new Error(`a changed curtain type bumped the content version by ${c3 - c1}, expected 1`);
+  await accepted('hard delete cascades the curtain spec', ["DELETE FROM products WHERE id = 'chain-curt'"]);
+  const left = (await client.query("SELECT count(*)::int AS n FROM product_curtain_specs WHERE product_id = 'chain-curt'")).rows[0].n;
+  if (left !== 0) throw new Error('the curtain spec row survived its product');
+  await accepted('cleanup curtain product 2', ["DELETE FROM products WHERE id = 'chain-curt2'"]);
+  count += 4; // the bump checks (insert, same-value, changed value) and the cascade count; refused/accepted count themselves
+  return count;
 }
 
 /**
@@ -735,6 +907,146 @@ async function s6(freshDb, upgradedDb) {
   record('S6 data parity (fresh vs upgraded)', 'ok', `${fresh.length} categories and rules identical`);
 }
 
+// ───────────────────────────────────────── S7
+// P3-0 homes backfill (20261111090000_homes, docs/tasks/mobile/P3-0-home-model.md §4.2-4.4). The migrations before it are
+// deployed, rooms / designs / a template / an orphan are inserted, then the homes migration runs. S7b proves the DO $$
+// assertion is fail-closed: a design on an owned template room (never in scope) must abort the whole migration.
+const HOMES_MIGRATION = '20261111090000_homes';
+function migrationsBefore(target) {
+  const dir = tempDir('chain-pre');
+  for (const name of directoriesOf(headMigrations)) {
+    if (name >= target) continue;
+    execFileSync('cp', ['-R', join(headMigrations, name), join(dir, name)]);
+  }
+  execFileSync('cp', [join(headMigrations, 'migration_lock.toml'), join(dir, 'migration_lock.toml')]);
+  return dir;
+}
+const ROOM_SQL = (id, userId, { template = false, deleted = false } = {}) =>
+  `INSERT INTO rooms (id, user_id, name, source, is_template, template_key, floor_polygon, ceiling_height, document, created_at, updated_at, deleted_at)
+   VALUES ('${id}', ${userId ? `'${userId}'` : 'NULL'}, '${id}', 'CONFIGURATOR_RECT', ${template}, ${template ? `'${id}'` : 'NULL'},
+           '[[0,0],[4,0],[4,3],[0,3]]'::jsonb, 2.7, '{}'::jsonb, '2026-01-02T03:04:05Z', '2026-02-03T04:05:06Z', ${deleted ? "'2026-03-04T05:06:07Z'" : 'NULL'})`;
+const DESIGN_SQL = (id, userId, roomId) =>
+  `INSERT INTO designs (id, user_id, room_id, name, scene, updated_at) VALUES ('${id}', '${userId}', '${roomId}', '${id}', '{}'::jsonb, now())`;
+const USER_SQL = (id) =>
+  `INSERT INTO users (id, email, password_hash, name, updated_at) VALUES ('${id}', '${id}@chain.local', 'x', '${id}', now())`;
+
+async function s7() {
+  if (!directoriesOf(headMigrations).includes(HOMES_MIGRATION)) { record('S7 homes backfill', 'skip', 'no homes migration'); return; }
+  const pre = migrationsBefore(HOMES_MIGRATION);
+  const name = await createScratch();
+  deploy(name, pre);
+  const client = await connect(name);
+  try {
+    for (const sql of [
+      USER_SQL('chain-hu1'), USER_SQL('chain-hu2'),
+      ROOM_SQL('chain-hr1', 'chain-hu1'), ROOM_SQL('chain-hr2', 'chain-hu1'),
+      ROOM_SQL('chain-hr3', 'chain-hu2', { deleted: true }),
+      ROOM_SQL('chain-htpl', null, { template: true }),
+      ROOM_SQL('chain-horphan', null),
+      DESIGN_SQL('chain-hd1', 'chain-hu1', 'chain-hr1'), DESIGN_SQL('chain-hd2', 'chain-hu1', 'chain-hr1'),
+      DESIGN_SQL('chain-hd3', 'chain-hu2', 'chain-hr3'), DESIGN_SQL('chain-hd4', 'chain-hu2', 'chain-horphan'),
+    ]) await client.query(sql);
+  } finally { await client.end(); }
+  deploy(name, headMigrations);
+  const after = await connect(name);
+  try {
+    const q = async (sql) => (await after.query(sql)).rows;
+    const homes = await q(`SELECT id, user_id, name, created_at, updated_at, deleted_at FROM homes ORDER BY id`);
+    const ids = homes.map((h) => h.id).join(',');
+    if (ids !== 'chain-hr1,chain-hr2,chain-hr3') throw new Error(`homes ${ids}, expected one per owned non-template room (ids reuse rooms.id)`);
+    if (homes.some((h) => h.name !== null) || homes[0].user_id !== 'chain-hu1' || homes[2].user_id !== 'chain-hu2') throw new Error(`home owners/names ${JSON.stringify(homes)}`);
+    // Timestamps are copied from the room (compared in SQL: the columns have no time zone).
+    const copied = (await q(`SELECT count(*)::int AS n FROM homes h JOIN rooms r ON r.id = h.id
+      WHERE h.created_at = r.created_at AND h.updated_at = r.updated_at AND h.deleted_at IS NOT DISTINCT FROM r.deleted_at`))[0].n;
+    if (copied !== 3) throw new Error(`${copied}/3 homes copy created_at/updated_at/deleted_at from their room`);
+    if (homes[0].deleted_at !== null || homes[2].deleted_at === null) throw new Error('deleted_at was not copied from the room');
+    const levels = await q(`SELECT id, home_id, name, sort_order, elevation FROM home_levels ORDER BY id`);
+    if (levels.length !== 3 || levels.some((l) => l.id !== l.home_id || l.name !== 'Zemin kat' || l.sort_order !== 0 || l.elevation !== 0))
+      throw new Error(`levels ${JSON.stringify(levels)}`);
+    const spaces = await q(`SELECT id, home_id, level_id, room_id, kind::text AS kind, room_type, x, z, rotation_y, elevation FROM home_spaces ORDER BY id`);
+    if (spaces.length !== 3 || spaces.some((s) => s.id !== s.room_id || s.home_id !== s.room_id || s.level_id !== s.room_id || s.kind !== 'ROOM' || s.room_type !== null || s.x !== 0 || s.z !== 0 || s.rotation_y !== 0 || s.elevation !== 0))
+      throw new Error(`spaces ${JSON.stringify(spaces)}`);
+    const designs = Object.fromEntries((await q(`SELECT id, home_id FROM designs WHERE id LIKE 'chain-hd%'`)).map((d) => [d.id, d.home_id]));
+    const want = { 'chain-hd1': 'chain-hr1', 'chain-hd2': 'chain-hr1', 'chain-hd3': 'chain-hr3', 'chain-hd4': null };
+    for (const [id, home] of Object.entries(want)) if (designs[id] !== home) throw new Error(`design ${id} has home_id ${designs[id]}, expected ${home}`);
+    const orphans = (await q(`SELECT count(*)::int AS n FROM rooms WHERE user_id IS NULL AND is_template = false`))[0].n;
+    // NoAction level FK: a user hard delete still cascades through homes, levels and spaces.
+    await after.query(`DELETE FROM users WHERE id = 'chain-hu1'`);
+    const left = (await q(`SELECT (SELECT count(*) FROM homes WHERE user_id = 'chain-hu1')::int + (SELECT count(*) FROM home_levels WHERE home_id IN ('chain-hr1','chain-hr2'))::int + (SELECT count(*) FROM home_spaces WHERE home_id IN ('chain-hr1','chain-hr2'))::int AS n`))[0].n;
+    if (left !== 0) throw new Error(`${left} home rows survived a user hard delete`);
+    record('S7 homes backfill', 'ok', `3 homes/levels/spaces, template and ${orphans} orphan room(s) skipped, design home_id set, user cascade clean`);
+  } finally { await after.end(); }
+
+  // S7b: fail-closed assertion.
+  const name2 = await createScratch();
+  deploy(name2, pre);
+  const c2 = await connect(name2);
+  try {
+    for (const sql of [USER_SQL('chain-hu3'), ROOM_SQL('chain-htpl2', 'chain-hu3', { template: true }), DESIGN_SQL('chain-hd5', 'chain-hu3', 'chain-htpl2')]) await c2.query(sql);
+  } finally { await c2.end(); }
+  const cfgDir = tempDir('chain-cfg');
+  const result = prisma(['migrate', 'deploy'], writeConfig(cfgDir, { migrations: headMigrations, database: name2 }));
+  if (result.status === 0) throw new Error('the homes migration accepted a design it could not link');
+  if (!/homes backfill: 1 design\(s\) of owned rooms have no home_id/.test(result.out)) throw new Error(`the homes migration failed for another reason:\n${result.out.slice(-1000)}`);
+  const c3 = await connect(name2);
+  try {
+    const exists = (await c3.query(`SELECT to_regclass('public.homes') AS r`)).rows[0].r;
+    if (exists) throw new Error('the aborted homes migration left its tables behind');
+  } finally { await c3.end(); }
+  record('S7b homes backfill assertion fail-closed', 'ok', 'unlinkable design aborted the migration, nothing applied');
+}
+
+// ───────────────────────────────────────── S8
+// P3-2a multi-room capture (20261111090100_home_capture, docs/tasks/mobile/P3-2-multi-room-capture.md §5.4).
+const HOME_CAPTURE_MIGRATION = '20261111090100_home_capture';
+async function s8() {
+  if (!directoriesOf(headMigrations).includes(HOME_CAPTURE_MIGRATION)) { record('S8 home capture columns', 'skip', 'no home capture migration'); return; }
+  const pre = migrationsBefore(HOME_CAPTURE_MIGRATION);
+  const name = await createScratch();
+  deploy(name, pre);
+  const client = await connect(name);
+  try {
+    for (const sql of [
+      USER_SQL('chain-cu1'),
+      ROOM_SQL('chain-cr1', 'chain-cu1'), ROOM_SQL('chain-cr2', 'chain-cu1'),
+      `INSERT INTO homes (id, user_id, updated_at) VALUES ('chain-ch1', 'chain-cu1', now())`,
+      `INSERT INTO home_levels (id, home_id, name, sort_order, elevation, updated_at) VALUES ('chain-cl1', 'chain-ch1', 'Zemin kat', 0, 0, now())`,
+      `INSERT INTO home_spaces (id, home_id, level_id, room_id, updated_at) VALUES ('chain-cs1', 'chain-ch1', 'chain-cl1', 'chain-cr1', now()), ('chain-cs2', 'chain-ch1', 'chain-cl1', 'chain-cr2', now())`,
+      `INSERT INTO home_connections (id, home_id, kind, space_a_id, space_b_id, opening_a_id, opening_b_id, updated_at) VALUES ('chain-cc1', 'chain-ch1', 'DOOR', 'chain-cs1', 'chain-cs2', 'o1', 'o2', now())`,
+    ]) await client.query(sql);
+  } finally { await client.end(); }
+  deploy(name, headMigrations);
+  assertStatusClean(name, headMigrations);
+  const after = await connect(name);
+  try {
+    const q = async (sql) => (await after.query(sql)).rows;
+    const conn = (await q(`SELECT source::text AS source FROM home_connections WHERE id = 'chain-cc1'`))[0];
+    if (conn.source !== 'USER') throw new Error(`existing connection has source ${conn.source}, expected USER`);
+    const level = (await q(`SELECT capture_managed FROM home_levels WHERE id = 'chain-cl1'`))[0];
+    if (level.capture_managed !== false) throw new Error('existing level became capture-managed');
+    const spaces = await q(`SELECT capture_key, capture_managed, capture_anchor_x, capture_anchor_z FROM home_spaces ORDER BY id`);
+    if (spaces.length !== 2 || spaces.some((r) => r.capture_key !== null || r.capture_managed !== false || r.capture_anchor_x !== 0 || r.capture_anchor_z !== 0))
+      throw new Error(`existing spaces ${JSON.stringify(spaces)}`);
+    const key = '6f9619ff-8b86-4d11-b42d-00c04fc964ff';
+    await after.query(`UPDATE home_spaces SET capture_key = '${key}' WHERE id = 'chain-cs1'`);
+    let refused = false;
+    try { await after.query(`UPDATE home_spaces SET capture_key = '${key}' WHERE id = 'chain-cs2'`); } catch (error) {
+      if (error.code !== '23505' || !/home_spaces_capture_key_key/.test(error.message)) throw error;
+      refused = true;
+    }
+    if (!refused) throw new Error('a duplicate capture_key was accepted');
+    let notUuid = false;
+    try { await after.query(`UPDATE home_spaces SET capture_key = 'not-a-uuid' WHERE id = 'chain-cs2'`); } catch (error) {
+      if (error.code !== '22P02') throw error;
+      notUuid = true;
+    }
+    if (!notUuid) throw new Error('a non-UUID capture_key was accepted');
+    const enumValues = (await q(`SELECT string_agg(e.enumlabel, ',' ORDER BY e.enumsortorder) AS v FROM pg_enum e JOIN pg_type t ON t.oid = e.enumtypid WHERE t.typname = 'ConnectionSource'`))[0].v;
+    if (enumValues !== 'USER,CAPTURE') throw new Error(`ConnectionSource is ${enumValues}`);
+    record('S8 home capture columns', 'ok', 'old rows USER / not capture-managed / NULL key, NULLs coexist, duplicate and non-UUID keys refused, status clean');
+  } finally { await after.end(); }
+}
+
 (async () => {
   const base = resolveBase();
   let failed = false;
@@ -753,6 +1065,8 @@ async function s6(freshDb, upgradedDb) {
   if (s1Db && s2Db) await run('S6 data parity (fresh vs upgraded)', () => s6(s1Db, s2Db));
   if (base) await run('S2b fail-closed on a violating base row', () => s2b(base));
   await run('S4 drift (migrations vs schema.prisma)', s4);
+  await run('S7 homes backfill', s7);
+  await run('S8 home capture columns', s8);
   if (base) await run('S5 base migrations immutable', () => s5(base));
   else record('S5 base migrations immutable', 'skip', 'no base ref (set CHAIN_BASE_REF)');
   for (const name of created.reverse()) await dropScratch(name).catch((error) => console.error(`could not drop ${name}: ${error.message}`));

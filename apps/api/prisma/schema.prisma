@@ -25,49 +25,64 @@ enum Role {
 }
 
 model User {
-  id             String   @id @default(uuid(7))
-  email          String   @unique
-  passwordHash   String   @map("password_hash")
-  role           Role     @default(END_USER)
-  name           String
-  emailVerified  Boolean  @default(false) @map("email_verified")
-  onboardingSeen Boolean  @default(false) @map("onboarding_seen") // FR-ACC-10
-  onboardingSeenMobile Boolean @default(false) @map("onboarding_seen_mobile")
-  locale         String   @default("tr")
+  id                   String        @id @default(uuid(7))
+  email                String        @unique
+  passwordHash         String        @map("password_hash")
+  role                 Role          @default(END_USER)
+  name                 String
+  emailVerified        Boolean       @default(false) @map("email_verified")
+  onboardingSeen       Boolean       @default(false) @map("onboarding_seen") // FR-ACC-10
+  onboardingSeenMobile Boolean       @default(false) @map("onboarding_seen_mobile")
+  locale               String        @default("tr")
   /// A24 (?F): SUSPENDED blocks sign-in, refresh and every request until `suspendedUntil` (null = until lifted).
-  status         UserStatus @default(ACTIVE)
-  suspendedUntil DateTime? @map("suspended_until")
-  statusReason   String?   @map("status_reason")
-  statusChangedAt DateTime? @map("status_changed_at")
-  createdAt      DateTime @default(now()) @map("created_at")
-  updatedAt      DateTime @updatedAt @map("updated_at")
-  deletedAt      DateTime? @map("deleted_at")
+  status               UserStatus    @default(ACTIVE)
+  suspendedUntil       DateTime?     @map("suspended_until")
+  statusReason         String?       @map("status_reason")
+  statusChangedAt      DateTime?     @map("status_changed_at")
+  /// M9-1a: per-account feature flags, set by a SUPER_ADMIN (`PUT /admin/users/:id/features`) and returned by `/me`.
+  features             UserFeature[] @default([])
+  createdAt            DateTime      @default(now()) @map("created_at")
+  updatedAt            DateTime      @updatedAt @map("updated_at")
+  deletedAt            DateTime?     @map("deleted_at")
 
-  designShares DesignShare[]
-  createdCopyInvites DesignCopyInvite[] @relation("CopyInviteCreator")
-  usedCopyInvites DesignCopyInvite[] @relation("CopyInviteUser")
-  vendorProfile VendorProfile?
-  subscriptions UserSubscription[]
-  aiCalls       AiCall[]
+  designShares       DesignShare[]
+  createdCopyInvites DesignCopyInvite[]  @relation("CopyInviteCreator")
+  usedCopyInvites    DesignCopyInvite[]  @relation("CopyInviteUser")
+  vendorProfile      VendorProfile?
+  subscriptions      UserSubscription[]
+  aiCalls            AiCall[]
   aiProposalReceipts AiProposalReceipt[]
-  consents      UserConsent[]
-  tokens        UserToken[]
-  refreshTokens RefreshToken[]
-  rooms         Room[]
-  designs       Design[]
-  inquiries     InquiryThread[]
-  messages      Message[]
-  interactions  InteractionEvent[]
-  favorites     Favorite[]
-  productReviews ProductReview[]
-  storeReviews  StoreReview[]
-  productQuestions ProductQuestion[]
-  vendorDecisions VendorProfile[] @relation("VendorDecidedBy")
-  vendorMembership VendorMember?
-  adminMember   AdminMember?
-  messageReports MessageReport[] @relation("MessageReportReporter")
+  consents           UserConsent[]
+  accountDeletion    AccountDeletion?
+  tokens             UserToken[]
+  refreshTokens      RefreshToken[]
+  rooms              Room[]
+  homes              Home[]
+  /// P3-8a: the user's buildings (hard-deleted with the account's content, see AccountDeletionService).
+  buildings          Building[]
+  roomObjectCrops    RoomObjectCrop[]
+  roomMatchRuns      RoomMatchRun[]
+  roomMatchDesignStates RoomMatchDesignState[]
+  matchCalibrationLabels RoomMatchCalibrationLabel[] @relation("CalibrationSource")
+  matchCalibrationLabelled RoomMatchCalibrationLabel[] @relation("CalibrationLabeller")
+  matchThresholdConfigsCreated RoomMatchThresholdConfig[] @relation("ThresholdCreator")
+  matchThresholdConfigsApproved RoomMatchThresholdConfig[] @relation("ThresholdApprover")
+  designs            Design[]
+  inquiries          InquiryThread[]
+  messages           Message[]
+  interactions       InteractionEvent[]
+  favorites          Favorite[]
+  productReviews     ProductReview[]
+  storeReviews       StoreReview[]
+  productQuestions   ProductQuestion[]
+  vendorDecisions    VendorProfile[]     @relation("VendorDecidedBy")
+  vendorMembership   VendorMember?
+  adminMember        AdminMember?
+  messageReports     MessageReport[]     @relation("MessageReportReporter")
 
   catalogImportVendor CatalogImportVendor?
+  /// OC-05: capture evidence sets this user uploaded (and consented to).
+  captureEvidence CaptureEvidence[]
 
   @@map("users")
 }
@@ -75,6 +90,11 @@ model User {
 enum UserStatus {
   ACTIVE
   SUSPENDED
+}
+
+/// M9-1a: features turned on per account while they are tested with the team (ROOM_DETECTOR: the on-device detector).
+enum UserFeature {
+  ROOM_DETECTOR
 }
 
 /// A14: what an admin may do. Areas per role live in code (src/admin/admin-access.ts); ANALYST only reads.
@@ -165,6 +185,16 @@ enum ConsentType {
   CAPTURE
   CAMERA
   MARKETING
+  /// OC-05: a vendor's photos kept beside a scan (capture evidence).
+  OBJECT_CAPTURE
+  /// M9-3b: on-device object detection (T2).
+  DETECTOR
+  /// M9-3b: object crops/photos stored on the server (T3); requires DETECTOR.
+  OBJECT_PHOTOS
+  /// M9-3b: 3D model generation with the photos sent to fal.ai (T3b); requires OBJECT_PHOTOS.
+  OBJECT_PHOTOS_GEN
+  /// M9-3b: use of scans and photos to train Renoda's own models (T8); optional and independent of the others.
+  TRAINING
 }
 
 model UserConsent {
@@ -174,11 +204,57 @@ model UserConsent {
   grantedAt   DateTime    @default(now()) @map("granted_at")
   withdrawnAt DateTime?   @map("withdrawn_at")
   textVersion Int?        @map("text_version")
+  /// M9-3b: sha256 (hex) of the exact text the person saw, locale of that text and the client that sent the grant.
+  textSha256  String?     @map("text_sha256")
+  locale      String?
+  client      String?
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, type])
   @@map("user_consents")
+}
+
+/// M9-3D (§8): one row per account-deletion request. The steps of the flow are marked here so a failed request can be repeated
+/// and finishes where it stopped. `anonymisedAt` set means the account is a soft-deleted shell; the daily job hard-deletes the user
+/// (and this row, by cascade) once `hardDeleteAt` has passed and the object data is gone.
+model AccountDeletion {
+  userId            String    @id @map("user_id")
+  requestedAt       DateTime  @default(now()) @map("requested_at")
+  hardDeleteAt      DateTime  @map("hard_delete_at")
+  sessionsRevokedAt DateTime? @map("sessions_revoked_at")
+  dataPurgedAt      DateTime? @map("data_purged_at")
+  contentRemovedAt  DateTime? @map("content_removed_at")
+  /// The farewell e-mail was claimed (sent best effort) before the address was anonymised.
+  notifiedAt        DateTime? @map("notified_at")
+  /// Set in the same transaction as the anonymisation and the `account_deleted` evidence row.
+  anonymisedAt      DateTime? @map("anonymised_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([hardDeleteAt])
+  @@index([anonymisedAt, requestedAt])
+  @@map("account_deletions")
+}
+
+/// M9-3D (§8.3): append-only proof of consent events that outlives the account. No foreign key to users and no personal data:
+/// `user_hash` is an HMAC-SHA256 of the user id with a server secret. Events: grant, withdraw, purge_request, purge_done,
+/// purge_pending, account_deleted, training_purge_request/done/pending (CHECK in migration 20261110120000). UPDATE and TRUNCATE
+/// are refused by a trigger, DELETE only for rows older than the retention period. `key_id` names the HMAC key that made the hash
+/// (rotation: the old key stays configured as CONSENT_EVIDENCE_HMAC_KEY_PREVIOUS so old rows can still be found).
+model ConsentEvidence {
+  id         String   @id @default(uuid(7))
+  userHash   String   @map("user_hash")
+  keyId      String   @map("key_id")
+  type       String?
+  version    Int?
+  textSha256 String?  @map("text_sha256")
+  locale     String?
+  event      String
+  at         DateTime @default(now())
+
+  @@index([userHash, at])
+  @@map("consent_evidence")
 }
 
 // ───────────────────────────── Plans & quotas (SUB) ─────────────────────────────
@@ -205,6 +281,8 @@ model PlanDefinition {
   currency        String       @default("TRY")
   listingQuota    Int?         @map("listing_quota") // vendor
   roomQuota       Int?         @map("room_quota") // end user
+  /// P3-8a: buildings an end user may create (0 = none; existing buildings stay editable after a downgrade).
+  buildingQuota   Int          @default(0) @map("building_quota")
   designQuota     Int?         @map("design_quota")
   placementQuota  Int?         @map("placement_quota")
   captureEnabled  Boolean      @default(false) @map("capture_enabled")
@@ -371,6 +449,8 @@ model VendorProfile {
   configLines         ConfigLine[]
   /// MOD-1b: modular systems this vendor owns (for ABO, the import vendor).
   modularSystems      ModularSystem[]
+  /// OC-05: capture evidence sets of this vendor.
+  captureEvidence     CaptureEvidence[]
 
   @@index([status])
   @@map("vendor_profiles")
@@ -444,6 +524,11 @@ enum RoomType {
   OUTDOOR
   OFFICE
   RETAIL
+  HOSPITALITY
+  GYM
+  CLINIC
+  SCHOOL
+  WAREHOUSE
 }
 
 model Category {
@@ -676,6 +761,22 @@ model ProductOpeningSpec {
   product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
   @@map("product_opening_specs")
 }
+/// CV2-21: what kind of curtain a `perde` product is; drives the default layer order and daylight. Stor/jaluzi are NOT here (own category).
+enum CurtainType {
+  /// Tül
+  SHEER
+  /// Fon
+  DRAPE
+  /// Karartma (blackout)
+  BLACKOUT
+}
+/// CV2-21: 1:1 with an OBJECT product of the `perde` leaf. No row = type unknown (the engine falls back to the name, spec 3.3).
+model ProductCurtainSpec {
+  productId String @id @map("product_id")
+  curtainType CurtainType @map("curtain_type")
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  @@map("product_curtain_specs")
+}
 /// CV2-16e0b: how a stretchable OBJECT is billed (spec 4.1). M2 needs two axes and is rejected by the API until then.
 enum ParamPriceUnit {
   PIECE
@@ -772,6 +873,8 @@ model Product {
   opening ProductOpeningSpec?
   /// CV2-16e0b: the stretch spec (OBJECT only).
   paramSpec ProductParamSpec?
+  /// CV2-21: the curtain type of a `perde` OBJECT (absent row = unknown; exposed only while the leaf is `perde`).
+  curtain ProductCurtainSpec?
 
   vendor          VendorProfile      @relation(fields: [vendorId], references: [id], onDelete: Cascade)
   category        Category           @relation(fields: [categoryId], references: [id])
@@ -804,6 +907,8 @@ model Product {
   slugRedirects        ProductSlugRedirect[]
   /// MOD-1b: the modular system module × finish this product is mapped to (at most one system).
   modularMappings      ModularSystemProduct[]
+  /// OC-05: capture evidence sets kept beside this product's scans.
+  captureEvidence      CaptureEvidence[]
 
   @@index([vendorId, status])
   @@index([vendorId, sku])
@@ -1062,6 +1167,7 @@ model ProductImage {
 
   catalogSourceImage   CatalogSourceImage?
   catalogSourceTexture CatalogSourceTexture?
+  vectors              ProductImageVector[]
 
   @@index([productId, sortOrder])
   @@map("product_images")
@@ -1115,6 +1221,21 @@ model Asset3D {
   recessDepth      Float?            @map("recess_depth")
   /// CV2-09a1: authored flange shape; RECTANGLE or CIRCLE (CV2-04g, ceiling spots) is admitted (DB CHECK).
   recessShape      String?           @map("recess_shape")
+  /// CV2-24 4c: per-asset drape of a duvet or bedspread (importer-written; DB CHECKs: all six null or all non-null, 0<=side,foot<=0.35, 0<down<=0.6 and down<bounds_height, 0.5<=ref<=2.5, version>=1, all finite). Null = flat.
+  drapeVersion     Int?              @map("drape_version") @db.SmallInt
+  drapeSide        Float?            @map("drape_side")
+  drapeFoot        Float?            @map("drape_foot")
+  drapeDown        Float?            @map("drape_down")
+  drapeRefW        Float?            @map("drape_ref_w")
+  drapeRefL        Float?            @map("drape_ref_l")
+  /// CV2-24 4c: the folded model (all seven null or all non-null, and only with the drape columns; 0<bounds<=2.5, triangles>0, size>0).
+  foldGlbUrl       String?           @map("fold_glb_url")
+  foldMobileGlbUrl String?           @map("fold_mobile_glb_url")
+  foldBoundsWidth  Float?            @map("fold_bounds_width")
+  foldBoundsDepth  Float?            @map("fold_bounds_depth")
+  foldBoundsHeight Float?            @map("fold_bounds_height")
+  foldTriangleCount Int?            @map("fold_triangle_count")
+  foldFileSize     Int?              @map("fold_file_size")
   /// AI-08: immutable source identity for one automatic repair attempt.
   repairSourceAssetId String? @map("repair_source_asset_id")
   repairInputHash String? @map("repair_input_hash")
@@ -1137,11 +1258,45 @@ model Asset3D {
   repairChildren Asset3D[] @relation("RepairVersions")
 
   catalogSourceModel CatalogSourceModel?
+  /// OC-05: capture evidence sets of this (root) scan.
+  captureEvidence CaptureEvidence[]
 
   @@unique([repairSourceAssetId, repairInputHash, repairAlgorithmVersion], map: "assets_3d_repair_attempt_key")
   @@index([productId, isCurrent])
   @@index([status])
   @@map("assets_3d")
+}
+
+/// OC-05: up to 12 downscaled, metadata-free photos kept beside a root scan in the private evidence bucket. The object keys
+/// follow from the id (`evidence/<id>/00.jpg` … `11.jpg`) and are never stored. Deleted only by the sweep, after `expiresAt`
+/// (30 days, or earlier on approval, replacement or withdrawal); the row stays as a record with `frames` emptied.
+/// Partial indexes (raw SQL, migration 20261113120000_capture_evidence): (expires_at) and (product_id) WHERE purged_at IS NULL.
+model CaptureEvidence {
+  id              String    @id @default(uuid(7))
+  /// All three SET NULL: the row outlives them until its objects are gone (a NULL owner makes the row due for the sweep).
+  vendorId        String?   @map("vendor_id")
+  productId       String?   @map("product_id")
+  /// The root scan (repair_source_asset_id IS NULL), never a repair child.
+  assetId         String?   @map("asset_id")
+  uploadedById    String?   @map("uploaded_by_id")
+  frameCount      Int       @map("frame_count")
+  /// `[{ width, height, bytes, sha256 }]` in key order; `[]` until the objects are written and after the purge.
+  frames          Json      @default("[]")
+  /// The OBJECT_CAPTURE consent text version the uploader accepted.
+  consentVersion  Int       @map("consent_version")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  expiresAt       DateTime  @map("expires_at")
+  purgeLeaseUntil DateTime? @map("purge_lease_until")
+  purgeAttemptAt  DateTime? @map("purge_attempt_at")
+  purgedAt        DateTime? @map("purged_at")
+
+  vendor     VendorProfile? @relation(fields: [vendorId], references: [id], onDelete: SetNull)
+  product    Product?       @relation(fields: [productId], references: [id], onDelete: SetNull)
+  asset      Asset3D?       @relation(fields: [assetId], references: [id], onDelete: SetNull)
+  uploadedBy User?          @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
+
+  @@index([assetId])
+  @@map("capture_evidence")
 }
 
 enum ReviewStatus {
@@ -1189,6 +1344,7 @@ model ProductReview {
 
   @@unique([productId, userId])
   @@index([productId, createdAt])
+  @@index([userId])
   @@map("product_reviews")
 }
 
@@ -1214,6 +1370,7 @@ model StoreReview {
 
   @@unique([vendorId, userId])
   @@index([vendorId, createdAt])
+  @@index([userId])
   @@map("store_reviews")
 }
 
@@ -1277,6 +1434,7 @@ model ProductQuestion {
   answer  ProductAnswer?
 
   @@index([productId, createdAt])
+  @@index([userId])
   @@map("product_questions")
 }
 
@@ -1396,28 +1554,35 @@ enum CapabilityClass {
 }
 
 model Room {
-  id             String          @id @default(uuid(7))
-  userId         String?         @map("user_id") // null => platform template (FR-ROOM-05)
-  name           String
-  source         RoomSource
-  originClass    CapabilityClass @default(C) @map("origin_class")
-  isTemplate     Boolean         @default(false) @map("is_template")
-  templateKey    String?         @unique @map("template_key")
+  id            String             @id @default(uuid(7))
+  userId        String?            @map("user_id") // null => platform template (FR-ROOM-05)
+  name          String
+  source        RoomSource
+  originClass   CapabilityClass    @default(C) @map("origin_class")
+  isTemplate    Boolean            @default(false) @map("is_template")
+  templateKey   String?            @unique @map("template_key")
   /// Closed floor polygon [[x,z],...] in metres, counter-clockwise, Y-up world (CON-07).
-  floorPolygon   Json            @map("floor_polygon")
-  ceilingHeight  Float           @map("ceiling_height")
+  floorPolygon  Json               @map("floor_polygon")
+  ceilingHeight Float              @map("ceiling_height")
   /// Client-independent room document (scene-schema RoomDocument v1) — NFR-MNT-01.
-  document       Json
-  captureStatus  RoomCaptureStatus? @map("capture_status")
-  captureReport  Json?            @map("capture_report")
-  schemaVersion  Int             @default(1) @map("schema_version")
-  createdAt      DateTime        @default(now()) @map("created_at")
-  updatedAt      DateTime        @updatedAt @map("updated_at")
-  deletedAt      DateTime?       @map("deleted_at")
+  document      Json
+  captureStatus RoomCaptureStatus? @map("capture_status")
+  captureReport Json?              @map("capture_report")
+  /// M9-4 P3: the capture's lane summary (scene-schema DetectionSummary, resolved form). Never in `document`, never in a response; NULL after a delete.
+  detectionSummary Json?           @map("detection_summary")
+  schemaVersion Int                @default(1) @map("schema_version")
+  createdAt     DateTime           @default(now()) @map("created_at")
+  updatedAt     DateTime           @updatedAt @map("updated_at")
+  deletedAt     DateTime?          @map("deleted_at")
 
-  user     User?         @relation(fields: [userId], references: [id], onDelete: Cascade)
-  openings RoomOpening[]
-  designs  Design[]
+  user        User?            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  openings    RoomOpening[]
+  designs     Design[]
+  objectCrops RoomObjectCrop[]
+  matchRuns   RoomMatchRun[]
+  matchDesignStates RoomMatchDesignState[]
+  matchCalibrationLabels RoomMatchCalibrationLabel[]
+  space       HomeSpace?
 
   @@index([userId])
   @@index([isTemplate])
@@ -1455,10 +1620,234 @@ model RoomOpening {
   @@map("room_openings")
 }
 
+/// M9-1a §5: licence state of a detector model's weights. Informational: today the gate is the account flag (ROOM_DETECTOR),
+/// so only flagged accounts receive any model; a release to real users is an owner decision, not a flip of this field.
+enum DetectorModelLicence {
+  INTERNAL_TEST_ONLY
+  CLEARED
+}
+
+/// M9-1a §5: on-device detector models (an Apple Archive of the .mlpackage in the private bucket), registered only by the
+/// register CLI (src/scripts/detector-register.ts). Versions are immutable. At most one row is active (partial unique index
+/// detector_models_one_active); CHECKs keep the version, digests and storage key in shape (migration 20261111131000).
+model DetectorModel {
+  id               String               @id @default(uuid(7))
+  /// ^[a-z0-9][a-z0-9.-]{0,63}$; part of the storage key and the phone's cache path.
+  version          String               @unique
+  /// sha256 of the archive, lower-case hex.
+  sha256           String
+  bytes            Int
+  /// models/detector/<version>.aar in the private bucket.
+  storageKey       String               @unique @map("storage_key")
+  /// sha256 of the compact JSON label list; the phone compares it with the model metadata.
+  classOrderSha256 String               @map("class_order_sha256")
+  labelsCount      Int                  @map("labels_count")
+  /// Provenance from the sidecar model.json.
+  runId            String               @map("run_id")
+  trainingExport   String               @map("training_export")
+  /// M9-1g: Core ML compute units the phone must load THIS model with (all | cpuAndGPU | cpuOnly | cpuAndNeuralEngine); null = the
+  /// phone's own default (`all`). Immutable with the version; CHECK in migration 20261111136000.
+  computeUnits     String?              @map("compute_units")
+  licenceStatus    DetectorModelLicence @default(INTERNAL_TEST_ONLY) @map("licence_status")
+  active           Boolean              @default(false)
+  createdAt        DateTime             @default(now()) @map("created_at")
+
+  @@map("detector_models")
+}
+
+/// M9-1b3: live object crops a ROOM_DETECTOR test account uploads after saving a room (CON-12 test exception). The JPEG
+/// lives in the private bucket at storage_key (u/<user>/rooms/<room>/crops/<objectRef>/<index>.jpg); a row exists only while
+/// that object does (listing == rows). Purged with the room, the account, the flag and a 30-day retention sweep
+/// (migration 20261111132000_room_object_crops repeats the shape rules as CHECKs).
+model RoomObjectCrop {
+  id         String   @id @default(uuid(7))
+  roomId     String   @map("room_id")
+  userId     String   @map("user_id")
+  /// The processed RoomPlan object id (UUID) of the phone's manifest.
+  objectRef  String   @map("object_ref")
+  /// MATCH (catalogue-match crops, index 0-7, <= 200 KB) or GEN (generation photos, index 0-3, <= 1 MB); CHECKs in the migration.
+  kind       String   @default("MATCH")
+  /// MATCH 0-7, GEN 0-3.
+  index      Int
+  sha256     String
+  bytes      Int
+  width      Int
+  height     Int
+  /// MATCH 0-7 azimuth bin; GEN 0-3 quadrant.
+  azimuthBin Int      @map("azimuth_bin")
+  storageKey String   @unique @map("storage_key")
+  /// Per-crop selection metadata from the phone manifest (score, sharpness, visibility, boxInCrop ...).
+  meta       Json?
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  room Room @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([roomId, objectRef, kind, index])
+  @@index([userId])
+  @@index([createdAt])
+  @@map("room_object_crops")
+}
+
+/// M9-4 (docs/tasks/mobile/M9-4-scan-to-editor-matcher-worker.md §3.3): one run of the scan-to-editor matcher for a room
+/// document (and, for PHOTO, a crop set). The matcher writes a PROPOSAL here and never a design. Shape rules (pass and status
+/// values, proposal size, the unique run identity) repeat as CHECKs/indexes in migration 20261114120000_room_match_runs.
+/// The status moves are in @keyif/jobs (canMoveRoomMatchRun).
+model RoomMatchRun {
+  id               String    @id @default(uuid(7))
+  roomId           String    @map("room_id")
+  userId           String    @map("user_id")
+  /// SIZE or PHOTO.
+  pass             String
+  /// QUEUED | RUNNING | READY | PARTIAL | FAILED | SUPERSEDED.
+  status           String    @default("QUEUED")
+  /// md5(rooms.document::text) the run was made for.
+  docHash          String    @map("doc_hash")
+  /// roomMatchCropSetHash of the room's crops, or `none`.
+  cropHash         String    @map("crop_hash")
+  matcherVersion   String    @map("matcher_version")
+  /// Max updated_at of the ACTIVE products plus the vector table version the proposal was ranked against.
+  catalogueVersion String?   @map("catalogue_version")
+  /// Thresholds and weights used.
+  params           Json?
+  /// The proposal (ids, scores and room-local numbers only; no photo bytes, no world coordinates). At most 256 KB.
+  proposal         Json?
+  counts           Json?
+  /// A code from ROOM_MATCH_ERROR_CODES, never free text.
+  errorCode        String?   @map("error_code")
+  /// Per-design decisions of the editor (P1c): accepted, rejected, swapped, conflict answers.
+  decisions        Json      @default("{}")
+  /// Times the sweep opened the run again.
+  attempts         Int       @default(0)
+  createdAt        DateTime  @default(now()) @map("created_at")
+  /// Last status write (the sweep reads it to find stuck runs).
+  updatedAt        DateTime  @default(now()) @map("updated_at")
+  finishedAt       DateTime? @map("finished_at")
+
+  room Room @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([roomId, pass, docHash, cropHash, matcherVersion])
+  @@index([roomId, createdAt])
+  @@map("room_match_runs")
+}
+
+/// M9-4 P1c (spec 2.2): the review state and the apply claim of the matcher's proposal, one row per design. Independent of any run row, so
+/// it outlives supersede, prune and the purge of PHOTO runs; it goes with the design, the room and the user.
+model RoomMatchDesignState {
+  designId  String   @id @map("design_id")
+  roomId    String   @map("room_id")
+  userId    String   @map("user_id")
+  /// `{runId, applyId, at, designVersion}` once the editor claimed the automatic apply; null before.
+  applied   Json?
+  /// `{[capturedId]: {state, productId?, answer?, at}}`.
+  entries   Json     @default("{}")
+  updatedAt DateTime @default(now()) @map("updated_at")
+
+  design Design @relation(fields: [designId], references: [id], onDelete: Cascade)
+  room   Room   @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([roomId])
+  @@index([userId])
+  @@map("room_match_design_state")
+}
+
+/// M9-4 P1d (docs/tasks/mobile/M9-4-P1d-calibration-spec.md 3): one label of the owner's calibration page for one candidate of one scanned object. A SNAPSHOT
+/// (derived ids, scores, enums; no image): `run_id` is a plain column because runs are pruned and superseded and the labels must survive that; they cascade
+/// with the room and the source account. All snapshot columns are copied by the server from the stored proposal and room document.
+model RoomMatchCalibrationLabel {
+  id               String   @id @default(uuid(7))
+  roomId           String   @map("room_id")
+  /// The source account (the owner's test account) the room belongs to.
+  userId           String   @map("user_id")
+  labellerId       String?  @map("labeller_id")
+  runId            String   @map("run_id")
+  matcherVersion   String   @map("matcher_version")
+  catalogueVersion String?  @map("catalogue_version")
+  /// `model@revision` of the embedder that scored the run.
+  embedder         String?
+  pass             String
+  capturedId       String   @map("captured_id")
+  groupId          String?  @map("group_id")
+  category         String
+  family           String
+  productId        String   @map("product_id")
+  rank             Int
+  score            Float
+  basis            String
+  appearanceScored Boolean  @map("appearance_scored")
+  fits             Boolean
+  approximate      Boolean
+  tier             String
+  components       Json?
+  sizeDeltaCm      Json?    @map("size_delta_cm")
+  /// SAME | SIMILAR | DIFFERENT | SKIP.
+  label            String
+  labelledAt       DateTime @default(now()) @map("labelled_at")
+  updatedAt        DateTime @default(now()) @map("updated_at")
+
+  room     Room  @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  user     User  @relation("CalibrationSource", fields: [userId], references: [id], onDelete: Cascade)
+  labeller User? @relation("CalibrationLabeller", fields: [labellerId], references: [id], onDelete: SetNull)
+
+  @@unique([runId, capturedId, productId])
+  @@index([matcherVersion, family])
+  @@index([roomId])
+  @@map("room_match_calibration_labels")
+}
+
+/// M9-4 P1d (spec 3, 8): a per-family T_auto table derived from the labels. PROPOSED by the server, APPROVED only by the owner's explicit click. In P1d
+/// no process reads it (the matcher does not), so an approval changes no proposal. One PROPOSED and one APPROVED per matcher version (partial unique indexes
+/// in the migration). `evidence` holds aggregates only.
+model RoomMatchThresholdConfig {
+  id             String    @id @default(uuid(7))
+  /// PROPOSED | APPROVED | SUPERSEDED | REJECTED.
+  status         String
+  matcherVersion String    @map("matcher_version")
+  params         Json
+  evidence       Json
+  digest         String
+  createdById    String?   @map("created_by")
+  approvedById   String?   @map("approved_by")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  decidedAt      DateTime? @map("decided_at")
+  note           String?
+
+  createdBy  User? @relation("ThresholdCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  approvedBy User? @relation("ThresholdApprover", fields: [approvedById], references: [id], onDelete: SetNull)
+
+  @@index([matcherVersion, status])
+  @@map("room_match_threshold_configs")
+}
+
+/// M9-4 (§3.4): one embedding of a catalogue image per (model, revision). A new revision is written as new rows beside the old
+/// ones; the matcher reads only the revision of its MATCHER_VERSION. `vec` is SigLIP 2 base (768-d); the partial HNSW index
+/// (vector_cosine_ops, WHERE model = 'siglip2-base') lives in the migration (Prisma has no index type for it). `lab` is the dominant CIE Lab colour of the image.
+model ProductImageVector {
+  imageId   String                       @map("image_id")
+  model     String
+  revision  String
+  vec       Unsupported("vector(768)")
+  lab       Float[]                      @db.Real
+  /// The catalogue source of the image (abo, renoda-fixture, renoda-blender, renoda-sam3d today): the licence decision is per source, and a source's vectors
+  /// can be deleted by this key. 'unknown' (the default) is never read.
+  source    String                       @default("unknown")
+  createdAt DateTime                     @default(now()) @map("created_at")
+
+  image ProductImage @relation(fields: [imageId], references: [id], onDelete: Cascade)
+
+  @@id([imageId, model, revision])
+  @@index([source, model, revision], map: "product_image_vectors_source_idx")
+  @@map("product_image_vectors")
+}
+
 model Design {
   id            String    @id @default(uuid(7))
   userId        String    @map("user_id")
   roomId        String    @map("room_id")
+  /// P3-0: denormalised home of the room's space; always equals it. Nullable until every environment is backfilled.
+  homeId        String?   @map("home_id")
   name          String
   /// scene-schema SceneDocument v1: placed items, floor/wall materials, lighting (NFR-MNT-01).
   scene         Json
@@ -1472,13 +1861,283 @@ model Design {
 
   user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   room     Room      @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  home     Home?     @relation(fields: [homeId], references: [id], onDelete: Cascade)
   messages Message[]
   shares DesignShare[]
   copyInvites DesignCopyInvite[]
+  matchState RoomMatchDesignState?
 
   @@index([userId])
   @@index([roomId])
+  @@index([homeId])
   @@map("designs")
+}
+
+// ───────────────────────────── Homes (P3-0) ─────────────────────────────
+// A home is a graph of spaces (one per room) placed in one home frame and grouped into levels.
+// docs/tasks/mobile/P3-0-home-model.md. The migration adds two partial unique backstop indexes by hand:
+// (space_a_id, opening_a_id) and (space_b_id, opening_b_id), each WHERE the opening id IS NOT NULL.
+
+model Home {
+  id        String    @id @default(uuid(7))
+  userId    String    @map("user_id")
+  /// null = show the primary room's name (no dual write).
+  name      String?
+  /// P3-8c: the user's estimate of the outer wall thickness, metres (0.05..1.0); null = not entered. Never changes an area.
+  outerWallThickness Float? @map("outer_wall_thickness")
+  /// P3-8a/8c: the plan's north direction, radians; null = not set.
+  northAngle         Float? @map("north_angle")
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+  deletedAt DateTime? @map("deleted_at")
+
+  user        User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  levels      HomeLevel[]
+  spaces      HomeSpace[]
+  connections HomeConnection[]
+  designs     Design[]
+  /// P3-8a: the building this home is a unit of (at most one).
+  buildingUnit BuildingUnit?
+
+  @@index([userId])
+  @@map("homes")
+}
+
+model HomeLevel {
+  id        String   @id @default(uuid(7))
+  homeId    String   @map("home_id")
+  name      String
+  /// Stacking order, 0 = lowest; basements are lower levels with elevation < 0.
+  sortOrder Int      @map("sort_order")
+  /// Nominal level floor elevation in the home frame, metres, |e| <= 500.
+  elevation Float
+  /// P3-2: created by a capture endpoint; only such a level is removed by the capture layout once empty.
+  captureManaged Boolean @default(false) @map("capture_managed")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  home   Home        @relation(fields: [homeId], references: [id], onDelete: Cascade)
+  spaces HomeSpace[]
+  /// P3-8a: the mapping of this level to a building level (at most one).
+  unitLevel BuildingUnitLevel?
+
+  /// P3-8a: target of the composite foreign key of building_unit_levels (the unit level's home must be this level's home).
+  @@unique([id, homeId])
+  @@index([homeId])
+  @@map("home_levels")
+}
+
+// ───────────────────────────── Buildings (P3-8a) ─────────────────────────────
+// docs/tasks/mobile/P3-8a-building-model.md §4. Own tables: a home write never touches a building row and vice versa.
+// The migration adds by hand: CHECK building_units_placement_all_or_none (bx, bz, b_rotation_y all null or all set) and the
+// partial unique index building_units (building_id, unit_no) WHERE unit_no IS NOT NULL. Rollback: prisma/rollbacks/20261116120000_buildings.sql.
+
+enum BuildingKind {
+  RESIDENTIAL
+  COMMERCIAL
+  MIXED
+  OTHER
+}
+
+enum BuildingLevelKind {
+  BASEMENT
+  SEMI_BASEMENT
+  GROUND
+  NORMAL
+  MEZZANINE
+  ROOF_FLOOR
+  TERRACE
+  ATTIC
+}
+
+enum UnitKind {
+  FLAT
+  SHOP
+  OFFICE
+  STORAGE
+  PARKING
+  COMMON
+  TECHNICAL
+  OTHER
+}
+
+model Building {
+  id         String       @id @default(uuid(7))
+  userId     String       @map("user_id")
+  name       String
+  /// "A Blok"
+  blockName  String?      @map("block_name")
+  kind       BuildingKind @default(RESIDENTIAL)
+  /// Radians, counter-clockwise in plan view from the building frame's -z axis to north.
+  northAngle Float?       @map("north_angle")
+  createdAt  DateTime     @default(now()) @map("created_at")
+  updatedAt  DateTime     @updatedAt @map("updated_at")
+
+  user   User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  levels BuildingLevel[]
+  units  BuildingUnit[]
+
+  @@index([userId])
+  @@map("buildings")
+}
+
+model BuildingLevel {
+  id         String            @id @default(uuid(7))
+  buildingId String            @map("building_id")
+  name       String
+  kind       BuildingLevelKind @default(NORMAL)
+  /// 0 = lowest; not unique in the database (a reorder rewrites the whole order in one transaction).
+  sortOrder  Int               @map("sort_order")
+  /// Finished floor in the building frame, metres, |e| <= 500.
+  elevation  Float
+
+  building   Building            @relation(fields: [buildingId], references: [id], onDelete: Cascade)
+  unitLevels BuildingUnitLevel[]
+
+  @@index([buildingId])
+  @@map("building_levels")
+}
+
+model BuildingUnit {
+  /// A home is in at most one building.
+  homeId        String       @id @map("home_id")
+  buildingId    String       @map("building_id")
+  kind          UnitKind     @default(FLAT)
+  /// Daire / kapı no, unique per building when set (partial unique index).
+  unitNo        String?      @map("unit_no")
+  /// Bağımsız bölüm no, optional.
+  bbNo          String?      @map("bb_no")
+  /// User-typed title-deed gross area, m², display only.
+  deedGrossArea Float?       @map("deed_gross_area")
+  /// Placement home frame -> building frame: all three set or all three null (CHECK).
+  bx            Float?
+  bz            Float?
+  bRotationY    Float?       @map("b_rotation_y")
+  /// Building elevation of home-frame y = 0.
+  by            Float        @default(0)
+  createdAt     DateTime     @default(now()) @map("created_at")
+  updatedAt     DateTime     @updatedAt @map("updated_at")
+
+  home     Home                @relation(fields: [homeId], references: [id], onDelete: Cascade)
+  building Building            @relation(fields: [buildingId], references: [id], onDelete: Cascade)
+  levels   BuildingUnitLevel[]
+
+  @@index([buildingId])
+  @@map("building_units")
+}
+
+model BuildingUnitLevel {
+  homeLevelId     String @id @map("home_level_id")
+  homeId          String @map("home_id")
+  buildingLevelId String @map("building_level_id")
+
+  unit          BuildingUnit  @relation(fields: [homeId], references: [homeId], onDelete: Cascade)
+  /// Composite key: the home level must belong to the unit's home.
+  homeLevel     HomeLevel     @relation(fields: [homeLevelId, homeId], references: [id, homeId], onDelete: Cascade)
+  /// NoAction: a single level delete with mappings is refused (a service rule); a building's hard delete removes the units (and mappings) first in the service.
+  buildingLevel BuildingLevel @relation(fields: [buildingLevelId], references: [id], onDelete: NoAction)
+
+  /// Redundant with the primary key; Prisma needs it to accept the one-to-one back-relation on the composite key.
+  @@unique([homeLevelId, homeId])
+  @@index([buildingLevelId])
+  @@index([homeId])
+  @@map("building_unit_levels")
+}
+
+enum SpaceKind {
+  ROOM
+  CORRIDOR
+  STAIR_HALL
+  OUTDOOR
+  OTHER
+}
+
+model HomeSpace {
+  id        String    @id @default(uuid(7))
+  homeId    String    @map("home_id")
+  levelId   String    @map("level_id")
+  roomId    String    @unique @map("room_id")
+  /// Topological role.
+  kind      SpaceKind @default(ROOM)
+  /// Function, shared vocabulary with the catalogue.
+  roomType  RoomType? @map("room_type")
+  /// Room local frame -> home frame, metres.
+  x         Float     @default(0)
+  z         Float     @default(0)
+  /// Radians about +Y.
+  rotationY Float     @default(0) @map("rotation_y")
+  /// Floor offset relative to its level (split levels, sunken rooms).
+  elevation Float     @default(0)
+  /// P3-2: idempotency key of a multi-room capture upload (client UUID); never copied by copy/share.
+  captureKey     String? @unique @db.Uuid @map("capture_key")
+  /// P3-2: placed by the capture layout; any user edit of the space (PATCH, move) clears it.
+  captureManaged Boolean @default(false) @map("capture_managed")
+  /// P3-3: false while the space sits at the home origin because a capture upload was `placed: false` and no layout has
+  /// placed it yet; any write of x, z or rotationY (capture layout, PATCH, move) sets it true. An unplaced space's x/z may
+  /// drift from the origin through afterRoomDocument origin compensation; clients must use `placed`, never the position.
+  placed Boolean @default(true) @map("placed")
+  /// P3-3d: where the capture put this space ({x, z, rotationY}) before the user placed it by hand; written the first time a
+  /// placed, capture-managed space is moved manually, cleared when a capture layout places the space again. Lets the user restore it.
+  scanPose Json? @map("scan_pose")
+  /// P3-2: where the submitted capture polygon's origin sits in the stored room frame (room-local metres), so a later
+  /// capture layout given in the submitted frame can be compensated; room edits (B4) accumulate their origin shift.
+  captureAnchorX Float   @default(0) @map("capture_anchor_x")
+  captureAnchorZ Float   @default(0) @map("capture_anchor_z")
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+
+  home         Home             @relation(fields: [homeId], references: [id], onDelete: Cascade)
+  /// NoAction (checked at statement end) so the User -> Home cascade still removes levels and spaces; emptiness is a service rule.
+  level        HomeLevel        @relation(fields: [levelId], references: [id], onDelete: NoAction)
+  room         Room             @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  connectionsA HomeConnection[] @relation("connA")
+  connectionsB HomeConnection[] @relation("connB")
+
+  @@index([homeId])
+  @@index([levelId])
+  @@map("home_spaces")
+}
+
+enum ConnectionKind {
+  DOOR
+  OPENING
+  STAIR
+  RAMP
+  LIFT
+}
+
+enum ConnectionSource {
+  USER
+  CAPTURE
+}
+
+model HomeConnection {
+  id         String         @id @default(uuid(7))
+  homeId     String         @map("home_id")
+  kind       ConnectionKind
+  spaceAId   String         @map("space_a_id")
+  /// null = to outside (entrance).
+  spaceBId   String?        @map("space_b_id")
+  /// Id in room A's document: openings[] or structureOpenings[].
+  openingAId String?        @map("opening_a_id")
+  openingBId String?        @map("opening_b_id")
+  /// An opening it referenced was removed by a room edit.
+  stale      Boolean        @default(false)
+  /// Kind-specific, zod-validated, <= 4 kB: STAIR takes StairParams (scene-schema, P3-6), every other kind none.
+  params     Json?
+  /// P3-2: CAPTURE rows are owned by the capture layout (diffed there); USER rows are never touched by it.
+  source     ConnectionSource @default(USER)
+  createdAt  DateTime       @default(now()) @map("created_at")
+  updatedAt  DateTime       @updatedAt @map("updated_at")
+
+  home   Home       @relation(fields: [homeId], references: [id], onDelete: Cascade)
+  spaceA HomeSpace  @relation("connA", fields: [spaceAId], references: [id], onDelete: Cascade)
+  spaceB HomeSpace? @relation("connB", fields: [spaceBId], references: [id], onDelete: Cascade)
+
+  @@index([homeId])
+  @@index([spaceAId])
+  @@index([spaceBId])
+  @@map("home_connections")
 }
 
 // ───────────────────────────── Messaging (MSG) ─────────────────────────────
@@ -1533,6 +2192,8 @@ model Message {
   reports        MessageReport[]
 
   @@index([threadId, sentAt])
+  @@index([senderId])
+  @@index([attachedDesignId])
   @@map("messages")
 }
 
@@ -1581,6 +2242,7 @@ model MessageReport {
 
   @@index([status, createdAt])
   @@index([threadId])
+  @@index([reporterId])
   @@map("message_reports")
 }
 
@@ -1644,6 +2306,7 @@ model DesignShare {
   design Design @relation(fields: [designId], references: [id], onDelete: Cascade)
   createdBy User @relation(fields: [createdById], references: [id], onDelete: Cascade)
   @@index([designId])
+  @@index([createdById])
   @@map("design_shares")
 }
 
@@ -1660,6 +2323,8 @@ model DesignCopyInvite {
   createdBy User @relation("CopyInviteCreator", fields: [createdById], references: [id], onDelete: Cascade)
   usedBy User? @relation("CopyInviteUser", fields: [usedById], references: [id], onDelete: SetNull)
   @@index([designId])
+  @@index([createdById])
+  @@index([usedById])
   @@map("design_copy_invites")
 }
 

@@ -7,6 +7,7 @@
 import { useAuthStore } from '../auth/auth.store';
 import { requestHostRefresh } from '../embed/bootstrap';
 import { purgeAllResume } from '../editor/ai/aiResume';
+import { clearAllPendingTrays } from '../editor/pendingPlacements';
 import { isEmbedded } from '../embed/host';
 
 export const API_BASE = '/api/v1';
@@ -26,6 +27,7 @@ const SESSION_ENDED = new Set(['ACCOUNT_SUSPENDED', 'ADMIN_DISABLED', 'VENDOR_ME
 const endSessionIfRevoked = (code: string | undefined) => {
   if (SESSION_ENDED.has(code ?? '')) {
     purgeAllResume(); // AI-06: a stored AI request must not outlive a revoked session
+    clearAllPendingTrays(); // M9-1f N5
     useAuthStore.getState().clear();
   }
 };

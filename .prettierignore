@@ -15,8 +15,12 @@ packages/catalog-manifest/data/surface-set-cv216-w1a.json
 packages/catalog-manifest/data/surface-set-cv216-w1b.json
 packages/catalog-manifest/data/surface-selection-w1b.json
 packages/catalog-manifest/data/object-set-cv216-16c1.json
+packages/legal/documents/
 packages/catalog-manifest/data/object-set-cv216-04g.json
 packages/catalog-manifest/data/selection-r2-sources/opening-sources-g1a.json
 packages/catalog-manifest/data/selection-r2-sources/opening-sources-g3a.json
 packages/catalog-manifest/data/selection-r2-sources/opening-sources-g2a.json
 packages/catalog-manifest/data/selection-r2-sources/opening-sources-g1b.json
+packages/catalog-manifest/data/category-roles-cv222.json
+packages/catalog-manifest/data/canonical-leaves-cv222.json
+packages/catalog-manifest/data/catalog-gated-cv222.json

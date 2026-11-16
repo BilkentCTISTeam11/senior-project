@@ -24,16 +24,39 @@ const schema = z.object({
   ASSET_MAX_TEXTURE_PX: z.coerce.number().int().default(2048),
   MOBILE_MAX_TRIANGLES: z.coerce.number().int().positive().default(25_000),
   MOBILE_MAX_TEXTURE_PX: z.coerce.number().int().positive().default(1024),
-  /** How to reach Blender for FBX/USDZ/thumbnails: "docker" (image below), "local" (blender on PATH) or "off". */
-  BLENDER_MODE: z.enum(['docker', 'local', 'off']).default('off'),
+  /**
+   * How to reach Blender for FBX/USDZ/thumbnails: "runner" (the live composition: a locked-down Blender container connects
+   * to BLENDER_SOCKET_PATH, OC-02), "docker" (sibling container from the image below, needs the Docker socket), "local"
+   * (blender on PATH) or "off".
+   */
+  BLENDER_MODE: z.enum(['runner', 'docker', 'local', 'off']).default('off'),
   BLENDER_DOCKER_IMAGE: z.string().default('keyif-blender:latest'),
+  /** Runner mode: the socket the worker listens on, in a directory only the worker can write to. */
+  BLENDER_SOCKET_PATH: z.string().startsWith('/').default('/run/keyif-blender/blender.sock'),
+  /**
+   * Runner mode: the secret the Blender container presents on every connection to the socket (32 to 256 characters,
+   * `openssl rand -hex 32`). Both containers get it from the deployment's env file; checked below, only in runner mode.
+   */
+  BLENDER_RUNNER_TOKEN: z.string().optional(),
+  /** Runner mode: Blender's --threads (match the container's cpus). */
+  BLENDER_THREADS: z.coerce.number().int().min(1).max(16).default(2),
   /** Wall-clock budget of one repair job. It covers up to five serialized Blender launches (repair, re-analysis, two renders, USDZ) and any wait behind other Blender work. */
   REPAIR_TASK_TIMEOUT_MS: z.coerce.number().int().min(60_000).max(3_600_000).default(900_000),
   /** Wall-clock budget of the analysis + before-preview checkpoint of a vendor scan upload. */
   SCAN_CHECKPOINT_TIMEOUT_MS: z.coerce.number().int().min(60_000).max(3_600_000).default(480_000),
+  /** Repair version for new vendor scans (OC-07): v1 today's repair, v2 turns to the declared footprint and closes an open back. Stored children keep their own version. */
+  SCAN_REPAIR_VERSION: z.enum(['v1', 'v2']).default('v1'),
   WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(8).default(1),
   ROOM_CAPTURE_CONCURRENCY: z.coerce.number().int().min(1).max(8).default(2),
   WORKER_TMP_DIR: z.string().default('./tmp'),
+}).superRefine((env, ctx) => {
+  // Any process in the Blender container can reach the socket, so without the secret nothing tells the runner from a
+  // process a hostile file left behind. The message names the setting, never its value.
+  const length = Buffer.byteLength(env.BLENDER_RUNNER_TOKEN ?? '', 'utf8');
+  if (env.BLENDER_MODE === 'runner' && (length < 32 || length > 256)) {
+    ctx.addIssue({ code: 'custom', path: ['BLENDER_RUNNER_TOKEN'],
+      message: 'must be set to 32 to 256 characters when BLENDER_MODE is runner (make one with: openssl rand -hex 32)' });
+  }
 });
 
 export type WorkerConfig = z.infer<typeof schema>;

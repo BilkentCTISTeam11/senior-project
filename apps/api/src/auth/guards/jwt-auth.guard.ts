@@ -53,6 +53,8 @@ export class JwtAuthGuard implements CanActivate {
     });
     if (!account || account.deletedAt) {
       if (isPublic) return true;
+      // M9-3D: a deleted account says so (only `deleted_at` does); an unknown id stays an ordinary expiry.
+      if (account?.deletedAt) throw new UnauthorizedException({ code: 'ACCOUNT_DELETED', message: 'This account was deleted.' });
       throw new UnauthorizedException({ code: 'TOKEN_INVALID', message: 'Session expired. Sign in again.' });
     }
     const until = suspendedUntil(account);

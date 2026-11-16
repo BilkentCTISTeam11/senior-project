@@ -12,6 +12,8 @@ const devPort =
 
 export default defineConfig({
   testDir: './e2e',
+  // TOUCH-01 runs only through playwright.touch.config.ts (own mocked dev server, touch projects).
+  testIgnore: 'touch-zoom.spec.ts',
   timeout: 30_000,
   fullyParallel: false,
   retries: process.env.CI ? 1 : 0,

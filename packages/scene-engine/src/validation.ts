@@ -5,10 +5,12 @@
  */
 import {
   effectiveAnchor,
+  getCaptureKeyDef,
   toCaptureKey,
   type CapturedObject,
-  type CurtainRail,
   type AnchorType,
+  type DesignZone,
+  type PlacedItem,
   type RoomDocument,
   type SceneDocument,
   type Vec2,
@@ -22,6 +24,7 @@ import { wallFloorIssues, wallOverlapIssues } from './wallItemChecks';
 import { beddingLayersDiffer, hostCarriesGuest, softSeatFraction, softSeatRange, softSeatSupport } from './softHost';
 import { surfaceSupport, SURFACE_BASE_TOLERANCE, SURFACE_NUMERIC_EPSILON } from './surfaceSupport';
 import {
+  isCeilingRecessGuest,
   isRecessGuest,
   isRecessWallHost,
   recessFootprintsOverlap,
@@ -31,7 +34,7 @@ import {
 } from './recessPlacement';
 import type { RecessPlacementReason } from './recessMetadata';
 import { ceilingRecessIssues, ceilingRecessShapeMismatch } from './recessCeiling';
-import { effectiveCeilingRecess } from './mountRules';
+import { CURTAIN_CATEGORIES, effectiveCeilingRecess } from './mountRules';
 import {
   clearanceToWalls,
   convexPolygonsOverlap,
@@ -51,12 +54,20 @@ import {
   type Footprint,
 } from './geometry';
 import { effectiveCapturedObjects } from './capturedEdits';
+import { designLayerIssues, type DesignIssueCode, type DesignObstacle } from './designZones';
+import { designOf, effectiveRoom, type DesignRoom } from './effectiveRoom';
+import { obstacleHit, WALKWAY_OBSTACLE_MAX_BASE_Y } from './designObstacles';
+import { ceilingOpeningItemIssues, ceilingOpeningProductIssues, type CeilingOpeningEnv } from './ceilingOpenings';
+import { capturedPairOverlaps } from './capturedPairs';
+import { convexIntersectionArea } from './layout/cohesion';
 import { ensureCounterClockwise, pointInPolygon, wallsOf, type WallSegment } from './polygon';
 import { floorElevationAt, footprintTouchesBothLevels } from './raisedAreas';
-import { structureCorners } from './structures';
+import { isHangingWall, structureBottom, structureCorners } from './structures';
 import { interiorWallFaces } from './structureOpenings';
 import { walkwayClearance } from './walkway';
-import { CURTAIN_RAIL_STANDOFF, openingOfRail, openingTakesCurtainRail, railAt } from './curtainRails';
+import { layerOfCurtain, openingOfRail, openingTakesCurtainRail, railAt, railLayerStandoff } from './curtainRails';
+import { skirtingIssues } from './skirting/issues';
+import { curtainLayerIssues, type CurtainLayerRole } from './curtainLayers';
 import { footprintOverlapsOpening, type HeightMap } from './openingCollision';
 import { HEADROOM_BOTTOM, isHangingItem, tallerThanRoom, verticalFit } from './ceilingFit';
 import { itemDims, itemRootGeometry } from './itemDims';
@@ -101,6 +112,8 @@ export interface ProductDims {
   softHostSeatFraction?: number | null;
   /** Task 63: the product name, only so issue details can name the items (`ITEM_OVERLAP`). */
   name?: string;
+  /** CV2-21 §3.5: the catalogue's curtain type of a `perde` product (null/absent = untyped: the layer role falls back to the name). */
+  curtainType?: CurtainLayerRole | null;
   /** Catalog category slug (e.g. "hali", "sandalye"); drives the overlap exceptions below. */
   categorySlug?: string;
   /**
@@ -158,24 +171,23 @@ export type ProductKind = 'rug' | 'table' | 'chair' | 'solid';
 const RUG_CATEGORIES = new Set(['hali', 'kilim', 'paspas']);
 const TABLE_CATEGORIES = new Set(['yemek-masasi', 'sehpa', 'masa', 'calisma-masasi', 'yan-sehpa']);
 const CHAIR_CATEGORIES = new Set(['sandalye', 'tabure', 'bar-taburesi']);
-/** A curtain only makes sense over a window (task 18); flagged as a WARNING, never blocked — a
- *  purely decorative curtain elsewhere is a legitimate choice. */
-export const CURTAIN_CATEGORIES = new Set(['perde']);
 
 /**
  * AI-07 E6c: how far from its wall a WALL item's centre belongs. A curtain hanging from a rail on its wall (`railAt` at
- * `along`) is centred on the rod, `CURTAIN_RAIL_STANDOFF` off the wall (`curtainOnRail`); every other wall item has its back
- * face on the wall (`depth / 2`). Shared by the wall re-attachment (`wallReproject.ts`) and the AI layout solver.
+ * `along`) is centred on the rod: `CURTAIN_RAIL_STANDOFF` off the wall for the legacy line, and CV2-21 `railLayerStandoff` of the slot
+ * the curtain's rail gives it (`layerOfCurtain`; an unassigned curtain hangs at layer 0). Every other wall item has its back
+ * face on the wall (`depth / 2`). Shared by the wall re-attachment (`wallReproject.ts`) and the AI layout solver; a caller must hand
+ * it the scene (and the item) so a front-layer curtain is never pulled back to the legacy line.
  */
 export function wallCentreDistance(
   dims: Pick<ProductDims, 'depth' | 'categorySlug'>,
-  rails: readonly CurtainRail[] | undefined,
-  wallIndex: number | undefined,
+  scene: Pick<SceneDocument, 'curtainRails'>,
+  item: Pick<PlacedItem, 'id' | 'wallIndex'>,
   along: number,
 ): number {
-  return CURTAIN_CATEGORIES.has(dims.categorySlug ?? '') && railAt(rails, wallIndex, along) !== null
-    ? CURTAIN_RAIL_STANDOFF
-    : dims.depth / 2;
+  if (!CURTAIN_CATEGORIES.has(dims.categorySlug ?? '')) return dims.depth / 2;
+  const rail = railAt(scene.curtainRails, item.wallIndex, along);
+  return rail === null ? dims.depth / 2 : railLayerStandoff(rail, layerOfCurtain(scene, rail.id, item.id) ?? 0);
 }
 const CURTAIN_NOT_ON_RAIL_MESSAGE =
   'A curtain can only hang from a ceiling korniş or a wall rail. Add one over the window first.';
@@ -228,6 +240,8 @@ export function productKind(dims: ProductDims, anchor: AnchorType = dims.anchorT
 export type Severity = 'BLOCK' | 'WARNING';
 
 export type IssueCode =
+  // LV-8 ADR-1 stage 1b: the design layer (`designLayerIssues`; WARNING when the stored layer already had it, BLOCK when new or changed).
+  | DesignIssueCode
   | 'ROOM_BOUNDARY'
   | 'VERTICAL_BOUNDARY'
   | 'STEP_STRADDLE'
@@ -239,13 +253,23 @@ export type IssueCode =
   | 'WALKWAY_CLEARANCE'
   | 'ITEM_OVERLAP'
   | 'CAPTURED_OVERLAP'
+  // M9-1d C3: two captured boxes overlap each other (no placed item involved). Advisory only.
+  | 'CAPTURED_PAIR_OVERLAP'
   | 'STRUCTURE_COLLISION'
+  // LV-8f §3.4: an item runs into a design joinery box or a partial lining (`designOf(room).obstacles`); a kitchen-run member gets the run code instead
+  | 'JOINERY_ITEM_OVERLAP'
+  | 'JOINERY_RUN_OVERLAP'
   | 'WALL_PENETRATION'
   | 'OPENING_FRAME_COLLISION'
   | 'CURTAIN_NOT_ON_WINDOW'
   | 'WALL_ITEM_DETACHED'
   | 'WALL_TOO_SHORT'
   | 'CURTAIN_NOT_ON_RAIL'
+  // CV2-21 layered curtain rails (curtainLayers.ts `curtainLayerIssues`)
+  | 'CURTAIN_LAYER_DUPLICATE'
+  | 'CURTAIN_LAYER_STALE'
+  | 'CURTAIN_LAYER_UNASSIGNED'
+  | 'CURTAIN_LAYER_TIGHT'
   // CV2-16d0c opening products (openingProductIssues)
   | 'OPENING_PRODUCT_MISFIT'
   | 'OPENING_PRODUCT_TYPE_MISMATCH'
@@ -330,7 +354,10 @@ export type IssueCode =
   | 'PARAM_NOT_ALLOWED'
   | 'PARAM_OUT_OF_RANGE'
   | 'PARAM_OFF_STEP'
-  | 'HOST_KIND_NOT_ALLOWED';
+  | 'HOST_KIND_NOT_ALLOWED'
+  // CV2-25a1 skirting-v1 WARNINGs (skirting/issues.ts)
+  | 'BASEBOARD_WALL_UNRESOLVED'
+  | 'BASEBOARD_PROFILE_UNKNOWN';
 
 export interface PlacementIssue {
   code: IssueCode;
@@ -419,12 +446,31 @@ export interface ValidationOptions {
    * Absent means no baseline, so it only warns.
    */
   previousOpeningProducts?: ReadonlyMap<string, string>;
+  /**
+   * LV-8 ADR-1: the stored scene's `designZones`, the baseline of the layer's issues: a zone identical to the stored one only warns
+   * (a room edit changed under it), a new or changed zone blocks. Absent = every zone counts as new.
+   */
+  previousDesignZones?: readonly DesignZone[];
+  /**
+   * LV-8g: what only the API knows about a skylight's room (top storey, stairwell cuts); absent = not evaluated (the editor's local validation).
+   * Passed only when the layer holds a CEILING_OPENING.
+   */
+  ceilingOpeningEnv?: CeilingOpeningEnv;
+  /**
+   * LV-8g: the stored scene's items, so a ceiling item next to a skylight that is kept exactly as stored (and whose opening is unchanged) only
+   * warns while a new or moved one blocks. Absent = every item counts as new.
+   */
+  previousItems?: readonly PlacedItem[];
+  /**
+   * LV-8g-3 hook (nothing passes it yet): the clear size of the catalogue products bound to skylights, for `CEILING_OPENING_PRODUCT_SIZE`.
+   */
+  openingProductSizes?: ReadonlyMap<string, { clearWidth: number; clearHeight: number }>;
 }
 
 const DEFAULTS: Required<
   Omit<
     ValidationOptions,
-    'previousAnchors' | 'previousSurfaceBindings' | 'recessRootGeometry' | 'previousCustomFurniture' | 'templates' | 'runParts' | 'modular' | 'previousModular' | 'visibleProductIds' | 'previousItemParams' | 'previousOpeningProducts'
+    'previousAnchors' | 'previousSurfaceBindings' | 'recessRootGeometry' | 'previousCustomFurniture' | 'templates' | 'runParts' | 'modular' | 'previousModular' | 'visibleProductIds' | 'previousItemParams' | 'previousOpeningProducts' | 'previousDesignZones' | 'ceilingOpeningEnv' | 'previousItems' | 'openingProductSizes'
   >
 > = {
   walkwayWidth: 0.6,
@@ -475,7 +521,8 @@ export interface ItemCheckContext {
   scene: SceneDocument;
   polygon: Vec2[];
   walls: WallSegment[];
-  structures: { id: string; corners: Vec2[] }[];
+  /** `bottom` is a hanging wall's underside (P3-2g-i), 0 for the rest. */
+  structures: { id: string; corners: Vec2[]; bottom: number; hanging: boolean }[];
   doorArcs: { id: string; poly: Vec2[] }[];
   doorFronts: { id: string; poly: Vec2[] }[];
   openingFrames: OpeningFrame[];
@@ -483,6 +530,10 @@ export interface ItemCheckContext {
   walkwayWidth: number;
   /** CV3-03 §9.2: the wall a WALL item hangs on (run members: their run frame's wall, room wall or face). */
   wallOf: (item: SceneDocument['items'][number]) => WallSegment | undefined;
+  /** LV-8f §3.4: the design's joinery boxes and partial linings (empty without a layer). */
+  obstacles?: readonly DesignObstacle[];
+  /** LV-8f: placed item id -> run id for the kitchen-run members (they get `JOINERY_RUN_OVERLAP`, once, not the item code). */
+  runMemberOf?: ReadonlyMap<string, string>;
 }
 
 /**
@@ -546,7 +597,13 @@ function itemCheckContext(
   const walls = wallsOf(polygon);
   const sliding = slidingDoorIds(room, scene, products);
   // Columns and interior walls (task 40) are solid from floor to ceiling.
-  const structures = (room.structures ?? []).map((s) => ({ id: s.id, corners: structureCorners(s) }));
+  // A hanging wall (P3-2g-i) stops short of the floor: `bottom` is its underside, 0 for the rest.
+  const structures = (room.structures ?? []).map((s) => ({
+    id: s.id,
+    corners: structureCorners(s),
+    bottom: structureBottom(s, room.ceilingHeight),
+    hanging: isHangingWall(s),
+  }));
 
   const doorArcs = room.openings
     .filter((o) => o.type === 'DOOR' && !sliding.has(o.id))
@@ -596,6 +653,8 @@ function itemCheckContext(
     room, scene, polygon, walls, structures, doorArcs, doorFronts, openingFrames,
     wallTolerance: opt.wallTolerance, walkwayWidth: opt.walkwayWidth,
     wallOf: (item) => itemWallSegment(item, room, layout, walls) ?? undefined,
+    ...(designOf(room as DesignRoom).obstacles.length ? { obstacles: designOf(room as DesignRoom).obstacles } : {}),
+    ...(layout ? { runMemberOf: layout.memberOf } : {}),
   };
 }
 
@@ -705,7 +764,7 @@ export function itemIssues(p: PlacedEntry, ctx: ItemCheckContext, tooTall: boole
       const d = signedDistanceToWall(p.fp.cx, p.fp.cz, wall.start, wall.inwardNormal);
       // AI-07 E6c: a curtain hanging from a rail on its wall is centred on the rod, CURTAIN_RAIL_STANDOFF off the wall
       // (`curtainOnRail`), not with its back on the wall. Penetration still uses the back face.
-      const expected = wallCentreDistance(p.dims, scene.curtainRails, p.item.wallIndex, projectAlongWall(p.fp.cx, p.fp.cz, wall));
+      const expected = wallCentreDistance(p.dims, scene, p.item, projectAlongWall(p.fp.cx, p.fp.cz, wall));
       if (d - p.dims.depth / 2 < -ctx.wallTolerance) {
         issues.push({
           code: 'WALL_PENETRATION',
@@ -815,7 +874,11 @@ export function itemIssues(p: PlacedEntry, ctx: ItemCheckContext, tooTall: boole
   // floor, wall, surface or ceiling item — can share their footprint. A rug is flat like the
   // other overlap rules treat it, and a flush fit (edge contact) is not an overlap.
   if (productKind(p.dims, p.anchor) !== 'rug') {
-    const hit = ctx.structures.find((s) => convexPolygonsOverlap(p.corners, s.corners));
+    // P3-2g-i R10: an item passes under a hanging wall when its top (absolute) is not above the underside.
+    const itemTop = p.item.position.y + p.dims.height;
+    const hit = ctx.structures.find(
+      (s) => !(s.hanging && itemTop <= s.bottom + 1e-6) && convexPolygonsOverlap(p.corners, s.corners),
+    );
     if (hit) {
       issues.push({
         code: 'STRUCTURE_COLLISION',
@@ -823,6 +886,21 @@ export function itemIssues(p: PlacedEntry, ctx: ItemCheckContext, tooTall: boole
         itemIds: [p.id],
         message: 'This item goes into a column or wall.',
       });
+    }
+  }
+
+  // LV-8f §3.4: a design joinery box (or a lining that stops short of the ceiling) is solid over its own height range only, so a lamp hung above a
+  // TV unit is fine. Same shape as STRUCTURE_COLLISION (always BLOCK, no baseline); rugs are exempt like there. A kitchen-run member is
+  // reported by the run code, once.
+  if (ctx.obstacles?.length && productKind(p.dims, p.anchor) !== 'rug') {
+    const hit = obstacleHit(ctx.obstacles, [p.corners], p.item.position.y, p.item.position.y + p.dims.height);
+    if (hit) {
+      const runId = ctx.runMemberOf?.get(p.id);
+      issues.push(
+        runId !== undefined
+          ? { code: 'JOINERY_RUN_OVERLAP', severity: 'BLOCK', itemIds: [p.id], message: 'This kitchen run runs into built-in joinery.', details: { runId, zoneId: hit.zoneId } }
+          : { code: 'JOINERY_ITEM_OVERLAP', severity: 'BLOCK', itemIds: [p.id], message: 'This item goes into built-in joinery.', details: { zoneId: hit.zoneId } },
+      );
     }
   }
 
@@ -991,12 +1069,19 @@ function geometryKey(issue: PlacementIssue, signatures: ReadonlyMap<string, stri
   return `${issueKey(issue)}#${named.join('#')}`;
 }
 
+/** What makes a stored item "the same" for the skylight rule: product, anchor, place (to the millimetre) and rotation. */
+const placeKey = (i: Pick<PlacedItem, 'productId' | 'anchor' | 'position' | 'rotationY'>): string =>
+  JSON.stringify([i.productId, i.anchor, Math.round(i.position.x * 1e3), Math.round(i.position.y * 1e3), Math.round(i.position.z * 1e3), Math.round(i.rotationY * 1e4)]);
+
 export function validateScene(
-  room: RoomDocument,
+  roomInput: RoomDocument,
   input: SceneDocument,
   products: ReadonlyMap<string, ProductDims>,
   options: ValidationOptions = {},
 ): ValidationResult {
+  // LV-8 ADR-1 §3.4: the first line, so server, web and AI cannot forget the layer. Idempotent (a room that is already effective for
+  // this scene is returned as it is), and the very same object, byte-identical outputs, when the scene has no layer.
+  const room = effectiveRoom(roomInput, input);
   const opt = { ...DEFAULTS, ...options };
   const templates = opt.templates ?? opt.previousCustomFurniture?.templates;
   const modular = opt.modular ?? opt.previousModular?.catalog;
@@ -1004,7 +1089,13 @@ export function validateScene(
   // 03d review m1/m4: the stored members' poses are the memory (face-swap vote, detached poses), as on the server.
   const { scene, layout } = deriveRuns(room, input, products, templates, input, opt.previousCustomFurniture?.runPoses);
   const polygon = ensureCounterClockwise(room.floorPolygon);
-  const issues: PlacementIssue[] = [];
+  const issues: PlacementIssue[] = designLayerIssues(input.designZones, designOf(room), opt.previousDesignZones, opt.ceilingOpeningEnv).map((issue) => ({
+    code: issue.code,
+    severity: issue.severity,
+    itemIds: [],
+    message: issue.message,
+    details: { ...(issue.zoneIds.length ? { zoneId: issue.zoneIds.join(',') } : {}), ...issue.details },
+  }));
   const clearances: ItemClearance[] = [];
 
   const surfaceIndex = surfaceItemIndex(scene);
@@ -1050,6 +1141,19 @@ export function validateScene(
 
   const ctx = itemCheckContext(room, scene, polygon, opt, layout, products);
   const { structures } = ctx;
+
+  // M9-5: a matcher product that replaced a scanned box starts out where that box was. Overlaps the scan itself already had
+  // (the box against the boxes next to it, the box against the box another matcher product replaced) are the scan's, not the
+  // user's: they are not reported again unless the product overlaps more than its box did. A product that grows into a wall,
+  // a door, or a neighbour beyond its box stays reported.
+  const scanFootprints = matchScanFootprints(room, scene);
+  /** True when `current` overlaps `other` no more than the scan footprint `scan` did against `scanOther` (and did at all). */
+  const noWorseThanScan = (scan: Vec2[] | undefined, scanOther: Vec2[], current: Vec2[], currentOther: Vec2[]) => {
+    if (!scan) return false;
+    const before = convexIntersectionArea(scan, scanOther);
+    return before > 0 && convexIntersectionArea(current, currentOther) <= before + INHERITED_OVERLAP_SLACK_M2;
+  };
+
 
   // Task 61 (B1): items taller than the room that rest at their lowest legal y (`selfTooTall`); 61-H: a BLOCK like every
   // above-ceiling case, this set only picks the message; a SURFACE guest inherits it from its host.
@@ -1262,6 +1366,8 @@ export function validateScene(
       // Rugs lie under everything.
       if (ka === 'rug' || kb === 'rug') continue;
       if (!convexPolygonsOverlap(a.corners, b.corners)) continue;
+      const scanB = scanFootprints.get(b.id);
+      if (scanB && noWorseThanScan(scanFootprints.get(a.id), scanB, a.corners, b.corners)) continue;
       // A chair may tuck under a table as long as its centre (the seat) stays outside the table top.
       if ((ka === 'table' && kb === 'chair') || (ka === 'chair' && kb === 'table')) {
         const chair = ka === 'chair' ? a : b;
@@ -1286,6 +1392,7 @@ export function validateScene(
     if (productKind(floorItems[i]!.dims, floorItems[i]!.anchor) === 'rug') continue;
     for (const c of captured) {
       if (convexPolygonsOverlap(floorItems[i]!.corners, c.corners)) {
+        if (noWorseThanScan(scanFootprints.get(floorItems[i]!.id), c.corners, floorItems[i]!.corners, c.corners)) continue;
         issues.push({
           code: 'CAPTURED_OVERLAP',
           severity: 'WARNING',
@@ -1327,6 +1434,30 @@ export function validateScene(
         message: 'This ceiling item reaches into the item below it.',
       });
     }
+  }
+
+  // LV-8g (spec §4.1): items near a skylight and the reserved product-size hook. Nothing runs, and no issue is added, without a skylight.
+  const skylights = designOf(room).ceilingOpenings;
+  if (skylights.length > 0) {
+    const stored = new Map((opt.previousItems ?? []).map((i) => [i.id, placeKey(i)] as const));
+    const storedOpenings = new Map((opt.previousDesignZones ?? []).map((z) => [z.id, JSON.stringify(z)] as const));
+    const zoneJson = new Map((input.designZones ?? []).map((z) => [z.id, JSON.stringify(z)] as const));
+    issues.push(
+      ...ceilingOpeningItemIssues(
+        skylights,
+        placed.map((p) => ({ id: p.id, corners: p.corners, anchor: p.anchor, spot: isCeilingRecessGuest(p.dims), kept: stored.get(p.id) === placeKey(p.item) })),
+        (zoneId) => opt.previousDesignZones !== undefined && storedOpenings.get(zoneId) === zoneJson.get(zoneId),
+      ),
+    );
+    if (opt.openingProductSizes)
+      for (const bad of ceilingOpeningProductIssues(skylights, opt.openingProductSizes))
+        issues.push({
+          code: 'CEILING_OPENING_PRODUCT_SIZE',
+          severity: opt.previousDesignZones !== undefined && storedOpenings.get(bad.zoneId) === zoneJson.get(bad.zoneId) ? 'WARNING' : 'BLOCK',
+          itemIds: [],
+          message: 'The skylight product does not fit the opening size.',
+          details: { zoneId: bad.zoneId, productId: bad.productId },
+        });
   }
 
   // Task 61 (owner Q1, S3/N2): room-wall doors and windows whose head is above the room's ceiling height —
@@ -1379,7 +1510,10 @@ export function validateScene(
     const obstacles = [
       ...floorItems.filter((p) => productKind(p.dims, p.anchor) !== 'rug').map((p) => p.corners),
       ...captured.map((c) => c.corners),
-      ...structures.map((s) => s.corners),
+      // A hanging wall leaves the passage below it open (P3-2g-i).
+      ...structures.filter((s) => !s.hanging).map((s) => s.corners),
+      // LV-8f §3.4: a design box or partial lining a person cannot pass (it starts lower than `WALKWAY_OBSTACLE_MAX_BASE_Y`, E); the room polygon is never narrowed.
+      ...(ctx.obstacles ?? []).filter((o) => o.baseY < WALKWAY_OBSTACLE_MAX_BASE_Y).map((o) => [...o.footprint]),
     ];
     const blocked = walkwayClearance(polygon, room.openings, obstacles, opt.walkwayWidth);
     if (blocked.length > 0) {
@@ -1401,6 +1535,18 @@ export function validateScene(
     (a, b) => overlapExempt(a, b) || (layout.memberOf.has(a.id) && layout.memberOf.has(b.id))));
 
   issues.push(...itemParamIssues(scene));
+  // CV2-21: layered curtain rails (nothing to check, and no cost, without `layers`).
+  if (scene.curtainRails?.some((rail) => rail.layers))
+    issues.push(
+      ...curtainLayerIssues(
+        room,
+        scene,
+        new Map(placed.map((p) => [p.id, { id: p.id, dims: p.dims, item: p.item }] as const)),
+        (slug) => CURTAIN_CATEGORIES.has(slug ?? ''),
+      ),
+    );
+  // CV2-25a1: skirting-v1 WARNINGs (nothing to check, and no cost, without the new baseboard fields).
+  issues.push(...skirtingIssues(room, scene));
   issues.push(...paramSpecIssues(scene, products, opt.previousItemParams));
   issues.push(...customFurnitureIssues(scene, opt.previousCustomFurniture, templates));
   // §6.3 step 7: the geometric (G) and warning (W) run issues come after the structural ones.
@@ -1427,12 +1573,72 @@ export function validateScene(
     }
   }
 
+  // M9-1d C3: captured box against captured box, on the effective boxes (moves applied, hidden and replaced dropped).
+  // Advisory: scan truth must stay saveable, so this is never a BLOCK. It names no placed item (`itemIds` is empty).
+  {
+    const effective = effectiveCapturedObjects(room, scene);
+    for (const pair of capturedPairOverlaps(effective)) {
+      const small = effective[pair.small]!;
+      const other = effective[pair.other]!;
+      const [first, second] = [small, other].sort((a, b) => a.id.localeCompare(b.id));
+      const defOf = (o: typeof small) => getCaptureKeyDef(toCaptureKey(o.category, undefined, o.rawCategory));
+      issues.push({
+        code: 'CAPTURED_PAIR_OVERLAP',
+        severity: 'WARNING',
+        itemIds: [],
+        message: pair.duplicate
+          ? 'Two captured boxes sit in the same place; one may be a duplicate.'
+          : 'Two captured boxes overlap; one of them may be wrong.',
+        details: {
+          key: `${first!.id}:${second!.id}`,
+          a: small.id,
+          b: other.id,
+          sharePct: Math.round(pair.share * 100),
+          nameEnA: defOf(small)?.nameEn ?? small.category,
+          nameEnB: defOf(other)?.nameEn ?? other.category,
+          nameTrA: defOf(small)?.nameTr ?? small.category,
+          nameTrB: defOf(other)?.nameTr ?? other.category,
+          ...(pair.duplicate ? { duplicate: 1 } : {}),
+        },
+      });
+    }
+  }
   issues.push(...openingProductIssues(room, scene, polygon, products, placed, opt.previousOpeningProducts));
 
   return { ok: !issues.some((i) => i.severity === 'BLOCK'), issues, clearances };
 }
 
 /** CV2-16d0c: the stored scene's door/window products by opening id, for `ValidationOptions.previousOpeningProducts`. */
+/** Tolerance (m2, 50 cm2) for "no more overlap than the scan had": a product a few millimetres bigger than its box is still the scan's overlap. */
+const INHERITED_OVERLAP_SLACK_M2 = 0.005;
+
+/**
+ * M9-5: for every matcher item (origin MATCH) that replaces a scanned box, the footprint of that box (with the user's move applied, as the
+ * matcher places at the effective pose). Items the user placed themselves are not here: their overlaps are always theirs.
+ */
+function matchScanFootprints(room: Pick<RoomDocument, 'capturedObjects'>, scene: Pick<SceneDocument, 'items' | 'capturedEdits'>): Map<string, Vec2[]> {
+  const out = new Map<string, Vec2[]>();
+  if (!scene.capturedEdits?.length) return out;
+  const matchIds = new Set(scene.items.filter((i) => i.origin === 'MATCH').map((i) => i.id));
+  if (matchIds.size === 0) return out;
+  const objects = new Map(room.capturedObjects.map((o) => [o.id, o]));
+  for (const edit of scene.capturedEdits) {
+    const object = edit.replacedByItemId && matchIds.has(edit.replacedByItemId) ? objects.get(edit.capturedId) : undefined;
+    if (!object) continue;
+    out.set(
+      edit.replacedByItemId!,
+      footprintCorners({
+        cx: object.position.x + (edit.move?.dx ?? 0),
+        cz: object.position.z + (edit.move?.dz ?? 0),
+        width: object.width,
+        depth: object.depth,
+        rotationY: object.rotationY + (edit.move?.dRotationY ?? 0),
+      }),
+    );
+  }
+  return out;
+}
+
 export function previousOpeningProductsOf(scene: Pick<SceneDocument, 'openings'>): Map<string, string> {
   return new Map((scene.openings ?? []).flatMap((f) => (f.productId ? [[f.openingId, f.productId] as [string, string]] : [])));
 }

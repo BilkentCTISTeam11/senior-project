@@ -11,6 +11,38 @@ export const HostToWebSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('host/back') }),
   z.object({ type: z.literal('locale'), lng: z.enum(['tr', 'en']) }),
   z.object({ type: z.literal('error'), message: z.string() }),
+  // P3-6g: the stair editor's live draft for the 3D preview. `params` is validated by the receiver (StairParamsSchema).
+  z.object({
+    type: z.literal('homeStair/draft'),
+    rev: z.number().int().nonnegative(),
+    connectionId: z.string().min(1).max(64).nullable(),
+    params: z.unknown(),
+    spaceAId: z.string().min(1).max(64),
+    spaceBId: z.string().min(1).max(64),
+    // The host's current `home.updatedAt`: when it differs from the page's cached home (e.g. after "Align to floor") the page refetches the home.
+    homeUpdatedAt: z.string().min(1).max(64).optional(),
+  }),
+  // P3-6h: which level and room(s) the stair editor's 3D preview shows. The host sends it after every `ready` (the page
+  // keeps no view across a reload) and whenever the user changes the level chips or picks a room; the page ignores a
+  // `levelId` that is not a level of its home. Before any `view` the page shows the stair's lower level, `only`, focus `lower`.
+  // `levelId: null` means that default level.
+  z.object({
+    type: z.literal('homeStair/view'),
+    levelId: z.string().min(1).max(64).nullable(),
+    mode: z.enum(['upTo', 'only']),
+    focus: z.enum(['pair', 'lower', 'upper']),
+  }),
+  // M9-1f part 2: the one-shot hand-off of products the user picked in the capture review. At most 8 ids and short ids: far under the raw
+  // message cap (MAX_HOST_MESSAGE_CHARS, checked in parseHostToWeb). The page handles it only for its own `designId` and once per handoffId.
+  z.object({
+    type: z.literal('placePending'),
+    designId: z.string().min(1).max(64),
+    handoffId: z.string().min(1).max(64),
+    productIds: z.array(z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i)).min(1).max(8),
+    // M9-1f B1: per-item chips; a keyed one is a lane item resting on a scanned carrier (`s-<cluster uuid>`). An older page drops `items` and places one chip per product.
+    items: z.array(z.object({ productId: z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i), key: z.string().regex(/^s-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/).optional() })).min(1).max(8).optional(),
+    source: z.enum(['capture', 'home', 'b1']).optional(),
+  }).refine((m) => !m.items || m.items.every((item) => m.productIds.some((id) => id.toLowerCase() === item.productId.toLowerCase())), 'items must use the listed productIds'),
 ]);
 export type HostToWeb = z.infer<typeof HostToWebSchema>;
 
@@ -20,14 +52,21 @@ const FpsSchema = z.object({
   avg: z.number().nonnegative(),
 });
 
+/**
+ * Page → host messages larger than this (raw, before any JSON parse) are ignored. Every web → host message is a few hundred bytes
+ * except `share/image`, which carries a PNG as base64 and has its own, higher limit (web copy only: the app's copy has no such message).
+ */
+export const MAX_WEB_MESSAGE_CHARS = 32 * 1024;
+export const MAX_SHARE_IMAGE_MESSAGE_CHARS = 16 * 1024 * 1024;
+
 /** Web → host. */
 export const WebToHostSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('ready') }),
-  z.object({ type: z.literal('share/image'), filename: z.string().min(1), mimeType: z.literal('image/png'), dataBase64: z.string().min(1).regex(/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/) }),
-  z.object({ type: z.literal('auth/refresh'), requestId: z.string().min(1) }),
+  z.object({ type: z.literal('share/image'), filename: z.string().min(1).max(256), mimeType: z.literal('image/png'), dataBase64: z.string().min(1).max(MAX_SHARE_IMAGE_MESSAGE_CHARS).regex(/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/) }),
+  z.object({ type: z.literal('auth/refresh'), requestId: z.string().min(1).max(128) }),
   z.object({
     type: z.literal('nav'),
-    path: z.string().startsWith('/').refine((p) => !p.startsWith('//'), 'relative path only'),
+    path: z.string().max(2048).startsWith('/').refine((p) => !p.startsWith('//'), 'relative path only'),
     state: z.unknown().optional(),
   }),
   z.object({
@@ -42,7 +81,20 @@ export const WebToHostSchema = z.discriminatedUnion('type', [
     windowSec: z.number().positive(),
     sample: z.number().int().nonnegative(),
   }),
-  z.object({ type: z.literal('error'), message: z.string() }),
+  /** P3-3e: `design` = the Tasarla button (open the room in the editor), `menu` = the room's other actions; missing = `menu` (older pages). */
+  z.object({ type: z.literal('homeRoom/selected'), spaceId: z.string().min(1).max(64), action: z.enum(['design', 'menu']).optional() }),
+  z.object({ type: z.literal('homeStair/draftApplied'), rev: z.number().int().nonnegative() }),
+  /** The 3B camera's azimuth (radians, camera-to-target direction on the XZ plane, `atan2(dx, dz)`); the arrows follow the screen. */
+  z.object({ type: z.literal('homeStair/camera'), azimuth: z.number().finite() }),
+  /**
+   * P3-6h: the draft stair is dragged in 3B (editor mode). `point` is the pointer's ray on the horizontal plane at the stair's
+   * lower floor, home metres `[x, z]` (raw pointer; the host keeps the grab offset like it does for the plan drag). `start` on press,
+   * `move` at most once per animation frame, `end` on release, `cancel` when the gesture is aborted (the stair keeps its place).
+   */
+  z.object({ type: z.literal('homeStair/drag'), phase: z.enum(['start', 'move', 'end', 'cancel']), point: z.tuple([z.number().finite(), z.number().finite()]) }),
+  z.object({ type: z.literal('error'), message: z.string().max(2000) }),
+  /** M9-1f part 2: the page handled (or had already handled) this `placePending`; the app drops its pending entry. */
+  z.object({ type: z.literal('placePendingAck'), handoffId: z.string().min(1).max(64) }),
 ]);
 export type WebToHost = z.infer<typeof WebToHostSchema>;
 
@@ -56,12 +108,35 @@ function decode(raw: unknown): unknown {
   }
 }
 
+/** Host messages larger than this (raw, before any JSON parse) are ignored. */
+export const MAX_HOST_MESSAGE_CHARS = 32 * 1024;
+
+/** Size of a raw message in characters (a string as it is; an object as its JSON). Unserialisable objects are infinitely large. */
+function rawChars(raw: unknown): number {
+  if (typeof raw === 'string') return raw.length;
+  try {
+    return (JSON.stringify(raw) ?? '').length;
+  } catch {
+    return Number.POSITIVE_INFINITY;
+  }
+}
+
+function tooLarge(raw: unknown): boolean {
+  return rawChars(raw) > MAX_HOST_MESSAGE_CHARS;
+}
+
 export function parseHostToWeb(raw: unknown): HostToWeb | null {
+  if (tooLarge(raw)) return null;
   const result = HostToWebSchema.safeParse(decode(raw));
   return result.success ? result.data : null;
 }
 
 export function parseWebToHost(raw: unknown): WebToHost | null {
+  const chars = rawChars(raw);
+  if (chars > MAX_SHARE_IMAGE_MESSAGE_CHARS) return null;
   const result = WebToHostSchema.safeParse(decode(raw));
-  return result.success ? result.data : null;
+  if (!result.success) return null;
+  // Only `share/image` may be larger than MAX_WEB_MESSAGE_CHARS.
+  if (chars > MAX_WEB_MESSAGE_CHARS && result.data.type !== 'share/image') return null;
+  return result.data;
 }

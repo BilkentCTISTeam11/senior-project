@@ -1,10 +1,10 @@
 /**
  * FR-DSN-26 walkway clearance: is there a continuous floor path at least `width` wide
- * from the entrance (first door) to every other opening? Solved on a grid: a cell is
+ * from the entrance (first door that is not folding glazing, `entranceOpeningIndex`) to every other opening? Solved on a grid: a cell is
  * walkable when a disc of diameter `width` centred on it fits inside the room and
  * clear of every obstacle footprint. Then BFS from the entrance cell.
  */
-import { type RoomOpening, type Vec2 } from '@keyif/scene-schema';
+import { entranceOpeningIndex, type RoomOpening, type Vec2 } from '@keyif/scene-schema';
 import { aabbOf, convexPolygonsOverlap, distancePointToSegment } from './geometry';
 import { pointInPolygon, wallsOf } from './polygon';
 
@@ -43,8 +43,7 @@ export function createWalkwayGrid(
   openings: readonly RoomOpening[],
   width: number,
 ): WalkwayGrid {
-  const doors = openings.filter((o) => o.type === 'DOOR');
-  const entrance = doors[0];
+  const entrance = openings[entranceOpeningIndex(openings)];
   const targets = entrance ? openings.filter((o) => o.id !== entrance.id) : [];
   const trivial = !entrance || targets.length === 0;
   const r = width / 2;

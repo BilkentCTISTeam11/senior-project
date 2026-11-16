@@ -17,12 +17,12 @@ it('shows exactly the plan capabilities and disabled features', () => {
 });
 
 it.each([
-  [1, '1 room · 1 design', '1 placement per design', '1 oda · 1 tasarım', 'Tasarım başına 1 ürün'],
-  [2, '2 rooms · 2 designs', '2 placements per design', '2 oda · 2 tasarım', 'Tasarım başına 2 ürün'],
-  [0, '0 rooms · 0 designs', '0 placements per design', '0 oda · 0 tasarım', 'Tasarım başına 0 ürün'],
+  [1, '1 home or single room (up to 30 rooms per home) · 1 design', '1 placement per design', '1 ev ya da tek oda (ev başına 30 odaya kadar) · 1 tasarım', 'Tasarım başına 1 ürün'],
+  [2, '2 homes or single rooms (up to 30 rooms per home) · 2 designs', '2 placements per design', '2 ev ya da tek oda (ev başına 30 odaya kadar) · 2 tasarım', 'Tasarım başına 2 ürün'],
+  [0, '0 homes or single rooms (up to 30 rooms per home) · 0 designs', '0 placements per design', '0 ev ya da tek oda (ev başına 30 odaya kadar) · 0 tasarım', 'Tasarım başına 0 ürün'],
   // CV2-16c2: the free plan's new default (default ceiling spots do not count toward it).
-  [50, '50 rooms · 50 designs', '50 placements per design', '50 oda · 50 tasarım', 'Tasarım başına 50 ürün'],
-  [null, 'Unlimited rooms · Unlimited designs', 'Unlimited placements per design', 'Sınırsız oda · Sınırsız tasarım', 'Tasarım başına Sınırsız ürün'],
+  [50, '50 homes or single rooms (up to 30 rooms per home) · 50 designs', '50 placements per design', '50 ev ya da tek oda (ev başına 30 odaya kadar) · 50 tasarım', 'Tasarım başına 50 ürün'],
+  [null, 'Unlimited homes or single rooms (up to 30 rooms per home) · Unlimited designs', 'Unlimited placements per design', 'Sınırsız ev ya da tek oda (ev başına 30 odaya kadar) · Sınırsız tasarım', 'Tasarım başına Sınırsız ürün'],
 ] as const)('formats plan quotas of %s in English and Turkish', (quota, english, placements, turkish, products) => {
   const plan = { roomQuota: quota, designQuota: quota, placementQuota: quota, captureEnabled: false, aiEnabled: true } as Plan;
   const en = planFeatureLines(plan, i18n.getFixedT('en'));

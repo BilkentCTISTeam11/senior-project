@@ -55,3 +55,17 @@ describe('captured edits contract', () => {
     ).toBe(false);
   });
 });
+
+describe('lighting.capturedLightsOn (M9-1c2-c)', () => {
+  it('stays absent on a round trip of a legacy scene and parses false/true', () => {
+    const scene = emptyScene('room');
+    const parsed = SceneDocumentSchema.parse(JSON.parse(JSON.stringify(scene)));
+    expect(parsed.lighting).not.toHaveProperty('capturedLightsOn');
+    expect(JSON.stringify(parsed)).toBe(JSON.stringify(scene));
+    for (const value of [true, false]) {
+      const next = SceneDocumentSchema.parse({ ...scene, lighting: { ...scene.lighting, capturedLightsOn: value } });
+      expect(next.lighting.capturedLightsOn).toBe(value);
+    }
+    expect(SceneDocumentSchema.safeParse({ ...scene, lighting: { ...scene.lighting, capturedLightsOn: 'no' } }).success).toBe(false);
+  });
+});

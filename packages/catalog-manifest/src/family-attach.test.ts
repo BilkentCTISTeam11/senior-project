@@ -1,5 +1,6 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { perfBudget } from './testing/perfBudget';
 import { sha256, stableJson } from './identity';
 import { seedProductDefaults, uuid5 } from './seed-import';
 import {
@@ -1038,7 +1039,7 @@ describe('synthetic scale: 1,200 families', () => {
     expect(plan.counts.families.ATTACH).toBe(30);
     expect(plan.chunks.length).toBeGreaterThanOrEqual(2);
     expect(plan.planSha256).toBe(planFamilyAttach(existing).planSha256);
-    expect(ms).toBeLessThan(5000);
+    expect(ms).toBeLessThan(perfBudget(5000));
   });
 
   it('plans 1,600 families of 2-4 models (4,800 models, the size of the real wave) in a bounded time', () => {
@@ -1053,8 +1054,8 @@ describe('synthetic scale: 1,200 families', () => {
     expect(plan.counts.members.CREATE).toBe(specs.reduce((n, spec) => n + spec.members - 1, 0));
     expect(plan.uploadPlan.length).toBe(plan.counts.members.CREATE * 4);
     expect(plan.chunks.every((c) => c.created <= CHUNK_MAX_PRODUCTS)).toBe(true);
-    expect(ms).toBeLessThan(20_000);
-  }, 60_000);
+    expect(ms).toBeLessThan(perfBudget(20_000));
+  }, perfBudget(60_000));
 });
 
 describe('golden plan (fixtures/family-attach-golden-v1)', () => {

@@ -99,6 +99,7 @@ export function VendorSettingsPage() {
         </Panel>
 
         <div className="space-y-4">
+          <ProfilePanel />
           <NotificationsPanel />
           <SecurityPanel />
         </div>
@@ -339,6 +340,22 @@ function NotificationsPanel() {
       )}
       {save.isError && <p className="mt-2 text-xs text-danger-600">{t('common.error')}</p>}
       <p className="mt-3 text-xs text-ink-500">{t('vendorTeam.notificationsNote')}</p>
+    </Panel>
+  );
+}
+
+/** z8tj1j04hq: the entry to the user's own profile settings (interface language), also behind the top-bar avatar. */
+function ProfilePanel() {
+  const { t } = useTranslation();
+  return (
+    <Panel title={t('vendorProfile.title')}>
+      <p className="text-sm text-ink-500">{t('vendorProfile.openHint')}</p>
+      <Link
+        to="/vendor/profile"
+        className="mt-4 inline-flex h-10 items-center rounded-[9px] border border-ink-200 bg-white px-4 text-sm font-semibold text-ink-950 hover:bg-ink-100"
+      >
+        {t('vendorProfile.open')}
+      </Link>
     </Panel>
   );
 }

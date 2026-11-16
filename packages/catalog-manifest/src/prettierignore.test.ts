@@ -41,4 +41,16 @@ describe('.prettierignore', () => {
     ])
       expect(lines).toContain(`packages/catalog-manifest/data/${name}`);
   });
+
+  it('excludes the CV2-22 overlay files (canonical stableJson bytes are pinned by CV222_OVERLAY_PINS)', () => {
+    const lines = readFileSync(resolve(__dirname, '../../../.prettierignore'), 'utf8')
+      .split('\n')
+      .map((l) => l.trim());
+    for (const name of [
+      'category-roles-cv222.json',
+      'canonical-leaves-cv222.json',
+      'catalog-gated-cv222.json',
+    ])
+      expect(lines).toContain(`packages/catalog-manifest/data/${name}`);
+  });
 });

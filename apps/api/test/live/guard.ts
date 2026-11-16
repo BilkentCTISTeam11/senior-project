@@ -33,6 +33,9 @@ export function liveConfig(): AppConfigService {
   process.env.LOG_LEVEL = 'error';
   // The in-memory ledger of a live run enforces this ceiling in the client, next to the per-run AI_LIVE_MAX_USD stop.
   process.env.AI_MONTHLY_BUDGET_USD = '0.25';
+  // OC-04 04b: the capture ceilings (all capture features; one vendor) sit inside it; capture is off while either is 0.
+  process.env.AI_CAPTURE_MONTHLY_BUDGET_USD = '0.25';
+  process.env.AI_CAPTURE_VENDOR_MONTHLY_BUDGET_USD = '0.25';
   cached = new AppConfigService(new ConfigService(validateEnv(process.env)));
   return cached;
 }

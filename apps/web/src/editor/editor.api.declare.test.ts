@@ -1,0 +1,43 @@
+import { describe, expect, it } from 'vitest';
+import { declaredSceneCapabilities, missingSceneCapabilities, SUPPORTED_SCENE_CAPABILITIES } from './editor.api';
+import { emptyScene, requiredSceneCapabilities, type SceneDocument } from '@keyif/scene-schema';
+
+const withWall = (): SceneDocument => ({ ...emptyScene('r'), designZones: [{ id: 'w', kind: 'WALL_ZONE', wallId: 'w0', from: 0, to: 1 }] } as SceneDocument);
+const BASE = ['custom-furniture-v1', 'custom-furniture-v2', 'modular-v1', 'recess-ceiling-v1', 'curtain-layers-v1', 'skirting-v1', 'material-color-v1', 'design-zones-v1'];
+
+describe('LV-8f-3: design-walls-v1 declaration (spec section 6)', () => {
+  it('is declared by default now: the build renders every kind of the family, so a wall zone design opens editable', () => {
+    expect(declaredSceneCapabilities(true)).toEqual([...BASE, 'design-walls-v1']);
+    // vitest runs without VITE_DECLARE_DESIGN_WALLS: unset = declared (the ship default).
+    // M9-4 P1c: the matcher's origin key follows the LV list.
+    expect(SUPPORTED_SCENE_CAPABILITIES).toEqual([...declaredSceneCapabilities(true), 'match-origin-v1']);
+    expect(missingSceneCapabilities(withWall())).toEqual([]);
+  });
+
+  it('the override VITE_DECLARE_DESIGN_WALLS=0 withdraws the declaration (rollback without a revert): such a build opens a wall zone design read-only', () => {
+    const withdrawn = declaredSceneCapabilities(false);
+    expect(withdrawn).toEqual(BASE);
+    expect(requiredSceneCapabilities(withWall()).filter((key) => !withdrawn.includes(key))).toEqual(['design-walls-v1']);
+  });
+
+  it('design-openings-v1 stays undeclared', () => {
+    expect(declaredSceneCapabilities(true)).not.toContain('design-openings-v1');
+  });
+});
+
+describe('LV-8g-2: design-openings-v1 declaration (spec section 6)', () => {
+  const withSkylight = (): SceneDocument => ({ ...emptyScene('r'), designZones: [{ id: 's', kind: 'CEILING_OPENING', x: 3, z: 3, width: 1, depth: 1, wellDepth: 0.3, host: 'ROOF' }] } as SceneDocument);
+
+  it('is NOT declared by default (production): a design holding a skylight opens read-only', () => {
+    expect(SUPPORTED_SCENE_CAPABILITIES).not.toContain('design-openings-v1');
+    expect(declaredSceneCapabilities(true)).not.toContain('design-openings-v1');
+    expect(missingSceneCapabilities(withSkylight())).toEqual(['design-openings-v1']);
+  });
+
+  it('the dev override VITE_DECLARE_DESIGN_OPENINGS=1 adds exactly that key, after the wall key; the build then opens such a design editable', () => {
+    const dev = declaredSceneCapabilities(true, true);
+    expect(dev).toEqual([...BASE, 'design-walls-v1', 'design-openings-v1']);
+    expect(requiredSceneCapabilities(withSkylight()).filter((key) => !dev.includes(key))).toEqual([]);
+    expect(declaredSceneCapabilities(false, true)).toEqual([...BASE, 'design-openings-v1']);
+  });
+});

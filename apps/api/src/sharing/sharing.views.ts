@@ -1,5 +1,5 @@
 import { RoomDocumentSchema, SceneDocumentSchema } from '@keyif/scene-schema';
-import { polygonArea, type CostSummary } from '@keyif/scene-engine';
+import { areasWithoutDisplayKeys, polygonArea, type CostSummary } from '@keyif/scene-engine';
 import { type Design, type Room } from '../generated/prisma/client';
 import { createHash, randomBytes } from 'node:crypto';
 
@@ -18,6 +18,7 @@ export function toPublicDesign(design: Design, cost: CostSummary) {
 }
 
 export function toPublicRoom(room: Room) {
+  // raw-room: the public room is facts only, never merged (§6.2); the viewer merges the design layer client-side
   const doc = RoomDocumentSchema.parse(room.document);
   const area = polygonArea(doc.floorPolygon);
   return {
@@ -30,10 +31,14 @@ export function toPublicRoom(room: Room) {
       floorPolygon: doc.floorPolygon,
       ceilingHeight: doc.ceilingHeight,
       openings: doc.openings,
-      raisedAreas: doc.raisedAreas,
-      ceilingAreas: doc.ceilingAreas,
-      ...(doc.ceilingFrame ? { ceilingFrame: doc.ceilingFrame } : {}),
+      // LV-8a: geometry only. `groupId` / `preset` (and LV-3s `origin`) are display-only editor data and are not shared.
+      raisedAreas: areasWithoutDisplayKeys(doc.raisedAreas) ?? [],
+      ceilingAreas: areasWithoutDisplayKeys(doc.ceilingAreas) ?? [],
+      // LV-3s: provenance (`origin`) is not shared.
+      ...(doc.ceilingFrame ? { ceilingFrame: (({ origin: _origin, ...frame }) => frame)(doc.ceilingFrame) } : {}),
       ...(doc.structures ? { structures: doc.structures } : {}),
+      // P3-2g §5.5: the doors/windows of those interior walls, geometry only, as for `openings`.
+      ...(doc.structureOpenings ? { structureOpenings: doc.structureOpenings } : {}),
       ...(doc.walls ? { walls: doc.walls } : {}),
     },
   };

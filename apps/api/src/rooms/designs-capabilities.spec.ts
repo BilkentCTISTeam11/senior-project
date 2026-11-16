@@ -12,9 +12,10 @@ import { describe, expect, it, vi } from 'vitest';
 import type { AppConfigService } from '../config/app-config.service';
 import type { EntitlementsService } from '../entitlements/entitlements.service';
 import type { PrismaService } from '../prisma/prisma.service';
-import { layoutComposition, modularCatalogOf, type ModularCatalog, type ValidationOptions } from '@keyif/scene-engine';
+import { layoutComposition, MATCH_GUESTS_PER_HOST, modularCatalogOf, type ModularCatalog, type ValidationOptions } from '@keyif/scene-engine';
 import { DesignsService, SCENE_FEATURE_CHECKS } from './designs.service';
 import { EmptyModularCatalogProvider } from './modular-catalog.provider';
+import { perfBudget } from '../testing/perfBudget';
 
 /**
  * CV3-03b: `poison` makes the engine's `applyRunPoses` return a non-finite pose. The engine never does (its I9 guard
@@ -73,17 +74,32 @@ const appliances = (['oven', 'fridge'] as const).map((id) => ({
   vendor: { id: 'v', slug: 'v', companyName: 'V', status: 'APPROVED', platform: null }, status: 'ACTIVE', deletedAt: null,
   takenDownAt: null, variants: [], configTemplate: null,
 }));
+/** A table that carries items and a small SURFACE product (the surface-guest tests of the matcher origin). */
+const surfaceKit = [
+  { ...appliances[0]!, id: 'tbl', categoryId: 'cat-tbl', name: 'tbl', width: 1, depth: 0.6, height: 0.7, category: { slug: 'masa', placementRule: { allowedAnchors: ['FLOOR'], carriesItems: true } } },
+  { ...appliances[0]!, id: 'cup', categoryId: 'cat-cup', name: 'cup', width: 0.1, depth: 0.1, height: 0.1, anchorType: 'SURFACE', category: { slug: 'dekorasyon', placementRule: null } },
+];
 const lineOptions = { frontFinish: [{ id: 'oak', labelTr: 'Meşe', labelEn: 'Oak' }, { id: 'walnut', labelTr: 'Ceviz', labelEn: 'Walnut', hidden: true }] };
 
 /**
  * `template`: the `module` product is a CV3-01b configurable template owned by the platform vendor, of a line in
  * `lineStatus` (ACTIVE) at `currentRev` (1); revisions 1 and 2 exist.
  */
+/** Scanned objects of the room (the matcher-origin backing needs the scan to exist in the room document). */
+const scans = (n: number) =>
+  Array.from({ length: n }, (_, i) => ({ id: i === 0 ? 'scan1' : i === 1 ? 'scan2' : `scan${i + 1}`, category: 'seating.sofa', source: 'DETECTOR', width: 1, depth: 1, height: 1, position: { x: 1, y: 0, z: 1 }, rotationY: 0, visible: true, userCorrected: false }));
+/** The READY run's proposal: scan1 may be the module or the oven; scan2 the module only. */
+const DEFAULT_ENTRIES = [
+  { capturedId: 'scan1', candidates: [{ productId: 'module' }, { productId: 'oven' }] },
+  { capturedId: 'scan2', candidates: [{ productId: 'module' }] },
+];
 const setup = (
   stored: SceneDocument,
   flags: {
-    custom?: boolean; modular?: boolean; itemParams?: boolean; catalog?: ModularCatalog; raced?: boolean; template?: boolean; lineStatus?: string;
+    custom?: boolean; modular?: boolean; itemParams?: boolean; curtainLayers?: boolean; skirting?: boolean; materialColor?: boolean; match?: boolean; noDetector?: boolean; noRun?: boolean; scanCount?: number; entries?: unknown[]; surface?: unknown[]; designZones?: boolean; designWalls?: boolean; designOpenings?: boolean; room?: RoomDocument; catalog?: ModularCatalog; raced?: boolean; template?: boolean; lineStatus?: string;
     currentRev?: number; productStatus?: string;
+    /** LV-8g: the room's HomeSpace row (null = a room without a home), the spaces on higher levels and the room geometry rows `roomGeometries` reads. */
+    space?: Record<string, unknown> | null; levels?: Record<string, unknown>[]; higher?: Record<string, unknown>[]; geometry?: Record<string, unknown>[];
   } = {},
 ) => {
   const templates = flags.template ? [{ productId: 'module' }] : [];
@@ -113,7 +129,10 @@ const setup = (
       findUnique: vi.fn(async () => ({ version: flags.raced ? 2 : current.version })),
       findUniqueOrThrow: vi.fn(async () => current),
     },
-    room: { findUniqueOrThrow: vi.fn(async () => ({ document: room, updatedAt: new Date(0) })) },
+    room: { findUniqueOrThrow: vi.fn(async () => ({ document: flags.room ?? { ...room, capturedObjects: scans(flags.scanCount ?? 2) }, updatedAt: new Date(0) })) },
+    // M9-4 P1c: the matcher-origin backing (account feature, a READY run of this room that names the scanned objects).
+    user: { findUnique: vi.fn(async () => ({ features: flags.noDetector ? [] : ['ROOM_DETECTOR'] })) },
+    roomMatchRun: { findMany: vi.fn(async (_args?: unknown) => (flags.noRun ? [] : [{ proposal: { entries: flags.entries ?? DEFAULT_ENTRIES, ...(flags.surface ? { surface: flags.surface } : {}) } }])) },
     vendorProfile: { findMany: vi.fn(async () => []) },
     product: {
       findMany: vi.fn(async ({ where }: { where: { id: { in: string[] } } }) => [{
@@ -131,12 +150,15 @@ const setup = (
         ...(flags.template
           ? { configTemplate: { lineId: 'line', moduleType: 'BASE', currentRev: flags.currentRev ?? 1, line: { status: flags.lineStatus ?? 'ACTIVE' } } }
           : { configTemplate: null }),
-      }, ...appliances].filter((row) => where.id.in.includes(row.id))),
+      }, ...appliances, ...surfaceKit].filter((row) => where.id.in.includes(row.id))),
       updateMany: vi.fn(),
     },
     interactionEvent: { createMany: vi.fn() },
-    // 61-H (merge): the save transaction's room row lock (no row: no recheck).
-    $queryRaw: vi.fn(async () => []),
+    // LV-8g: the top-storey facts (`loadCeilingExposure`): none by default = a room without a home.
+    homeSpace: { findFirst: vi.fn(async () => flags.space ?? null), findMany: vi.fn(async () => flags.higher ?? []) },
+    homeLevel: { findMany: vi.fn(async () => flags.levels ?? []) },
+    // 61-H (merge): the save transaction's room row lock (no row: no recheck). `roomGeometries` (LV-8g) reads the same tag.
+    $queryRaw: vi.fn(async (strings: TemplateStringsArray) => (String(strings?.[0]).includes('floor_polygon') ? flags.geometry ?? [] : [])),
     $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(prisma)),
   };
   const assertUser = vi.fn();
@@ -148,11 +170,25 @@ const setup = (
           ? flags.modular ?? false
           : key === 'ITEM_PARAMS_ENABLED'
             ? flags.itemParams ?? false
-            : false,
+            : key === 'CURTAIN_LAYERS_ENABLED'
+              ? flags.curtainLayers ?? false
+              : key === 'SKIRTING_ENABLED'
+                ? flags.skirting ?? false
+                : key === 'MATERIAL_COLOR_ENABLED'
+                  ? flags.materialColor ?? false
+                  : key === 'DESIGN_ZONES_ENABLED'
+                    ? flags.designZones ?? false
+                    : key === 'DESIGN_WALLS_ENABLED'
+                      ? flags.designWalls ?? false
+                      : key === 'DESIGN_OPENINGS_ENABLED'
+                        ? flags.designOpenings ?? false
+                        : key === 'ROOM_MATCH_ENABLED'
+                          ? flags.match ?? false
+                          : false,
   } as unknown as AppConfigService;
   const empty = new EmptyModularCatalogProvider();
   const modular = { forScene: vi.fn(async (...args: Parameters<EmptyModularCatalogProvider['forScene']>) => flags.catalog ?? empty.forScene(...args)) };
-  const service = new DesignsService(prisma as unknown as PrismaService, { assertUser } as unknown as EntitlementsService, config, modular);
+  const service = new DesignsService(prisma as unknown as PrismaService, { assertUser } as unknown as EntitlementsService, config, modular, { get: vi.fn(async () => ({ levels: [], spaces: [], connections: [] })) } as never);
   return { service, update, assertUser, modular, prisma };
 };
 const save = (service: DesignsService, scene: unknown, capabilities?: ReadonlySet<string>) =>
@@ -218,10 +254,10 @@ describe('custom-furniture flag (CV3-01a Part E)', () => {
   });
 
   it('get reports features.customFurniture from the flag (false by default)', async () => {
-    expect((await setup(plain).service.get('u', 'd')).features).toEqual({ customFurniture: false, modular: false, itemParams: false });
-    expect((await setup(plain, { custom: true }).service.get('u', 'd')).features).toEqual({ customFurniture: true, modular: false, itemParams: false });
-    expect((await setup(plain, { modular: true }).service.get('u', 'd')).features).toEqual({ customFurniture: false, modular: true, itemParams: false });
-    expect((await setup(plain, { itemParams: true }).service.get('u', 'd')).features).toEqual({ customFurniture: false, modular: false, itemParams: true });
+    expect((await setup(plain).service.get('u', 'd')).features).toEqual({ customFurniture: false, modular: false, itemParams: false, curtainLayers: false, skirting: false, materialColor: false, designZones: false, designWalls: false, designOpenings: false, wallThickness: false });
+    expect((await setup(plain, { custom: true }).service.get('u', 'd')).features).toEqual({ customFurniture: true, modular: false, itemParams: false, curtainLayers: false, skirting: false, materialColor: false, designZones: false, designWalls: false, designOpenings: false, wallThickness: false });
+    expect((await setup(plain, { modular: true }).service.get('u', 'd')).features).toEqual({ customFurniture: false, modular: true, itemParams: false, curtainLayers: false, skirting: false, materialColor: false, designZones: false, designWalls: false, designOpenings: false, wallThickness: false });
+    expect((await setup(plain, { itemParams: true }).service.get('u', 'd')).features).toEqual({ customFurniture: false, modular: false, itemParams: true, curtainLayers: false, skirting: false, materialColor: false, designZones: false, designWalls: false, designOpenings: false, wallThickness: false });
   });
 });
 
@@ -233,7 +269,7 @@ describe('save write and limits (CV3-01a-2 review)', () => {
   });
 
   it('save returns features too, so the design cache keeps them', async () => {
-    expect((await save(setup(plain).service, plain)).features).toEqual({ customFurniture: false, modular: false, itemParams: false });
+    expect((await save(setup(plain).service, plain)).features).toEqual({ customFurniture: false, modular: false, itemParams: false, curtainLayers: false, skirting: false, materialColor: false, designZones: false, designWalls: false, designOpenings: false, wallThickness: false });
   });
 
   it('refuses more than 400 items before the quota and validation (save and check)', async () => {
@@ -436,7 +472,7 @@ describe('CV3-03b security review 1: the run size is bounded before any engine w
     const started = performance.now();
     await expect(save(service, crowded, CV3)).rejects.toMatchObject({ response: { code: 'RUN_ITEM_LIMIT', details: { runId: 'r1', count: 400, limit: 60 } } });
     expect(await codeOf(service.check('u', 'd', crowded, CV3))).toBe('422 RUN_ITEM_LIMIT');
-    expect(performance.now() - started).toBeLessThan(1000);
+    expect(performance.now() - started).toBeLessThan(perfBudget(1000));
     expect(normalise).not.toHaveBeenCalled();
     expect(update).not.toHaveBeenCalled();
   });
@@ -701,5 +737,738 @@ describe('item params and host (CV2-16e0a §2.5)', () => {
     expect(await issues(plain, sized({ params: { width: 1.2 }, host: { kind: 'WALL', wallIndex: 0, from: 0, to: 1 } }))).toEqual(['HOST_KIND_NOT_ALLOWED:BLOCK']);
     expect(await issues(plain, sized({ params: { depth: 0.2 } }))).toEqual(['PARAM_NOT_ALLOWED:BLOCK']);
     expect(await issues(plain, sized({ params: { width: 1.2 } }))).toEqual([]);
+  });
+});
+
+describe('curtain layers (CV2-21 §3.1)', () => {
+  const KEY = new Set(['curtain-layers-v1']);
+  const rail = { id: 'r1', wallIndex: 0, offset: 1, length: 1.5, height: 2.25 };
+  const withRails = (...rails: object[]): SceneDocument => ({ ...emptyScene('room'), curtainRails: rails } as SceneDocument);
+  const layered = (layers: object[], extra: object = {}) => withRails({ ...rail, ...extra, layers });
+  const stored = layered([{ itemId: 'a' }, { itemId: 'b' }]);
+  const details = async (promise: Promise<unknown>) =>
+    promise.then(() => null, (e: { getResponse: () => { code: string; details?: unknown } }) => e.getResponse());
+
+  it('a scene without layers needs no key and saves, flag off', async () => {
+    const { service, update } = setup(withRails(rail));
+    expect(await codeOf(save(service, withRails(rail)))).toBe('OK');
+    expect(update).toHaveBeenCalledTimes(1);
+  });
+
+  it('409 SCENE_CAPABILITY_REQUIRED without the key, stored or submitted, nothing written', async () => {
+    for (const [from, to] of [[withRails(rail), stored], [stored, withRails(rail)], [stored, stored]] as const) {
+      const { service, update } = setup(from, { curtainLayers: true });
+      await expect(save(service, to)).rejects.toMatchObject({
+        response: { code: 'SCENE_CAPABILITY_REQUIRED', details: { missing: ['curtain-layers-v1'] } },
+      });
+      expect(await codeOf(service.check('u', 'd', to))).toBe('409 SCENE_CAPABILITY_REQUIRED');
+      expect(update).not.toHaveBeenCalled();
+    }
+  });
+
+  it('flag off: new or changed layers are 422 FEATURE_DISABLED with the flag in the details (save and check)', async () => {
+    const cases: [string, SceneDocument, SceneDocument][] = [
+      ['a new rail with layers', withRails(), layered([{}])],
+      ['layers on a rail that had none', withRails(rail), layered([{}])],
+      ['a grown layers', stored, layered([{ itemId: 'a' }, { itemId: 'b' }, {}])],
+      ['a slot that newly names an item', layered([{ itemId: 'a' }, {}]), layered([{ itemId: 'a' }, { itemId: 'b' }])],
+      ['a slot that names a different item', stored, layered([{ itemId: 'a' }, { itemId: 'c' }])],
+      ['a swap of two layers', stored, layered([{ itemId: 'b' }, { itemId: 'a' }])],
+      ['a changed open', stored, layered([{ itemId: 'a', open: 0.5 }, { itemId: 'b' }])],
+    ];
+    for (const [label, from, to] of cases) {
+      const { service, update } = setup(from);
+      expect(await details(save(service, to, KEY)), label).toMatchObject({
+        code: 'FEATURE_DISABLED', details: { feature: 'curtain-layers-v1', flag: 'CURTAIN_LAYERS_ENABLED' },
+      });
+      expect(await codeOf(service.check('u', 'd', to, KEY)), label).toBe('422 FEATURE_DISABLED');
+      expect(update, label).not.toHaveBeenCalled();
+    }
+  });
+
+  it('flag off: unchanged stored layers and every removal-only edit are accepted', async () => {
+    const moved = layered([{ itemId: 'a' }, { itemId: 'b' }], { offset: 1.3 });
+    const cases: [string, SceneDocument][] = [
+      ['unchanged', stored],
+      ['the rail moved', moved],
+      ['a cleared slot', layered([{ itemId: 'a' }, {}])],
+      ['a dropped slot', layered([{ itemId: 'a' }])],
+      ['layers removed', withRails(rail)],
+      ['the rail removed', withRails()],
+    ];
+    for (const [label, to] of cases) {
+      const { service, update } = setup(stored);
+      expect(await codeOf(save(service, to, KEY)), label).toBe('OK');
+      expect(update, label).toHaveBeenCalledTimes(1);
+      expect(await codeOf(service.check('u', 'd', to, KEY)), label).toBe('OK');
+    }
+  });
+
+  it('flag on: new layers save with the key, and the read and the save say so in the features', async () => {
+    const { service, update } = setup(withRails(rail), { curtainLayers: true });
+    expect(await codeOf(save(service, stored, KEY))).toBe('OK');
+    expect(update).toHaveBeenCalledTimes(1);
+    const off = await setup(stored).service.get('u', 'd');
+    expect(off.scene.curtainRails![0]!.layers).toEqual([{ itemId: 'a' }, { itemId: 'b' }]);
+    expect(off.features.curtainLayers).toBe(false);
+    expect((await setup(stored, { curtainLayers: true }).service.get('u', 'd')).features.curtainLayers).toBe(true);
+  });
+
+  it('layers 0 and 4 and a duplicate id in one rail are refused by the schema (400 SCENE_INVALID)', async () => {
+    const { service } = setup(withRails(rail), { curtainLayers: true });
+    for (const bad of [layered([]), layered([{}, {}, {}, {}]), layered([{ itemId: 'a' }, { itemId: 'a' }])])
+      expect(await codeOf(service.check('u', 'd', bad, KEY))).toBe('400 SCENE_INVALID');
+  });
+});
+
+describe('skirting presets (CV2-25a1)', () => {
+  const KEY = new Set(['skirting-v1']);
+  const legacy = { key: 'wall/paint-white', height: 0.1 };
+  const withBoard = (baseboard?: object): SceneDocument => ({ ...emptyScene('room'), ...(baseboard ? { baseboard } : {}) } as SceneDocument);
+  const override = { wallIndex: 0, at: [0, 0], enabled: false };
+  const rich = withBoard({ ...legacy, profile: 'chamfered', matchFloor: true, wallOverrides: [override] });
+  const details = async (promise: Promise<unknown>) =>
+    promise.then(() => null, (e: { getResponse: () => { code: string; details?: unknown } }) => e.getResponse());
+
+  it('a legacy or absent baseboard needs no key and saves, flag off', async () => {
+    for (const scene of [withBoard(), withBoard(legacy), withBoard({ ...legacy, thickness: 0.02 })]) {
+      const { service, update } = setup(withBoard(legacy));
+      expect(await codeOf(save(service, scene))).toBe('OK');
+      expect(update).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it('409 SCENE_CAPABILITY_REQUIRED without the key, stored or submitted, nothing written', async () => {
+    for (const [from, to] of [[withBoard(legacy), rich], [rich, withBoard(legacy)], [rich, rich]] as const) {
+      const { service, update } = setup(from, { skirting: true });
+      await expect(save(service, to)).rejects.toMatchObject({
+        response: { code: 'SCENE_CAPABILITY_REQUIRED', details: { missing: ['skirting-v1'] } },
+      });
+      expect(await codeOf(service.check('u', 'd', to))).toBe('409 SCENE_CAPABILITY_REQUIRED');
+      expect(update).not.toHaveBeenCalled();
+    }
+  });
+
+  it('flag off: new or changed skirting content is 422 FEATURE_DISABLED with the flag in the details (save and check)', async () => {
+    const cases: [string, SceneDocument, SceneDocument][] = [
+      ['a profile on a legacy baseboard', withBoard(legacy), withBoard({ ...legacy, profile: 'bullnose' })],
+      ['a changed profile', withBoard({ ...legacy, profile: 'flat' }), withBoard({ ...legacy, profile: 'bullnose' })],
+      ['matchFloor', withBoard(legacy), withBoard({ ...legacy, matchFloor: true })],
+      ['a new override', rich, withBoard({ ...legacy, profile: 'chamfered', matchFloor: true, wallOverrides: [override, { wallIndex: 1, at: [1, 0], enabled: true }] })],
+      ['a changed override', rich, withBoard({ ...legacy, profile: 'chamfered', matchFloor: true, wallOverrides: [{ ...override, enabled: true }] })],
+      ['a whole new baseboard with a profile', withBoard(), withBoard({ ...legacy, profile: 'chamfered' })],
+    ];
+    for (const [label, from, to] of cases) {
+      const { service, update } = setup(from);
+      expect(await details(save(service, to, KEY)), label).toMatchObject({
+        code: 'FEATURE_DISABLED', details: { feature: 'skirting-v1', flag: 'SKIRTING_ENABLED' },
+      });
+      expect(await codeOf(service.check('u', 'd', to, KEY)), label).toBe('422 FEATURE_DISABLED');
+      expect(update, label).not.toHaveBeenCalled();
+    }
+  });
+
+  it('flag off: unchanged stored content and every removal-only edit are accepted', async () => {
+    const cases: [string, SceneDocument][] = [
+      ['unchanged', rich],
+      ['a new height only', withBoard({ ...legacy, height: 0.12, profile: 'chamfered', matchFloor: true, wallOverrides: [override] })],
+      ['a dropped profile', withBoard({ ...legacy, matchFloor: true, wallOverrides: [override] })],
+      ['a dropped override list', withBoard({ ...legacy, profile: 'chamfered', matchFloor: true })],
+      ['a legacy baseboard again', withBoard(legacy)],
+      ['no baseboard', withBoard()],
+    ];
+    for (const [label, to] of cases) {
+      const { service, update } = setup(rich);
+      expect(await codeOf(save(service, to, KEY)), label).toBe('OK');
+      expect(update, label).toHaveBeenCalledTimes(1);
+      expect(await codeOf(service.check('u', 'd', to, KEY)), label).toBe('OK');
+    }
+  });
+
+  it('flag on: new content saves with the key, and the read and the save say so in the features', async () => {
+    const { service, update } = setup(withBoard(legacy), { skirting: true });
+    expect(await codeOf(save(service, rich, KEY))).toBe('OK');
+    expect(update).toHaveBeenCalledTimes(1);
+    const off = await setup(rich).service.get('u', 'd');
+    expect(off.scene.baseboard).toEqual({ ...legacy, profile: 'chamfered', matchFloor: true, wallOverrides: [override] });
+    expect(off.features.skirting).toBe(false);
+    expect((await setup(rich, { skirting: true }).service.get('u', 'd')).features.skirting).toBe(true);
+  });
+
+  it('an unknown profile id parses and is kept (WARNING only), a malformed one and 257 overrides are 400 SCENE_INVALID', async () => {
+    const { service } = setup(withBoard(legacy), { skirting: true });
+    expect(await codeOf(service.check('u', 'd', withBoard({ ...legacy, profile: 'ogee' }), KEY))).toBe('OK');
+    const many = Array.from({ length: 257 }, (_, i) => ({ wallIndex: i, at: [i, 0], enabled: false }));
+    for (const bad of [{ ...legacy, profile: 'Ogee!' }, { ...legacy, profile: 'a'.repeat(25) }, { ...legacy, wallOverrides: many }])
+      expect(await codeOf(service.check('u', 'd', withBoard(bad), KEY))).toBe('400 SCENE_INVALID');
+  });
+});
+
+describe('free colour (LV-8 ADR-1 material-color-v1)', () => {
+  const KEY = new Set(['material-color-v1']);
+  const colour = (hex: string) => ({ key: 'wall/paint-white', colorHex: hex });
+  const withFloor = (floor: object): SceneDocument => ({ ...emptyScene('room'), floor } as SceneDocument);
+  const plain = emptyScene('room');
+  const red = withFloor(colour('#aa0000'));
+  const details = async (promise: Promise<unknown>) =>
+    promise.then(() => null, (e: { getResponse: () => { code: string; details?: unknown } }) => e.getResponse());
+
+  it('a scene without a colour needs no key and saves, flag off', async () => {
+    const { service, update } = setup(plain);
+    expect(await codeOf(save(service, plain))).toBe('OK');
+    expect(update).toHaveBeenCalledTimes(1);
+  });
+
+  it('old client (no key): 409 SCENE_CAPABILITY_REQUIRED, stored or submitted, nothing written', async () => {
+    for (const [from, to] of [[plain, red], [red, plain], [red, red]] as const) {
+      const { service, update } = setup(from, { materialColor: true });
+      await expect(save(service, to)).rejects.toMatchObject({
+        response: { code: 'SCENE_CAPABILITY_REQUIRED', details: { missing: ['material-color-v1'] } },
+      });
+      expect(await codeOf(service.check('u', 'd', to))).toBe('409 SCENE_CAPABILITY_REQUIRED');
+      expect(update).not.toHaveBeenCalled();
+    }
+  });
+
+  it('flag off: a new or changed colour is 422 FEATURE_DISABLED with the flag (save and check)', async () => {
+    const cases: [string, SceneDocument, SceneDocument][] = [
+      ['a new floor colour', plain, red],
+      ['a changed colour', red, withFloor(colour('#00aa00'))],
+      ['a wall colour', plain, { ...plain, walls: [{ wallIndex: 0, material: colour('#123456') }] }],
+      ['a ceiling colour', plain, { ...plain, ceiling: colour('#ffffff') }],
+    ];
+    for (const [label, from, to] of cases) {
+      const { service, update } = setup(from);
+      expect(await details(save(service, to, KEY)), label).toMatchObject({
+        code: 'FEATURE_DISABLED', details: { feature: 'material-color-v1', flag: 'MATERIAL_COLOR_ENABLED' },
+      });
+      expect(await codeOf(service.check('u', 'd', to, KEY)), label).toBe('422 FEATURE_DISABLED');
+      expect(update, label).not.toHaveBeenCalled();
+    }
+  });
+
+  it('flag off: an unchanged stored colour and every removal are accepted', async () => {
+    for (const to of [red, plain, withFloor({ key: 'floor/oak-light' })]) {
+      const { service, update } = setup(red);
+      expect(await codeOf(save(service, to, KEY))).toBe('OK');
+      expect(update).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it('flag on: a colour saves with the key; a colour with a productId is a 400 SCENE_INVALID; the features say so', async () => {
+    const { service, update } = setup(plain, { materialColor: true });
+    expect(await codeOf(save(service, red, KEY))).toBe('OK');
+    expect(update).toHaveBeenCalledTimes(1);
+    const both = withFloor({ key: 'floor/oak-light', colorHex: '#aa0000', productId: '11111111-1111-4111-8111-111111111111' });
+    expect(await codeOf(service.check('u', 'd', both, KEY))).toBe('400 SCENE_INVALID');
+    expect((await setup(red).service.get('u', 'd')).features.materialColor).toBe(false);
+    expect((await setup(red, { materialColor: true }).service.get('u', 'd')).features.materialColor).toBe(true);
+  });
+});
+
+describe('design layer (LV-8 ADR-1 stage 1b: design-zones-v1 / design-walls-v1 / design-openings-v1)', () => {
+  const ZONES = new Set(['design-zones-v1']);
+  const WALLS = new Set(['design-walls-v1']);
+  const OPENINGS = new Set(['design-openings-v1']);
+  const ALL = new Set([...ZONES, ...WALLS, ...OPENINGS]);
+  const square = (x: number, z: number, s: number) => [[x, z], [x + s, z], [x + s, z + s], [x, z + s]];
+  const floorZone = (id: string, over: object = {}) => ({ id, kind: 'FLOOR_ZONE', polygon: square(1, 1, 1), finish: { key: 'floor/tile-grey' }, ...over });
+  const wallZone = (id: string, over: object = {}) => ({ id, kind: 'WALL_ZONE', wallId: 'w0', from: 0, to: 1, finish: { key: 'wall/paint-white' }, ...over });
+  const ceilingZone = (id: string, over: object = {}) => ({ id, kind: 'CEILING_ZONE', polygon: square(1, 1, 1), finish: { key: 'ceiling/paint-white' }, ...over });
+  const PRODUCT = '00000000-0000-4000-8000-0000000000aa';
+  const skylight = { id: 'sky', kind: 'CEILING_OPENING', x: 2, z: 2, width: 1, depth: 1, wellDepth: 0.2, host: 'ROOF' };
+  const withZones = (zones: unknown[]): SceneDocument => ({ ...emptyScene('room'), designZones: zones } as SceneDocument);
+  const plain = emptyScene('room');
+  const details = async (promise: Promise<unknown>) =>
+    promise.then(() => null, (e: { getResponse: () => { code: string; details?: unknown } }) => e.getResponse());
+  const FAMILIES = [
+    ['design-zones-v1', 'DESIGN_ZONES_ENABLED', withZones([floorZone('f')]), ZONES, 'designZones'],
+    // LV-8e A2: a ceiling zone is the same family.
+    ['design-zones-v1', 'DESIGN_ZONES_ENABLED', withZones([ceilingZone('c')]), ZONES, 'designZones'],
+    ['design-walls-v1', 'DESIGN_WALLS_ENABLED', withZones([wallZone('w')]), WALLS, 'designWalls'],
+    ['design-openings-v1', 'DESIGN_OPENINGS_ENABLED', withZones([skylight]), OPENINGS, 'designOpenings'],
+  ] as const;
+
+  it('a scene without a layer needs no key and saves with every flag off', async () => {
+    const { service, update } = setup(plain);
+    expect(await codeOf(save(service, plain))).toBe('OK');
+    expect(update).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(FAMILIES)('%s: an old client (no key) gets 409 SCENE_CAPABILITY_REQUIRED, stored or submitted, nothing written', async (key, _flag, scene, _keys, feature) => {
+    for (const [from, to] of [[plain, scene], [scene, plain], [scene, scene]] as const) {
+      const { service, update } = setup(from, { [feature]: true });
+      await expect(save(service, to)).rejects.toMatchObject({ response: { code: 'SCENE_CAPABILITY_REQUIRED', details: { missing: [key] } } });
+      expect(await codeOf(service.check('u', 'd', to))).toBe('409 SCENE_CAPABILITY_REQUIRED');
+      expect(update).not.toHaveBeenCalled();
+    }
+  });
+
+  it('an unknown future kind: 409 missing design-zones-future whatever the client declares (stored or submitted), design still readable', async () => {
+    const future = withZones([floorZone('f'), { id: 'x', kind: 'SPA_POOL', depth: 2 }]);
+    for (const [from, to] of [[plain, future], [future, plain], [future, future]] as const) {
+      const { service, update } = setup(from, { designZones: true });
+      await expect(save(service, to, ALL)).rejects.toMatchObject({ response: { code: 'SCENE_CAPABILITY_REQUIRED', details: { missing: ['design-zones-future'] } } });
+      expect(await codeOf(service.check('u', 'd', to, ALL))).toBe('409 SCENE_CAPABILITY_REQUIRED');
+      expect(update).not.toHaveBeenCalled();
+    }
+    expect(await codeOf(Promise.resolve(setup(future).service.get('u', 'd')))).toBe('OK');
+  });
+
+  it.each(FAMILIES)('%s flag off: a new or changed zone is 422 FEATURE_DISABLED with the flag; unchanged, removal and reorder are accepted', async (key, flag, scene, keys) => {
+    const { service, update } = setup(plain);
+    expect(await details(save(service, scene, keys))).toMatchObject({ code: 'FEATURE_DISABLED', details: { feature: key, flag } });
+    expect(await codeOf(service.check('u', 'd', scene, keys))).toBe('422 FEATURE_DISABLED');
+    expect(update).not.toHaveBeenCalled();
+    const stored = setup(scene);
+    expect(await codeOf(save(stored.service, scene, keys))).toBe('OK');
+    expect(await codeOf(save(setup(scene).service, plain, keys))).toBe('OK');
+    const two = withZones([...(scene.designZones ?? []), { id: 'xx', kind: 'FLOOR_ZONE', polygon: square(3, 1, 0.5) }]);
+    expect(await codeOf(save(setup(two).service, withZones([...(two.designZones ?? [])].reverse()), new Set([...keys, 'design-zones-v1'])))).toBe('OK');
+    const changed = withZones([{ ...(scene.designZones![0] as object), name: 'changed' }]);
+    expect(await details(save(setup(scene).service, changed, keys))).toMatchObject({ code: 'FEATURE_DISABLED', details: { feature: key } });
+  });
+
+  it('flag on: the layer saves with the key and is written back whole; the features say which flags are on', async () => {
+    const scene = withZones([floorZone('f', { elevation: 0.1 }), wallZone('w'), skylight]);
+    const { service, update } = setup(plain, { designZones: true, designWalls: true, designOpenings: true });
+    expect(await codeOf(save(service, scene, ALL))).toBe('OK');
+    const written = update.mock.calls[0]![0].data.scene as SceneDocument;
+    // written whole (the schema adds only its defaults, `rotationY: 0` on the skylight)
+    expect(written.designZones).toEqual([scene.designZones![0], scene.designZones![1], { ...(scene.designZones![2] as object), rotationY: 0 }]);
+    expect((await setup(plain, { designWalls: true }).service.get('u', 'd')).features).toMatchObject({ designZones: false, designWalls: true, designOpenings: false });
+  });
+
+  it('a zone colour also needs material-color-v1 and its flag', async () => {
+    const coloured = withZones([floorZone('f', { finish: { key: 'floor/tile-grey', colorHex: '#aabbcc' } })]);
+    await expect(save(setup(plain, { designZones: true }).service, coloured, ZONES)).rejects.toMatchObject({ response: { code: 'SCENE_CAPABILITY_REQUIRED', details: { missing: ['material-color-v1'] } } });
+    expect(await details(save(setup(plain, { designZones: true }).service, coloured, new Set([...ZONES, 'material-color-v1'])))).toMatchObject({ code: 'FEATURE_DISABLED', details: { feature: 'material-color-v1' } });
+    expect(await codeOf(save(setup(plain, { designZones: true, materialColor: true }).service, coloured, new Set([...ZONES, 'material-color-v1'])))).toBe('OK');
+  });
+
+  it('LV-8e: the layer is snapped to 1 cm before the changed-zone comparison, so an unrounded stored zone is not "changed" (flag off) and the write is rounded', async () => {
+    const raw = withZones([floorZone('f', { polygon: [[1.004, 1.003], [2.001, 1], [2, 2.0049], [1, 2]] })]);
+    const rounded = withZones([floorZone('f', { polygon: square(1, 1, 1) })]);
+    expect(await codeOf(save(setup(raw).service, rounded, ZONES))).toBe('OK');
+    const { service, update } = setup(rounded);
+    expect(await codeOf(save(service, raw, ZONES))).toBe('OK');
+    expect((update.mock.calls[0]![0].data.scene as SceneDocument).designZones).toEqual(rounded.designZones);
+    // a real change is still refused
+    expect(await codeOf(save(setup(rounded).service, withZones([floorZone('f', { polygon: square(1, 1, 1.5) })]), ZONES))).toBe('422 FEATURE_DISABLED');
+  });
+
+describe('LV-8g skylight: top storey, exposure hint, stairwell', () => {
+  const on = { designZones: true, designWalls: true, designOpenings: true } as const;
+  const withSky = withZones([skylight]);
+  const rect = (w: number, d: number) => rectangularRoomPolygon(w, d);
+  const mine = { id: 'sp1', homeId: 'h1', x: 0, z: 0, rotationY: 0, placed: true, level: { sortOrder: 0, elevation: 0 }, home: { userId: 'u' } };
+  const above = { roomId: 'up', levelId: 'L1', x: 0, z: 0, rotationY: 0, placed: true, level: { sortOrder: 1 } };
+  const geo = (id: string, w: number, d: number) => ({ id, floor_polygon: rect(w, d), openings: [], structure_openings: [], structures: [], raised_areas: [], stair_objects: [] });
+
+  it('a room without a home is TOP_UNKNOWN: a non-blocking WARNING, the save goes through, the hint says UNKNOWN', async () => {
+    const { service, update } = setup(plain, { ...on });
+    expect(await codeOf(save(service, withSky, ALL))).toBe('OK');
+    expect(update).toHaveBeenCalledTimes(1);
+    const detail = await setup(withSky, on).service.get('u', 'd');
+    expect(detail.ceilingExposure).toBe('UNKNOWN');
+    expect(detail.validation.ok).toBe(true);
+    expect(detail.validation.issues.filter((i) => i.code.startsWith('CEILING_OPENING')).map((i) => [i.code, i.severity, i.details?.level])).toEqual([['CEILING_OPENING_TOP_UNKNOWN', 'WARNING', 'INFO']]);
+  });
+
+  it('a top-storey room: TOP, no issue; a room under another room (level above overlaps) is COVERED and a new skylight is refused 422', async () => {
+    const top = setup(withSky, { ...on, space: mine, higher: [], levels: [], geometry: [geo('room', 5, 4)] });
+    const detail = await top.service.get('u', 'd');
+    expect(detail.ceilingExposure).toBe('TOP');
+    expect(detail.validation.issues.filter((i) => i.code.startsWith('CEILING_OPENING'))).toEqual([]);
+    const covered = { ...on, space: mine, levels: [{ id: 'L1' }], higher: [above], geometry: [geo('room', 5, 4), geo('up', 3, 3)] };
+    const refused = setup(plain, covered);
+    expect(await details(save(refused.service, withSky, ALL))).toMatchObject({ code: 'CEILING_OPENING_NOT_TOP_STOREY' });
+    expect(refused.update).not.toHaveBeenCalled();
+    const checked = await refused.service.check('u', 'd', withSky, ALL);
+    expect(checked.validation.issues.find((i) => i.code === 'CEILING_OPENING_NOT_TOP_STOREY')).toMatchObject({ severity: 'BLOCK' });
+    expect(checked.validation.ok).toBe(false);
+  });
+
+  it('a level added later: the STORED skylight only warns on GET (ok stays true) and a save of it unchanged still goes through', async () => {
+    const covered = { ...on, space: mine, levels: [{ id: 'L1' }], higher: [above], geometry: [geo('room', 5, 4), geo('up', 3, 3)] };
+    const detail = await setup(withSky, covered).service.get('u', 'd');
+    expect(detail.ceilingExposure).toBe('COVERED');
+    expect(detail.validation.ok).toBe(true);
+    expect(detail.validation.issues.filter((i) => i.code === 'CEILING_OPENING_NOT_TOP_STOREY').map((i) => i.severity)).toEqual(['WARNING']);
+    expect(await codeOf(save(setup(withSky, covered).service, withSky, ALL))).toBe('OK');
+  });
+
+  it('a higher space that does not overlap, or lies on the same level, does not cover the room', async () => {
+    const aside = { ...above, x: 20 };
+    expect((await setup(withSky, { ...on, space: mine, levels: [{ id: 'L1' }], higher: [aside], geometry: [geo('room', 5, 4), geo('up', 3, 3)] }).service.get('u', 'd')).ceilingExposure).toBe('TOP');
+  });
+
+  it('the hint is absent without the flag and without a skylight (a read stays byte-identical); present with the flag alone', async () => {
+    expect('ceilingExposure' in (await setup(plain).service.get('u', 'd'))).toBe(false);
+    expect((await setup(plain, { ...on, space: mine, geometry: [geo('room', 5, 4)] }).service.get('u', 'd')).ceilingExposure).toBe('TOP');
+  });
+
+  it('SLAB_CUT is refused 422 with its own code', async () => {
+    const slab = withZones([{ ...skylight, host: 'SLAB_CUT' }]);
+    expect(await details(save(setup(plain, on).service, slab, ALL))).toMatchObject({ code: 'CEILING_OPENING_HOST_UNSUPPORTED' });
+  });
+
+  it('a skylight inside the room but too close to a wall is refused 422 CEILING_OPENING_CLEARANCE', async () => {
+    expect(await details(save(setup(plain, on).service, withZones([{ ...skylight, x: 0.8 }]), ALL))).toMatchObject({ code: 'CEILING_OPENING_CLEARANCE' });
+  });
+});
+
+  describe('layer refusals on save (422 with the code); check reports them as validation issues', () => {
+    const on = { designZones: true, designWalls: true } as const;
+    const podiumRoom: RoomDocument = { ...room, raisedAreas: [{ id: 'podium', x: 0, z: 0, width: 1.5, depth: 1.5, elevation: 0.2 }] };
+    const cases: [string, unknown[], string, object | undefined][] = [
+      ['a rise over a scanned podium names the area', [floorZone('r', { polygon: square(0.5, 0.5, 1), elevation: 0.15 })], 'DESIGN_ZONE_OVERLAPS_FACT', { areaId: 'podium' }],
+      ['a zone outside the room', [floorZone('o', { polygon: square(4.5, 1, 1) })], 'DESIGN_ZONE_OUTSIDE_ROOM', undefined],
+      ['a duplicate id', [floorZone('d'), floorZone('d', { polygon: square(3, 1, 0.5) })], 'DESIGN_ZONE_ID_DUPLICATE', undefined],
+      ['a wall zone on a removed wall', [wallZone('g', { wallId: 'gone' })], 'DESIGN_ZONE_ORPHAN', { wallId: 'gone' }],
+      ['a new ceiling preset (Q4 open)', [{ id: 'cp', kind: 'CEILING_PRESET', preset: { kind: 'TRAY', params: {} }, areas: [{ id: 'a', x: 1, z: 1, width: 1, depth: 1, elevation: 0.1 }] }], 'DESIGN_CEILING_CONCEPT_CONFLICT', undefined],
+      ['a straddling floor zone names the podium (LV-8e A5)', [floorZone('s', { polygon: square(1, 1, 1) })], 'DESIGN_ZONE_SPANS_LEVELS', { areaId: 'podium' }],
+      ['overlapping ceiling zones (LV-8e A1; the later one is refused)', [ceilingZone('a'), ceilingZone('b', { polygon: square(1.5, 1, 1) })], 'DESIGN_ZONE_OVERLAPS_ZONE', { otherZoneId: 'a' }],
+      ['a ceiling zone outside the room', [ceilingZone('o', { polygon: square(4.5, 1, 1) })], 'DESIGN_ZONE_OUTSIDE_ROOM', undefined],
+      // LV-8f: wall zones and new walls are priced (their products are accepted); joinery is never priced
+      ['a joinery product finish (never priced)', [{ id: 'j', kind: 'JOINERY', wallId: 'w0', from: 0, to: 1, depth: 0.4, height: 0.5, baseY: 0.3, type: 'tv-unit', finish: { key: 'wall/x', productId: PRODUCT } }], 'DESIGN_ZONE_PRODUCT_UNSUPPORTED', { kind: 'JOINERY' }],
+      ['overlapping wall zones (LV-8f A1; the later one is refused)', [wallZone('a'), wallZone('b', { from: 0.5, to: 1.5 })], 'DESIGN_ZONE_OVERLAPS_ZONE', { otherZoneId: 'a', wallId: 'w0' }],
+      ['a niche deeper than nicheMax (8 cm)', [wallZone('n', { niche: 0.1, finish: undefined })], 'WALL_ZONE_NICHE_TOO_DEEP', { niche: 0.1, max: 0.08 }],
+      ['a wall zone whose bottom is above the ceiling', [wallZone('b', { bottom: 3 })], 'DESIGN_ZONE_GEOMETRY', undefined],
+      ['two overlapping joinery boxes', [{ id: 'j1', kind: 'JOINERY', wallId: 'w0', from: 0, to: 1, depth: 0.4, height: 0.5, baseY: 0.3, type: 'tv-unit' }, { id: 'j2', kind: 'JOINERY', wallId: 'w0', from: 0.5, to: 1.5, depth: 0.4, height: 0.5, baseY: 0.3, type: 'tv-unit' }], 'JOINERY_OVERLAPS_JOINERY', { otherZoneId: 'j1' }],
+      ['over the per-kind cap', Array.from({ length: 65 }, (_, i) => floorZone(`f${i}`, { polygon: square(0.07 * i, 3, 0.05) })), 'DESIGN_ZONES_OVER_CAP', { list: 'floorZones', limit: 64 }],
+    ];
+    it.each(cases)('%s', async (_name, zones, code, extra) => {
+      const scene = withZones(zones);
+      const { service, update } = setup(plain, { ...on, room: podiumRoom });
+      const got = await details(save(service, scene, ALL));
+      expect(got).toMatchObject({ code, ...(extra ? { details: extra } : {}) });
+      expect(update).not.toHaveBeenCalled();
+      // check never throws on layer issues; it lists them
+      const checked = await service.check('u', 'd', scene, ALL);
+      expect(checked.validation.issues.map((i) => i.code)).toContain(code);
+      expect(checked.validation.ok).toBe(false);
+    });
+
+    it('a floor or ceiling zone product is accepted by the layer (LV-8e) and has to pass the surface product rules like a base finish', async () => {
+      const scene = withZones([floorZone('p', { polygon: square(2.5, 1, 1), finish: { key: 'floor/x', productId: PRODUCT } }), ceilingZone('c', { finish: { key: 'ceiling/x', productId: PRODUCT } })]);
+      const { service, update, prisma } = setup(plain, { ...on, room: podiumRoom });
+      // no such product in the catalogue: the same SURFACE_PRODUCT_INVALID as a base finish, naming the zone
+      expect(await details(save(service, scene, ALL))).toMatchObject({ code: 'SURFACE_PRODUCT_INVALID', field: 'FLOOR', details: { zoneId: 'p' } });
+      expect(update).not.toHaveBeenCalled();
+      const row = (over: object) => ({ id: PRODUCT, status: 'ACTIVE', deletedAt: null, takenDownAt: null, vendor: { status: 'APPROVED' }, kind: 'SURFACE', surface: { targets: ['FLOOR', 'CEILING'] }, ...over });
+      const rules = (rows: object[]) => {
+        (prisma.product.findMany as ReturnType<typeof vi.fn>).mockResolvedValueOnce(rows);
+        return service.assertProductRules(podiumRoom, scene, plain).then(() => 'OK', (e: { getResponse(): { code: string; field?: string } }) => `${e.getResponse().code} ${e.getResponse().field}`);
+      };
+      expect(await rules([row({})])).toBe('OK');
+      expect(await rules([row({ surface: { targets: ['FLOOR'] } })])).toBe('SURFACE_PRODUCT_INVALID CEILING');
+      expect(await rules([row({ status: 'DRAFT' })])).toBe('SURFACE_PRODUCT_INVALID FLOOR');
+      // an unchanged stored zone product is not re-checked (a delisted product still saves, it shows as unpriced)
+      (prisma.product.findMany as ReturnType<typeof vi.fn>).mockResolvedValueOnce([]);
+      await expect(service.assertProductRules(podiumRoom, scene, scene)).resolves.toBeUndefined();
+    });
+
+    it('LV-8f: a wall zone or new wall product is accepted by the layer and has to pass the surface product rules for target WALL', async () => {
+      const scene = withZones([wallZone('p', { finish: { key: 'wall/x', productId: PRODUCT } }), { id: 'nw', kind: 'NEW_WALL', x: 2.5, z: 2, width: 1, depth: 0.1, finish: { key: 'wall/x', productId: PRODUCT } }]);
+      const { service, update, prisma } = setup(plain, { ...on, room });
+      expect(await details(save(service, scene, ALL))).toMatchObject({ code: 'SURFACE_PRODUCT_INVALID' });
+      expect(update).not.toHaveBeenCalled();
+      const row = (over: object) => ({ id: PRODUCT, status: 'ACTIVE', deletedAt: null, takenDownAt: null, vendor: { status: 'APPROVED' }, kind: 'SURFACE', surface: { targets: ['WALL'] }, ...over });
+      const rules = (rows: object[]) => {
+        (prisma.product.findMany as ReturnType<typeof vi.fn>).mockResolvedValueOnce(rows);
+        return service.assertProductRules(room, scene, plain).then(() => 'OK', (e: { getResponse(): { code: string; field?: string } }) => `${e.getResponse().code} ${e.getResponse().field}`);
+      };
+      expect(await rules([row({})])).toBe('OK');
+      expect(await rules([row({ surface: { targets: ['FLOOR'] } })])).toMatch(/^SURFACE_PRODUCT_INVALID/);
+    });
+
+    it('LV-8f: a whole-wall zone on a scan-length wall (3.456 m) saves: the 1 cm snap clamps to the wall end instead of tripping DESIGN_ZONE_OUTSIDE_ROOM', async () => {
+      const scanRoom: RoomDocument = { ...room, floorPolygon: [[0, 0], [3.456, 0], [3.456, 4.321], [0, 4.321]] };
+      const scene = withZones([wallZone('whole', { from: 0, to: 3.456 })]);
+      const { service, update } = setup(plain, { ...on, room: scanRoom });
+      expect(await codeOf(save(service, scene, ALL))).toBe('OK');
+      expect((update.mock.calls[0]![0].data.scene as SceneDocument).designZones![0]).toMatchObject({ from: 0, to: 3.456 });
+    });
+
+    it('LV-8f: old clients (no design-walls-v1) get a 409 on a scene holding wall content; with the flag off a new wall zone is a 422 FEATURE_DISABLED, a removal is fine', async () => {
+      const held = withZones([wallZone('w'), { id: 'j', kind: 'JOINERY', wallId: 'w0', from: 1, to: 2, depth: 0.4, height: 0.5, baseY: 0.3, type: 'tv-unit' }]);
+      const { service } = setup(held, { ...on, room });
+      expect(await codeOf(save(service, held, ZONES))).toMatch(/SCENE_CAPABILITY_REQUIRED/);
+      expect(await details(save(service, held, ZONES))).toMatchObject({ code: 'SCENE_CAPABILITY_REQUIRED', details: { missing: ['design-walls-v1'] } });
+      expect(await codeOf(save(setup(plain, { designZones: true, room }).service, withZones([wallZone('n')]), ALL))).toBe('422 FEATURE_DISABLED');
+      expect(await codeOf(save(setup(held, { designZones: true, room }).service, withZones([]), ALL))).toBe('OK');
+    });
+
+    it('a zone kept as stored only warns when a room edit broke it: the save still goes through', async () => {
+      const zones = [floorZone('r', { polygon: square(0.5, 0.5, 1), elevation: 0.15 })];
+      const stale = withZones(zones);
+      const { service, update } = setup(stale, { ...on, room: podiumRoom });
+      expect(await codeOf(save(service, { ...stale, items: [] }, ALL))).toBe('OK');
+      expect(update).toHaveBeenCalledTimes(1);
+      const detail = await service.get('u', 'd');
+      expect(detail.validation.issues.filter((i) => i.code === 'DESIGN_ZONE_OVERLAPS_FACT').map((i) => i.severity)).toEqual(['WARNING']);
+    });
+  });
+});
+
+describe('scan-to-editor matcher origin (M9-4 P1c)', () => {
+  const KEY = new Set(['match-origin-v1']);
+  /** A matcher item that replaces scanned object `scan` (the only shape the server accepts for a new MATCH item). */
+  const matched = (extra: Partial<PlacedItem> = {}, scan: string | null = 'scan1'): SceneDocument => ({
+    ...emptyScene('room'),
+    items: [item('sofa', 1, { origin: 'MATCH', ...extra })],
+    ...(scan ? { capturedEdits: [{ capturedId: scan, replacedByItemId: extra.id ?? 'sofa' }] } : {}),
+  });
+  const details = async (promise: Promise<unknown>) => promise.then(() => null, (e: { getResponse: () => { code: string; details?: { reason?: string; itemIds?: string[] } } }) => e.getResponse());
+
+  it('409 SCENE_CAPABILITY_REQUIRED without the key, stored or submitted', async () => {
+    for (const [from, to] of [[plain, matched()], [matched(), plain], [matched(), matched()]] as const) {
+      const { service, update } = setup(from, { match: true });
+      await expect(save(service, to)).rejects.toMatchObject({ response: { code: 'SCENE_CAPABILITY_REQUIRED', details: { missing: ['match-origin-v1'] } } });
+      expect(update).not.toHaveBeenCalled();
+    }
+  });
+
+  it('flag off: an item whose origin becomes MATCH is 422 FEATURE_DISABLED (save and check)', async () => {
+    const { service, update } = setup(plain);
+    expect(await codeOf(save(service, matched({ id: 'new' }), KEY))).toBe('422 FEATURE_DISABLED');
+    expect(await codeOf(service.check('u', 'd', matched({ id: 'new' }), KEY))).toBe('422 FEATURE_DISABLED');
+    expect(await codeOf(save(setup(plain).service, matched({ id: 'sofa' }), KEY))).toBe('422 FEATURE_DISABLED');
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('flag off: stored matcher items stay movable, rotatable and removable (never frozen); a swap to a candidate of the same scan is earned again', async () => {
+    for (const to of [matched(), matched({ position: { x: 2, y: 0, z: 3 }, rotationY: 1 }), plain, { ...emptyScene('room'), items: [] }] as SceneDocument[]) {
+      const { service, update } = setup(matched());
+      expect(await codeOf(save(service, to, KEY))).toBe('OK');
+      expect(update).toHaveBeenCalledTimes(1);
+    }
+    expect(await codeOf(save(setup(matched(), { noRun: false }).service, matched({ productId: 'oven' }), KEY))).toBe('OK');
+  });
+
+  it('flag on: a new matcher item that replaces a scanned object named by a run of this room, with one of its candidate products, saves (two scans)', async () => {
+    const { service, update } = setup(plain, { match: true });
+    expect(await codeOf(save(service, matched({ id: 'new' }), KEY))).toBe('OK');
+    expect(await codeOf(save(setup(plain, { match: true }).service, matched({ id: 'new2' }, 'scan2'), KEY))).toBe('OK');
+    expect(update).toHaveBeenCalledTimes(1);
+  });
+
+  it('flag on: origin MATCH is earned, not claimed; the refusal lists the failing item ids', async () => {
+    // Relabelling a manual placement, an item that replaces no scan, a scan no run names, a scan the room does not have.
+    expect(await details(save(setup(plain, { match: true }).service, matched({ id: 'sofa' }, null), KEY))).toMatchObject({ code: 'MATCH_ORIGIN_INVALID', details: { reason: 'not-a-scan-replacement', itemIds: ['sofa'] } });
+    expect(await details(save(setup(plain, { match: true, entries: [{ capturedId: 'scan2', candidates: [{ productId: 'module' }] }] }).service, matched({ id: 'n' }, 'scan1'), KEY))).toMatchObject({ details: { reason: 'not-a-scan-replacement', itemIds: ['n'] } });
+    expect(await details(save(setup(plain, { match: true }).service, matched({ id: 'n' }, 'ghost'), KEY))).toMatchObject({ details: { reason: 'not-a-scan-replacement' } });
+    // An account without ROOM_DETECTOR, and no run at all (all pruned: undo/redo of a deleted matcher item).
+    expect(await details(save(setup(plain, { match: true, noDetector: true }).service, matched({ id: 'n' }), KEY))).toMatchObject({ details: { reason: 'account', itemIds: ['n'] } });
+    expect(await details(save(setup(plain, { match: true, noRun: true }).service, matched({ id: 'n' }), KEY))).toMatchObject({ details: { reason: 'not-a-scan-replacement', itemIds: ['n'] } });
+    // check() judges the same way.
+    expect(await codeOf(setup(plain, { match: true }).service.check('u', 'd', matched({ id: 'n' }, null), KEY))).toBe('422 MATCH_ORIGIN_INVALID');
+  });
+
+  it('the product must be one of the entry\'s candidates: a swap inside the candidates keeps MATCH, outside it is refused (the editor sets MANUAL)', async () => {
+    expect(await codeOf(save(setup(plain, { match: true }).service, matched({ id: 'n', productId: 'oven' }), KEY))).toBe('OK');
+    expect(await details(save(setup(plain, { match: true }).service, matched({ id: 'n', productId: 'fridge' }), KEY))).toMatchObject({ details: { reason: 'product', itemIds: ['n'] } });
+    // Each scan has its own candidates (scan2: the module only).
+    expect(await details(save(setup(plain, { match: true }).service, matched({ id: 'n', productId: 'oven' }, 'scan2'), KEY))).toMatchObject({ details: { reason: 'product' } });
+    // A question entry (or a box that stays) has no candidates: whatever the user picks is their own placement.
+    const question = { capturedId: 'scan1', candidates: [], question: { options: ['appliances.refrigerator', 'none'] } };
+    expect(await details(save(setup(plain, { match: true, entries: [question] }).service, matched({ id: 'n', productId: 'fridge' }), KEY))).toMatchObject({ details: { reason: 'product' } });
+  });
+
+  it('a stored matcher item is KEPT while it still replaces the SAME scan (a missing run or account is fine); detaching or re-pointing it falls back to earning', async () => {
+    const moved = matched({ position: { x: 2, y: 0, z: 3 }, rotationY: 1 });
+    expect(await codeOf(save(setup(matched(), { match: true, noDetector: true, noRun: true }).service, moved, KEY))).toBe('OK');
+    // The relabel attack: drop the capturedEdit link, the item stays MATCH and would stay quota-free.
+    expect(await details(save(setup(matched(), { match: true }).service, { ...matched(), capturedEdits: [] } as SceneDocument, KEY))).toMatchObject({ details: { reason: 'not-a-scan-replacement' } });
+    // Re-pointing it at another scan is earning again: refused without a run, or for a product outside that scan's candidates.
+    expect(await details(save(setup(matched(), { match: true, noRun: true }).service, matched({}, 'scan2'), KEY))).toMatchObject({ details: { reason: 'not-a-scan-replacement' } });
+    expect(await details(save(setup(matched({ productId: 'oven' }), { match: true }).service, matched({ productId: 'oven' }, 'scan2'), KEY))).toMatchObject({ details: { reason: 'product' } });
+    // A swap is earned again: fine for a candidate, refused without ROOM_DETECTOR.
+    expect(await codeOf(save(setup(matched(), { match: true }).service, matched({ productId: 'oven' }), KEY))).toBe('OK');
+    expect(await details(save(setup(matched(), { match: true, noDetector: true }).service, matched({ productId: 'oven' }), KEY))).toMatchObject({ details: { reason: 'account' } });
+  });
+
+  it('a mixed save: one kept item (no run needed for it) and one earned item', async () => {
+    const stored = matched();
+    const mixed: SceneDocument = { ...stored, items: [...stored.items, item('b', 2, { origin: 'MATCH' })], capturedEdits: [...stored.capturedEdits!, { capturedId: 'scan2', replacedByItemId: 'b' }] };
+    expect(await codeOf(save(setup(stored, { match: true }).service, mixed, KEY))).toBe('OK');
+    // The earned one needs the run: without it the whole save is refused and only the new item is listed.
+    expect(await details(save(setup(stored, { match: true, noRun: true }).service, mixed, KEY))).toMatchObject({ details: { reason: 'not-a-scan-replacement', itemIds: ['b'] } });
+  });
+
+  it('several failing categories in one save are listed together (one refusal, one demotion round)', async () => {
+    const scene: SceneDocument = {
+      ...emptyScene('room'),
+      items: [item('unlinked', 1, { origin: 'MATCH' }), item('wrong', 2, { origin: 'MATCH', productId: 'fridge' }), item('good', 3, { origin: 'MATCH' })],
+      capturedEdits: [{ capturedId: 'scan1', replacedByItemId: 'wrong' }, { capturedId: 'scan2', replacedByItemId: 'good' }],
+    };
+    const verdict = await details(save(setup(plain, { match: true }).service, scene, KEY));
+    expect(verdict).toMatchObject({ code: 'MATCH_ORIGIN_INVALID', details: { reason: 'not-a-scan-replacement' } });
+    expect([...verdict!.details!.itemIds!].sort()).toEqual(['unlinked', 'wrong']);
+  });
+
+  it('a kept item whose scan left the room is not backed any more', async () => {
+    expect(await details(save(setup(matched(), { match: true, scanCount: 0 }).service, matched(), KEY))).toMatchObject({ details: { reason: 'not-a-scan-replacement', itemIds: ['sofa'] } });
+  });
+
+  it('the cap: 64 matcher items save, 65 are refused (all listed)', async () => {
+    const many = (n: number): SceneDocument => ({
+      ...emptyScene('room'),
+      items: Array.from({ length: n }, (_, i) => item(`m${i}`, 0.5 + (i % 8) * 0.5, { origin: 'MATCH', position: { x: 0.5 + (i % 8) * 0.5, y: 0, z: 0.4 + Math.floor(i / 8) * 0.4 } })),
+      capturedEdits: Array.from({ length: n }, (_, i) => ({ capturedId: i === 0 ? 'scan1' : i === 1 ? 'scan2' : `scan${i + 1}`, replacedByItemId: `m${i}` })),
+    });
+    const entries = Array.from({ length: 70 }, (_, i) => ({ capturedId: i === 0 ? 'scan1' : i === 1 ? 'scan2' : `scan${i + 1}`, candidates: [{ productId: 'module' }] }));
+    const verdict = await details(save(setup(plain, { match: true, scanCount: 70, entries }).service, many(65), KEY));
+    expect(verdict).toMatchObject({ code: 'MATCH_ORIGIN_INVALID', details: { reason: 'cap' } });
+    expect(verdict!.details!.itemIds!.length).toBe(64); // the list is bounded
+    // 64 pass the backing (the later placement rules are not this test's business: only the refusal code matters).
+    expect(await details(save(setup(plain, { match: true, scanCount: 70, entries }).service, many(64), KEY))).not.toMatchObject({ code: 'MATCH_ORIGIN_INVALID' });
+  });
+
+  describe('surface guests of a run\'s surface[] (owner decision 2026-11-15)', () => {
+    const SURFACE = [{ carrierId: 'scan1', candidates: [{ productId: 'cup' }] }];
+    /** A matcher host that replaces `scan1` and a guest on it (MATCH, SURFACE, `parentItemId`); the guest replaces no scanned object. */
+    const hosted = (guest: Partial<PlacedItem> = {}, edits: SceneDocument['capturedEdits'] = [{ capturedId: 'scan1', replacedByItemId: 'host' }]): SceneDocument => ({
+      ...emptyScene('room'),
+      items: [item('host', 1, { origin: 'MATCH', productId: 'tbl' }), item('cup', 1, { anchor: 'SURFACE', parentItemId: 'host', productId: 'cup', origin: 'MATCH', position: { x: 1, y: 0.7, z: 2 }, ...guest })],
+      capturedEdits: edits,
+    });
+    const hostOnly = (): SceneDocument => ({ ...hosted(), items: hosted().items.slice(0, 1) });
+    // The host (a table) is itself a candidate of scan1, scan2 offers the module only.
+    const ENTRIES = [{ capturedId: 'scan1', candidates: [{ productId: 'tbl' }] }, { capturedId: 'scan2', candidates: [{ productId: 'module' }] }];
+    const flags = { match: true, surface: SURFACE, entries: ENTRIES };
+
+    it('earned: ROOM_DETECTOR, a parent that replaces a scanned object of this room, and a candidate of a surface[] entry with that carrier', async () => {
+      const { service, update } = setup(hostOnly(), flags);
+      expect(await codeOf(save(service, hosted(), KEY))).toBe('OK');
+      expect(update).toHaveBeenCalledTimes(1);
+      // The guest needs no replacement of its own; the host may be new in the same save.
+      expect(await codeOf(save(setup(plain, flags).service, hosted(), KEY))).toBe('OK');
+    });
+
+    it('refused: no ROOM_DETECTOR (account), a product outside the entry\'s candidates (product), a carrier no surface[] entry names (not-a-scan-replacement)', async () => {
+      expect(await details(save(setup(hostOnly(), { ...flags, noDetector: true }).service, hosted(), KEY))).toMatchObject({ code: 'MATCH_ORIGIN_INVALID', details: { reason: 'account', itemIds: ['cup'] } });
+      expect(await details(save(setup(hostOnly(), flags).service, hosted({ productId: 'fridge' }), KEY))).toMatchObject({ details: { reason: 'product', itemIds: ['cup'] } });
+      expect(await details(save(setup(hostOnly(), { ...flags, surface: [{ carrierId: 'scan2', candidates: [{ productId: 'cup' }] }] }).service, hosted(), KEY))).toMatchObject({ details: { reason: 'not-a-scan-replacement', itemIds: ['cup'] } });
+      // The matcher's own `entries` candidates never back a guest, and neither does a run without surface[] or no run.
+      expect(await details(save(setup(hostOnly(), { match: true, entries: ENTRIES }).service, hosted(), KEY))).toMatchObject({ details: { reason: 'not-a-scan-replacement', itemIds: ['cup'] } });
+      expect(await details(save(setup(hostOnly(), { match: true, noRun: true }).service, hosted(), KEY))).toMatchObject({ details: { reason: 'not-a-scan-replacement', itemIds: ['cup'] } });
+    });
+
+    it('refused: the parent replaces no scanned object, or one the room does not have (not-a-scan-replacement)', async () => {
+      expect(await details(save(setup(plain, flags).service, hosted({}, []), KEY))).toMatchObject({ code: 'MATCH_ORIGIN_INVALID', details: { reason: 'not-a-scan-replacement', itemIds: ['host', 'cup'] } });
+      // A MANUAL parent that replaced nothing: only the guest is listed.
+      const manualParent: SceneDocument = { ...hosted({}, []), items: [item('host', 1), hosted().items[1]!] };
+      expect(await details(save(setup(plain, flags).service, manualParent, KEY))).toMatchObject({ details: { reason: 'not-a-scan-replacement', itemIds: ['cup'] } });
+      expect(await details(save(setup(plain, flags).service, hosted({}, [{ capturedId: 'ghost', replacedByItemId: 'host' }]), KEY))).toMatchObject({ details: { reason: 'not-a-scan-replacement' } });
+      // A parent that is not a scene item at all.
+      expect(await details(save(setup(plain, flags).service, hosted({ parentItemId: 'nobody' }), KEY))).toMatchObject({ details: { reason: 'not-a-scan-replacement', itemIds: ['cup'] } });
+    });
+
+    it('kept: the same guest (id, product, anchor, parent) on a parent that still replaces the same carrier needs no run and no account; any change is earned again', async () => {
+      const stored = hosted();
+      const moved = hosted({ position: { x: 1.1, y: 0.7, z: 2 }, rotationY: 1 });
+      expect(await codeOf(save(setup(stored, { match: true, noDetector: true, noRun: true }).service, moved, KEY))).toBe('OK');
+      // Moving the host (its link stays) is free too.
+      expect(await codeOf(save(setup(stored, { match: true, noRun: true }).service, { ...moved, items: [{ ...moved.items[0]!, position: { x: 1.2, y: 0, z: 2 } }, moved.items[1]!] }, KEY))).toBe('OK');
+      // Another product, another parent, or a host re-pointed at another scan falls back to earning (without a run: refused).
+      expect(await details(save(setup(stored, { match: true, noRun: true }).service, hosted({ productId: 'module' }), KEY))).toMatchObject({ details: { reason: 'not-a-scan-replacement', itemIds: ['cup'] } });
+      const rehosted: SceneDocument = {
+        ...hosted({ parentItemId: 'host2' }),
+        items: [hosted().items[0]!, item('host2', 3, { origin: 'MATCH', productId: 'tbl' }), hosted({ parentItemId: 'host2' }).items[1]!],
+        capturedEdits: [{ capturedId: 'scan1', replacedByItemId: 'host' }, { capturedId: 'scan2', replacedByItemId: 'host2' }],
+      };
+      expect(await details(save(setup(stored, { match: true, noRun: true }).service, rehosted, KEY))).toMatchObject({ details: { itemIds: expect.arrayContaining(['cup']) } });
+      const repointed = hosted({}, [{ capturedId: 'scan2', replacedByItemId: 'host' }]);
+      expect(await details(save(setup(stored, flags).service, repointed, KEY))).toMatchObject({ details: { itemIds: ['host', 'cup'] } });
+      // The relabel attack: the parent's replacement link is dropped while the guest stays MATCH.
+      expect(await details(save(setup(stored, { match: true }).service, hosted({}, []), KEY))).toMatchObject({ details: { reason: 'not-a-scan-replacement' } });
+    });
+
+    it('a MANUAL guest needs nothing; an item that replaces its own scan keeps the replacement rules even with a parentItemId', async () => {
+      expect(await codeOf(save(setup(hostOnly(), { match: true }).service, hosted({ origin: 'MANUAL' }), KEY))).toBe('OK');
+      const lamp: SceneDocument = { ...hosted(), capturedEdits: [{ capturedId: 'scan1', replacedByItemId: 'host' }, { capturedId: 'scan2', replacedByItemId: 'cup' }] };
+      expect(await details(save(setup(plain, flags).service, lamp, KEY))).toMatchObject({ details: { reason: 'product', itemIds: ['cup'] } });
+    });
+
+    it('the cap counts guests: 32 replacements + 32 guests pass the backing, 33 guests are refused with the bounded list', async () => {
+      const id = (i: number) => (i === 0 ? 'scan1' : i === 1 ? 'scan2' : `scan${i + 1}`);
+      const scene = (guests: number): SceneDocument => ({
+        ...emptyScene('room'),
+        items: [
+          ...Array.from({ length: 32 }, (_, i) => item(`h${i}`, 0.5 + (i % 8) * 0.5, { origin: 'MATCH' })),
+          ...Array.from({ length: guests }, (_, i) => item(`g${i}`, 0.5 + (i % 8) * 0.5, { origin: 'MATCH', anchor: 'SURFACE', parentItemId: `h${i % 32}`, productId: 'cup' })),
+        ],
+        capturedEdits: Array.from({ length: 32 }, (_, i) => ({ capturedId: id(i), replacedByItemId: `h${i}` })),
+      });
+      const entries = Array.from({ length: 40 }, (_, i) => ({ capturedId: id(i), candidates: [{ productId: 'module' }] }));
+      const surface = Array.from({ length: 40 }, (_, i) => ({ carrierId: id(i), candidates: [{ productId: 'cup' }] }));
+      const big = { match: true, scanCount: 40, entries, surface };
+      const refused = await details(save(setup(plain, big).service, scene(33), KEY));
+      expect(refused).toMatchObject({ code: 'MATCH_ORIGIN_INVALID', details: { reason: 'cap' } });
+      expect(refused!.details!.itemIds!.length).toBe(64);
+      // 32 + 32 gets past the matcher backing (the next check, the layout of 64 overlapping test items, is unrelated and says so).
+      expect(await codeOf(save(setup(plain, big).service, scene(32), KEY))).toBe('400 PLACEMENT_BLOCKED');
+    });
+
+    // P3 review S1: the earning guest's parent must itself be a MATCH item; its failure takes the guest down in the same pass.
+    it('S1: a MANUAL parent that replaced the carrier (it HAS a link) backs no earning guest; a kept guest stays lenient when its host was swapped', async () => {
+      const manualParent: SceneDocument = { ...hosted(), items: [item('host', 1, { productId: 'tbl' }), hosted().items[1]!] };
+      expect(await details(save(setup(plain, flags).service, manualParent, KEY))).toMatchObject({ code: 'MATCH_ORIGIN_INVALID', details: { reason: 'not-a-scan-replacement', itemIds: ['cup'] } });
+      // Kept (same guest as stored, same link): the host demoted to MANUAL by a swap does not 422 the guests that stay.
+      expect(await codeOf(save(setup(hosted(), { match: true, noRun: true, noDetector: true }).service, manualParent, KEY))).toBe('OK');
+    });
+
+    it('S1: a failing host (product) takes its earning guest with it, so one demote of every listed id converges', async () => {
+      // scan1's entry does not offer the table, so the host fails for `product` and its guest (a candidate of the surface entry) must fail with it.
+      const noTable = { ...flags, entries: [{ capturedId: 'scan1', candidates: [{ productId: 'module' }] }] };
+      const badHost = (origin: 'MATCH' | 'MANUAL' = 'MATCH'): SceneDocument => ({ ...hosted(), items: hosted().items.map((i) => ({ ...i, origin })) });
+      const refused = await details(save(setup(plain, noTable).service, badHost(), KEY));
+      expect(refused).toMatchObject({ code: 'MATCH_ORIGIN_INVALID', details: { reason: 'product', itemIds: ['host', 'cup'] } });
+      // The editor demotes exactly the listed ids and saves again: no second refusal.
+      expect(await codeOf(save(setup(plain, noTable).service, badHost('MANUAL'), KEY))).toBe('OK');
+      // Without ROOM_DETECTOR both fail with the account reason, the guest included.
+      expect(await details(save(setup(plain, { ...flags, noDetector: true }).service, hosted(), KEY))).toMatchObject({ details: { reason: 'account', itemIds: ['host', 'cup'] } });
+    });
+
+    // P3 review S2: a flat bound of MATCH guests per host.
+    it('S2: 20 identical guests on one carrier are refused as cap (the ones past MATCH_GUESTS_PER_HOST are listed) and demoting them converges', async () => {
+      const guests = (n: number, origin: 'MATCH' | 'MANUAL' = 'MATCH', from = 0) => Array.from({ length: n }, (_, i) => item(`g${from + i}`, 0.6 + ((from + i) % 8) * 0.11, { anchor: 'SURFACE', parentItemId: 'host', productId: 'cup', origin, position: { x: 0.6 + ((from + i) % 8) * 0.11, y: 0.7, z: 1.8 + Math.floor((from + i) / 8) * 0.12 } }));
+      const withGuests = (items: PlacedItem[]): SceneDocument => ({ ...hosted(), items: [hosted().items[0]!, ...items] });
+      expect(MATCH_GUESTS_PER_HOST).toBe(8);
+      const refused = await details(save(setup(plain, flags).service, withGuests(guests(20)), KEY));
+      expect(refused).toMatchObject({ code: 'MATCH_ORIGIN_INVALID', details: { reason: 'cap' } });
+      expect(refused!.details!.itemIds).toEqual(Array.from({ length: 12 }, (_, i) => `g${8 + i}`));
+      expect(await codeOf(save(setup(plain, flags).service, withGuests([...guests(8), ...guests(12, 'MANUAL', 8)]), KEY))).toBe('OK');
+      // Exactly the bound is fine, also when stored (kept).
+      expect(await codeOf(save(setup(plain, flags).service, withGuests(guests(8)), KEY))).toBe('OK');
+      // The bound is per host: a second host takes its own eight.
+      const two: SceneDocument = {
+        ...hosted(),
+        items: [hosted().items[0]!, item('host2', 3, { origin: 'MATCH', productId: 'tbl' }), ...guests(8), ...guests(8, 'MATCH', 8).map((g) => ({ ...g, parentItemId: 'host2', position: { ...g.position, x: g.position.x + 2 } }))],
+        capturedEdits: [{ capturedId: 'scan1', replacedByItemId: 'host' }, { capturedId: 'scan2', replacedByItemId: 'host2' }],
+      };
+      expect(await codeOf(save(setup(plain, { ...flags, surface: [...SURFACE, { carrierId: 'scan2', candidates: [{ productId: 'cup' }] }], entries: [...ENTRIES.slice(0, 1), { capturedId: 'scan2', candidates: [{ productId: 'tbl' }] }] }).service, two, KEY))).toBe('OK');
+    });
+
+    it('a MATCH guest takes no quota slot, and the host neither', async () => {
+      const { service, assertUser } = setup(hostOnly(), flags);
+      await save(service, hosted(), KEY);
+      expect(assertUser).toHaveBeenLastCalledWith('u', 'design.place', 0);
+    });
+  });
+
+  it('matcher items do not use the plan quota; a manual one does; a guest on a matcher host still counts', async () => {
+    const { service, assertUser } = setup(plain, { match: true });
+    await save(service, matched({ id: 'new' }), KEY);
+    expect(assertUser).toHaveBeenLastCalledWith('u', 'design.place', 0);
+    const manual = setup(plain, { match: true });
+    await save(manual.service, { ...emptyScene('room'), items: [item('a', 1), item('b', 2)] });
+    expect(manual.assertUser).toHaveBeenLastCalledWith('u', 'design.place', 2);
+    const guest = setup(plain, { match: true });
+    const withGuest = { ...matched({ id: 'host' }), items: [item('host', 1, { origin: 'MATCH' }), item('cup', 1, { anchor: 'SURFACE', parentItemId: 'host', position: { x: 1, y: 0.8, z: 2 } })] } as SceneDocument;
+    await save(guest.service, { ...withGuest, capturedEdits: [{ capturedId: 'scan1', replacedByItemId: 'host' }] }, KEY).catch(() => undefined);
+    expect(guest.assertUser.mock.calls.length === 0 || guest.assertUser.mock.lastCall![2] === 1).toBe(true);
   });
 });

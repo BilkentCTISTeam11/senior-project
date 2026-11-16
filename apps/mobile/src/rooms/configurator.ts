@@ -1,5 +1,5 @@
-import { ensureCounterClockwise, openingsOverlap, wallsOf } from '@keyif/scene-engine';
-import type { CapabilityClass, RoomDocument, RoomOpening, Vec2 } from '@keyif/scene-schema';
+import { ensureCounterClockwise, openingsOverlap, apertureRectanglesOverlap, validateStructures, wallsOf } from '@keyif/scene-engine';
+import type { CapabilityClass, RoomDocument, RoomOpening, RoomStructure, Vec2 } from '@keyif/scene-schema';
 import type { CaptureRoomInput } from '../capture/types';
 
 export const MAX_OPENINGS = 20;
@@ -113,7 +113,7 @@ export function validateOpenings(polygon: Vec2[], openings: RoomOpening[]): stri
   return openings.filter((o) => {
     const wall = walls[o.wallIndex];
     return !wall || !Number.isInteger(o.wallIndex) || ![o.width, o.height, o.offset, o.sillHeight].every(Number.isFinite)
-      || o.width < 0.3 || o.width > 6 || o.height < 0.3 || o.height > 6 || o.sillHeight < 0 || o.sillHeight > 3
+      || o.width < 0.3 || o.width > 6 || o.height < 0.3 || o.height > 6 || o.sillHeight < 0
       || o.offset < 0 || o.offset + o.width > wall.length + 1e-6
       || (o.type === 'DOOR' ? !SWINGS.includes(o.swing as typeof SWINGS[number]) : o.swing !== 'NONE');
   }).map((o) => o.id);
@@ -129,11 +129,15 @@ export function capturedWalls(polygon: Vec2[]) {
 
 export interface CapturedOpeningIssue {
   index: number;
-  reason: 'WALL' | 'RANGE' | 'FIT' | 'SWING' | 'COUNT' | 'OVERLAP' | 'HEIGHT';
+  /** `STRUCTURE` (P3-2g §6.2): a structure, such as a scanned interior wall, covers the opening or its door arc. */
+  reason: 'WALL' | 'RANGE' | 'FIT' | 'SWING' | 'COUNT' | 'OVERLAP' | 'HEIGHT' | 'STRUCTURE';
   blocking: boolean;
 }
 
-/** Capture accepts unknown door swing and passages; overlap/ceiling exceedance only warn. */
+/**
+ * Capture accepts unknown door swing and passages; ceiling exceedance only warns. An overlap blocks (P3-2f0): the
+ * API rejects it with `OPENING_OVERLAP`, using the same shared tolerance.
+ */
 export function validateCapturedOpenings(
   polygon: Vec2[], openings: CaptureRoomInput['openings'], ceilingHeight = Infinity,
 ): CapturedOpeningIssue[] {
@@ -149,8 +153,7 @@ export function validateCapturedOpenings(
     if (!wall || !Number.isInteger(opening.wallIndex) || wall.length <= 0) add(index, 'WALL');
     if (![opening.width, opening.height, opening.offset, sill].every(Number.isFinite)
       || opening.width < 0.3 || opening.width > 6 || opening.height < 0.3 || opening.height > 6
-      || sill < 0 || sill > 3 || opening.offset < 0 || !['DOOR', 'WINDOW', 'OPENING'].includes(opening.type)
-      || (opening.type === 'OPENING' && sill !== 0)) add(index, 'RANGE');
+      || sill < 0 || opening.offset < 0 || !['DOOR', 'WINDOW', 'OPENING'].includes(opening.type)) add(index, 'RANGE');
     if (wall && opening.offset + opening.width > wall.length + 1e-6) add(index, 'FIT');
     if (opening.type === 'DOOR'
       ? swing !== 'NONE' && !SWINGS.includes(swing as typeof SWINGS[number])
@@ -158,11 +161,26 @@ export function validateCapturedOpenings(
     if (Number.isFinite(sill + opening.height) && sill + opening.height > ceilingHeight) add(index, 'HEIGHT', false);
     openings.slice(0, index).forEach((other, otherIndex) => {
       if (opening.wallIndex !== other.wallIndex || !wall) return;
-      const overlap = Math.min(opening.offset + opening.width, other.offset + other.width) - Math.max(opening.offset, other.offset);
-      if (overlap > 0.001 + 1e-9) { add(index, 'OVERLAP', false); add(otherIndex, 'OVERLAP', false); }
+      if (apertureRectanglesOverlap(opening, other)) { add(index, 'OVERLAP'); add(otherIndex, 'OVERLAP'); }
     });
   });
   return issues;
+}
+/**
+ * P3-2g §6.2/§6.3: the outer openings a structure blocks (`STRUCTURE_BLOCKS_OPENING`, `STRUCTURE_DOOR_SWING`), each a
+ * blocking `STRUCTURE` issue. Checked one opening at a time, so the issue names the opening that was moved into the
+ * wall; the API would refuse the room (`STRUCTURE_INVALID`).
+ */
+export function validateOpeningsAgainstStructures(
+  polygon: Vec2[], openings: CaptureRoomInput['openings'], structures: readonly RoomStructure[], ceilingHeight: number,
+): CapturedOpeningIssue[] {
+  if (!structures.length) return [];
+  return openings.flatMap((opening, index): CapturedOpeningIssue[] => validateStructures({
+    floorPolygon: polygon, ceilingHeight, raisedAreas: [], ceilingAreas: [],
+    openings: [{ ...opening, id: 'check', sillHeight: opening.sillHeight ?? 0, swing: opening.swing ?? 'NONE' }],
+    structures: [...structures],
+  }).some((issue) => issue.code === 'STRUCTURE_BLOCKS_OPENING' || issue.code === 'STRUCTURE_DOOR_SWING')
+    ? [{ index, reason: 'STRUCTURE', blocking: true }] : []);
 }
 /** Accept untrusted API details as well as scene-engine issues. */
 export function invalidEdges(issues: unknown): number[] {
@@ -191,13 +209,24 @@ export function openingInput({ id: _id, ...input }: RoomOpening): Omit<RoomOpeni
 
 /** Nearest wall within the canvas's 44pt hit target. */
 export function wallAtPoint(polygon: Vec2[], point: Vec2, tolerance: number): number | undefined {
-  let result: number | undefined;
+  return wallHitAtPoint(polygon, point, tolerance)?.index;
+}
+
+/**
+ * The nearest wall within `tolerance` and the tap projected onto it: `along` is the distance from the wall's start,
+ * clamped to [0, length] (P3-2f §5.3, the add flow centres a new opening there).
+ */
+export function wallHitAtPoint(polygon: Vec2[], point: Vec2, tolerance: number, preferWall?: number): { index: number; along: number } | undefined {
+  let result: { index: number; along: number } | undefined;
+  let preferred: { index: number; along: number } | undefined;
   let nearest = tolerance;
   for (const wall of wallsOf(polygon)) {
     if (!wall.length) continue;
     const along = Math.max(0, Math.min(wall.length, (point[0] - wall.start[0]) * wall.dir[0] + (point[1] - wall.start[1]) * wall.dir[1]));
     const distance = Math.hypot(point[0] - wall.start[0] - along * wall.dir[0], point[1] - wall.start[1] - along * wall.dir[1]);
-    if (distance <= nearest) { nearest = distance; result = wall.index; }
+    // P3-2f7e: a preferred wall within the tolerance wins over a nearer neighbour (a tap at a shared corner).
+    if (wall.index === preferWall && distance <= tolerance) preferred = { index: wall.index, along };
+    if (distance <= nearest) { nearest = distance; result = { index: wall.index, along }; }
   }
-  return result;
+  return preferred ?? result;
 }

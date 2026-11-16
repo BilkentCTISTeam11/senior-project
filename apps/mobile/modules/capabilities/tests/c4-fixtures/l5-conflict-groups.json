@@ -1,0 +1,340 @@
+{
+ "name": "l5-conflict-groups",
+ "note": "L5 (rev 2.5): a chandelier and a ceiling fan at the same spot are one conflict group, nothing is rejected. A: n 46/44 chandelier default; B: fan has 20 >= 2 x 8 so the fan is the default; C: 19 < 2 x 10 chandelier; G lone fan",
+ "room": {
+  "floor": 0,
+  "ceiling": 2.7,
+  "walls": [
+   {
+    "id": "6F1C2D3E-0000-4000-8000-00000000000A",
+    "x": 0,
+    "y": 1.35,
+    "z": -6,
+    "yaw": 0,
+    "width": 12,
+    "height": 2.7
+   },
+   {
+    "id": "6F1C2D3E-0000-4000-8000-00000000000B",
+    "x": 6,
+    "y": 1.35,
+    "z": 0,
+    "yaw": 1.5707963267948966,
+    "width": 12,
+    "height": 2.7
+   },
+   {
+    "id": "6F1C2D3E-0000-4000-8000-00000000000C",
+    "x": 0,
+    "y": 1.35,
+    "z": 6,
+    "yaw": 0,
+    "width": 12,
+    "height": 2.7
+   },
+   {
+    "id": "6F1C2D3E-0000-4000-8000-00000000000D",
+    "x": -6,
+    "y": 1.35,
+    "z": 0,
+    "yaw": 1.5707963267948966,
+    "width": 12,
+    "height": 2.7
+   }
+  ],
+  "openings": [],
+  "objects": []
+ },
+ "classes": {
+  "mirror": {
+   "key": "decor.mirror",
+   "anchors": [
+    "WALL"
+   ],
+   "glassProne": true,
+   "threshold": 0.85
+  },
+  "painting_frame": {
+   "key": "decor.wall_art",
+   "anchors": [
+    "WALL"
+   ],
+   "glassProne": true,
+   "threshold": 0.85
+  },
+  "air_conditioner": {
+   "key": "climate.air_conditioner",
+   "anchors": [
+    "WALL"
+   ],
+   "glassProne": true,
+   "threshold": 0.7
+  },
+  "chandelier": {
+   "key": "lighting.chandelier",
+   "anchors": [
+    "CEILING"
+   ],
+   "glassProne": true,
+   "threshold": 0.7
+  },
+  "spotlight": {
+   "key": "lighting.spotlight",
+   "anchors": [
+    "CEILING"
+   ],
+   "glassProne": false,
+   "threshold": 0.7
+  },
+  "potted_plant": {
+   "key": "decor.plant",
+   "anchors": [
+    "FLOOR"
+   ],
+   "glassProne": false,
+   "threshold": 0.7
+  },
+  "curtain": {
+   "key": "textiles.curtain",
+   "anchors": [
+    "WALL"
+   ],
+   "glassProne": false,
+   "threshold": 0.7
+  },
+  "ceiling_fan": {
+   "key": "climate.ceiling_fan",
+   "anchors": [
+    "CEILING"
+   ],
+   "glassProne": false,
+   "threshold": 0.7
+  },
+  "vacuum_cleaner": {
+   "key": "appliances",
+   "anchors": [
+    "FLOOR"
+   ],
+   "glassProne": false,
+   "threshold": 0.7
+  },
+  "robot_vacuum": {
+   "key": "appliances",
+   "anchors": [
+    "FLOOR"
+   ],
+   "glassProne": false,
+   "threshold": 0.7
+  },
+  "linear_light": {
+   "key": "lighting.ceiling",
+   "anchors": [
+    "CEILING"
+   ],
+   "glassProne": false,
+   "threshold": 0.7
+  },
+  "track_light": {
+   "key": "lighting.track",
+   "anchors": [
+    "CEILING"
+   ],
+   "glassProne": false,
+   "threshold": 0.7
+  }
+ },
+ "clusters": [
+  {
+   "id": "AC",
+   "cls": "chandelier",
+   "surface": "ceiling",
+   "position": [
+    -4,
+    2.7,
+    -4
+   ],
+   "size": [
+    1.09,
+    0.34
+   ],
+   "n": 46,
+   "maxScore": 0.95
+  },
+  {
+   "id": "AF",
+   "cls": "ceiling_fan",
+   "surface": "ceiling",
+   "position": [
+    -3.96,
+    2.7,
+    -4
+   ],
+   "size": [
+    1.2,
+    0.38
+   ],
+   "n": 44,
+   "maxScore": 0.95
+  },
+  {
+   "id": "BC",
+   "cls": "chandelier",
+   "surface": "ceiling",
+   "position": [
+    4,
+    2.7,
+    -4
+   ],
+   "size": [
+    0.5,
+    0.34
+   ],
+   "n": 8,
+   "maxScore": 0.95
+  },
+  {
+   "id": "BF",
+   "cls": "ceiling_fan",
+   "surface": "ceiling",
+   "position": [
+    4.2,
+    2.7,
+    -4
+   ],
+   "size": [
+    0.5,
+    0.38
+   ],
+   "n": 20,
+   "maxScore": 0.95
+  },
+  {
+   "id": "CC",
+   "cls": "chandelier",
+   "surface": "ceiling",
+   "position": [
+    -4,
+    2.7,
+    4
+   ],
+   "size": [
+    0.5,
+    0.34
+   ],
+   "n": 10,
+   "maxScore": 0.95
+  },
+  {
+   "id": "CF",
+   "cls": "ceiling_fan",
+   "surface": "ceiling",
+   "position": [
+    -4.0,
+    2.7,
+    4
+   ],
+   "size": [
+    0.5,
+    0.38
+   ],
+   "n": 19,
+   "maxScore": 0.95
+  },
+  {
+   "id": "G",
+   "cls": "ceiling_fan",
+   "surface": "ceiling",
+   "position": [
+    -4,
+    2.7,
+    0
+   ],
+   "size": [
+    0.6,
+    0.3
+   ],
+   "n": 9,
+   "maxScore": 0.95
+  }
+ ],
+ "expect": {
+  "AC": {
+   "reject": null,
+   "gates": {
+    "L5": "conflict"
+   },
+   "conflictDefault": true
+  },
+  "AF": {
+   "reject": null,
+   "gates": {
+    "L5": "conflict"
+   },
+   "conflictDefault": false
+  },
+  "BC": {
+   "reject": null,
+   "gates": {
+    "L5": "conflict"
+   },
+   "conflictDefault": false
+  },
+  "BF": {
+   "reject": null,
+   "gates": {
+    "L5": "conflict"
+   },
+   "conflictDefault": true
+  },
+  "CC": {
+   "reject": null,
+   "gates": {
+    "L5": "conflict"
+   },
+   "conflictDefault": true
+  },
+  "CF": {
+   "reject": null,
+   "gates": {
+    "L5": "conflict"
+   },
+   "conflictDefault": false
+  },
+  "G": {
+   "reject": null,
+   "conflictDefault": null
+  }
+ },
+ "conflictGroups": [
+  {
+   "rule": "fanChandelierTwin",
+   "members": [
+    "AC",
+    "AF"
+   ],
+   "default": [
+    "AC"
+   ]
+  },
+  {
+   "rule": "fanChandelierTwin",
+   "members": [
+    "BC",
+    "BF"
+   ],
+   "default": [
+    "BF"
+   ]
+  },
+  {
+   "rule": "fanChandelierTwin",
+   "members": [
+    "CC",
+    "CF"
+   ],
+   "default": [
+    "CC"
+   ]
+  }
+ ]
+}

@@ -7,6 +7,8 @@ export default defineConfig({
   // `bulk-import` is the CV2-05f3 wave-1 planner: importer-only like `family-attach` (it embeds the seed data and the bulk role table).
   // `cv216-overlays` is the CV2-16a overlay entry (the API categories controller loads it): it embeds only the overlays and the base role
   // tables (`cv216-data.ts`), never `seed-data.ts`.
+  // `cv222-overlays` and `catalog-gated` (CV2-22): the CV2-22 overlay entry and the one gate list (CV2-16a 15 + CV2-22 28) the categories controller loads;
+  // they embed the three CV2-22 files (`cv222-data.ts`) and the `cv216-overlays` entry, never `seed-data.ts`.
   // `surface-spec` (CV2-16b1a) is the shared surface rule set: the API loads it, so it embeds nothing but zod.
   // `surface-import` is the CV2-16b1a surface record schema, frozen set and planner: importer-only (it embeds the paint palette, the
   // frozen set and the CV2-16 overlays).
@@ -19,6 +21,7 @@ export default defineConfig({
   // `opening-g2a` (CV2-16g2a) is the G2a PVC window and balcony door tables, copy, prices, families and sources builder: pure like `opening-g1a`.
   // `opening-g1b` (CV2-16g1b) is the G1b sliding door (barn, pocket, sürme) tables, copy, prices, families and sources builder: pure like `opening-g1a`.
   // `opening-g3a` (CV2-16g3a) is the G3a curtain tables, copy, prices, families and sources builder: pure like `opening-g1a`.
+  // `curtain-types-g3a` (CV2-21 21a0) is the frozen modelKey -> curtain type map of the 33 G3a curtains: pure, its own entry keeps `dist/index.*` under its size cap.
   // `opening-sets` (CV2-16g3a) is the pure set registry (`OPENING_SETS`): g1a doors, g1b sliding doors, g2a PVC windows and balcony doors and g3a curtains; the inspector, importer and wrapper select a set through it.
   // `new-room-defaults` (CV2-19 C) derives the three new-room default product ids; its own entry keeps `dist/index.*` under its size cap.
   // `r4-freeze` is the CV2-05f2d freeze/acceptance core: local tooling only (it embeds the seed data through `bulk-import`), so the freeze code stays out of `dist/index.*`.
@@ -30,6 +33,8 @@ export default defineConfig({
     'src/bulk-import.ts',
     'src/r4-freeze.ts',
     'src/cv216-overlays.ts',
+    'src/cv222-overlays.ts',
+    'src/catalog-gated.ts',
     'src/surface-spec.ts',
     'src/surface-import.ts',
     'src/object-import.ts',
@@ -41,6 +46,7 @@ export default defineConfig({
     'src/opening-g2a.ts',
     'src/opening-g3a.ts',
     'src/opening-sets.ts',
+    'src/curtain-types-g3a.ts',
     'src/new-room-defaults.ts',
   ],
   format: ['esm', 'cjs'],

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { perfBudget } from './testing/perfBudget';
 import {
   KitchenRunSchema,
   parseRoomDocument,
@@ -10,6 +11,8 @@ import {
 import { ceilingElevationAt } from './ceilingAreas';
 import {
   countedPlacements,
+  MATCH_PLACEMENT_CAP,
+  MATCH_GUESTS_PER_HOST,
   DEFAULT_SPOT_DIMS,
   DEFAULT_SPOT_HARD_MAX,
   DEFAULT_SPOT_PRODUCT_ID,
@@ -122,6 +125,16 @@ const wallDistance = (point: Vec2, polygon: readonly Vec2[]) =>
   Math.min(
     ...polygon.map((a, i) => distancePointToSegment(point, a, polygon[(i + 1) % polygon.length]!)),
   );
+
+describe('defaultSpotLayout with a scanned lamp (M9-1c2-c)', () => {
+  it.each([[2, 3], [3, 3], [4, 4], [4, 5], [5, 6], [8, 10]])('is unchanged by a scanned chandelier in a %s x %s room', (w, d) => {
+    const lamp = {
+      id: 'c', category: 'lighting.chandelier', width: 0.6, depth: 0.6, height: 0.6,
+      position: { x: w / 2, y: 1.9, z: d / 2 }, rotationY: 0, visible: true, userCorrected: false,
+    };
+    expect(defaultSpotLayout(rect(w, d, { capturedObjects: [lamp] }))).toEqual(defaultSpotLayout(rect(w, d)));
+  });
+});
 
 describe('defaultSpotLayout (CV2-16c2 §2.1)', () => {
   // The spec's worked examples, pinned. 5×6 differs from the spec table's 0.6 m grid (1.2/1.27, not all lit after the greedy
@@ -419,7 +432,7 @@ describe('defaultSpotLayout (CV2-16c2 §2.1)', () => {
       defaultSpotLayout(room);
       return performance.now() - start;
     }).sort((a, b) => a - b);
-    expect(times[2]!).toBeLessThan(50);
+    expect(times[2]!).toBeLessThan(perfBudget(50));
   });
 });
 
@@ -443,6 +456,31 @@ describe('countedPlacements / defaultSpotCap (§2.5)', () => {
       kitchenRuns: [run],
     } as SceneDocument;
     expect(countedPlacements(scene, room)).toBe(2);
+  });
+  it('M9-4 P1c: items the scan matcher placed (origin MATCH) do not use the plan quota; a manual one does', () => {
+    const scene = { ...base, items: [...base.items, { ...other('a'), origin: 'MATCH' as const }, { ...other('b'), origin: 'MATCH' as const }, other('c')] } as SceneDocument;
+    expect(countedPlacements(scene, room)).toBe(1);
+    expect(MATCH_PLACEMENT_CAP).toBe(64);
+    expect(MATCH_GUESTS_PER_HOST).toBe(8);
+    // A matcher item that hosts a slotted guest keeps the normal accounting for the guest (the count is judged on the whole scene).
+    const host = { ...other('host'), origin: 'MATCH' as const };
+    const guest = { ...other('guest'), slot: { hostItemId: 'host', key: 'oven' } };
+    expect(countedPlacements({ ...base, items: [...base.items, host, guest] } as SceneDocument, room)).toBe(1);
+  });
+  it('M9-4 surface guests (owner 2026-11-15): a MATCH guest on a matcher host is free (no slot, run, composition or config); a MANUAL guest counts', () => {
+    const host = { ...other('host'), origin: 'MATCH' as const };
+    const guest = { ...other('cup', 'cup'), anchor: 'SURFACE' as const, parentItemId: 'host', origin: 'MATCH' as const };
+    expect(countedPlacements({ ...base, items: [...base.items, host, guest] } as SceneDocument, room)).toBe(0);
+    expect(countedPlacements({ ...base, items: [...base.items, host, { ...guest, origin: 'MANUAL' as const }] } as SceneDocument, room)).toBe(1);
+  });
+  it('M9-4 P1c: a matcher ceiling item never takes a default spot\'s exemption slot', () => {
+    const spots = base.items.filter((i) => base.lighting.defaultSpotIds?.includes(i.id));
+    expect(spots.length).toBeGreaterThan(0);
+    const before = countedPlacements(base, room);
+    // A matcher chandelier of the default product listed FIRST must not push a default spot out of the exempt set.
+    const intruder = { ...spots[0]!, id: 'zz-match', origin: 'MATCH' as const };
+    const scene = { ...base, items: [intruder, ...base.items], lighting: { ...base.lighting, defaultSpotIds: [intruder.id, ...(base.lighting.defaultSpotIds ?? [])] } } as SceneDocument;
+    expect(countedPlacements(scene, room)).toBe(before);
   });
   it('the cap is a closed form of the floor area: clamp(⌈A⌉ + 4, 1, 36), 0 for a degenerate floor', () => {
     expect(defaultSpotCap(room)).toBe(24);
@@ -596,7 +634,7 @@ describe('the room-based cap bounds every layout (property, review 2026-11-03)',
     const start = performance.now();
     const layout = defaultSpotLayout(room);
     const cap = defaultSpotCap(room);
-    expect(performance.now() - start).toBeLessThan(50);
+    expect(performance.now() - start).toBeLessThan(perfBudget(50));
     expect(layout.points.length).toBeLessThanOrEqual(cap);
   });
 });

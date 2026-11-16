@@ -1,6 +1,6 @@
 import type { AiLease, AiLeaseStore } from '../../src/ai/ai-lease.service';
 import { aiCostMicroUsd } from '../../src/ai/ai-pricing';
-import type { AiCallRecord, AiOperationUsage } from '../../src/ai/ai.types';
+import type { AiCallRecord, AiFeature, AiOperationUsage, AiSpendScope } from '../../src/ai/ai.types';
 import { recordLiveSpend } from './guard';
 
 /** In-memory lease store: the live tests need neither Redis nor a database. */
@@ -15,15 +15,25 @@ export type { AiLease };
 
 /**
  * Stand-in for `AiUsageService` in live runs: keeps the ledger rows in memory (so `operationUsage` and the pipeline's cost cap
- * work) and feeds every billed call into the shared per-run USD stop (`recordLiveSpend`).
+ * work) and feeds every billed call into the shared per-run USD stop (`recordLiveSpend`). OC-04 04b: it has the scoped sums the
+ * capture budget checks read (all rows, `{ features }`, one vendor's features), and a row without usage costs its
+ * `estimatedCostMicroUsd` (the worst case the client books for a call that may have been billed), as `AiUsageService` does.
  */
 export class RecordingUsage {
   readonly rows: (AiCallRecord & { id: string; costMicroUsd: bigint | null })[] = [];
 
-  async monthlySpendMicroUsd(): Promise<bigint> { return this.rows.reduce((n, r) => n + (r.costMicroUsd ?? 0n), 0n); }
+  async monthlySpendMicroUsd(scope?: AiSpendScope): Promise<bigint> {
+    return this.sum(this.rows.filter((r) => !scope || scope.features.includes(r.feature)));
+  }
+
+  async vendorMonthlySpendMicroUsd(vendorId: string, features: readonly AiFeature[]): Promise<bigint> {
+    return this.sum(this.rows.filter((r) => r.vendorId === vendorId && features.includes(r.feature)));
+  }
+
+  private sum(rows: readonly { costMicroUsd: bigint | null }[]): bigint { return rows.reduce((n, r) => n + (r.costMicroUsd ?? 0n), 0n); }
 
   async record(call: AiCallRecord): Promise<string> {
-    const costMicroUsd = call.usage ? aiCostMicroUsd(call.model, call.usage) : null;
+    const costMicroUsd = call.usage ? aiCostMicroUsd(call.model, call.usage) : (call.estimatedCostMicroUsd ?? null);
     const id = `live-${this.rows.length + 1}`;
     this.rows.push({ ...call, id, costMicroUsd });
     recordLiveSpend(costMicroUsd);

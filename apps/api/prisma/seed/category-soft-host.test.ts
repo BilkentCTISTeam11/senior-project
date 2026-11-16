@@ -51,6 +51,8 @@ describe('task 63 soft-host migration (pure, no database)', () => {
       slugs.map((slug) => ({ slug, parentSlug: null, name: slug, nameEn: slug, sortOrder: 0, roomTypes: [] })),
       new Map(slugs.map((s) => [s, s])),
       Object.fromEntries(slugs.map((s) => [s, role])),
+      undefined,
+      softHostRules(), // this file keeps pinning v1; the merged v1+v2 seed is category-soft-host-v2.test.ts
     );
     const rows = createMany.mock.calls[0]![0].data as { categoryId: string; softHostGuests?: string[]; softHostSeatFraction?: number }[];
     const fromSeed = Object.fromEntries(rows.filter((r) => r.softHostGuests).map((r) => [r.categoryId, [r.softHostGuests, r.softHostSeatFraction]]));

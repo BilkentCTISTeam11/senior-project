@@ -29,6 +29,20 @@ export function vector(value: object) {
   exactKeys(value, ['x', 'y', 'z']);
   expect(Object.values(value).every(Number.isFinite)).toBe(true);
 }
+/**
+ * LV-1 `probe.level` summary: no per-cell grid and none of its sparse LV-1c sections ever reach JS; the only LV-1c
+ * values are the two counts `mixedCells` and `slopeCells` (non-negative integers) and the boolean `gridSectionsDropped`.
+ */
+export function levelSummary(level: Record<string, unknown>) {
+  for (const key of ['grid', 'mixedUp', 'mixedDown', 'slope']) expect(level).not.toHaveProperty(key);
+  for (const key of ['mixedCells', 'slopeCells']) {
+    if (key in level) {
+      expect(Number.isInteger(level[key])).toBe(true);
+      expect(level[key] as number).toBeGreaterThanOrEqual(0);
+    }
+  }
+  if ('gridSectionsDropped' in level) expect(typeof level.gridSectionsDropped).toBe('boolean');
+}
 export function whitelist(raw: CaptureResultV2) {
   exactKeys(raw, [
     'version',
@@ -50,17 +64,37 @@ export function whitelist(raw: CaptureResultV2) {
   });
   if (raw.probe) {
     const probe = raw.probe;
-    exactKeys(probe, ['setup', 'durationSeconds', 'configurations', 'rerun', 'seconds', 'pixelBuffer', 'walls', 'outcome', ...(probe.floors ? ['floors'] : [])]);
+    // LV-0a-era files carry none of the LV-0b keys; a new file has all of them (exact keys).
+    const legacy = probe.depth === undefined && probe.mesh === undefined;
+    exactKeys(probe, ['setup', 'durationSeconds', 'configurations', 'rerun', 'seconds', 'pixelBuffer', 'walls', 'outcome', ...(legacy ? [] : ['depth', 'mesh']), ...(probe.floors ? ['floors'] : []), ...(probe.level ? ['level'] : [])]);
+    // LV-1: the per-cell grid stays in the raw scan on the phone; the bridge copy never carries it.
+    if (probe.level) levelSummary(probe.level);
     probe.floors?.forEach((floor) => exactKeys(floor, ['y', 'area']));
     probe.configurations.forEach((configuration) => exactKeys(configuration, [
       'seconds', 'available', 'worldTracking', 'frameSemantics', 'planeDetection', 'sceneReconstruction',
       'videoWidth', 'videoHeight', 'videoFps',
     ]));
-    exactKeys(probe.rerun, ['status', 'sceneDepthSupported', 'smoothedSceneDepthSupported']);
+    exactKeys(probe.rerun, ['status', 'sceneDepthSupported', 'smoothedSceneDepthSupported',
+      ...(legacy ? [] : ['delaySeconds', 'sceneReconstructionBefore', 'sceneReconstructionApplied'])]);
+    if (probe.depth && probe.mesh) {
+    exactKeys(probe.depth, ['available', 'framesUsed', 'pointsUsed', 'skippedFormat', 'normalAngleP50Deg', 'copyMs', 'processMs',
+      'upHeights', 'downHeights', 'floorDeltaCm', 'upLevelsCm', 'downLevelsCm']);
+    exactKeys(probe.depth.copyMs, ['p50', 'p95', 'max']);
+    exactKeys(probe.depth.processMs, ['p50', 'p95', 'max']);
+    [...probe.depth.upHeights, ...probe.depth.downHeights].forEach((bin) => exactKeys(bin, ['y', 'count']));
+    [...probe.depth.upLevelsCm, ...probe.depth.downLevelsCm].forEach((bin) => exactKeys(bin, ['cm', 'count']));
+    exactKeys(probe.mesh, ['available', 'timedOut', 'anchors', 'faces', 'vertices', 'bytes', 'copyMs', 'processMs',
+      'footprintBeforeMb', 'footprintPeakMb', 'footprintAfterMb', 'classificationAvailable', 'classes', 'upFaces',
+      'downFaces', 'verticalFaces', 'upHeights', 'downHeights', 'floorDeltaCm', 'upLevelsCm']);
+    expect(probe.mesh.classes).toHaveLength(8);
+    [...probe.mesh.upHeights, ...probe.mesh.downHeights].forEach((bin) => exactKeys(bin, ['y', 'areaM2']));
+    probe.mesh.upLevelsCm.forEach((bin) => exactKeys(bin, ['cm', 'areaM2']));
+    }
     probe.seconds.forEach((second) => {
       exactKeys(second, ['second', 'durationSeconds', 'rateHz', 'thermal', 'sampled', 'dropped',
         'nilFrames', 'duplicates', 'sceneDepth', 'smoothedSceneDepth', 'tracking',
-        'slowSamples', 'maxProcessingMs', 'maxFrameGapMs']);
+        'slowSamples', 'maxProcessingMs', 'maxFrameGapMs',
+        ...(legacy ? [] : ['meshAnchors', 'meshFaces', 'planeAnchors', 'planeFloor', 'planeCeiling', 'planeOther', 'anchorReadMs'])]);
       exactKeys(second.tracking, ['normal', 'unavailable', 'initializing', 'excessiveMotion',
         'insufficientFeatures', 'relocalizing', 'unknown']);
     });

@@ -1,6 +1,7 @@
 import { BullModule } from '@nestjs/bullmq';
 import { Module } from '@nestjs/common';
 import { ASSET_QUEUE } from '@keyif/jobs';
+import { CaptureModule } from '../capture/capture.module';
 import { CatalogModule } from '../catalog/catalog.module';
 import { AdminAssetsController } from './admin-assets.controller';
 import { AdminAuditLogController } from './admin-audit-log.controller';
@@ -8,6 +9,10 @@ import { AdminCampaignsController } from './admin-campaigns.controller';
 import { AdminCategoriesController } from './admin-categories.controller';
 import { AiModule } from '../ai/ai.module';
 import { AdminCostsController } from './admin-costs.controller';
+import { RoomMatchCalibrationController } from './match-calibration/room-match-calibration.controller';
+import { RoomMatchCalibrationGuard } from './match-calibration/room-match-calibration.guard';
+import { RoomMatchCalibrationService } from './match-calibration/room-match-calibration.service';
+import { ConsentPolicyModule } from '../users/consent-policy.module';
 import { AdminHomeController } from './admin-home.controller';
 import { AdminInsightsController } from './admin-insights.controller';
 import { AdminMessageReportsController } from './admin-message-reports.controller';
@@ -31,7 +36,7 @@ import { AdminVendorsController } from './admin-vendors.controller';
 
 @Module({
   // The connection is configured once in AssetsModule; Tier 1 deliveries enqueue on the same asset queue.
-  imports: [BullModule.registerQueue({ name: ASSET_QUEUE }), CatalogModule, AiModule],
+  imports: [BullModule.registerQueue({ name: ASSET_QUEUE }), CatalogModule, AiModule, CaptureModule, ConsentPolicyModule],
   controllers: [
     AdminVendorsController,
     AdminAssetsController,
@@ -54,12 +59,15 @@ import { AdminVendorsController } from './admin-vendors.controller';
     AdminInsightsController,
     AdminPlansController,
     AdminCostsController,
+    RoomMatchCalibrationController,
   ],
   providers: [
     AdminVendorInsightsService,
     AdminProductModerationService,
     AdminProductFamilyService,
     AdminVendorBindOwnerService,
+    RoomMatchCalibrationService,
+    RoomMatchCalibrationGuard,
   ],
 })
 export class AdminModule {}

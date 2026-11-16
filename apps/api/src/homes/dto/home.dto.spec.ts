@@ -1,0 +1,167 @@
+import { BadRequestException, ValidationPipe } from '@nestjs/common';
+import { describe, expect, it } from 'vitest';
+import { CaptureHomeRoomDto, CaptureLayoutDto } from '../capture/dto/home-capture.dto';
+import { CreateConnectionDto, CreateLevelDto, MoveSpaceDto, UpdateConnectionDto, UpdateHomeDto, UpdateLevelDto, UpdatePlacementsDto, UpdateSpaceDto } from './home.dto';
+
+/** The global pipe of `main.ts`: `null`, `""` and booleans must not slip through `enableImplicitConversion`. */
+const pipe = new ValidationPipe({
+  whitelist: true,
+  forbidNonWhitelisted: true,
+  transform: true,
+  transformOptions: { enableImplicitConversion: true },
+});
+type Ctor = new () => object;
+const run = (metatype: Ctor, value: unknown) => pipe.transform(value, { type: 'body', metatype });
+async function rejected(metatype: Ctor, value: unknown): Promise<string[] | null> {
+  try {
+    await run(metatype, value);
+    return null;
+  } catch (error) {
+    expect(error).toBeInstanceOf(BadRequestException);
+    return ((error as BadRequestException).getResponse() as { message: string[] }).message;
+  }
+}
+const ID = '11111111-1111-4111-8111-111111111111';
+const BAD = [['null', null], ['an empty string', ''], ['true', true], ['false', false], ['a numeric string', '1']] as const;
+
+describe('home DTOs: optional but not nullable fields', () => {
+  it.each([
+    [UpdateSpaceDto, 'x'], [UpdateSpaceDto, 'z'], [UpdateSpaceDto, 'rotationY'], [UpdateSpaceDto, 'elevation'],
+    [UpdateLevelDto, 'elevation'], [UpdateLevelDto, 'sortOrder'],
+  ] as const)('%o.%s rejects null, "", booleans and numeric strings, and accepts absent and a number', async (dto, field) => {
+    for (const [label, value] of BAD) {
+      const errors = await rejected(dto, { [field]: value });
+      expect(errors, `${field}: ${label}`).not.toBeNull();
+      expect(errors!.every((m) => m.includes(field))).toBe(true);
+    }
+    expect(await rejected(dto, {})).toBeNull();
+    expect(await rejected(dto, { [field]: 1 })).toBeNull();
+  });
+
+  it.each([
+    [UpdateSpaceDto, 'levelId'], [UpdateSpaceDto, 'kind'], [UpdateLevelDto, 'name'],
+    [UpdateConnectionDto, 'spaceAId'], [UpdateConnectionDto, 'spaceBId'],
+  ] as const)('%o.%s rejects null, booleans and "" ', async (dto, field) => {
+    for (const [label, value] of [['null', null], ['an empty string', ''], ['true', true], ['a number', 5]] as const) {
+      expect(await rejected(dto, { [field]: value }), `${field}: ${label}`).not.toBeNull();
+    }
+    expect(await rejected(dto, {})).toBeNull();
+  });
+
+  it.each([UpdateHomeDto, CreateLevelDto, UpdateLevelDto, UpdateSpaceDto, UpdateConnectionDto])('%o: baseUpdatedAt null / "" / boolean is a 400, a date passes', async (dto) => {
+    const base = dto === UpdateHomeDto ? { name: 'Ev' } : dto === CreateLevelDto ? { name: 'K', elevation: 0 } : {};
+    for (const [, value] of BAD) {
+      expect(await rejected(dto, { ...base, baseUpdatedAt: value })).not.toBeNull();
+    }
+    expect(await rejected(dto, { ...base, baseUpdatedAt: '2026-11-10T10:00:00.000Z' })).toBeNull();
+    expect(await rejected(dto, base)).toBeNull();
+  });
+
+  it('required fields are not coerced either', async () => {
+    for (const [, value] of BAD) {
+      expect(await rejected(CreateLevelDto, { name: 'K', elevation: value })).not.toBeNull();
+    }
+    expect(await rejected(CreateLevelDto, { name: true, elevation: 0 })).not.toBeNull();
+    expect(await rejected(CreateLevelDto, { name: 5, elevation: 0 })).not.toBeNull();
+    expect(await rejected(MoveSpaceDto, { roomId: ID, levelId: ID, x: null })).not.toBeNull();
+    expect(await rejected(MoveSpaceDto, { roomId: ID, levelId: ID, rotationY: '' })).not.toBeNull();
+    expect(await rejected(CreateConnectionDto, { kind: true, spaceAId: ID })).not.toBeNull();
+  });
+
+  it('documented nullable fields keep working', async () => {
+    expect(await rejected(UpdateHomeDto, { name: null })).toBeNull();
+    expect(await rejected(UpdateSpaceDto, { roomType: null })).toBeNull();
+    expect(await rejected(UpdateConnectionDto, { params: null })).toBeNull();
+    expect(await rejected(CreateConnectionDto, { kind: 'DOOR', spaceAId: ID, spaceBId: null, openingAId: null, openingBId: null, params: null })).toBeNull();
+    // ... but they are still typed: no coercion of a boolean into a string
+    expect(await rejected(CreateConnectionDto, { kind: 'DOOR', spaceAId: ID, openingAId: true })).not.toBeNull();
+    expect(await rejected(UpdateHomeDto, { name: true })).not.toBeNull();
+  });
+});
+
+describe('home capture DTOs: the same rules', () => {
+  const room = (extra: Record<string, unknown> = {}) => ({
+    name: 'Oda', ceilingHeight: 2.6, floorPolygon: [[0, 0], [4, 0], [4, 3], [0, 3]], openings: [], capturedObjects: [],
+    captureKey: ID, levelElevation: 0, levelName: 'Zemin', kind: 'ROOM', x: 0, z: 0, rotationY: 0, elevation: 0,
+    ...extra,
+  });
+  it('accepts a complete body', async () => {
+    expect(await rejected(CaptureHomeRoomDto, room())).toBeNull();
+  });
+  it.each(['x', 'z', 'rotationY', 'elevation', 'levelElevation'])('rejects %s as null, "" and a boolean', async (field) => {
+    for (const value of [null, '', true]) {
+      expect(await rejected(CaptureHomeRoomDto, room({ [field]: value })), `${field}: ${String(value)}`).not.toBeNull();
+    }
+  });
+  it.each(['homeId', 'homeName', 'placed'])('rejects %s null', async (field) => {
+    expect(await rejected(CaptureHomeRoomDto, room({ [field]: null }))).not.toBeNull();
+  });
+  it('rejects roomType true, accepts roomType null; unplaced rooms need no position', async () => {
+    expect(await rejected(CaptureHomeRoomDto, room({ roomType: true }))).not.toBeNull();
+    expect(await rejected(CaptureHomeRoomDto, room({ roomType: null }))).toBeNull();
+    const { x: _x, z: _z, rotationY: _r, elevation: _e, ...rest } = room({ placed: false });
+    expect(await rejected(CaptureHomeRoomDto, rest)).toBeNull();
+  });
+  it('layout: positions are not coerced, opening ids are not null', async () => {
+    const space = { captureKey: ID, levelElevation: 0, x: 0, z: 0, rotationY: 0, elevation: 0 };
+    const layout = (s: Record<string, unknown>, connections: unknown[] = []) => ({ levels: [{ elevation: 0, name: 'Zemin' }], spaces: [{ ...space, ...s }], connections });
+    expect(await rejected(CaptureLayoutDto, layout({}))).toBeNull();
+    for (const field of ['levelElevation', 'x', 'z', 'rotationY', 'elevation']) {
+      for (const value of [null, '', true]) expect(await rejected(CaptureLayoutDto, layout({ [field]: value })), `${field}: ${String(value)}`).not.toBeNull();
+    }
+    const side = (openingId: unknown) => [{ kind: 'DOOR', a: { captureKey: ID, openingId }, b: { captureKey: ID } }];
+    expect(await rejected(CaptureLayoutDto, layout({}, side('o-1')))).toBeNull();
+    expect(await rejected(CaptureLayoutDto, layout({}, side(null)))).not.toBeNull();
+    expect(await rejected(CaptureLayoutDto, layout({}, side(true)))).not.toBeNull();
+  });
+});
+
+describe('UpdatePlacementsDto (P3-3d)', () => {
+  const pose = (extra: Record<string, unknown> = {}) => ({ id: ID, x: 1, z: 2, rotationY: 0.1, ...extra });
+  const body = (extra: Record<string, unknown> = {}) => ({ baseUpdatedAt: '2026-11-10T10:00:00.000Z', spaces: [pose()], ...extra });
+
+  it('accepts a normal body', async () => {
+    expect(await rejected(UpdatePlacementsDto, body())).toBeNull();
+  });
+
+  it('needs baseUpdatedAt (a date), at least one and at most 200 spaces', async () => {
+    expect(await rejected(UpdatePlacementsDto, { spaces: [pose()] })).not.toBeNull();
+    expect(await rejected(UpdatePlacementsDto, body({ baseUpdatedAt: 'yesterday' }))).not.toBeNull();
+    expect(await rejected(UpdatePlacementsDto, body({ baseUpdatedAt: null }))).not.toBeNull();
+    expect(await rejected(UpdatePlacementsDto, body({ spaces: [] }))).not.toBeNull();
+    expect(await rejected(UpdatePlacementsDto, body({ spaces: Array.from({ length: 200 }, () => pose()) }))).toBeNull();
+    expect(await rejected(UpdatePlacementsDto, body({ spaces: Array.from({ length: 201 }, () => pose()) }))).not.toBeNull();
+  });
+
+  it.each([['x'], ['z'], ['rotationY'], ['id']])('a pose needs %s, and rejects null, "", booleans, numeric strings and out-of-range values', async (field) => {
+    const missing = pose();
+    delete (missing as Record<string, unknown>)[field];
+    expect(await rejected(UpdatePlacementsDto, body({ spaces: [missing] }))).not.toBeNull();
+    const bad: unknown[] = field === 'id' ? [null, '', 'nope', 1] : [null, '', true, '1', Number.NaN, 20000, -20000];
+    if (field === 'rotationY') bad.push(5000);
+    for (const value of bad) expect(await rejected(UpdatePlacementsDto, body({ spaces: [pose({ [field]: value })] })), `${field}: ${String(value)}`).not.toBeNull();
+  });
+
+  it('rejects unknown fields (no client delta, no levelId)', async () => {
+    expect(await rejected(UpdatePlacementsDto, body({ spaces: [pose({ levelId: ID })] }))).not.toBeNull();
+    expect(await rejected(UpdatePlacementsDto, body({ extra: 1 }))).not.toBeNull();
+  });
+});
+
+describe('UpdateHomeDto plan-export fields (P3-8c)', () => {
+  it('accepts outerWallThickness 0.05..1.0, northAngle and null, each alone', async () => {
+    expect(await rejected(UpdateHomeDto, { outerWallThickness: 0.3 })).toBeNull();
+    expect(await rejected(UpdateHomeDto, { outerWallThickness: 0.05 })).toBeNull();
+    expect(await rejected(UpdateHomeDto, { outerWallThickness: 1 })).toBeNull();
+    expect(await rejected(UpdateHomeDto, { outerWallThickness: null })).toBeNull();
+    expect(await rejected(UpdateHomeDto, { northAngle: -1.2 })).toBeNull();
+    expect(await rejected(UpdateHomeDto, { northAngle: null })).toBeNull();
+  });
+  it('rejects out-of-range, non-numeric and coerced values', async () => {
+    for (const v of [0.049, 1.01, 0, -1, Number.NaN, '', '0.3', true]) {
+      expect(await rejected(UpdateHomeDto, { outerWallThickness: v })).not.toBeNull();
+    }
+    for (const v of ['', '1', true, 5000]) expect(await rejected(UpdateHomeDto, { northAngle: v })).not.toBeNull();
+  });
+});
+

@@ -36,6 +36,8 @@ interface Props {
   allowsAnchor?: 'FLOOR' | 'WALL' | 'CEILING' | 'SURFACE';
   /** Replace mode only (60-E): what is being replaced. With a category the sheet opens on its size equivalents. */
   reference?: EquivalentReference;
+  /** CV2-21c: add mode scoped to one layer of a curtain rail: the pick hangs on that layer (`addCurtainToLayer`), with the family member that fits. */
+  layer?: { railId: string; layer: number };
   /**
    * Task 66-A: the placed host item whose guests are being chosen. Only products it can carry are listed (a soft host:
    * its guest categories; `carriesItems`: every surface product); in add mode the pick goes on that host (`addOnTop`).
@@ -79,6 +81,26 @@ function collectSlugs(nodes: CategoryNode[], into = new Set<string>()): Set<stri
   return into;
 }
 
+/**
+ * CV2-22: the category a branch really lists. A new category that is still thin (fewer than 2 cards) is not in the public tree, so a
+ * replace sheet opened on it would be an empty state: it falls back to the nearest ancestor that is in the public tree (found through
+ * the sparse tree's parent links, which hold every node). A leaf that has appeared in the public tree (>= 2 cards) is used directly.
+ * An unknown slug keeps its own scope (a removed branch), and a whole chain of thin ancestors falls back to the full catalogue.
+ */
+export function nearestPublicSlug(
+  slug: string | undefined,
+  publicTree: CategoryNode[] | undefined,
+  sparseTree: CategoryNode[] | undefined,
+): string | undefined {
+  if (!slug || !publicTree || !sparseTree) return slug;
+  if (collectSlugs(publicTree).has(slug)) return slug;
+  const path = findPath(sparseTree, slug);
+  if (!path) return slug;
+  const visible = collectSlugs(publicTree);
+  for (let i = path.length - 2; i >= 0; i--) if (visible.has(path[i]!.slug)) return path[i]!.slug;
+  return undefined;
+}
+
 /** Screen 11 — in-editor catalog panel [UC-17 · FR-DSN-02/14 · FR-SUB-10]. Placement quota shown
  * inline; in replace mode (task 10) the quota is not enforced, since the item count doesn't change. */
 export function CatalogSheet({
@@ -89,6 +111,7 @@ export function CatalogSheet({
   replaceTarget,
   allowsAnchor,
   reference,
+  layer,
   hostFilter,
 }: Props) {
   const { t } = useTranslation();
@@ -120,7 +143,7 @@ export function CatalogSheet({
     navigation = navigationFor(entryKey, branch);
     setNavigation(navigation);
   }
-  const category = navigation.slug;
+  const rawCategory = navigation.slug;
   const q = navigation.q;
   // Adding only; a replacement is already filtered by its anchor.
   const mountableOnly = navigation.mountableOnly;
@@ -133,11 +156,17 @@ export function CatalogSheet({
   // A soft host (a sofa) takes a few guest categories: the server pages only those, the client filter is the backstop.
   const hostScope = hostFilter !== undefined ? hostCategoryScope(hostProduct, ownCategory) : null;
   useEffect(() => {
-    writeCatalogNav(entryKey, { slug: category, q, mountableOnly });
-  }, [entryKey, category, q, mountableOnly]);
+    writeCatalogNav(entryKey, { slug: rawCategory, q, mountableOnly });
+  }, [entryKey, rawCategory, q, mountableOnly]);
   const categories = useCategoryTree();
   // S8: chips and Geri follow the public tree; the breadcrumb is display-only and also resolves thin CV2-16a categories.
   const sparseCategories = useCategoryTree({ sparse: true });
+  // CV2-22: a thin new category falls back to its nearest public ancestor; the list waits for the trees that decide it.
+  const category = nearestPublicSlug(rawCategory, categories.data, sparseCategories.data);
+  const branchPending =
+    Boolean(rawCategory) &&
+    (categories.isPending ||
+      (sparseCategories.isPending && !collectSlugs(categories.data ?? []).has(rawCategory!)));
   const path = category ? (findPath(categories.data ?? [], category) ?? []) : [];
   // Unknown/removed branches retain their query scope, but All/Back and fresh roots remain usable.
   const chipNodes = (path.at(-1)?.children ?? categories.data ?? [])
@@ -157,8 +186,10 @@ export function CatalogSheet({
     mountable: mountable || undefined,
     pageSize: 40,
   };
-  const products = useInfiniteProducts(query, { ...CATALOG_CACHE, enabled: !showSimilar });
+  const products = useInfiniteProducts(query, { ...CATALOG_CACHE, enabled: !showSimilar && !branchPending });
   const addItem = useEditorStore((s) => s.addItem);
+  const addCurtainToLayer = useEditorStore((s) => s.addCurtainToLayer);
+  const layerCount = useEditorStore((s) => s.scene?.curtainRails?.find((r) => r.id === layer?.railId)?.layers?.length ?? 1);
   const addBundle = useEditorStore((s) => s.addBundle);
   const collapseSheetAfterPick = useEditorStore((s) => s.collapseSheetAfterPick);
   const replaceCaptured = useEditorStore((s) => s.replaceCaptured);
@@ -218,6 +249,8 @@ export function CatalogSheet({
   // After a breadcrumb or "Tüm kataloğu göster" the activated control is gone; focus goes to the "Tüm katalog" tab, or
   // without tabs (add mode) to the new current crumb.
   const focusAfterShowAll = useRef(false);
+  // "Aramayı temizle" disappears with the empty state, so focus goes back to the search box.
+  const searchInput = useRef<HTMLInputElement>(null);
   useLayoutEffect(() => {
     if (!focusAfterShowAll.current) return;
     focusAfterShowAll.current = false;
@@ -247,6 +280,20 @@ export function CatalogSheet({
         .filter((m) => m.productId !== product.id && m.available && m.has3d && isPickerMember(m.axis))
         .map((m) => m.productId);
       return await fetchProductsBatch(ids);
+    } catch {
+      return [];
+    }
+  };
+  /** CV2-21c: the other available, 3D SIZE-family members of a curtain (empty without a family or when the read fails). */
+  const curtainFamilyOf = async (product: EditorProduct): Promise<EditorProduct[]> => {
+    if (!product.familyId) return [];
+    try {
+      const family = await fetchFamily(product.id);
+      const ids = (family?.members ?? [])
+        // Only SIZE members (same colour and material) are candidates for the width fit: a colour sibling is not a size of this curtain.
+        .filter((m) => m.productId !== product.id && m.available && m.has3d && m.axis === 'SIZE')
+        .map((m) => m.productId);
+      return ids.length ? await fetchProductsBatch(ids) : [];
     } catch {
       return [];
     }
@@ -284,6 +331,8 @@ export function CatalogSheet({
         return;
       }
       if ((mode === 'replace' || addingOnTop) && full?.isBundle) { setNotice(t('editor.surface.bundleRefused')); return; }
+      // CV2-21c: a bundle is never hung on one layer (its curtain members would spread over the rail): refused like a full rail.
+      if (layer && full?.isBundle) { setNotice(t('editor.curtainRail.layers.full')); return; }
       if (addingOnTop && full && hostFilter) {
         if (!full.asset?.glbUrl) setNotice(t('editor.no3dModel'));
         else {
@@ -314,9 +363,20 @@ export function CatalogSheet({
           }
         } else {
           const result = replaceItem(replaceTarget.id, full);
-          if (result.ok) onClose();
-          else setNotice(t(result.reason));
+          if (result.ok) {
+            // Closing the sheet clears the placement notice; "the previous beam/optic was removed" (CV2-20) must outlive it, like the fallback size one.
+            const { placementNotice, placementNoticeParams, placementNoticeSeq } = useEditorStore.getState();
+            onClose();
+            if (placementNotice === 'editor.opticNotAccepted')
+              useEditorStore.setState({ placementNotice, placementNoticeParams, placementNoticeSeq: placementNoticeSeq + 1 });
+          } else setNotice(t(result.reason));
         }
+      } else if (full && layer) {
+        // CV2-21c: hung on the chosen layer, as the SIZE-family member that fits the layer span best (products are never scaled).
+        const members = await curtainFamilyOf(full);
+        const result = addCurtainToLayer(layer.railId, layer.layer, full, { familyMembers: members });
+        if (result.ok) afterAdd();
+        else setNotice(t(result.reason));
       } else if (full) {
         // CV2-04g (S2b): a recessed spot that does not fit at the drop point falls back to the largest smaller member of its
         // family; the siblings are read only for a recessed circle product (any other product is placed as before).
@@ -425,7 +485,14 @@ export function CatalogSheet({
     <>
     {choice}
     <Sheet
-      title={title ?? (mode === 'replace' ? t('editor.replaceProduct') : t('editor.catalog'))}
+      title={
+        title ??
+        (layer
+          ? t('editor.curtainRail.layers.pickTitle', { layer: t(`editor.curtainRail.layers.${layerNameKey(layerCount, layer.layer)}`) })
+          : mode === 'replace'
+            ? t('editor.replaceProduct')
+            : t('editor.catalog'))
+      }
       onClose={onClose}
       scrollRef={scrollRef}
     >
@@ -464,6 +531,7 @@ export function CatalogSheet({
         </div>
       )}
       <input
+        ref={searchInput}
         type="search"
         value={showSimilar ? similarQ : q}
         onChange={(e) =>
@@ -546,6 +614,7 @@ export function CatalogSheet({
       {replaceTarget?.kind === 'captured' && (
         <p className="mb-3 text-xs text-ink-500">{t('editor.capturedSurfaceNote')}</p>
       )}
+      {layer && <p className="mb-3 text-xs text-ink-500" data-testid="curtain-layer-hint">{t('editor.curtainRail.layers.orderHint')}</p>}
       {notice && (
         <p role="status" className="mb-3 text-xs text-warning-600">
           {notice}
@@ -573,9 +642,26 @@ export function CatalogSheet({
             )}
             <div className="grid grid-cols-2 gap-3 md:grid-cols-3">{items.map(renderCard)}</div>
             {products.data && !products.isPlaceholderData && items.length === 0 && (
-              <p className="text-ink-500">
-                {mountable ? t('catalog.emptyMountable') : t('catalog.emptyNo3d')}
-              </p>
+              q.trim() ? (
+                // A search with no hit names the term and offers a way back; the 3D/mountable texts mislead here.
+                <div data-testid="catalog-search-empty" className="text-ink-500">
+                  <p>{t(mountable ? 'catalog.noResultsForMountable' : 'catalog.noResultsFor', { q: q.trim() })}</p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNavigation({ ...navigation, q: '' });
+                      searchInput.current?.focus();
+                    }}
+                    className="mt-2 min-h-11 rounded-lg px-2 text-sm font-medium text-emerald-700 underline underline-offset-2 hover:text-emerald-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/40"
+                  >
+                    {t('catalog.clearSearch')}
+                  </button>
+                </div>
+              ) : (
+                <p className="text-ink-500">
+                  {mountable ? t('catalog.emptyMountable') : t('catalog.emptyNo3d')}
+                </p>
+              )
             )}
             <p role="status" className="sr-only">
               {loadMore.added ? t('catalog.loadedMore', { count: loadMore.added }) : ''}
@@ -823,4 +909,10 @@ function CatalogSwatches({
       {more > 0 && <li className="px-1 text-xs font-medium text-ink-500">{t('catalog.family.more', { count: more })}</li>}
     </ul>
   );
+}
+
+/** The translation key (under `editor.curtainRail.layers`) of layer `k` of a rail of `n` layers, for the picker title. */
+function layerNameKey(n: number, k: number): string {
+  if (n >= 3) return ['back', 'middle', 'front'][k] ?? 'back';
+  return n === 2 ? ['backShort', 'frontShort'][k]! : 'single';
 }

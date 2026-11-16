@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { emptyScene, RoomDocumentSchema, type PlacedItem } from '@keyif/scene-schema';
+import { PERF_BUDGET_SCALE } from '../testing/perfBudget';
 import { solveLayout } from './solve';
 import { LAYOUT_LIMITS, type LayoutInput, type LayoutRequest } from './types';
 import type { ProductDims } from '../validation';
 
-/** A shared CI runner measured 1.1x to 3x slower than a laptop on these solves (16.9 s against a 15 s bound), so CI gets 3x the time. */
-const SLOW = process.env.CI ? 3 : 1;
+/** A shared CI runner measured 1.1x to 3x slower than a laptop on these solves (16.9 s against a 15 s bound), so CI gets 3x the time, or `PERF_BUDGET_SCALE` when that is larger. */
+const SLOW = Math.max(process.env.CI ? 3 : 1, PERF_BUDGET_SCALE);
 
 /**
  * Benchmark-style regression tests. The time budgets are deliberately generous (several times the

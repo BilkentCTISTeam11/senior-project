@@ -1,0 +1,227 @@
+{
+ "name": "spot-relabel",
+ "note": "Three small flush ceiling clusters (gap 0.04 m, 0.12 m): relabel lighting.spotlight, L4 repetition tier high (relabel is logged only)",
+ "room": {
+  "floor": 0,
+  "ceiling": 2.7,
+  "walls": [
+   {
+    "id": "6F1C2D3E-0000-4000-8000-00000000000A",
+    "x": 0,
+    "y": 1.35,
+    "z": 0,
+    "yaw": 0,
+    "width": 6,
+    "height": 2.7
+   }
+  ],
+  "openings": [],
+  "objects": []
+ },
+ "classes": {
+  "mirror": {
+   "key": "decor.mirror",
+   "anchors": [
+    "WALL"
+   ],
+   "glassProne": true,
+   "threshold": 0.85
+  },
+  "painting_frame": {
+   "key": "decor.wall_art",
+   "anchors": [
+    "WALL"
+   ],
+   "glassProne": true,
+   "threshold": 0.85
+  },
+  "air_conditioner": {
+   "key": "climate.air_conditioner",
+   "anchors": [
+    "WALL"
+   ],
+   "glassProne": true,
+   "threshold": 0.7
+  },
+  "chandelier": {
+   "key": "lighting.chandelier",
+   "anchors": [
+    "CEILING"
+   ],
+   "glassProne": true,
+   "threshold": 0.7
+  },
+  "spotlight": {
+   "key": "lighting.spotlight",
+   "anchors": [
+    "CEILING"
+   ],
+   "glassProne": false,
+   "threshold": 0.7
+  },
+  "potted_plant": {
+   "key": "decor.plant",
+   "anchors": [
+    "FLOOR"
+   ],
+   "glassProne": false,
+   "threshold": 0.7
+  },
+  "curtain": {
+   "key": "textiles.curtain",
+   "anchors": [
+    "WALL"
+   ],
+   "glassProne": false,
+   "threshold": 0.7
+  }
+ },
+ "clusters": [
+  {
+   "id": "S1",
+   "cls": "chandelier",
+   "surface": "ceiling",
+   "position": [
+    -1.0,
+    2.7,
+    2.0
+   ],
+   "size": [
+    0.2,
+    0.2
+   ],
+   "n": 6,
+   "maxScore": 0.95,
+   "ev": {
+    "obs": 5,
+    "depthOk": 5,
+    "tops": [
+     2.66,
+     2.66,
+     2.66
+    ],
+    "sizes": [
+     0.12,
+     0.12,
+     0.12
+    ],
+    "points": [
+     [
+      -1.0,
+      2.5,
+      2.0
+     ],
+     [
+      -1.0,
+      2.5,
+      2.0
+     ]
+    ]
+   }
+  },
+  {
+   "id": "S2",
+   "cls": "chandelier",
+   "surface": "ceiling",
+   "position": [
+    0.0,
+    2.7,
+    2.0
+   ],
+   "size": [
+    0.2,
+    0.2
+   ],
+   "n": 6,
+   "maxScore": 0.95,
+   "ev": {
+    "obs": 5,
+    "depthOk": 5,
+    "tops": [
+     2.66,
+     2.66,
+     2.66
+    ],
+    "sizes": [
+     0.12,
+     0.12,
+     0.12
+    ],
+    "points": [
+     [
+      0.0,
+      2.5,
+      2.0
+     ],
+     [
+      0.0,
+      2.5,
+      2.0
+     ]
+    ]
+   }
+  },
+  {
+   "id": "S3",
+   "cls": "chandelier",
+   "surface": "ceiling",
+   "position": [
+    1.0,
+    2.7,
+    2.0
+   ],
+   "size": [
+    0.2,
+    0.2
+   ],
+   "n": 6,
+   "maxScore": 0.95,
+   "ev": {
+    "obs": 5,
+    "depthOk": 5,
+    "tops": [
+     2.66,
+     2.66,
+     2.66
+    ],
+    "sizes": [
+     0.12,
+     0.12,
+     0.12
+    ],
+    "points": [
+     [
+      1.0,
+      2.5,
+      2.0
+     ],
+     [
+      1.0,
+      2.5,
+      2.0
+     ]
+    ]
+   }
+  }
+ ],
+ "expect": {
+  "S1": {
+   "reject": null,
+   "tierReasons": [],
+   "relabel": "lighting.spotlight",
+   "l4": "high"
+  },
+  "S2": {
+   "reject": null,
+   "tierReasons": [],
+   "relabel": "lighting.spotlight",
+   "l4": "high"
+  },
+  "S3": {
+   "reject": null,
+   "tierReasons": [],
+   "relabel": "lighting.spotlight",
+   "l4": "high"
+  }
+ }
+}

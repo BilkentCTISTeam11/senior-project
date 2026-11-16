@@ -2,6 +2,7 @@ import { requireOptionalNativeModule } from 'expo';
 import { Platform } from 'react-native';
 import { startCapture } from '../capture/capture';
 import { sampleScan, sampleScanV2 } from '../capture/sample';
+import { levelCaptureProbe } from '../test-utils/captureProbe';
 import i18n from '../i18n';
 import { useSession } from '../auth/session';
 
@@ -63,6 +64,15 @@ it('returns the unmodified v2 native contract', async () => {
   });
   await expect(startCapture()).resolves.toEqual({ scan: raw, rawScan: null });
 });
+it('passes the LV-1c level counts through unchanged (numbers only, no sections)', async () => {
+  const raw = { ...sampleScanV2(), probe: levelCaptureProbe() };
+  (requireOptionalNativeModule as jest.Mock).mockReturnValue({ startCapture: jest.fn().mockResolvedValue(raw) });
+  const { scan } = await startCapture({ probe: 'level2' });
+  expect(scan).toBe(raw);
+  const { level } = (scan as typeof raw).probe;
+  expect(level).toMatchObject({ mixedCells: 12, slopeCells: 340, gridSectionsDropped: false });
+  expect(JSON.stringify(level)).not.toMatch(/mixedUp|mixedDown|"slope"|"grid"/);
+});
 it('requires an authenticated owner before calling native capture', async () => {
   useSession.setState({ principal: null });
   await expect(startCapture()).rejects.toMatchObject({ code: 'UNSUPPORTED' });
@@ -102,7 +112,7 @@ it.each([
   await expect(startCapture()).rejects.toBe(error);
 });
 
-it.each(['off', 'default', 'customSession', 'customSessionRerun'] as const)(
+it.each(['off', 'default', 'customSession', 'customSessionRerun', 'customSessionMesh', 'level2', 'level3', 'level4'] as const)(
   'passes the DEBUG probe option %s with the unchanged two native arguments', async (probe) => {
     const native = { listRoomScans: jest.fn(), startCapture: jest.fn().mockResolvedValue(sampleScanV2()) };
     (requireOptionalNativeModule as jest.Mock).mockReturnValue(native);
@@ -152,7 +162,11 @@ it.each(['ane', 'gpu'] as const)('passes detector %s and its taxonomy only in de
   await startCapture({ detector });
   const options = native.startCapture.mock.calls[0]![1];
   expect(options.detector).toBe(detector);
-  expect(JSON.parse(options.detectorClasses)).toHaveLength(61);
+  expect(JSON.parse(options.detectorClasses)).toHaveLength(65);
+  expect(JSON.parse(options.detectorKeyLimits)).toEqual({
+  'lighting.spotlight': 20, 'decor.plant': 16, 'textiles.curtain': 10, 'decor.mirror': 3, 'appliances.range_hood': 2,
+  'utilities.water_dispenser': 2, 'climate.air_conditioner': 4, 'appliances': 2, 'kitchen.base_cabinet': 3, 'bathroom.basin': 2, 'climate.ceiling_fan': 3, 'appliances.freezer': 2,
+});
 });
 it.each([true, false])('omits detector options when off (dev=%s)', async (dev) => {
   const original = __DEV__;
@@ -164,6 +178,7 @@ it.each([true, false])('omits detector options when off (dev=%s)', async (dev) =
     const options = native.startCapture.mock.calls[0]![1];
     expect(options).not.toHaveProperty('detector');
     expect(options).not.toHaveProperty('detectorClasses');
+    expect(options).not.toHaveProperty('detectorKeyLimits');
     expect(native.startCapture.mock.calls[0]![0]).not.toHaveProperty('detectorStatus');
   } finally { Object.defineProperty(globalThis, '__DEV__', { value: original, configurable: true, writable: true }); }
 });

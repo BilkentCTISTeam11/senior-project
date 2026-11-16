@@ -10,6 +10,8 @@ import { FloorPlanView } from './FloorPlanView';
 import { slideStackArrow } from './slidingDoorUi';
 
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ i18n: { language: 'en' }, t: (key: string) => key }) }));
+// P3-6i: the plan's home-stairs layer reads the API client, which these tests do not load.
+vi.mock('./PlanHomeStairs', () => ({ PlanHomeStairs: () => null }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 // CV2-16g1b-1b-UI (optional item): the plan shows a short arrow for the side a sliding door's leaf stacks to.

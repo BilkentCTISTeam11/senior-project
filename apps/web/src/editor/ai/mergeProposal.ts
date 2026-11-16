@@ -1,4 +1,5 @@
 import {
+  isSkirtingBaseboard,
   type MaterialRef,
   type OpeningFinish,
   type PlacedItem,
@@ -6,7 +7,7 @@ import {
   type SceneDocument,
   type WallFinish,
 } from '@keyif/scene-schema';
-import { isCurtain, type PlacementIssue, type ValidationResult, wallsOf } from '@keyif/scene-engine';
+import { CAPTURED_LIGHT_PREFIX, isCurtain, type PlacementIssue, type ValidationResult, wallsOf } from '@keyif/scene-engine';
 import { type EditorProduct } from '../editor.api';
 import { computeReplacement, hangCurtains, railCarrying } from '../editor.store';
 import { claimsGroup } from '../modularEditing';
@@ -28,6 +29,8 @@ export interface MergeInput extends AiMergeContext {
   selection: AiSelection;
   room: RoomDocument;
   products: Record<string, EditorProduct>;
+  /** CV2-21: `features.curtainLayers`. Off (the default) the solver's slots on an existing layered rail are not merged: the AI never writes layers then. */
+  curtainLayersEnabled?: boolean;
 }
 
 /** Structural equality of plain JSON values (key order and `undefined` members do not matter). */
@@ -229,7 +232,8 @@ export function mergeAiProposal(input: MergeInput): SceneDocument {
       !slot.target.openingId &&
       slot.target.accentWallIndex === undefined,
   );
-  let walls = repaintsWalls ? [] : scene.walls;
+  // LV-8 ADR-1: per-wall free colours are the user's own and survive a default-wall repaint (as on the server).
+  let walls = repaintsWalls ? scene.walls.filter((w) => w.material.colorHex !== undefined) : scene.walls;
   let openings = scene.openings;
   const swapped =(slotId: string, ref: MaterialRef): MaterialRef => {
     const swap = selection.swaps[slotId];
@@ -271,7 +275,7 @@ export function mergeAiProposal(input: MergeInput): SceneDocument {
 
   // 5: baseboard and lighting.
   const baseboard =
-    !selection.skipBaseboard && proposed.baseboard && !sameJson(proposed.baseboard, scene.baseboard)
+    !selection.skipBaseboard && proposed.baseboard && !isSkirtingBaseboard(scene.baseboard) && !sameJson(proposed.baseboard, scene.baseboard)
       ? proposed.baseboard
       : scene.baseboard;
   const itemIds = new Set(items.map((item) => item.id));
@@ -283,7 +287,10 @@ export function mergeAiProposal(input: MergeInput): SceneDocument {
       : currentFixture && itemIds.has(currentFixture)
         ? currentFixture
         : null;
-  const fixtures = scene.lighting.fixtures?.filter((fixture) => itemIds.has(fixture.itemId));
+  const fixtures = scene.lighting.fixtures?.filter(
+    // `cap:<objectId>` overrides belong to scanned lamps (M9-1c2-c): an AI merge never drops them.
+    (fixture) => itemIds.has(fixture.itemId) || fixture.itemId.startsWith(CAPTURED_LIGHT_PREFIX),
+  );
   const lighting: SceneDocument['lighting'] = {
     ...scene.lighting,
     preset: selection.skipLightPreset ? scene.lighting.preset : proposed.lighting.preset,
@@ -308,7 +315,25 @@ export function mergeAiProposal(input: MergeInput): SceneDocument {
       return railCarrying([rail], item.wallIndex, along) !== undefined;
     });
   });
-  const curtainRails = [...existingRails, ...newRails];
+  // CV2-21 (R10): on an existing layered rail the solver put each new curtain on a free layer (`slot.itemId` of the proposed rail); keep
+  // exactly those slots for the curtains the user kept. A taken slot is never touched: existing curtains are never moved.
+  const proposedRails = new Map((proposed.curtainRails ?? []).map((rail) => [rail.id, rail]));
+  const itemIdsNow = new Set(items.map((item) => item.id));
+  const slottedRails = existingRails.map((rail) => {
+    const layers = rail.layers;
+    const wanted = input.curtainLayersEnabled === true ? proposedRails.get(rail.id)?.layers : undefined;
+    if (!layers || !wanted) return rail;
+    let changedSlot = false;
+    const next = layers.map((layer, k) => {
+      const itemId = wanted[k]?.itemId;
+      const free = layer.itemId === undefined || !itemIdsNow.has(layer.itemId);
+      if (!free || itemId === undefined || !keptNewIds.has(itemId) || !itemIdsNow.has(itemId)) return layer;
+      changedSlot = true;
+      return { ...layer, itemId };
+    });
+    return changedSlot ? { ...rail, layers: next } : rail;
+  });
+  const curtainRails = [...slottedRails, ...newRails];
 
   const { baseboard: _b, ceiling: _c, curtainRails: _r, ...rest } = scene;
   let merged: SceneDocument = {

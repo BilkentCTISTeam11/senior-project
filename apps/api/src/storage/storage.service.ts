@@ -4,6 +4,7 @@ import {
   GetObjectCommand,
   HeadBucketCommand,
   HeadObjectCommand,
+  ListObjectsV2Command,
   PutBucketCorsCommand,
   PutObjectCommand,
   S3Client,
@@ -85,6 +86,7 @@ export class StorageService implements OnModuleInit {
   }
 
   async put(key: string, body: Buffer | Uint8Array, contentType: string, cacheControl = 'public, max-age=31536000, immutable'): Promise<string> {
+    assertNotEvidenceKey(key);
     await this.client.send(
       new PutObjectCommand({ Bucket: this.bucket, Key: key, Body: body, ContentType: contentType, CacheControl: cacheControl }),
     );
@@ -105,6 +107,24 @@ export class StorageService implements OnModuleInit {
     await this.client.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: key })).catch((err) => {
       this.log.warn({ err, key }, 'delete failed');
     });
+  }
+
+  /** M9-3W: like `delete` but a failure is thrown, so a purge can tell "gone" from "still there" (a missing object is not a failure). */
+  async deleteStrict(key: string): Promise<void> {
+    await this.client.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: key }));
+  }
+
+  /** M9-3W: every key under `prefix` (all pages). The prefix must end in `/` so it cannot match a sibling. */
+  async listKeys(prefix: string): Promise<string[]> {
+    if (!prefix.endsWith('/') || prefix.startsWith('/') || prefix.includes('..')) throw new Error(`invalid prefix: ${JSON.stringify(prefix)}`);
+    const keys: string[] = [];
+    let token: string | undefined;
+    do {
+      const res = await this.client.send(new ListObjectsV2Command({ Bucket: this.bucket, Prefix: prefix, ContinuationToken: token }));
+      for (const item of res.Contents ?? []) if (item.Key) keys.push(item.Key);
+      token = res.IsTruncated ? res.NextContinuationToken : undefined;
+    } while (token);
+    return keys;
   }
 
   async exists(key: string): Promise<boolean> {
@@ -134,10 +154,16 @@ export class StorageService implements OnModuleInit {
 
   /** Presigned PUT for large uploads (3D assets) so bytes never transit the API process. */
   async presignPut(key: string, contentType: string, expiresInSeconds = 900): Promise<string> {
+    assertNotEvidenceKey(key);
     return getSignedUrl(
       this.client,
       new PutObjectCommand({ Bucket: this.bucket, Key: key, ContentType: contentType }),
       { expiresIn: expiresInSeconds },
     );
   }
+}
+
+/** OC-05: capture evidence lives only in its own private bucket (`EvidenceStorage`); this public bucket never takes that prefix. */
+function assertNotEvidenceKey(key: string): void {
+  if (key === 'evidence' || key.startsWith('evidence/')) throw new Error('The evidence prefix is not writable in the asset bucket');
 }

@@ -129,6 +129,18 @@ describe('normalized room capture', () => {
     const fetched = await t.http().get(`/api/v1/rooms/${created.body.id}`).set(bearer(user.accessToken)).expect(200);
     expect(fetched.body.document).toEqual(document);
   });
+  it('E22g: stores a measured elevated aperture and vertically stacked openings; refuses a partial 2-D overlap', async () => {
+    const user = await premium();
+    const base = { ...input(), consent: true, ceilingHeight: 4, capturedObjects: [] };
+    const door = { type: 'DOOR', wallIndex: 0, width: 0.9, height: 2.1, sillHeight: 0, offset: 0.5 };
+    const high = { type: 'OPENING', wallIndex: 0, width: 0.9, height: 0.6, sillHeight: 3.2, offset: 0.5 };
+    const res = await capture(user.accessToken, { ...base, openings: [door, high] }).expect(201);
+    const stored = res.body.document.openings as { type: string; sillHeight: number; height: number }[];
+    expect(stored.find((o) => o.type === 'OPENING')).toMatchObject({ sillHeight: 3.2, height: 0.6 });
+    expect(stored.find((o) => o.type === 'DOOR')).toMatchObject({ sillHeight: 0, height: 2.1 });
+    const partial = await capture(user.accessToken, { ...base, openings: [door, { ...high, sillHeight: 1.5, offset: 1 }] }).expect(400);
+    expect(partial.body.code).toBe('OPENING_OVERLAP');
+  });
   it('round-trips a rotated captured WALL without changing its centre or yaw', async () => {
     const user = await premium();
     const wall = { id: 's-0', kind: 'WALL', shape: 'RECT', x: 3, z: 2, width: 1.2, depth: 0.1, rotationY: Math.PI / 2 + 0.3 };
@@ -258,6 +270,7 @@ describe('normalized room capture', () => {
   });
   it.each(['MANUAL', 'DETECTOR'])('validates and lowercases %s keys without rawCategory', async (source) => {
     const user = await premium();
+    await t.prisma.userConsent.create({ data: { userId: user.id, type: 'DETECTOR', textVersion: 1 } }); // M9-3b tripwire
     const object = { ...input().capturedObjects[0]!, category: ' Lighting.Chandelier ', source, anchor: 'CEILING' };
     const result = await capture(user.accessToken, { ...input(), consent: true, capturedObjects: [object] }).expect(201);
     expect(result.body.document.capturedObjects[0]).toMatchObject({ category: 'lighting.chandelier', source, anchor: 'CEILING' });
@@ -419,7 +432,7 @@ describe('normalized room capture', () => {
       ...[
         { width: 0.2 },
         { height: 6.1 },
-        { sillHeight: 3.1 },
+        { sillHeight: -0.1 },
         { offset: -1 },
       ].map((o) => ({ openings: [{ ...body.openings[0], ...o }] })),
       { source: 'CAPTURE' },
@@ -549,7 +562,7 @@ describe('normalized room capture', () => {
   it('refuses consent versions above the latest even when not granting; no rows or rooms', async () => {
     const user = await premium();
     for (const consent of [true, false]) {
-      const result = await capture(user.accessToken, { ...input(), consent, consentVersion: 4 }).expect(400);
+      const result = await capture(user.accessToken, { ...input(), consent, consentVersion: 5 }).expect(400);
       expect(result.body.code).toBe('VALIDATION_FAILED');
       expect(await t.prisma.room.count({ where: { userId: user.id } })).toBe(0);
       expect(await t.prisma.userConsent.count({ where: { userId: user.id, type: 'CAPTURE' } })).toBe(0);
@@ -591,7 +604,7 @@ describe('normalized room capture', () => {
     await capture(user.accessToken, { ...input(), consent: true, consentVersion: 1 }).expect(201);
     expect(await t.prisma.userConsent.count({ where: { userId: user.id, type: 'CAPTURE' } })).toBe(2);
     const me = await t.http().get('/api/v1/users/me').set(bearer(user.accessToken)).expect(200);
-    expect(me.body.consentRequirements).toEqual({ CAPTURE: 2 });
+    expect(me.body.consentRequirements).toMatchObject({ CAPTURE: 2 });
     expect(me.body.consents).toEqual(expect.arrayContaining([
       expect.objectContaining({ type: 'CAPTURE', textVersion: null, withdrawnAt: null }),
       expect.objectContaining({ type: 'CAPTURE', textVersion: 1, withdrawnAt: null }),
@@ -610,7 +623,7 @@ describe('normalized room capture', () => {
     await capture(user.accessToken, { ...input(), consent: true, consentVersion: 2 }).expect(201);
     expect(await t.prisma.userConsent.findUnique({ where: { id: old.id } })).toEqual(old);
     const me = await t.http().get('/api/v1/users/me').set(bearer(user.accessToken)).expect(200);
-    expect(me.body.consentRequirements).toEqual({ CAPTURE: 2 });
+    expect(me.body.consentRequirements).toMatchObject({ CAPTURE: 2 });
     const consents = me.body.consents.filter((row: { type: string }) => row.type === 'CAPTURE');
     expect(consents.map((row: { textVersion: number }) => row.textVersion)).toEqual([2, 1]);
     expect(consents.every((row: { withdrawnAt: string | null }) => row.withdrawnAt === null)).toBe(true);
@@ -665,6 +678,6 @@ describe('higher capture consent requirement via DI override', () => {
     await capture({}).expect(201);
     expect(await t.prisma.userConsent.count({ where: { userId: account.id, type: 'CAPTURE' } })).toBe(2);
     expect(await t.prisma.userConsent.findUnique({ where: { id: old.id } })).toEqual(old);
-    expect((await t.http().get('/api/v1/users/me').set(bearer(user.accessToken)).expect(200)).body.consentRequirements).toEqual({ CAPTURE: 3 });
+    expect((await t.http().get('/api/v1/users/me').set(bearer(user.accessToken)).expect(200)).body.consentRequirements).toMatchObject({ CAPTURE: 3 });
   });
 });

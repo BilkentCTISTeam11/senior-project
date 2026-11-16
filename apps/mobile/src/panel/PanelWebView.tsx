@@ -1,5 +1,5 @@
 import { useFocusEffect } from 'expo-router';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
 import { useTranslation } from 'react-i18next';
 import i18next from '../i18n';
 import { BackHandler, Linking, Platform, View } from 'react-native';
@@ -12,13 +12,34 @@ import { parseWebToHost, type HostToWeb } from '../editor/protocol';
 import { X } from 'lucide-react-native';
 import { AppBar, IconButton } from '../ui';
 import { colors } from '../theme';
-import { CLEAR_PANEL_STORAGE, createPanelTrust, isSameDocumentHistoryUpdate, panelOpenWindow, panelUrl, isPanelPasswordPath, type PanelPrefix } from './model';
+import { CLEAR_PANEL_STORAGE, createPanelTrust, isSameDocumentHistoryUpdate, panelOpenWindow, panelUrl, isPanelPasswordPath, type PanelScope } from './model';
 import { PanelStatus } from './PanelStatus';
 import { usePanelBridge } from './usePanelBridge';
+import type { PanelHandle } from './handle';
 
 const origin = originOf(WEB_URL) ?? WEB_URL;
 
-export function PanelWebView({ prefix, path, title, close }: { prefix: PanelPrefix; path: string; title: string; close: () => void }) {
+export interface PanelWebViewProps {
+  prefix: PanelScope; path: string; title: string; close: () => void; onHomeRoomSelected?: (spaceId: string, action: 'design' | 'menu') => void;
+  /** P3-6g: the page confirmed it shows a draft revision. */
+  onDraftApplied?: (rev: number) => void;
+  /** P3-6h: the 3B camera azimuth (radians) the page reports while the user orbits. */
+  onCameraAzimuth?: (azimuth: number) => void;
+  /** P3-6h: the draft stair is dragged in 3B (see `usePanelBridge`). */
+  onStairDrag?: (point: [number, number], phase: 'start' | 'move' | 'end' | 'cancel') => void;
+  /** The page is ready (again after each reload): resend the latest draft. */
+  onReady?: () => void;
+  /** The page is not ready (on mount and whenever a reload drops it): hosts reset state tied to the page. */
+  onNotReady?: () => void;
+  /** `sendToPage(message)` posts a host message to the page, only while its main document is trusted. */
+  handleRef?: Ref<PanelHandle>;
+  /** Embedded preview (P3-6g): no app bar, no hardware-back capture, no bottom inset; the host screen owns navigation. */
+  bare?: boolean;
+  /** The page failed to load before it ever became ready (load error, HTTP error, no ready within 20 s). Not called once it was ready. */
+  onLoadFailed?: (reason?: string) => void;
+}
+
+export function PanelWebView({ prefix, path, title, close, onHomeRoomSelected, onDraftApplied, onCameraAzimuth, onStairDrag, onReady, onNotReady, handleRef, bare, onLoadFailed }: PanelWebViewProps) {
   const { t, i18n } = useTranslation();
   const insets = useSafeAreaInsets();
   const webRef = useRef<WebView | null>(null);
@@ -32,6 +53,7 @@ export function PanelWebView({ prefix, path, title, close }: { prefix: PanelPref
   const send = useCallback((message: HostToWeb) => {
     if (trust.current.canSend()) webRef.current?.injectJavaScript(hostMessageScript(message, origin));
   }, []);
+  useImperativeHandle(handleRef, () => ({ sendToPage: send }), [send]);
   const clear = useCallback(() => {
     // Best effort: a crashed/detaching content process must never prevent closing.
     try {
@@ -44,15 +66,31 @@ export function PanelWebView({ prefix, path, title, close }: { prefix: PanelPref
     webRef.current = view;
   }, [clear]);
   const leave = useCallback(() => { clear(); close(); }, [clear, close]);
-  const fail = useCallback(() => setError(i18next.t('panel.loadError')), []);
+  const readyRef = useRef(false);
+  const loadFailed = useRef(onLoadFailed);
+  useEffect(() => { loadFailed.current = onLoadFailed; }, [onLoadFailed]);
+  // The owner could not tell why a 3B stayed empty: the failure reason is logged and shown under the generic text ("hata: ...").
+  const pathRef = useRef(path);
+  useEffect(() => { pathRef.current = path; }, [path]);
+  const fail = useCallback((reason?: string) => {
+    const detail = typeof reason === 'string' && reason ? reason : 'bilinmiyor';
+    console.warn(`[panel] ${panelUrl(WEB_URL, pathRef.current)} hata: ${detail} (ready=${String(readyRef.current)})`);
+    setError(`${i18next.t('panel.loadError')} (hata: ${detail})`);
+    if (!readyRef.current) loadFailed.current?.(detail);
+  }, []);
   const reload = useCallback(() => webRef.current?.reload(), []);
-  const bridge = usePanelBridge(prefix, send, { reload, close: leave, fail });
+  const bridge = usePanelBridge(prefix, send, { reload, close: leave, fail, homeRoomSelected: onHomeRoomSelected, onDraftApplied, onCameraAzimuth, onStairDrag });
   const { ready, resetReady, onMessage, back } = bridge;
+  const readyCallback = useRef(onReady);
+  useEffect(() => { readyCallback.current = onReady; }, [onReady]);
+  const notReadyCallback = useRef(onNotReady);
+  useEffect(() => { notReadyCallback.current = onNotReady; }, [onNotReady]);
+  useEffect(() => { readyRef.current = ready; if (ready) readyCallback.current?.(); else notReadyCallback.current?.(); }, [ready]);
   const fetchToken = useCallback(() => useSession.getState().getValidAccessToken().then((fresh) => {
-    if (!fresh) { fail(); return; }
+    if (!fresh) { fail('oturum anahtarı yok'); return; }
     setToken(fresh);
     setMount((value) => value + 1);
-  }).catch(fail), [fail]);
+  }).catch((cause: unknown) => fail(cause instanceof Error ? cause.message : 'oturum anahtarı alınamadı')), [fail]);
   const load = useCallback(() => {
     clear();
     trust.current.reset();
@@ -64,19 +102,21 @@ export function PanelWebView({ prefix, path, title, close }: { prefix: PanelPref
   }, [clear, resetReady, fetchToken]);
   useEffect(() => { void fetchToken(); }, [fetchToken]);
   useEffect(() => {
-    if (ready || loadedAt === null || error) return;
-    const timer = setTimeout(fail, 20_000);
+    // Counts from the moment the WebView is mounted (token present), so a page that never reports a load end (blocked or unreachable host) also ends in an error.
+    if (ready || !token || error) return;
+    const timer = setTimeout(() => fail(loadedAt === null ? 'sayfa yüklenmedi (20 sn)' : 'sayfa hazır olmadı (20 sn)'), 20_000);
     return () => clearTimeout(timer);
-  }, [ready, loadedAt, error, fail]);
+  }, [ready, token, loadedAt, error, fail]);
   const headerBack = useCallback(() => { if (!ready || error) leave(); else back(); }, [ready, error, leave, back]);
   useFocusEffect(useCallback(() => {
+    if (bare) return;
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => { headerBack(); return true; });
     return () => subscription.remove();
-  }, [headerBack]));
+  }, [headerBack, bare]));
 
-  return <View style={{ flex: 1, paddingBottom: insets.bottom, backgroundColor: colors.ink[50] }}>
+  return <View style={{ flex: 1, paddingBottom: bare ? 0 : insets.bottom, backgroundColor: colors.ink[50] }}>
     {/* Back walks the web history; Close leaves the panel in one tap from any depth. */}
-    <AppBar title={title} back onBack={headerBack} actions={<IconButton testID="panel-close" icon={<X color={colors.ink[700]} size={22} />} accessibilityLabel={t('common.close')} onPress={leave} />} />
+    {!bare && <AppBar title={title} back onBack={headerBack} actions={<IconButton testID="panel-close" icon={<X color={colors.ink[700]} size={22} />} accessibilityLabel={t('common.close')} onPress={leave} />} />}
     <View style={{ flex: 1 }}>
       {token && <WebView
         key={mount}
@@ -124,8 +164,8 @@ export function PanelWebView({ prefix, path, title, close }: { prefix: PanelPref
             pendingReady.current = null;
           }
         }}
-        onError={fail}
-        onHttpError={(event) => { if (event.nativeEvent.statusCode >= 400) fail(); }}
+        onError={(event) => fail(event.nativeEvent?.description || 'ağ hatası')}
+        onHttpError={(event) => { if (event.nativeEvent.statusCode >= 400) fail(`HTTP ${event.nativeEvent.statusCode}`); }}
         onContentProcessDidTerminate={load}
         onRenderProcessGone={load}
         sharedCookiesEnabled={false}

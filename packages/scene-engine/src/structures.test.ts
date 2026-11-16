@@ -7,6 +7,7 @@ import {
 } from '@keyif/scene-schema';
 import { extrudeRoom } from './extrude';
 import { snapFootprintToWalls } from './snap';
+import { axisPoint, interiorWallAxis } from './structureOpenings';
 import {
   interiorWallFromAttachment,
   reanchorStructures,
@@ -17,6 +18,7 @@ import {
 } from './structures';
 import { type ProductDims, validateScene } from './validation';
 import { clampMoveToPolygon } from './walkthrough';
+import { resizeRectangleKeepingVertices } from './wallSpans';
 
 // x: 0..4, z: 0..3. Wall 0 runs along z = 0 (+x), wall 1 along x = 4, wall 2 along z = 3, wall 3 along x = 0.
 const room: RoomDocument = {
@@ -254,6 +256,108 @@ describe('reanchorStructures', () => {
     expect(wallAttachmentOf(moved!, rectangularRoomPolygon(3, 3))?.offset).toBeCloseTo(2.95, 9);
   });
 
+  it('keeps an interior wall on wall 2 after a vertex-preserving resize when vertex 0 is not the min corner (P3-2f5)', () => {
+    // CCW, vertex 0 at (4, 3): wall 2 runs (0, 0) -> (4, 0). A rebuild from the min corner would renumber it as wall 0.
+    const before: [number, number][] = [[4, 3], [0, 3], [0, 0], [4, 0]];
+    const after = resizeRectangleKeepingVertices(before, 5, 3.5);
+    expect(after).toEqual([[5, 3.5], [0, 3.5], [0, 0], [5, 0]]);
+    const wall = interiorWallFromAttachment(before, { wallIndex: 2, offset: 1.5 }, { length: 1, thickness: 0.1 }, 'w')!;
+    const [moved] = reanchorStructures([wall], before, after);
+    const back = wallAttachmentOf(moved!, after);
+    expect(back?.wallIndex).toBe(2);
+    expect(back?.offset).toBeCloseTo(1.5, 9);
+    expect(moved!.x).toBeCloseTo(wall.x, 9);
+    expect(moved!.z).toBeCloseTo(wall.z, 9);
+  });
+
+  describe('a wall attached at both ends (P3-2g §5.0)', () => {
+    // Wall 0 runs along z = 0, wall 2 along z = 3 (from x = 4 to x = 0): a 3 m wall at x = 3 meets both.
+    const fromWall0 = interiorWallFromAttachment(room.floorPolygon, { wallIndex: 0, offset: 3 }, { length: 3, thickness: 0.1 }, 'w')!;
+    const fromWall2 = interiorWallFromAttachment(room.floorPolygon, { wallIndex: 2, offset: 1 }, { length: 3, thickness: 0.1 }, 'w')!;
+    const doorAt = (s: RoomStructure, offset = 0.3) => axisPoint(interiorWallAxis(s), offset);
+
+    it('reads the attachment at the local −X end, whichever room wall that is, and names the far wall', () => {
+      expect(wallAttachmentOf(fromWall0, room.floorPolygon)).toEqual({ wallIndex: 0, offset: expect.closeTo(3, 9), farWallIndex: 2 });
+      // Wall 0 comes first in the polygon, but there the wall meets it with its +X end: wall 2 wins.
+      expect(wallAttachmentOf(fromWall2, room.floorPolygon)).toEqual({ wallIndex: 2, offset: expect.closeTo(1, 9), farWallIndex: 0 });
+    });
+
+    it.each([
+      ['wall 0 → wall 2', fromWall0],
+      ['wall 2 → wall 0', fromWall2],
+    ])('%s: a resize keeps rotationY and a door at offset 0.3 from the same end', (_label, wall) => {
+      const before = doorAt(wall);
+      const [moved] = reanchorStructures([wall], room.floorPolygon, wider);
+      expect(moved!.rotationY).toBeCloseTo(wall.rotationY, 9);
+      expect(moved!.width).toBeCloseTo(3, 9);
+      const after = doorAt(moved!);
+      // Wall 1 moved out to x = 5; the interior wall keeps its x and the door its place along it.
+      expect(after[0]).toBeCloseTo(before[0], 9);
+      expect(after[1]).toBeCloseTo(before[1], 9);
+      expect(wallAttachmentOf(moved!, wider)?.wallIndex).toBe(wallAttachmentOf(wall, room.floorPolygon)?.wallIndex);
+    });
+
+    it.each([
+      ['grows', 3.5],
+      ['shrinks', 2.4],
+    ])('%s with the room so it still spans both walls; offsets from −X stay valid', (_label, depth) => {
+      const resized = rectangularRoomPolygon(4, depth);
+      for (const wall of [fromWall0, fromWall2]) {
+        const [moved] = reanchorStructures([wall], room.floorPolygon, resized);
+        expect(moved!.width).toBeCloseTo(depth, 9);
+        expect(moved!.rotationY).toBeCloseTo(wall.rotationY, 9);
+        const back = wallAttachmentOf(moved!, resized);
+        expect(back).toEqual({
+          wallIndex: wallAttachmentOf(wall, room.floorPolygon)!.wallIndex,
+          offset: expect.any(Number),
+          farWallIndex: wallAttachmentOf(wall, room.floorPolygon)!.farWallIndex,
+        });
+        expect(validateStructures({ ...room, floorPolygon: resized, openings: [], structures: [moved!] })).toEqual([]);
+      }
+      // From wall 0 the −X end stays on z = 0, so a door 0.3 m along it does not move.
+      const [moved0] = reanchorStructures([fromWall0], room.floorPolygon, resized);
+      expect(doorAt(moved0!)[1]).toBeCloseTo(0.3, 9);
+      // From wall 2 the −X end follows wall 2 (z = depth): the door stays 0.3 m from that wall.
+      const [moved2] = reanchorStructures([fromWall2], room.floorPolygon, resized);
+      expect(doorAt(moved2!)[1]).toBeCloseTo(depth - 0.3, 9);
+    });
+
+    it('keeps the width when the far wall is no longer straight ahead', () => {
+      // Same four walls, but wall 2 now only spans x = 3.5..4: the ray from x = 3 misses it, so the length stays
+      // (validation then decides whether the wall still fits the room).
+      const skewed: [number, number][] = [[0, 0], [4, 0], [4, 3], [3.5, 3]];
+      const [moved] = reanchorStructures([fromWall0], room.floorPolygon, skewed);
+      expect(moved!.width).toBeCloseTo(3, 9);
+      expect(moved!.rotationY).toBeCloseTo(fromWall0.rotationY, 9);
+    });
+
+    it('breaks a tie between two −X matches toward the lower wall index', () => {
+      // Walls 0 and 1 are collinear along z = 0 and meet at (2, 0), where the interior wall starts.
+      const split: [number, number][] = [[0, 0], [2, 0], [4, 0], [4, 3], [0, 3]];
+      const s = interiorWallFromAttachment(split, { wallIndex: 1, offset: 0 }, { length: 1, thickness: 0.1 }, 'w')!;
+      expect(wallAttachmentOf(s, split)).toEqual({ wallIndex: 0, offset: expect.closeTo(2, 9) });
+    });
+  });
+
+  it('keeps a one-end-attached wall stored the other way round turned the same way, with its doors in place', () => {
+    const wall = interiorWallFromAttachment(room.floorPolygon, { wallIndex: 1, offset: 1 }, { length: 1, thickness: 0.1 }, 'w')!;
+    const flipped = { ...wall, rotationY: wall.rotationY + Math.PI };
+    expect(wallAttachmentOf(flipped, room.floorPolygon)).toEqual({ wallIndex: 1, offset: expect.closeTo(1, 9), flipped: true });
+    // Rebuilding from the attachment gives the same footprint and the same orientation.
+    const rebuilt = interiorWallFromAttachment(room.floorPolygon, wallAttachmentOf(flipped, room.floorPolygon)!, { length: 1, thickness: 0.1 }, 'w')!;
+    expect(Math.cos(rebuilt.rotationY)).toBeCloseTo(Math.cos(flipped.rotationY), 9);
+    expect(Math.sin(rebuilt.rotationY)).toBeCloseTo(Math.sin(flipped.rotationY), 9);
+    expect(rebuilt.x).toBeCloseTo(flipped.x, 9);
+    const door = (s: RoomStructure) => axisPoint(interiorWallAxis(s), 0.2);
+    const [moved] = reanchorStructures([flipped], room.floorPolygon, wider);
+    expect(moved!.x).toBeCloseTo(4.5, 9);
+    expect(Math.cos(moved!.rotationY)).toBeCloseTo(Math.cos(flipped.rotationY), 9);
+    expect(Math.sin(moved!.rotationY)).toBeCloseTo(Math.sin(flipped.rotationY), 9);
+    // The −X end is the free end inside the room (x = 3 before, 4 after); the door 0.2 m from it moves with the wall.
+    expect(door(flipped)).toEqual([expect.closeTo(3.2, 9), expect.closeTo(1, 9)]);
+    expect(door(moved!)).toEqual([expect.closeTo(4.2, 9), expect.closeTo(1, 9)]);
+    expect(wallAttachmentOf(moved!, wider)).toEqual({ wallIndex: 1, offset: expect.closeTo(1, 9), flipped: true });
+  });
   it('keeps columns and free walls at the same place relative to the room corner', () => {
     const shifted: [number, number][] = wider.map(([x, z]) => [x + 10, z + 20]);
     const [moved] = reanchorStructures([column()], room.floorPolygon, shifted);

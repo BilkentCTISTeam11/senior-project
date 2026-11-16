@@ -4,7 +4,7 @@
 #   infra/deploy.sh v0.2.0     # a tag (preferred), a branch such as origin/main, or a commit
 #
 # Run it from the deployment checkout as a member of the docker group. It refuses to run on a
-# checkout with local edits, builds the images for the chosen commit, applies migrations (the
+# checkout with local edits, builds the images for the chosen commit (api, web, postgres and blender), applies migrations (the
 # migrate service), restarts the stack and waits until the API reports healthy.
 set -euo pipefail
 
@@ -19,6 +19,11 @@ main() {
   local env_file=infra/.env.production
   if [[ ! -f "$env_file" ]]; then
     echo "missing $env_file: copy infra/.env.production.example and fill it in" >&2
+    exit 1
+  fi
+  # M9-3b: the API refuses to start in production without this key; check before migrating and replacing the running API.
+  if ! grep -Eq '^CONSENT_EVIDENCE_HMAC_KEY=[^<[:space:]]{32,}$' "$env_file"; then
+    echo "$env_file: CONSENT_EVIDENCE_HMAC_KEY is missing or shorter than 32 characters (openssl rand -base64 48)" >&2
     exit 1
   fi
   if [[ -n "$(git status --porcelain --untracked-files=no)" ]]; then
@@ -51,7 +56,7 @@ main() {
 
   # Keep the three newest builds of each image for a quick rollback; drop the rest.
   local repo
-  for repo in renoda/api renoda/web; do
+  for repo in renoda/api renoda/web renoda/blender; do
     docker image ls "$repo" --format '{{.Tag}}' | grep -vx local | tail -n +4 \
       | xargs -r -I{} docker image rm "$repo:{}" >/dev/null 2>&1 || true
   done

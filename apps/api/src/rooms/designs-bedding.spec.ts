@@ -53,6 +53,7 @@ function setup() {
     { assertUser: vi.fn() } as unknown as EntitlementsService,
     { get: () => false } as unknown as AppConfigService,
     new EmptyModularCatalogProvider(),
+    {} as never,
   );
 }
 const check = async (items: PlacedItem[]) => {
