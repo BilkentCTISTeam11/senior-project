@@ -151,7 +151,7 @@ export class HomeCaptureService {
     }
     if (rings.length === 0) return;
     const garden: Vec2[] = polygon.map((v) => { const h = spaceToHome({ ...placement, elevation: 0 }, level.elevation, v); return [h.x, h.z] as Vec2; });
-    let overlap = 0;
+    let overlap: number;
     try {
       overlap = multiArea(intersectMulti([[garden]], unionMulti(rings)));
     } catch {

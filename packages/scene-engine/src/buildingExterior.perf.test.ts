@@ -55,7 +55,7 @@ describe('building exterior: build time on the synthetic generator', () => {
   it('a harder 27-flat block: staggered units (notches everywhere) and a 3-storey wing beside the 6-storey rows: the same gate', () => {
     const stepped = () => syntheticBuildingRooms({ levels: 6, unitsPerLevel: 5, roomsPerUnit: 6, seed: 1, stagger: true, wingLevels: 3 });
     expect(stepped().units).toHaveLength(6 * 4 + 3);
-    let cold = 0;
+    let cold: number;
     {
       const b = stepped();
       const t0 = performance.now();

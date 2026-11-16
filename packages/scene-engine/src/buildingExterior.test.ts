@@ -281,7 +281,7 @@ describe('buildBuildingEnvelope: units with gaps (hand placement)', () => {
     const ring: [number, number, number, number, string, number][] = [
       [0, 0, 9, 3, 'n', 0], [0, 3, 3, 3, 'w', 3], [6, 3, 3, 3, 'e', 1], [0, 6, 9, 3, 's', 2],
     ];
-    const u2 = ring.map(([x0, z0, w, d, name, wi]) => unitOf(levels, { homeId: name, rooms: { 0: [[x0, z0, w, d, [win(`${name}-in`, name === 'n' ? 2 : name === 's' ? 0 : name === 'w' ? 1 : 3, 1.2), win(`${name}-out`, name === 'n' ? 0 : name === 's' ? 2 : name === 'w' ? 3 : 1, 1.2)]]] } }));
+    const u2 = ring.map(([x0, z0, w, d, name]) => unitOf(levels, { homeId: name, rooms: { 0: [[x0, z0, w, d, [win(`${name}-in`, name === 'n' ? 2 : name === 's' ? 0 : name === 'w' ? 1 : 3, 1.2), win(`${name}-out`, name === 'n' ? 0 : name === 's' ? 2 : name === 'w' ? 3 : 1, 1.2)]]] } }));
     const h = buildBuildingEnvelope(body(levels, u2), { wallThickness: 0.3 });
     const hid = h.envelope!.segments.flatMap((s) => s.openings.map((o) => o.openingId));
     for (const n of ['n', 'w', 'e', 's']) {
@@ -296,7 +296,7 @@ describe('buildBuildingEnvelope: units with gaps (hand placement)', () => {
 describe('buildBuildingEnvelope: heights, steps, missing units, duplex', () => {
   it('units of different heights: the skin spans the building levels, whatever the unit floors are (`levelFloors`)', () => {
     const levels = LEVELS(3);
-    const mk = (id: string, x0: number, by: number, elev: number, ceiling: number) =>
+    const mk = (id: string, x0: number, by: number, _elev: number, _ceiling: number) =>
       unitOf(levels, { homeId: id, by, rooms: { 0: [[x0, 0, 6, 5, [win(`${id}0`, 0, 2)]]], 1: [[x0, 0, 6, 5, [win(`${id}1`, 0, 2)]]], 2: [[x0, 0, 6, 5, [win(`${id}2`, 0, 2)]]] } });
     const a = mk('A', 0, 0, 0, 2.6);
     const b = mk('B', 6.2, 0.15, 0, 3.1);

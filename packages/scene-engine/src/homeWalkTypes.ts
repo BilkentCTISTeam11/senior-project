@@ -1,3 +1,4 @@
+import type { SpaceVoid } from './homeVoids';
 import type { RaisedArea, RoomOpening, Vec2 } from '@keyif/scene-schema';
 import type { Box } from './homeWalkMath';
 
@@ -217,5 +218,5 @@ export interface WalkSpawn extends WalkPose {
 
 export interface BuildHomeWalkOptions {
   /** The gallery voids (`spaceVoids(input).voids`); derived when omitted (costly: memoise on `home.updatedAt`). */
-  voids?: readonly import('./homeVoids').SpaceVoid[];
+  voids?: readonly SpaceVoid[];
 }

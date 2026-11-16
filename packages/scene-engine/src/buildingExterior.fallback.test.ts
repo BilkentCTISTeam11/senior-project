@@ -1,3 +1,4 @@
+import type { BuildingFacadeBody } from './buildingExterior';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type * as OffsetRing from './offsetRing';
 
@@ -23,7 +24,7 @@ vi.mock('./offsetRing', async (importOriginal) => {
 const { buildBuildingEnvelope, buildingDollhouse } = await import('./buildingExterior');
 const { buildEnvelope } = await import('./envelopeFacade');
 const { multiArea } = await import('./offsetRing');
-type Body = import('./buildingExterior').BuildingFacadeBody;
+type Body = BuildingFacadeBody;
 
 afterEach(() => {
   failing.limit = Infinity;
