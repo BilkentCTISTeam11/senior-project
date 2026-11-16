@@ -184,6 +184,14 @@ export const envSchema = z.object({
   AI_CAPTURE_MONTHLY_BUDGET_USD: budgetUsd(0),
   /** OC-04: ceiling per UTC month for one vendor's capture features. 0 also turns capture off. */
   AI_CAPTURE_VENDOR_MONTHLY_BUDGET_USD: budgetUsd(5),
+  /**
+   * AI-30 owner decision (2026-11-16): ceiling per UTC month for the chat features together (`AI_CHAT_FEATURES`), inside
+   * AI_MONTHLY_BUDGET_USD (the start is refused when it is above it). Unset or empty = no separate chat ceiling (the whole-app
+   * ceiling alone). 0 pauses chat. Only the chat calls' own rows count; a design proposal a chat turn starts is the `propose`
+   * feature and counts against the whole-app ceiling only.
+   */
+  AI_CHAT_MONTHLY_BUDGET_USD: z.preprocess((v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+    z.coerce.number().finite().nonnegative().max(AI_BUDGET_MAX_USD).optional()),
   AI_LEASE_TTL_SECONDS: z.coerce.number().int().min(10).max(900).default(120),
   /** DEPRECATED (AI-12 F5): no longer read; the per-plan `aiDailyAttempts` column decides. Accepted so an old .env still boots. */
   AI_PROPOSAL_DAILY_ATTEMPTS: z.unknown().optional(),
@@ -262,6 +270,10 @@ export function validateEnv(raw: Record<string, unknown>): Env {
   // OC-04 D2 (one hard total): the capture ceiling lies inside the whole-app ceiling.
   if (result.data.AI_CAPTURE_MONTHLY_BUDGET_USD > result.data.AI_MONTHLY_BUDGET_USD) {
     throw new Error('Invalid environment configuration:\n  AI_CAPTURE_MONTHLY_BUDGET_USD: must not exceed AI_MONTHLY_BUDGET_USD (one shared AI budget)');
+  }
+  // AI-30: the chat ceiling lies inside the whole-app ceiling too.
+  if (result.data.AI_CHAT_MONTHLY_BUDGET_USD !== undefined && result.data.AI_CHAT_MONTHLY_BUDGET_USD > result.data.AI_MONTHLY_BUDGET_USD) {
+    throw new Error('Invalid environment configuration:\n  AI_CHAT_MONTHLY_BUDGET_USD: must not exceed AI_MONTHLY_BUDGET_USD (one shared AI budget)');
   }
   // OC-05: names settings only, never their values.
   const evidenceError = evidenceStorageError(result.data, raw.S3_REVIEW_BUCKET);

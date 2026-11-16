@@ -40,8 +40,11 @@ export class AppConfigService {
     };
   }
 
-  get chat(): { enabled: boolean; anonEnabled: boolean; fast: string; balanced: string; strong: string } {
+  /** `monthlyBudgetMicroUsd`: the chat features' own ceiling (AI-30), or null when AI_CHAT_MONTHLY_BUDGET_USD is unset. */
+  get chat(): { enabled: boolean; anonEnabled: boolean; fast: string; balanced: string; strong: string; monthlyBudgetMicroUsd: bigint | null } {
+    const budget = this.get('AI_CHAT_MONTHLY_BUDGET_USD');
     return {
+      monthlyBudgetMicroUsd: budget === undefined ? null : BigInt(Math.round(budget * 1_000_000)),
       enabled: this.get('AI_CHAT_ENABLED'),
       anonEnabled: this.get('AI_CHAT_ANON_ENABLED'),
       fast: this.get('AI_CHAT_MODEL_FAST'),

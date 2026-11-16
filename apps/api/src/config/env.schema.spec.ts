@@ -118,6 +118,14 @@ describe('OC-04 capture settings', () => {
         .toThrow(/AI_CAPTURE_MONTHLY_BUDGET_USD: must not exceed AI_MONTHLY_BUDGET_USD/);
     }
   });
+  it('AI-30 AI_CHAT_MONTHLY_BUDGET_USD: unset or empty = no chat ceiling, 0 pauses chat, never above the whole-app ceiling', () => {
+    for (const value of [undefined, '', '  ']) expect(validateEnv({ ...base, AI_CHAT_MONTHLY_BUDGET_USD: value }).AI_CHAT_MONTHLY_BUDGET_USD).toBeUndefined();
+    expect(validateEnv({ ...base, AI_CHAT_MONTHLY_BUDGET_USD: '0' }).AI_CHAT_MONTHLY_BUDGET_USD).toBe(0);
+    expect(validateEnv({ ...base, AI_MONTHLY_BUDGET_USD: '100', AI_CHAT_MONTHLY_BUDGET_USD: '100' }).AI_CHAT_MONTHLY_BUDGET_USD).toBe(100);
+    for (const bad of ['-1', 'abc', 'Infinity', '100000.01']) expect(() => validateEnv({ ...base, AI_MONTHLY_BUDGET_USD: '100', AI_CHAT_MONTHLY_BUDGET_USD: bad })).toThrow('AI_CHAT_MONTHLY_BUDGET_USD');
+    expect(() => validateEnv({ ...base, AI_MONTHLY_BUDGET_USD: '100', AI_CHAT_MONTHLY_BUDGET_USD: '100.01' }))
+      .toThrow(/AI_CHAT_MONTHLY_BUDGET_USD: must not exceed AI_MONTHLY_BUDGET_USD/);
+  });
   it('exposes the capture settings through their own getter in micro-USD and leaves `ai` as it was', () => {
     const values: Record<string, unknown> = {
       AI_MODEL: 'claude-haiku-5-5', ANTHROPIC_API_KEY: '', AI_BASE_URL: '', AI_MONTHLY_BUDGET_USD: 200, AI_LEASE_TTL_SECONDS: 120, AI_DRAFT_DAILY_LIMIT: 20,
