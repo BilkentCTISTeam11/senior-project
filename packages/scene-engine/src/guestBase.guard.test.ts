@@ -19,7 +19,8 @@ const SANCTIONED = /\bguestBaseY\([^()]*\.topY\b/;
 
 /** [file, trimmed line, why it assigns no guest base]. */
 const ALLOWED: [string, string, string][] = [
-  ['packages/scene-engine/src/validation.ts', '} else if (Math.abs(y - support.topY) > tol &&', 'a comparison, not an assignment; E4 replaces it with the rest-plane equality'],
+  ['packages/scene-engine/src/validation.ts', "if (Math.abs(restPlaneY(p.item, p.dims) - support.topY) > tol) drapeReason('base-height');", 'a comparison (E4 rest-plane equality), not an assignment'],
+  ['packages/scene-engine/src/validation.ts', '} else if (Math.abs(y - support.topY) > tol &&', 'a comparison for the non-drape guests (flat products keep the old range check), not an assignment'],
   ['packages/scene-engine/src/recessPlacement.ts', 'const topY = support.topY;', 'the physical top of a recess root; the recessed guest base is `recessGuestBase(topY, depth)`'],
   ['apps/web/src/editor/editor.store.ts', '? { hostId: host.id, position: { x, y: placement.baseY, z }, rotationY: rotation, topY: placement.topY }', 'a recessed spot: y is `placement.baseY` (the recess base); `topY` is carried as a separate field for the ray plane'],
   ['apps/web/src/editor/editor.store.ts', 'if (!spots.some((spot) => spot.topY !== undefined)) return spots;', 'ray planes of recessed spots (C20): a plane height, not a guest position'],

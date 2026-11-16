@@ -32,6 +32,13 @@ export const BEDDING_LAYERS: Readonly<Record<string, number>> = {
   yastik: 2,
 };
 
+/**
+ * 66-E D1: how far (m) above the soft host's seat range a layer > 0 bedding guest (throw, pillow) may rest when the host holds a draped
+ * or folded layer-0 child: the cover is ~0.13 m high above its rest plane and the throw lies on top of it, past the 95 % band of a low
+ * bed. Applies only with such a child (drape metadata, so the flag is on); the old accepted range stays a subset.
+ */
+export const BEDDING_STACK_ALLOWANCE = 0.25;
+
 /** 66-D: a pillow's head edge rests this far from the host bbox's head (local -Z) end, metres. */
 export const BED_HEAD_ZONE_OFFSET = 0.1;
 

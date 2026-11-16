@@ -21,7 +21,7 @@ import { POCKET_MIN_WALL_DEPTH, slideFaceOf, slideModeOfSpec, slideNeedsRun, sli
 import { WALL_THICKNESS } from './extrude';
 import { surfaceHostOf, surfaceItemIndex, type PreviousSurfaceBindings } from './surfaceBindings';
 import { wallFloorIssues, wallOverlapIssues } from './wallItemChecks';
-import { beddingLayersDiffer, hostCarriesGuest, softSeatFraction, softSeatRange, softSeatSupport } from './softHost';
+import { BEDDING_STACK_ALLOWANCE, beddingLayerOf, beddingLayersDiffer, hostCarriesGuest, softSeatFraction, softSeatRange, softSeatSupport } from './softHost';
 import { surfaceSupport, SURFACE_BASE_TOLERANCE, SURFACE_NUMERIC_EPSILON } from './surfaceSupport';
 import {
   isCeilingRecessGuest,
@@ -81,7 +81,9 @@ import { RUN_GEOMETRIC_CODES, runIssues } from './runs/issues';
 import { runParts, type RunPartsResult } from './runs/parts';
 import { itemWallSegment } from './runs/walls';
 import type { RunsLayout } from './runs/types';
-import { drapeOf, supportDimsOf, type DrapeMeta, type FoldMeta } from './drape';
+import { DRAPE_OFFSET_TOLERANCE, DRAPE_ROTATION_TOLERANCE, drapeOf, isDrapedLayerZero, supportDimsOf, type DrapeMeta, type FoldMeta } from './drape';
+import { beddingSpotLocal } from './bedding';
+import { itemSurfaceSupport, restPlaneY } from './surfacePlacement';
 
 export const CAPTURED_OBSTACLE_MAX_BOTTOM = 1.0;
 export const CAPTURED_FLOOR_TOUCH = 0.15;
@@ -520,6 +522,12 @@ export function supportFootprintOf(
   const { width, depth } = supportDimsOf(dims);
   const shift = -drape.foot / 2;
   return { ...fp, width, depth, cx: fp.cx + shift * Math.sin(fp.rotationY), cz: fp.cz + shift * Math.cos(fp.rotationY) };
+}
+
+/** An angle (rad) wrapped to (-pi, pi]. */
+function wrapAngle(a: number): number {
+  const t = a - 2 * Math.PI * Math.round(a / (2 * Math.PI));
+  return t;
 }
 
 /** One resolved item of the per-item checks. */
@@ -1230,6 +1238,20 @@ export function validateScene(
   const verticalIssueIds = new Set<string>();
 
   const recessed: { id: string; hostId: string; corners: Vec2[] }[] = [];
+  // 66-E D1: the ids of the hosts that hold a draped or folded layer-0 cover (computed once, only when a throw or pillow asks).
+  let coverHosts: Set<string> | undefined;
+  const drapedCoverHosts = (): Set<string> => {
+    if (!coverHosts) {
+      coverHosts = new Set();
+      for (const q of placed) {
+        if (!isDrapedLayerZero(q.item, q.dims)) continue;
+        const h = surfaceHostOf(q.item, surfaceIndex);
+        const hostEntry = h ? placed.find((e) => e.item === h) : undefined;
+        if (hostEntry) coverHosts.add(hostEntry.id);
+      }
+    }
+    return coverHosts;
+  };
   const seenItemIds = new Set<string>();
   for (const p of placed) {
     // Anchor surface (FR-DSN-04, CV2-07a): the stored anchor must be one of the product's effective
@@ -1307,28 +1329,64 @@ export function validateScene(
           // 66-D: a bedding guest is never carried through `carriesItems`; only the soft-host list admits it.
           const carries = hostCarriesGuest(host.dims, p.dims);
           const seatFraction = carries ? null : softSeatFraction(host.dims, host.anchor, p.dims);
-          if (!carries && seatFraction === null) {
+          // 66-E E4: the draped or folded layer-0 guest (a drape in its dims, or `fold` on a product with fold metadata). Everything
+          // below that is specific to it is gated by this, so a flat product keeps today's results byte for byte.
+          const layer = beddingLayerOf(p.dims.categorySlug);
+          const foldInvalid = p.item.fold === true && (!p.dims.fold || (layer ?? 0) > 0);
+          const drapeGuest = !foldInvalid && isDrapedLayerZero(p.item, p.dims);
+          // A saved guest keeps loading and saving while a drape or fold rule is violated (a WARNING, never unsavable).
+          const drapeReason = (reason: string) => {
             if (sameBinding) issues.push({
-              code: 'SURFACE_HOST_NO_LONGER_ALLOWED', severity: 'WARNING', itemIds: [p.id, host.id],
-              message: 'The saved supporting surface no longer accepts new items.',
+              code: 'ANCHOR_SURFACE', severity: 'WARNING', itemIds: [p.id, host.id],
+              message: 'This item needs a valid supporting surface.', details: { reason },
             });
-            else block('host-disabled');
+            else block(reason);
+          };
+          if (foldInvalid) block('fold-invalid');
+          if (drapeGuest && (carries || (seatFraction !== null && softSeatFraction(host.dims, host.anchor, p.dims, { down: 0 }) === null))) {
+            block('drape-host');
+          } else {
+            if (!carries && seatFraction === null) {
+              if (sameBinding) issues.push({
+                code: 'SURFACE_HOST_NO_LONGER_ALLOWED', severity: 'WARNING', itemIds: [p.id, host.id],
+                message: 'The saved supporting surface no longer accepts new items.',
+              });
+              else block('host-disabled');
+            }
+            // A saved cushion whose host stopped being soft (rule rolled back, fraction edited) keeps its warning, not a BLOCK:
+            // its y is judged against the seat range, not the host top.
+            const support = seatFraction !== null
+              ? (drapeGuest
+                ? itemSurfaceSupport(host.item, host.dims, p.item, p.dims, polygon)
+                : softSeatSupport(host.fp, host.item.position.y, host.dims.height, seatFraction, p.fp))
+              : surfaceSupport(host.fp, host.item.position.y, host.dims.height, host.dims.heightMap, p.fp);
+            const y = p.item.position.y, tol = SURFACE_BASE_TOLERANCE + SURFACE_NUMERIC_EPSILON;
+            // 66-E D1: a throw or pillow on a host that holds a draped or folded layer-0 cover may rest up to its top, past the seat range.
+            const stackAllowance = layer !== null && layer > 0 && drapedCoverHosts().has(host.id) ? BEDDING_STACK_ALLOWANCE : 0;
+            const inSeatRange = (r: { min: number; max: number }) => y >= r.min - tol && y <= r.max + stackAllowance + tol;
+            // §5a.5: a drape or fold guest shares its host's rotation. Judged first: the support of a turned guest is meaningless.
+            if (drapeGuest && Math.abs(wrapAngle(p.fp.rotationY - host.fp.rotationY)) > DRAPE_ROTATION_TOLERANCE) drapeReason('drape-rotation');
+            else if (!support.supported) {
+              if (drapeGuest && support.reason === 'fold-required') drapeReason(support.reason);
+              else block(support.reason);
+            }
+            else if (!Number.isFinite(y)) block('base-height');
+            else if (drapeGuest) {
+              // §5a.4: the rest plane (not the origin) lies on the seat plane; a saved design never turns unsavable over it.
+              if (Math.abs(restPlaneY(p.item, p.dims) - support.topY) > tol) drapeReason('base-height');
+              const spot = beddingSpotLocal(host.dims, p.dims);
+              if (spot) {
+                const c = Math.cos(host.fp.rotationY), s = Math.sin(host.fp.rotationY);
+                const sx = host.item.position.x + spot.x * c + spot.z * s, sz = host.item.position.z - spot.x * s + spot.z * c;
+                if (Math.hypot(p.item.position.x - sx, p.item.position.z - sz) > DRAPE_OFFSET_TOLERANCE) drapeReason('drape-offset');
+              }
+            } else if (support.source === 'seat-fraction') {
+              // Any y in [bottom + 5% h, bottom + 95% h] is a seat; the fraction is the preferred spot, never required.
+              if (!inSeatRange(support.range!)) block('base-height');
+            } else if (Math.abs(y - support.topY) > tol &&
+              !(sameBinding && !carries && inSeatRange(softSeatRange(host.item.position.y, host.dims.height))))
+              block('base-height');
           }
-          // A saved cushion whose host stopped being soft (rule rolled back, fraction edited) keeps its warning, not a BLOCK:
-          // its y is judged against the seat range, not the host top.
-          const support = seatFraction !== null
-            ? softSeatSupport(host.fp, host.item.position.y, host.dims.height, seatFraction, p.fp)
-            : surfaceSupport(host.fp, host.item.position.y, host.dims.height, host.dims.heightMap, p.fp);
-          const y = p.item.position.y, tol = SURFACE_BASE_TOLERANCE + SURFACE_NUMERIC_EPSILON;
-          const inSeatRange = (r: { min: number; max: number }) => y >= r.min - tol && y <= r.max + tol;
-          if (!support.supported) block(support.reason);
-          else if (!Number.isFinite(y)) block('base-height');
-          else if (support.source === 'seat-fraction') {
-            // Any y in [bottom + 5% h, bottom + 95% h] is a seat; the fraction is the preferred spot, never required.
-            if (!inSeatRange(support.range!)) block('base-height');
-          } else if (Math.abs(y - support.topY) > tol &&
-            !(sameBinding && !carries && inSeatRange(softSeatRange(host.item.position.y, host.dims.height))))
-            block('base-height');
         }
       }
     }

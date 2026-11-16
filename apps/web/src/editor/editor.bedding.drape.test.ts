@@ -4,7 +4,7 @@ import type { EditorProduct } from './editor.api';
 import { dimsOf, useEditorStore } from './editor.store';
 import { guestsOf } from './guests';
 import { cacheFamilyMembers, clearFamilyMembers, pickBeddingMember } from './beddingFit';
-import { bedItem, bedOf, duvetOf, guestRoom, guestScene, pillow1, state, loadBedding, allBeddingProducts, spreadOf } from './bedding.fixtures';
+import { bedItem, bedOf, throwSmall, duvetOf, guestRoom, guestScene, pillow1, state, loadBedding, allBeddingProducts, spreadOf } from './bedding.fixtures';
 import en from '../i18n/locales/en.json';
 import tr from '../i18n/locales/tr.json';
 
@@ -124,6 +124,25 @@ describe('66-E E3 web (flag on)', () => {
     expect(pickBeddingMember(bed, family[0]!, state().products)).toMatchObject({ ok: true, product: { id: 'dd-160' } });
     expect(pickBeddingMember(bed, family[0]!, state().products, { force: 'folded' })).toMatchObject({ ok: true, fold: true });
     expect(pickBeddingMember(bed, duvetOf(160), state().products, { force: 'folded' })).toEqual({ ok: true, product: duvetOf(160) });
+  });
+});
+
+describe('66-E E4 web (D1: the lift over a draped cover)', () => {
+  beforeEach(() => vi.stubEnv('VITE_DECLARE_BEDDING_DRAPE', '1'));
+  afterEach(() => vi.unstubAllEnvs());
+  const shallow = draped(160, 'sh-160', 0.0966); // 0.226 high: 0.129 above its rest plane
+  const lowBedItem = () => bedItem(160, { productId: 'bed-low' });
+
+  it('a throw added over a draped duvet on a low bed rests on its top, and the scene validates with no BLOCK', () => {
+    load([lowBedItem()], false);
+    cacheFamilyMembers('dd-fam', [shallow]);
+    expect(state().addOnTop('bed', shallow).ok).toBe(true);
+    const seat = 0.9 * 0.31;
+    expect(guests()[0]!.position.y).toBeCloseTo(seat - 0.0966, 9);
+    expect(state().addOnTop('bed', throwSmall).ok).toBe(true);
+    const cover = guests().find((g) => g.productId === 'sh-160')!, thrown = guests().find((g) => g.productId === 'throw-small')!;
+    expect(thrown.position.y).toBeCloseTo(cover.position.y + shallow.height, 9); // the duvet's top, seat + 0.13 (> the 0.2945 seat range)
+    expect(blocks()).toEqual([]);
   });
 });
 

@@ -48,6 +48,10 @@ export const DRAPE_TOLERANCE = 0.005;
 export const DRAPE_UNDERSIZE_MAX = 0.12;
 /** Minimum clearance (m) of the lowest draped point above the floor. */
 export const DRAPE_FLOOR_CLEARANCE = 0.02;
+/** A drape or fold guest's position may differ this much (m) from its derived spot (§5a.5, `drape-offset`). */
+export const DRAPE_OFFSET_TOLERANCE = 0.01;
+/** A drape or fold guest's rotation may differ this much (rad, 1 degree) from its host's (`drape-rotation`). */
+export const DRAPE_ROTATION_TOLERANCE = Math.PI / 180;
 /** Category slugs of the hosts a drape guest may sit on (the bed and the cot); any other host is `drape-host`. */
 export const DRAPE_HOST_CATEGORIES: readonly string[] = ['yatak', 'cocuk-karyolasi'];
 /** `side = foot = 0` is compared with this float slack. */
@@ -103,6 +107,19 @@ export function drapeOf(dims: { drape?: DrapeMeta | null } | null | undefined): 
 /** How far (m) the item's rest plane lies above its position y: the drape's `down` for a draped guest, 0 for a folded or non-drape one. */
 export function drapeDownOf(item: Pick<PlacedItem, 'fold'>, dims: { drape?: DrapeMeta | null } | null | undefined): number {
   return item.fold === true ? 0 : (drapeOf(dims)?.down ?? 0);
+}
+
+/**
+ * 66-E D1: whether a SURFACE item is a draped or folded layer-0 bedding guest (its dims, from `itemDims`, carry the drape, or `fold`
+ * is set on a product with fold metadata): the cover a throw or pillow may stack on past the soft host's seat range.
+ */
+export function isDrapedLayerZero(
+  item: Pick<PlacedItem, 'fold' | 'anchor'>,
+  dims: { drape?: DrapeMeta | null; fold?: FoldMeta | null; categorySlug?: string } | null | undefined,
+): boolean {
+  if (!dims || item.anchor !== 'SURFACE') return false;
+  if ((beddingLayerOf(dims.categorySlug) ?? 0) !== 0) return false;
+  return item.fold === true ? !!dims.fold : drapeOf(dims) !== null;
 }
 
 /** The support footprint size (the cover's outline at its rest plane); the dims' own size when there is no drape. */
