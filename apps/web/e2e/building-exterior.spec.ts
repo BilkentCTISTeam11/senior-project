@@ -1,5 +1,15 @@
-import { expect, test, type APIRequestContext } from '@playwright/test';
-import { captureRoom, collectErrors, premiumCustomer, rectPolygon, signIn, type Customer } from './homeSeed';
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { mkdirSync } from 'node:fs';
+import { captureRoom, collectErrors, premiumCustomer, rectPolygon, seedTwoLevelHome, signIn, type Customer } from './homeSeed';
+
+const SHOT_DIR = '/private/tmp/claude-501/-Users-ulasctmac-projects-renoda-roomplan/20edcab4-09fa-464e-a7fc-011b4a810820/scratchpad/building-shots';
+/** Optional evidence screenshots (SHOTS=1 only). */
+async function shot(page: Page, project: string, name: string): Promise<void> {
+  if (process.env.SHOTS !== '1') return;
+  mkdirSync(SHOT_DIR, { recursive: true });
+  await page.waitForTimeout(800);
+  await page.screenshot({ path: `${SHOT_DIR}/${project}-${name}.png` });
+}
 
 /**
  * P3-8e S5: the building exterior behind `?exterior=1` (docs/tasks/mobile/P3-8e-building-exterior.md). WRITTEN, NOT RUN (no browser was available when it
@@ -19,7 +29,7 @@ const DOOR = { type: 'DOOR', wallIndex: 0, width: 0.9, height: 2.1, offset: 3.3 
 async function seedBuilding(request: APIRequestContext, customer: Customer): Promise<{ buildingId: string }> {
   const created = await request.post(`${API}/buildings`, {
     headers: customer.headers,
-    data: { name: 'E2E Apt', levels: [{ name: 'Zemin', kind: 'GROUND', elevation: 0 }] },
+    data: { name: 'E2E Apt', levels: [{ name: 'Zemin', kind: 'GROUND', elevation: 0 }, { name: '1. Kat', kind: 'NORMAL', elevation: 2.8 }] },
   });
   expect(created.status(), await created.text()).toBe(201);
   const building = (await created.json()) as { building: { id: string }; levels: { id: string }[] };
@@ -38,7 +48,7 @@ async function seedBuilding(request: APIRequestContext, customer: Customer): Pro
 }
 
 test.describe('building exterior (?exterior=1)', () => {
-  test('the skin and surroundings show, the card saves the roof type, marking the entrance adds the road', async ({ page, request }) => {
+  test('the skin and surroundings show, the card saves the roof type, marking the entrance adds the road', async ({ page, request }, testInfo) => {
     const customer = await premiumCustomer(request, 'e2e-building-exterior');
     const { buildingId } = await seedBuilding(request, customer);
     await signIn(page, customer);
@@ -57,6 +67,10 @@ test.describe('building exterior (?exterior=1)', () => {
     await expect(view).toHaveAttribute('data-entrance', '0');
     await expect(page.getByTestId('building-exterior-card')).toBeVisible();
     await expect(page.getByTestId('building-exterior-approx')).toBeVisible();
+    await view.scrollIntoViewIfNeeded();
+    await shot(page, testInfo.project.name, '1-skin-roof');
+    await page.getByTestId('building-exterior-card').scrollIntoViewIfNeeded();
+    await shot(page, testInfo.project.name, '2-exterior-card');
 
     // The card saves the roof type: Beşik is chosen (Kırma is the default), saved in one PATCH, and survives a reload.
     const gable = page.getByTestId('building-roof-GABLE');
@@ -74,12 +88,17 @@ test.describe('building exterior (?exterior=1)', () => {
     await expect(view).toHaveAttribute('data-exterior', 'on', { timeout: 20_000 });
     await page.getByTestId('building-exterior-mark').click();
     await expect(view).toHaveAttribute('data-marking', '1');
+    // The card sits below the canvas and the mark button click scrolled it into view: bring the canvas back so the click lands on it.
+    await view.scrollIntoViewIfNeeded();
+    // Settle: a click straight after the scroll/marking change missed intermittently (about 1 in 6 without this pause, 0 in 10 with it); cause not pinned down.
+    await page.waitForTimeout(1500);
     const box = (await view.boundingBox())!;
     await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
     await expect(view).toHaveAttribute('data-entrance', '1');
     await expect(view).toHaveAttribute('data-road', '1');
     await expect(view).toHaveAttribute('data-marking', '0');
     await expect(page.getByTestId('building-exterior-entrance-state')).toContainText('Giriş işaretlendi');
+    await shot(page, testInfo.project.name, '3-entrance-road');
     await page.getByTestId('building-exterior-save').click();
     await expect(page.getByTestId('building-exterior-saved')).toBeVisible();
 
@@ -87,6 +106,8 @@ test.describe('building exterior (?exterior=1)', () => {
     await page.getByRole('button', { name: 'Zemin', exact: true }).click();
     await expect(view).toHaveAttribute('data-exterior-shown', '0');
     await expect(view).toHaveAttribute('data-road', '0');
+    await view.scrollIntoViewIfNeeded();
+    await shot(page, testInfo.project.name, '4-level-isolated');
     await page.getByRole('button', { name: 'Tüm katlar' }).click();
     await expect(view).toHaveAttribute('data-exterior-shown', '1');
     await expect(view).toHaveAttribute('data-road', '1');
@@ -104,5 +125,21 @@ test.describe('building exterior (?exterior=1)', () => {
     await expect(view.locator('canvas')).toBeVisible();
     await expect(view).not.toHaveAttribute('data-exterior', /.*/);
     await expect(page.getByTestId('building-exterior-card')).toHaveCount(0);
+  });
+
+  test('home page with ?exterior=1 still renders (evidence shot)', async ({ page, request }, testInfo) => {
+    test.skip(process.env.SHOTS !== '1', 'evidence shot only');
+    const customer = await premiumCustomer(request, 'e2e-home-exterior-shot');
+    const home = await seedTwoLevelHome(request, customer);
+    await signIn(page, customer);
+    const errors = collectErrors(page);
+    await page.goto(`/homes/${home.homeId}?exterior=1`);
+    await expect(page.getByRole('heading', { name: 'E2E Ev' })).toBeVisible();
+    await expect(page.getByTestId('home-overview').locator('canvas')).toBeVisible();
+    await shot(page, testInfo.project.name, '5-home-exterior-overview');
+    await page.getByRole('tab', { name: '3B' }).click();
+    await expect(page.getByTestId('home-dollhouse')).toBeVisible();
+    await shot(page, testInfo.project.name, '6-home-exterior-3d');
+    expect(errors, errors.join('\n')).toEqual([]);
   });
 });
