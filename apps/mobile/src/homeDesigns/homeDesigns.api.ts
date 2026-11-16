@@ -2,6 +2,7 @@ import { ApiError, unwrap, type ApiPaths } from '@keyif/api-client';
 import { useQuery } from '@tanstack/react-query';
 import { client } from '../api/client';
 import { queryClient } from '../api/queryClient';
+import { designsKey } from '../rooms/rooms.api';
 
 /** P3-7 S1-S4: the home design sets (`home-design@1`) through the generated api-client. */
 type JsonOk<T, S extends number> = T extends { responses: { [K in S]: { content: { 'application/json': infer R } } } } ? R : never;
@@ -21,8 +22,18 @@ export const useHomeDesigns = (homeId: string, enabled: boolean) =>
 export const useHomeDesignCost = (setId: string, enabled: boolean) =>
   useQuery({ queryKey: homeDesignCostKey(setId), enabled, staleTime: 0, gcTime: 0, queryFn: () => unwrap<HomeDesignCost>(client.GET('/api/v1/home-designs/{id}/cost', { params: { path: { id: setId } } })) });
 
-export function refreshHomeDesigns(homeId: string): Promise<void> {
-  return queryClient.invalidateQueries({ queryKey: homeDesignsKey(homeId) });
+/** Everything under `['home-designs', ...]`: the lists of every home and the open cost sheets (a member design may have changed). */
+export const homeDesignsAllKey = ['home-designs'] as const;
+export function refreshHomeDesigns(): Promise<void> {
+  return queryClient.invalidateQueries({ queryKey: homeDesignsAllKey });
+}
+/** Create/delete also move the standalone designs (adopt, cascade) and the quota on `me`, like the web. */
+export async function refreshHomeDesignSets(): Promise<void> {
+  await Promise.all([
+    queryClient.invalidateQueries({ queryKey: homeDesignsAllKey }),
+    queryClient.invalidateQueries({ queryKey: designsKey }),
+    queryClient.invalidateQueries({ queryKey: ['me'] }),
+  ]);
 }
 
 /** `adopt: 'LATEST'` moves the rooms' newest standalone designs into the set (works at a full quota). */

@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react-native';
+import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react-native';
 import { QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { router } from 'expo-router';
@@ -12,7 +12,13 @@ import i18n from '../i18n';
 let mockCapable = true;
 jest.mock('../api/serverCapabilities', () => ({ ...jest.requireActual('../api/serverCapabilities'), useServerCapability: jest.fn((key: string) => mockCapable && key === 'home-design@1') }));
 jest.mock('../api/client', () => ({ client: { GET: jest.fn(), POST: jest.fn(), PATCH: jest.fn(), DELETE: jest.fn(), PUT: jest.fn() }, useMe: jest.fn() }));
-jest.mock('expo-router', () => ({ router: { push: jest.fn() } }));
+let focusCb: (() => void) | null = null;
+jest.mock('expo-router', () => {
+  /* eslint-disable react-hooks/exhaustive-deps */
+  const React = jest.requireActual('react');
+  return { router: { push: jest.fn() }, useFocusEffect: (cb: () => void) => { focusCb = cb; React.useEffect(() => { cb(); }, []); } };
+});
+const refocus = async () => { await act(async () => { focusCb?.(); }); };
 function wrapper({ children }: { children: ReactNode }) { return <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>; }
 
 const ok = (data: unknown) => ({ data, response: { ok: true, status: 200 } });
@@ -32,7 +38,7 @@ const cost = {
 let sets: unknown[] = [];
 const calls = (method: 'GET' | 'POST' | 'PATCH' | 'DELETE' | 'PUT', path?: string) => (client[method] as jest.Mock).mock.calls.filter(([p]) => !path || p === path);
 beforeEach(async () => {
-  queryClient.clear(); jest.clearAllMocks(); mockCapable = true; sets = [];
+  queryClient.clear(); jest.clearAllMocks(); mockCapable = true; sets = []; focusCb = null;
   queryClient.setDefaultOptions({ queries: { retry: false } });
   await i18n.changeLanguage('tr');
   (client.GET as jest.Mock).mockImplementation(async (path: string) => path === '/api/v1/home-designs/{id}/cost' ? ok(cost) : ok(sets));
@@ -99,7 +105,7 @@ describe('HomeDesignsCard', () => {
     const screen = await render(<HomeDesignsCard home={home} />, { wrapper });
     await fireEvent.press(await screen.findByTestId('home-design-d1-delete'));
     expect(client.DELETE).not.toHaveBeenCalled();
-    expect(screen.getByText('“Yaz” seti ve içindeki oda tasarımları silinsin mi?')).toBeTruthy();
+    expect(screen.getByText('“Yaz” silinsin mi? İçindeki bütün oda tasarımları da silinir, bu geri alınamaz.')).toBeTruthy();
     await fireEvent.press(screen.getAllByText('Sil').at(-1)!);
     await waitFor(() => expect(client.DELETE).toHaveBeenCalledWith('/api/v1/home-designs/{id}', { params: { path: { id: 'd1' } } }));
   });
@@ -110,7 +116,7 @@ describe('HomeDesignsCard', () => {
     await screen.findByTestId('home-designs-empty');
     await fireEvent.changeText(screen.getByTestId('home-designs-name'), 'Kış');
     await fireEvent.press(screen.getByTestId('home-designs-create'));
-    expect(await screen.findByTestId('home-designs-error')).toHaveTextContent('Tasarım hakkınız doldu. Yer açmak için bir tasarımı silin ya da planınızı yükseltin.');
+    expect(await screen.findByTestId('home-designs-error')).toHaveTextContent('Tasarım hakkın dolmuş. Yeni bir ev tasarımı için planını yükselt ya da eski bir tasarımı sil.');
   });
 
   it('explains the 5-sets-per-home limit', async () => {
@@ -119,7 +125,7 @@ describe('HomeDesignsCard', () => {
     await screen.findByTestId('home-designs-empty');
     await fireEvent.changeText(screen.getByTestId('home-designs-name'), 'Kış');
     await fireEvent.press(screen.getByTestId('home-designs-create'));
-    expect(await screen.findByTestId('home-designs-error')).toHaveTextContent('Bir evde en fazla 5 tasarım seti olabilir. Önce birini silin.');
+    expect(await screen.findByTestId('home-designs-error')).toHaveTextContent('Bir evde en fazla 5 ev tasarımı olabilir. Yenisi için birini sil.');
   });
 
   it('Tasarla ensures the member first, then opens the editor on its design', async () => {
@@ -163,11 +169,107 @@ describe('HomeDesignsCard', () => {
     expect(screen.getByTestId('home-design-d1-cost-room-r1')).toHaveTextContent(/₺12.000,00/);
     expect(screen.getByTestId('home-design-d1-cost-room-r2')).toHaveTextContent(/₺3.000,00/);
     expect(screen.getByTestId('home-design-d1-cost-line-0')).toHaveTextContent(/Koltuk/);
-    expect(screen.getByTestId('home-design-d1-cost-line-0')).toHaveTextContent(/2 ×/);
+    expect(screen.getByTestId('home-design-d1-cost-line-0')).toHaveTextContent(/2 adet ×/);
     expect(screen.getByTestId('home-design-d1-cost-line-0')).toHaveTextContent(/Salon/);
     expect(screen.getByTestId('home-design-d1-cost-surface-0')).toHaveTextContent(/Parke/);
+    expect(screen.getByTestId('home-design-d1-cost-surface-0')).toHaveTextContent(/₺500,00\/m² × 6,00 m² = ₺3.000,00/);
     expect(screen.getByTestId('home-design-d1-cost-surface-0')).toHaveTextContent(/Yatak odası/);
-    expect(screen.getByTestId('home-design-d1-cost-unpriced')).toHaveTextContent(/1 kalemin fiyatı yok; toplama dahil değil./);
+    expect(screen.getByTestId('home-design-d1-cost-unpriced')).toHaveTextContent(/1 ürünün fiyatı yok, toplama katılmadı./);
     expect(calls('GET', '/api/v1/home-designs/{id}/cost')).toHaveLength(1);
+  });
+  it('Tasarla invalidates the lists and costs after ensure-member, before opening the editor', async () => {
+    sets = [set('d1', 'Yaz')];
+    (client.PUT as jest.Mock).mockResolvedValue(ok(member('r2', 'm2')));
+    const screen = await render(<HomeDesignsCard home={home} />, { wrapper });
+    await fireEvent.press(await screen.findByTestId('home-design-d1-room-r2-design'));
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith('/editor/m2'));
+    await waitFor(() => expect(calls('GET', '/api/v1/homes/{id}/designs')).toHaveLength(2));
+  });
+
+  it('refetches the list and an open cost sheet when the home screen regains focus', async () => {
+    sets = [set('d1', 'Yaz', [member('r1', 'm1')])];
+    const screen = await render(<HomeDesignsCard home={home} />, { wrapper });
+    await fireEvent.press(await screen.findByTestId('home-design-d1-cost-toggle'));
+    await screen.findByTestId('home-design-d1-cost-total');
+    expect(calls('GET', '/api/v1/homes/{id}/designs')).toHaveLength(1);
+    expect(calls('GET', '/api/v1/home-designs/{id}/cost')).toHaveLength(1); // the mount focus fetched nothing extra
+    await refocus();
+    await waitFor(() => expect(calls('GET', '/api/v1/homes/{id}/designs')).toHaveLength(2));
+    await waitFor(() => expect(calls('GET', '/api/v1/home-designs/{id}/cost')).toHaveLength(2));
+  });
+
+  it('create and delete also invalidate the standalone designs and the quota (me)', async () => {
+    sets = [set('d1', 'Yaz')];
+    (client.POST as jest.Mock).mockResolvedValue(ok(set('d2', 'Kış')));
+    (client.DELETE as jest.Mock).mockResolvedValue({ response: { ok: true, status: 204 } });
+    const spy = jest.spyOn(queryClient, 'invalidateQueries');
+    const screen = await render(<HomeDesignsCard home={home} />, { wrapper });
+    await fireEvent.changeText(await screen.findByTestId('home-designs-name'), 'Kış');
+    await fireEvent.press(screen.getByTestId('home-designs-create'));
+    await waitFor(() => expect(client.POST).toHaveBeenCalled());
+    await waitFor(() => expect(spy).toHaveBeenCalledWith({ queryKey: ['me'] }));
+    expect(spy).toHaveBeenCalledWith({ queryKey: ['designs'] });
+    spy.mockClear();
+    await fireEvent.press(screen.getByTestId('home-design-d1-delete'));
+    await fireEvent.press(screen.getAllByText('Sil').at(-1)!);
+    await waitFor(() => expect(client.DELETE).toHaveBeenCalled());
+    await waitFor(() => expect(spy).toHaveBeenCalledWith({ queryKey: ['me'] }));
+    expect(spy).toHaveBeenCalledWith({ queryKey: ['designs'] });
+    spy.mockRestore();
+  });
+
+  it('a blank room name falls back to the room type, then a generic label', async () => {
+    sets = [set('d1', 'Yaz')];
+    const blank = { id: 'h1', name: 'Evim', levels: [], connections: [], spaces: [{ ...space('r1', '  '), roomType: 'KITCHEN' }, space('r2', '')] } as unknown as HomeDetail;
+    const screen = await render(<HomeDesignsCard home={blank} />, { wrapper });
+    expect(await screen.findByLabelText('Mutfak odasını tasarla')).toBeTruthy();
+    expect(screen.getByLabelText('Oda odasını tasarla')).toBeTruthy();
+    expect(screen.getByText('Mutfak')).toBeTruthy();
+  });
+
+  it('per-set Adını değiştir/Sil buttons name the set', async () => {
+    sets = [set('d1', 'Yaz')];
+    const screen = await render(<HomeDesignsCard home={home} />, { wrapper });
+    expect(await screen.findByLabelText('Yaz tasarımının adını değiştir')).toBeTruthy();
+    expect(screen.getByLabelText('Yaz tasarımını sil')).toBeTruthy();
+    expect(screen.getByText('Yeni ev tasarımı')).toBeTruthy();
+  });
+
+  it('the create button shows no spinner while a rename runs', async () => {
+    sets = [set('d1', 'Yaz')];
+    let release: (value: unknown) => void = () => undefined;
+    (client.PATCH as jest.Mock).mockImplementation(() => new Promise((resolve) => { release = resolve; }));
+    const screen = await render(<HomeDesignsCard home={home} />, { wrapper });
+    await fireEvent.press(await screen.findByTestId('home-design-d1-rename'));
+    await fireEvent.changeText(screen.getByLabelText('Ad'), 'Yazlık');
+    await fireEvent.press(screen.getByText('Kaydet'));
+    await waitFor(() => expect(client.PATCH).toHaveBeenCalled());
+    const create = screen.getByTestId('home-designs-create');
+    expect(create.props.accessibilityState?.disabled).toBe(true);
+    expect(create.props.accessibilityState?.busy).toBeFalsy();
+    expect(within(create).queryByRole('progressbar')).toBeNull();
+    await act(async () => { release(ok(set('d1', 'Yazlık'))); });
+  });
+
+  it('cost sheet: vendor groups with the inquiry state, quantities, configured and run lines with Turkish run labels', async () => {
+    sets = [set('d1', 'Yaz', [member('r1', 'm1')])];
+    (client.GET as jest.Mock).mockImplementation(async (path: string) => path === '/api/v1/home-designs/{id}/cost' ? ok({
+      ...cost,
+      vendors: [{ vendorId: 'v', vendorSlug: 'a', companyName: 'Atlas Mobilya', itemCount: 3, subtotal: 15000, acceptsInquiries: true }, { vendorId: 'w', vendorSlug: 'b', companyName: 'Boya Evi', itemCount: 1, subtotal: 100, acceptsInquiries: false }],
+      lines: [...cost.lines, { productId: 'p9', name: 'Boya', variantName: null, vendorId: 'w', unitPrice: 100, quantity: 1, subtotal: 100, roomIds: ['r1'] }],
+      configuredLines: [{ itemId: 'c', name: 'Dolap', moduleType: 'BASE', width: 0.6, height: 0.7, depth: 0.5, roomId: 'r1' }],
+      runLines: [{ runId: 'a', kind: 'BASE', roomId: 'r1' }, { runId: 'b', kind: 'WALL', roomId: 'r1' }],
+    }) : ok(sets));
+    const screen = await render(<HomeDesignsCard home={home} />, { wrapper });
+    await fireEvent.press(await screen.findByTestId('home-design-d1-cost-toggle'));
+    await screen.findByTestId('home-design-d1-cost-total');
+    expect(screen.getByText('Atlas Mobilya')).toBeTruthy();
+    expect(screen.getByTestId('home-design-d1-cost-inquiry-v')).toHaveTextContent('Talep gönderilebilir');
+    expect(screen.getByTestId('home-design-d1-cost-inquiry-w')).toHaveTextContent('Satıcı şu an talep almıyor');
+    expect(screen.getByTestId('home-design-d1-cost-vendor-w')).toHaveTextContent(/Boya/);
+    expect(screen.getByTestId('home-design-d1-cost-configured')).toHaveTextContent(/Dolap · 60 × 70 × 50 cm · Salon/);
+    expect(screen.getByTestId('home-design-d1-cost-runs')).toHaveTextContent(/Alt dolap dizisi · Salon/);
+    expect(screen.getByTestId('home-design-d1-cost-runs')).toHaveTextContent(/Üst dolap dizisi/);
+    expect(screen.queryByText(/BASE|WALL/)).toBeNull();
   });
 });
