@@ -125,6 +125,9 @@ export function generateCatalogCarsaf(frozen: CarsafFrozen = carsafFrozen()): st
 --    alone; any other value is an admin edit, is kept and reported with a NOTICE. A second run changes nothing.
 -- Prisma migrations are forward-only here. INVERSE (the lines marked --|; run in ONE transaction, only if the owner reverses the decision, host rules first; the
 -- category and rule go only while no product, field, proxy mesh template, modular system or child uses it).
+-- Inverse ORDER: this inverse runs BEFORE the soft-host v2 inverse (that one is guarded by the v2 post value, which the two bed hosts no longer hold until this inverse restores it),
+-- and both before the CV2-22 M2 inverse. After the v2 migration alone the two bed hosts hold the v2 rules; after this one they hold the frozen "to" rules, so a re-run of the v2 body
+-- reports them as "edited since the frozen pre state, kept" (it cannot tell a later migration from an admin edit).
 ${inverse.join('\n')}
 SET LOCAL lock_timeout = '10s';
 DO $$

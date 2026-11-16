@@ -5,7 +5,9 @@
 The geometry, the gates against the four B1 frame-box styles, the params validation, the ids and the placeholder prices are pure Python. The generation tests run a local
 Blender (env BLENDER, else /opt/homebrew/bin/blender, else `blender` on PATH) and are skipped when there is none; GLB bytes are deterministic only on the 4.2.3 image
 (spec 4.2b.2 F12a), so they assert geometry, receipt content and byte equality of repeated runs on THIS machine, never equality with the server's GLB hashes.
-The spec literals are written out below, so the tests do not check the generator against itself.
+The numbers below are written out as literals, so the tests do not check the generator against itself. Those from spec 4.2b.5 / 4.2b.7 are the outer footprint (mattress + 0.014),
+the 1 228 triangles and `down = bounds height - 0.007`; the bounds height 0.236, `down` 0.229 and the 3.85 mm sink are MEASURED outputs of the prototype geometry (the spec text
+says about -0.233 .. +0.007), pinned here so a geometry change is noticed, not confirmed by the spec.
 """
 import copy
 import importlib.util
