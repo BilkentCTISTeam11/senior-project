@@ -1,5 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { Logger } from '@nestjs/common';
 import { AiClient } from './ai.client';
+import { aiCostMicroUsd } from './ai-pricing';
+import { MemoryBudgetStore } from './ai-budget-memory-store';
+import { AiBudgetReservations } from './ai-budget-reservations';
 import { AiChatCreditsError, AiError } from './ai.errors';
 import type { AiChatRequest } from './ai.types';
 import { envSchema } from '../config/env.schema';
@@ -33,6 +37,7 @@ describe('AiClient streaming chat boundary', () => {
   let renew: ReturnType<typeof vi.fn<() => Promise<void>>>;
   let release: ReturnType<typeof vi.fn<() => Promise<void>>>;
   let acquire: ReturnType<typeof vi.fn>;
+  let budgetStore: MemoryBudgetStore;
   let answer: ReturnType<typeof message>;
   let textListener: (text: string) => void;
   let streamEventListener: (event: unknown) => void;
@@ -49,9 +54,10 @@ describe('AiClient streaming chat boundary', () => {
     answer = message(); final = vi.fn().mockImplementation(async () => { textListener('Answer'); return answer; });
     abort = vi.fn();
     mock.stream.mockImplementation(() => ({ on: (event: string, listener: never) => { if (event === 'text') textListener = listener; else if (event === 'streamEvent') streamEventListener = listener; }, finalMessage: final, abort }));
+    budgetStore = new MemoryBudgetStore();
     client = new AiClient({ ai: { key: 'fake', baseUrl: 'https://api.anthropic.com', monthlyBudgetMicroUsd: 20_000_000n },
       chat: { fast: 'claude-haiku-5-5', balanced: 'claude-sonnet-5-5', strong: 'claude-opus-5-5' } } as never,
-    { record, monthlySpendMicroUsd: spend } as never, { acquire } as never);
+    { record, monthlySpendMicroUsd: spend } as never, { acquire } as never, new AiBudgetReservations(budgetStore));
   });
   it('streams provisional text, passes SDK-native tools and stable cache boundaries, records exact usage', async () => {
     let finish!: (value: unknown) => void;
@@ -185,7 +191,7 @@ describe('AiClient streaming chat boundary', () => {
   it('AI-30: the chat ceiling sums only the chat features and refuses before the count; unset means no separate check', async () => {
     const chatClient = new AiClient({ ai: { key: 'fake', baseUrl: 'https://api.anthropic.com', monthlyBudgetMicroUsd: 200_000_000n },
       chat: { fast: 'claude-haiku-5-5', balanced: 'claude-sonnet-5-5', strong: 'claude-opus-5-5', monthlyBudgetMicroUsd: 100_000_000n } } as never,
-    { record, monthlySpendMicroUsd: spend } as never, { acquire } as never);
+    { record, monthlySpendMicroUsd: spend } as never, { acquire } as never, new AiBudgetReservations(budgetStore));
     // Whole-app spend 150 USD fits the 200 USD total; the chat rows alone are 99.99 USD, so the worst case crosses the 100 USD chat ceiling.
     spend.mockImplementation(async (scope?: { features: readonly string[] }) => (scope ? 99_990_000n : 150_000_000n));
     await expect(chatClient.streamChat(request())).rejects.toMatchObject({ code: 'AI_BUDGET_EXCEEDED' });
@@ -197,6 +203,52 @@ describe('AiClient streaming chat boundary', () => {
     spend.mockReset(); spend.mockResolvedValue(0n);
     await client.streamChat(request());
     expect(spend.mock.calls.every((call) => call.length === 0 || call[0] === undefined)).toBe(true);
+  });
+  describe('shared budget reservations (AI-30 + the Redis ledger)', () => {
+    /** One chat call's worst case on Haiku: an 80K-token prompt written to cache plus the default 4 000 output tokens. */
+    const WORST = aiCostMicroUsd('claude-haiku-5-5', { inputTokens: 0, outputTokens: 4000, cacheReadTokens: 0, cacheWriteTokens: 80_000 });
+    const chatClient = (over: { app?: bigint; chat?: bigint }) => new AiClient({
+      ai: { key: 'fake', baseUrl: 'https://api.anthropic.com', monthlyBudgetMicroUsd: over.app ?? 200_000_000n },
+      chat: { fast: 'claude-haiku-5-5', balanced: 'claude-sonnet-5-5', strong: 'claude-opus-5-5', ...(over.chat === undefined ? {} : { monthlyBudgetMicroUsd: over.chat }) },
+    } as never, { record, monthlySpendMicroUsd: spend } as never, { acquire } as never, new AiBudgetReservations(budgetStore));
+    const settled = (call: Promise<unknown>) => call.then(() => 'ok', (e: AiError) => e.code);
+
+    it.each([
+      ['the chat ceiling', { chat: WORST }],
+      ['the whole-app ceiling', { app: WORST }],
+    ] as const)('two concurrent chat calls whose worst cases fit %s only once: exactly one passes, and the reserve is held until the row is written', async (_name, ceilings) => {
+      let open!: () => void;
+      const gate = new Promise<void>((resolve) => { open = resolve; });
+      final.mockImplementation(async () => { textListener('Answer'); await gate; return answer; });
+      const seen: { app: bigint; chat: bigint }[] = [];
+      record.mockImplementation(async () => { seen.push({ app: budgetStore.reserved('app'), chat: budgetStore.reserved('chat') }); return 'call-1'; });
+      const rig = chatClient(ceilings);
+      const calls = [settled(rig.streamChat(request())), settled(rig.streamChat({ ...request(), operationId: 'turn-2' }))];
+      await vi.waitFor(() => expect(final).toHaveBeenCalledOnce());
+      expect(budgetStore.reserved('app')).toBe(WORST);
+      expect(budgetStore.reserved('chat')).toBe('chat' in ceilings ? WORST : 0n); // no chat scope while no chat ceiling is set
+      open();
+      expect((await Promise.all(calls)).sort()).toEqual(['AI_BUDGET_EXCEEDED', 'ok']);
+      expect(mock.count).toHaveBeenCalledOnce(); expect(record).toHaveBeenCalledOnce();
+      expect(seen).toEqual([{ app: WORST, chat: 'chat' in ceilings ? WORST : 0n }]);
+      expect([budgetStore.reserved('app'), budgetStore.reserved('chat')]).toEqual([0n, 0n]);
+    });
+    it('releases the reserve after a failed stream too (its row is booked first)', async () => {
+      final.mockRejectedValue(new mock.errors.APIConnectionError('x'));
+      const seen: bigint[] = [];
+      record.mockImplementation(async () => { seen.push(budgetStore.reserved('app')); return 'call-1'; });
+      await expect(chatClient({ chat: 100_000_000n }).streamChat(request())).rejects.toMatchObject({ code: 'AI_UNAVAILABLE' });
+      expect(seen).toEqual([WORST]);
+      expect([budgetStore.reserved('app'), budgetStore.reserved('chat')]).toEqual([0n, 0n]);
+    });
+    it('fails closed when the shared ledger is down: AI_ACCOUNTING_FAILED before the count, the lease released', async () => {
+      const quiet = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+      const rig = chatClient({ chat: 100_000_000n });
+      vi.spyOn(budgetStore, 'reserve').mockRejectedValue(new Error('ECONNREFUSED'));
+      await expect(rig.streamChat(request())).rejects.toMatchObject({ code: 'AI_ACCOUNTING_FAILED' });
+      expect(mock.count).not.toHaveBeenCalled(); expect(mock.stream).not.toHaveBeenCalled(); expect(release).toHaveBeenCalledOnce();
+      quiet.mockRestore();
+    });
   });
   it('blocks counted input exceeding the prompt or remaining credit budget before streaming', async () => {
     const error: unknown = await client.streamChat({ ...request(), maxCostMicroUsd: 2012n }).catch((failure: unknown) => failure);

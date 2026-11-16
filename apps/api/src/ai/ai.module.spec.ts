@@ -17,6 +17,8 @@ import { RoomsService } from '../rooms/rooms.service';
 import { SettingsService } from '../settings/settings.service';
 import { AiModule } from './ai.module';
 import { AiClient } from './ai.client';
+import { MemoryBudgetStore } from './ai-budget-memory-store';
+import { AI_BUDGET_STORE, AiBudgetReservations } from './ai-budget-reservations';
 import { AI_LEASE_STORE, AiLeaseService, type AiLeaseStore } from './ai-lease.service';
 import { AiUserThrottlerGuard } from './ai-throttle.guard';
 import { AiUsageService } from './ai-usage.service';
@@ -86,13 +88,14 @@ describe('AiModule dependency graph (S6)', () => {
       .overrideModule(RoomsModule).useModule(RoomsStub)
       .overrideModule(CatalogModule).useModule(CatalogStub)
       .overrideProvider(AI_LEASE_STORE).useValue(store)
+      .overrideProvider(AI_BUDGET_STORE).useValue(new MemoryBudgetStore())
       .compile();
   });
   afterAll(async () => { await moduleRef.close(); });
 
   it('resolves the propose service, its pipeline and every provider it needs', () => {
     for (const token of [
-      AiProposeService, ProposalPipeline, AiClient, AiUsageService, AiLeaseService, CandidateQueryService, AiUserLimitsService,
+      AiProposeService, ProposalPipeline, AiClient, AiUsageService, AiLeaseService, AiBudgetReservations, CandidateQueryService, AiUserLimitsService,
       StyleVocabularyService, RoomDraftService, AiAlternativesService,
     ]) {
       expect(moduleRef.get(token, { strict: false }), String(token)).toBeDefined();

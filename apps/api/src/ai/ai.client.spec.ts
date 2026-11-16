@@ -4,9 +4,11 @@ import { z } from 'zod';
 import type { AppConfigService } from '../config/app-config.service';
 import { deprecatedAiEnvWarning, envSchema, validateEnv } from '../config/env.schema';
 import { AppConfigService as Config } from '../config/app-config.service';
-import { AiClient, CaptureReserves } from './ai.client';
+import { AiClient } from './ai.client';
 import { AiError } from './ai.errors';
 import { AI_CAPTURE_FEATURES, AI_CAPTURE_MODEL_SETTING, AI_TOKEN_CAPS, isCaptureFeature, modelForFeature, type AiFeature, type AiRequest } from './ai.types';
+import { MemoryBudgetStore } from './ai-budget-memory-store';
+import { AiBudgetReservations } from './ai-budget-reservations';
 import type { AiLease, AiLeaseService } from './ai-lease.service';
 import type { AiUsageService } from './ai-usage.service';
 
@@ -50,6 +52,7 @@ describe('AiClient SDK boundary', () => {
   let spend: ReturnType<typeof vi.fn>;
   let lease: { subject: string; renew: ReturnType<typeof vi.fn>; release: ReturnType<typeof vi.fn> };
   let acquire: ReturnType<typeof vi.fn>;
+  let budgetStore: MemoryBudgetStore;
   let config: { ai: { key: string; model: string; baseUrl: string; monthlyBudgetMicroUsd: bigint } };
   beforeEach(() => {
     vi.clearAllMocks();
@@ -62,8 +65,9 @@ describe('AiClient SDK boundary', () => {
     spend = vi.fn().mockResolvedValue(0n);
     lease = { subject: 'user:u1', renew: vi.fn().mockResolvedValue(undefined), release: vi.fn().mockResolvedValue(undefined) };
     acquire = vi.fn().mockResolvedValue(lease);
+    budgetStore = new MemoryBudgetStore();
     client = new AiClient(config as AppConfigService, { record, monthlySpendMicroUsd: spend } as unknown as AiUsageService,
-      { acquire } as unknown as AiLeaseService);
+      { acquire } as unknown as AiLeaseService, new AiBudgetReservations(budgetStore));
   });
 
   it('sends the structured schema, cache prefix, caps and explicit SDK retry policy', async () => {
@@ -321,6 +325,65 @@ describe('AiClient SDK boundary', () => {
       await expect(client.generate(request())).rejects.toMatchObject({ code: 'AI_ACCOUNTING_FAILED' });
       expect(mock.create).not.toHaveBeenCalled();
     });
+    /** A `messages.create` that answers only when `open()` is called, so a call stays in flight holding its reserve. */
+    const holdCall = async () => {
+      const answer = await mock.create(); mock.create.mockClear();
+      let open!: () => void;
+      const gate = new Promise<void>((resolve) => { open = resolve; });
+      mock.create.mockImplementation(async () => { await gate; return answer; });
+      return open;
+    };
+    const settled = (call: Promise<unknown>) => call.then(() => 'ok', (e: AiError) => e.code);
+    it('two concurrent calls whose worst cases fit the ceiling only once: exactly one passes (the reserve is taken in the same step as the check)', async () => {
+      config.ai.monthlyBudgetMicroUsd = 10_050n; // one worst case for maxTokens 100
+      const open = await holdCall();
+      const calls = [settled(client.generate(forUser())), settled(client.generate(forUser({ operationId: 'operation-2' })))];
+      await vi.waitFor(() => expect(mock.create).toHaveBeenCalledOnce());
+      expect(budgetStore.reserved('app')).toBe(10_050n);
+      open();
+      expect((await Promise.all(calls)).sort()).toEqual(['AI_BUDGET_EXCEEDED', 'ok']);
+      expect(mock.create).toHaveBeenCalledOnce(); expect(mock.count).toHaveBeenCalledOnce();
+      expect(budgetStore.reserved('app')).toBe(0n);
+      // Once the first call is done its reserve is gone: a later call fits again.
+      await expect(client.generate(forUser({ operationId: 'operation-3' }))).resolves.toMatchObject({ callId: 'call1' });
+    });
+    it('a second API process (a second client on the same ledger) sees the first one\'s in-flight reserve', async () => {
+      config.ai.monthlyBudgetMicroUsd = 10_050n;
+      const other = new AiClient(config as AppConfigService, { record, monthlySpendMicroUsd: spend } as unknown as AiUsageService,
+        { acquire } as unknown as AiLeaseService, new AiBudgetReservations(budgetStore));
+      const open = await holdCall();
+      const first = settled(client.generate(forUser()));
+      await vi.waitFor(() => expect(mock.create).toHaveBeenCalledOnce());
+      await expect(other.generate(forUser({ operationId: 'operation-2' }))).rejects.toMatchObject({ code: 'AI_BUDGET_EXCEEDED' });
+      open();
+      await expect(first).resolves.toBe('ok');
+    });
+    it('holds the reserve until the ledger row is written, and releases it after a failed call too', async () => {
+      const seen: bigint[] = [];
+      record.mockImplementation(async () => { seen.push(budgetStore.reserved('app')); return 'call1'; });
+      await client.generate(forUser());
+      mock.create.mockRejectedValue(new mock.errors.APIConnectionError('x'));
+      await expect(client.generate(forUser())).rejects.toMatchObject({ code: 'AI_UNAVAILABLE' });
+      expect(seen).toEqual([10_050n, 10_050n]);
+      expect(budgetStore.reserved('app')).toBe(0n);
+    });
+    it('fails closed when the shared ledger (Redis) is down: AI_ACCOUNTING_FAILED, no count, no message, the lease released', async () => {
+      const quiet = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+      vi.spyOn(budgetStore, 'reserve').mockRejectedValue(new Error('connect ECONNREFUSED 127.0.0.1:6379'));
+      const error: unknown = await client.generate(forUser()).catch((failure: unknown) => failure);
+      expect(error).toMatchObject({ code: 'AI_ACCOUNTING_FAILED' });
+      expect(JSON.stringify(error)).not.toContain('ECONNREFUSED');
+      expect(mock.count).not.toHaveBeenCalled(); expect(mock.create).not.toHaveBeenCalled(); expect(record).not.toHaveBeenCalled();
+      expect(lease.release).toHaveBeenCalledOnce();
+      quiet.mockRestore();
+    });
+    it('a failing release never masks the call\'s result (the TTL frees the reserve)', async () => {
+      const quiet = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      vi.spyOn(budgetStore, 'release').mockRejectedValue(new Error('connection lost'));
+      await expect(client.generate(forUser())).resolves.toMatchObject({ callId: 'call1' });
+      expect(lease.release).toHaveBeenCalledOnce();
+      quiet.mockRestore();
+    });
   });
 
   describe('hard deadline (AI-04 wall time)', () => {
@@ -439,7 +502,8 @@ describe('AiClient SDK boundary', () => {
     let captureClient: AiClient;
     const build = (over: Partial<AiRequest<{ value: number }>> = {}): AiRequest<{ value: number }> =>
       ({ ...request(), feature: 'capture-build', vendorId: V1, maxTokens: 24_000, timeoutMs: 60_000, ...over });
-    const reserves = () => ({ total: captureClient.captureReserves.totalMicroUsd, vendors: captureClient.captureReserves.vendorCount });
+    // The capture scope's live reserves and how many vendors hold one, read from the shared ledger's stand-in.
+    const reserves = () => ({ total: budgetStore.reserved('capture'), vendors: budgetStore.vendorScopes });
     /** A streamed message request that answers only when released, so a call stays in flight (OC-04 04b: capture streams). */
     const holdCreate = async () => {
       const answer = await mock.final(); mock.final.mockClear();
@@ -461,7 +525,7 @@ describe('AiClient SDK boundary', () => {
       vendorSpend = vi.fn().mockResolvedValue(0n);
       captureClient = new AiClient({ ai: config.ai, aiCapture: capture } as unknown as AppConfigService,
         { record, monthlySpendMicroUsd: spend, vendorMonthlySpendMicroUsd: vendorSpend } as unknown as AiUsageService,
-        { acquire } as unknown as AiLeaseService);
+        { acquire } as unknown as AiLeaseService, new AiBudgetReservations(budgetStore));
     });
 
     it('maps every existing feature to AI_MODEL and each capture feature to its own setting (one Record keyed by the capture features)', () => {
@@ -619,13 +683,14 @@ describe('AiClient SDK boundary', () => {
           expect(reserves()).toEqual({ total: OPUS_BUILD_OUTPUT_ONLY, vendors: 1 });
           await expect(captureClient.generate(build({ vendorId: V2 }))).rejects.toMatchObject({ code: 'AI_BUDGET_EXCEEDED' });
           expect(mock.count).toHaveBeenCalledOnce(); expect(mock.final).toHaveBeenCalledOnce();
-          // An existing feature's check is the pre-OC-04 one: it does not add the capture reserve in flight, so it reaches the
-          // message request although the capture reserve plus its own worst case is above the whole-app ceiling.
-          const existing = which === 'app' ? captureClient.generate({ ...request(), userId: 'u1' }) : undefined;
-          if (existing) await vi.waitFor(() => expect(mock.create).toHaveBeenCalledOnce());
+          // The ledger is shared by every feature: an existing feature's call now sees the capture reserve in flight too. Against the
+          // whole-app ceiling (which fits only the one capture reserve) it is refused before its count; against the capture ceiling
+          // alone it is unaffected (it is not a capture call).
+          const existingCall = captureClient.generate({ ...request(), userId: 'u1' }).then(() => 'ok', (e: AiError) => e.code);
+          await expect(existingCall).resolves.toBe(which === 'app' ? 'AI_BUDGET_EXCEEDED' : 'ok');
+          expect(mock.create).toHaveBeenCalledTimes(which === 'app' ? 0 : 1);
           release();
           await expect(first).resolves.toMatchObject({ model: 'claude-opus-5-5' });
-          if (existing) await expect(existing).resolves.toMatchObject({ model: 'claude-haiku-5-5' });
           expect(reserves()).toEqual({ total: 0n, vendors: 0 });
         });
       it('three parallel calls under one caller-owned vendor lease against a vendor ceiling that fits one: one runs, two are refused', async () => {
@@ -648,7 +713,7 @@ describe('AiClient SDK boundary', () => {
         mock.count.mockResolvedValue({ input_tokens: 80_000 });
         arrange();
         const seen: bigint[] = [];
-        record.mockImplementation(async () => { seen.push(captureClient.captureReserves.totalMicroUsd); return 'call1'; });
+        record.mockImplementation(async () => { seen.push(budgetStore.reserved('capture')); return 'call1'; });
         await expect(captureClient.generate(build()).then(() => 'resolved', (e: AiError) => e.code)).resolves.toBe(outcome);
         expect(seen).toEqual([OPUS_BUILD_WORST]);
         expect(reserves()).toEqual({ total: 0n, vendors: 0 });
@@ -658,13 +723,6 @@ describe('AiClient SDK boundary', () => {
         capture.vendorMonthlyBudgetMicroUsd = OPUS_BUILD_WORST - 1n;
         await expect(captureClient.generate(build())).rejects.toMatchObject({ code: 'AI_BUDGET_EXCEEDED' });
         expect(mock.count).toHaveBeenCalledOnce(); expect(reserves()).toEqual({ total: 0n, vendors: 0 });
-      });
-      it('CaptureReserves keeps one total and one entry per vendor, dropping a vendor at zero', () => {
-        const tally = new CaptureReserves();
-        tally.shift(V1, 0n, 5n); tally.shift(V2, 0n, 7n); tally.shift(V1, 5n, 9n);
-        expect([tally.totalMicroUsd, tally.vendorMicroUsd(V1), tally.vendorMicroUsd(V2), tally.vendorCount]).toEqual([16n, 9n, 7n, 2]);
-        tally.shift(V1, 9n, 0n); tally.shift(V2, 7n, 0n);
-        expect([tally.totalMicroUsd, tally.vendorCount]).toEqual([0n, 0]);
       });
     });
   });

@@ -14,6 +14,7 @@ import {
   AI_CAPTURE_FEATURES, AI_CHAT_FEATURES, AI_TOKEN_CAPS, isCaptureFeature, modelForFeature,
   type AiCaptureFeature, type AiChatRequest, type AiChatResult, type AiFeature, type AiOutcome, type AiRequest, type AiResult, type AiUsage,
 } from './ai.types';
+import { AiBudgetReservations, RESERVE_TTL_MARGIN_MS, type AiBudgetReservation, type AiBudgetScope } from './ai-budget-reservations';
 import { AiLeaseService } from './ai-lease.service';
 import { AiUsageService } from './ai-usage.service';
 
@@ -203,28 +204,6 @@ const VENDOR_PROFILE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{
 
 type CaptureLimits = { monthlyBudgetMicroUsd: bigint; vendorMonthlyBudgetMicroUsd: bigint };
 
-/**
- * OC-04 (D2, one hard total): the worst-case reserves of capture calls in this process that passed a budget check and have not
- * yet written their ledger row (or failed), in total and per vendor. Every capture budget check adds them to the recorded spend,
- * so parallel capture calls (vendors at once, or several calls under one vendor's caller-owned lease) cannot together pass a
- * ceiling that fits only one of them. Not covered: other API processes (each keeps its own tally), and existing-feature calls in
- * flight (their check is unchanged and adds no reserve; neither does a capture check reserve for them).
- */
-export class CaptureReserves {
-  private total = 0n;
-  private readonly byVendor = new Map<string, bigint>();
-  get totalMicroUsd(): bigint { return this.total; }
-  get vendorCount(): number { return this.byVendor.size; }
-  vendorMicroUsd(vendorId: string): bigint { return this.byVendor.get(vendorId) ?? 0n; }
-  /** Moves one call's reserve for `vendorId` from `from` to `to` (0n = none). */
-  shift(vendorId: string, from: bigint, to: bigint): void {
-    this.total += to - from;
-    const next = this.vendorMicroUsd(vendorId) + to - from;
-    if (next === 0n) this.byVendor.delete(vendorId);
-    else this.byVendor.set(vendorId, next);
-  }
-}
-
 @Injectable()
 export class AiClient {
   private readonly logger = new Logger(AiClient.name);
@@ -232,13 +211,13 @@ export class AiClient {
   private sdk?: { key: string; baseUrl: string; client: Anthropic };
   /** Monotonic clock in ms; replaceable so the abort accounting can be tested without waiting. */
   now: () => number = () => performance.now();
-  /** OC-04: capture reserves in flight in this process (see `CaptureReserves`). */
-  readonly captureReserves = new CaptureReserves();
 
   constructor(
     private readonly config: AppConfigService,
     private readonly usage: AiUsageService,
     private readonly leases: AiLeaseService,
+    /** The shared (Redis) ledger of in-flight worst-case reserves behind every monthly budget check. */
+    private readonly budgets: AiBudgetReservations,
   ) {}
 
   async generate<T>(request: AiRequest<T>): Promise<AiResult<T>> {
@@ -283,25 +262,29 @@ export class AiClient {
     const subject = input.userId ? `user:${input.userId}` : input.vendorId ? `vendor:${input.vendorId}` : undefined;
     if (request.lease && request.lease.subject !== subject) throw new AiError('AI_REQUEST_INVALID');
     const ownLease = subject && !request.lease ? await this.leases.acquire(subject) : undefined;
-    // This call's capture reserve (micro-USD); released in `finally`, after the ledger row was written or the call failed.
-    const reserve = { amount: 0n };
+    // This call's budget reserve in the shared ledger; released in `finally`, after the ledger row was written or the call failed.
+    let reservation: AiBudgetReservation | undefined;
     try {
       await (request.lease ?? ownLease)?.renew();
       let afterCount: ((countedInputTokens: number) => Promise<void>) | undefined;
+      // The reserve lives as long as the call can (its deadline) plus the ledger write; see `RESERVE_TTL_MARGIN_MS`.
+      const ttlMs = (request.timeoutMs ?? DEFAULT_CALL_MS) + RESERVE_TTL_MARGIN_MS;
       if (capture) {
         const vendorId = input.vendorId!;
         const limits = captureLimits!;
+        const scopes = [this.appScope(monthlyBudgetMicroUsd), ...this.captureScopes(vendorId, limits)];
         // OC-04 capture step 2: before the count, an output-only worst case (the prompt is not known yet).
-        await this.reserveWithinCaptureBudgets(vendorId, reserve, this.worstCaseCost(model, 0, input.maxTokens), limits, monthlyBudgetMicroUsd);
+        const held = await this.budgets.reserve(scopes, this.worstCaseCost(model, 0, input.maxTokens), ttlMs);
+        reservation = held;
         // Step 3: after the count, the counted prompt as a cache write plus `maxTokens` of output replaces the reserve.
-        afterCount = (counted) => this.reserveWithinCaptureBudgets(vendorId, reserve, this.worstCaseCost(model, counted, input.maxTokens), limits, monthlyBudgetMicroUsd);
+        afterCount = (counted) => held.resize(this.worstCaseCost(model, counted, input.maxTokens));
       } else {
-        await this.assertWithinMonthlyBudget(model, input.maxTokens, monthlyBudgetMicroUsd);
+        reservation = await this.budgets.reserve([this.appScope(monthlyBudgetMicroUsd)], this.worstCaseCost(model, MAX_PROMPT_TOKENS, input.maxTokens), ttlMs);
       }
       if (request.signal?.aborted) throw new AiError('AI_ABORTED');
       return await this.dispatch(request, input, { key, model, baseUrl }, endAt, request.timeoutMs === undefined ? DEFAULT_SDK_TIMEOUT_MS : Number.POSITIVE_INFINITY, afterCount);
     } finally {
-      if (reserve.amount > 0n) this.captureReserves.shift(input.vendorId!, reserve.amount, 0n);
+      await reservation?.release();
       await ownLease?.release();
     }
   }
@@ -345,10 +328,16 @@ export class AiClient {
     if (request.lease && request.lease.subject !== subject) throw new AiError('AI_REQUEST_INVALID');
     const ownLease = subject && !request.lease ? await this.leases.acquire(subject) : undefined;
     const endAt = Date.now() + DEFAULT_CALL_MS;
+    // The reserve is released after the ledger row was written (or the call failed): see the `finally` below.
+    let reservation: AiBudgetReservation | undefined;
     try {
       await (request.lease ?? ownLease)?.renew();
-      await this.assertWithinMonthlyBudget(request.model, maxTokens, monthlyBudgetMicroUsd);
-      await this.assertWithinChatBudget(request.model, maxTokens);
+      // AI-30: the whole-app ceiling and, when set, the chat ceiling; one atomic reserve of this call's worst case (an 80K-token
+      // prompt written to cache plus `maxTokens` of output) in both. It is held for the whole call at that size, not shrunk after
+      // the count: a chat call is short, and the larger hold only errs towards refusing.
+      reservation = await this.budgets.reserve(
+        [this.appScope(monthlyBudgetMicroUsd), ...this.chatScopes()],
+        this.worstCaseCost(request.model, MAX_PROMPT_TOKENS, maxTokens), DEFAULT_CALL_MS + RESERVE_TTL_MARGIN_MS);
       const system = cachedChatSystem(request.system, request.stableSystemBlocks);
       const messages = cachedChatMessages(request.messages);
       const tools = sortedChatTools(request.tools);
@@ -446,65 +435,45 @@ export class AiClient {
       if (outcome === 'refusal') throw new AiRefusalError();
       if (outcome === 'invalid_output') throw new AiInvalidOutputError(['$:stop_reason']);
       return { message: response, callId, costMicroUsd: aiCostMicroUsd(request.model, usage), usage, durationMs };
-    } finally { await ownLease?.release(); }
-  }
-
-  /**
-   * Whole-feature ceiling for the UTC month, summed from ai_calls. The call is priced at its worst case (a full
-   * 80K-token prompt written to cache plus `maxTokens` of output) so a call that would cross the ceiling is refused up
-   * front. Calls already in flight in other leases are not yet recorded, so the ceiling can be exceeded by at most
-   * (concurrent users x one worst-case call). That call depends on the model: about $0.012 for Haiku 5.5, but an 80K-token
-   * cache write plus a few thousand output tokens on Opus reaches about $0.5. AI-17b: a proposal with relations chunks runs up
-   * to 3 (50 items) or 4 (the 64-item ceiling) calls at once under its one lease, so the bound becomes concurrent users x 3 (x 4)
-   * worst-case calls. Two further gaps: a call aborted after the provider started it may still be billed before its row is
-   * written, and parallel chunks of a cold proposal may each write the shared relations prefix to the cache.
-   * OC-04 (D2, one hard total): unchanged; capture rows count here like every other row. Capture reserves in flight are not
-   * added (this check is exactly the pre-OC-04 one).
-   */
-  private async assertWithinMonthlyBudget(model: string, maxTokens: number, budget: bigint): Promise<void> {
-    const worstCase = aiCostMicroUsd(model, { inputTokens: 0, outputTokens: maxTokens, cacheReadTokens: 0, cacheWriteTokens: MAX_PROMPT_TOKENS });
-    const spent = await this.usage.monthlySpendMicroUsd();
-    if (spent + worstCase > budget) throw new AiError('AI_BUDGET_EXCEEDED');
-  }
-
-  /**
-   * AI-30: the chat features' own ceiling (AI_CHAT_MONTHLY_BUDGET_USD), checked like the whole-app one: this call's worst case
-   * plus the chat rows of the UTC month. No ceiling set = nothing to check. Same bound as the whole-app check: chat calls in flight
-   * in other leases are not yet recorded.
-   */
-  private async assertWithinChatBudget(model: string, maxTokens: number): Promise<void> {
-    const budget = this.config.chat.monthlyBudgetMicroUsd;
-    if (budget === null || budget === undefined) return;
-    const worstCase = aiCostMicroUsd(model, { inputTokens: 0, outputTokens: maxTokens, cacheReadTokens: 0, cacheWriteTokens: MAX_PROMPT_TOKENS });
-    const spent = await this.usage.monthlySpendMicroUsd({ features: AI_CHAT_FEATURES });
-    if (spent + worstCase > budget) throw new AiError('AI_BUDGET_EXCEEDED');
-  }
-
-  /**
-   * OC-04 (D2, one hard total): a capture call must fit three ceilings at once: the whole-app ceiling (all rows), all capture
-   * features together, and this vendor's capture features, each for this UTC month, with the other capture reserves in flight
-   * added (`CaptureReserves`). On success this call's reserve becomes `worstCase`, in the same synchronous step as the comparison,
-   * so two calls whose reads overlap cannot both pass on the same headroom. What remains possible: other API processes and
-   * existing-feature calls in flight (one worst case each), and a call aborted after the provider started it being billed before
-   * its row is written. An aborted call is booked at its worst case, so near a ceiling the reserve refuses calls that would have
-   * fit; for `capture-build` on Opus at the 80K prompt limit one worst case is 0.88 USD.
-   */
-  private async reserveWithinCaptureBudgets(
-    vendorId: string, reserve: { amount: bigint }, worstCase: bigint, limits: CaptureLimits, appBudget: bigint,
-  ): Promise<void> {
-    const appSpent = await this.usage.monthlySpendMicroUsd();
-    const captureSpent = await this.usage.monthlySpendMicroUsd({ features: AI_CAPTURE_FEATURES });
-    const vendorSpent = await this.usage.vendorMonthlySpendMicroUsd(vendorId, AI_CAPTURE_FEATURES);
-    // From here to the shift nothing awaits: the comparison and the reserve are one step for the event loop.
-    const othersInFlight = this.captureReserves.totalMicroUsd - reserve.amount;
-    const vendorOthersInFlight = this.captureReserves.vendorMicroUsd(vendorId) - reserve.amount;
-    if (appSpent + othersInFlight + worstCase > appBudget
-      || captureSpent + othersInFlight + worstCase > limits.monthlyBudgetMicroUsd
-      || vendorSpent + vendorOthersInFlight + worstCase > limits.vendorMonthlyBudgetMicroUsd) {
-      throw new AiError('AI_BUDGET_EXCEEDED');
+    } finally {
+      await reservation?.release();
+      await ownLease?.release();
     }
-    this.captureReserves.shift(vendorId, reserve.amount, worstCase);
-    reserve.amount = worstCase;
+  }
+
+  /**
+   * The budget scopes (`AiBudgetReservations`): each is a ceiling, the recorded spend it is compared with, and a name that keys
+   * its in-flight reserves in the shared ledger. A call is priced at its worst case (the counted or, before the count, the
+   * largest admitted prompt as a cache write, plus `maxTokens` of output) and must fit EVERY scope it touches, with the reserves
+   * of all other calls in flight in any process added. That closes what the old per-call checks left open: N concurrent calls
+   * (or processes) passing on the same headroom. What remains: a call aborted after the provider started it may still be billed
+   * before its row is written, parallel chunks of a cold proposal may each write the shared relations prefix to the cache, and
+   * an aborted call is booked at its worst case, so near a ceiling the reserve refuses calls that would have fit (for
+   * `capture-build` on Opus at the 80K prompt limit one worst case is 0.88 USD).
+   *
+   * `app`: the whole-app ceiling (`AI_MONTHLY_BUDGET_USD`): every row of the month, every feature, capture and chat included
+   * (D2: one hard total).
+   */
+  private appScope(budget: bigint): AiBudgetScope {
+    return { name: 'app', ceiling: budget, recorded: () => this.usage.monthlySpendMicroUsd() };
+  }
+
+  /**
+   * AI-30: the chat features' own ceiling (AI_CHAT_MONTHLY_BUDGET_USD), checked like the whole-app one against the chat rows of
+   * the UTC month. No ceiling set = no chat scope.
+   */
+  private chatScopes(): AiBudgetScope[] {
+    const budget = this.config.chat.monthlyBudgetMicroUsd;
+    if (budget === null || budget === undefined) return [];
+    return [{ name: 'chat', ceiling: budget, recorded: () => this.usage.monthlySpendMicroUsd({ features: AI_CHAT_FEATURES }) }];
+  }
+
+  /** OC-04 (D2): a capture call must also fit all capture features together and this vendor's capture features, each for the UTC month. */
+  private captureScopes(vendorId: string, limits: CaptureLimits): AiBudgetScope[] {
+    return [
+      { name: 'capture', ceiling: limits.monthlyBudgetMicroUsd, recorded: () => this.usage.monthlySpendMicroUsd({ features: AI_CAPTURE_FEATURES }) },
+      { name: `capture:vendor:${vendorId}`, ceiling: limits.vendorMonthlyBudgetMicroUsd, recorded: () => this.usage.vendorMonthlySpendMicroUsd(vendorId, AI_CAPTURE_FEATURES) },
+    ];
   }
 
   private client(key: string, baseUrl: string): Anthropic {
