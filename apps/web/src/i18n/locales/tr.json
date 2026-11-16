@@ -8787,7 +8787,8 @@
           "SWATCH_NO_PHOTO": "Bir yüzeyin dokusu fotoğraflardan alınamadı. O yüzeyin yakın çekimini ekleyin.",
           "SLOT_MISSING": "Gerekli görünümlerden biri eksik. Eksik görünümün fotoğrafını ekleyin.",
           "COUNT_DIFFERS": "Taramada ürünün yere bastığı bir yerde modelde yere değen bir şey yok. Modelin ayaklarını fotoğraflarınızla karşılaştırın.",
-          "PARTS_REMOVED": "İnce metal iskelet taramadan kuruldu; fotoğraflardan çizilen iskeletten daha az çubuk parçası var. Modeldeki iskeleti fotoğraflarınızla karşılaştırın."
+          "PARTS_REMOVED": "İnce metal iskelet taramadan kuruldu; fotoğraflardan çizilen iskeletten daha az çubuk parçası var. Modeldeki iskeleti fotoğraflarınızla karşılaştırın.",
+          "PARTS_REMOVED_PHOTOS": "İnce metal iskelet fotoğraflarınızdan ölçüldü; fotoğraflardan ilk çizilen iskeletten daha az çubuk parçası var. Modeldeki iskeleti fotoğraflarınızla karşılaştırın."
         },
         "NOT_CHECKED": {
           "SIZE_UNCHECKED": "Ölçüler kendiliğinden kontrol edilmedi; model girdiğiniz ölçülere göre hazırlanır. Girdiğiniz ölçüleri kontrol edin.",
@@ -8952,6 +8953,7 @@
         "BARS_AT_MARK": "İşaretli bölgede birleşen çubuk"
       },
       "countNotChecked": "Kendiliğinden kontrol edilmez.",
+      "countCheckedIfMeasured": "Yeni sürümün iskeleti fotoğraflarınızdan ölçüldüğünde kendiliğinden kontrol edilir.",
       "countNeedsMark": "Önce bir bölge işaretleyin.",
       "countInvalid": "0 ile 99 arasında bir tam sayı girin.",
       "addPoint": "Noktayı ekle",

@@ -19,7 +19,7 @@ import { PhotoModelPause } from './photo-model.pause';
 import { PhotoModelRoundStore, type QueueRoundOutcome } from './round-store';
 import { isLiveStatus, isWorkingStatus, mayStartRound, PHOTO_MODEL_ROUND_RESERVE_MICRO_USD, roundsLeft, type PhotoModelCaps } from './run-state';
 import { PhotoModelRunStore, type EnrolRunOutcome, type PhotoModelVersionRow } from './run-store';
-import { photoModelGate, PHOTO_MODEL_PROMPT_VERSION, type PhotoModelGate } from './runner-rules';
+import { photoModelGate, photoModelPromptVersion, type PhotoModelGate } from './runner-rules';
 import { isGlbKeyOf, parseRenders, type PhotoModelView } from './storage-keys';
 import { VENDOR_CAP_OPTIONS, vendorLimitsOf, vendorRunOf, type VendorPhotoModelView } from './vendor-projection';
 
@@ -239,7 +239,8 @@ export class PhotoModelService {
       outcome = await retryOnDeadlock(() => this.prisma.$transaction(async (tx) => {
         const enrolled = await this.runs.enrol({
           productId: product.id, vendorId: input.vendorId, evidenceId: set.id, startedById: input.userId, scanAssetId: null,
-          promptVersion: PHOTO_MODEL_PROMPT_VERSION, caps: this.caps,
+          // Part 8b: `pm-5` while the frame layer is measured against the photos (`PHOTO_MODEL_FRAME_FROM_PHOTOS`), else `pm-4`.
+          promptVersion: photoModelPromptVersion(this.config.photoModel.frameFromPhotos === true), caps: this.caps,
         }, tx);
         if (enrolled.kind !== 'INSERTED') return enrolled;
         const freeAt = await this.runs.callMayBeInFlightUntil(product.id, Math.ceil(PHOTO_MODEL_LEASE_TTL_MS / 1000), tx);

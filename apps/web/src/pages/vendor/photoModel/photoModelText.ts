@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { isApiError } from '../../../api/client';
 import { captureText } from '../../../components/capture/captureText';
-import { PHOTO_ROUTE_SIZE_SENTENCE_RELEASED } from '../../../lib/unreadSentences';
+import { PHOTO_FRAME_SENTENCES_RELEASED, PHOTO_ROUTE_SIZE_SENTENCE_RELEASED } from '../../../lib/unreadSentences';
 import { PHOTO_SET_MAX_PHOTOS, PHOTO_SET_MIN_PHOTOS } from '../../../vendor/photoModel.api';
 
 /** The namespace of every text of the vendor's photo-model page. Its keys never reach the screen. */
@@ -51,9 +51,14 @@ const FRAME_REASON_SENTENCE: Readonly<Record<string, string>> = {
   NO_SCAN: 'OTHER', SCAN_UNUSABLE: 'OTHER', NOT_THIN_FRAME: 'NOT_THIN_FRAME', FEET_UNMATCHED: 'FEET_UNMATCHED',
   FRAME_LAYER_FAILED: 'OTHER', BUDGET: 'OTHER', PRODUCT_LIMIT: 'OTHER', NOT_MEASURED: 'OTHER',
 };
-/** PARTS_REMOVED: one sentence per source, in the API's order. FRAME_BARS_DRAFTED is the FLAG's own sentence. */
+/**
+ * PARTS_REMOVED: one sentence per source, in the API's order. FRAME_BARS_DRAFTED is the FLAG's own sentence. OC-10a part 8b:
+ * since plan rule 32(f) a new frame is measured from the photos, never from a scan; its sentence says so once the owner has
+ * read it (`PHOTO_FRAME_SENTENCES_RELEASED`, rule 29), else the part 8 sentence stays.
+ */
 const PARTS_REMOVED_SENTENCE: Readonly<Record<string, string>> = {
-  PARTS: 'version.checks.FAIL.PARTS_REMOVED', FRAME_BARS: 'version.checks.source.PARTS_REMOVED.FRAME_BARS', FRAME_BARS_DRAFTED: 'version.checks.FLAG.PARTS_REMOVED',
+  PARTS: 'version.checks.FAIL.PARTS_REMOVED', FRAME_BARS: 'version.checks.source.PARTS_REMOVED.FRAME_BARS',
+  FRAME_BARS_DRAFTED: PHOTO_FRAME_SENTENCES_RELEASED ? 'version.checks.FLAG.PARTS_REMOVED_PHOTOS' : 'version.checks.FLAG.PARTS_REMOVED',
 };
 
 /**

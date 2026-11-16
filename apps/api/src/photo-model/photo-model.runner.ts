@@ -17,15 +17,19 @@ import { ProductPhotoSetService, type ProductPhotoSet } from '../capture-evidenc
 import { AppConfigService } from '../config/app-config.service';
 import { StorageService } from '../storage/storage.service';
 import { photoModelCallLimits, PHOTO_MODEL_FEATURE, PHOTO_MODEL_LEASE_SCOPE, type PhotoModelTask } from './call-limits';
-import { frameAnswerOf, frameLayerCondition, framePartIds, type FrameAnswer, type StatedCounts } from './frame';
+import { frameLayerCondition, framePartIds, type StatedCounts } from './frame';
 import {
-  assembleFrameSafely, boxMmOf, builtFramePiecesOf, connectionsInputOf, FRAME_MAP_LABEL, frameConditionOf, framedDraftOf, frameEvidenceOf, frameFixInput, frameMapSvg, frameNotApplied,
-  framePiecesOf, frameRecordOf, isFrameNotApplied, withFrameRows, type FrameEvidence, type FrameNotApplied, type FrameRecord,
+  boxMmOf, builtFramePiecesOf, connectionsInputOf, frameConditionOf, framedDraftOf, frameFixInput, frameNotApplied,
+  framePiecesOf, inheritedFrameRecord, isFrameNotApplied, withFrameRows, type FrameNotApplied, type FrameRecord,
 } from './frame-layer';
+import {
+  assemblePhotoFrameSafely, photoFrameCondition, photoFrameEvidenceOf, photoFrameNoneOf, photoFrameRecordOf, photoFrameSupportsOf, photoFrameViewsOf,
+  type PhotoFrameEvidence, type PhotoFrameView,
+} from './frame-photos';
 import { CALL_PHOTO_EDGES, pickCallImages, type CallPhotoEdge } from './image-budget';
 import { PHOTO_MODEL_BUILDER, type PhotoModelBuilder } from './photo-model-builder';
 import { PhotoModelPause, PhotoModelService, type PhotoModelProduct } from './photo-model.service';
-import { blueprintTask, FRAME_SCHEMA, frameFixTask, productFrameTask, repairTask, revisedOf, roundTask, SYSTEM, type ProductFacts } from './prompts';
+import { blueprintTask, PHOTO_FRAME_SCHEMA, photoFrameFixTask, photoFrameTask, repairTask, revisedOf, roundTask, SYSTEM, type ProductFacts } from './prompts';
 import { otherImagesOf, roundImages, type OtherImage, type RoundImages } from './round-images';
 import { countsUncheckedRow, roundInputParts, type RoundInputParts } from './round-input';
 import { PhotoModelRoundStore, type CorrectionRow, type QuestionRow } from './round-store';
@@ -35,7 +39,7 @@ import {
 } from './run-state';
 import { PhotoModelRunStore, type ClaimedRun, type PhotoModelVersionFull, type PhotoModelVersionRow } from './run-store';
 import {
-  draftOfRepairAnswer, PHOTO_MODEL_HOLD_RETRY_MS, PHOTO_MODEL_INPUT_RETRY_MS, PHOTO_MODEL_ROWS_PER_RUN, PHOTO_MODEL_TICK_MS, photoModelStartWarnings,
+  draftOfRepairAnswer, PHOTO_MODEL_HOLD_RETRY_MS, PHOTO_MODEL_INPUT_RETRY_MS, PHOTO_MODEL_PROMPT_VERSION_FRAME_FROM_PHOTOS, PHOTO_MODEL_ROWS_PER_RUN, PHOTO_MODEL_TICK_MS, photoModelStartWarnings,
   storableDraft, versionQuestions, type PhotoModelGate,
 } from './runner-rules';
 import { roundChangeRows, withCheckRows } from './round-checks';
@@ -90,8 +94,6 @@ const firstTaskOf = (kind: PhotoModelRoundKind): PhotoModelTask => PHOTO_MODEL_R
  * REVISE and runs as a PARTS round. Every other round after the first is REVISE.
  */
 const kindOf = (run: Pick<ClaimedRun, 'round' | 'step'>): PhotoModelRoundKind => (run.round.origin === 'FIRST' ? 'FIRST' : run.step === 'FRAME' ? 'FRAME' : 'REVISE');
-/** An answer that carries no frame: what is read from an object without a list of bars (it is then sent back once as having none). */
-const NO_BARS: FrameAnswer = { topology: '', joints: [], bars: [], uncertain: [], questions: [] };
 
 /** Which photos of the set every call of the round carries, and at which edge: chosen once at PREPARE, the same in every step. */
 interface PhotoPlan {
@@ -147,8 +149,6 @@ interface Claim {
   roundRows?: RoundRows;
   /** The authors whose consent did not hold at the last call of this claim (their words were left out). */
   withheld?: Set<string>;
-  /** Part 8: the landmark map of the FRAME step, rasterised once per claim in memory and dropped with it. */
-  frameMap?: Buffer;
   /** Second review of part 8 (minor 3): a paid answer was kept with `freshAttempts` in this claim; the row's attempts are 0. */
   attemptsReset?: boolean;
 }
@@ -211,11 +211,11 @@ async function sentPhoto(stored: Buffer, size: { width: number; height: number }
  *   BUILD         `runPhotoModelBuild` and the code checks, each in a thread; `build.glb` to the review bucket; the version
  *                 row with its check table and questions; the worker job `photo-model-render`
  *   FIX           the one repair call for a draft that reads but does not build, then BUILD once more
- *   FRAME         part 8: when D4's condition holds (a frame of thin metal bars, a usable scan with three feet), after BUILD.
- *                 Since rule 32(f) no scan is read, so the condition never holds and no round reaches FRAME; the step is
- *                 kept, unchanged, until the owner decides whether the frame layer is rebuilt from the photos or removed
- *                 in a first round and straight from PREPARE in a FRAME correction: `frame` and at most one `frameFix`, the
- *                 bars in place of the drafted frame, then the build, the checks and the version as at BUILD
+ *   FRAME         part 8b (plan rule 35), only with `PHOTO_MODEL_FRAME_FROM_PHOTOS` on: when the draft has a frame of thin
+ *                 metal bars and the call has two frame-view photos (`photoFrameCondition`), after BUILD in a first round
+ *                 and straight from PREPARE in a FRAME correction: `frame` and at most one `frameFix` (the bars traced in
+ *                 the photos, fitted to the box by `frame-photos.ts`), the bars in place of the drafted frame, then the
+ *                 build, the checks and the version as at BUILD. With the flag off no round reaches FRAME (rule 32(f))
  *   RENDER        back from the worker: the round is finished (READY), sent once more, or failed
  *
  * At EVERY claim, before anything is read or spent: the product, its vendor (approved, on the list), the run's photo set
@@ -417,12 +417,15 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
   private async prepare(run: ClaimedRun, claim: Claim): Promise<StepResult> {
     // Part 9: a CORRECTION (PARTS, SURFACE), ANSWER or PHOTOS_ADDED round goes PREPARE -> REVISE. Part 8: a FRAME correction
     // goes PREPARE -> FRAME when D4's condition holds on the base draft and the run's scan, else PREPARE -> REVISE as PARTS.
-    // Rule 32(f): the run's stored scan measure is never read (null), so the condition does not hold and the round runs as
-    // PARTS with the reason the condition gives (no thin frame, or no scan).
+    // Rule 32(f): the run's stored scan measure is never read. Part 8b: with the frame measured against the photos the
+    // condition is `photoFrameCondition` (a thin frame, two frame-view photos); with the flag off it is D4's without a scan,
+    // which never holds, and the round runs as PARTS with the reason the condition gives (no thin frame, or no scan).
     if (run.round.origin !== 'FIRST') {
       const size = sizeOf(claim.product);
       if (run.round.layer === 'FRAME' && size && claim.base && isObject(claim.base.draft)) {
-        const condition = frameConditionOf(claim.base.draft, null, boxMmOf(size));
+        const condition = this.photoFrames(run)
+          ? photoFrameCondition(claim.base.draft, this.frameViews(claim, range(0, claim.set.frameCount)))
+          : frameConditionOf(claim.base.draft, null, boxMmOf(size));
         if (condition.run) return this.prepareFrame(run, claim);
         return this.prepareRevise(run, claim, condition.skip ?? 'NOT_RUN');
       }
@@ -718,10 +721,10 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
         photoPlan: work.photoPlan, ...(work.others === undefined ? {} : { others: work.others }), ...(work.frameSkip ? { frameSkip: work.frameSkip } : {}), repairTask, repair: { draft, report },
       });
     }
-    // Part 8 (D1, D4): the drafted frame built; when the scan can measure it, the frame layer replaces it. Nothing is checked or
+    // Part 8 (D1, D4): the drafted frame built; when the frame layer can measure it, it replaces it. Nothing is checked or
     // written here: FRAME builds, checks and writes the version, and falls back to this draft when the frame layer cannot apply.
-    // Rule 32(f): no scan is read (null), so this never holds and the drafted frame is the version's.
-    if (kind === 'FIRST' && frameConditionOf(draft, null, boxMmOf(size)).run) {
+    // Rule 32(f): no scan is read; part 8b: with the flag on the frame is measured against the round's frame-view photos.
+    if (kind === 'FIRST' && this.photoFrames(run) && photoFrameCondition(draft, this.frameViews(claim, work.photoPlan.photos)).run) {
       return this.advance(run, 'FRAME', { photoPlan: work.photoPlan, draft });
     }
     // A FRAME correction run as PARTS (D6): the version says the frame layer did not apply, and why.
@@ -761,13 +764,18 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
     // D4, by part 4's one rule (`frameLayerCondition`): asked without a scan it says "unmeasured" exactly when the draft has
     // frame cylinders of a metal no thicker than a bar.
     const framePresent = frameLayerCondition(draft, null).unmeasured;
-    // Part 8 let a later round keep a base's measured frame (`inheritedFrameRecord`: its scan feet, LEGS counted). Plan rule
-    // 32(f): a scan never measures a version built now, so nothing is inherited; the base keeps its own stored record.
+    // Part 8 let a later round keep a base's measured frame (`inheritedFrameRecord`). Plan rule 32(f): a scan never measures a
+    // version built now, so a scan-measured record is never inherited; part 8b: a frame fitted from the photos that the round
+    // left exactly as it was keeps its record, its ends checked again against this draft's parts.
     let record = given;
-    // Review of part 8 (minor 7): a thin frame the scan could not measure says why. Rule 32(f): no scan is read, so that is
-    // NO_SCAN for every thin frame drawn from the photos.
+    if (!record && this.photoFrames(run) && claim.base && isObject(claim.base.frame) && claim.base.frame.source === 'PHOTOS') {
+      record = inheritedFrameRecord(claim.base.frame, claim.base.draft, draft, boxMmOf(size));
+    }
+    // Review of part 8 (minor 7): a thin frame the frame layer could not measure says why. Rule 32(f): with the flag off no
+    // scan is read, so that is NO_SCAN for every thin frame drawn from the photos; part 8b: with it on, ONE_VIEW when fewer
+    // than two frame-view photos could be used, else NOT_RUN (a later round changed a fitted frame).
     if (!record && framePresent) {
-      const condition = frameConditionOf(draft, null, boxMmOf(size));
+      const condition = this.photoFrames(run) ? photoFrameCondition(draft, this.frameViews(claim, work.photoPlan.photos)) : frameConditionOf(draft, null, boxMmOf(size));
       if (condition.skip && condition.unmeasured) record = frameNotApplied(condition.skip);
     }
     let table: CheckTable;
@@ -837,10 +845,11 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
   // ------------------------------------------------------------------------------------------------- part 8: the frame layer
 
   /**
-   * FRAME (spec D4, D6; part 8): the frame as bars between named points, from the photos, the landmark map and, in a FRAME
-   * correction, the vendor's points. One `frame` call; when the program finds an end in the air, a stated leg count the frame
-   * does not have, a bar it cannot build or no bar at all, one `frameFix` call with what it found. The bars replace the draft's
-   * frame (`replaceFrame`: nothing else changes), and the version is built, checked and written here (FRAME -> RENDER).
+   * FRAME (spec D4, D6; part 8, part 8b): the frame as bars traced in the frame-view photos, fitted to the declared box by the
+   * program (`frame-photos.ts`), with, in a FRAME correction, the vendor's points. One `frame` call; when the program finds a
+   * bar the photos do not place, an end in the air, a stated leg count the frame does not have, a bar through a part or no
+   * bar at all, one `frameFix` call with what it found. The bars replace the draft's frame (`replaceFrame`: nothing else
+   * changes), and the version is built, checked and written here (FRAME -> RENDER).
    *  - First round: the draft is the round's (BUILD proved it builds). Nothing the frame layer does fails the round: a failed or
    *    unusable call, the product's cap, an answer without one buildable bar, a framed draft that does not build: the drafted
    *    frame stays and the version says why (FRAME_UNMEASURED NOT_CHECKED).
@@ -856,11 +865,16 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
     const source = kind === 'FIRST' ? storableDraft(work?.draft) : storableDraft(claim.base?.draft);
     if (!work || !size || !source || kind === 'REVISE') return this.fail(run, 'INTERNAL');
     const box = boxMmOf(size);
-    // Rule 32(f): no scan is read, so a run that still reaches FRAME (none should) keeps its draft or fails the FRAME round.
-    const condition = frameConditionOf(source, null, box);
-    const evidence = condition.run && condition.scan ? frameEvidenceOf(source, condition.scan, box) : null;
-    // PREPARE and BUILD send a run here only under D4's condition; should it not hold now, a first round keeps its draft.
-    if (!evidence) return kind === 'FIRST' ? this.buildFramed(run, claim, work, source, size, frameNotApplied('NOT_RUN'), null) : this.fail(run, 'INTERNAL');
+    // Part 8b: the frame-view photos of the round's plan (BACK and CLOSEUP travel as evidence, never fitted). The plan is the
+    // same on every claim, so a later claim re-assembles a kept answer from the same evidence. With the flag off (a run stored
+    // at FRAME before rule 32(f)), or should the condition not hold now, a first round keeps its draft.
+    const views = this.frameViews(claim, work.photoPlan.photos);
+    const condition = this.photoFrames(run) ? photoFrameCondition(source, views) : null;
+    const evidence = condition?.run ? photoFrameEvidenceOf(source, box, views) : null;
+    if (!evidence) {
+      const why = condition?.skip ?? 'NOT_RUN';
+      return kind === 'FIRST' ? this.buildFramed(run, claim, work, source, size, frameNotApplied(why), null) : this.fail(run, condition ? 'INPUTS_UNREADABLE' : 'INTERNAL');
+    }
 
     // A FRAME round's rows and the images of its marked points (made once per claim, in memory).
     let rows: RoundRows | null = null;
@@ -897,11 +911,10 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
     // the row, does not risk its buildable model on another call.
     if (kind === 'FIRST' && run.attempts >= PHOTO_MODEL_MAX_ATTEMPTS) return this.frameNone(run, claim, work, source, size, 'RETRIES_USED');
 
-    // The images: the map, then (a FRAME round) the first two marked points' images; the photos the request can carry with them.
-    const map = await this.frameMapOf(claim, evidence);
-    if (!map) return kind === 'FIRST' ? this.frameNone(run, claim, work, source, size, 'MAP_FAILED') : this.retryOrFail(run, 'INPUTS_UNREADABLE');
+    // The images: (a FRAME round) the first two marked points' images after the photos; no map (part 8b: the photos are the
+    // measurement). The frame-view photos are never dropped (`pickCallImages` drops only unmarked close-ups).
     const looks = images ? otherImagesOf(images).filter((other) => !other.sheet).slice(0, 2) : [];
-    const plan = await this.framePlan(run, claim, work, [map.image, ...looks]);
+    const plan = await this.framePlan(run, claim, work, looks);
     if ('outcome' in plan) return plan.outcome;
     if (!plan.fits) return kind === 'FIRST' ? this.frameNone(run, claim, work, source, size, 'INPUT_TOO_LARGE') : this.fail(run, 'INPUTS_UNREADABLE');
 
@@ -914,23 +927,24 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
       input = this.partsOf(run, rows, images, check.withheld, plan.others);
     }
     const stated = statedOf(input);
-    const text = productFrameTask({
-      product: { name: claim.product.name, category: claim.product.category, ...size }, photoCount: plan.photoPlan.photos.length,
-      landmarks: evidence.landmarks, scan: evidence.scanFacts, currentFrame: evidence.currentFrame,
+    const text = photoFrameTask({
+      product: { name: claim.product.name, category: claim.product.category, ...size },
+      views: evidence.views.map(({ photo, slot }) => ({ photo, slot })), supports: photoFrameSupportsOf(evidence.geometry),
+      currentFrame: evidence.currentFrame, toleranceMm: evidence.toleranceMm,
       points: input?.points ?? [], earlier: input?.earlier ?? [], answers: input?.answers ?? [], counts: input?.counts ?? [],
     });
     const attempt = frameWork?.stage === 'ATTEMPT' ? frameWork.json : null;
     const task: CallTask = attempt ? 'frameFix' : 'frame';
     let callText = text;
     if (attempt) {
-      const found = frameFixInput(assembleFrameSafely(frameAnswerOf(attempt) ?? NO_BARS, evidence, source, stated));
-      callText = frameFixTask(text, attempt, found.dangling, found.lines);
+      const found = frameFixInput(assemblePhotoFrameSafely(attempt, evidence, source, stated));
+      callText = photoFrameFixTask(text, attempt, found.dangling, found.lines);
     }
     // A first round's frame calls, and every frame fix, keep what the round has when they fail (see above). Review of part 8
     // (minor 3): a first round's frame calls never wait for a budget; the drafted frame ships flagged instead.
     const keep = kind === 'FIRST' || task === 'frameFix';
     const answer = await this.call(run, claim, { ...work, photoPlan: plan.photoPlan }, task, callText, kind, plan.others, input ? this.authorsRecheck(input) : undefined, {
-      schema: FRAME_SCHEMA, keep, budgetFallback: kind === 'FIRST',
+      schema: PHOTO_FRAME_SCHEMA, keep, budgetFallback: kind === 'FIRST',
     });
     if ('outcome' in answer) return answer.outcome;
     const json = 'json' in answer && isObject(answer.json) && !hasScoreKey(answer.json) ? answer.json : null;
@@ -951,13 +965,13 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
   /**
    * A frame answer that is on the row: the first one is sent back once when the program found something (`ATTEMPT`, the step's
    * claims start again), else kept; the fix's answer is kept when it has a bar to build, else the first answer, whose faults
-   * the checks then show. The assembly never throws (`assembleFrameSafely`).
+   * the checks then show. The assembly never throws (`assemblePhotoFrameSafely`).
    */
   private async afterFrameAnswer(
-    run: ClaimedRun, claim: Claim, work: RoundWork, source: Record<string, unknown>, size: BuildSize, evidence: FrameEvidence,
+    run: ClaimedRun, claim: Claim, work: RoundWork, source: Record<string, unknown>, size: BuildSize, evidence: PhotoFrameEvidence,
     task: 'frame' | 'frameFix', json: Record<string, unknown>, attempt: Record<string, unknown> | null, stated: StatedCounts, kind: PhotoModelRoundKind,
   ): Promise<StepResult> {
-    const assembly = assembleFrameSafely(frameAnswerOf(json) ?? NO_BARS, evidence, source, stated);
+    const assembly = assemblePhotoFrameSafely(json, evidence, source, stated);
     if (task === 'frame') {
       if (!assembly.ok && mayCall(kind, run.roundTasks, 'frameFix')) {
         const next: RoundWork = { ...work, frame: { stage: 'ATTEMPT', json } };
@@ -973,7 +987,7 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
 
   /** The answer the version is built from, kept on the row first (a paid answer is never paid for twice), then built. */
   private async keepFrame(
-    run: ClaimedRun, claim: Claim, work: RoundWork, source: Record<string, unknown>, size: BuildSize, evidence: FrameEvidence,
+    run: ClaimedRun, claim: Claim, work: RoundWork, source: Record<string, unknown>, size: BuildSize, evidence: PhotoFrameEvidence,
     json: Record<string, unknown>, fixed: boolean, stated: StatedCounts, kind: PhotoModelRoundKind,
   ): Promise<StepResult> {
     // Second review (minor 2): the answer to build is progress too; the build gets the step's claims afresh (once: a later
@@ -992,18 +1006,30 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
     return this.buildFramed({ ...run, attempts: 0, work: { ...next } }, claim, next, source, size, frameNotApplied(why), null);
   }
 
-  /** The answer's bars in place of the draft's frame, then the build. A first round falls back to its drafted frame. */
+  /**
+   * The answer's bars in place of the draft's frame, then the build. A first round falls back to its drafted frame. Part 8b:
+   * an answer with a bar traced in one photo only (or no photo the program could fit) is not built at all: the drafted frame
+   * stays, flagged ONE_VIEW (a FRAME round fails as DRAFT_UNUSABLE, as for an answer without a bar).
+   */
   private async finishFrame(
-    run: ClaimedRun, claim: Claim, work: RoundWork, source: Record<string, unknown>, size: BuildSize, evidence: FrameEvidence,
+    run: ClaimedRun, claim: Claim, work: RoundWork, source: Record<string, unknown>, size: BuildSize, evidence: PhotoFrameEvidence,
     json: Record<string, unknown>, fixed: boolean, stated: StatedCounts, kind: PhotoModelRoundKind,
   ): Promise<StepResult> {
-    const assembly = assembleFrameSafely(frameAnswerOf(json) ?? NO_BARS, evidence, source, stated);
-    const draft = assembly.buildable ? storableDraft(framedDraftOf(assembly, source, kind === 'FIRST')) : null;
-    if (!draft) return kind === 'FIRST' ? this.buildFramed(run, claim, work, source, size, frameNotApplied('NO_BARS'), null) : this.fail(run, 'DRAFT_UNUSABLE');
+    const assembly = assemblePhotoFrameSafely(json, evidence, source, stated);
+    const none = photoFrameNoneOf(assembly);
+    const draft = none === null ? storableDraft(framedDraftOf(assembly, source, kind === 'FIRST')) : null;
+    if (!draft && kind === 'FIRST' && none === 'ONE_VIEW') {
+      // The task asks the model to keep a bar it saw in one photo and to ask about it: its questions go on the drafted frame's
+      // version (before the draft's own), so the vendor is asked although the bars are not built.
+      const asked = Array.isArray(assembly.answer.questions) ? assembly.answer.questions : [];
+      const kept = storableDraft({ ...source, questions: [...asked, ...(Array.isArray(source.questions) ? source.questions : [])] }) ?? source;
+      return this.buildFramed(run, claim, work, kept, size, frameNotApplied('ONE_VIEW'), kept === source ? null : source);
+    }
+    if (!draft) return kind === 'FIRST' ? this.buildFramed(run, claim, work, source, size, frameNotApplied(none ?? 'NO_BARS'), null) : this.fail(run, 'DRAFT_UNUSABLE');
     // Review of part 8 (M2): the frame replaced was the model's own guess in a first round, and in a FRAME round on a base whose
     // frame layer did not apply; its straight pieces are what the new frame is held to (a FLAG). A measured base is held by its record.
     const replacedDrafted = kind === 'FIRST' || framePiecesOf(claim.base?.frame) === null ? builtFramePiecesOf(source, boxMmOf(size)) : null;
-    return this.buildFramed(run, claim, work, draft, size, frameRecordOf(assembly, evidence, fixed, replacedDrafted), kind === 'FIRST' ? source : null);
+    return this.buildFramed(run, claim, work, draft, size, photoFrameRecordOf(assembly, evidence, fixed, replacedDrafted), kind === 'FIRST' ? source : null);
   }
 
   /** The build of a FRAME step; a framed draft that does not build gives way to `fallback` (the drafted frame) when there is one. */
@@ -1020,23 +1046,25 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
     return this.recordBuilt(run, claim, work, fallback, size, built.output, frameNotApplied('DID_NOT_BUILD'));
   }
 
-  /** The landmark map as a PNG, drawn once per claim in memory (never stored), with its label. */
-  private async frameMapOf(claim: Claim, evidence: FrameEvidence): Promise<{ image: OtherImage } | null> {
-    if (!claim.frameMap) {
-      try {
-        claim.frameMap = await sharp(Buffer.from(frameMapSvg(evidence))).png().toBuffer();
-      } catch {
-        return null;
-      }
-    }
-    return { image: { image: claim.frameMap, label: FRAME_MAP_LABEL, sheet: false, mediaType: 'image/png' } };
+  /**
+   * Part 8b: whether this run's frame layer is measured against the photos: `PHOTO_MODEL_FRAME_FROM_PHOTOS` is on (default
+   * off; turning it off stops the layer at once, the kill switch) AND the run was enrolled with the prompt version that
+   * carries the traced frame (`pm-5`), so a run's recorded version always names the texts its calls were made from.
+   */
+  private photoFrames(run: Pick<ClaimedRun, 'promptVersion'>): boolean {
+    return this.config.photoModel.frameFromPhotos === true && run.promptVersion === PHOTO_MODEL_PROMPT_VERSION_FRAME_FROM_PHOTOS;
+  }
+
+  /** Part 8b: the frame-view photos among `photos` (the round's plan), by the set's slots and stored sizes. */
+  private frameViews(claim: Claim, photos: readonly number[]): PhotoFrameView[] {
+    return photoFrameViewsOf({ slots: claim.set.slots, frames: claim.set.frames }, photos);
   }
 
   /**
-   * D9 for a frame call: the round's photos at their edge with the map and the marked points' images (at most three other
-   * images). A first round's plan was chosen for the draft, with no other image, so it is asked again here. Over 12 MiB the
-   * unmarked close-ups go first, then the points' images, then every photo at 1024 px; the map always goes. `fits: false`:
-   * the request cannot carry the map at all.
+   * D9 for a frame call: the round's photos at their edge with the marked points' images (at most two other images; part 8b
+   * sends no map). A first round's plan was chosen for the draft, with no other image, so it is asked again here. Over 12 MiB
+   * the unmarked close-ups go first, then the points' images, then every photo at 1024 px. `fits: false`: the photos alone do
+   * not fit one request.
    */
   private async framePlan(run: ClaimedRun, claim: Claim, work: RoundWork, others: readonly OtherImage[]): Promise<{ fits: true; photoPlan: PhotoPlan; others: OtherImage[] } | { fits: false } | { outcome: PhotoModelRowOutcome }> {
     const frames = await this.frames(run, claim);
@@ -1049,9 +1077,9 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
         if (!frame) continue;
         photos.push({ index, slot: claim.set.slots[index] ?? null, bytes: (await sentPhoto(frame, claim.set.frames[index], edge)).length });
       }
-      for (const kept of [others, others.slice(0, 1)]) {
+      for (const kept of [others, others.slice(0, 1), []]) {
         const pick = pickCallImages({ task: 'frame', photos, otherBytes: kept.map((other) => other.image.length), referredPhotos });
-        if (pick.fits && pick.others >= 1) return { fits: true, photoPlan: { photos: pick.photos, edge }, others: kept.slice(0, pick.others) };
+        if (pick.fits) return { fits: true, photoPlan: { photos: pick.photos, edge }, others: kept.slice(0, pick.others) };
       }
     }
     return { fits: false };

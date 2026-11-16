@@ -164,6 +164,9 @@ const FRAME_REASON: Readonly<Record<string, VendorFrameReason>> = {
   CALL_FAILED: 'FRAME_LAYER_FAILED', ANSWER_UNUSABLE: 'FRAME_LAYER_FAILED', NO_BARS: 'FRAME_LAYER_FAILED', DID_NOT_BUILD: 'FRAME_LAYER_FAILED',
   INPUT_TOO_LARGE: 'FRAME_LAYER_FAILED', MAP_FAILED: 'FRAME_LAYER_FAILED', RETRIES_USED: 'FRAME_LAYER_FAILED',
   BUDGET: 'BUDGET', PRODUCT_CAPPED: 'PRODUCT_LIMIT', FEET_UNMATCHED: 'FEET_UNMATCHED', NOT_RUN: 'NOT_MEASURED',
+  // Part 8b (frame against the photos): a bar seen in one photo only keeps the drafted frame; a bar the photos refused leaves
+  // the rest unmeasured. Both read existing reasons, so the vendor gets no new sentence.
+  ONE_VIEW: 'FRAME_LAYER_FAILED', BARS_REFUSED: 'NOT_MEASURED',
 };
 
 /** The vendor's reason of an unmeasured frame row: the frame layer's own word when it gave one, else the check's (`checkFrameMeasured`). */

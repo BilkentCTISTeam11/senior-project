@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { isApiError } from '../../../api/client';
 import { Alert } from '../../../components/ui/Alert';
 import { Button } from '../../../components/ui/Button';
+import { PHOTO_FRAME_SENTENCES_RELEASED } from '../../../lib/unreadSentences';
 import {
   CORRECTION_COUNT_KEYS, CORRECTION_POINTS_MAX, CORRECTION_TEXT_MAX, type CorrectionRoundInput, type PhotoModelVersion,
 } from '../../../vendor/photoModel.api';
@@ -292,7 +293,10 @@ export const PhotoModelCorrectionForm = forwardRef<HTMLElement, CorrectionFormPr
                         className="min-h-11 w-28 rounded-[9px] border border-ink-200 px-3 text-sm text-ink-950 disabled:bg-ink-100"
                       />
                       <p id={noteId} className="text-xs text-ink-500">
-                        {keyProblem ? text(`round.${keyProblem}`) : needsMark ? text('round.countNeedsMark') : text('round.countNotChecked')}
+                        {keyProblem ? text(`round.${keyProblem}`) : needsMark ? text('round.countNeedsMark')
+                          // OC-10a part 8b: a FRAME correction's LEGS is counted when the new frame is measured from the photos
+                          // (COUNT_DIFFERS); said only once the owner has read the sentence (rule 29).
+                          : PHOTO_FRAME_SENTENCES_RELEASED && key === 'LEGS' && round.layer === 'FRAME' ? text('round.countCheckedIfMeasured') : text('round.countNotChecked')}
                       </p>
                     </div>
                   );

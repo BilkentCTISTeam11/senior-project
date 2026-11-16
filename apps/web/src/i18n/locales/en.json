@@ -8794,7 +8794,8 @@
           "SWATCH_NO_PHOTO": "The texture of one surface could not be taken from the photos. Add a close-up of that surface.",
           "SLOT_MISSING": "One of the required views is missing. Add a photo of the missing view.",
           "COUNT_DIFFERS": "Where the scan shows the product touching the floor, nothing of the model touches it. Compare the model's legs with your photos.",
-          "PARTS_REMOVED": "The thin metal frame was built from the scan; it has fewer bar pieces than the frame drawn from the photos. Compare the frame in the model with your photos."
+          "PARTS_REMOVED": "The thin metal frame was built from the scan; it has fewer bar pieces than the frame drawn from the photos. Compare the frame in the model with your photos.",
+          "PARTS_REMOVED_PHOTOS": "The thin metal frame was measured from your photos; it has fewer bar pieces than the frame first drawn from the photos. Compare the frame in the model with your photos."
         },
         "NOT_CHECKED": {
           "SIZE_UNCHECKED": "The size was not checked automatically; the model is built to the size you entered. Check the size you entered.",
@@ -8959,6 +8960,7 @@
         "BARS_AT_MARK": "Bars meeting in the marked region"
       },
       "countNotChecked": "Not checked automatically.",
+      "countCheckedIfMeasured": "Checked automatically when the frame of the new version is measured from your photos.",
       "countNeedsMark": "Mark a region first.",
       "countInvalid": "Enter a whole number from 0 to 99.",
       "addPoint": "Add the point",

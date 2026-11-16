@@ -28,6 +28,18 @@ export const CAPTURE_HOLD_SENTENCES_RELEASED = true;
  */
 export const PHOTO_ROUTE_SIZE_SENTENCE_RELEASED = false;
 
+/**
+ * OC-10a part 8b (plan rule 35, the frame layer measured against the product photos, behind the API's
+ * `PHOTO_MODEL_FRAME_FROM_PHOTOS`), the same rule 29 for its two new vendor sentences:
+ *  - `vendorPhotoModel.round.countCheckedIfMeasured`: the LEGS count of a FRAME correction is checked when the new version's
+ *    frame is measured from the photos (while false the form says "not checked automatically", as with the flag off);
+ *  - `vendorPhotoModel.version.checks.FLAG.PARTS_REMOVED_PHOTOS`: a frame fitted from the photos with fewer bar pieces than
+ *    the drafted one (while false the existing FRAME_BARS_DRAFTED sentence, which says "built from the scan", is shown).
+ * Not yet read by the owner. Release these before the flag is turned on: with the flag on and this false, both old sentences
+ * are untrue for a frame measured from the photos.
+ */
+export const PHOTO_FRAME_SENTENCES_RELEASED = false;
+
 /** The re-check's own refusal codes, whose sentences waited for the owner's reading (released 2026-11-16, plan rule 31). */
 export const RECHECK_REFUSAL_CODES: readonly string[] = ['ASSET_RECHECK_BUSY', 'ASSET_RECHECK_FILE_GONE', 'ASSET_RECHECK_NOT_ALLOWED', 'QUEUE_UNAVAILABLE'];
 

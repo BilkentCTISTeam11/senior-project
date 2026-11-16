@@ -146,6 +146,8 @@ const FRAME_REASON: Readonly<Record<string, PhotoModelFrameReason>> = {
   CALL_FAILED: 'FRAME_LAYER_FAILED', ANSWER_UNUSABLE: 'FRAME_LAYER_FAILED', NO_BARS: 'FRAME_LAYER_FAILED', DID_NOT_BUILD: 'FRAME_LAYER_FAILED',
   INPUT_TOO_LARGE: 'FRAME_LAYER_FAILED', MAP_FAILED: 'FRAME_LAYER_FAILED', RETRIES_USED: 'FRAME_LAYER_FAILED',
   BUDGET: 'BUDGET', PRODUCT_CAPPED: 'PRODUCT_LIMIT', FEET_UNMATCHED: 'FEET_UNMATCHED', NOT_RUN: 'NOT_MEASURED',
+  // OC-10a part 8b (the frame against the photos), as in the API.
+  ONE_VIEW: 'FRAME_LAYER_FAILED', BARS_REFUSED: 'NOT_MEASURED',
 };
 export function adminFrameReasonOf(detail: unknown): PhotoModelFrameReason {
   const found = record(detail);

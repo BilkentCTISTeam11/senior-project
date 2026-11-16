@@ -33,6 +33,8 @@ export class MemoryRunStore {
   roundTasks: string[] = [];
   work: Record<string, unknown> | null = null;
   scanMeasure: Record<string, unknown> | null = null;
+  /** The prompt version the run was enrolled with (part 8b: `pm-5` lets the frame layer run against the photos). */
+  promptVersion = 'pm-test';
   worker = { tries: 0, done: false, failureCode: null as string | null, deadlinePassed: false };
   failureCode: string | null = null;
   /** What the last release, budget wait or end said. */
@@ -190,7 +192,7 @@ export class MemoryRunStore {
       id: this.id, ...this.ids, step: this.step, attempts: this.attempts, leaseToken: this.token,
       round: { id: this.roundId!, ...this.roundOf },
       roundTasks: [...this.roundTasks], work: this.work ? structuredClone(this.work) : null, scanMeasure: this.scanMeasure, worker: { ...this.worker },
-      promptVersion: 'pm-test', operationId: `pm-${this.id}`, purgeDueAt: new Date(Date.now() + 86_400_000), createdAt: new Date(),
+      promptVersion: this.promptVersion, operationId: `pm-${this.id}`, purgeDueAt: new Date(Date.now() + 86_400_000), createdAt: new Date(),
     };
   }
 

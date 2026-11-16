@@ -239,6 +239,12 @@ export const envSchema = z.object({
   /** OC-10a (owner answer 2): USD per product over all of its runs, read from the ledger (`operationId = pm-<runId>`). */
   PHOTO_MODEL_PRODUCT_BUDGET_USD: budgetUsd(6),
   /**
+   * OC-10a part 8b (plan rule 35, 2026-11-16): the frame layer (legs, sleds, U bars, thin metal frames) traced in the product
+   * photos and fitted to the declared size. While false (the default) a thin frame stays as drafted and every FRAME correction
+   * runs as a parts correction (rule 32(f)); true sends the frame call and its fix (prompt version pm-5).
+   */
+  PHOTO_MODEL_FRAME_FROM_PHOTOS: bool.default(false),
+  /**
    * OC-08 08b-2 (owner decision 2): the limits of the three-step band a vendor sees beside the advice, as
    * `reshootBelow,goodFrom` (e.g. `45,70`). Empty (the default): no band, the vendor sees the advice only; the owner sets it
    * from the first real scans. It never shows the score and never decides anything. A malformed value refuses the start.

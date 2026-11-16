@@ -1461,3 +1461,154 @@ D5's frame layer and the `SCAN_MEASURE` step of D1. **The declared size is the r
   8 block "the frame layer on real rows" (`measured()` expects the runner to wait at `SCAN_MEASURE`) still expect the old
   behaviour and will fail until rewritten as in the unit spec. `photo-model-runs.db-check.ts` and the worker's db check drive
   the stores directly and stay valid.
+
+## Part 8b — frame layer against the photos (2026-11-16, plan rule 35)
+
+Owner, OC-00 rule 35: the frame layer (part 8: legs, sleds, U bars, thin metal frames) is rebuilt so that it checks itself
+against the product photos (front, diagonals, side), fitted to the stated size; a new prompt and a paid trial of 2 to 3 USD
+are approved. Rules carried in: 19 (every bar traces to the photos; a failed check never ships silently), 21 (no score gates
+anything), 32(f) (no scan, ever). Written before the code. Everything below sits behind one flag and changes nothing while
+it is off.
+
+### Flag
+
+`PHOTO_MODEL_FRAME_FROM_PHOTOS` (API env, boolean, default `false`; `config.photoModel.frameFromPhotos`). Not in
+`.env.example` here (another agent owns it); the line to add there is
+`PHOTO_MODEL_FRAME_FROM_PHOTOS=false`. Off: exactly the behaviour of 19b79990 (no frame call; a thin frame stays as drafted,
+`NO_SCAN`; every FRAME correction runs as PARTS; prompt version `pm-4`). On: a run is enrolled with prompt version **`pm-5`**
+(`photoModelPromptVersion(flag)`; the draft, repair and revise texts are unchanged byte for byte, only the frame task and its
+schema are new), and the frame step below runs, FRAME corrections running as FRAME again, only for a run whose recorded
+version is `pm-5` while the flag is on: a run started before stays as it was, and turning the flag off stops the layer at
+once (the kill switch). Two new vendor sentences are held back until the owner reads them
+(`PHOTO_FRAME_SENTENCES_RELEASED`, rule 29): the LEGS note of a FRAME correction and the PARTS_REMOVED FLAG of a frame
+measured from the photos (the part 8 one says "built from the scan"). Release them before the flag goes on.
+
+### When the step runs
+
+D4's condition becomes `photoFrameCondition(draft, views)`: the draft has frame cylinders of a metal no thicker than 15 mm
+(`frameLayerCondition`'s `NO_FRAME` and `BAR_TOO_THICK` stand), and the set has at least two photos in the frame views
+`FRONT`, `DIAGONAL_LEFT`, `DIAGONAL_RIGHT`, `SIDE` (the required slots guarantee three; fewer gives `ONE_VIEW`). The places it
+is asked are part 8's: BUILD of a first round (→ FRAME), PREPARE of a FRAME correction (→ FRAME, else → REVISE as PARTS
+with the reason), and the version's own record. `BACK` and `CLOSEUP` photos travel in the call as evidence but are never
+fitted (a close-up shows no known part of the box; the back is left out until a trial shows it helps).
+
+### What the model is asked (closed schema `PHOTO_FRAME_SCHEMA`, structured output)
+
+The task (`photoFrameTask`) gives the product facts, the declared box, the frame-view photos by number and slot, the
+model's solid parts and rings that a bar may end on (their names from `draftGeometry`), the current frame (reference only),
+and, in a FRAME round, the corrections, earlier sentences, answers and counts exactly as part 8 (fenced, escaped; LEGS is
+counted by the program). It answers:
+
+- `topology`: the frame in its own words first (how many pieces reach the floor, each bar end to end).
+- `views[]`, one per frame-view photo it read: `photo` (the set's number), `side` (`NONE` for a front photo; for a
+  diagonal or side photo, which side of the product it shows besides or instead of the front: `LEFT` or `RIGHT`, the
+  box's left being x = 0), and `outline` `{left, top, right, bottom}`: the rectangle the whole product fills in that photo.
+- `bars[]`: `id`, `mirror` (`none` | `x`), `radius` (mm or null), `straight`, `bends[]` (curve radius per inner point,
+  null for the usual 40 mm), `fromMeets` / `toMeets` (what each end touches: `floor`, `part <name>`, `ring <name>`,
+  `bar <id>`, or `""` when the photos do not show), `traces[]` and `why`. A trace is `{photo, points[]}`: the bar's
+  corners in order, from its `from` end through each bend to its `to` end, as `{x, y}` or `null` where that corner is
+  hidden in that photo; every trace of a bar has the same number of points.
+- `questions`, `uncertain` as part 8.
+
+Image coordinates are integers from 0 to 1000 across the photo's width (x, from its left edge) and height (y, from its top
+edge), whatever its pixel size; the program converts them with the stored photo's aspect (the sent photo is the stored one
+scaled, aspect kept). The schema uses only the keywords `FRAME_SCHEMA` already sends (no `minimum`/`maximum`: a refused
+schema pauses claims); ranges are checked in code.
+
+### How code fits the bars to the stated size (`frame-photos.ts`, pure)
+
+Coordinates are part 8's: mm, x from the left face, y from the floor, z from the back face; C is the box centre.
+
+1. **A camera per photo, orthographic (weak perspective).** Yaw θ about the vertical (θ > 0 towards the right face),
+   pitch φ (camera above, looking down), scale s (image units per mm, one image unit = the photo's height / 1000), offset
+   t. Right vector r = (cos θ, 0, −sin θ); up vector u = (−sin θ sin φ, cos φ, −cos θ sin φ). A point P lands at
+   X = s·r·(P − C) + tₓ, Y = −s·u·(P − C) + t_y. No roll.
+2. **FRONT and SIDE from their outline.** θ = 0 (FRONT), −90° or +90° (SIDE, by `side`). Their horizontal extent is
+   exactly W (front) or D (side) for any product that touches its box's faces (the blueprint rule), so s = outline width /
+   W (or D). The pitch solves H cos φ + D′ sin φ = outline height / s (D′ the box's depth along the view), φ in 0..45°;
+   the offset is the outline's centre.
+3. **A diagonal from the bars, else from its outline.** When at least three bar corners seen in the diagonal are also
+   triangulated from the FRONT and SIDE cameras, its X equation is linear in (s cos θ, −s sin θ, tₓ) and its Y equation in
+   (s cos φ, s sin φ, t_y) given θ: two small least-squares fits, no assumption about the silhouette. Otherwise: θ from
+   the outline's aspect, (W|cos θ| + D|sin θ|) / (H cos φ + (W|sin θ| + D|cos θ|) sin φ) = w / h, |θ| in 15..75° (the
+   root nearest 45°: a square footprint cannot tell 30° from 60°), φ the mean of the FRONT and SIDE pitches, s from the
+   width, t the centre. The sign of θ is the photo's `side`.
+4. **Triangulation.** Each corner seen in two or more fitted photos is the least-squares point of their linear equations
+   (two per photo); its residual in each photo, divided by that photo's s, is the reprojection error in mm.
+5. **Snapping, only to what the answer names.** An end whose `fromMeets`/`toMeets` names the floor, a solid part, a ring
+   or another bar is moved onto it when it lies within the tolerance (the floor: y = 0; a part: the nearest point of its
+   box, the bar's centre one radius off it so that its surface touches; a ring: the nearest point of its centre line; a
+   bar: the nearest point of that bar's fitted corners, on either side of a mirrored bar, a bar's own twin included). Further away
+   it stays where the photos put it, and the connection check reports it. Nothing else is moved, mirrored or added.
+6. **Into part 8's language.** The fitted corners become named points (`pt<bar>_<k>`) and each bar a `FrameBar` between
+   them; `barsToCylinders`, `replaceFrame`, `checkConnections`, the floor contacts, the pieces and the record are part 8's,
+   unchanged. Re-assembly from the stored answer is deterministic (a later claim builds without paying again).
+
+Assumptions, stated plainly: the camera is level enough to have no roll; perspective is ignored, so at phone distance a
+point nearer the camera reads tens of mm off (this is what the tolerance absorbs, not proof of the model); FRONT and SIDE
+take the outline's width as the box's, true for products that touch their box's faces; the diagonal's outline fallback
+also takes the silhouette as the box's projection, wrong for round footprints (the reprojection check then catches it);
+FRONT with SIDE alone is redundant only in height (y): the contradiction check has full force only where a diagonal saw the
+bar too; and a diagonal fitted from the bars uses the same corners it then checks (three unknowns per axis), so with four
+corners or fewer its own check has almost no redundancy left. The tolerance is `max(30 mm, 3 % of the box's longest side)` (1800 mm table: 54 mm; 500 mm stool: 30 mm), a first
+value to be calibrated on the trial, like the other uncalibrated numbers of D5.
+
+### Checks (rule 19)
+
+| Check | Where | Outcome |
+| --- | --- | --- |
+| Every bar traces to at least two frame-view photos (each corner seen in two fitted photos) | assembly | the bar is refused `ONE_VIEW`; after the fix, any `ONE_VIEW` bar keeps the drafted frame (below) |
+| Reprojection error ≤ tolerance in every photo of every corner | assembly | the bar is refused `VIEWS_DISAGREE` (the photos contradict each other) |
+| Every fitted corner inside the box, or within the tolerance of it (then pulled in, noted) | assembly | the bar is refused `OUTSIDE_BOX` |
+| A trace that is not readable (unknown or non-frame photo, points of different counts, coordinates out of 0..1000) | assembly | refused `TRACE_INVALID` |
+| Count against the stated LEGS (floor contacts) | `withFrameRows` | `COUNT_DIFFERS` FAIL as part 8 (source `STATED`; no `SCAN` entry ever) |
+| Every end joined (`checkConnections`, 10 mm) | check thread | `FRAME_END_LOOSE` FAIL as part 8; a refused bar is an end with its code |
+| No bar through a part | assembly (told to the fix) and the check thread | `PARTS_INTERSECT` (CUTS / PIERCES / SUNK, calibrated) on the built model, as for every part |
+
+`FRAME_UNMEASURED` is **OK** only when the bars were fitted from the photos with nothing refused; with a refused bar it is
+NOT_CHECKED (`frameLayer: 'BARS_REFUSED'`); when the drafted frame stays it is NOT_CHECKED with the reason. The vendor reads
+the existing closed reasons only: `ONE_VIEW` → `FRAME_LAYER_FAILED`, `BARS_REFUSED` → `NOT_MEASURED` (no new reason, no
+API shape change; the two held-back sentences of "Flag" are the only new vendor text). When the drafted frame stays for
+`ONE_VIEW` in a first round, the frame answer's questions are asked on that version (the task tells the model to keep a
+bar it saw once and ask about it). The record (`photo_model_versions.frame`) carries `source: 'PHOTOS'`, each photo's fit (slot, side, θ, φ,
+s, how it was fitted) and each bar's photos and largest error; `feet` 0 and no scan fields.
+
+Any refused bar, loose end, count that differs or bar through a part sends the first answer back once (`frameFix`, the same
+evidence, the answer and the program's lines, including each disagreeing bar's error per photo).
+
+### Fallbacks
+
+- **First round:** fewer than two frame-view photos in the call, or a final answer with a `ONE_VIEW` bar or no usable view:
+  the drafted frame stays, `FRAME_UNMEASURED` NOT_CHECKED `ONE_VIEW`. Call failed, refused, unusable, the cap, a budget, a map
+  of no use (there is no map now), retries used, a framed draft that does not build: part 8's fallbacks and reasons, unchanged.
+- **FRAME round:** the same cases fail the round as part 8 does (`DRAFT_UNUSABLE` for an answer that cannot give a frame,
+  the call's own code for a failed call; given back when nothing was started).
+- A later round that keeps a photo-fitted frame exactly as it was inherits its record (`inheritedFrameRecord`, ends checked
+  again); a scan-measured record is never inherited (rule 32(f)).
+
+### Cost per round (Opus 5.5, `AI_PRICES`: 4 / 20 / 5 / 0.20 USD per M input / output / cache write / cache read)
+
+The call carries the system prompt (about 8 000 tokens), the set's photos at 1280 px (about 1 650 tokens each, 4 to 6
+photos), the task (2 000 to 4 000) and, in a FRAME round, at most two marked-point images: 16 000 to 22 000 tokens. A first
+round's frame call follows its draft call, so system and photos are a cache read (0.2 USD/M); otherwise a cache write
+(about 0.10 USD). Output: part 4 measured 17 000 to 20 000 tokens at effort high for the landmark answer; a traced answer
+is of the same order (more numbers, no landmark names), 0.34 to 0.40 USD. **Estimate: 0.40 to 0.60 USD a frame call, 0.80
+to 1.20 USD a round with its fix**; worst case per call as part 8 (80 000 × 5 + 32 000 × 20 = 1.04 USD), per FRAME round
+4 starts = 4.16 USD, under the product's cap. The 2–3 USD trial is two to three rounds.
+
+### Not verified until the trial
+
+Whether `PHOTO_FRAME_SCHEMA` goes through the product client as a structured output (the trial script calls the SDK
+directly, as the judge's instrument does); how close the model's image coordinates are (the tolerance); the call's time
+and tokens; whether three views fit a cantilever sled.
+
+### As built (2026-11-16)
+
+Code: `apps/api/src/photo-model/frame-photos.ts` (new, pure), `prompts.ts` (`PHOTO_FRAME_SCHEMA`, `photoFrameTask`,
+`photoFrameFixTask`), `frame.ts` (four refused codes), `frame-layer.ts` (`ONE_VIEW`, the PHOTOS record in `withFrameRows`),
+`photo-model.runner.ts` (the flag at PREPARE, BUILD, FRAME and the version's record), `runner-rules.ts`
+(`photoModelPromptVersion`), `photo-model.service.ts`, `env.schema.ts`, `app-config.service.ts`, `vendor-projection.ts`
+and its web mirror (`photoModelAdmin.ts`). Tests: `frame-photos.spec.ts` (hand-computed observations: a good two-view
+answer, one view, contradictory views, a count that differs), `photo-model.runner.frame.spec.ts` (flag on and off), the
+part 8 block of `test/photo-model-runner.db-check.ts` re-enabled for the photo source (flag on; one flag-off case kept).
+Trial: `apps/api/test/live/photo-frame.live.ts`.

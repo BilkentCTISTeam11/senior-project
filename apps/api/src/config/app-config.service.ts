@@ -66,9 +66,11 @@ export class AppConfigService {
    * OC-10a part 5 (spec D11): the photo model job's switch and its caps per product. The runner (part 7) enrols and claims only
    * while `enabled`, and the caps bind a product over all of its runs (parts 7 and 9).
    */
-  get photoModel(): { enabled: boolean; maxRounds: number; productBudgetMicroUsd: bigint; allowedVendorIds: readonly string[] } {
+  get photoModel(): { enabled: boolean; maxRounds: number; productBudgetMicroUsd: bigint; allowedVendorIds: readonly string[]; frameFromPhotos: boolean } {
     return {
       enabled: this.get('PHOTO_MODEL_ENABLED'),
+      // OC-10a part 8b: the frame layer measured against the product photos (default off).
+      frameFromPhotos: this.get('PHOTO_MODEL_FRAME_FROM_PHOTOS'),
       // OC-10a part 7: the vendors the route is open for; empty = nobody (the first opening is the owner's own vendor).
       allowedVendorIds: photoModelVendorIdsOf(this.get('PHOTO_MODEL_VENDOR_IDS')) ?? [],
       maxRounds: this.get('PHOTO_MODEL_MAX_ROUNDS'),

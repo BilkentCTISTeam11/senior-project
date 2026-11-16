@@ -54,8 +54,8 @@ import type { Prisma } from '../src/generated/prisma/client';
 import {
   during, EXAMPLE_DRAFT, EXAMPLE_SIZE, fakeAi, fakeBuilder, fakeJobs, fakeStorage, HANG, runnerWith, testPhoto, testRender, testTable, type AiStep, type FakeStorage,
 } from '../src/photo-model/__fixtures__/runner-fakes';
-import { TABLE_DRAFT, TABLE_FRAME_ANSWER, TABLE_SCAN_ROW, TABLE_SIZE } from '../src/photo-model/__fixtures__/frame-fixtures';
-import { FRAME_SCHEMA } from '../src/photo-model/prompts';
+import { TABLE_DRAFT, TABLE_PHOTO_FRAME_ANSWER, TABLE_PHOTO_U_ANSWER, TABLE_SCAN_ROW, TABLE_SIZE } from '../src/photo-model/__fixtures__/frame-fixtures';
+import { PHOTO_FRAME_SCHEMA } from '../src/photo-model/prompts';
 import { ThreadedPhotoModelBuilder, type PhotoModelBuilder } from '../src/photo-model/photo-model-builder';
 import { AdminAssetsController } from '../src/admin/admin-assets.controller';
 import type { AuthUser } from '../src/auth/auth.types';
@@ -102,7 +102,9 @@ const allowed: string[] = [];
 const ids = { plan: randomUUID(), users: [] as string[], vendors: [] as string[], products: [] as string[], sets: [] as string[], runs: [] as string[] };
 const config = {
   isProduction: true, isTest: true,
-  photoModel: { enabled: true, maxRounds: 6, productBudgetMicroUsd: 6_000_000n, allowedVendorIds: allowed },
+  // Part 8b: `PHOTO_MODEL_FRAME_FROM_PHOTOS`, off unless a case turns it on (reset before every case); the runner reads it
+  // through `runnerWith`, the service at the start (the prompt version).
+  photoModel: { enabled: true, maxRounds: 6, productBudgetMicroUsd: 6_000_000n, allowedVendorIds: allowed, frameFromPhotos: false },
   aiCapture: { monthlyBudgetMicroUsd: 200_000_000n, vendorMonthlyBudgetMicroUsd: 20_000_000n, buildMonthlyBudgetMicroUsd: 160_000_000n },
   // The gate asks for the provider's key (part 7 review, minor 6); the client here is a script and never uses it.
   ai: { key: 'db-check-unused' },
@@ -184,7 +186,7 @@ function setup(options: { script?: AiStep[]; builder?: PhotoModelBuilder } = {})
   const builder = options.builder ?? fakeBuilder();
   const pause = new PhotoModelPause();
   const service = new PhotoModelService(config, prisma, runs, rounds, sets, evidence, storage.service, pause, DEFAULT_CONSENT_POLICY, texts, audit);
-  const { runner } = runnerWith({ store: runs, ai, jobs, storage, builder, service, sets, evidence, pause, rounds });
+  const { runner } = runnerWith({ store: runs, ai, jobs, storage, builder, service, sets, evidence, pause, rounds, frameFromPhotos: () => config.photoModel.frameFromPhotos });
   const sweep = new PhotoModelPurgeSweep(runs, storage.service, config);
   const tick = async () => (await runner.runOnce()).outcomes;
   /** "Build my model", and the run's id. */
@@ -254,7 +256,12 @@ beforeAll(async () => {
 /** Every test starts without a run of this check: the claim takes the oldest due run of the whole table. */
 beforeEach(async () => {
   await q('DELETE FROM photo_model_runs WHERE id = ANY($1::text[]) OR product_id = ANY($2::text[])', [ids.runs, ids.products]);
+  frameFromPhotos(false);
 });
+/** Part 8b: turns `PHOTO_MODEL_FRAME_FROM_PHOTOS` on or off for the service and the runner of this check. */
+function frameFromPhotos(on: boolean): void {
+  (config.photoModel as { frameFromPhotos: boolean }).frameFromPhotos = on;
+}
 
 afterAll(async () => {
   await prisma?.$disconnect().catch(() => undefined);
@@ -1808,31 +1815,40 @@ async function tableProduct(withScan: boolean): Promise<Fixture> {
   if (withScan) await scan(f.productId);
   return f;
 }
-/** A started first round of the table taken through its scan's wait (the worker's one write, the measure of the table's scan). */
-async function measured(t: ReturnType<typeof setup>, f: Fixture): Promise<string> {
+/**
+ * Part 8b: a started first round of the table with the frame measured against the photos (`PHOTO_MODEL_FRAME_FROM_PHOTOS`
+ * on). No scan, no scan job: the run goes PREPARE -> DRAFT. The set's three photos are FRONT, DIAGONAL_LEFT and SIDE of aspect
+ * 1, the cameras the hand-worked traced answers of `frame-fixtures.ts` were drawn for.
+ */
+async function traced(t: ReturnType<typeof setup>, f: Fixture): Promise<string> {
+  frameFromPhotos(true);
   const runId = await t.start(f);
-  expect(await t.tick()).toEqual(['waiting-worker']);
-  expect((await run(runId)).step).toBe('SCAN_MEASURE');
-  expect(await runs.recordScanResult({ runId, tries: 1, measure: TABLE_SCAN_ROW })).toBe(true);
+  expect(await run(runId)).toMatchObject({ scan_asset_id: null, prompt_version: 'pm-5' });
   return runId;
 }
 
-// frame layer disabled by plan rule 32(f)/35 until rebuilt against the product photos; re-enable with the rebuild
-describe.skip('OC-10a part 8: the frame layer on real rows', () => {
-  it('a first round with a frame the scan can measure: DRAFT, BUILD, FRAME (real threads), the bars in the version, its ends checked, READY; what the vendor sees', async () => {
-    const f = await tableProduct(true);
-    const t = setup({ script: [TABLE_DRAFT, TABLE_FRAME_ANSWER], builder: new ThreadedPhotoModelBuilder() });
-    const runId = await measured(t, f);
+describe('OC-10a part 8b: the frame layer against the photos on real rows (PHOTO_MODEL_FRAME_FROM_PHOTOS on)', () => {
+  it('a first round with a thin frame: DRAFT, BUILD, FRAME (real threads), the bars fitted from three photos in the version, its ends checked, READY; what the vendor sees', async () => {
+    const f = await tableProduct(false);
+    const t = setup({ script: [TABLE_DRAFT, TABLE_PHOTO_FRAME_ANSWER], builder: new ThreadedPhotoModelBuilder() });
+    const runId = await traced(t, f);
     expect(await t.tick()).toEqual(['waiting-worker']);
-    expect(await run(runId)).toMatchObject({ status: 'WAITING_WORKER', step: 'RENDER', round_tasks: ['draft', 'frame'], work: null, prompt_version: 'pm-4' });
-    expect(t.ai.calls[1]).toMatchObject({ maxTokens: 32_000, timeoutMs: 365_000, schema: FRAME_SCHEMA, operationId: `pm-${runId}` });
+    expect(await run(runId)).toMatchObject({ status: 'WAITING_WORKER', step: 'RENDER', round_tasks: ['draft', 'frame'], work: null, prompt_version: 'pm-5' });
+    expect(t.ai.calls[1]).toMatchObject({ maxTokens: 32_000, timeoutMs: 365_000, schema: PHOTO_FRAME_SCHEMA, operationId: `pm-${runId}` });
+    expect(t.jobs.jobs.map((job) => job.type)).toEqual(['photo-model-render']);
     const [version] = await versionsOf(runId);
     expect((version!.draft as { cylinders: { id: string }[] }).cylinders.map((c) => c.id)).toEqual(['front_leg', 'back_leg']);
-    expect(version!.frame).toMatchObject({ schemaVersion: 1, applied: true, fixed: false, removed: ['leg'], pieces: 4, feet: 4 });
+    expect(version!.frame).toMatchObject({ schemaVersion: 1, applied: true, source: 'PHOTOS', fixed: false, removed: ['leg'], pieces: 4, feet: 0, feetAt: [], refused: [] });
+    // Every bar was placed by all three photos, each within a few mm of the drawing.
+    const fitted = (version!.frame as { photos: { bars: { bar: string; photos: number[]; maxErrorMm: number }[]; toleranceMm: number } }).photos;
+    expect(fitted.toleranceMm).toBe(54);
+    expect(fitted.bars.map((bar) => [bar.bar, bar.photos])).toEqual([['front_leg', [0, 1, 2]], ['back_leg', [0, 1, 2]]]);
+    for (const bar of fitted.bars) expect(bar.maxErrorMm).toBeLessThan(5);
     const rows = version!.checks as Row[];
-    // The real check thread: the ends of the bars as built, and a frame measured from the scan.
+    // The real check thread: the ends of the bars as built; the frame layer: measured from the photos.
     expect(rows.find((row) => row.code === 'FRAME_END_LOOSE')).toMatchObject({ level: 'OK', detail: { ends: 4, count: 0 } });
-    expect(rows.find((row) => row.code === 'FRAME_UNMEASURED')).toMatchObject({ level: 'OK' });
+    expect(rows.find((row) => row.code === 'FRAME_UNMEASURED')).toMatchObject({ level: 'OK', detail: { outcome: 'MEASURED', source: 'PHOTOS' } });
+    expect(rows.find((row) => row.code === 'COUNT_DIFFERS')).toMatchObject({ level: 'OK', detail: { count: 0, counted: [] } });
     expect(hasScoreKey(version)).toBe(false);
     expect(await questionsOf(runId)).toEqual(expect.arrayContaining([expect.objectContaining({ source: 'MODEL', code: 'MODEL_BAR_PRESENT', status: 'OPEN' })]));
     expect(await rendered(version!)).toBe(true);
@@ -1846,15 +1862,14 @@ describe.skip('OC-10a part 8: the frame layer on real rows', () => {
     expect(JSON.stringify(view)).not.toContain('front_leg');
   }, 120_000);
 
-  it('second review, major 1: a U bar on each side (two bars on four feet) on real threads: no fix call, COUNT_DIFFERS OK, the frame measured', async () => {
-    const f = await tableProduct(true);
-    const u = { id: 'side_u', from: 'F1', via: [{ at: 'top.under.back-left + (60, 0, 60)', bend: null }, { at: 'top.under.front-left + (60, 0, -60)', bend: null }], to: 'F3', mirror: 'x', radius: null, straight: false, equalLegs: false, meets: null, photos: [0], why: '' };
-    const t = setup({ script: [TABLE_DRAFT, { ...TABLE_FRAME_ANSWER, bars: [u] }], builder: new ThreadedPhotoModelBuilder() });
-    const runId = await measured(t, f);
+  it('second review, major 1: a U bar on each side (two bars on four floor contacts) on real threads: no fix call, COUNT_DIFFERS OK, the frame measured', async () => {
+    const f = await tableProduct(false);
+    const t = setup({ script: [TABLE_DRAFT, TABLE_PHOTO_U_ANSWER], builder: new ThreadedPhotoModelBuilder() });
+    const runId = await traced(t, f);
     expect(await t.tick()).toEqual(['waiting-worker']);
     expect((await run(runId)).round_tasks).toEqual(['draft', 'frame']);
     const [version] = await versionsOf(runId);
-    expect(version!.frame).toMatchObject({ applied: true, missedFeet: [], floorContacts: 4 });
+    expect(version!.frame).toMatchObject({ applied: true, source: 'PHOTOS', missedFeet: [], floorContacts: 4, refused: [] });
     const rows = version!.checks as Row[];
     expect(rows.find((row) => row.code === 'COUNT_DIFFERS')).toMatchObject({ level: 'OK' });
     expect(rows.find((row) => row.code === 'FRAME_UNMEASURED')).toMatchObject({ level: 'OK' });
@@ -1862,9 +1877,9 @@ describe.skip('OC-10a part 8: the frame layer on real rows', () => {
   }, 120_000);
 
   it('a first round whose frame call is refused keeps its drafted frame, says why, and is not failed', async () => {
-    const f = await tableProduct(true);
+    const f = await tableProduct(false);
     const t = setup({ script: [TABLE_DRAFT, new AiError('AI_REFUSAL')] });
-    const runId = await measured(t, f);
+    const runId = await traced(t, f);
     expect(await t.tick()).toEqual(['waiting-worker']);
     expect(await run(runId)).toMatchObject({ step: 'RENDER', round_tasks: ['draft', 'frame'], failure_code: null });
     const [version] = await versionsOf(runId);
@@ -1873,9 +1888,9 @@ describe.skip('OC-10a part 8: the frame layer on real rows', () => {
   });
 
   it('a FRAME correction end to end: queued (no 409), PREPARE -> FRAME, the count sent back once, version 2 of layer FRAME with COUNT_DIFFERS; the vendor is asked to correct or confirm', async () => {
-    const f = await tableProduct(true);
-    const t = setup({ script: [TABLE_DRAFT, TABLE_FRAME_ANSWER, TABLE_FRAME_ANSWER, TABLE_FRAME_ANSWER] });
-    const runId = await measured(t, f);
+    const f = await tableProduct(false);
+    const t = setup({ script: [TABLE_DRAFT, TABLE_PHOTO_FRAME_ANSWER, TABLE_PHOTO_FRAME_ANSWER, TABLE_PHOTO_FRAME_ANSWER] });
+    const runId = await traced(t, f);
     expect(await t.tick()).toEqual(['waiting-worker']);
     const [first] = await versionsOf(runId);
     expect(await rendered(first!)).toBe(true);
@@ -1891,11 +1906,14 @@ describe.skip('OC-10a part 8: the frame layer on real rows', () => {
     expect((await run(runId)).round_tasks).toEqual(['frame', 'frameFix']);
     expect(callText(t, 2)).toContain('<corrections>\n1. Üç ayak var [marked: photo 1; model view front left; image "Correction 1"]\n</corrections>');
     expect(callText(t, 3)).toContain('the stated count of legs is exactly 3');
+    expect(t.ai.calls.slice(1).every((call) => call.schema === PHOTO_FRAME_SCHEMA)).toBe(true);
     const [, second] = await versionsOf(runId);
     expect(second).toMatchObject({ n: 2, origin: 'CORRECTION', layer: 'FRAME', parent_version_id: first!.id, status: 'RENDERING' });
-    expect(second!.frame).toMatchObject({ applied: true, fixed: true });
+    expect(second!.frame).toMatchObject({ applied: true, source: 'PHOTOS', fixed: true });
     const rows = second!.checks as Row[];
-    expect(rows.find((row) => row.code === 'COUNT_DIFFERS')).toMatchObject({ level: 'FAIL', detail: { count: 1, counted: [{ key: 'LEGS', source: 'SCAN', scanFeet: 4, built: 4 }, { key: 'LEGS', source: 'VENDOR', stated: 3, built: 4 }] } });
+    // Part 8b: the vendor's count only; no scan entry is ever made.
+    expect(rows.find((row) => row.code === 'COUNT_DIFFERS')).toMatchObject({ level: 'FAIL', detail: { count: 1, counted: [{ key: 'LEGS', source: 'VENDOR', stated: 3, built: 4 }] } });
+    expect((rows.find((row) => row.code === 'COUNT_DIFFERS')!.detail as { counted: unknown[] }).counted).toHaveLength(1);
     expect(rows.find((row) => row.code === 'PARTS_REMOVED')).toMatchObject({ level: 'OK' });
     expect(rows.find((row) => row.code === 'CHANGED_OUTSIDE_LAYER')).toMatchObject({ level: 'OK' });
     expect(await rendered(second!)).toBe(true);
@@ -1904,12 +1922,13 @@ describe.skip('OC-10a part 8: the frame layer on real rows', () => {
     expect(view.run!.versions[0]!.checks.find((row) => row.code === 'COUNT_DIFFERS')).toMatchObject({ level: 'FAIL', action: 'CORRECT', sources: ['STATED'] });
     expect(view.run!.versions[0]!.ranAs).toBe('FRAME');
     expect(view.run!.rounds).toEqual([expect.objectContaining({ origin: 'CORRECTION', layer: 'FRAME', state: 'DONE', versionId: second!.id })]);
+    expect(JSON.stringify(view)).not.toMatch(/scan/i);
   });
 
   it('review minor 3: a first round whose frame call meets the vendor\'s monthly ceiling ships the drafted frame flagged (BUDGET) and does not wait', async () => {
-    const f = await tableProduct(true);
+    const f = await tableProduct(false);
     const t = setup({ script: [during(() => { t.ai.ceilings.vendor = true; }, TABLE_DRAFT)] });
-    const runId = await measured(t, f);
+    const runId = await traced(t, f);
     expect(await t.tick()).toEqual(['waiting-worker']);
     expect(await run(runId)).toMatchObject({ status: 'WAITING_WORKER', step: 'RENDER', round_tasks: ['draft'], resume_at: null });
     const [version] = await versionsOf(runId);
@@ -1921,27 +1940,27 @@ describe.skip('OC-10a part 8: the frame layer on real rows', () => {
   });
 
   it('review minor 2: a frame answer kept on the row (ANSWERED) is built by the next claim without a second call', async () => {
-    const f = await tableProduct(true);
+    const f = await tableProduct(false);
     const t = setup({ script: [TABLE_DRAFT, HANG] });
-    const runId = await measured(t, f);
+    const runId = await traced(t, f);
     // The frame call hangs; meanwhile nothing more. Put the row as a claim that died right after keeping the answer leaves it.
     const pending = t.tick();
     await t.ai.hanging;
     await t.runner.onModuleDestroy();
     await pending;
     await q(`UPDATE photo_model_runs SET status = 'PENDING', step = 'FRAME', lease_until = NULL, lease_token = NULL, next_attempt_at = NULL, round_tasks = '["draft","frame"]'::jsonb,
-      work = jsonb_set(work, '{frame}', $2::jsonb) WHERE id = $1`, [runId, JSON.stringify({ stage: 'ANSWERED', task: 'frame', json: TABLE_FRAME_ANSWER, attempt: null })]);
+      work = jsonb_set(work, '{frame}', $2::jsonb) WHERE id = $1`, [runId, JSON.stringify({ stage: 'ANSWERED', task: 'frame', json: TABLE_PHOTO_FRAME_ANSWER, attempt: null })]);
     const next = setup({ script: [] });
     expect(await next.tick()).toEqual(['waiting-worker']);
     expect(next.ai.calls).toHaveLength(0);
     const [version] = await versionsOf(runId);
-    expect(version!.frame).toMatchObject({ applied: true, pieces: 4 });
+    expect(version!.frame).toMatchObject({ applied: true, source: 'PHOTOS', pieces: 4 });
   });
 
   it('a FRAME round whose frame call is refused: READY again with the code, the round counted, the base stands', async () => {
-    const f = await tableProduct(true);
-    const t = setup({ script: [TABLE_DRAFT, TABLE_FRAME_ANSWER, new AiError('AI_REFUSAL')] });
-    const runId = await measured(t, f);
+    const f = await tableProduct(false);
+    const t = setup({ script: [TABLE_DRAFT, TABLE_PHOTO_FRAME_ANSWER, new AiError('AI_REFUSAL')] });
+    const runId = await traced(t, f);
     expect(await t.tick()).toEqual(['waiting-worker']);
     const [first] = await versionsOf(runId);
     expect(await rendered(first!)).toBe(true);

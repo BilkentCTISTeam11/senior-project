@@ -217,6 +217,8 @@ export function runnerWith(parts: {
   service?: PhotoModelService; sets?: ProductPhotoSetService; evidence?: CaptureEvidenceService; pause?: PhotoModelPause;
   /** The round store (part 9): a real one in the database check; the memory store answers for it in the unit spec. */
   rounds?: PhotoModelRoundStore;
+  /** Part 8b: `PHOTO_MODEL_FRAME_FROM_PHOTOS` (absent: off, rule 32(f)'s behaviour); a function is read at every use. */
+  frameFromPhotos?: boolean | (() => boolean);
 }): { runner: PhotoModelRunner; pause: PhotoModelPause } {
   const world = parts.world;
   const pause = parts.pause ?? new PhotoModelPause();
@@ -242,7 +244,9 @@ export function runnerWith(parts: {
       return world!.frames;
     },
   } as unknown as CaptureEvidenceService);
-  const config = { isTest: true, photoModel: { enabled: true } } as unknown as AppConfigService;
+  const flag = parts.frameFromPhotos;
+  const photoModel = { enabled: true, get frameFromPhotos() { return typeof flag === 'function' ? flag() : flag === true; } };
+  const config = { isTest: true, photoModel } as unknown as AppConfigService;
   const rounds = parts.rounds ?? (parts.store as unknown as PhotoModelRoundStore);
   return { runner: new PhotoModelRunner(parts.store, service, pause, parts.ai.client, sets, evidence, parts.storage.service, parts.builder, parts.jobs, config, rounds), pause };
 }

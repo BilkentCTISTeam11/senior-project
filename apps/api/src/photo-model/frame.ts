@@ -514,7 +514,10 @@ export interface FrameAnswer {
  * and the checks see. `why` is the program's sentence for the model's frame fix, which quotes the model's own point text and
  * stays in the call; only `code` and the id are stored.
  */
-export type RefusedCode = 'JOINT_NAME' | 'POINT_UNRESOLVED' | 'BAR_CYCLE' | 'BAR_ID' | 'SAME_POINT' | 'TOO_LARGE';
+export type RefusedCode =
+  | 'JOINT_NAME' | 'POINT_UNRESOLVED' | 'BAR_CYCLE' | 'BAR_ID' | 'SAME_POINT' | 'TOO_LARGE'
+  // Part 8b (`frame-photos.ts`): a bar traced in the photos that the photos do not place.
+  | 'ONE_VIEW' | 'VIEWS_DISAGREE' | 'OUTSIDE_BOX' | 'TRACE_INVALID';
 export interface RefusedBar { id: string; why: string; code: RefusedCode; /** Second review, minor 4: how many bars one entry stands for (the bars over the limit). */ count?: number }
 
 /** OC-10a part 8 (review, minor 5): the bounds of one answer. Over them a bar is refused (never dropped silently). */

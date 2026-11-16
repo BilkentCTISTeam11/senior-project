@@ -34,10 +34,12 @@ const finite = (value: unknown): value is number => typeof value === 'number' &&
  * a budget would have made the first model wait for the frame call (`BUDGET`), the map could not be drawn (`MAP_FAILED`), the
  * step used its claims (`RETRIES_USED`).
  */
-export type FrameNotApplied = FrameLayerSkip | 'CALL_FAILED' | 'ANSWER_UNUSABLE' | 'NO_BARS' | 'DID_NOT_BUILD' | 'INPUT_TOO_LARGE' | 'PRODUCT_CAPPED' | 'BUDGET' | 'MAP_FAILED' | 'RETRIES_USED' | 'NOT_RUN';
+export type FrameNotApplied = FrameLayerSkip | 'CALL_FAILED' | 'ANSWER_UNUSABLE' | 'NO_BARS' | 'DID_NOT_BUILD' | 'INPUT_TOO_LARGE' | 'PRODUCT_CAPPED' | 'BUDGET' | 'MAP_FAILED' | 'RETRIES_USED' | 'NOT_RUN'
+  // Part 8b (`frame-photos.ts`): fewer than two frame-view photos, or a bar the answer traced in one photo only.
+  | 'ONE_VIEW';
 export const FRAME_NOT_APPLIED: readonly FrameNotApplied[] = [
   'NO_FRAME', 'BAR_TOO_THICK', 'NO_SCAN', 'LANDMARKS_BLOCKED', 'FEW_FEET', 'CALL_FAILED', 'ANSWER_UNUSABLE', 'NO_BARS', 'DID_NOT_BUILD', 'INPUT_TOO_LARGE', 'PRODUCT_CAPPED',
-  'BUDGET', 'MAP_FAILED', 'RETRIES_USED', 'NOT_RUN',
+  'BUDGET', 'MAP_FAILED', 'RETRIES_USED', 'NOT_RUN', 'ONE_VIEW',
 ];
 export const isFrameNotApplied = (value: unknown): value is FrameNotApplied => FRAME_NOT_APPLIED.includes(value as FrameNotApplied);
 
@@ -342,6 +344,13 @@ export type FrameRecord =
     polylines: FramePolyline[];
     /** Kept from the version a later round started from, its frame unchanged, its ends checked again (`inheritedFrameRecord`). */
     inherited?: true;
+    /**
+     * Part 8b: `PHOTOS` when the bars were fitted from the product photos (`frame-photos.ts`); absent on a record of part 8's
+     * scan-measured layer. With it, `feet` is 0 and `feetAt`, `missedFeet` are empty, and `photos` holds the fit
+     * (`PhotoFitRecord`: each photo's camera, each bar's photos and largest error, the tolerance).
+     */
+    source?: 'PHOTOS';
+    photos?: Record<string, unknown>;
   }
   | { schemaVersion: 1; applied: false; why: FrameNotApplied; ranAs?: 'PARTS' };
 
@@ -456,12 +465,22 @@ export function framePiecesOf(frame: unknown): number | null {
  */
 export function withFrameRows(table: CheckTable, input: { record: FrameRecord | null; framePresent: boolean; statedLegs?: number | undefined; basePieces?: number | null }): CheckTable {
   const { record } = input;
-  const missed = record?.applied === true && Array.isArray(record.missedFeet) ? record.missedFeet : [];
+  // Part 8b: bars fitted from the product photos. The check thread, given no scan, says UNMEASURED for every frame; the
+  // frame layer makes the row true here: OK when every bar the answer wrote was placed by the photos, NOT_CHECKED
+  // (BARS_REFUSED) when one of them was not. No scan count and no scan foot is ever read from such a record (rule 32(f)).
+  const photos = record?.applied === true && record.source === 'PHOTOS';
+  const missed = record?.applied === true && !photos && Array.isArray(record.missedFeet) ? record.missedFeet : [];
   const feetMissing = missed.length > 0;
   const drafted = record?.applied && record.drafted && typeof record.straightPieces === 'number' && record.straightPieces < record.drafted.pieces
     ? { before: record.drafted.pieces, after: record.straightPieces, drafted: true } : null;
   let partsRemovedSeen = false;
   const unmeasured = (row: CheckRow): CheckRow => {
+    if (record?.applied && photos) {
+      const refused = Array.isArray(record.refused) && record.refused.length > 0;
+      return refused
+        ? { ...row, level: 'NOT_CHECKED', independent: 'no', detail: { outcome: 'UNMEASURED', frameLayer: 'BARS_REFUSED' } }
+        : { ...row, level: 'OK', independent: 'yes', detail: { outcome: 'MEASURED', source: 'PHOTOS' } };
+    }
     if (record?.applied) {
       return feetMissing ? { ...row, level: 'NOT_CHECKED', independent: 'no', detail: { ...row.detail, outcome: 'UNMEASURED', frameLayer: 'FEET_UNMATCHED' } } : row;
     }
@@ -485,7 +504,7 @@ export function withFrameRows(table: CheckTable, input: { record: FrameRecord | 
   // thread always writes one; a table without it would have hidden an unmeasured frame and a run as PARTS).
   if (!table.rows.some((row) => row.code === 'FRAME_UNMEASURED')) {
     const added = unmeasured({ code: 'FRAME_UNMEASURED', layer: 'frame', level: 'OK', independent: 'yes', calibrated: true, question: false, reshoot: false, detail: {} });
-    if (added.level === 'NOT_CHECKED') rows.push(added);
+    if (added.level === 'NOT_CHECKED' || photos) rows.push(added);
   }
   if (drafted && !partsRemovedSeen) {
     rows.push({ code: 'PARTS_REMOVED', layer: 'structure', level: 'FLAG', independent: 'no', calibrated: true, question: false, reshoot: false, detail: { count: 0, parts: [], frameBars: drafted } });
@@ -493,7 +512,7 @@ export function withFrameRows(table: CheckTable, input: { record: FrameRecord | 
   if (record?.applied) {
     // A record from before the floor contacts were kept counts the bars that reach the floor, as it did.
     const contacts = Number.isInteger(record.floorContacts) ? record.floorContacts : record.legs.length;
-    const counted: CheckRow['detail'][] = [{ key: 'LEGS', source: 'SCAN', scanFeet: record.feet, built: record.feet - missed.length, missed: missed.slice(0, FRAME_LIST_MAX) }];
+    const counted: CheckRow['detail'][] = photos ? [] : [{ key: 'LEGS', source: 'SCAN', scanFeet: record.feet, built: record.feet - missed.length, missed: missed.slice(0, FRAME_LIST_MAX) }];
     const vendorDiffers = input.statedLegs !== undefined && contacts !== input.statedLegs;
     if (input.statedLegs !== undefined) counted.push({ key: 'LEGS', source: 'VENDOR', stated: input.statedLegs, built: contacts });
     const differing = (feetMissing ? 1 : 0) + (vendorDiffers ? 1 : 0);
