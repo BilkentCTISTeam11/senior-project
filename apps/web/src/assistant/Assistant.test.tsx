@@ -50,7 +50,7 @@ vi.mock('../catalog/categories.api', () => ({
 }));
 vi.mock('../geo/mapStyle', () => ({ MAP_STYLE_URL: 'test-style' }));
 vi.mock('../components/catalog/FavoriteButton', () => ({
-  FavoriteToggleButton: ({ productId }: { productId: string }) => (
+  FavoriteIconButton: ({ productId }: { productId: string }) => (
     <button data-favorite={productId}>Favorite</button>
   ),
 }));

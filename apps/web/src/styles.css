@@ -101,6 +101,43 @@
     radial-gradient(40rem 22rem at 6% 5rem, color-mix(in srgb, var(--color-copper-100) 70%, transparent) 0%, transparent 72%);
   background-size: 100% 100%;
 }
+/* Liquid-glass pill buttons of the full-page toolbar (History, New chat): translucent white, blurred and saturated backdrop,
+   hairline border, bright specular top edge, faint bottom shade and a soft diffuse shadow. Static; text stays ink-900/950. */
+.ai-glass-btn {
+  position: relative;
+  color: var(--color-ink-900);
+  background-color: rgb(255 255 255 / 0.5);
+  background-image: linear-gradient(135deg, rgb(255 255 255 / 0.35), transparent 60%);
+  -webkit-backdrop-filter: blur(18px) saturate(180%);
+  backdrop-filter: blur(18px) saturate(180%);
+  border: 1px solid rgb(255 255 255 / 0.7);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.9),
+    inset 0 -1px 0 rgb(31 27 22 / 0.06),
+    0 0 0 1px rgb(31 27 22 / 0.04),
+    0 4px 14px -4px rgb(31 27 22 / 0.14),
+    0 1px 2px rgb(31 27 22 / 0.06);
+  transition: background-color 200ms ease, box-shadow 200ms ease, transform 150ms ease;
+}
+.ai-glass-btn:hover,
+details[open] > .ai-glass-btn {
+  background-color: rgb(255 255 255 / 0.68);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 1),
+    inset 0 -1px 0 rgb(31 27 22 / 0.06),
+    0 0 0 1px rgb(31 27 22 / 0.05),
+    0 6px 18px -4px rgb(31 27 22 / 0.18),
+    0 1px 2px rgb(31 27 22 / 0.06);
+}
+.ai-glass-btn:active { transform: scale(0.97); }
+.ai-glass-btn--primary {
+  color: var(--color-ink-950);
+  background-color: color-mix(in srgb, var(--color-emerald-600) 14%, rgb(255 255 255 / 0.55));
+}
+.ai-glass-btn--primary:hover { background-color: color-mix(in srgb, var(--color-emerald-600) 20%, rgb(255 255 255 / 0.62)); }
+.ai-glass-btn--primary svg { color: var(--color-emerald-600); }
+@media (prefers-reduced-motion: reduce) { .ai-glass-btn { transition: none; } .ai-glass-btn:active { transform: none; } }
+
 /* No dot grid on the full page. */
 .ai-page-shell .ai-panel-toolbar::before,
 .ai-page-shell .ai-chat-surface::before { display: none; }

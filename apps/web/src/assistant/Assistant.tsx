@@ -23,7 +23,7 @@ import { Link } from 'react-router';
 import { z } from 'zod';
 import { useTranslation } from 'react-i18next';
 import { useAuthStore } from '../auth/auth.store';
-import { FavoriteToggleButton } from '../components/catalog/FavoriteButton';
+import { FavoriteIconButton } from '../components/catalog/FavoriteButton';
 import { DesignCards, parsePlacement, parseFit, parseBudget } from './DesignCards';
 import { CommerceCards, parseInquiry, parseModular } from './CommerceCards';
 import { ChatText } from './ChatText';
@@ -650,7 +650,7 @@ function AssistantSession({
   const focusRing =
     'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500';
   // Full-page buttons: 40 px content-sized rounded-xl on desktop, 44 px icon-only squares on phones.
-  const pageButton = 'inline-flex cursor-pointer list-none items-center justify-center gap-2 whitespace-nowrap rounded-xl text-sm font-semibold max-md:size-11 md:h-10 md:px-4';
+  const pageButton = 'inline-flex cursor-pointer list-none items-center justify-center gap-2 whitespace-nowrap rounded-full text-sm font-semibold max-md:size-11 md:h-10 md:px-4';
   const HeaderElement = panel ? 'div' : 'header';
   // Compact pill buttons of the Renoda AI panel toolbar: 44 px touch target, same radius language as the panel header.
   const panelPill =
@@ -693,11 +693,11 @@ function AssistantSession({
                 ref={historySummary}
                 className={panel
                   ? panel.fullPage
-                    ? `${pageButton} border border-white/80 bg-white/55 text-ink-900 shadow-xs backdrop-blur-md transition-colors hover:border-ink-200 hover:bg-white/90 group-open:border-ink-200 group-open:bg-white [&::-webkit-details-marker]:hidden ${focusRing}`
+                    ? `${pageButton} ai-glass-btn [&::-webkit-details-marker]:hidden ${focusRing}`
                     : `${panelPill} border-ink-200 bg-white text-ink-900 shadow-xs hover:border-ink-300 hover:bg-ink-50 group-open:border-ink-300 group-open:bg-ink-100 [&::-webkit-details-marker]:hidden ${focusRing}`
                   : `inline-flex size-10 cursor-pointer list-none items-center justify-center gap-1.5 rounded-full text-sm font-medium text-ink-700 transition-colors hover:bg-ink-100 whitespace-nowrap sm:w-auto sm:px-3 [&::-webkit-details-marker]:hidden ${focusRing}`}
               >
-                <History aria-hidden className={panel ? `size-4 ${panel.fullPage ? 'text-ink-700' : 'text-ink-500'}` : 'size-4'} />
+                <History aria-hidden className={panel ? `size-4 ${panel.fullPage ? 'text-ink-900' : 'text-ink-500'}` : 'size-4'} />
                 <span className={labelHidden}>{t('assistant.history')}</span>
                 {panel && <span aria-hidden className={panel.fullPage ? 'max-md:hidden' : undefined}>{t('editor.aiPanel.historyShort')}</span>}
               </summary>
@@ -762,7 +762,7 @@ function AssistantSession({
           <button
             className={panel
               ? panel.fullPage
-                ? `${pageButton} ai-launcher text-white hover:-translate-y-px ${focusRing}`
+                ? `${pageButton} ai-glass-btn ai-glass-btn--primary ${focusRing}`
                 : `${panelPill} border-emerald-100 bg-emerald-100 text-emerald-600 hover:border-emerald-400 ${focusRing}`
               : `inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-full border border-ink-200 text-sm font-medium text-ink-900 transition-colors hover:bg-ink-100 px-3 max-sm:w-10 max-sm:justify-center max-sm:px-0 ${focusRing}`}
             onClick={reset}
@@ -867,45 +867,47 @@ function AssistantSession({
                       {row.products.map((product) => (
                         <div
                           key={product.id}
-                          className="group relative flex w-44 shrink-0 snap-start flex-col rounded-xl has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-emerald-500 sm:w-48"
+                          className="group relative flex w-44 shrink-0 snap-start flex-col overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-ink-950/5 transition-shadow has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-emerald-500 hover:shadow-lg motion-safe:transition-[box-shadow,transform] motion-safe:hover:-translate-y-0.5 sm:w-48"
                         >
-                          <div className="aspect-[4/3] overflow-hidden rounded-xl bg-ink-100">
+                          <div className="aspect-[4/3] overflow-hidden bg-ink-100">
                             {safeImage(product.image) && (
                               <img
                                 alt=""
                                 src={product.image}
                                 loading="lazy"
-                                className="size-full object-cover motion-safe:transition-transform motion-safe:duration-300 motion-safe:group-hover:scale-[1.03]"
+                                className="size-full object-cover motion-safe:transition-transform motion-safe:duration-300 motion-safe:group-hover:scale-[1.04]"
                               />
                             )}
                           </div>
                           {authenticated && (
-                            <div className="absolute left-2 top-2 z-10">
-                              <FavoriteToggleButton productId={product.id} />
+                            <div className="absolute right-2 top-2 z-10">
+                              <FavoriteIconButton productId={product.id} prominent />
                             </div>
                           )}
-                          <div className="flex flex-1 flex-col pt-2.5">
+                          <div className="flex flex-1 flex-col p-3">
                             <Link
-                              className="line-clamp-2 text-[15px] font-semibold leading-snug text-ink-950 after:absolute after:inset-0 hover:text-emerald-600"
+                              className="line-clamp-2 min-h-[2.6rem] text-[15px] font-semibold leading-snug text-ink-950 after:absolute after:inset-0 hover:text-emerald-600"
                               to={`/p/${encodeURIComponent(product.slug)}`}
                             >
                               {product.name}
                             </Link>
-                            <p className="mt-0.5 truncate text-xs text-ink-500">{product.vendor}</p>
-                            <p
-                              className={`mt-1 text-sm tabular-nums ${product.price === null ? 'font-normal text-ink-500' : 'font-semibold text-ink-950'}`}
-                            >
-                              {product.price === null
-                                ? t('assistant.priceUnavailable')
-                                : `${product.price.toLocaleString(i18n.language)} ${product.currency}`}
-                            </p>
-                            <Link
-                              className="relative z-10 mt-1 inline-flex items-center gap-1 self-start text-xs font-medium text-emerald-600 hover:underline"
-                              to={`/p/${encodeURIComponent(product.slug)}`}
-                            >
-                              {t('assistant.viewProduct')}
-                              <ArrowUpRight aria-hidden className="size-3.5" />
-                            </Link>
+                            <p className="mt-0.5 truncate text-xs text-ink-700">{product.vendor}</p>
+                            <div className="mt-auto flex items-end justify-between gap-2 pt-3">
+                              <p
+                                className={`min-w-0 text-sm tabular-nums ${product.price === null ? 'font-normal text-ink-700' : 'text-base font-bold text-ink-950'}`}
+                              >
+                                {product.price === null
+                                  ? t('assistant.priceUnavailable')
+                                  : `${product.price.toLocaleString(i18n.language)} ${product.currency}`}
+                              </p>
+                              <Link
+                                className="relative z-10 flex size-8 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-600 transition-colors hover:bg-emerald-600 hover:text-white group-hover:bg-emerald-600 group-hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500"
+                                to={`/p/${encodeURIComponent(product.slug)}`}
+                              >
+                                <span className="sr-only">{t('assistant.viewProduct')}</span>
+                                <ArrowUpRight aria-hidden className="size-4" />
+                              </Link>
+                            </div>
                           </div>
                         </div>
                       ))}
