@@ -196,6 +196,18 @@ product's door frames, routed band, grips and real handles "much better". From t
     mode first), RQ6 (the phone keeps checking up to 25 minutes), RQ7 (the photo route is named only before a shoot).
     Finding to fix in OC-10a: the photo-model run still takes the newest root scan as its measurement (`SCAN_MEASURE`),
     which 32(f) forbids.
+34. **The refinement layer grows, 2026-11-16** (owner asked whether 10 frames and 6 renders are enough and whether
+    light and texture can be part of the layer; told plainly that they are not enough for small-part detail, that the
+    10 come from his early 8–12 decision and the 6 axis renders at 256 px were our choice). He chose all four
+    additions: (a) **camera poses and paired comparison**: each kept frame's camera pose from the capture; the model
+    rendered from exactly that pose and compared with the frame pixel by pixel, the AI interpreting the differences
+    (a half-day device spike first: does iOS give the poses); (b) **materials per part** from our list (fabric,
+    chrome, wood, plastic; extends 33b); (c) **light and highlight clean-up** of the texture by comparing the same
+    surface across frames (needs the poses); (d) **symmetry repair**: a damaged side mended from the scan's own
+    sound mirror side. Frames: stay at 12 downscaled until the spike shows whether more full-resolution frames are
+    needed for re-painting a blurry texture; the consent text changes only then. An unseen side: the vendor is asked
+    whether the product stands against a wall; if yes the back is closed flat; if not, the phone asks for one or two
+    photos of that side (the close-up slots); without them the model carries a "back not shot" label.
 16. **The flow:** add the product, take or upload its photos, the system sorts them and names what is missing, enter
     the measured size, then the model: scan with the phone (matte, organic products) or build from the photos (boxy,
     glossy, mirrored products), with the pre-check proposing which; the model goes to review.
