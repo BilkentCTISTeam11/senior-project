@@ -8601,5 +8601,77 @@
       "interiorDoors": "Light through interior doors was counted as daylight",
       "more": "and {{count}} more"
     }
+  },
+  "homeDesigns": {
+    "title": "Designs",
+    "intro": "Create a named set to design the rooms of the home together: each room's design lives in the set and you see the cost for a level or the whole home.",
+    "empty": "This home has no home designs yet.",
+    "new": "New home design",
+    "name": "Design name",
+    "namePlaceholder": "e.g. Summer",
+    "adopt": "Take the rooms' latest designs into this set",
+    "adoptHint": "If ticked, each room's newest standalone design moves into the set and stops counting separately. Otherwise the set starts empty.",
+    "create": "Create",
+    "cancel": "Cancel",
+    "limit": "A home can have at most {{max}} home designs. Delete one to add another.",
+    "open": "Open",
+    "openNamed": "Open the design {{name}}",
+    "rename": "Rename",
+    "renameNamed": "Rename the design {{name}}",
+    "save": "Save",
+    "delete": "Delete",
+    "deleteNamed": "Delete the design {{name}}",
+    "confirmTitle": "Delete \"{{name}}\"?",
+    "confirmBody": "All room designs inside the set are deleted too. This cannot be undone.",
+    "confirmDelete": "Yes, delete",
+    "rooms": "Designed in {{count}} rooms",
+    "itemsInRooms": "Designed in {{rooms}} rooms · {{items}} products",
+    "notAvailable": "Home designs are not available on this server yet.",
+    "notFound": "This home design was not found.",
+    "back": "Back to the home",
+    "stageTitle": "The home in this design",
+    "scope": {
+      "title": "Scope",
+      "hint": "The cost is calculated for the scope you choose. Choosing changes nothing.",
+      "wholeHome": "Whole home",
+      "level": "This level: {{name}}",
+      "rooms": "Chosen rooms",
+      "summary": "{{count}} rooms chosen",
+      "none": "No room is chosen.",
+      "select": "Choose {{name}}",
+      "levelGroup": "{{name}}"
+    },
+    "room": {
+      "design": "Design",
+      "designNamed": "Design {{name}}",
+      "noDesign": "No design yet",
+      "hasDesign": "Designed · {{count}} products",
+      "opening": "Opening…"
+    },
+    "cost": {
+      "title": "Cost",
+      "loading": "Calculating the cost…",
+      "empty": "No priced products in the chosen rooms yet.",
+      "noMembers": "The chosen rooms have no design in this set.",
+      "perRoom": "By room",
+      "roomItems": "{{count}} products",
+      "total": "Total",
+      "products": "Products (by vendor)",
+      "quantity": "{{count}} pcs",
+      "inRooms": "Rooms: {{rooms}}",
+      "inquiryOn": "Inquiries accepted",
+      "inquiryOff": "Vendor is not taking inquiries right now",
+      "inquiryNote": "An inquiry to a vendor is sent from each room's own design.",
+      "unpriced": "{{count}} products have no price and are not in the total.",
+      "configured": "Sized modules for a quote (no price)",
+      "runs": "Kitchen worktop and plinths for a quote (no price)",
+      "packNote": "Surface packs are rounded per room; with the same tile in two rooms the total is an upper bound.",
+      "surfaces": "Finishes",
+      "retry": "Try again"
+    },
+    "errors": {
+      "QUOTA_EXCEEDED": "Your design quota is full. Upgrade your plan or delete an old design for a new home design.",
+      "HOME_LIMIT": "A home can have at most 5 home designs. Delete one to add another."
+    }
   }
 }

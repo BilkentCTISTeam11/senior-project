@@ -21,6 +21,7 @@ import { AreaTableCard } from '../rooms/AreaTableCard';
 import { OverlapCard } from '../rooms/OverlapCard';
 import { PlanExportDialog } from '../rooms/PlanExportDialog';
 import { HomePlacementPanel, PageLeaveGuard, PlacementConfirm } from '../rooms/HomePlacementPanel';
+import { HomeDesignsCard } from '../rooms/HomeDesignsCard';
 import { HomePlanSvg } from '../rooms/HomePlanSvg';
 import { StairEditorPanel, type StairEditorCloseReason } from '../rooms/StairEditorPanel';
 import { stairCardVisible, StairsCard } from '../rooms/StairsCard';
@@ -490,6 +491,7 @@ export function HomeDetailPage() {
       {openDialog}
       {/* The ONE leave guard of the page (a router keeps one active blocker): unsaved layout and/or unsaved exterior, each with its own text. */}
       <PageLeaveGuard placementDirty={placing && placingDirty} exteriorDirty={exterior.dirty} onOpenChange={setLeaveOpen} />
+      {!placing && <HomeDesignsCard homeId={home.id} />}
       {!placing && <AreaTableCard home={home} zeroLevelId={zeroLevelId} voids={voids} />}
       {exportOpen && <PlanExportDialog home={home} zeroLevelId={zeroLevelId} onZeroLevelChange={setZeroLevelId} onClose={() => setExportOpen(false)} />}
       {pendingView && (

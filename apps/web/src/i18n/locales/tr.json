@@ -8594,5 +8594,77 @@
       "interiorDoors": "İç kapılardan gelen ışık gün ışığı sayıldı",
       "more": "ve {{count}} tane daha"
     }
+  },
+  "homeDesigns": {
+    "title": "Tasarımlar",
+    "intro": "Evin odalarını birlikte tasarlamak için adlı bir set oluştur: her odanın tasarımı sette durur, kat ya da bütün ev için toplam maliyeti görürsün.",
+    "empty": "Bu evde henüz ev tasarımı yok.",
+    "new": "Yeni ev tasarımı",
+    "name": "Tasarım adı",
+    "namePlaceholder": "Örn. Yaz",
+    "adopt": "Odaların son tasarımlarını bu sete al",
+    "adoptHint": "Seçersen her odanın en yeni ayrı tasarımı sete taşınır ve ayrı hak saymaz. Seçmezsen set boş başlar.",
+    "create": "Oluştur",
+    "cancel": "Vazgeç",
+    "limit": "Bir evde en fazla {{max}} ev tasarımı olabilir. Yenisi için birini sil.",
+    "open": "Aç",
+    "openNamed": "{{name}} tasarımını aç",
+    "rename": "Adını değiştir",
+    "renameNamed": "{{name}} tasarımının adını değiştir",
+    "save": "Kaydet",
+    "delete": "Sil",
+    "deleteNamed": "{{name}} tasarımını sil",
+    "confirmTitle": "“{{name}}” silinsin mi?",
+    "confirmBody": "Setin içindeki bütün oda tasarımları da silinir. Bu geri alınamaz.",
+    "confirmDelete": "Evet, sil",
+    "rooms": "{{count}} odada tasarım",
+    "itemsInRooms": "{{rooms}} odada tasarım · {{items}} ürün",
+    "notAvailable": "Ev tasarımları bu sunucuda henüz açık değil.",
+    "notFound": "Bu ev tasarımı bulunamadı.",
+    "back": "Eve dön",
+    "stageTitle": "Evin bu tasarımdaki hali",
+    "scope": {
+      "title": "Kapsam",
+      "hint": "Maliyet seçtiğin kapsam için hesaplanır. Seçmek hiçbir şeyi değiştirmez.",
+      "wholeHome": "Bütün ev",
+      "level": "Bu kat: {{name}}",
+      "rooms": "Seçili odalar",
+      "summary": "{{count}} oda seçili",
+      "none": "Hiç oda seçili değil.",
+      "select": "{{name}} odasını seç",
+      "levelGroup": "{{name}}"
+    },
+    "room": {
+      "design": "Tasarla",
+      "designNamed": "{{name}} odasını tasarla",
+      "noDesign": "Henüz tasarım yok",
+      "hasDesign": "Tasarım var · {{count}} ürün",
+      "opening": "Açılıyor…"
+    },
+    "cost": {
+      "title": "Maliyet",
+      "loading": "Maliyet hesaplanıyor…",
+      "empty": "Seçili odalarda henüz fiyatlı ürün yok.",
+      "noMembers": "Seçili odaların bu sette tasarımı yok.",
+      "perRoom": "Odalara göre",
+      "roomItems": "{{count}} ürün",
+      "total": "Toplam",
+      "products": "Ürünler (satıcıya göre)",
+      "quantity": "{{count}} adet",
+      "inRooms": "Odalar: {{rooms}}",
+      "inquiryOn": "Talep gönderilebilir",
+      "inquiryOff": "Satıcı şu an talep almıyor",
+      "inquiryNote": "Satıcıya talep her odanın kendi tasarımından gönderilir.",
+      "unpriced": "{{count}} ürünün fiyatı yok, toplama katılmadı.",
+      "configured": "Teklif için ölçülü modüller (fiyatsız)",
+      "runs": "Teklif için mutfak tezgahı ve kaideler (fiyatsız)",
+      "packNote": "Yüzey paketleri oda başına yuvarlanır; iki odada aynı karo varsa toplam üst sınırdır.",
+      "surfaces": "Kaplamalar",
+      "retry": "Tekrar dene"
+    },
+    "errors": {
+      "QUOTA_EXCEEDED": "Tasarım hakkın dolmuş. Yeni bir ev tasarımı için planını yükselt ya da eski bir tasarımı sil.",
+      "HOME_LIMIT": "Bir evde en fazla 5 ev tasarımı olabilir. Yenisi için birini sil."
+    }
   }
 }
