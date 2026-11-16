@@ -276,3 +276,6 @@ residential AP is poor. This changes `DETECTOR-STAIRS-PLAN.md:24`, so it is the 
   balustrade 75, handrail 34; violations 0.
 - 2026-11-16 smoke fit started: `yolox-final-2026-11-era8-pilot-smoke-1ep` (pilot profile with epochs=1, warmup 1, no_aug 0,
   eval_interval 1, init yolox_s_coco; the CLI has no 1-epoch profile, so `train.fit(settings=...)` was called directly).
+- 2026-11-16 smoke fit finished: 1 epoch, 683 steps, 196 s per epoch (16,375 sampled images), 449 s total with the full val
+  evaluation; loss 6.19, no error. Projection for the full profile (150 epochs): about 8-9 h, not 5 h.
+  Still open before `fit`: Commons labelling, freeze (2d), path proof on this smoke run.
