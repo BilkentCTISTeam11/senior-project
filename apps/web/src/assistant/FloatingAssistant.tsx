@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useLocation } from 'react-router';
 import { useTranslation } from 'react-i18next';
-import { MessageCircle, X, ArrowUpRight } from 'lucide-react';
+import { Sparkles, X, ArrowUpRight } from 'lucide-react';
 
 const Assistant = lazy(async () => ({ default: (await import('./Assistant')).Assistant }));
 export function FloatingAssistant() {
@@ -36,9 +36,11 @@ function Launcher() {
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => setOpen(true)}
-        className="fixed bottom-24 right-4 z-30 inline-flex h-12 items-center gap-2 rounded-full bg-emerald-500 px-5 font-semibold text-white shadow-lg shadow-ink-950/15 transition-colors hover:bg-emerald-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500 max-sm:size-12 max-sm:justify-center max-sm:px-0 md:bottom-6 md:right-6"
+        className="ai-launcher fixed cursor-pointer bottom-24 right-4 z-30 inline-flex h-12 items-center gap-2.5 rounded-full pl-1.5 pr-5 font-semibold text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 max-sm:size-12 max-sm:justify-center max-sm:px-0 md:bottom-6 md:right-6"
       >
-        <MessageCircle aria-hidden className="size-5" />
+        <span aria-hidden className="flex size-9 items-center justify-center rounded-full bg-white/20 ring-1 ring-white/30 max-sm:size-auto max-sm:bg-transparent max-sm:ring-0">
+          <Sparkles className="size-[18px] max-sm:size-5" />
+        </span>
         <span className="max-sm:sr-only">{t('assistant.title')}</span>
       </button>
       {open && (
