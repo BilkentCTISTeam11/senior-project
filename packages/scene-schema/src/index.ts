@@ -1271,4 +1271,5 @@ export * from './designZones';
 export * from './paramSpec';
 export * from './configTemplates';
 export * from './homeExterior';
+export * from './buildingExterior';
 export * from './detectionSummary';

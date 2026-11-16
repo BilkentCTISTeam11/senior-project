@@ -1,6 +1,8 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { BuildingKind, BuildingLevelKind, UnitKind } from '../../generated/prisma/client';
+import type { BuildingExterior } from '@keyif/scene-schema';
 import type {
+  BuildingBaseView,
   BuildingDetailUnitView,
   BuildingLevelView,
   BuildingSummaryView,
@@ -10,9 +12,10 @@ import type {
   UnitMappingView,
 } from '../buildings.service';
 import type { MassingUnitLevelView, MassingUnitView, MassingView } from '../buildings.massing';
+import { buildingExteriorResponseApi } from '../buildings.exterior';
 import type { Schedule, ScheduleLevelTotal, ScheduleRow } from '../buildings.schedule';
 
-export class BuildingResponse implements BuildingView {
+export class BuildingBaseResponse implements BuildingBaseView {
   @ApiProperty() id!: string;
   @ApiProperty() name!: string;
   @ApiProperty({ type: String, nullable: true }) blockName!: string | null;
@@ -22,7 +25,16 @@ export class BuildingResponse implements BuildingView {
   @ApiProperty({ format: 'date-time', description: 'Send back as baseUpdatedAt of PATCH' }) updatedAt!: string;
 }
 
-export class BuildingSummaryResponse extends BuildingResponse implements BuildingSummaryView {
+export class BuildingResponse extends BuildingBaseResponse implements BuildingView {
+  @ApiProperty(
+    buildingExteriorResponseApi(
+      'P3-8e: the exterior settings of the building (roof, wall thickness, ground, plot, entrance point, door answers), as stored after `BuildingExteriorSchema` of @keyif/scene-schema (defaults filled in); null = not set, show the derived defaults (also when the stored value is not readable by this API version). Detail and PATCH only, never in the list.',
+    ),
+  )
+  exterior!: BuildingExterior | null;
+}
+
+export class BuildingSummaryResponse extends BuildingBaseResponse implements BuildingSummaryView {
   @ApiProperty() levelCount!: number;
   @ApiProperty({ description: 'Units whose home is live' }) unitCount!: number;
 }
@@ -197,4 +209,56 @@ export class MassingResponse implements MassingView {
 
 export class UnitPlacementsResponse {
   @ApiProperty({ type: [BuildingUnitResponse], description: 'The written units in the order of the request, with their new updatedAt (the next baseUpdatedAt)' }) units!: BuildingUnitResponse[];
+}
+
+
+export class FacadeOpeningResponse {
+  @ApiProperty({ description: 'The document opening id (equal to the room_openings id); door answers are keyed by it' }) id!: string;
+  @ApiProperty({ description: 'Index of the room wall the opening sits in' }) wallIndex!: number;
+  @ApiProperty({ enum: ['WINDOW', 'DOOR', 'OPENING'] }) type!: 'WINDOW' | 'DOOR' | 'OPENING';
+  @ApiProperty({ type: String, nullable: true, required: false, description: 'The finer opening kind, when set' }) kind?: string | null;
+  @ApiProperty({ description: 'Metres' }) width!: number;
+  @ApiProperty({ description: 'Metres' }) height!: number;
+  @ApiProperty({ description: 'Sill height above the room floor, metres' }) sillHeight!: number;
+  @ApiProperty({ description: 'Distance from the wall start along the wall, metres' }) offset!: number;
+}
+
+export class FacadeRoomResponse {
+  @ApiProperty({ description: 'The space id (unique across the building)' }) id!: string;
+  @ApiProperty({ description: 'The home level id' }) homeLevelId!: string;
+  @ApiProperty({ description: 'The space kind (ROOM, STAIR_HALL, OUTDOOR, ...)' }) kind!: string;
+  @ApiProperty({ type: String, nullable: true, enum: ['OUTDOOR'], description: 'Only ever OUTDOOR or null; no other room function leaves the server' }) roomType!: string | null;
+  @ApiProperty({ description: 'Room frame -> home frame, metres' }) x!: number;
+  @ApiProperty() z!: number;
+  @ApiProperty({ description: 'Radians about +Y' }) rotationY!: number;
+  @ApiProperty({ description: 'The room’s own floor offset in its home level, metres' }) elevation!: number;
+  @ApiProperty() ceilingHeight!: number;
+  @ApiProperty({ type: 'array', items: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 }, description: 'Room frame, metres (millimetre precision)' }) floorPolygon!: [number, number][];
+  @ApiProperty({ type: [FacadeOpeningResponse], description: 'WINDOW, DOOR and OPENING only' }) openings!: FacadeOpeningResponse[];
+}
+
+export class FacadeHomeLevelResponse {
+  @ApiProperty() id!: string;
+  @ApiProperty({ description: 'Home frame, without `by`' }) elevation!: number;
+  @ApiProperty({ type: String, nullable: true, description: 'The building level this home level is mapped to; null = unmapped' }) buildingLevelId!: string | null;
+}
+
+export class FacadeUnitResponse {
+  @ApiProperty({ format: 'uuid' }) homeId!: string;
+  @ApiProperty({ enum: UnitKind, enumName: 'UnitKind' }) kind!: string;
+  @ApiProperty({ type: UnitPlacementResponse, nullable: true }) placement!: UnitPlacementResponse | null;
+  @ApiProperty({ description: 'Building elevation of home-frame y = 0' }) by!: number;
+  @ApiProperty({ type: [FacadeHomeLevelResponse] }) homeLevels!: FacadeHomeLevelResponse[];
+  @ApiProperty({ type: [FacadeRoomResponse] }) rooms!: FacadeRoomResponse[];
+  @ApiPropertyOptional({
+    type: 'object',
+    additionalProperties: { type: 'string', enum: ['BALCONY', 'UNSCANNED_ROOM', 'EXTERIOR_DOOR'] },
+    description: 'The unit’s own `homes.exterior.doors` (opening id to answer): the fallback for an opening the building has not answered',
+  })
+  homeDoorAnswers?: Record<string, 'BALCONY' | 'UNSCANNED_ROOM' | 'EXTERIOR_DOOR'>;
+}
+
+export class FacadeResponse {
+  @ApiProperty({ type: [MassingLevelResponse], description: 'The building levels with their kinds' }) levels!: MassingLevelResponse[];
+  @ApiProperty({ type: [FacadeUnitResponse], description: 'The placed units of live homes; geometry only (no names, no document, no items, no photos)' }) units!: FacadeUnitResponse[];
 }

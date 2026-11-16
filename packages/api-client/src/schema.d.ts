@@ -2610,8 +2610,28 @@ export interface paths {
         delete: operations["BuildingsController_remove_v1"];
         options?: never;
         head?: never;
-        /** Rename, set block, kind or north angle; stale baseUpdatedAt → 409 BUILDING_CHANGED; an empty change is 400 */
+        /** Rename, set block, kind, north angle or the exterior settings; stale baseUpdatedAt → 409 BUILDING_CHANGED; an empty change is 400 */
         patch: operations["BuildingsController_update_v1"];
+        trace?: never;
+    };
+    "/api/v1/buildings/{id}/facade": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The facade body of the building: every placed unit’s rooms and openings (geometry only), the building levels with their kinds, with an ETag
+         * @description P3-8e: input of the building exterior (the engine’s `buildBuildingEnvelope`). Per placed unit of a live home: `placement`, `by`, `homeLevels` (home elevation and the building level), the placed rooms (pose, ceiling height, floor polygon in millimetres, `roomType` only OUTDOOR or null) with the opening slice of WINDOW / DOOR / OPENING (id, wallIndex, type, kind, width, height, sillHeight, offset), and `homeDoorAnswers`. Read from plain columns and the opening slice of the room document; never a document, a name, an item, a photo or a deed field. Owner only. The ETag covers every building level (with its kind), each placed unit’s home and unit row versions and its mapping, NOT the building’s `exterior`; `If-None-Match` answers 304.
+         */
+        get: operations["BuildingsController_facade_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/buildings/{id}/footprints": {
@@ -6010,6 +6030,90 @@ export interface components {
             blockName: string | null;
             /** Format: date-time */
             createdAt: string;
+            /** @description P3-8e: the exterior settings of the building (roof, wall thickness, ground, plot, entrance point, door answers), as stored after `BuildingExteriorSchema` of @keyif/scene-schema (defaults filled in); null = not set, show the derived defaults (also when the stored value is not readable by this API version). Detail and PATCH only, never in the list. */
+            exterior: {
+                doors?: {
+                    [key: string]: "BALCONY" | "UNSCANNED_ROOM" | "EXTERIOR_DOOR";
+                };
+                /**
+                 * @default ASK
+                 * @enum {string}
+                 */
+                doorsDefault: "BALCONY" | "ASK";
+                entrance?: {
+                    x: number;
+                    z: number;
+                } | null;
+                facade?: {
+                    byLevel?: {
+                        [key: string]: {
+                            colorHex?: string;
+                            key: string;
+                            /** Format: uuid */
+                            productId?: string;
+                            /** Format: uuid */
+                            variantId?: string;
+                        };
+                    };
+                    frames?: string;
+                    plinth?: {
+                        colorHex?: string;
+                        key: string;
+                        /** Format: uuid */
+                        productId?: string;
+                        /** Format: uuid */
+                        variantId?: string;
+                    };
+                    roofing?: {
+                        colorHex?: string;
+                        key: string;
+                        /** Format: uuid */
+                        productId?: string;
+                        /** Format: uuid */
+                        variantId?: string;
+                    };
+                    wall?: {
+                        colorHex?: string;
+                        key: string;
+                        /** Format: uuid */
+                        productId?: string;
+                        /** Format: uuid */
+                        variantId?: string;
+                    };
+                };
+                ground?: {
+                    floorAboveGround?: number;
+                };
+                plot?: {
+                    depth?: number;
+                    seed: number;
+                    /** @enum {string} */
+                    style: "SUBURB" | "VILLAGE" | "CITY" | "NONE";
+                    width?: number;
+                };
+                roof?: {
+                    accessible?: boolean;
+                    fall?: number;
+                    overhang?: number;
+                    parapet?: number;
+                    pitchDeg?: number;
+                    /** @enum {string} */
+                    ridge?: "LONG" | "SHORT";
+                    /**
+                     * @default WINGS
+                     * @enum {string}
+                     */
+                    scope: "TOP" | "ALL" | "WINGS";
+                    /**
+                     * @default HIP
+                     * @enum {string}
+                     */
+                    type: "FLAT" | "GABLE" | "HIP" | "SHED";
+                };
+                /** @constant */
+                v: 1;
+                wallThickness?: number;
+            } | null;
             id: string;
             kind: components["schemas"]["BuildingKind"];
             name: string;
@@ -7933,6 +8037,76 @@ export interface components {
             frames: number;
             /** Format: uuid */
             id: string;
+        };
+        FacadeHomeLevelResponse: {
+            /** @description The building level this home level is mapped to; null = unmapped */
+            buildingLevelId: string | null;
+            /** @description Home frame, without `by` */
+            elevation: number;
+            id: string;
+        };
+        FacadeOpeningResponse: {
+            /** @description Metres */
+            height: number;
+            /** @description The document opening id (equal to the room_openings id); door answers are keyed by it */
+            id: string;
+            /** @description The finer opening kind, when set */
+            kind?: string | null;
+            /** @description Distance from the wall start along the wall, metres */
+            offset: number;
+            /** @description Sill height above the room floor, metres */
+            sillHeight: number;
+            /** @enum {string} */
+            type: "WINDOW" | "DOOR" | "OPENING";
+            /** @description Index of the room wall the opening sits in */
+            wallIndex: number;
+            /** @description Metres */
+            width: number;
+        };
+        FacadeResponse: {
+            /** @description The building levels with their kinds */
+            levels: components["schemas"]["MassingLevelResponse"][];
+            /** @description The placed units of live homes; geometry only (no names, no document, no items, no photos) */
+            units: components["schemas"]["FacadeUnitResponse"][];
+        };
+        FacadeRoomResponse: {
+            ceilingHeight: number;
+            /** @description The room’s own floor offset in its home level, metres */
+            elevation: number;
+            /** @description Room frame, metres (millimetre precision) */
+            floorPolygon: number[][];
+            /** @description The home level id */
+            homeLevelId: string;
+            /** @description The space id (unique across the building) */
+            id: string;
+            /** @description The space kind (ROOM, STAIR_HALL, OUTDOOR, ...) */
+            kind: string;
+            /** @description WINDOW, DOOR and OPENING only */
+            openings: components["schemas"]["FacadeOpeningResponse"][];
+            /**
+             * @description Only ever OUTDOOR or null; no other room function leaves the server
+             * @enum {string|null}
+             */
+            roomType: "OUTDOOR" | null;
+            /** @description Radians about +Y */
+            rotationY: number;
+            /** @description Room frame -> home frame, metres */
+            x: number;
+            z: number;
+        };
+        FacadeUnitResponse: {
+            /** @description Building elevation of home-frame y = 0 */
+            by: number;
+            /** @description The unit’s own `homes.exterior.doors` (opening id to answer): the fallback for an opening the building has not answered */
+            homeDoorAnswers?: {
+                [key: string]: "BALCONY" | "UNSCANNED_ROOM" | "EXTERIOR_DOOR";
+            };
+            /** Format: uuid */
+            homeId: string;
+            homeLevels: components["schemas"]["FacadeHomeLevelResponse"][];
+            kind: components["schemas"]["UnitKind"];
+            placement: components["schemas"]["UnitPlacementResponse"] | null;
+            rooms: components["schemas"]["FacadeRoomResponse"][];
         };
         /** @enum {string} */
         FamilyAxis: "COLOUR" | "SIZE" | "COLOUR_SIZE" | "OTHER" | "MATERIAL" | "COLOUR_MATERIAL" | "MATERIAL_SIZE" | "COLOUR_MATERIAL_SIZE";
@@ -10654,6 +10828,90 @@ export interface components {
             baseUpdatedAt: string;
             /** @description null clears it; absent leaves it unchanged */
             blockName?: string | null;
+            /** @description P3-8e: the exterior settings of the building (roof, wall thickness, ground, plot, entrance point, per-door answers by opening id, bulk door answer). An object REPLACES the stored one (never merged) and must be valid for `BuildingExteriorSchema` of @keyif/scene-schema, strict (an unknown key such as an address is refused) and at most 8192 bytes serialised, else 400 EXTERIOR_INVALID with `details: { path, reason }` of the first issue; `null` clears it (derived defaults); absent leaves it unchanged. Only the building row changes: the massing and facade ETags do not move. */
+            exterior?: {
+                doors?: {
+                    [key: string]: "BALCONY" | "UNSCANNED_ROOM" | "EXTERIOR_DOOR";
+                };
+                /**
+                 * @default ASK
+                 * @enum {string}
+                 */
+                doorsDefault: "BALCONY" | "ASK";
+                entrance?: {
+                    x: number;
+                    z: number;
+                } | null;
+                facade?: {
+                    byLevel?: {
+                        [key: string]: {
+                            colorHex?: string;
+                            key: string;
+                            /** Format: uuid */
+                            productId?: string;
+                            /** Format: uuid */
+                            variantId?: string;
+                        };
+                    };
+                    frames?: string;
+                    plinth?: {
+                        colorHex?: string;
+                        key: string;
+                        /** Format: uuid */
+                        productId?: string;
+                        /** Format: uuid */
+                        variantId?: string;
+                    };
+                    roofing?: {
+                        colorHex?: string;
+                        key: string;
+                        /** Format: uuid */
+                        productId?: string;
+                        /** Format: uuid */
+                        variantId?: string;
+                    };
+                    wall?: {
+                        colorHex?: string;
+                        key: string;
+                        /** Format: uuid */
+                        productId?: string;
+                        /** Format: uuid */
+                        variantId?: string;
+                    };
+                };
+                ground?: {
+                    floorAboveGround?: number;
+                };
+                plot?: {
+                    depth?: number;
+                    seed: number;
+                    /** @enum {string} */
+                    style: "SUBURB" | "VILLAGE" | "CITY" | "NONE";
+                    width?: number;
+                };
+                roof?: {
+                    accessible?: boolean;
+                    fall?: number;
+                    overhang?: number;
+                    parapet?: number;
+                    pitchDeg?: number;
+                    /** @enum {string} */
+                    ridge?: "LONG" | "SHORT";
+                    /**
+                     * @default WINGS
+                     * @enum {string}
+                     */
+                    scope: "TOP" | "ALL" | "WINGS";
+                    /**
+                     * @default HIP
+                     * @enum {string}
+                     */
+                    type: "FLAT" | "GABLE" | "HIP" | "SHED";
+                };
+                /** @constant */
+                v: 1;
+                wallThickness?: number;
+            } | null;
             kind?: components["schemas"]["BuildingKind"];
             name?: string;
             /** @description Radians; null clears it; absent leaves it unchanged */
@@ -15587,6 +15845,42 @@ export interface operations {
             };
             /** @description BUILDING_CHANGED */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    BuildingsController_facade_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FacadeResponse"];
+                };
+            };
+            /** @description Not modified (If-None-Match matches the ETag) */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
