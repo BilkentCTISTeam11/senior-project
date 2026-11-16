@@ -17,6 +17,7 @@ import {
   FIELD_TYPES,
   type FieldInput,
   type FieldType,
+  CATEGORY_ROOM_TYPES,
   useAdminCategories,
   useAdminCategory,
   useCreateCategory,
@@ -32,7 +33,6 @@ import { cn } from '../../lib/cn';
 import { AdminWrite } from '../../admin/components/AdminWrite';
 
 const MAX_DEPTH = 2;
-const ROOM_TYPES: RoomType[] = ['LIVING', 'DINING', 'KITCHEN', 'BEDROOM', 'KIDS', 'BATHROOM', 'WC', 'HALLWAY', 'STUDY', 'LAUNDRY', 'OUTDOOR', 'OFFICE', 'RETAIL', 'HOSPITALITY', 'GYM', 'CLINIC', 'SCHOOL', 'WAREHOUSE'];
 
 function RoomTypeChips({ value, onChange }: { value: RoomType[]; onChange: (value: RoomType[]) => void }) {
   const { t } = useTranslation();
@@ -40,7 +40,7 @@ function RoomTypeChips({ value, onChange }: { value: RoomType[]; onChange: (valu
     <fieldset>
       <legend className="mb-2 text-xs font-semibold text-ink-700">{t('admin.categories.roomTypes')}</legend>
       <div className="flex flex-wrap gap-1.5">
-        {ROOM_TYPES.map((roomType) => (
+        {CATEGORY_ROOM_TYPES.map((roomType) => (
           <button key={roomType} type="button" aria-pressed={value.includes(roomType)} onClick={() => onChange(value.includes(roomType) ? value.filter((item) => item !== roomType) : [...value, roomType])} className={cn('rounded-full border px-2.5 py-1 text-xs', value.includes(roomType) ? 'border-copper-600 bg-copper-50 text-copper-700' : 'border-ink-200 text-ink-700')}>
             {t(`roomType.${roomType}`)}
           </button>

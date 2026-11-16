@@ -90,8 +90,6 @@ test.describe('building exterior (?exterior=1)', () => {
     await expect(view).toHaveAttribute('data-marking', '1');
     // The card sits below the canvas and the mark button click scrolled it into view: bring the canvas back so the click lands on it.
     await view.scrollIntoViewIfNeeded();
-    // Settle: a click straight after the scroll/marking change missed intermittently (about 1 in 6 without this pause, 0 in 10 with it); cause not pinned down.
-    await page.waitForTimeout(1500);
     const box = (await view.boundingBox())!;
     await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
     await expect(view).toHaveAttribute('data-entrance', '1');

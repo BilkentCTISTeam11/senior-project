@@ -7149,7 +7149,10 @@
     "GYM": "Gym",
     "CLINIC": "Clinic/Care",
     "SCHOOL": "School",
-    "WAREHOUSE": "Warehouse"
+    "WAREHOUSE": "Warehouse",
+    "ENTRANCE": "Entrance",
+    "TERRACE": "Terrace",
+    "GARDEN": "Garden"
   },
   "reviews": {
     "title": {

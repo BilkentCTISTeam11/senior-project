@@ -7142,7 +7142,10 @@
     "GYM": "Spor salonu",
     "CLINIC": "Klinik/Bakım",
     "SCHOOL": "Okul",
-    "WAREHOUSE": "Depo"
+    "WAREHOUSE": "Depo",
+    "ENTRANCE": "Giriş",
+    "TERRACE": "Teras",
+    "GARDEN": "Bahçe"
   },
   "reviews": {
     "title": {

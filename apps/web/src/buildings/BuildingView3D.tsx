@@ -92,6 +92,16 @@ interface SceneProps {
   /** P3-8e: the building skin to draw (only while it is on and every level is shown), its surroundings, and the entrance marking. */
   skin: BuildingSkin | null;
   surroundings: SurroundingsView | null;
+  /**
+   * The entrance marking, read at click time. R3F renders the canvas tree in its own root, a beat after the page committed, so a prop would still
+   * hold the previous render for a click right after "Girişi işaretle" (that click was a unit pick, not the mark). The page writes this ref in its layout phase.
+   */
+  mark: MutableRefObject<MarkState>;
+  /** A click on the empty ground (clears the selection, like a pointer miss). */
+  onClear: () => void;
+}
+
+interface MarkState {
   marking: boolean;
   onMark: ((point: { x: number; z: number }) => void) | undefined;
 }
@@ -113,7 +123,7 @@ function BuildingSurroundings({ view }: { view: SurroundingsView }) {
 }
 
 /** Everything inside the Canvas. */
-function Scene({ geos, massing, shown, selectedId, onPick, anchors, layer, initial, bounds, north, ground, reduced, perf, apiRef, skin, surroundings, marking, onMark }: SceneProps) {
+function Scene({ geos, massing, shown, selectedId, onPick, anchors, layer, initial, bounds, north, ground, reduced, perf, apiRef, skin, surroundings, mark, onClear }: SceneProps) {
   const camera = useThree((s) => s.camera);
   const invalidate = useThree((s) => s.invalidate);
   const size = useThree((s) => s.size);
@@ -260,7 +270,11 @@ function Scene({ geos, massing, shown, selectedId, onPick, anchors, layer, initi
         position={[ground.cx, ground.y, ground.cz]}
         rotation={[-Math.PI / 2, 0, 0]}
         material={ownGround ? mats.ground : mats.proxy}
-        onClick={marking && onMark ? (e: ThreeEvent<MouseEvent>) => { if (e.delta > TAP_SLOP) return; e.stopPropagation(); onMark({ x: e.point.x, z: e.point.z }); } : undefined}
+        onClick={(e: ThreeEvent<MouseEvent>) => {
+          if (e.delta > TAP_SLOP) return;
+          const { marking, onMark } = mark.current;
+          if (marking && onMark) { e.stopPropagation(); onMark({ x: e.point.x, z: e.point.z }); } else onClear();
+        }}
       >
         <planeGeometry args={[ground.size, ground.size]} />
       </mesh>
@@ -277,6 +291,7 @@ function Scene({ geos, massing, shown, selectedId, onPick, anchors, layer, initi
                 onClick={(e: ThreeEvent<MouseEvent>) => {
                   if (e.delta > TAP_SLOP) return;
                   e.stopPropagation();
+                  const { marking, onMark } = mark.current;
                   if (marking && onMark) { onMark({ x: e.point.x, z: e.point.z }); return; }
                   const homeId = unitAtFace(g.ranges, e.faceIndex ?? -1);
                   if (homeId) onPick(homeId);
@@ -406,6 +421,10 @@ function MassScene({ body, massing, levels, northAngle, exterior }: { body: Mass
     setSelectedId(homeId);
   }, [massing, filter]);
   const clear = useCallback(() => setSelectedId(null), []);
+  const markRef = useRef<MarkState>({ marking: false, onMark: undefined });
+  const marking = outside && !!exterior?.marking;
+  const onMark = exterior?.onMark;
+  useLayoutEffect(() => { markRef.current = { marking, onMark }; }, [marking, onMark]);
   useEffect(() => {
     if (!selectedId) return;
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setSelectedId(null); };
@@ -448,7 +467,7 @@ function MassScene({ body, massing, levels, northAngle, exterior }: { body: Mass
               onPointerMissed={clear}
             >
               <Scene geos={geos} massing={massing} shown={shown} selectedId={selectedId} onPick={pick} anchors={anchors} layer={layer} initial={initial} bounds={bounds} north={north} ground={ground} reduced={reduced} perf={perf} apiRef={apiRef}
-                skin={outside ? skinState.skin : null} surroundings={outside ? surroundings : null} marking={outside && !!exterior?.marking} onMark={exterior?.onMark} />
+                skin={outside ? skinState.skin : null} surroundings={outside ? surroundings : null} mark={markRef} onClear={clear} />
             </Canvas>
           </WebglBoundary>
         </div>
