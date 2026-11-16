@@ -2,6 +2,11 @@ import { isProcessingAsset, isScanId, type ScanAsset } from './model';
 
 export const assetPollInterval = 3_000;
 export const assetPollLimit = 10 * 60_000;
+/**
+ * OC-11 slice 2b (OC-00 rule 33, RQ6 default): while the server says the shown model is being refined, the status screen
+ * keeps checking up to 25 minutes from its start (the run's 20-minute deadline plus 5). Any other scan: `assetPollLimit`.
+ */
+export const assetPollLimitRefining = 25 * 60_000;
 
 /** The codes of the worker's structured reason, or null for anything else (an admin's free text, an older plain text). */
 function reasonCodes(reason: string | null | undefined): unknown[] | null {
@@ -82,6 +87,13 @@ export function pollScanAsset(options: {
   onError(error: unknown): void;
   onTimeout(): void;
   remainingMs?: number;
+  /** The longest this poller may run (default `assetPollLimit`; `assetPollLimitRefining` once a refine run was seen, 2b). */
+  limitMs?: number;
+  /**
+   * OC-11 2b: after each answer, a later deadline (a `Date.now()` time) to move this poller's deadline to, or null. Only a
+   * later time moves it; the caller keeps it within its own limit.
+   */
+  extendTo?(asset: ScanAsset): number | null;
   /** Keep polling an asset that is no longer processing (06c-4: its tips are still pending), within the same deadline. */
   keepPolling?(asset: ScanAsset): boolean;
 }): () => void {
@@ -94,9 +106,12 @@ export function pollScanAsset(options: {
     stopped = true;
     clearTimeout(next); clearTimeout(timers.deadline); request?.abort();
   };
-  const remaining = Math.min(assetPollLimit, options.remainingMs ?? assetPollLimit);
+  const limit = options.limitMs ?? assetPollLimit;
+  const remaining = Math.min(limit, options.remainingMs ?? limit);
   if (remaining <= 0) { options.onTimeout(); return stop; }
-  timers.deadline = setTimeout(() => { stop(); options.onTimeout(); }, remaining);
+  const expire = () => { stop(); options.onTimeout(); };
+  let deadlineAt = Date.now() + remaining;
+  timers.deadline = setTimeout(expire, remaining);
   const tick = async () => {
     if (stopped) return;
     request = new AbortController();
@@ -105,6 +120,12 @@ export function pollScanAsset(options: {
       if (stopped) return;
       failures = 0;
       options.onAsset(asset);
+      const later = stopped ? null : options.extendTo?.(asset) ?? null;
+      if (later !== null && later > deadlineAt) {
+        deadlineAt = later;
+        clearTimeout(timers.deadline);
+        timers.deadline = setTimeout(expire, later - Date.now());
+      }
       if (!stopped && (isProcessingAsset(asset.status) || options.keepPolling?.(asset))) next = setTimeout(() => { void tick(); }, assetPollInterval);
       else stop();
     } catch (error) {

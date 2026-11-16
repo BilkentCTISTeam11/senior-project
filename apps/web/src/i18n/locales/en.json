@@ -6602,6 +6602,12 @@
       "reshoot": "Shoot again",
       "earlier": "Earlier shoot (not sent to our team)"
     },
+    "refine": {
+      "running": "Your model is being compared with the scan photos and corrected. This can take up to 20 minutes.",
+      "done": "Your scan was compared with the photos, and the faults that could be corrected were corrected. Places no photo shows were not changed.",
+      "nothing": "No fault that could be corrected was found in the scan. What you see is the scan you uploaded.",
+      "raw": "This scan could not be corrected automatically. What you see is the scan you uploaded."
+    },
     "title": "3D model lifecycle",
     "subtitle": "Follow every state of the model from upload to publishing approval.",
     "upload": "Upload new version",
@@ -6644,6 +6650,7 @@
     "version": {
       "current": "In use",
       "archive": "Archive",
+      "raw": "Raw scan",
       "PENDING": "Queued",
       "CONVERTING": "Converting",
       "VALIDATING": "Validating",

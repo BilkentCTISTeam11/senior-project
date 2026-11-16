@@ -2725,6 +2725,11 @@
       "body": "The model did not come out close enough to your product. If you shoot again following the advice below, you will get a better model.",
       "reshoot": "Shoot again"
     },
+    "refine": {
+      "done": "Your scan was compared with the photos, and the faults that could be corrected were corrected. Places no photo shows were not changed.",
+      "nothing": "No fault that could be corrected was found in the scan. What you see is the scan you uploaded.",
+      "raw": "This scan could not be corrected automatically. What you see is the scan you uploaded."
+    },
     "advice": {
       "title": "Tips for this scan",
       "preparing": "Tips for this scan are being prepared.",
@@ -2815,6 +2820,9 @@
       "cleanupFailed": "Uploaded successfully. The saved scan could not be removed; discard it later from Saved scans.",
       "evidenceNotSent": "The reference photos could not be sent. Your model is not affected.",
       "pollTimeout": "We stopped checking after 10 minutes. Follow the model in the web panel.",
+      "evidenceNotSentRefine": "The reference photos could not be sent, so your model may not be compared with the photos and corrected.",
+      "pollTimeoutMinutes":"We stopped checking after {{minutes}} minutes. Follow the model in the web panel.",
+      "refining": "Your model is being compared with the scan photos and corrected. This can take up to 20 minutes.",
       "noNeedToWait": "You don't have to wait; you can see the result later in the web panel.",
       "statusError": "The model status could not be loaded. Try again or open the web panel.",
       "openPanel": "Open in web panel",

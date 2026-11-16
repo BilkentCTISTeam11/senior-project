@@ -9,8 +9,9 @@ import { cn } from '../../lib/cn';
 import { isEmbedded, postToHost } from '../../embed/host';
 import { useVendorAccess } from '../../vendor/access';
 import { toErrorText } from '../../lib/errorText';
-import { CAPTURE_HOLD_SENTENCES_RELEASED, heldBackRecheckError } from '../../lib/unreadSentences';
+import { CAPTURE_HOLD_SENTENCES_RELEASED, CAPTURE_REFINE_SENTENCES_RELEASED, heldBackRecheckError } from '../../lib/unreadSentences';
 import { aiReviewHeld } from '../../vendor/aiReview';
+import { type RefineView, refineViewOf, vendorVisibleAssets } from '../../vendor/refinement';
 import { assetReasonText } from '../../lib/assetReason';
 import { AssetRecessControls } from '../../components/catalog/AssetRecessControls';
 import { useSetAssetRecess } from '../../vendor/model.api';
@@ -116,13 +117,20 @@ export function VendorModelPage() {
   const [wireframe, setWireframe] = useState(false);
   const [fileError, setFileError] = useState<string | null>(null);
 
-  const list = assets.data?.assets ?? [];
+  // OC-11 slice 2b: a refined child that changed nothing is not listed (it is not a rejected version); its root is shown
+  // as the uploaded scan. `all` keeps it for the root's refinement state.
+  const all = assets.data?.assets ?? [];
+  const list = vendorVisibleAssets(all);
   const budget: AssetBudget | undefined = assets.data?.budget;
   // Follow the newest upload until the vendor picks a version by hand.
   const newestId = list[0]?.id ?? null;
   const pickedId = manualPick && manualPick.newest === newestId ? manualPick.id : null;
   const selected = list.find((asset) => asset.id === pickedId) ?? list[0];
   const life = selected ? lifecycleOf(selected) : null;
+  const refine: RefineView | null = selected ? refineViewOf(selected, all) : null;
+  // Rule 32 c: the raw scan's 3D view is not offered while it is refined or while its refined model is in review or live.
+  const modelUrl = selected && !refine?.hideModel ? selected.glbUrl : null;
+  const refiningText = CAPTURE_REFINE_SENTENCES_RELEASED ? t('vendorModel.refine.running') : t('vendorModel.processing');
   const date = (value: string) =>
     new Date(value).toLocaleDateString(i18n.language, { day: 'numeric', month: 'short' });
 
@@ -286,25 +294,28 @@ export function VendorModelPage() {
                   variant="secondary"
                   size="sm"
                   className="ml-auto"
-                  disabled={!selected.glbUrl}
+                  disabled={!modelUrl}
                   onClick={() => setWireframe((v) => !v)}
                 >
                   {wireframe ? t('vendorModel.solid') : t('vendorModel.wireframe')}
                 </Button>
               </div>
               <div className="flex h-[380px] items-center justify-center overflow-hidden rounded-xl bg-ink-100">
-                {selected.glbUrl ? (
+                {modelUrl ? (
                   <Suspense
                     fallback={<p className="text-sm text-ink-500">{t('common.loading')}</p>}
                   >
-                    <ModelCanvas url={selected.glbUrl} wireframe={wireframe} />
+                    <ModelCanvas url={modelUrl} wireframe={wireframe} />
                   </Suspense>
                 ) : (
-                  <p className="px-6 text-center text-base font-semibold text-ink-500">
-                    {life.failedAt ? t('vendorModel.noPreview') : t('vendorModel.processing')}
+                  <p className="px-6 text-center text-base font-semibold text-ink-500" data-testid="model-preview-text">
+                    {refine?.running ? refiningText : life.failedAt || refine?.hideModel ? t('vendorModel.noPreview') : t('vendorModel.processing')}
                   </p>
                 )}
               </div>
+              {CAPTURE_REFINE_SENTENCES_RELEASED && refine?.noteKey && (
+                <p data-testid="refine-note" className="mt-3 text-[13px] text-ink-700">{t(refine.noteKey)}</p>
+              )}
               <RepairRendersSection key={`renders:${selected.id}`} identity={`${selected.id}:${selected.updatedAt}`} repairReview={selected.repairReview} fetchedAt={assets.dataUpdatedAt} onRetry={() => void assets.refetch()} />
             </section>
 
@@ -344,7 +355,8 @@ export function VendorModelPage() {
               {aiReviewHeld(selected.aiReview) ? (
                 <HeldBox productId={product.data.id} scannable={(product.data.kind ?? 'OBJECT') === 'OBJECT'} />
               ) : (
-                <Lock asset={selected} />
+                // 2b: "converted to GLB" is not what happens during a refine run of up to 20 minutes.
+                <Lock asset={selected} body={refine?.running && selected.status === 'CONVERTING' ? refiningText : undefined} />
               )}
               <AiAdviceCard key={`advice:${selected.id}`} review={selected.aiReview} createdAt={selected.createdAt} />
               {/* OC-07 07e: the closed-side flag's advice, through the shared texts only. Its code (SIDE_NOT_SHOT) is in the
@@ -379,7 +391,7 @@ export function VendorModelPage() {
                   >
                     <span>
                       {/* OC-11 A: a held scan carries no status word until the hold's sentences are released ("in review" is false for it). */}
-                      v{asset.version} · {withDot(heldLabel(asset, asset.id === newestId, t) ?? versionLabel(asset, t))}{date(asset.createdAt)}
+                      v{asset.version} · {withDot(heldLabel(asset, asset.id === newestId, t) ?? rawLabel(asset, all, t) ?? versionLabel(asset, t))}{date(asset.createdAt)}
                     </span>
                     {asset.status === 'REJECTED' && asset.rejectionReason && (
                       <span className="line-clamp-2 text-xs font-normal text-danger-600">
@@ -465,6 +477,14 @@ function HeldBox({ productId, scannable }: { productId: string; scannable: boole
   );
 }
 
+/**
+ * OC-11 slice 2b (R8): the root of a refined child that runs, or is in review or live, is the raw scan: labelled so once the
+ * refinement's sentences are released; until then (and for any other version) null, its ordinary label.
+ */
+function rawLabel(asset: VendorAsset, all: readonly VendorAsset[], t: TFunction): string | null {
+  return CAPTURE_REFINE_SENTENCES_RELEASED && refineViewOf(asset, all).rawRoot ? t('vendorModel.version.raw') : null;
+}
+
 function versionLabel(asset: VendorAsset, t: TFunction): string {
   if (asset.status === 'VALIDATED')
     return asset.isCurrent ? t('vendorModel.version.current') : t('vendorModel.version.archive');
@@ -502,7 +522,7 @@ function Recess({ asset, productId, editable, readOnlyReason }: { asset: VendorA
 }
 
 /** "Yayın kilidi": the publish lock while a scan waits for the admin, and the outcome otherwise. */
-function Lock({ asset }: { asset: VendorAsset }) {
+function Lock({ asset, body }: { asset: VendorAsset; body?: string }) {
   const { t } = useTranslation();
   const tone =
     asset.status === 'ADMIN_REVIEW'
@@ -514,9 +534,9 @@ function Lock({ asset }: { asset: VendorAsset }) {
     <div className={cn('mt-4 space-y-1.5 rounded-[10px] p-4 text-[13px]', tone)}>
       <p className="font-semibold">{t(`vendorModel.lock.${asset.status}.title`)}</p>
       <p className="text-ink-700">
-        {asset.status === 'REJECTED' && asset.rejectionReason
+        {body ?? (asset.status === 'REJECTED' && asset.rejectionReason
           ? assetReasonText(t, asset.rejectionReason)
-          : t(`vendorModel.lock.${asset.status}.body`)}
+          : t(`vendorModel.lock.${asset.status}.body`))}
       </p>
     </div>
   );

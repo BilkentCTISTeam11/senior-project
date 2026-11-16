@@ -8,25 +8,44 @@ import type { RefineStep } from './refine-store';
  *
  * Vendor (R8 "API"): `refinement` on a refined child: RUNNING while its run lasts, REFINED when the child carries the
  * refined model, RAW when the run ended with the uploaded scan unchanged (with the closed end reason). No sentence is
- * attached: the drafted sentences of R8 are held back (plan rule 29) and the web and phone do not read this yet (slice 2b).
+ * attached: the web and phone choose the drafted sentences of R8 from it (slice 2b), held back until the owner reads them
+ * (plan rule 29); the gating itself (no raw-scan preview while a run lasts, no "rejected" version for an unchanged run) is
+ * not held back.
  *
  * Admin: the run and every step: before and after views per step (presigned, five minutes), the AI's located faults, the
  * planned operations with what the worker did, the next look's verdict on each, the checks, the step's verdict and cost.
  */
-export type VendorRefinement = { state: 'RUNNING' } | { state: 'REFINED' } | { state: 'RAW'; reason: string };
+export type VendorRefinement = { state: 'RUNNING' } | { state: 'REFINED'; by: RefinedBy } | { state: 'RAW'; reason: string };
+/**
+ * OC-11 slice 2b: what made a refined child's model, so that the vendor's sentence stays true. `AI`: the AI compared the
+ * model with the scan photos in enforced mode (at least one accepted step, or it looked and planned nothing more / reached
+ * the step cap). `CLEANUP`: only the clean-up without AI is shown (watch or off mode, or the run ended before or at its
+ * first look: no frames, no consent, a cap, a failed call).
+ */
+export type RefinedBy = 'AI' | 'CLEANUP';
 
 const jsonObject = (value: unknown): Record<string, unknown> | undefined =>
   value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
 const PROCESSING = ['PENDING', 'CONVERTING', 'VALIDATING'];
 
+function refinedBy(refine: Record<string, unknown>): RefinedBy {
+  if (refine.mode !== 'ENFORCED') return 'CLEANUP';
+  const steps = typeof refine.stepsApplied === 'number' ? refine.stepsApplied : 0;
+  return steps > 0 || refine.reason === 'NOTHING_TO_FIX' || refine.reason === 'MAX_STEPS' ? 'AI' : 'CLEANUP';
+}
+
 export function vendorRefinement(asset: { status: string; repairAlgorithmVersion?: string | null; repairMetadata?: unknown }): VendorRefinement | null {
   if (asset.repairAlgorithmVersion !== 'refine-v1') return null;
   if (PROCESSING.includes(asset.status)) return { state: 'RUNNING' };
   const refine = jsonObject(jsonObject(asset.repairMetadata)?.refine);
-  if (refine?.state === 'REFINED' && (asset.status === 'ADMIN_REVIEW' || asset.status === 'VALIDATED')) return { state: 'REFINED' };
+  // 2b: a refined child stays REFINED whatever an admin later decides (2a reported an admin's rejection of it as RAW, which
+  // the web and phone would have hidden as "nothing changed"); its status says the rest.
+  if (refine?.state === 'REFINED') return { state: 'REFINED', by: refinedBy(refine) };
   if (asset.status === 'REJECTED' || asset.status === 'FAILED') {
     const reason = typeof refine?.reason === 'string' && (REFINE_END_REASONS as readonly string[]).includes(refine.reason) ? refine.reason : 'WORKER_FAILED';
-    return { state: 'RAW', reason };
+    // 2b: in watch mode the AI's steps are never shown, so a run that ended NOTHING_TO_FIX may still have found and fixed
+    // faults; the vendor's "nothing to fix" sentence is chosen only for an enforced run (`WATCH` is this projection's code).
+    return { state: 'RAW', reason: reason === 'NOTHING_TO_FIX' && refine?.mode === 'WATCH' ? 'WATCH' : reason };
   }
   return null;
 }

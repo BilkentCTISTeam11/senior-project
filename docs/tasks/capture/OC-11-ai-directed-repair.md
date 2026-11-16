@@ -1077,6 +1077,24 @@ All migrations are additive; each rollback is the listed `DROP`. No migration is
 
 Polite plural, as the advice sentences (rule 25 c).
 
+**Slice 2b (built 2026-11-16, not committed, not reviewed): revision 2's sentences of R8, verbatim, in the locale files
+and held back** behind `CAPTURE_REFINE_SENTENCES_RELEASED = false` (web `apps/web/src/lib/unreadSentences.ts`, phone
+`apps/mobile/src/objectCapture/unreadSentences.ts`). Not read by the owner. Stand-ins while held (all already approved):
+
+| Key (as built) | Turkish | English | Shown when | Stand-in while held |
+| --- | --- | --- | --- | --- |
+| phone `objectCapture.flow.refining`, web `vendorModel.refine.running` | Modeliniz tarama fotoğraflarıyla karşılaştırılıp düzeltiliyor. Bu 20 dakikaya kadar sürebilir. | Your model is being compared with the scan photos and corrected. This can take up to 20 minutes. | a refine run lasts (phone status line; web preview area and the lock box's body) | phone `objectCapture.flow.status.CONVERTING`; web `vendorModel.processing` |
+| phone `objectCapture.refine.done`, web `vendorModel.refine.done` | Taramanız fotoğraflarla karşılaştırıldı; düzeltilebilen hatalar düzeltildi. Hiçbir fotoğrafta görünmeyen yerler değiştirilmedi. | Your scan was compared with the photos, and the faults that could be corrected were corrected. Places no photo shows were not changed. | refined child in review or live, `by: AI` only | no line |
+| phone `objectCapture.refine.nothing`, web `vendorModel.refine.nothing` | Taramada düzeltilebilecek bir hata bulunmadı. Gördüğünüz, yüklediğiniz taramanın kendisidir. | No fault that could be corrected was found in the scan. What you see is the scan you uploaded. | RAW, reason `NOTHING_TO_FIX` (enforced run) | no line |
+| phone `objectCapture.refine.raw`, web `vendorModel.refine.raw` | Bu tarama otomatik olarak düzeltilemedi. Gördüğünüz, yüklediğiniz taramanın kendisidir. | This scan could not be corrected automatically. What you see is the scan you uploaded. | RAW, any other reason except `ADMIN_DECIDED` | no line |
+| web `vendorModel.version.raw` | Ham tarama | Raw scan | history label of a root whose refined child runs or is in review/live | the root's status label |
+| phone `objectCapture.flow.pollTimeoutMinutes` | {{minutes}} dakika sonra kontrolü durdurduk. Modeli web panelinden takip edin. | We stopped checking after {{minutes}} minutes. Follow the model in the web panel. | the 25-minute wait of a refine run ended (`minutes` = 25) | `objectCapture.flow.noNeedToWait` |
+| phone `objectCapture.flow.evidenceNotSentRefine` (new in 2b, not in R8) | Referans fotoğrafları gönderilemedi. Bu yüzden modeliniz fotoğraflarla karşılaştırılıp düzeltilemeyebilir. | The reference photos could not be sent, so your model may not be compared with the photos and corrected. | frames not sent, once a refine run was seen (the approved `evidenceNotSent`, "Modelin bundan etkilenmez", is then false) | no line |
+
+To check when he reads them: `refining`/`running` says "up to 20 minutes", but a run on a busy server can end later
+(section 12, recovery); `pollTimeout` keeps its approved "10 dakika" text and is shown only when the 10-minute limit
+applied (no refine run).
+
 As built (part A, 2026-11-16): web keys `vendorModel.hold.title`, `.body`, `.reshoot`, `.earlier`; phone keys
 `objectCapture.hold.title`, `.body`, `.reshoot`; texts exactly as below. Held back behind
 `CAPTURE_HOLD_SENTENCES_RELEASED` (web `apps/web/src/lib/unreadSentences.ts`, phone
@@ -1456,7 +1474,8 @@ en as drafted in R8), none added to a locale file. The admin lines of R8 are not
 15. Not built (slice 2b): the phone's and the web's preview gating, skipping a `REFINE_*` child, the root's "raw scan" label,
     the 25-minute poll and its sentence. **Until 2b, keep `SCAN_REFINE_ENABLED` off wherever vendors use the web or the
     phone**: the web lists the newest version, so a refined child that changed nothing reads as a rejected version, and the
-    phone's 10-minute poll text ("10 dakika") is no longer true while a run lasts up to 20 minutes.
+    phone's 10-minute poll text ("10 dakika") is no longer true while a run lasts up to 20 minutes. *(Slice 2b below builds
+    them.)*
 
 **Tests.** API unit: `refine-schema.spec.ts`, `refine-plan.spec.ts`, `refine.runner.spec.ts` (a scripted fake model: first look,
 accepted and rejected steps, watch, the step cap, every gate and cap, busy/timeout/invalid answers, admin decided, deadline, a
@@ -1474,4 +1493,44 @@ build and its migration on the test stack. Test stack only (the owner is its onl
 minutes, and on the web a run that changed nothing shows as a rejected version. Read the ledger first. Expected per run: 1 to
 4 INSPECT calls (one look at c0, one after each of up to 3 steps) of 0.10 to 0.15 USD plus the final judgement (0.10 to 0.15),
 about 0.25 to 0.75 USD, refine calls capped at 1 USD a run; three runs of chair 2 for R12's "3 of 3": about 1 to 2 USD of the
-10 USD of rule 33 d.
+10 USD of rule 33 d. *(Slice 2b, below, replaces the last two limits.)*
+
+### 12.1 As built: slice 2b, the vendor sees only the refined model (2026-11-16, not committed, not reviewed)
+
+Rule 32 c, RQ3 and RQ6 defaults (rule 33). Nothing changes without a refine run: with `SCAN_REFINE_ENABLED` off no version
+carries `refinement`, and the phone and web behave exactly as before (tested). The gating is not held back; only the new
+sentences are (rule 29, §7.1).
+
+- **API** (`capture-ai/refine-projection.ts`, `vendorRefinement`; no shape change in the OpenAPI document, which does not
+  describe this response): `REFINED` now carries a closed `by: 'AI' | 'CLEANUP'` (`AI` only for an enforced run with an
+  accepted step, or that ended `NOTHING_TO_FIX` / `MAX_STEPS` after looking), so that "compared with the photos" is never said
+  of a clean-up-only model (watch/off mode, no frames, no consent, a cap, a failed first call). A refined child an admin later
+  rejects stays `REFINED` (2a reported it `RAW`, which the pages would have hidden as "nothing changed"). A `RAW` end with
+  `NOTHING_TO_FIX` in watch mode is projected as reason `WATCH` (the AI may have fixed faults that were not shown).
+- **Phone** (`StatusScreen.tsx`, `polling.ts`, new `refinement.ts`): the root in review is followed to its `refine-v1` child as
+  any checkpoint child; while it is `RUNNING` the status line is the refining sentence (held: `status.CONVERTING`) and AR is
+  never offered (the shown version is the processing child; the root's USDZ is not used). The first `RUNNING` answer moves the
+  poll deadline to 25 minutes from the screen's start (`assetPollLimitRefining`, `pollScanAsset`'s `extendTo` / `limitMs`); the
+  timeout line is then `pollTimeoutMinutes` (held: `noNeedToWait`); `pollTimeout` ("10 dakika") only after the 10-minute limit.
+  `REFINED`: the child is shown and its USDZ previewed, with `refine.done` when `by: AI`. `RAW`: the existing fallback shows the
+  root (the uploaded scan) and previews its USDZ, with `refine.nothing` (`NOTHING_TO_FIX`) or `refine.raw` (any other reason;
+  none for `ADMIN_DECIDED`). A refined child an admin turned down falls back to the root without a refinement line. Frames
+  not sent: `evidenceNotSent` ("not affected") only while no refine run was seen; then `evidenceNotSentRefine` (held: no
+  line). Other approved phone sentences checked and still true: `noNeedToWait`, `status.*`, `tips.server`, `tips.walk`,
+  `keepOpen` (before upload), `preview`, `hold.*`.
+- **Web** (`VendorModelPage.tsx`, new `vendor/refinement.ts`; `VendorProductEditPage.tsx`'s version list): a `RAW` refined child
+  is not listed (`vendorVisibleAssets`), so the newest version is the root, shown with its own 3D view and the raw-state line.
+  The root's 3D view is not offered while its child runs (`vendorModel.processing` / held `refine.running`) or while a refined
+  child is in review or live (`vendorModel.noPreview`); its history label is then `version.raw` (held: its status label). A
+  running child's lock box no longer says "converted to GLB" (the refining text instead). `VendorAsset` gains
+  `repairSourceAssetId` and `refinement` (both already in the response).
+- **Not done here:** `USE_PHOTO_ROUTE` is still in a scan's advice (deviation 12, RQ7); admin lines of R8; a sentence for a
+  clean-up-only refined model (none drafted; it shows no line).
+- **Release conditions for the held sentences:** (a) `RUNNING` carries no mode, so in watch mode (RQ5's default off the test
+  stack) `refining`/`running` ("being … corrected") and `raw` are imprecise: release with `CAPTURE_REFINE=on`, or add the
+  mode to the projection first. (b) 2a: when FINALISE's final candidate fails validation, `raw()` keeps the run's stored
+  end reason, so a run with accepted steps can project `RAW`/`NOTHING_TO_FIX` and read "no fault was found"; FINALISE should
+  record its own reason for that end. (c) `evidenceNotSent` still shows for the first seconds before the child is named.
+- **Tests:** phone `objectCaptureRefine.test.tsx` (parser, sentence choice, `pollScanAsset` deadline, RUNNING / REFINED / RAW /
+  admin-rejected / flags off, held and released); web `VendorModelPage.refine.test.tsx` (the same states, history, lock box,
+  edit-page filter helper); API `refine-judge.spec.ts` (the projection's new cases).

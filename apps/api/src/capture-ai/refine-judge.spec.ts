@@ -50,8 +50,15 @@ describe('OC-11 slice 2a: the vendor\'s refinement state (codes only)', () => {
     ['a version of another kind', { status: 'ADMIN_REVIEW', repairAlgorithmVersion: 'heuristic-v2' }, null],
     ['a root scan', { status: 'ADMIN_REVIEW', repairAlgorithmVersion: null }, null],
     ['running', { status: 'CONVERTING', repairAlgorithmVersion: 'refine-v1' }, { state: 'RUNNING' }],
-    ['refined, in review', { status: 'ADMIN_REVIEW', repairAlgorithmVersion: 'refine-v1', repairMetadata: { refine: { state: 'REFINED' } } }, { state: 'REFINED' }],
+    ['refined, in review (no mode: clean-up only)', { status: 'ADMIN_REVIEW', repairAlgorithmVersion: 'refine-v1', repairMetadata: { refine: { state: 'REFINED' } } }, { state: 'REFINED', by: 'CLEANUP' }],
+    ['refined by accepted AI steps', { status: 'ADMIN_REVIEW', repairAlgorithmVersion: 'refine-v1', repairMetadata: { refine: { state: 'REFINED', mode: 'ENFORCED', reason: 'DEADLINE', stepsApplied: 2 } } }, { state: 'REFINED', by: 'AI' }],
+    ['refined: the AI looked and found nothing more', { status: 'VALIDATED', repairAlgorithmVersion: 'refine-v1', repairMetadata: { refine: { state: 'REFINED', mode: 'ENFORCED', reason: 'NOTHING_TO_FIX', stepsApplied: 0 } } }, { state: 'REFINED', by: 'AI' }],
+    ['refined: enforced, but no look (no frames)', { status: 'ADMIN_REVIEW', repairAlgorithmVersion: 'refine-v1', repairMetadata: { refine: { state: 'REFINED', mode: 'ENFORCED', reason: 'EVIDENCE_MISSING', stepsApplied: 0 } } }, { state: 'REFINED', by: 'CLEANUP' }],
+    ['refined in watch mode: only the clean-up is shown', { status: 'ADMIN_REVIEW', repairAlgorithmVersion: 'refine-v1', repairMetadata: { refine: { state: 'REFINED', mode: 'WATCH', reason: 'NOTHING_TO_FIX', stepsApplied: 0 } } }, { state: 'REFINED', by: 'CLEANUP' }],
+    ['refined, then rejected by an admin: still refined (2b), not "nothing changed"', { status: 'REJECTED', repairAlgorithmVersion: 'refine-v1', repairMetadata: { refine: { state: 'REFINED', mode: 'ENFORCED', reason: 'NOTHING_TO_FIX', stepsApplied: 1 } } }, { state: 'REFINED', by: 'AI' }],
     ['nothing changed', { status: 'REJECTED', repairAlgorithmVersion: 'refine-v1', repairMetadata: { refine: { state: 'RAW', reason: 'NOTHING_TO_FIX' } } }, { state: 'RAW', reason: 'NOTHING_TO_FIX' }],
+    ['nothing changed in watch mode: not "nothing to fix" (the AI\'s steps were not shown)', { status: 'REJECTED', repairAlgorithmVersion: 'refine-v1', repairMetadata: { refine: { state: 'RAW', mode: 'WATCH', reason: 'NOTHING_TO_FIX' } } }, { state: 'RAW', reason: 'WATCH' }],
+    ['every step turned down', { status: 'REJECTED', repairAlgorithmVersion: 'refine-v1', repairMetadata: { refine: { state: 'RAW', mode: 'ENFORCED', reason: 'MAX_STEPS' } } }, { state: 'RAW', reason: 'MAX_STEPS' }],
     ['failed, reason unknown', { status: 'FAILED', repairAlgorithmVersion: 'refine-v1', repairMetadata: { refine: { reason: 'free text' } } }, { state: 'RAW', reason: 'WORKER_FAILED' }],
   ])('%s', (_name, asset, expected) => {
     expect(vendorRefinement(asset)).toEqual(expected);

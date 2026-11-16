@@ -40,6 +40,16 @@ export const PHOTO_ROUTE_SIZE_SENTENCE_RELEASED = false;
  */
 export const PHOTO_FRAME_SENTENCES_RELEASED = false;
 
+/**
+ * OC-11 slice 2b (the refinement layer, OC-11 R8), the same rule 29 for its new vendor sentences on the model page:
+ * `vendorModel.refine.running`, `.done`, `.nothing`, `.raw` and `vendorModel.version.raw`. Not yet read by the owner. While
+ * this is false: a version being refined (or its root while the run lasts) reads `vendorModel.processing` as any processing
+ * version; a refined or uploaded scan shows no line of its own under the preview; and the root keeps its ordinary status
+ * label in the history. The gating itself (no 3D view of the raw scan while it is refined or its refined model is in review
+ * or live, no "rejected" version for a run that changed nothing) does not wait for this.
+ */
+export const CAPTURE_REFINE_SENTENCES_RELEASED = false;
+
 /** The re-check's own refusal codes, whose sentences waited for the owner's reading (released 2026-11-16, plan rule 31). */
 export const RECHECK_REFUSAL_CODES: readonly string[] = ['ASSET_RECHECK_BUSY', 'ASSET_RECHECK_FILE_GONE', 'ASSET_RECHECK_NOT_ALLOWED', 'QUEUE_UNAVAILABLE'];
 

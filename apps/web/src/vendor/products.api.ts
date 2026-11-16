@@ -224,6 +224,10 @@ export interface VendorAsset {
   repairReview?: unknown;
   /** OC-00 rule 28 (b): this rejected scan can be checked again against the current listed size (`useRecheckAssetSize`). Absent from an older API. */
   sizeRecheck?: boolean;
+  /** The root this version was made from (a repair or refined child), or null. Absent from an older API. */
+  repairSourceAssetId?: string | null;
+  /** OC-11 slice 2b: a refined child's state (codes only), read through `refinementOf` (`./refinement`). */
+  refinement?: unknown;
 }
 
 /**

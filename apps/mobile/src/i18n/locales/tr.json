@@ -2717,6 +2717,11 @@
       "body": "Model ürününüze yeterince benzemedi. Aşağıdaki önerilere göre yeniden çekerseniz daha iyi bir model çıkar.",
       "reshoot": "Yeniden çekin"
     },
+    "refine": {
+      "done": "Taramanız fotoğraflarla karşılaştırıldı; düzeltilebilen hatalar düzeltildi. Hiçbir fotoğrafta görünmeyen yerler değiştirilmedi.",
+      "nothing": "Taramada düzeltilebilecek bir hata bulunmadı. Gördüğünüz, yüklediğiniz taramanın kendisidir.",
+      "raw": "Bu tarama otomatik olarak düzeltilemedi. Gördüğünüz, yüklediğiniz taramanın kendisidir."
+    },
     "advice": {
       "title": "Çekim önerileri",
       "preparing": "Bu tarama için öneriler hazırlanıyor.",
@@ -2807,6 +2812,9 @@
       "cleanupFailed": "Başarıyla yüklendi. Kayıtlı tarama silinemedi; Kayıtlı taramalar’dan daha sonra sil.",
       "evidenceNotSent": "Referans fotoğrafları gönderilemedi. Modelin bundan etkilenmez.",
       "pollTimeout": "10 dakika sonra kontrolü durdurduk. Modeli web panelinden takip et.",
+      "evidenceNotSentRefine": "Referans fotoğrafları gönderilemedi. Bu yüzden modeliniz fotoğraflarla karşılaştırılıp düzeltilemeyebilir.",
+      "pollTimeoutMinutes":"{{minutes}} dakika sonra kontrolü durdurduk. Modeli web panelinden takip edin.",
+      "refining": "Modeliniz tarama fotoğraflarıyla karşılaştırılıp düzeltiliyor. Bu 20 dakikaya kadar sürebilir.",
       "noNeedToWait": "Beklemen gerekmiyor; sonucu daha sonra web panelinde görebilirsin.",
       "statusError": "Model durumu yüklenemedi. Tekrar dene veya web panelini aç.",
       "openPanel": "Web panelinde aç",

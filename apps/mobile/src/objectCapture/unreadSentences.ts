@@ -7,3 +7,15 @@
  * decides" line under the tips ("Sent for review" is false for it).
  */
 export const CAPTURE_HOLD_SENTENCES_RELEASED = true;
+
+/**
+ * OC-11 slice 2b (the refinement layer, R8), the same rule for its new phone sentences: `objectCapture.flow.refining`,
+ * `objectCapture.refine.done`, `.nothing`, `.raw`, `objectCapture.flow.pollTimeoutMinutes` and
+ * `objectCapture.flow.evidenceNotSentRefine`. Not yet read by the owner. While this is false: a model being refined reads with
+ * the existing status line (`status.CONVERTING`); a refined or uploaded scan shows no line of its own under its status; after
+ * the longer (25-minute) wait the timeout line is the approved `objectCapture.flow.noNeedToWait`, because `pollTimeout` names
+ * 10 minutes; and once a refine run was seen, frames that could not be sent show no line (`evidenceNotSent` says the model is
+ * not affected, which is then false). The gating itself (no AR of the raw
+ * scan while it is refined, the longer wait) does not wait for this.
+ */
+export const CAPTURE_REFINE_SENTENCES_RELEASED = false;

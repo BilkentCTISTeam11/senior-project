@@ -6595,6 +6595,12 @@
       "reshoot": "Yeniden çekin",
       "earlier": "Önceki çekim (ekibimize gönderilmedi)"
     },
+    "refine": {
+      "running": "Modeliniz tarama fotoğraflarıyla karşılaştırılıp düzeltiliyor. Bu 20 dakikaya kadar sürebilir.",
+      "done": "Taramanız fotoğraflarla karşılaştırıldı; düzeltilebilen hatalar düzeltildi. Hiçbir fotoğrafta görünmeyen yerler değiştirilmedi.",
+      "nothing": "Taramada düzeltilebilecek bir hata bulunmadı. Gördüğünüz, yüklediğiniz taramanın kendisidir.",
+      "raw": "Bu tarama otomatik olarak düzeltilemedi. Gördüğünüz, yüklediğiniz taramanın kendisidir."
+    },
     "title": "3D Model Yaşam Döngüsü",
     "subtitle": "Yüklemeden yayın onayına kadar modelin tüm durumlarını izleyin.",
     "upload": "Yeni versiyon yükle",
@@ -6637,6 +6643,7 @@
     "version": {
       "current": "Kullanımda",
       "archive": "Arşiv",
+      "raw": "Ham tarama",
       "PENDING": "Sırada",
       "CONVERTING": "Dönüştürülüyor",
       "VALIDATING": "Doğrulanıyor",

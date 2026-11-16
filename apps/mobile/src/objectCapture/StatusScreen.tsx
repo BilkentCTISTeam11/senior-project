@@ -13,7 +13,8 @@ import { AppBar, Button, Screen, Spinner } from '../ui';
 import { useVendorMe } from '../vendor/vendor.api';
 import { ScanAdviceCard, useAdviceEntries, type AdviceView } from './AdviceCard';
 import { aiReviewHeld, aiReviewPending, closedSideAdviceOf, vendorAiReviewOf } from './aiReview';
-import { CAPTURE_HOLD_SENTENCES_RELEASED } from './unreadSentences';
+import { CAPTURE_HOLD_SENTENCES_RELEASED, CAPTURE_REFINE_SENTENCES_RELEASED } from './unreadSentences';
+import { refinementNoteKey, refinementOf, type ScanRefinement } from './refinement';
 import { assetReasonText } from './assetReason';
 import { canScanVendorProduct, isScanId, isProcessingAsset, type ScanAsset } from './model';
 import { holdEvidenceForCloseUp, resendWithCloseUps } from './evidenceUpload';
@@ -21,7 +22,7 @@ import { forgetAssetLeaveAdvice } from './leaveAdvice';
 import { requestLeaveCheck, useLeaveCheck } from './leaveCheck.api';
 import { getObjectCaptureSupport } from './objectCapture';
 import { phonePhotosEnabled, takePhonePhoto, type PhonePhoto } from './photos';
-import { assetPollLimit, hasScaleMismatch, pollScanAsset, repairFollowOf, scanPreviewOf } from './polling';
+import { assetPollLimit, assetPollLimitRefining, hasScaleMismatch, pollScanAsset, repairFollowOf, scanPreviewOf } from './polling';
 import { arErrorKey, cancelARQuickLook, viewInAR } from '../product/ar';
 import { loadScanAsset } from './products.api';
 import { useEvidenceOutbox } from './useEvidenceOutbox';
@@ -125,6 +126,12 @@ function ScanStatus({ productId, assetId, productName, cleanupFailed }: {
   const unfollowed = useRef(false);
   // The same, for rendering (the poller's callbacks read the ref).
   const [shownRootAgain, setShownRootAgain] = useState(false);
+  // OC-11 slice 2b: when the poll started; whether a refine run was seen (the limit is then 25 minutes from the start, RQ6);
+  // and the refinement of a refined child that ended with the uploaded scan (RAW), kept for the root shown again after it.
+  const startedAt = useRef<number | null>(null);
+  const refineSeen = useRef(false);
+  const [refineWait, setRefineWait] = useState(false);
+  const [leftRefinement, setLeftRefinement] = useState<ScanRefinement | null>(null);
   // The AR preview of the server's file; it is cancelled when the screen loses focus.
   const [arBusy, setArBusy] = useState(false);
   const [arError, setArError] = useState<string | null>(null);
@@ -145,18 +152,30 @@ function ScanStatus({ productId, assetId, productName, cleanupFailed }: {
   const startPolling = useCallback(() => {
     if (!active.current) return;
     stopPolling.current?.();
-    if (expiresAt.current === null) expiresAt.current = Date.now() + assetPollLimit;
+    if (expiresAt.current === null) { startedAt.current = Date.now(); expiresAt.current = startedAt.current + assetPollLimit; }
     setError(false);
     stopPolling.current = pollScanAsset({
       remainingMs: expiresAt.current - Date.now(),
+      limitMs: refineSeen.current ? assetPollLimitRefining : assetPollLimit,
       load: async (signal) => {
         const shown = await loadScanAsset(productId, child.current ?? assetId, signal);
         // Rule 28 (a): the checkpoint child of a root in review ended without a repair; the root is read again at once.
         if (child.current && rootInReview.current && (shown.status === 'REJECTED' || shown.status === 'FAILED')) {
           child.current = null; unfollowed.current = true; setShownRootAgain(true);
+          // 2b: a refined child that ended with the uploaded scan says so only on itself; the root shown now does not.
+          // (A refined child an admin turned down is not RAW: the root shown again then gets no refinement line.)
+          const left = refinementOf(shown.refinement);
+          setLeftRefinement(left?.state === 'RAW' ? left : null);
           return loadScanAsset(productId, assetId, signal);
         }
         return shown;
+      },
+      // 2b (RQ6): while the shown model is being refined, checking goes on up to 25 minutes from the start.
+      extendTo: (result) => {
+        if (refinementOf(result.refinement)?.state !== 'RUNNING' || startedAt.current === null) return null;
+        if (!refineSeen.current) { refineSeen.current = true; setRefineWait(true); }
+        expiresAt.current = Math.max(expiresAt.current ?? 0, startedAt.current + assetPollLimitRefining);
+        return expiresAt.current;
       },
       onAsset: (result) => {
         // Every answer carries the id asked for: the root's, or, once followed, its repair child's (06d-4).
@@ -194,11 +213,26 @@ function ScanStatus({ productId, assetId, productName, cleanupFailed }: {
   // OC-11 A: a scan the score gate holds goes to no one in the team, so "Sent for review" is false for it. Its status line says
   // that it was not sent (the hold's sentences, `unreadSentences.ts`, were read and released by the owner on 2026-11-16).
   const held = !!asset && !completing && asset.status === 'ADMIN_REVIEW' && aiReviewHeld(asset.aiReview);
+  // OC-11 slice 2b (rule 32 c): the shown model's refinement; the root shown again after its refined child ended with the
+  // uploaded scan carries the child's (RAW). While a run lasts the shown version is the child, still processing: no AR.
+  const refinement = shownRootAgain ? leftRefinement : refinementOf(asset?.refinement);
+  const refining = processing && refinement?.state === 'RUNNING';
   const statusText = held
     ? CAPTURE_HOLD_SENTENCES_RELEASED ? t('objectCapture.hold.title') : ''
-    : t(`objectCapture.flow.status.${completing ? 'VALIDATING' : asset?.status ?? 'PENDING'}`);
+    : refining && CAPTURE_REFINE_SENTENCES_RELEASED ? t('objectCapture.flow.refining')
+      : t(`objectCapture.flow.status.${completing ? 'VALIDATING' : asset?.status ?? 'PENDING'}`);
+  const refineNoteKey = !processing && CAPTURE_REFINE_SENTENCES_RELEASED ? refinementNoteKey(refinement) : null;
   // Only the model's own processing can time out visibly; tips still pending at the deadline say "not ready yet" instead.
   const modelTimedOut = timedOut && processing;
+  // `pollTimeout` names 10 minutes: after the longer wait of a refine run its own sentence, or, until that is read, the
+  // approved "no need to wait" line.
+  // `evidenceNotSent` says the model is not affected: false once a refine run was seen (without frames it cannot compare and
+  // correct). Its own sentence then, or, until that is read, no line (no approved sentence says it truly).
+  const evidenceText = !refineWait ? t('objectCapture.flow.evidenceNotSent')
+    : CAPTURE_REFINE_SENTENCES_RELEASED ? t('objectCapture.flow.evidenceNotSentRefine') : '';
+  const timeoutText = !refineWait ? t('objectCapture.flow.pollTimeout')
+    : CAPTURE_REFINE_SENTENCES_RELEASED ? t('objectCapture.flow.pollTimeoutMinutes', { minutes: assetPollLimitRefining / 60_000 })
+      : t('objectCapture.flow.noNeedToWait');
   const advice = useScanAdvice(asset?.aiReview);
   const adviceReady = advice !== null && advice !== 'PENDING';
   // OC-07 07e: the closed-side flag's advice (owner-approved 2026-11-15), once the model shown is done: not while a root is
@@ -223,7 +257,7 @@ function ScanStatus({ productId, assetId, productName, cleanupFailed }: {
   // Rule 28 (b): a model turned down for its size opens the product's own page, where the listed size is corrected (and the
   // stored scan can be checked again against it from the model page); anything else opens the model page.
   const panelPath = reason && asset && hasScaleMismatch(asset.rejectionReason) ? `/vendor/products/${productId}` : `/vendor/products/${productId}/model`;
-  useAnnouncement([!processing ? statusText : '', reason, cleanupFailed ? t('objectCapture.flow.cleanupFailed') : '', modelTimedOut ? t('objectCapture.flow.pollTimeout') : '', error ? t('objectCapture.flow.statusError') : '', adviceReady || leaveEntries.length > 0 || closedSideEntries.length > 0 ? t('objectCapture.advice.title') : ''].filter(Boolean).join('. ') || null);
+  useAnnouncement([!processing ? statusText : '', reason, cleanupFailed ? t('objectCapture.flow.cleanupFailed') : '', modelTimedOut ? timeoutText : '', error ? t('objectCapture.flow.statusError') : '', adviceReady || leaveEntries.length > 0 || closedSideEntries.length > 0 ? t('objectCapture.advice.title') : ''].filter(Boolean).join('. ') || null);
   return <Screen scroll padded={false}>
     <AppBar title={t('objectCapture.flow.statusTitle')} back safeArea={false} />
     <View style={{ padding: spacing.gutter, gap: spacing[4] }} testID="object-capture-status">
@@ -232,11 +266,12 @@ function ScanStatus({ productId, assetId, productName, cleanupFailed }: {
       <Text accessibilityRole={processing ? 'text' : 'alert'} accessibilityLiveRegion="polite" maxFontSizeMultiplier={MAX_FONT_SCALE}>
         {statusText}
       </Text>
+      {refineNoteKey && <Text testID="object-capture-refine" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{t(refineNoteKey)}</Text>}
       {waiting && <Text testID="object-capture-no-need-to-wait" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{t('objectCapture.flow.noNeedToWait')}</Text>}
       <Text testID="object-capture-reason" accessibilityRole={reason ? 'alert' : 'text'} accessibilityLiveRegion="assertive" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.danger }}>{reason}</Text>
       <Text accessibilityLiveRegion="assertive" maxFontSizeMultiplier={MAX_FONT_SCALE}>{cleanupFailed ? t('objectCapture.flow.cleanupFailed') : ''}</Text>
-      <Text testID="object-capture-evidence" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{evidenceFailed ? t('objectCapture.flow.evidenceNotSent') : ''}</Text>
-      <Text testID="object-capture-timeout" accessibilityRole={modelTimedOut ? 'alert' : 'text'} accessibilityLiveRegion="assertive" maxFontSizeMultiplier={MAX_FONT_SCALE}>{modelTimedOut ? t('objectCapture.flow.pollTimeout') : ''}</Text>
+      <Text testID="object-capture-evidence" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{evidenceFailed ? evidenceText : ''}</Text>
+      <Text testID="object-capture-timeout" accessibilityRole={modelTimedOut ? 'alert' : 'text'} accessibilityLiveRegion="assertive" maxFontSizeMultiplier={MAX_FONT_SCALE}>{modelTimedOut ? timeoutText : ''}</Text>
       <Text testID="object-capture-status-error" accessibilityRole={error ? 'alert' : 'text'} accessibilityLiveRegion="assertive" maxFontSizeMultiplier={MAX_FONT_SCALE}>{error ? t('objectCapture.flow.statusError') : ''}</Text>
       {error && !timedOut && <Button accessibilityLabel={t('common.retry')} variant="secondary" onPress={startPolling}>{t('common.retry')}</Button>}
       {leaveEntries.length > 0 && <ScanAdviceCard testID="object-capture-leave-check" advice={{ entries: leaveEntries, band: null, none: false }} stopped={false} footer={closeUps.footer} />}
