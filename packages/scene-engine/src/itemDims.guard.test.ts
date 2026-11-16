@@ -79,6 +79,7 @@ const ALLOWED: [string, string, string, number?][] = [
   ["apps/web/src/editor/FloorPlanView.tsx", "const size = geometricSize(p);", "effective product"],
   ["apps/web/src/editor/SurfacePlacementUI.tsx", "return host ? s.products[host.productId]?.name : '';", "host name"],
   ["apps/web/src/editor/buildPlacedItem.ts", "const size = geometricSize(product);", "a new placement from a catalogue product (no item yet)"],
+  ["apps/web/src/editor/beddingSlots.ts", "removed.set(other.id, { kind, name: products[other.productId]?.name ?? other.productId });", "the replaced product's name for the notice (66-E E6b)"],
   ["apps/web/src/editor/capturedAccessibility.tsx", "return item ? s.products[item.productId]?.name : undefined;", "item name"],
   ["apps/web/src/editor/editor.store.ts", "const size = geometricSize(product);", "effective product (settle, mount, move, height, drop, duplicate, curtains) or a catalogue product for a new placement (add, bundle, replace)", 14],
   ["apps/web/src/editor/editor.store.ts", "? (geometricSize(hostProduct).depth + geometricSize(product).depth) / 2 + WALL_RELEASE_STEP", "effective products (standOnFloor)", 2],

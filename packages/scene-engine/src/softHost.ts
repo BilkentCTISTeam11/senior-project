@@ -26,11 +26,49 @@ export const LOW_MODEL_SEAT_FRACTION = 0.9;
  * duvet < throw < pillow). Keyed by category slug, so it lives with the soft-host rules.
  */
 export const BEDDING_LAYERS: Readonly<Record<string, number>> = {
+  carsaf: 0,
   'yatak-ortusu': 0,
   'yorgan-nevresim': 0,
   battaniye: 1,
   yastik: 2,
 };
+
+/** 66-E E6b: the slot kinds of a bed (CV2-24 §4.2b.6, 66-E §9). */
+export type BeddingSlotKind = 'pillow' | 'sheet' | 'top' | 'throw';
+
+/**
+ * 66-E E6b: bedding category slug -> slot kind (an engine constant, no DB column). `pillow` and `throw` allow several guests per bed;
+ * `sheet` and `top` allow one (`BEDDING_EXCLUSIVE_SLOTS`): the full-bed covers (duvet, bedspread) exclude each other and a new one
+ * replaces the old. The throw is not exclusive with the top cover and may lie over it. Parity-tested against the frozen carsaf data.
+ */
+export const BEDDING_SLOTS: Readonly<Record<string, BeddingSlotKind>> = {
+  yastik: 'pillow',
+  kirlent: 'pillow',
+  carsaf: 'sheet',
+  'yorgan-nevresim': 'top',
+  'yatak-ortusu': 'top',
+  battaniye: 'throw',
+};
+
+/** The slot kinds that hold at most one guest per bed. */
+export const BEDDING_EXCLUSIVE_SLOTS: readonly BeddingSlotKind[] = ['sheet', 'top'];
+
+/** The slot kind of a category slug, or null when it is not a bedding slot category. */
+export function beddingSlotOf(categorySlug: string | undefined | null): BeddingSlotKind | null {
+  return categorySlug && Object.hasOwn(BEDDING_SLOTS, categorySlug) ? BEDDING_SLOTS[categorySlug]! : null;
+}
+
+/**
+ * 66-E E6b: whether `a` and `b` compete for one exclusive slot of a bed (two sheets, or a duvet / bedspread pair): the new one
+ * replaces the old. Pillows and throws never compete.
+ */
+export function beddingSlotsConflict(a: Pick<ProductDims, 'categorySlug'>, b: Pick<ProductDims, 'categorySlug'>): boolean {
+  const sa = beddingSlotOf(a.categorySlug);
+  return sa !== null && BEDDING_EXCLUSIVE_SLOTS.includes(sa) && sa === beddingSlotOf(b.categorySlug);
+}
+
+/** 66-E E6b: the fitted sheet is a 7 mm skin no guest lifts for: pillows and throws rest on the seat plane over it. */
+export const BEDDING_NO_LIFT_CATEGORIES: readonly string[] = ['carsaf'];
 
 /**
  * 66-E D1: how far (m) above the soft host's seat range a layer > 0 bedding guest (throw, pillow) may rest when the host holds a draped
@@ -47,10 +85,17 @@ export function beddingLayerOf(categorySlug: string | undefined | null): number 
   return categorySlug && Object.hasOwn(BEDDING_LAYERS, categorySlug) ? BEDDING_LAYERS[categorySlug]! : null;
 }
 
-/** 66-D: two bedding guests of different layers (duvet under pillow) overlap by design; the same layer, or any non-bedding guest, still warns. The one definition validation and the editor share. */
+/**
+ * 66-D: two bedding guests of different layers (duvet under pillow) overlap by design; the same layer, or any non-bedding guest, still
+ * warns. 66-E E6b: the fitted sheet (layer 0) is also exempt with the duvet and the bedspread (the `top` slot), not with another sheet.
+ * The one definition validation and the editor share.
+ */
 export function beddingLayersDiffer(a: Pick<ProductDims, 'categorySlug'>, b: Pick<ProductDims, 'categorySlug'>): boolean {
   const la = beddingLayerOf(a.categorySlug), lb = beddingLayerOf(b.categorySlug);
-  return la !== null && lb !== null && la !== lb;
+  if (la === null || lb === null) return false;
+  if (la !== lb) return true;
+  const sa = beddingSlotOf(a.categorySlug), sb = beddingSlotOf(b.categorySlug);
+  return (sa === 'sheet' && sb === 'top') || (sa === 'top' && sb === 'sheet');
 }
 
 /** Bedding guests are accepted on a host only through its soft-host list, never through `carriesItems` (66-D, CV2-24 E5). */

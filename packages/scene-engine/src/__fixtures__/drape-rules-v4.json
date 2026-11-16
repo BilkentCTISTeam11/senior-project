@@ -1,10 +1,31 @@
 {
-  "_comment": "STAND-IN for the `rules` table of the generated drape-v1.json (catalogue branch feat/cv2-24-b2-gen-bedding, tools/catalog-cv216/blender/drape-v1.json). Version 4 is still unwritten there; when it exists this fixture is replaced by (or read from) the real file. Shape follows spec CV2-24 rev 15 section 4.2b.7. Rows with pending=true are announced but not accepted by the engine yet.",
+  "_comment": "STAND-IN for the `rules` table of the generated drape-v1.json (catalogue branch feat/cv2-24-b2-gen-bedding, tools/catalog-cv216/blender/drape-v1.json). Version 4 is still unwritten there; when it exists this fixture is replaced by (or read from) the real file. Shape follows spec CV2-24 rev 15 section 4.2b.7. Rows with pending=true are announced but not accepted by the engine yet (yatak-ortusu); carsaf was accepted in 66-E E6b.",
   "rules": {
     "4": {
-      "yorgan-nevresim": { "headOffsetM": 0.55, "supportMarginW": 0.025, "supportMarginL": 0.008, "zeroOverhang": false, "heightAboveRest": { "min": 0.05, "max": 0.2 } },
-      "yatak-ortusu": { "headOffsetM": 0.55, "pending": true },
-      "carsaf": { "headOffsetM": 0, "supportMarginW": 0.014, "supportMarginL": 0.014, "zeroOverhang": true, "heightAboveRest": { "min": 0.005, "max": 0.009 }, "pending": true }
+      "yorgan-nevresim": {
+        "headOffsetM": 0.55,
+        "supportMarginW": 0.025,
+        "supportMarginL": 0.008,
+        "zeroOverhang": false,
+        "heightAboveRest": {
+          "min": 0.05,
+          "max": 0.2
+        }
+      },
+      "yatak-ortusu": {
+        "headOffsetM": 0.55,
+        "pending": true
+      },
+      "carsaf": {
+        "headOffsetM": 0,
+        "supportMarginW": 0.014,
+        "supportMarginL": 0.014,
+        "zeroOverhang": true,
+        "heightAboveRest": {
+          "min": 0.005,
+          "max": 0.009
+        }
+      }
     }
   }
 }

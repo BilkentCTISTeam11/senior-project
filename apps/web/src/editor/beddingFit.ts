@@ -16,6 +16,7 @@ import {
 import type { EditorProduct } from './editor.api';
 import { layeredBase } from './beddingLayers';
 import { beddingDrapeDeclared } from './beddingDrapeGate';
+import { slotReplaced } from './beddingSlots';
 import { onTopSpot } from './guests';
 
 /**
@@ -170,6 +171,7 @@ export function beddingOnTopSpot(
     const clear = !siblings.some(
       (sibling) =>
         !beddingLayersDiffer(guestDims, sibling.dims) &&
+        !slotReplaced(guestDims, sibling.dims) &&
         !(derived && sibling.dims.categorySlug !== guestDims.categorySlug) &&
         convexPolygonsOverlap(corners, footprintCorners(surfaceGuestFootprintOf(sibling.item, sibling.dims, polygon))),
     );

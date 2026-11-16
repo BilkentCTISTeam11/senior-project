@@ -1,0 +1,123 @@
+{
+  "_source": "Read-only copy for the 66-E E6b parity tests. Sources (branch feat/cv2-24-b2-gen-bedding): apps/api/prisma/seed/catalog-cv224-carsaf-v1.json (revision cv224-carsaf-1: slotKinds, guestRules, softHosts) and tools/catalog-cv216/blender/params-24i.json (sheet geometry; its assets list is dropped). Never edit; replace by a newer copy. NOTE: its slotKinds still lists battaniye as 'top'; 66-E section 9 (catalogue decision 2026-11-17) makes the blanket a 'throw', the parity test pins that known difference.",
+  "carsafSeed": {
+    "revision": "cv224-carsaf-1",
+    "softHosts": {
+      "yatak": {
+        "from": {
+          "guests": [
+            "kirlent",
+            "yastik",
+            "yorgan-nevresim",
+            "yatak-ortusu",
+            "battaniye"
+          ],
+          "seatFraction": 0.45
+        },
+        "to": {
+          "guests": [
+            "kirlent",
+            "yastik",
+            "yorgan-nevresim",
+            "yatak-ortusu",
+            "battaniye",
+            "carsaf"
+          ],
+          "seatFraction": 0.45
+        }
+      },
+      "cocuk-karyolasi": {
+        "from": {
+          "guests": [
+            "kirlent",
+            "yastik",
+            "yorgan-nevresim",
+            "yatak-ortusu",
+            "battaniye"
+          ],
+          "seatFraction": 0.45
+        },
+        "to": {
+          "guests": [
+            "kirlent",
+            "yastik",
+            "yorgan-nevresim",
+            "yatak-ortusu",
+            "battaniye",
+            "carsaf"
+          ],
+          "seatFraction": 0.45
+        }
+      }
+    },
+    "slotKinds": {
+      "yastik": "pillow",
+      "carsaf": "sheet",
+      "yorgan-nevresim": "top",
+      "battaniye": "top"
+    },
+    "guestRules": {
+      "carsaf": {
+        "slotKind": "sheet",
+        "layer": 0,
+        "lift": false,
+        "skinM": 0.007,
+        "headOffsetM": 0,
+        "drape": {
+          "side": 0,
+          "foot": 0,
+          "down": "boundsHeight - skinM"
+        },
+        "supportMarginM": {
+          "w": 0.014,
+          "l": 0.014
+        },
+        "builtForMattressM": 0.235,
+        "colourways": [
+          "ranforce-beyaz",
+          "ranforce-gri",
+          "ranforce-bej",
+          "ranforce-toz-pembe",
+          "saten-ekru",
+          "saten-antrasit",
+          "cizgili-lacivert-beyaz",
+          "keten-haki"
+        ]
+      }
+    }
+  },
+  "params24i": {
+    "blender": "4.2.3",
+    "set": "cv224-b2-sheet",
+    "baseParams": "params-24b2.json",
+    "leaf": "carsaf",
+    "titleTr": "Çarşaf",
+    "material": "FittedSheet",
+    "builtForMattressM": 0.235,
+    "sheetOffsetM": 0.004,
+    "sheetThickM": 0.003,
+    "edgeRadiusM": 0.025,
+    "bottomGapM": 0.002,
+    "supportMarginM": 0.014,
+    "baseColorPx": 1024,
+    "maxTriangles": 2000,
+    "colourways": [
+      "ranforce-beyaz",
+      "ranforce-gri",
+      "ranforce-bej",
+      "ranforce-toz-pembe",
+      "saten-ekru",
+      "saten-antrasit",
+      "cizgili-lacivert-beyaz",
+      "keten-haki"
+    ],
+    "members": [
+      "90",
+      "100",
+      "120",
+      "140",
+      "160",
+      "180"
+    ]
+  }
+}

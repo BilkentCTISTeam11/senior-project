@@ -15,6 +15,7 @@ import {
 } from '@keyif/scene-engine';
 import type { EditorProduct } from './editor.api';
 import { layeredBase } from './beddingLayers';
+import { slotReplaced } from './beddingSlots';
 
 /**
  * Task 66-A: the products that sit on a product ("Üzerindekiler"). Pure helpers, no store: the toolbar button, the list
@@ -132,8 +133,9 @@ export function onTopSpot(
   if (isRecessGuest(guestDims)) return null;
   const rotationY = placedItemRotationY(host, polygon);
   // 66-D: a sibling of another bedding layer (a duvet under a pillow) is free space: they overlap by design.
+  // 66-E E6b: so is a sibling in the same exclusive slot (the new duvet replaces the bedspread).
   const occupied = siblings
-    .filter(({ dims }) => !beddingLayersDiffer(guestDims, dims))
+    .filter(({ dims }) => !beddingLayersDiffer(guestDims, dims) && !slotReplaced(guestDims, dims))
     .map(({ item, dims }) => footprintCorners(surfaceGuestFootprintOf(item, dims, polygon)));
   const c = Math.cos(rotationY),
     s = Math.sin(rotationY);

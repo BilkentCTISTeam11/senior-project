@@ -7,6 +7,7 @@ import { dimsOf, useEditorStore } from '../editor.store';
 import { itemDims } from '@keyif/scene-engine';
 import { CARRIER_BUTTON_ID, GUESTS_BUTTON_ID } from '../GuestToolbarButtons';
 import { carriesAnything, guestsOf } from '../guests';
+import { slotLabelKey } from '../beddingSlots';
 import { Sheet } from './Sheet';
 
 export const GUESTS_PANEL_ID = 'guests-panel';
@@ -85,6 +86,8 @@ export function GuestListSheet({ onClose }: { onClose: () => void }) {
               // 66-E E6a: a layer-0 guest with drape and fold metadata (only present when the build declares draping) can be shown folded.
               const foldable = guest.anchor === 'SURFACE' && itemDims({ ...guest, fold: undefined }, dimsOf(products))?.fold !== undefined;
               const folded = guest.fold === true;
+              // 66-E E6b: a bedding guest names its slot (pillow, fitted sheet, top cover, throw); only in a build that declares draping.
+              const slotKey = slotLabelKey(product?.categorySlug);
               return (
                 <li
                   key={guest.id}
@@ -112,6 +115,7 @@ export function GuestListSheet({ onClose }: { onClose: () => void }) {
                     </span>
                     <span className="flex min-w-0 flex-col">
                       <span className="truncate text-sm font-semibold text-ink-950">{name}</span>
+                      {slotKey && <span className="truncate text-xs text-ink-500" data-testid="guest-slot">{t(slotKey)}</span>}
                       {variant && <span className="truncate text-xs text-ink-500">{variant.name}</span>}
                       <span className="text-xs text-ink-700">{price}</span>
                       {fresh && <span className="sr-only">{t('editor.guests.justAdded')}</span>}

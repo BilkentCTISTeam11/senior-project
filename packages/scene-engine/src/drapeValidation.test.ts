@@ -191,8 +191,9 @@ describe('E4: reasons', () => {
     const g = guestOf('duvet', { x: 3, y: 0.4, z: 3.5 });
     expect(reasons(run(g, new Map([['bed', sofa], ['duvet', duvet]])).issues)).toEqual(['drape-host']);
     const desk = bedOf(1.6, 0.75, { productId: 'bed', categorySlug: 'calisma-masasi', carriesItems: true, softHostGuests: undefined, softHostSeatFraction: undefined });
-    const sheet = memberOf(1.6, 'sheet', { categorySlug: 'carsaf' }); // no bedding layer yet: the carriesItems path would admit it
-    expect(reasons(run(guestOf('sheet', { x: 3, y: 0.75, z: 3.5 }), new Map([['bed', desk], ['sheet', sheet]])).issues)).toEqual(['drape-host']);
+    // E6b: the fitted sheet is a bedding category now, so a carriesItems desk never carries it (the same host-disabled as the duvet).
+    const sheet = memberOf(1.6, 'sheet', { categorySlug: 'carsaf' });
+    expect(reasons(run(guestOf('sheet', { x: 3, y: 0.75, z: 3.5 }), new Map([['bed', desk], ['sheet', sheet]])).issues)).toContain('host-disabled');
     // A bedding category is never carried: the old host-disabled stays.
     expect(reasons(run(g, new Map([['bed', desk], ['duvet', duvet]])).issues)).toContain('host-disabled');
   });

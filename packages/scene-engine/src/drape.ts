@@ -61,15 +61,17 @@ const ZERO_EPS = 1e-6;
 export const DRAPE_RULES_BY_VERSION: Readonly<Record<number, Readonly<Record<string, DrapeRule>>>> = {
   4: {
     'yorgan-nevresim': { headOffsetM: 0.55, supportMarginW: 0.025, supportMarginL: 0.008, zeroOverhang: false, heightAboveRest: { min: 0.05, max: 0.2 } },
+    // 66-E E6b: the fitted sheet, a `down`-carrying guest (`|height - down - 0.007| <= 0.002`, params-24i.json: skin 0.007, margin 0.014).
+    carsaf: { headOffsetM: 0, supportMarginW: 0.014, supportMarginL: 0.014, zeroOverhang: true, heightAboveRest: { min: 0.005, max: 0.009 } },
   },
 };
 
 /**
  * Leaves whose version-4 row is announced but not sent yet (`yatak-ortusu`: head offset 0.55 per D19, margins "set by the slab
- * rebuild"; `carsaf`: supportMargin 0.014, zeroOverhang, height above rest 0.005..0.009, accepted only once E6 / step 4i0 adds the
- * leaf to `BEDDING_LAYERS`/`FIT_MODES`, else a rule would be accepted for a leaf the layer table does not know). They are NOT in the accepted set, so a `yatak-ortusu` with drape metadata stays flat until the catalogue sends its row.
+ * rebuild"). It is NOT in the accepted set, so a `yatak-ortusu` with drape metadata stays flat until the catalogue sends its row.
+ * (`carsaf` moved to the accepted set in E6b together with its `BEDDING_LAYERS`/`FIT_MODES` entries.)
  */
-export const DRAPE_PENDING_LEAVES_BY_VERSION: Readonly<Record<number, readonly string[]>> = { 4: ['yatak-ortusu', 'carsaf'] };
+export const DRAPE_PENDING_LEAVES_BY_VERSION: Readonly<Record<number, readonly string[]>> = { 4: ['yatak-ortusu'] };
 
 /** The accepted rule of a leaf for a drape version; null when the version is unknown or the leaf has no accepted row. */
 export function drapeRuleFor(version: number, categorySlug: string | undefined): DrapeRule | null {

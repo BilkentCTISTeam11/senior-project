@@ -5125,7 +5125,15 @@
       "noSize": "No size of this product fits this bed. Pick another bed or product.",
       "tooLow": "No size fits this bed",
       "folded": "The duvet is shown folded",
-      "foldToggle": "Show folded"
+      "foldToggle": "Show folded",
+      "topReplaced": "Top cover replaced",
+      "sheetReplaced": "Fitted sheet replaced",
+      "slot": {
+        "pillow": "Pillow",
+        "sheet": "Fitted sheet",
+        "top": "Top cover",
+        "throw": "Throw"
+      }
     },
     "match": {
       "readyOpenings_one": "Suggestions for doors and windows are ready ({{count}})",

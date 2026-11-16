@@ -32,8 +32,8 @@ const duvet = (b: (typeof BEDS)[number]) => ({
   drape: { version: 4, side: b.side, foot: b.foot, down: b.down, refW: b.refW, refL: b.refL } as DrapeMeta,
 });
 const duvetRule = DRAPE_RULES_BY_VERSION[4]!['yorgan-nevresim']!;
-// carsaf is pending until E6 adds the leaf to the layer table: its row is read from the fixture (not accepted by the engine yet).
-const { pending: _pending, ...sheetRule } = (fixture.rules['4'] as Record<string, DrapeRule & { pending?: boolean }>)['carsaf'];
+// E6b: the fitted sheet is an accepted row (the layer table knows the leaf).
+const sheetRule: DrapeRule = DRAPE_RULES_BY_VERSION[4]!['carsaf']!;
 
 describe('drape rules table (parity with the version-4 table shape)', () => {
   it('equals the accepted rows of the fixture and keeps yatak-ortusu pending', () => {
@@ -47,7 +47,8 @@ describe('drape rules table (parity with the version-4 table shape)', () => {
 
   it('accepts a rule only for a leaf the bedding layer table knows (guard for E6: add the leaf there before accepting its row)', () => {
     for (const leaf of Object.keys(DRAPE_RULES_BY_VERSION[4]!)) expect(beddingLayerOf(leaf), leaf).not.toBeNull();
-    expect(DRAPE_PENDING_LEAVES_BY_VERSION[4]).toContain('carsaf');
+    expect(DRAPE_PENDING_LEAVES_BY_VERSION[4]).not.toContain('carsaf');
+    expect(beddingLayerOf('carsaf')).toBe(0);
   });
 
   it('exposes the contract constants', () => {
@@ -57,7 +58,7 @@ describe('drape rules table (parity with the version-4 table shape)', () => {
 
   it('looks a rule up by version and leaf, failing closed on unknown versions, pending and other leaves', () => {
     expect(drapeRuleFor(4, 'yorgan-nevresim')).toBe(duvetRule);
-    expect(drapeRuleFor(4, 'carsaf')).toBeNull(); // pending until E6
+    expect(drapeRuleFor(4, 'carsaf')).toBe(DRAPE_RULES_BY_VERSION[4]!['carsaf']); // accepted in E6b
     expect(drapeRuleFor(4, 'yatak-ortusu')).toBeNull();
     expect(drapeRuleFor(3, 'yorgan-nevresim')).toBeNull();
     expect(drapeRuleFor(99, 'yorgan-nevresim')).toBeNull();

@@ -2,6 +2,7 @@ import { beddingFitMode, beddingLayerOf, beddingSpot, beddingStateOf, drapeOf, f
 import { layeredGuestBase, reseatBeddingLayers } from './beddingLayers';
 import { asPicked, BEDDING_NO_SIZE, chosenProductOf, clearFamilyMembers, beddingOnTopSpot, isDerivedBeddingGuest, isFamilyCached, pickBeddingMember, snapDerivedGuest } from './beddingFit';
 import { beddingDrapeDeclared } from './beddingDrapeGate';
+import { replaceExclusiveSlots, type SlotReplacement } from './beddingSlots';
 import { surfaceCameraTarget } from './surfaceCamera';
 import { create } from 'zustand';
 import {
@@ -5125,8 +5126,13 @@ const state: EditorState = {
   commit: (mutate, options) => {
     const { scene, room, products, past, dragging, templates } = get();
     if (!scene || !room) return;
-    const mutated = mutate(scene);
-    if (mutated === scene) return;
+    const mutatedRaw = mutate(scene);
+    if (mutatedRaw === scene) return;
+    // 66-E E6b: a new or swapped duvet, bedspread or sheet replaces the one in its slot in this same commit (one undo entry).
+    const slotReplacement: SlotReplacement | null = options?.transient
+      ? null
+      : replaceExclusiveSlots(scene.items, mutatedRaw.items, dimsOf(products), products, effectiveRoom(room, mutatedRaw).floorPolygon);
+    const mutated = slotReplacement ? { ...mutatedRaw, items: slotReplacement.items } : mutatedRaw;
     // CV3-03 §8.5 (m9): until 05a run content changes only by deletion; any other mutation of it is refused.
     if (changesRunContent(scene, mutated)) {
       set({ placementNotice: RUN_LOCKED, placementNoticeSeq: get().placementNoticeSeq + 1 });
@@ -5158,6 +5164,12 @@ const state: EditorState = {
             skipWalkway: dragging || transient,
           }),
     });
+    if (slotReplacement?.notice)
+      set({
+        placementNotice: slotReplacement.notice.key,
+        placementNoticeParams: { key: slotReplacement.notice.key, values: { name: slotReplacement.notice.names.join(', ') } },
+        placementNoticeSeq: get().placementNoticeSeq + 1,
+      });
     // 66-E E6a: a draped-bedding guest that came out folded without the user asking (add on top, drop, replace, bed replace) is announced.
     if (!transient && !explicitFold && newlyFolded(scene, next)) set({ placementNotice: 'editor.bedding.folded', placementNoticeSeq: get().placementNoticeSeq + 1 });
   },

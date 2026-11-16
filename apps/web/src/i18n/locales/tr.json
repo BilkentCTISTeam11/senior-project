@@ -5118,7 +5118,15 @@
       "noSize": "Bu yatağa uyan boyutta bir ürün yok. Başka bir yatak ya da ürün seçin.",
       "tooLow": "Bu yatağa uygun boyut yok",
       "folded": "Yorgan katlı gösterildi",
-      "foldToggle": "Katlı göster"
+      "foldToggle": "Katlı göster",
+      "topReplaced": "Üst örtü değiştirildi",
+      "sheetReplaced": "Çarşaf değiştirildi",
+      "slot": {
+        "pillow": "Yastık",
+        "sheet": "Çarşaf",
+        "top": "Üst örtü",
+        "throw": "Battaniye"
+      }
     },
     "match": {
       "readyOpenings_one": "Kapı ve pencereler için öneriler hazır ({{count}})",

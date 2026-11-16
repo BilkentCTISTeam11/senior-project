@@ -7,7 +7,7 @@
  */
 import type { PlacedItem, Vec2 } from '@keyif/scene-schema';
 import { convexPolygonsOverlap, footprintCorners, placedItemRotationY, type Footprint } from './geometry';
-import { BED_HEAD_ZONE_OFFSET, BEDDING_STACK_ALLOWANCE, beddingLayerOf, softSeatFraction, softSeatSupport } from './softHost';
+import { BED_HEAD_ZONE_OFFSET, BEDDING_NO_LIFT_CATEGORIES, BEDDING_STACK_ALLOWANCE, beddingLayerOf, softSeatFraction, softSeatSupport } from './softHost';
 import { guestBaseY, itemSurfaceSupport, surfaceGuestFootprintOf, type SurfaceSpot } from './surfacePlacement';
 import { drapeDownOf, drapeOf, isDrapedLayerZero, supportDimsOf } from './drape';
 import { beddingStateOf, foldedFits, type BeddingState } from './beddingState';
@@ -18,6 +18,7 @@ import type { ProductDims } from './validation';
 export type BeddingMode = 'match' | 'fitDown';
 
 const FIT_MODES: Readonly<Record<string, BeddingMode>> = {
+  carsaf: 'match',
   'yorgan-nevresim': 'match',
   'yatak-ortusu': 'match',
   yastik: 'fitDown',
@@ -216,6 +217,8 @@ export function beddingLayerY(
   let corners: Vec2[] | undefined;
   for (const sibling of siblings) {
     if (!isLowerBeddingLayer(guest.categorySlug, sibling.categorySlug)) continue;
+    // 66-E E6b: nothing lifts for the fitted sheet (a 7 mm skin; pillows rest on the seat plane over it).
+    if (sibling.categorySlug && BEDDING_NO_LIFT_CATEGORIES.includes(sibling.categorySlug)) continue;
     corners ??= footprintCorners(guest.footprint);
     if (!convexPolygonsOverlap(corners, footprintCorners(sibling.footprint))) continue;
     top = Math.max(top, (sibling.y ?? seatY) + sibling.height);
@@ -232,7 +235,7 @@ export function beddingStackCap(
   support: { range?: { max: number } },
   siblings: readonly { item: PlacedItem; dims: ProductDims }[],
 ): number {
-  const covered = siblings.some((sibling) => isDrapedLayerZero(sibling.item, sibling.dims));
+  const covered = siblings.some((sibling) => !BEDDING_NO_LIFT_CATEGORIES.includes(sibling.dims.categorySlug ?? '') && isDrapedLayerZero(sibling.item, sibling.dims));
   return (support.range?.max ?? Infinity) + (covered ? BEDDING_STACK_ALLOWANCE : 0);
 }
 
