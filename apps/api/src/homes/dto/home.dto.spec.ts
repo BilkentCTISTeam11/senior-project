@@ -116,6 +116,31 @@ describe('home capture DTOs: the same rules', () => {
   });
 });
 
+describe('capture layout: the unplaced item of a resumed session (P3-5 5b S2)', () => {
+  const layout = (s: Record<string, unknown>) => ({ levels: [{ elevation: 0, name: 'Zemin' }], spaces: [{ captureKey: ID, placed: false, ...s }], connections: [] });
+  const pose = (extra: Record<string, unknown> = {}) => ({ key: ID, x: 1, z: 2, rotationY: 0.5, ...extra });
+
+  it('accepts sessionPose, levelElevation and elevation on a placed:false item, and none of them', async () => {
+    expect(await rejected(CaptureLayoutDto, layout({}))).toBeNull();
+    expect(await rejected(CaptureLayoutDto, layout({ sessionPose: pose(), levelElevation: 2.8, elevation: 0.1 }))).toBeNull();
+  });
+  it('validates them when present: no null, "", booleans or numeric strings', async () => {
+    for (const field of ['levelElevation', 'elevation']) {
+      for (const value of [null, '', true, '1']) expect(await rejected(CaptureLayoutDto, layout({ [field]: value })), `${field}: ${String(value)}`).not.toBeNull();
+      expect(await rejected(CaptureLayoutDto, layout({ [field]: 1e6 })), `${field} range`).not.toBeNull();
+    }
+    expect(await rejected(CaptureLayoutDto, layout({ sessionPose: null }))).not.toBeNull();
+    expect(await rejected(CaptureLayoutDto, layout({ sessionPose: pose({ key: 'not-a-uuid' }) }))).not.toBeNull();
+    expect(await rejected(CaptureLayoutDto, layout({ sessionPose: { x: 1, z: 2, rotationY: 0 } }))).not.toBeNull();
+    for (const field of ['x', 'z', 'rotationY']) for (const value of [null, '', true, '1', 1e9]) expect(await rejected(CaptureLayoutDto, layout({ sessionPose: pose({ [field]: value }) })), `${field}: ${String(value)}`).not.toBeNull();
+    expect(await rejected(CaptureLayoutDto, layout({ sessionPose: pose({ extra: 1 }) }))).not.toBeNull();
+  });
+  it('x, z and rotationY of an unplaced item stay ignored; a placed item still needs its fields', async () => {
+    expect(await rejected(CaptureLayoutDto, layout({ x: '', z: null, rotationY: true }))).toBeNull();
+    expect(await rejected(CaptureLayoutDto, layout({ placed: true }))).not.toBeNull();
+  });
+});
+
 describe('UpdatePlacementsDto (P3-3d)', () => {
   const pose = (extra: Record<string, unknown> = {}) => ({ id: ID, x: 1, z: 2, rotationY: 0.1, ...extra });
   const body = (extra: Record<string, unknown> = {}) => ({ baseUpdatedAt: '2026-11-10T10:00:00.000Z', spaces: [pose()], ...extra });
@@ -165,3 +190,31 @@ describe('UpdateHomeDto plan-export fields (P3-8c)', () => {
   });
 });
 
+
+/** P3-9 S5: `exterior` is carried as the client sent it; the service validates it with HomeExteriorSchema as a whole. */
+describe('UpdateHomeDto.exterior (P3-9 S5)', () => {
+  const exterior = { v: 1, roof: { type: 'GABLE', pitchDeg: 30, scope: 'TOP' }, plot: { style: 'CITY', seed: 7 } };
+
+  it('passes an object, null and absent through the global pipe untouched', async () => {
+    const withObject = (await run(UpdateHomeDto, { exterior })) as { exterior: unknown };
+    expect(withObject.exterior).toEqual(exterior);
+    expect((await run(UpdateHomeDto, { exterior: null })) as { exterior: unknown }).toMatchObject({ exterior: null });
+    const absent = (await run(UpdateHomeDto, { name: 'Ev' })) as { exterior?: unknown };
+    expect(absent.exterior).toBeUndefined();
+  });
+
+  it('does not coerce inside the object (a numeric string stays a string for the schema to refuse)', async () => {
+    const odd = { v: 1, plot: { style: 'CITY', seed: '7' }, ground: { floorAboveGround: '' } };
+    expect(((await run(UpdateHomeDto, { exterior: odd })) as { exterior: unknown }).exterior).toEqual(odd);
+  });
+
+  it('does not enumerate the schema’s fields: a key the schema may add later passes the DTO (the service refuses or accepts it)', async () => {
+    const future = { v: 1, doors: { 'opening-1': 'BALCONY' }, somethingElse: [1, 2] };
+    expect(await rejected(UpdateHomeDto, { exterior: future })).toBeNull();
+    expect(((await run(UpdateHomeDto, { exterior: future })) as { exterior: unknown }).exterior).toEqual(future);
+  });
+
+  it('still refuses an unknown top-level body key', async () => {
+    expect(await rejected(UpdateHomeDto, { exterior, address: 'x' })).not.toBeNull();
+  });
+});

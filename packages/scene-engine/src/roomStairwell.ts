@@ -85,7 +85,7 @@ export function applyStairwellCut<G extends CuttableRoomGeometry>(
     stairwellWarn('floor cut failed; the floor stays uncut', e);
     return geometry;
   }
-  if (!cut) return geometry;
+  if (!cut || cut.failed) return geometry; // a failed cut was warned about inside `cutRoomFloor`; the identity of `geometry` is the report here
   const ok = [cut.floor, cut.floorBottom, cut.floorHoleSides, ...cut.raisedTops, ...cut.raisedRisers, ...(cut.raisedWallCaps ?? [])].every((m) => m.positions.every(finite));
   if (!ok) return geometry;
   return {
@@ -175,7 +175,7 @@ export function cutCeilingForStairwell(
       raisedTops: [],
       raisedRisers: [],
     });
-    if (!cut) return null;
+    if (!cut || cut.failed) return null;
     const h = room.ceilingHeight;
     // The cut floor (y 0, up) becomes the slab top, the underside (y -WT, down) the ceiling plane, the sides span the slab.
     const result: CeilingStairwellCut = {

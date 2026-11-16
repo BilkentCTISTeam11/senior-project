@@ -9,13 +9,52 @@ import { fetchWithoutNativeCacheBuster } from './nativeFetch';
  * feature that needs the server (the "hangs from the ceiling" switch) only when its key is listed.
  */
 export const STRUCTURE_DROP_CAPABILITY = 'structure-drop@1';
+/** P3-4d: `POST /homes/:id/spaces/:spaceId/merge` ("Tek oda yap") exists. */
+export const HOME_MERGE_CAPABILITY = 'home-merge@1';
+/**
+ * P3-5b: `home.spaces[].sessionPose`, `sessionPose`/`levelElevation`/`elevation` on a `placed: false` capture-layout item and
+ * `PUT /homes/:id/capture-blocks/:sessionKey/placement`. An older API rejects the unknown keys with 400, so the uploader sends them only when listed.
+ */
+export const CAPTURE_BLOCKS_CAPABILITY = 'capture-blocks@1';
+
+/**
+ * P3-8a Rev 3 R3-3/R3-4: `GET /buildings/:id/massing`, the unit warnings and the room summary on `GET /buildings/:id`. The phone's building
+ * entry (the "Binalarım" row, the list and the building screen) appears only when the server lists it, so an older API is never asked for buildings.
+ */
+export const BUILDING_MASSING_CAPABILITY = 'building-massing@1';
 
 /** A hung request rejects after this long, which also clears the cache so the next sheet asks again. */
 export const CAPABILITIES_TIMEOUT_MS = 8000;
 
-let cached: Promise<readonly string[]> | null = null;
+/** `{ refresh: true }` re-reads the list at most this often (an upgraded server is noticed without a restart, a nudge loop does not hammer `/health`). */
+export const CAPABILITIES_REFRESH_MIN_MS = 30_000;
 
-export function fetchServerCapabilities(): Promise<readonly string[]> {
+let cached: Promise<readonly string[]> | null = null;
+let cachedAt = 0;
+
+/**
+ * `refresh` (opt-in, for a caller that acted on an OLD answer and wants to know whether the server has been upgraded since: the uploader's
+ * degraded layout body): when the shared answer is older than `CAPABILITIES_REFRESH_MIN_MS` it is read again and replaces the cache; a failed
+ * re-read rejects for this caller only and leaves the previous answer in place. Everything else shares one answer per app run.
+ */
+export async function fetchServerCapabilities(options: { refresh?: boolean } = {}): Promise<readonly string[]> {
+  if (options.refresh && cached && Date.now() - cachedAt >= CAPABILITIES_REFRESH_MIN_MS) {
+    const previous = cached;
+    const previousAt = cachedAt;
+    cached = null;
+    try {
+      return await readCapabilities();
+    } catch (error) {
+      cached = previous;
+      cachedAt = previousAt;
+      throw error;
+    }
+  }
+  return readCapabilities();
+}
+
+function readCapabilities(): Promise<readonly string[]> {
+  if (!cached) cachedAt = Date.now();
   cached ??= (async () => {
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -37,7 +76,7 @@ export function fetchServerCapabilities(): Promise<readonly string[]> {
 }
 
 /** Tests: forget the shared answer. */
-export function resetServerCapabilities(): void { cached = null; }
+export function resetServerCapabilities(): void { cached = null; cachedAt = 0; }
 
 /** True once the server reports `key`; false while loading, when the request fails or the key is missing. */
 export function useServerCapability(key: string): boolean {
@@ -48,4 +87,20 @@ export function useServerCapability(key: string): boolean {
     return () => { live = false; };
   }, [key]);
   return has;
+}
+
+/**
+ * `useServerCapability` cannot tell "still reading" from "absent" (both false). A screen that must not ask an old API for anything at all, and must
+ * not spin forever either (the buildings list reached by a deep link), needs the three states: `loading` until the shared read ends, then `present` or
+ * `absent` (a failed read counts as absent: nothing is known to be there).
+ */
+export type CapabilityStatus = 'loading' | 'present' | 'absent';
+export function useServerCapabilityStatus(key: string): CapabilityStatus {
+  const [status, setStatus] = useState<CapabilityStatus>('loading');
+  useEffect(() => {
+    let live = true;
+    fetchServerCapabilities().then((keys) => { if (live) setStatus(keys.includes(key) ? 'present' : 'absent'); }, () => { if (live) setStatus('absent'); });
+    return () => { live = false; };
+  }, [key]);
+  return status;
 }

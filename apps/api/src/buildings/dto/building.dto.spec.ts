@@ -2,7 +2,7 @@ import 'reflect-metadata';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { describe, expect, it } from 'vitest';
-import { CreateBuildingDto, CreateBuildingUnitDto, ReorderBuildingLevelsDto, UpdateBuildingDto, UpdateBuildingUnitDto } from './building.dto';
+import { CreateBuildingDto, CreateBuildingUnitDto, ReorderBuildingLevelsDto, UpdateBuildingDto, UpdateBuildingUnitDto, UpdateUnitPlacementsDto } from './building.dto';
 
 const UUID = '0198f1a2-0000-7000-8000-000000000001';
 const UUID2 = '0198f1a2-0000-7000-8000-000000000002';
@@ -42,5 +42,34 @@ describe('building DTOs', () => {
     expect(await errors(ReorderBuildingLevelsDto, { levelIds: [UUID, UUID2] })).toEqual([]);
     expect(await errors(ReorderBuildingLevelsDto, { levelIds: [] })).toContain('levelIds');
     expect(await errors(ReorderBuildingLevelsDto, { levelIds: ['nope'] })).toContain('levelIds');
+  });
+});
+
+describe('placements batch DTO (PATCH /buildings/:id/placements)', () => {
+  const BASE = '2026-11-14T10:00:00.000Z';
+  const item = (over: Record<string, unknown> = {}) => ({ homeId: UUID, baseUpdatedAt: BASE, placement: { bx: 1, bz: 2, bRotationY: 0.5 }, ...over });
+  const batch = (units: unknown[]) => ({ units });
+  it('takes 1 to 50 items; each has a unit id, the unit’s updatedAt and the whole triple or null', async () => {
+    expect(await errors(UpdateUnitPlacementsDto, batch([item(), item({ homeId: UUID2, placement: null })]))).toEqual([]);
+    expect(await errors(UpdateUnitPlacementsDto, batch([item({ by: 3 })]))).toEqual([]);
+    expect(await errors(UpdateUnitPlacementsDto, batch([]))).toContain('units');
+    expect(await errors(UpdateUnitPlacementsDto, batch(Array.from({ length: 51 }, () => item())))).toContain('units');
+    expect(await errors(UpdateUnitPlacementsDto, {})).toContain('units');
+  });
+  it('placement is required but nullable: absent is refused, null clears, a half triple or a NaN is refused; by comes with a placement', async () => {
+    const { placement: _p, ...without } = item();
+    expect(await errors(UpdateUnitPlacementsDto, batch([without]))).toContain('units');
+    expect(await errors(UpdateUnitPlacementsDto, batch([{ ...without, placement: undefined }]))).toContain('units');
+    expect(await errors(UpdateUnitPlacementsDto, batch([item({ placement: null, by: 3 })]))).toEqual([]);
+    expect(await errors(UpdateUnitPlacementsDto, batch([item({ placement: { bx: 1, bz: 2 } })]))).toContain('units');
+    expect(await errors(UpdateUnitPlacementsDto, batch([item({ placement: { bx: Number.NaN, bz: 0, bRotationY: 0 } })]))).toContain('units');
+    expect(await errors(UpdateUnitPlacementsDto, batch([item({ by: 501 })]))).toContain('units');
+  });
+  it('refuses a bad id or date, a null by, and unknown fields (the unit’s other fields are not part of the batch)', async () => {
+    expect(await errors(UpdateUnitPlacementsDto, batch([item({ homeId: 'x' })]))).toContain('units');
+    expect(await errors(UpdateUnitPlacementsDto, batch([item({ baseUpdatedAt: 'nope' })]))).toContain('units');
+    expect(await errors(UpdateUnitPlacementsDto, batch([item({ baseUpdatedAt: undefined })]))).toContain('units');
+    expect(await errors(UpdateUnitPlacementsDto, batch([item({ by: null })]))).toContain('units');
+    expect(await errors(UpdateUnitPlacementsDto, batch([item({ unitNo: '5' })]))).toContain('units');
   });
 });

@@ -5,7 +5,7 @@ import { ConnectionSource, Prisma, type HomeLevel } from '../../generated/prisma
 import { PrismaService } from '../../prisma/prisma.service';
 import { RoomsService, type RoomView } from '../../rooms/rooms.service';
 import { connectionShapeError, HOME_LIMITS, openingIdsOf, orderStairSpaces } from '../homes.rules';
-import { HomesService, homeSpaceView, limit, LIVE_SPACE, roomGeometries, type HomeDetailView } from '../homes.service';
+import { HomesService, homeSpaceView, limit, LIVE_SPACE, roomGeometries, sessionPoseOf, type HomeDetailView } from '../homes.service';
 import type { CaptureHomeRoomDto, CaptureLayoutDto } from './dto/home-capture.dto';
 import { capturePlacement, connectionsInScope, diffConnections, LEVEL_MATCH_TOLERANCE, matchLevel, rankByElevation, stairSeedUpdate, unorderedPair, type LevelLike } from './home-capture.rules';
 
@@ -183,7 +183,7 @@ export class HomeCaptureService {
       const keys = [...new Set([...spaceKeys, ...dto.connections.flatMap((c) => [c.a.captureKey, c.b.captureKey])])];
       const rows = keys.length === 0 ? [] : await tx.homeSpace.findMany({
         where: { homeId, captureKey: { in: keys }, ...LIVE_SPACE },
-        select: { id: true, roomId: true, captureKey: true, captureManaged: true, captureAnchorX: true, captureAnchorZ: true, levelId: true, x: true, z: true, rotationY: true, elevation: true, placed: true, scanPose: true },
+        select: { id: true, roomId: true, captureKey: true, captureManaged: true, captureAnchorX: true, captureAnchorZ: true, levelId: true, x: true, z: true, rotationY: true, elevation: true, placed: true, scanPose: true, sessionPose: true },
       });
       const byKey = new Map(rows.map((r) => [r.captureKey!, r]));
       const missing = keys.find((k) => !byKey.has(k));
@@ -191,9 +191,13 @@ export class HomeCaptureService {
         throw new NotFoundException({ code: 'CAPTURE_SPACE_NOT_FOUND', message: 'No live space of this home has that captureKey.', details: { captureKey: missing } });
 
       // 1. Levels by elevation; an existing level keeps its name and elevation (R2).
-      // Only levels a placed, capture-managed space of the body lands on: a level wanted only by user-edited or unplaced
-      // spaces would be created and removed again (step 4) on every retry, churning level ids.
-      const landing = dto.spaces.filter((s) => s.placed !== false && byKey.get(s.captureKey)!.captureManaged);
+      // Only levels a placed, capture-managed space of the body lands on (or a still unplaced, capture-managed one that names its level,
+      // P3-5 5b D3): a level wanted only by user-edited or unplaced spaces without a level would be created and removed again (step 4)
+      // on every retry, churning level ids.
+      const landing = dto.spaces.filter((s) => {
+        const row = byKey.get(s.captureKey)!;
+        return row.captureManaged && (s.placed !== false || (!row.placed && s.levelElevation !== undefined));
+      });
       const wanted = dto.levels.filter((l) => landing.some((s) => Math.abs(s.levelElevation! - l.elevation) <= LEVEL_MATCH_TOLERANCE + 1e-9));
       const before = await tx.homeLevel.findMany({ where: { homeId } });
       const upserted = await this.upsertLevels(tx, homeId, before, wanted);
@@ -206,7 +210,15 @@ export class HomeCaptureService {
           skipped.push({ kind: 'space', ref: s.captureKey, code: 'USER_EDITED' });
           continue;
         }
-        if (s.placed === false) continue;
+        if (s.placed === false) {
+          // P3-5 5b D3: a still unplaced, capture-managed space of a resumed session may get its level, elevation and session pose;
+          // never x, z or `placed`. A space that is already placed (by hand, by a block, by an earlier layout) is left exactly as it is.
+          if (!row.placed) {
+            const data = this.unplacedUpdate(s, row, levels);
+            if (Object.keys(data).length > 0) await tx.homeSpace.update({ where: { id: row.id }, data });
+          }
+          continue;
+        }
         const level = matchLevel(levels, s.levelElevation!);
         if (!level)
           throw new BadRequestException({ code: 'VALIDATION_FAILED', message: 'A space’s levelElevation matches no level of the home or the body.', details: { captureKey: s.captureKey } });
@@ -215,8 +227,14 @@ export class HomeCaptureService {
         // a space is capture-managed only while it has no scan pose, since a manual placement clears captureManaged and putting it back on
         // its scan pose, the only way to hand it back, clears the pose. Kept as a guard for rows edited otherwise.)
         const hasScanPose = (row.scanPose ?? null) !== null;
-        const next = { levelId: level.id, x: p.x, z: p.z, rotationY: p.rotationY, elevation: s.elevation!, placed: true, ...(hasScanPose ? { scanPose: Prisma.DbNull } : {}) };
-        if (!row.placed || hasScanPose || next.levelId !== row.levelId || !same(next.x, row.x) || !same(next.z, row.z) || !same(next.rotationY, row.rotationY) || !same(next.elevation, row.elevation))
+        // P3-5 5b D4: and forgets the session pose of its unplaced days.
+        const hasSessionPose = (row.sessionPose ?? null) !== null;
+        const next = {
+          levelId: level.id, x: p.x, z: p.z, rotationY: p.rotationY, elevation: s.elevation!, placed: true,
+          ...(hasScanPose ? { scanPose: Prisma.DbNull } : {}),
+          ...(hasSessionPose ? { sessionPose: Prisma.DbNull } : {}),
+        };
+        if (!row.placed || hasScanPose || hasSessionPose || next.levelId !== row.levelId || !same(next.x, row.x) || !same(next.z, row.z) || !same(next.rotationY, row.rotationY) || !same(next.elevation, row.elevation))
           await tx.homeSpace.update({ where: { id: row.id }, data: next });
       }
 
@@ -343,6 +361,80 @@ export class HomeCaptureService {
   }
 
   /**
+   * P3-5 5b D3: the columns a layout item with `placed: false` writes for a still unplaced, capture-managed row, only where they differ
+   * from the stored ones: `levelId` (from `levelElevation`), `elevation` and `sessionPose` (the submitted-frame pose re-anchored by the
+   * row's capture anchor, exactly as a placed item's pose is). Never x, z, rotationY or placed.
+   */
+  private unplacedUpdate(
+    s: CaptureLayoutDto['spaces'][number],
+    row: { captureKey: string | null; captureAnchorX: number; captureAnchorZ: number; levelId: string; elevation: number; sessionPose: unknown },
+    levels: readonly HomeLevel[],
+  ): Prisma.HomeSpaceUncheckedUpdateInput {
+    const data: Prisma.HomeSpaceUncheckedUpdateInput = {};
+    if (s.levelElevation !== undefined) {
+      const level = matchLevel(levels, s.levelElevation);
+      if (!level)
+        throw new BadRequestException({ code: 'VALIDATION_FAILED', message: 'A space’s levelElevation matches no level of the home or the body.', details: { captureKey: s.captureKey } });
+      if (level.id !== row.levelId) data.levelId = level.id;
+    }
+    if (s.elevation !== undefined && !same(s.elevation, row.elevation)) data.elevation = s.elevation;
+    if (s.sessionPose) {
+      const p = capturePlacement({ x: s.sessionPose.x, z: s.sessionPose.z, rotationY: s.sessionPose.rotationY }, [row.captureAnchorX, row.captureAnchorZ]);
+      const stored = sessionPoseOf(row.sessionPose);
+      if (!stored || stored.key !== s.sessionPose.key || !same(stored.x, p.x) || !same(stored.z, p.z) || !same(stored.rotationY, p.rotationY))
+        data.sessionPose = { key: s.sessionPose.key, x: p.x, z: p.z, rotationY: p.rotationY };
+    }
+    return data;
+  }
+
+  // ───────────────────────── PUT /homes/:id/capture-blocks/:sessionKey/placement (P3-5 5b D5, D7) ─────────────────────────
+
+  /**
+   * Places a block (the live, unplaced spaces of the home whose `session_pose.key` is `sessionKey`) with explicit poses, in one
+   * transaction: the home lock with `baseUpdatedAt` (404 HOME_NOT_FOUND, 409 HOME_CHANGED), then the set check, then the shared core of
+   * `PUT /placements` (`HomesService.updatePlacementsInTx`: the writes with `placed: true`, `captureManaged: false` and the session pose
+   * cleared, the stair re-basing and the stair overlap and solid checks), then the seed of the CAPTURE stairs whose two ends are both
+   * members. The set must be exactly the block: a listed space that is not a member (placed, another session's, unknown, another home's)
+   * or a member left out is 409 BLOCK_CHANGED with `details: { missing, unexpected }` and nothing is written.
+   */
+  async placeCaptureBlock(
+    userId: string,
+    homeId: string,
+    sessionKey: string,
+    input: { baseUpdatedAt: string; spaces: { id: string; x: number; z: number; rotationY: number }[] },
+  ): Promise<HomeDetailView> {
+    if (new Set(input.spaces.map((s) => s.id)).size !== input.spaces.length)
+      throw new BadRequestException({ code: 'VALIDATION_FAILED', message: 'A space is listed twice in spaces.' });
+    if (Number.isNaN(new Date(input.baseUpdatedAt).getTime()))
+      throw new BadRequestException({ code: 'VALIDATION_FAILED', message: 'baseUpdatedAt is not a date.' });
+    return this.prisma.$transaction(async (tx) => {
+      await this.lockHome(tx, userId, homeId, input.baseUpdatedAt);
+      // At most 200 spaces per home: the block is found in memory (no index on the json).
+      const rows = await tx.homeSpace.findMany({ where: { homeId, ...LIVE_SPACE }, select: { id: true, placed: true, sessionPose: true } });
+      const members = new Set(rows.filter((r) => !r.placed && sessionPoseOf(r.sessionPose)?.key === sessionKey).map((r) => r.id));
+      const named = new Set(input.spaces.map((sp) => sp.id));
+      const unexpected = input.spaces.map((sp) => sp.id).filter((id) => !members.has(id));
+      const missing = [...members].filter((id) => !named.has(id)).sort();
+      if (unexpected.length > 0 || missing.length > 0)
+        throw new ConflictException({
+          code: 'BLOCK_CHANGED',
+          message: 'The pending scan changed. Reload the home and try again.',
+          details: { missing, unexpected },
+        });
+      await this.homes.updatePlacementsInTx(tx, homeId, input.spaces);
+      const stairs = await tx.homeConnection.findMany({
+        where: { homeId, source: ConnectionSource.CAPTURE, kind: 'STAIR' },
+        select: { spaceAId: true, spaceBId: true },
+      });
+      const pairs = new Set(
+        stairs.filter((c) => c.spaceBId !== null && members.has(c.spaceAId) && members.has(c.spaceBId)).map((c) => unorderedPair(c.spaceAId, c.spaceBId)),
+      );
+      if (pairs.size > 0) await this.seedStairs(tx, homeId, await tx.homeLevel.findMany({ where: { homeId } }), pairs);
+      return this.homes.get(userId, homeId, tx);
+    });
+  }
+
+  /**
    * P3-6i i3 (Rev 2 "Seeding"): for every CAPTURE STAIR row between the layout's stair pairs, re-reads the home's spaces
    * (placement, level, elevation) and the two rooms' geometry in the same shapes GET /homes/:id returns, computes the
    * engine's `seedStairParams` and writes the params only when they differ from the stored ones (clearing to null when
@@ -361,7 +453,7 @@ export class HomeCaptureService {
       if (rows.length > 0) {
         const spaces = await tx.homeSpace.findMany({
           where: { homeId, ...LIVE_SPACE },
-          select: { id: true, levelId: true, kind: true, roomType: true, x: true, z: true, rotationY: true, elevation: true, placed: true, captureManaged: true, scanPose: true, room: { select: { id: true, name: true, ceilingHeight: true } } },
+          select: { id: true, levelId: true, kind: true, roomType: true, x: true, z: true, rotationY: true, elevation: true, placed: true, captureManaged: true, scanPose: true, sessionPose: true, room: { select: { id: true, name: true, ceilingHeight: true } } },
         });
         // Only the stairs' own rooms are read; the other spaces matter by level and elevation alone (floor mismatch check).
         const ends = new Set(rows.flatMap((r) => [r.spaceAId, r.spaceBId!]));
@@ -387,9 +479,10 @@ export class HomeCaptureService {
   // ───────────────────────── shared ─────────────────────────
 
   /** The P3-0 home lock; an unknown, foreign or soft-deleted home answers 404 HOME_NOT_FOUND (§5.2, §5.3). */
-  private async lockHome(tx: Tx, userId: string, homeId: string): Promise<void> {
+  private async lockHome(tx: Tx, userId: string, homeId: string, baseUpdatedAt?: string): Promise<void> {
     try {
-      await this.homes.lock(tx, userId, homeId);
+      if (baseUpdatedAt === undefined) await this.homes.lock(tx, userId, homeId);
+      else await this.homes.lock(tx, userId, homeId, baseUpdatedAt);
     } catch (error) {
       if (error instanceof NotFoundException) throw homeNotFound();
       throw error;

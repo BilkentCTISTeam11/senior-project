@@ -18,6 +18,7 @@ import i18n from '../i18n';
 import { toast } from '../ui';
 
 let mockProps: WebViewProps;
+const mockInject = jest.fn();
 jest.mock('react-native-gesture-handler', () => jest.requireActual('../test-utils/gestureMocks').gestureHandlerMock());
 jest.mock('react-native-reanimated', () => jest.requireActual('../test-utils/gestureMocks').reanimatedMock());
 jest.mock('react-native-worklets', () => jest.requireActual('../test-utils/gestureMocks').workletsMock());
@@ -34,7 +35,7 @@ jest.mock('../capture/SavedRoomOpenings', () => ({ SavedRoomOpenings: ({ spaceId
 jest.mock('../rooms/openRoom', () => ({ openRoom: jest.fn().mockResolvedValue(undefined), findLatestDesign: jest.fn(), createNamedDesignAndOpen: jest.fn().mockResolvedValue(undefined) }));
 jest.mock('react-native-webview', () => ({ WebView: jest.requireActual<typeof ReactModule>('react').forwardRef((props: WebViewProps, ref: React.Ref<unknown>) => {
   mockProps = props;
-  jest.requireActual<typeof ReactModule>('react').useImperativeHandle(ref, () => ({ injectJavaScript: jest.fn(), reload: jest.fn() }), []);
+  jest.requireActual<typeof ReactModule>('react').useImperativeHandle(ref, () => ({ injectJavaScript: mockInject, reload: jest.fn() }), []);
   return jest.requireActual<typeof ReactModule>('react').createElement(jest.requireActual<typeof NativeModule>('react-native').View, { testID: 'native-3d' });
 }) }));
 
@@ -263,6 +264,77 @@ describe('3D screen', () => {
     await act(() => mockProps.onMessage?.({ nativeEvent: { url: 'https://evil.example/embed/home/h1', data: JSON.stringify({ type: 'homeRoom/selected', spaceId: 's-a' }) } } as Parameters<NonNullable<WebViewProps['onMessage']>>[0]));
     expect(ActionSheetIOS.showActionSheetWithOptions).not.toHaveBeenCalled();
     expect(findLatestDesign).not.toHaveBeenCalled();
+  });
+});
+
+describe('closing the room sheet deselects the room in the page (homeRoom/deselect)', () => {
+  const sentDeselects = () => mockInject.mock.calls.filter(([script]) => String(script).includes('"homeRoom/deselect"')).length;
+  const lastSheet = () => jest.mocked(ActionSheetIOS.showActionSheetWithOptions).mock.calls.at(-1)!;
+  const openSheet = async () => {
+    await message({ type: 'homeRoom/selected', spaceId: 's-a' });
+    const [options, select] = lastSheet();
+    return { options: options.options, select, cancel: options.options.length - 1 };
+  };
+  const openScreen = async () => {
+    mockHome(home([space('s-a', 'r-a', 'Atelier')]));
+    const screen = await render(<HomeDollhouseScreen />, { wrapper });
+    await waitFor(() => expect(mockProps.onMessage).toBeDefined());
+    return screen;
+  };
+  it('cancelling the sheet posts exactly one homeRoom/deselect to the page', async () => {
+    await openScreen();
+    await message({ type: 'ready' });
+    const sheet = await openSheet();
+    expect(sentDeselects()).toBe(0);
+    await act(() => sheet.select(sheet.cancel));
+    expect(sentDeselects()).toBe(1);
+    const script = mockInject.mock.calls.map(([value]) => String(value)).find((value) => value.includes('"homeRoom/deselect"'))!;
+    expect(script).toContain(`location.origin === ${JSON.stringify(origin)}`); // the origin guard of every host message
+    expect(script).toContain('{"type":"homeRoom/deselect"}');
+    // The same sheet's callback never fires twice.
+    await act(() => sheet.select(sheet.cancel));
+    expect(sentDeselects()).toBe(1);
+  });
+  it('choosing an action in the sheet (the room stays the subject) posts none', async () => {
+    await openScreen();
+    await message({ type: 'ready' });
+    const sheet = await openSheet();
+    await act(() => sheet.select(sheet.options.indexOf('Open in editor')));
+    expect(openRoom).toHaveBeenCalledTimes(1);
+    expect(sentDeselects()).toBe(0);
+  });
+  it('a cleared selection reported by the page closes the sheet state and posts no deselect back, not even when the native sheet then reports its dismissal', async () => {
+    await openScreen();
+    await message({ type: 'ready' });
+    const sheet = await openSheet();
+    await message({ type: 'homeRoom/cleared' });
+    expect(sentDeselects()).toBe(0);
+    await act(() => sheet.select(sheet.cancel)); // iOS: the native sheet cannot be withdrawn, its late dismissal must not echo
+    expect(sentDeselects()).toBe(0);
+    // A cleared report with no sheet open does nothing either, and the next sheet works again.
+    await message({ type: 'homeRoom/cleared' });
+    const again = await openSheet();
+    await act(() => again.select(again.cancel));
+    expect(sentDeselects()).toBe(1);
+  });
+  it('posts nothing before the page is ready, and again nothing after a reload took its readiness away', async () => {
+    await openScreen();
+    const early = await openSheet();
+    await act(() => early.select(early.cancel));
+    expect(sentDeselects()).toBe(0);
+    await message({ type: 'ready' });
+    const ready = await openSheet();
+    await act(() => { mockProps.onLoadStart?.({ nativeEvent: { url: `${origin}/embed/home/h1` } } as Parameters<NonNullable<WebViewProps['onLoadStart']>>[0]); });
+    await act(() => ready.select(ready.cancel));
+    expect(sentDeselects()).toBe(0);
+  });
+  it('a message from an untrusted sender (homeRoom/cleared from another origin) changes nothing', async () => {
+    await openScreen();
+    await message({ type: 'ready' });
+    const sheet = await openSheet();
+    await act(() => mockProps.onMessage?.({ nativeEvent: { url: 'https://evil.example/embed/home/h1', data: JSON.stringify({ type: 'homeRoom/cleared' }) } } as Parameters<NonNullable<WebViewProps['onMessage']>>[0]));
+    await act(() => sheet.select(sheet.cancel));
+    expect(sentDeselects()).toBe(1); // the sheet was still open, so its dismissal counts
   });
 });
 

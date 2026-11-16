@@ -626,6 +626,46 @@
       "days": "{{count}} d ago"
     }
   },
+  "buildings": {
+    "entry": {
+      "title": "My buildings",
+      "summary_one": "{{count}} building",
+      "summary_other": "{{count}} buildings",
+      "label_one": "My buildings, {{count}} building",
+      "label_other": "My buildings, {{count}} buildings"
+    },
+    "listTitle": "My buildings",
+    "screenTitle": "Building",
+    "empty": "No buildings yet",
+    "unavailable": "Buildings are not available on this server yet.",
+    "emptyBody": "You can create buildings on the web.",
+    "loadError": "The building could not be loaded. Check your connection and try again.",
+    "notFound": "Building not found. It may have been deleted, or you may not have access.",
+    "levels_one": "{{count}} level",
+    "levels_other": "{{count}} levels",
+    "units_one": "{{count}} unit",
+    "units_other": "{{count}} units",
+    "unitsTitle": "Units",
+    "unitsEmpty": "This building has no units yet.",
+    "unit": {
+      "unnamed": "Unnamed unit",
+      "number": "No. {{no}}",
+      "estimate": "{{label}} (estimate)",
+      "warnings_one": "{{count}} warning",
+      "warnings_other": "{{count}} warnings",
+      "openHint": "Opens the home"
+    },
+    "kind": {
+      "FLAT": "Flat",
+      "SHOP": "Shop",
+      "OFFICE": "Office",
+      "STORAGE": "Storage",
+      "PARKING": "Parking",
+      "COMMON": "Common area",
+      "TECHNICAL": "Technical",
+      "OTHER": "Other"
+    }
+  },
   "homes": {
     "netArea": "{{area}} m² (net area from scan)",
     "areaTable": {
@@ -644,6 +684,60 @@
       "deleteConfirm": "Delete {{name}}?",
       "deleted": "{{name}} deleted"
     },
+    "merge": {
+      "action": "Make one room",
+      "nested": "{{b}} was scanned inside {{a}}. Make one room and keep “{{b}}” as a zone?",
+      "title": "Make one room?",
+      "confirm": "Make one room",
+      "changed": "The home changed, try again",
+      "refreshed": "The home changed meanwhile; the summary was refreshed. Check it again before confirming.",
+      "done": "Made one room: {{a}} (“{{b}}” zone).",
+      "doneNoZone": "Made one room: {{a}}.",
+      "fitHint": "Press “Fit to space” in the stair editor.",
+      "zoneSkipped": {
+        "TOO_SMALL": "the zone would be under 2 m²",
+        "TOO_NARROW": "the zone would be narrower than 1.2 m",
+        "NOT_ONE_PIECE": "the zone is not one piece",
+        "ZONE_LIMIT": "the room already has the most zones it can hold",
+        "INVALID": "the zone is not valid"
+      },
+      "lines": {
+        "zone": "{{b}} is removed; {{a}} gets a “{{zone}}” zone ({{area}} m²).",
+        "noZone": "{{b}} is removed. No zone is created: {{reason}}.",
+        "ceiling": "The ceiling takes {{a}}'s height: {{to}} m ({{b}}: {{from}} m).",
+        "floorDelta": "Floor difference {{cm}} cm: the rise of the stair joined to this room changes by {{cm}} cm.",
+        "movedObjects_one": "{{count}} object moves into {{a}}.",
+        "movedObjects_other": "{{count}} objects move into {{a}}.",
+        "movedStructures_one": "{{count}} structure moves into {{a}}.",
+        "movedStructures_other": "{{count}} structures move into {{a}}.",
+        "movedOpenings_one": "{{count}} door or window moves onto a wall of {{a}}.",
+        "movedOpenings_other": "{{count}} doors or windows move onto walls of {{a}}.",
+        "droppedOpenings_one": "{{count}} door or window cannot move and is deleted.",
+        "droppedOpenings_other": "{{count}} doors or windows cannot move and are deleted.",
+        "droppedStructures_one": "{{count}} structure lies outside {{a}} and is deleted.",
+        "droppedStructures_other": "{{count}} structures lie outside {{a}} and are deleted.",
+        "duplicates_one": "{{count}} object seems to be scanned in both rooms; both are kept.",
+        "duplicates_other": "{{count}} objects seem to be scanned in both rooms; both are kept.",
+        "connectionsRemoved_one": "{{count}} connection is deleted.",
+        "connectionsRemoved_other": "{{count}} connections are deleted.",
+        "connectionsRepointed_one": "{{count}} connection moves to {{a}}.",
+        "connectionsRepointed_other": "{{count}} connections move to {{a}}.",
+        "irreversible": "This cannot be undone."
+      },
+      "refusal": {
+        "ROOM_HAS_DESIGN": "{{name}} has a design. Remove its items or delete the design first.",
+        "MERGE_FLOOR_MISMATCH": "The two floors differ by more than 30 cm; they cannot be merged.",
+        "MERGE_HAS_AREAS": "The room to be removed has a raised floor or ceiling area; these cannot move, so the rooms cannot be merged.",
+        "MERGE_NOT_NESTED": "These two rooms no longer look nested; the home may have changed.",
+        "MERGE_TOO_LARGE": "The merged room would be too large (at most 150 objects and 20 structures).",
+        "MERGE_KIND_MISMATCH": "An outdoor area and an indoor room cannot be merged.",
+        "MERGE_NOT_ONE_PIECE": "The merged floor would not be one piece; they cannot be merged.",
+        "MERGE_INVALID": "The merged room would not be valid, so nothing was merged and nothing changed.",
+        "STAIR_ROOM_NOT_ELIGIBLE": "A stair starts in this room; mark the larger room as a stair room first.",
+        "OPENING_ABOVE_CEILING": "A door or window to move is taller than the larger room's ceiling; they cannot be merged.",
+        "OTHER": "Could not merge; nothing changed."
+      }
+    },
     "plan": {
       "stairProjectionLegend": "Dashed line: projection of the stairs from the floor below.",
       "stairWellLegend": "Floor opening: derived from the stair model; it is not a scanned wall opening.",
@@ -654,10 +748,68 @@
       "labelStairs_other": ", {{count}} staircases",
       "stairUp": "Up",
       "stairDown": "Down",
+      "void": "VOID",
       "hint": "Use the list of rooms below to open a room.",
       "levels": "Floors",
       "notPlaced": "Not placed",
       "empty": "No rooms to draw on this floor."
+    },
+    "block": {
+      "cardTitle_one": "{{count}} new room is waiting to be placed",
+      "cardTitle_other": "{{count}} new rooms are waiting to be placed",
+      "cardHint": "This scan has not been placed in the home yet. The rooms are correctly positioned relative to each other; you take the block from beside the plan and put it where it belongs.",
+      "scanRunning": "The scan is still running. You can place it after \"Finish home\".",
+      "place": "Place",
+      "title": "Place the scan",
+      "banner": "The rooms of the new scan move and turn as one piece; their positions relative to each other do not change. Old rooms stay where they are.",
+      "hint": "Drag the block or use the buttons.",
+      "markClear": "No overlap with the old rooms.",
+      "markCrossings_one": "Overlap with the old rooms in {{count}} room pair.",
+      "markCrossings_other": "Overlap with the old rooms in {{count}} room pairs.",
+      "markOverlaps_one": "{{count}} room lies inside an old room.",
+      "markOverlaps_other": "{{count}} rooms lie inside an old room.",
+      "markCheckFailed": "The overlap could not be checked.",
+      "saved": "New rooms placed",
+      "savedLinked": "New rooms placed, door linked",
+      "savedLinkDropped": "New rooms placed. The door was not linked because the block moved off it.",
+      "linkFailed": "New rooms placed, but the door could not be linked.",
+      "linked": "Door linked",
+      "changed": "The home changed elsewhere and was reloaded. The pending scan may have changed; check it and place it again.",
+      "changedKept": "The home changed elsewhere and was reloaded. Your placement was kept; check it and save again.",
+      "linkTitle": "The door link could not be made",
+      "linkRetry": "Link the door",
+      "linkClose": "Close",
+      "linkError": {
+        "inUse": "One of these doors already belongs to another connection.",
+        "unknown": "One of the doors no longer exists.",
+        "changed": "The home changed; try again.",
+        "gone": "The room or the home was not found.",
+        "other": "The link could not be made; try again."
+      },
+      "door": {
+        "open": "Place by door",
+        "close": "Close place by door",
+        "help": "Pick a door of the old plan and a door of the new rooms; the block lands where the two doors face each other.",
+        "oldRooms": "Room of the old plan",
+        "newRooms": "New room",
+        "doors": "Door",
+        "noDoors": "No door to pick.",
+        "kind": {
+          "DOOR": "Door",
+          "OPENING": "Opening"
+        },
+        "row": "{{kind}} {{cm}} cm, wall {{wall}}",
+        "rowInner": "{{kind}} {{cm}} cm, interior wall",
+        "ok": "Door {{cm}} cm, offset {{shift}} cm. Wall gap about {{gap}} cm (estimate).",
+        "ambiguous": "Two placements are possible. Pick one.",
+        "candidate": "Option {{n}} (overlap {{area}} m²)",
+        "level": "These doors are on different floors. The block did not move.",
+        "width": "The door widths differ by {{cm}} cm; they cannot be the same door. The block did not move.",
+        "noMatch": "The doors do not match. Place the block by hand.",
+        "linkNote": "On save these two doors will be linked.",
+        "clear": "Change door",
+        "manual": "Place by hand"
+      }
     },
     "placement": {
       "enter": "Adjust placement",

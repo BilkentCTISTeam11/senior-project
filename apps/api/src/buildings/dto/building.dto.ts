@@ -9,6 +9,7 @@ import {
   IsNumber,
   IsUUID,
   Length,
+  IsDefined,
   Max,
   Min,
   ValidateIf,
@@ -150,4 +151,35 @@ export class UpdateBuildingUnitDto extends UnitFieldsDto {
 
 export class FootprintsQuery {
   @ApiProperty({ format: 'uuid', description: 'A level of this building' }) @IsUUID() levelId!: string;
+}
+
+/** One unit of `PATCH /buildings/:id/placements`. */
+export class UnitPlacementItemDto {
+  @ApiProperty({ format: 'uuid', description: 'A unit of this building (its home id)' }) @Raw() @IsUUID() homeId!: string;
+  @ApiProperty({ format: 'date-time', description: 'The unit’s updatedAt the client loaded (optimistic concurrency per unit); a stale one rejects the whole batch with 409 UNIT_CHANGED' })
+  @Raw()
+  @IsISO8601({ strict: true })
+  baseUpdatedAt!: string;
+  @ApiProperty({ type: UnitPlacementDto, nullable: true, description: 'Required: the whole triple, or null for "not placed"' })
+  @ValidateIf((_: unknown, value: unknown) => value !== null) // null is the clear; undefined falls through to IsDefined
+  @IsDefined()
+  @ValidateNested()
+  @Type(() => UnitPlacementDto)
+  placement!: UnitPlacementDto | null;
+  @ApiPropertyOptional({ minimum: -HOME_MAX_ELEVATION, maximum: HOME_MAX_ELEVATION, description: 'Building elevation of home-frame y = 0; absent leaves it unchanged' })
+  @OptionalNotNull()
+  @IsNumber(FINITE)
+  @Min(-HOME_MAX_ELEVATION)
+  @Max(HOME_MAX_ELEVATION)
+  by?: number;
+}
+
+export class UpdateUnitPlacementsDto {
+  @ApiProperty({ type: [UnitPlacementItemDto], minItems: 1, maxItems: BUILDING_LIMITS.units, description: 'Each unit at most once; written together in one transaction or not at all' })
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(BUILDING_LIMITS.units)
+  @ValidateNested({ each: true })
+  @Type(() => UnitPlacementItemDto)
+  units!: UnitPlacementItemDto[];
 }

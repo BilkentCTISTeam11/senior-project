@@ -11,12 +11,15 @@ import {
   RaisedAreaSchema,
   RoomOpeningSchema,
   RoomStructureSchema,
+  RoomZoneSchema,
   spaceToHome,
   StairParamsSchema,
   StructureOpeningSchema,
   Vec2Schema,
+  type HomeExterior,
   type RaisedArea,
   type RoomDocument,
+  type RoomZone,
   type Vec2,
 } from '@keyif/scene-schema';
 import { hasCapturedStairs, stairFootprintChanged, stairFootprintOutsideRoom, placementMoved, placementPoseChanged, placementStairRewrites, stairOverlapEntry, stairScanObjectsOf, type StairScanObject, stairPairOverlapArea, stairRoomEligible, STAIR_OVERLAP_MIN_AREA, type PlacementPose } from '@keyif/scene-engine';
@@ -32,7 +35,10 @@ import {
   type SpaceKind,
 } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { homeExteriorOf, parseHomeExteriorInput } from './homes.exterior';
 import { assertPlacementSolids, assertStairSolids, readHomeSolidInput } from './homes.solids';
+import { buildContents, CONTENTS_OBJECTS_PER_ROOM_READ_MAX, contentsEtag, type ContentsRoomInput, type ContentsSpaceRow, type HomeContentsBody } from './homes.contents';
+import { etagMatches } from '../buildings/buildings.rules';
 import {
   CONNECTION_PARAMS_MAX_BYTES,
   connectionShapeError,
@@ -77,6 +83,8 @@ export interface HomeSpaceRoomView {
   structures: NonNullable<RoomDocument['structures']>;
   /** P3-3c C0: raised floor areas (dollhouse); `[]` when none or unreadable. */
   raisedAreas: RaisedArea[];
+  /** P3-4: the room's zones (open plan), room frame; the key is absent when the room has none or they are unreadable. */
+  zones?: RoomZone[];
   /** P3-6k: RoomPlan saw a stair in this room (a visible captured `structure.stairs` object); false when none or unreadable. */
   hasCapturedStairs: boolean;
   /** P3-6l: the room's scanned stairs boxes, geometry and category only (room frame); `[]` when none or unreadable. */
@@ -98,6 +106,23 @@ export const scanPoseOf = (value: unknown): ScanPose | null => {
   return parsed.success ? { x: parsed.data.x, z: parsed.data.z, rotationY: parsed.data.rotationY } : null;
 };
 
+/**
+ * P3-5 5b (docs/tasks/mobile/P3-5-resume-later.md Rev 2 D1): where a resumed capture session put a still unplaced space, in that
+ * session's own frame. `key` is the scan session's id; the unplaced spaces of one home that share a key form a block.
+ */
+export interface SessionPose {
+  key: string;
+  x: number;
+  z: number;
+  rotationY: number;
+}
+const SessionPoseSchema = z.object({ key: z.string().min(1), x: z.number().finite(), z: z.number().finite(), rotationY: z.number().finite() });
+/** The stored `session_pose` JSON as a session pose; anything malformed reads as none. */
+export const sessionPoseOf = (value: unknown): SessionPose | null => {
+  const parsed = SessionPoseSchema.safeParse(value);
+  return parsed.success ? { key: parsed.data.key, x: parsed.data.x, z: parsed.data.z, rotationY: parsed.data.rotationY } : null;
+};
+
 export interface HomeSpaceView {
   id: string;
   levelId: string;
@@ -116,6 +141,12 @@ export interface HomeSpaceView {
    * placed it). Sending it back through PUT /homes/:id/placements restores it.
    */
   scanPose: ScanPose | null;
+  /**
+   * P3-5 5b: the pose a resumed capture session gave this space in its own frame; non-null only while the space is unplaced (every
+   * placement clears it). Clients group the unplaced spaces by `sessionPose.key` into a block and place it through
+   * PUT /homes/:id/capture-blocks/:sessionKey/placement. `x`/`z` of the space stay the origin while it is unplaced.
+   */
+  sessionPose: SessionPose | null;
   room: HomeSpaceRoomView;
 }
 
@@ -140,6 +171,8 @@ export interface HomeDetailView {
   outerWallThickness: number | null;
   /** P3-8a/8c: the plan's north direction, radians; null = not set. */
   northAngle: number | null;
+  /** P3-9 S5: the exterior settings (roof, facade, ground, plot), validated by `HomeExteriorSchema`; null = not set (derived defaults). Detail only: never in the list or a public view. */
+  exterior: HomeExterior | null;
   levels: HomeLevelView[];
   spaces: HomeSpaceView[];
   connections: HomeConnectionView[];
@@ -156,7 +189,12 @@ export interface LockedSpace {
   rotationY: number;
   /** P3-3d: the stored `scan_pose` JSON (see `scanPoseOf`); undefined when the caller did not read it. */
   scanPose?: unknown;
+  /** P3-5 5b: the stored `session_pose` JSON (see `sessionPoseOf`); undefined when the caller did not read it. */
+  sessionPose?: unknown;
 }
+
+/** `HomesService.contents`: 304 carries no body (the ETag still goes out). */
+export type ContentsResult = { status: 304; etag: string } | { status: 200; etag: string; body: HomeContentsBody };
 
 export const notFound = (what = 'Home') => new NotFoundException({ code: 'NOT_FOUND', message: `${what} not found.` });
 export const limit = (what: string, max: number) =>
@@ -181,6 +219,8 @@ const RoomGeometrySchema = z.object({
     .nullish()
     .transform((v) => (v ?? []).flatMap((area) => { const parsed = RaisedAreaSchema.safeParse(area); return parsed.success ? [parsed.data] : []; }))
     .catch([]),
+  // P3-4: the zones of an open-plan room, read leniently like `structures`.
+  zones: RoomZoneSchema.array().nullish().transform((v) => v ?? []).catch([]),
   // P3-6k: only the captured objects whose category mentions a stair (see the query); the engine decides what counts.
   stairObjects: z.array(z.unknown()).nullish().transform((v) => v ?? []).catch([]),
 }).transform(({ stairObjects, ...geometry }) => ({ ...geometry, hasCapturedStairs: hasCapturedStairs(stairObjects), stairObjects: stairScanObjectsOf(stairObjects) }));
@@ -188,10 +228,10 @@ export type RoomGeometry = z.infer<typeof RoomGeometrySchema>;
 
 export async function roomGeometries(db: Tx, roomIds: string[]): Promise<Map<string, RoomGeometry | null>> {
   if (roomIds.length === 0) return new Map();
-  const rows = await db.$queryRaw<{ id: string; floor_polygon: unknown; openings: unknown; structure_openings: unknown; structures: unknown; raised_areas: unknown; stair_objects: unknown }[]>`
+  const rows = await db.$queryRaw<{ id: string; floor_polygon: unknown; openings: unknown; structure_openings: unknown; structures: unknown; raised_areas: unknown; zones: unknown; stair_objects: unknown }[]>`
     SELECT id, document->'floorPolygon' AS floor_polygon, document->'openings' AS openings,
            document->'structureOpenings' AS structure_openings, document->'structures' AS structures,
-           document->'raisedAreas' AS raised_areas,
+           document->'raisedAreas' AS raised_areas, document->'zones' AS zones,
            (SELECT COALESCE(jsonb_agg(jsonb_build_object('category', o->'category', 'rawCategory', o->'rawCategory', 'visible', o->'visible', 'width', o->'width', 'depth', o->'depth', 'height', o->'height', 'position', o->'position', 'rotationY', o->'rotationY')), '[]'::jsonb)
               FROM jsonb_array_elements(CASE WHEN jsonb_typeof(document->'capturedObjects') = 'array' THEN document->'capturedObjects' ELSE '[]'::jsonb END) AS o
              WHERE jsonb_typeof(o) = 'object' AND lower(COALESCE(o->>'category', '')) LIKE '%stair%') AS stair_objects
@@ -203,6 +243,7 @@ export async function roomGeometries(db: Tx, roomIds: string[]): Promise<Map<str
       structureOpenings: r.structure_openings,
       structures: r.structures,
       raisedAreas: r.raised_areas,
+      zones: r.zones,
       stairObjects: r.stair_objects,
     });
     return [r.id, parsed.success ? parsed.data : null];
@@ -211,7 +252,7 @@ export async function roomGeometries(db: Tx, roomIds: string[]): Promise<Map<str
 
 /** The view of one live space with its room geometry (null = unreadable document); shared with the capture layout's stair seeding. */
 export function homeSpaceView(
-  s: Pick<HomeSpace, 'id' | 'levelId' | 'kind' | 'roomType' | 'x' | 'z' | 'rotationY' | 'elevation' | 'placed' | 'captureManaged' | 'scanPose'> & {
+  s: Pick<HomeSpace, 'id' | 'levelId' | 'kind' | 'roomType' | 'x' | 'z' | 'rotationY' | 'elevation' | 'placed' | 'captureManaged' | 'scanPose' | 'sessionPose'> & {
     room: { id: string; name: string; ceilingHeight: number };
   },
   doc: RoomGeometry | null,
@@ -228,6 +269,7 @@ export function homeSpaceView(
     placed: s.placed,
     captureManaged: s.captureManaged,
     scanPose: scanPoseOf(s.scanPose),
+    sessionPose: sessionPoseOf(s.sessionPose),
     room: {
       id: s.room.id,
       name: s.room.name,
@@ -237,6 +279,7 @@ export function homeSpaceView(
       structureOpenings: doc?.structureOpenings ?? [],
       structures: doc?.structures ?? [],
       raisedAreas: doc?.raisedAreas ?? [],
+      ...(doc?.zones.length ? { zones: doc.zones } : {}),
       hasCapturedStairs: doc?.hasCapturedStairs ?? false,
       stairObjects: doc?.stairObjects ?? [],
       invalid: doc === null,
@@ -269,12 +312,18 @@ export class HomesService {
    * `userId` has none (rooms written by the old API during a deploy, or inserted directly by fixtures). It acts only on
    * the caller's own rooms (another user's or an unknown room returns null). The space row is read FOR SHARE so a
    * concurrent move (which updates it) is waited for. Designs of the room still without a home (written by the old API
-   * during the deploy window) get its home in both branches. Returns null for templates, orphans and deleted rooms.
+   * during the deploy window) get its home in both branches. Returns null for templates, orphans and deleted rooms (in both branches: the existing branch re-reads the room under the space lock).
    */
   async ensureHome(tx: Tx, userId: string, roomId: string): Promise<{ homeId: string; spaceId: string } | null> {
     const existing = await this.spaceForShare(tx, userId, roomId);
-    // The existing branch does not check deleted_at/is_template: callers must have verified the room is live.
     if (existing) {
+      // Review 2 A3: the space lock above may have waited for a merge or a room delete that committed meanwhile (the space row stays,
+      // only the room is soft-deleted). The caller's own liveness check ran BEFORE that wait, so the room is read again here, in a new
+      // statement (READ COMMITTED: it sees the commit), while the space lock is held: a writer that soft-deletes the room holds that
+      // lock (the merge, `RoomsService.softDeleteRoomInTx`), so no delete can commit between this read and the caller's insert.
+      const live = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM rooms WHERE id = ${roomId} AND user_id = ${userId} AND deleted_at IS NULL AND is_template = false`;
+      if (live.length === 0) return null;
       await tx.design.updateMany({ where: { roomId, homeId: null }, data: { homeId: existing.homeId } });
       return existing;
     }
@@ -351,7 +400,7 @@ export class HomesService {
     await tx.home.updateMany({ where: { id: space.homeId }, data: { updatedAt: new Date() } });
     const locked = await tx.homeSpace.findUnique({
       where: { roomId },
-      select: { id: true, homeId: true, x: true, z: true, rotationY: true, scanPose: true },
+      select: { id: true, homeId: true, x: true, z: true, rotationY: true, scanPose: true, sessionPose: true },
     });
     // A concurrent move switched the space to another home between the read and the lock.
     if (!locked || locked.homeId !== space.homeId)
@@ -369,6 +418,9 @@ export class HomesService {
       // P3-3d: the scan pose is where the scan put the same local origin, so it moves with it: R(its own rotation)(shift) is added.
       const scan = scanPoseOf(space.scanPose);
       const scanMoved = scan ? compensateOriginShift(scan, [0, 0], originShift) : null;
+      // P3-5 5b: the session pose is where the session put the same local origin, in the session's frame: the same compensation, key kept.
+      const session = sessionPoseOf(space.sessionPose);
+      const sessionMoved = session ? compensateOriginShift(session, [0, 0], originShift) : null;
       // The capture anchor (P3-2 §5.3) follows the room's local origin, so a later capture layout given in the
       // originally submitted frame still lands on the same home-frame corners.
       await tx.homeSpace.update({
@@ -377,6 +429,7 @@ export class HomesService {
           x: moved.x,
           z: moved.z,
           ...(scanMoved ? { scanPose: { x: scanMoved.x, z: scanMoved.z, rotationY: scanMoved.rotationY } } : {}),
+          ...(session && sessionMoved ? { sessionPose: { key: session.key, x: sessionMoved.x, z: sessionMoved.z, rotationY: sessionMoved.rotationY } } : {}),
           captureAnchorX: { increment: originShift[0] },
           captureAnchorZ: { increment: originShift[1] },
         },
@@ -459,6 +512,7 @@ export class HomesService {
       customName: home.name,
       outerWallThickness: home.outerWallThickness,
       northAngle: home.northAngle,
+      exterior: homeExteriorOf(home.exterior),
       levels: home.levels.map(levelView),
       spaces: spaces.map((s) => homeSpaceView(s, geometry.get(s.room.id) ?? null)),
       connections: home.connections.map(connectionView),
@@ -467,19 +521,115 @@ export class HomesService {
     };
   }
 
+  // ───────────────────────── contents (P3-3e-3 S2) ─────────────────────────
+
+  /**
+   * GET /homes/:id/contents?levelId= (docs/tasks/mobile/P3-3e3-furniture-boxes.md §2): the furniture boxes of the placed live rooms of ONE
+   * level, the scan's captured objects after the LATEST live design's edits. Read-only. The ETag comes from a light query (room and
+   * design versions, no document and no scene), so an unchanged level answers 304 without reading a single object. A home or level that
+   * is not the caller's answers 404 alike.
+   */
+  async contents(userId: string, id: string, levelId: string, ifNoneMatch?: string): Promise<ContentsResult> {
+    const home = await this.prisma.home.findFirst({ where: { id, userId, deletedAt: null, spaces: { some: LIVE_SPACE } }, select: { id: true } });
+    if (!home) throw notFound();
+    const level = await this.prisma.homeLevel.findFirst({ where: { id: levelId, homeId: id }, select: { id: true } });
+    if (!level) throw notFound('Level');
+    const spaces = await this.readContentsSpaces(userId, id, levelId);
+    const etag = contentsEtag(id, levelId, spaces);
+    if (etagMatches(ifNoneMatch, etag)) return { status: 304, etag };
+    return { status: 200, etag, body: buildContents(levelId, await this.readContentsRooms(spaces)) };
+  }
+
+  /**
+   * The light read: placed spaces of the level whose room is live, each with `rooms.updated_at` and its LATEST live design (newest
+   * `updated_at`, ties by id; the caller's own designs, as `listMine` and the editor's open rule). Timestamps as text keep microseconds
+   * (the generated-models purge sets `updated_at` by hand). Never touches `rooms.document` or `designs.scene`.
+   */
+  private async readContentsSpaces(userId: string, homeId: string, levelId: string): Promise<ContentsSpaceRow[]> {
+    const rows = await this.prisma.$queryRaw<{ space_id: string; room_id: string; room_updated_at: string; design_id: string | null; design_version: number | null; design_updated_at: string | null }[]>`
+      SELECT s.id AS space_id, r.id AS room_id, r.updated_at::text AS room_updated_at,
+             d.id AS design_id, d.version AS design_version, d.updated_at::text AS design_updated_at
+        FROM home_spaces s
+        JOIN rooms r ON r.id = s.room_id AND r.deleted_at IS NULL
+        LEFT JOIN LATERAL (
+          SELECT d.id, d.version, d.updated_at FROM designs d
+           WHERE d.room_id = r.id AND d.deleted_at IS NULL AND d.user_id = ${userId}
+           ORDER BY d.updated_at DESC, d.id DESC LIMIT 1
+        ) d ON true
+       WHERE s.home_id = ${homeId} AND s.level_id = ${levelId} AND s.placed
+       ORDER BY s.created_at ASC, s.id ASC`;
+    return rows.map((r) => ({
+      spaceId: r.space_id,
+      roomId: r.room_id,
+      roomUpdatedAt: r.room_updated_at,
+      designId: r.design_id,
+      designVersion: r.design_version === null ? null : Number(r.design_version),
+      designUpdatedAt: r.design_updated_at,
+    }));
+  }
+
+  /**
+   * The heavy read, by the ids the light read named (so the data and the ETag come from the same "latest design" decision): per room only
+   * the eleven fields of each captured object the views use (no `generatedModel`, `textureUrl`, `source`), the floor polygon and ceiling
+   * height columns; per design only `capturedEdits` and the ids of its items (and only when there is at least one edit).
+   */
+  private async readContentsRooms(spaces: readonly ContentsSpaceRow[]): Promise<ContentsRoomInput[]> {
+    if (spaces.length === 0) return [];
+    const roomIds = spaces.map((s) => s.roomId);
+    const designIds = spaces.flatMap((s) => (s.designId ? [s.designId] : []));
+    const rooms = await this.prisma.$queryRaw<{ id: string; floor_polygon: unknown; ceiling_height: number; objects: unknown }[]>`
+      SELECT r.id, r.floor_polygon, r.ceiling_height,
+             (SELECT COALESCE(jsonb_agg(jsonb_strip_nulls(jsonb_build_object('id', t.o->'id', 'category', t.o->'category', 'rawCategory', t.o->'rawCategory', 'anchor', t.o->'anchor',
+                                                            'width', t.o->'width', 'depth', t.o->'depth', 'height', t.o->'height', 'position', t.o->'position',
+                                                            'rotationY', t.o->'rotationY', 'visible', t.o->'visible', 'colorHex', t.o->'colorHex')) ORDER BY t.n), '[]'::jsonb)
+                FROM jsonb_array_elements(CASE WHEN jsonb_typeof(r.document->'capturedObjects') = 'array' THEN r.document->'capturedObjects' ELSE '[]'::jsonb END) WITH ORDINALITY AS t(o, n)
+               WHERE jsonb_typeof(t.o) = 'object' AND t.n <= ${CONTENTS_OBJECTS_PER_ROOM_READ_MAX}) AS objects
+        FROM rooms r WHERE r.id = ANY(${roomIds}::text[])`;
+    const designs = designIds.length === 0 ? [] : await this.prisma.$queryRaw<{ id: string; edits: unknown; item_ids: unknown }[]>`
+      SELECT d.id, d.scene->'capturedEdits' AS edits,
+             CASE WHEN jsonb_typeof(d.scene->'capturedEdits') = 'array' AND jsonb_array_length(d.scene->'capturedEdits') > 0
+                  THEN (SELECT COALESCE(jsonb_agg(it->'id'), '[]'::jsonb)
+                          FROM jsonb_array_elements(CASE WHEN jsonb_typeof(d.scene->'items') = 'array' THEN d.scene->'items' ELSE '[]'::jsonb END) AS it
+                         WHERE jsonb_typeof(it) = 'object')
+                  ELSE '[]'::jsonb END AS item_ids
+        FROM designs d WHERE d.id = ANY(${designIds}::text[])`;
+    const roomById = new Map(rooms.map((r) => [r.id, r]));
+    const designById = new Map(designs.map((d) => [d.id, d]));
+    return spaces.flatMap((s) => {
+      const room = roomById.get(s.roomId);
+      if (!room) return []; // deleted between the two reads: the next ETag differs, the client revalidates
+      const design = s.designId ? designById.get(s.designId) : undefined;
+      return [{
+        spaceId: s.spaceId,
+        objects: room.objects,
+        floorPolygon: room.floor_polygon,
+        ceilingHeight: Number(room.ceiling_height),
+        hasDesign: design !== undefined,
+        edits: design?.edits ?? [],
+        itemIds: design?.item_ids ?? [],
+      }];
+    });
+  }
+
   // ───────────────────────── write (§5.5) ─────────────────────────
 
-  /** PATCH /homes/:id. Fields left undefined stay as they are; `name: null` follows the primary room, `null` clears the others. */
+  /**
+   * PATCH /homes/:id. Fields left undefined stay as they are; `name: null` follows the primary room, `null` clears the others.
+   * `exterior` (P3-9 S5): an object replaces the stored one (never merged), validated as a whole by `HomeExteriorSchema` and stored as
+   * its parse, before the lock (400 EXTERIOR_INVALID, nothing is locked or written); `null` clears it. Opening ids named inside it
+   * are NOT checked against the home's rooms here: the engine reports a stale one.
+   */
   async updateHome(
     userId: string,
     id: string,
-    input: { name?: string | null; outerWallThickness?: number | null; northAngle?: number | null; baseUpdatedAt?: string },
+    input: { name?: string | null; outerWallThickness?: number | null; northAngle?: number | null; exterior?: unknown; baseUpdatedAt?: string },
   ): Promise<HomeDetailView> {
-    const { name, outerWallThickness, northAngle } = input;
-    if (name === undefined && outerWallThickness === undefined && northAngle === undefined)
+    const { name, outerWallThickness, northAngle, exterior } = input;
+    if (name === undefined && outerWallThickness === undefined && northAngle === undefined && exterior === undefined)
       throw new BadRequestException({ code: 'VALIDATION_FAILED', message: 'Nothing to update.' });
     if (outerWallThickness != null && !(outerWallThickness >= HOME_OUTER_WALL_MIN && outerWallThickness <= HOME_OUTER_WALL_MAX))
       throw new BadRequestException({ code: 'VALIDATION_FAILED', message: `outerWallThickness must be ${HOME_OUTER_WALL_MIN}..${HOME_OUTER_WALL_MAX} m.` });
+    const parsedExterior = exterior === undefined || exterior === null ? exterior : parseHomeExteriorInput(exterior);
     return this.prisma.$transaction(async (tx) => {
       await this.lock(tx, userId, id, input.baseUpdatedAt);
       await tx.home.update({
@@ -488,6 +638,7 @@ export class HomesService {
           ...(name !== undefined ? { name } : {}),
           ...(outerWallThickness !== undefined ? { outerWallThickness } : {}),
           ...(northAngle !== undefined ? { northAngle } : {}),
+          ...(parsedExterior !== undefined ? { exterior: parsedExterior === null ? Prisma.DbNull : (parsedExterior as Prisma.InputJsonValue) } : {}),
         },
       });
       return this.get(userId, id, tx);
@@ -589,7 +740,7 @@ export class HomesService {
           ...(input.elevation !== undefined ? { elevation: input.elevation } : {}),
           // P3-3: an explicit position is a placement. An edit of levelId/elevation/kind alone keeps placed:false on
           // purpose; P3-3d places such a space manually.
-          ...(input.x !== undefined || input.z !== undefined || input.rotationY !== undefined ? { placed: true, ...scanPoseToKeep(space) } : {}),
+          ...(input.x !== undefined || input.z !== undefined || input.rotationY !== undefined ? { placed: true, ...scanPoseToKeep(space), ...sessionPoseToClear(space) } : {}),
           // P3-2 R4: a user placement edit takes the space out of the capture layout's hands. A change of kind / roomType alone
           // ("Merdiven odası yap") is not one: layouts never set the kind, so the later scans keep moving the room.
           ...(input.levelId !== undefined || input.x !== undefined || input.z !== undefined || input.rotationY !== undefined || input.elevation !== undefined
@@ -612,6 +763,7 @@ export class HomesService {
    * overlap rule of the stair checks runs, only for the rewritten stairs and not between two stairs of the same lower space (they
    * moved rigidly together), on the state after (1) and (2); overlaps elsewhere do not block, eligibility is not re-checked.
    * The deltas are computed here from the locked rows; the client sends poses, never deltas.
+   * P3-5 5b: every space it places also forgets its `session_pose` (the pending pose of a resumed capture session).
    * Throws 404 (home or space), 409 HOME_CHANGED / STAIR_OVERLAP, 422 STAIR_PARAMS (a re-based stair would leave the valid range).
    */
   async updatePlacements(userId: string, id: string, input: { baseUpdatedAt: string; spaces: { id: string; x: number; z: number; rotationY: number }[] }): Promise<HomeDetailView> {
@@ -624,35 +776,48 @@ export class HomesService {
       if (!(await tx.home.count({ where: { id, userId, deletedAt: null } }))) throw notFound();
       if ((await placementPlan(tx, id, input.spaces)).writes.length === 0) return this.get(userId, id, tx);
       await this.lock(tx, userId, id, input.baseUpdatedAt);
-      // The rows are read again under the lock: this is the state the base was checked against.
-      const { rows, draft, writes } = await placementPlan(tx, id, input.spaces);
-      if (writes.length === 0) return this.get(userId, id, tx);
-      const byId = new Map(rows.map((r) => [r.id, r]));
-      // E22d: the geometry before the move, only read when the home has a stair that could be affected (see assertPlacementSolids).
-      const before = await readHomeSolidInput(tx, id);
-      for (const w of writes) {
-        await tx.homeSpace.update({
-          where: { id: w.spaceId },
-          data: w.restore
-            ? { x: w.to.x, z: w.to.z, rotationY: w.to.rotationY, placed: true, captureManaged: true, scanPose: Prisma.DbNull }
-            : { x: w.to.x, z: w.to.z, rotationY: w.to.rotationY, placed: true, captureManaged: false, ...scanPoseToKeep(byId.get(w.spaceId)!) },
-        });
-      }
-      const stairs = await tx.homeConnection.findMany({ where: { homeId: id, kind: 'STAIR' }, select: { id: true, kind: true, spaceAId: true, spaceBId: true, params: true } });
-      const { rewrites, invalid, unreadable } = placementStairRewrites(rows, draft, stairs);
-      if (invalid.length > 0)
-        throw new UnprocessableEntityException({
-          code: 'STAIR_PARAMS',
-          message: 'A stair would leave the valid range of the home frame after this move.',
-          details: { connectionId: invalid[0] },
-        });
-      if (unreadable && unreadable.length > 0)
-        this.logger.warn(`Home ${id}: ${unreadable.length} stair(s) of a moved space have params that do not pass StairParamsSchema and were not re-based: ${unreadable.join(', ')}`);
-      for (const r of rewrites) await tx.homeConnection.update({ where: { id: r.connectionId }, data: { params: r.params as Prisma.InputJsonValue } });
-      if (rewrites.length > 0) await assertRewrittenStairsDoNotOverlap(tx, id, new Set(rewrites.map((r) => r.connectionId)));
-      await assertPlacementSolids(tx, id, before, new Set(writes.map((w) => w.spaceId)));
+      await this.updatePlacementsInTx(tx, id, input.spaces);
       return this.get(userId, id, tx);
     });
+  }
+
+  /**
+   * The writes of `updatePlacements` (steps 1 to 3 of its description) inside a transaction whose home lock the caller already holds
+   * (the §5.1 lock statement, with the base check where one applies); it takes no lock and opens no transaction itself, so the capture
+   * module can place a block of spaces in its own transaction without `HomesService` knowing about it. The rows are read here, under
+   * the caller's lock. Returns the ids of the spaces it wrote (empty when nothing moved). Throws 404 (a space that is not a live
+   * space of the home), 422 STAIR_PARAMS, STAIR_OVERLAP and the solid-conflict refusals, exactly as `updatePlacements`.
+   */
+  async updatePlacementsInTx(tx: Tx, id: string, spaces: readonly { id: string; x: number; z: number; rotationY: number }[]): Promise<string[]> {
+    // The rows are read again under the lock: this is the state the base was checked against.
+    const { rows, draft, writes } = await placementPlan(tx, id, spaces);
+    if (writes.length === 0) return [];
+    const byId = new Map(rows.map((r) => [r.id, r]));
+    // E22d: the geometry before the move, only read when the home has a stair that could be affected (see assertPlacementSolids).
+    const before = await readHomeSolidInput(tx, id);
+    for (const w of writes) {
+      const row = byId.get(w.spaceId)!;
+      await tx.homeSpace.update({
+        where: { id: w.spaceId },
+        data: w.restore
+          ? { x: w.to.x, z: w.to.z, rotationY: w.to.rotationY, placed: true, captureManaged: true, scanPose: Prisma.DbNull, ...sessionPoseToClear(row) }
+          : { x: w.to.x, z: w.to.z, rotationY: w.to.rotationY, placed: true, captureManaged: false, ...scanPoseToKeep(row), ...sessionPoseToClear(row) },
+      });
+    }
+    const stairs = await tx.homeConnection.findMany({ where: { homeId: id, kind: 'STAIR' }, select: { id: true, kind: true, spaceAId: true, spaceBId: true, params: true } });
+    const { rewrites, invalid, unreadable } = placementStairRewrites(rows, draft, stairs);
+    if (invalid.length > 0)
+      throw new UnprocessableEntityException({
+        code: 'STAIR_PARAMS',
+        message: 'A stair would leave the valid range of the home frame after this move.',
+        details: { connectionId: invalid[0] },
+      });
+    if (unreadable && unreadable.length > 0)
+      this.logger.warn(`Home ${id}: ${unreadable.length} stair(s) of a moved space have params that do not pass StairParamsSchema and were not re-based: ${unreadable.join(', ')}`);
+    for (const r of rewrites) await tx.homeConnection.update({ where: { id: r.connectionId }, data: { params: r.params as Prisma.InputJsonValue } });
+    if (rewrites.length > 0) await assertRewrittenStairsDoNotOverlap(tx, id, new Set(rewrites.map((r) => r.connectionId)));
+    await assertPlacementSolids(tx, id, before, new Set(writes.map((w) => w.spaceId)));
+    return writes.map((w) => w.spaceId);
   }
 
   /**
@@ -721,6 +886,8 @@ export class HomesService {
           captureManaged: false,
           // P3-3d: the scan pose is in the old home's frame; it means nothing here.
           scanPose: Prisma.DbNull,
+          // P3-5 5b: the session pose is in the old home's capture session; a space that stays unplaced here is not a block member.
+          sessionPose: Prisma.DbNull,
         },
       });
       await tx.design.updateMany({ where: { roomId: room.id }, data: { homeId: id } });
@@ -1005,7 +1172,7 @@ async function placementPlan(
 ) {
   const rows = await tx.homeSpace.findMany({
     where: { homeId, ...LIVE_SPACE },
-    select: { id: true, x: true, z: true, rotationY: true, placed: true, captureManaged: true, scanPose: true },
+    select: { id: true, x: true, z: true, rotationY: true, placed: true, captureManaged: true, scanPose: true, sessionPose: true },
   });
   const byId = new Map(rows.map((r) => [r.id, r]));
   const unknown = spaces.find((s) => !byId.has(s.id));
@@ -1029,6 +1196,11 @@ async function placementPlan(
 function scanPoseToKeep(row: Pick<HomeSpace, 'x' | 'z' | 'rotationY' | 'placed' | 'captureManaged' | 'scanPose'>): { scanPose?: Prisma.InputJsonValue } {
   if (!row.captureManaged || !row.placed || scanPoseOf(row.scanPose) !== null) return {};
   return { scanPose: { x: row.x, z: row.z, rotationY: row.rotationY } };
+}
+
+/** P3-5 5b D4: every write that places a space forgets its session pose (it only describes a space that is still unplaced). */
+function sessionPoseToClear(row: { sessionPose?: unknown }): { sessionPose?: typeof Prisma.DbNull } {
+  return (row.sessionPose ?? null) === null ? {} : { sessionPose: Prisma.DbNull };
 }
 
 /** P3-6 R7: floor height = level.elevation + space.elevation. Returns [lowerId, upperId]; 422 when they are too close. */
