@@ -22,7 +22,8 @@
  *     catalog_source_products source/key CHECKs and the catalog_source_textures CHECKs; kind immutability, spec
  *     consistency at commit, object-only associations, commercial shape, dimensions, targets, paint, delete guard,
  *     content version), including an autocommit SURFACE insert, which must be refused.
- *     MOD-1b: the modular system, revision and mapping guards of 20261104140000 (s3ModularSystems).
+ *     MOD-1b: the modular system, revision and mapping guards of 20261104140000 (s3ModularSystems); MOD-9a: the STORAGE kind of
+ *     20261114120000 (accepted, WARDROBE still refused, kind immutable).
  *  S4 drift: `prisma migrate diff --from-migrations ... --to-schema ... --exit-code` through a shadow database
  *     (`datasource.shadowDatabaseUrl` of a CI-only config; Prisma 7 has no --shadow-database-url flag). It cannot see
  *     CHECKs or triggers, so it complements S3.
@@ -755,7 +756,10 @@ async function s3ModularSystems(client, refused, accepted) {
   await r('modular slug upper case', [system('chain-sys-x', { slug: "'Chain-Sys'" })], 'modular_systems_slug_valid');
   await r('modular name untrimmed', [system('chain-sys-x', { name: "' S'" })], 'modular_systems_name_valid');
   await r('modular name empty', [system('chain-sys-x', { name: "''" })], 'modular_systems_name_valid');
-  await r('modular kind WARDROBE in v1', [system('chain-sys-x', { kind: "'WARDROBE'" })], 'modular_systems_kind_v1');
+  await r('modular kind WARDROBE stays reserved', [system('chain-sys-x', { kind: "'WARDROBE'" })], 'modular_systems_kind_v2');
+  // MOD-9a (20261114120000): STORAGE systems are accepted; the kind stays immutable either way.
+  await a('modular kind STORAGE', [system('chain-sys-st', { kind: "'STORAGE'" })]);
+  await r('modular kind change SOFA -> STORAGE', ["UPDATE modular_systems SET kind = 'STORAGE' WHERE id = 'chain-sys'"], 'modular_systems_identity_immutable');
   await r('modular content version 0', ["UPDATE modular_systems SET content_version = 0 WHERE id = 'chain-sys'"], 'modular_systems_content_version_positive');
   await r('modular ACTIVE without a revision', [system('chain-sys-x', { status: "'ACTIVE'" })], 'modular_systems_rev_state');
   // systems: guards

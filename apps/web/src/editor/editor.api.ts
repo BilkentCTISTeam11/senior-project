@@ -7,6 +7,7 @@ import {
   undeclarableSceneCapabilities,
   SCENE_CAPABILITIES_HEADER,
   type DESIGN_ZONES_FUTURE,
+  type ModularSystemKind,
   type ProductParamSpec,
   type RoomDocument,
   type SceneCapability,
@@ -381,6 +382,8 @@ export function useRetypeCapturedObject(roomId: string) {
 export interface DesignModularSystem {
   id: string;
   status: ModularSystemStatus;
+  /** MOD-9a: the system kind. */
+  kind: ModularSystemKind;
   currentRev: number;
   revisions: Record<string, unknown>;
   mapping: {
@@ -403,7 +406,7 @@ export const fetchDesignModularCatalogue = (designId: string, signal?: AbortSign
 export function modularCatalogueOf(read: DesignModularCatalogue): { catalog: ModularCatalog; visibleProductIds: ReadonlySet<string> } {
   return {
     catalog: modularCatalogOf({
-      systems: read.systems.map((system) => ({ id: system.id, status: system.status, vendorId: '', currentRev: system.currentRev })),
+      systems: read.systems.map((system) => ({ id: system.id, status: system.status, kind: system.kind, vendorId: '', currentRev: system.currentRev })),
       revisions: read.systems.flatMap((system) =>
         Object.entries(system.revisions).map(([rev, payload]) => ({ systemId: system.id, rev: Number(rev), payload })),
       ),

@@ -9,7 +9,9 @@
  * scene's convention (`footprintCorners`), in radians, normalised to (−π, π].
  */
 import {
+  FREE_MODULE_KINDS,
   MODULAR_LIMITS,
+  MODULE_TYPES_BY_KIND,
   ModularSystemRevPayloadSchema,
   type Composition,
   type CompositionModule,
@@ -17,6 +19,7 @@ import {
   type ModularConnector,
   type ModularModule,
   type ModularModuleType,
+  type ModularSystemKind,
   type ModularSystemRevPayload,
   type PlacedItem,
   type RoomDocument,
@@ -46,9 +49,14 @@ import type { PlacementIssue, Severity } from './validation';
 /**
  * MOD-00 §3.2 / MOD-2 §3.3 default connectors for a module type and footprint: stable keys `l`/`r`/`f`, side
  * connectors on the back edge, FRONT carries `mates`. The admin form recomputes connectors from this; nothing else
- * computes connector positions.
+ * computes connector positions. MOD-9: storage modules use the `'storage'` profile (cosmetic: it only has to match within
+ * one series); `UNIT` joins like `ARMLESS`, `CORNER_UNIT` like `CORNER`.
  */
-export function defaultConnectors(type: ModularModuleType, footprint: { w: number; d: number }, profile = 'seat'): ModularConnector[] {
+export function defaultConnectors(
+  type: ModularModuleType,
+  footprint: { w: number; d: number },
+  profile = type === 'UNIT' || type === 'CORNER_UNIT' ? 'storage' : 'seat',
+): ModularConnector[] {
   const { w, d } = footprint;
   const left: ModularConnector = { key: 'l', x: -w / 2, z: -d / 2, side: 'LEFT', profile };
   const right: ModularConnector = { key: 'r', x: w / 2, z: -d / 2, side: 'RIGHT', profile };
@@ -56,10 +64,13 @@ export function defaultConnectors(type: ModularModuleType, footprint: { w: numbe
     case 'ARM_LEFT': return [right];
     case 'ARM_RIGHT': return [left];
     // MOD-7 7c: a console / table module joins on both sides like an armless seat (mid-run or at an end).
+    // MOD-9: a storage unit joins on both sides at any height.
     case 'ARMLESS':
     case 'CHAISE':
-    case 'CONSOLE': return [left, right];
-    case 'CORNER': return [left, { key: 'f', x: w / 2, z: d / 2, side: 'FRONT', profile, mates: 'LEFT' }];
+    case 'CONSOLE':
+    case 'UNIT': return [left, right];
+    case 'CORNER':
+    case 'CORNER_UNIT': return [left, { key: 'f', x: w / 2, z: d / 2, side: 'FRONT', profile, mates: 'LEFT' }];
     case 'CORNER_SOFA_LEFT': return [{ key: 'f', x: w / 2, z: d / 2, side: 'FRONT', profile, mates: 'LEFT' }];
     case 'CORNER_SOFA_RIGHT': return [{ key: 'f', x: -w / 2, z: d / 2, side: 'FRONT', profile, mates: 'RIGHT' }];
     case 'OTTOMAN': return [];
@@ -82,6 +93,8 @@ export const modularMappingKey = (moduleKey: string, finishKey: string): string 
 
 export interface ModularCatalogEntry {
   status: ModularSystemStatus;
+  /** MOD-9: the system kind (immutable); `SOFA` when the source row does not say. */
+  kind: ModularSystemKind;
   vendorId: string;
   currentRev: number;
   /** The loaded revisions (the pinned ones and the current one), by `rev`, whatever the system status. */
@@ -94,7 +107,8 @@ export type ModularCatalog = ReadonlyMap<string, ModularCatalogEntry>;
 
 /** The rows a catalogue is built from. */
 export interface ModularCatalogSource {
-  systems: readonly { id: string; status: ModularSystemStatus; vendorId: string; currentRev: number }[];
+  /** MOD-9: `kind` absent = `SOFA` (sources older than the storage kind). */
+  systems: readonly { id: string; status: ModularSystemStatus; kind?: ModularSystemKind; vendorId: string; currentRev: number }[];
   revisions: readonly { systemId: string; rev: number; payload: unknown }[];
   mapping: readonly { systemId: string; moduleKey: string; finishKey: string; productId: string; variantId: string | null }[];
 }
@@ -134,6 +148,7 @@ export function modularCatalogOf(
   for (const system of source.systems)
     catalog.set(system.id, {
       status: system.status,
+      kind: system.kind ?? 'SOFA',
       vendorId: system.vendorId,
       currentRev: system.currentRev,
       revisions: revisions.get(system.id) ?? new Map(),
@@ -1836,25 +1851,31 @@ const SPOT_STEP = 0.1;
 const SPOT_MAX_CANDIDATES = 2000;
 
 /**
- * MOD-3b §3.4: where a group fits. Searches outward from `start` (where the group's bounding rectangle should be centred)
- * for the nearest spot whose rectangle lies inside the room, overlaps no floor item and no column or interior wall, as
- * `findDuplicatePlacement` does for a copy. `dims` is the productId-keyed size catalogue (as `itemDims`); an item with
- * no entry is IGNORED (not avoided). The group's own members (and its id) are ignored. The search is capped
- * (`SPOT_MAX_CANDIDATES` grid points), then `{ok: false}`. `position` is the new anchor position.
+ * MOD-9b: `findCompositionSpot`'s fit test, shared with the storage orient-to-wall search (`orientedStorageSpot`) so both
+ * judge a spot alike. `offset` is the placement rectangle's centre minus the anchor position, `half` its half extents
+ * (`compositionPlacementBounds`, MOD-7 7a-5), and `fits(cx, cz)` says whether that rectangle centred there lies inside the
+ * room with every member box clear of floor items (with dims; the group's own members are ignored), columns and interior
+ * walls. Null when the group does not lay out.
  */
-export function findCompositionSpot(
+export interface CompositionSpotProbe {
+  offset: { x: number; z: number };
+  half: { w: number; d: number };
+  fits: (cx: number, cz: number) => boolean;
+}
+
+/** {@link CompositionSpotProbe} of `comp` (at its current rotation) in `scene` and `room`. */
+export function compositionSpotProbe(
   scene: SceneDocument,
   room: GroupRoom,
   comp: Composition | CompositionDraft,
   rev: ModularSystemRevPayload,
   dims: ReadonlyMap<string, GeometricSize>,
-  start: { x: number; z: number },
-): { ok: true; position: { x: number; z: number } } | { ok: false } {
+): CompositionSpotProbe | null {
   // MOD-7 7a-5: the member boxes (against items, columns and interior walls) and the room test carry the wall clearance,
   // plain only when the grown rectangle cannot fit the room (`compositionPlacementBounds`). The search runs once: a gap that
   // only the plain boxes would fit is not tried (the capped search stays within its budget).
   const bounds = compositionPlacementBounds(comp, rev, room.floorPolygon);
-  if (!bounds) return { ok: false };
+  if (!bounds) return null;
   const [ox, oz] = centreOf(bounds.rect);
   const offset = { x: ox - comp.position.x, z: oz - comp.position.z };
   const own = new Set(comp.modules.map((m) => m.itemId));
@@ -1880,6 +1901,28 @@ export function findCompositionSpot(
       return !obstacles.some((o) => convexPolygonsOverlap(corners, o));
     });
   };
+  return { offset, half, fits };
+}
+
+/**
+ * MOD-3b §3.4: where a group fits. Searches outward from `start` (where the group's bounding rectangle should be centred)
+ * for the nearest spot whose rectangle lies inside the room, overlaps no floor item and no column or interior wall, as
+ * `findDuplicatePlacement` does for a copy. `dims` is the productId-keyed size catalogue (as `itemDims`); an item with
+ * no entry is IGNORED (not avoided). The group's own members (and its id) are ignored. The search is capped
+ * (`SPOT_MAX_CANDIDATES` grid points), then `{ok: false}`. `position` is the new anchor position. The fit test is
+ * {@link compositionSpotProbe} (MOD-9b).
+ */
+export function findCompositionSpot(
+  scene: SceneDocument,
+  room: GroupRoom,
+  comp: Composition | CompositionDraft,
+  rev: ModularSystemRevPayload,
+  dims: ReadonlyMap<string, GeometricSize>,
+  start: { x: number; z: number },
+): { ok: true; position: { x: number; z: number } } | { ok: false } {
+  const probe = compositionSpotProbe(scene, room, comp, rev, dims);
+  if (!probe) return { ok: false };
+  const { offset, fits } = probe;
 
   const xs = room.floorPolygon.map((p) => p[0]);
   const zs = room.floorPolygon.map((p) => p[1]);
@@ -1927,9 +1970,11 @@ const duplicates = (keys: readonly string[]): string[] => [...new Set(keys.filte
  * `duplicate-preset`), preset keys that resolve (`preset-module`), connectors on their face within 5 mm
  * (`connector-face`), FRONT with `mates` (`connector-mates`), OTTOMAN with no connectors and `free` and `free` only
  * on OTTOMAN (`free`), every preset laying out without reasons (`preset-layout`) or self-overlap (`preset-overlap`),
- * and the serialised size (`size`).
+ * and the serialised size (`size`). MOD-9: with the system `kind`, a module type outside `MODULE_TYPES_BY_KIND[kind]`
+ * (`type-kind:<module>`) and a free module outside the `FREE_MODULE_KINDS` (`free-kind:<module>`); without a kind the
+ * kind rules are not checked (callers that do not know the system).
  */
-export function validateModularRevPayload(payload: unknown): string[] {
+export function validateModularRevPayload(payload: unknown, kind?: ModularSystemKind): string[] {
   const parsed = ModularSystemRevPayloadSchema.safeParse(payload);
   if (!parsed.success) return parsed.error.issues.map((i) => `schema:${i.path.join('.')}`);
   const rev = parsed.data;
@@ -1945,6 +1990,10 @@ export function validateModularRevPayload(payload: unknown): string[] {
     }
     if ((m.moduleType === 'OTTOMAN') !== (m.free === true) || (m.moduleType === 'OTTOMAN' && m.connectors.length > 0))
       errors.push(`free:${m.key}`);
+    if (kind !== undefined) {
+      if (!MODULE_TYPES_BY_KIND[kind].includes(m.moduleType)) errors.push(`type-kind:${m.key}`);
+      if (m.free && !FREE_MODULE_KINDS.includes(kind)) errors.push(`free-kind:${m.key}`);
+    }
   }
   const keys = new Set(rev.modules.map((m) => m.key));
   for (const preset of rev.presets) {

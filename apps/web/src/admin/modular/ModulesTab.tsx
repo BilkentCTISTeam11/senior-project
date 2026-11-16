@@ -8,7 +8,6 @@ import { AdminWrite } from '../components/AdminWrite';
 import { formatDayTime } from '../format';
 import { type ModularSystemDetail, useCreateModularRevision, useModularRevisionPayload } from '../modular.api';
 import {
-  MODULE_TYPES,
   type RevDraft,
   addFinish,
   addModule,
@@ -20,6 +19,7 @@ import {
   footprintBreaks,
   formatDraft,
   mToCm,
+  moduleTypesFor,
   nudgesOf,
   parseDraftJson,
   profileOf,
@@ -145,7 +145,8 @@ export function ModulesTab({ system }: { system: ModularSystemDetail }) {
 
   const parsed = useMemo(() => parseDraftJson(text), [text]);
   const draft = useMemo(() => (parsed.ok ? asFormDraft(parsed.value) : null), [parsed]);
-  const reasons = useMemo(() => (parsed.ok ? draftReasons(parsed.value) : []), [parsed]);
+  // MOD-9c: the kind's type rules (`type-kind`, `free-kind`) are checked before the save, as the server checks them.
+  const reasons = useMemo(() => (parsed.ok ? draftReasons(parsed.value, system.kind) : []), [parsed, system.kind]);
   const breaks = useMemo(() => (draft ? footprintBreaks(draft, system.mapping) : []), [draft, system.mapping]);
   const dirty = !sameDraftText(text, serverText);
 
@@ -224,7 +225,7 @@ export function ModulesTab({ system }: { system: ModularSystemDetail }) {
       {view === 'json' || !draft ? (
         <JsonView text={text} onChange={edit} parsed={parsed} formBlocked={view === 'form' && !draft} />
       ) : (
-        <FormView draft={draft} onChange={commit} forRow={forRow} />
+        <FormView draft={draft} kind={system.kind} onChange={commit} forRow={forRow} />
       )}
 
       {rowless.length > 0 && (
@@ -293,7 +294,7 @@ function JsonView({ text, onChange, parsed, formBlocked }: { text: string; onCha
   );
 }
 
-function FormView({ draft, onChange, forRow }: { draft: RevDraft; onChange: (d: RevDraft) => void; forRow: (key: string) => string[] }) {
+function FormView({ draft, kind, onChange, forRow }: { draft: RevDraft; kind: ModularSystemDetail['kind']; onChange: (d: RevDraft) => void; forRow: (key: string) => string[] }) {
   const { t } = useTranslation();
   const lbl = (field: string, kind: 'moduleRow' | 'finishRow' | 'presetRow', i: number) => `${t(`admin.modular.modules.${field}`)} (${t(`admin.modular.modules.${kind}`, { n: i + 1 })})`;
   const rowIssues = (key: string) =>
@@ -308,7 +309,7 @@ function FormView({ draft, onChange, forRow }: { draft: RevDraft; onChange: (d: 
         title={t('admin.modular.modules.moduleTable', { count: draft.modules.length })}
         actions={
           <AdminWrite>
-            <Button variant="secondary" className={adminButton.secondary} disabled={draft.modules.length >= 16} onClick={() => onChange(addModule(draft))}>
+            <Button variant="secondary" className={adminButton.secondary} disabled={draft.modules.length >= 16} onClick={() => onChange(addModule(draft, kind))}>
               {t('admin.modular.modules.addModule')}
             </Button>
           </AdminWrite>
@@ -332,7 +333,8 @@ function FormView({ draft, onChange, forRow }: { draft: RevDraft; onChange: (d: 
                         value={m.moduleType}
                         onChange={(e) => onChange(updateModule(draft, i, reshapeModule(m, { moduleType: e.target.value as RevDraft['modules'][number]['moduleType'] })))}
                       >
-                        {MODULE_TYPES.map((type) => (
+                        {/* MOD-9c: only the system kind's types (a storage system: Ünite, Köşe ünite). */}
+                        {moduleTypesFor(kind, m.moduleType).map((type) => (
                           <option key={type} value={type}>
                             {t(`admin.modular.moduleTypes.${type}`)}
                           </option>

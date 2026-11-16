@@ -7,6 +7,7 @@ import { encodeComposeDraft } from '@keyif/scene-schema';
 import { Button } from '../../components/ui/Button';
 import { fetchModularById, fetchModularByProduct, fetchModularBySlug, type ModularPublicView } from '../../configurator/modular.api';
 import { buildConfiguratorData, counterIds, restoreDraft, targetOf, type ConfiguratorData } from '../../configurator/modular.logic';
+import { modularCopy } from '../../configurator/modularCopy';
 import { ModularConfigurator } from '../../configurator/ModularConfigurator';
 import type { ConfiguratorInit } from '../../configurator/useModularConfigurator';
 import { useFocusTrap } from '../../configurator/useFocusTrap';
@@ -104,7 +105,8 @@ export function ModularSheet({ request }: { request: ModularSheetRequest }) {
     const comp = scene.compositions?.find((c) => c.id === request.compositionId);
     if (!comp) return null;
     const productIds = comp.modules.map((m) => scene.items.find((i) => i.id === m.itemId)?.productId).filter((id): id is string => Boolean(id));
-    return { comp, rev: groupAccess(scene, catalog, comp, { enabled: true }).rev, productIds };
+    const access = groupAccess(scene, catalog, comp, { enabled: true });
+    return { comp, rev: access.rev, kind: access.entry?.kind, productIds };
   }, [request, scene, catalog]);
 
   // New mode names its system by slug (known) or by the draft's system id (`?compose=`): the by-slug read, else the by-id read.
@@ -160,6 +162,9 @@ export function ModularSheet({ request }: { request: ModularSheetRequest }) {
     };
   }, [query.data, request, group]);
 
+  // MOD-9c: a storage system's sheet reads "Raf sistemi yapılandırıcı" (the read's kind, else the placed group's).
+  const copy = modularCopy(query.data?.system.kind ?? group?.kind);
+
   const requestClose = useCallback(() => {
     if (edited) setConfirmDiscard(true);
     else closeSheet();
@@ -186,7 +191,7 @@ export function ModularSheet({ request }: { request: ModularSheetRequest }) {
     const key = store.placementNotice ?? (reason.startsWith('editor.') ? reason : null);
     store.clearPlacementNotice();
     if (reason === 'LIMIT_UNKNOWN') return t('editor.modular.planLoading');
-    return key ? t(key) : t('editor.modular.failed');
+    return key ? t(copy(key)) : t(copy('editor.modular.failed'));
   };
 
   const finish = async (draft: CompositionDraft, data: ConfiguratorData, options: { confirmGuests?: boolean; products?: EditorProduct[] } = {}) => {
@@ -214,7 +219,7 @@ export function ModularSheet({ request }: { request: ModularSheetRequest }) {
 
   const reconfigure = request.mode === 'reconfigure';
   let body: ReactNode;
-  if (source && 'error' in source) body = <Status role="alert" testId="modular-sheet-error">{t(source.error)}</Status>;
+  if (source && 'error' in source) body = <Status role="alert" testId="modular-sheet-error">{t(copy(source.error))}</Status>;
   else if (source)
     body = (
       <ModularConfigurator
@@ -228,11 +233,11 @@ export function ModularSheet({ request }: { request: ModularSheetRequest }) {
       />
     );
   else if (query.isError || (request.mode === 'new' && slug === null && systemId === null) || (reconfigure && group === null))
-    body = <Status role="alert" testId="modular-sheet-error">{t(request.mode === 'new' && slug === null && systemId === null ? 'editor.modular.composeUnresolved' : 'editor.modular.sheetUnavailable')}</Status>;
-  else body = <Status role="status" testId="modular-sheet-loading">{t('configurator.loading')}</Status>;
+    body = <Status role="alert" testId="modular-sheet-error">{t(request.mode === 'new' && slug === null && systemId === null ? 'editor.modular.composeUnresolved' : copy('editor.modular.sheetUnavailable'))}</Status>;
+  else body = <Status role="status" testId="modular-sheet-loading">{t(copy('configurator.loading'))}</Status>;
 
   return (
-    <div ref={trap} role="dialog" aria-modal="true" aria-label={t('editor.modular.sheetTitle')} tabIndex={-1} data-testid="modular-sheet" data-mode={request.mode} className="fixed inset-0 z-40 bg-[#f2f3ef]">
+    <div ref={trap} role="dialog" aria-modal="true" aria-label={t(copy('editor.modular.sheetTitle'))} tabIndex={-1} data-testid="modular-sheet" data-mode={request.mode} className="fixed inset-0 z-40 bg-[#f2f3ef]">
       <button
         type="button"
         aria-label={t('editor.modular.close')}

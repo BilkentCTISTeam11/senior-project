@@ -126,7 +126,7 @@ describe('MOD-1b modular systems', () => {
   const create = (token = admin, body: Record<string, unknown> = {}) =>
     t.http().post(`${api}/admin/modular-systems`).set(bearer(token))
       .send({ vendorId: vendor.id, name: `Bagley ${stamp}`, slug: `bagley-${stamp}-${seq++}`, categoryId: rootCategoryId, ...body });
-  const revise = (id: string, baseRev: number | null, body = payload(), token = admin) =>
+  const revise = (id: string, baseRev: number | null, body: object = payload(), token = admin) =>
     t.http().post(`${api}/admin/modular-systems/${id}/revisions`).set(bearer(token)).send({ baseRev, payload: body });
   const map = (id: string, contentVersion: number, set: unknown[], remove: unknown[] = [], token = admin) =>
     t.http().put(`${api}/admin/modular-systems/${id}/mapping`).set(bearer(token)).send({ contentVersion, set, remove });
@@ -618,6 +618,122 @@ describe('MOD-1b modular systems', () => {
     });
   });
 
+  // ───────────────────────── MOD-9a storage kind ─────────────────────────
+
+  describe('MOD-9a storage kind', () => {
+    let storageRootId: string;
+    let storageLeafId: string;
+
+    /** MOD-9 §0.1 Iris Ohyama CX: two 29 cm deep units and the 29 × 29 corner piece (metres); default storage connectors. */
+    const CX: [string, ModularModuleType, number, number, number][] = [
+      ['cx1', 'UNIT', 0.415, 0.29, 0.305],
+      ['cx3', 'UNIT', 0.414, 0.29, 0.876],
+      ['cx3c', 'CORNER_UNIT', 0.29, 0.29, 0.872],
+    ];
+    const storageConnectors = (type: ModularModuleType, w: number, d: number): ModularConnector[] => {
+      const left: ModularConnector = { key: 'l', x: -w / 2, z: -d / 2, side: 'LEFT', profile: 'storage' };
+      if (type === 'CORNER_UNIT') return [left, { key: 'f', x: w / 2, z: d / 2, side: 'FRONT', profile: 'storage', mates: 'LEFT' }];
+      return [left, { key: 'r', x: w / 2, z: -d / 2, side: 'RIGHT', profile: 'storage' }];
+    };
+    const storagePayload = (rules: Record<string, unknown> = { maxModules: 8 }) => ({
+      payloadVersion: 1,
+      modules: CX.map(([key, moduleType, w, d]) => ({ key, moduleType, labelTr: key, labelEn: key, footprint: { w, d }, connectors: storageConnectors(moduleType, w, d) })),
+      finishes: [{ key: 'brown', labelTr: 'Kahve', labelEn: 'Brown' }],
+      presets: [
+        { key: 'run', labelTr: 'Düz', shape: 'STRAIGHT', chain: ['cx1', 'cx3'] },
+        { key: 'l', labelTr: 'L', shape: 'L_RIGHT', chain: ['cx3', 'cx3c', 'cx1'] },
+      ],
+      rules,
+    });
+    const storage = (body: Record<string, unknown> = {}) => create(admin, { kind: 'STORAGE', categoryId: storageLeafId, name: `Iris CX ${stamp}`, ...body });
+
+    beforeAll(async () => {
+      storageRootId = (await t.prisma.category.findUniqueOrThrow({ where: { slug: 'depolama' } })).id;
+      storageLeafId = (await t.prisma.category.findFirstOrThrow({ where: { parent: { slug: 'depolama' } }, orderBy: { slug: 'asc' } })).id;
+    });
+
+    it('create: STORAGE under depolama (root or descendant), audited with its kind; each kind refused under the other root', async () => {
+      const leaf = await storage().expect(201);
+      expect(leaf.body).toMatchObject({ kind: 'STORAGE', status: 'DRAFT', categoryId: storageLeafId });
+      expect((await storage({ categoryId: storageRootId }).expect(201)).body.kind).toBe('STORAGE');
+      const audit = await t.prisma.adminAuditLog.findFirstOrThrow({ where: { targetId: leaf.body.id, action: 'modular.system.create' } });
+      expect(audit.metadata).toMatchObject({ kind: 'STORAGE' });
+      // STORAGE in moduler-kanepe, SOFA (explicit and default) in depolama.
+      const wrongRoot = await storage({ categoryId: rootCategoryId }).expect(422);
+      expect(wrongRoot.body).toMatchObject({ code: 'MODULAR_CATEGORY_INVALID', message: 'The category is not depolama or one of its descendants.', details: { kind: 'STORAGE', root: 'depolama' } });
+      for (const kind of ['SOFA', undefined]) {
+        const res = await create(admin, { categoryId: storageLeafId, ...(kind ? { kind } : {}) }).expect(422);
+        expect(res.body).toMatchObject({ code: 'MODULAR_CATEGORY_INVALID', message: 'The category is not moduler-kanepe or one of its descendants.', details: { kind: 'SOFA', root: 'moduler-kanepe' } });
+      }
+      // The reserved and unknown kinds are not creatable.
+      for (const kind of ['WARDROBE', 'storage', 'TV']) expect((await storage({ kind }).expect(400)).body.code).toBe('VALIDATION_FAILED');
+    });
+
+    it('the kind is immutable: a PATCH carrying it is refused and changes nothing', async () => {
+      const id = (await storage().expect(201)).body.id as string;
+      const before = await version(id);
+      expect((await patch(id, { contentVersion: before, kind: 'SOFA' }).expect(400)).body.code).toBe('VALIDATION_FAILED');
+      expect((await patch(id, { contentVersion: before, name: `Renamed ${stamp}`, kind: 'SOFA' }).expect(400)).body.code).toBe('VALIDATION_FAILED');
+      const sofa = (await create().expect(201)).body.id as string;
+      await patch(sofa, { contentVersion: await version(sofa), kind: 'STORAGE' }).expect(400);
+      expect(await t.prisma.modularSystem.findUniqueOrThrow({ where: { id } })).toMatchObject({ kind: 'STORAGE', contentVersion: before });
+      expect((await t.prisma.modularSystem.findUniqueOrThrow({ where: { id: sofa } })).kind).toBe('SOFA');
+      // A rename still works and keeps the kind.
+      expect((await patch(id, { contentVersion: before, name: `Renamed ${stamp}` }).expect(200)).body.kind).toBe('STORAGE');
+    });
+
+    it('revisions: module types by kind (type-kind), free only for SOFA (free-kind), STORAGE defaults openEnd to ALLOW', async () => {
+      const shelf = (await storage().expect(201)).body.id as string;
+      const sofa = (await create().expect(201)).body.id as string;
+      // A sofa revision in a STORAGE system and the reverse.
+      expect((await revise(shelf, null, payload()).expect(422)).body).toMatchObject({
+        code: 'MODULAR_PAYLOAD_INVALID',
+        details: { reasons: MODULES.map(([key]) => `type-kind:${key}`) },
+      });
+      expect((await revise(sofa, null, storagePayload({ maxModules: 8, openEnd: 'WARN' })).expect(422)).body.details.reasons).toEqual(['type-kind:cx1', 'type-kind:cx3', 'type-kind:cx3c']);
+      // An ottoman (free) in a STORAGE system.
+      const withOttoman = storagePayload();
+      withOttoman.modules.push({ key: 'pouf', moduleType: 'OTTOMAN', labelTr: 'Puf', labelEn: 'Pouf', footprint: { w: 0.5, d: 0.5 }, connectors: [], free: true } as never);
+      expect((await revise(shelf, null, withOttoman).expect(422)).body.details.reasons).toEqual(['type-kind:pouf', 'free-kind:pouf']);
+      // A SOFA revision without openEnd is still a schema error; STORAGE stores ALLOW.
+      const noOpenEnd = { ...payload(), rules: { maxModules: 8 } };
+      expect((await revise(sofa, null, noOpenEnd).expect(422)).body.details.reasons).toEqual(['schema:rules.openEnd']);
+      expect(await audits(shelf, 'modular.revision.create')).toBe(0);
+      await revise(shelf, null, storagePayload()).expect(201);
+      const stored = await t.prisma.modularSystemRev.findUniqueOrThrow({ where: { systemId_rev: { systemId: shelf, rev: 1 } } });
+      expect((stored.payload as { rules: unknown }).rules).toEqual({ maxModules: 8, openEnd: 'ALLOW' });
+      // A given openEnd is kept.
+      await revise(shelf, 1, storagePayload({ maxModules: 6, openEnd: 'WARN' })).expect(201);
+      const second = await t.prisma.modularSystemRev.findUniqueOrThrow({ where: { systemId_rev: { systemId: shelf, rev: 2 } } });
+      expect((second.payload as { rules: unknown }).rules).toEqual({ maxModules: 6, openEnd: 'WARN' });
+      // The sofa system is unchanged.
+      await revise(sofa, null).expect(201);
+      // A revision for an unknown system is 404 before the payload is judged (an invalid payload proves the order).
+      expect((await revise(randomUUID(), null, { payloadVersion: 1, modules: [] } as never).expect(404)).body.code).toBe('NOT_FOUND');
+    });
+
+    it('publishes and reads back: validate lays out the L, the public read has kind STORAGE and the product dimensions; flag off 404', async () => {
+      const id = (await storage().expect(201)).body.id as string;
+      await revise(id, null, storagePayload()).expect(201);
+      const products = new Map<string, string>();
+      for (const [key, , w, d, h] of CX) products.set(key, await product(key, { width: w, depth: d, height: h, categoryId: storageLeafId }));
+      await map(id, await version(id), [...products].map(([moduleKey, productId]) => ({ moduleKey, finishKey: 'brown', productId, variantId: null }))).expect(200);
+      const validate = await t.http().post(`${api}/admin/modular-systems/${id}/validate`).set(bearer(admin)).expect(200);
+      expect(validate.body.issues).toEqual([]);
+      expect(validate.body.presets.map((p: { key: string; ok: boolean }) => [p.key, p.ok])).toEqual([['run', true], ['l', true]]);
+      await patch(id, { contentVersion: await version(id), status: 'ACTIVE' }).expect(200);
+      const slug = (await t.prisma.modularSystem.findUniqueOrThrow({ where: { id } })).slug;
+      await t.http().get(`${api}/modular-systems/${slug}`).expect(404);
+      flags.MODULAR_ENABLED = true;
+      const res = await t.http().get(`${api}/modular-systems/${slug}`).expect(200);
+      expect(res.body.system).toEqual({ id, slug, name: expect.any(String), kind: 'STORAGE', currentRev: 1 });
+      expect(res.body.payload.rules).toEqual({ maxModules: 8, openEnd: 'ALLOW' });
+      const cx3 = res.body.mapping.find((m: { moduleKey: string }) => m.moduleKey === 'cx3');
+      expect(cx3.product).toMatchObject({ id: products.get('cx3'), width: 0.414, depth: 0.29, height: 0.876 });
+      expect((await t.http().get(`${api}/modular-systems/by-product/${products.get('cx3c')}`).expect(200)).body.system.kind).toBe('STORAGE');
+    });
+  });
+
   // ───────────────────────── public reads ─────────────────────────
 
   describe('public reads', () => {
@@ -661,7 +777,7 @@ describe('MOD-1b modular systems', () => {
       const sofaRow = res.body.mapping.find((m: { moduleKey: string }) => m.moduleKey === 'armless-sofa');
       expect(sofaRow).toEqual({
         moduleKey: 'armless-sofa', finishKey: 'dove',
-        product: { id: sofa, name: expect.any(String), price: expect.any(Number), thumbnail: null, glb: null, mobileGlb: null },
+        product: { id: sofa, name: expect.any(String), price: expect.any(Number), width: 2.092, depth: 1.127, height: 0.9, thumbnail: null, glb: null, mobileGlb: null },
         variant: { id: variant.id, name: 'Gri', priceDelta: 250, available: false },
       });
       expect(JSON.stringify(res.body)).not.toMatch(/"(sku|stock|minStock|leadTimeDays)"/);
@@ -945,12 +1061,15 @@ describe('MOD-1b modular systems', () => {
         for (const row of res.body.systems) {
           const entry = loaded.get(row.id)!;
           expect(row.status).toBe(entry.status);
+          // MOD-9a: the kind travels with the catalogue (the editor reads it).
+          expect(row.kind).toBe(entry.kind);
+          expect(row.kind).toBe('SOFA');
           expect(row.currentRev).toBe(entry.currentRev);
           expect(Object.keys(row.revisions).map(Number).sort()).toEqual([...entry.revisions.keys()].sort());
           expect(row.mapping.map((m: { moduleKey: string; finishKey: string }) => `${m.moduleKey}|${m.finishKey}`).sort()).toEqual([...entry.mapping.keys()].sort());
           for (const m of row.mapping) {
             expect(Object.keys(m).sort()).toEqual(['finishKey', 'moduleKey', 'product', 'variant']);
-            expect(Object.keys(m.product).sort()).toEqual(['glb', 'id', 'mobileGlb', 'name', 'price', 'thumbnail']);
+            expect(Object.keys(m.product).sort()).toEqual(['depth', 'glb', 'height', 'id', 'mobileGlb', 'name', 'price', 'thumbnail', 'width']);
           }
         }
         expect(JSON.stringify(res.body)).not.toMatch(/sku|stock|leadTimeDays|SKU-/i);
