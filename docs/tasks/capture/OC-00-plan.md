@@ -178,6 +178,12 @@ product's door frames, routed band, grips and real handles "much better". From t
     the gate (rule 30a) stays and judges the final model. The 5 USD frame measurement (C0) is cancelled and its
     approval is not reused. Cost per scan and per month of the layer is put to him before any paid loop runs.
     Spec: `OC-11-ai-directed-repair.md`, revised.
+    (f) **Two separate workflows** (owner, same day: "object capture için ayrı bir workflow, sadece resimle ve video
+    ile ilerlenmesi ayrı bir workflow olarak ilerlenmesi gerekiyor"): the object-capture workflow (scan → AI
+    refinement layer → refined model) and the photo/video workflow (OC-10a, model built from product photos and
+    video) stay apart. A scan's frames never feed a photo build, a scan is not used as the photo build's
+    measurement, and a photo model is not offered as the replacement of a scan. Rule 18's hybrid and the OC-11 row
+    of section 10 are dropped for object capture; the photo/video workflow continues on its own.
 16. **The flow:** add the product, take or upload its photos, the system sorts them and names what is missing, enter
     the measured size, then the model: scan with the phone (matte, organic products) or build from the photos (boxy,
     glossy, mirrored products), with the pre-check proposing which; the model goes to review.
