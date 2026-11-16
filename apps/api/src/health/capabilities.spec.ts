@@ -37,8 +37,8 @@ describe('CATALOG_CAPABILITIES', () => {
     expect(CATALOG_CAPABILITIES).toContain('home-exterior@1');
   });
 
-  it('does NOT publish home-design@1 until P3-7 S1-S4 have all landed (Rev 4)', () => {
-    expect(HOME_DESIGN_CAPABILITY_PUBLISHED).toBe(false);
-    expect(CATALOG_CAPABILITIES).not.toContain('home-design@1');
+  it('reports the home design sets of P3-7 S1-S4 (published once all four landed, Rev 4)', () => {
+    expect(HOME_DESIGN_CAPABILITY_PUBLISHED).toBe(true);
+    expect(CATALOG_CAPABILITIES).toContain('home-design@1');
   });
 });

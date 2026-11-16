@@ -18,7 +18,7 @@
  * - `home-design@1` (P3-7 S1-S4): NOT PUBLISHED YET. Home design sets (`/homes/:id/designs`, `/home-designs/*`). Rev 4: it is added only when S1-S4 have
  *   all landed, so a client never sees a half-built feature. Flip `HOME_DESIGN_CAPABILITY_PUBLISHED` then (and update capabilities.spec.ts).
  */
-export const HOME_DESIGN_CAPABILITY_PUBLISHED = false;
+export const HOME_DESIGN_CAPABILITY_PUBLISHED = true; // 2026-11-16: S1-S4 landed (API, web, phone), reviewed, Playwright green
 
 export const CATALOG_CAPABILITIES: readonly string[] = [
   'family-read@1', 'family-collapse@1', 'structure-drop@1', 'room-zones@1', 'home-merge@1', 'capture-blocks@1', 'home-contents@1', 'building-massing@1', 'home-exterior@1',
