@@ -15,6 +15,7 @@ import {
 } from '@nestjs/common';
 import {
   emptyScene,
+  isStorageModuleType,
   requiredSceneCapabilities,
   undeclarableSceneCapabilities,
   RoomDocumentSchema,
@@ -141,6 +142,8 @@ export const SCENE_FEATURE_CHECKS = {
   'custom-furniture-v1': 'assertCustomFurniture',
   // CV3-04: `custom-furniture-v2` (worktops) is CV3 content too; the CV3 check covers it (run once, see below).
   'custom-furniture-v2': 'assertCustomFurniture',
+  // CV3-09 (review R3): storage content (a storage template item, or `config.interior`) needs CUSTOM_STORAGE_ENABLED; not registry-driven.
+  'custom-furniture-v3': 'assertCustomStorage',
   'modular-v1': 'assertModular',
   // MOD-7 7b: free members (`pose`) are modular content too; the same check covers them (run once, see `assertFeatures`).
   'modular-v2': 'assertModular',
@@ -248,7 +251,7 @@ export interface DesignModularCatalogue {
 
 /** The design read also tells the editor which gated features this environment offers (CV3-01a Part E). */
 export interface DesignDetail extends DesignSaveResult {
-  features: { customFurniture: boolean; modular: boolean; itemParams: boolean; curtainLayers: boolean; skirting: boolean; materialColor: boolean; designZones: boolean; designWalls: boolean; designOpenings: boolean; wallThickness: boolean };
+  features: { customFurniture: boolean; customStorage: boolean; modular: boolean; itemParams: boolean; curtainLayers: boolean; skirting: boolean; materialColor: boolean; designZones: boolean; designWalls: boolean; designOpenings: boolean; wallThickness: boolean };
   /**
    * LV-8g spec §4.1: whether the room's ceiling is open to the sky, recomputed on EVERY read (a level added later changes it). Only a hint so the
    * editor can grey the skylight tool out early; the server stays the authority. Present only while `DESIGN_OPENINGS_ENABLED` is on or the
@@ -312,6 +315,7 @@ export class DesignsService {
   private features(): DesignDetail['features'] {
     return {
       customFurniture: this.config.get('CUSTOM_FURNITURE_ENABLED'),
+      customStorage: this.config.get('CUSTOM_STORAGE_ENABLED'),
       modular: this.config.get('MODULAR_ENABLED'),
       itemParams: this.config.get('ITEM_PARAMS_ENABLED'),
       curtainLayers: this.config.get('CURTAIN_LAYERS_ENABLED'),
@@ -1173,6 +1177,29 @@ export class DesignsService {
         message: 'A configurable module needs its size and options.',
         details: { itemIds: unconfigured.slice(0, 10).map((item) => item.id) },
       });
+  }
+
+  /**
+   * CV3-09 (review R3): new or changed storage content needs `CUSTOM_STORAGE_ENABLED` (422 `FEATURE_DISABLED
+   * {feature: 'custom-furniture-v3'}`): an item whose template is a storage module type (a filler or end panel carries no
+   * `interior`, so the capability alone would miss it), or any item with a new or changed `config.interior`. Unchanged
+   * stored storage content stays saveable, so turning the flag off never blocks autosave. The flag also needs
+   * `CUSTOM_FURNITURE_ENABLED` (the env schema refuses the other combination at boot; checked here as well).
+   */
+  private async assertCustomStorage(stored: SceneDocument, scene: SceneDocument): Promise<void> {
+    const storage = await this.storageTemplateProductIds(scene);
+    const changed = changedCustomFurniture(stored, scene, storage).items.filter((item) => item.config?.interior !== undefined || storage.has(item.productId));
+    if (!changed.length) return;
+    if (!this.config.get('CUSTOM_STORAGE_ENABLED') || !this.config.get('CUSTOM_FURNITURE_ENABLED'))
+      throw this.featureDisabled('custom-furniture-v3', 'Storage systems are not available yet.');
+  }
+
+  /** CV3-09: the scene's products whose template has a storage module type (one indexed lookup over the distinct product ids). */
+  private async storageTemplateProductIds(scene: SceneDocument): Promise<Set<string>> {
+    const ids = [...new Set(scene.items.map((i) => i.productId))];
+    if (!ids.length) return new Set();
+    const rows = await this.prisma.productConfigTemplate.findMany({ where: { productId: { in: ids } }, select: { productId: true, moduleType: true } });
+    return new Set(rows.filter((r) => isStorageModuleType(r.moduleType)).map((r) => r.productId));
   }
 
   /**

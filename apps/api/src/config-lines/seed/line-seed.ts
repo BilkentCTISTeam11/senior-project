@@ -2,7 +2,7 @@ import { HttpException } from '@nestjs/common';
 import {
   CONFIG_FINISH_KINDS,
   CONFIG_MODULE_CATEGORY_SLUG,
-  CONFIG_PAYLOAD_VERSION,
+  configPayloadVersionFor,
   ConfigLineCarcassDefaultsSchema,
   ConfigLineOptionsSchema,
   configLineOptionsChangeIssues,
@@ -289,7 +289,7 @@ export async function planLineSeed(
     }
     if (row.product.name !== t.name) notes.push(`template ${t.seedKey}: name "${row.product.name}" differs from the data; kept`);
     const changes: ('payload' | 'size')[] = [];
-    if (row.currentRevision.payloadVersion !== CONFIG_PAYLOAD_VERSION || stableJson(row.currentRevision.payload) !== stableJson(payloads.get(t.seedKey)))
+    if (row.currentRevision.payloadVersion !== configPayloadVersionFor(t.moduleType) || stableJson(row.currentRevision.payload) !== stableJson(payloads.get(t.seedKey)))
       changes.push('payload');
     if (row.product.width !== t.width || row.product.height !== t.height || row.product.depth !== t.depth) changes.push('size');
     if (!changes.length) continue;

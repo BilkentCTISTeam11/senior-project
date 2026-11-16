@@ -37,6 +37,12 @@ export const envSchema = z.object({
   /** CV3 custom furniture: while false, new or changed CV3 scene content is refused (422 FEATURE_DISABLED); unchanged stored content stays saveable. */
   CUSTOM_FURNITURE_ENABLED: bool.default(false),
   /**
+   * CV3-09 storage systems (wardrobe, bookcase, TV unit, vestiyer; scene capability `custom-furniture-v3`): while false, new or changed storage
+   * content (a storage template item or a `config.interior`) is refused (422 FEATURE_DISABLED); unchanged stored content stays saveable. Needs
+   * CUSTOM_FURNITURE_ENABLED (checked at boot).
+   */
+  CUSTOM_STORAGE_ENABLED: bool.default(false),
+  /**
    * M9-3b rollout switch. While false (the default outside production; unset means true when NODE_ENV=production) the detector consent gates (model download, crop PUT, GEN photos, detector boxes
    * in a room POST) compute their decision, log a counter (no ids) and ALLOW; grant/withdraw, evidence and the purge on withdrawal
    * work regardless. Turn it on per environment once the phone ships the consent screens (3c).
@@ -207,6 +213,9 @@ export const envSchema = z.object({
   ADMIN_EMAIL: z.string().email().default('admin@keyif.local'),
   ADMIN_PASSWORD: z.string().min(8).default('admin12345'),
 }).superRefine((env, ctx) => {
+  if (env.CUSTOM_STORAGE_ENABLED && !env.CUSTOM_FURNITURE_ENABLED) {
+    ctx.addIssue({ code: 'custom', path: ['CUSTOM_STORAGE_ENABLED'], message: 'needs CUSTOM_FURNITURE_ENABLED=true (storage runs are CV3 custom furniture)' });
+  }
   for (const problem of privateStorageProblems(env)) ctx.addIssue({ code: 'custom', path: [problem.path], message: problem.message });
   if (env.NODE_ENV === 'production' && !env.CONSENT_EVIDENCE_HMAC_KEY) {
     ctx.addIssue({ code: 'custom', path: ['CONSENT_EVIDENCE_HMAC_KEY'], message: 'is required in production (>= 32 characters, kept for as long as consent evidence is kept)' });

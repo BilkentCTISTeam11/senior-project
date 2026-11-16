@@ -1,5 +1,6 @@
 import { ConflictException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import {
+  STORAGE_MODULE_TYPES,
   hasUnknownDesignZone,
   requiredSceneCapabilities,
   RoomDocumentSchema,
@@ -162,6 +163,7 @@ export class SharingService {
       // records of ACTIVE systems.
       features: {
         customFurniture: this.config.get('CUSTOM_FURNITURE_ENABLED'),
+        customStorage: this.config.get('CUSTOM_STORAGE_ENABLED'),
         modular: this.config.get('MODULAR_ENABLED'),
         itemParams: this.config.get('ITEM_PARAMS_ENABLED'),
         curtainLayers: this.config.get('CURTAIN_LAYERS_ENABLED'),
@@ -220,6 +222,15 @@ export class SharingService {
         flag: this.config.get('CUSTOM_FURNITURE_ENABLED'),
         uses: async () => needs.has('custom-furniture-v2'),
         message: 'This design uses custom furniture, which is not available yet.',
+      },
+      // CV3-09: storage content (an interior, or a storage template item) does not spread into other accounts while storage is off.
+      'custom-furniture-v3': {
+        flag: this.config.get('CUSTOM_STORAGE_ENABLED'),
+        uses: async () =>
+          needs.has('custom-furniture-v3') ||
+          (scene.items.length > 0 &&
+            (await tx.productConfigTemplate.count({ where: { productId: { in: [...new Set(scene.items.map((i) => i.productId))] }, moduleType: { in: [...STORAGE_MODULE_TYPES] } } })) > 0),
+        message: 'This design uses storage systems, which are not available yet.',
       },
       'modular-v1': {
         flag: this.config.get('MODULAR_ENABLED'),

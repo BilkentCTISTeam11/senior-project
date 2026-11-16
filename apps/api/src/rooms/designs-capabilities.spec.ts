@@ -98,11 +98,13 @@ const setup = (
   flags: {
     custom?: boolean; modular?: boolean; itemParams?: boolean; curtainLayers?: boolean; skirting?: boolean; materialColor?: boolean; match?: boolean; noDetector?: boolean; noRun?: boolean; scanCount?: number; entries?: unknown[]; surface?: unknown[]; designZones?: boolean; designWalls?: boolean; designOpenings?: boolean; room?: RoomDocument; catalog?: ModularCatalog; raced?: boolean; template?: boolean; lineStatus?: string;
     currentRev?: number; productStatus?: string;
+    /** CV3-09: CUSTOM_STORAGE_ENABLED and the module type of the `module` template (default BASE). */
+    storage?: boolean; moduleType?: string;
     /** LV-8g: the room's HomeSpace row (null = a room without a home), the spaces on higher levels and the room geometry rows `roomGeometries` reads. */
     space?: Record<string, unknown> | null; levels?: Record<string, unknown>[]; higher?: Record<string, unknown>[]; geometry?: Record<string, unknown>[];
   } = {},
 ) => {
-  const templates = flags.template ? [{ productId: 'module' }] : [];
+  const templates = flags.template ? [{ productId: 'module', moduleType: flags.moduleType ?? 'BASE' }] : [];
   const revisions = [1, 2].map((rev) => ({ productId: 'module', rev, payloadVersion: 1, payload }));
   const design = {
     id: 'd', roomId: 'room', userId: 'u', name: 'D', version: 1, scene: stored, itemCount: stored.items.length,
@@ -148,7 +150,7 @@ const setup = (
           priceUnit: 'METRE', basePrice: 0, minBillable: 0, hostKinds: ['RAIL'], kit: null, maxSlices: 64, revision: 1,
         },
         ...(flags.template
-          ? { configTemplate: { lineId: 'line', moduleType: 'BASE', currentRev: flags.currentRev ?? 1, line: { status: flags.lineStatus ?? 'ACTIVE' } } }
+          ? { configTemplate: { lineId: 'line', moduleType: flags.moduleType ?? 'BASE', currentRev: flags.currentRev ?? 1, line: { status: flags.lineStatus ?? 'ACTIVE' } } }
           : { configTemplate: null }),
       }, ...appliances, ...surfaceKit].filter((row) => where.id.in.includes(row.id))),
       updateMany: vi.fn(),
@@ -166,7 +168,9 @@ const setup = (
     get: (key: string) =>
       key === 'CUSTOM_FURNITURE_ENABLED'
         ? flags.custom ?? false
-        : key === 'MODULAR_ENABLED'
+        : key === 'CUSTOM_STORAGE_ENABLED'
+          ? flags.storage ?? false
+          : key === 'MODULAR_ENABLED'
           ? flags.modular ?? false
           : key === 'ITEM_PARAMS_ENABLED'
             ? flags.itemParams ?? false
@@ -254,10 +258,10 @@ describe('custom-furniture flag (CV3-01a Part E)', () => {
   });
 
   it('get reports features.customFurniture from the flag (false by default)', async () => {
-    expect((await setup(plain).service.get('u', 'd')).features).toEqual({ customFurniture: false, modular: false, itemParams: false, curtainLayers: false, skirting: false, materialColor: false, designZones: false, designWalls: false, designOpenings: false, wallThickness: false });
-    expect((await setup(plain, { custom: true }).service.get('u', 'd')).features).toEqual({ customFurniture: true, modular: false, itemParams: false, curtainLayers: false, skirting: false, materialColor: false, designZones: false, designWalls: false, designOpenings: false, wallThickness: false });
-    expect((await setup(plain, { modular: true }).service.get('u', 'd')).features).toEqual({ customFurniture: false, modular: true, itemParams: false, curtainLayers: false, skirting: false, materialColor: false, designZones: false, designWalls: false, designOpenings: false, wallThickness: false });
-    expect((await setup(plain, { itemParams: true }).service.get('u', 'd')).features).toEqual({ customFurniture: false, modular: false, itemParams: true, curtainLayers: false, skirting: false, materialColor: false, designZones: false, designWalls: false, designOpenings: false, wallThickness: false });
+    expect((await setup(plain).service.get('u', 'd')).features).toEqual({ customFurniture: false, modular: false, itemParams: false, curtainLayers: false, skirting: false, materialColor: false, designZones: false, designWalls: false, designOpenings: false, wallThickness: false, customStorage: false });
+    expect((await setup(plain, { custom: true }).service.get('u', 'd')).features).toEqual({ customFurniture: true, modular: false, itemParams: false, curtainLayers: false, skirting: false, materialColor: false, designZones: false, designWalls: false, designOpenings: false, wallThickness: false, customStorage: false });
+    expect((await setup(plain, { modular: true }).service.get('u', 'd')).features).toEqual({ customFurniture: false, modular: true, itemParams: false, curtainLayers: false, skirting: false, materialColor: false, designZones: false, designWalls: false, designOpenings: false, wallThickness: false, customStorage: false });
+    expect((await setup(plain, { itemParams: true }).service.get('u', 'd')).features).toEqual({ customFurniture: false, modular: false, itemParams: true, curtainLayers: false, skirting: false, materialColor: false, designZones: false, designWalls: false, designOpenings: false, wallThickness: false, customStorage: false });
   });
 });
 
@@ -269,7 +273,7 @@ describe('save write and limits (CV3-01a-2 review)', () => {
   });
 
   it('save returns features too, so the design cache keeps them', async () => {
-    expect((await save(setup(plain).service, plain)).features).toEqual({ customFurniture: false, modular: false, itemParams: false, curtainLayers: false, skirting: false, materialColor: false, designZones: false, designWalls: false, designOpenings: false, wallThickness: false });
+    expect((await save(setup(plain).service, plain)).features).toEqual({ customFurniture: false, modular: false, itemParams: false, curtainLayers: false, skirting: false, materialColor: false, designZones: false, designWalls: false, designOpenings: false, wallThickness: false, customStorage: false });
   });
 
   it('refuses more than 400 items before the quota and validation (save and check)', async () => {
@@ -1485,5 +1489,73 @@ describe('scan-to-editor matcher origin (M9-4 P1c)', () => {
     const withGuest = { ...matched({ id: 'host' }), items: [item('host', 1, { origin: 'MATCH' }), item('cup', 1, { anchor: 'SURFACE', parentItemId: 'host', position: { x: 1, y: 0.8, z: 2 } })] } as SceneDocument;
     await save(guest.service, { ...withGuest, capturedEdits: [{ capturedId: 'scan1', replacedByItemId: 'host' }] }, KEY).catch(() => undefined);
     expect(guest.assertUser.mock.calls.length === 0 || guest.assertUser.mock.lastCall![2] === 1).toBe(true);
+  });
+});
+
+describe('storage flag (CV3-09a review R3: CUSTOM_STORAGE_ENABLED, custom-furniture-v3)', () => {
+  const interior = { bays: [{ zones: [{ kind: 'SHELVES' as const, n: 2, front: 'DOOR' as const }] }] };
+  const V3 = new Set(['custom-furniture-v1', 'custom-furniture-v3']);
+  /** A storage module: no `interior` (a filler or end panel carries none), so the capability header alone cannot catch it. */
+  const filler = (id: string, x: number): PlacedItem => item(id, x, { config, runId: 'r1', runOffset: x });
+  const fillerScene: SceneDocument = { ...kitchen, items: [filler('f1', 0.7)] };
+  const withInterior: SceneDocument = { ...kitchen, items: [item('w1', 1, { config: { ...config, interior }, runId: 'r1', runOffset: 0.7 })] };
+  const storageFlags = { custom: true, template: true, moduleType: 'STORAGE_FILLER' } as const;
+
+  it('feature checks have an entry for v3', () => {
+    expect(SCENE_FEATURE_CHECKS['custom-furniture-v3']).toBe('assertCustomStorage');
+    expect(Object.keys(SCENE_FEATURE_CHECKS).sort()).toEqual([...SCENE_CAPABILITIES].sort());
+  });
+
+  it('flag off: a new storage filler (no interior, v1 header only) is 422 FEATURE_DISABLED on save and check', async () => {
+    const { service, update } = setup(plain, storageFlags);
+    await expect(save(service, fillerScene, CV3)).rejects.toMatchObject({
+      response: { code: 'FEATURE_DISABLED', details: { feature: 'custom-furniture-v3' } },
+    });
+    expect(await codeOf(service.check('u', 'd', fillerScene, CV3))).toBe('422 FEATURE_DISABLED');
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('flag off: a kitchen module template is not storage and still passes the storage check', async () => {
+    const { service } = setup(plain, { custom: true, template: true, moduleType: 'BASE' });
+    expect(await codeOf(save(service, fillerScene, CV3))).not.toBe('422 FEATURE_DISABLED');
+  });
+
+  it('flag off: a new interior is refused (even on a kitchen-typed template), a changed one too', async () => {
+    expect(await codeOf(save(setup(plain, { custom: true, template: true }).service, withInterior, V3))).toBe('422 FEATURE_DISABLED');
+    const changed = { ...withInterior, items: [{ ...withInterior.items[0]!, config: { ...withInterior.items[0]!.config!, interior: { bays: [{ zones: [{ kind: 'HANG' as const, front: 'OPEN' as const }] }] } } }] };
+    expect(await codeOf(save(setup(withInterior, { custom: true, template: true }).service, changed, V3))).toBe('422 FEATURE_DISABLED');
+  });
+
+  it('flag off: unchanged stored storage content stays saveable (moved, removed, untouched)', async () => {
+    const moved = { ...fillerScene, items: fillerScene.items.map((i) => ({ ...i, position: { ...i.position, z: 1.5 } })) };
+    for (const scene of [fillerScene, moved, emptyScene('room')]) {
+      const { service, update } = setup(fillerScene, storageFlags);
+      expect(await codeOf(save(service, scene, CV3))).toBe('OK');
+      expect(update).toHaveBeenCalledTimes(1);
+    }
+    expect(await codeOf(save(setup(withInterior, { custom: true, template: true }).service, withInterior, V3))).toBe('OK');
+  });
+
+  it('flag on: the storage check lets the save through to the template checks', async () => {
+    const { service } = setup(plain, { ...storageFlags, storage: true });
+    expect(await codeOf(save(service, fillerScene, CV3))).not.toBe('422 FEATURE_DISABLED');
+  });
+
+  it('flag on without CUSTOM_FURNITURE_ENABLED (not bootable, but guarded at run time) is 422 FEATURE_DISABLED', async () => {
+    const { service } = setup(plain, { template: true, moduleType: 'STORAGE_FILLER', storage: true });
+    expect(await codeOf(save(service, fillerScene, CV3))).toBe('422 FEATURE_DISABLED');
+  });
+
+  it('an interior needs the v3 header: 409 SCENE_CAPABILITY_REQUIRED naming v3; a kitchen scene needs v1 only', async () => {
+    const { service } = setup(plain, { custom: true, storage: true, template: true });
+    await expect(save(service, withInterior, CV3)).rejects.toMatchObject({
+      response: { code: 'SCENE_CAPABILITY_REQUIRED', details: { missing: ['custom-furniture-v3'] } },
+    });
+    expect(await codeOf(save(setup(plain, { custom: true }).service, kitchen, CV3))).not.toBe('409 SCENE_CAPABILITY_REQUIRED');
+  });
+
+  it('get reports features.customStorage from the flag', async () => {
+    expect((await setup(plain).service.get('u', 'd')).features.customStorage).toBe(false);
+    expect((await setup(plain, { custom: true, storage: true }).service.get('u', 'd')).features.customStorage).toBe(true);
   });
 });

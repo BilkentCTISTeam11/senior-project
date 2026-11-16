@@ -108,3 +108,17 @@ describe('M9-4 P1d calibration flags', () => {
     expect(env.ROOM_MATCH_CALIBRATION_USER_IDS).toBeUndefined();
   });
 });
+
+describe('CV3-09a CUSTOM_STORAGE_ENABLED', () => {
+  it('is off by default and for the string false, on for true or 1 when custom furniture is on', () => {
+    expect(validateEnv(base).CUSTOM_STORAGE_ENABLED).toBe(false);
+    expect(validateEnv({ ...base, CUSTOM_STORAGE_ENABLED: 'false' }).CUSTOM_STORAGE_ENABLED).toBe(false);
+    expect(validateEnv({ ...base, CUSTOM_FURNITURE_ENABLED: 'true', CUSTOM_STORAGE_ENABLED: 'true' }).CUSTOM_STORAGE_ENABLED).toBe(true);
+    expect(validateEnv({ ...base, CUSTOM_FURNITURE_ENABLED: '1', CUSTOM_STORAGE_ENABLED: '1' }).CUSTOM_STORAGE_ENABLED).toBe(true);
+  });
+  it('refuses storage on while custom furniture is off (review R20), and names the variable', () => {
+    expect(() => validateEnv({ ...base, CUSTOM_STORAGE_ENABLED: 'true' })).toThrow(/CUSTOM_STORAGE_ENABLED: needs CUSTOM_FURNITURE_ENABLED=true/);
+    expect(() => validateEnv({ ...base, CUSTOM_FURNITURE_ENABLED: 'false', CUSTOM_STORAGE_ENABLED: '1' })).toThrow(/CUSTOM_STORAGE_ENABLED/);
+    expect(() => validateEnv({ ...base, CUSTOM_FURNITURE_ENABLED: 'true', CUSTOM_STORAGE_ENABLED: 'false' })).not.toThrow();
+  });
+});

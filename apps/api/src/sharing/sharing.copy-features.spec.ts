@@ -116,3 +116,23 @@ describe('copy refusal for the design layer (LV-8 ADR-1 stage 1b)', () => {
     expect(await refusal(flags({}).assertCopyFeatures(tx, layered([floor, { id: 'x', kind: 'SPA_POOL' }])))).toEqual([422, 'FEATURE_DISABLED', { feature: 'design-zones-future' }]);
   });
 });
+
+describe('copy refusal for storage systems (CV3-09a, custom-furniture-v3)', () => {
+  const interior = { bays: [{ zones: [{ kind: 'HANG' as const, front: 'OPEN' as const }] }] };
+  const stored = scene({ config: { templateRev: 1, width: 1, height: 2.4, depth: 0.6, options: {}, interior } });
+  const flags = (on: Record<string, boolean>) =>
+    new SharingService({} as never, { get: (key: string) => on[key] ?? true } as never, {} as never, {} as never, {} as never, {} as never, {} as never) as unknown as {
+      assertCopyFeatures(tx: Prisma.TransactionClient, scene: SceneDocument): Promise<void>;
+    } & { __tx: Prisma.TransactionClient };
+  const txWith = (storageTemplates: number) => ({ productConfigTemplate: { count: async () => storageTemplates } }) as unknown as Prisma.TransactionClient;
+
+  it('flag off: an interior is 422 FEATURE_DISABLED custom-furniture-v3; flag on copies', async () => {
+    expect(await refusal(flags({ CUSTOM_STORAGE_ENABLED: false }).assertCopyFeatures(tx, stored))).toEqual([422, 'FEATURE_DISABLED', { feature: 'custom-furniture-v3' }]);
+    expect(await refusal(flags({ CUSTOM_STORAGE_ENABLED: true }).assertCopyFeatures(tx, stored))).toBeNull();
+  });
+
+  it('flag off: a scene with a storage template item and no interior is refused too; one without storage copies', async () => {
+    expect(await refusal(flags({ CUSTOM_STORAGE_ENABLED: false }).assertCopyFeatures(txWith(1), scene({})))).toEqual([422, 'FEATURE_DISABLED', { feature: 'custom-furniture-v3' }]);
+    expect(await refusal(flags({ CUSTOM_STORAGE_ENABLED: false }).assertCopyFeatures(txWith(0), scene({})))).toBeNull();
+  });
+});

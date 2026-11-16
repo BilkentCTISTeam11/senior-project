@@ -9,18 +9,19 @@ import {
   CONFIG_FINISH_KINDS,
   CONFIG_MODULE_ANCHOR,
   CONFIG_MODULE_CATEGORY_SLUG,
-  CONFIG_PAYLOAD_VERSION,
   ConfigLineCarcassDefaultsSchema,
   ConfigLineOptionsSchema,
-  ConfigRevisionPayloadSchema,
   PlacedItemConfigSchema,
+  configPayloadVersionFor,
+  configRevisionPayloadSchemaFor,
+  isStorageModuleType,
   configLineOptionsChangeIssues,
   lineOptionsPriceIssues,
   RENODA_REFERENCE_CARD_V1,
   configRevisionPayloadIssues,
   type ConfigContentIssue,
   type ConfigModuleType,
-  type ConfigRevisionPayload,
+  type ConfigRevisionPayloadAny,
   type PlacedItemConfig,
 } from '@keyif/scene-schema';
 import {
@@ -419,6 +420,7 @@ export class ConfigLinesService {
     if (!line) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Line not found.' });
     if (line.ownerKind !== 'PLATFORM')
       throw new ConflictException({ code: 'CONFIG_LINE_NOT_PLATFORM', message: 'Only platform lines are authored here.' });
+    this.assertModuleTypeAuthorable(dto.moduleType);
     const category = await this.prisma.category.findUnique({ where: { slug: CONFIG_MODULE_CATEGORY_SLUG }, select: { id: true } });
     if (!category)
       throw new ConflictException({ code: 'CONFIG_CATEGORY_MISSING', message: `The ${CONFIG_MODULE_CATEGORY_SLUG} category is missing.` });
@@ -445,11 +447,11 @@ export class ConfigLinesService {
             select: { id: true, name: true, slug: true },
           });
           // Revision first, then the template whose pointer names it (native FK, no deferral needed).
-          await this.insertRevision(tx, product.id, 1, payload, admin);
+          await this.insertRevision(tx, product.id, 1, dto.moduleType, payload, admin);
           await tx.productConfigTemplate.create({ data: { productId: product.id, lineId, moduleType: dto.moduleType, currentRev: 1, ...(seedKey ? { seedKey } : {}) } });
           await this.markModerated(tx, product.id, admin);
           await this.audit.record(
-            { actorId: admin.id, action: 'config.template.create', targetType: 'product', targetId: product.id, targetLabel: product.name, metadata: { lineId, moduleType: dto.moduleType, rev: 1, payloadVersion: CONFIG_PAYLOAD_VERSION, ...(seedKey ? { seedKey } : {}) } },
+            { actorId: admin.id, action: 'config.template.create', targetType: 'product', targetId: product.id, targetLabel: product.name, metadata: { lineId, moduleType: dto.moduleType, rev: 1, payloadVersion: configPayloadVersionFor(dto.moduleType), ...(seedKey ? { seedKey } : {}) } },
             tx,
           );
           return { productId: product.id, slug: product.slug, lineId, moduleType: dto.moduleType, currentRev: 1 };
@@ -489,13 +491,13 @@ export class ConfigLinesService {
       return await this.prisma.$transaction(async (tx) => {
         await this.assertFeasible(tx, template.lineId, template.moduleType, payload, dims);
         // Two appends from one base revision: the second waits on the (product_id, rev) key and fails with P2002.
-        await this.insertRevision(tx, productId, rev, payload, admin);
+        await this.insertRevision(tx, productId, rev, template.moduleType, payload, admin);
         const moved = await tx.productConfigTemplate.updateMany({ where: { productId, currentRev: dto.baseRev }, data: { currentRev: rev } });
         if (moved.count !== 1) throw new ConflictException({ code: 'REVISION_CONFLICT', message: 'A newer revision was saved meanwhile.' });
         if (resized) await tx.product.update({ where: { id: productId }, data: dims });
         await this.markModerated(tx, productId, admin);
         await this.audit.record(
-          { actorId: admin.id, action: 'config.revision.create', targetType: 'product', targetId: productId, targetLabel: template.product.name, metadata: { lineId: template.lineId, moduleType: template.moduleType, baseRev: dto.baseRev, rev, payloadVersion: CONFIG_PAYLOAD_VERSION, ...(resized ? { before: stored, after: dims } : {}) } },
+          { actorId: admin.id, action: 'config.revision.create', targetType: 'product', targetId: productId, targetLabel: template.product.name, metadata: { lineId: template.lineId, moduleType: template.moduleType, baseRev: dto.baseRev, rev, payloadVersion: configPayloadVersionFor(template.moduleType), ...(resized ? { before: stored, after: dims } : {}) } },
           tx,
         );
         return { productId, currentRev: rev, ...dims };
@@ -509,9 +511,18 @@ export class ConfigLinesService {
 
   // ───────────────────────── internals ─────────────────────────
 
-  private insertRevision(tx: Tx, productId: string, rev: number, payload: ConfigRevisionPayload, admin: AuthUser) {
+  /**
+   * CV3-09a (review R2): storage module types are in the contracts but cannot be authored until their generators and the
+   * category leaf exist (09f); until then the admin API refuses them, so no storage template row can appear.
+   */
+  private assertModuleTypeAuthorable(moduleType: ConfigModuleType): void {
+    if (isStorageModuleType(moduleType))
+      throw new BadRequestException({ code: 'CONFIG_MODULE_TYPE_UNAVAILABLE', message: 'Storage module types cannot be authored yet.', details: { moduleType } });
+  }
+
+  private insertRevision(tx: Tx, productId: string, rev: number, moduleType: ConfigModuleType, payload: ConfigRevisionPayloadAny, admin: AuthUser) {
     return tx.productConfigTemplateRev.create({
-      data: { productId, rev, payloadVersion: CONFIG_PAYLOAD_VERSION, payload: payload as Prisma.InputJsonValue, createdById: admin.id },
+      data: { productId, rev, payloadVersion: configPayloadVersionFor(moduleType), payload: payload as Prisma.InputJsonValue, createdById: admin.id },
     });
   }
 
@@ -546,7 +557,7 @@ export class ConfigLinesService {
    * it FOR UPDATE) and check every size × declared value against the carcass read under that lock; 422 with the first
    * infeasible combination.
    */
-  private async assertFeasible(tx: Tx, lineId: string, moduleType: ConfigModuleType, payload: ConfigRevisionPayload, dims: { width: number; height: number; depth: number }) {
+  private async assertFeasible(tx: Tx, lineId: string, moduleType: ConfigModuleType, payload: ConfigRevisionPayloadAny, dims: { width: number; height: number; depth: number }) {
     const [row] = await tx.$queryRaw<{ carcass_defaults: unknown }[]>`SELECT carcass_defaults FROM config_lines WHERE id = ${lineId} FOR SHARE`;
     if (!row) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Line not found.' });
     const found = carcassFeasibility(moduleType, payload, lineCarcassOf(row.carcass_defaults), dims);
@@ -564,7 +575,7 @@ export class ConfigLinesService {
       select: { productId: true, moduleType: true, product: { select: { width: true, height: true, depth: true } }, currentRevision: { select: { payloadVersion: true, payload: true } } },
     });
     for (const t of templates) {
-      const parsed = t.currentRevision.payloadVersion === CONFIG_PAYLOAD_VERSION ? ConfigRevisionPayloadSchema.safeParse(t.currentRevision.payload) : undefined;
+      const parsed = configRevisionPayloadSchemaFor(t.currentRevision.payloadVersion)?.safeParse(t.currentRevision.payload);
       const found = parsed?.success ? carcassFeasibility(t.moduleType, parsed.data, line, t.product) : { reason: 'unsupported' as const };
       if (found)
         throw invalid('CONFIG_CARCASS_INVALID', [{ path: `templates.${t.productId}`, code: found.reason }], { infeasible: { productId: t.productId, ...found } });
@@ -572,16 +583,17 @@ export class ConfigLinesService {
   }
 
   /**
-   * §3.1 write-time validation: the version-1 schema, the pure rules (`configRevisionPayloadIssues`), slot categories that
+   * §3.1 write-time validation: the schema of the module type's payload version (1; 2 for storage), the pure rules (`configRevisionPayloadIssues`), slot categories that
    * exist and are leaves, and the product's size resolving as the default configuration (every option has a default).
    * CV3-02a §5: the well-known option registry for the module type. Feasibility needs the line carcass under a lock and
    * runs in the write transaction (`assertFeasible`).
    */
-  private async parsePayload(value: unknown, dims: { width: number; height: number; depth: number }, moduleType: ConfigModuleType): Promise<ConfigRevisionPayload> {
-    const parsed = ConfigRevisionPayloadSchema.safeParse(value);
+  private async parsePayload(value: unknown, dims: { width: number; height: number; depth: number }, moduleType: ConfigModuleType): Promise<ConfigRevisionPayloadAny> {
+    // CV3-09a (R9): the schema of the version this module type writes (2 for the storage carcass types, else 1).
+    const parsed = configRevisionPayloadSchemaFor(configPayloadVersionFor(moduleType))!.safeParse(value);
     if (!parsed.success) throw invalid('CONFIG_PAYLOAD_INVALID', zodIssues(parsed.error));
     const payload = parsed.data;
-    const issues = configRevisionPayloadIssues(payload);
+    const issues = configRevisionPayloadIssues(payload, moduleType);
     const categoryIds = [...new Set((payload.slots ?? []).flatMap((s) => s.acceptsCategoryIds))];
     if (categoryIds.length) {
       // Review C8: an existing leaf, not the reserved module leaf, and visible (neither it nor an ancestor HIDDEN).

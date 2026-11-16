@@ -21,3 +21,11 @@ describe.each(['.env.example', 'infra/.env.production.example'])('%s', (file) =>
     expect(text.split('\n').find((l) => l.startsWith('WALL_THICKNESS_ENABLED='))).toBe('WALL_THICKNESS_ENABLED=false');
   });
 });
+
+/** CV3-09a: the storage flag is documented and off in every example until the storage editor ships. */
+describe.each(['.env.example', 'infra/.env.production.example'])('%s (CV3-09a)', (file) => {
+  it('CUSTOM_STORAGE_ENABLED is present and false', () => {
+    const text = readFileSync(join(REPO, file), 'utf8');
+    expect(text.split('\n').find((l) => l.startsWith('CUSTOM_STORAGE_ENABLED='))).toBe('CUSTOM_STORAGE_ENABLED=false');
+  });
+});
