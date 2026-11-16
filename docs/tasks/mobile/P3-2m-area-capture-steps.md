@@ -247,3 +247,21 @@ Required:
 9. Exactly one migration; drop the "ADD VALUE twice" test.
 10. Plan: a garden does not set the plan extent or frame scale; building schedule gives gardens their own subtotal or excludes them (owner).
 Optional taken: no disabled "Dış cephe" row until P3-1c gives it a method; step chip defaults only for the first room of a step session.
+
+## Rev 3 (2026-11-16): owner correction — garden, terrace and exterior use ARKit, not RoomPlan or tape drawing
+Owner: "Bahçe planda ARKit ile çıkartılacak denmişti; dış cephe, bahçe ve teras kısımları RoomPlan ile yapılmayacak denmişti" (decision of
+2026-10-31, `P3-00-vision.md` "Decided", `P3-1c-exterior-probe.md` §1: the exterior uses ARKit world tracking without RoomPlan; corner taps
+outline the garden, pool and car port). This replaces the tape-and-draw garden (S3) and the RoomPlan terrace with open edges (S4) above.
+- **Entrance (Giriş/antre):** stays a RoomPlan room (chip `entrance`, decided 2026-10-31 for the glazed porch); RoomType ENTRANCE; counts in the
+  indoor total (owner 2026-11-16).
+- **Garden and terrace:** an ARKit corner-tap outline in the same session (the P3-1c probe method: taps on ground corners, heights from
+  plane hits), stored as an OUTDOOR space with RoomType GARDEN or TERRACE and `Room.source` = a new ARKit source value. Gardens are outside
+  the home total, their own row in plan/area table and building schedule (owner 2026-11-16); no walking on gardens yet (owner 2026-11-16);
+  a garden is a yard piece and must not overlap the house outline.
+- **Exterior facade:** ARKit facade/line taps per P3-1c.
+- **Native and evidence:** the production ARKit capture step is native work (a dev-client rebuild, coordinated with the M9 window that owns
+  the phone build), and its accuracy is unknown until the owner's P3-1c exterior walk is run. So the ARKit steps wait for that walk.
+- **Buildable now, no native, no owner:** Rev 2 items 1-3 and 5-10 (garden/terrace exclusions from balcony/parapet/facade/walk logic,
+  ground plate, ENTRANCE/TERRACE/GARDEN types in one migration, catalogue mapping, merge rule, area rows), and the API route of item 4 renamed
+  `POST /homes/:id/spaces/outline` accepting an outline with `source: 'ARKIT'` (no scan consent beyond the capture consent the ARKit session
+  already needs: decide with the privacy rule when the native step is built). The tape-drawn path is dropped.
