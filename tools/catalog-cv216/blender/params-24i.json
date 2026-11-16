@@ -1,0 +1,324 @@
+{
+  "blender": "4.2.3",
+  "set": "cv224-b2-sheet",
+  "baseParams": "params-24b2.json",
+  "leaf": "carsaf",
+  "titleTr": "Çarşaf",
+  "material": "FittedSheet",
+  "builtForMattressM": 0.235,
+  "sheetOffsetM": 0.004,
+  "sheetThickM": 0.003,
+  "edgeRadiusM": 0.025,
+  "bottomGapM": 0.002,
+  "supportMarginM": 0.014,
+  "baseColorPx": 1024,
+  "maxTriangles": 2000,
+  "colourways": [
+    "ranforce-beyaz",
+    "ranforce-gri",
+    "ranforce-bej",
+    "ranforce-toz-pembe",
+    "saten-ekru",
+    "saten-antrasit",
+    "cizgili-lacivert-beyaz",
+    "keten-haki"
+  ],
+  "members": [
+    "90",
+    "100",
+    "120",
+    "140",
+    "160",
+    "180"
+  ],
+  "assets": [
+    {
+      "assetId": "carsaf-ranforce-beyaz-90",
+      "leaf": "carsaf",
+      "colourway": "ranforce-beyaz",
+      "member": "90"
+    },
+    {
+      "assetId": "carsaf-ranforce-beyaz-100",
+      "leaf": "carsaf",
+      "colourway": "ranforce-beyaz",
+      "member": "100"
+    },
+    {
+      "assetId": "carsaf-ranforce-beyaz-120",
+      "leaf": "carsaf",
+      "colourway": "ranforce-beyaz",
+      "member": "120"
+    },
+    {
+      "assetId": "carsaf-ranforce-beyaz-140",
+      "leaf": "carsaf",
+      "colourway": "ranforce-beyaz",
+      "member": "140"
+    },
+    {
+      "assetId": "carsaf-ranforce-beyaz-160",
+      "leaf": "carsaf",
+      "colourway": "ranforce-beyaz",
+      "member": "160"
+    },
+    {
+      "assetId": "carsaf-ranforce-beyaz-180",
+      "leaf": "carsaf",
+      "colourway": "ranforce-beyaz",
+      "member": "180"
+    },
+    {
+      "assetId": "carsaf-ranforce-gri-90",
+      "leaf": "carsaf",
+      "colourway": "ranforce-gri",
+      "member": "90"
+    },
+    {
+      "assetId": "carsaf-ranforce-gri-100",
+      "leaf": "carsaf",
+      "colourway": "ranforce-gri",
+      "member": "100"
+    },
+    {
+      "assetId": "carsaf-ranforce-gri-120",
+      "leaf": "carsaf",
+      "colourway": "ranforce-gri",
+      "member": "120"
+    },
+    {
+      "assetId": "carsaf-ranforce-gri-140",
+      "leaf": "carsaf",
+      "colourway": "ranforce-gri",
+      "member": "140"
+    },
+    {
+      "assetId": "carsaf-ranforce-gri-160",
+      "leaf": "carsaf",
+      "colourway": "ranforce-gri",
+      "member": "160"
+    },
+    {
+      "assetId": "carsaf-ranforce-gri-180",
+      "leaf": "carsaf",
+      "colourway": "ranforce-gri",
+      "member": "180"
+    },
+    {
+      "assetId": "carsaf-ranforce-bej-90",
+      "leaf": "carsaf",
+      "colourway": "ranforce-bej",
+      "member": "90"
+    },
+    {
+      "assetId": "carsaf-ranforce-bej-100",
+      "leaf": "carsaf",
+      "colourway": "ranforce-bej",
+      "member": "100"
+    },
+    {
+      "assetId": "carsaf-ranforce-bej-120",
+      "leaf": "carsaf",
+      "colourway": "ranforce-bej",
+      "member": "120"
+    },
+    {
+      "assetId": "carsaf-ranforce-bej-140",
+      "leaf": "carsaf",
+      "colourway": "ranforce-bej",
+      "member": "140"
+    },
+    {
+      "assetId": "carsaf-ranforce-bej-160",
+      "leaf": "carsaf",
+      "colourway": "ranforce-bej",
+      "member": "160"
+    },
+    {
+      "assetId": "carsaf-ranforce-bej-180",
+      "leaf": "carsaf",
+      "colourway": "ranforce-bej",
+      "member": "180"
+    },
+    {
+      "assetId": "carsaf-ranforce-toz-pembe-90",
+      "leaf": "carsaf",
+      "colourway": "ranforce-toz-pembe",
+      "member": "90"
+    },
+    {
+      "assetId": "carsaf-ranforce-toz-pembe-100",
+      "leaf": "carsaf",
+      "colourway": "ranforce-toz-pembe",
+      "member": "100"
+    },
+    {
+      "assetId": "carsaf-ranforce-toz-pembe-120",
+      "leaf": "carsaf",
+      "colourway": "ranforce-toz-pembe",
+      "member": "120"
+    },
+    {
+      "assetId": "carsaf-ranforce-toz-pembe-140",
+      "leaf": "carsaf",
+      "colourway": "ranforce-toz-pembe",
+      "member": "140"
+    },
+    {
+      "assetId": "carsaf-ranforce-toz-pembe-160",
+      "leaf": "carsaf",
+      "colourway": "ranforce-toz-pembe",
+      "member": "160"
+    },
+    {
+      "assetId": "carsaf-ranforce-toz-pembe-180",
+      "leaf": "carsaf",
+      "colourway": "ranforce-toz-pembe",
+      "member": "180"
+    },
+    {
+      "assetId": "carsaf-saten-ekru-90",
+      "leaf": "carsaf",
+      "colourway": "saten-ekru",
+      "member": "90"
+    },
+    {
+      "assetId": "carsaf-saten-ekru-100",
+      "leaf": "carsaf",
+      "colourway": "saten-ekru",
+      "member": "100"
+    },
+    {
+      "assetId": "carsaf-saten-ekru-120",
+      "leaf": "carsaf",
+      "colourway": "saten-ekru",
+      "member": "120"
+    },
+    {
+      "assetId": "carsaf-saten-ekru-140",
+      "leaf": "carsaf",
+      "colourway": "saten-ekru",
+      "member": "140"
+    },
+    {
+      "assetId": "carsaf-saten-ekru-160",
+      "leaf": "carsaf",
+      "colourway": "saten-ekru",
+      "member": "160"
+    },
+    {
+      "assetId": "carsaf-saten-ekru-180",
+      "leaf": "carsaf",
+      "colourway": "saten-ekru",
+      "member": "180"
+    },
+    {
+      "assetId": "carsaf-saten-antrasit-90",
+      "leaf": "carsaf",
+      "colourway": "saten-antrasit",
+      "member": "90"
+    },
+    {
+      "assetId": "carsaf-saten-antrasit-100",
+      "leaf": "carsaf",
+      "colourway": "saten-antrasit",
+      "member": "100"
+    },
+    {
+      "assetId": "carsaf-saten-antrasit-120",
+      "leaf": "carsaf",
+      "colourway": "saten-antrasit",
+      "member": "120"
+    },
+    {
+      "assetId": "carsaf-saten-antrasit-140",
+      "leaf": "carsaf",
+      "colourway": "saten-antrasit",
+      "member": "140"
+    },
+    {
+      "assetId": "carsaf-saten-antrasit-160",
+      "leaf": "carsaf",
+      "colourway": "saten-antrasit",
+      "member": "160"
+    },
+    {
+      "assetId": "carsaf-saten-antrasit-180",
+      "leaf": "carsaf",
+      "colourway": "saten-antrasit",
+      "member": "180"
+    },
+    {
+      "assetId": "carsaf-cizgili-lacivert-beyaz-90",
+      "leaf": "carsaf",
+      "colourway": "cizgili-lacivert-beyaz",
+      "member": "90"
+    },
+    {
+      "assetId": "carsaf-cizgili-lacivert-beyaz-100",
+      "leaf": "carsaf",
+      "colourway": "cizgili-lacivert-beyaz",
+      "member": "100"
+    },
+    {
+      "assetId": "carsaf-cizgili-lacivert-beyaz-120",
+      "leaf": "carsaf",
+      "colourway": "cizgili-lacivert-beyaz",
+      "member": "120"
+    },
+    {
+      "assetId": "carsaf-cizgili-lacivert-beyaz-140",
+      "leaf": "carsaf",
+      "colourway": "cizgili-lacivert-beyaz",
+      "member": "140"
+    },
+    {
+      "assetId": "carsaf-cizgili-lacivert-beyaz-160",
+      "leaf": "carsaf",
+      "colourway": "cizgili-lacivert-beyaz",
+      "member": "160"
+    },
+    {
+      "assetId": "carsaf-cizgili-lacivert-beyaz-180",
+      "leaf": "carsaf",
+      "colourway": "cizgili-lacivert-beyaz",
+      "member": "180"
+    },
+    {
+      "assetId": "carsaf-keten-haki-90",
+      "leaf": "carsaf",
+      "colourway": "keten-haki",
+      "member": "90"
+    },
+    {
+      "assetId": "carsaf-keten-haki-100",
+      "leaf": "carsaf",
+      "colourway": "keten-haki",
+      "member": "100"
+    },
+    {
+      "assetId": "carsaf-keten-haki-120",
+      "leaf": "carsaf",
+      "colourway": "keten-haki",
+      "member": "120"
+    },
+    {
+      "assetId": "carsaf-keten-haki-140",
+      "leaf": "carsaf",
+      "colourway": "keten-haki",
+      "member": "140"
+    },
+    {
+      "assetId": "carsaf-keten-haki-160",
+      "leaf": "carsaf",
+      "colourway": "keten-haki",
+      "member": "160"
+    },
+    {
+      "assetId": "carsaf-keten-haki-180",
+      "leaf": "carsaf",
+      "colourway": "keten-haki",
+      "member": "180"
+    }
+  ]
+}

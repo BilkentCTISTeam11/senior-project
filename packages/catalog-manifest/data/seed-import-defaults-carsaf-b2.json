@@ -1,0 +1,77 @@
+{
+  "leaves": {
+    "carsaf": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "max": 1500,
+        "min": 500
+      },
+      "priceUnit": "PIECE"
+    }
+  },
+  "note": "PLACEHOLDER prices (TRY) for the CV2-24 fitted-sheet products (carsaf, 48 assets): spec CV2-24 section 6 has no band for the sheet, so this file is a rule, not an owner decision. Rule: 500 at the 90 width x the B1 bed width factor (90 1.0, 100 1.1, 120 1.4, 140 1.85, 160 2.1, 180 2.5), rounded to 50, the same for every colourway; each price is inside the proposed band 500-1500 and strictly increases with width inside a family. The owner sets the real prices (Q5). productPrices is keyed by assetId. Product status is not part of this file: the products are imported HIDDEN by the importer (`--hidden`) and stay hidden until the engine step 4k.",
+  "priceRoundingTry": 50,
+  "productPrices": {
+    "carsaf-cizgili-lacivert-beyaz-100": 550,
+    "carsaf-cizgili-lacivert-beyaz-120": 700,
+    "carsaf-cizgili-lacivert-beyaz-140": 950,
+    "carsaf-cizgili-lacivert-beyaz-160": 1050,
+    "carsaf-cizgili-lacivert-beyaz-180": 1250,
+    "carsaf-cizgili-lacivert-beyaz-90": 500,
+    "carsaf-keten-haki-100": 550,
+    "carsaf-keten-haki-120": 700,
+    "carsaf-keten-haki-140": 950,
+    "carsaf-keten-haki-160": 1050,
+    "carsaf-keten-haki-180": 1250,
+    "carsaf-keten-haki-90": 500,
+    "carsaf-ranforce-bej-100": 550,
+    "carsaf-ranforce-bej-120": 700,
+    "carsaf-ranforce-bej-140": 950,
+    "carsaf-ranforce-bej-160": 1050,
+    "carsaf-ranforce-bej-180": 1250,
+    "carsaf-ranforce-bej-90": 500,
+    "carsaf-ranforce-beyaz-100": 550,
+    "carsaf-ranforce-beyaz-120": 700,
+    "carsaf-ranforce-beyaz-140": 950,
+    "carsaf-ranforce-beyaz-160": 1050,
+    "carsaf-ranforce-beyaz-180": 1250,
+    "carsaf-ranforce-beyaz-90": 500,
+    "carsaf-ranforce-gri-100": 550,
+    "carsaf-ranforce-gri-120": 700,
+    "carsaf-ranforce-gri-140": 950,
+    "carsaf-ranforce-gri-160": 1050,
+    "carsaf-ranforce-gri-180": 1250,
+    "carsaf-ranforce-gri-90": 500,
+    "carsaf-ranforce-toz-pembe-100": 550,
+    "carsaf-ranforce-toz-pembe-120": 700,
+    "carsaf-ranforce-toz-pembe-140": 950,
+    "carsaf-ranforce-toz-pembe-160": 1050,
+    "carsaf-ranforce-toz-pembe-180": 1250,
+    "carsaf-ranforce-toz-pembe-90": 500,
+    "carsaf-saten-antrasit-100": 550,
+    "carsaf-saten-antrasit-120": 700,
+    "carsaf-saten-antrasit-140": 950,
+    "carsaf-saten-antrasit-160": 1050,
+    "carsaf-saten-antrasit-180": 1250,
+    "carsaf-saten-antrasit-90": 500,
+    "carsaf-saten-ekru-100": 550,
+    "carsaf-saten-ekru-120": 700,
+    "carsaf-saten-ekru-140": 950,
+    "carsaf-saten-ekru-160": 1050,
+    "carsaf-saten-ekru-180": 1250,
+    "carsaf-saten-ekru-90": 500
+  },
+  "revision": "cv2-24-carsaf-placeholder-1",
+  "schemaVersion": 1,
+  "vendors": [
+    {
+      "description": "Renoda tarafından üretilen 3D modeller ve stüdyo görselleri.",
+      "email": "renoda-studyo@renoda.invalid",
+      "name": "Renoda Stüdyo",
+      "slug": "renoda-studyo",
+      "sources": [
+        "renoda-fixture"
+      ]
+    }
+  ]
+}

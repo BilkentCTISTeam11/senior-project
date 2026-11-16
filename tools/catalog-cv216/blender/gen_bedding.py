@@ -31,6 +31,18 @@ spec 4.2b.1 gates are recomputed on it, and the receipt records the frozen mesh 
 work directory then also needs `frozen_duvet.py` and `cloth_drape/freeze.py` + `cloth_drape/frozen/cloth-drape-v1/`. `--check-frozen` runs the same verification and
 gates without `bpy`. Without the flag the legacy pinned skirt duvet below is generated exactly as before.
 
+Step 4i (spec CV2-24 rev 15 4.2b.5): `--fitted-sheet` generates the 48 fitted sheets (`carsaf`, 8 duvet colourways x 6 widths) from `params-24i.json` (`--sheet-params`;
+its colourways, looks, bake and render come from `params-24b2.json`): `fitted_sheet.py` builds ONE procedural model per (width, colourway) for the tallest B1 mattress (0.235),
+top-aligned, with the gates against the four B1 frame-box styles at the engine placement; no solver, no folded model, no frozen mesh. Outputs per asset: `<id>.glb`, `studio.webp`,
+`room.webp` (highest bed), `room-low.webp` (lowest bed, mattress 0.225: the hem sinks below the mattress-bottom plane there) and `receipt.json` (drape {side 0, foot 0, down}, support,
+`builtForMattressM`, `sinkBelowMattressM`, mesh / envelope / params hashes). `--check-sheet` runs the same pure gates without `bpy`; `--write-sheet-prices PATH` writes the PLACEHOLDER
+price file. Server run, same pattern (the work directory also needs `fitted_sheet.py` and `params-24i.json`):
+
+    docker run --rm --network none -v ~/catalog-gen/cv216-24b:/work renoda/blender:4.2.3 \\
+      env PYTHONHASHSEED=0 blender -b --factory-startup -P /work/gen_bedding.py -- \\
+        --params /work/params-24b2.json --fitted-sheet --sheet-params /work/params-24i.json --out /work/out-sheet \\
+        --image-digest "$(docker image inspect -f '{{.Id}}' renoda/blender:4.2.3)"
+
 Contract (CV2-24 rev 11 section 4.2a), asserted per asset before the receipt is written and again by `test_gen_bedding.py`:
 
 * DRAPING duvet + cover and bedspread on REAL retail sizes (bedding-sizes-v1.json): a top cover lying on the mattress (support footprint = mattress W + 0.025 by
@@ -73,6 +85,7 @@ import gen_common as C  # noqa: E402  (pure part works without bpy)
 import gen_bed as G  # noqa: E402  (pure part: bed dimensions; its builder is used for the room render)
 import gen_textile as T  # noqa: E402  (numpy helpers vnoise / fbm / qramp, holder_mat, render_twin)
 import frozen_duvet as FD  # noqa: E402  (step 4h: the frozen slab duvet meshes, pure)
+import fitted_sheet as FS  # noqa: E402  (step 4i: the fitted sheet, pure)
 
 SET_ID = "cv224-b2"
 BLENDER_VERSION = "4.2.3"
@@ -1348,6 +1361,109 @@ def check_frozen_glb(fd, measured):
     return {}
 
 
+# ------------------------------------------------------------------------------------ step 4i: fitted sheet (pure)
+
+
+def sheet_style_inputs(bed_params, size):
+    """Per B1 style the bed facts the sheet gates need: derive + frame boxes in BED coordinates (the same boxes the duvet's collider uses). F6: all four styles share
+    z0, z1 and zmax (the sheet geometry is one per width)."""
+    ds = {st: G.derive(bed_params, st, size) for st in FROZEN_STYLES}
+    for key in ("w", "z0", "z1", "zmax"):
+        if len({round(d[key], 6) for d in ds.values()}) != 1:
+            raise ContractError(f"the four B1 styles do not share {key} for the {size} bed")
+    return [{"style": st, "size": size, "derive": ds[st], "boxes": frame_boxes(bed_params, st, size)} for st in FROZEN_STYLES]
+
+
+def read_sheet_inputs(params_path, sheet_params_path):
+    """The base inputs (params-24b2.json + sizes + drape, validated as before) plus the validated sheet params."""
+    base = read_inputs(params_path)
+    sp, raw = FS.read_sheet_params(sheet_params_path, base["params"])
+    base_name = os.path.basename(params_path)
+    if sp["baseParams"] != base_name:
+        raise FS.SheetError(f"params-24i baseParams {sp['baseParams']} != {base_name}")
+    return {"base": base, "sheet": sp, "sheetRaw": raw}
+
+
+def sheet_model(inputs, bed_params, member):
+    """One sheet model (per width): design-space mesh, info (outer, down, drape, support), gates and facts at the engine placement on all four B1 styles.
+    Raises ContractError when a gate fails. The colourway only changes textures, so the geometry is shared by the 8 colourways."""
+    p, sp = inputs["base"]["params"], inputs["sheet"]
+    w = width_of(p, member)
+    sis = sheet_style_inputs(bed_params, w["bedSize"])
+    d0 = sis[0]["derive"]
+    sim = FS.sheet_sim(d0["w"], d0["z0"], d0["z1"], sp["builtForMattressM"], 1.0)
+    mesh, info = FS.to_design_mesh(sim, 1.0)
+    facts, gates = FS.sheet_gates(mesh, info, sis)
+    bad = FS.failed(gates)
+    if bad:
+        raise ContractError(f"fitted sheet {member} gates failed: " + json.dumps(bad, sort_keys=True))
+    return {"mesh": mesh, "info": info, "facts": facts, "gates": gates, "styleInputs": sis}
+
+
+def sheet_with_tile(model, tile):
+    """The design mesh with the look's metric tile applied to its UVs (the geometry is shared between looks)."""
+    m = model["mesh"]
+    return {"verts": m["verts"], "faces": m["faces"], "uvs": [(v[0] / tile, v[2] / tile) for v in m["verts"]]}
+
+
+def sheet_mesh_sha(mesh):
+    """sha256 of the canonical geometry (vertices and faces only: the UV scale belongs to the look)."""
+    return C.sha256_bytes(json.dumps({"verts": mesh["verts"], "faces": [list(f) for f in mesh["faces"]]}, sort_keys=True, separators=(",", ":")).encode("utf-8"))
+
+
+def sheet_envelope_sha(model, sp):
+    """sha256 of the canonical collider inputs: per style the derive dict and frame boxes, plus the sheet constants."""
+    doc = {"styles": [{"style": si["style"], "size": si["size"], "derive": si["derive"], "boxes": [list(b) for b in si["boxes"]]} for si in model["styleInputs"]],
+           "constants": {k: sp[k] for k in ("builtForMattressM", "sheetOffsetM", "sheetThickM", "edgeRadiusM", "bottomGapM", "supportMarginM")}}
+    return C.sha256_bytes(json.dumps(doc, sort_keys=True, separators=(",", ":")).encode("utf-8"))
+
+
+def sheet_footprint(p, model):
+    info = model["info"]
+    return {"w": info["outer"]["w"], "l": info["outer"]["l"], "h": info["outer"]["h"], "drape": info["drape"], "support": info["support"], "restPlaneY": info["down"]}
+
+
+def check_sheet_glb(model, measured):
+    """The exported GLB against the sheet mesh: bbox equals the outer dims within 1 mm, min y 0, centred, triangles equal the mesh's, <= 2 000 and <= 4 MB, exactly
+    one fabric primitive material that does not read as glass. Raises ContractError listing every failure."""
+    info = model["info"]
+    lo, hi = measured["min"], measured["max"]
+    outer = [round(hi[i] - lo[i], 6) for i in range(3)]
+    want = [info["outer"]["w"], info["outer"]["h"], info["outer"]["l"]]
+    bad = []
+    if any(abs(outer[i] - want[i]) > DIM_TOL for i in range(3)):
+        bad.append(f"outer {outer} != the sheet bbox {want} (1 mm)")
+    if abs(lo[1]) > DIM_TOL:
+        bad.append(f"min y {lo[1]} not 0")
+    if abs(lo[0] + hi[0]) > 0.002 or abs(lo[2] + hi[2]) > 0.002:
+        bad.append("bbox not centred in x / z")
+    tris = FS.triangle_count(model["mesh"]["faces"])
+    if measured["triangles"] != tris:
+        bad.append(f"{measured['triangles']} GLB triangles != the sheet mesh {tris}")
+    if measured["triangles"] > FS.MAX_TRIANGLES:
+        bad.append(f"{measured['triangles']} triangles > {FS.MAX_TRIANGLES}")
+    if measured["bytes"] > MAX_BYTES:
+        bad.append(f"{measured['bytes']} bytes > {MAX_BYTES}")
+    names = list(measured.get("materials", [])) + list(measured.get("primitiveMaterials", []))
+    if any(G.looks_like_glass(n) for n in names):
+        bad.append("a material name reads as glass")
+    if len(set(measured.get("primitiveMaterials", []))) != 1:
+        bad.append("exactly one fabric primitive material expected")
+    if bad:
+        raise ContractError("; ".join(bad))
+
+
+def sheet_params_view(inputs):
+    """A copy of the base params with the `carsaf` leaf added, so the shared render helpers (`asset_view`, `bed_for`, `render_on_bed`) work unchanged."""
+    import copy  # noqa: PLC0415
+
+    p = copy.deepcopy(inputs["base"]["params"])
+    sp = inputs["sheet"]
+    p["leaves"][FS.LEAF] = {"shape": "sheet", "material": sp["material"], "baseColorPx": sp["baseColorPx"], "maxTriangles": sp["maxTriangles"],
+                            "renderBed": {w["member"]: w["bedSize"] for w in p["widths"]}}
+    return p
+
+
 # ------------------------------------------------------------------------------------ fit against the B1 beds (pure)
 
 
@@ -1993,6 +2109,119 @@ def generate_asset(inputs, bed_params, bed_raw, asset, directory, image_digest, 
     return receipt, tris
 
 
+def generate_sheet_asset(inputs, bed_params, bed_raw, asset, model, directory, image_digest, version, samples, do_render, dry_run):
+    """Step 4i: one fitted-sheet asset (GLB, renders, receipt). `model` is `sheet_model` of the asset's width (geometry shared by the colourways)."""
+    bpy = _bpy()
+    p = sheet_params_view(inputs)
+    sp = inputs["sheet"]
+    aid = asset["assetId"]
+    lv, look, cw = asset_view(p, asset)
+    seed = C.seed_of(aid)
+    mesh = sheet_with_tile(model, look["tileM"])
+    fp = sheet_footprint(p, model)
+    C.reset()
+    C.configure_cycles(p["render"], seed, 1)
+    mat_name = lv["material"]
+    tex_dir = os.path.join(directory, "_tex")
+    textures, bake_info = synth_textures(look, cw["color"], cw.get("color2"), C.seed_of(f"{asset['leaf']}-{asset['colourway']}") % 100003, lv["baseColorPx"], p["bake"]["ormPx"], p["bake"]["jpegQuality"], tex_dir, mat_name)
+    mat = T.holder_mat(mat_name)
+    sheen_colour, sheen_rough = sheen_of(look, cw["color"])
+    overrides = {mat_name: {"doubleSided": True, "extensions": {"KHR_materials_sheen": {"sheenColorFactor": sheen_colour, "sheenRoughnessFactor": sheen_rough}}}}
+    smooth_angle = 1.2  # the prototype's export (cloth_drape/gen_cloth_drape.py fitted-sheet GLB)
+    glb, stats, tris = export_model([mesh], mat, mat_name, smooth_angle, textures, overrides, directory, f"{aid}.glb", lv["maxTriangles"])
+    measured_in = {"min": stats["min"], "max": stats["max"], "triangles": stats["triangles"], "bytes": len(glb), "materials": stats["materials"], "primitiveMaterials": stats["primitiveMaterials"]}
+    try:
+        check_sheet_glb(model, measured_in)
+    except ContractError as error:
+        raise SystemExit(f"gen_bedding: {aid} violates the fitted-sheet contract: {error}")
+    outputs_names = [f"{aid}.glb"]
+    sheen = (sheen_colour, sheen_rough)
+    render_facts = {}
+    if do_render:
+        s_n = samples if samples else p["render"]["samples"]
+        render_scene_objects([mesh], mat_name, look, tex_dir, sheen, smooth_angle, mat)
+        render_studio(p, fp, seed, s_n, os.path.join(directory, "studio.webp"))
+        clear_products()
+        render_facts["room"] = render_on_bed(p, asset, bed_params, [mesh], fp, look, tex_dir, sheen, smooth_angle, mat, seed, s_n, os.path.join(directory, "room.webp"), False, None)
+        render_facts["roomLow"] = render_on_bed(p, asset, bed_params, [mesh], fp, look, tex_dir, sheen, smooth_angle, mat, seed, s_n, os.path.join(directory, "room-low.webp"), True)
+        outputs_names += ["studio.webp", "room.webp", "room-low.webp"]
+    if os.path.isdir(tex_dir):
+        for f in os.listdir(tex_dir):
+            os.remove(os.path.join(tex_dir, f))
+        os.rmdir(tex_dir)
+    outputs = []
+    for name in outputs_names:
+        with open(os.path.join(directory, name), "rb") as fh:
+            data = fh.read()
+        outputs.append({"path": name, "sha256": C.sha256_bytes(data), "bytes": len(data)})
+    size = [round(stats["max"][i] - stats["min"][i], 4) for i in range(3)]
+    gen_bed_sha, bed_params_sha = bed_shas(bed_raw)
+    info = model["info"]
+    measured = {"outer": {"width": size[0], "height": size[1], "depth": size[2]}, "min": stats["min"], "max": stats["max"], "triangles": stats["triangles"],
+                "primitiveMaterials": stats["primitiveMaterials"], "extensionsUsed": stats["extensionsUsed"], "glbBytes": len(glb),
+                "intended": {"width": info["outer"]["w"], "height": info["outer"]["h"], "depth": info["outer"]["l"]}, "bake": bake_info,
+                "facts": dict(model["facts"], gates=model["gates"])}
+    if render_facts:
+        measured["renders"] = render_facts
+    receipt = {
+        "assetId": aid, "leaf": asset["leaf"], "colourway": asset["colourway"], "member": asset["member"], "titleTr": FS.title_tr(sp, inputs["base"]["params"], asset),
+        "paramsSha256": C.sha256_bytes(inputs["sheetRaw"]), "baseParamsSha256": C.sha256_bytes(inputs["base"]["raw"]), "scriptSha256": script_sha(),
+        "fittedSheetSha256": sha_of_files("fitted_sheet.py"), "genBedSha256": gen_bed_sha, "bedParamsSha256": bed_params_sha,
+        "blender": version, "imageDigest": image_digest or "local-dry-run", "dryRun": bool(dry_run), "seed": seed, "outputs": outputs, "measured": measured,
+        "geometry": "procedural-fitted-sheet-v1", "sheetMeshSha256": sheet_mesh_sha(model["mesh"]), "envelopeSha256": sheet_envelope_sha(model, sp),
+        "builtForMattressM": sp["builtForMattressM"], "refMattress": {"w": model["styleInputs"][0]["derive"]["w"], "l": model["styleInputs"][0]["derive"]["l"]},
+        "drape": info["drape"], "support": info["support"], "restPlaneY": info["down"], "skinM": FS.SKIN_M, "supportMarginM": sp["supportMarginM"],
+        "sinkBelowMattressM": model["facts"]["sinkBelowMattressM"], "realSize": None,
+    }
+    write_exclusive(os.path.join(directory, "receipt.json"), (json.dumps(receipt, sort_keys=True, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
+    return receipt, tris
+
+
+def generate_sheets(params_path, sheet_params_path, out_dir, image_digest, allow_other_blender, only, samples, do_render):
+    """Step 4i driver: the 48 fitted sheets (or `only`), same CLI guards and atomic `.tmp-<id>` directories as `generate`."""
+    bpy = _bpy()
+    inputs = read_sheet_inputs(params_path, sheet_params_path)
+    p, sp = inputs["base"]["params"], inputs["sheet"]
+    with open(os.path.join(os.path.dirname(os.path.abspath(params_path)), p["bed"]["paramsFile"]), "rb") as fh:
+        bed_raw = fh.read()
+    bed_params = json.loads(bed_raw.decode("utf-8"))
+    G.validate_params(bed_params)
+    version = bpy.app.version_string.split(" ")[0]
+    if version != p["blender"] and not allow_other_blender:
+        raise SystemExit(f"gen_bedding: Blender {version} is not the pinned {p['blender']} (use the renoda/blender image)")
+    if not allow_other_blender and not (image_digest or "").startswith(IMAGE_DIGEST_PREFIX):
+        raise SystemExit("gen_bedding: --image-digest sha256:... of renoda/blender:4.2.3 is required")
+    if os.environ.get("PYTHONHASHSEED") != "0" and not allow_other_blender:
+        raise SystemExit("gen_bedding: PYTHONHASHSEED=0 is required")
+    assets = [a for a in sp["assets"] if not only or a["assetId"] in only]
+    if only and len(assets) != len(only):
+        raise SystemExit("gen_bedding: --only names an unknown assetId")
+    models = {}
+    for asset in assets:  # fail fast: refuse before anything is written when a gate fails for any selected width
+        if asset["member"] not in models:
+            try:
+                models[asset["member"]] = sheet_model(inputs, bed_params, asset["member"])
+            except (ContractError, FS.SheetError) as error:
+                raise SystemExit(f"gen_bedding: {asset['assetId']}: {error}")
+    os.makedirs(out_dir, exist_ok=True)
+    import time  # noqa: PLC0415
+
+    for asset in assets:
+        if os.path.exists(os.path.join(out_dir, asset["assetId"])):
+            raise SystemExit(f"gen_bedding: {os.path.join(out_dir, asset['assetId'])} already exists (outputs are never overwritten)")
+    for asset in assets:
+        t0 = time.time()
+        final = os.path.join(out_dir, asset["assetId"])
+        directory = os.path.join(out_dir, f".tmp-{asset['assetId']}")
+        if os.path.isdir(directory):
+            shutil.rmtree(directory)
+        os.makedirs(directory)
+        receipt, tris = generate_sheet_asset(inputs, bed_params, bed_raw, asset, models[asset["member"]], directory, image_digest, version, samples, do_render, allow_other_blender)
+        os.rename(directory, final)
+        print(json.dumps({"assetId": asset["assetId"], "seconds": round(time.time() - t0, 1), "triangles": tris, "measured": receipt["measured"]["outer"],
+                          "glbBytes": receipt["measured"]["glbBytes"], "sinkBelowMattressM": receipt["sinkBelowMattressM"], "outputs": receipt["outputs"]}, sort_keys=True))
+
+
 def generate(params_path, out_dir, image_digest, allow_other_blender, only, samples, do_render, room_bed=None, frozen=None):
     bpy = _bpy()
     inputs = read_inputs(params_path)
@@ -2054,6 +2283,10 @@ def parse_args(argv):
     parser.add_argument("--frozen-duvet", action="store_true", help="step 4h: build the duvet (yorgan-nevresim) from the frozen cloth meshes (cloth_drape/frozen/cloth-drape-v1), no solver; refuses on any sha mismatch")
     parser.add_argument("--frozen-dir", metavar="DIR", help="frozen set directory (default: cloth_drape/frozen/cloth-drape-v1 next to this script)")
     parser.add_argument("--check-frozen", action="store_true", help="verify the frozen set and recompute the spec 4.2b.1 gates of every duvet width (pure, no Blender) and exit")
+    parser.add_argument("--fitted-sheet", action="store_true", help="step 4i: generate the fitted sheets (carsaf) from --sheet-params instead of the bedding assets")
+    parser.add_argument("--sheet-params", metavar="PATH", help="params-24i.json (default: next to --params)")
+    parser.add_argument("--check-sheet", action="store_true", help="step 4i: validate params-24i.json and recompute the fitted-sheet gates of every width on all four B1 styles (pure, no Blender) and exit")
+    parser.add_argument("--write-sheet-prices", metavar="PATH", help="step 4i: write the PLACEHOLDER price file (seed-import-defaults-carsaf-b2.json shape) and exit (pure)")
     parser.add_argument("--allow-other-blender", action="store_true", help="local dry run on another Blender (receipt says so, `freeze` refuses it)")
     return parser.parse_args(argv)
 
@@ -2086,6 +2319,27 @@ def main(argv):
                 fh.write(data)
         print(json.dumps({"ok": True, "files": {n: C.sha256_bytes(d) for n, d in fixtures.items()}}, sort_keys=True))
         return 0
+    if args.check_sheet or args.write_sheet_prices:
+        sheet_path = args.sheet_params or os.path.join(os.path.dirname(os.path.abspath(args.params)), "params-24i.json")
+        try:
+            inputs = read_sheet_inputs(args.params, sheet_path)
+            if args.write_sheet_prices:
+                data = FS.price_file_bytes(inputs["sheet"])
+                with open(args.write_sheet_prices, "wb") as fh:
+                    fh.write(data)
+                print(json.dumps({"ok": True, "priceFileSha256": C.sha256_bytes(data), "assets": len(FS.placeholder_prices(inputs["sheet"]))}))
+                return 0
+            _, bed_params = read_json_bytes(os.path.join(os.path.dirname(os.path.abspath(args.params)), inputs["base"]["params"]["bed"]["paramsFile"]))
+            report = {}
+            for w in inputs["base"]["params"]["widths"]:
+                model = sheet_model(inputs, bed_params, w["member"])
+                report[w["member"]] = {"meshSha256": sheet_mesh_sha(model["mesh"]), "outer": model["info"]["outer"], "down": model["info"]["down"],
+                                       "sinkBelowMattressM": model["facts"]["sinkBelowMattressM"], "gates": {k: g["value"] for k, g in model["gates"].items()}}
+        except (ParamsError, SizesError, ContractError, FS.SheetError, ValueError, OSError) as error:
+            print(f"sheet_invalid: {error}", file=sys.stderr)
+            return 2
+        print(json.dumps({"ok": True, "paramsSha256": C.sha256_bytes(inputs["sheetRaw"]), "assets": len(inputs["sheet"]["assets"]), "widths": report}, sort_keys=True))
+        return 0
     if args.check_frozen:
         try:
             inputs = read_inputs(args.params)
@@ -2117,6 +2371,10 @@ def main(argv):
     only = set(args.only.split(",")) if args.only else None
     room_bed = tuple(args.room_bed.split("/", 1)) if args.room_bed else None
     frozen = {"dir": args.frozen_dir} if args.frozen_duvet else None
+    if args.fitted_sheet:
+        sheet_path = args.sheet_params or os.path.join(os.path.dirname(os.path.abspath(args.params)), "params-24i.json")
+        generate_sheets(args.params, sheet_path, args.out, args.image_digest, args.allow_other_blender, only, args.samples, not args.no_render)
+        return 0
     generate(args.params, args.out, args.image_digest, args.allow_other_blender, only, args.samples, not args.no_render, room_bed, frozen)
     return 0
 
