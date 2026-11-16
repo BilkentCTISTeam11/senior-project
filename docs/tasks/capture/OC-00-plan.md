@@ -157,6 +157,27 @@ product's door frames, routed band, grips and real handles "much better". From t
     "could not be queued" reason. All are released to vendors. He also asked for the gate to be taken into the local
     test stack and switched **on** there (a confirming judgement near the threshold costs 0.10 to 0.15 USD a scan).
     Still not read by him: the admin-only lines (closed-side note, capture facts, audit labels, the gate's admin card).
+32. **The AI refinement layer** (owner, 2026-11-16, after his third hand test: a cantilever chair judged 64 with a
+    floor slab fused under the chrome sled, which reached admin review unchanged). In his words: "sadece zemin
+    tabakası da değil, üründe fotoğrafı inceleyerek ayrıntılarına kadar sandalyenin çeşitli kısımlarında küçük
+    parçalarla düzeltmesi gerekiyor. Yapay zekanın çıkan modele bir üst katman olarak her zaman eksiksiz bir şekilde
+    bu katmanı çalıştırması gerekiyor. [...] 0'dan model kurma olmayacak 3d object captureda, object capture bittikten
+    sonra bir üst katman yapay zeka her zaman. Burada fotoğraflardan inceleyip karşılaştırıp hataları bulup buna göre
+    ürünü kusursuzlaştırıp öyle gerçek önizlemede görmem gerekiyordu." And on the fused floor: "Zemin tabakası
+    olmayacak." So:
+    (a) after every object capture, an AI layer **always** runs on the scan: it compares the model with the kept scan
+    frames, locates faults and has them fixed in Blender, part by part and down to small parts, under rule 19 (every
+    fix traces to a frame, the scan or the stated size; an automatic check before a result is kept);
+    (b) **a scan is never rebuilt from zero**: for object capture this replaces rule 18's photo build, OC-11 parts C0,
+    C and C3; part D (replacing a damaged part, e.g. a melted tube, with a clean part fitted to the scan) is now in
+    scope instead of deferred;
+    (c) the vendor's real preview (status screen, AR) shows the **refined** model, not the raw scan;
+    (d) a fused floor is removed entirely: the slab goes, the parts it swallowed keep their own surface, nothing else
+    is added;
+    (e) the order of rule 30(b) changes: the refinement layer comes first, starting with floor removal on this chair;
+    the gate (rule 30a) stays and judges the final model. The 5 USD frame measurement (C0) is cancelled and its
+    approval is not reused. Cost per scan and per month of the layer is put to him before any paid loop runs.
+    Spec: `OC-11-ai-directed-repair.md`, revised.
 16. **The flow:** add the product, take or upload its photos, the system sorts them and names what is missing, enter
     the measured size, then the model: scan with the phone (matte, organic products) or build from the photos (boxy,
     glossy, mirrored products), with the pre-check proposing which; the model goes to review.
