@@ -4375,6 +4375,13 @@
       "uneven": "This surface is uneven",
       "geometry": "Invalid surface geometry",
       "no-support": "No support here",
+      "fold-fit": "No folded size fits this bed",
+      "fold-required": "This duvet has to be shown folded on this bed",
+      "drape-undersize": "The duvet is too small for this bed",
+      "drape-offset": "The duvet has to sit at the foot of the bed",
+      "drape-rotation": "The duvet has to face the same way as the bed",
+      "drape-host": "This cover is only used on a bed",
+      "fold-invalid": "This product cannot be shown folded",
       "bundleRefused": "Some surface members of this bundle cannot be placed",
       "replaceRefused": "This product cannot preserve the surface bindings",
       "rotationRefused": "This rotation would leave the item unsupported",
@@ -5115,7 +5122,10 @@
       "designLabel": "Whole design"
     },
     "bedding": {
-      "noSize": "No size of this product fits this bed. Pick another bed or product."
+      "noSize": "No size of this product fits this bed. Pick another bed or product.",
+      "tooLow": "No size fits this bed",
+      "folded": "The duvet is shown folded",
+      "foldToggle": "Show folded"
     },
     "match": {
       "readyOpenings_one": "Suggestions for doors and windows are ready ({{count}})",

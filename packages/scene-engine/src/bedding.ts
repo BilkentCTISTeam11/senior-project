@@ -10,6 +10,7 @@ import { convexPolygonsOverlap, footprintCorners, placedItemRotationY, type Foot
 import { BED_HEAD_ZONE_OFFSET, beddingLayerOf, softSeatFraction, softSeatSupport } from './softHost';
 import { guestBaseY, itemSurfaceSupport, surfaceGuestFootprintOf, type SurfaceSpot } from './surfacePlacement';
 import { drapeDownOf, drapeOf, supportDimsOf } from './drape';
+import { beddingStateOf, foldedFits, type BeddingState } from './beddingState';
 import { surfaceSupport } from './surfaceSupport';
 import type { ProductDims } from './validation';
 
@@ -72,13 +73,15 @@ export function beddingSpot(
 const FIT_EPSILON = 1e-9;
 const area = (d: Pick<ProductDims, 'width' | 'depth'>) => d.width * d.depth;
 
-/** Whether `member`, placed at its category spot on `host` (host-local, bed at the origin), passes the `surfaceSupport` rule on both axes. */
-function fitsHost(host: ProductDims, member: ProductDims): boolean {
+/**
+ * Whether `member`, placed at its category spot on `host` (host-local, bed at the origin), passes the `surfaceSupport` rule on both axes.
+ * 66-E E3: a member with a drape fits when it has a state on this host (draped, or folded; `force` 'folded' skips the draped one).
+ */
+function fitsHost(host: ProductDims, member: ProductDims, force?: 'folded'): boolean {
+  if (drapeOf(member)) return beddingStateOf(host, member, force) !== null;
   const spot = beddingSpotLocal(host, member) ?? { x: 0, z: 0 }; // a host that does not list it: the centre, the most permissive spot
   const hostFp: Footprint = { cx: 0, cz: 0, width: host.width, depth: host.depth, rotationY: 0 };
-  // 66-E E2: a draped member is judged on its support footprint (`spot` is the outer bbox centre).
-  const memberSupport = supportDimsOf(member);
-  const guestFp: Footprint = { cx: spot.x, cz: spot.z - (drapeOf(member)?.foot ?? 0) / 2, width: memberSupport.width, depth: memberSupport.depth, rotationY: 0 };
+  const guestFp: Footprint = { cx: spot.x, cz: spot.z, width: member.width, depth: member.depth, rotationY: 0 };
   const fraction = softSeatFraction(host, 'FLOOR', member);
   const support = fraction !== null
     ? softSeatSupport(hostFp, 0, host.height, fraction, guestFp)
@@ -95,6 +98,71 @@ function fitsHost(host: ProductDims, member: ProductDims): boolean {
  * Fit means the footprint at the category spot has at most `SURFACE_OVERHANG` over the host on each side of both axes.
  */
 export function pickFittingMember<T extends ProductDims>(
+  members: readonly T[],
+  host: ProductDims,
+  current: Pick<ProductDims, 'productId' | 'width' | 'depth'> | null,
+  mode: BeddingMode,
+): T | null {
+  return pickBedding(members, host, current, mode)?.member ?? null;
+}
+
+/** The member `pickBedding` chose and the state to show it in: `draped` or `folded` for a member with a drape, null for a flat one. */
+export interface BeddingPick<T> {
+  member: T;
+  state: BeddingState | null;
+}
+
+/**
+ * 66-E E3: `pickFittingMember` with the state. A `match` family whose members carry a drape is picked by the reference mattress
+ * (§5a.5): the widest draped-eligible member by SUPPORT dims (ties: outer width, `current`, lower id), which with the undersize bound is the
+ * member built for the bed's mattress; when none is draped-eligible the shopper's `current` member shown folded if it fits, else the member
+ * with the largest folded footprint (area, then width) that fits, else null. It never falls to a smaller draped member. `force: 'folded'`
+ * skips the draped step (the user's choice). A flat family keeps the 66-D algorithm exactly (state null); members without a drape
+ * in a drape family are not candidates.
+ */
+export function pickBedding<T extends ProductDims>(
+  members: readonly T[],
+  host: ProductDims,
+  current: Pick<ProductDims, 'productId' | 'width' | 'depth'> | null,
+  mode: BeddingMode,
+  force?: 'folded',
+): BeddingPick<T> | null {
+  if (mode === 'match' && members.some((m) => drapeOf(m) !== null)) return pickDraped(members.filter((m) => drapeOf(m) !== null), host, current, force);
+  const member = pickFlat(members, host, current, mode);
+  return member ? { member, state: null } : null;
+}
+
+function pickDraped<T extends ProductDims>(
+  members: readonly T[],
+  host: ProductDims,
+  current: Pick<ProductDims, 'productId' | 'width' | 'depth'> | null,
+  force: 'folded' | undefined,
+): BeddingPick<T> | null {
+  if (force !== 'folded') {
+    let best: T | null = null;
+    const better = (a: T, b: T): boolean => {
+      const sa = supportDimsOf(a).width, sb = supportDimsOf(b).width;
+      if (Math.abs(sa - sb) > FIT_EPSILON) return sa > sb;
+      if (Math.abs(a.width - b.width) > FIT_EPSILON) return a.width > b.width;
+      if (current && (a.productId === current.productId) !== (b.productId === current.productId)) return a.productId === current.productId;
+      return a.productId < b.productId;
+    };
+    for (const m of members) if (beddingStateOf(host, m) === 'draped' && (!best || better(m, best))) best = m;
+    if (best) return { member: best, state: 'draped' };
+  }
+  const own = current ? members.find((m) => m.productId === current.productId) : undefined;
+  if (own && foldedFits(host, own)) return { member: own, state: 'folded' };
+  let largest: T | null = null;
+  const foldArea = (m: T) => (m.fold?.width ?? 0) * (m.fold?.depth ?? 0);
+  for (const m of members) {
+    if (!foldedFits(host, m)) continue;
+    if (!largest || foldArea(m) > foldArea(largest) + FIT_EPSILON || (Math.abs(foldArea(m) - foldArea(largest)) <= FIT_EPSILON && (m.fold!.width > largest.fold!.width + FIT_EPSILON || (Math.abs(m.fold!.width - largest.fold!.width) <= FIT_EPSILON && m.productId < largest.productId))))
+      largest = m;
+  }
+  return largest ? { member: largest, state: 'folded' } : null;
+}
+
+function pickFlat<T extends ProductDims>(
   members: readonly T[],
   host: ProductDims,
   current: Pick<ProductDims, 'productId' | 'width' | 'depth'> | null,

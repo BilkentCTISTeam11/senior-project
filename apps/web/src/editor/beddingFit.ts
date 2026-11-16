@@ -5,15 +5,17 @@ import {
   beddingLayersDiffer,
   beddingSpot,
   convexPolygonsOverlap,
+  drapeOf,
+  pickBedding,
   footprintCorners,
   itemSurfaceSupport,
-  pickFittingMember,
   productDimsOf,
   surfaceGuestFootprintOf,
   type ProductDims,
 } from '@keyif/scene-engine';
 import type { EditorProduct } from './editor.api';
 import { layeredBase } from './beddingLayers';
+import { beddingDrapeDeclared } from './beddingDrapeGate';
 import { onTopSpot } from './guests';
 
 /**
@@ -24,6 +26,11 @@ import { onTopSpot } from './guests';
 
 /** The notice key when no member of a cached size family fits the bed. */
 export const BEDDING_NO_SIZE = 'editor.bedding.noSize';
+/** 66-E E3: the notice key when a draped-bedding product has no draped and no folded size that fits the bed. */
+export const BEDDING_FOLD_FIT = 'editor.surface.fold-fit';
+
+/** The engine dims of a product with the draped-bedding metadata when this build declares it (flag off: flat dims, as `dimsOf`). */
+const beddingDimsOf = (product: EditorProduct): ProductDims => productDimsOf({ ...product, drapeEnabled: beddingDrapeDeclared() });
 
 /** familyId -> the ids of its usable members (available, with a 3D model, picker axis); the products live in the store's `products`. */
 const families = new Map<string, readonly string[]>();
@@ -73,21 +80,36 @@ export function familyOptionsOf(product: EditorProduct, products: Record<string,
     : [...members, product];
 }
 
-export type BeddingPick = { ok: true; product: EditorProduct } | { ok: false; reason: typeof BEDDING_NO_SIZE };
+export type BeddingPick =
+  /** `fold` is set (true) only when the member is to be shown folded (66-E: its draped model does not fit this bed, or the user forced it). */
+  | { ok: true; product: EditorProduct; fold?: true }
+  | { ok: false; reason: typeof BEDDING_NO_SIZE | typeof BEDDING_FOLD_FIT };
 
 /**
- * The member of `product`'s size family that fits a host with `hostDims` (`pickFittingMember`: the largest fitting duvet or
- * bedspread, the chosen pillow or throw or the largest fitting smaller one). A product that is not bedding, or whose family is
- * not cached, is returned unchanged; no fitting member refuses with `editor.bedding.noSize`.
+ * The member of `product`'s size family that fits a host with `hostDims` (`pickBedding`: the largest fitting duvet or
+ * bedspread, the chosen pillow or throw or the largest fitting smaller one) and, for a draped-bedding family (66-E), the state
+ * to show it in (`fold`). A product that is not bedding, or whose family is not cached, is returned unchanged (a draped product
+ * of an uncached family is still resolved on its own: draped, folded or refused); no fitting member refuses with
+ * `editor.bedding.noSize` (`editor.surface.fold-fit` for a draped-bedding product: not even the folded model fits). `force: 'folded'`
+ * is the user's choice; `only` keeps the member (no size change, only its state is resolved; a flat product is returned as it is).
  */
-export function pickBeddingMember(hostDims: ProductDims, product: EditorProduct, products: Record<string, EditorProduct>): BeddingPick {
+export function pickBeddingMember(
+  hostDims: ProductDims,
+  product: EditorProduct,
+  products: Record<string, EditorProduct>,
+  options: { force?: 'folded'; only?: boolean } = {},
+): BeddingPick {
   const mode = beddingFitMode(product.categorySlug);
-  const options = mode ? familyOptionsOf(product, products) : null;
-  if (!mode || !options) return { ok: true, product };
-  const memberDims = options.map(productDimsOf);
-  const picked = pickFittingMember(memberDims, hostDims, productDimsOf(product), mode);
-  const member = picked ? options[memberDims.indexOf(picked)] : undefined;
-  return member ? { ok: true, product: member } : { ok: false, reason: BEDDING_NO_SIZE };
+  const productDims = mode ? beddingDimsOf(product) : null;
+  const draped = productDims !== null && drapeOf(productDims) !== null;
+  if (options.only && !draped) return { ok: true, product };
+  const family = mode ? (options.only ? [product] : (familyOptionsOf(product, products) ?? (draped ? [product] : null))) : null;
+  if (!mode || !family) return { ok: true, product };
+  const memberDims = family.map(beddingDimsOf);
+  const picked = pickBedding(memberDims, hostDims, productDims, mode, options.force);
+  const member = picked ? family[memberDims.indexOf(picked.member)] : undefined;
+  if (!picked || !member) return { ok: false, reason: draped ? BEDDING_FOLD_FIT : BEDDING_NO_SIZE };
+  return picked.state === 'folded' ? { ok: true, product: member, fold: true } : { ok: true, product: member };
 }
 
 /** The catalogue product a placed (or about to be placed) guest was made from: its category and family, never a size (sizes go through `itemDims`). */
@@ -98,6 +120,32 @@ export function chosenProductOf(guest: Pick<PlacedItem, 'productId'>, products: 
 /** The picked member as a placed guest's product fields (`assetVersion` follows the member, a variant never carries over). */
 export function asProduct(guest: PlacedItem, product: EditorProduct): PlacedItem {
   return guest.productId !== product.id ? { ...guest, productId: product.id, assetVersion: product.asset?.version ?? 1, variantId: null } : guest;
+}
+
+/** `guest` as the picked member in the picked state: the product (`asProduct`) and `fold` set when picked folded, removed otherwise (a flat guest without a fold is returned as it is). */
+export function asPicked(guest: PlacedItem, picked: Extract<BeddingPick, { ok: true }>): PlacedItem {
+  const next = asProduct(guest, picked.product);
+  if (picked.fold) return next.fold === true ? next : { ...next, fold: true };
+  if (next.fold === undefined) return next;
+  const { fold: _fold, ...rest } = next;
+  return rest;
+}
+
+/**
+ * 66-E E3: whether `guest` has one correct position, its spot: a layer-0 bedding guest with a drape (draped) or a fold (folded).
+ * `dims` are the guest's own (`itemDims`, folded bounds for a folded one).
+ */
+export function isDerivedBeddingGuest(guest: Pick<PlacedItem, 'fold'>, dims: ProductDims): boolean {
+  return beddingLayerOf(dims.categorySlug) === 0 && (drapeOf(dims) !== null || (guest.fold === true && dims.fold !== undefined));
+}
+
+/** A derived guest (see `isDerivedBeddingGuest`) moved onto its spot with its host's rotation (its y is kept); any other guest, or one without a spot, is returned as it is. */
+export function snapDerivedGuest(host: PlacedItem, hostDims: ProductDims, guest: PlacedItem, guestDims: ProductDims, polygon: readonly Vec2[]): PlacedItem {
+  if (!isDerivedBeddingGuest(guest, guestDims)) return guest;
+  const spot = beddingSpot(host, hostDims, guest, guestDims, polygon);
+  if (!spot) return guest;
+  const { x, z } = spot.position;
+  return guest.position.x === x && guest.position.z === z && guest.rotationY === spot.rotationY ? guest : { ...guest, position: { ...guest.position, x, z }, rotationY: spot.rotationY };
 }
 
 /**
@@ -117,8 +165,13 @@ export function beddingOnTopSpot(
   if (spot) {
     const placed: PlacedItem = { ...guest, position: spot.position, rotationY: spot.rotationY };
     const corners: Vec2[] = footprintCorners(surfaceGuestFootprintOf(placed, guestDims, polygon));
+    // 66-E E3: a derived guest has no other position; a folded duvet on a bedspread (another leaf, both layer 0) is the accepted v1 overlap (a WARNING).
+    const derived = isDerivedBeddingGuest(guest, guestDims);
     const clear = !siblings.some(
-      (sibling) => !beddingLayersDiffer(guestDims, sibling.dims) && convexPolygonsOverlap(corners, footprintCorners(surfaceGuestFootprintOf(sibling.item, sibling.dims, polygon))),
+      (sibling) =>
+        !beddingLayersDiffer(guestDims, sibling.dims) &&
+        !(derived && sibling.dims.categorySlug !== guestDims.categorySlug) &&
+        convexPolygonsOverlap(corners, footprintCorners(surfaceGuestFootprintOf(sibling.item, sibling.dims, polygon))),
     );
     if (clear) {
       // An upper layer rests on the lower layers under its spot.
@@ -127,5 +180,7 @@ export function beddingOnTopSpot(
       return { position: { ...spot.position, y }, rotationY: spot.rotationY };
     }
   }
+  // 66-E E3: a derived guest is never searched elsewhere (the position is derived): a blocked spot is a refusal.
+  if (spot && isDerivedBeddingGuest(guest, guestDims)) return null;
   return onTopSpot(host, hostDims, guest, guestDims, siblings, polygon);
 }

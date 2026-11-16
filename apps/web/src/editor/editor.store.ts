@@ -1,6 +1,7 @@
-import { beddingFitMode, beddingLayerOf, beddingSpot, capturedYawToGlbFront, type CeilingExposure } from '@keyif/scene-engine';
+import { beddingFitMode, beddingLayerOf, beddingSpot, DRAPE_SURFACE_REASONS, capturedYawToGlbFront, type CeilingExposure } from '@keyif/scene-engine';
 import { layeredGuestBase, reseatBeddingLayers } from './beddingLayers';
-import { asProduct, BEDDING_NO_SIZE, chosenProductOf, clearFamilyMembers, beddingOnTopSpot, isFamilyCached, pickBeddingMember } from './beddingFit';
+import { asPicked, BEDDING_NO_SIZE, chosenProductOf, clearFamilyMembers, beddingOnTopSpot, isDerivedBeddingGuest, isFamilyCached, pickBeddingMember, snapDerivedGuest } from './beddingFit';
+import { beddingDrapeDeclared } from './beddingDrapeGate';
 import { surfaceCameraTarget } from './surfaceCamera';
 import { create } from 'zustand';
 import {
@@ -1466,7 +1467,7 @@ export function dimsOf(products: Record<string, EditorProduct>): Map<string, Pro
   const cached = dimsCache.get(products);
   if (cached) return cached;
   const m = new Map<string, ProductDims>();
-  for (const p of Object.values(products)) m.set(p.id, productDimsOf({ ...p, drapeEnabled: false }));
+  for (const p of Object.values(products)) m.set(p.id, productDimsOf({ ...p, drapeEnabled: beddingDrapeDeclared() }));
   dimsCache.set(products, m);
   return m;
 }
@@ -2790,6 +2791,8 @@ export interface SurfaceCandidate extends SurfaceSpot {
   /** 66-D: the member of the guest's size family picked for this host (absent: the chosen product itself). */
   productId?: string;
   assetVersion?: number;
+  /** 66-E: whether the picked member is shown folded (set with `productId`; absent for any other candidate). */
+  fold?: boolean;
 }
 
 const planesCache = new WeakMap<readonly SurfaceCandidate[], readonly SurfaceSpot[]>();
@@ -2838,19 +2841,21 @@ function supportGuestDetailed(
   room: RoomDocument,
   items: readonly PlacedItem[],
   products: Record<string, EditorProduct>,
-  guest: PlacedItem,
+  guestIn: PlacedItem,
   clamp = false,
 ): Supported {
   const refused: Supported = { ok: false, reason: null };
-  if (items.filter((i) => i.id === guest.id).length > 1) return refused;
-  const proposedItems = items.some((i) => i.id === guest.id)
-    ? items.map((i) => (i.id === guest.id ? guest : i))
-    : [...items, guest];
-  const host = surfaceHostOf(guest, surfaceItemIndex({ items: proposedItems }));
+  if (items.filter((i) => i.id === guestIn.id).length > 1) return refused;
+  const proposedItems = items.some((i) => i.id === guestIn.id)
+    ? items.map((i) => (i.id === guestIn.id ? guestIn : i))
+    : [...items, guestIn];
+  const host = surfaceHostOf(guestIn, surfaceItemIndex({ items: proposedItems }));
   const dims = dimsOf(products),
     hd = host && itemDims(host, dims),
-    gd = itemDims(guest, dims);
+    gd = itemDims(guestIn, dims);
   if (!host || !hd || !gd) return refused;
+  // 66-E E3: a draped or folded duvet or bedspread has one position (its spot, the host's rotation): a drag, a rotation or a drop snaps to it.
+  const guest = snapDerivedGuest(host, hd, guestIn, gd, room.floorPolygon);
   if (isRecessGuest(gd)) {
     const rootGeometry = recessRootGeometryMapOf(products);
     const proposed = clamp
@@ -2874,7 +2879,9 @@ function supportGuestDetailed(
   // 66-D: an upper bedding layer rests on the lower layers under it (the seat plane for every other guest).
   return result.supported
     ? { ok: true, item: { ...proposed, position: { ...proposed.position, y: layeredGuestBase(result, proposed, gd, proposedItems, host.id, dims, room.floorPolygon) } } }
-    : refused;
+    : DRAPE_SURFACE_REASONS.has(result.reason)
+      ? { ok: false, reason: 'editor.surface.' + result.reason } // 66-E: the draped-bedding reasons say why
+      : refused;
 }
 function supportGuest(
   room: RoomDocument,
@@ -3055,7 +3062,7 @@ function candidates(
     if (chosen) {
       const picked = pickBeddingMember(hd, chosen, products);
       if (!picked.ok) return [];
-      member = asProduct(guest, picked.product);
+      member = asPicked(guest, picked);
       memberDims = itemDims(member, dims);
       if (!memberDims) return [];
     }
@@ -3077,7 +3084,7 @@ function candidates(
           room.floorPolygon,
           preserveRotation ? guest.rotationY : undefined,
         ));
-    return spot ? [member === guest ? spot : { ...spot, productId: member.productId, assetVersion: member.assetVersion }] : [];
+    return spot ? [member === guest ? spot : { ...spot, productId: member.productId, assetVersion: member.assetVersion, fold: member.fold === true }] : [];
   });
 }
 
@@ -3303,9 +3310,12 @@ function sameSurfacePlacement(a: PlacedItem, b: PlacedItem) {
   );
 }
 function spotGuest(guest: PlacedItem, spot: SurfaceCandidate): PlacedItem {
-  const { wallIndex: _wall, ...rest } = guest;
+  const { wallIndex: _wall, fold: _fold, ...rest } = guest;
+  // 66-E: the picked state (`fold`) follows the spot; a candidate without one keeps the guest's own.
+  const fold = spot.fold !== undefined ? spot.fold : guest.fold === true;
   return {
     ...rest,
+    ...(fold ? { fold: true } : {}),
     // 66-D: the member of the size family picked for this host.
     ...(spot.productId !== undefined && spot.productId !== guest.productId
       ? { productId: spot.productId, assetVersion: spot.assetVersion ?? guest.assetVersion, variantId: null }
@@ -3596,13 +3606,12 @@ export function computeReplacement(
     if (hostItem && beddingFitMode(product.categorySlug)) {
       const hostDims = itemDims(hostItem, dimsOf(updatedProducts));
       const sameFamily = Boolean(product.familyId) && product.familyId === current?.familyId;
-      if (hostDims && !sameFamily) {
-        const picked = pickBeddingMember(hostDims, product, updatedProducts);
+      if (hostDims) {
+        // 66-E: inside one family the member is kept and only its state (draped or folded) is resolved.
+        const picked = pickBeddingMember(hostDims, product, updatedProducts, { only: sameFamily });
         if (!picked.ok) return { ok: false, reason: picked.reason };
-        if (picked.product.id !== product.id) {
-          next = asProduct(next, picked.product);
-          swappedMembers.set(picked.product.id, picked.product);
-        }
+        next = asPicked(next, picked);
+        if (picked.product.id !== product.id) swappedMembers.set(picked.product.id, picked.product);
       }
       next = respotBeddingGuest(room, hostItem, next, item, updatedProducts, scene.items);
     }
@@ -3630,10 +3639,8 @@ export function computeReplacement(
     if (memberOf && hostDims) {
       const picked = pickBeddingMember(hostDims, memberOf, updatedProducts);
       if (!picked.ok) return { ok: false, reason: picked.reason };
-      if (picked.product.id !== memberOf.id) {
-        moved = asProduct(guest, picked.product);
-        swappedMembers.set(picked.product.id, picked.product);
-      }
+      moved = asPicked(guest, picked);
+      if (picked.product.id !== memberOf.id) swappedMembers.set(picked.product.id, picked.product);
       // Always at the category spot of the new bed: the foot-edge and head-zone contract is relative to its bbox.
       moved = respotBeddingGuest(room, next, moved, guest, updatedProducts, items, true);
     }
@@ -4023,14 +4030,16 @@ const state: EditorState = {
         if (pick.preview !== null || pick.reason !== picked.reason || pick.hint !== null) set({ surfacePick: { ...pick, index, preview: null, reason: picked.reason, hint: null } });
         return;
       }
-      base = asProduct(pick.guest, picked.product);
+      base = asPicked(pick.guest, picked);
     }
-    const guest = spotGuest(base, {
+    const spotted = spotGuest(base, {
       hostId: hit.host.id,
       position: hit.position,
       rotationY: placedItemRotationY(hit.host, room.floorPolygon),
     });
-    const guestDims = itemDims(guest, dims)!;
+    const guestDims = itemDims(spotted, dims)!;
+    // 66-E E3: a draped or folded duvet or bedspread previews at its spot, whatever the tapped point.
+    const guest = hitDims ? snapDerivedGuest(hit.host, hitDims, spotted, guestDims, room.floorPolygon) : spotted;
     if (isRecessGuest(guestDims)) {
       // Recessed guest: the shared query decides (margin, clearance, pairs, cap) and gives the derived base.
       const placement = recessPlacement(
@@ -4914,7 +4923,7 @@ const state: EditorState = {
     const picked = pickBeddingMember(hostDims, product, updatedProducts);
     if (!picked.ok) return { ok: false, reason: picked.reason };
     const placedProduct = picked.product;
-    const guest = asProduct(chosen, placedProduct);
+    const guest = asPicked(chosen, picked);
     const guestDims = guest === chosen ? chosenDims : itemDims(guest, dims);
     if (!guestDims) return { ok: false, reason: 'editor.guests.notAccepted' };
     const recessed = isRecessGuest(guestDims);
@@ -5936,6 +5945,12 @@ const state: EditorState = {
       next = { ...next, position: { ...next.position, y: itemYForDrop(room, next, size, dropOf(room, start ?? item, size)) } };
     }
     if (item.anchor === 'SURFACE') {
+      // 66-E E3: a draped or folded duvet or bedspread shares its host's rotation; a turn is refused (the position is derived).
+      const ownDims = itemDims(item, dimsOf(products));
+      if (ownDims && isDerivedBeddingGuest(item, ownDims)) {
+        set({ placementNotice: 'editor.surface.drape-rotation' });
+        return;
+      }
       const supported = supportGuestDetailed(room, scene!.items, products, next);
       if (!supported.ok) {
         set({ placementNotice: supported.reason ?? 'editor.surface.rotationRefused' });

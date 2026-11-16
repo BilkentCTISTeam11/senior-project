@@ -3,6 +3,7 @@ import { minCeilingOverFootprint } from '../ceilingSurface';
 import { autoOrderLayer, curtainLayerRole, slotOccupantRole, withCurtainInLayer } from '../curtainLayers';
 import { curtainOnRail, railAt, railForWindow, windowRailSpan } from '../curtainRails';
 import { aabbOf, distancePointToSegment, footprintCorners, placedItemRotationY } from '../geometry';
+import { drapeOf } from '../drape';
 import { defaultWallMountHeight } from '../mountRules';
 import { findFreeOffsetOnWall } from '../openings';
 import { pointInPolygon, wallsOf, type WallSegment } from '../polygon';
@@ -433,6 +434,7 @@ function* generate(
     if (!host || !hostDims) return;
     const guest = { ...base, parentItemId: host.id };
     const angle = placedItemRotationY(host, polygon);
+    const lockRotation = drapeOf(dims) !== null || base.fold === true;
     const spot = surfaceSpot(host, hostDims, guest, dims, polygon);
     if (spot) {
       const candidate = unique({
@@ -448,7 +450,8 @@ function* generate(
         const lz = ((row + 0.5) / 16 - 0.5) * hostDims.depth;
         const x = host.position.x + lx * Math.cos(angle) + lz * Math.sin(angle);
         const z = host.position.z - lx * Math.sin(angle) + lz * Math.cos(angle);
-        for (const rotationY of [angle, angle + Math.PI / 2]) {
+        // 66-E E3: a draped or folded bedding guest shares its host's rotation: no +pi/2 probe.
+        for (const rotationY of lockRotation ? [angle] : [angle, angle + Math.PI / 2]) {
           if (full()) return;
           const probe = { ...guest, rotationY, position: { x, y: 0, z } };
           let y: number;

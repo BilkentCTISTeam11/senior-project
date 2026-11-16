@@ -10,7 +10,22 @@ const ROUNDING = 0.001;
 
 export type SurfaceSupport =
   | { supported: true; topY: number; source: 'heightMap' | 'bounds' | 'seat-fraction'; range?: { min: number; max: number } }
-  | { supported: false; reason: 'geometry' | 'footprint' | 'no-support' | 'hole' | 'uneven' };
+  | { supported: false; reason: SurfaceFailureReason };
+
+/**
+ * Why a surface does not support a guest. The last seven (66-E) exist only for a guest with a drape (`drapeOf !== null`) on a soft
+ * seat: `fold-fit` (not even the folded model fits), `fold-required` (the draped model does not fit but the folded one does),
+ * `drape-undersize` (the cover is far smaller than the bed), `drape-host` (a drape guest on a host that is not a bed or cot) and,
+ * returned by validation (E4) rather than by the support query, `drape-offset`, `drape-rotation` and `fold-invalid`.
+ */
+export type SurfaceFailureReason =
+  | 'geometry' | 'footprint' | 'no-support' | 'hole' | 'uneven'
+  | 'fold-fit' | 'fold-required' | 'drape-undersize' | 'drape-offset' | 'drape-rotation' | 'drape-host' | 'fold-invalid';
+
+/** The seven reasons only a draped-bedding guest gets (`editor.surface.<reason>` notices); every other failure keeps its silent refusal. */
+export const DRAPE_SURFACE_REASONS: ReadonlySet<SurfaceFailureReason> = new Set<SurfaceFailureReason>([
+  'fold-fit', 'fold-required', 'drape-undersize', 'drape-offset', 'drape-rotation', 'drape-host', 'fold-invalid',
+]);
 
 /** Local guard for unknown support JSON. Invalid maps use bounds; valid nulls mean empty space. */
 function supportMap(value: unknown, height: number) {

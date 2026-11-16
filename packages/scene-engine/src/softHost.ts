@@ -5,6 +5,7 @@
  */
 import type { AnchorType } from '@keyif/scene-schema';
 import { isRecessGuest } from './recessPlacement';
+import { DRAPE_FLOOR_CLEARANCE, DRAPE_HOST_CATEGORIES, DRAPE_UNDERSIZE_MAX } from './drape';
 import { surfaceSupport, type SurfaceSupport } from './surfaceSupport';
 import type { Footprint } from './geometry';
 import type { ProductDims } from './validation';
@@ -55,12 +56,17 @@ export function hostCarriesGuest(host: Pick<ProductDims, 'carriesItems'>, guest:
   return host.carriesItems === true && !isBeddingGuest(guest);
 }
 
-/** The seat fraction a FLOOR host offers this guest, or null when it is not a soft host for it. */
+/**
+ * The seat fraction a FLOOR host offers this guest, or null when it is not a soft host for it. 66-E: with `drape` (the guest has
+ * one) the host must also be a bed or a cot (`DRAPE_HOST_CATEGORIES`), otherwise null.
+ */
 export function softSeatFraction(
   host: ProductDims,
   hostAnchor: AnchorType,
   guest: Pick<ProductDims, 'categorySlug'>,
+  drape?: { down: number },
 ): number | null {
+  if (drape && !(host.categorySlug && DRAPE_HOST_CATEGORIES.includes(host.categorySlug))) return null;
   const f = host.softHostSeatFraction;
   if (hostAnchor !== 'FLOOR' || typeof f !== 'number' || !Number.isFinite(f)) return null;
   if (f < SOFT_SEAT_MIN_FRACTION || f > SOFT_SEAT_MAX_FRACTION) return null;
@@ -88,15 +94,30 @@ export type SeatSupport =
   | { supported: true; topY: number; source: 'seat-fraction'; range: { min: number; max: number } }
   | Extract<SurfaceSupport, { supported: false }>;
 
-/** Footprint support as `surfaceSupport` (no heightMap), with the top at the seat plane. */
+/**
+ * Footprint support as `surfaceSupport` (no heightMap), with the top at the seat plane.
+ * 66-E: with `drape` (`down`: the rest plane's depth below the model origin, `headOffset`: the cover's head offset from the rule,
+ * default 0) the guest footprint is the draped SUPPORT footprint and two more tests apply after the footprint one: the lowest
+ * draped point must clear the host bottom (`seat - down >= bottomY + DRAPE_FLOOR_CLEARANCE`, else `fold-required`) and the cover
+ * may not be undersized (`host.width - guest.width` and `host.depth - (guest.depth + headOffset)` at most `DRAPE_UNDERSIZE_MAX`,
+ * else `drape-undersize`). The footprint failure stays `footprint`/`no-support`; the caller that knows the folded model maps them.
+ */
 export function softSeatSupport(
   host: Footprint,
   bottomY: number,
   height: number,
   fraction: number,
   guest: Footprint,
+  drape?: { down: number; headOffset?: number },
 ): SeatSupport {
   const base = surfaceSupport(host, bottomY, height, undefined, guest);
   if (!base.supported) return base;
+  if (drape) {
+    // Compared to a micron, as the catalogue's Python reference does.
+    const micron = (n: number) => Math.round(n * 1e6);
+    if (micron(fraction * height - drape.down) < micron(DRAPE_FLOOR_CLEARANCE)) return { supported: false, reason: 'fold-required' };
+    if (micron(host.width - guest.width) > micron(DRAPE_UNDERSIZE_MAX) || micron(host.depth - (guest.depth + (drape.headOffset ?? 0))) > micron(DRAPE_UNDERSIZE_MAX))
+      return { supported: false, reason: 'drape-undersize' };
+  }
   return { supported: true, topY: bottomY + fraction * height, source: 'seat-fraction', range: softSeatRange(bottomY, height) };
 }

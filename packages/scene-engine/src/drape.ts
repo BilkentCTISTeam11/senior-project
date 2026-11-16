@@ -48,6 +48,8 @@ export const DRAPE_TOLERANCE = 0.005;
 export const DRAPE_UNDERSIZE_MAX = 0.12;
 /** Minimum clearance (m) of the lowest draped point above the floor. */
 export const DRAPE_FLOOR_CLEARANCE = 0.02;
+/** Category slugs of the hosts a drape guest may sit on (the bed and the cot); any other host is `drape-host`. */
+export const DRAPE_HOST_CATEGORIES: readonly string[] = ['yatak', 'cocuk-karyolasi'];
 /** `side = foot = 0` is compared with this float slack. */
 const ZERO_EPS = 1e-6;
 

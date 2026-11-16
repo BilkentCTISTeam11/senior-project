@@ -4,7 +4,8 @@ import { isRecessGuest, recessGeometry, RECESS_MARGIN } from './recessPlacement'
 import { SURFACE_OVERHANG, surfaceSupport, type SurfaceSupport } from './surfaceSupport';
 import type { ProductDims } from './validation';
 import { footprintOf, supportFootprintOf } from './validation';
-import { drapeDownOf, type DrapeMeta } from './drape';
+import { drapeDownOf, drapeOf, type DrapeMeta } from './drape';
+import { foldedFits, headOffsetOf } from './beddingState';
 import { itemDims } from './itemDims';
 import { hostCarriesGuest, softSeatFraction, softSeatSupport } from './softHost';
 
@@ -33,6 +34,15 @@ export function itemSurfaceSupport(
   guestDims: ProductDims,
   polygon: readonly Vec2[],
 ): SurfaceSupport {
+  const drape = drapeOf(guestDims);
+  if (drape) return drapedSurfaceSupport(host, hostDims, guest, guestDims, polygon, { down: drape.down, headOffset: headOffsetOf(guestDims) });
+  if (guest.fold === true && guestDims.fold) {
+    // 66-E E3: a folded guest (its dims are the folded bounds, no drape) needs a bed or cot too; the folded model not fitting is `fold-fit`.
+    const seat = softSeatFraction(hostDims, host.anchor, guestDims, { down: 0 });
+    if (seat === null) return { supported: false, reason: 'drape-host' };
+    const result = softSeatSupport(footprintOf(host, hostDims, polygon), host.position.y, hostDims.height, seat, surfaceGuestFootprintOf(guest, guestDims, polygon));
+    return !result.supported && result.reason === 'footprint' ? { supported: false, reason: 'fold-fit' } : result;
+  }
   // Task 63: a host that carries only through the soft-host list (cushions on a sofa) offers the seat plane.
   const fraction = hostCarriesGuest(hostDims, guestDims) ? null : softSeatFraction(hostDims, host.anchor, guestDims);
   if (fraction !== null)
@@ -44,6 +54,27 @@ export function itemSurfaceSupport(
     hostDims.heightMap,
     surfaceGuestFootprintOf(guest, guestDims, polygon),
   );
+}
+
+/**
+ * 66-E E3: the support of a draped guest (dims with `drape`): only a bed or cot listing its category carries it (`drape-host`
+ * otherwise), at the seat plane. A footprint overflow, a hem that would touch the floor or a cover far smaller than the bed is
+ * `fold-required` when the folded model fits the host and `fold-fit` (`drape-undersize` for the undersize case) when it does not.
+ */
+function drapedSurfaceSupport(
+  host: PlacedItem,
+  hostDims: ProductDims,
+  guest: PlacedItem,
+  guestDims: ProductDims,
+  polygon: readonly Vec2[],
+  drape: { down: number; headOffset: number },
+): SurfaceSupport {
+  const fraction = softSeatFraction(hostDims, host.anchor, guestDims, drape);
+  if (fraction === null) return { supported: false, reason: 'drape-host' };
+  const result = softSeatSupport(footprintOf(host, hostDims, polygon), host.position.y, hostDims.height, fraction, surfaceGuestFootprintOf(guest, guestDims, polygon), drape);
+  if (result.supported || !(result.reason === 'footprint' || result.reason === 'fold-required' || result.reason === 'drape-undersize')) return result;
+  if (foldedFits(hostDims, guestDims)) return { supported: false, reason: 'fold-required' };
+  return { supported: false, reason: result.reason === 'drape-undersize' ? 'drape-undersize' : 'fold-fit' };
 }
 
 /** Rigid world-space carry. Does not mutate either scene or derive a second history entry. */
