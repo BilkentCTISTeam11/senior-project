@@ -228,3 +228,8 @@ Required:
 Also: the forked rig's key guard (`WalkthroughRig.tsx:112`) blocks walking while any `[role="dialog"]` exists; check the home page has none open.
 Engine fixtures add an OPENING-only home and void homes. Villa rule (proposed): a home with >= 2 levels connected by a STAIR/RAMP/LIFT and not a
 unit of a building with >= 2 units (a one-unit building made for the exterior stays a villa; an unmapped duplex flat counts as a villa).
+
+### Owner answers (2026-11-16)
+- Villa = a home with >= 2 levels connected by a stair (RAMP/LIFT too), unless it is a unit of a building with 2 or more units. A one-unit building
+  (made for the exterior) stays a villa; an unmapped duplex flat counts as a villa. Single-level houses: no walk.
+- Outdoor: walk onto scanned balconies and terraces through their doors; the plot/garden comes with the "Teras/bahçe" capture step later.

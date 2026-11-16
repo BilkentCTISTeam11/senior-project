@@ -91,6 +91,7 @@ export * from './homeDollhouse';
 export * from './homeShell';
 export * from './homeBoxes';
 export * from './homeStairs';
+export * from './homeWalk';
 export * from './stairs';
 export * from './stairwell';
 export * from './stairWellGeometry';

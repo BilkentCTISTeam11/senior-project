@@ -250,3 +250,10 @@ Required:
 13. Surroundings ground computed from the built envelope (no second `envelopeLevels`).
 Performance: client compute first (option A), measured in S1 with the generator (gate 400 ms desktop, phone measured); if 50 homes x 30 rooms
 fails, move the envelope to the API (option B: only derived geometry leaves the server). Any future building share serves derived geometry only.
+
+### Owner answers (2026-11-16)
+- Migration `buildings.exterior` (`20261120120000_building_exterior`) approved. Default roof for buildings: HIP (kırma), user-changeable.
+- Doors to unscanned outside: ask per door as in P3-9, plus a one-tap "make all balcony guards" button; the building entrance is marked by the user
+  on the plan; until marked, no road and no entrance are drawn ("invent nothing").
+- Taken as recommended (not asked separately): one wall thickness for the building; missing units leave the level empty; enclosed core holes filled;
+  door answers stored per building.
