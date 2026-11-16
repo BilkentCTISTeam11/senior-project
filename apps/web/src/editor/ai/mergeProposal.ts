@@ -9,7 +9,7 @@ import {
 } from '@keyif/scene-schema';
 import { CAPTURED_LIGHT_PREFIX, isCurtain, type PlacementIssue, type ValidationResult, wallsOf } from '@keyif/scene-engine';
 import { type EditorProduct } from '../editor.api';
-import { computeReplacement, hangCurtains, railCarrying } from '../editor.store';
+import { computeReplacement, hangCurtains, railCarrying, withoutItemsReseating } from '../editor.store';
 import { claimsGroup } from '../modularEditing';
 import { productSurfaceRef } from '../surfaceProducts';
 import { type AiMergeContext, type AiProposal, type AiSelection, type AiSuggestion, FINISHES_SLOT_ID } from './ai.types';
@@ -115,7 +115,8 @@ function applySuggestions(
   );
   if (accepted.length === 0) return scene;
   const removed = new Set(accepted.filter((s) => s.action === 'REMOVE').map((s) => s.itemId));
-  let next: SceneDocument = removed.size > 0 ? { ...scene, items: scene.items.filter((i) => !removed.has(i.id)) } : scene;
+  // LV-8f-4: every removal goes through the one removal path, so the rail, the designed window and the hidden boxes an item brought, and the bedding above it, go with it.
+  let next: SceneDocument = removed.size > 0 ? withoutItemsReseating(scene, removed, room) : scene;
   for (const s of accepted.filter((x) => x.action === 'SWAP')) {
     const result = computeReplacement(room, next, products, s.itemId, products[s.swap!.productId]!);
     // Web review 4: the message names the suggestion, so the review can mark its row.

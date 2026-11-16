@@ -209,8 +209,8 @@ function cornersOf(center: RenderVec3, axis: RenderVec3, across: RenderVec3, wid
 const UNIT_EXTERIOR = { direction: [0, 1, 0] as RenderVec3, sunIntensity: 1, color: '#ffffff' } as const;
 
 /**
- * LV-8i-0b: the daylight of a design. `room` is read as `effectiveRoom(room, scene)` (skylights come from its design layer; its
- * `openings` are the raw room's, so windows match the live view). Never throws on stored garbage.
+ * LV-8i-0b: the daylight of a design. `room` is read as `effectiveRoom(room, scene)` (skylights and, LV-8f-4, designed wall openings come from its design layer; the live view's `Lights` reads the
+ * same effective room, so windows match it). Never throws on stored garbage.
  */
 export function renderDaylight(input: { room: RoomDocument; scene: SceneDocument; webFacts?: RenderWebFacts }): RenderDaylight {
   let exterior: ReturnType<typeof renderExterior>;

@@ -170,6 +170,13 @@ describe('M9-7b S1c: the curtain question (answers validated against its options
     expect(patchProblem(curtains, [{ capturedId: 'k1', state: 'answered', answer: 'maybe' }])).toMatch(/not an option/);
     expect(patchProblem(curtains, [{ capturedId: 'k1', state: 'answered' }])).toMatch(/answer goes with answered only/);
   });
+  it('LV-8f-4: accepted / swapped may keep the "Evet" answer (an undo of the placement must not lose it); kept and reverted may not; a wrong answer is still refused', () => {
+    expect(patchProblem(curtains, [{ capturedId: 'k1', state: 'accepted', answer: 'window' }])).toBeNull();
+    expect(patchProblem(curtains, [{ capturedId: 'k1', state: 'swapped', productId: 'perde1', answer: 'balcony-door' }])).toBeNull();
+    expect(patchProblem(curtains, [{ capturedId: 'k1', state: 'accepted', answer: 'maybe' }])).toMatch(/not an option/);
+    expect(patchProblem(curtains, [{ capturedId: 'k1', state: 'reverted', answer: 'window' }])).toMatch(/answer goes with answered only/);
+    expect(patchProblem(curtains, [{ capturedId: 'k1', state: 'kept', answer: 'window' }])).toMatch(/answer goes with answered only/);
+  });
   it('the kept candidate can be accepted or swapped after a "yes" (it backs the placed item), and a foreign product cannot', () => {
     expect(patchProblem(curtains, [{ capturedId: 'k1', state: 'accepted' }])).toBeNull();
     expect(patchProblem(curtains, [{ capturedId: 'k1', state: 'swapped', productId: 'perde1' }])).toBeNull();

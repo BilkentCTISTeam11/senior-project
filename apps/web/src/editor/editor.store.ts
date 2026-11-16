@@ -149,6 +149,7 @@ import {
   wallMountPoint,
   wallMountRefusal,
   wallsOf,
+  removeDesignWallOpeningsCreatedBy,
   type WallSegment,
   reprojectWallItems,
   repairDetachedWallItems,
@@ -185,7 +186,7 @@ import {
 } from '@keyif/scene-engine';
 import { type AiMergeContext, type AiProposal, type AiSelection } from './ai/ai.types';
 import { mergeAiProposal, AiMergeError, newBlockIssues } from './ai/mergeProposal';
-import { keepTurns, planMatchApply, planMatchRevert, type MatchApplyPlan, type MatchPick, type MatchRevertPlan } from './match/matchPlan';
+import { keepTurns, planMatchApply, planMatchRevert, type MatchApplyContext, type MatchApplyPlan, type MatchPick, type MatchRevertPlan } from './match/matchPlan';
 import type { MatchDesignDecisions, MatchProposal } from './match/matchTypes';
 import { joineryPlacementInput } from './designWalls/placementObstacles';
 import { buildPlacedItem } from './buildPlacedItem';
@@ -443,6 +444,8 @@ export interface EditorState {
   designWallsEnabled: boolean;
   /** LV-8g-2 `features.designOpenings` (DESIGN_OPENINGS_ENABLED): the skylight editor shows only while it is on (and `VITE_DESIGN_OPENINGS_EDIT`); a stored skylight always renders. */
   designOpeningsEnabled: boolean;
+  /** LV-8f-4 `features.designWallOpenings` (DESIGN_WALL_OPENINGS_ENABLED): M9 may add a designed window / balcony door (`designWallOpeningsAvailable`); stored ones always render. */
+  designWallOpeningsEnabled: boolean;
   /** LV-8k `features.wallThickness` (WALL_THICKNESS_ENABLED): the "Duvar kalınlığı" field shows only while it is on (and `VITE_WALL_THICKNESS`); a stored thickness always renders. */
   wallThicknessEnabled: boolean;
   /** LV-8g-2: the API's hint whether the room's ceiling is open to the sky (recomputed per design GET); null = an older API. Greys the tool out and gates the sky card; the server stays the authority. */
@@ -642,6 +645,8 @@ export interface EditorState {
     designWallsEnabled?: boolean;
     /** LV-8g-2: `features.designOpenings` and the design's `ceilingExposure`. */
     designOpeningsEnabled?: boolean;
+    /** LV-8f-4: `features.designWallOpenings`. */
+    designWallOpeningsEnabled?: boolean;
     /** LV-8k: `features.wallThickness`. */
     wallThicknessEnabled?: boolean;
     ceilingExposure?: CeilingExposure | null;
@@ -667,9 +672,9 @@ export interface EditorState {
    * height from `resolveFloorPlacement`, a pick that cannot be placed is skipped with its reason). `removeItemIds` are the matcher items a swap
    * replaces (removed in the same commit). The products must already be in the store (`addProducts`). Null: nothing could change (read-only, no room).
    */
-  applyMatchPicks: (picks: readonly MatchPick[], options?: { allowEdited?: boolean; removeItemIds?: readonly string[] }) => MatchApplyPlan | null;
+  applyMatchPicks: (picks: readonly MatchPick[], options?: { allowEdited?: boolean; removeItemIds?: readonly string[]; curtainOpenings?: MatchApplyContext['curtainOpenings'] }) => MatchApplyPlan | null;
   /** M9-4 P1c: what `applyMatchPicks` would do on the current scene (nothing is committed). */
-  previewMatchPicks: (picks: readonly MatchPick[], options?: { allowEdited?: boolean }) => MatchApplyPlan | null;
+  previewMatchPicks: (picks: readonly MatchPick[], options?: { allowEdited?: boolean; curtainOpenings?: MatchApplyContext['curtainOpenings'] }) => MatchApplyPlan | null;
   /** M9-4 P1c: turns matcher items into the user's own (MANUAL) placements in one commit: what the editor does when the server refuses their origin, so the save can go through the normal quota check. */
   demoteMatchItems: (ids: readonly string[]) => void;
   /** M9-4 P1c: removes matcher items (`planMatchRevert`) in ONE commit; the boxes come back. */
@@ -1609,7 +1614,7 @@ function modularBaselineFor(
 }
 
 /** The match plan of `picks` over `base` for the editor's room, products and plan limit; validation is judged against the editor's baselines. */
-function matchPlanFor(state: EditorState, base: SceneDocument, picks: readonly MatchPick[], options: { allowEdited?: boolean; keepTurn?: ReadonlyMap<string, number> }): MatchApplyPlan {
+function matchPlanFor(state: EditorState, base: SceneDocument, picks: readonly MatchPick[], options: { allowEdited?: boolean; keepTurn?: ReadonlyMap<string, number>; curtainOpenings?: MatchApplyContext['curtainOpenings'] }): MatchApplyPlan {
   const { room, products } = state;
   const verdicts = new WeakMap<SceneDocument, ValidationResult>();
   const check = (candidate: SceneDocument) => {
@@ -1621,7 +1626,7 @@ function matchPlanFor(state: EditorState, base: SceneDocument, picks: readonly M
     return v;
   };
   return planMatchApply(
-    { room: room!, scene: base, products, newId, allowEdited: options.allowEdited === true, ...(options.keepTurn?.size ? { keepTurn: options.keepTurn } : {}), blocksNew: (before, after) => newBlockIssues(check(before), check(after)).length > 0 },
+    { room: room!, scene: base, products, newId, allowEdited: options.allowEdited === true, ...(options.keepTurn?.size ? { keepTurn: options.keepTurn } : {}), ...(options.curtainOpenings ? { curtainOpenings: options.curtainOpenings } : {}), blocksNew: (before, after) => newBlockIssues(check(before), check(after)).length > 0 },
     picks,
   );
 }
@@ -2426,7 +2431,7 @@ function turnLooseItem(
  * 66-D + M9-7: `withoutItems` (with the room, so hidden boxes and a created rail go too) and, in the same scene, the upper bedding layers on a host whose lower layer
  * was removed settle back. Shared by `removeItem` and the matcher's apply (`removeItemIds`) and revert, so no removal path leaves a pillow floating.
  */
-function withoutItemsReseating(scene: SceneDocument, removed: ReadonlySet<string>, room?: RoomDocument | null): SceneDocument {
+export function withoutItemsReseating(scene: SceneDocument, removed: ReadonlySet<string>, room?: RoomDocument | null): SceneDocument {
   const hosts = new Set(scene.items.filter((i) => removed.has(i.id) && i.parentItemId && !removed.has(i.parentItemId)).map((i) => i.parentItemId!));
   const next = withoutItems(scene, removed, room);
   const items = reseatGuestHosts(next.items, hosts);
@@ -2460,7 +2465,7 @@ export function withoutItems(scene: SceneDocument, removed: ReadonlySet<string>,
     if (rails.length) next = { ...next, curtainRails: rails };
     else { const { curtainRails: _gone, ...rest } = next; next = rest; }
   }
-  return {
+  const pruned: SceneDocument = {
     ...next,
     items,
     lighting: {
@@ -2472,6 +2477,8 @@ export function withoutItems(scene: SceneDocument, removed: ReadonlySet<string>,
       ...pruneDefaultSpotIds(scene.lighting, removed),
     },
   };
+  // LV-8f-4: a window / balcony door the removed item's MATCH placement added to this design goes with it, AFTER the rail prune above (a user rail or an item still bound to it keeps it).
+  return removeDesignWallOpeningsCreatedBy(room, pruned, removed);
 }
 
 /** `scene` with the group record and the `compositionId` of its members gone (the members stay as loose items). */
@@ -4261,6 +4268,7 @@ const state: EditorState = {
   designZonesEnabled: false,
   designWallsEnabled: false,
   designOpeningsEnabled: false,
+  designWallOpeningsEnabled: false,
   wallThicknessEnabled: false,
   ceilingExposure: null,
   layerTarget: null,
@@ -4413,6 +4421,7 @@ const state: EditorState = {
     designZonesEnabled = false,
     designWallsEnabled = false,
     designOpeningsEnabled = false,
+    designWallOpeningsEnabled = false,
     wallThicknessEnabled = false,
     ceilingExposure = null,
     modularCatalog = null,
@@ -4456,6 +4465,7 @@ const state: EditorState = {
       designZonesEnabled,
       designWallsEnabled,
       designOpeningsEnabled,
+      designWallOpeningsEnabled,
       wallThicknessEnabled,
       ceilingExposure,
       modularCatalog,

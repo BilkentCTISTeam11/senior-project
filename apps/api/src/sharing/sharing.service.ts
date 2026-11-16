@@ -280,6 +280,12 @@ export class SharingService {
         uses: async () => needs.has('design-openings-v1'),
         message: 'This design uses ceiling openings or designed openings, which are not available yet.',
       },
+      // LV-8f-4: designed frame-only wall openings (the share view always renders stored ones; a copy needs the flag).
+      'design-wall-openings-v1': {
+        flag: this.config.get('DESIGN_WALL_OPENINGS_ENABLED'),
+        uses: async () => needs.has('design-wall-openings-v1'),
+        message: 'This design uses designed wall openings, which are not available yet.',
+      },
       // M9-4 P1c: items the scan-to-editor matcher placed do not spread into other accounts while the matcher is off.
       'match-origin-v1': {
         flag: this.config.get('ROOM_MATCH_ENABLED'),

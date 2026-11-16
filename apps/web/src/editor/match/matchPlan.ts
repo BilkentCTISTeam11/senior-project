@@ -23,7 +23,7 @@ import {
 import { withCapturedEdit } from '../capturedEdits';
 import type { EditorProduct } from '../editor.api';
 import { guestsOf } from '../guests';
-import { hangMatchedCurtain } from './matchCurtain';
+import { hangMatchedCurtain, hangMatchedCurtainOnNewOpening, type CurtainOpeningKind } from './matchCurtain';
 import { buildMatchedItem, type MatchBlockReason } from './matchPlacement';
 import type { MatchDesignDecisions, MatchEntry, MatchProposal, MatchTier } from './matchTypes';
 
@@ -93,7 +93,9 @@ function stateOf(row: Pick<MatchRow, 'entries' | 'entry'>, scene: SceneDocument,
   if (hidden === row.entries.length) return { state: 'hidden', itemIds };
   if (d === 'kept') return { state: 'kept', itemIds };
   // LOW: an answer stored for an entry that is no question any more (a later run bound the curtain to an opening) is ignored.
-  if (d === 'answered' && row.entry.kind === 'question') return { state: 'answered', itemIds };
+  // A curtain placed after "Evet" kept its answer on the review mark: after an undo the row is answered again (the answer is not lost).
+  const keptAnswer = (d === 'accepted' || d === 'swapped') && isCurtainQuestion(row.entry) && CURTAIN_YES.includes(decisions?.entries[row.entry.capturedId]?.answer ?? '');
+  if ((d === 'answered' || keptAnswer) && row.entry.kind === 'question') return { state: 'answered', itemIds };
   return { state: 'open', itemIds };
 }
 
@@ -131,7 +133,7 @@ export const openRows = (rows: readonly MatchRow[]): MatchRow[] => rows.filter((
 
 // ───────────────────────────── apply ─────────────────────────────
 
-export type MatchSkipReason = 'gone' | 'guests' | 'replaced' | 'edited' | 'anchor' | 'limit' | 'blocked' | 'noProduct' | MatchBlockReason;
+export type MatchSkipReason = 'gone' | 'guests' | 'replaced' | 'edited' | 'anchor' | 'limit' | 'blocked' | 'noProduct' | MatchBlockReason | `opening:${string}`;
 
 export interface MatchPick {
   entry: MatchEntry;
@@ -159,6 +161,11 @@ export interface MatchApplyContext {
    * yaw, so a product swap in a row keeps a flip or turn the user made.
    */
   keepTurn?: ReadonlyMap<string, number>;
+  /**
+   * LV-8f-4 (the curtain question answered "Evet"): present only when designed wall openings are available. `answers` maps a curtain-question entry (by captured id) to its
+   * answer; such a pick adds a window / balcony door of the curtain span's width to THIS design, then rail and curtain, in the pick's one commit.
+   */
+  curtainOpenings?: { answers: ReadonlyMap<string, CurtainOpeningKind>; sharedWallIds?: ReadonlySet<string> };
 }
 
 /** What the front-direction helpers read: the room, the design's scene, the loaded products and (optionally) one shared batch of contexts (`matchYawContexts`; built per call when absent). */
@@ -257,7 +264,14 @@ export function planMatchApply(ctx: MatchApplyContext, picks: readonly MatchPick
     const item = { id: ctx.newId(), ...built.item };
     // H2: a curtain the matcher bound to a window or door hangs on that opening's rail, made in this same commit when it has none (the validator's rail rule is unchanged).
     const added = { ...scene, items: [...scene.items, item] };
-    const hung = hangMatchedCurtain(room, added, item, product, ctx.newId) ?? added;
+    const openingKind = isCurtainQuestion(entry) ? ctx.curtainOpenings?.answers.get(entry.capturedId) : undefined;
+    let hung: SceneDocument;
+    if (openingKind) {
+      // The answered question: a window / balcony door of the curtain span's width joins THIS design with its rail and the curtain; a refusal skips the whole pick (no window without its curtain).
+      const made = hangMatchedCurtainOnNewOpening(room, added, item, product, ctx.newId, { kind: openingKind, width: entry.place?.width ?? object.width, ...(ctx.curtainOpenings?.sharedWallIds ? { sharedWallIds: ctx.curtainOpenings.sharedWallIds } : {}) });
+      if (!made.ok) { skip(object.id, `opening:${made.code}`); continue; }
+      hung = made.scene;
+    } else hung = hangMatchedCurtain(room, added, item, product, ctx.newId) ?? added;
     const next = withCapturedEdit(hung, object.id, { replacedByItemId: item.id });
     if (ctx.blocksNew(scene, next)) { skip(object.id, 'blocked'); continue; }
     scene = next;
@@ -380,10 +394,15 @@ export function rowPicks(row: MatchRow, productId: string): MatchPick[] {
   return row.entries.filter((e) => !e.mergedInto).map((entry) => ({ entry, productId }));
 }
 
-/** The picks of "Tümünü yerleştir": the top candidate of every open choice row. */
-export function choosePicks(rows: readonly MatchRow[], available: (productId: string) => boolean = () => true): MatchPick[] {
+/**
+ * The picks of "Tümünü yerleştir": the top candidate of every open choice row, and (when designed wall openings are available, `curtainAnswer` given) of every curtain
+ * question the user answered "Evet" (its window / balcony door joins the design with the curtain).
+ */
+export function choosePicks(rows: readonly MatchRow[], available: (productId: string) => boolean = () => true, curtainAnswer?: (capturedId: string) => string | undefined): MatchPick[] {
   return rows.flatMap((r) => {
-    const top = r.state === 'open' && r.kind === 'choose' ? r.entry.candidates.find((c) => available(c.productId)) : undefined;
+    const open = r.state === 'open' && r.kind === 'choose';
+    const yes = !!curtainAnswer && r.state === 'answered' && isCurtainQuestion(r.entry) && CURTAIN_YES.includes(curtainAnswer(r.entry.capturedId) ?? '');
+    const top = open || yes ? r.entry.candidates.find((c) => available(c.productId)) : undefined;
     return top ? rowPicks(r, top.productId) : [];
   });
 }

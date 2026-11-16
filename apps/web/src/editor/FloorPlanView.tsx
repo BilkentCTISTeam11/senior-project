@@ -29,6 +29,7 @@ import {
   swingArc,
   wallsOf,
   effectiveProduct,
+  effectiveRoom,
 } from '@keyif/scene-engine';
 import { useVisibleIssueIds } from './IssueNotices';
 import { useEditorStore } from './editor.store';
@@ -126,6 +127,9 @@ export function FloorPlanView() {
     () => new Map((room?.ceilingAreas ?? []).filter(hasCeilingHoles).map((a) => [a.id, ceilingAreaRegion(a)] as const)),
     [room],
   );
+  // LV-8f-4: doors and windows of the DESIGN (designed wall openings are `dz:` entries); the raw `room.openings` array itself without any.
+  const designZones = scene?.designZones;
+  const planOpenings = useMemo(() => (room ? effectiveRoom(room, { designZones }).openings : []), [room, designZones]);
   if (!room || !scene) return null;
 
   const poly = room.floorPolygon;
@@ -425,7 +429,7 @@ export function FloorPlanView() {
           );
         })}
         {/* Openings */}
-        {room.openings.map((o) => {
+        {planOpenings.map((o) => {
           const w = walls[o.wallIndex];
           if (!w) return null;
           const ax = w.start[0] + w.dir[0] * o.offset,

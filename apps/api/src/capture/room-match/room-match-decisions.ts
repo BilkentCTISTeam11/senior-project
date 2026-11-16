@@ -108,7 +108,9 @@ export function patchProblem(proposal: unknown, entries: readonly PatchEntry[]):
     if (!d) return 'capturedId is not in the proposal';
     if ((e.state === 'swapped') !== (e.productId !== undefined)) return 'productId goes with swapped only';
     if (e.productId !== undefined && (!PRODUCT_ID_RE.test(e.productId) || !d.candidates.has(e.productId))) return 'productId is not a candidate of this object';
-    if ((e.state === 'answered') !== (e.answer !== undefined)) return 'answer goes with answered only';
+    // `answered` always carries its answer; `accepted` / `swapped` may keep it (a curtain placed after "Evet" remembers which opening it brought, so an undo does not lose the answer).
+    if (e.state === 'answered' && e.answer === undefined) return 'answer goes with answered only';
+    if (e.answer !== undefined && e.state !== 'answered' && e.state !== 'accepted' && e.state !== 'swapped') return 'answer goes with answered only';
     if (e.answer !== undefined && !d.answers.has(e.answer)) return 'answer is not an option of the question';
   }
   return null;
