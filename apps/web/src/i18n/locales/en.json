@@ -8203,7 +8203,18 @@
       "levelUp": "▲ {{name}}",
       "levelDown": "▼ {{name}}",
       "levelUpLabel": "Go to the level above: {{name}}",
-      "levelDownLabel": "Go to the level below: {{name}}"
+      "levelDownLabel": "Go to the level below: {{name}}",
+      "walkEnter": "Walk",
+      "walkEnterLabel": "Walk through the home",
+      "walkLabel": "Walk through the home",
+      "walkExit": "Exit",
+      "walkReset": "Back to start",
+      "walkRooms": "Rooms",
+      "walkLift": "Go to level: {{name}}",
+      "walkLevel": "Level: {{name}}",
+      "walkHere": "{{room}} · {{level}}",
+      "walkOnStair": "On the stair · {{room}} · {{level}}",
+      "walkHint": "W A S D or arrows: walk · drag: look around · R: back to start · Esc: exit"
     }
   },
   "configurator": {

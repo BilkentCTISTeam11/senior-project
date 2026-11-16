@@ -1,0 +1,94 @@
+import { expect, test, type Page } from '@playwright/test';
+import { collectErrors, premiumCustomer, seedNestedPair, seedTwoLevelHome, signIn } from './homeSeed';
+
+/**
+ * P3-7 S11d: walking in villas (docs/tasks/mobile/P3-7-S11-villa-walk.md, Rev 2). WRITTEN, NOT RUN (no browser was available when it was written).
+ * The seeded home is `seedTwoLevelHome`: an 8 x 4 m stair hall and a 6 x 4 m salon on the ground level (0.2 m apart, so the hall and the salon have
+ * NO shared wall and no door portal between them: the room list is the way across), a bedroom above the hall, a straight stair from the hall.
+ * Assumes: the engine finds a valid spawn in one of the ground rooms (the point 0.6 m inside a door on wall 0), a held W moves the walker (the
+ * frame loop writes `data-pose="x,z"` on `walk-overlay` without a React render, so the poll reads it), the test ids `overview-walk-enter`,
+ * `walk-overlay`, `walk-room-<spaceId>`, `walk-status`, `walk-level`, `walk-exit`, and the Turkish texts "Gez" / "Çık" / "1. kat".
+ * Not covered here (listed in the report): a flat inside a building (needs the buildings API), the touch joystick, a screenshot gate.
+ */
+const poseOf = async (page: Page): Promise<string> => (await page.getByTestId('walk-overlay').getAttribute('data-pose')) ?? '';
+
+test.describe('home walk (villa)', () => {
+  test('Gez is shown, W walks, the room list teleports to the upper level, Escape leaves onto that room', async ({ page, request }) => {
+    const customer = await premiumCustomer(request, 'e2e-home-walk');
+    const home = await seedTwoLevelHome(request, customer);
+    await signIn(page, customer);
+    const errors = collectErrors(page);
+
+    await page.goto(`/homes/${home.homeId}`);
+    const overview = page.getByTestId('home-overview');
+    await expect(overview.locator('canvas')).toBeVisible();
+    const gez = page.getByTestId('overview-walk-enter');
+    await expect(gez).toBeVisible();
+    await expect(gez).toHaveText('Gez');
+
+    await gez.click();
+    await expect(page).toHaveURL(/walk=1/);
+    const overlay = page.getByTestId('walk-overlay');
+    await expect(overlay).toBeVisible();
+    await expect(overview).toHaveAttribute('data-walking', 'true');
+    await expect(overview.locator('canvas')).toHaveCount(1); // one WebGL context: the walk is inside the overview's canvas
+    await expect(page.getByTestId('walk-status')).not.toHaveText('');
+    await expect(page.getByTestId('walk-level')).toContainText('Zemin kat');
+    await expect.poll(() => poseOf(page)).not.toBe(''); // the spawn wrote its pose
+
+    // Hold W: the pose changes (the walker leaves the spawn).
+    const before = await poseOf(page);
+    await page.keyboard.down('KeyW');
+    await expect.poll(() => poseOf(page), { timeout: 5_000 }).not.toBe(before);
+    await page.keyboard.up('KeyW');
+    await page.screenshot({ path: 'test-results/home-walk-ground.png' });
+
+    // The salon has no portal from the hall: the room list is the way. The upper bedroom is on another level.
+    await page.getByTestId(`walk-room-${home.upperId}`).click();
+    await expect(page).toHaveURL(new RegExp(`at=${home.upperId}`));
+    await expect(page.getByTestId('walk-status')).toContainText('Yatak odası');
+    await expect(page.getByTestId('walk-level')).toContainText(home.upperLevelName);
+    await page.screenshot({ path: 'test-results/home-walk-upper.png' });
+
+    // Escape leaves: the walk and `at` are gone from the address and the overview shows the room the walker stood in.
+    await page.keyboard.press('Escape');
+    await expect(overlay).toHaveCount(0);
+    await expect(page).not.toHaveURL(/walk=/);
+    await expect(page).not.toHaveURL(/[?&]at=/);
+    await expect(page).toHaveURL(new RegExp(`room=${home.upperId}`));
+    await expect(overview).toHaveAttribute('data-stage', 'room');
+    await expect(overview).not.toHaveAttribute('data-walking', 'true');
+    await expect(page.getByTestId('overview-room-card')).toContainText('Yatak odası');
+    expect(errors).toEqual([]);
+  });
+
+  test('a link with walk=1&at= opens the walk in that room; the Çık button leaves', async ({ page, request }) => {
+    const customer = await premiumCustomer(request, 'e2e-home-walk-link');
+    const home = await seedTwoLevelHome(request, customer);
+    await signIn(page, customer);
+    const errors = collectErrors(page);
+
+    await page.goto(`/homes/${home.homeId}?walk=1&at=${home.salonId}`);
+    await expect(page.getByTestId('walk-overlay')).toBeVisible();
+    await expect(page.getByTestId('walk-status')).toContainText('Salon');
+    await page.getByTestId('walk-exit').click();
+    await expect(page.getByTestId('walk-overlay')).toHaveCount(0);
+    await expect(page).not.toHaveURL(/walk=/);
+    await expect(page).toHaveURL(new RegExp(`room=${home.salonId}`));
+    expect(errors).toEqual([]);
+  });
+
+  test('Gez is hidden on a single-level home', async ({ page, request }) => {
+    const customer = await premiumCustomer(request, 'e2e-home-walk-flat');
+    const home = await seedNestedPair(request, customer);
+    await signIn(page, customer);
+
+    await page.goto(`/homes/${home.homeId}`);
+    await expect(page.getByTestId('home-overview').locator('canvas')).toBeVisible();
+    await expect(page.getByTestId('overview-walk-enter')).toHaveCount(0);
+    // walk=1 on a home that cannot be walked changes nothing (no overlay)
+    await page.goto(`/homes/${home.homeId}?walk=1`);
+    await expect(page.getByTestId('home-overview').locator('canvas')).toBeVisible();
+    await expect(page.getByTestId('walk-overlay')).toHaveCount(0);
+  });
+});
