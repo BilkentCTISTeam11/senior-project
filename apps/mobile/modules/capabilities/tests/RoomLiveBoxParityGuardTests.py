@@ -1,4 +1,4 @@
-"""M9-6: the live outside-room rule mirrors normalizeCapture.ts / markDefaults.ts; the mirrored constants must not drift.
+"""M9-6: the live outside-room rule mirrors normalizeCapture.ts / packages/scene-schema/src/detectedSizes.ts (moved out of markDefaults.ts); the mirrored constants must not drift.
 
 `roomLiveJSOutsideXZ` (RoomLiveBoxMath.swift) rebuilds the pose JS tests for `DETECTED_OUTSIDE_MAX` after the floor-item wall snap, which needs the depth
 `detectedMarkSize` gives each key. This test parses the TypeScript tables and the Swift mirrors and compares them (host Swift tests cannot read TypeScript).
@@ -10,7 +10,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[5]
 SWIFT = (ROOT / 'apps/mobile/modules/capabilities/ios/RoomLiveBoxMath.swift').read_text(encoding='utf-8')
 DETECTOR_MATH = (ROOT / 'apps/mobile/modules/capabilities/ios/RoomDetectorMath.swift').read_text(encoding='utf-8')
-DEFAULTS = (ROOT / 'apps/mobile/src/capture/markDefaults.ts').read_text(encoding='utf-8')
+DEFAULTS = (ROOT / 'packages/scene-schema/src/detectedSizes.ts').read_text(encoding='utf-8')
 NORMALIZE = (ROOT / 'apps/mobile/src/capture/normalizeCapture.ts').read_text(encoding='utf-8')
 
 

@@ -2,7 +2,7 @@ import { normalizeCapture } from '../capture/normalizeCapture';
 import { ApiError } from '@keyif/api-client';
 import { CAPTURE_QUALITY_CAPABILITY, SEND_CAPTURE_QUALITY, forServerCaptureQuality, isCaptureQualityRejection, postWithCaptureQuality, withoutCaptureQuality } from '../capture/captureQuality';
 import { sampleScanV2 } from '../capture/sample';
-import { resetServerCapabilities } from '../api/serverCapabilities';
+import { CAPTURE_BLOCKS_CAPABILITY, fetchServerCapabilities, resetServerCapabilities } from '../api/serverCapabilities';
 import type { CaptureMark, CaptureResultV2 } from '../capture/types';
 
 const mockFetch = jest.fn();
@@ -108,6 +108,17 @@ describe('a 400 about captureQuality after the capability was remembered (review
     health([]);
     await postWithCaptureQuality(body(), async () => 'ok');
     expect(mockFetch).toHaveBeenCalledTimes(2);
+  });
+  it('the cache reset inside the wrapper does not break the home layout POST: capture-blocks@1 is read again from /health', async () => {
+    health([CAPTURE_QUALITY_CAPABILITY, CAPTURE_BLOCKS_CAPABILITY]);
+    expect(await fetchServerCapabilities()).toContain(CAPTURE_BLOCKS_CAPABILITY);
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    const post = jest.fn(async () => { throw refusal; });
+    post.mockImplementationOnce(async () => { throw refusal; }).mockResolvedValueOnce('saved' as never);
+    expect(await postWithCaptureQuality(body(), post)).toBe('saved');
+    // The next reader (the uploader's layout step) fetches again and still sees capture-blocks@1: the reset forgets, it never poisons.
+    expect(await fetchServerCapabilities()).toEqual(expect.arrayContaining([CAPTURE_BLOCKS_CAPABILITY, CAPTURE_QUALITY_CAPABILITY]));
+    expect(mockFetch.mock.calls.length).toBeGreaterThanOrEqual(2);
   });
   it('does not retry for another error, for a body that sent no field, or twice', async () => {
     health([CAPTURE_QUALITY_CAPABILITY]);

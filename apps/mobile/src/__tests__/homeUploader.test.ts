@@ -8,6 +8,7 @@ import { queryClient } from '../api/queryClient';
 import * as native from '../capture/homeCapture';
 import type { HomeCaptureLayoutFile, HomeCaptureRoomFile, HomeCaptureSessionEntry } from '../capture/homeCapture';
 import { fetchHome, postCaptureHomeRoom, putCaptureLayout } from '../capture/homeCapture.api';
+import { CAPTURE_QUALITY_CAPABILITY, postWithCaptureQuality } from '../capture/captureQuality';
 import { rotateY } from '@keyif/scene-schema';
 import {
   buildLayoutBody,
@@ -57,7 +58,7 @@ jest.mock('../capture/homeCapture.api', () => ({
   putCaptureLayout: jest.fn(),
   fetchHome: jest.fn(),
 }));
-jest.mock('../api/client', () => ({ client: { GET: jest.fn(), DELETE: jest.fn() } }));
+jest.mock('../api/client', () => ({ client: { GET: jest.fn(), POST: jest.fn(), DELETE: jest.fn() } }));
 // P3-5b: the uploader asks the server for `capture-blocks@1` before it sends a session pose; an API without it gets the 5a body.
 jest.mock('../api/serverCapabilities', () => ({ ...jest.requireActual('../api/serverCapabilities'), fetchServerCapabilities: jest.fn() }));
 jest.mock('../api/queryClient', () => ({
@@ -1616,26 +1617,55 @@ describe('M9-2 J2: detector items of a home room (the room file\'s marks)', () =
     jest.mocked(queryClient.getQueryData).mockReturnValue(flaggedMe() as never);
     jest.mocked(postCaptureHomeRoom).mockImplementation(async (body) => { calls.push(`post:${body.captureKey}`); return stores(body); });
   });
-  afterEach(() => { warn.mockRestore(); jest.mocked(acceptDetectedSuggestions).mockClear(); jest.mocked(queryClient.getQueryData).mockReset(); jest.mocked(normalizeCapture).mockClear(); });
+  afterEach(() => { warn.mockRestore(); wire.length = 0; jest.mocked(acceptDetectedSuggestions).mockClear(); jest.mocked(queryClient.getQueryData).mockReset(); jest.mocked(normalizeCapture).mockClear(); });
 
-  it('posts the detected items as visible DETECTOR objects after the RoomPlan objects, with no new key and no detectionSummary', async () => {
-    seed([room(0, { marks: marksField([curtain, radiator(), plant()]) as never })]);
-    await scheduleHomeUpload(OWNER, SESSION);
-    const [body] = bodies();
-    const sources = body!.capturedObjects.map((object) => object.source);
+  // M9-7b S2: `captureQuality` is a new POST key BEHIND the capability flag `capture-quality@1`. `postCaptureHomeRoom` is mocked in this file, so the mock runs the
+  // real wrapper (`postWithCaptureQuality`) and records the body as it would go on the wire (`wire`); the real `homeCapture.api` is driven in the composition tests below.
+  const wire: Record<string, unknown>[] = [];
+  const throughWrapper = () => jest.mocked(postCaptureHomeRoom).mockImplementation((body) =>
+    postWithCaptureQuality(body, async (shaped) => { wire.push(shaped as never); calls.push(`post:${body.captureKey}`); return stores(shaped as never); }));
+  const detectorBodyChecks = (body: Awaited<ReturnType<typeof bodies>>[number] | Record<string, unknown>) => {
+    const objects = (body as { capturedObjects: { source?: string }[] }).capturedObjects;
+    const sources = objects.map((object) => object.source);
     expect(sources.slice(0, sources.indexOf('DETECTOR'))).not.toContain('DETECTOR');
     expect(sources.filter((source) => source === 'DETECTOR')).toHaveLength(2);
     expect(sources.filter((source) => source === 'MANUAL')).toHaveLength(1);
     expect(sources.lastIndexOf('DETECTOR')).toBe(sources.length - 1);
-    expect(detectorOf(body!)).toEqual([
+    expect(detectorOf(body as never)).toEqual([
       expect.objectContaining({ category: 'climate.radiator', visible: true, anchor: 'WALL' }),
       expect.objectContaining({ category: 'decor.plant', visible: true, anchor: 'FLOOR' }),
     ]);
-    expect(body!.capturedObjects.length).toBeLessThanOrEqual(150);
-    expect(JSON.stringify(body)).not.toMatch(/suggested|"origin"|"score"|clusterId|marks/);
+    expect(objects.length).toBeLessThanOrEqual(150);
     expect(body).not.toHaveProperty('detectionSummary');
+  };
+  /** Everything a POST body may carry besides `captureQuality` (which only the capability flag lets through). */
+  const withoutQuality = (body: unknown) => JSON.stringify(body, (key, value) => (key === 'captureQuality' ? undefined : value));
+  it('without capture-quality@1 the DETECTOR objects go as visible objects after the RoomPlan objects with no new key and no detectionSummary', async () => {
+    throughWrapper();
+    seed([room(0, { marks: marksField([curtain, radiator(), plant()]) as never })]);
+    await scheduleHomeUpload(OWNER, SESSION);
+    expect(wire).toHaveLength(1);
+    detectorBodyChecks(wire[0]!);
+    expect(JSON.stringify(wire[0])).not.toMatch(/suggested|"origin"|"score"|clusterId|marks|captureQuality/);
     expect(ledger().rooms[0]).toMatchObject({ state: 'saved', detections: { included: 2 } });
     expect(ledger().rooms[0]!.detections).not.toHaveProperty('reason');
+  });
+  it('with capture-quality@1 captureQuality is the only new key and only on DETECTOR objects (the normaliser hands it to the POST either way)', async () => {
+    jest.mocked(fetchServerCapabilities).mockResolvedValue([CAPTURE_QUALITY_CAPABILITY]);
+    throughWrapper();
+    seed([room(0, { marks: marksField([curtain, radiator(), plant()]) as never })]);
+    await scheduleHomeUpload(OWNER, SESSION);
+    // What the uploader hands to the API layer already carries it on the detected objects (and nowhere else).
+    const [handed] = bodies();
+    detectorBodyChecks(handed!);
+    for (const object of handed!.capturedObjects as { source?: string }[]) expect('captureQuality' in object).toBe(object.source === 'DETECTOR');
+    expect(withoutQuality(handed)).not.toMatch(/suggested|"origin"|"score"|clusterId|marks/);
+    // And it reaches the wire with the flag.
+    expect(wire).toHaveLength(1);
+    detectorBodyChecks(wire[0]!);
+    for (const object of (wire[0] as { capturedObjects: { source?: string }[] }).capturedObjects) expect('captureQuality' in object).toBe(object.source === 'DETECTOR');
+    expect(wire[0]).toEqual(handed);
+    expect(ledger().rooms[0]).toMatchObject({ state: 'saved', detections: { included: 2 } });
   });
   it('never changes the room file\'s own scan: the marks are merged into a copy (H3)', async () => {
     const file = room(0, { marks: marksField([radiator()]) as never });
@@ -1716,6 +1746,83 @@ describe('M9-2 J2: detector items of a home room (the room file\'s marks)', () =
     await scheduleHomeUpload(OWNER, SESSION);
     expect(detectorOf(bodies()[0]!)).toHaveLength(2);
     expect(ledger().rooms[0]!.detections).toEqual({ included: 0 });
+  });
+
+  // M9-7b S2 composition: the REAL `homeCapture.api` (its `postCaptureHomeRoom` wraps the POST in `postWithCaptureQuality`) over a mocked HTTP client, driven by the uploader's `postRoom`.
+  describe('captureQuality through the real homeCapture.api (mocked HTTP client)', () => {
+    const wireBodies = () => (jest.mocked(client.POST).mock.calls as unknown as [string, { body: { capturedObjects: Record<string, unknown>[] } }][]).map(([, init]) => init.body);
+    const answer = (body: { capturedObjects: unknown[] }) => {
+      const result = created() as unknown as { room: { document: Record<string, unknown> } };
+      result.room.document.capturedObjects = body.capturedObjects;
+      return { data: result, response: { ok: true, status: 201 } };
+    };
+    const rejection = (details: string[]) => ({ error: { code: 'VALIDATION_FAILED', message: 'Bad Request', statusCode: 400, details }, response: { ok: false, status: 400 } });
+    const hasQuality = (body: { capturedObjects: Record<string, unknown>[] }) => body.capturedObjects.map((object) => 'captureQuality' in object);
+    beforeEach(() => {
+      const actual = jest.requireActual<{ postCaptureHomeRoom: typeof postCaptureHomeRoom }>('../capture/homeCapture.api');
+      jest.mocked(postCaptureHomeRoom).mockImplementation(actual.postCaptureHomeRoom);
+      jest.mocked(client.POST).mockReset();
+      jest.mocked(client.POST).mockImplementation((async (_path: string, init: { body: { capturedObjects: unknown[] } }) => answer(init.body)) as never);
+      jest.mocked(fetchServerCapabilities).mockResolvedValue([CAPTURE_QUALITY_CAPABILITY]);
+    });
+    afterEach(() => { jest.mocked(client.POST).mockReset(); });
+
+    it('a 400 that names captureQuality is retried once inside the wrapper without the field: the DETECTOR objects stay and the ledger has no reason', async () => {
+      jest.mocked(client.POST).mockImplementationOnce((async () => rejection(['capturedObjects.3.property captureQuality should not exist'])) as never);
+      seed([room(0, { marks: marksField([curtain, radiator(), plant()]) as never })]);
+      await scheduleHomeUpload(OWNER, SESSION);
+      const [first, second] = wireBodies();
+      expect(wireBodies()).toHaveLength(2);
+      expect(hasQuality(first!)).toContain(true);
+      expect(detectorOf(first as never)).toHaveLength(2);
+      expect(detectorOf(second as never)).toHaveLength(2);
+      expect(hasQuality(second!).some(Boolean)).toBe(false);
+      expect(second!.capturedObjects.map((object) => object.category)).toEqual(first!.capturedObjects.map((object) => object.category));
+      expect(ledger().rooms[0]).toMatchObject({ state: 'saved', detections: { included: 2 } });
+      expect(ledger().rooms[0]!.detections).not.toHaveProperty('reason');
+    });
+    it('a VALIDATION_FAILED 400 that is not about captureQuality takes the API_400 path: the final body has no DETECTOR objects and no captureQuality', async () => {
+      jest.mocked(client.POST).mockImplementationOnce((async () => rejection(['capturedObjects.7.size invalid'])) as never);
+      seed([room(0, { marks: marksField([curtain, radiator(), plant()]) as never })]);
+      await scheduleHomeUpload(OWNER, SESSION);
+      const [first, final] = wireBodies();
+      expect(wireBodies()).toHaveLength(2); // the wrapper did not retry (not its error); postRoom did, once
+      expect(hasQuality(first!)).toContain(true);
+      expect(detectorOf(final as never)).toHaveLength(0);
+      expect(hasQuality(final!).some(Boolean)).toBe(false);
+      expect(final!.capturedObjects.some((object) => object.source === 'MANUAL')).toBe(true);
+      expect(ledger().rooms[0]).toMatchObject({ state: 'saved', detections: { included: 0, reason: 'API_400' } });
+    });
+    it('without capture-quality@1 captureQuality is never on a home body', async () => {
+      jest.mocked(fetchServerCapabilities).mockResolvedValue([]);
+      seed([room(0, { marks: marksField([curtain, radiator(), plant()]) as never }), room(1, { marks: marksField([radiator()]) as never })]);
+      await scheduleHomeUpload(OWNER, SESSION);
+      const sent = wireBodies();
+      expect(sent).toHaveLength(2);
+      for (const body of sent) expect(hasQuality(body).some(Boolean)).toBe(false);
+      expect(detectorOf(sent[0] as never)).toHaveLength(2);
+      expect(JSON.stringify(sent)).not.toContain('captureQuality');
+    });
+    it('with the capability a box the user corrected carries no captureQuality while an untouched one still does', async () => {
+      const actual = jest.requireActual<{ normalizeCapture: typeof normalizeCapture }>('../capture/normalizeCapture');
+      jest.mocked(normalizeCapture).mockImplementation((raw) => {
+        const out = actual.normalizeCapture(raw);
+        const radiatorObject = out.input.capturedObjects.find((object) => object.source === 'DETECTOR' && object.category === 'climate.radiator');
+        if (radiatorObject) radiatorObject.userCorrected = true;
+        return out;
+      });
+      try {
+        seed([room(0, { marks: marksField([radiator(), plant()]) as never })]);
+        await scheduleHomeUpload(OWNER, SESSION);
+      } finally {
+        jest.mocked(normalizeCapture).mockImplementation(actual.normalizeCapture);
+      }
+      const [body] = wireBodies();
+      const detectors = detectorOf(body as never) as unknown as Record<string, unknown>[];
+      expect(detectors.find((object) => object.category === 'climate.radiator')).toMatchObject({ userCorrected: true });
+      expect(detectors.find((object) => object.category === 'climate.radiator')).not.toHaveProperty('captureQuality');
+      expect(detectors.find((object) => object.category === 'decor.plant')).toHaveProperty('captureQuality');
+    });
   });
 
   describe('the POST fallback (H3)', () => {
