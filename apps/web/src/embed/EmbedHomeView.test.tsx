@@ -11,13 +11,18 @@ import { spaceFocus, stairFocus } from '@keyif/scene-engine';
 import { resetEmbedForTests } from './host';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-const state = vi.hoisted(() => ({ home: undefined as unknown, error: undefined as unknown, pending: false, levelIds: [] as string[], reject: false, props: [] as Array<Record<string, unknown>>, overviewProps: [] as Array<Record<string, unknown>>, refetch: undefined as unknown as ReturnType<typeof vi.fn> }));
+const state = vi.hoisted(() => ({ home: undefined as unknown, error: undefined as unknown, pending: false, levelIds: [] as string[], reject: false, props: [] as Array<Record<string, unknown>>, overviewProps: [] as Array<Record<string, unknown>>, refetch: undefined as unknown as ReturnType<typeof vi.fn>, contents: undefined as unknown, contentsAsks: [] as Array<{ homeId: string | undefined; levelId: string | null | undefined; enabled: boolean | undefined }> }));
 vi.mock('react-i18next', async (importOriginal) => ({
   ...(await importOriginal<typeof ReactI18next>()),
   useTranslation: () => ({ t: (key: string) => key, i18n: {} }),
 }));
 vi.mock('../rooms/homes.api', () => ({
   useHome: () => ({ data: state.home, error: state.error, isPending: state.pending, refetch: state.refetch }),
+  // P3-3e-3 S3: the furniture-boxes query is recorded, not run (this page has no QueryClient here); the data is `state.contents`.
+  useHomeContents: (homeId: string | undefined, levelId: string | null | undefined, enabled?: boolean) => {
+    state.contentsAsks.push({ homeId, levelId, enabled });
+    return { data: enabled && levelId ? state.contents : undefined };
+  },
 }));
 vi.mock('../rooms/HomeDollhouse', () => ({
   default: (p: { levelId: string; selectedSpaceId: string | null; onSelect: (id: string) => void; home: unknown }) => {
@@ -62,7 +67,7 @@ async function render(entry = '/embed/home/h1?v=2') {
 }
 
 const token = () => `h.${btoa(JSON.stringify({ sub: 'u1', email: 'u@test.local', role: 'USER', exp: Date.now() / 1000 + 600 }))}.s`;
-beforeEach(() => { resetEmbedForTests(); useAuthStore.getState().setTokens({ accessToken: token() }); window.ReactNativeWebView = { postMessage: () => {} }; state.home = home; state.error = undefined; state.pending = false; state.levelIds = []; state.reject = false; state.props = []; state.overviewProps = []; state.refetch = vi.fn(); });
+beforeEach(() => { resetEmbedForTests(); useAuthStore.getState().setTokens({ accessToken: token() }); window.ReactNativeWebView = { postMessage: () => {} }; state.home = home; state.error = undefined; state.pending = false; state.levelIds = []; state.reject = false; state.props = []; state.overviewProps = []; state.refetch = vi.fn(); state.contents = undefined; state.contentsAsks = []; });
 afterEach(() => { act(() => root?.unmount()); delete window.ReactNativeWebView; resetEmbedForTests(); document.body.innerHTML = ''; });
 
 it('renders the dollhouse, posts ready once and homeRoom/selected on a room tap, keeping it selected', async () => {
@@ -77,7 +82,7 @@ it('renders the dollhouse, posts ready once and homeRoom/selected on a room tap,
   // P3-6p: the phone's room view opens the selected room (opt-in prop of the shared web component).
   expect(state.props.at(-1)!.openSelected).toBe(true);
   expect(state.props.at(-1)!.outerWalls).toBe('tall'); // like the web home page
-  // A second tap on the open room closes it (no new host message).
+  // A second tap on the open room closes it (and tells the host: homeRoom/cleared, see the tests below).
   await act(async () => house().click());
   expect(house().dataset.selected).toBe('');
 });
@@ -89,6 +94,81 @@ it('a level change clears the room selection', async () => {
   expect(house().dataset.selected).toBe('s1');
   await act(async () => { [...container.querySelectorAll<HTMLElement>('[role="tab"]')][1]!.click(); });
   expect(house().dataset.selected).toBe('');
+});
+
+const cleared = { type: 'homeRoom/cleared' };
+const deselect = { type: 'homeRoom/deselect' };
+const receive = (raw: unknown) => act(async () => { window.__keyifHostReceive?.(raw); });
+
+it('homeRoom/deselect from the host clears the room selection (walls close) and reports homeRoom/cleared exactly once', async () => {
+  const postMessage = vi.fn(); window.ReactNativeWebView = { postMessage };
+  const { container } = await render();
+  const house = () => container.querySelector<HTMLElement>('[data-testid="dollhouse"]')!;
+  await act(async () => house().click());
+  expect(house().dataset.selected).toBe('s1');
+  expect(messages(postMessage).filter((m) => m.type === 'homeRoom/cleared')).toEqual([]);
+  await receive(deselect);
+  expect(house().dataset.selected).toBe('');
+  expect(state.props.at(-1)!.selectedSpaceId).toBeNull();
+  expect(messages(postMessage).filter((m) => m.type === 'homeRoom/cleared')).toEqual([cleared]);
+  // A second deselect (the selection is already gone) answers nothing: no echo loop with a host that reacts to the report.
+  await receive(deselect);
+  expect(messages(postMessage).filter((m) => m.type === 'homeRoom/cleared')).toEqual([cleared]);
+  expect(messages(postMessage).filter((m) => m.type === 'homeRoom/selected')).toEqual([{ type: 'homeRoom/selected', spaceId: 's1' }]);
+});
+
+it('homeRoom/deselect with nothing selected does nothing', async () => {
+  const postMessage = vi.fn(); window.ReactNativeWebView = { postMessage };
+  const { container } = await render();
+  await receive(deselect);
+  await receive(JSON.stringify(deselect));
+  expect(container.querySelector<HTMLElement>('[data-testid="dollhouse"]')!.dataset.selected).toBe('');
+  expect(messages(postMessage)).toEqual([{ type: 'ready' }]);
+});
+
+it('a malformed homeRoom/deselect, and one that does not come through the host bridge, leaves the selection alone', async () => {
+  const postMessage = vi.fn(); window.ReactNativeWebView = { postMessage };
+  const { container } = await render();
+  const house = () => container.querySelector<HTMLElement>('[data-testid="dollhouse"]')!;
+  await act(async () => house().click());
+  for (const bad of ['homeRoom/deselect', '{"type":"homeRoom/deselect"', { type: 'homeRoom/deselected' }, { type: 'HomeRoom/deselect' }, { type: 'homeRoom/deselect', pad: 'x'.repeat(33 * 1024) }, { type: 'homeRoom/cleared' }, null, 7]) await receive(bad);
+  // In the native WebView the page never listens to window messages: a post from any origin (even a parent frame) is ignored.
+  await act(async () => { window.dispatchEvent(new MessageEvent('message', { data: deselect, origin: 'https://evil.example', source: window.parent })); });
+  expect(house().dataset.selected).toBe('s1');
+  expect(messages(postMessage).filter((m) => m.type === 'homeRoom/cleared')).toEqual([]);
+});
+
+it('every clearing of the open room reports homeRoom/cleared once: a second tap and a level change, and the host reacts to none of them with a deselect', async () => {
+  const postMessage = vi.fn(); window.ReactNativeWebView = { postMessage };
+  const { container } = await render();
+  const house = () => container.querySelector<HTMLElement>('[data-testid="dollhouse"]')!;
+  const clearedCount = () => messages(postMessage).filter((m) => m.type === 'homeRoom/cleared').length;
+  await act(async () => house().click());
+  await act(async () => house().click());
+  expect(house().dataset.selected).toBe('');
+  expect(clearedCount()).toBe(1);
+  await act(async () => house().click());
+  await act(async () => { [...container.querySelectorAll<HTMLElement>('[role="tab"]')][1]!.click(); });
+  expect(house().dataset.selected).toBe('');
+  expect(clearedCount()).toBe(2);
+  // Changing the level with nothing open reports nothing.
+  await act(async () => { [...container.querySelectorAll<HTMLElement>('[role="tab"]')][0]!.click(); });
+  expect(clearedCount()).toBe(2);
+});
+
+it('homeRoom/deselect does nothing in the editor, and leaves the overview stage alone', async () => {
+  const postMessage = vi.fn(); window.ReactNativeWebView = { postMessage };
+  const editorView = await render('/embed/home/h1?editor=1');
+  await receive(deselect);
+  expect(messages(postMessage).some((m) => m.type === 'homeRoom/cleared')).toBe(false);
+  await act(async () => { root.unmount(); });
+  editorView.container.remove();
+  state.home = stairHome;
+  const { container } = await render();
+  await click(container, 'tap-room-sa');
+  await receive(deselect);
+  expect(stageOf(container)).toBe('room:l1:sa');
+  expect(messages(postMessage).some((m) => m.type === 'homeRoom/cleared')).toBe(false);
 });
 
 it('shows level tabs sorted by sortOrder and switches the level passed to the dollhouse', async () => {
@@ -575,4 +655,51 @@ it('overview: two Backs in the same tick climb two stages', async () => {
   act(() => { window.__keyifHostReceive?.({ type: 'host/back' }); window.__keyifHostReceive?.({ type: 'host/back' }); });
   expect(stageOf(container)).toBe('out::');
   expect(messages(postMessage).filter((m) => m.type === 'nav').every((m) => m.path === '/embed/home/h1?v=2')).toBe(true);
+});
+
+// ---- P3-3e-3 S3: furniture boxes pass through ----
+const boxesAnswer = { levelId: 'l1', truncated: 0, rooms: [{ spaceId: 'sa', objects: [] }] };
+const asked = () => state.contentsAsks.filter((a) => a.enabled && a.levelId).map((a) => a.levelId);
+
+it('boxes: the overview asks nothing outside, the chosen level in the level and room stages, and hands the answer to the overview untouched', async () => {
+  state.home = stairHome;
+  state.contents = boxesAnswer;
+  const { container } = await render('/embed/home/h1?v=2');
+  expect(stageOf(container)).toBe('out::');
+  expect(asked()).toEqual([]);
+  expect(state.overviewProps.at(-1)!.contents).toBeUndefined();
+  await click(container, 'tap-room-sa'); // stage room, level l1
+  expect(asked().every((id) => id === 'l1')).toBe(true);
+  expect(asked().length).toBeGreaterThan(0);
+  expect(state.overviewProps.at(-1)!.contents).toBe(boxesAnswer); // the very object: no copy, no rebuild downstream
+  state.contentsAsks = [];
+  await click(container, 'tap-level-l2');
+  expect(asked().every((id) => id === 'l2')).toBe(true);
+  expect(asked().length).toBeGreaterThan(0);
+  expect(state.contentsAsks.every((a) => a.homeId === 'h1')).toBe(true);
+});
+
+it('boxes: the stair editor (editor=1) and the classic 3D (no drawable room) ask for and pass none', async () => {
+  state.home = stairHome;
+  state.contents = boxesAnswer;
+  await render('/embed/home/h1?editor=1');
+  expect(asked()).toEqual([]);
+  expect(state.props.length).toBeGreaterThan(0);
+  expect(state.props.every((p) => !('contents' in p))).toBe(true);
+  await act(async () => { root.unmount(); });
+  state.props = [];
+  state.home = home; // no drawable room: the classic 3D, whose rooms are the overview's rooms
+  await render();
+  expect(state.props.length).toBeGreaterThan(0);
+  expect(state.props.every((p) => !('contents' in p))).toBe(true);
+  expect(asked()).toEqual([]);
+});
+
+it('P3-9: the phone overview asks for the low-detail exterior skin and hands it the home as fetched (its saved exterior travels in it)', async () => {
+  state.home = stairHome;
+  await render('/embed/home/h1');
+  const props = state.overviewProps.at(-1)!;
+  expect(props.lowDetail).toBe(true);
+  expect(props.home).toBe(state.home);
+  expect('exterior' in props).toBe(false); // no draft in the embed: the overview reads the home's own settings
 });

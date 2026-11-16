@@ -218,3 +218,9 @@ Owner answers for A: Q2 below (acceptable with a hysteresis band and a 250 ms ea
 2. A is acceptable with a hysteresis band and a 250 ms ease.
 3. The phone room view opens the selected room too (done, rev 1.1: `outerWalls="tall"` and selection clearing).
 4. When a tall inner wall fades, keep the low band (as built).
+
+## Addendum 2026-11-15: the host can clear the selection
+Two bridge messages, no fields: host to web `homeRoom/deselect` (sent when the user dismisses the room's action sheet on the phone) and
+web to host `homeRoom/cleared` (sent whenever the web clears a selected room: second tap, level change, or the host's deselect). Earlier
+text in this spec that says the host sends nothing on panel close is superseded. Classic dollhouse only: in the overview a selected room
+is stage state and `homeRoom/deselect` is a no-op there.

@@ -73,6 +73,13 @@ export interface PlacementLayoutView {
   readout: string | null;
   /** See `IDLE_TRANSFORM`; written from the JS side per move, read by the UI thread. */
   transform: SharedValue<number[]>;
+  /**
+   * P3-5b: block mode. The rooms that move together (a pending scan's rooms): drawn in the moving group, any of them grabs a drag, and `selectedId`
+   * plays no part in either. Absent in the single-room mode, which behaves exactly as before.
+   */
+  groupIds?: ReadonlySet<string>;
+  /** P3-5b: with `groupIds`, the rooms being dragged (all of the group while it moves); `draggingId` is then only the flag. */
+  draggingIds?: ReadonlySet<string> | null;
   /** `bodyId` set = a shared wall was tapped (its room stays selected); both null = nothing hit. */
   onSelect: (spaceId: string | null, bodyId: string | null) => void;
   /** One-finger drag of the selected room: home point and the screen scale (points per metre, zoom included) for the snap radius. */
@@ -199,6 +206,7 @@ export function placementAlignInput(home: Pick<HomeDetail, 'levels' | 'spaces' |
         structureOpenings: s.room.structureOpenings as unknown as AlignRoom['structureOpenings'],
         structures: s.room.structures as unknown as AlignRoom['structures'],
         raisedAreas: s.room.raisedAreas as unknown as AlignRoom['raisedAreas'],
+        zones: s.room.zones as unknown as AlignRoom['zones'],
       },
     })),
   };

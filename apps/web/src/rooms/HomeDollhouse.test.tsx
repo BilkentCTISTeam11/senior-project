@@ -1,12 +1,15 @@
 // @vitest-environment jsdom
 import { act, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { PerspectiveCamera, BufferGeometry, TOUCH, Vector3 } from 'three';
+import { PerspectiveCamera, BufferGeometry, Raycaster, TOUCH, Vector3 } from 'three';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as engine from '@keyif/scene-engine';
 import * as cutWalls from './cutWalls';
 import HomeDollhouse, { railFadeId, type HomeDollhouseProps } from './HomeDollhouse';
 import { HIGHLIGHT_HEX, isometricPosition } from './dollhouseView';
+import type * as BoxMeshes from './homeBoxMeshes';
+import type { BoxSet } from './homeBoxMeshes';
+import { contentsL1, contentsL2 } from './homeBoxesTestKit';
 import { mergeWallLifts, wallsCoplanar } from './tallWalls';
 import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
@@ -18,7 +21,7 @@ import evimFixture from '../../../../packages/scene-engine/src/__fixtures__/evim
 const gl = vi.hoisted(() => ({ fail: false, invalidate: vi.fn(), camera: undefined as unknown as PerspectiveCamera, cameraProp: undefined as unknown, renderer: undefined as unknown }));
 const ctl = vi.hoisted(() => ({ props: {} as Record<string, unknown>, api: undefined as undefined | { enabled?: boolean; target: { x: number; y: number; z: number; set: (x: number, y: number, z: number) => void }; update: () => void } }));
 vi.mock('react-i18next', () => ({
-  useTranslation: () => ({ t: (key: string, o?: { count?: number }) => (o?.count === undefined ? key : `${key}:${o.count}`) }),
+  useTranslation: () => ({ t: (key: string, o?: { count?: number; names?: string }) => (o?.names !== undefined ? `${key}:${o.names}` : o?.count === undefined ? key : `${key}:${o.count}`) }),
 }));
 // Canvas renders its children as plain DOM elements (`mesh`, `group`, ...), which is enough to find floors and click them.
 vi.mock('@react-three/fiber', () => ({
@@ -31,7 +34,13 @@ vi.mock('@react-three/fiber', () => ({
 }));
 vi.mock('@keyif/scene-engine', async (importOriginal) => {
   const actual = await importOriginal<typeof engine>();
-  return { ...actual, homeDollhouseRooms: vi.fn(actual.homeDollhouseRooms), homeDollhouseStairs: vi.fn(actual.homeDollhouseStairs), wallOccluders: vi.fn(actual.wallOccluders), wallsFacingOut: vi.fn(actual.wallsFacingOut) };
+  return { ...actual, homeDollhouseRooms: vi.fn(actual.homeDollhouseRooms), homeDollhouseStairs: vi.fn(actual.homeDollhouseStairs), spaceVoids: vi.fn(actual.spaceVoids), wallOccluders: vi.fn(actual.wallOccluders), wallsFacingOut: vi.fn(actual.wallsFacingOut) };
+});
+// P3-3e-3 S3: the furniture boxes are real three objects mounted with `<primitive>` (a DOM element here); the harness keeps every set built.
+const boxSets = vi.hoisted(() => ({ built: [] as unknown[] }));
+vi.mock('./homeBoxMeshes', async (importOriginal) => {
+  const actual = await importOriginal<typeof BoxMeshes>();
+  return { ...actual, buildBoxSet: (...a: Parameters<typeof actual.buildBoxSet>) => { const set = actual.buildBoxSet(...a); boxSets.built.push(set); return set; } };
 });
 vi.mock('./cutWalls', async (importOriginal) => {
   const actual = await importOriginal<typeof cutWalls>();
@@ -72,7 +81,7 @@ async function render(h: HomeDetail, levelId: string, onSelect = vi.fn(), select
   await act(async () => { root!.render(<HomeDollhouse home={h} levelId={levelId} selectedSpaceId={selected} onSelect={onSelect} />); });
   return onSelect;
 }
-beforeEach(() => { gl.renderer = undefined; gl.fail = false; ctl.api = undefined; ctl.props = {}; gl.camera = new PerspectiveCamera(); vi.spyOn(console, 'error').mockImplementation(() => {}); });
+beforeEach(() => { boxSets.built.length = 0; gl.renderer = undefined; gl.fail = false; ctl.api = undefined; ctl.props = {}; gl.camera = new PerspectiveCamera(); vi.spyOn(console, 'error').mockImplementation(() => {}); });
 afterEach(() => { act(() => root?.unmount()); root = undefined; element.remove(); vi.restoreAllMocks(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 const floors = () => [...element.querySelectorAll('mesh[name^="floor-"]')].map((m) => m.getAttribute('name'));
@@ -187,6 +196,20 @@ it('renders the floor hole sides of a cut floor and disposes them on unmount', a
   act(() => root!.unmount());
   expect(dispose.mock.calls.length).toBeGreaterThanOrEqual(before + sides.length);
   element.remove();
+});
+
+it('an engine throw in the gallery voids draws the floors and warns, instead of blanking the 3D tab', async () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const spy = vi.mocked(engine.spaceVoids);
+  const real = spy.getMockImplementation()!; // vi.fn keeps an overridden implementation across tests: put it back
+  spy.mockImplementation(() => { throw new Error('void engine failed'); });
+  try {
+    await render(withStair(), 'l2');
+    expect(roomFloors().length).toBeGreaterThan(0);
+    expect(warn).toHaveBeenCalled();
+  } finally {
+    spy.mockImplementation(real);
+  }
 });
 
 it('leaves the stair out when its lower level is above the shown one', async () => {
@@ -1531,5 +1554,189 @@ describe('P3-6o: walls between the camera and the focus fade (classic 3B)', () =
       expect(fakes.get(lift)!.opacity).toBe(0);
       expect(frames).toHaveLength(0);
     });
+  });
+});
+
+// P3-6q S3: the gallery guard (the engine's `voidGuards`) stands on the cut edge inside the upper room, shown while its level is.
+describe('gallery void guard', () => {
+  const GALLERY_LEVELS = [{ id: 'l1', name: 'Ground', elevation: 0, sortOrder: 0 }, { id: 'l2', name: 'First', elevation: 2.8, sortOrder: 1 }];
+  const rectOf = (w: number, d: number) => [[0, 0], [w, 0], [w, d], [0, d]];
+  const roomAt = (id: string, levelId: string, w: number, d: number, x: number, ceilingHeight = 2.6) => space(id, levelId, { x, room: { ...space(id, levelId).room, floorPolygon: rectOf(w, d), ceilingHeight } });
+  // A 6 x 4 living room 5.6 m high; the upper room overlaps 40 % of it (x 0..2.4), and a room beside it.
+  const gallery = (connections: unknown[] = []) => ({
+    ...home([roomAt('s-r', 'l1', 6, 4, 0, 5.6), roomAt('s-u', 'l2', 5, 4, -2.6), roomAt('s-b', 'l2', 4, 4, -6.6)]),
+    levels: GALLERY_LEVELS, connections,
+  }) as unknown as HomeDetail;
+  const guards = () => [...element.querySelectorAll('mesh[name^="void-guard-"]')].map((m) => m.getAttribute('name'));
+
+  it('draws one guard mesh on the upper level, only while that level is shown', async () => {
+    await modeRender(gallery(), 'l1');
+    expect(guards()).toEqual([]);
+    await act(async () => { root!.render(<HomeDollhouse home={gallery()} levelId="l2" selectedSpaceId={null} onSelect={vi.fn()} />); });
+    expect(guards()).toEqual(['void-guard-SPACE:s-r:l2-s-u']);
+    await act(async () => { root!.render(<HomeDollhouse home={gallery()} levelId="l1" selectedSpaceId={null} onSelect={vi.fn()} />); });
+    expect(guards()).toEqual([]);
+  });
+
+  it('levelMode only: the guard of the shown upper level, none while the lower level alone is shown', async () => {
+    await modeRender(gallery(), 'l1', { levelMode: 'only' });
+    expect(guards()).toEqual([]);
+    await act(async () => { root!.render(<HomeDollhouse home={gallery()} levelId="l2" selectedSpaceId={null} onSelect={vi.fn()} levelMode="only" />); });
+    expect(guards()).toEqual(['void-guard-SPACE:s-r:l2-s-u']);
+  });
+
+  it('takes no pointer handlers: a click on it selects nothing', async () => {
+    const onSelect = vi.fn();
+    await modeRender(gallery(), 'l2', { onSelect });
+    const mesh = element.querySelector('mesh[name^="void-guard-"]')!;
+    await act(async () => { mesh.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it('Evim and a home without a gallery void draw none', async () => {
+    await modeRender(evimFixture as unknown as HomeDetail, 'l2');
+    expect(guards()).toEqual([]);
+    await act(async () => { root!.render(<HomeDollhouse home={home()} levelId="l2" selectedSpaceId={null} onSelect={vi.fn()} />); });
+    expect(guards()).toEqual([]);
+  });
+
+  it('a stair draft that makes the tall room the lower end of a stair removes the guard, on the draft revision only', async () => {
+    const draft = gallery([{ id: 'c9', kind: 'STAIR', spaceAId: 's-r', spaceBId: 's-u', openingAId: null, openingBId: null, stale: false, params }]);
+    await modeRender(gallery(), 'l2', { draft: { rev: 0 } });
+    expect(guards()).toHaveLength(1);
+    // Same rev: nothing is recomputed, the guard stays.
+    await act(async () => { root!.render(<HomeDollhouse home={draft} levelId="l2" selectedSpaceId={null} onSelect={vi.fn()} draft={{ rev: 0 }} />); });
+    expect(guards()).toHaveLength(1);
+    await act(async () => { root!.render(<HomeDollhouse home={draft} levelId="l2" selectedSpaceId={null} onSelect={vi.fn()} draft={{ rev: 1 }} />); });
+    expect(guards()).toEqual([]);
+  });
+
+  it('computes the space voids once per version and hands them to the engine', async () => {
+    vi.mocked(engine.homeDollhouseStairs).mockClear();
+    await modeRender(gallery(), 'l2');
+    const call = vi.mocked(engine.homeDollhouseStairs).mock.calls.at(-1)!;
+    expect((call[2] as { voids?: unknown[] }).voids).toHaveLength(1);
+  });
+});
+
+// -- P3-3e-3 S3: furniture boxes ------------------------------------------------------------------------------------------------------
+
+describe('furniture boxes (contents prop)', () => {
+  const sets = () => boxSets.built as BoxSet[];
+  const boxEl = (spaceId: string) => element.querySelector(`primitive[name="home-boxes-${spaceId}"]`);
+  const reactProps = (el: Element) => (el as unknown as Record<string, Record<string, unknown>>)[Object.keys(el).find((k) => k.startsWith('__reactProps'))!]!;
+  const allBoxEls = () => [...element.querySelectorAll('primitive[name^="home-boxes-"]')].map((e) => e.getAttribute('name'));
+  async function mount(h: HomeDetail, props: Partial<HomeDollhouseProps> & { levelId: string }, onSelect = vi.fn()) {
+    element = document.createElement('div');
+    document.body.appendChild(element);
+    root = createRoot(element);
+    const ui = (p: Partial<HomeDollhouseProps>) => <HomeDollhouse home={h} selectedSpaceId={null} onSelect={onSelect} {...props} {...p} />;
+    await act(async () => { root!.render(ui({})); });
+    return { onSelect, again: (p: Partial<HomeDollhouseProps>) => act(async () => { root!.render(ui(p)); }) };
+  }
+
+  it('mounts one instanced mesh per shown room of the chosen level beside the room mesh, outside every wall group, count = the engine\'s', async () => {
+    const h = home();
+    await mount(h, { levelId: 'l1', contents: contentsL1() });
+    const expected = engine.homeBoxes(engine.homeDollhouseRooms(h), contentsL1()).rooms;
+    expect(allBoxEls()).toEqual(['home-boxes-s-a', 'home-boxes-s-b']);
+    expect(sets()).toHaveLength(1);
+    for (const r of expected) expect(sets()[0]!.rooms.get(r.spaceId)!.mesh.count).toBe(r.count);
+    expect(boxEl('s-a')!.closest('group[name^="wall-"]')).toBeNull(); // never faded, never clipped with a wall
+    expect(boxEl('s-a')!.parentElement!.querySelector('mesh[name="floor-s-a"]')).not.toBeNull(); // a sibling of the room's own group
+  });
+
+  it('only the chosen level has boxes: with the level above chosen, the lower levels drawn under it get none', async () => {
+    const h = home();
+    await mount(h, { levelId: 'l2', contents: contentsL2() });
+    expect(roomFloors()).toEqual(['floor-s-a', 'floor-s-b', 'floor-s-c']);
+    expect(allBoxEls()).toEqual(['home-boxes-s-c']);
+  });
+
+  it.each([
+    ['no contents', undefined],
+    ['a 404 (null)', null],
+    ['contents of another level than the chosen one', contentsL2()],
+  ])('draws no boxes for %s, and no alert', async (_name, contents) => {
+    await mount(home(), { levelId: 'l1', ...(contents !== undefined ? { contents } : {}) });
+    expect(allBoxEls()).toEqual([]);
+    expect(sets()).toHaveLength(0);
+    expect(element.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it('a selection change, a re-render and a camera change rebuild nothing: the same set and buffers', async () => {
+    const h = home();
+    const contents = contentsL1();
+    const view = await mount(h, { levelId: 'l1', contents });
+    const set = sets()[0]!;
+    const mesh = set.rooms.get('s-a')!.mesh;
+    const [matrices, version] = [mesh.instanceMatrix.array, mesh.instanceMatrix.version];
+    await view.again({ selectedSpaceId: 's-b', openSelected: true });
+    await act(async () => { (ctl.props.onChange as () => void)(); });
+    await view.again({ selectedSpaceId: null });
+    expect(sets()).toHaveLength(1);
+    expect(sets()[0]).toBe(set);
+    expect(set.rooms.get('s-a')!.mesh).toBe(mesh);
+    expect(mesh.instanceMatrix.array).toBe(matrices);
+    expect(mesh.instanceMatrix.version).toBe(version);
+    expect(allBoxEls()).toEqual(['home-boxes-s-a', 'home-boxes-s-b']);
+  });
+
+  it('boxes take no pointer: a click on one selects nothing, a click on the floor still selects the room', async () => {
+    const view = await mount(home(), { levelId: 'l1', contents: contentsL1() });
+    expect(Object.keys(reactProps(boxEl('s-a')!)).filter((k) => /^on[A-Z]/.test(k))).toEqual([]); // no pointer handler of any kind
+    await act(async () => { boxEl('s-a')!.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    expect(view.onSelect).not.toHaveBeenCalled();
+    await act(async () => { element.querySelector('mesh[name="floor-s-a"]')!.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    expect(view.onSelect).toHaveBeenCalledExactlyOnceWith('s-a');
+    const { mesh } = sets()[0]!.rooms.get('s-a')!;
+    expect(new Raycaster(new Vector3(2, 10, 1), new Vector3(0, -1, 0)).intersectObject(mesh, true)).toEqual([]);
+  });
+
+  it('disposes meshes, materials and the shared box when the contents change and on unmount', async () => {
+    const h = home();
+    const view = await mount(h, { levelId: 'l1', contents: contentsL1() });
+    const spiesOf = (set: BoxSet) => [...[...set.rooms.values()].flatMap((r) => [vi.spyOn(r.mesh, 'dispose'), vi.spyOn(r.material, 'dispose')]), vi.spyOn(set.geometry, 'dispose')];
+    const first = spiesOf(sets()[0]!);
+    await view.again({ contents: contentsL1() });
+    expect(sets()).toHaveLength(2);
+    for (const spy of first) expect(spy).toHaveBeenCalledTimes(1);
+    const second = spiesOf(sets()[1]!);
+    act(() => root!.unmount());
+    root = undefined;
+    for (const spy of second) expect(spy).toHaveBeenCalledTimes(1);
+  });
+});
+
+// Review: a floor cut that failed (`Dollhouse.floorCutFailures`, the floor is drawn closed) is said under the 3D view, for the shown rooms only.
+describe('a failed floor cut', () => {
+  const failing = (failures: { spaceId: string; reason: string }[]) => {
+    const spy = vi.mocked(engine.homeDollhouseStairs);
+    const real = spy.getMockImplementation()!;
+    spy.mockImplementation((...a: Parameters<typeof engine.homeDollhouseStairs>) => ({ ...real(...a), floorCutFailures: failures }));
+    return () => spy.mockImplementation(real);
+  };
+  const note = () => element.querySelectorAll('[data-testid="dollhouse-floor-cut-note"]');
+
+  it('is said once, naming the shown room', async () => {
+    const restore = failing([{ spaceId: 's-c', reason: 'clipping failed' }]);
+    try {
+      await render(home(), 'l2');
+      expect(note()).toHaveLength(1);
+      expect(note()[0]!.textContent).toBe('homes.overview.floorCutFailed:s-c');
+    } finally { restore(); }
+  });
+
+  it('says nothing about a room on a level that is not shown', async () => {
+    const restore = failing([{ spaceId: 's-c', reason: 'clipping failed' }]);
+    try {
+      await render(home(), 'l1');
+      expect(note()).toHaveLength(0);
+    } finally { restore(); }
+  });
+
+  it('says nothing when every cut worked', async () => {
+    await render(home(), 'l2');
+    expect(note()).toHaveLength(0);
   });
 });

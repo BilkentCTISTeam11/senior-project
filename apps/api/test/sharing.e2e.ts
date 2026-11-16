@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { emptyScene, RoomDocumentSchema, SceneDocumentSchema } from '@keyif/scene-schema';
-import { type Prisma } from '../src/generated/prisma/client';
+import { Prisma } from '../src/generated/prisma/client';
 import { hashToken } from '../src/sharing/sharing.views';
 import { bearer, createTestApp, registerUser, type TestApp } from './helpers/app';
 
@@ -103,6 +103,33 @@ describe('design sharing', () => {
     if (t) {
       await t.prisma.user.deleteMany({ where: { id: { in: users } } });
       await t.close();
+    }
+  });
+
+  it('P3-4: zones of the room are not part of the public share view in v1', async () => {
+    const zone = { id: 'kitchen', name: 'Gizli Mutfak', roomType: 'KITCHEN', polygon: [[4, 0], [8, 0], [8, 8], [4, 8]], source: 'USER' };
+    const patched = await t.http().patch(`${path}/rooms/${roomId}`).set(bearer(a.accessToken)).send({ zones: [zone] }).expect(200);
+    expect(patched.body.document.zones).toEqual([zone]);
+    try {
+      const s = await share();
+      const res = await t.http().get(`${path}/public/shares/${s.token}`).expect(200);
+      expect(res.body.room.document).not.toHaveProperty('zones');
+      expect(JSON.stringify(res.body)).not.toContain('Gizli Mutfak');
+    } finally {
+      await t.http().patch(`${path}/rooms/${roomId}`).set(bearer(a.accessToken)).send({ zones: [] }).expect(200);
+    }
+  });
+
+  it('P3-9 S5 guard: the exterior of the room\'s home is not part of the public share view', async () => {
+    const space = await t.prisma.homeSpace.findUniqueOrThrow({ where: { roomId }, select: { homeId: true } });
+    await t.prisma.home.update({ where: { id: space.homeId }, data: { exterior: { v: 1, roof: { type: 'GABLE', scope: 'TOP' }, plot: { style: 'CITY', seed: 424242 } } } });
+    try {
+      const s = await share();
+      const res = await t.http().get(`${path}/public/shares/${s.token}`).expect(200);
+      const text = JSON.stringify(res.body);
+      for (const forbidden of ['exterior', '424242', 'GABLE']) expect(text).not.toContain(forbidden);
+    } finally {
+      await t.prisma.home.update({ where: { id: space.homeId }, data: { exterior: Prisma.DbNull } });
     }
   });
 

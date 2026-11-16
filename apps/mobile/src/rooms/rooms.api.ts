@@ -101,6 +101,9 @@ export function draftRoom(input: AiRoomDraftInput, signal?: AbortSignal) {
 export async function renameRoom(id: string, name: string) {
   await unwrap(client.PATCH('/api/v1/rooms/{id}', { params: { path: { id } }, body: { name } }));
   await refreshRooms();
+  // A rename now bumps the home's version on the server (it can change the home's shown name): a cached home detail would
+  // carry a stale base and answer 409 on its next write.
+  await queryClient.invalidateQueries({ queryKey: ['homes'] });
 }
 export async function deleteRoom(id: string) {
   const owner = useSession.getState().principal?.id;

@@ -1,8 +1,8 @@
 import { originOf, type WebViewNavigation } from '../embed/bridge';
 
 export type PanelPrefix = '/vendor' | '/admin';
-/** A WebView scope: a role panel, or one saved home's 3D view (`/embed/home/:id`). */
-export type PanelScope = PanelPrefix | `/embed/home/${string}`;
+/** A WebView scope: a role panel, one saved home's 3D view (`/embed/home/:id`) or one building's read-only 3D view (`/embed/building/:id`, P3-8a R3-8). */
+export type PanelScope = PanelPrefix | `/embed/home/${string}` | `/embed/building/${string}`;
 
 // Explicitly reject ASCII controls before passing URLs to the native platform parser.
 // eslint-disable-next-line no-control-regex

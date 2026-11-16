@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { type PlacedItem } from '@keyif/scene-schema';
 import { slotOccupantRole } from '@keyif/scene-engine';
 import { dimsOf, useEditorStore } from '../editor.store';
-import { ToolbarButton } from './ToolbarButton';
+import { ToolbarButton } from '../ToolbarButton';
 
 /** The short layer names, back to front, for a rail of `n` layers (2: Arka, Ön; 3: Arka, Orta, Ön). */
 export const layerShortKeys = (n: number): string[] =>

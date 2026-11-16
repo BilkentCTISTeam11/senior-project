@@ -1,5 +1,5 @@
 import type { Tool } from '@anthropic-ai/sdk/resources/messages';
-import { floorArea, openingProductRefs, roomOpenings, summarizeCost } from '@keyif/scene-engine';
+import { effectiveRoom, floorArea, openingProductRefs, roomOpenings, summarizeCost } from '@keyif/scene-engine';
 import { effectiveAnchor, RoomDocumentSchema, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { z } from 'zod';
@@ -228,7 +228,8 @@ export class ChatDesignTools {
     // DesignsService.get checks the design owner; repeat room ownership/deletion before exposing its document.
     const room = await this.prisma.room.findFirst({ where: { id: design.roomId, userId, deletedAt: null }, select: { id: true, name: true, document: true } });
     if (!room) throw new NotFoundException();
-    return { design, room: RoomDocumentSchema.parse(room.document) };
+    // LV-8 ADR-1 §3.4: the chat reasons about the room as designed (this design's layer merged), like propose does.
+    return { design, room: effectiveRoom(RoomDocumentSchema.parse(room.document), design.scene) };
   }
 
   async execute(name: string, input: unknown, userId?: string): Promise<ChatDesignToolResult> {
@@ -246,7 +247,7 @@ export class ChatDesignTools {
         let left = 20;
         const rows = [];
         for (const row of rooms.slice(0, 20)) {
-          const room = RoomDocumentSchema.parse(row.document);
+          const room = RoomDocumentSchema.parse(row.document); // raw-room: a room list row (bounds, ceiling), no design picked to merge
           const bound = roomBounds(room);
           const summaries = [];
           for (const ref of row.designs.slice(0, left)) {

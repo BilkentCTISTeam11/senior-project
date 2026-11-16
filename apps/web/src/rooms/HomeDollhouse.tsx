@@ -4,8 +4,9 @@ import { Minus, Plus, RotateCcw } from 'lucide-react';
 import { Component, createContext, Fragment, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ElementRef, type MutableRefObject, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { DoubleSide, Plane, Raycaster, TOUCH, Vector2, Vector3, type BufferGeometry, type Object3D } from 'three';
-import { bodyWallRects, cameraAzimuth, fadeStep, homeDollhouseRooms, homeDollhouseStairs, nestedPairs, roomWallRects, WALL_GHOST_ALPHA, wallOccluders, wallsFacingOut, type DollhouseBounds, type DollhouseRoomGeometry, type DollhouseStair, type MeshData, type SharedWallBody, type WallRect } from '@keyif/scene-engine';
+import { bodyWallRects, cameraAzimuth, fadeStep, homeDollhouseRooms, homeDollhouseStairs, nestedPairs, roomWallRects, spaceVoids, WALL_GHOST_ALPHA, wallOccluders, wallsFacingOut, type DollhouseBounds, type DollhouseRoomGeometry, type DollhouseStair, type HomeContents, type MeshData, type SharedWallBody, type WallRect } from '@keyif/scene-engine';
 import { Button } from '../components/ui/Button';
+import { RendererInfoProbe, rendererOverlayEnabled } from '../editor/three/RendererInfoProbe';
 import { toGeometry } from '../lib/meshGeometry';
 import { throttle } from '../lib/throttle';
 import { useMediaQuery } from '../lib/useMediaQuery';
@@ -13,8 +14,11 @@ import {
   clampTarget, easeInOut, FLY_MS, FOV, frameOf, HIGHLIGHT_HEX, highlightOf, isometricPosition, lerpFrame, pointerNdc, rayPlanePoint, stairMainShown, STAIR_DRAG_THRESHOLD, upperLevelShown, visibleRooms, visibleStairs,
   type CameraFrame, type DollhouseFrame, type HighlightSpaceIds, type LevelMode,
 } from './dollhouseView';
+import type { BoxSet } from './homeBoxMeshes';
+import { useBoxSet } from './useBoxSet';
 import type { HomeDetail } from './homes.api';
 import { bodyStance, buildBodies, buildBodyBand, buildWallCaps, disposeBodyBand, indexWallLifts, NO_WALL_LIFTS, type BodyStance, type BodyBandVisual, type BodyVisual, type WallCapVisual, type WallLiftIndex } from './cutWalls';
+import { floorCutRoomNames } from './floorCutNote';
 import { sharedWallsOf } from './overviewHome';
 import { lowWallHeight } from './overviewStage';
 import { roomTone, TONE_HEX } from './roomTone';
@@ -22,7 +26,8 @@ import { exteriorLifts, LIFT_ID, liftedWallRects, liftRangePlanes, mergeWallLift
 
 /**
  * P3-3c: the saved home as a dollhouse (no ceilings, camera cut-away per room). Lazy-loaded by `HomeDetailPage`, so
- * three.js stays out of the rooms chunk. Imports nothing from `editor/three/*`.
+ * three.js stays out of the rooms chunk. Imports nothing from `editor/three/*` except the dev-only `RendererInfoProbe` (a 20-line file that
+ * needs only R3F and `embed/rendererStats`; P3-3e-3 S3 mounts it under `?perf=1` on the dev server).
  */
 const WALL = '#dcdad5';
 const STRUCTURE = '#c9c6bf';
@@ -225,6 +230,12 @@ export function railFadeId(part: { spaceId?: string; wallIndex?: number; bodyId?
 
 /** A stair as the dollhouse draws it: the optional `meshUpper` (the stairwell guard, split by the engine) is drawn only when the upper level shows. */
 type DrawnStair = DollhouseStair & { meshUpper?: MeshData };
+/** P3-6q S3: a gallery guard (the engine's `voidGuards`) as the dollhouse draws it: one mesh, shown while its level is. */
+interface GuardGeo {
+  key: string;
+  levelId: string;
+  geo: BufferGeometry;
+}
 interface StairGeos {
   main: BufferGeometry | null;
   upper: BufferGeometry | null;
@@ -246,7 +257,7 @@ interface ZoomApi {
   reset: () => void;
 }
 
-function Scene({ rooms, bodies, bodyVisuals, stances, bands, lifts, cuts, caps, tall, lowWalls, railTwins, liftRanges, wholeLifts, fadeRects, fadeExempt, fadeBoxes, stairs, stairGeos, geos, frame, viewAngle, bounds, selectedSpaceId, highlightSpaceIds, onSelect, onAzimuth, dragStairId, onStairDrag, reduced, apiRef }: {
+function Scene({ rooms, bodies, bodyVisuals, stances, bands, lifts, cuts, caps, tall, lowWalls, railTwins, liftRanges, wholeLifts, fadeRects, fadeExempt, fadeBoxes, stairs, stairGeos, voidGuards, boxes, geos, frame, viewAngle, bounds, selectedSpaceId, highlightSpaceIds, onSelect, onAzimuth, dragStairId, onStairDrag, reduced, apiRef }: {
   rooms: DollhouseRoomGeometry[];
   /** P3-3f: the shared wall bodies to draw (one mesh each); shown while either of the two walls they replace is. */
   bodies: SharedWallBody[];
@@ -278,6 +289,10 @@ function Scene({ rooms, bodies, bodyVisuals, stances, bands, lifts, cuts, caps, 
   fadeBoxes: readonly FadeBox[];
   stairs: { stair: DrawnStair; showMain: boolean; showUpper: boolean }[];
   stairGeos: Map<string, StairGeos>;
+  /** P3-6q S3: the gallery guards of the shown levels: no fade, no pointer handlers (a guard is not a pick target). */
+  voidGuards: GuardGeo[];
+  /** P3-3e-3 S3: the furniture boxes of the chosen level (one instanced mesh per room): mounted beside the room mesh, never faded, clipped or picked. */
+  boxes: BoxSet | null;
   geos: Map<string, RoomGeos>;
   frame: DollhouseFrame;
   viewAngle: number;
@@ -611,6 +626,8 @@ function Scene({ rooms, bodies, bodyVisuals, stances, bands, lifts, cuts, caps, 
       <ambientLight intensity={0.9} />
       <directionalLight position={[6, 10, 4]} intensity={1.6} />
       <directionalLight position={[-5, 6, -6]} intensity={0.6} />
+      {/* Dev only (`?perf=1`): draw calls and triangles next to the PerfMeter fps (the editor's probe, CV3-02 section 10). */}
+      {rendererOverlayEnabled(window.location.search) && <RendererInfoProbe />}
       <OrbitControls
         ref={controls}
         makeDefault
@@ -633,9 +650,12 @@ function Scene({ rooms, bodies, bodyVisuals, stances, bands, lifts, cuts, caps, 
         const ranges = isTall ? undefined : liftRanges.get(room.spaceId);
         const whole = isTall ? undefined : wholeLifts.get(room.spaceId);
         const cap = caps.get(room.spaceId);
+        const boxMesh = boxes?.rooms.get(room.spaceId);
         return g ? (
           <group key={room.spaceId}>
             <RoomMesh room={room} geos={g} selected={room.spaceId === selectedSpaceId} highlight={highlightOf(room.spaceId, highlightSpaceIds)} onSelect={onSelect} registry={registry} {...(cut && !isTall ? { clip: [cut.plane] } : {})} {...(cut && isTall && low ? { wallCut: [cut.plane], lowWalls: low } : {})} {...(ranges ? { liftRanges: ranges } : {})} {...(whole ? { wholeLifts: whole } : {})} />
+            {/* P3-3e-3 S3: the furniture boxes, full height, outside every WallGroup (never faded or clipped), no pointer handler, raycast off. */}
+            {boxMesh && <primitive object={boxMesh.mesh} name={boxMesh.mesh.name} />}
             {cap && !isTall && (
               <group position={[room.transform.x, room.transform.y, room.transform.z]} rotation={[0, room.transform.rotationY, 0]}>
                 <mesh name={`wall-cap-${room.spaceId}`} geometry={cap.geo} material={cap.mat} position={[0, lowWallHeight(room.height), 0]} />
@@ -689,6 +709,7 @@ function Scene({ rooms, bodies, bodyVisuals, stances, bands, lifts, cuts, caps, 
           </group>
         );
       })}
+      {voidGuards.map((g) => <mesh key={g.key} name={`void-guard-${g.key}`} geometry={g.geo}><Mat color={STAIR} offset /></mesh>)}
     </FadeAlphaContext.Provider>
   );
 }
@@ -763,9 +784,15 @@ export interface HomeDollhouseProps {
    * the stair editor preview and other callers keep every non-stair room low.
    */
   openSelected?: boolean;
+  /**
+   * P3-3e-3 S3: the furniture boxes of the chosen level (`GET /homes/:id/contents`; only the web page's 3D tab and the phone's non-editor
+   * 3D pass it, the stair editor does not). Drawn only for the rooms of `levelId` itself (the lower levels of `upTo` get none) and only when
+   * `contents.levelId` is that level; `undefined` / `null` (not asked, loading, a 404): no boxes, nothing else changes.
+   */
+  contents?: HomeContents | null;
 }
 
-export default function HomeDollhouse({ home, levelId, selectedSpaceId, onSelect, fill = false, draft, focus, levelMode = 'upTo', highlightSpaceIds, onCameraAzimuth, viewAngle = 0, dragStairId, onStairDrag, fadeFocus, outerWalls = 'low', openSelected = false }: HomeDollhouseProps) {
+export default function HomeDollhouse({ home, levelId, selectedSpaceId, onSelect, fill = false, draft, focus, levelMode = 'upTo', highlightSpaceIds, onCameraAzimuth, viewAngle = 0, dragStairId, onStairDrag, fadeFocus, outerWalls = 'low', openSelected = false, contents }: HomeDollhouseProps) {
   const { t } = useTranslation();
   const reduced = useMediaQuery('(prefers-reduced-motion: reduce)');
   const [failed, setFailed] = useState(false);
@@ -784,8 +811,19 @@ export default function HomeDollhouse({ home, levelId, selectedSpaceId, onSelect
   // The wall-mounted handrails come out as their own mesh (`wallHandrails`). Every wall here is cut low (E22b), so P3-6m leaves the wall
   // stretches behind a rail uncut (`wallLifts`: no clip plane, no cap over them) and draws only the rails that have a wall behind them.
   // The overview keeps its rule (rails outside only, walls cut).
+  // P3-6q S3: the gallery voids are derived once and handed to the engine (the floor cuts and the guards read the same list). They read the
+  // connections (the lower room of a stair makes no void), so they follow a stair draft: the same key as `dollhouse`.
+  const voids = useMemo(() => {
+    try {
+      return spaceVoids(home).voids;
+    } catch (error) { // like the overview and the plan: an engine throw leaves the floors uncut, it must not blank the 3D tab
+      if (typeof console !== 'undefined') console.warn('[spaceVoids] no gallery void is drawn', error);
+      return [];
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [roomsCtx, draft?.rev]);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const dollhouse = useMemo(() => homeDollhouseStairs(home, roomsCtx, { separateWallHandrails: true, supportedWallHandrailsOnly: true }), [roomsCtx, draft?.rev]);
+  const dollhouse = useMemo(() => homeDollhouseStairs(home, roomsCtx, { separateWallHandrails: true, supportedWallHandrailsOnly: true, voids }), [roomsCtx, voids, draft?.rev]);
   const lifts = useMemo(() => (dollhouse.wallLifts ? indexWallLifts(dollhouse.wallLifts) : NO_WALL_LIFTS), [dollhouse]);
   // E31: the full-height stretches of the cut rooms' own walls: behind a wall handrail (P3-6m) and, with `outerWalls="tall"`, the outer
   // walls of the home (classified on every placed room, whatever levels are shown: a wall with a room beyond it is an inner wall).
@@ -816,8 +854,16 @@ export default function HomeDollhouse({ home, levelId, selectedSpaceId, onSelect
     }
     return map;
   }, [dollhouse]);
+  const guardGeos = useMemo(
+    () => (dollhouse.voidGuards ?? []).filter((g) => filled(g.mesh)).map((g): GuardGeo => ({ key: `${g.voidId}-${g.spaceId}`, levelId: g.levelId, geo: toGeometry(g.mesh) })),
+    [dollhouse],
+  );
+  useEffect(() => () => { for (const g of guardGeos) g.geo.dispose(); }, [guardGeos]);
   useEffect(() => () => { for (const g of stairGeos.values()) { g.main?.dispose(); g.upper?.dispose(); g.rails?.dispose(); for (const p of g.railParts) p.geo.dispose(); } }, [stairGeos]);
   const shown = useMemo(() => visibleRooms(dollhouse.rooms, home.levels, levelId, levelMode), [dollhouse, home.levels, levelId, levelMode]);
+  // P3-3e-3 S3: the furniture boxes of the chosen level only, built once per (rooms, contents): a selection, a camera move or a draft revision
+  // that leaves both alone rebuilds no instance buffer.
+  const boxSet = useBoxSet(roomsCtx, contents?.levelId === levelId ? contents : null);
   // P3-3f: a shared wall body is drawn once, while at least one of its two rooms is shown (the other room's wall skips its part).
   const shownBodies = useMemo(() => {
     const ids = new Set(shown.map((r) => r.spaceId));
@@ -826,6 +872,11 @@ export default function HomeDollhouse({ home, levelId, selectedSpaceId, onSelect
   const shownStairs = useMemo(
     () => visibleStairs(dollhouse.stairs as DrawnStair[], home.levels, levelId, levelMode).map((stair) => ({ stair, showMain: stairMainShown(stair, home.levels, levelId, levelMode), showUpper: upperLevelShown(stair, home.levels, levelId, levelMode) })),
     [dollhouse, home.levels, levelId, levelMode],
+  );
+  // A gallery guard stands on its level's floor: drawn exactly when the stair's upper guard (`meshUpper`) would be for that level.
+  const shownGuards = useMemo(
+    () => guardGeos.filter((g) => upperLevelShown({ upperLevelId: g.levelId }, home.levels, levelId, levelMode)),
+    [guardGeos, home.levels, levelId, levelMode],
   );
   // P3-6o: tall rooms: the rooms of a shown stair (home page: every stair of the shown levels; stair editor preview: the edited stair's lower and
   // upper room) stand full height: no low cut, no cap, and a body next to one is not cut. Everything else keeps the E22b low cut.
@@ -1002,6 +1053,9 @@ export default function HomeDollhouse({ home, levelId, selectedSpaceId, onSelect
   if (dollhouse.rooms.length === 0) {
     return <p className="rounded-xl border border-ink-200 bg-ink-50 p-6 text-sm text-ink-500">{t('homes.dollhouse.empty')}</p>;
   }
+  // Review: a floor cut that failed leaves the floor drawn closed where a gallery opening belongs; say which shown rooms (not in the editor's
+  // stair draft, where the stair panel is the focus and the view is a working surface).
+  const floorCutNames = draft ? '' : floorCutRoomNames(dollhouse.floorCutFailures, home.spaces, (s) => s.room.name.trim() || (s.roomType ? t(`roomType.${s.roomType}`) : t(`homes.kind.${s.kind}`)), new Set(shown.map((r) => r.spaceId)));
   return (
     <div className={fill ? 'flex h-full min-h-0 flex-col' : undefined}>
       <div
@@ -1017,10 +1071,11 @@ export default function HomeDollhouse({ home, levelId, selectedSpaceId, onSelect
             camera={initialCamera}
             onCreated={({ gl }) => { gl.localClippingEnabled = true; gl.domElement.addEventListener('webglcontextlost', onError, { once: true }); }}
           >
-            <Scene rooms={shown} bodies={shownBodies} bodyVisuals={bodyVisuals} stances={stances} bands={bands} lifts={lifts} cuts={cuts} caps={caps} tall={tall} lowWalls={lowWalls} railTwins={railTwins} liftRanges={liftRanges} wholeLifts={wholeLifts} fadeRects={fadeRects} fadeExempt={fadeExempt} fadeBoxes={fadeBoxes} stairs={shownStairs} stairGeos={stairGeos} geos={geos} frame={frame} viewAngle={viewAngle} bounds={roomsCtx.bounds} selectedSpaceId={selectedSpaceId} highlightSpaceIds={highlightSpaceIds} onSelect={onSelect} onAzimuth={onCameraAzimuth} dragStairId={dragStairId} onStairDrag={onStairDrag} reduced={reduced} apiRef={api} />
+            <Scene rooms={shown} bodies={shownBodies} bodyVisuals={bodyVisuals} stances={stances} bands={bands} lifts={lifts} cuts={cuts} caps={caps} tall={tall} lowWalls={lowWalls} railTwins={railTwins} liftRanges={liftRanges} wholeLifts={wholeLifts} fadeRects={fadeRects} fadeExempt={fadeExempt} fadeBoxes={fadeBoxes} stairs={shownStairs} stairGeos={stairGeos} voidGuards={shownGuards} boxes={boxSet} geos={geos} frame={frame} viewAngle={viewAngle} bounds={roomsCtx.bounds} selectedSpaceId={selectedSpaceId} highlightSpaceIds={highlightSpaceIds} onSelect={onSelect} onAzimuth={onCameraAzimuth} dragStairId={dragStairId} onStairDrag={onStairDrag} reduced={reduced} apiRef={api} />
           </Canvas>
         </WebglBoundary>
       </div>
+      {floorCutNames && <p data-testid="dollhouse-floor-cut-note" className={fill ? 'px-2 pt-2 text-xs text-ink-700' : 'mt-2 text-xs text-ink-700'}>{t('homes.overview.floorCutFailed', { names: floorCutNames })}</p>}
       <div className={fill ? 'flex gap-2 p-2' : 'mt-2 flex gap-2'}>
         <Button size="sm" variant="secondary" aria-label={t('homes.dollhouse.zoomIn')} onClick={() => api.current?.zoom(1 / STEP)}><Plus className="size-4" aria-hidden /></Button>
         <Button size="sm" variant="secondary" aria-label={t('homes.dollhouse.zoomOut')} onClick={() => api.current?.zoom(STEP)}><Minus className="size-4" aria-hidden /></Button>
