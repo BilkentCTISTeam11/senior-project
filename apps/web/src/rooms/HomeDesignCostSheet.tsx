@@ -1,17 +1,21 @@
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { formatPrice } from '../catalog/catalog.api';
+import { Button } from '../components/ui/Button';
 import { formatSurfaceRate } from '../editor/sheets/SurfaceCostLines';
+import { buildCostCsv } from './homeDesignCostCsv';
 import type { HomeDesignCost } from './homeDesigns.api';
+import { downloadTextFile } from './planExport';
 
 /**
  * P3-7 S4: the cost of the chosen scope of a home design set — per room, the home total, the merged product lines per vendor with the
  * rooms they sit in, the vendors' inquiry state, and what has no price. Money formats like the editor's cost sheet (`formatPrice`).
  * The total is the API's (the sum of the rooms' totals); nothing is added up here.
  */
-export function HomeDesignCostSheet({ cost, roomName }: { cost: HomeDesignCost; roomName: (roomId: string) => string }) {
+export function HomeDesignCostSheet({ cost, roomName, csvName }: { cost: HomeDesignCost; roomName: (roomId: string) => string; csvName?: string }) {
   const { t } = useTranslation();
   const rooms = (ids: string[]) => ids.map(roomName).join(', ');
+  const runLabel = (kind?: string) => (kind === 'BASE' || kind === 'WALL' ? t(`homeDesigns.cost.runKind.${kind}`) : t('homeDesigns.cost.runKind.OTHER'));
   const quoteOnly = [
     ...cost.configuredLines.map((l) => ({ ...l, group: 'configured' as const })),
     ...cost.runLines.map((l) => ({ ...l, group: 'runs' as const })),
@@ -20,7 +24,14 @@ export function HomeDesignCostSheet({ cost, roomName }: { cost: HomeDesignCost; 
 
   return (
     <section data-testid="home-design-cost" aria-labelledby="home-design-cost-title" className="space-y-3 rounded-xl border border-ink-200 bg-white p-4">
-      <h2 id="home-design-cost-title" className="text-base font-semibold">{t('homeDesigns.cost.title')}</h2>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 id="home-design-cost-title" className="text-base font-semibold">{t('homeDesigns.cost.title')}</h2>
+        {cost.rooms.length > 0 && csvName && (
+          <Button size="sm" variant="secondary" data-testid="home-design-cost-csv" onClick={() => downloadTextFile(csvName, buildCostCsv(cost, roomName, t, runLabel), 'text/csv;charset=utf-8')}>
+            {t('homeDesigns.cost.csv')}
+          </Button>
+        )}
+      </div>
 
       {cost.rooms.length === 0 ? (
         <p data-testid="home-design-cost-nomembers" className="text-sm text-ink-500">{t('homeDesigns.cost.noMembers')}</p>
@@ -59,8 +70,8 @@ export function HomeDesignCostSheet({ cost, roomName }: { cost: HomeDesignCost; 
                   <ul className="space-y-1.5">
                     {lines.map((l) => (
                       <li key={`${l.productId}:${l.variantName ?? ''}`} data-testid="home-design-cost-line" className="text-[13px]">
-                        <div className="flex items-baseline gap-3">
-                          <span className="min-w-0 flex-1 truncate text-ink-700">
+                        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
+                          <span className="min-w-0 flex-1 basis-40 break-words text-ink-700">
                             {l.name}
                             {l.variantName && <span className="text-ink-500"> · {l.variantName}</span>}
                           </span>
@@ -72,8 +83,8 @@ export function HomeDesignCostSheet({ cost, roomName }: { cost: HomeDesignCost; 
                     ))}
                     {surfaces.map((l) => (
                       <li key={`${l.target}:${l.productId}:${l.variantName ?? ''}`} data-testid="home-design-cost-line" className="text-[13px]">
-                        <div className="flex items-baseline gap-3">
-                          <span className="min-w-0 flex-1 truncate text-ink-700">
+                        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
+                          <span className="min-w-0 flex-1 basis-40 break-words text-ink-700">
                             {l.name}
                             {l.variantName && <span className="text-ink-500"> · {l.variantName}</span>}
                           </span>
@@ -101,7 +112,7 @@ export function HomeDesignCostSheet({ cost, roomName }: { cost: HomeDesignCost; 
                     <h3 className="text-sm font-semibold">{t(`homeDesigns.cost.${group}`)}</h3>
                     <ul>
                       {items.map((l, i) => (
-                        <li key={i} className="text-ink-700">{l.name ?? l.kind ?? ''}{l.roomId ? <span className="text-ink-500"> · {roomName(l.roomId)}</span> : null}</li>
+                        <li key={i} className="text-ink-700">{l.name ?? runLabel(l.kind)}{l.roomId ? <span className="text-ink-500"> · {roomName(l.roomId)}</span> : null}</li>
                       ))}
                     </ul>
                   </div>

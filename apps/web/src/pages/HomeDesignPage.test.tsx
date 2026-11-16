@@ -2,7 +2,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../api/client';
 import type * as Client from '../api/client';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { I18nextProvider } from 'react-i18next';
+import { createMemoryRouter, RouterProvider } from 'react-router';
 import { click, flush, mount } from '../buildings/testkit';
+import { testI18n } from '../test-i18n';
 import { HomeDesignPage } from './HomeDesignPage';
 
 type Call = { path: string; method?: string };
@@ -204,5 +210,134 @@ describe('HomeDesignPage', () => {
     expect(text(element)).toContain('Bu ev tasarımı bulunamadı.');
     done();
   });
-});
 
+  // A client of the test's own (the testkit's drops every query at once), to refetch and to leave and come back.
+  const mountShared = async () => {
+    const i18n = await testI18n('tr');
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const router = createMemoryRouter(routes, { initialEntries: ['/homes/h1/designs/set1'] });
+    const element = document.createElement('div');
+    document.body.appendChild(element);
+    const root = createRoot(element);
+    await act(async () => {
+      root.render(<QueryClientProvider client={queryClient}><I18nextProvider i18n={i18n}><RouterProvider router={router} /></I18nextProvider></QueryClientProvider>);
+    });
+    return { element, router, queryClient, done: () => { act(() => root.unmount()); element.remove(); } };
+  };
+  const refetchHome = async (queryClient: QueryClient) => { await act(async () => { await queryClient.invalidateQueries({ queryKey: ['homes', 'h1'], exact: true }); }); await flush(); };
+
+  it('drops a room deleted from the home out of "Seçili odalar" instead of asking the cost for it', async () => {
+    const { element, queryClient, done } = await mountShared();
+    await flush();
+    await click(q(element, 'scope-room-room-s-c')); // untick Yatak: Salon + Mutfak
+    expect(costCalls().at(-1)).toBe('/home-designs/set1/cost?rooms=room-s-a,room-s-b');
+    const base = state.api;
+    state.api = async (path, options) => {
+      if (path === '/homes/h1') { const h = home(); return { ...h, spaces: h.spaces.filter((x) => x.id !== 's-b') }; }
+      return base(path, options);
+    };
+    const mark = calls.length;
+    await refetchHome(queryClient);
+    await vi.waitFor(() => expect(text(q(element, 'scope-summary'))).toBe('1 oda seçili'));
+    await vi.waitFor(() => expect(q(element, 'home-design-cost')).not.toBeNull());
+    expect(costCalls().at(-1)).toBe('/home-designs/set1/cost?rooms=room-s-a');
+    expect(calls.slice(mark).some((c) => c.path.includes('room-s-b'))).toBe(false);
+    done();
+  });
+
+  it('shows the empty scope, not a request or an error, when every chosen room is gone', async () => {
+    const { element, queryClient, done } = await mountShared();
+    await flush();
+    await click(q(element, 'scope-room-room-s-a'));
+    await click(q(element, 'scope-room-room-s-c')); // only Mutfak left
+    const before = costCalls().length;
+    const base = state.api;
+    state.api = async (path, options) => {
+      if (path === '/homes/h1') { const h = home(); return { ...h, spaces: h.spaces.filter((x) => x.id !== 's-b') }; }
+      return base(path, options);
+    };
+    await refetchHome(queryClient);
+    await vi.waitFor(() => expect(text(q(element, 'scope-summary'))).toBe('Hiç oda seçili değil.'));
+    expect(costCalls()).toHaveLength(before);
+    expect(q(element, 'home-design-cost')).toBeNull();
+    expect(q(element, 'home-design-cost-loading')).toBeNull();
+    done();
+  });
+
+  it('names a room the page filtered out (invalid) by its type, never an empty row', async () => {
+    const base = state.api;
+    state.api = async (path, options) => {
+      if (path === '/homes/h1') { const h = home(); h.spaces[1]!.room.invalid = true; h.spaces[1]!.room.name = ''; return h; }
+      return base(path, options);
+    };
+    const { element, done } = await mountShared();
+    await vi.waitFor(() => expect(q(element, 'home-design-cost')).not.toBeNull());
+    const names = [...element.querySelectorAll('[data-testid="home-design-cost-room"]')].map((n) => text(n.firstElementChild));
+    expect(names).toEqual(['Salon', 'Oturma odası']);
+    expect(names.every((n) => n.length > 0)).toBe(true);
+    done();
+  });
+
+  it('cost lines: run kinds in Turkish, configured lines, and rows that can wrap on a 390 px screen', async () => {
+    const base = state.api;
+    state.api = async (path, options) => (path.startsWith('/home-designs/set1/cost') ? {
+      ...costBody(),
+      surfaceLines: [{ target: 'FLOOR', productId: 'p3', name: 'Çok uzun adlı meşe parke koleksiyonu', variantName: null, vendorId: 'v1', unit: 'M2', unitPrice: 1235, area: 48.25, quantity: 48.25, total: 59567, roomIds: ['room-s-a'] }],
+      configuredLines: [{ name: 'Gömme dolap 240 × 60', roomId: 'room-s-a' }],
+      runLines: [{ kind: 'BASE', roomId: 'room-s-b' }, { kind: 'WALL' }, { kind: 'ISLAND' }],
+    } : base(path, options));
+    const { element, done } = await mountPage();
+    await vi.waitFor(() => expect(q(element, 'home-design-cost-quote')).not.toBeNull());
+    const quote = text(q(element, 'home-design-cost-quote'));
+    expect(quote).toContain('Gömme dolap 240 × 60 · Salon');
+    expect(quote).toContain('Alt dolap dizisi · Mutfak');
+    expect(quote).toContain('Üst dolap dizisi');
+    expect(quote).toContain('Mutfak dizisi');
+    expect(quote).not.toMatch(/BASE|WALL|ISLAND/);
+    for (const line of element.querySelectorAll('[data-testid="home-design-cost-line"]')) {
+      const row = line.firstElementChild as HTMLElement;
+      expect(row.className).toContain('flex-wrap');
+      const name = row.firstElementChild as HTMLElement;
+      expect(name.className).toContain('min-w-0');
+      expect(name.className).toContain('break-words');
+      expect(name.className).not.toContain('truncate');
+    }
+    const surface = [...element.querySelectorAll('[data-testid="home-design-cost-line"]')].find((l) => text(l).includes('parke'))!;
+    expect(text(surface)).toContain('₺1.235/m² × 48,25 m²');
+    expect(q(element, 'home-design-cost-csv')).not.toBeNull();
+    done();
+  });
+
+  it('refetches the set, its cost and its contents when the page is opened again after the editor', async () => {
+    const { element, router, done } = await mountShared();
+    await flush();
+    await click([...element.querySelectorAll('button')].find((b) => b.textContent === 'nav-level-l1') ?? null);
+    await flush();
+    const count = (prefix: string) => calls.filter((c) => c.path.startsWith(prefix)).length;
+    const before = { set: calls.filter((c) => c.path === '/home-designs/set1').length, cost: count('/home-designs/set1/cost'), contents: count('/home-designs/set1/contents') };
+    expect(before.set).toBe(1);
+    await act(async () => { await router.navigate('/editor/d-a?hd=set1'); });
+    await flush();
+    expect(q(element, 'editor-page')).not.toBeNull();
+    await act(async () => { await router.navigate(-1); });
+    await flush();
+    await flush();
+    expect(calls.filter((c) => c.path === '/home-designs/set1').length).toBe(before.set + 1);
+    expect(count('/home-designs/set1/cost')).toBe(before.cost + 1);
+    expect(count('/home-designs/set1/contents')).toBeGreaterThan(before.contents);
+    done();
+  });
+
+  it('shows "not found" when the set is deleted while the page is open', async () => {
+    const { element, queryClient, done } = await mountShared();
+    await flush();
+    expect(q(element, 'home-design-title')).not.toBeNull();
+    const base = state.api;
+    state.api = async (path, options) => { if (path === '/home-designs/set1') throw new ApiError({ statusCode: 404, code: 'NOT_FOUND', message: 'x' }); return base(path, options); };
+    await act(async () => { await queryClient.invalidateQueries({ queryKey: ['home-designs', 'set1'], exact: true }); });
+    await flush();
+    expect(text(element)).toContain('Bu ev tasarımı bulunamadı.');
+    expect(q(element, 'home-design-title')).toBeNull();
+    done();
+  });
+});

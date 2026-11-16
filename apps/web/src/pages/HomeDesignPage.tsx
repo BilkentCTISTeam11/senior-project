@@ -13,6 +13,7 @@ import { ensureHomeDesignMember, useHomeDesign, useHomeDesignContents, useHomeDe
 import { HomeDesignCostSheet } from '../rooms/HomeDesignCostSheet';
 import { useHome, type HomeDetail } from '../rooms/homes.api';
 import { pageOverviewHome } from '../rooms/overviewHome';
+import { areaCsvFileName } from '../rooms/planExport';
 import { mergeStageParams, parseStageParams, type OverviewState } from '../rooms/overviewStage';
 
 const HomeOverview = lazy(() => import('../rooms/HomeOverview'));
@@ -30,7 +31,7 @@ type Scope = { kind: 'home' } | { kind: 'level'; levelId: string } | { kind: 'ro
 export function HomeDesignPage() {
   const { t } = useTranslation();
   const { id, setId } = useParams();
-  const { supported, pending } = useHomeDesignsSupported();
+  const { supported, pending, failed, retry } = useHomeDesignsSupported();
   const homeQuery = useHome(id, supported);
   const home = homeQuery.data;
   const set = useHomeDesign(setId, supported);
@@ -39,11 +40,26 @@ export function HomeDesignPage() {
   );
 
   if (pending) return <p className="text-ink-500">{t('common.loading')}</p>;
-  if (!supported) return <section className="space-y-4">{back}<Alert tone="info">{t('homeDesigns.notAvailable')}</Alert></section>;
+  if (!supported) {
+    return (
+      <section className="space-y-4">
+        {back}
+        <Alert tone="info">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <span>{t('homeDesigns.notAvailable')}</span>
+            {failed && <Button size="sm" variant="secondary" data-testid="home-design-capability-retry" onClick={retry}>{t('homeDesigns.cost.retry')}</Button>}
+          </div>
+        </Alert>
+      </section>
+    );
+  }
   if (homeQuery.isPending || set.isPending) return <p className="text-ink-500">{t('common.loading')}</p>;
-  if (!home || !set.data) {
+  const isGone = (error: unknown) => isApiError(error) && (error.statusCode === 404 || error.statusCode === 403);
+  // A set deleted (or a home lost) while the page is open: the refetch's 404 wins over the data kept from before.
+  const lost = (set.isError && isGone(set.error)) || (homeQuery.isError && isGone(homeQuery.error));
+  if (lost || !home || !set.data) {
     const error = homeQuery.error ?? set.error;
-    const gone = isApiError(error) && (error.statusCode === 404 || error.statusCode === 403);
+    const gone = lost || isGone(error);
     return (
       <section className="space-y-4">
         {back}
@@ -83,13 +99,16 @@ function SetView({ home, setId, name, members }: { home: HomeDetail; setId: stri
   const contents = useHomeDesignContents(setId, chosenLevel ?? keptLevel, chosenLevel !== null).data ?? undefined;
 
   const roomName = (s: Space) => s.room.name.trim() || (s.roomType ? t(`roomType.${s.roomType}`) : t(`homes.kind.${s.kind}`));
-  const roomNames = useMemo(() => new Map(spaces.map((s) => [s.room.id, s.room.name.trim() || (s.roomType ? t(`roomType.${s.roomType}`) : t(`homes.kind.${s.kind}`))])), [spaces, t]);
+  // Every room the API may price, also the ones the page hides (`room.invalid`): a row never has an empty name.
+  const roomNames = useMemo(() => new Map(home.spaces.map((s) => [s.room.id, s.room.name.trim() || (s.roomType ? t(`roomType.${s.roomType}`) : t(`homes.kind.${s.kind}`))])), [home.spaces, t]);
   const memberOf = (roomId: string) => members.find((m) => m.roomId === roomId);
 
   const scopeRoomIds = (): string[] | null => {
     if (scope.kind === 'home') return null;
     if (scope.kind === 'level') return spaces.filter((s) => s.levelId === scope.levelId).map((s) => s.room.id);
-    return scope.roomIds;
+    // A room deleted since the choice is dropped; the API would answer 404 for it.
+    const current = new Set(spaces.map((s) => s.room.id));
+    return scope.roomIds.filter((id) => current.has(id));
   };
   const roomIds = scopeRoomIds();
   const cost = useHomeDesignCost(setId, roomIds);
@@ -200,7 +219,7 @@ function SetView({ home, setId, name, members }: { home: HomeDetail; setId: stri
           </div>
         </Alert>
       ) : (
-        <HomeDesignCostSheet cost={cost.data} roomName={(roomId) => roomNames.get(roomId) ?? ''} />
+        <HomeDesignCostSheet cost={cost.data} roomName={(roomId) => roomNames.get(roomId) || t('homes.kind.ROOM')} csvName={areaCsvFileName(`${name} ${home.name}`).replace(/-alan-tablosu\.csv$/, '-maliyet.csv')} />
       )}
     </section>
   );

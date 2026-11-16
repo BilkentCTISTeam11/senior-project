@@ -14,7 +14,7 @@ import { homeRetry } from './homes.api';
  */
 export const HOME_DESIGN_CAPABILITY = 'home-design@1';
 
-export const useHomeDesignsSupported = (): { supported: boolean; pending: boolean } => useServerCapability(HOME_DESIGN_CAPABILITY);
+export const useHomeDesignsSupported = (): { supported: boolean; pending: boolean; failed: boolean; retry: () => void } => useServerCapability(HOME_DESIGN_CAPABILITY);
 
 export interface HomeDesignMember {
   roomId: string;

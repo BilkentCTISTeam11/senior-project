@@ -8660,6 +8660,21 @@
       "runs": "Teklif için mutfak tezgahı ve kaideler (fiyatsız)",
       "packNote": "Yüzey paketleri oda başına yuvarlanır; iki odada aynı karo varsa toplam üst sınırdır.",
       "surfaces": "Kaplamalar",
+      "runKind": {
+        "BASE": "Alt dolap dizisi",
+        "WALL": "Üst dolap dizisi",
+        "OTHER": "Mutfak dizisi"
+      },
+      "csv": "CSV indir",
+      "csvCols": {
+        "section": "Bölüm",
+        "name": "Ad",
+        "vendor": "Satıcı",
+        "rooms": "Odalar",
+        "quantity": "Adet / miktar",
+        "unitPrice": "Birim fiyat",
+        "total": "Tutar"
+      },
       "retry": "Tekrar dene"
     },
     "errors": {

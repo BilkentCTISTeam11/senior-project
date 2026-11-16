@@ -8667,6 +8667,21 @@
       "runs": "Kitchen worktop and plinths for a quote (no price)",
       "packNote": "Surface packs are rounded per room; with the same tile in two rooms the total is an upper bound.",
       "surfaces": "Finishes",
+      "runKind": {
+        "BASE": "Base cabinet run",
+        "WALL": "Wall cabinet run",
+        "OTHER": "Kitchen run"
+      },
+      "csv": "Download CSV",
+      "csvCols": {
+        "section": "Section",
+        "name": "Name",
+        "vendor": "Vendor",
+        "rooms": "Rooms",
+        "quantity": "Quantity",
+        "unitPrice": "Unit price",
+        "total": "Amount"
+      },
       "retry": "Try again"
     },
     "errors": {
