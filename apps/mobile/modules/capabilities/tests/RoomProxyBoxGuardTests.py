@@ -69,7 +69,7 @@ class RoomProxyBoxGuardTests(unittest.TestCase):
         self.assertEqual(re.findall(r'(\w+)\s*:', voxel), ['x', 'y', 'z', 'hits', 'last', 'frames', 'seed'])
         for member in re.findall(r'^\s{2}(?:private\(set\) )?(?:private )?(?:var|let)\s+(\w+)', store, re.M):
             self.assertIn(member, {'clusterId', 'key', 'anchor', 'surfaceId', 'origin', 'ref', 'voxelSize', 'voxels', 'index', 'views', 'frames', 'lastFrame', 'attempts',
-                                   'capDrops', 'capTouch', 'rayWidth', 'driftResets', 'highN', 'samplesN', 'rangeSum', 'rangeN', 'faceArea', 'outsideSince', 'dirtySince', 'yaw', 'yawSource', 'yawPending', 'latched', 'lastFit', 'coarse', 'bytes'})
+                                   'capDrops', 'capTouch', 'rayWidths', 'rayWidth', 'rayWidthP90', 'fitScene', 'driftResets', 'highN', 'samplesN', 'rangeSum', 'rangeN', 'faceArea', 'outsideSince', 'dirtySince', 'yaw', 'yawSource', 'yawPending', 'latched', 'lastFit', 'coarse', 'bytes'})
         for member in re.findall(r'^\s{2}(?:private\(set\) )?(?:private )?(?:var|let)\s+(\w+)', container, re.M):
             self.assertIn(member, {'slots', 'lookup', 'stats', 'frameCounter', 'lastScene', 'lastTick', 'observeMs', 'fitMs', 'count', 'bytes'})
 
@@ -79,7 +79,7 @@ class RoomProxyBoxGuardTests(unittest.TestCase):
         names = {a or b for a, b in keys}
         self.assertTrue(names <= {'src', 'axes', 'frames', 'voxels', 'views', 'spreadDeg', 'yawSource', 'facing', 'flags', 'on', 'defaultFrom', 'baseAboveFloor', 'standoff', 'snap',
                                   'box', 'fit', 'deltaVsRay', 'center', 'size', 'yaw', 'raw', 'bottom', 'top', 'frontN', 'restN', 'azimuthDeg', 'smearM', 'highShare', 'rangeM', 'capDrops',
-                                  'coarse', 'driftResets', 'wallBacked', 'union', 'componentN', 'supportedN'}, names)
+                                  'coarse', 'driftResets', 'wallBacked', 'union', 'componentN', 'supportedN', 'rayWidth', 'rayWidthP90'}, names)
         for name in ('observations', 'voxel', 'samples', 'points', 'pixels', 'image'):
             self.assertNotIn(f'"{name}"', row)
 

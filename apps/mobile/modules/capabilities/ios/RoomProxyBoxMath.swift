@@ -39,7 +39,9 @@ enum RoomProxy {
   static let footprintMarginM: Float = 0.1, maxBoxesPerDetection = 4
   static let evictAfterS = 5.0, fitIntervalS = 1.0, fitBudgetMs = 5.0, aspectTolerance = 0.01
   /// The fit tick always fits this many dirty stores (oldest first) before the time budget applies.
-  static let minFitsPerTick = 6
+  static let minFitsPerTick = 2
+  /// The Done refit's wall-clock budget (ms): oldest dirty first, the rest keep their last fit (`snapshotDeferred`). A log-only shadow must never delay the real marks (3 s Done timeout).
+  static let snapshotBudgetMs = 250.0, sceneMoveM: Float = 0.02
   /// A store that took this many detections and never reached `minFrames` (flush items: all samples fall in the rejection band) stops competing for the
   /// per-frame slots, so six ceiling spots cannot starve the plants.
   static let hopelessAttempts = 12
@@ -50,9 +52,9 @@ enum RoomProxy {
   static let roundAzimuthDeg: Float = 150
   /// The foreground band behind the near mode is capped at 1.2 x the cluster width (at least 0.35 m), so furniture behind a small item stays out.
   static let bandWidthShare: Float = 1.2, bandMinM: Float = 0.35
-  /// A fitted width over 1.2 x the ray width + 3 cm is flagged `touching`: w and d are then not measured.
+  /// A fitted width over 1.2 x the ray width + 3 cm is flagged `touching` (a FLAG only: the ray width is often under-read by frame-edge truncation, occlusion or an oblique view).
   static let touchingShare: Float = 1.2, touchingSlackM: Float = 0.03
-  /// An item narrower than this many voxels (ray width) is `slender`: nothing is measured.
+  /// An item narrower than this many voxels (ray width) is flagged `slender` (flag only).
   static let slenderVoxels: Float = 3
   /// Only a curtain reaches the floor and the ceiling; every other wall item keeps its measured bottom and top.
   static let wallSnapKeys: Set<String> = ["textiles.curtain"]
@@ -78,12 +80,13 @@ enum RoomProxy {
     let cap = max(bandMinM, bandWidthShare * width, upper)
     return (min(e, cap), cap < e)
   }
+  static func quantile(_ values: [Float], _ q: Float) -> Float { proxyQuantile(values.sorted(), q) }
   static func epsilon(_ range: Float) -> Float { epsBaseM + epsRange * range }
   /// The measurable range of the third axis: the standoff of a wall item, the horizontal depth of a floor or ceiling item.
   static func depthRange(key: String, anchor: String, widthUpper: Float) -> ClosedRange<Float> { anchor == "WALL" ? 0.02...1.0 : 0.05...max(0.6, widthUpper) }
   /// The only row members (numbers, statuses and counters). `raw` is the fit before any clamp or snap: size [w, h, d] and bottom, top above the floor.
   static let rowKeys: Set<String> = ["src", "box", "axes", "frames", "voxels", "views", "spreadDeg", "yawSource", "facing", "flags", "defaultFrom", "baseAboveFloor",
-    "standoff", "snap", "fit", "deltaVsRay", "on", "raw", "frontN", "restN", "azimuthDeg", "highShare", "rangeM", "capDrops", "coarse", "smearM", "driftResets", "union", "wallBacked", "componentN", "supportedN"]
+    "standoff", "snap", "fit", "deltaVsRay", "on", "raw", "frontN", "restN", "azimuthDeg", "highShare", "rangeM", "capDrops", "coarse", "smearM", "driftResets", "union", "wallBacked", "componentN", "supportedN", "rayWidth", "rayWidthP90"]
   /// `round`: a declared round class (plant, chandelier, ceiling fan, pendant) took the wall-direction yaw; `lowAspect`: any other class whose footprint is under 1.25 : 1
   /// (or under 8 cells) did the same; `noSeed`: no near-mode voxel was marked, so the whole store was used.
   static let flagVocabulary: Set<String> = ["oversize", "lowBase", "wallBacked", "coarse", "capDrop", "thin", "round", "lowAspect", "noSeed", "bandCapped", "touching", "slender", "snapFloor", "snapCeiling"]
@@ -92,7 +95,7 @@ enum RoomProxy {
      "bandBehindM": bandBehindM, "reads": [maxReads, fairReads], "detections": [maxDetections, fairDetections], "epsilon": [epsBaseM, epsRange],
      "minFrames": minFrames, "minSupportFrames": minSupportFrames, "bar": [barMin, barShare], "podiumMinM": podiumMinM, "snapExtraM": snapExtraM,
      "wallBackM": wallBackM, "spreadDeg": spreadDeg, "hysteresisDeg": hysteresisDeg, "wallSnapDeg": wallSnapDeg, "roundAspect": roundAspect, "areaTie": areaTie,
-     "extentPercentiles": [extentLo, extentHi], "verticalPercentiles": [verticalLo, verticalHi], "evictAfterS": evictAfterS, "fitIntervalS": fitIntervalS, "driftRefGain": refGain, "fitBudgetMs": fitBudgetMs, "minFitsPerTick": minFitsPerTick,
+     "extentPercentiles": [extentLo, extentHi], "verticalPercentiles": [verticalLo, verticalHi], "evictAfterS": evictAfterS, "fitIntervalS": fitIntervalS, "driftRefGain": refGain, "fitBudgetMs": fitBudgetMs, "minFitsPerTick": minFitsPerTick, "snapshotBudgetMs": snapshotBudgetMs, "sceneMoveM": sceneMoveM,
      "shadowEnabled": shadowEnabled, "extentM": extentM, "defaultExtentM": defaultExtentM, "roundKeys": roundKeys.sorted(), "thinKeys": thinKeys.sorted(),
      "depthRange": ["wall": [0.02, 1.0], "other": [0.05, "max(0.6, class width upper bound)"]], "rest": ["gapVoxels": 2, "pct": 0.05, "minShare": 0.10, "min": 8], "azimuthDeg": roundAzimuthDeg,
      "bandCap": ["share": bandWidthShare, "minM": bandMinM], "touching": [touchingShare, touchingSlackM], "slenderVoxels": slenderVoxels, "snapBandExtra": "eps + voxel + 4 cm", "wallSnapKeys": ["textiles.curtain"]]
@@ -194,6 +197,7 @@ struct RoomProxyFit {
   var unionOf = 0
   /// Supported voxels before and after the own-component filter.
   var supportedN = 0, componentN = 0
+  var rayWidth: Float = 0, rayWidthP90: Float = 0
 }
 
 // MARK: - The store
@@ -226,7 +230,14 @@ struct RoomProxyStore {
   var faceArea: Float = 0
   /// The cluster's ray width (m), from the detection: the own-component filter cannot tell a surface touching the item from the item (a sofa 5 cm beside a plant), so a fitted width
   /// well over the ray width is flagged `touching`.
-  var rayWidth: Float = 0
+  var rayWidths: [Float] = []
+  var rayWidth: Float {
+    get { RoomProxy.quantile(rayWidths, 0.5) }
+    set { rayWidths = newValue > 0 ? [newValue] : [] }
+  }
+  var rayWidthP90: Float { RoomProxy.quantile(rayWidths, 0.9) }
+  /// The scene the last fit used: floor, ceiling and the own wall's centre (x, z); a store whose room moved more than 2 cm since is refitted at Done.
+  var fitScene: SIMD4<Float>?
   var outsideSince: Double?
   var dirtySince: Double?
   var yaw: Float?
@@ -521,6 +532,8 @@ extension RoomProxyStore {
     result.frames = frames; result.views = views.count; result.spreadDeg = spread()
     result.capDrops = capDrops; result.coarse = coarse; result.driftResets = driftResets
     result.highShare = samplesN > 0 ? Float(highN) / Float(samplesN) : 0
+    fitScene = SIMD4(scene.floor, scene.ceiling, 0, 0)
+    if anchor == "WALL", let wi = scene.wall(id: surfaceId, position: ref) { fitScene = SIMD4(scene.floor, scene.ceiling, scene.walls[wi].origin.x, scene.walls[wi].origin.z) }
     result.rangeM = rangeN > 0 ? rangeSum / Float(rangeN) : 0
     if coarse { result.flags.append("coarse") }
     if capDrops > 0 { result.flags.append("capDrop") }
@@ -649,16 +662,16 @@ extension RoomProxyStore {
     // from above reads half its height): no axis is measured.
     let slender = rayWidth > 0 && rayWidth < RoomProxy.slenderVoxels * vs
     if slender { result.flags.append("slender") }
+    result.rayWidth = rayWidth; result.rayWidthP90 = rayWidthP90
     var w = widthM, h = heightM, d = depth
     // Only a curtain can be as tall as the room; a cabinet that reaches the ceiling is `clamped` and `oversize` in any room height.
     let heightIsRoom = RoomProxy.wallSnapKeys.contains(key) && abs(spec.height.upperBound - ceilingHeight) < 1e-3
-    var wStatus = status(&w, spec.width, gate)
-    if result.flags.contains("touching") || slender { wStatus = .default }
-    let hStatus = slender ? RoomProxyAxis.default : status(&h, spec.height, gate, roomHigh: heightIsRoom)
+    let wStatus = status(&w, spec.width, gate)
+    let hStatus = status(&h, spec.height, gate, roomHigh: heightIsRoom)
     if (wStatus == .clamped && widthM >= spec.width.upperBound * RoomProxy.oversizeShare) || (hStatus == .clamped && !heightIsRoom && heightM >= spec.height.upperBound * RoomProxy.oversizeShare) {
       result.flags.append("oversize")
     }
-    if result.flags.contains("bandCapped") || result.flags.contains("touching") || slender { depthMeasurable = false }
+    if result.flags.contains("bandCapped") { depthMeasurable = false }
     var dStatus = status(&d, RoomProxy.depthRange(key: key, anchor: anchor, widthUpper: spec.width.upperBound), depthMeasurable)
     if RoomProxy.thinKeys.contains(key) {
       dStatus = .clamped; d = detectorClassDepth(key: key, anchor: anchor, width: w)
@@ -725,6 +738,10 @@ struct RoomProxyStores {
   var count: Int { slots.count }
   var bytes: Int { slots.reduce(0) { $0 + $1.bytes } }
   func store(_ clusterId: String) -> RoomProxyStore? { lookup[clusterId].map { slots[$0] } }
+  #if DEBUG
+  /// Host tests only: adopts a prepared store (the cost fixtures fill 96 stores without rendering).
+  mutating func adoptForTest(_ s: RoomProxyStore) { lookup[s.clusterId] = slots.count; slots.append(s) }
+  #endif
   mutating func countThermalSkip() { stats.thermalSkipped += 1 }
   /// Whether `tick` would run at frame time `t` (the caller builds the rank list only then).
   func tickDue(_ t: Double) -> Bool { lastTick.map { t - $0 >= RoomProxy.fitIntervalS } ?? true }
@@ -794,7 +811,7 @@ struct RoomProxyStores {
       let accepted = sample(map: map, camera: camera, detection: d, near: stat.d, scene: f.scene, wall: wall, boxes: boxIndices, fair: f.fair, store: si, frameId: frameId)
       if accepted == 0 { stats.rejected += 1; continue }
       if slots[si].lastFrame != frameCounter { slots[si].frames += 1; slots[si].lastFrame = frameCounter }
-      slots[si].faceArea = d.faceArea; slots[si].rayWidth = d.width
+      slots[si].faceArea = d.faceArea; if d.width > 0 { slots[si].rayWidths.append(d.width); if slots[si].rayWidths.count > 32 { slots[si].rayWidths.removeFirst() } }
       let centre = placementImageRay(u: Float(d.rect.midX) * camera.resolution.x, v: Float(d.rect.midY) * camera.resolution.y, intrinsics: camera.intrinsics, cameraTransform: camera.transform)
       slots[si].admitView(cam: cam, ray: centre.direction)
       if slots[si].dirtySince == nil { slots[si].dirtySince = f.t }
@@ -902,7 +919,7 @@ struct RoomProxyStores {
   }
   private mutating func apply(_ fit: RoomProxyFit, to i: Int) {
     slots[i].dirtySince = nil
-    if slots[i].latched && fit.src != "depth" { return }
+    if slots[i].latched && fit.src != "depth" { slots[i].lastFit?.flags = fit.flags; slots[i].lastFit?.rayWidth = fit.rayWidth; slots[i].lastFit?.rayWidthP90 = fit.rayWidthP90; return }
     slots[i].lastFit = fit
     if fit.src == "depth" { slots[i].latched = true }
   }
@@ -938,7 +955,7 @@ func proxyRow(_ fit: RoomProxyFit, ray: DetectorClusterBox?, on: Bool) -> [Strin
   if fit.size.x > 0 || fit.restN > 0 || fit.voxels > 0 {
     row["raw"] = ["size": [fit.rawSize.x, fit.rawSize.y, fit.rawSize.z], "bottom": fit.rawBottom, "top": fit.rawTop] as [String: Any]
     row["frontN"] = fit.frontN; row["restN"] = fit.restN; row["azimuthDeg"] = fit.azimuthDeg; row["smearM"] = fit.smearM
-    row["componentN"] = fit.componentN; row["supportedN"] = fit.supportedN
+    row["componentN"] = fit.componentN; row["supportedN"] = fit.supportedN; row["rayWidth"] = fit.rayWidth; row["rayWidthP90"] = fit.rayWidthP90
   }
   row["highShare"] = fit.highShare; row["rangeM"] = fit.rangeM; row["capDrops"] = fit.capDrops; row["coarse"] = fit.coarse; row["driftResets"] = fit.driftResets
   row["wallBacked"] = fit.flags.contains("wallBacked")
@@ -994,13 +1011,23 @@ extension RoomProxyStores {
     let height = scene.ceiling - scene.floor
     // Only the dirty stores are refitted (the cached fit of every other store is reused): a dev build at -Onone spent 274 ms refitting 96 full stores, which eats into the 3 s
     // Done timeout. A store that never got a fit is fitted too (cheap: it has no supported voxels).
-    var refit = 0
-    for i in slots.indices {
-      if slots[i].dirtySince == nil, slots[i].lastFit != nil { continue }
+    var refit = 0, deferred = 0
+    // Candidates: dirty stores, stores never fitted, and stores whose room moved more than 2 cm since their last fit; oldest dirty first (the others after, by slot).
+    func stale(_ s: RoomProxyStore) -> Bool {
+      guard let f = s.fitScene else { return true }
+      if abs(f.x - scene.floor) > RoomProxy.sceneMoveM || abs(f.y - scene.ceiling) > RoomProxy.sceneMoveM { return true }
+      if s.anchor == "WALL", let wi = scene.wall(id: s.surfaceId, position: s.ref) {
+        return simd_distance(SIMD2(f.z, f.w), SIMD2(scene.walls[wi].origin.x, scene.walls[wi].origin.z)) > RoomProxy.sceneMoveM
+      }
+      return false
+    }
+    let candidates = slots.indices.filter { slots[$0].dirtySince != nil || slots[$0].lastFit == nil || stale(slots[$0]) }
+      .sorted { (slots[$0].dirtySince ?? .infinity, $0) < (slots[$1].dirtySince ?? .infinity, $1) }
+    for i in candidates {
+      if refit > 0, (ProcessInfo.processInfo.systemUptime - start) * 1000 >= RoomProxy.snapshotBudgetMs { deferred += 1; continue }
       refit += 1
       let fit = slots[i].fit(scene: scene, ceilingHeight: height, vote: slots[i].dirtySince != nil)
-      slots[i].dirtySince = nil
-      if !(slots[i].latched && fit.src != "depth") { slots[i].lastFit = fit; if fit.src == "depth" { slots[i].latched = true } }
+      apply(fit, to: i)
     }
     var fits: [String: RoomProxyFit] = [:]
     for s in slots { if let fit = s.lastFit { fits[s.clusterId] = fit } }
@@ -1036,7 +1063,7 @@ extension RoomProxyStores {
     var stats: [String: Any] = ["stores": slots.count, "evicted": self.stats.evicted, "denied": self.stats.denied, "noDepth": self.stats.noDepth, "noRaw": self.stats.noRaw,
       "rejected": self.stats.rejected, "noWall": self.stats.noWall, "aspectSkip": self.stats.aspectSkip, "fitDeferred": self.stats.fitDeferred, "driftReset": self.stats.driftReset,
       "thermalSkipped": self.stats.thermalSkipped, "frames": self.stats.frames, "detections": self.stats.detections, "fitTicks": self.stats.fitTicks,
-      "bytesMax": max(self.stats.bytesMax, bytes), "storesMax": self.stats.storesMax, "unions": unions, "snapshotRefits": refit, "deniedByKey": self.stats.deniedByKey, "costMs": costMs, "fitMs": fitCostMs]
+      "bytesMax": max(self.stats.bytesMax, bytes), "storesMax": self.stats.storesMax, "unions": unions, "snapshotRefits": refit, "snapshotDeferred": deferred, "deniedByKey": self.stats.deniedByKey, "costMs": costMs, "fitMs": fitCostMs]
     var share: [String: Any] = [:]
     for anchor in measured.keys.sorted() { let r = measured[anchor]!; share[anchor] = ["stores": r[0], "depth": r[1], "w": r[2], "h": r[3], "d": r[4]] as [String: Int] }
     stats["measuredShare"] = share

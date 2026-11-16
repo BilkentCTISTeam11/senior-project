@@ -136,6 +136,42 @@ class ProxyCompare(unittest.TestCase):
         rep = pc.report(scan([near, far]), {'items': [dict(RAD_TRUTH, clusterId='bbbb')]})
         self.assertEqual(rep['items'][0]['clusterId'], 'bbbb')
 
+    def test_concave_l_shaped_room_decides_the_inside_per_wall(self):
+        # L-shaped room (6 walls). The notch walls have their inside AWAY from the centroid of the wall centres; a centroid test would flip them.
+        pts = [(0, 0), (4, 0), (4, 2), (2, 2), (2, 4), (0, 4)]
+        rows = []
+        for i, (a, b) in enumerate(zip(pts, pts[1:] + pts[:1])):
+            dx, dz = b[0] - a[0], b[1] - a[1]
+            length = math.hypot(dx, dz)
+            yaw = math.atan2(-dz, dx)          # axis (cos, -sin) = (dx, dz) / length
+            rows.append({'id': f'LLLL000{i}', 'x': (a[0] + b[0]) / 2, 'y': 1.25, 'z': (a[1] + b[1]) / 2, 'yaw': yaw, 'width': length, 'height': 2.5})
+        walls = pc.walls_of({'detector': {'liveWalls': rows}})
+        for w in walls:
+            probe = (w.cx + w.inward[0] * 0.05, w.cz + w.inward[1] * 0.05)
+            self.assertTrue(pc.point_in_segments(probe, [((r['x'] - math.cos(r['yaw']) * r['width'] / 2, r['z'] + math.sin(r['yaw']) * r['width'] / 2),
+                                                          (r['x'] + math.cos(r['yaw']) * r['width'] / 2, r['z'] - math.sin(r['yaw']) * r['width'] / 2)) for r in rows]), f'wall {w.index}')
+        notch = walls[3]      # the wall from (2, 2) to (2, 4): the room is on its LEFT (x < 2), so a point at x = 1.5 is 0.5 m in
+        self.assertAlmostEqual(notch.dist_in((1.5, 3.0)), 0.5, 6)
+        self.assertAlmostEqual(walls[0].dist_in((1.0, 0.8)), 0.8, 6)
+
+    def test_zero_unmatched_items_per_key_for_switch_on(self):
+        rows = [proxy_row(f'y{i}', 'decor.plant', 'floor', [1.2, 0.5, -1.0], [0.5, 1.0, 0.5]) for i in range(2)]
+        t = [dict(PLANT_TRUTH, id=f'p{i}', clusterId=f'y{i}') for i in range(2)] + [dict(PLANT_TRUTH, id='lost', clusterId='nomatch')]
+        rep = pc.report(scan(rows), {'items': t})
+        self.assertEqual(rep['classes']['decor.plant']['unmatched'], 1)
+        self.assertFalse(rep['classes']['decor.plant']['switchOn'])
+
+    def test_a_twin_on_the_opposite_wall_cannot_match(self):
+        near = proxy_row('n', 'climate.radiator', 'wall', [-0.7, 0.42, -1.44], [0.6, 0.6, 0.12])           # wall 1 (z = -1.5)
+        twin = proxy_row('t', 'climate.radiator', 'wall', [-0.7, 0.42, 1.44], [0.6, 0.6, 0.12])            # wall 2 (z = +1.5), the same x
+        rep = pc.report(scan([twin]), {'items': [RAD_TRUTH]})
+        self.assertEqual(rep['unmatched'], ['rad'])                                                         # only the twin exists: the named wall has no row
+        self.assertEqual(pc.report(scan([twin, near]), {'items': [RAD_TRUTH]})['items'][0]['clusterId'], 'n')
+
+    def test_a_wall_item_without_a_width_is_reported(self):
+        rep = pc.report(scan([proxy_row('n', 'climate.radiator', 'wall', [-0.7, 0.42, -1.44], [0.6, 0.6, 0.12])]), {'items': [dict(RAD_TRUTH, size=[None, 0.6, 0.12])]})
+        self.assertTrue(any('size[0]' in w for w in rep['warnings']))
+
     def test_cli_walls_and_report(self):
         with tempfile.TemporaryDirectory() as tmp:
             s, t, out = Path(tmp) / 'scan.json', Path(tmp) / 'truth.json', Path(tmp) / 'out.json'
@@ -152,7 +188,7 @@ class ProxyCompare(unittest.TestCase):
 
     def test_docstring_has_the_turkish_how_to(self):
         self.assertIn('TURKCE KULLANIM', pc.__doc__)
-        self.assertGreaterEqual(len([l for l in pc.__doc__.split('TURKCE KULLANIM')[1].split('TRUTH.json')[0].splitlines() if l.strip()[:2].rstrip('.').isdigit()]), 7)
+        self.assertEqual(len([l for l in pc.__doc__.split('TURKCE KULLANIM')[1].split('TRUTH.json')[0].splitlines() if l[:2].rstrip('.').isdigit()]), 10)
 
 
 if __name__ == '__main__':

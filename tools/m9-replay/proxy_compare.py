@@ -5,18 +5,18 @@ switch on) against the owner's tape measurements (spec M9-7b section 5), per ite
     python3 tools/m9-replay/proxy_compare.py SCAN.json --walls                 # list the walls so the tape table can name them
     python3 tools/m9-replay/proxy_compare.py SCAN.json TRUTH.json [--json OUT.json]
 
-TURKCE KULLANIM (orkestrator icin, 10 satir)
- 1. Tarama bittikten sonra ham tarama dosyasini al (`detector` blogu olan JSON) ve `--walls` ile calistir: duvarlar 1, 2, 3... diye numaralanir, uzunluklari ve
-    yanindaki kapi/pencereler yazilir.
- 2. Odanin icinde, duvara BAKARKEN sol ve sag koseyi dusun: tablo sol/sag kosesine gore olculur. Her duvara listedeki numarayi ve uzunlugunu esleyerek ver.
- 3. Duvar esyasi (radyator, klima, perde...): `wall` (numara), `fromCorner` (left|right), `alongM` (kosenin esyanin yakin kenarina olan mesafesi, metre),
-    `size` [en, boy, derinlik], `bottom` (zemine olan alt yukseklik).
- 4. Zemin/tavan esyasi (bitki, avize...): `walls` {"1": merkezine mesafe, "2": merkezine mesafe} (duvar yuzeyinden esyanin MERKEZINE, metre), `size`, `bottom`
-    (zemindeki esya icin podyum yuksekligi; avizede `size[1]` = sarkma), `angleToWall` ("parallel" ya da derece).
- 5. `python3 tools/m9-replay/proxy_compare.py tarama.json tablo.json` calistir: her esya icin hata (cm, %), eksen durumu (measured/clamped/default) ve sinif bazinda
-    "switchOn" cikar. Bir sinifin acilmasi icin en az 2 esya, hepsi depth kutusu, hepsi hedef icinde ve konum olcusu olmali.
- 6. Bir esya icin satir yoksa "no proxy row" yazar: o esya taramada kutu uretilmemis demektir. `clusterId` onekini yazarsan eslesme zorlanir.
- 7. Cikti sadece sayidir; goruntu ya da derinlik verisi bu aracta yoktur. Gercek taramayla test YAZMA: testler sentetiktir.
+TURKCE KULLANIM (orkestrator icin)
+1. Tarama bitince ham JSON ile `--walls` çalıştır: duvar numaraları, uzunluklar, köşe komşuları, kapı/pencereler yazılır.
+2. Odanın İÇİNDE, duvara BAKARAK sol/sağ köşeyi belirle; her eşyayı listedeki duvar numarasına bağla. `key` taramadaki sınıf anahtarıyla aynı olmalı (ör. climate.radiator).
+3. Duvar eşyası: `wall`, `fromCorner` (left|right), `alongM` = köşeden eşyanın YAKIN kenarına (m), `size` [en, boy, d], `bottom` = yerden alt kenara. En (size[0]) zorunlu.
+4. Duvar eşyasında d = duvardan eşyanın ÖN yüzüne mesafe (radyatörde gövde değil, duvar+boşluk+gövde).
+5. Perde: ayrıca `top` = yerden kumaşın/rayın üst ucuna; d = duvardan perdenin ön yüzüne.
+6. Zemin eşyası: `walls` {"1": m, "4": m} = duvar yüzeyinden eşyanın MERKEZİNE. Şerit metreyle yakın yüze ölç, o yöndeki derinliğin/çapın yarısını ekle.
+7. Zemin eşyası: `bottom` = podyum yüksekliği (yerdeyse 0), `angleToWall` = "parallel" (eğikse derece: üstten bakınca, ilk duvara göre SAAT YÖNÜNDE). Tavan eşyası: `walls` merkezden (çekül), size[1] = tavandan en alt noktaya sarkma.
+8. Bilinmeyen ölçüyü null bırak. `clusterId` öneki yazarsan eşleşme zorlanır.
+9. `proxy_compare.py tarama.json tablo.json`: her eşya için hata (cm, %), eksen durumu ve sınıf başına switchOn.
+10. switchOn için: sınıfta ≥ 2 eşya, hepsi eşleşmiş ve depth kutusu, en az bir ekseni measured, konum ölçüsü var, hepsi hedef içinde.
+(Kod farkları: eşleşmeyen tablo satırı o sınıfın switchOn'unu kapatır; `size[0]` null olan duvar eşyası `warnings`'e yazılır; "saat yönü" = üstten bakışta x sağa, z aşağı.)
 
 TRUTH.json:
   {"items": [
@@ -25,7 +25,7 @@ TRUTH.json:
     {"id": "chandelier", "key": "lighting.chandelier", "walls": {"1": 2.0, "2": 1.5}, "size": [0.76, 0.65, 0.76]}   # size[1] = the drop
   ]}
   `wall`/`walls` keys are the numbers `--walls` prints (or a wall id prefix). Optional `clusterId` (prefix) forces the row. Any size entry may be null.
-Rules: truth items and rows are matched optimally (not greedily) by their wall-relative position; rows that were absorbed by a merge are skipped; a `src: ray` row is judged on its
+Rules: truth items and rows are matched optimally (not greedily) by their wall-relative position (a wall item also by its distance from the named wall, so a twin on the opposite wall cannot match); rows that were absorbed by a merge are skipped; a `src: ray` row is judged on its
 `fit` (the depth numbers), the ray box is reported next to it; a `default` axis is not an error; a floor item's centre is judged with the guessed depth shifted to the true depth;
 yaw is compared modulo 180 degrees (modulo 90 where w and d may swap); rows with `noSeed` are listed apart and never pass.
 """
@@ -75,13 +75,16 @@ class Wall:
     """A live wall seen from INSIDE the room: `along(p)` is the distance of a point from the wall's left end (standing inside, facing the wall), `inward(p)` its distance
     from the wall plane towards the room."""
 
-    def __init__(self, index, row, centroid):
+    def __init__(self, index, row, segments):
         self.index, self.id = index, str(row.get('id', ''))
         self.cx, self.cz, self.length = row['x'], row['z'], row['width']
         yaw = row['yaw']
         self.axis = (math.cos(yaw), -math.sin(yaw))
         normal = (math.sin(yaw), math.cos(yaw))
-        sign = 1 if (centroid[0] - self.cx) * normal[0] + (centroid[1] - self.cz) * normal[1] >= 0 else -1
+        # The inside is decided per wall (a concave room has walls whose inside is away from the room's centre): a point 5 cm off the wall's middle along the normal is
+        # inside when a ray from it crosses the wall segments an odd number of times.
+        probe = (self.cx + normal[0] * 0.05, self.cz + normal[1] * 0.05)
+        sign = 1 if point_in_segments(probe, segments) else -1
         self.inward = (normal[0] * sign, normal[1] * sign)
         facing = (-self.inward[0], -self.inward[1])
         left = (facing[1], -facing[0])
@@ -99,12 +102,24 @@ class Wall:
         return (self.cx + self.axis[0] * t, self.cz + self.axis[1] * t)
 
 
+def point_in_segments(p, segments) -> bool:
+    """Crossing-number test of a point against the wall segments (a ray towards +x)."""
+    inside = False
+    for (ax, az), (bx, bz) in segments:
+        if (az > p[1]) != (bz > p[1]) and p[0] < (bx - ax) * (p[1] - az) / (bz - az) + ax:
+            inside = not inside
+    return inside
+
+
 def walls_of(scan: dict) -> list:
     rows = [w for w in (block_of(scan).get('liveWalls') or []) if isinstance(w, dict) and all(isinstance(w.get(k), (int, float)) for k in ('x', 'z', 'yaw', 'width'))]
     if not rows:
         return []
-    centroid = (sum(w['x'] for w in rows) / len(rows), sum(w['z'] for w in rows) / len(rows))
-    return [Wall(i + 1, w, centroid) for i, w in enumerate(rows)]
+    segments = []
+    for w in rows:
+        ax = (math.cos(w['yaw']), -math.sin(w['yaw']))
+        segments.append(((w['x'] - ax[0] * w['width'] / 2, w['z'] - ax[1] * w['width'] / 2), (w['x'] + ax[0] * w['width'] / 2, w['z'] + ax[1] * w['width'] / 2)))
+    return [Wall(i + 1, w, segments) for i, w in enumerate(rows)]
 
 
 def floor_y(scan: dict) -> float:
@@ -171,6 +186,10 @@ def residuals(item: dict, row: dict, walls: list, centre_xz) -> list:
             edge = item['alongM'] + size[0] / 2
             want = edge if item.get('fromCorner', 'left') == 'left' else w.length - edge
             out.append(('along', w.along(centre_xz) - want))
+        if w:
+            # The row must stand off THIS wall by about half the tape depth (a twin on the opposite wall is metres off).
+            d = size[2] if len(size) > 2 and size[2] else 0.3
+            out.append(('inward', w.dist_in(centre_xz) - d / 2))
     for ref, dist in (item.get('walls') or {}).items():
         w = resolve_wall(walls, ref)
         if w:
@@ -191,7 +210,7 @@ def centre_for_judging(item: dict, proxy: dict, box: dict):
     c = list(box['center'])
     d_fit = box['size'][2]
     truth = (item.get('size') or [None] * 3)[2]
-    if len(proxy.get('axes', [])) == 3 and proxy['axes'][2] == 'default' and truth is not None and proxy.get('facing') != 'wall':
+    if len(proxy.get('axes', [])) == 3 and proxy['axes'][2] == 'default' and truth is not None:
         yaw = box.get('yaw', 0.0)
         shift = (d_fit - truth) / 2
         c[0] += math.sin(yaw) * shift
@@ -212,7 +231,7 @@ def cost(item: dict, row: dict, walls: list) -> float:
 
 
 def assign(items: list, rows: list, walls: list):
-    """Optimal one-to-one assignment (Kuhn-Munkres on a small matrix); pairs costlier than 1.5 m (squared 2.25 per constraint, or a missing key) are left unmatched."""
+    """Optimal one-to-one assignment (Kuhn-Munkres on a small matrix); pairs whose summed squared residual exceeds 3.0 m2 (or with another key) are left unmatched."""
     n, m = len(items), len(rows)
     if not n or not m:
         return {}
@@ -289,12 +308,15 @@ def compare_item(item: dict, row: dict, walls: list, floor: float) -> dict:
         out['errors']['drop'] = out['errors']['h']
     res = residuals(item, row, walls, centre_for_judging(item, proxy, box))
     if res:
-        out['errors']['centre'] = {'errCm': round(max(abs(r) for _, r in res) * 100, 1), 'parts': {k: round(r * 100, 1) for k, r in res}}
+        along = [r for k, r in res if k != 'inward']
+        if along:
+            out['errors']['centre'] = {'errCm': round(max(abs(r) for r in along) * 100, 1), 'parts': {k: round(r * 100, 1) for k, r in res}}
     if item.get('angleToWall') is not None and item.get('walls'):
         w0 = resolve_wall(walls, next(iter(item['walls'])))
         if w0:
             want = 0.0 if item['angleToWall'] == 'parallel' else float(item['angleToWall'])
-            wall_dir = math.atan2(w0.axis[1], w0.axis[0])
+            # clockwise on a top-down map (x right, z down), from the wall's direction left corner -> right corner as seen from inside
+            wall_dir = math.atan2(-w0.s * w0.axis[1], -w0.s * w0.axis[0])
             # the item's width axis is (cos yaw, -sin yaw) in (x, z); modulo 180, and modulo 90 when w and d may swap (a round item or a default d)
             mod = 90.0 if (item.get('key') in ROUND_KEYS or axes[2] == 'default') else 180.0
             got = math.degrees(math.atan2(-math.sin(box.get('yaw', 0.0)), math.cos(box.get('yaw', 0.0))) - wall_dir)
@@ -330,12 +352,15 @@ def report(scan: dict, truth: dict) -> dict:
     walls, floor = walls_of(scan), floor_y(scan)
     items = truth.get('items', [])
     matching = assign(items, rows, walls)
-    done, missing = [], []
+    done, missing, warnings = [], [], []
     for i, item in enumerate(items):
         if i not in matching:
             missing.append(item.get('id'))
             continue
         done.append(compare_item(item, rows[matching[i]], walls, floor))
+    for item in items:
+        if item.get('wall') is not None and not (item.get('size') or [None])[0]:
+            warnings.append(f"{item.get('id')}: wall item without size[0] (the width is required for the along distance); matched by key and wall distance only")
     classes: dict = {}
     for e in done:
         c = classes.setdefault(e['key'], {'group': e['group'], 'items': 0, 'pass': 0, 'fail': 0, 'noSeed': 0, 'measured': {'w': 0, 'h': 0, 'd': 0}, 'depthBox': 0, 'ok': 0})
@@ -347,10 +372,16 @@ def report(scan: dict, truth: dict) -> dict:
         c['ok'] += bool(e.get('verdict') == 'pass' and e.get('src') == 'depth' and e.get('anyMeasured') and e.get('hasPosition'))
         for name, status in zip(('w', 'h', 'd'), e['axes']):
             c['measured'][name] += status == 'measured'
+    lost = {}
+    for i, item in enumerate(items):
+        if i not in matching:
+            lost[item.get('key')] = lost.get(item.get('key'), 0) + 1
+            classes.setdefault(item.get('key'), {'group': group_of(item.get('key', ''), ''), 'items': 0, 'pass': 0, 'fail': 0, 'noSeed': 0, 'measured': {'w': 0, 'h': 0, 'd': 0}, 'depthBox': 0, 'ok': 0})
     for key, c in classes.items():
+        c['unmatched'] = lost.get(key, 0)
         # The switch-on rule: at least 2 items, every one a depth box with a measured axis and a tape position, all within target.
-        c['switchOn'] = c['group'] != 'neverOn' and c['items'] >= 2 and c['ok'] == c['items']
-    return {'floorY': round(floor, 3), 'items': done, 'unmatched': missing, 'classes': classes, 'proxyRows': sum(1 for c in rows if c.get('proxy')), 'clusters': len(rows_all),
+        c['switchOn'] = c['group'] != 'neverOn' and c['items'] >= 2 and c['ok'] == c['items'] and c['unmatched'] == 0
+    return {'floorY': round(floor, 3), 'items': done, 'unmatched': missing, 'warnings': warnings, 'classes': classes, 'proxyRows': sum(1 for c in rows if c.get('proxy')), 'clusters': len(rows_all),
             'noSeedRows': [c.get('clusterId') for c in rows if 'noSeed' in (c.get('proxy') or {}).get('flags', [])]}
 
 
@@ -363,6 +394,8 @@ def render(rep: dict) -> str:
         lines.append(f"{str(it['id']):<14} {it['key']:<26} {it['verdict']:<8} src={it['src']} axes={'/'.join(it['axes'])}  {errs}{ray}")
     if rep['unmatched']:
         lines += ['', 'no proxy row for: ' + ', '.join(str(i) for i in rep['unmatched'])]
+    for w in rep.get('warnings', []):
+        lines.append('warning: ' + w)
     if rep['noSeedRows']:
         lines += ['', 'rows without a seed voxel (never pass): ' + ', '.join(str(i)[:8] for i in rep['noSeedRows'])]
     lines += ['', 'per class']
