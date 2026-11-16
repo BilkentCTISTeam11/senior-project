@@ -4,7 +4,7 @@ import { Building2 } from 'lucide-react-native';
 import { useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ScrollView, Text, View } from 'react-native';
-import { BUILDING_MASSING_CAPABILITY, useServerCapabilityStatus } from '../../api/serverCapabilities';
+import { BUILDING_MASSING_CAPABILITY, useServerCapabilityRead } from '../../api/serverCapabilities';
 import { useBuilding } from '../../buildings/buildings.api';
 import { buildingPagePath, buildingScope, isSafeId } from '../../buildings/model';
 import { PanelWebView } from '../../panel/PanelWebView';
@@ -25,7 +25,7 @@ export default function BuildingScreen() {
   const valid = isSafeId(id);
   // Reached by a deep link or a restored navigation state too: an API without `building-massing@1` is asked for nothing (the building read
   // carries the unit warnings and room summary only with it, and the 3D page is what requests `/massing`), the same gate as the list.
-  const capability = useServerCapabilityStatus(BUILDING_MASSING_CAPABILITY);
+  const { status: capability, retry: retryCapability } = useServerCapabilityRead(BUILDING_MASSING_CAPABILITY);
   const building = useBuilding(valid ? id : null, capability === 'present');
   const close = useCallback(() => { if (router.canGoBack()) router.back(); else router.replace('/buildings'); }, []);
   const lastOpen = useRef<{ homeId: string; at: number } | null>(null);
@@ -42,6 +42,8 @@ export default function BuildingScreen() {
   const header = <AppBar title={title} back safeArea={false} onBack={close} />;
   if (capability === 'absent') return <Screen padded={false}>{header}<EmptyState icon={<Building2 size={32} color={colors.ink[300]} />} title={t('buildings.screenTitle')} body={t('buildings.unavailable')} /></Screen>;
   if (capability === 'loading') return <Screen padded={false}>{header}<Spinner /></Screen>;
+  // The server could not be asked what it supports (offline, timeout): not the same as "does not support", so the common error state with a retry.
+  if (capability === 'error') return <Screen padded={false}>{header}<EmptyState title={t('common.error')} body={t('buildings.loadError')} action={<Button onPress={retryCapability}>{t('common.retry')}</Button>} /></Screen>;
   if (gone) return <Screen padded={false}>{header}<EmptyState title={t('common.error')} body={t('buildings.notFound')} /></Screen>;
   if (!data) {
     // Wait for the first read so the screen's title and counts are known before the page loads (the page asks for its own copy of the building).

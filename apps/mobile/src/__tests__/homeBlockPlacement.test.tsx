@@ -686,7 +686,7 @@ describe('P3-5 Rev 3: "Kaymaları düzelt" in block mode', () => {
     await waitFor(() => expect(screen.getByTestId('placement-align-summary')).toBeTruthy());
     expect(screen.getByTestId('placement-align-move-block')).toBeTruthy();
     expect(screen.getByText(/^New rooms: .* right$/)).toBeTruthy();
-    expect(screen.getByTestId('placement-align-fixed').props.children).toBe('Stayed in place: Salon, Mutfak, Yatak');
+    expect(screen.getByTestId('placement-align-fixed').props.children).toBe('Stayed in place: Salon, Mutfak');
     expect(screen.queryByTestId('block-align-note')).toBeNull();
     // one tap on Geri al removes the result and its card (the step before it is the nudge)
     await fireEvent.press(screen.getByTestId('block-undo'));

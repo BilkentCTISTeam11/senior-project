@@ -48,6 +48,8 @@ export type BlockAlignNoneReason =
   | 'LIMIT'
   /** Walls remain out of the band that cannot be brought in with the other constraints (a notch, a nested room); nothing moved. */
   | 'UNSOLVABLE'
+  /** Nothing moved, and the block overlaps old rooms (scanned inside each other, or walls crossing): the summary carries the NESTED residuals and the overlap / crossing counts. */
+  | 'OVERLAPS'
   /** The proposal is not one rigid motion of the block (cannot happen with a healthy engine; never half-applied). */
   | 'NOT_RIGID';
 
@@ -59,7 +61,7 @@ export interface BlockAlignSummary {
   big: boolean;
   /** The rooms that move (the members, carried ones included), sorted by id, each with its own centroid shift and the "check it" mark. */
   moves: (PlacementAlignMove & { big: boolean })[];
-  /** The rooms the engine held fixed that are NOT members (every other room of a solved level): the card says "the other rooms stay". */
+  /** The rooms the engine held fixed that are NOT members and share at least one candidate pair (wall, door, crossing, overlap) with a member: the card says "the other rooms stay". */
   fixedSpaceIds: string[];
   /** Counts of what the block does to the home, before and after: only pairs with EXACTLY ONE member (the "N uyari" of the save prompt; pairs inside the block and between old rooms are not the block's). */
   before: PlacementAlignStats;
@@ -107,6 +109,21 @@ function blockStats(applied: PlacementAlignInput, memberIds: ReadonlySet<string>
   };
 }
 
+/** The non-members that form a pair with a member (a shared wall, a door, a crossing, a nested room) in `applied`, same level. */
+function partnersOf(applied: PlacementAlignInput, memberIds: ReadonlySet<string>): Set<string> {
+  const level = new Map(applied.spaces.map((s) => [s.id, s.levelId]));
+  const out = new Set<string>();
+  const add = (a: string, b: string) => {
+    if (memberIds.has(a) === memberIds.has(b) || level.get(a) !== level.get(b)) return;
+    out.add(memberIds.has(a) ? b : a);
+  };
+  const sw = sharedWalls(applied);
+  for (const b of sw.bodies) add(b.a.spaceId, b.b.spaceId);
+  for (const n of sw.notes) add(n.a.spaceId, n.b.spaceId);
+  for (const p of nestedPairs(applied as unknown as Parameters<typeof nestedPairs>[0])) add(p.aId, p.bId);
+  return out;
+}
+
 const isBig = (m: Pick<PlacementAlignMove, 'dx' | 'dz' | 'dRotationDeg'>) =>
   Math.hypot(m.dx, m.dz) > ALIGN_BIG_MOVE_M + 1e-8 || Math.abs(m.dRotationDeg) > ALIGN_BIG_TURN_DEG + 1e-6;
 
@@ -122,15 +139,19 @@ function summaryOf(
   const move: PlacementAlignMove = group
     ? { spaceId: group.groupId, dx: group.pivotDx, dz: group.pivotDz, dRotationDeg: group.dRotationDeg, groupId: group.groupId }
     : (result.moves[0] ?? { spaceId: firstId, dx: 0, dz: 0, dRotationDeg: 0 });
-  const before = blockStats(applyPlacementDraft(input, start), memberIds);
+  const startApplied = applyPlacementDraft(input, start);
+  const before = blockStats(startApplied, memberIds);
+  const residual = result.residual.filter((r) => r.spaceIds.some((id) => memberIds.has(id)));
+  // a room the block pairs with before or after the move, or that a residual names
+  const partners = new Set([...partnersOf(startApplied, memberIds), ...(result.moves.length > 0 ? partnersOf(applyPlacementDraft(input, result.draft), memberIds) : []), ...residual.flatMap((r) => r.spaceIds).filter((id) => !memberIds.has(id))]);
   return {
     move,
     big: isBig(move) || moves.some((m) => m.big),
     moves,
-    fixedSpaceIds: result.fixedSpaceIds.filter((id) => !memberIds.has(id)),
+    fixedSpaceIds: result.fixedSpaceIds.filter((id) => !memberIds.has(id) && partners.has(id)),
     before,
     after: result.moves.length > 0 ? blockStats(applyPlacementDraft(input, result.draft), memberIds) : before,
-    residual: result.residual.filter((r) => r.spaceIds.some((id) => memberIds.has(id))),
+    residual,
     blocked: result.blocked,
   };
 }
@@ -174,7 +195,9 @@ export function proposeBlockAlignment(
   if (result.moves.length === 0) {
     if (summary.residual.some((r) => r.reason === 'LIMIT')) return { kind: 'NONE', reason: 'LIMIT', summary };
     if (summary.residual.some((r) => r.reason === 'UNSOLVABLE')) return { kind: 'NONE', reason: 'UNSOLVABLE', summary };
-    // Nothing moved and nothing is wrong: the block is in the band if some wall of it faces a home room, else there is nothing to line up with.
+    // Rooms scanned inside each other, or walls crossing: not "aligned" and not "nothing to line up with" (the summary has the residuals and the counts).
+    if (summary.residual.some((r) => r.reason === 'NESTED') || summary.after.overlaps > 0 || summary.after.crossings > 0) return { kind: 'NONE', reason: 'OVERLAPS', summary };
+    // Nothing moved and nothing is wrong (or only a THICK gap / a DOOR_OFFSET, which are in `summary.residual`): the block is in the band if some wall of it faces a home room, else there is nothing to line up with.
     const applied = applyPlacementDraft(input, start);
     const level = new Map(applied.spaces.map((s) => [s.id, s.levelId]));
     const sw = sharedWalls(applied);

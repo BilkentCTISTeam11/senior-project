@@ -33,7 +33,6 @@ import {
   translateBlock,
   translatePose,
   type BlockDoorCandidate,
-  type BlockAlignNoneReason,
   type BlockDoorSnapInput,
   type BlockPose,
   type PlacementAlignResult,
@@ -121,10 +120,12 @@ type Dialog =
 type AlignCard = Pick<PlacementAlignResult, 'moves' | 'fixedSpaceIds' | 'before' | 'after' | 'residual' | 'blocked'>;
 
 /** Block mode: why nothing was proposed, as a plain sentence key (`homes.placement.align.*`). */
-const BLOCK_NONE_KEY: Partial<Record<BlockAlignNoneReason, string>> = {
+/** Widened to string: `OVERLAPS` (the block overlaps or crosses an old room) comes with the engine change and is compared as a string. */
+const BLOCK_NONE_KEY: Record<string, string | undefined> = {
   ALREADY_ALIGNED: 'blockAligned',
   NOTHING_TO_ALIGN: 'blockNothing',
   LIMIT: 'blockFar',
+  OVERLAPS: 'blockOverlaps',
 };
 
 /** The last "Kaymalari duzelt" answer; it is shown only while the draft is still the one it produced (`at`), any later edit or undo hides it. */
@@ -498,7 +499,9 @@ export function HomePlacementPanel({ home, levelId, viewAngle, selectedSpaceId, 
         const result = pose ? proposeBlockAlignment(started.home, started.history.present, pose, started.members) : null;
         if (!result || result.kind === 'NONE') {
           const noneKey = (result && BLOCK_NONE_KEY[result.reason]) ?? 'blockGeneric';
-          setAlignShown({ at: started.history.present, scope: 'block', noneKey, result: { moves: [], fixedSpaceIds: [], before: { crossings: 0, flagged: 0, overlaps: 0 }, after: { crossings: 0, flagged: 0, overlaps: 0 }, residual: [], blocked: [] } });
+          // The engine may attach what it found it could not fix (a thick wall, a nested room, a door offset...): the card lists it under the sentence.
+          const found = result?.summary;
+          setAlignShown({ at: started.history.present, scope: 'block', noneKey, result: { moves: [], fixedSpaceIds: [], before: { crossings: 0, flagged: 0, overlaps: 0 }, after: { crossings: 0, flagged: 0, overlaps: 0 }, residual: found?.residual ?? [], blocked: [] } });
           return;
         }
         const next = placementCommit(started.history, { ...started.history.present, ...blockDraft(started.members, result.block) }, { at: Date.now() });

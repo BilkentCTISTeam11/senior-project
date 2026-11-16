@@ -765,7 +765,8 @@
         "blockName": "Yeni odalar",
         "alreadyAligned": "Yeni odalar zaten duvarlara oturuyor.",
         "noWall": "Evdeki odalarla ortak duvar ya da kapı bulunamadı.",
-        "tooFar": "Yeni odalar evden çok uzakta: bloğu elle biraz yaklaştırın.",
+        "tooFar": "Kayma ya da dönme çok büyük: bloğu elle yaklaştırıp döndürün.",
+        "overlaps": "Yeni odalar evdeki bir odayla çakışıyor: bloğu elle ayırın.",
         "none": "Düzeltme bulunamadı."
       },
       "markCrossings_one": "Eski odalarla {{count}} oda çiftinde çakışma var.",

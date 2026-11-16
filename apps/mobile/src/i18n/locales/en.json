@@ -768,7 +768,8 @@
         "blockName": "New rooms",
         "alreadyAligned": "The new rooms already sit against the walls.",
         "noWall": "No shared wall or door with the rooms of the home was found.",
-        "tooFar": "The new rooms are too far from the home: move the block closer by hand.",
+        "tooFar": "The shift or turn is too large: move and turn the block closer by hand.",
+        "overlaps": "The new rooms overlap a room of the home: separate the block by hand.",
         "none": "No correction was found."
       },
       "markCrossings_one": "Overlap with the old rooms in {{count}} room pair.",

@@ -470,8 +470,12 @@ export interface RoofResult {
   /** Thickness of the slab (vertical, m): `ENVELOPE_ROOF_THICKNESS`, or the level's cap thickness for FLAT. */
   thickness: number;
   /**
-   * The roof footprint: the patch grown by the overhang (the union of the faces; always covers the patch). A winged roof is built over the RECTIFIED plan,
-   * so its footprint is the rectified plan grown by the overhang: up to `SNAP_DEVIATION` (0.15 m) wider than the patch grown, never narrower over it.
+   * The roof footprint: the patch grown by the overhang (the union of the faces). A winged roof is built over the RECTIFIED plan: accepted or refused on
+   * the mean-snapped plan, then pushed out so the scanned ring is inside it (never under the eave over the patch) as long as no line moves more than
+   * `SNAP_DEVIATION` (0.15 m) beyond its mean line. So the footprint is the rectified plan grown by the overhang: no line more than 0.15 m beyond the
+   * mean-snapped plan's, but, on a wall a few degrees off the grid, up to the wall's whole skew (about a quarter metre on a 10 m wall at 2 degrees)
+   * wider than the patch grown at its low end. Over the cap the mean plan is used and the roof may dip up to about 0.15 m x tan(pitch) under the eave
+   * there.
    * Nothing but the engine's own tests reads it today (the meshes use `cells`).
    */
   grown: MultiPoly2;

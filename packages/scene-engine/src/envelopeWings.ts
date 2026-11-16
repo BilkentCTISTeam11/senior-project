@@ -63,7 +63,9 @@ export interface WingedInput {
 }
 
 export type WingedResult =
-  | { ok: true; wings: RoofWing[]; cells: RoofCell[]; grown: MultiPoly2; ridgeY: number; ridgeLine: [Vec2, Vec2]; creases: RoofCrease[] }
+  | { ok: true; wings: RoofWing[]; cells: RoofCell[]; grown: MultiPoly2; ridgeY: number; ridgeLine: [Vec2, Vec2]; creases: RoofCrease[];
+      /** Which rectified plan the roof was built over (see `Rectified.plan`). */
+      plan: 'PUSHED' | 'MEAN' }
   | { ok: false; refusal: WingRefusal };
 
 const EPS = 1e-9;
@@ -90,10 +92,14 @@ const refuse = (refusal: WingRefusal): WingedResult => ({ ok: false, refusal });
 
 // ───────────────────────────── 1. rectify ─────────────────────────────
 
-interface Rectified {
+export interface Rectified {
   theta: number;
-  /** The snapped polygon in the local frame, counter-clockwise, no collinear vertices. */
+  /** The polygon the roof is built over, in the local frame, counter-clockwise, no collinear vertices: the pushed plan or, over the cap, the mean plan. */
   poly: Vec2[];
+  /** The mean-snapped plan that decided acceptance. */
+  meanPoly: Vec2[];
+  /** `PUSHED`: every line pushed out so the scanned ring is inside (no dip under the eave); `MEAN`: a push over `SNAP_DEVIATION`, the mean plan is used. */
+  plan: 'PUSHED' | 'MEAN';
 }
 
 const toLocal = (p: Vec2, c: number, s: number): Vec2 => [p[0] * c + p[1] * s, -p[0] * s + p[1] * c];
@@ -110,7 +116,8 @@ function distToRing(p: Vec2, ring: readonly Vec2[]): number {
   return best;
 }
 
-function rectify(ring: readonly Vec2[]): Rectified | WingRefusal {
+/** @internal exported for the engine's tests (not part of the package API). */
+export function rectify(ring: readonly Vec2[]): Rectified | WingRefusal {
   const cls = simplifyRing(ring, ENVELOPE_STEP_MIN, 3);
   if (cls.length < 4) return 'NOT_RECTILINEAR';
   if (cls.length > MAX_VERTICES) return 'TOO_MANY_WINGS';
@@ -148,38 +155,44 @@ function rectify(ring: readonly Vec2[]): Rectified | WingRefusal {
   if (m < 4 || m % 2 !== 0) return 'NOT_RECTILINEAR';
   const orient = pts.map((p, i) => orientOf(p, pts[(i + 1) % m]!));
   if (orient.some((x, i) => x === null || x === orient[(i + 1) % m])) return 'NOT_RECTILINEAR';
-  // The line each edge lies on: H edge -> a v, V edge -> a u. It is the OUTERMOST coordinate of the edge's two ends (not their mean): the roof
-  // is evaluated over the snapped plan, and a scanned edge a degree off the grid has one end beyond its mean line, in the overhang zone, where the
-  // roof falls away to the drip edge: up to 3 cm UNDER the eave over the patch itself. Outward means away from the interior (counter-clockwise:
-  // the interior is on the left of an edge), so an H edge running +u faces -v and a V edge running +v faces +u.
+  // Outward means away from the interior (counter-clockwise: the interior is on the left of an edge), so an H edge running +u faces -v and a V edge
+  // running +v faces +u.
   const outward = pts.map((p, i) => {
     const q = pts[(i + 1) % m]!;
     return orient[i] === 'H' ? (q[0] > p[0] ? -1 : 1) : q[1] > p[1] ? 1 : -1;
   });
-  const lineOf = pts.map((p, i) => {
-    const q = pts[(i + 1) % m]!;
-    const k = orient[i] === 'H' ? 1 : 0;
-    return outward[i]! > 0 ? Math.max(p[k]!, q[k]!) : Math.min(p[k]!, q[k]!);
-  });
-  // merge lines within CLUSTER (separately for u and v lines); a cluster whose edges all face the same way takes its outermost line, a mixed one
-  // (two walls facing each other within 3 cm: a sliver notch) the mean
-  const merge = (kind: 'H' | 'V') => {
-    const idx = lineOf.map((_, i) => i).filter((i) => orient[i] === kind).sort((x, y) => lineOf[x]! - lineOf[y]!);
-    let start = 0;
-    for (let k = 1; k <= idx.length; k++) {
-      if (k === idx.length || lineOf[idx[k]!]! - lineOf[idx[k - 1]!]! > CLUSTER) {
-        const group = idx.slice(start, k);
-        const dir = outward[group[0]!]!;
-        const same = group.every((i) => outward[i] === dir);
-        const to = same ? (dir > 0 ? Math.max : Math.min)(...group.map((i) => lineOf[i]!)) : group.reduce((a, i) => a + lineOf[i]!, 0) / group.length;
-        for (const i of group) lineOf[i] = to;
-        start = k;
+  // The line each edge lies on: H edge -> a v, V edge -> a u. MEAN: the mean of the edge's two ends (the plan that DECIDES accept / refuse, as it
+  // always did). OUTERMOST: the outermost coordinate of the two ends: a scanned edge a degree off the grid has one end beyond its mean line, in the
+  // overhang zone, where the roof falls away to the drip edge, up to 3 cm UNDER the eave over the patch itself.
+  const computeLines = (outermost: boolean): number[] => {
+    const lineOf = pts.map((p, i) => {
+      const q = pts[(i + 1) % m]!;
+      const k = orient[i] === 'H' ? 1 : 0;
+      if (!outermost) return (p[k]! + q[k]!) / 2;
+      return outward[i]! > 0 ? Math.max(p[k]!, q[k]!) : Math.min(p[k]!, q[k]!);
+    });
+    // merge lines within CLUSTER (separately for u and v lines); OUTERMOST: a cluster whose edges all face the same way takes its outermost line,
+    // a mixed one (two walls facing each other within 3 cm: a sliver notch) the mean
+    const merge = (kind: 'H' | 'V') => {
+      const idx = lineOf.map((_, i) => i).filter((i) => orient[i] === kind).sort((x, y) => lineOf[x]! - lineOf[y]!);
+      let start = 0;
+      for (let k = 1; k <= idx.length; k++) {
+        if (k === idx.length || lineOf[idx[k]!]! - lineOf[idx[k - 1]!]! > CLUSTER) {
+          const group = idx.slice(start, k);
+          const mean = group.reduce((a, i) => a + lineOf[i]!, 0) / group.length;
+          const dir = outward[group[0]!]!;
+          const same = group.every((i) => outward[i] === dir);
+          const to = outermost && same ? (dir > 0 ? Math.max : Math.min)(...group.map((i) => lineOf[i]!)) : mean;
+          for (const i of group) lineOf[i] = to;
+          start = k;
+        }
       }
-    }
+    };
+    merge('H');
+    merge('V');
+    return lineOf;
   };
-  merge('H');
-  merge('V');
-  const build = (): Vec2[] | null => {
+  const build = (lineOf: readonly number[]): Vec2[] | null => {
     let snapped: Vec2[] = pts.map((_, i) => {
       const prev = (i + m - 1) % m;
       return orient[i] === 'H' ? [lineOf[prev]!, lineOf[i]!] : [lineOf[i]!, lineOf[prev]!];
@@ -197,12 +210,29 @@ function rectify(ring: readonly Vec2[]): Rectified | WingRefusal {
     }
     return snapped;
   };
-  let snapped = build();
-  // The SCANNED ring (before simplifying: a step the simplification dropped, a kink vertex the merge dropped) must lie inside the snapped plan too:
+  const sound = (pl: Vec2[] | null): pl is Vec2[] => !!pl && pl.length >= 4 && pl.length % 2 === 0 && signedArea(pl) > 1e-6 && ringIsSimple(pl);
+
+  // 1. The MEAN-snapped plan DECIDES: accepted or refused exactly as before the roof was kept above its eave.
+  const meanLines = computeLines(false);
+  const meanPlan = build(meanLines);
+  if (!meanPlan) return 'NOT_RECTILINEAR';
+  if (meanPlan.length < 4 || meanPlan.length % 2 !== 0) return 'NOT_RECTILINEAR';
+  if (!(signedArea(meanPlan) > 1e-6) || !ringIsSimple(meanPlan)) return 'NOT_RECTILINEAR';
+  // the snapped plan stays close to the real one
+  const local = cls.map((p) => toLocal(p, c, s));
+  if (local.some((p) => distToRing(p, meanPlan) > SNAP_DEVIATION)) return 'NOT_RECTILINEAR';
+  const ratio = polyArea([meanPlan]) / Math.max(1e-9, Math.abs(signedArea(local)));
+  if (!(ratio > 0.9 && ratio < 1.1)) return 'NOT_RECTILINEAR';
+
+  // 2. For an accepted plan the roof is built on the plan pushed OUT so the scanned ring lies inside it (no dip under the eave), unless that moves
+  // a line more than SNAP_DEVIATION beyond its mean line: then the mean plan is used and the small dip accepted.
+  const lineOf = computeLines(true);
+  let pushed = build(lineOf);
+  // The SCANNED ring (before simplifying: a step the simplification dropped, a kink vertex the merge dropped) must lie inside the pushed plan too:
   // a vertex that does not pushes the line of the snapped edge nearest to it (the whole cluster on that line, facing the same way) out to it.
   const scanned = ring.map((p) => toLocal(p, c, s));
-  for (let guard = 0; snapped && guard < 4 * scanned.length + 8; guard++) {
-    const sn: Vec2[] = snapped;
+  for (let guard = 0; pushed && guard < 4 * scanned.length + 8; guard++) {
+    const sn: Vec2[] = pushed;
     let worst: { p: Vec2; d: number } | null = null;
     for (const p of scanned) {
       if (pointInPoly(p, [sn])) continue;
@@ -225,19 +255,13 @@ function rectify(ring: readonly Vec2[]): Rectified | WingRefusal {
     const to = dir > 0 ? Math.max(at, worst.p[k]!) : Math.min(at, worst.p[k]!);
     if (to === at) break;
     for (let i = 0; i < m; i++) if (orient[i] === kind && outward[i] === dir && Math.abs(lineOf[i]! - at) < 1e-9) lineOf[i] = to;
-    const next = build();
+    const next = build(lineOf);
     if (!next) break;
-    snapped = next;
+    pushed = next;
   }
-  if (!snapped) return 'NOT_RECTILINEAR';
-  if (snapped.length < 4 || snapped.length % 2 !== 0) return 'NOT_RECTILINEAR';
-  if (!(signedArea(snapped) > 1e-6) || !ringIsSimple(snapped)) return 'NOT_RECTILINEAR';
-  // the snapped plan stays close to the real one
-  const local = cls.map((p) => toLocal(p, c, s));
-  if (local.some((p) => distToRing(p, snapped) > SNAP_DEVIATION)) return 'NOT_RECTILINEAR';
-  const ratio = polyArea([snapped]) / Math.max(1e-9, Math.abs(signedArea(local)));
-  if (!(ratio > 0.9 && ratio < 1.1)) return 'NOT_RECTILINEAR';
-  return { theta, poly: snapped };
+  const moved = lineOf.reduce((mx, l, i) => Math.max(mx, Math.abs(l - meanLines[i]!)), 0);
+  if (sound(pushed) && moved <= SNAP_DEVIATION + 1e-9) return { theta, poly: pushed, meanPoly: meanPlan, plan: 'PUSHED' };
+  return { theta, poly: meanPlan, meanPoly: meanPlan, plan: 'MEAN' };
 }
 
 // ───────────────────────────── 2. decompose ─────────────────────────────
@@ -572,10 +596,17 @@ export function buildWingedRoof(input: WingedInput): WingedResult {
   if (input.polygon.length === 0) return refuse('DEGENERATE');
   if (input.polygon.length > 1) return refuse('HOLES');
   const outer = input.polygon[0]!;
-  const rf = rectify(outer);
+  let rf = rectify(outer);
   if (typeof rf === 'string') return refuse(rf);
-  const dec = decompose(rf.poly);
-  if (typeof dec === 'string') return refuse(dec);
+  // accept / refuse is decided on the mean plan; the pushed plan is used only if it decomposes too
+  const meanDec = decompose(rf.meanPoly);
+  if (typeof meanDec === 'string') return refuse(meanDec);
+  let dec = meanDec;
+  if (rf.plan === 'PUSHED') {
+    const pd = decompose(rf.poly);
+    if (typeof pd === 'string') rf = { ...rf, poly: rf.meanPoly, plan: 'MEAN' };
+    else dec = pd;
+  }
   const wings = makeWings(dec, input);
   const o = input.overhang;
   const poly = rf.poly;
@@ -783,7 +814,7 @@ export function buildWingedRoof(input: WingedInput): WingedResult {
   if (!Number.isFinite(ridgeY) || cells.some((cl) => !cl.plane.every(Number.isFinite) || cl.ring.some((p) => !Number.isFinite(p[0]) || !Number.isFinite(p[1])))) return refuse('DEGENERATE');
   // the ridge line goes with ridgeY: the highest wing's (the main wing's when they tie)
   const highest = outWings.reduce((best, w) => (w.ridgeY > best.ridgeY + 1e-9 ? w : best), outWings[0]!);
-  return { ok: true, wings: outWings, cells, grown, ridgeY, ridgeLine: highest.ridge, creases };
+  return { ok: true, wings: outWings, cells, grown, ridgeY, ridgeLine: highest.ridge, creases, plan: rf.plan };
 }
 
 /** Merges collinear, touching creases of one kind into maximal segments (home frame), sorted. */

@@ -993,7 +993,7 @@ export function proposeAlignment(input: PlacementAlignInput, rawDraft: Placement
   const blocked = new Map<string, PlacementAlignBlocked>();
   const solved = new Map<string, ComponentResult>(); // by the ids of a component: a stair round re-solves only what changed
   let kept = new Map<string, PlacementPose>();
-  let carriedNow = new Map<string, PlacementPose>(); // poses of the carried members of the groups that move
+  let carriedNow: Map<string, PlacementPose>; // poses of the carried members of the groups that move
   let givenUp: Map<string, GivenUp>;
   // Each round holds back at least one more lower space of a stair connection (a finite set), so the loop ends.
   for (;;) {

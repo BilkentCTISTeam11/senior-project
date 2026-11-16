@@ -181,7 +181,7 @@ describe('proposeBlockAlignment: the block the clients hold (members unplaced, o
     expect(r.kind).toBe('MOVED');
     if (r.kind !== 'MOVED') return;
     expect(r.summary.moves.map((m) => m.spaceId)).toEqual(A_IDS);
-    expect(r.summary.fixedSpaceIds).toEqual(HOME_IDS);
+    expect(r.summary.fixedSpaceIds).toEqual(['p1', 'p2']);
     expect(r.summary.move.groupId).toBe('n1');
     expect(Math.hypot(r.delta.dx, r.delta.dz) + Math.abs(r.delta.dRotation)).toBeGreaterThan(0.01);
     expect(Math.abs(r.delta.dRotation)).toBeGreaterThan(deg(0.1));
@@ -295,7 +295,7 @@ describe('proposeBlockAlignment: the answer does not depend on the home frame', 
       expect(r.kind).toBe('MOVED');
       if (r.kind !== 'MOVED' || baseR.kind !== 'MOVED') return;
       expect(r.summary.moves.map((m) => m.spaceId)).toEqual(A_IDS);
-      expect(r.summary.fixedSpaceIds).toEqual(HOME_IDS);
+      expect(r.summary.fixedSpaceIds).toEqual(['p1', 'p2']);
       for (const id of A_IDS) expect(near(poseAfter(c, id, r.block), r.proposed[id]!), id).toBe(true);
       expect(inBand(c, blockDraft(c.members, r.block))).toMatchObject({ crossings: 0, outside: 0 });
       // the same motion as in the base frame, carried into this frame (to the 1e-4 / 1e-5 of the frame test of the engine)
@@ -318,7 +318,7 @@ describe('proposeBlockAlignment: block shapes', () => {
     expect(r.kind).toBe('MOVED');
     if (r.kind !== 'MOVED') return;
     expect(r.summary.moves.map((m) => m.spaceId)).toEqual(A_IDS); // n3 on L1 moves with the others
-    expect(r.summary.fixedSpaceIds).toEqual(HOME_IDS);
+    expect(r.summary.fixedSpaceIds).toEqual(['p1']);
     for (const id of A_IDS) expect(near(poseAfter(c, id, r.block), r.proposed[id]!), id).toBe(true);
     expect(Math.abs(r.delta.dRotation)).toBeGreaterThan(deg(0.1));
   });
@@ -349,7 +349,7 @@ describe('proposeBlockAlignment: block shapes', () => {
     expect(r.kind).toBe('MOVED');
     if (r.kind !== 'MOVED') return;
     expect(near(poseAfter(c, 'n1', r.block), r.proposed.n1!)).toBe(true);
-    expect(r.summary.fixedSpaceIds).toEqual(HOME_IDS);
+    expect(r.summary.fixedSpaceIds).toEqual(['p1']);
   });
 });
 
@@ -397,3 +397,58 @@ describe('proposeBlockAlignment: nothing is proposed', () => {
 });
 
 const blockStartPoseOf = (c: Case) => poseOfDraft(c.members, startDraft(c));
+
+describe('proposeBlockAlignment: residuals when nothing moves', () => {
+  it('a block 40 cm off a wall is not "nothing to do": ALREADY_ALIGNED keeps the THICK residual lines and the counts', () => {
+    const c = makeCase();
+    const { draft, block } = clientState(c, offBy(c, 0, 0.29, 0));
+    const r = proposeBlockAlignment(c.input, draft, block, c.members);
+    expect(r).toMatchObject({ kind: 'NONE', reason: 'ALREADY_ALIGNED' });
+    if (r.kind !== 'NONE' || !r.summary) throw new Error('no summary');
+    expect(r.summary.residual.map((x) => x.reason)).toContain('THICK');
+    expect(r.summary.residual.every((x) => x.spaceIds.some((id) => A_IDS.includes(id)))).toBe(true);
+    expect(r.summary.before).toEqual(r.summary.after);
+    expect(r.summary.moves).toEqual([]);
+  });
+
+  it('a block dropped inside old rooms is OVERLAPS (not "already aligned"), with the NESTED residuals and the overlap count', () => {
+    const c = makeCase();
+    const { draft, block } = clientState(c, offBy(c, 0, -6, 0.5));
+    const r = proposeBlockAlignment(c.input, draft, block, c.members);
+    expect(r).toMatchObject({ kind: 'NONE', reason: 'OVERLAPS' });
+    if (r.kind !== 'NONE' || !r.summary) throw new Error('no summary');
+    expect(r.summary.residual.map((x) => x.reason)).toContain('NESTED');
+    expect(r.summary.after.overlaps).toBeGreaterThan(0);
+    expect(r.summary.after.crossings).toBeGreaterThan(0);
+  });
+
+  it('a room dropped on two old rooms with no wall or door pair is OVERLAPS (not "no shared wall or door") and keeps the count 2', () => {
+    const c = makeCase({ ids: ['n2'] });
+    const { draft, block } = clientState(c, offBy(c, 0, -14, 2.5));
+    const r = proposeBlockAlignment(c.input, draft, block, c.members);
+    expect(r).toMatchObject({ kind: 'NONE', reason: 'OVERLAPS' });
+    if (r.kind !== 'NONE' || !r.summary) throw new Error('no summary');
+    expect(r.summary.after.overlaps).toBe(2);
+    expect(r.summary.residual.map((x) => x.reason)).toEqual(['NESTED', 'NESTED']);
+  });
+});
+
+describe('proposeBlockAlignment: fixedSpaceIds lists only the old rooms that share a pair with the block', () => {
+  it('a block far from most of the home lists only the rooms it overlaps', () => {
+    const c = makeCase({ ids: ['n2'] });
+    const { draft, block } = clientState(c, offBy(c, 0, -14, 2.5));
+    const r = proposeBlockAlignment(c.input, draft, block, c.members);
+    if (r.kind !== 'NONE' || !r.summary) throw new Error('no summary');
+    const hit = new Set(r.summary.residual.flatMap((x) => x.spaceIds).filter((id) => HOME_IDS.includes(id)));
+    expect(r.summary.fixedSpaceIds).toEqual([...hit].sort());
+    expect(r.summary.fixedSpaceIds.length).toBeLessThan(HOME_IDS.length);
+  });
+
+  it('the placed block lists the rooms next to it, not the whole home', () => {
+    const c = makeCase();
+    const { draft, block } = clientState(c, offBy(c, ERR.phi, ERR.sx, ERR.sz));
+    const r = proposeBlockAlignment(c.input, draft, block, c.members);
+    if (r.kind !== 'MOVED') throw new Error('not moved');
+    expect(r.summary.fixedSpaceIds).toEqual(['p1', 'p2']);
+  });
+});

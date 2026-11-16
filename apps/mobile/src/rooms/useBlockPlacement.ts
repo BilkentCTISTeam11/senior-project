@@ -76,10 +76,12 @@ const NO_IDS: ReadonlySet<string> = new Set();
 const EMPTY_MARKS: BlockMarks = { crossings: 0, overlaps: 0, ids: new Set() };
 const planInput = (home: HomeDetail) => home as unknown as HomePlanInput;
 /** `homes.block.align.*` key of a NONE answer: one sentence per group of reasons (the rest is "Düzeltme bulunamadı"). */
-const NONE_KEY: Record<Extract<BlockAlignResult, { kind: 'NONE' }>['reason'], string> = {
+/** Typed by string: `OVERLAPS` (the block overlaps or crosses an old room) comes with the engine change; unknown reasons fall back to `none`. */
+const NONE_KEY: Record<string, string> = {
   ALREADY_ALIGNED: 'alreadyAligned',
   NOTHING_TO_ALIGN: 'noWall',
   LIMIT: 'tooFar',
+  OVERLAPS: 'overlaps',
   NO_MEMBERS: 'none',
   GROUP_FIXED: 'none',
   UNCARRIED_MEMBERS: 'none',
@@ -146,6 +148,8 @@ export interface BlockAlignModel {
   onRun: () => void;
   /** Plain-language sentence for a NONE answer (it changes nothing); null otherwise. */
   note: string | null;
+  /** What a NONE answer found it could not fix (same lines as the summary card's); empty otherwise. */
+  noteLines: PanelLine[];
   summary: AlignSummaryModel | null;
 }
 export interface BlockPanelModel {
@@ -642,7 +646,13 @@ export function useBlockPlacement(home: HomeDetail | undefined, viewAngle: numbe
 
   // The answer of "Kaymaları düzelt" is shown while it is the latest step (the draft it was made for is still the present one).
   const answer = proposal && proposal.draft === draft ? proposal.result : null;
-  const alignNote = answer && answer.kind === 'NONE' ? t(`homes.block.align.${NONE_KEY[answer.reason]}`) : null;
+  const alignNote = answer && answer.kind === 'NONE' ? t(`homes.block.align.${NONE_KEY[answer.reason as string] ?? 'none'}`) : null;
+  // A NONE answer may still say what it found it could not fix (thick wall, nested room, door offset...): the same lines as a MOVED card, under the sentence.
+  const residualLines = useCallback((list: Extract<BlockAlignResult, { kind: 'MOVED' }>['summary']['residual']): PanelLine[] => list.map((r) => {
+    const cm = r.reason === 'DOOR_OFFSET' ? num(Math.max(1, Math.abs(r.d ?? 0) * 100)) : num(Math.abs(r.d ?? 0) * 100);
+    return { key: `r-${r.pairKey}-${r.reason}`, tone: 'warn', text: t(`homes.placement.align.${ALIGN_RESIDUAL_KEY[r.reason]}`, { a: nameOf(r.spaceIds[0]), b: nameOf(r.spaceIds[1]), cm }) };
+  }), [nameOf, num, t]);
+  const alignNoteLines = useMemo<PanelLine[]>(() => (answer && answer.kind === 'NONE' && answer.summary ? residualLines(answer.summary.residual) : []), [answer, residualLines]);
   const alignSummary = useMemo<AlignSummaryModel | null>(() => {
     if (!answer || answer.kind !== 'MOVED') return null;
     const a = (key: string, options?: Record<string, unknown>) => t(`homes.placement.align.${key}`, options);
@@ -654,14 +664,11 @@ export function useBlockPlacement(home: HomeDetail | undefined, viewAngle: numbe
     const counts: { key: string; text: string }[] = [];
     if (summary.before.crossings > 0 || summary.after.crossings > 0) counts.push({ key: 'crossings', text: a('crossings', { before: summary.before.crossings, after: summary.after.crossings }) });
     if (summary.before.flagged > 0 || summary.after.flagged > 0) counts.push({ key: 'flagged', text: a('flagged', { before: summary.before.flagged, after: summary.after.flagged }) });
-    const residual: PanelLine[] = summary.residual.map((r) => {
-      const cm = r.reason === 'DOOR_OFFSET' ? num(Math.max(1, Math.abs(r.d ?? 0) * 100)) : num(Math.abs(r.d ?? 0) * 100);
-      return { key: `r-${r.pairKey}-${r.reason}`, tone: 'warn', text: a(ALIGN_RESIDUAL_KEY[r.reason], { a: nameOf(r.spaceIds[0]), b: nameOf(r.spaceIds[1]), cm }) };
-    });
+    const residual: PanelLine[] = residualLines(summary.residual);
     for (const blocked of summary.blocked) residual.push({ key: `b-${blocked.spaceId}`, tone: 'warn', text: a('blocked', { room: nameOf(blocked.spaceId) }) });
     const fixed = summary.fixedSpaceIds.map(nameOf).filter(Boolean);
     return { empty: false, moves, fixedText: fixed.length > 0 ? a('fixed', { rooms: fixed.join(', ') }) : null, counts, residual };
-  }, [angle, answer, nameOf, num, shiftParts, t]);
+  }, [angle, answer, nameOf, residualLines, shiftParts, t]);
 
   const panel = useMemo<BlockPanelModel | null>(() => {
     if (!base) return null;
@@ -676,10 +683,10 @@ export function useBlockPlacement(home: HomeDetail | undefined, viewAngle: numbe
       levelId, onLevel: setLevel,
       marks: { crossings: marks.crossings, overlaps: marks.overlaps, lines },
       canUndo: placementCanUndo(history) && !draggingIds && !saving && !computing, onUndo, saving, onRotate, onNudge, onCancel, onSave: () => { void onSave(); },
-      align: { computing, disabled: saving || computing || !!draggingIds, onRun: runAlign, note: alignNote, summary: alignSummary },
+      align: { computing, disabled: saving || computing || !!draggingIds, onRun: runAlign, note: alignNote, noteLines: alignNoteLines, summary: alignSummary },
       door,
     };
-  }, [alignNote, alignSummary, base, computing, door, draggingIds, history, levelId, levels, marks, members.length, onCancel, onNudge, onRotate, onSave, onUndo, runAlign, saving, setLevel, t]);
+  }, [alignNote, alignNoteLines, alignSummary, base, computing, door, draggingIds, history, levelId, levels, marks, members.length, onCancel, onNudge, onRotate, onSave, onUndo, runAlign, saving, setLevel, t]);
 
   const pending = useMemo<PendingBlockView[]>(() => (home ? pendingBlocks(home).map((b) => ({ key: b.key, count: b.members.length })) : []), [home]);
   const linkModel: BlockLinkModel | null = pendingLink

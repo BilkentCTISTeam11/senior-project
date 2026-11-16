@@ -22,8 +22,9 @@ jest.mock('react-native-reanimated', () => jest.requireActual('../test-utils/ges
 jest.mock('react-native-worklets', () => jest.requireActual('../test-utils/gestureMocks').workletsMock());
 jest.mock('../capabilities', () => ({ capabilityClass: 'A' }));
 // Review 2: the list screen reads `GET /buildings` only on an API that lists `building-massing@1` (a deep link reaches it without the Rooms tab's gate).
-let mockCapability: 'loading' | 'present' | 'absent' = 'present';
-jest.mock('../api/serverCapabilities', () => ({ ...jest.requireActual('../api/serverCapabilities'), useServerCapabilityStatus: jest.fn(() => mockCapability) }));
+let mockCapability: 'loading' | 'present' | 'absent' | 'error' = 'present';
+const mockRetryCapability = jest.fn();
+jest.mock('../api/serverCapabilities', () => ({ ...jest.requireActual('../api/serverCapabilities'), useServerCapabilityRead: jest.fn(() => ({ status: mockCapability, retry: mockRetryCapability })) }));
 jest.mock('../api/client', () => ({ client: { GET: jest.fn() }, useMe: jest.fn() }));
 jest.mock('expo-router', () => ({
   router: { push: jest.fn(), back: jest.fn(), replace: jest.fn(), canGoBack: jest.fn(() => true) }, useLocalSearchParams: jest.fn(),
@@ -126,6 +127,15 @@ describe('buildings list screen', () => {
     await fireEvent.press(screen.getByText('Retry'));
     await waitFor(() => expect(screen.getByText('Güneş Apt')).toBeTruthy());
     expect(calls('/api/v1/buildings')).toHaveLength(2);
+  });
+  it('a failed capability read (network error) is not "unavailable": the common error state with Retry, which asks again; nothing is requested meanwhile', async () => {
+    mockCapability = 'error';
+    const screen = await render(<BuildingsScreen />, { wrapper });
+    expect(screen.getByText('The building could not be loaded. Check your connection and try again.')).toBeTruthy();
+    expect(screen.queryByText('Buildings are not available on this server yet.')).toBeNull();
+    expect(calls('/api/v1/buildings')).toHaveLength(0);
+    await fireEvent.press(screen.getByText('Retry'));
+    expect(mockRetryCapability).toHaveBeenCalledTimes(1);
   });
   it('an API without building-massing@1 is never asked for buildings (deep link): the screen says they are not available yet', async () => {
     mockCapability = 'absent';
@@ -265,6 +275,16 @@ describe('building screen', () => {
     await waitFor(() => expect(screen.getByText('Building not found. It may have been deleted, or you may not have access.')).toBeTruthy());
     expect(screen.queryByText('Retry')).toBeNull();
     expect(screen.queryByTestId('building-web')).toBeNull();
+  });
+  it('a failed capability read (network error) is not "unavailable": the common error state with Retry, which asks again; no building is requested meanwhile', async () => {
+    mockCapability = 'error';
+    const screen = await render(<BuildingScreen />, { wrapper });
+    expect(screen.getByText('The building could not be loaded. Check your connection and try again.')).toBeTruthy();
+    expect(screen.queryByText('Buildings are not available on this server yet.')).toBeNull();
+    expect(client.GET).not.toHaveBeenCalled();
+    expect(mockProps).toBeUndefined();
+    await fireEvent.press(screen.getByText('Retry'));
+    expect(mockRetryCapability).toHaveBeenCalledTimes(1);
   });
   it('an API without building-massing@1 (deep link, restored navigation state): no building read, no 3D page (it is what asks for /massing), no error state; the screen says buildings are not available yet', async () => {
     mockCapability = 'absent';

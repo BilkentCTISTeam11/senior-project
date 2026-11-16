@@ -839,6 +839,7 @@ it.each([
   ['ALREADY_ALIGNED', 'blockAligned'],
   ['NOTHING_TO_ALIGN', 'blockNothing'],
   ['LIMIT', 'blockFar'],
+  ['OVERLAPS', 'blockOverlaps'],
   ['UNSOLVABLE', 'blockGeneric'],
   ['GROUP_FIXED', 'blockGeneric'],
   ['UNCARRIED_MEMBERS', 'blockGeneric'],
@@ -860,6 +861,29 @@ it.each([
   const got = rigidity(h, blockCall()[2]);
   expect(got.block.dx).toBeCloseTo(startBlock(h).dx, 9);
   expect(got.block.dz).toBeCloseTo(startBlock(h).dz, 9);
+});
+
+it('block align NONE with residuals: the sentence stays and the same residual lines as the normal mode are listed under it', async () => {
+  const h = makeHome();
+  await mount(h);
+  blockAlign.override = () => ({
+    kind: 'NONE',
+    reason: 'LIMIT',
+    summary: {
+      move: { spaceId: 'n1', dx: 0, dz: 0, dRotationDeg: 0 }, big: false, moves: [], fixedSpaceIds: ['a'],
+      before: { crossings: 0, flagged: 0, overlaps: 0 }, after: { crossings: 0, flagged: 0, overlaps: 0 }, blocked: [],
+      residual: [
+        { pairKey: 'a:1|n1:1', spaceIds: ['a', 'n1'], wallIndexes: [1, 1], d: 0.4, reason: 'THICK' },
+        { pairKey: 'a|n1', spaceIds: ['a', 'n1'], wallIndexes: null, d: null, reason: 'NESTED' },
+      ],
+    },
+  });
+  await pressAlign();
+  expect(q('placement-align-none')!.textContent).toBe('homes.placement.align.blockFar');
+  expect(q('placement-align-residual-THICK')!.textContent).toContain('homes.placement.align.');
+  expect(q('placement-align-residual-NESTED')).not.toBeNull();
+  expect(q('placement-align-moves')).toBeNull();
+  expect(undoButton().disabled).toBe(true);
 });
 
 it('block align: the answer disappears with the next edit', async () => {

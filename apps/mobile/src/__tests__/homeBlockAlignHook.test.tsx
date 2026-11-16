@@ -3,6 +3,7 @@ import { proposeBlockAlignment } from '@keyif/scene-engine';
 import { useBlockPlacement } from '../rooms/useBlockPlacement';
 import { BLOCK_KEY, blockHome, TRUE_HOME } from '../test-utils/blockHome';
 import i18n from '../i18n';
+import { toast } from '../ui';
 
 jest.mock('react-native-gesture-handler', () => jest.requireActual('../test-utils/gestureMocks').gestureHandlerMock());
 jest.mock('react-native-reanimated', () => jest.requireActual('../test-utils/gestureMocks').reanimatedMock());
@@ -12,10 +13,12 @@ jest.mock('@keyif/scene-engine', () => {
   const actual = jest.requireActual('@keyif/scene-engine');
   return { ...actual, proposeBlockAlignment: jest.fn(actual.proposeBlockAlignment) };
 });
+jest.mock('../ui/Toast', () => ({ ...jest.requireActual('../ui/Toast'), toast: { show: jest.fn() } }));
 jest.mock('../api/client', () => ({ client: { GET: jest.fn(), PUT: jest.fn(), PATCH: jest.fn(), DELETE: jest.fn(), POST: jest.fn() }, useMe: jest.fn() }));
 
 beforeAll(async () => { await i18n.changeLanguage('en'); });
 const home = blockHome();
+beforeEach(() => { jest.mocked(toast.show).mockClear(); });
 
 async function mount(angle = 0) {
   const hook = await renderHook(() => useBlockPlacement(home, angle));
@@ -70,7 +73,7 @@ describe('Kaymaları düzelt in block mode (hook)', () => {
     const summary = hook.result.current.panel!.align.summary!;
     expect(summary.empty).toBe(false);
     expect(summary.moves).toEqual([{ id: 'block', text: expect.stringMatching(/^New rooms: .*cm right/), big: false }]);
-    expect(summary.fixedText).toBe('Stayed in place: Salon, Mutfak, Yatak');
+    expect(summary.fixedText).toBe('Stayed in place: Salon, Mutfak');
     expect(summary.counts.length).toBeGreaterThan(0);
     await act(() => { hook.result.current.panel!.onNudge('up', false); });
     expect(hook.result.current.panel!.align.summary).toBeNull();
@@ -100,18 +103,66 @@ describe('Kaymaları düzelt in block mode (hook)', () => {
   });
 
   it.each([
-    ['LIMIT', 'The new rooms are too far from the home: move the block closer by hand.'],
+    ['LIMIT', 'The shift or turn is too large: move and turn the block closer by hand.'],
+    ['OVERLAPS', 'The new rooms overlap a room of the home: separate the block by hand.'],
     ['UNSOLVABLE', 'No correction was found.'],
     ['GROUP_FIXED', 'No correction was found.'],
     ['UNCARRIED_MEMBERS', 'No correction was found.'],
     ['NO_MEMBERS', 'No correction was found.'],
     ['NOT_RIGID', 'No correction was found.'],
   ] as const)('NONE (%s) shows one plain sentence and changes nothing', async (reason, text) => {
-    jest.mocked(proposeBlockAlignment).mockReturnValueOnce({ kind: 'NONE', reason });
+    jest.mocked(proposeBlockAlignment).mockReturnValueOnce({ kind: 'NONE', reason } as never);
     const hook = await mount();
     await run(hook);
     expect(hook.result.current.panel!.align.note).toBe(text);
     expect(hook.result.current.panel!.canUndo).toBe(false);
+  });
+
+  it('NONE with residuals: the sentence stays and the same residual lines as a MOVED card are listed under it', async () => {
+    const hook = await mount();
+    jest.mocked(proposeBlockAlignment).mockReturnValueOnce({
+      kind: 'NONE',
+      reason: 'LIMIT',
+      summary: {
+        move: { spaceId: 'n1', dx: 0, dz: 0, dRotationDeg: 0 }, big: false, moves: [], fixedSpaceIds: ['o1'],
+        before: { crossings: 0, flagged: 0, overlaps: 0 }, after: { crossings: 0, flagged: 0, overlaps: 0 }, blocked: [],
+        residual: [
+          { pairKey: 'n1:1|o1:1', spaceIds: ['n1', 'o1'], wallIndexes: [1, 1], d: 0.4, reason: 'THICK' },
+          { pairKey: 'n1|o1', spaceIds: ['n1', 'o1'], wallIndexes: null, d: null, reason: 'NESTED' },
+        ],
+      },
+    } as never);
+    await run(hook);
+    const { note, noteLines, summary } = hook.result.current.panel!.align;
+    expect(note).toBe('The shift or turn is too large: move and turn the block closer by hand.');
+    expect(summary).toBeNull();
+    expect(noteLines.map((l) => l.key)).toEqual(['r-n1:1|o1:1-THICK', 'r-n1|o1-NESTED']);
+    expect(noteLines[0]!.text).toContain('40');
+    expect(hook.result.current.panel!.canUndo).toBe(false);
+  });
+
+  it('NONE without residuals has no lines', async () => {
+    const hook = await mount();
+    await run(hook);
+    expect(hook.result.current.panel!.align.noteLines).toEqual([]);
+  });
+
+  it('is cancelled, not applied, when the draft/base changed while it computed (stale result): the engine is not asked and nothing is shown', async () => {
+    const hook = await mount();
+    await snapDoors(hook);
+    await act(() => { hook.result.current.panel!.onNudge('left', true); });
+    const before = ['n1', 'n2', 'n3'].map((id) => poseOf(hook, id));
+    jest.mocked(proposeBlockAlignment).mockClear();
+    await act(() => { hook.result.current.panel!.align.onRun(); });
+    expect(hook.result.current.panel!.align.computing).toBe(true);
+    // The block is entered again under the calculation: a new base and a new history.
+    await act(() => { hook.result.current.enter(BLOCK_KEY, 'l1'); });
+    await waitFor(() => expect(hook.result.current.panel!.align.computing).toBe(false));
+    expect(proposeBlockAlignment).not.toHaveBeenCalled();
+    expect(toast.show).toHaveBeenCalledWith('The calculation was cancelled because the plan changed meanwhile. Press Fix the shifts again.');
+    expect(hook.result.current.panel!.align.note).toBeNull();
+    expect(hook.result.current.panel!.align.summary).toBeNull();
+    expect(['n1', 'n2', 'n3'].map((id) => poseOf(hook, id))).not.toEqual(before);
   });
 
   it('says it in Turkish', async () => {
@@ -122,7 +173,7 @@ describe('Kaymaları düzelt in block mode (hook)', () => {
       expect(hook.result.current.panel!.align.note).toBe('Evdeki odalarla ortak duvar ya da kapı bulunamadı.');
       jest.mocked(proposeBlockAlignment).mockReturnValueOnce({ kind: 'NONE', reason: 'LIMIT' });
       await run(hook);
-      expect(hook.result.current.panel!.align.note).toBe('Yeni odalar evden çok uzakta: bloğu elle biraz yaklaştırın.');
+      expect(hook.result.current.panel!.align.note).toBe('Kayma ya da dönme çok büyük: bloğu elle yaklaştırıp döndürün.');
     } finally { await act(async () => { await i18n.changeLanguage('en'); }); }
   });
 

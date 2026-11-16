@@ -128,6 +128,7 @@ export function HomeBlockPanel({ model }: { model: BlockPanelModel }) {
       <Button testID="block-align-run" size="sm" variant="secondary" disabled={model.align.disabled} onPress={model.align.onRun}>{label('align.run')}</Button>
       {model.align.computing && <Note testID="block-align-computing">{label('align.computing')}</Note>}
       {model.align.note && <Note testID="block-align-note" color={colors.warningText}>{model.align.note}</Note>}
+      {model.align.noteLines.map((line) => <Note key={line.key} testID={`block-align-note-${line.key}`} color={toneColor[line.tone]}>{line.text}</Note>)}
       {model.align.summary && <AlignSummary summary={model.align.summary} label={label} />}
     </View>
 
