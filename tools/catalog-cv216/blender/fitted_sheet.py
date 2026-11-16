@@ -3,7 +3,8 @@
 `gen_bedding.py --fitted-sheet` generates the sheet assets from `params-24i.json`; this module holds everything that does not need Blender:
 
 * `sheet_sim` is the procedural builder of `cloth_drape/gen_cloth_drape.py` `fitted_sheet` (a closed 3 mm shell, 4 mm outside the mattress envelope, following the rolled
-  top edge r 0.025 and running down the sides to 2 mm above the mattress bottom), copied here so the generator owns it. The cloth script is NOT edited (its file sha is part
+  top edge r 0.025 and running down the sides to 2 mm above the bottom of the 0.235 mattress, i.e. to -0.233 below the mattress top; the cloth prototype stopped 4 mm higher because it
+  shifted the whole layer up by its offset: spec fix 2026-11-16, so `sheet_sim(.., h)` equals the prototype's `fitted_sheet(.., h + 0.004)`), copied here so the generator owns it. The cloth script is NOT edited (its file sha is part
   of the frozen manifest); `test_fitted_sheet.py` compares the two implementations vertex by vertex and face by face. The solver is never called.
 * ONE model per (width, colourway), built to the tallest B1 mattress (0.235) and top-aligned at the mattress top (F10 / F16, owner D17): on a 0.225 / 0.230 mattress the
   hem runs below the mattress bottom plane, into the opaque base / frame top.
@@ -80,7 +81,8 @@ def sheet_sim(w, z0, z1, mattress_h, tile):
     w = mattress width, z0 / z1 = mattress head / foot edge, mattress_h = the height the sheet is built for. Returns {verts, uvs, faces} (faces are quads and caps)."""
     hw = w / 2.0
     R = EDGE_R
-    ys = [R * (1 - math.cos(0.5 * math.pi * i / 6)) for i in range(7)] + [R + (mattress_h - BOTTOM_GAP_M - R) * i / 4 for i in range(1, 5)]
+    # the hem (the inner layer's lowest point, layer top = SHEET_OFFSET_M) ends BOTTOM_GAP_M above the bottom of the mattress the sheet is built for: -(mattress_h - 0.002) = -0.233
+    ys = [R * (1 - math.cos(0.5 * math.pi * i / 6)) for i in range(7)] + [R + (mattress_h - BOTTOM_GAP_M + SHEET_OFFSET_M - R) * i / 4 for i in range(1, 5)]
 
     def inset(y):
         return R - math.sqrt(max(0.0, R * R - (R - y) ** 2)) if y < R else 0.0
@@ -129,6 +131,68 @@ def sheet_sim(w, z0, z1, mattress_h, tile):
             ok = (nx * c[0] + ny * c[1] + nz * c[2]) * want > 0
         faces.append(fc if ok else tuple(reversed(fc)))
     return {"verts": verts, "uvs": [(v[0] / tile, v[2] / tile) for v in verts], "faces": faces}
+
+
+SMOOTH_LOOK = {"smoothLook": True, "reliefScale": 0.3}  # the duvet's smooth-cotton look (frozen manifest tune; `frozen_duvet.look_of`): satin field, relief x 0.3
+N_RING = 4 * (SEG + 1)  # vertices per ring
+N_Y = 11  # rings per layer
+
+
+def uv_mesh(mesh, tile):
+    """The UV-mapped mesh for one look: same geometry, UVs by unwrapping instead of the planar x / z projection (which stretched the vertical sides). Side rings use
+    u = arc length around the ring and v = distance down the profile (both metric / tile), the two top caps use (x, z) / tile on duplicated vertices, and the faces that
+    cross the ring seam use a copy of ring vertex 0 shifted by one perimeter. Vertices are appended in encounter order (deterministic); the base vertices keep their indices."""
+    v = mesh["verts"]
+    per = N_RING * N_Y
+
+    def key(idx):
+        return idx // per, (idx % per) // N_RING, idx % N_RING
+
+    dist = lambda a, b: math.sqrt(sum((a[k] - b[k]) ** 2 for k in range(3)))
+    cum, perim, prof = {}, {}, {}
+    for layer in (0, 1):
+        for i in range(N_RING):  # v = distance down the profile of THIS column (the rolled edge moves a column by different amounts on a corner arc and a side)
+            pc = [0.0]
+            for yi in range(1, N_Y):
+                pc.append(pc[-1] + dist(v[layer * per + (yi - 1) * N_RING + i], v[layer * per + yi * N_RING + i]))
+            prof[(layer, i)] = pc
+        for yi in range(N_Y):
+            base = layer * per + yi * N_RING
+            c = [0.0]
+            for i in range(1, N_RING):
+                c.append(c[-1] + dist(v[base + i - 1], v[base + i]))
+            cum[(layer, yi)] = c
+            perim[(layer, yi)] = c[-1] + dist(v[base + N_RING - 1], v[base])
+    out_v, out_uv, extra = list(v), [None] * len(v), {}
+
+    def uv_of(idx, shift):
+        layer, yi, i = key(idx)
+        ref = (layer, N_Y - 1)  # u from the straight-sided bottom ring, so a column has ONE u down the whole profile (rings shrink a little in the rolled edge)
+        return ((cum[ref][i] + shift * perim[ref]) / tile, prof[(layer, i)][yi] / tile)
+
+    def vertex(idx, kind):
+        if kind == 0:
+            if out_uv[idx] is None:
+                out_uv[idx] = uv_of(idx, 0)
+            return idx
+        k = (idx, kind)
+        if k not in extra:
+            extra[k] = len(out_v)
+            out_v.append(v[idx])
+            out_uv.append(uv_of(idx, 1) if kind == 1 else (v[idx][0] / tile, v[idx][2] / tile))
+        return extra[k]
+
+    faces = []
+    for f in mesh["faces"]:
+        if len(f) == N_RING:  # a top cap: planar (x, z)
+            faces.append(tuple(vertex(i, 2) for i in f))
+            continue
+        wrap = any(key(i)[2] == 0 for i in f) and any(key(i)[2] == N_RING - 1 for i in f)
+        faces.append(tuple(vertex(i, 1 if wrap and key(i)[2] == 0 else 0) for i in f))
+    for idx in range(len(v)):  # vertices only used by caps (none today) still need a UV
+        if out_uv[idx] is None:
+            out_uv[idx] = uv_of(idx, 0)
+    return {"verts": out_v, "uvs": out_uv, "faces": faces}
 
 
 def triangle_count(faces):

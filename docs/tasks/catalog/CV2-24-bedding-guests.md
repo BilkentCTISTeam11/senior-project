@@ -1,6 +1,17 @@
 # CV2-24 — Bedding as separate guest products on beds (66-B soft-host rules, 66-C assets and sets)
 
-Status: SPEC rev 15 — FINAL, pending implementation (2026-11-15; owner answers Q12-Q17 recorded as D17-D20). **Rev 15 applies the architect review of rev 14 (`CV2-24-architect-review-rev14.md`, F1-F23) and the owner answers to Q12/Q14 (§4.2b).** Rev 14 replaces the drape geometry of rev 9-13 (§4.2a.1, .3, .8 geometry rows, .9, .10) with the owner-accepted rev 16b design of `CV2-24-cloth-drape-plan.md`: a cloth-simulated SLAB duvet, a separate FITTED SHEET (çarşaf) asset, and frozen 4.2.3 cloth meshes (new §4.2b).** Rev 7 replaced the orientation tolerances with the depth contract shared with 66-D (§4). Rev 8 makes the bed depth minimum explicit and records the 66-D size-choice and bed-replace behaviours (§5).
+Status: SPEC rev 15.1 (2026-11-16: fitted-sheet implementation numbers, steps 4i0/4i; text below) on rev 15 — FINAL, pending implementation (2026-11-15; owner answers Q12-Q17 recorded as D17-D20). **Rev 15 applies the architect review of rev 14 (`CV2-24-architect-review-rev14.md`, F1-F23) and the owner answers to Q12/Q14 (§4.2b).** Rev 14 replaces the drape geometry of rev 9-13 (§4.2a.1, .3, .8 geometry rows, .9, .10) with the owner-accepted rev 16b design of `CV2-24-cloth-drape-plan.md`: a cloth-simulated SLAB duvet, a separate FITTED SHEET (çarşaf) asset, and frozen 4.2.3 cloth meshes (new §4.2b).** Rev 7 replaced the orientation tolerances with the depth contract shared with 66-D (§4). Rev 8 makes the bed depth minimum explicit and records the 66-D size-choice and bed-replace behaviours (§5).
+- **Rev 15.1 (2026-11-16, steps 4i0 + 4i implemented; orchestrator decisions):**
+  - **Fitted-sheet gate (4.2b.5):** "sink only below the mattress-bottom plane" is replaced by a documented tolerance: above that plane the sheet skin may intrude by at most its own
+    0.007 m into a frame box the mattress itself already touches. Measured: 6 mm into every headboard (baza-kapitone `headboard`, ahsap-karyola `boards`, dosemeli-cerceve `headboard`), 3 mm into the
+    metal bed's `foot_post` (post-to-mattress gap 4 mm); the receipts keep the literal per-style numbers.
+  - **Fitted-sheet extent:** the hem reaches -0.233 below the mattress top (2 mm above the bottom of the 0.235 mattress): bounds height 0.240, `down` 0.233. The prototype's 4 mm shorter extent is corrected.
+    Sink below the mattress-bottom plane (allowed): 0 on the 0.235 mattress, 3.05 mm on the 0.230 wood base, 1.45 mm on the 0.230 metal base, 7.85 mm on the 0.225 mattress.
+  - **Look and UV:** the sheet uses the duvet's smooth-cotton look (a stripe colourway keeps its stripes); UVs are unwrapped (sides by arc length, caps planar), 1 UV unit = tile metres.
+  - **Leaf:** `carsaf` is created HIDDEN (flipped ACTIVE at the 4k release, owner go); one combined frozen file + one migration (`20261119120000_catalog_carsaf_leaf`) instead of a new soft-host file version.
+    `slotKind` data (no DB column): yastik pillow, carsaf sheet, yorgan-nevresim top, battaniye top, yatak-ortusu top (until 4m), kirlent pillow.
+  - **Prices:** `seed-import-defaults-carsaf-b2.json` holds PLACEHOLDER prices (500-1250), real prices are set at the freeze.
+  - **Steps:** 4j gains the carsaf roles / canonical-leaf / public-gate overlay (required); a new release step R-CV224 pins {v2, carsaf}.
 - **Rev 15 (2026-11-15, architect review of rev 14, verdict "not ready for 4g-4j as written"; owner answers Q12 and Q14):**
   - **Owner answers 2026-11-15 recorded as D17-D20; questions 12-17 closed; status FINAL pending implementation.**
   - **Data model:**
@@ -66,6 +77,7 @@ Split of the work:
 | Architect 1 | The soft-host v2 migration **fails closed** (`RAISE EXCEPTION`) when a guest leaf is missing. CV2-22 rev 3 §4.5 states the same | §3.2 |
 | Architect 6 | **No throw in a set that contains a duvet.** Every set's default arrangement is pairwise disjoint (fit-tested) | §4.4 |
 | Architect 9 | Width auto-pick, layering and category spots are owned by **66-D** in the editor window. **B2 goes ACTIVE only after 66-D is live** | §5, §8 |
+| D21 (rev 15.1, orchestrator 2026-11-16) | **Fitted-sheet numbers:** intrusion tolerance 0.007 m (skin) into frame boxes the mattress touches replaces "sink only below the plane"; hem at -0.233 (bounds 0.240, `down` 0.233); smooth-cotton look, unwrapped UVs; leaf HIDDEN until 4k; combined migration; placeholder prices | §4.2b.5, 4i0, 4i |
 | D20 (rev 15, owner 2026-11-15) | **Fitted-sheet leaf `carsaf`** (title "Çarşaf"), with **all 8 duvet colourways** (ranforce beyaz / gri / bej / toz-pembe, saten ekru / antrasit, çizgili lacivert-beyaz, keten haki): every duvet colourway then has a matched "nevresim takımı"; 6 widths × 8 = 48 sheet assets | §4.2b.5, 4i0 |
 | D19 (rev 15, owner 2026-11-15) | **Bedspread = thin slab:** side drop 0.15-0.25 m below the mattress top, **no turn-down**, head end **not** under the pillows (it starts after the pillow zone, head offset 0.55 like the duvet) | §4.2b.3, step 4m |
 | D18 (rev 15, owner 2026-11-15) | **"Nevresim takımı"** = bundle of existing members with a matched colourway, price = sum, **no set discount**, width resolved at placement, swapping a slot removes that member from the set, 2 pillowcases for widths ≥ 140 and 1 for ≤ 120 | §4.2b.6, step 4l |
@@ -582,9 +594,9 @@ after that rebuild and a re-bake against the fitted-sheet envelope.
 
 **4.2b.5 Fitted sheet (çarşaf) asset (D12; F9, F10, F16; the owner's Q13 pick changed)**
 
-*Geometry.* Procedural, pure Python and deterministic; already in `gen_cloth_drape.py` `fitted_sheet` and moved into the generator in 4i.
-- A closed 3 mm shell, 4 mm outside the mattress envelope, following the rolled top edge (r 0.025) and running down the sides. Corners are rounded by the
-  offset.
+*Geometry.* Procedural, pure Python and deterministic; copied from `gen_cloth_drape.py` `fitted_sheet` into `fitted_sheet.py` in 4i (the cloth script stays unchanged; the hem is 4 mm lower than the prototype, rev 15.1).
+- A closed 3 mm shell, 4 mm outside the mattress envelope, following the rolled top edge (r 0.025) and running down the sides to -0.233 below the mattress top (rev 15.1: bounds height 0.240,
+  `down` 0.233). Corners are rounded by the offset.
 - 1 228 triangles.
 - Zero penetration into the mattress. The geometry is identical on 4.2.3 and 5.2.2; only the GLB encoding differs.
 
@@ -594,8 +606,9 @@ after that rebuild and a re-bake against the fitted-sheet envelope.
 - There is no engine stretch (the scene schema has no per-item scale), no `soft_host_mattress_h` column, no importer or mirror write and no pick-by-height
   rule.
 - Decided (D17).
-- 4i gate: sheet vs all four B1 frame-box styles, with penetration allowed **only below the mattress-bottom plane** (receipt `sinkBelowMattressM`), and
-  sheet vs mattress 0.
+- 4i gate (rev 15.1): sheet vs all four B1 frame-box styles at the engine placement. Above that style's mattress-bottom plane the sheet may intrude by at most its own skin
+  0.007 m, only into a frame box the mattress itself already touches (measured: 6 mm headboards, 3 mm metal foot posts); below the plane it may sink freely (receipt `sinkBelowMattressM`,
+  0 / 3.05 / 1.45 / 7.85 mm on baza / wood / metal / dosemeli). The receipts keep the literal per-style numbers. Sheet vs mattress: 0.
 - Fall back to two heights (12 per colourway) only if that gate fails on a style.
 
 *The sheet is a `down`-carrying drape-version-4 guest (F9).* The catalogue origin is bottom-centre (Q4), and the sheet runs from ≈ −0.233 to +0.007 around
@@ -1145,7 +1158,8 @@ Within a family, the price rises with width.
 | 4h | **`gen_bedding.py` reads the frozen duvet meshes** (replacing `cover_mesh` + `skirt_mesh` for the duvet), sha check, UV rescale per look, the smooth-cotton duvet looks (params), receipts with the measured drape and the §4.2b.1 gates as asserts and pytest; folded models, pillows, throws unchanged; the §4.2b.8 set-arrangement test | M | none (repo only) | 48 duvet assets pass the gates; byte-identical twice on the image; existing tests green; `gen_textile.py` / `gen_common.py` unchanged |
 | 4i0 | **CV2-22 amendment:** a fitted-sheet leaf (name proposal `carsaf`, under the bedding parent next to `yorgan-nevresim`) and the soft-host v2 rules entry on `yatak` and `cocuk-karyolasi` with `slotKind` (§4.2b.6); the CV2-22 owner is informed; a new frozen soft-host file version | S (spec + frozen json) | none until the release | CV2-22 reviewers; fail-closed preflight covers the new leaf |
 | 4i | **Fitted-sheet generator and products:** `fitted_sheet` moved into the generator (pure), 6 models per colourway (0.235, top-aligned), own material, receipts, params and ids; the frame-box sink gate (§4.2b.5) | M | none (repo only) | penetration 0 into the mattress, sink only below the mattress bottom on all four styles, ≤ 2 000 triangles, deterministic |
-| 4j | **Data follow-up (no migration):** `drape-v1.json` v4 with the rules table (§4.2b.7), the drift check against the manifest, fixtures regenerated (fit matrix, explicit sizes, guard rows), importer accepting version 4 and the sheet rows | M | none (repo only; importer change ships with the next release but imports nothing HIDDEN-sensitive before 4k) | fixture drift tests; importer plan tests; parity JSON for the engine constant |
+| 4j | **Data follow-up (no migration):** `drape-v1.json` v4 with the rules table (§4.2b.7), the drift check against the manifest, fixtures regenerated (fit matrix, explicit sizes, guard rows), importer accepting version 4 and the sheet rows, **and the `carsaf` overlay in `@keyif/catalog-manifest` (roles row with the `renoda-fixture` bottom-centre origin rule, canonical-leaf entry, public gate list; generated from `catalog-cv224-carsaf-v1.json`, its own sha pins, the CV2-22 overlay files unchanged): required, the importer's `mergedRoles` gate refuses carsaf records without it** | M | none (repo only; importer change ships with the next release but imports nothing HIDDEN-sensitive before 4k) | fixture drift tests; importer plan tests; parity JSON for the engine constant; overlay pin and merge tests, a carsaf record passes the gate |
+| R-CV224 | **Release script** `ops/cv224-soft-host-deploy.sh` (§3.3) pins the migration set {`20261112120000_catalog_soft_host_v2`, `20261119120000_catalog_carsaf_leaf`} (plus `CV224_EXTRA_MIGRATIONS`); its post phase expects `yatak` / `cocuk-karyolasi` to hold the carsaf `to` rows and the other four hosts the v2 rows, and `carsaf` to exist HIDDEN; inverse order carsaf, v2, CV2-22 M2 | S | live (data only, no visible effect) | script dry run; read-back of the six host rows and the leaf; second deploy no-op |
 | 4k | **Engine / editor (unowned, ClickUp z8tj1j079v):** `DRAPE_RULES_BY_VERSION` + parity test, unknown version fails closed, depth undersize with the head offset, the sheet guest (layer 0, no lift), `slotKind` swaps and the top-slot exclusivity, capabilities as §5a.1b | L | live (behind `BEDDING_DRAPE_ENABLED`) | §5a.10 tests updated; parity with the regenerated fixture |
 | 4l | **"Nevresim takımı" set spec** (bundle of existing members, §4.2b.6 defaults) | S (spec) | none | owner approval |
 | 4m | **Bedspread slab rebuild** (owner Q12): new tune, simulated against the sheet envelope, owner look round, then a manifest version with the 6 bedspreads | M | none (repo only) | owner look OK; gates; receipts |

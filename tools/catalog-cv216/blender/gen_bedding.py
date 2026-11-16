@@ -1400,10 +1400,17 @@ def sheet_model(inputs, bed_params, member):
     return {"mesh": mesh, "info": info, "facts": facts, "gates": gates, "styleInputs": sis}
 
 
+def sheet_look(look):
+    """The duvet's smooth-cotton look (`frozen_duvet.look_of`: satin field, relief x 0.3) for a sheet colourway. A stripe look keeps its stripe kind (the duvet's override would
+    turn the stripes into plain satin; the sheet must show them on all sides) with the same relief scaling."""
+    if look["kind"] == "stripe":
+        return dict(look, reliefM=round(look["reliefM"] * FS.SMOOTH_LOOK["reliefScale"], 6))
+    return FD.look_of(look, FS.SMOOTH_LOOK)
+
+
 def sheet_with_tile(model, tile):
-    """The design mesh with the look's metric tile applied to its UVs (the geometry is shared between looks)."""
-    m = model["mesh"]
-    return {"verts": m["verts"], "faces": m["faces"], "uvs": [(v[0] / tile, v[2] / tile) for v in m["verts"]]}
+    """The UV-mapped mesh for the look's metric tile (`fitted_sheet.uv_mesh`: unwrapped sides, planar caps); the geometry is shared between looks."""
+    return FS.uv_mesh(model["mesh"], tile)
 
 
 def sheet_mesh_sha(mesh):
@@ -2116,6 +2123,7 @@ def generate_sheet_asset(inputs, bed_params, bed_raw, asset, model, directory, i
     sp = inputs["sheet"]
     aid = asset["assetId"]
     lv, look, cw = asset_view(p, asset)
+    look = sheet_look(look)  # the duvet's smooth-cotton look, each colourway keeps its colour
     seed = C.seed_of(aid)
     mesh = sheet_with_tile(model, look["tileM"])
     fp = sheet_footprint(p, model)

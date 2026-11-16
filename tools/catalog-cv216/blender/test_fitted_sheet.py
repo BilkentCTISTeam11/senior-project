@@ -5,9 +5,9 @@
 The geometry, the gates against the four B1 frame-box styles, the params validation, the ids and the placeholder prices are pure Python. The generation tests run a local
 Blender (env BLENDER, else /opt/homebrew/bin/blender, else `blender` on PATH) and are skipped when there is none; GLB bytes are deterministic only on the 4.2.3 image
 (spec 4.2b.2 F12a), so they assert geometry, receipt content and byte equality of repeated runs on THIS machine, never equality with the server's GLB hashes.
-The numbers below are written out as literals, so the tests do not check the generator against itself. Those from spec 4.2b.5 / 4.2b.7 are the outer footprint (mattress + 0.014),
-the 1 228 triangles and `down = bounds height - 0.007`; the bounds height 0.236, `down` 0.229 and the 3.85 mm sink are MEASURED outputs of the prototype geometry (the spec text
-says about -0.233 .. +0.007), pinned here so a geometry change is noticed, not confirmed by the spec.
+The numbers below are written out as literals, so the tests do not check the generator against itself: the outer footprint (mattress + 0.014), the 1 228 triangles,
+the extent -0.233 .. +0.007 (bounds height 0.240, `down` 0.233 = height - 0.007; the hem 2 mm above the bottom of the 0.235 mattress) are from spec 4.2b.5 / 4.2b.7; the per-style
+sink and intrusion numbers are measured and pinned so a geometry change is noticed.
 """
 import copy
 import importlib.util
@@ -39,9 +39,9 @@ PARAMS = HERE / "params-24b2.json"
 SHEET_PARAMS = HERE / "params-24i.json"
 PRICE_FILE = HERE.parents[2] / "packages" / "catalog-manifest" / "data" / "seed-import-defaults-carsaf-b2.json"
 WIDTHS = ["90", "100", "120", "140", "160", "180"]
-# member -> (outer w, outer l, mesh sha256 prefix): outer = mattress + 0.014 (spec 4.2b.7 carsaf row); height 0.236, down 0.229, 1 228 triangles on every width
-SPEC = {"90": (0.914, 1.914, "1020ea22c0845cbb"), "100": (1.014, 2.014, "4ecf98782bc1f540"), "120": (1.214, 2.014, "1587ac82c3c812fd"), "140": (1.414, 1.914, "a378391dbc397173"),
-        "160": (1.614, 2.014, "d78e317f51cc7512"), "180": (1.814, 2.014, "24fb9f2033b9d647")}
+# member -> (outer w, outer l, mesh sha256 prefix): outer = mattress + 0.014 (spec 4.2b.7 carsaf row); height 0.240, down 0.233, 1 228 triangles on every width
+SPEC = {"90": (0.914, 1.914, "9df75a4f78d617a1"), "100": (1.014, 2.014, "9af7b7b695304674"), "120": (1.214, 2.014, "de6e4183903e322c"), "140": (1.414, 1.914, "c2948212685cf99c"),
+        "160": (1.614, 2.014, "07f1a5d164c0f930"), "180": (1.814, 2.014, "d0bf8d2ba1353f58")}
 # files owned by step 4j / 4h that step 4i must not change (sha256 of the committed bytes)
 UNTOUCHED = {"drape-v1.json": "c1133d12867ff3ed195054146676f4254c2e9a9a1fc70463e5a612aef565a1a9",
              "fit-matrix-24b2.json": "c58266baeafc4f3c698dc0cb40a1c80ae7d3d8e5ce09b436dde1539e392ef2e4",
@@ -135,10 +135,10 @@ class GeometryTest(unittest.TestCase):
             mod = model(m)
             w, l, sha = SPEC[m]
             info = mod["info"]
-            self.assertEqual((info["outer"]["w"], info["outer"]["l"], info["outer"]["h"]), (w, l, 0.236), m)
-            self.assertEqual(info["down"], 0.229, m)  # bounds height - 0.007
+            self.assertEqual((info["outer"]["w"], info["outer"]["l"], info["outer"]["h"]), (w, l, 0.24), m)
+            self.assertEqual(info["down"], 0.233, m)  # bounds height - 0.007
             self.assertAlmostEqual(info["outer"]["h"] - info["down"], 0.007, places=6)
-            self.assertEqual(info["drape"], {"side": 0.0, "foot": 0.0, "down": 0.229})
+            self.assertEqual(info["drape"], {"side": 0.0, "foot": 0.0, "down": 0.233})
             self.assertEqual(info["support"], {"w": w, "l": l})
             self.assertTrue(0 < info["down"] < info["outer"]["h"])  # the CHECK `down < bounds_height`
             self.assertEqual(FS.triangle_count(mod["mesh"]["faces"]), 1228, m)
@@ -170,16 +170,16 @@ class GeometryTest(unittest.TestCase):
                 a, b, c = v[f[0]], v[f[k]], v[f[k + 1]]
                 vol += (a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0])) / 6.0
         self.assertGreater(vol, 0.0)
-        self.assertLess(vol, 0.03 * 1.014 * 2.014 * 0.236)  # a 3 mm shell, not a solid block
+        self.assertLess(vol, 0.03 * 1.014 * 2.014 * 0.24)  # a 3 mm shell, not a solid block
 
     def test_parity_with_the_cloth_script_fitted_sheet(self):
-        """`fitted_sheet.sheet_sim` is a copy of `gen_cloth_drape.fitted_sheet`: same vertices and faces (UVs are the metric UVs of the look)."""
+        """`fitted_sheet.sheet_sim(h)` is the cloth prototype's `fitted_sheet(h + 0.004)` (rev 15.1 moved the hem 4 mm down: -0.233): same vertices, faces and planar UVs."""
         _, bed = inputs()
         for m, mh in (("90", 0.235), ("160", 0.235), ("160", 0.225), ("180", 0.23)):
             d = G.derive(bed, "baza-kapitone", inputs()[0]["base"]["params"]["widths"][WIDTHS.index(m)]["bedSize"])
             env = {"w": d["w"], "z0": d["z0"], "z1": d["z1"]}
             tune = {"sheetOffsetM": 0.004, "sheetThickM": 0.003, "tileM": 0.5}
-            a = CD.fitted_sheet(env, mh, tune)
+            a = CD.fitted_sheet(env, mh + 0.004, tune)
             b = FS.sheet_sim(d["w"], d["z0"], d["z1"], mh, 0.5)
             self.assertEqual(a["verts"], b["verts"])
             self.assertEqual([tuple(f) for f in a["faces"]], [tuple(f) for f in b["faces"]])
@@ -192,12 +192,48 @@ class GeometryTest(unittest.TestCase):
             self.assertEqual(json.dumps(a["facts"], sort_keys=True), json.dumps(b["facts"], sort_keys=True))
             self.assertEqual(gen.sheet_envelope_sha(a, inputs()[0]["sheet"]), gen.sheet_envelope_sha(b, inputs()[0]["sheet"]))
 
-    def test_the_uv_scale_follows_the_look_tile(self):
-        mod = model("90")
-        for tile in (0.5, 0.25):
-            m = gen.sheet_with_tile(mod, tile)
-            self.assertEqual(m["verts"], mod["mesh"]["verts"])
-            self.assertEqual(m["uvs"][5], (m["verts"][5][0] / tile, m["verts"][5][2] / tile))
+    def test_uv_density_is_metric_on_the_sides(self):
+        """The unwrapped UVs keep 1 UV unit = tile metres on every side-ring edge (the planar x / z projection stretched the long sides to solid colour)."""
+        import math
+
+        for m in ("90", "180"):
+            mod = model(m)
+            for tile in (0.5, 0.25):
+                u = FS.uv_mesh(mod["mesh"], tile)
+                n, per = len(mod["mesh"]["verts"]), FS.N_RING * FS.N_Y
+                self.assertEqual(u["verts"][:n], mod["mesh"]["verts"])
+                self.assertEqual(len(u["verts"]), len(u["uvs"]))
+                self.assertEqual(FS.triangle_count(u["faces"]), 1228)
+                ratios = []
+                for f in u["faces"]:
+                    if len(f) != 4 or len({min(i, n - 1) // per for i in f}) > 1:
+                        continue  # caps and the rim between the layers
+                    for a, b in zip(f, f[1:] + f[:1]):
+                        ratios.append(math.dist(u["uvs"][a], u["uvs"][b]) * tile / math.dist(u["verts"][a], u["verts"][b]))
+                self.assertGreater(len(ratios), 2000)
+                self.assertGreater(min(ratios), 0.95)
+                self.assertLess(max(ratios), 1.1)
+
+    def test_uv_long_side_covers_its_length(self):
+        mod = model("160")
+        u = FS.uv_mesh(mod["mesh"], 0.5)
+        us = [p[0] for p in u["uvs"]]
+        self.assertGreater((max(us) - min(us)) * 0.5, 2 * (1.614 + 2.014) - 0.2)  # u runs once around the perimeter
+
+    def test_the_sheet_uses_the_duvet_smooth_look(self):
+        man = json.loads((HERE / "cloth_drape" / "frozen" / "cloth-drape-v1" / "manifest.json").read_text("utf-8"))
+        tune = man["files"]["yorgan-nevresim-160"]["tune"]
+        self.assertEqual((tune["smoothLook"], tune["reliefScale"]), (FS.SMOOTH_LOOK["smoothLook"], FS.SMOOTH_LOOK["reliefScale"]))
+        look = inputs()[0]["base"]["params"]["looks"]["ranforce"]
+        smooth = gen.FD.look_of(look, FS.SMOOTH_LOOK)
+        self.assertEqual(smooth["kind"], "satin")
+        self.assertAlmostEqual(smooth["reliefM"], look["reliefM"] * 0.3, places=6)
+        self.assertEqual(gen.sheet_look(look), smooth)
+        p = inputs()[0]["base"]["params"]
+        stripe = p["looks"][p["colourways"]["cizgili-lacivert-beyaz"]["look"]]
+        self.assertEqual(stripe["kind"], "stripe")
+        self.assertEqual(gen.sheet_look(stripe)["kind"], "stripe")  # the stripes survive on the sheet
+        self.assertAlmostEqual(gen.sheet_look(stripe)["reliefM"], stripe["reliefM"] * 0.3, places=6)
 
 
 class GateTest(unittest.TestCase):
@@ -211,19 +247,19 @@ class GateTest(unittest.TestCase):
                 self.assertEqual(s["maxPenetrationIntoMattressM"], 0.0, (m, s["style"]))  # sheet vs mattress: 0
                 self.assertLessEqual(abs(s["seatMinusTopY"]), 0.001)  # the engine seat plane equals the mattress top (B1 seat error <= 0.2 mm)
 
-    def test_sink_below_the_mattress_bottom_only_on_the_lowest_mattress(self):
-        """Built to 0.235: the hem is 4 mm below the bottom plane of the 0.225 mattress (dosemeli-cerceve), above the plane on the taller ones."""
+    def test_sink_below_the_mattress_bottom_follows_the_mattress_height(self):
+        """Built to 0.235 (hem at -0.233, 2 mm above that mattress's bottom): 0 on baza-kapitone, 3.05 mm on the 0.230 mattresses (wood / metal bed bases differ), 7.85 mm on the 0.225."""
         for m in WIDTHS:
             sinks = {s["style"]: s["sinkBelowMattressM"] for s in model(m)["facts"]["perStyle"]}
             self.assertEqual(sinks["baza-kapitone"], 0.0)
-            self.assertEqual(sinks["ahsap-karyola"], 0.0)
-            self.assertEqual(sinks["metal-karyola"], 0.0)
-            self.assertAlmostEqual(sinks["dosemeli-cerceve"], 0.00385, places=5)
+            self.assertAlmostEqual(sinks["ahsap-karyola"], 0.00305, places=5)
+            self.assertAlmostEqual(sinks["metal-karyola"], 0.00145, places=5)
+            self.assertAlmostEqual(sinks["dosemeli-cerceve"], 0.00785, places=5)
             self.assertEqual(model(m)["facts"]["sinkBelowMattressM"], sinks["dosemeli-cerceve"])
 
-    def test_the_literal_rule_fails_and_the_intrusion_is_bounded(self):
-        """Spec 4.2b.5 says "penetration only below the mattress-bottom plane". The 7 mm shell cannot meet that literally: it reaches 6 mm into every headboard
-        (3 styles) and 3 mm into the metal bed's foot posts. The generator bounds the deepest intrusion at the sheet skin (0.007) and reports the literal count."""
+    def test_the_documented_tolerance_replaces_the_literal_rule(self):
+        """Spec 4.2b.5 (rev 15.1): the sheet may intrude above the mattress-bottom plane by at most its own skin (0.007) into a frame box the mattress already touches: 6 mm into
+        every headboard (3 styles), 3 mm into the metal bed's foot posts. The literal point count is reported in the receipt."""
         mod = model("160")
         by = {s["style"]: s for s in mod["facts"]["perStyle"]}
         self.assertGreater(by["baza-kapitone"]["literalPointsAboveMattressBottomInsideBoxes"], 0)
@@ -274,7 +310,7 @@ class GateTest(unittest.TestCase):
 
     def test_the_glb_check_catches_a_wrong_export(self):
         mod = model("160")
-        good = {"min": [-0.807, 0.0, -1.007], "max": [0.807, 0.236, 1.007], "triangles": 1228, "bytes": 700000, "materials": ["FittedSheet"], "primitiveMaterials": ["FittedSheet"]}
+        good = {"min": [-0.807, 0.0, -1.007], "max": [0.807, 0.24, 1.007], "triangles": 1228, "bytes": 700000, "materials": ["FittedSheet"], "primitiveMaterials": ["FittedSheet"]}
         gen.check_sheet_glb(mod, good)
         for patch, text in (({"max": [0.907, 0.236, 1.007]}, "outer"), ({"min": [-0.807, 0.01, -1.007]}, "min y"), ({"triangles": 1000}, "GLB triangles"),
                             ({"bytes": 5 * 1024 * 1024}, "bytes"), ({"materials": ["Glass"]}, "glass"), ({"primitiveMaterials": ["a", "b"]}, "exactly one")):
@@ -353,11 +389,11 @@ class BlenderTest(unittest.TestCase):
             self.assertEqual(r, r2)
             self.assertEqual(r["assetId"], aid)
             self.assertEqual((r["leaf"], r["colourway"], r["member"]), ("carsaf", "ranforce-gri", "160"))
-            self.assertEqual(r["drape"], {"side": 0.0, "foot": 0.0, "down": 0.229})
+            self.assertEqual(r["drape"], {"side": 0.0, "foot": 0.0, "down": 0.233})
             self.assertEqual(r["support"], {"w": 1.614, "l": 2.014})
-            self.assertEqual(r["restPlaneY"], 0.229)
+            self.assertEqual(r["restPlaneY"], 0.233)
             self.assertEqual(r["builtForMattressM"], 0.235)
-            self.assertAlmostEqual(r["sinkBelowMattressM"], 0.00385, places=5)
+            self.assertAlmostEqual(r["sinkBelowMattressM"], 0.00785, places=5)
             self.assertEqual(r["sheetMeshSha256"][:16], SPEC["160"][2])
             self.assertEqual(r["geometry"], "procedural-fitted-sheet-v1")
             self.assertEqual(r["imageDigest"], "local-dry-run")
@@ -366,7 +402,7 @@ class BlenderTest(unittest.TestCase):
             self.assertEqual(r["baseParamsSha256"], FS.file_sha256(PARAMS))
             self.assertEqual(r["fittedSheetSha256"], FS.file_sha256(HERE / "fitted_sheet.py"))
             self.assertEqual(r["measured"]["triangles"], 1228)
-            self.assertEqual(r["measured"]["outer"], {"width": 1.614, "height": 0.236, "depth": 2.014})
+            self.assertEqual(r["measured"]["outer"], {"width": 1.614, "height": 0.24, "depth": 2.014})
             self.assertEqual(r["measured"]["primitiveMaterials"], ["FittedSheet"])
             self.assertIn("KHR_materials_sheen", r["measured"]["extensionsUsed"])
             self.assertTrue(all(g["ok"] for g in r["measured"]["facts"]["gates"].values()))
