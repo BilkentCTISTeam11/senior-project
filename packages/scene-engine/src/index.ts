@@ -170,3 +170,5 @@ export * from './envelopeBalconies';
 export * from './envelopeRoof';
 export * from './envelopeMeshes';
 export * from './surroundings';
+export * from './buildingExterior';
+export * from './buildingSynthetic';

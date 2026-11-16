@@ -67,8 +67,17 @@ export interface OutlineAt {
   fallback: boolean;
 }
 
+/**
+ * P3-8e S1: the building's closing rule, off by default (`undefined` = the home shell's closing, so every home output stays byte-identical):
+ * gaps narrower than `slotClose` (m) between grown units are closed and, with `fillHoles`, EVERY enclosed hole is filled (the unscanned common core).
+ */
+export interface OutlineClose {
+  slotClose: number;
+  fillHoles: boolean;
+}
+
 /** The union of the rooms' grown polygons and its closing (the shell's `outlineOf` with a growth). Never throws. */
-export function levelOutlineAt(polys: readonly (readonly Vec2[])[], t: number): OutlineAt {
+export function levelOutlineAt(polys: readonly (readonly Vec2[])[], t: number, closeOpts?: OutlineClose): OutlineAt {
   if (polys.length === 0) return { outline: [], closed: [], fallback: false };
   // The room polygons are snapped to 1 nm: a home frame rotated by a multiple of 90 degrees leaves 1e-15 of noise on every vertex, and the
   // morphological closing of `offsetRing` then fails on a rectangle that is a hair off the axis (the closed outline grew by the closing
@@ -85,7 +94,9 @@ export function levelOutlineAt(polys: readonly (readonly Vec2[])[], t: number): 
     return { outline: raw, closed: [biggest], fallback: true };
   }
   try {
-    const { closed } = closeWithGaps(outline, SHELL_CLOSE + CLOSE_MARGIN, SHELL_MIN_HOLE_AREA);
+    const { closed } = closeOpts
+      ? closeWithGaps(outline, closeOpts.slotClose / 2 + CLOSE_MARGIN, closeOpts.fillHoles ? Infinity : SHELL_MIN_HOLE_AREA)
+      : closeWithGaps(outline, SHELL_CLOSE + CLOSE_MARGIN, SHELL_MIN_HOLE_AREA);
     return { outline, closed, fallback: false };
   } catch {
     return { outline, closed: outline, fallback: true };

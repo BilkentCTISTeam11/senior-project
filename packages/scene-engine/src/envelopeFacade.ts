@@ -537,7 +537,7 @@ export function applyDoorAnswers(levels: EnvelopeLevel[], segments: FacadeSegmen
   const has = (k: string) => Object.prototype.hasOwnProperty.call(answers, k);
   const lowestFloor = Math.min(...levels.flatMap((l) => l.rooms.map((r) => r.y0)));
   const groundY = (finite(lowestFloor) ? lowestFloor : 0) - Math.max(0, o.floorAboveGround ?? 0);
-  const entrance = entranceOf({ levels, segments }, input);
+  const entrance = o.entrance === 'NONE' ? null : entranceOf({ levels, segments }, input);
   const order = new Map(input.spaces.map((s, i) => [s.id, i]));
   const slot = (spaceId: string, openingId: string) => input.spaces.find((s) => s.id === spaceId)?.room.openings.findIndex((x) => x.id === openingId) ?? 0;
   const askable = new Map<string, Askable>();
@@ -589,7 +589,7 @@ export function buildEnvelope(input: DollhouseInput, o: EnvelopeOptions = {}): E
     below = segs;
   }
   const { undecided, stale } = applyDoorAnswers(levels, segments, input, o);
-  const entrance = entranceOf({ levels, segments }, input);
+  const entrance = o.entrance === 'NONE' ? null : entranceOf({ levels, segments }, input);
   if (entrance) {
     const seg = segments.find((s) => s.id === entrance.segmentId);
     if (seg) seg.openings = seg.openings.map((x) => (x.id === entrance.openingId ? { ...x, kind: 'ENTRANCE' as const } : x));

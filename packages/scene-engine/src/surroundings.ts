@@ -1,7 +1,7 @@
 import type { ExteriorPlot, Vec2 } from '@keyif/scene-schema';
 import { applyDoorAnswers, entranceOf, facadeSegments } from './envelopeFacade';
 import { envelopeLevels } from './envelopeLevels';
-import type { EnvelopeOptions } from './envelopeTypes';
+import type { Envelope, EnvelopeOptions } from './envelopeTypes';
 import type { MeshData } from './extrude';
 import type { DollhouseInput } from './homeDollhouse';
 import { unionMulti, type MultiPoly2 } from './offsetRing';
@@ -666,7 +666,7 @@ export function surroundingsGroundOf(input: DollhouseInput, o: EnvelopeOptions =
     const segments = facadeSegments(lowest, input, { ...o, levels, belowSegments: [] });
     // The per-door answers decide the entrance exactly as in `buildEnvelope` (an `EXTERIOR_DOOR` door is preferred, a `BALCONY` / unanswered / `UNSCANNED_ROOM` one is not a door).
     applyDoorAnswers(levels, segments, input, o);
-    const found = entranceOf({ levels, segments }, input);
+    const found = o.entrance === 'NONE' ? null : entranceOf({ levels, segments }, input);
     let entrance: SurroundingsEntrance | null = null;
     if (found) {
       const seg = segments.find((s) => s.id === found.segmentId);
@@ -678,6 +678,60 @@ export function surroundingsGroundOf(input: DollhouseInput, o: EnvelopeOptions =
       }
     }
     return { outline: footprint, baseY: lowest.baseY, topY: Math.max(...levels.map((l) => l.capTopY)), entrance };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * P3-8e: the ground of an ALREADY BUILT envelope (no second `envelopeLevels`, no second facade pass): the footprint is the union of every level's
+ * outer outline, `baseY` the lowest skinned slab underside, `topY` the highest cap top, and the entrance the one the envelope derived (`null` for an
+ * envelope built with `entrance: 'NONE'`: nothing is drawn until the user marks one, see `buildingEntranceAt`). `null` for an envelope with no level.
+ */
+export function surroundingsGroundFromEnvelope(env: Pick<Envelope, 'levels' | 'segments' | 'entrance'>): SurroundingsGround | null {
+  try {
+    const lowest = env.levels[0];
+    if (!lowest || lowest.outer.length === 0) return null;
+    const footprint = footprintOf(env.levels.map((l) => l.outer));
+    if (!footprint) return null;
+    let entrance: SurroundingsEntrance | null = null;
+    if (env.entrance) {
+      const seg = env.segments.find((x) => x.id === env.entrance!.segmentId);
+      const op = seg?.openings.find((x) => x.id === env.entrance!.openingId);
+      if (seg && op && seg.length > 1e-9) {
+        const u = (op.u0 + op.u1) / 2;
+        const dir: V = [(seg.b[0] - seg.a[0]) / seg.length, (seg.b[1] - seg.a[1]) / seg.length];
+        entrance = { point: [seg.a[0] + dir[0] * u, seg.a[1] + dir[1] * u], normal: [seg.normal[0], seg.normal[1]] };
+      }
+    }
+    return { outline: footprint, baseY: lowest.baseY, topY: Math.max(...env.levels.map((l) => l.capTopY)), entrance };
+  } catch {
+    return null;
+  }
+}
+
+/** P3-8e: a stored entrance point is snapped to the nearest facade segment of the lowest level when it lies within this distance (m); beyond it the point is stale. */
+export const BUILDING_ENTRANCE_SNAP = 3;
+
+/**
+ * P3-8e: the entrance the user marked on the plan (a point in the frame of the envelope), applied AFTER the envelope: the point is projected onto
+ * the nearest facade segment of the LOWEST level; `null` when there is no such segment within `BUILDING_ENTRANCE_SNAP` (the caller reports
+ * `ENTRANCE_STALE` and draws no entrance). The normal is the segment's outward normal. Pure; never throws.
+ */
+export function buildingEntranceAt(env: Pick<Envelope, 'levels' | 'segments'>, point: Vec2 | null | undefined): SurroundingsEntrance | null {
+  try {
+    const lowest = env.levels[0];
+    if (!lowest || !point || !finite(point[0]) || !finite(point[1])) return null;
+    let best: { d: number; at: Vec2; normal: Vec2; id: string } | null = null;
+    for (const seg of env.segments) {
+      if (seg.levelId !== lowest.levelId || !(seg.length > 1e-9)) continue;
+      const dx = (seg.b[0] - seg.a[0]) / seg.length, dz = (seg.b[1] - seg.a[1]) / seg.length;
+      const u = Math.min(seg.length, Math.max(0, dx * (point[0] - seg.a[0]) + dz * (point[1] - seg.a[1])));
+      const at: Vec2 = [seg.a[0] + dx * u, seg.a[1] + dz * u];
+      const d = Math.hypot(point[0] - at[0], point[1] - at[1]);
+      if (!best || d < best.d - 1e-9 || (Math.abs(d - best.d) <= 1e-9 && seg.id < best.id)) best = { d, at, normal: [seg.normal[0], seg.normal[1]], id: seg.id };
+    }
+    return best && best.d <= BUILDING_ENTRANCE_SNAP ? { point: best.at, normal: best.normal } : null;
   } catch {
     return null;
   }

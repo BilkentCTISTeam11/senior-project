@@ -3,6 +3,9 @@ import {
   ENVELOPE_PATCH_MIN_AREA,
   ENVELOPE_ROOF_THICKNESS,
   ENVELOPE_STEP_MIN,
+  ENVELOPE_ROOF_WING_MIN_WIDTH,
+  type BuildingRoofScope,
+  type BuildingRoofSettings,
   type Envelope,
   type EnvelopeLevel,
   type EnvelopeNote,
@@ -19,7 +22,7 @@ import {
   type WingRefusal,
 } from './envelopeTypes';
 import { along, boundaryIntervals, coveredRanges, edgesOf, finite, meanWidth, pointInPoly, rightNormal, subtractIntervals } from './envelopeGeometry';
-import { convexHull, intersectMulti, multiArea, offsetMulti, polyArea, simplifyRing, type MultiPoly2, type Poly2 } from './offsetRing';
+import { convexHull, differenceMulti, intersectMulti, multiArea, offsetMulti, polyArea, simplifyRing, unionMulti, type MultiPoly2, type Poly2 } from './offsetRing';
 import { minAreaRect, signedArea } from './polygon';
 import { buildWingedRoof } from './envelopeWings';
 
@@ -64,7 +67,7 @@ export function resolveRoofSettings(exterior: HomeExterior | null | undefined): 
  * TOP, every patch with scope ALL; the others are flat `TERRACE` patches (the setbacks). `runs` are the patch's boundary edges that lie on the
  * level's outer face (an eave or a parapet goes there, not along an upper storey); `spaceIds` the level's rooms under the patch.
  */
-export function roofPatches(env: Pick<Envelope, 'levels'>, settings: RoofSettings): RoofPatch[] {
+export function roofPatches(env: Pick<Envelope, 'levels'>, settings: RoofSettings | BuildingRoofSettings): RoofPatch[] {
   const out: RoofPatch[] = [];
   for (const lv of env.levels) {
     let index = 0;
@@ -72,7 +75,7 @@ export function roofPatches(env: Pick<Envelope, 'levels'>, settings: RoofSetting
     const above = lv.aboveLevelId ? env.levels.find((l) => l.levelId === lv.aboveLevelId) : undefined;
     for (const polygon of lv.capRegion) {
       if (polygon.length === 0 || polyArea(polygon) < ENVELOPE_PATCH_MIN_AREA || meanWidth(polygon) < ENVELOPE_STEP_MIN) continue;
-      const isRoof = lv.aboveLevelId === null || settings.scope === 'ALL';
+      const isRoof = lv.aboveLevelId === null || settings.scope === 'ALL' || (settings.scope === 'WINGS' && meanWidth(polygon) >= ENVELOPE_ROOF_WING_MIN_WIDTH);
       const runs: RoofPatchRun[] = [];
       for (const ring of polygon) {
         ring.forEach((p, i) => {
@@ -183,7 +186,7 @@ interface Built {
 }
 
 /** S1b: a notched rectilinear patch (what the single gable / hip refuse) as wings; `built` or the limit that refused it. */
-function tryWinged(patch: RoofPatch, settings: RoofSettings, hip: boolean, tan: number): { built: Built } | { refusal: WingRefusal } {
+function tryWinged(patch: RoofPatch, settings: RoofSettings | BuildingRoofSettings, hip: boolean, tan: number): { built: Built } | { refusal: WingRefusal } {
   try {
     const w = buildWingedRoof({ polygon: patch.polygon, eave: patch.eaveY, tan, overhang: settings.overhang, hip, ridgeShort: settings.ridge === 'SHORT' });
     if (!w.ok) return { refusal: w.refusal };
@@ -325,7 +328,7 @@ function buildShed(outer: readonly Vec2[], patch: Poly2, runs: readonly RoofPatc
  * `RIDGE_HIGH` (ridge over 4 m above the eave), `ROOF_BELOW_CEILING` (the underside at a corner of a room under the roof is below that
  * room's ceiling), `ROOF_SETTING_CLAMPED`. `rooms` are the level's rooms. Pure; never throws.
  */
-export function roofFor(patch: RoofPatch, settings: RoofSettings, rooms: readonly EnvelopeRoom[]): RoofResult {
+export function roofFor(patch: RoofPatch, settings: RoofSettings | BuildingRoofSettings, rooms: readonly EnvelopeRoom[]): RoofResult {
   const requested: RoofType = patch.kind === 'ROOF' ? settings.type : 'FLAT';
   const notes: EnvelopeNote[] = [{ code: 'ROOF_SCHEMATIC', levelId: patch.levelId, patchId: patch.id }];
   const note = (code: EnvelopeNoteCode, value?: number, spaceId?: string) => notes.push({ code, levelId: patch.levelId, patchId: patch.id, ...(value !== undefined ? { value } : {}), ...(spaceId ? { spaceId } : {}) });
@@ -445,9 +448,88 @@ export function roofFor(patch: RoofPatch, settings: RoofSettings, rooms: readonl
   };
 }
 
+/** The region with every part narrower than `2 * w` opened away (an erosion by `w`, then a mitred growth by `w`); the region itself when a step fails. */
+function openRegion(mp: MultiPoly2, w: number): MultiPoly2 {
+  if (mp.length === 0) return mp;
+  try {
+    return offsetMulti(offsetMulti(mp, -w), w);
+  } catch {
+    return mp;
+  }
+}
+
 /** The roofs of every patch of the envelope for the given settings (`null` = the derived defaults). Pure; never throws. */
 export function buildRoofs(env: Pick<Envelope, 'levels'>, exterior: HomeExterior | null | undefined): RoofResult[] {
-  const settings = resolveRoofSettings(exterior);
+  return buildRoofsWith(env, resolveRoofSettings(exterior));
+}
+
+/** `buildRoofs` for already resolved settings (a home's `resolveRoofSettings` or a building's `resolveBuildingRoofSettings`). Pure; never throws. */
+export function buildRoofsWith(env: Pick<Envelope, 'levels'>, settings: RoofSettings | BuildingRoofSettings): RoofResult[] {
   const roomsOf = new Map<string, readonly EnvelopeRoom[]>(env.levels.map((l: EnvelopeLevel) => [l.levelId, l.rooms]));
   return roofPatches(env, settings).map((p) => roofFor(p, settings, roomsOf.get(p.levelId) ?? []));
+}
+
+// ───────────────────────────── buildings ─────────────────────────────
+
+/** The roof input of a building (`BuildingExterior.roof`, S3): every field optional, the scope defaults to `WINGS`, the type to HIP (owner 2026-11-16). */
+export interface BuildingRoofInput {
+  type?: RoofType;
+  pitchDeg?: number;
+  overhang?: number;
+  ridge?: 'LONG' | 'SHORT';
+  fall?: number;
+  parapet?: number;
+  accessible?: boolean;
+  scope?: BuildingRoofScope;
+}
+
+/**
+ * P3-8e: the roof settings of a building. Same defaults, ranges and clamping as `resolveRoofSettings` (shared code path), except the default type
+ * is HIP (kırma, owner answer 2026-11-16) and the scope is read as it is (`TOP`, `ALL` or `WINGS`, default `WINGS`): it does NOT go through the
+ * home enum mapping, which turns everything but `ALL` into `TOP`.
+ */
+export function resolveBuildingRoofSettings(roof: BuildingRoofInput | null | undefined): BuildingRoofSettings {
+  const { type, scope: _scope, ...rest } = roof ?? {};
+  const base = resolveRoofSettings({ v: 1, roof: { ...rest, type: type ?? 'HIP', scope: 'TOP' } } as HomeExterior);
+  const scope: BuildingRoofScope = roof?.scope === 'TOP' || roof?.scope === 'ALL' || roof?.scope === 'WINGS' ? roof.scope : 'WINGS';
+  return { ...base, scope };
+}
+
+/**
+ * P3-8e: the roofs of a building before the cut against higher wings: `buildRoofsWith` on the cap regions with the ribbons opened away (see
+ * `buildBuildingRoofs`). Exported for the tests that show the cut is needed; the views use `buildBuildingRoofs`.
+ */
+export function buildBuildingRoofsUntrimmed(env: Pick<Envelope, 'levels'>, settings: BuildingRoofSettings): RoofResult[] {
+  // The cap region keeps a 0.05 m ribbon where a higher wing stands flush over the level (the cap tucks under its wall); next to a stepped wing the
+  // ribbon is part of the wing's patch and turns it into a patch with a hole (no pitched roof). Roofs read the region with such ribbons opened away.
+  const cleaned = { levels: env.levels.map((l) => ({ ...l, capRegion: openRegion(l.capRegion, ENVELOPE_STEP_MIN / 2) })) };
+  return buildRoofsWith(cleaned, settings);
+}
+
+/**
+ * P3-8e: the roofs of a building: `buildRoofsWith` then, for every roof, the edges that stand against a HIGHER wing lose their overhang: each roof
+ * face and its footprint are cut by the outer faces of every level above the roof's level (shrunk 0.05 m, the very line the cap region stops at), so
+ * no roof reaches into a higher skin. Faces keep their planes; a face the cut splits becomes several. A failing cut leaves that roof as built.
+ */
+export function buildBuildingRoofs(env: Pick<Envelope, 'levels'>, settings: BuildingRoofSettings): RoofResult[] {
+  const roofs = buildBuildingRoofsUntrimmed(env, settings);
+  const floorOf = new Map(env.levels.map((l) => [l.levelId, l.floorY]));
+  return roofs.map((roof) => {
+    const floor = floorOf.get(roof.levelId);
+    if (floor === undefined) return roof;
+    const higher = env.levels.filter((l) => l.floorY > floor + 0.05 && l.outer.length > 0);
+    if (higher.length === 0) return roof;
+    try {
+      const region = unionMulti(higher.map((l) => offsetMulti(l.outer, -0.05)).filter((m) => m.length > 0));
+      if (region.length === 0) return roof;
+      const cells: RoofCell[] = roof.cells.flatMap((c) => {
+        const cut = differenceMulti([[c.ring, ...c.holes]], region);
+        return cut.filter((p) => p.length > 0 && polyArea([p[0]!]) > 1e-6).map((p) => ({ ring: p[0]!.map((v) => [v[0], v[1]] as Vec2), holes: p.slice(1).map((h) => h.map((v) => [v[0], v[1]] as Vec2)), plane: c.plane }));
+      });
+      if (cells.length === 0) return roof;
+      return { ...roof, cells, grown: differenceMulti(roof.grown, region) };
+    } catch {
+      return roof;
+    }
+  });
 }

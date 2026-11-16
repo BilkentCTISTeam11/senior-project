@@ -4,6 +4,7 @@ import { isDollhouseDrawable, type DollhouseInput } from './homeDollhouse';
 import { homeStairs, type HomeStair } from './homeStairs';
 import { hasFootprint, isOutdoorSpace, lowerMedian, roomInfo, SHELL_CAP_THICKNESS, TALL_MARGIN } from './homeShell';
 import {
+  ENVELOPE_BUILDING_SLOT_CLOSE,
   ENVELOPE_DEFAULT_WALL,
   ENVELOPE_STEP_MIN,
   ENVELOPE_WALL_MAX,
@@ -14,7 +15,7 @@ import {
   type EnvelopeRoom,
   type EnvelopeThickness,
 } from './envelopeTypes';
-import { finite, levelOutlineAt, meanWidth, SLAB_UNDER_FLOOR } from './envelopeGeometry';
+import { finite, levelOutlineAt, meanWidth, SLAB_UNDER_FLOOR, type OutlineAt, type OutlineClose } from './envelopeGeometry';
 import { differenceMulti, offsetMulti, type MultiPoly2 } from './offsetRing';
 import { signedArea } from './polygon';
 
@@ -48,6 +49,23 @@ const levelCrosses = (rank: ReadonlyMap<string, number>, lowerId: string, upperI
 const realSteps = (diff: MultiPoly2): MultiPoly2 => diff.filter((poly) => meanWidth(poly) >= ENVELOPE_STEP_MIN);
 
 /**
+ * P3-8e building mode, a failed union of a level: the units' own outlines side by side (each unit's rooms unioned on their own, the results simply
+ * listed, so they may overlap), the level flagged approximate. A level of one unit has nothing to split and keeps the plain fallback of `levelOutlineAt`.
+ */
+function unitsSideBySide(indoor: readonly ReturnType<typeof roomInfo>[], t: number, close: OutlineClose, unitOf: Readonly<Record<string, string>>, failed: OutlineAt): OutlineAt {
+  const groups = new Map<string, Vec2[][]>();
+  for (const r of indoor) {
+    const key = unitOf[r.space.id] ?? `#${r.space.id}`;
+    const list = groups.get(key) ?? [];
+    list.push(r.poly);
+    groups.set(key, list);
+  }
+  if (groups.size < 2) return failed;
+  const parts = [...groups.values()].map((polys) => levelOutlineAt(polys, t, close));
+  return { outline: parts.flatMap((p) => p.outline), closed: parts.flatMap((p) => p.closed), fallback: true };
+}
+
+/**
  * P3-9 S1: the levels of the home with the CLOSED OUTLINE AT THE REAL OUTER FACE of the walls: each room's scanned inner face grown
  * by the outer wall thickness `t`, unioned per level and closed over gaps by the same method as the home shell (`homeShellMeshes`),
  * so at `t = 0.10` the `outer` is the shell's `closed` outline exactly (tested to 1e-6). Heights, terrace rule and cap region follow the
@@ -64,6 +82,8 @@ export function envelopeLevels(input: DollhouseInput, o: EnvelopeOptions = {}): 
   const elevationOf = new Map(input.levels.map((l) => [l.id, l.elevation]));
   const levelsSorted = [...input.levels].filter((l) => finite(l.elevation)).sort((a, b) => a.elevation - b.elevation || a.sortOrder - b.sortOrder);
   const rankOf = new Map(levelsSorted.map((l, i) => [l.id, i]));
+
+  const closeOpts: OutlineClose | undefined = o.building ? { slotClose: o.building.slotClose ?? ENVELOPE_BUILDING_SLOT_CLOSE, fillHoles: true } : undefined;
 
   const infos = new Map<string, ReturnType<typeof roomInfo>[]>();
   for (const s of input.spaces) {
@@ -93,17 +113,20 @@ export function envelopeLevels(input: DollhouseInput, o: EnvelopeOptions = {}): 
   for (const level of levelsSorted) {
     const indoor = infos.get(level.id) ?? [];
     if (indoor.length === 0) continue;
-    const out = levelOutlineAt(indoor.map((r) => r.poly), t);
+    let out = levelOutlineAt(indoor.map((r) => r.poly), t, closeOpts);
+    if (closeOpts && o.building && out.fallback) out = unitsSideBySide(indoor, t, closeOpts, o.building.unitOf, out);
     if (out.closed.length === 0) continue;
     const reference = indoor.filter((r) => r.space.kind !== 'STAIR_HALL');
     const floors = (reference.length > 0 ? reference : indoor).map((r) => r.y0);
+    const fixed = o.levelFloors?.[level.id];
+    const lowestRoom = Math.min(...indoor.map((r) => r.y0));
     work.push({
       levelId: level.id,
       sortOrder: level.sortOrder,
       indoor,
       out,
-      floorY: lowerMedian(floors),
-      baseY: Math.min(...indoor.map((r) => r.y0)) - SLAB_UNDER_FLOOR,
+      floorY: typeof fixed === 'number' && finite(fixed) ? fixed : lowerMedian(floors),
+      baseY: (typeof fixed === 'number' && finite(fixed) ? Math.min(fixed, lowestRoom) : lowestRoom) - SLAB_UNDER_FLOOR,
       maxTop: Math.max(...indoor.map((r) => r.top)),
     });
   }
