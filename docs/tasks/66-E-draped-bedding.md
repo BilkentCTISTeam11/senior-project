@@ -103,3 +103,49 @@ D6. **Mobile.** The WebView follows the web capability; native shows product vie
   Version 4 (rules table, regenerated fit matrix and explicit-size table) is the catalogue's step 4j and does not exist yet. E0 writes the
   parity test against the table shape of §4.2b.7 and plugs the real file in when the stable copy and commit id arrive.
 - **SIZE-family fixture:** with step 4j. **`carsaf` leaf and soft-host rule:** step 4i0, before E6.
+
+## 7. Revision 2 (architect review 2026-11-16); overrides sections 1 to 6 where they differ
+
+Verified corrections to section 1: the server wiring is not done either (`designs.service.ts` select ~1261 has no drape or fold
+columns) and the web `EditorProduct` type (`editor.api.ts` ~97-103) has no `drape` or `fold`. `beddingSpotLocal` also needs the foot
+shift (it uses `guestDims.depth`), though it is not in the seven choke points; `outerFootprintOf` no longer exists; the other six
+names are right (new lines: `placedEntryOf` validation.ts ~966, `itemSurfaceSupport` surfacePlacement.ts ~25, `clampSurfaceGuest` ~127,
+`onTopSpot` guests.ts ~131, `beddingLayerItemOf` bedding.ts ~160, `beddingOnTopSpot` beddingFit.ts ~119, `fitsHost`).
+
+1. **Existing 66-D defect, fixed first on #107 (not in 66-E).** `load` (editor.store.ts ~1500) calls only `resupportGuests`
+   (ceilingCheck.ts ~41-71), which is not layer-aware and puts any guest more than `SURFACE_BASE_TOLERANCE` (0.01) off the seat plane
+   back to the seat: a pillow lifted by a bedspread or throw sinks back on every reload. `designZoneEdit.ts` ~323 also calls it, and
+   `relevelForRoom` uses `carryGuests` (not `resupportGuests`), so "runs on relevelForRoom" in E5 is new behaviour, not a move. Fix
+   on #107 (bedding is hidden, so no live behaviour changes): load and the zone edit use the layer-aware reseat; test: lifted pillow
+   survives save and reload.
+2. **Flag plumbing (E0).** `productDimsOf` is pure with ~15 callers (web `dimsOf` editor.store.ts ~1461, `designs.service.ts` ~1292, AI
+   `candidate-query.service.ts` ~305): add an explicit `drapeEnabled` field to `ProductDimsSource`; a caller that does not set it gets
+   flat dims (which is what the AI solver needs). The server select and `catalogFor` wiring and the web `EditorProduct` fields move
+   into E0 (additive), because E4's parity tests need them.
+3. **Renderer (E2).** `PlacedItemMesh.tsx` ~148 and `modelUrlOf` (~802-807) choose the model URL from `assetVersions[item.assetVersion] ??
+   asset`: `modelUrlOf` must take `fold` and pick the strict-current fold URL (`fold.mobileGlbUrl` on the mobile tier, editor.api.ts
+   ~225-252); `effectiveProduct` still carries the folded bounds for `FloorPlanView` and `MeasurementOverlay`. A pinned older
+   `assetVersion` has no drape or fold: it is treated as a flat product by the engine and the renderer alike.
+4. **`carsaf` is not a plain layer-0 entry (E6).** `beddingLayersDiffer` exempts only different layers, and a duvet and a sheet are both
+   layer 0, so the overlap check and `onTopSpot` would warn or block, and a pillow over a layer-0 sheet would be lifted +7 mm,
+   against §4.2b.4 ("no guest lifts for the sheet"): add an explicit pair exemption (sheet with duvet, bedspread, pillow, throw) and
+   a zero-lift rule for `carsaf`.
+5. **Capability path (E1).** `assertSceneCapabilities` calls `requiredSceneCapabilities(scene)` with no product ids; recess uses a
+   separate catalogue-aware `assertRecessCeilingCapability` (`designs.service.ts` ~828): `drapedBeddingItemIds` needs the same
+   separate path, `sharing.service.ts` ~206 needs `Record` entries, and the web `SUPPORTED_SCENE_CAPABILITIES` needs a
+   `/features`-based declaration.
+6. **D1, simpler form.** Numbers: B1 beds H 0.46 (seat 0.414) and 0.31 (seat 0.279): headroom above the seat is 0.023 and 0.0155 m, so
+   a throw over a ~0.13 m duvet sinks ~0.107 and ~0.115 m today (validation accepts it: any y inside the range passes). The sibling
+   lookup inside the validator is avoided: for a layer > 0 guest on a host that holds a draped or folded layer-0 child, validation
+   allows `range.max + BEDDING_STACK_ALLOWANCE` (about 0.25 m, flag on), and `layeredBase` passes the same cap. The allowance is
+   conditional on a draped child (no flat duvet plus throw above the old range, which no capability would guard), so the old accepted
+   range is a subset: saved designs, `sameBinding` and old clients are safe. Lift part in E3, validation part in E4.
+7. **Order and risk.** E3 (reasons) and E4 (validation) ship together under the flag (E4 alone would BLOCK a draped guest at y = seat);
+   every commit is green with the flag off. The E2 rename of `surfaceGuestBase` breaks any branch that imports it (LV, P3, kitchen):
+   tell those windows before E2. Of the seven `reseatGuestHosts` call sites in editor.store.ts, only some run on host edits; putting
+   layer 0 into the reseat also changes drag, delete and replace: tests per site. The AI solver (`layout/candidates.ts` ~462 writes
+   `y = support.topY` for any guest) skips drape guests.
+8. **Tests.** Need the catalogue fixture or the real `drape-v1.json`: acceptance tests 4, 6, 7 (48 B1 beds, 1 329-row parity, the
+   explicit-size table). Engine fixtures from the receipts suffice for 1, 2, 3, 5, 8, 9, 10, 11, 12 (test 4 can use synthetic beds with
+   H 0.46 and 0.31); test 13 uses `apps/web/src/editor/bedding.fixtures.ts`. Tests 9 and 10 are rewritten (D2) and a D1 test
+   (throw over a draped duvet, flag on and off) is added.
