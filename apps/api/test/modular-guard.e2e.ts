@@ -128,10 +128,10 @@ describe('MOD-1a modular flag, composition refusals and share filter', () => {
 
   it('GET and save report features.modular from MODULAR_ENABLED (false by default)', async () => {
     const d = await fresh();
-    expect((await t.http().get(`${path}/designs/${d.id}`).set(bearer(d.token)).expect(200)).body.features).toEqual({ customFurniture: false, modular: false, itemParams: false, curtainLayers: false, skirting: false, materialColor: false, designZones: false, designWalls: false, designOpenings: false, wallThickness: false });
+    expect((await t.http().get(`${path}/designs/${d.id}`).set(bearer(d.token)).expect(200)).body.features).toEqual({ customFurniture: false, modular: false, itemParams: false, curtainLayers: false, skirting: false, materialColor: false, designZones: false, designWalls: false, designOpenings: false, wallThickness: false, customStorage: false });
     flags.MODULAR_ENABLED = true;
-    expect((await t.http().get(`${path}/designs/${d.id}`).set(bearer(d.token)).expect(200)).body.features).toEqual({ customFurniture: false, modular: true, itemParams: false, curtainLayers: false, skirting: false, materialColor: false, designZones: false, designWalls: false, designOpenings: false, wallThickness: false });
-    expect((await d.put(plain(d.roomId), {}).expect(200)).body.features).toEqual({ customFurniture: false, modular: true, itemParams: false, curtainLayers: false, skirting: false, materialColor: false, designZones: false, designWalls: false, designOpenings: false, wallThickness: false });
+    expect((await t.http().get(`${path}/designs/${d.id}`).set(bearer(d.token)).expect(200)).body.features).toEqual({ customFurniture: false, modular: true, itemParams: false, curtainLayers: false, skirting: false, materialColor: false, designZones: false, designWalls: false, designOpenings: false, wallThickness: false, customStorage: false });
+    expect((await d.put(plain(d.roomId), {}).expect(200)).body.features).toEqual({ customFurniture: false, modular: true, itemParams: false, curtainLayers: false, skirting: false, materialColor: false, designZones: false, designWalls: false, designOpenings: false, wallThickness: false, customStorage: false });
   });
 
   it.each(['stored', 'submitted'])('409 SCENE_CAPABILITY_REQUIRED without the header (%s composition), nothing written', async (which) => {
