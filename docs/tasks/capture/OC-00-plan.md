@@ -213,6 +213,11 @@ product's door frames, routed band, grips and real handles "much better". From t
     landmarks and can no longer run; until rebuilt, FRAME corrections run as PARTS. The owner chose to **rebuild the
     frame layer so that it checks itself against the product photos** (front, diagonals, side) fitted to the stated
     size; a new prompt and a paid trial of 2 to 3 USD, separate from the 10 USD of rule 33(d), are approved.
+36. **Frame layer, after two failed paid trials, 2026-11-16** (2.564 USD spent on the Corta chair's shop photos: first
+    the call ran out of tokens thinking, then the box corners the camera fit relied on do not exist on a round, open
+    chair). The owner chose to redesign the fit on points that are really visible in the photos (each leg's floor
+    contact, joints, the hoop's lowest and highest points) rather than stop; a new paid trial of 2 to 3 USD is
+    approved for it. The flag stays off until a trial applies a frame that passes the checks.
 16. **The flow:** add the product, take or upload its photos, the system sorts them and names what is missing, enter
     the measured size, then the model: scan with the phone (matte, organic products) or build from the photos (boxy,
     glossy, mirrored products), with the pre-check proposing which; the model goes to review.
