@@ -24,6 +24,13 @@ drape-v1.json next to each other. `--check-params` validates the params, the siz
 (pure, no `bpy`) regenerates drape-v1.json from the size table. CLI, receipt, atomic `.tmp-<id>` directories, the strict pinned-Blender guard and
 `--allow-other-blender` (dry run: receipt `"dryRun": true`, `imageDigest` `local-dry-run`, the importer's `freeze` refuses it) are the same as `gen_bed.py`.
 
+Step 4h (spec CV2-24 rev 15 4.2b): `--frozen-duvet` builds the duvet (`yorgan-nevresim`) from the byte-canonical meshes in `cloth_drape/frozen/cloth-drape-v1/` (no
+solver): `frozen_duvet.py` verifies the pinned manifest hash and every frozen file, then the mesh is normalised, its metric UVs divided by the look's `tileM`, the
+spec 4.2b.1 gates are recomputed on it, and the receipt records the frozen mesh / manifest / bake image hashes (`clothMeshSha256`, `clothManifestSha256`,
+`clothImageDigest`, `envelopeSha256`, ...). Any sha mismatch, missing file, unknown width or tampered manifest stops generation before anything is written. The
+work directory then also needs `frozen_duvet.py` and `cloth_drape/freeze.py` + `cloth_drape/frozen/cloth-drape-v1/`. `--check-frozen` runs the same verification and
+gates without `bpy`. Without the flag the legacy pinned skirt duvet below is generated exactly as before.
+
 Contract (CV2-24 rev 11 section 4.2a), asserted per asset before the receipt is written and again by `test_gen_bedding.py`:
 
 * DRAPING duvet + cover and bedspread on REAL retail sizes (bedding-sizes-v1.json): a top cover lying on the mattress (support footprint = mattress W + 0.025 by
@@ -65,6 +72,7 @@ sys.path.insert(0, HERE)
 import gen_common as C  # noqa: E402  (pure part works without bpy)
 import gen_bed as G  # noqa: E402  (pure part: bed dimensions; its builder is used for the room render)
 import gen_textile as T  # noqa: E402  (numpy helpers vnoise / fbm / qramp, holder_mat, render_twin)
+import frozen_duvet as FD  # noqa: E402  (step 4h: the frozen slab duvet meshes, pure)
 
 SET_ID = "cv224-b2"
 BLENDER_VERSION = "4.2.3"
@@ -1265,6 +1273,81 @@ def skirt_clearance(p, a, bed_params, style, size, seed, dy=0.0, sizes=None):
     return best
 
 
+# ------------------------------------------------------------------------------------ the frozen slab duvet (pure; step 4h, spec 4.2b.1 / 4.2b.2)
+
+FROZEN_STYLES = ("baza-kapitone", "ahsap-karyola", "metal-karyola", "dosemeli-cerceve")
+
+
+def cloth_envelope(bed_params, member, tune, p):
+    """The collider envelope of one width in SIM space (mattress top at y = 0): the mattress, every frame box of the four B1 styles shifted by -topY, the widest
+    frame, the lowest bed top. A port of `cloth_drape/gen_cloth_drape.py` `envelope` (a test compares them). F6: all four styles share z0, z1 and zmax, and the
+    support foot edge zmax is the mattress foot edge plus the B1 footGapM. `tune` is the bake's tune from the manifest (it decides the fitted sheet's inflate)."""
+    size = width_of(p, member)["bedSize"]
+    ds = {st: G.derive(bed_params, st, size) for st in FROZEN_STYLES}
+    for key in ("z0", "z1", "zmax"):
+        if len({round(d[key], 6) for d in ds.values()}) != 1:
+            raise ContractError(f"the four B1 styles do not share {key} for the {member} bed")
+    d0 = ds[FROZEN_STYLES[0]]
+    if abs(d0["zmax"] - d0["z1"] - FOOT_GAP) > 1e-6:
+        raise ContractError(f"zmax {d0['zmax']} != z1 {d0['z1']} + footGap {FOOT_GAP} (the support foot edge is not the mattress foot edge)")
+    boxes = []
+    for st, d in ds.items():
+        for name, x0, x1, y0, y1, bz0, bz1, head in frame_boxes(bed_params, st, size):
+            boxes.append((f"{st}:{name}", x0, x1, y0 - d["topY"], y1 - d["topY"], bz0, bz1, head))
+    return {"w": d0["w"], "l": d0["l"], "z0": d0["z0"], "z1": d0["z1"], "zmax": d0["zmax"], "mattressH": max(d["mattressH"] for d in ds.values()), "boxes": boxes,
+            "floor": -min(d["topY"] for d in ds.values()), "size": size, "hxMax": max(d["outerW"] for d in ds.values()) / 2.0, "zMin": min(d["zmin"] for d in ds.values()),
+            "inflate": tune["sheetOffsetM"] + tune["sheetThickM"], "supportOverhang": SUPPORT_OVERHANG, "footGap": FOOT_GAP,
+            "minTopY": min(d["topY"] for d in ds.values()), "topYByStyle": {st: d["topY"] for st, d in ds.items()}}
+
+
+def frozen_duvet(p, a, bed_params, directory=None, pinned=None, sizes=None):
+    """Everything the generator needs of one frozen duvet: verified frozen set, design-space mesh, normalisation info, footprint, facts and gates.
+    Raises FD.FrozenError (set missing / tampered / unknown width) or ContractError (a gate fails). Pure and deterministic."""
+    if a["leaf"] != FD.LEAF:
+        raise FD.FrozenError(f"{a['assetId']}: only {FD.LEAF} has a frozen mesh")
+    fr = FD.load_frozen(a["member"], directory, pinned)
+    lv, look, _ = asset_view(p, a)
+    look = FD.look_of(look, fr["tune"])
+    env = cloth_envelope(bed_params, a["member"], fr["tune"], p)
+    mesh, info, sim_verts = FD.to_design_mesh(fr, env, look["tileM"])
+    facts, gates = FD.frozen_gates(sim_verts, fr["mesh"]["tris"], info, env)
+    bad = FD.failed(gates)
+    if bad:
+        raise ContractError("frozen duvet gates failed: " + json.dumps(bad, sort_keys=True))
+    fp = footprint(p, a, sizes)  # nominal numbers, real size, fold; the geometry below is the frozen mesh's, measured
+    fp.update({"w": info["outer"]["w"], "l": info["outer"]["l"], "h": info["outer"]["h"], "drape": info["drape"], "support": info["support"], "restPlaneY": info["down"]})
+    return {"frozen": fr, "look": look, "env": env, "mesh": mesh, "info": info, "facts": facts, "gates": gates, "fp": fp}
+
+
+def check_frozen_glb(fd, measured):
+    """The exported GLB against the frozen mesh: bbox equals the asserted outer dims within 1 mm, min y 0, centred, <= 20 000 triangles and <= 4 MB, exactly one
+    fabric primitive material that does not read as glass. Raises ContractError listing every failure."""
+    fp = fd["fp"]
+    lo, hi = measured["min"], measured["max"]
+    outer = [round(hi[i] - lo[i], 6) for i in range(3)]
+    bad = []
+    if not (abs(outer[0] - fp["w"]) <= DIM_TOL and abs(outer[1] - fp["h"]) <= DIM_TOL and abs(outer[2] - fp["l"]) <= DIM_TOL):
+        bad.append(f"outer {outer} != the frozen mesh bbox {[fp['w'], fp['h'], fp['l']]} (1 mm)")
+    if abs(lo[1]) > DIM_TOL:
+        bad.append(f"min y {lo[1]} not 0")
+    if abs(lo[0] + hi[0]) > 0.002 or abs(lo[2] + hi[2]) > 0.002:
+        bad.append("bbox not centred in x / z")
+    if measured["triangles"] != fd["frozen"]["mesh"]["counts"]["tris"]:
+        bad.append(f"{measured['triangles']} GLB triangles != the frozen {fd['frozen']['mesh']['counts']['tris']}")
+    if measured["triangles"] > FD.GATES["maxTriangles"]:
+        bad.append(f"{measured['triangles']} triangles > {FD.GATES['maxTriangles']}")
+    if measured["bytes"] > MAX_BYTES:
+        bad.append(f"{measured['bytes']} bytes > {MAX_BYTES}")
+    names = list(measured.get("materials", [])) + list(measured.get("primitiveMaterials", []))
+    if any(G.looks_like_glass(n) for n in names):
+        bad.append("a material name reads as glass")
+    if len(set(measured.get("primitiveMaterials", []))) != 1:
+        bad.append("exactly one fabric primitive material expected")
+    if bad:
+        raise ContractError("; ".join(bad))
+    return {}
+
+
 # ------------------------------------------------------------------------------------ fit against the B1 beds (pure)
 
 
@@ -1773,13 +1856,20 @@ def render_fold_on_low_host(p, asset, bed_params, parts, fp, look, tex_dir, shee
     return {"hostW": hw, "hostD": hd, "seat": seat}
 
 
-def generate_asset(inputs, bed_params, bed_raw, asset, directory, image_digest, version, samples, do_render, dry_run, room_bed=None):
+def generate_asset(inputs, bed_params, bed_raw, asset, directory, image_digest, version, samples, do_render, dry_run, room_bed=None, frozen=None):
     bpy = _bpy()
     p, sizes = inputs["params"], inputs["sizes"]
     lv, look, cw = asset_view(p, asset)
     aid = asset["assetId"]
     seed = C.seed_of(aid)
-    fp = footprint(p, asset, sizes)
+    fd = None
+    if frozen is not None and asset["leaf"] == FD.LEAF:  # step 4h: the duvet comes from the frozen cloth meshes, no solver
+        try:
+            fd = frozen_duvet(p, asset, bed_params, frozen.get("dir"), frozen.get("pinned"), sizes)
+        except (FD.FrozenError, ContractError) as error:
+            raise SystemExit(f"gen_bedding: {aid} cannot use the frozen duvet mesh: {error}")
+        look = fd["look"]
+    fp = fd["fp"] if fd else footprint(p, asset, sizes)
     draping = lv["shape"] in ("duvet", "bedspread")
     C.reset()
     C.configure_cycles(p["render"], seed, 1)
@@ -1790,16 +1880,22 @@ def generate_asset(inputs, bed_params, bed_raw, asset, directory, image_digest, 
     sheen_colour, sheen_rough = sheen_of(look, cw["color"])
     overrides = {mat_name: {"doubleSided": True, "extensions": {"KHR_materials_sheen": {"sheenColorFactor": sheen_colour, "sheenRoughnessFactor": sheen_rough}}}}
     smooth_angle = 0.6 if lv["shape"] != "pillow" else 3.2
-    parts = mesh_parts(p, asset, seed, sizes)
+    if fd:
+        smooth_angle = 3.2  # the cloth script's export: every edge smooth
+    parts = [fd["mesh"]] if fd else mesh_parts(p, asset, seed, sizes)
     glb, stats, tris = export_model(parts, mat, mat_name, smooth_angle, textures, overrides, directory, f"{aid}.glb", lv["maxTriangles"])
     measured_in = {"min": stats["min"], "max": stats["max"], "triangles": stats["triangles"], "bytes": len(glb), "materials": stats["materials"],
                    "primitiveMaterials": stats["primitiveMaterials"]}
     facts = None
     try:
-        check_contract(p, asset, measured_in, sizes)
-        if draping:
-            facts = mesh_facts(p, asset, parts, sizes)
-            check_facts(p, asset, facts, sizes)
+        if fd:
+            check_frozen_glb(fd, measured_in)
+            facts = dict(fd["facts"], gates=fd["gates"])
+        else:
+            check_contract(p, asset, measured_in, sizes)
+            if draping:
+                facts = mesh_facts(p, asset, parts, sizes)
+                check_facts(p, asset, facts, sizes)
     except ContractError as error:
         raise SystemExit(f"gen_bedding: {aid} violates the bedding contract: {error}")
     outputs_names = [f"{aid}.glb"]
@@ -1886,11 +1982,18 @@ def generate_asset(inputs, bed_params, bed_raw, asset, directory, image_digest, 
         receipt.update({"realSize": fp["realSize"], "refMattress": fp["refMattress"], "drape": fp["drape"], "realDrop": fp["realDrop"], "support": fp["support"], "restPlaneY": fp["restPlaneY"], "fold": fold_info})
     if "folds" in fp:
         receipt["folds"] = fp["folds"]
+    if fd:  # spec 4.2b.7: the receipt says which frozen mesh, manifest and bake image produced the duvet, and which generator code read them
+        fr = fd["frozen"]
+        receipt.update({"geometry": "frozen-cloth-v1", "clothMeshSha256": fr["meshSha256"], "clothManifestSha256": fr["manifestSha256"],
+                        "clothImageDigest": fr["imageDigest"], "clothBlenderArchiveSha256": fr["blenderArchiveSha256"], "clothBlender": fr["bakeBlender"],
+                        "envelopeSha256": fr["entry"]["envelopeSha256"], "clothParamsSha256": fr["entry"]["paramsSha256"],
+                        "clothScriptSha256": fr["entry"]["scriptSha256"], "clothSimSourceSha256": fr["entry"]["simSourceSha256"]["combined"],
+                        "clothSeed": fr["entry"]["seed"], "frozenDuvetSha256": sha_of_files("frozen_duvet.py"), "freezeSha256": sha_of_files(os.path.join("cloth_drape", "freeze.py"))})
     write_exclusive(os.path.join(directory, "receipt.json"), (json.dumps(receipt, sort_keys=True, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
     return receipt, tris
 
 
-def generate(params_path, out_dir, image_digest, allow_other_blender, only, samples, do_render, room_bed=None):
+def generate(params_path, out_dir, image_digest, allow_other_blender, only, samples, do_render, room_bed=None, frozen=None):
     bpy = _bpy()
     inputs = read_inputs(params_path)
     p = inputs["params"]
@@ -1911,6 +2014,13 @@ def generate(params_path, out_dir, image_digest, allow_other_blender, only, samp
     os.makedirs(out_dir, exist_ok=True)
     import time  # noqa: PLC0415
 
+    if frozen is not None:  # fail fast: refuse before anything is written when the frozen set is unusable for any selected duvet width
+        for asset in assets:
+            if asset["leaf"] == FD.LEAF:
+                try:
+                    frozen_duvet(p, asset, bed_params, frozen.get("dir"), frozen.get("pinned"), inputs["sizes"])
+                except (FD.FrozenError, ContractError) as error:
+                    raise SystemExit(f"gen_bedding: {asset['assetId']} cannot use the frozen duvet mesh: {error}")
     for asset in assets:  # fail fast: nothing is generated when any target already exists
         final = os.path.join(out_dir, asset["assetId"])
         if os.path.exists(final):
@@ -1922,7 +2032,7 @@ def generate(params_path, out_dir, image_digest, allow_other_blender, only, samp
         if os.path.isdir(directory):
             shutil.rmtree(directory)
         os.makedirs(directory)
-        receipt, tris = generate_asset(inputs, bed_params, bed_raw, asset, directory, image_digest, version, samples, do_render, allow_other_blender, room_bed)
+        receipt, tris = generate_asset(inputs, bed_params, bed_raw, asset, directory, image_digest, version, samples, do_render, allow_other_blender, room_bed, frozen)
         os.rename(directory, final)
         print(json.dumps({"assetId": asset["assetId"], "seconds": round(time.time() - t0, 1), "triangles": tris, "measured": receipt["measured"]["outer"],
                           "glbBytes": receipt["measured"]["glbBytes"], "fold": receipt.get("fold"), "outputs": receipt["outputs"]}, sort_keys=True))
@@ -1941,6 +2051,9 @@ def parse_args(argv):
     parser.add_argument("--no-render", action="store_true")
     parser.add_argument("--corner-view", action="store_true", help="also render corner.webp (foot corner, low bed) for draping members (a look-development view)")
     parser.add_argument("--room-bed", metavar="STYLE/COLOUR", help="room.webp bed style / colour (default: params bed), e.g. dosemeli-cerceve/adacayi for the lowest B1 bed")
+    parser.add_argument("--frozen-duvet", action="store_true", help="step 4h: build the duvet (yorgan-nevresim) from the frozen cloth meshes (cloth_drape/frozen/cloth-drape-v1), no solver; refuses on any sha mismatch")
+    parser.add_argument("--frozen-dir", metavar="DIR", help="frozen set directory (default: cloth_drape/frozen/cloth-drape-v1 next to this script)")
+    parser.add_argument("--check-frozen", action="store_true", help="verify the frozen set and recompute the spec 4.2b.1 gates of every duvet width (pure, no Blender) and exit")
     parser.add_argument("--allow-other-blender", action="store_true", help="local dry run on another Blender (receipt says so, `freeze` refuses it)")
     return parser.parse_args(argv)
 
@@ -1973,6 +2086,20 @@ def main(argv):
                 fh.write(data)
         print(json.dumps({"ok": True, "files": {n: C.sha256_bytes(d) for n, d in fixtures.items()}}, sort_keys=True))
         return 0
+    if args.check_frozen:
+        try:
+            inputs = read_inputs(args.params)
+            _, bed_params = read_json_bytes(os.path.join(os.path.dirname(os.path.abspath(args.params)), inputs["params"]["bed"]["paramsFile"]))
+            report = {}
+            for a in inputs["params"]["assets"]:
+                if a["leaf"] == FD.LEAF and a["colourway"] == next(x["colourway"] for x in inputs["params"]["assets"] if x["leaf"] == FD.LEAF):
+                    fd = frozen_duvet(inputs["params"], a, bed_params, args.frozen_dir, None, inputs["sizes"])
+                    report[a["member"]] = {"meshSha256": fd["frozen"]["meshSha256"], "gates": {k: g["value"] for k, g in fd["gates"].items()}}
+        except (ParamsError, SizesError, ContractError, FD.FrozenError, ValueError, OSError) as error:
+            print(f"frozen_invalid: {error}", file=sys.stderr)
+            return 2
+        print(json.dumps({"ok": True, "manifestSha256": FD.PINNED_MANIFEST_SHA256, "widths": report}, sort_keys=True))
+        return 0
     if args.check_params:
         try:
             inputs = read_inputs(args.params)
@@ -1989,7 +2116,8 @@ def main(argv):
     CORNER_VIEW = args.corner_view
     only = set(args.only.split(",")) if args.only else None
     room_bed = tuple(args.room_bed.split("/", 1)) if args.room_bed else None
-    generate(args.params, args.out, args.image_digest, args.allow_other_blender, only, args.samples, not args.no_render, room_bed)
+    frozen = {"dir": args.frozen_dir} if args.frozen_duvet else None
+    generate(args.params, args.out, args.image_digest, args.allow_other_blender, only, args.samples, not args.no_render, room_bed, frozen)
     return 0
 
 
