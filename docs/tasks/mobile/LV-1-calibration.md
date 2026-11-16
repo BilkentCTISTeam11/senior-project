@@ -81,3 +81,14 @@ are still to be taped. Preset defaults in LV-8d (drop 20 cm) are to be replaced 
 - Stair: 5th → 6th tread top 20 (scan 19.0); nosing / tread board 1 deep, 3 long; width at tread 6 114–136, at
   tread 4 114.5–140 (narrowest to widest: winder zone); winder 4: 10 at the left end, 45 at the right end; column
   round, diameter 68; "100 cm stair opening from the 1st tread" (meaning to be confirmed).
+
+## Owner tape, third batch (2026-11-16 night) — corrections
+
+- Salon ceiling frame: sloped part 13 horizontal, 10–12 vertical (drop); flat ledge 64. Scan drop 10: agrees.
+- Salon floor step line: runs from the console to the stair's right inner wall (length to be taped; scan main edge
+  2.69–2.95 m).
+- Entrance: a wall hanging from the ceiling; its lower edge 215 above the floor; floor to ceiling there 245–246; hang
+  26.5 deep (thickness), 88.5 wide. The scan's 0.26 m² patch at ≈ 241 above the base is the entrance CEILING (−4 to
+  −5 cm), not the hanging wall's lower edge; whether the grid holds a down-facing patch near 215 is to be checked.
+- Stair hall: 364 long; 114 from a wall to the start of the column. Stair entrance opening 100 wide; wall to the
+  first tread 165.
