@@ -156,3 +156,18 @@ describe('M9-4 P1d calibration flags', () => {
     expect(env.ROOM_MATCH_CALIBRATION_USER_IDS).toBeUndefined();
   });
 });
+
+describe('SQ-02a enrichment model', () => {
+  it('defaults and trims a priced model independently of other model settings', () => {
+    for (const value of [undefined, '', '   ']) expect(validateEnv({ ...base, AI_ENRICH_MODEL: value }).AI_ENRICH_MODEL).toBe('claude-haiku-5-5');
+    const env = validateEnv({ ...base, AI_ENRICH_MODEL: '  claude-opus-5-5  ' });
+    expect(env.AI_ENRICH_MODEL).toBe('claude-opus-5-5');
+    const facade = new AppConfigService({ get: (name: keyof typeof env) => env[name] } as never);
+    expect(facade.aiEnrich).toEqual({ model: 'claude-opus-5-5' });
+    expect(env.AI_MODEL).toBe('claude-haiku-5-5');
+  });
+  it('refuses unpriced enrichment models at startup without echoing the value', () => {
+    expect(() => validateEnv({ ...base, AI_ENRICH_MODEL: 'secret-unpriced-value' })).toThrow('AI_ENRICH_MODEL: must name a priced AI model');
+    expect(() => validateEnv({ ...base, AI_ENRICH_MODEL: 'secret-unpriced-value' })).not.toThrow('secret-unpriced-value');
+  });
+});

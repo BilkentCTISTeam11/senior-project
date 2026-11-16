@@ -40,6 +40,10 @@ export class AppConfigService {
     };
   }
 
+  get aiEnrich(): { model: string } {
+    return { model: this.get('AI_ENRICH_MODEL') };
+  }
+
   get chat(): { enabled: boolean; anonEnabled: boolean; fast: string; balanced: string; strong: string } {
     return {
       enabled: this.get('AI_CHAT_ENABLED'),

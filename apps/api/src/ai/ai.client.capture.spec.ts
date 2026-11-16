@@ -94,7 +94,7 @@ describe('AiClient OC-04 04b: capture transport', () => {
     record = vi.fn().mockResolvedValue('call1');
     lease = { subject: `vendor:${V1}`, renew: vi.fn().mockResolvedValue(undefined), release: vi.fn().mockResolvedValue(undefined) };
     acquire = vi.fn().mockResolvedValue(lease);
-    client = new AiClient({ ai, aiCapture } as unknown as AppConfigService,
+    client = new AiClient({ ai, aiCapture, aiEnrich: { model: 'claude-haiku-5-5' } } as unknown as AppConfigService,
       { record, monthlySpendMicroUsd: vi.fn().mockResolvedValue(0n), vendorMonthlySpendMicroUsd: vi.fn().mockResolvedValue(0n) } as unknown as AiUsageService,
       { acquire } as unknown as AiLeaseService);
   });

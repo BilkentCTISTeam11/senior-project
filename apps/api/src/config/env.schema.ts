@@ -169,6 +169,8 @@ export const envSchema = z.object({
    * hard total). 0 blocks all calls. At most AI_BUDGET_MAX_USD so a typo cannot make the ceiling effectively unlimited.
    */
   AI_MONTHLY_BUDGET_USD: budgetUsd(20),
+  /** SQ-02a enrichment model: trimmed, empty = default; unpriced models are refused at start-up. */
+  AI_ENRICH_MODEL: captureModel('claude-haiku-5-5').refine(isAiModelPriced, 'must name a priced AI model'),
   /**
    * OC-04 capture models: trimmed, empty = the default. Not refused at start (a bad value must not stop the API): an unpriced
    * model is logged once at start by name and fails each capture call on it with AI_MODEL_UNPRICED.

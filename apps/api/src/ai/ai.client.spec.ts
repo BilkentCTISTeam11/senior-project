@@ -6,7 +6,7 @@ import { deprecatedAiEnvWarning, envSchema, validateEnv } from '../config/env.sc
 import { AppConfigService as Config } from '../config/app-config.service';
 import { AiClient, CaptureReserves } from './ai.client';
 import { AiError } from './ai.errors';
-import { AI_CAPTURE_FEATURES, AI_CAPTURE_MODEL_SETTING, AI_TOKEN_CAPS, isCaptureFeature, modelForFeature, type AiFeature, type AiRequest } from './ai.types';
+import { AI_CAPTURE_FEATURES, AI_CAPTURE_MODEL_SETTING, AI_ENRICH_FEATURES, AI_TOKEN_CAPS, isCaptureFeature, isEnrichFeature, modelForFeature, type AiFeature, type AiRequest } from './ai.types';
 import type { AiLease, AiLeaseService } from './ai-lease.service';
 import type { AiUsageService } from './ai-usage.service';
 
@@ -50,14 +50,14 @@ describe('AiClient SDK boundary', () => {
   let spend: ReturnType<typeof vi.fn>;
   let lease: { subject: string; renew: ReturnType<typeof vi.fn>; release: ReturnType<typeof vi.fn> };
   let acquire: ReturnType<typeof vi.fn>;
-  let config: { ai: { key: string; model: string; baseUrl: string; monthlyBudgetMicroUsd: bigint } };
+  let config: { ai: { key: string; model: string; baseUrl: string; monthlyBudgetMicroUsd: bigint }; aiEnrich: { model: string } };
   beforeEach(() => {
     vi.clearAllMocks();
     mock.count.mockResolvedValue({ input_tokens: 100 });
     mock.create.mockResolvedValue({ stop_reason: 'end_turn', content: [
       { type: 'thinking', thinking: 'ignored' }, { type: 'text', text: '{"value":1}' }],
       usage: { input_tokens: 10, output_tokens: 3, cache_read_input_tokens: 20, cache_creation_input_tokens: 30 } });
-    config = { ai: { key: 'test-only-never-network', model: 'claude-haiku-5-5', baseUrl: 'https://api.anthropic.com', monthlyBudgetMicroUsd: 20_000_000n } };
+    config = { aiEnrich: { model: 'claude-haiku-5-5' }, ai: { key: 'test-only-never-network', model: 'claude-haiku-5-5', baseUrl: 'https://api.anthropic.com', monthlyBudgetMicroUsd: 20_000_000n } };
     record = vi.fn().mockResolvedValue('call1');
     spend = vi.fn().mockResolvedValue(0n);
     lease = { subject: 'user:u1', renew: vi.fn().mockResolvedValue(undefined), release: vi.fn().mockResolvedValue(undefined) };
@@ -84,6 +84,37 @@ describe('AiClient SDK boundary', () => {
   it.each(Object.entries(AI_TOKEN_CAPS))('enforces %s feature cap', async (feature, cap) => {
     await expect(client.generate({ ...request(), feature: feature as AiRequest<unknown>['feature'], maxTokens: cap + 1 })).rejects.toMatchObject({ code: 'AI_REQUEST_INVALID' });
     expect(mock.create).not.toHaveBeenCalled();
+  });
+  describe('SQ-02a catalogue enrichment', () => {
+    const enrich = (): AiRequest<{ value: number }> => ({ ...request(), feature: 'catalog-enrich', maxTokens: 768,
+      messages: [{ role: 'user', content: [{ type: 'text', text: 'Product' }, { type: 'image', mediaType: 'image/png', data: 'iVBORw0KGgoAAAANSUhEUg==' }] }] });
+    it('uses its priced model with images, required schema and low effort without acquiring a lease', async () => {
+      config.aiEnrich.model = 'claude-opus-5-5';
+      await expect(client.generate(enrich())).resolves.toMatchObject({ model: 'claude-opus-5-5' });
+      expect(AI_ENRICH_FEATURES).toEqual(['catalog-enrich']);
+      expect(acquire).not.toHaveBeenCalled();
+      const body = mock.create.mock.calls[0]![0];
+      expect(body.messages[0].content[1]).toEqual({ type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'iVBORw0KGgoAAAANSUhEUg==' } });
+      expect(mock.count.mock.calls[0]![0].messages).toEqual(body.messages);
+      expect(body.output_config).toMatchObject({ effort: 'low', format: { type: 'json_schema' } });
+      expect(record.mock.calls[0]![0]).toMatchObject({ feature: 'catalog-enrich', model: 'claude-opus-5-5' });
+    });
+    it.each([{ userId: 'u1' }, { vendorId: 'v1' }, { schema: undefined }, { effort: 'medium' }, { effort: 'high' }])('rejects invalid enrichment request %j', async (over) => {
+      await expect(client.generate({ ...enrich(), ...over } as AiRequest<unknown>)).rejects.toMatchObject({ code: 'AI_REQUEST_INVALID' });
+      expect(mock.count).not.toHaveBeenCalled(); expect(acquire).not.toHaveBeenCalled();
+    });
+    it('enforces capture image caps and accounts for real truncated usage', async () => {
+      const image = enrich().messages[0]!.content[1]!;
+      await expect(client.generate({ ...enrich(), messages: [{ role: 'user', content: Array.from({ length: 21 }, () => image) }] })).rejects.toMatchObject({ code: 'AI_REQUEST_INVALID' });
+      mock.create.mockResolvedValue({ stop_reason: 'max_tokens', content: [], usage: { input_tokens: 50, output_tokens: 768 } });
+      await expect(client.generate(enrich())).rejects.toMatchObject({ code: 'AI_MAX_TOKENS' });
+      expect(record.mock.calls[0]![0]).toMatchObject({ outcome: 'truncated', usage: { inputTokens: 50, outputTokens: 768 } });
+    });
+    it('conservatively books missing usage instead of allowing unaccounted enrichment', async () => {
+      mock.create.mockResolvedValue({ stop_reason: 'end_turn', content: [{ type: 'text', text: '{"value":1}' }], usage: null });
+      await expect(client.generate(enrich())).rejects.toMatchObject({ code: 'AI_ACCOUNTING_FAILED' });
+      expect(record.mock.calls[0]![0].estimatedCostMicroUsd).toBeGreaterThan(0n);
+    });
   });
   it('supports medium effort and refuses missing keys/unpriced models without dispatch', async () => {
     await client.generate({ ...request(), effort: 'medium' });
@@ -459,17 +490,18 @@ describe('AiClient SDK boundary', () => {
       // Scope-aware stand-in of the ledger sums: no scope = every row (capture rows included), `{ features }` = capture rows.
       spend.mockImplementation(async (scope?: { features: readonly string[] }) => (scope ? captureSpend : appSpend));
       vendorSpend = vi.fn().mockResolvedValue(0n);
-      captureClient = new AiClient({ ai: config.ai, aiCapture: capture } as unknown as AppConfigService,
+      captureClient = new AiClient({ ai: config.ai, aiCapture: capture, aiEnrich: config.aiEnrich } as unknown as AppConfigService,
         { record, monthlySpendMicroUsd: spend, vendorMonthlySpendMicroUsd: vendorSpend } as unknown as AiUsageService,
         { acquire } as unknown as AiLeaseService);
     });
 
     it('maps every existing feature to AI_MODEL and each capture feature to its own setting (one Record keyed by the capture features)', () => {
-      const settings = { ai: { model: 'ai-model' }, aiCapture: { precheckModel: 'pre', buildModel: 'build', judgeModel: 'judge' } };
+      const settings = { aiEnrich: { model: 'enrich' }, ai: { model: 'ai-model' }, aiCapture: { precheckModel: 'pre', buildModel: 'build', judgeModel: 'judge' } };
       for (const feature of Object.keys(AI_TOKEN_CAPS) as AiFeature[]) {
-        const expected = { 'capture-precheck': 'pre', 'capture-build': 'build', 'capture-review': 'build', 'capture-judge': 'judge' }[feature as string] ?? 'ai-model';
+        const expected = { 'capture-precheck': 'pre', 'capture-build': 'build', 'capture-review': 'build', 'capture-judge': 'judge', 'catalog-enrich': 'enrich' }[feature as string] ?? 'ai-model';
         expect(modelForFeature(feature, settings)).toBe(expected);
-        expect(isCaptureFeature(feature)).toBe(expected !== 'ai-model');
+        expect(isCaptureFeature(feature)).toBe(!['ai-model', 'enrich'].includes(expected));
+        expect(isEnrichFeature(feature)).toBe(expected === 'enrich');
       }
       expect([...AI_CAPTURE_FEATURES].sort()).toEqual(['capture-build', 'capture-judge', 'capture-precheck', 'capture-review']);
       expect(Object.keys(AI_CAPTURE_MODEL_SETTING).sort()).toEqual([...AI_CAPTURE_FEATURES].sort());
