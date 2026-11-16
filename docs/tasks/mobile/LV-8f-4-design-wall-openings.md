@@ -184,3 +184,11 @@ export function removeDesignWallOpeningsCreatedBy(room: RoomDocument, scene: Sce
 Of 63 rooms with detector objects (including copies of the owner's 7 real scans), 61 have a `walls` array with an id on
 every wall; 2 have no `walls`. The fallback text for rooms without wall ids therefore blocks at most 2 rooms; minting
 ids is not needed for this round. Recommendation for Q2 stays: fall back, no room write.
+
+## 12. Owner decisions (2026-11-16, kot-plan window, question dialog)
+
+- Q1: **Yes** — build frame-only design wall openings now (reverses the 2026-11-14 "defer" for this case).
+- Q2 (rooms without wall ids): fall back with a plain text (2 of 63 rooms affected; no id minting).
+- Q3 (shared walls): refuse (`WALL_SHARED`).
+- Q4 (balcony door without a swing arc this round): accepted as the default.
+- Q5: the server flag is turned on only in the test environment.

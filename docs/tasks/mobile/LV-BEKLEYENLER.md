@@ -53,6 +53,9 @@ tutulur; bir iş başladığında ya da engeli kalktığında satırı güncelle
 
 | `feature/lv-next` (8k-2 ilk parça, LV-2a, bu not dosyası) | Yerelde, main (21117212) içine alınmış hâliyle 4aff4bc5; push / PR Ulaş'ın onayıyla |
 
+| LV-8f-4 tasarımda duvar açıklığı (M9 perde sorusu) | Ulaş 2026-11-16: şimdi yap; mimar incelemesi ve kodlama başlıyor (ayrı dal, origin/main'den) |
+| Duvar eşleştirme düzeltmesi (LV-1d) telefonda doğrulama | Ulaş 2026-11-16: M9'un demo testi bitince yeni Debug derlemesi + 2 kısa salon taraması |
+
 ## Kurallar (unutulmasın)
 
 - Push / PR / birleştirme / deploy: Ulaş'ın bu penceredeki açık onayı; bu pencerenin push ve PR komutları izin
