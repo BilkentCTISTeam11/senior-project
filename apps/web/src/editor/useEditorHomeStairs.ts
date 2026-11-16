@@ -3,6 +3,7 @@ import { EMPTY_ROOM_STAIR_VIEW, roomPolygonKey, roomStairView, type RoomStairVie
 import { homeRetry, useHome, type HomeDetail } from '../rooms/homes.api';
 import { useRoom } from './editor.api';
 import { useEditorStore } from './editor.store';
+import { registerEditorHome } from './designWallOpenings/sharedWallIds';
 
 /**
  * Module-level memory of the last computed view per home + space. The hook state used to be per component, so every 2D/3D
@@ -95,7 +96,9 @@ export function useEditorHomeStairs(): RoomStairView {
   const latest = useRef<HomeDetail | undefined>(data);
   useEffect(() => {
     latest.current = data;
-  }, [data]);
+    // LV-8f-4: the shared walls of this home are computed on demand (`sharedWallIdsOf`), only when a designed wall opening is added.
+    registerEditorHome(roomId, spaceId, data);
+  }, [data, roomId, spaceId]);
   const cacheKey = homeId && spaceId ? `${homeId}|${spaceId}` : '';
   const key = data && spaceId ? `${data.updatedAt}|${spaceId}` : '';
   useEffect(() => {

@@ -20,6 +20,8 @@ import {
   doorSwingPolygon,
   designOf,
   designWallNiches,
+  isDesignedOpeningId,
+  withDesignedOpenings,
   effectiveRoom,
   extrudeRoom,
   interiorWallAxis,
@@ -612,9 +614,13 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
   const ceilingSurface = resolveSurface(surfaceRef(scene, 'CEILING'), products, 'CEILING');
   // LV-8 ADR-1 stage 1b: the shell is the room as designed (the same object when the scene has no layer, so nothing changes). Designed
   // rises, ceiling presets and their levels come through the extrusion; the floor finishes of the layer are drawn by `DesignFloorZones`.
-  // Ceiling openings and designed (wall) openings do not render yet (their capabilities are not declared); wall zones, new walls and joinery do (LV-8f).
+  // Ceiling openings do not render here; wall zones, new walls and joinery do (LV-8f). LV-8f-4: designed wall openings are `dz:` entries of `shellRoom.openings`
+  // (hole through the extrusion; frame and glass, door arcs, baseboard cuts and casters below read `shellRoom.openings` too; `room.openings` stays the facts).
   const designZones = scene.designZones;
   const shellRoom = useMemo(() => effectiveRoom(room, { designZones }), [room, designZones]);
+  // LV-8f-4: the raw room with ONLY the designed wall openings added (the same object without any): for readers that must not see the other designed
+  // entries (baseboard strips, wall rails), so rooms without a designed wall opening stay byte-identical.
+  const openingsRoom = useMemo(() => withDesignedOpenings(room, shellRoom), [room, shellRoom]);
   const designFloorFinishes = designOf(shellRoom).floorFinishes;
   // LV-8e-3: finish-only ceiling zones (priced and rendered before `DESIGN_ZONES_ENABLED` can be on anywhere).
   const designCeilingZones = designOf(shellRoom).ceilingZones;
@@ -809,12 +815,12 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
   const doorArcs = useMemo(
     () =>
       new Map(
-        room.openings
+        shellRoom.openings
           .filter((o) => o.type === 'DOOR' && !isSlidingDoor({ openings: openingFinishes }, o, products))
           .map((o) => [o.id, doorSwingPolygon(room.floorPolygon, o)] as const),
       ),
     // CV2-16g1b-0: a sliding product has no arc, so the fitted products decide too.
-    [room, openingFinishes, products],
+    [room, shellRoom, openingFinishes, products],
   );
   // 55-C: an interior-wall door's arc on the face it opens toward. CV2-16g1b-1a-ii: a sliding product has none (its clearance is judged on face 0).
   const structureDoorArcs = useMemo(() => {
@@ -865,7 +871,8 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
     () => {
       if (!scene.baseboard) return { strips: [], corners: [] };
       const parts = baseboardGeometry(
-        room,
+        // LV-8f-4: the strips are cut for the designed wall openings too, and only for them.
+        openingsRoom,
         scene.baseboard.height,
         scene.baseboard.thickness ?? DEFAULT_BASEBOARD_THICKNESS,
       );
@@ -879,7 +886,7 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
         })),
       };
     },
-    [room, scene.baseboard],
+    [openingsRoom, scene.baseboard],
   );
   // 53-B: the same baseboard round every column and interior wall (they never fade).
   const structureBaseboardGeos = useMemo(
@@ -1028,8 +1035,8 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
   const openingGlass = useOpeningGlass();
   const sceneOpenings = scene.openings;
   const fittedIds = useMemo(
-    () => fittedOpeningIds(room, { openings: sceneOpenings }, products, draftOpeningId),
-    [room, sceneOpenings, products, draftOpeningId],
+    () => fittedOpeningIds(shellRoom, { openings: sceneOpenings }, products, draftOpeningId),
+    [shellRoom, sceneOpenings, products, draftOpeningId],
   );
   // Each entry is built into geometry by its own `FittedOpeningCaster`, which rebuilds only when its own
   // inputs change, so opening one door does not rebuild every caster.
@@ -1044,13 +1051,13 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
       const bare = !fullLeaf && (slide?.mode === 'SURFACE' || slide?.mode === 'POCKET');
       return [{ key: o.id, opening: o, wall, fullLeaf, glassHole: fullLeaf ? glass.bounds : null, bare }];
     };
-    const outer = room.openings.flatMap((o) => casterOf(o, walls[o.wallIndex]));
+    const outer = shellRoom.openings.flatMap((o) => casterOf(o, walls[o.wallIndex]));
     const inner = (room.structureOpenings ?? []).flatMap((o) => {
       const host = room.structures?.find((x) => x.id === o.structureId && x.kind === 'WALL');
       return casterOf(o, host ? interiorWallFaces(host)[0] : undefined);
     });
     return [...outer, ...inner];
-  }, [room, walls, fittedIds, openingGlass, openDoors, sceneOpenings, products]);
+  }, [room, shellRoom, walls, fittedIds, openingGlass, openDoors, sceneOpenings, products]);
   const activeStructureId = useEditorStore((s) => s.activeStructureId);
   // A column / interior wall is solid: a click on it never reaches what stands behind it. With the
   // structures panel open it picks that structure's card; otherwise it clears the selection like
@@ -1799,10 +1806,10 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
             {wall &&
               (scene.curtainRails ?? [])
                 .filter((r) => r.wallIndex === index && railMount(r) === 'WALL')
-                .map((r) => <WallRail key={`rail-${r.id}`} rail={r} wall={wall} room={room} />)}
+                .map((r) => <WallRail key={`rail-${r.id}`} rail={r} wall={wall} room={openingsRoom} />)}
             {/* Openings drawn as overlays on their wall: door leaf + swing arc on the floor, window as a lighter panel. */}
             {wall &&
-              room.openings
+              shellRoom.openings
                 .filter((o) => o.wallIndex === index)
                 .map((o) => {
                   const cx = wall.start[0] + wall.dir[0] * (o.offset + o.width / 2);
@@ -1810,8 +1817,9 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
                   const angle = Math.atan2(-wall.dir[1], wall.dir[0]);
                   const arc = doorArcs.get(o.id) ?? null;
                   // B1: no shell handlers on the draft (DraggableOpening owns it).
+                  // LV-8f-4: a designed opening (`dz:` id) is not selectable in slice 1 (no half-wired tap; delete is in the "Kapı & pencere" list).
                   const handlers =
-                    interactive && o.id !== draftOpeningId
+                    interactive && o.id !== draftOpeningId && !isDesignedOpeningId(o.id)
                       ? shellHandlers({ kind: 'opening', id: o.id }, { enabled: wallSolid })
                       : {};
                   // LV-8k: the selection outline spans the wall's own depth (the product itself stays where it is: the catalogue `OpeningProduct` call is unchanged).
