@@ -279,3 +279,8 @@ residential AP is poor. This changes `DETECTOR-STAIRS-PLAN.md:24`, so it is the 
 - 2026-11-16 smoke fit finished: 1 epoch, 683 steps, 196 s per epoch (16,375 sampled images), 449 s total with the full val
   evaluation; loss 6.19, no error. Projection for the full profile (150 epochs): about 8-9 h, not 5 h.
   Still open before `fit`: Commons labelling, freeze (2d), path proof on this smoke run.
+- 2026-11-16 ~18:00Z (server clock) full fit started after the Commons holdout freeze (val sha 512db992..., re-checked just before
+  `fit`): `renoda-train fit --export final-2026-11-era8 --profile full --run-suffix pretrained-v1 --init yolox_s_coco` in server
+  tmux `era8-fit`, log `.tmp/era8-export-check/fit-era8.log`; run id `yolox-final-2026-11-era8-full-pretrained-v1`. M9 window told.
+  Expected about 8-9 h. Next: evaluate `--split val --classes-subset 85` against the era7 model, both models on the era7 val.json,
+  and `--split eval/commons-holdout-2026-11` (handrail bar AP50 >= 0.20, recall >= 0.30 @0.30; report the box count 131).
