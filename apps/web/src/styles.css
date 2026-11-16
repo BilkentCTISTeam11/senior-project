@@ -68,14 +68,26 @@
   -webkit-backdrop-filter: blur(14px) saturate(200%) brightness(1.05);
   backdrop-filter: blur(14px) saturate(200%) brightness(1.05);
   box-shadow: 0 10px 28px -10px rgb(31 27 22 / 0.38), 0 2px 6px rgb(31 27 22 / 0.1);
-  transition: background-color 200ms ease, box-shadow 200ms ease, transform 150ms ease;
+  transition: background-color 200ms ease, box-shadow 200ms ease, transform 150ms ease, opacity 200ms ease,
+    padding 220ms ease;
+}
+/* Scroll collapse. Desktop: the pill shrinks to its 48px circle (label width/opacity animate; padding 15px + 18px icon).
+   Phones: the icon-only circle slides down out of the way and fades; pointer-events off so it never blocks taps. */
+.ai-launcher-label { overflow: hidden; white-space: nowrap; }
+@media (min-width: 768px) {
+  .ai-launcher-label { max-width: 10rem; margin-left: 0.5rem; transition: max-width 220ms ease, margin 220ms ease, opacity 160ms ease; }
+  .ai-launcher[data-compact='true'] { padding-left: 15px; padding-right: 15px; }
+  .ai-launcher[data-compact='true'] .ai-launcher-label { max-width: 0; margin-left: 0; opacity: 0; }
+}
+@media (max-width: 767.98px) {
+  .ai-launcher[data-compact='true'] { transform: translateY(calc(100% + 1.5rem)); opacity: 0; pointer-events: none; }
 }
 .ai-launcher:hover {
   background-color: rgb(58 86 62 / 0.88);
   box-shadow: 0 10px 26px -8px rgb(31 27 22 / 0.36), 0 2px 4px rgb(31 27 22 / 0.1);
 }
 .ai-launcher:active { transform: scale(0.97); }
-@media (prefers-reduced-motion: reduce) { .ai-launcher { transition: none; } .ai-launcher:active { transform: none; } }
+@media (prefers-reduced-motion: reduce) { .ai-launcher, .ai-launcher-label { transition: none !important; } .ai-launcher:active { transform: none; } }
 
 /* Renoda AI panel header: warm sand/copper into soft sage, with a pale glow behind the room illustration. Text on it is
    ink-950/ink-900/ink-700 (>= 7:1 on every stop). Light theme only; the app has no dark mode. */

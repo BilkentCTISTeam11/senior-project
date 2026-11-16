@@ -131,6 +131,8 @@ export function AppLayout() {
           fullBleed
             ? 'pb-[calc(3.5rem+env(safe-area-inset-bottom))] md:pb-0'
             : 'max-w-[1920px] px-4 pb-24 pt-4 md:px-16 md:pb-10 md:pt-6',
+            // The floating Renoda AI launcher must not permanently cover the last row.
+            '[html[data-ai-launcher]_&]:pb-40 md:[html[data-ai-launcher]_&]:pb-20',
         )}
       >
         <Outlet />

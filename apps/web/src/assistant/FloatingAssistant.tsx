@@ -1,8 +1,9 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, type CSSProperties, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useLocation } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { Sparkles, ArrowUpRight } from 'lucide-react';
+import { useMobileActionBarOffset, useScrollCollapse } from './launcherLayout';
 import { AiPanelHero, aiPanelIconButton, aiPanelIconDisc } from './AiPanelHero';
 import type { AssistantPanel } from './Assistant';
 
@@ -17,7 +18,10 @@ function Launcher() {
   const { t } = useTranslation();
   const [enabled, setEnabled] = useState(false);
   const [open, setOpen] = useState(false);
+  const [focused, setFocused] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
+  const barOffset = useMobileActionBarOffset();
+  const compact = useScrollCollapse(open || focused);
   useEffect(() => {
     const controller = new AbortController();
     void fetch('/api/v1/chat/config', { signal: controller.signal, credentials: 'include' })
@@ -30,6 +34,12 @@ function Launcher() {
       .catch(() => undefined);
     return () => controller.abort();
   }, []);
+  // Lets the layout reserve room under the last row of content for the launcher.
+  useEffect(() => {
+    if (!enabled) return;
+    document.documentElement.dataset.aiLauncher = '';
+    return () => void delete document.documentElement.dataset.aiLauncher;
+  }, [enabled]);
   if (!enabled) return null;
   return (
     <>
@@ -37,11 +47,23 @@ function Launcher() {
         ref={trigger}
         aria-haspopup="dialog"
         aria-expanded={open}
+        aria-label={t('assistant.title')}
+        data-compact={compact}
+        style={barOffset === null ? undefined : ({ '--launcher-bottom': `${barOffset}px` } as CSSProperties)}
         onClick={() => setOpen(true)}
-        className="ai-launcher fixed cursor-pointer bottom-24 right-4 z-30 inline-flex h-12 items-center gap-2 rounded-full pl-4 pr-5 font-semibold text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 max-sm:size-12 max-sm:justify-center max-sm:px-0 md:bottom-6 md:right-6"
+        onFocus={(event) => {
+          // Only keyboard focus pins the button; a mouse click must not keep it visible forever.
+          try {
+            setFocused(event.currentTarget.matches(':focus-visible'));
+          } catch {
+            setFocused(true);
+          }
+        }}
+        onBlur={() => setFocused(false)}
+        className="ai-launcher fixed cursor-pointer bottom-[var(--launcher-bottom,6rem)] right-4 z-30 inline-flex h-12 items-center rounded-full pl-4 pr-5 font-semibold text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 max-md:size-12 max-md:justify-center max-md:px-0 md:bottom-6 md:right-6"
       >
-        <Sparkles aria-hidden className="size-[18px] max-sm:size-5" />
-        <span className="max-sm:sr-only">{t('assistant.title')}</span>
+        <Sparkles aria-hidden className="size-[18px] max-md:size-5" />
+        <span className="ai-launcher-label max-md:sr-only">{t('assistant.title')}</span>
       </button>
       {open && (
         <AssistantDialog
