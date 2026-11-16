@@ -2,7 +2,7 @@ import { Bounds, ContactShadows, Html, Line, OrbitControls, useBounds } from '@r
 import { Canvas } from '@react-three/fiber';
 import { Component, Suspense, useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { GlbMember, useModelRegistry } from '../components/catalog/glbMembers';
-import { type MemberView, previewSignature } from './modular.logic';
+import { type MemberView, previewFitMargin, previewSignature } from './modular.logic';
 
 export interface PreviewRect {
   minX: number;
@@ -103,6 +103,7 @@ export default function ModularPreviewCanvas({ members, rect, selectedItemId, on
   const urls = useMemo(() => [...new Set(members.flatMap((m) => (m.glbUrl ? [m.glbUrl] : [])))], [members]);
   const register = useModelRegistry(urls);
   const signature = previewSignature(rect, members, showHeight);
+  const margin = previewFitMargin(rect, members, showHeight);
   const selected = members.find((m) => m.itemId === selectedItemId);
   const lostListener = useRef<{ canvas: HTMLCanvasElement; handler: (event: Event) => void } | null>(null);
   const onLost = useRef(onContextLost);
@@ -138,7 +139,7 @@ export default function ModularPreviewCanvas({ members, rect, selectedItemId, on
       <ambientLight intensity={1.1} />
       <directionalLight position={[3, 5, 4]} intensity={2} />
       <directionalLight position={[-4, 2, 1]} intensity={0.8} />
-      <Bounds fit clip observe margin={1.5}>
+      <Bounds fit clip observe margin={margin}>
         <Refit signature={signature} />
         {members.map((m) => (
           <group

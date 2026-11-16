@@ -180,6 +180,25 @@ export function previewSignature(rect: { minX: number; minZ: number; maxX: numbe
   return showHeight ? `${key},${Math.max(0, ...members.map((m) => m.height)).toFixed(2)}` : key;
 }
 
+/** The preview's base camera margin (drei `Bounds`). */
+export const PREVIEW_FIT_MARGIN = 1.5;
+
+/**
+ * MOD-9d: the camera margin of the preview. drei's `Bounds` sets the distance from the LONGEST axis of the group's box, which
+ * frames a long row well but cuts a compact tall group (a storage corner, about as tall as it is wide and deep) and its height
+ * label: seen from the corner such a box spans its diagonal. The margin grows with diagonal / longest axis once that passes
+ * 1.25 (the mixed row, which fits). Sofa previews (no height line) keep the base margin unchanged.
+ */
+export function previewFitMargin(rect: { minX: number; minZ: number; maxX: number; maxZ: number } | null, members: readonly Pick<MemberView, 'height'>[], showHeight = false): number {
+  if (!rect || !showHeight) return PREVIEW_FIT_MARGIN;
+  const width = rect.maxX - rect.minX;
+  const depth = rect.maxZ - rect.minZ;
+  const height = Math.max(0, ...members.map((m) => m.height));
+  const longest = Math.max(width, depth, height);
+  if (!(longest > 0)) return PREVIEW_FIT_MARGIN;
+  return PREVIEW_FIT_MARGIN * Math.max(1, Math.hypot(width, depth, height) / longest / 1.25);
+}
+
 /**
  * The modules in path order, read left to right: the order of `compositionToChain(comp, rev)`, the one the `?compose=` codec
  * uses, so the strip and the shared link agree. Falls back to the stored path (`chainOrder`) when the chain is broken.

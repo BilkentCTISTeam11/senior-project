@@ -15,6 +15,8 @@ import {
   memberViews,
   PREVIEW_BOX_HEIGHT,
   placeProductId,
+  PREVIEW_FIT_MARGIN,
+  previewFitMargin,
   previewSignature,
   priceOf,
   restoreDraft,
@@ -249,5 +251,18 @@ describe('MOD-9c storage preview', () => {
     expect(previewSignature(rect, [{ height: 1.2 }, { height: 0.9 }], true)).toBe(`${legacy},1.20`);
     expect(previewSignature(rect, [{ height: 0.9 }], true)).not.toBe(previewSignature(rect, [{ height: 1.2 }], true));
     expect(previewSignature(null, [], true)).toBe('none');
+  });
+
+  it('MOD-9d: the camera margin grows for a compact tall storage group (a corner) and stays the base for rows and sofas', () => {
+    const corner = { minX: 0, minZ: 0, maxX: 0.7, maxZ: 0.7 };
+    const row = { minX: 0, minZ: 0, maxX: 1.54, maxZ: 0.29 };
+    expect(previewFitMargin(corner, [{ height: 0.88 }], true)).toBeCloseTo(1.5 * (Math.hypot(0.7, 0.7, 0.88) / 0.88 / 1.25), 6);
+    expect(previewFitMargin(corner, [{ height: 0.88 }], true)).toBeGreaterThan(1.75);
+    expect(previewFitMargin(row, [{ height: 0.9 }, { height: 0.3 }], true)).toBe(PREVIEW_FIT_MARGIN);
+    // sofas (no height line) are untouched, whatever their shape
+    expect(previewFitMargin(corner, [{ height: 0.88 }])).toBe(PREVIEW_FIT_MARGIN);
+    expect(previewFitMargin(corner, [{ height: 0.88 }], false)).toBe(PREVIEW_FIT_MARGIN);
+    expect(previewFitMargin(null, [], true)).toBe(PREVIEW_FIT_MARGIN);
+    expect(previewFitMargin({ minX: 0, minZ: 0, maxX: 0, maxZ: 0 }, [], true)).toBe(PREVIEW_FIT_MARGIN);
   });
 });
