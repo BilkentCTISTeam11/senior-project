@@ -261,7 +261,14 @@ function mapEditorProductAsset(product: EditorProduct): EditorProduct {
     ? product
     : {
         ...product,
-        asset: product.asset ? { ...product.asset, glbUrl: product.asset.mobileGlbUrl ?? product.asset.glbUrl } : null,
+        asset: product.asset
+          ? {
+              ...product.asset,
+              glbUrl: product.asset.mobileGlbUrl ?? product.asset.glbUrl,
+              // 66-E E2b: the folded model follows the same tier rule (`fold.mobileGlbUrl`, bounds within 2 mm of the primary).
+              ...(product.asset.fold ? { fold: { ...product.asset.fold, glbUrl: product.asset.fold.mobileGlbUrl || product.asset.fold.glbUrl } } : {}),
+            }
+          : null,
         assetVersions: product.assetVersions.map((asset) => ({
           ...asset,
           glbUrl: asset.mobileGlbUrl ?? asset.glbUrl,

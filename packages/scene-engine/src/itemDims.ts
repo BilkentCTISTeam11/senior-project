@@ -12,7 +12,48 @@ import { paramDimsOfProduct, stretchOf, type ParamDims } from './paramQuant';
 import { withRootGeometry, type RecessRootGeometryMap } from './recessPlacement';
 import type { ProductDims } from './validation';
 
-type ConfiguredItem = Pick<PlacedItem, 'config' | 'params'> | null | undefined;
+type ConfiguredItem = (Pick<PlacedItem, 'config' | 'params'> & Partial<Pick<PlacedItem, 'fold' | 'assetVersion'>>) | null | undefined;
+
+/** The folded model of a product's asset (66-E E0 DTO shape). */
+export interface FoldedAsset {
+  glbUrl?: string | null;
+  mobileGlbUrl?: string | null;
+  boundsWidth: number;
+  boundsDepth: number;
+  boundsHeight: number;
+}
+
+type FoldCarrier = { version?: number; fold?: FoldedAsset | null } | null | undefined;
+
+/**
+ * 66-E E2b: the folded model an item with `fold === true` shows, or null. Only the strict-current validated asset carries
+ * one, and only an item bound to that version (or to none) uses it: a pinned older `assetVersion` is a flat product, matching
+ * `productDimsOf`. `asset` (the tier-mapped copy the editor renders) is preferred when it is the same version, so its mapped
+ * URLs are kept.
+ */
+export function foldedAssetOf(item: { fold?: boolean; assetVersion?: number } | null | undefined, product: unknown): FoldedAsset | null {
+  if (item?.fold !== true || !product) return null;
+  const { currentValidatedAsset: current, asset } = product as { currentValidatedAsset?: FoldCarrier; asset?: FoldCarrier };
+  const valid = (f: FoldedAsset | null | undefined): f is FoldedAsset =>
+    !!f && [f.boundsWidth, f.boundsDepth, f.boundsHeight].every((n) => typeof n === 'number' && Number.isFinite(n) && n > 0);
+  if (!current?.fold || !valid(current.fold)) return null;
+  if (item.assetVersion !== undefined && current.version !== undefined && item.assetVersion !== current.version) return null;
+  return asset?.fold && asset.version === current.version && valid(asset.fold) ? asset.fold : current.fold;
+}
+
+/** The asset as the folded model: its URLs and bounds, no height map and no drape. */
+function asFolded<A>(asset: A, fold: FoldedAsset): A {
+  return asset && {
+    ...asset,
+    glbUrl: fold.glbUrl ?? null,
+    mobileGlbUrl: fold.mobileGlbUrl ?? null,
+    boundsWidth: fold.boundsWidth,
+    boundsDepth: fold.boundsDepth,
+    boundsHeight: fold.boundsHeight,
+    heightMap: null,
+    drape: null,
+  };
+}
 
 const sizeOf = (config: PlacedItemConfig): GeometricSize => ({
   width: config.width,
@@ -36,6 +77,19 @@ export function effectiveProduct<P extends ProductWithBounds>(item: ConfiguredIt
   if (!product) return undefined;
   if (!item) return product;
   if (!item.config) {
+    // 66-E E2b: a folded item (strict-current fold only) is the folded model: its URLs, bounds, no height map or drape.
+    const fold = foldedAssetOf(item, product);
+    if (fold) {
+      const current = (product as { currentValidatedAsset?: unknown }).currentValidatedAsset;
+      return {
+        ...product,
+        width: fold.boundsWidth,
+        depth: fold.boundsDepth,
+        height: fold.boundsHeight,
+        asset: asFolded(product.asset, fold),
+        ...(current !== undefined ? { currentValidatedAsset: asFolded(current, fold) } : {}),
+      };
+    }
     // CV2-16e0b: a stretched item (`params` on a product with a spec) keeps the default size on the other axes.
     const stretch = item.params ? stretchOf(paramDimsOfProduct(product), item.params) : null;
     if (!stretch) return product;
