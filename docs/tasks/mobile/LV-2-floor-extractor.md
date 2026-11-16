@@ -461,3 +461,32 @@ on the processed walls. LV-2b (Swift extractor) ports the gate, the riser-band e
   notched box, partition. `run-host-tests.sh level levelbridge levelprobe` runs the three level suites. Two older tests moved their synthetic misregistration inside the band.
 - **Needs the phone.** A new Debug build (owner/main window builds it; nothing was built here) and 1-2 verification scans of the salon (L1 type and the L2 cabinet
   case): `processed.before` walls must no longer show clusters at 1.3 m / 0.31 m, with `rejectedOppositeSide` > 0 on those walls.
+
+## 15. Rev 6 — step edges completed up to the walls (2026-11-16, Python only: `lv2_floor.py`, `lv2_synth.py`, `test_lv2_floor.py`)
+
+Owner's tape (salon): the step is ONE straight edge, 405 cm, from a console against a wall to the stair's inner wall. The extractor saw 2.69 m (L1) and
+2.95 m (L2): furniture hides the rest (coverage 63-69 %). RoomPlan knows the walls and a step edge is straight, so the main edge of an OFFERED (MEDIUM/HIGH)
+region is completed to the walls it runs into (`_extend_main_edge`). All numbers are named, provisional constants of `lv2_floor.py`.
+
+- **Walls.** The processed wall segments plus the floor-polygon edges (angle to the line at least `SNAP_ANGLE_DEG`). Extension per end at most `EDGE_EXT_MAX_M` = 1.5 m;
+  no wall within it: the end is left as seen (nothing partial).
+- **Contradiction stops it.** Along the stretch, both sides of the line at `EDGE_EXT_SIDE_M` = 0.30 m (outside the riser band) are read. Observed cells of the SAME
+  level on both sides (or the step the wrong way round) over a run longer than `EDGE_EXT_CONTRA_M` = 0.30 m stop the extension where the run starts (`stopped`).
+  Let through: unobserved cells, cells under furniture footprints, mixed cells, and a lower level next to the line that differs from the one across it (an
+  intermediate tread is consistent with the step). A bend or a free end therefore stops it (both sides at the same level beyond the corner).
+- **Merge first.** A same-region piece parallel within `SNAP_ANGLE_DEG`, with both ends within `EDGE_INLIER_M` of the line, on the same side and a gap up to
+  `EDGE_MERGE_GAP_M` = 1.5 m (gap not contradicted) joins the main edge; a piece that is not collinear stays separate.
+- **Reporting.** Every edge has `observedLength`, `inferredLength` (the extended or bridged parts) and `endKinds: [a, b]` of `observed | wall | stopped`
+  (`wall`: pinned to a wall as before or reached by the extension). `observed` is now `observedLength` over the full length.
+- **Confidence.** Computed on the observed edges and outline as before; the extension never raises it. A HIGH region whose main edge was extended keeps HIGH only
+  with walls at both ends and `observed` >= `EDGE_EXT_KEEP_OBSERVED` = 0.5; otherwise it drops to MEDIUM.
+- **Outline.** For an end that reached a wall, the unobserved or furniture-footprint cells on the raised side within `EDGE_EXT_FILL_DEPTH_M` = 0.5 m of the
+  added stretch (connected to the region, never cells seen at the lower level) join the region: the outline follows the extended line. `diag.regions[].edgeExtension`
+  has the before/after lengths and areas; wallContact, width and the confidence caps use the outline as observed.
+- **Tests** (`Rev6EdgeExtension`, seeded synthetic): middle seen with both ends hidden -> `wall`/`wall`; one end against observed same-level floor -> `stopped`;
+  a bent step not carried across the bend; a free-standing podium untouched; an intermediate tread does not stop it; wall beyond the maximum; flat and plain
+  steps unchanged; never raised. The old-rules fragmentation test switches the extension off for its comparison.
+
+Real scans (owner's home, read only; numbers only, nothing stored): see the report of the Rev 6 run. Limits: horizontal positions of walls carry the live ->
+processed placement error (L1: about 36 cm), which moves where the line meets a wall; the stair's inner wall is not known to be a processed wall; the extension
+looks at one main edge per region only; an intermediate tread under 0.25 m2 is not offered as a region.

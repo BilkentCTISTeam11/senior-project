@@ -106,7 +106,9 @@ def check_block(tc, block):
             list(map(vec, h))
         tc.assertLessEqual(len(r["edges"]), 8)
         for e in r["edges"]:
-            tc.assertEqual(set(e), {"a", "b", "rms", "observed", "riser", "toElevation"})
+            tc.assertEqual(set(e), {"a", "b", "rms", "observed", "riser", "toElevation", "observedLength", "inferredLength", "endKinds"})
+            tc.assertTrue(all(k in ("observed", "wall", "stopped") for k in e["endKinds"]) and len(e["endKinds"]) == 2)
+            tc.assertGreaterEqual(e["inferredLength"], 0.0)
             vec(e["a"]), vec(e["b"])
             list(map(num, (e["rms"], e["observed"], e["toElevation"])))
             tc.assertIsNone(e["riser"])                          # not measured: the grid holds no near-vertical samples
@@ -682,11 +684,12 @@ class Rev4FirstRealScan(unittest.TestCase):
 
     def test_the_old_edge_rules_fragment_the_same_step(self):
         # the pre-Rev-4 constants (sharp-boundary assumptions) on the same seeded case: shorter edges, lower `observed`, a lower confidence
-        saved = (lv2.EDGE_SHADOW_CELLS, lv2.EDGE_INLIER_M, lv2.EDGE_COVER_M, lv2.EDGE_BAND_DUP_M)
+        saved = (lv2.EDGE_SHADOW_CELLS, lv2.EDGE_INLIER_M, lv2.EDGE_COVER_M, lv2.EDGE_BAND_DUP_M, lv2.EDGE_EXT_MAX_M, lv2.EDGE_MERGE_GAP_M)
         truth = synth.STEP_BAND_LINE
         tl = math.hypot(truth[1][0] - truth[0][0], truth[1][1] - truth[0][1])
         try:
             lv2.EDGE_SHADOW_CELLS, lv2.EDGE_INLIER_M, lv2.EDGE_COVER_M, lv2.EDGE_BAND_DUP_M = 0, 0.04, 0.05, 0.0
+            lv2.EDGE_EXT_MAX_M = lv2.EDGE_MERGE_GAP_M = 0.0      # Rev 6 would complete and merge the pieces to the walls: off for this comparison
             worst = []
             for seed in (1, 2, 4):
                 raw = synth.build_scan(synth.CASES["step_band"](), synth.Noise(cell_mad_mm=8.0, smear=0.15), seed)
@@ -696,7 +699,7 @@ class Rev4FirstRealScan(unittest.TestCase):
                               max((e["observed"] for e in es), default=0.0)))
             self.assertTrue(any(l < 0.9 for l, _ in worst) and all(o < 0.9 for _, o in worst), worst)
         finally:
-            lv2.EDGE_SHADOW_CELLS, lv2.EDGE_INLIER_M, lv2.EDGE_COVER_M, lv2.EDGE_BAND_DUP_M = saved
+            lv2.EDGE_SHADOW_CELLS, lv2.EDGE_INLIER_M, lv2.EDGE_COVER_M, lv2.EDGE_BAND_DUP_M, lv2.EDGE_EXT_MAX_M, lv2.EDGE_MERGE_GAP_M = saved
 
     def test_coverage_counts_floor_levels_and_not_furniture(self):
         f = run("salon")[2]["floor"]
@@ -712,6 +715,110 @@ class Rev4FirstRealScan(unittest.TestCase):
         raw = run("salon")[1]
         diag = replay.regions_block(raw)[1]
         self.assertGreaterEqual(diag["coverage_any_usable"], f["coverage"])
+
+
+class Rev6EdgeExtension(unittest.TestCase):
+    """Rev 6: a straight step edge is completed up to the walls it runs into (inferred), stopped by observed contradicting cells."""
+
+    def run_case(self, name, seed=1, mad=8.0, max_ext=None):
+        old = lv2.EDGE_EXT_MAX_M
+        try:
+            if max_ext is not None:
+                lv2.EDGE_EXT_MAX_M = max_ext
+            raw = synth.build_scan(synth.CASES[name](), synth.Noise(cell_mad_mm=mad), seed)
+            return synth.CASES[name](), replay.regions_block(raw, False)
+        finally:
+            lv2.EDGE_EXT_MAX_M = old
+
+    def main_edge(self, block):
+        r = block["floor"]["regions"][0]
+        return r, r["edges"][0]
+
+    def test_a_step_seen_in_the_middle_runs_on_to_both_walls(self):
+        for seed in (1, 2, 3):
+            case, (block, diag) = self.run_case("step_hidden", seed)
+            r, e = self.main_edge(block)
+            self.assertEqual(e["endKinds"], ["wall", "wall"], (seed, e))
+            self.assertAlmostEqual(math.dist(e["a"], e["b"]), synth.ROOM_D, delta=0.12)
+            self.assertAlmostEqual(e["observedLength"], 1.6, delta=0.15)
+            self.assertAlmostEqual(e["inferredLength"], synth.ROOM_D - 1.6, delta=0.15)
+            self.assertAlmostEqual(e["observed"], e["observedLength"] / math.dist(e["a"], e["b"]), delta=0.01)    # recomputed over the full length
+            self.assertLess(e["observed"], 0.5)
+            self.assertIn(r["confidence"], ("MEDIUM", "LOW"))        # walls at both ends but under half of it seen: a HIGH region does not stay HIGH
+            before = diag["regions"][0]["edgeExtension"]
+            self.assertGreater(before["areaAfter"], before["areaBefore"] + 0.3)                              # the outline follows the extended line
+            iou = synth.raster_scores(r, case.truth[0]["inside"])[0]
+            self.assertGreaterEqual(iou, 0.85)
+            for q in (e["a"], e["b"]):
+                self.assertAlmostEqual(q[0], 3.4, delta=0.1)
+        _, (b0, _) = self.run_case("step_hidden", 1, max_ext=0.0)       # without the extension: the seen part only, nothing inferred
+        e0 = b0["floor"]["regions"][0]["edges"][0]
+        self.assertEqual((e0["inferredLength"], e0["endKinds"]), (0.0, ["observed", "observed"]))
+        self.assertAlmostEqual(math.dist(e0["a"], e0["b"]), 1.6, delta=0.15)
+
+    def test_an_extended_edge_with_both_walls_and_half_seen_keeps_its_confidence(self):
+        _, (block, _) = self.run_case("step_hidden_short")
+        r, e = self.main_edge(block)
+        self.assertEqual(e["endKinds"], ["wall", "wall"])
+        self.assertGreaterEqual(e["observed"], 0.5)
+        _, (b0, _) = self.run_case("step_hidden_short", max_ext=0.0)
+        self.assertEqual(r["confidence"], b0["floor"]["regions"][0]["confidence"])
+        self.assertEqual(r["confidence"], "HIGH")
+
+    def test_observed_same_level_floor_stops_the_extension(self):
+        for seed in (1, 2):
+            _, (block, _) = self.run_case("step_stopped", seed)
+            r, e = self.main_edge(block)
+            self.assertEqual(sorted(e["endKinds"]), ["stopped", "wall"], (seed, e))
+            self.assertAlmostEqual(math.dist(e["a"], e["b"]), 2.8, delta=0.15)     # to the wall at z = 0, not on past the free end at z = 2.8
+            self.assertAlmostEqual(e["inferredLength"], 0.4, delta=0.15)
+            self.assertLessEqual(max(q[1] for q in (e["a"], e["b"])), 2.8 + 0.12)
+
+    def test_a_bent_step_is_not_extended_across_the_bend(self):
+        _, (block, _) = self.run_case("step_bent")
+        for r in block["floor"]["regions"]:
+            for e in r["edges"]:
+                self.assertLessEqual(e["inferredLength"], 0.12, e)
+        r, e = self.main_edge(block)
+        self.assertAlmostEqual(math.dist(e["a"], e["b"]), 2.4, delta=0.2)          # the 2.4 m leg stays as long as it is
+
+    def test_a_step_ending_in_free_space_is_not_extended(self):
+        for name in ("podium_far", "podium"):
+            _, (block, _) = self.run_case(name)
+            for e in block["floor"]["regions"][0]["edges"]:
+                self.assertLessEqual(e["inferredLength"], 0.12, (name, e))
+                self.assertNotIn("wall", [k for k, q in zip(e["endKinds"], (0, 1)) if e["inferredLength"] > 0.05])
+        self.assertEqual(self.run_case("podium_far")[1][0]["floor"]["regions"][0]["edges"][0]["endKinds"], ["observed", "observed"])
+
+    def test_an_intermediate_tread_next_to_the_line_does_not_stop_the_extension(self):
+        _, (block, _) = self.run_case("step_tread")
+        r, e = self.main_edge(block)
+        self.assertAlmostEqual(r["elevation"], 0.30, delta=0.03)
+        self.assertEqual(e["endKinds"], ["wall", "wall"], e)
+        self.assertAlmostEqual(math.dist(e["a"], e["b"]), synth.ROOM_D, delta=0.15)
+
+    def test_the_wall_must_be_within_the_maximum(self):
+        _, (block, _) = self.run_case("step_hidden", max_ext=0.8)         # the walls are 1.0 m away
+        e = self.main_edge(block)[1]
+        self.assertEqual((e["inferredLength"], e["endKinds"]), (0.0, ["observed", "observed"]))
+
+    def test_a_flat_room_and_plain_steps_get_nothing_inferred(self):
+        _, (block, _) = self.run_case("flat")
+        self.assertEqual(block["floor"]["regions"], [])
+        for name in ("salon", "salon_diag", "rot33", "step_band"):
+            case, (block, _) = self.run_case(name)
+            for r in block["floor"]["regions"]:
+                for e in r["edges"]:
+                    self.assertLessEqual(e["inferredLength"], 0.35, (name, e))        # wall to wall already: at most the pin reach
+
+    def test_never_raised_by_extension_alone(self):
+        rank = {"LOW": 0, "MEDIUM": 1, "HIGH": 2}
+        for name in ("step_hidden", "step_hidden_short", "step_stopped", "step_bent", "step_tread", "salon_owner", "strip", "table_shadow"):
+            for seed in (1, 2):
+                _, (on, _) = self.run_case(name, seed)
+                _, (off, _) = self.run_case(name, seed, max_ext=0.0)
+                for a, b in zip(on["floor"]["regions"], off["floor"]["regions"]):
+                    self.assertLessEqual(rank[a["confidence"]], rank[b["confidence"]], (name, seed))
 
 
 class Robustness(unittest.TestCase):

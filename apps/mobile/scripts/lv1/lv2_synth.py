@@ -655,7 +655,63 @@ def case_table_shadow():
                 truth=[{"elev": 0.30, "inside": lambda x, z: x >= 3.4, "edge": ((3.4, 0.0), (3.4, ROOM_D)), "n_edges": 1}])
 
 
-CASES = {"platform45": case_platform45, "sunken_mid": case_sunken_mid, "sunken_small": case_sunken_small, "sunken_big": case_sunken_big, "strip": case_strip, "rot33": case_rot33, "lroom": case_lroom,
+# ---- Rev 6: straight step edges that run into walls (edge extension) ---------------------------------------------------------------
+
+def _step_edge_case(name, hidden_lo, hidden_hi, raised=None, tread=None, objects=None, extra_patches=None):
+    """The salon's step (raised +x of 3.4, wall to wall along z 0..ROOM_D) with the step line hidden for z < hidden_lo and z > hidden_hi
+    (unobserved strips 0.4 m wide about the line, as behind furniture). `raised(x, z)` replaces the raised-side test; `tread(x, z)` gives
+    an intermediate-level height (mm) or None, on the base side."""
+    raised = raised or (lambda x, z: x >= 3.4)
+    def surface(x, z):
+        if raised(x, z):
+            return [(300.0, 1.0)]
+        t = tread(x, z) if tread else None
+        return [(t if t is not None else 0.0, 1.0)]
+    patches = []
+    if hidden_lo > 0:
+        patches.append((3.1, 0.0, 3.7, hidden_lo))
+    if hidden_hi < ROOM_D:
+        patches.append((3.1, hidden_hi, 3.7, ROOM_D))
+    patches += list(extra_patches or [])
+    return Case(name, surface, patches=patches, objects=list(objects or []),
+                truth=[{"elev": 0.30, "inside": lambda x, z: raised(x, z), "edge": None}])
+
+
+def case_step_hidden(lo=1.0, hi=2.6):
+    """The middle of the step seen, both ends hidden (1.0 m each by default): the line runs on to the walls at z = 0 and z = ROOM_D."""
+    return _step_edge_case("step_hidden", lo, hi)
+
+
+def case_step_hidden_short():
+    return _step_edge_case("step_hidden_short", 0.7, 2.9)
+
+
+def case_step_stopped():
+    """The raised side ends at z = 2.8 (the platform is 2.8 m deep: observed base floor beyond it on both sides of the line, a free end; the
+    wall is 0.8 m on) and the other end is hidden for 0.4 m."""
+    return _step_edge_case("step_stopped", 0.4, ROOM_D, raised=lambda x, z: x >= 3.4 and z <= 2.8)
+
+
+def case_step_bent():
+    """A bent step: raised = x >= 3.4 plus a tongue z >= 1.8 from x = 1.0 on: three legs (x = 3.4 for z < 1.8, z = 1.8, x = 1.0 for z > 1.8)."""
+    return _step_edge_case("step_bent", 0.0, ROOM_D, raised=lambda x, z: x >= 3.4 or (z >= 1.8 and x >= 1.0))
+
+
+def case_step_tread():
+    """The step with an intermediate tread (15 cm) in front of its lower part (z > 2.0, x 2.6..3.4) and the ends hidden."""
+    return _step_edge_case("step_tread", 1.0, 2.6, tread=lambda x, z: 150.0 if (z >= 2.0 and 2.6 <= x < 3.4) else None)
+
+
+def case_podium_far():
+    """A 1.4 x 1.3 m podium (0.15 m) in a 8 x 6 m room, 2.2 m or more from every wall: free space all round."""
+    box = (3.0, 2.2, 4.4, 3.5)
+    inside = lambda x, z: box[0] <= x <= box[2] and box[1] <= z <= box[3]
+    return Case("podium_far", _rect_fn(*box, 150.0), polygon=[(0.0, 0.0), (8.0, 0.0), (8.0, 6.0), (0.0, 6.0)],
+                truth=[{"elev": 0.15, "inside": inside, "edge": None, "n_edges": 4}])
+
+
+CASES = {"step_hidden": case_step_hidden, "step_hidden_short": case_step_hidden_short, "step_stopped": case_step_stopped, "step_bent": case_step_bent, "step_tread": case_step_tread, "podium_far": case_podium_far,
+         "platform45": case_platform45, "sunken_mid": case_sunken_mid, "sunken_small": case_sunken_small, "sunken_big": case_sunken_big, "strip": case_strip, "rot33": case_rot33, "lroom": case_lroom,
          "tub": case_tub, "tray": case_tray, "sofa": case_sofa, "sofa_fp": lambda: case_sofa(True), "counter": case_counter,
          "stairs_11": case_stairs_11, "salon_owner": case_salon_owner, "table_shadow": case_table_shadow, "salon_aligned": case_salon_aligned, "thin": case_thin, "blind_part": case_blind, "blind_full": lambda: case_blind(True), "stool": case_stool, "flat": case_flat, "salon": case_salon, "salon_diag": case_salon_diag, "step_band": case_step_band, "podium": case_podium,
          "sill": case_sill, "rug": case_rug, "table": case_table, "table_fp": lambda: case_table(True), "bed": case_bed,

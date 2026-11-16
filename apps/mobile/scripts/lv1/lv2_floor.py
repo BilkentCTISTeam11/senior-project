@@ -84,6 +84,12 @@ COVERAGE_LEVEL_TOL_MM = 50.0    # LV-2a: provisional (LV-1 3.5): a cell counts a
 EDGE_COVER_M = 0.10             # LV-2a: provisional (Rev 4; was one cell): a boundary point supports the edge this far to each side along it (20 cm bins) in `observed`
 EDGE_SHADOW_CELLS = 8           # LV-2a: provisional (Rev 4): a boundary crack also counts when the lower level is observed this many cells away across the riser band (smear and shadow cells; 30-40 cm wide on a real 30 cm step)
 EDGE_OBSERVED_MIN = 0.7         # LV-2a: provisional (spec 5.11): an edge this observed is 'observed' evidence
+EDGE_EXT_MAX_M = 1.5            # LV-2a: provisional (Rev 6): a straight step edge is extended at most this far per end (to a wall it meets; no wall within it: not extended)
+EDGE_EXT_SIDE_M = 0.30          # LV-2a: provisional (Rev 6): the extension is checked on both sides of the line at this offset (outside the 25 cm riser band)
+EDGE_EXT_CONTRA_M = 0.30        # LV-2a: provisional (Rev 6): observed cells of the same level on both sides over a run longer than this contradict the step and stop the extension
+EDGE_EXT_FILL_DEPTH_M = 0.50    # LV-2a: provisional (Rev 6): an extension to a wall adds the unobserved / furniture cells within this of the line on the raised side to the region outline
+EDGE_MERGE_GAP_M = 1.5          # LV-2a: provisional (Rev 6): a collinear piece of the same region within this gap along the line is merged into the main edge (the gap is inferred, if not contradicted)
+EDGE_EXT_KEEP_OBSERVED = 0.5    # LV-2a: provisional (Rev 6): an extended edge with walls at both ends keeps a region's confidence only when this share of it is observed
 PIT_MIN_SHARE = 0.30            # LV-2a: provisional (LV-2a): a level that is not the dominant one is the base only with this share of the observed floor ...
 PIT_MIN_AREA_M2 = 3.0           # LV-2a: provisional (LV-2a): ... or this area (a sunken room section); a smaller, lower patch is a pit (tub, tray, drain)
 MAX_PLAUSIBLE_RAISED_M = 0.40   # LV-2a: provisional (LV-2a): no HIGH above this elevation (a raised floor, not furniture)
@@ -805,7 +811,9 @@ def _floor(cells, cell, xf, floor_poly, walls, objects, alignment, diag):
     reach = _reachable(regions, E, base_i, base_mm, ramps)
     out_regions = []
     for ri, r in enumerate(regions):
-        rec = _region_block(r, reach[ri], E, centres, base_mm, base_i, cell, xf, walls, foot_nonstairs, core, ramp_cells, diag)
+        poly_edges = [(poly[q], poly[(q + 1) % len(poly)]) for q in range(len(poly))]
+        rec = _region_block(r, reach[ri], E, centres, base_mm, base_i, cell, xf, walls, foot_nonstairs, core, ramp_cells, diag,
+                            list(walls) + poly_edges)
         if rec is not None:
             out_regions.append(rec)
     out_regions.sort(key=lambda r: (-r[0]["area"], r[0]["elevation"]))
@@ -1031,7 +1039,7 @@ def _min_width(poly):
     return best
 
 
-def _region_block(r, reachable, E, centres, base_mm, base_i, cell, xf, walls, foot, core, ramp_cells, diag):
+def _region_block(r, reachable, E, centres, base_mm, base_i, cell, xf, walls, foot, core, ramp_cells, diag, wall_lines=None):
     """One region of LV-2 4.1 from its cell set: outline (5.8), edges (5.9), evidence (5.10), confidence (5.11).
     Returns (CaptureFloorRegion dict, diagnostics dict) or None when no outline can be made."""
     li, cset, obs = r["li"], r["set"], r["obs"]
@@ -1039,37 +1047,44 @@ def _region_block(r, reachable, E, centres, base_mm, base_i, cell, xf, walls, fo
     # LV-2 5.8 outline: marching squares on the region mask as a signed field (+1 region cell, 0 a region cell mixed with the level it steps
     # to (it marks the edge), -1 every other cell: seen at another height, unobserved, outside the floor polygon: nothing is filled in),
     # smoothed 3 x 3 so a missing edge cell does not notch the outline; the zero contour is then simplified (Douglas-Peucker).
-    ci0, ci1 = min(i for i, _ in cset) - 3, max(i for i, _ in cset) + 3
-    cj0, cj1 = min(j for _, j in cset) - 3, max(j for _, j in cset) + 3
-    raw_f = {}
-    for i in range(ci0, ci1 + 1):
-        for j in range(cj0, cj1 + 1):
-            k = (i, j)
-            if k in cset:
-                raw_f[k] = 0.0 if any(_is_across(e, centres, li, pit) for e in E.get(k, ())) else 1.0
-            else:
-                raw_f[k] = -1.0
-    smooth = {}
-    for i in range(ci0 + 1, ci1):
-        for j in range(cj0 + 1, cj1):
-            smooth[(i, j)] = sum(w * raw_f[(i + a, j + b)] for a, b, w in _BLUR) / 16.0
-    loops = contour_loops(smooth, ci0 + 1, ci1 - 1, cj0 + 1, cj1 - 1)
-    outers = sorted((l for l in loops if _area(l) > 0), key=_area, reverse=True)
-    if not outers:
+    def outline(cset):
+        ci0, ci1 = min(i for i, _ in cset) - 3, max(i for i, _ in cset) + 3
+        cj0, cj1 = min(j for _, j in cset) - 3, max(j for _, j in cset) + 3
+        raw_f = {}
+        for i in range(ci0, ci1 + 1):
+            for j in range(cj0, cj1 + 1):
+                k = (i, j)
+                if k in cset:
+                    raw_f[k] = 0.0 if any(_is_across(e, centres, li, pit) for e in E.get(k, ())) else 1.0
+                else:
+                    raw_f[k] = -1.0
+        smooth = {}
+        for i in range(ci0 + 1, ci1):
+            for j in range(cj0 + 1, cj1):
+                smooth[(i, j)] = sum(w * raw_f[(i + a, j + b)] for a, b, w in _BLUR) / 16.0
+        loops = contour_loops(smooth, ci0 + 1, ci1 - 1, cj0 + 1, cj1 - 1)
+        outers = sorted((l for l in loops if _area(l) > 0), key=_area, reverse=True)
+        if not outers:
+            return None
+        to_p = lambda loop: [xf.apply((i + 0.5) * cell, (j + 0.5) * cell) for i, j in loop]
+        pre = simplify_ring(to_p(outers[0]), MAX_VERTS)
+        fallback = len(pre) < 3 or not _is_simple(pre)
+        if fallback:
+            pre = simplify_ring(_hull(to_p(outers[0])), MAX_VERTS)
+        dropped_area = sum(_area(l) for l in outers[1:]) * cell * cell     # other outer loops (a diagonal pinch): only the largest is kept
+        outer, nsnap = snap_to_walls(pre, walls)
+        holes_l = sorted((l for l in loops if _area(l) < 0), key=_area)[:MAX_HOLES]
+        holes_pre = [simplify_ring(to_p(h), MAX_HOLE_VERTS) for h in holes_l]
+        holes_pre = [h for h in holes_pre if len(h) >= 3]
+        area = abs(_area(outer)) - sum(abs(_area(h)) for h in holes_pre)
+        return outer, holes_pre, area, dropped_area, fallback, nsnap
+    res = outline(cset)
+    if res is None:
         diag["dropped"].append("region without an outline")
         return None
-    to_p = lambda loop: [xf.apply((i + 0.5) * cell, (j + 0.5) * cell) for i, j in loop]
-    pre = simplify_ring(to_p(outers[0]), MAX_VERTS)
-    fallback = len(pre) < 3 or not _is_simple(pre)
+    outer, holes_pre, area, dropped_area, fallback, nsnap = res
     if fallback:
-        pre = simplify_ring(_hull(to_p(outers[0])), MAX_VERTS)
         diag["notes"].append("outline fell back to the convex hull")
-    dropped_area = sum(_area(l) for l in outers[1:]) * cell * cell     # other outer loops (a diagonal pinch): only the largest is kept
-    outer, nsnap = snap_to_walls(pre, walls)
-    holes_l = sorted((l for l in loops if _area(l) < 0), key=_area)[:MAX_HOLES]
-    holes_pre = [simplify_ring(to_p(h), MAX_HOLE_VERTS) for h in holes_l]
-    holes_pre = [h for h in holes_pre if len(h) >= 3]
-    area = abs(_area(outer)) - sum(abs(_area(h)) for h in holes_pre)
     hs = [e[0] for k in obs for e in E[k] if e[2] == li]
     med = _median(hs)
     elevation = (med - base_mm) / 1000
@@ -1108,6 +1123,29 @@ def _region_block(r, reachable, E, centres, base_mm, base_i, cell, xf, walls, fo
     high = (not low and not caps and coverage >= HIGH_COVERAGE and best_obs >= EDGE_OBSERVED_MIN and mad <= HIGH_MAD_M
             and wall_contact >= HIGH_WALL_CONTACT)
     confidence = "LOW" if low else ("HIGH" if high else "MEDIUM")
+    # Rev 6: the confidence above rests on the edges and the outline AS OBSERVED; the extension below never raises it, and an offered
+    # region keeps it only when the extended main edge reaches walls at both ends on an observed fraction >= EDGE_EXT_KEEP_OBSERVED
+    ext_note = None
+    if confidence != "LOW" and edges and wall_lines:
+        ext_note = _extend_main_edge(edges, cset, E, li, pit, centres, cell, xf, core, foot, wall_lines, base_i)
+        if ext_note and ext_note["extended"]:
+            ok_keep = ext_note["bothWalls"] and edges[0]["observed"] >= EDGE_EXT_KEEP_OBSERVED
+            if confidence == "HIGH" and not ok_keep:
+                confidence = "MEDIUM"
+            fill = ext_note["fill"]
+            if fill:
+                res2 = outline(cset | fill)
+                if res2 is not None:
+                    ext_note["areaBefore"] = _r(area)
+                    outer, holes_pre, area, dropped_area, fallback, nsnap = res2
+                    ext_note["areaAfter"] = _r(area)
+    for e in edges:
+        if "observedLength" not in e:     # an edge as fitted: its observed length is the covered share of its own length, nothing is inferred
+            ln = math.dist(e["a"], e["b"])
+            e["observedLength"], e["inferredLength"] = _r(e["observed"] * ln), 0.0
+            e["endKinds"] = ["wall" if q else "observed" for q in e["_pin"]]
+        for k in ("_c", "_u", "_t", "_ov", "_pin"):
+            e.pop(k, None)
     ev = [("observed" if e["observed"] >= EDGE_OBSERVED_MIN else "inferred" if e["observed"] >= EDGE_MIN_OBSERVED else "unknown") for e in edges]
     block = {"kind": "pit" if pit else "tooHighForFloor" if elevation > TOO_HIGH_M else "raised",
              "elevation": _r(elevation), "mad": _r(mad), "polygon": [[_r(x), _r(z)] for x, z in outer],
@@ -1120,7 +1158,7 @@ def _region_block(r, reachable, E, centres, base_mm, base_i, cell, xf, walls, fo
     if dropped_area > 0:
         block["droppedOuterArea"] = _r(dropped_area)
     return block, {"level": li, "cells": len(cset), "observedCells": len(obs), "lowRules": low, "caps": caps, "high": high,
-                   "edgeEvidence": ev, "edgeFlags": edge_flags, "snappedVertices": nsnap, "stairLike": False, "minWidth": width,
+                   "edgeEvidence": ev, "edgeFlags": edge_flags, "edgeExtension": {k: v for k, v in (ext_note or {}).items() if k != "fill"}, "snappedVertices": nsnap, "stairLike": False, "minWidth": width,
                    "wallsTouched": walls_touched}
 
 
@@ -1251,7 +1289,8 @@ def _edges(cset, li, E, cell, xf, core, ramp_cells, centres, base_mm, walls, pit
                 covered += hi - lo
                 reach = hi
         observed = min(1.0, covered / length)
-        ends = [_line_end(c, u, t, walls) for t in (along[0], along[-1])]
+        ends_k = [_line_end(c, u, t, walls) for t in (along[0], along[-1])]
+        ends = [x[0] for x in ends_k]
         lower = [(e[2], e[0]) for k in keep for e in items[k][3]]
         lv = [l for l, _ in lower if l is not None]
         to = ((centres[max(sorted(set(lv)), key=lv.count)] if lv else _median([h for _, h in lower])) - base_mm) / 1000 if lower else 0.0
@@ -1259,7 +1298,7 @@ def _edges(cset, li, E, cell, xf, core, ramp_cells, centres, base_mm, walls, pit
                    for _, (i, j), b, _ in (items[k] for k in keep)]
         ov = (sum(v[0] for v in out_vec) / len(out_vec), sum(v[1] for v in out_vec) / len(out_vec))
         cands.append({"a": [_r(ends[0][0]), _r(ends[0][1])], "b": [_r(ends[1][0]), _r(ends[1][1])], "rms": _r(rms), "observed": _r(observed),
-                      "riser": None, "toElevation": _r(to), "_w": observed * length, "_c": c, "_u": u, "_t": (along[0], along[-1]), "_ov": ov})
+                      "riser": None, "toElevation": _r(to), "_w": observed * length, "_c": c, "_u": u, "_t": (along[0], along[-1]), "_ov": ov, "_pin": (ends_k[0][1], ends_k[1][1])})
     cands.sort(key=lambda e: (-e["_w"], e["a"]))
     kept = []
     for e in cands:      # the same riser band seen as a second, offset line: dropped in favour of the stronger one
@@ -1273,8 +1312,7 @@ def _edges(cset, li, E, cell, xf, core, ramp_cells, centres, base_mm, walls, pit
         good = cands[:1]
         flags.append("onlyEdgeBelowObservedMinimum")
     for e in good:
-        for k in ("_w", "_c", "_u", "_t", "_ov"):
-            del e[k]
+        del e["_w"]
     return good[:MAX_EDGES], flags
 
 
@@ -1316,7 +1354,157 @@ def _line_end(c, u, t, walls):
         d = math.hypot(q[0] - last[0], q[1] - last[1])
         if -0.1 / lw <= w <= 1 + 0.1 / lw and d <= EDGE_END_REACH_M and (best is None or d < best[0]):
             best = (d, q)
-    return best[1] if best else last
+    return (best[1], True) if best else (last, False)
+
+
+def _extend_main_edge(edges, cset, E, li, pit, centres, cell, xf, core, foot, wall_lines, base_i):
+    """Rev 6: the main edge (edges[0]) of an offered region is completed up to the walls it runs into. RoomPlan knows the walls; a step edge
+    is straight, so where the fitted line meets a wall segment (walls and floor-polygon edges, processed frame) within EDGE_EXT_MAX_M of an
+    end, the part between is INFERRED, unless the observed cells contradict the step on the way: both sides of the line, EDGE_EXT_SIDE_M off
+    it, observed at the SAME level (or the step the wrong way round) over a run longer than EDGE_EXT_CONTRA_M stops the extension where
+    that run starts (`stopped`). Unobserved cells and cells under furniture footprints are let through; a lower level next to the line that
+    differs from the one across it (an intermediate tread) is consistent with the step. No wall within the maximum: the end is left as seen.
+    Collinear pieces of the same region (ends within EDGE_INLIER_M of the line, parallel within SNAP_ANGLE_DEG, gap up to
+    EDGE_MERGE_GAP_M, not contradicted) are merged first. The edge gets `observedLength`, `inferredLength`, `endKinds` ('observed' | 'wall' |
+    'stopped', ordered as `a`, `b`) and `observed` over the full length. Returns a note (with the region cells `fill` to add where an end
+    reaches a wall: the unobserved or furniture cells on the raised side within EDGE_EXT_FILL_DEPTH_M of the added stretch, connected to
+    the region), edits edges[0] in place and removes merged pieces from `edges`."""
+    e = edges[0]
+    c, u, ov = e["_c"], e["_u"], e["_ov"]
+    n = (-u[1], u[0])
+    out_n = n if ov[0] * n[0] + ov[1] * n[1] >= 0 else (-n[0], -n[1])
+    reg_n = (-out_n[0], -out_n[1])
+    al = lambda q: (q[0] - c[0]) * u[0] + (q[1] - c[1]) * u[1]
+    perp = lambda q: abs((q[0] - c[0]) * n[0] + (q[1] - c[1]) * n[1])
+    across = lambda x: (centres[x] > centres[li] + 1e-9) if pit else (centres[x] < centres[li] - 1e-9)
+
+    def cls(pt):      # the floor-class levels seen at a point: a set, 'skip' (furniture footprint) or None (nothing usable)
+        q = _inv(xf, pt)
+        k = (math.floor(q[0] / cell), math.floor(q[1] / cell))
+        if k in foot:
+            return "skip"
+        lv = {x[2] for x in E.get(k, ()) if x[2] is not None and (x[2] == li or across(x[2]))}
+        return lv or None
+
+    def contra(a, b):
+        if a in ("skip", None) or b in ("skip", None):
+            return False
+        if li in a and any(across(x) for x in a):      # a mixed cell stands on the step itself
+            return False
+        if li in b and any(across(x) for x in b):
+            return False
+        return bool(a & b) or (li not in a and li in b)
+
+    def scan(p0, d, s_max):
+        """Distance along d from p0 where a contradicting run (longer than EDGE_EXT_CONTRA_M) starts, else None."""
+        first = last = None
+        steps = int(s_max / cell + 1e-9)
+        for k in range(1, steps + 1):
+            s = k * cell
+            q = (p0[0] + s * d[0], p0[1] + s * d[1])
+            a = cls((q[0] + EDGE_EXT_SIDE_M * reg_n[0], q[1] + EDGE_EXT_SIDE_M * reg_n[1]))
+            b = cls((q[0] + EDGE_EXT_SIDE_M * out_n[0], q[1] + EDGE_EXT_SIDE_M * out_n[1]))
+            if a == "skip" or b == "skip" or a is None or b is None:
+                continue
+            if contra(a, b):
+                first = s if first is None else first
+                last = s
+                if last - first > EDGE_EXT_CONTRA_M:
+                    return max(0.0, first - cell)
+            else:
+                first = None
+        return None
+
+    def wall_dist(pt, d):
+        best = None
+        for wa, wb in wall_lines:
+            wx, wz = wb[0] - wa[0], wb[1] - wa[1]
+            lw = math.hypot(wx, wz)
+            den = d[0] * wz - d[1] * wx
+            if lw < 1e-9 or abs(den) / lw < math.sin(math.radians(SNAP_ANGLE_DEG)):
+                continue
+            sg = ((wa[0] - pt[0]) * wz - (wa[1] - pt[1]) * wx) / den
+            q = (pt[0] + sg * d[0], pt[1] + sg * d[1])
+            w = ((q[0] - wa[0]) * wx + (q[1] - wa[1]) * wz) / (lw * lw)
+            if sg >= -1e-6 and -0.1 / lw <= w <= 1 + 0.1 / lw and (best is None or sg < best):
+                best = max(0.0, sg)
+        return best
+
+    pt = lambda t: (c[0] + t * u[0], c[1] + t * u[1])
+    ta, tb = sorted((al(e["a"]), al(e["b"])))
+    obs_len = e["observed"] * (tb - ta)
+    inferred = 0.0
+    pins = list(e["_pin"])
+    merged = 0
+    for f in sorted(edges[1:], key=lambda g: -g["observed"] * math.dist(g["a"], g["b"])):      # 1. merge collinear pieces
+        fa, fb = sorted((al(f["a"]), al(f["b"])))
+        if abs(f["_u"][0] * u[0] + f["_u"][1] * u[1]) < math.cos(math.radians(SNAP_ANGLE_DEG)) or max(perp(f["a"]), perp(f["b"])) > EDGE_INLIER_M \
+                or f["_ov"][0] * ov[0] + f["_ov"][1] * ov[1] <= 0:
+            continue
+        gap = fa - tb if fa > tb else ta - fb if fb < ta else 0.0
+        if gap > EDGE_MERGE_GAP_M:
+            continue
+        if gap > 0 and scan(pt(tb if fa > tb else ta), u if fa > tb else (-u[0], -u[1]), gap) is not None:
+            continue
+        obs_len = min(obs_len + f["observed"] * (fb - fa), max(tb, fb) - min(ta, fa))
+        inferred += gap
+        if fb > tb:
+            tb, pins[1] = fb, f["_pin"][1] if abs(al(f["b"]) - fb) < abs(al(f["a"]) - fb) else f["_pin"][0]
+        if fa < ta:
+            ta, pins[0] = fa, f["_pin"][0] if abs(al(f["a"]) - fa) < abs(al(f["b"]) - fa) else f["_pin"][1]
+        edges.remove(f)
+        merged += 1
+    kinds = ["wall" if q else "observed" for q in pins]
+    ext = [0.0, 0.0]
+    for end, (t0, d) in enumerate(((ta, (-u[0], -u[1])), (tb, u))):       # 2. extend each end that is not on a wall yet
+        if pins[end]:
+            continue
+        sw = wall_dist(pt(t0), d)
+        if sw is None or sw > EDGE_EXT_MAX_M:
+            continue
+        stop = scan(pt(t0), d, sw)
+        if stop is not None:
+            ext[end], kinds[end] = stop, "stopped"
+        else:
+            ext[end], kinds[end] = sw, "wall"
+    new_ta, new_tb = ta - ext[0], tb + ext[1]
+    inferred += ext[0] + ext[1]
+    total = new_tb - new_ta
+    fill = set()
+    for end, (lo, hi) in enumerate(((new_ta, ta), (tb, new_tb))):
+        if kinds[end] != "wall" or hi - lo < cell:
+            continue
+        quad = [(pt(lo)[0] + dd * reg_n[0], pt(lo)[1] + dd * reg_n[1]) for dd in (0.0, EDGE_EXT_FILL_DEPTH_M)] + \
+               [(pt(hi)[0] + dd * reg_n[0], pt(hi)[1] + dd * reg_n[1]) for dd in (EDGE_EXT_FILL_DEPTH_M, 0.0)]
+        inv = [_inv(xf, q) for q in quad]
+        cand = set()
+        for i in range(math.floor(min(q[0] for q in inv) / cell) - 1, math.ceil(max(q[0] for q in inv) / cell) + 2):
+            for j in range(math.floor(min(q[1] for q in inv) / cell) - 1, math.ceil(max(q[1] for q in inv) / cell) + 2):
+                k = (i, j)
+                if k in cset or k not in core or (k in E and k not in foot) or any(across(x[2]) for x in E.get(k, ()) if x[2] is not None):
+                    continue
+                x, z = xf.apply((i + 0.5) * cell, (j + 0.5) * cell)
+                dd = (x - c[0]) * reg_n[0] + (z - c[1]) * reg_n[1]
+                if lo - 1e-9 <= al((x, z)) <= hi + 1e-9 and 0.0 <= dd <= EDGE_EXT_FILL_DEPTH_M:
+                    cand.add(k)
+        grown = True
+        while grown and cand:
+            grown = False
+            for k in sorted(cand):
+                if any((k[0] + a, k[1] + b) in cset or (k[0] + a, k[1] + b) in fill for a, b in _N4):
+                    fill.add(k)
+                    cand.discard(k)
+                    grown = True
+    a_pt, b_pt = pt(new_ta), pt(new_tb)
+    length0 = math.dist(e["a"], e["b"])
+    e["a"], e["b"] = [_r(a_pt[0]), _r(a_pt[1])], [_r(b_pt[0]), _r(b_pt[1])]
+    e["observedLength"], e["inferredLength"] = _r(obs_len), _r(inferred)
+    e["observed"] = _r(min(1.0, obs_len / total)) if total > 0 else 0.0
+    e["endKinds"] = kinds
+    e["_pin"] = tuple(k == "wall" for k in kinds)
+    return {"extended": inferred > 1e-9, "bothWalls": kinds == ["wall", "wall"], "lengthBefore": _r(length0), "lengthAfter": _r(total),
+            "observedLength": e["observedLength"], "inferredLength": e["inferredLength"], "endKinds": kinds, "merged": merged,
+            "fillCells": len(fill), "fill": fill}
 
 
 def _stair_run(regions, diag):
