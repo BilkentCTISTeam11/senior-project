@@ -20,6 +20,8 @@ tutulur; bir iş başladığında ya da engeli kalktığında satırı güncelle
 | Tarama sırasında kot / basamak / tavan çerçevesi için canlı kutulama (M9'un nesne kutuları gibi) | LV-00-plan §5 (canlı ipucu yalnızca A/B kanalıyla) | Ulaş isteği 2026-11-16; LV-2 telefonda çalışınca (LV-2c) | İlk teslim tarama sonrası inceleme ekranıydı; Ulaş tarama sırasında görmek istiyor |
 | Taramadan tavan çerçevesi (koltuk ve yemek takımı üstü) ve giriş asma tavanı editörde | LV-5a, LV-5b | LV-1 taramaları; L1'de tavan 269 / 259 / 238 cm seviyeleri ölçüldü | Ulaş 2026-11-16: algılanmış olsa bile editörde görünmüyor (henüz yapılmadı) |
 
+| Taramada geçici fotoğraf saklama (herkes için) | yok, yazılacak | Ulaş kararı 2026-11-16: "2 olsun" (geçici fotoğraf herkes için). Önce: kapsam (ne kadar süre, hangi kareler, ne amaçla), tarama izni metni ve gizlilik politikası değişikliği, avukat paketi (2026-11-14 gönderilen T1–T8 / L1–L13 güncellenir), CON-12 kuralının güncellenmesi, M9'un OBJECT_PHOTOS izniyle ilişkisi | Kod, metin ve hukuk onayı tamamlanmadan yazılmaz; tarama oturumundan sonra spec |
+
 ## B. Başka pencereyi ya da kararı bekleyenler
 
 | İş | Spec | Bekleneni | Not |
