@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { designWallOpeningZones, effectiveRoom, validateScene } from '@keyif/scene-engine';
+import { addDesignWallOpening, designWallOpeningZones, effectiveRoom, validateScene } from '@keyif/scene-engine';
 import { SceneDocumentSchema, type CurtainRail } from '@keyif/scene-schema';
 import { testI18n } from '../../test-i18n';
 import { useEditorStore, dimsOf } from '../editor.store';
@@ -216,5 +216,105 @@ describe('the flag is off or the capability is withdrawn', () => {
     expect(notes).toEqual({ [rows()[0]!.key]: 'blocked' });
     expect(zones()).toEqual([]);
     expect(st().scene!.items).toEqual([]);
+  });
+});
+
+describe('M2: an opening already under the curtain carries it', () => {
+  it('a swap where the old window survived (another curtain keeps it) hangs the new curtain on it and adds nothing', () => {
+    load();
+    answer('window');
+    placeRow(rows()[0]!, 'perde');
+    const first = st().scene!.items[0]!;
+    const other = { ...first, id: 'second', productId: 'perde2', origin: 'MANUAL' as const, position: { ...first.position, x: first.position.x - 0.1 } };
+    st().commit((s) => ({ ...s, items: [...s.items, other] }));
+    expect(placeRow(rows()[0]!, 'perde2')).toEqual({});
+    expect(zones()).toHaveLength(1);
+    expect(rails()).toHaveLength(1);
+    expect(st().scene!.items.filter((i) => i.origin === 'MATCH')).toHaveLength(1);
+    expect(blocks()).toEqual([]);
+  });
+
+  it('a user-added designed window, then "Evet": the curtain hangs on it, no second window', () => {
+    load();
+    const added = addDesignWallOpening(st().room!, st().scene!, { wallIndex: 0, along: 3, width: 1.9, type: 'WINDOW' });
+    if (!added.ok) throw new Error(added.issue.code);
+    st().commit(() => added.scene);
+    answer('window');
+    expect(placeRow(rows()[0]!, 'perde')).toEqual({});
+    expect(zones()).toHaveLength(1);
+    expect(zones()[0]!.createdByItemId).toBeUndefined();
+    expect(rails()).toHaveLength(1);
+    expect(blocks()).toEqual([]);
+    // The window is the user's: taking the curtain back leaves it.
+    boxBack(rows()[0]!);
+    expect(zones()).toHaveLength(1);
+  });
+});
+
+describe('L1: the answer survives the review mark and an undo', () => {
+  it('"accepted" carries the answer; after an editor undo the row is answered again and placing works', () => {
+    load();
+    answer('window');
+    placeRow(rows()[0]!, 'perde');
+    expect(useMatchStore.getState().design!.entries.k).toMatchObject({ state: 'accepted', answer: 'window' });
+    st().undo();
+    expect(rows()[0]!.state).toBe('answered');
+    expect(placeRow(rows()[0]!, 'perde')).toEqual({});
+    expect(zones()).toHaveLength(1);
+  });
+});
+
+describe('L2: more edges', () => {
+  it('the real validator BLOCKs after window + rail + curtain were made: nothing is left', () => {
+    load({ walls: WALLS, ceilingHeight: 1.5 });
+    const plan = st().applyMatchPicks([{ entry: question, productId: 'perde' }], { curtainOpenings: { answers: new Map([['k', 'window' as const]]) } });
+    expect(plan!.placed).toEqual([]);
+    expect(plan!.skipped).toEqual([{ capturedId: 'k', reason: 'blocked' }]);
+    expect(st().scene!.designZones ?? []).toEqual([]);
+    expect(rails()).toEqual([]);
+    expect(st().scene!.items).toEqual([]);
+  });
+
+  it('"Tümünü yerleştir" with two answered curtains: the second is refused (too wide), the first stays', () => {
+    load();
+    const wideBox = obj('w', 'textiles.curtain', 5.4, 0.075, { anchor: 'WALL', width: 0.9, depth: 0.15, height: 2.4, position: { x: 5.4, y: 0, z: 0.075 } });
+    const q2 = entry('w', { kind: 'question', tier: 'KEEP', groupId: 'g2', question: { key: 'curtain-behind', options: ['window', 'balcony-door', 'none'] }, place: { x: 5.4, z: 0.075, width: 7, members: ['w'] }, candidates: [cand('perde')] });
+    const prop = proposalOf([question, follower, q2]);
+    st().load({ designId: 'd', roomId: 'room', name: 't', version: 1, room: scanRoom([panel, frag, wideBox], { walls: WALLS }), scene: emptySceneOf(), products: [perde, perde2] });
+    useEditorStore.setState({ designWallOpeningsEnabled: true });
+    useMatchStore.getState().reset('room', 'd');
+    useMatchStore.setState({ proposal: prop, runId: 'r1', status: 'READY', stale: false, disabled: false });
+    const rs = () => buildRows(prop, st().room!, st().scene!, useMatchStore.getState().design);
+    useMatchStore.getState().decide([{ capturedId: 'k', state: 'answered', answer: 'window' }, { capturedId: 'w', state: 'answered', answer: 'window' }]);
+    const notes = placeAll(rs());
+    expect(Object.values(notes)).toHaveLength(1);
+    expect(Object.values(notes)[0]).toMatch(/^opening:/);
+    expect(st().scene!.items).toHaveLength(1);
+    expect(zones()).toHaveLength(1);
+    expect(rails()).toHaveLength(1);
+  });
+
+  it('a wall drawn the other way (wall 2): along is measured from the wall start, rails and curtain follow, no BLOCK', () => {
+    const box = obj('k', 'textiles.curtain', 2, 3.925, { anchor: 'WALL', width: 0.9, depth: 0.15, height: 2.4, position: { x: 2, y: 0, z: 3.925 } });
+    const q = { ...question, place: { x: 2, z: 3.925, width: 1.9, members: ['k'] } };
+    st().load({ designId: 'd', roomId: 'room', name: 't', version: 1, room: scanRoom([box], { walls: WALLS }), scene: emptySceneOf(), products: [perde] });
+    const plan = st().applyMatchPicks([{ entry: q, productId: 'perde' }], { curtainOpenings: { answers: new Map([['k', 'window' as const]]) } });
+    expect(plan!.skipped).toEqual([]);
+    expect(zones()[0]).toMatchObject({ wallId: 'wc', along: 4, width: 1.9 });
+    expect(rails()[0]!.wallIndex).toBe(2);
+    expect(blocks()).toEqual([]);
+  });
+
+  it('undo then redo brings back window, rail and curtain together with the same opening id', () => {
+    load();
+    answer('window');
+    placeRow(rows()[0]!, 'perde');
+    const id = zones()[0]!.id;
+    st().undo();
+    expect(zones()).toHaveLength(0);
+    st().redo();
+    expect(zones().map((z) => z.id)).toEqual([id]);
+    expect(rails()).toHaveLength(1);
+    expect(st().scene!.items).toHaveLength(1);
   });
 });

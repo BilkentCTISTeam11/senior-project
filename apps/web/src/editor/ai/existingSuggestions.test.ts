@@ -93,6 +93,17 @@ describe('AI-20b merge', () => {
     const moved = merge([move], accept('x3')).items.find((i) => i.id === USER)!;
     expect(moved.position).toEqual({ x: 1.0, y: 0, z: 3.6 });
   });
+  it('LV-8f-4: REMOVE goes through the one removal path: the rail and the box hidden by the item go with it', () => {
+    const scene = {
+      ...current,
+      curtainRails: [{ id: 'r1', wallIndex: 3, offset: 0.2, length: 0.5, height: 2.4, mount: 'WALL' as const, createdByItemId: USER }],
+      capturedEdits: [{ capturedId: 'c-hidden', hidden: true, hiddenByItemId: USER }],
+    } as SceneDocument;
+    const out = mergeAiProposal({ current: scene, proposal: proposalWith([remove]), selection: accept('x1'), room, products });
+    expect(out.items.some((i) => i.id === USER)).toBe(false);
+    expect((out.curtainRails ?? []).some((r) => r.id === 'r1')).toBe(false);
+    expect((out.capturedEdits ?? []).some((e) => e.hidden)).toBe(false);
+  });
   it('a drifted suggestion is never applied even when accepted', () => {
     const shifted = { ...current, items: current.items.map((i) => (i.id === USER ? { ...i, rotationY: 1 } : i)) };
     const out = mergeAiProposal({ current: shifted, proposal: proposalWith([remove]), selection: accept('x1'), room, products });

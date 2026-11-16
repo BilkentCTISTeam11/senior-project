@@ -2431,7 +2431,7 @@ function turnLooseItem(
  * 66-D + M9-7: `withoutItems` (with the room, so hidden boxes and a created rail go too) and, in the same scene, the upper bedding layers on a host whose lower layer
  * was removed settle back. Shared by `removeItem` and the matcher's apply (`removeItemIds`) and revert, so no removal path leaves a pillow floating.
  */
-function withoutItemsReseating(scene: SceneDocument, removed: ReadonlySet<string>, room?: RoomDocument | null): SceneDocument {
+export function withoutItemsReseating(scene: SceneDocument, removed: ReadonlySet<string>, room?: RoomDocument | null): SceneDocument {
   const hosts = new Set(scene.items.filter((i) => removed.has(i.id) && i.parentItemId && !removed.has(i.parentItemId)).map((i) => i.parentItemId!));
   const next = withoutItems(scene, removed, room);
   const items = reseatGuestHosts(next.items, hosts);

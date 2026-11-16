@@ -60,6 +60,7 @@ function curtainOpeningsFor(picks: readonly MatchPick[], swappedIds: readonly st
   const answers = new Map<string, CurtainOpeningKind>();
   for (const { entry } of picks) {
     if (!isCurtainQuestion(entry)) continue;
+    // The stored answer first (it also rides on `accepted` / `swapped`); the type of the opening the swapped item created is the fallback.
     const stored = ui().design?.entries[entry.capturedId]?.answer;
     const owned = scene ? designWallOpeningZones(scene).find((z) => z.createdByItemId !== undefined && swappedIds.includes(z.createdByItemId)) : undefined;
     const kind = stored && CURTAIN_YES.includes(stored) ? stored : owned ? (owned.type === 'DOOR' ? 'balcony-door' : 'window') : undefined;
@@ -80,7 +81,8 @@ export function placeRow(row: MatchRow, productId: string): RowNotes {
   const plan = editor().applyMatchPicks(picks, { allowEdited: true, removeItemIds: swapped, ...curtainOpeningsFor(picks, swapped) });
   if (!plan) return {};
   if (plan.placed.length > 0) {
-    ui().decide(plan.placed.map((p) => ({ capturedId: p.capturedId, state: swapped.length > 0 ? ('swapped' as const) : ('accepted' as const), ...(swapped.length > 0 ? { productId } : {}) })));
+    const answers = curtainOpeningsFor(picks, swapped).curtainOpenings?.answers;
+    ui().decide(plan.placed.map((p) => ({ capturedId: p.capturedId, state: swapped.length > 0 ? ('swapped' as const) : ('accepted' as const), ...(swapped.length > 0 ? { productId } : {}), ...(answers?.get(p.capturedId) ? { answer: answers.get(p.capturedId)! } : {}) })));
   }
   return notesOf(plan, [row]);
 }
@@ -114,7 +116,11 @@ export async function placeLightRows(rows: readonly MatchRow[]): Promise<RowNote
 
 /** "Tamam" / "Tümünü kabul": marks placed matcher items as reviewed; the scene does not change. */
 export function acceptRows(rows: readonly MatchRow[]): void {
-  ui().decide(rows.filter((r) => r.state === 'placed').flatMap((r) => r.entries.map((e) => ({ capturedId: e.capturedId, state: 'accepted' as const }))));
+  ui().decide(rows.filter((r) => r.state === 'placed').flatMap((r) => r.entries.map((e) => {
+    // A curtain question keeps its "Evet" answer through the review mark.
+    const answer = isCurtainQuestion(e) ? ui().design?.entries[e.capturedId]?.answer : undefined;
+    return { capturedId: e.capturedId, state: 'accepted' as const, ...(answer && CURTAIN_YES.includes(answer) ? { answer } : {}) };
+  })));
 }
 
 /** "Kutu kalsın": records the choice. A placed item goes back to its box first. */

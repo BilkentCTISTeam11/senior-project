@@ -93,7 +93,9 @@ function stateOf(row: Pick<MatchRow, 'entries' | 'entry'>, scene: SceneDocument,
   if (hidden === row.entries.length) return { state: 'hidden', itemIds };
   if (d === 'kept') return { state: 'kept', itemIds };
   // LOW: an answer stored for an entry that is no question any more (a later run bound the curtain to an opening) is ignored.
-  if (d === 'answered' && row.entry.kind === 'question') return { state: 'answered', itemIds };
+  // A curtain placed after "Evet" kept its answer on the review mark: after an undo the row is answered again (the answer is not lost).
+  const keptAnswer = (d === 'accepted' || d === 'swapped') && isCurtainQuestion(row.entry) && CURTAIN_YES.includes(decisions?.entries[row.entry.capturedId]?.answer ?? '');
+  if ((d === 'answered' || keptAnswer) && row.entry.kind === 'question') return { state: 'answered', itemIds };
   return { state: 'open', itemIds };
 }
 

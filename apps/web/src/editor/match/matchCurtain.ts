@@ -9,7 +9,9 @@ import {
   railHeight,
   railOverOpening,
   railsOverlap,
+  effectiveRoom,
   wallsOf,
+  withDesignedOpenings,
 } from '@keyif/scene-engine';
 import type { EditorProduct } from '../editor.api';
 
@@ -23,12 +25,14 @@ import type { EditorProduct } from '../editor.api';
  * changes and the validator decides, as before).
  */
 export function hangMatchedCurtain(
-  room: RoomDocument,
+  rawRoom: RoomDocument,
   scene: SceneDocument,
   item: PlacedItem,
   product: EditorProduct,
   newId: () => string,
 ): SceneDocument | undefined {
+  // The openings under the curtain are the scanned ones AND the ones this design added (`dz:`): a curtain hangs on a designed window that already exists.
+  const room = withDesignedOpenings(rawRoom, effectiveRoom(rawRoom, scene));
   if (item.anchor !== 'WALL' || item.wallIndex === undefined || !isCurtain({ anchor: item.anchor, categorySlug: product.categorySlug })) return undefined;
   const wall = wallsOf(room.floorPolygon)[item.wallIndex];
   if (!wall) return undefined;
@@ -83,6 +87,9 @@ export function hangMatchedCurtainOnNewOpening(
   opening: { kind: CurtainOpeningKind; width: number; sharedWallIds?: ReadonlySet<string> },
 ): CurtainOpeningResult {
   if (item.anchor !== 'WALL' || item.wallIndex === undefined) return { ok: false, code: 'RAIL_REFUSED' };
+  // An opening (scanned or designed) already under the curtain carries it: nothing is added.
+  const existing = hangMatchedCurtain(room, scene, item, product, newId);
+  if (existing) return { ok: true, scene: existing };
   const wall = wallsOf(room.floorPolygon)[item.wallIndex];
   if (!wall) return { ok: false, code: 'RAIL_REFUSED' };
   const along = (item.position.x - wall.start[0]) * wall.dir[0] + (item.position.z - wall.start[1]) * wall.dir[1];
