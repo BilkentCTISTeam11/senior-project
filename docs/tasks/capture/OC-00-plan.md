@@ -184,6 +184,18 @@ product's door frames, routed band, grips and real handles "much better". From t
     video) stay apart. A scan's frames never feed a photo build, a scan is not used as the photo build's
     measurement, and a photo model is not offered as the replacement of a scan. Rule 18's hybrid and the OC-11 row
     of section 10 are dropped for object capture; the photo/video workflow continues on its own.
+33. **Owner answers on the refinement layer, 2026-11-16** (OC-11 revision 2, questions RQ1, RQ2, RQ4, RQ8):
+    (a) cost: at most 1 USD per scan (usually 0.40 to 0.60), at most 10 refined scans per vendor per day, a monthly
+    ceiling of 120 USD for the layer inside the 200 USD budget, after which only cleaning without AI runs; the
+    per-vendor capture ceiling goes from 20 to 50 USD a month; (b) a replaced chrome part takes the chrome material
+    from our list when the frames show chrome, never photo pixels; (c) the consent v2 amendment of rule 30(c) is
+    reverted (b4a4ae30; the two Drive copies restored): under 32(f) scan photos never feed a build, and the earlier
+    wording covers comparing and repairing; (d) up to 10 USD of the trial budget may be spent on slices 2 to 4 on his
+    chairs, with each result shown to him. Not asked yet, the spec's recommendations stand until he says otherwise:
+    RQ3 (an uncorrected scan is shown as uploaded with a sentence saying so), RQ5 (test stack at once, elsewhere watch
+    mode first), RQ6 (the phone keeps checking up to 25 minutes), RQ7 (the photo route is named only before a shoot).
+    Finding to fix in OC-10a: the photo-model run still takes the newest root scan as its measurement (`SCAN_MEASURE`),
+    which 32(f) forbids.
 16. **The flow:** add the product, take or upload its photos, the system sorts them and names what is missing, enter
     the measured size, then the model: scan with the phone (matte, organic products) or build from the photos (boxy,
     glossy, mirrored products), with the pre-check proposing which; the model goes to review.
