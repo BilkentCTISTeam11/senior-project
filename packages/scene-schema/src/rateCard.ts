@@ -8,7 +8,7 @@
  * 2026-11-07, stored excl. KDV, spread 1500 bp). New tier numbers are a card change plus a deploy.
  */
 import { z } from 'zod';
-import { ConfigModuleTypeSchema, type ConfigContentIssue, type ConfigLineOptions } from './configTemplates';
+import { KitchenModuleTypeSchema, type ConfigContentIssue, type ConfigLineOptions } from './configTemplates';
 
 const Kurus = z.number().int().min(0).max(1_000_000_000);
 /** A tier key of a table: "0".."9" (an option's `tier` is 0..9). */
@@ -53,7 +53,8 @@ export const RateCardV1Schema = z
     source: z.enum(['renoda', 'vendor-median', 'vendor']),
     /** Half-width of the displayed band in basis points (1500 = ±15 %). */
     spreadBp: z.number().int().min(0).max(10_000),
-    modules: z.record(ConfigModuleTypeSchema, RateModuleSchema),
+    /** CV3-09a R1: keyed by the kitchen subset; the storage types get their own card shape in 09j. */
+    modules: z.record(KitchenModuleTypeSchema, RateModuleSchema),
     tiers: z
       .object({
         /** Per m² of front (door or drawer front). */
@@ -69,7 +70,7 @@ export const RateCardV1Schema = z
     cornicePerMKurus: Kurus,
   })
   .strict()
-  .refine((card) => ConfigModuleTypeSchema.options.every((type) => card.modules[type] !== undefined), {
+  .refine((card) => KitchenModuleTypeSchema.options.every((type) => card.modules[type] !== undefined), {
     message: 'every module type needs a rate',
     path: ['modules'],
   });

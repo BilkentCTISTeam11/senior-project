@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DESIGN_BODY_LIMIT, DESIGN_LIMITS, SceneDocumentSchema, designZoneVertexTotal, designZonesBytes, emptyScene, type SceneDocument } from './index';
+import { DESIGN_BODY_LIMIT, DESIGN_LIMITS, STORAGE_INTERIOR_MAX_BYTES, SceneDocumentSchema, StorageInteriorSchema, jsonByteLength, designZoneVertexTotal, designZonesBytes, emptyScene, type SceneDocument } from './index';
 
 /**
  * CV3-01a Part F: the design save body must stay under 90 % of the design routes' JSON limit (`DESIGN_BODY_LIMIT`,
@@ -266,5 +266,32 @@ describe('MOD-1a design save payload', () => {
     const bytes = bodyOf(scene);
     expect(bytes - bodyOf(modularWorstCase())).toBeLessThan(800);
     expect(bytes).toBeLessThanOrEqual(Math.floor(LIMIT));
+  });
+});
+
+describe('CV3-09a storage interior payload (review R5)', () => {
+  // The worst interior one module may carry: 6 bays x 4 zones, every optional field present, longest kind and front.
+  const zone = { kind: 'SHELVES' as const, h: 3000, n: 8, front: 'GLASS' as const };
+  const interior = { bays: Array.from({ length: 6 }, () => ({ w: 1500, hinge: 'L' as const, zones: Array.from({ length: 4 }, () => zone) })) };
+
+  it('the fixture interior is the largest one the schema accepts', () => {
+    expect(StorageInteriorSchema.safeParse(interior).success).toBe(true);
+    expect(StorageInteriorSchema.safeParse({ bays: [...interior.bays.slice(0, 5), { ...interior.bays[5]!, zones: [...interior.bays[5]!.zones, zone] }] }).success).toBe(false);
+    const eight = { bays: Array.from({ length: 3 }, () => ({ w: 1500, hinge: 'L' as const, zones: Array.from({ length: 8 }, () => zone) })) };
+    expect(StorageInteriorSchema.safeParse(eight).success).toBe(true);
+    expect(jsonByteLength(interior)).toBeGreaterThan(1300);
+    expect(jsonByteLength(interior)).toBeLessThanOrEqual(STORAGE_INTERIOR_MAX_BYTES);
+  });
+
+  // 60 worst-case storage members (the run member limit) and the 8 runs of the CV3 worst case, no slot guests (storage has
+  // no slots), no ordinary placements and 100 of its 150 captured edits (with all 150 it is 7 B over 163,840 B). The full
+  // CV3 worst case (192 ordinary placements and 60 appliance guests as well) plus 60 worst interiors would be ~237 kB,
+  // above the body limit itself: a storage-heavy design leaves room for few ordinary placements (told to the reviewer).
+  it('60 worst-case storage members stay under the body limit minus 32 kB', () => {
+    const base = worstCase();
+    const members = base.items.filter((item) => item.config).map((item) => ({ ...item, config: { ...item.config!, interior } }));
+    expect(members).toHaveLength(60);
+    const scene = SceneDocumentSchema.parse({ ...base, items: members, capturedEdits: base.capturedEdits.slice(0, 100) });
+    expect(bodyOf(scene)).toBeLessThan(DESIGN_BODY_LIMIT - 32 * 1024);
   });
 });

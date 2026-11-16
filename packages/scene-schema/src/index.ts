@@ -21,6 +21,7 @@ import {
   noReservedOptionKeys,
 } from './configPrimitives';
 import { CompositionSchema, MODULAR_LIMITS } from './modular';
+import { StorageInteriorSchema } from './storageInterior';
 import { PARAM_MAX_M } from './paramSpec';
 import { DESIGN_ZONES_MAX, DESIGN_ZONE_ID, isKnownDesignKind } from './designZones';
 
@@ -553,6 +554,8 @@ export const PlacedItemConfigSchema = z
     handle: ConfigOptionIdSchema.optional(),
     carcass: ConfigOptionIdSchema.optional(),
     worktop: ConfigOptionIdSchema.optional(),
+    /** CV3-09 §3.2: the storage interior grid (bays and zones); needs the `custom-furniture-v3` capability. */
+    interior: StorageInteriorSchema.optional(),
   })
   .strict();
 export type PlacedItemConfig = z.infer<typeof PlacedItemConfigSchema>;
@@ -1270,6 +1273,7 @@ export * from './capabilities';
 export * from './designZones';
 export * from './paramSpec';
 export * from './configTemplates';
+export * from './storageInterior';
 export * from './rateCard';
 export * from './homeExterior';
 export * from './detectionSummary';

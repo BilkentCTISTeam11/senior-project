@@ -36,7 +36,7 @@ describe('CV3-01b revision payload schema (version 1)', () => {
     // `layout` is refused until 02 defines it.
     expect(ConfigRevisionPayloadSchema.safeParse({ ...value, layout: { doors: [] } }).success).toBe(false);
     expect(configRevisionPayloadSchemaFor(1)).toBe(ConfigRevisionPayloadSchema);
-    expect(configRevisionPayloadSchemaFor(2)).toBeUndefined();
+    expect(configRevisionPayloadSchemaFor(3)).toBeUndefined();
   });
 
   it.each([
