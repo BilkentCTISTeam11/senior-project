@@ -24,6 +24,10 @@ export const HOME_WALK_NEIGHBOUR_MAX = 0.5;
 export const HOME_WALK_HOLE_CLEAR = 0.1;
 /** Within this of a stair's top edge the floor above is walkable even inside the stairwell ring (the way off the stair). */
 export const HOME_WALK_TOP_EXEMPT = 0.5;
+/** Two rooms of one level overlap (diagnostic and shared floor) above this area (m2). */
+export const HOME_WALK_OVERLAP_MIN_AREA = 0.05;
+/** A wall piece inside another room counts as inside it (not solid) only this deep or deeper, so a thin overlap at a shared wall opens nothing (m). */
+export const HOME_WALK_OVERLAP_DEPTH = 0.1;
 /** Moves longer than this are split so a thin wall cannot be tunnelled. */
 export const HOME_WALK_SUBSTEP = 0.1;
 
@@ -49,7 +53,12 @@ export type WalkDiagnosticCode =
   /** A RAMP connection with no stair geometry: it is not walkable (interpretation: a RAMP carries stair params or nothing). */
   | 'RAMP_NO_GEOMETRY'
   /** A LIFT connection with a missing room or both rooms on one level. */
-  | 'LIFT_NO_SPACES';
+  | 'LIFT_NO_SPACES'
+  /**
+   * Two rooms of one level overlap by more than `HOME_WALK_OVERLAP_MIN_AREA` (a scan placed a room inside or across another). Where their floors lie
+   * within `HOME_WALK_STEP_UP` of each other the overlap is shared floor: the walls of each room inside the other are not solid. `value` = overlap (m2).
+   */
+  | 'ROOMS_OVERLAP';
 
 export interface WalkDiagnostic {
   code: WalkDiagnosticCode;
@@ -73,8 +82,10 @@ export interface WalkHole {
   sourceId: string;
   ring: Vec2[];
   box: Box;
-  /** A stairwell: the stair's top edge, around which the floor stays walkable. */
+  /** A stairwell: the stair's top edge, around which the floor stays walkable (on the exit side of the edge only). */
   exempt: [Vec2, Vec2] | null;
+  /** Which side of `exempt` (sign of `cross(b - a, p - a)`) is the exit side, away from the flight's body: +1 or -1 (0 without `exempt`). */
+  exitSign: 1 | -1 | 0;
 }
 
 export interface WalkRoom {
@@ -152,6 +163,8 @@ export interface WalkStair {
   footprint: Vec2[];
   footprintBox: Box;
   box: Box;
+  /** `layout.topEdge`: the only edge across which the walker leaves the flight for the floor above (its sides are walls), or null. */
+  topEdge: [Vec2, Vec2] | null;
 }
 
 export interface WalkLift {

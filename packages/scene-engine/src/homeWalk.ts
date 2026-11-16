@@ -10,7 +10,9 @@ import {
   lerp,
   ringEdgeDistance,
   segmentOutsideConvex,
+  segmentOutsidePolygonDeep,
   segmentsCross,
+  segmentTouchesSegment,
   strictlyInsideRing,
   sub,
   unit,
@@ -22,6 +24,8 @@ import {
   HOME_WALK_CEILING_GAP,
   HOME_WALK_EYE_HEIGHT,
   HOME_WALK_HOLE_CLEAR,
+  HOME_WALK_OVERLAP_DEPTH,
+  HOME_WALK_OVERLAP_MIN_AREA,
   HOME_WALK_RADIUS,
   HOME_WALK_STEP_UP,
   HOME_WALK_SUBSTEP,
@@ -117,6 +121,21 @@ export function buildHomeWalk(input: DollhouseInput, opts: BuildHomeWalkOptions 
   }
 
   const diagnostics: WalkDiagnostic[] = [];
+  // Rooms of one level that overlap: shared floor where their heights agree (the walls of each inside the other are not solid).
+  const overlapPartners = new Map<string, WalkRoom[]>();
+  for (let i = 0; i < ctxs.length; i++) {
+    for (let j = i + 1; j < ctxs.length; j++) {
+      const a = ctxs[i]!.room;
+      const b = ctxs[j]!.room;
+      if (a.levelId !== b.levelId) continue;
+      const area = overlapArea(a, b);
+      if (area <= HOME_WALK_OVERLAP_MIN_AREA) continue;
+      diagnostics.push({ code: 'ROOMS_OVERLAP', spaceId: a.spaceId, otherSpaceId: b.spaceId, value: area });
+      if (Math.abs(a.baseY - b.baseY) > HOME_WALK_STEP_UP + 1e-9) continue;
+      (overlapPartners.get(a.spaceId) ?? overlapPartners.set(a.spaceId, []).get(a.spaceId)!).push(b);
+      (overlapPartners.get(b.spaceId) ?? overlapPartners.set(b.spaceId, []).get(b.spaceId)!).push(a);
+    }
+  }
   const shared = sharedWalls(input);
   const { portals, diagnostics: portalDiagnostics } = buildPortals(ctxs, input, shared);
   diagnostics.push(...portalDiagnostics);
@@ -161,6 +180,7 @@ export function buildHomeWalk(input: DollhouseInput, opts: BuildHomeWalkOptions 
       footprint,
       footprintBox: boxOf(footprint),
       box: allBox,
+      topEdge: hs.layout.topEdge ? [[hs.layout.topEdge[0][0], hs.layout.topEdge[0][1]], [hs.layout.topEdge[1][0], hs.layout.topEdge[1][1]]] : null,
     };
     stairs.push(ws);
     stairSources.push({ walk: ws, home: hs });
@@ -195,13 +215,14 @@ export function buildHomeWalk(input: DollhouseInput, opts: BuildHomeWalkOptions 
       if (ws.upperLevelId !== room.levelId) continue;
       const rings = room.baseY === hs.upperY ? hs.stairwell : stairwellOpening(hs.layout!, room.baseY, { exclude: hs.well?.exclude ?? [] });
       const te = hs.layout!.topEdge;
-      for (const ring of rings) holes.push({ kind: 'STAIRWELL', sourceId: ws.connectionId, ring: ring.map((p): Vec2 => [p[0], p[1]]), box: boxOf(ring), exempt: te ? [[te[0][0], te[0][1]], [te[1][0], te[1][1]]] : null });
+      const exitSign = ws.topEdge ? exitSideOf(ws) : 0;
+      for (const ring of rings) holes.push({ kind: 'STAIRWELL', sourceId: ws.connectionId, ring: ring.map((p): Vec2 => [p[0], p[1]]), box: boxOf(ring), exempt: te ? [[te[0][0], te[0][1]], [te[1][0], te[1][1]]] : null, exitSign });
     }
     for (const v of voids) {
       if (v.levelId !== room.levelId) continue;
       for (const c of v.cuts) {
         if (c.spaceId !== room.spaceId) continue;
-        for (const ring of c.rings) holes.push({ kind: 'VOID', sourceId: v.id, ring: ring.map((p): Vec2 => [p[0], p[1]]), box: boxOf(ring), exempt: null });
+        for (const ring of c.rings) holes.push({ kind: 'VOID', sourceId: v.id, ring: ring.map((p): Vec2 => [p[0], p[1]]), box: boxOf(ring), exempt: null, exitSign: 0 });
       }
     }
     room.holes = holes;
@@ -219,6 +240,7 @@ export function buildHomeWalk(input: DollhouseInput, opts: BuildHomeWalkOptions 
     const edges = (ring: readonly Vec2[], cut: boolean) => {
       for (let i = 0; i < ring.length; i++) {
         let parts: [Vec2, Vec2][] = [[ring[i]!, ring[(i + 1) % ring.length]!]];
+        if (ring === room.polygon) for (const o of overlapPartners.get(room.spaceId) ?? []) parts = parts.flatMap(([a, b]) => segmentOutsidePolygonDeep(a, b, o.polygon, HOME_WALK_OVERLAP_DEPTH));
         if (cut) for (const q of quads) parts = parts.flatMap(([a, b]) => segmentOutsideConvex(a, b, q.quad));
         for (const [a, b] of parts) push(room.levelId, a, b);
       }
@@ -232,7 +254,69 @@ export function buildHomeWalk(input: DollhouseInput, opts: BuildHomeWalkOptions 
     .sort((a, b) => cmp(a.id, b.id))
     .map((c) => ({ connectionId: c.id, spaceId: c.spaceAId, openingId: c.openingAId }));
 
-  return { levels, rooms: ctxs.map((c) => c.room), portals, stairs, lifts, entrances, blockers, diagnostics };
+  const walk: HomeWalk = { levels, rooms: ctxs.map((c) => c.room), portals, stairs, lifts, entrances, blockers, diagnostics };
+  indexOf(walk);
+  return walk;
+}
+
+/** The side of a stair's top edge that leads off the stair (+1 / -1 as the sign of `cross(b - a, p - a)`): opposite to the piece that ends on the edge. */
+function exitSideOf(st: WalkStair): 1 | -1 {
+  const [a, b] = st.topEdge!;
+  const cross = (p: Vec2): number => (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
+  const touching = st.pieces.filter((pc) => ringEdgeDistance(a, pc.poly) < 0.02 && ringEdgeDistance(b, pc.poly) < 0.02);
+  const body = touching.length > 0 ? touching.flatMap((pc) => pc.poly) : st.footprint;
+  let sum = 0;
+  for (const v of body) sum += cross(v);
+  return sum > 0 ? -1 : 1;
+}
+
+/** The overlap area (m2) of two rooms' floors, by a fixed grid over the common bounding box (deterministic; cells of at most 5 cm). */
+function overlapArea(a: WalkRoom, b: WalkRoom): number {
+  const x0 = Math.max(a.box.x0, b.box.x0);
+  const x1 = Math.min(a.box.x1, b.box.x1);
+  const z0 = Math.max(a.box.z0, b.box.z0);
+  const z1 = Math.min(a.box.z1, b.box.z1);
+  if (x1 <= x0 || z1 <= z0) return 0;
+  const cell = Math.max(0.05, Math.sqrt(((x1 - x0) * (z1 - z0)) / 40000));
+  let n = 0;
+  for (let x = x0 + cell / 2; x < x1; x += cell) {
+    for (let z = z0 + cell / 2; z < z1; z += cell) {
+      const p: Vec2 = [x, z];
+      if (pointInPolygon(p, a.polygon) && pointInPolygon(p, b.polygon)) n++;
+    }
+  }
+  return n * cell * cell;
+}
+
+// ───────────────────────────── indexes ─────────────────────────────
+
+/** Lookups built once per walk (in `buildHomeWalk`; lazily for a walk object that was copied). */
+interface WalkIndex {
+  roomById: Map<string, WalkRoom>;
+  roomsByLevel: Map<string, WalkRoom[]>;
+  obstacleBoxes: Map<WalkRoom, Box[]>;
+  stairById: Map<string, WalkStair>;
+  stairsByLower: Map<string, WalkStair[]>;
+  portalById: Map<string, WalkPortal>;
+}
+const indexes = new WeakMap<HomeWalk, WalkIndex>();
+
+function indexOf(walk: HomeWalk): WalkIndex {
+  const have = indexes.get(walk);
+  if (have) return have;
+  const ix: WalkIndex = { roomById: new Map(), roomsByLevel: new Map(), obstacleBoxes: new Map(), stairById: new Map(), stairsByLower: new Map(), portalById: new Map() };
+  for (const r of walk.rooms) {
+    ix.roomById.set(r.spaceId, r);
+    (ix.roomsByLevel.get(r.levelId) ?? ix.roomsByLevel.set(r.levelId, []).get(r.levelId)!).push(r);
+    ix.obstacleBoxes.set(r, r.obstacles.map((o) => boxOf(o.outline)));
+  }
+  for (const s of walk.stairs) {
+    ix.stairById.set(s.connectionId, s);
+    (ix.stairsByLower.get(s.lowerLevelId) ?? ix.stairsByLower.set(s.lowerLevelId, []).get(s.lowerLevelId)!).push(s);
+  }
+  for (const q of walk.portals) ix.portalById.set(`portal:${q.id}`, q);
+  indexes.set(walk, ix);
+  return ix;
 }
 
 // ───────────────────────────── probe ─────────────────────────────
@@ -256,44 +340,79 @@ const floorY = (r: WalkRoom, p: Vec2): number => {
   return r.baseY + floorElevationAt({ raisedAreas: r.raisedAreas as never }, lx, lz);
 };
 
+/** The exemption around the top edge holds on the exit side of the edge only (the open well beside a U stair's flights is no way off the stair). */
+function exitSideOk(h: WalkHole, p: Vec2): boolean {
+  const [a, b] = h.exempt!;
+  const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  if (h.exitSign === 0 || l < 1e-9) return true;
+  return h.exitSign * (((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])) / l) >= -1e-6;
+}
+
 function holeBlocks(h: WalkHole, p: Vec2): boolean {
   if (!inBox(h.box, p, HOME_WALK_HOLE_CLEAR)) return false;
   const blocked = strictlyInsideRing(p, h.ring) || ringEdgeDistance(p, h.ring) < HOME_WALK_HOLE_CLEAR - 1e-9;
   if (!blocked) return false;
-  if (h.exempt && distancePointToSegment(p, h.exempt[0], h.exempt[1]) <= HOME_WALK_TOP_EXEMPT) return false;
+  if (h.exempt && distancePointToSegment(p, h.exempt[0], h.exempt[1]) <= HOME_WALK_TOP_EXEMPT && exitSideOk(h, p)) return false;
   return true;
+}
+
+/** On the lower floor the stair footprint (and the clearance around it) is a wall where the stair is not within STEP_UP of the floor height `y`. */
+function stairWalled(ix: WalkIndex, levelId: string, p: Vec2, y: number): boolean {
+  for (const s of ix.stairsByLower.get(levelId) ?? []) {
+    if (!inBox(s.footprintBox, p, HOME_WALK_RADIUS)) continue;
+    if (!(pointInPolygon(p, s.footprint) || ringEdgeDistance(p, s.footprint) < HOME_WALK_RADIUS)) continue;
+    const low = stairLowestNear(s, p, HOME_WALK_RADIUS);
+    if (low !== null && low - y >= HOME_WALK_STEP_UP - 1e-6) return true;
+  }
+  return false;
+}
+
+/**
+ * The floor above a flight is no place to stand over the flight itself (the top-edge zone is exempt from the stairwell hole only so that the way off
+ * the stair stays open): over the pieces of a stair that ends on this room's level the walker is on the stair, so the sides of the flight stay walls.
+ */
+function overFlight(ix: WalkIndex, r: WalkRoom, p: Vec2, y: number): boolean {
+  for (const h of r.holes) {
+    if (h.kind !== 'STAIRWELL' || h.exempt === null || !inBox(h.box, p, 0.01)) continue;
+    const st = ix.stairById.get(h.sourceId);
+    if (st && stairHeightAt(st, p, y) !== null) return true;
+  }
+  return false;
+}
+
+/** The room of `levelId` the point stands in (the one whose floor is nearest `y` among overlapping ones), or null. */
+function roomAtLevel(ix: WalkIndex, levelId: string, p: Vec2, y: number): WalkRoom | null {
+  let best: WalkRoom | null = null;
+  for (const r of ix.roomsByLevel.get(levelId) ?? []) {
+    if (!inBox(r.box, p, 0.05) || !(pointInPolygon(p, r.polygon) || ringEdgeDistance(p, r.polygon) < 0.02)) continue;
+    if (best === null || Math.abs(r.baseY - y) < Math.abs(best.baseY - y) - 1e-9) best = r;
+  }
+  return best;
 }
 
 function candidatesAt(walk: HomeWalk, p: Vec2, yRef: number): Cand[] {
   const out: Cand[] = [];
+  const ix = indexOf(walk);
   let order = 0;
-  const roomById = new Map<string, WalkRoom>();
-  for (const r of walk.rooms) roomById.set(r.spaceId, r);
   for (const r of walk.rooms) {
     if (!inBox(r.box, p, 1e-6) || !pointInPolygon(p, r.polygon)) continue;
-    if (r.obstacles.some((o) => inBox(boxOf(o.outline), p, 1e-6) && pointInPolygon(p, o.outline))) continue;
+    const boxes = ix.obstacleBoxes.get(r)!;
+    if (r.obstacles.some((o, i) => inBox(boxes[i]!, p, 1e-6) && pointInPolygon(p, o.outline))) continue;
     if (r.holes.some((h) => holeBlocks(h, p))) continue;
     const y = floorY(r, p);
-    // On the lower floor the stair footprint (and the clearance around it) is a wall where the stair is not within STEP_UP of the floor.
-    let walled = false;
-    for (const s of walk.stairs) {
-      if (s.lowerLevelId !== r.levelId || !inBox(s.footprintBox, p, HOME_WALK_RADIUS)) continue;
-      if (!(pointInPolygon(p, s.footprint) || ringEdgeDistance(p, s.footprint) < HOME_WALK_RADIUS)) continue;
-      const low = stairLowestNear(s, p, HOME_WALK_RADIUS);
-      if (low !== null && low - y >= HOME_WALK_STEP_UP - 1e-6) {
-        walled = true;
-        break;
-      }
-    }
-    if (walled) continue;
+    if (overFlight(ix, r, p, y)) continue;
+    if (stairWalled(ix, r.levelId, p, y)) continue;
     out.push({ id: `room:${r.spaceId}`, kind: 'ROOM', y, spaceId: r.spaceId, levelId: r.levelId, levelIds: [r.levelId], stairId: null, ceilTop: r.baseY + r.ceilingHeight, order: order++ });
   }
   for (const q of walk.portals) {
     if (!inBox(q.box, p, 1e-6) || !insideRing(p, q.quad, 1e-6)) continue;
     const s = Math.max(0, Math.min(1, dot(sub(p, q.start), q.dir) / q.length));
     const y = q.yA + (q.yB - q.yA) * s;
-    const a = roomById.get(q.spaceAId)!;
-    const b = roomById.get(q.spaceBId)!;
+    const a = ix.roomById.get(q.spaceAId)!;
+    const b = ix.roomById.get(q.spaceBId)!;
+    // The corridor obeys the rules of the floors it joins: no standing over a stairwell or a void, nor inside a stair footprint.
+    if (a.holes.some((h) => holeBlocks(h, p)) || (b !== a && b.holes.some((h) => holeBlocks(h, p)))) continue;
+    if (q.levelIds.some((lv) => stairWalled(ix, lv, p, y))) continue;
     const at = s < 0.5 ? a : b;
     out.push({ id: `portal:${q.id}`, kind: 'PORTAL', y, spaceId: at.spaceId, levelId: at.levelId, levelIds: q.levelIds, stairId: null, ceilTop: Math.min(a.baseY + a.ceilingHeight, b.baseY + b.ceilingHeight), order: order++ });
   }
@@ -303,13 +422,16 @@ function candidatesAt(walk: HomeWalk, p: Vec2, yRef: number): Cand[] {
     // The pieces must stand inside a room of the lower or the upper level (a part that sticks out of the rooms is not entered).
     if (!walk.rooms.some((r) => (r.levelId === st.lowerLevelId || r.levelId === st.upperLevelId) && inBox(r.box, p, 0.05) && (pointInPolygon(p, r.polygon) || ringEdgeDistance(p, r.polygon) < 0.02))) continue;
     const upperHalf = y >= (st.lowerY + st.upperY) / 2;
+    const levelId = upperHalf ? st.upperLevelId : st.lowerLevelId;
+    // The room the walker stands in on that level (not the connection's room, which may be another one of a nested or overlapping pair).
+    const host = roomAtLevel(ix, levelId, p, y) ?? ix.roomById.get(upperHalf ? st.upperSpaceId : st.lowerSpaceId)!;
     out.push({
       id: `stair:${st.connectionId}`,
       kind: 'STAIR',
       y,
-      spaceId: upperHalf ? st.upperSpaceId : st.lowerSpaceId,
-      levelId: upperHalf ? st.upperLevelId : st.lowerLevelId,
-      levelIds: [upperHalf ? st.upperLevelId : st.lowerLevelId],
+      spaceId: host.spaceId,
+      levelId,
+      levelIds: [levelId],
       stairId: st.connectionId,
       ceilTop: st.upperY + st.upperCeiling,
       order: order++,
@@ -394,14 +516,33 @@ export function homeWalkProbe(walk: HomeWalk, point: Vec2, yRef: number, preferS
 /** Levels whose segments matter for a pose (a portal touches two). */
 function levelsOfPose(walk: HomeWalk, pose: WalkPose): string[] {
   if (pose.surface === 'PORTAL') {
-    const q = walk.portals.find((x) => `portal:${x.id}` === pose.surfaceId);
+    const q = indexOf(walk).portalById.get(pose.surfaceId);
     if (q) return q.levelIds;
   }
   return pose.levelId ? [pose.levelId] : [];
 }
 
+/**
+ * The sides of a flight are walls except its top edge: the walker leaves the stair for the floor above (and boards it from there) only across the
+ * stair's `topEdge`, never sideways through the drawn guard. The bottom is not restricted (the entry and the bottom treads drop to the floor).
+ */
+function topEdgeRule(walk: HomeWalk, from: WalkPose, to: Vec2, c: Cand): boolean {
+  const ix = indexOf(walk);
+  let st: WalkStair | undefined;
+  if (from.surface === 'STAIR' && from.stairId !== null) {
+    if (c.kind === 'STAIR') return true;
+    st = ix.stairById.get(from.stairId);
+    if (!st || !st.topEdge || !c.levelIds.includes(st.upperLevelId)) return true;
+  } else if (c.kind === 'STAIR' && c.stairId !== null) {
+    st = ix.stairById.get(c.stairId);
+    if (!st || !st.topEdge || from.levelId !== st.upperLevelId) return true;
+    if (stairHeightAt(st, [from.x, from.z], from.y) !== null) return true; // already on the flight's footprint
+  } else return true;
+  return segmentTouchesSegment([from.x, from.z], to, st.topEdge[0], st.topEdge[1]);
+}
+
 function tryMove(walk: HomeWalk, from: WalkPose, to: Vec2): WalkPose | null {
-  const c = resolve(walk, to, from.y, from.surfaceId);
+  const c = resolve(walk, to, from.y, from.surfaceId, (x) => topEdgeRule(walk, from, to, x));
   if (!c) return null;
   const levels = [...new Set([...levelsOfPose(walk, from), ...c.levelIds])];
   if (crossesBlockers(walk, levels, [from.x, from.z], to)) return null;
@@ -422,8 +563,7 @@ function nearbyDirections(walk: HomeWalk, from: WalkPose): Vec2[] {
       if (p[0] < s.box.x0 - reach || p[0] > s.box.x1 + reach || p[1] < s.box.z0 - reach || p[1] > s.box.z1 + reach) continue;
       addEdge(s.a, s.b);
     }
-    for (const r of walk.rooms) {
-      if (r.levelId !== lv) continue;
+    for (const r of indexOf(walk).roomsByLevel.get(lv) ?? []) {
       for (const h of r.holes) {
         if (!inBox(h.box, p, reach)) continue;
         for (let i = 0; i < h.ring.length; i++) addEdge(h.ring[i]!, h.ring[(i + 1) % h.ring.length]!);
@@ -448,19 +588,27 @@ function stepOnce(walk: HomeWalk, from: WalkPose, to: Vec2): WalkPose {
   const dz = to[1] - from.z;
   const wanted = Math.hypot(dx, dz);
   if (wanted < 1e-9) return from;
-  let best: WalkPose | null = null;
-  let bestProgress = 1e-12;
+  // Each distinct edge direction (up to sign) is one slide; they are tried by progress, the first that works wins (ties: the first edge met).
+  const slides: { to: Vec2; progress: number }[] = [];
+  const seen = new Set<string>();
   for (const dir of nearbyDirections(walk, from)) {
     const along = dx * dir[0] + dz * dir[1];
     if (Math.abs(along) < 1e-9) continue;
     const progress = (along * along) / wanted;
-    if (progress <= bestProgress) continue;
-    const moved = tryMove(walk, from, [from.x + dir[0] * along, from.z + dir[1] * along]);
-    if (!moved) continue;
-    best = moved;
-    bestProgress = progress;
+    if (progress <= 1e-12) continue;
+    const sx = dir[0] < 0 || (dir[0] === 0 && dir[1] < 0) ? -dir[0] : dir[0];
+    const sz = dir[0] < 0 || (dir[0] === 0 && dir[1] < 0) ? -dir[1] : dir[1];
+    const key = `${Math.round(sx * 1e7)},${Math.round(sz * 1e7)}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    slides.push({ to: [from.x + dir[0] * along, from.z + dir[1] * along], progress });
   }
-  return best ?? from;
+  slides.sort((a, b) => b.progress - a.progress);
+  for (const sl of slides) {
+    const moved = tryMove(walk, from, sl.to);
+    if (moved) return moved;
+  }
+  return from;
 }
 
 /**

@@ -118,3 +118,53 @@ export function rayToPolygon(origin: Vec2, dir: Vec2, polygon: readonly Vec2[], 
   }
   return best;
 }
+
+/**
+ * The parts of segment a-b that are NOT inside `poly` by at least `depth` (the pieces within `depth` of its boundary, on it or outside it stay). The
+ * segment is cut where it crosses the polygon's edges and each piece is judged by its middle. Works for any simple polygon.
+ */
+export function segmentOutsidePolygonDeep(a: Vec2, b: Vec2, poly: readonly Vec2[], depth: number): [Vec2, Vec2][] {
+  const d = sub(b, a);
+  const ts = [0, 1];
+  for (let i = 0; i < poly.length; i++) {
+    const p = poly[i]!;
+    const q = poly[(i + 1) % poly.length]!;
+    const e = sub(q, p);
+    const den = d[0] * e[1] - d[1] * e[0];
+    if (Math.abs(den) < 1e-12) continue;
+    const w = sub(p, a);
+    const t = (w[0] * e[1] - w[1] * e[0]) / den;
+    const s = (w[0] * d[1] - w[1] * d[0]) / den;
+    if (t > 1e-9 && t < 1 - 1e-9 && s >= -1e-9 && s <= 1 + 1e-9) ts.push(t);
+  }
+  ts.sort((x, y) => x - y);
+  const out: [Vec2, Vec2][] = [];
+  for (let i = 1; i < ts.length; i++) {
+    const t0 = ts[i - 1]!;
+    const t1 = ts[i]!;
+    if (t1 - t0 < 1e-9) continue;
+    const pa: Vec2 = [a[0] + d[0] * t0, a[1] + d[1] * t0];
+    const pb: Vec2 = [a[0] + d[0] * t1, a[1] + d[1] * t1];
+    const mid = lerp(pa, pb, 0.5);
+    if (pointInPolygon(mid, poly) && ringEdgeDistance(mid, poly) >= depth) continue;
+    const last = out[out.length - 1];
+    if (last && Math.hypot(last[1][0] - pa[0], last[1][1] - pa[1]) < 1e-9) last[1] = pb;
+    else out.push([pa, pb]);
+  }
+  return out;
+}
+
+/** Segment a-b meets segment c-d (closed, with `tol` of slack along c-d, in metres). */
+export function segmentTouchesSegment(a: Vec2, b: Vec2, c: Vec2, d: Vec2, tol = 1e-6): boolean {
+  const e = sub(d, c);
+  const el = Math.hypot(e[0], e[1]);
+  if (el < 1e-12) return false;
+  const o1 = (e[0] * (a[1] - c[1]) - e[1] * (a[0] - c[0])) / el;
+  const o2 = (e[0] * (b[1] - c[1]) - e[1] * (b[0] - c[0])) / el;
+  if ((o1 > tol && o2 > tol) || (o1 < -tol && o2 < -tol)) return false;
+  const denom = o1 - o2;
+  const t = Math.abs(denom) < 1e-12 ? 0 : o1 / denom;
+  const hit: Vec2 = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+  const u = dot(sub(hit, c), e) / (el * el);
+  return u >= -tol / el && u <= 1 + tol / el;
+}

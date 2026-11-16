@@ -7,7 +7,7 @@ import { homeDollhouse, homeDollhouseRooms, homeDollhouseStairs, isDollhouseDraw
 import { homePlan, type HomePlan } from './homePlan';
 import { homeShellMeshes, homeLevelGrounds, levelOutline, upFacingArea } from './homeShell';
 import { homeStairs, planStairsFor } from './homeStairs';
-import { buildHomeWalk, homeWalkProbe, homeWalkSpawn, stepHomeWalk, type WalkPose } from './homeWalk';
+import { buildHomeWalk, homeWalkProbe, homeWalkSpawn, stepHomeWalk, type HomeWalk, type WalkPose } from './homeWalk';
 import { isHangingWall } from './structures';
 import { spaceToHome } from '@keyif/scene-schema';
 import { homeVoids, spaceVoids, VOID_THRESHOLDS } from './homeVoids';
@@ -1260,6 +1260,128 @@ describe('wider gate: mergeRoomIntoZone on every nested pair, resolveZones on ev
 
 // ───────────────────────────── triangle counts (vision section 4, the engine half of gate 2) ─────────────────────────────
 
+// The independent walk oracle (shared by both walk gates below): it re-derives rooms, columns, voids, stairwells and stair heights from the input.
+const roomPoly = (s: DollhouseSpace): [number, number][] => s.room.floorPolygon.map((p) => {
+  const h = spaceToHome(s, 0, p);
+  return [h.x, h.z] as [number, number];
+});
+const solidOutlines = (s: DollhouseSpace): [number, number][][] =>
+  (s.room.structures ?? []).filter((st) => !isHangingWall(st)).map((st) => structureCorners(st).map((p) => {
+    const h = spaceToHome(s, 0, p);
+    return [h.x, h.z] as [number, number];
+  }));
+const strictlyInside = (p: [number, number], ring: readonly (readonly [number, number])[]): boolean => {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, zi] = ring[i]!;
+    const [xj, zj] = ring[j]!;
+    if (zi > p[1] !== zj > p[1] && p[0] < ((xj - xi) * (p[1] - zi)) / (zj - zi) + xi) inside = !inside;
+  }
+  if (!inside) return false;
+  for (let i = 0; i < ring.length; i++) {
+    const a = ring[i]!, b = ring[(i + 1) % ring.length]!;
+    const l2 = (b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2;
+    const t = l2 === 0 ? 0 : Math.max(0, Math.min(1, ((p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1])) / l2));
+    if (Math.hypot(p[0] - a[0] - t * (b[0] - a[0]), p[1] - a[1] - t * (b[1] - a[1])) < 1e-4) return false;
+  }
+  return true;
+};
+type Stairs = ReturnType<typeof homeStairs>;
+type Voids = ReturnType<typeof spaceVoids>['voids'];
+const segDist = (p: readonly [number, number], a: readonly [number, number], b: readonly [number, number]): number => {
+  const l2 = (b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2;
+  const t = l2 === 0 ? 0 : Math.max(0, Math.min(1, ((p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1])) / l2));
+  return Math.hypot(p[0] - a[0] - t * (b[0] - a[0]), p[1] - a[1] - t * (b[1] - a[1]));
+};
+const ringDist = (p: readonly [number, number], ring: readonly (readonly [number, number])[]): number => Math.min(...ring.map((a, i) => segDist(p, a, ring[(i + 1) % ring.length]!)));
+const inRing = (p: [number, number], ring: readonly (readonly [number, number])[], tol = 1e-4): boolean => strictlyInside(p, ring) || ringDist(p, ring) < tol;
+/** The stair's own walking height at a point, from the layout's treads, landings and winders (not the engine's ramp): null off the stair. */
+const treadTopAt = (st: Stairs[number], p: [number, number]): number | null => {
+  const l = st.layout;
+  if (!l) return null;
+  let best: number | null = null;
+  const take = (poly: readonly (readonly [number, number])[], y: number) => {
+    if (inRing(p, poly, 1e-4) && (best === null || y > best)) best = y;
+  };
+  for (const f of l.flights) for (const t of f.treads) take(t.polygon as [number, number][], t.y);
+  for (const g of l.landings) take(g.polygon as [number, number][], g.y);
+  for (const w of l.winders) take(w.polygon as [number, number][], w.y);
+  return best;
+};
+/** The tread tops are 0.2 m apart, so the ramp between two of them is up to half a riser under the top: the oracle allows that much. */
+const RAMP_SLACK = 0.1;
+/** A walker is "inside the stair" on a lower floor when a tread top there is higher than the floor by more than a step plus the ramp slack. */
+const insideStairOnFloor = (stairs: Stairs, levelId: string, p: [number, number], floor: number, rooms: readonly DollhouseSpace[]): string | null => {
+  for (const st of stairs) {
+    if (!st.layout || st.lowerLevelId !== levelId || !inRing(p, st.layout.footprint as [number, number][], 1e-4)) continue;
+    const top = treadTopAt(st, p);
+    if (top !== null && top - floor > 0.45 + RAMP_SLACK + 1e-6) return `inside the stair ${st.connectionId} (tread top ${(top - floor).toFixed(2)} m over the floor)`;
+  }
+  void rooms;
+  return null;
+};
+/** Over a hole of the floor `levelId` in room `s`: a void cut, or a stairwell (legal only off the stair's own footprint: the way off the top). */
+const overHole = (stairs: Stairs, voids: Voids, s: DollhouseSpace, p: [number, number]): string | null => {
+  for (const v of voids) {
+    if (v.levelId !== s.levelId) continue;
+    for (const c of v.cuts) if (c.spaceId === s.id) for (const ring of c.rings) if (strictlyInside(p, ring as [number, number][])) return `inside the void ${v.id}`;
+  }
+  for (const st of stairs) {
+    if (!st.layout || st.upperLevelId !== s.levelId) continue;
+    // The exemption comes from the stair's geometry: the part of the opening that overhangs the stair's own outline is the exit zone.
+    if (!strictlyInside(p, st.layout.footprint as [number, number][]) && ringDist(p, st.layout.footprint as [number, number][]) > 1e-4) continue;
+    for (const ring of st.stairwell) if (strictlyInside(p, ring as [number, number][])) return `over the stair ${st.connectionId} on the floor above (inside its stairwell)`;
+  }
+  return null;
+};
+/** Independent of the engine's probe. Returns a description of what is wrong, or null. All three pose kinds. */
+const violation = (input: DollhouseInput, pose: WalkPose, stairs: Stairs, voids: Voids, walk: HomeWalk): string | null => {
+  const p: [number, number] = [pose.x, pose.z];
+  if (![pose.x, pose.z, pose.y, pose.eye].every(Number.isFinite)) return 'a non-finite pose';
+  const space = input.spaces.find((s) => s.id === pose.spaceId);
+  if (!space) return `no room ${pose.spaceId}`;
+  const poly = roomPoly(space);
+  const polyDist = ringDist(p, poly);
+  const inside = strictlyInside(p, poly) || polyDist < 1e-4;
+  if (pose.surface === 'ROOM') {
+    if (!inside) return `outside its room ${space.id}`;
+    for (const o of solidOutlines(space)) if (strictlyInside(p, o)) return `inside a column or wall of ${space.id}`;
+    const hole = overHole(stairs, voids, space, p);
+    if (hole) return hole;
+    return insideStairOnFloor(stairs, space.levelId, p, pose.y, input.spaces);
+  }
+  if (pose.surface === 'PORTAL') {
+    const q = walk.portals.find((x) => `portal:${x.id}` === pose.surfaceId);
+    if (!q) return `unknown portal ${pose.surfaceId}`;
+    if (!inRing(p, q.quad as [number, number][], 1e-3)) return `outside its portal corridor ${q.id}`;
+    const a = input.spaces.find((x) => x.id === q.spaceAId);
+    const b = input.spaces.find((x) => x.id === q.spaceBId);
+    if (!a || !b) return `portal ${q.id} without rooms`;
+    // A door of the input: the opening named by the portal exists in room A (a wall opening, or a gap of an interior wall).
+    if (q.openingId && !a.room.openings.some((o) => o.id === q.openingId) && !b.room.openings.some((o) => o.id === q.openingId) && !a.room.structureOpenings.some((o) => o.id === q.openingId)) return `portal ${q.id} names no opening`;
+    const nearest = Math.min(ringDist(p, roomPoly(a)), ringDist(p, roomPoly(b)));
+    if (!(inRing(p, roomPoly(a)) || inRing(p, roomPoly(b))) && nearest > 0.5 + 1e-6) return `a portal pose ${nearest.toFixed(2)} m from its rooms`;
+    for (const r of [a, b]) {
+      const hole = overHole(stairs, voids, r, p);
+      if (hole) return `portal pose ${hole}`;
+      const floor = insideStairOnFloor(stairs, r.levelId, p, pose.y, input.spaces);
+      if (floor) return `portal pose ${floor}`;
+    }
+    return null;
+  }
+  // STAIR: on a stair of the home, between its floors, inside its outline, over a room of one of its two levels; the room named is the room under it.
+  const st = stairs.find((x) => x.connectionId === pose.stairId);
+  if (!st || !st.layout || st.lowerY === null || st.upperY === null) return `no stair ${pose.stairId}`;
+  if (!inRing(p, st.layout.footprint as [number, number][], 1e-3)) return `a stair pose outside the outline of ${st.connectionId}`;
+  if (pose.y < st.lowerY - 1e-6 || pose.y > st.upperY + 1e-6) return `a stair pose at ${pose.y.toFixed(2)} outside ${st.lowerY}..${st.upperY}`;
+  const expectLevel = pose.y >= (st.lowerY + st.upperY) / 2 ? st.upperLevelId : st.lowerLevelId;
+  if (pose.levelId !== expectLevel) return `a stair pose at ${pose.y.toFixed(2)} reports level ${pose.levelId}, not ${expectLevel}`;
+  if (space.levelId !== pose.levelId) return `a stair pose in room ${space.id} of another level`;
+  if (!inside && polyDist > 0.02) return `a stair pose ${polyDist.toFixed(2)} m outside the room ${space.id} it reports`;
+  return null;
+};
+
+
 /**
  * Walk gate (P3-7 S11b/c): on every corpus home (as scanned and rigidly moved) the walk starts on a valid spot and a seeded random walk never ends
  * inside a wall, a column, a stairwell or a void. The oracle below does not call the walk's own probe: it re-derives the rooms, columns, stairwell
@@ -1268,58 +1390,6 @@ describe('wider gate: mergeRoomIntoZone on every nested pair, resolveZones on ev
 describe('walk gate: spawn and a seeded random walk on every home', () => {
   const STEPS = 220;
   const motions = [{ name: 'as scanned', move: (i: DollhouseInput) => i }, { name: 'rigidly moved', move: (i: DollhouseInput) => movedHome(i, MOTION) }];
-  const roomPoly = (s: DollhouseSpace): [number, number][] => s.room.floorPolygon.map((p) => {
-    const h = spaceToHome(s, 0, p);
-    return [h.x, h.z] as [number, number];
-  });
-  const solidOutlines = (s: DollhouseSpace): [number, number][][] =>
-    (s.room.structures ?? []).filter((st) => !isHangingWall(st)).map((st) => structureCorners(st).map((p) => {
-      const h = spaceToHome(s, 0, p);
-      return [h.x, h.z] as [number, number];
-    }));
-  const strictlyInside = (p: [number, number], ring: readonly (readonly [number, number])[]): boolean => {
-    let inside = false;
-    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-      const [xi, zi] = ring[i]!;
-      const [xj, zj] = ring[j]!;
-      if (zi > p[1] !== zj > p[1] && p[0] < ((xj - xi) * (p[1] - zi)) / (zj - zi) + xi) inside = !inside;
-    }
-    if (!inside) return false;
-    for (let i = 0; i < ring.length; i++) {
-      const a = ring[i]!, b = ring[(i + 1) % ring.length]!;
-      const l2 = (b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2;
-      const t = l2 === 0 ? 0 : Math.max(0, Math.min(1, ((p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1])) / l2));
-      if (Math.hypot(p[0] - a[0] - t * (b[0] - a[0]), p[1] - a[1] - t * (b[1] - a[1])) < 1e-4) return false;
-    }
-    return true;
-  };
-  /** Independent of the engine's probe. Returns a description of what is wrong, or null. */
-  const violation = (input: DollhouseInput, pose: WalkPose, stairs: ReturnType<typeof homeStairs>, voids: ReturnType<typeof spaceVoids>['voids']): string | null => {
-    const p: [number, number] = [pose.x, pose.z];
-    const space = input.spaces.find((s) => s.id === pose.spaceId);
-    if (!space) return `no room ${pose.spaceId}`;
-    const polyDist = (poly: [number, number][]) => Math.min(...poly.map((a, i) => { const b = poly[(i + 1) % poly.length]!; const l2 = (b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2; const t = l2 === 0 ? 0 : Math.max(0, Math.min(1, ((p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1])) / l2)); return Math.hypot(p[0] - a[0] - t * (b[0] - a[0]), p[1] - a[1] - t * (b[1] - a[1])); }));
-    const onStair = pose.stairId !== null;
-    if (pose.surface === 'ROOM' && !(strictlyInside(p, roomPoly(space)) || polyDist(roomPoly(space)) < 1e-4)) return `outside its room ${space.id}`;
-    if (pose.surface === 'PORTAL' && polyDist(roomPoly(space)) > 1.0) return `a portal pose ${polyDist(roomPoly(space)).toFixed(2)} m from ${space.id}`;
-    if (!onStair && pose.surface === 'ROOM') {
-      // The pose's own room: its columns and walls, the void cuts and stairwells of ITS floor (a neighbouring room's floor is uncut there).
-      const s = space;
-      for (const o of solidOutlines(s)) if (strictlyInside(p, o)) return `inside a column or wall of ${s.id}`;
-      for (const v of voids) {
-        if (v.levelId !== s.levelId) continue;
-        for (const c of v.cuts) if (c.spaceId === s.id) for (const ring of c.rings) if (strictlyInside(p, ring as [number, number][])) return `inside the void ${v.id}`;
-      }
-      for (const st of stairs) {
-        if (!st.layout || st.upperLevelId !== s.levelId) continue;
-        const te = st.layout.topEdge;
-        if (te) { const l2 = (te[1][0] - te[0][0]) ** 2 + (te[1][1] - te[0][1]) ** 2; const t = l2 === 0 ? 0 : Math.max(0, Math.min(1, ((p[0] - te[0][0]) * (te[1][0] - te[0][0]) + (p[1] - te[0][1]) * (te[1][1] - te[0][1])) / l2)); if (Math.hypot(p[0] - te[0][0] - t * (te[1][0] - te[0][0]), p[1] - te[0][1] - t * (te[1][1] - te[0][1])) <= 0.5 + 1e-6) continue; }
-        for (const ring of st.stairwell) if (strictlyInside(p, ring as [number, number][])) return `inside the stairwell of ${st.connectionId}`;
-      }
-    }
-    return null;
-  };
-
   for (const h of corpus) {
     for (const mo of motions) {
       const input = mo.move(h.input);
@@ -1329,17 +1399,17 @@ describe('walk gate: spawn and a seeded random walk on every home', () => {
       caseOf(h, `walk: spawn is valid (${mo.name})`, () => {
         const spawn = homeWalkSpawn(walk);
         expect(spawn, 'a home with placed rooms has a valid spawn').not.toBeNull();
-        expect(violation(input, spawn!, stairs, voids)).toBeNull();
+        expect(violation(input, spawn!, stairs, voids, walk)).toBeNull();
         expect(homeWalkProbe(walk, [spawn!.x, spawn!.z], spawn!.y)?.surfaceId).toBe(spawn!.surfaceId);
         // A spawn asked for in every room is valid too, or falls to another valid room.
         for (const r of walk.rooms) {
           const s = homeWalkSpawn(walk, { spaceId: r.spaceId });
-          if (s) expect(violation(input, s, stairs, voids), `spawn in ${r.spaceId}`).toBeNull();
+          if (s) expect(violation(input, s, stairs, voids, walk), `spawn in ${r.spaceId}`).toBeNull();
         }
       });
       caseOf(h, `walk: ${STEPS} seeded steps from every spawn never end inside a wall, column, stairwell or void (${mo.name})`, () => {
         const rand = lcg(1234 + h.id.length);
-        for (const r of walk.rooms.slice(0, 6)) {
+        for (const r of walk.rooms) {
           let pose: WalkPose | null = homeWalkSpawn(walk, { spaceId: r.spaceId });
           if (!pose) continue;
           let heading = rand() * Math.PI * 2;
@@ -1349,13 +1419,221 @@ describe('walk gate: spawn and a seeded random walk on every home', () => {
             const next = stepHomeWalk(walk, pose, [pose.x + Math.cos(heading) * stride, pose.z + Math.sin(heading) * stride]);
             if (next === pose) heading = rand() * Math.PI * 2;
             pose = next;
-            const bad = violation(input, pose, stairs, voids);
+            const bad = violation(input, pose, stairs, voids, walk);
             if (bad) throw new Error(`${r.spaceId} step ${i}: ${bad} at (${pose.x.toFixed(2)}, ${pose.z.toFixed(2)}, y ${pose.y.toFixed(2)})`);
           }
         }
       });
     }
   }
+});
+
+/**
+ * Walk gate, part 2 (P3-7 S11, review of 728c1fdd): the stairs and the doors of every corpus home are walked, not only sampled. For each stair the walker
+ * starts on the floor before the first tread, follows `layout.arrow` (and 0.8 m past its end, over the top edge), must change level exactly once with a
+ * monotone height, and comes back down the same way. For each portal it walks from a point inside room A through the door's centre to a point inside
+ * room B and must end there. Anything that cannot be walked is listed in EXPECTED with the reason; the test also fails when an expected failure
+ * stops failing, so the list cannot rot. There is no silent skip: a stair or a door with no valid start or end reports why.
+ */
+describe('walk gate: every stair is climbed and descended, every door is crossed', () => {
+  const motions = [{ name: 'as scanned', move: (i: DollhouseInput) => i }, { name: 'rigidly moved', move: (i: DollhouseInput) => movedHome(i, MOTION) }];
+  /** `homeId:connectionId` (stair) or `homeId:portal:<portal id>` (door) -> why it cannot be walked. */
+  const EXPECTED: Record<string, string> = {
+    'c-flat31:portal:wall:bed2:0|corridor:2#0': 'the aperture is 0.32 m wide (a door clipped by the room corner), narrower than the walker (2 x 0.2 m)',
+    'g-unplaced-invalid:portal:wall:bed2:0|corridor:2#0': 'the aperture is 0.32 m wide (a door clipped by the room corner), narrower than the walker (2 x 0.2 m)',
+    'e-duplex:portal:wall:A:1|R:3#1': 'the aperture is a 0.10 m sliver of the shared wall, narrower than the walker (2 x 0.2 m)',
+    'j-stair-and-gallery:portal:wall:A:1|R:3#1': 'the aperture is a 0.10 m sliver of the shared wall, narrower than the walker (2 x 0.2 m)',
+    'f-villa:portal:wall:attic1:3|hall2:1#1': 'the door opens straight onto the stairwell opening of stair-u2: its hall2 side is a hole, there is no floor behind it',
+    'f-villa:portal:wall:hall1:1|master:3#0': 'the hall1 side of the door is the high end of stair-u2, 0.3 m away (a gap under the walker 0.4 m): the footprint is a wall there',
+    'j-stair-and-gallery:portal:wall:T:3|W:1#0': 'the door opens onto the edge of the gallery void in W: the room side is a hole, there is no floor behind it',
+    'm-clockwise-nest:portal:near:nook:d-nook': 'the nook door lies on the outer wall of its host room (the NEIGHBOUR search finds the host at distance 0): it opens to the outside, no room B lies beyond it',
+  };
+  const flips = (levels: (string | null)[]): number => levels.reduce((n, l, i) => (i > 0 && l !== levels[i - 1] ? n + 1 : n), 0);
+  const roomContains = (s: DollhouseSpace, p: [number, number]): boolean => {
+    const ring = s.room.floorPolygon.map((q) => {
+      const h = spaceToHome(s, 0, q);
+      return [h.x, h.z] as [number, number];
+    });
+    let inside = false;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const [xi, zi] = ring[i]!;
+      const [xj, zj] = ring[j]!;
+      if (zi > p[1] !== zj > p[1] && p[0] < ((xj - xi) * (p[1] - zi)) / (zj - zi) + xi) inside = !inside;
+    }
+    return inside;
+  };
+  /**
+   * Walks the points in order in steps of 5 cm. A walker that stalls short of a waypoint steers: it sidesteps up to 0.6 m either way (a door jamb 0.1 m
+   * off the stair's axis is no reason to stop) and carries on; `steers` counts the sidesteps so a path that needs many is visible.
+   */
+  const walkLine = (walk: HomeWalk, start: WalkPose, points: [number, number][], reach = 0.02): { pose: WalkPose; trail: WalkPose[]; stuck: boolean; steers: number } => {
+    let pose = start;
+    const trail: WalkPose[] = [start];
+    let steers = 0;
+    const move = (to: [number, number]): boolean => {
+      const next = stepHomeWalk(walk, pose, to);
+      if (Math.hypot(next.x - pose.x, next.z - pose.z) < 1e-9) return false;
+      pose = next;
+      trail.push(pose);
+      return true;
+    };
+    for (const wp of points) {
+      let pt: [number, number] = wp; // steering shifts the target sideways for the rest of the approach
+      for (let i = 0, budget = 4000; i < budget; i++) {
+        const d = Math.hypot(pt[0] - pose.x, pt[1] - pose.z);
+        if (d < reach) break;
+        const k = Math.min(0.05, d) / d;
+        if (move([pose.x + (pt[0] - pose.x) * k, pose.z + (pt[1] - pose.z) * k])) continue;
+        const px = -(pt[1] - pose.z) / d;
+        const pz = (pt[0] - pose.x) / d;
+        let moved = false;
+        for (const off of [0.15, -0.15, 0.3, -0.3, 0.45, -0.45, 0.6, -0.6]) {
+          if (move([pose.x + px * off, pose.z + pz * off])) {
+            moved = true;
+            steers++;
+            pt = [pt[0] + px * off, pt[1] + pz * off];
+            break;
+          }
+        }
+        if (!moved || steers > 24) return { pose, trail, stuck: true, steers };
+      }
+    }
+    return { pose, trail, stuck: false, steers };
+  };
+
+  const walked = new Set<string>();
+  const check = (key: string, label: string, run: () => string | null) => {
+    const why = EXPECTED[key];
+    const got = run();
+    if (why) expect(got, `${label} is listed as an expected failure (${why}) but now works: remove it from EXPECTED`).not.toBeNull();
+    else {
+      expect(got, label).toBeNull();
+      walked.add(key);
+    }
+  };
+
+  for (const h of corpus) {
+    for (const mo of motions) {
+      const input = mo.move(h.input);
+      const stairs = homeStairs(input, (s) => isDollhouseDrawable(s as DollhouseSpace, input.levels));
+      const voids = spaceVoids(input).voids;
+      const walk = buildHomeWalk(input, { voids });
+      for (const st of stairs) {
+        if (!st.layout || st.lowerLevelId === null || st.upperLevelId === null || st.lowerY === null || st.upperY === null) continue;
+        const layout = st.layout;
+        const lower = st.lowerLevelId;
+        caseOf(h, `walk: stair ${st.connectionId.slice(0, 8)} is climbed along its arrow and descended (${mo.name})`, () => {
+          check(`${h.id}:${st.connectionId}`, `${h.id} stair ${st.connectionId}`, () => {
+            const a0 = layout.arrow[0]!;
+            // The nearest valid spot on the lower floor to the foot of the arrow (the usual one is straight before the first tread; a stair that starts
+            // against a wall is entered from beside its bottom treads).
+            let start: WalkPose | null = null;
+            let bestD = Infinity;
+            for (let dx = -1.6; dx <= 1.6; dx += 0.1) {
+              for (let dz = -1.6; dz <= 1.6; dz += 0.1) {
+                const at: [number, number] = [a0[0] + dx, a0[1] + dz];
+                const d = Math.hypot(dx, dz);
+                if (d >= bestD) continue;
+                const pose = homeWalkProbe(walk, at, st.lowerY!);
+                if (pose && pose.surface === 'ROOM' && pose.levelId === lower) {
+                  start = pose;
+                  bestD = d;
+                }
+              }
+            }
+            if (!start) return 'no valid spot on the lower floor within 1.6 m of the foot of the arrow';
+            const n = layout.arrow.length;
+            const l1 = layout.arrow[n - 1]!;
+            const l0 = layout.arrow[n - 2]!;
+            const ll = Math.hypot(l1[0] - l0[0], l1[1] - l0[1]);
+            const beyond: [number, number] = [l1[0] + ((l1[0] - l0[0]) / ll) * 0.8, l1[1] + ((l1[1] - l0[1]) / ll) * 0.8];
+            // The leading arrow points that are no valid place (a stair that starts within the wall clearance) are not waypoints: the bottom treads are
+            // entered from beside. The exit 0.8 m beyond the top edge is best effort: a top edge beside a wall has no floor to stand on past it.
+            const arrowPts = layout.arrow.map((q): [number, number] => [q[0], q[1]]);
+            let first = 0;
+            while (first < arrowPts.length - 1 && !homeWalkProbe(walk, arrowPts[first]!, st.lowerY!)) first++;
+            const wayUp = arrowPts.slice(first);
+            const up = walkLine(walk, start, wayUp, 0.25);
+            const at = (p: WalkPose) => `(${p.x.toFixed(2)}, ${p.z.toFixed(2)}, y ${p.y.toFixed(2)}, ${p.surface})`;
+            if (up.stuck) return `stuck going up at ${at(up.pose)}`;
+            const exit = walkLine(walk, up.pose, [beyond], 0.1);
+            up.trail.push(...exit.trail.slice(1));
+            up.pose = exit.pose;
+            if (exit.stuck && !(up.pose.surface === 'ROOM' && up.pose.levelId === st.upperLevelId)) return `stuck at the top edge at ${at(up.pose)}`;
+            if (up.pose.levelId !== st.upperLevelId) return `up: ended on level ${up.pose.levelId} at ${at(up.pose)}, not ${st.upperLevelId}`;
+            // The floor above may be a raised area of its room: the end is on or at most a step above the stair's upper floor.
+            if (up.pose.y < st.upperY! - 0.05 || up.pose.y > st.upperY! + 0.45) return `up: ended at y ${up.pose.y.toFixed(2)}, the upper floor is ${st.upperY!.toFixed(2)}`;
+            if (flips(up.trail.map((q) => q.levelId)) !== 1) return `up: ${flips(up.trail.map((q) => q.levelId))} level changes, not 1`;
+            const firstStair = up.trail.findIndex((q) => q.surface === 'STAIR');
+            if (firstStair < 0) return 'up: never on the stair';
+            for (let i = Math.max(1, firstStair); i < up.trail.length; i++) if (up.trail[i]!.y < up.trail[i - 1]!.y - 1e-6) return `up: height drops ${up.trail[i - 1]!.y.toFixed(3)} -> ${up.trail[i]!.y.toFixed(3)} at ${at(up.trail[i]!)}`;
+            // Down again along the way it came up (every 0.3 m of the ascent, reversed): the descent is the same walk the other way round.
+            const back: [number, number][] = [];
+            let lastKept = up.trail[up.trail.length - 1]!;
+            for (let i = up.trail.length - 2; i >= 0; i--) {
+              const q = up.trail[i]!;
+              if (Math.hypot(q.x - lastKept.x, q.z - lastKept.z) >= 0.3) {
+                back.push([q.x, q.z]);
+                lastKept = q;
+              }
+            }
+            const down = walkLine(walk, up.pose, [...back, [start.x, start.z]], 0.05);
+            if (down.stuck) return `stuck coming down at ${at(down.pose)}`;
+            if (down.pose.levelId !== lower) return `down: ended on level ${down.pose.levelId}, not ${lower}`;
+            if (down.pose.y < st.lowerY! - 0.15 || down.pose.y > st.lowerY! + 0.45) return `down: ended at y ${down.pose.y.toFixed(2)}, the lower floor is ${st.lowerY!.toFixed(2)}`;
+            if (flips(down.trail.map((q) => q.levelId)) !== 1) return `down: ${flips(down.trail.map((q) => q.levelId))} level changes, not 1`;
+            for (const q of [...up.trail, ...down.trail]) {
+              const bad = violation(input, q, stairs, voids, walk);
+              if (bad) return `${bad} at ${at(q)}`;
+            }
+            return null;
+          });
+        });
+      }
+      for (const q of walk.portals) {
+        caseOf(h, `walk: door ${q.id.slice(0, 40)} is crossed from room A to room B (${mo.name})`, () => {
+          check(`${h.id}:portal:${q.id}`, `${h.id} door ${q.id}`, () => {
+            const a = input.spaces.find((x) => x.id === q.spaceAId)!;
+            const b = input.spaces.find((x) => x.id === q.spaceBId)!;
+            const roomA = walk.rooms.find((r) => r.spaceId === q.spaceAId)!;
+            const gap = q.length - 0.6;
+            const alongDir = (t: number): [number, number] => [q.centre[0] + q.dir[0] * t, q.centre[1] + q.dir[1] * t];
+            let start: WalkPose | null = null;
+            for (let t = 0.2; t <= 1.5 && !start; t += 0.05) {
+              const pt = alongDir(-t);
+              const pose = homeWalkProbe(walk, pt, roomA.baseY);
+              if (pose && pose.surface !== 'PORTAL' && roomContains(a, pt)) start = pose;
+            }
+            if (!start) return `no valid start inside room ${a.id} on the line before the door centre (door ${q.width.toFixed(2)} m wide)`;
+            let end: [number, number] | null = null;
+            for (let t = gap + 0.2; t <= gap + 1.5 && !end; t += 0.05) {
+              const pt = alongDir(t);
+              const pose = homeWalkProbe(walk, pt, walk.rooms.find((r) => r.spaceId === b.id)!.baseY);
+              if (pose && pose.surface !== 'PORTAL' && roomContains(b, pt)) end = pt;
+            }
+            if (!end) return `no valid end inside room ${b.id} on the line past the door (door ${q.width.toFixed(2)} m wide)`;
+            const r = walkLine(walk, start, [alongDir(gap / 2), end]);
+            if (r.stuck) return `stuck at (${r.pose.x.toFixed(2)}, ${r.pose.z.toFixed(2)}, ${r.pose.surface} ${r.pose.surfaceId}) on the way through`;
+            if (Math.hypot(r.pose.x - end[0], r.pose.z - end[1]) > 0.05 || !roomContains(b, [r.pose.x, r.pose.z])) return `ended in ${r.pose.spaceId} at (${r.pose.x.toFixed(2)}, ${r.pose.z.toFixed(2)}), not in ${b.id}`;
+            for (const p of r.trail) {
+              const bad = violation(input, p, stairs, voids, walk);
+              if (bad) return `${bad} at (${p.x.toFixed(2)}, ${p.z.toFixed(2)})`;
+            }
+            return null;
+          });
+        });
+      }
+    }
+  }
+  it('reports the expected failures', () => {
+    const keys = [...walked].sort();
+    console.info(`[walk gate] stairs climbed and descended (${keys.filter((k) => !k.includes(':portal:')).length}): ${keys.filter((k) => !k.includes(':portal:')).join(', ')}`);
+    console.info(`[walk gate] doors crossed: ${keys.filter((k) => k.includes(':portal:')).length}`);
+    console.info(`[walk gate] expected failures: ${Object.keys(EXPECTED).length}\n${Object.entries(EXPECTED).map(([k, v]) => `  ${k}: ${v}`).join('\n')}`);
+    // Every expected failure names a stair or door of a corpus home that exists.
+    for (const k of Object.keys(EXPECTED)) expect(corpus.some((h) => k.startsWith(`${h.id}:`)), k).toBe(true);
+    expect(keys.length).toBeGreaterThan(40);
+  });
 });
 
 describe('triangle budget: what the engine hands to the renderer', () => {
