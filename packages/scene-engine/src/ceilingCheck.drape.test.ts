@@ -102,6 +102,14 @@ describe('fold the product cannot show is stripped on load (R10-F9)', () => {
     expect('fold' in resupportGuests(room, old, pinned).items[1]!).toBe(false);
   });
 
+  it('stripInvalidFold cases one by one: fold false kept, fold true kept on a foldable duvet, stripped on a pillow and on a non-fold product', () => {
+    const kept = (extra: Partial<PlacedItem>, id: string, productId: string) => resupportGuests(room, scene([bed, mk(id, productId, spot.x, SEAT - DOWN, spot.z, 'bed', extra)]), dims).items.find((i) => i.id === id)!;
+    expect(kept({ fold: false }, 'duvet', 'duvet').fold).toBe(false);
+    expect(kept({ fold: true }, 'duvet', 'duvet').fold).toBe(true);
+    expect('fold' in kept({ fold: true }, 'pillow', 'pillow')).toBe(false);
+    expect('fold' in kept({ fold: true }, 'flat', 'flat')).toBe(false);
+  });
+
   it('stripped fold: the guest is then seated flat (at the seat, no down)', () => {
     const out = resupportGuests(room, scene([bed, mk('flat', 'flat', 3, 0.1, 3.34, 'bed', { fold: true })]), dims);
     expect(yOf(out, 'flat')).toBeCloseTo(SEAT, 6);

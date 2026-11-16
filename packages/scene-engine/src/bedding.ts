@@ -17,6 +17,7 @@ import type { ProductDims } from './validation';
 /** `match`: the largest member that fits (duvet, bedspread). `fitDown`: keep the chosen member while it fits, never upsize (pillow, throw). */
 export type BeddingMode = 'match' | 'fitDown';
 
+// 66-E E6b: `carsaf` is deliberately not flag-gated here (nor in BEDDING_LAYERS); no carsaf product exists anywhere yet, so nothing observes it.
 const FIT_MODES: Readonly<Record<string, BeddingMode>> = {
   carsaf: 'match',
   'yorgan-nevresim': 'match',

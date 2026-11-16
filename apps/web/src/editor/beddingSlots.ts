@@ -26,6 +26,8 @@ export const slotReplacedNotice = (kind: 'sheet' | 'top'): string => (kind === '
 
 export interface SlotReplacement {
   items: PlacedItem[];
+  /** The ids of the guests that were pushed out (the caller cleans selection, hover and lighting like a delete). */
+  removedIds: ReadonlySet<string>;
   /** The notice key and the names of the replaced products (top wins over sheet when both were replaced). */
   notice: { key: string; names: string[] } | null;
 }
@@ -33,7 +35,7 @@ export interface SlotReplacement {
 /**
  * The scene's items after `after` replaced `before` with every exclusive-slot guest that a NEW or SWAPPED guest of the same bed pushes out
  * removed, and the layers over the host re-seated (a throw that lay over a removed duvet comes down). `after` itself when nothing is replaced.
- * New = an id that was not in `before`, or the same id with another `productId` (replace). A guest that was already there, unchanged, is the
+ * New = an id that was not in `before`, or the same id with another `productId` (replace) or another `parentItemId` (moved to a bed). A guest that was already there, unchanged, is the
  * one that goes; two new guests in one slot (a bundle) are not touched.
  */
 export function replaceExclusiveSlots(
@@ -47,7 +49,8 @@ export function replaceExclusiveSlots(
   const was = new Map(before.map((i) => [i.id, i]));
   const isNew = (i: PlacedItem) => {
     const old = was.get(i.id);
-    return !old || old.productId !== i.productId;
+    // Another product (replace) or another bed (a move onto a bed that already holds the slot) also counts as new on that bed.
+    return !old || old.productId !== i.productId || old.parentItemId !== i.parentItemId;
   };
   const removed = new Map<string, { kind: 'sheet' | 'top'; name: string }>();
   const hosts = new Set<string>();
@@ -70,5 +73,5 @@ export function replaceExclusiveSlots(
   const items = [...reseatBeddingLayers(kept, dims, polygon, hosts)];
   const entries = [...removed.values()];
   const kind = entries.some((e) => e.kind === 'top') ? 'top' : 'sheet';
-  return { items, notice: { key: slotReplacedNotice(kind), names: entries.filter((e) => e.kind === kind).map((e) => e.name) } };
+  return { items, removedIds: new Set(removed.keys()), notice: { key: slotReplacedNotice(kind), names: entries.filter((e) => e.kind === kind).map((e) => e.name) } };
 }

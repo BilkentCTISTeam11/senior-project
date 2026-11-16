@@ -25,6 +25,7 @@ export const LOW_MODEL_SEAT_FRACTION = 0.9;
  * Task 66-D: the four bedding categories and their layer on one bed (a lower layer rests under a higher one: bedspread or
  * duvet < throw < pillow). Keyed by category slug, so it lives with the soft-host rules.
  */
+// 66-E E6b: `carsaf` is deliberately not flag-gated here (nor in FIT_MODES); no carsaf product exists anywhere yet, so nothing observes it.
 export const BEDDING_LAYERS: Readonly<Record<string, number>> = {
   carsaf: 0,
   'yatak-ortusu': 0,

@@ -193,6 +193,18 @@ describe('bedding-fold-v1 (66-E E1)', () => {
     expect(await codeOf(setup(foldedPlain, false).service.save('u', 'd', { scene: plainScene, baseVersion: 1 }, FOLD))).toBe('OK');
   });
 
+  it('assertBeddingFold, flag off: unchanged stored fold passes, a stripped (removed) fold passes, a new or changed one is refused', async () => {
+    const assertFold = (service: unknown, stored: SceneDocument, scene: SceneDocument) =>
+      (service as { assertBeddingFold: (a: SceneDocument, b: SceneDocument) => void }).assertBeddingFold(stored, scene);
+    const { service } = setup(plainScene, false);
+    expect(() => assertFold(service, foldedPlain, foldedPlain)).not.toThrow(); // unchanged stored fold
+    expect(() => assertFold(service, foldedPlain, plainScene)).not.toThrow(); // stripped: removing is no change
+    expect(() => assertFold(service, plainScene, foldedPlain)).toThrow(); // new
+    expect(() => assertFold(service, foldedPlain, sceneOf(floorGuest('g', 'plain', { fold: false })))).toThrow(); // changed
+    const on = setup(plainScene, true).service;
+    expect(() => assertFold(on, plainScene, foldedPlain)).not.toThrow(); // flag on: anything goes
+  });
+
   it('flag off: an unchanged stored SURFACE fold stays saveable (no dims.fold: a warning under the saved binding, never a 422)', async () => {
     expect(await codeOf(setup(foldedSurfaceScene, false).service.save('u', 'd', { scene: foldedSurfaceScene, baseVersion: 1 }, FOLD))).toBe('OK');
   });

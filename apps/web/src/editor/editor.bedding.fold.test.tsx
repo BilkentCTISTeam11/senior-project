@@ -135,6 +135,27 @@ describe('66-E E6a: setBeddingFold and the guest-list toggle (flag on)', () => {
     expect(state().placementNotice).toBe('editor.bedding.folded');
   });
 
+  it('a duplicated bed whose folded guest comes along with a new id is not announced as folded automatically', () => {
+    load([bedItem(160, { productId: 'bed-low' })]);
+    expect(state().addOnTop('bed', family[1]!).ok).toBe(true);
+    useEditorStore.setState({ placementNotice: null });
+    expect(guests()[0]!.fold).toBe(true);
+    const copy = state().duplicateItem('bed'); // today a copy brings no guests; the guard (explicitFold around the commit) keeps a copied fold from ever being announced
+    expect(copy, JSON.stringify(copy)).toMatchObject({ ok: true });
+    expect(state().placementNotice).not.toBe('editor.bedding.folded');
+  });
+
+  it('undo and redo clear the folded notice', () => {
+    load([bedItem(160, { productId: 'bed-low' })]);
+    expect(state().addOnTop('bed', family[1]!).ok).toBe(true);
+    expect(state().placementNotice).toBe('editor.bedding.folded');
+    state().undo();
+    expect(state().placementNotice).toBeNull();
+    useEditorStore.setState({ placementNotice: 'editor.bedding.folded' });
+    state().redo();
+    expect(state().placementNotice).toBeNull();
+  });
+
   it('every draped-bedding reason of a validation issue renders its editor.surface text (tr)', () => {
     for (const reason of ['drape-offset', 'drape-rotation', 'fold-invalid', 'fold-required', 'fold-fit', 'drape-undersize', 'drape-host'])
       expect(issueText(i18n.t, { code: 'ANCHOR_SURFACE', severity: 'BLOCK', itemIds: ['a', 'b'], message: 'x', details: { reason } })).toBe(i18n.t(`editor.surface.${reason}`));

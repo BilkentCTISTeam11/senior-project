@@ -736,7 +736,8 @@ export interface EditorState {
   /** Every mutation goes through commit(): pushes undo history, marks dirty, re-validates. */
   commit: (
     mutate: (scene: SceneDocument) => SceneDocument,
-    options?: { transient?: boolean },
+    /** `noSlotReplace` (66-E E6b): the caller validated exactly this scene (AI apply), so no exclusive bedding slot is replaced behind its back. */
+    options?: { transient?: boolean; noSlotReplace?: boolean },
   ) => void;
   /**
    * `options.fallbackMembers` (CV2-04g S2b): the other members of the product's family (loaded by the caller). A recessed
@@ -3517,13 +3518,18 @@ export function computeBeddingFold(
   return { ok: true, value: { ...scene, items: [...reseatBeddingLayers(items, dims, room.floorPolygon, new Set([host.id]))] } };
 }
 
+/** Notices that describe the scene as it was before an undo/redo: the family-swap ones and the bedding replaced/folded ones. */
+function clearedByHistory(notice: string | null): boolean {
+  return !!notice && (notice.startsWith('editor.family.') || notice === 'editor.bedding.topReplaced' || notice === 'editor.bedding.sheetReplaced' || notice === 'editor.bedding.folded');
+}
+
 /** Whether `after` holds a folded guest that was not folded (or not there) in `before`. */
 function newlyFolded(before: SceneDocument, after: SceneDocument): boolean {
   const was = new Set(before.items.filter((i) => i.fold === true).map((i) => i.id));
   return after.items.some((i) => i.fold === true && !was.has(i.id));
 }
 
-/** Set by `setBeddingFold` around its commit: a state the user chose is not announced as "set automatically". */
+/** Set by `setBeddingFold` and `duplicateItem` around their commit: a state the user chose (or copied) is not announced as "set automatically". */
 let explicitFold = false;
 
 /** `computeReplacement`'s answer: the scene, and (66-D) the size-family members the swapped bedding guests now use, for the product cache. */
@@ -4366,7 +4372,8 @@ const state: EditorState = {
       return { ok: false, reason: 'editor.ai.blocked' };
     set({ aiPhase: 'idle', aiPreview: null, aiPreviewValidation: null, selectedId: null });
     // ONE commit: one `past` entry, so one undo() restores the previous scene exactly.
-    get().commit(() => merged);
+    // `noSlotReplace`: the validated scene is the committed scene (the user's existing duvet or sheet is never removed behind the validation).
+    get().commit(() => merged, { noSlotReplace: true });
     // New and moved items are the AI items that are not the very same object as before. AI-20b (architect review 6): an existing
     // item changed by an approved suggestion is not an applied item (suggestions are counted on their own).
     const previous = new Map(scene.items.map((item) => [item.id, item]));
@@ -5129,10 +5136,13 @@ const state: EditorState = {
     const mutatedRaw = mutate(scene);
     if (mutatedRaw === scene) return;
     // 66-E E6b: a new or swapped duvet, bedspread or sheet replaces the one in its slot in this same commit (one undo entry).
-    const slotReplacement: SlotReplacement | null = options?.transient
-      ? null
-      : replaceExclusiveSlots(scene.items, mutatedRaw.items, dimsOf(products), products, effectiveRoom(room, mutatedRaw).floorPolygon);
-    const mutated = slotReplacement ? { ...mutatedRaw, items: slotReplacement.items } : mutatedRaw;
+    // Flag off: nothing is built or evaluated (the gate is checked before the arguments exist).
+    const slotReplacement: SlotReplacement | null =
+      options?.transient || options?.noSlotReplace || !beddingDrapeDeclared()
+        ? null
+        : replaceExclusiveSlots(scene.items, mutatedRaw.items, dimsOf(products), products, effectiveRoom(room, mutatedRaw).floorPolygon);
+    // The replaced guests leave like a delete: lighting entries and fixture link go with them (selection and hover are cleared below).
+    const mutated = slotReplacement ? { ...withoutItems(mutatedRaw, slotReplacement.removedIds), items: slotReplacement.items } : mutatedRaw;
     // CV3-03 §8.5 (m9): until 05a run content changes only by deletion; any other mutation of it is refused.
     if (changesRunContent(scene, mutated)) {
       set({ placementNotice: RUN_LOCKED, placementNoticeSeq: get().placementNoticeSeq + 1 });
@@ -5164,6 +5174,13 @@ const state: EditorState = {
             skipWalkway: dragging || transient,
           }),
     });
+    if (slotReplacement) {
+      // Like removeItem: neither the selection nor the hover nor the guest mark may point at a replaced (deleted) guest.
+      const { selectedId, hoveredItemId, guestMarkId } = get();
+      if (selectedId && slotReplacement.removedIds.has(selectedId)) set(selectionPatch(null, next));
+      if (hoveredItemId && slotReplacement.removedIds.has(hoveredItemId)) set({ hoveredItemId: null });
+      if (guestMarkId && slotReplacement.removedIds.has(guestMarkId)) set({ guestMarkId: null });
+    }
     if (slotReplacement?.notice)
       set({
         placementNotice: slotReplacement.notice.key,
@@ -5171,7 +5188,8 @@ const state: EditorState = {
         placementNoticeSeq: get().placementNoticeSeq + 1,
       });
     // 66-E E6a: a draped-bedding guest that came out folded without the user asking (add on top, drop, replace, bed replace) is announced.
-    if (!transient && !explicitFold && newlyFolded(scene, next)) set({ placementNotice: 'editor.bedding.folded', placementNoticeSeq: get().placementNoticeSeq + 1 });
+    // A replacement notice is not overwritten by "folded".
+    if (!transient && !explicitFold && !slotReplacement?.notice && newlyFolded(scene, next)) set({ placementNotice: 'editor.bedding.folded', placementNoticeSeq: get().placementNoticeSeq + 1 });
   },
 
   addItem: (product, position, options) => {
@@ -5656,7 +5674,13 @@ const state: EditorState = {
       layerOut,
     });
     if (!copy) return layerOut.refused ? refuse('LAYERS_FULL', CURTAIN_LAYERS_FULL) : refuse('NO_SPACE', 'editor.duplicateNoSpace');
-    get().commit((s) => (layerOut.railId ? slotCurtain(withDuplicate(s, item.id, copy), copyId, layerOut.railId, layerOut.layer ?? 0) : withDuplicate(s, item.id, copy)));
+    // A copy of a folded guest carries `fold: true` with a new id: that is the user's own state, not an automatic fold to announce.
+    explicitFold = true;
+    try {
+      get().commit((s) => (layerOut.railId ? slotCurtain(withDuplicate(s, item.id, copy), copyId, layerOut.railId, layerOut.layer ?? 0) : withDuplicate(s, item.id, copy)));
+    } finally {
+      explicitFold = false;
+    }
     set({ ...selectionPatch({ item: copyId }), capturedNotice: null, hoveredItemId: null });
     return { ok: true, value: copyId };
   },
@@ -6817,7 +6841,7 @@ const state: EditorState = {
     set({
       scene: prev,
       capturedNotice: null,
-      ...(get().placementNotice?.startsWith('editor.family.') ? { placementNotice: null } : {}),
+      ...(clearedByHistory(get().placementNotice) ? { placementNotice: null } : {}),
       ...keptSelection(get(), room, prev),
       surfacePick: null,
       past: past.slice(0, -1),
@@ -6834,6 +6858,7 @@ const state: EditorState = {
     set({
       scene: next,
       capturedNotice: null,
+      ...(clearedByHistory(get().placementNotice) ? { placementNotice: null } : {}),
       ...keptSelection(get(), room, next),
       surfacePick: null,
       future: future.slice(1),

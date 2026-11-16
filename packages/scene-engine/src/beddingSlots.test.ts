@@ -20,11 +20,8 @@ const seed = frozen.carsafSeed;
 const params = frozen.params24i;
 
 describe('E6b: slot kinds (parity with the frozen carsaf data)', () => {
-  it('matches the frozen slotKinds, except the blanket which 66-E section 9 turns into a throw', () => {
-    const { battaniye, ...rest } = seed.slotKinds as Record<string, string>;
-    for (const [leaf, kind] of Object.entries(rest)) expect(BEDDING_SLOTS[leaf], leaf).toBe(kind);
-    expect(battaniye).toBe('top'); // the frozen file predates the catalogue correction
-    expect(BEDDING_SLOTS.battaniye).toBe('throw');
+  it('matches the frozen slotKinds exactly', () => {
+    expect(BEDDING_SLOTS).toEqual(seed.slotKinds);
   });
   it('lists pillows, the sheet, the two top covers and the throw; kirlent is a pillow', () => {
     expect(BEDDING_SLOTS).toEqual({

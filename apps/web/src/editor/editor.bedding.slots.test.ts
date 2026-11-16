@@ -1,12 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import * as slots from './beddingSlots';
+import * as merge from './ai/mergeProposal';
 import type { EditorProduct } from './editor.api';
 import { useEditorStore } from './editor.store';
 import { guestsOf } from './guests';
-import { BEDDING_LEAVES, bedItem, bedOf, duvetOf, greyOf, pillow1, spreadOf, throwBig, allBeddingProducts, guestRoom, guestScene, state } from './bedding.fixtures';
+import { BEDDING_LEAVES, bedItem, placed, bedOf, duvetOf, greyOf, pillow1, spreadOf, throwBig, allBeddingProducts, guestRoom, guestScene, state } from './bedding.fixtures';
 import { slotLabelKey } from './beddingSlots';
+import type { SceneDocument } from '@keyif/scene-schema';
 import en from '../i18n/locales/en.json';
 import tr from '../i18n/locales/tr.json';
 
+vi.mock('./beddingSlots', async (orig: () => Promise<typeof slots>) => {
+  const actual = await orig();
+  return { ...actual, replaceExclusiveSlots: vi.fn(actual.replaceExclusiveSlots) };
+});
 // 66-E E6b (web): the exclusive top and sheet slots, replaced in one commit; pillows and throws stay additive; flag off is today's behaviour.
 const sheetOf = (id: string): EditorProduct => ({
   ...duvetOf(160), id, slug: id, name: `Çarşaf ${id}`, categorySlug: 'carsaf', familyId: undefined, familyAxis: undefined, familyMemberCount: undefined,
@@ -123,3 +130,129 @@ describe('66-E E6b: flag off is today', () => {
   });
 });
 
+
+describe('66-E E6b review fixes 2 (flag on)', () => {
+  beforeEach(() => { vi.stubEnv('VITE_DECLARE_BEDDING_DRAPE', '1'); loadAll(); });
+  afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); });
+  const withSecondBed = () => {
+    const s = state().scene!;
+    useEditorStore.setState({ scene: { ...s, items: [...s.items, placed('bed2', 'bed-160', { position: { x: 6, y: 0, z: 3 } })] } });
+  };
+  const on = (bedId: string) => guestsOf(state().scene!, bedId).map((g) => g.productId).sort();
+
+  it('redo after a top-slot replacement lands on the replaced state and clears the notice', () => {
+    add(duvetOf(160));
+    add(spreadOf(160));
+    expect(state().placementNotice).toBe('editor.bedding.topReplaced');
+    state().undo();
+    expect(state().placementNotice).toBeNull();
+    expect(ids()).toEqual(['duvet-160']);
+    state().redo();
+    expect(ids()).toEqual(['spread-160']);
+    expect(state().placementNotice).toBeNull();
+    expect(state().past.length).toBeGreaterThan(0);
+  });
+
+  it('undo clears the sheet-replaced notice as well', () => {
+    add(sheetA);
+    add(sheetB);
+    expect(state().placementNotice).toBe('editor.bedding.sheetReplaced');
+    state().undo();
+    expect(state().placementNotice).toBeNull();
+  });
+
+  it('two sheets arriving in ONE commit (a bundle) are both kept; nothing is replaced', () => {
+    const before = state().scene!;
+    const guestsOnBed = (id: string, productId: string) => ({ ...placed(id, productId, { parentItemId: 'bed', anchor: 'SURFACE', position: { x: 3, y: 0.5, z: 3 } }) });
+    const past = state().past.length;
+    state().commit((sc) => ({ ...sc, items: [...sc.items, guestsOnBed('s1', 'sheet-a'), guestsOnBed('s2', 'sheet-b')] }));
+    expect(state().past.length).toBe(past + 1);
+    expect(state().scene!.items.filter((i) => i.id === 's1' || i.id === 's2')).toHaveLength(2);
+    expect(state().placementNotice).not.toBe('editor.bedding.sheetReplaced');
+    expect(state().scene).not.toBe(before);
+  });
+
+  it('a dressed-bed bundle (bed + duvet + pillow) produces no replacement', () => {
+    loadAll();
+    const bundleBed = bedOf(160, { id: 'set-bed', familyId: undefined, softHostGuests: [...BEDDING_LEAVES] });
+    state().addProducts([bundleBed]);
+    const member = (product: EditorProduct, offsetZ: number) => ({ offsetX: 0, offsetY: 0, offsetZ, rotationDelta: 0, product });
+    const bundle: EditorProduct = {
+      ...bedOf(160), id: 'set', slug: 'set', name: 'Set', isBundle: true, anchorType: 'FLOOR',
+      bundleMembers: [member(bundleBed, 0), member(duvetOf(160), 2.05 / 2 - 0.66), member(pillow1, -2.05 / 2 + 0.35)],
+    };
+    vi.mocked(slots.replaceExclusiveSlots).mockClear();
+    const result = state().addBundle(bundle);
+    expect(result.ok).toBe(true);
+    expect(state().placementNotice).not.toBe('editor.bedding.topReplaced');
+    if (result.ok) expect(guestsOf(state().scene!, result.value[0]!).map((g) => g.productId).sort()).toEqual(['duvet-160', 'pillow-1']);
+  });
+
+  it('moving a duvet onto another bed that holds a top cover replaces it there: one commit, one undo, with the notice', () => {
+    withSecondBed();
+    add(duvetOf(160));
+    expect(state().addOnTop('bed2', spreadOf(160)).ok).toBe(true);
+    state().clearPlacementNotice();
+    const duvet = guests().find((g) => g.productId === 'duvet-160')!;
+    const spread = guestsOf(state().scene!, 'bed2')[0]!;
+    const past = state().past.length;
+    state().commit((sc) => ({ ...sc, items: sc.items.map((i) => (i.id === duvet.id ? { ...i, parentItemId: 'bed2', position: spread.position } : i)) }));
+    expect(on('bed2')).toEqual(['duvet-160']);
+    expect(on('bed')).toEqual([]);
+    expect(state().past.length).toBe(past + 1);
+    expect(state().placementNotice).toBe('editor.bedding.topReplaced');
+    expect(state().placementNoticeParams).toEqual({ key: 'editor.bedding.topReplaced', values: { name: 'Örtü 160' } });
+    state().undo();
+    expect(on('bed2')).toEqual(['spread-160']);
+    expect(on('bed')).toEqual(['duvet-160']);
+  });
+
+  it('the replaced guest does not stay selected, hovered or marked, and its lighting entry goes (like a delete)', () => {
+    add(duvetOf(160));
+    const old = guests()[0]!;
+    useEditorStore.setState({ selectedId: old.id, hoveredItemId: old.id, guestMarkId: old.id });
+    state().commit((sc) => ({ ...sc, lighting: { ...sc.lighting, fixtures: [{ itemId: old.id, intensity: 1, on: true }] } }));
+    useEditorStore.setState({ selectedId: old.id, hoveredItemId: old.id, guestMarkId: old.id });
+    add(spreadOf(160));
+    expect(ids()).toEqual(['spread-160']);
+    expect(state().selectedId).not.toBe(old.id);
+    expect(state().hoveredItemId).toBeNull();
+    expect(state().guestMarkId).not.toBe(old.id);
+    expect(state().scene!.lighting.fixtures?.some((f) => f.itemId === old.id) ?? false).toBe(false);
+    const sel = state().selectedId;
+    expect(sel === null || state().scene!.items.some((i) => i.id === sel)).toBe(true);
+  });
+
+  it('the AI apply path never removes the existing duvet: the validated scene is the committed one', () => {
+    add(duvetOf(160));
+    const duvet = guests()[0]!;
+    const ai = { ...placed('ai-spread', 'spread-160', { parentItemId: 'bed', anchor: 'SURFACE', origin: 'AI', position: { x: 3, y: 0.5, z: 3.0 } }) };
+    const merged: SceneDocument = { ...state().scene!, items: [...state().scene!.items, ai] };
+    const mergeSpy = vi.spyOn(merge, 'mergeAiProposal').mockReturnValueOnce(merged);
+    const proposal = { designId: 'd', aiItemIds: ['ai-spread'], scene: merged, slots: [] } as never;
+    const result = state().applyAiProposal(proposal, { removedSlots: new Set(), skipBaseboard: false, skipLightPreset: false } as never);
+    expect(result, JSON.stringify(result)).toMatchObject({ ok: true });
+    expect(mergeSpy).toHaveBeenCalled();
+    if (result.ok) {
+      expect(state().scene!.items.some((i) => i.id === duvet.id)).toBe(true);
+      expect(state().scene!.items.some((i) => i.id === 'ai-spread')).toBe(true);
+    } else {
+      // Refused by validation: still nothing was committed or removed.
+      expect(state().scene!.items.some((i) => i.id === duvet.id)).toBe(true);
+    }
+  });
+});
+
+describe('66-E E6b review fixes 2: flag off does no bedding work', () => {
+  beforeEach(() => loadAll());
+  afterEach(() => vi.unstubAllEnvs());
+  it('commit never calls replaceExclusiveSlots (flag off), and does with the flag on', () => {
+    const spy = vi.mocked(slots.replaceExclusiveSlots);
+    spy.mockClear();
+    add(duvetOf(160));
+    expect(spy).not.toHaveBeenCalled();
+    vi.stubEnv('VITE_DECLARE_BEDDING_DRAPE', '1');
+    add(throwBig);
+    expect(spy).toHaveBeenCalled();
+  });
+});
