@@ -98,7 +98,7 @@
   background-color: var(--ai-surface);
   background-image:
     linear-gradient(to bottom, var(--color-ink-50) 0, transparent 7rem),
-    radial-gradient(48rem 17rem at 24% 3rem, color-mix(in srgb, var(--color-copper-100) 95%, transparent) 0%, transparent 72%),
+    radial-gradient(44rem 26rem at 8% 6rem, color-mix(in srgb, var(--color-copper-100) 95%, transparent) 0%, transparent 72%),
     radial-gradient(46rem 18rem at 80% 2rem, color-mix(in srgb, var(--color-emerald-100) 55%, var(--color-emerald-400)) 0%, transparent 72%),
     radial-gradient(60% 14rem at 52% 5rem, color-mix(in srgb, white 55%, transparent) 0%, transparent 70%),
     radial-gradient(70% 40% at 100% 100%, color-mix(in srgb, var(--color-emerald-100) 55%, transparent) 0%, transparent 70%);

@@ -646,13 +646,19 @@ function AssistantSession({
   const labelHidden = panel ? 'sr-only' : 'max-sm:sr-only';
   const focusRing =
     'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500';
+  // Phone full-page header: History and New chat shrink to 44 px icon buttons.
+  const compactPill = panel?.fullPage ? 'max-md:size-11 max-md:px-0' : '';
   const HeaderElement = panel ? 'div' : 'header';
   // Compact pill buttons of the Renoda AI panel toolbar: 44 px touch target, same radius language as the panel header.
   const panelPill =
     'inline-flex min-h-11 cursor-pointer list-none items-center justify-center gap-2 whitespace-nowrap rounded-full border px-4 text-sm font-semibold transition-colors';
   return (
     <div className={`flex h-full min-h-0 flex-col ${panel ? '' : 'bg-white'}`}>
-      <HeaderElement role={panel ? 'toolbar' : undefined} aria-label={panel ? t('assistant.title') : undefined} className={`flex shrink-0 items-center gap-3 px-4 ${panel ? 'ai-panel-toolbar h-16' : 'h-14 border-b border-ink-100'}`}>
+      <HeaderElement role={panel ? 'toolbar' : undefined} aria-label={panel ? t('assistant.title') : undefined} className={`flex shrink-0 items-center gap-3 px-4 ${panel ? `ai-panel-toolbar h-16 ${panel.fullPage ? 'max-md:h-14' : ''}` : 'h-14 border-b border-ink-100'}`}>
+        {panel?.fullPage && <>
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-ink-50 md:hidden"><Sparkles aria-hidden className="size-4" /></span>
+          <p aria-hidden className="text-[15px] font-semibold text-ink-950 md:hidden">{t('assistant.title')}</p>
+        </>}
         {!panel && <>
         <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-600">
           <Sparkles aria-hidden className="size-4" />
@@ -664,7 +670,7 @@ function AssistantSession({
           <p className="truncate text-xs text-ink-500 max-sm:hidden">{t('assistant.subtitle')}</p>
         </div>
         </>}
-        <div className={`flex items-center ${panel ? `gap-2 ${panel.fullPage ? 'mx-auto w-full max-w-[46rem]' : ''}` : 'ml-auto gap-1'}`}>
+        <div className={`flex items-center ${panel ? `gap-2 ${panel.fullPage ? 'max-md:ml-auto md:mx-auto md:w-full md:max-w-[46rem]' : ''}` : 'ml-auto gap-1'}`}>
           {authenticated && (
             <details
               ref={historyBox}
@@ -682,14 +688,14 @@ function AssistantSession({
               <summary
                 ref={historySummary}
                 className={panel
-                  ? `${panelPill} border-ink-200 bg-white text-ink-900 shadow-xs hover:border-ink-300 hover:bg-ink-50 group-open:border-ink-300 group-open:bg-ink-100 [&::-webkit-details-marker]:hidden ${focusRing}`
+                  ? `${panelPill} ${compactPill} border-ink-200 bg-white text-ink-900 shadow-xs hover:border-ink-300 hover:bg-ink-50 group-open:border-ink-300 group-open:bg-ink-100 [&::-webkit-details-marker]:hidden ${focusRing}`
                   : `inline-flex size-10 cursor-pointer list-none items-center justify-center gap-1.5 rounded-full text-sm font-medium text-ink-700 transition-colors hover:bg-ink-100 whitespace-nowrap sm:w-auto sm:px-3 [&::-webkit-details-marker]:hidden ${focusRing}`}
               >
                 <History aria-hidden className={panel ? 'size-4 text-ink-500' : 'size-4'} />
                 <span className={labelHidden}>{t('assistant.history')}</span>
-                {panel && <span aria-hidden>{t('editor.aiPanel.historyShort')}</span>}
+                {panel && <span aria-hidden className={panel.fullPage ? 'max-md:hidden' : undefined}>{t('editor.aiPanel.historyShort')}</span>}
               </summary>
-              <div className={`absolute z-20 w-[min(20rem,calc(100vw-2rem))] ${panel ? 'left-0 top-full mt-2' : 'right-0 top-12'} rounded-xl border border-ink-200 bg-white p-2 shadow-lg`}>
+              <div className={`absolute z-20 w-[min(20rem,calc(100vw-2rem))] ${panel ? `top-full mt-2 ${panel.fullPage ? 'max-md:right-0 md:left-0' : 'left-0'}` : 'right-0 top-12'} rounded-xl border border-ink-200 bg-white p-2 shadow-lg`}>
                 <ul className="max-h-72 space-y-0.5 overflow-auto">
                   {conversations.map((row) => {
                     const updated = new Date(row.updatedAt);
@@ -749,13 +755,13 @@ function AssistantSession({
           )}
           <button
             className={panel
-              ? `${panelPill} border-emerald-100 bg-emerald-100 text-emerald-600 hover:border-emerald-400 ${focusRing}`
+              ? `${panelPill} ${compactPill} border-emerald-100 bg-emerald-100 text-emerald-600 hover:border-emerald-400 ${focusRing}`
               : `inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-full border border-ink-200 text-sm font-medium text-ink-900 transition-colors hover:bg-ink-100 px-3 max-sm:w-10 max-sm:justify-center max-sm:px-0 ${focusRing}`}
             onClick={reset}
           >
             <Plus aria-hidden className="size-4" />
             <span className={labelHidden}>{t('assistant.new')}</span>
-            {panel && <span aria-hidden>{t('editor.aiPanel.newChatShort')}</span>}
+            {panel && <span aria-hidden className={panel.fullPage ? 'max-md:hidden' : undefined}>{t('editor.aiPanel.newChatShort')}</span>}
           </button>
         </div>
       </HeaderElement>
