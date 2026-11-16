@@ -12,6 +12,7 @@ import { fetchHome, homeKey, useHomes, type HomeSummary } from '../../capture/ho
 import { groupRoomsByHome } from '../../capture/savedHomes';
 import { SavedRoomOpenings } from '../../capture/SavedRoomOpenings';
 import { GuestGate } from '../../auth/GuestGate';
+import { BuildingsEntry } from '../../buildings/BuildingsEntry';
 import { HomePlanThumbnail } from '../../rooms/HomeFloorPlan';
 import { openRoom as openRoomDesign } from '../../rooms/openRoom';
 import { MAX_FONT_SCALE } from '../../ui/fontScale';
@@ -128,6 +129,8 @@ export default function RoomsScreen() {
   return <Screen padded={false}><ScrollView contentContainerStyle={{ padding: spacing.gutter, gap: spacing[5], paddingBottom: spacing[12] }} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); void refreshRooms().finally(() => setRefreshing(false)); }} />}>
     <Text accessibilityRole="header" style={{ color: colors.ink[950], fontSize: typography.sizes[24], fontWeight: typography.weights.bold }}>{t('nav.rooms')}</Text>
     {quota && <Text testID="rooms-quota" style={{ color: colors.ink[700] }}>{quotaLine(quota.used, quota.limit, me.data?.entitlements.plan.name ?? '', t)}</Text>}
+    {/* P3-8a R3-8 (Q2): "Binalarım", only for a user who has a building; it asks nothing when the server lacks `building-massing@1`. */}
+    <BuildingsEntry enabled={authenticated} />
     {error ? <EmptyState title={t('common.error')} body={t('rooms.loadError')} action={<Button onPress={() => { void refreshRooms(); }}>{t('common.retry')}</Button>} /> : rooms.isPending || designs.isPending || (homesPending && !homesWaitOver) ? <Spinner /> : <>
       <Pressable accessibilityRole="button" accessibilityLabel={t('rooms.newRoom')} onPress={() => router.push(quota ? newRoomDestination(quota.used, quota.limit) : '/rooms/new')} style={{ minHeight: 72, padding: spacing[4], borderRadius: radii.card, borderWidth: 1, borderStyle: 'dashed', borderColor: colors.emerald[500], backgroundColor: colors.emerald[100], flexDirection: 'row', alignItems: 'center', gap: spacing[3] }}><Plus size={24} color={colors.emerald[600]} /><Text style={titleStyle}>{t('rooms.newRoom')}</Text></Pressable>
       <Text style={titleStyle}>{t('rooms.yourRooms')}</Text>

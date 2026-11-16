@@ -3,6 +3,7 @@ import { createBrowserRouter } from 'react-router';
 import { CommerceOnly, RequireAuth, RequireRole } from './auth/RequireAuth';
 import { BuildingPage } from './pages/BuildingPage';
 import { BuildingsPage } from './pages/BuildingsPage';
+import { HomeDesignPage } from './pages/HomeDesignPage';
 import { HomeDetailPage } from './pages/HomeDetailPage';
 import { SharePage } from './pages/SharePage';
 import { PrivacyPage } from './pages/legal/PrivacyPage';
@@ -99,6 +100,7 @@ import { VendorInvitePage } from './pages/auth/VendorInvitePage';
 import { AdminInvitePage } from './pages/auth/AdminInvitePage';
 import { VendorStockPage } from './pages/vendor/VendorStockPage';
 import { VendorRoute } from './vendor/components/VendorRoute';
+import { buildingPerfRoutes } from './buildings/buildingPerfRoutes';
 
 /**
  * One web deployable, three experiences separated by route and role (CON-17):
@@ -138,6 +140,17 @@ export const router = createBrowserRouter([
       return { Component: EmbedHomeView };
     },
   },
+  // P3-8a R3-8: the read-only 3D building view in the phone's WebView (outside the app it redirects to /buildings/:id).
+  {
+    path: '/embed/building/:id',
+    lazy: async () => {
+      const { EmbedBuildingView } = await import('./embed/EmbedBuildingView');
+      return { Component: EmbedBuildingView };
+    },
+  },
+  // P3-8a R3-9: the building perf page (/dev/building-perf), development only. Keep the guard literal: Vite folds `import.meta.env.DEV`
+  // to `false` in a production build, which drops the factory and the page's chunk (asserted by buildings/buildingPerfRoute.test.tsx).
+  ...(import.meta.env.DEV ? buildingPerfRoutes() : []),
   {
     path: '/',
     element: (
@@ -181,6 +194,14 @@ export const router = createBrowserRouter([
         element: (
           <RequireAuth feature="rooms">
             <HomeDetailPage />
+          </RequireAuth>
+        ),
+      },
+      {
+        path: 'homes/:id/designs/:setId',
+        element: (
+          <RequireAuth feature="rooms">
+            <HomeDesignPage />
           </RequireAuth>
         ),
       },

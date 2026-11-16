@@ -29,6 +29,7 @@ import {
   UpdateBuildingDto,
   UpdateBuildingLevelDto,
   UpdateBuildingUnitDto,
+  UpdateUnitPlacementsDto,
 } from './dto/building.dto';
 import {
   BuildingDetailResponse,
@@ -37,6 +38,8 @@ import {
   BuildingSummaryResponse,
   BuildingUnitResponse,
   FootprintsResponse,
+  MassingResponse,
+  UnitPlacementsResponse,
 } from './dto/building.response';
 
 /** P3-8a building model (docs/tasks/mobile/P3-8a-building-model.md §5). The owner only; foreign or unknown ids answer 404. */
@@ -69,8 +72,9 @@ export class BuildingsController {
   @ApiOperation({
     summary: 'Building, levels, units and the unit schedule',
     description:
-      'Units carry home id, name, kind, numbers, placement, level mapping and `removed`. The schedule is computed server-side from rooms’ floor polygons and interior structures through slim queries ' +
-      '(never room documents); `schedule.areaBasis` says how the areas are counted.',
+      'Units carry home id, name, kind, numbers, placement, level mapping, `removed`, `warnings` (ELEVATION_MISMATCH, CLEAR_HEIGHT, UNMAPPED_LEVEL, OVERLAP: never blocking) and the estimated `roomSummary` ("3+1"). ' +
+      'The schedule is computed server-side through the home’s own area table (`homeAreaTable`) on slim per-home reads (columns and the `structures` slice of a document, cached per home version; ' +
+      'never a room document in the response): `schedule.areaBasis` is HOME_AREA_TABLE, a unit’s net area equals its home’s table total.',
   })
   @ApiOkResponse({ type: BuildingDetailResponse })
   @ApiNotFoundResponse({ type: ErrorResponse })
@@ -113,6 +117,49 @@ export class BuildingsController {
       return undefined;
     }
     return result.body;
+  }
+
+  @Get(':id/massing')
+  @ApiOperation({
+    summary: 'The massing of the building: every level and every placed unit’s outline with heights and warnings, with an ETag',
+    description:
+      'For the 3D view (R3-6): per placed unit of a live home and per building level the closed outline in the unit’s HOME frame (inner face, at most 32 vertices per ring; apply `placement`), ' +
+      'BUILDING-frame `floorY` (by + the home-frame floor) and `topY` (floorY + the largest ceiling height), and the unit’s `warnings`. Read from plain columns; no document, no room names, no deed area, no bağımsız bölüm number. ' +
+      'The ETag covers every building level, each placed unit’s home and unit row versions and its mapping; `If-None-Match` answers 304.',
+  })
+  @ApiOkResponse({ type: MassingResponse })
+  @ApiResponse({ status: 304, description: 'Not modified (If-None-Match matches the ETag)' })
+  @ApiNotFoundResponse({ type: ErrorResponse })
+  async massing(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Headers('if-none-match') ifNoneMatch: string | undefined,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const result = await this.buildings.massing(user.id, id, ifNoneMatch);
+    res.setHeader('ETag', result.etag);
+    res.setHeader('Cache-Control', 'private, no-cache');
+    if (result.status === 304) {
+      res.status(304);
+      return undefined;
+    }
+    return result.body;
+  }
+
+  @Patch(':id/placements')
+  @ApiOperation({
+    summary: 'Place several units at once: one atomic write of their placements (and `by`) under the building lock',
+    description:
+      'Body `{ units: [{ homeId, baseUpdatedAt, placement: {bx,bz,bRotationY} | null, by? }] }`, 1 to 50 units, each at most once; `placement` is required (the whole triple, or null for "not placed"). ' +
+      'Each `baseUpdatedAt` is that unit’s `updatedAt`: one stale item rejects the whole batch (409 UNIT_CHANGED, `details.homeId` / `details.homeIds`) and nothing is written. ' +
+      '404 (`details.homeIds`) for a home that is no unit of this building. Homes are never locked or touched.',
+  })
+  @ApiOkResponse({ type: UnitPlacementsResponse })
+  @ApiBadRequestResponse({ type: ErrorResponse })
+  @ApiNotFoundResponse({ type: ErrorResponse })
+  @ApiConflictResponse({ type: ErrorResponse, description: 'UNIT_CHANGED' })
+  updatePlacements(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateUnitPlacementsDto) {
+    return this.buildings.updatePlacements(user.id, id, dto);
   }
 
   @Patch(':id')

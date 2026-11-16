@@ -15,6 +15,23 @@ function multiArea(mp: ReturnType<typeof pc.union>): number {
 }
 
 /**
+ * The area (m²) of the standing structures' footprints that lies inside `region` (polygon-clipping rings): interior walls
+ * (thickness included) and columns, hanging walls left out, overlapping footprints counted once. 0 when there is nothing
+ * to remove or the clipping fails.
+ */
+export function structureFootprintArea(region: ReturnType<typeof pc.union>, structures: readonly RoomStructure[] | undefined): number {
+  const standing = (structures ?? []).filter((s) => !(s.kind === 'WALL' && s.drop !== undefined));
+  if (standing.length === 0) return 0;
+  try {
+    const footprints = standing.map((s) => [toRing(structureCorners(s))] as [Ring]);
+    const blocked = pc.union(footprints[0]!, ...footprints.slice(1));
+    return multiArea(pc.intersection(region, blocked));
+  } catch {
+    return 0;
+  }
+}
+
+/**
  * P3-8c "taramadan net alan" of one room, m² (pure; the room's own frame, a rigid motion does not change it): the floor
  * polygon minus the footprints of the interior walls (their thickness included) and columns standing inside it.
  * Hanging walls (`drop` set) do not stand on the floor and are left out. Only the part of a footprint inside the polygon
@@ -22,14 +39,6 @@ function multiArea(mp: ReturnType<typeof pc.union>): number {
  * nothing to remove or the clipping fails.
  */
 export function roomNetArea(floorPolygon: readonly Vec2[], structures: readonly RoomStructure[] | undefined, area: number): number {
-  const standing = (structures ?? []).filter((s) => !(s.kind === 'WALL' && s.drop !== undefined));
-  if (standing.length === 0) return area;
-  try {
-    const footprints = standing.map((s) => [toRing(structureCorners(s))] as [Ring]);
-    const blocked = pc.union(footprints[0]!, ...footprints.slice(1));
-    const inside = pc.intersection([[toRing(floorPolygon)]], blocked);
-    return Math.max(0, area - multiArea(inside));
-  } catch {
-    return area;
-  }
+  const removed = structureFootprintArea([[toRing(floorPolygon)]], structures);
+  return removed === 0 ? area : Math.max(0, area - removed);
 }

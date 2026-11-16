@@ -5,14 +5,18 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, BackHandler, Pressable, ScrollView, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { renameHome, renameHomeLevel, useHome } from '../../capture/homeCapture.api';
-import { isHomeCaptureAvailable } from '../../capture/homeCapture';
+import { hasHomeCaptureStore, isHomeCaptureAvailable } from '../../capture/homeCapture';
+import { blockScanPending, useHomeCaptureStore } from '../../capture/homeCaptureStore';
 import { doorLinkCount, dollhouseRoomCount, HOME_ROOMS_LIMIT, hasDollhouseRooms, levelsWithSpaces, polygonArea } from '../../capture/savedHomes';
 import { HomeAreaTableCard } from '../../capture/HomeAreaTableCard';
 import { HomeOverlapCard } from '../../capture/HomeOverlapCard';
 import { HomeStairsCard } from '../../capture/HomeStairsCard';
+import { HomeDesignsCard } from '../../homeDesigns/HomeDesignsCard';
 import { useHomeRoomActions, useHomeWriteGuard } from '../../capture/useHomeRoomActions';
 import { HomeFloorPlan } from '../../rooms/HomeFloorPlan';
+import { HomeBlockCard, HomeBlockLinkCard, HomeBlockPanel } from '../../rooms/HomeBlockPanel';
 import { HomePlacementPanel } from '../../rooms/HomePlacementPanel';
+import { useBlockPlacement } from '../../rooms/useBlockPlacement';
 import { useHomePlacement } from '../../rooms/useHomePlacement';
 import { usePlanScrollLock } from '../../rooms/planScrollLock';
 import { NameDialog } from '../../rooms/RoomDialogs';
@@ -45,13 +49,22 @@ export default function HomeScreen() {
   }, [data]);
   const roomActions = useHomeRoomActions(data);
   const placement = useHomePlacement(data, viewAngle);
+  // P3-5b: a pending scan (a block of the rooms one scan session added) is placed as one piece; its mode and the single-room mode never run together.
+  const blockMode = useBlockPlacement(data, viewAngle);
+  // R2.4: while THIS phone's scan of a block is still running (or its final layout is not delivered, or rooms of it are still held, or its folder was
+  // not read yet after a cold start) the block is not final: later rooms of the session would join the same block after it was placed. Scans of another
+  // device, and sessions whose files are gone, are not on this phone: their blocks stay placeable. See `blockScanPending`.
+  const scanSessions = useHomeCaptureStore((state) => state.sessions);
+  const localSessions = useHomeCaptureStore((state) => state.localSessions);
+  const scanRunning = (key: string) => blockScanPending(key, data?.id, { sessions: scanSessions, localSessions }, hasHomeCaptureStore());
+  const mode = blockMode.active ? blockMode : placement;
   // The level tab the plan shows, so the layout mode opens on it.
   const [planLevel, setPlanLevel] = useState<string | null>(null);
   // P3-3d: leaving the screen (AppBar back, swipe back) with unplaced changes asks first.
   const navigation = useNavigation();
   const leaving = useRef(false);
-  const { dirty, discard, active } = placement;
-  const cancelLayout = placement.panel?.onCancel;
+  const { dirty, discard, active } = mode;
+  const cancelLayout = mode.panel?.onCancel;
   useEffect(() => {
     if (!dirty) return;
     return navigation.addListener('beforeRemove', (event) => {
@@ -104,7 +117,7 @@ export default function HomeScreen() {
         : <Text testID="home-no-3d" style={{ color: colors.ink[500] }}>{t('homes.no3d')}</Text>}
       {/* P3-5a: a new scan session that adds rooms to this home (the new rooms are placed by hand, P3-5 §3). */}
       {/* `data.spaces` are the live rooms only (GET /homes/:id filters deleted ones); a full home cannot take more. */}
-      {!placement.active && isHomeCaptureAvailable() && (data.spaces.length >= HOME_ROOMS_LIMIT
+      {!mode.active && isHomeCaptureAvailable() && (data.spaces.length >= HOME_ROOMS_LIMIT
         ? <Text testID="home-add-rooms-full" style={{ color: colors.ink[500] }}>{t('capture.home.resume.full', { count: HOME_ROOMS_LIMIT })}</Text>
         : <View style={{ gap: spacing[2] }}>
           {/* The level tab the plan shows is the default start level of the new scan. */}
@@ -113,18 +126,26 @@ export default function HomeScreen() {
           {data.spaces.length > 0 && <Text testID="home-add-rooms-remaining" style={{ color: colors.ink[500] }}>{t('capture.home.resume.remaining', { count: HOME_ROOMS_LIMIT - data.spaces.length })}</Text>}
         </View>)}
       <Card testID="home-plan-card">
-        {placement.view
+        {mode.view
           // P3-3d: the layout mode draws the draft laid over the home; one stable component, so the camera survives the switch.
-          ? <HomeFloorPlan home={placement.displayHome ?? data} viewAngle={viewAngle} onMultiTouch={planScroll.onMultiTouch} layout={placement.view}
-            levelId={placement.levelId ?? undefined} fitExtent={placement.fitExtent} onLevelChange={setPlanLevel} />
+          ? <HomeFloorPlan home={mode.displayHome ?? data} viewAngle={viewAngle} onMultiTouch={planScroll.onMultiTouch} layout={mode.view}
+            levelId={mode.levelId ?? undefined} fitExtent={mode.fitExtent} onLevelChange={setPlanLevel} />
           : <HomeFloorPlan home={data} viewAngle={viewAngle} onMultiTouch={planScroll.onMultiTouch} selectedSpaceId={roomActions.selectedSpaceId}
             onLevelChange={setPlanLevel} onRoomPress={(spaceId) => { roomActions.openBySpaceId(spaceId); }} />}
       </Card>
-      {placement.panel
-        ? <Card testID="home-placement-card"><HomePlacementPanel model={placement.panel} /></Card>
-        : placement.canEnter && <Button testID="home-placement-enter" variant="secondary" onPress={() => placement.enter(planLevel)}>{t('homes.placement.enter')}</Button>}
-      {!placement.active && <HomeStairsCard home={data} />}
-      {!placement.active && <HomeOverlapCard home={data} />}
+      {blockMode.panel
+        ? <Card testID="home-block-panel-card"><HomeBlockPanel model={blockMode.panel} /></Card>
+        : placement.panel
+          ? <Card testID="home-placement-card"><HomePlacementPanel model={placement.panel} /></Card>
+          : <>
+            {/* P3-5b: the scans that are not placed in the home yet: "N yeni oda yerleştirilmeyi bekliyor" / "Yerleştir". */}
+            {blockMode.pending.map((block) => <HomeBlockCard key={block.key} block={block} waiting={scanRunning(block.key)} onPlace={() => blockMode.enter(block.key, planLevel)} />)}
+            {blockMode.link && <HomeBlockLinkCard model={blockMode.link} />}
+            {placement.canEnter && <Button testID="home-placement-enter" variant="secondary" onPress={() => placement.enter(planLevel)}>{t('homes.placement.enter')}</Button>}
+          </>}
+      {!mode.active && <HomeStairsCard home={data} />}
+      {!mode.active && <HomeOverlapCard home={data} />}
+      {!mode.active && <HomeDesignsCard home={data} />}
       {levelsWithSpaces(data, i18n.language).map(({ level, spaces }) => <View key={level.id} testID={`home-level-${level.id}`} style={{ gap: spacing[3] }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing[2] }}>
           <Text accessibilityRole="header" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ flex: 1, color: colors.ink[950], fontSize: typography.sizes[20], fontWeight: typography.weights.semibold }}>{level.name}</Text>
@@ -151,7 +172,7 @@ export default function HomeScreen() {
           </Card>;
         })}
       </View>)}
-      {!placement.active && <HomeAreaTableCard home={data} />}
+      {!mode.active && <HomeAreaTableCard home={data} />}
     </ScrollView>
     {roomActions.element}
     {dialog?.kind === 'home' && <NameDialog title={t('homes.renameHome')} initial={data.name} onClose={() => setDialog(null)}

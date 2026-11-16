@@ -436,6 +436,31 @@ export const RoomWallSchema = z.object({
 });
 export type RoomWall = z.infer<typeof RoomWallSchema>;
 
+/**
+ * P3-4: the room function labels. The literals mirror the Prisma `RoomType` enum (`apps/api/prisma/schema.prisma`);
+ * `zones.test.ts` pins the list against a copy of it.
+ */
+export const RoomTypeSchema = z.enum([
+  'LIVING', 'DINING', 'KITCHEN', 'BEDROOM', 'KIDS', 'BATHROOM', 'WC', 'HALLWAY', 'STUDY', 'LAUNDRY',
+  'OUTDOOR', 'OFFICE', 'RETAIL', 'HOSPITALITY', 'GYM', 'CLINIC', 'SCHOOL', 'WAREHOUSE',
+]);
+export type RoomType = z.infer<typeof RoomTypeSchema>;
+
+/**
+ * P3-4: a named sub-area of one room (open kitchen into living). `polygon` is in the room frame, counter-clockwise and
+ * simple; with a `split` the server derives it from the floor and the zones before it (`resolveZones`), as for
+ * `raisedAreas`. Zones need not tile the floor: the remainder is the space itself. Only confirmed zones are stored.
+ */
+export const RoomZoneSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1).max(40),
+  roomType: RoomTypeSchema.nullable(),
+  polygon: z.array(Vec2Schema).min(3).max(32),
+  split: AreaSplitSchema.optional(),
+  source: z.enum(['SECTION', 'GEOMETRY', 'USER']),
+});
+export type RoomZone = z.infer<typeof RoomZoneSchema>;
+
 export const RoomDocumentSchema = z.object({
   schemaVersion: z.literal(SCHEMA_VERSION),
   source: RoomSourceSchema,
@@ -457,6 +482,8 @@ export const RoomDocumentSchema = z.object({
   ceilingFrame: CeilingFrameSchema.optional(),
   /** Columns and interior walls (task 40). Absent/empty means none, so older documents are unchanged. */
   structures: z.array(RoomStructureSchema).optional(),
+  /** P3-4 S1: labelled sub-areas of this one room (open plan). Absent/empty means none, as for `structures`. */
+  zones: z.array(RoomZoneSchema).max(8).optional(),
   /** Doors/windows in interior walls (task 50-E). Absent/empty means none, as for `structures`. */
   structureOpenings: z.array(StructureOpeningSchema).optional(),
   surfaceColors: SurfaceColorsSchema.optional(),
@@ -1244,4 +1271,5 @@ export * from './designZones';
 export * from './paramSpec';
 export * from './configTemplates';
 export * from './rateCard';
+export * from './homeExterior';
 export * from './detectionSummary';

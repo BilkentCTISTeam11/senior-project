@@ -43,7 +43,7 @@ const unit = (homeId: string, over: Record<string, unknown> = {}) => ({
   removed: false, createdAt: at, updatedAt: at, ...over,
 });
 const schedule = {
-  areaBasis: 'SCAN_NET_PER_ROOM', areaBasisNote: 'Basis note', areaLabel: 'taramadan net alan',
+  areaBasis: 'HOME_AREA_TABLE', areaBasisNote: 'Basis note', areaLabel: 'taramadan net alan',
   rows: [{ homeId: 'h1', blockName: null, unitNo: '1', bbNo: null, name: 'Ev h1', kind: 'FLAT', kindLabel: 'Daire', levelIds: ['l0'], levelNames: ['Zemin'], netArea: 82.5, openArea: 6, deedGrossArea: null, roomCount: 4, unplacedRooms: 0, removed: false, notes: ['2 oda yerleşmedi'] }],
   totals: { unitCount: 1, removedCount: 0, netArea: 82.5, openArea: 6, perLevel: [{ levelId: 'l0', name: 'Zemin', netArea: 82.5, openArea: 6 }], unmapped: { netArea: 3, openArea: 0 }, note: 'Ortak alanlar dahil değildir.' },
   toleranceNote: 'Tolerance note', notice: 'Notice',
@@ -132,6 +132,7 @@ it('adds a level, reorders with the whole-order PUT and shows the LEVEL_HAS_UNIT
   state.handler = (path, method) =>
     method === 'DELETE' && path.endsWith('/levels/l0') ? apiError(409, 'LEVEL_HAS_UNITS', { units: [{ homeId: 'h1', name: 'Ev h1' }] }) : baseHandler(path, method);
   await click(panel.querySelector('button[aria-label="Delete level Zemin"]'));
+  await click(panel.querySelector('button[aria-label="Yes, delete level Zemin"]')); // R3-5a review finding: deleting a level asks first
   const blockers = element.querySelector('[data-testid="level-blockers"]')!;
   expect(blockers.textContent).toBe('Ev h1');
   expect(blockers.querySelector('a')!.getAttribute('href')).toBe('/homes/h1');

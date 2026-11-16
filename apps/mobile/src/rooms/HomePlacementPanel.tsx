@@ -21,7 +21,7 @@ function Note({ children, color = colors.ink[700], testID }: { children: ReactNo
 }
 
 /** The card under "Kaymaları düzelt": what moved (a large move is marked), what stayed, the counts and what the proposal could not fix. */
-function AlignSummary({ summary, label }: { summary: AlignSummaryModel; label: (key: string, options?: Record<string, unknown>) => string }) {
+export function AlignSummary({ summary, label }: { summary: AlignSummaryModel; label: (key: string, options?: Record<string, unknown>) => string }) {
   return <View testID="placement-align-summary" style={{ gap: spacing[2], padding: spacing[3], borderRadius: radii.card, borderWidth: 1, borderColor: colors.ink[200], backgroundColor: colors.white }}>
     <Text accessibilityRole="header" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[950], fontWeight: typography.weights.semibold }}>{label('align.summaryTitle')}</Text>
     {summary.empty && <Note testID="placement-align-empty">{label('align.nothing')}</Note>}

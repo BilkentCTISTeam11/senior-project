@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ALIGN_BIG_MOVE_M, ALIGN_BIG_TURN_DEG, homePlan, placementPivot, placementToHome, rotatePlanPoint, sharedWalls, type PlacementAlignResidual, type PlacementAlignResidualReason, type PlacementPose } from '@keyif/scene-engine';
+import { ALIGN_BIG_MOVE_M, ALIGN_BIG_TURN_DEG, homePlan, placementPivot, placementToHome, rotatePlanPoint, sharedWalls, type PlacementAlignResidual, type PlacementAlignResidualReason, type PlacementPose, type PlanRoom } from '@keyif/scene-engine';
 import type { Vec2 } from '@keyif/scene-schema';
 import { fit } from './HomePlanSvg';
 import type { HomeDetail } from './homes.api';
@@ -13,6 +13,8 @@ import {
   ghostLevelId,
   hitRoom,
   moveMatrix,
+  movePoint,
+  moveRoomPose,
   movedDistance,
   normaliseRotation,
   placementFitExtent,
@@ -257,5 +259,24 @@ describe('"Kaymalari duzelt" helpers', () => {
       { reason: 'LIMIT', spaceIds: ['b', 'c'], cm: null },
       { reason: 'UNSOLVABLE', spaceIds: ['b', 'c'], cm: null },
     ]);
+  });
+});
+
+describe('moveRoomPose (P3-4 S6: a dragged room carries its zones)', () => {
+  it('moves the polygon, the label point and every zone polygon and label point with movePoint, and nothing else', () => {
+    const room = {
+      spaceId: 's', roomId: 'r', name: 'Salon', kind: 'ROOM', roomType: 'LIVING', polygon: rect(4, 3), labelPoint: [2, 1.5], area: 12, netArea: 12, invalid: false, placed: true, overlaps: false,
+      zones: [{ id: 'z', name: 'Mutfak', roomType: 'KITCHEN', polygon: [[0, 0], [2, 0], [2, 3], [0, 3]], area: 6, labelPoint: [1, 1.5] }],
+    } as unknown as PlanRoom;
+    const from: PlacementPose = { x: 0, z: 0, rotationY: 0 }, to: PlacementPose = { x: 1.5, z: -0.5, rotationY: deg(90) };
+    const moved = moveRoomPose(from, to, room);
+    expect(moved.polygon).toEqual(room.polygon.map((p) => movePoint(from, to, p)));
+    expect(moved.labelPoint).toEqual(movePoint(from, to, room.labelPoint!));
+    expect(moved.zones[0]!.polygon).toEqual(room.zones[0]!.polygon.map((p) => movePoint(from, to, p)));
+    expect(moved.zones[0]!.labelPoint).toEqual(movePoint(from, to, room.zones[0]!.labelPoint));
+    expect(moved.zones[0]).toMatchObject({ id: 'z', name: 'Mutfak', area: 6 });
+    expect(moved.name).toBe('Salon');
+    expect(room.zones[0]!.polygon).toEqual([[0, 0], [2, 0], [2, 3], [0, 3]]);
+    expect(moveRoomPose(from, to, { ...room, labelPoint: null, zones: [] }).labelPoint).toBeNull();
   });
 });

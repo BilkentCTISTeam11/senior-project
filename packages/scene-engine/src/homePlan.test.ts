@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { rotateY, spaceToHome, type RoomOpening, type RoomStructure, type StructureOpening, type Vec2 } from '@keyif/scene-schema';
+import { rotateY, spaceToHome, type RoomOpening, type RoomStructure, type RoomZone, type StructureOpening, type Vec2 } from '@keyif/scene-schema';
 import {
   defaultPlanLevel,
   homePlan,
@@ -8,6 +8,7 @@ import {
   type HomePlanInput,
   type HomePlanSpace,
 } from './homePlan';
+import { zoneAreas } from './zones';
 
 const rect = (w: number, d: number): Vec2[] => [[0, 0], [w, 0], [w, d], [0, d]];
 const opening = (o: Partial<RoomOpening> & { id: string }): RoomOpening =>
@@ -190,7 +191,7 @@ describe('homePlan', () => {
 
   it('returns empty lists and null bounds for an empty or unknown level', () => {
     for (const id of ['L0', 'nope']) {
-      expect(homePlan(home([]), id)).toEqual({ rooms: [], walls: [], columns: [], doors: [], links: [], stairs: [], bounds: null, stripBounds: null, extent: null });
+      expect(homePlan(home([]), id)).toEqual({ rooms: [], walls: [], columns: [], doors: [], links: [], stairs: [], voids: [], bounds: null, stripBounds: null, extent: null });
     }
     const other = homePlan(home([space('a')]), 'L9');
     expect(other.rooms).toEqual([]);
@@ -259,5 +260,59 @@ describe('defaultPlanLevel', () => {
     expect(defaultPlanLevel({ levels, spaces: [invalidOnly, space('u', { levelId: 'L2', placed: false })] })).toBe('L2');
     expect(defaultPlanLevel({ levels, spaces: [invalidOnly] })).toBeNull();
     expect(defaultPlanLevel({ levels: [], spaces: [] })).toBeNull();
+  });
+});
+
+describe('PlanRoom.zones (P3-4 S3)', () => {
+  const zone = (id: string, polygon: Vec2[], extra: Partial<RoomZone> = {}): RoomZone => ({ id, name: id, roomType: null, polygon, source: 'USER', ...extra });
+  const kitchen = zone('k', [[0, 0], [3, 0], [3, 2.5], [0, 2.5]], { name: 'Mutfak', roomType: 'KITCHEN' });
+
+  it('moves the zones with the space: the home-frame polygon is the room-frame polygon through spaceToHome', () => {
+    const s = space('a', { x: 5, z: 2, rotationY: Math.PI / 3, room: { floorPolygon: rect(5, 6), zones: [kitchen] } });
+    const room = homePlan(home([s]), 'L0').rooms[0]!;
+    expect(room.zones).toHaveLength(1);
+    const z = room.zones[0]!;
+    expect([z.id, z.name, z.roomType]).toEqual(['k', 'Mutfak', 'KITCHEN']);
+    kitchen.polygon.forEach((p, i) => {
+      const h = spaceToHome(s, 0, p);
+      near(z.polygon[i]!, [h.x, h.z]);
+    });
+    near([z.area], [7.5]);
+    // the label point lies inside the zone's home-frame polygon
+    expect(planHitTest({ rooms: [{ ...room, spaceId: 'z', polygon: z.polygon, area: z.area }] }, z.labelPoint)).toBe('z');
+  });
+  it('carries the zone net area from zoneAreas (a column inside the zone is taken off)', () => {
+    const col = { id: 'c', kind: 'COLUMN', shape: 'RECT', x: 1, z: 1, width: 0.4, depth: 0.4, rotationY: 0 } as RoomStructure;
+    const s = space('a', { room: { floorPolygon: rect(5, 6), structures: [col], zones: [kitchen] } });
+    const z = homePlan(home([s]), 'L0').rooms[0]!.zones[0]!;
+    const expected = zoneAreas({ floorPolygon: rect(5, 6), structures: [col], zones: [kitchen] }).zones[0]!.area;
+    expect(z.area).toBe(expected);
+    near([z.area], [7.5 - 0.16]);
+  });
+  it('keeps the zones of a room in the unplaced strip with the room', () => {
+    const s = space('u', { placed: false, room: { floorPolygon: rect(5, 6), zones: [kitchen] } });
+    const room = homePlan(home([s]), 'L0').rooms[0]!;
+    const z = room.zones[0]!;
+    // the strip moves the whole room frame by the same offset
+    const dx = room.polygon[0]![0], dz = room.polygon[0]![1];
+    kitchen.polygon.forEach((p, i) => near(z.polygon[i]!, [p[0] + dx, p[1] + dz]));
+  });
+  it('ignores an invalid zone set without throwing', () => {
+    const outside = zone('o', [[4, 0], [9, 0], [9, 3], [4, 3]]);
+    const tiny = zone('t', [[0, 0], [1, 0], [1, 1], [0, 1]]);
+    for (const zones of [[outside], [kitchen, { ...kitchen, id: 'k2' }], [tiny]]) {
+      const plan = homePlan(home([space('a', { room: { floorPolygon: rect(5, 6), zones } })]), 'L0');
+      expect(plan.rooms[0]!.zones).toEqual([]);
+      expect(plan.rooms[0]!.polygon).toHaveLength(4);
+    }
+  });
+  it('leaves a room without zones unchanged and an invalid room without zones', () => {
+    const plain = homePlan(home([space('a'), space('b', { room: { invalid: true, floorPolygon: [], zones: [kitchen] } })]), 'L0');
+    expect(plain.rooms[0]!.zones).toEqual([]);
+    expect(plain.rooms[1]!.zones).toEqual([]);
+    const withZones = homePlan(home([space('a', { room: { zones: [zone('z', [[0, 0], [2, 0], [2, 3], [0, 3]])] } })]), 'L0').rooms[0]!;
+    const { zones: _ignored, ...rest } = withZones;
+    const { zones: _plain, ...plainRest } = plain.rooms[0]!;
+    expect(rest).toEqual(plainRest);
   });
 });
