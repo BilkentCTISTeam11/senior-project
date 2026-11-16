@@ -17,6 +17,9 @@ tutulur; bir iş başladığında ya da engeli kalktığında satırı güncelle
 | LV-7 çok odalı kotlar | LV-7 | Taramalar + RoomPlan ev modeli (P3-2) | |
 | Salon tavanı varsayılanları | LV-8d-frame-profile §4 | Mezura ölçüleri | Şimdiki 40 / 30 / 20 cm tahmin |
 
+| Tarama sırasında kot / basamak / tavan çerçevesi için canlı kutulama (M9'un nesne kutuları gibi) | LV-00-plan §5 (canlı ipucu yalnızca A/B kanalıyla) | Ulaş isteği 2026-11-16; LV-2 telefonda çalışınca (LV-2c) | İlk teslim tarama sonrası inceleme ekranıydı; Ulaş tarama sırasında görmek istiyor |
+| Taramadan tavan çerçevesi (koltuk ve yemek takımı üstü) ve giriş asma tavanı editörde | LV-5a, LV-5b | LV-1 taramaları; L1'de tavan 269 / 259 / 238 cm seviyeleri ölçüldü | Ulaş 2026-11-16: algılanmış olsa bile editörde görünmüyor (henüz yapılmadı) |
+
 ## B. Başka pencereyi ya da kararı bekleyenler
 
 | İş | Spec | Bekleneni | Not |
