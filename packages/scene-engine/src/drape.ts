@@ -1,0 +1,101 @@
+/**
+ * CV2-24 / 66-E E0: the draped-bedding data contract (spec `CV2-24-bedding-guests.md` rev 15 §4.2b.4, §4.2b.7, §5a.1, §5a.3).
+ *
+ * A duvet or fitted sheet asset may carry per-asset drape metadata (side/foot overhang, `down`, the reference bed size). The engine
+ * only trusts it when the version's RULE row exists for the product's leaf and the metadata describes the bounds in use; anything
+ * else (unknown version, vendor model, other category, inconsistent numbers) is "no drape": the product stays flat. This module is
+ * pure data and checks; E0 wires nothing into placement or validation.
+ *
+ * `DRAPE_RULES_BY_VERSION` mirrors the `rules` table of `drape-v1.json` version 4 (catalogue branch,
+ * `tools/catalog-cv216/blender/drape-v1.json`, still unwritten); `__fixtures__/drape-rules-v4.json` stands in for it in the parity test.
+ */
+
+export interface DrapeMeta {
+  version: number;
+  /** Overhang each side (m), measured from the support-footprint edge. */
+  side: number;
+  /** Overhang at the foot (m). */
+  foot: number;
+  /** The mattress top (rest plane) below the model origin (m); measured per asset. */
+  down: number;
+  /** Reference bed (mattress) width and length the asset was cut for (m). */
+  refW: number;
+  refL: number;
+}
+
+export interface FoldMeta { width: number; depth: number; height: number }
+
+/** A leaf's version rule (§4.2b.7). */
+export interface DrapeRule {
+  /** Distance from the mattress head end to the start of the cover (m). */
+  headOffsetM: number;
+  /** Support footprint = reference size + margin (m). */
+  supportMarginW: number;
+  supportMarginL: number;
+  /** side = foot = 0 required (the fitted sheet has no skirt). */
+  zeroOverhang: boolean;
+  /** Allowed `height - down` range (m), the cover's thickness above its rest plane. */
+  heightAboveRest: { min: number; max: number };
+}
+
+/** Metadata tolerance (m) of the width and depth checks. */
+export const DRAPE_TOLERANCE = 0.005;
+/** Largest gap (m) between host and support footprint (plus head offset along depth) a draped guest may leave. */
+export const DRAPE_UNDERSIZE_MAX = 0.12;
+/** Minimum clearance (m) of the lowest draped point above the floor. */
+export const DRAPE_FLOOR_CLEARANCE = 0.02;
+/** `side = foot = 0` is compared with this float slack. */
+const ZERO_EPS = 1e-6;
+
+/** Leaves with an accepted rule, per `drape_version`. Version 3 is no longer accepted; an unlisted version fails closed. */
+export const DRAPE_RULES_BY_VERSION: Readonly<Record<number, Readonly<Record<string, DrapeRule>>>> = {
+  4: {
+    'yorgan-nevresim': { headOffsetM: 0.55, supportMarginW: 0.025, supportMarginL: 0.008, zeroOverhang: false, heightAboveRest: { min: 0.05, max: 0.2 } },
+    // |height - down - 0.007| <= 0.002
+    carsaf: { headOffsetM: 0, supportMarginW: 0.014, supportMarginL: 0.014, zeroOverhang: true, heightAboveRest: { min: 0.005, max: 0.009 } },
+  },
+};
+
+/**
+ * Leaves whose version-4 row is announced but not sent yet (`yatak-ortusu`: head offset 0.55 per D19, margins "set by the slab
+ * rebuild"). They are NOT in the accepted set, so a `yatak-ortusu` with drape metadata stays flat until the catalogue sends its row.
+ */
+export const DRAPE_PENDING_LEAVES_BY_VERSION: Readonly<Record<number, readonly string[]>> = { 4: ['yatak-ortusu'] };
+
+/** The accepted rule of a leaf for a drape version; null when the version is unknown or the leaf has no accepted row. */
+export function drapeRuleFor(version: number, categorySlug: string | undefined): DrapeRule | null {
+  if (categorySlug === undefined) return null;
+  const leaves = Object.prototype.hasOwnProperty.call(DRAPE_RULES_BY_VERSION, version) ? DRAPE_RULES_BY_VERSION[version] : undefined;
+  if (!leaves || !Object.prototype.hasOwnProperty.call(leaves, categorySlug)) return null;
+  return leaves[categorySlug] ?? null;
+}
+
+const finite = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n);
+
+/**
+ * Whether the metadata describes the bounds in use (version-4 checks, §4.2b.7):
+ * `|width - 2 side - (refW + marginW)|`, `|depth - foot - (refL + marginL - headOffset)|` within 0.005, and
+ * `height - down` inside the rule's range; a `zeroOverhang` rule also needs side = foot = 0. Non-finite input fails.
+ */
+export function drapeDescribesBounds(rule: DrapeRule, bounds: { width: number; depth: number; height: number }, drape: DrapeMeta): boolean {
+  const { width, depth, height } = bounds;
+  const { side, foot, down, refW, refL } = drape;
+  if (![width, depth, height, side, foot, down, refW, refL].every(finite)) return false;
+  if (width <= 0 || depth <= 0 || height <= 0 || side < 0 || foot < 0 || down <= 0 || down >= height) return false;
+  if (rule.zeroOverhang && (Math.abs(side) > ZERO_EPS || Math.abs(foot) > ZERO_EPS)) return false;
+  if (Math.abs(width - 2 * side - (refW + rule.supportMarginW)) > DRAPE_TOLERANCE) return false;
+  if (Math.abs(depth - foot - (refL + rule.supportMarginL - rule.headOffsetM)) > DRAPE_TOLERANCE) return false;
+  const above = height - down;
+  return above >= rule.heightAboveRest.min && above <= rule.heightAboveRest.max;
+}
+
+/** The drape of dims (host-independent); null for a flat product. */
+export function drapeOf(dims: { drape?: DrapeMeta | null } | null | undefined): DrapeMeta | null {
+  return dims?.drape ?? null;
+}
+
+/** The support footprint size (the cover's outline at its rest plane); the dims' own size when there is no drape. */
+export function supportDimsOf(dims: { width: number; depth: number; drape?: DrapeMeta | null }): { width: number; depth: number } {
+  const drape = drapeOf(dims);
+  return drape ? { width: dims.width - 2 * drape.side, depth: dims.depth - drape.foot } : { width: dims.width, depth: dims.depth };
+}

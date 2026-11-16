@@ -2,6 +2,7 @@ import { curtainSpecOf } from '../catalog/curtain-spec';
 import { publicContactPrefs } from '../catalog/contact-prefs';
 import { PLACEMENT_CATEGORY_SELECT } from '../catalog/placement';
 import { assembleRecess } from '../catalog/recess';
+import { drapeFieldsOf } from '../catalog/drape';
 import { AppConfigService } from '../config/app-config.service';
 import { loadCeilingExposure, loadStairCeilingRings } from './ceiling-exposure';
 import { paramSpecOf } from '../catalog/param-spec';
@@ -1268,7 +1269,7 @@ export class DesignsService {
             category: { select: PLACEMENT_CATEGORY_SELECT },
             variants: { select: { id: true, name: true, priceDelta: true } },
             configTemplate: { select: TEMPLATE_REF_SELECT },
-            assets: { where: { isCurrent: true, status: 'VALIDATED' }, select: { id: true, version: true, isCurrent: true, status: true, glbUrl: true, heightMap: true, boundsWidth: true, boundsDepth: true, boundsHeight: true, recessDepth: true, recessShape: true }, orderBy: { version: 'desc' }, take: 1 },
+            assets: { where: { isCurrent: true, status: 'VALIDATED' }, select: { id: true, version: true, isCurrent: true, status: true, glbUrl: true, heightMap: true, boundsWidth: true, boundsDepth: true, boundsHeight: true, recessDepth: true, recessShape: true, drapeVersion: true, drapeSide: true, drapeFoot: true, drapeDown: true, drapeRefW: true, drapeRefL: true, foldGlbUrl: true, foldMobileGlbUrl: true, foldBoundsWidth: true, foldBoundsDepth: true, foldBoundsHeight: true, foldTriangleCount: true, foldFileSize: true }, orderBy: { version: 'desc' }, take: 1 },
           },
         })
       : [];
@@ -1319,7 +1320,9 @@ export class DesignsService {
         resolvedRecessDepth: resolved.resolvedRecessDepth,
         recessEligible: resolved.recessEligible,
         recessPlacementReason: resolved.recessPlacementReason,
-        currentValidatedAsset: currentValidated,
+        // 66-E E0: the asset's drape/fold metadata rides along; `drapeEnabled: false` until the flag arrives (E1), so dims stay flat.
+        currentValidatedAsset: currentValidated ? { ...currentValidated, ...drapeFieldsOf(currentValidated) } : null,
+        drapeEnabled: false,
         paramSpec,
         // CV2-21 21a0: the curtain type, as on the web (`productDimsOf` uses it only in the perde leaf); no server rule depends on it.
         curtain: curtainSpecOf(p.curtain, p.category.slug),

@@ -1466,7 +1466,7 @@ export function dimsOf(products: Record<string, EditorProduct>): Map<string, Pro
   const cached = dimsCache.get(products);
   if (cached) return cached;
   const m = new Map<string, ProductDims>();
-  for (const p of Object.values(products)) m.set(p.id, productDimsOf(p));
+  for (const p of Object.values(products)) m.set(p.id, productDimsOf({ ...p, drapeEnabled: false }));
   dimsCache.set(products, m);
   return m;
 }

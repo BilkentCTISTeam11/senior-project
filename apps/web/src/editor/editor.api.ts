@@ -98,6 +98,17 @@ export interface EditorProduct {
      *  recess consumers read `currentValidatedAsset` and the resolved fields, never these two on `asset`. */
     recessDepth?: number | null;
     recessShape?: string | null;
+    /** 66-E E0: draped-bedding metadata and the folded model's bounds of the strict-current asset (null on every ordinary asset). */
+    drape?: { version: number; side: number; foot: number; down: number; refW: number; refL: number } | null;
+    fold?: {
+      glbUrl: string;
+      mobileGlbUrl: string;
+      boundsWidth: number;
+      boundsDepth: number;
+      boundsHeight: number;
+      triangleCount: number;
+      fileSize: number;
+    } | null;
   } | null;
   /** CV2-09a1: the strict isCurrent && VALIDATED asset (never the legacy fallback above); null when none. */
   currentValidatedAsset?: NonNullable<EditorProduct['asset']> | null;

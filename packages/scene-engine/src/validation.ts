@@ -81,6 +81,7 @@ import { RUN_GEOMETRIC_CODES, runIssues } from './runs/issues';
 import { runParts, type RunPartsResult } from './runs/parts';
 import { itemWallSegment } from './runs/walls';
 import type { RunsLayout } from './runs/types';
+import type { DrapeMeta, FoldMeta } from './drape';
 
 export const CAPTURED_OBSTACLE_MAX_BOTTOM = 1.0;
 export const CAPTURED_FLOOR_TOUCH = 0.15;
@@ -137,6 +138,12 @@ export interface ProductDims {
   recessEligible?: boolean;
   recessAssetId?: string | null;
   recessAssetVersion?: number | null;
+  /**
+   * 66-E E0: draped bedding metadata (`drape.ts`). Set by `productDimsOf` only with `drapeEnabled === true` from the strict-current
+   * validated asset of a drape leaf whose metadata describes its bounds; absent means a flat product. `fold` is the folded model's bounds.
+   */
+  drape?: DrapeMeta;
+  fold?: FoldMeta;
   /** CV2-16e0b: stretch axes, kit and spec facts of a product with a `paramSpec` (see `ParamDims`). */
   paramAxes?: ParamDims['paramAxes'];
   kit?: ParamDims['kit'];
