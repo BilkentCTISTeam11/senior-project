@@ -1,11 +1,550 @@
-# OC-11 — AI-directed repair: score gate, judge-directed repair, rebuild from frames
+# OC-11 — AI refinement layer on every object capture, and the score gate on the final model
 
-Status: draft spec, 2026-11-16. Not reviewed by an architect, not approved by the owner. Part A is built (uncommitted,
-unreviewed; section 11); B, C and D are not.
-Branch `feature/object-capture`. Plan: [OC-00-plan.md](OC-00-plan.md) rules 5, 11, 12, 17, 18, 19, 21, 27, 28 and the
-OC-11 row. Builds on OC-05 (evidence), OC-07 (repair v2, 07e), OC-08 (judge), OC-10a (photo-model job).
+Status: **revision 2**, draft, 2026-11-16, written after plan rule 32. Not reviewed by an architect, not approved by the
+owner. Part A (the score gate) is built and committed (section 11, 3b33ebbb); everything in section R is not built.
+Revision 1 (sections 1 to 10) is kept below as history: its part A stays valid, its parts B, C0, C and C3 are
+**superseded** by rule 32 (a scan is never rebuilt from zero), and its part D is replaced by tier T3 of R4.
+Branch `feature/object-capture`. Plan: [OC-00-plan.md](OC-00-plan.md) rules 1, 11, 19, 21, 22, 25, 27–32 (32 f: object capture and the photo/video
+workflow are separate). Builds on
+OC-05 (evidence), OC-07 (repair v2, 07e), OC-08 (judge), OC-10a (the API-runner/worker-job pattern). Slice 1 (fused floor
+removal) has its own spec, `OC-11-floor-removal.md`, written in parallel; where the two differ, that file rules for
+slice 1 and this one is corrected to it.
+
+## R. Revision 2 — the refinement layer (plan rule 32)
+
+### R0. What changed from revision 1
+
+| Revision 1 part | Revision 2 |
+| --- | --- |
+| A — score gate | **Kept** as built (section 11). It must judge the **final (refined) model**; R7.4 says what changes. |
+| B — judge-directed hole closing and piece removal | **Superseded**; its operations live on as T1 ops (`close_hole`, `remove_piece`) inside the loop of R6. |
+| C0 — 5 USD frame measurement | **Cancelled** (rule 32 e); its approval is not reused. |
+| C, C1–C3 — build from frames, judge picks scan or built | **Superseded** (rules 32 b, 32 f): an object capture is never rebuilt from zero, and the two workflows stay apart. The photo/video workflow (OC-10a) continues on its own; it takes no scan frames, no scan measurement (R2.10 is a finding against today's code), and a photo model is never offered as a scan's replacement. |
+| D — per-part repair, "not now" | **In scope** as tier T3 (part replacement fitted to the scan's own geometry). |
+| Rebuild consent amendment (rule 30 c, read in rule 31) | Not needed by the layer; R10 recommends taking it out again (owner question RQ4). |
+
+### R1. Why (the owner's scans and his words)
+
+Rule 32 quotes him: the AI must run **always**, as an upper layer on the finished capture, compare the model with the
+photos, find the faults and fix them "down to small parts"; "0'dan model kurma olmayacak"; "Zemin tabakası olmayacak";
+and he must see the **perfected** model in the real preview.
+
+| | Chair 1 (rule 30; dated 2026-11-16 in section 1, 2026-11-15 in the revision-2 brief) | Chair 2 (rule 32; 2026-11-16, root `01a1e3f8…`) |
+| --- | --- | --- |
+| Product | four-leg chair | cantilever chair, chrome sled base, red upholstery, black back panel |
+| Judge | 48: HOLE major (back of the backrest), MELTED_SURFACE major ×2 (rear legs), minor; BLURRY_TEXTURE; BAKED_HIGHLIGHT; "back made up" | 64: SURROUNDINGS_FUSED bottom major, left major; MELTED_SURFACE right minor; BLURRY_TEXTURE top minor; note "a flat floor-coloured layer fused under the chrome sled; the tube's shape is lost in it" |
+| Phone | no completed pass (43 shots), `CLOSED_SIDE_SUSPECTED` | completed pass, 71 shots (`captureFacts.userCompletedScanPass = true`) |
+| Mesh | three boundary loops of 8–16 cm, strategy `none` | closed: 0 boundary edges, 0 non-manifold, strategy `none`; 25,000 triangles; bounds 0.615 × 0.676 × 0.884 m |
+| Frames | kept | 10 kept |
+| Vendor advice shown | RESHOOT_SIDE_PASS (BACK), ADD_CLOSEUP (LEG) | `USE_PHOTO_ROUTE` (LEG) |
+| Files here | none (test stack only) | `~/.claude/jobs/68d19766/tmp/owner-scan-2026-11-16/` (`model.glb`, `model.mobile.glb`, `model.usdz`, `asset.json`; read-only, no frames) |
+
+Measured from chair 2's stored height map (16 × 16 cells over the footprint): **219 of 239 occupied cells have their
+lowest point under 2 cm** (117 under 1 cm). A sled base touches the floor along two runners only; a lowest point at
+floor level across 92 % of the footprint is the fused slab. This is the slice-1 number to beat (R12). Slice 1's own measurement (`OC-11-floor-removal.md`) finds the slab
+inside the sled's U with a flat top at about 23 mm and the runners lying on it.
+
+### R2. Verified state that revision 2 depends on (code read 2026-11-16, in addition to section 2)
+
+1. **Where the gate hook fires.** `CaptureReviewGate.afterJudgement` (`capture-ai/review-gate.service.ts`) runs after
+   the judge runner stores a DONE answer (`capture-judge.runner.ts`, step 7), for the version that judgement judged.
+   `judgeTarget` (`judge-rules.ts`) judges a repair child when one is in `ADMIN_REVIEW` with `after` renders (the root
+   is then `SUPERSEDED`), waits while a child is processing, and after `JUDGE_CHILD_WAIT_LIMIT_MS` (**20 min**) judges
+   the **root**. So today the gate judges the root whenever no child exists (chair 2) or a child is slow; it never
+   judges a model made after the first 20 minutes.
+2. **One child per root is assumed everywhere.** `rootAssetId = repairSourceAssetId ?? id` (judge, gate), the phone's
+   `childOf` (`apps/mobile/src/objectCapture/polling.ts`), the vendor list's `assets.find(c => c.repairSourceAssetId
+   === asset.id)` (`vendor-assets.controller.ts`), and the unique key `assets_3d_repair_attempt_key` (source, input
+   hash, algorithm version). Lineages are one level deep.
+3. **The worker makes the child before the root's USDZ.** `processAsset` sets the root `ADMIN_REVIEW`, then
+   `enqueueScanChild` (v2 child, status PENDING → CONVERTING while repaired), then the mobile and USDZ derivatives. The
+   phone's `scanPreviewOf` reads "root in review, USDZ present, no child" as "no child is coming" and opens the root.
+   A child made later (for example by the API) would therefore lose the race and the phone would show the raw scan.
+4. **Three clocks.** Judge child wait 20 min (`JUDGE_CHILD_WAIT_LIMIT_MS`); gate WAITING 15 min
+   (`CAPTURE_REVIEW_GATE_WAIT_MINUTES`, on `updated_at`); phone polling 10 min (`assetPollLimit`), after which it shows
+   `objectCapture.flow.pollTimeout`, whose text names "10 dakika".
+5. **Claude calls run only in the API; Blender only in the worker.** The pattern for a loop between them exists: the
+   photo-model runner (`apps/api/src/photo-model/photo-model.runner.ts`) claims a run row under a lease, does the
+   model steps, enqueues a worker job (`photo-model-scan`, `photo-model-render`) carrying ids and a try number, and
+   waits (`waiting-worker`); the worker writes its result once under guarded statements and never reads a photo or an
+   evidence key (`apps/worker/src/photo-model-jobs.ts`). Revision 2 copies this pattern.
+6. **Renders are 256 px and orthographic, six views, cameras known** (`render.py`, `renderManifest`, camera revision
+   `gltf-six-v1`). Known cameras make a 2D box on a render mappable to mesh faces. Frames have **no** pose (section
+   2.3), so a frame cannot be compared with the mesh geometrically; every frame comparison is a vision verdict that
+   cites a frame number.
+7. **Building blocks for T3 exist in TypeScript:** `frustumMesh` (round tube, from → to, two radii), `squareBarMesh`,
+   `ringMesh` (torus arc) in `packages/scene-engine/src/blueprint/primitives.ts`; material presets including
+   `metal_chrome` in `blueprint/materials.ts`; part-intersection checks in `packages/photo-model/src/checks/intersect.ts`.
+8. **Consent** (`apps/api/src/users/consent.ts`): `OBJECT_CAPTURE_PURPOSE_VERSION = { SCAN_FRAMES: 1, PRODUCT_PHOTOS: 2 }`.
+   No purpose key for building from scan frames was ever added.
+9. **Blender on live.** OC-02 (`BLENDER_MODE: runner` in `infra/docker-compose.prod.yml`, commits 5194a857, 80a53914)
+   is on `origin/main` as fetched here; OC-00 §9 still says Blender is off live. Whether the live server runs the
+   runner was not verified from this worktree. Revision 2 treats Blender as possibly off (R6.4).
+10. **Finding against rule 32 f: the photo build still uses the scan as its measurement.** `PhotoModelService.start`
+    (`apps/api/src/photo-model/photo-model.service.ts`, comment step 5 "the product's newest root scan, whatever its
+    status, is the run's measurement (D4)") selects the newest root `TIER3_VENDOR_SCAN` of the product and enrols the
+    run with `scanAssetId`; the runner's `SCAN_MEASURE` step sends the worker job `photo-model-scan`
+    (`apps/worker/src/photo-model/scan-source.ts`, `scan-measure.ts`), and the frame layer (`photo-model/frame.ts`)
+    places bars on the scan's landmarks. Rule 32 f says a scan is not used as the photo build's measurement, so this
+    link **must be cut** (enrol with `scanAssetId: null` always, or remove the step; the declared size alone then
+    measures). This is a finding for the OC-10a owner, not changed here; it does not touch the refinement layer.
+    No code feeds scan frames into a photo build today (no purpose key, R2.8; revision 1's C2 was never built), and
+    no "build from photos" offer on a scan screen was built (revision 1's C1).
+
+### R3. Principles
+
+1. **The model locates and chooses from closed lists; code executes; code checks** (OC-00 §1). Claude never returns
+   coordinates in 3D, geometry, code, colours or text that reaches a model.
+2. **Never from zero.** Every operation edits the scan. A replaced part is fitted to the scan's own surviving
+   geometry; its colour comes from the scan's own texture (R10).
+3. **Rule 19 trace for every change:** the frame number(s) the model cites as showing the truth there, the scan region
+   (face set) it acts on, and the declared size. A place no frame shows is never changed by an AI-directed operation;
+   a side the closed-side record names (07e) is never changed at all (`ON_SUSPECT_SIDE`).
+4. **Never blocking.** Every failure ends with the best accepted candidate, or the raw scan honestly labelled, in
+   review as today.
+5. **Rule 1:** no generative image-to-3D, no image generation, no texture synthesis, no frame pixels into a model.
+
+### R4. Operations, in tiers
+
+"Region" = a face set of the current candidate, made by code from the model's region answer (R5.3). "Frames" = the
+numbers the model cited. Every op also passes the step checks of R6.2.
+
+**T1 — deterministic clean-up.** The geometry decides what is removed or closed; the model at most confirms with a
+frame. Runs first.
+
+| Op | What code does | Trace | Op check | Refused when |
+| --- | --- | --- | --- | --- |
+| `remove_floor` (slice 1, `OC-11-floor-removal.md`; called `remove_floor_slab` in earlier drafts of this section) | Cuts every mesh at the measured slab top (`bisect_plane`), deletes everything below and the slab's loose remains (< 1 % of the surface, wholly below cut + 2 cm), closes the cut only along its own cross-section with flat caps coloured by `neighbour_colour`, and lowers the model to its real contacts. Detection (`fusedFloor` in analysis v2, layer evidence, plinth/rug/base-plate refusals) as slice 1 defines. | scan geometry (a thin, flat layer at the lowest level with air above) and the declared size; with frames, the model's `SURROUNDINGS_FUSED` + `FLOOR` confirms | slice 1's `assertFloorRemoval`: no fused floor in the child; watertight if the root was; surface removed ≤ 2.5 × the layer + 2 %; height = root − cut ± 3 mm; projected areas above the slab within 3 %; size vs declared | as slice 1 (cut height mismatch, off-plane loop, self-crossing outline, plinth or base plate) |
+| `remove_wall_slab` | Same for a vertical sheet on one side | geometry + model `SURROUNDINGS_FUSED` + `WALL` with a frame | bounds move toward the declared size on that axis only | no frame cited; the side is the suspected closed side |
+| `remove_piece` | Deletes a separate component | analysis (component list, new in analysis v3) + model `LEFTOVER_PIECE` with a frame; without AI only components ≤ 0.5 % of the area and ≥ 2 cm from the body | never the largest component; removed area = that component's measured area | the piece defines a bound and no frame is cited |
+| `close_hole` | Closes a measured loop of any size with a patch relaxed to the ring (not a flat lid), one colour sampled from the scan texture around the ring | analysis loop + model `HOLE` + `CLOSE_OPENING` with a frame showing closed surface there | added area ≤ 1.3 × the loop's spanning area; patch inside the loop's bounding box + 1 cm | no frame; suspected side; loop is the open back or base (v2's `cap_back`/`cap_base` handle those) |
+| `cap_tube_end` | Caps a small near-circular loop (≤ 6 cm, plane residual ≤ 2 mm) where a tube really ends | analysis loop + model `CAP_TUBE_END` with a frame | flat cap only, area ≤ 1.1 × loop area | the frame shows the tube continuing (that is T3) |
+| v2's own strategy | `cap_back`, `fill_holes`, `cap_base` as built | as OC-07 | gate v2 | as OC-07 |
+
+**T2 — AI-located local fixes.** The model names a region; code applies one bounded filter there.
+
+| Op | What code does | Trace | Op check | Refused when |
+| --- | --- | --- | --- | --- |
+| `smooth_region` | Taubin smoothing of the region's vertices (volume-preserving), UVs untouched, so the scan's texture stays | model `MELTED_SURFACE` + region + a frame showing that surface smooth | each vertex moves ≤ min(1 cm, 1 % of the box diagonal); no self-intersection; faces outside the region unchanged | region > 15 % of the surface; part kind `HANDLE` or thin tube (that is T3) |
+| `flatten_region` | Fits a plane to the region (RANSAC), projects vertices within 1.5 cm | model + a frame showing a flat panel (seat board, back panel) | residual after ≤ 2 mm; displacement cap as above | region not near-planar (fit inliers < 70 %) |
+| `remove_membrane` | Deletes a one-layer sheet spanning between parts (typical of thin chair parts), then caps the cut edges along each part | model + a frame showing a gap there | only faces with both sides open to the outside; parts on both sides keep their surface | the sheet is the only surface of a part |
+
+**T3 — part replacement (former part D).** The model names a damaged part and its kind; code fits a clean part to
+the scan's own surviving geometry and swaps it in.
+
+| Op | What code does | Trace | Op check | Refused when |
+| --- | --- | --- | --- | --- |
+| `replace_tube` (kinds `LEG`, `SLED_RUNNER`, `CANTILEVER_TUBE`, `STRETCHER`, `RAIL`, `ARM_TUBE`; shapes `ROUND_TUBE`, `SQUARE_TUBE`) | 1. Region from **at least two views** (prisms intersected, so hidden faces of the part are included). 2. Centreline: slice the region's surviving surface along its main axis, fit a circle (or square) per slice, keep slices with residual ≤ 2 mm, join centres into a polyline; bends become arcs. 3. Radius: median of the kept slices. 4. Build the tube in TypeScript with `frustumMesh`/`squareBarMesh` per straight run and `ringMesh` arcs per bend (R2.7). 5. Blender: delete the region's faces, append the tube, check the joins. | model `MELTED_SURFACE`/`MISSING_PART`/`SURROUNDINGS_FUSED` + part kind + frames showing the part; geometry from the scan's surviving sections | fit residual on kept slices ≤ 3 mm RMS; at least 40 % of the part's length has kept slices, and both ends are anchored on kept slices or a measured floor contact; each end meets the body with a gap ≤ 3 mm and penetrates ≤ one radius; no other part passed through (`intersect.ts`-style test); bounds within the declared size | no frame shows the part; a copy of a seen part would be placed where no frame shows one (no mirroring, rule 19); fewer than 40 % kept slices; more than one taper or a profile (turned leg); part outside the classes below |
+
+T3 covers first: **cantilever and sled-base chairs** (sled runners, the cantilever bend, rear uprights), **four-leg
+chairs** with straight round or square legs and stretchers, **tables** with straight legs. Refused: upholstered or soft
+bodies (seat, back, cushions, sofas), turned or carved legs, bentwood with changing section, cane and weave, cabinet
+bodies, lamps, anything whose main surface reflects, more than 6 replaced parts or more than 25 % of the surface in one
+scan.
+
+Material of a replaced part (R10): by default the **scan's own texture** on the part's kept slices — the median colour
+of their texels, roughness from the class preset, no pattern. Chrome is the hard case: a scan's chrome texture is
+mottled reflections, so the median is a dull grey. Whether a chrome part may take the `metal_chrome` preset when the
+cited frames show chrome is owner question RQ2.
+
+Not mapped to any op (reported and advised only): `BLURRY_TEXTURE`, `BAKED_HIGHLIGHT`, `BAKED_SHADOW`, `COLOUR_CAST`,
+`DARK_SIDE`, `WRONG_PROPORTION`, `OPEN_BACK_VISIBLE` beyond v2's `cap_back`.
+
+### R5. The closed answer (`refine-inspect-v1`)
+
+One call kind, **INSPECT**, judges and locates in one answer. It is a new prompt in `capture-ai/refine-prompt.ts`,
+schema in `capture-ai/refine-schema.ts` (zod, `.strict()` everywhere, unknown keys refused).
+
+**R5.1 Inputs** (≤ 20 images, ≤ 12 MiB, as the judge): the scan's kept frames numbered 1–10 (first, cached block);
+the current candidate's six views at **512 px** with a light 10 × 10 grid; one contact sheet (1536 × 1024) of the
+root's six views; the declared size; the product category; for the second call on, the list of ops of the last step
+with their ids. No product name or free text from the vendor.
+
+**R5.2 Answer:**
+
+```
+{
+  "schema": "refine-inspect-v1",
+  "score": 0..100,                       // same rubric as the judge; recorded, never decides alone
+  "productKind": "CANTILEVER_CHAIR" | "FOUR_LEG_CHAIR" | "TABLE" | "OTHER",
+  "findings": [                          // at most 8, most serious first
+    {
+      "id": "f1".."f8",
+      "code": <one of the 12 CAPTURE_FLAW_CODES>,
+      "severity": "minor" | "major",
+      "part": "FLOOR" | "WALL" | "DEBRIS" | "LEG" | "SLED_RUNNER" | "CANTILEVER_TUBE" | "STRETCHER" | "RAIL"
+            | "ARM_TUBE" | "SEAT" | "BACK" | "ARM" | "TOP" | "PANEL" | "OTHER",
+      "shape": "ROUND_TUBE" | "SQUARE_TUBE" | "FLAT" | "SOFT" | "OTHER",
+      "regions": [ { "view": "front"|"back"|"left"|"right"|"top"|"bottom",
+                     "box": [x0, y0, x1, y1] } ],   // 1..3, fractions 0..1 of that render, x0<x1, y0<y1
+      "frames": [1..10],                 // 0..3 frame numbers that show the truth at this place
+      "action": "REMOVE_SURROUNDINGS" | "REMOVE_PIECE" | "CLOSE_OPENING" | "CAP_TUBE_END" | "SMOOTH"
+              | "FLATTEN" | "REMOVE_MEMBRANE" | "REPLACE_PART" | "NONE",
+      "confidence": "HIGH" | "MEDIUM" | "LOW"
+    }
+  ],
+  "previous": [ { "op": "o1".."o8", "verdict": "FIXED" | "NOT_FIXED" | "WORSE" } ]   // [] on the first call
+}
+```
+
+No note, no text field, nothing about people, faces, signs or the premises (the judge's rule).
+
+**R5.3 From answer to Blender ops (API, pure function `refinePlan`, versioned `plan-v1`).** A finding becomes an op
+only when all hold:
+
+- `(code, part, shape, action)` is a row of the mapping table in code (R4: e.g. `SURROUNDINGS_FUSED`+`FLOOR`+
+  `REMOVE_SURROUNDINGS` → `remove_floor`; `MELTED_SURFACE`+`SLED_RUNNER`+`ROUND_TUBE`+`REPLACE_PART` →
+  `replace_tube`); anything else is `NO_OP_FOR_FINDING`;
+- `frames` is non-empty with numbers within the set (T1 `remove_floor` and tiny `remove_piece` are the only ops
+  allowed without a frame, because geometry alone decides them);
+- confidence `HIGH` (T1 also `MEDIUM`);
+- the tier is switched on, and for T3 the product kind and part are in the T3 classes;
+- the regions map, in the worker, to a face set of at least 20 faces visible in that view (a face-index render pass of
+  the same camera), not on the suspected closed side; T3 needs two views whose prisms intersect in one 3D box.
+
+At most 4 ops per step, one tier per step, in the order T1 → T3 → T2 (a replaced tube is not smoothed first). The
+plan is stored with each op's finding id, cited frames and face-set hash.
+
+### R6. The loop
+
+**R6.1 Steps.**
+
+1. **PREPARE (worker, no AI).** At the checkpoint, the worker makes the refined child and builds candidate c0 from
+   the root: v2's own strategy, which with slice 1's flag includes `remove_floor` when analysis v2 reports a
+   `fusedFloor` (slice 1 makes it exclusive; slice 2 lets the other T1 ops follow it in later steps), tiny debris.
+   Renders c0 at 512 px, analyses it (analysis v3: v2 plus component and loop lists).
+2. **INSPECT c0 (API).** Only when the AI layer is on, the uploader's consent holds at the judge's required version,
+   and the frames have arrived (wait up to `CAPTURE_REFINE_EVIDENCE_WAIT_MINUTES`, default 8). Otherwise go to FINALISE
+   with c0.
+3. **PLAN (API, pure).** No op → FINALISE.
+4. **APPLY (worker).** Applies the plan to the current candidate → c(n+1); runs the step checks (R6.2); renders.
+   An op that fails its own check is dropped and the step re-applied once without it.
+5. **INSPECT c(n+1).** The answer's `previous` verdicts and new findings decide acceptance (R6.3); then back to 3.
+6. **FINALISE (worker).** The newest **accepted** candidate becomes the child's GLB, mobile GLB and USDZ, with
+   `before` (root) and `after` manifests; the child goes to `ADMIN_REVIEW`. If no change at all was accepted, the
+   child is `REJECTED` with code `REFINE_NOTHING_CHANGED` (or the run's end reason) and the root is what the vendor
+   and the admin see, labelled as the uncorrected scan.
+
+**R6.2 Step checks (worker, deterministic, measured on the candidate, never on what an op says about itself):**
+
+- size: `validateGlb` with the declared size, and no axis further from the declared size than in the base candidate;
+- bounds against the root: each axis within 2 cm of the root's, except where a removal op removed the extreme (then by
+  that op's measured amount);
+- watertightness and topology not worse than the base (`remove_floor` caps its own cut; `remove_membrane` caps its cut
+  edges);
+- no part through another (replaced parts against the body, BVH test as `intersect.ts`);
+- faces outside the step's face sets unchanged: measured in Blender **before** any regrounding and before
+  `normalizeGlb` (vertex hash per face outside the regions); a step that moves the whole model (`remove_floor` lowers
+  it by the cut height) is measured instead as slice 1 does, by projected areas (top, front, side) outside the
+  regions within 3 %;
+- each op's own check of R4.
+
+Frames cannot be compared geometrically (R2.6): "silhouette agreement with the frames" is the INSPECT verdict, not a
+measurement.
+
+**R6.3 Acceptance against judge noise (±7 points a call, section 2.1).** A step is accepted only when every op of it
+has `previous` verdict `FIXED`, no new major finding lies in an op's region, the step checks passed, and the score did
+not fall by more than 10. Otherwise the step is rejected and the next PLAN starts from the last accepted candidate; ops
+of a rejected step are not proposed again for the same finding. A T3 step needs, in addition, a second INSPECT that
+also says `FIXED` (two of two), because a replaced part is the largest change and one call's verdict is noisy. The
+score is never compared across calls to pick a winner (rule 21).
+
+**R6.4 Caps and failures.** Never a blocked vendor:
+
+| Event | What happens | Vendor sees |
+| --- | --- | --- |
+| No fixable finding | FINALISE (c0 if PREPARE changed something; else child `REJECTED` `REFINE_NOTHING_CHANGED`) | refined model, or the raw scan with "nothing to correct was found" |
+| Iteration cap (`CAPTURE_REFINE_MAX_STEPS`, 3 APPLY steps) | FINALISE with the last accepted | refined model |
+| Per-scan cost cap reached (RQ1) or a budget ceiling | no further call; FINALISE | refined model as far as it got |
+| Time budget (`CAPTURE_REFINE_DEADLINE_MINUTES`, 20 from child creation) | FINALISE | as above |
+| Call failed (timeout, API error, malformed answer) | one retry as the judge (`JUDGE_MAX_ATTEMPTS` pattern), then FINALISE | as above |
+| Consent missing, withdrawn, evidence gone or moved (re-check) | no further call; FINALISE (accepted ops stay: they hold no photo pixels) | as above |
+| Frames never arrive | FINALISE with c0 after the evidence wait | deterministic result |
+| Blender off | no child is made (today's `SKIPPED_BLENDER_UNAVAILABLE`) | raw scan, labelled "could not be corrected" |
+| Worker job lost or Blender fails | one re-enqueue (photo-model `workerDeadlineEffect` pattern), then FINALISE the last accepted, or child `FAILED` if none exists | refined or raw, labelled |
+| API down | worker sweep: a refine child still processing at deadline + 10 min is finalised from its last accepted candidate | as above |
+| Admin approves or rejects the root during the run | the run ends (`ADMIN_DECIDED`), the child is `REJECTED` | admin's decision |
+
+**R6.5 Time.** Measured anchors: checkpoint today 1–3 min Blender; a judgement call 20–60 s. Estimate per APPLY step
+1–3 min (T3 more), per INSPECT 30–90 s, so 3 steps ≈ 10–15 min after upload, deadline 20 min. On the live server's
+two cores Blender is one line shared with uploads and photo-model renders; refinement steps go on the photo-model
+queue, behind asset jobs (OC-10a part 3c's "Blender line idle" rule), so a new upload is never queued behind a loop.
+
+### R7. Where it runs (smallest wiring)
+
+**R7.1 Lineage: root → exactly one refined child.** Iterations are not `assets_3d` rows; they are candidate files in
+the review bucket (`review/refine/<childId>/<sha256>.glb` and their renders), private, purged with the run. One child
+keeps every reader of R2.2 unchanged.
+
+- New `REPAIR_ALGORITHM_VERSIONS` value `refine-v1` (`packages/jobs`). With refinement on, `enqueueScanChild` makes a
+  `refine-v1` child **in place of** the v2 child (v2's strategy runs inside PREPARE), at the same point, before the
+  root's USDZ, so the phone follows it (R2.3). With refinement off, nothing changes.
+- The refine child is made **whatever v2's strategy says**: today `enqueueScanChild` returns early on strategy `none`
+  (chair 2 before slice 1), and that early return must not apply to `refine-v1`, since INSPECT may still find faults.
+  So every analysed root vendor scan gets a child, and a clean scan's child can end `REJECTED`
+  `REFINE_NOTHING_CHANGED`.
+- **Such a child must never read as "rejected" to the vendor** (rules 19, 22): the web page follows `list[0]`, the
+  newest row, which would be that child, labelled "Reddedildi" with no preview. The vendor projection marks a child
+  whose rejection code is a `REFINE_*` end reason (`refinement.state = 'RAW'`), and the web page and the phone skip it
+  and show the root with `refine.nothing` or `refine.raw`; the admin sees it as the run's record. Such a child has no
+  `reviewedAt`, so `sizeRecheckBlock`'s `CHILD_DECIDED` (approved or admin-reviewed only) does not block a later size
+  re-check (verified, `apps/api/src/assets/size-recheck.ts`).
+- The size check for partial scans (07b-1 D1) makes its child the same way: `refine-v1` when on; the `sizeCheck` mark
+  ends when the child exists, as today.
+- The closed-side record is copied to the child as today; it feeds `ON_SUSPECT_SIDE`.
+
+**R7.2 Jobs.** `refine-prepare` (asset queue, enqueued by the worker at the checkpoint, like today's repair job),
+`refine-apply` and `refine-finalise` (photo-model queue, enqueued by the API runner; payload: run id, step number,
+try). The worker reads the plan from the step row and the candidate from the review bucket; it never reads a frame or
+an evidence key. It writes once per step under a guard (run still waits for this step and try), as
+`recordRenderResult`.
+
+**R7.3 Data (additive migrations, each with a reviewed rollback; none run by this spec).**
+
+- `capture_refine_runs`: `id`, `root_asset_id`, `child_asset_id` (unique), `input_hash`, unique (`root_asset_id`,
+  `input_hash`); `evidence_id` (set null); `status` `PENDING|RUNNING|DONE|ENDED`; `end_reason` closed list (R6.4);
+  `step`, `steps_applied`, `deadline_at`; worker columns (`worker_step`, `worker_try`, `worker_done`,
+  `worker_failure_code`) and lease columns as `photo_model_runs`; `spent_micro_usd`; `base_sha256`,
+  `accepted_sha256`; `mode` `WATCH|ENFORCED`; timestamps. Rollback: `DROP TABLE`.
+- `capture_refine_steps`: `run_id`, `n` (unique together), `kind` `PREPARE|INSPECT|APPLY|FINALISE`, `in_sha256`,
+  `out_sha256`, `answer` jsonb (INSPECT), `ops` jsonb (op, finding id, frames, face-set hash, parameters),
+  `checks` jsonb, `verdict` `ACCEPTED|REJECTED|NONE`, `reject_code`, `ai_call_id`, timestamps. Rollback: `DROP TABLE`.
+- The child's `repair_metadata.refine`: a summary the projections read (state, ops applied with tier, part, cited
+  frames, end reason). Worker-written at FINALISE.
+- AI feature `capture-refine` (own model setting `AI_CAPTURE_REFINE_MODEL`, own token cap and lease scope, ledger
+  operation id `refine-<step id>`), inside the capture sub-budget. Revision 1 reused `capture-judge`; the loop is now
+  the main spend and needs its own line on the costs page.
+- Settings: worker `SCAN_REFINE_ENABLED` (false); API `CAPTURE_REFINE=off|watch|on` (off),
+  `CAPTURE_REFINE_TIERS` (`T1`), `CAPTURE_REFINE_MAX_STEPS` (3), `CAPTURE_REFINE_DEADLINE_MINUTES` (20),
+  `CAPTURE_REFINE_EVIDENCE_WAIT_MINUTES` (8), `CAPTURE_REFINE_SCAN_CAP_USD` (RQ1),
+  `CAPTURE_REFINE_VENDOR_DAILY` (RQ1). `watch`: the loop runs and its candidate is kept for the admin to compare, but
+  FINALISE uses the deterministic c0 (so AI-directed changes reach no vendor until trusted, R13).
+
+**R7.4 The judge and the gate judge the final model.**
+
+1. `judgeTarget`'s child wait becomes "while the lineage's refine run is active, up to its deadline + 10 min" in
+   place of the fixed 20 min, so the root is not judged while it is being refined.
+2. INSPECT calls are not `capture_judgements` rows: they never trigger `afterJudgement`, never count toward the
+   judge's daily caps (10 per vendor, 3 per product), and never show the vendor advice.
+3. After FINALISE the child is in `ADMIN_REVIEW` with `after` renders, so the existing AUTO judgement judges it and
+   the gate (part A, unchanged rule) decides on **the final model**. Only when no child reached review (refinement
+   off, Blender off, child rejected or failed) is the root judged, as today.
+4. Gate WAITING (section 11, deviation 4) also holds while the lineage's refine run is active.
+5. Later saving, not in slice 2: store the last accepted INSPECT as the child's AUTO judgement (−1 call).
+
+**R7.5 Interactions.**
+
+- **Evidence set:** read at every INSPECT through `judgeEvidence` and the uploader's grant (`uploaderConsentHolds`);
+  a set that expired, was withdrawn or moved by a size re-check ends the AI steps.
+- **Approval:** approving the child expires the root's evidence (as today); candidate files are purged with the run
+  on approval, rejection or after 30 days.
+- **Size re-check (rule 28 b):** makes a new root, which gets its own run; the old lineage's child counts as
+  processing for `sizeRecheckBlock` (BUSY) while refining, as any processing version.
+- **Publish lock:** a refining child is "in review" for `activate`'s count, as a v2 child is today.
+
+### R8. Preview gating and the wait
+
+- **Phone (status screen and AR).** The phone already follows the child (`repairFollowOf`) and opens AR only on a
+  server USDZ of the shown version (`scanPreviewOf`). New: while the child's `refine` state is running, the status
+  line is the refining sentence, not `status.CONVERTING`; when the child ends rejected or failed, the existing
+  `rootInReview` fallback shows the root **with the raw-scan sentence**; the poll limit becomes deadline + 5 min
+  (25 min) while a refine run is active.
+- **Web model page.** The newest version is the child, so the page already shows `vendorModel.processing` while it
+  runs. New: the root row is labelled "raw scan"; its 3D view is not offered while the run is active or a refined
+  child is in review or live (rule 32 c); when there is none, the root is shown with the raw-scan sentence.
+- **API.** The vendor projection gets `refinement: { state: 'RUNNING'|'REFINED'|'RAW', reason?: <closed code> }`,
+  built from codes, never from stored text.
+
+**Approved sentences re-checked under the new flow (rules 22, 29, 31):**
+
+| Key | Still true? |
+| --- | --- |
+| `objectCapture.flow.noNeedToWait` | Yes: the vendor need not wait; the refined result is on the web later. |
+| `objectCapture.flow.pollTimeout` ("10 dakika sonra kontrolü durdurduk…") | **No** once the limit is 25 min; needs a new text with the number as a parameter (draft below). |
+| `objectCapture.flow.status.CONVERTING` ("Modelin dönüştürülüyor") | Not false, but not what happens; replaced by the refining line while the run is active. |
+| `objectCapture.flow.tips.server` (unseen sides are guessed and may not be right) | Yes: the layer does not fix an unseen side. |
+| `objectCapture.flow.tips.walk` ("tam tur gerekmez") | Yes, with the same caveat. |
+| `objectCapture.hold.*`, `vendorModel.hold.*` | Yes: they now speak about the refined model. |
+| `SIDE_NOT_SHOT`, advice sentences | Yes. |
+| `USE_PHOTO_ROUTE` (shown on chair 2) | **Conflicts with rule 32 f** after a scan: it offers a photo model in place of the scan. First step (slice 2): the vendor projection drops it from a scan's advice (no call, no re-judge). The judge's prompt is changed later with its next planned version bump: `candidates(JUDGE_PROMPT_VERSION, …)` enrols per prompt version, so a bump on its own would likely re-judge every scan in review at 0.10–0.15 USD each (to verify before bumping). RQ7 asks where the photo route may still be named. |
+| `objectCapture.flow.preview` ("Gerçek ölçekte önizle") | Yes. |
+
+**New sentences (drafts; none shown before the owner reads them; held behind `CAPTURE_REFINE_SENTENCES_RELEASED`
+on web and phone as the hold sentences were). Polite plural as the latest approved vendor sentences (rule 25 c).**
+
+| Key (proposed) | Turkish | English |
+| --- | --- | --- |
+| phone `objectCapture.flow.refining`, web `vendorModel.refine.running` | Modeliniz tarama fotoğraflarıyla karşılaştırılıp düzeltiliyor. Bu 20 dakikaya kadar sürebilir. | Your model is being compared with the scan photos and corrected. This can take up to 20 minutes. |
+| `…refine.done` | Taramanız fotoğraflarla karşılaştırıldı; düzeltilebilen hatalar düzeltildi. Hiçbir fotoğrafta görünmeyen yerler değiştirilmedi. | Your scan was compared with the photos, and the faults that could be corrected were corrected. Places no photo shows were not changed. |
+| `…refine.nothing` | Taramada düzeltilebilecek bir hata bulunmadı. Gördüğünüz, yüklediğiniz taramanın kendisidir. | No fault that could be corrected was found in the scan. What you see is the scan you uploaded. |
+| `…refine.raw` | Bu tarama otomatik olarak düzeltilemedi. Gördüğünüz, yüklediğiniz taramanın kendisidir. | This scan could not be corrected automatically. What you see is the scan you uploaded. |
+| web `vendorModel.version.raw` | Ham tarama | Raw scan |
+| phone `objectCapture.flow.pollTimeoutMinutes` | {{minutes}} dakika sonra kontrolü durdurduk. Modeli web panelinden takip edin. | We stopped checking after {{minutes}} minutes. Follow the model in the web panel. |
+
+Admin lines (admins only; for his reading as in rule 29): "Düzeltme katmanı" / "Refinement layer"; one label per op
+(e.g. "Zemin katmanı kaldırıldı" / "Floor layer removed", "Boru parçası yenilendi" / "Tube part replaced");
+"Dayandığı fotoğraf: {{n}}" / "Based on photo {{n}}"; each end reason; "İzleme modu: AI düzeltmesi satıcıya
+gösterilmedi" / "Watch mode: the AI correction was not shown to the vendor".
+
+### R9. Cost (owner decision; options in RQ1)
+
+Anchor: one judgement 0.10–0.15 USD measured (Opus 5.5: 4 USD/M input, 20 USD/M output; `ai-pricing.ts`). An INSPECT
+call has the judge's shape: 10 frames ≈ 16 k tokens, six 512 px renders ≈ 2 k, the contact sheet ≈ 2 k, prompt ≈ 3 k
+→ ≈ 23–25 k in, 1.5–2.5 k out → **0.12–0.15 USD uncached**. Frames can be a cached block (`AiClient` supports
+`cache` on an image block): the first call pays ≈ +0.02 to write them, a later call within 5 minutes pays ≈ 0.003
+for them instead of ≈ 0.065 → **≈ 0.07–0.09 USD**. A step of Blender work can exceed 5 minutes, so the uncached
+figure is the planning figure.
+
+| Scan | Calls | USD uncached | USD with cache hits |
+| --- | --- | --- | --- |
+| Nothing to fix | 1 INSPECT + 1 final judgement | 0.22–0.30 | 0.22–0.30 |
+| Typical: 2 accepted steps | 3 INSPECT + 1 judgement | 0.46–0.60 | 0.32–0.45 |
+| With one T3 step (2-of-2 vote) | 4 INSPECT + 1 judgement | 0.58–0.75 | 0.40–0.55 |
+| Worst without a per-scan cap | 5 INSPECT + judgement + gate confirmation | 0.80–1.05 | — (a 1 USD per-scan cap, RQ1 a, stops the loop before the last step; the final judgement and the gate's confirmation are always allowed) |
+
+Monthly (typical 0.50 uncached; lean 0.35):
+
+| Scans a month | Standard (≈ 0.50) | Lean (≈ 0.35) | Worst case (1.00) |
+| --- | --- | --- | --- |
+| 100 | ≈ 50 USD | ≈ 35 | 100 |
+| 500 | ≈ 250 | ≈ 175 | 500 |
+| 2000 | ≈ 1000 | ≈ 700 | 2000 |
+
+Against today's limits: the plan's Claude budget is 200 USD a month (OC-00 §2.1) and the per-vendor capture ceiling
+`AI_CAPTURE_VENDOR_MONTHLY_BUDGET_USD` is 20 USD, i.e. about 40 typical refined scans per vendor per month. **500 scans
+a month does not fit 200 USD on the standard loop; 2000 does not fit on any option.** Beyond the cap the layer degrades
+to T1 only (no AI) with the final judgement, then to the raw scan, never blocking. No call is retried in a loop.
+
+Trial spend for slices 2–4 on the owner's two chairs and a few more: about 10 USD (≈ 15 full runs). The trial cap is
+50 USD (rule 24); the last recorded use was 23.72 USD before part A's confirming calls, so the ledger must be read
+before any paid run (RQ8).
+
+### R10. Consent
+
+- **Covered by the current texts.** The layer sends the kept scan frames to Claude to find the faults and where they
+  are; Renoda's code fixes them. Version 1 says the scan photos are used "to compare the product's 3D model with the
+  product itself and to repair the model when needed"; the version 2 draft says "to compare … check it and repair
+  faults in it" and "Claude … writes how the model could be corrected". Naming a region on a render of the model is
+  within "how the model could be corrected". The loop runs only for an uploader at the judge's required version, re-
+  checked at every call, as the judge.
+- **A replaced part's colour.** Taken from the **scan's own texture** (already the model's surface, published with
+  it today), never from frame pixels: no "piece of a photo passes into the model", so that version 2 bullet is not
+  triggered. A preset (e.g. `metal_chrome`) chosen because a frame shows chrome carries no pixels either; it is a
+  repair decision traced to a frame (RQ2). If frame pixels (a swatch) were ever placed on a refined scan, the text would
+  need a sentence for it: the amended bullet speaks of "a model built from … scan photos", which a refined scan is not.
+- **The 2026-11-16 amendment (rule 30 c, read in rule 31; commit d6579fbc) is not needed under rule 32 f.** Scan
+  frames never feed a build; the layer uses them only to locate and check faults (covered by the unamended "compare …
+  and repair" wording) and fixes from the scan's own geometry and texture. No code purpose key exists for building
+  from scan photos. **All five amended sentences can be reverted** to their text before d6579fbc, in both languages:
+  1. opening paragraph: drop "; when the scan does not come out well enough, the product's 3D model can also be built
+     from these photos" (TR the matching clause);
+  2. "Why", first bullet: "from the product photos or the scan photos" → "from the product photos";
+  3. "Pieces that pass from a photo into the model": "built from product photos or scan photos" → "built from product
+     photos";
+  4. "Building the model with AI": drop "your scan photos when the model is built from them,";
+  5. "How long it is kept": "the product photos or the scan photos they were built from" → "the product photos they
+     were built from".
+  None of the five is needed by the layer; keeping any of them would name a use the product does not have (purpose
+  limitation, KVKK art. 4, GDPR art. 5(1)(b)). Recommended (RQ4 a): revert all five while the text is still with the
+  lawyer; the owner reads the restored sentences first (rule 22: a change needs his reading), and the Drive copies are
+  replaced. The other v2 changes (leave check, rule 25 a) are untouched.
+
+### R11. What version 1 of the layer will not fix (to say plainly to the owner)
+
+- **A side no frame saw:** chair 1's back and the hole on the back of its backrest, any sheet the phone closed
+  (rule 27). The vendor gets `SIDE_NOT_SHOT` / re-shoot advice; the gate may hold it.
+- **Texture faults:** blur (chair 2's top), baked highlight or shadow, colour cast, a dark side.
+- **Chrome's look:** unless RQ2 a is chosen, a replaced chrome tube is a plain grey; reflections are the editor's
+  (OC-03).
+- **Soft shapes:** an upholstered seat or back that came out lumpy beyond a local smoothing; wrinkles under a seat when
+  no frame shows the underside (chair 1).
+- **Parts outside T3:** turned or carved legs, bentwood, cane, arms with a profile; a part no frame shows (no
+  mirroring).
+- **Wrong proportions or size:** reported; the size re-check (rule 28 b) is the tool.
+- **Fine detail:** stitching, buttons, grain; smoothing can soften them, which is why its displacement is capped.
+
+### R12. Slices (each behind its flag; order fixed by rule 32 e)
+
+| Slice | Content | Flags | Acceptance (owner's chairs) |
+| --- | --- | --- | --- |
+| **1. Fused floor removal** (being built; `OC-11-floor-removal.md` rules) | `remove_floor`, a v2 repair strategy (exclusive), no AI; the result is a v2 child through today's lineage, renders and judge, so the gate already judges it. Slice 2 calls the same operation inside PREPARE; there is no second implementation. | `SCAN_REPAIR_FLOOR_REMOVAL=on` with `SCAN_REPAIR_VERSION=v2` | Chair 2: no fused floor detected in the child; slice 1's checks green (height = root − cut ± 3 mm, areas above the slab within 3 %); the height map's 219/239 cells with a lowest point under 2 cm fall to about the runners' footprint; the cut slices the runners' lowest 1–9 mm and leaves a flat ≈ 1.5 cm cap strip under each (slice 1 reports this; T3 in slice 3 replaces the runners); the owner looks at it in AR. A scan without a slab (the 2026-11-15 closed hallway chair, `owner-scan/`) comes out unchanged. |
+| **2. The loop with T1, gate on the final model, preview gating** | refined child at the checkpoint; `refine-v1`; runs/steps tables; API runner; INSPECT schema and prompt; `refinePlan`; analysis v3 (components, loops); 512 px candidate renders; T1 ops; step checks; acceptance; failure table; R7.4 judge and gate changes; phone and web gating (including skipping a `REFINE_*` child); `USE_PHOTO_ROUTE` dropped from scan advice in the vendor projection (R8); new sentences behind their flag | `SCAN_REFINE_ENABLED`, `CAPTURE_REFINE` (`watch` first outside the test stack), `CAPTURE_REFINE_TIERS=T1` | Chair 2: INSPECT names `SURROUNDINGS_FUSED` bottom on c0 only if slice 1 left any; the re-inspect does not name it in 3 of 3 runs; every step check green; ≤ 0.60 USD and ≤ 20 min a run; the phone follows the child and AR opens its USDZ; the gate decides on the child's judgement. Forced failures (AI off, Blender off, no consent, frames late, API stopped) each end with the raw scan and the right sentence, none stranded. Chair 1: no op on the back (no frame); every applied op cites a frame. |
+| **3. T3 part replacement** | centreline fitting, tube builder from blueprint primitives, Blender swap and join checks, 2-of-2 vote, material rule (RQ2) | `CAPTURE_REFINE_TIERS=T1,T3` | Chair 2: the sled runners and cantilever tube replaced where frames show them; fit residual ≤ 3 mm RMS on kept slices; radius within ±2 mm of the measured tube; joins gap ≤ 3 mm, no penetration into the seat; re-inspect `FIXED` 2 of 2; the owner accepts it in AR. Chair 1: rear legs replaced only if a frame shows them; otherwise untouched. |
+| **4. T2 local fixes** | `smooth_region`, `flatten_region`, `remove_membrane` | `…TIERS=T1,T3,T2` | Chair 2: the `MELTED_SURFACE` right patch smoothed within the displacement cap and judged `FIXED`; no detail outside the region changed. Chair 1: under-seat wrinkles only where a frame shows the underside. |
+| Later | the final judgement folded into the last INSPECT; frames picked by direction on the phone (revision 1 Q10); more T3 classes | | |
+
+Trust before `on` outside the test stack: in `watch`, at least 20 refined scans compared by an admin with no AI-
+directed change judged wrong; then `on`, with every fifth refined scan shown with its op list until 50.
+
+### R13. Risks
+
+- **A wrong region.** The model's box covers the wrong faces. Mitigation: visible-face mapping, step checks,
+  re-inspect, watch mode, op list with cited frames for the admin. Residual: a plausible wrong fix the admin misses.
+- **The model's frame citation cannot be verified by code.** Required, stored and shown, not proven.
+- **Noise.** One call's verdict can be wrong; per-op `FIXED`, 2-of-2 for T3, and no score ranking reduce, not remove,
+  it.
+- **Blender capacity on live.** At 2000 scans a month (~66 a day) × ~10 min of Blender, about 11 hours a day on one
+  line; uploads keep priority, refinement then finishes after its deadline with fewer steps.
+- **The vendor waits longer** for the first model (≈ 10–20 min instead of ≈ 5).
+- **Cost.** R9: beyond about 300–400 scans a month the 200 USD budget is exceeded.
+- **Expectation.** The layer cannot fix chair 1's back or any blur; R11 must be said to the owner before slice 2.
+- **Blender off on live** (R2.9 unverified): then the layer is idle there and every scan stays raw, labelled.
+
+### R14. Open questions for the owner (recommended option first)
+
+- **RQ1. How much may the layer spend per scan?** (a) *Recommended:* at most 1 USD a scan, usually 0.4–0.6; at most 10
+  corrected scans a vendor a day; a monthly ceiling for the layer of 120 USD inside the 200; after that, cleaning
+  without AI only; and the per-vendor capture ceiling (today 20 USD a month, about 40 corrected scans, reached in two
+  days at 10 a day) raised to 50 USD. (b) Lean: at most 0.60 a scan, two correction rounds, the 20 USD vendor ceiling
+  kept. (c) Generous: up to 1.50 a scan, four rounds, vendor ceiling 100 USD.
+- **RQ2. A replaced chrome tube: what surface?** (a) *Recommended:* the chrome material from our list when a photo
+  shows chrome (no photo pixels). (b) The scan's own colour, which comes out matte grey. (c) Do not replace chrome
+  parts.
+- **RQ3. When the layer could not correct a scan:** (a) *Recommended:* the vendor sees the uploaded scan with the
+  sentence that it could not be corrected, and it goes to review as today (the score gate applies). (b) It waits for an
+  admin before the vendor sees anything.
+- **RQ4. The consent amendment of 2026-11-16 (building a model from scan photos):** under rule 32 f it is not needed.
+  (a) *Recommended:* restore all five sentences to their earlier wording while the lawyer has the text (you read them
+  first). (b) Leave it as it is.
+- **RQ5. From when do AI corrections reach vendors?** (a) *Recommended:* at once on the test stack; elsewhere first in
+  watch mode until 20 scans were checked by an admin with no wrong correction. (b) Everywhere at once.
+- **RQ6. On the phone, how long does the status screen keep checking?** (a) *Recommended:* up to 25 minutes while it
+  says the model is being corrected. (b) 10 minutes as today.
+- **RQ7. Rule 32 f: a photo model is not offered in place of a scan. Where may the photo route still be named?**
+  (a) *Recommended:* only before shooting, in the pre-check (rule 17: "this product will not scan well, use photos and
+  video"); never in the advice after a scan. (b) Nowhere in the scan flow.
+- **RQ8. May about 10 USD of the trial budget be spent on slices 2–4 on your chairs?** (a) *Recommended:* yes, after
+  reading the ledger. (b) 5 USD, slice 2 only. (c) Nothing yet.
+
+### R15. Code and document contradictions found for revision 2
+
+1. The gate does not always judge "the root": it judges whichever version the AUTO judgement judged — the child when
+   one is in review, the root when there is none (chair 2) or after the 20-minute child wait (R2.1).
+2. OC-00 §9 says Blender is off on live; OC-02's runner is on `origin/main` (R2.9). Live state unverified.
+3. OC-00 §10 row OC-11 and rule 30 b still describe the hybrid rebuild of rule 18 for object capture; rule 32 b
+   supersedes them for object capture. The plan text was not changed here (this spec edits only itself).
+4. Chair 2's vendor advice is `USE_PHOTO_ROUTE` (LEG): after a scan this offers a photo model as the scan's
+   replacement, against rule 32 f (R8, RQ7).
+4a. OC-10a's photo build takes the product's newest root scan as its measurement (R2.10), against rule 32 f; the link
+   must be cut in OC-10a.
+5. Chair 1's date: 2026-11-16 in section 1 and rule 30, 2026-11-15 in the revision-2 brief.
+5a. Rule 32 d says "nothing else is added"; slice 1 adds flat caps along the cut's own cross-section (≈ 1.5 cm strips
+   under the runners, coloured from the neighbouring faces) to keep the mesh closed. A small, seen-only-from-below
+   addition the owner should be told about.
+6. `objectCapture.flow.pollTimeout` names a fixed "10 dakika"; any longer wait makes it false (R8).
+7. Renders are 256 px in code (section 2.5 item 1); INSPECT's regions need 512 px candidate renders (slice 2).
+8. Section 2.3 and the consent text say "usually 8 to 12" photos; the phone keeps at most 10 (unchanged from
+   revision 1, item 2.5.5).
+
+---
+
+*Revision 1 follows (2026-11-16, before rule 32). Part A and the verified facts of section 2 stay valid; the rest is
+history and marked where superseded.*
 
 ## 1. Why
+
+*Revision 1 text. The owner's later scan and rule 32 are in R1; "only part C aims at that" below is superseded: the
+answer is now the refinement layer of section R.*
 
 The owner scanned a real chair on the local test stack (2026-11-16). What happened, as reported to this spec:
 
@@ -29,6 +568,9 @@ told him to shoot the back; they would not have produced a good chair. Only part
 aims at that, and whether it works for an upholstered chair is not measured yet.
 
 ## 2. Verified current state (code read 2026-11-16)
+
+*Still valid; R2 adds what revision 2 depends on. 2.4 describes the photo-model route, which rule 32 f keeps apart from
+object capture (its scan measurement is finding R2.10).*
 
 ### 2.1 What the judge returns
 
@@ -132,6 +674,9 @@ aims at that, and whether it works for an upholstered chair is not measured yet.
 
 ## 3. Design
 
+*Revision 1. Part A stays valid (built: section 11; R7.4 moves it to the final model). Parts B, C0, C and D are
+superseded by section R (R0).*
+
 Four parts, each behind its own setting and shippable alone. Recommended order: **A, B, C0 (a measurement), C, D**.
 A is the owner's explicit choice and needs no new model call. B is small but helps only locally damaged scans. C is
 the only part that can turn a poor scan into a good model, and it must be measured before it is wired in.
@@ -207,6 +752,8 @@ false hold nobody looks at; question Q2 offers a "send to the team anyway" butto
 
 ### Part B — Judge-directed repair with deterministic operations
 
+*Superseded by R4–R6 (its hole and piece operations are T1 ops of the loop; its strategy call is INSPECT).*
+
 **The problem with "the judge names the fault's place".** A flaw is a code and one of six small orthographic views
 whose names do not match the product's sides (2.1). A model cannot give usable coordinates from that, and asking it
 for coordinates would be asking it to invent them. But the worker already **measures** every opening and every
@@ -275,6 +822,8 @@ not the answer to that chair.
 
 ### Part C0 — Measurement before part C (no product code)
 
+*Cancelled (rule 32 e); its 5 USD approval is not reused.*
+
 A read-only run with the existing spike tooling (`apps/api/test/live/capture/`, `apps/worker/src/photo-model/cli.ts`)
 on the owner's real scans, at most 5 USD:
 
@@ -288,6 +837,10 @@ C is wired in only for what this run supports. If scan frames fail the slot rule
 product photos, C asks the vendor for the missing photos instead of using the frames alone.
 
 ### Part C — Rebuild from frames (the hybrid of rule 18)
+
+*Superseded (rules 32 b and 32 f): no rebuild from zero, scan frames never feed a photo build, no photo model offered
+in place of a scan. C1, C2, C3 and the vocabulary list are kept as history; the vocabulary additions may still serve the
+photo/video workflow on its own.*
 
 What rule 18 asks is mostly present (2.4). Missing are the link from a held scan, the frames as input, and the
 builder's reach.
@@ -338,6 +891,9 @@ Proposed first: the leaning box and the curved band, because the owner's test pr
 
 ### Part D — Per-part repair (keep the scanned seat, rebuild the melted legs)
 
+*Superseded by tier T3 (R4): now in scope (rule 32 b), fitted to the scan's own geometry rather than to OC-10a's frame
+layer, which rule 32 f keeps out of object capture.*
+
 **Assessment: feasible for one narrow class, not now.**
 
 The class: a product that stands on separate legs under a roughly horizontal underside (chairs, tables, sofas and
@@ -363,6 +919,8 @@ D reuses B's job and gate and C's frame layer, so it comes after both and after 
 
 ## 4. Owner rule 19 — no invented detail
 
+*Rows B, C2, C vocabulary and D are superseded by the trace and check columns of R4.*
+
 Every part of a model must trace back to a frame, the scan or the stated size, and every layer is checked
 automatically before its output is used.
 
@@ -380,6 +938,9 @@ synthesises a texture, a pattern or a surface that was not seen; where that woul
 shoot (A) or a built part in a plain colour.
 
 ## 5. Consent and privacy
+
+*Superseded by R10 for B, C and D. The C2 analysis below led to the amendment of rule 30 c, which R10 recommends
+reverting.*
 
 Read: `packages/legal/documents/object_capture/{tr,en}/v1.md`, `v2.md`; `apps/api/src/users/consent.ts`
 (`OBJECT_CAPTURE_PURPOSE_VERSION = { SCAN_FRAMES: 1, PRODUCT_PHOTOS: 2 }`).
@@ -417,6 +978,8 @@ Read: `packages/legal/documents/object_capture/{tr,en}/v1.md`, `v2.md`; `apps/ap
 - New prompts keep the judge's rule: nothing about people, faces, signs or the premises in any answer.
 
 ## 6. Cost per scan
+
+*Superseded by R9 (rows A and "Today" still hold).*
 
 Prices from `apps/api/src/ai/ai-pricing.ts` (Opus 5.5: 4 USD per million input tokens, 20 per million output; Haiku
 5.5: 0.10 and 0.50). A 1280 px frame is about 1,600 input tokens, a 512 px render about 350, a 256 px render about
@@ -472,6 +1035,8 @@ All migrations are additive; each rollback is the listed `DROP`. No migration is
 
 ### Part B
 
+*Superseded by R7.*
+
 - `analysisReportV3Schema` (`repair/contracts.ts`): v2 plus `candidates[] { id, kind, loopId | componentId, area,
   diameter, centroid, normal, facing }` and the candidate pictures' manifest. v1 and v2 stay frozen.
 - Table `capture_repair_plans`: `id`, `root_asset_id` (FK, cascade), `evidence_id` (FK, set null), `analysis_hash`,
@@ -492,6 +1057,8 @@ All migrations are additive; each rollback is the listed `DROP`. No migration is
 
 ### Part C
 
+*Superseded (rules 32 b, 32 f); nothing of it was built.*
+
 - C1: no table. Vendor web and phone get the offer on a held scan; it links to the existing photo-model page.
 - C2: no new table. `capture_evidence` gets `derived_from_id` (FK to itself, set null) so that a derived set ends
   with its source (the sweep treats a derived set whose source is gone as due). Rollback: `DROP COLUMN`. One route:
@@ -503,6 +1070,10 @@ All migrations are additive; each rollback is the listed `DROP`. No migration is
   evidence upload (a new optional field; an old server ignores it).
 
 ### 7.1 New vendor-facing sentences (drafts; none may be shown before the owner has read it)
+
+*The part A rows are as built and released (rule 31). The rows for B, C1 and C2 (`captureRepair.directed`,
+`captureHold.buildOffer`, `.buildButton`, `photoSet.fromScan.*`) are withdrawn: never built, and C1/C2 contradict rule
+32 f. Revision 2's sentences are in R8.*
 
 Polite plural, as the advice sentences (rule 25 c).
 
@@ -553,6 +1124,8 @@ tutulan tarama incelemeye alındı" / "Scan held by the AI check pulled into rev
 
 ## 8. Tests and measurement
 
+*The A items stand. B, C2 and the C/D rows of 8.4 are superseded by the slice acceptance of R12.*
+
 ### 8.1 Unit (no database, no Blender, no network)
 
 - A: `reviewGate` over a table of cases: every structural flaw and severity, the three score ranges, both
@@ -600,6 +1173,9 @@ tutulan tarama incelemeye alındı" / "Scan held by the AI check pulled into rev
 
 ## 9. Open questions for the owner
 
+*Q1, Q2, Q3 and Q9 were answered (rule 30; section 11). Q4 is superseded by rule 32 a and RQ5; Q5, Q6 and Q7 by
+rules 32 b and 32 f; Q8 by RQ8; Q10 is deferred (R12 "Later"). The open questions are in R14.*
+
 Each has a recommended first option.
 
 - **Q1. From when is a low-scored scan kept away from the admin?**
@@ -636,6 +1212,9 @@ Each has a recommended first option.
   (b) Skip it; ask the vendor for product photos when a view is missing. (c) Do it without a test.
 
 ## 10. Risks, and what is out of scope
+
+*Revision 1. Risks of A stand; the rest is superseded by R11 and R13. "Fused floor and wall (07c)" and "part D" are
+no longer out of scope.*
 
 **Risks**
 
