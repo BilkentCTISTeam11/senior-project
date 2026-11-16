@@ -11,9 +11,11 @@ import {
   placementCommit,
   placementPoseChanged,
   placementUndo,
+  proposeBlockAlignment,
   rotateBlockAbout,
   translateBlock,
   viewBoundsOf,
+  type BlockAlignResult,
   type BlockDoorSnapResult,
   type BlockMember,
   type BlockPose,
@@ -53,23 +55,37 @@ import {
   type DoorKind,
   type DoorRow,
 } from './blockPlacement';
-import { ghostLevelOf, IDLE_TRANSFORM, LIVE_THROTTLE_MS, NUDGE_CM, NUDGE_LONG_CM, viewToHome, type PlacementLayoutView } from './placementLayout';
-import type { NudgeDirection, PanelLine } from './useHomePlacement';
+import { ALIGN_RESIDUAL_KEY, ghostLevelOf, IDLE_TRANSFORM, LIVE_THROTTLE_MS, moveWords, NUDGE_CM, NUDGE_LONG_CM, placementAlignInput, viewToHome, type PlacementLayoutView, type ShiftWords } from './placementLayout';
+import { ALIGN_DELAY_MS, type AlignSummaryModel, type NudgeDirection, type PanelLine } from './useHomePlacement';
 
 /**
  * P3-5b (5b) and P3-5c (5c) on the phone: the "Yerleştir" mode of a pending scan. The rooms one scan session added to a home are a BLOCK
  * (`sessionBlocks`): drawn at `blockStartPose` beside the plan, dragged, turned and nudged as ONE rigid piece (every operation rewrites all member
  * entries of the P3-3d draft with `blockDraft`, one `placementCommit`, one undo step) and saved with one call of the block placement endpoint.
  * The door snap (5c) puts the block against an old room's door.
+ * "Kaymaları düzelt" (P3-5 Rev 3, owner decision 2026-11-16) aligns the block to the rest of the home as ONE rigid body with `proposeBlockAlignment`
+ * (every old room stays, D10): the new block pose is committed through the same `commit` as a drag, a turn or a door snap (one undo step), off the
+ * gesture path, and answered with the summary card of the normal mode, or with one plain sentence when nothing can be proposed.
  *
- * The mode has its own hook next to `useHomePlacement` (which it leaves untouched) and drives the same `HomeFloorPlan` through `PlacementLayoutView.groupIds`.
- * Not built here (stated in the report): "Kaymalari duzelt" with the non-members pinned (D10), the wall snap while dragging (the door snap is the snap).
+ * The mode has its own hook next to `useHomePlacement` (which it leaves untouched, apart from the shared `ALIGN_DELAY_MS`) and drives the same
+ * `HomeFloorPlan` through `PlacementLayoutView.groupIds`. Not built here: the wall snap while dragging (the door snap is the snap).
  */
 
 const DEG = Math.PI / 180;
 const NO_IDS: ReadonlySet<string> = new Set();
 const EMPTY_MARKS: BlockMarks = { crossings: 0, overlaps: 0, ids: new Set() };
 const planInput = (home: HomeDetail) => home as unknown as HomePlanInput;
+/** `homes.block.align.*` key of a NONE answer: one sentence per group of reasons (the rest is "Düzeltme bulunamadı"). */
+const NONE_KEY: Record<Extract<BlockAlignResult, { kind: 'NONE' }>['reason'], string> = {
+  ALREADY_ALIGNED: 'alreadyAligned',
+  NOTHING_TO_ALIGN: 'noWall',
+  LIMIT: 'tooFar',
+  NO_MEMBERS: 'none',
+  GROUP_FIXED: 'none',
+  UNCARRIED_MEMBERS: 'none',
+  UNSOLVABLE: 'none',
+  NOT_RIGID: 'none',
+};
 const validRoom = (s: HomeDetail['spaces'][number]) => !s.room.invalid && s.room.floorPolygon.length >= 3;
 
 /** A state value that callbacks can also read synchronously (the gesture callbacks outlive renders). */
@@ -122,6 +138,16 @@ export interface BlockDoorModel {
   linkNote: string | null;
   onClear: () => void;
 }
+/** "Kaymaları düzelt" of the block: the button, "Hesaplanıyor…", the one sentence when nothing can be proposed, and the card of the committed result. */
+export interface BlockAlignModel {
+  computing: boolean;
+  /** The button does nothing while a save runs, a block is dragged, a prompt is open or a proposal is computed. */
+  disabled: boolean;
+  onRun: () => void;
+  /** Plain-language sentence for a NONE answer (it changes nothing); null otherwise. */
+  note: string | null;
+  summary: AlignSummaryModel | null;
+}
 export interface BlockPanelModel {
   count: number;
   levels: { id: string; name: string }[];
@@ -135,6 +161,7 @@ export interface BlockPanelModel {
   onNudge: (direction: NudgeDirection, long: boolean) => void;
   onCancel: () => void;
   onSave: () => void;
+  align: BlockAlignModel;
   door: BlockDoorModel;
 }
 /** The door link of a saved block that could not be created: "Kapıyı bağla" tries again. */
@@ -166,6 +193,11 @@ export function useBlockPlacement(home: HomeDetail | undefined, viewAngle: numbe
   const [draggingIds, setDraggingIds] = useState<ReadonlySet<string> | null>(null);
   const [live, setLive] = useState<BlockMarks | null>(null);
   const [saving, setSaving] = useState(false);
+  // Kaymaları düzelt: the answer is tied to the draft it was made for (`draft`), so it disappears with the next change, undo included.
+  const [proposal, setProposal] = useState<{ draft: PlacementDraft; result: BlockAlignResult } | null>(null);
+  const [computing, setComputing] = useState(false);
+  const computingRef = useRef(false);
+  const alignTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const savingRef = useRef(false);
   const askingRef = useRef(false);
   const dragRef = useRef<DragSession | null>(null);
@@ -203,11 +235,12 @@ export function useBlockPlacement(home: HomeDetail | undefined, viewAngle: numbe
     const d = dragRef.current;
     if (d?.timer) clearTimeout(d.timer);
     dragRef.current = null;
+    if (alignTimer.current) clearTimeout(alignTimer.current);
   }, []);
 
   const commit = useCallback((next: PlacementDraft, nudge = false) => {
     const h = placementCommit(historyRef.current, next, { at: Date.now(), nudge });
-    if (h !== historyRef.current) setHistory(h);
+    if (h !== historyRef.current) { setProposal(null); setHistory(h); }
   }, [historyRef, setHistory]);
 
   /** The block pose the present draft stands for (the session frame's pose in the home frame). */
@@ -221,6 +254,11 @@ export function useBlockPlacement(home: HomeDetail | undefined, viewAngle: numbe
     const d = dragRef.current;
     if (d?.timer) clearTimeout(d.timer);
     dragRef.current = null;
+    if (alignTimer.current) clearTimeout(alignTimer.current);
+    alignTimer.current = null;
+    computingRef.current = false;
+    setComputing(false);
+    setProposal(null);
     setPair(null);
     setDoorOpen(false);
     setPick({});
@@ -267,7 +305,7 @@ export function useBlockPlacement(home: HomeDetail | undefined, viewAngle: numbe
 
   const onDrag = useCallback((point: Vec2, phase: 'start' | 'move' | 'end' | 'cancel') => {
     if (phase === 'start') {
-      if (!baseRef.current || dragRef.current || savingRef.current || askingRef.current) return;
+      if (!baseRef.current || dragRef.current || savingRef.current || askingRef.current || computingRef.current) return;
       const start = currentBlock();
       if (!start) return;
       dragRef.current = { start, down: point, block: start, moved: false, timer: null };
@@ -307,7 +345,7 @@ export function useBlockPlacement(home: HomeDetail | undefined, viewAngle: numbe
   }, [draggingIds, applied, transform]);
 
   // ── buttons ──
-  const idle = () => !!baseRef.current && !dragRef.current && !savingRef.current && !askingRef.current;
+  const idle = () => !!baseRef.current && !dragRef.current && !savingRef.current && !askingRef.current && !computingRef.current;
   const onRotate = useCallback((deltaDeg: number) => {
     if (!idle()) return;
     const block = currentBlock();
@@ -327,8 +365,45 @@ export function useBlockPlacement(home: HomeDetail | undefined, viewAngle: numbe
     commit(blockDraft(membersRef.current, translateBlock(block, dx, dz)), true);
   }, [angle, commit, currentBlock]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  /**
+   * "Kaymaları düzelt": the block is aligned to the home as one rigid body (the engine pins every old room). The proposal runs after the press (a short
+   * "Hesaplanıyor…" first), never in a gesture. If the home, the draft or the block changed under it, or a drag or save started, it is cancelled and the
+   * user is told. A MOVED answer is committed through `commit` like every other pose change: one undo step.
+   */
+  const runAlign = useCallback(() => {
+    const b = baseRef.current, ms = membersRef.current;
+    if (!b || ms.length === 0 || dragRef.current || savingRef.current || askingRef.current || computingRef.current) return;
+    const block = currentBlock();
+    if (!block) return;
+    const started = { base: b, history: historyRef.current, key: keyRef.current };
+    computingRef.current = true;
+    setComputing(true);
+    alignTimer.current = setTimeout(() => {
+      alignTimer.current = null;
+      try {
+        const bNow = baseRef.current;
+        if (!bNow || dragRef.current || savingRef.current || bNow !== started.base || historyRef.current !== started.history || keyRef.current !== started.key) {
+          toast.show(t('homes.placement.align.cancelled'));
+          return;
+        }
+        const result = proposeBlockAlignment(placementAlignInput(bNow), started.history.present, block, ms);
+        if (result.kind === 'MOVED') {
+          const next = placementCommit(started.history, blockDraft(ms, result.block), { at: Date.now(), nudge: false });
+          if (next !== historyRef.current) setHistory(next);
+          setProposal({ draft: next.present, result });
+        } else setProposal({ draft: started.history.present, result });
+      } catch {
+        toast.show(t('common.error'));
+      } finally {
+        computingRef.current = false;
+        setComputing(false);
+      }
+    }, ALIGN_DELAY_MS);
+  }, [baseRef, currentBlock, historyRef, keyRef, setHistory, t]);
+
   const onUndo = useCallback(() => {
-    if (dragRef.current || savingRef.current) return;
+    if (dragRef.current || savingRef.current || computingRef.current) return;
+    setProposal(null);
     setHistory(placementUndo(historyRef.current));
   }, [historyRef, setHistory]);
 
@@ -376,7 +451,7 @@ export function useBlockPlacement(home: HomeDetail | undefined, viewAngle: numbe
 
   // ── cancel and save ──
   const onCancel = useCallback(() => {
-    if (!baseRef.current || savingRef.current || askingRef.current) return;
+    if (!baseRef.current || savingRef.current || askingRef.current || computingRef.current) return;
     if (!placementCanUndo(historyRef.current) && historyRef.current.present === startDraft) { reset(); return; }
     askingRef.current = true;
     void ask(t('homes.placement.confirm.discardTitle'), undefined, t('homes.placement.confirm.discard'), t('homes.placement.confirm.keep'))
@@ -435,7 +510,7 @@ export function useBlockPlacement(home: HomeDetail | undefined, viewAngle: numbe
 
   const onSave = useCallback(async () => {
     const b = baseRef.current, key = keyRef.current, ms = membersRef.current;
-    if (!b || !key || ms.length === 0 || savingRef.current || askingRef.current || dragRef.current) return;
+    if (!b || !key || ms.length === 0 || savingRef.current || askingRef.current || dragRef.current || computingRef.current) return;
     askingRef.current = true;
     try {
       const draftNow = historyRef.current.present;
@@ -555,6 +630,39 @@ export function useBlockPlacement(home: HomeDetail | undefined, viewAngle: numbe
     };
   }, [applyBlockPose, base, clearPick, doorOpen, doorResult, memberIds, num, pair, pairHolds, pick, rowsOf, setPickPart, t, toggleDoor]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const nameOf = useCallback((id: string) => base?.spaces.find((s) => s.id === id)?.room.name ?? '', [base]);
+  const shiftParts = useCallback((w: ShiftWords): string | null => {
+    const parts: string[] = [];
+    if (w.rightCm !== 0) parts.push(t(w.rightCm > 0 ? 'homes.placement.right' : 'homes.placement.left', { cm: num(w.rightCm) }));
+    if (w.upCm !== 0) parts.push(t(w.upCm > 0 ? 'homes.placement.up' : 'homes.placement.down', { cm: num(w.upCm) }));
+    const turn = Math.abs(w.deg) >= 0.1 ? t('homes.placement.turned', { deg: num(w.deg, 1) }) : null;
+    if (parts.length === 0 && !turn) return null;
+    return [parts.join(', '), turn].filter(Boolean).join(' · ');
+  }, [num, t]);
+
+  // The answer of "Kaymaları düzelt" is shown while it is the latest step (the draft it was made for is still the present one).
+  const answer = proposal && proposal.draft === draft ? proposal.result : null;
+  const alignNote = answer && answer.kind === 'NONE' ? t(`homes.block.align.${NONE_KEY[answer.reason]}`) : null;
+  const alignSummary = useMemo<AlignSummaryModel | null>(() => {
+    if (!answer || answer.kind !== 'MOVED') return null;
+    const a = (key: string, options?: Record<string, unknown>) => t(`homes.placement.align.${key}`, options);
+    const { summary } = answer;
+    // The block moves as one piece: one line for it, not one per room.
+    const parts = shiftParts(moveWords(summary.move, angle));
+    const block = t('homes.block.align.blockName');
+    const moves = [{ id: 'block', text: parts ? a('moveLine', { room: block, parts }) : a('moveTiny', { room: block }), big: summary.big }];
+    const counts: { key: string; text: string }[] = [];
+    if (summary.before.crossings > 0 || summary.after.crossings > 0) counts.push({ key: 'crossings', text: a('crossings', { before: summary.before.crossings, after: summary.after.crossings }) });
+    if (summary.before.flagged > 0 || summary.after.flagged > 0) counts.push({ key: 'flagged', text: a('flagged', { before: summary.before.flagged, after: summary.after.flagged }) });
+    const residual: PanelLine[] = summary.residual.map((r) => {
+      const cm = r.reason === 'DOOR_OFFSET' ? num(Math.max(1, Math.abs(r.d ?? 0) * 100)) : num(Math.abs(r.d ?? 0) * 100);
+      return { key: `r-${r.pairKey}-${r.reason}`, tone: 'warn', text: a(ALIGN_RESIDUAL_KEY[r.reason], { a: nameOf(r.spaceIds[0]), b: nameOf(r.spaceIds[1]), cm }) };
+    });
+    for (const blocked of summary.blocked) residual.push({ key: `b-${blocked.spaceId}`, tone: 'warn', text: a('blocked', { room: nameOf(blocked.spaceId) }) });
+    const fixed = summary.fixedSpaceIds.map(nameOf).filter(Boolean);
+    return { empty: false, moves, fixedText: fixed.length > 0 ? a('fixed', { rooms: fixed.join(', ') }) : null, counts, residual };
+  }, [angle, answer, nameOf, num, shiftParts, t]);
+
   const panel = useMemo<BlockPanelModel | null>(() => {
     if (!base) return null;
     const lines: PanelLine[] = [];
@@ -567,10 +675,11 @@ export function useBlockPlacement(home: HomeDetail | undefined, viewAngle: numbe
       levels: levels.filter((l) => base.spaces.some((s) => s.levelId === l.id && validRoom(s))).map((l) => ({ id: l.id, name: l.name })),
       levelId, onLevel: setLevel,
       marks: { crossings: marks.crossings, overlaps: marks.overlaps, lines },
-      canUndo: placementCanUndo(history) && !draggingIds && !saving, onUndo, saving, onRotate, onNudge, onCancel, onSave: () => { void onSave(); },
+      canUndo: placementCanUndo(history) && !draggingIds && !saving && !computing, onUndo, saving, onRotate, onNudge, onCancel, onSave: () => { void onSave(); },
+      align: { computing, disabled: saving || computing || !!draggingIds, onRun: runAlign, note: alignNote, summary: alignSummary },
       door,
     };
-  }, [base, door, draggingIds, history, levelId, levels, marks, members.length, onCancel, onNudge, onRotate, onSave, onUndo, saving, setLevel, t]);
+  }, [alignNote, alignSummary, base, computing, door, draggingIds, history, levelId, levels, marks, members.length, onCancel, onNudge, onRotate, onSave, onUndo, runAlign, saving, setLevel, t]);
 
   const pending = useMemo<PendingBlockView[]>(() => (home ? pendingBlocks(home).map((b) => ({ key: b.key, count: b.members.length })) : []), [home]);
   const linkModel: BlockLinkModel | null = pendingLink

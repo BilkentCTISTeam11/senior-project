@@ -761,6 +761,13 @@
       "banner": "Yeni taramanın odaları tek parça olarak taşınır ve döndürülür; aralarındaki konum değişmez. Eski odalar yerinde kalır.",
       "hint": "Bloğu sürükleyin ya da düğmeleri kullanın.",
       "markClear": "Eski odalarla çakışma yok.",
+      "align": {
+        "blockName": "Yeni odalar",
+        "alreadyAligned": "Yeni odalar zaten duvarlara oturuyor.",
+        "noWall": "Evdeki odalarla ortak duvar ya da kapı bulunamadı.",
+        "tooFar": "Yeni odalar evden çok uzakta: bloğu elle biraz yaklaştırın.",
+        "none": "Düzeltme bulunamadı."
+      },
       "markCrossings_one": "Eski odalarla {{count}} oda çiftinde çakışma var.",
       "markCrossings_other": "Eski odalarla {{count}} oda çiftinde çakışma var.",
       "markOverlaps_one": "{{count}} oda eski bir odanın içinde kalıyor.",
