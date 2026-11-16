@@ -152,6 +152,13 @@ it('"Odaya yerleştir" goes to the room chooser with place= and compose= carried
   expect(q('[data-testid="rooms"]')).not.toBeNull();
 });
 
+it('MOD-9c: the room chooser hand-off carries the system name and kind', async () => {
+  await mount();
+  await settle('[data-testid="place"]');
+  await act(async () => q('[data-testid="place"]')!.click());
+  expect(router.state.location.state).toEqual({ composeName: 'Bagley', composeKind: 'SOFA' });
+});
+
 it('embedded, "Odaya yerleştir" asks the host to navigate instead', async () => {
   host.embedded = true;
   await mount('', '/embed/configure/bagley');

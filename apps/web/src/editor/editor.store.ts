@@ -164,6 +164,9 @@ import {
   diffForReconfigure,
   reanchorComposition,
   findCompositionSpot,
+  orientedStorageSpot,
+  itemRoomChecker,
+  STORAGE_SKIP_CODES,
   isFreeMember,
   modularBaselineOf,
   moveComposition,
@@ -236,6 +239,7 @@ import {
   moveFreeMember,
   reclampGroups,
   relayoutGroup,
+  type RelayoutResult,
   syncMemberProducts,
   withComposition,
   type GroupAccess,
@@ -6939,16 +6943,33 @@ const state: EditorState = {
       x: (Math.min(...room.floorPolygon.map((p) => p[0])) + Math.max(...room.floorPolygon.map((p) => p[0]))) / 2,
       z: (Math.min(...room.floorPolygon.map((p) => p[1])) + Math.max(...room.floorPolygon.map((p) => p[1]))) / 2,
     };
-    const spot = findCompositionSpot(scene, room, comp, rev, dimsOf(products), start);
-    if (!spot.ok) return failGroup('NO_SPACE', 'editor.duplicateNoSpace');
-    const placed = relayoutGroup(
-      { ...synced, compositions: [...(scene.compositions ?? []), { ...comp, position: spot.position }] },
-      room,
-      rev,
-      comp,
-      { ...comp, position: spot.position },
-      { avoidStructures: 'nearest' },
-    );
+    const dims = dimsOf(products);
+    // MOD-9b (spec MOD-9 §8.3): a new STORAGE group stands with its back to the nearest wall that has room (clear of opening
+    // frames and door swings); when no wall works, and for every sofa, today's free-spot placement unchanged. New groups only:
+    // drop, move, nudge, rotate and remove-module never re-orient.
+    const relayout = (target: Composition) =>
+      relayoutGroup({ ...synced, compositions: [...(scene.compositions ?? []), target] }, room, rev, comp, target, { avoidStructures: 'nearest' });
+    const oriented: { placed?: RelayoutResult } = {};
+    if (entry.kind === 'STORAGE') {
+      // MOD-9b review: each spot is judged again AFTER the clamp, whose wall snap may slide the group (up to 12 cm, into a
+      // corner) into an opening frame or a door swing; such a spot is refused and the search goes on.
+      const check = itemRoomChecker(room, synced, dims);
+      const memberIds = comp.modules.map((m) => m.itemId);
+      orientedStorageSpot(synced, room, comp, rev, dims, start, {
+        accept: (spot) => {
+          const attempt = relayout({ ...comp, position: spot.position, rotationY: spot.rotationY });
+          if (!attempt.ok || check(attempt.scene, memberIds).some((i) => STORAGE_SKIP_CODES.has(i.code))) return false;
+          oriented.placed = attempt;
+          return true;
+        },
+      });
+    }
+    let placed = oriented.placed;
+    if (!placed) {
+      const spot = findCompositionSpot(scene, room, comp, rev, dims, start);
+      if (!spot.ok) return failGroup('NO_SPACE', 'editor.duplicateNoSpace');
+      placed = relayout({ ...comp, position: spot.position });
+    }
     if (!placed.ok) return failGroup(placed.reason, placed.reason === 'outside' ? 'editor.modular.outside' : 'editor.modular.layoutFailed');
     // Any local catalogue BLOCK refuses BEFORE the quota check (the server does the same, MOD-1a security note).
     if (groupBlocks(room, placed.scene, products, comp.id, store, catalog).length) return failGroup('BLOCKED', 'editor.modular.blocked');

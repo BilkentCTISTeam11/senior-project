@@ -3,7 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ApiError } from '../../api/client';
-import { detail, row, validDraft } from '../modular.fixtures';
+import { detail, row, storageDraft, validDraft } from '../modular.fixtures';
 import { click, tMock, type } from './testUtils';
 import { ModulesTab } from './ModulesTab';
 
@@ -185,4 +185,32 @@ it('"Bundan başla" copies a past revision into the draft and keeps the loaded b
   click(saveButton());
   expect(mocks.save.mock.calls[0]![0]).toEqual({ baseRev: 2, payload: rev1 });
   mocks.revPayload = null;
+});
+
+it('MOD-9c: a sofa system offers the sofa types; a storage system only Ünite / Köşe ünite and adds units', () => {
+  const types = () => [...label('type', q('[data-testid="module-0"]')).querySelectorAll('option')].map((o) => o.value);
+  expect(types()).toEqual(['ARM_LEFT', 'ARM_RIGHT', 'ARMLESS', 'CORNER', 'CORNER_SOFA_LEFT', 'CORNER_SOFA_RIGHT', 'CHAISE', 'CONSOLE', 'OTTOMAN']);
+  act(() => root.unmount());
+  root = createRoot(host);
+  const storage = detail({ kind: 'STORAGE', currentRevision: { rev: 1, payloadVersion: 1, payload: storageDraft() as never, createdAt: '2026-11-02T10:00:00.000Z', createdById: 'u1' } });
+  render(storage);
+  expect(types()).toEqual(['UNIT', 'CORNER_UNIT']);
+  expect([...label('type', q('[data-testid="module-0"]')).querySelectorAll('option')].map((o) => o.textContent)).toEqual(['admin.modular.moduleTypes.UNIT', 'admin.modular.moduleTypes.CORNER_UNIT']);
+  expect(label('profile', q('[data-testid="module-0"]')).value).toBe('storage');
+  expect(saveButton().disabled).toBe(false);
+  click(byText('button', 'admin.modular.modules.addModule'));
+  const added = JSON.parse(jsonText().value).modules[3];
+  expect(added.moduleType).toBe('UNIT');
+  expect(added.connectors.map((c: { profile: string }) => c.profile)).toEqual(['storage', 'storage']);
+});
+
+it('MOD-9c: a sofa type in a storage system is a client-side reason (save stays disabled)', () => {
+  act(() => root.unmount());
+  root = createRoot(host);
+  const draft = storageDraft();
+  draft.modules[1] = { ...draft.modules[1]!, moduleType: 'ARMLESS' };
+  render(detail({ kind: 'STORAGE', currentRevision: { rev: 1, payloadVersion: 1, payload: draft as never, createdAt: '2026-11-02T10:00:00.000Z', createdById: 'u1' } }));
+  expect(saveButton().disabled).toBe(true);
+  // The stored outside type is still shown as the select's value.
+  expect(label('type', q('[data-testid="module-1"]')).value).toBe('ARMLESS');
 });

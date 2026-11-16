@@ -1519,7 +1519,7 @@
       "ASSET_NOT_FAILED": "This job is no longer failed.",
       "ASSET_NOT_RETRYABLE": "The source file of this job is gone; a new upload is needed.",
       "MODULAR_SLUG_TAKEN": "This URL key is used by another system.",
-      "MODULAR_CATEGORY_INVALID": "The category must be Modular sofas or one of its subcategories.",
+      "MODULAR_CATEGORY_INVALID": "The category must be the root of the chosen kind (Modular sofas for a sofa, Storage for a shelf system) or one of its subcategories.",
       "MODULAR_VENDOR_INVALID": "This vendor was not found.",
       "MODULAR_STATUS_INVALID": "The system cannot take this status. Reasons below.",
       "MODULAR_PAYLOAD_INVALID": "The revision is not valid. Reasons below.",
@@ -2511,6 +2511,7 @@
       },
       "rev": "Rev {{rev}}",
       "coveragePresets": "Presets that would break: {{presets}}",
+      "kinds": { "SOFA": "Sofa", "STORAGE": "Shelving / storage", "WARDROBE": "Wardrobe" },
       "moduleTypes": {
         "ARM_LEFT": "Arm left",
         "ARM_RIGHT": "Arm right",
@@ -2520,7 +2521,9 @@
         "CORNER_SOFA_RIGHT": "Corner sofa (arm right)",
         "CHAISE": "Chaise",
         "CONSOLE": "Console / table",
-        "OTTOMAN": "Ottoman"
+        "OTTOMAN": "Ottoman",
+        "UNIT": "Unit",
+        "CORNER_UNIT": "Corner unit"
       },
       "sides": {
         "LEFT": "left",
@@ -2556,7 +2559,10 @@
         "slug": "URL key",
         "slugInvalid": "2–80 characters: lowercase letters, digits and hyphens. “revisions” and “by-product” are reserved.",
         "category": "Category",
-        "submit": "Create"
+        "submit": "Create",
+        "kind": "Type",
+        "kindSofa": "Sofa",
+        "kindStorage": "Shelving / storage"
       },
       "general": {
         "title": "General",
@@ -2568,6 +2574,7 @@
         "slug": "URL key",
         "createdAt": "Created",
         "updatedAt": "Updated",
+        "kind": "Type",
         "actions": {
           "publish": "Publish",
           "republish": "Publish again",
@@ -2709,6 +2716,8 @@
         "connector-face": "Connector “{{b}}” of module {{a}} is more than 5 mm off its face.",
         "connector-mates": "The mating of connector “{{b}}” of module {{a}} is wrong.",
         "free": "{{a}}: only an ottoman is free, and it has no connectors.",
+        "type-kind": "{{a}}: this module type is not allowed in this kind of system.",
+        "free-kind": "{{a}}: free modules exist only in sofa systems.",
         "preset-module": "Preset “{{a}}” uses the unknown module “{{b}}”.",
         "preset-layout": "Preset “{{a}}” cannot be laid out: {{reason}}",
         "preset-overlap": "Modules of preset “{{a}}” overlap.",
@@ -8076,6 +8085,7 @@
       "total": "Total",
       "modules": "{{count}} modules in total",
       "dimensions": "{{width}} × {{depth}} cm",
+      "dimensionsHeight": "{{width}} × {{depth}} × {{height}} cm",
       "legs": "Legs: {{legs}} cm",
       "unpriced": "{{count}} modules have no price"
     },
@@ -8141,6 +8151,36 @@
       "notFoundTitle": "This version was not found",
       "notFoundBody": "The privacy notice version you asked for does not exist.",
       "currentLink": "Open the current privacy notice"
+    }
+  },
+  "modularStorage": {
+    "configurator": {
+      "loading": "Loading the shelf system…",
+      "finish": {
+        "group": "Colour (whole shelf system)"
+      },
+      "canvas": {
+        "alt": "Shelf system preview. Size: {{dimensions}}. Modules: {{modules}}.",
+        "altNoSize": "Shelf system preview. Modules: {{modules}}."
+      }
+    },
+    "editor": {
+      "modular": {
+        "lastModule": "The last module cannot be removed. Delete the shelf system.",
+        "toolbar": "Shelf system tools",
+        "toolbarHint": "Arrow keys: nudge the shelf system 5 cm. R: turn 15°.",
+        "deleteTitle": "What should be deleted?",
+        "deleteBody": "Remove one module or delete the whole shelf system.",
+        "deleteGroupGuests": "{{count}} item(s) on the shelf system go too.",
+        "removeGroup": "Delete shelf system",
+        "sheetTitle": "Shelf system configurator",
+        "sheetUnavailable": "This shelf system can't be opened right now.",
+        "failed": "The shelf system could not be placed. Try again."
+      }
+    },
+    "placement": {
+      "systemSofa": "{{system}} shelf system",
+      "sofa": "modular shelf system"
     }
   },
   "buildings": {

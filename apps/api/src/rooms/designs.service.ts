@@ -235,6 +235,8 @@ export interface DesignModularCatalogue {
   systems: {
     id: string;
     status: string;
+    /** MOD-9a: the system kind (SOFA, STORAGE). */
+    kind: string;
     currentRev: number;
     revisions: Record<string, unknown>;
     mapping: ReturnType<typeof publicMappingOf>[];
@@ -655,6 +657,7 @@ export class DesignsService {
         return {
           id: systemId,
           status: entry.status,
+          kind: entry.kind,
           currentRev: entry.currentRev,
           revisions: Object.fromEntries([...entry.revisions].sort(([a], [b]) => a - b).map(([rev, payload]) => [String(rev), payload])),
           // Only the rows the provider's mapping holds, so the two reads of one request cannot disagree.

@@ -32,7 +32,7 @@ const BODIES: [string, string[]][] = [
   ['ModularRetiredRowResponse', keys<Api.ModularRetiredRow>({ moduleKey: true, finishKey: true, productId: true, variantId: true })],
   ['ModularValidateResponse', keys<Api.ModularValidateResult>({ systemId: true, status: true, currentRev: true, issues: true, presets: true, coverage: true, retired: true })],
   // Request bodies.
-  ['CreateModularSystemDto', keys<Api.CreateModularSystemBody>({ vendorId: true, name: true, slug: true, categoryId: true })],
+  ['CreateModularSystemDto', keys<Api.CreateModularSystemBody>({ vendorId: true, name: true, slug: true, categoryId: true, kind: true })],
   ['UpdateModularSystemDto', keys<Api.UpdateModularSystemBody>({ contentVersion: true, name: true, status: true })],
   ['CreateModularRevisionDto', keys<Api.CreateModularRevisionBody>({ baseRev: true, payload: true })],
   ['PutModularMappingDto', keys<Api.PutModularMappingBody>({ contentVersion: true, set: true, remove: true })],

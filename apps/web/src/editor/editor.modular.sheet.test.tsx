@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as EditorApi from './editor.api';
 import type * as ReactRouter from 'react-router';
 import { requiredSceneCapabilities, type ComposeDraft } from '@keyif/scene-schema';
-import { ottomanView, view as publicView } from '../configurator/modular.fixtures';
+import { ottomanView, storageView, view as publicView } from '../configurator/modular.fixtures';
 import { fakeGltf, resetR3f, setGltfLoaded, silenceIntrinsicWarnings } from '../test-r3f-viewer';
 import { testI18n } from '../test-i18n';
 import { EditorShell } from './EditorShell';
@@ -201,6 +201,21 @@ describe('new group', () => {
     expect(mocks.byId).toHaveBeenCalledWith(draft.s, expect.anything());
     expect(mocks.bySlug).not.toHaveBeenCalled();
     expect(qa('[data-testid^="tile-"]')).toHaveLength(2);
+  });
+});
+
+describe('MOD-9c: a storage system', () => {
+  it('the sheet reads "Raf sistemi yapılandırıcı" and the configurator the storage wording; a sofa keeps "Kanepe yapılandırıcı"', async () => {
+    await open({ mode: 'new', systemSlug: 'bagley' });
+    expect(q('[data-testid="modular-sheet"]')!.getAttribute('aria-label')).toBe('Kanepe yapılandırıcı');
+    escape(q('[data-testid="modular-sheet"]'));
+    await vi.waitFor(() => expect(q('[data-testid="modular-sheet"]')).toBeNull());
+    for (const row of storageView().mapping) setGltfLoaded(row.product.mobileGlb!, fakeGltf(0).gltf);
+    mocks.bySlug.mockImplementation(async () => storageView());
+    await open({ mode: 'new', systemSlug: 'iris-cx' });
+    expect(q('[data-testid="modular-sheet"]')!.getAttribute('aria-label')).toBe('Raf sistemi yapılandırıcı');
+    expect(q('[data-testid="dimensions"]')!.textContent).toBe('120 × 29 × 120 cm');
+    expect(qa('[data-testid^="free-add-"]')).toEqual([]);
   });
 });
 

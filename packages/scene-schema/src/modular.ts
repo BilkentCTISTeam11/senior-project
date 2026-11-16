@@ -50,8 +50,32 @@ export const ModularModuleTypeSchema = z.enum([
   /** MOD-7 7c: a joined non-seat block (table top / storage / console) that sits between two seats or at an end. */
   'CONSOLE',
   'OTTOMAN',
+  /** MOD-9: a storage module (shelf / bookcase cube) that joins left and right, at any height. */
+  'UNIT',
+  /** MOD-9: a storage corner piece that turns the run 90° (joins like `CORNER`). */
+  'CORNER_UNIT',
 ]);
 export type ModularModuleType = z.infer<typeof ModularModuleTypeSchema>;
+
+/**
+ * MOD-9: the kind of a modular system (the `ModularSystemKind` DB enum). `WARDROBE` is reserved (CV3-09) and refused by
+ * the database; it has no module types.
+ */
+export const ModularSystemKindSchema = z.enum(['SOFA', 'STORAGE', 'WARDROBE']);
+export type ModularSystemKind = z.infer<typeof ModularSystemKindSchema>;
+
+/**
+ * MOD-9 §2: the module types a revision of each kind may use. Sofa types never appear in a STORAGE system and storage
+ * types never in a SOFA system (`validateModularRevPayload(payload, kind)` reason `type-kind`).
+ */
+export const MODULE_TYPES_BY_KIND: Readonly<Record<ModularSystemKind, readonly ModularModuleType[]>> = {
+  SOFA: ['ARM_LEFT', 'ARM_RIGHT', 'ARMLESS', 'CORNER', 'CORNER_SOFA_LEFT', 'CORNER_SOFA_RIGHT', 'CHAISE', 'CONSOLE', 'OTTOMAN'],
+  STORAGE: ['UNIT', 'CORNER_UNIT'],
+  WARDROBE: [],
+};
+
+/** MOD-9 §2: only these kinds may have free (posed) modules; `free` stays sofa-only (OTTOMAN). */
+export const FREE_MODULE_KINDS: readonly ModularSystemKind[] = ['SOFA'];
 
 /** The outward face a connector sits on. */
 export const ModularConnectorSideSchema = z.enum(['LEFT', 'RIGHT', 'FRONT']);

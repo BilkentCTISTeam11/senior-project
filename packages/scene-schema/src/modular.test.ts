@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
   CompositionSchema,
+  FREE_MODULE_KINDS,
+  MODULE_TYPES_BY_KIND,
   ModularConnectorSchema,
+  ModularModuleTypeSchema,
+  ModularSystemKindSchema,
   ModularSystemRevPayloadSchema,
   PlacedItemSchema,
   SceneDocumentSchema,
@@ -65,6 +69,32 @@ describe('MOD-1a ModularSystemRevPayloadSchema', () => {
     expect(ok(ModularConnectorSchema, connector({ side: 'FRONT', z: 0.5 }))).toBe(false);
     expect(ok(ModularConnectorSchema, connector({ mates: 'LEFT' }))).toBe(false);
     expect(ok(ModularConnectorSchema, connector({ side: 'FRONT', mates: 'FRONT' }))).toBe(false);
+  });
+});
+
+describe('MOD-9 module types by kind', () => {
+  it('lists the sofa types for SOFA, the storage types for STORAGE and none for the reserved WARDROBE', () => {
+    expect(ModularSystemKindSchema.options).toEqual(['SOFA', 'STORAGE', 'WARDROBE']);
+    expect(MODULE_TYPES_BY_KIND.SOFA).toEqual([
+      'ARM_LEFT', 'ARM_RIGHT', 'ARMLESS', 'CORNER', 'CORNER_SOFA_LEFT', 'CORNER_SOFA_RIGHT', 'CHAISE', 'CONSOLE', 'OTTOMAN',
+    ]);
+    expect(MODULE_TYPES_BY_KIND.STORAGE).toEqual(['UNIT', 'CORNER_UNIT']);
+    expect(MODULE_TYPES_BY_KIND.WARDROBE).toEqual([]);
+    expect(FREE_MODULE_KINDS).toEqual(['SOFA']);
+  });
+
+  it('every module type belongs to exactly one kind', () => {
+    for (const type of ModularModuleTypeSchema.options) {
+      const kinds = ModularSystemKindSchema.options.filter((k) => MODULE_TYPES_BY_KIND[k].includes(type));
+      expect(kinds, type).toHaveLength(1);
+    }
+  });
+
+  it('a payload parses with UNIT and CORNER_UNIT modules (the kind rule is the engine validator\'s)', () => {
+    const unit = module({ key: 'cx1', moduleType: 'UNIT' });
+    const corner = module({ key: 'cx3c', moduleType: 'CORNER_UNIT' });
+    expect(ok(ModularSystemRevPayloadSchema, payload({ modules: [unit, corner], presets: [] }))).toBe(true);
+    expect(ok(ModularSystemRevPayloadSchema, payload({ modules: [module({ moduleType: 'SHELF' })] }))).toBe(false);
   });
 });
 
