@@ -303,11 +303,14 @@ export function fileSuspectedSide(signals: FileSignals): Side | null {
 }
 
 export type PhoneFact = 'NO_SCAN_PASS' | 'SCAN_PASS' | 'UNKNOWN';
-/** The phone's fact from `assets_3d.capture_facts` (validated by the API; read defensively here). Absent is UNKNOWN. */
+/**
+ * The phone's fact from `assets_3d.capture_facts` (validated by the API; read defensively here). Absent is UNKNOWN.
+ * Versions 1 and 2 carry the same `userCompletedScanPass`; version 2 (OC-11 poses spike, 474dd073) only adds the frame poses.
+ */
 export function phoneFact(captureFacts: unknown): PhoneFact {
   if (captureFacts === null || typeof captureFacts !== 'object' || Array.isArray(captureFacts)) return 'UNKNOWN';
   const facts = captureFacts as Record<string, unknown>;
-  if (facts.schemaVersion !== 1 || typeof facts.userCompletedScanPass !== 'boolean') return 'UNKNOWN';
+  if ((facts.schemaVersion !== 1 && facts.schemaVersion !== 2) || typeof facts.userCompletedScanPass !== 'boolean') return 'UNKNOWN';
   return facts.userCompletedScanPass ? 'SCAN_PASS' : 'NO_SCAN_PASS';
 }
 

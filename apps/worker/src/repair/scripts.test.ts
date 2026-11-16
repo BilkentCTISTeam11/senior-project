@@ -48,7 +48,7 @@ describe('controlled repair scripts', () => {
     const docstringEnd = floor.indexOf('"""', 3) + 3;
     expect(floor.startsWith('"""')).toBe(true);
     for (const line of floor.slice(docstringEnd).split('\n')) {
-      if (/^\S/.test(line)) expect(line).toMatch(/^(def |FLOOR_[A-Z_]+ = )/);
+      if (/^\S/.test(line)) expect(line).toMatch(/^(def |FLOOR_[A-Z_]+ = |# |from mathutils\.geometry import delaunay_2d_cdt$)/);
     }
     expect(floor).toContain("bmesh.ops.bisect_plane(bm, geom=geometry, dist=1e-7, plane_co=(0.0, 0.0, cut_y), plane_no=(0.0, 0.0, 1.0), clear_inner=True)");
     expect(floor).toContain("build_patch_object(patch, 'Keyif repair remove_floor')");

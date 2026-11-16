@@ -82,13 +82,18 @@ describe.skipIf(!enabled)('OC-11 floor removal on synthetic meshes (Blender)', (
 
   it('a slab fused under a sled is detected and removed; the child passes the gate', async () => {
     const declared = { width: 0.5, depth: 0.55, height: 0.85 };
-    const { before, after } = await run('sled_on_slab', files.get('sled_on_slab')!, declared, evidence);
+    const { before, after, metrics } = await run('sled_on_slab', files.get('sled_on_slab')!, declared, evidence);
     expect(before.strategy.strategy).toBe('remove_floor');
     const layer = before.fusedFloor!.layer!;
     expect(layer.top).toBeGreaterThan(0.015); expect(layer.top).toBeLessThan(0.03);
     expect(layer.area).toBeGreaterThan(0.15);
     expect(after!.boundaryEdgeCount).toBe(0);
-    expect(after!.bounds.height).toBeCloseTo(before.bounds.height - layer.cut, 2);
+    // The runners and the crossbar (radius 15 mm, axis 25 mm up, so their undersides 10 mm up) are closed round again:
+    // the model stands on their undersides, not on the cut at 26 mm, and no level strip is left.
+    expect(metrics).toMatchObject({ floor: { capLoops: 3, roundLoops: 3, flatLoops: 0 } });
+    expect((metrics as { floor: { medianRadius: number } }).floor.medianRadius).toBeCloseTo(0.015, 3);
+    expect(before.bounds.height - after!.bounds.height).toBeCloseTo(0.010, 2);
+    expect(after!.fusedFloor!.flatBottom!.width).toBeLessThan(0.006);
     expect(detectFusedFloor(after!).detected).toBe(false);
   }, 600_000);
 
@@ -119,6 +124,7 @@ describe.skipIf(!enabled || !process.env.FLOOR_REMOVAL_SCAN)('OC-11 floor remova
       triangles: [before.triangleCount, after?.triangleCount], bounds: [before.bounds, after?.bounds] }));
     expect(before.strategy.strategy).toBe('remove_floor');
     expect(after!.boundaryEdgeCount).toBe(before.boundaryEdgeCount);
+    expect((metrics as { floor: { roundLoops: number } }).floor.roundLoops).toBeGreaterThan(0);
   }, 900_000);
 });
 

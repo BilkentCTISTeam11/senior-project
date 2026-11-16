@@ -67,12 +67,24 @@ def box(name, mat, x0, x1, y0, y1, z0, z1):
     return link(name, bm, mat)
 
 
-def tube(name, mat, start, end, radius, segments=24):
-    """A closed cylinder from glTF point `start` to `end`."""
+def tube(name, mat, start, end, radius, segments=24, ring_step=0.01):
+    """A closed cylinder from glTF point `start` to `end`, with a ring of vertices every `ring_step` along it (a scanned
+    tube has vertices all along its length, which the rounded closure reads its sections from)."""
     a, b = blender(*start), blender(*end)
     axis = b - a
+    rings = max(1, int(math.ceil(axis.length / ring_step)))
     bm = bmesh.new()
-    bmesh.ops.create_cone(bm, cap_ends=True, cap_tris=False, segments=segments, radius1=radius, radius2=radius, depth=axis.length)
+    loops = []
+    for r in range(rings + 1):
+        z = -axis.length / 2 + axis.length * r / rings
+        loops.append([bm.verts.new((radius * math.cos(2 * math.pi * s / segments), radius * math.sin(2 * math.pi * s / segments), z)) for s in range(segments)])
+    for r in range(rings):
+        for s in range(segments):
+            t = (s + 1) % segments
+            bm.faces.new([loops[r][s], loops[r][t], loops[r + 1][t], loops[r + 1][s]])
+    bm.faces.new(list(reversed(loops[0])))
+    bm.faces.new(loops[-1])
+    bmesh.ops.recalc_face_normals(bm, faces=list(bm.faces))
     rotation = Vector((0.0, 0.0, 1.0)).rotation_difference(axis.normalized()).to_matrix().to_4x4()
     bm.transform(Matrix.Translation((a + b) / 2) @ rotation)
     return link(name, bm, mat)
@@ -124,8 +136,9 @@ def sled_chair():
 reset()
 sled_chair()
 floor = material('Floor', (0.75, 0.72, 0.68))
-# The floor: flat top 25 mm up (the runners' axis), an underside between 0 and 14 mm, reaching the runners' and the crossbar's axes.
-slab('Floor', floor, -0.22, 0.22, -0.28, 0.22, 0.025, lambda x, z: 0.007 + 0.007 * math.sin(9 * x) * math.cos(11 * z))
+# The floor: flat top 25 mm up (the runners' axis), an underside between 0 and 14 mm, reaching 8 mm into the runners and
+# the crossbar from inside (their outer halves stand clear of it, as the owner's chair's runners did).
+slab('Floor', floor, -0.213, 0.213, -0.263, 0.22, 0.025, lambda x, z: 0.007 + 0.007 * math.sin(9 * x) * math.cos(11 * z))
 export('sled_on_slab')
 
 reset()

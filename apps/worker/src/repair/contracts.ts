@@ -79,11 +79,19 @@ export const fusedFloorSchema = z.object({
     thickness: finite, supportCells: count, supportArea: nonnegative, strayLowCells: count,
     /** Mean linear colour of the layer's top and of the rest seen from above; null when no texture could be read. Recorded, never decides. */
     colour: z.object({ layer: rgb, rest: rgb, contrast: nonnegative }).strict().nullable(),
+    /** The supports' undersides seen beside the layer (p10, p50): where their rounded closure must reach again. */
+    supportBottom: z.object({ p10: finite, p50: finite }).strict().nullable(),
+    /** The supports' height there (p50): a lying tube's diameter. */
+    supportHeight: nonnegative.nullable(),
+    /** Plan area of what the cut passes through outside the layer: what a flat closure would cover. */
+    cutSection: nonnegative,
   }).strict().nullable(),
-  /** Above the cut + 1 cm, with the extents there: what the child must keep. */
+  /** Above the cut + 1 cm (from the profile), with the extents there: what the child must keep. */
   above: projectionSchema.extend({ width: nonnegative, depth: nonnegative }).strict().nullable(),
-  /** Above the lowest point + 1 cm: what a child is compared by. */
-  aboveLowest: projectionSchema.nullable(),
+  /** Projected areas above each level lowest + k × step (k = 0 … n − 1): a child is compared at its matching level. */
+  profile: z.object({ step: finite.positive(), top: z.array(nonnegative).max(128), front: z.array(nonnegative).max(128), side: z.array(nonnegative).max(128) }).strict().nullable(),
+  /** Level downward faces within 3 cm of the lowest point: their plan area and the width of the widest strip of them. */
+  flatBottom: z.object({ area: nonnegative, width: nonnegative }).strict().nullable(),
 }).strict();
 export type FusedFloor = z.infer<typeof fusedFloorSchema>;
 export const analysisReportV2Schema = analysisReportSchema.extend({
@@ -101,8 +109,13 @@ export const analysisReportV2Schema = analysisReportSchema.extend({
   fusedFloor: fusedFloorSchema.optional(),
 }).strict();
 export type AnalysisReportV2 = z.infer<typeof analysisReportV2Schema>;
-/** What `remove_floor` did: the cut height above the root's lowest point, source faces removed, loose pieces dropped, loops capped. */
-export const floorMetricsSchema = z.object({ cut: finite, removedFaceCount: count, debrisComponents: count, capLoops: count }).strict();
+/**
+ * What `remove_floor` did: the cut height and the new lowest point above the root's lowest, source faces removed, loose
+ * pieces dropped, loops capped, of them closed round (the tube's lower arc) or flat (no circular section), the sections
+ * that fitted a circle and their median radius.
+ */
+export const floorMetricsSchema = z.object({ cut: finite, lowest: finite, removedFaceCount: count, debrisComponents: count, capLoops: count,
+  roundLoops: count, flatLoops: count, fittedPoints: count, medianRadius: nonnegative.nullable() }).strict();
 export const repairMetricsV2Schema = z.object({ schemaVersion: z.literal(2), operations: z.array(operationV2Schema).max(8), newFaceCount: count, yaw: finite, warnings: z.array(z.object({ code: z.string().max(100), faceCount: count }).strict()).max(128), floor: floorMetricsSchema.optional() }).strict();
 export type RepairMetricsV2 = z.infer<typeof repairMetricsV2Schema>;
 /**

@@ -77,16 +77,29 @@ No layer found, or any rule failing: no change, the reasons are recorded.
    materials; the cut edges' UVs are interpolated by the bisect.
 3. Debris: components of the welded result that lie wholly below cut + 2 cm and hold less than 1 % of the surface are
    deleted (the slab's loose remains).
-4. The cut is closed **only along the cut's own cross-section**: every welded boundary loop lies on the cut plane
-   (within 0.1 mm) and is filled flat, facing down, in a patch object coloured from the retained faces next to it
-   (`neighbour_colour`, as v1's caps). A loop inside another loop of the same piece is a hole in it. A loop off the
-   plane, a boundary edge outside a loop, or a fill whose area differs from the outline's (a self-crossing outline)
-   refuses the whole operation (nothing exported counts as a repair).
-5. The model is moved down by the cut height, so it stands on y = 0 at its lowest real contact. No turn is applied
-   (alignment is not part of this operation), and no other operation runs with it (exclusive in slice 1).
+4. The cut is closed **with each tube's own continuation** (owner, 2026-11-16: "close the tube bottoms round first"),
+   in a patch object coloured from the tube's own retained faces next to the loop (`neighbour_colour`). Every welded
+   boundary loop lies on the cut plane (within 0.1 mm); a loop inside another loop of the same piece is a hole in it. A
+   loop off the plane, a boundary edge outside a loop, or an outline that crosses itself refuses the whole operation.
+   For each outer loop (with its holes):
+   - interior points on a 3 mm grid, at least 1.2 mm inside the outline;
+   - at each point, a **cross-section of the tube** from the nearest point of the outline through it (a 1 cm slice):
+     the retained vertices up to 4.5 cm above the cut and within 4 cm are fitted with a circle (least squares). It
+     counts when both walls are present (≥ 3 points each side), rms ≤ 3 mm, radius 4–40 mm, and its lower arc at the
+     point lies below the cut; the depth is that arc's distance below the cut;
+   - each point then takes the mean of the middle half of the depths fitted near it **at the same distance from the
+     outline** (along the tube, never across it, which would level the arc): within 1.2 cm, else 4 cm, else 10 cm
+     (bends, where the cut runs obliquely through the tube, take the sections closest in distance from the outline);
+   - a constrained Delaunay triangulation of the outline and the lowered points closes the loop; the outline is kept
+     edge for edge, so the result is watertight.
+   A loop with no interior point, or where fewer than half of the points fit a circle, is **not a tube**: it keeps the
+   flat cross-section of slice 1 and is recorded (`FLOOR_CAP_TOO_NARROW`, `FLOOR_CAP_NOT_TUBE`, `flatLoops`).
+5. The model is moved down onto its new lowest point (the rounded tubes' bottom; the cut where nothing was rounded). No
+   turn is applied (alignment is not part of this operation), and no other operation runs with it (exclusive).
 
-Consequence to report: the runners lie on the slab plane, so the cut slices their lowest 1–9 mm off lengthwise and the
-flat cap is a strip (≈ 1.5 cm wide) under each runner, seen only from below.
+What is added: only the closure of the cut, under the parts the slab swallowed, coloured as those parts; nothing above
+the cut changes. On the owner's chair the closure is 7 581 triangles (was 647 flat); about 3 cm² of it is level (the
+bottom of the arcs and bends with too few fitted sections), no level strip wider than 15 mm (a runner is ≈ 22 mm).
 
 ## Checks before the child is kept (rule 19)
 
@@ -97,11 +110,15 @@ analyses of the root and of the normalised child only:
 - watertight if the root was (boundary edges not more), non-manifold and branched counts not worse, components not
   more, no safety limit, no omitted loop;
 - surface removed ≤ 2.5 × the layer's area + 2 % of the root's surface; the child gained nothing (`after ≤ before`);
-- height = root height − cut height within 3 mm; width and depth not larger than the root's (+2 mm) and not smaller
-  than the extents above the cut (−5 mm); every dimension ≤ 1.10 × declared (best of the two footprint turns), or not
-  larger than the root's when the root was already over;
-- **nothing above the slab lost**: the projected areas (top, front, side) of the child above 1 cm are each within 3 %
-  of the root's above cut + 1 cm. Areas, because the child is recentred and regrounded by `normalizeGlb`;
+- **closed round, on the tubes' own undersides**: the child's new lowest point (root height − child height, above the
+  root's lowest) is at most the supports' seen undersides p50 + 3 mm and 2 mm below the cut, and at least their p10 −
+  5 mm; level downward faces within 3 cm of the bottom form no strip wider than the supports' height (a lying tube's
+  diameter, measured in the root) and cover at most 25 % of the cut's section (what a flat closure would cover);
+- width and depth not larger than the root's (+2 mm) and not smaller than the extents above the cut (−5 mm); every
+  dimension ≤ 1.10 × declared (best of the two footprint turns), or not larger than the root's when it was already over;
+- **nothing above the slab lost**: the projected areas (top, front, side) of the root above cut + 1 cm, against the
+  child's at the same height (its profile is measured every 1 mm above its own lowest point, so the level is matched
+  after `normalizeGlb` recentres and regrounds it), each within 3 %;
 - the six review renders are made as today (`processRepair`).
 
 A failed check rejects the child (`RepairQualityError`, no retry); the root goes to review as before.
@@ -114,7 +131,8 @@ A failed check rejects the child (`RepairQualityError`, no retry); the root goes
   report, so `repairScanV2`'s re-derivation agrees whatever the flag says later. The child's after-analysis measures the
   floor whenever the root's report has `fusedFloor`.
 - New operation and strategy `remove_floor` (contracts, `CHILD_STRATEGIES` of `db.ts`; the column is text, no
-  migration). Metrics carry `floor` (cut height, faces removed, debris components, cap loops). The child goes through
+  migration). Metrics carry `floor` (cut height, new lowest point, faces removed, debris components, cap loops, round
+  and flat loops, fitted sections, median radius). The child goes through
   the existing lineage, renders and judge. The partial-scan size check is unchanged (no floor measurement there).
 
 ## Tests
@@ -145,12 +163,21 @@ validate, re-analyse, gate, renders). Renders and analyses outside git, in the s
 | Underside p10 / p50 / p90 | 8.1 / 12.9 / 17.9 mm | — |
 | Supports, stray contacts | 515 cells (0.013 m²), 0 | — |
 | Colour (linear, recorded only) | layer (0.28, 0.24, 0.21), rest (0.20, 0.02, 0.02), contrast 0.30 | — |
-| Cut | 25.8 mm; 2 474 source faces removed, 3 loose pieces dropped, 2 loops capped with 647 triangles | — |
-| Triangles | 25 000 → 23 508 | 25 000, unchanged |
-| Bounds (m) | 0.615 × 0.676 × 0.884 → 0.615 × 0.676 × 0.858 | 0.466 × 0.541 × 0.987, unchanged |
+| Cut | 25.8 mm; 2 474 source faces removed, 3 loose pieces dropped | — |
+| Supports' seen undersides, height | p10 13.2 mm, p50 19.7 mm; 22.1 mm (≈ runner diameter) | — |
+| Closure (rounded, 2026-11-16 evening) | 1 loop round (1 888 sections fitted, median radius 12.7 mm), 1 tiny loop flat; 7 581 triangles | — |
+| Lowest tube point above the root's lowest | slice 1 (flat): 25.8 mm (the cut) → rounded: 13.0 mm | — |
+| Level faces left at the bottom | slice 1: the whole cut section (≈ 3.3 dm², ≈ 19 mm strips) → 0.3 dm², widest 15 mm | — |
+| Triangles | 25 000 → 30 442 (slice 1: 23 508) | 25 000, unchanged |
+| Bounds (m) | 0.615 × 0.676 × 0.884 → 0.615 × 0.676 × 0.871 (slice 1: 0.858) | 0.466 × 0.541 × 0.987, unchanged |
 | Watertight, pieces | 0 → 0 boundary edges, 1 → 1 | — |
-| Projections above the floor | top 0.342, front 0.282, side 0.127 m², equal before and after | — |
+| Projections above cut + 1 cm | top 0.3423, front 0.2819, side 0.1272 m², equal before and after (≤ 0.01 %) | — |
 | Time | analysis with the floor about 1.5 s, removal about 2 s | — |
 
-Doubts: the runners lie on the slab plane, so their lowest 1–9 mm go with the cut and a flat strip closes each
-underneath (seen only from below); calibration is one real scan; a lumpy-bottomed real base plate would be taken.
+Synthetic sled (radius 15 mm runners, undersides 10 mm up, slab reaching 8 mm into them): 3 loops round, median fitted
+radius 14.9 mm, new lowest 10.2 mm, widest level strip under 6 mm.
+
+Doubts: calibration is one real scan; the scanned tubes' sections are noisy (rms 1.2 / 2.4 / 4.7 mm at p10 / p50 / p90),
+so only about half of the points (the rule's minimum) fit on their own and the rest take their neighbours' depth along the tube; the
+closure's lowest point (13.0 mm) is 0.2 mm under the lowest seen tube underside p10; a lumpy-bottomed real base plate
+would be taken for a floor.

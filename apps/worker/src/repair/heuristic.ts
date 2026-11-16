@@ -195,8 +195,13 @@ export function detectFusedFloor(r: Pick<AnalysisReportV2, 'fusedFloor' | 'bound
 export const FLOOR_GATE = {
   /** Surface the removal may take: this many times the layer's area (its top, underside and rim), plus this share of the root's. */
   removedPerLayerArea: 2.5, removedSlack: 0.02,
-  /** The child's height is the root's minus the cut, within this. */
-  height: 0.003,
+  /**
+   * The child's new lowest point (root height − child height, above the root's lowest) is back at the supports' own
+   * undersides: at most their p50 + `bottomAbove` and below the cut by `belowCut`, at least their p10 − `bottomBelow`.
+   */
+  bottomAbove: 0.003, belowCut: 0.002, bottomBelow: 0.005,
+  /** Level faces left at the bottom: no strip wider than the supports' height (a lying tube's diameter), and at most this share of the cut's section. */
+  flatShare: 0.25,
   /** Width and depth: not larger than the root's (+grow), not smaller than the extents above the cut (−shrink). */
   grow: 0.002, shrink: 0.005,
   /** Each projection of the child above 1 cm is within this share of the root's above the cut + 1 cm. */
@@ -212,14 +217,19 @@ function declaredRatios(bounds: AnalysisReportV2['bounds'], declared: DeclaredSi
 }
 /**
  * The gate of a `remove_floor` child (rule 19), from the analyses only: the floor is gone, the product above it is all
- * there, nothing was added, the model is as watertight as before and stands at the root's height less the cut.
+ * there, nothing was added, the model is as watertight as before, the tubes it swallowed are closed round (no level strip
+ * wider than a tube, little level surface at all) and the model stands on their own undersides again.
  */
 export function assertFloorRemoval(before: AnalysisReportV2, after: AnalysisReportV2): void {
   const G = FLOOR_GATE;
   const layer = before.fusedFloor?.layer;
   const above = before.fusedFloor?.above;
-  if (!layer || !above || !detectFusedFloor(before).detected) throw new RepairQualityError('REPAIR_SOURCE_CHANGED', 'the root holds no measured fused floor');
-  if (!after.fusedFloor?.measured || !after.fusedFloor.aboveLowest) throw new RepairQualityError('FLOOR_NOT_REMOVED', 'the repaired model was not measured for a floor');
+  if (!layer || !above || !layer.supportBottom || layer.supportHeight === null || !detectFusedFloor(before).detected) {
+    throw new RepairQualityError('REPAIR_SOURCE_CHANGED', 'the root holds no measured fused floor');
+  }
+  const profile = after.fusedFloor?.profile;
+  const flat = after.fusedFloor?.flatBottom;
+  if (!after.fusedFloor?.measured || !profile || !flat) throw new RepairQualityError('FLOOR_NOT_REMOVED', 'the repaired model was not measured for a floor');
   if (detectFusedFloor(after).detected) throw new RepairQualityError('FLOOR_NOT_REMOVED', 'a fused floor is still found in the repaired model');
   if (after.safetyLimitsHit || after.omittedLoopCount > 0 || after.nonManifoldEdgeCount > before.nonManifoldEdgeCount ||
       after.boundaryEdgeCount > before.boundaryEdgeCount || after.branchedBoundaryCount > before.branchedBoundaryCount ||
@@ -230,7 +240,15 @@ export function assertFloorRemoval(before: AnalysisReportV2, after: AnalysisRepo
   if (before.surfaceArea - after.surfaceArea > G.removedPerLayerArea * layer.area + G.removedSlack * before.surfaceArea) {
     throw new RepairQualityError('REPAIR_SOURCE_CHANGED', 'floor removal took more surface than the layer holds');
   }
-  if (Math.abs(after.bounds.height - (before.bounds.height - layer.cut)) > G.height) throw new RepairQualityError('REPAIR_BOUNDS_CHANGED', 'the height is not the root\'s less the cut');
+  // Nothing above the cut moved, so the child's height says where its new lowest point is on the root's scale.
+  const lowest = before.bounds.height - after.bounds.height;
+  if (lowest > Math.min(layer.cut - G.belowCut, layer.supportBottom.p50 + G.bottomAbove)) {
+    throw new RepairQualityError('FLOOR_NOT_REMOVED', 'the swallowed parts were not closed down to their own undersides');
+  }
+  if (lowest < Math.max(0, layer.supportBottom.p10 - G.bottomBelow)) throw new RepairQualityError('REPAIR_BOUNDS_CHANGED', 'the closure reaches below the supports\' undersides');
+  if (flat.width > layer.supportHeight || flat.area > G.flatShare * layer.cutSection) {
+    throw new RepairQualityError('FLOOR_NOT_REMOVED', 'a level strip is left where the swallowed parts were cut');
+  }
   for (const [name, is, was, kept] of [['width', after.bounds.width, before.bounds.width, above.width], ['depth', after.bounds.depth, before.bounds.depth, above.depth]] as const) {
     if (is > was + G.grow) throw new RepairQualityError('REPAIR_BOUNDS_CHANGED', `${name} grew`);
     if (is < kept - G.shrink) throw new RepairQualityError('REPAIR_PART_LOST', `${name} is smaller than the product above the floor`);
@@ -240,8 +258,11 @@ export function assertFloorRemoval(before: AnalysisReportV2, after: AnalysisRepo
   wanted.forEach((ratio, i) => {
     if (ratio > G.sizeRatio + 1e-6 && ratio > was[i]! + 1e-6) throw new RepairQualityError('REPAIR_BOUNDS_CHANGED', 'a dimension exceeds the declared size');
   });
-  const now = after.fusedFloor.aboveLowest;
+  // The root's areas above its cut + 1 cm against the child's at the same height (its own scale starts at its new lowest).
+  const level = Math.round((above.level - lowest) / profile.step);
+  if (level < 0 || level >= profile.top.length) throw new RepairQualityError('REPAIR_PART_LOST', 'the child was not measured at the root\'s level');
   for (const view of ['top', 'front', 'side'] as const) {
-    if (Math.abs(now[view] - above[view]) > G.projection * above[view]) throw new RepairQualityError('REPAIR_PART_LOST', `the ${view} projection above the floor changed`);
+    const now = profile[view][level]!;
+    if (Math.abs(now - above[view]) > G.projection * above[view]) throw new RepairQualityError('REPAIR_PART_LOST', `the ${view} projection above the floor changed`);
   }
 }

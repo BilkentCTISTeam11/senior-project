@@ -599,6 +599,10 @@ FLOOR_STRAY_GROW = 0.04
 FLOOR_CUT_MARGIN = 0.001
 FLOOR_ABOVE_MARGIN = 0.01
 FLOOR_PROJECTION_CELL = 0.004
+FLOOR_PROFILE_STEP = 0.001
+FLOOR_PROFILE_LEVELS = 70
+FLOOR_FLAT_BAND = 0.03
+FLOOR_FLAT_COS = 0.9995
 FLOOR_PROJECTION_MAX_CELLS = 40000
 FLOOR_REST_ABOVE = 0.05
 FLOOR_COLOUR_SAMPLES = 2000
@@ -615,11 +619,12 @@ def quantile(values, share):
     return ordered[low] + (ordered[high] - ordered[low]) * (position - low)
 
 def column_intervals(tree, x, z, start):
-    """Solid intervals [(bottom, top, top face index)] along a vertical ray from below the model, from the hit
-    normals: a hit on a face that looks down enters the solid, one that looks up leaves it."""
+    """Solid intervals [(bottom, top, top face index, bottom face normal y)] along a vertical ray from below the model,
+    from the hit normals: a hit on a face that looks down enters the solid, one that looks up leaves it."""
     intervals = []
     depth = 0
     bottom = None
+    below = None
     origin = Vector((x, start, z))
     up = Vector((0.0, 1.0, 0.0))
     for _hit in range(FLOOR_MAX_HITS):
@@ -629,50 +634,66 @@ def column_intervals(tree, x, z, start):
         if normal.y < 0:
             if depth == 0:
                 bottom = location.y
+                below = normal.y
             depth += 1
         else:
             depth -= 1
             if depth == 0 and bottom is not None:
-                intervals.append((bottom, location.y, index))
+                intervals.append((bottom, location.y, index, below))
                 bottom = None
             depth = max(depth, 0)
         origin = Vector((x, location.y + 1e-6, z))
     return intervals
 
-def projected_areas(tree, lo, hi, level):
-    """Areas of the model above `level` seen from the top, the front (along z) and the side (along x), counted on a
-    grid. Translation-invariant, so a recentred and regrounded child compares with its root."""
+def projection_profile(tree, lo, hi):
+    """Areas of the model above each level lowest + k mm (k = 0 .. FLOOR_PROFILE_LEVELS - 1) seen from the top, the
+    front (along z) and the side (along x), counted on a grid; rows 1 mm apart in that band, coarser above it. Areas
+    above a height over the lowest point are translation-invariant, so a recentred and regrounded child compares with its
+    root at the matching level."""
     def cell_for(a, b):
         return max(FLOOR_PROJECTION_CELL, math.sqrt(max(a * b, 1e-9) / FLOOR_PROJECTION_MAX_CELLS))
-    width, depth, top = hi[0]-lo[0], hi[2]-lo[2], hi[1]
-    height = max(0.0, top - level)
-    result = dict(level=level, top=0.0, front=0.0, side=0.0)
-    if height <= 0:
-        return result
+    width, depth, top, lowest = hi[0]-lo[0], hi[2]-lo[2], hi[1], lo[1]
+    levels = FLOOR_PROFILE_LEVELS
+    band = levels * FLOOR_PROFILE_STEP
+    profile = dict(step=FLOOR_PROFILE_STEP, top=[0.0] * levels, front=[0.0] * levels, side=[0.0] * levels)
     cell = cell_for(width, depth)
     nx, nz = max(1, int(math.ceil(width / cell))), max(1, int(math.ceil(depth / cell)))
-    count = 0
+    heights = []
     down = Vector((0.0, -1.0, 0.0))
     for i in range(nx):
         for k in range(nz):
             hit = tree.ray_cast(Vector((lo[0] + (i+0.5)*cell + FLOOR_JITTER, top + 0.01, lo[2] + (k+0.5)*cell + FLOOR_JITTER)), down)
-            if hit[0] is not None and hit[0].y > level:
-                count += 1
-    result['top'] = count * cell * cell
+            if hit[0] is not None:
+                heights.append(hit[0].y - lowest)
+    heights.sort()
+    import bisect
+    profile['top'] = [(len(heights) - bisect.bisect_right(heights, k * FLOOR_PROFILE_STEP)) * cell * cell for k in range(levels)]
     for name, across, low, high, axis in (('front', width, lo[0], hi[2], 2), ('side', depth, lo[2], hi[0], 0)):
-        cell = cell_for(across, height)
-        na, nh = max(1, int(math.ceil(across / cell))), max(1, int(math.ceil(height / cell)))
+        cell = cell_for(across, max(top - lowest, 1e-3))
+        na = max(1, int(math.ceil(across / cell)))
         direction = Vector((0.0, 0.0, -1.0)) if axis == 2 else Vector((-1.0, 0.0, 0.0))
-        count = 0
-        for i in range(na):
-            for j in range(nh):
+        def row(y, size):
+            count = 0
+            for i in range(na):
                 a = low + (i+0.5)*cell + FLOOR_JITTER
-                y = level + (j+0.5)*cell + FLOOR_JITTER
                 origin = Vector((a, y, high + 0.01)) if axis == 2 else Vector((high + 0.01, y, a))
                 if tree.ray_cast(origin, direction)[0] is not None:
                     count += 1
-        result[name] = count * cell * cell
-    return result
+            return count * cell * size
+        # Above the band, rows from the top down, so that a root and its child (same top, different lowest) are sampled
+        # alike where they are alike; the row that meets the band is as tall as what is left.
+        above_band = 0.0
+        upper = top
+        while upper > lowest + band + 1e-9:
+            lower = max(lowest + band, upper - cell)
+            above_band += row((upper + lower) / 2 + FLOOR_JITTER, upper - lower)
+            upper = lower
+        fine = [row(lowest + (r+0.5)*FLOOR_PROFILE_STEP + FLOOR_JITTER, FLOOR_PROFILE_STEP) for r in range(levels)]
+        running = above_band
+        for k in range(levels - 1, -1, -1):
+            running += fine[k]
+            profile[name][k] = running
+    return profile
 
 def face_colour(bm, index):
     """Linear texel colour at the UV centre of a welded face, or None when no texture can be read there."""
@@ -700,13 +721,13 @@ def fused_floor(bm, report):
     lo, hi = bounds['min'], bounds['max']
     lowest = lo[1]
     evidence = dict(measured=False, reason=None, cell=FLOOR_CELL, lowest=lowest,
-                    footprintArea=bounds['width'] * bounds['depth'], layer=None, above=None, aboveLowest=None)
+                    footprintArea=bounds['width'] * bounds['depth'], layer=None, above=None, profile=None, flatBottom=None)
     if report['boundaryEdgeCount'] or report['nonManifoldEdgeCount'] or report['safetyLimitsHit'] or not bm.faces:
         evidence['reason'] = 'FLOOR_OPEN_MESH'
         return evidence
     bm.faces.ensure_lookup_table()
     tree = BVHTree.FromBMesh(bm, epsilon=0.0)
-    evidence['aboveLowest'] = projected_areas(tree, lo, hi, lowest + FLOOR_ABOVE_MARGIN)
+    evidence['profile'] = projection_profile(tree, lo, hi)
     cell = max(FLOOR_CELL, math.sqrt(max(bounds['width'] * bounds['depth'], 1e-9) / FLOOR_MAX_CELLS))
     evidence['cell'] = cell
     nx = max(1, int(math.ceil(bounds['width'] / cell)))
@@ -716,11 +737,31 @@ def fused_floor(bm, report):
         for k in range(nz):
             intervals = column_intervals(tree, lo[0] + (i+0.5)*cell + FLOOR_JITTER, lo[2] + (k+0.5)*cell + FLOOR_JITTER, lowest - 0.01)
             if intervals:
-                columns[(i, k)] = [(b - lowest, t - lowest, f) for b, t, f in intervals]
+                columns[(i, k)] = [(b - lowest, t - lowest, f, below) for b, t, f, below in intervals]
     evidence['measured'] = True
+    # Flat bottom: cells near the lowest point whose underside is a level face (a flat cap left by a cut, a made base),
+    # and the width of the widest such strip (twice its deepest cell's chessboard distance from a cell that is not flat).
+    flat = {key for key, intervals in columns.items() if intervals[0][0] <= FLOOR_FLAT_BAND and intervals[0][3] <= -FLOOR_FLAT_COS}
+    steps = 0
+    if flat:
+        rim = [c for c in flat if any((c[0]+di, c[1]+dk) not in flat for di in (-1, 0, 1) for dk in (-1, 0, 1))]
+        found = {c: 1 for c in rim}
+        frontier = list(rim)
+        while frontier:
+            following = []
+            for i, k in frontier:
+                for di in (-1, 0, 1):
+                    for dk in (-1, 0, 1):
+                        c = (i+di, k+dk)
+                        if c in flat and c not in found:
+                            found[c] = found[(i, k)] + 1
+                            following.append(c)
+            frontier = following
+        steps = max(found.values())
+    evidence['flatBottom'] = dict(area=len(flat) * cell * cell, width=(2 * steps - 1) * cell if steps else 0.0)
     candidates = {}
     for key, intervals in columns.items():
-        bottom, top, _face = intervals[0]
+        bottom, top, _face, _below = intervals[0]
         if top <= FLOOR_MAX_TOP and (len(intervals) == 1 or intervals[1][0] - top >= FLOOR_AIR):
             candidates[key] = top
     if not candidates:
@@ -799,9 +840,13 @@ def fused_floor(bm, report):
         frontier = following
     for c in around - region:
         if c in columns:
-            bottom, rise, _face = columns[c][0]
+            bottom, rise, _face, _below = columns[c][0]
             if bottom <= top + FLOOR_SUPPORT_RISE and rise > top + FLOOR_SUPPORT_RISE:
                 supports.add(c)
+    # Where the supports' own undersides are seen beside the layer: the height their rounded closure should reach again;
+    # and their height there (bottom to top: a lying tube's diameter).
+    support_bottoms = [columns[c][0][0] for c in supports]
+    support_heights = [columns[c][0][1] - columns[c][0][0] for c in supports]
     cut = quantile(tops, 0.95) + FLOOR_CUT_MARGIN
     # Cells reaching below the cut are the layer and what stands in it (the supports, and where a support runs on, such as
     # a sled's runner curving up into its front tube). A group of such cells that does not reach the layer grown by
@@ -845,12 +890,18 @@ def fused_floor(bm, report):
         topSpread=quantile(tops, 0.9) - quantile(tops, 0.1), tilt=tilt,
         underside=dict(p10=quantile(bottoms, 0.1), p50=quantile(bottoms, 0.5), p90=quantile(bottoms, 0.9)),
         thickness=quantile([t - b for t, b in zip(tops, bottoms)], 0.5),
-        supportCells=len(supports), supportArea=len(supports) * cell * cell, strayLowCells=stray, colour=colour)
-    above = projected_areas(tree, lo, hi, lowest + cut + FLOOR_ABOVE_MARGIN)
+        supportCells=len(supports), supportArea=len(supports) * cell * cell, strayLowCells=stray, colour=colour,
+        supportBottom=dict(p10=quantile(support_bottoms, 0.1), p50=quantile(support_bottoms, 0.5)) if support_bottoms else None,
+        supportHeight=quantile(support_heights, 0.5) if support_heights else None,
+        # The plan area of what the cut passes through outside the layer: what a flat closure would cover.
+        cutSection=sum(1 for key, intervals in columns.items() if key not in region and intervals[0][0] < cut < intervals[0][1]) * cell * cell)
+    # What the child must keep: the profile's areas at the level cut + 1 cm, and the extents there.
+    level = min(FLOOR_PROFILE_LEVELS - 1, int(round((cut + FLOOR_ABOVE_MARGIN) / FLOOR_PROFILE_STEP)))
     above_points = [v.co for v in bm.verts if v.co.y > lowest + cut + FLOOR_ABOVE_MARGIN]
-    above.update(width=(max(p.x for p in above_points) - min(p.x for p in above_points)) if above_points else 0.0,
-                 depth=(max(p.z for p in above_points) - min(p.z for p in above_points)) if above_points else 0.0)
-    evidence['above'] = above
+    evidence['above'] = dict(level=level * FLOOR_PROFILE_STEP, top=evidence['profile']['top'][level],
+        front=evidence['profile']['front'][level], side=evidence['profile']['side'][level],
+        width=(max(p.x for p in above_points) - min(p.x for p in above_points)) if above_points else 0.0,
+        depth=(max(p.z for p in above_points) - min(p.z for p in above_points)) if above_points else 0.0)
     return evidence
 
 def analyse_v2(src, declared, options=None):

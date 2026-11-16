@@ -177,7 +177,7 @@ describe('repair child version', () => {
 
 describe('OC-11 floor removal wiring (SCAN_REPAIR_FLOOR_REMOVAL)', () => {
   const floor = { measured: true, reason: null, cell: 0.005, lowest: 0, footprintArea: 1, layer: null, above: null,
-    aboveLowest: { level: 0.01, top: 1, front: 1, side: 1 } } as const;
+    profile: { step: 0.001, top: [1], front: [1], side: [1] }, flatBottom: { area: 0, width: 0 } };
   it('on: the checkpoint asks the v2 analysis to measure the floor', async () => {
     mocks.config.SCAN_REPAIR_FLOOR_REMOVAL = 'on';
     await handleJob(sourceJob, log as never);

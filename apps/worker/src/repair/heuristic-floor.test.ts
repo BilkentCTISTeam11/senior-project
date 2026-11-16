@@ -9,13 +9,17 @@ type Layer = NonNullable<FusedFloor['layer']>;
 const chairLayer = (over: Partial<Layer> = {}): Layer => ({
   top: 0.0234, cut: 0.0258, cells: 10998, area: 0.275, coreArea: 0.2068, topSpread: 0.0023, tilt: 0.2,
   underside: { p10: 0.0081, p50: 0.0129, p90: 0.0179 }, thickness: 0.0106, supportCells: 515, supportArea: 0.0129, strayLowCells: 0,
-  colour: { layer: [0.277, 0.238, 0.212], rest: [0.195, 0.019, 0.023], contrast: 0.3 }, ...over,
+  colour: { layer: [0.277, 0.238, 0.212], rest: [0.195, 0.019, 0.023], contrast: 0.3 },
+  supportBottom: { p10: 0.0132, p50: 0.0197 }, supportHeight: 0.0221, cutSection: 0.033, ...over,
 });
+/** A projection profile whose every level holds these areas (the gate reads one level). */
+const profile = (top: number, front: number, side: number): NonNullable<FusedFloor['profile']> =>
+  ({ step: 0.001, top: Array(70).fill(top), front: Array(70).fill(front), side: Array(70).fill(side) });
 const chairFloor = (layer: Partial<Layer> | null = {}, over: Partial<FusedFloor> = {}): FusedFloor => ({
   measured: true, reason: null, cell: 0.005, lowest: 0, footprintArea: 0.4156,
   layer: layer === null ? null : chairLayer(layer),
-  above: layer === null ? null : { level: 0.0358, top: 0.3424, front: 0.2818, side: 0.1271, width: 0.614, depth: 0.6752 },
-  aboveLowest: { level: 0.01, top: 0.3502, front: 0.2957, side: 0.1432 }, ...over,
+  above: layer === null ? null : { level: 0.036, top: 0.3423, front: 0.2819, side: 0.1272, width: 0.614, depth: 0.6752 },
+  profile: profile(0.3502, 0.2955, 0.143), flatBottom: { area: 0.0861, width: 0.195 }, ...over,
 });
 /** The chair's root: closed, 25 000 triangles, 0.615 × 0.884 × 0.676 m, declared 0.60 × 0.87 × 0.75 m; v2 found no opening. */
 /** `null`: the analysis was not asked to measure the floor (no key). */
@@ -29,12 +33,15 @@ const root = (floor: FusedFloor | null = chairFloor(), over: Partial<AnalysisRep
   alignment: { yaw: 0, fit: 0.9, runnerUpGap: 0.1, width: 0.6151, depth: 0.6756, uncertain: false, opening: false, rivalOpening: false },
   openBack: null, unsupported: [], ...(floor ? { fusedFloor: floor } : {}), ...over,
 });
-/** The child as measured after the removal: the runners' own strips are left at the bottom, far too small to be a floor. */
+/**
+ * The child as measured after the removal with the rounded closure: the runners' rounded undersides 13.0 mm above the
+ * root's lowest point (their own undersides were seen at 13.2 / 19.7 mm), 3 cm² of level faces left, none wider than 15 mm.
+ */
 const child = (over: Partial<AnalysisReportV2> = {}, floor: Partial<FusedFloor> = {}): AnalysisReportV2 => root(chairFloor({
   top: 0.0185, cut: 0.0195, cells: 327, area: 0.0082, coreArea: 0, supportCells: 5, supportArea: 0.0001,
-}, { aboveLowest: { level: 0.01, top: 0.3424, front: 0.2818, side: 0.1271 }, ...floor }), {
-  bounds: { min: [-0.3076, 0, -0.3378], max: [0.3076, 0.8578, 0.3378], width: 0.6151, height: 0.8578, depth: 0.6756 },
-  triangleCount: 23508, surfaceArea: 1.3665, ...over,
+}, { profile: profile(0.3423, 0.2819, 0.1272), flatBottom: { area: 0.0031, width: 0.015 }, ...floor }), {
+  bounds: { min: [-0.3076, 0, -0.3378], max: [0.3076, 0.8706, 0.3378], width: 0.6151, height: 0.8706, depth: 0.6756 },
+  triangleCount: 30442, surfaceArea: 1.3767, ...over,
 });
 const selectedRoot = () => selectStrategyV2(root());
 
@@ -44,7 +51,7 @@ describe('OC-11 fused floor decision', () => {
   });
   it.each([
     ['nothing measured (flag off)', root(null), 'FLOOR_NOT_MEASURED'],
-    ['an open mesh', root(chairFloor(null, { measured: false, reason: 'FLOOR_OPEN_MESH', aboveLowest: null })), 'FLOOR_OPEN_MESH'],
+    ['an open mesh', root(chairFloor(null, { measured: false, reason: 'FLOOR_OPEN_MESH', profile: null, flatBottom: null })), 'FLOOR_OPEN_MESH'],
     // A plinth cabinet or a sofa: the first solid interval runs on up, so no column is a thin layer with air above.
     ['a plinth or a flat-bottomed sofa: no layer', root(chairFloor(null, { reason: 'FLOOR_NO_LAYER' })), 'FLOOR_NO_LAYER'],
     // A rug is the product: the layer is everything there is.
@@ -94,7 +101,8 @@ describe('OC-11 selection', () => {
     expect(() => analysisReportV2Schema.parse(root(null))).not.toThrow();
     expect(() => analysisReportV2Schema.parse({ ...root(), fusedFloor: { ...chairFloor(), extra: 1 } })).toThrow();
     expect(repairMetricsV2Schema.parse({ schemaVersion: 2, operations: ['remove_floor'], newFaceCount: 647, yaw: 0, warnings: [],
-      floor: { cut: 0.0258, removedFaceCount: 2474, debrisComponents: 3, capLoops: 2 } }).floor?.capLoops).toBe(2);
+      floor: { cut: 0.0258, lowest: 0.013, removedFaceCount: 2474, debrisComponents: 3, capLoops: 2, roundLoops: 1, flatLoops: 1,
+        fittedPoints: 1888, medianRadius: 0.0127 } }).floor?.roundLoops).toBe(1);
   });
 });
 
@@ -121,21 +129,31 @@ describe('OC-11 gate of a remove_floor child', () => {
   it('no more pieces', () => rejects(child({ componentCount: 2 }), 'REPAIR_TOPOLOGY_WORSENED'));
   it('nothing added', () => rejects(child({ surfaceArea: 1.95 }), 'REPAIR_SOURCE_CHANGED'));
   it('no more taken than the layer holds', () => rejects(child({ surfaceArea: 1.1 }), 'REPAIR_SOURCE_CHANGED'));
-  it('the height is the root\'s less the cut', () => {
-    const tall = child().bounds;
-    rejects(child({ bounds: { ...tall, height: 0.8836 } }), 'REPAIR_BOUNDS_CHANGED');
-    rejects(child({ bounds: { ...tall, height: 0.84 } }), 'REPAIR_BOUNDS_CHANGED');
+  it('a closure left at the cut (flat, the tubes trimmed) is refused', () => {
+    // Root height less the cut: the model would stand on the cut at 25.8 mm, not on the tubes' undersides.
+    rejects(child({ bounds: { ...child().bounds, height: 0.8836 - 0.0258 } }), 'FLOOR_NOT_REMOVED');
+  });
+  it('the closure stops at the supports\' own undersides', () => {
+    rejects(child({ bounds: { ...child().bounds, height: 0.8836 - 0.005 } }), 'REPAIR_BOUNDS_CHANGED');
+  });
+  it('no level strip wider than a tube, and little level surface at all', () => {
+    rejects(child({}, { flatBottom: { area: 0.0031, width: 0.025 } }), 'FLOOR_NOT_REMOVED');
+    rejects(child({}, { flatBottom: { area: 0.012, width: 0.015 } }), 'FLOOR_NOT_REMOVED');
+  });
+  it('a root whose supports were not measured is not a removal the gate can check', () => {
+    rejects(child(), 'REPAIR_SOURCE_CHANGED', { ...selectedRoot(), fusedFloor: chairFloor({ supportBottom: null }) });
   });
   it('the footprint does not grow', () => rejects(child({ bounds: { ...child().bounds, width: 0.63 } }), 'REPAIR_BOUNDS_CHANGED'));
   it('the footprint keeps what stands above the floor', () => rejects(child({ bounds: { ...child().bounds, depth: 0.6 } }), 'REPAIR_PART_LOST'));
   it.each(['top', 'front', 'side'] as const)('the %s projection above the floor is kept', (view) => {
-    const now = child().fusedFloor!.aboveLowest!;
-    rejects(child({}, { aboveLowest: { ...now, [view]: now[view] * 0.95 } }), 'REPAIR_PART_LOST');
-    rejects(child({}, { aboveLowest: { ...now, [view]: now[view] * 1.05 } }), 'REPAIR_PART_LOST');
+    const now = child().fusedFloor!.profile!;
+    const scaled = (factor: number) => ({ ...now, [view]: now[view].map((area) => area * factor) });
+    rejects(child({}, { profile: scaled(0.95) }), 'REPAIR_PART_LOST');
+    rejects(child({}, { profile: scaled(1.05) }), 'REPAIR_PART_LOST');
   });
   it('a dimension over 1.10 × declared passes when the root was already over (the removal made it no worse)', () => {
     const tallRoot = { ...selectedRoot(), bounds: { ...selectedRoot().bounds, height: 1.0058 } };
-    expect(() => assertFloorRemoval(tallRoot, child({ bounds: { ...child().bounds, height: 0.98 } }))).not.toThrow();
+    expect(() => assertFloorRemoval(tallRoot, child({ bounds: { ...child().bounds, height: 1.0058 - 0.013 } }))).not.toThrow();
   });
   it('the v2 rules of the other operations are untouched by the branch', () => {
     const before = selectStrategyV2(root(null));

@@ -231,12 +231,20 @@ describe('closedSideRecord: the phone\'s fact is the strong basis', () => {
     expect(JSON.parse(JSON.stringify(record))).toEqual(record);
   });
   it('missing or foreign facts are UNKNOWN, never "complete"', () => {
-    for (const facts of [null, undefined, 'x', [], {}, { schemaVersion: 2, userCompletedScanPass: false }, { schemaVersion: 1, userCompletedScanPass: 'false' }]) {
+    for (const facts of [null, undefined, 'x', [], {}, { schemaVersion: 3, userCompletedScanPass: false }, { schemaVersion: 1, userCompletedScanPass: 'false' },
+      { schemaVersion: 2, userCompletedScanPass: 'false' }]) {
       expect(phoneFact(facts)).toBe('UNKNOWN');
     }
     expect(phoneFact(hallway)).toBe('NO_SCAN_PASS');
     expect(phoneFact(allRound)).toBe('SCAN_PASS');
     expect(closedSideRecord(null, undefined)).toEqual({ schemaVersion: 1, code: null, basis: [], side: null, phone: 'UNKNOWN', file: null });
+  });
+  it('captureFacts version 2 (with frame poses) is read like version 1', () => {
+    const poses = { framePosesStatus: 'RECORDED', framePoses: [{ index: 0, transform: Array(16).fill(0) }] };
+    expect(phoneFact({ ...hallway, schemaVersion: 2, ...poses })).toBe('NO_SCAN_PASS');
+    expect(phoneFact({ ...allRound, schemaVersion: 2, ...poses })).toBe('SCAN_PASS');
+    expect(phoneFact({ ...allRound, schemaVersion: 2 })).toBe('SCAN_PASS');
+    expect(closedSideRecord(null, { ...hallway, schemaVersion: 2, ...poses })).toMatchObject({ code: 'CLOSED_SIDE_SUSPECTED', basis: ['PHONE_NO_SCAN_PASS'] });
   });
 });
 
