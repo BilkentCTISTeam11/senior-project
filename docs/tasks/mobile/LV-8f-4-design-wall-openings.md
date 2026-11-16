@@ -178,3 +178,9 @@ export function removeDesignWallOpeningsCreatedBy(room: RoomDocument, scene: Sce
 3. A window on a wall shared with a neighbour room (home view): refuse (`WALL_SHARED`) or allow? **Refuse.**
 4. A balcony door drawn closed without a swing arc in this round: OK? **Yes.**
 5. Turn the flag on only in the test environment and let the web declare the key by default (safe while the API flag is off)? **Yes.**
+
+## 11. Fact for Q2 (M9, 2026-11-16, read-only count in the M9 test database)
+
+Of 63 rooms with detector objects (including copies of the owner's 7 real scans), 61 have a `walls` array with an id on
+every wall; 2 have no `walls`. The fallback text for rooms without wall ids therefore blocks at most 2 rooms; minting
+ids is not needed for this round. Recommendation for Q2 stays: fall back, no room write.
