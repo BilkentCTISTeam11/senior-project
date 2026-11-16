@@ -63,13 +63,13 @@ test.describe('pending scan block', () => {
     await card.getByTestId(`home-block-place-${home.sessionKey}`).click();
     await expect(page.getByTestId('placement-block')).toBeVisible();
 
-    // "Kaymaları düzelt" (P3-5 Rev 3): the block starts 1 m beside the plan; nudge it (Shift+arrow = 5 cm) to about 40 cm from the salon's
-    // wall, then fix the drift. The block moves as ONE rigid body (the engine also turns it at most 3 degrees), the summary card names
-    // its rooms, and ONE undo puts it back. The x of a block room is read from the page: the scale of the plan is the same before and after
-    // (the frame only grows), so the x moves by the shift in pixels.
+    // "Kaymaları düzelt" (P3-5 Rev 3): the block starts 1 m beside the plan; nudge it (Shift+arrow = 5 cm) 20 times so its wall touches the salon's
+    // wall (gap 0). The engine only pairs walls up to 50 cm apart and only moves a pair that is under 11 cm or over 29 cm (30-50 cm is a "thick wall"
+    // it leaves alone), so it must push the block back out by about 11 cm. The block moves as ONE rigid body, the summary card names its rooms, and
+    // ONE undo puts it back. The x of a block room is read from the page: the scale of the plan is the same before and after (the frame only grows).
     const room = page.locator(`[data-space-id="${home.pendingIds[0]}"]`).first();
     await page.getByTestId('home-plan').focus();
-    for (let i = 0; i < 12; i++) await page.keyboard.press('Shift+ArrowLeft');
+    for (let i = 0; i < 20; i++) await page.keyboard.press('Shift+ArrowLeft');
     const nudgedX = (await room.boundingBox())!.x;
     await expect(page.getByTestId('placement-undo')).toBeEnabled();
     await page.getByTestId('placement-align').click();
@@ -77,7 +77,7 @@ test.describe('pending scan block', () => {
     await expect(page.getByTestId('placement-align-none')).toHaveCount(0);
     await expect(page.getByTestId(`placement-align-move-${home.pendingIds[0]}`)).toBeVisible();
     await expect(page.getByTestId(`placement-align-move-${home.pendingIds[1]}`)).toBeVisible();
-    await expect.poll(async () => (await room.boundingBox())!.x).toBeLessThan(nudgedX - 0.5); // pulled towards the salon
+    await expect.poll(async () => (await room.boundingBox())!.x).toBeGreaterThan(nudgedX + 0.5); // pushed back out of the salon's wall
     await page.getByTestId('placement-undo').click();
     await expect(page.getByTestId('placement-align-summary')).toHaveCount(0);
     await expect.poll(async () => Math.abs((await room.boundingBox())!.x - nudgedX)).toBeLessThan(0.5);
