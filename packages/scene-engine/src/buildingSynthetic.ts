@@ -18,11 +18,34 @@ export interface SyntheticBuildingRoomsOptions {
   seed?: number;
   /** Radians: the whole block turned about the origin (default 0). */
   rotation?: number;
-  /** Every other unit stands one room depth (3 m) further back in z: notches in the facade and in the roof (default false: a straight row). */
+  /** Every other unit stands one room depth (3 m, `CELL_D`) further back in z: notches in the facade and in the roof (default false: a straight row). */
   stagger?: boolean;
   /** The LAST unit of a level exists only on the lowest `wingLevels` levels: a low wing beside a taller block, a stepped top (default: on every level). */
   wingLevels?: number;
+  /** Realistic scan noise (all default 0 = the exact, axis-aligned fixture; every noise draws from its OWN generator, so the exact output never changes): */
+  noise?: SyntheticBuildingNoise;
 }
+
+/**
+ * What a real block of separately scanned flats looks like: rooms are inner faces, so the partition walls between rooms are gaps, no room is exactly
+ * axis aligned, and every flat of every storey is its own scan with its own placement error.
+ */
+export interface SyntheticBuildingNoise {
+  /** Partition wall thickness (m): the gap between neighbouring rooms of a unit (default 0: rooms touch). */
+  partition?: number;
+  /** Per-room rotation about its own origin, uniform in +-this many degrees. */
+  roomRotationDeg?: number;
+  /** Per-corner jitter of a room's floor polygon, uniform in +-this many metres. */
+  cornerJitter?: number;
+  /** Per-unit placement error (m, uniform +- in x and z), independent for every unit of every level. */
+  unitShift?: number;
+  /** Per-unit rotation error (degrees, uniform +-), independent for every unit of every level. */
+  unitRotationDeg?: number;
+}
+
+/** The noise settings used by the perf gate: the reviewer's "rooms +-0.3 deg" and "heavy" cases of a 24-flat block. */
+export const SYNTHETIC_NOISE_ROOMS: SyntheticBuildingNoise = { partition: 0.12, unitShift: 0.02, unitRotationDeg: 0.1, roomRotationDeg: 0.3 };
+export const SYNTHETIC_NOISE_HEAVY: SyntheticBuildingNoise = { partition: 0.12, unitShift: 0.04, unitRotationDeg: 0.2, roomRotationDeg: 0.5, cornerJitter: 0.01 };
 
 const CELL_W = 3.5;
 const CELL_D = 3;
@@ -41,8 +64,12 @@ export function syntheticBuildingRooms(opts: SyntheticBuildingRoomsOptions = {})
   const rot = opts.rotation ?? 0;
   const rnd = lcg((opts.seed ?? 1) * 2654435761 + 12345);
   const nx = Math.ceil(Math.sqrt(roomCount * 1.2));
-  const nz = Math.ceil(roomCount / nx);
-  const W = nx * CELL_W;
+  const noise = opts.noise ?? {};
+  const part = Math.max(0, noise.partition ?? 0);
+  const nrnd = lcg((opts.seed ?? 1) * 40503 + 977);
+  const sym = (amp: number | undefined) => (amp ? (2 * nrnd() - 1) * amp : 0);
+  const DEG = Math.PI / 180;
+  const W = nx * (CELL_W + part);
   const levels = Array.from({ length: levelCount }, (_, l) => ({ id: `B${l}`, kind: l === 0 ? 'GROUND' : 'NORMAL', sortOrder: l, elevation: l * STOREY }));
   const cells = Array.from({ length: roomCount }, (_, i) => ({ cx: i % nx, cz: Math.floor(i / nx) }));
   const has = (cx: number, cz: number) => cells.some((c) => c.cx === cx && c.cz === cz);
@@ -78,20 +105,22 @@ export function syntheticBuildingRooms(opts: SyntheticBuildingRoomsOptions = {})
           homeLevelId,
           kind: 'ROOM',
           roomType: null,
-          x: c.cx * CELL_W,
-          z: c.cz * CELL_D,
-          rotationY: 0,
+          x: c.cx * (CELL_W + part),
+          z: c.cz * (CELL_D + part),
+          rotationY: sym(noise.roomRotationDeg) * DEG,
           elevation: 0,
           ceilingHeight: 2.6 + Math.round(rnd() * 15) / 100,
-          floorPolygon: [[0, 0], [CELL_W, 0], [CELL_W, CELL_D], [0, CELL_D]] as Vec2[],
+          floorPolygon: ([[0, 0], [CELL_W, 0], [CELL_W, CELL_D], [0, CELL_D]] as Vec2[]).map((q) => (noise.cornerJitter ? ([q[0] + sym(noise.cornerJitter), q[1] + sym(noise.cornerJitter)] as Vec2) : q)),
           openings,
         };
       });
-      const [bx, bz] = rotateY([u * (W + GAP), opts.stagger && u % 2 === 1 ? nz * CELL_D : 0], rot);
+      const [bx0, bz0] = rotateY([u * (W + GAP), opts.stagger && u % 2 === 1 ? CELL_D : 0], rot);
+      const bx = bx0 + sym(noise.unitShift);
+      const bz = bz0 + sym(noise.unitShift);
       units.push({
         homeId,
         kind: 'FLAT',
-        placement: { bx, bz, bRotationY: rot },
+        placement: { bx, bz, bRotationY: rot + sym(noise.unitRotationDeg) * DEG },
         by: l * STOREY,
         homeLevels: [{ id: homeLevelId, elevation: 0, buildingLevelId: `B${l}` }],
         rooms,

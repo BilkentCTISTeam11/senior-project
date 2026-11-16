@@ -316,7 +316,11 @@ describe('buildBuildingEnvelope: heights, steps, missing units, duplex', () => {
     const skew = buildEnvelope(buildingDollhouse(skewed).input, { wallThickness: 0.3, stairs: [] });
     expect(skew.levels[0]!.floorY).toBeCloseTo(0.15, 9); // today's rule (a home): the unit floors decide
     expect(buildBuildingEnvelope(skewed, { wallThickness: 0.3 }).envelope!.levels[0]!.floorY).toBe(0); // the building's: the level elevation
-    expect(buildBuildingEnvelope(skewed, { wallThickness: 0.3 }).envelope!.levels[0]!.baseY).toBeCloseTo(-0.1, 9);
+    // the lowest unit floor is 0.15 m above the level, so the ground plane (what the surroundings use: `floorAboveGround` of the envelope under the slab) is 0.15 m under
+    // the slab underside (-0.1): the skin reaches down to it (plinth, P3-8e review), instead of floating 0.15 m above the lawn
+    const sk = buildBuildingEnvelope(skewed, { wallThickness: 0.3 }).envelope!.levels[0]!;
+    expect(sk.baseY).toBeCloseTo(-0.25, 9);
+    expect(sk.plinthDrop).toBeCloseTo(0.15, 9);
     expect(r.envelope!.notes.every((n) => n.code !== ('ELEVATION_MISMATCH' as never))).toBe(true);
   });
 

@@ -704,7 +704,8 @@ export function surroundingsGroundFromEnvelope(env: Pick<Envelope, 'levels' | 's
         entrance = { point: [seg.a[0] + dir[0] * u, seg.a[1] + dir[1] * u], normal: [seg.normal[0], seg.normal[1]] };
       }
     }
-    return { outline: footprint, baseY: lowest.baseY, topY: Math.max(...env.levels.map((l) => l.capTopY)), entrance };
+    // The plinth of a building's lowest skin is part of the wall, not of the slab: `baseY` stays the slab underside `surroundingsInputFor` expects.
+    return { outline: footprint, baseY: lowest.baseY + (lowest.plinthDrop ?? 0), topY: Math.max(...env.levels.map((l) => l.capTopY)), entrance };
   } catch {
     return null;
   }

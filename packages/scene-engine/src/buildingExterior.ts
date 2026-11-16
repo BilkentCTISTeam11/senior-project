@@ -224,7 +224,7 @@ export function buildingDollhouse(body: BuildingFacadeBody): BuildingDollhouse {
   for (const [levelId, kind] of skipped) notes.push({ code: 'LEVEL_SKIPPED', levelId, kind });
   for (const id of [...collided].sort()) notes.push({ code: 'ID_COLLISION', id });
 
-  const options: EnvelopeOptions = { stairs: [], entrance: 'NONE', levelFloors: Object.fromEntries(included.map((l) => [l.id, l.elevation])), building: { unitOf } };
+  const options: EnvelopeOptions = { stairs: [], entrance: 'NONE', levelFloors: Object.fromEntries(included.map((l) => [l.id, l.elevation])), building: { unitOf, unitOutlines: new Map() } };
   if (collided.size > 0) return { ok: false, input: { levels: [], spaces: [], connections: [] }, options, notes, groundElevation: null, lowestFloor: Infinity };
 
   const used = new Set(spaces.map((s) => s.levelId));
@@ -272,7 +272,11 @@ export interface BuildingEnvelopeResult {
   dollhouse: BuildingDollhouse;
   /** null when `ok` is false. */
   envelope: Envelope | null;
-  /** The ground for `surroundingsInputFor` (from the built envelope, no second pass), with the stored entrance applied; null without a level. */
+  /**
+   * The ground for `surroundingsInputFor` (from the built envelope, no second pass), with the stored entrance applied; null without a level.
+   * CALLER: pass `buildingFloorAboveGround(result)` (the envelope's, derived from the lowest skinned floor) as `floorAboveGround` to `surroundingsInputFor`,
+   * NEVER the typed `settings.floorAboveGround`: with a skipped semi-basement or a ground level without rooms they differ and the lawn would float or sink.
+   */
   ground: SurroundingsGround | null;
   /** The stored entrance after snapping (the one in `ground`); null when none was given or it is stale. */
   entrance: SurroundingsEntrance | null;
@@ -283,6 +287,12 @@ export interface BuildingEnvelopeResult {
   /** How many times the envelope was built (2 when `doorsDefault` needed the undecided doors first). */
   passes: number;
 }
+
+/**
+ * The `floorAboveGround` the surroundings must use for this building: the envelope's own value (m from the lowest skinned floor to the ground plane,
+ * after skipped basement levels), 0 for a result without an envelope. Use it instead of the typed value in `surroundingsInputFor`.
+ */
+export const buildingFloorAboveGround = (r: Pick<BuildingEnvelopeResult, 'envelope'>): number => r.envelope?.floorAboveGround ?? 0;
 
 const holeCount = (mp: MultiPoly2): number => mp.reduce((s, poly) => s + Math.max(0, poly.length - 1), 0);
 

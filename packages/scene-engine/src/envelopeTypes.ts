@@ -159,6 +159,11 @@ export interface BuildingOutlineOptions {
   unitOf: Readonly<Record<string, string>>;
   /** Default `ENVELOPE_BUILDING_SLOT_CLOSE`. */
   slotClose?: number;
+  /**
+   * Per-unit, per-level memo of the grown unit outline (`key` = level, unit and growth). The caller that builds the same composed input twice (the
+   * `doorsDefault` second pass) shares one map; omitted = nothing is remembered. Only valid for ONE composed input.
+   */
+  unitOutlines?: Map<string, MultiPoly2>;
 }
 
 export type DoorAnswer = ExteriorDoorAnswer;
@@ -183,8 +188,16 @@ export interface EnvelopeLevel {
   rank: number;
   /** Lower median floor height of the level's indoor rooms (stair halls excluded when other rooms exist). */
   floorY: number;
-  /** Underside of the lowest floor slab. */
+  /**
+   * Underside of the lowest floor slab; in building mode the skin of the LOWEST level starts `plinthDrop` lower (see below), so `baseY` is where
+   * the wall starts.
+   */
   baseY: number;
+  /**
+   * P3-8e building mode, lowest level only, only when the ground lies under the slab (`floorAboveGround` > 0, e.g. a skipped semi-basement below):
+   * the skin was extended down by this much (a plinth, no windows) so it reaches the ground plane; `baseY` already includes it. Absent for every home.
+   */
+  plinthDrop?: number;
   /** Top of the level's cap: the next level's floor - 0.10 when a terrace, else the highest ceiling. */
   capTopY: number;
   capBottomY: number;

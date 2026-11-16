@@ -17,12 +17,12 @@ import { canonicalHash, canonicalText } from './testing/canonicalHash';
  * `envelopeMeshes`, `surroundingsGroundOf` and the home shell (`homeShellMeshes` + `homeLevelGrounds`), each for a few option sets.
  *
  * A hash is of a canonical JSON stream: object keys sorted, `undefined` members left out, typed arrays and Maps / Sets turned into arrays, every number
- * rounded to 1e-9 (the circle fixtures of `homeFootprint.test.ts` showed that `Math.sin` / `Math.cos` differ in the last bit between Node versions and
+ * rounded to 1e-6 (the first recording rounded to 1e-9, which can flip between Node 22 and 24 on a last-bit difference of `Math.sin`; 1e-6 is far above that noise and far below any real change: a 0.01 change of any value still fails; the circle fixtures of `homeFootprint.test.ts` showed that `Math.sin` / `Math.cos` differ in the last bit between Node versions and
  * platforms; the corpus rooms are turned by small angles too). A hash cannot be tolerant: a value within 1e-15 of a rounding boundary could flip on another
  * platform (not seen so far; recorded on macOS arm64, Node as in the repo). If CI disagrees on one entry, compare that entry with the readable
  * `canonical` text of the same function before touching the golden.
  *
- * Recorded on base commit 728c1fdd (feature/p3-next) before any S1 engine edit. To record again (only for an intended, reviewed change of an existing output): `ENVELOPE_GOLDEN_RECORD=1 pnpm --filter ./packages/scene-engine exec vitest run src/envelopeGolden.test.ts`.
+ * Recorded on base commit 728c1fdd (feature/p3-next) before any S1 engine edit, and RE-RECORDED at 1e-6 (the review of 44166ed7): the new hashes were produced by the sources of 728c1fdd in a scratch copy AND by the current sources, and are identical. To record again (only for an intended, reviewed change of an existing output): `ENVELOPE_GOLDEN_RECORD=1 pnpm --filter ./packages/scene-engine exec vitest run src/envelopeGolden.test.ts`.
  */
 
 const GOLDEN_URL = new URL('./__golden__/envelopeGolden.hashes.json', import.meta.url);
@@ -99,10 +99,22 @@ describe('P3-8e S0: golden hashes of the exterior engine over the acceptance cor
   it('the hash is a function of the canonical value only (rounding, key order, typed arrays)', () => {
     expect(canonicalHash({ a: 1.0000000001, b: [1, 2] })).toBe(canonicalHash({ b: [1, 2], a: 1.0000000004 }));
     expect(canonicalHash({ a: 1 })).not.toBe(canonicalHash({ a: 1.000001 }));
+    expect(canonicalHash({ a: 1.0000001 })).toBe(canonicalHash({ a: 1.0000002 }));
+    expect(canonicalHash({ a: [0.5, 2] })).not.toBe(canonicalHash({ a: [0.5, 2.01] }));
     expect(canonicalHash({ p: new Float32Array([1, 2]) })).toBe(canonicalHash({ p: [1, 2] }));
     expect(canonicalHash({ a: 1, u: undefined })).toBe(canonicalHash({ a: 1 }));
     expect(canonicalHash(-0)).toBe(canonicalHash(0));
     expect(canonicalText({ k: new Map([['b', 1], ['a', 2]]) })).toBe('{"k":{"a":2,"b":1}}');
+  });
+
+  it('mutation sensitivity: a 0.01 change of the wall thickness or of the ground height fails the recorded entries', () => {
+    const home = corpusHomes()[0]!;
+    const changed = [
+      canonicalHash(buildEnvelope(home.input, { wallThickness: 0.31 })),
+      canonicalHash(buildEnvelope(home.input, { floorAboveGround: 0.61 })),
+    ];
+    expect(changed[0]).not.toBe(recorded[`${home.id}/envelope@0.3`]);
+    expect(changed[1]).not.toBe(recorded[`${home.id}/envelope@default+raised`]);
   });
 
   it.each(names)('%s is byte-identical to the recorded output', (name) => {

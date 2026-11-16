@@ -513,6 +513,12 @@ export function buildBuildingRoofsUntrimmed(env: Pick<Envelope, 'levels'>, setti
  */
 export function buildBuildingRoofs(env: Pick<Envelope, 'levels'>, settings: BuildingRoofSettings): RoofResult[] {
   const roofs = buildBuildingRoofsUntrimmed(env, settings);
+  const patchOf = new Map<string, Poly2>();
+  try {
+    for (const p of roofPatches(env, settings)) patchOf.set(p.id, p.polygon);
+  } catch {
+    /* no patch: only the plain cut */
+  }
   const floorOf = new Map(env.levels.map((l) => [l.levelId, l.floorY]));
   return roofs.map((roof) => {
     const floor = floorOf.get(roof.levelId);
@@ -520,8 +526,20 @@ export function buildBuildingRoofs(env: Pick<Envelope, 'levels'>, settings: Buil
     const higher = env.levels.filter((l) => l.floorY > floor + 0.05 && l.outer.length > 0);
     if (higher.length === 0) return roof;
     try {
-      const region = unionMulti(higher.map((l) => offsetMulti(l.outer, -0.05)).filter((m) => m.length > 0));
+      let region = unionMulti(higher.map((l) => offsetMulti(l.outer, -0.05)).filter((m) => m.length > 0));
       if (region.length === 0) return roof;
+      // The eave that would stand in front of a taller facade (a flap beside the wing's wall, outside the roof's own patch) ends at the wall:
+      // everything of the overhang band within `overhang` of a higher outer face that is not over the patch is cut away too.
+      if (roof.overhang > 1e-6) {
+        try {
+          const patch = patchOf.get(roof.patchId);
+          const band = unionMulti(higher.map((l) => offsetMulti(l.outer, roof.overhang)).filter((m) => m.length > 0));
+          const flap = patch ? differenceMulti(band, [patch]) : [];
+          if (flap.length > 0) region = unionMulti([region, flap]);
+        } catch {
+          /* the plain cut stands */
+        }
+      }
       const cells: RoofCell[] = roof.cells.flatMap((c) => {
         const cut = differenceMulti([[c.ring, ...c.holes]], region);
         return cut.filter((p) => p.length > 0 && polyArea([p[0]!]) > 1e-6).map((p) => ({ ring: p[0]!.map((v) => [v[0], v[1]] as Vec2), holes: p.slice(1).map((h) => h.map((v) => [v[0], v[1]] as Vec2)), plane: c.plane }));

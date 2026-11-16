@@ -15,8 +15,9 @@ import {
   type EnvelopeRoom,
   type EnvelopeThickness,
 } from './envelopeTypes';
-import { finite, levelOutlineAt, meanWidth, SLAB_UNDER_FLOOR, type OutlineAt, type OutlineClose } from './envelopeGeometry';
-import { differenceMulti, offsetMulti, type MultiPoly2 } from './offsetRing';
+import { CLOSE_MARGIN, finite, levelOutlineAt, meanWidth, SLAB_UNDER_FLOOR, type OutlineAt, type OutlineClose } from './envelopeGeometry';
+import { closeFootprint } from './homeFootprint';
+import { closeWithGaps, differenceMulti, offsetMulti, unionMulti, type MultiPoly2 } from './offsetRing';
 import { signedArea } from './polygon';
 
 /** The cap tucks this far under the upper walls (the shell's `UPPER_OVERLAP`). */
@@ -63,6 +64,78 @@ function unitsSideBySide(indoor: readonly ReturnType<typeof roomInfo>[], t: numb
   if (groups.size < 2) return failed;
   const parts = [...groups.values()].map((polys) => levelOutlineAt(polys, t, close));
   return { outline: parts.flatMap((p) => p.outline), closed: parts.flatMap((p) => p.closed), fallback: true };
+}
+
+/**
+ * P3-8e building level outline, built UNIT BY UNIT: each unit's rooms are closed over their partition gaps and simplified (`closeFootprint`, the
+ * outline of a home: at most 64 vertices, so a flat of six rooms is one polygon of a handful of vertices), that outline is grown by the wall
+ * thickness `t` and cached per unit and level, and only these few polygons are unioned and closed over the slots between the units. The cost no
+ * longer grows with rooms x noise (a rotated room leaves many tiny edges in a plain union of all rooms). Returns null on any clipping failure: the
+ * caller then takes the per-room union and its units-side-by-side fallback.
+ */
+function unitwiseOutline(indoor: readonly ReturnType<typeof roomInfo>[], t: number, close: OutlineClose, b: NonNullable<EnvelopeOptions['building']>, levelId: string): OutlineAt | null {
+  const snap = (v: number) => Math.round(v * 1e9) / 1e9;
+  const groups = new Map<string, Vec2[][]>();
+  for (const r of indoor) {
+    const key = b.unitOf[r.space.id] ?? `#${r.space.id}`;
+    const list = groups.get(key) ?? [];
+    list.push(r.poly.map((q) => [snap(q[0]), snap(q[1])] as Vec2));
+    groups.set(key, list);
+  }
+  try {
+    const parts: MultiPoly2[] = [];
+    for (const [unit, polys] of groups) {
+      const key = `${levelId}|${unit}|${t}`;
+      let grown = b.unitOutlines?.get(key);
+      if (!grown) {
+        const closed = closeFootprint(polys);
+        if (closed.fallback) return null;
+        grown = offsetMulti(closed.outline, t);
+        b.unitOutlines?.set(key, grown);
+      }
+      if (grown.length > 0) parts.push(grown);
+    }
+    if (parts.length === 0) return null;
+    const outline = unionMulti(parts);
+    const { closed } = closeWithGaps(outline, close.slotClose / 2 + CLOSE_MARGIN, close.fillHoles ? Infinity : undefined);
+    return closed.length > 0 ? { outline, closed, fallback: false } : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * P3-8e building mode: every flat of every storey is a separate scan, so the outline of a storey differs from the one below by scan noise (a few
+ * cm of placement and a fraction of a degree of rotation). A sliver thinner than this (mean width, m) between a storey and the one below is noise, not
+ * architecture: it must not become a parapeted terrace strip at the slab line or a sliver of overhang. Real setbacks (balcony-wide, >= 1 m) are far above it;
+ * a cornice or a setback thinner than 15 cm is not drawn in a building (the home path is untouched: this runs in building mode only).
+ */
+export const BUILDING_STOREY_SNAP = 0.15;
+
+/**
+ * Snaps each storey's closed outline to the one below it, bottom up: the thin parts of `upper - lower` are cut off (they would overhang the lower
+ * storey) and the thin parts of `lower - upper` are added (they would be a setback strip). Thin = mean width under `BUILDING_STOREY_SNAP`. A clipping
+ * failure leaves that storey as it is.
+ */
+function snapStoreysToBelow<W extends { floorY: number; out: OutlineAt }>(work: W[], tol = BUILDING_STOREY_SNAP): void {
+  const thin = (mp: MultiPoly2): MultiPoly2 => mp.filter((poly) => meanWidth(poly) < tol);
+  const byFloor = [...work].sort((a, b) => a.floorY - b.floorY);
+  for (const w of byFloor) {
+    const below = byFloor.filter((x) => x !== w && x.floorY < w.floorY - 0.05).reduce<W | undefined>((a, x) => (!a || x.floorY > a.floorY ? x : a), undefined);
+    if (!below) continue;
+    try {
+      const a = w.out.closed, b = below.out.closed;
+      const over = thin(differenceMulti(a, b));
+      const under = thin(differenceMulti(b, a));
+      if (over.length === 0 && under.length === 0) continue;
+      let c = a;
+      if (over.length > 0) c = differenceMulti(c, over);
+      if (under.length > 0) c = unionMulti([c, under]);
+      if (c.length > 0) w.out = { ...w.out, closed: c };
+    } catch {
+      /* this storey keeps its own outline */
+    }
+  }
 }
 
 /**
@@ -113,7 +186,7 @@ export function envelopeLevels(input: DollhouseInput, o: EnvelopeOptions = {}): 
   for (const level of levelsSorted) {
     const indoor = infos.get(level.id) ?? [];
     if (indoor.length === 0) continue;
-    let out = levelOutlineAt(indoor.map((r) => r.poly), t, closeOpts);
+    let out = (closeOpts && o.building && unitwiseOutline(indoor, t, closeOpts, o.building, level.id)) || levelOutlineAt(indoor.map((r) => r.poly), t, closeOpts);
     if (closeOpts && o.building && out.fallback) out = unitsSideBySide(indoor, t, closeOpts, o.building.unitOf, out);
     if (out.closed.length === 0) continue;
     const reference = indoor.filter((r) => r.space.kind !== 'STAIR_HALL');
@@ -130,6 +203,11 @@ export function envelopeLevels(input: DollhouseInput, o: EnvelopeOptions = {}): 
       maxTop: Math.max(...indoor.map((r) => r.top)),
     });
   }
+
+  // Building mode: the lowest skin reaches down to the ground plane (the surroundings put it `floorAboveGround` under the slab), so a skipped
+  // semi-basement or a raised ground level does not leave the building floating. Homes keep today's behaviour (no plinth).
+  const plinth = o.building && work.length > 0 ? Math.max(0, finite(o.floorAboveGround ?? 0) ? (o.floorAboveGround ?? 0) : 0) : 0;
+  if (o.building) snapStoreysToBelow(work);
 
   let stairsCache: readonly HomeStair[] | undefined = o.stairs;
   const stairs = (): readonly HomeStair[] => (stairsCache ??= safeStairs(input));
@@ -194,7 +272,8 @@ export function envelopeLevels(input: DollhouseInput, o: EnvelopeOptions = {}): 
       sortOrder: w.sortOrder,
       rank,
       floorY: w.floorY,
-      baseY: w.baseY,
+      baseY: rank === 0 && plinth > 0 ? w.baseY - plinth : w.baseY,
+      ...(rank === 0 && plinth > 0 ? { plinthDrop: plinth } : {}),
       capTopY: capTop,
       capBottomY: capTop - SHELL_CAP_THICKNESS,
       topY: w.maxTop,

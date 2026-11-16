@@ -16,7 +16,7 @@ import { closeWithGaps, intersectMulti, normalisePoly, offsetRing, polyArea, uni
 export const finite = (n: number): boolean => Number.isFinite(n);
 
 /** Added to the closing distance so a gap of exactly `2 * SHELL_CLOSE` closes reliably (the shell's `CLOSE_MARGIN`). */
-const CLOSE_MARGIN = 0.002;
+export const CLOSE_MARGIN = 0.002;
 
 export type Edge = readonly [Vec2, Vec2];
 export const edgesOf = (mp: MultiPoly2): Edge[] => mp.flatMap((poly) => poly.flatMap((ring) => ring.map((p, i) => [p, ring[(i + 1) % ring.length]!] as Edge)));

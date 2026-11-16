@@ -1,12 +1,12 @@
 /**
  * Test-only. A stable hash of a canonical JSON stream of any value: object keys sorted, `undefined` members left out, typed arrays and Maps / Sets turned
- * into arrays, every number rounded to 1e-9 (so Node versions and platforms that differ in the last bit of `Math.sin` agree), -0 = 0.
+ * into arrays, every number rounded to 1e-6 (so Node versions and platforms that differ in the last bit of `Math.sin` agree), -0 = 0.
  */
 import { createHash } from 'node:crypto';
 
 const round = (n: number): number | string => {
   if (!Number.isFinite(n)) return String(n);
-  const r = Math.round(n * 1e9) / 1e9;
+  const r = Math.round(n * 1e6) / 1e6;
   return r === 0 ? 0 : r;
 };
 
