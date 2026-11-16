@@ -49,8 +49,10 @@ it.each([
   await act(async () => { root.render(<RouterProvider router={router} />); });
   const hrefs = [...element.querySelectorAll('a')].map((link) => link.getAttribute('href')).filter((href) => href?.startsWith('/editor/'));
   expect(hrefs).toEqual([`/editor/d1?place=${id}${suffix}`]);
-  // the room-creation links keep only the product intent
-  expect([...element.querySelectorAll('a')].filter((link) => link.getAttribute('href')?.startsWith('/rooms/new')).every((link) => link.getAttribute('href') === `/rooms/new?place=${id}`)).toBe(true);
+  // MOD-9d: the room-creation links keep the draft too (a user without a room still gets the whole group), under the same cap
+  const creation = [...element.querySelectorAll('a')].map((link) => link.getAttribute('href')).filter((href) => href?.startsWith('/rooms/new'));
+  expect(creation.length).toBeGreaterThan(0);
+  expect(creation.every((href) => href === `/rooms/new?place=${id}${suffix}`)).toBe(true);
   act(() => root.unmount()); element.remove();
   data.rooms = []; data.designs = [];
 });

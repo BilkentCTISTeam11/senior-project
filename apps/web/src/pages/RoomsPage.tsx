@@ -107,7 +107,7 @@ export function RoomsPage() {
 
   if (me.isPending) return <p className="text-ink-500">{t('common.loading')}</p>;
   if (!place && me.data?.onboardingSeen === false && !dismissed) {
-    return <RoomsOnboarding onComplete={() => navigate(`/rooms/new${place}`)} />;
+    return <RoomsOnboarding onComplete={() => navigate(`/rooms/new${editorSearch}`)} />;
   }
 
   const failOrQuota = (error: unknown) => {
@@ -344,7 +344,7 @@ export function RoomsPage() {
             </Link>
           )}
           <Link
-            to={`/rooms/new${place}`}
+            to={`/rooms/new${editorSearch}`}
             className="inline-flex h-9 items-center gap-1 rounded-lg bg-emerald-500 px-3 text-[13px] font-semibold text-white hover:bg-emerald-600"
           >
             <Plus className="size-4" aria-hidden />
@@ -368,7 +368,7 @@ export function RoomsPage() {
           <h2 className="mt-3 text-lg font-semibold">{t('rooms.list.empty')}</h2>
           <p className="mt-1 text-sm text-ink-500">{t('rooms.list.emptyBody')}</p>
           <Link
-            to={`/rooms/new${place}`}
+            to={`/rooms/new${editorSearch}`}
             className="mt-5 inline-flex h-11 items-center gap-2 rounded-lg bg-emerald-500 px-5 text-sm font-semibold text-white hover:bg-emerald-600"
           >
             <Plus className="size-4" aria-hidden />
