@@ -1,0 +1,93 @@
+## 0.03x2x0.6
+filler-return FILLER carcass x 19000x5820x180 @-60,10500,-90 gL e:lengthA
+plinth PLINTH carcass z 1000x300x180 @0,500,2410 gW e-
+filler-front FILLER front z 19000x300x180 @0,10500,2910 gL e:lengthA+lengthB+widthA+widthB
+
+## 0.03x2.17x0.6
+filler-return FILLER carcass x 20700x5820x180 @-60,11350,-90 gL e:lengthA
+plinth PLINTH carcass z 1000x300x180 @0,500,2410 gW e-
+filler-front FILLER front z 20700x300x180 @0,11350,2910 gL e:lengthA+lengthB+widthA+widthB
+
+## 0.03x2.35x0.6
+filler-return FILLER carcass x 22500x5820x180 @-60,12250,-90 gL e:lengthA
+plinth PLINTH carcass z 1000x300x180 @0,500,2410 gW e-
+filler-front FILLER front z 22500x300x180 @0,12250,2910 gL e:lengthA+lengthB+widthA+widthB
+
+## 0.03x2.4x0.6
+filler-return FILLER carcass x 23000x5820x180 @-60,12500,-90 gL e:lengthA
+plinth PLINTH carcass z 1000x300x180 @0,500,2410 gW e-
+filler-front FILLER front z 23000x300x180 @0,12500,2910 gL e:lengthA+lengthB+widthA+widthB
+
+## 0.05x2x0.6
+filler-return FILLER carcass x 19000x5820x180 @-160,10500,-90 gL e:lengthA
+plinth PLINTH carcass z 1000x500x180 @0,500,2410 gW e-
+filler-front FILLER front z 19000x500x180 @0,10500,2910 gL e:lengthA+lengthB+widthA+widthB
+
+## 0.05x2.17x0.6
+filler-return FILLER carcass x 20700x5820x180 @-160,11350,-90 gL e:lengthA
+plinth PLINTH carcass z 1000x500x180 @0,500,2410 gW e-
+filler-front FILLER front z 20700x500x180 @0,11350,2910 gL e:lengthA+lengthB+widthA+widthB
+
+## 0.05x2.35x0.6
+filler-return FILLER carcass x 22500x5820x180 @-160,12250,-90 gL e:lengthA
+plinth PLINTH carcass z 1000x500x180 @0,500,2410 gW e-
+filler-front FILLER front z 22500x500x180 @0,12250,2910 gL e:lengthA+lengthB+widthA+widthB
+
+## 0.05x2.4x0.6
+filler-return FILLER carcass x 23000x5820x180 @-160,12500,-90 gL e:lengthA
+plinth PLINTH carcass z 1000x500x180 @0,500,2410 gW e-
+filler-front FILLER front z 23000x500x180 @0,12500,2910 gL e:lengthA+lengthB+widthA+widthB
+
+## 0.1x2x0.6
+filler-return FILLER carcass x 19000x5820x180 @-410,10500,-90 gL e:lengthA
+plinth PLINTH carcass z 1000x1000x180 @0,500,2410 gW e-
+filler-front FILLER front z 19000x1000x180 @0,10500,2910 gL e:lengthA+lengthB+widthA+widthB
+
+## 0.1x2.17x0.6
+filler-return FILLER carcass x 20700x5820x180 @-410,11350,-90 gL e:lengthA
+plinth PLINTH carcass z 1000x1000x180 @0,500,2410 gW e-
+filler-front FILLER front z 20700x1000x180 @0,11350,2910 gL e:lengthA+lengthB+widthA+widthB
+
+## 0.1x2.35x0.6
+filler-return FILLER carcass x 22500x5820x180 @-410,12250,-90 gL e:lengthA
+plinth PLINTH carcass z 1000x1000x180 @0,500,2410 gW e-
+filler-front FILLER front z 22500x1000x180 @0,12250,2910 gL e:lengthA+lengthB+widthA+widthB
+
+## 0.1x2.4x0.6
+filler-return FILLER carcass x 23000x5820x180 @-410,12500,-90 gL e:lengthA
+plinth PLINTH carcass z 1000x1000x180 @0,500,2410 gW e-
+filler-front FILLER front z 23000x1000x180 @0,12500,2910 gL e:lengthA+lengthB+widthA+widthB
+
+## 0.15x2x0.6
+filler-return FILLER carcass x 19000x5820x180 @-660,10500,-90 gL e:lengthA
+plinth PLINTH carcass z 1000x1500x180 @0,500,2410 gW e-
+filler-front FILLER front z 19000x1500x180 @0,10500,2910 gL e:lengthA+lengthB+widthA+widthB
+
+## 0.15x2.17x0.6
+filler-return FILLER carcass x 20700x5820x180 @-660,11350,-90 gL e:lengthA
+plinth PLINTH carcass z 1000x1500x180 @0,500,2410 gW e-
+filler-front FILLER front z 20700x1500x180 @0,11350,2910 gL e:lengthA+lengthB+widthA+widthB
+
+## 0.15x2.35x0.6
+filler-return FILLER carcass x 22500x5820x180 @-660,12250,-90 gL e:lengthA
+plinth PLINTH carcass z 1000x1500x180 @0,500,2410 gW e-
+filler-front FILLER front z 22500x1500x180 @0,12250,2910 gL e:lengthA+lengthB+widthA+widthB
+
+## 0.15x2.4x0.6
+filler-return FILLER carcass x 23000x5820x180 @-660,12500,-90 gL e:lengthA
+plinth PLINTH carcass z 1000x1500x180 @0,500,2410 gW e-
+filler-front FILLER front z 23000x1500x180 @0,12500,2910 gL e:lengthA+lengthB+widthA+widthB
+
+## default inRun
+filler-return FILLER carcass x 20700x5820x180 @-160,11350,-90 gL e:lengthA
+filler-front FILLER front z 20700x500x180 @0,11350,2910 gL e:lengthA+lengthB+widthA+widthB
+
+## default knob
+filler-return FILLER carcass x 20700x5820x180 @-160,11350,-90 gL e:lengthA
+plinth PLINTH carcass z 1000x500x180 @0,500,2410 gW e-
+filler-front FILLER front z 20700x500x180 @0,11350,2910 gL e:lengthA+lengthB+widthA+widthB
+
+## default gola
+filler-return FILLER carcass x 20700x5820x180 @-160,11350,-90 gL e:lengthA
+plinth PLINTH carcass z 1000x500x180 @0,500,2410 gW e-
+filler-front FILLER front z 20700x500x180 @0,11350,2910 gL e:lengthA+lengthB+widthA+widthB

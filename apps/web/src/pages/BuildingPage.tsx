@@ -11,14 +11,26 @@ export function BuildingPage() {
   const { id } = useParams<{ id: string }>();
   const building = useBuilding(id);
   if (building.isPending) return <p className="text-ink-500">{t('common.loading')}</p>;
-  if (building.isError || !building.data) {
-    const notFound = isApiError(building.error) && building.error.statusCode === 404;
+  const notFound = building.isError && isApiError(building.error) && building.error.statusCode === 404;
+  // A failed background refetch must not throw away an editor the user is working in: with data in the cache the editor stays and a
+  // notice offers a retry. A 404 is different (the building is gone), so it replaces the editor.
+  if (building.data && !notFound) {
     return (
-      <Alert tone="danger">
-        {notFound ? t('buildings.errors.NOT_FOUND') : t('buildings.loadFailed')}
-        {!notFound && <Button size="sm" variant="secondary" className="ml-2" onClick={() => void building.refetch()}>{t('buildings.retry')}</Button>}
-      </Alert>
+      <>
+        {building.isError && (
+          <Alert tone="warning" className="mb-4">
+            {t('buildings.refreshFailed')}
+            <Button size="sm" variant="secondary" className="ml-2" loading={building.isFetching} onClick={() => void building.refetch()}>{t('buildings.retry')}</Button>
+          </Alert>
+        )}
+        <BuildingBody id={id!} detail={building.data} />
+      </>
     );
   }
-  return <BuildingBody id={id!} detail={building.data} />;
+  return (
+    <Alert tone="danger">
+      {notFound ? t('buildings.errors.NOT_FOUND') : t('buildings.loadFailed')}
+      {!notFound && <Button size="sm" variant="secondary" className="ml-2" onClick={() => void building.refetch()}>{t('buildings.retry')}</Button>}
+    </Alert>
+  );
 }

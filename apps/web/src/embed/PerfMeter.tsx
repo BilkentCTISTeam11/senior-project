@@ -6,6 +6,7 @@
 import { useEffect, useState } from 'react';
 import { postToHost } from './host';
 import { rendererStats, type RendererStats } from './rendererStats';
+import { kitchenDragPerf } from '../editor/kitchenPerf';
 
 export const PERF_WINDOW_SEC = 20;
 const REPORT_EVERY_MS = 5_000;
@@ -35,11 +36,12 @@ export function summarizeFps(buckets: readonly number[]): FpsSummary {
 }
 
 export function PerfMeter() {
-  const [view, setView] = useState<{ now: number; summary: FpsSummary; sample: number; renderer: RendererStats | null }>({
+  const [view, setView] = useState<{ now: number; summary: FpsSummary; sample: number; renderer: RendererStats | null; drag: ReturnType<typeof kitchenDragPerf.summary> }>({
     now: 0,
     summary: { p50: 0, p10: 0, avg: 0 },
     sample: 0,
     renderer: null,
+    drag: kitchenDragPerf.summary(),
   });
 
   useEffect(() => {
@@ -71,7 +73,7 @@ export function PerfMeter() {
         // CV3-02 §10: the editor canvas's last frame (dev builds only; null otherwise).
         const renderer =
           import.meta.env.DEV && import.meta.env.MODE === 'development' && rendererStats.current ? { ...rendererStats.current } : null;
-        setView({ now, summary, sample, renderer });
+        setView({ now, summary, sample, renderer, drag: kitchenDragPerf.summary() });
       }
       raf = requestAnimationFrame(tick);
     };
@@ -91,6 +93,13 @@ export function PerfMeter() {
         <span data-testid="perf-renderer">
           {' '}
           · {view.renderer.calls} draws · {view.renderer.triangles} tris
+        </span>
+      )}
+      {/* CV3-05a3 §8: the run drag's cost per offset change (the owner's iPhone drag test). */}
+      {view.drag.count > 0 && (
+        <span data-testid="perf-kitchen-drag">
+          {' '}
+          · drag {view.drag.p50}/{view.drag.p95} ms (n {view.drag.count})
         </span>
       )}
     </div>

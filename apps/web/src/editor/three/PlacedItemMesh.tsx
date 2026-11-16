@@ -8,7 +8,7 @@ import { selectionToolbarVisible } from '../shellSelection';
 import { type ThreeEvent, useFrame, useThree } from '@react-three/fiber';
 import { memo, Suspense, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Copy, MoveUpRight, Lightbulb, LightbulbOff, Palette, Repeat2, RotateCcw, RotateCw, Trash2, X } from 'lucide-react';
+import { Copy, MoveUpRight, Lightbulb, LightbulbOff, Palette, Repeat2, RotateCcw, RotateCw, Trash2 } from 'lucide-react';
 import { Box3, Color, type Group, type Material, type Mesh, MeshStandardMaterial, type Object3D, Plane, Raycaster, type Texture, Vector3 } from 'three';
 import { type PlacedItem, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import {
@@ -43,7 +43,9 @@ import {
   isCustomFurnitureItem,
 } from '@keyif/scene-engine';
 import { FloatingSelectionToolbar } from '../FloatingSelectionToolbar';
-import { focusEditorMenu } from '../capturedAccessibility';
+import { KitchenMemberToolbar } from '../KitchenMemberToolbar';
+import { DeselectButton } from '../DeselectButton';
+import { ToolbarButton } from '../ToolbarButton';
 import { availableVariants, hasFamily } from '../variants';
 import { type EditorProduct } from '../editor.api';
 import { type CeilingItemLike, lowestCeilingOverItem } from '../lowestCeilingOverItem';
@@ -62,7 +64,6 @@ import { loadProxyTexture } from './proxyTexture';
 import { MountSwitch } from './MountSwitch';
 import { GroupToolbar } from '../GroupToolbar';
 import { GuestToolbarButtons } from '../GuestToolbarButtons';
-import { ToolbarButton } from './ToolbarButton';
 import { CurtainLayerChips } from './CurtainLayerChips';
 import { BeamAngleControl } from './BeamAngleControl';
 import { createSlideRig, type SlideRig } from './slidingProduct';
@@ -96,8 +97,9 @@ import {
   syncEmissiveTint,
 } from './fixtureEmission';
 import { applyItemFade, inspectedItemAlpha, itemFadeAlpha, shellFade } from './shellFade';
-import { isRunLocked, itemWallOf, RUN_LOCKED, runFade } from '../runs';
+import { isRunLocked, itemWallOf, RUN_LOCKED, runFade, runLockNotice } from '../runs';
 import { isMultiTouchGesture, onSecondFinger } from './touchGesture';
+import { useRunMemberGesture } from './useRunMemberGesture';
 import {
   DRAG_SLOP_PX,
   touchCancel,
@@ -155,6 +157,8 @@ export const PlacedItemMesh = memo(function PlacedItemMesh(listed: Props) {
   // 03d review n5: a locked run member offers no height handle (its height is the run's, until 05a).
   const locked = useEditorStore((s) => isRunLocked(s.scene, props.item.id));
   const showMeasurements = useEditorStore((s) => s.measurements.dimensions || s.measurements.spacing);
+  // CV3-05a3 §5.3: a run drag over a refused position shows the red outline (the module stays at its last valid place).
+  const dragInvalid = useEditorStore((s) => s.runDrag?.id === props.item.id && s.runDrag.invalid);
   // A per-item selector, not a prop from the scene loop: only this item re-renders when hover moves.
   const hovered = useEditorStore((s) => s.hoveredItemId === props.item.id);
   const outline = itemOutlineState({
@@ -243,8 +247,8 @@ export const PlacedItemMesh = memo(function PlacedItemMesh(listed: Props) {
         <Proxy product={props.product} tone="placeholder" emits={props.emitsLight ?? false} cutouts={cutouts} />
       )}
       {discShape && brightness > 0 && <FixtureDisc shape={discShape} color={emission.color} brightness={brightness} />}
-      {(props.selected || props.blocked || props.warned) && (
-        <SelectionRing product={props.product} blocked={props.blocked} warned={props.warned} />
+      {(props.selected || props.blocked || props.warned || dragInvalid) && (
+        <SelectionRing product={props.product} blocked={props.blocked || dragInvalid} warned={props.warned} />
       )}
       {outline && <ItemOutline size={geometricSize(props.product)} selected={outline.selected} variant={outline.variant} />}
       {showMeasurements && props.editable && (
@@ -334,13 +338,17 @@ export function SelectedItemToolbar() {
   const products = useEditorStore((s) => s.products);
   const item = scene?.items.find((candidate) => candidate.id === selectedId);
   const product = item && effectiveProduct(item, products[item.productId]);
+  const runEditing = useEditorStore((s) => s.customFurnitureEnabled && !s.readOnly);
+  const kitchenModule = useEditorStore((s) => s.kitchenModule);
+  // CV3-05a3: a run member gets the kitchen toolbar while run editing is on, also beside the non-modal kitchen sheet.
+  const member = !!item && item.runId !== undefined && item.slot === undefined && runEditing;
   const visible = useEditorStore(selectionToolbarVisible);
+  const memberVisible = useEditorStore((s) => selectionToolbarVisible({ ...s, sheet: s.sheet === 'kitchen' ? null : s.sheet }));
+  if (!item || !product || kitchenModule) return null;
+  if (member) return memberVisible ? <KitchenMemberToolbar key={item.id} item={item} /> : null;
   // MOD-3 §3.2: a group member selects its whole group, which has its own toolbar.
-  const grouped = item?.compositionId !== undefined;
-  if (grouped && item && visible) return <GroupToolbar key={item.id} item={item} />;
-  return item && product && visible ? (
-    <SelectionToolbar key={item.id} item={item} product={product} />
-  ) : null;
+  if (item.compositionId !== undefined && visible) return <GroupToolbar key={item.id} item={item} />;
+  return visible ? <SelectionToolbar key={item.id} item={item} product={product} /> : null;
 }
 
 /** Task 58-A: the copy whose toolbar should focus its Duplicate button once it mounts (set by a toolbar duplicate). */
@@ -373,6 +381,8 @@ function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
   const isFixture = product.fixtureType !== 'NONE';
   // CV3-03c review m1: a run member or its slot guest keeps only what 05a does not own (variant, light, delete).
   const locked = isRunLocked(scene, item.id);
+  // CV3-05a m16: with run editing on, a member points to the Mutfak tool; the flag-off text stays delete-only.
+  const lockNotice = useEditorStore((s) => runLockNotice(s.scene, item.id, s.runEditingEnabled()));
   // MOD-3 §3.2: a modular group member keeps only what its group allows (turn, variant = its finishes, delete); a duplicate,
   // a replacement and the mount switch are "Grubu yapılandır" (the store refuses them too; the group toolbar is the UI's).
   const member = item.compositionId !== undefined;
@@ -473,8 +483,8 @@ function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
       </ToolbarButton>
       <ToolbarButton
         label={t('editor.replace')}
-        unavailable={locked ? t(RUN_LOCKED) : member ? t('editor.modular.configureGroup') : undefined}
-        onClick={() => (locked ? useEditorStore.setState({ placementNotice: RUN_LOCKED }) : startReplace(item.id))}
+        unavailable={locked ? t(lockNotice ?? RUN_LOCKED) : member ? t('editor.modular.configureGroup') : undefined}
+        onClick={() => (locked ? useEditorStore.setState({ placementNotice: lockNotice ?? RUN_LOCKED }) : startReplace(item.id))}
       >
         <Repeat2 className="size-4" />
       </ToolbarButton>
@@ -484,18 +494,7 @@ function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
       {/* Task 66-A: "Üzerindekiler" on a host, "Taşıyıcı" on a guest. */}
       <GuestToolbarButtons item={item} product={product} locked={locked} />
       {/* Owner (test 58.2): the same X ("Seçimi bırak") as on the door/wall/floor toolbar. */}
-      <ToolbarButton
-        cornerOnPhone
-        label={t('editor.shell.deselect')}
-        onClick={() => {
-          useEditorStore.getState().select(null);
-          useEditorStore.getState().announceShell('editor.shell.deselected');
-          // This toolbar (and the focused X) goes away: keep keyboard focus on a stable control.
-          focusEditorMenu();
-        }}
-      >
-        <X className="size-4" aria-hidden />
-      </ToolbarButton>
+      <DeselectButton cornerOnPhone />
     </FloatingSelectionToolbar>
   );
 }
@@ -1597,6 +1596,9 @@ export function Draggable({
     }
   }), []);
 
+  // CV3-05a3 §6.4: a run member while run editing is on (tap, select-then-drag along its run, second-finger cancel).
+  const runGesture = useRunMemberGesture(item.id);
+
   const onPointerDown = (e: ThreeEvent<PointerEvent>) => {
     // INS-00 D2 (3.7): the first statement. While inspecting the item is view only and the camera keeps the gesture: nothing
     // below runs (no touch arbitration, no orbit hold, no pointer capture, no selection, no locked-module notice).
@@ -1610,6 +1612,7 @@ export function Draggable({
     e.stopPropagation();
     if (useEditorStore.getState().dragging) return;
     if (!editable || useEditorStore.getState().surfacePick) return; // read-only modes (walkthrough) never change the selection
+    if (runGesture.down(e)) return;
     const locked = isRunLocked(useEditorStore.getState().scene, item.id);
     if (e.pointerType === 'touch') {
       onTouchDown(e, locked);
@@ -1619,7 +1622,7 @@ export function Draggable({
     if (e.button !== 0) return;
     // CV3-03c review m1: a run member (or its slot guest) is locked until 05a; say so once per gesture, never drag it.
     if (locked) {
-      notifyRunLocked();
+      notifyRunLocked(item.id);
       return;
     }
     const grab = grabAt(e);
@@ -1712,6 +1715,7 @@ export function Draggable({
   };
 
   const onPointerMove = (e: ThreeEvent<PointerEvent>) => {
+    if (runGesture.move(e)) return;
     if (e.pointerType === 'touch' && arb.current.kind !== 'idle') {
       const r = touchMove(arb.current, e.pointerId, e.clientX, e.clientY);
       arb.current = r.state;
@@ -1814,7 +1818,7 @@ export function Draggable({
         e.stopPropagation();
         if (inspectActive()) return true; // D2: a lift that was decided before inspect started selects nothing
         select(item.id);
-        if (effect === 'selectLocked') notifyRunLocked();
+        if (effect === 'selectLocked') notifyRunLocked(item.id);
         return true;
       case 'endPending':
         e.stopPropagation();
@@ -1835,6 +1839,7 @@ export function Draggable({
   };
 
   const onPointerCancel = (e: ThreeEvent<PointerEvent>) => {
+    if (runGesture.up(e, true)) return;
     if (e.pointerType === 'touch' && arb.current.kind !== 'idle') {
       const r = touchCancel(arb.current, e.pointerId);
       const own = r.state !== arb.current;
@@ -1848,6 +1853,7 @@ export function Draggable({
   };
 
   const onPointerUp = (e: ThreeEvent<PointerEvent>) => {
+    if (runGesture.up(e)) return;
     if (e.pointerType === 'touch' && arb.current.kind !== 'idle') {
       const r = touchUp(arb.current, e.pointerId, e.clientX, e.clientY, isMultiTouchGesture());
       const own = r.state !== arb.current;
@@ -1983,6 +1989,9 @@ function holdOrbitWhileDown(controls: unknown, pointerId: number, deadZone?: { x
 /** `TOUCH.PAN` of the orbit controls (`touches.ONE` in the 2D top view). */
 const TOUCH_PAN = 1;
 
-/** CV3-03c review m1: a run member (or its slot guest) is locked until 05a. */
-const notifyRunLocked = () =>
-  useEditorStore.setState((s) => ({ placementNotice: RUN_LOCKED, placementNoticeSeq: s.placementNoticeSeq + 1 }));
+/** CV3-03c review m1 / CV3-05a m16: a run member (or its slot guest) refuses the generic gestures, with its notice. */
+const notifyRunLocked = (id: string) =>
+  useEditorStore.setState((s) => ({
+    placementNotice: runLockNotice(s.scene, id, s.runEditingEnabled()) ?? RUN_LOCKED,
+    placementNoticeSeq: s.placementNoticeSeq + 1,
+  }));

@@ -194,7 +194,15 @@ describe('cabinet materials (CV3-02 §7)', () => {
     const keys = [...Object.values(CABINET_MATERIAL_KEYS).flat(), ...WORKTOP_MATERIAL_KEYS];
     expect(Object.keys(CABINET_MATERIALS).sort()).toEqual([...keys].sort());
     const grained = keys.filter((key) => CABINET_MATERIALS[key].grain);
-    expect(grained.sort()).toEqual(['carcass.oak-light', 'front.oak-light', 'front.walnut', 'worktop.oak']);
+    expect(grained.sort()).toEqual([
+      'carcass.oak-light',
+      'front.oak-dark',
+      'front.oak-grey',
+      'front.oak-light',
+      'front.walnut',
+      'worktop.oak',
+      'worktop.oak-solid',
+    ]);
     for (const slot of MATERIAL_SLOTS) expect(CABINET_MATERIAL_KEYS[slot]).toContain(CABINET_SLOT_DEFAULTS[slot]);
   });
 

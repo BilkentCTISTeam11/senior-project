@@ -1,5 +1,6 @@
 import 'reflect-metadata';
 import { ValidationPipe } from '@nestjs/common';
+import { STRICT_VALIDATION_OPTIONS } from './common/validation-options';
 import { NestFactory } from '@nestjs/core';
 import { type NestExpressApplication } from '@nestjs/platform-express';
 import { SwaggerModule } from '@nestjs/swagger';
@@ -29,12 +30,7 @@ async function bootstrap(): Promise<void> {
   configureRouting(app);
   app.useGlobalFilters(new HttpExceptionFilter());
   app.useGlobalPipes(
-    new ValidationPipe({
-      whitelist: true,
-      forbidNonWhitelisted: true,
-      transform: true,
-      transformOptions: { enableImplicitConversion: true },
-    }),
+    new ValidationPipe(STRICT_VALIDATION_OPTIONS),
   );
 
   const document = buildOpenApiDocument(app);

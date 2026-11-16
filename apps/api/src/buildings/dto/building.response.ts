@@ -1,6 +1,7 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { BuildingKind, BuildingLevelKind, UnitKind } from '../../generated/prisma/client';
 import type {
+  BuildingDetailUnitView,
   BuildingLevelView,
   BuildingSummaryView,
   BuildingUnitView,
@@ -8,6 +9,7 @@ import type {
   FootprintsView,
   UnitMappingView,
 } from '../buildings.service';
+import type { MassingUnitLevelView, MassingUnitView, MassingView } from '../buildings.massing';
 import type { Schedule, ScheduleLevelTotal, ScheduleRow } from '../buildings.schedule';
 
 export class BuildingResponse implements BuildingView {
@@ -59,6 +61,28 @@ export class BuildingUnitResponse implements BuildingUnitView {
   @ApiProperty({ format: 'date-time', description: 'Send back as baseUpdatedAt of PATCH' }) updatedAt!: string;
 }
 
+export class RoomSummaryResponse {
+  @ApiProperty({ description: 'BEDROOM + KIDS rooms' }) rooms!: number;
+  @ApiProperty({ description: 'LIVING rooms' }) salons!: number;
+  @ApiProperty({ example: '3+1', description: 'The hint as text. An estimate from the scanned room types: shown as "3+1 (tahmini)", never put in a deed field' }) label!: string;
+}
+
+export const UNIT_WARNING_CODES = ['ELEVATION_MISMATCH', 'CLEAR_HEIGHT', 'UNMAPPED_LEVEL', 'OVERLAP'] as const;
+export class UnitWarningResponse {
+  @ApiProperty({ enum: UNIT_WARNING_CODES, enumName: 'UnitWarningCode' }) code!: (typeof UNIT_WARNING_CODES)[number];
+  @ApiPropertyOptional({ format: 'uuid', description: 'The building level concerned (absent for an unmapped home level)' }) levelId?: string;
+  @ApiPropertyOptional({ format: 'uuid', description: 'UNMAPPED_LEVEL: the home level that holds placed rooms but has no building level' }) homeLevelId?: string;
+  @ApiPropertyOptional({ description: 'ELEVATION_MISMATCH: by + floor - level elevation (signed, m); CLEAR_HEIGHT: the room ceiling height (m); OVERLAP: the overlapping area (m²)' }) value?: number;
+  @ApiPropertyOptional({ description: 'ELEVATION_MISMATCH: the tolerance (m); CLEAR_HEIGHT: the limit, storey height minus the slab allowance (m)' }) limit?: number;
+  @ApiPropertyOptional({ format: 'uuid', description: 'OVERLAP: the other unit' }) otherHomeId?: string;
+}
+
+export class BuildingDetailUnitResponse extends BuildingUnitResponse implements BuildingDetailUnitView {
+  @ApiProperty({ type: [UnitWarningResponse], description: 'Placement and height warnings (never blocking): ELEVATION_MISMATCH, CLEAR_HEIGHT, UNMAPPED_LEVEL, OVERLAP; empty for a removed unit' })
+  warnings!: UnitWarningResponse[];
+  @ApiProperty({ type: RoomSummaryResponse, nullable: true, description: 'Null when the home has neither a bedroom/kids room nor a living room, or the unit is removed' }) roomSummary!: RoomSummaryResponse | null;
+}
+
 export class ScheduleRowResponse implements ScheduleRow {
   @ApiProperty({ format: 'uuid' }) homeId!: string;
   @ApiProperty({ type: String, nullable: true }) blockName!: string | null;
@@ -69,11 +93,12 @@ export class ScheduleRowResponse implements ScheduleRow {
   @ApiProperty() kindLabel!: string;
   @ApiProperty({ type: [String] }) levelIds!: string[];
   @ApiProperty({ type: [String] }) levelNames!: string[];
-  @ApiProperty({ description: 'm², taramadan net alan of the placed indoor and circulation rooms' }) netArea!: number;
-  @ApiProperty({ description: 'm², OUTDOOR spaces' }) openArea!: number;
+  @ApiProperty({ description: 'm², the home’s own area-table total (iç mekân + merdiven ve sirkülasyon): overlapping rooms counted once, stair and gallery voids off the upper room' }) netArea!: number;
+  @ApiProperty({ description: 'm², the home area table’s OUTDOOR subtotal' }) openArea!: number;
   @ApiProperty({ type: Number, nullable: true }) deedGrossArea!: number | null;
   @ApiProperty() roomCount!: number;
   @ApiProperty() unplacedRooms!: number;
+  @ApiProperty({ type: RoomSummaryResponse, nullable: true, description: 'The "3+1" hint (an estimate, "tahmini")' }) roomSummary!: RoomSummaryResponse | null;
   @ApiProperty() removed!: boolean;
   @ApiProperty({ type: [String] }) notes!: string[];
 }
@@ -101,7 +126,7 @@ export class ScheduleTotalsResponse {
 }
 
 export class ScheduleResponse {
-  @ApiProperty({ enum: ['SCAN_NET_PER_ROOM'], description: 'Per-room scan net area; without the stair-void and nested-room adjustments of the home area table' }) areaBasis!: 'SCAN_NET_PER_ROOM';
+  @ApiProperty({ enum: ['HOME_AREA_TABLE'], description: 'Each unit’s areas are the home’s own area table (homeAreaTable): overlapping rooms counted once, stair and gallery voids off the upper room. Overlap between units is a placement warning, never a deduction' }) areaBasis!: 'HOME_AREA_TABLE';
   @ApiProperty() areaBasisNote!: string;
   @ApiProperty({ description: '"taramadan net alan"' }) areaLabel!: string;
   @ApiProperty({ type: [ScheduleRowResponse] }) rows!: ScheduleRowResponse[];
@@ -113,7 +138,7 @@ export class ScheduleResponse {
 export class BuildingDetailResponse {
   @ApiProperty({ type: BuildingResponse }) building!: BuildingResponse;
   @ApiProperty({ type: [BuildingLevelResponse] }) levels!: BuildingLevelResponse[];
-  @ApiProperty({ type: [BuildingUnitResponse] }) units!: BuildingUnitResponse[];
+  @ApiProperty({ type: [BuildingDetailUnitResponse] }) units!: BuildingDetailUnitResponse[];
   @ApiProperty({ type: ScheduleResponse }) schedule!: Schedule;
 }
 
@@ -133,4 +158,43 @@ export class FootprintUnitResponse {
 export class FootprintsResponse implements FootprintsView {
   @ApiProperty({ format: 'uuid' }) levelId!: string;
   @ApiProperty({ type: [FootprintUnitResponse] }) units!: FootprintUnitResponse[];
+}
+
+export class MassingLevelResponse {
+  @ApiProperty({ format: 'uuid' }) id!: string;
+  @ApiProperty({ description: 'Finished floor in the building frame, metres' }) elevation!: number;
+  @ApiProperty({ enum: BuildingLevelKind, enumName: 'BuildingLevelKind' }) kind!: BuildingLevelKind;
+  @ApiProperty({ description: '0 = lowest' }) sortOrder!: number;
+}
+
+export class MassingUnitLevelResponse implements MassingUnitLevelView {
+  @ApiProperty({ format: 'uuid', description: 'The BUILDING level' }) levelId!: string;
+  @ApiProperty({
+    type: 'array',
+    items: { type: 'array', items: { type: 'array', items: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 } } },
+    description: 'Multi-polygon in the unit’s HOME frame, inner face of the walls, at most 32 vertices per ring; the client applies the placement',
+  })
+  outline!: number[][][][];
+  @ApiProperty({ description: 'BUILDING-frame height of the unit’s floor on this level, metres: by + the home-frame floor (lower median of the rooms’ level and space elevations, stair halls apart). Subtract `by` to get the home-frame floor' }) floorY!: number;
+  @ApiProperty({ description: 'BUILDING-frame height of the top: floorY + the largest room ceiling height of the level (the unit’s own height, never snapped to the building level)' }) topY!: number;
+}
+
+export class MassingUnitResponse implements MassingUnitView {
+  @ApiProperty({ format: 'uuid' }) homeId!: string;
+  @ApiProperty({ enum: UnitKind, enumName: 'UnitKind' }) kind!: string;
+  @ApiProperty({ type: String, nullable: true }) unitNo!: string | null;
+  @ApiProperty({ description: 'The home’s name (or its primary room’s); never a room list' }) name!: string;
+  @ApiProperty({ type: UnitPlacementResponse }) placement!: UnitPlacementResponse;
+  @ApiProperty({ description: 'Building elevation of home-frame y = 0' }) by!: number;
+  @ApiProperty({ type: [MassingUnitLevelResponse] }) levels!: MassingUnitLevelResponse[];
+  @ApiProperty({ type: [UnitWarningResponse] }) warnings!: UnitWarningResponse[];
+}
+
+export class MassingResponse implements MassingView {
+  @ApiProperty({ type: [MassingLevelResponse] }) levels!: MassingLevelResponse[];
+  @ApiProperty({ type: [MassingUnitResponse], description: 'The placed units of live homes; no document, no deed area, no bağımsız bölüm number' }) units!: MassingUnitResponse[];
+}
+
+export class UnitPlacementsResponse {
+  @ApiProperty({ type: [BuildingUnitResponse], description: 'The written units in the order of the request, with their new updatedAt (the next baseUpdatedAt)' }) units!: BuildingUnitResponse[];
 }

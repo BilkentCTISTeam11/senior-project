@@ -15,6 +15,8 @@ import {
   ConfigRevisionPayloadSchema,
   PlacedItemConfigSchema,
   configLineOptionsChangeIssues,
+  lineOptionsPriceIssues,
+  RENODA_REFERENCE_CARD_V1,
   configRevisionPayloadIssues,
   type ConfigContentIssue,
   type ConfigModuleType,
@@ -523,6 +525,10 @@ export class ConfigLinesService {
   private parseOptions(value: unknown) {
     const parsed = ConfigLineOptionsSchema.safeParse(value);
     if (!parsed.success) throw invalid('CONFIG_OPTIONS_INVALID', zodIssues(parsed.error));
+    // CV3-05a5a: price-shape rules against the Renoda reference card, on create and on every option change (CV3-07: a
+    // vendor card is checked against its lines the same way).
+    const priceIssues = lineOptionsPriceIssues(parsed.data, RENODA_REFERENCE_CARD_V1);
+    if (priceIssues.length) throw invalid('CONFIG_OPTIONS_INVALID', priceIssues);
     return parsed.data;
   }
 

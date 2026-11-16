@@ -50,6 +50,8 @@ export default function RootLayout() {
             <Stack.Screen name="rooms/home-review" />
             <Stack.Screen name="homes/[id]" />
             <Stack.Screen name="homes/[id]/3d" options={{ gestureEnabled: false, fullScreenGestureEnabled: false }} />
+            <Stack.Screen name="buildings/index" />
+            <Stack.Screen name="buildings/[id]" options={{ gestureEnabled: false, fullScreenGestureEnabled: false }} />
             <Stack.Screen name="rooms/capture-similar" />
             <Stack.Screen name="rooms/[id]/scan-summary" />
             <Stack.Screen name="rooms/templates" />

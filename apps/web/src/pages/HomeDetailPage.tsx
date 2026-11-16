@@ -3,7 +3,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useParams, useSearchParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
-import { defaultPlanLevel, homePlan, homeViewAngle, polygonArea } from '@keyif/scene-engine';
+import { defaultPlanLevel, homePlan, homeViewAngle, polygonArea, sessionBlocks, type SpaceVoid } from '@keyif/scene-engine';
 import { isApiError } from '../api/client';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
@@ -11,18 +11,24 @@ import { Card } from '../components/ui/Card';
 import { Field } from '../components/ui/Field';
 import { TabPanel, Tabs } from '../components/ui/Tabs';
 import { placementSearch } from '../editor/usePlaceProduct';
+import { PerfMeter } from '../embed/PerfMeter';
 import { toErrorText } from '../lib/errorText';
 import { cn } from '../lib/cn';
 import { DollhouseBoundary } from '../rooms/DollhouseBoundary';
+import { ExteriorCard, useExteriorDraft, type ExteriorDraft } from '../rooms/ExteriorCard';
+import { exteriorSkinWanted } from '../rooms/exteriorFlag';
 import { AreaTableCard } from '../rooms/AreaTableCard';
 import { OverlapCard } from '../rooms/OverlapCard';
 import { PlanExportDialog } from '../rooms/PlanExportDialog';
-import { HomePlacementPanel, PlacementConfirm } from '../rooms/HomePlacementPanel';
+import { HomePlacementPanel, PageLeaveGuard, PlacementConfirm } from '../rooms/HomePlacementPanel';
+import { HomeDesignsCard } from '../rooms/HomeDesignsCard';
 import { HomePlanSvg } from '../rooms/HomePlanSvg';
 import { StairEditorPanel, type StairEditorCloseReason } from '../rooms/StairEditorPanel';
 import { stairCardVisible, StairsCard } from '../rooms/StairsCard';
-import { handleHomeChanged, invalidateAfterHomeRename, renameHome, renameHomeLevel, useHome, type HomeDetail } from '../rooms/homes.api';
+import { handleHomeChanged, invalidateAfterHomeRename, renameHome, renameHomeLevel, useHome, useHomeContents, type HomeDetail } from '../rooms/homes.api';
+import { useOverviewContents } from '../rooms/overviewContents';
 import { pageOverviewHome } from '../rooms/overviewHome';
+import { useHomeSpaceVoids } from '../rooms/placementView';
 import {
   mergeStageParams, parseStageParams,
   type OverviewHome, type OverviewState,
@@ -72,7 +78,14 @@ export function HomeDetailPage() {
   // P3-3d: the layout mode (rooms placed by hand on the plan); `placingDirty` = it holds unsaved changes; `pendingView` = a view switch it asked about.
   const [placing, setPlacing] = useState(false);
   const [placingDirty, setPlacingDirty] = useState(false);
+  // P3-5 5b: the session key of the pending block the layout mode places; null = the ordinary single-room layout mode.
+  const [placeBlock, setPlaceBlock] = useState<string | null>(null);
   const [pendingView, setPendingView] = useState<View | null>(null);
+  // P3-9: the unsaved "Dış görünüm" draft lives here (not in the card) so it survives a change of view and the overview can preview it live.
+  // The card and its only preview (the overview's exterior skin) are behind the SAME flag (`exteriorSkinWanted`), read once here and handed to both.
+  const exteriorOn = exteriorSkinWanted(searchParams.toString());
+  const exterior = useExteriorDraft(home, exteriorOn);
+  const [leaveOpen, setLeaveOpen] = useState(false); // the page's leave prompt is showing (the layout panel pauses its keys meanwhile)
   const panelRef = useRef<HTMLElement>(null);
   const planRef = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLElement | null>(null);
@@ -107,14 +120,16 @@ export function HomeDetailPage() {
   const levels = useMemo(() => [...(home?.levels ?? [])].sort((a, b) => a.sortOrder - b.sortOrder), [home?.levels]);
   const levelId = home && (picked && home.levels.some((l) => l.id === picked) ? picked : defaultPlanLevel(home));
   const level = levels.find((l) => l.id === levelId);
-  const plan = useMemo(() => (home && levelId ? homePlan(home, levelId) : null), [home, levelId]);
+  // P3-6q: the gallery voids are derived once per saved version and given to every plan and table below.
+  const voids = useHomeSpaceVoids(home);
+  const plan = useMemo(() => (home && levelId ? homePlan(home, levelId, { voids }) : null), [home, levelId, voids]);
   // The plan and the 3D default camera are aligned to the walls: one angle per home.
   const viewAngle = useMemo(() => (home ? homeViewAngle(home) : 0), [home?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const selectedSpace = home?.spaces.find((s) => s.id === selected);
   // The 3D view draws lower levels too, so a selected room may sit on another level than the tab.
   const selectedPlan = useMemo(
-    () => (home && selectedSpace && selectedSpace.levelId !== levelId ? homePlan(home, selectedSpace.levelId) : plan),
-    [home, selectedSpace, levelId, plan],
+    () => (home && selectedSpace && selectedSpace.levelId !== levelId ? homePlan(home, selectedSpace.levelId, { voids }) : plan),
+    [home, selectedSpace, levelId, plan, voids],
   );
   const selectedRoom = selectedPlan?.rooms.find((r) => r.spaceId === selected && !r.invalid);
 
@@ -124,8 +139,13 @@ export function HomeDetailPage() {
   const view: View = pickedView === 'overview' && !hasOverview ? 'plan' : pickedView ?? (hasOverview ? 'overview' : 'plan');
   const stage = useMemo(() => (overviewHome ? parseStageParams(searchParams, overviewHome) : null), [overviewHome, searchParams]);
   const showAll = view === '3d' && allLevels && levels.length >= 2;
+  // P3-3e-3 S3: the furniture boxes. `?boxes=0` turns them off (the A/B fps check); the classic 3D tab asks for the level it shows (the top
+  // level in "Tümü"), only while that tab is open; the overview asks by its stage (see `OverviewTab`).
+  const boxesOn = searchParams.get('boxes') !== '0';
+  const dollhouseLevel = view === '3d' ? (showAll ? levels[levels.length - 1]?.id : levelId) ?? null : null;
+  const dollhouseContents = useHomeContents(home?.id, dollhouseLevel, boxesOn && view === '3d').data ?? undefined;
   // "Tümü": the room list names the rooms of every level, lowest first.
-  const allRooms = useMemo(() => (home && showAll ? levels.flatMap((l) => homePlan(home, l.id).rooms) : null), [home, showAll, levels]);
+  const allRooms = useMemo(() => (home && showAll ? levels.flatMap((l) => homePlan(home, l.id, { voids }).rooms) : null), [home, showAll, levels, voids]);
   // A stage change is a history entry (browser back goes one stage up); room to room replaces the entry. Other params and the router
   // state (the `place` intent can arrive in it) are kept.
   // The room menu belongs to one stage: it closes when the stage or the room changes, whatever caused it (browser back or forward too).
@@ -168,6 +188,20 @@ export function HomeDetailPage() {
   const typeOf = (room: { roomType: string | null; kind: string }) => (room.roomType ? t(`roomType.${room.roomType}`) : t(`homes.kind.${room.kind}`));
   const linkCount = (spaceId: string) => home.connections.filter((c) => !c.stale && c.spaceBId && (c.spaceAId === spaceId || c.spaceBId === spaceId)).length;
 
+  // P3-5 5b: the scans that still wait to be placed (unplaced rooms with a session pose), one block per scan session.
+  const blocks = sessionBlocks(home.spaces);
+  /** "Yerleştir": the plan view on the lowest level the block's rooms are on, in block mode. */
+  const startBlock = (key: string) => {
+    const block = blocks.find((b) => b.key === key);
+    const first = levels.find((l) => block?.members.some((m) => m.levelId === l.id));
+    setPickedView('plan');
+    if (first) setPicked(first.id);
+    setAllLevels(false);
+    setSelected(null);
+    setPlaceBlock(key);
+    setPlacing(true);
+  };
+
   const closePanel = () => {
     const spaceId = selected;
     setSelected(null);
@@ -199,7 +233,7 @@ export function HomeDetailPage() {
   };
 
   const listRooms = allRooms ?? plan.rooms;
-  const overviewListRooms = view === 'overview' ? home.levels.flatMap((l) => homePlan(home, l.id).rooms) : [];
+  const overviewListRooms = view === 'overview' ? home.levels.flatMap((l) => homePlan(home, l.id, { voids }).rooms) : [];
   const tabItems = [...levels.map((l) => ({ id: l.id, label: l.name })), ...(view === '3d' ? [{ id: ALL_LEVELS, label: t('homes.dollhouse.allLevels') }] : [])];
   const tabValue = showAll ? ALL_LEVELS : levelId;
   const viewTabs = (
@@ -215,6 +249,7 @@ export function HomeDetailPage() {
         if (placing && next !== 'plan') {
           if (placingDirty) { setPendingView(next as View); return; }
           setPlacing(false);
+          setPlaceBlock(null);
         }
         setPickedView(next as View);
       }}
@@ -271,26 +306,28 @@ export function HomeDetailPage() {
                 viewAngle={viewAngle}
                 selectedSpaceId={selected}
                 onSelect={setSelected}
-                onClose={() => { setPlacing(false); setPlacingDirty(false); }}
+                onClose={() => { setPlacing(false); setPlacingDirty(false); setPlaceBlock(null); }}
                 onDirtyChange={setPlacingDirty}
+                blockKey={placeBlock}
+                pageGuard={{ open: leaveOpen }}
               />
             ) : (
               <>
                 {plan.rooms.some((r) => !r.invalid && r.polygon.length >= 3) && (
                   <div className="mb-2 flex justify-end">
-                    <Button size="sm" variant="secondary" data-testid="home-placement-toggle" disabled={!!stairEdit} onClick={() => setPlacing(true)}>
+                    <Button size="sm" variant="secondary" data-testid="home-placement-toggle" disabled={!!stairEdit} onClick={() => { setPlaceBlock(null); setPlacing(true); }}>
                       <MapPinned className="size-4" aria-hidden />{t('homes.placement.toggle')}
                     </Button>
                   </div>
                 )}
-                <HomePlanSvg key={levelId} home={home} levelId={levelId} selectedSpaceId={selected} onSelect={setSelected} viewAngle={viewAngle} />
+                <HomePlanSvg key={levelId} home={home} levelId={levelId} selectedSpaceId={selected} onSelect={setSelected} viewAngle={viewAngle} voids={voids} />
               </>
             )}
           </div>
         ) : (
           <DollhouseBoundary>
             <Suspense fallback={<p className="text-ink-500">{t('common.loading')}</p>}>
-              <HomeDollhouse home={home} levelId={showAll ? levels[levels.length - 1]!.id : levelId} levelMode={showAll ? 'upTo' : 'only'} outerWalls="tall" openSelected selectedSpaceId={selected} onSelect={setSelected} viewAngle={viewAngle} />
+              <HomeDollhouse home={home} levelId={showAll ? levels[levels.length - 1]!.id : levelId} levelMode={showAll ? 'upTo' : 'only'} outerWalls="tall" openSelected selectedSpaceId={selected} onSelect={setSelected} viewAngle={viewAngle} contents={dollhouseContents} />
             </Suspense>
           </DollhouseBoundary>
         )}
@@ -302,10 +339,12 @@ export function HomeDetailPage() {
   const overview = view === 'overview' && stage && overviewHome ? (
     <OverviewTab
       home={home}
+      voids={voids}
       overviewHome={overviewHome}
       stage={stage}
       goStage={goStage}
       viewAngle={viewAngle}
+      boxesOn={boxesOn}
       designs={designs.data}
       designsReady={designs.isSuccess}
       openReady={designsReady}
@@ -313,6 +352,8 @@ export function HomeDetailPage() {
       setMenuOpen={setMenuOpen}
       onDesign={open}
       onRename={(roomId, name, returnTo) => { setMenuOpen(false); openRename({ kind: 'room', name, roomId }, returnTo); }}
+      exterior={exterior.value}
+      skin={exteriorOn}
     />
   ) : null;
 
@@ -358,11 +399,31 @@ export function HomeDetailPage() {
       {error === 'changed' && !dialog && <Alert tone="danger">{t('homes.changed')}</Alert>}
 
       {!placing && <OverlapCard home={home} />}
+      {!placing && blocks.length > 0 && (
+        <section data-testid="home-block-card" aria-label={t('homes.block.label')} className="space-y-2 rounded-xl border border-ink-200 bg-white p-3">
+          {blocks.map((b, i) => (
+            <div key={b.key} data-testid={`home-block-${b.key}`} className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-sm font-medium text-ink-950">{t('homes.block.pending', { count: b.members.length })}</p>
+              <Button
+                size="sm"
+                data-testid={`home-block-place-${b.key}`}
+                disabled={!!stairEdit}
+                {...(blocks.length > 1 ? { 'aria-label': t('homes.block.placeNth', { n: i + 1, count: b.members.length }) } : {})}
+                onClick={() => startBlock(b.key)}
+              >
+                <MapPinned className="size-4" aria-hidden />{t('homes.block.place')}
+              </Button>
+            </div>
+          ))}
+        </section>
+      )}
       {/* The view tabs are rendered once, above both branches, so a stage change (or a switch of view) never remounts the focused tab. */}
       {viewTabs}
       {overview ? (
         <>
           {overview}
+          {/* P3-9: the exterior settings (owner's own home page only; hidden when the API has no `home-exterior@1`). Not while the layout mode runs. */}
+          {!placing && <ExteriorCard home={home} ext={exterior} />}
           {/* Same lists as under the plan: the stairs card and every room of the home; a room opens its overview stage. */}
           <div data-testid="overview-lists">
             {listsOf(
@@ -428,7 +489,10 @@ export function HomeDetailPage() {
       )}
 
       {openDialog}
-      {!placing && <AreaTableCard home={home} zeroLevelId={zeroLevelId} />}
+      {/* The ONE leave guard of the page (a router keeps one active blocker): unsaved layout and/or unsaved exterior, each with its own text. */}
+      <PageLeaveGuard placementDirty={placing && placingDirty} exteriorDirty={exterior.dirty} onOpenChange={setLeaveOpen} />
+      {!placing && <HomeDesignsCard homeId={home.id} />}
+      {!placing && <AreaTableCard home={home} zeroLevelId={zeroLevelId} voids={voids} />}
       {exportOpen && <PlanExportDialog home={home} zeroLevelId={zeroLevelId} onZeroLevelChange={setZeroLevelId} onClose={() => setExportOpen(false)} />}
       {pendingView && (
         <PlacementConfirm
@@ -437,7 +501,7 @@ export function HomeDetailPage() {
           cancel={t('homes.placement.keepEditing')}
           tone="danger"
           onCancel={() => setPendingView(null)}
-          onConfirm={() => { const next = pendingView; setPendingView(null); setPlacing(false); setPlacingDirty(false); setPickedView(next); }}
+          onConfirm={() => { const next = pendingView; setPendingView(null); setPlacing(false); setPlacingDirty(false); setPlaceBlock(null); setPickedView(next); }}
         >
           <p>{t('homes.placement.discardBody')}</p>
         </PlacementConfirm>
@@ -471,16 +535,22 @@ export function HomeDetailPage() {
           </Card>
         </div>
       )}
+      {/* Dev instrumentation (P3-3e-3 S3, spec section 4): `?perf=1` shows the fps meter over the page; `?boxes=0` is its A/B switch. */}
+      {searchParams.get('perf') === '1' && <PerfMeter />}
     </section>
   );
 }
 
 interface OverviewTabProps {
   home: HomeDetail;
+  /** The gallery voids of `home` (derived once by the page). */
+  voids: readonly SpaceVoid[];
   overviewHome: OverviewHome;
   stage: OverviewState;
   goStage: (next: OverviewState) => void;
   viewAngle: number;
+  /** P3-3e-3 S3: false with `?boxes=0`: the overview asks for no furniture boxes. */
+  boxesOn: boolean;
   designs: { roomId: string; name: string; updatedAt: string }[] | undefined;
   designsReady: boolean;
   /** `useOpenRoom().ready`: the designs have loaded, so "no design yet" can be told from "not loaded". */
@@ -490,6 +560,10 @@ interface OverviewTabProps {
   onDesign: (room: { id: string; name: string }) => void;
   /** `returnTo`: the "..." button, where focus goes back to when the rename dialog closes. */
   onRename: (roomId: string, name: string, returnTo: HTMLElement | null) => void;
+  /** P3-9: the exterior settings to draw (the unsaved draft, else the saved ones); `undefined` = the API has none (the overview reads the home). */
+  exterior: ExteriorDraft['value'];
+  /** P3-9: draw the exterior skin (the page's reading of the flag, also what shows the card). */
+  skin: boolean;
 }
 
 /**
@@ -497,16 +571,18 @@ interface OverviewTabProps {
  * a level, and the room card (name, area, design, **Tasarla**, "...") in the room stage. Single column at every width: on a phone the
  * card sits under the 3D view with the page's gutter and sticks to the bottom of the screen.
  */
-function OverviewTab({ home, overviewHome, stage, goStage, viewAngle, designs, designsReady, openReady, menuOpen, setMenuOpen, onDesign, onRename }: OverviewTabProps) {
+function OverviewTab({ home, voids, overviewHome, stage, goStage, viewAngle, boxesOn, designs, designsReady, openReady, menuOpen, setMenuOpen, onDesign, onRename, exterior, skin }: OverviewTabProps) {
   const { t, i18n } = useTranslation();
   const fmt = (n: number) => new Intl.NumberFormat(i18n.resolvedLanguage ?? 'tr', { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(n);
+  // P3-3e-3 S3: the furniture boxes of the chosen level; nothing is asked outside (the building stage loads no interiors).
+  const contents = useOverviewContents(home.id, stage, boxesOn);
   const levelOf = (id: string | null) => home.levels.find((l) => l.id === id);
   /** `homePlan`'s net area (P3-8c); the polygon area when the plan does not carry the room. */
   const netAreas = useMemo(() => {
     const byRoom = new Map<string, number>();
-    for (const l of home.levels) for (const r of homePlan(home, l.id).rooms) byRoom.set(r.spaceId, r.netArea);
+    for (const l of home.levels) for (const r of homePlan(home, l.id, { voids }).rooms) byRoom.set(r.spaceId, r.netArea);
     return byRoom;
-  }, [home]);
+  }, [home, voids]);
   const netAreaOf = (s: HomeDetail['spaces'][number]) =>
     netAreas.get(s.id) ?? polygonArea(s.room.floorPolygon.map((p) => [p[0], p[1]] as [number, number]));
   const level = stage.stage === 'out' ? undefined : levelOf(stage.levelId);
@@ -549,7 +625,7 @@ function OverviewTab({ home, overviewHome, stage, goStage, viewAngle, designs, d
         <div className="mt-3">
           <DollhouseBoundary>
             <Suspense fallback={<p className="text-ink-500">{t('common.loading')}</p>}>
-              <HomeOverview home={home} state={stage} onStateChange={goStage} viewAngle={viewAngle} focusNav />
+              <HomeOverview home={home} state={stage} onStateChange={goStage} viewAngle={viewAngle} focusNav contents={contents} exterior={exterior} skin={skin} />
             </Suspense>
           </DollhouseBoundary>
         </div>

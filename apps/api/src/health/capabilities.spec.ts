@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CATALOG_CAPABILITIES } from './capabilities';
+import { CATALOG_CAPABILITIES, HOME_DESIGN_CAPABILITY_PUBLISHED } from './capabilities';
 
 describe('CATALOG_CAPABILITIES', () => {
   it('lists well-formed unique keys', () => {
@@ -14,5 +14,31 @@ describe('CATALOG_CAPABILITIES', () => {
 
   it('reports the hanging-wall schema of P3-2g-i', () => {
     expect(CATALOG_CAPABILITIES).toContain('structure-drop@1');
+  });
+
+  it('reports the room zones of P3-4 and the merge endpoint of P3-4d', () => {
+    expect(CATALOG_CAPABILITIES).toContain('room-zones@1');
+    expect(CATALOG_CAPABILITIES).toContain('home-merge@1');
+  });
+
+  it('reports the capture blocks of P3-5 5b (session pose and the block placement endpoint)', () => {
+    expect(CATALOG_CAPABILITIES).toContain('capture-blocks@1');
+  });
+
+  it('reports the home furniture boxes of P3-3e-3 S2 (GET /homes/:id/contents)', () => {
+    expect(CATALOG_CAPABILITIES).toContain('home-contents@1');
+  });
+
+  it('reports the building massing of P3-8a Rev 3 (GET /buildings/:id/massing, PATCH /buildings/:id/placements, warnings on the detail)', () => {
+    expect(CATALOG_CAPABILITIES).toContain('building-massing@1');
+  });
+
+  it('reports the home exterior of P3-9 S5 (`exterior` on PATCH and GET /homes/:id)', () => {
+    expect(CATALOG_CAPABILITIES).toContain('home-exterior@1');
+  });
+
+  it('reports the home design sets of P3-7 S1-S4 (published once all four landed, Rev 4)', () => {
+    expect(HOME_DESIGN_CAPABILITY_PUBLISHED).toBe(true);
+    expect(CATALOG_CAPABILITIES).toContain('home-design@1');
   });
 });

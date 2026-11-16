@@ -26,12 +26,12 @@ describe('config-line seed CLI arguments', () => {
 describe('Renoda standard line data', () => {
   const data = loadRenodaStandardLine();
 
-  it('is the frozen v1 line: 17 templates with unique seed keys, all six carcass keys', () => {
+  it('is the v1 line: 18 templates (D13 added boy-dolgu) with unique seed keys, all six carcass keys', () => {
     expect(data.version).toBe(1);
     expect(data.line).toMatchObject({ slug: 'renoda-standart', kind: 'KITCHEN' });
     expect(Object.keys(data.line.carcassDefaults).sort()).toEqual(['backT', 'panelT', 'plinthH', 'toeRecess', 'wallUnitBottom', 'worktopT']);
-    expect(data.templates).toHaveLength(17);
-    expect(new Set(data.templates.map((t) => t.seedKey)).size).toBe(17);
+    expect(data.templates).toHaveLength(18);
+    expect(new Set(data.templates.map((t) => t.seedKey)).size).toBe(18);
   });
 
   it('names its appliance categories by slug and resolves them to ids', () => {
@@ -78,6 +78,27 @@ describe('line options merge (add only)', () => {
     const merged = mergeLineOptions(options([entry('a')]), options([entry('a', { colourHex: '#ffffff' })]));
     expect(merged.conflicts).toEqual(['option frontFinish.a: changed in the data (colour, material key and tier are frozen; write a new line)']);
     expect(merged.next.frontFinish[0]!.colourHex).toBe('#000000');
+  });
+
+  it('CV3-05a5a: the approved market options are a pure addition to the 18 seeded entries (no conflict, no change)', () => {
+    const data = loadRenodaStandardLine().line.options;
+    const counts = { frontFinish: 6, handle: 4, carcass: 3, worktop: 5 } as const;
+    const seeded = ConfigLineOptionsSchema.parse(Object.fromEntries(Object.entries(counts).map(([kind, n]) => [kind, data[kind as keyof typeof counts].slice(0, n)])));
+    const merged = mergeLineOptions(seeded, data);
+    expect([merged.conflicts, merged.hidden]).toEqual([[], []]);
+    expect(merged.added).toHaveLength(22);
+    expect(stableJson(merged.next)).toBe(stableJson(data));
+    expect(Object.keys(counts).map((kind) => data[kind as keyof typeof counts].length)).toEqual([16, 9, 5, 10]);
+    // Every new entry has a tier and a flat colour (no paid assets).
+    for (const kind of Object.keys(counts) as (keyof typeof counts)[])
+      for (const o of data[kind]) expect([o.id, typeof o.tier, /^#[0-9a-f]{6}$/.test(o.colourHex ?? '')]).toEqual([o.id, 'number', true]);
+  });
+
+  it('CV3-05a5a: a piece handle at the per-metre tier is a conflict of the seed', () => {
+    const data = loadRenodaStandardLine().line.options;
+    const bad = ConfigLineOptionsSchema.parse({ ...data, handle: [...data.handle, { id: 'knob-brass', labelTr: 'x', labelEn: 'x', materialKey: 'handle.knob-brass', tier: 1 }] });
+    expect(mergeLineOptions(data, bad).conflicts).toEqual(['option handle.knob-brass: metre-tier-not-gola (price shape; see the reference card)']);
+    expect(mergeLineOptions(data, data).conflicts).toEqual([]);
   });
 
   it('is a no-op on the data itself', () => {

@@ -1,4 +1,4 @@
-import { commaNumber, homeAreaTable, type HomePlanInput } from '@keyif/scene-engine';
+import { commaNumber, homeAreaTable, homeSpaceVoids, type HomePlanInput } from '@keyif/scene-engine';
 import { useMemo, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { ChevronDown, ChevronUp } from 'lucide-react-native';
@@ -18,7 +18,9 @@ const COL_NO = 0, COL_NET = 4, COL_HEIGHT = 5, COL_NOTE = 8;
 export function HomeAreaTableCard({ home }: { home: HomeDetail }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
-  const table = useMemo(() => homeAreaTable(home as unknown as HomePlanInput), [home]);
+  // P3-6q: the gallery voids are derived once per version of the home (the table would derive them again on its own).
+  const voids = useMemo(() => homeSpaceVoids(home as unknown as HomePlanInput), [home]);
+  const table = useMemo(() => homeAreaTable(home as unknown as HomePlanInput, { voids }), [home, voids]);
   const groups = table.groups.filter((g) => g.rows.length > 0);
   const num = (v: number | null) => (v === null ? '–' : commaNumber(v, 2));
   const text = { maxFontSizeMultiplier: MAX_FONT_SCALE } as const;
@@ -33,12 +35,19 @@ export function HomeAreaTableCard({ home }: { home: HomeDetail }) {
       <Text {...text} style={{ color: colors.ink[500] }}>{t('homes.areaTable.caption', { label: table.areaLabel })}</Text>
       {groups.map((g) => <View key={g.key} testID={`home-area-group-${g.key}`} style={{ gap: spacing[2] }}>
         <Text accessibilityRole="header" {...text} style={{ color: colors.ink[950], fontWeight: typography.weights.semibold }}>{g.title}</Text>
-        {g.rows.map((r) => <View key={r.spaceId} testID={`home-area-row-${r.spaceId}`} accessible
-          accessibilityLabel={[`${table.columns[COL_NO]} ${r.number ?? '–'}`, r.name, `${table.columns[COL_NET]} ${num(r.netArea)}`, `${table.columns[COL_HEIGHT]} ${num(r.netHeight)}`, ...r.notes].join(', ')}
-          style={{ gap: spacing[1], paddingVertical: spacing[1], borderTopWidth: 1, borderTopColor: colors.ink[200] }}>
-          <Text {...text} style={{ color: colors.ink[950], fontWeight: typography.weights.semibold, flexShrink: 1 }}>{[r.number, r.name].filter(Boolean).join(' · ')}</Text>
-          <Text {...text} style={{ color: colors.ink[700], flexShrink: 1 }}>{`${table.columns[COL_NET]}: ${num(r.netArea)} · ${table.columns[COL_HEIGHT]}: ${num(r.netHeight)}`}</Text>
-          {r.notes.length > 0 && <Text {...text} style={{ color: colors.ink[500], flexShrink: 1 }}>{`${table.columns[COL_NOTE]}: ${r.notes.join('; ')}`}</Text>}
+        {g.rows.map((r) => <View key={r.spaceId}>
+          <View testID={`home-area-row-${r.spaceId}`} accessible
+            accessibilityLabel={[`${table.columns[COL_NO]} ${r.number ?? '–'}`, r.name, `${table.columns[COL_NET]} ${num(r.netArea)}`, `${table.columns[COL_HEIGHT]} ${num(r.netHeight)}`, ...r.notes].join(', ')}
+            style={{ gap: spacing[1], paddingVertical: spacing[1], borderTopWidth: 1, borderTopColor: colors.ink[200] }}>
+            <Text {...text} style={{ color: colors.ink[950], fontWeight: typography.weights.semibold, flexShrink: 1 }}>{[r.number, r.name].filter(Boolean).join(' · ')}</Text>
+            <Text {...text} style={{ color: colors.ink[700], flexShrink: 1 }}>{`${table.columns[COL_NET]}: ${num(r.netArea)} · ${table.columns[COL_HEIGHT]}: ${num(r.netHeight)}`}</Text>
+            {r.notes.length > 0 && <Text {...text} style={{ color: colors.ink[500], flexShrink: 1 }}>{`${table.columns[COL_NOTE]}: ${r.notes.join('; ')}`}</Text>}
+          </View>
+          {/* P3-4: the zones of an open-plan room, informational: not counted, the room row above carries the area once. */}
+          {(r.zoneRows ?? []).map((z, i) => <View key={`${r.spaceId}:${z.id}`} testID={`area-zone-${r.spaceId}-${i}`} accessible
+            accessibilityLabel={`${z.name}, ${z.typeLabel}, ${table.columns[COL_NET]} ${num(z.area)}`} style={{ paddingLeft: spacing[4], paddingBottom: spacing[1] }}>
+            <Text {...text} style={{ color: colors.ink[500], flexShrink: 1 }}>{`– ${z.name} · ${z.typeLabel} · ${num(z.area)} m²`}</Text>
+          </View>)}
         </View>)}
         <Text testID={`home-area-subtotal-${g.key}`} {...text} style={{ color: colors.ink[950], fontWeight: typography.weights.medium }}>
           {`${g.title} ${t('homes.areaTable.subtotal')}: ${num(g.subtotal)} m²`}

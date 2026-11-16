@@ -86,4 +86,31 @@ describe('FootprintCache', () => {
     expect(cache.get('b')).toBeUndefined();
     expect(cache.get('a')).toBe(value);
   });
+  it('concurrent callers of one key share a single compute; a failed compute is not cached and every waiter sees the error', async () => {
+    const cache = new FootprintCache();
+    let calls = 0;
+    const compute = async () => {
+      calls++;
+      await new Promise((r) => setTimeout(r, 5));
+      return value;
+    };
+    const [a, b] = await Promise.all([cache.getOrCompute('k', compute), cache.getOrCompute('k', compute)]);
+    expect(calls).toBe(1);
+    expect(a).toBe(b);
+    const failing = async () => {
+      calls++;
+      await new Promise((r) => setTimeout(r, 5));
+      throw new Error('boom');
+    };
+    const results = await Promise.allSettled([cache.getOrCompute('f', failing), cache.getOrCompute('f', failing)]);
+    expect(results.map((r) => r.status)).toEqual(['rejected', 'rejected']);
+    expect(calls).toBe(2);
+    expect(await cache.getOrCompute('f', async () => value)).toBe(value);
+  });
+  it('holds a richer value than the bare outline (the heights of R3-3), returned as stored', async () => {
+    const cache = new FootprintCache<{ outline: never[]; fallback: boolean; heights: { floorY: number; maxCeiling: number } | null }>();
+    const rich = { outline: [], fallback: false, heights: { floorY: 0.1, maxCeiling: 2.7 } };
+    expect(await cache.getOrCompute('k', async () => rich)).toBe(rich);
+    expect(cache.get('k')?.heights).toEqual({ floorY: 0.1, maxCeiling: 2.7 });
+  });
 });

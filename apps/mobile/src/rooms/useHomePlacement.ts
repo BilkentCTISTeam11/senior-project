@@ -176,7 +176,7 @@ export interface PlacementPanelModel {
 
 const DEG = Math.PI / 180;
 /** Lets the "Hesaplaniyor..." state paint before the proposal blocks the JS thread. */
-const ALIGN_DELAY_MS = 40;
+export const ALIGN_DELAY_MS = 40;
 
 /** An `Alert` as a promise: true = the confirm button. */
 function ask(title: string, message: string | undefined, confirm: string, cancel: string): Promise<boolean> {
