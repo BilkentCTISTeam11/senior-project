@@ -1,7 +1,8 @@
 import { useTranslation } from 'react-i18next';
 import { Button } from '../../components/ui/Button';
+import { Checkbox } from '../../components/ui/Checkbox';
 import { Field, Select } from '../../components/ui/Field';
-import { FRAME_SECTIONS, MAX_STEPS, type DoubleTexts, type FrameSection, type SalonTexts, type StepText } from './frameProfileDraft';
+import { DEFAULT_LIP, FRAME_SECTIONS, LIP_MIN_DROP_CM, MAX_STEPS, frameFromSection, lipBlock, type DoubleTexts, type FrameSection, type LipTexts, type SalonTexts, type StepText } from './frameProfileDraft';
 import type { FrameRow } from './areaListDraft';
 
 const P = 'editor.ceilingFrame.profile';
@@ -10,7 +11,8 @@ const num = { type: 'number', inputMode: 'decimal', step: '1', min: '0' } as con
 /**
  * LV-8d (8d-1c): the "Kesit" select and the fields of the chosen option inside the frame row of the ceiling list. The "Düz çerçeve"
  * option shows nothing here (the row keeps its own width, drop and "Geçiş" fields, exactly as before). `onRow` patches the frame row;
- * `coalesce` keys keep typing in one field one undo step.
+ * `coalesce` keys keep typing in one field one undo step. LV-8d-3: "Gizli ışık dudağı" (a cove lip: width and thickness fields) under the
+ * three section options, and a "Kalınlık" column on the last step of Özel.
  */
 export function FrameProfileFields({ row, onSection, onRow }: { row: FrameRow; onSection: (section: FrameSection) => void; onRow: (patch: Partial<FrameRow>, coalesce: string | null) => void }) {
   const { t } = useTranslation();
@@ -52,6 +54,9 @@ export function FrameProfileFields({ row, onSection, onRow }: { row: FrameRow; o
               <div className="grid min-w-0 grid-cols-2 gap-3">
                 <Field className="min-w-0" label={t(`${P}.stepRun`)} {...num} value={s.run} data-testid={`frame-step-${i}-run`} onChange={(e) => setStep(i, 'run', e.target.value)} />
                 <Field className="min-w-0" label={t(`${P}.stepDrop`)} {...num} value={s.drop} data-testid={`frame-step-${i}-drop`} onChange={(e) => setStep(i, 'drop', e.target.value)} />
+                {(i === steps.length - 1 || (s.thickness ?? '').trim() !== '') && (
+                  <Field className="min-w-0" label={t(`${P}.stepThickness`)} {...num} min="0" value={s.thickness ?? ''} placeholder={t(`${P}.stepThicknessNone`)} data-testid={`frame-step-${i}-thickness`} onChange={(e) => setStep(i, 'thickness', e.target.value)} />
+                )}
               </div>
               <Button type="button" size="sm" variant="secondary" data-testid={`frame-step-${i}-remove`} onClick={() => onRow({ steps: steps.filter((_, k) => k !== i) }, null)}>
                 {t(`${P}.removeStep`)}
@@ -65,5 +70,35 @@ export function FrameProfileFields({ row, onSection, onRow }: { row: FrameRow; o
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * LV-8d-3: "Gizli ışık dudağı" under the section fields (and, for Düz çerçeve, under its own width, drop and "Geçiş" fields, so those keep their
+ * place): the checkbox, the lip width and thickness, why it is disabled, and the 15 cm drop note. Özel has no checkbox (a "Kalınlık" column on
+ * its last step instead).
+ */
+export function FrameLipFields({ row, onRow }: { row: FrameRow; onRow: (patch: Partial<FrameRow>, coalesce: string | null) => void }) {
+  const { t } = useTranslation();
+  const section = row.section ?? 'PLAIN';
+  if (section === 'CUSTOM') return null;
+  const setLip = (patch: Partial<LipTexts>, coalesce: string | null) => onRow({ section, lip: { ...(row.lip ?? DEFAULT_LIP), ...patch } }, coalesce);
+  const block = lipBlock(row);
+  // The same rule the save applies (a stored lip left as it is passes).
+  const lipTooShallow = Boolean(row.lip?.on) && frameFromSection(row) === 'lipDrop';
+  return (
+        <div className="space-y-2" data-testid="frame-lip">
+          <Checkbox checked={Boolean(row.lip?.on)} disabled={block !== null && !row.lip?.on} data-testid="frame-lip-toggle" onChange={(e) => setLip({ on: e.target.checked }, null)}>
+            {t(`${P}.lip.label`)}
+          </Checkbox>
+          {block !== null && <p className="text-xs text-ink-500" data-testid="frame-lip-block">{t(`${P}.lip.block.${block}`)}</p>}
+          {row.lip?.on && (
+            <div className="grid min-w-0 grid-cols-2 gap-3" data-testid="frame-lip-fields">
+              <Field className="min-w-0" label={t(`${P}.lip.run`)} {...num} value={row.lip.run} data-testid="frame-lip-run" onChange={(e) => setLip({ run: e.target.value }, 'frame:lipRun')} />
+              <Field className="min-w-0" label={t(`${P}.lip.thickness`)} {...num} value={row.lip.thickness} data-testid="frame-lip-thickness" onChange={(e) => setLip({ thickness: e.target.value }, 'frame:lipThickness')} />
+            </div>
+          )}
+          {lipTooShallow && <p role="alert" className="text-xs text-danger-600" data-testid="frame-lip-drop">{t(`${P}.lip.needsDrop`, { min: LIP_MIN_DROP_CM })}</p>}
+        </div>
   );
 }

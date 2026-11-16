@@ -1,3 +1,4 @@
+import { renderExclude } from '../render/renderTags';
 import { useMemo } from 'react';
 import { Line } from '@react-three/drei';
 import type { RoomDocument } from '@keyif/scene-schema';
@@ -28,6 +29,7 @@ export function PlacementHintLine({ room }: { room: RoomDocument }) {
         <Line
           key={i}
           name="placement-hint-edge"
+          {...renderExclude('line')}
           points={points}
           color={PLACEMENT_HINT_COLOR}
           lineWidth={3}

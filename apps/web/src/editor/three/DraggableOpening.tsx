@@ -1,3 +1,4 @@
+import { renderExclude } from '../render/renderTags';
 import { Edges } from '@react-three/drei';
 import { type ThreeEvent, useThree } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
@@ -81,6 +82,8 @@ export function DraggableOpening({
       // room on the +z side only (see OpeningMesh's own D/F constants), so the hit box is offset
       // to cover it rather than straddling the wall itself.
       position={[0, 0, 0.06]}
+      // LV-8i: the draft opening (still being placed) and its hit box are out of the render; the opening is drawn once it is confirmed.
+      {...renderExclude('pick-box')}
       onPointerDown={(e: ThreeEvent<PointerEvent>) => {
         if (useEditorStore.getState().surfacePick) return;
         if (useEditorStore.getState().readOnly || useEditorStore.getState().inspect || e.button !== 0) return;
@@ -113,6 +116,7 @@ export function DraggableOpening({
       <boxGeometry args={[opening.width, opening.height, 0.12]} />
       <meshBasicMaterial visible={false} />
       <Edges
+        {...renderExclude('outline')}
         color={DRAFT_OUTLINE_COLOR}
         lineWidth={2.5}
         renderOrder={20}

@@ -108,6 +108,15 @@ import { buildingPerfRoutes } from './buildings/buildingPerfRoutes';
  *   /admin     admin console (ADMIN)
  */
 export const router = createBrowserRouter([
+  // LV-8i-1d: the render harness (real editor three components + the real render session, no API, no login). Dev server only.
+  ...(import.meta.env.DEV
+    ? [
+        {
+          path: '/dev/render-harness',
+          lazy: async () => ({ Component: (await import('./dev/render-harness/RenderHarnessPage')).RenderHarnessPage }),
+        },
+      ]
+    : []),
   { path: '/share/:token', Component: SharePage },
   // M9-3 §6: the privacy notice is public and outside the app shell (the phone opens it without signing in).
   { path: '/privacy', Component: PrivacyPage },

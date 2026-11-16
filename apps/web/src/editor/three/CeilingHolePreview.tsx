@@ -1,3 +1,4 @@
+import { renderExclude } from '../render/renderTags';
 import { useEffect } from 'react';
 import { DoubleSide } from 'three';
 import {
@@ -41,6 +42,7 @@ export function CeilingHolePreview({ room, scene }: { room: RoomDocument; scene:
   return (
     <mesh
       name="ceiling-hole-preview"
+      {...renderExclude('hole-preview')}
       position={[at.x, planeY - 0.002, at.z]}
       rotation={[Math.PI / 2, 0, 0]}
       renderOrder={5}

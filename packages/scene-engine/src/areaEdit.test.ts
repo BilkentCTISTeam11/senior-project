@@ -475,6 +475,24 @@ describe('explicit conversions (spec §4, §6)', () => {
     if (back.ok) expect(back.area).toMatchObject({ id: 'a', x: 0, z: 0, width: 2.5, depth: 4, elevation: 0.15 });
   });
 
+  it('LV-8d-3: a thin slab loses its thickness with the same edit that gives it a hole or a step line (and keeps everything else)', () => {
+    const cloud: CeilingArea = { id: 'c', x: 1, z: 1, width: 2, depth: 1.5, elevation: 0.3, thickness: 0.05, groupId: 'g' };
+    const ring = addHole(withCeiling(room(), [cloud]), 'ceiling', 'c');
+    expect(ring.ok).toBe(true);
+    expect(ring.area).not.toHaveProperty('thickness');
+    expect(ring.area).toMatchObject({ id: 'c', elevation: 0.3, groupId: 'g' });
+    const wall: CeilingArea = { id: 'w', x: 0, z: 0, width: 2.5, depth: 4, elevation: 0.3, thickness: 0.05 };
+    const split = rectToSplit(room(), wall);
+    expect(split.ok).toBe(true);
+    if (split.ok) {
+      expect(areaShape(split.area)).toBe('split');
+      expect(split.area).not.toHaveProperty('thickness');
+    }
+    // a solid area stays solid
+    const solid = addHole(withCeiling(room(), [{ ...cloud, thickness: undefined }]), 'ceiling', 'c');
+    expect(solid.area).not.toHaveProperty('thickness');
+  });
+
   it('rect -> split is disabled for a rectangle that is not wall to wall', () => {
     const s = rectToSplit(room(), rectArea('a', 1, 1, 2, 1.5, 0.15));
     expect(s.ok).toBe(false);

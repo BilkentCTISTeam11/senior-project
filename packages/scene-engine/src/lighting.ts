@@ -1,6 +1,9 @@
 import {
   type AnchorType,
   type CapturedObject,
+  type FixtureLight,
+  type LightOptic,
+  type PlacedItem,
   type RoomDocument,
   type SceneDocument,
   toCaptureKey,
@@ -440,6 +443,168 @@ interface SpotLook {
   optic?: string;
 }
 
+/** LV-8i-0: an emitting fixture type (not `NONE`). */
+export type RenderFixtureType = Exclude<FixtureType, 'NONE'>;
+
+/** LV-8i-0: stage-2 inputs of a draft (live mapping only, not for renderers); a captured light has no item or dims. */
+export interface FixtureDraftSource {
+  item?: PlacedItem;
+  dims?: FixtureDims;
+  override: FixtureLight | undefined;
+  profile: FixtureProfile;
+  /** The live view's light position (a room-facing PANEL/LINEAR draws its cone elsewhere than `FixtureDraft.position`). */
+  position?: [number, number, number];
+}
+
+/**
+ * LV-8i-0 stage 1: one lit source in physical terms, before the live-only mapping (gain, budget, merge, cap). Read by
+ * `resolveFixtureLights` (stage 2) and `renderLights`. Only sources lit by today's rules have a draft (an off one has none).
+ */
+export interface FixtureDraft {
+  /** Item id, or `cap:<objectId>`. */
+  itemId: string;
+  captured: boolean;
+  /** `isDefaultSpot`; never for a captured light. */
+  defaultSpot: boolean;
+  fixtureType: RenderFixtureType;
+  /** Absent for a captured light. */
+  productId?: string;
+  /** Metres, room frame: the live light position (a room-facing PANEL/LINEAR: its body's mid-height). */
+  position: [number, number, number];
+  /** Unit direction it shines in (a spot: its aim, OVAL/WASH included). */
+  aim: [number, number, number];
+  /** `placedItemRotationY`; a captured object's own. */
+  rotationY: number;
+  anchor: AnchorType | undefined;
+  /** Body size (m). */
+  size: { width: number; depth: number; height: number };
+  /** SPOT: full beam angle (deg) after the product constraint and the optic. */
+  beamDeg?: number;
+  /** SPOT: effective optic, `CLEAR` when none (a WASH out of reach of a wall is `CLEAR`). */
+  optic?: LightOptic;
+  /** LV-8i: SPOT soft-edge hint 0..1 from `spotOptics`, only for a spot with an explicit beam/optic (a legacy spot has none). A live-fake value. */
+  penumbra?: number;
+  /** User colour temperature (K); absent = default. */
+  colorTempK?: number;
+  /** User multiplier (`FixtureLight.intensity`, default 1). */
+  intensityMul: number;
+  source: FixtureDraftSource;
+}
+
+/** LV-8i-0: a draft of a placed item (item and dims present). */
+export type ItemFixtureDraft = FixtureDraft & {
+  source: FixtureDraftSource & { item: PlacedItem; dims: FixtureDims; position: [number, number, number] };
+};
+
+const AIM_DOWN: [number, number, number] = [0, -1, 0];
+const AIM_UP: [number, number, number] = [0, 1, 0];
+
+/** LV-8i-0: aim. Spot, chandelier, pendant, ceiling: down (as live); PANEL/LINEAR/SCONCE, wall: along the front; the rest: up. */
+function aimOf(type: FixtureType, anchor: AnchorType | undefined, rotationY: number): [number, number, number] {
+  if (type === 'SPOT' || type === 'CHANDELIER' || type === 'PENDANT' || anchor === 'CEILING') return AIM_DOWN;
+  if (type === 'PANEL' || type === 'LINEAR' || type === 'SCONCE' || anchor === 'WALL') return [Math.sin(rotationY), 0, Math.cos(rotationY)];
+  return AIM_UP;
+}
+
+const unitFrom = (from: readonly number[], to: readonly number[]): [number, number, number] => {
+  const d = [to[0]! - from[0]!, to[1]! - from[1]!, to[2]! - from[2]!];
+  const length = Math.hypot(d[0]!, d[1]!, d[2]!) || 1;
+  return [d[0]! / length, d[1]! / length, d[2]! / length];
+};
+
+/** LV-8i-0: a SPOT's beam, optic and aim; mirrors the live cone choice but always resolves OVAL/WASH (`cookieOptics` is a renderer capability). */
+function spotPhysics(
+  room: RoomDocument,
+  item: PlacedItem,
+  position: [number, number, number],
+  rotationY: number,
+  angle: number | undefined,
+  effective: StoredLook,
+): { beamDeg: number; optic: LightOptic; aim: [number, number, number]; penumbra?: number } {
+  if (effective.beam === undefined && effective.optic === undefined)
+    return { beamDeg: 2 * legacyHalfAngleDeg(angle), optic: 'CLEAR', aim: AIM_DOWN };
+  const beamDeg = effective.beam ?? 2 * legacyHalfAngleDeg(angle);
+  let optic: LightOptic = effective.optic ?? 'CLEAR';
+  let aim = AIM_DOWN;
+  let wash: { halfAngleDeg: number } | undefined;
+  if (optic === 'OVAL') aim = unitFrom(position, ovalAim(position, rotationY).target);
+  else if (optic === 'WASH') {
+    const geometry = washGeometry(room, item, position);
+    if (geometry) {
+      aim = unitFrom(position, geometry.target);
+      wash = { halfAngleDeg: geometry.halfAngleDeg };
+    } else optic = 'CLEAR';
+  }
+  const optics = spotOptics({ beamDeg, optic, ...(wash ? { wash } : {}) });
+  return { beamDeg: 2 * degrees(optics.angle), optic, aim, penumbra: optics.penumbra };
+}
+
+/** LV-8i-0 stage 1 (items): lit placed fixtures in item order (type not `NONE`, own switch, default-spots switch); no merge, budget or sort. */
+export function itemFixtureDrafts(input: {
+  room: RoomDocument;
+  scene: SceneDocument;
+  fixtures: ReadonlyMap<string, FixtureDims>;
+}): ItemFixtureDraft[] {
+  const fixtureOverrides = new Map(
+    input.scene.lighting.fixtures?.map((fixture) => [fixture.itemId, fixture]),
+  );
+  return input.scene.items.flatMap((item): ItemFixtureDraft[] => {
+    const dims = itemDims(item, input.fixtures);
+    if (!dims || !isFixtureType(dims.fixtureType) || dims.fixtureType === 'NONE') return [];
+    const override = fixtureOverrides.get(item.id);
+    // CV2-16c2: the item's own switch and, for a default spot, the design-wide default-spots switch.
+    if (!fixtureOn(input.scene, item)) return [];
+    const type: RenderFixtureType = dims.fixtureType;
+    const profile = FIXTURE_PROFILES[type];
+    const wall =
+      item.wallIndex === undefined ? undefined : wallsOf(input.room.floorPolygon)[item.wallIndex];
+    const position: [number, number, number] = [
+      item.position.x + (wall?.inwardNormal[0] ?? 0) * profile.offsetOut,
+      item.position.y + dims.height * profile.heightFactor + profile.offsetY,
+      item.position.z + (wall?.inwardNormal[1] ?? 0) * profile.offsetOut,
+    ];
+    const rotationY = placedItemRotationY(item, input.room.floorPolygon);
+    let aim = aimOf(type, item.anchor, rotationY);
+    let spot: { beamDeg: number; optic: LightOptic; penumbra?: number } | undefined;
+    if (type === 'SPOT') {
+      const effective = effectiveLook(item.productId, { beam: override?.beam, optic: override?.optic });
+      const physics = spotPhysics(input.room, item, position, rotationY, override?.angle, effective);
+      aim = physics.aim;
+      spot = { beamDeg: physics.beamDeg, optic: physics.optic, ...(physics.penumbra === undefined ? {} : { penumbra: physics.penumbra }) };
+    }
+    // LV-8i: a room-facing PANEL/LINEAR emits from its mid-height (item.position.y is its bottom).
+    const roomFacing = (type === 'PANEL' || type === 'LINEAR') && item.anchor !== 'CEILING';
+    return [
+      {
+        itemId: item.id,
+        captured: false,
+        defaultSpot: isDefaultSpot(input.scene, item),
+        fixtureType: type,
+        productId: item.productId,
+        position: roomFacing ? [position[0], item.position.y + dims.height / 2, position[2]] : position,
+        aim,
+        rotationY,
+        anchor: item.anchor,
+        size: { width: dims.width, depth: dims.depth, height: dims.height },
+        ...(spot ?? {}),
+        ...(override?.colorTemp === undefined ? {} : { colorTempK: override.colorTemp }),
+        intensityMul: override?.intensity ?? 1,
+        source: { item, dims, override, profile, position },
+      },
+    ];
+  });
+}
+
+/** LV-8i-0 stage 1: every lit fixture (items, then captured unless `capturedLights` is false); no cap, budget or merge. */
+export function fixtureDrafts(input: {
+  room: RoomDocument;
+  scene: SceneDocument;
+  fixtures: ReadonlyMap<string, FixtureDims>;
+  capturedLights?: boolean;
+}): FixtureDraft[] {
+  return [...itemFixtureDrafts(input), ...(input.capturedLights === false ? [] : capturedFixtureDrafts(input))];
+}
+
 const below = (position: readonly [number, number, number]): [number, number, number] => [
   position[0],
   0,
@@ -525,20 +690,21 @@ export function emittingCapturedLightIds(input: {
   return emittingCapturedLights(input, { freeSlots }).map((light) => light.id);
 }
 
-function capturedLightDrafts(
-  input: { room: CapturedLightRoom; scene: CapturedLightScene; defaults?: { color?: string; intensity?: number } },
-  bounds: RoomBounds,
-  freeSlots: number,
+/**
+ * LV-8i-0 stage 1 (captured): lit sources by the physical rules only (visible, light category, beam guard, default-spot de-dupe, the
+ * two switches), in object order; no cap, count or sort (stage 2). `ignoreSwitches` skips the switches (UI count).
+ */
+export function capturedFixtureDrafts(
+  input: { room: CapturedLightRoom; scene: CapturedLightScene },
   ignoreSwitches = false,
-): LightDraft[] {
-  const limit = Math.min(MAX_CAPTURED_LIGHTS, freeSlots);
-  if (limit <= 0 || (!ignoreSwitches && input.scene.lighting.capturedLightsOn === false)) return [];
+): FixtureDraft[] {
+  if (!ignoreSwitches && input.scene.lighting.capturedLightsOn === false) return [];
   const objects = effectiveCapturedObjects(input.room, input.scene);
   if (!objects.length) return [];
   const overrides = new Map(input.scene.lighting.fixtures?.map((fixture) => [fixture.itemId, fixture]));
   // Enabled default spots are placed items (not captured): a scanned spot at the same place is the same light.
   const defaultSpots = input.scene.items.filter((item) => isDefaultSpot(input.scene, item) && fixtureOn(input.scene, item));
-  const drafts: LightDraft[] = [];
+  const drafts: FixtureDraft[] = [];
   for (const object of objects) {
     const type = object.visible === false ? undefined : capturedLightType(object);
     if (!type || (!ignoreSwitches && !capturedFixtureOn(input.scene, object.id))) continue;
@@ -555,21 +721,49 @@ function capturedLightDrafts(
     if (type === 'SPOT' && defaultSpots.some((spot) => Math.hypot(spot.position.x - x, spot.position.z - z) <= CAPTURED_SPOT_DEDUPE_XZ))
       continue;
     const override = overrides.get(capturedLightId(object.id));
-    const draft: LightDraft = {
+    drafts.push({
       itemId: capturedLightId(object.id),
-      fixtureType: type,
+      captured: true,
+      defaultSpot: false,
+      fixtureType: type as RenderFixtureType,
       position,
+      aim: aimOf(type, object.anchor, object.rotationY),
+      rotationY: object.rotationY,
+      anchor: object.anchor,
+      size: { width: object.width, depth: object.depth, height: object.height },
+      ...(type === 'SPOT' ? { beamDeg: 2 * legacyHalfAngleDeg(override?.angle), optic: 'CLEAR' as const } : {}),
+      ...(override?.colorTemp === undefined ? {} : { colorTempK: override.colorTemp }),
+      intensityMul: override?.intensity ?? 1,
+      source: { override, profile },
+    });
+  }
+  return drafts;
+}
+
+/** LV-8i-0 stage 2 (captured, live only): drafts as live lights: non-physical gain, nearest the centre first, capped by the free slots. */
+function capturedLightDrafts(
+  input: { room: CapturedLightRoom; scene: CapturedLightScene; defaults?: { color?: string; intensity?: number } },
+  bounds: RoomBounds,
+  freeSlots: number,
+  ignoreSwitches = false,
+): LightDraft[] {
+  const limit = Math.min(MAX_CAPTURED_LIGHTS, freeSlots);
+  if (limit <= 0) return [];
+  const drafts: LightDraft[] = capturedFixtureDrafts(input, ignoreSwitches).map((fixture) => {
+    const { override, profile } = fixture.source;
+    const draft: LightDraft = {
+      itemId: fixture.itemId,
+      fixtureType: fixture.fixtureType,
+      position: fixture.position,
       color: override?.colorTemp === undefined ? (input.defaults?.color ?? DEFAULT_FIXTURE_COLOR) : kelvinToHex(override.colorTemp),
       intensity: (input.defaults?.intensity ?? DEFAULT_FIXTURE_INTENSITY) * profile.gain * (override?.intensity ?? 1),
       distance: profile.distance,
       captured: true,
     };
-    drafts.push(
-      type === 'SPOT'
-        ? { ...draft, angle: radians(clamp(override?.angle ?? SPOT_DEFAULT_ANGLE_DEG, 10, 90)), target: below(position) }
-        : draft,
-    );
-  }
+    return fixture.fixtureType === 'SPOT'
+      ? { ...draft, angle: radians(clamp(override?.angle ?? SPOT_DEFAULT_ANGLE_DEG, 10, 90)), target: below(fixture.position) }
+      : draft;
+  });
   const d2 = (draft: LightDraft) => (draft.position[0] - bounds.cx) ** 2 + (draft.position[2] - bounds.cz) ** 2;
   return drafts.sort((a, b) => d2(a) - d2(b) || a.itemId.localeCompare(b.itemId)).slice(0, limit);
 }
@@ -590,25 +784,8 @@ export function resolveFixtureLights(input: {
 }): ResolvedFixtureLight[] {
   const bounds = roomBounds(input.room);
   const legacy = input.scene.lighting.fixtureItemId;
-  const fixtureOverrides = new Map(
-    input.scene.lighting.fixtures?.map((fixture) => [fixture.itemId, fixture]),
-  );
-  const candidates = input.scene.items.flatMap((item) => {
-    const dims = itemDims(item, input.fixtures);
-    if (!dims || !isFixtureType(dims.fixtureType) || dims.fixtureType === 'NONE') return [];
-    const override = fixtureOverrides.get(item.id);
-    // CV2-16c2: the item's own switch and, for a default spot, the design-wide default-spots switch.
-    if (!fixtureOn(input.scene, item)) return [];
-    const profile = FIXTURE_PROFILES[dims.fixtureType];
-    const wall =
-      item.wallIndex === undefined ? undefined : wallsOf(input.room.floorPolygon)[item.wallIndex];
-    const position: [number, number, number] = [
-      item.position.x + (wall?.inwardNormal[0] ?? 0) * profile.offsetOut,
-      item.position.y + dims.height * profile.heightFactor + profile.offsetY,
-      item.position.z + (wall?.inwardNormal[1] ?? 0) * profile.offsetOut,
-    ];
-    return [{ item, dims, override, profile, position }];
-  });
+  // LV-8i-0 stage 1: the lit placed fixtures; stage 2 below is the live-only mapping (rank, gain, budget, merge).
+  const candidates = itemFixtureDrafts(input).map((draft) => draft.source);
   // CV2-20 (14.6): a user-chosen OVAL / WASH spot ranks 1.5 (after CHANDELIER 0 and PENDANT 1, before SPOT 2); a default spot never does (14.14.6).
   const rank = (c: (typeof candidates)[number]) =>
     c.item.id === legacy

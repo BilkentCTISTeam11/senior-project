@@ -180,7 +180,13 @@ type WireTransition<T extends { transition?: unknown }> = Omit<T, 'transition'> 
 };
 
 /** LV-8d: the frame on the wire; `profile: null` clears the stored profile (a client that sends `shapes >= 4`). */
-type WireFrame = Omit<WireTransition<CeilingFrame>, 'profile'> & { profile?: FrameStep[] | null };
+type WireFrame = Omit<WireTransition<CeilingFrame>, 'profile'> & { profile?: WireFrameStep[] | null };
+
+/** LV-8d-3: a profile entry on the wire; `thickness: null` makes the entry solid again (a client that sends `shapes >= 5`). */
+type WireFrameStep = Omit<FrameStep, 'thickness'> & { thickness?: number | null };
+
+/** LV-8d-3: a ceiling area on the wire; `thickness: null` clears a stored slab thickness (any client), a missing key keeps it below `shapes: 5`. */
+type WireCeilingArea = Omit<WireTransition<CeilingArea>, 'thickness'> & { thickness?: number | null };
 
 export const useUpdateRoom = () =>
   useRoomMutation(
@@ -198,11 +204,13 @@ export const useUpdateRoom = () =>
         floorPolygon?: Vec2[];
         /** CV3-01a: one id per `floorPolygon` edge; only for a room loaded with `walls`. */
         wallIds?: string[];
+        /** LV-8k: sets (metres) or clears (`null`) the thickness of the listed walls by id; never together with `floorPolygon`. */
+        wallThickness?: { wallId: string; thickness: number | null }[];
         openings?: OpeningInput[];
         // LV-4m: `split: null` turns a raised side back into a plain rectangle; a missing key keeps a stored split.
         raisedAreas?: (Omit<RaisedArea, 'split'> & { split?: RaisedArea['split'] | null })[];
         // LV-5e: `transition: null` clears a stored slope; the key is omitted only by clients that predate slopes.
-        ceilingAreas?: WireTransition<CeilingArea>[];
+        ceilingAreas?: WireCeilingArea[];
         ceilingFrame?: WireFrame | null;
         structures?: RoomStructure[];
         structureOpenings?: StructureOpeningInput[];

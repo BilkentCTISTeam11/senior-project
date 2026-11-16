@@ -8,7 +8,7 @@ import {
   type AreaCaps,
   type StepKind,
 } from '@keyif/scene-engine';
-import type { CeilingArea, CeilingFrame, CeilingTransition, RaisedArea, RoomDocument, Vec2 } from '@keyif/scene-schema';
+import type { CeilingArea, CeilingFrame, CeilingTransition, FrameStep, RaisedArea, RoomDocument, Vec2 } from '@keyif/scene-schema';
 import type { StepDraft } from './CeilingStepPicker';
 import {
   draftFromTransition,
@@ -17,7 +17,7 @@ import {
   withTransitionKey,
   type TransitionDraft,
 } from './ceilingTransitionDraft';
-import { cmText, parseRaisedSide } from './raisedSideDraft';
+import { cmText, cmText1, parseRaisedSide } from './raisedSideDraft';
 import { fieldsFromProfile, frameFromSection, sameProfileCm, type ProfileFields } from './frameProfileDraft';
 
 /**
@@ -46,6 +46,13 @@ export interface AreaRow {
   step?: StepDraft;
   /** Ceiling rows with a rectangle, step or band: the "Geçiş" choice. */
   transition?: TransitionDraft;
+  /**
+   * LV-8d-3: the slab thickness of a ceiling area in cm, as typed (empty = solid). Present only while the area has one or the person
+   * typed one (flag `VITE_AREA_SLABS`); an untouched row keeps the stored value exactly, whatever the flag.
+   */
+  thickness?: string;
+  /** LV-8d-3: the thickness was removed by the last edit (a hole, a step line or a slope: those shapes cannot be a thin slab); shows one line. */
+  slabCleared?: true;
 }
 
 /**
@@ -68,6 +75,10 @@ export interface ListDraft {
 /** The caps every web caller passes explicitly (the engine's doc comments still say 1/1). */
 export const LIST_CAPS: AreaCaps = { raisedMax: RAISED_MAX, ceilingMax: CEILING_MAX };
 
+/** The i18n key of an area issue's text under `prefix` (`editor.ceilingArea`): a slab rule has one text per `reason`, every other code one text. */
+export const areaIssueKey = (prefix: string, issue: { code: string; reason?: string }): string =>
+  issue.code === 'CEILING_SLAB_INVALID' && issue.reason ? `${prefix}.errors.CEILING_SLAB_INVALID.${issue.reason}` : `${prefix}.errors.${issue.code}`;
+
 export const shapeOf = (area: AnyArea): RowShape =>
   area.bandSplit ? 'band' : area.split ? 'split' : area.polygon || (area.holes?.length ?? 0) > 0 ? 'stored' : 'rect';
 
@@ -87,6 +98,7 @@ export function rowFromArea(kind: AreaKind, area: AnyArea): AreaRow {
     };
   }
   if (kind === 'ceiling' && shape !== 'stored') row.transition = draftFromTransition((area as CeilingArea).transition);
+  if (kind === 'ceiling' && typeof (area as CeilingArea).thickness === 'number') row.thickness = cmText1((area as CeilingArea).thickness!);
   return row;
 }
 
@@ -100,14 +112,19 @@ export function scanNote(area: AnyArea): { edited: boolean; cm: number } | null 
   return { edited: origin.source === 'USER', cm: Math.round(origin.scanElevation * 100) };
 }
 
-export const frameRowFromFrame = (frame: CeilingFrame): FrameRow => ({
-  width: cmText(frame.width),
-  elevation: cmText(frame.elevation),
-  transition: draftFromTransition(frame.transition),
-  stored: frame,
-  // LV-8d: a stored profile opens as the option it matches, else as Özel.
-  ...(Array.isArray(frame.profile) ? fieldsFromProfile(frame.profile) : {}),
-});
+export function frameRowFromFrame(frame: CeilingFrame): FrameRow {
+  const row: FrameRow = {
+    width: cmText(frame.width),
+    elevation: cmText(frame.elevation),
+    transition: draftFromTransition(frame.transition),
+    stored: frame,
+  };
+  if (!Array.isArray(frame.profile)) return row;
+  // LV-8d: a stored profile opens as the option it matches, else as Özel. LV-8d-3: a cove over a plain tray opens as Düz çerçeve with its own
+  // width and drop (the stored `width` includes the lip).
+  const { plain, ...fields } = fieldsFromProfile(frame.profile);
+  return { ...row, ...fields, ...(plain ? { width: plain.width, elevation: plain.drop } : {}) };
+}
 
 export function listDraftFromRoom(room: Pick<RoomDocument, 'raisedAreas' | 'ceilingAreas' | 'ceilingFrame'> | null | undefined): ListDraft {
   return {
@@ -117,7 +134,8 @@ export function listDraftFromRoom(room: Pick<RoomDocument, 'raisedAreas' | 'ceil
   };
 }
 
-export type RowError = 'numbers' | 'split' | 'run';
+/** LV-8d-3: `lipSlope` (a cove lip on a frame with a slope) and `lipDrop` (a lip needs a drop of at least 15 cm) are frame row errors. */
+export type RowError = 'numbers' | 'split' | 'run' | 'lipSlope' | 'lipDrop';
 
 const RECT_KEYS = ['x', 'z', 'width', 'depth'] as const;
 const sameTransition = (a: CeilingTransition | undefined, b: CeilingTransition | undefined) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
@@ -163,13 +181,33 @@ export function parseRow(row: AreaRow, floorPolygon: readonly Vec2[]): AnyArea |
       area = next;
     }
   }
+  // LV-8d-3: the slab thickness. A row that never had one and was never typed into sends nothing; an untouched text keeps the stored
+  // value exactly (no rounding); an empty text makes the area solid again; any other text is centimetres.
+  if (row.kind === 'ceiling' && row.thickness !== undefined) {
+    const stored = (base as CeilingArea).thickness;
+    const text = row.thickness.trim();
+    let wanted: number | undefined;
+    if (stored !== undefined && row.thickness === cmText1(stored)) wanted = stored;
+    else if (text === '') wanted = undefined;
+    else {
+      const n = Number(text) / 100;
+      if (!Number.isFinite(n) || n <= 0) return 'numbers';
+      wanted = n;
+    }
+    if (wanted !== (area as CeilingArea).thickness) {
+      const next = { ...area } as CeilingArea;
+      delete next.thickness;
+      if (wanted !== undefined) next.thickness = wanted;
+      area = next;
+    }
+  }
   return area;
 }
 
 export function parseFrameRow(frame: FrameRow): CeilingFrame | RowError {
   // LV-8d: a profile option parses from its own texts; width and elevation are derived (the server derives them again).
   const profiled = frameFromSection(frame);
-  if (profiled === 'numbers') return 'numbers';
+  if (typeof profiled === 'string') return profiled;
   if (profiled) {
     const { stored } = frame;
     if (stored?.profile && sameProfileCm(profiled.profile!, stored.profile)) return stored;
@@ -243,18 +281,30 @@ export function parseLists(draft: ListDraft, floorPolygon: readonly Vec2[]): Par
  * rectangle / step carries its `transition` key (the value or `null`); stored free shapes and untouched bands are never
  * normalised. `hadFrame`: the room stores a frame, so removing it sends `ceilingFrame: null`.
  */
-export function toWire(parsed: ParsedLists, hadFrame: boolean, hadProfile = false) {
+export function toWire(
+  parsed: ParsedLists,
+  hadFrame: boolean,
+  hadProfile = false,
+  /** LV-8d-3: what the room stores: the ids of the ceiling areas with a thickness, and the stored profile (to send `thickness: null` where one is removed). */
+  stored?: { thickAreaIds?: ReadonlySet<string>; profile?: readonly FrameStep[] },
+) {
   const raisedAreas = parsed.raised.map((r) => (!r.polygon && !r.split && !r.bandSplit && r.groupId === undefined ? { ...r, split: null } : r));
   const ceilingAreas = parsed.ceiling.map((a, i) => {
     const row = parsed.ceilingRows[i]!;
-    if (row.shape === 'stored' || (row.shape === 'band' && a === row.base)) return a;
-    return withTransitionKey(a);
+    const out = row.shape === 'stored' || (row.shape === 'band' && a === row.base) ? a : withTransitionKey(a);
+    // LV-8d-3: a thickness the person removed goes as `null` (the marker is 5 then, where an omitted key already means solid; null is explicit).
+    return a.thickness === undefined && stored?.thickAreaIds?.has(a.id) ? { ...out, thickness: null } : out;
   });
+  const wireFrame = <F extends { profile?: readonly FrameStep[] }>(frame: F) => {
+    const storedProfile = stored?.profile;
+    if (!frame.profile || !storedProfile) return frame;
+    return { ...frame, profile: frame.profile.map((e, i) => (e.thickness === undefined && typeof storedProfile[i]?.thickness === 'number' ? { ...e, thickness: null } : e)) };
+  };
   // LV-8d: a plain frame over a stored profile (back to "Düz çerçeve") sends `profile: null`, else the server keeps the stored profile.
   const ceilingFrame = parsed.frame
     ? hadProfile && !parsed.frame.profile
       ? { ...withTransitionKey(parsed.frame), profile: null }
-      : withTransitionKey(parsed.frame)
+      : wireFrame(withTransitionKey(parsed.frame))
     : hadFrame
       ? null
       : undefined;
@@ -264,9 +314,20 @@ export function toWire(parsed: ParsedLists, hadFrame: boolean, hadProfile = fals
 /**
  * LV-8d: the `shapes` marker of a list save. `4` ("knows the frame profile") when the profile editor is on and the stored or the
  * saved frame carries a profile (so a frame sent without the key never loses it, and `profile: null` clears it); else `base` (3 with
- * the ring rules, else 2), exactly as before.
+ * the ring rules, else 2), exactly as before. LV-8d-3: `5` ("knows the slab thickness") when the stored or the saved lists carry a
+ * thickness on an area or a profile entry, whatever the flags: the marker is never lowered under a stored thickness, and an omitted key
+ * then means solid (the draft re-sends every thickness it keeps).
  */
-export function wireShapes(base: 2 | 3, profileEditor: boolean, stored: CeilingFrame | undefined, saved: CeilingFrame | null | undefined): number {
+export function wireShapes(
+  base: 2 | 3,
+  profileEditor: boolean,
+  stored: CeilingFrame | undefined,
+  saved: CeilingFrame | null | undefined,
+  areas?: { stored: readonly CeilingArea[]; saved: readonly CeilingArea[] },
+): number {
+  const slabFrame = (f: CeilingFrame | null | undefined) => Array.isArray(f?.profile) && f!.profile!.some((e) => typeof e.thickness === 'number');
+  const slabAreas = (list: readonly CeilingArea[] | undefined) => Boolean(list?.some((a) => typeof a.thickness === 'number'));
+  if (slabFrame(stored) || slabFrame(saved) || slabAreas(areas?.stored) || slabAreas(areas?.saved)) return 5;
   return profileEditor && (Array.isArray(stored?.profile) || Array.isArray(saved?.profile)) ? 4 : base;
 }
 
@@ -339,7 +400,21 @@ export const removeGroup = (draft: ListDraft, kind: AreaKind, groupId: string): 
   withList(draft, kind, listOf(draft, kind).filter((r) => r.base.groupId !== groupId));
 
 export function updateRow(draft: ListDraft, kind: AreaKind, key: string, patch: Partial<AreaRow>): ListDraft {
-  return withList(draft, kind, listOf(draft, kind).map((r) => (r.key === key ? { ...r, ...patch } : r)));
+  return withList(
+    draft,
+    kind,
+    listOf(draft, kind).map((r) => {
+      if (r.key !== key) return r;
+      const next: AreaRow = { ...r, ...patch };
+      delete next.slabCleared; // a later edit of the row drops the one-line notice
+      // LV-8d-3: a slope cannot be a thin slab: choosing one clears the thickness in the same step.
+      if (patch.transition && patch.transition.kind !== 'NONE' && (next.thickness ?? '').trim() !== '') {
+        next.thickness = '';
+        next.slabCleared = true;
+      }
+      return next;
+    }),
+  );
 }
 
 /** The height of every member of a group (the group row's stepper). */
