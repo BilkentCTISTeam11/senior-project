@@ -241,13 +241,23 @@ describe('OC-00 rule 28 (b): checking a size rejection again against the correct
     expect(host.textContent).not.toContain('Check against the new size');
   });
   it.each(['ASSET_RECHECK_BUSY', 'ASSET_RECHECK_FILE_GONE', 'ASSET_RECHECK_NOT_ALLOWED', 'QUEUE_UNAVAILABLE'])(
-    'OC-00 rule 29: a refusal (%s) reads as the neutral sentence under that version until the owner has read its own', async (code) => {
-      expect(UNREAD_VENDOR_SENTENCES_RELEASED).toBe(false);
+    'OC-00 rule 31: a refusal (%s) reads as its own owner-approved sentence under that version, in both languages', async (code) => {
+      // released by the owner 2026-11-16 (plan rule 31)
+      expect(UNREAD_VENDOR_SENTENCES_RELEASED).toBe(true);
       mocks.recheck = { mutate: vi.fn(), isPending: false, isError: true, error: { code, statusCode: code === 'QUEUE_UNAVAILABLE' ? 503 : 409 }, variables: { assetId: 'a1' } };
-      await render([rejected({ sizeRecheck: true })]);
-      expect(host.querySelector('[data-testid="size-recheck-a1"] [role="alert"]')!.textContent).toBe(en.common.error);
-      // The held sentences are written and kept, in both languages.
-      for (const locale of [en, tr]) expect((locale.vendorModel.recheck.errors as Record<string, string>)[code]).toBeTruthy();
+      const english = i18n;
+      try {
+        for (const [lng, locale] of [['en', en], ['tr', tr]] as const) {
+          i18n = await testI18n(lng);
+          await render([rejected({ sizeRecheck: true })]);
+          const own = (locale.vendorModel.recheck.errors as Record<string, string>)[code]!;
+          expect(own).toBeTruthy();
+          expect(host.querySelector('[data-testid="size-recheck-a1"] [role="alert"]')!.textContent).toBe(own);
+          expect(host.textContent).not.toContain(locale.common.error);
+        }
+      } finally {
+        i18n = english;
+      }
     });
 });
 
@@ -259,22 +269,36 @@ it('OC-07 07e: SIDE_NOT_SHOT, released (owner-approved 2026-11-15), shows its se
   expect(page).not.toMatch(/SIDE_NOT_SHOT|CLOSED_SIDE|PHONE_NO_SCAN_PASS|NO_SCAN_PASS|captureAdvice\./);
 });
 
-describe('OC-11 A: a scan the score gate holds, while its sentences wait for the owner (rule 29)', () => {
+describe('OC-11 A: a scan the score gate holds, its sentences released (rule 31)', () => {
   const held = { status: 'DONE', advice: [{ code: 'RESHOOT_SIDE_PASS', params: { part: 'BACK' } }], hold: { reason: 'LOW_SCORE' } };
-  it('shows the tips, and no sentence that is false for it or not yet read: no publish lock, no "in review", no "our team decides"', async () => {
-    expect(CAPTURE_HOLD_SENTENCES_RELEASED).toBe(false);
-    await render([asset({ aiReview: held })]);
-    const page = host.textContent ?? '';
-    expect(card()).not.toBeNull();
-    expect(page).toContain(CAPTURE_ADVICE_TEXTS.en.RESHOOT_SIDE_PASS as string);
-    expect(page).not.toContain(en.vendorModel.ai.decides);
-    expect(page).not.toContain(en.vendorModel.lock.ADMIN_REVIEW.title);
-    expect(page).not.toContain(en.vendorModel.lock.ADMIN_REVIEW.body);
-    expect(page).not.toContain(`· ${en.vendorModel.version.ADMIN_REVIEW} ·`);
-    for (const sentence of Object.values(en.vendorModel.hold)) expect(page).not.toContain(sentence);
-    expect(host.querySelector('[data-testid="capture-hold"]')).toBeNull();
-    // The held sentences are written and kept, in both languages.
-    for (const locale of [en, tr]) for (const key of ['title', 'body', 'reshoot', 'earlier'] as const) expect(locale.vendorModel.hold[key]).toBeTruthy();
+  it('shows the tips, the hold title and body, "earlier shoot" on an older held version, and no publish lock, no "in review", no "our team decides"', async () => {
+    // released by the owner 2026-11-16 (plan rule 31)
+    expect(CAPTURE_HOLD_SENTENCES_RELEASED).toBe(true);
+    const english = i18n;
+    try {
+      for (const [lng, locale] of [['en', en], ['tr', tr]] as const) {
+        i18n = await testI18n(lng);
+        await render([asset({ id: 'a2', version: 2, aiReview: held }), asset({ id: 'a1', version: 1, aiReview: held })]);
+        const page = host.textContent ?? '';
+        const hold = locale.vendorModel.hold;
+        for (const key of ['title', 'body', 'reshoot', 'earlier'] as const) expect(hold[key]).toBeTruthy();
+        expect(card()).not.toBeNull();
+        expect(page).toContain(CAPTURE_ADVICE_TEXTS[lng].RESHOOT_SIDE_PASS as string);
+        // The hold box stands in place of the publish lock: its title and body; "shoot again" only inside the app.
+        expect(host.querySelector('[data-testid="capture-hold"]')!.textContent).toBe(`${hold.title}${hold.body}`);
+        expect(page).not.toContain(hold.reshoot);
+        // The version history: the newest held scan reads the hold title, an older one "earlier shoot".
+        const version = (n: number) => [...host.querySelectorAll('button')].find((b) => b.textContent?.startsWith(`v${n} · `))!.textContent!;
+        expect(version(2).startsWith(`v2 · ${hold.title} · `)).toBe(true);
+        expect(version(1).startsWith(`v1 · ${hold.earlier} · `)).toBe(true);
+        expect(page).not.toContain(locale.vendorModel.ai.decides);
+        expect(page).not.toContain(locale.vendorModel.lock.ADMIN_REVIEW.title);
+        expect(page).not.toContain(locale.vendorModel.lock.ADMIN_REVIEW.body);
+        expect(page).not.toContain(`· ${locale.vendorModel.version.ADMIN_REVIEW} ·`);
+      }
+    } finally {
+      i18n = english;
+    }
   });
   it('an unheld scan in review is shown as before', async () => {
     await render([asset({ aiReview: { status: 'DONE', advice: held.advice } })]);

@@ -108,11 +108,11 @@ export function repairFollowState(
 }
 
 /**
- * OC-00 rule 29: the owner has not read the re-check's own refusal sentence yet (the `reason` below). Until he has, the version
- * a refused enqueue fails carries the upload's refusal sentence (`UPLOAD_ENQUEUE_REFUSAL`, which vendors already see for a
- * refused upload, and which is true here: uploading the file again starts it too). Set to true once he has read it.
+ * OC-00 rule 29 held the re-check's own refusal sentence (the `reason` below) back until the owner had read it; the version a
+ * refused enqueue failed then carried the upload's refusal sentence (`UPLOAD_ENQUEUE_REFUSAL`). Read and released by the
+ * owner on 2026-11-16 (plan rule 31): the failed version now carries the re-check's own sentence.
  */
-export const RECHECK_REFUSAL_SENTENCE_READ = false;
+export const RECHECK_REFUSAL_SENTENCE_READ = true;
 export const RECHECK_ENQUEUE_REFUSAL_OWN: EnqueueRefusalText = {
   reason: 'Kuyruğa eklenemedi; yeniden kontrolü biraz sonra tekrar başlatın.',
   message: 'The 3D queue is unavailable; start the re-check again later.',

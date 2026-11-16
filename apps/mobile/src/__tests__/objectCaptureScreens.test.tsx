@@ -20,6 +20,8 @@ import { rememberLeaveAdvice } from '../objectCapture/leaveAdvice';
 import { recoverSentUpload, ScanUploadError, UploadUncertainError, uploadObjectCapture } from '../objectCapture/upload';
 import { viewInAR } from '../product/ar';
 import i18n from '../i18n';
+import en from '../i18n/locales/en.json';
+import tr from '../i18n/locales/tr.json';
 import type { ObjectReconstructionResult, StoredObjectCapture } from '../objectCapture/objectCapture';
 import type { ScanAsset, ScanProduct } from '../objectCapture/model';
 
@@ -576,19 +578,27 @@ describe('OC-09 M1c: advice on the status screen', () => {
       expect(screen.getByText(i18n.t('objectCapture.flow.status.ADMIN_REVIEW'))).toBeTruthy();
     } finally { jest.useRealTimers(); }
   });
-  it('OC-11 A: a scan the score gate holds shows its tips, and while the hold\'s sentences are unread nothing false or new', async () => {
-    expect(CAPTURE_HOLD_SENTENCES_RELEASED).toBe(false);
+  it.each([['en', en], ['tr', tr]] as const)('OC-11 A (rule 31, %s): a scan the score gate holds shows its tips, the hold title and body, and "shoot again", which opens a new scan of the product', async (lng, locale) => {
+    // released by the owner 2026-11-16 (plan rule 31)
+    expect(CAPTURE_HOLD_SENTENCES_RELEASED).toBe(true);
+    await i18n.changeLanguage(lng);
+    const hold = locale.objectCapture.hold;
+    for (const key of ['title', 'body', 'reshoot'] as const) expect(hold[key]).toBeTruthy();
     mockRoute.params = mockParams;
     jest.mocked(loadScanAsset).mockResolvedValue(asset({ status: 'DONE', advice: [{ code: 'RESHOOT_SIDE_PASS', params: { part: 'BACK' } }], hold: { reason: 'LOW_SCORE' } }));
     const screen = await render(wrap(<ObjectCaptureStatusScreen />));
     await waitFor(() => expect(screen.getByTestId('object-capture-advice')).toBeTruthy());
     expect(screen.getByText(i18n.t('captureAdvice.RESHOOT_SIDE_PASS'))).toBeTruthy();
-    expect(screen.queryByText(i18n.t('objectCapture.flow.status.ADMIN_REVIEW'))).toBeNull();
-    expect(screen.queryByText('These are tips. Our team reviews your model and decides.')).toBeNull();
-    for (const key of ['title', 'body', 'reshoot']) expect(screen.queryByText(i18n.t(`objectCapture.hold.${key}`))).toBeNull();
-    expect(screen.queryByTestId('object-capture-reshoot')).toBeNull();
-    // Written and kept in both languages.
-    for (const lng of ['en', 'tr']) for (const key of ['title', 'body', 'reshoot']) expect(i18n.exists(`objectCapture.hold.${key}`, { lng })).toBe(true);
+    // The status line is the hold title ("Sent for review" is false for it), the body stands above the tips.
+    expect(screen.getByRole('alert', { name: hold.title })).toBeTruthy();
+    expect(screen.getByTestId('object-capture-hold').props.children).toBe(hold.body);
+    expect(screen.queryByText(locale.objectCapture.flow.status.ADMIN_REVIEW)).toBeNull();
+    expect(screen.queryByText(locale.objectCapture.advice.decides)).toBeNull();
+    const reshoot = screen.getByTestId('object-capture-reshoot');
+    expect(screen.getByRole('button', { name: hold.reshoot })).toBe(reshoot);
+    await fireEvent.press(reshoot);
+    expect(router.replace).toHaveBeenCalledTimes(1);
+    expect(router.replace).toHaveBeenCalledWith({ pathname: '/vendor-scan', params: { productId: mockParams.productId } });
   });
 });
 

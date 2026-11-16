@@ -11,6 +11,8 @@ import { ApiError } from '../../api/client';
 import { useAuthStore } from '../../auth/auth.store';
 import { captureTestI18n } from '../../components/capture/captureTestI18n';
 import en from '../../i18n/locales/en.json';
+import tr from '../../i18n/locales/tr.json';
+import { UNREAD_VENDOR_SENTENCES_RELEASED } from '../../lib/unreadSentences';
 import { acceptBodyOf, acceptRequirementsOf, photoModelOf } from '../../vendor/photoModel.api';
 import { VendorPhotoModelPage } from './VendorPhotoModelPage';
 
@@ -640,10 +642,15 @@ describe('review of the committed page: the four majors and the page-level minor
     await flush();
     expect(posts.at(-1)!.path).toBe('/vendor/consents/object-capture/grant');
     expect(consent().getAttribute('data-consent-state')).toBe(after);
-    // OC-00 rule 29: `consent.notRenewed` waits for the owner's reading; the neutral sentence stands in for it.
+    // OC-00 rule 31: `consent.notRenewed` is read and released; it is the step's own sentence, in both languages.
     if (after === 'ask') {
-      expect(consent().textContent).toContain(en.common.error);
-      expect(consent().textContent).not.toContain(EN.consent.notRenewed);
+      // released by the owner 2026-11-16 (plan rule 31)
+      expect(UNREAD_VENDOR_SENTENCES_RELEASED).toBe(true);
+      expect(consent().querySelector('[role="alert"]')!.textContent).toBe(EN.consent.notRenewed);
+      expect(consent().textContent).not.toContain(en.common.error);
+      await act(async () => { await i18n.changeLanguage('tr'); });
+      expect(consent().querySelector('[role="alert"]')!.textContent).toBe(tr.vendorPhotoModel.consent.notRenewed);
+      expect(consent().textContent).not.toContain(tr.common.error);
     }
     else expect(consent().textContent).toContain(EN.consent.granted);
   });

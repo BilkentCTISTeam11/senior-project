@@ -191,8 +191,8 @@ function ScanStatus({ productId, assetId, productName, cleanupFailed }: {
   useEffect(() => { if (approved) void forgetAssetLeaveAdvice(assetId); }, [approved, assetId]);
   const processing = !asset || isProcessingAsset(asset.status) || completing;
   const reason = asset && !completing && (asset.status === 'REJECTED' || asset.status === 'FAILED') ? assetReasonText(asset.rejectionReason) : '';
-  // OC-11 A: a scan the score gate holds goes to no one in the team, so "Sent for review" is false for it. Until the owner has
-  // read the hold's sentences (`unreadSentences.ts`) its status line says nothing; then it says that it was not sent.
+  // OC-11 A: a scan the score gate holds goes to no one in the team, so "Sent for review" is false for it. Its status line says
+  // that it was not sent (the hold's sentences, `unreadSentences.ts`, were read and released by the owner on 2026-11-16).
   const held = !!asset && !completing && asset.status === 'ADMIN_REVIEW' && aiReviewHeld(asset.aiReview);
   const statusText = held
     ? CAPTURE_HOLD_SENTENCES_RELEASED ? t('objectCapture.hold.title') : ''

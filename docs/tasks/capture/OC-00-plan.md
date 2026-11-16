@@ -150,6 +150,13 @@ product's door frames, routed band, grips and real handles "much better". From t
     sentences first. Not asked yet, taken as the spec's recommendation until he says otherwise: outside the test
     stack the gate starts in watch mode (Q1), only an admin can pull a held scan in (Q2), a held scan that is never
     re-shot stays held (Q9). Spec: `OC-11-ai-directed-repair.md`.
+31. **Read and approved by the owner, 2026-11-16** (options dialog, each sentence quoted): the five amended sentences
+    of the consent version 2 draft (scan photos may also be used to build the model; files and the two Drive copies
+    updated); the score gate's vendor sentences (`vendorModel.hold.*`, `objectCapture.hold.*`); and the sentences left
+    unread by rule 29: the four re-check refusals, `vendorPhotoModel.consent.notRenewed` and the re-check's own
+    "could not be queued" reason. All are released to vendors. He also asked for the gate to be taken into the local
+    test stack and switched **on** there (a confirming judgement near the threshold costs 0.10 to 0.15 USD a scan).
+    Still not read by him: the admin-only lines (closed-side note, capture facts, audit labels, the gate's admin card).
 16. **The flow:** add the product, take or upload its photos, the system sorts them and names what is missing, enter
     the measured size, then the model: scan with the phone (matte, organic products) or build from the photos (boxy,
     glossy, mirrored products), with the pre-check proposing which; the model goes to review.

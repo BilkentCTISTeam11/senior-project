@@ -680,7 +680,7 @@ New web sentences (vendor, "siz") and the audit label:
 | `vendorModel.recheck.errors.ASSET_RECHECK_BUSY` | Bu ürünün daha yeni bir sürümü işleniyor veya incelemede. O sürüm bittikten sonra yeniden deneyin. | A newer version of this product is being processed or is in review. Try again once that version is done. |
 | `vendorModel.recheck.errors.ASSET_RECHECK_FILE_GONE` | Bu sürümün dosyası artık yok. Modeli yeniden yükleyin. | The file of this version is gone. Upload the model again. |
 | `admin.audit.actions.asset_size_recheck` *(superseded 2026-11-16: written before the check is queued; see below)* | 3D model yeni ölçüyle yeniden kontrole gönderildi | 3D model sent to be checked again against the new size |
-| API `RECHECK_ENQUEUE_REFUSAL.reason` (stored as the new version's reason) *(held back 2026-11-16 until read; see below)* | Kuyruğa eklenemedi; yeniden kontrolü biraz sonra tekrar başlatın. | (message) The 3D queue is unavailable; start the re-check again later. |
+| API `RECHECK_ENQUEUE_REFUSAL.reason` (stored as the new version's reason) *(held back 2026-11-16 until read; read and released by the owner 2026-11-16, OC-00 rule 31)* | Kuyruğa eklenemedi; yeniden kontrolü biraz sonra tekrar başlatın. | (message) The 3D queue is unavailable; start the re-check again later. |
 
 **Not handled.** If the phone's outbox sends frames for the old root after a re-check, they form a new set on the old
 root (a rejected root still takes evidence). *Superseded by the fixes below (2026-11-16).*
@@ -725,14 +725,17 @@ version number.
 audited first look is per set and the root it is kept beside (`metadata.rootAssetId`): after a move the next look writes
 a new record naming the new version. The closed-side texture limit is read from the image header before decoding.
 
-**Sentences held back (OC-00 rule 29).** Until the owner has read them, the vendor sees `common.error` for the re-check's
-refusals and for `vendorPhotoModel.consent.notRenewed` (web `lib/unreadSentences.ts`, one constant), and a version
-failed by a refused re-check enqueue carries the upload's refusal sentence (`RECHECK_REFUSAL_SENTENCE_READ` in
-`vendor-assets.controller.ts`).
+**Sentences held back (OC-00 rule 29), released 2026-11-16 (rule 31).** Until the owner had read them, the vendor saw
+`common.error` for the re-check's refusals and for `vendorPhotoModel.consent.notRenewed` (web `lib/unreadSentences.ts`,
+`UNREAD_VENDOR_SENTENCES_RELEASED`), and a version failed by a refused re-check enqueue carried the upload's refusal
+sentence (`RECHECK_REFUSAL_SENTENCE_READ` in `vendor-assets.controller.ts`). The owner read and approved all of them on
+2026-11-16; both constants are `true`: each refusal shows its own sentence, the consent step shows `consent.notRenewed`,
+and the failed version stores the re-check's own reason.
 
 No migration: the new fields live in `repair_metadata` (jsonb) and existing columns.
 
-New or changed sentences of these fixes (none read by the owner yet; vendor ones are held back as said above):
+New or changed sentences of these fixes (the vendor ones read and released by the owner 2026-11-16, rule 31; the admin
+ones not read by him yet):
 
 | Key | Who sees it | tr | en |
 | --- | --- | --- | --- |
@@ -742,14 +745,16 @@ New or changed sentences of these fixes (none read by the owner yet; vendor ones
 | `admin.audit.actions.capture_evidence_expire` (changed) | admin | Bir yönetici, silme talebi üzerine çekim fotoğraflarının saklanmasını sonlandırdı | An admin ended the keeping of shoot photos at a deletion request |
 | `admin.models.closedSide.basis.FILE_SIGNALS` (changed) | admin | Dosya kapalı; bir taraf karşısındakinden çok daha kaba ve düz, bir köşesi yerden kalkık, karşı taraf ise yere basıyor. | The file is closed; one side is much coarser and plainer than its opposite and has a corner off the floor, while the opposite side stands on it. |
 | `admin.models.captureFacts.noFlagNote` (new) | admin | Burada bayrak olmaması her tarafın çekildiği anlamına gelmez. | No flag here does not mean that every side was shot. |
-| `vendorModel.recheck.errors.ASSET_RECHECK_NOT_ALLOWED` (new, held back) | vendor | Bu sürüm listelenen ölçüye göre yeniden kontrol edilemez. | This version cannot be checked again against the listed size. |
-| `vendorModel.recheck.errors.QUEUE_UNAVAILABLE` (new, held back) | vendor | Kontrol şu anda başlatılamadı. Biraz sonra yeniden deneyin. | The check could not be started right now. Try again in a little while. |
+| `vendorModel.recheck.errors.ASSET_RECHECK_NOT_ALLOWED` (new; read and released 2026-11-16) | vendor | Bu sürüm listelenen ölçüye göre yeniden kontrol edilemez. | This version cannot be checked again against the listed size. |
+| `vendorModel.recheck.errors.QUEUE_UNAVAILABLE` (new; read and released 2026-11-16) | vendor | Kontrol şu anda başlatılamadı. Biraz sonra yeniden deneyin. | The check could not be started right now. Try again in a little while. |
 
-Held back as well (written before, not read): `vendorModel.recheck.errors.ASSET_RECHECK_BUSY`, `.ASSET_RECHECK_FILE_GONE`,
-`vendorPhotoModel.consent.notRenewed` and the API's `RECHECK_ENQUEUE_REFUSAL_OWN.reason`. In their place a vendor sees
-`common.error` (Bir şeyler ters gitti. / Something went wrong.) on the page, and the products page's tooltip of a
-version failed by a refused re-check shows the upload's stored refusal, `Kuyruğa eklenemedi; dosyayı yeniden yükleyin.`
-(an older sentence; no reading of it by the owner is recorded).
+Held back as well until 2026-11-16 (written before): `vendorModel.recheck.errors.ASSET_RECHECK_BUSY`,
+`.ASSET_RECHECK_FILE_GONE`, `vendorPhotoModel.consent.notRenewed` and the API's `RECHECK_ENQUEUE_REFUSAL_OWN.reason`.
+While held, a vendor saw `common.error` (Bir şeyler ters gitti. / Something went wrong.) on the page, and the products
+page's tooltip of a version failed by a refused re-check showed the upload's stored refusal, `Kuyruğa eklenemedi;
+dosyayı yeniden yükleyin.` **Read and released by the owner on 2026-11-16 (OC-00 rule 31):** each shows its own
+sentence now, and a version failed by a refused re-check stores `Kuyruğa eklenemedi; yeniden kontrolü biraz sonra tekrar
+başlatın.`
 
 ## Out of scope
 

@@ -403,7 +403,7 @@ export function VendorModelPage() {
                       </Button>
                       {recheck.isError && recheck.variables?.assetId === asset.id && (
                         <p role="alert" className="text-xs text-danger-600">
-                          {/* OC-00 rule 29: the re-check's own refusal sentences wait for the owner's reading (`unreadSentences.ts`). */}
+                          {/* OC-00 rule 29: the re-check's own refusal sentences waited for the owner's reading; released 2026-11-16 (rule 31, `unreadSentences.ts`). */}
                           {heldBackRecheckError(recheck.error) ? t('common.error') : toErrorText(t, recheck.error, 'vendorModel.recheck')}
                         </p>
                       )}

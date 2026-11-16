@@ -507,16 +507,18 @@ All migrations are additive; each rollback is the listed `DROP`. No migration is
 Polite plural, as the advice sentences (rule 25 c).
 
 As built (part A, 2026-11-16): web keys `vendorModel.hold.title`, `.body`, `.reshoot`, `.earlier`; phone keys
-`objectCapture.hold.title`, `.body`, `.reshoot`; texts exactly as below. All held back behind
-`CAPTURE_HOLD_SENTENCES_RELEASED = false` (web `apps/web/src/lib/unreadSentences.ts`, phone
-`apps/mobile/src/objectCapture/unreadSentences.ts`). `captureHold.released` and `captureHold.askTeam` were not built.
+`objectCapture.hold.title`, `.body`, `.reshoot`; texts exactly as below. Held back behind
+`CAPTURE_HOLD_SENTENCES_RELEASED` (web `apps/web/src/lib/unreadSentences.ts`, phone
+`apps/mobile/src/objectCapture/unreadSentences.ts`) until the owner read and approved them on 2026-11-16 (OC-00 rule 31);
+both constants are now `true` and the built sentences are shown to vendors. `captureHold.released` and
+`captureHold.askTeam` were not built.
 
 | Key (proposed; as built) | Part | Turkish | English |
 | --- | --- | --- | --- |
-| `captureHold.title`; web `vendorModel.hold.title`, phone `objectCapture.hold.title` (built, held back) | A | Bu tarama ekibimize gönderilmedi | This scan was not sent to our team |
-| `captureHold.body`; web `vendorModel.hold.body`, phone `objectCapture.hold.body` (built, held back) | A | Model ürününüze yeterince benzemedi. Aşağıdaki önerilere göre yeniden çekerseniz daha iyi bir model çıkar. | The model did not come out close enough to your product. If you shoot again following the advice below, you will get a better model. |
-| `captureHold.reshoot`; web `vendorModel.hold.reshoot`, phone `objectCapture.hold.reshoot` (built, held back) | A | Yeniden çekin | Shoot again |
-| `captureHold.earlier`; web `vendorModel.hold.earlier` (built, held back) | A | Önceki çekim (ekibimize gönderilmedi) | Earlier shoot (not sent to our team) |
+| `captureHold.title`; web `vendorModel.hold.title`, phone `objectCapture.hold.title` (built; read and released 2026-11-16) | A | Bu tarama ekibimize gönderilmedi | This scan was not sent to our team |
+| `captureHold.body`; web `vendorModel.hold.body`, phone `objectCapture.hold.body` (built; read and released 2026-11-16) | A | Model ürününüze yeterince benzemedi. Aşağıdaki önerilere göre yeniden çekerseniz daha iyi bir model çıkar. | The model did not come out close enough to your product. If you shoot again following the advice below, you will get a better model. |
+| `captureHold.reshoot`; web `vendorModel.hold.reshoot`, phone `objectCapture.hold.reshoot` (built; read and released 2026-11-16) | A | Yeniden çekin | Shoot again |
+| `captureHold.earlier`; web `vendorModel.hold.earlier` (built; read and released 2026-11-16) | A | Önceki çekim (ekibimize gönderilmedi) | Earlier shoot (not sent to our team) |
 | `captureHold.released` (not built) | A | Ekibimiz bu taramayı incelemeye aldı. | Our team has taken this scan into review. |
 | `captureHold.askTeam` (not built; Q2 a) | A, only if Q2 says yes | Yine de ekibimize gönderin | Send it to our team anyway |
 | `captureRepair.directed` | B | Taramanızdaki bazı açıklıklar otomatik olarak kapatıldı. Kapatılan yüzeyler tahminidir. | Some openings in your scan were closed automatically. The closed surfaces are a guess. |
@@ -704,10 +706,12 @@ chips with counts on the models list, a hold card with "Pull into review" on the
 the audit label.
 
 **Vendor.** `aiReview` (DONE) gets `hold: { reason: 'LOW_SCORE' }` only for an enforced open hold while the gate is `on`.
-Web model page and phone status screen: until `CAPTURE_HOLD_SENTENCES_RELEASED` is set, a held scan shows its tips as today
-and nothing false or unread: no publish-lock box, no status word in the version history, no "our team decides" line, no
-phone status line, no "shoot again". After release: the hold sentence, the body, "shoot again" (phone: the scan for the
-same product; web: inside the app only), "earlier shoot" in the web history.
+Web model page and phone status screen: until `CAPTURE_HOLD_SENTENCES_RELEASED` was set, a held scan showed its tips as
+today and nothing false or unread: no publish-lock box, no status word in the version history, no "our team decides" line,
+no phone status line, no "shoot again". The owner read and approved the hold sentences on 2026-11-16 (OC-00 rule 31) and
+both constants (web, phone) are `true`: a held scan shows the hold sentence, the body, "shoot again" (phone: the scan for
+the same product; web: inside the app only), "earlier shoot" in the web history, and still no publish-lock box, no
+"in review" word and no "our team decides" line.
 
 **Deviations from this spec, and why.**
 
@@ -739,7 +743,8 @@ disagreement, one CONFIRM ever, decided meanwhile, ADMIN, gate error, off, watch
 `objectCaptureAdvice.test.ts`. Database checks written, not run: `apps/api/test/capture-review-gate.db-check.ts`
 (`pnpm --filter @keyif/api test:capture-review-gate-db:reviewed` on a disposable database).
 
-**Open for the owner.** Reading of the vendor sentences (7.1) and the admin lines; whether a held scan's history label
+**Open for the owner.** Reading of the admin lines (the vendor sentences of 7.1 that were built were read and released
+on 2026-11-16, rule 31); whether a held scan's history label
 and the lifecycle step "admin review" should change once released; the publish-lock change (9); whether the size re-check
 of an older rejected scan may proceed while a newer held scan exists (today it answers BUSY). Watch mode is not invisible:
 the confirming judgement becomes the newest one, so the vendor's tips and the admin's AI note show its answer, and the

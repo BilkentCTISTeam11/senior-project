@@ -232,7 +232,7 @@ export function VendorPhotoModelPage() {
           busy={grant.isPending}
           error={
             notRenewed
-              // OC-00 rule 29: `consent.notRenewed` waits for the owner's reading (`unreadSentences.ts`).
+              // OC-00 rule 29: `consent.notRenewed` waited for the owner's reading; released 2026-11-16 (rule 31, `unreadSentences.ts`).
               ? UNREAD_VENDOR_SENTENCES_RELEASED ? text('consent.notRenewed') : t('common.error')
               : grant.isError && !consentTextUnreleased(grant.error)
                 ? photoModelErrorText(text, i18n.language, grant.error)

@@ -302,10 +302,15 @@ describe('POST vendor/products/:productId/assets/:assetId/size-recheck', () => {
     expect(h.calls.slice(-1)).toEqual(['audit (outside)']);
   });
 
-  it('OC-00 rule 29: until the owner has read the re-check\'s own refusal sentence, the failed version carries the upload\'s', () => {
-    expect(RECHECK_REFUSAL_SENTENCE_READ).toBe(false);
-    expect(RECHECK_ENQUEUE_REFUSAL.reason).toBe(UPLOAD_ENQUEUE_REFUSAL.reason);
-    expect(RECHECK_ENQUEUE_REFUSAL.reason).not.toBe(RECHECK_ENQUEUE_REFUSAL_OWN.reason);
+  it('OC-00 rule 31: the owner has read the re-check\'s own refusal sentence, so the failed version carries it, not the upload\'s', async () => {
+    // released by the owner 2026-11-16 (plan rule 31)
+    expect(RECHECK_REFUSAL_SENTENCE_READ).toBe(true);
+    expect(RECHECK_ENQUEUE_REFUSAL).toEqual(RECHECK_ENQUEUE_REFUSAL_OWN);
+    expect(RECHECK_ENQUEUE_REFUSAL.reason).toBe('Kuyruğa eklenemedi; yeniden kontrolü biraz sonra tekrar başlatın.');
+    expect(RECHECK_ENQUEUE_REFUSAL.reason).not.toBe(UPLOAD_ENQUEUE_REFUSAL.reason);
+    h = harness({ queueFails: true });
+    await expect(h.recheck()).rejects.toMatchObject({ status: 503, response: { code: 'QUEUE_UNAVAILABLE', message: 'The 3D queue is unavailable; start the re-check again later.' } });
+    expect(h.assets.find((asset) => asset.id === 'new-1')).toMatchObject({ status: 'FAILED', rejectionReason: 'Kuyruğa eklenemedi; yeniden kontrolü biraz sonra tekrar başlatın.' });
   });
 
   it('review M1: two re-checks after a refused enqueue leave one live set on the scan, the newest', async () => {
