@@ -102,7 +102,7 @@ Frame row in `AreaListSection`: a **Kesit** select.
 | Option (TR) | Fields (cm) | Default (estimates) | profile |
 |---|---|---|---|
 | Düz çerçeve | genişlik, düşüş | 30, 15 | none (legacy frame, as today, incl. the transition field) |
-| Eğimli kenar + düz kenar (the salon) | eğim genişliği R, düz kenar L, düşüş D | 40, 30, 20 | `[{R,D},{L,D}]` |
+| Eğimli kenar + düz kenar (the salon) | eğim genişliği R, düz kenar L, düşüş D | 13, 64, 12 (Ulaş'ın mezurası 2026-11-16; the spec's old estimate was 40, 30, 20) | `[{R,D},{L,D}]` |
 | Çift kademe | W1, D1, W2, D2 | 30, 25, 30, 12 | `[{0,D1},{W1,D1},{0,D2},{W2,D2}]` |
 | Özel | list of steps (genişlik, düşüş), add/remove, up to 8 | from the current frame | as typed |
 

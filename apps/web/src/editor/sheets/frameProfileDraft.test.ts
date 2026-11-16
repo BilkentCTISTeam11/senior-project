@@ -70,18 +70,18 @@ describe('option <-> profile round trip (LV-8d, 8d-1c)', () => {
 
 describe('switching the option', () => {
   const plain: FrameRow = { width: '30', elevation: '15', transition: { kind: 'NONE', runCm: '', storedRun: null } };
-  it('uses the table defaults (cm): 40/30/20 and 30/25/30/12', () => {
+  it('uses the defaults (cm): salon 13/64/12 (the owner tape) and 30/25/30/12', () => {
     expect(switchSection(plain, 'SALON').salon).toEqual(DEFAULT_SALON);
-    expect(DEFAULT_SALON).toEqual(['40', '30', '20']);
+    expect(DEFAULT_SALON).toEqual(['13', '64', '12']);
     expect(switchSection(plain, 'DOUBLE').double).toEqual(DEFAULT_DOUBLE);
     expect(DEFAULT_DOUBLE).toEqual(['30', '25', '30', '12']);
-    expect(profileFromFields({ section: 'SALON', salon: DEFAULT_SALON })).toEqual(SALON);
+    expect(profileFromFields({ section: 'SALON', salon: DEFAULT_SALON })).toEqual([step(0.13, 0.12), step(0.64, 0.12)]);
     expect(profileFromFields({ section: 'DOUBLE', double: DEFAULT_DOUBLE })).toEqual(DOUBLE);
   });
   it('Özel starts from what the row shows: the plain tray, the salon, the double tray', () => {
     expect(switchSection(plain, 'CUSTOM').steps).toEqual([{ run: '0', drop: '15' }, { run: '30', drop: '15' }]);
     const salonRow: FrameRow = { ...plain, ...switchSection(plain, 'SALON') };
-    expect(switchSection(salonRow, 'CUSTOM').steps).toEqual([{ run: '40', drop: '20' }, { run: '30', drop: '20' }]);
+    expect(switchSection(salonRow, 'CUSTOM').steps).toEqual([{ run: '13', drop: '12' }, { run: '64', drop: '12' }]);
     const doubleRow: FrameRow = { ...plain, ...switchSection(plain, 'DOUBLE') };
     expect(switchSection(doubleRow, 'CUSTOM').steps).toHaveLength(4);
   });

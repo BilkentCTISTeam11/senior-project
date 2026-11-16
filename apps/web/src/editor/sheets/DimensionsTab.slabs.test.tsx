@@ -95,6 +95,8 @@ describe('cove lip: the checkbox on every option', () => {
   it('Eğimli kenar + düz kenar and Çift kademe carry the lip after their last flat band', async () => {
     mount(withRoom([], { width: 0.4, elevation: 0.2 }));
     await choose(section(), 'SALON');
+    // explicit values: the 12 cm default drop is below the cove lip's minimum
+    await setValue(input('frame-salon-run'), '40'); await setValue(input('frame-salon-ledge'), '30'); await setValue(input('frame-salon-drop'), '20');
     await click(toggle());
     await save();
     expect(body().ceilingFrame).toMatchObject({ width: 0.77, elevation: 0.2, profile: [step(0.4, 0.2), step(0.3, 0.2), step(0.07, 0.2, 0.03)] });

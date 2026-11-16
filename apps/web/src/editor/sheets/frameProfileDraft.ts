@@ -35,8 +35,8 @@ export const LIP_MIN_DROP_CM = 15;
 /** Why the checkbox is disabled: the row's last band is not a flat solid band (a slope on the frame), or it has no width. */
 export type LipBlock = 'slope' | 'noLedge';
 
-/** The estimates of the spec table (cm): the owner replaces them with his tape values. */
-export const DEFAULT_SALON: SalonTexts = ['40', '30', '20'];
+/** Salon frame defaults (cm: slope run, flat ledge, drop): the owner's tape values of his real salon, 2026-11-16 (not estimates). The double-step default is still an estimate. */
+export const DEFAULT_SALON: SalonTexts = ['13', '64', '12'];
 export const DEFAULT_DOUBLE: DoubleTexts = ['30', '25', '30', '12'];
 export const MAX_STEPS = FRAME_PROFILE_MAX_STEPS;
 

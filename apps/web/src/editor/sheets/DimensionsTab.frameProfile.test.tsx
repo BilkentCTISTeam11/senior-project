@@ -26,6 +26,7 @@ vi.mock('react-i18next', async (original) => ({
 const floorPolygon: [number, number][] = [[0, 0], [10, 0], [10, 8], [0, 8]];
 const step = (run: number, drop: number): FrameStep => ({ run, drop });
 const SALON = [step(0.4, 0.2), step(0.3, 0.2)];
+const SALON_DEFAULT = [step(0.13, 0.12), step(0.64, 0.12)]; // the default Eğimli kenar + düz kenar row (owner tape)
 const DOUBLE = [step(0, 0.25), step(0.3, 0.25), step(0, 0.12), step(0.3, 0.12)];
 const CUSTOM3 = [step(0.3, 0.2), step(0.3, 0.3), step(0.3, 0.3)];
 const withFrame = (ceilingFrame?: CeilingFrame): RoomView => ({
@@ -93,15 +94,15 @@ describe('Kesit select and its fields (flag on)', () => {
     expect(q('area-frame-row')!.querySelectorAll('input')[0]!.value).toBe('30');
   });
 
-  it('Eğimli kenar + düz kenar: the 40 / 30 / 20 defaults save as [{0.4, 0.2}, {0.3, 0.2}] with shapes 4 and the derived width', async () => {
+  it('Eğimli kenar + düz kenar: the 13 / 64 / 12 defaults save as [{0.13, 0.12}, {0.64, 0.12}] with shapes 4 and the derived width', async () => {
     mount(withFrame({ width: 0.4, elevation: 0.2 }));
     await choose(section(), 'SALON');
-    expect([input('frame-salon-run').value, input('frame-salon-ledge').value, input('frame-salon-drop').value]).toEqual(['40', '30', '20']);
+    expect([input('frame-salon-run').value, input('frame-salon-ledge').value, input('frame-salon-drop').value]).toEqual(['13', '64', '12']);
     expect(q('frame-salon-run')).not.toBeNull();
     await save();
     expect(body().shapes).toBe(4);
     expect(body().baseUpdatedAt).toBe('2026-11-14T00:00:00Z');
-    expect(body().ceilingFrame).toEqual({ width: 0.7, elevation: 0.2, profile: SALON, transition: null });
+    expect(body().ceilingFrame).toEqual({ width: 0.77, elevation: 0.12, profile: SALON_DEFAULT, transition: null });
   });
 
   it('Çift kademe: the 30 / 25 / 30 / 12 defaults save as the four-entry profile', async () => {
@@ -277,12 +278,12 @@ describe('8d-1c review fixes', () => {
     expect(api).not.toHaveBeenCalled();
   });
 
-  it('A2: the row title shows the derived drop of the profile option (20 for Eğimli kenar, 25 for Çift kademe), not the plain 15', async () => {
+  it('A2: the row title shows the derived drop of the profile option (12 for Eğimli kenar, 25 for Çift kademe), not the plain 15', async () => {
     mount(withFrame());
     await click(q('area-add-frame')!);
     expect(rowTitle()).toContain('"cm":"15"');
     await choose(section(), 'SALON');
-    expect(rowTitle()).toContain('"cm":"20"');
+    expect(rowTitle()).toContain('"cm":"12"');
     await choose(section(), 'DOUBLE');
     expect(rowTitle()).toContain('"cm":"25"');
     await choose(section(), 'PLAIN');
@@ -306,7 +307,7 @@ describe('8d-1c review fixes', () => {
     await choose(section(), 'SALON');
     await save();
     expect(body().ceilingFrame.transition).toBeNull();
-    expect(body().ceilingFrame.profile).toEqual(SALON);
+    expect(body().ceilingFrame.profile).toEqual(SALON_DEFAULT);
     act(() => root.unmount()); qc.clear(); document.body.innerHTML = '';
     mount(withFrame({ width: 0.5, elevation: 0.2, transition: { kind: 'CHAMFER', run: 0.25 } }));
     await choose(section(), 'SALON');
@@ -322,6 +323,6 @@ describe('8d-1c review fixes', () => {
     await choose(section(), 'SALON');
     await save();
     expect(body().shapes).toBe(4);
-    expect(body().ceilingFrame.profile).toEqual(SALON);
+    expect(body().ceilingFrame.profile).toEqual(SALON_DEFAULT);
   });
 });
