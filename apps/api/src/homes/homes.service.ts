@@ -36,6 +36,7 @@ import {
 } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { homeExteriorOf, parseHomeExteriorInput } from './homes.exterior';
+import { buildingUnitOf, type BuildingUnitView } from './homes.villa';
 import { assertPlacementSolids, assertStairSolids, readHomeSolidInput } from './homes.solids';
 import { buildContents, CONTENTS_OBJECTS_PER_ROOM_READ_MAX, contentsEtag, type ContentsRoomInput, type ContentsSpaceRow, type HomeContentsBody } from './homes.contents';
 import { etagMatches } from '../buildings/buildings.rules';
@@ -173,6 +174,8 @@ export interface HomeDetailView {
   northAngle: number | null;
   /** P3-9 S5: the exterior settings (roof, facade, ground, plot), validated by `HomeExteriorSchema`; null = not set (derived defaults). Detail only: never in the list or a public view. */
   exterior: HomeExterior | null;
+  /** P3-7 S11a: the building this home is a unit of (the caller's own, live) with its live-unit count; null = not a unit of any. Detail only. */
+  buildingUnit: BuildingUnitView | null;
   levels: HomeLevelView[];
   spaces: HomeSpaceView[];
   connections: HomeConnectionView[];
@@ -514,6 +517,11 @@ export class HomesService {
       (a, b) => a.level.sortOrder - b.level.sortOrder || a.createdAt.getTime() - b.createdAt.getTime(),
     );
     const geometry = await roomGeometries(db, spaces.map((s) => s.room.id));
+    // P3-7 S11a: one PK lookup of the unit row (own building only), then one indexed count of the building's live units.
+    const unit = await db.buildingUnit.findFirst({ where: { homeId: id, building: { userId } }, select: { buildingId: true } });
+    const liveUnitCount = unit
+      ? await db.buildingUnit.count({ where: { buildingId: unit.buildingId, home: { deletedAt: null, spaces: { some: LIVE_SPACE } } } })
+      : 0;
     return {
       id: home.id,
       name: home.name ?? spaces[0]?.room.name ?? '',
@@ -521,6 +529,7 @@ export class HomesService {
       outerWallThickness: home.outerWallThickness,
       northAngle: home.northAngle,
       exterior: homeExteriorOf(home.exterior),
+      buildingUnit: buildingUnitOf(unit && { buildingId: unit.buildingId, liveUnitCount }),
       levels: home.levels.map(levelView),
       spaces: spaces.map((s) => homeSpaceView(s, geometry.get(s.room.id) ?? null)),
       connections: home.connections.map(connectionView),

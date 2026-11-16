@@ -233,3 +233,12 @@ unit of a building with >= 2 units (a one-unit building made for the exterior st
 - Villa = a home with >= 2 levels connected by a stair (RAMP/LIFT too), unless it is a unit of a building with 2 or more units. A one-unit building
   (made for the exterior) stays a villa; an unmapped duplex flat counts as a villa. Single-level houses: no walk.
 - Outdoor: walk onto scanned balconies and terraces through their doors; the plot/garden comes with the "Teras/bahçe" capture step later.
+
+### S11a contract (API, 2026-11-16)
+`GET /homes/:id` gains `buildingUnit: { buildingId: string; unitCount: number } | null` (detail only, owner only, no capability; the field absent on an
+older API = unknown). `null` = the home is not a unit of any of the caller's buildings. `unitCount` = live units of that building (units whose home
+is not deleted and has a live room), this home included, so >= 1. Buildings are hard-deleted (no soft delete): a deleted building reads `null`.
+Villa predicate (mirror on the web; reference implementation `isVilla` in `apps/api/src/homes/homes.villa.ts`):
+`levels.length >= 2` AND some connection with `kind` in {STAIR, RAMP, LIFT} whose `spaceAId` and (non-null) `spaceBId` are spaces on two DIFFERENT
+levels AND NOT (`buildingUnit !== null && buildingUnit.unitCount >= 2`). `buildingUnit` undefined (old API): the client decides (suggest: treat
+as no building).

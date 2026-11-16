@@ -6362,6 +6362,8 @@ export interface components {
             name: string;
         };
         CaptureLayoutResponse: {
+            /** @description P3-7 S11a: the building this home is a unit of (only the caller’s own building) and its number of live units; null = not a unit of any building. Detail only; absent on an older API = unknown. Villa rule: >= 2 levels joined by a STAIR/RAMP/LIFT connection and not a unit of a building with unitCount >= 2. */
+            buildingUnit: components["schemas"]["BuildingUnitResponse"] | null;
             connections: components["schemas"]["HomeConnectionResponse"][];
             /** Format: date-time */
             createdAt: string;
@@ -8215,6 +8217,8 @@ export interface components {
             total: number;
         };
         HomeDetailResponse: {
+            /** @description P3-7 S11a: the building this home is a unit of (only the caller’s own building) and its number of live units; null = not a unit of any building. Detail only; absent on an older API = unknown. Villa rule: >= 2 levels joined by a STAIR/RAMP/LIFT connection and not a unit of a building with unitCount >= 2. */
+            buildingUnit: components["schemas"]["BuildingUnitResponse"] | null;
             connections: components["schemas"]["HomeConnectionResponse"][];
             /** Format: date-time */
             createdAt: string;
