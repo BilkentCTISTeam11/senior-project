@@ -114,6 +114,7 @@ export * from './placementDraft';
 export * from './placementSnap';
 export * from './placementAlign';
 export * from './placementBlock';
+export * from './placementBlockAlign';
 export * from './blockDoorSnap';
 export * from './unitSnap';
 export * from './ceilingSurface';
