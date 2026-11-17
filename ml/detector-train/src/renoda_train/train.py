@@ -9,6 +9,7 @@ import random
 import re
 import shutil
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -18,8 +19,18 @@ from renoda_data import data as lifecycle
 from renoda_data.privacy import offline, pipeline_lock
 from torch.utils.data import DataLoader
 
+from . import shared_compare as sh
 from .data import ExportDataset, RepeatFactorSampler, collate, dynamic_rescale_batch
-from .evaluate import evaluate_dataset, evaluate_predictions, paired_store_compare, predict_dataset
+from .evaluate import (
+    SCORE_DEFINITIONS,
+    evaluate_dataset,
+    evaluate_predictions,
+    image_class_arrays,
+    mean_ap50_images,
+    paired_image_compare,
+    paired_store_compare,
+    predict_dataset,
+)
 from .exp import PROFILES, build_experiment, model_ema
 from .pretrained import load_pretrained
 from .pretrained_registry import pinned_sha
@@ -702,8 +713,9 @@ def evaluate_run(private, run_id, split='val', *, device=None, experiment_factor
             len(score['splits']) for score in report['scores'].values()))
 
 
-def _ab_side(private, run_id, experiment_factory, predictor, device):
-    """EMA predictions on the run's val split, after the same checks `evaluate_run` makes."""
+def _load_side(private, run_id):
+    """The checks `evaluate_run` makes, before any model is built: not active, one ledger row,
+    contract digest, class names, and the run's own val.json carrying the checkpoint's categories."""
     root = private.path('runs', safe_name(run_id))
     if pid_alive(private.path(root / '.active')):
         raise ValueError('ActiveRun')
@@ -719,13 +731,27 @@ def _ab_side(private, run_id, experiment_factory, predictor, device):
     annotation = private.path('exports', safe_name(rows[0]['export']), 'val.json')
     if private.read_json(annotation)['categories'] != categories:
         raise ValueError('EvaluationClassContractMismatch')
+    return dict(row=rows[0], contract=contract, state=state, annotation=annotation, categories=categories,
+                export_sha=state['contract']['export_sha256'], root=root)
+
+
+def _side_model(side, experiment_factory, device):
+    contract = side['contract']
+    model = experiment_factory(len(contract['classes']), input_size=contract['input_size']).get_model().to(device)
+    model.load_state_dict(side['state']['ema'])
+    return model
+
+
+def _ab_side(private, run_id, experiment_factory, predictor, device):
+    """EMA predictions on the run's val split, after the same checks `evaluate_run` makes."""
+    side = _load_side(private, run_id)
+    contract = side['contract']
     with quiet_libraries():
-        model = experiment_factory(len(contract['classes']), input_size=contract['input_size']).get_model().to(device)
-        model.load_state_dict(state['ema'])
-        coco, prepared, _, _, _ = predictor(private, model, annotation, device=device,
-            input_size=tuple(contract['input_size']), seed=rows[0]['seed'])
-    return dict(row=rows[0], contract=contract, coco=coco, prepared=prepared[contract['chosen_score']],
-                export_sha=state['contract']['export_sha256'], categories=categories)
+        model = _side_model(side, experiment_factory, device)
+        coco, prepared, _, _, _ = predictor(private, model, side['annotation'], device=device,
+            input_size=tuple(contract['input_size']), seed=side['row']['seed'])
+    return dict(row=side['row'], contract=contract, coco=coco, prepared=prepared[contract['chosen_score']],
+                export_sha=side['export_sha'], categories=side['categories'])
 
 
 MAX_UNDEFINED_DRAW_FRACTION = .05
@@ -777,6 +803,120 @@ def ab_compare(private, run_id, baseline_id, split='val', *, classes_subset=61, 
             drop = public['baseline']['shared_mean_ap50'] - public['run']['shared_mean_ap50']
         result['public_shared_drop'] = drop
         result['verdict'] = ab_verdict(store, drop)  # Advisory (spec 9.8); the owner decides.
+        return result
+
+
+def _train_dhashes(private, root, export):
+    """dHash of every train image of an export, cached under the run folder.
+
+    The cache holds {file_name: dhash} and is valid only for the train.json sha256 it was built from.
+    """
+    from renoda_data.public_meta import dhash
+    train_path = private.path('exports', safe_name(export), 'train.json')
+    sha = lifecycle.sha256(train_path)
+    cache = private.path(root / f'shared-dhash-{safe_name(export)}.json')
+    cached = private.read_json(cache, default=None)
+    hashes = {}
+    if (isinstance(cached, dict) and cached.get('train_sha256') == sha and isinstance(cached.get('hashes'), dict)
+            and all(type(v) is int and 0 <= v < 1 << 64 for v in cached['hashes'].values())):
+        hashes = cached['hashes']
+    dataset = ExportDataset(private, train_path, training=False)  # same guarded image resolution as training
+    changed = False
+    for image in dataset.images:
+        if image['file_name'] not in hashes:
+            hashes[image['file_name']] = dhash(dataset._image_path(image))
+            changed = True
+    if changed:
+        private.write_json(cache, dict(train_sha256=sha, hashes=hashes))
+    return [hashes[image['file_name']] for image in dataset.images]
+
+
+def _val_dhashes(private, annotation, images):
+    """Stored and EXIF-transposed dHash of each val image (both are compared against train)."""
+    from renoda_data.public_meta import dhash
+    dataset = ExportDataset(private, annotation, training=False)
+    paths = [dataset._image_path(image) for image in images]
+    return [dhash(path) for path in paths], [dhash(path, transpose=True) for path in paths]
+
+
+def shared_compare(private, run_id, baseline_id, classes=None, *, device=None, experiment_factory=build_experiment,
+                   predictor=predict_dataset, draws=1000, min_images=sh.MIN_SHARED_IMAGES,
+                   min_fraction=sh.MIN_SHARED_FRACTION):
+    """Read-only like-for-like comparison of two runs on the val images both exports share (counts only).
+
+    The class contract is relaxed only to "the first N classes agree"; both models are scored on N classes
+    (wider outputs are sliced to 5+N before decoding). Images are excluded and counted when their projected
+    ground truth differs or they sit within dHash distance 10 of the other export's train images; a shared
+    image present in either train.json, too many mismatches, too small a shared set or too many near
+    duplicates stop the run. Writes only runs/<run>/shared-<baseline>.json (plus the train dHash cache).
+    """
+    private.startup()
+    with offline():
+        device = device or 'cuda'
+        if device == 'cuda' and not torch.cuda.is_available():
+            raise RuntimeError('CUDARequired')
+        run, base = (_load_side(private, name) for name in (run_id, baseline_id))
+        coco_a, coco_b = private.read_json(run['annotation']), private.read_json(base['annotation'])
+        classes = classes if classes is not None else min(len(run['categories']), len(base['categories']))
+        first = sh.check_class_prefix(run['categories'], base['categories'], coco_a['categories'],
+                                      coco_b['categories'], classes)
+        ids = {c['id'] for c in first}
+        by_a, by_b, shared, matching, mismatching = sh.select_shared(coco_a, coco_b, ids)
+        smaller = min(len(coco_a['images']), len(coco_b['images']))
+        if not shared or sh.too_small(len(shared), smaller, min_images=min_images, min_fraction=min_fraction):
+            raise ValueError('SharedSetTooSmall')
+        leak = set(shared)
+        for side in (run, base):  # cheap key check before any hashing
+            train_json = private.read_json('exports', safe_name(side['row']['export']), 'train.json')
+            if {sh.image_key(i) for i in train_json['images']} & leak:
+                raise ValueError('SharedValLeak')
+        if len(mismatching) > sh.MAX_MISMATCH_FRACTION * len(shared):
+            raise ValueError('SharedGroundTruthMismatch')
+        # Cross-export near duplicates: this export's val against the OTHER export's train images.
+        duplicate = np.zeros(len(matching), dtype=bool)
+        for side, by_side, other in ((run, by_a, base), (base, by_b, run)):
+            other_train = _train_dhashes(private, run['root'], other['row']['export'])
+            for values in _val_dhashes(private, side['annotation'], [by_side[key] for key in matching]):
+                duplicate |= sh.near_duplicate_mask(values, other_train)
+        kept = [key for key, drop in zip(matching, duplicate) if not drop]
+        images = dict(run_val=len(coco_a['images']), baseline_val=len(coco_b['images']), shared=len(shared),
+                      gt_mismatch=len(mismatching), near_dup_dropped=int(duplicate.sum()), scored=len(kept))
+        result = dict(run=run_id, baseline=baseline_id, classes=classes, images=images, status='stopped',
+                      stop_reason=None)
+        report = private.path(run['root'] / f'shared-{safe_name(baseline_id)}.json')
+        if images['near_dup_dropped'] > sh.MAX_NEAR_DUP_FRACTION * len(shared):
+            result['stop_reason'] = 'near_duplicates_over_limit'
+        elif sh.too_small(len(kept), smaller, min_images=min_images, min_fraction=min_fraction):
+            raise ValueError('SharedSetTooSmall')
+        else:
+            payload = sh.build_payload([by_a[key] for key in kept], sh.group_annotations(coco_a), first)
+            images['no_eligible_class'] = sum(not im['exhaustive_category_ids'] for im in payload['images'])
+            predicted = []
+            for side in (run, base):
+                with quiet_libraries():
+                    model = _side_model(side, experiment_factory, device)
+                    predicted.append(predictor(private, model, side['annotation'], device=device,
+                        input_size=tuple(side['contract']['input_size']), seed=side['row']['seed'],
+                        payload=payload, restrict_classes=classes)[1])
+                    del model
+            chosen = [side['contract']['chosen_score'] for side in (run, base)]
+            arrays = [{score: image_class_arrays(payload, predicted[i][score]) for score in SCORE_DEFINITIONS}
+                      for i in (0, 1)]
+            ticks = []
+
+            def progress():
+                ticks.append(1)
+                print(f'shared-compare bootstrap draws {min(len(ticks) * 10, draws)}/{draws}',
+                      file=sys.stderr, flush=True)
+            paired = paired_image_compare(payload, None, None, seed=run['row']['seed'], draws=draws,
+                                          max_undefined_fraction=MAX_UNDEFINED_DRAW_FRACTION, progress=progress,
+                                          arrays=(arrays[0][chosen[0]], arrays[1][chosen[1]]))
+            result.update(status='scored', stop_reason=None, score_definition=dict(run=chosen[0], baseline=chosen[1]),
+                          mean_ap50_by_score={score: dict(
+                              run=mean_ap50_images(payload, None, arrays[0][score]),
+                              baseline=mean_ap50_images(payload, None, arrays[1][score])) for score in SCORE_DEFINITIONS},
+                          per_class=paired.pop('per_class'), paired=paired)
+        private.write_json(report, result)
         return result
 
 

@@ -56,11 +56,13 @@ class ExportDataset(Dataset):
     ``public_root`` explicitly selects the public images directory; its default is
     the existing data-tool location. ``max_labels=None`` means no label cap.
     ``transform`` can replace train_transform and accepts (sample, input_size).
+    ``payload`` (in-memory COCO dict, never written) replaces the annotation file's contents; the path is
+    still required and guarded, and every image goes through the same source checks.
     """
 
     def __init__(self, private, annotation_path, *, training=True, allow_eval=False,
                  input_size=(640, 640), mosaic=False, seed=0, transform=None,
-                 max_labels=None, public_root='~/renoda/data/public/images'):
+                 max_labels=None, public_root='~/renoda/data/public/images', payload=None):
         self.private = private
         self.annotation_path = private.path(annotation_path)
         relative = self.annotation_path.relative_to(private.root)
@@ -74,7 +76,8 @@ class ExportDataset(Dataset):
         self.seed, self.epoch = seed, 0
         self.transform, self.max_labels = transform, max_labels
         self.public_root = public_root
-        payload = json.loads(self.annotation_path.read_text())
+        if payload is None:
+            payload = json.loads(self.annotation_path.read_text())
         self.coco = payload
         categories = payload['categories']
         self.categories = categories

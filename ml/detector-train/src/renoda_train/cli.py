@@ -34,6 +34,10 @@ def parser():
     compare.add_argument('--baseline', required=True)
     compare.add_argument('--split', default='val', help='val only')
     compare.add_argument('--classes-subset', type=int, default=61, help='shared classes for public-val (default 61)')
+    shared = commands.add_parser('shared-compare', allow_abbrev=False)
+    shared.add_argument('--run', required=True)
+    shared.add_argument('--baseline', required=True)
+    shared.add_argument('--classes', type=int, help='compare on the first N classes (default: the shorter model)')
     report = commands.add_parser('folds-report', allow_abbrev=False)
     report.add_argument('--runs', required=True, help='comma-separated fold run ids')
     report.add_argument('--out', required=True)
@@ -48,6 +52,8 @@ def main(argv=None):
     args = parser().parse_args(argv)
     try:
         if getattr(args, 'classes_subset', None) is not None and args.classes_subset < 1:
+            raise ValueError('InvalidEvaluationConfig')
+        if getattr(args, 'classes', None) is not None and args.classes < 1:
             raise ValueError('InvalidEvaluationConfig')
         with offline():
             private = PrivateRoot()
@@ -66,6 +72,8 @@ def main(argv=None):
             elif args.command == 'ab-compare':
                 result = train.ab_compare(private, args.run, args.baseline, args.split,
                                           classes_subset=args.classes_subset)
+            elif args.command == 'shared-compare':
+                result = train.shared_compare(private, args.run, args.baseline, args.classes)
             elif args.command == 'folds-report':
                 from . import folds_report
                 result = folds_report.write_report(private, args.runs.split(','), args.out, partial=args.partial,
@@ -73,6 +81,8 @@ def main(argv=None):
             else:
                 result = train.status(private)
         print(json.dumps(result, allow_nan=False, separators=(',', ':')), flush=True)
+        if args.command == 'shared-compare' and result.get('status') == 'stopped':
+            return 1
         return 1 if result.get('stopped', 0) and args.command == 'fit' else 0
     except KeyboardInterrupt:
         return 130

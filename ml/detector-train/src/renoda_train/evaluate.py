@@ -452,6 +452,92 @@ def paired_store_compare(coco, prepared_a, prepared_b, *, seed=0, draws=STORE_DR
     return result
 
 
+def _image_class_arrays(coco, prepared):
+    """Per class with GT: GT boxes per image and the score-sorted (true-positive flags, image position) rows."""
+    gt = defaultdict(list)
+    for annotation in coco['annotations']:
+        gt[annotation['image_id'], annotation['category_id']].append(_xyxy(annotation['bbox']))
+    position = {im['id']: index for index, im in enumerate(coco['images'])}
+    classes = {}
+    for category in coco['categories']:
+        cid = category['id']
+        eligible = [im for im in coco['images'] if cid in im.get('exhaustive_category_ids', [])]
+        outcomes = {im['id']: _match(im, cid, prepared.get(im['id'], []), gt) for im in eligible}
+        boxes = np.zeros(len(position), dtype=int)
+        rows = []
+        for im in eligible:
+            rows += [(score, flag, position[im['id']]) for score, flag in outcomes[im['id']][0]]
+            boxes[position[im['id']]] = outcomes[im['id']][1]
+        rows.sort(key=lambda row: -row[0])
+        classes[cid] = dict(images=len(eligible), total=int(boxes.sum()), boxes=boxes,
+                            flags=np.array([r[1] for r in rows], dtype=float),
+                            image=np.array([r[2] for r in rows], dtype=int))
+    return classes
+
+
+def image_class_arrays(coco, prepared):
+    return _image_class_arrays(coco, prepared)
+
+
+def mean_ap50_images(coco, prepared, arrays=None):
+    """Mean AP50 over the classes with GT in `coco` (None when no class has GT); `arrays` reuses a prior pass."""
+    arrays = arrays if arrays is not None else _image_class_arrays(coco, prepared)
+    return _mean([_ap_sorted(c['flags'], c['total']) for c in arrays.values() if c['total']])
+
+
+def paired_image_compare(coco, prepared_a, prepared_b, *, seed=0, draws=STORE_DRAWS, progress=None,
+                         max_undefined_fraction=.05, arrays=None):
+    """Mean AP50 of A minus B over the classes with GT, with a paired image-unit bootstrap.
+
+    `coco` holds the shared images and the classes both models are scored on. Every draw resamples the
+    image indices once (one generator) and recomputes each class's AP50 for BOTH models on that same
+    resample; the draw's value is the mean over the classes that have GT in it. A draw where no class has
+    GT is undefined; above `max_undefined_fraction` of the draws the interval is withheld (inconclusive).
+    No adopt verdict. Counts only. `arrays` = precomputed (a, b) from `image_class_arrays`.
+    """
+    if type(draws) is not int or draws < 1:
+        raise ValueError('InvalidEvaluationConfig')
+    a, b = arrays or (_image_class_arrays(coco, prepared_a), _image_class_arrays(coco, prepared_b))
+    scored = [cid for cid in a if a[cid]['total']]
+    images = len(coco['images'])
+    point = {name: _mean([_ap_sorted(side[cid]['flags'], side[cid]['total']) for cid in scored])
+             for name, side in (('a', a), ('b', b))}
+    per_class = [dict(category_id=cid, images=a[cid]['images'], boxes=a[cid]['total'],
+                      insufficient=a[cid]['total'] < 20,
+                      ap50_run=_ap_sorted(a[cid]['flags'], a[cid]['total']) if a[cid]['total'] else None,
+                      ap50_baseline=_ap_sorted(b[cid]['flags'], b[cid]['total']) if a[cid]['total'] else None)
+                 for cid in a]
+    result = dict(images=images, classes_with_gt=len(scored), draws=draws, undefined_draws=0,
+                  ap50_run=point['a'], ap50_baseline=point['b'],
+                  delta=None if point['a'] is None else point['a'] - point['b'],
+                  delta_ci95=None, status='inconclusive', per_class=per_class)
+    if not scored or not images:
+        result['undefined_draws'] = draws
+        return result
+    rng = np.random.default_rng(seed)
+    deltas, undefined = [], 0
+    for draw in range(draws):
+        if progress is not None and draw % 10 == 0:
+            progress()
+        counts = np.bincount(rng.integers(0, images, size=images), minlength=images)
+        diffs = []
+        for cid in scored:
+            boxes = int(counts @ a[cid]['boxes'])
+            if not boxes:
+                continue
+            values = [_ap_sorted(np.repeat(side[cid]['flags'], counts[side[cid]['image']]), boxes)
+                      for side in (a, b)]
+            diffs.append(values[0] - values[1])
+        if diffs:
+            deltas.append(float(np.mean(diffs)))
+        else:
+            undefined += 1
+    result['undefined_draws'] = undefined
+    if deltas and undefined <= max_undefined_fraction * draws:
+        result.update(delta_ci95=np.percentile(deltas, [2.5, 97.5]).tolist(), status='ok')
+    return result
+
+
 def _markdown(report):
     sweep = any('ap50_95' in row for scored in report['scores'].values()
                 for domain in scored['splits'].values() for row in domain['classes'])
@@ -538,10 +624,15 @@ def _decode_batch(raw, images, scales, category_ids, *, test_conf=.01, nms_iou=.
 
 
 def predict_dataset(private, model, annotation_path, *, device='cpu', input_size=(640, 640), seed=0,
-                    batch_size=8, subset_size=None, allow_eval=False, progress=None):
+                    batch_size=8, subset_size=None, allow_eval=False, progress=None, payload=None,
+                    restrict_classes=None):
     """Run the model over an annotation file; returns (coco, prepared, nonfinite_rows, indices, total).
 
     `prepared` maps each score definition to {image id: decoded, class-aware-NMS detections}.
+    `payload` is an in-memory COCO dict used instead of re-reading the file (the path stays for the
+    export/eval guard). `restrict_classes=N` slices the raw output to the objectness plus the first N class
+    columns before decoding, so a wider model decodes exactly as an N-class one; the payload must then list
+    exactly N categories.
     """
     from renoda_data.privacy import offline
 
@@ -550,8 +641,11 @@ def predict_dataset(private, model, annotation_path, *, device='cpu', input_size
 
         from .data import ExportDataset, letterbox
 
-        dataset = ExportDataset(private, annotation_path, training=False, allow_eval=allow_eval)
-        coco = private.read_json(annotation_path)
+        dataset = ExportDataset(private, annotation_path, training=False, allow_eval=allow_eval, payload=payload)
+        coco = dataset.coco if payload is not None else private.read_json(annotation_path)
+        if restrict_classes is not None and (type(restrict_classes) is not int or restrict_classes < 1
+                                             or len(coco['categories']) != restrict_classes):
+            raise ValueError('InvalidClassRestriction')
         total_images = len(dataset)
         indices = list(range(total_images))
         if subset_size is not None and subset_size < total_images:
@@ -582,6 +676,10 @@ def predict_dataset(private, model, annotation_path, *, device='cpu', input_size
                     raw = model(inputs)
                     if isinstance(raw, tuple):
                         raw = raw[0]
+                    if restrict_classes is not None:
+                        if raw.ndim != 3 or raw.shape[2] < 5 + restrict_classes:
+                            raise ValueError('InvalidInferenceShape')
+                        raw = raw[:, :, :5 + restrict_classes]
                     decoded, invalid = _decode_batch(raw, metadata, scales, [c['id'] for c in coco['categories']])
                     nonfinite_rows += invalid
                     for score in SCORE_DEFINITIONS:
