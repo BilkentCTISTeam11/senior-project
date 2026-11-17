@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, useState } from 'react';
+import { act, StrictMode, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter, useLocation } from 'react-router';
 import { I18nextProvider } from 'react-i18next';
@@ -265,6 +265,16 @@ describe('Assistant', () => {
     expect(container.querySelectorAll('[data-role="user"]')).toHaveLength(2);
     expect(container.textContent).toContain('A partial stopped answer');
     await emit('done', { messageId: 'a2' }, true);
+  });
+  it('does not send the draft typed while busy when Stop is clicked', async () => {
+    await mount(); await click('Find comfortable sofas');
+    await emit('delta', { text: 'A partial stopped answer' });
+    await typeDraft('Typed while it was answering');
+    await clickLabel('Stop');
+    expect(messagePosts()).toHaveLength(1);
+    expect(container.querySelector('textarea')!.value).toBe('Typed while it was answering');
+    expect(container.querySelectorAll('[data-role="user"]')).toHaveLength(1);
+    expect(container.textContent).toContain('Stopped');
   });
   it('uses the Turkish stopped and retry labels', async () => {
     await mount(<Assistant />, '/', 'tr');
@@ -669,6 +679,10 @@ describe('Assistant', () => {
     expect(JSON.parse(String(guestCalls[1]![1]?.body))).toMatchObject({ text: originalText, mode: 'fast', history: [{ role: 'user', text: originalText }, { role: 'assistant', text: 'Guest answer' }] });
     await emit('done', { messageId: null }, true);
   });
+  describe('floating dialog motion', () => {
+    beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }); });
+    afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); vi.restoreAllMocks(); });
+
   it('traps dialog focus and handles Escape', async () => {
     const onClose = vi.fn();
     await mount(<AssistantDialog onClose={onClose} />);
@@ -696,6 +710,10 @@ describe('Assistant', () => {
     await act(async () =>
       dialog.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })),
     );
+    expect(dialog.dataset.state).toBe('closing');
+    expect(dialog.hasAttribute('inert')).toBe(true);
+    expect(onClose).not.toHaveBeenCalled();
+    await act(async () => vi.advanceTimersByTime(400));
     expect(onClose).toHaveBeenCalledOnce();
   });
   it('aborts and restores launcher focus when a streaming panel closes', async () => {
@@ -708,9 +726,113 @@ describe('Assistant', () => {
       'button[aria-label="Close Renoda AI"]',
     )!;
     await act(async () => close.click());
+    const dialog = document.querySelector('dialog')!;
+    expect(dialog.dataset.state).toBe('closing'); expect(dialog.hasAttribute('inert')).toBe(true);
+    expect(requestSignal?.aborted).toBe(false);
+    await act(async () => vi.advanceTimersByTime(399));
+    expect(document.querySelector('dialog')).toBe(dialog); expect(requestSignal?.aborted).toBe(false);
+    await act(async () => vi.advanceTimersByTime(1));
     expect(requestSignal?.aborted).toBe(true);
     expect(document.querySelector('dialog')).toBeNull();
     expect(document.activeElement).toBe(trigger);
+  });
+  it('sets the opening origin from the launcher centre relative to the mounted dialog', async () => {
+    vi.spyOn(HTMLDialogElement.prototype, 'getBoundingClientRect').mockReturnValue({ left: 10, top: 20, width: 440, height: 700 } as DOMRect);
+    await mount(<FloatingAssistant />, '/p/oak-chair');
+    const trigger = container.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]')!;
+    vi.spyOn(trigger, 'getBoundingClientRect').mockReturnValue({ left: 280, top: 600, width: 48, height: 48 } as DOMRect);
+    await act(async () => trigger.click());
+    const dialog = document.querySelector('dialog')!;
+    expect(dialog.style.getPropertyValue('--ai-origin')).toBe('294px 604px');
+    expect(dialog.classList.contains('ai-dialog')).toBe(true);
+    expect(dialog.classList.contains('motion-safe:animate-toast-in')).toBe(false);
+  });
+  it('leaves an omitted origin to the CSS bottom-right fallback', async () => {
+    await mount(<AssistantDialog onClose={vi.fn()} />);
+    const dialog = document.querySelector('dialog')!;
+    expect(dialog.style.getPropertyValue('--ai-origin')).toBe('');
+    expect(dialog.classList.contains('ai-dialog')).toBe(true);
+  });
+  it('finishes on a plain dialog animationend, ignoring child and backdrop animation events', async () => {
+    await mount(<FloatingAssistant />, '/p/oak-chair');
+    const trigger = container.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]')!;
+    await act(async () => trigger.click());
+    await click('Find comfortable sofas'); await emit('delta', { text: 'Partial reply' });
+    const dialog = document.querySelector('dialog')!;
+    await act(async () => dialog.querySelector<HTMLButtonElement>('button[aria-label="Close Renoda AI"]')!.click());
+    await act(async () => dialog.querySelector('h1')!.dispatchEvent(new Event('animationend', { bubbles: true })));
+    expect(document.querySelector('dialog')).toBe(dialog); expect(requestSignal?.aborted).toBe(false);
+    const backdropEnd = new Event('animationend', { bubbles: true });
+    Object.defineProperty(backdropEnd, 'pseudoElement', { value: '::backdrop' });
+    await act(async () => dialog.dispatchEvent(backdropEnd));
+    expect(document.querySelector('dialog')).toBe(dialog); expect(requestSignal?.aborted).toBe(false);
+    await act(async () => dialog.dispatchEvent(new Event('animationend', { bubbles: true })));
+    expect(document.querySelector('dialog')).toBeNull(); expect(requestSignal?.aborted).toBe(true);
+    expect(document.activeElement).toBe(trigger);
+    await act(async () => vi.advanceTimersByTime(400));
+    expect(document.activeElement).toBe(trigger);
+  });
+  it('calls onClose once for Escape, native cancel, repeated close clicks, animation and fallback together', async () => {
+    const onClose = vi.fn(); await mount(<AssistantDialog onClose={onClose} />);
+    const dialog = document.querySelector('dialog')!;
+    const cancel = new Event('cancel', { cancelable: true, bubbles: true });
+    await act(async () => {
+      dialog.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      dialog.dispatchEvent(cancel);
+      const close = dialog.querySelector<HTMLButtonElement>('button[aria-label="Close Renoda AI"]')!;
+      close.click(); close.click();
+    });
+    expect(cancel.defaultPrevented).toBe(true);
+    expect(onClose).not.toHaveBeenCalled(); expect(dialog.hasAttribute('inert')).toBe(true);
+    await act(async () => dialog.dispatchEvent(new Event('animationend', { bubbles: true })));
+    expect(onClose).toHaveBeenCalledOnce();
+    await act(async () => vi.advanceTimersByTime(400));
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+  it('handles a browser-native close immediately once and cancels an outstanding fallback', async () => {
+    const onClose = vi.fn(); await mount(<AssistantDialog onClose={onClose} />);
+    const dialog = document.querySelector('dialog')!;
+    await act(async () => dialog.querySelector<HTMLButtonElement>('button[aria-label="Close Renoda AI"]')!.click());
+    await act(async () => {
+      dialog.removeAttribute('open');
+      dialog.dispatchEvent(new Event('close'));
+      dialog.dispatchEvent(new Event('close'));
+    });
+    expect(onClose).toHaveBeenCalledOnce();
+    await act(async () => vi.advanceTimersByTime(400));
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+  it('clears the exit timer when unmounted mid-close and does not later steal focus', async () => {
+    const onClose = vi.fn(); await mount(<AssistantDialog onClose={onClose} />);
+    const dialog = document.querySelector('dialog')!;
+    await act(async () => dialog.querySelector<HTMLButtonElement>('button[aria-label="Close Renoda AI"]')!.click());
+    expect(vi.getTimerCount()).toBeGreaterThan(0);
+    await act(async () => root.render(null));
+    expect(vi.getTimerCount()).toBe(0);
+    const elsewhere = document.createElement('button'); container.appendChild(elsewhere); elsewhere.focus();
+    await act(async () => vi.advanceTimersByTime(400));
+    expect(onClose).not.toHaveBeenCalled(); expect(document.activeElement).toBe(elsewhere);
+  });
+  it('resets closing guards after StrictMode cleanup and ignores its stale queued native close', async () => {
+    const onClose = vi.fn(); await mount(<StrictMode><AssistantDialog onClose={onClose} /></StrictMode>);
+    const dialog = document.querySelector('dialog')!;
+    expect(dialog.open).toBe(true); expect(dialog.hasAttribute('inert')).toBe(false);
+    expect(dialog.dataset.state).not.toBe('closing'); expect(onClose).not.toHaveBeenCalled();
+    await act(async () => dialog.dispatchEvent(new Event('close'))); // Queued cleanup close arrives after replay reopened it.
+    expect(onClose).not.toHaveBeenCalled();
+    await act(async () => dialog.querySelector<HTMLButtonElement>('button[aria-label="Close Renoda AI"]')!.click());
+    expect(dialog.hasAttribute('inert')).toBe(true);
+    await act(async () => vi.advanceTimersByTime(400));
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+  it('never closes when the backdrop surface is clicked', async () => {
+    const onClose = vi.fn(); await mount(<AssistantDialog onClose={onClose} />);
+    const dialog = document.querySelector('dialog')!;
+    await act(async () => dialog.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 0, clientY: 0 })));
+    await act(async () => vi.advanceTimersByTime(400));
+    expect(onClose).not.toHaveBeenCalled(); expect(dialog.open).toBe(true);
+    expect(dialog.hasAttribute('inert')).toBe(false); expect(dialog.dataset.state).not.toBe('closing');
+  });
   });
   it.each(['/editor/design-1', '/rooms', '/assistant', '/vendor'])(
     'does not show a floating assistant on %s',

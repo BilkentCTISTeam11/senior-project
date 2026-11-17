@@ -1291,12 +1291,16 @@ function AssistantSession({
                 </div>
                 <DictationControl controller={dictation} language={dictationLanguage} onLanguage={(language) => { dictation.cancel(); setDictationLanguage(language); }} disabled={!dictationEnabled} onStart={focusComposer} />
                 {busy ? (
+                  // Distinct keys: without them React reuses this <button> for Send and flips it to type="submit"
+                  // inside the click, so the browser would submit the form and send the draft after Stop.
                   <button
+                    key="stop"
                     type="button"
                     aria-label={t('assistant.stop')}
                     title={t('assistant.stop')}
                     className="ai-send ai-send--stop flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full sm:size-10"
-                    onClick={() => {
+                    onClick={(event) => {
+                      event.preventDefault();
                       const rowId = turnRow.current;
                       const previousSend = lastSend.current;
                       active.current?.abort();
@@ -1315,6 +1319,7 @@ function AssistantSession({
                   </button>
                 ) : (
                   <button
+                    key="send"
                     className="ai-send flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full disabled:cursor-default sm:size-10"
                     type="submit"
                     aria-label={t('assistant.send')}

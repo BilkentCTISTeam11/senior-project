@@ -3,7 +3,7 @@ import type { ReactNode, Ref } from 'react';
 
 /** 44 px hit area with a lighter 36 px glass disc; the focus ring hugs the disc so it never reads as a thick green circle. */
 export const aiPanelIconButton = 'group inline-flex size-11 shrink-0 items-center justify-center rounded-full text-ink-950 focus-visible:outline-none';
-export const aiPanelIconDisc = 'flex size-9 items-center justify-center rounded-full border border-white/70 bg-white/60 shadow-xs backdrop-blur-sm transition-colors group-hover:bg-white group-focus-visible:ring-2 group-focus-visible:ring-emerald-600 group-focus-visible:ring-offset-1 group-focus-visible:ring-offset-white';
+export const aiPanelIconDisc = 'ai-glass-disc flex size-9 items-center justify-center rounded-full border border-white/70 bg-white/60 shadow-xs backdrop-blur-sm transition-colors group-hover:bg-white group-focus-visible:ring-2 group-focus-visible:ring-emerald-600 group-focus-visible:ring-offset-1 group-focus-visible:ring-offset-white';
 
 /** User-requested textured render of the same sofa, plant, lamp and window composition. */
 export function RoomIllustration({ className }: { className: string }) {
