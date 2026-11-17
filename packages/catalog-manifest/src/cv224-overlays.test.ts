@@ -5,7 +5,6 @@ import {
   CV216_OVERLAY_PINS,
   cv216Sources,
   mergedCanonicalLeaves as mergedCv216Leaves,
-  mergedRoles as mergedCv216Roles,
 } from './cv216-overlays';
 import {
   CV222_GATED_SLUGS,
