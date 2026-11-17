@@ -257,3 +257,12 @@ ceiling unobserved (no frame, LOW); `profile_issues` per LV-8d code; cell/level 
 4. The riser's shadow (25 cm of unobserved cells) hides the inner edge: `gap` includes it, `run` reads the intermediate samples only (a vertical step has none).
 5. Frame or area, not both (§6): this scan would send the zone/hanging part as areas, the single `ceilingAreas` slot takes one.
 6. The slope class exists in DEBUG only (LV-1c); the production sampler must carry it (§3) with the azimuth for the moulding rule.
+
+## 13. Owner's description of the salon ceiling (2026-11-17)
+
+The ceiling frame runs CONTINUOUSLY along every wall of the salon except the kitchen side and the entrance side (no
+break elsewhere). The entrance side has a SEPARATE frame of its own. Cross-section (tape): sloped part 13 cm horizontal
+× 10–13 cm vertical from the wall (behind the crown moulding), then a flat ledge 64 cm wide; the hanging wall at the
+entrance (lower edge 215 cm, 26.5 × 88.5 cm) is separate from both. The first offline run (§12) found one lowered zone
+of 6.2–6.5 m² at −9 to −10 cm and no ring; next step: re-read the scans with this layout (an open ring = one frame
+along a chain of walls, not around the whole polygon; plus a second frame at the entrance).
