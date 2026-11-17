@@ -48,7 +48,7 @@ export const PHOTO_FRAME_SENTENCES_RELEASED = false;
  * label in the history. The gating itself (no 3D view of the raw scan while it is refined or its refined model is in review
  * or live, no "rejected" version for a run that changed nothing) does not wait for this.
  */
-export const CAPTURE_REFINE_SENTENCES_RELEASED = false;
+export const CAPTURE_REFINE_SENTENCES_RELEASED = true;
 
 /** The re-check's own refusal codes, whose sentences waited for the owner's reading (released 2026-11-16, plan rule 31). */
 export const RECHECK_REFUSAL_CODES: readonly string[] = ['ASSET_RECHECK_BUSY', 'ASSET_RECHECK_FILE_GONE', 'ASSET_RECHECK_NOT_ALLOWED', 'QUEUE_UNAVAILABLE'];

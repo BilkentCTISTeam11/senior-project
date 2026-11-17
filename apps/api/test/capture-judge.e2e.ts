@@ -343,7 +343,7 @@ describe('OC-08 capture judge', () => {
 
   it('costs show the capture spend per feature; the status page counts judgements waiting over 10 minutes that are due and not leased', async () => {
     const costs = (await t.http().get('/api/v1/admin/costs').set(bearer(admin)).expect(200)).body;
-    expect(Object.keys(costs.captureLedger.byFeatureMicroUsd).sort()).toEqual(['capture-build', 'capture-judge', 'capture-precheck', 'capture-review']);
+    expect(Object.keys(costs.captureLedger.byFeatureMicroUsd).sort()).toEqual(['capture-build', 'capture-judge', 'capture-precheck', 'capture-refine', 'capture-review']);
     expect(costs.captureLedger.spendMicroUsd).toMatch(/^\d+$/);
 
     const productId = await newProduct(`Lamba ${stamp}`);

@@ -18,4 +18,4 @@ export const CAPTURE_HOLD_SENTENCES_RELEASED = true;
  * not affected, which is then false). The gating itself (no AR of the raw
  * scan while it is refined, the longer wait) does not wait for this.
  */
-export const CAPTURE_REFINE_SENTENCES_RELEASED = false;
+export const CAPTURE_REFINE_SENTENCES_RELEASED = true;
