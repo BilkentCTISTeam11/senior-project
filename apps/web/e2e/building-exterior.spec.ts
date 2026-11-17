@@ -125,6 +125,38 @@ test.describe('building exterior (?exterior=1)', () => {
     await expect(page.getByTestId('building-exterior-card')).toHaveCount(0);
   });
 
+  /**
+   * P3-8e S6: the phone's building screen loads `/embed/building/:id` in a WebView; the same page is loaded here with what the app injects before any
+   * script runs (`ReactNativeWebView`, `__KEYIF_HOST__`). Flag on through `?exterior=1` (the phone does not pass it by default). Read-only: no card.
+   * WRITTEN, NOT RUN. Mobile project only.
+   */
+  test('phone embed: ?exterior=1 draws the skin read-only; without the flag it is today\'s embed', async ({ page, request }, testInfo) => {
+    test.skip(testInfo.project.name !== 'mobile', 'the phone embed case runs on the touch (mobile) project');
+    const customer = await premiumCustomer(request, 'e2e-building-exterior-embed');
+    const { buildingId } = await seedBuilding(request, customer);
+    const errors = collectErrors(page);
+    await page.addInitScript((accessToken) => {
+      window.ReactNativeWebView = { postMessage: () => {} };
+      window.__KEYIF_HOST__ = { accessToken, locale: 'tr' };
+    }, customer.accessToken);
+
+    await page.goto(`/embed/building/${buildingId}?exterior=1`);
+    const view = page.getByTestId('building-3d');
+    await expect(view.locator('canvas')).toBeVisible();
+    await expect(view).toHaveAttribute('data-exterior', 'on', { timeout: 20_000 });
+    await expect(view).toHaveAttribute('data-exterior-shown', '1');
+    expect(Number(await view.getAttribute('data-exterior-triangles'))).toBeGreaterThan(0);
+    await expect(view).toHaveAttribute('data-marking', '0');
+    await expect(page.getByTestId('building-exterior-card')).toHaveCount(0);
+    await shot(page, testInfo.project.name, '7-embed-skin');
+
+    await page.goto(`/embed/building/${buildingId}`);
+    const plain = page.getByTestId('building-3d');
+    await expect(plain.locator('canvas')).toBeVisible();
+    await expect(plain).not.toHaveAttribute('data-exterior', /.*/);
+    expect(errors, errors.join('\n')).toEqual([]);
+  });
+
   test('home page with ?exterior=1 still renders (evidence shot)', async ({ page, request }, testInfo) => {
     test.skip(process.env.SHOTS !== '1', 'evidence shot only');
     const customer = await premiumCustomer(request, 'e2e-home-exterior-shot');

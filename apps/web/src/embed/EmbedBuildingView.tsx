@@ -1,12 +1,14 @@
 import { lazy, Suspense, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Navigate, useBlocker, useParams } from 'react-router';
+import { Navigate, useBlocker, useLocation, useParams } from 'react-router';
 import { usePrincipal } from '../auth/auth.store';
 import { isApiError } from '../api/client';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
+import { BuildingExteriorHost } from '../buildings/BuildingExteriorHost';
 import { useBuilding } from '../buildings/buildings.api';
 import { DollhouseBoundary } from '../rooms/DollhouseBoundary';
+import { exteriorSkinWanted } from '../rooms/exteriorFlag';
 import { isEmbedded, onHostMessage, postToHost } from './host';
 
 // The same lazy chunk the building page loads, so three.js stays out of this route's entry chunk.
@@ -78,6 +80,7 @@ function EmbeddedBuilding({ id }: { id: string | undefined }) {
 function BuildingBody({ id, onUnauthorized }: { id: string | undefined; onUnauthorized: () => void }) {
   const { t } = useTranslation();
   const query = useBuilding(id);
+  const wantExterior = exteriorSkinWanted(useLocation().search); // P3-8e S6: `?exterior=1`, default off; off = no /health read, no facade request
   const unauthorized = isApiError(query.error) && query.error.statusCode === 401;
   useEffect(() => {
     if (unauthorized) onUnauthorized();
@@ -105,7 +108,14 @@ function BuildingBody({ id, onUnauthorized }: { id: string | undefined; onUnauth
     <main className="h-dvh overflow-y-auto bg-ink-50 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-[max(0.75rem,env(safe-area-inset-top))]" data-testid="embed-building">
       <DollhouseBoundary>
         <Suspense fallback={<p role="status" className="p-6 text-ink-500">{t('common.loading')}</p>}>
-          <BuildingView3D buildingId={detail.building.id} levels={detail.levels} northAngle={detail.building.northAngle} onUnauthorized={onUnauthorized} />
+          {wantExterior ? (
+            // Read-only exterior: the host gives the model, the card is left out (`card={false}`).
+            <BuildingExteriorHost id={detail.building.id} detail={detail} visible card={false}>
+              {(scene) => <BuildingView3D buildingId={detail.building.id} levels={detail.levels} northAngle={detail.building.northAngle} onUnauthorized={onUnauthorized} {...(scene ? { exterior: scene } : {})} />}
+            </BuildingExteriorHost>
+          ) : (
+            <BuildingView3D buildingId={detail.building.id} levels={detail.levels} northAngle={detail.building.northAngle} onUnauthorized={onUnauthorized} />
+          )}
         </Suspense>
       </DollhouseBoundary>
     </main>
