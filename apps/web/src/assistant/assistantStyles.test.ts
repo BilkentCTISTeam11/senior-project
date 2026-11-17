@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { aiPanelIconDisc } from './AiPanelHero';
-import { ctaPrimary, ctaSecondary } from './styles';
+import { ctaPrimary, ctaSecondary, ctaText } from './styles';
 
 const css = readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
 const compact = (value: string) => value.replace(/\s+/g, ' ').trim();
@@ -66,7 +66,7 @@ describe('assistant panel motion contract', () => {
 
 describe('assistant press feedback contract', () => {
   it.each([ctaPrimary, ctaSecondary])('keeps CTA sizing while adding 100ms scale feedback: %s', (classes) => {
-    expect(classes.split(' ')).toContain('h-10');
+    expect(classes.split(' ')).toContain('h-11');
     expect(classes).toContain('transition-[background-color,color,scale]');
     expect(classes).toContain('duration-100'); expect(classes).toContain('active:scale-[.97]');
     expect(classes).toContain('motion-reduce:active:scale-100'); expect(classes).not.toContain('transition-colors');
@@ -90,5 +90,18 @@ describe('assistant reduced-transparency contract', () => {
     expect(reduced).toContain('.ai-glass-disc { background-color: #fff; background-image: none; }');
     expect(aiPanelIconDisc.split(' ')).toContain('ai-glass-disc');
     expect(css.indexOf('@media (prefers-reduced-transparency: reduce)')).toBeGreaterThan(css.indexOf('.ai-send:disabled {'));
+  });
+});
+
+describe('assistant type tokens and card buttons', () => {
+  it('defines the chat, caption and label text tokens', () => {
+    const theme = block('@theme');
+    expect(theme).toContain('--text-chat: 1rem; --text-chat--line-height: 1.5;');
+    expect(theme).toContain('--text-caption: 0.8125rem; --text-caption--line-height: 1.35; --text-caption--letter-spacing: 0.01em;');
+    expect(theme).toContain('--text-label: 0.75rem; --text-label--line-height: 1rem; --text-label--letter-spacing: 0.04em;');
+  });
+  it('gives the text button a 44px target with no border, next to the filled primary', () => {
+    expect(ctaText.split(' ')).toEqual(expect.arrayContaining(['h-11', 'text-emerald-700', 'hover:bg-emerald-100']));
+    expect(ctaText).not.toContain('border');
   });
 });

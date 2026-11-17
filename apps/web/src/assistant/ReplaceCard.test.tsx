@@ -95,7 +95,8 @@ it('shows the result with an enabled Undo that undoes exactly that edit, then th
   expect(host.querySelector('[data-testid="replace-result"]')!.textContent).toContain('assistant.design.replaceDone');
   expect(text('replace-price')).toBeUndefined(); // diff rows are for the pending card
   const undo = host.querySelector<HTMLButtonElement>('[data-testid="replace-result"] button')!;
-  expect(undo.disabled).toBe(false); expect(text('replace-undo-reason')).toBeUndefined();
+  expect(undo.disabled).toBe(false);
+  expect(undo.className).toContain('text-emerald-700'); expect(undo.className).not.toContain('border'); expect(text('replace-undo-reason')).toBeUndefined();
   // an autosave keeps the same scene, so it must not take Undo away
   act(() => useEditorStore.getState().markSaved(2));
   expect(host.querySelector<HTMLButtonElement>('[data-testid="replace-result"] button')!.disabled).toBe(false);

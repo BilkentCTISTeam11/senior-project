@@ -40,7 +40,7 @@ import {
   type StoreMap,
 } from './chat.api';
 import { readChatEvents, type ChatEvent } from './sse';
-import { ctaPrimary, ctaSecondary, safeImage } from './styles';
+import { ctaPrimary, ctaSecondary, ctaText, safeImage } from './styles';
 import { DictationControl } from './DictationControl';
 import { useDictation } from './useDictation';
 
@@ -704,7 +704,7 @@ function AssistantSession({
       <HeaderElement role={panel ? 'toolbar' : undefined} aria-label={panel ? t('assistant.title') : undefined} className={`flex shrink-0 items-center gap-3 px-4 ${panel ? `ai-panel-toolbar h-16 ${panel.fullPage ? 'max-md:h-14 md:col-start-1 md:row-span-2 md:row-start-1 md:h-auto md:flex-col md:items-stretch md:gap-0 md:self-start md:px-8 md:pb-6 md:pt-12 lg:px-10' : ''}` : 'h-14 border-b border-ink-100'}`}>
         {panel?.fullPage && <>
           <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-ink-50 md:hidden"><Sparkles aria-hidden className="size-4" /></span>
-          <p aria-hidden className="text-[15px] font-semibold text-ink-950 md:hidden">{t('assistant.title')}</p>
+          <p aria-hidden className="text-base font-semibold text-ink-950 md:hidden">{t('assistant.title')}</p>
           {panel.aside && <div aria-hidden className="hidden md:block">{panel.aside}</div>}
         </>}
         {!panel && <>
@@ -712,7 +712,7 @@ function AssistantSession({
           <Sparkles aria-hidden className="size-4" />
         </span>
         <div className="flex min-w-0 flex-col">
-          <p className="text-[15px] font-semibold leading-tight text-ink-950">
+          <p className="text-base font-semibold leading-tight text-ink-950">
             {t('assistant.title')}
           </p>
           <p className="truncate text-xs text-ink-500 max-sm:hidden">{t('assistant.subtitle')}</p>
@@ -767,7 +767,7 @@ function AssistantSession({
                         </button>
                         <button
                           disabled={busy}
-                          className="flex size-10 shrink-0 items-center justify-center rounded-lg text-ink-500 hover:bg-danger-600/10 hover:text-danger-600 focus-visible:opacity-100 disabled:opacity-40 group-focus-within/item:opacity-100 group-hover/item:opacity-100 [@media(hover:hover)]:opacity-0"
+                          className="flex size-11 shrink-0 items-center justify-center rounded-lg text-ink-500 hover:bg-danger-600/10 hover:text-danger-600 focus-visible:opacity-100 disabled:opacity-40 group-focus-within/item:opacity-100 group-hover/item:opacity-100 [@media(hover:hover)]:opacity-0"
                           aria-label={t('assistant.deleteTitle', {
                             title: row.title || t('assistant.untitled'),
                           })}
@@ -789,7 +789,7 @@ function AssistantSession({
                 {hasMore && (
                   <button
                     disabled={busy || loading}
-                    className="mt-1 h-10 w-full rounded-lg text-sm font-medium text-emerald-600 hover:bg-emerald-100 disabled:opacity-50"
+                    className="mt-1 h-11 w-full rounded-lg text-sm font-medium text-emerald-600 hover:bg-emerald-100 disabled:opacity-50"
                     onClick={() => {
                       const run = start();
                       void list(run.signal, page + 1, true).catch(() => {
@@ -848,7 +848,7 @@ function AssistantSession({
                 <h2 className="ai-welcome-item max-w-[18ch] font-display text-[30px] font-semibold leading-[1.08] tracking-[-0.03em] text-ink-950 [font-optical-sizing:auto] [text-wrap:balance] sm:max-w-[22ch] sm:text-4xl">
                   {t('assistant.welcome')}
                 </h2>
-                <p className="ai-welcome-item mt-3 max-w-md text-[15px] leading-6 text-ink-700 [text-wrap:balance]">{t('assistant.intro')}</p>
+                <p className="ai-welcome-item mt-3 max-w-md text-chat text-ink-700 [text-wrap:balance]">{t('assistant.intro')}</p>
                 {allowed && (
                   <div className="mt-7 flex flex-wrap gap-2.5">
                     {(['chairs', 'compare', 'budget'] as const).map((key) => (
@@ -869,7 +869,7 @@ function AssistantSession({
               row.role === 'user' ? (
                 <article key={row.id} data-role="user" className={`flex justify-end ${row.fresh ? 'chat-send-in' : ''}`}>
                   <p className="sr-only">{t('assistant.you')}</p>
-                  <div className={`max-w-[85%] ${panel?.fullPage ? 'ai-haze-user' : ''} rounded-2xl rounded-br-md bg-emerald-600 px-4 py-2.5 text-[15px] leading-relaxed text-white shadow-sm`}>
+                  <div className={`max-w-[85%] ${panel?.fullPage ? 'ai-haze-user' : ''} rounded-2xl rounded-br-md bg-emerald-600 px-4 py-2.5 text-chat text-white shadow-sm`}>
                     <ChatText text={row.text} products={row.products} variant="user" />
                   </div>
                 </article>
@@ -887,7 +887,7 @@ function AssistantSession({
                     )}
                   </p>
                   {/* The copper bubble appears only once text exists; while waiting, only the "preparing an answer" row shimmers. */}
-                  {row.text.trim() !== '' && <div data-testid="assistant-text-bubble" className={`max-w-[90%] ${panel?.fullPage ? 'ai-haze-ai' : ''} rounded-2xl rounded-bl-md bg-ai-bubble px-4 py-3 text-[15.5px] font-medium leading-relaxed text-ai-bubble-ink shadow-sm`}>
+                  {row.text.trim() !== '' && <div data-testid="assistant-text-bubble" className={`max-w-[90%] ${panel?.fullPage ? 'ai-haze-ai' : ''} rounded-2xl rounded-bl-md bg-ai-bubble px-4 py-3 font-medium text-ai-bubble-ink shadow-sm`}>
                     <ChatText text={row.text} products={row.products} variant="assistant" />
                   </div>}
                   {row.truncated && !(stopped && row.id === stoppedMessageId) && (
@@ -923,7 +923,7 @@ function AssistantSession({
                           )}
                           <div className="flex flex-1 flex-col p-3">
                             <Link
-                              className="line-clamp-2 min-h-[2.6rem] text-[15px] font-semibold leading-snug text-ink-950 after:absolute after:inset-0 hover:text-emerald-600"
+                              className="line-clamp-2 min-h-[2.6rem] text-base font-semibold leading-snug text-ink-950 after:absolute after:inset-0 hover:text-emerald-600"
                               to={`/p/${encodeURIComponent(product.slug)}`}
                             >
                               {product.name}
@@ -1060,7 +1060,7 @@ function AssistantSession({
                   </Link>
                   {canContinueFast && (
                     <button
-                      className={ctaSecondary}
+                      className={ctaText}
                       onClick={() => {
                         setMode('fast');
                         setError(null);
@@ -1096,7 +1096,7 @@ function AssistantSession({
         {showJump && panel?.view !== 'home' && (
           <button
             type="button"
-            className={`absolute bottom-3 left-1/2 z-[2] inline-flex h-9 -translate-x-1/2 items-center gap-1.5 rounded-full border border-ink-200 bg-white px-3 text-xs font-medium text-ink-900 shadow-sm hover:bg-ink-50 ${focusRing}`}
+            className={`absolute bottom-3 left-1/2 z-[2] inline-flex h-9 -translate-x-1/2 before:absolute before:-inset-y-1 before:inset-x-0 before:content-[''] items-center gap-1.5 rounded-full border border-ink-200 bg-white px-3 text-xs font-medium text-ink-900 shadow-sm hover:bg-ink-50 ${focusRing}`}
             onClick={() => {
               const box = log.current;
               if (box) box.scrollTop = box.scrollHeight;
@@ -1134,7 +1134,7 @@ function AssistantSession({
                   {imageConsent && (
                     <div className="mt-3 flex flex-wrap items-center gap-3">
                       <label
-                        className={`ai-chip inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full px-3 text-xs font-medium text-ink-900 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-emerald-600 ${busy || loading ? 'pointer-events-none opacity-50' : ''}`}
+                        className={`ai-chip inline-flex h-9 max-sm:h-11 cursor-pointer items-center gap-1.5 rounded-full px-3 text-xs font-medium text-ink-900 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-emerald-600 ${busy || loading ? 'pointer-events-none opacity-50' : ''}`}
                       >
                         <ImagePlus aria-hidden className="size-4" />
                         {t('assistant.photo.attach')}
@@ -1185,7 +1185,7 @@ function AssistantSession({
                 maxLength={4000}
                 rows={1}
                 placeholder={t('assistant.input')}
-                className="block max-h-40 min-h-11 w-full resize-none bg-transparent px-3 py-2.5 text-[15px] leading-relaxed text-ink-950 [field-sizing:content] placeholder:text-ink-500 focus:outline-none max-sm:text-base"
+                className="block max-h-40 min-h-11 w-full resize-none bg-transparent px-3 py-2.5 text-chat text-ink-950 [field-sizing:content] placeholder:text-ink-500 focus:outline-none"
                 disabled={loading}
                 onKeyDown={(event) => {
                   if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
@@ -1331,7 +1331,7 @@ function AssistantSession({
                 )}
               </div>
             </div>
-            <p className={`mt-2.5 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11px] ${panel ? 'text-ink-700' : 'text-ink-500'}`}>
+            <p className={`mt-2.5 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-caption ${panel ? 'text-ink-700' : 'text-ink-500'}`}>
               {status && (
                 <span className={status.dailyLeft <= 3 ? 'font-medium text-warning-800' : undefined}>
                   {t('assistant.credits', {

@@ -606,6 +606,8 @@ describe('Assistant', () => {
     await mount();
     await click('Chairs');
     expect(document.body.textContent).toContain('Previous answer');
+    expect(buttons('Delete')[0]!.className).toContain('size-11');
+    expect(container.querySelector('[data-testid="assistant-text-bubble"]')?.className).toContain('font-medium');
     await click('Delete');
     expect(readChatResume('u1').conversationId).toBeNull();
     expect(fetcher.mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(true);
@@ -1017,6 +1019,7 @@ describe('design tools UI', () => {
     await emit('done', { messageId: 'a1' }, true);
     expect(document.body.textContent).toContain('Walkways may be tight');
     expect(container.querySelector('table')?.textContent).toContain('kanepe');
+    expect(container.innerHTML).not.toMatch(/text-\[(11|15|15\.5)px\]/);
     expect(fetcher.mock.calls.some(([url]) => String(url).includes('/propose'))).toBe(false);
     expect(confirmed).not.toHaveBeenCalled();
     await click('Place in design');
