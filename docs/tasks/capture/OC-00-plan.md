@@ -218,6 +218,13 @@ product's door frames, routed band, grips and real handles "much better". From t
     chair). The owner chose to redesign the fit on points that are really visible in the photos (each leg's floor
     contact, joints, the hoop's lowest and highest points) rather than stop; a new paid trial of 2 to 3 USD is
     approved for it. The flag stays off until a trial applies a frame that passes the checks.
+37. **Refinement loop on the test stack, 2026-11-17**: after the independent review's fixes (bd79d75a), the owner
+    asked for the loop to be switched on in the local test stack with a new phone build, and read and approved the
+    seven vendor sentences of slice 2b (refining, done, nothing to fix, could not be corrected, the web label "Ham
+    tarama", the stop-checking sentence, the frames-not-sent sentence); they are released (98794d94). A test-stack
+    run costs 0.25 to 0.75 USD per scan from the 10 USD of rule 33(d). The photo-route frame layer (rule 36) is paused
+    after a third trial (0.609 USD): the model confuses left and right points between photos; the owner was told it
+    does not concern object capture.
 16. **The flow:** add the product, take or upload its photos, the system sorts them and names what is missing, enter
     the measured size, then the model: scan with the phone (matte, organic products) or build from the photos (boxy,
     glossy, mirrored products), with the pre-check proposing which; the model goes to review.
