@@ -120,7 +120,9 @@ export function AssistantDialog({ onClose, designId, origin }: { onClose: () => 
       const box = target.getBoundingClientRect();
       target.style.setProperty('--ai-origin', `${origin.x - box.left}px ${origin.y - box.top}px`);
     }
-    target?.querySelector<HTMLButtonElement>(`button[aria-label="${closeLabel}"]`)?.focus();
+    // Focus the panel itself, not a control: a focused close button draws a focus ring on every open (even a mouse
+    // open). Screen readers still announce the dialog by its label, and the first Tab lands on the first control.
+    target?.focus({ preventScroll: true });
     return () => {
       finished.current = true;
       if (closeTimer.current !== null) clearTimeout(closeTimer.current);
@@ -137,6 +139,7 @@ export function AssistantDialog({ onClose, designId, origin }: { onClose: () => 
       ref={dialog}
       aria-labelledby="assistant-heading"
       aria-modal="true"
+      tabIndex={-1}
       onCancel={(event) => {
         event.preventDefault();
         requestClose();
@@ -161,7 +164,10 @@ export function AssistantDialog({ onClose, designId, origin }: { onClose: () => 
           ];
           const first = elements[0];
           const last = elements.at(-1);
-          if (event.shiftKey && document.activeElement === first) {
+          if (document.activeElement === dialog.current) {
+            event.preventDefault();
+            (event.shiftKey ? last : first)?.focus();
+          } else if (event.shiftKey && document.activeElement === first) {
             event.preventDefault();
             last?.focus();
           } else if (!event.shiftKey && document.activeElement === last) {
@@ -170,7 +176,7 @@ export function AssistantDialog({ onClose, designId, origin }: { onClose: () => 
           }
         }
       }}
-      className="fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none overflow-hidden border-0 bg-ink-50 p-0 text-ink-950 backdrop:bg-ink-950/30 ai-dialog md:inset-y-3 md:left-auto md:right-3 md:h-[calc(100dvh-1.5rem)] md:w-[440px] md:rounded-2xl md:border md:border-ink-200 md:shadow-lg"
+      className="fixed inset-0 m-0 h-dvh outline-none max-h-none w-full max-w-none overflow-hidden border-0 bg-ink-50 p-0 text-ink-950 backdrop:bg-ink-950/30 ai-dialog md:inset-y-3 md:left-auto md:right-3 md:h-[calc(100dvh-1.5rem)] md:w-[440px] md:rounded-2xl md:border md:border-ink-200 md:shadow-lg"
     >
       {/* Same copper -> sage surface and hero as the editor's Renoda AI panel; the hero renders before the lazy chat loads. */}
       <div className="ai-panel-shell flex h-full min-h-0 flex-col overflow-hidden font-sans text-ink-950">

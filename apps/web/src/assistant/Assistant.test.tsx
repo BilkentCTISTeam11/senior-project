@@ -689,8 +689,10 @@ describe('Assistant', () => {
     const onClose = vi.fn();
     await mount(<AssistantDialog onClose={onClose} />);
     const dialog = document.querySelector('dialog')!;
-    // The close button takes initial focus; the hero's full-page link is the first control in DOM order.
-    expect(document.activeElement?.getAttribute('aria-label')).toBe('Close Renoda AI');
+    // The panel itself takes initial focus (no focus ring on a control); Tab from it reaches the first control.
+    expect(document.activeElement).toBe(dialog);
+    await act(async () => dialog.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true })));
+    expect(document.activeElement).toBe(dialog.querySelector('a[href="/assistant"]'));
     expect(dialog.querySelectorAll('header')).toHaveLength(1);
     expect(dialog.querySelector('h1#assistant-heading')?.textContent).toBe('Renoda AI');
     expect(dialog.querySelector('.ai-panel-shell')).not.toBeNull();
