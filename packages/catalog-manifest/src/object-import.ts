@@ -26,6 +26,7 @@ import {
 } from './cv216-overlays';
 // CV2-24 4j: the role / leaf tables of the importer's static gate are the pinned + CV2-16 + CV2-22 + CV2-24 merge (a `carsaf` record needs the CV2-24 row).
 import { mergedCanonicalLeaves, mergedRoles } from './cv224-overlays';
+import { DRAPE_FAIL_CLOSED_LEAVES, drapeRuleViolations } from './drape-rules';
 import { assetFactsViolations, boundsSize, DEFAULT_LIMITS, dimsMatch, type Limits } from './gate';
 import { sha256, stableJson } from './identity';
 import { hasBrandToken } from './names';
@@ -1078,13 +1079,15 @@ export function objectRecordViolations(
 /**
  * CV2-24 4c §5a.1: the verify rules of a draped record (none for a record without `drape` or `fold`, so the c1 and rec reports are unchanged):
  *  - `drape_invalid`: against the MEASURED primary bounds the model is consistent (`2 * side < width`, `foot < depth`, `down < height`);
+ *  - CV2-24 4j, a record of a drape leaf (`yorgan-nevresim`, `carsaf`, `yatak-ortusu`) only: `drape_unknown_version`, `drape_no_leaf_rule` and `drape_rule_<width|depth|side|foot|down|height_above_rest>`
+ *    from the rules table of its `drape_version` (`drape-rules.ts`, mirror of `drape-v1.json` `rules`);
  *  - `fold_missing`: the fold was not measured; `fold_primary_mismatch` / `fold_mobile_mismatch`: bytes, sha, triangles or bounds differ from the record;
  *    `fold_mobile_derivation_mismatch`: the folded mobile is not the one derived from the folded primary now;
  *  - `fold_bounds`: each folded side is in (0, 2.5] m; `fold_triangles`: more than 6 000 triangles;
  *  - the gate's asset facts of the folded pair, each code prefixed `fold_` (origin, PBR, bytes, ...; the same origin rule as the primary).
  */
 export function objectDrapeViolations(
-  record: Pick<ObjectRecord, 'drape' | 'fold'>,
+  record: Pick<ObjectRecord, 'drape' | 'fold'> & Partial<Pick<ObjectRecord, 'categorySlug'>>,
   measured: Pick<ObjectMeasured, 'primary' | 'fold'>,
   originRule: OriginRule | null,
   limits: Limits = DEFAULT_LIMITS,
@@ -1097,6 +1100,11 @@ export function objectDrapeViolations(
   if (drape) {
     const [w, h, d] = [0, 1, 2].map((i) => measured.primary.bounds.max[i]! - measured.primary.bounds.min[i]!) as [number, number, number];
     if (!(2 * drape.side < w) || !(drape.foot < d) || !(drape.down < h)) fail('drape_invalid');
+    // CV2-24 4j (spec 4.2b.7, F1): a record of a drape leaf must pass the row of its `drape_version` against the measured bounds. Fails closed: an unknown version (3 included) is
+    // `drape_unknown_version`, a drape leaf without a row (the bedspread until step 4m) `drape_no_leaf_rule`, a failed consistency rule `drape_rule_<reason>`.
+    if (record.categorySlug !== undefined && DRAPE_FAIL_CLOSED_LEAVES.has(record.categorySlug))
+      for (const reason of drapeRuleViolations(record.categorySlug, drape, { width: w, depth: d, height: h }))
+        fail(reason === 'unknown_version' || reason === 'no_leaf_rule' ? `drape_${reason}` : `drape_rule_${reason}`);
   }
   if (!fold) return codes;
   const m = measured.fold;
