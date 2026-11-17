@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 const REPO = join(__dirname, '../../../..');
 describe.each(['.env.example', 'infra/.env.production.example'])('%s', (file) => {
   const text = readFileSync(join(REPO, file), 'utf8');
-  it.each(['DESIGN_ZONES_ENABLED', 'DESIGN_WALLS_ENABLED', 'DESIGN_OPENINGS_ENABLED'])('%s is present and false', (flag) => {
+  it.each(['DESIGN_ZONES_ENABLED', 'DESIGN_WALLS_ENABLED', 'DESIGN_OPENINGS_ENABLED', 'DESIGN_WALL_OPENINGS_ENABLED'])('%s is present and false', (flag) => {
     const line = text.split('\n').find((l) => l.startsWith(`${flag}=`));
     expect(line).toBe(`${flag}=false`);
   });
