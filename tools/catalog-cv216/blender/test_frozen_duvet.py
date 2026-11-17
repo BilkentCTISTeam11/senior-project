@@ -409,8 +409,10 @@ class GatesTest(unittest.TestCase):
 
 
 class ArrangementTest(unittest.TestCase):
-    """Spec 4.2b.8 (without the fitted sheet, which arrives in step 4i): on every B1 bed the frozen duvet at its engine spot, the pillows at their head-zone spot and the
-    throw (lifted by the duvet's height above its rest plane) are pairwise disjoint as 3D boxes (touching allowed). The sheet's 7 mm skin is exempt and not generated yet."""
+    """Spec 4.2b.8 / architect F18 (step 4j, now with the fitted sheet): on every B1 bed the frozen duvet at its engine spot, the fitted sheet (layer 0, no lift), the pillows at
+    their head-zone spot and the throw (lifted by the duvet's height above its rest plane) are pairwise disjoint as 3D boxes (touching allowed). The sheet's 7 mm skin above the
+    mattress top is exempt: the duvet and the pillows rest on it (4.2b.4 layering), so against them the sheet box is taken up to the seat plane and the skin overlap is asserted
+    to be exactly its 7 mm."""
 
     EPS = 1e-9
 
@@ -425,6 +427,7 @@ class ArrangementTest(unittest.TestCase):
         throws = [a for a in p["assets"] if a["leaf"] == "battaniye" and a["colourway"] == "orgu-krem"]
         self.assertEqual(len(pillows), 2)
         self.assertEqual(len(throws), 2)
+        sheet_inputs = gen.read_sheet_inputs(str(PARAMS), str(HERE / "params-24i.json"))
         min_gap = 1e9
         for ba in bed_params["assets"]:
             bed = gen.bed_box(bed_params, ba["style"], ba["size"])
@@ -432,6 +435,12 @@ class ArrangementTest(unittest.TestCase):
             fd = gen.frozen_duvet(p, duvet(member), bed_params, None, None, ins["sizes"])
             fp = fd["fp"]
             seat = bed["seat"]
+            info = gen.sheet_model(sheet_inputs, bed_params, member)["info"]
+            sz = (-info["outer"]["w"] / 2, info["outer"]["w"] / 2)
+            sz_z = (bed["zmax"] - info["outer"]["l"], bed["zmax"])  # layer 0, foot 0: the engine z-centre zmax - supportL / 2 with support = outer
+            sheet_full = (sz, (seat - info["down"], seat - info["down"] + info["outer"]["h"]), sz_z)
+            sheet_box = (sz, (seat - info["down"], seat), sz_z)  # the 7 mm skin above the seat plane is exempt
+            self.assertAlmostEqual(sheet_full[1][1] - sheet_box[1][1], 0.007, places=6)
             cz = bed["zmax"] - (fp["support"]["l"] - fp["drape"]["foot"]) / 2.0  # the engine's z-centre (spec 4.2b.4)
             lift = fp["h"] - fp["drape"]["down"]  # height of the duvet above its rest plane
             duv = ((-fp["w"] / 2, fp["w"] / 2), (seat - fp["drape"]["down"], seat - fp["drape"]["down"] + fp["h"]), (cz - fp["l"] / 2, cz + fp["l"] / 2))
@@ -443,10 +452,16 @@ class ArrangementTest(unittest.TestCase):
                 for ta in throws:
                     tf = gen.footprint(p, ta)
                     tl = gen.placement(bed, "throw", tf)
-                    boxes = [("duvet", duv), (pa["assetId"], pillow_box), (ta["assetId"], (tl["x"], (seat + lift, seat + lift + tf["h"]), tl["z"]))]
+                    throw_box = (tl["x"], (seat + lift, seat + lift + tf["h"]), tl["z"])
+                    boxes = [("duvet", duv), (pa["assetId"], pillow_box), (ta["assetId"], throw_box)]
+                    # the sheet against the duvet's SUPPORT slab (rest plane to top: the skirt hangs outside the sheet and is gated against it by the mesh tests), the pillow and the throw
+                    duvet_top = ((-fp["support"]["w"] / 2, fp["support"]["w"] / 2), (seat, seat + lift), (bed["zmax"] - fp["support"]["l"], bed["zmax"]))
+                    for nb, bb in (("duvet-support", duvet_top), (pa["assetId"], pillow_box), (ta["assetId"], throw_box)):
+                        self.assertFalse(self.overlap(sheet_box, bb), (ba["assetId"], "sheet", nb, sheet_box, bb))
                     for i, (na, ba_) in enumerate(boxes):
                         for nb, bb in boxes[i + 1:]:
                             self.assertFalse(self.overlap(ba_, bb), (ba["assetId"], na, nb, ba_, bb))
+        # the sheet's skin is the only thing the full sheet box shares with the duvet and the pillows (never deeper than 7 mm) and it never reaches the throw (lifted by 0.13)
         # the duvet's head rim stays clear of the pillow zone (head-zone offset 0.10 + pillow depth 0.50 = 0.60 vs the duvet's 0.55 after z0 = zmin + 0.06): a few mm
         self.assertGreater(min_gap, 0.005)
 
@@ -553,16 +568,33 @@ class GenerationTest(unittest.TestCase):
             self.assertIn("cannot use the frozen duvet mesh", res.stdout + res.stderr)
             self.assertEqual(os.listdir(out), [])  # nothing written, no .tmp directory left
 
-    def test_without_the_flag_the_legacy_pinned_duvet_is_unchanged(self):
+    def gen_cmd(self, tmp, *extra):
+        return [BLENDER, "-b", "--factory-startup", "-P", str(HERE / "gen_bedding.py"), "--", "--params", str(PARAMS), "--out", tmp, "--allow-other-blender", "--no-render",
+                "--only", self.IDS[0], *extra]
+
+    def test_the_frozen_duvet_is_the_default_without_any_flag(self):
+        """Step 4j: no flag = the frozen mesh; the receipt's drape is the committed drape-v1.json entry (version 4)."""
         with tempfile.TemporaryDirectory() as tmp:
-            cmd = [BLENDER, "-b", "--factory-startup", "-P", str(HERE / "gen_bedding.py"), "--", "--params", str(PARAMS), "--out", tmp, "--allow-other-blender", "--no-render",
-                   "--only", self.IDS[0]]
-            res = subprocess.run(cmd, capture_output=True, text=True, env=dict(os.environ, PYTHONHASHSEED="0"))
+            res = subprocess.run(self.gen_cmd(tmp), capture_output=True, text=True, env=dict(os.environ, PYTHONHASHSEED="0"))
+            self.assertEqual(res.returncode, 0, res.stdout[-1500:] + res.stderr[-1500:])
+            rec = json.loads(Path(tmp, self.IDS[0], "receipt.json").read_text("utf-8"))
+        want = json.loads((HERE / "drape-v1.json").read_text("utf-8"))["assets"][self.IDS[0]]
+        self.assertEqual(rec["geometry"], "frozen-cloth-v1")
+        self.assertEqual(rec["drapeVersion"], 4)
+        self.assertEqual((rec["drape"], rec["support"]), (want["drape"], want["support"]))
+        self.assertEqual(rec["clothMeshSha256"], json.loads((FROZEN / "manifest.json").read_text("utf-8"))["files"]["yorgan-nevresim-100"]["sha256"])
+
+    def test_the_legacy_flag_keeps_the_pinned_skirt_duvet_unchanged(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            res = subprocess.run(self.gen_cmd(tmp, "--legacy-skirt-duvet"), capture_output=True, text=True, env=dict(os.environ, PYTHONHASHSEED="0"))
             self.assertEqual(res.returncode, 0, res.stdout[-1500:] + res.stderr[-1500:])
             rec = json.loads(Path(tmp, self.IDS[0], "receipt.json").read_text("utf-8"))
             self.assertNotIn("geometry", rec)
             self.assertNotIn("clothMeshSha256", rec)
             self.assertEqual(rec["drape"], {"side": 0.075, "foot": 0.075, "down": 0.30})  # the old pinned numbers
+            self.assertEqual(rec["drapeVersion"], 3)  # the retired version: never in drape-v1.json, refused for new imports
+            res = subprocess.run(self.gen_cmd(tmp + "-x", "--legacy-skirt-duvet", "--frozen-duvet"), capture_output=True, text=True, env=dict(os.environ, PYTHONHASHSEED="0"))
+            self.assertNotEqual(res.returncode, 0)  # the two flags exclude each other
 
 
 if __name__ == "__main__":

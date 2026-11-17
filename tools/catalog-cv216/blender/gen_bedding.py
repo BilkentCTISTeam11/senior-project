@@ -19,9 +19,10 @@ models come with the duvet and the bedspread):
         --only yorgan-nevresim-ranforce-gri-160,yatak-ortusu-pike-beyaz-160,yastik-ranforce-gri-2li,battaniye-orgu-krem-buyuk \\
         --image-digest "$(docker image inspect -f '{{.Id}}' renoda/blender:4.2.3)"
 
-The work directory needs gen_bedding.py, gen_common.py, gen_textile.py (helpers), gen_bed.py, params-24b1.json (room render bed), bedding-sizes-v1.json and
-drape-v1.json next to each other. `--check-params` validates the params, the size table and drape-v1.json (drift check) without `bpy`; `--write-drape PATH`
-(pure, no `bpy`) regenerates drape-v1.json from the size table. CLI, receipt, atomic `.tmp-<id>` directories, the strict pinned-Blender guard and
+The work directory needs gen_bedding.py, gen_common.py, gen_textile.py (helpers), gen_bed.py, frozen_duvet.py, fitted_sheet.py, drape_rules.py, params-24b1.json (room render bed),
+bedding-sizes-v1.json and drape-v1.json next to each other, and since step 4j always `cloth_drape/freeze.py` + `cloth_drape/frozen/cloth-drape-v1/` (every run validates the drape rules
+against the frozen manifest). `--check-params` validates the params, the size table and drape-v1.json (structure, rules table, and the value drift against the frozen duvet meshes
+and the fitted sheets) without `bpy`; `--write-drape PATH` (pure, no `bpy`) regenerates drape-v1.json (version 4, step 4j). CLI, receipt, atomic `.tmp-<id>` directories, the strict pinned-Blender guard and
 `--allow-other-blender` (dry run: receipt `"dryRun": true`, `imageDigest` `local-dry-run`, the importer's `freeze` refuses it) are the same as `gen_bed.py`.
 
 Step 4h (spec CV2-24 rev 15 4.2b): `--frozen-duvet` builds the duvet (`yorgan-nevresim`) from the byte-canonical meshes in `cloth_drape/frozen/cloth-drape-v1/` (no
@@ -29,7 +30,13 @@ solver): `frozen_duvet.py` verifies the pinned manifest hash and every frozen fi
 spec 4.2b.1 gates are recomputed on it, and the receipt records the frozen mesh / manifest / bake image hashes (`clothMeshSha256`, `clothManifestSha256`,
 `clothImageDigest`, `envelopeSha256`, ...). Any sha mismatch, missing file, unknown width or tampered manifest stops generation before anything is written. The
 work directory then also needs `frozen_duvet.py` and `cloth_drape/freeze.py` + `cloth_drape/frozen/cloth-drape-v1/`. `--check-frozen` runs the same verification and
-gates without `bpy`. Without the flag the legacy pinned skirt duvet below is generated exactly as before.
+gates without `bpy`.
+
+Step 4j (spec CV2-24 rev 15 4.2b.7): the frozen duvet is now the DEFAULT (`--frozen-duvet` stays as a no-op); the pinned skirt duvet of rev 13 is only generated with the explicit
+`--legacy-skirt-duvet` (the bedspread keeps the skirt model until its slab rebuild, step 4m). `drape-v1.json` is version 4: a top-level `rules` table keyed by `drape_version`
+(head offset 0.55 for the duvet and 0 for the sheet, support margins, consistency ranges; numbers taken from the frozen manifest and `fitted_sheet.py`, see `rules_v4`) and, per asset id,
+the MEASURED `drape`, `support`, `outer`, `ref` (and `fold` / `realSize` for the duvet) of the 48 frozen duvets and the 48 fitted sheets. The consistency guard is `drape_rules.py`.
+`--write-fixtures DIR` writes the three fixtures (fit matrix, explicit sizes, guard rows). Receipts carry `drapeVersion` (4, or 3 for the legacy skirt).
 
 Step 4i (spec CV2-24 rev 15 4.2b.5): `--fitted-sheet` generates the 48 fitted sheets (`carsaf`, 8 duvet colourways x 6 widths) from `params-24i.json` (`--sheet-params`;
 its colourways, looks, bake and render come from `params-24b2.json`): `fitted_sheet.py` builds ONE procedural model per (width, colourway) for the tallest B1 mattress (0.235),
@@ -86,6 +93,7 @@ import gen_bed as G  # noqa: E402  (pure part: bed dimensions; its builder is us
 import gen_textile as T  # noqa: E402  (numpy helpers vnoise / fbm / qramp, holder_mat, render_twin)
 import frozen_duvet as FD  # noqa: E402  (step 4h: the frozen slab duvet meshes, pure)
 import fitted_sheet as FS  # noqa: E402  (step 4i: the fitted sheet, pure)
+import drape_rules as DR  # noqa: E402  (step 4j: the drape_version rules table and its evaluator, pure)
 
 SET_ID = "cv224-b2"
 BLENDER_VERSION = "4.2.3"
@@ -443,15 +451,17 @@ def read_params(path):
     return raw, params
 
 
-def read_inputs(params_path):
-    """Params + the frozen size table + drape-v1.json next to them, all validated, with the drift check between table and drape file (spec 4.2a.8).
+def read_inputs(params_path, check_drape=True):
+    """Params + the frozen size table + drape-v1.json (version 4, spec 4.2b.7) next to them, all validated: the drape file's structure, its rules table (equal to the generated one) and
+    every entry against its own leaf rule. The value drift against the frozen meshes and the fitted sheets is `check_drape_file` (`--check-params`, the drift tests).
     Returns {raw, params, sizes, sizesRaw, drape, drapeRaw}; raises ParamsError / SizesError / ContractError."""
     raw, params = read_params(params_path)
     base = os.path.dirname(os.path.abspath(params_path))
     sizes_raw, sizes = read_json_bytes(os.path.join(base, params["drape"]["sizesFile"]))
     validate_sizes(sizes)
     drape_raw, drape = read_json_bytes(os.path.join(base, params["drape"]["drapeFile"]))
-    check_drape_file(params, drape, sizes)
+    if check_drape:  # `--write-drape` regenerates a stale or missing file, so it reads without the check
+        validate_drape_v4_shape(drape)
     return {"raw": raw, "params": params, "sizes": sizes, "sizesRaw": sizes_raw, "drape": drape, "drapeRaw": drape_raw}
 
 
@@ -575,8 +585,9 @@ def drape_numbers(p, a, sizes=None):
     }
 
 
-def build_drape_file(p, sizes=None):
-    """The frozen drape-v1.json content (spec 4.2a.8): per asset id {ref, realSize, drape, fold}, plus the version. Generated, never edited by hand."""
+def build_legacy_drape_file(p, sizes=None):
+    """LEGACY (drape version 3, the pinned skirt model): {ref, realSize, drape, fold} per duvet / bedspread asset id derived from the size table and the leaf's pinned drop.
+    In memory only since step 4j (the committed drape-v1.json is version 4): the bedspread and `--legacy-skirt-duvet` still use these numbers, and the legacy tests read them here."""
     out = {}
     for a in p["assets"]:
         if a["leaf"] in DRAPE_LEAVES:
@@ -585,13 +596,9 @@ def build_drape_file(p, sizes=None):
     return {"version": p["drape"]["version"], "generatedFrom": p["drape"]["sizesFile"], "dropModel": "uniform", "assets": out}
 
 
-def drape_file_bytes(p, sizes=None):
-    return (json.dumps(build_drape_file(p, sizes), sort_keys=True, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
-
-
-def check_drape_file(p, drape, sizes=None):
-    """Drift check: the committed drape-v1.json must equal what the size table and the params derive. Raises ContractError listing the differences."""
-    want = build_drape_file(p, sizes)
+def check_legacy_drape_file(p, drape, sizes=None):
+    """Drift check of a version-3 drape document against the size table (legacy). Raises ContractError listing the differences."""
+    want = build_legacy_drape_file(p, sizes)
     bad = []
     if drape.get("version") != want["version"]:
         bad.append(f"version {drape.get('version')} != {want['version']}")
@@ -601,7 +608,105 @@ def check_drape_file(p, drape, sizes=None):
         if drape.get("assets", {}).get(aid) != w:
             bad.append(f"{aid} differs")
     if bad:
-        raise ContractError("drape-v1.json drifted from bedding-sizes-v1.json: " + "; ".join(bad[:8]))
+        raise ContractError("legacy drape document drifted from bedding-sizes-v1.json: " + "; ".join(bad[:8]))
+
+
+# ------------------------------------------------------------------------------------ drape-v1.json version 4 (step 4j, spec 4.2b.7)
+
+DRAPE_FILE_VERSION = 4
+LEGACY_DRAPE_VERSION = 3  # the pinned skirt model (bedspread, `--legacy-skirt-duvet`): no longer accepted for new imports (spec 4.2b.7), not in drape-v1.json
+V4_LEAVES = (FD.LEAF, FS.LEAF)  # the leaves with a rules row in version 4 (the bedspread gets its row with the slab rebuild, step 4m)
+ASSET_KEYS = ("colourway", "drape", "fold", "leaf", "member", "outer", "realSize", "ref", "support")
+
+
+def rules_v4(head_offset):
+    """The version-4 rules table (`rules["4"]`), every number taken from the module that owns it, none typed here: the head offset from the frozen manifest's tune (`head_offset`),
+    the duvet's support margin from the generator's own constants (SUPPORT_OVERHANG, FOOT_GAP), its height band from the frozen gates, the sheet's margin / skin / tolerance from
+    `fitted_sheet.py`, the side / foot ceiling from the DB CHECK (`DR.SIDE_FOOT_MAX_M`)."""
+    skin, skin_tol = FS.SKIN_M, FS.GATES["downTol"]
+    return {"4": {
+        "toleranceM": DR.CONSISTENCY_TOL_M,
+        "headOffsetM": {FD.LEAF: head_offset, FS.LEAF: 0.0},
+        "leaves": {
+            FD.LEAF: {"supportMarginM": {"w": round(2 * SUPPORT_OVERHANG, 6), "l": FOOT_GAP}, "sideM": {"min": 0.0, "max": DR.SIDE_FOOT_MAX_M},
+                      "footM": {"min": 0.0, "max": DR.SIDE_FOOT_MAX_M}, "heightAboveRestM": {"min": FD.GATES["heightAboveRestM"][0], "max": FD.GATES["heightAboveRestM"][1]}},
+            FS.LEAF: {"supportMarginM": {"w": FS.SUPPORT_MARGIN, "l": FS.SUPPORT_MARGIN}, "sideM": {"min": 0.0, "max": 0.0}, "footM": {"min": 0.0, "max": 0.0},
+                      "heightAboveRestM": {"min": round(skin - skin_tol, 6), "max": round(skin + skin_tol, 6)}},
+        },
+    }}
+
+
+FROZEN_MEMBERS = ("90", "100", "120", "140", "160", "180")  # the six duvet widths of the frozen set
+
+
+def frozen_head_offset(directory=None, pinned=None):
+    """The one head offset of the frozen duvet set: every width's manifest tune must agree (raises ContractError otherwise); the set is verified by `load_frozen`."""
+    offsets = {FD.load_frozen(member, directory, pinned)["tune"]["headOffsetM"] for member in FROZEN_MEMBERS}
+    if len(offsets) != 1:
+        raise ContractError(f"the frozen duvet widths disagree on the head offset: {sorted(offsets)}")
+    return offsets.pop()
+
+
+def build_drape_file_v4(inputs, bed_params, sheet_inputs, directory=None, pinned=None):
+    """The committed `drape-v1.json` (version 4): `rules` plus, per asset id, the MEASURED numbers of the 48 frozen duvets (`frozen_duvet`: drape, support, outer from the frozen mesh) and
+    of the 48 fitted sheets (`sheet_model`). Generated, never edited by hand; the bedspread has no entry until its slab rebuild (4m). Pure and deterministic."""
+    p, sizes = inputs["params"], inputs["sizes"]
+    assets, cache = {}, {}
+    for a in p["assets"]:
+        if a["leaf"] != FD.LEAF:
+            continue
+        if a["member"] not in cache:
+            fd = frozen_duvet(p, a, bed_params, directory, pinned, sizes)
+            fp = fd["fp"]
+            cache[a["member"]] = {"ref": fp["refMattress"], "realSize": fp["realSize"], "outer": {"w": fp["w"], "l": fp["l"], "h": fp["h"]}, "drape": fp["drape"],
+                                  "support": fp["support"], "fold": fp["fold"]}
+        assets[a["assetId"]] = dict(cache[a["member"]], leaf=a["leaf"], colourway=a["colourway"], member=a["member"])
+    sp, sheet_cache = sheet_inputs["sheet"], {}
+    for a in sp["assets"]:
+        if a["member"] not in sheet_cache:
+            model = sheet_model(sheet_inputs, bed_params, a["member"])
+            info, d0 = model["info"], model["styleInputs"][0]["derive"]
+            sheet_cache[a["member"]] = {"ref": {"w": d0["w"], "l": d0["l"]}, "outer": dict(info["outer"]), "drape": info["drape"], "support": info["support"]}
+        assets[a["assetId"]] = dict(sheet_cache[a["member"]], leaf=a["leaf"], colourway=a["colourway"], member=a["member"], realSize=None)
+    return {"version": DRAPE_FILE_VERSION, "generatedFrom": ["cloth_drape/frozen/cloth-drape-v1/manifest.json", p["drape"]["sizesFile"], "fitted_sheet.py", "params-24i.json"],
+            "rules": rules_v4(frozen_head_offset(directory, pinned)), "assets": assets}
+
+
+def drape_file_bytes(doc):
+    return (json.dumps(doc, sort_keys=True, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+
+
+def validate_drape_v4_shape(drape):
+    """Cheap structural check of a version-4 drape document (version, the rules table equal to the generated one, every entry's keys and its own leaf rule). Raises ContractError.
+    The value drift against the frozen meshes and the sheet model is `check_drape_file` (needs the bed params and params-24i)."""
+    if not isinstance(drape, dict) or drape.get("version") != DRAPE_FILE_VERSION:
+        raise ContractError(f"drape-v1.json must be version {DRAPE_FILE_VERSION} (version 3 is no longer accepted for new imports), got {drape.get('version') if isinstance(drape, dict) else drape!r}")
+    want_rules = rules_v4(frozen_head_offset())
+    if drape.get("rules") != want_rules:
+        raise ContractError("drape-v1.json rules differ from the rules generated from the frozen manifest and fitted_sheet.py")
+    for aid, e in drape.get("assets", {}).items():
+        if e.get("leaf") not in V4_LEAVES or sorted(e) != sorted(ASSET_KEYS if e["leaf"] == FD.LEAF else [k for k in ASSET_KEYS if k != "fold"]):  # only the duvet has a folded model
+            raise ContractError(f"drape-v1.json {aid}: unexpected keys or leaf")
+        bad = DR.violations(drape["rules"], e["leaf"], drape["version"], {"width": e["outer"]["w"], "depth": e["outer"]["l"], "height": e["outer"]["h"]}, e["drape"], e["ref"])
+        if bad:
+            raise ContractError(f"drape-v1.json {aid} fails its own rule: {bad}")
+
+
+def check_drape_file(inputs, bed_params, sheet_inputs, drape=None):
+    """Drift check: the committed drape-v1.json must equal what the frozen duvet meshes and the fitted-sheet model derive. Raises ContractError listing the differences."""
+    drape = drape if drape is not None else inputs["drape"]
+    validate_drape_v4_shape(drape)
+    want = build_drape_file_v4(inputs, bed_params, sheet_inputs)
+    bad = []
+    if sorted(drape["assets"]) != sorted(want["assets"]):
+        bad.append("asset id set differs")
+    for aid, w in want["assets"].items():
+        if drape["assets"].get(aid) != w:
+            bad.append(f"{aid} differs")
+    if drape.get("generatedFrom") != want["generatedFrom"]:
+        bad.append("generatedFrom differs")
+    if bad:
+        raise ContractError("drape-v1.json drifted from the frozen duvet meshes / fitted sheets: " + "; ".join(bad[:8]))
 
 
 def load_drape(p):
@@ -1374,9 +1479,9 @@ def sheet_style_inputs(bed_params, size):
     return [{"style": st, "size": size, "derive": ds[st], "boxes": frame_boxes(bed_params, st, size)} for st in FROZEN_STYLES]
 
 
-def read_sheet_inputs(params_path, sheet_params_path):
+def read_sheet_inputs(params_path, sheet_params_path, check_drape=True):
     """The base inputs (params-24b2.json + sizes + drape, validated as before) plus the validated sheet params."""
-    base = read_inputs(params_path)
+    base = read_inputs(params_path, check_drape)
     sp, raw = FS.read_sheet_params(sheet_params_path, base["params"])
     base_name = os.path.basename(params_path)
     if sp["baseParams"] != base_name:
@@ -1493,9 +1598,21 @@ def synthetic_hosts():
     return out
 
 
-def family_members(p, assets, leaf, colourway, sizes=None):
-    """The SIZE family of one leaf x colourway: [{assetId, member, w, l (+ outerH, drape, fold, ref for draping members)}] ascending by width (then length)."""
+def family_members(p, assets, leaf, colourway, sizes=None, drape=None):
+    """The SIZE family of one leaf x colourway: [{assetId, member, w, l (+ outerH, drape, fold, ref for draping members)}] ascending by width (then length).
+    With a version-4 `drape` document the leaves of V4_LEAVES (frozen duvet, fitted sheet) come from its MEASURED entries (`outerH`, `drape`, `ref`, `drapeVersion`, the internal
+    `headOffset` of the version rules, `fold` only where the leaf has one); without it, and for every other leaf, from the generator's pinned footprints (the legacy numbers)."""
     out = []
+    if drape is not None and leaf in V4_LEAVES:
+        head = DR.head_offset(drape["rules"], drape["version"], leaf)
+        for aid, e in drape["assets"].items():
+            if e["leaf"] == leaf and e["colourway"] == colourway:
+                m = {"assetId": aid, "member": e["member"], "w": e["outer"]["w"], "l": e["outer"]["l"], "outerH": e["outer"]["h"], "drape": e["drape"], "ref": e["ref"],
+                     "drapeVersion": drape["version"], "headOffset": head}
+                if e.get("fold"):
+                    m["fold"] = e["fold"]
+                out.append(m)
+        return sorted(out, key=lambda m: (m["w"], m["l"]))
     for a in assets:
         if a["leaf"] == leaf and a["colourway"] == colourway:
             fp = footprint(p, a, sizes)
@@ -1524,7 +1641,9 @@ def member_fits(member, host, overhang=FIT_OVERHANG):
 
 def fold_fits(member, host, overhang=FIT_OVERHANG):
     """The folded footprint at the foot-zone spot (z = D/2 - fold.l/2, foot-flush): width two-sided, length one-sided like `member_fits`."""
-    f = member["fold"]
+    f = member.get("fold")
+    if not f:  # the fitted sheet has no folded model (spec 4.2b.5): draped or refused
+        return False
     return round(f["w"] - host["w"] - 2 * overhang, 6) <= 0 and round(f["l"] - host["d"] - overhang, 6) <= 0
 
 
@@ -1533,7 +1652,8 @@ def bedding_state(host, member):
     (seat - down >= 0.02) and the member is not undersized (DRAPE_UNDERSIZE_MAX); else 'folded' iff the folded footprint fits; else None (fold-fit)."""
     sw, sl = support_dims(member)
     vertical = round(host["seat"] - member["drape"]["down"], 6) >= DRAPE_FLOOR_CLEARANCE
-    not_small = round(host["w"] - sw - DRAPE_UNDERSIZE_MAX, 6) <= 0 and round(host["d"] - sl - DRAPE_UNDERSIZE_MAX, 6) <= 0
+    # rev 15 (4.2b.4): the depth bound is host.d - (supportL + headOffset); `headOffset` comes from the version rules (0 for a legacy member without one)
+    not_small = round(host["w"] - sw - DRAPE_UNDERSIZE_MAX, 6) <= 0 and round(host["d"] - (sl + member.get("headOffset", 0.0)) - DRAPE_UNDERSIZE_MAX, 6) <= 0
     if member_fits(member, host) and vertical and not_small:
         return "draped"
     return "folded" if fold_fits(member, host) else None
@@ -1598,33 +1718,52 @@ def _host_row(bed_id, host, leaf):
             "softHostGuests": [leaf]}
 
 
+FIXTURE_LEAVES = (FD.LEAF, FS.LEAF, "yastik", "battaniye")  # rev 15: the frozen duvet and the fitted sheet (version-4 drape guests), pillow and throw; the bedspread returns with 4m
+# two extra hosts that only the non-matching `current` rows use (the 4 synthetic hosts of `synthetic_hosts` are unchanged): a host too short for any draped duvet (the 4j duvet support
+# is 1.458 / 1.358 long, so no synthetic low host forces a fold any more) and one too narrow for the chosen member's folded footprint
+EDGE_HOSTS = ({"id": "synthetic-w164-d140-seat414", "w": 1.64, "d": 1.40, "H": 0.46, "seat": 0.414, "mattressW": 1.6},
+              {"id": "synthetic-w94-d130-seat414", "w": 0.94, "d": 1.30, "H": 0.46, "seat": 0.414, "mattressW": 0.9})
+NON_MATCHING = (("synthetic-w164-seat414", FD.LEAF, "90"), ("synthetic-w164-d140-seat414", FD.LEAF, "160"), ("synthetic-w94-d130-seat414", FD.LEAF, "180"), ("synthetic-w164-seat414", FS.LEAF, "90"))
+
+
+def _v4_member_checks(drape):
+    """Non-circular consistency of every version-4 entry the fixtures read: it must pass its own leaf rule (the same guard the importer and the engine apply)."""
+    for aid, e in drape["assets"].items():
+        bad = DR.violations(drape["rules"], e["leaf"], drape["version"], {"width": e["outer"]["w"], "depth": e["outer"]["l"], "height": e["outer"]["h"]}, e["drape"], e["ref"])
+        if bad:
+            raise ContractError(f"{aid}: drape-v1.json fails its own rule {bad}")
+
+
+def _public_member(m):
+    return {k: v for k, v in m.items() if k != "headOffset"}
+
+
 def fit_fixture(p, bed_params, drape=None, sizes=None):
-    """Parity fixture v2 for 66-D's pickFittingMember (spec 4.2a.5): 48 B1 beds + 4 synthetic low hosts, each x 25 families = 1 300 rows. Members carry the GLB
-    bounds (w, l), outerH, drape, fold and ref; the drape comes from the frozen drape-v1.json and its support (w - 2 side, l - foot) is asserted equal to the
-    generator's intent (`footprint`). Match rows (duvet / bedspread) carry `current` (the shopper's member: the one built for the host's mattress width),
-    `expectedPick` and `expectedState`; fitDown rows (pillow / throw) carry the current member (the largest), `expectedPick` and the kept-small expectation."""
+    """Parity fixture for 66-D's pickFittingMember and the engine's `beddingStateOf` (spec 4.2a.5, rev 15 4.2b.4 / 4.2b.8): 48 B1 beds + 4 synthetic low hosts, each x 29 families
+    (frozen duvet 8, fitted sheet 8, pillow 8, throw 5) + 4 non-matching `current` rows. Members carry the GLB bounds (w, l), outerH, drape, ref and `drapeVersion` (and fold
+    where the leaf has one); the version-4 members come from the MEASURED entries of `drape-v1.json`, whose rules table gives the head offset the depth undersize check uses
+    (`host.d - (supportL + headOffset) <= 0.12`). Match rows (duvet / sheet) carry `current` (the shopper's member: the one built for the host's mattress width), `expectedPick` and
+    `expectedState` (`null` where nothing fits); fitDown rows (pillow / throw) carry the current member (the largest), `expectedPick` and the kept-small expectation."""
     drape = drape if drape is not None else load_drape(p)[1]
+    _v4_member_checks(drape)
     hosts = []
     for ba in bed_params["assets"]:
         bed = bed_box(bed_params, ba["style"], ba["size"])
         hosts.append((ba["assetId"], bed, bed["mattressW"]))
     for sh in synthetic_hosts():
         hosts.append((sh["id"], {"w": sh["w"], "d": sh["d"], "H": sh["H"], "seat": sh["seat"]}, sh["mattressW"]))
+
+    def cws(leaf):  # the sheet follows the duvet's eight colourways (D20)
+        return p["leaves"][FD.LEAF if leaf == FS.LEAF else leaf]["colourways"]
+
     rows = []
     for bed_id, host, mattress_w in hosts:
-        for leaf in LEAVES:
-            for cid in p["leaves"][leaf]["colourways"]:
-                fam = family_members(p, p["assets"], leaf, cid, sizes)
-                for m in fam:
-                    if "drape" in m:  # non-circular: the engine side derives support from the frozen file
-                        fz = drape["assets"][m["assetId"]]
-                        sw, sl = round(m["w"] - 2 * fz["drape"]["side"], 6), round(m["l"] - fz["drape"]["foot"], 6)
-                        fp = footprint(p, next(x for x in p["assets"] if x["assetId"] == m["assetId"]), sizes)
-                        if (sw, sl) != (fp["support"]["w"], fp["support"]["l"]) or fz["drape"] != m["drape"] or fz["fold"] != m["fold"] or fz["ref"] != m["ref"]:
-                            raise ContractError(f"{m['assetId']}: drape-v1.json disagrees with the generator's intent")
-                match = leaf in DRAPE_LEAVES
+        for leaf in FIXTURE_LEAVES:
+            for cid in cws(leaf):
+                fam = family_members(p, p["assets"], leaf, cid, sizes, drape)
+                match = leaf in V4_LEAVES
                 row = {"bed": bed_id, "host": _host_row(bed_id, host, leaf), "leaf": leaf, "colourway": cid, "mode": "match" if match else "fitDown",
-                       "members": [{k: v for k, v in m.items()} for m in fam]}
+                       "members": [_public_member(m) for m in fam]}
                 if match:
                     chosen = next(m for m in fam if m["member"] == str(round(mattress_w * 100)))
                     pick, state = pick_match(fam, host, chosen)
@@ -1636,29 +1775,29 @@ def fit_fixture(p, bed_params, drape=None, sizes=None):
                     row.update({"current": fam[-1]["member"], "expectedPick": pick["member"] if pick else None, "expectedState": None,
                                 "expectedWhenCurrentIsSmallest": small["member"] if small else None})
                 rows.append(row)
-    # non-matching `current` rows (the shopper's member is not the one built for the host): the 'chosen member shown folded' and 'largest folded footprint that fits'
-    # branches of pick_match. A draped-eligible member always wins over the chosen one.
-    syn = {h["id"]: h for h in synthetic_hosts()}
-    for hid, leaf, cur in (("synthetic-w164-seat279", "yatak-ortusu", "90"), ("synthetic-w164-seat414", "yorgan-nevresim", "90"),
-                           ("synthetic-w94-seat279", "yatak-ortusu", "180"), ("synthetic-w94-seat279", "yorgan-nevresim", "180")):
+    # non-matching `current` rows (the shopper's member is not the one built for the host): the 'draped member wins', 'chosen member shown folded' and 'largest folded footprint
+    # that fits' branches of pick_match, plus the sheet (no fold: draped or null).
+    syn = {h["id"]: h for h in list(synthetic_hosts()) + list(EDGE_HOSTS)}
+    for hid, leaf, cur in NON_MATCHING:
         h = syn[hid]
         host = {"w": h["w"], "d": h["d"], "H": h["H"], "seat": h["seat"]}
-        cid = p["leaves"][leaf]["colourways"][0]
-        fam = family_members(p, p["assets"], leaf, cid, sizes)
+        cid = cws(leaf)[0]
+        fam = family_members(p, p["assets"], leaf, cid, sizes, drape)
         chosen = next(m for m in fam if m["member"] == cur)
         pick, state = pick_match(fam, host, chosen)
-        branch = "draped-wins" if state == "draped" else ("chosen-folded" if pick is chosen else "largest-folded")
-        rows.append({"bed": hid, "host": _host_row(hid, host, leaf), "leaf": leaf, "colourway": cid, "mode": "match", "members": [dict(m) for m in fam], "current": cur,
+        branch = "draped-wins" if state == "draped" else ("chosen-folded" if pick is chosen else ("largest-folded" if pick else "refused"))
+        rows.append({"bed": hid, "host": _host_row(hid, host, leaf), "leaf": leaf, "colourway": cid, "mode": "match", "members": [_public_member(m) for m in fam], "current": cur,
                      "expectedPick": pick["member"] if pick else None, "expectedState": state, "expectedWhenCurrentIsSmallest": None, "branch": branch})
     return rows
 
 
-FIXTURE_FILES = ("fit-matrix-24b2.json", "explicit-size-matrix-24b2.json")
+FIXTURE_FILES = ("fit-matrix-24b2.json", "explicit-size-matrix-24b2.json", "drape-guard-matrix-24b2.json")
 
 
 def fixture_files(p, bed_params, drape, sizes=None):
-    """{file name: canonical bytes} of the two committed fixtures (sorted keys, one compact row per line, trailing newline)."""
-    rows = {"fit-matrix-24b2.json": fit_fixture(p, bed_params, drape, sizes), "explicit-size-matrix-24b2.json": explicit_size_fixture(p, bed_params, drape, sizes)}
+    """{file name: canonical bytes} of the committed fixtures (sorted keys, one compact row per line, trailing newline)."""
+    rows = {"fit-matrix-24b2.json": fit_fixture(p, bed_params, drape, sizes), "explicit-size-matrix-24b2.json": explicit_size_fixture(p, bed_params, drape, sizes),
+            "drape-guard-matrix-24b2.json": drape_guard_fixture(drape)}
     # one compact row per line: reviewable diffs and about a quarter of the pretty-printed size
     return {n: ("[\n" + ",\n".join(json.dumps(x, sort_keys=True, ensure_ascii=False, separators=(",", ":")) for x in r) + "\n]\n").encode("utf-8") for n, r in rows.items()}
 
@@ -1667,23 +1806,93 @@ EXPLICIT_BEDS = (("baza-kapitone", "gri"), ("90x190", "100x200", "140x190", "180
 
 
 def explicit_size_fixture(p, bed_params, drape=None, sizes=None):
-    """The separate explicit-size table (spec 5a.10 item 6; not part of the 1 300-row parity matrix): the 12 sizes (6 per leaf) on the 90, 100, 140 and 180 B1
-    beds (style baza-kapitone, colour gri) with the expected state: equal -> draped; too large -> folded where the folded footprint fits, else None (fold-fit);
-    too small -> folded, never draped."""
+    """The separate explicit-size table (spec 5a.10 item 6; not part of the parity matrix): the 12 sizes (6 per version-4 leaf: frozen duvet, fitted sheet) on the 90, 100, 140 and
+    180 B1 beds (style baza-kapitone, colour gri) with the expected state: equal -> draped; too large -> folded where the leaf has a folded model and it fits, else null (fold-fit /
+    refused); too small -> folded where it exists, never draped."""
     drape = drape if drape is not None else load_drape(p)[1]
+    _v4_member_checks(drape)
     style, colour = EXPLICIT_BEDS[0]
     rows = []
     for size in EXPLICIT_BEDS[1]:
         ba = next(x for x in bed_params["assets"] if x["style"] == style and x["colour"] == colour and x["size"] == size)
         bed = bed_box(bed_params, style, size)
-        for leaf in DRAPE_LEAVES:
-            cid = p["leaves"][leaf]["colourways"][0]
-            for m in family_members(p, p["assets"], leaf, cid, sizes):
-                fz = drape["assets"][m["assetId"]]
-                if fz["drape"] != m["drape"]:
-                    raise ContractError(f"{m['assetId']}: drape-v1.json disagrees with the generator")
-                rows.append({"bed": ba["assetId"], "host": _host_row(ba["assetId"], bed, leaf), "leaf": leaf, "member": m["member"], "realSize": fz["realSize"], "ref": m["ref"],
-                             "drape": m["drape"], "fold": m["fold"], "w": m["w"], "l": m["l"], "outerH": m["outerH"], "expectedState": bedding_state(bed, m)})
+        for leaf in V4_LEAVES:
+            cid = p["leaves"][FD.LEAF]["colourways"][0]
+            for m in family_members(p, p["assets"], leaf, cid, sizes, drape):
+                e = drape["assets"][m["assetId"]]
+                rows.append({"bed": ba["assetId"], "host": _host_row(ba["assetId"], bed, leaf), "leaf": leaf, "member": m["member"], "realSize": e["realSize"], "ref": m["ref"],
+                             "drape": m["drape"], "drapeVersion": m["drapeVersion"], "fold": m.get("fold"), "w": m["w"], "l": m["l"], "outerH": m["outerH"],
+                             "expectedState": bedding_state(bed, m)})
+    return rows
+
+
+def drape_guard_fixture(drape):
+    """The consistency-guard cases (spec 4.2b.7 / architect F1, 'version 4 accepted, version 3 rejected, unknown version rejected'): every version-4 width of both leaves accepted, plus
+    one rejected case per rule on the 160 member. Each row is `{name, leaf, bounds {width, depth, height}, drape {version, side, foot, down, refW, refL}, expect [reasons]}` and is judged by
+    the Python reference (`drape_rules.violations`, asserted equal to `expect` here); the importer's `drape-rules.ts` and the engine's `DRAPE_RULES_BY_VERSION` must agree row by row."""
+    rules = drape["rules"]
+    rows = []
+
+    def add(name, leaf, bounds, dr, ref, expect):
+        got = DR.violations(rules, leaf, dr["version"], bounds, dr, ref)
+        if got != expect:
+            raise ContractError(f"guard case {name}: the reference says {got}, expected {expect}")
+        rows.append({"name": name, "leaf": leaf, "bounds": bounds, "drape": {"version": dr["version"], "side": dr["side"], "foot": dr["foot"], "down": dr["down"], "refW": ref["w"], "refL": ref["l"]},
+                     "expect": expect})
+
+    def case(e, **over):
+        b = {"width": e["outer"]["w"], "depth": e["outer"]["l"], "height": e["outer"]["h"]}
+        d = dict(e["drape"], version=drape["version"])
+        for k, v in over.items():
+            (b if k in b else d)[k] = v
+        return b, d, e["ref"]
+
+    for leaf in V4_LEAVES:
+        for aid in sorted(drape["assets"]):
+            e = drape["assets"][aid]
+            if e["leaf"] == leaf and e["colourway"] == next(x["colourway"] for x in drape["assets"].values() if x["leaf"] == leaf):
+                b, d, ref = case(e)
+                add(f"accept-{leaf}-{e['member']}-v{drape['version']}", leaf, b, d, ref, [])
+    duvet, sheet = drape["assets"]["yorgan-nevresim-ranforce-gri-160"], drape["assets"]["carsaf-ranforce-beyaz-160"]
+    head = rules[str(drape["version"])]["headOffsetM"][FD.LEAF]
+    for leaf, e in ((FD.LEAF, duvet), (FS.LEAF, sheet)):
+        b, d, ref = case(e, version=3)
+        add(f"reject-{leaf}-version-3", leaf, b, d, ref, ["unknown_version"])
+        b, d, ref = case(e, version=99)
+        add(f"reject-{leaf}-version-unknown", leaf, b, d, ref, ["unknown_version"])
+        b, d, ref = case(e, version=0)
+        add(f"reject-{leaf}-version-0", leaf, b, d, ref, ["unknown_version"])
+        b, d, ref = case(e, width=round(e["outer"]["w"] + 0.011, 6))
+        add(f"reject-{leaf}-width", leaf, b, d, ref, ["width"])
+    b, d, ref = case(duvet, depth=round(duvet["outer"]["l"] + head, 6))  # the pre-rev-15 depth (support l without the head offset)
+    add("reject-yorgan-nevresim-depth-without-head-offset", FD.LEAF, b, d, ref, ["depth"])
+    b, d, ref = case(duvet, height=round(duvet["drape"]["down"] + 0.21, 6))
+    add("reject-yorgan-nevresim-height-above-rest-high", FD.LEAF, b, d, ref, ["height_above_rest"])
+    b, d, ref = case(duvet, height=round(duvet["drape"]["down"] + 0.04, 6))
+    add("reject-yorgan-nevresim-height-above-rest-low", FD.LEAF, b, d, ref, ["height_above_rest"])
+    b, d, ref = case(duvet, height=round(duvet["drape"]["down"] + 0.19, 6))  # no thickness equality: any height above the rest plane in 0.05..0.20 is accepted
+    add("accept-yorgan-nevresim-height-above-rest-0.19", FD.LEAF, b, d, ref, [])
+    side = 0.36  # over the DB CHECK 0.35; the width is kept consistent so only the range rule fires
+    b, d, ref = case(duvet, side=side, width=round(duvet["ref"]["w"] + 0.025 + 2 * side, 6))
+    add("reject-yorgan-nevresim-side-over-0.35", FD.LEAF, b, d, ref, ["side"])
+    b, d, ref = case(duvet, foot=side, depth=round(duvet["ref"]["l"] + 0.008 - head + side, 6))
+    add("reject-yorgan-nevresim-foot-over-0.35", FD.LEAF, b, d, ref, ["foot"])
+    b, d, ref = case(duvet, down=duvet["outer"]["h"])
+    add("reject-yorgan-nevresim-down-not-below-height", FD.LEAF, b, d, ref, ["down", "height_above_rest"])
+    b, d, ref = case(sheet, side=0.01, width=round(sheet["ref"]["w"] + 0.014 + 0.02, 6))
+    add("reject-carsaf-side-not-zero", FS.LEAF, b, d, ref, ["side"])
+    b, d, ref = case(sheet, foot=0.01, depth=round(sheet["ref"]["l"] + 0.014 + 0.01, 6))
+    add("reject-carsaf-foot-not-zero", FS.LEAF, b, d, ref, ["foot"])
+    skin_tol = FS.GATES["downTol"]
+    b, d, ref = case(sheet, down=round(sheet["drape"]["down"] - skin_tol, 6))  # the skin is exactly 0.002 over: still accepted
+    add("accept-carsaf-skin-boundary-0.009", FS.LEAF, b, d, ref, [])
+    b, d, ref = case(sheet, down=round(sheet["drape"]["down"] - skin_tol - 0.0005, 6))
+    add("reject-carsaf-skin-too-thick", FS.LEAF, b, d, ref, ["height_above_rest"])
+    b, d, ref = case(sheet, down=round(sheet["drape"]["down"] + 0.0025, 6))
+    add("reject-carsaf-skin-too-thin", FS.LEAF, b, d, ref, ["height_above_rest"])
+    b, d, ref = case(duvet)
+    add("reject-yatak-ortusu-no-rule-until-4m", "yatak-ortusu", b, d, ref, ["no_leaf_rule"])
+    add("reject-unknown-leaf", "kanepe", b, d, ref, ["no_leaf_rule"])
     return rows
 
 
@@ -1992,6 +2201,9 @@ def generate_asset(inputs, bed_params, bed_raw, asset, directory, image_digest, 
         except (FD.FrozenError, ContractError) as error:
             raise SystemExit(f"gen_bedding: {aid} cannot use the frozen duvet mesh: {error}")
         look = fd["look"]
+        want = inputs["drape"]["assets"].get(aid)  # step 4j: the measured numbers of the mesh being generated are the committed drape-v1.json entry
+        if want is None or want["drape"] != fd["fp"]["drape"] or want["support"] != fd["fp"]["support"] or want["outer"] != {"w": fd["fp"]["w"], "l": fd["fp"]["l"], "h": fd["fp"]["h"]}:
+            raise SystemExit(f"gen_bedding: {aid}: drape-v1.json differs from the frozen mesh's measured drape (regenerate it with --write-drape)")
     fp = fd["fp"] if fd else footprint(p, asset, sizes)
     draping = lv["shape"] in ("duvet", "bedspread")
     C.reset()
@@ -2102,7 +2314,8 @@ def generate_asset(inputs, bed_params, bed_raw, asset, directory, image_digest, 
         "measured": measured,
     }
     if draping:
-        receipt.update({"realSize": fp["realSize"], "refMattress": fp["refMattress"], "drape": fp["drape"], "realDrop": fp["realDrop"], "support": fp["support"], "restPlaneY": fp["restPlaneY"], "fold": fold_info})
+        receipt.update({"realSize": fp["realSize"], "refMattress": fp["refMattress"], "drape": fp["drape"], "realDrop": fp["realDrop"], "support": fp["support"], "restPlaneY": fp["restPlaneY"], "fold": fold_info,
+                        "drapeVersion": DRAPE_FILE_VERSION if fd else LEGACY_DRAPE_VERSION})
     if "folds" in fp:
         receipt["folds"] = fp["folds"]
     if fd:  # spec 4.2b.7: the receipt says which frozen mesh, manifest and bake image produced the duvet, and which generator code read them
@@ -2127,6 +2340,9 @@ def generate_sheet_asset(inputs, bed_params, bed_raw, asset, model, directory, i
     seed = C.seed_of(aid)
     mesh = sheet_with_tile(model, look["tileM"])
     fp = sheet_footprint(p, model)
+    want = inputs["base"]["drape"]["assets"].get(aid)  # step 4j: the sheet model's numbers are the committed drape-v1.json entry
+    if want is None or want["drape"] != fp["drape"] or want["support"] != fp["support"] or want["outer"] != {"w": fp["w"], "l": fp["l"], "h": fp["h"]}:
+        raise SystemExit(f"gen_bedding: {aid}: drape-v1.json differs from the fitted-sheet model (regenerate it with --write-drape)")
     C.reset()
     C.configure_cycles(p["render"], seed, 1)
     mat_name = lv["material"]
@@ -2179,7 +2395,7 @@ def generate_sheet_asset(inputs, bed_params, bed_raw, asset, model, directory, i
         "geometry": "procedural-fitted-sheet-v1", "sheetMeshSha256": sheet_mesh_sha(model["mesh"]), "envelopeSha256": sheet_envelope_sha(model, sp),
         "builtForMattressM": sp["builtForMattressM"], "refMattress": {"w": model["styleInputs"][0]["derive"]["w"], "l": model["styleInputs"][0]["derive"]["l"]},
         "drape": info["drape"], "support": info["support"], "restPlaneY": info["down"], "skinM": FS.SKIN_M, "supportMarginM": sp["supportMarginM"],
-        "sinkBelowMattressM": model["facts"]["sinkBelowMattressM"], "realSize": None,
+        "sinkBelowMattressM": model["facts"]["sinkBelowMattressM"], "realSize": None, "drapeVersion": DRAPE_FILE_VERSION,
     }
     write_exclusive(os.path.join(directory, "receipt.json"), (json.dumps(receipt, sort_keys=True, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
     return receipt, tris
@@ -2280,15 +2496,16 @@ def parse_args(argv):
     parser.add_argument("--params", required=True)
     parser.add_argument("--out")
     parser.add_argument("--check-params", action="store_true")
-    parser.add_argument("--write-drape", metavar="PATH", help="regenerate drape-v1.json from the size table (pure, no Blender) and exit")
-    parser.add_argument("--write-fixtures", metavar="DIR", help="regenerate fit-matrix-24b2.json (1 300 rows) and explicit-size-matrix-24b2.json (48 rows) in DIR (pure)")
+    parser.add_argument("--write-drape", metavar="PATH", help="regenerate drape-v1.json (version 4: the rules table, the measured frozen duvets and fitted sheets; pure, no Blender) and exit")
+    parser.add_argument("--write-fixtures", metavar="DIR", help="regenerate fit-matrix-24b2.json, explicit-size-matrix-24b2.json and drape-guard-matrix-24b2.json in DIR (pure)")
     parser.add_argument("--image-digest")
     parser.add_argument("--only", help="comma separated assetIds")
     parser.add_argument("--samples", type=int)
     parser.add_argument("--no-render", action="store_true")
     parser.add_argument("--corner-view", action="store_true", help="also render corner.webp (foot corner, low bed) for draping members (a look-development view)")
     parser.add_argument("--room-bed", metavar="STYLE/COLOUR", help="room.webp bed style / colour (default: params bed), e.g. dosemeli-cerceve/adacayi for the lowest B1 bed")
-    parser.add_argument("--frozen-duvet", action="store_true", help="step 4h: build the duvet (yorgan-nevresim) from the frozen cloth meshes (cloth_drape/frozen/cloth-drape-v1), no solver; refuses on any sha mismatch")
+    parser.add_argument("--frozen-duvet", action="store_true", help="the default since step 4j (kept as a no-op for the server commands of 4h): the duvet (yorgan-nevresim) is built from the frozen cloth meshes (cloth_drape/frozen/cloth-drape-v1), no solver; refuses on any sha mismatch")
+    parser.add_argument("--legacy-skirt-duvet", action="store_true", help="LEGACY: generate the duvet as the pinned skirt model of rev 13 (drape version 3, not in drape-v1.json) instead of the frozen mesh; the bedspread always uses the skirt model until step 4m")
     parser.add_argument("--frozen-dir", metavar="DIR", help="frozen set directory (default: cloth_drape/frozen/cloth-drape-v1 next to this script)")
     parser.add_argument("--check-frozen", action="store_true", help="verify the frozen set and recompute the spec 4.2b.1 gates of every duvet width (pure, no Blender) and exit")
     parser.add_argument("--fitted-sheet", action="store_true", help="step 4i: generate the fitted sheets (carsaf) from --sheet-params instead of the bedding assets")
@@ -2303,23 +2520,25 @@ def main(argv):
     args = parse_args(argv)
     if args.write_drape:
         try:
-            raw, params = read_params(args.params)
-            base = os.path.dirname(os.path.abspath(args.params))
-            sizes = validate_sizes(read_json_bytes(os.path.join(base, params["drape"]["sizesFile"]))[1])
-            data = drape_file_bytes(params, sizes)
-        except (ParamsError, SizesError, ValueError) as error:
+            base_dir = os.path.dirname(os.path.abspath(args.params))
+            sheet_path = args.sheet_params or os.path.join(base_dir, "params-24i.json")
+            sheet_inputs = read_sheet_inputs(args.params, sheet_path, check_drape=False)  # regenerating: a stale or missing file must not stop it
+            _, bed_params = read_json_bytes(os.path.join(base_dir, sheet_inputs["base"]["params"]["bed"]["paramsFile"]))
+            doc = build_drape_file_v4(sheet_inputs["base"], bed_params, sheet_inputs, args.frozen_dir)
+            data = drape_file_bytes(doc)
+        except (ParamsError, SizesError, ContractError, FS.SheetError, ValueError, OSError) as error:
             print(f"params_invalid: {error}", file=sys.stderr)
             return 2
         with open(args.write_drape, "wb") as fh:
             fh.write(data)
-        print(json.dumps({"ok": True, "drapeSha256": C.sha256_bytes(data), "assets": len(build_drape_file(params, sizes)["assets"])}))
+        print(json.dumps({"ok": True, "drapeSha256": C.sha256_bytes(data), "assets": len(doc["assets"])}))
         return 0
     if args.write_fixtures:
         try:
             inputs = read_inputs(args.params)
             _, bed_params = read_json_bytes(os.path.join(os.path.dirname(os.path.abspath(args.params)), inputs["params"]["bed"]["paramsFile"]))
             fixtures = fixture_files(inputs["params"], bed_params, inputs["drape"], inputs["sizes"])
-        except (ParamsError, SizesError, ContractError, ValueError, OSError) as error:
+        except (ParamsError, SizesError, ContractError, FD.FrozenError, ValueError, OSError) as error:
             print(f"params_invalid: {error}", file=sys.stderr)
             return 2
         for name, data in fixtures.items():
@@ -2365,7 +2584,11 @@ def main(argv):
     if args.check_params:
         try:
             inputs = read_inputs(args.params)
-        except (ParamsError, SizesError, ContractError, ValueError, OSError) as error:
+            base_dir = os.path.dirname(os.path.abspath(args.params))
+            sheet_path = args.sheet_params or os.path.join(base_dir, "params-24i.json")
+            _, bed_params = read_json_bytes(os.path.join(base_dir, inputs["params"]["bed"]["paramsFile"]))
+            check_drape_file(inputs, bed_params, read_sheet_inputs(args.params, sheet_path))  # the value drift against the frozen meshes and the fitted sheets (spec 4.2b.7)
+        except (ParamsError, SizesError, ContractError, FS.SheetError, ValueError, OSError) as error:
             print(f"params_invalid: {error}", file=sys.stderr)
             return 2
         print(json.dumps({"ok": True, "paramsSha256": C.sha256_bytes(inputs["raw"]), "sizesSha256": C.sha256_bytes(inputs["sizesRaw"]),
@@ -2378,7 +2601,10 @@ def main(argv):
     CORNER_VIEW = args.corner_view
     only = set(args.only.split(",")) if args.only else None
     room_bed = tuple(args.room_bed.split("/", 1)) if args.room_bed else None
-    frozen = {"dir": args.frozen_dir} if args.frozen_duvet else None
+    if args.frozen_duvet and args.legacy_skirt_duvet:
+        print("--frozen-duvet and --legacy-skirt-duvet exclude each other", file=sys.stderr)
+        return 2
+    frozen = None if args.legacy_skirt_duvet else {"dir": args.frozen_dir}  # step 4j: the frozen duvet is the default
     if args.fitted_sheet:
         sheet_path = args.sheet_params or os.path.join(os.path.dirname(os.path.abspath(args.params)), "params-24i.json")
         generate_sheets(args.params, sheet_path, args.out, args.image_digest, args.allow_other_blender, only, args.samples, not args.no_render)

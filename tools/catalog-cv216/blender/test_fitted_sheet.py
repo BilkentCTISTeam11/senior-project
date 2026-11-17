@@ -42,10 +42,11 @@ WIDTHS = ["90", "100", "120", "140", "160", "180"]
 # member -> (outer w, outer l, mesh sha256 prefix): outer = mattress + 0.014 (spec 4.2b.7 carsaf row); height 0.240, down 0.233, 1 228 triangles on every width
 SPEC = {"90": (0.914, 1.914, "9df75a4f78d617a1"), "100": (1.014, 2.014, "9af7b7b695304674"), "120": (1.214, 2.014, "de6e4183903e322c"), "140": (1.414, 1.914, "c2948212685cf99c"),
         "160": (1.614, 2.014, "07f1a5d164c0f930"), "180": (1.814, 2.014, "d0bf8d2ba1353f58")}
-# files owned by step 4j / 4h that step 4i must not change (sha256 of the committed bytes)
-UNTOUCHED = {"drape-v1.json": "c1133d12867ff3ed195054146676f4254c2e9a9a1fc70463e5a612aef565a1a9",
-             "fit-matrix-24b2.json": "c58266baeafc4f3c698dc0cb40a1c80ae7d3d8e5ce09b436dde1539e392ef2e4",
-             "explicit-size-matrix-24b2.json": "847aa9049f04af147f0e8ef45835ee148c692d8b5251ed12aef94c79948fd7c3",
+# the pinned bytes of the inputs the fitted sheet reads (sha256 of the committed files). Step 4j regenerated drape-v1.json (version 4), the fit matrix and the explicit-size table and re-pinned
+# them here in the same change; params-24b2.json is unchanged
+UNTOUCHED = {"drape-v1.json": "cc4c2b3188d516798ed8d147c2d16b253454f7e61fe37cf161011cfe839724aa",
+             "fit-matrix-24b2.json": "0e3f1a41fc89632ad1a2a75906788afa432aa8fb13606f0ca6c3599774eaf0e3",
+             "explicit-size-matrix-24b2.json": "185b85f11e690557d8fa230ee12e5fac4a53725224572ce3d86f78a24b7535ea",
              "params-24b2.json": "e670ea6e77f1d2e79a5843476c0cb1d38b19420eda18675ee1516bdfe985cbd9"}
 
 
@@ -121,7 +122,7 @@ class ParamsTest(unittest.TestCase):
             with self.assertRaises(FS.SheetError):
                 FS.read_sheet_params(str(path), ins["base"]["params"])
 
-    def test_the_existing_4h_and_4j_files_are_untouched(self):
+    def test_the_pinned_input_files_are_current(self):
         for name, sha in UNTOUCHED.items():
             self.assertEqual(FS.file_sha256(HERE / name), sha, name)
         self.assertEqual(len(inputs()[0]["base"]["params"]["assets"]), 98)  # carsaf is NOT in params-24b2.json

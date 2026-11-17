@@ -26,6 +26,7 @@ gen = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(gen)
 C = gen.C
 G = gen.G
+DR = gen.DR
 
 PARAMS = HERE / "params-24b2.json"
 BED_PARAMS = HERE / "params-24b1.json"
@@ -128,13 +129,13 @@ class EnvelopeTest(unittest.TestCase):
             with self.assertRaises(gen.SizesError, msg=(leaf, member, w, l)):
                 gen.drape_numbers(p, a, sizes)
             with self.assertRaises(gen.SizesError):
-                gen.build_drape_file(p, sizes)
+                gen.build_legacy_drape_file(p, sizes)
             with self.assertRaises(gen.SizesError):
                 gen.footprint(p, a, sizes)
 
     def test_write_drape_cli_refuses_a_hostile_table(self):
         with tempfile.TemporaryDirectory() as tmp:
-            for name in ("params-24b2.json", "params-24b1.json", "drape-v1.json"):
+            for name in ("params-24b2.json", "params-24b1.json", "params-24i.json", "drape-v1.json"):
                 shutil.copy(HERE / name, tmp)
             s = json.loads(SIZES.read_text("utf-8"))
             s["leaves"]["yorgan-nevresim"]["sizes"]["160"].update(wCm=260)
@@ -218,10 +219,10 @@ class ParamsTest(unittest.TestCase):
         self.assertEqual(bad.returncode, 2)
         self.assertIn("params_invalid", bad.stderr)
         with tempfile.TemporaryDirectory() as tmp:  # a drifted drape-v1.json is refused by the CLI
-            for name in ("params-24b2.json", "params-24b1.json", "bedding-sizes-v1.json"):
+            for name in ("params-24b2.json", "params-24b1.json", "params-24i.json", "bedding-sizes-v1.json"):
                 shutil.copy(HERE / name, tmp)
             d = json.loads(DRAPE.read_text("utf-8"))
-            d["assets"]["yorgan-nevresim-ranforce-gri-160"]["drape"]["down"] = 0.17
+            d["assets"]["yorgan-nevresim-ranforce-gri-160"]["drape"]["down"] = 0.17  # still inside its own rule (height above rest 0.056), but not what the frozen mesh measures
             Path(tmp, "drape-v1.json").write_text(json.dumps(d), "utf-8")
             drifted = subprocess.run([sys.executable, str(HERE / "gen_bedding.py"), "--params", str(Path(tmp, "params-24b2.json")), "--check-params"], capture_output=True, text=True)
             self.assertEqual(drifted.returncode, 2)
@@ -363,29 +364,29 @@ class SizesTest(unittest.TestCase):
                 self.assertGreaterEqual(down - st["mattressH"], 0.05 - 1e-9, (style, a["assetId"]))
                 self.assertGreaterEqual(st["topY"] - down, 0.10 - 1e-9, (style, a["assetId"]))  # and the hem still clears the floor by >= 10 cm
 
-    def test_drape_file_is_generated_from_the_table_and_does_not_drift(self):
-        drape = json.loads(DRAPE.read_text("utf-8"))
-        self.assertEqual(drape["version"], 3)
-        self.assertEqual(drape["dropModel"], "uniform")
-        self.assertEqual(len(drape["assets"]), 72)
-        gen.check_drape_file(self.p, drape)
-        self.assertEqual(DRAPE.read_bytes(), gen.drape_file_bytes(self.p))  # byte for byte what --write-drape writes
-        e = drape["assets"]["yatak-ortusu-pike-beyaz-160"]
+    def test_the_legacy_drape_document_is_generated_from_the_table_and_does_not_drift(self):
+        """The version-3 numbers (the pinned skirt model: bedspread and `--legacy-skirt-duvet`) are still derived from the size table, in memory (the committed file is version 4)."""
+        legacy = gen.build_legacy_drape_file(self.p)
+        self.assertEqual(legacy["version"], 3)
+        self.assertEqual(legacy["dropModel"], "uniform")
+        self.assertEqual(len(legacy["assets"]), 72)
+        gen.check_legacy_drape_file(self.p, legacy)
+        e = legacy["assets"]["yatak-ortusu-pike-beyaz-160"]
         self.assertEqual(e, {"ref": {"w": 1.6, "l": 2.0}, "realSize": {"w": 2.0, "l": 2.4}, "drape": {"side": 0.055, "foot": 0.055, "down": 0.38},
                              "fold": {"w": 1.0, "l": 0.6, "h": 0.064}})
 
         def drifted(mutate, sizes=None):
-            d = copy.deepcopy(drape)
+            d = copy.deepcopy(legacy)
             mutate(d)
             with self.assertRaises(gen.ContractError):
-                gen.check_drape_file(self.p, d, sizes)
+                gen.check_legacy_drape_file(self.p, d, sizes)
 
         drifted(lambda d: d.update(version=4))
         drifted(lambda d: d["assets"]["yorgan-nevresim-ranforce-gri-160"]["drape"].update(down=0.17))
         drifted(lambda d: d["assets"]["yorgan-nevresim-ranforce-gri-160"]["fold"].update(h=0.25))
         drifted(lambda d: d["assets"].pop("yatak-ortusu-pike-beyaz-90"))
         drifted(lambda d: d["assets"].update(extra={}))
-        changed = copy.deepcopy(self.sizes)  # the table moved but the file did not
+        changed = copy.deepcopy(self.sizes)  # the table moved but the document did not
         changed["leaves"]["yorgan-nevresim"]["sizes"]["160"]["wCm"] = 210
         drifted(lambda d: None, changed)
 
@@ -395,6 +396,132 @@ class SizesTest(unittest.TestCase):
             res = subprocess.run([sys.executable, str(HERE / "gen_bedding.py"), "--params", str(PARAMS), "--write-drape", str(out)], capture_output=True, text=True)
             self.assertEqual(res.returncode, 0, res.stderr)
             self.assertEqual(out.read_bytes(), DRAPE.read_bytes())
+
+
+class DrapeV4Test(unittest.TestCase):
+    """Step 4j: `drape-v1.json` version 4 (spec 4.2b.7): the rules table keyed by drape_version, the measured numbers of the 48 frozen duvets and 48 fitted sheets, the guard."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.p = gen.validate_params(params())
+        cls.b = bed_params()
+        G.validate_params(cls.b)
+        cls.drape = json.loads(DRAPE.read_text("utf-8"))
+        cls.inputs = gen.read_sheet_inputs(str(PARAMS), str(HERE / "params-24i.json"))
+
+    def test_the_committed_file_is_version_4_generated_and_does_not_drift(self):
+        d = self.drape
+        self.assertEqual(d["version"], 4)
+        self.assertEqual(sorted(d), ["assets", "generatedFrom", "rules", "version"])
+        self.assertEqual(len(d["assets"]), 96)  # 48 frozen duvets + 48 fitted sheets; no bedspread until 4m
+        self.assertEqual({e["leaf"] for e in d["assets"].values()}, {"yorgan-nevresim", "carsaf"})
+        gen.check_drape_file(self.inputs["base"], self.b, self.inputs, d)
+        self.assertEqual(DRAPE.read_bytes(), gen.drape_file_bytes(gen.build_drape_file_v4(self.inputs["base"], self.b, self.inputs)))  # byte for byte what --write-drape writes
+
+    def test_version_3_and_a_changed_rules_table_are_refused(self):
+        for mutate in (lambda d: d.update(version=3),
+                       lambda d: d["rules"]["4"]["headOffsetM"].update({"yorgan-nevresim": 0.5}),
+                       lambda d: d["rules"]["4"]["leaves"]["carsaf"]["supportMarginM"].update(w=0.02),
+                       lambda d: d["rules"].update({"3": d["rules"]["4"]}),
+                       lambda d: d["assets"]["yorgan-nevresim-ranforce-gri-160"].update(extra=1),
+                       lambda d: d["assets"]["yorgan-nevresim-ranforce-gri-160"]["outer"].update(l=1.7)):  # the last one fails its own rule
+            d = copy.deepcopy(self.drape)
+            mutate(d)
+            with self.assertRaises(gen.ContractError):
+                gen.validate_drape_v4_shape(d)
+
+    def test_value_drift_is_detected_against_the_frozen_meshes_and_the_sheet_model(self):
+        for aid, mutate in (("yorgan-nevresim-ranforce-gri-160", lambda e: e["drape"].update(down=0.17)),
+                            ("yorgan-nevresim-saten-ekru-90", lambda e: e["fold"].update(h=0.25)),
+                            ("carsaf-ranforce-beyaz-160", lambda e: e["support"].update(l=2.0))):
+            d = copy.deepcopy(self.drape)
+            mutate(d["assets"][aid])
+            with self.assertRaises(gen.ContractError, msg=aid):
+                gen.check_drape_file(self.inputs["base"], self.b, self.inputs, d)
+        d = copy.deepcopy(self.drape)
+        d["assets"].pop("carsaf-ranforce-beyaz-160")
+        with self.assertRaises(gen.ContractError):
+            gen.check_drape_file(self.inputs["base"], self.b, self.inputs, d)
+
+    def test_the_rules_come_from_the_owning_modules_not_from_literals(self):
+        r = self.drape["rules"]["4"]
+        man = json.loads((HERE / "cloth_drape" / "frozen" / "cloth-drape-v1" / "manifest.json").read_text("utf-8"))
+        self.assertEqual({e["tune"]["headOffsetM"] for e in man["files"].values()}, {0.55})
+        self.assertEqual(r["headOffsetM"], {"yorgan-nevresim": 0.55, "carsaf": 0.0})  # F8: a version-keyed constant, per leaf
+        self.assertEqual(r["toleranceM"], 0.005)
+        duvet, sheet = r["leaves"]["yorgan-nevresim"], r["leaves"]["carsaf"]
+        self.assertEqual(duvet["supportMarginM"], {"w": 0.025, "l": 0.008})
+        self.assertEqual(duvet["heightAboveRestM"], {"min": 0.05, "max": 0.2})  # no thickness equality
+        self.assertEqual(sheet["supportMarginM"], {"w": 0.014, "l": 0.014})
+        self.assertEqual((sheet["sideM"], sheet["footM"]), ({"min": 0.0, "max": 0.0}, {"min": 0.0, "max": 0.0}))
+        self.assertEqual(sheet["heightAboveRestM"], {"min": 0.005, "max": 0.009})  # the 7 mm skin +- 2 mm
+        self.assertEqual(self.inputs["sheet"]["supportMarginM"], 0.014)
+        self.assertNotIn("yatak-ortusu", r["leaves"])  # the bedspread row comes with its slab rebuild (4m): it fails closed until then
+        self.assertNotIn("yatak-ortusu", r["headOffsetM"])
+
+    def test_every_entry_passes_its_own_rule_with_the_documented_residuals(self):
+        worst = 0.0
+        for aid, e in self.drape["assets"].items():
+            b = {"width": e["outer"]["w"], "depth": e["outer"]["l"], "height": e["outer"]["h"]}
+            self.assertEqual(DR.violations(self.drape["rules"], e["leaf"], 4, b, e["drape"], e["ref"]), [], aid)
+            if e["leaf"] == "yorgan-nevresim":
+                worst = max(worst, abs(e["outer"]["l"] - e["drape"]["foot"] - (e["ref"]["l"] + 0.008 - 0.55)))
+                self.assertGreaterEqual(e["drape"]["side"], 0.0)
+                self.assertLessEqual(max(e["drape"]["side"], e["drape"]["foot"]), 0.35)  # inside the CHECK of migration 20261114120000 (#146): measured 0.155-0.203
+                self.assertLess(e["drape"]["down"], e["outer"]["h"])
+                self.assertTrue(0.5 <= e["ref"]["w"] <= 2.5 and 0.5 <= e["ref"]["l"] <= 2.5)
+            else:
+                self.assertEqual((e["drape"]["side"], e["drape"]["foot"]), (0.0, 0.0))
+                self.assertEqual(e["support"], e["outer"] and {"w": e["outer"]["w"], "l": e["outer"]["l"]})
+        self.assertLessEqual(worst, 0.003)  # the rolled head rim sits 2.3-2.9 mm beyond the support head edge: inside the 0.005 tolerance
+
+    def test_measured_numbers_are_the_receipt_values(self):
+        e = self.drape["assets"]["yorgan-nevresim-ranforce-gri-160"]
+        self.assertEqual((e["drape"], e["support"]), ({"side": 0.202, "foot": 0.166616, "down": 0.096634}, {"w": 1.625, "l": 1.458}))
+        self.assertAlmostEqual(e["outer"]["w"], 2.029, delta=0.0011)  # 4.2b.1 table: 2.029 x 1.6275 x 0.226
+        self.assertAlmostEqual(e["outer"]["l"], 1.6275, delta=0.0011)
+        self.assertAlmostEqual(e["outer"]["h"], 0.226, delta=0.0011)
+        sh = self.drape["assets"]["carsaf-ranforce-beyaz-160"]
+        self.assertEqual((sh["drape"], sh["support"], sh["outer"]), ({"side": 0.0, "foot": 0.0, "down": 0.233}, {"w": 1.614, "l": 2.014}, {"w": 1.614, "l": 2.014, "h": 0.24}))
+
+    def test_the_guard_matches_the_carsaf_frozen_file(self):
+        frozen = json.loads((HERE.parents[2] / "apps" / "api" / "prisma" / "seed" / "catalog-cv224-carsaf-v1.json").read_text("utf-8"))["guestRules"]["carsaf"]
+        sheet = self.drape["rules"]["4"]["leaves"]["carsaf"]
+        self.assertEqual(sheet["supportMarginM"], frozen["supportMarginM"])
+        self.assertEqual(self.drape["rules"]["4"]["headOffsetM"]["carsaf"], frozen["headOffsetM"])
+        self.assertEqual(sheet["heightAboveRestM"], {"min": round(frozen["skinM"] - 0.002, 6), "max": round(frozen["skinM"] + 0.002, 6)})
+
+    def test_the_guard_judges_unknown_versions_and_leaves_fail_closed(self):
+        e = self.drape["assets"]["yorgan-nevresim-ranforce-gri-160"]
+        b = {"width": e["outer"]["w"], "depth": e["outer"]["l"], "height": e["outer"]["h"]}
+        rules = self.drape["rules"]
+        for v in (3, 5, 0, -1, True, None, "4"):
+            self.assertEqual(DR.violations(rules, "yorgan-nevresim", v, b, e["drape"], e["ref"]), ["unknown_version"], v)
+        self.assertEqual(DR.violations(rules, "yatak-ortusu", 4, b, e["drape"], e["ref"]), ["no_leaf_rule"])
+        self.assertEqual(DR.violations({}, "yorgan-nevresim", 4, b, e["drape"], e["ref"]), ["unknown_version"])
+        self.assertEqual(DR.head_offset(rules, 4, "yorgan-nevresim"), 0.55)
+
+    def test_the_guard_fixture_is_committed_current_and_covers_every_rule(self):
+        want = gen.drape_guard_fixture(self.drape)
+        got = json.loads((HERE / "drape-guard-matrix-24b2.json").read_text("utf-8"))
+        self.assertEqual(got, want)
+        names = {r["name"] for r in got}
+        self.assertEqual({r["name"] for r in got if r["name"].startswith("accept-") and r["name"].endswith("-v4")}, {f"accept-{leaf}-{m}-v4" for leaf in ("yorgan-nevresim", "carsaf") for m in WIDTHS})
+        reasons = {c for r in got for c in r["expect"]}
+        self.assertEqual(reasons, set(DR.REASONS))
+        for n in ("reject-yorgan-nevresim-version-3", "reject-carsaf-version-3", "reject-yorgan-nevresim-version-unknown", "reject-yatak-ortusu-no-rule-until-4m"):
+            self.assertIn(n, names)
+        for r in got:
+            self.assertEqual(DR.violations(self.drape["rules"], r["leaf"], r["drape"]["version"], r["bounds"], r["drape"], {"w": r["drape"]["refW"], "l": r["drape"]["refL"]}), r["expect"], r["name"])
+
+    def test_fixture_generation_refuses_entries_that_fail_their_own_rule(self):
+        d = copy.deepcopy(self.drape)
+        d["assets"]["yorgan-nevresim-ranforce-gri-160"]["outer"]["l"] = 1.7  # depth 1.7 - foot is 5 cm off the rule
+        for fn in (gen.fit_fixture, gen.explicit_size_fixture):
+            with self.assertRaises(gen.ContractError):
+                fn(self.p, self.b, d)
+        with self.assertRaises(gen.ContractError):
+            gen.drape_guard_fixture(dict(self.drape, rules=dict(self.drape["rules"], **{"4": dict(self.drape["rules"]["4"], toleranceM=0.5)})))  # a rules table that changes a literal case
 
 
 class HardeningTest(unittest.TestCase):
@@ -953,6 +1080,8 @@ class FitMatrixTest(unittest.TestCase):
         self.assertFalse(gen.fold_fits(m160, {"w": 0.96, "d": 0.529, "seat": 0.5, "H": 1.1}))
 
     def test_depth_edge_host_support_l_over_d_between_two_and_four_cm(self):
+        """Legacy skirt numbers (support l 2.008): the 160 duvet / bedspread overhang the 1.978 host's foot by 3 cm and are shown folded. The 4j duvet support is 1.458 long, so the
+        edge host now refuses the fitted sheet (support l 2.014 = over by 0.036, no folded model) and drapes the duvet."""
         hosts = {h["id"]: h for h in gen.synthetic_hosts()}
         h = hosts["synthetic-w164-d1978-seat414"]
         fam = gen.family_members(self.p, self.p["assets"], "yorgan-nevresim", "ranforce-gri")
@@ -960,8 +1089,11 @@ class FitMatrixTest(unittest.TestCase):
         over = round(gen.support_dims(m160)[1] - h["d"], 6)
         self.assertTrue(0.02 < over <= 0.04, over)  # 0.030
         self.assertEqual(gen.bedding_state(h, m160), "folded")  # never draped: it would overhang the foot by 3 cm
-        rows = [r for r in json.loads((HERE / "fit-matrix-24b2.json").read_text("utf-8")) if r["bed"] == h["id"] and r["leaf"] in gen.DRAPE_LEAVES]
-        self.assertEqual({(r["leaf"], r["expectedPick"], r["expectedState"]) for r in rows}, {("yorgan-nevresim", "160", "folded"), ("yatak-ortusu", "160", "folded")})
+        rows = [r for r in json.loads((HERE / "fit-matrix-24b2.json").read_text("utf-8")) if r["bed"] == h["id"] and r["leaf"] in ("yorgan-nevresim", "carsaf")]
+        self.assertEqual({(r["leaf"], r["expectedPick"], r["expectedState"]) for r in rows}, {("yorgan-nevresim", "160", "draped"), ("carsaf", None, None)})
+        sheet = next(r for r in rows if r["leaf"] == "carsaf")["members"]
+        s160 = next(m for m in sheet if m["member"] == "160")
+        self.assertTrue(0.02 < round(s160["l"] - h["d"], 6) <= 0.04)  # 2.014 - 1.978 = 0.036
         # no existing B1 row flips: every matching member on its own bed overhangs the foot by at most 0.02 - 0.06 = -0.06 (it is inside)
         for _, bed in self.beds:
             m = next(x for x in gen.family_members(self.p, self.p["assets"], "yatak-ortusu", "pike-beyaz") if x["member"] == str(round(bed["mattressW"] * 100)))
@@ -995,30 +1127,31 @@ class FitMatrixTest(unittest.TestCase):
         self.assertEqual(gen.bedding_state(dict(host, seat=0.399), fam["yatak-ortusu"]["100"]), "folded")
 
     def test_explicit_size_table_12_sizes_on_4_beds(self):
+        """Step 4j: the 6 frozen-duvet sizes and the 6 fitted-sheet sizes on the 90, 100, 140 and 180 beds (the bedspread returns with 4m). Equal -> draped; the duvet too large or too
+        small -> folded where the folded footprint fits, else null (fold-fit); the fitted sheet has no folded model, so a size that is not the bed's is null."""
         rows = gen.explicit_size_fixture(self.p, self.b)
         self.assertEqual(len(rows), 48)
+        duvet_refused = {"90": {"160", "180"}, "100": {"180"}, "140": set(), "180": set()}
         for r in rows:
-            bed_w = round(r["host"]["w"] - 0.04, 3)
-            bed_member = str(round(bed_w * 100))
+            bed_member = str(round(round(r["host"]["w"] - 0.04, 3) * 100))
             self.assertIn(bed_member, ("90", "100", "140", "180"))
             if r["member"] == bed_member:
-                want = "draped"  # equal
-            elif r["member"] in REFUSED[r["leaf"]][bed_member]:
-                want = None  # too large and even the folded footprint does not fit: fold-fit
+                want = "draped"
+            elif r["leaf"] == "carsaf" or r["member"] in duvet_refused[bed_member]:
+                want = None
             else:
-                want = "folded"  # too large (folded fits) or too small (never draped)
+                want = "folded"
             self.assertEqual(r["expectedState"], want, (r["leaf"], r["member"], r["bed"]))
-        # the owner's example: a 220x240 duvet on a 90 bed and on a 100 bed is refused, a 200x220 duvet on a 90 bed too
+            self.assertEqual(r["drapeVersion"], 4)
+            self.assertEqual("fold" in r and r["fold"] is not None, r["leaf"] == "yorgan-nevresim")
         by = {(r["leaf"], r["member"], r["bed"][-9:]): r["expectedState"] for r in rows}
-        self.assertIsNone(by[("yorgan-nevresim", "180", "ri-90x190")])
+        self.assertIsNone(by[("yorgan-nevresim", "180", "ri-90x190")])  # the 220x240 duvet on a 90 bed: refused (folded 1.10 wide does not fit)
         self.assertIsNone(by[("yorgan-nevresim", "180", "i-100x200")])
         self.assertIsNone(by[("yorgan-nevresim", "160", "ri-90x190")])
         self.assertEqual(by[("yorgan-nevresim", "160", "i-100x200")], "folded")
-        # too small is never draped: the 90 member on the 140 and 180 beds
-        for leaf in gen.DRAPE_LEAVES:
-            self.assertEqual(by[(leaf, "90", "i-140x190")], "folded")
-            self.assertEqual(by[(leaf, "90", "i-180x200")], "folded")
-        self.assertEqual(sum(1 for r in rows if r["expectedState"] is None), 7)  # duvet 2 + 1, bedspread 3 + 1
+        self.assertEqual(by[("yorgan-nevresim", "90", "i-140x190")], "folded")  # too small is never draped
+        self.assertEqual(by[("carsaf", "90", "i-140x190")], None)
+        self.assertEqual(sum(1 for r in rows if r["expectedState"] is None), 2 + 1 + 20 - 0)  # duvet 2 + 1, sheet 5 x 4 = 20
 
     def test_with_the_matching_member_missing_the_pick_never_falls_to_a_smaller_draped_member(self):
         for leaf in gen.DRAPE_LEAVES:
@@ -1058,67 +1191,95 @@ class FitMatrixTest(unittest.TestCase):
         self.assertTrue(all(r["state"] == "draped" for r in rows if r["leaf"] in gen.DRAPE_LEAVES))
         self.assertEqual(json.dumps(rows), json.dumps(gen.fit_report(self.p, self.b)))  # deterministic
 
-    def test_fit_fixture_v2_is_committed_current_and_not_circular(self):
+    def test_fit_fixture_is_committed_current_and_not_circular(self):
+        """Step 4j: 53 hosts (48 B1 beds + 5 synthetic) x 29 families (frozen duvet 8, fitted sheet 8, pillow 8, throw 5) + 4 non-matching rows = 1 541 rows."""
+        drape = json.loads(DRAPE.read_text("utf-8"))
         want = gen.fit_fixture(self.p, self.b)
         got = json.loads((HERE / "fit-matrix-24b2.json").read_text("utf-8"))
-        self.assertEqual(got, want)  # regenerate with `gen_bedding.py --params params-24b2.json --write-fixtures <dir>` when the params / table change
-        self.assertEqual((HERE / "fit-matrix-24b2.json").read_bytes(), gen.fixture_files(self.p, self.b, json.loads(DRAPE.read_text("utf-8")))["fit-matrix-24b2.json"])
-        self.assertEqual(len(got), 1329)  # 48 beds x 25 families + 5 synthetic hosts x 25 + 4 non-matching `current` rows
-        self.assertEqual(sum(1 for r in got if r["bed"].startswith("synthetic")), 129)
-        drape = json.loads(DRAPE.read_text("utf-8"))["assets"]
+        self.assertEqual(got, want)  # regenerate with `gen_bedding.py --params params-24b2.json --write-fixtures <dir>` when the params / frozen set / sheet change
+        files = gen.fixture_files(self.p, self.b, drape)
+        for name in gen.FIXTURE_FILES:
+            self.assertEqual((HERE / name).read_bytes(), files[name], name)
+        self.assertEqual(len(got), 53 * 29 + 4)
+        self.assertEqual(sum(1 for r in got if r["bed"].startswith("synthetic")), 5 * 29 + 4)
+        self.assertEqual({r["leaf"] for r in got}, {"yorgan-nevresim", "carsaf", "yastik", "battaniye"})  # no bedspread until 4m
         for r in got:
-            self.assertIsNotNone(r["expectedPick"])
             self.assertEqual(set(r["host"]), {"id", "w", "d", "h", "seat", "seatFraction", "seatSource", "softHostGuests"})
             self.assertEqual(r["host"]["seatSource"], "low-model" if r["host"]["h"] < 0.6 else "fraction")
-            self.assertEqual(r["host"]["seat"], round((0.9 if r["host"]["h"] < 0.6 else 0.45) * r["host"]["h"], 6) if r["host"]["h"] < 0.6 or r["bed"].startswith("synthetic") else r["host"]["seat"])  # seat is authoritative; seatFraction is informational below h 0.6
             self.assertEqual(r["host"]["seatFraction"], 0.45)
             self.assertEqual(r["host"]["softHostGuests"], [r["leaf"]])  # the soft-host rule of the row: the bedding leaf under test
             if r["mode"] == "fitDown":
                 self.assertEqual(r["expectedWhenCurrentIsSmallest"], r["members"][0]["member"])
                 self.assertIsNone(r["expectedState"])
+                self.assertNotIn("drapeVersion", r["members"][0])
                 continue
-            self.assertIn(r["expectedState"], ("draped", "folded"))
-            for m in r["members"]:  # w, l = GLB bounds; the support derived from the FROZEN drape file equals the generator's intent
-                fz = drape[m["assetId"]]
-                self.assertEqual(m["drape"], fz["drape"])
-                self.assertEqual(m["fold"], fz["fold"])
-                self.assertEqual(m["ref"], fz["ref"])
-                a = next(x for x in self.p["assets"] if x["assetId"] == m["assetId"])
-                fp = gen.footprint(self.p, a)
-                self.assertEqual((round(m["w"] - 2 * fz["drape"]["side"], 6), round(m["l"] - fz["drape"]["foot"], 6)), (fp["support"]["w"], fp["support"]["l"]))
-                self.assertEqual(m["outerH"], fp["h"])
-        states = {(r["bed"], r["leaf"]): r["expectedState"] for r in got if r["bed"].startswith("synthetic")}
-        self.assertEqual(states[("synthetic-w164-seat279", "yorgan-nevresim")], "folded")
-        self.assertEqual(states[("synthetic-w164-seat279", "yatak-ortusu")], "folded")
-        self.assertEqual(states[("synthetic-w94-seat279", "yorgan-nevresim")], "folded")
-        self.assertEqual(states[("synthetic-w94-seat414", "yatak-ortusu")], "draped")
+            self.assertIn(r["expectedState"], ("draped", "folded", None))
+            for m in r["members"]:  # w, l = GLB bounds; the support derived from the committed drape file equals the entry's own support
+                e = drape["assets"][m["assetId"]]
+                self.assertEqual((m["drape"], m["ref"], m["drapeVersion"], m.get("fold")), (e["drape"], e["ref"], 4, e.get("fold")))
+                sw, sl = gen.support_dims(m)  # what the engine derives (bbox minus the drape): the nominal support within the 0.005 consistency tolerance (the head rim sits 2-3 mm beyond it)
+                self.assertAlmostEqual(sw, e["support"]["w"], delta=0.0005)
+                self.assertAlmostEqual(sl, e["support"]["l"], delta=0.005)
+                self.assertEqual((m["w"], m["l"], m["outerH"]), (e["outer"]["w"], e["outer"]["l"], e["outer"]["h"]))
+                self.assertNotIn("headOffset", m)  # the engine derives it from the version rules
+        # the depth undersize check uses the head offset: a duvet on its own bed is draped only because supportL + 0.55 is within 0.12 of the depth
+        for r in got:
+            if r["leaf"] == "yorgan-nevresim" and not r["bed"].startswith("synthetic") and r["mode"] == "match":
+                m = next(x for x in r["members"] if x["member"] == r["current"])
+                self.assertLessEqual(round(r["host"]["d"] - (m["l"] - m["drape"]["foot"] + 0.55), 6), 0.12)
         self.assertEqual({r["expectedState"] for r in got if not r["bed"].startswith("synthetic") and r["mode"] == "match"}, {"draped"})
+        states = {(r["bed"], r["leaf"]): (r["expectedPick"], r["expectedState"]) for r in got if r["bed"].startswith("synthetic") and not r.get("branch")}
+        self.assertEqual(states[("synthetic-w164-seat279", "yorgan-nevresim")], ("160", "draped"))  # seat 0.279 - down 0.097 >= 0.02: the slab duvet no longer folds on a low host
+        self.assertEqual(states[("synthetic-w94-seat279", "carsaf")], ("90", "draped"))
+        self.assertEqual(states[("synthetic-w164-d1978-seat414", "carsaf")], (None, None))
+
+    def test_the_undersize_check_needs_the_head_offset(self):
+        """Without the version's head offset a draped duvet would look undersized on its own bed (support l 1.458 vs depth 2.068 = 0.61 > 0.12) and fold everywhere."""
+        drape = json.loads(DRAPE.read_text("utf-8"))
+        fam = gen.family_members(self.p, self.p["assets"], "yorgan-nevresim", "ranforce-gri", None, drape)
+        m160 = next(m for m in fam if m["member"] == "160")
+        host = {"w": 1.64, "d": 2.068, "seat": 0.414, "H": 0.46}
+        self.assertEqual(m160["headOffset"], 0.55)
+        self.assertEqual(gen.bedding_state(host, m160), "draped")
+        self.assertEqual(gen.bedding_state(host, {k: v for k, v in m160.items() if k != "headOffset"}), "folded")
+        # the edge: depth - (supportL + 0.55) = 0.12 is still draped, 0.121 is not (supportL = bounds depth - foot, the engine's `supportDimsOf`)
+        sl = gen.support_dims(m160)[1]
+        self.assertEqual(gen.bedding_state(dict(host, d=round(sl + 0.55 + 0.12, 6)), m160), "draped")
+        self.assertEqual(gen.bedding_state(dict(host, d=round(sl + 0.55 + 0.121, 6)), m160), "folded")
+        sheet = gen.family_members(self.p, self.p["assets"], "carsaf", "ranforce-beyaz", None, drape)
+        s160 = next(m for m in sheet if m["member"] == "160")
+        self.assertEqual((s160["headOffset"], "fold" in s160, gen.fold_fits(s160, host)), (0.0, False, False))
+        self.assertEqual(gen.bedding_state(host, s160), "draped")
+        self.assertIsNone(gen.bedding_state(dict(host, w=1.5), s160))  # no folded fallback
 
     def test_non_matching_current_rows_cover_the_fallback_branches(self):
         got = json.loads((HERE / "fit-matrix-24b2.json").read_text("utf-8"))
         extra = [r for r in got if r.get("branch")]
         self.assertEqual({r["branch"] for r in extra}, {"draped-wins", "chosen-folded", "largest-folded"})
         by = {r["branch"] + "/" + r["leaf"]: r for r in extra}
-        self.assertEqual((by["chosen-folded/yatak-ortusu"]["current"], by["chosen-folded/yatak-ortusu"]["expectedPick"], by["chosen-folded/yatak-ortusu"]["expectedState"]), ("90", "90", "folded"))
+        self.assertEqual(len(extra), 4)
+        self.assertEqual((by["chosen-folded/yorgan-nevresim"]["current"], by["chosen-folded/yorgan-nevresim"]["expectedPick"], by["chosen-folded/yorgan-nevresim"]["expectedState"]), ("160", "160", "folded"))
         self.assertEqual((by["draped-wins/yorgan-nevresim"]["current"], by["draped-wins/yorgan-nevresim"]["expectedPick"], by["draped-wins/yorgan-nevresim"]["expectedState"]), ("90", "160", "draped"))
-        # the chosen 220x240 does not fit the 0.94 host folded: the largest folded footprint that fits (140 duvet 0.975 x 0.5375, 120 bedspread 0.90 x 0.60)
-        self.assertEqual((by["largest-folded/yorgan-nevresim"]["expectedPick"], by["largest-folded/yatak-ortusu"]["expectedPick"]), ("140", "120"))
+        self.assertEqual((by["draped-wins/carsaf"]["expectedPick"], by["draped-wins/carsaf"]["expectedState"]), ("160", "draped"))
+        # the chosen 220x240 (folded 1.10 wide) does not fit the 0.94 host: the largest folded footprint that fits (the 140 duvet 0.975 x 0.5375)
+        self.assertEqual((by["largest-folded/yorgan-nevresim"]["current"], by["largest-folded/yorgan-nevresim"]["expectedPick"]), ("180", "140"))
+        self.assertEqual({r["bed"] for r in extra}, {"synthetic-w164-seat414", "synthetic-w164-d140-seat414", "synthetic-w94-d130-seat414"})
         for r in extra:
-            self.assertNotEqual(r["current"], str(round(r["host"]["w"] * 100 - 4)))  # not the member built for the host
+            if r["branch"] != "chosen-folded":  # the chosen-folded row is the member built for the host, on a host too short for any draped duvet
+                self.assertNotEqual(r["current"], str(round(r["host"]["w"] * 100 - 4)))  # not the member built for the host
 
     def test_explicit_size_fixture_is_committed_and_current(self):
         want = gen.explicit_size_fixture(self.p, self.b)
         got = json.loads((HERE / "explicit-size-matrix-24b2.json").read_text("utf-8"))
         self.assertEqual(got, want)
         self.assertEqual(len(got), 48)
-        self.assertEqual({(r["leaf"], r["member"]) for r in got}, {(lf, m) for lf in gen.DRAPE_LEAVES for m in WIDTHS})
+        self.assertEqual({(r["leaf"], r["member"]) for r in got}, {(lf, m) for lf in ("yorgan-nevresim", "carsaf") for m in WIDTHS})
         self.assertTrue(all(r["host"]["softHostGuests"] == [r["leaf"]] and r["host"]["seatFraction"] == 0.45 for r in got))
         self.assertEqual({r["bed"] for r in got}, {f"yatak-baza-kapitone-gri-{s}" for s in ("90x190", "100x200", "140x190", "180x200")})
 
     def test_fixture_generation_refuses_a_drifted_drape_file(self):
         drape = json.loads(DRAPE.read_text("utf-8"))
-        for aid in ("yorgan-nevresim-ranforce-gri-160", "yorgan-nevresim-ranforce-beyaz-160"):
-            drape["assets"][aid]["drape"]["down"] = 0.17
+        drape["assets"]["yorgan-nevresim-ranforce-gri-160"]["drape"]["down"] = 0.40  # height above rest 0.226 - 0.40 < 0: fails its own rule
         with self.assertRaises(gen.ContractError):
             gen.fit_fixture(self.p, self.b, drape)
         with self.assertRaises(gen.ContractError):
