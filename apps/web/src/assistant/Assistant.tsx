@@ -12,12 +12,9 @@ import {
   X,
   Lock,
   Plus,
-  Scale,
-  Sofa,
   Sparkles,
   Square,
   Trash2,
-  Wallet,
 } from 'lucide-react';
 import { Link } from 'react-router';
 import { z } from 'zod';
@@ -622,7 +619,6 @@ function AssistantSession({
     errorKey === 'AI_RATE_LIMITED' ||
     errorKey === 'CHAT_TOO_LONG' ||
     String(errorKey).startsWith('IMAGE');
-  const promptIcons = { chairs: Sofa, compare: Scale, budget: Wallet } as const;
   const lockedMode = (value: ChatMode) =>
     !authenticated ? value !== 'fast' : value !== 'auto' && !status?.tiers.includes(value);
   const canContinueFast =
@@ -798,32 +794,25 @@ function AssistantSession({
               </div>
             )}
             {!loading && !messages.length && (
-              <div className="my-auto flex flex-col items-center text-center">
-                <span className="flex size-12 items-center justify-center rounded-2xl bg-emerald-100 text-emerald-600">
-                  <Sparkles aria-hidden className="size-6" />
-                </span>
-                <h2 className="mt-4 text-xl font-semibold tracking-tight text-ink-950 sm:text-2xl">
+              <div className="ai-welcome relative isolate my-auto flex flex-col items-start py-6 text-left">
+                {/* One soft, static copper cloud ties the welcome to the chat haze; decorative only. */}
+                <span aria-hidden className="pointer-events-none absolute -left-8 -top-10 -z-10 size-60 rounded-full bg-ai-bubble/[0.13] blur-3xl" />
+                <h2 className="ai-welcome-item max-w-[18ch] font-display text-[30px] font-semibold leading-[1.08] tracking-[-0.03em] text-ink-950 [font-optical-sizing:auto] [text-wrap:balance] sm:max-w-[22ch] sm:text-4xl">
                   {t('assistant.welcome')}
                 </h2>
-                <p className="mt-2 max-w-sm text-sm text-ink-700">{t('assistant.intro')}</p>
+                <p className="ai-welcome-item mt-3 max-w-md text-[15px] leading-6 text-ink-700 [text-wrap:balance]">{t('assistant.intro')}</p>
                 {allowed && (
-                  <div className="mt-6 flex w-full max-w-md flex-col gap-2">
-                    {(['chairs', 'compare', 'budget'] as const).map((key) => {
-                      const Icon = promptIcons[key];
-                      return (
-                        <button
-                          key={key}
-                          className={`group flex items-center gap-3 rounded-xl border border-ink-200 bg-white px-3 py-3 text-left text-sm font-medium text-ink-900 transition-colors hover:border-ink-300 hover:bg-ink-50 ${focusRing}`}
-                          onClick={() => void send(undefined, t(`assistant.prompts.${key}`))}
-                        >
-                          <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-emerald-100 text-emerald-600">
-                            <Icon aria-hidden className="size-4" />
-                          </span>
-                          <span className="min-w-0 flex-1">{t(`assistant.prompts.${key}`)}</span>
-                          <ArrowUpRight aria-hidden className="size-4 shrink-0 text-ink-500" />
-                        </button>
-                      );
-                    })}
+                  <div className="mt-7 flex flex-wrap gap-2.5">
+                    {(['chairs', 'compare', 'budget'] as const).map((key) => (
+                      <button
+                        key={key}
+                        type="button"
+                        className={`ai-glass-btn ai-welcome-item min-h-11 cursor-pointer rounded-[1.375rem] px-4 py-2.5 text-left text-sm font-medium leading-snug ${focusRing}`}
+                        onClick={() => void send(undefined, t(`assistant.prompts.${key}`))}
+                      >
+                        {t(`assistant.prompts.${key}`)}
+                      </button>
+                    ))}
                   </div>
                 )}
               </div>
