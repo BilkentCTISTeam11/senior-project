@@ -9277,6 +9277,8 @@
     "input": "Renoda AI'a bir mesaj yaz…",
     "keyboard": "Enter: gönder · Shift+Enter: yeni satır",
     "stop": "Durdur",
+    "stopped": "Durduruldu",
+    "retry": "Yeniden dene",
     "send": "Gönder",
     "close": "Renoda AI'ı kapat",
     "mapLabel": "{{vendor}} mağazalarının haritası",

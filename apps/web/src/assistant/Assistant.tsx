@@ -4,7 +4,6 @@ import {
   ArrowDown,
   ArrowUp,
   ArrowUpRight,
-  Check,
   ChevronDown,
   History,
   ImagePlus,
@@ -63,6 +62,7 @@ function upgradeDetails(data: unknown): UpgradeDetails {
 }
 const modes: ChatMode[] = ['auto', 'fast', 'balanced', 'strong'];
 const toolNames: readonly string[] = CHAT_TOOL_NAMES;
+const retryableErrors = new Set(['CHAT_FAILED', 'CHAT_TIMEOUT', 'CHAT_RATE_LIMITED', 'CHAT_BUSY']);
 interface ConversationPage {
   items: Conversation[];
   page: number;
@@ -157,11 +157,11 @@ function AssistantSession({
     clearPhoto();
     if (!file || !authenticated || !imageConsent) return;
     if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
-      setError('IMAGE_INVALID');
+      reportError('IMAGE_INVALID');
       return;
     }
     if (!file.size || file.size > 4 * 1024 * 1024) {
-      setError('IMAGE_TOO_LARGE');
+      reportError('IMAGE_TOO_LARGE');
       return;
     }
     const generation = photoGeneration.current;
@@ -175,13 +175,13 @@ function AssistantSession({
       const prefix = `data:${file.type};base64,`;
       if (value.startsWith(prefix) && value.length > prefix.length)
         setPhoto({ mediaType: file.type, data: value.slice(prefix.length) });
-      else setError('IMAGE_INVALID');
+      else reportError('IMAGE_INVALID');
       setReadingPhoto(false);
       photoReader.current = null;
     };
     reader.onerror = () => {
       if (generation !== photoGeneration.current) return;
-      setError('IMAGE_INVALID');
+      reportError('IMAGE_INVALID');
       setReadingPhoto(false);
       photoReader.current = null;
     };
@@ -196,8 +196,24 @@ function AssistantSession({
   );
   const [mode, setMode] = useState<ChatMode>(authenticated ? 'auto' : 'fast');
   const [busy, setBusy] = useState(false);
+  const [stopped, setStopped] = useState(false);
+  const [stoppedMessageId, setStoppedMessageId] = useState<string | null>(null);
+  const [resend, setResend] = useState<{ text: string; code: string | null } | null>(null);
+  const lastSend = useRef<{ text: string } | null>(null);
+  const turnRow = useRef<string | null>(null);
+  const currentMessages = useRef(messages);
+  useEffect(() => { currentMessages.current = messages; }, [messages]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  function reportError(code: string) {
+    setResend(null);
+    setError(code);
+  }
+  useEffect(() => {
+    // Clear retry context when its banner is dismissed, as required by AP-01a.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (error === null) setResend((previous) => previous?.code ? null : previous);
+  }, [error]);
   const [upgradeInfo, setUpgradeInfo] = useState<UpgradeDetails>({});
   const [notice, setNotice] = useState<string | null>(null);
   const [tools, setTools] = useState<Record<string, string>>({});
@@ -271,7 +287,7 @@ function AssistantSession({
         }
       } catch (failure) {
         if (!init.signal.aborted)
-          setError(failure instanceof ChatApiError ? failure.code : 'CHAT_FAILED');
+          reportError(failure instanceof ChatApiError ? failure.code : 'CHAT_FAILED');
       } finally {
         if (!init.signal.aborted) setLoading(false);
       }
@@ -319,6 +335,10 @@ function AssistantSession({
     return next;
   }
   function reset() {
+    setStopped(false);
+    setResend(null);
+    lastSend.current = null;
+    turnRow.current = null;
     dictation.cancel();
     panel?.onHome?.();
     active.current?.abort();
@@ -338,6 +358,10 @@ function AssistantSession({
     setTier(null);
   }
   async function select(id: string) {
+    setStopped(false);
+    setResend(null);
+    lastSend.current = null;
+    turnRow.current = null;
     dictation.cancel();
     panel?.onChat();
     stuck.current = true;
@@ -357,7 +381,7 @@ function AssistantSession({
       await loadConversation(id, run.signal);
     } catch (failure) {
       if (!run.signal.aborted)
-        setError(failure instanceof ChatApiError ? failure.code : 'CHAT_FAILED');
+        reportError(failure instanceof ChatApiError ? failure.code : 'CHAT_FAILED');
     } finally {
       if (!run.signal.aborted) setLoading(false);
     }
@@ -368,6 +392,10 @@ function AssistantSession({
     setBusy(false);
     setLoading(false);
     if (id === conversation) {
+      setStopped(false);
+      setResend(null);
+      lastSend.current = null;
+      turnRow.current = null;
       rememberConversation(null);
       setMessages([]);
     }
@@ -381,7 +409,7 @@ function AssistantSession({
       if (!run.signal.aborted) await list(run.signal);
     } catch (failure) {
       if (!run.signal.aborted)
-        setError(failure instanceof ChatApiError ? failure.code : 'CHAT_FAILED');
+        reportError(failure instanceof ChatApiError ? failure.code : 'CHAT_FAILED');
     }
   }
   const allowed = config?.enabled && (authenticated ? status?.enabled : config.anonymousEnabled);
@@ -390,11 +418,13 @@ function AssistantSession({
     enabled: dictationEnabled, language: dictationLanguage,
     onText: (text) => setInput((draft) => `${draft}${draft && !/\s$/.test(draft) ? ' ' : ''}${text}`.slice(0, 4000)),
   });
-  async function send(event?: FormEvent, prompt?: string) {
+  async function send(event?: FormEvent, prompt?: string, retry = false) {
     event?.preventDefault();
-    const attachedPhoto = authenticated && imageConsent ? photo : null;
+    const attachedPhoto = !retry && authenticated && imageConsent ? photo : null;
     const text = (prompt ?? input).trim() || (attachedPhoto ? t('assistant.photo.prompt') : '');
     if (!text || text.length > 4000 || busy || loading || readingPhoto || !allowed) return;
+    setStopped(false);
+    setResend(null);
     panel?.onChat();
     if (authenticated && mode !== 'auto' && !status?.tiers.includes(mode)) {
       setError('CHAT_UPGRADE_REQUIRED');
@@ -418,13 +448,17 @@ function AssistantSession({
       setError('CHAT_TOO_LONG');
       return;
     }
+    lastSend.current = attachedPhoto ? null : { text };
+    turnRow.current = assistantId;
     setBusy(true);
     setError(null);
     setUpgradeInfo({});
     setNotice(null);
     setTools({});
-    setInput('');
-    clearPhoto();
+    if (!retry) {
+      setInput('');
+      clearPhoto();
+    }
     let terminal = false;
     const update = (fn: (row: ChatMessage) => ChatMessage) => {
       if (!run.signal.aborted)
@@ -552,7 +586,10 @@ function AssistantSession({
         if (name === 'error') {
           if (typeof data.code === 'string') endChatSessionIfRevoked(data.code);
           terminal = true;
-          setError(typeof data.code === 'string' ? data.code : 'CHAT_FAILED');
+          turnRow.current = null;
+          const code = typeof data.code === 'string' ? data.code : 'CHAT_FAILED';
+          setError(code);
+          setResend(lastSend.current && retryableErrors.has(code) ? { text: lastSend.current.text, code } : null);
           setUpgradeInfo(upgradeDetails(data));
           update((row) => ({
             ...row,
@@ -561,14 +598,24 @@ function AssistantSession({
             modular: undefined,
           }));
         }
-        if (name === 'done') terminal = true;
+        if (name === 'done') {
+          terminal = true;
+          // Transport may stay open after done; Stop must not interrupt a completed turn.
+          turnRow.current = null;
+        }
       };
       await readChatEvents(response.body, receive, run.signal);
       if (!terminal && !run.signal.aborted) throw new ChatApiError('CHAT_FAILED');
+      if (!run.signal.aborted) {
+        setBusy(false);
+        setTools({});
+      }
       if (authenticated && !run.signal.aborted) await list(run.signal).catch(() => undefined);
     } catch (failure) {
       if (!run.signal.aborted) {
-        setError(failure instanceof ChatApiError ? failure.code : 'CHAT_FAILED');
+        const code = failure instanceof ChatApiError ? failure.code : 'CHAT_FAILED';
+        setError(code);
+        setResend(lastSend.current && retryableErrors.has(code) ? { text: lastSend.current.text, code } : null);
         update((row) => ({
           ...row,
           truncated: Boolean(row.text),
@@ -579,7 +626,8 @@ function AssistantSession({
     } finally {
       if (!run.signal.aborted) {
         setBusy(false);
-        editor.current?.focus();
+        const focused = document.activeElement;
+        if (!focused || focused === document.body || editor.current?.form?.contains(focused)) editor.current?.focus();
       }
     }
   }
@@ -745,7 +793,7 @@ function AssistantSession({
                     onClick={() => {
                       const run = start();
                       void list(run.signal, page + 1, true).catch(() => {
-                        if (!run.signal.aborted) setError('CHAT_FAILED');
+                        if (!run.signal.aborted) reportError('CHAT_FAILED');
                       });
                     }}
                   >
@@ -842,7 +890,7 @@ function AssistantSession({
                   {row.text.trim() !== '' && <div data-testid="assistant-text-bubble" className={`max-w-[90%] ${panel?.fullPage ? 'ai-haze-ai' : ''} rounded-2xl rounded-bl-md bg-ai-bubble px-4 py-3 text-[15.5px] font-medium leading-relaxed text-ai-bubble-ink shadow-sm`}>
                     <ChatText text={row.text} products={row.products} variant="assistant" />
                   </div>}
-                  {row.truncated && (
+                  {row.truncated && !(stopped && row.id === stoppedMessageId) && (
                     <p className="mt-2 flex items-center gap-1.5 text-xs text-ink-700">
                       <AlertCircle aria-hidden className="size-3.5 shrink-0 text-warning-600" />
                       {t('assistant.partial')}
@@ -905,7 +953,7 @@ function AssistantSession({
                 </article>
               ),
             )}
-            {(busy || Object.keys(tools).length > 0) && (
+            {busy && (
               <div className="flex flex-wrap items-center gap-2">
                 {busy && (!streaming || messages[messages.length - 1]?.text.trim() === '') && (
                   <p role="status" className="flex items-center gap-2 text-sm text-ink-700">
@@ -913,34 +961,37 @@ function AssistantSession({
                     {t('assistant.thinking')}
                   </p>
                 )}
-                {Object.entries(tools).map(([name, state]) => (
+                {Object.entries(tools).filter(([, state]) => state !== 'done').map(([name, state]) => (
                   <p
                     key={name}
                     className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs ${
                       state === 'started'
                         ? 'border-emerald-400/40 bg-emerald-100 text-ink-900'
-                        : state === 'done'
-                          ? 'border-ink-200 bg-ink-50 text-ink-700'
-                          : 'border-danger-600/30 bg-danger-600/10 text-ink-900'
+                        : 'border-danger-600/30 bg-danger-600/10 text-ink-900'
                     }`}
                     role="status"
                   >
                     {state === 'started' ? (
                       <SkeletonBar className="h-3 w-8" />
-                    ) : state === 'done' ? (
-                      <Check aria-hidden className="size-3.5 text-success-600" />
                     ) : (
                       <AlertCircle aria-hidden className="size-3.5 text-danger-600" />
                     )}
                     {toolLabel(t, name)}
-                    {state === 'done' ? (
-                      <span className="sr-only"> · {toolStatusLabel(t, state)}</span>
-                    ) : (
-                      <> · {toolStatusLabel(t, state)}</>
-                    )}
+                    <> · {toolStatusLabel(t, state)}</>
                   </p>
                 ))}
               </div>
+            )}
+            {stopped && !busy && (
+              <p className="text-sm text-ink-700">
+                {t('assistant.stopped')}
+                {resend && <>
+                  <span aria-hidden> · </span>
+                  <button type="button" className={`inline-flex min-h-11 items-center px-2 text-sm font-semibold text-emerald-700 hover:underline ${focusRing}`} onClick={() => void send(undefined, resend.text, true)}>
+                    {t('assistant.retry')}
+                  </button>
+                </>}
+              </p>
             )}
             {notice && (
               <p
@@ -966,6 +1017,11 @@ function AssistantSession({
                 />
                 <div className="min-w-0">
                   <p>{t(`assistant.errors.${errorKey}`)}</p>
+                  {resend && resend.code === error && !busy && (
+                    <button type="button" className={`${ctaSecondary} mt-2`} onClick={() => void send(undefined, resend.text, true)}>
+                      {t('assistant.retry')}
+                    </button>
+                  )}
                   {errorKey === 'CHAT_TOO_LONG' && (
                     <button type="button" className={`${ctaSecondary} mt-2`} onClick={reset}>
                       {t('assistant.new')}
@@ -1130,9 +1186,10 @@ function AssistantSession({
                 rows={1}
                 placeholder={t('assistant.input')}
                 className="block max-h-40 min-h-11 w-full resize-none bg-transparent px-3 py-2.5 text-[15px] leading-relaxed text-ink-950 [field-sizing:content] placeholder:text-ink-500 focus:outline-none max-sm:text-base"
-                disabled={busy || loading}
+                disabled={loading}
                 onKeyDown={(event) => {
                   if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                    if (busy) { event.preventDefault(); return; }
                     event.preventDefault();
                     void send();
                   }
@@ -1141,7 +1198,7 @@ function AssistantSession({
               {dictation.state !== 'idle' && <p role="status" className="px-3 py-1 text-xs text-emerald-700">{t(`assistant.dictation.${dictation.state}`)}</p>}
               {dictation.interim && <p aria-label={t('assistant.dictation.interim')} className="max-h-16 overflow-auto px-3 py-1 text-xs text-ink-500">{dictation.interim}</p>}
               {dictation.error && <p role="status" className="px-3 py-1 text-xs text-danger-600">{t(`assistant.dictation.errors.${dictation.error}`)}</p>}
-              <div className="flex items-center gap-1 px-0.5 pt-1">
+              <div className="flex min-w-0 items-center gap-1 px-0.5 pt-1">
                 {panel?.actions ? (
                   <details ref={actionsBox} className="relative" onClick={(event) => {
                     if (event.target instanceof Element && event.target.closest('button')) event.currentTarget.open = false;
@@ -1175,11 +1232,11 @@ function AssistantSession({
                     <ImagePlus aria-hidden className="size-5" />
                   </button>
                 ))}
-                <div className="flex min-w-0 items-center gap-2">
+                <div className="flex min-w-0 flex-1 items-center gap-2">
                   <label className="sr-only" htmlFor="assistant-mode">
                     {t('assistant.mode')}
                   </label>
-                  <div className="relative">
+                  <div className="relative min-w-0 max-w-full">
                     {modeLocked && (
                       <Lock
                         aria-hidden
@@ -1191,11 +1248,12 @@ function AssistantSession({
                       id="assistant-mode"
                       value={mode}
                       disabled={busy}
-                      className={`ai-chip h-9 cursor-pointer appearance-none rounded-full border-0 text-xs font-medium text-ink-900 focus:outline-none disabled:cursor-default disabled:opacity-50 ${modeLocked ? 'ai-chip--locked pl-8 pr-7' : 'pl-3 pr-7'}`}
+                      className={`ai-chip h-9 max-sm:h-11 w-full min-w-0 truncate cursor-pointer appearance-none rounded-full border-0 text-xs font-medium text-ink-900 focus:outline-none disabled:cursor-default disabled:opacity-50 ${modeLocked ? 'ai-chip--locked pl-8 pr-7' : 'pl-3 pr-7'}`}
                       onChange={(event) => {
                         const next = event.target.value as ChatMode;
                         setMode(next);
-                        setError(lockedMode(next) ? 'CHAT_UPGRADE_REQUIRED' : null);
+                        if (lockedMode(next)) reportError('CHAT_UPGRADE_REQUIRED');
+                        else setError(null);
                         setUpgradeInfo(
                           lockedMode(next)
                             ? upgradeDetails({
@@ -1239,15 +1297,18 @@ function AssistantSession({
                     title={t('assistant.stop')}
                     className="ai-send ai-send--stop flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full sm:size-10"
                     onClick={() => {
+                      const rowId = turnRow.current;
+                      const previousSend = lastSend.current;
                       active.current?.abort();
                       setBusy(false);
-                      setMessages((old) =>
-                        old.map((row, index) =>
-                          index === old.length - 1 && row.role === 'assistant'
-                            ? { ...row, truncated: true }
-                            : row,
-                        ),
-                      );
+                      setTools({});
+                      editor.current?.focus();
+                      if (currentMessages.current.some((row) => row.id === rowId)) {
+                        setStopped(true);
+                        setStoppedMessageId(rowId);
+                        setResend(previousSend && { text: previousSend.text, code: null });
+                        setMessages((old) => old.map((row) => row.id === rowId ? { ...row, truncated: true } : row));
+                      }
                     }}
                   >
                     <Square aria-hidden className="size-4 fill-current" />

@@ -102,6 +102,13 @@ async function click(text: string) {
   expect(target).toBeTruthy();
   await act(async () => target!.click());
 }
+async function clickLabel(label: string) {
+  const target = container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+  expect(target).not.toBeNull();
+  await act(async () => target!.click());
+}
+const messagePosts = () => fetcher.mock.calls.filter(([url, init]) => String(url).endsWith('/messages') && init?.method === 'POST');
+const postedText = (index = 0): string => JSON.parse(String(messagePosts()[index]![1]?.body)).text;
 async function chooseMode(mode: string) {
   const select = container.querySelector<HTMLSelectElement>('#assistant-mode')!;
   await act(async () => {
@@ -159,6 +166,205 @@ afterEach(async () => {
 });
 
 describe('Assistant', () => {
+  it('sends the full visible suggestion unchanged, as before AP-01a', async () => {
+    await mount();
+    const suggestion = buttons('Find comfortable sofas')[0]!;
+    // click() matches a substring; f5d0df46 already sent this full localized prompt.
+    expect(suggestion.textContent).toBe('Find comfortable sofas for a small living room.');
+    await act(async () => suggestion.click());
+    expect(postedText()).toBe(suggestion.textContent);
+    await emit('done', { messageId: 'a1' }, true);
+  });
+  it('preserves a manually typed shorter message verbatim when sending and retrying', async () => {
+    await mount(); await typeDraft('Find comfortable sofas'); await clickLabel('Send');
+    expect(postedText()).toBe('Find comfortable sofas');
+    await emit('error', { code: 'CHAT_FAILED' }, true); await click('Try again');
+    expect(postedText(1)).toBe('Find comfortable sofas');
+    await emit('done', { messageId: 'a2' }, true);
+  });
+  it('keeps the composer usable while busy, suppresses Enter and preserves the next draft', async () => {
+    await mount();
+    await click('Find comfortable sofas');
+    const textarea = container.querySelector('textarea')!;
+    expect(textarea.disabled).toBe(false);
+    await typeDraft('My next draft');
+    let enter!: KeyboardEvent;
+    await act(async () => { enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }); textarea.dispatchEvent(enter); });
+    expect(enter.defaultPrevented).toBe(true);
+    expect(messagePosts()).toHaveLength(1);
+    expect(textarea.value).toBe('My next draft');
+    expect(container.querySelector('button[aria-label="Send"]')).toBeNull();
+    expect(container.querySelector('button[aria-label="Stop"]')).not.toBeNull();
+    expect(container.querySelector<HTMLSelectElement>('#assistant-mode')!.disabled).toBe(true);
+    expect(container.querySelector('[role="log"]')?.getAttribute('aria-busy')).toBe('true');
+    await emit('done', { messageId: 'a1' }, true);
+    expect(textarea.value).toBe('My next draft');
+    expect(container.querySelector<HTMLButtonElement>('button[aria-label="Send"]')!.disabled).toBe(false);
+  });
+  it('does not steal focus from a grounded link when streaming finishes', async () => {
+    await mount(); await click('Find comfortable sofas');
+    await emit('products', { items: [product] });
+    await emit('delta', { text: '[chair](/p/oak-chair)' });
+    const link = container.querySelector<HTMLAnchorElement>('[data-testid="assistant-text-bubble"] a[href="/p/oak-chair"]')!;
+    expect(link).not.toBeNull(); link.focus();
+    await emit('done', { messageId: 'a1' }, true);
+    expect(document.activeElement).toBe(link);
+  });
+  it('lets the phone mode picker shrink without stretching its desktop content wrapper', async () => {
+    await mount();
+    const select = container.querySelector<HTMLSelectElement>('#assistant-mode')!;
+    expect(select.classList.contains('min-w-0')).toBe(true); expect(select.classList.contains('truncate')).toBe(true);
+    expect(select.classList.contains('w-full')).toBe(true); expect(select.classList.contains('h-9')).toBe(true);
+    expect(select.classList.contains('max-sm:h-11')).toBe(true);
+    const relative = select.parentElement!;
+    expect(relative.classList.contains('min-w-0')).toBe(true); expect(relative.classList.contains('max-w-full')).toBe(true);
+    expect(relative.classList.contains('flex-1')).toBe(false); expect(relative.classList.contains('grow')).toBe(false);
+    const wrapper = relative.parentElement!;
+    expect(wrapper.classList.contains('min-w-0')).toBe(true); expect(wrapper.classList.contains('flex-1')).toBe(true);
+    expect(wrapper.parentElement!.classList.contains('min-w-0')).toBe(true);
+  });
+  it('hides completed progress chips and clears every chip when the reply ends', async () => {
+    await mount(); await click('Find comfortable sofas');
+    await emit('tool', { name: 'search_products', status: 'started' });
+    expect(container.textContent).toContain('Searching the catalogue');
+    await emit('tool', { name: 'search_products', status: 'done' });
+    expect(container.textContent).not.toContain('Searching the catalogue');
+    await emit('delta', { text: 'Finished answer' });
+    await emit('done', { messageId: 'a1' }, true);
+    expect(container.querySelector('[role="log"] [role="status"]')).toBeNull();
+  });
+  it('keeps a failed tool No result chip only until the turn ends', async () => {
+    await mount(); await click('Find comfortable sofas');
+    await emit('tool', { name: 'search_products', status: 'started' });
+    await emit('tool', { name: 'search_products', status: 'error' });
+    expect([...container.querySelectorAll('[role="status"]')].some((chip) => chip.textContent?.includes('No result'))).toBe(true);
+    await emit('done', { messageId: 'a1' }, true);
+    expect(container.textContent).not.toContain('No result');
+    expect(container.querySelector('[role="log"] [role="status"]')).toBeNull();
+  });
+  it('stops only the current turn, clears progress and retries its text using the current mode without losing a draft', async () => {
+    await mount(); await click('Find comfortable sofas');
+    const originalSignal = requestSignal;
+    await emit('tool', { name: 'search_products', status: 'started' });
+    await emit('delta', { text: 'A partial stopped answer' });
+    await clickLabel('Stop');
+    expect(originalSignal?.aborted).toBe(true);
+    expect(container.querySelector('[role="log"] .skeleton-shimmer')).toBeNull();
+    expect(container.querySelector('[data-testid="assistant-text-bubble"]')?.textContent).toContain('A partial stopped answer');
+    expect(container.textContent).toContain('Stopped'); expect(buttons('Try again')).toHaveLength(1);
+    expect(container.textContent).not.toContain('Send a new message to continue');
+    expect(document.activeElement).toBe(container.querySelector('textarea'));
+    const stoppedLine = buttons('Try again')[0]!.parentElement!;
+    expect(stoppedLine.tagName).toBe('P'); expect(stoppedLine.hasAttribute('role')).toBe(false);
+    expect(buttons('Try again')[0]!.classList.contains('min-h-11')).toBe(true);
+    await chooseMode('balanced'); await typeDraft('Keep this next draft');
+    await click('Try again');
+    expect(messagePosts()).toHaveLength(2);
+    expect(JSON.parse(String(messagePosts()[1]![1]?.body))).toMatchObject({ text: postedText(), mode: 'balanced' });
+    expect(container.querySelector('textarea')!.value).toBe('Keep this next draft');
+    expect(container.querySelectorAll('[data-role="user"]')).toHaveLength(2);
+    expect(container.textContent).toContain('A partial stopped answer');
+    await emit('done', { messageId: 'a2' }, true);
+  });
+  it('uses the Turkish stopped and retry labels', async () => {
+    await mount(<Assistant />, '/', 'tr');
+    const suggestion = container.querySelector<HTMLButtonElement>('.ai-welcome button')!;
+    await act(async () => suggestion.click());
+    await emit('delta', { text: 'Kısmi yanıt' });
+    await clickLabel('Durdur');
+    expect(container.textContent).toContain('Durduruldu'); expect(buttons('Yeniden dene')).toHaveLength(1);
+  });
+  it('does not mark an earlier answer interrupted when stopped during a pending status refresh', async () => {
+    await mount(); await click('Chairs');
+    const implementation = fetcher.getMockImplementation()!;
+    let finish!: (response: Response) => void;
+    fetcher.mockImplementation((url, init) => String(url).endsWith('/status')
+      ? new Promise<Response>((resolve) => { finish = resolve; }) : implementation(url, init));
+    await typeDraft('New question'); await clickLabel('Send'); await clickLabel('Stop');
+    expect(container.textContent).toContain('Previous answer');
+    expect(container.textContent).not.toContain('Stopped'); expect(container.textContent).not.toContain('interrupted');
+    expect(buttons('Try again')).toHaveLength(0); expect(messagePosts()).toHaveLength(0);
+    await act(async () => finish(json(status)));
+    expect(container.textContent).toContain('Previous answer'); expect(container.textContent).not.toContain('interrupted');
+  });
+  it('does not interrupt a terminal answer when Stop is clicked before the stream closes', async () => {
+    await mount(); await click('Find comfortable sofas');
+    await emit('delta', { text: 'Already complete answer' });
+    await emit('done', { messageId: 'a1' }); // Deliberately leave the transport open.
+    const signal = requestSignal;
+    await clickLabel('Stop');
+    expect(signal?.aborted).toBe(true);
+    expect(container.querySelector('[data-testid="assistant-text-bubble"]')?.textContent).toBe('Already complete answer');
+    expect(container.textContent).not.toContain('interrupted');
+    expect(container.textContent).not.toContain('Stopped');
+    expect(buttons('Try again')).toHaveLength(0);
+  });
+  it('releases the composer at done before the history refresh finishes', async () => {
+    await mount(); await click('Find comfortable sofas');
+    const implementation = fetcher.getMockImplementation()!;
+    let finish!: (response: Response) => void;
+    fetcher.mockImplementation((url, init) => String(url).includes('/conversations?page=')
+      ? new Promise<Response>((resolve) => { finish = resolve; }) : implementation(url, init));
+    await emit('delta', { text: 'Complete answer' });
+    await emit('done', { messageId: 'a1' }, true);
+    expect(finish).toBeTypeOf('function');
+    expect(container.querySelector('button[aria-label="Send"]')).not.toBeNull();
+    expect(container.querySelector('button[aria-label="Stop"]')).toBeNull();
+    await act(async () => finish(json({ items: [summary], page: 1, hasMore: false })));
+    expect(container.textContent).not.toContain('interrupted');
+  });
+  it.each(['CHAT_FAILED', 'CHAT_TIMEOUT', 'CHAT_RATE_LIMITED', 'CHAT_BUSY'])('offers an explicit same-text retry for recoverable SSE %s', async (code) => {
+    await mount(); await click('Find comfortable sofas');
+    await emit('error', { code }, true);
+    expect(buttons('Try again')).toHaveLength(1); expect(messagePosts()).toHaveLength(1);
+    await click('Try again');
+    expect(messagePosts()).toHaveLength(2);
+    expect(JSON.parse(String(messagePosts()[1]![1]?.body))).toMatchObject({ text: postedText() });
+    await emit('done', { messageId: 'a2' }, true);
+  });
+  it('offers an explicit retry when the spending fetch rejects with TypeError', async () => {
+    const implementation = fetcher.getMockImplementation()!; let failed = false;
+    fetcher.mockImplementation((url, init) => { if (String(url).endsWith('/messages') && !failed) { failed = true; return Promise.reject(new TypeError('Network lost')); } return implementation(url, init); });
+    await mount(); await click('Find comfortable sofas');
+    expect(buttons('Try again')).toHaveLength(1); expect(messagePosts()).toHaveLength(1);
+    await click('Try again'); expect(messagePosts()).toHaveLength(2);
+    expect(JSON.parse(String(messagePosts()[1]![1]?.body))).toMatchObject({ text: postedText() });
+    await emit('done', { messageId: 'a2' }, true);
+  });
+  it.each(['CHAT_UPGRADE_REQUIRED', 'AI_RATE_LIMITED', 'AI_NOT_CONFIGURED', 'CHAT_DISABLED', 'TOKEN_INVALID', 'NOT_FOUND', 'IMAGE_INVALID'])('does not offer a retry for nonrecoverable SSE %s', async (code) => {
+    await mount(); await click('Find comfortable sofas'); await emit('error', { code }, true);
+    expect(buttons('Try again')).toHaveLength(0); expect(messagePosts()).toHaveLength(1);
+  });
+  it('keeps only New chat for CHAT_TOO_LONG', async () => {
+    await mount(); await click('Find comfortable sofas'); await emit('error', { code: 'CHAT_TOO_LONG' }, true);
+    const banner = container.querySelector('[role="alert"]')!;
+    expect(banner.textContent).toContain('New chat'); expect(banner.textContent).not.toContain('Try again');
+  });
+  it('clears an old retry when an unrelated delete reports the same error without first clearing the banner', async () => {
+    await mount(); await click('Find comfortable sofas');
+    await emit('error', { code: 'CHAT_FAILED' }, true);
+    expect(buttons('Try again')).toHaveLength(1);
+    const implementation = fetcher.getMockImplementation()!;
+    fetcher.mockImplementation((url, init) => init?.method === 'DELETE'
+      ? Promise.resolve(new Response(JSON.stringify({ code: 'CHAT_FAILED' }), { status: 500 })) : implementation(url, init));
+    // c1 is a different conversation from the failed turn's c2; no mode/error reset in between.
+    await click('Delete');
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain('The answer could not be completed');
+    expect(buttons('Try again')).toHaveLength(0);
+    expect(messagePosts()).toHaveLength(1);
+  });
+  it('clears a failed-turn retry before an unrelated conversation deletion error', async () => {
+    await mount(); await click('Find comfortable sofas'); await emit('error', { code: 'CHAT_FAILED' }, true);
+    expect(buttons('Try again')).toHaveLength(1); await chooseMode('balanced');
+    expect(buttons('Try again')).toHaveLength(0);
+    const implementation = fetcher.getMockImplementation()!;
+    fetcher.mockImplementation((url, init) => init?.method === 'DELETE'
+      ? Promise.resolve(new Response(JSON.stringify({ code: 'CHAT_FAILED' }), { status: 500 })) : implementation(url, init));
+    await click('Delete');
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain('The answer could not be completed');
+    expect(buttons('Try again')).toHaveLength(0); expect(messagePosts()).toHaveLength(1);
+  });
+
   it('restores the open conversation on remount without sending a message', async () => {
     await mount(<Assistant designId="design-a" />);
     await click('Chairs');
@@ -245,9 +451,13 @@ describe('Assistant', () => {
     expect(bubble.textContent).not.toContain('Searching the catalogue');
     expect(container.querySelector('a[href="/p/oak-chair"]')).not.toBeNull();
     await emit('tool', { name: 'search_products', status: 'done' });
+    expect(container.textContent).not.toContain('Searching the catalogue');
     await emit('notice', { code: 'max_tokens' });
     await emit('usage', { creditsLeft: 299, creditsUsed: 1, dailyLeft: 29 });
     await emit('done', { messageId: 'a1' }, true);
+    expect(container.querySelectorAll('[role="status"]').length).toBe(1); // Only the max_tokens notice remains.
+    expect(container.querySelectorAll('[role="status"] .skeleton-shimmer')).toHaveLength(0);
+    expect(container.textContent).not.toContain('Searching the catalogue');
     expect(document.body.textContent).toContain('299 credits');
     expect(document.body.textContent).toContain('I shortened');
     expect(bubble.textContent).not.toContain('I shortened');
@@ -365,6 +575,7 @@ describe('Assistant', () => {
     expect(container.querySelector('a[href="/plans"]')).not.toBeNull();
     expect(buttons('Continue with Fast')).toHaveLength(0);
     expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith('/messages'))).toHaveLength(1);
+    expect(buttons('Try again')).toHaveLength(0);
   });
   it.each([{ creditsLeft: 0 }, { dailyLeft: 0 }, { tiers: ['balanced'] }])(
     'does not offer Fast without entitlement or remaining allowance: %j',
@@ -406,6 +617,7 @@ describe('Assistant', () => {
     await mount();
     await click('Find comfortable sofas');
     expect(document.body.textContent).toContain('usage limit');
+    expect(buttons('Try again')).toHaveLength(0);
     expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith('/messages'))).toHaveLength(1);
   });
   it('clears private history when a spending POST revokes the session after status succeeds', async () => {
@@ -440,6 +652,22 @@ describe('Assistant', () => {
     expect(call[1]?.headers).not.toHaveProperty('Authorization');
     expect(container.querySelector('details')).toBeNull();
     expect(localStorage.getItem('assistant')).toBeNull();
+  });
+  it('retries an anonymous stopped turn with the original posted text and fast mode', async () => {
+    useAuthStore.setState({ accessToken: null, principal: null });
+    const implementation = fetcher.getMockImplementation()!;
+    fetcher.mockImplementation(async (url, init) => String(url).endsWith('/config')
+      ? json({ enabled: true, anonymousEnabled: true }) : implementation(url, init));
+    await mount(); await click('Find comfortable sofas');
+    const originalText = postedText();
+    await emit('delta', { text: 'Guest answer' });
+    await clickLabel('Stop');
+    expect(requestSignal?.aborted).toBe(true); expect(container.textContent).toContain('Stopped');
+    await click('Try again');
+    const guestCalls = fetcher.mock.calls.filter(([url]) => String(url).endsWith('/anonymous/messages'));
+    expect(guestCalls).toHaveLength(2);
+    expect(JSON.parse(String(guestCalls[1]![1]?.body))).toMatchObject({ text: originalText, mode: 'fast', history: [{ role: 'user', text: originalText }, { role: 'assistant', text: 'Guest answer' }] });
+    await emit('done', { messageId: null }, true);
   });
   it('traps dialog focus and handles Escape', async () => {
     const onClose = vi.fn();
@@ -507,6 +735,7 @@ describe('Assistant', () => {
     await emit('notice', { code: 'tier_capped' });
     await emit('error', { code: 'CHAT_DAILY_LIMIT' }, true);
     expect(document.body.textContent).toContain('daily message limit');
+    expect(buttons('Try again')).toHaveLength(0);
     expect(document.body.textContent).toContain('best mode in your plan');
   });
   it('shows a store map with addresses and a stores-page link from a map event', async () => {
@@ -749,6 +978,23 @@ describe('photo and commerce chat', () => {
       picker.dispatchEvent(new Event('change', { bubbles: true }));
     });
   }
+  it.each(['stop', 'error'] as const)('does not offer text retry after a photo turn ends with %s', async (ending) => {
+    await mount(); await consent(); await attach(); await act(async () => readers[0]!.finish());
+    await clickLabel('Send'); await emit('delta', { text: 'Photo reply' });
+    if (ending === 'stop') { await clickLabel('Stop'); expect(container.textContent).toContain('Stopped'); }
+    else await emit('error', { code: 'CHAT_FAILED' }, true);
+    expect(buttons('Try again')).toHaveLength(0); expect(messagePosts()).toHaveLength(1);
+  });
+  it('keeps a new photo and draft while retrying an earlier stopped text-only turn', async () => {
+    await mount(); await click('Find comfortable sofas'); await emit('delta', { text: 'Partial reply' }); await clickLabel('Stop');
+    await consent(); await attach(); await act(async () => readers[0]!.finish()); await typeDraft('Draft for the new photo');
+    expect(container.querySelector('img[alt="Selected photo"]')).not.toBeNull();
+    await click('Try again');
+    const posted = JSON.parse(String(messagePosts()[1]![1]?.body));
+    expect(posted).toMatchObject({ text: postedText() }); expect(posted).not.toHaveProperty('image'); expect(posted).not.toHaveProperty('imageConsent');
+    expect(container.querySelector('textarea')!.value).toBe('Draft for the new photo'); expect(container.querySelector('img[alt="Selected photo"]')).not.toBeNull();
+    await emit('done', { messageId: 'a2' }, true);
+  });
   it('requires consent, sends one photo only with explicit consent and leaves only a history placeholder', async () => {
     await mount();
     expect(container.querySelector('input[type="file"]')).toBeNull();
