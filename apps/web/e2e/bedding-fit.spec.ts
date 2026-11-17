@@ -2,120 +2,49 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
 import { keepModuleEntries } from './moduleEntries';
+import {
+  DUVET120,
+  DUVET160,
+  FIXTURE,
+  PILLOW,
+  SEAT_FRACTION,
+  addMemberOnTop,
+  approvedVendor,
+  openEditor as openEditorFor,
+  publishProduct,
+  replaceBed,
+  routeFixture,
+  stamp,
+  storeEval,
+  type Headers,
+  type Issue,
+} from './beddingWorld';
 
 /**
  * Task 66-D part 5: bedding on a bed (Üstüne ekle, default spots, layers, save), end to end. The world is built through the
  * API like placement-rules.spec.ts: an approved vendor lists a bed, a duvet, a bedspread, a throw and two pillows with
  * generated parametric models (the worker must run). The seeded dining table is the carriesItems host that must refuse a duvet.
  *
- * NOT covered here: the SIZE-family cases (180 duvet -> 160 member, 2'li kept, bed replace 160 -> 120 swapping the guests).
- * No existing API creates a product family (only `e2e/fixtures/family-variants.sql` and the importer do; the admin
- * endpoint only edits members), so those three tests are skipped placeholders; the store cases live in editor.bedding.*.test.ts.
+ * The SIZE-family cases (180 duvet -> 160 member, 2'li kept, bed replace 160 -> 120 swapping the guests) run on the catalogue window's
+ * fixture (`fixtures/bedding-family.sql`, ids `e2e-bedfam-*`, a scratch `*_e2e` database that holds it; no API creates a product family).
+ * They need the API flag `BEDDING_DRAPE_ENABLED=true` and the web build flag `VITE_DECLARE_BEDDING_DRAPE=1` (the fixture duvets carry drape
+ * data, so the 160 member is placed draped at seat - down); the drape cases themselves are in bedding-drape.spec.ts.
  * Evidence: docs/tasks/66-D-evidence/*.png (the 360 px shot comes from the mobile project).
  */
 test.beforeEach(keepModuleEntries);
+test.beforeEach(({ page }) => routeFixture(page));
 test.describe.configure({ mode: 'serial' });
 
-const stamp = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 const EVIDENCE = fileURLToPath(new URL('../../../docs/tasks/66-D-evidence/', import.meta.url));
-const PNG = Buffer.from(
-  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
-  'base64',
-);
-interface CategoryNode {
-  id: string;
-  slug: string;
-  children: CategoryNode[];
-}
-type Headers = Record<string, string>;
-interface Issue {
-  code: string;
-  severity: string;
-  itemIds: string[];
-  details?: { reason?: string };
-}
-
-async function login(request: APIRequestContext, email: string, password: string): Promise<Headers> {
-  const response = await request.post('/api/v1/auth/login', { data: { email, password } });
-  expect(response.ok()).toBeTruthy();
-  return { Authorization: `Bearer ${((await response.json()) as { accessToken: string }).accessToken}` };
-}
-const findSlug = (nodes: CategoryNode[], slug: string): CategoryNode | undefined => {
-  for (const node of nodes) {
-    if (node.slug === slug) return node;
-    const found = findSlug(node.children, slug);
-    if (found) return found;
-  }
-  return undefined;
-};
-
-async function approvedVendor(request: APIRequestContext): Promise<Headers> {
-  const email = `e2e-bedding-vendor-${stamp()}@test.local`;
-  const registration = await request.post('/api/v1/auth/register-vendor', {
-    data: {
-      name: 'E2E Yatak Tekstili',
-      email,
-      password: 'password123',
-      companyName: `E2E Yatak Tekstili ${stamp()}`,
-      taxId: '1234567890',
-      privacyConsent: true,
-      location: { name: 'Merkez', address: 'Test Cad. 10', city: 'İstanbul' },
-    },
-  });
-  expect(registration.ok()).toBeTruthy();
-  const admin = await login(request, 'admin@keyif.local', 'admin12345');
-  const pending = await request.get(`/api/v1/admin/vendors?status=PENDING&q=${encodeURIComponent(email)}`, { headers: admin });
-  const { items } = (await pending.json()) as { items: { id: string; user: { email: string } }[] };
-  const vendor = items.find((v) => v.user.email === email);
-  expect(vendor).toBeTruthy();
-  expect((await request.post(`/api/v1/admin/vendors/${vendor!.id}/approve`, { headers: admin, data: {} })).ok()).toBeTruthy();
-  return login(request, email, 'password123');
-}
-
-async function publishProduct(
-  request: APIRequestContext,
-  headers: Headers,
-  categorySlug: string,
-  anchorType: string,
-  fields: { name: string; width: number; depth: number; height: number },
-): Promise<string> {
-  // The four bedding categories are "thin" (fewer than 2 cards) and stay out of the public tree: ask for the sparse one.
-  const tree = await request.get('/api/v1/categories?sparse=1');
-  const category = findSlug((await tree.json()) as CategoryNode[], categorySlug);
-  expect(category, `${categorySlug} leaf`).toBeTruthy();
-  const created = await request.post('/api/v1/vendor/products', {
-    headers,
-    data: { ...fields, categoryId: category!.id, price: 1999, anchorType },
-  });
-  expect(created.ok(), await created.text()).toBeTruthy();
-  const { id } = (await created.json()) as { id: string };
-  expect(
-    (
-      await request.post(`/api/v1/vendor/products/${id}/images`, {
-        headers,
-        multipart: { file: { name: 'p.png', mimeType: 'image/png', buffer: PNG } },
-      })
-    ).ok(),
-  ).toBeTruthy();
-  const parametric = await request.post(`/api/v1/vendor/products/${id}/assets/parametric`, { headers, data: {} });
-  expect(parametric.ok(), await parametric.text()).toBeTruthy();
-  const { id: assetId } = (await parametric.json()) as { id: string };
-  await expect
-    .poll(
-      async () =>
-        ((await (await request.get(`/api/v1/vendor/products/${id}/assets/${assetId}`, { headers })).json()) as { status: string }).status,
-      { message: 'parametric model generated (is the worker running?)', timeout: 60_000 },
-    )
-    .toBe('VALIDATED');
-  expect((await request.post(`/api/v1/vendor/products/${id}/activate`, { headers })).ok()).toBeTruthy();
-  return id;
-}
-
-type Key = 'bed' | 'duvet' | 'spread' | 'throw' | 'pillow1' | 'pillow2';
+const EVIDENCE_E = fileURLToPath(new URL('../../../docs/tasks/66-E-evidence/', import.meta.url)); // the size-family cases are 66-E evidence
+type Key = 'bed' | 'bed160' | 'bed120' | 'duvet' | 'spread' | 'throw' | 'pillow1' | 'pillow2';
 // Dimensions follow the spec: bed 160 mattress = 1.66 x 2.05 x 0.45; duvet outer width mattress + 0.02, length 1.32; bedspread
 // length 1.90; pillow 1 adet 0.70 x 0.50 and 2'li 1.42 x 0.50. Width runs along x, depth (the length of the bed) along z.
 const DIMS: Record<Key, { slug: string; anchor: string; width: number; depth: number; height: number }> = {
   bed: { slug: 'yatak', anchor: 'FLOOR', width: 1.66, depth: 2.05, height: 0.45 },
+  // The SIZE-family cases: beds of height 0.46 (seat 0.414), the 160 and 120 mattress (bbox width + 0.06).
+  bed160: { slug: 'yatak', anchor: 'FLOOR', width: 1.66, depth: 2.05, height: 0.46 },
+  bed120: { slug: 'yatak', anchor: 'FLOOR', width: 1.26, depth: 2.05, height: 0.46 },
   duvet: { slug: 'yorgan-nevresim', anchor: 'SURFACE', width: 1.62, depth: 1.32, height: 0.1 },
   spread: { slug: 'yatak-ortusu', anchor: 'SURFACE', width: 1.62, depth: 1.9, height: 0.04 },
   throw: { slug: 'battaniye', anchor: 'SURFACE', width: 0.5, depth: 1.3, height: 0.03 },
@@ -136,7 +65,7 @@ interface World {
 }
 let world: World;
 const BED = { id: 'bed', x: 2.1, z: 1.8 };
-const bedZ = () => ({ min: BED.z - DIMS.bed.depth / 2, max: BED.z + DIMS.bed.depth / 2 });
+const bedZ = () => ({ min: BED.z - DIMS.bed.depth / 2, max: BED.z + DIMS.bed.depth / 2 }); // every bed here is 2.05 deep
 
 const item = (id: string, productId: string, anchor: string, x: number, y: number, z: number, extra: Record<string, unknown> = {}) => ({
   id,
@@ -150,7 +79,7 @@ const item = (id: string, productId: string, anchor: string, x: number, y: numbe
   ...extra,
 });
 const sceneOf = (items: unknown[]) => ({ schemaVersion: 1, roomId: world.roomId, items });
-const bed = () => item(BED.id, world.ids.bed, 'FLOOR', BED.x, 0, BED.z);
+const bed = (key: 'bed' | 'bed160' | 'bed120' = 'bed') => item(BED.id, world.ids[key], 'FLOOR', BED.x, 0, BED.z);
 
 test.beforeAll(async ({ playwright }, testInfo) => {
   test.setTimeout(300_000);
@@ -193,33 +122,11 @@ async function saveScene(request: APIRequestContext, items: unknown[]) {
   world.version = ((await saved.json()) as { version: number }).version;
 }
 
-/** Runs `fn(useEditorStore)` inside the page. */
-async function storeEval<T>(page: Page, fn: (store: any) => T | Promise<T>, arg?: unknown): Promise<T> {
-  return page.evaluate(
-    async ({ src, arg }) => {
-      const resources = performance.getEntriesByType('resource').map((e) => e.name);
-      const { useEditorStore } = await import(/* @vite-ignore */ resources.find((n) => n.includes('/src/editor/editor.store.ts'))!);
-      return new Function('store', 'arg', `return (${src})(store, arg)`)(useEditorStore, arg);
-    },
-    { src: fn.toString(), arg },
-  );
-}
-
-async function openEditor(page: Page) {
-  await page.goto('/');
-  await page.evaluate(
-    (token) => localStorage.setItem('keyif.auth', JSON.stringify({ state: { accessToken: token }, version: 0 })),
-    world.token,
-  );
-  await page.goto(`/editor/${world.designId}`);
-  await expect(page.getByTestId('editor')).toBeVisible();
-  await expect.poll(() => storeEval(page, (s) => !!s.getState().scene), { timeout: 20_000 }).toBe(true);
-  await expect.poll(() => storeEval(page, (s) => s.getState().placementLimit !== undefined), { timeout: 20_000 }).toBe(true);
-  await page.waitForTimeout(2500); // models and canvas settle
-}
+const openEditor = (page: Page) => openEditorFor(page, world.token, world.designId);
 // On touch a finger on an unselected item orbits the camera (task 65): the host is selected through the store, as guest-list.spec.ts does.
 const select = (page: Page, id: string) => storeEval(page, (s: any, id: string) => s.getState().select(id), id);
 const isMobile = () => test.info().project.name === 'mobile';
+const shotE = (page: Page, name: string) => page.screenshot({ path: `${EVIDENCE_E}${name}-${test.info().project.name}.png` });
 const shot = (page: Page, name: string) => page.screenshot({ path: `${EVIDENCE}${name}-${test.info().project.name}.png` });
 
 /** The guests of the bed in the store, with the dims the editor holds for their products. */
@@ -230,7 +137,7 @@ const guests = (page: Page) =>
       .filter((i: any) => i.parentItemId === 'bed')
       .map((i: any) => {
         const p = state.products[i.productId];
-        return { id: i.id, productId: i.productId, x: i.position.x, y: i.position.y, z: i.position.z, width: p.width, depth: p.depth, height: p.height };
+        return { id: i.id, productId: i.productId, fold: i.fold === true, x: i.position.x, y: i.position.y, z: i.position.z, width: p.width, depth: p.depth, height: p.height };
       });
   });
 const issues = (page: Page) => storeEval(page, (s: any) => s.getState().validation.issues.map((i: any) => ({ code: i.code, severity: i.severity })));
@@ -269,9 +176,22 @@ test('160 bed: the duvet goes to the foot edge (bbox.zmax), centred', async ({ p
   await shot(page, 'duvet-foot-spot' + (isMobile() ? '-360' : ''));
 });
 
-test.skip('180 duvet family: "Üstüne ekle" places the 160 member (needs a SIZE family; no API creates one)', () => {
-  // Steps: duvet family yorgan-nevresim with 120/140/160/180 (outer width mattress + 0.02, length 1.32); Üstüne ekle with the 180 on the 160 bed;
-  // expect the guest's productId to be the 160 member, foot edge at bed zmax, centred.
+test('180 duvet family: "Üstüne ekle" with the 180 member places the 160 member draped at seat - down, foot edge at the bed end', async ({ page, request }) => {
+  await saveScene(request, [bed('bed160')]);
+  await openEditor(page);
+  if (isMobile()) await phone360(page);
+  await select(page, BED.id);
+  const added = await addMemberOnTop(page, BED.id, FIXTURE.duvet(180));
+  expect(added.result.ok, JSON.stringify(added)).toBe(true);
+  const [duvet] = await guests(page);
+  expect(duvet!.productId).toBe(FIXTURE.duvet(160));
+  expect(duvet!.fold).toBe(false); // draped, not folded
+  expect(duvet!.y).toBeCloseTo(SEAT_FRACTION * 0.46 - DUVET160.down, 4); // seat 0.414 - down
+  expect(duvet!.x).toBeCloseTo(BED.x, 3);
+  // The support foot edge (outer centre - foot / 2 + support depth / 2) is flush with the bed bbox end.
+  expect(duvet!.z - DUVET160.foot / 2 + (DUVET160.depth - DUVET160.foot) / 2).toBeCloseTo(bedZ().max, 3);
+  expect((await issues(page)).filter((i) => i.severity === 'BLOCK')).toEqual([]);
+  await shotE(page, 'fit-duvet-180-picks-160-draped' + (isMobile() ? '-360' : ''));
 });
 
 test('pillows: the head edge sits at bbox.zmin + 0.10; a second pillow does not overlap the first', async ({ page, request }) => {
@@ -293,8 +213,18 @@ test('pillows: the head edge sits at bbox.zmin + 0.10; a second pillow does not 
   await shot(page, 'pillows-head-spot');
 });
 
-test.skip("2'li pillow family: 2'li stays 2'li on the 160 bed (needs a SIZE family; no API creates one)", () => {
-  // Steps: pillow family yastik, 1 adet 0.70 x 0.50 and 2'li 1.42 x 0.50; Üstüne ekle with the 2'li; expect the 2'li, head edge at zmin + 0.10.
+test("2'li pillow family: the 2'li stays 2'li on the 160 bed, head edge at zmin + 0.10", async ({ page, request }) => {
+  await saveScene(request, [bed('bed160')]);
+  await openEditor(page);
+  await select(page, BED.id);
+  const added = await addMemberOnTop(page, BED.id, FIXTURE.pillow2);
+  expect(added.result.ok, JSON.stringify(added)).toBe(true);
+  const [pillow] = await guests(page);
+  expect(pillow!.productId).toBe(FIXTURE.pillow2); // not swapped for the 1 adet
+  expect(pillow!.z - PILLOW.depth / 2).toBeCloseTo(bedZ().min + 0.1, 3);
+  expect(pillow!.x).toBeCloseTo(BED.x, 3);
+  expect(pillow!.y).toBeCloseTo(SEAT_FRACTION * 0.46, 3);
+  expect((await issues(page)).filter((i) => i.severity === 'BLOCK')).toEqual([]);
 });
 
 test('a bedspread under pillows: no ITEM_OVERLAP, the pillows rest above it, deleting the bedspread lowers them', async ({ page, request }) => {
@@ -355,9 +285,38 @@ test('R5: the pillow rests above the bedspread seat and never above the seat ran
   expect((await issues(page)).filter((i) => i.severity === 'BLOCK')).toEqual([]);
 });
 
-test.skip('bed replace 160 -> 120: the duvet becomes 120, the 2\'li becomes 1 adet, one undo restores all (needs SIZE families; no API creates one)', () => {
-  // Steps: 160 bed dressed with the 160 duvet and the 2'li; replace with the 120 bed (second bed product 1.26 x 2.05 x 0.45); expect duvet 120,
-  // pillow 1 adet, one new past entry; undo restores 160 / 2'li.
+test("bed replace 160 -> 120: the duvet becomes the 120 member, the 2'li becomes 1 adet, one undo restores all", async ({ page, request }) => {
+  await saveScene(request, [bed('bed160')]);
+  await openEditor(page);
+  if (isMobile()) await phone360(page);
+  await select(page, BED.id);
+  await addMemberOnTop(page, BED.id, FIXTURE.duvet(160));
+  await addMemberOnTop(page, BED.id, FIXTURE.pillow2);
+  const dressed = await guests(page);
+  expect(dressed.map((g: any) => g.productId).sort()).toEqual([FIXTURE.duvet(160), FIXTURE.pillow2].sort());
+  const hostBefore = await storeEval(page, (s: any) => s.getState().scene.items.find((i: any) => i.id === 'bed').productId);
+  expect(hostBefore).toBe(world.ids.bed160);
+
+  const replaced = await replaceBed(page, BED.id, world.ids.bed120);
+  expect(replaced.result.ok, JSON.stringify(replaced.result)).toBe(true);
+  expect(replaced.pastAfter).toBe(replaced.pastBefore + 1); // the bed and its guests are ONE history entry
+  const after = await guests(page);
+  const duvet = after.find((g: any) => g.productId === FIXTURE.duvet(120));
+  const pillow = after.find((g: any) => g.productId === FIXTURE.pillow1);
+  expect(duvet, `guests after: ${JSON.stringify(after.map((g: any) => g.productId))}`).toBeTruthy();
+  expect(pillow).toBeTruthy();
+  expect(after).toHaveLength(2);
+  expect(duvet!.fold).toBe(false);
+  expect(duvet!.y).toBeCloseTo(SEAT_FRACTION * 0.46 - DUVET120.down, 4);
+  expect(pillow!.z - PILLOW.depth / 2).toBeCloseTo(bedZ().min + 0.1, 3);
+  expect((await issues(page)).filter((i) => i.severity === 'BLOCK')).toEqual([]);
+  await shotE(page, 'fit-bed-replace-160-to-120' + (isMobile() ? '-360' : ''));
+
+  // One undo: the 160 bed, the 160 duvet and the 2'li come back exactly.
+  await storeEval(page, (s: any) => s.getState().undo());
+  expect(await storeEval(page, (s: any) => s.getState().scene.items.find((i: any) => i.id === 'bed').productId)).toBe(world.ids.bed160);
+  expect(await guests(page)).toEqual(dressed);
+  expect((await issues(page)).filter((i) => i.severity === 'BLOCK')).toEqual([]);
 });
 
 test('a desk-like host (dining table, carriesItems) refuses a duvet', async ({ page, request }) => {
