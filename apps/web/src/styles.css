@@ -323,6 +323,12 @@ details[open] > .ai-glass-btn {
   -webkit-mask-image: linear-gradient(to bottom, black calc(100% - 24px), transparent 100%);
   mask-image: linear-gradient(to bottom, black calc(100% - 24px), transparent 100%);
 }
+/* Scroll-edge effect: content that scrolls under the toolbar or down behind the composer dissolves over 24 px (the log's top padding, so content at rest is never faded) instead of being cut by a hard line,
+   so the copper header and the lighter chat read as one surface. */
+.ai-chat-surface > [role='log'] {
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, black 24px, black calc(100% - 24px), transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0, black 24px, black calc(100% - 24px), transparent 100%);
+}
 
 /* Sent message rises from the composer like a bubble; the reply fades in just after. */
 @keyframes chat-send-in {

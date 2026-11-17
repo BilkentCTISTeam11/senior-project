@@ -104,4 +104,7 @@ describe('assistant type tokens and card buttons', () => {
     expect(ctaText.split(' ')).toEqual(expect.arrayContaining(['h-11', 'text-emerald-700', 'hover:bg-emerald-100']));
     expect(ctaText).not.toContain('border');
   });
+  it('fades scrolled chat content under the toolbar instead of cutting it', () => {
+    expect(block(".ai-chat-surface > [role='log']")).toContain('mask-image: linear-gradient(to bottom, transparent 0, black 24px, black calc(100% - 24px), transparent 100%);');
+  });
 });
