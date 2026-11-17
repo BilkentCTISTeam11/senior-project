@@ -67,7 +67,23 @@ def height_field(kind):
     def lamp(x, z):                                            # a 50 cm chandelier canopy in the middle, 40 cm drop
         return MAIN - (0.40 if math.hypot(x - W / 2, z - D / 2) < 0.25 else 0.0)
 
-    return {"flat": flat, "moulding": moulding_only, "tray": tray_riser, "owner": owner, "chamfer": chamfer, "bulkhead": bulkhead, "lamp": lamp}[kind]
+    def owner_prof(d):                                         # the owner's cross-section at distance d from a band wall
+        drop = 0.12 * d / 0.13 if d < 0.13 else (0.12 if d < 0.77 else 0.0)
+        return max(drop, mould(d))
+
+    def open3(x, z):                                           # the band runs along three walls (x = 0, x = W, z = 0); the z = D wall (the "kitchen side") has none
+        return MAIN - owner_prof(min(x, W - x, z))
+
+    def open3_small(x, z):                                     # ... plus a separate small frame on the open wall: 1.4 x 0.9 m, 12 cm down, 13 cm slopes on its free edges
+        e = min(x - 2.0, 3.4 - x, z - (D - 0.9))
+        small = 0.12 * min(1.0, e / 0.13) if (e > 0 and z <= D) else 0.0
+        return min(open3(x, z), MAIN - max(small, mould(D - z) if x > 2.0 and x < 3.4 else 0.0)) if small > 0 else open3(x, z)
+
+    def plateau(x, z):                                         # a kitchen-like plateau: 2.7 x 2.7 m in the corner, 10 cm down all over, 13 cm slopes on its two free edges
+        e = min(2.7 - x, 2.7 - z)
+        return MAIN - (0.10 * min(1.0, e / 0.13) if (x < 2.7 and z < 2.7) else 0.0)
+
+    return {"open3": open3, "open3small": open3_small, "plateau": plateau, "flat": flat, "moulding": moulding_only, "tray": tray_riser, "owner": owner, "chamfer": chamfer, "bulkhead": bulkhead, "lamp": lamp}[kind]
 
 
 def ceiling_scan(kind, seed=1, bias_mm=3.0, height_mm=4.0, dropout=0.02, hole=None):
@@ -249,6 +265,83 @@ class CeilingCases(unittest.TestCase):
         self.assertTrue(any("unobserved" in r or "observed" in r for r in b["reasons"]), b["reasons"])
 
 
+def shoelace(poly):
+    return abs(sum(poly[i][0] * poly[(i + 1) % len(poly)][1] - poly[(i + 1) % len(poly)][0] * poly[i][1] for i in range(len(poly)))) / 2
+
+
+class OpenFrame(unittest.TestCase):
+    """LV-5a Rev 3: a frame along a chain of walls (the owner's salon: every wall but the kitchen and the entrance side)."""
+
+    def test_band_on_three_of_four_walls(self):
+        _, b, _ = run("open3")
+        self.assertIsNone(b["frameFit"], b.get("frameCandidate"))               # three of four walls is NOT a whole-room frame any more
+        self.assertIn("open frame", " ".join(b["reasons"]))
+        self.assertEqual(len(b["openFrames"]), 1, (b["openFrames"], b["walls"]))
+        c = b["openFrames"][0]
+        self.assertEqual(len(c["walls"]), 3)
+        self.assertTrue(c["ordered"])
+        self.assertEqual(c["profileIssues"], [])
+        self.assertAlmostEqual(c["drop"], 0.12, delta=0.02)
+        self.assertAlmostEqual(c["run"], 0.13, delta=0.06)                       # the crown moulding is not the slope
+        self.assertAlmostEqual(c["ledge"], 0.64, delta=0.10)
+        self.assertEqual(b["wallStates"]["band"], 3)
+        self.assertEqual([x["state"] for x in c["breaks"]], ["flat"])           # the walls at the chain's ends: the fourth wall, no band
+        self.assertEqual(c["confidence"], "MEDIUM")
+        a = c["area"]                                                           # expressible today as ONE polygon ceilingArea (slope-at-the-wall is not: see spec Rev 3)
+        self.assertEqual(len(a["polygon"]), 8)
+        self.assertLessEqual(a.get("transition", {"run": 0.0})["run"], 0.08)      # the inner edge is a riser (one 5 cm bin of resolution at most)
+        self.assertAlmostEqual(shoelace(a["polygon"]), (2 * D + W) * 0.77 - 2 * 0.77 * 0.77, delta=1.0)
+        self.assertEqual(b["areas"], [])
+
+    def test_open_frame_plus_a_separate_small_frame(self):
+        _, b, _ = run("open3small")
+        self.assertIsNone(b["frameFit"])
+        self.assertEqual(len(b["openFrames"]), 1, (b["openFrames"], b["walls"]))
+        self.assertEqual(len(b["openFrames"][0]["walls"]), 3)
+        self.assertAlmostEqual(b["openFrames"][0]["drop"], 0.12, delta=0.02)
+        small = [a for a in b["areas"] + b["lowZones"] if a["wallContact"] >= 0.3 and 0.8 <= a["area"] <= 2.0]
+        self.assertEqual(len(small), 1, (b["areas"], b["lowZones"]))
+        s = small[0]
+        self.assertAlmostEqual(s["dropMain"], 0.12, delta=0.02)
+        self.assertAlmostEqual(s["centre"][0] + 0 * s["centre"][1], s["centre"][0])  # (position is in the processed frame; the size and the candidate are what is checked)
+        self.assertAlmostEqual(max(s["size"]), 1.4, delta=0.35)
+        self.assertEqual(s["candidate"]["kind"], "polygon")
+        self.assertEqual(s["candidate"]["transition"]["kind"], "CHAMFER")
+        self.assertAlmostEqual(s["candidate"]["transition"]["run"], 0.13, delta=0.08)
+
+    def test_uniform_plateau_is_a_zone_not_a_band(self):
+        """A kitchen-like 2.7 x 2.7 m plateau: lowered all over, a slope only on its free edges. Never a band chain, never a frame."""
+        _, b, _ = run("plateau")
+        self.assertEqual(b["openFrames"], [])
+        self.assertIsNone(b["frameFit"])
+        self.assertEqual(b["wallStates"]["band"], 0, b["walls"])
+        self.assertEqual(len(b["lowZones"]), 1, (b["lowZones"], b["areas"]))
+        z = b["lowZones"][0]
+        self.assertAlmostEqual(z["dropMain"], 0.10, delta=0.02)
+        self.assertAlmostEqual(z["area"], 7.0, delta=1.0)
+        self.assertAlmostEqual(z["edge"]["run"], 0.13, delta=0.07)
+        self.assertEqual(z["candidate"]["transition"]["kind"], "CHAMFER")
+
+    def test_whole_ring_is_still_a_frame_and_flat_has_no_chain(self):
+        _, b, _ = run("owner")
+        self.assertIsNotNone(b["frameFit"])
+        self.assertEqual(b["openFrames"], [])
+        _, b, _ = run("flat")
+        self.assertEqual(b["openFrames"], [])
+        _, b, _ = run("moulding")
+        self.assertEqual(b["openFrames"], [])
+
+    def test_chain_helpers(self):
+        # an L of two walls: (0,0)-(4,0) and (4,0)-(4,3), room inside (x < 4, z > 0): inward normals (0, 1) and (-1, 0)
+        fr = {0: ((0.0, 0.0), (1.0, 0.0), (0.0, 1.0), 4.0), 1: ((4.0, 0.0), (0.0, 1.0), (-1.0, 0.0), 3.0), 2: ((9.0, 9.0), (1.0, 0.0), (0.0, 1.0), 2.0)}
+        order = ceil._chain_order([1, 0], fr)
+        self.assertIn([o[0] for o in order], ([0, 1], [1, 0]))      # either walking direction
+        poly = ceil._chain_polygon(order, fr, 0.5)
+        self.assertEqual(len(poly), 6)
+        self.assertAlmostEqual(shoelace(poly), 4 * 0.5 + 3 * 0.5 - 0.25, places=3)
+        self.assertIsNone(ceil._chain_order([0, 1, 2], fr))                      # the third wall is not joined: not one open path
+
+
 class Units(unittest.TestCase):
     def test_profile_issues_follow_lv8d(self):
         P = lambda *e: [{"run": r, "drop": d} for r, d in e]
@@ -280,6 +373,7 @@ class Units(unittest.TestCase):
         lv = ceil.find_levels(hs, 4.0)
         self.assertEqual([round(h / 10) for h, _ in lv], [238, 250])
         self.assertEqual(ceil.find_levels([], 4.0), [])
+        self.assertEqual(len(ceil.find_levels([(2500.4 + (i % 3) * 0.1 - 0.1 * (i % 2), 1.0) for i in range(30)] + [(2499.6, 1.0), (2500.6, 1.0)], 4.0)), 1)       # fractional heights at both edges (a floor() bound overflowed)
 
     def test_unplaced_scan_gives_levels_only(self):
         raw = ceiling_scan("flat")

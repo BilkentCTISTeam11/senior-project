@@ -80,6 +80,13 @@ HIGH_PERIMETER = 0.80           # LV-5a: provisional
 EDGE_REACH_M = 0.60             # LV-5a: provisional: samples this near a patch's cells are read for its edge profile
 EDGE_MIN_SAMPLES = 15           # LV-5a: provisional: slope or mixed samples between the patch level and main (10-90 % of the drop) that make an edge profile
 EDGE_FRACTION = (0.10, 0.90)    # LV-5a: provisional: spec 5.3: the slope is read between 10 % and 90 % of the drop
+FRAME_GAP_MIN_M = 1.00          # LV-5a Rev 3: provisional: an observed wall of this length (flat or moulding only) without a band breaks a whole-room frame: it is an open frame
+OPEN_BAND_SHARE_MIN = 0.70      # LV-5a Rev 3: provisional: a wall joins a chain only when the band is on this share of its observed slices (a frame is continuous; a plateau that ends mid-wall is not a band)
+OPEN_CHAIN_MIN_M = 1.50         # LV-5a Rev 3: provisional: a chain of band walls (an open frame) has at least this much OBSERVED wall length
+CHAIN_JOIN_M = 0.30             # LV-5a Rev 3: provisional: two band walls are one chain when their end points are this near (placement error, jambs)
+CHAIN_DROP_AGREE_M = 0.03       # LV-5a Rev 3: provisional: the walls of a chain agree on the drop within this
+CHAIN_MEDIUM_M = 3.00           # LV-5a Rev 3: provisional: observed chain length for MEDIUM (else LOW)
+FLOOR_RAISED_MIN_M = 0.15       # LV-5a Rev 3: provisional: a floor cell this far above the lower floor is on the raised side
 MAX_BLOCK_BYTES = 64 * 1024
 CONSTANT_NAMES = tuple(n for n in list(globals()) if n.isupper() and n not in ("ANALYSIS", "BLOCK_VERSION", "CONSTANT_NAMES"))
 
@@ -151,8 +158,8 @@ def find_levels(heights, noise_mm):
     if not heights:
         return []
     pad = int(math.ceil(3.5 * KDE_SIGMA_MM))
-    lo = int(math.floor(min(h for h, _ in heights)))
-    n = int(math.floor(max(h for h, _ in heights))) - lo + 1 + 2 * pad
+    lo = int(round(min(h for h, _ in heights)))          # Rev 3: the histogram index below is round(h), so the bounds are rounded too (a floor() overflowed at the top edge)
+    n = int(round(max(h for h, _ in heights))) - lo + 1 + 2 * pad
     hist = [0.0] * n
     for h, w in heights:
         hist[int(round(h)) - lo + pad] += w
@@ -283,7 +290,7 @@ def _interp_cross(ds, ys, target, start=0, bridge=0):
 
 def _empty(note, align):
     return {"version": BLOCK_VERSION, "analysis": ANALYSIS, "frame": "processed", "unplaced": True, "alignment": align, "main": None, "levels": [],
-            "walls": [], "frameFit": None, "mouldings": None, "lowZones": [], "areas": [], "rejected": [], "unknownShare": None,
+            "walls": [], "frameFit": None, "openFrames": [], "mouldings": None, "lowZones": [], "areas": [], "rejected": [], "unknownShare": None,
             "confidence": "LOW", "reasons": [note]}
 
 
@@ -355,7 +362,7 @@ def _extract(cells, cell, xf, floor_poly, walls, base_mm, align, diag):
              "main": {"height": _r(main_mm / 1000), "cells": main_cells, "area": _r(main_cells * cell_area, 2), "noiseMad": _r(noise / 1000),
                       "observedArea": _r(observed_area, 2)},
              "levels": [{"height": _r(h / 1000), "drop": _r((main_mm - h) / 1000), "cells": c, "area": _r(c * cell_area, 2)} for h, c in levels],
-             "walls": [], "frameFit": None, "mouldings": None, "lowZones": [], "areas": [], "rejected": [], "unknownShare": None,
+             "walls": [], "frameFit": None, "openFrames": [], "mouldings": None, "lowZones": [], "areas": [], "rejected": [], "unknownShare": None,
              "confidence": "LOW", "reasons": reasons}
     if block["unplaced"]:
         reasons.append("unplaced: no usable alignment or floor polygon, levels only")
@@ -385,7 +392,8 @@ def _extract(cells, cell, xf, floor_poly, walls, base_mm, align, diag):
     block["walls"] = [{k: v for k, v in w.items() if not k.startswith("_")} for w in wall_out]
     _frame_fit(block, wall_out, perim, near_d, S, main_mm, join, reasons)
     levels_p = find_levels([(h * 1000.0, w) for v in S.values() for h, w, kd, _, _ in v], noise)    # down and slope cells: the patch levels
-    _patches(block, S, pos, cell, cell_area, levels_p, main_mm, join, wall_out, frames, reasons)
+    _patches(block, S, pos, cell, cell_area, levels_p, main_mm, join, wall_out, frames, reasons, cells, base_mm)
+    _open_frames(block, wall_out, frames, reasons)
     fr = block["frameFit"]
     if fr:
         block["confidence"] = fr["confidence"]
@@ -612,6 +620,9 @@ def _frame_fit(block, wall_out, perim, near_d, S, main_mm, join, reasons):
            "wallShare": _r(share, 3), "perimeterObserved": _r(perim_obs, 3), "dropSpread": _r(spread, 3), "widthSpread": _r(max(widths) - min(widths), 3),
            "ledgeSpread": _r(max(w["ledge"] for w in members) - min(w["ledge"] for w in members), 3), "profileIssues": profile_issues(prof)}
     why = []
+    gaps = [w for w in reading if w not in group and w["state"] in ("flat", "moulding") and w["length"] * w["observed"] >= FRAME_GAP_MIN_M]
+    if gaps:
+        why.append("%d observed wall(s) of %.1f m show no band (open frame, not a whole-room frame)" % (len(gaps), obs(gaps)))
     if share < FRAME_WALL_SHARE:
         why.append("bands of one drop on %.0f%% of the observed perimeter (< %.0f%%)" % (share * 100, FRAME_WALL_SHARE * 100))
     if len(group) < len(bands):
@@ -629,7 +640,7 @@ def _frame_fit(block, wall_out, perim, near_d, S, main_mm, join, reasons):
     reasons.append("frame from %d wall(s)" % len(members))
 
 
-def _patches(block, S, pos, cell, cell_area, levels, main_mm, join, wall_out, frames, reasons):
+def _patches(block, S, pos, cell, cell_area, levels, main_mm, join, wall_out, frames, reasons, cells=None, base_mm=0.0):
     """Lowered flat down cells (every level at least FRAME_DROP_MIN_M below main): spatial components of at least PATCH_MIN_CELLS cells (1-cell gaps
     bridged). A patch of PATCH_FREE_MAX_M2 or less that touches no wall is a lamp or fixture (rejected, kept as evidence); a patch of LOWZONE_MIN_M2 or
     more is a lowered zone; one inside a frame band is the band; the rest are `ceilingAreas` candidates (bulkheads)."""
@@ -667,9 +678,13 @@ def _patches(block, S, pos, cell, cell_area, levels, main_mm, join, wall_out, fr
             edge = _edge_profile(cc, pos, S, level_m, main_mm / 1000.0, cell, main_hash)
             if edge:
                 rec["edge"] = edge
+            fl = _floor_share(cc, cells, base_mm)
+            if fl:
+                rec["floor"] = fl
             if rect:
                 rec["footprint"] = [[_r(x, 3), _r(z, 3)] for x, z in rect[0]]
                 rec["size"] = [_r(rect[1], 3), _r(rect[2], 3)]
+            rec["candidate"] = _area_candidate(rec, edge)
             if area >= LOWZONE_MIN_M2 and (rect is None or rect[2] >= 0.8):
                 block["lowZones"].append(rec)
             elif contact < 0.15 and area < PATCH_FREE_MAX_M2:
@@ -683,6 +698,148 @@ def _patches(block, S, pos, cell, cell_area, levels, main_mm, join, wall_out, fr
                 block["areas"].append(rec)
     for key in ("lowZones", "areas", "rejected"):
         block[key] = sorted(block[key], key=lambda r: -r["area"])[:12]
+
+
+def _floor_share(cc, cells, base_mm):
+    """Shares {lower, raised, unknown} of the patch's cells by the floor under them (the grid's up class, heights above the LOWER floor): the ceiling of a
+    raised side (kitchen, entrance) is read against its own floor. None without cells."""
+    if not cells or not cc:
+        return None
+    lo = ra = 0
+    for p in cc:
+        row = cells.get(p) or {}
+        n, mm, mad = row.get("upCount"), row.get("upMedianMm"), row.get("upMadMm")
+        if _num(n) and n >= CELL_MIN_COUNT and _num(mm) and _num(mad) and mad <= CELL_MAD_MAX_MM:
+            if (mm - base_mm) / 1000.0 >= FLOOR_RAISED_MIN_M:
+                ra += 1
+            else:
+                lo += 1
+    n = len(cc)
+    return {"lower": _r(lo / n, 3), "raised": _r(ra / n, 3), "unknown": _r(1 - (lo + ra) / n, 3)}
+
+
+def _area_candidate(rec, edge):
+    """The `ceilingAreas` entry (polygon + CHAMFER) that expresses a lowered patch TODAY: the oriented footprint, `elevation` = the drop below the local ceiling
+    (else main), `transition` CHAMFER with the measured slope run on the free edges (the engine slopes only edges that are not on a wall). None without a footprint."""
+    if "footprint" not in rec:
+        return None
+    drop = rec["dropLocal"] if rec.get("dropLocal") else rec["dropMain"]
+    cand = {"kind": "polygon", "polygon": rec["footprint"], "elevation": _r(drop, 3)}
+    run = edge["run"] if edge and edge.get("run") else None
+    if run and run >= 0.02 and 5.0 <= math.degrees(math.atan2(drop, run)) <= 85.0:
+        cand["transition"] = {"kind": "CHAMFER", "run": _r(run, 3)}
+    return cand
+
+
+def _chain_order(ids, frames):
+    """Wall ids of one chain in walking order with the walking direction: [(id, p, q)] with p -> q the segment in processed coordinates, or None when
+    the walls do not form one simple open path (a T, a closed ring)."""
+    ends = {}
+    for wi in ids:
+        o, u, n, ln = frames[wi]
+        ends[wi] = (o, (o[0] + u[0] * ln, o[1] + u[1] * ln))
+    near = lambda a, b: math.hypot(a[0] - b[0], a[1] - b[1]) <= CHAIN_JOIN_M
+    nb = {wi: [(wj, i, j) for wj in ids if wj != wi for i in (0, 1) for j in (0, 1) if near(ends[wi][i], ends[wj][j])] for wi in ids}
+    if any(len({x[0] for x in v}) > 2 for v in nb.values()):
+        return None
+    start = next((wi for wi in ids if len({x[0] for x in nb[wi]}) <= 1), None)
+    if start is None:
+        return None
+    first_free = 0 if not nb[start] else (1 if nb[start][0][1] == 0 else 0)
+    out, seen, cur, ent = [], set(), start, first_free
+    while cur is not None and cur not in seen:
+        seen.add(cur)
+        p, q = ends[cur][ent], ends[cur][1 - ent]
+        out.append((cur, p, q))
+        nxt = next(((wj, j) for wj, i, j in nb[cur] if i == 1 - ent and wj not in seen), None)
+        cur, ent = (nxt[0], nxt[1]) if nxt else (None, 0)
+    return out if len(out) == len(ids) else None
+
+
+def _chain_polygon(order, frames, width):
+    """The band along a chain as a polygon (outer points on the walls, inner points `width` inside, mitred between walls); None under a bad corner."""
+    k = len(order)
+    outer, inner = [], []
+    ns = [frames[wi][2] for wi, _, _ in order]
+    for i, (wi, p, q) in enumerate(order):
+        if i == 0:
+            outer.append(p)
+            inner.append((p[0] + ns[0][0] * width, p[1] + ns[0][1] * width))
+        else:
+            q0 = order[i - 1][2]
+            m = ((q0[0] + p[0]) / 2, (q0[1] + p[1]) / 2)
+            outer.append(m)
+            n0, n1 = ns[i - 1], ns[i]
+            c = 1 + n0[0] * n1[0] + n0[1] * n1[1]          # miter: offset by width along (n0 + n1) / (1 + n0.n1)
+            if c < 0.2:
+                return None
+            inner.append((m[0] + (n0[0] + n1[0]) * width / c, m[1] + (n0[1] + n1[1]) * width / c))
+    q = order[-1][2]
+    outer.append(q)
+    inner.append((q[0] + ns[-1][0] * width, q[1] + ns[-1][1] * width))
+    return [[_r(x, 3), _r(z, 3)] for x, z in outer + inner[::-1]]
+
+
+def _open_frames(block, wall_out, frames, reasons):
+    """LV-5a Rev 3: a frame along a CHAIN of walls (not around the whole polygon). The band walls (state `band`: slope or riser at the wall, a ledge, a return
+    to main) are joined where their end points meet (CHAIN_JOIN_M) and agree on the drop (CHAIN_DROP_AGREE_M); a chain with at least OPEN_CHAIN_MIN_M observed
+    wall length is an `openFrames` entry with its own cross-section [{run, drop}], the states of the walls at its two ends (`breaks`: the walls that carry
+    no band, e.g. a kitchen side) and `area`, the band as a ceilingAreas polygon (the closest thing the schema holds today). Empty when the whole-room
+    `frameFit` was offered. A lowered ZONE (drop that never returns to main: state `lowZone`) is never a band, so a uniform lowered ceiling is not read here."""
+    block["openFrames"] = []
+    if block.get("frameFit"):
+        return
+    by = {w["id"]: w for w in wall_out}
+    bands = [w["id"] for w in wall_out if w["state"] == "band" and not w.get("profileIssues") and w.get("bandShare", 0) >= OPEN_BAND_SHARE_MIN]
+    if not bands:
+        return
+    parent = {i: i for i in bands}
+    find = lambda i: i if parent[i] == i else find(parent[i])
+    ends = {}
+    for wi in bands:
+        o, u, n, ln = frames[wi]
+        ends[wi] = (o, (o[0] + u[0] * ln, o[1] + u[1] * ln))
+    for a in bands:
+        for b in bands:
+            if a < b and abs(by[a]["drop"] - by[b]["drop"]) <= CHAIN_DROP_AGREE_M and any(
+                    math.hypot(p[0] - q[0], p[1] - q[1]) <= CHAIN_JOIN_M for p in ends[a] for q in ends[b]):
+                parent[find(a)] = find(b)
+    groups = {}
+    for wi in bands:
+        groups.setdefault(find(wi), []).append(wi)
+    obs = lambda ids: sum(by[i]["length"] * by[i]["observed"] for i in ids)
+    for ids in sorted(groups.values(), key=lambda g: -obs(g)):
+        if obs(ids) < OPEN_CHAIN_MIN_M:
+            continue
+        shapes = {}
+        for i in ids:
+            shapes.setdefault(len(by[i]["profile"]), []).append(i)
+        mem = max(shapes.values(), key=obs)
+        prof = [{"run": _r(_median([by[i]["profile"][k]["run"] for i in mem]), 3), "drop": _r(_median([by[i]["profile"][k]["drop"] for i in mem]), 3)}
+                for k in range(len(by[mem[0]]["profile"]))]
+        drops = [by[i]["drop"] for i in ids]
+        widths = [sum(e["run"] for e in by[i]["profile"]) for i in mem]
+        order = _chain_order(ids, frames)
+        touching = [w["id"] for w in wall_out if w["id"] not in ids and any(
+            math.hypot(p[0] - q[0], p[1] - q[1]) <= CHAIN_JOIN_M for i in ids for p in ends[i]
+            for q in ((frames[w["id"]][0]), (frames[w["id"]][0][0] + frames[w["id"]][1][0] * frames[w["id"]][3], frames[w["id"]][0][1] + frames[w["id"]][1][1] * frames[w["id"]][3])))]
+        width = _r(sum(e["run"] for e in prof), 3)
+        rec = {"walls": [i for i, _, _ in order] if order else sorted(ids), "ordered": order is not None, "length": _r(sum(by[i]["length"] for i in ids), 3),
+               "observedLength": _r(obs(ids), 3), "drop": _r(_median(drops), 3), "dropSpread": _r(max(drops) - min(drops), 3), "profile": prof, "width": width,
+               "ledge": _r(prof[1]["run"], 3) if len(prof) > 1 else None, "run": _r(prof[0]["run"], 3) if prof[0]["run"] > 0 else None,
+               "innerRun": _r(prof[2]["run"], 3) if len(prof) > 2 else 0.0, "widthSpread": _r(max(widths) - min(widths), 3),
+               "profileMembers": sorted(mem), "breaks": [{"wall": i, "state": by[i]["state"]} for i in sorted(touching) if i in by],
+               "profileIssues": profile_issues(prof), "confidence": "MEDIUM" if obs(ids) >= CHAIN_MEDIUM_M and max(drops) - min(drops) <= CHAIN_DROP_AGREE_M else "LOW"}
+        if order:
+            poly = _chain_polygon(order, frames, width)
+            if poly:
+                area = {"kind": "polygon", "polygon": poly, "elevation": rec["drop"]}
+                if rec["innerRun"] >= 0.02:
+                    area["transition"] = {"kind": "CHAMFER", "run": rec["innerRun"]}
+                rec["area"] = area
+        block["openFrames"].append(rec)
+    if block["openFrames"]:
+        reasons.append("open frame: %d chain(s) of band walls (not a whole-room frame)" % len(block["openFrames"]))
 
 
 def _edge_profile(cc, pos, S, level_m, main_m, cell, main_hash):

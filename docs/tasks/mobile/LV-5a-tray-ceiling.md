@@ -266,3 +266,49 @@ break elsewhere). The entrance side has a SEPARATE frame of its own. Cross-secti
 entrance (lower edge 215 cm, 26.5 × 88.5 cm) is separate from both. The first offline run (§12) found one lowered zone
 of 6.2–6.5 m² at −9 to −10 cm and no ring; next step: re-read the scans with this layout (an open ring = one frame
 along a chain of walls, not around the whole polygon; plus a second frame at the entrance).
+
+## 14. Rev 3 — open frame reading, re-read of L1/L2/L5 with the owner's layout (2026-11-17)
+
+Method and numbers only. Code: `lv5a_ceiling.py` (`_open_frames`, `_chain_order`, `_chain_polygon`, `_floor_share`, `_area_candidate`), tests `test_lv5a_ceiling.py` (class `OpenFrame`). Constants are provisional.
+
+**Method.**
+- **Open frame.** Walls in state `band` with `bandShare` >= 0.70 and no profile issue are joined where their end points are within 0.30 m and their drops agree within 3 cm. A chain with >= 1.5 m observed wall length is `openFrames[]`: walls (walking order), cross-section `[{run, drop}]` (median of the walls of the most common shape), width, ledge, run, `breaks` (states of the walls at its ends), confidence (MEDIUM from 3 m observed and drop spread <= 3 cm, else LOW), `area` (the band as a polygon, mitred at the corners, + CHAMFER with the inner run when >= 2 cm). A state `lowZone` wall (drop that never returns to main) is never in a chain.
+- **Whole-room frame (§5.4) tightened.** An observed flat or moulding wall of >= 1.0 m without a band now stops `frameFit` (it is an open frame): 3 of 4 walls used to pass the 75 % share test.
+- **Patches** gain `floor` (shares of their cells over the lower / raised floor, from the grid's up class; raised = >= 15 cm above the lower floor) and `candidate` (the `ceilingAreas` polygon + CHAMFER that expresses them today).
+- Fixed: `find_levels` overflowed its histogram on fractional heights at the top edge (internal error on 1 of 15 seeded noisy runs); the bounds are rounded like the index.
+
+**Tests (seeded synthetic, 5.4 x 3.6 m, owner's profile 13 x 12 cm slope + 64 cm ledge + 7 cm crown moulding).** Band on three of four walls: one chain of 3 walls, drop 12 +-2 cm, run 13 +-6, ledge 64 +-10, `breaks` = [flat], no `frameFit`, polygon of 8 points, area within 1 m2 of the model. Three-wall band + a separate 1.4 x 0.9 m frame on the open wall: the chain plus one area candidate (CHAMFER 13 +-8 cm). Kitchen-like 2.7 x 2.7 m plateau (10 cm, slope on the free edges): one `lowZone`, no chain, no frame. Whole ring: still `frameFit`, no chain. Flat and moulding-only: nothing. Chain helpers (ordering, mitred polygon, a T is refused). Noise 8-9 mm, 15 % dropouts, seeds 2-9 x {open3, open3 + small frame, plateau, flat, whole ring}: 40/40 as expected.
+
+**What the 6.2-6.5 m2 zone is (L1/L2).** It is the ceiling over the RAISED floor, not a band at the salon walls.
+- Down cells at frame level (drop 6-15 cm) by the floor under them: L1 raised 2087, lower 2 (+ 316 on cells with floor above 0.55 m, furniture); L2 raised 2304, lower 0. Main-level cells: L1 lower 2907, raised 2320; L2 lower 2091, raised 2648. The 30 cm hanging part: raised 53 / 65, lower 0. Zone floor shares (grid up class, rest unknown): L1 0.74 raised / 0 lower, L2 0.78 / 0.
+- The 2.7 x 2.7 m zone (walls 2, 8, 7, 6 on L1; 3, 10, 14 on L2) holds the stove and oven (processed 3.31, 1.37), the dishwasher (1.63, 1.87) and the refrigerator (0.67, 1.32): the kitchen. The smaller plateau (L1 walls 14, 12, 11; L2 6, 12; 1.2-1.5 m wide, drop 12 cm) holds the doors and openings at (1.09, -0.19), (0.02, 0.04), (-0.17, -1.38), (0.86, -1.67): the entrance (inferred from the objects; the owner confirms). The hanging part sits on the entrance plateau's edge.
+- Strip profile of the kitchen from wall 2 (L1), 10 cm bins of wall distance, drop below main: 9-10 cm at 0.5 m, 9-10 cm at every distance to 3.0 m, 11 cm at 2.5-3.0 m; nothing within 0.45 m of the wall line (placement error, or no cells there). No ledge returns to main, no ramp from the wall.
+- Zone-to-main edge slope: L1 run 15.6 cm, rise 9.9 cm; L2 11.3 / 8.9 cm; the tape's slope is 13 cm x 10-13 cm. It is on the zone's free edges toward the salon ceiling, not at a wall.
+
+**Per wall (walls >= 0.6 m; observed share; state; drop of the far field; strip profile).**
+
+| | wall (length m, observed) | state | drop, shape |
+|---|---|---|---|
+| L1 salon (lower floor, main ceiling) | 0 (5.68, 1.00), 1 (3.91, 1.00) | flat | 0 to -3 cm at every distance to 2.4 m |
+| | 9 (6.66, 0.96) | moulding | rise 5.4 cm within 5 cm, 100 % facing the room; 0 beyond |
+| L1 kitchen | 2 (2.99, 0.60), 8 (3.06, 0.73), 6 (1.20, 0.67), 7 (1.89, 1.00) | lowZone | 9-12 cm from the first observed bin, no return (to 2.4 m), no ramp from the wall |
+| L1 entrance | 14 (1.92, 1.00), 11 (1.88, 1.00), 12 (1.32, 0.50), 15 (0.80, 1.00) | lowZone / unobserved | 11-12 cm, no return; w15 26-29 cm (hanging part) |
+| L1 hanging part | 16 (1.05, 1.00) | band | drop 30.5 cm, ledge 17 cm, slope 18 cm, inner run 20 cm |
+| L1 stair side | 3, 4, 17 | other / unobserved | soffit 40-65 cm and stair underside |
+| L2 salon | 0 (5.68, 0.71), 1 (3.90, 0.71) | flat | +-2 cm |
+| | 9 (6.65, 0.92) | moulding | 7.4 cm rise, 100 % room-facing |
+| L2 kitchen | 3 (3.12, 0.55), 10 (3.07, 0.82) | lowZone | 8-10 cm, no return |
+| L2 entrance | 6 (1.89, 1.00), 12 (1.47, 1.00), 14 (3.01, 1.00) | lowZone-like (wall 14: 12-13 cm to 1.5 m) | 12 cm, then the hanging part (25-31 cm) |
+| L5 (flat control) | 0-3 (3.0-4.1 m, 1.0) | flat | 0 to -6 cm (moulding), no band, no chain |
+
+Band chains: none on L1, none on L2, none on L5. `frameFit`: none (L1: a candidate of 1 wall, the hanging part, rejected: 4 observed walls of 17 m without a band). Band width (0.6-0.8 m with the slope at the wall): found on no wall.
+
+**Against the tape.** Frame underside 261 above the lower floor (231 + 30): scan 262.3 (L1), 263.5 (L2). Main 274.5: scan 272.2 / 272.5. Hanging part: drop 30.4 / 30.7 cm (tape 30-31), 0.872 x 0.268 / 0.894 x 0.246 m (tape 0.885 x 0.265). Slope 13 x 10-13 cm: 15.6 x 9.9 / 11.3 x 8.9 on the zone's free edge. Ledge 64 cm and a band along the salon walls: NOT found; the salon walls read flat or moulding where they are observed (L1 walls 0, 1, 9: 96-100 % observed; L2: 71-92 %). The lowered level covers the whole raised kitchen and entrance floor instead.
+
+**Representation (schema read, no change made).**
+- `ceilingFrame` runs along EVERY edge of `floorPolygon` (`ceilingFrameOpenPolygon`); there is no per-edge or per-wall selection. With `profile` the slope-at-the-wall cross-section is expressible, but only as a closed ring: it cannot be an open chain.
+- `ceilingAreas` (cap 64, LV-8a): polygon + `transition` CHAMFER slopes only the FREE edges (not on a wall); an edge partly on a wall is refused (`chamferGeometry`); a wall edge gets no slope. So a band along a wall chain is expressible as ONE polygon area with the inner edge sloped (cross-section wall -> flat ledge -> slope up to main), but (a) the slope cannot sit at the wall side, (b) the two end edges of an open chain are free too and would get the slope (a vertical end is not possible together with a sloped inner edge), (c) one chamfer run for all free edges. The extractor emits this as `openFrames[].area`.
+- The measured plateaus (kitchen, entrance) are expressible today: polygon + CHAMFER run 0.11-0.16 m (`candidate`), elevation = drop (the footprint is the oriented rectangle of the cells, not the true outline).
+- Needs a schema change for the owner's cross-section on a chain: an optional per-edge selection on the frame (e.g. `ceilingFrame.wallIds` over `walls[].id`, CV3-01a) or a `profile` on `CeilingArea` with the wall-side edge declared; plus a per-area vertical-end rule. Not done.
+
+**Gaps.** (1) The scans do not show the owner's frame on the salon walls; either it is not where the layout says, or the walls' ceilings are not what the grid sees (the walls 0, 1, 9 of the lower-floor salon read 0 cm to 2.4 m). The owner is asked where the 64 cm ledge physically is, and whether the kitchen ceiling is lowered across its full width. (2) Kitchen and entrance walls: nothing observed within 0.45 m of wall 2 and 8, so a slope at the wall cannot be excluded there; placement error up to 0.36 m (LV-2 Rev 4) is not anchored per wall. (3) Entrance plateau dimensions come from fragments (areas 0.34-1.16 m2). (4) Mapping of the entrance rests on door and opening positions. (5) Thresholds (0.70 band share, 1.0 m gap, 1.5 m chain) are fitted on synthetic cases only; no real chain exists to calibrate them.
