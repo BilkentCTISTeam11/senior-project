@@ -925,7 +925,7 @@ export function extrudeRoom(
     raisedRisers.push(riserMesh(r.start, r.dir, r.from, r.to, r.elevation, r.yLow ?? 0));
   }
   // LV-8c: close each platform against the walls it touches (the risers above omit those portions).
-  const raisedWallCaps: MeshData[] = raisedWallCapSegments(poly, room.raisedAreas ?? []).map((c) =>
+  const raisedWallCaps: MeshData[] = skipSharedCapIntervals(poly, raisedWallCapSegments(poly, room.raisedAreas ?? []), options.skipWallIntervals ?? []).map((c) =>
     wallCapMesh({
       points: [
         [c.start[0] + c.dir[0] * c.from, 0, c.start[1] + c.dir[1] * c.from],
@@ -1133,6 +1133,51 @@ export function extrudeRoom(
     area,
     perimeter: walls.reduce((s, w) => s + w.length, 0),
   };
+}
+
+/**
+ * A shared body replaces a stretch of the room's own wall (`skipWallIntervals`); a platform cap on that stretch would stand inside the
+ * body, so the cap pieces over it (where the skip spans the cap's whole height) are cut out. No skips: the input, same array.
+ */
+function skipSharedCapIntervals(
+  poly: readonly Vec2[],
+  segments: ReturnType<typeof raisedWallCapSegments>,
+  skips: readonly WallSkip[],
+): ReturnType<typeof raisedWallCapSegments> {
+  if (skips.length === 0 || segments.length === 0) return segments;
+  const walls = wallsOf(poly);
+  const out: ReturnType<typeof raisedWallCapSegments> = [];
+  for (const c of segments) {
+    const mid: Vec2 = [c.start[0] + c.dir[0] * (c.from + c.to) / 2, c.start[1] + c.dir[1] * (c.from + c.to) / 2];
+    const w = walls.find((q) => {
+      const rx = mid[0] - q.start[0], rz = mid[1] - q.start[1];
+      const along = rx * q.dir[0] + rz * q.dir[1];
+      return Math.abs(rx * q.dir[1] - rz * q.dir[0]) < 1e-6 && Math.abs(Math.abs(c.dir[0] * q.dir[0] + c.dir[1] * q.dir[1]) - 1) < 1e-6 && along > -1e-6 && along < q.length + 1e-6;
+    });
+    const mine = w
+      ? skips.filter((k) => k.wallIndex === w.index && k.y0 <= 1e-6 && k.y1 >= c.elevation - 1e-6 && k.u1 - k.u0 > 1e-6)
+      : [];
+    if (!w || mine.length === 0) {
+      out.push(c);
+      continue;
+    }
+    // Wall coordinate u of the cap's parameter t is u0 + sign * t.
+    const sign = c.dir[0] * w.dir[0] + c.dir[1] * w.dir[1] > 0 ? 1 : -1;
+    const uAt0 = (c.start[0] - w.start[0]) * w.dir[0] + (c.start[1] - w.start[1]) * w.dir[1];
+    let pieces: [number, number][] = [[c.from, c.to]];
+    for (const k of mine) {
+      const t0 = sign > 0 ? k.u0 - uAt0 : uAt0 - k.u1;
+      const t1 = sign > 0 ? k.u1 - uAt0 : uAt0 - k.u0;
+      pieces = pieces.flatMap(([a, b]): [number, number][] => {
+        const r: [number, number][] = [];
+        if (Math.min(b, t0) - a > 1e-6) r.push([a, Math.min(b, t0)]);
+        if (b - Math.max(a, t1) > 1e-6) r.push([Math.max(a, t1), b]);
+        return Math.max(a, t0) < Math.min(b, t1) ? r : [[a, b]];
+      });
+    }
+    for (const [a, b] of pieces) out.push({ ...c, from: a, to: b });
+  }
+  return out;
 }
 
 /**

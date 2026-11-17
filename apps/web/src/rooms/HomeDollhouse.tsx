@@ -44,6 +44,8 @@ export interface RoomGeos {
   floorHoleSides: BufferGeometry | null;
   raisedTops: BufferGeometry[];
   raisedRisers: BufferGeometry[];
+  /** LV-8c: the platform's caps on the walls' inner faces (floor colour, pushed back so the wall wins; empty without a raised area on a wall). */
+  raisedWallCaps: BufferGeometry[];
   structures: { id: string; sides: BufferGeometry; top: BufferGeometry }[];
   /** Pieces that go with wall `wallIndex`: its faces, floor band and the corner halves it owns. */
   /** Floor slab bands under the walls: never hidden with a wall. */
@@ -88,6 +90,7 @@ export function buildGeos(room: DollhouseRoomGeometry): RoomGeos {
     floorHoleSides: p.floorHoleSides && filled(p.floorHoleSides) ? make(p.floorHoleSides) : null,
     raisedTops: p.raisedTops.filter(filled).map(make),
     raisedRisers: p.raisedRisers.filter(filled).map(make),
+    raisedWallCaps: (p.raisedWallCaps ?? []).filter(filled).map(make),
     structures: p.structures.map((s) => ({ id: s.id, sides: make(s.sides), top: make(s.top) })),
     floorBands,
     byWall,
@@ -176,6 +179,7 @@ export const RoomMesh = memo(function RoomMesh({ room, geos, selected, highlight
       {geos.floorHoleSides && <mesh name={`floor-hole-${room.spaceId}`} geometry={geos.floorHoleSides}><Mat color={floorColor} offset /></mesh>}
       {geos.raisedTops.map((g, i) => <mesh key={`rt${i}`} geometry={g}><Mat color={floorColor} offset /></mesh>)}
       {geos.raisedRisers.map((g, i) => <mesh key={`rr${i}`} geometry={g}><Mat color={WALL} /></mesh>)}
+      {geos.raisedWallCaps.map((g, i) => <mesh key={`rc${i}`} geometry={g} raycast={() => null}><Mat color={floorColor} offset /></mesh>)}
       {geos.structures.map((s) => (
         <group key={s.id}>
           <mesh geometry={s.sides}><Mat color={STRUCTURE} /></mesh>
