@@ -14,7 +14,12 @@ export const HOME_CAPTURE_CHIPS = [
   'living', 'kitchen', 'dining', 'bedroom', 'kids', 'study', 'bathroom', 'wc', 'laundry', 'corridor', 'stairs',
   'balcony', 'storage', 'other',
 ] as const;
-export type HomeCaptureChip = (typeof HOME_CAPTURE_CHIPS)[number];
+/**
+ * JS-only review chips (P3-2m): `entrance` (ROOM/ENTRANCE) is offered after the scan; `terrace` is only a display chip for an
+ * ARKit-outlined OUTDOOR/TERRACE space and is never pickable (TERRACE/GARDEN do not come from a RoomPlan scan).
+ */
+export const HOME_REVIEW_CHIPS = [...HOME_CAPTURE_CHIPS, 'entrance'] as const;
+export type HomeCaptureChip = (typeof HOME_CAPTURE_CHIPS)[number] | 'entrance' | 'terrace';
 
 export type HomeCaptureEndReason =
   | 'finished' | 'background' | 'restartFailed' | 'trackingFailure' | 'deviceTooHot' | 'thermal' | 'interrupted';

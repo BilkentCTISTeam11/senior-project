@@ -22,7 +22,7 @@ import { CustomerOnly } from '../../common/decorators/roles.decorator';
 import { ErrorResponse } from '../../common/error.response';
 import { HomeDetailResponse } from '../dto/home.response';
 import { UpdatePlacementsDto } from '../dto/home.dto';
-import { CaptureHomeRoomDto, CaptureLayoutDto } from './dto/home-capture.dto';
+import { CaptureHomeRoomDto, CaptureLayoutDto, CreateOutlineSpaceDto } from './dto/home-capture.dto';
 import { CaptureHomeRoomResponse, CaptureLayoutResponse } from './dto/home-capture.response';
 import { HomeCaptureService } from './home-capture.service';
 
@@ -65,6 +65,28 @@ export class HomeCaptureController {
     const { created, view } = await this.capture.captureRoom(user.id, dto);
     res.status(created ? HttpStatus.CREATED : HttpStatus.OK);
     return view;
+  }
+
+  @Post(':id/spaces/outline')
+  @ApiOperation({
+    summary: 'Add an ARKit corner-tap outline (garden or terrace) to a home as an OUTDOOR space',
+    description:
+      'P3-2m Rev 3. kind OUTDOOR, roomType TERRACE or GARDEN, source ARKIT (stored as Room.source). The polygon is in the home frame, or in the frame ' +
+      '`placement` maps into it. One transaction under the home lock; owner only (a foreign or unknown home 404 HOME_NOT_FOUND). It uses no unit of ' +
+      'the room quota and needs no capture consent (no scan data). A GARDEN that overlaps the house outline (the indoor rooms of its level) answers ' +
+      '400 GARDEN_OVERLAPS_HOUSE. A garden lies at the ground (elevation from the home exterior). Gardens are outside the home area total and not walkable. ' +
+      'Not idempotent: a replay adds another outline.',
+  })
+  @Throttle({ default: { limit: 60, ttl: 60_000 } })
+  @ApiCreatedResponse({ type: CaptureHomeRoomResponse })
+  @ApiBadRequestResponse({ type: ErrorResponse, description: 'VALIDATION_FAILED, POLYGON_INVALID, or GARDEN_OVERLAPS_HOUSE (details.overlapArea)' })
+  @ApiForbiddenResponse({ type: ErrorResponse, description: 'Not a customer account' })
+  @ApiNotFoundResponse({ type: ErrorResponse, description: 'HOME_NOT_FOUND (unknown, another user’s or hidden) or LEVEL_NOT_FOUND' })
+  @ApiConflictResponse({ type: ErrorResponse, description: 'HOME_CHANGED: baseUpdatedAt is stale' })
+  @ApiUnprocessableEntityResponse({ type: ErrorResponse, description: 'HOME_LIMIT (details.limit): 30 rooms' })
+  @ApiTooManyRequestsResponse({ type: ErrorResponse, description: 'RATE_LIMITED' })
+  createOutline(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: CreateOutlineSpaceDto): Promise<CaptureHomeRoomResponse> {
+    return this.capture.createOutline(user.id, id, dto);
   }
 
   @Put(':id/capture-layout')

@@ -52,7 +52,7 @@ const openApiSchema = (io: 'input' | 'output'): SchemaObject => {
 };
 
 /** zod adds a long regex next to `format: 'uuid'`; the format says it, and the generated documents stay readable. */
-function withoutUuidPatterns(node: unknown): unknown {
+export function withoutUuidPatterns(node: unknown): unknown {
   if (Array.isArray(node)) return node.map(withoutUuidPatterns);
   if (node === null || typeof node !== 'object') return node;
   const entries = Object.entries(node as Record<string, unknown>);

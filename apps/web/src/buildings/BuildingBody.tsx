@@ -1,13 +1,16 @@
 import { Trash2 } from 'lucide-react';
 import { lazy, Suspense, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useNavigate } from 'react-router';
+import { useLocation, useNavigate } from 'react-router';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { Field, Select } from '../components/ui/Field';
+import { exteriorSkinWanted } from '../rooms/exteriorFlag';
 import { PageHeader } from '../components/ui/PageHeader';
 import { toErrorText } from '../lib/errorText';
+import { BuildingExteriorHost } from './BuildingExteriorHost';
+import type { BuildingExteriorScene } from './buildingExteriorModel';
 import { BuildingLayout } from './BuildingLayout';
 import { BuildingPlan } from './BuildingPlan';
 import { splitValidation } from './fieldErrors';
@@ -143,7 +146,16 @@ function ViewTabs({ id, detail }: { id: string; detail: BuildingDetail }) {
   const tab = 'rounded-t-lg border-b-2 px-4 py-2 text-sm';
   const [view, setView] = useState<'plan' | '3d' | 'layout'>('plan'); // R3-6 (3D) and R3-7 (layout)
   const [layoutVisited, setLayoutVisited] = useState(false); // R3-7: once opened, the layout stays mounted (hidden) so an unsaved draft survives a tab switch
+  const wantExterior = exteriorSkinWanted(useLocation().search); // P3-8e: `?exterior=1`, default off; off = nothing of the exterior runs
   const on = (v: string) => (view === v ? 'border-emerald-600 font-semibold text-ink-950' : 'border-transparent text-ink-700 hover:text-ink-950');
+  const panel3d = (scene: BuildingExteriorScene | undefined) =>
+    view === '3d' ? (
+      <div role="tabpanel" id="building-panel-3d" aria-labelledby="building-tab-3d">
+        <Suspense fallback={<p className="text-ink-500">{t('common.loading')}</p>}>
+          <BuildingView3D buildingId={id} levels={detail.levels} northAngle={detail.building.northAngle} {...(scene ? { exterior: scene } : {})} />
+        </Suspense>
+      </div>
+    ) : null;
   return (
     <div className="space-y-3">
       <div role="tablist" aria-label={t('buildings.tabs.label')} className="flex gap-1 border-b border-ink-200">
@@ -162,13 +174,9 @@ function ViewTabs({ id, detail }: { id: string; detail: BuildingDetail }) {
           <BuildingPlan buildingId={id} levels={detail.levels} units={detail.units} northAngle={detail.building.northAngle} />
         </div>
       )}
-      {view === '3d' && (
-        <div role="tabpanel" id="building-panel-3d" aria-labelledby="building-tab-3d">
-          <Suspense fallback={<p className="text-ink-500">{t('common.loading')}</p>}>
-            <BuildingView3D buildingId={id} levels={detail.levels} northAngle={detail.building.northAngle} />
-          </Suspense>
-        </div>
-      )}
+      {wantExterior ? (
+        <BuildingExteriorHost id={id} detail={detail} visible={view === '3d'}>{panel3d}</BuildingExteriorHost>
+      ) : panel3d(undefined)}
       {layoutVisited && <BuildingLayout buildingId={id} levels={detail.levels} units={detail.units} northAngle={detail.building.northAngle} active={view === 'layout'} />}
     </div>
   );
