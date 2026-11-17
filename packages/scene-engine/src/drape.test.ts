@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import fixture from './__fixtures__/drape-rules-v4.json';
 import {
   DRAPE_FLOOR_CLEARANCE,
   DRAPE_PENDING_LEAVES_BY_VERSION,
@@ -36,13 +35,11 @@ const duvetRule = DRAPE_RULES_BY_VERSION[4]!['yorgan-nevresim']!;
 const sheetRule: DrapeRule = DRAPE_RULES_BY_VERSION[4]!['carsaf']!;
 
 describe('drape rules table (parity with the version-4 table shape)', () => {
-  it('equals the accepted rows of the fixture and keeps yatak-ortusu pending', () => {
-    const rows = fixture.rules['4'] as Record<string, Record<string, unknown>>;
-    const accepted = Object.fromEntries(Object.entries(rows).filter(([, r]) => r.pending !== true));
-    expect(DRAPE_RULES_BY_VERSION[4]).toEqual(accepted);
-    expect(DRAPE_PENDING_LEAVES_BY_VERSION[4]).toEqual(Object.entries(rows).filter(([, r]) => r.pending === true).map(([k]) => k));
-    expect(rows['yatak-ortusu']!.headOffsetM).toBe(0.55);
+  // The parity with the real rules table is in drapeCatalogue.parity.test.ts (E7a).
+  it('keeps the version-4 table to the two accepted leaves and the bedspread pending', () => {
     expect(Object.keys(DRAPE_RULES_BY_VERSION)).toEqual(['4']);
+    expect(Object.keys(DRAPE_RULES_BY_VERSION[4]!).sort()).toEqual(['carsaf', 'yorgan-nevresim']);
+    expect(DRAPE_PENDING_LEAVES_BY_VERSION[4]).toEqual(['yatak-ortusu']);
   });
 
   it('accepts a rule only for a leaf the bedding layer table knows (guard for E6: add the leaf there before accepting its row)', () => {

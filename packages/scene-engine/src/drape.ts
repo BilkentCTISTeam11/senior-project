@@ -7,7 +7,7 @@
  * pure data and checks; E0 wires nothing into placement or validation.
  *
  * `DRAPE_RULES_BY_VERSION` mirrors the `rules` table of `drape-v1.json` version 4 (catalogue branch,
- * `tools/catalog-cv216/blender/drape-v1.json`, still unwritten); `__fixtures__/drape-rules-v4.json` stands in for it in the parity test.
+ * `tools/catalog-cv216/blender/drape-v1.json`); `drapeCatalogue.parity.test.ts` checks it against the real file copied in `__fixtures__/` (E7a).
  */
 import type { PlacedItem } from '@keyif/scene-schema';
 import { itemDims } from './itemDims';
@@ -54,6 +54,9 @@ export const DRAPE_OFFSET_TOLERANCE = 0.01;
 export const DRAPE_ROTATION_TOLERANCE = Math.PI / 180;
 /** Category slugs of the hosts a drape guest may sit on (the bed and the cot); any other host is `drape-host`. */
 export const DRAPE_HOST_CATEGORIES: readonly string[] = ['yatak', 'cocuk-karyolasi'];
+/** The DB CHECK range of the catalogue (migration 20261114120000_catalog_asset_drape; the rules table's duvet `sideM`/`footM`): `0 <= side, foot <= 0.35`, `0 < down <= 0.6`. */
+export const DRAPE_OVERHANG_MAX = 0.35;
+export const DRAPE_DOWN_MAX = 0.6;
 /** `side = foot = 0` is compared with this float slack. */
 const ZERO_EPS = 1e-6;
 
@@ -93,6 +96,7 @@ export function drapeDescribesBounds(rule: DrapeRule, bounds: { width: number; d
   const { side, foot, down, refW, refL } = drape;
   if (![width, depth, height, side, foot, down, refW, refL].every(finite)) return false;
   if (width <= 0 || depth <= 0 || height <= 0 || side < 0 || foot < 0 || down <= 0 || down >= height) return false;
+  if (side > DRAPE_OVERHANG_MAX + 1e-9 || foot > DRAPE_OVERHANG_MAX + 1e-9 || down > DRAPE_DOWN_MAX + 1e-9) return false; // E7a: the reference guard's range checks
   if (rule.zeroOverhang && (Math.abs(side) > ZERO_EPS || Math.abs(foot) > ZERO_EPS)) return false;
   if (Math.abs(width - 2 * side - (refW + rule.supportMarginW)) > DRAPE_TOLERANCE) return false;
   if (Math.abs(depth - foot - (refL + rule.supportMarginL - rule.headOffsetM)) > DRAPE_TOLERANCE) return false;
