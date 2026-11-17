@@ -87,13 +87,11 @@ test.describe('building exterior (?exterior=1)', () => {
     // Marking the entrance: the card button turns marking on, a tap on the building sets it, the road appears, and a save keeps it.
     await expect(view).toHaveAttribute('data-exterior', 'on', { timeout: 20_000 });
     await page.getByTestId('building-exterior-mark').click();
+    // data-marking is 1 once marking is on AND R3F has built its root (before that the canvas is the 300 x 150 default without pointer handlers).
     await expect(view).toHaveAttribute('data-marking', '1');
     // The card sits below the canvas and the mark button click scrolled it into view: bring the canvas back so the click lands on it.
     await view.scrollIntoViewIfNeeded();
     const box = (await view.boundingBox())!;
-    // Hover first, as a person does: a click that is also the first pointer event over the canvas (after the scroll) is lost about 1 in 3 times.
-    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 5 });
-    await page.waitForTimeout(300);
     await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
     await expect(view).toHaveAttribute('data-entrance', '1');
     await expect(view).toHaveAttribute('data-road', '1');
