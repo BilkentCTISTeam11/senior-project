@@ -8,7 +8,13 @@ import {
   carsafMigrationPath,
   carsafPath,
   carsafSoftHostTo,
+  cv224GatedPath,
+  cv224LeavesPath,
+  cv224RolesPath,
   generateCatalogCarsaf,
+  generateCv224Gated,
+  generateCv224Leaves,
+  generateCv224Roles,
 } from '../scripts/genCatalogCarsaf';
 import { SOFT_HOST_V2_MIGRATION, softHostRulesV2To } from '../scripts/genCategorySoftHostV2';
 import { cv222Tree } from '../scripts/genCatalogCv222Tree';
@@ -78,6 +84,20 @@ describe('CV2-24 4i0 carsaf leaf migration (pure, no database)', () => {
     for (const l of inv.slice(0, 2)) expect(l).toMatch(/AND r\.soft_host_guests = ARRAY\[.*, 'carsaf'\]::text\[\] AND r\.soft_host_seat_fraction = 0\.45::float8;$/);
     expect(inv[2]).toContain("DELETE FROM category_placement_rules r USING categories c WHERE r.category_id = c.id AND c.slug = 'carsaf' AND NOT EXISTS (SELECT 1 FROM products p");
     expect(inv[3]).toContain("DELETE FROM categories c WHERE c.slug = 'carsaf' AND NOT EXISTS (SELECT 1 FROM products p");
+  });
+});
+
+describe('CV2-24 4j carsaf overlay data (roles row, canonical leaf, public gate list)', () => {
+  it('regenerates the three @keyif/catalog-manifest overlay files byte for byte from the frozen file', () => {
+    expect(readFileSync(cv224RolesPath, 'utf8')).toBe(generateCv224Roles());
+    expect(readFileSync(cv224LeavesPath, 'utf8')).toBe(generateCv224Leaves());
+    expect(readFileSync(cv224GatedPath, 'utf8')).toBe(generateCv224Gated());
+  });
+  it('leaves the CV2-22 overlay files byte-identical (their own sha pins)', () => {
+    const dir = resolve(__dirname, '../../../../packages/catalog-manifest/data');
+    expect(sha(resolve(dir, 'category-roles-cv222.json'))).toBe('6586cad04cec3d00a6a6acbe7e92eac5262b130e91ac1a6ea6299df3e615ee31');
+    expect(sha(resolve(dir, 'canonical-leaves-cv222.json'))).toBe('ef82f8ee20c0919250879bd736258af95c09b7e0204b1f2e343a4cf5e8731c70');
+    expect(sha(resolve(dir, 'catalog-gated-cv222.json'))).toBe('8a816041a71484a69ae14efca680d9e319645e7418c3acde1c761e55df5f0429');
   });
 });
 

@@ -1,0 +1,17 @@
+{
+  "carsaf": {
+    "carriesItems": false,
+    "defaultMount": "surface",
+    "mounts": [
+      "surface"
+    ],
+    "originRules": {
+      "surface": {
+        "abo": null,
+        "renoda-fixture": "bottom-centre",
+        "renoda-sam3d": null
+      }
+    },
+    "role": "object"
+  }
+}

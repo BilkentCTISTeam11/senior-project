@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { SOFT_SEAT_MAX_FRACTION, SOFT_SEAT_MIN_FRACTION } from '@keyif/scene-engine';
 import { z } from 'zod';
+import { defaultAnchorOf, stableJson } from './genCatalogCv222Tree';
 import { softHostRulesV2To } from './genCategorySoftHostV2';
 
 /**
@@ -216,4 +217,41 @@ END $$;
 if (process.argv[1] && resolve(process.argv[1]) === resolve(__filename)) {
   mkdirSync(resolve(carsafMigrationPath, '..'), { recursive: true });
   writeFileSync(carsafMigrationPath, generateCatalogCarsaf());
+}
+
+/* ------------------------------------------------------------------ overlay data (CV2-24 4j) */
+
+/**
+ * CV2-24 step 4j: the three `@keyif/catalog-manifest` overlay files of the `carsaf` leaf (roles row, canonical leaf, public gate list), generated from the same frozen
+ * file as the migration. The CV2-22 files (`*-cv222.json`) and their generator stay byte-identical; the new files have their own sha pins (`cv224-overlays.ts`).
+ * The row follows the CV2-22 convention: every mount carries the three legacy sources as `null`, the frozen `originRules` override single entries.
+ */
+const manifestData = resolve(__dirname, '../../../../packages/catalog-manifest/data');
+export const cv224RolesPath = resolve(manifestData, 'category-roles-cv224.json');
+export const cv224LeavesPath = resolve(manifestData, 'canonical-leaves-cv224.json');
+export const cv224GatedPath = resolve(manifestData, 'catalog-gated-cv224.json');
+const LEGACY_SOURCES = ['abo', 'renoda-fixture', 'renoda-sam3d'] as const;
+
+export function generateCv224Roles(frozen: CarsafFrozen = carsafFrozen()): string {
+  const c = frozen.category;
+  const mounts = c.leaf.anchors.map((a) => a.toLowerCase());
+  return stableJson({
+    [c.slug]: {
+      role: c.leaf.role,
+      carriesItems: c.leaf.carriesItems,
+      mounts,
+      defaultMount: defaultAnchorOf(c.leaf.anchors).toLowerCase(),
+      originRules: Object.fromEntries(
+        mounts.map((m) => [m, { ...Object.fromEntries(LEGACY_SOURCES.map((s) => [s, null])), ...(c.leaf.originRules[m] ?? {}) }]),
+      ),
+    },
+  });
+}
+/** `canonical-leaves-cv224.json`: the one new leaf. */
+export function generateCv224Leaves(frozen: CarsafFrozen = carsafFrozen()): string {
+  return stableJson([frozen.category.slug]);
+}
+/** `catalog-gated-cv224.json`: the public gate list entry (a gated category shows only from `CATALOG_MIN_VISIBLE` cards). */
+export function generateCv224Gated(frozen: CarsafFrozen = carsafFrozen()): string {
+  return stableJson([frozen.category.slug]);
 }

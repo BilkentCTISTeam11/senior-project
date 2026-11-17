@@ -49,6 +49,12 @@
       "require": "./dist/cv222-overlays.cjs",
       "default": "./dist/cv222-overlays.js"
     },
+    "./cv224-overlays": {
+      "types": "./dist/cv224-overlays.d.ts",
+      "import": "./dist/cv224-overlays.js",
+      "require": "./dist/cv224-overlays.cjs",
+      "default": "./dist/cv224-overlays.js"
+    },
     "./catalog-gated": {
       "types": "./dist/catalog-gated.d.ts",
       "import": "./dist/catalog-gated.js",
@@ -148,6 +154,9 @@
       ],
       "cv222-overlays": [
         "./dist/cv222-overlays.d.ts"
+      ],
+      "cv224-overlays": [
+        "./dist/cv224-overlays.d.ts"
       ],
       "catalog-gated": [
         "./dist/catalog-gated.d.ts"

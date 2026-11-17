@@ -34,6 +34,7 @@ export default defineConfig({
     'src/r4-freeze.ts',
     'src/cv216-overlays.ts',
     'src/cv222-overlays.ts',
+    'src/cv224-overlays.ts',
     'src/catalog-gated.ts',
     'src/surface-spec.ts',
     'src/surface-import.ts',

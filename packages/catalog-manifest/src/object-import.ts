@@ -22,10 +22,10 @@ import {
   CV216_OVERLAY_PINS,
   cv216Defaults,
   cv216Sources,
-  mergedCanonicalLeaves,
-  mergedRoles,
   type Cv216Source,
 } from './cv216-overlays';
+// CV2-24 4j: the role / leaf tables of the importer's static gate are the pinned + CV2-16 + CV2-22 + CV2-24 merge (a `carsaf` record needs the CV2-24 row).
+import { mergedCanonicalLeaves, mergedRoles } from './cv224-overlays';
 import { assetFactsViolations, boundsSize, DEFAULT_LIMITS, dimsMatch, type Limits } from './gate';
 import { sha256, stableJson } from './identity';
 import { hasBrandToken } from './names';

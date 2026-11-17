@@ -108,7 +108,7 @@ export class CategoriesController {
 }
 
 /**
- * CV2-16a (owner 2026-11-02) and CV2-22: the 15 CV2-16a and 28 CV2-22 categories (`CATALOG_GATED_SLUGS`, 43) stay out of the public
+ * CV2-16a (owner 2026-11-02) and CV2-22: the 15 CV2-16a, 28 CV2-22 and 1 CV2-24 (`carsaf`) categories (`CATALOG_GATED_SLUGS`, 44) stay out of the public
  * tree until they hold `CATALOG_MIN_VISIBLE` cards (the rolled-up `productCount`: standalone products plus distinct families). A gated parent with no visible child left is
  * dropped too. Counts are not recomputed (the ancestors keep the cards of a hidden leaf, like a product reached by search or URL).
  * Other categories are unchanged; HIDDEN (A12) is applied before and always wins.

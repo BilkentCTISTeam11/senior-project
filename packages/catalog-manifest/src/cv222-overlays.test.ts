@@ -148,7 +148,7 @@ describe('CV2-22 overlays (spec section 4.4)', () => {
     expect([...merged]).toEqual([...merged].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)));
   });
 
-  it('gated slugs: 28 CV2-22 (2 roots, 6 groups, 20 leaves) + 15 CV2-16a = 43; CV216_GATED_SLUGS stays 15', () => {
+  it('gated slugs: 28 CV2-22 (2 roots, 6 groups, 20 leaves) + 15 CV2-16a (+ 1 CV2-24, see cv224-overlays.test.ts) = 44; CV216_GATED_SLUGS stays 15', () => {
     const frozen = tree().categories;
     expect([...CV222_GATED_SLUGS].sort()).toEqual(frozen.map((c) => c.slug).sort());
     expect(CV222_GATED_SLUGS.size).toBe(28);
@@ -159,7 +159,7 @@ describe('CV2-22 overlays (spec section 4.4)', () => {
         .sort(),
     );
     expect(CV216_GATED_SLUGS.size).toBe(15);
-    expect(CATALOG_GATED_SLUGS.size).toBe(43);
+    expect(CATALOG_GATED_SLUGS.size).toBe(44);
     for (const slug of [...CV216_GATED_SLUGS, ...CV222_GATED_SLUGS])
       expect(CATALOG_GATED_SLUGS.has(slug), slug).toBe(true);
     // `dekorasyon` and the other existing parents are not gated.
