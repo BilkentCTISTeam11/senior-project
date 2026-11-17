@@ -35,6 +35,7 @@
     "test:curtain-type-backfill": "node test/run-curtain-type-backfill.cjs",
     "test:soft-host-v2": "node test/run-catalog-soft-host-v2.cjs",
     "test:carsaf": "node test/run-catalog-carsaf.cjs",
+    "test:bedding-family-fixture": "node test/run-bedding-family-fixture.cjs",
     "test:mount-widening-bulk:reviewed": "node test/run-mount-widening-bulk.cjs",
     "proxy-meshes:import": "tsx prisma/scripts/importProxyMeshes.ts",
     "proxy-meshes:convert": "tsx prisma/seed/convertProxyMeshes.ts",
