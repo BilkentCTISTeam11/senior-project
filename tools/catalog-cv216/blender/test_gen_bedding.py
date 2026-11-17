@@ -1288,7 +1288,8 @@ class FitMatrixTest(unittest.TestCase):
 
 @unittest.skipUnless(BLENDER, "no local Blender")
 class GenerationTest(unittest.TestCase):
-    """Real generation (no render): the whole catalogue once (contract + budgets + real textures + folded models), a double run of a subset."""
+    """Real generation (no render): the whole catalogue once (contract + budgets + real textures + folded models), a double run of a subset. Since step 4j the frozen duvet is the
+    generator default (tested in test_frozen_duvet.py), so this legacy contract suite runs with `--legacy-skirt-duvet` (the rev-13 skirt duvet and the bedspread)."""
     SUBSET = ["yorgan-nevresim-cizgili-lacivert-beyaz-160", "yorgan-nevresim-ranforce-gri-90", "yatak-ortusu-kapitone-mavi-140", "yatak-ortusu-pike-ekru-180",
               "yastik-saten-antrasit-2li", "yastik-keten-haki-1adet", "battaniye-orgu-hardal-buyuk", "battaniye-pelus-antrasit-kucuk", "battaniye-muslin-bej-buyuk"]
 
@@ -1306,9 +1307,9 @@ class GenerationTest(unittest.TestCase):
     def setUpClass(cls):
         cls.tmp = tempfile.mkdtemp(prefix="gen24b2-")
         cls.full = os.path.join(cls.tmp, "full")
-        cls.run_gen(cls.full)
+        cls.run_gen(cls.full, None, "--legacy-skirt-duvet")
         cls.again = os.path.join(cls.tmp, "again")
-        cls.run_gen(cls.again, cls.SUBSET)
+        cls.run_gen(cls.again, cls.SUBSET, "--legacy-skirt-duvet")
 
     @classmethod
     def tearDownClass(cls):
