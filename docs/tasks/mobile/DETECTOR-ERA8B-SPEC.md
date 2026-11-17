@@ -201,3 +201,16 @@ No railing class (`DETECTOR-STAIRS-RESEARCH.md:54,92`); the class map is server-
   owner objects after seeing the init report.
 - Q4 repeat factor: dropped for now (revisit after counts). Q5 same era8 recipe, only the data changes. Q6 no extra Open Images source (after the
   grep). Q7 holdout results are "commons holdout" only; the E02 home-domain owner review stays the real gate (STAIRS-PLAN).
+
+## Run log
+- 2026-11-17 Part A committed de1c0075 (code review: approve with minor changes, all applied); deployed (owner ran
+  deploy_detector.sh; server suites 570 / 346+11s; services 61/61, label hash set unchanged 0b77e5b7).
+- First `shared-compare --classes 85` (era8 vs era7 pass-2): shared 6,360 (OI 5,512, LVIS 848), gt_mismatch 0, near_dup_dropped
+  453 (7.1%) -> stopped (limit 5%). Diagnosis: 0 hits at distance <= 6 (each export's own de-dup distance); hits only at 7-10,
+  and almost as many against era7's OWN train (409) as against era8 train (450; era8-only train images 109). Not a leak: the
+  distance-10 dHash catches look-alike scenes and affects both models alike.
+- Rerun with the limit raised to 8% for this run only (`sh.MAX_NEAR_DUP_FRACTION = 0.08` set at call time, code default unchanged):
+  scored 5,907 images, 42 classes with GT, 1000 draws, 0 undefined.
+  **Mean AP50 (obj_cls) era8 0.415 vs era7 0.431, delta -0.016, 95% CI [-0.038, +0.014]**: no significant regression, but the
+  point estimate is negative. 21 classes worse / 19 better. Largest drops with >= 20 boxes: bathtub -0.12 (115 boxes),
+  dishwasher -0.11 (24), nightstand -0.10 (176); insufficient (<20 boxes) classes swing both ways.
