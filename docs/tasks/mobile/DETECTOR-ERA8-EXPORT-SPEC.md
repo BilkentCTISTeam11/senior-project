@@ -284,3 +284,11 @@ residential AP is poor. This changes `DETECTOR-STAIRS-PLAN.md:24`, so it is the 
   tmux `era8-fit`, log `.tmp/era8-export-check/fit-era8.log`; run id `yolox-final-2026-11-era8-full-pretrained-v1`. M9 window told.
   Expected about 8-9 h. Next: evaluate `--split val --classes-subset 85` against the era7 model, both models on the era7 val.json,
   and `--split eval/commons-holdout-2026-11` (handrail bar AP50 >= 0.20, recall >= 0.30 @0.30; report the box count 131).
+- 2026-11-17 full fit finished: 150 epochs, 102,440 steps, 21,872 s (about 6.1 h), stopped 0.
+- Commons holdout (`eval/commons-holdout-2026-11`, val sha 512db992), obj_cls, fixed threshold .30:
+  stairs AP50 0.388, recall 0.889, precision 0.033 (99 boxes); balustrade AP50 0.021, recall 0.000 (257 boxes);
+  handrail AP50 0.031, recall 0.000 (131 boxes). **Handrail bar (AP50 >= 0.20, recall >= 0.30) not met; balustrade not learned**
+  (training positives: owner only, 75 balustrade / 34 handrail boxes; no public source).
+- Public val, mean AP50 over the first 85 classes: era8 0.419 (all 88: 0.418) vs era7 pass-2 model 0.435 on its own val.
+  Not like-for-like (the era8 val adds the OI stairs images and de-dup drops); `ab-compare --classes-subset 85` refused with
+  ValueError (different val sets). A same-images comparison is still open.
