@@ -10,7 +10,12 @@ import type { CaptureHomeRoomDto, CaptureLayoutDto } from './dto/home-capture.dt
 import { HomeCaptureService } from './home-capture.service';
 
 const seedMock = vi.hoisted(() => vi.fn());
-vi.mock('@keyif/scene-engine', async (importOriginal) => ({ ...(await importOriginal<typeof import('@keyif/scene-engine')>()), seedStairParams: seedMock }));
+const intersectMock = vi.hoisted(() => vi.fn());
+vi.mock('@keyif/scene-engine', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@keyif/scene-engine')>()),
+  seedStairParams: seedMock,
+  intersectMulti: (...args: unknown[]) => intersectMock(...args),
+}));
 
 const KEY = '00000000-0000-4000-8000-000000000001';
 const KEY2 = '00000000-0000-4000-8000-000000000002';
@@ -674,5 +679,23 @@ describe('HomeCaptureService.placeCaptureBlock (P3-5 5b S2, D7)', () => {
       expect(seedMock).not.toHaveBeenCalled();
       expect(tx.$executeRaw).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe('HomeCaptureService garden overlap check (P3-2m review L1)', () => {
+  it('logs a structured warning when the clipper throws, then lets the garden through', async () => {
+    const { service, tx } = setup();
+    tx.homeSpace.findMany.mockResolvedValue([{ id: 's1', roomId: 'r1', kind: 'ROOM', roomType: 'LIVING', x: 0, z: 0, rotationY: 0, elevation: 0 }]);
+    tx.$queryRaw.mockResolvedValue([{ id: 'r1', floor_polygon: [[0, 0], [4, 0], [4, 3], [0, 3]], openings: [], structure_openings: [], structures: [], raised_areas: [], zones: [], source: 'CAPTURE', stair_objects: [] }]);
+    intersectMock.mockImplementation(() => { throw new Error('clipper boom at user data 12.5'); });
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const check = (service as unknown as { assertGardenOutsideHouse: (...a: unknown[]) => Promise<void> }).assertGardenOutsideHouse;
+    await expect(check.call(service, tx, 'home-1', { id: 'level-1', elevation: 0 }, [[6, 0], [10, 0], [10, 4], [6, 4]], { x: 0, z: 0, rotationY: 0 })).resolves.toBeUndefined();
+    expect(intersectMock).toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledTimes(1);
+    const arg = warn.mock.calls[0]![0] as Record<string, unknown>;
+    expect(arg).toMatchObject({ code: 'GARDEN_OVERLAP_CLIPPER_FAILED', homeId: 'home-1' });
+    expect(JSON.stringify(arg)).not.toContain('12.5');
+    warn.mockRestore();
   });
 });

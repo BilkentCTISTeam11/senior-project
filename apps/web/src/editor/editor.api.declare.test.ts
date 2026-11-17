@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { beddingDrapeDeclared } from './beddingDrapeGate';
 import { declaredSceneCapabilities, missingSceneCapabilities, SUPPORTED_SCENE_CAPABILITIES } from './editor.api';
+import { designWallOpeningsDeclared } from './designWallOpenings/designWallOpeningsGate';
 import { emptyScene, requiredSceneCapabilities, type SceneDocument } from '@keyif/scene-schema';
 
 const withWall = (): SceneDocument => ({ ...emptyScene('r'), designZones: [{ id: 'w', kind: 'WALL_ZONE', wallId: 'w0', from: 0, to: 1 }] } as SceneDocument);
@@ -11,7 +12,8 @@ describe('LV-8f-3: design-walls-v1 declaration (spec section 6)', () => {
     expect(declaredSceneCapabilities(true)).toEqual([...BASE, 'design-walls-v1']);
     // vitest runs without VITE_DECLARE_DESIGN_WALLS: unset = declared (the ship default).
     // M9-4 P1c: the matcher's origin key follows the LV list.
-    expect(SUPPORTED_SCENE_CAPABILITIES).toEqual([...declaredSceneCapabilities(true), 'match-origin-v1']);
+    // LV-8f-4: design-wall-openings-v1 is declared by default too (after the walls key).
+    expect(SUPPORTED_SCENE_CAPABILITIES).toEqual([...declaredSceneCapabilities(true, false, true), 'match-origin-v1']);
     expect(missingSceneCapabilities(withWall())).toEqual([]);
   });
 
@@ -43,6 +45,27 @@ describe('LV-8g-2: design-openings-v1 declaration (spec section 6)', () => {
   });
 });
 
+describe('LV-8f-4: design-wall-openings-v1 declaration', () => {
+  const withWindow = (): SceneDocument => ({ ...emptyScene('r'), designZones: [{ id: 'wo', kind: 'WALL_OPENING', wallId: 'w0', type: 'WINDOW', along: 1, width: 1, height: 1, sillHeight: 0.9 }] } as SceneDocument);
+
+  it('is declared by default (after the walls key) and a design holding a designed opening opens editable', () => {
+    expect(SUPPORTED_SCENE_CAPABILITIES).toContain('design-wall-openings-v1');
+    expect(missingSceneCapabilities(withWindow())).toEqual([]);
+    expect(declaredSceneCapabilities(true, false, true)).toEqual([...BASE, 'design-walls-v1', 'design-wall-openings-v1']);
+  });
+
+  it('the pure list does not declare it unless asked, so the override can withdraw it: such a build opens the design read-only', () => {
+    expect(declaredSceneCapabilities(true)).not.toContain('design-wall-openings-v1');
+    expect(requiredSceneCapabilities(withWindow()).filter((key) => !declaredSceneCapabilities(true).includes(key))).toEqual(['design-wall-openings-v1']);
+  });
+
+  it('the gate: unset declares, 0 withdraws, 1 declares', () => {
+    expect(designWallOpeningsDeclared()).toBe(true);
+    expect(designWallOpeningsDeclared('0')).toBe(false);
+    expect(designWallOpeningsDeclared('1')).toBe(true);
+  });
+});
+
 describe('66-E E1: bedding-fold-v1 and bedding-drape-v1 declaration', () => {
   const folded = (): SceneDocument => ({ ...emptyScene('r'), items: [{ id: 'i', productId: 'p', variantId: null, assetVersion: 1, position: { x: 1, y: 0, z: 1 }, rotationY: 0, anchor: 'FLOOR', origin: 'MANUAL', fold: true }] } as SceneDocument);
 
@@ -57,8 +80,8 @@ describe('66-E E1: bedding-fold-v1 and bedding-drape-v1 declaration', () => {
     expect(beddingDrapeDeclared()).toBe(false);
     expect(beddingDrapeDeclared('0')).toBe(false);
     expect(beddingDrapeDeclared('1')).toBe(true);
-    expect(declaredSceneCapabilities(true, false, true)).toEqual([...BASE, 'design-walls-v1', 'bedding-fold-v1', 'bedding-drape-v1']);
-    expect(declaredSceneCapabilities(true, true, true).slice(-3)).toEqual(['design-openings-v1', 'bedding-fold-v1', 'bedding-drape-v1']);
-    expect(requiredSceneCapabilities(folded()).filter((key) => !declaredSceneCapabilities(true, false, true).includes(key))).toEqual([]);
+    expect(declaredSceneCapabilities(true, false, false, true)).toEqual([...BASE, 'design-walls-v1', 'bedding-fold-v1', 'bedding-drape-v1']);
+    expect(declaredSceneCapabilities(true, true, false, true).slice(-3)).toEqual(['design-openings-v1', 'bedding-fold-v1', 'bedding-drape-v1']);
+    expect(requiredSceneCapabilities(folded()).filter((key) => !declaredSceneCapabilities(true, false, false, true).includes(key))).toEqual([]);
   });
 });

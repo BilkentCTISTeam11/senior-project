@@ -1,5 +1,5 @@
 import pc from 'polygon-clipping';
-import type { AreaSplit, RoomDocument, RoomType, RoomZone, Vec2 } from '@keyif/scene-schema';
+import type { AreaSplit, RoomDocument, RoomType, RoomZone, Vec2, ZoneRoomType } from '@keyif/scene-schema';
 import { deriveSplitRegion } from './ceilingSplit';
 import { distanceToBoundary } from './geometry';
 import { differenceMulti, multiArea, offsetMulti, offsetRing, unionMulti, type MultiPoly2 } from './offsetRing';
@@ -38,7 +38,7 @@ export interface ZoneCut {
 }
 export interface ZoneLabel {
   name: string;
-  roomType: RoomType | null;
+  roomType: ZoneRoomType | null;
 }
 export interface ZoneAreaRow {
   id: string;

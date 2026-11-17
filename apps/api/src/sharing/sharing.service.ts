@@ -280,6 +280,12 @@ export class SharingService {
         uses: async () => needs.has('design-openings-v1'),
         message: 'This design uses ceiling openings or designed openings, which are not available yet.',
       },
+      // LV-8f-4: designed frame-only wall openings (the share view always renders stored ones; a copy needs the flag).
+      'design-wall-openings-v1': {
+        flag: this.config.get('DESIGN_WALL_OPENINGS_ENABLED'),
+        uses: async () => needs.has('design-wall-openings-v1'),
+        message: 'This design uses designed wall openings, which are not available yet.',
+      },
       // 66-E E1: a folded guest does not spread into other accounts while draped bedding is off; a draped guest copies like any bedding
       // (it renders flat while the flag is off), so `bedding-drape-v1` is never refused (the capability only guards stale clients on write).
       'bedding-fold-v1': {

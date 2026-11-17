@@ -1,4 +1,5 @@
 import { spaceToHome, type Vec2 } from '@keyif/scene-schema';
+import { isOutdoorSpace } from './outdoorSpaces';
 import { isDollhouseDrawable, type DollhouseInput, type DollhouseSpace } from './homeDollhouse';
 import type { HomeStair } from './homeStairs';
 import { ensureCounterClockwise, signedArea, wallsOf, type WallSegment } from './polygon';
@@ -258,7 +259,7 @@ export function sharedWalls(input: DollhouseInput, _options: { stairs?: readonly
   const frames: Frame[] = [];
   for (const s of input.spaces) {
     if (!isDollhouseDrawable(s, input.levels)) continue;
-    if (s.kind === 'OUTDOOR' || s.roomType === 'OUTDOOR') continue;
+    if (isOutdoorSpace(s)) continue;
     const f = frameOf(s, elevationOf.get(s.levelId)!);
     if (f) frames.push(f);
   }

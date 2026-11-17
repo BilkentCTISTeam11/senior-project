@@ -33,7 +33,7 @@ const zone = (extra: Record<string, unknown> = {}) => ({
 // Copied from apps/api/prisma/schema.prisma, `enum RoomType` (line 507): the zod enum must stay in step with it.
 const PRISMA_ROOM_TYPES = [
   'LIVING', 'DINING', 'KITCHEN', 'BEDROOM', 'KIDS', 'BATHROOM', 'WC', 'HALLWAY', 'STUDY', 'LAUNDRY',
-  'OUTDOOR', 'OFFICE', 'RETAIL', 'HOSPITALITY', 'GYM', 'CLINIC', 'SCHOOL', 'WAREHOUSE',
+  'OUTDOOR', 'OFFICE', 'RETAIL', 'HOSPITALITY', 'GYM', 'CLINIC', 'SCHOOL', 'WAREHOUSE', 'ENTRANCE', 'TERRACE', 'GARDEN',
 ];
 
 describe('RoomDocument.zones (P3-4 S1)', () => {
@@ -84,6 +84,12 @@ describe('RoomDocument.zones (P3-4 S1)', () => {
     expect(RoomZoneSchema.safeParse(zone({ roomType: 'GARAGE' })).success).toBe(false);
     expect(RoomZoneSchema.safeParse(zone({ source: 'AI' })).success).toBe(false);
     expect(RoomZoneSchema.safeParse(zone({ split: { a: [0, 0], b: [1, 1], side: 0 } })).success).toBe(false);
+  });
+
+  it('P3-2m: TERRACE and GARDEN are not zone room types', () => {
+    expect(RoomZoneSchema.safeParse(zone({ roomType: 'GARDEN' })).success).toBe(false);
+    expect(RoomZoneSchema.safeParse(zone({ roomType: 'TERRACE' })).success).toBe(false);
+    expect(RoomZoneSchema.safeParse(zone({ roomType: 'ENTRANCE' })).success).toBe(true);
   });
 
   it('RoomTypeSchema accepts every Prisma RoomType literal and nothing else', () => {

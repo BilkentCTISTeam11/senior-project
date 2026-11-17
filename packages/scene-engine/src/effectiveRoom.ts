@@ -25,11 +25,13 @@ const memo = new WeakMap<object, WeakMap<object, DesignRoom>>();
 
 const synthetic = (item: { id: string }): boolean => item.id.startsWith(DESIGN_ID_PREFIX);
 function withoutDesignEntries(room: RoomDocument): RoomDocument {
-  if (!room.raisedAreas.some(synthetic) && !room.ceilingAreas.some(synthetic) && !(room.structures ?? []).some(synthetic)) return room;
+  if (!room.raisedAreas.some(synthetic) && !room.ceilingAreas.some(synthetic) && !(room.structures ?? []).some(synthetic) && !(room.openings ?? []).some(synthetic)) return room;
   return {
     ...room,
     raisedAreas: room.raisedAreas.filter((a) => !synthetic(a)),
     ceilingAreas: room.ceilingAreas.filter((a) => !synthetic(a)),
+    // LV-8f-4: designed wall openings are `dz:` entries of `openings`.
+    openings: room.openings.filter((o) => !synthetic(o)),
     ...(room.structures ? { structures: room.structures.filter((s) => !synthetic(s)) } : {}),
   };
 }
