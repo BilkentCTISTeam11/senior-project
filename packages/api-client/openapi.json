@@ -975,6 +975,316 @@
             "format": "date-time",
             "type": "string"
           },
+          "exterior": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "doors": {
+                    "additionalProperties": {
+                      "enum": [
+                        "BALCONY",
+                        "UNSCANNED_ROOM",
+                        "EXTERIOR_DOOR"
+                      ],
+                      "type": "string"
+                    },
+                    "propertyNames": {
+                      "maxLength": 64,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "type": "object"
+                  },
+                  "doorsDefault": {
+                    "default": "ASK",
+                    "enum": [
+                      "BALCONY",
+                      "ASK"
+                    ],
+                    "type": "string"
+                  },
+                  "entrance": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "x": {
+                            "maximum": 100000,
+                            "minimum": -100000,
+                            "type": "number"
+                          },
+                          "z": {
+                            "maximum": 100000,
+                            "minimum": -100000,
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "x",
+                          "z"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "facade": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "byLevel": {
+                        "additionalProperties": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "colorHex": {
+                              "maxLength": 7,
+                              "minLength": 7,
+                              "pattern": "^#[0-9a-f]{6}$",
+                              "type": "string"
+                            },
+                            "key": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "productId": {
+                              "format": "uuid",
+                              "type": "string"
+                            },
+                            "variantId": {
+                              "format": "uuid",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "key"
+                          ],
+                          "type": "object"
+                        },
+                        "propertyNames": {
+                          "maxLength": 64,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "type": "object"
+                      },
+                      "frames": {
+                        "maxLength": 7,
+                        "minLength": 7,
+                        "pattern": "^#[0-9a-f]{6}$",
+                        "type": "string"
+                      },
+                      "plinth": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "colorHex": {
+                            "maxLength": 7,
+                            "minLength": 7,
+                            "pattern": "^#[0-9a-f]{6}$",
+                            "type": "string"
+                          },
+                          "key": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "productId": {
+                            "format": "uuid",
+                            "type": "string"
+                          },
+                          "variantId": {
+                            "format": "uuid",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "key"
+                        ],
+                        "type": "object"
+                      },
+                      "roofing": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "colorHex": {
+                            "maxLength": 7,
+                            "minLength": 7,
+                            "pattern": "^#[0-9a-f]{6}$",
+                            "type": "string"
+                          },
+                          "key": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "productId": {
+                            "format": "uuid",
+                            "type": "string"
+                          },
+                          "variantId": {
+                            "format": "uuid",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "key"
+                        ],
+                        "type": "object"
+                      },
+                      "wall": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "colorHex": {
+                            "maxLength": 7,
+                            "minLength": 7,
+                            "pattern": "^#[0-9a-f]{6}$",
+                            "type": "string"
+                          },
+                          "key": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "productId": {
+                            "format": "uuid",
+                            "type": "string"
+                          },
+                          "variantId": {
+                            "format": "uuid",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "key"
+                        ],
+                        "type": "object"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "ground": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "floorAboveGround": {
+                        "maximum": 60,
+                        "minimum": 0,
+                        "type": "number"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "plot": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "depth": {
+                        "maximum": 120,
+                        "minimum": 12,
+                        "type": "number"
+                      },
+                      "seed": {
+                        "maximum": 2147483647,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "style": {
+                        "enum": [
+                          "SUBURB",
+                          "VILLAGE",
+                          "CITY",
+                          "NONE"
+                        ],
+                        "type": "string"
+                      },
+                      "width": {
+                        "maximum": 120,
+                        "minimum": 12,
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "style",
+                      "seed"
+                    ],
+                    "type": "object"
+                  },
+                  "roof": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "accessible": {
+                        "type": "boolean"
+                      },
+                      "fall": {
+                        "maximum": 360,
+                        "minimum": 0,
+                        "type": "number"
+                      },
+                      "overhang": {
+                        "maximum": 1,
+                        "minimum": 0,
+                        "type": "number"
+                      },
+                      "parapet": {
+                        "maximum": 1.4,
+                        "minimum": 0.15,
+                        "type": "number"
+                      },
+                      "pitchDeg": {
+                        "maximum": 50,
+                        "minimum": 5,
+                        "type": "number"
+                      },
+                      "ridge": {
+                        "enum": [
+                          "LONG",
+                          "SHORT"
+                        ],
+                        "type": "string"
+                      },
+                      "scope": {
+                        "default": "WINGS",
+                        "enum": [
+                          "TOP",
+                          "ALL",
+                          "WINGS"
+                        ],
+                        "type": "string"
+                      },
+                      "type": {
+                        "default": "HIP",
+                        "enum": [
+                          "FLAT",
+                          "GABLE",
+                          "HIP",
+                          "SHED"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "scope"
+                    ],
+                    "type": "object"
+                  },
+                  "v": {
+                    "const": 1,
+                    "type": "number"
+                  },
+                  "wallThickness": {
+                    "maximum": 1,
+                    "minimum": 0.05,
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "v",
+                  "doorsDefault"
+                ],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "P3-8e: the exterior settings of the building (roof, wall thickness, ground, plot, entrance point, door answers), as stored after `BuildingExteriorSchema` of @keyif/scene-schema (defaults filled in); null = not set, show the derived defaults (also when the stored value is not readable by this API version). Detail and PATCH only, never in the list."
+          },
           "id": {
             "type": "string"
           },
@@ -1008,7 +1318,8 @@
           "kind",
           "northAngle",
           "createdAt",
-          "updatedAt"
+          "updatedAt",
+          "exterior"
         ],
         "type": "object"
       },
@@ -2082,7 +2393,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "P3-2m review M1: TERRACE and GARDEN are refused here with 400 (they come only from POST /homes/:id/spaces/outline, kind OUTDOOR)"
           },
           "rotationY": {
             "description": "Radians about +Y",
@@ -2294,6 +2606,17 @@
       },
       "CaptureLayoutResponse": {
         "properties": {
+          "buildingUnit": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BuildingUnitResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "P3-7 S11a: the building this home is a unit of (only the caller’s own building) and its number of live units; null = not a unit of any building. Detail only; absent on an older API = unknown. Villa rule: >= 2 levels joined by a STAIR/RAMP/LIFT connection and not a unit of a building with unitCount >= 2."
+          },
           "connections": {
             "items": {
               "$ref": "#/components/schemas/HomeConnectionResponse"
@@ -2632,6 +2955,7 @@
           "outerWallThickness",
           "northAngle",
           "exterior",
+          "buildingUnit",
           "levels",
           "spaces",
           "connections",
@@ -5233,6 +5557,84 @@
         ],
         "type": "object"
       },
+      "CreateOutlineSpaceDto": {
+        "properties": {
+          "baseUpdatedAt": {
+            "description": "Home updatedAt the client loaded; mismatch → 409 HOME_CHANGED",
+            "format": "date-time",
+            "type": "string"
+          },
+          "elevation": {
+            "description": "Floor offset relative to the level, metres (a terrace); a garden ignores it (see levelId)",
+            "maximum": 500,
+            "minimum": -500,
+            "type": "number"
+          },
+          "floorPolygon": {
+            "description": "The tapped corners, metres: in the home frame, or in the frame `placement` maps into the home frame. Any winding; at least 3 corners, simple, up to 1000 m across",
+            "items": {
+              "items": {
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            },
+            "maxItems": 40,
+            "minItems": 3,
+            "type": "array"
+          },
+          "kind": {
+            "description": "Only OUTDOOR: an outline is never an indoor room",
+            "enum": [
+              "OUTDOOR"
+            ],
+            "type": "string"
+          },
+          "levelId": {
+            "description": "A level of this home; a garden lies at the ground whatever the level says (its elevation is set from the home exterior)",
+            "format": "uuid",
+            "type": "string"
+          },
+          "name": {
+            "example": "Bahçe",
+            "maxLength": 80,
+            "minLength": 1,
+            "type": "string"
+          },
+          "placement": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/OutlinePlacementDto"
+              }
+            ],
+            "description": "Absent: the polygon is already in the home frame"
+          },
+          "roomType": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/OutlineRoomType"
+              }
+            ]
+          },
+          "source": {
+            "description": "The only source an outline has",
+            "enum": [
+              "ARKIT"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "kind",
+          "roomType",
+          "source",
+          "levelId",
+          "floorPolygon"
+        ],
+        "type": "object"
+      },
       "CreatePolicyDto": {
         "properties": {
           "key": {
@@ -7821,6 +8223,246 @@
         ],
         "type": "object"
       },
+      "FacadeHomeLevelResponse": {
+        "properties": {
+          "buildingLevelId": {
+            "description": "The building level this home level is mapped to; null = unmapped",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "elevation": {
+            "description": "Home frame, without `by`",
+            "type": "number"
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "elevation",
+          "buildingLevelId"
+        ],
+        "type": "object"
+      },
+      "FacadeOpeningResponse": {
+        "properties": {
+          "height": {
+            "description": "Metres",
+            "type": "number"
+          },
+          "id": {
+            "description": "The document opening id (equal to the room_openings id); door answers are keyed by it",
+            "type": "string"
+          },
+          "kind": {
+            "description": "The finer opening kind, when set",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "offset": {
+            "description": "Distance from the wall start along the wall, metres",
+            "type": "number"
+          },
+          "sillHeight": {
+            "description": "Sill height above the room floor, metres",
+            "type": "number"
+          },
+          "type": {
+            "enum": [
+              "WINDOW",
+              "DOOR",
+              "OPENING"
+            ],
+            "type": "string"
+          },
+          "wallIndex": {
+            "description": "Index of the room wall the opening sits in",
+            "type": "number"
+          },
+          "width": {
+            "description": "Metres",
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "wallIndex",
+          "type",
+          "width",
+          "height",
+          "sillHeight",
+          "offset"
+        ],
+        "type": "object"
+      },
+      "FacadeResponse": {
+        "properties": {
+          "levels": {
+            "description": "The building levels with their kinds",
+            "items": {
+              "$ref": "#/components/schemas/MassingLevelResponse"
+            },
+            "type": "array"
+          },
+          "units": {
+            "description": "The placed units of live homes; geometry only (no names, no document, no items, no photos)",
+            "items": {
+              "$ref": "#/components/schemas/FacadeUnitResponse"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "levels",
+          "units"
+        ],
+        "type": "object"
+      },
+      "FacadeRoomResponse": {
+        "properties": {
+          "ceilingHeight": {
+            "type": "number"
+          },
+          "elevation": {
+            "description": "The room’s own floor offset in its home level, metres",
+            "type": "number"
+          },
+          "floorPolygon": {
+            "description": "Room frame, metres (millimetre precision)",
+            "items": {
+              "items": {
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            },
+            "type": "array"
+          },
+          "homeLevelId": {
+            "description": "The home level id",
+            "type": "string"
+          },
+          "id": {
+            "description": "The space id (unique across the building)",
+            "type": "string"
+          },
+          "kind": {
+            "description": "The space kind (ROOM, STAIR_HALL, OUTDOOR, ...)",
+            "type": "string"
+          },
+          "openings": {
+            "description": "WINDOW, DOOR and OPENING only",
+            "items": {
+              "$ref": "#/components/schemas/FacadeOpeningResponse"
+            },
+            "type": "array"
+          },
+          "roomType": {
+            "description": "Only ever OUTDOOR or null; no other room function leaves the server",
+            "enum": [
+              "OUTDOOR",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rotationY": {
+            "description": "Radians about +Y",
+            "type": "number"
+          },
+          "x": {
+            "description": "Room frame -> home frame, metres",
+            "type": "number"
+          },
+          "z": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "homeLevelId",
+          "kind",
+          "roomType",
+          "x",
+          "z",
+          "rotationY",
+          "elevation",
+          "ceilingHeight",
+          "floorPolygon",
+          "openings"
+        ],
+        "type": "object"
+      },
+      "FacadeUnitResponse": {
+        "properties": {
+          "by": {
+            "description": "Building elevation of home-frame y = 0",
+            "type": "number"
+          },
+          "homeDoorAnswers": {
+            "additionalProperties": {
+              "enum": [
+                "BALCONY",
+                "UNSCANNED_ROOM",
+                "EXTERIOR_DOOR"
+              ],
+              "type": "string"
+            },
+            "description": "The unit’s own `homes.exterior.doors` (opening id to answer): the fallback for an opening the building has not answered",
+            "type": "object"
+          },
+          "homeId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "homeLevels": {
+            "items": {
+              "$ref": "#/components/schemas/FacadeHomeLevelResponse"
+            },
+            "type": "array"
+          },
+          "kind": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/UnitKind"
+              }
+            ]
+          },
+          "placement": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UnitPlacementResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rooms": {
+            "items": {
+              "$ref": "#/components/schemas/FacadeRoomResponse"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "homeId",
+          "kind",
+          "placement",
+          "by",
+          "homeLevels",
+          "rooms"
+        ],
+        "type": "object"
+      },
       "FamilyAxis": {
         "enum": [
           "COLOUR",
@@ -8694,6 +9336,17 @@
       },
       "HomeDetailResponse": {
         "properties": {
+          "buildingUnit": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BuildingUnitResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "P3-7 S11a: the building this home is a unit of (only the caller’s own building) and its number of live units; null = not a unit of any building. Detail only; absent on an older API = unknown. Villa rule: >= 2 levels joined by a STAIR/RAMP/LIFT connection and not a unit of a building with unitCount >= 2."
+          },
           "connections": {
             "items": {
               "$ref": "#/components/schemas/HomeConnectionResponse"
@@ -9025,6 +9678,7 @@
           "outerWallThickness",
           "northAngle",
           "exterior",
+          "buildingUnit",
           "levels",
           "spaces",
           "connections",
@@ -9214,6 +9868,17 @@
             },
             "type": "array"
           },
+          "source": {
+            "description": "P3-2m: how the room was made (ARKIT = a corner-tap outline: garden, terrace). Absent when the stored document could not be read.",
+            "enum": [
+              "CONFIGURATOR_RECT",
+              "CONFIGURATOR_POLYGON",
+              "TEMPLATE",
+              "CAPTURE",
+              "ARKIT"
+            ],
+            "type": "string"
+          },
           "stairObjects": {
             "description": "P3-6l: the scanned stairs boxes of this room (visible, structure.stairs), room frame: geometry and category only, at most 12; the editor suggests a stair from them. Empty when none or unreadable",
             "items": {
@@ -9323,6 +9988,7 @@
                     "CLINIC",
                     "SCHOOL",
                     "WAREHOUSE",
+                    "ENTRANCE",
                     null
                   ],
                   "type": [
@@ -13114,6 +13780,37 @@
         ],
         "type": "object"
       },
+      "OutlinePlacementDto": {
+        "properties": {
+          "rotationY": {
+            "description": "Radians about +Y",
+            "type": "number"
+          },
+          "x": {
+            "maximum": 10000,
+            "minimum": -10000,
+            "type": "number"
+          },
+          "z": {
+            "maximum": 10000,
+            "minimum": -10000,
+            "type": "number"
+          }
+        },
+        "required": [
+          "x",
+          "z",
+          "rotationY"
+        ],
+        "type": "object"
+      },
+      "OutlineRoomType": {
+        "enum": [
+          "TERRACE",
+          "GARDEN"
+        ],
+        "type": "string"
+      },
       "ParamAxisDto": {
         "properties": {
           "axis": {
@@ -16231,7 +16928,8 @@
               "CONFIGURATOR_RECT",
               "CONFIGURATOR_POLYGON",
               "TEMPLATE",
-              "CAPTURE"
+              "CAPTURE",
+              "ARKIT"
             ],
             "type": "string"
           },
@@ -16319,7 +17017,10 @@
           "GYM",
           "CLINIC",
           "SCHOOL",
-          "WAREHOUSE"
+          "WAREHOUSE",
+          "ENTRANCE",
+          "TERRACE",
+          "GARDEN"
         ],
         "type": "string"
       },
@@ -16355,7 +17056,7 @@
             "type": "array"
           },
           "roomType": {
-            "description": "The zone's function (the `RoomType` of a space); null = none.",
+            "description": "The zone's function (the `RoomType` of a space, but never TERRACE or GARDEN: those are outdoor spaces, not sub-areas); null = none.",
             "enum": [
               "LIVING",
               "DINING",
@@ -16375,6 +17076,7 @@
               "CLINIC",
               "SCHOOL",
               "WAREHOUSE",
+              "ENTRANCE",
               null
             ],
             "type": [
@@ -16701,6 +17403,10 @@
               "null"
             ]
           },
+          "gardenArea": {
+            "description": "P3-2m: m², the home’s garden subtotal (Bahçe); outside netArea, openArea and every level total; present only when the unit has a garden",
+            "type": "number"
+          },
           "homeId": {
             "format": "uuid",
             "type": "string"
@@ -16794,6 +17500,10 @@
       },
       "ScheduleTotalsResponse": {
         "properties": {
+          "gardenArea": {
+            "description": "P3-2m: sum of the units’ garden areas, outside every other total; present only when there is one",
+            "type": "number"
+          },
           "netArea": {
             "type": "number"
           },
@@ -17834,6 +18544,307 @@
               "string",
               "null"
             ]
+          },
+          "exterior": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "doors": {
+                    "additionalProperties": {
+                      "enum": [
+                        "BALCONY",
+                        "UNSCANNED_ROOM",
+                        "EXTERIOR_DOOR"
+                      ],
+                      "type": "string"
+                    },
+                    "propertyNames": {
+                      "maxLength": 64,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "type": "object"
+                  },
+                  "doorsDefault": {
+                    "default": "ASK",
+                    "enum": [
+                      "BALCONY",
+                      "ASK"
+                    ],
+                    "type": "string"
+                  },
+                  "entrance": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "x": {
+                            "maximum": 100000,
+                            "minimum": -100000,
+                            "type": "number"
+                          },
+                          "z": {
+                            "maximum": 100000,
+                            "minimum": -100000,
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "x",
+                          "z"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "facade": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "byLevel": {
+                        "additionalProperties": {
+                          "properties": {
+                            "colorHex": {
+                              "maxLength": 7,
+                              "minLength": 7,
+                              "pattern": "^#[0-9a-f]{6}$",
+                              "type": "string"
+                            },
+                            "key": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "productId": {
+                              "format": "uuid",
+                              "type": "string"
+                            },
+                            "variantId": {
+                              "format": "uuid",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "key"
+                          ],
+                          "type": "object"
+                        },
+                        "propertyNames": {
+                          "maxLength": 64,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "type": "object"
+                      },
+                      "frames": {
+                        "maxLength": 7,
+                        "minLength": 7,
+                        "pattern": "^#[0-9a-f]{6}$",
+                        "type": "string"
+                      },
+                      "plinth": {
+                        "properties": {
+                          "colorHex": {
+                            "maxLength": 7,
+                            "minLength": 7,
+                            "pattern": "^#[0-9a-f]{6}$",
+                            "type": "string"
+                          },
+                          "key": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "productId": {
+                            "format": "uuid",
+                            "type": "string"
+                          },
+                          "variantId": {
+                            "format": "uuid",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "key"
+                        ],
+                        "type": "object"
+                      },
+                      "roofing": {
+                        "properties": {
+                          "colorHex": {
+                            "maxLength": 7,
+                            "minLength": 7,
+                            "pattern": "^#[0-9a-f]{6}$",
+                            "type": "string"
+                          },
+                          "key": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "productId": {
+                            "format": "uuid",
+                            "type": "string"
+                          },
+                          "variantId": {
+                            "format": "uuid",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "key"
+                        ],
+                        "type": "object"
+                      },
+                      "wall": {
+                        "properties": {
+                          "colorHex": {
+                            "maxLength": 7,
+                            "minLength": 7,
+                            "pattern": "^#[0-9a-f]{6}$",
+                            "type": "string"
+                          },
+                          "key": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "productId": {
+                            "format": "uuid",
+                            "type": "string"
+                          },
+                          "variantId": {
+                            "format": "uuid",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "key"
+                        ],
+                        "type": "object"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "ground": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "floorAboveGround": {
+                        "maximum": 60,
+                        "minimum": 0,
+                        "type": "number"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "plot": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "depth": {
+                        "maximum": 120,
+                        "minimum": 12,
+                        "type": "number"
+                      },
+                      "seed": {
+                        "maximum": 2147483647,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "style": {
+                        "enum": [
+                          "SUBURB",
+                          "VILLAGE",
+                          "CITY",
+                          "NONE"
+                        ],
+                        "type": "string"
+                      },
+                      "width": {
+                        "maximum": 120,
+                        "minimum": 12,
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "style",
+                      "seed"
+                    ],
+                    "type": "object"
+                  },
+                  "roof": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "accessible": {
+                        "type": "boolean"
+                      },
+                      "fall": {
+                        "maximum": 360,
+                        "minimum": 0,
+                        "type": "number"
+                      },
+                      "overhang": {
+                        "maximum": 1,
+                        "minimum": 0,
+                        "type": "number"
+                      },
+                      "parapet": {
+                        "maximum": 1.4,
+                        "minimum": 0.15,
+                        "type": "number"
+                      },
+                      "pitchDeg": {
+                        "maximum": 50,
+                        "minimum": 5,
+                        "type": "number"
+                      },
+                      "ridge": {
+                        "enum": [
+                          "LONG",
+                          "SHORT"
+                        ],
+                        "type": "string"
+                      },
+                      "scope": {
+                        "default": "WINGS",
+                        "enum": [
+                          "TOP",
+                          "ALL",
+                          "WINGS"
+                        ],
+                        "type": "string"
+                      },
+                      "type": {
+                        "default": "HIP",
+                        "enum": [
+                          "FLAT",
+                          "GABLE",
+                          "HIP",
+                          "SHED"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "v": {
+                    "const": 1,
+                    "type": "number"
+                  },
+                  "wallThickness": {
+                    "maximum": 1,
+                    "minimum": 0.05,
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "v"
+                ],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "P3-8e: the exterior settings of the building (roof, wall thickness, ground, plot, entrance point, per-door answers by opening id, bulk door answer). An object REPLACES the stored one (never merged) and must be valid for `BuildingExteriorSchema` of @keyif/scene-schema, strict (an unknown key such as an address is refused) and at most 8192 bytes serialised, else 400 EXTERIOR_INVALID with `details: { path, reason }` of the first issue; `null` clears it (derived defaults); absent leaves it unchanged. Only the building row changes: the massing and facade ETags do not move."
           },
           "kind": {
             "allOf": [
@@ -27436,7 +28447,57 @@
             "bearer": []
           }
         ],
-        "summary": "Rename, set block, kind or north angle; stale baseUpdatedAt → 409 BUILDING_CHANGED; an empty change is 400",
+        "summary": "Rename, set block, kind, north angle or the exterior settings; stale baseUpdatedAt → 409 BUILDING_CHANGED; an empty change is 400",
+        "tags": [
+          "buildings"
+        ]
+      }
+    },
+    "/api/v1/buildings/{id}/facade": {
+      "get": {
+        "description": "P3-8e: input of the building exterior (the engine’s `buildBuildingEnvelope`). Per placed unit of a live home: `placement`, `by`, `homeLevels` (home elevation and the building level), the placed rooms (pose, ceiling height, floor polygon in millimetres, `roomType` only OUTDOOR or null) with the opening slice of WINDOW / DOOR / OPENING (id, wallIndex, type, kind, width, height, sillHeight, offset), and `homeDoorAnswers`. Read from plain columns and the opening slice of the room document; never a document, a name, an item, a photo or a deed field. Owner only. The ETag covers every building level (with its kind), each placed unit’s home and unit row versions and its mapping, NOT the building’s `exterior`; `If-None-Match` answers 304.",
+        "operationId": "BuildingsController_facade_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FacadeResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "304": {
+            "description": "Not modified (If-None-Match matches the ETag)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The facade body of the building: every placed unit’s rooms and openings (geometry only), the building levels with their kinds, with an ETag",
         "tags": [
           "buildings"
         ]
@@ -31433,6 +32494,113 @@
           }
         ],
         "summary": "Move a single-room home’s room into this home (409 SOURCE_HOME_NOT_SINGLE otherwise)",
+        "tags": [
+          "homes"
+        ]
+      }
+    },
+    "/api/v1/homes/{id}/spaces/outline": {
+      "post": {
+        "description": "P3-2m Rev 3. kind OUTDOOR, roomType TERRACE or GARDEN, source ARKIT (stored as Room.source). The polygon is in the home frame, or in the frame `placement` maps into it. One transaction under the home lock; owner only (a foreign or unknown home 404 HOME_NOT_FOUND). It uses no unit of the room quota and needs no capture consent (no scan data). A GARDEN that overlaps the house outline (the indoor rooms of its level) answers 400 GARDEN_OVERLAPS_HOUSE. A garden lies at the ground (elevation from the home exterior). Gardens are outside the home area total and not walkable. Not idempotent: a replay adds another outline.",
+        "operationId": "HomeCaptureController_createOutline_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateOutlineSpaceDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaptureHomeRoomResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "VALIDATION_FAILED, POLYGON_INVALID, or GARDEN_OVERLAPS_HOUSE (details.overlapArea)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not a customer account"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "HOME_NOT_FOUND (unknown, another user’s or hidden) or LEVEL_NOT_FOUND"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "HOME_CHANGED: baseUpdatedAt is stale"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "HOME_LIMIT (details.limit): 30 rooms"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "RATE_LIMITED"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Add an ARKit corner-tap outline (garden or terrace) to a home as an OUTDOOR space",
         "tags": [
           "homes"
         ]

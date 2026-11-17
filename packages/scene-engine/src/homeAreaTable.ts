@@ -27,7 +27,12 @@ export const AREA_TABLE_GROUPS = [
   { key: 'OUTDOOR', title: 'Açık alan' },
   { key: 'CIRCULATION', title: 'Merdiven ve sirkülasyon' },
 ] as const;
-export type AreaGroupKey = (typeof AREA_TABLE_GROUPS)[number]['key'];
+/**
+ * P3-2m: gardens (`roomType` GARDEN) have a group of their own, outside every total ("Bahçe"). It exists in a table only when it has a row, so a
+ * home without a garden keeps its three groups; it sits after the open areas.
+ */
+export const GARDEN_AREA_GROUP = { key: 'GARDEN', title: 'Bahçe' } as const;
+export type AreaGroupKey = (typeof AREA_TABLE_GROUPS)[number]['key'] | typeof GARDEN_AREA_GROUP.key;
 
 /** The head of the table, in order (the 1,80 m column sits before "Not"). */
 export const AREA_TABLE_COLUMNS = ['No', 'Oda', 'Tür', 'Kat', 'Net m²', 'Net h (m)', 'Kısa kenar (m)', '1,80 m altı m²', 'Not'] as const;
@@ -50,17 +55,20 @@ export const PAIY29_MINIMUMS: Readonly<Record<string, { label: string; short?: n
 
 const TYPE_LABEL: Readonly<Record<string, string>> = {
   BATHROOM: 'Banyo', BEDROOM: 'Yatak odası', DINING: 'Yemek odası', HALLWAY: 'Koridor', KIDS: 'Çocuk odası', KITCHEN: 'Mutfak',
-  LAUNDRY: 'Çamaşır odası', LIVING: 'Salon', OFFICE: 'Ofis', OUTDOOR: 'Açık alan', RETAIL: 'Mağaza', STUDY: 'Çalışma odası', WC: 'WC',
+  ENTRANCE: 'Giriş', GARDEN: 'Bahçe', LAUNDRY: 'Çamaşır odası', LIVING: 'Salon', OFFICE: 'Ofis', OUTDOOR: 'Açık alan', RETAIL: 'Mağaza', STUDY: 'Çalışma odası', TERRACE: 'Teras', WC: 'WC',
 };
 export function roomKindLabel(kind: string, roomType: string | null): string {
   if (kind === 'STAIR_HALL') return 'Merdiven holü';
+  // P3-2m: a terrace or garden is named by its type, not by the generic open-area label.
+  if (roomType === 'GARDEN' || roomType === 'TERRACE') return TYPE_LABEL[roomType]!;
   if (kind === 'OUTDOOR') return 'Açık alan';
   if (kind === 'CORRIDOR') return 'Koridor';
   if (roomType && TYPE_LABEL[roomType]) return TYPE_LABEL[roomType]!;
   return kind === 'OTHER' ? 'Diğer' : 'Oda';
 }
 export function areaGroupOf(kind: string, roomType: string | null): AreaGroupKey {
-  if (kind === 'OUTDOOR' || roomType === 'OUTDOOR') return 'OUTDOOR';
+  if (roomType === 'GARDEN') return 'GARDEN';
+  if (kind === 'OUTDOOR' || roomType === 'OUTDOOR' || roomType === 'TERRACE') return 'OUTDOOR';
   if (kind === 'STAIR_HALL') return 'CIRCULATION';
   return 'INDOOR';
 }
@@ -180,7 +188,7 @@ export function areaBelowHeadroom(room: HomePlanSpace['room'], limit = LOW_HEADR
   return hits * step * step;
 }
 
-const inTotals = (g: AreaGroupKey) => g !== 'OUTDOOR';
+const inTotals = (g: AreaGroupKey) => g !== 'OUTDOOR' && g !== 'GARDEN';
 
 /** Smallest remainder that gets a sub-row of its own (m²); anything less is rounding noise and stays on the last zone. */
 const ZONE_REMAINDER_MIN = 0.005;
@@ -451,7 +459,9 @@ export function homeAreaTable(input: HomePlanInput, options: AreaTableOptions = 
     || (a.number === null ? 1 : 0) - (b.number === null ? 1 : 0)
     || (a.number ?? '').localeCompare(b.number ?? '') || a.name.localeCompare(b.name, 'tr') || (a.spaceId < b.spaceId ? -1 : 1));
 
-  const groups: AreaTableGroup[] = AREA_TABLE_GROUPS.map((g) => {
+  const hasGarden = rows.some((r) => r.group === 'GARDEN');
+  const groupDefs: readonly { key: AreaGroupKey; title: string }[] = hasGarden ? [AREA_TABLE_GROUPS[0], AREA_TABLE_GROUPS[1], GARDEN_AREA_GROUP, AREA_TABLE_GROUPS[2]] : AREA_TABLE_GROUPS;
+  const groups: AreaTableGroup[] = groupDefs.map((g) => {
     const gr = rows.filter((r) => r.group === g.key);
     return { key: g.key, title: g.title, rows: gr, subtotal: cm2(gr.reduce((sum, r) => sum + r.countedArea, 0)) };
   });
@@ -460,7 +470,7 @@ export function homeAreaTable(input: HomePlanInput, options: AreaTableOptions = 
   const placedCount = eligible.filter((r) => r.counted).length;
   const total = cm2(sub('INDOOR') + sub('CIRCULATION'));
   // What the overlaps took off the total (the open areas are not in it).
-  const deducted = cm2(rows.filter((r) => r.counted && r.group !== 'OUTDOOR').reduce((sum, r) => sum + r.netArea - r.countedArea, 0));
+  const deducted = cm2(rows.filter((r) => r.counted && r.group !== 'OUTDOOR' && r.group !== 'GARDEN').reduce((sum, r) => sum + r.netArea - r.countedArea, 0));
   return {
     columns: AREA_TABLE_COLUMNS,
     groups,
@@ -471,6 +481,7 @@ export function homeAreaTable(input: HomePlanInput, options: AreaTableOptions = 
     totalLabel: `Toplam (yerleştirilmiş ${placedCount}/${eligible.length} oda)`,
     notes: [
       'Açık alan toplama dahil değildir.',
+      ...(hasGarden ? ['Bahçe toplama dahil değildir.'] : []),
       'Her alan taramadan net alandır; brüt alan verilmez.',
       ...(deducted > 0 ? [`Üst üste binen alanlar toplamda bir kez sayılmıştır (${commaNumber(deducted)} m² düşüldü).`] : []),
     ],

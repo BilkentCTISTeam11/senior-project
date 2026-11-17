@@ -530,6 +530,9 @@ enum RoomType {
   CLINIC
   SCHOOL
   WAREHOUSE
+  ENTRANCE
+  TERRACE
+  GARDEN
 }
 
 model Category {
@@ -1539,6 +1542,7 @@ enum RoomSource {
   CONFIGURATOR_POLYGON
   TEMPLATE
   CAPTURE
+  ARKIT
 }
 
 enum RoomCaptureStatus {
@@ -2003,6 +2007,8 @@ model Building {
   kind       BuildingKind @default(RESIDENTIAL)
   /// Radians, counter-clockwise in plan view from the building frame's -z axis to north.
   northAngle Float?       @map("north_angle")
+  /// P3-8e S3: the exterior settings of the building (`BuildingExterior` of @keyif/scene-schema: roof, wall thickness, ground, plot, door answers, entrance point; at most 8 kB); null = derived defaults.
+  exterior   Json?
   createdAt  DateTime     @default(now()) @map("created_at")
   updatedAt  DateTime     @updatedAt @map("updated_at")
 

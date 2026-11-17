@@ -3,7 +3,7 @@ import i18n from '../i18n';
 import { captureTransform, sampleScanV2 } from '../capture/sample';
 import { normalizeCapture } from '../capture/normalizeCapture';
 import type { CaptureResultV2, CaptureTransform } from '../capture/types';
-import type { HomeCaptureLayoutFile } from '../capture/homeCapture';
+import { HOME_CAPTURE_CHIPS, HOME_REVIEW_CHIPS, type HomeCaptureLayoutFile } from '../capture/homeCapture';
 import { applyResumeGroup, chipSpace, defaultLevelName, distinctElevations, layoutPlacement, roomHeights, roomName, sameChipSpace, spacePlacement, spaceChip } from '../capture/homePlacement';
 
 /** Column-major 4x4 product a·b (RoomPlan transforms). */
@@ -121,6 +121,31 @@ describe('names and chips (D2, D3)', () => {
     expect(chipSpace('garden' as never)).toEqual({ kind: 'ROOM', roomType: null });
     expect(spaceChip('ROOM', 'BEDROOM')).toBe('bedroom');
     expect(spaceChip('ROOM', null)).toBeNull();
+  });
+  it('P3-2m: entrance is a review chip for ROOM/ENTRANCE; terrace is display-only (OUTDOOR/TERRACE), never a pickable chip', () => {
+    expect(chipSpace('entrance')).toEqual({ kind: 'ROOM', roomType: 'ENTRANCE' });
+    expect(spaceChip('ROOM', 'ENTRANCE')).toBe('entrance');
+    expect(spaceChip('OUTDOOR', 'TERRACE')).toBe('terrace');
+    expect(spaceChip('OUTDOOR', 'OUTDOOR')).toBe('balcony');
+    expect(spaceChip('OUTDOOR', 'GARDEN')).toBeNull();
+    expect(chipSpace('terrace')).toEqual({ kind: 'OUTDOOR', roomType: 'TERRACE' });
+    expect(chipSpace('garden' as never)).toEqual({ kind: 'ROOM', roomType: null });
+  });
+  it('P3-2m: scanned rooms never offer TERRACE/GARDEN: the native chips stay 14 and the review picker adds only entrance', () => {
+    expect(HOME_CAPTURE_CHIPS).toHaveLength(14);
+    expect(HOME_REVIEW_CHIPS).toEqual([...HOME_CAPTURE_CHIPS, 'entrance']);
+    const offered = HOME_REVIEW_CHIPS.map((chip) => chipSpace(chip).roomType);
+    expect(offered).not.toContain('TERRACE');
+    expect(offered).not.toContain('GARDEN');
+    expect(offered).toContain('ENTRANCE');
+  });
+  it('P3-2m: labels for the new chips and room types in TR and EN', async () => {
+    expect([i18n.t('capture.home.chips.entrance'), i18n.t('capture.home.chips.terrace')]).toEqual(['Giriş', 'Teras']);
+    expect(['ENTRANCE', 'TERRACE', 'GARDEN'].map((k) => i18n.t(`roomType.${k}`))).toEqual(['Giriş', 'Teras', 'Bahçe']);
+    await i18n.changeLanguage('en');
+    expect(['ENTRANCE', 'TERRACE', 'GARDEN'].map((k) => i18n.t(`roomType.${k}`))).toEqual(['Entrance', 'Terrace', 'Garden']);
+    expect([i18n.t('capture.home.chips.entrance'), i18n.t('capture.home.chips.terrace')]).toEqual(['Entrance', 'Terrace']);
+    await i18n.changeLanguage('tr');
   });
   it('P3-2f6d: OTHER + null shows the generic "other" unless the ledger chip says storage', () => {
     expect(spaceChip('OTHER', null)).toBe('other');

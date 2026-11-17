@@ -2610,8 +2610,28 @@ export interface paths {
         delete: operations["BuildingsController_remove_v1"];
         options?: never;
         head?: never;
-        /** Rename, set block, kind or north angle; stale baseUpdatedAt → 409 BUILDING_CHANGED; an empty change is 400 */
+        /** Rename, set block, kind, north angle or the exterior settings; stale baseUpdatedAt → 409 BUILDING_CHANGED; an empty change is 400 */
         patch: operations["BuildingsController_update_v1"];
+        trace?: never;
+    };
+    "/api/v1/buildings/{id}/facade": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The facade body of the building: every placed unit’s rooms and openings (geometry only), the building levels with their kinds, with an ETag
+         * @description P3-8e: input of the building exterior (the engine’s `buildBuildingEnvelope`). Per placed unit of a live home: `placement`, `by`, `homeLevels` (home elevation and the building level), the placed rooms (pose, ceiling height, floor polygon in millimetres, `roomType` only OUTDOOR or null) with the opening slice of WINDOW / DOOR / OPENING (id, wallIndex, type, kind, width, height, sillHeight, offset), and `homeDoorAnswers`. Read from plain columns and the opening slice of the room document; never a document, a name, an item, a photo or a deed field. Owner only. The ETag covers every building level (with its kind), each placed unit’s home and unit row versions and its mapping, NOT the building’s `exterior`; `If-None-Match` answers 304.
+         */
+        get: operations["BuildingsController_facade_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/buildings/{id}/footprints": {
@@ -3641,6 +3661,26 @@ export interface paths {
         put?: never;
         /** Move a single-room home’s room into this home (409 SOURCE_HOME_NOT_SINGLE otherwise) */
         post: operations["HomesController_move_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/homes/{id}/spaces/outline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add an ARKit corner-tap outline (garden or terrace) to a home as an OUTDOOR space
+         * @description P3-2m Rev 3. kind OUTDOOR, roomType TERRACE or GARDEN, source ARKIT (stored as Room.source). The polygon is in the home frame, or in the frame `placement` maps into it. One transaction under the home lock; owner only (a foreign or unknown home 404 HOME_NOT_FOUND). It uses no unit of the room quota and needs no capture consent (no scan data). A GARDEN that overlaps the house outline (the indoor rooms of its level) answers 400 GARDEN_OVERLAPS_HOUSE. A garden lies at the ground (elevation from the home exterior). Gardens are outside the home area total and not walkable. Not idempotent: a replay adds another outline.
+         */
+        post: operations["HomeCaptureController_createOutline_v1"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6010,6 +6050,90 @@ export interface components {
             blockName: string | null;
             /** Format: date-time */
             createdAt: string;
+            /** @description P3-8e: the exterior settings of the building (roof, wall thickness, ground, plot, entrance point, door answers), as stored after `BuildingExteriorSchema` of @keyif/scene-schema (defaults filled in); null = not set, show the derived defaults (also when the stored value is not readable by this API version). Detail and PATCH only, never in the list. */
+            exterior: {
+                doors?: {
+                    [key: string]: "BALCONY" | "UNSCANNED_ROOM" | "EXTERIOR_DOOR";
+                };
+                /**
+                 * @default ASK
+                 * @enum {string}
+                 */
+                doorsDefault: "BALCONY" | "ASK";
+                entrance?: {
+                    x: number;
+                    z: number;
+                } | null;
+                facade?: {
+                    byLevel?: {
+                        [key: string]: {
+                            colorHex?: string;
+                            key: string;
+                            /** Format: uuid */
+                            productId?: string;
+                            /** Format: uuid */
+                            variantId?: string;
+                        };
+                    };
+                    frames?: string;
+                    plinth?: {
+                        colorHex?: string;
+                        key: string;
+                        /** Format: uuid */
+                        productId?: string;
+                        /** Format: uuid */
+                        variantId?: string;
+                    };
+                    roofing?: {
+                        colorHex?: string;
+                        key: string;
+                        /** Format: uuid */
+                        productId?: string;
+                        /** Format: uuid */
+                        variantId?: string;
+                    };
+                    wall?: {
+                        colorHex?: string;
+                        key: string;
+                        /** Format: uuid */
+                        productId?: string;
+                        /** Format: uuid */
+                        variantId?: string;
+                    };
+                };
+                ground?: {
+                    floorAboveGround?: number;
+                };
+                plot?: {
+                    depth?: number;
+                    seed: number;
+                    /** @enum {string} */
+                    style: "SUBURB" | "VILLAGE" | "CITY" | "NONE";
+                    width?: number;
+                };
+                roof?: {
+                    accessible?: boolean;
+                    fall?: number;
+                    overhang?: number;
+                    parapet?: number;
+                    pitchDeg?: number;
+                    /** @enum {string} */
+                    ridge?: "LONG" | "SHORT";
+                    /**
+                     * @default WINGS
+                     * @enum {string}
+                     */
+                    scope: "TOP" | "ALL" | "WINGS";
+                    /**
+                     * @default HIP
+                     * @enum {string}
+                     */
+                    type: "FLAT" | "GABLE" | "HIP" | "SHED";
+                };
+                /** @constant */
+                v: 1;
+                wallThickness?: number;
+            } | null;
             id: string;
             kind: components["schemas"]["BuildingKind"];
             name: string;
@@ -6305,6 +6429,7 @@ export interface components {
                 x: number;
                 z: number;
             }[];
+            /** @description P3-2m review M1: TERRACE and GARDEN are refused here with 400 (they come only from POST /homes/:id/spaces/outline, kind OUTDOOR) */
             roomType?: components["schemas"]["RoomType"] | null;
             /** @description Radians about +Y */
             rotationY?: number;
@@ -6362,6 +6487,8 @@ export interface components {
             name: string;
         };
         CaptureLayoutResponse: {
+            /** @description P3-7 S11a: the building this home is a unit of (only the caller’s own building) and its number of live units; null = not a unit of any building. Detail only; absent on an older API = unknown. Villa rule: >= 2 levels joined by a STAIR/RAMP/LIFT connection and not a unit of a building with unitCount >= 2. */
+            buildingUnit: components["schemas"]["BuildingUnitResponse"] | null;
             connections: components["schemas"]["HomeConnectionResponse"][];
             /** Format: date-time */
             createdAt: string;
@@ -7196,6 +7323,37 @@ export interface components {
             /** @enum {string} */
             type: "HERO" | "FEATURED_VENDORS" | "EDITORS_PICK" | "NEW_ARRIVALS" | "BY_ROOM";
         };
+        CreateOutlineSpaceDto: {
+            /**
+             * Format: date-time
+             * @description Home updatedAt the client loaded; mismatch → 409 HOME_CHANGED
+             */
+            baseUpdatedAt?: string;
+            /** @description Floor offset relative to the level, metres (a terrace); a garden ignores it (see levelId) */
+            elevation?: number;
+            /** @description The tapped corners, metres: in the home frame, or in the frame `placement` maps into the home frame. Any winding; at least 3 corners, simple, up to 1000 m across */
+            floorPolygon: number[][];
+            /**
+             * @description Only OUTDOOR: an outline is never an indoor room
+             * @enum {string}
+             */
+            kind: "OUTDOOR";
+            /**
+             * Format: uuid
+             * @description A level of this home; a garden lies at the ground whatever the level says (its elevation is set from the home exterior)
+             */
+            levelId: string;
+            /** @example Bahçe */
+            name: string;
+            /** @description Absent: the polygon is already in the home frame */
+            placement?: components["schemas"]["OutlinePlacementDto"];
+            roomType: components["schemas"]["OutlineRoomType"];
+            /**
+             * @description The only source an outline has
+             * @enum {string}
+             */
+            source: "ARKIT";
+        };
         CreatePolicyDto: {
             key: string;
             rules: components["schemas"]["RuleDto"][];
@@ -7932,6 +8090,76 @@ export interface components {
             /** Format: uuid */
             id: string;
         };
+        FacadeHomeLevelResponse: {
+            /** @description The building level this home level is mapped to; null = unmapped */
+            buildingLevelId: string | null;
+            /** @description Home frame, without `by` */
+            elevation: number;
+            id: string;
+        };
+        FacadeOpeningResponse: {
+            /** @description Metres */
+            height: number;
+            /** @description The document opening id (equal to the room_openings id); door answers are keyed by it */
+            id: string;
+            /** @description The finer opening kind, when set */
+            kind?: string | null;
+            /** @description Distance from the wall start along the wall, metres */
+            offset: number;
+            /** @description Sill height above the room floor, metres */
+            sillHeight: number;
+            /** @enum {string} */
+            type: "WINDOW" | "DOOR" | "OPENING";
+            /** @description Index of the room wall the opening sits in */
+            wallIndex: number;
+            /** @description Metres */
+            width: number;
+        };
+        FacadeResponse: {
+            /** @description The building levels with their kinds */
+            levels: components["schemas"]["MassingLevelResponse"][];
+            /** @description The placed units of live homes; geometry only (no names, no document, no items, no photos) */
+            units: components["schemas"]["FacadeUnitResponse"][];
+        };
+        FacadeRoomResponse: {
+            ceilingHeight: number;
+            /** @description The room’s own floor offset in its home level, metres */
+            elevation: number;
+            /** @description Room frame, metres (millimetre precision) */
+            floorPolygon: number[][];
+            /** @description The home level id */
+            homeLevelId: string;
+            /** @description The space id (unique across the building) */
+            id: string;
+            /** @description The space kind (ROOM, STAIR_HALL, OUTDOOR, ...) */
+            kind: string;
+            /** @description WINDOW, DOOR and OPENING only */
+            openings: components["schemas"]["FacadeOpeningResponse"][];
+            /**
+             * @description Only ever OUTDOOR or null; no other room function leaves the server
+             * @enum {string|null}
+             */
+            roomType: "OUTDOOR" | null;
+            /** @description Radians about +Y */
+            rotationY: number;
+            /** @description Room frame -> home frame, metres */
+            x: number;
+            z: number;
+        };
+        FacadeUnitResponse: {
+            /** @description Building elevation of home-frame y = 0 */
+            by: number;
+            /** @description The unit’s own `homes.exterior.doors` (opening id to answer): the fallback for an opening the building has not answered */
+            homeDoorAnswers?: {
+                [key: string]: "BALCONY" | "UNSCANNED_ROOM" | "EXTERIOR_DOOR";
+            };
+            /** Format: uuid */
+            homeId: string;
+            homeLevels: components["schemas"]["FacadeHomeLevelResponse"][];
+            kind: components["schemas"]["UnitKind"];
+            placement: components["schemas"]["UnitPlacementResponse"] | null;
+            rooms: components["schemas"]["FacadeRoomResponse"][];
+        };
         /** @enum {string} */
         FamilyAxis: "COLOUR" | "SIZE" | "COLOUR_SIZE" | "OTHER" | "MATERIAL" | "COLOUR_MATERIAL" | "MATERIAL_SIZE" | "COLOUR_MATERIAL_SIZE";
         FamilyMemberResponse: {
@@ -8215,6 +8443,8 @@ export interface components {
             total: number;
         };
         HomeDetailResponse: {
+            /** @description P3-7 S11a: the building this home is a unit of (only the caller’s own building) and its number of live units; null = not a unit of any building. Detail only; absent on an older API = unknown. Villa rule: >= 2 levels joined by a STAIR/RAMP/LIFT connection and not a unit of a building with unitCount >= 2. */
+            buildingUnit: components["schemas"]["BuildingUnitResponse"] | null;
             connections: components["schemas"]["HomeConnectionResponse"][];
             /** Format: date-time */
             createdAt: string;
@@ -8359,6 +8589,11 @@ export interface components {
             raisedAreas: {
                 [key: string]: unknown;
             }[];
+            /**
+             * @description P3-2m: how the room was made (ARKIT = a corner-tap outline: garden, terrace). Absent when the stored document could not be read.
+             * @enum {string}
+             */
+            source?: "CONFIGURATOR_RECT" | "CONFIGURATOR_POLYGON" | "TEMPLATE" | "CAPTURE" | "ARKIT";
             /** @description P3-6l: the scanned stairs boxes of this room (visible, structure.stairs), room frame: geometry and category only, at most 12; the editor suggests a stair from them. Empty when none or unreadable */
             stairObjects: {
                 /** @example structure.stairs */
@@ -8387,7 +8622,7 @@ export interface components {
                 name: string;
                 polygon: number[][];
                 /** @enum {string|null} */
-                roomType: "LIVING" | "DINING" | "KITCHEN" | "BEDROOM" | "KIDS" | "BATHROOM" | "WC" | "HALLWAY" | "STUDY" | "LAUNDRY" | "OUTDOOR" | "OFFICE" | "RETAIL" | "HOSPITALITY" | "GYM" | "CLINIC" | "SCHOOL" | "WAREHOUSE" | null;
+                roomType: "LIVING" | "DINING" | "KITCHEN" | "BEDROOM" | "KIDS" | "BATHROOM" | "WC" | "HALLWAY" | "STUDY" | "LAUNDRY" | "OUTDOOR" | "OFFICE" | "RETAIL" | "HOSPITALITY" | "GYM" | "CLINIC" | "SCHOOL" | "WAREHOUSE" | "ENTRANCE" | null;
                 /** @enum {string} */
                 source: "SECTION" | "GEOMETRY" | "USER";
                 split?: {
@@ -9420,6 +9655,14 @@ export interface components {
              */
             stackHint?: "LEFT" | "RIGHT" | null;
         };
+        OutlinePlacementDto: {
+            /** @description Radians about +Y */
+            rotationY: number;
+            x: number;
+            z: number;
+        };
+        /** @enum {string} */
+        OutlineRoomType: "TERRACE" | "GARDEN";
         ParamAxisDto: {
             /** @enum {string} */
             axis: "width" | "depth" | "height";
@@ -10204,7 +10447,7 @@ export interface components {
             /** @enum {string} */
             originClass: "A" | "B" | "C";
             /** @enum {string} */
-            source: "CONFIGURATOR_RECT" | "CONFIGURATOR_POLYGON" | "TEMPLATE" | "CAPTURE";
+            source: "CONFIGURATOR_RECT" | "CONFIGURATOR_POLYGON" | "TEMPLATE" | "CAPTURE" | "ARKIT";
             /** @description P3-0: the room's space in its home. */
             spaceId: string | null;
             templateKey: string | null;
@@ -10225,7 +10468,7 @@ export interface components {
             salons: number;
         };
         /** @enum {string} */
-        RoomType: "LIVING" | "DINING" | "KITCHEN" | "BEDROOM" | "KIDS" | "BATHROOM" | "WC" | "HALLWAY" | "STUDY" | "LAUNDRY" | "OUTDOOR" | "OFFICE" | "RETAIL" | "HOSPITALITY" | "GYM" | "CLINIC" | "SCHOOL" | "WAREHOUSE";
+        RoomType: "LIVING" | "DINING" | "KITCHEN" | "BEDROOM" | "KIDS" | "BATHROOM" | "WC" | "HALLWAY" | "STUDY" | "LAUNDRY" | "OUTDOOR" | "OFFICE" | "RETAIL" | "HOSPITALITY" | "GYM" | "CLINIC" | "SCHOOL" | "WAREHOUSE" | "ENTRANCE" | "TERRACE" | "GARDEN";
         RoomZoneInputDto: {
             /** @description 1-64 characters of [A-Za-z0-9_-]; unique within the room. Zone ids are kept as sent. */
             id: string;
@@ -10236,10 +10479,10 @@ export interface components {
                 number
             ][];
             /**
-             * @description The zone's function (the `RoomType` of a space); null = none.
+             * @description The zone's function (the `RoomType` of a space, but never TERRACE or GARDEN: those are outdoor spaces, not sub-areas); null = none.
              * @enum {string|null}
              */
-            roomType: "LIVING" | "DINING" | "KITCHEN" | "BEDROOM" | "KIDS" | "BATHROOM" | "WC" | "HALLWAY" | "STUDY" | "LAUNDRY" | "OUTDOOR" | "OFFICE" | "RETAIL" | "HOSPITALITY" | "GYM" | "CLINIC" | "SCHOOL" | "WAREHOUSE" | null;
+            roomType: "LIVING" | "DINING" | "KITCHEN" | "BEDROOM" | "KIDS" | "BATHROOM" | "WC" | "HALLWAY" | "STUDY" | "LAUNDRY" | "OUTDOOR" | "OFFICE" | "RETAIL" | "HOSPITALITY" | "GYM" | "CLINIC" | "SCHOOL" | "WAREHOUSE" | "ENTRANCE" | null;
             /** @enum {string} */
             source: "SECTION" | "GEOMETRY" | "USER";
             /** @description A straight cut: the zone is the piece of the floor on `side` of the line a-b, minus the zones before it. `null` is rejected. */
@@ -10328,6 +10571,8 @@ export interface components {
             bbNo: string | null;
             blockName: string | null;
             deedGrossArea: number | null;
+            /** @description P3-2m: m², the home’s garden subtotal (Bahçe); outside netArea, openArea and every level total; present only when the unit has a garden */
+            gardenArea?: number;
             /** Format: uuid */
             homeId: string;
             kind: components["schemas"]["UnitKind"];
@@ -10348,6 +10593,8 @@ export interface components {
             unplacedRooms: number;
         };
         ScheduleTotalsResponse: {
+            /** @description P3-2m: sum of the units’ garden areas, outside every other total; present only when there is one */
+            gardenArea?: number;
             netArea: number;
             /** @description "Ortak alanlar dahil değildir." */
             note: string;
@@ -10650,6 +10897,90 @@ export interface components {
             baseUpdatedAt: string;
             /** @description null clears it; absent leaves it unchanged */
             blockName?: string | null;
+            /** @description P3-8e: the exterior settings of the building (roof, wall thickness, ground, plot, entrance point, per-door answers by opening id, bulk door answer). An object REPLACES the stored one (never merged) and must be valid for `BuildingExteriorSchema` of @keyif/scene-schema, strict (an unknown key such as an address is refused) and at most 8192 bytes serialised, else 400 EXTERIOR_INVALID with `details: { path, reason }` of the first issue; `null` clears it (derived defaults); absent leaves it unchanged. Only the building row changes: the massing and facade ETags do not move. */
+            exterior?: {
+                doors?: {
+                    [key: string]: "BALCONY" | "UNSCANNED_ROOM" | "EXTERIOR_DOOR";
+                };
+                /**
+                 * @default ASK
+                 * @enum {string}
+                 */
+                doorsDefault: "BALCONY" | "ASK";
+                entrance?: {
+                    x: number;
+                    z: number;
+                } | null;
+                facade?: {
+                    byLevel?: {
+                        [key: string]: {
+                            colorHex?: string;
+                            key: string;
+                            /** Format: uuid */
+                            productId?: string;
+                            /** Format: uuid */
+                            variantId?: string;
+                        };
+                    };
+                    frames?: string;
+                    plinth?: {
+                        colorHex?: string;
+                        key: string;
+                        /** Format: uuid */
+                        productId?: string;
+                        /** Format: uuid */
+                        variantId?: string;
+                    };
+                    roofing?: {
+                        colorHex?: string;
+                        key: string;
+                        /** Format: uuid */
+                        productId?: string;
+                        /** Format: uuid */
+                        variantId?: string;
+                    };
+                    wall?: {
+                        colorHex?: string;
+                        key: string;
+                        /** Format: uuid */
+                        productId?: string;
+                        /** Format: uuid */
+                        variantId?: string;
+                    };
+                };
+                ground?: {
+                    floorAboveGround?: number;
+                };
+                plot?: {
+                    depth?: number;
+                    seed: number;
+                    /** @enum {string} */
+                    style: "SUBURB" | "VILLAGE" | "CITY" | "NONE";
+                    width?: number;
+                };
+                roof?: {
+                    accessible?: boolean;
+                    fall?: number;
+                    overhang?: number;
+                    parapet?: number;
+                    pitchDeg?: number;
+                    /** @enum {string} */
+                    ridge?: "LONG" | "SHORT";
+                    /**
+                     * @default WINGS
+                     * @enum {string}
+                     */
+                    scope: "TOP" | "ALL" | "WINGS";
+                    /**
+                     * @default HIP
+                     * @enum {string}
+                     */
+                    type: "FLAT" | "GABLE" | "HIP" | "SHED";
+                };
+                /** @constant */
+                v: 1;
+                wallThickness?: number;
+            } | null;
             kind?: components["schemas"]["BuildingKind"];
             name?: string;
             /** @description Radians; null clears it; absent leaves it unchanged */
@@ -15592,6 +15923,42 @@ export interface operations {
             };
         };
     };
+    BuildingsController_facade_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FacadeResponse"];
+                };
+            };
+            /** @description Not modified (If-None-Match matches the ETag) */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     BuildingsController_footprints_v1: {
         parameters: {
             query: {
@@ -18144,6 +18511,85 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HomeDetailResponse"];
+                };
+            };
+        };
+    };
+    HomeCaptureController_createOutline_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateOutlineSpaceDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CaptureHomeRoomResponse"];
+                };
+            };
+            /** @description VALIDATION_FAILED, POLYGON_INVALID, or GARDEN_OVERLAPS_HOUSE (details.overlapArea) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not a customer account */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description HOME_NOT_FOUND (unknown, another user’s or hidden) or LEVEL_NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description HOME_CHANGED: baseUpdatedAt is stale */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description HOME_LIMIT (details.limit): 30 rooms */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description RATE_LIMITED */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };

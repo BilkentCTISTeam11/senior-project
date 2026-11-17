@@ -344,6 +344,8 @@ export class DesignsService {
       where: { id: roomId, userId, deletedAt: null },
     });
     if (!room) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Room not found.' });
+    // P3-2m review L2: an ARKit outline has no walls or ceiling to design.
+    if (room.source === 'ARKIT') throw new BadRequestException({ code: 'ROOM_NOT_DESIGNABLE', message: 'This area is an outline and cannot be designed.' });
     const scene = emptyScene(roomId);
     // P3-0 §5.2: homeId comes from the room's space (swept into existence when missing), read FOR SHARE so a
     // concurrent move of the room is waited for.

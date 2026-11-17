@@ -5,7 +5,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { useTranslation } from 'react-i18next';
 import { BufferAttribute, Color, Plane, SRGBColorSpace, TOUCH, Vector3, DoubleSide, MeshBasicMaterial, MeshStandardMaterial, type BufferGeometry, type Mesh, type Object3D, type PerspectiveCamera } from 'three';
 import {
-  bakeHomeLevels, homeDollhouseStairs, homeLevelGrounds, homePlan, homeShellMeshes, homeStairs, isDollhouseDrawable, nestedPairs,
+  bakeHomeLevels, homeDollhouseStairs, homeLevelGrounds, homePlan, homeShellMeshes, homeStairs, homeWalkLiftsFrom, isDollhouseDrawable, nestedPairs,
   type ColoredMeshData, type DollhouseRoomGeometry, type DollhouseRooms, type HomeContents, type MeshData, type SharedWallBody,
 } from '@keyif/scene-engine';
 import type { HomeExterior } from '@keyif/scene-schema';
@@ -27,6 +27,10 @@ import {
   contextBand, initialStage, lerpStageTarget, levelsByElevation, moveDuration, overviewHomeFrom, stageTarget, stageUp,
   type OrbitLimits, type OverviewHome, type OverviewStair, type OverviewState, type StageTarget,
 } from './overviewStage';
+import HomeWalkScene, { type WalkPoseInfo, type WalkShellPart } from './HomeWalkScene';
+import { HomeWalkOverlay, type WalkLiftEntry, type WalkRoomEntry } from './HomeWalkOverlay';
+import { homeWalkAvailability } from './homeWalkState';
+import type { WalkRequest } from './homeWalkUrl';
 import { bodyCutY, buildBodies, buildContextCaps, buildWallCaps, contextCapY, disposeContextCaps, EMPTY_CONTEXT_CAPS, plain, type BodyVisual, type ContextCaps, type WallCapVisual } from './cutWalls';
 
 export { bodyCutY };
@@ -80,6 +84,16 @@ export interface HomeOverviewProps {
   lowDetail?: boolean;
   /** P3-9: draw the exterior skin at the outside stage. Default: the `?exterior=1` flag of the page address (spec S6); off = the closing shell exactly as before. */
   skin?: boolean;
+  /**
+   * P3-7 S11d: the walk (`?walk=1&at=`, parsed by the page). Set = walk inside this very canvas (only when the home is a villa with a valid spawn;
+   * otherwise ignored). `at` = the room to start in, null = the entrance. Absent / null = the overview.
+   */
+  walk?: WalkRequest | null;
+  /**
+   * Asks the page to enter (`{ at }`), teleport (`{ at }` while walking) or leave (`null`, with the stage to land on: the room the walker stood in).
+   * Without it there is no "Gez" button.
+   */
+  onWalk?: (next: WalkRequest | null, exitTo?: OverviewState) => void;
 }
 
 // -- Geometry and materials -------------------------------------------------------------------------------------------------
@@ -1152,7 +1166,10 @@ function OverviewNav({ state, levels, roomName, up, homeReachable, levelReachabl
 
 // -- Component --------------------------------------------------------------------------------------------------------------
 
-export default function HomeOverview({ home, state, onStateChange, onDesign, onMenu, focusNav = false, fill = false, viewAngle = 0, contents, exterior, lowDetail = false, skin: skinProp }: HomeOverviewProps) {
+/** The walking view: a fixed layer over the page, the full dynamic viewport height (phones: the toolbars do not cut it), above the app bars (z-20). */
+const WALK_FULLSCREEN = 'fixed inset-x-0 top-0 z-40 h-dvh touch-none overflow-hidden bg-ink-50';
+
+export default function HomeOverview({ home, state, onStateChange, onDesign, onMenu, focusNav = false, fill = false, viewAngle = 0, contents, exterior, lowDetail = false, skin: skinProp, walk: walkProp, onWalk }: HomeOverviewProps) {
   const { t, i18n } = useTranslation();
   const reduced = useMediaQuery('(prefers-reduced-motion: reduce)');
   const [failed, setFailed] = useState(false);
@@ -1177,6 +1194,21 @@ export default function HomeOverview({ home, state, onStateChange, onDesign, onM
   const roomsCtx = useMemo(() => overviewRooms(home), [home]);
   // P3-6q S3: the gallery voids (cut into the upper floors, guarded at the cut edges), derived once per saved version of the home.
   const voids = useMemo(() => overviewVoids(home), [home]);
+  // P3-7 S11d: a villa with a valid spawn can be walked (the villa check is cheap and runs first; the walk data is kept per saved version of the home).
+  const walkable = walkProp || onWalk ? homeWalkAvailability(home) : null;
+  const walking = !!walkProp && !!walkable;
+  const [walkPose, setWalkPose] = useState<WalkPoseInfo | null>(null);
+  const walkPoseRef = useRef<WalkPoseInfo | null>(null);
+  const [walkRespawn, setWalkRespawn] = useState(0);
+  const walkRootRef = useRef<HTMLDivElement>(null);
+  // The walk fills the viewport (the page behind it must not scroll: the joystick is always on screen). Escape / Çık give the page back.
+  useEffect(() => {
+    if (!walking) return;
+    const { overflow } = document.body.style;
+    document.body.style.overflow = 'hidden';
+    return () => { document.body.style.overflow = overflow; };
+  }, [walking]);
+  const onWalkPose = useCallback((info: WalkPoseInfo) => { walkPoseRef.current = info; setWalkPose(info); }, []);
   const dollhouse = useMemo(() => homeDollhouseStairs(home, roomsCtx, { separateWallHandrails: true, voids }), [home, roomsCtx, voids]);
 
   const overview = useMemo<OverviewHome>(() => {
@@ -1269,7 +1301,8 @@ export default function HomeOverview({ home, state, onStateChange, onDesign, onM
   const renderRooms = useMemo(() => dollhouse.rooms.filter((r) => renderLevels.includes(r.levelId)), [dollhouse, renderLevels]);
   // P3-3e-3 S3: the furniture boxes, built once per (rooms, contents) and only while the contents' level is one this view draws room by room
   // (a boolean key: a stage change inside the level, a selection or a camera move rebuilds no instance buffer).
-  const boxLevelDrawn = contents?.levelId !== undefined && renderLevels.includes(contents.levelId);
+  // P3-7 S11d: while walking the boxes of the contents' level are built whatever the retained levels are (they show when the walker is on that level).
+  const boxLevelDrawn = contents?.levelId !== undefined && (walking || renderLevels.includes(contents.levelId));
   const boxSet = useBoxSet(roomsCtx, boxLevelDrawn ? contents : null);
   const geos = useMemo(() => new Map(dollhouse.rooms.map((r) => [r.spaceId, buildGeos(r)])), [dollhouse.rooms]);
   useEffect(() => () => { for (const g of geos.values()) for (const geo of g.all) geo.dispose(); }, [geos]);
@@ -1325,6 +1358,47 @@ export default function HomeOverview({ home, state, onStateChange, onDesign, onM
     const room = overview.rooms.find((r) => r.spaceId === spaceId) ?? first;
     onStateChange({ stage: 'room', levelId: room.levelId, spaceId: room.spaceId });
   }, [overview, onStateChange, nested, home]);
+  // -- P3-7 S11d: the walk's inputs, from the same memos the overview draws (nothing is rebuilt when a walk starts or ends) ----------------------------
+  const walkShell = useMemo(() => {
+    const map = new Map<string, WalkShellPart[]>();
+    for (const [id, v] of visuals.levels) {
+      const parts: WalkShellPart[] = v.closing.filter((c) => c.kind === 'cap' || c.kind === 'facade').map((c) => ({ kind: c.kind as 'cap' | 'facade', geo: c.geo }));
+      if (v.outdoor) parts.push({ kind: 'outdoor', geo: v.outdoor });
+      map.set(id, parts);
+    }
+    return map;
+  }, [visuals]);
+  const walkStairs = useMemo(() => stairVisuals.list.map((s) => ({ id: s.id, lowerLevelId: s.lowerLevelId, upperLevelId: s.upperLevelId, main: s.main, upper: s.upper, rails: s.rails })), [stairVisuals]);
+  const walkGuards = useMemo(() => guardVisuals.map((g) => ({ id: g.id, levelId: g.levelId, geo: g.geo })), [guardVisuals]);
+  const spaceLabel = useCallback((s: HomeDetail['spaces'][number]) => s.room.name.trim() || (s.roomType ? t(`roomType.${s.roomType}`) : t(`homes.kind.${s.kind}`)), [t]);
+  const walkRoomList = useMemo<WalkRoomEntry[]>(() => {
+    if (!walking || !walkable) return [];
+    const elevation = new Map(walkable.walk.levels.map((l) => [l.id, l.elevation]));
+    return walkable.walk.rooms
+      .filter((r) => geos.has(r.spaceId))
+      .sort((a, b) => (elevation.get(a.levelId) ?? 0) - (elevation.get(b.levelId) ?? 0) || a.name.localeCompare(b.name))
+      .map((r) => {
+        const space = home.spaces.find((s) => s.id === r.spaceId);
+        return { id: r.spaceId, name: space ? spaceLabel(space) : r.name, levelName: home.levels.find((l) => l.id === r.levelId)?.name ?? '' };
+      });
+  }, [walking, walkable, geos, home, spaceLabel]);
+  // The boxes' materials are the overview's; the walk shows them whole (no level band, no room cut, full contents fraction). The overview's own
+  // look is put back by its `Scene` when it mounts again.
+  useLayoutEffect(() => {
+    if (!walking || !boxSet) return;
+    for (const r of boxSet.rooms.values()) look(r.mesh, { dim: 0, alpha: 1, planes: null, cut: null, order: 0, closing: 0, outdoor: 1, contents: 1 });
+  }, [walking, boxSet]);
+  const exitWalk = useCallback(() => {
+    const at = walkPoseRef.current?.spaceId;
+    const room = at ? overview.rooms.find((r) => r.spaceId === at) : undefined;
+    onWalk?.(null, room ? { stage: 'room', levelId: room.levelId, spaceId: room.spaceId } : undefined);
+  }, [overview, onWalk]);
+  const teleportWalk = useCallback((spaceId: string) => {
+    if (spaceId === walkProp?.at) setWalkRespawn((n) => n + 1); // the address will not change: start again from here
+    onWalk?.({ at: spaceId });
+  }, [walkProp?.at, onWalk]);
+  const resetWalk = useCallback(() => setWalkRespawn((n) => n + 1), []);
+  const walkStart = useMemo(() => ({ at: walkProp?.at ?? null, n: walkRespawn }), [walkProp?.at, walkRespawn]);
   const onError = useCallback(() => setFailed(true), []);
   const [initialCamera] = useState(() => ({ fov: FOV, near: 0.1, far: 500, position: target.frame.position }));
 
@@ -1349,13 +1423,16 @@ export default function HomeOverview({ home, state, onStateChange, onDesign, onM
   const focused = stage === 'room' ? labels.find((l) => l.id === target.state.spaceId) : undefined;
   return (
     <div className={fill ? 'flex h-full min-h-0 flex-col' : undefined}>
+      {/* While walking the view is a fixed full-viewport layer; this keeps the page the height it had (no jump when the walk ends). */}
+      {walking && !fill && <div aria-hidden className="h-[26rem] sm:h-[30rem] lg:h-[34rem]" />}
       <div
         role="group"
         aria-label={t('homes.overview.label')}
         data-testid="home-overview"
         data-stage={stage}
+        data-walking={walking || undefined}
         onPointerLeave={() => setPreview(null)}
-        className={fill ? 'relative min-h-0 flex-1 touch-none overflow-hidden bg-ink-50' : 'relative h-[26rem] touch-none overflow-hidden rounded-xl border border-ink-200 bg-ink-50 sm:h-[30rem] lg:h-[34rem]'}
+        className={walking ? WALK_FULLSCREEN : fill ? 'relative min-h-0 flex-1 touch-none overflow-hidden bg-ink-50' : 'relative h-[26rem] touch-none overflow-hidden rounded-xl border border-ink-200 bg-ink-50 sm:h-[30rem] lg:h-[34rem]'}
       >
         <WebglBoundary onError={onError}>
           <Canvas
@@ -1367,6 +1444,23 @@ export default function HomeOverview({ home, state, onStateChange, onDesign, onM
               gl.domElement.addEventListener('webglcontextlost', onError, { once: true });
             }}
           >
+            {walking && walkable ? (
+              <HomeWalkScene
+                walk={walkable.walk}
+                rooms={dollhouse.rooms}
+                geos={geos}
+                bodies={bodies}
+                stairs={walkStairs}
+                guards={walkGuards}
+                shell={walkShell}
+                boxes={boxSet}
+                start={walkStart}
+                reduced={reduced}
+                poseEl={walkRootRef}
+                onPose={onWalkPose}
+                onExit={exitWalk}
+              />
+            ) : (
             <Scene
               target={target}
               reduced={reduced}
@@ -1400,14 +1494,30 @@ export default function HomeOverview({ home, state, onStateChange, onDesign, onM
               onPickRoom={onPickRoom}
               onRelease={onRelease}
             />
+            )}
           </Canvas>
         </WebglBoundary>
         <div ref={overlayRef} aria-hidden data-testid="overview-labels" className="pointer-events-none absolute inset-0 overflow-hidden transition-opacity duration-150">
-          {stage === 'level' && labels.map((l) => (
+          {stage === 'level' && !walking && labels.map((l) => (
             <OverlayLabel key={l.id} label={l} register={registerLabel} />
           ))}
         </div>
-        <div data-testid="overview-top" className="pointer-events-none absolute inset-x-0 top-0 z-10 flex flex-col gap-1.5 p-2">
+        {walking && walkable && (
+          <HomeWalkOverlay
+            rootRef={walkRootRef}
+            rooms={walkRoomList}
+            showLevels={home.levels.length > 1}
+            currentId={walkPose?.spaceId ?? null}
+            currentName={(() => { const sp = home.spaces.find((x) => x.id === walkPose?.spaceId); return sp ? spaceLabel(sp) : ''; })()}
+            levelName={home.levels.find((l) => l.id === walkPose?.levelId)?.name ?? ''}
+            onStair={!!walkPose?.stairId}
+            lifts={walkPose?.spaceId ? homeWalkLiftsFrom(walkable.walk, walkPose.spaceId).map((l): WalkLiftEntry => ({ connectionId: l.connectionId, toSpaceId: l.toSpaceId, toLevelName: home.levels.find((x) => x.id === l.toLevelId)?.name ?? '' })) : []}
+            onTeleport={teleportWalk}
+            onExit={exitWalk}
+            onReset={resetWalk}
+          />
+        )}
+        {!walking && <div data-testid="overview-top" className="pointer-events-none absolute inset-x-0 top-0 z-10 flex flex-col gap-1.5 p-2">
           <OverviewNav
             state={target.state}
             levels={navLevels}
@@ -1420,6 +1530,19 @@ export default function HomeOverview({ home, state, onStateChange, onDesign, onM
             preview={preview}
             setPreview={setPreview}
           />
+          {walkable && onWalk && (
+            <div className="pointer-events-auto flex">
+              <button
+                type="button"
+                data-testid="overview-walk-enter"
+                aria-label={t('homes.overview.walkEnterLabel')}
+                className="inline-flex min-h-11 items-center rounded-lg bg-ink-950 px-4 text-sm font-semibold text-white shadow-sm hover:bg-ink-800 focus-visible:outline-2 focus-visible:outline-emerald-600"
+                onClick={() => onWalk({ at: stage === 'room' ? target.state.spaceId : null })}
+              >
+                {t('homes.overview.walkEnter')}
+              </button>
+            </div>
+          )}
           {stage === 'out' && preview && <span data-testid="overview-preview" aria-hidden className="pointer-events-none absolute right-3 top-full rounded bg-white/90 px-2 py-1 text-xs font-semibold shadow-sm">{navLevels.find((l) => l.id === preview)?.name}</span>}
           <div className="flex items-start justify-between gap-2 px-1 text-[11px] leading-snug text-ink-700">
             <div className="max-w-[60%] space-y-1">
@@ -1437,8 +1560,8 @@ export default function HomeOverview({ home, state, onStateChange, onDesign, onM
               </div>
             )}
           </div>
-        </div>
-        {stage === 'room' && target.state.spaceId && onDesign && (
+        </div>}
+        {!walking && stage === 'room' && target.state.spaceId && onDesign && (
           <div data-testid="overview-room-bar" className="absolute inset-x-3 bottom-3 flex items-center gap-2 rounded-xl bg-white p-3 shadow-lg">
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-semibold">{focused?.name}</p>

@@ -4,7 +4,7 @@ import { RotateCcw, X } from 'lucide-react';
 import { Component, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ElementRef, type MutableRefObject, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useSearchParams } from 'react-router';
-import { BufferAttribute, BufferGeometry, DoubleSide, LineBasicMaterial, MeshBasicMaterial, MeshStandardMaterial, TOUCH, Vector3 } from 'three';
+import { BufferAttribute, BufferGeometry, DoubleSide, LineBasicMaterial, MeshBasicMaterial, MeshStandardMaterial, TOUCH, Vector3, type Object3D } from 'three';
 import { buildingMassing, buildingMeshes, unitAtFace, type BuildingMassing } from '@keyif/scene-engine';
 import type { TFunction } from 'i18next';
 import { isApiError } from '../api/client';
@@ -15,11 +15,15 @@ import { rendererStats } from '../embed/rendererStats';
 import { PerfMeter } from '../embed/PerfMeter';
 import { useMediaQuery } from '../lib/useMediaQuery';
 import { easeInOut, FLY_MS, FOV, isometricPosition, lerpFrame, type CameraFrame } from '../rooms/dollhouseView';
+import { skinMaterials } from '../rooms/homeEnvelopeMeshes';
+import { applySurroundings, SurroundingsLayer, type SurroundingsView } from '../rooms/homeSurroundings';
 import { disposeLevelGeometries, levelGeometries, tintUnit, type LevelGeometry } from './buildingGeometry';
 import {
   ALL_LEVELS, frameOfBounds, groundOf, labelAnchors, layoutLabels, massingBounds, massingPrismCount, massingToEngine, northArrowMesh, shownLevelIndexes, unitFlyFrame,
   type Bounds3, type LabelAnchor, type LevelFilter,
 } from './buildingScene';
+import type { BuildingExteriorScene } from './buildingExteriorModel';
+import { useBuildingSkin, useBuildingSurroundings, type BuildingSkin } from './buildingSkin';
 import { useBuildingMassing, type BuildingLevel, type MassingBody, type MassingUnitRow, type UnitWarning } from './buildings.api';
 import { warningNumbers } from './UnitWarnings';
 
@@ -85,10 +89,41 @@ interface SceneProps {
   reduced: boolean;
   perf: boolean;
   apiRef: MutableRefObject<SceneApi | null>;
+  /** P3-8e: the building skin to draw (only while it is on and every level is shown), its surroundings, and the entrance marking. */
+  skin: BuildingSkin | null;
+  surroundings: SurroundingsView | null;
+  /**
+   * The entrance marking, read at click time. R3F renders the canvas tree in its own root, a beat after the page committed, so a prop would still
+   * hold the previous render for a click right after "Girişi işaretle" (that click was a unit pick, not the mark). The page writes this ref in its layout phase.
+   */
+  mark: MutableRefObject<MarkState>;
+  /** A click on the empty ground (clears the selection, like a pointer miss). */
+  onClear: () => void;
+}
+
+interface MarkState {
+  marking: boolean;
+  onMark: ((point: { x: number; z: number }) => void) | undefined;
+}
+
+const noRaycast = () => {};
+
+/** The surroundings of the building at full strength (sky, fog, plot, trees); the scene is put back when this unmounts. */
+function BuildingSurroundings({ view }: { view: SurroundingsView }) {
+  const scene = useThree((s) => s.scene);
+  const invalidate = useThree((s) => s.invalidate);
+  const node = useRef<Object3D | null>(null);
+  const reg = useCallback((n: Object3D | null) => { node.current = n; }, []);
+  useLayoutEffect(() => {
+    applySurroundings(node.current, 1);
+    invalidate();
+    return () => invalidate();
+  }, [view, scene, invalidate]);
+  return <SurroundingsLayer view={view} scene={scene} reg={reg} />;
 }
 
 /** Everything inside the Canvas. */
-function Scene({ geos, massing, shown, selectedId, onPick, anchors, layer, initial, bounds, north, ground, reduced, perf, apiRef }: SceneProps) {
+function Scene({ geos, massing, shown, selectedId, onPick, anchors, layer, initial, bounds, north, ground, reduced, perf, apiRef, skin, surroundings, mark, onClear }: SceneProps) {
   const camera = useThree((s) => s.camera);
   const invalidate = useThree((s) => s.invalidate);
   const size = useThree((s) => s.size);
@@ -106,8 +141,13 @@ function Scene({ geos, massing, shown, selectedId, onPick, anchors, layer, initi
     edge: new LineBasicMaterial({ color: EDGE }),
     ground: new MeshStandardMaterial({ color: GROUND }),
     north: new MeshBasicMaterial({ color: NORTH, side: DoubleSide }),
+    // P3-8e: under the skin the unit prisms only answer taps (no colour, no depth), and so does the ground when the surroundings draw their own.
+    proxy: new MeshBasicMaterial({ colorWrite: false, depthWrite: false }),
   }), []);
   useEffect(() => () => { for (const m of Object.values(mats)) m.dispose(); }, [mats]);
+  const skinMats = useMemo(() => (skin ? skinMaterials() : null), [skin]);
+  useEffect(() => () => { for (const m of Object.values(skinMats ?? {})) m.dispose(); }, [skinMats]);
+  const ownGround = !(skin && surroundings?.parts.some((p) => p.name === 'surroundings-ground'));
   const northGeo = useMemo(() => {
     if (!north) return null;
     const g = new BufferGeometry();
@@ -219,7 +259,23 @@ function Scene({ geos, massing, shown, selectedId, onPick, anchors, layer, initi
         onChange={updateLabels}
         onStart={cancelTween}
       />
-      <mesh name="ground" position={[ground.cx, ground.y, ground.cz]} rotation={[-Math.PI / 2, 0, 0]} material={mats.ground}>
+      {skin && skinMats && (
+        <group name="building-skin">
+          {skin.parts.map((p) => <mesh key={p.group} name={`building-skin-${p.group}`} geometry={p.geo} material={skinMats[p.group]} raycast={noRaycast} />)}
+        </group>
+      )}
+      {skin && surroundings && <BuildingSurroundings view={surroundings} />}
+      <mesh
+        name="ground"
+        position={[ground.cx, ground.y, ground.cz]}
+        rotation={[-Math.PI / 2, 0, 0]}
+        material={ownGround ? mats.ground : mats.proxy}
+        onClick={(e: ThreeEvent<MouseEvent>) => {
+          if (e.delta > TAP_SLOP) return;
+          const { marking, onMark } = mark.current;
+          if (marking && onMark) { e.stopPropagation(); onMark({ x: e.point.x, z: e.point.z }); } else onClear();
+        }}
+      >
         <planeGeometry args={[ground.size, ground.size]} />
       </mesh>
       {northGeo && <mesh name="north-arrow" geometry={northGeo} material={mats.north} />}
@@ -231,17 +287,19 @@ function Scene({ geos, massing, shown, selectedId, onPick, anchors, layer, initi
               <mesh
                 name={`level-units-${g.levelId}`}
                 geometry={g.units}
-                material={mats.units}
+                material={skin ? mats.proxy : mats.units}
                 onClick={(e: ThreeEvent<MouseEvent>) => {
                   if (e.delta > TAP_SLOP) return;
                   e.stopPropagation();
+                  const { marking, onMark } = mark.current;
+                  if (marking && onMark) { onMark({ x: e.point.x, z: e.point.z }); return; }
                   const homeId = unitAtFace(g.ranges, e.faceIndex ?? -1);
                   if (homeId) onPick(homeId);
                 }}
               />
             )}
-            {g.slab && <mesh name={`level-slab-${g.levelId}`} geometry={g.slab} material={mats.slab} />}
-            {g.edges && <lineSegments name={`level-edges-${g.levelId}`} geometry={g.edges} material={mats.edge} />}
+            {!skin && g.slab && <mesh name={`level-slab-${g.levelId}`} geometry={g.slab} material={mats.slab} />}
+            {!skin && g.edges && <lineSegments name={`level-edges-${g.levelId}`} geometry={g.edges} material={mats.edge} />}
           </group>
         ) : null,
       )}
@@ -299,7 +357,7 @@ const shownUnder = (massing: BuildingMassing, homeId: string, filter: LevelFilte
   return massing.levels.some((l, i) => shown.has(i) && l.prisms.some((p) => p.homeId === homeId));
 };
 
-function MassScene({ body, massing, levels, northAngle }: { body: MassingBody; massing: BuildingMassing; levels: readonly BuildingLevel[]; northAngle: number | null }) {
+function MassScene({ body, massing, levels, northAngle, exterior }: { body: MassingBody; massing: BuildingMassing; levels: readonly BuildingLevel[]; northAngle: number | null; exterior?: BuildingExteriorScene }) {
   const { t } = useTranslation();
   const [params] = useSearchParams();
   const perf = params.get('perf') === '1';
@@ -325,6 +383,22 @@ function MassScene({ body, massing, levels, northAngle }: { body: MassingBody; m
 
   const levelIds = useMemo(() => massing.levels.map((l) => l.id), [massing]);
   const shown = useMemo(() => shownLevelIndexes(levelIds, filter), [levelIds, filter]);
+
+  // P3-8e: the exterior skin and surroundings (behind `?exterior=1` and the capability: `exterior` is only passed then). The skin shows at "all levels"; isolating
+  // a level shows that level's prisms as today. A missing facade body, an empty skin or a failure leaves today's view exactly (`status` is not `on`).
+  const skinState = useBuildingSkin(exterior?.model ?? null, { enabled: !!exterior, loading: exterior?.loading ?? false, lowDetail: false });
+  const outside = skinState.status === 'on' && shown.size === levelIds.length;
+  const surroundings = useBuildingSurroundings(exterior?.model ?? null, { enabled: outside, buildingId: exterior?.buildingId ?? '', plot: exterior?.plot ?? null, northAngle, lowDetail: false });
+  const exteriorAttrs = exterior
+    ? {
+        'data-exterior': skinState.status,
+        'data-exterior-shown': outside ? '1' : '0',
+        'data-exterior-triangles': String(skinState.skin?.triangles ?? 0),
+        'data-road': outside && surroundings?.layout.path ? '1' : '0',
+        'data-entrance': exterior.model?.entrance ? '1' : '0',
+        'data-marking': exterior.marking ? '1' : '0',
+      }
+    : {};
   const unitsById = useMemo(() => new Map(body.units.map((u) => [u.homeId, u])), [body]);
   const levelNames = useMemo(() => new Map(levels.map((l) => [l.id, l.name])), [levels]);
   const levelName = useCallback((id: string | undefined) => (id === undefined ? '' : levelNames.get(id) ?? t(`buildings.levelKind.${massing.levels.find((l) => l.id === id)?.kind ?? 'NORMAL'}`)), [levelNames, massing, t]);
@@ -347,6 +421,10 @@ function MassScene({ body, massing, levels, northAngle }: { body: MassingBody; m
     setSelectedId(homeId);
   }, [massing, filter]);
   const clear = useCallback(() => setSelectedId(null), []);
+  const markRef = useRef<MarkState>({ marking: false, onMark: undefined });
+  const marking = outside && !!exterior?.marking;
+  const onMark = exterior?.onMark;
+  useLayoutEffect(() => { markRef.current = { marking, onMark }; }, [marking, onMark]);
   useEffect(() => {
     if (!selectedId) return;
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setSelectedId(null); };
@@ -377,6 +455,7 @@ function MassScene({ body, massing, levels, northAngle }: { body: MassingBody; m
           role="group"
           aria-label={t('buildings.view3d.label', { count: body.units.length })}
           data-testid="building-3d"
+          {...exteriorAttrs}
           className="h-[30rem] touch-none overflow-hidden rounded-xl border border-ink-200 bg-ink-50 lg:h-[36rem]"
         >
           <WebglBoundary onError={onError}>
@@ -387,7 +466,8 @@ function MassScene({ body, massing, levels, northAngle }: { body: MassingBody; m
               onCreated={({ gl }) => { gl.domElement.addEventListener('webglcontextlost', onError, { once: true }); }}
               onPointerMissed={clear}
             >
-              <Scene geos={geos} massing={massing} shown={shown} selectedId={selectedId} onPick={pick} anchors={anchors} layer={layer} initial={initial} bounds={bounds} north={north} ground={ground} reduced={reduced} perf={perf} apiRef={apiRef} />
+              <Scene geos={geos} massing={massing} shown={shown} selectedId={selectedId} onPick={pick} anchors={anchors} layer={layer} initial={initial} bounds={bounds} north={north} ground={ground} reduced={reduced} perf={perf} apiRef={apiRef}
+                skin={outside ? skinState.skin : null} surroundings={outside ? surroundings : null} mark={markRef} onClear={clear} />
             </Canvas>
           </WebglBoundary>
         </div>
@@ -405,6 +485,8 @@ function MassScene({ body, massing, levels, northAngle }: { body: MassingBody; m
         <span>{t('buildings.view3d.hint')}</span>
         {north && <span>{t('buildings.view3d.northLegend')}</span>}
       </div>
+      {outside && <p data-testid="building-exterior-approx" className="text-sm text-ink-500">{t('buildings.exterior.approx')}</p>}
+      {exterior?.marking && <p data-testid="building-exterior-marking" role="status" className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-ink-900">{t('buildings.exterior.markingHint')}</p>}
       <label className="flex flex-wrap items-center gap-2 text-sm text-ink-700">
         {t('buildings.view3d.pickUnit')}
         <select className="h-9 rounded-lg border border-ink-200 bg-white px-2" value={selectedId ?? ''} onChange={(e) => pick(e.target.value === '' ? null : e.target.value)}>
@@ -422,7 +504,7 @@ function MassScene({ body, massing, levels, northAngle }: { body: MassingBody; m
  * body; an empty building (no drawable prism) shows the empty state and no canvas. The geometry consumes the engine's `BuildingMassing`;
  * the labels, the unit list, the card and its warnings read the API body (names, numbers and warnings are not in the massing).
  */
-export function BuildingMassView({ body, levels, northAngle }: { body: MassingBody; levels: readonly BuildingLevel[]; northAngle: number | null }) {
+export function BuildingMassView({ body, levels, northAngle, exterior }: { body: MassingBody; levels: readonly BuildingLevel[]; northAngle: number | null; exterior?: BuildingExteriorScene }) {
   const { t } = useTranslation();
   const massing = useMemo(() => buildingMassing(massingToEngine(body)), [body]);
   if (massingPrismCount(massing) === 0) {
@@ -433,7 +515,7 @@ export function BuildingMassView({ body, levels, northAngle }: { body: MassingBo
       </div>
     );
   }
-  return <MassScene body={body} massing={massing} levels={levels} northAngle={northAngle} />;
+  return <MassScene body={body} massing={massing} levels={levels} northAngle={northAngle} exterior={exterior} />;
 }
 
 export interface BuildingView3DProps {
@@ -443,9 +525,11 @@ export interface BuildingView3DProps {
   northAngle: number | null;
   /** The massing request answered 401: the embed forwards it to the host (nav /login), as it does for the building read. Called while the answer stands. */
   onUnauthorized?: () => void;
+  /** P3-8e: the exterior (skin, surroundings, entrance marking); absent = today's view. */
+  exterior?: BuildingExteriorScene;
 }
 
-export function BuildingView3D({ buildingId, levels, northAngle, onUnauthorized }: BuildingView3DProps) {
+export function BuildingView3D({ buildingId, levels, northAngle, onUnauthorized, exterior }: BuildingView3DProps) {
   const { t } = useTranslation();
   const massing = useBuildingMassing(buildingId);
   const status = isApiError(massing.error) ? massing.error.statusCode : undefined;
@@ -463,7 +547,7 @@ export function BuildingView3D({ buildingId, levels, northAngle, onUnauthorized 
       </Alert>
     );
   }
-  return <BuildingMassView body={massing.data} levels={levels} northAngle={northAngle} />;
+  return <BuildingMassView body={massing.data} levels={levels} northAngle={northAngle} exterior={exterior} />;
 }
 
 export default BuildingView3D;

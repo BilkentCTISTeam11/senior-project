@@ -37,6 +37,7 @@ import {
   BuildingResponse,
   BuildingSummaryResponse,
   BuildingUnitResponse,
+  FacadeResponse,
   FootprintsResponse,
   MassingResponse,
   UnitPlacementsResponse,
@@ -146,6 +147,34 @@ export class BuildingsController {
     return result.body;
   }
 
+  @Get(':id/facade')
+  @ApiOperation({
+    summary: 'The facade body of the building: every placed unit’s rooms and openings (geometry only), the building levels with their kinds, with an ETag',
+    description:
+      'P3-8e: input of the building exterior (the engine’s `buildBuildingEnvelope`). Per placed unit of a live home: `placement`, `by`, `homeLevels` (home elevation and the building level), the placed rooms ' +
+      '(pose, ceiling height, floor polygon in millimetres, `roomType` only OUTDOOR or null) with the opening slice of WINDOW / DOOR / OPENING (id, wallIndex, type, kind, width, height, sillHeight, offset), and `homeDoorAnswers`. ' +
+      'Read from plain columns and the opening slice of the room document; never a document, a name, an item, a photo or a deed field. Owner only. ' +
+      'The ETag covers every building level (with its kind), each placed unit’s home and unit row versions and its mapping, NOT the building’s `exterior`; `If-None-Match` answers 304.',
+  })
+  @ApiOkResponse({ type: FacadeResponse })
+  @ApiResponse({ status: 304, description: 'Not modified (If-None-Match matches the ETag)' })
+  @ApiNotFoundResponse({ type: ErrorResponse })
+  async facade(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Headers('if-none-match') ifNoneMatch: string | undefined,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const result = await this.buildings.facade(user.id, id, ifNoneMatch);
+    res.setHeader('ETag', result.etag);
+    res.setHeader('Cache-Control', 'private, no-cache');
+    if (result.status === 304) {
+      res.status(304);
+      return undefined;
+    }
+    return result.body;
+  }
+
   @Patch(':id/placements')
   @ApiOperation({
     summary: 'Place several units at once: one atomic write of their placements (and `by`) under the building lock',
@@ -163,7 +192,7 @@ export class BuildingsController {
   }
 
   @Patch(':id')
-  @ApiOperation({ summary: 'Rename, set block, kind or north angle; stale baseUpdatedAt → 409 BUILDING_CHANGED; an empty change is 400' })
+  @ApiOperation({ summary: 'Rename, set block, kind, north angle or the exterior settings; stale baseUpdatedAt → 409 BUILDING_CHANGED; an empty change is 400' })
   @ApiOkResponse({ type: BuildingResponse })
   @ApiConflictResponse({ type: ErrorResponse, description: 'BUILDING_CHANGED' })
   update(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateBuildingDto) {
