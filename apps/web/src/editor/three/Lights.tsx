@@ -289,6 +289,12 @@ export const VIEW_ONLY_KEYS: ReadonlySet<string> = new Set([
   'selectedId',
   'placementNotice',
   'placementNoticeSeq',
+  // CV3-05a: the Mutfak tool's view state (its ghost casts no shadow).
+  'runNotice',
+  'kitchenSheetHeight',
+  'kitchenModule',
+  'kitchenInsert',
+  'kitchenDraft',
   // Merge with task 58: the shell selection and hover only tint the shell.
   'selectedShell',
   'hoveredShell',
@@ -333,6 +339,12 @@ function ExteriorLight({
     // they change nothing the sun's map holds, and a pinch, an orbit or a tap made one each. Anything that does show or
     // hide a caster (a fade, a selected item kept half-visible) asks through `requestLampShadowRefresh` itself.
     const offStore = useEditorStore.subscribe((state, previous) => {
+      // CV3-05a §8: no shadow redraw during a run drag; one when it ends (drop or cancel).
+      if (state.runDrag) return;
+      if (previous.runDrag) {
+        refresh();
+        return;
+      }
       for (const key in state)
         if (
           state[key as keyof typeof state] !== previous[key as keyof typeof previous] &&
@@ -352,7 +364,9 @@ function ExteriorLight({
     const sun = light.current;
     if (!sun) return;
     sun.shadow.autoUpdate = false;
-    if (useEditorStore.getState().dragging) pending.current = Math.max(pending.current, 1);
+    const st = useEditorStore.getState();
+    if (st.runDrag) return;
+    if (st.dragging) pending.current = Math.max(pending.current, 1);
     if (pending.current <= 0) return;
     pending.current -= 1;
     sun.shadow.needsUpdate = true;

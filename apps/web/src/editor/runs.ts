@@ -25,15 +25,30 @@ import {
   type WallSegment,
 } from '@keyif/scene-engine';
 import type { KitchenRun, PlacedItem, RoomDocument, SceneDocument } from '@keyif/scene-schema';
+import { withCapturedEdit } from './capturedEdits';
 
 /** The notice of a refused edit of a run member or its slot guest (tr/en `editor.run.locked`). */
 export const RUN_LOCKED = 'editor.run.locked';
+/** CV3-05a m16: with run editing on, a member is edited through the Mutfak tool, not the generic actions. */
+export const RUN_USE_KITCHEN = 'editor.run.useKitchen';
 
 /** True when `id` is a run member or a slot guest of one: until 05a only deletion may change it. */
 export function isRunLocked(scene: Pick<SceneDocument, 'items'> | null | undefined, id: string): boolean {
   if (!scene) return false;
   const item = scene.items.find((i) => i.id === id);
   return !!item && runOwnedPredicate(scene)(item);
+}
+
+/**
+ * CV3-05a §5.1 (m16): the notice of a generic action refused on `id`, or null when it is not run-owned. Slot guests
+ * stay locked (`editor.run.locked`, until 06); a member refers to the Mutfak tool while run editing is on
+ * (`editor.run.useKitchen`) and keeps the 03c delete-only text while the flag is off.
+ */
+export function runLockNotice(scene: Pick<SceneDocument, 'items'> | null | undefined, id: string, enabled: boolean): string | null {
+  if (!scene) return null;
+  const item = scene.items.find((i) => i.id === id);
+  if (!item || !runOwnedPredicate(scene)(item)) return null;
+  return enabled && item.slot === undefined && item.runId !== undefined ? RUN_USE_KITCHEN : RUN_LOCKED;
 }
 
 /** What a run-owned item may not change before 05a: its product, place, run fields and size. */
@@ -91,6 +106,22 @@ export function changesRunContent(before: SceneDocument, after: SceneDocument): 
   // A run removed while an item still names it (review m2): only deleting its last member removes a run.
   const remaining = new Set((after.kitchenRuns ?? []).map((r) => r.id));
   return after.items.some((i) => i.runId !== undefined && beforeRuns.has(i.runId) && !remaining.has(i.runId));
+}
+
+/**
+ * CV3-05a m16: the notice of a generic commit refused by `changesRunContent`: `editor.run.locked` when only slot guests
+ * changed (they stay locked until 06) or the flag is off, else `editor.run.useKitchen`.
+ */
+export function runContentNotice(before: SceneDocument, after: SceneDocument, enabled: boolean): string {
+  if (!enabled) return RUN_LOCKED;
+  const owned = runOwnedPredicate(before);
+  const afterById = new Map(after.items.map((i) => [i.id, i] as const));
+  const changed = before.items.filter((item) => {
+    if (!owned(item)) return false;
+    const next = afterById.get(item.id);
+    return !!next && next !== item && lockedFields(next) !== lockedFields(item);
+  });
+  return changed.length && changed.every((item) => item.slot !== undefined) ? RUN_LOCKED : RUN_USE_KITCHEN;
 }
 
 /** The editor's custom-furniture baseline: the server's, plus the saved scene the geometric baseline is built from. */
@@ -311,6 +342,30 @@ const partsMemo = new WeakMap<RoomDocument, { templates: TemplateCatalog; dims: 
 const partsByScene = new WeakMap<SceneDocument, { room: RoomDocument; templates: TemplateCatalog; dims: ReadonlyMap<string, ProductDims>; memory: RunMemory | undefined; value: RunPartsSelection }>();
 /** How often the parts were computed (tests: the key holds). */
 export const runPartsComputations = { count: 0 };
+/** How often a computation reused a layout the action had already derived (tests: the drag derives once per move). */
+export const runLayoutReuses = { count: 0 };
+
+interface LayoutHint { room: RoomDocument; templates: TemplateCatalog; dims: ReadonlyMap<string, ProductDims>; memory: RunMemory | undefined; layout: RunsLayout }
+const layoutHints = new WeakMap<SceneDocument, LayoutHint>();
+
+/**
+ * CV3-05a §8 fallback 1 (05a3): the scene after a transient run edit and the layout its pose derivation already built.
+ * `runPartsFor` of exactly that scene (same room, catalogue, dims and memory) reuses the layout instead of deriving
+ * again, so a drag move lays the runs out once.
+ */
+export function deriveRunPosesWithLayout(
+  room: RoomDocument,
+  scene: SceneDocument,
+  dims: ReadonlyMap<string, ProductDims>,
+  templates: TemplateCatalog,
+  before: SceneDocument,
+  memory?: RunMemory,
+): SceneDocument {
+  if (!scene.kitchenRuns?.length) return scene;
+  const derived = deriveRuns(room, scene, dims, templates, before, memory);
+  layoutHints.set(derived.scene, { room, templates, dims, memory, layout: derived.layout });
+  return derived.scene;
+}
 
 export function runPartsFor(
   room: RoomDocument | null,
@@ -328,11 +383,49 @@ export function runPartsFor(
   if (hit && hit.templates === templates && hit.dims === dims && hit.memory === memory && hit.key === key) value = hit.value;
   else {
     runPartsComputations.count++;
-    const derived = deriveRuns(room, scene, dims, templates, scene, memory);
+    const hint = layoutHints.get(scene);
+    const reuse = !!hint && hint.room === room && hint.templates === templates && hint.dims === dims && hint.memory === memory;
+    if (reuse) runLayoutReuses.count++;
+    // A derived scene is its own fixed point: the pairing (poses applied, layout of the scene before them) is what
+    // `deriveRuns` returns for it, so the hinted layout is the one a second derivation would build.
+    const derived = reuse ? { scene, layout: hint!.layout } : deriveRuns(room, scene, dims, templates, scene, memory);
     const result = runParts(room, derived.scene, derived.layout, templates, dims);
-    value = { scene: derived.scene, layout: derived.layout, result, runLines: runCostLinesOf(derived.scene, derived.layout, result, templates, dims) };
+    value = withLazyLines({ scene: derived.scene, layout: derived.layout, result }, templates, dims);
     partsMemo.set(room, { templates, dims, memory, key, value });
   }
   partsByScene.set(scene, { room, templates, dims, memory, value });
   return value;
+}
+
+/** §8 fallback 2: the cost lines are computed on first read (the CostSheet, a drop), never mid-drag by the layer. */
+function withLazyLines(
+  base: { scene: SceneDocument; layout: RunsLayout; result: RunPartsResult },
+  templates: TemplateCatalog,
+  dims: ReadonlyMap<string, ProductDims>,
+): RunPartsSelection {
+  let lines: RunCostLine[] | undefined;
+  return {
+    ...base,
+    get runLines() {
+      return (lines ??= runCostLinesOf(base.scene, base.layout, base.result, templates, dims));
+    },
+  };
+}
+
+/**
+ * CV3-05a1b review MJ2: the references a deletion must not leave behind: the light fixtures (and the selected fixture)
+ * and the captured-object replacements naming a removed item. Shared by `removeItem` and every run action.
+ */
+export function withoutItemRefs(scene: SceneDocument, removed: ReadonlySet<string>): SceneDocument {
+  let next = scene;
+  for (const edit of scene.capturedEdits ?? [])
+    if (edit.replacedByItemId && removed.has(edit.replacedByItemId)) next = withCapturedEdit(next, edit.capturedId, { replacedByItemId: undefined });
+  const lighting = scene.lighting;
+  const fixtureGone = !!lighting.fixtureItemId && removed.has(lighting.fixtureItemId);
+  const fixtures = lighting.fixtures?.filter((fixture) => !removed.has(fixture.itemId));
+  if (!fixtureGone && (!fixtures || fixtures.length === lighting.fixtures!.length)) return next;
+  return {
+    ...next,
+    lighting: { ...lighting, ...(fixtureGone ? { fixtureItemId: null } : {}), ...(fixtures ? { fixtures } : {}) },
+  };
 }

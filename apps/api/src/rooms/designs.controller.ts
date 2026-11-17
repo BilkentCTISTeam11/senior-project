@@ -80,14 +80,14 @@ class CreateDesignDto {
   @ApiProperty({ example: 'İlk deneme' }) @IsString() @Length(1, 80) name!: string;
 }
 
-class SaveDesignDto {
+export class SaveDesignDto {
   @ApiProperty({ description: 'SceneDocument v1 (packages/scene-schema)' }) @IsObject() scene!: Record<string, unknown>;
   @ApiProperty({ description: 'Version the client loaded; mismatch → 409' }) @IsInt() @Min(1) baseVersion!: number;
   @ApiPropertyOptional() @IsOptional() @IsString() @Length(1, 80) name?: string;
   @ApiPropertyOptional({ description: 'Idle autosave (FR-DSN-11)' }) @IsOptional() @IsBoolean() autosave?: boolean;
 }
 
-class CheckDesignDto {
+export class CheckDesignDto {
   @ApiProperty() @IsObject() scene!: Record<string, unknown>;
 }
 

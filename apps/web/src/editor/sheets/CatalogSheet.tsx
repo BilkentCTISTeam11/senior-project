@@ -3,7 +3,7 @@ import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } f
 import { useDebouncedValue } from '../../lib/useDebouncedValue';
 import { useTranslation } from 'react-i18next';
 import { countedPlacements } from '@keyif/scene-engine';
-import { BrickWall, ChevronLeft } from 'lucide-react';
+import { BrickWall, ChefHat, ChevronLeft } from 'lucide-react';
 import { formatPrice, type ProductCard, useInfiniteProducts } from '../../catalog/catalog.api';
 import { type CategoryNode, useCategoryTree } from '../../catalog/categories.api';
 import { Chip, ChipRow } from '../../components/ui/Chip';
@@ -21,6 +21,9 @@ import { rememberModularSlug } from './ModularSheet';
 import { LoadMoreFooter, useLoadMore } from './LoadMoreFooter';
 import { Sheet } from './Sheet';
 import { useCatalogScrollMemory } from './useCatalogScrollMemory';
+
+/** The catalogue's kitchen root (seed `mutfak`): its top shows the "Mutfak tasarla" card. */
+const KITCHEN_BRANCH = 'mutfak';
 
 interface Props {
   onClose: () => void;
@@ -194,6 +197,7 @@ export function CatalogSheet({
     enabled: !showSimilar && !branchPending,
     collapseSeries,
   });
+  const kitchenEnabled = useEditorStore((s) => s.customFurnitureEnabled && !s.readOnly);
   const addItem = useEditorStore((s) => s.addItem);
   const addCurtainToLayer = useEditorStore((s) => s.addCurtainToLayer);
   const layerCount = useEditorStore((s) => s.scene?.curtainRails?.find((r) => r.id === layer?.railId)?.layers?.length ?? 1);
@@ -629,6 +633,21 @@ export function CatalogSheet({
             {t('catalog.mountable')}
           </Chip>
         </div>
+      )}
+      {mode === 'add' && kitchenEnabled && path[0]?.slug === KITCHEN_BRANCH && (
+        // CV3-05a OD1: "Mutfak tasarla" at the top of the Mutfak branch opens the Mutfak tool.
+        <button
+          type="button"
+          data-testid="kitchen-design-card"
+          onClick={() => useEditorStore.getState().openSheet('kitchen')}
+          className="mb-3 flex w-full items-center gap-3 rounded-xl bg-emerald-50 p-3 text-left ring-1 ring-emerald-500 hover:bg-emerald-100"
+        >
+          <ChefHat className="size-6 shrink-0 text-emerald-700" aria-hidden />
+          <span>
+            <span className="block text-sm font-semibold text-ink-950">{t('editor.kitchen.card.title')}</span>
+            <span className="block text-xs text-ink-700">{t('editor.kitchen.card.body')}</span>
+          </span>
+        </button>
       )}
       <p className="mb-3 text-xs text-ink-500">
         {limit === null
