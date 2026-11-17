@@ -1,0 +1,258 @@
+{
+  "assetId": "carsaf-ranforce-beyaz-160",
+  "baseParamsSha256": "e670ea6e77f1d2e79a5843476c0cb1d38b19420eda18675ee1516bdfe985cbd9",
+  "bedParamsSha256": "eecc7b8228de5ff9bb293434818bca362a2134bb3dbe4766157f6a720f02c41d",
+  "blender": "4.2.3",
+  "builtForMattressM": 0.235,
+  "colourway": "ranforce-beyaz",
+  "drape": {
+    "down": 0.233,
+    "foot": 0.0,
+    "side": 0.0
+  },
+  "dryRun": false,
+  "envelopeSha256": "8dd05f1e87228b4b953845ed55ef31846714b6abc7fbf404c9de492aa0fb614a",
+  "fittedSheetSha256": "4383ae5b48444007d8626cdc9d6e1503ad08dfd20a1e8e02f0da238b685eb854",
+  "genBedSha256": "1eb3fbc3f8fce08cb33cc5c7435acc6afae3e082a816c852905ea58209ba79e8",
+  "geometry": "procedural-fitted-sheet-v1",
+  "imageDigest": "sha256:8d97f648e8de380597cab1530cb0a7772d598a1e10c961395c06f0478d021303",
+  "leaf": "carsaf",
+  "measured": {
+    "bake": {
+      "FittedSheet": {
+        "basePx": [
+          1024,
+          1024
+        ],
+        "ormPx": [
+          1024,
+          1024
+        ],
+        "tileM": 0.5
+      }
+    },
+    "extensionsUsed": [
+      "KHR_materials_sheen"
+    ],
+    "facts": {
+      "builtForMattressM": 0.235,
+      "gates": {
+        "downSkin": {
+          "limit": 0.007,
+          "ok": true,
+          "value": 0.007
+        },
+        "intrusionAboveMattressBottomM": {
+          "limit": 0.007,
+          "ok": true,
+          "value": 0.006
+        },
+        "mattressPenetrationM": {
+          "limit": 0.0,
+          "ok": true,
+          "value": 0.0
+        },
+        "offCentre": {
+          "limit": 0.005,
+          "ok": true,
+          "value": 0.0
+        },
+        "seatAlignedMm": {
+          "limit": 0.001,
+          "ok": true,
+          "value": 0.0002
+        },
+        "sideFootZero": {
+          "limit": [
+            0.0,
+            0.0
+          ],
+          "ok": true,
+          "value": [
+            0.0,
+            0.0
+          ]
+        },
+        "triangles": {
+          "limit": 2000,
+          "ok": true,
+          "value": 1228
+        }
+      },
+      "literalPointsAboveMattressBottomInsideBoxes": 577,
+      "perStyle": [
+        {
+          "intrusionAboveMattressBottomM": {
+            "headboard": 0.006
+          },
+          "literalPointsAboveMattressBottomInsideBoxes": 577,
+          "mattressBottomPlaneY": 0.285,
+          "mattressH": 0.235,
+          "maxIntrusionAboveMattressBottomHeadEndM": 0.006,
+          "maxIntrusionAboveMattressBottomM": 0.006,
+          "maxIntrusionAboveMattressBottomOtherM": 0.0,
+          "maxPenetrationIntoMattressM": 0.0,
+          "placement": {
+            "x": 0.0,
+            "y": 0.2872,
+            "z": 0.027
+          },
+          "pointsInsideFrameBoxes": 577,
+          "seatMinusTopY": 0.0002,
+          "sinkBelowMattressM": 0.0,
+          "size": "160x200",
+          "style": "baza-kapitone"
+        },
+        {
+          "intrusionAboveMattressBottomM": {
+            "boards": 0.006
+          },
+          "literalPointsAboveMattressBottomInsideBoxes": 508,
+          "mattressBottomPlaneY": 0.27,
+          "mattressH": 0.23,
+          "maxIntrusionAboveMattressBottomHeadEndM": 0.006,
+          "maxIntrusionAboveMattressBottomM": 0.006,
+          "maxIntrusionAboveMattressBottomOtherM": 0.0,
+          "maxPenetrationIntoMattressM": 0.0,
+          "placement": {
+            "x": 0.0,
+            "y": 0.26695,
+            "z": 0.027
+          },
+          "pointsInsideFrameBoxes": 729,
+          "seatMinusTopY": -5e-05,
+          "sinkBelowMattressM": 0.00305,
+          "size": "160x200",
+          "style": "ahsap-karyola"
+        },
+        {
+          "intrusionAboveMattressBottomM": {
+            "foot_post": 0.003
+          },
+          "literalPointsAboveMattressBottomInsideBoxes": 64,
+          "mattressBottomPlaneY": 0.26,
+          "mattressH": 0.23,
+          "maxIntrusionAboveMattressBottomHeadEndM": 0.0,
+          "maxIntrusionAboveMattressBottomM": 0.003,
+          "maxIntrusionAboveMattressBottomOtherM": 0.003,
+          "maxPenetrationIntoMattressM": 0.0,
+          "placement": {
+            "x": 0.0,
+            "y": 0.25705,
+            "z": 0.027
+          },
+          "pointsInsideFrameBoxes": 76,
+          "seatMinusTopY": 5e-05,
+          "sinkBelowMattressM": 0.00145,
+          "size": "160x200",
+          "style": "metal-karyola"
+        },
+        {
+          "intrusionAboveMattressBottomM": {
+            "headboard": 0.006
+          },
+          "literalPointsAboveMattressBottomInsideBoxes": 508,
+          "mattressBottomPlaneY": 0.255,
+          "mattressH": 0.225,
+          "maxIntrusionAboveMattressBottomHeadEndM": 0.006,
+          "maxIntrusionAboveMattressBottomM": 0.006,
+          "maxIntrusionAboveMattressBottomOtherM": 0.0,
+          "maxPenetrationIntoMattressM": 0.0,
+          "placement": {
+            "x": 0.0,
+            "y": 0.24715,
+            "z": 0.027
+          },
+          "pointsInsideFrameBoxes": 673,
+          "seatMinusTopY": 0.00015,
+          "sinkBelowMattressM": 0.00785,
+          "size": "160x200",
+          "style": "dosemeli-cerceve"
+        }
+      ],
+      "sinkBelowMattressM": 0.00785,
+      "supportMargin": 0.014,
+      "triangles": 1228
+    },
+    "glbBytes": 339012,
+    "intended": {
+      "depth": 2.014,
+      "height": 0.24,
+      "width": 1.614
+    },
+    "max": [
+      0.807,
+      0.24,
+      1.007
+    ],
+    "min": [
+      -0.807,
+      0,
+      -1.007
+    ],
+    "outer": {
+      "depth": 2.014,
+      "height": 0.24,
+      "width": 1.614
+    },
+    "primitiveMaterials": [
+      "FittedSheet"
+    ],
+    "renders": {
+      "room": {
+        "colour": "bej",
+        "size": "160x200",
+        "style": "baza-kapitone",
+        "topY": 0.52
+      },
+      "roomLow": {
+        "colour": "adacayi",
+        "size": "160x200",
+        "style": "dosemeli-cerceve",
+        "topY": 0.48
+      }
+    },
+    "triangles": 1228
+  },
+  "member": "160",
+  "outputs": [
+    {
+      "bytes": 339012,
+      "path": "carsaf-ranforce-beyaz-160.glb",
+      "sha256": "e1c9239ce1e6a03844aa2ab8f1cadd7a5c53c4583f13899185f683d6d1a20d6e"
+    },
+    {
+      "bytes": 9108,
+      "path": "studio.webp",
+      "sha256": "aa090295ded30e3c721381871e820eb36b606db2fe81dd709e7caff3ae2a8789"
+    },
+    {
+      "bytes": 103970,
+      "path": "room.webp",
+      "sha256": "0e197a9dbd733cf7d581f1e75763cd251d1762e54437314d2911d2920f13548f"
+    },
+    {
+      "bytes": 110260,
+      "path": "room-low.webp",
+      "sha256": "459add3e25c85e7f5756682be77a6f52cdd7c98a01ea66d739a67e5353cec25a"
+    }
+  ],
+  "paramsSha256": "a6bace64c9c3a962c01565b8294e70c69c4cafe137df58530f4260d85a494490",
+  "realSize": null,
+  "refMattress": {
+    "l": 2.0,
+    "w": 1.6
+  },
+  "restPlaneY": 0.233,
+  "scriptSha256": "f49674c6a9a019ac664e1a0633e1d37930726c7b07905893f8b1ae04ae5b7be9",
+  "seed": 361717150,
+  "sheetMeshSha256": "07f1a5d164c0f930d62fa5db52d2dcf4e09eb54a5928c876184ee24c595f4c3f",
+  "sinkBelowMattressM": 0.00785,
+  "skinM": 0.007,
+  "support": {
+    "l": 2.014,
+    "w": 1.614
+  },
+  "supportMarginM": 0.014,
+  "titleTr": "Ranforce Çarşaf, Beyaz — lastikli, 160×200 yatak için"
+}
