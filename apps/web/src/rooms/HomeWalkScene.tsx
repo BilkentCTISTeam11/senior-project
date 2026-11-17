@@ -1,7 +1,7 @@
 import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type RefObject } from 'react';
 import { DoubleSide, MathUtils, MeshStandardMaterial, type BufferGeometry, type Camera, type Object3D, type PerspectiveCamera } from 'three';
-import { homeWalkSpawn, walkVisibleSet, type DollhouseRoomGeometry, type HomeWalk, type WalkPose, type WalkSpawn } from '@keyif/scene-engine';
+import { homeWalkSpawn, newVisibleHold, walkLinkedLevels, walkVisibleSetHeld, type DollhouseRoomGeometry, type WalkVisibleSet, type HomeWalk, type WalkPose, type WalkSpawn } from '@keyif/scene-engine';
 // Read-only imports from the editor team's walk modules: all three are store-free (checked: walkInput imports the engine and schema types only,
 // walkLock nothing, WalkthroughControls lucide / i18n / walkInput). Moved to a neutral folder later (spec E5).
 import { RendererInfoProbe, rendererOverlayEnabled } from '../editor/three/RendererInfoProbe';
@@ -28,7 +28,8 @@ import { walkArrival } from './walkFacing';
  * P3-7 S7 / S11e: portal culling. The rooms of the walker's level (and the levels a stair of it leads to) are MOUNTED once, but only the rooms
  * `walkVisibleSet` lists (the walker's own, the rooms seen through a door or opening, both ends of a stair while on it) are `visible`; the
  * decision runs every frame from the pose and the camera heading (microseconds), and touches `Object3D.visible` only when the set changed.
- * Geometry is never rebuilt. `?cull=0` switches the culling off (the whole mounted level is drawn, as before S7) for the A/B measurement
+ * A room that drops out of the set stays drawn for a short grace (300 ms or 0.3 rad of turning: `walkVisibleSetHeld`) so the last slot does not
+ * flicker; the frame loop asks for another frame while a grace runs. Geometry is never rebuilt. `?cull=0` switches the culling off (the whole mounted level is drawn, as before S7) for the A/B measurement
  * with `?perf=1`.
  */
 
@@ -108,8 +109,9 @@ export function walkLevelsOf(walk: HomeWalk, pose: Pick<WalkPose, 'levelId' | 's
 }
 
 /**
- * The levels MOUNTED for a pose: the walker's own, both ends of the stair while on one, and the levels the stairs of the walker's level lead to
- * (so a stair in view can show the room at its other end without a remount). What is drawn inside them is `walkVisibleSet`'s call.
+ * The levels MOUNTED for a pose: the walker's own, both ends of the stair while on one, the levels the stairs of the walker's level lead to
+ * (so a stair in view can show the room at its other end without a remount), and the levels a two-level portal or a double-height void of it
+ * opens onto (the room behind a step, the gallery above a tall room, the tall room below a gallery). What is drawn inside them is `walkVisibleSet`'s call.
  */
 export function walkMountedLevels(walk: HomeWalk, pose: Pick<WalkPose, 'levelId' | 'stairId'>): string[] {
   const ids = new Set<string>(walkLevelsOf(walk, pose));
@@ -118,6 +120,7 @@ export function walkMountedLevels(walk: HomeWalk, pose: Pick<WalkPose, 'levelId'
       if (s.lowerLevelId === pose.levelId) ids.add(s.upperLevelId);
       else if (s.upperLevelId === pose.levelId) ids.add(s.lowerLevelId);
     }
+    for (const id of walkLinkedLevels(walk, pose.levelId)) ids.add(id);
   }
   return [...ids].sort();
 }
@@ -138,6 +141,10 @@ export default function HomeWalkScene({ walk, rooms, geos, bodies, stairs, guard
   // Portal culling: the objects whose `visible` follows the set (rooms, stairs, shared wall bodies, a level's shell) and the last set applied.
   const nodes = useRef({ rooms: new Map<string, Object3D>(), stairs: new Map<string, Object3D>(), bodies: new Map<string, { node: Object3D; a: string; b: string }>(), shells: new Map<string, Object3D>() });
   const appliedKey = useRef('');
+  // A ref callback per object, memoised per id (see `makeTracker`): a new function on every render would make React detach and re-attach every node.
+  // eslint-disable-next-line react-hooks/refs -- the callbacks only touch the refs when React attaches a node, never during render
+  const [track] = useState(() => makeTracker(() => nodes.current, () => { appliedKey.current = ''; }));
+  const hold = useRef(newVisibleHold());
 
   const mats = useMemo(() => {
     const m = (color: string, offset = false) => new MeshStandardMaterial({ color, side: DoubleSide, polygonOffset: offset, polygonOffsetFactor: offset ? 1 : 0, polygonOffsetUnits: offset ? 1 : 0 });
@@ -163,28 +170,33 @@ export default function HomeWalkScene({ walk, rooms, geos, bodies, stairs, guard
   };
 
   /** R1-R8 for the current pose and heading; `visible` is written only when the set changed (or `force`, after a mount). */
-  const applyCulling = (cam: Camera, force = false) => {
+  const applyCulling = (cam: Camera, force = false): boolean => {
     const p = pose.current;
-    if (!p) return;
+    if (!p) return false;
+    let pending = false;
     const n = nodes.current;
-    let set: ReturnType<typeof walkVisibleSet> | null = null;
+    let set: WalkVisibleSet | null = null;
     let key = 'all';
     if (cullingOn()) {
       const persp = cam as PerspectiveCamera;
       const aspect = persp.isPerspectiveCamera && persp.aspect > 0 ? persp.aspect : 1;
       const half = Math.atan(Math.tan(MathUtils.degToRad(WALK_FOV) / 2) * aspect) + 0.2; // a margin: the room must be there before it is looked at
-      set = walkVisibleSet(live.current.walk, p, { x: cam.position.x, z: cam.position.z, yaw: cam.rotation.y, halfAngle: MathUtils.clamp(half, 0.5, Math.PI / 2) });
+      const r = walkVisibleSetHeld(live.current.walk, p, { x: cam.position.x, z: cam.position.z, yaw: cam.rotation.y, halfAngle: MathUtils.clamp(half, 0.5, Math.PI / 2) }, hold.current, performance.now());
+      set = r.set;
+      pending = r.pending;
       key = `${set.full.join(',')}|${set.stairs.join(',')}`;
     }
-    if (!force && key === appliedKey.current) return;
+    if (!force && key === appliedKey.current) return pending;
     appliedKey.current = key;
     const full = set ? new Set(set.full) : null;
     const levelsOn = set ? new Set(set.levels) : null;
+    // eslint-disable-next-line react-hooks/immutability -- three.js nodes are mutated on purpose (the whole point of the culling pass)
     for (const [id, node] of n.rooms) node.visible = !full || full.has(id);
     for (const [id, node] of n.stairs) node.visible = !set || set.stairs.includes(id);
     for (const { node, a, b } of n.bodies.values()) node.visible = !full || full.has(a) || full.has(b);
     for (const [id, node] of n.shells) node.visible = !levelsOn || levelsOn.has(id);
     invalidateRef.current?.();
+    return pending;
   };
 
   /** Puts the walker at the spawn of `at` (or the entrance), looking into the room. The camera is only touched here, in the frame loop and in a drag. */
@@ -203,6 +215,7 @@ export default function HomeWalkScene({ walk, rooms, geos, bodies, stairs, guard
     setFov(camera, WALK_FOV);
     writePose(s, camera.rotation.y);
     report(s, true);
+    hold.current = newVisibleHold(); // a teleport: nothing of the old place is held
     applyCulling(camera, true);
     invalidateRef.current?.();
   };
@@ -329,21 +342,13 @@ export default function HomeWalkScene({ walk, rooms, geos, bodies, stairs, guard
     const y = live.current.reduced ? eye : damp(cam.position.y, eye, 15, delta);
     cam.position.y = Math.abs(y - eye) < 1e-3 ? eye : y;
     writePose(r.pose, cam.rotation.y);
-    applyCulling(cam);
+    const graceRunning = applyCulling(cam);
     const held = input.forward !== 0 || input.strafe !== 0 || input.turn !== 0;
-    if (r.moving || held || cam.position.y !== eye) again();
+    if (r.moving || held || graceRunning || cam.position.y !== eye) again();
   });
 
   const levelRooms = (id: string) => rooms.filter((r) => r.levelId === id);
   const drawn = new Set(levels);
-  // A ref callback per object: it registers the node for the culling pass and drops it when React unmounts it.
-  const track = <K extends keyof typeof nodes.current>(kind: K, id: string, extra?: { a: string; b: string }) => (node: Object3D | null) => {
-    const map = nodes.current[kind] as Map<string, unknown>;
-    if (!node) { map.delete(id); return; }
-    map.set(id, kind === 'bodies' ? { node, ...extra } : node);
-    // Newly mounted: start in line with the last set applied (a level that mounts while the set is unchanged would otherwise show everything).
-    appliedKey.current = '';
-  };
   return (
     <>
       <ambientLight intensity={0.9} />
@@ -388,3 +393,29 @@ export default function HomeWalkScene({ walk, rooms, geos, bodies, stairs, guard
 }
 
 const noop = () => {};
+
+type CullNodes = { rooms: Map<string, Object3D>; stairs: Map<string, Object3D>; bodies: Map<string, { node: Object3D; a: string; b: string }>; shells: Map<string, Object3D> };
+
+/**
+ * Per-id ref callbacks for the culling pass, one function per (kind, id) for the life of the scene: React re-runs a ref whose function identity
+ * changed (detach with null, attach again), which would restart the culling pass (`appliedKey = ''`) on every parent render. A callback registers
+ * its node and drops it on unmount.
+ */
+function makeTracker(nodes: () => CullNodes, restart: () => void) {
+  const cache = new Map<string, (node: Object3D | null) => void>();
+  return <K extends keyof CullNodes>(kind: K, id: string, extra?: { a: string; b: string }) => {
+    const key = `${kind}|${id}|${extra ? `${extra.a}|${extra.b}` : ''}`;
+    let cb = cache.get(key);
+    if (!cb) {
+      cb = (node: Object3D | null) => {
+        const map = nodes()[kind] as Map<string, unknown>;
+        if (!node) { map.delete(id); return; }
+        map.set(id, kind === 'bodies' ? { node, ...extra } : node);
+        // Newly mounted: start in line with the last set applied (a level that mounts while the set is unchanged would otherwise show everything).
+        restart();
+      };
+      cache.set(key, cb);
+    }
+    return cb;
+  };
+}
