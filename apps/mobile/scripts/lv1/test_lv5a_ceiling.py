@@ -51,10 +51,13 @@ def height_field(kind):
     def tray_riser(x, z):                                      # 15 cm tray, 50 cm wide, vertical riser
         return MAIN - (0.15 if wall_dist(x, z) < 0.5 else 0.0)
 
-    def owner(x, z):                                           # the owner's salon: slope 13 cm x 12 cm from the wall, ledge 64 cm, riser; moulding at the wall
+    def owner_slope_first(x, z):                               # Rev 2 reading (superseded by the owner, 2026-11-17): slope 13 x 12 cm from the wall, then the ledge
         d = wall_dist(x, z)
         drop = 0.12 * d / 0.13 if d < 0.13 else (0.12 if d < 0.77 else 0.0)
         return MAIN - max(drop, mould(d))
+
+    def owner(x, z):                                           # the owner's salon (2026-11-17): flat ledge AT the wall 64 cm, then a slope UP to main 13 cm x 12 cm; moulding at the wall
+        return MAIN - owner_prof(wall_dist(x, z))
 
     def chamfer(x, z):                                         # tray with a 45-degree inner edge: ledge 40 cm, then up over 12 cm
         d = wall_dist(x, z)
@@ -67,8 +70,8 @@ def height_field(kind):
     def lamp(x, z):                                            # a 50 cm chandelier canopy in the middle, 40 cm drop
         return MAIN - (0.40 if math.hypot(x - W / 2, z - D / 2) < 0.25 else 0.0)
 
-    def owner_prof(d):                                         # the owner's cross-section at distance d from a band wall
-        drop = 0.12 * d / 0.13 if d < 0.13 else (0.12 if d < 0.77 else 0.0)
+    def owner_prof(d):                                         # the owner's cross-section at distance d from a band wall: ledge 0.64 at drop 0.12, slope up over 0.13
+        drop = 0.12 if d < 0.64 else (0.12 * (1 - (d - 0.64) / 0.13) if d < 0.77 else 0.0)
         return max(drop, mould(d))
 
     def open3(x, z):                                           # the band runs along three walls (x = 0, x = W, z = 0); the z = D wall (the "kitchen side") has none
@@ -83,7 +86,7 @@ def height_field(kind):
         e = min(2.7 - x, 2.7 - z)
         return MAIN - (0.10 * min(1.0, e / 0.13) if (x < 2.7 and z < 2.7) else 0.0)
 
-    return {"open3": open3, "open3small": open3_small, "plateau": plateau, "flat": flat, "moulding": moulding_only, "tray": tray_riser, "owner": owner, "chamfer": chamfer, "bulkhead": bulkhead, "lamp": lamp}[kind]
+    return {"open3": open3, "open3small": open3_small, "plateau": plateau, "flat": flat, "moulding": moulding_only, "tray": tray_riser, "owner": owner, "slope_first": owner_slope_first, "chamfer": chamfer, "bulkhead": bulkhead, "lamp": lamp}[kind]
 
 
 def ceiling_scan(kind, seed=1, bias_mm=3.0, height_mm=4.0, dropout=0.02, hole=None):
@@ -204,9 +207,26 @@ class CeilingCases(unittest.TestCase):
         self.assertLessEqual(f["dropSpread"], 0.02)
         self.assertEqual(b["areas"], [])
 
-    def test_owner_form_slope_then_ledge(self):
-        """Slope 13 cm x 12 cm from the wall, ledge 64 cm, a crown moulding at the wall: the moulding must not be read as the slope."""
+    def test_owner_form_ledge_at_the_wall_then_slope_up(self):
+        """The owner's salon (2026-11-17): flat ledge 64 cm at the wall (crown moulding on it), then a slope up to main 13 cm x 12 cm = today's chamfer tray."""
         _, b, _ = run("owner")
+        f = b["frameFit"]
+        self.assertIsNotNone(f, (b["reasons"], b.get("frameCandidate")))
+        self.assertEqual(f["profileIssues"], [])
+        self.assertAlmostEqual(f["drop"], 0.12, delta=0.02)
+        self.assertEqual(f["profile"][0]["run"], 0.0)
+        self.assertAlmostEqual(f["ledge"], 0.64, delta=0.10)
+        self.assertEqual(len(f["profile"]), 3)
+        self.assertAlmostEqual(f["profile"][2]["run"], 0.13, delta=0.06)
+        fr = f["frame"]                                                 # expressible as the plain ceilingFrame + CHAMFER
+        self.assertEqual(fr["transition"]["kind"], "CHAMFER")
+        self.assertAlmostEqual(fr["width"], 0.77, delta=0.10)
+        self.assertAlmostEqual(fr["elevation"], 0.12, delta=0.02)
+        self.assertEqual(b["wallStates"]["band"], 4)
+
+    def test_slope_first_form_still_reads(self):
+        """The superseded reading (slope 13 x 12 cm from the wall, then the ledge, a crown moulding at the wall) stays supported by the extractor."""
+        _, b, _ = run("slope_first")
         f = b["frameFit"]
         self.assertIsNotNone(f, (b["reasons"], b.get("frameCandidate")))
         self.assertEqual(f["profileIssues"], [])
@@ -270,7 +290,7 @@ def shoelace(poly):
 
 
 class OpenFrame(unittest.TestCase):
-    """LV-5a Rev 3: a frame along a chain of walls (the owner's salon: every wall but the kitchen and the entrance side)."""
+    """LV-5a Rev 3/4: a frame along a chain of walls (the owner's salon: every wall but the kitchen and the entrance side)."""
 
     def test_band_on_three_of_four_walls(self):
         _, b, _ = run("open3")
@@ -282,14 +302,16 @@ class OpenFrame(unittest.TestCase):
         self.assertTrue(c["ordered"])
         self.assertEqual(c["profileIssues"], [])
         self.assertAlmostEqual(c["drop"], 0.12, delta=0.02)
-        self.assertAlmostEqual(c["run"], 0.13, delta=0.06)                       # the crown moulding is not the slope
+        self.assertIsNone(c["run"])                                              # ledge at the wall (the crown moulding is on it, not a slope)
+        self.assertAlmostEqual(c["innerRun"], 0.13, delta=0.06)
         self.assertAlmostEqual(c["ledge"], 0.64, delta=0.10)
+        self.assertEqual(c["frame"]["transition"]["kind"], "CHAMFER")        # today's frame + CHAMFER; only the open chain needs a schema change
         self.assertEqual(b["wallStates"]["band"], 3)
         self.assertEqual([x["state"] for x in c["breaks"]], ["flat"])           # the walls at the chain's ends: the fourth wall, no band
         self.assertEqual(c["confidence"], "MEDIUM")
         a = c["area"]                                                           # expressible today as ONE polygon ceilingArea (slope-at-the-wall is not: see spec Rev 3)
         self.assertEqual(len(a["polygon"]), 8)
-        self.assertLessEqual(a.get("transition", {"run": 0.0})["run"], 0.08)      # the inner edge is a riser (one 5 cm bin of resolution at most)
+        self.assertAlmostEqual(a["transition"]["run"], 0.13, delta=0.06)         # the inner edge is the 13 cm slope
         self.assertAlmostEqual(shoelace(a["polygon"]), (2 * D + W) * 0.77 - 2 * 0.77 * 0.77, delta=1.0)
         self.assertEqual(b["areas"], [])
 

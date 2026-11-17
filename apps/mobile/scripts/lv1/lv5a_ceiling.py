@@ -618,7 +618,7 @@ def _frame_fit(block, wall_out, perim, near_d, S, main_mm, join, reasons):
     fit = {"profile": prof, "width": _r(sum(e["run"] for e in prof), 3), "drop": _r(max(e["drop"] for e in prof), 3),
            "run": _r(prof[0]["run"], 3) if prof[0]["run"] > 0 else None, "ledge": _r(prof[1]["run"], 3), "walls": [w["id"] for w in members],
            "wallShare": _r(share, 3), "perimeterObserved": _r(perim_obs, 3), "dropSpread": _r(spread, 3), "widthSpread": _r(max(widths) - min(widths), 3),
-           "ledgeSpread": _r(max(w["ledge"] for w in members) - min(w["ledge"] for w in members), 3), "profileIssues": profile_issues(prof)}
+           "ledgeSpread": _r(max(w["ledge"] for w in members) - min(w["ledge"] for w in members), 3), "profileIssues": profile_issues(prof), "frame": frame_repr(prof)}
     why = []
     gaps = [w for w in reading if w not in group and w["state"] in ("flat", "moulding") and w["length"] * w["observed"] >= FRAME_GAP_MIN_M]
     if gaps:
@@ -716,6 +716,19 @@ def _floor_share(cc, cells, base_mm):
                 lo += 1
     n = len(cc)
     return {"lower": _r(lo / n, 3), "raised": _r(ra / n, 3), "unknown": _r(1 - (lo + ra) / n, 3)}
+
+
+def frame_repr(profile):
+    """The plain `ceilingFrame` (width, elevation, optional CHAMFER) that equals a profile, per LV-8d section 1: [{0,D},{W,D}] is the tray, [{0,D},{L,D},{r,0}] the
+    chamfer tray (width L + r, run r); None for any other shape (then only `profile` expresses it)."""
+    p = profile or []
+    if len(p) == 2 and p[0]["run"] == 0 and p[0]["drop"] == p[1]["drop"] > 0:
+        return {"width": _r(p[1]["run"], 3), "elevation": _r(p[0]["drop"], 3)}
+    if len(p) == 3 and p[0]["run"] == 0 and p[0]["drop"] == p[1]["drop"] > 0 and p[2]["drop"] == 0 and 0.02 <= p[2]["run"]:
+        r = p[2]["run"]
+        if 5.0 <= math.degrees(math.atan2(p[0]["drop"], r)) <= 85.0:
+            return {"width": _r(p[1]["run"] + r, 3), "elevation": _r(p[0]["drop"], 3), "transition": {"kind": "CHAMFER", "run": _r(r, 3)}}
+    return None
 
 
 def _area_candidate(rec, edge):
@@ -829,7 +842,7 @@ def _open_frames(block, wall_out, frames, reasons):
                "ledge": _r(prof[1]["run"], 3) if len(prof) > 1 else None, "run": _r(prof[0]["run"], 3) if prof[0]["run"] > 0 else None,
                "innerRun": _r(prof[2]["run"], 3) if len(prof) > 2 else 0.0, "widthSpread": _r(max(widths) - min(widths), 3),
                "profileMembers": sorted(mem), "breaks": [{"wall": i, "state": by[i]["state"]} for i in sorted(touching) if i in by],
-               "profileIssues": profile_issues(prof), "confidence": "MEDIUM" if obs(ids) >= CHAIN_MEDIUM_M and max(drops) - min(drops) <= CHAIN_DROP_AGREE_M else "LOW"}
+               "profileIssues": profile_issues(prof), "frame": frame_repr(prof), "confidence": "MEDIUM" if obs(ids) >= CHAIN_MEDIUM_M and max(drops) - min(drops) <= CHAIN_DROP_AGREE_M else "LOW"}
         if order:
             poly = _chain_polygon(order, frames, width)
             if poly:
