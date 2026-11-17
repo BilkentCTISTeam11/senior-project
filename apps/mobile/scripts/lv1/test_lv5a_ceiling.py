@@ -86,7 +86,25 @@ def height_field(kind):
         e = min(2.7 - x, 2.7 - z)
         return MAIN - (0.10 * min(1.0, e / 0.13) if (x < 2.7 and z < 2.7) else 0.0)
 
-    return {"open3": open3, "open3small": open3_small, "plateau": plateau, "flat": flat, "moulding": moulding_only, "tray": tray_riser, "owner": owner, "slope_first": owner_slope_first, "chamfer": chamfer, "bulkhead": bulkhead, "lamp": lamp}[kind]
+    LEG = 0.64                                                 # LV-5a Rev 5: the owner's salon corner (photo + tape): triangular panel, legs 64 cm, 12 cm below the ceiling
+
+    def crown(d):                                              # a crown moulding (cornice) 13 cm horizontal x 11 cm vertical
+        return 0.11 * (1 - d / 0.13) if d < 0.13 else 0.0
+
+    def cornice_only(x, z):
+        return MAIN - max(crown(min(x, W - x)), crown(min(z, D - z)))
+
+    def corners(x, z):                                         # cornice along the walls, leaving them at each corner (diagonal), a flat triangle behind it
+        dx, dz = min(x, W - x), min(z, D - z)
+        drop = max(crown(dx) if dz >= LEG else 0.0, crown(dz) if dx >= LEG else 0.0)
+        s = dx + dz
+        if s <= LEG:
+            drop = max(drop, 0.12)
+        elif s < LEG + 0.13 * math.sqrt(2):
+            drop = max(drop, 0.12 * (1 - (s - LEG) / (0.13 * math.sqrt(2))))
+        return MAIN - drop
+
+    return {"corners": corners, "cornice": cornice_only, "open3": open3, "open3small": open3_small, "plateau": plateau, "flat": flat, "moulding": moulding_only, "tray": tray_riser, "owner": owner, "slope_first": owner_slope_first, "chamfer": chamfer, "bulkhead": bulkhead, "lamp": lamp}[kind]
 
 
 def ceiling_scan(kind, seed=1, bias_mm=3.0, height_mm=4.0, dropout=0.02, hole=None):
@@ -362,6 +380,95 @@ class OpenFrame(unittest.TestCase):
         self.assertEqual(len(poly), 6)
         self.assertAlmostEqual(shoelace(poly), 4 * 0.5 + 3 * 0.5 - 0.25, places=3)
         self.assertIsNone(ceil._chain_order([0, 1, 2], fr))                      # the third wall is not joined: not one open path
+
+
+class CornerPanels(unittest.TestCase):
+    """LV-5a Rev 5: the owner's salon corner (a crown moulding that leaves the walls at each corner and runs diagonally, a flat triangular panel behind it,
+    legs 64 cm, 12 cm below the ceiling) is read as `cornerPanels` + `crownMoulding`, never as a ceilingFrame band."""
+
+    def assert_no_frame(self, b):
+        self.assertIsNone(b["frameFit"], b.get("frameCandidate"))
+        self.assertEqual(b["openFrames"], [])
+        self.assertEqual(b["wallStates"]["band"], 0, b["walls"])
+        self.assertEqual(b["areas"], [])
+
+    def test_cornice_with_four_corner_triangles(self):
+        _, b, d = run("corners")
+        self.assertIsNone(d["error"])
+        self.assert_no_frame(b)
+        panels = b["cornerPanels"]
+        self.assertEqual(len(panels), 4, (panels, b["cornerProbe"]))
+        for p in panels:
+            self.assertEqual(p["basis"], "cells")
+            self.assertAlmostEqual(p["legA"], 0.64, delta=0.12)
+            self.assertAlmostEqual(p["legB"], 0.64, delta=0.12)
+            self.assertAlmostEqual(p["drop"], 0.12, delta=0.02)
+            self.assertGreaterEqual(p["observed"], 0.9)
+            self.assertEqual(p["confidence"], "MEDIUM")
+        self.assertEqual(len({(round(p["at"][0]), round(p["at"][1])) for p in panels}), 4)
+        self.assertEqual(len(b["rejected"]), 4, b["rejected"])                      # the four triangles were small patches: now the panels
+        self.assertTrue(all("corner panel" in r["reason"] for r in b["rejected"]))
+        self.assertTrue(all(pr["patch"] for pr in b["cornerProbe"]))
+        walls = [w for w in b["walls"] if w["length"] >= 3.0]
+        self.assertEqual(len(walls), 4)
+        for w in walls:                                                              # the cornice per wall: 13 cm run (bins of 5 cm), rise under-read by the 5 cm cells
+            c = w["crownMoulding"]
+            self.assertIsNotNone(c, w)
+            self.assertAlmostEqual(c["run"], 0.15, delta=0.10)
+            self.assertAlmostEqual(c["rise"], 0.06, delta=0.04)
+            self.assertGreaterEqual(c["observed"], 0.5)
+
+    def test_cornice_only_has_no_corner_panel(self):
+        _, b, _ = run("cornice")
+        self.assert_no_frame(b)
+        self.assertEqual(b["cornerPanels"], [], b["cornerProbe"])
+        self.assertTrue(all(w["crownMoulding"] is not None for w in b["walls"]))
+
+    def test_plain_ceiling_has_none(self):
+        _, b, _ = run("flat")
+        self.assertEqual(b["cornerPanels"], [])
+        self.assertTrue(all(w["crownMoulding"] is None for w in b["walls"]))
+        self.assertTrue(all(pr["observed"] > 0.8 and pr["lowWindow"] == 0 for pr in b["cornerProbe"]))
+
+    def test_kitchen_plateau_is_still_a_plateau(self):
+        _, b, _ = run("plateau")
+        self.assertEqual(b["cornerPanels"], [], b["cornerProbe"])
+        self.assertEqual(len(b["lowZones"]), 1)
+        self.assertEqual(b["openFrames"], [])
+        self.assertIsNone(b["frameFit"])
+
+    def test_old_owner_forms_have_no_corner_panel(self):
+        for kind in ("owner", "tray", "open3"):
+            _, b, _ = run(kind)
+            self.assertEqual(b["cornerPanels"], [], (kind, b["cornerPanels"]))
+
+    def test_unobserved_corner_is_not_a_panel(self):
+        """A corner the phone never pointed at (a 0.62 m hole) has the same wall-side onset (~0.5-0.6 m) as a corner whose moulding leaves the wall:
+        the onset is evidence only. Flat and cornice ceilings with the hole give no panel; the three observed corners of `corners` are read from cells."""
+        hole = (-1.0, -1.0, 0.62, 0.62)
+        for kind in ("flat", "cornice"):
+            _, b, _ = run(kind, hole=hole)
+            self.assertEqual(b["cornerPanels"], [], (kind, b["cornerProbe"]))
+            c = [pr for pr in b["cornerProbe"] if abs(pr["at"][0]) < 0.3 and abs(pr["at"][1]) < 0.3][0]
+            self.assertLessEqual(c["observed"], 0.1)
+            self.assertAlmostEqual(c["onset"][0], 0.5, delta=0.15)
+        _, b, _ = run("corners", hole=hole)
+        self.assertEqual(len(b["cornerPanels"]), 3, (b["cornerPanels"], b["cornerProbe"]))
+        self.assertTrue(all(p["basis"] == "cells" and not (abs(p["at"][0]) < 0.3 and abs(p["at"][1]) < 0.3) for p in b["cornerPanels"]))
+        self.assertIsNone(b["frameFit"])
+
+    def test_seeded_noise(self):
+        for seed in (2, 3, 4, 5):
+            _, b, d = run("corners", seed=seed, bias_mm=8.0, height_mm=9.0, dropout=0.15)
+            self.assertIsNone(d["error"])
+            self.assertGreaterEqual(len(b["cornerPanels"]), 3, (seed, b["cornerProbe"]))
+            self.assertTrue(all(abs(p["drop"] - 0.12) <= 0.035 for p in b["cornerPanels"] if p["basis"] == "cells"), (seed, b["cornerPanels"]))
+            self.assertIsNone(b["frameFit"])
+            self.assertEqual(b["openFrames"], [])
+            _, f, _ = run("flat", seed=seed, bias_mm=8.0, height_mm=9.0, dropout=0.15)
+            self.assertEqual(f["cornerPanels"], [], (seed, f["cornerProbe"]))
+            _, c, _ = run("cornice", seed=seed, bias_mm=8.0, height_mm=9.0, dropout=0.15)
+            self.assertEqual(c["cornerPanels"], [], (seed, c["cornerProbe"]))
 
 
 class Units(unittest.TestCase):

@@ -332,3 +332,54 @@ Numbers only. Owner: flat ledge AT the wall, 64 cm wide (to where it starts to s
 **(4) Representation.** Confirmed: a whole-room ledge-at-wall frame with a sloped inner edge is today's `ceilingFrame {width 0.77, elevation D, transition CHAMFER 0.13}` (equal to the profile above); only the open chain (a frame along some walls) needs the schema change (per-wall selection on the frame, or an area with an explicit wall-side edge). As a polygon `ceilingArea` the chain's inner edge slopes correctly (free edge), its two end edges would slope as well. The kitchen and entrance plateaus are polygon + CHAMFER areas (`candidate`).
 
 **Gaps.** The frame is absent from the grid on all six salon-wall strips although they are 71-100 % observed; the spot positions in the ledge cannot be located. If the frame exists, the grid does not see it at the walls (what is seen as down cells is main height there), or the walls 0, 1, 9 are not the walls the owner means.
+
+## 16. Rev 5 — the salon "frame" is a crown moulding plus a triangular panel at each corner (2026-11-17)
+
+Numbers only. Code: `lv5a_ceiling.py` (`_corners`, `_corner_patches`, `_onset`, `_crown`), tests `test_lv5a_ceiling.py` (class `CornerPanels`, fields `corners`, `cornice`). Constants are provisional.
+
+**Ground truth (owner's tape and photo description).** NOT a continuous 64 cm ledge. (a) A profiled crown moulding at the wall-ceiling junction, cross-section ~13 cm horizontal x 10-12 cm vertical. (b) At EACH salon corner the moulding leaves the walls and runs diagonally; the corner behind it is a flat TRIANGULAR lowered panel (one recessed spot), legs along the walls ~64 cm (area ~0.20 m2), its surface at the moulding's lower edge, ~12 cm below the main ceiling (tape: 243 full / 231 underside on the raised side; main on the lower side 274-275). Kitchen and entrance sides have no salon frame; the entrance has its own.
+
+**Reader output (new keys; earlier keys unchanged).**
+- Per wall `crownMoulding {run, rise, observed}` (null when < 25 % of the observed slices hold room-facing slope cells): room-facing slope cells within 0.45 m of the wall, the corner legs (0.8 m at each end of a wall >= 2.2 m) left out; `run` = distance from the wall line to the end of the last 5 cm slope bin; `rise` = largest median drop below the wall's main ceiling of the bins from the second on (samples more than 0.20 m under main are the wall and are dropped).
+- `cornerProbe[]` for every convex corner (60-120 deg, both walls >= 1 m): `observed` (share of the zone a, b >= 5 cm, a + b <= 0.60 m with a strong sample), `strong`, `weak` (single-sample down cells, count 1-2) and `weakDrop` (>= 3 of them), `onset` [A, B] (distance from the corner where wall-side samples begin along each wall, 30 cm strip), `lowWindow` (flat cells 5-25 cm under the corner's own ceiling within 0.40 m of the nominal corner and a + b <= 1.3), `patch` (a patch of the small-patch detection lies in the triangle).
+- `cornerPanels[]` `{corner, at, basis: "cells", legA, legB, drop, observed, confidence}`: flat cells 5-25 cm under the corner's ring, legs 0.3-1.1 m (leg = max a + b of the panel cells within 15 cm of a wall), triangular fill 0.55-1.5, cells just outside the hypotenuse back at the ceiling (a plateau that goes on is a zone), >= 30 % of the zone observed; MEDIUM from 60 % observed and 25 cells, else LOW. The `onset` is evidence only and never makes a panel: a flat and a cornice-only ceiling with a 0.62 m hole at one corner give onset 0.5 / 0.5 exactly like the salon corners (negative control, in the tests). Never a band, never `frameFit` / `openFrames`. A panel's small patch moves from `areas` to `rejected` ("corner panel").
+- Patches: only when `cornerPanels` is not empty, slope cells within 0.20 m of a wall and <= 0.20 m under main are not patch cells (a cornice would join the four panels into one ring). On L1, L2 and L5 (both placements) every earlier key is byte-identical to the Rev 4 code (zones 6.51 / 6.20 m2, edge run 15.6 / 11.3 cm, areas, hanging part 0.872 x 0.268 / 0.894 x 0.246 m, wall contact, wall states); the only differences are the new keys. Excluding those cells unconditionally moved the L1 zone to 6.36 m2, its edge run to 13.3 cm and an L1 strip patch 0.35 -> 0.24 m2: not done.
+- Alignment: the CLI `--refine` path gives L1 `processed` and L2 `none` (unplaced: levels only, no corners). Numbers below are therefore for L1 under both (live = `ceiling_block(raw)`, processed = `--refine`) and L2 under live. The placement spread (LV-2 Rev 4, up to ~0.36 m) is of the order of the 0.64 m legs.
+
+**Salon corners (zone observed share; weak = single-sample cells; onset A / B in m; lowered cells 5-25 cm under the ceiling in the 1.3 m window).**
+
+| scan, placement | corner | observed | strong / weak (weak drop) | onset A / B | lowered cells | patch found | cornerPanels |
+|---|---|---|---|---|---|---|---|
+| L1 processed | (2.23, -8.0) | 0.00 | 0 / 3 (4.2 cm) | 0.70 / 0.50 | 0 | no | none |
+| L1 processed | (7.23, -5.32) | 0.00 | 0 / 1 | 0.40 / 0.60 | 0 | no | none |
+| L1 live | (2.23, -8.0) | 0.36 | 18 / 16 (0.4 cm) | 0.15 / 0.10 | 0 | no | none |
+| L1 live | (7.23, -5.32) | 0.06 | 3 / 10 (2.7 cm) | 0.15 / 0.20 | 0 | no | none |
+| L2 live | (2.04, -8.03) | 0.00 | 0 / 8 (4.7 cm) | 0.65 / 0.45 | 4 | no | none |
+| L2 live | (7.12, -5.48) | 0.00 | 0 / 0 | 0.35 / 0.50 | 1 | no | none |
+| L5 control (4 corners, live and processed) | | 0.12-0.96 | | 0.0-0.15 | 0 | no | none |
+
+- No lowered patch of ~0.2 m2 and 12 cm drop is in any of the four salon corners: 0 lowered cells (L1), 4 and 1 (L2, under the 8-cell minimum). The triangles are almost unobserved: 0.00 of the zone (L1 processed, both corners; L2 live, both), 0.36 and 0.06 (L1 live: 18 and 3 flat cells, at the ceiling). The few single-sample cells read 3-5 cm under the ceiling (range 3.9-4.0 m, 62-66 deg incidence), not 12 cm.
+- The existing small-patch detection found none (the patches of both scans are the entrance plateau, the hanging part and the kitchen zone; none lies at a salon corner).
+- Wall-side onsets of the salon corners: 0.35-0.70 m (mean 0.52) where the placement keeps the walls (L1 processed, L2 live), 0.10-0.20 m on L1 live; L5 control corners 0.0-0.15 m. These are samples absent within ~0.5 m of the corner, which a corner the phone did not point at shows as well (negative control). So the scans neither confirm nor refute the 64 cm legs or the 12 cm drop: 0 `cornerPanels`; the only direct reading (single-sample cells) is 3-5 cm under the ceiling at 3.9-4.0 m range.
+- L5 control: no `cornerPanels`, no band; every L5 corner probe has onset <= 0.15 m.
+
+**Crown moulding per salon wall (13 x 10-12 tape).**
+
+| scan, placement | wall (length) | run | rise | observed |
+|---|---|---|---|---|
+| L1 processed | 0 (5.68) | 0.30 | 0.063 | 1.00 |
+| L1 processed | 9 (6.66) | 0.30 | 0.028 | 0.95 |
+| L1 processed | 1 (3.91, flat) | 0.20 | 0.000 | 1.00 |
+| L1 live | 9 (6.66) | 0.35 | 0.054 | 1.00 |
+| L1 live | 1 (3.91) | 0.10 | 0.000 | 1.00 |
+| L2 live | 8 (6.65) | 0.30 | 0.073 | 1.00 |
+| L2 live | 1 (3.90) | 0.10 | 0.000 | 0.71 |
+| L5 (4 walls) | | 0.05-0.25 | 0.000-0.013 | 0.64-1.00 |
+
+Slope cells at the walls tilt 59 -> 42 deg, all room-facing (facing 1.0), to 0.23-0.30 m of the wall line. The run is 2 x the tape (5 cm bins + placement spread), the rise 3-7 cm against 10-12 (the steep lower face is a wall point, not a slope cell; the first 5 cm bin is not read).
+
+**Synthetic tests (seeded; 7 new, 29 in the file, all pass; the whole lv1 suite 139 tests pass).** Cornice 13 x 11 cm + four 64 cm triangles at 12 cm: 4 `cells` panels (legs 0.64 +-0.12, drop 0.12 +-0.02, observed >= 0.9, MEDIUM), the four patches in `rejected` (and no ring-shaped zone), no band / frame / area, `crownMoulding` run 0.15 +-0.10 / rise 0.06 +-0.04 on all four walls; cornice only: no panel; plain: none and no `crownMoulding`; kitchen-like 2.7 x 2.7 m plateau: one zone, no panel; owner / tray / open3 forms: no panel; a hole of 0.62 m at one corner: flat and cornice ceilings give no panel (onset 0.5), `corners` gives the three observed panels only; seeds 2-5 with 8-9 mm noise and 15 % dropouts: >= 3 panels, drop 0.12 +-0.035, plain and cornice-only stay empty. `RoomProbeReleaseGuardTests.py` (9 tests) pass.
+
+**Representation (schema read, no change).**
+- Triangular corner panel: expressible today. `CeilingAreaSchema` (`packages/scene-schema/src/index.ts:307`) extends `AreaBaseSchema` (:243) with `polygon` (3-64 points, :250), `elevation` (drop), `transition` CHAMFER (:300-304, :310), `thickness` (:316). Cap `CEILING_MAX = 64` areas, `CEILING_VERTEX_BUDGET = 2048` (`packages/scene-engine/src/areaLimits.ts:9,13`; `TOO_MANY_CEILING_AREAS` `ceilingAreas.ts:581`). A triangle on two wall edges: the legs lie wholly on walls (no slope), the hypotenuse is a whole free edge and takes the CHAMFER (`chamferGeometry`, `ceilingAreas.ts:327`; the slope lies inside the outline, so legs ~0.64 + run 0.13 with the flat remainder smaller). Four corners = four areas (read from the code, not run). The recessed spot = `holes` (:257).
+- Crown moulding / cornice: NOTHING at room level. `cornice` exists only on a kitchen run (`index.ts:963`, height 0.02-0.2 + finish, derived from a run's carcass) and as a catalogue category `structure.cornice` "Kartonpiyer" (`taxonomy/registry.ts:162`), no geometry. `ceilingFrame.profile` (`index.ts:350-356`, max 8 steps `frameProfile.ts:21`) carries a wall-side cross-section but only as a closed ring along every floor-polygon edge; it cannot leave the wall at a corner and run diagonally. A moulding at the wall only (no ring) and a diagonal moulding on the hypotenuse need a schema change: a ceiling trim (profile run x rise, per wall or per area edge, with an option "diagonal at the corner"), or `CeilingArea.transition` kind with the slope on the wall side.

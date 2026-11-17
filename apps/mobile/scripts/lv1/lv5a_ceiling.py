@@ -87,6 +87,30 @@ CHAIN_JOIN_M = 0.30             # LV-5a Rev 3: provisional: two band walls are o
 CHAIN_DROP_AGREE_M = 0.03       # LV-5a Rev 3: provisional: the walls of a chain agree on the drop within this
 CHAIN_MEDIUM_M = 3.00           # LV-5a Rev 3: provisional: observed chain length for MEDIUM (else LOW)
 FLOOR_RAISED_MIN_M = 0.15       # LV-5a Rev 3: provisional: a floor cell this far above the lower floor is on the raised side
+CROWN_ZONE_M = 0.45             # LV-5a Rev 5: provisional: the crown moulding (cornice) is read within this of the wall
+CROWN_FACING_MIN = 0.60         # LV-5a Rev 5: provisional: its slope cells face the room
+CROWN_DROP_MAX_M = 0.20         # LV-5a Rev 5: provisional: samples more than this under the wall's main ceiling are the wall, not the moulding
+PATCH_CROWN_M = 0.20            # LV-5a Rev 5: provisional: slope cells this near a wall and not further than CROWN_DROP_MAX_M under main are the crown moulding: not patch cells
+CROWN_CORNER_SKIP_M = 0.80      # LV-5a Rev 5: provisional: the corner legs (the moulding leaves the wall there) are not read, on walls at least 2.2 m long
+CROWN_MIN_SLICE_SHARE = 0.25    # LV-5a Rev 5: provisional: share of the observed slices with room-facing slope cells that makes a moulding
+CORNER_ANGLE_DEG = (60.0, 120.0)  # LV-5a Rev 5: provisional: a corner of the floor polygon that can hold a triangular corner panel
+CORNER_WALL_MIN_M = 1.00        # LV-5a Rev 5: provisional: both walls of the corner are at least this long
+CORNER_LEG_NOMINAL_M = 0.64     # LV-5a Rev 5: owner's tape: legs of the salon's corner triangle (zone read: 0.05 m in from the walls to 0.60 m)
+CORNER_EDGE_M = 0.05            # LV-5a Rev 5: provisional: the zone starts this far from the walls (the moulding blends with the wall there)
+CORNER_ZONE_M = 0.60            # LV-5a Rev 5: provisional: a + b of the zone are at most this (the moulding runs on the hypotenuse beyond)
+CORNER_SHIFT_M = 0.40           # LV-5a Rev 5: provisional: `lowWindow` also counts lowered cells this far outside the nominal corner (placement error of the live fit, LV-2 Rev 4: up to ~0.36 m)
+CORNER_REACH_M = 1.30           # LV-5a Rev 5: provisional: panel cells, the surrounding ceiling and the leg fit are read this far from the corner
+CORNER_DROP_RANGE_M = (0.05, 0.25)  # LV-5a Rev 5: provisional: a panel is this far below the surrounding ceiling (owner: ~12 cm)
+CORNER_MIN_CELLS = 8            # LV-5a Rev 5: provisional: lowered cells in the zone that make a panel (0.02 m2)
+CORNER_OBSERVED_MIN = 0.30      # LV-5a Rev 5: provisional: share of the zone's cells with a usable sample for a panel read from cells
+CORNER_RING_MIN_CELLS = 10      # LV-5a Rev 5: provisional: flat cells around the corner that give its local ceiling
+CORNER_LEG_RANGE_M = (0.30, 1.10)   # LV-5a Rev 5: provisional: a corner panel is this long along a wall (a plateau reaching further is a zone)
+CORNER_FILL_RANGE = (0.55, 1.50)    # LV-5a Rev 5: provisional: panel cell area over the triangle area legA x legB / 2
+CORNER_OUTSIDE_FLAT_MIN = 3     # LV-5a Rev 5: provisional: flat cells just outside the hypotenuse that must be at the surrounding ceiling
+ONSET_STRIP_M = 0.30            # LV-5a Rev 5: provisional: the moulding strip along a wall that the onset is read in
+ONSET_WINDOW = 6                # LV-5a Rev 5: provisional: slices (5 cm) of the onset window ...
+ONSET_NEED = 4                  # LV-5a Rev 5: provisional: ... of which this many must hold a sample
+WEAK_MIN_CELLS = 3              # LV-5a Rev 5: provisional: single-sample down cells (count 1-2) in the zone that give a weak drop (evidence only)
 MAX_BLOCK_BYTES = 64 * 1024
 CONSTANT_NAMES = tuple(n for n in list(globals()) if n.isupper() and n not in ("ANALYSIS", "BLOCK_VERSION", "CONSTANT_NAMES"))
 
@@ -290,7 +314,7 @@ def _interp_cross(ds, ys, target, start=0, bridge=0):
 
 def _empty(note, align):
     return {"version": BLOCK_VERSION, "analysis": ANALYSIS, "frame": "processed", "unplaced": True, "alignment": align, "main": None, "levels": [],
-            "walls": [], "frameFit": None, "openFrames": [], "mouldings": None, "lowZones": [], "areas": [], "rejected": [], "unknownShare": None,
+            "walls": [], "frameFit": None, "openFrames": [], "mouldings": None, "cornerPanels": [], "cornerProbe": [], "lowZones": [], "areas": [], "rejected": [], "unknownShare": None,
             "confidence": "LOW", "reasons": [note]}
 
 
@@ -362,8 +386,8 @@ def _extract(cells, cell, xf, floor_poly, walls, base_mm, align, diag):
              "main": {"height": _r(main_mm / 1000), "cells": main_cells, "area": _r(main_cells * cell_area, 2), "noiseMad": _r(noise / 1000),
                       "observedArea": _r(observed_area, 2)},
              "levels": [{"height": _r(h / 1000), "drop": _r((main_mm - h) / 1000), "cells": c, "area": _r(c * cell_area, 2)} for h, c in levels],
-             "walls": [], "frameFit": None, "openFrames": [], "mouldings": None, "lowZones": [], "areas": [], "rejected": [], "unknownShare": None,
-             "confidence": "LOW", "reasons": reasons}
+             "walls": [], "frameFit": None, "openFrames": [], "mouldings": None, "cornerPanels": [], "cornerProbe": [], "lowZones": [], "areas": [], "rejected": [],
+             "unknownShare": None, "confidence": "LOW", "reasons": reasons}
     if block["unplaced"]:
         reasons.append("unplaced: no usable alignment or floor polygon, levels only")
         return block
@@ -392,7 +416,9 @@ def _extract(cells, cell, xf, floor_poly, walls, base_mm, align, diag):
     block["walls"] = [{k: v for k, v in w.items() if not k.startswith("_")} for w in wall_out]
     _frame_fit(block, wall_out, perim, near_d, S, main_mm, join, reasons)
     levels_p = find_levels([(h * 1000.0, w) for v in S.values() for h, w, kd, _, _ in v], noise)    # down and slope cells: the patch levels
-    _patches(block, S, pos, cell, cell_area, levels_p, main_mm, join, wall_out, frames, reasons, cells, base_mm)
+    _corners(block, S, pos, cell, poly, xf, cells, main_mm, base_mm, join, reasons)
+    _patches(block, S, pos, cell, cell_area, levels_p, main_mm, join, wall_out, frames, reasons, cells, base_mm, near_d if block["cornerPanels"] else None)
+    _corner_patches(block, poly)
     _open_frames(block, wall_out, frames, reasons)
     fr = block["frameFit"]
     if fr:
@@ -409,14 +435,19 @@ def _extract(cells, cell, xf, floor_poly, walls, base_mm, align, diag):
 def _wall(wi, ln, items, S, main_mm, c, s, inward):
     """The cross-section of one wall. `items` [(key, along, d)] of the cells nearest to it; `inward` its inward normal (processed frame)."""
     bins, slice_obs, pool = {}, {}, []
+    crown, crown_obs = {}, {}
+    skip = CROWN_CORNER_SKIP_M if ln >= 2.2 else ALONG_MARGIN_M
     main_m = main_mm / 1000.0
     for k, t, d in items:
         if not (ALONG_MARGIN_M <= t <= ln - ALONG_MARGIN_M):
             continue
         sl = int((t - ALONG_MARGIN_M) / SLICE_M)
+        in_crown = skip <= t <= ln - skip
         for h, w, kd, tilt, az in S[k]:
             if -0.05 <= d <= OBS_ZONE_M:
                 slice_obs[sl] = slice_obs.get(sl, 0) + 1
+                if in_crown:
+                    crown_obs[sl] = crown_obs.get(sl, 0) + 1
             if 0 <= d <= PROFILE_MAX_M:
                 facing = None
                 if kd == "s" and az is not None:
@@ -424,12 +455,15 @@ def _wall(wi, ln, items, S, main_mm, c, s, inward):
                     sx, sz = math.sin(a), math.cos(a)          # azimuth 0 = +Z, +90 = +X (LevelGridMath.swift), session frame -> processed
                     facing = (c * sx + s * sz) * inward[0] + (-s * sx + c * sz) * inward[1]
                 bins.setdefault(int(d / BIN_M), []).append((h, kd, facing, sl))
+                if in_crown and d <= CROWN_ZONE_M:
+                    crown.setdefault(int(d / BIN_M), []).append((h, kd, facing, sl))
                 if abs(h - main_m) <= 0.05 and d >= 0.30:
                     pool.append(h)
     n_slices = max(1, int((ln - 2 * ALONG_MARGIN_M) / SLICE_M))
     observed = min(1.0, sum(1 for v in slice_obs.values() if v >= SLICE_MIN_SAMPLES) / n_slices)
     out = {"id": wi, "length": _r(ln, 3), "observed": _r(observed, 3), "state": "unobserved"}
     local = _median(pool) if len(pool) >= 30 else main_m
+    out["crownMoulding"] = _crown(crown, crown_obs, local)
     nb = int(PROFILE_MAX_M / BIN_M)
     ds = [(i + 0.5) * BIN_M for i in range(nb)]
     drop = [local - _median([h for h, _, _, _ in bins[i]]) if len(bins.get(i, [])) >= BIN_MIN_SAMPLES else None for i in range(nb)]
@@ -470,6 +504,33 @@ def _wall(wi, ln, items, S, main_mm, c, s, inward):
         return out
     out["state"] = "flat"
     return out
+
+
+def _crown(crown, crown_obs, local):
+    """LV-5a Rev 5: the crown moulding (cornice) of a wall from its room-facing slope cells within CROWN_ZONE_M, away from the corner legs: `run` = the
+    distance from the wall line to the end of the last slope bin (bins of 5 cm, one gap bridged; carries the placement spread), `rise` = the largest
+    median drop below the wall's main ceiling of its bins from the second bin on (slope and flat samples not further than CROWN_DROP_MAX_M below main:
+    the wall's own points are excluded), `observed` = the share of the observed slices that hold room-facing slope cells. None under
+    CROWN_MIN_SLICE_SHARE."""
+    n_obs = sum(1 for v in crown_obs.values() if v >= SLICE_MIN_SAMPLES)
+    if not n_obs:
+        return None
+    ok = lambda h: -0.03 <= local - h <= CROWN_DROP_MAX_M
+    slope_bins = {i: [x for x in v if x[1] == "s" and x[2] is not None and x[2] >= CROWN_FACING_MIN and ok(x[0])] for i, v in crown.items()}
+    with_slope = sorted(i for i, v in slope_bins.items() if len(v) >= BIN_MIN_SAMPLES)
+    if not with_slope:
+        return None
+    slices = {x[3] for v in slope_bins.values() for x in v}
+    observed = min(1.0, len(slices) / n_obs)
+    if observed < CROWN_MIN_SLICE_SHARE:
+        return None
+    i0 = with_slope[0]
+    i1 = i0
+    for i in with_slope[1:]:
+        if i - i1 <= 2:
+            i1 = i
+    rises = [local - _median([x[0] for x in crown[i] if ok(x[0])]) for i in range(1, i1 + 2) if len([x for x in crown.get(i, []) if ok(x[0])]) >= BIN_MIN_SAMPLES]
+    return {"run": _r((i1 + 1) * BIN_M, 3), "rise": _r(max(0.0, max(rises, default=0.0)), 3), "observed": _r(observed, 3)}
 
 
 def _facing_share(bins, zone):
@@ -640,7 +701,7 @@ def _frame_fit(block, wall_out, perim, near_d, S, main_mm, join, reasons):
     reasons.append("frame from %d wall(s)" % len(members))
 
 
-def _patches(block, S, pos, cell, cell_area, levels, main_mm, join, wall_out, frames, reasons, cells=None, base_mm=0.0):
+def _patches(block, S, pos, cell, cell_area, levels, main_mm, join, wall_out, frames, reasons, cells=None, base_mm=0.0, near_d=None):
     """Lowered flat down cells (every level at least FRAME_DROP_MIN_M below main): spatial components of at least PATCH_MIN_CELLS cells (1-cell gaps
     bridged). A patch of PATCH_FREE_MAX_M2 or less that touches no wall is a lamp or fixture (rejected, kept as evidence); a patch of LOWZONE_MIN_M2 or
     more is a lowered zone; one inside a frame band is the band; the rest are `ceilingAreas` candidates (bulkheads)."""
@@ -652,10 +713,13 @@ def _patches(block, S, pos, cell, cell_area, levels, main_mm, join, wall_out, fr
         if k in pos and any(kd == "d" and abs(h * 1000.0 - main_mm) <= join for h, _, kd, _, _ in v):
             main_hash.setdefault((int(math.floor(pos[k][0] / 0.1)), int(math.floor(pos[k][1] / 0.1))), []).append(pos[k])
     by_level = {}
+    near_d = near_d or {}
     for k, v in S.items():
         if k not in pos:
             continue
         for h, _, kd, _, _ in v:
+            if kd == "s" and near_d.get(k, 9.0) <= PATCH_CROWN_M and main_mm / 1000.0 - h <= CROWN_DROP_MAX_M:      # Rev 5: slope cells at a wall are the crown moulding, not part of a lowered patch (a cornice would join the corner panels into a ring)
+                continue
             li = min(range(len(levels)), key=lambda q: abs(h * 1000.0 - levels[q][0]))
             if abs(h * 1000.0 - levels[li][0]) <= join and (main_mm - levels[li][0]) / 1000.0 >= FRAME_DROP_MIN_M:
                 by_level.setdefault(li, set()).add(k)
@@ -853,6 +917,148 @@ def _open_frames(block, wall_out, frames, reasons):
         block["openFrames"].append(rec)
     if block["openFrames"]:
         reasons.append("open frame: %d chain(s) of band walls (not a whole-room frame)" % len(block["openFrames"]))
+
+
+def _unit(p, q):
+    d = math.hypot(q[0] - p[0], q[1] - p[1])
+    return ((q[0] - p[0]) / d, (q[1] - p[1]) / d, d) if d > 1e-9 else None
+
+
+def _onset(samples, n_slices=30):
+    """Distance along a wall from its corner where wall-side samples begin: the first 5 cm slice that starts a window of ONSET_WINDOW slices with
+    ONSET_NEED holding a sample; None when there is none. `samples` = along-wall distances of the cells within the moulding strip."""
+    have = [0] * (n_slices + ONSET_WINDOW)
+    for t in samples:
+        q = int(t / BIN_M)
+        if 0 <= q < n_slices:
+            have[q] = 1
+    for q in range(n_slices):
+        if sum(have[q:q + ONSET_WINDOW]) >= ONSET_NEED:
+            return _r(q * BIN_M, 3)
+    return None
+
+
+def _corners(block, S, pos, cell, poly, xf, cells, main_mm, base_mm, join, reasons):
+    """LV-5a Rev 5: the corners of the owner's salon. The ceiling there is NOT a continuous ledge: a profiled crown moulding runs along the walls, leaves them
+    at each corner and runs diagonally, and the corner behind it is a flat TRIANGULAR panel at the moulding's lower edge (legs ~0.64 m, ~12 cm below the
+    ceiling). For every convex corner of the floor polygon (60-120 deg, both walls >= 1 m) the zone a, b >= 5 cm, a + b <= 0.60 m (a, b = distance
+    along the two walls) is read in the corner's own frame:
+      cornerProbe: the evidence of every such corner: `observed` (share of the zone's cells with a usable sample), `strong`, `weak` (single-sample down
+        cells, count 1-2: far and glancing, evidence only) with `weakDrop`, `onset` = [A, B] (where wall-side samples begin along each wall, from the
+        corner; the diagonal moulding leaves none inside the legs) and `patch` (a patch of `_patches` lies in the triangle).
+      cornerPanels: a panel read from CELLS: flat cells in the zone 5-25 cm under the corner's own ceiling (ring around the triangle), the lowered level
+        reaching 0.3-1.1 m along both walls (leg = max (a + b) of its cells within 15 cm of a wall: exact for equal legs), a triangular fill, the cells
+        just outside the hypotenuse back at the ceiling (a plateau that goes on is a lowered zone, not a panel), >= 30 % of the zone observed.
+        The `onset` is evidence only and never makes a panel: a corner the phone did not point at has the same onset (checked on flat and cornice
+        ceilings with a hole at the corner).
+    Never a ceilingFrame band; a patch of `areas` inside a read panel is moved to `rejected`."""
+    L = _lv2()
+    n = len(poly)
+    main_m = main_mm / 1000.0
+    cell_area = cell * cell
+    zone_cells = max(1.0, 0.5 * (CORNER_ZONE_M - 2 * CORNER_EDGE_M) ** 2 / cell_area)
+    weak = []         # (key-free) position and drop of the single-sample down cells
+    if isinstance(cells, dict) and xf is not None:
+        for k, row in cells.items():
+            c = row.get("downCount") if isinstance(row, dict) else None
+            mm = row.get("downMedianMm") if isinstance(row, dict) else None
+            if _num(c) and 1 <= c < CELL_MIN_COUNT and _num(mm) and HEIGHT_MIN_M <= (mm - base_mm) / 1000.0 <= HEIGHT_MAX_M and isinstance(k, tuple) and len(k) == 2:
+                x, z = xf.apply((k[0] + 0.5) * cell, (k[1] + 0.5) * cell)
+                weak.append((x, z, (mm - base_mm) / 1000.0))
+    cx = lambda p, o, e: (p[0] - o[0]) * e[0] + (p[1] - o[1]) * e[1]
+    for i in range(n):
+        P0, A, B = poly[i], poly[(i + 1) % n], poly[i - 1]
+        ua, ub = _unit(P0, A), _unit(P0, B)
+        if ua is None or ub is None or min(ua[2], ub[2]) < CORNER_WALL_MIN_M:
+            continue
+        e1, e2 = (ua[0], ua[1]), (ub[0], ub[1])
+        det = e1[0] * e2[1] - e1[1] * e2[0]
+        ang = math.degrees(math.acos(max(-1.0, min(1.0, e1[0] * e2[0] + e1[1] * e2[1]))))
+        if det <= 0 or not CORNER_ANGLE_DEG[0] <= ang <= CORNER_ANGLE_DEG[1]:
+            continue
+        nA, nB = (-e1[1], e1[0]), (e2[1], -e2[0])        # inward normals of the two walls (the polygon is counter-clockwise)
+        ab = lambda p: (((p[0] - P0[0]) * e2[1] - (p[1] - P0[1]) * e2[0]) / det, (-(p[0] - P0[0]) * e1[1] + (p[1] - P0[1]) * e1[0]) / det)
+        zone, ring, outer, flat, strip_a, strip_b = {}, [], [], {}, [], []
+        for k, p in pos.items():
+            a, b = ab(p)
+            if a < -CORNER_SHIFT_M or b < -CORNER_SHIFT_M or a > CORNER_REACH_M + 0.5 or b > CORNER_REACH_M + 0.5:
+                continue
+            v = S[k]
+            for h, w, kd, _, _ in v:
+                if abs(h - main_m) <= CROWN_DROP_MAX_M + 0.1 and cx(p, P0, nA) <= ONSET_STRIP_M and cx(p, P0, e1) >= 0:
+                    strip_a.append(cx(p, P0, e1))
+                if abs(h - main_m) <= CROWN_DROP_MAX_M + 0.1 and cx(p, P0, nB) <= ONSET_STRIP_M and cx(p, P0, e2) >= 0:
+                    strip_b.append(cx(p, P0, e2))
+            d = [h for h, w, kd, _, _ in v if kd == "d"]
+            if a >= CORNER_EDGE_M and b >= CORNER_EDGE_M and a + b <= CORNER_ZONE_M:
+                zone[k] = (a, b, d)
+            if d and a >= 0.15 and b >= 0.15 and a < CORNER_REACH_M and b < CORNER_REACH_M and a + b >= 1.0:
+                ring.extend(h for h in d if abs(h - main_m) <= 0.08)
+            if d:
+                flat[k] = (a, b, d[0])
+        observed = len(zone) / zone_cells
+        wk = []
+        for x, z, h in weak:
+            a, b = ab((x, z))
+            if a >= CORNER_EDGE_M and b >= CORNER_EDGE_M and a + b <= CORNER_ZONE_M:
+                wk.append(h)
+        onset = [_onset(strip_a), _onset(strip_b)]
+        probe = {"corner": i, "at": [_r(P0[0], 2), _r(P0[1], 2)], "angle": _r(ang, 1), "observed": _r(min(1.0, observed), 2), "strong": len(zone), "weak": len(wk),
+                 "weakDrop": _r(main_m - _median(wk), 3) if len(wk) >= WEAK_MIN_CELLS else None, "onset": onset, "patch": False}
+        local = _median(ring) if len(ring) >= CORNER_RING_MIN_CELLS else None
+        probe["lowWindow"] = None if local is None else sum(
+            1 for (a, b, h) in flat.values() if a + b <= CORNER_REACH_M and CORNER_DROP_RANGE_M[0] <= local - h <= CORNER_DROP_RANGE_M[1])
+        panel = None
+        if local is not None:
+            lows = [h for (a, b, d) in zone.values() for h in d if CORNER_DROP_RANGE_M[0] <= local - h <= CORNER_DROP_RANGE_M[1]]
+            if len(lows) >= CORNER_MIN_CELLS and observed >= CORNER_OBSERVED_MIN:
+                level = _median(lows)
+                pc = {k: (a, b) for k, (a, b, h) in flat.items() if a >= 0.04 and b >= 0.04 and a + b <= CORNER_REACH_M and abs(h - level) <= max(join / 1000.0, 0.025)}
+                la = max((a + b for a, b in pc.values() if b <= 0.15), default=None)
+                lb = max((a + b for a, b in pc.values() if a <= 0.15), default=None)
+                if la is not None and lb is not None and all(CORNER_LEG_RANGE_M[0] <= q <= CORNER_LEG_RANGE_M[1] for q in (la, lb)):
+                    fill = len(pc) * cell_area / (la * lb / 2.0)
+                    beyond = [h for (a, b, h) in flat.values() if a >= 0.15 and b >= 0.15 and 0.12 <= a / la + b / lb - 1.0 <= 0.45 + 0.1]
+                    back = sum(1 for h in beyond if abs(h - local) <= 0.03)
+                    if CORNER_FILL_RANGE[0] <= fill <= CORNER_FILL_RANGE[1] and back >= CORNER_OUTSIDE_FLAT_MIN and back >= 0.6 * len(beyond):
+                        sh = len(pc) / max(1.0, 0.5 * la * lb / cell_area)
+                        panel = {"corner": i, "basis": "cells", "legA": _r(la, 3), "legB": _r(lb, 3), "drop": _r(local - level, 3), "observed": _r(min(1.0, observed), 2),
+                                 "confidence": "MEDIUM" if observed >= 0.6 and len(pc) >= 25 else "LOW", "cells": len(pc), "fill": _r(fill, 2)}
+                        probe["patch"] = None
+        block["cornerProbe"].append(probe)
+        if panel:
+            panel["at"] = probe["at"]
+            block["cornerPanels"].append(panel)
+    if block["cornerPanels"]:
+        reasons.append("%d corner panel(s) (triangular, at the corners; not a ledge)" % len(block["cornerPanels"]))
+
+
+def _corner_patches(block, poly):
+    """After `_patches`: `cornerProbe[].patch` = a patch of the small-patch detection lies in the corner's triangle (legs of the read panel, else 0.64 m + 0.15
+    m); the patch of a panel read from cells is moved from `areas` to `rejected` (it is the panel, not a ceilingAreas candidate)."""
+    n = len(poly)
+    by_corner = {p["corner"]: p for p in block["cornerPanels"]}
+    for pr in block["cornerProbe"]:
+        i = pr["corner"]
+        P0, A, B = poly[i], poly[(i + 1) % n], poly[i - 1]
+        ua, ub = _unit(P0, A), _unit(P0, B)
+        det = ua[0] * ub[1] - ua[1] * ub[0]
+        legs = (by_corner[i]["legA"], by_corner[i]["legB"]) if i in by_corner else (CORNER_LEG_NOMINAL_M, CORNER_LEG_NOMINAL_M)
+        hit = None
+        for key in ("areas", "rejected", "lowZones"):
+            for rec in list(block[key]):
+                c = rec.get("centre")
+                if not c:
+                    continue
+                a = ((c[0] - P0[0]) * ub[1] - (c[1] - P0[1]) * ub[0]) / det
+                b = (-(c[0] - P0[0]) * ua[1] + (c[1] - P0[1]) * ua[0]) / det
+                if a >= -0.1 and b >= -0.1 and a / (legs[0] + 0.15) + b / (legs[1] + 0.15) <= 1.0 and rec["area"] <= 0.6:
+                    hit = rec
+                    if i in by_corner and by_corner[i]["basis"] == "cells" and key == "areas":
+                        block["areas"].remove(rec)
+                        rec["reason"] = "corner panel (see cornerPanels)"
+                        block["rejected"].append(rec)
+        pr["patch"] = hit is not None
 
 
 def _edge_profile(cc, pos, S, level_m, main_m, cell, main_hash):
