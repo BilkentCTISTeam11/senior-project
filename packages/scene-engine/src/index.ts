@@ -93,6 +93,7 @@ export * from './homeShell';
 export * from './homeBoxes';
 export * from './homeStairs';
 export * from './homeWalk';
+export * from './homePortals';
 export * from './stairs';
 export * from './stairwell';
 export * from './stairWellGeometry';
