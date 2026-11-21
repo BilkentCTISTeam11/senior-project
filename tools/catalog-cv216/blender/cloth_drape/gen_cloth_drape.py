@@ -86,8 +86,9 @@ DEFAULTS = {
 }
 # step 4m-c (2026-11-21): per-width tune overrides, merged in `run` after DEFAULTS[leaf] and before --tune (the server bake passes no --tune). Only the 140 bedspread:
 # its 4.2.3 bake settled 0.0291 m off-centre with the hem 0.0485 outside the widest frame face at the engine placement (gate 0.05). A plateau 10 cm (not 8 cm) past
-# the frame faces gives the hem ~2.5 cm more room and, on a 10-member Mac ensemble (seed salts and 0.1 mm start-gap / 2 % perturbation jitters), halves the
-# off-centre spread (|x| <= 0.0096 vs <= 0.016 with the 8 cm plateau). Every other width and the duvet keep DEFAULTS unchanged (their frozen 4.2.3 bakes stay valid).
+# the frame faces gives the hem ~2.5 cm more room. Mac ensembles (seed salts, 0.1 mm start-gap / 2 % perturbation jitters; frozen README, step 4m-c): 8 cm,
+# 20 runs: placed hem < 0.05 in 2, |x| > 0.015 in 2; 10 cm, 33 runs: placed hem >= 0.072, |x| > 0.012 in 2, > 0.015 in 1 (the corner folds stay chaotic).
+# Every other width and the duvet keep DEFAULTS unchanged (their frozen 4.2.3 bakes stay valid).
 MEMBER_DEFAULTS = {
     ("yatak-ortusu", "140"): {"plateauOverSideM": 0.10, "plateauOverFootM": 0.10},
 }

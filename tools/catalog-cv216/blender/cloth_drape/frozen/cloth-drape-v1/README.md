@@ -197,21 +197,24 @@ pins the committed tunes and envelope hashes of the other 11 entries against the
 
 **Why the margin.** The cloth is deterministic within one Blender build, but the corner folds are chaotic: the bbox x-centre is set by the outermost
 foot-corner vertex (on the 4.2.3 140 the left foot corner reached 0.199 past the frame face, the right 0.137, the sides about 0.10 on both).
-Float differences between Blender 5.2.2 arm64 and 4.2.3 x86_64 pick a different fold, like a different seed. Mac ensemble on the 140 (seed salts
-plus 0.1 mm start-gap and 2 % perturbation jitters, scratch driver only):
+Float differences between Blender 5.2.2 arm64 and 4.2.3 x86_64 pick a different fold, much like a different seed. Mac ensembles on the 140 (seed
+salts plus 0.1 mm start-gap and 2 % perturbation jitters, scratch driver only, gates of `frozen_duvet.frozen_gates`; "placed" = the vertices moved
+by the off-centre x, the way the engine places the bbox):
 
-| Tune | Members | Off-centre x (min / max) | Placed hem outside frame (min) |
-|---|---|---|---|
-| step 4m (plateau 0.08) | 8 | -0.0160 / +0.0127 | 0.0612 |
-| step 4m-c (plateau 0.10) | 10 | -0.0096 / +0.0019 | 0.0836 |
+| Plateau past the frame faces | Runs | Off-centre x (min / max) | abs(x) > 0.012 | abs(x) > 0.015 | Placed hem (min) | Placed hem < 0.05 |
+|---|---|---|---|---|---|---|
+| 0.08 (step 4m) | 20 | -0.0223 / +0.0146 | 4 | 2 | -1.0 (an empty corner probe) | 2 |
+| **0.10 (step 4m-c)** | 33 | -0.0211 / +0.0096 | 2 | 1 | 0.0721 | 0 |
+| 0.12 (tried, not taken) | 30 | -0.0144 / +0.0209 | 4 | 1 | 0.0992 | 0 |
 
-The 4.2.3 result (-0.0291, placed hem 0.0485) is a tail member of the first distribution. With the 10 cm plateau the hem gains about 2.5 cm, and the
-off-centre spread is about halved. The Mac reference bake (the default, unsalted run): x -0.0055, placed hem 0.0900, frame clearance 0.073,
-penetration 0, side / foot 0.220 / 0.196 (drape rules: <= 0.35). A 4.2.3 bake is expected to land inside |x| <= 0.012 and hem >= 0.06 at
-placement with a margin of about 2 mm on the centring and 2 cm on the hem. That is not guaranteed: if the 4.2.3 result exceeds the 0.015 tolerance,
-stop and report; do not re-try seeds on the server.
+The 8 cm ensemble reproduces the kind of failure the 4.2.3 bake showed (two hem failures, off-centre up to 0.022; the 4.2.3 draw was 0.029), so
+the proxy is credible but not exact. With the 10 cm plateau the hem is robust: every run is >= 0.072, about 2 cm above the 0.05 gate. The
+centring is not fixed by the plateau (12 cm is no better). It stays a chaotic corner-fold effect: about 1 run in 30 lands past 0.015 and 2 in 30
+past 0.012. **Expected on 4.2.3:** the hem passes with about 2 cm margin. The centring passes 0.015 with high, but not certain, probability.
+If the bake lands past 0.015, the post-pull-back check below says STOP: report it, and do not try other seeds on the server. Seed shopping is a
+decision for the coordinator. The 10 cm plateau changes the 140's drape side / foot to about 0.22 / 0.20 (from 0.18 / 0.18 on 4.2.3; the rules allow <= 0.35).
 
-Mac reference (Blender 5.2.2, not production): `yatak-ortusu-140.bin` sha256 `9041ad29b1b9224bdbcbdf635ceb5b7168e1b03af9b723a752ba0c3b4a54f830`
+Mac reference (Blender 5.2.2, not production; the default, unsalted run: x -0.0055, placed hem 0.0900): `yatak-ortusu-140.bin` sha256 `9041ad29b1b9224bdbcbdf635ceb5b7168e1b03af9b723a752ba0c3b4a54f830`
 in both processes (`-t 1 --runs 2` identical in process, default threads cold). The other five bedspread and all six duvet Mac frozen files are
 byte-identical to the step 4m code, and the duvet 160 GLB is still `898b5219…`.
 
@@ -224,7 +227,7 @@ merge below runs in the repo). The parent files (`gen_bedding.py`, `gen_bed.py`,
 # on the Mac (repo root of this worktree)
 scp tools/catalog-cv216/blender/cloth_drape/gen_cloth_drape.py ulas@ai-server:catalog-gen/cv216-24b/cloth_drape/gen_cloth_drape.py
 # on the server: the old copy was the step 4m script; check the new one arrived
-sha256sum ~/catalog-gen/cv216-24b/cloth_drape/gen_cloth_drape.py   # must be b863c74b41ac9ea70431f532bb75fbf06be0fcb63e90e84a9bece90f6838cb7c
+sha256sum ~/catalog-gen/cv216-24b/cloth_drape/gen_cloth_drape.py   # must be b5d6e32083817fd358fa6eab524646a1b871bce121c7d36bf8cd1e506daca2b4
 docker image inspect -f '{{.Id}}' renoda/blender:4.2.3            # must be sha256:8d97f648e8de380597cab1530cb0a7772d598a1e10c961395c06f0478d021303
 ```
 
@@ -247,12 +250,13 @@ cmp frozenA/yatak-ortusu-140.bin frozenB/yatak-ortusu-140.bin && echo "SAME 140"
 mkdir -p receipts
 cp runA/yatak-ortusu-140/report.json receipts/yatak-ortusu-140.report.json
 cp runB/yatak-ortusu-140/report.json receipts/yatak-ortusu-140.cold.report.json
-python3 -c "import json; r=json.load(open('receipts/yatak-ortusu-140.report.json')); print(r['identicalInProcess'], r['gatesOk'], r['normalised']['placementError'], r['facts']['hemOutsideFrame'])"
+python3 -c "import json; r=json.load(open('receipts/yatak-ortusu-140.report.json')); print(r['identicalInProcess'], r['gatesOk'], r['normalised']['placementError'])"
 sha256sum frozenA/* receipts/*
 ```
 
 Both runs must exit 0 and print `CLOTH_FREEZE`, `cmp` must say `SAME 140` and `identicalInProcess` / `gatesOk` must be `True`. A different
-result stops the step. The new `.bin` sha256 will differ from the old `27fe7ff7…` and from the Mac reference.
+result stops the step. The cloth script's own hem number (`facts.hemOutsideFrame`) is NOT the gate that failed: it is measured on the unplaced mesh
+(0.0586 on the failed bake). The go / no-go is the repo-side check after the pull-back (below). The new `.bin` sha256 will differ from the old `27fe7ff7…` and from the Mac reference.
 
 **3. Optional regression check on the image** (the uploaded script must reproduce the untouched entries byte for byte):
 
@@ -277,6 +281,39 @@ Expected: `yorgan-nevresim-160.bin` `d9ef9827fdddf0dca4e4db0d18b006c04a25af5a969
 | `cloth-freeze-4mc/frozenA/yatak-ortusu-140.bin` and `.meta.json` | 2 | this directory (replace the old two) |
 | `cloth-freeze-4mc/receipts/yatak-ortusu-140.report.json` and `.cold.report.json` | 2 | `docs/tasks/catalog/receipts/cv2-24-b4e-4.2.3/4m-c/` (new directory; `4m/` keeps the old receipts) |
 | the two optional regression sha256 values | 2 values | the report only |
+
+### Go / no-go after the pull-back (in the repo, before the merge; pure Python)
+
+The 4m-b generator's gates on the pulled-back 140, at the bake position and at the engine placement (x moved by the off-centre):
+
+```bash
+python3 - <<'PY'
+import json, os, sys
+B = os.path.abspath("tools/catalog-cv216/blender")
+sys.path.insert(0, B)
+import gen_bedding as GB, frozen_duvet as FD
+fz = FD.freeze_module()
+p = GB.read_inputs(os.path.join(B, "params-24b2.json"))["params"]
+bed = json.load(open(os.path.join(B, p["bed"]["paramsFile"])))
+stem = os.path.join(B, "cloth_drape/frozen/cloth-drape-v1/yatak-ortusu-140")
+meta = json.load(open(stem + ".meta.json"))
+mesh = fz.decode_mesh(open(stem + ".bin", "rb").read())
+env = GB.cloth_envelope(bed, "140", meta["tune"], p)
+_, info, sim = FD.to_design_mesh({"mesh": mesh, "tune": meta["tune"]}, env, 0.5)
+cx = info["placementError"]["x"]
+_, g = FD.frozen_gates(sim, mesh["tris"], info, env, "yatak-ortusu")
+_, gp = FD.frozen_gates([(x - cx, y, z) for x, y, z in sim], mesh["tris"], info, env, "yatak-ortusu")
+hem = gp["hemOutsideFrame"]["value"]
+other = sorted(k for k in FD.failed(g) if k != "offCentre") + sorted("placed:" + k for k in FD.failed(gp) if k != "offCentre")
+print({"blender": meta["blender"], "plateauOverSideM": meta["tune"]["plateauOverSideM"], "offCentreX": cx, "placedHem": hem,
+       "frameClearancePlaced": gp["postFrameClearance"]["value"], "otherFailedGates": other})
+ok = meta["blender"] == "4.2.3" and meta["tune"]["plateauOverSideM"] == 0.10 and abs(cx) <= 0.015 and hem >= 0.05 and not other
+print("GO" if ok else "STOP", "(inside the gates, below the target |x| <= 0.012 / placed hem >= 0.06)" if ok and (abs(cx) > 0.012 or hem < 0.06) else "")
+PY
+```
+
+On the step 4m files it prints `offCentreX -0.0291, placedHem 0.0485 ... STOP`. Merge only on `GO`. On `STOP`, restore the two old files
+(`git checkout -- tools/catalog-cv216/blender/cloth_drape/frozen/cloth-drape-v1/yatak-ortusu-140.*`) and report.
 
 ### Merge and re-pin (in the repo, after the pull-back; pure Python)
 
