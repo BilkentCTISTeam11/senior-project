@@ -20,6 +20,7 @@
     "USDZ_SOURCE_CONVERSION": "The USDZ file could not be converted."
   },
   "apiErrors": {
+    "ROOM_HAS_DESIGN_ZONES": "A design of this room has its own floor, ceiling or wall areas, so the room shape cannot change. Remove those areas from the design first.",
     "ROOM_TOO_MANY_DESIGNS": "This room has more than 50 designs, so a door or window change cannot be applied to all of them. Delete some designs and try again.",
     "ROOM_DESIGNS_CHANGED": "A design of this room was saved at the same time, so the room was not saved. Try again.",
     "POLYGON_INVALID": "The room's shape is invalid: walls must not cross and every corner must be distinct.",
@@ -5140,7 +5141,30 @@
     "bedding": {
       "noSize": "No size of this product fits this bed. Pick another bed or product."
     },
+    "floorQuestion": {
+      "title": "What is the floor?",
+      "help": "The scan cannot tell the floor type. Choose one and the closest floor from the catalogue is used.",
+      "type": {
+        "PARQUET": "Parquet",
+        "CERAMIC": "Ceramic",
+        "CARPET": "Wall-to-wall carpet",
+        "OTHER": "Other"
+      },
+      "answered": "Your answer: {{type}}",
+      "answeredProduct": "Your answer: {{type}} · {{product}}",
+      "own": "Your own choice: {{name}}",
+      "changeAnyway": "Change anyway",
+      "change": "Change the answer",
+      "keep": "Keep it like this",
+      "kept": "The floor stays as it is.",
+      "fallback": "The product is not available now; a similar texture was used.",
+      "applied": "Floor changed: {{product}}",
+      "unchanged": "The floor already is parquet; your answer is noted.",
+      "unchangedType": "Your answer already is {{type}}.",
+      "undo": "Undo"
+    },
     "match": {
+      "readyFloor": "You can choose the floor type",
       "readyOpenings_one": "Suggestions for doors and windows are ready ({{count}})",
       "readyOpenings_other": "Suggestions for doors and windows are ready ({{count}})",
       "readyMore_one": "Suggestions for the scan are ready ({{count}})",

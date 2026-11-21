@@ -1,0 +1,86 @@
+# M9: sahip notları (tek yer)
+
+Plan: `docs/tasks/mobile/M9-NEXT-plan-2026-11-21.md`. Burada senden istediklerim, sana ait işler, açık sorular ve dosya
+değişiklikleri durur. Yeni not geldikçe bu dosyayı güncelliyorum.
+
+## Testten sonra senden istediklerim
+
+1. **Test sonuçları:** birleşik test listesi, ev taraması turu (M9-2 §10.6 A1–A8, aynı gün OFF/ON çifti: ısı, pil,
+   RoomPlan hataları), mezura tablosu (M9-7b §5, 10–11 eşya, ~30 dk), ters dönen eşya sayısı, her oda için "Bu benim
+   odam mı?" (1–5), yanlış görünen eşyaların ekran görüntüleri.
+2. **PR onayı:** dalı güncel main ile birleştirip 3 PR'a böleceğim (API+worker / editör / mobil+native). Önce mirror CI'a
+   push, sonra origin'de PR için "tamam". Deploy sırası API → matcher → web → uygulama.
+3. **Kalibrasyon etiketleme:** fotoğraflı eşleşmeler oluşunca ~60–80 eşyaya "aynı / benzer / farklı / atla" (~30–45 dk),
+   sonunda "Onayla".
+4. **Doğrulama taramaları:** salon, mutfak, bir yatak odası; tek oda ve ev modunda, aynı gün, test hesabıyla.
+5. **Test hesabında boyuta göre otomatik yerleştirme** (`ROOM_MATCH_SIZE_AUTO_MODE=fits`, yalnız senin hesabın) canlıda
+   açılacaksa onayın.
+
+## Sana ait (avukat, CON-12, KVKK) — ben beklemiyorum
+
+Kod bunları beklemeden ilerliyor. Gerçek müşteriye, canlı açılışa ve yayına giden adımlar bekler.
+- Avukatın yazılı cevabı: T1–T8 metinleri, L1–L15 (özellikle L1 veri sorumlusu/VERBİS, L2 açık rıza, L7 saklama ve
+  geri çekme sonrası kutular, L13 eğitim izni, L14 derinlik sensörü, L15 ev taraması ham kayıt saklama).
+- CON-12 ekip kararı: test hesaplarındaki fotoğraf istisnası müşteriye genişleyecek mi?
+- Eğitim verisi ve ağırlıkların lisans/atıf incelemesi (karar 16.4).
+- Bekleyen adımlar: modelin canlıda aktifleşmesi, gerçek kullanıcılara `ROOM_DETECTOR`, müşteri izin metinleri, eğitim
+  izni ekranı (3t), ev taraması ham kayıtlarının dev dışına çıkması.
+
+## Açık sorular (önerim ilk seçenek)
+
+1. L15 "main'e PR'dan önce" diyordu. (a) Kod main'e girebilir, bayraklar kapalı ve yalnız test hesapları; L15 ilk
+   gerçek kullanıcıdan önce çözülür. (b) PR L15'i bekler.
+2. Tarama renkleri (duvar/zemin/tavan) yeni tasarımda: (a) otomatik, tek "Geri al". (b) öneri kartı, dokunarak.
+3. Mutfak dolapları: (a) "Mutfağı modüllerle kur?" sorusu, tek dokunuş. (b) otomatik. (c) kutu kalsın.
+4. Eksik spotlar: (a) "Spotları tamamla" ızgara önerisi, dokunarak. (b) yalnız sayı.
+5. Ev modunda fotoğraf kırpımı ve fotoğrafla eşleşme: (a) güvenlik spec'i şimdi, yapım tur sonrası. (b) ev odaları
+   yalnız boyutla.
+6. Kalibrasyon nerede: (a) yerel demo kopyasında. (b) canlıda, yalnız senin hesabın (deploy onayı gerekir).
+7. SAM 3D ile üretim: (a) salon 4/5 olana kadar beklesin. (b) tek eşyalık deneme.
+8. `tools/m9-replay` (çevrimdışı araçlar): (a) main'e girmesin. (b) girsin.
+9. Zemin (N3 denemesinin sonucu, aşağıda günlükte): tarama rengi parke ile seramiği ayıramıyor. (a) İnceleme ekranında
+   ve editörde kısa bir soru: "Zemin ne?" Parke / Seramik / Halı / Diğer, açık mutfakta iki alan; cevaba göre katalogdan
+   en yakın zemin ürünü, tek "Geri al". (b) Zemin varsayılan kalsın.
+10. Renk referansı (bir tarama için): duvara beyaz A4, renk işaretiyle işaretlenir; boya kodu ve salon/mutfak zemin
+    ürünleri bilinirse renkleri mutlak olarak doğrulayabilirim. (a) Doğrulama taramasında yap. (b) Gerek yok.
+11. Yeni tasarımda renkler değişince bildirim: (a) yalnız "Tarama renkleri" çipi. (b) ayrıca kısa bir bildirim.
+
+## Dosyalarda yapacağım değişiklikler
+
+- `M9-00-plan.md`: başa "kısmen geçersiz" notu (11-09 yönü: A parametrik, B benzer ürün, C gruplama; B1/B2 beklemede).
+- `M9-open-items.md`: 11-13'ten kalma, güncellenecek.
+- Yeni spec'ler: tarama renkleri (N3), ev odası faz 2/3 (N5), mutfak denemesi (N7), spot tamamlama (N8).
+- Testten sonra: `M9-2-phase1-results.md`, M9-7b eşik notu (§14.6 M3).
+
+## Günlük
+
+- **2026-11-21 (zemin sorusu):** spec M9-9 rev 1 yazıldı, mimar incelemesi "değişikliklerle hazır". Senin cevapların:
+  Parke = varsayılan laminat kalır (fiyat değişmez, yalnız cevap kaydedilir); "Halı" seçeneği "Halıfleks" (duvardan
+  duvara). Rev 2 ile önce tek zemin (9a–9c), sonra açık mutfakta ikinci alan (9d) yapılacak. Açık mutfak sınırı tahmin;
+  "Daralt / Genişlet" ve "Alanı çiz" ile düzeltilecek. Tasarımda ayrı mutfak zemini varken taranan oda düzenlenemez
+  (kot-plan düzeltene kadar, test hesaplarında kabul).
+
+- **2026-11-21 (katalog cevabı):** katalogda kapı ve pencere ürünleri var, ama yalnız birkaç sabit ölçüde ve "ölçüye
+  uyan" filtresi yok; yani eksik tür değil, eksik ölçü. TV, mikrodalga, fırın büyük olasılıkla gerçek eksik; büyük
+  kanepe, masa, TV ünitesi ve dolap ölçüleri yok. Katalog sırası: kapı/pencere ölçü aileleri + ölçü filtresi → beyaz eşya
+  ve elektronik → büyük mobilya; yatak takımı işinden (CV2-24) sonra, sen öncelik değiştirmezsen. Kontrol edeceğim: yerel
+  eşleştirici kapı/pencere ürünlerini neden "ürün yok" sayıyor (yerel kopyada olmayabilirler).
+
+- **2026-11-21 (N4 ölçüm, `M9-N4-coverage-2026-11-21.md`):** gerçek taramalarda 79 değiştirilebilir eşyanın %71'ine
+  ürün var (dokunarak dahil), otomatik yalnız %6. Mutfaktaki 30 dolap kutu kalıyor (N7'nin önemi arttı). Katalog
+  eksikleri: kapı (21) ve pencere (11) ürünü yok; dolap, fırın, TV, 235–251 cm kanepe, ayakkabılık, TV ünitesi, mikrodalga,
+  226–230 cm yemek masası ölçüye uymuyor. Masa/raf üstü 14 eşyanın hiçbiri ölçüsüne uyan ürün bulamadı. Kayıtlı
+  oda belgelerinde hiç `lighting.*` eşya yok (spot önerisi N8 için önce nedenine bakılacak). Liste katalog penceresine
+  senin onayınla gidecek.
+
+- **2026-11-21 (N3 denemesi):** Yerel demodaki 7 gerçek taramanın renkleri okundu (yalnız SELECT). Ham duvar renkleri
+  griye ve yeşil-sarıya kaymış; düzeltince bütün duvarlar ve tavanlar beyaz çıkıyor. Varsayılan zaten beyaz olduğu için
+  senin evinde renk özelliği görünür bir fark yaratmaz; yalnız boyalı odalarda işe yarar. Zemin rengi parke ile seramiği
+  ayıramıyor (iki salon "bej halı", yatak odası "beton" çıktı). Gerçek açık zemin; soru 9. Renk spec'i yazıldı
+  (`M9-8-scanned-surface-colours-spec.md` rev 1.1, zemin v1'de dokunulmaz), küçük olduğu için yine yapılacak ama öncelik
+  düştü.
+
+- **2026-11-21:** Plan çıkarıldı. Dal origin/main'in 88 commit önünde, 96 gerisinde; migration yok; matcher main p1b.3,
+  dal p1b.6. Bulgular: taranan duvar/zemin/tavan renkleri kaydediliyor ama editör hiç kullanmıyor (N3, ilk iş); mutfak
+  dolapları hep kutu (N7); ev odalarında renk, seviye, kırpım ve masa üstü satırları yok (N5). Talimatınla avukat ve
+  CON-12 beklenmeden başlıyorum; push, PR, deploy ve canlı için onayını bekliyorum.

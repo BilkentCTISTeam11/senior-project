@@ -8,6 +8,7 @@ import { cn } from '../../lib/cn';
 import type { RoomView } from '../../rooms/rooms.api';
 import { capturedLabel } from '../capturedEdits';
 import { useEditorStore } from '../editor.store';
+import { FloorQuestionRow } from '../floorQuestion/FloorQuestionRow';
 import { acceptRows, answerQuestion, boxBack, ensureCandidateProducts, keepBox, placeAll, placeRow, previewRevertAll, reopenCatalogue, reopenKept, reopenQuestion, revertAll, showRow, skipReasonText, undoRevertAll, type RowNotes } from '../match/matchActions';
 import { reasonText } from '../match/matchCopy';
 import { useMatchStore } from '../match/match.store';
@@ -74,7 +75,7 @@ export function MatchSheet({ onClose }: { onClose: () => void }) {
   const notice = useMatchStore((s) => s.notice);
   const proposal = useMatchStore((s) => s.proposal);
   const matchRoomId = useMatchStore((s) => s.roomId);
-  const { rows, openingRows, surfaceRows, lightRows, kitchen, counts, hasContent } = useMatchModel();
+  const { rows, openingRows, surfaceRows, lightRows, kitchen, counts, hasRows, floorShown } = useMatchModel();
   // One batch of front-direction contexts per render of the sheet (the effective room and every box pose are shared by all rows).
   const yawContexts = useMemo(() => (room && scene ? matchYawContexts(room, scene) : undefined), [room, scene]);
   const [notes, setNotes] = useState<RowNotes>({});
@@ -226,8 +227,9 @@ export function MatchSheet({ onClose }: { onClose: () => void }) {
             <button type="button" className={SECONDARY} onClick={again}>{t(errorCode === 'DEADLINE' ? 'editor.match.retry' : 'editor.match.refresh')}</button>
           </p>
         )}
-        {!hasContent ? (
-          <p className="text-sm text-ink-700">{status === 'QUEUED' || status === 'RUNNING' ? t(gaveUp ? (status === 'QUEUED' ? 'editor.match.notStarted' : 'editor.match.stillRunning') : 'editor.match.running') : status === 'FAILED' ? '' : t('editor.match.empty')}</p>
+        {!hasRows ? (
+          // M9-9: the floor question shows in every run state; the "nothing to review" line is not said next to it.
+          <p className="text-sm text-ink-700">{status === 'QUEUED' || status === 'RUNNING' ? t(gaveUp ? (status === 'QUEUED' ? 'editor.match.notStarted' : 'editor.match.stillRunning') : 'editor.match.running') : status === 'FAILED' || floorShown ? '' : t('editor.match.empty')}</p>
         ) : (
           <>
             <div role="status" data-testid="match-live" tabIndex={-1} className="outline-none">
@@ -303,6 +305,8 @@ export function MatchSheet({ onClose }: { onClose: () => void }) {
             {status === 'PARTIAL' && <p className="text-xs text-ink-700">{t('editor.match.partial')}</p>}
           </>
         )}
+        {/* M9-9 "Zemin ne?": "Diğer" opens the floor tab (no surface picker inside this sheet). */}
+        {floorShown && <FloorQuestionRow host="sheet" onOther={() => useEditorStore.getState().openSheet('floor')} />}
       </div>
     </Sheet>
   );

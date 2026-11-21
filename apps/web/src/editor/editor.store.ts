@@ -47,6 +47,13 @@ import {
   BUILTIN_FLOOR_KEY,
   BUILTIN_WALL_KEY,
   NEW_ROOM_SURFACE_PRODUCT_IDS,
+  floorAnswerMember,
+  floorAnswerRef,
+  floorIsDefaultLike,
+  floorMemberByProductId,
+  floorSlotWritable,
+  sameFloorRef,
+  type FloorProductType,
   BASEBOARD_THICKNESS_MIN,
   ceilingElevationAt,
   clampFootprintClear,
@@ -936,6 +943,12 @@ export interface EditorState {
    * False when nothing of that target was stale.
    */
   restoreBuiltinSurfaces: (target: 'FLOOR' | 'WALL') => boolean;
+  /**
+   * M9-9 "Zemin ne?" (spec §5): the answer's floor pick, ONE commit (one undo step). Writes the type's member (`product` when it is usable,
+   * else the member's built-in key alone). A slot the user chose is left alone unless `force` ("Yine de değiştir"); a slot that already holds
+   * exactly the answer (Parke on the CV2-19 default) is `unchanged` and makes no history entry.
+   */
+  applyFloorAnswer: (input: { type: FloorProductType; product: EditorProduct | null; force?: boolean }) => { status: 'applied' | 'unchanged' | 'own' | 'none'; ref?: MaterialRef };
   /** CV2-16c2: the "Varsayılan spotlar" switch; off keeps the spots placed and priced, without light or glow. One commit. */
   setDefaultSpotsOn: (on: boolean) => void;
   /** M9-1c2-c: the design-wide switch of lights from captured objects (`lighting.capturedLightsOn`; on removes the key). One commit. */
@@ -6726,18 +6739,32 @@ const state: EditorState = {
     const { scene } = get();
     if (!scene) return false;
     const stale = (ref: MaterialRef | undefined) => !!ref?.productId && NEW_ROOM_SURFACE_PRODUCT_IDS.includes(ref.productId);
-    const floor = target === 'FLOOR' && stale(scene.floor);
+    // M9-9 (R7): a "Zemin ne?" member the server refused goes back to its own built-in key (the CV2-19 default is Parke's member).
+    const floorMember = target === 'FLOOR' ? floorMemberByProductId(scene.floor.productId) : undefined;
+    const floor = target === 'FLOOR' && (stale(scene.floor) || !!floorMember);
     const wall = target === 'WALL' && (stale(scene.defaultWall) || scene.walls.some((w) => stale(w.material)));
     if (!floor && !wall) return false;
     const next: SceneDocument = {
       ...scene,
-      floor: floor ? { key: BUILTIN_FLOOR_KEY } : scene.floor,
+      floor: floor ? { key: floorMember?.key ?? BUILTIN_FLOOR_KEY } : scene.floor,
       defaultWall: wall && stale(scene.defaultWall) ? { key: BUILTIN_WALL_KEY } : scene.defaultWall,
       walls: wall ? scene.walls.map((w) => (stale(w.material) ? { ...w, material: { key: BUILTIN_WALL_KEY } } : w)) : scene.walls,
     };
     // Outside history: the stale refs are repaired in place and the scene stays dirty for the retry (a repair is not an edit to undo).
     set({ scene: next, dirty: true, lastChangeAt: Date.now() });
     return true;
+  },
+  applyFloorAnswer: ({ type, product, force }) => {
+    const { scene } = get();
+    if (!scene) return { status: 'none' };
+    const usable = !!product && product.id === floorAnswerMember(type).productId && product.available !== false && product.kind === 'SURFACE' && !!product.surface?.targets.includes('FLOOR');
+    const ref = floorAnswerRef(type, usable);
+    // Parke on the CV2-19 default: the floor already is the answer (the bare built-in counts when the product is not usable).
+    if (sameFloorRef(scene.floor, ref) || (type === 'PARQUET' && !usable && floorIsDefaultLike(scene.floor))) return { status: 'unchanged', ref: scene.floor };
+    if (!force && !floorSlotWritable(scene.floor)) return { status: 'own' };
+    if (usable) get().addProducts([product]);
+    get().commit((s) => ({ ...s, floor: { ...ref } }));
+    return { status: 'applied', ref };
   },
   setDefaultSpotsOn: (on) =>
     get().commit((s) => {
@@ -7374,7 +7401,7 @@ const state: EditorState = {
   for (const [name, action] of Object.entries(state)) {
     if (typeof action !== 'function' || VIEWER_ACTIONS.has(name)) continue;
     const fallback =
-      name === 'addBundle' ? [] : name === 'addItem' ? '' : name === 'duplicateItem' || MODULAR_RESULT_ACTIONS.has(name) ? { ok: false, reason: 'READ_ONLY' } : name === 'openModularSheet' || name === 'enterInspect' ? false : name === 'addOpeningDraft' ? null : name === 'applyAiProposal' ? { ok: false, reason: 'editor.ai.blocked' } : undefined;
+      name === 'addBundle' ? [] : name === 'addItem' ? '' : name === 'duplicateItem' || MODULAR_RESULT_ACTIONS.has(name) ? { ok: false, reason: 'READ_ONLY' } : name === 'openModularSheet' || name === 'enterInspect' ? false : name === 'addOpeningDraft' ? null : name === 'applyAiProposal' ? { ok: false, reason: 'editor.ai.blocked' } : name === 'applyFloorAnswer' ? { status: 'none' } : undefined;
     const lockable = !AI_ACTIONS.has(name) && !AI_LOCK_EXEMPT.has(name);
     Object.assign(state, {
       [name]: guardEditing(action, () => get().readOnly || (lockable && get().aiPhase !== 'idle'), fallback),
