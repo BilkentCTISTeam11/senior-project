@@ -54,6 +54,10 @@ Kod bunları beklemeden ilerliyor. Gerçek müşteriye, canlı açılışa ve ya
 
 ## Günlük
 
+- **2026-11-21 (zemin sorusu demoda):** 9a–9c + inceleme düzeltmeleri (68dc488c) demoda (demo/all5 d1681667), web
+  `VITE_FLOOR_QUESTION=1` ile yeniden başlatıldı. Test listesine **M9-27** eklendi. Sıradaki: 9d (açık mutfakta ikinci
+  zemin alanı).
+
 - **2026-11-21 (zemin sorusu):** spec M9-9 rev 1 yazıldı, mimar incelemesi "değişikliklerle hazır". Senin cevapların:
   Parke = varsayılan laminat kalır (fiyat değişmez, yalnız cevap kaydedilir); "Halı" seçeneği "Halıfleks" (duvardan
   duvara). Rev 2 ile önce tek zemin (9a–9c), sonra açık mutfakta ikinci alan (9d) yapılacak. Açık mutfak sınırı tahmin;
