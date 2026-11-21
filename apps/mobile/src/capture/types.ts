@@ -112,7 +112,17 @@ export interface CaptureFloorEdge {
   observed: number;
   riser: number;
   toElevation: number;
+  /** LV-2 Rev 6/8: how each end ended. Absent on older blocks. */
+  endKinds?: [CaptureFloorEndKind, CaptureFloorEndKind];
+  /** LV-2 Rev 8: the main edge was refit to a room axis. */
+  snapped?: boolean;
+  /** LV-2 Rev 8: per end, ordered as `endKinds`: the face an `obstacle` end stops on (`[a, b]`, processed frame), else null. Absent: no obstacle ends. */
+  obstacleFaces?: ([Vec2, Vec2] | null)[];
+  /** LV-2 Rev 8: per end, ordered as `endKinds`: what the obstacle is, else null. */
+  obstacleTypes?: (CaptureObstacleType | null)[];
 }
+export type CaptureObstacleType = 'wall' | 'stairs' | 'column';
+export type CaptureFloorEndKind = 'observed' | 'wall' | 'obstacle' | 'stopped';
 export interface CaptureFloorRegion {
   /** Above the base (negative: below), m. */
   elevation: number;

@@ -1,7 +1,7 @@
 import { floorElevationAt, validateRaisedAreas, wallsOf } from '@keyif/scene-engine';
 import { toCaptureKey, type RaisedArea } from '@keyif/scene-schema';
 import { axisAlignedFootprint } from './footprints';
-import { floorStepCandidate, floorStepOrigin, splitStepArea, type FloorStepState } from './floorStep';
+import { floorStepCandidate, floorStepOrigin, lineStepArea, type FloorStepState } from './floorStep';
 import { hintThresholds } from './hintThresholds';
 import { rebasedCeiling } from './rebase';
 import type { CaptureMeta, CaptureRoomInput } from './types';
@@ -20,7 +20,7 @@ export interface LevelState {
   /** LV-3 §4: metres the room's floor moves down when this measured candidate is confirmed (headroom is checked with it). Absent: none. */
   rebase?: number;
 }
-export type LevelReason = 'wall' | 'rotation' | 'outside' | 'size' | 'height' | 'headroom';
+export type LevelReason = 'wall' | 'rotation' | 'outside' | 'size' | 'height' | 'headroom' | 'obstacle';
 export function levelWalls(input: CaptureRoomInput) {
   return wallsOf(input.floorPolygon.map(([x, z]) => [Math.round(x * 1000) / 1000, Math.round(z * 1000) / 1000]));
 }
@@ -128,7 +128,7 @@ export function deriveLevel(input: CaptureRoomInput, meta: CaptureMeta | null, s
     }
   }
   const candidate = floorStepCandidate(meta);
-  const split = candidate?.shape === 'split' && step?.status === 'added' ? splitStepArea(input, candidate, step) : null;
+  const split = (candidate?.shape === 'split' || candidate?.shape === 'polygon') && step?.status === 'added' ? lineStepArea(input, candidate, step) : null;
   let savedArea = level?.enabled && !reason ? area ?? undefined : undefined;
   // LV-3 part 2: a confirmed measured candidate says where it came from (the server's rule decides `source` on later edits).
   if (savedArea && candidate?.shape === 'wall' && meta) savedArea = { ...savedArea, origin: floorStepOrigin(meta, candidate) };

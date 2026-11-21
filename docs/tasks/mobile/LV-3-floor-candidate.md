@@ -180,3 +180,59 @@ Part 1 (normalizer, no UI): `floorCandidates.ts`, `rebase.ts`, `architecture.flo
 - Payload: confirmed area carries `origin {source:'SCAN', confidence, scanElevation, analysis}`; unanswered or removed: byte-identical to today (tested with unusable `architecture` blocks too).
 - Home: `homeUploader` passes `withoutRebase(meta.floor)` to `buildCapturePayload`; the home review has no card yet (per-room collapsed line, §7, still open).
 - Not built: hatching of unobserved parts, line-end steppers for splits (height and side only, as M8-11).
+
+## 14. Rev 3 — obstacle-bounded step edges and polygon candidates (2026-11-21, rev 2 after architect review; spec only)
+
+**Motivation (owner's salon L1, tape).** The step is one straight line, 4.05 m, from the console at the south wall (z 5.68) to the end of the stair's right inner wall
+(RoomPlan wall w-1, x 5.81, z 0 to 1.6); the stair hall is NOT raised. The extractor's edge ran (5.64, 5.68) to (6.26, 2.46), 10.9 degrees off the axes. A wall-to-wall split
+(§3) would paint the hall strip raised (a 29 cm first tread; P3-6's stair solid check may refuse it). A split cannot end on an obstacle: `deriveSplitRegion` cuts the room
+wall to wall and the validator requires the stored polygon to equal that region (`raisedAreas.ts:305-322`).
+
+1. **Block input (LV-2 Rev 8).** Edges carry `endKinds` (`observed|wall|obstacle|stopped`), `snapped`, and one shape only, per-end arrays ordered as `endKinds`: `obstacleFaces ([[x,z],[x,z]] | null)[]` and
+   `obstacleTypes ('wall'|'stairs'|'column'|null)[]` (non-null exactly where the end is `obstacle`) in the processed frame; absent arrays = no obstacles, malformed -> block ignored whole; no singular `obstacleFace` / `obstacleType`; `transformFloor` moves them like edges (no ids: the normalizer reorders objects). Without them: today's behaviour.
+2. **Polygon candidate** (shape `polygon`, tried after `split` and `wall` fail; normalizer only). Conditions, all required:
+   - the main edge is straight and, after Rev 8, each end is `wall` or `obstacle` (within 10 cm of the room polygon or of the transformed face); an `observed` or `stopped` end -> measured only;
+   - an obstacle is never a stairs box that is vetoed (§3.6) or stands on observed flat floor (`boxChecks`), never a `suggested` object, and an interior wall must be >= 0.5 m long;
+   - **one acceptance test (replaces the IoU and the 90 %/40 % rule, for polygon and split alike):** the candidate minus the measured region (holes and furniture-covered cells
+     included) may contain only unknown or occluded cells (`floor.unknown`, object footprints) and never observed base-level floor (cells of the base level with at least one depth sample and not under a RoomPlan object footprint; `unknown` patches, footprint cells and cells of any other level do not count; Python and Swift use the same classes); the measured region lies inside the candidate
+     (to 1 cm of the outline). The §3 split keeps IoU >= 0.85 as its quick path; the polygon path uses this test only.
+3. **Construction.** Take the room polygon **as the server stores it** (rounded to 1 mm, `rooms.service.ts:1750`). Clip it by the half-plane of the (snapped) edge on the region's
+   side. At an `obstacle` end add a cut along the obstacle face's line on the far side of the end: for a stub **collinear** with the edge (w-1) the cut is perpendicular to the
+   edge through the stub's near end (L1: z = 1.6); for a **perpendicular** face the face's own line is the cut. Keep only the connected component that contains the region's centroid;
+   it must be one simple ring (else measured only). A **non-orthogonal obstacle face** (more than 3 degrees off the room's wall directions) is not used for a cut: measured only. Simplify (collinear points, edges < 2 cm), round every vertex to 1 mm, at most 64 vertices, no holes.
+   Furniture holes of the measurement are dropped: the area is filled.
+4. **Wall vertices (blocker B1).** A free polygon is stored as sent (`rooms.service.ts:1868-1873`) and the validator tests it against the 1 mm room with tolerance 1e-6
+   (`polygon.ts:9`, `raisedAreas.ts:344-372`), so a vertex on a non-orthogonal wall can fail `RAISED_AREA_OUTSIDE` by rounding. The phone builds from the mm-rounded room, rounds to
+   1 mm, **validates the exact payload with the engine validator** (`validateRaisedAreas`, ceiling height as sent), and if it fails nudges the offending vertices 1 mm inward (at most
+   twice); still failing -> measured only. "Inward" at a corner vertex is along the interior angle bisector into the room, at an edge point along the wall's inward normal. After any nudge
+   x/z/width/depth are recomputed from the final polygon (bounding box equal within 1 mm, as the validator requires) and the payload is validated again. API e2e (new): a capture with a non-orthogonal wall and a polygon whose vertices lie on it, stored and reloaded unchanged.
+5. **Limits on main (verified).** simple, >= 0.05 m^2, edges >= 2 cm, <= `OUTLINE_MAX_VERTICES` 64, bounding box equal to x/z/width/depth (`areaLimits.ts:18-22`); the capture routes
+   take at most `CAPTURE_AREA_MAX` = 1 raised area and no `holes` (`room-area-guards.ts:323-336`). Several steps: the proposal is the best one; the others are listed as measured only.
+6. **Uploaded:** `raisedAreas: [{id:'r-0', x, z, width, depth, elevation, polygon, origin}]`, no `split`; everything else as §6. CON-12: the outline is room geometry the person
+   confirmed (a drawn area), not scan data; the block, its cells and face lists stay on the phone.
+7. **Card and Düzelt.** The plan shows the polygon filled (the preview before the tap, the same after Doğru), the step edge drawn, an unobserved stretch hatched ("ölçülemedi").
+   Düzelt: height (1 cm) and **Yüksek tarafı değiştir**; the complement is rebuilt from the same edge and obstacles and **refused** (usual reason) when it contains an obstacle footprint
+   or fails validation. No vertex editing on the phone: "Köşeleri editörde düzeltebilirsiniz." Home review: the one-line card of §7 per room, same actions; home capture still never re-bases.
+8. **Re-base.** `rebaseMin` becomes **0.05 m** (provisional; was 0.03). Evidence: base offsets L1 -3.5 cm, L2 -5.0 cm (same room), flat bedroom L5 +1.6 cm, noise 8-9 mm: the
+   scatter between scans is about 2 cm, so 3.5 cm cannot be told from a grid-zero versus RoomPlan-floor bias. A band from 3 to 5 cm below: no re-base, and when the candidate's
+   elevation is within 1 cm of |baseOffset| and the region covers more than half the room, the candidate is LOW (it may be the whole floor measured against a biased zero). The bound
+   above which a **positive** offset ignores the block is a separate constant `ignoreAbove` 0.03 (provisional), no longer tied to `rebaseMin`.
+9. **Gates stay honest.** Confidence is never raised (not by the snap, the extension or the polygon); an end that reached neither wall nor obstacle stays measured only; no JS-only reach
+   rule (the 3 m JS extension is dropped); all constants provisional. **Held-out validation** (new scans after the device build, read before any threshold moves): a step ending on a
+   column, a diagonal step, a flat room with a wall stub and a stairs box (must give nothing), a sunken area, and three more salon scans; L2 is unplaced (inlier share 0.54 < 0.60).
+10. **Expected L1 (prototype, LV-2 Rev 8).** Edge (5.809, 1.598) to (5.808, 5.675) = 4.08 m (tape 4.05), angle 0 degrees, `obstacle`/`wall`, MEDIUM; polygon = the room west of
+    x 5.81 and south of z 1.6 (kitchen side, the L-notch outside the room stays out), elevation 0.29 m (tape 0.30), no re-base (3.5 cm < 5 cm); stair hall (z < 1.6) not raised.
+11. **Tests (synthetic, described rooms only).** Room 10 x 5.7 with an L-notch and one non-orthogonal wall; stairs box + collinear 1.6 m wall stub at x 5.81 (z 0-1.6) + a 35 cm
+    tread box straddling the edge; raised side west with furniture holes and an alcove; edge 11 degrees off axis, far end on the stub: exact polygon vertices (mm), hall not raised,
+    validator clean on the exact payload, one area, no holes, `origin`. Negative: `stopped` end, end > 10 cm from any obstacle, furniture instead of obstacle, vetoed or flat-floor
+    box, `suggested` object, short stub, component not containing the centroid, observed base floor inside the candidate, 13 degrees; the wall-to-wall edge still gives a split; swap
+    side refused over an obstacle; unusable block unchanged; re-base 3.5 cm off, 5 cm on; payload keys. **Real-scan check:** a temporary jest/Python test reading `~/Downloads` scans and
+    the scratch block, printing numbers only, deleted before any commit (owner data never enters the repo).
+
+**Rev 3 review fixes (2026-11-21).** A perpendicular obstacle face (>= 87 degrees) is cut along its own line, not the perpendicular through the edge end (which may lie 10 cm off it).
+The acceptance keep side is the build's `side`, not the vertex mean. A leftover patch with an inner part (> 0.30 m inside the outline) of diagonal >= 1.0 m and area >= 0.15 m2 is refused
+whatever the erosion says (`stripLength`, `stripArea`, `stripClearance`, provisional); a snapped edge spares base floor within 0.5 m on BOTH sides of the line. `finalizePolygon` never drops a
+room-corner vertex (1 mm). Grid cost: 10 cm sampling above 60 m2 (`gridCoarseArea`), skipped (measured only) above 200 m2 (`gridMaxArea`). Tread exception on the JS side: a stairs box the region
+overlaps (15 %) with its top within 15 cm of the region height (`treadTopTolerance`, provisional, same as the extractor's `TREAD_TOP_TOL_M`; was 10 cm, L1's tread sits at 9.7 cm) is no obstacle: not a face carrier, not counted by the Düzelt swap refusal.
+
+**Rev 8 contract fix (2026-11-21).** The extractor's real block is per-end arrays; the consumer used singular fields and rejected it. One shape now on both sides (above). Cross-language contract test: `src/capture/__fixtures__/lv2StubBlock.json` is the block the Python reference (`lv2_synth` case `stub_edge`, seed 1, 8 mm cell noise, via `replay.regions_block`) emits for the synthetic L1-like stub room; `floorCandidates.test.ts` feeds it through `usableFloor` / `deriveFloorCandidates`. Regenerate: in the LV-2 worktree (`apps/mobile/scripts/lv1`) build `synth.CASES["stub_l1"]()` with `synth.build_scan(case, synth.Noise(cell_mad_mm=8.0), 1)`, run `replay.regions_block(raw, False)` and write `{source, room, architecture}` (see the test's header comment). Synthetic data only.

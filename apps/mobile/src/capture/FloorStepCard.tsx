@@ -47,7 +47,7 @@ export function FloorStepCard({ input, meta, derived, step, disabled, hasHint }:
   const title = t('capture.floorStep.title', { cm });
   const added = step?.status === 'added';
   const removed = step?.status === 'removed';
-  const split = proposal.shape === 'split';
+  const split = proposal.shape === 'split' || proposal.shape === 'polygon';
   const stepHeight = (delta: number) => updateFloorStep({ elevation: Math.max(0.02, Math.min(1, Math.round((cm / 100 + delta) * 100) / 100)) });
   return <Card testID="capture-floor-step" style={{ gap: spacing[3] }}>
     <Text testID="capture-floor-title" accessibilityRole="header" maxFontSizeMultiplier={MAX_FONT_SCALE}>{title}</Text>
@@ -82,6 +82,7 @@ export function FloorStepCard({ input, meta, derived, step, disabled, hasHint }:
             accessibilityLabel={t(direction < 0 ? 'capture.floorStep.lower' : 'capture.floorStep.higher')}
             onPress={() => stepHeight(direction * 0.01)}>{direction < 0 ? '−' : '+'}</Button>)}
         </View>
+        {proposal.shape === 'polygon' && <Text testID="capture-floor-polygon-note" maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('capture.floorStep.polygonNote')}</Text>}
         <Button testID="capture-floor-flip" variant="secondary" disabled={disabled} accessibilityLabel={t('capture.floorStep.flip')}
           onPress={() => updateFloorStep({ flipped: !step?.flipped })}>{t('capture.floorStep.flip')}</Button>
       </> : <LevelChangeCard embedded input={input} derived={derived} disabled={disabled} hasHint={false} />}

@@ -90,6 +90,22 @@ describe('normalized room capture', () => {
     expect(await t.prisma.room.count({ where: { userId: user.id } })).toBe(1);
     expect(await t.prisma.userConsent.count({ where: { userId: user.id, type: 'CAPTURE' } })).toBe(1);
   });
+  it('LV-3 Rev 3: a free-polygon raised area with a vertex on a non-orthogonal wall is stored as sent (1 mm, after the phone\'s inward nudge); the un-nudged vertex is refused', async () => {
+    const user = await premium();
+    const room = [[0, 0], [5, 0], [5, 3], [2.1, 4.237], [0, 4]];
+    const origin = { source: 'SCAN', confidence: 'MEDIUM', scanElevation: 0.29, analysis: 'lv2-1' };
+    // What the phone sends: validated by the same engine validator against the 1 mm room; the vertex that rounded outside the diagonal wall moved 1 mm inward.
+    const sent = { id: 'r-0', x: 1, z: 1, width: 3, depth: 2.5, elevation: 0.3, origin, polygon: [[1, 1], [4, 1], [4, 3.2], [3.981, 3.434], [1, 3.5]] };
+    const body = { ...input(), consent: true, openings: [], capturedObjects: [], floorPolygon: room, raisedAreas: [sent] };
+    const created = await capture(user.accessToken, body).expect(201);
+    expect(created.body.document.raisedAreas[0]).toEqual({ ...sent, id: expect.any(String) });
+    const fetched = await t.http().get(`/api/v1/rooms/${created.body.id}`).set(bearer(user.accessToken)).expect(200);
+    expect(fetched.body.document.raisedAreas[0].polygon).toEqual(sent.polygon);
+    const outside = { ...sent, depth: 2.5, polygon: [[1, 1], [4, 1], [4, 3.2], [3.981, 3.435], [1, 3.5]] };
+    const rejected = await capture(user.accessToken, { ...body, raisedAreas: [outside] }).expect(400);
+    expect(rejected.body.code).toBe('RAISED_AREA_INVALID');
+    expect(rejected.body.details).toContainEqual(expect.objectContaining({ code: 'RAISED_AREA_OUTSIDE' }));
+  });
   it('accepts a 1 m platform with at least 1.8 m headroom', async () => {
     const user = await premium();
     const result = await capture(user.accessToken, { ...input(), ceilingHeight: 2.8, consent: true,

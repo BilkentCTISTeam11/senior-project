@@ -1,6 +1,8 @@
-import { deriveSplitRegion, validateRaisedAreas } from '@keyif/scene-engine';
+import { deriveSplitRegion, pointInPolygon, validateRaisedAreas } from '@keyif/scene-engine';
 import type { RaisedArea, Vec2 } from '@keyif/scene-schema';
-import type { FloorCandidate } from './floorCandidates';
+import { isTreadOf, type FloorCandidate } from './floorCandidates';
+import { buildStepPolygon, polygonBounds, roundRoom, segmentDistance, validatedPolygonArea } from './polygonStep';
+import { isLevelObject } from './levels';
 import type { LevelState } from './levels';
 import type { CaptureMeta, CaptureRoomInput } from './types';
 
@@ -21,7 +23,7 @@ export interface FloorStepState {
   after?: { ceilingHeight: number; capturedObjects: CaptureRoomInput['capturedObjects']; openings: CaptureRoomInput['openings']; structureOpenings: CaptureRoomInput['structureOpenings']; level: LevelState | null };
 }
 
-export type FloorStepReason = 'outside' | 'size' | 'height' | 'headroom';
+export type FloorStepReason = 'outside' | 'size' | 'height' | 'headroom' | 'obstacle';
 
 /** The candidate the card works on: the first drawable one (part 1 marks it `proposed`). */
 export const floorStepCandidate = (meta: CaptureMeta | null | undefined): FloorCandidate | undefined => meta?.floor?.proposal;
@@ -56,6 +58,33 @@ export function splitStepArea(input: CaptureRoomInput, candidate: FloorCandidate
   }
   return { area, saved, reason };
 }
+
+/** The free-polygon step (Rev 3): the candidate's ring, or the other side rebuilt from the same line and obstacle ends (refused over an obstacle footprint). */
+export function polygonStepArea(input: CaptureRoomInput, candidate: FloorCandidate, step: FloorStepState | null) {
+  if (candidate.shape !== 'polygon' || !candidate.build || !candidate.raised?.polygon) return null;
+  const roomMm = roundRoom(input.floorPolygon);
+  const elevation = Math.round((step?.elevation ?? candidate.elevation) * 100) / 100;
+  let ring: Vec2[] = candidate.raised.polygon;
+  if (step?.flipped) {
+    let other: Vec2[] | null = null;
+    try { other = buildStepPolygon(roomMm, candidate.build, true); } catch { other = null; }
+    if (!other) return { reason: 'outside' as FloorStepReason };
+    const inside = (p: Vec2) => pointInPolygon(p, other) && !other.some((q, i) => segmentDistance(p, q, other[(i + 1) % other.length]!) < 1e-6);
+    const holds = input.capturedObjects.some((object) => object.visible && isLevelObject(object) && !isTreadOf(object, candidate) && inside([object.position.x, object.position.z]))
+      || (candidate.build.faces ?? []).some(([a, b]) => inside([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]));
+    if (holds) return { reason: 'obstacle' as FloorStepReason };
+    ring = other;
+  }
+  const checked = (() => { try { return validatedPolygonArea(roomMm, input.ceilingHeight, ring, elevation); } catch { return null; } })();
+  if (!checked) return { reason: 'outside' as FloorStepReason };
+  const saved: RaisedArea = { id: 'r-0', ...polygonBounds(checked.polygon), elevation, polygon: checked.polygon };
+  const reason: FloorStepReason | undefined = checked.issue === 'headroom' ? 'headroom' : checked.issue === 'height' ? 'height' : checked.issue ? 'outside' : undefined;
+  return { area: saved, saved, reason };
+}
+
+/** The step the person confirmed, whichever line shape it has. */
+export const lineStepArea = (input: CaptureRoomInput, candidate: FloorCandidate, step: FloorStepState | null) =>
+  candidate.shape === 'polygon' ? polygonStepArea(input, candidate, step) : splitStepArea(input, candidate, step);
 
 /** Geri al is always possible without a re-base (it only turns the step off); with one only while nothing changed since Doğru. */
 export function floorStepUndoable(state: { input: CaptureRoomInput | null; level: LevelState | null; floorStep: FloorStepState | null }): boolean {

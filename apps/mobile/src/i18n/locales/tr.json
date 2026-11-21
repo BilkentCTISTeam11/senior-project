@@ -2770,6 +2770,7 @@
       "removed": "Kaldırıldı",
       "undo": "Geri al",
       "undoLabel": "Kot farkını geri al",
+      "polygonNote": "Köşeleri editörde düzeltebilirsiniz.",
       "noUndo": "Geri almak için bu kartı Düzelt ile değiştirin veya Kaldır'a basın",
       "done": "Tamam",
       "height": "Yükseklik: {{cm}} cm",
@@ -2798,7 +2799,8 @@
         "outside": "Platformun tamamı odanın içinde ve seçilen duvar boyunca olmalı.",
         "size": "Pozitif uzunluk ve derinlik girin, tüm ölçüleri tamamlayın.",
         "height": "Yükseklik 2–100 cm arasında olmalı.",
-        "headroom": "Platform üzerinde en az 180 cm baş mesafesi olmalı."
+        "headroom": "Platform üzerinde en az 180 cm baş mesafesi olmalı.",
+        "obstacle": "Bu taraf bir merdiven veya duvar parçası içeriyor, yüksek taraf olarak seçilemez."
       }
     },
     "structure": {
