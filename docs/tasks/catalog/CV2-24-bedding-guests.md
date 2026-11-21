@@ -77,6 +77,7 @@ Split of the work:
 | Architect 1 | The soft-host v2 migration **fails closed** (`RAISE EXCEPTION`) when a guest leaf is missing. CV2-22 rev 3 §4.5 states the same | §3.2 |
 | Architect 6 | **No throw in a set that contains a duvet.** Every set's default arrangement is pairwise disjoint (fit-tested) | §4.4 |
 | Architect 9 | Width auto-pick, layering and category spots are owned by **66-D** in the editor window. **B2 goes ACTIVE only after 66-D is live** | §5, §8 |
+| D23 (step 4m, 2026-11-21) | **Bedspread slab as built (Mac 5.2.2 prototype; the 4.2.3 bake is pending):** the duvet's plateau method with a 1.2 cm rounded shell, plateau 8 cm past the widest frame face (sides and foot), loft 0.024, hang to a side / foot hem 0.18-0.20 m below the mattress top (corner tips ~0.29-0.30 = `down`), no turn-down, **head offset 0.55** (the pillows end at 0.54), mapped foot corners r 0.12, mirror-symmetric seeding, simulated against the fitted-sheet envelope (gates inflate the mattress by the 7 mm skin), pike / kapitone pattern kept with relief × 0.3. Gates as the duvet's except the centring tolerance **0.010 m** (architect F4; measured ≤ 9.3 mm) and the height above the rest plane band **0.02-0.06** (measured 0.040) | §4.2b.3, step 4m |
 | D22 (rev 15.1, orchestrator / editor window 2026-11-16) | **Slot kinds:** pillow = yastik, kirlent; sheet = carsaf; top = yorgan-nevresim AND yatak-ortusu (full-bed covers, at most one, mutually exclusive); throw = battaniye (layer 1, not exclusive with top, may lie over a duvet or a bare sheet, several allowed). Corrects the earlier "duvet OR blanket" wording and the frozen `slotKinds` of `catalog-cv224-carsaf-v1.json` | §4.2b.6, 4i0 |
 | D21 (rev 15.1, orchestrator 2026-11-16) | **Fitted-sheet numbers:** intrusion tolerance 0.007 m (skin) into frame boxes the mattress touches replaces "sink only below the plane"; hem at -0.233 (bounds 0.240, `down` 0.233); smooth-cotton look, unwrapped UVs; leaf HIDDEN until 4k; combined migration; placeholder prices | §4.2b.5, 4i0, 4i |
 | D20 (rev 15, owner 2026-11-15) | **Fitted-sheet leaf `carsaf`** (title "Çarşaf"), with **all 8 duvet colourways** (ranforce beyaz / gri / bej / toz-pembe, saten ekru / antrasit, çizgili lacivert-beyaz, keten haki): every duvet colourway then has a matched "nevresim takımı"; 6 widths × 8 = 48 sheet assets | §4.2b.5, 4i0 |
@@ -541,16 +542,24 @@ after that rebuild and a re-bake against the fitted-sheet envelope.
 - Why the solver cannot run at generation time: the 160 duvet on 5.2.2 arm64 vs 4.2.3 x86_64 differs by a mean surface distance of 0.6 mm, p99 ≤ 4.9 mm,
   max 1.5 cm in one foot-corner fold. Byte identity holds only within one image on one architecture.
 
-**4.2b.3 Bedspread (yatak-ortusu): rebuild as a thin slab (owner Q12, 2026-11-15; a later round)**
-- The single-sheet bedspread is **rejected**. It hung like a valance, had ragged stair-step corners, and was simulated without the fitted sheet; its old
-  numbers are in the receipts.
-- It is rebuilt with the duvet's slab method. Proposed parameters:
-  - thinner shell (1-1.5 cm);
-  - a longer drop than the duvet (a bedspread covers more of the bed, e.g. side hem 0.15-0.25 m below the mattress top);
-  - the mapped corners;
-  - simulated against the fitted-sheet envelope;
-  - no turn-down; the head end does **not** go under the pillows: it starts after the pillow zone, head offset 0.55 like the duvet (D19, owner 2026-11-15); drop 0.15-0.25 m (D19).
-- Its look round, freeze and manifest version come **after** this spec revision. Until then no bedspread is frozen or imported.
+**4.2b.3 Bedspread (yatak-ortusu): thin slab (owner Q12/Q16, D19; built in step 4m, D23)**
+- The single-sheet bedspread (long 0.38 m skirt, ragged stair-step r 0.30 corners, simulated without the fitted sheet) is **rejected**; its old numbers are in the
+  receipts.
+- **Method (as built, `gen_cloth_drape.py` `DEFAULTS["yatak-ortusu"]`):** the duvet's plateau collider (never the bed) at mattress top + 0.024, reaching 0.08 m past
+  the widest B1 frame face on the long sides and at the foot, edge radius 0.04, a vertical face 0.36 m deep; the sheet is 0.20 m longer than the plateau arc per
+  edge, so the edge rolls over and hangs to a side / foot hem **0.18-0.20 m below the mattress top** (the owner's 0.15-0.25 m), corner tips ~0.29-0.30 m.
+  Grid 0.03, bending 0.8, mass 0.10, 150 frames, pinned inner top, **mirror-symmetric** seeded perturbation (keeps the bbox centred), mapped foot corners
+  r 0.12; post-process: crown 0.008, planar dissolve + collapse on the flat top (7 000), a **1.2 cm** rounded shell (Solidify complex, ROUND boundary).
+- **No turn-down; head offset 0.55** (the bedspread starts after the pillow zone, which ends 0.54 m after the mattress head end; D19).
+- **Simulated against the fitted-sheet envelope:** the plateau sits above the sheet's 7 mm skin and every penetration gate inflates the mattress by the skin.
+- **Look:** the pike / kapitone pattern is kept, its relief scaled × 0.3 (like the duvet's relief), so the waffle reads but does not dominate.
+- **Mac 5.2.2 prototype numbers (all six widths pass every script gate; the 4.2.3 bake will move them by ~mm):** `down` 0.287-0.302, side / foot overhang
+  (from the support edge) 0.183-0.206 / 0.171-0.189, hem outside the widest frame face ≥ 0.059, raw frame clearance ≥ 0.059, final ≥ 0.052, 0 penetration into
+  mattress + sheet, triangles 9 040-11 376, GLB 503-555 KB, height above the rest plane 0.040, off-centre ≤ 9.3 mm (x), `seat − down` ≥ 0.178. In-process
+  repeats and two processes give identical frozen bytes (160).
+- **Gates differing from the duvet's:** centring ≤ **0.010** (architect F4 allows it for the bedspread; the long hang's corners settle up to 9 mm asymmetrically),
+  height above the rest plane **0.02-0.06**.
+- The 4.2.3 bake, the merge into `cloth-drape-v1` and the re-pin follow `cloth_drape/frozen/cloth-drape-v1/README.md` ("Step 4m"); the generator integration is 4m-b.
 
 **4.2b.4 Support footprint, placement, engine numbers (D14; F3, F5, F6, F8)**
 
@@ -569,7 +578,9 @@ after that rebuild and a re-bake against the fitted-sheet envelope.
 - support l = outer l − `foot`, support w = outer w − 2 `side`.
 
 *Head offset: a version-keyed constant, not a column (F8).*
-- `drape-v1.json` v4 carries `headOffsetM: {"yorgan-nevresim": 0.55, "yatak-ortusu": 0.0}` inside the version-4 rules (§4.2b.7).
+- `drape-v1.json` v4 carries `headOffsetM: {"yorgan-nevresim": 0.55, "yatak-ortusu": 0.55}` inside the version-4 rules (§4.2b.7). *(Step 4m, D23: the bedspread's
+  offset is 0.55, not 0.0. The pillows end 0.54 m after the mattress head end on every B1 bed (HEAD_ZONE_OFFSET 0.10 + pillow depth 0.50 from the bbox head,
+  minus the 0.06 headboard zone), and D19 says the bedspread's head end does not go under the pillows; 0.0 would put 0.54 m of it under them.)*
 - scene-engine exports `DRAPE_RULES_BY_VERSION` with a parity test against the JSON.
 - The **depth undersize check** becomes `host.d − (supportL + headOffset) ≤ DRAPE_UNDERSIZE_MAX` (0.12). The width check is unchanged (`host.w − supportW`;
   B1 0.015).
@@ -665,7 +676,7 @@ It also holds a top-level **`rules`** table keyed by `drape_version`. Version 4:
 |---|---|---|---|
 | yorgan-nevresim | 0.55 | 0.025 / 0.008 | `|width − 2 side − (refW + 0.025)|`, `|depth − foot − (refL + 0.008 − 0.55)|`, and `0.05 ≤ height − down ≤ 0.20` (no thickness equality) |
 | carsaf (fitted sheet) | 0 | 0.014 / 0.014 | side = foot = 0, `|width − (refW + 0.014)|`, `|depth − (refL + 0.014)|`, `|height − down − 0.007| ≤ 0.002` |
-| yatak-ortusu | 0.55 (D19) | set by the slab rebuild | (row added with the 4m manifest version) |
+| yatak-ortusu | 0.55 (D19, D23) | 0.025 / 0.008 (proposed, as the duvet) | width / depth as the duvet, side / foot ≤ 0.35, `0.02 ≤ height − down ≤ 0.06` (row added in 4m-b with the frozen bedspreads) |
 
 - scene-engine mirrors the table as `DRAPE_RULES_BY_VERSION`, with a parity test against the JSON.
 - **An unknown `drape_version` fails closed**: no drape, the product is flat, like a vendor model.
@@ -681,7 +692,7 @@ It also holds a top-level **`rules`** table keyed by `drape_version`. Version 4:
   every number comes from the owning module (head offset from the frozen manifest tune, the duvet margin from SUPPORT_OVERHANG / FOOT_GAP, its height band 0.05-0.20 from the frozen gates, the
   sheet's 0.014 margin and 0.007 +- 0.002 skin from `fitted_sheet.py`, the side / foot ceiling 0.35 from the DB CHECK). The sheet's `|height - down - 0.007| <= 0.002` is stored as the equivalent
   range `heightAboveRestM {0.005, 0.009}` so one evaluator serves every leaf. **No `yatak-ortusu` row and no bedspread entry** until the slab rebuild (4m): a bedspread fails closed. (Spec table says
-  head offset 0.55 for the bedspread (D19) while the 4.2b.4 snippet says 0.0: left open for 4m.)
+  head offset 0.55 for the bedspread (D19) while the 4.2b.4 snippet said 0.0; resolved in 4m: 0.55, D23.)
 - `assets[<id>] = {leaf, colourway, member, ref {w, l}, realSize (duvet; null for the sheet), outer {w, l, h} (the GLB bounds), drape {side, foot, down} (MEASURED), support {w, l} (nominal), fold (duvet only)}`:
   48 frozen duvets + 48 fitted sheets. The engine derives support as bounds minus drape (`outer.l - foot`), which for the duvet is 2-3 mm longer than the nominal `support.l` (the rolled head rim),
   inside the 0.005 tolerance.
@@ -1180,7 +1191,8 @@ Within a family, the price rises with width.
 | R-CV224 | **Release script** `ops/cv224-soft-host-deploy.sh` (§3.3) pins the migration set {`20261112120000_catalog_soft_host_v2`, `20261119120000_catalog_carsaf_leaf`} (plus `CV224_EXTRA_MIGRATIONS`); its post phase expects `yatak` / `cocuk-karyolasi` to hold the carsaf `to` rows and the other four hosts the v2 rows, and `carsaf` to exist HIDDEN; inverse order carsaf, v2, CV2-22 M2 | S | live (data only, no visible effect) | script dry run; read-back of the six host rows and the leaf; second deploy no-op |
 | 4k | **Engine / editor (unowned, ClickUp z8tj1j079v):** `DRAPE_RULES_BY_VERSION` + parity test, unknown version fails closed, depth undersize with the head offset, the sheet guest (layer 0, no lift), `slotKind` swaps and the top-slot exclusivity, capabilities as §5a.1b | L | live (behind `BEDDING_DRAPE_ENABLED`) | §5a.10 tests updated; parity with the regenerated fixture |
 | 4l | **"Nevresim takımı" set spec** (bundle of existing members, §4.2b.6 defaults) | S (spec) | none | owner approval |
-| 4m | **Bedspread slab rebuild** (owner Q12): new tune, simulated against the sheet envelope, owner look round, then a manifest version with the 6 bedspreads | M | none (repo only) | owner look OK; gates; receipts |
+| 4m | **Bedspread slab rebuild** (owner Q12, D23): new tune in the cloth script (duvet output byte-identical), Mac look round, server bake of the 6 bedspreads (two processes per width + a duvet 160 regression check), merge into cloth-drape-v1 with every duvet entry kept (`freeze.py manifest --keep-from`), re-pin `PINNED_MANIFEST_SHA256` and the frozen-set tests | M | none (repo only) | owner look; gates; byte-identical A/B; duvet regression equal |
+| 4m-b | **Bedspread generator integration** (after the 4m bake): `gen_bedding.py` reads the frozen bedspread (like `frozen_duvet.py`, centring 0.010, height band 0.02-0.06), the pike/kapitone relief × 0.3 in the looks, the `yatak-ortusu` row in `drape-v1.json` v4 rules (head offset 0.55, margin 0.025 / 0.008, side / foot ≤ 0.35) and its assets, the importer / engine mirrors and parity fixtures, the fit matrix with bedspread families | M | none (repo only) | 24 bedspread assets pass; guard matrix parity OK; gates; receipts |
 
 Order: 4g → 4h ∥ (4i0 → 4i) → 4j → (4k, unowned) → import (still HIDDEN) → ACTIVE (owner go). 4l and 4m run in parallel and do not block 4g-4j.
 

@@ -72,10 +72,17 @@ DEFAULTS = {
                         "plateauOverSideM": 0.12, "plateauOverFootM": 0.10, "plateauEdgeR": 0.04, "tentDepthM": 0.2, "crownM": 0.025, "crownRampM": 0.4,
                         "rimBevelM": 0.0, "rimRound": True, "cornerThickFactor": 0.6, "smoothLook": True, "reliefScale": 0.3, "headOffsetM": 0.55, "turnDownM": 0.28,
                         "turnDownH": 0.035, "fittedSheet": True},
-    "yatak-ortusu": {"gridM": 0.025, "startGap": 0.008, "frames": 150, "quality": 10, "mass": 0.08, "air": 1.5, "tension": 6.0, "compression": 2.0,
-                     "shear": 4.0, "bending": 0.05, "bendingDamping": 0.5, "collisionQuality": 4, "distance": 0.003, "colliderOuter": 0.003,
-                     "friction": 8.0, "selfCollision": False, "selfDistance": 0.005, "pinInsetM": 0.10, "perturbM": 0.025, "perturbWaveM": 0.25,
-                     "perturbRampM": 0.2, "cornerLiftM": 0.06, "cornerRadiusM": 0.30, "tileM": None, "targetTris": 0, "planarDeg": 0.5, "thicknessM": 0.004, "pressure": 0.0, "loft0": 0.01, "pressureFactor": 1.0, "targetLoftM": 0.0, "internalMaxM": 0.0, "internalStiff": 15.0, "rollM": 0.02, "flatInsetM": 0.15, "exportTop": False},
+    # step 4m bedspread (owner Q12/Q16, D19): a THIN slab like the duvet, no turn-down, head end after the pillow zone (head offset 0.55, the pillows end at
+    # z0 + 0.54), a longer hang (side hem ~0.18 m below the mattress top, corners ~0.28) over a plateau 8 cm past the frame faces, mapped (smooth) foot corners, a 1.2 cm
+    # rounded shell, simulated against the fitted-sheet envelope (the plateau sits above the sheet's 7 mm skin; the gates inflate the mattress by the skin)
+    "yatak-ortusu": {"collider": "tent", "tentShape": "plateau", "gridM": 0.03, "startGap": 0.008, "frames": 150, "quality": 10, "mass": 0.10, "air": 1.5,
+                     "tension": 12.0, "compression": 1.5, "shear": 4.0, "bending": 0.8, "bendingDamping": 1.0, "collisionQuality": 4, "distance": 0.003,
+                     "colliderOuter": 0.003, "friction": 10.0, "selfCollision": False, "selfDistance": 0.005, "pinInsetM": 0.10, "perturbM": 0.008,
+                     "perturbWaveM": 0.30, "perturbRampM": 0.1, "cornerLiftM": 0.01, "cornerRadiusM": 0.12, "cornerMap": True, "tileM": None,
+                     "targetTris": 7000, "planarDeg": 0.5, "thicknessM": 0.012, "solidifyOffset": -1.0, "hemExtraM": 0.20, "tentLoftM": 0.024,
+                     "plateauOverSideM": 0.08, "plateauOverFootM": 0.08, "plateauEdgeR": 0.04, "plateauFaceDepthM": 0.36, "crownM": 0.008, "crownRampM": 0.4,
+                     "rimBevelM": 0.0, "rimRound": True, "cornerThickFactor": 0.6, "smoothLook": False, "reliefOnlyScale": 0.3, "headOffsetM": 0.55,
+                     "turnDownM": 0.0, "fittedSheet": True, "perturbSymmetric": True},
 }
 
 
@@ -165,7 +172,9 @@ def tent_profile(env, tune):
         re = tune["plateauEdgeR"]
         side0 = (env["hxMax"] - env["w"] / 2.0) + tune["plateauOverSideM"] - re
         foot0 = (env["zmax"] - env["z1"]) + tune["plateauOverFootM"] - re
-        ys = sorted({round(re * (1 - math.cos(0.5 * math.pi * i / 10)), 7) for i in range(11)} | {round(re + 0.03 * i, 7) for i in range(1, 6)})
+        face = tune.get("plateauFaceDepthM")  # rev 4m: a deeper vertical face for the bedspread's longer hang (None = the duvet's 0.15 m, unchanged)
+        n_face = 5 if face is None else max(1, int(math.ceil(face / 0.03 - 1e-9)))
+        ys = sorted({round(re * (1 - math.cos(0.5 * math.pi * i / 10)), 7) for i in range(11)} | {round(re + 0.03 * i, 7) for i in range(1, n_face + 1)})
 
         def arc(y):
             return re * math.sin(math.acos(max(-1.0, min(1.0, 1 - y / re)))) if y < re else re
@@ -517,11 +526,12 @@ def perturbation(seed, tune, env, x, z):
     out = max(out_x, out_z)
     if out <= 0:
         return 0.0
-    along = z if out_x >= out_z else x
+    sym = tune.get("perturbSymmetric", False)  # rev 4m bedspread: mirror-symmetric in x (the bbox stays centred on the support; off by default)
+    along = z if out_x >= out_z else (abs(x) if sym else x)
     s = sum(a * math.sin(2 * math.pi * f * along + ph) for f, ph, a in waves) / 3.0
     corner = 0.0
     if out_x > 0 and out_z > 0:
-        corner = tune["cornerLiftM"] * min(1.0, min(out_x, out_z) / 0.15) * rnd.uniform(0.5, 1.0) * (1 if x > 0 else 0.6)
+        corner = tune["cornerLiftM"] * min(1.0, min(out_x, out_z) / 0.15) * rnd.uniform(0.5, 1.0) * (1 if (x > 0 or sym) else 0.6)
     return tune["perturbM"] * s * min(1.0, out / tune["perturbRampM"]) + corner
 
 
@@ -1057,6 +1067,8 @@ def export_glb(inputs, asset, mesh, directory):
     lv, look, cw = GB.asset_view(p, asset)
     if TUNE.get("smoothLook"):  # rev 16 look: a smooth cotton field (no weave / slub streaks) with a weaker relief (prototype; production = a params change)
         look = dict(look, kind="satin", reliefM=round(look["reliefM"] * TUNE["reliefScale"], 6))
+    elif TUNE.get("reliefOnlyScale"):  # rev 4m bedspread: keep the look's pattern (pike / kapitone character), soften only its relief
+        look = dict(look, reliefM=round(look["reliefM"] * TUNE["reliefOnlyScale"], 6))
     mat_name = lv["material"]
     tex_dir = os.path.join(directory, "_tex")
     textures, _ = GB.synth_textures(look, cw["color"], cw.get("color2"), C.seed_of(f"{asset['leaf']}-{asset['colourway']}") % 100003, lv["baseColorPx"],
@@ -1078,6 +1090,8 @@ def export_textures_for(inputs, asset, directory):
     lv, look, cw = GB.asset_view(p, asset)
     if TUNE.get("smoothLook"):
         look = dict(look, kind="satin", reliefM=round(look["reliefM"] * TUNE["reliefScale"], 6))
+    elif TUNE.get("reliefOnlyScale"):  # rev 4m bedspread: keep the look's pattern (pike / kapitone character), soften only its relief
+        look = dict(look, reliefM=round(look["reliefM"] * TUNE["reliefOnlyScale"], 6))
     mat_name = lv["material"]
     textures, _ = GB.synth_textures(look, cw["color"], cw.get("color2"), C.seed_of(f"{asset['leaf']}-{asset['colourway']}") % 100003, lv["baseColorPx"],
                                     p["bake"]["ormPx"], p["bake"]["jpegQuality"], os.path.join(directory, "_tex"), mat_name)

@@ -12,7 +12,8 @@ inputs that produced it (collider-envelope hash, params hash, per-function sim-s
 server receipt); `verify` recomputes the bytes' sha256 and the decoded counts and fails on any difference.
 
 CLI:
-    python3 freeze.py manifest --dir DIR --image-digest sha256:... --archive-sha256 ... [--receipts-dir DIR]   build DIR/manifest.json from DIR/*.meta.json
+    python3 freeze.py manifest --dir DIR --image-digest sha256:... --archive-sha256 ... [--receipts-dir DIR ...] [--keep-from OLD_MANIFEST]
+                                                                                       build DIR/manifest.json from DIR/*.meta.json
     python3 freeze.py verify --dir DIR                                                                       exit 1 on any mismatch
 """
 
@@ -167,8 +168,10 @@ def build_manifest(directory, image_digest, archive_sha256, receipts_dir=None):
                  "scriptSha256": meta["scriptSha256"], "tune": meta["tune"], "seed": meta["seed"], "blender": meta["blender"],
                  "leaf": meta["leaf"], "member": meta["member"], "runs": meta["runs"]}
         if receipts_dir:
-            rp = os.path.join(receipts_dir, f"{meta['leaf']}-{meta['member']}.report.json")
-            entry["serverReceipt"] = {"file": os.path.basename(rp), "sha256": file_sha(rp)} if os.path.isfile(rp) else None
+            dirs = [receipts_dir] if isinstance(receipts_dir, str) else list(receipts_dir)  # step 4m: the 4g (duvet) and 4m (bedspread) receipt directories
+            hits = [os.path.join(d, f"{meta['leaf']}-{meta['member']}.report.json") for d in dirs]
+            hits = [p for p in hits if os.path.isfile(p)]
+            entry["serverReceipt"] = {"file": os.path.basename(hits[0]), "sha256": file_sha(hits[0])} if hits else None
         files[stem] = entry
     if not files:
         raise ValueError("no frozen .bin files")
@@ -214,6 +217,16 @@ def verify(directory, manifest=None):
     return bad
 
 
+def kept_entries(old_manifest, new_manifest):
+    """Step 4m pin discipline: every entry of the previous manifest must be carried over unchanged (an added leaf may not re-bake or re-describe an existing
+    mesh). Returns the list of stems whose entry differs or is missing; the manifest-level fields must be equal too (reported as `<manifest>`)."""
+    bad = [stem for stem, e in sorted(old_manifest.get("files", {}).items()) if new_manifest.get("files", {}).get(stem) != e]
+    for k in ("manifestVersion", "set", "format", "licence", "imageDigest", "blenderArchiveSha256"):
+        if old_manifest.get(k) != new_manifest.get(k):
+            bad.append(f"<manifest>.{k}")
+    return bad
+
+
 def main(argv):
     ap = argparse.ArgumentParser(prog="freeze.py")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -221,12 +234,20 @@ def main(argv):
     m.add_argument("--dir", required=True)
     m.add_argument("--image-digest", required=True)
     m.add_argument("--archive-sha256", required=True)
-    m.add_argument("--receipts-dir")
+    m.add_argument("--receipts-dir", action="append", help="repeatable: every directory holding <leaf>-<member>.report.json")
+    m.add_argument("--keep-from", help="the previous manifest.json: refuse unless all its entries and manifest-level fields are carried over unchanged")
     v = sub.add_parser("verify")
     v.add_argument("--dir", required=True)
     a = ap.parse_args(argv)
     if a.cmd == "manifest":
         man = build_manifest(a.dir, a.image_digest, a.archive_sha256, a.receipts_dir)
+        if a.keep_from:
+            with open(a.keep_from, "rb") as fh:
+                old = json.loads(fh.read().decode("utf-8"))
+            changed = kept_entries(old, man)
+            if changed:
+                print(json.dumps({"ok": False, "changedEntries": changed}, sort_keys=True))
+                return 1
         with open(os.path.join(a.dir, "manifest.json"), "wb") as fh:
             fh.write(manifest_bytes(man))
         print(json.dumps({"ok": True, "files": {k: e["sha256"] for k, e in man["files"].items()}}, sort_keys=True))
