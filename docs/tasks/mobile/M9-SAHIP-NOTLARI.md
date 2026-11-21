@@ -38,6 +38,12 @@ Kod bunları beklemeden ilerliyor. Gerçek müşteriye, canlı açılışa ve ya
 6. Kalibrasyon nerede: (a) yerel demo kopyasında. (b) canlıda, yalnız senin hesabın (deploy onayı gerekir).
 7. SAM 3D ile üretim: (a) salon 4/5 olana kadar beklesin. (b) tek eşyalık deneme.
 8. `tools/m9-replay` (çevrimdışı araçlar): (a) main'e girmesin. (b) girsin.
+9. Zemin (N3 denemesinin sonucu, aşağıda günlükte): tarama rengi parke ile seramiği ayıramıyor. (a) İnceleme ekranında
+   ve editörde kısa bir soru: "Zemin ne?" Parke / Seramik / Halı / Diğer, açık mutfakta iki alan; cevaba göre katalogdan
+   en yakın zemin ürünü, tek "Geri al". (b) Zemin varsayılan kalsın.
+10. Renk referansı (bir tarama için): duvara beyaz A4, renk işaretiyle işaretlenir; boya kodu ve salon/mutfak zemin
+    ürünleri bilinirse renkleri mutlak olarak doğrulayabilirim. (a) Doğrulama taramasında yap. (b) Gerek yok.
+11. Yeni tasarımda renkler değişince bildirim: (a) yalnız "Tarama renkleri" çipi. (b) ayrıca kısa bir bildirim.
 
 ## Dosyalarda yapacağım değişiklikler
 
@@ -47,6 +53,13 @@ Kod bunları beklemeden ilerliyor. Gerçek müşteriye, canlı açılışa ve ya
 - Testten sonra: `M9-2-phase1-results.md`, M9-7b eşik notu (§14.6 M3).
 
 ## Günlük
+
+- **2026-11-21 (N3 denemesi):** Yerel demodaki 7 gerçek taramanın renkleri okundu (yalnız SELECT). Ham duvar renkleri
+  griye ve yeşil-sarıya kaymış; düzeltince bütün duvarlar ve tavanlar beyaz çıkıyor. Varsayılan zaten beyaz olduğu için
+  senin evinde renk özelliği görünür bir fark yaratmaz; yalnız boyalı odalarda işe yarar. Zemin rengi parke ile seramiği
+  ayıramıyor (iki salon "bej halı", yatak odası "beton" çıktı). Gerçek açık zemin; soru 9. Renk spec'i yazıldı
+  (`M9-8-scanned-surface-colours-spec.md` rev 1.1, zemin v1'de dokunulmaz), küçük olduğu için yine yapılacak ama öncelik
+  düştü.
 
 - **2026-11-21:** Plan çıkarıldı. Dal origin/main'in 88 commit önünde, 96 gerisinde; migration yok; matcher main p1b.3,
   dal p1b.6. Bulgular: taranan duvar/zemin/tavan renkleri kaydediliyor ama editör hiç kullanmıyor (N3, ilk iş); mutfak
