@@ -251,8 +251,9 @@ categorySlug, key }`; `key` is the fallback built-in, stored next to the product
   - M9-8's floor plan ref, once M9-8 ships.
 - **User-owned** (anything else: another product, another key, a colour): the row reads "Kendi seçiminiz: <name>". The chips
   appear only after "Yine de değiştir", whose tap passes `force`.
-- **Undo.** The sheet uses its result line with "İşlemi geri al" (`result.undo`, valid while `result.scene === scene`). The
-  floor-tab card has its own "Geri al" with the same guard (the `undoAutoApply` pattern, `matchActions.ts:188-196`).
+- **Undo.** Both hosts show the row's own status line with "Geri al", valid while the scene is still the answered one (the
+  `undoAutoApply` guard, `matchActions.ts:188-196`). Implementation note (9c): the sheet's shared result line is not used,
+  because the floor row also renders outside the sheet's rows branch (section 2).
 - **Refused save (R7).** `restoreBuiltinSurfaces('FLOOR')` also repairs a floor whose `productId` is a member. It is
   restored to `{ key: member.key }`, outside history, as today. 9d extends the repair to zone finishes named by
   `details.zoneId`.
@@ -317,7 +318,7 @@ Consequences:
 | `undo` | Geri al |
 | `areaSalon` / `areaKitchen` / `sameAsSalon` / `kitchenArea` / `narrow` / `widen` / `single` / `drawArea` / `noZones` (9d) | Salon tarafı / Mutfak tarafı / Salonla aynı / Mutfak alanı / Daralt / Genişlet / Tek zemin yap / Alanı çiz / Mutfak için ayrı zemin bu ortamda seçilemiyor. |
 | `editor.match.readyFloor` (banner) | Zemin türünü seçebilirsiniz |
-| `apiErrors.ROOM_HAS_DESIGN_ZONES` | Bu odanın bir tasarımında ayrı zemin alanı var. Oda şeklini değiştirmeden önce o alanı kaldırın (Zemin ne? → Tek zemin yap). |
+| `apiErrors.ROOM_HAS_DESIGN_ZONES` | Bu odanın bir tasarımında ayrı zemin, tavan ya da duvar alanı var; oda şekli bu yüzden değiştirilemiyor. Önce o alanları tasarımdan kaldır. (Implementation note: the 409 covers every frame-shift zone kind, and `apiErrors` uses the *sen* form.) |
 
 **Accessibility (R10).**
 - Each area's chips are a `role="group"` labelled by the area title ("Zemin ne?" for the whole floor). Each chip is a
@@ -363,8 +364,9 @@ the Parke member equals the CV2-19 default.
 - the flag off → nothing renders;
 - the `ROOM_HAS_DESIGN_ZONES` text through `errorText`.
 
-**9c, Playwright** `apps/web/e2e/floor-question.spec.ts` (added to `testMatch`, port 5674, mocked routes), desktop and
-phone (360 px):
+**9c, Playwright** `apps/web/e2e/floor-question.spec.ts`, desktop and phone (360 px). Implementation note: it runs from its own
+config `apps/web/playwright.floor.config.ts`, a copy of the match config on the same port 5674 with `VITE_FLOOR_QUESTION=1`. It
+is not added to the match config's `testMatch`, so the match specs keep their counts with the flag off. Covered:
 - Seramik in the sheet → the floor product changes, and "İşlemi geri al" restores the default;
 - Parke on the default → no change, answered;
 - a user floor product → "Kendi seçiminiz";

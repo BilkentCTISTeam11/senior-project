@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { useEditorStore } from '../editor.store';
+import { useFloorQuestion } from '../floorQuestion/floorQuestion';
 import { placedKeySet } from '../pendingPlacements';
 import { buildLightRows, type LightRow } from './lightRows';
 import { useMatchStore } from './match.store';
@@ -18,12 +19,14 @@ export interface MatchCounts {
   questions: number;
   openings: number;
   surface: number;
+  /** M9-9: 1 while "Zemin ne?" waits for an answer (counted in `open`, so the banner, the chip and the sheet say one number). */
+  floor: number;
   open: number;
   placed: number;
   unreviewed: number;
 }
 
-export function matchCounts(rows: readonly MatchRow[], openingRows: readonly OpeningRow[], surfaceRows: readonly SurfaceRow[]): MatchCounts {
+export function matchCounts(rows: readonly MatchRow[], openingRows: readonly OpeningRow[], surfaceRows: readonly SurfaceRow[], floor = 0): MatchCounts {
   const open = openRows(rows);
   const questions = open.filter((r) => r.kind === 'question').length;
   const objects = open.length - questions;
@@ -34,7 +37,8 @@ export function matchCounts(rows: readonly MatchRow[], openingRows: readonly Ope
     questions,
     openings,
     surface,
-    open: open.length + openings + surface,
+    floor,
+    open: open.length + openings + surface + floor,
     placed: rows.filter((r) => r.state === 'placed' || r.state === 'reviewed').reduce((n, r) => n + r.itemIds.length, 0),
     unreviewed: rows.filter((r) => r.state === 'placed').length,
   };
@@ -50,8 +54,12 @@ export interface MatchModel {
   lightRows: LightRow[];
   kitchen: MatchEntry[];
   counts: MatchCounts;
-  /** Something to show in the sheet at all. */
+  /** Something to show in the sheet at all (the rows or the floor question). */
   hasContent: boolean;
+  /** The proposal has rows of its own (the floor question aside). */
+  hasRows: boolean;
+  /** M9-9: the floor question is on for this design. */
+  floorShown: boolean;
 }
 
 /** The review model of the proposal on show, built from the stores (the banner, the chip and the sheet read the same one). */
@@ -71,6 +79,8 @@ export function useMatchModel(): MatchModel {
   );
   const lightRows = useMemo(() => (proposal && room && scene ? buildLightRows(room, proposal, scene, rows) : []), [proposal, room, scene, rows]);
   const kitchen = useMemo(() => (proposal && room ? kitchenEntries(proposal.entries, new Set(room.capturedObjects.filter((o) => o.visible).map((o) => o.id))) : []), [proposal, room]);
-  const counts = useMemo(() => matchCounts(rows, openingRows, surfaceRows), [rows, openingRows, surfaceRows]);
-  return { rows, openingRows, surfaceRows, lightRows, kitchen, counts, hasContent: rows.length + openingRows.length + surfaceRows.length + lightRows.length + kitchen.length > 0 };
+  const floorQuestion = useFloorQuestion();
+  const counts = useMemo(() => matchCounts(rows, openingRows, surfaceRows, floorQuestion.open), [rows, openingRows, surfaceRows, floorQuestion.open]);
+  const hasRows = rows.length + openingRows.length + surfaceRows.length + lightRows.length + kitchen.length > 0;
+  return { rows, openingRows, surfaceRows, lightRows, kitchen, counts, hasRows, floorShown: floorQuestion.shown, hasContent: hasRows || floorQuestion.shown };
 }

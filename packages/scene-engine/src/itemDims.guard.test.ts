@@ -24,6 +24,10 @@ const SIZED = /effectiveProduct\(\s*[^,()]+,\s*[\w$.?()]*$/;
 
 /** [file, trimmed line, why it reads no item size, occurrences (default 1)]. */
 const ALLOWED: [string, string, string, number?][] = [
+  ["apps/web/src/editor/floorQuestion/FloorQuestionRow.tsx", "const productName = floor.productId ? products[floor.productId]?.name : undefined;", "M9-9: the floor surface product's name for the answer line; a floor finish is no item"],
+  ["apps/web/src/editor/floorQuestion/floorQuestion.ts", "let product: EditorProduct | null = useEditorStore.getState().products[member.productId] ?? null;", "M9-9: the floor answer's catalogue surface product (no item exists)"],
+  ["apps/web/src/editor/floorQuestion/floorQuestion.ts", "product = fetched.find((p) => p.id === member.productId) ?? null;", "M9-9: picks the fetched floor surface product (no item exists)"],
+  ["apps/web/src/editor/floorQuestion/floorQuestion.ts", "if (result.status === 'applied') return { status: 'applied', product: result.ref?.productId ? (useEditorStore.getState().products[member.productId] ?? null) : null };", "M9-9: the applied floor surface product, for its name (no item exists)"],
   ["packages/scene-engine/src/cost.ts", "const p = products.get(item.productId);", "prices and vendors; a configured item takes its size from its config (CV3-01b §7)", 2],
   ["packages/scene-engine/src/cost.ts", "const template = templates?.get(item.productId);", "template line and module type (CV3-01b §7)"],
   ["packages/scene-engine/src/validation.ts", "const spec = finish.productId ? products.get(finish.productId)?.openingSpec : undefined;", "a door/window product's opening spec and outer size, by the opening's finish (CV2-16d0c, again in slidingDoorIds CV2-16g1b-0); never an item's size", 2],

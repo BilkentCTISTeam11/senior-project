@@ -20,6 +20,7 @@
     "USDZ_SOURCE_CONVERSION": "USDZ dosyası dönüştürülemedi."
   },
   "apiErrors": {
+    "ROOM_HAS_DESIGN_ZONES": "Bu odanın bir tasarımında ayrı zemin, tavan ya da duvar alanı var; oda şekli bu yüzden değiştirilemiyor. Önce o alanları tasarımdan kaldır.",
     "ROOM_TOO_MANY_DESIGNS": "Bu odanın 50'den fazla tasarımı var; kapı/pencere değişikliği hepsine uygulanamıyor. Bazı tasarımları silip tekrar dene.",
     "ROOM_DESIGNS_CHANGED": "Bu odanın bir tasarımı aynı anda kaydedildi; oda kaydedilmedi. Tekrar dene.",
     "POLYGON_INVALID": "Odanın şekli geçersiz: duvarlar kesişmemeli ve her köşe ayrı olmalı.",
@@ -5133,7 +5134,29 @@
     "bedding": {
       "noSize": "Bu yatağa uyan boyutta bir ürün yok. Başka bir yatak ya da ürün seçin."
     },
+    "floorQuestion": {
+      "title": "Zemin ne?",
+      "help": "Taramadan zeminin türü anlaşılamıyor. Seçerseniz katalogdan en yakın zemin konur.",
+      "type": {
+        "PARQUET": "Parke",
+        "CERAMIC": "Seramik",
+        "CARPET": "Halıfleks",
+        "OTHER": "Diğer"
+      },
+      "answered": "Yanıtınız: {{type}}",
+      "answeredProduct": "Yanıtınız: {{type}} · {{product}}",
+      "own": "Kendi seçiminiz: {{name}}",
+      "changeAnyway": "Yine de değiştir",
+      "change": "Yanıtı değiştir",
+      "keep": "Böyle kalsın",
+      "kept": "Zemin böyle kalacak.",
+      "fallback": "Ürün şu an yok; benzer bir doku kondu.",
+      "applied": "Zemin değişti: {{product}}",
+      "unchanged": "Zemin zaten parke; yanıtınız kaydedildi.",
+      "undo": "Geri al"
+    },
     "match": {
+      "readyFloor": "Zemin türünü seçebilirsiniz",
       "readyOpenings_one": "Kapı ve pencereler için öneriler hazır ({{count}})",
       "readyOpenings_other": "Kapı ve pencereler için öneriler hazır ({{count}})",
       "readyMore_one": "Tarama için öneriler hazır ({{count}})",

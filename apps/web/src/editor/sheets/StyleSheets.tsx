@@ -25,6 +25,7 @@ import {
   wallsOf,
 } from '@keyif/scene-engine';
 import { kindAllowed, type MaterialRef, type RoomOpening } from '@keyif/scene-schema';
+import { FloorQuestionRow } from '../floorQuestion/FloorQuestionRow';
 import {
   type AnyOpening,
   inInteriorWall,
@@ -201,11 +202,22 @@ function Swatches({
 function FloorTab() {
   const current = useEditorStore((s) => s.scene?.floor);
   const setFloor = useEditorStore((s) => s.setFloor);
+  const pickerRef = useRef<HTMLDivElement>(null);
   if (!current) return null;
-  return <SurfacePicker target="FLOOR" current={current} onPick={setFloor} hideLibrary>
-    <LibraryScrollMemory memoryKey="FLOOR" />
-    <Swatches items={FLOOR_MATERIALS} current={current.productId || current.colorHex ? '' : current.key} onPick={setFloor} />
-  </SurfacePicker>;
+  // M9-9: "Zemin ne?" above the picker; its "Diğer" brings the picker into view and focus.
+  const other = () => {
+    pickerRef.current?.scrollIntoView({ block: 'start' });
+    pickerRef.current?.focus();
+  };
+  return <>
+    <div className="mb-3"><FloorQuestionRow host="tab" onOther={other} /></div>
+    <div ref={pickerRef} tabIndex={-1} data-testid="floor-picker" className="outline-none">
+      <SurfacePicker target="FLOOR" current={current} onPick={setFloor} hideLibrary>
+        <LibraryScrollMemory memoryKey="FLOOR" />
+        <Swatches items={FLOOR_MATERIALS} current={current.productId || current.colorHex ? '' : current.key} onPick={setFloor} />
+      </SurfacePicker>
+    </div>
+  </>;
 }
 
 /** 60-F: records/restores the library tab's scroll (it is mounted only with that tab). */
