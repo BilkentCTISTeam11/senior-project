@@ -44,6 +44,8 @@ Kod bunları beklemeden ilerliyor. Gerçek müşteriye, canlı açılışa ve ya
 10. Renk referansı (bir tarama için): duvara beyaz A4, renk işaretiyle işaretlenir; boya kodu ve salon/mutfak zemin
     ürünleri bilinirse renkleri mutlak olarak doğrulayabilirim. (a) Doğrulama taramasında yap. (b) Gerek yok.
 11. Yeni tasarımda renkler değişince bildirim: (a) yalnız "Tarama renkleri" çipi. (b) ayrıca kısa bir bildirim.
+12. Dedektör modeli era8b'ye geçsin mi (M9-1g): (a) bu test turu era7 ile biter, E02 ev incelemesi ve küpeşte eşiği
+    ayarlandıktan sonra geçilir. (b) Hemen geçilir.
 
 ## Dosyalarda yapacağım değişiklikler
 
@@ -53,6 +55,11 @@ Kod bunları beklemeden ilerliyor. Gerçek müşteriye, canlı açılışa ve ya
 - Testten sonra: `M9-2-phase1-results.md`, M9-7b eşik notu (§14.6 M3).
 
 ## Günlük
+
+- **2026-11-21 (dedektör, era8b bitti):** GPU boş. era8b 88 sınıf (era7'nin 85'i + merdiven, korkuluk, küpeşte). Aynı
+  85 sınıfta era7'ye göre AP50 farkı -0,006 (güven aralığı -0,023..+0,023), anlamlı düşüş yok. Küpeşte AP50 0,23, recall
+  0,77, precision düşük (eşik ayarı gerekir). Ev incelemesi (E02) yapılmadı; M9 era7'de kalıyor. Geçiş kararı sende
+  (soru 12). Kaynak: `keyif-detector-folds` `docs/tasks/mobile/DETECTOR-ERA8B-SPEC.md` (ce2a8531).
 
 - **2026-11-21 (dedektör):** ai-server GPU ~6–7 saat era8b eğitiminde; bu sürede sunucuda GPU işi yok. M9 era7 modeliyle
   devam ediyor (era8 korkuluk/küpeşteyi öğrenmediği için verilmedi); era8b sonucu gelince model değişimi (M9-1g) planlanır.
