@@ -111,6 +111,11 @@ export function mergeRefusalText(t: T, code: string, details: unknown, fallbackN
     const named = typeof details === 'object' && details !== null ? (details as { name?: unknown }).name : undefined;
     return t('homes.merge.refusal.ROOM_HAS_DESIGN', { name: typeof named === 'string' && named.trim() ? named : fallbackName });
   }
+  if (refusal === 'MERGE_TOO_LARGE') {
+    // One code, two causes: the union's corner cap (the server sends the vertex counts) or the object / structure caps.
+    const d = typeof details === 'object' && details !== null ? (details as { vertices?: unknown; maxVertices?: unknown }) : {};
+    if (typeof d.maxVertices === 'number' || typeof d.vertices === 'number') return t('homes.merge.refusal.MERGE_TOO_LARGE_CORNERS');
+  }
   return t(`homes.merge.refusal.${refusal}`);
 }
 

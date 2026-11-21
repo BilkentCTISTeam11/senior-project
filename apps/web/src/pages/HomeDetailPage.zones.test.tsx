@@ -60,7 +60,7 @@ const typeInto = async (input: HTMLInputElement, value: string) => {
 beforeEach(() => {
   state.home = oneRoom();
   state.updateRoom.mockReset().mockResolvedValue({});
-  state.api.mockReset().mockResolvedValue({ updatedAt: '2026-11-20T11:00:00.000Z', document: {} });
+  state.api.mockReset().mockResolvedValue({ updatedAt: '2026-11-20T11:00:00.000Z', document: { floorPolygon: square } });
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue(RECT);
 });
 afterEach(() => { unmount(); vi.restoreAllMocks(); });
@@ -105,7 +105,7 @@ describe('zones on the home plan', () => {
     const zones = [{ id: 'z1', name: 'Mutfak', roomType: 'KITCHEN', polygon: [[0, 0], [2, 0], [2, 3], [0, 3]], source: 'USER' }];
     h.spaces[0]!.room.zones = zones;
     state.home = h;
-    state.api.mockResolvedValue({ updatedAt: 'v', document: { zones } });
+    state.api.mockResolvedValue({ updatedAt: 'v', document: { zones, floorPolygon: square } });
     await mount();
     await click(el.querySelector('[data-space-id="s-a"]'));
     expect(q('zone-name-z1')?.textContent).toBe('Mutfak');

@@ -22,7 +22,7 @@ export function designHasContent(scene: unknown): boolean {
   const any = (list: readonly unknown[] | undefined) => (list?.length ?? 0) > 0;
   return (
     any(d.items) || any(d.walls) || any(d.openings) || any(d.capturedEdits) || any(d.structureFinishes) || any(d.curtainRails) ||
-    any(d.kitchenRuns) || any(d.compositions) || d.ceiling !== undefined || d.baseboard !== undefined ||
+    any(d.kitchenRuns) || any(d.compositions) || any(d.designZones) || d.ceiling !== undefined || d.baseboard !== undefined ||
     JSON.stringify(d.floor) !== JSON.stringify(blank.floor) || JSON.stringify(d.defaultWall) !== JSON.stringify(blank.defaultWall)
   );
 }

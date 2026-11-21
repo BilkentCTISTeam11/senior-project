@@ -37,6 +37,14 @@ describe('designHasContent', () => {
     expect(designHasContent({ ...scene, floor: { key: 'floor/tile-grey' } })).toBe(true);
     expect(designHasContent({ ...scene, lighting: { preset: 'WARM_EVENING' } })).toBe(false);
   });
+  it('a design zone (WALL_ZONE / WALL_OPENING name a wall id the union may retire) is content', () => {
+    const wallZone = { id: 'dz1', kind: 'WALL_ZONE', wallId: 'w_0', from: 0, to: 1, finish: { key: 'wall/paint-blue' } };
+    const withZone = { ...scene, designZones: [wallZone] };
+    expect(SceneDocumentSchema.safeParse(withZone).success).toBe(true);
+    expect(designHasContent(withZone)).toBe(true);
+    expect(designHasContent({ ...scene, designZones: [{ id: 'dz2', kind: 'SOMETHING_NEW' }] })).toBe(true);
+    expect(designHasContent({ ...scene, designZones: [] })).toBe(false);
+  });
   it('a scene that does not parse blocks (it may hold anything)', () => {
     expect(designHasContent({ broken: true })).toBe(true);
     expect(designHasContent(null)).toBe(true);

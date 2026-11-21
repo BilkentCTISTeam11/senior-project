@@ -232,7 +232,8 @@ describe('UNION dry run', () => {
     }
     expect(get(tr, 'homes.merge.lines.union')).toBe('İki oda birleşip tek oda olur; yeni alan {{area}} m².');
     expect(get(tr, 'homes.merge.refusal.MERGE_NOT_ONE_PIECE')).toBe('Birleşince ortada boşluk kalıyor ya da iki parça oluyor; bu odalar birleştirilemez.');
-    expect(get(tr, 'homes.merge.refusal.MERGE_TOO_LARGE')).toBe('Birleşik oda çok karmaşık oluyor (40 köşeden fazla); birleştirilemez.');
+    expect(get(tr, 'homes.merge.refusal.MERGE_TOO_LARGE')).toBe('Birleşik oda çok büyük olurdu (en çok 150 nesne ve 20 yapı).');
+    expect(get(tr, 'homes.merge.refusal.MERGE_TOO_LARGE_CORNERS')).toBe('Birleşik oda çok karmaşık oluyor (40 köşeden fazla); birleştirilemez.');
   });
 });
 
@@ -255,6 +256,20 @@ describe('refusals (no confirm button)', () => {
     await click(btn(d, 'common.close'));
     expect(dialog()).toBeNull();
     done();
+  });
+  it('MERGE_TOO_LARGE shows the corner text only when the server sent the vertex counts, else the object/structure cap text', async () => {
+    for (const [details, key] of [
+      [{ vertices: 42, maxVertices: 40 }, 'MERGE_TOO_LARGE_CORNERS'],
+      [{ objects: 160, maxObjects: 150 }, 'MERGE_TOO_LARGE'],
+    ] as const) {
+      apiMock.fn = vi.fn().mockRejectedValue(refusal(422, 'MERGE_TOO_LARGE', details));
+      const { el, done } = mount(nested());
+      await click(btn(el, 'homes.merge.action'));
+      expect(dialog()!.textContent).toContain(`homes.merge.refusal.${key}`);
+      if (key === 'MERGE_TOO_LARGE') expect(dialog()!.textContent).not.toContain('CORNERS');
+      await click(btn(dialog()!, 'common.close'));
+      done();
+    }
   });
   it('an unknown 422 code gets the generic refusal text', async () => {
     apiMock.fn = vi.fn().mockRejectedValue(refusal(422, 'SOMETHING_NEW'));

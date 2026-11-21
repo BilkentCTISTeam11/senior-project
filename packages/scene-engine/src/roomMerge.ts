@@ -16,7 +16,7 @@ import {
 import { capturedPairOverlaps } from './capturedPairs';
 import { distanceToBoundary } from './geometry';
 import { NESTED_OVERLAP_SHARE } from './nestedPairs';
-import { differenceMulti, type MultiPoly2 } from './offsetRing';
+import { differenceMulti, offsetMulti, type MultiPoly2 } from './offsetRing';
 import { ensureCounterClockwise, minAreaRect, pointInPolygon, polygonArea } from './polygon';
 import { reconcileWallIds } from './wallIds';
 import { isGardenSpace } from './outdoorSpaces';
@@ -151,6 +151,19 @@ const validRing = (r: readonly Vec2[]) => r.length >= 3 && r.every((p) => finite
 const roundMm = (v: number) => Math.round(v * 1000) / 1000;
 const roundRing = (ring: readonly Vec2[]): Vec2[] => ring.map(([x, z]) => [roundMm(x), roundMm(z)] as Vec2);
 
+/** A part of B outside A narrower than this (m) everywhere is a scan overshoot, not a real extension (the owner: CLIP cuts it). */
+const SLIVER_WIDTH = 0.3;
+/** True when every piece of `small` outside `big` is thinner than `SLIVER_WIDTH` (an inward offset of half of it leaves nothing). */
+function outsideIsSliver(small: readonly Vec2[], big: readonly Vec2[]): boolean {
+  try {
+    const out = differenceMulti([[roundRing(small)]], [[roundRing(big)]]);
+    if (out.length === 0) return true;
+    return offsetMulti(out, -SLIVER_WIDTH / 2).length === 0;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * How two floors (one frame) relate. The smaller one is B whichever way round the arguments are (a tie keeps `b`), so the
  * answer does not depend on the order of `nestedPairs`' ids. `share` = area(B inside A) / area(B), `ratio` = area(B) / area(A),
@@ -175,7 +188,7 @@ export function classifyNesting(
   if (share <= NESTED_OVERLAP_SHARE + EPS) kind = 'APART';
   else if (share >= T.nestedShare - EPS) {
     if (ratio > T.duplicateRatio + EPS) kind = 'DUPLICATE';
-    else kind = outside <= T.maxOutside + EPS ? 'NESTED' : 'PARTIAL';
+    else kind = outside <= T.maxOutside + EPS || outsideIsSliver(small, big) ? 'NESTED' : 'PARTIAL';
   } else kind = 'PARTIAL';
   return { kind, share, ratio, outside, smaller };
 }
@@ -201,6 +214,32 @@ const samePoint = (p: Vec2, q: Vec2) => Math.abs(p[0] - q[0]) <= SAME_POINT && M
 /** Perpendicular distance and sine of the angle at which an edge may differ from the old wall's line and still be "the same wall" (cut walls). */
 const CUT_LINE_TOLERANCE = 0.002;
 const CUT_SIN_PARALLEL = 1e-3;
+
+/**
+ * `ring` with A's own corners put back where they lie on one of its edges (the union drops collinear points, so a corner of A in the
+ * middle of a straight run would be lost, and with it the wall that ends there).
+ */
+function withOwnCorners(ring: readonly Vec2[], own: readonly Vec2[]): Vec2[] {
+  const out: Vec2[] = [];
+  for (let i = 0; i < ring.length; i++) {
+    const p = ring[i]!;
+    const q = ring[(i + 1) % ring.length]!;
+    out.push(p);
+    const len = Math.hypot(q[0] - p[0], q[1] - p[1]);
+    if (!(len > 0)) continue;
+    const found: { t: number; v: Vec2 }[] = [];
+    for (const v of own) {
+      if (samePoint(v, p) || samePoint(v, q)) continue;
+      const t = ((v[0] - p[0]) * (q[0] - p[0]) + (v[1] - p[1]) * (q[1] - p[1])) / (len * len);
+      if (t <= 0 || t >= 1) continue;
+      const dist = Math.abs((q[0] - p[0]) * (p[1] - v[1]) - (p[0] - v[0]) * (q[1] - p[1])) / len;
+      if (dist <= 0.001 && !found.some((f) => samePoint(f.v, v))) found.push({ t, v: [v[0], v[1]] });
+    }
+    found.sort((x, y) => x.t - y.t);
+    for (const f of found) out.push(f.v);
+  }
+  return out;
+}
 
 /** `ring` without vertices that lie on the line of their neighbours (within 1 mm), except the ones `keep` names (A's own corners). */
 function dropCollinear(ring: readonly Vec2[], keep: readonly Vec2[]): Vec2[] {
@@ -248,7 +287,7 @@ function planUnion(
   if (raw[0]!.length !== 1) return notOne(1, raw[0]!.length - 1);
   const cleaned = cleanRing(raw[0]![0]!);
   if (!cleaned) return notOne(1, 0);
-  const ring = dropCollinear(ensureCounterClockwise(cleaned), aRing);
+  const ring = dropCollinear(withOwnCorners(ensureCounterClockwise(cleaned), aRing), aRing);
   if (ring.length > MERGE_MAX_FLOOR_VERTICES) return { ok: false, code: 'MERGE_TOO_LARGE', details: { vertices: ring.length, maxVertices: MERGE_MAX_FLOOR_VERTICES } };
 
   // Edge matching by geometry: new edge j is old edge i when both ends are the same points.
@@ -547,7 +586,12 @@ export function mergeRoomIntoZone(a: MergeSide, b: MergeSide, options: { zoneNam
 
   // ── zones ──
   const aZones: readonly RoomZone[] = aDoc.zones ?? [];
-  let zones: RoomZone[] = [...aZones];
+  // UNION: A's zones keep their stored outline (a `split` would be derived again on the new floor and grow into B, as B's own zones are cut loose below).
+  let zones: RoomZone[] = aZones.map((z): RoomZone => {
+    if (!union || !z.split) return z;
+    const { split: _split, ...rest } = z;
+    return rest;
+  });
   const zoneId = `zm_${b.spaceId}`;
   const zoneName = (options.zoneName?.trim() || b.name.trim() || 'Zone').slice(0, 40).trim();
   let zoneSkipped: ZoneSkipReason | undefined;
@@ -575,7 +619,7 @@ export function mergeRoomIntoZone(a: MergeSide, b: MergeSide, options: { zoneNam
       else if (polygonArea(ring) < ZONE_LIMITS.minArea - 1e-6) skip('TOO_SMALL');
       else if (minAreaRect(ring).width < ZONE_LIMITS.minWidth - 1e-6) skip('TOO_NARROW');
       else {
-        const checked = validateZones(floor, [...aZones, { id: zoneId, name: zoneName, roomType: b.roomType === 'TERRACE' || b.roomType === 'GARDEN' ? null : b.roomType, polygon: ring, source: 'USER' }]);
+        const checked = validateZones(floor, [...zones, { id: zoneId, name: zoneName, roomType: b.roomType === 'TERRACE' || b.roomType === 'GARDEN' ? null : b.roomType, polygon: ring, source: 'USER' }]);
         if (checked.ok) zones = checked.zones;
         else skip('INVALID', checked.reason);
       }
@@ -613,6 +657,14 @@ export function mergeRoomIntoZone(a: MergeSide, b: MergeSide, options: { zoneNam
     if (union.walls) document.walls = union.walls;
     if (union.surfaceColors) document.surfaceColors = union.surfaceColors;
     else delete document.surfaceColors;
+    // A's step areas keep their old outline: re-deriving a `split`/`bandSplit` on the union would grow them into B.
+    const freeze = <T extends { split?: unknown; bandSplit?: unknown }>(a: T): T => {
+      if (!a.split && !a.bandSplit) return a;
+      const { split: _s, bandSplit: _b, ...rest } = a;
+      return rest as unknown as T;
+    };
+    document.raisedAreas = aDoc.raisedAreas.map(freeze);
+    document.ceilingAreas = aDoc.ceilingAreas.map(freeze);
   }
   if (aDoc.structures !== undefined || movedStructures.length > 0) document.structures = [...(aDoc.structures ?? []), ...movedStructures];
   if (aDoc.structureOpenings !== undefined || movedStructureOpenings.length > 0) document.structureOpenings = [...(aDoc.structureOpenings ?? []), ...movedStructureOpenings];

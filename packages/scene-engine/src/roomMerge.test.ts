@@ -933,3 +933,79 @@ describe('mergeRoomIntoZone, UNION (P3-4d S4)', () => {
 });
 
 const EVIM_UNION_COUNTS = { edgesChanged: 2, reattached: 0, dropped: 2 };
+
+// ───────────────────────────── P3-4d review fixes ─────────────────────────────
+describe('P3-4d review: UNION freezes A\'s step areas and zones, keeps A\'s collinear corners, thin overshoots clip', () => {
+  const rot = (ring: Vec2[], a: number, c: Vec2 = [1.3, -0.7]): Vec2[] =>
+    ring.map(([x, z]) => [c[0] + (x - c[0]) * Math.cos(a) - (z - c[1]) * Math.sin(a), c[1] + (x - c[0]) * Math.sin(a) + (z - c[1]) * Math.cos(a)] as Vec2);
+
+  it('items 1+2: a split raised/ceiling area and a split zone of A keep their outline in a UNION (no split left, polygon unchanged)', () => {
+    const low: Vec2[] = [[0, 2.5], [6, 2.5], [6, 5], [0, 5]];
+    const split = { a: [0, 2.5] as Vec2, b: [6, 2.5] as Vec2, side: 1 as const };
+    const r = ok(mergeRoomIntoZone(
+      aSide({
+        raisedAreas: [{ id: 'ra', x: 0, z: 2.5, width: 6, depth: 2.5, elevation: 0.15, polygon: low, split }],
+        ceilingAreas: [{ id: 'ca', x: 0, z: 2.5, width: 6, depth: 2.5, elevation: 0.2, polygon: low, split }],
+        zones: [{ id: 'zA', name: 'Back', roomType: null, polygon: low, source: 'USER', split } as RoomZone],
+      }),
+      bSide(4, 3),
+      { mint: counter() },
+    ));
+    expect(r.summary.mode).toBe('UNION');
+    const ra = r.document.raisedAreas[0]!;
+    const ca = r.document.ceilingAreas[0]!;
+    expect(ra.split).toBeUndefined();
+    expect(ra.bandSplit).toBeUndefined();
+    expect(ca.split).toBeUndefined();
+    expect(ra.polygon).toEqual(low);
+    expect(ca.polygon).toEqual(low);
+    const zA = r.document.zones!.find((z) => z.id === 'zA')!;
+    expect(zA.split).toBeUndefined();
+    expect(zA.polygon).toEqual(low);
+  });
+
+  it('items 1+2: CLIP leaves a split area untouched', () => {
+    const low: Vec2[] = [[0, 2.5], [6, 2.5], [6, 5], [0, 5]];
+    const split = { a: [0, 2.5] as Vec2, b: [6, 2.5] as Vec2, side: 1 as const };
+    const r = ok(mergeRoomIntoZone(aSide({ raisedAreas: [{ id: 'ra', x: 0, z: 2.5, width: 6, depth: 2.5, elevation: 0.15, polygon: low, split }] }), bSide(1, 1)));
+    expect(r.summary.mode).toBe('CLIP');
+    expect(r.document.raisedAreas[0]!.split).toEqual(split);
+  });
+
+  it('item 3: A\'s own collinear corner survives the union, so the untouched wall keeps its id and colour', () => {
+    const A: Vec2[] = [[0, 0], [3, 0], [6, 0], [6, 5], [0, 5]];
+    const a = side('a', doc(A, { walls: [{ id: 'w0' }, { id: 'w1' }, { id: 'w2' }, { id: 'w3' }, { id: 'w4' }], surfaceColors: { walls: [{ wallIndex: 0, colorHex: '#111111' }] } }), { name: 'Living', roomType: 'LIVING' });
+    const r = ok(mergeRoomIntoZone(a, bSide(4, 3), { mint: counter() }));
+    expect(r.summary.mode).toBe('UNION');
+    const ring = r.document.floorPolygon;
+    expect(ring.some((p) => Math.hypot(p[0] - 3, p[1]) < 1e-6)).toBe(true);
+    const ids = r.document.walls!.map((w) => w.id);
+    expect(ids).toContain('w0');
+    expect(ids).toContain('w1');
+    const i0 = ids.indexOf('w0');
+    expect(r.document.surfaceColors?.walls).toEqual([{ wallIndex: i0, colorHex: '#111111' }]);
+    expect(r.summary.coloursLost).toBe(0);
+  });
+
+  describe('item 4: a thin overshoot is NESTED whatever its area', () => {
+    for (const angle of [0, 0.7]) {
+      it(`0.25 m outside strip is NESTED, 0.40 m is PARTIAL (frame rotated ${angle})`, () => {
+        const A = rot(rect(0, 0, 6, 5), angle);
+        const thin = classifyNesting(A, rot(rect(2.25, 1, 4, 3), angle)); // sticks 0.25 m past the right wall: 0.75 m² outside
+        expect(thin.outside).toBeGreaterThan(0.5);
+        expect(thin.kind).toBe('NESTED');
+        const wide = classifyNesting(A, rot(rect(2.4, 1, 4, 3), angle)); // 0.40 m: 1.2 m² outside
+        expect(wide.kind).toBe('PARTIAL');
+      });
+    }
+    it('the merge of a 15 cm overshoot is a CLIP: A\'s wall and door stay', () => {
+      const a = aSide({ openings: [door('a-e', 1, 1.0)] });
+      const b = side('b', doc(rect(0, 0, 4, 4)), { pose: { ...POSE0, x: 2.15, z: 0.5 }, name: 'Kitchen', roomType: 'KITCHEN' }); // x 2.15..6.15: 0.6 m² past the wall
+      expect(classifyNesting(A_FLOOR, rect(2.15, 0.5, 4, 4)).outside).toBeGreaterThan(0.5);
+      const r = ok(mergeRoomIntoZone(a, b, { mint: counter() }));
+      expect(r.summary.mode).toBe('CLIP');
+      expect(r.document.floorPolygon).toEqual(A_FLOOR);
+      expect(r.document.openings.map((o) => o.id)).toContain('a-e');
+    });
+  });
+});

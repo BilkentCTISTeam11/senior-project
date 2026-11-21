@@ -189,6 +189,68 @@ describe('homes merge, UNION (partly overlapping rooms)', () => {
     expect(await counts(designed)).toEqual(b2);
   });
 
+  it('review 1+2: A\'s split raised area, ceiling area and split zone keep their outline in a UNION (no growth into B, no "Zones overlap")', async () => {
+    const u = await user();
+    const f = await pair(u);
+    const split = { a: [0, 2.5], b: [6, 2.5], side: 1 };
+    await t.http().patch(`${api}/rooms/${f.a.room.id}`).set(bearer(u.accessToken)).send({
+      raisedAreas: [{ id: 'ra1', x: 0, z: 2.5, width: 6, depth: 2.5, elevation: 0.15, split }],
+      ceilingAreas: [{ id: 'ca1', x: 0, z: 2.5, width: 6, depth: 2.5, elevation: 0.2, split }],
+      zones: [{ id: 'zback', name: 'Arka', roomType: null, source: 'GEOMETRY', polygon: [[0, 2.5], [6, 2.5], [6, 5], [0, 5]], split }],
+    }).expect(200);
+    const before = await roomDoc(f.a.room.id);
+    const pts = (ring: readonly (readonly number[])[] | undefined) => (ring ?? []).map((p) => `${p[0]},${p[1]}`).sort();
+    const low = pts([[0, 2.5], [6, 2.5], [6, 5], [0, 5]]);
+    expect(pts(before.raisedAreas[0]!.polygon)).toEqual(low);
+    await merge(u, f.homeId, f.b.spaceId, { intoSpaceId: f.a.spaceId, dryRun: true }).expect(200);
+    await merged(u, f, 200);
+    const doc = await roomDoc(f.a.room.id);
+    for (const area of [doc.raisedAreas[0]!, doc.ceilingAreas[0]!]) {
+      expect(area.split).toBeUndefined();
+      expect(pts(area.polygon)).toEqual(low);
+      expect([area.x, area.z, area.width, area.depth]).toEqual([0, 2.5, 6, 2.5]);
+    }
+    const zback = doc.zones!.find((z) => z.id === 'zback')!;
+    expect(zback.split).toBeUndefined();
+    expect(pts(zback.polygon)).toEqual(low);
+    expect(doc.zones!.some((z) => z.id === `zm_${f.b.spaceId}`)).toBe(true);
+  });
+
+  it('review 5: after a UNION the room_openings rows equal the stored openings (id, wallIndex, offset); a dropped door has no row', async () => {
+    const u = await user();
+    const f = await pair(u);
+    await merged(u, f, 200);
+    const doc = await roomDoc(f.a.room.id);
+    const rows = await t.prisma.roomOpening.findMany({ where: { roomId: f.a.room.id } });
+    const key = (o: { id: string; wallIndex: number; offset: number }) => `${o.id}:${o.wallIndex}:${o.offset}`;
+    expect(rows.map(key).sort()).toEqual(doc.openings.map(key).sort());
+    // a stale row would have kept the old wall index of the re-attached right-wall door (1)
+    expect(rows.filter((r) => r.wallIndex === 1 && r.offset === 1.0)).toHaveLength(doc.openings.filter((o) => o.wallIndex === 1 && o.offset === 1.0).length);
+  });
+
+  it('review 5: a union that moves or drops A\'s openings but adds none still rewrites the rows', async () => {
+    const u = await user();
+    // B only meets the right wall high up: A's doors at the bottom and left stay, the door at 3.5 on the right wall is swallowed; B has no doors
+    const f = await pair(u, { bDoors: [] });
+    await merged(u, f, 200);
+    const doc = await roomDoc(f.a.room.id);
+    const rows = await t.prisma.roomOpening.findMany({ where: { roomId: f.a.room.id } });
+    expect(rows.map((r) => `${r.id}:${r.wallIndex}:${r.offset}`).sort()).toEqual(doc.openings.map((o) => `${o.id}:${o.wallIndex}:${o.offset}`).sort());
+    expect(doc.openings).toHaveLength(3);
+  });
+
+  it('review 6: a design of A holding a design zone (WALL_ZONE) blocks the UNION with ROOM_HAS_DESIGN', async () => {
+    const u = await user();
+    const f = await pair(u);
+    const wallId = f.a.room.document.walls![0]!.id;
+    await t.prisma.design.create({
+      data: { userId: u.id, roomId: f.a.room.id, name: 'D', itemCount: 0, scene: { ...emptyScene(f.a.room.id), designZones: [{ id: 'dz1', kind: 'WALL_ZONE', wallId, from: 0, to: 1, finish: { key: 'wall/paint-blue' } }] } as unknown as Prisma.InputJsonValue },
+    });
+    const b = await counts(f);
+    expect(await merged(u, f, 409)).toMatchObject({ code: 'ROOM_HAS_DESIGN', details: { roomId: f.a.room.id, name: 'Salon' } });
+    expect(await counts(f)).toEqual(b);
+  });
+
   it('a garden is never merged, partial or not', async () => {
     const u = await user();
     const f = await pair(u);

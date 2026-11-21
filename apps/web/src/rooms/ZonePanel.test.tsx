@@ -70,7 +70,7 @@ const submit = async (form: Element | null) => { await act(async () => { form!.d
 const saved = () => (state.update.mock.calls[0]![0] as { id: string; input: { zones: RoomZone[]; baseUpdatedAt: string } });
 
 beforeEach(() => {
-  state.api.mockReset().mockResolvedValue({ updatedAt: '2026-11-20T11:00:00.000Z', document: { zones: undefined } });
+  state.api.mockReset().mockResolvedValue({ updatedAt: '2026-11-20T11:00:00.000Z', document: { zones: undefined, floorPolygon: FLOOR } });
   state.update.mockReset().mockResolvedValue({});
 });
 afterEach(() => { act(() => root.unmount()); el.remove(); vi.restoreAllMocks(); });
@@ -181,7 +181,7 @@ describe('"Alan çiz"', () => {
 
 describe('rename, retype, delete', () => {
   const zones = [zone('zm_abc', [[0, 0], [3, 0], [3, 4], [0, 4]], { name: 'Odacık' }), zone('zc_1_R', [[3, 0], [6, 0], [6, 4], [3, 4]], { name: 'Salon' })];
-  beforeEach(() => { state.api.mockResolvedValue({ updatedAt: '2026-11-20T11:00:00.000Z', document: { zones } }); });
+  beforeEach(() => { state.api.mockResolvedValue({ updatedAt: '2026-11-20T11:00:00.000Z', document: { zones, floorPolygon: FLOOR } }); });
   it('renames one zone: the whole list goes back, the other zone and the ids as they were', async () => {
     await mount(home(zones));
     await click(q('zone-rename-zm_abc'));
@@ -205,7 +205,7 @@ describe('rename, retype, delete', () => {
     expect(saved().input.zones.map((z) => z.id)).toEqual(['zc_1_R']);
   });
   it('deleting the last zone sends an empty list', async () => {
-    state.api.mockResolvedValue({ updatedAt: 'x', document: { zones: [zones[1]] } });
+    state.api.mockResolvedValue({ updatedAt: 'x', document: { zones: [zones[1]], floorPolygon: FLOOR } });
     await mount(home([zones[1]!]));
     await click(q('zone-delete-zc_1_R'));
     await click(q('zone-confirm-yes-zc_1_R'));
@@ -227,7 +227,19 @@ describe('conflicts and errors', () => {
     expect(ed().mode).toBe('idle');
   });
   it('the room was changed before the save (its zones differ from what the user saw): no PATCH, reload, message', async () => {
-    state.api.mockResolvedValue({ updatedAt: 'x', document: { zones: [zone('other', [[0, 0], [3, 0], [3, 4], [0, 4]])] } });
+    state.api.mockResolvedValue({ updatedAt: 'x', document: { zones: [zone('other', [[0, 0], [3, 0], [3, 4], [0, 4]])], floorPolygon: FLOOR } });
+    await mount(home());
+    await click(q('zone-start-area'));
+    for (const p of [[1, 1], [4, 1], [4, 3]] as Vec2[]) await tap(p);
+    await click(q('zone-close-area'));
+    await typeInto(q('zone-side-name-0') as HTMLInputElement, 'Yemek');
+    await submit(q('zone-form'));
+    expect(state.update).not.toHaveBeenCalled();
+    expect(q('zone-error')!.getAttribute('data-code')).toBe('changed');
+    expect(client.invalidateQueries).toHaveBeenCalledWith({ queryKey: ['homes'] });
+  });
+  it('the room\'s floor changed before the save (same zones, other floor polygon): no PATCH, reload, message', async () => {
+    state.api.mockResolvedValue({ updatedAt: 'x', document: { zones: undefined, floorPolygon: FLOOR.map(([x, z]) => [x + 0.5, z] as Vec2) } });
     await mount(home());
     await click(q('zone-start-area'));
     for (const p of [[1, 1], [4, 1], [4, 3]] as Vec2[]) await tap(p);

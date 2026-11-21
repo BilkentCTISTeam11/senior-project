@@ -1234,7 +1234,7 @@ export class RoomsService {
   /**
    * P3-4d S2: writes `prepareMergeDocument`'s result into A in the caller's transaction (the caller holds the home lock and has read
    * `existing` under it): compare-and-set on A's `updatedAt` (409 `ROOM_CHANGED`), `captureStatus` PENDING when the check has to run
-   * again, and A's `room_openings` rows replaced when the merge added openings (B's rows stay as they are, with the soft-deleted room).
+   * again, and A's `room_openings` rows replaced when A's openings changed (added, dropped, moved to another wall or offset; B's rows stay as they are, with the soft-deleted room).
    */
   async writeMergeInTx(tx: Prisma.TransactionClient, userId: string, existing: Room, prepared: { document: RoomDocument; changed: boolean }): Promise<void> {
     const { document } = prepared;
@@ -1248,9 +1248,12 @@ export class RoomsService {
       },
     });
     if (result.count === 0) throw new ConflictException({ code: 'ROOM_CHANGED', message: 'The room changed. Reload and try again.' });
-    // raw-room: only the stored facts' opening ids are compared
-    const before = new Set(RoomDocumentSchema.parse(existing.document).openings.map((o) => o.id));
-    if (document.openings.some((o) => !before.has(o.id))) {
+    // raw-room: only the stored facts' openings are compared (id, wall and offset: a re-attached door keeps its id but not its wall)
+    const key = (o: { id: string; wallIndex: number; offset: number }) => `${o.id}:${o.wallIndex}:${o.offset}`;
+    // raw-room: see above
+    const before = RoomDocumentSchema.parse(existing.document).openings.map(key).sort();
+    const after = document.openings.map(key).sort();
+    if (before.length !== after.length || before.some((k, i) => k !== after[i])) {
       await tx.roomOpening.deleteMany({ where: { roomId: existing.id } });
       await tx.roomOpening.createMany({ data: document.openings.map((o) => ({ id: o.id, roomId: existing.id, ...openingRow(o) })) });
     }

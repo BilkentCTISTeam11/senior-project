@@ -140,7 +140,10 @@ export function useZoneEditor({ home, spaceId, canDraw }: { home: HomeDetail | u
     try {
       // The home read carries no room version, so the room is read first: its zones must still be the ones the user was looking at.
       const fresh = await api<RoomView>(`/rooms/${space.room.id}`);
-      if (!sameZones(fresh.document.zones, space.room.zones)) {
+      // The zones were drawn against the floor the user saw: a changed floor (or changed zones) reloads instead of saving.
+      const freshFloor = fresh.document.floorPolygon as Vec2[] | undefined;
+      const sameFloor = !!freshFloor && freshFloor.length === floor.length && freshFloor.every((p, i) => Math.abs(p[0] - floor[i]![0]) < 1e-6 && Math.abs(p[1] - floor[i]![1]) < 1e-6);
+      if (!sameFloor || !sameZones(fresh.document.zones, space.room.zones)) {
         void queryClient.invalidateQueries({ queryKey: ['homes'] });
         setError('changed');
         reset();
@@ -158,7 +161,7 @@ export function useZoneEditor({ home, spaceId, canDraw }: { home: HomeDetail | u
     } finally {
       setBusy(false);
     }
-  }, [space, queryClient, updateRoom, reset]);
+  }, [space, floor, queryClient, updateRoom, reset]);
 
   const onPlanPoint = useCallback((homePoint: Vec2) => {
     if (!space || mode === 'idle' || naming || busy) return;
