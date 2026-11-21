@@ -181,6 +181,15 @@ describe('point-range templates (M9 N9)', () => {
     expect(pickProxyTemplate(scan(1.9, 1.9, 1), [t])).toBeUndefined(); // 1.28
     expect(pickProxyTemplate(scan(1.5, 1.5, 1.5), [t])).toBeUndefined(); // 1.22
   });
+  it('accepts Σ|ln r| exactly at 1.2', () => {
+    const t = point();
+    expect(pickProxyTemplate(scan(Math.exp(0.6), Math.exp(0.6), 1), [t])).toBe(t);
+  });
+  it('keeps the range gate and the ratio when only the scan axis is thin', () => {
+    const t = point({ bounds: { w: 1, d: 0.1, h: 1 }, ranges: { widthMinCm: 100, widthMaxCm: 100, depthMinCm: 10, depthMaxCm: 10, heightMinCm: 100, heightMaxCm: 100 } });
+    expect(pickProxyTemplate(scan(1, 0.04, 1), [t])).toBeUndefined(); // 4 cm < 10 × 0.75
+    expect(pickProxyTemplate(scan(1, 0.08, 1), [t])).toBe(t);
+  });
   it('treats ranges within 0.5 cm as one size', () => {
     const t = point({ ranges: { widthMinCm: 100, widthMaxCm: 100.4, depthMinCm: 100, depthMaxCm: 100, heightMinCm: 100, heightMaxCm: 100 } });
     expect(pickProxyTemplate(scan(1.9, 1, 1), [t])).toBe(t);

@@ -76,6 +76,7 @@ export function pickProxyTemplate<T extends ProxyTemplate>(
     // M9 N9: a template sized at one point on every axis (the Kenney seed) is stretched to the scanned size anyway,
     // so the shape cap decides; thin axes (< 5 cm: rug height, mirror depth) keep the range gate.
     const point = limits.every(([min, max]) => isPointRange(min!, max!));
+    // `thin` (either side < 5 cm) keeps the range gate; the ratio below is skipped only when both sides are thin.
     const thin = (i: number) => axes[i]! < THIN_M || bounds[i]! < THIN_M;
     if (
       !cm.every(
