@@ -15,6 +15,7 @@ import {
   type CeilingArea,
   type CeilingFrame,
   CeilingFrameSchema,
+  DESIGN_ID_PREFIX,
   RaisedAreaSchema,
   RoomStructureSchema,
   RoomZoneSchema,
@@ -649,6 +650,7 @@ export class RoomsService {
       zonesInput,
     );
     assertOpeningKinds(dto.openings ?? [], dto.structureOpenings ?? []);
+    assertOpeningIdsNotReserved(dto.openings ?? []);
     // A design-share copy (`copyDocument`) keeps source CAPTURE but has no scanned objects and no capture status: nothing was scanned
     // by this user, so its geometry edits are not queued for capture checks (they would only raise a "check" badge). A scanned room
     // always has a status from creation on; a pre-M8 scan without one is still checked while it has scanned objects.
@@ -1313,6 +1315,7 @@ export class RoomsService {
         { zones: zonesInput },
       );
       assertOpeningKinds(openingsInput, structureOpeningsInput);
+      assertOpeningIdsNotReserved(openingsInput);
       const room = await this.persistDocument(db, userId, name, document, source === RoomSource.CAPTURE);
       if (!withHome) return { room: { ...room, space: null }, originShift };
       const home = await this.homes.createForRoom(db, { id: room.id, userId });
@@ -1980,6 +1983,20 @@ export function assertOpeningKinds(
       details,
     });
   }
+}
+
+/**
+ * LV-8f-4 leak guard: `dz:` ids belong to the effective room of a design (designed wall openings); a room write that carries one would turn a
+ * design-only opening into a room fact. The web never sends one (writers read the raw room); this is the server backstop.
+ */
+export function assertOpeningIdsNotReserved(input: readonly Pick<OpeningInputDto, 'id'>[]): void {
+  const index = input.findIndex((o) => o.id?.startsWith(DESIGN_ID_PREFIX));
+  if (index >= 0)
+    throw new BadRequestException({
+      code: 'OPENING_ID_RESERVED',
+      message: `Opening ${index + 1}: ids starting with "${DESIGN_ID_PREFIX}" are reserved for designed openings.`,
+      details: [{ list: 'openings', index }],
+    });
 }
 
 /**
