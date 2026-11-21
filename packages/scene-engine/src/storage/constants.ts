@@ -70,10 +70,9 @@ export const DRAWER_BOX = { t: 0.012, sideClearance: 0.013, backSetback: 0.02, d
 
 /** `storage-sliding`: the interior stops this far behind the carcass front; the two tracks live in that zone. */
 export const SLIDING_TRACK_ZONE = 0.085;
-/** A sliding panel (and the frame of a mirror or glass panel) is this thick; panels on the two tracks overlap by `SLIDING_OVERLAP`. */
-export const SLIDING_PANEL_T = 0.02;
+/** Neighbouring panels (on the two tracks) overlap by this much. */
 export const SLIDING_OVERLAP = 0.025;
-/** Panel faces, measured back from the carcass front: the front track's panel and the rear track's panel (clear of each other by 10 mm). */
+/** Panel faces `[front, back]`, measured back from the carcass front: the front track's panel and the rear track's panel, each 20 mm thick (also the frame of a mirror or glass panel), clear of each other by 10 mm. */
 export const SLIDING_FACE = { front: [0.01, 0.03], rear: [0.04, 0.06] } as const;
 /** The top and bottom track rails: height; they span both tracks in depth (`SLIDING_TRACK_Z`, back from the carcass front). */
 export const SLIDING_TRACK_H = 0.015;
