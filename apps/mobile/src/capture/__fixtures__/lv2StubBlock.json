@@ -1,0 +1,275 @@
+{
+ "architecture": {
+  "alignment": {
+   "applied": "live",
+   "degenerate": false,
+   "evidence": "processed.before",
+   "floorDelta": 0.0,
+   "floorY": 0.12,
+   "floorYSession": 0.11,
+   "liveToProcessedDy": 0.01,
+   "matchedFraction": 0.8,
+   "medianPeak": 0.015,
+   "normalSpan": 90.0,
+   "pointShare": 1.0,
+   "wallMad": 0.008,
+   "wallPeak": 0.015,
+   "wallsExcluded": [],
+   "wallsUsed": 4
+  },
+  "floor": {
+   "analysis": "lv2-1",
+   "baseOffset": 0.0,
+   "belowResolution": 0,
+   "boxChecks": [
+    {
+     "centre": [
+      4.5,
+      1.2
+     ],
+     "elevation": 0.3,
+     "height": 0.35,
+     "observed": 0.6911,
+     "spread": 0.008
+    }
+   ],
+   "coverage": 0.8074,
+   "coverageBaseAndTop": 0.8074,
+   "levels": [
+    {
+     "area": 17.7325,
+     "elevation": 0.0,
+     "mad": 0.009
+    },
+    {
+     "area": 3.3213,
+     "elevation": 0.3,
+     "mad": 0.008
+    }
+   ],
+   "noiseMad": 0.009,
+   "ramps": [],
+   "regions": [
+    {
+     "area": 3.5521,
+     "confidence": "MEDIUM",
+     "coverage": 0.8807,
+     "edges": [
+      {
+       "a": [
+        4.4,
+        0.8
+       ],
+       "b": [
+        4.4,
+        4.88
+       ],
+       "endKinds": [
+        "obstacle",
+        "wall"
+       ],
+       "inferredLength": 0.1964,
+       "observed": 0.9519,
+       "observedLength": 3.8836,
+       "obstacleFaces": [
+        [
+         [
+          4.4,
+          0.0
+         ],
+         [
+          4.4,
+          0.8
+         ]
+        ],
+        null
+       ],
+       "obstacleTypes": [
+        "wall",
+        null
+       ],
+       "riser": null,
+       "rms": 0.0267,
+       "snapAngleDeg": 10.98,
+       "snapShifts": [
+        0.2655,
+        0.4878
+       ],
+       "snapped": true,
+       "toElevation": 0.0
+      }
+     ],
+     "elevation": 0.3,
+     "floorBeneath": 0.0,
+     "holes": [],
+     "kind": "raised",
+     "mad": 0.008,
+     "objectOverlap": 0.0,
+     "polygon": [
+      [
+       4.8147,
+       4.6423
+      ],
+      [
+       4.4309,
+       2.4068
+      ],
+      [
+       4.187,
+       1.5403
+      ],
+      [
+       4.165,
+       1.0242
+      ],
+      [
+       4.3423,
+       0.9961
+      ],
+      [
+       4.399,
+       0.8393
+      ],
+      [
+       4.5407,
+       0.7898
+      ],
+      [
+       4.8586,
+       0.8034
+      ],
+      [
+       4.9715,
+       1.0017
+      ],
+      [
+       5.3434,
+       1.0212
+      ],
+      [
+       5.4,
+       1.1726
+      ],
+      [
+       5.4,
+       4.6166
+      ],
+      [
+       5.2696,
+       4.88
+      ],
+      [
+       4.8935,
+       4.88
+      ]
+     ],
+     "reachable": true,
+     "samples": 41253,
+     "wallContact": 0.4699
+    }
+   ],
+   "unknown": [
+    [
+     [
+      2.4695,
+      0.9413
+     ],
+     [
+      2.4932,
+      -0.0071
+     ],
+     [
+      4.3754,
+      -0.0074
+     ],
+     [
+      4.418,
+      0.8161
+     ],
+     [
+      4.2121,
+      0.8268
+     ],
+     [
+      4.2082,
+      0.9848
+     ],
+     [
+      3.5759,
+      0.969
+     ],
+     [
+      3.3993,
+      1.0753
+     ],
+     [
+      3.37,
+      0.9796
+     ],
+     [
+      3.0207,
+      1.0342
+     ],
+     [
+      2.69,
+      0.9784
+     ],
+     [
+      2.5611,
+      1.0701
+     ]
+    ]
+   ],
+   "unplaced": false
+  },
+  "frame": "processed",
+  "sampling": {
+   "cell": 0.05,
+   "cellCapHit": false,
+   "frames": 150,
+   "reducedRateSeconds": 0.0,
+   "seconds": 75.0,
+   "segments": 1,
+   "stride": 2
+  },
+  "version": 1
+ },
+ "room": {
+  "ceilingHeight": 2.7,
+  "floorPolygon": [
+   [
+    0.0,
+    0.0
+   ],
+   [
+    5.4,
+    0.0
+   ],
+   [
+    5.4,
+    4.88
+   ],
+   [
+    0.0,
+    4.88
+   ]
+  ],
+  "stairsBoxes": [
+   {
+    "top": 1.2,
+    "x0": 4.4,
+    "x1": 5.4,
+    "z0": 0.0,
+    "z1": 0.8
+   },
+   {
+    "top": 0.35,
+    "x0": 4.2,
+    "x1": 4.8,
+    "z0": 0.8,
+    "z1": 1.6
+   }
+  ]
+ },
+ "source": "lv2_synth case stub_l1, 8 mm cell noise, seed 1, replay.regions_block (synthetic, no scan data)"
+}

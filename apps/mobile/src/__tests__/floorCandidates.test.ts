@@ -1,4 +1,5 @@
-import { withoutRebase } from '../capture/floorCandidates';
+import { usableFloor, withoutRebase } from '../capture/floorCandidates';
+import lv2StubBlock from '../capture/__fixtures__/lv2StubBlock.json';
 import { deriveLevel, deriveLevelCandidate } from '../capture/levels';
 import { normalizeCapture, rebaseInput, rebaseStairEvidence } from '../capture/normalizeCapture';
 import { captureTransform, sampleScanV2 } from '../capture/sample';
@@ -424,7 +425,7 @@ describe('free polygon from an obstacle-bounded edge (Rev 3, L1-like, synthetic)
     measured(first(stubFloor({}, {}, { obstacleFaces: [[[5.0, 1.0], [5.81, 1.6]], null] })));
     // the face belongs to a stairs box the veto removed
     const box = stairsObject(5.285, 0.77, 1.05, 1.53, 0.2);
-    const flat = stubFloor({ boxChecks: [{ centre: [5.285, 0.77], observed: 0.9, elevation: 0, height: 0, spread: 0 }] }, {}, { obstacleType: 'stairs', obstacleFaces: [[[5.81, 0.005], [5.81, 1.535]], null] });
+    const flat = stubFloor({ boxChecks: [{ centre: [5.285, 0.77], observed: 0.9, elevation: 0, height: 0, spread: 0 }] }, {}, { obstacleTypes: ['stairs', null], obstacleFaces: [[[5.81, 0.005], [5.81, 1.535]], null] });
     const verdict = derive(flat, [box]);
     expect(verdict.vetoed).toEqual([0]);
     measured(verdict.candidates[0]!);
@@ -527,7 +528,7 @@ describe('free polygon from an obstacle-bounded edge (Rev 3, L1-like, synthetic)
     });
 
     it('a stairs box the region overlaps with its top near the region height is a tread, never the obstacle', () => {
-      const face = { obstacleType: 'stairs' as const, obstacleFaces: [[[5.8, 1.7], [5.8, 2.7]], null] as [[[number, number], [number, number]] | null, null] };
+      const face = { obstacleTypes: ['stairs', null] as ['stairs', null], obstacleFaces: [[[5.8, 1.7], [5.8, 2.7]], null] as [[[number, number], [number, number]] | null, null] };
       const edgePatch = { ...face, a: [5.81, 1.65] as [number, number] };
       const tall = first(stubFloor({}, {}, edgePatch), [stairsObject(5.5, 2.2, 0.6, 1.0, 1.63)]);
       expect(tall).toMatchObject({ drawable: true, shape: 'polygon' });
@@ -544,5 +545,49 @@ describe('free polygon from an obstacle-bounded edge (Rev 3, L1-like, synthetic)
     expect(home.proposal).toBeUndefined();
     expect(home.candidates[0]).toMatchObject({ drawable: false, reason: 'homeRebase' });
     expect(derive().candidates.filter((c) => c.proposed)).toHaveLength(1);
+  });
+});
+
+/**
+ * Cross-language contract (LV-2 extractor <-> LV-3 consumer): `lv2StubBlock.json` is the `architecture` block the PYTHON REFERENCE emits for the synthetic
+ * L1-like stub room (lv2_synth case `stub_l1`, 8 mm cell noise, seed 1, `replay.regions_block`); synthetic data only. Regenerate in the LV-2 worktree
+ * (feature/lv-next, apps/mobile/scripts/lv1) with a script that does:
+ *   case = synth.CASES["stub_l1"](); raw = synth.build_scan(case, synth.Noise(cell_mad_mm=8.0), 1); block, _ = replay.regions_block(raw, False)
+ * and writes {source, room: {floorPolygon, ceilingHeight, stairsBoxes}, architecture: block} (indent 1, sorted keys) to this fixture.
+ */
+describe('the extractor block feeds the consumer unchanged (cross-language contract)', () => {
+  const fx = lv2StubBlock as unknown as { room: { floorPolygon: [number, number][]; ceilingHeight: number; stairsBoxes: { x0: number; z0: number; x1: number; z1: number; top: number }[] }; architecture: CaptureResultV2['architecture'] };
+  const scan = (): CaptureResultV2 => ({ ...sampleScanV2(), architecture: fx.architecture });
+  const objects = fx.room.stairsBoxes.map((b) => stairsObject((b.x0 + b.x1) / 2, (b.z0 + b.z1) / 2, b.x1 - b.x0, b.z1 - b.z0, b.top));
+
+  it('the block is usable and the edge carries per-end arrays', () => {
+    const usable = usableFloor(scan());
+    expect(usable).not.toBeNull();
+    const e = usable!.floor.regions[0]!.edges[0]!;
+    expect(e.endKinds).toEqual(['obstacle', 'wall']);
+    expect(e.obstacleFaces).toEqual([[[4.4, 0], [4.4, 0.8]], null]);
+    expect(e.obstacleTypes).toEqual(['wall', null]);
+    expect(e).not.toHaveProperty('obstacleFace');
+  });
+
+  it('gives a drawable polygon: the 4.08 m edge, the hall north of the stub not raised', () => {
+    const { floor } = usableFloor(scan())!;
+    const c = deriveFloorCandidates(floor, roomInput(fx.room.floorPolygon, objects), [], fx.room.ceilingHeight).candidates[0]!;
+    expect(c).toMatchObject({ drawable: true, shape: 'polygon', proposed: true });
+    expect(Math.hypot(c.build!.b[0] - c.build!.a[0], c.build!.b[1] - c.build!.a[1])).toBeCloseTo(4.08, 2);
+    const ring = c.raised!.polygon!;
+    expect(Math.min(...ring.map((p) => p[1]))).toBeGreaterThanOrEqual(0.8 - 1e-6);
+  });
+
+  it('a malformed per-end array ignores the block whole; absent arrays mean no obstacles', () => {
+    const clone = () => JSON.parse(JSON.stringify(fx.architecture)) as NonNullable<CaptureResultV2['architecture']>;
+    const bad = clone();
+    (bad.floor!.regions[0]!.edges[0]! as { obstacleTypes: unknown }).obstacleTypes = 'wall';
+    expect(usableFloor({ ...sampleScanV2(), architecture: bad })).toBeNull();
+    const none = clone();
+    delete none.floor!.regions[0]!.edges[0]!.obstacleFaces;
+    delete none.floor!.regions[0]!.edges[0]!.obstacleTypes;
+    const { floor } = usableFloor({ ...sampleScanV2(), architecture: none })!;
+    expect(deriveFloorCandidates(floor, roomInput(fx.room.floorPolygon, objects), [], 2.7).candidates[0]).toMatchObject({ drawable: false });
   });
 });

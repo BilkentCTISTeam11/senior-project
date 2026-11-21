@@ -60,7 +60,7 @@ export const floorThresholds = {
   gridCoarseArea: 60,
   gridMaxArea: 200,
   /** A stairs box a region overlaps whose top is this close to the region's elevation is a tread of the measured step, never an obstacle (§14). */
-  treadTopTolerance: 0.10,
+  treadTopTolerance: 0.15,
   /** Validator range of a raised area. */
   elevationMin: 0.02,
   elevationMax: 1.0,
@@ -132,13 +132,13 @@ const isRing = (r: unknown, min = 3, max = 64): r is Vec2[] => Array.isArray(r) 
 const cm = (value: number) => Math.round(value * 100) / 100;
 
 const END_KINDS = ['observed', 'wall', 'obstacle', 'stopped'];
+const OBSTACLE_TYPES = ['wall', 'stairs', 'column'];
 const isFace = (f: unknown) => Array.isArray(f) && f.length === 2 && isPoint(f[0]) && isPoint(f[1]);
 /** Rev 6/8 edge fields are optional; when present they must be well formed (else the block is ignored whole, like any malformed number). */
 function validEdgeExtras(e: CaptureFloorEdge) {
   return (e.endKinds === undefined || (Array.isArray(e.endKinds) && e.endKinds.length === 2 && e.endKinds.every((k) => END_KINDS.includes(k))))
-    && (e.obstacleFace === undefined || isFace(e.obstacleFace))
     && (e.obstacleFaces === undefined || (Array.isArray(e.obstacleFaces) && e.obstacleFaces.length === 2 && e.obstacleFaces.every((f) => f === null || isFace(f))))
-    && (e.obstacleType === undefined || e.obstacleType === 'wall' || e.obstacleType === 'stairs');
+    && (e.obstacleTypes === undefined || (Array.isArray(e.obstacleTypes) && e.obstacleTypes.length === 2 && e.obstacleTypes.every((t) => t === null || OBSTACLE_TYPES.includes(t))));
 }
 
 function validRegion(region: unknown): region is CaptureFloorRegion {
@@ -181,7 +181,6 @@ export function transformFloor(floor: CaptureFloorLevels, toRoom: (p: Vec2) => V
       ...region, polygon: ring(region.polygon), holes: region.holes.map(ring),
       edges: region.edges.map((edge) => ({
         ...edge, a: toRoom(edge.a), b: toRoom(edge.b),
-        ...(edge.obstacleFace ? { obstacleFace: [toRoom(edge.obstacleFace[0]), toRoom(edge.obstacleFace[1])] as [Vec2, Vec2] } : {}),
         ...(edge.obstacleFaces ? { obstacleFaces: edge.obstacleFaces.map((f) => f && [toRoom(f[0]), toRoom(f[1])]) as CaptureFloorEdge['obstacleFaces'] } : {}),
       })),
     })),
@@ -379,7 +378,7 @@ function fitPolygon(region: CaptureFloorRegion, input: CaptureRoomInput, ctx: Po
       continue;
     }
     if (kind !== 'obstacle') return null;
-    const face = faces[i] ?? (edge.obstacleFace && segmentDistance(p, edge.obstacleFace[0], edge.obstacleFace[1]) <= floorThresholds.endReach ? edge.obstacleFace : null);
+    const face = faces[i];
     if (!face || segmentDistance(p, face[0], face[1]) > floorThresholds.endReach) return null;
     if (Math.hypot(face[1][0] - face[0][0], face[1][1] - face[0][1]) < floorThresholds.faceMin - 1e-9) return null;
     const f = unit(face[0], face[1]);
@@ -387,9 +386,10 @@ function fitPolygon(region: CaptureFloorRegion, input: CaptureRoomInput, ctx: Po
     const alongEdge = angleBetween(d, f);
     if (!wallDirs.some((w) => angleBetween(w, f) <= floorThresholds.faceAxisDegrees + 1e-9)) return null;
     if (!(alongEdge <= floorThresholds.faceAxisDegrees + 1e-9 || alongEdge >= 90 - floorThresholds.faceAxisDegrees - 1e-9)) return null;
-    if (edge.obstacleType === 'stairs' || !edge.obstacleType) {
+    const type = edge.obstacleTypes?.[i] ?? null;
+    if (type === 'stairs' || !type) {
       const box = boxOfFace(face, input);
-      if (box >= 0 ? ctx.vetoed.includes(box) || ctx.objectMeta[box]?.suggested || isTreadOf(input.capturedObjects[box]!, region) : edge.obstacleType === 'stairs') return null;
+      if (box >= 0 ? ctx.vetoed.includes(box) || ctx.objectMeta[box]?.suggested || isTreadOf(input.capturedObjects[box]!, region) : type === 'stairs') return null;
     }
     ends.push(p);
     usedFaces.push([face[0], face[1]]);
@@ -466,7 +466,7 @@ const sorted = (candidates: FloorCandidate[]): FloorCandidate[] => {
   return ordered.map((candidate, index) => ({ ...candidate, proposed: index === 0 && candidate.drawable }));
 };
 
-/** A stairs box the measured step region overlaps (15 %) whose top is within 10 cm of the region's height: a tread of that step, not an obstacle (§14). */
+/** A stairs box the measured step region overlaps (15 %) whose top is within 15 cm of the region's height: a tread of that step, not an obstacle (§14). */
 export function isTreadOf(box: CaptureRoomInput['capturedObjects'][number], region: { polygon: Vec2[]; holes: Vec2[][]; elevation: number }): boolean {
   return isLevelObject(box) && Math.abs(box.position.y + box.height - region.elevation) <= floorThresholds.treadTopTolerance + 1e-9
     && boxOverlapsRegion(box, region as CaptureFloorRegion);

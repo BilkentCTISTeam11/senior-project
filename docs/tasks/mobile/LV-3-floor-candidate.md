@@ -188,8 +188,8 @@ Part 1 (normalizer, no UI): `floorCandidates.ts`, `rebase.ts`, `architecture.flo
 (§3) would paint the hall strip raised (a 29 cm first tread; P3-6's stair solid check may refuse it). A split cannot end on an obstacle: `deriveSplitRegion` cuts the room
 wall to wall and the validator requires the stored polygon to equal that region (`raisedAreas.ts:305-322`).
 
-1. **Block input (LV-2 Rev 8).** Edges carry `endKinds` (`observed|wall|obstacle|stopped`), `snapped`, and for an `obstacle` end the face endpoints `obstacleFace [[x,z],[x,z]]` and
-   `obstacleType` (`wall|stairs`) in the processed frame; `transformFloor` moves them like edges (no ids: the normalizer reorders objects). Without them: today's behaviour.
+1. **Block input (LV-2 Rev 8).** Edges carry `endKinds` (`observed|wall|obstacle|stopped`), `snapped`, and one shape only, per-end arrays ordered as `endKinds`: `obstacleFaces ([[x,z],[x,z]] | null)[]` and
+   `obstacleTypes ('wall'|'stairs'|'column'|null)[]` (non-null exactly where the end is `obstacle`) in the processed frame; absent arrays = no obstacles, malformed -> block ignored whole; no singular `obstacleFace` / `obstacleType`; `transformFloor` moves them like edges (no ids: the normalizer reorders objects). Without them: today's behaviour.
 2. **Polygon candidate** (shape `polygon`, tried after `split` and `wall` fail; normalizer only). Conditions, all required:
    - the main edge is straight and, after Rev 8, each end is `wall` or `obstacle` (within 10 cm of the room polygon or of the transformed face); an `observed` or `stopped` end -> measured only;
    - an obstacle is never a stairs box that is vetoed (§3.6) or stands on observed flat floor (`boxChecks`), never a `suggested` object, and an interior wall must be >= 0.5 m long;
@@ -233,4 +233,6 @@ wall to wall and the validator requires the stored polygon to equal that region 
 The acceptance keep side is the build's `side`, not the vertex mean. A leftover patch with an inner part (> 0.30 m inside the outline) of diagonal >= 1.0 m and area >= 0.15 m2 is refused
 whatever the erosion says (`stripLength`, `stripArea`, `stripClearance`, provisional); a snapped edge spares base floor within 0.5 m on BOTH sides of the line. `finalizePolygon` never drops a
 room-corner vertex (1 mm). Grid cost: 10 cm sampling above 60 m2 (`gridCoarseArea`), skipped (measured only) above 200 m2 (`gridMaxArea`). Tread exception on the JS side: a stairs box the region
-overlaps (15 %) with its top within 10 cm of the region height (`treadTopTolerance`) is no obstacle: not a face carrier, not counted by the Düzelt swap refusal.
+overlaps (15 %) with its top within 15 cm of the region height (`treadTopTolerance`, provisional, same as the extractor's `TREAD_TOP_TOL_M`; was 10 cm, L1's tread sits at 9.7 cm) is no obstacle: not a face carrier, not counted by the Düzelt swap refusal.
+
+**Rev 8 contract fix (2026-11-21).** The extractor's real block is per-end arrays; the consumer used singular fields and rejected it. One shape now on both sides (above). Cross-language contract test: `src/capture/__fixtures__/lv2StubBlock.json` is the block the Python reference (`lv2_synth` case `stub_edge`, seed 1, 8 mm cell noise, via `replay.regions_block`) emits for the synthetic L1-like stub room; `floorCandidates.test.ts` feeds it through `usableFloor` / `deriveFloorCandidates`. Regenerate: in the LV-2 worktree (`apps/mobile/scripts/lv1`) build `synth.CASES["stub_l1"]()` with `synth.build_scan(case, synth.Noise(cell_mad_mm=8.0), 1)`, run `replay.regions_block(raw, False)` and write `{source, room, architecture}` (see the test's header comment). Synthetic data only.

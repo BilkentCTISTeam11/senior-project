@@ -22,7 +22,7 @@ export const kitchenSide = (patch: Partial<CaptureFloorRegion> = {}): CaptureFlo
 
 /** The step edge snapped to x = 5.81 (Rev 8): the north end stops on the wall stub's face, the south end on the south wall. */
 export const stubEdge = (patch: Partial<CaptureFloorEdge> = {}): CaptureFloorEdge => ({
-  ...edge([5.81, 1.6], [5.81, 5.68], { observed: 0.44 }), endKinds: ['obstacle', 'wall'], snapped: true, obstacleType: 'wall', obstacleFaces: [[[5.81, 0], [5.81, 1.6]], null], ...patch,
+  ...edge([5.81, 1.6], [5.81, 5.68], { observed: 0.44 }), endKinds: ['obstacle', 'wall'], snapped: true, obstacleTypes: ['wall', null], obstacleFaces: [[[5.81, 0], [5.81, 1.6]], null], ...patch,
 });
 
 /** The alcove and the dining table's floor, as the extractor reports them: unobserved patches. */
