@@ -54,6 +54,9 @@ Kod bunları beklemeden ilerliyor. Gerçek müşteriye, canlı açılışa ve ya
 
 ## Günlük
 
+- **2026-11-21 (dedektör):** ai-server GPU ~6–7 saat era8b eğitiminde; bu sürede sunucuda GPU işi yok. M9 era7 modeliyle
+  devam ediyor (era8 korkuluk/küpeşteyi öğrenmediği için verilmedi); era8b sonucu gelince model değişimi (M9-1g) planlanır.
+
 - **2026-11-21 (mutfak zemini demoda):** 9d + inceleme düzeltmeleri (dcbc834b) demoda (demo/all5 ac54d814). Hol kuralıyla
   mutfak alanı salon 1'de 9,25, salon 2'de 9,48 m² (önce 11,8 / 12,2). Test listesine **M9-28** eklendi. Mutfak zemininin
   gerçek sunucuya kaydı yalnız taklit sunucuyla test edildi; ilk gerçek kayıt senin testinde.
