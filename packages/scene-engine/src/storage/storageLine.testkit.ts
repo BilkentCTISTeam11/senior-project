@@ -5,7 +5,8 @@
 import { ConfigRevisionPayloadV2Schema, type ConfigModuleType, type ConfigRevisionPayloadV2, type ConfigStorageInteriorDeclaration, type StorageInterior } from '@keyif/scene-schema';
 import { CARCASS_DEFAULTS } from '../carcass/constants';
 import type { ResolvableRevision } from '../config';
-import { carcassLayout, type CarcassInput, type CarcassLayout } from '../carcass/parts';
+import { carcassLayout, type CarcassInput, type CarcassLayout, type Part } from '../carcass/parts';
+import { PART_LENGTH_AXIS, PART_WIDTH_AXIS } from '../carcass/partFormat';
 import { resolveStorageInteriorOf } from './resolve';
 
 export const STORAGE_LINE = CARCASS_DEFAULTS;
@@ -85,3 +86,51 @@ export function storageInput(
 }
 
 export const storageLayout = (...args: Parameters<typeof storageInput>): CarcassLayout => carcassLayout(storageInput(...args));
+
+/** Axis-aligned extent of a Part in units: [min, max] per module axis. */
+export function extent(p: Part): [number, number][] {
+  const ext: Record<'x' | 'y' | 'z', number> = { x: 0, y: 0, z: 0 };
+  ext[PART_LENGTH_AXIS[p.thicknessAxis]] = p.sizeMm[0];
+  ext[PART_WIDTH_AXIS[p.thicknessAxis]] = p.sizeMm[1];
+  ext[p.thicknessAxis] = p.sizeMm[2];
+  return (['x', 'y', 'z'] as const).map((a, i) => [p.positionMm[i]! - ext[a] / 2, p.positionMm[i]! + ext[a] / 2]);
+}
+
+/** True when two Parts share volume (touching faces do not count). */
+export const overlaps = (a: Part, b: Part) => {
+  const ea = extent(a);
+  const eb = extent(b);
+  return ea.every(([lo, hi], i) => Math.min(hi, eb[i]![1]) - Math.max(lo, eb[i]![0]) > 0);
+};
+
+/** mulberry32 (fast-check is not a dependency): a failure reproduces from the seed. */
+export const rng = (seed: number) => {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+};
+
+/** The default sliding preset as test data (3 panels, three bays, every front OPEN; not the seeded line, 09f). */
+export const SLIDING_PRESET = {
+  size: { width: 3.0, height: 2.4, depth: 0.65 },
+  interior: {
+    bays: [
+      { zones: [zone({ kind: 'SHELVES', n: 1, h: 400, front: 'OPEN' }), zone({ kind: 'HANG', front: 'OPEN' })] },
+      { zones: [zone({ kind: 'DRAWERS', n: 2, h: 300, front: 'OPEN' }), zone({ kind: 'SHELVES', n: 4, front: 'OPEN' })] },
+      { zones: [zone({ kind: 'HANG', front: 'OPEN' })] },
+    ],
+  },
+} as const satisfies { size: { width: number; height: number; depth: number }; interior: StorageInterior };
+
+/** The default corner presets: leg depth 580 mm, 1.0 x 1.0 m envelope; hinged (bi-fold) and open. */
+export const CORNER_PRESET = {
+  size: { width: 1.0, height: 2.4, depth: 1.0 },
+  options: { legDepth: 580 },
+  door: { bays: [{ zones: [zone({ kind: 'HANG', front: 'DOOR' })] }, { zones: [zone({ kind: 'SHELVES', n: 5, front: 'DOOR' })] }] },
+  open: { bays: [{ zones: [zone({ kind: 'HANG', front: 'OPEN' })] }, { zones: [zone({ kind: 'SHELVES', n: 2, h: 900, front: 'OPEN' }), zone({ kind: 'SHELVES', n: 3, front: 'OPEN' })] }] },
+} as const satisfies { size: { width: number; height: number; depth: number }; options: { legDepth: number }; door: StorageInterior; open: StorageInterior };

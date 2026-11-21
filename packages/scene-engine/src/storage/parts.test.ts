@@ -9,11 +9,11 @@ import { carcassConfigIssues, carcassFeasibility } from '../carcass/feasibility'
 import { meshTriangles, partsToMeshData } from '../carcass/mesh';
 import { carcassEnvelope, carcassLayout, type CarcassLayout, type Part } from '../carcass/parts';
 import { CARCASS_VARIANTS_WITHOUT_GENERATOR } from '../carcass/options';
-import { PART_LENGTH_AXIS, PART_WIDTH_AXIS, type CarcassInput } from '../carcass/partFormat';
+import { type CarcassInput } from '../carcass/partFormat';
 import { closedStorageFilter, frontSetsOf } from './parts';
 import { resolveStorageInteriorOf } from './resolve';
 import { zoneMaxUnits, zoneMinUnits } from './constants';
-import { STORAGE_LINE, STORAGE_PRESETS, storageInput, storageLayout, storagePayload } from './storageLine.testkit';
+import { STORAGE_LINE, STORAGE_PRESETS, extent, overlaps, rng, storageInput, storageLayout, storagePayload } from './storageLine.testkit';
 
 const DOOR = (extra: Partial<StorageZone> = {}): StorageZone => ({ kind: 'HANG', front: 'DOOR', ...extra });
 const one = (zones: StorageZone[], w?: number): StorageInterior => ({ bays: [{ ...(w ? { w } : {}), zones }] });
@@ -25,23 +25,9 @@ const layoutOf = (interior: StorageInterior, over: Parameters<typeof storageLayo
 const role = (parts: Part[], r: Part['role']) => parts.filter((p) => p.role === r);
 const narrow = { size: { width: 0.6, height: 2.2, depth: 0.6 } }; // one bay, 564 mm clear, a single leaf (0.60 m front)
 
-/** Axis-aligned extent in units: [min, max] per module axis. */
-function extent(p: Part): [number, number][] {
-  const ext: Record<'x' | 'y' | 'z', number> = { x: 0, y: 0, z: 0 };
-  ext[PART_LENGTH_AXIS[p.thicknessAxis]] = p.sizeMm[0];
-  ext[PART_WIDTH_AXIS[p.thicknessAxis]] = p.sizeMm[1];
-  ext[p.thicknessAxis] = p.sizeMm[2];
-  return (['x', 'y', 'z'] as const).map((a, i) => [p.positionMm[i]! - ext[a] / 2, p.positionMm[i]! + ext[a] / 2]);
-}
-const overlaps = (a: Part, b: Part) => {
-  const ea = extent(a);
-  const eb = extent(b);
-  return ea.every(([lo, hi], i) => Math.min(hi, eb[i]![1]) - Math.max(lo, eb[i]![0]) > 0);
-};
-
 describe('registry', () => {
-  it('storage, filler and end panel have generators; sliding and corner wait for 09c', () => {
-    expect([...CARCASS_VARIANTS_WITHOUT_GENERATOR].sort()).toEqual(['storage-corner', 'storage-sliding']);
+  it('every storage variant has a generator (sliding and corner arrived in 09c)', () => {
+    expect([...CARCASS_VARIANTS_WITHOUT_GENERATOR]).toEqual([]);
   });
 });
 
@@ -353,17 +339,6 @@ describe('phone budgets (§10), triangles of the merged slot meshes', () => {
 });
 
 describe('property: parts stay inside the envelope and do not overlap except at joints', () => {
-  /** mulberry32 (fast-check is not a dependency): a failure reproduces from the seed. */
-  const rng = (seed: number) => {
-    let a = seed >>> 0;
-    return () => {
-      a = (a + 0x6d2b79f5) >>> 0;
-      let t = a;
-      t = Math.imul(t ^ (t >>> 15), t | 1);
-      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-    };
-  };
   const randomInterior = (r: () => number): StorageInterior => {
     const int = (lo: number, hi: number) => lo + Math.floor(r() * (hi - lo + 1));
     const bays = int(1, 3);
