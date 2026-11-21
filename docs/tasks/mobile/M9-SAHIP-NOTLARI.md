@@ -15,6 +15,10 @@ değişiklikleri durur. Yeni not geldikçe bu dosyayı güncelliyorum.
 4. **Doğrulama taramaları:** salon, mutfak, bir yatak odası; tek oda ve ev modunda, aynı gün, test hesabıyla.
 5. **Test hesabında boyuta göre otomatik yerleştirme** (`ROOM_MATCH_SIZE_AUTO_MODE=fits`, yalnız senin hesabın) canlıda
    açılacaksa onayın.
+6. **Demoya genel modelleri yükleme (N9c):** yerel demo DB'sinde hiç genel model (şablon) yok; ürünü olmayan her eşya
+   kutu görünüyor. Komut senin (demo DB'sine yazar): `renoda-demo5` içinde
+   `pnpm --filter @keyif/api proxy-meshes:import --admin <demo admin e-postan> --dry-run`, çıktı temizse `--dry-run`
+   olmadan. Testten önce yapılırsa test turu genel modelleri de gösterir.
 
 ## Sana ait (avukat, CON-12, KVKK) — ben beklemiyorum
 
@@ -44,6 +48,8 @@ Kod bunları beklemeden ilerliyor. Gerçek müşteriye, canlı açılışa ve ya
 10. Renk referansı (bir tarama için): duvara beyaz A4, renk işaretiyle işaretlenir; boya kodu ve salon/mutfak zemin
     ürünleri bilinirse renkleri mutlak olarak doğrulayabilirim. (a) Doğrulama taramasında yap. (b) Gerek yok.
 11. Yeni tasarımda renkler değişince bildirim: (a) yalnız "Tarama renkleri" çipi. (b) ayrıca kısa bir bildirim.
+12. Dedektör modeli era8b'ye geçsin mi (M9-1g): (a) bu test turu era7 ile biter, E02 ev incelemesi ve küpeşte eşiği
+    ayarlandıktan sonra geçilir. (b) Hemen geçilir.
 
 ## Dosyalarda yapacağım değişiklikler
 
@@ -53,6 +59,24 @@ Kod bunları beklemeden ilerliyor. Gerçek müşteriye, canlı açılışa ve ya
 - Testten sonra: `M9-2-phase1-results.md`, M9-7b eşik notu (§14.6 M3).
 
 ## Günlük
+
+- **2026-11-21 (N9 genel model ölçümü, `M9-N9-generic-fallback-spec.md`):** Demoda şablon tablosu boş. 34 hazır CC0
+  şablon yüklense bile bugünkü kuralla gerçek taramalardaki 85 eşyanın yalnız 19'u (%22) model bulur, çünkü şablonların
+  hepsi tek ölçülü ve kural ±%25 dışını reddediyor. Model zaten eşyanın ölçüsüne esnetildiği için kural gevşetilirse
+  (eksen başına 0,5–2 kat, toplam bozulma sınırı) 66'sı (%78) model bulur; ev odalarında 8'den 40'a. Şablonu hiç olmayan
+  türler: TV, bulaşık makinesi, ocak, ayakkabılık, dinlenme koltuğu, eviye, bar masası. Spec mimar incelemesinde.
+
+- **2026-11-21 (dedektör, era8b bitti):** GPU boş. era8b 88 sınıf (era7'nin 85'i + merdiven, korkuluk, küpeşte). Aynı
+  85 sınıfta era7'ye göre AP50 farkı -0,006 (güven aralığı -0,023..+0,023), anlamlı düşüş yok. Küpeşte AP50 0,23, recall
+  0,77, precision düşük (eşik ayarı gerekir). Ev incelemesi (E02) yapılmadı; M9 era7'de kalıyor. Geçiş kararı sende
+  (soru 12). Kaynak: `keyif-detector-folds` `docs/tasks/mobile/DETECTOR-ERA8B-SPEC.md` (ce2a8531).
+
+- **2026-11-21 (dedektör):** ai-server GPU ~6–7 saat era8b eğitiminde; bu sürede sunucuda GPU işi yok. M9 era7 modeliyle
+  devam ediyor (era8 korkuluk/küpeşteyi öğrenmediği için verilmedi); era8b sonucu gelince model değişimi (M9-1g) planlanır.
+
+- **2026-11-21 (mutfak zemini demoda):** 9d + inceleme düzeltmeleri (dcbc834b) demoda (demo/all5 ac54d814). Hol kuralıyla
+  mutfak alanı salon 1'de 9,25, salon 2'de 9,48 m² (önce 11,8 / 12,2). Test listesine **M9-28** eklendi. Mutfak zemininin
+  gerçek sunucuya kaydı yalnız taklit sunucuyla test edildi; ilk gerçek kayıt senin testinde.
 
 - **2026-11-21 (zemin sorusu demoda):** 9a–9c + inceleme düzeltmeleri (68dc488c) demoda (demo/all5 d1681667), web
   `VITE_FLOOR_QUESTION=1` ile yeniden başlatıldı. Test listesine **M9-27** eklendi. Sıradaki: 9d (açık mutfakta ikinci

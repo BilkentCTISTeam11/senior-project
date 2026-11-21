@@ -100,7 +100,8 @@ describe('proxy picker', () => {
       ranges: {
         widthMinCm: 200,
         widthMaxCm: 200,
-        depthMinCm: 100,
+        // One ranged axis keeps this a ranged template (point-range templates follow the M9 N9 rule below).
+        depthMinCm: 80,
         depthMaxCm: 100,
         heightMinCm: 100,
         heightMaxCm: 100,
@@ -156,4 +157,71 @@ describe('proxy picker', () => {
   });
   it('shares captured facing without an offset', () =>
     expect(capturedYawToGlbFront(1.2)).toBe(1.2));
+});
+
+describe('point-range templates (M9 N9)', () => {
+  const point = (patch: Partial<ProxyTemplate> = {}) =>
+    template({
+      code: 'point',
+      bounds: { w: 1, d: 1, h: 1 },
+      ranges: { widthMinCm: 100, widthMaxCm: 100, depthMinCm: 100, depthMaxCm: 100, heightMinCm: 100, heightMaxCm: 100 },
+      ...patch,
+    });
+  const scan = (w: number, d: number, h: number, patch: Record<string, unknown> = {}) => ({ ...object, width: w, depth: d, height: h, ...patch });
+  it('skips the ±25 % range gate and accepts 0.5–2.0 inclusive on one axis', () => {
+    const t = point();
+    expect(pickProxyTemplate(scan(2, 1, 1), [t])).toBe(t);
+    expect(pickProxyTemplate(scan(0.5, 1, 1), [t])).toBe(t);
+    expect(pickProxyTemplate(scan(2.01, 1, 1), [t])).toBeUndefined();
+    expect(pickProxyTemplate(scan(0.49, 1, 1), [t])).toBeUndefined();
+  });
+  it('caps the total distortion at Σ|ln r| ≤ 1.2', () => {
+    const t = point();
+    expect(pickProxyTemplate(scan(1.8, 1.8, 1), [t])).toBe(t); // 1.18
+    expect(pickProxyTemplate(scan(1.9, 1.9, 1), [t])).toBeUndefined(); // 1.28
+    expect(pickProxyTemplate(scan(1.5, 1.5, 1.5), [t])).toBeUndefined(); // 1.22
+  });
+  it('accepts Σ|ln r| exactly at 1.2', () => {
+    const t = point();
+    expect(pickProxyTemplate(scan(Math.exp(0.6), Math.exp(0.6), 1), [t])).toBe(t);
+  });
+  it('keeps the range gate and the ratio when only the scan axis is thin', () => {
+    const t = point({ bounds: { w: 1, d: 0.1, h: 1 }, ranges: { widthMinCm: 100, widthMaxCm: 100, depthMinCm: 10, depthMaxCm: 10, heightMinCm: 100, heightMaxCm: 100 } });
+    expect(pickProxyTemplate(scan(1, 0.04, 1), [t])).toBeUndefined(); // 4 cm < 10 × 0.75
+    expect(pickProxyTemplate(scan(1, 0.08, 1), [t])).toBe(t);
+  });
+  it('treats ranges within 0.5 cm as one size', () => {
+    const t = point({ ranges: { widthMinCm: 100, widthMaxCm: 100.4, depthMinCm: 100, depthMaxCm: 100, heightMinCm: 100, heightMaxCm: 100 } });
+    expect(pickProxyTemplate(scan(1.9, 1, 1), [t])).toBe(t);
+  });
+  it('leaves ranged and mixed templates on the M8-13 rules', () => {
+    const mixed = point({ ranges: { widthMinCm: 100, widthMaxCm: 100, depthMinCm: 80, depthMaxCm: 120, heightMinCm: 100, heightMaxCm: 100 } });
+    expect(pickProxyTemplate(scan(1.6, 1, 1), [mixed])).toBeUndefined(); // range gate: 160 > 125
+    expect(pickProxyTemplate(scan(1.25, 1, 1), [mixed])).toBe(mixed);
+    // A ranged template at the old per-axis limit on three axes (Σ ≈ 1.53) stays accepted.
+    const ranged = template({ bounds: { w: 1, d: 1, h: 1 }, ranges: { widthMinCm: 100, widthMaxCm: 200, depthMinCm: 100, depthMaxCm: 200, heightMinCm: 100, heightMaxCm: 200 } });
+    expect(pickProxyTemplate(scan(1.66, 1.66, 1.66), [ranged])).toBe(ranged);
+    expect(pickProxyTemplate(scan(1.7, 1, 1), [ranged])).toBeUndefined();
+  });
+  it('keeps the range gate on thin axes', () => {
+    const rug = point({ captureKeys: ['textiles.rug'], bounds: { w: 2, d: 3, h: 0.01 }, ranges: { widthMinCm: 200, widthMaxCm: 200, depthMinCm: 300, depthMaxCm: 300, heightMinCm: 1, heightMaxCm: 1 } });
+    const flat = { category: 'textiles.rug', anchor: 'FLOOR' as const };
+    expect(pickProxyTemplate(scan(2, 3, 0.01, flat), [rug])).toBe(rug);
+    expect(pickProxyTemplate(scan(2, 3, 0.04, flat), [rug])).toBeUndefined(); // 4 cm > 1 cm × 1.25
+    const mirror = point({ captureKeys: ['decor.mirror'], anchorType: 'WALL', bounds: { w: 0.72, d: 0.05, h: 1.7 }, ranges: { widthMinCm: 72, widthMaxCm: 72, depthMinCm: 5, depthMaxCm: 5, heightMinCm: 170, heightMaxCm: 170 } });
+    expect(pickProxyTemplate(scan(0.72, 0.03, 1.7, { category: 'decor.mirror', anchor: 'WALL' }), [mirror])).toBeUndefined(); // 3 cm < 5 × 0.75
+    expect(pickProxyTemplate(scan(0.72, 0.04, 1.7, { category: 'decor.mirror', anchor: 'WALL' }), [mirror])).toBe(mirror);
+  });
+  it('keeps the anchor gate and stretches a WALL template up to 2× width', () => {
+    const tv = point({ captureKeys: ['electronics.television'], anchorType: 'WALL', bounds: { w: 1, d: 0.1, h: 0.6 }, ranges: { widthMinCm: 100, widthMaxCm: 100, depthMinCm: 10, depthMaxCm: 10, heightMinCm: 60, heightMaxCm: 60 } });
+    const wall = { category: 'electronics.television', anchor: 'WALL' as const };
+    expect(pickProxyTemplate(scan(2, 0.1, 0.6, wall), [tv])).toBe(tv);
+    expect(pickProxyTemplate(scan(2, 0.1, 0.6, { ...wall, anchor: 'FLOOR' }), [tv])).toBeUndefined();
+  });
+  it('rejects non-finite or non-positive scans and bounds', () => {
+    const t = point();
+    for (const s of [scan(NaN, 1, 1), scan(Infinity, 1, 1), scan(0, 1, 1), scan(-1, 1, 1)])
+      expect(pickProxyTemplate(s, [t])).toBeUndefined();
+    expect(pickProxyTemplate(scan(1, 1, 1), [point({ bounds: { w: NaN, d: 1, h: 1 } })])).toBeUndefined();
+  });
 });

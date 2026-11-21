@@ -35,6 +35,21 @@ export function capturedYawToGlbFront(rotationY: number): number {
   return rotationY;
 }
 
+const THIN_M = 0.05;
+/** Ranged (vendor/team) templates: scan/bounds per axis, unchanged since M8-13. */
+const RANGED_RATIO = [0.6, 1.67] as const;
+/** Point-range templates (M9 N9): per axis 0.5–2.0 inclusive and Σ|ln r| ≤ 1.2 over the non-thin axes. */
+const POINT_RATIO = [0.5, 2.0] as const;
+const POINT_TOTAL_DISTORTION = 1.2;
+/** Stored cm ranges may carry rounding noise; within 0.5 cm counts as one size. */
+const isPointRange = (min: number, max: number) =>
+  Number.isFinite(min) && Number.isFinite(max) && Math.abs(max - min) <= 0.5;
+
+/**
+ * Template for a captured object: capture key, ancestor key, then category tiers; anchor must match. Ranged templates
+ * must fit their cm range ±25 % and a 0.6–1.67 ratio per axis; point-range templates (all three axes) skip the range
+ * gate on non-thin axes and use the wider point ratio plus a total distortion cap. Ranking: tier, distortion, code.
+ */
 export function pickProxyTemplate<T extends ProxyTemplate>(
   object: CapturedObject,
   templates: readonly T[],
@@ -47,6 +62,7 @@ export function pickProxyTemplate<T extends ProxyTemplate>(
   const ancestorSlugs = ancestors.map(catalogCategoryForCaptureKey).filter(Boolean);
   const axes = [object.width, object.depth, object.height];
   const cm = axes.map((axis) => axis * 100);
+  if (!axes.every((axis) => Number.isFinite(axis) && axis > 0)) return undefined;
   const ranked = templates.flatMap((template) => {
     if (template.anchorType !== effectiveAnchor(object)) return [];
     const { ranges: r, bounds: b } = template;
@@ -55,25 +71,30 @@ export function pickProxyTemplate<T extends ProxyTemplate>(
       [r.depthMinCm, r.depthMaxCm],
       [r.heightMinCm, r.heightMaxCm],
     ];
+    const bounds = [b.w, b.d, b.h];
+    if (!bounds.every((bound) => Number.isFinite(bound) && bound > 0)) return [];
+    // M9 N9: a template sized at one point on every axis (the Kenney seed) is stretched to the scanned size anyway,
+    // so the shape cap decides; thin axes (< 5 cm: rug height, mirror depth) keep the range gate.
+    const point = limits.every(([min, max]) => isPointRange(min!, max!));
+    // `thin` (either side < 5 cm) keeps the range gate; the ratio below is skipped only when both sides are thin.
+    const thin = (i: number) => axes[i]! < THIN_M || bounds[i]! < THIN_M;
     if (
       !cm.every(
         (axis, i) =>
-          Number.isFinite(axis) && axis >= limits[i]![0]! * 0.75 && axis <= limits[i]![1]! * 1.25,
-      )
-    )
-      return [];
-    const bounds = [b.w, b.d, b.h];
-    if (
-      !axes.every(
-        (axis, i) =>
-          Number.isFinite(axis) && axis > 0 && Number.isFinite(bounds[i]) && bounds[i]! > 0,
+          (point && !thin(i)) ||
+          (axis >= limits[i]![0]! * 0.75 && axis <= limits[i]![1]! * 1.25),
       )
     )
       return [];
     const ratios = axes.flatMap((axis, i) =>
-      axis < 0.05 && bounds[i]! < 0.05 ? [] : [axis / bounds[i]!],
+      axis < THIN_M && bounds[i]! < THIN_M ? [] : [axis / bounds[i]!],
     );
-    if (!ratios.every((ratio) => Number.isFinite(ratio) && ratio >= 0.6 && ratio <= 1.67))
+    const [low, high] = point ? POINT_RATIO : RANGED_RATIO;
+    if (!ratios.every((ratio) => Number.isFinite(ratio) && ratio >= low && ratio <= high)) return [];
+    if (
+      point &&
+      ratios.reduce((sum, ratio) => sum + Math.abs(Math.log(ratio)), 0) > POINT_TOTAL_DISTORTION + 1e-9
+    )
       return [];
     const tier = template.captureKeys.includes(key)
       ? 0
