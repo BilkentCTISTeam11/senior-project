@@ -290,7 +290,7 @@ vertical bay dividers, zone divider panels, optional top box (a second compartme
 |---|---|
 | `storage` | Shell + per zone: `SHELVES` → `n` shelves at equal pitch (`shelf-b1z2-1`); `HANG` → one `HANGING_RAIL` (metal, 25 × 15 mm bar) 80 mm under the zone top; `DRAWERS` → `n` drawer fronts, each with a hidden `DRAWER_BOX` set (two sides, back, bottom). Fronts per bay: consecutive zones with the same `DOOR` or `GLASS` front share one door set (one leaf up to 0.60 m clear bay width, two above); `OPEN` zones have none. Glass doors = frame (metal slot, 20 mm) + `GLASS_PANE`. Handles from `handleFor`, placed at 1.05 m above the floor for doors taller than 1.4 m. |
 | `storage-sliding` | Shell with the carcass front set back by `SLIDING_TRACK_ZONE` (0.085 m); `panels` × `SLIDING_PANEL` alternating on the front and back track with a 25 mm overlap; top and bottom `TRACK` (metal); `panelMix` turns every second panel into a `MIRROR` or tinted glass panel in a 20 mm metal frame; an edge grip (`HANDLE`, metal) per panel. Interior as `storage`, all zones open behind the panels. |
-| `storage-corner` | The CV3-02 `cornerL` L carcass at `legDepth`, plinth to top; each leg's zones as `storage` (shelves stop at the leg boundary; the rail of a `HANG` zone runs along its leg); fronts: none (`OPEN`) or the bi-fold pair, split at the top box. |
+| `storage-corner` | The CV3-02 `cornerL` L carcass at `legDepth`, plinth to top; each leg's zones as `storage` (shelves stop at the leg boundary; the rail of a `HANG` zone runs along its leg); fronts: none (`OPEN`) or one hinged leaf per leg (two independent leaves, not a linked bi-fold), split at the top box. Open L corner only: no blind-corner variant in v1 (a blind corner needs a run-side filler and a blind panel; revisit with 09d run corners). |
 | `storage-filler` | CV3-02 `fillerStrip`, plinth to top. |
 | `storage-end-panel` | One carcass panel, floor to top. |
 
@@ -372,32 +372,41 @@ Reused unchanged: `CONFIG_INVALID` (with the new reasons of §4.2 and §4.5), `C
 New:
 | Code | Severity | Rule |
 |---|---|---|
-| `STORAGE_FRONT_BLOCKED` | WARNING | A hinged door leaf, a bi-fold pair or an external drawer cannot open: the swing rectangle (leaf width × leaf width in front of the leaf, or drawer width × 0.45 m) overlaps a wall, a structure or a FLOOR item taller than 0.15 m that is not a member of the same run. Computed from static geometry, **never from the editor's open state**. `details: { runId, zone }`. Sliding panels never raise it. |
+| `STORAGE_FRONT_BLOCKED` | WARNING | A hinged door leaf (a corner's leaves included) or an external drawer cannot open: the swing rectangle (leaf width × leaf width in front of the leaf, or drawer width × 0.45 m) overlaps a wall, a structure or a FLOOR item taller than 0.15 m that is not a member of the same run. Computed from static geometry, **never from the editor's open state**. `details: { runId, zone }`. Sliding panels never raise it. |
 
 Explicit non-rules: open doors and drawers never change the envelope, `itemDims`, `ITEM_OVERLAP`, walkway or any
 other check (§7.4 I1).
 
 ### 4.9 Motion groups (`storage/motion.ts`)
+As built in 09c (Rev 2; replaces the first sketch). All lengths are 0.1 mm units, like the Part list.
 ```ts
 type MotionKind = 'HINGE' | 'SLIDE' | 'PULL';
 interface MotionGroup {
-  key: string;                 // 'door-b1-1', 'top-b2-1', 'drawer-b1z1-2', 'panel-2', 'bifold'
+  key: string;                 // the Part.group: 'door-b1-1', 'top-b2-1', 'drawer-b1z1-2', 'panel-2'
   kind: MotionKind;
-  partKeys: string[];          // fronts, their handles, glass, drawer boxes
-  zones: string[];             // zone keys this group uncovers
-  pivotMm?: [number, number];  // HINGE: hinge axis (x, z), vertical
-  sign?: 1 | -1;               // HINGE: opening direction seen from above
-  maxAngle?: number;           // HINGE: radians, default 95°; 170° for the folding leaf of a bi-fold
-  travelMm?: number;           // PULL: along +Z, min(0.75 × drawer depth, 0.40 m). SLIDE: one panel pitch, signed
-  track?: 0 | 1;               // SLIDE
+  partKeys: string[];          // fronts, their handles and grips, glass, frame members, drawer boxes
+  zones: string[];             // zone keys this group uncovers (door: its front set; panel: the bays whose centre it is the front-most panel over)
+  pivot?: [number, number];    // HINGE: vertical hinge axis (x, z) at the leaf's hinge edge, back face
+  sign?: 1 | -1;               // HINGE: rotation.y = sign * angle swings the free edge to the front of the leaf (-1 side L, +1 side R)
+  maxAngle?: number;           // HINGE: radians, 95°
+  travel?: number;             // PULL: along +Z, min(0.75 x drawer box depth, 0.40 m)
+  track?: 0 | 1;               // SLIDE: 0 = front track (odd panels), 1 = rear track (even panels)
+  range?: [number, number];    // SLIDE: allowed X offsets, min <= 0 <= max; bounded by the sides and by the next panel on the same track
+  strideLeft?: number | null;  // SLIDE: x0 distance to the left / right neighbour (other track); null at the ends
+  strideRight?: number | null;
 }
-storageMotion(layout: CarcassLayout): MotionGroup[]          // [] for filler, end panel, all-open modules
-slidingPose(groups, exposedBay: number | null): Record<groupKey, 0 | 1>
+storageMotion(layout: Pick<CarcassLayout, 'parts'>, interior?: ResolvedInterior): MotionGroup[]  // [] for filler, end panel, all-open modules
+slidingPose(groups, exposedBay: number | null): Record<groupKey, number>                       // X offset per SLIDE group, 0 = at rest
 ```
-- The generator sets `Part.group`; `storageMotion` only reads the Part list, so geometry and motion never
-  disagree. Order is stable (left to right, bottom to top).
-- Sliding panels cannot all be open at once. `slidingPose` exposes one bay: the panel in front of it moves onto
-  its neighbour on the other track (right neighbour first, else left); all other panels stay.
+- The generators set `Part.group` and `Part.motion` (`hinge` with `side`, `slide` with `travel`, `track` with `track`, `min`, `max`);
+  `storageMotion` only reads the Part list, so geometry and motion never disagree. Order is stable (Part order: bays left to
+  right, bottom to top). Without `interior`, `zones` are the Part `zone` tags only (a sliding panel then uncovers nothing).
+- A corner's two leaves are two independent `HINGE` groups (`door-b1-1` on a Z plane, `door-b2-1` on an X plane, hinged at
+  its front end); there is no linked bi-fold group and no 170° leaf in v1.
+- Sliding panels cannot all be open at once. `slidingPose` exposes one bay: the panel listing `b<bay>z1` in `zones` (the
+  front-most panel over the bay centre) moves towards its neighbour on the other track, right first, else left, by one stride
+  or as far as its `range` allows (with 3-4 panels the next panel on its own track stops it `SLIDING_OVERLAP` short); all
+  other panels stay. 09g animates `position.x += offset` for every part of the group.
 - Kitchen modules return `[]` in v1. The function is variant-agnostic on purpose: giving kitchen doors a `group`
   later needs no new mechanism (D11).
 
@@ -864,7 +873,7 @@ local commit.
     `sign` (`rotation.y = sign x angle` swings the free edge to the front; `-1` for side L, `+1` for R) and `maxAngle` 95 degrees; the corner's
     two leaves are separate groups (no `bifold` key); `PULL.travel = min(0.75 x box depth, 0.40 m)`; `SLIDE` carries `track`, `range`,
     `strideLeft`, `strideRight`; `slidingPose` returns the **offset** of every panel (0 = at rest) instead of `0 | 1`, because the displacement
-    depends on the exposed bay (the front-most panel over the bay centre, `zones`, goes to the right neighbour, else the left).
+    depends on the exposed bay (the front-most panel over the bay centre, `zones`, goes towards the right neighbour, else the left, clamped to `range`; review fix: `range` stops at the next panel on the same track, so with 3-4 panels the move is one stride less `SLIDING_OVERLAP`). §4.9 is rewritten to match.
   - *Budgets:* `closedStorageFilter(interior, behindPanels)` culls every zone's contents behind opaque sliding panels (pass `false` for
     `alt-glass`). Sliding closed <= 700 (<= 2400 with `alt-glass`), static interior <= 2400; corner closed <= 600, static <= 1400.
 
