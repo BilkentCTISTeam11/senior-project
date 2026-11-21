@@ -305,7 +305,9 @@ describe('CV3-02a well-known options and feasibility (§5)', () => {
   const issues = (moduleType: ConfigModuleType, p: ConfigRevisionPayload) => wellKnownOptionIssues(moduleType, p).map((i) => `${i.path}:${i.code}`);
 
   it('the registry declares type, module types and shape for every key, and its module types match the generators', () => {
-    expect(Object.keys(WELL_KNOWN_OPTIONS).sort()).toEqual(['blindSide', 'doors', 'drawerSplit', 'drawers', 'fridgeSplit', 'glass', 'hinge', 'panelOnly', 'shelves']);
+    expect(Object.keys(WELL_KNOWN_OPTIONS).sort()).toEqual([
+      'blindSide', 'decor', 'doors', 'drawerSplit', 'drawers', 'fridgeSplit', 'frontStyle', 'glass', 'glassTint', 'hinge', 'legDepth', 'metal', 'panelMix', 'panelOnly', 'panels', 'shelves', 'topBox',
+    ]);
     expect(WELL_KNOWN_OPTIONS.glass.moduleTypes).toEqual(['WALL', 'TALL']);
     expect(carcassVariantOf('TALL_APPLIANCE', undefined)).toBeNull();
     expect(carcassVariantOf('TALL_APPLIANCE', 'MICRO')).toBeNull();

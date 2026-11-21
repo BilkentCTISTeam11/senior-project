@@ -8,14 +8,17 @@
  */
 import {
   CONFIG_FINISH_KINDS,
+  isStorageModuleType,
   type ConfigFinishKind,
   type ConfigLineOptions,
   type ConfigModuleType,
-  type ConfigRevisionPayload,
+  type ConfigRevisionPayloadAny,
   type PlacedItemConfig,
 } from '@keyif/scene-schema';
 import { type LineCarcass } from './carcass/constants';
 import { carcassConfigIssues } from './carcass/feasibility';
+import { carcassOptionsOf } from './carcass/options';
+import { resolveInterior, storageClearOf } from './storage/interior';
 
 export type { ConfigDimensionRange, ConfigOptionDeclaration, ConfigRevisionPayload } from '@keyif/scene-schema';
 
@@ -26,7 +29,7 @@ export type ConfigFinishIds = Partial<Record<ConfigFinishKind, readonly string[]
 export interface ResolvableRevision {
   productId: string;
   rev: number;
-  payload: ConfigRevisionPayload;
+  payload: ConfigRevisionPayloadAny;
   finishes: ConfigFinishIds;
   /**
    * CV3-02a §5: the template's module type and its line's carcass, for the feasibility check. `null` skips it on purpose
@@ -119,7 +122,13 @@ export function resolveConfig(revision: ResolvableRevision, config: PlacedItemCo
   const defaults = Object.fromEntries(
     Object.entries(payload.options).flatMap(([key, declared]) => (declared.default !== undefined ? [[key, declared.default]] : [])),
   );
-  const resolved: PlacedItemConfig = { ...config, options: { ...defaults, ...config.options } };
+  let resolved: PlacedItemConfig = { ...config, options: { ...defaults, ...config.options } };
+  // CV3-09 §4.2: storage modules also resolve their interior (rejected, never clamped); an absent one takes the default.
+  if (revision.carcass && isStorageModuleType(revision.carcass.moduleType)) {
+    const step = resolveStorageInterior(payload, revision.carcass.moduleType, revision.carcass.line, resolved);
+    if (!step.ok) return step;
+    resolved = step.config;
+  }
   // CV3-02a: in range but not buildable (e.g. a custom width with one door wider than 0.60 m). Field `carcass.<reason>`.
   if (revision.carcass) {
     const firstSlotKind = payload.slots?.[0]?.kind;
@@ -136,4 +145,35 @@ export function resolveConfig(revision: ResolvableRevision, config: PlacedItemCo
     if (reasons.length) return { ok: false, rejections: reasons.map((reason) => ({ field: `carcass.${reason}`, reason: 'infeasible' })) };
   }
   return { ok: true, config: resolved };
+}
+
+/**
+ * CV3-09 §4.2: the interior step of `resolveConfig` for a storage module type: the config with `interior` filled from the
+ * revision default when absent (not for a filler or end panel, which carry none), or one rejection per reason, field
+ * `interior.<reason>`. The clear box is the envelope less sides, plinth, bottom and top panel and the top box.
+ */
+export function resolveStorageInterior(
+  payload: ConfigRevisionPayloadAny,
+  moduleType: ConfigModuleType,
+  line: LineCarcass,
+  config: PlacedItemConfig,
+): { ok: true; config: PlacedItemConfig } | { ok: false; rejections: ConfigRejection[] } {
+  const declared = 'interior' in payload ? payload.interior : undefined;
+  const clear = storageClearOf(config, line, carcassOptionsOf(config.options).topBox);
+  const result = resolveInterior({
+    moduleType,
+    declared,
+    interior: config.interior,
+    // A corner's legs are provisional until 09c: leg A is the width, leg B the depth, each between its panels.
+    clearW: moduleType === 'STORAGE_CORNER' ? [clear.clearW, storageClearOf({ width: config.depth, height: config.height }, line).clearW] : clear.clearW,
+    clearH: clear.clearH,
+    panelT: clear.panelT,
+    topBox: clear.topBox,
+  });
+  if (!result.ok) {
+    const reasons = [...new Set(result.issues.map((i) => i.reason))];
+    return { ok: false, rejections: reasons.map((reason) => ({ field: `interior.${reason}`, reason: 'infeasible' })) };
+  }
+  const carries = declared !== undefined && moduleType !== 'STORAGE_FILLER' && moduleType !== 'STORAGE_END_PANEL';
+  return { ok: true, config: carries ? { ...config, interior: config.interior ?? declared.default } : config };
 }

@@ -25,10 +25,10 @@ const v2: ConfigRevisionPayloadV2 = {
 } as ConfigRevisionPayloadV2;
 
 describe('CV3-09a registry (review R2)', () => {
-  it('every module type has an answer: no storage generator exists yet, so each storage type has no variant', () => {
+  it('every storage module type maps to a storage variant (CV3-09b1 registry); no generator draws it yet', () => {
     for (const type of ConfigModuleTypeSchema.options as readonly ConfigModuleType[]) {
       const variant = carcassVariantOf(type, undefined);
-      if ((STORAGE_MODULE_TYPES as readonly string[]).includes(type)) expect(variant).toBeNull();
+      if ((STORAGE_MODULE_TYPES as readonly string[]).includes(type)) expect(variant).toMatch(/^storage/);
     }
     expect(carcassVariantOf('BASE', undefined)).toBe('base');
   });

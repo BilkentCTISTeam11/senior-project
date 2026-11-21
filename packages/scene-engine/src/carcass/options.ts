@@ -15,7 +15,25 @@ import { FRIDGE_SPLIT_DEFAULT_MM } from './constants';
 
 type OptionValue = string | number | boolean;
 
-export type WellKnownOptionKey = 'doors' | 'hinge' | 'drawers' | 'drawerSplit' | 'shelves' | 'glass' | 'blindSide' | 'fridgeSplit' | 'panelOnly';
+export type WellKnownOptionKey =
+  | 'doors'
+  | 'hinge'
+  | 'drawers'
+  | 'drawerSplit'
+  | 'shelves'
+  | 'glass'
+  | 'blindSide'
+  | 'fridgeSplit'
+  | 'panelOnly'
+  // CV3-09 §3.3 (storage modules)
+  | 'frontStyle'
+  | 'glassTint'
+  | 'metal'
+  | 'topBox'
+  | 'panels'
+  | 'panelMix'
+  | 'legDepth'
+  | 'decor';
 
 export interface WellKnownOption {
   type: 'integer' | 'enum' | 'boolean' | 'mm';
@@ -39,6 +57,17 @@ export const WELL_KNOWN_OPTIONS: Readonly<Record<WellKnownOptionKey, WellKnownOp
   blindSide: { type: 'enum', values: ['L', 'R'], declaredAs: 'values', moduleTypes: ['BASE_CORNER_BLIND'] },
   fridgeSplit: { type: 'mm', range: { min: 500, max: 1300 }, declaredAs: 'range', moduleTypes: ['TALL_APPLIANCE'] },
   panelOnly: { type: 'boolean', values: [false, true], declaredAs: 'values', moduleTypes: ['WALL'] },
+  // CV3-09 §3.3. Storage templates must not declare the kitchen `hinge` or `glass` (review R14): per-bay `hinge` in the
+  // interior and `GLASS` fronts replace them; `moduleTypes` of those two entries lists kitchen types only.
+  frontStyle: { type: 'enum', values: ['flat', 'shaker', 'fluted', 'cane', 'arched'], declaredAs: 'values', moduleTypes: ['STORAGE', 'STORAGE_SLIDING', 'STORAGE_CORNER'] },
+  glassTint: { type: 'enum', values: ['clear', 'bronze', 'fume'], declaredAs: 'values', moduleTypes: ['STORAGE', 'STORAGE_SLIDING'] },
+  metal: { type: 'enum', values: ['chrome', 'black', 'bronze'], declaredAs: 'values', moduleTypes: ['STORAGE', 'STORAGE_SLIDING', 'STORAGE_CORNER'] },
+  topBox: { type: 'integer', values: [0, 300, 350, 400, 450, 500, 550, 600], declaredAs: 'values', moduleTypes: ['STORAGE', 'STORAGE_SLIDING', 'STORAGE_CORNER'] },
+  panels: { type: 'integer', values: [2, 3, 4], declaredAs: 'values', moduleTypes: ['STORAGE_SLIDING'] },
+  panelMix: { type: 'enum', values: ['same', 'alt-mirror', 'alt-glass'], declaredAs: 'values', moduleTypes: ['STORAGE_SLIDING'] },
+  // One declared value (a leg depth in whole millimetres); the range bounds only what a template may declare.
+  legDepth: { type: 'integer', range: { min: 300, max: 1200 }, declaredAs: 'values', moduleTypes: ['STORAGE_CORNER'] },
+  decor: { type: 'enum', values: ['auto', 'none'], declaredAs: 'values', moduleTypes: ['STORAGE', 'STORAGE_SLIDING', 'STORAGE_CORNER'] },
 };
 
 export const isWellKnownOption = (key: string): key is WellKnownOptionKey => Object.hasOwn(WELL_KNOWN_OPTIONS, key);
@@ -58,7 +87,22 @@ export type CarcassVariant =
   | 'tall-oven'
   | 'tall-fridge'
   | 'filler'
-  | 'end-panel';
+  | 'end-panel'
+  // CV3-09 §4.3: no generator yet (09b2 draws storage, filler and end panel; 09c sliding and corner).
+  | 'storage'
+  | 'storage-sliding'
+  | 'storage-corner'
+  | 'storage-filler'
+  | 'storage-end-panel';
+
+/** Variants that are registered (their options are checked) but that no generator draws yet; a template of one is refused at write time. */
+export const CARCASS_VARIANTS_WITHOUT_GENERATOR: ReadonlySet<CarcassVariant> = new Set<CarcassVariant>([
+  'storage',
+  'storage-sliding',
+  'storage-corner',
+  'storage-filler',
+  'storage-end-panel',
+]);
 
 /**
  * The generator of `(moduleType, first slot kind)`, or null when no generator draws it (TALL_APPLIANCE needs an
@@ -89,14 +133,16 @@ export function carcassVariantOf(moduleType: ConfigModuleType, firstSlotKind: Sl
       return 'filler';
     case 'END_PANEL':
       return 'end-panel';
-    // CV3-09a (review R2): the storage generators arrive with 09b and later; until then no generator draws a storage
-    // template, so write-time checks refuse it (`carcass-unsupported`) and a stored one has no parts.
     case 'STORAGE':
+      return 'storage';
     case 'STORAGE_SLIDING':
+      return 'storage-sliding';
     case 'STORAGE_CORNER':
+      return 'storage-corner';
     case 'STORAGE_FILLER':
+      return 'storage-filler';
     case 'STORAGE_END_PANEL':
-      return null;
+      return 'storage-end-panel';
   }
 }
 
@@ -116,6 +162,12 @@ export const CARCASS_VARIANT_OPTIONS: Readonly<Record<CarcassVariant, readonly W
   'tall-fridge': ['fridgeSplit', 'hinge'],
   filler: [],
   'end-panel': [],
+  // CV3-09 §4.3 / R14: neither lists `hinge` nor `glass`.
+  storage: ['frontStyle', 'glassTint', 'metal', 'topBox', 'decor'],
+  'storage-sliding': ['frontStyle', 'glassTint', 'metal', 'topBox', 'panels', 'panelMix', 'decor'],
+  'storage-corner': ['frontStyle', 'metal', 'topBox', 'legDepth', 'decor'],
+  'storage-filler': [],
+  'storage-end-panel': [],
 };
 
 const typeOk = (entry: WellKnownOption, value: unknown): boolean => {
@@ -143,7 +195,7 @@ const valueOk = (entry: WellKnownOption, value: unknown): boolean =>
 export function wellKnownOptionIssues(moduleType: ConfigModuleType, payload: ConfigRevisionPayload): ConfigContentIssue[] {
   const issues: ConfigContentIssue[] = [];
   const variant = carcassVariantOf(moduleType, payload.slots?.[0]?.kind);
-  if (!variant) issues.push({ path: 'slots', code: 'carcass-unsupported' });
+  if (!variant || CARCASS_VARIANTS_WITHOUT_GENERATOR.has(variant)) issues.push({ path: 'slots', code: 'carcass-unsupported' });
   for (const [key, declared] of Object.entries(payload.options) as [string, ConfigOptionDeclaration][]) {
     if (!isWellKnownOption(key)) continue;
     const entry = WELL_KNOWN_OPTIONS[key];
@@ -177,6 +229,17 @@ export interface CarcassOptions {
   /** mm from the floor. */
   fridgeSplit: number;
   panelOnly: boolean;
+  // CV3-09 §3.3 (storage modules; kitchen generators never read these)
+  frontStyle: 'flat' | 'shaker' | 'fluted' | 'cane' | 'arched';
+  glassTint: 'clear' | 'bronze' | 'fume';
+  metal: 'chrome' | 'black' | 'bronze';
+  /** mm; 0 = no top box. */
+  topBox: number;
+  panels: 2 | 3 | 4;
+  panelMix: 'same' | 'alt-mirror' | 'alt-glass';
+  /** mm; undefined = the corner's own depth. */
+  legDepth: number | undefined;
+  decor: 'auto' | 'none';
 }
 
 const pick = <T extends OptionValue>(value: unknown, entry: WellKnownOption, fallback: T): T => (valueOk(entry, value) ? (value as T) : fallback);
@@ -195,5 +258,13 @@ export function carcassOptionsOf(options: Readonly<Record<string, OptionValue>>)
     blindSide: pick(get('blindSide'), W.blindSide, 'L'),
     fridgeSplit: pick(get('fridgeSplit'), W.fridgeSplit, FRIDGE_SPLIT_DEFAULT_MM),
     panelOnly: pick(get('panelOnly'), W.panelOnly, false),
+    frontStyle: pick(get('frontStyle'), W.frontStyle, 'flat'),
+    glassTint: pick(get('glassTint'), W.glassTint, 'clear'),
+    metal: pick(get('metal'), W.metal, 'chrome'),
+    topBox: pick(get('topBox'), W.topBox, 0),
+    panels: pick(get('panels'), W.panels, 2) as 2 | 3 | 4,
+    panelMix: pick(get('panelMix'), W.panelMix, 'same'),
+    legDepth: valueOk(W.legDepth, get('legDepth')) ? (get('legDepth') as number) : undefined,
+    decor: pick(get('decor'), W.decor, 'auto'),
   };
 }
