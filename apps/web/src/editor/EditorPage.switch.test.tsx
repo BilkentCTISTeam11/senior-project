@@ -4,6 +4,8 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { emptyScene, rectangularRoomPolygon } from '@keyif/scene-schema';
 import { ApiError } from '../api/client';
+import i18n from '../i18n';
+import { flushBeforeSwitch } from './designSwitch';
 import { useEditorStore } from './editor.store';
 import { EditorPage } from './EditorPage';
 import type * as EditorApi from './editor.api';
@@ -56,6 +58,8 @@ const flush = () => useEditorStore.getState().flushDesignSave!();
 describe('EditorPage: switching from one design to another', () => {
   let root: ReturnType<typeof createRoot>;
   let host: HTMLElement;
+  let mounted = true;
+  const originals = { restore: useEditorStore.getState().restoreBuiltinSurfaces, demote: useEditorStore.getState().demoteMatchItems };
   const render = () => act(() => root.render(<EditorPage />));
   /** The route moves to `id` and the page renders (the store still holds the old design until `load()`). */
   const navigate = (id: string) => {
@@ -73,14 +77,15 @@ describe('EditorPage: switching from one design to another', () => {
     mocks.design = {};
     mocks.room = {};
     mocks.shell.props = null;
-    useEditorStore.setState({ designId: null, sheet: null });
+    useEditorStore.setState({ designId: null, sheet: null, restoreBuiltinSurfaces: originals.restore, demoteMatchItems: originals.demote });
     loadDesign('A', 1);
+    mounted = true;
     host = document.createElement('div');
     root = createRoot(host);
     render();
   });
   afterEach(() => {
-    act(() => root.unmount());
+    if (mounted) act(() => root.unmount());
     vi.useRealTimers();
   });
 
@@ -116,7 +121,7 @@ describe('EditorPage: switching from one design to another', () => {
     await act(async () => {
       answer = await flush();
     });
-    expect(answer).toBe('editor.switch.notReady');
+    expect(answer).toBeNull();
     expect(mocks.mutateAsync).toHaveBeenCalledTimes(1);
   });
 
@@ -190,5 +195,123 @@ describe('EditorPage: switching from one design to another', () => {
     act(() => loadDesign('B', 1));
     expect(host.textContent).toBe(''); // the (stubbed) shell, no error alert, no loading text
     expect(mocks.shell.props).not.toBeNull();
+  });
+  describe('a refused save of A that settles after B was loaded', () => {
+    const refusals: Array<[string, () => ApiError]> = [
+      ['SURFACE_PRODUCT_INVALID', () => new ApiError({ statusCode: 422, code: 'SURFACE_PRODUCT_INVALID', message: 'x', details: { field: 'FLOOR' } })],
+      ['MATCH_ORIGIN_INVALID', () => new ApiError({ statusCode: 422, code: 'MATCH_ORIGIN_INVALID', message: 'x', details: { itemIds: ['i'] } })],
+      ['SCENE_CAPABILITY_REQUIRED', () => new ApiError({ statusCode: 409, code: 'SCENE_CAPABILITY_REQUIRED', message: 'x' })],
+      ['PAYLOAD_TOO_LARGE', () => new ApiError({ statusCode: 413, code: 'PAYLOAD_TOO_LARGE', message: 'x' })],
+      ['QUOTA_EXCEEDED', () => new ApiError({ statusCode: 402, code: 'QUOTA_EXCEEDED', message: 'x' })],
+      ['a generic error', () => new ApiError({ statusCode: 500, code: 'INTERNAL', message: 'boom' })],
+    ];
+    it.each(refusals)('%s: B (scene, dirty, banner, save ability) stays untouched', async (_name, make) => {
+      const restore = vi.fn(() => true);
+      const demote = vi.fn();
+      useEditorStore.setState({ restoreBuiltinSurfaces: restore, demoteMatchItems: demote });
+      let reject!: (e: unknown) => void;
+      mocks.mutateAsync.mockReturnValueOnce(new Promise((_, r) => (reject = r)));
+      let pending!: Promise<string | null>;
+      act(() => {
+        pending = flush();
+      });
+      navigate('B');
+      act(() => loadDesign('B', 5));
+      act(() => useEditorStore.setState({ dirty: true }));
+      const sceneB = useEditorStore.getState().scene;
+      let answer: string | null = 'x';
+      await act(async () => {
+        reject(make());
+        answer = await pending;
+      });
+      expect(answer).toBeNull();
+      expect(restore).not.toHaveBeenCalled();
+      expect(demote).not.toHaveBeenCalled();
+      expect(mocks.mutateAsync).toHaveBeenCalledTimes(1);
+      expect(useEditorStore.getState().scene).toBe(sceneB);
+      expect(useEditorStore.getState().dirty).toBe(true);
+      expect(mocks.shell.props!.saveError).toBeNull();
+      // B can still save (neither outdated nor autosave-off leaked).
+      mocks.mutateAsync.mockResolvedValue({ version: 6, scene: sceneB });
+      await act(async () => void (await flush()));
+      expect(mocks.mutateAsync).toHaveBeenCalledTimes(2);
+      expect(mocks.mutateAsync).toHaveBeenLastCalledWith(expect.objectContaining({ designId: 'B' }));
+      act(() => useEditorStore.setState({ dirty: true, lastChangeAt: Date.now() }));
+      await act(async () => vi.advanceTimersByTime(60_000));
+      expect(mocks.mutateAsync).toHaveBeenCalledTimes(3); // autosave of B is not switched off either
+    });
+  });
+
+  describe('the same refusal in the same design behaves as before', () => {
+    it('SURFACE_PRODUCT_INVALID restores the built-in surface and saves again', async () => {
+      const restore = vi.fn(() => true);
+      useEditorStore.setState({ restoreBuiltinSurfaces: restore });
+      mocks.mutateAsync
+        .mockRejectedValueOnce(new ApiError({ statusCode: 422, code: 'SURFACE_PRODUCT_INVALID', message: 'x', details: { field: 'FLOOR' } }))
+        .mockResolvedValueOnce({ version: 2, scene: useEditorStore.getState().scene });
+      await act(async () => void (await flush()));
+      expect(restore).toHaveBeenCalledWith('FLOOR');
+      expect(mocks.mutateAsync).toHaveBeenCalledTimes(2);
+    });
+    it('MATCH_ORIGIN_INVALID demotes the named items and saves again', async () => {
+      const demote = vi.fn();
+      useEditorStore.setState({ demoteMatchItems: demote });
+      mocks.mutateAsync
+        .mockRejectedValueOnce(new ApiError({ statusCode: 422, code: 'MATCH_ORIGIN_INVALID', message: 'x', details: { itemIds: ['i'] } }))
+        .mockResolvedValueOnce({ version: 2, scene: useEditorStore.getState().scene });
+      await act(async () => void (await flush()));
+      expect(demote).toHaveBeenCalledWith(['i']);
+      expect(mocks.mutateAsync).toHaveBeenCalledTimes(2);
+    });
+    it('PAYLOAD_TOO_LARGE shows its banner and a generic error shows its message', async () => {
+      mocks.mutateAsync.mockRejectedValueOnce(new ApiError({ statusCode: 413, code: 'PAYLOAD_TOO_LARGE', message: 'x' }));
+      await act(async () => void (await flush()));
+      expect(mocks.shell.props!.saveError).toBe('apiErrors.PAYLOAD_TOO_LARGE');
+      mocks.mutateAsync.mockRejectedValueOnce(new ApiError({ statusCode: 500, code: 'INTERNAL', message: 'boom' }));
+      let answer: string | null = null;
+      await act(async () => {
+        answer = await flush();
+      });
+      expect(answer).not.toBeNull();
+      expect(mocks.shell.props!.saveError).toBe(answer);
+    });
+  });
+
+  it('A to B to A in quick succession: the store (A) matches the route (A) and saving works', async () => {
+    navigate('B');
+    navigate('A');
+    mocks.mutateAsync.mockResolvedValue({ version: 2, scene: useEditorStore.getState().scene });
+    await act(async () => void (await flush()));
+    expect(useEditorStore.getState().designId).toBe('A');
+    expect(mocks.mutateAsync).toHaveBeenCalledWith(expect.objectContaining({ designId: 'A', baseVersion: 1 }));
+    expect(useEditorStore.getState().version).toBe(2);
+  });
+
+  it('an autosave timer armed on A fires after the route moved to B: no request', async () => {
+    act(() => useEditorStore.setState({ dirty: true, lastChangeAt: Date.now() }));
+    expect(vi.getTimerCount()).toBeGreaterThan(0);
+    navigate('B'); // the effect deps are unchanged, so the timer armed for A stays pending
+    await act(async () => vi.advanceTimersByTime(60_000));
+    expect(mocks.mutateAsync).not.toHaveBeenCalled();
+  });
+
+  it('an unmount during a flushBeforeSwitch retry leaves no unhandled rejection and no timer', async () => {
+    const busy = i18n.t('editor.roomHeight.designSaveBusy');
+    const unhandled = vi.fn();
+    process.on('unhandledRejection', unhandled);
+    act(() => useEditorStore.setState({ dirty: true }));
+    const flushSpy = vi.fn(async () => busy);
+    act(() => useEditorStore.setState({ flushDesignSave: flushSpy }));
+    const result = flushBeforeSwitch('A');
+    await act(async () => void (await Promise.resolve()));
+    mounted = false;
+    act(() => root.unmount());
+    await act(async () => vi.advanceTimersByTimeAsync(10_000));
+    await expect(result).resolves.toEqual({ ok: false, message: busy });
+    expect(flushSpy).toHaveBeenCalledTimes(4);
+    expect(vi.getTimerCount()).toBe(0);
+    await Promise.resolve();
+    process.off('unhandledRejection', unhandled);
+    expect(unhandled).not.toHaveBeenCalled();
   });
 });

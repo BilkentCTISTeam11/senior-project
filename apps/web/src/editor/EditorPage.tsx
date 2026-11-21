@@ -210,6 +210,8 @@ export function EditorPage() {
         autosaveOff.current = false;
         return { message: null, blocked: false };
       } catch (e) {
+        // Task 68: the request was made for `startedFor`; if the store holds another design now, its refusal is none of B's business.
+        if (useEditorStore.getState().designId !== startedFor) return { message: null, blocked: false };
         let blocked = false;
         // Cause-specific: only the ref whose target the refusal names, and each target once (the server names one target per refusal).
         if (isApiError(e) && e.code === 'SURFACE_PRODUCT_INVALID' && (e.field === 'FLOOR' || e.field === 'WALL') && !restored.has(e.field)
