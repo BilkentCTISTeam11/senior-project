@@ -118,7 +118,7 @@ describe('CV3-09b1 resolveConfig interior step (§4.2)', () => {
   });
 
   it('a module without an interior takes the revision default, resolved with the clear size of its envelope', () => {
-    // No interior rejection and the generator builds it (09b2); a sliding module has no generator until 09c.
+    // No interior rejection and the generator builds it (09b2).
     expect(run(wardrobe())).toEqual([]);
   });
 
@@ -138,7 +138,19 @@ describe('CV3-09b1 resolveConfig interior step (§4.2)', () => {
   });
 
   it('a corner needs exactly two bays; a filler or an end panel no interior at all', () => {
-    expect(run(wardrobe({ interior: { bays: [{ zones: [{ kind: 'HANG', front: 'DOOR' }] }] } }), 'STORAGE_CORNER')).toContain('interior.interior-shape:infeasible');
+    const cornerRun = (c: PlacedItemConfig, options: Record<string, unknown>) => {
+      const payload = { ...storagePayload, params: { ...storagePayload.params, depth: { min: 0.8, max: 1.2 } }, options: { ...storagePayload.options, ...options } } as typeof storagePayload;
+      const result = resolveConfig(storageRevisionOf('STORAGE_CORNER', payload), c, 'wardrobe');
+      return result.ok ? [] : result.rejections.map((x) => `${x.field}:${x.reason}`);
+    };
+    const leg = { legDepth: { values: [580], default: 580 } };
+    const one = { bays: [{ zones: [{ kind: 'HANG' as const, front: 'DOOR' as const }] }] };
+    const two = { bays: [one.bays[0]!, one.bays[0]!] };
+    const size = { width: 1.0, depth: 1.0 };
+    expect(cornerRun(wardrobe({ ...size, interior: one }), leg)).toContain('interior.interior-shape:infeasible');
+    expect(cornerRun(wardrobe({ ...size, interior: two }), leg)).toEqual([]);
+    // Without a declared `legDepth` the legs are unknown (09c): `envelope`.
+    expect(cornerRun(wardrobe({ ...size, interior: two }), {})).toContain('interior.envelope:infeasible');
     for (const type of ['STORAGE_FILLER', 'STORAGE_END_PANEL'] as const)
       expect(run(wardrobe({ interior: { bays: [{ zones: [{ kind: 'HANG', front: 'DOOR' }] }] } }), type)).toEqual(['interior.interior-shape:infeasible']);
   });
