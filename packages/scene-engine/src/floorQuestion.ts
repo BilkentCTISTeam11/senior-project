@@ -104,3 +104,38 @@ export function floorAnswerRef(type: FloorProductType, productUsable: boolean): 
 export function sameFloorRef(a: MaterialRef, b: MaterialRef): boolean {
   return a.key === b.key && a.productId === b.productId && a.variantId === b.variantId && a.colorHex === b.colorHex;
 }
+
+// ───────────────────────────── 9d: the kitchen area ─────────────────────────────
+
+/** The kitchen's memory (§6): the floor's values plus `same` ("Salonla aynı", "Tek zemin yap", or a kitchen answer equal to the salon). */
+export type KitchenAnswerMemory = FloorAnswerMemory | { kind: 'same' };
+export function parseKitchenMemory(raw: string | null | undefined): KitchenAnswerMemory {
+  return raw === 'same' ? { kind: 'same' } : parseFloorMemory(raw);
+}
+export const serializeKitchenMemory = (memory: Exclude<KitchenAnswerMemory, null>): string => (memory.kind === 'same' ? 'same' : serializeFloorMemory(memory));
+
+export type KitchenAnswerState = FloorAnswerState | { kind: 'same' };
+
+/**
+ * §3.2 (R1): the kitchen's state. A stored zone answers by its finish (a member's product id, or a member's key alone that the memory explains);
+ * any other finish is the user's own. Without a zone only "Salonla aynı" (`same`) and "Böyle kalsın" (`kept`) close the kitchen: an answer
+ * left in the memory after its zone was undone reads `open` again, and answering the salon never closes it.
+ */
+export function kitchenAnswerState(zoneFinish: MaterialRef | undefined | null, hasZone: boolean, memory: KitchenAnswerMemory): KitchenAnswerState {
+  if (hasZone) {
+    if (!zoneFinish) return { kind: 'own' };
+    const member = plain(zoneFinish) ? floorMemberByProductId(zoneFinish.productId) : undefined;
+    if (member) return { kind: 'answered', type: member.type, productId: member.productId };
+    if (plain(zoneFinish) && zoneFinish.productId === undefined && memory?.kind === 'answered' && zoneFinish.key === floorAnswerMember(memory.type).key) return { kind: 'answered', type: memory.type };
+    return { kind: 'own' };
+  }
+  if (memory?.kind === 'same') return { kind: 'same' };
+  if (memory?.kind === 'kept') return { kind: 'kept' };
+  return { kind: 'open' };
+}
+
+/** "If both areas would hold the same product, no zone is written" (§3.2): same product, or the same built-in key when neither has one. */
+export function sameFloorProduct(a: MaterialRef, b: MaterialRef): boolean {
+  if (a.colorHex !== b.colorHex || a.variantId !== b.variantId) return false;
+  return a.productId !== undefined || b.productId !== undefined ? a.productId === b.productId : a.key === b.key;
+}
