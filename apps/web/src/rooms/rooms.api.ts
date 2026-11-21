@@ -10,6 +10,7 @@ import {
   type RoomSource,
   type SceneDocument,
   type StructureOpening,
+  type RoomZone,
   type Vec2,
 } from '@keyif/scene-schema';
 import { api, ApiError } from '../api/client';
@@ -214,6 +215,8 @@ export const useUpdateRoom = () =>
         ceilingFrame?: WireFrame | null;
         structures?: RoomStructure[];
         structureOpenings?: StructureOpeningInput[];
+        /** P3-4 S6: the FULL list of zones (replaces the stored one; `[]` clears); the API re-derives `split` zones. */
+        zones?: RoomZone[];
       };
     }) => api<RoomView>(`/rooms/${id}`, { method: 'PATCH', body: input }),
   );
