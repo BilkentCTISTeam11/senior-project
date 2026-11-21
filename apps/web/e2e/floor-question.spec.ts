@@ -23,10 +23,14 @@ const surface = (id: string, name: string) => ({
 const PRODUCTS = [surface(DEFAULT_FLOOR, 'Lamine Görünüm Parke – Açık Meşe Tonu'), surface(CERAMIC, 'Porselen Karo 60×60 – Bej')];
 const b64 = (o: unknown) => Buffer.from(JSON.stringify(o)).toString('base64url');
 
-async function mockApi(page: Page, opts: { floor?: Record<string, unknown>; run?: boolean } = {}) {
-  const scene = { ...JSON.parse(JSON.stringify(emptyScene(ROOM_ID))), floor: opts.floor ?? { key: 'floor/oak-light', productId: DEFAULT_FLOOR } };
+async function mockApi(page: Page, opts: { floor?: Record<string, unknown>; run?: boolean; room?: Record<string, unknown>; zones?: boolean; designZones?: unknown[] } = {}) {
+  const scene = {
+    ...JSON.parse(JSON.stringify(emptyScene(ROOM_ID))), floor: opts.floor ?? { key: 'floor/oak-light', productId: DEFAULT_FLOOR },
+    ...(opts.designZones ? { designZones: opts.designZones } : {}),
+  };
   const design = { id: DESIGN_ID, roomId: ROOM_ID, name: 'Tasarım', version: 2, itemCount: 0, thumbnailUrl: null, scene };
-  const evaluation = { validation: { ok: true, issues: [] }, cost: { surfaceLines: [], currency: 'TRY', lines: [], configuredLines: [], runLines: [], vendors: [], total: 0, itemCount: 0 }, features: {} };
+  const evaluation = { validation: { ok: true, issues: [] }, cost: { surfaceLines: [], currency: 'TRY', lines: [], configuredLines: [], runLines: [], vendors: [], total: 0, itemCount: 0 }, features: opts.zones ? { designZones: true } : {} };
+  const roomDoc = opts.room ?? room;
   const line = { used: 0, limit: null };
   await page.addInitScript(
     ([key, value]) => localStorage.setItem(key!, value!),
@@ -43,7 +47,7 @@ async function mockApi(page: Page, opts: { floor?: Record<string, unknown>; run?
     if (path === '/auth/refresh') return json({ statusCode: 401, code: 'UNAUTHORIZED' }, 401);
     if (path === `/designs/${DESIGN_ID}` && method === 'GET') return json({ ...design, ...evaluation });
     if (path === `/designs/${DESIGN_ID}` && method === 'PUT') return json({ ...design, version: 3, scene: route.request().postDataJSON().scene, ...evaluation });
-    if (path === `/rooms/${ROOM_ID}`) return json({ id: ROOM_ID, name: 'Salon', source: 'ROOMPLAN', area: 24, ceilingHeight: 2.7, designCount: 1, document: room, updatedAt: '2026-01-01T00:00:00.000Z' });
+    if (path === `/rooms/${ROOM_ID}`) return json({ id: ROOM_ID, name: 'Salon', source: 'ROOMPLAN', area: 24, ceilingHeight: 2.7, designCount: 1, document: roomDoc, updatedAt: '2026-01-01T00:00:00.000Z' });
     if (path === `/rooms/${ROOM_ID}/match`)
       return opts.run === false
         ? json({ stale: false, designs: {}, run: null })
@@ -63,6 +67,12 @@ const floorOf = (page: Page) => page.evaluate(async () => {
   const resources = performance.getEntriesByType('resource').map((e) => e.name);
   const { useEditorStore } = await import(/* @vite-ignore */ resources.find((n) => n.includes('/src/editor/editor.store.ts'))!);
   return useEditorStore.getState().scene.floor as { key: string; productId?: string };
+});
+const kitchenZoneOf = (page: Page) => page.evaluate(async () => {
+  const resources = performance.getEntriesByType('resource').map((e) => e.name);
+  const { useEditorStore } = await import(/* @vite-ignore */ resources.find((n) => n.includes('/src/editor/editor.store.ts'))!);
+  const zones = (useEditorStore.getState().scene.designZones ?? []) as { id: string; polygon: [number, number][]; finish?: { key: string; productId?: string } }[];
+  return zones.find((z) => z.id === 'floorq-kitchen') ?? null;
 });
 const openSheet = (page: Page, sheet: string) => page.evaluate(async (name) => {
   const resources = performance.getEntriesByType('resource').map((e) => e.name);
@@ -158,4 +168,89 @@ test.describe('phone 360 px', () => {
     for (const b of boxes) expect(b.height).toBeGreaterThanOrEqual(44);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
   });
+});
+
+/**
+ * 9d: the owner's flat (an open-plan salon): parquet in the salon, cream ceramic in the kitchen. An 8 × 5 m RoomPlan-only room whose kitchen run
+ * stands in the back-left corner (generic cabinets next to an oven, a dishwasher on the side wall); the zones feature is mocked on.
+ */
+const box = (id: string, category: string, x: number, z: number, width: number, rotationY: number) =>
+  ({ id, category, source: 'ROOMPLAN', width, depth: 0.6, height: 0.9, position: { x, y: 0, z }, rotationY, visible: true, userCorrected: false });
+const openPlan = {
+  ...room, floorPolygon: rectangularRoomPolygon(8, 5),
+  capturedObjects: [
+    box('cab1', 'storage.cabinet', 2.4, 4.7, 0.8, Math.PI), box('oven', 'appliances.oven', 1.7, 4.7, 0.6, Math.PI), box('cab2', 'storage.cabinet', 0.7, 4.7, 1.4, Math.PI),
+    box('dw', 'appliances.dishwasher', 0.3, 4.5, 0.6, Math.PI / 2), box('sofa', 'seating.sofa', 5, 1.5, 2.2, 0),
+  ],
+};
+
+test('open-plan kitchen: the salon and the kitchen are asked separately; steps and the answer are one "Geri al"', async ({ page }) => {
+  await mockApi(page, { room: openPlan, zones: true });
+  await page.goto(`/editor/${DESIGN_ID}`);
+  await expect(page.getByTestId('editor')).toBeVisible();
+  await expect(page.getByTestId('match-banner')).toHaveText('Zemin türünü seçebilirsiniz');
+  await openReview(page);
+  const card = page.getByTestId('floor-question-sheet');
+  await expect(card.getByRole('group', { name: 'Salon tarafı' })).toBeVisible();
+  const kitchen = card.getByTestId('floor-question-kitchen-sheet');
+  await expect(kitchen).toHaveAttribute('data-state', 'open');
+  await expect(kitchen.getByRole('group', { name: 'Mutfak tarafı' }).getByRole('button')).toHaveText(['Parke', 'Seramik', 'Halıfleks', 'Diğer', 'Salonla aynı']);
+  // Salon: Parke on the default changes nothing; the kitchen stays open.
+  await card.getByRole('group', { name: 'Salon tarafı' }).getByRole('button', { name: 'Parke' }).click();
+  await expect(card).toHaveAttribute('data-state', 'answered');
+  await expect(kitchen).toHaveAttribute('data-state', 'open');
+  expect(await kitchenZoneOf(page)).toBeNull();
+  // Kitchen: Seramik writes the floorq-kitchen zone, the salon keeps its parquet.
+  await kitchen.getByRole('button', { name: 'Seramik' }).click();
+  await expect(kitchen).toHaveAttribute('data-state', 'answered');
+  await expect(kitchen.getByTestId('floor-kitchen-status')).toContainText('Mutfak zemini değişti: Porselen Karo 60×60 – Bej');
+  const written = await kitchenZoneOf(page);
+  expect(written?.finish).toEqual({ key: 'floor/white-tile', productId: CERAMIC });
+  expect(await floorOf(page)).toEqual({ key: 'floor/oak-light', productId: DEFAULT_FLOOR });
+  // The stepper appears only now; one Genişlet moves the strip, and one "Geri al" reverts the step and the answer.
+  const stepper = kitchen.getByTestId('floor-kitchen-stepper');
+  await expect(stepper).toHaveAttribute('data-step', '2');
+  await kitchen.getByRole('button', { name: 'Genişlet' }).click();
+  await expect(stepper).toHaveAttribute('data-step', '3');
+  expect(JSON.stringify((await kitchenZoneOf(page))?.polygon)).not.toBe(JSON.stringify(written?.polygon));
+  await kitchen.getByTestId('floor-kitchen-undo').click();
+  await expect(kitchen).toHaveAttribute('data-state', 'open');
+  expect(await kitchenZoneOf(page)).toBeNull();
+  expect(await floorOf(page)).toEqual({ key: 'floor/oak-light', productId: DEFAULT_FLOOR });
+});
+
+test('open-plan kitchen in the floor tab: the plan outlines the kitchen area while choosing', async ({ page }) => {
+  await mockApi(page, { room: openPlan, zones: true, run: false });
+  await page.goto(`/editor/${DESIGN_ID}`);
+  await expect(page.getByTestId('editor')).toBeVisible();
+  await page.evaluate(async () => {
+    const resources = performance.getEntriesByType('resource').map((e) => e.name);
+    const { useEditorStore } = await import(/* @vite-ignore */ resources.find((n) => n.includes('/src/editor/editor.store.ts'))!);
+    useEditorStore.getState().setCameraMode('FLOOR_PLAN');
+  });
+  await openSheet(page, 'floor');
+  const kitchen = page.getByTestId('floor-question-kitchen-tab');
+  await expect(kitchen).toHaveAttribute('data-state', 'open');
+  await expect(page.getByTestId('floor-plan')).toBeVisible();
+  await expect(page.getByTestId('floor-question-kitchen-outline')).toHaveCount(1);
+  await kitchen.getByRole('button', { name: 'Salonla aynı' }).click();
+  await expect(kitchen).toHaveAttribute('data-state', 'same');
+  expect(await kitchenZoneOf(page)).toBeNull();
+});
+
+test('a stored kitchen zone with the zones feature off is read-only: only "Tek zemin yap"', async ({ page }) => {
+  const zone = { id: 'floorq-kitchen', kind: 'FLOOR_ZONE', name: 'Mutfak', polygon: [[0, 3], [3, 3], [3, 5], [0, 5]], finish: { key: 'floor/white-tile', productId: CERAMIC } };
+  await mockApi(page, { room: openPlan, zones: false, run: false, designZones: [zone] });
+  await page.goto(`/editor/${DESIGN_ID}`);
+  await expect(page.getByTestId('editor')).toBeVisible();
+  await openSheet(page, 'floor');
+  const kitchen = page.getByTestId('floor-question-kitchen-tab');
+  await expect(kitchen).toHaveAttribute('data-readonly', 'true');
+  await expect(kitchen.getByRole('group')).toHaveCount(0);
+  await expect(kitchen.getByTestId('floor-kitchen-stepper')).toHaveCount(0);
+  await kitchen.getByRole('button', { name: 'Tek zemin yap' }).click();
+  expect(await kitchenZoneOf(page)).toBeNull();
+  await expect(page.getByTestId('floor-question-kitchen-tab')).toHaveCount(0);
+  // Evidence remains, the zones are off: the hint.
+  await expect(page.getByTestId('floor-question-nozones')).toBeVisible();
 });
