@@ -12,7 +12,7 @@ inputs that produced it (collider-envelope hash, params hash, per-function sim-s
 server receipt); `verify` recomputes the bytes' sha256 and the decoded counts and fails on any difference.
 
 CLI:
-    python3 freeze.py manifest --dir DIR --image-digest sha256:... --archive-sha256 ... [--receipts-dir DIR ...] [--keep-from OLD_MANIFEST]
+    python3 freeze.py manifest --dir DIR --image-digest sha256:... --archive-sha256 ... [--receipts-dir DIR ...] [--keep-from OLD_MANIFEST [--replace STEM]]
                                                                                        build DIR/manifest.json from DIR/*.meta.json
     python3 freeze.py verify --dir DIR                                                                       exit 1 on any mismatch
 """
@@ -217,11 +217,31 @@ def verify(directory, manifest=None):
     return bad
 
 
-def kept_entries(old_manifest, new_manifest):
+def kept_entries(old_manifest, new_manifest, replace=None):
     """Step 4m pin discipline: every entry of the previous manifest must be carried over unchanged (an added leaf may not re-bake or re-describe an existing
-    mesh). Returns the list of stems whose entry differs or is missing; the manifest-level fields must be equal too (reported as `<manifest>`)."""
-    bad = [stem for stem, e in sorted(old_manifest.get("files", {}).items()) if new_manifest.get("files", {}).get(stem) != e]
-    for k in ("manifestVersion", "set", "format", "licence", "imageDigest", "blenderArchiveSha256"):
+    mesh). Returns the list of stems whose entry differs or is missing; the manifest-level fields must be equal too (reported as `<manifest>`).
+
+    Step 4m-c (`replace`, one stem): a single-width re-bake. Exactly that entry must exist in both manifests (same leaf / member / file) and must differ,
+    including its server receipt (the re-bake's report, not the old one); every other entry and every manifest-level field (here including the `blender` list) must be unchanged, and no entry may be added. Problems are reported
+    as `<stem>` or `<stem>: reason`."""
+    old_files, new_files = old_manifest.get("files", {}), new_manifest.get("files", {})
+    bad = []
+    if replace is not None:
+        e_old, e_new = old_files.get(replace), new_files.get(replace)
+        if e_old is None:
+            bad.append(f"{replace}: not in the previous manifest (nothing to replace)")
+        elif e_new is None:
+            bad.append(f"{replace}: missing from the new manifest")
+        elif e_new == e_old:
+            bad.append(f"{replace}: unchanged (the re-baked files were not copied in)")
+        elif any(e_new.get(k) != e_old.get(k) for k in ("leaf", "member", "file")):
+            bad.append(f"{replace}: leaf / member / file differ from the entry it replaces")
+        elif e_new.get("serverReceipt") == e_old.get("serverReceipt"):
+            bad.append(f"{replace}: server receipt unchanged (list the re-bake's receipts directory first)")
+        bad += [f"{stem}: added (a --replace merge may not add entries)" for stem in sorted(set(new_files) - set(old_files))]
+    bad += [stem for stem, e in sorted(old_files.items()) if stem != replace and new_files.get(stem) != e]
+    fields = ("manifestVersion", "set", "format", "licence", "imageDigest", "blenderArchiveSha256") + (("blender",) if replace is not None else ())
+    for k in fields:
         if old_manifest.get(k) != new_manifest.get(k):
             bad.append(f"<manifest>.{k}")
     return bad
@@ -236,15 +256,19 @@ def main(argv):
     m.add_argument("--archive-sha256", required=True)
     m.add_argument("--receipts-dir", action="append", help="repeatable: every directory holding <leaf>-<member>.report.json")
     m.add_argument("--keep-from", help="the previous manifest.json: refuse unless all its entries and manifest-level fields are carried over unchanged")
+    m.add_argument("--replace", metavar="STEM", help="with --keep-from: exactly this one entry (e.g. yatak-ortusu-140) is re-baked; everything else must be unchanged")
     v = sub.add_parser("verify")
     v.add_argument("--dir", required=True)
     a = ap.parse_args(argv)
     if a.cmd == "manifest":
+        if a.replace and not a.keep_from:
+            print(json.dumps({"ok": False, "error": "--replace needs --keep-from"}, sort_keys=True))
+            return 2
         man = build_manifest(a.dir, a.image_digest, a.archive_sha256, a.receipts_dir)
         if a.keep_from:
             with open(a.keep_from, "rb") as fh:
                 old = json.loads(fh.read().decode("utf-8"))
-            changed = kept_entries(old, man)
+            changed = kept_entries(old, man, a.replace)
             if changed:
                 print(json.dumps({"ok": False, "changedEntries": changed}, sort_keys=True))
                 return 1

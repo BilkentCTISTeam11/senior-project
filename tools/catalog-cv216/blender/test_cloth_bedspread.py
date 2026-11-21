@@ -110,6 +110,36 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class MemberOverrideTest(unittest.TestCase):
+    """Step 4m-c: the per-width override touches only the 140 bedspread; every other frozen entry's tune is exactly what the code produces today."""
+
+    def test_only_the_140_bedspread_is_overridden(self):
+        self.assertEqual(set(CD.MEMBER_DEFAULTS), {("yatak-ortusu", "140")})
+        o = CD.MEMBER_DEFAULTS[("yatak-ortusu", "140")]
+        self.assertEqual(o, {"plateauOverSideM": 0.10, "plateauOverFootM": 0.10})
+        for k in o:  # an existing bedspread key, not a new option (no SIM function changes)
+            self.assertIn(k, CD.DEFAULTS["yatak-ortusu"])
+        for k in ("headOffsetM", "sheetOffsetM", "sheetThickM", "reliefOnlyScale", "smoothLook", "tileM", "thicknessM"):  # keys the 4m-b generator / look read
+            self.assertNotIn(k, o)
+
+    def test_the_other_frozen_entries_still_describe_the_code(self):
+        man = json.loads((FROZEN / "manifest.json").read_text("utf-8"))
+        ins, bed = CD.load_inputs()
+        for stem, e in sorted(man["files"].items()):
+            t = dict(CD.COMMON)
+            t.update(CD.DEFAULTS[e["leaf"]])
+            t.update(CD.MEMBER_DEFAULTS.get((e["leaf"], e["member"]), {}))
+            t["tileM"] = e["tune"]["tileM"]
+            if stem == "yatak-ortusu-140":  # the step 4m bake (8 cm plateau) until the 4m-c re-bake is merged, then the override
+                before = dict(t, plateauOverSideM=CD.DEFAULTS["yatak-ortusu"]["plateauOverSideM"], plateauOverFootM=CD.DEFAULTS["yatak-ortusu"]["plateauOverFootM"])
+                self.assertIn(e["tune"], (t, before))
+                continue
+            self.assertEqual(t, e["tune"], stem)
+            env = CD.envelope(ins, bed, e["member"])
+            env["inflate"] = t["sheetOffsetM"] + t["sheetThickM"]
+            self.assertEqual(FZ.envelope_sha(CD, env, t), e["envelopeSha256"], stem)
+
+
 class ManifestMergeTest(unittest.TestCase):
     """Step 4m pin discipline: adding the bedspread files to cloth-drape-v1 must carry every duvet entry over unchanged (`freeze.py manifest --keep-from`)."""
 
@@ -138,3 +168,56 @@ class ManifestMergeTest(unittest.TestCase):
             self.assertIn("<manifest>.imageDigest", FZ.kept_entries(old, changed))
             without = FZ.build_manifest(d, "sha256:x", "y", [r2])  # the duvet's receipt not found: its entry changes
             self.assertEqual(FZ.kept_entries(old, without), ["yorgan-nevresim-90"])
+
+    def test_replace_accepts_exactly_one_rebaked_entry(self):
+        """Step 4m-c: the 140 bedspread re-bake replaces only `yatak-ortusu-140` (`freeze.py manifest --keep-from OLD --replace yatak-ortusu-140`); any other
+        changed / added entry, a manifest-level change, or a replace that changed nothing is refused and nothing is written."""
+        import tempfile
+        mesh = FZ.encode_mesh([(0, 0, 0), (1, 0, 0), (0, 0, 1)], [(0, 1, 2)], [(0, 0), (1, 0), (0, 1)])
+        mesh2 = FZ.encode_mesh([(0, 0, 0), (2, 0, 0), (0, 0, 1)], [(0, 1, 2)], [(0, 0), (1, 0), (0, 1)])
+        stems = (("yorgan-nevresim-140", "yorgan-nevresim", "140"), ("yatak-ortusu-120", "yatak-ortusu", "120"), ("yatak-ortusu-140", "yatak-ortusu", "140"))
+        with tempfile.TemporaryDirectory() as d, tempfile.TemporaryDirectory() as r_old, tempfile.TemporaryDirectory() as r_new:
+            for stem, leaf, member in stems:
+                self._meta(d, stem, leaf, member, mesh)
+                Path(r_old, f"{stem}.report.json").write_text("{}")
+            old = FZ.build_manifest(d, "sha256:x", "y", r_old)
+            old_path = Path(r_old, "manifest.old.json")
+            old_path.write_bytes(FZ.manifest_bytes(old))
+            args = ["manifest", "--dir", d, "--image-digest", "sha256:x", "--archive-sha256", "y", "--receipts-dir", r_new, "--receipts-dir", r_old,
+                    "--keep-from", str(old_path)]
+            # nothing re-baked yet: a replace that changes nothing is refused
+            self.assertIn("yatak-ortusu-140: unchanged (the re-baked files were not copied in)", FZ.kept_entries(old, FZ.build_manifest(d, "sha256:x", "y", [r_new, r_old]), "yatak-ortusu-140"))
+            self.assertEqual(FZ.main(args + ["--replace", "yatak-ortusu-140"]), 1)
+            self.assertFalse(Path(d, "manifest.json").exists())
+            # the 140 re-baked (new bytes + its new receipt, found first): accepted, the other entries are byte-identical
+            self._meta(d, "yatak-ortusu-140", "yatak-ortusu", "140", mesh2)
+            Path(r_new, "yatak-ortusu-140.report.json").write_text('{"rebake": 1}')
+            new = FZ.build_manifest(d, "sha256:x", "y", [r_new, r_old])
+            self.assertEqual(FZ.kept_entries(old, new, "yatak-ortusu-140"), [])
+            self.assertEqual(new["files"]["yatak-ortusu-140"]["serverReceipt"]["sha256"], FZ.sha256(b'{"rebake": 1}'))
+            for stem in ("yorgan-nevresim-140", "yatak-ortusu-120"):
+                self.assertEqual(new["files"][stem], old["files"][stem])
+            self.assertEqual(FZ.kept_entries(old, new), ["yatak-ortusu-140"])  # without --replace the plain --keep-from still refuses it
+            stale = FZ.build_manifest(d, "sha256:x", "y", [r_old, r_new])  # receipts in the wrong order: the OLD 140 report would be pinned
+            self.assertEqual(FZ.kept_entries(old, stale, "yatak-ortusu-140"), ["yatak-ortusu-140: server receipt unchanged (list the re-bake's receipts directory first)"])
+            self.assertEqual(FZ.main(args + ["--replace", "yatak-ortusu-140"]), 0)
+            self.assertEqual(json.loads(Path(d, "manifest.json").read_text())["files"], new["files"])
+            Path(d, "manifest.json").unlink()
+            # replacing a different stem than the one re-baked is refused (the 140 counts as a changed entry)
+            self.assertEqual(FZ.kept_entries(old, new, "yatak-ortusu-120"), ["yatak-ortusu-120: unchanged (the re-baked files were not copied in)", "yatak-ortusu-140"])
+            # a second changed entry is refused
+            self._meta(d, "yatak-ortusu-120", "yatak-ortusu", "120", mesh2)
+            self.assertEqual(FZ.kept_entries(old, FZ.build_manifest(d, "sha256:x", "y", [r_new, r_old]), "yatak-ortusu-140"), ["yatak-ortusu-120"])
+            self.assertEqual(FZ.main(args + ["--replace", "yatak-ortusu-140"]), 1)
+            self.assertFalse(Path(d, "manifest.json").exists())
+            self._meta(d, "yatak-ortusu-120", "yatak-ortusu", "120", mesh)
+            # an added entry, a manifest-level change, an unknown stem, --replace without --keep-from: all refused
+            self._meta(d, "yatak-ortusu-200", "yatak-ortusu", "200", mesh)
+            self.assertEqual(FZ.kept_entries(old, FZ.build_manifest(d, "sha256:x", "y", [r_new, r_old]), "yatak-ortusu-140"),
+                             ["yatak-ortusu-200: added (a --replace merge may not add entries)"])
+            for ext in (".bin", ".meta.json"):
+                Path(d, "yatak-ortusu-200" + ext).unlink()
+            self.assertEqual(FZ.kept_entries(old, FZ.build_manifest(d, "sha256:other", "y", [r_new, r_old]), "yatak-ortusu-140"), ["<manifest>.imageDigest"])
+            self.assertEqual(FZ.kept_entries(old, new, "yatak-ortusu-999"), ["yatak-ortusu-999: not in the previous manifest (nothing to replace)", "yatak-ortusu-140"])
+            self.assertEqual(FZ.main(["manifest", "--dir", d, "--image-digest", "sha256:x", "--archive-sha256", "y", "--replace", "yatak-ortusu-140"]), 2)
+            self.assertFalse(Path(d, "manifest.json").exists())

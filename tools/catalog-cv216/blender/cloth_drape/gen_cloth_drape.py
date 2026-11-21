@@ -84,6 +84,13 @@ DEFAULTS = {
                      "rimBevelM": 0.0, "rimRound": True, "cornerThickFactor": 0.6, "smoothLook": False, "reliefOnlyScale": 0.3, "headOffsetM": 0.55,
                      "turnDownM": 0.0, "fittedSheet": True, "perturbSymmetric": True},
 }
+# step 4m-c (2026-11-21): per-width tune overrides, merged in `run` after DEFAULTS[leaf] and before --tune (the server bake passes no --tune). Only the 140 bedspread:
+# its 4.2.3 bake settled 0.0291 m off-centre with the hem 0.0485 outside the widest frame face at the engine placement (gate 0.05). A plateau 10 cm (not 8 cm) past
+# the frame faces gives the hem ~2.5 cm more room and, on a 10-member Mac ensemble (seed salts and 0.1 mm start-gap / 2 % perturbation jitters), halves the
+# off-centre spread (|x| <= 0.0096 vs <= 0.016 with the 8 cm plateau). Every other width and the duvet keep DEFAULTS unchanged (their frozen 4.2.3 bakes stay valid).
+MEMBER_DEFAULTS = {
+    ("yatak-ortusu", "140"): {"plateauOverSideM": 0.10, "plateauOverFootM": 0.10},
+}
 
 
 # ------------------------------------------------------------------------------------------------ pure part
@@ -1211,6 +1218,7 @@ def run(args):
     p = inputs["params"]
     tune = dict(COMMON)
     tune.update(DEFAULTS[args.leaf])
+    tune.update(MEMBER_DEFAULTS.get((args.leaf, args.member), {}))  # step 4m-c: the 140 bedspread only
     TUNE.clear()
     TUNE.update(tune)
     if args.tune:

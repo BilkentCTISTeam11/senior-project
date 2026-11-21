@@ -183,3 +183,117 @@ sha256sum $B/cloth_drape/frozen/cloth-drape-v1/manifest.json
 
 The generator integration of the bedspread (`gen_bedding.py` reading the frozen bedspread, the `yatak-ortusu` row in the `drape-v1.json` v4 rules with
 `headOffsetM` 0.55, its assets, the importer mirror and the fixtures) is step 4m-b (spec §7, "Step 4m-b as built"); the engine mirror (4k) is unowned.
+
+## Step 4m-c: re-bake of the 140 bedspread only (2026-11-21)
+
+The 4.2.3 bake of `yatak-ortusu-140` settled 0.0291 m off-centre in x and, at the engine placement (bbox centre on the support centre), its hem is
+0.0485 outside the widest frame face (gate 0.05). Coordinator decision: the bedspread centring tolerance becomes 0.015 (90 / 100 accepted as baked;
+the gate itself is changed by the 4m-b owner after this re-bake) and only the 140 is re-tuned and re-baked.
+
+**Tune.** `gen_cloth_drape.py` `MEMBER_DEFAULTS[("yatak-ortusu", "140")] = {"plateauOverSideM": 0.10, "plateauOverFootM": 0.10}` (the plateau 10 cm past
+the frame faces instead of 8 cm), merged in `run` after `DEFAULTS` and before `--tune`; no SIM function changed (`simSourceSha256` is the same), so
+only `scriptSha256` and the 140's tune / envelope differ. Every other width and the duvet run exactly as before (Mac check below; `MemberOverrideTest`
+pins the committed tunes and envelope hashes of the other 11 entries against the code).
+
+**Why the margin.** The cloth is deterministic within one Blender build, but the corner folds are chaotic: the bbox x-centre is set by the outermost
+foot-corner vertex (on the 4.2.3 140 the left foot corner reached 0.199 past the frame face, the right 0.137, the sides about 0.10 on both).
+Float differences between Blender 5.2.2 arm64 and 4.2.3 x86_64 pick a different fold, like a different seed. Mac ensemble on the 140 (seed salts
+plus 0.1 mm start-gap and 2 % perturbation jitters, scratch driver only):
+
+| Tune | Members | Off-centre x (min / max) | Placed hem outside frame (min) |
+|---|---|---|---|
+| step 4m (plateau 0.08) | 8 | -0.0160 / +0.0127 | 0.0612 |
+| step 4m-c (plateau 0.10) | 10 | -0.0096 / +0.0019 | 0.0836 |
+
+The 4.2.3 result (-0.0291, placed hem 0.0485) is a tail member of the first distribution. With the 10 cm plateau the hem gains about 2.5 cm, and the
+off-centre spread is about halved. The Mac reference bake (the default, unsalted run): x -0.0055, placed hem 0.0900, frame clearance 0.073,
+penetration 0, side / foot 0.220 / 0.196 (drape rules: <= 0.35). A 4.2.3 bake is expected to land inside |x| <= 0.012 and hem >= 0.06 at
+placement with a margin of about 2 mm on the centring and 2 cm on the hem. That is not guaranteed: if the 4.2.3 result exceeds the 0.015 tolerance,
+stop and report; do not re-try seeds on the server.
+
+Mac reference (Blender 5.2.2, not production): `yatak-ortusu-140.bin` sha256 `9041ad29b1b9224bdbcbdf635ceb5b7168e1b03af9b723a752ba0c3b4a54f830`
+in both processes (`-t 1 --runs 2` identical in process, default threads cold). The other five bedspread and all six duvet Mac frozen files are
+byte-identical to the step 4m code, and the duvet 160 GLB is still `898b5219…`.
+
+### Server run (owner's SSH pane)
+
+**1. Upload only `gen_cloth_drape.py`** (from this commit) to `~/catalog-gen/cv216-24b/cloth_drape/`. `freeze.py` on the server stays as it is (the
+merge below runs in the repo). The parent files (`gen_bedding.py`, `gen_bed.py`, the params) stay as they are, as in step 4m.
+
+```bash
+# on the Mac (repo root of this worktree)
+scp tools/catalog-cv216/blender/cloth_drape/gen_cloth_drape.py ulas@ai-server:catalog-gen/cv216-24b/cloth_drape/gen_cloth_drape.py
+# on the server: the old copy was the step 4m script; check the new one arrived
+sha256sum ~/catalog-gen/cv216-24b/cloth_drape/gen_cloth_drape.py   # must be b863c74b41ac9ea70431f532bb75fbf06be0fcb63e90e84a9bece90f6838cb7c
+docker image inspect -f '{{.Id}}' renoda/blender:4.2.3            # must be sha256:8d97f648e8de380597cab1530cb0a7772d598a1e10c961395c06f0478d021303
+```
+
+**2. Two processes, the 140 bedspread only** (A: `-t 1`, in-process pair; B: cold, default threads):
+
+```bash
+cd ~/catalog-gen/cv216-24b && mkdir -p cloth-freeze-4mc
+docker run --rm --network none --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$HOME/catalog-gen/cv216-24b:/work" renoda/blender:4.2.3 \
+  env PYTHONHASHSEED=0 CLOTH_THREADS=1 blender -b --factory-startup -t 1 -P /work/cloth_drape/gen_cloth_drape.py -- \
+  --leaf yatak-ortusu --member 140 --out /work/cloth-freeze-4mc/runA/yatak-ortusu-140 --runs 2 \
+  --render-dir /work/cloth-freeze-4mc/renders --freeze-out /work/cloth-freeze-4mc/frozenA > cloth-freeze-4mc/A-140.log 2>&1
+echo "A rc=$? $(grep -o 'CLOTH_FREEZE.*' cloth-freeze-4mc/A-140.log | cut -c1-140)"
+docker run --rm --network none --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$HOME/catalog-gen/cv216-24b:/work" renoda/blender:4.2.3 \
+  env PYTHONHASHSEED=0 CLOTH_THREADS=default blender -b --factory-startup -P /work/cloth_drape/gen_cloth_drape.py -- \
+  --leaf yatak-ortusu --member 140 --out /work/cloth-freeze-4mc/runB/yatak-ortusu-140 --runs 1 \
+  --render-dir /work/cloth-freeze-4mc/renders --freeze-out /work/cloth-freeze-4mc/frozenB > cloth-freeze-4mc/B-140.log 2>&1
+echo "B rc=$? $(grep -o 'CLOTH_FREEZE.*' cloth-freeze-4mc/B-140.log | cut -c1-140)"
+cd cloth-freeze-4mc
+cmp frozenA/yatak-ortusu-140.bin frozenB/yatak-ortusu-140.bin && echo "SAME 140" || echo "DIFF 140"
+mkdir -p receipts
+cp runA/yatak-ortusu-140/report.json receipts/yatak-ortusu-140.report.json
+cp runB/yatak-ortusu-140/report.json receipts/yatak-ortusu-140.cold.report.json
+python3 -c "import json; r=json.load(open('receipts/yatak-ortusu-140.report.json')); print(r['identicalInProcess'], r['gatesOk'], r['normalised']['placementError'], r['facts']['hemOutsideFrame'])"
+sha256sum frozenA/* receipts/*
+```
+
+Both runs must exit 0 and print `CLOTH_FREEZE`, `cmp` must say `SAME 140` and `identicalInProcess` / `gatesOk` must be `True`. A different
+result stops the step. The new `.bin` sha256 will differ from the old `27fe7ff7…` and from the Mac reference.
+
+**3. Optional regression check on the image** (the uploaded script must reproduce the untouched entries byte for byte):
+
+```bash
+cd ~/catalog-gen/cv216-24b
+for leaf in yorgan-nevresim yatak-ortusu; do
+  docker run --rm --network none --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$HOME/catalog-gen/cv216-24b:/work" renoda/blender:4.2.3 \
+    env PYTHONHASHSEED=0 blender -b --factory-startup -t 1 -P /work/cloth_drape/gen_cloth_drape.py -- \
+    --leaf $leaf --member 160 --out /work/cloth-freeze-4mc/check-$leaf --runs 1 \
+    --render-dir /work/cloth-freeze-4mc/renders --freeze-out /work/cloth-freeze-4mc/check-frozen > cloth-freeze-4mc/check-$leaf.log 2>&1
+done
+sha256sum cloth-freeze-4mc/check-frozen/*.bin
+```
+
+Expected: `yorgan-nevresim-160.bin` `d9ef9827fdddf0dca4e4db0d18b006c04a25af5a969a6b1c7d507c6ebba4f34a`, `yatak-ortusu-160.bin`
+`d2afe1fb232bd1379d062ea92c3d34c0b8dbd5783f8aa82b173d0fca95e95836` (this manifest's entries). A difference stops the step.
+
+### Pull-back list
+
+| Files | Count | Destination |
+|---|---|---|
+| `cloth-freeze-4mc/frozenA/yatak-ortusu-140.bin` and `.meta.json` | 2 | this directory (replace the old two) |
+| `cloth-freeze-4mc/receipts/yatak-ortusu-140.report.json` and `.cold.report.json` | 2 | `docs/tasks/catalog/receipts/cv2-24-b4e-4.2.3/4m-c/` (new directory; `4m/` keeps the old receipts) |
+| the two optional regression sha256 values | 2 values | the report only |
+
+### Merge and re-pin (in the repo, after the pull-back; pure Python)
+
+```bash
+B=tools/catalog-cv216/blender; R=docs/tasks/catalog/receipts/cv2-24-b4e-4.2.3
+git show HEAD:$B/cloth_drape/frozen/cloth-drape-v1/manifest.json > /tmp/manifest-4m.json   # the manifest before the pull-back
+python3 $B/cloth_drape/freeze.py manifest --dir $B/cloth_drape/frozen/cloth-drape-v1 \
+  --image-digest sha256:8d97f648e8de380597cab1530cb0a7772d598a1e10c961395c06f0478d021303 \
+  --archive-sha256 3a64efd1982465395abab4259b4091d5c8c56054c7267e9633e4f702a71ea3f4 \
+  --receipts-dir $R/4m-c --receipts-dir $R/4g --receipts-dir $R/4m \
+  --keep-from /tmp/manifest-4m.json --replace yatak-ortusu-140
+python3 $B/cloth_drape/freeze.py verify --dir $B/cloth_drape/frozen/cloth-drape-v1
+sha256sum $B/cloth_drape/frozen/cloth-drape-v1/manifest.json
+```
+
+`--replace yatak-ortusu-140` refuses (and writes nothing) unless exactly that entry changed, including its server receipt (so `4m-c` must be listed
+first). Every other entry, the manifest-level fields and the `blender` list must be unchanged, and no entry may be added. Then, in the same commit:
+`frozen_duvet.py` `PINNED_MANIFEST_SHA256` gets the new manifest sha256. The 4m-b owner sets the bedspread centring gate to 0.015 and updates
+`BedspreadGatesTest`. Its pinned numbers (0.0291, placed hem 0.0485, the over-limit set {90, 100, 140}) fail by design once the 140 is replaced.
+The generator outputs that carry the 140's measured drape (`drape-v1.json`, fixtures, importer mirror) are regenerated in that step.
