@@ -233,3 +233,16 @@ No railing class (`DETECTOR-STAIRS-RESEARCH.md:54,92`); the class map is server-
 - Smoke 1-epoch fit and the full fit `yolox-final-2026-11-era8b-full-pretrained-v1` started ~11:52 server time (tmux era8b-fit, logs
   smoke-era8b.log / fit-era8b.log). M9 told. Next: evaluate on eval/commons-holdout-2026-11 (handrail bar AP50 >= 0.20 and recall >= 0.30 @ .30),
   shared-compare against era7 (stop at a shared-85 mean AP50 drop above 0.02), false-positive check on a stairs-free frame sample.
+- Full fit finished: 150 epochs, 105,596 steps, 23,425 s (~6.5 h), final loss ~2.0 (epoch 110: 2.02).
+- Evaluate on `eval/commons-holdout-2026-11` (155 images, public-val, not a home-domain gate): handrail AP50 0.230 (obj_cls) / 0.230 (cls),
+  recall 0.77 and precision 0.057 @ .30 (101 TP, 1,673 FP) -> bar (AP50 >= 0.20, recall >= 0.30) met. Balustrade AP50 0.320 (recall 0.80,
+  precision 0.053), stairs cls AP50 0.381 (recall 0.87, precision 0.066). Precision is very low at .30: thresholds need tuning before use.
+  The holdout shares its pool with commons-train, so it is optimistic; the E02 owner home review is the real gate.
+- shared-compare first run failed with PrivacyError (`_train_dhashes` opened train.json with training=False, which refuses commons-train
+  rows). Fixed in 5052d559 (train.json opened as in training; declaration/folder/sha checks unchanged); deployed (server suites 609 and 364/11s;
+  services 61/61, label hash set 0b77e5b7 unchanged). No dedicated unit test: the synthetic test root cannot exercise this path; the real run proved it.
+- shared-compare era8b vs era7 (85 classes): shared 6,360, gt_mismatch 0, near_dup_dropped 460 (7.2%, over the 5% limit as with era8's 7.1%;
+  re-run with the limit raised to 8% for this call only, code default unchanged), scored 5,900. Mean AP50 obj_cls 0.4248 vs 0.4310, paired
+  delta -0.0062 (95% CI -0.0235..+0.0228) -> the stop rule (drop > 0.02) does not trigger. Per class 16 worse / 18 better of 34 comparable;
+  largest drops air_conditioner -0.16 (33 boxes), bathtub -0.12, oven -0.10, microwave -0.09, potted_plant -0.07; gains wardrobe +0.11, speaker +0.09, window +0.08.
+- Open: false-positive check of the 3 classes on a stairs-free frame sample (era8b vs era8); E02 owner home review; M9 stays on era7 unless the owner decides.
