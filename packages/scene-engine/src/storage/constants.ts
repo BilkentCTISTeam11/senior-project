@@ -58,8 +58,6 @@ export const SHAKER_FRAME_W = 0.07;
 export const SHAKER_PANEL_T = 0.006;
 /** A frame member is at most this share of the shorter side of its front (leaves room for the panel). */
 export const SHAKER_FRAME_MAX_SHARE = 0.3;
-/** Key suffix of the recessed panel of a cane front: the web draws it with the cane look (§7.3 `front-inset`). */
-export const FRONT_INSET_SUFFIX = '-inset';
 /** Frame width of a glass door (metal slot). */
 export const GLASS_DOOR_FRAME_W = 0.02;
 

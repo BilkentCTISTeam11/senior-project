@@ -17,8 +17,8 @@
  * part of a group carries `motion` (`hinge` + side, or `slide` + travel = the drawer box depth) so 09g needs no inference.
  *
  * Front styles (box-only): `flat`, `fluted` (relief is a material effect), `arched` (as flat until 09l): one panel;
- * `shaker`: four frame members over a 6 mm panel (`<key>-panel`); `cane`: the same with the panel keyed `<key>-inset`
- * (`FRONT_INSET_SUFFIX`: the web draws it with the cane look). A `GLASS` door is a 20 mm metal frame and a `GLASS_PANE` and
+ * `shaker`: four frame members over a 6 mm panel (`<key>-panel`); `cane`: the same with that panel flagged
+ * `Part.inset` (the web draws flagged parts with the cane look; the key is the same as shaker's). A `GLASS` door is a 20 mm metal frame and a `GLASS_PANE` and
  * ignores `frontStyle`. Internal drawer fronts are flat.
  */
 import {
@@ -56,7 +56,6 @@ import {
   DOOR_HANDLE_HEIGHT,
   DOOR_HANDLE_TALL_MIN,
   DRAWER_BOX,
-  FRONT_INSET_SUFFIX,
   GLASS_DOOR_FRAME_W,
   HANGING_RAIL,
   INTERNAL_DRAWER_FINGER_GAP,
@@ -297,7 +296,9 @@ function panelFront(v: FrontView, key: string, role: 'DOOR' | 'DRAWER_FRONT', xs
   d.box(b.fronts, tag, `${key}-stile-r`, role, 'front', [xs[1] - fw, ys[0], z[0]], [xs[1], ys[1], z[1]], 'z', true, ALL_EDGES);
   d.box(b.fronts, tag, `${key}-rail-b`, role, 'front', [xs[0] + fw, ys[0], z[0]], [xs[1] - fw, ys[0] + fw, z[1]], 'z', false, ALL_EDGES);
   d.box(b.fronts, tag, `${key}-rail-t`, role, 'front', [xs[0] + fw, ys[1] - fw, z[0]], [xs[1] - fw, ys[1], z[1]], 'z', false, ALL_EDGES);
-  d.box(b.fronts, tag, `${key}${style === 'cane' ? FRONT_INSET_SUFFIX : '-panel'}`, role, 'front', [xs[0] + fw, ys[0] + fw, z[0]], [xs[1] - fw, ys[1] - fw, z[0] + pt], 'z', null);
+  const panel = d.box(b.fronts, tag, `${key}-panel`, role, 'front', [xs[0] + fw, ys[0] + fw, z[0]], [xs[1] - fw, ys[1] - fw, z[0] + pt], 'z', null);
+  // The cane look is drawn on the recessed panel; the explicit `inset` flag says which part it is (no key convention).
+  if (panel && style === 'cane') panel.inset = true;
 }
 
 /** A glass door: a 20 mm metal frame around a pane. */

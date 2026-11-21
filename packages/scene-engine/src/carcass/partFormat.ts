@@ -92,6 +92,11 @@ export interface Part {
    * drawer box depth). Absent = static. Kitchen parts never carry it.
    */
   motion?: PartMotion;
+  /**
+   * CV3-09 §4.5: true on the recessed panel of a `cane` front (the web draws it with the cane look, §7.3 `front-inset`).
+   * Absent everywhere else; kitchen parts never carry it.
+   */
+  inset?: true;
 }
 
 export type PartMotion = { kind: 'hinge'; side: 'L' | 'R' } | { kind: 'slide'; travel: number };

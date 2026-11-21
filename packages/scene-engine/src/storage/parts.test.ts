@@ -194,10 +194,12 @@ describe('storage generator: front styles', () => {
     expect(parts[4]!.sizeMm[2]).toBe(60);
     expect(parts.every((p) => p.slot === 'front')).toBe(true);
   });
-  it('cane: the shaker frame with the recessed panel keyed -inset (the web draws it with the cane look)', () => {
+  it('cane: the shaker frame with the recessed panel flagged `inset` (the web draws it with the cane look)', () => {
     const parts = doorParts('cane');
     expect(parts).toHaveLength(5);
-    expect(parts[4]!.key).toBe('door-b1-1-inset');
+    expect(parts.filter((p) => p.inset).map((p) => p.key)).toEqual(['door-b1-1-panel']);
+    expect(doorParts('shaker').some((p) => p.inset)).toBe(false);
+    expect(doorParts('flat').some((p) => p.inset)).toBe(false);
   });
   it('shaker drawer fronts use a narrower frame on a low front', () => {
     const parts = layoutOf(one([{ kind: 'DRAWERS', n: 3, front: 'OPEN' }]), { size: { width: 0.6, height: 0.7, depth: 0.5 }, options: { frontStyle: 'shaker' } });
@@ -309,6 +311,7 @@ describe('golden Part lists of the default presets', () => {
       ...(p.visible ? [] : ['hidden']),
       ...(p.zone ? [`zone=${p.zone}`] : []),
       ...(p.group ? [`group=${p.group}`] : []),
+      ...(p.inset ? ['inset'] : []),
       ...(p.motion ? [p.motion.kind === 'hinge' ? `hinge=${p.motion.side}` : `slide=${p.motion.travel}`] : []),
     ].join(' ');
   const cases: [string, Partial<CarcassInput['options']>][] = [
