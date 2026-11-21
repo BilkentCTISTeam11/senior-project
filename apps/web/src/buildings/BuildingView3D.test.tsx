@@ -168,12 +168,21 @@ describe('entrance marking', () => {
   beforeEach(() => { skinForce.on = true; });
   afterEach(() => { skinForce.on = false; });
 
+  it('marking is only armed (attribute and hint) once R3F has built its root: before onCreated the canvas has no pointer handlers and a click is lost', async () => {
+    await render(smallBody(), { exterior: scene(true, vi.fn()) });
+    expect(q('[data-testid="building-3d"]')!.getAttribute('data-marking')).toBe('0');
+    expect(q('[data-testid="building-exterior-marking"]')).toBeNull();
+    act(() => { three.canvas.onCreated!({ gl: { domElement: document.createElement('canvas') } }); });
+    expect(q('[data-testid="building-3d"]')!.getAttribute('data-marking')).toBe('1');
+  });
+
   it('a click lands as the entrance when the click handlers still hold the previous render (the canvas tree commits after the page)', async () => {
     const onMark = vi.fn();
     await render(smallBody(), { exterior: scene(false, onMark) });
     // R3F renders its tree in its own root: a pointer-down right after "Girişi işaretle" is still served by the handlers of the render before the flag changed.
     const stale = reactProps(q('mesh[name="level-units-L0"]')!);
     const staleGround = reactProps(q('mesh[name="ground"]')!);
+    act(() => { three.canvas.onCreated!({ gl: { domElement: document.createElement('canvas') } }); });
     await act(async () => { setExterior!(scene(true, onMark)); });
     expect(q('[data-testid="building-3d"]')!.getAttribute('data-marking')).toBe('1');
     await act(async () => { stale.onClick!({ delta: 0, stopPropagation() {}, faceIndex: faceOf(0, 'H1'), point: { x: 3, z: 4 } }); });

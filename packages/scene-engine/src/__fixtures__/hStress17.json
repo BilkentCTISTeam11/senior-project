@@ -1,0 +1,1137 @@
+{
+ "levels": [
+  {
+   "id": "L0",
+   "sortOrder": 0,
+   "elevation": 0,
+   "name": "Zemin"
+  },
+  {
+   "id": "L1",
+   "sortOrder": 1,
+   "elevation": 2.8,
+   "name": "Birinci kat"
+  },
+  {
+   "id": "L2",
+   "sortOrder": 2,
+   "elevation": 5.6,
+   "name": "İkinci kat"
+  },
+  {
+   "id": "L3",
+   "sortOrder": 3,
+   "elevation": 8.4,
+   "name": "Üçüncü kat"
+  }
+ ],
+ "spaces": [
+  {
+   "id": "h0",
+   "levelId": "L0",
+   "kind": "STAIR_HALL",
+   "roomType": null,
+   "x": 0,
+   "z": 0,
+   "rotationY": 0,
+   "elevation": 0,
+   "placed": true,
+   "room": {
+    "id": "room-h0",
+    "name": "h0",
+    "floorPolygon": [
+     [
+      0,
+      0
+     ],
+     [
+      8,
+      0
+     ],
+     [
+      8,
+      2.4
+     ],
+     [
+      0,
+      2.4
+     ]
+    ],
+    "ceilingHeight": 2.6,
+    "openings": [
+     {
+      "id": "h0-d",
+      "wallIndex": 3,
+      "type": "DOOR",
+      "width": 0.9,
+      "height": 2.1,
+      "sillHeight": 0,
+      "offset": 0.6,
+      "swing": "INWARD_RIGHT"
+     },
+     {
+      "id": "h0-w",
+      "wallIndex": 0,
+      "type": "WINDOW",
+      "kind": "WINDOW",
+      "width": 0.8,
+      "height": 1.3,
+      "sillHeight": 0.9,
+      "offset": 0.3,
+      "swing": "NONE"
+     }
+    ],
+    "structureOpenings": [],
+    "structures": [],
+    "raisedAreas": [],
+    "invalid": false
+   }
+  },
+  {
+   "id": "r0a",
+   "levelId": "L0",
+   "kind": "ROOM",
+   "roomType": "LIVING",
+   "x": 8.12,
+   "z": 0,
+   "rotationY": 0.05,
+   "elevation": 0,
+   "placed": true,
+   "room": {
+    "id": "room-r0a",
+    "name": "r0a",
+    "floorPolygon": [
+     [
+      0,
+      0
+     ],
+     [
+      4.5942511978168445,
+      0.2299041786451203
+     ],
+     [
+      4.394334520734131,
+      4.2249052202249855
+     ],
+     [
+      -0.19991667708271332,
+      3.995001041579865
+     ]
+    ],
+    "ceilingHeight": 2.6,
+    "openings": [
+     {
+      "id": "r0a-d",
+      "wallIndex": 3,
+      "type": "DOOR",
+      "width": 0.9,
+      "height": 2.1,
+      "sillHeight": 0,
+      "offset": 0.6,
+      "swing": "INWARD_RIGHT"
+     },
+     {
+      "id": "r0a-w",
+      "wallIndex": 0,
+      "type": "WINDOW",
+      "kind": "WINDOW",
+      "width": 0.8,
+      "height": 1.3,
+      "sillHeight": 0.9,
+      "offset": 0.3,
+      "swing": "NONE"
+     }
+    ],
+    "structureOpenings": [],
+    "structures": [],
+    "raisedAreas": [],
+    "invalid": false
+   }
+  },
+  {
+   "id": "r0d",
+   "levelId": "L0",
+   "kind": "ROOM",
+   "roomType": "WC",
+   "x": 8.12,
+   "z": 4.12,
+   "rotationY": 0.1,
+   "elevation": 0,
+   "placed": true,
+   "room": {
+    "id": "room-r0d",
+    "name": "r0d",
+    "floorPolygon": [
+     [
+      0,
+      0
+     ],
+     [
+      3.3830141619452876,
+      0.3394336165992158
+     ],
+     [
+      3.183347328651631,
+      2.329441947155267
+     ],
+     [
+      -0.1996668332936563,
+      1.9900083305560514
+     ]
+    ],
+    "ceilingHeight": 2.6,
+    "openings": [
+     {
+      "id": "r0d-d",
+      "wallIndex": 3,
+      "type": "DOOR",
+      "width": 0.9,
+      "height": 2.1,
+      "sillHeight": 0,
+      "offset": 0.6,
+      "swing": "INWARD_RIGHT"
+     },
+     {
+      "id": "r0d-w",
+      "wallIndex": 0,
+      "type": "WINDOW",
+      "kind": "WINDOW",
+      "width": 0.8,
+      "height": 1.3,
+      "sillHeight": 0.9,
+      "offset": 0.3,
+      "swing": "NONE"
+     }
+    ],
+    "structureOpenings": [],
+    "structures": [],
+    "raisedAreas": [],
+    "invalid": false
+   }
+  },
+  {
+   "id": "r0b",
+   "levelId": "L0",
+   "kind": "ROOM",
+   "roomType": "KITCHEN",
+   "x": 0,
+   "z": 2.52,
+   "rotationY": 0.15000000000000002,
+   "elevation": 0,
+   "placed": true,
+   "room": {
+    "id": "room-r0b",
+    "name": "r0b",
+    "floorPolygon": [
+     [
+      0,
+      0
+     ],
+     [
+      3.7573300961569602,
+      0.5678649033996771
+     ],
+     [
+      3.219352819252003,
+      4.127440783969429
+     ],
+     [
+      -0.5379772769049573,
+      3.559575880569752
+     ]
+    ],
+    "ceilingHeight": 2.6,
+    "openings": [
+     {
+      "id": "r0b-d",
+      "wallIndex": 3,
+      "type": "DOOR",
+      "width": 0.9,
+      "height": 2.1,
+      "sillHeight": 0,
+      "offset": 0.6,
+      "swing": "INWARD_RIGHT"
+     },
+     {
+      "id": "r0b-w",
+      "wallIndex": 0,
+      "type": "WINDOW",
+      "kind": "WINDOW",
+      "width": 0.8,
+      "height": 1.3,
+      "sillHeight": 0.9,
+      "offset": 0.3,
+      "swing": "NONE"
+     }
+    ],
+    "structureOpenings": [],
+    "structures": [],
+    "raisedAreas": [],
+    "invalid": false
+   }
+  },
+  {
+   "id": "r0c",
+   "levelId": "L0",
+   "kind": "ROOM",
+   "roomType": "DINING",
+   "x": 3.92,
+   "z": 2.52,
+   "rotationY": -0.15000000000000002,
+   "elevation": 0,
+   "placed": true,
+   "room": {
+    "id": "room-r0c",
+    "name": "r0c",
+    "floorPolygon": [
+     [
+      0,
+      0
+     ],
+     [
+      1.6611354109325507,
+      -0.25105606255564666
+     ],
+     [
+      2.1991126878375082,
+      3.3085198180141053
+     ],
+     [
+      0.5379772769049573,
+      3.559575880569752
+     ],
+     [
+      0.34071894203980624,
+      2.2543980576941762
+     ],
+     [
+      0.8153290594491069,
+      2.1826677541068484
+     ],
+     [
+      0.6808347402228676,
+      1.2927737839644105
+     ],
+     [
+      0.20622462281356693,
+      1.3645040875517382
+     ]
+    ],
+    "ceilingHeight": 2.6,
+    "openings": [
+     {
+      "id": "r0c-d",
+      "wallIndex": 0,
+      "type": "DOOR",
+      "width": 0.9,
+      "height": 2.1,
+      "sillHeight": 0,
+      "offset": 0.4,
+      "swing": "INWARD_RIGHT"
+     }
+    ],
+    "structureOpenings": [],
+    "structures": [],
+    "raisedAreas": [],
+    "invalid": false
+   }
+  },
+  {
+   "id": "h1",
+   "levelId": "L1",
+   "kind": "STAIR_HALL",
+   "roomType": null,
+   "x": 0,
+   "z": 0,
+   "rotationY": -0.1,
+   "elevation": 0,
+   "placed": true,
+   "room": {
+    "id": "room-h1",
+    "name": "h1",
+    "floorPolygon": [
+     [
+      0,
+      0
+     ],
+     [
+      7.960033322224206,
+      -0.7986673331746252
+     ],
+     [
+      8.199633522176594,
+      1.5893426634926362
+     ],
+     [
+      0.23960019995238757,
+      2.3880099966672614
+     ]
+    ],
+    "ceilingHeight": 2.6,
+    "openings": [
+     {
+      "id": "h1-d",
+      "wallIndex": 3,
+      "type": "DOOR",
+      "width": 0.9,
+      "height": 2.1,
+      "sillHeight": 0,
+      "offset": 0.6,
+      "swing": "INWARD_RIGHT"
+     },
+     {
+      "id": "h1-w",
+      "wallIndex": 0,
+      "type": "WINDOW",
+      "kind": "WINDOW",
+      "width": 0.8,
+      "height": 1.3,
+      "sillHeight": 0.9,
+      "offset": 0.3,
+      "swing": "NONE"
+     }
+    ],
+    "structureOpenings": [],
+    "structures": [],
+    "raisedAreas": [],
+    "invalid": false
+   }
+  },
+  {
+   "id": "r1a",
+   "levelId": "L1",
+   "kind": "ROOM",
+   "roomType": "BEDROOM",
+   "x": 8.12,
+   "z": 0,
+   "rotationY": -0.05,
+   "elevation": 0,
+   "placed": true,
+   "room": {
+    "id": "room-r1a",
+    "name": "r1a",
+    "floorPolygon": [
+     [
+      0,
+      0
+     ],
+     [
+      4.5942511978168445,
+      -0.2299041786451203
+     ],
+     [
+      4.794167874899558,
+      3.7650968629347448
+     ],
+     [
+      0.19991667708271332,
+      3.995001041579865
+     ]
+    ],
+    "ceilingHeight": 2.6,
+    "openings": [
+     {
+      "id": "r1a-d",
+      "wallIndex": 3,
+      "type": "DOOR",
+      "width": 0.9,
+      "height": 2.1,
+      "sillHeight": 0,
+      "offset": 0.6,
+      "swing": "INWARD_RIGHT"
+     },
+     {
+      "id": "r1a-w",
+      "wallIndex": 0,
+      "type": "WINDOW",
+      "kind": "WINDOW",
+      "width": 0.8,
+      "height": 1.3,
+      "sillHeight": 0.9,
+      "offset": 0.3,
+      "swing": "NONE"
+     }
+    ],
+    "structureOpenings": [],
+    "structures": [],
+    "raisedAreas": [],
+    "invalid": false
+   }
+  },
+  {
+   "id": "r1d",
+   "levelId": "L1",
+   "kind": "ROOM",
+   "roomType": "KIDS",
+   "x": 8.12,
+   "z": 4.12,
+   "rotationY": 0,
+   "elevation": 0,
+   "placed": true,
+   "room": {
+    "id": "room-r1d",
+    "name": "r1d",
+    "floorPolygon": [
+     [
+      0,
+      0
+     ],
+     [
+      4.200000000000001,
+      0
+     ],
+     [
+      4.200000000000001,
+      2.3999999999999995
+     ],
+     [
+      0,
+      2.3999999999999995
+     ]
+    ],
+    "ceilingHeight": 2.6,
+    "openings": [
+     {
+      "id": "r1d-d",
+      "wallIndex": 3,
+      "type": "DOOR",
+      "width": 0.9,
+      "height": 2.1,
+      "sillHeight": 0,
+      "offset": 0.6,
+      "swing": "INWARD_RIGHT"
+     },
+     {
+      "id": "r1d-w",
+      "wallIndex": 0,
+      "type": "WINDOW",
+      "kind": "WINDOW",
+      "width": 0.8,
+      "height": 1.3,
+      "sillHeight": 0.9,
+      "offset": 0.3,
+      "swing": "NONE"
+     }
+    ],
+    "structureOpenings": [],
+    "structures": [],
+    "raisedAreas": [],
+    "invalid": false
+   }
+  },
+  {
+   "id": "r1b",
+   "levelId": "L1",
+   "kind": "ROOM",
+   "roomType": "BEDROOM",
+   "x": 0,
+   "z": 2.52,
+   "rotationY": 0.05,
+   "elevation": 0,
+   "placed": true,
+   "room": {
+    "id": "room-r1b",
+    "name": "r1b",
+    "floorPolygon": [
+     [
+      0,
+      0
+     ],
+     [
+      3.7952509895008717,
+      0.18992084322857763
+     ],
+     [
+      3.6153259801264297,
+      3.785421780650456
+     ],
+     [
+      -0.179925009374442,
+      3.5955009374218787
+     ]
+    ],
+    "ceilingHeight": 2.6,
+    "openings": [
+     {
+      "id": "r1b-d",
+      "wallIndex": 3,
+      "type": "DOOR",
+      "width": 0.9,
+      "height": 2.1,
+      "sillHeight": 0,
+      "offset": 0.6,
+      "swing": "INWARD_RIGHT"
+     },
+     {
+      "id": "r1b-w",
+      "wallIndex": 0,
+      "type": "WINDOW",
+      "kind": "WINDOW",
+      "width": 0.8,
+      "height": 1.3,
+      "sillHeight": 0.9,
+      "offset": 0.3,
+      "swing": "NONE"
+     }
+    ],
+    "structureOpenings": [],
+    "structures": [],
+    "raisedAreas": [],
+    "invalid": false
+   }
+  },
+  {
+   "id": "r1c",
+   "levelId": "L1",
+   "kind": "ROOM",
+   "roomType": "BATHROOM",
+   "x": 3.92,
+   "z": 2.52,
+   "rotationY": 0.1,
+   "elevation": 0,
+   "placed": true,
+   "room": {
+    "id": "room-r1c",
+    "name": "r1c",
+    "floorPolygon": [
+     [
+      0,
+      0
+     ],
+     [
+      1.6716069976670829,
+      0.16772013996667126
+     ],
+     [
+      1.3122066977385014,
+      3.749735134967564
+     ],
+     [
+      -0.35940029992858136,
+      3.582014995000893
+     ]
+    ],
+    "ceilingHeight": 2.6,
+    "openings": [
+     {
+      "id": "r1c-d",
+      "wallIndex": 3,
+      "type": "DOOR",
+      "width": 0.9,
+      "height": 2.1,
+      "sillHeight": 0,
+      "offset": 0.6,
+      "swing": "INWARD_RIGHT"
+     },
+     {
+      "id": "r1c-w",
+      "wallIndex": 0,
+      "type": "WINDOW",
+      "kind": "WINDOW",
+      "width": 0.8,
+      "height": 1.3,
+      "sillHeight": 0.9,
+      "offset": 0.3,
+      "swing": "NONE"
+     }
+    ],
+    "structureOpenings": [],
+    "structures": [],
+    "raisedAreas": [],
+    "invalid": false
+   }
+  },
+  {
+   "id": "h2",
+   "levelId": "L2",
+   "kind": "STAIR_HALL",
+   "roomType": null,
+   "x": 0,
+   "z": 0,
+   "rotationY": 0.15000000000000002,
+   "elevation": 0,
+   "placed": true,
+   "room": {
+    "id": "room-h2",
+    "name": "h2",
+    "floorPolygon": [
+     [
+      0,
+      0
+     ],
+     [
+      7.910168623488338,
+      1.195505059788794
+     ],
+     [
+      7.551517105551699,
+      3.5685556468352955
+     ],
+     [
+      -0.3586515179366382,
+      2.3730505870465013
+     ]
+    ],
+    "ceilingHeight": 2.6,
+    "openings": [
+     {
+      "id": "h2-d",
+      "wallIndex": 3,
+      "type": "DOOR",
+      "width": 0.9,
+      "height": 2.1,
+      "sillHeight": 0,
+      "offset": 0.6,
+      "swing": "INWARD_RIGHT"
+     },
+     {
+      "id": "h2-w",
+      "wallIndex": 0,
+      "type": "WINDOW",
+      "kind": "WINDOW",
+      "width": 0.8,
+      "height": 1.3,
+      "sillHeight": 0.9,
+      "offset": 0.3,
+      "swing": "NONE"
+     }
+    ],
+    "structureOpenings": [],
+    "structures": [],
+    "raisedAreas": [],
+    "invalid": false
+   }
+  },
+  {
+   "id": "r2a",
+   "levelId": "L2",
+   "kind": "ROOM",
+   "roomType": "OFFICE",
+   "x": 8.12,
+   "z": 0,
+   "rotationY": -0.15000000000000002,
+   "elevation": 0,
+   "placed": true,
+   "room": {
+    "id": "room-r2a",
+    "name": "r2a",
+    "floorPolygon": [
+     [
+      0,
+      0
+     ],
+     [
+      4.548346958505794,
+      -0.6874154093785565
+     ],
+     [
+      5.146099488400191,
+      3.2676689023656125
+     ],
+     [
+      0.597752529894397,
+      3.955084311744169
+     ]
+    ],
+    "ceilingHeight": 2.6,
+    "openings": [
+     {
+      "id": "r2a-d",
+      "wallIndex": 3,
+      "type": "DOOR",
+      "width": 0.9,
+      "height": 2.1,
+      "sillHeight": 0,
+      "offset": 0.6,
+      "swing": "INWARD_RIGHT"
+     },
+     {
+      "id": "r2a-w",
+      "wallIndex": 0,
+      "type": "WINDOW",
+      "kind": "WINDOW",
+      "width": 0.8,
+      "height": 1.3,
+      "sillHeight": 0.9,
+      "offset": 0.3,
+      "swing": "NONE"
+     }
+    ],
+    "structureOpenings": [],
+    "structures": [],
+    "raisedAreas": [],
+    "invalid": false
+   }
+  },
+  {
+   "id": "r2b",
+   "levelId": "L2",
+   "kind": "ROOM",
+   "roomType": "BEDROOM",
+   "x": 0,
+   "z": 2.52,
+   "rotationY": -0.1,
+   "elevation": 0,
+   "placed": true,
+   "room": {
+    "id": "room-r2b",
+    "name": "r2b",
+    "floorPolygon": [
+     [
+      0,
+      0
+     ],
+     [
+      3.7810158280564976,
+      -0.379366983257947
+     ],
+     [
+      4.140416127985079,
+      3.2026480117429457
+     ],
+     [
+      0.35940029992858136,
+      3.582014995000893
+     ]
+    ],
+    "ceilingHeight": 2.6,
+    "openings": [
+     {
+      "id": "r2b-d",
+      "wallIndex": 3,
+      "type": "DOOR",
+      "width": 0.9,
+      "height": 2.1,
+      "sillHeight": 0,
+      "offset": 0.6,
+      "swing": "INWARD_RIGHT"
+     },
+     {
+      "id": "r2b-w",
+      "wallIndex": 0,
+      "type": "WINDOW",
+      "kind": "WINDOW",
+      "width": 0.8,
+      "height": 1.3,
+      "sillHeight": 0.9,
+      "offset": 0.3,
+      "swing": "NONE"
+     }
+    ],
+    "structureOpenings": [],
+    "structures": [],
+    "raisedAreas": [],
+    "invalid": false
+   }
+  },
+  {
+   "id": "r2c",
+   "levelId": "L2",
+   "kind": "ROOM",
+   "roomType": "WC",
+   "x": 3.92,
+   "z": 2.52,
+   "rotationY": -0.05,
+   "elevation": 0,
+   "placed": true,
+   "room": {
+    "id": "room-r2c",
+    "name": "r2c",
+    "floorPolygon": [
+     [
+      0,
+      0
+     ],
+     [
+      1.6779004374635431,
+      -0.08396500437473958
+     ],
+     [
+      1.8578254468379851,
+      3.511535933047139
+     ],
+     [
+      0.179925009374442,
+      3.5955009374218787
+     ]
+    ],
+    "ceilingHeight": 2.6,
+    "openings": [
+     {
+      "id": "r2c-d",
+      "wallIndex": 3,
+      "type": "DOOR",
+      "width": 0.9,
+      "height": 2.1,
+      "sillHeight": 0,
+      "offset": 0.6,
+      "swing": "INWARD_RIGHT"
+     },
+     {
+      "id": "r2c-w",
+      "wallIndex": 0,
+      "type": "WINDOW",
+      "kind": "WINDOW",
+      "width": 0.8,
+      "height": 1.3,
+      "sillHeight": 0.9,
+      "offset": 0.3,
+      "swing": "NONE"
+     }
+    ],
+    "structureOpenings": [],
+    "structures": [],
+    "raisedAreas": [],
+    "invalid": false
+   }
+  },
+  {
+   "id": "h3",
+   "levelId": "L3",
+   "kind": "OTHER",
+   "roomType": null,
+   "x": 0,
+   "z": 0,
+   "rotationY": 0,
+   "elevation": 0,
+   "placed": true,
+   "room": {
+    "id": "room-h3",
+    "name": "h3",
+    "floorPolygon": [
+     [
+      0,
+      0
+     ],
+     [
+      8,
+      0
+     ],
+     [
+      8,
+      2.4
+     ],
+     [
+      0,
+      2.4
+     ]
+    ],
+    "ceilingHeight": 2.6,
+    "openings": [
+     {
+      "id": "h3-d",
+      "wallIndex": 3,
+      "type": "DOOR",
+      "width": 0.9,
+      "height": 2.1,
+      "sillHeight": 0,
+      "offset": 0.6,
+      "swing": "INWARD_RIGHT"
+     },
+     {
+      "id": "h3-w",
+      "wallIndex": 0,
+      "type": "WINDOW",
+      "kind": "WINDOW",
+      "width": 0.8,
+      "height": 1.3,
+      "sillHeight": 0.9,
+      "offset": 0.3,
+      "swing": "NONE"
+     }
+    ],
+    "structureOpenings": [],
+    "structures": [],
+    "raisedAreas": [],
+    "invalid": false
+   }
+  },
+  {
+   "id": "r3a",
+   "levelId": "L3",
+   "kind": "ROOM",
+   "roomType": "LIVING",
+   "x": 8.12,
+   "z": 0,
+   "rotationY": 0.05,
+   "elevation": 0,
+   "placed": true,
+   "room": {
+    "id": "room-r3a",
+    "name": "r3a",
+    "floorPolygon": [
+     [
+      0,
+      0
+     ],
+     [
+      4.5942511978168445,
+      0.2299041786451203
+     ],
+     [
+      4.394334520734131,
+      4.2249052202249855
+     ],
+     [
+      -0.19991667708271332,
+      3.995001041579865
+     ]
+    ],
+    "ceilingHeight": 2.4,
+    "openings": [
+     {
+      "id": "r3a-d",
+      "wallIndex": 3,
+      "type": "DOOR",
+      "width": 0.9,
+      "height": 2.1,
+      "sillHeight": 0,
+      "offset": 0.6,
+      "swing": "INWARD_RIGHT"
+     },
+     {
+      "id": "r3a-w",
+      "wallIndex": 0,
+      "type": "WINDOW",
+      "kind": "WINDOW",
+      "width": 0.8,
+      "height": 1.3,
+      "sillHeight": 0.9,
+      "offset": 0.3,
+      "swing": "NONE"
+     }
+    ],
+    "structureOpenings": [],
+    "structures": [],
+    "raisedAreas": [],
+    "invalid": false
+   }
+  },
+  {
+   "id": "r3b",
+   "levelId": "L3",
+   "kind": "ROOM",
+   "roomType": "OFFICE",
+   "x": 0,
+   "z": 2.52,
+   "rotationY": 0.1,
+   "elevation": 0,
+   "placed": true,
+   "room": {
+    "id": "room-r3b",
+    "name": "r3b",
+    "floorPolygon": [
+     [
+      0,
+      0
+     ],
+     [
+      2.985012495834077,
+      0.29950024994048446
+     ],
+     [
+      2.6256121959054957,
+      3.8815152449413772
+     ],
+     [
+      -0.35940029992858136,
+      3.582014995000893
+     ]
+    ],
+    "ceilingHeight": 2.4,
+    "openings": [
+     {
+      "id": "r3b-d",
+      "wallIndex": 3,
+      "type": "DOOR",
+      "width": 0.9,
+      "height": 2.1,
+      "sillHeight": 0,
+      "offset": 0.6,
+      "swing": "INWARD_RIGHT"
+     },
+     {
+      "id": "r3b-w",
+      "wallIndex": 0,
+      "type": "WINDOW",
+      "kind": "WINDOW",
+      "width": 0.8,
+      "height": 1.3,
+      "sillHeight": 0.9,
+      "offset": 0.3,
+      "swing": "NONE"
+     }
+    ],
+    "structureOpenings": [],
+    "structures": [],
+    "raisedAreas": [],
+    "invalid": false
+   }
+  }
+ ],
+ "connections": [
+  {
+   "id": "st01",
+   "kind": "STAIR",
+   "spaceAId": "h0",
+   "spaceBId": "h1",
+   "openingAId": null,
+   "openingBId": null,
+   "stale": false,
+   "params": {
+    "version": 1,
+    "type": "STRAIGHT",
+    "origin": [
+     0.3,
+     1.2
+    ],
+    "direction": 0,
+    "width": 1,
+    "riserCount": 14,
+    "treadDepth": 0.25
+   }
+  },
+  {
+   "id": "st12",
+   "kind": "STAIR",
+   "spaceAId": "h1",
+   "spaceBId": "h2",
+   "openingAId": null,
+   "openingBId": null,
+   "stale": false,
+   "params": {
+    "version": 1,
+    "type": "STRAIGHT",
+    "origin": [
+     4.2,
+     1.2
+    ],
+    "direction": 0,
+    "width": 1,
+    "riserCount": 14,
+    "treadDepth": 0.25
+   }
+  },
+  {
+   "id": "st23",
+   "kind": "STAIR",
+   "spaceAId": "h2",
+   "spaceBId": "h3",
+   "openingAId": null,
+   "openingBId": null,
+   "stale": false,
+   "params": {
+    "version": 1,
+    "type": "STRAIGHT",
+    "origin": [
+     0.3,
+     1.2
+    ],
+    "direction": 0,
+    "width": 1,
+    "riserCount": 14,
+    "treadDepth": 0.25
+   }
+  }
+ ]
+}
