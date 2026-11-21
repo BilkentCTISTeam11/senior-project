@@ -694,13 +694,30 @@ class BedspreadGatesTest(unittest.TestCase):
 
     def test_the_centring_deviation_is_pinned_and_the_spec_value_refuses_exactly_three_widths(self):
         """OPEN DEVIATION: spec / D23 say 0.010, the 4.2.3 bake settles the 90, 100 and 140 widths further off-centre (0.0119 / 0.0115 / 0.0291). The interim limit is a single constant; with the
-        specified one those three cannot be generated. This test fails when someone changes the interim limit or re-bakes, so the decision is revisited on purpose."""
+        specified one those three cannot be generated. This test fails when someone changes the interim limit or re-bakes, so the decision is revisited on purpose.
+
+        Relaxing the centring does NOT make all three widths acceptable: the engine puts the bbox centre on the support centre, so the cloth moves by the off-centre x relative to the bed. Re-placed
+        that way the 90 and 100 still clear every frame gate, but the 140's hem outside the widest frame face drops below the 0.05 gate (0.0485), so the 140 needs a re-bake / a dropped width
+        (or a relaxed hem gate) whatever the centring tolerance."""
         self.assertEqual(FD.BEDSPREAD_OFF_CENTRE_SPEC_M, 0.010)
         self.assertEqual(FD.BEDSPREAD_GATES["offCentreM"], 0.030)
         self.assertEqual(FD.GATES["offCentreM"], 0.005)  # the duvet's gate is unchanged
         over = {m for m in WIDTHS if spread_for(m)["gates"]["offCentre"]["value"] > FD.BEDSPREAD_OFF_CENTRE_SPEC_M}
         self.assertEqual(over, {"90", "100", "140"})
         self.assertAlmostEqual(max(spread_for(m)["gates"]["offCentre"]["value"] for m in WIDTHS), 0.0291, delta=0.0006)
+        placed = {}
+        for m in WIDTHS:  # the gates at the engine placement: the frozen vertices moved by the bake's off-centre x
+            fd = spread_for(m)
+            cx = fd["info"]["placementError"]["x"]
+            sim = [(x - cx, y, z) for x, y, z in fd["frozen"]["mesh"]["verts"]]
+            _, g = FD.frozen_gates(sim, fd["frozen"]["mesh"]["tris"], fd["info"], fd["env"], SPREAD)
+            self.assertEqual(g["mattressPenetration"]["points"], 0, m)
+            self.assertGreaterEqual(g["postFrameClearance"]["value"], FD.GATES["frameClearanceM"], m)
+            placed[m] = g["hemOutsideFrame"]["value"]
+        self.assertLess(placed["140"], FD.GATES["hemOutsideFrameM"])  # 0.0485: fails the hem gate at placement
+        self.assertAlmostEqual(placed["140"], 0.0485, delta=0.0006)
+        for m in ("90", "100", "120", "160", "180"):
+            self.assertGreaterEqual(placed[m], FD.GATES["hemOutsideFrameM"], m)
         orig = FD.GATES_BY_LEAF[SPREAD]
         FD.GATES_BY_LEAF[SPREAD] = dict(orig, offCentreM=FD.BEDSPREAD_OFF_CENTRE_SPEC_M)
         try:
@@ -802,7 +819,7 @@ class BedspreadArrangementTest(unittest.TestCase):
                 pf = gen.footprint(p, pa)
                 pl = gen.placement(bed, "pillow", pf)
                 pillow_box = (pl["x"], (seat, seat + pf["h"]), pl["z"])
-                min_gap = min(min_gap, support_top[2][0] - pl["z"][1])
+                min_gap = min(min_gap, spread[2][0] - pl["z"][1])  # the OUTER head rim (a few mm beyond the support head edge) against the pillow box
                 self.assertFalse(overlap(support_top, pillow_box), (ba["assetId"], pa["assetId"], "support", support_top, pillow_box))
                 for ta in throws:
                     tf = gen.footprint(p, ta)
@@ -811,9 +828,10 @@ class BedspreadArrangementTest(unittest.TestCase):
                     for nb, bb in (("support", support_top), (pa["assetId"], pillow_box), (ta["assetId"], throw_box)):
                         self.assertFalse(overlap(sheet_box, bb), (ba["assetId"], "sheet", nb))
                     self.assertFalse(overlap(pillow_box, throw_box), (ba["assetId"], pa["assetId"], ta["assetId"]))
-                    self.assertFalse(overlap(spread, pillow_box) and overlap(spread, throw_box), ba["assetId"])
-        # the outer bbox's head rim (a few mm beyond the support head edge) is the only part of the bedspread that can reach the pillow zone: the support clears it
-        self.assertGreater(min_gap, 0.005)
+                    self.assertFalse(overlap(spread, pillow_box), (ba["assetId"], pa["assetId"], "bedspread", spread, pillow_box))  # the outer bbox, head rim included
+                    self.assertFalse(overlap(spread, throw_box), (ba["assetId"], ta["assetId"], "bedspread", spread, throw_box))
+        # the outer bbox's head rim (a few mm beyond the support head edge) is the only part of the bedspread that can reach the pillow zone
+        self.assertGreater(min_gap, 0.0)
 
 
 @unittest.skipUnless(BLENDER, "no local Blender")

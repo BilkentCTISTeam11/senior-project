@@ -725,10 +725,11 @@ It also holds a top-level **`rules`** table keyed by `drape_version`. Version 4:
   fails `drape_unknown_version`, a duvet-shaped one `drape_rule_height_above_rest`; the other leaves are judged as before. No importer logic change was needed (the roles / origin rule for the leaf exists since CV2-22).
 - **Deviation (open): centring.** D23 / architect F4 allow 0.010 (Mac prototype <= 9.3 mm). The 4.2.3 bake the owner pulled back centres 120 / 160 / 180 (0.0007 / 0.0026 / 0.0099) but not 90 / 100 / 140
   (x offsets 0.0119 / 0.0115 / 0.0291; z <= 0.0001). With 0.010 those three widths (12 of the 24 assets) cannot be generated. The generator's interim limit is `BEDSPREAD_GATES["offCentreM"] = 0.030` (the measured
-  maximum plus 1 mm; the duvet's 0.005 is untouched) and a test pins it, so the step could be completed; flipping it to `BEDSPREAD_OFF_CENTRE_SPEC_M` and regenerating makes those widths refuse. What it means: the
-  engine places the bbox centre on the support centre, so on the 140 the cloth sits 29 mm sideways relative to the bed; re-placing the frozen vertices that way the 140's hem outside the widest frame face is 0.0485
-  (< the 0.05 gate by 1.5 mm; 90 / 100 / 120 / 160 / 180 stay >= 0.0605), the mattress penetration stays 0 and the frame clearance 0.034 (> 0.001). Options for the owner / architect: accept the relaxed centring,
-  re-tune the cloth tune for those widths and re-bake (a new manifest version), or ship only the three centred widths.
+  maximum plus 1 mm; the duvet's 0.005 is untouched) and a test pins it, so the step could be completed; flipping it to `BEDSPREAD_OFF_CENTRE_SPEC_M` and regenerating makes those widths refuse. **The 90 / 100 / 140 bedspreads
+  are NOT accepted under the spec as it stands.** What a relaxed centring would and would not fix: the engine places the bbox centre on the support centre, so the cloth sits off-centre x mm sideways relative to the bed. Re-placing the
+  frozen vertices that way, the 90 and 100 pass every frame gate (hem outside the widest frame face 0.073 / 0.080, frame clearance >= 0.053), so they need only the relaxed centring; the **140's hem is 0.0485, below the 0.05 gate
+  by 1.5 mm, whatever the centring tolerance** (mattress penetration stays 0, frame clearance 0.034; 120 / 160 / 180 stay >= 0.0605). The 140 therefore needs a re-tune and re-bake (a new manifest version), a dropped width, or a
+  relaxed hem gate as well. `BedspreadGatesTest` pins these numbers.
 - Not done here: GLBs on the 4.2.3 image (no server access from this step; local Blender 5.2.2 output is the repo-side evidence), the scene-engine mirror and parity test (4k is unowned), any import or live write.
 
 **4.2b.8 Sets and fit re-check (F18)**
@@ -1306,7 +1307,7 @@ The 2026-11-10 answers are in §0a. The 2026-11-14 answers (drops accepted; size
 15. **(rev 14) "Nevresim takımı".** *Answered 2026-11-15 (D18):* bundle of existing members with a matched colourway, price = sum, no set discount, width resolved at placement, a swapped slot leaves the set, 2 pillowcases ≥ 140 / 1 ≤ 120.
 16. **(rev 15) Bedspread slab.** *Answered 2026-11-15 (D19):* drop 0.15-0.25 m, no turn-down, head end not under the pillows.
 17. **(rev 15) Fitted-sheet leaf and colourways.** *Answered 2026-11-15 (D20):* leaf `carsaf` ("Çarşaf"), all 8 duvet colourways.
-18. **(step 4m-b, OPEN) Bedspread centring.** The 4.2.3 bake of the 90 / 100 / 140 bedspreads is 0.0119 / 0.0115 / 0.0291 m off-centre, over D23's 0.010 (D24). Accept a relaxed gate (interim 0.030 in the code), re-tune and re-bake those widths, or ship only 120 / 160 / 180? Owner / architect.
+18. **(step 4m-b, OPEN) Bedspread centring.** The 4.2.3 bake of the 90 / 100 / 140 bedspreads is 0.0119 / 0.0115 / 0.0291 m off-centre, over D23's 0.010 (D24); they are not accepted under the spec. A relaxed centring (interim 0.030 in the code) would admit the 90 and 100 (they pass every frame gate at the engine placement) but not the 140 (hem 0.0485 < 0.05 there): re-tune and re-bake the 140 (or all three), drop it, or relax the hem gate too? Or ship only 120 / 160 / 180? Owner / architect.
 19. **(step 4m-b, OPEN) Bedspread prices and e2e prices.** The e2e fixture's bedspread prices (1 100 / 1 250 / 1 500 / 1 800 / 2 100 / 2 400 TL) are placeholders; the real catalogue prices (and the 4 colourways) are the owner's (§6).
 20. **(step 4m-b, OPEN) Bedspread on low hosts.** A bedspread hangs ~0.30 m (corner tips), so on a host with seat < 0.32 (`seat - down < 0.02`, the synthetic 0.279 hosts) it is shown folded, where the duvet (down ~0.097) still drapes. Accepted as the floor rule's consequence? (B1 beds are all >= 0.38, so no real B1 bed is affected.)
 

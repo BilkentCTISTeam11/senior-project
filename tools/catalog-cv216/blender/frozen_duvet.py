@@ -46,6 +46,8 @@ GATES = {"frameClearanceM": 0.001, "hemOutsideFrameM": 0.05, "maxTriangles": 200
 # (x: 90 -> 0.0119, 100 -> 0.0115, 140 -> 0.0291; 120 0.0007, 160 0.0026, 180 0.0099), so with 0.010 those three cannot be generated. `BEDSPREAD_OFF_CENTRE_SPEC_M` is the specified
 # value; `offCentreM` below is the interim limit (the measured maximum plus a 1 mm margin) that lets the rest of the step run, pending the owner's / architect's decision
 # (relax, re-tune and re-bake, or drop the widths). Flip it back here and regenerate (`--write-drape`, `--write-fixtures`, `bedding_family_fixture.py`): the three widths then refuse.
+# Relaxing alone does not accept all three: at the engine placement (bbox centre on the support centre) the 90 / 100 still pass every frame gate, but the 140's hem outside the widest frame face
+# is 0.0485 < 0.05, so the 140 needs a re-bake or a dropped width (test_frozen_duvet.BedspreadGatesTest pins these numbers).
 BEDSPREAD_OFF_CENTRE_SPEC_M = 0.010
 BEDSPREAD_GATES = dict(GATES, offCentreM=0.030, heightAboveRestM=(0.02, 0.06))
 GATES_BY_LEAF = {LEAF: GATES, BEDSPREAD_LEAF: BEDSPREAD_GATES}
