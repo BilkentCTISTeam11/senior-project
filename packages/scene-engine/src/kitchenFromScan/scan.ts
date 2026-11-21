@@ -40,6 +40,9 @@ const KINDS: Readonly<Record<string, BoxKind>> = {
   'kitchen.bar_counter': 'island',
 };
 
+/** M9-9 9d: the adapter's kind of a capture category (undefined = not a kitchen class). */
+export const kitchenBoxKind = (category: string): BoxKind | undefined => KINDS[category];
+
 export type Band = 'BASE' | 'TALL' | 'WALL';
 
 /** A box that takes part in the adapter, with its wall frame (`a..b` is its extent along the wall from the wall start). */
@@ -86,7 +89,7 @@ export interface HoodSpan {
 
 const angleDiff = (a: number, b: number) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
 
-interface Fit {
+export interface Fit {
   wall: number;
   a: number;
   b: number;
@@ -96,8 +99,8 @@ interface Fit {
   outside: number;
 }
 
-/** The wall a box fits best (small back gap, matching yaw, centre inside the wall), with its numbers. */
-function bestWall(box: CapturedObject, walls: readonly WallSegment[]): Fit {
+/** The wall a box fits best (small back gap, matching yaw, centre inside the wall), with its numbers. Exported for M9-9 9d (the hob's wall span). */
+export function bestWall(box: CapturedObject, walls: readonly WallSegment[]): Fit {
   let best: Fit | null = null;
   let bestScore = Infinity;
   for (const w of walls) {
@@ -118,8 +121,8 @@ function bestWall(box: CapturedObject, walls: readonly WallSegment[]): Fit {
   return best!;
 }
 
-/** Attachment reasons of a fit (empty = attached). */
-function attachReasons(fit: Fit, depth: number, kind: BoxKind, o: KitchenScanOptions): ReasonCode[] {
+/** Attachment reasons of a fit (empty = attached). Exported for M9-9 9d (a hob passes the base box test). */
+export function attachReasons(fit: Fit, depth: number, kind: BoxKind, o: KitchenScanOptions): ReasonCode[] {
   const reasons: ReasonCode[] = [];
   if (Math.abs(fit.gap) > o.wallBackTol) reasons.push('NOT_WALL_ATTACHED');
   else {

@@ -180,10 +180,14 @@ export function EditorPage() {
       } catch (e) {
         let blocked = false;
         // Cause-specific: only the ref whose target the refusal names, and each target once (the server names one target per refusal).
-        if (isApiError(e) && e.code === 'SURFACE_PRODUCT_INVALID' && (e.field === 'FLOOR' || e.field === 'WALL') && !restored.has(e.field)
-          && useEditorStore.getState().restoreBuiltinSurfaces(e.field)) {
-          restored.add(e.field);
-          continue;
+        if (isApiError(e) && e.code === 'SURFACE_PRODUCT_INVALID' && (e.field === 'FLOOR' || e.field === 'WALL')) {
+          // M9-9 9d: a zone's finish is refused with `details.zoneId`; only that zone is repaired (never the base floor), once per zone.
+          const zoneId = (e.details as { zoneId?: unknown } | undefined)?.zoneId;
+          const key = typeof zoneId === 'string' ? `zone:${zoneId}` : e.field;
+          if (!restored.has(key) && useEditorStore.getState().restoreBuiltinSurfaces(e.field, typeof zoneId === 'string' ? zoneId : undefined)) {
+            restored.add(key);
+            continue;
+          }
         }
         if (!demoted && isApiError(e) && e.code === 'MATCH_ORIGIN_INVALID') {
           const ids = (e.details as { itemIds?: unknown } | undefined)?.itemIds;

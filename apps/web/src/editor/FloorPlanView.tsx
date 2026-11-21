@@ -39,6 +39,7 @@ import { AreaEditLayer } from './areaEdit/AreaEditLayer';
 import { AreaEditToolbar } from './areaEdit/AreaEditToolbar';
 import { designZonesEditEnabled } from './designZones/designZonesGate';
 import { DesignZonesPlanLayer } from './designZones/DesignZonesPlanLayer';
+import { FloorQuestionPlanOutline } from './floorQuestion/FloorQuestionPlanOutline';
 import { DesignZonesPlanToolbar } from './designZones/DesignZonesPlanToolbar';
 import { designWallsEditEnabled } from './designWalls/designWallsGate';
 import { DesignWallsPlanLayer } from './designWalls/DesignWallsPlanLayer';
@@ -623,6 +624,8 @@ export function FloorPlanView() {
         })}
         {/* LV-8b: the area edit layer (renders nothing while the flag, the list mode or the Düzenle chip is off). */}
         <AreaEditLayer />
+        {/* M9-9 9d: the proposed / stored kitchen area while the floor question's kitchen row is on screen (nothing otherwise). */}
+        <FloorQuestionPlanOutline />
         {/* LV-8e-3: the zone layer (flag default off: nothing is mounted). */}
         {designZonesEditEnabled() && <DesignZonesPlanLayer />}
         {/* LV-8f-2/3: the wall layer (its own flag, default off: nothing is mounted). */}

@@ -746,7 +746,12 @@ export interface EditorState {
   /** Every mutation goes through commit(): pushes undo history, marks dirty, re-validates. */
   commit: (
     mutate: (scene: SceneDocument) => SceneDocument,
-    options?: { transient?: boolean },
+    /**
+     * `amendLast` (M9-9 9d §3.3): the change joins the LAST history entry instead of making a new one (`past` is kept as it is, `future` is
+     * cleared, the scene is fully validated), so one undo reverts the entry and every amendment. The caller decides when that is right (the
+     * floor question's kitchen steps while the answer's result line is live).
+     */
+    options?: { transient?: boolean; amendLast?: boolean },
   ) => void;
   /**
    * `options.fallbackMembers` (CV2-04g S2b): the other members of the product's family (loaded by the caller). A recessed
@@ -942,7 +947,7 @@ export interface EditorState {
    * (the server refused it) AND whose target the refusal names (`target`), outside history, keeping the scene dirty so the retry saves it.
    * False when nothing of that target was stale.
    */
-  restoreBuiltinSurfaces: (target: 'FLOOR' | 'WALL') => boolean;
+  restoreBuiltinSurfaces: (target: 'FLOOR' | 'WALL', zoneId?: string) => boolean;
   /**
    * M9-9 "Zemin ne?" (spec §5): the answer's floor pick, ONE commit (one undo step). Writes the type's member (`product` when it is usable,
    * else the member's built-in key alone). A slot the user chose is left alone unless `force` ("Yine de değiştir"); a slot that already holds
@@ -5169,8 +5174,8 @@ const state: EditorState = {
       placementNotice: null,
       dirty: true,
       lastChangeAt: Date.now(),
-      // Transient updates (mid-drag) do not create undo entries; the drop does.
-      past: transient ? past : [...past.slice(-(UNDO_DEPTH - 1)), scene],
+      // Transient updates (mid-drag) do not create undo entries; the drop does. An amendment keeps the entry the last commit made.
+      past: transient || (options?.amendLast && past.length > 0) ? past : [...past.slice(-(UNDO_DEPTH - 1)), scene],
       future: transient ? get().future : [],
       // Touch drag updates only need the new position. Validate once on release in setDragging(false).
       validation: deferTouchValidation
@@ -6735,10 +6740,24 @@ const state: EditorState = {
     });
     return { wall: !!wallRef, floor: !!floorRef, spots: items.length };
   },
-  restoreBuiltinSurfaces: (target) => {
+  restoreBuiltinSurfaces: (target, zoneId) => {
     const { scene } = get();
     if (!scene) return false;
     const stale = (ref: MaterialRef | undefined) => !!ref?.productId && NEW_ROOM_SURFACE_PRODUCT_IDS.includes(ref.productId);
+    if (zoneId !== undefined) {
+      // M9-9 9d (R7): the refusal names a zone (`details.zoneId`): only that zone's finish is repaired, never the base floor. A "Zemin ne?"
+      // member or a new-room default goes back to its own built-in key, outside history, like the base floor below.
+      const zones = scene.designZones ?? [];
+      const at = zones.findIndex((z) => z.id === zoneId);
+      const zone = zones[at];
+      const finish = zone && (zone.kind === 'FLOOR_ZONE' || zone.kind === 'CEILING_ZONE') ? (zone as { finish?: MaterialRef }).finish : undefined;
+      const member = floorMemberByProductId(finish?.productId);
+      if (!zone || !finish || (!member && !stale(finish))) return false;
+      const key = member?.key ?? (zone.kind === 'FLOOR_ZONE' ? BUILTIN_FLOOR_KEY : finish.key);
+      const repaired = { ...zone, finish: { key } } as typeof zone;
+      set({ scene: { ...scene, designZones: zones.map((z, i) => (i === at ? repaired : z)) }, dirty: true, lastChangeAt: Date.now() });
+      return true;
+    }
     // M9-9 (R7): a "Zemin ne?" member the server refused goes back to its own built-in key (the CV2-19 default is Parke's member).
     const floorMember = target === 'FLOOR' ? floorMemberByProductId(scene.floor.productId) : undefined;
     const floor = target === 'FLOOR' && (stale(scene.floor) || !!floorMember);
