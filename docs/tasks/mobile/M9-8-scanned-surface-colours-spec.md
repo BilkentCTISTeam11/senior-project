@@ -9,7 +9,7 @@ them. A web mapper turns the result into `MaterialRef`s for a fresh scanned desi
 commit, with one undo and a "Tarama renkleri" chip in the finish sheet.
 
 **The spike (section 9) changes the expected outcome.** The stored samples are about 25–35 L* darker than the walls really
-are, and they carry a green-yellow cast. Corrected for exposure, every wall and ceiling in the owner's 7 stored scans is a
+are, and they carry a green-yellow cast. Corrected for exposure, every wall and ceiling in the 7 stored scans (6 on the owner's test account, 1 on his own) is a
 near-neutral white. Every floor comes out as a grey-beige that matches no real floor (parquet reads as "concrete"). Under
 this spec's rules, N3 therefore makes **no visible change on the owner's flat**. It only changes surfaces whose colour is
 clearly not white (coloured paint, accent walls). The floor is excluded in v1. Section 12 lists what would actually move
@@ -24,7 +24,7 @@ clearly not white (coloured paint, accent walls). The floor is excluded in v1. S
 | Raw walls map to simplified polygon edges by projected overlap (≤ 10° direction, ≤ 0.3 m offset). An edge with a conflicting second wall (overlap ≥ 25 % of the edge, ΔE76 > 10) gets no colour. | `apps/mobile/src/capture/colors.ts` `wallEdgeColors`; `normalizeCapture.ts:732-736` |
 | The user can turn colours off before saving (`saveColors`, the "Renkleri kaydet" switch). Home capture always sends `saveColors: false`. | `RoomColorsCard.tsx`, `flow.ts:122`, `homeUploader.ts:706` |
 | Schema: `SurfaceColorsSchema {floor?, ceiling?, walls?: {wallIndex, colorHex}[] ≤ 40}`. `superRefine`: wall indices are unique and `< floorPolygon.length`. | `packages/scene-schema/src/index.ts:174-178, 521, 536-543` |
-| The API accepts colours only with CAPTURE consent ≥ v3. A `floorPolygon` PATCH **drops the wall colours** and keeps floor and ceiling, so stored wall indices always name the current polygon's edges. Withdrawing CAPTURE consent purges crops and generated models, not room colours. | `rooms.service.ts:347-349, 620-624`, `users/consents.service.ts:118-123` |
+| The API accepts colours only with CAPTURE consent ≥ v3. A `floorPolygon` PATCH **drops the wall colours** and keeps floor and ceiling, so stored wall indices always name the current polygon's edges. Withdrawing CAPTURE consent purges crops and generated models, not room colours. | `rooms.service.ts:347-349, 620-624`, `users/consents.service.ts:118-123, 180-194` (`purgeObjects` → `objectCrops.purgeUserBestEffort` only) |
 | Scene defaults: `floor {key:'floor/oak-light'}`, `defaultWall {key:'wall/paint-white'}`, `walls: []`, and no `ceiling` (the editor draws `DEFAULT_CEILING_KEY = 'ceiling/paint-warm-white'`). `defaultWall` also paints interior walls and columns that have no `structureFinishes` entry. | `index.ts:1253-1258`; `apps/web/src/editor/materials.ts:466` |
 | `MaterialRef.colorHex` (`material-color-v1`, LV-8 ADR-1) cannot be combined with `productId`/`variantId`. It renders as a flat colour with no texture, winning over the key and any product. While `MATERIAL_COLOR_ENABLED` is off, the API refuses a new or changed `colorHex` with 422 `FEATURE_DISABLED`. The web learns the flag from `features.materialColor`. | `index.ts:676-690`; `designs.service.ts:1070-1084`; `RoomShell.tsx:112`; `editor.store.ts:439` |
 | **CV2-19 new-room defaults already own the first open.** On `?newRoom=1`, version 1, no items and source TEMPLATE / CONFIGURATOR / **CAPTURE**, `applyNewRoomDefaults` replaces the untouched built-ins with the default paint product and the default floor product in **one commit**, then adds doors. All 6 stored designs of the test account show `{key:'wall/paint-white', productId: c51ed28f…}` and `{key:'floor/oak-light', productId: cf98bd48…}` at version 2. | `newRoomDefaults.ts:40-55`, `usePlaceProduct.ts:108-160`, `editor.store.ts:6703-6724`, DB spike |
@@ -75,17 +75,24 @@ every room mid-grey. The correction runs in linear RGB, which is what the sample
    coloured wall, and the gain lifts it to L* 92. That would wash out a dark accent room, so `gain` is capped at 1.3 when
    the anchor itself has C* ≥ 10. With no wall colours at all, gain is 1 and floor and ceiling are classified raw (which
    in practice means skipped, section 3.4).
-2. **White balance (partial).** Channel gains `k_c = (Y_anchor / anchor_c)^WB_STRENGTH`, with `WB_STRENGTH = 0.7`. This
-   removes 70 % of the anchor's cast. The spike's cast is a hue of 90–115° (green-yellow) at C* 2–9. A full grey-world
-   correction would also turn a real cream wall white; 0.7 is a compromise with no ground truth behind it (open
-   question O3).
+2. **White balance (partial, neutral anchor only).** Channel gains `k_c = (Y_anchor / anchor_c)^WB_STRENGTH`, with
+   `WB_STRENGTH = 0.7`. This removes 70 % of the anchor's cast. The spike's cast is a hue of 90–115° (green-yellow) at
+   C* 2–9. A full grey-world correction would also turn a real cream wall white; 0.7 is a compromise with no ground truth
+   behind it (open question O3).
+   **When the anchor is not neutral (raw C* ≥ 10, so every wall is coloured), white balance is skipped (`k_c = 1`).**
+   Balancing against a coloured wall removes the room's own colour. Simulated with an all-sage room (#7d8a6e on every
+   wall), balancing gives L62 C4.9 (`tinted`, a grey key); without it the room gives L62 C15.6 (`colour`). The camera's
+   cast then stays in a coloured room. That is accepted until O3 gives a reference.
 3. **Desaturate and clamp.** In CIELAB, `C* ×= 0.85` with L* and hue kept, then L* is clamped to [20, 95]. This is
    **not** `desaturateCapturedColour`: that one lerps toward #808080, which darkens a white wall by about 10 L*. It suits
    proxy boxes; it does not suit walls.
-4. **Classes after correction:**
-   - `white`: C* < 6 and L* ≥ 80.
-   - `tinted`: C* < 12, not white (off-white, cream, greige, light grey).
-   - `colour`: C* ≥ 12, or L* < 55 (a dark wall).
+4. **Classes after correction, by chroma only:**
+   - `white`: C* < 6.
+   - `tinted`: 6 ≤ C* < 12 (off-white, cream, greige).
+   - `colour`: C* ≥ 12.
+   Lightness is deliberately not a criterion. A dim white room whose anchor reads raw L* ≈ 47 stays under L* 80 even at
+   the 2.5 gain cap (simulated: L65–70, C0.8–3.1). An L* rule would make it `tinted` and paint it grey. A dark neutral
+   paint (charcoal) is therefore not recognised in v1. Light cannot be separated from paint without a reference (O3).
    - `unreliable`: the floor and ceiling rules below.
 5. **Floor rule (v1).** The floor is `unreliable` unless the corrected floor has C* ≥ 15 and a hue in 40–90° (wood) **and**
    the room has ≥ 2 coloured walls (so the gain is grounded). The spike's floors have C* 2.2–7.9 after correction, so all are unreliable.
@@ -99,9 +106,9 @@ every room mid-grey. The correction runs in linear RGB, which is what the sample
 | Surface | Class | Result | Why |
 |---|---|---|---|
 | Walls, dominant | `white` | **no change** (the CV2-19 default paint product or `wall/paint-white` stays) | The default is already white. Swapping in a free colour would only drop the priced product. |
-| Walls, dominant | `tinted` | `{ key: nearestBuiltinKey(hex,'WALL') }`, **no `colorHex`** | The built-in paints (cream, beige, greige, light grey, sand …) cover the off-white band within ΔE00 ≈ 5. This needs no flag, and old clients render it. |
+| Walls, dominant | `tinted` | `{ key: nearestBuiltinKey(hex′,'WALL') }`, **no `colorHex`**; `hex′` is the corrected colour with L* raised to ≥ 85 (off-whites are light; the anchor's L* is exposure, not paint) | The built-in paints (cream, beige, greige, light grey, sand …) cover the off-white band within ΔE00 ≈ 5. This needs no flag, and old clients render it. |
 | Walls, dominant | `colour` | flag on: `{ key: nearestBuiltinKey(hex,'WALL'), colorHex: hex }`; flag off: `{ key: nearestBuiltinKey }` | A real colour is the case the feature exists for. The key stays the fallback an older client reads (ADR-1 §4.1). |
-| Wall `i`, accent | `colour`, ΔE00 > 10 from the dominant, edge ≥ 1.0 m | `walls[] {wallIndex: i, material}` as above | One painted wall is common. Lighting differences between neutral walls are not accents (the spike's neutral walls differ by up to 20 L* after correction), so only `colour` walls qualify. |
+| Wall `i`, accent | `colour`, ΔE00 > 10 from the dominant, edge ≥ 1.0 m | `walls[] {wallIndex: i, material}` as above | One painted wall is common. Lighting differences between neutral walls are not accents (the spike's neutral walls span L* 66–92 within one room after correction), so only `colour` walls qualify. |
 | Floor | v1: always `unreliable` in practice | **no change** (the CV2-19 default floor product stays) | Section 9: a single colour cannot tell oak from cream ceramic, and an open-plan salon+kitchen mixes both. A flat `colorHex` floor also loses the plank texture. Nearest family by colour sends both salons to `floor/carpet-beige` (ΔE00 3.9–5.2). That is wrong both times. |
 | Floor | `wood` (rule 3.5 met) | `{ key: nearest of oak-light / herringbone-oak / oak-dark / walnut by L* }` (texture kept, no `colorHex`) | Kept for future scans; the spike never reaches it. |
 | Ceiling | `colour` only | as for walls (key, and `colorHex` when the flag is on) | |
@@ -150,7 +157,8 @@ in v1, so the floor product is never lost.
 ### 5.2 Never overwrite
 
 The plan writes to a slot only when it is **default-like**:
-- the built-in key with no `productId`, no `colorHex`, no per-wall entries (for walls); or
+- the built-in key with no `productId`, no `colorHex`, no per-wall entries (for walls); for the ceiling, an absent
+  `scene.ceiling` (the editor's default) or `{key: DEFAULT_CEILING_KEY}`, and toggle-off removes `ceiling` again; or
 - a ref whose `productId` is one of `NEW_ROOM_SURFACE_PRODUCT_IDS` with the built-in key and no `colorHex`.
 
 Anything else (a user pick, a template finish, a copied design's finish, a product, a colour, a per-wall override) is left
@@ -176,7 +184,8 @@ alone. A design-zone finish (`designZones`) is never touched.
 - **Duplicated designs** (`POST designs/:id/duplicate`) and **share copies**: opened without `?newRoom=1`, so nothing is
   automatic. The chip is available, because the room and its colours are the same.
 - **Template and configurator rooms:** no `surfaceColors`, so there is no plan and no chip.
-- **Share view** (read-only): renders the stored refs as they are (`colorHex` already renders). It shows no chip and does
+- **Share view** (read-only): renders the stored refs as they are. `colorHex` should already render through the shared shell; this was inferred from
+  `RoomShell` and not checked in `SharePage`, and a Playwright test confirms it (section 8). It shows no chip and does
   no work. If a design carries a `colorHex`, a share **copy** is refused while `MATERIAL_COLOR_ENABLED` is off
   (`sharing.service.ts:262`). That is existing behaviour; it only matters for `colour`-class designs.
 
@@ -213,7 +222,12 @@ alone. A design-zone finish (`designZones`) is never touched.
 - **Unit, `packages/scene-engine/src/scanSurfaceColours.test.ts`:**
   - the 7 spike rooms as fixtures (section 9): the dominant wall `white`, the ceiling `unreliable` (no change), the floor
     `unreliable`, gain values within ±0.02, and an **empty plan** for every one of them;
-  - a synthetic sage room (raw walls about #7d8a6e under the same cast): `colour`, with gain capped at 1.3;
+  - an all-sage room (#7d8a6e ×4): no white balance, gain 1.3, `colour` (L62 C15.6);
+  - a dim white room (#68685f–#707069): gain 2.5, dominant `white`, empty plan;
+  - a cream room (#a59878–#aa9c80, raw C* ≥ 10): no white balance, `colour` (L70–72 C15–17).
+    Note: the gain cap of 1.3 leaves it darker than a real cream; this is in O3;
+  - an accent wall over neutral walls (#7a5040 with three spike-like neutrals): accent `colour` L55 C24.3, dominant
+    `white`;
   - one accent wall over neutral walls;
   - coverage < 50 %;
   - a duplicate or out-of-range `wallIndex`, and walls/polygon length mismatch;
@@ -252,7 +266,7 @@ alone. A design-zone finish (`designZones`) is never touched.
 
 There is **no kitchen-only scan**. "Salon 1" and "salon 2" hold the hob, oven, dishwasher, refrigerator and 6 wall
 cabinets, so the kitchen lies inside the salon scans (open plan). The three "Taranan oda" rooms have ceilings of
-4.65 / 5.35 / 3.48 m and stairs: they are stairwells.
+4.65 / 5.35 / 3.48 m and stairs, so they are most likely stairwells (inferred).
 
 **Sample counts.** None are stored (section 1). The native rule guarantees ≥ 24 samples over ≥ 3 frames for any value
 that exists.
