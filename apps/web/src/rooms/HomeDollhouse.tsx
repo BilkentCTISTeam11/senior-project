@@ -4,7 +4,7 @@ import { Minus, Plus, RotateCcw } from 'lucide-react';
 import { Component, createContext, Fragment, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ElementRef, type MutableRefObject, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { DoubleSide, Plane, Raycaster, TOUCH, Vector2, Vector3, type BufferGeometry, type Object3D } from 'three';
-import { bodyWallRects, cameraAzimuth, fadeStep, homeDollhouseRooms, homeDollhouseStairs, nestedPairs, roomWallRects, spaceVoids, WALL_GHOST_ALPHA, wallOccluders, wallsFacingOut, type DollhouseBounds, type DollhouseRoomGeometry, type DollhouseStair, type HomeContents, type MeshData, type SharedWallBody, type WallRect } from '@keyif/scene-engine';
+import { bodyWallRects, cameraAzimuth, fadeStep, homeDollhouseRooms, mergeMeshData, homeDollhouseStairs, nestedPairs, roomWallRects, spaceVoids, WALL_GHOST_ALPHA, wallOccluders, wallsFacingOut, type DollhouseBounds, type DollhouseRoomGeometry, type DollhouseStair, type HomeContents, type MeshData, type SharedWallBody, type WallRect } from '@keyif/scene-engine';
 import { Button } from '../components/ui/Button';
 import { RendererInfoProbe, rendererOverlayEnabled } from '../editor/three/RendererInfoProbe';
 import { toGeometry } from '../lib/meshGeometry';
@@ -46,6 +46,13 @@ export interface RoomGeos {
   raisedRisers: BufferGeometry[];
   /** LV-8c: the platform's caps on the walls' inner faces (floor colour, pushed back so the wall wins; empty without a raised area on a wall). */
   raisedWallCaps: BufferGeometry[];
+  /**
+   * LV-8c follow-up (`ceilingDetail`, the villa walk only): the room's dropped-ceiling and frame faces and thin slab tops merged into one geometry,
+   * and the dropped ceilings' wall caps (on the wall's inner face: they need a polygon offset) into another; null when the room has none. The classic
+   * views build rooms without `ceilingDetail` and never read these.
+   */
+  ceilingFaces: BufferGeometry | null;
+  ceilingWallCaps: BufferGeometry | null;
   structures: { id: string; sides: BufferGeometry; top: BufferGeometry }[];
   /** Pieces that go with wall `wallIndex`: its faces, floor band and the corner halves it owns. */
   /** Floor slab bands under the walls: never hidden with a wall. */
@@ -83,6 +90,10 @@ export function buildGeos(room: DollhouseRoomGeometry): RoomGeos {
     if (filled(c.prev)) slot(c.prevWall).push(make(c.prev));
     if (filled(c.next)) slot(c.nextWall).push(make(c.next));
   }
+  const merged = (list: readonly MeshData[]) => {
+    const parts = list.filter(filled);
+    return parts.length > 0 ? make(mergeMeshData(parts)) : null;
+  };
   return {
     floor: make(p.floor),
     floorEdge: make(p.floorEdge),
@@ -91,6 +102,8 @@ export function buildGeos(room: DollhouseRoomGeometry): RoomGeos {
     raisedTops: p.raisedTops.filter(filled).map(make),
     raisedRisers: p.raisedRisers.filter(filled).map(make),
     raisedWallCaps: (p.raisedWallCaps ?? []).filter(filled).map(make),
+    ceilingFaces: merged([...(p.droppedCeilingTops ?? []), ...(p.droppedCeilingRisers ?? []), ...(p.ceilingFrameTops ?? []), ...(p.ceilingFrameRisers ?? []), ...(p.slabTops ?? [])]),
+    ceilingWallCaps: merged(p.droppedCeilingWallCaps ?? []),
     structures: p.structures.map((s) => ({ id: s.id, sides: make(s.sides), top: make(s.top) })),
     floorBands,
     byWall,
@@ -179,7 +192,7 @@ export const RoomMesh = memo(function RoomMesh({ room, geos, selected, highlight
       {geos.floorHoleSides && <mesh name={`floor-hole-${room.spaceId}`} geometry={geos.floorHoleSides}><Mat color={floorColor} offset /></mesh>}
       {geos.raisedTops.map((g, i) => <mesh key={`rt${i}`} geometry={g}><Mat color={floorColor} offset /></mesh>)}
       {geos.raisedRisers.map((g, i) => <mesh key={`rr${i}`} geometry={g}><Mat color={WALL} /></mesh>)}
-      {geos.raisedWallCaps.map((g, i) => <mesh key={`rc${i}`} geometry={g} raycast={() => null}><Mat color={floorColor} offset /></mesh>)}
+      {geos.raisedWallCaps.map((g, i) => <mesh key={`rc${i}`} name={`raised-cap-${room.spaceId}-${i}`} geometry={g} raycast={() => null}><Mat color={floorColor} offset /></mesh>)}
       {geos.structures.map((s) => (
         <group key={s.id}>
           <mesh geometry={s.sides}><Mat color={STRUCTURE} /></mesh>

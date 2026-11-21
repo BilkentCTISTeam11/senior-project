@@ -820,7 +820,7 @@ const rgb = (hex: string): [number, number, number] => [parseInt(hex.slice(1, 3)
 
 export interface HomeBakedLevel {
   levelId: string;
-  /** Wall faces, corner blocks, reveals, structures and raised-floor risers: wall colour (structures: structure colour). */
+  /** Wall faces, corner blocks, reveals, structures, raised-floor risers and the platforms' wall caps: wall colour (structures: structure colour). */
   walls: ColoredMeshData;
   /** Floor tops (floor tone), slab edges and undersides (wall colour). */
   slabs: ColoredMeshData;
@@ -880,6 +880,8 @@ export function bakeHomeLevels(rooms: readonly DollhouseRoomGeometry[], options:
       put(g.walls, s.top, structureRgb);
     }
     for (const m of p.raisedRisers) put(g.walls, m, wallRgb);
+    // LV-8c: a platform's caps lie on the walls' inner faces: with the walls (wall colour), so they fade and clip with them and leave no strip behind.
+    for (const m of p.raisedWallCaps ?? []) put(g.walls, m, wallRgb);
     put(g.slabs, p.floor, tone);
     put(g.slabs, p.floorEdge, wallRgb);
     put(g.slabs, p.floorBottom, wallRgb);

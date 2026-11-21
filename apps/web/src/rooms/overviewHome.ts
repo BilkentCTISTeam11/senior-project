@@ -6,6 +6,8 @@ import { overviewHomeFrom, type OverviewHome } from './overviewStage';
  * The home's extruded rooms, one set per saved version of the home (id + `updatedAt`). The page model and the canvas
  * (`HomeOverview`) both read their rooms from here, so a room the canvas cannot draw (its extrusion fails) is never offered by the
  * page either: there is exactly one "drawable room" rule. Single entry: the page shows one home at a time.
+ * LV-8c follow-up: the rooms carry the `ceilingDetail` parts (dropped ceilings, ceiling frame, thin slabs; only where a room has them): the overview
+ * draws no ceiling and its bake and room meshes read named parts only, the villa walk draws them. Nothing else of a room differs.
  */
 let cached: { home: HomeDetail; rooms: DollhouseRooms } | null = null;
 export function overviewRooms(home: HomeDetail): DollhouseRooms {
@@ -13,7 +15,7 @@ export function overviewRooms(home: HomeDetail): DollhouseRooms {
   // a refetch that changed nothing). Anything else is extruded again. The connections are part of the key: a stair draft moves the
   // hall's inferred opening (P3-3f), which the rooms are cut with.
   const same = cached && cached.home.id === home.id && cached.home.updatedAt === home.updatedAt && cached.home.spaces === home.spaces && cached.home.levels === home.levels && cached.home.connections === home.connections;
-  if (!cached || !same) cached = { home, rooms: homeDollhouseRooms(home, { sharedWalls: sharedWallsOf(home) }) };
+  if (!cached || !same) cached = { home, rooms: homeDollhouseRooms(home, { sharedWalls: sharedWallsOf(home), ceilingDetail: true }) };
   return cached.rooms;
 }
 

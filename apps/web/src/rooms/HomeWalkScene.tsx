@@ -148,7 +148,7 @@ export default function HomeWalkScene({ walk, rooms, geos, bodies, stairs, guard
 
   const mats = useMemo(() => {
     const m = (color: string, offset = false) => new MeshStandardMaterial({ color, side: DoubleSide, polygonOffset: offset, polygonOffsetFactor: offset ? 1 : 0, polygonOffsetUnits: offset ? 1 : 0 });
-    return { cap: m(CAP), facade: m(FACADE), stair: m(STAIR, true), rail: m(STAIR, true), body: m(WALL) };
+    return { cap: m(CAP), facade: m(FACADE), stair: m(STAIR, true), rail: m(STAIR, true), body: m(WALL), ceiling: m(CAP), ceilingCap: m(CAP, true) };
   }, []);
   useEffect(() => () => { for (const m of Object.values(mats)) m.dispose(); }, [mats]);
 
@@ -365,6 +365,13 @@ export default function HomeWalkScene({ walk, rooms, geos, bodies, stairs, guard
               <group key={room.spaceId} name={`room-${room.spaceId}`} ref={track('rooms', room.spaceId)}>
                 <RoomMesh room={room} geos={g} selected={false} highlight={null} onSelect={noop} registry={registry} />
                 {box && <primitive object={box.mesh} name={box.mesh.name} />}
+                {(g.ceilingFaces || g.ceilingWallCaps) && (
+                  // LV-8c: dropped ceilings, the ceiling frame and thin slabs in the room's own frame, inside the culled room group (they follow its visibility).
+                  <group name={`walk-ceiling-${room.spaceId}`} position={[room.transform.x, room.transform.y, room.transform.z]} rotation={[0, room.transform.rotationY, 0]}>
+                    {g.ceilingFaces && <mesh name={`walk-ceiling-faces-${room.spaceId}`} geometry={g.ceilingFaces} material={mats.ceiling} raycast={noRaycast} />}
+                    {g.ceilingWallCaps && <mesh name={`walk-ceiling-caps-${room.spaceId}`} geometry={g.ceilingWallCaps} material={mats.ceilingCap} raycast={noRaycast} />}
+                  </group>
+                )}
               </group>
             ) : null;
           })}
@@ -393,6 +400,7 @@ export default function HomeWalkScene({ walk, rooms, geos, bodies, stairs, guard
 }
 
 const noop = () => {};
+const noRaycast = () => null;
 
 type CullNodes = { rooms: Map<string, Object3D>; stairs: Map<string, Object3D>; bodies: Map<string, { node: Object3D; a: string; b: string }>; shells: Map<string, Object3D> };
 

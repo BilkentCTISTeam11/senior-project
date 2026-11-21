@@ -1,5 +1,5 @@
 import type { SpaceVoid } from './homeVoids';
-import type { RaisedArea, RoomOpening, Vec2 } from '@keyif/scene-schema';
+import type { CeilingArea, CeilingFrame, RaisedArea, RoomOpening, Vec2 } from '@keyif/scene-schema';
 import type { Box } from './homeWalkMath';
 
 /**
@@ -105,6 +105,11 @@ export interface WalkRoom {
   pose: { x: number; z: number; rotationY: number; elevation: number };
   /** The room's raised areas (room frame); the floor height steps with them. */
   raisedAreas: readonly RaisedArea[];
+  /**
+   * The room's dropped ceiling areas and ceiling frame (room frame, as authored): present only when it has either, so the eye cap
+   * reads the local ceiling (`ceilingElevationAt`) only there. Absent: the flat `ceilingHeight`.
+   */
+  ceiling?: { floorPolygon: Vec2[]; ceilingHeight: number; ceilingAreas: CeilingArea[]; ceilingFrame?: CeilingFrame };
   /** Room-frame counter-clockwise polygon and the openings, for the spawn. */
   localPolygon: Vec2[];
   openings: readonly RoomOpening[];

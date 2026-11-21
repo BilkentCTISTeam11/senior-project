@@ -47,6 +47,7 @@ import {
 } from './homeWalkTypes';
 import { distancePointToSegment } from './geometry';
 import { ensureCounterClockwise, pointInPolygon, polygonArea, wallsOf } from './polygon';
+import { ceilingElevationAt } from './ceilingAreas';
 import { floorElevationAt } from './raisedAreas';
 import { sharedWalls } from './sharedWalls';
 import { stairwellOpening } from './stairwell';
@@ -115,6 +116,9 @@ export function buildHomeWalk(input: DollhouseInput, opts: BuildHomeWalkOptions 
       ceilingHeight: s.room.ceilingHeight,
       pose: { x: s.x, z: s.z, rotationY: s.rotationY, elevation: s.elevation },
       raisedAreas: s.room.raisedAreas ?? [],
+      ...((s.room.ceilingAreas?.length ?? 0) > 0 || s.room.ceilingFrame
+        ? { ceiling: { floorPolygon: local, ceilingHeight: s.room.ceilingHeight, ceilingAreas: [...(s.room.ceilingAreas ?? [])], ...(s.room.ceilingFrame ? { ceilingFrame: s.room.ceilingFrame } : {}) } }
+        : {}),
       localPolygon: local,
       openings: s.room.openings,
       obstacles,
@@ -343,6 +347,13 @@ const floorY = (r: WalkRoom, p: Vec2): number => {
   return r.baseY + floorElevationAt({ raisedAreas: r.raisedAreas as never }, lx, lz);
 };
 
+/** The home-frame height of the ceiling over `p`: the room's own, lowered under a dropped ceiling area or the ceiling frame. */
+const ceilTopAt = (r: WalkRoom, p: Vec2): number => {
+  if (!r.ceiling) return r.baseY + r.ceilingHeight;
+  const [lx, lz] = homeToSpace(r.pose, p);
+  return r.baseY + ceilingElevationAt(r.ceiling, lx, lz);
+};
+
 /** The exemption around the top edge holds on the exit side of the edge only (the open well beside a U stair's flights is no way off the stair). */
 function exitSideOk(h: WalkHole, p: Vec2): boolean {
   const [a, b] = h.exempt!;
@@ -405,7 +416,7 @@ function candidatesAt(walk: HomeWalk, p: Vec2, yRef: number): Cand[] {
     const y = floorY(r, p);
     if (overFlight(ix, r, p, y)) continue;
     if (stairWalled(ix, r.levelId, p, y)) continue;
-    out.push({ id: `room:${r.spaceId}`, kind: 'ROOM', y, spaceId: r.spaceId, levelId: r.levelId, levelIds: [r.levelId], stairId: null, ceilTop: r.baseY + r.ceilingHeight, order: order++ });
+    out.push({ id: `room:${r.spaceId}`, kind: 'ROOM', y, spaceId: r.spaceId, levelId: r.levelId, levelIds: [r.levelId], stairId: null, ceilTop: ceilTopAt(r, p), order: order++ });
   }
   for (const q of walk.portals) {
     if (!inBox(q.box, p, 1e-6) || !insideRing(p, q.quad, 1e-6)) continue;
@@ -417,7 +428,7 @@ function candidatesAt(walk: HomeWalk, p: Vec2, yRef: number): Cand[] {
     if (a.holes.some((h) => holeBlocks(h, p)) || (b !== a && b.holes.some((h) => holeBlocks(h, p)))) continue;
     if (q.levelIds.some((lv) => stairWalled(ix, lv, p, y))) continue;
     const at = s < 0.5 ? a : b;
-    out.push({ id: `portal:${q.id}`, kind: 'PORTAL', y, spaceId: at.spaceId, levelId: at.levelId, levelIds: q.levelIds, stairId: null, ceilTop: Math.min(a.baseY + a.ceilingHeight, b.baseY + b.ceilingHeight), order: order++ });
+    out.push({ id: `portal:${q.id}`, kind: 'PORTAL', y, spaceId: at.spaceId, levelId: at.levelId, levelIds: q.levelIds, stairId: null, ceilTop: Math.min(ceilTopAt(a, p), ceilTopAt(b, p)), order: order++ });
   }
   for (const st of walk.stairs) {
     const y = stairHeightAt(st, p, yRef);
