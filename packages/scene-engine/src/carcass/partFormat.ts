@@ -86,7 +86,15 @@ export interface Part {
   zone?: string;
   /** CV3-09 §4.4: the motion group key; absent = static. Kitchen parts never carry it. */
   group?: string;
+  /**
+   * CV3-09 §4.4: how the part's motion group opens (same value on every part of the group). `hinge`: about a vertical axis
+   * through the `side` edge of the group's DOOR parts at their back face; `slide`: along +z by `travel` (0.1 mm units, the
+   * drawer box depth). Absent = static. Kitchen parts never carry it.
+   */
+  motion?: PartMotion;
 }
+
+export type PartMotion = { kind: 'hinge'; side: 'L' | 'R' } | { kind: 'slide'; travel: number };
 
 /** The module axis of a Part's length and width for each thickness axis. */
 export const PART_LENGTH_AXIS: Readonly<Record<PartAxis, PartAxis>> = { x: 'y', y: 'x', z: 'y' };

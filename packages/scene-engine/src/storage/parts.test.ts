@@ -46,6 +46,19 @@ describe('registry', () => {
 });
 
 describe('storage generator: doors and zone kinds', () => {
+  it('motion: every part of a group carries the same motion; leaves hinge on the side away from the handle, drawers slide by the box depth', () => {
+    const wide = layoutOf(one([DOOR()]), { size: { width: 0.9, height: 2.2, depth: 0.6 } });
+    expect(role(wide, 'DOOR').map((p) => p.motion)).toEqual([{ kind: 'hinge', side: 'L' }, { kind: 'hinge', side: 'R' }]);
+    const right = layoutOf({ bays: [{ hinge: 'R', zones: [DOOR()] }] }, narrow);
+    expect(role(right, 'HANDLE')[0]!.motion).toEqual({ kind: 'hinge', side: 'R' });
+    const drawers = layoutOf(one([{ kind: 'DRAWERS', n: 2, h: 500, front: 'OPEN' }, { kind: 'SHELVES', n: 2, front: 'OPEN' }]), narrow);
+    for (const p of drawers.filter((q) => q.group)) {
+      const box = drawers.find((q) => q.group === p.group && q.key.endsWith('-side-l'))!;
+      expect(p.motion).toEqual({ kind: 'slide', travel: box.sizeMm[1] });
+    }
+    for (const p of [...wide, ...drawers]) expect(p.motion === undefined).toBe(p.group === undefined);
+  });
+
   it('one 600 mm bay: one leaf, a rail 25 x 15 mm in the metal slot, a handle, all in group door-b1-1', () => {
     const parts = layoutOf(one([DOOR()]), narrow);
     const doors = role(parts, 'DOOR');
@@ -283,6 +296,7 @@ describe('golden Part lists of the default presets', () => {
       ...(p.visible ? [] : ['hidden']),
       ...(p.zone ? [`zone=${p.zone}`] : []),
       ...(p.group ? [`group=${p.group}`] : []),
+      ...(p.motion ? [p.motion.kind === 'hinge' ? `hinge=${p.motion.side}` : `slide=${p.motion.travel}`] : []),
     ].join(' ');
   const cases: [string, Partial<CarcassInput['options']>][] = [
     ['flat', { frontStyle: 'flat' }],

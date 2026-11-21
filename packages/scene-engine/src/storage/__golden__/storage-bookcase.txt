@@ -18,10 +18,10 @@ shelf-b2z2-1 SHELF carcass y 4230x3020x180 @2205,8198,-160 gL e:lengthA zone=b2z
 shelf-b2z2-2 SHELF carcass y 4230x3020x180 @2205,11126,-160 gL e:lengthA zone=b2z2
 shelf-b2z2-3 SHELF carcass y 4230x3020x180 @2205,14054,-160 gL e:lengthA zone=b2z2
 shelf-b2z2-4 SHELF carcass y 4230x3020x180 @2205,16982,-160 gL e:lengthA zone=b2z2
-door-b1-1 DOOR front z 4246x4476x180 @-2247,3138,1660 gL e:lengthA+lengthB+widthA+widthB zone=b1z1 group=door-b1-1
-door-b2-1 DOOR front z 4246x4478x180 @2246,3138,1660 gL e:lengthA+lengthB+widthA+widthB zone=b2z1 group=door-b2-1
-handle-b1-1 HANDLE handle z 1280x120x300 @-468,4222,1900 g- e- hw zone=b1z1 group=door-b1-1
-handle-b2-1 HANDLE handle z 1280x120x300 @4025,4222,1900 g- e- hw zone=b2z1 group=door-b2-1
+door-b1-1 DOOR front z 4246x4476x180 @-2247,3138,1660 gL e:lengthA+lengthB+widthA+widthB zone=b1z1 group=door-b1-1 hinge=L
+door-b2-1 DOOR front z 4246x4478x180 @2246,3138,1660 gL e:lengthA+lengthB+widthA+widthB zone=b2z1 group=door-b2-1 hinge=L
+handle-b1-1 HANDLE handle z 1280x120x300 @-468,4222,1900 g- e- hw zone=b1z1 group=door-b1-1 hinge=L
+handle-b2-1 HANDLE handle z 1280x120x300 @4025,4222,1900 g- e- hw zone=b2z1 group=door-b2-1 hinge=L
 
 ## shaker
 side-l SIDE carcass x 19000x3300x180 @-4410,10500,-100 gL e:lengthA
@@ -43,15 +43,15 @@ shelf-b2z2-1 SHELF carcass y 4230x3020x180 @2205,8198,-160 gL e:lengthA zone=b2z
 shelf-b2z2-2 SHELF carcass y 4230x3020x180 @2205,11126,-160 gL e:lengthA zone=b2z2
 shelf-b2z2-3 SHELF carcass y 4230x3020x180 @2205,14054,-160 gL e:lengthA zone=b2z2
 shelf-b2z2-4 SHELF carcass y 4230x3020x180 @2205,16982,-160 gL e:lengthA zone=b2z2
-door-b1-1-stile-l DOOR front z 4246x700x180 @-4135,3138,1660 gL e:lengthA+lengthB+widthA+widthB zone=b1z1 group=door-b1-1
-door-b1-1-stile-r DOOR front z 4246x700x180 @-358,3138,1660 gL e:lengthA+lengthB+widthA+widthB zone=b1z1 group=door-b1-1
-door-b1-1-rail-b DOOR front z 700x3076x180 @-2247,1365,1660 gW e:lengthA+lengthB+widthA+widthB zone=b1z1 group=door-b1-1
-door-b1-1-rail-t DOOR front z 700x3076x180 @-2247,4912,1660 gW e:lengthA+lengthB+widthA+widthB zone=b1z1 group=door-b1-1
-door-b1-1-panel DOOR front z 2846x3076x60 @-2247,3138,1600 g- e- zone=b1z1 group=door-b1-1
-door-b2-1-stile-l DOOR front z 4246x700x180 @357,3138,1660 gL e:lengthA+lengthB+widthA+widthB zone=b2z1 group=door-b2-1
-door-b2-1-stile-r DOOR front z 4246x700x180 @4135,3138,1660 gL e:lengthA+lengthB+widthA+widthB zone=b2z1 group=door-b2-1
-door-b2-1-rail-b DOOR front z 700x3078x180 @2246,1365,1660 gW e:lengthA+lengthB+widthA+widthB zone=b2z1 group=door-b2-1
-door-b2-1-rail-t DOOR front z 700x3078x180 @2246,4912,1660 gW e:lengthA+lengthB+widthA+widthB zone=b2z1 group=door-b2-1
-door-b2-1-panel DOOR front z 2846x3078x60 @2246,3138,1600 g- e- zone=b2z1 group=door-b2-1
-handle-b1-1 HANDLE handle z 1280x120x300 @-468,4222,1900 g- e- hw zone=b1z1 group=door-b1-1
-handle-b2-1 HANDLE handle z 1280x120x300 @4025,4222,1900 g- e- hw zone=b2z1 group=door-b2-1
+door-b1-1-stile-l DOOR front z 4246x700x180 @-4135,3138,1660 gL e:lengthA+lengthB+widthA+widthB zone=b1z1 group=door-b1-1 hinge=L
+door-b1-1-stile-r DOOR front z 4246x700x180 @-358,3138,1660 gL e:lengthA+lengthB+widthA+widthB zone=b1z1 group=door-b1-1 hinge=L
+door-b1-1-rail-b DOOR front z 700x3076x180 @-2247,1365,1660 gW e:lengthA+lengthB+widthA+widthB zone=b1z1 group=door-b1-1 hinge=L
+door-b1-1-rail-t DOOR front z 700x3076x180 @-2247,4912,1660 gW e:lengthA+lengthB+widthA+widthB zone=b1z1 group=door-b1-1 hinge=L
+door-b1-1-panel DOOR front z 2846x3076x60 @-2247,3138,1600 g- e- zone=b1z1 group=door-b1-1 hinge=L
+door-b2-1-stile-l DOOR front z 4246x700x180 @357,3138,1660 gL e:lengthA+lengthB+widthA+widthB zone=b2z1 group=door-b2-1 hinge=L
+door-b2-1-stile-r DOOR front z 4246x700x180 @4135,3138,1660 gL e:lengthA+lengthB+widthA+widthB zone=b2z1 group=door-b2-1 hinge=L
+door-b2-1-rail-b DOOR front z 700x3078x180 @2246,1365,1660 gW e:lengthA+lengthB+widthA+widthB zone=b2z1 group=door-b2-1 hinge=L
+door-b2-1-rail-t DOOR front z 700x3078x180 @2246,4912,1660 gW e:lengthA+lengthB+widthA+widthB zone=b2z1 group=door-b2-1 hinge=L
+door-b2-1-panel DOOR front z 2846x3078x60 @2246,3138,1600 g- e- zone=b2z1 group=door-b2-1 hinge=L
+handle-b1-1 HANDLE handle z 1280x120x300 @-468,4222,1900 g- e- hw zone=b1z1 group=door-b1-1 hinge=L
+handle-b2-1 HANDLE handle z 1280x120x300 @4025,4222,1900 g- e- hw zone=b2z1 group=door-b2-1 hinge=L

@@ -13,7 +13,8 @@
  * set) or `top` for the top box. Group keys: hinged leaf `door-b<bay>-<n>` (n counts the leaves of the bay's door sets bottom to
  * top, left to right), top box leaf `top-b<bay>-<n>`, drawer `drawer-b<bay>z<zone>-<i>`. A leaf's group holds its panel parts
  * (frame, pane, inset) and its handle; a drawer's holds its front, handle and hidden `DRAWER_BOX` parts. A leaf's hinge side is
- * the side opposite its handle (a double pair: left leaf `L`, right leaf `R`; a single leaf: the bay's `hinge`).
+ * the side opposite its handle (a double pair: left leaf `L`, right leaf `R`; a single leaf: the bay's `hinge`), and every
+ * part of a group carries `motion` (`hinge` + side, or `slide` + travel = the drawer box depth) so 09g needs no inference.
  *
  * Front styles (box-only): `flat`, `fluted` (relief is a material effect), `arched` (as flat until 09l): one panel;
  * `shaker`: four frame members over a 6 mm panel (`<key>-panel`); `cane`: the same with the panel keyed `<key>-inset`
@@ -50,7 +51,7 @@ import {
   units,
 } from '../carcass/builder';
 import { type CarcassOptions } from '../carcass/options';
-import { type CarcassInput, type Part, type PartAxis, type PartEdges, type PartRole } from '../carcass/partFormat';
+import { type CarcassInput, type Part, type PartAxis, type PartEdges, type PartMotion, type PartRole } from '../carcass/partFormat';
 import {
   DOOR_HANDLE_HEIGHT,
   DOOR_HANDLE_TALL_MIN,
@@ -70,6 +71,7 @@ import { type ResolvedBay, type ResolvedInterior, type ResolvedZone } from './in
 interface Tag {
   zone?: string;
   group?: string;
+  motion?: PartMotion;
 }
 
 /** A door set: consecutive zones of one bay with the same `DOOR` or `GLASS` front. */
@@ -272,10 +274,11 @@ function doorSet(
     const key = `${prefix}${leaf}`;
     checkDoorPitch(b, key, (span[1] - span[0]) / n);
     if (height < units(FRONT_MIN_H) || height > units(STORAGE_DOOR_MAX_H)) b.issue('front-height', key);
-    const tag: Tag = { zone, group: key };
+    const side = n === 1 ? hinge : i === 0 ? 'L' : 'R';
+    const tag: Tag = { zone, group: key, motion: { kind: 'hinge', side } };
     if (front === 'GLASS') glassDoor(v, key, cols, ys, tag);
     else panelFront(v, key, 'DOOR', cols, ys, [f.zF - f.fT, f.zF], v.style, tag);
-    doorHandle(v, key.replace(/^door-/, 'handle-').replace(/^top-/, 'handle-top-'), cols, ys, n === 1 ? hinge : i === 0 ? 'L' : 'R', tag);
+    doorHandle(v, key.replace(/^door-/, 'handle-').replace(/^top-/, 'handle-top-'), cols, ys, side, tag);
   });
   return leaf;
 }
@@ -340,7 +343,13 @@ function drawersOf(v: FrontView, zone: ResolvedZone, [x0, x1]: [number, number],
   const sc = evenUnits(DRAWER_BOX.sideClearance);
   frontCells.forEach(([lo, top], i) => {
     const key = `drawer-${zone.key}-${i + 1}`;
-    const tag: Tag = { zone: zone.key, group: key };
+    const [c0, c1] = boxCells[i]!;
+    const by0 = c0 + evenUnits(DRAWER_BOX.lift);
+    const by1 = c1 - evenUnits(DRAWER_BOX.topRoom);
+    const bz1 = fys ? f.zC : f.zC - f.fT;
+    const bz0 = Math.max(f.zB + f.bT + evenUnits(DRAWER_BOX.backSetback), bz1 - evenUnits(DRAWER_BOX.depthMax));
+    const boxOk = by1 - by0 >= units(DRAWER_BOX.minH) && bz1 - bz0 >= units(DRAWER_BOX.minDepth);
+    const tag: Tag = { zone: zone.key, group: key, motion: { kind: 'slide', travel: boxOk ? bz1 - bz0 : 0 } };
     const hi = top - finger;
     if (hi - lo < units(FRONT_MIN_H)) b.issue('drawer-height', key);
     const xs: [number, number] = fxs ?? [x0 + f.eg, x1 - f.eg];
@@ -351,12 +360,7 @@ function drawersOf(v: FrontView, zone: ResolvedZone, [x0, x1]: [number, number],
       d.tag(b.hardware, from, tag);
     } else panelFront(v, key, 'DRAWER_FRONT', xs, [lo, hi], [f.zC - f.fT, f.zC], 'flat', tag);
     // The hidden box behind the front, inside the zone's clear box.
-    const [c0, c1] = boxCells[i]!;
-    const by0 = c0 + evenUnits(DRAWER_BOX.lift);
-    const by1 = c1 - evenUnits(DRAWER_BOX.topRoom);
-    const bz1 = fys ? f.zC : f.zC - f.fT;
-    const bz0 = Math.max(f.zB + f.bT + evenUnits(DRAWER_BOX.backSetback), bz1 - evenUnits(DRAWER_BOX.depthMax));
-    if (by1 - by0 < units(DRAWER_BOX.minH) || bz1 - bz0 < units(DRAWER_BOX.minDepth)) {
+    if (!boxOk) {
       b.issue('drawer-height', key);
       return;
     }
