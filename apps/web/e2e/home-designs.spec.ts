@@ -18,6 +18,13 @@ async function publishHomeDesign(page: Page): Promise<void> {
   });
 }
 
+const SHOT_DIR = '/private/tmp/claude-501/-Users-ulasctmac-projects-renoda-roomplan/20edcab4-09fa-464e-a7fc-011b4a810820/scratchpad/bulk-shots';
+async function shot(page: Page, name: string): Promise<void> {
+  if (process.env.SHOTS !== '1') return;
+  const kind = page.viewportSize() && page.viewportSize()!.width < 700 ? 'mobile' : 'desktop';
+  await page.screenshot({ path: `${SHOT_DIR}/${kind}-${name}.png`, fullPage: false });
+}
+
 test.describe('home design sets', () => {
   test('create a set, Tasarla opens the editor, back returns to the set, the cost sheet shows', async ({ page, request }) => {
     test.setTimeout(90_000); // the editor (3D canvas) loads slowly when the six parallel workers compete
@@ -101,12 +108,14 @@ test.describe('home design sets', () => {
     await expect(dialog).toContainText('henüz tasarımı yok');
     await expect(page.getByTestId('bulk-dialog-zones-note')).toBeVisible();
 
+    await shot(page, '1-dialog-preview');
     const applied = page.waitForResponse((r) => r.url().includes('/home-designs/') && r.url().endsWith('/apply') && r.request().method() === 'POST');
     await page.getByTestId('bulk-confirm').click();
     const first = await applied;
     expect(first.status()).toBe(200);
     expect(first.request().postDataJSON()).toMatchObject({ op: 'SET_FLOOR', target: { levelId: expect.any(String) } });
     await expect(page.getByTestId('bulk-toast')).toContainText('Toplu kaplama uygulandı');
+    await shot(page, '2-toast-after-apply');
     await expect(page.getByTestId('home-design-scope')).toContainText('Tasarım var'); // the set refetched: the room now has a design
 
     // Geri al: the restore op with the new versions; the toast goes and the rooms keep their (now restored) designs.
@@ -117,6 +126,7 @@ test.describe('home design sets', () => {
     expect(second.status()).toBe(200);
     expect(second.request().postDataJSON()).toMatchObject({ op: 'SET_FLOOR', restore: expect.any(Object) });
     await expect(page.getByTestId('bulk-toast')).toHaveCount(0);
+    await shot(page, '3-after-undo');
 
     expect(errors).toEqual([]);
   });
