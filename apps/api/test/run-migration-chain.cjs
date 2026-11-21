@@ -269,7 +269,10 @@ async function s2(base) {
     // CV2-22 M2/M3 (W0b), base + delta: when the base does not carry them yet, +28 categories, +20 rules, +2 roots, +4 children under dekorasyon.
     const baseHasCv222 = existsSync(join(baseMigrations, '20261110120100_catalog_cv222_tree'));
     const headCounts = await catalogueCounts(after);
-    const delta = baseHasCv222 ? [0, 0, 0, 0] : [28, 20, 2, 4];
+    // CV2-24 4i0 (20261119120000_catalog_carsaf_leaf), base + delta: when the base does not carry it yet, +1 category (carsaf, HIDDEN), +1 placement rule, +0 roots, +1 child under dekorasyon
+    // (the two soft-host widenings change existing rows only).
+    const baseHasCarsaf = existsSync(join(baseMigrations, '20261119120000_catalog_carsaf_leaf'));
+    const delta = [baseHasCv222 ? 0 : 28, baseHasCv222 ? 0 : 20, baseHasCv222 ? 0 : 2, baseHasCv222 ? 0 : 4].map((n, i) => n + (baseHasCarsaf ? 0 : [1, 1, 0, 1][i]));
     const gotDelta = [headCounts.categories - baseCounts.categories, headCounts.rules - baseCounts.rules, headCounts.roots - baseCounts.roots, headCounts.dekorasyonChildren - baseCounts.dekorasyonChildren];
     if (JSON.stringify(gotDelta) !== JSON.stringify(delta)) throw new Error(`categories / rules / roots / dekorasyon children changed by ${gotDelta.join('/')} across the base -> head deploy, expected ${delta.join('/')}`);
     await assertCv222Shape(after, 'S2');

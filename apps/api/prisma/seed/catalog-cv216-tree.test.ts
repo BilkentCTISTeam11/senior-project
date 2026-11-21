@@ -163,6 +163,8 @@ describe('CV2-16a M2 catalog_cv216_tree (no database)', () => {
     for (const later of afterM2) {
       // CV2-22 M2 (W0b, spec 4.2) is the one later migration that creates category rows (its own tests pin it byte for byte).
       if (later === '20261110120100_catalog_cv222_tree') continue;
+      // CV2-24 4i0 creates the one HIDDEN category `carsaf` (its own test pins it byte for byte).
+      if (later === '20261119120000_catalog_carsaf_leaf') continue;
       const body = readFileSync(resolve(__dirname, '../migrations', later, 'migration.sql'), 'utf8')
         .split('\n')
         .filter((line) => !line.startsWith('--'))

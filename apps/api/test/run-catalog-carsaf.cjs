@@ -81,7 +81,6 @@ const inverse = sql.split('\n').filter((l) => l.startsWith('--| ')).map((l) => l
 const frozen = JSON.parse(readFileSync(join(apiRoot, 'prisma/seed/catalog-cv224-carsaf-v1.json'), 'utf8'));
 const TO = Object.fromEntries(Object.entries(frozen.softHosts).map(([s, h]) => [s, { guests: h.to.guests, fraction: h.to.seatFraction }]));
 const FROM = Object.fromEntries(Object.entries(frozen.softHosts).map(([s, h]) => [s, { guests: h.from.guests, fraction: h.from.seatFraction }]));
-const sortObj = (o) => JSON.stringify(Object.fromEntries(Object.keys(o).sort().map((k) => [k, o[k]])));
 const toObj = (rs) => Object.fromEntries(rs.map((r) => [r.slug, { guests: r.guests, fraction: r.fraction }]));
 async function tx(db, text) { // one transaction, as `prisma migrate deploy` applies a migration
   db.notices.length = 0;
