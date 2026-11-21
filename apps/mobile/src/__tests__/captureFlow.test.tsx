@@ -37,6 +37,8 @@ import { guidanceScan } from '../capture/__fixtures__/scanGuidance';
 import { scanHints } from '../capture/scanHints';
 import { MAX_FONT_SCALE } from '../ui/fontScale';
 import { hintThresholds } from '../capture/hintThresholds';
+import { architecture, edge, floorLevels, rectangle, region, salonStep } from '../capture/__fixtures__/floorArchitecture';
+import { confirmFloorStep, removeFloorStep, removeObject, undoFloorStep } from '../capture/store';
 
 jest.mock('expo-router', () => ({
   router: { replace: jest.fn(), push: jest.fn(), back: jest.fn() },
@@ -2210,6 +2212,169 @@ it('RAISED_AREA_INVALID shows the localized toast and keeps the review open for 
     expect(router.push).not.toHaveBeenCalled();
     expect(createDesign).not.toHaveBeenCalled();
   } finally { show.mockRestore(); }
+});
+
+describe('LV-3 measured floor step card', () => {
+  const scanWithFloor = (floor: ReturnType<typeof floorLevels>, patch: Parameters<typeof architecture>[1] = {}) => ({ ...sampleScanV2(), architecture: architecture(floor, patch) });
+  const open = async (floor: ReturnType<typeof floorLevels>, patch: Parameters<typeof architecture>[1] = {}) => {
+    reviewCapture(scanWithFloor(floor, patch), true, 'Salon');
+    return renderScreen(CaptureReview);
+  };
+  const planProps = () => reviewPlan(jest.requireMock('../rooms/FloorPlanCanvas').FloorPlanCanvas)[0];
+  const body = (n = 0) => (client.POST as jest.Mock).mock.calls[n]![1].body;
+  const wallStep = () => region(rectangle(3, 0, 5, 2), 0.3, { edges: [edge([3, 0], [3, 2]), edge([3, 2], [5, 2])] });
+
+  it.each(['tr', 'en'])('a split step: plain title, plan highlight, three actions, nothing sent unanswered (%s)', async (language) => {
+    await i18n.changeLanguage(language);
+    try {
+      const screen = await open(floorLevels([salonStep()]));
+      expect(screen.getByTestId('capture-floor-title')).toHaveTextContent(i18n.t('capture.floorStep.title', { cm: 30 }));
+      if (language === 'tr') expect(screen.getByTestId('capture-floor-title')).toHaveTextContent('Zeminde 30 cm yükseklik farkı bulduk');
+      for (const id of ['yes', 'fix', 'remove']) expect(screen.getByTestId(`capture-floor-${id}`)).toBeTruthy();
+      expect(screen.queryByTestId('capture-level')).toBeNull();
+      // The plan shows the measured raised side before any tap.
+      expect(planProps().raisedAreas).toHaveLength(1);
+      expect(planProps().raisedAreas[0].polygon).toBeDefined();
+      expect(screen.getByTestId('capture-floor-step-unanswered')).toHaveTextContent(i18n.t('capture.floorStep.unanswered', { count: 1 }));
+      expect(screen.getByTestId('capture-save')).not.toBeDisabled();
+      const text = JSON.stringify(screen.toJSON());
+      for (const word of ['mesh', 'grid', 'confidence', 'ızgara', 'güven', 'derinlik']) expect(text.toLowerCase()).not.toContain(word);
+      await fireEvent.press(screen.getByTestId('capture-save'));
+      await waitFor(() => expect(client.POST).toHaveBeenCalledTimes(1));
+      expect(body()).not.toHaveProperty('raisedAreas');
+    } finally { await i18n.changeLanguage('en'); }
+  });
+
+  it('Doğru adds the split exactly like the editor draws it; Geri al asks again; payload keys are strict', async () => {
+    const screen = await open(floorLevels([salonStep()]));
+    await fireEvent.press(screen.getByTestId('capture-floor-yes'));
+    expect(screen.getByTestId('capture-floor-added')).toHaveTextContent(i18n.t('capture.floorStep.added'));
+    expect(screen.queryByTestId('capture-floor-step-unanswered')).toBeNull();
+    await fireEvent.press(screen.getByTestId('capture-floor-undo'));
+    expect(screen.getByTestId('capture-floor-yes')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('capture-floor-yes'));
+    await fireEvent.press(screen.getByTestId('capture-save'));
+    await waitFor(() => expect(client.POST).toHaveBeenCalledTimes(1));
+    const [area] = body().raisedAreas;
+    expect(Object.keys(area).sort()).toEqual(['depth', 'elevation', 'id', 'origin', 'split', 'width', 'x', 'z']);
+    expect(area).toMatchObject({ id: 'r-0', x: 3, z: 0, width: 2, depth: 4, elevation: 0.3, split: { a: [3, 0], b: [3, 4], side: -1 },
+      origin: { source: 'SCAN', confidence: 'HIGH', scanElevation: 0.3, analysis: 'lv2-1' } });
+  });
+
+  it('Düzelt on a split: height in 1 cm steps and the raised side; the scanned reading stays in origin', async () => {
+    const screen = await open(floorLevels([salonStep()]));
+    await fireEvent.press(screen.getByTestId('capture-floor-fix'));
+    await fireEvent.press(screen.getByTestId('capture-floor-height-plus'));
+    await fireEvent.press(screen.getByTestId('capture-floor-flip'));
+    await fireEvent.press(screen.getByTestId('capture-save'));
+    await waitFor(() => expect(client.POST).toHaveBeenCalledTimes(1));
+    expect(body().raisedAreas[0]).toMatchObject({ x: 0, z: 0, width: 3, elevation: 0.31, split: { side: 1 }, origin: { scanElevation: 0.3 } });
+  });
+
+  it('Kaldır sends nothing and shows it was removed', async () => {
+    const screen = await open(floorLevels([salonStep()]));
+    await fireEvent.press(screen.getByTestId('capture-floor-remove'));
+    expect(screen.getByTestId('capture-floor-removed')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('capture-save'));
+    await waitFor(() => expect(client.POST).toHaveBeenCalledTimes(1));
+    expect(body()).not.toHaveProperty('raisedAreas');
+  });
+
+  it('a wall-attached step goes through the M8-11 level fields and carries its origin', async () => {
+    const screen = await open(floorLevels([wallStep()]));
+    await fireEvent.press(screen.getByTestId('capture-floor-fix'));
+    expect(screen.getByTestId('capture-level-fields')).toBeTruthy();
+    expect(screen.queryByTestId('capture-level-enabled')).toBeNull();
+    await fireEvent.press(screen.getByTestId('capture-level-elevation-plus'));
+    await fireEvent.press(screen.getByTestId('capture-save'));
+    await waitFor(() => expect(client.POST).toHaveBeenCalledTimes(1));
+    expect(body().raisedAreas).toEqual([{ id: 'r-0', x: 3, z: 0, width: 2, depth: 2, elevation: 0.31,
+      origin: { source: 'SCAN', confidence: 'HIGH', scanElevation: 0.3, analysis: 'lv2-1' } }]);
+  });
+
+  it('a LOW step says so and is off by default; a not drawable one is a measured line only', async () => {
+    const screen = await open(floorLevels([{ ...salonStep(), confidence: 'LOW' }, region(rectangle(1, 1, 4, 3), 0.2, { holes: [rectangle(1.8, 1.5, 3.2, 2.5)] })]));
+    expect(screen.getByTestId('capture-floor-low')).toHaveTextContent(i18n.t('capture.floorStep.low'));
+    expect(screen.getByTestId('capture-floor-measured-1')).toHaveTextContent(i18n.t('capture.floorStep.measured', { cm: 20 }));
+    await screen.unmount();
+    discardCapture();
+    const only = await open(floorLevels([region(rectangle(1, 1, 4, 3), 0.2, { holes: [rectangle(1.8, 1.5, 3.2, 2.5)] })]));
+    expect(only.getByTestId('capture-floor-measured-0')).toBeTruthy();
+    expect(only.queryByTestId('capture-floor-yes')).toBeNull();
+    expect(only.queryByTestId('capture-floor-step-unanswered')).toBeNull();
+  });
+
+  it('a sunken base re-bases on Doğru (ceiling +5 cm) and Geri al restores the room exactly', async () => {
+    reviewCapture(scanWithFloor(floorLevels([salonStep()], { baseOffset: -0.05 })), true, 'Salon');
+    const before = useCaptureStore.getState().input!;
+    expect(confirmFloorStep()).toBe(true);
+    const rebased = useCaptureStore.getState().input!;
+    expect(rebased.ceilingHeight).toBeCloseTo(before.ceilingHeight + 0.05, 6);
+    expect(confirmFloorStep()).toBe(true);
+    expect(useCaptureStore.getState().input).toBe(rebased);
+    expect(undoFloorStep()).toBe(true);
+    expect(useCaptureStore.getState().input!.ceilingHeight).toBe(before.ceilingHeight);
+    expect(useCaptureStore.getState().input!.capturedObjects).toEqual(before.capturedObjects);
+    expect(useCaptureStore.getState().floorStep).toBeNull();
+    expect(confirmFloorStep()).toBe(true);
+    expect(removeFloorStep()).toBe(true);
+    expect(useCaptureStore.getState().input!.ceilingHeight).toBe(before.ceilingHeight);
+  });
+
+  it('Geri al without a re-base only turns the step off and keeps every later edit', () => {
+    reviewCapture(scanWithFloor(floorLevels([salonStep()])), true, 'Salon');
+    expect(confirmFloorStep()).toBe(true);
+    expect(useCaptureStore.getState().floorStep?.before).toBeUndefined();
+    useCaptureStore.setState({ input: { ...useCaptureStore.getState().input!, ceilingHeight: 2.6 } });
+    removeObject(0);
+    const edited = useCaptureStore.getState().input!;
+    expect(undoFloorStep()).toBe(true);
+    expect(useCaptureStore.getState().input).toBe(edited);
+    expect(useCaptureStore.getState().floorStep).toBeNull();
+    // Plain undo straight after Doğru, too.
+    expect(confirmFloorStep()).toBe(true);
+    expect(undoFloorStep()).toBe(true);
+  });
+
+  it('with a re-base Geri al works only while nothing changed; after an edit the card says so and the data stays', async () => {
+    reviewCapture(scanWithFloor(floorLevels([salonStep()], { baseOffset: -0.05 })), true, 'Salon');
+    const original = useCaptureStore.getState().input!;
+    const screen = await renderScreen(CaptureReview);
+    await fireEvent.press(screen.getByTestId('capture-floor-yes'));
+    expect(screen.getByTestId('capture-floor-undo')).toBeTruthy();
+    // remove one object, then add another of equal count: the snapshot must never come back
+    await act(() => { removeObject(0); useCaptureStore.setState({ input: { ...useCaptureStore.getState().input!, capturedObjects: [...useCaptureStore.getState().input!.capturedObjects, { ...original.capturedObjects[0]! }] } }); });
+    expect(screen.queryByTestId('capture-floor-undo')).toBeNull();
+    expect(screen.getByTestId('capture-floor-no-undo')).toHaveTextContent(i18n.t('capture.floorStep.noUndo'));
+    const edited = useCaptureStore.getState().input!;
+    expect(undoFloorStep()).toBe(false);
+    expect(useCaptureStore.getState().input).toBe(edited);
+    expect(useCaptureStore.getState().floorStep?.status).toBe('added');
+    // a ceiling edit alone also hides it
+    discardCapture();
+    reviewCapture(scanWithFloor(floorLevels([salonStep()], { baseOffset: -0.05 })), true, 'Salon');
+    confirmFloorStep();
+    useCaptureStore.setState({ input: { ...useCaptureStore.getState().input!, ceilingHeight: 2.5 } });
+    expect(undoFloorStep()).toBe(false);
+    expect(useCaptureStore.getState().input!.ceilingHeight).toBe(2.5);
+  });
+
+  it('scans without a usable architecture block render the old card and upload exactly as before', async () => {
+    const plain = (scan: Parameters<typeof reviewCapture>[0]) => { discardCapture(); reviewCapture(scan, true, 'Room'); };
+    plain(sampleScanV2());
+    await saveCapture();
+    const baseline = body(0);
+    for (const unusable of [{ ...sampleScanV2(), architecture: architecture(floorLevels([salonStep()]), { alignment: { ...architecture(undefined).alignment, applied: 'none' as const } }) },
+      { ...sampleScanV2(), architecture: { ...architecture(floorLevels([salonStep()])), version: 9 } as never }]) {
+      plain(unusable);
+      const screen = await renderScreen(CaptureReview);
+      expect(screen.queryByTestId('capture-floor-step')).toBeNull();
+      await screen.unmount();
+      await saveCapture();
+    }
+    expect(body(1)).toEqual(baseline);
+    expect(body(2)).toEqual(baseline);
+  });
 });
 
 it('starts the detector-model sync on open and never waits for it before scanning', async () => {

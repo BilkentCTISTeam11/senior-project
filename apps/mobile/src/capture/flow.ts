@@ -10,6 +10,7 @@ import { validateCapturedOpenings } from '../rooms/configurator';
 import { CAPTURE_CONSENT_TEXT_VERSION } from '../i18n';
 import { stripCaptureColors } from './colors';
 import { deriveLevel, type LevelState } from './levels';
+import type { FloorStepState } from './floorStep';
 import { MAX_DROPPED_ITEMS, type CaptureMeta, type CaptureRoomInput, type CaptureWarning, type DroppedOpening, type SurfaceSuggestion } from './types';
 import { deriveRoomStructure } from './structures';
 import { apiDrops, recheckInteriorWalls, type StructureOpeningInput } from './interiorWalls';
@@ -76,6 +77,8 @@ export interface CapturePayloadState {
   input: CaptureRoomInput;
   meta: CaptureMeta | null;
   level: LevelState | null;
+  /** LV-3 part 2: the answer to the measured floor step; absent: not answered (nothing is sent). */
+  floorStep?: FloorStepState | null;
   typeConfirmed?: readonly boolean[];
   structureOptOut?: readonly boolean[];
   saveColors: boolean;
@@ -93,7 +96,7 @@ export type CaptureBody = CaptureRoomInput & { detectionSummary?: DetectionSumma
  * level candidate off by default) it is the "user changed nothing" payload a home-capture room is saved with. A
  * blocked raised-area candidate is dropped (never sent).
  */
-export function buildCapturePayload(state: CapturePayloadState, level = deriveLevel(state.input, state.meta, state.level)) {
+export function buildCapturePayload(state: CapturePayloadState, level = deriveLevel(state.input, state.meta, state.level, state.floorStep ?? null)) {
   const outerIssues = validateCapturedOpenings(state.input.floorPolygon, state.input.openings, state.input.ceilingHeight).filter((issue) => issue.blocking);
   const structureOpenings = structureOpeningsWithDefaults(state.input);
   const interiorOverlaps = structureOpeningOverlaps(state.input);
@@ -116,7 +119,7 @@ export function buildCapturePayload(state: CapturePayloadState, level = deriveLe
     structures: state.input.structures ?? [], structureOpenings: state.input.structureOpenings ?? [],
   });
   const input: CaptureRoomInput = { ...state.input, structures: interior.structures, structureOpenings: interior.structureOpenings };
-  const derived = deriveRoomStructure(input, state.meta, state.typeConfirmed ?? [], state.structureOptOut ?? [], level.savedArea);
+  const derived = deriveRoomStructure(input, state.meta, state.typeConfirmed ?? [], state.structureOptOut ?? [], level.reviewArea);
   // M9: detector suggestions the user did not add are never uploaded.
   const convertedIds = [...derived.convertedIds, ...level.convertedIds, ...suggestedObjectIndices(state.meta, state.input.capturedObjects.length)];
   const payloadInput = state.saveColors ? state.input : stripCaptureColors(state.input);
@@ -314,8 +317,8 @@ export async function saveCapture(options: { detection?: boolean } = {}): Promis
     toast.show(i18n.t(`capture.openings.reasons.${blocking.reason}`));
     return null;
   }
-  const level = deriveLevel(state.input, state.meta, state.level);
-  if (!state.roomId && level.level?.enabled && level.reason) return null;
+  const level = deriveLevel(state.input, state.meta, state.level, state.floorStep);
+  if (!state.roomId && level.added && level.reason) return null;
   if (structureOpeningOverlaps(state.input).length) {
     // The review screen shows the same reason and disables Save; this is the defence when it is reached another way.
     toast.show(i18n.t('capture.openings.reasons.OVERLAP'));

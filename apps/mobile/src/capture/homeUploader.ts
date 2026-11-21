@@ -37,6 +37,7 @@ import { captureConnections, type DoorOpening, type DoorSpace } from './homeDoor
 import { forgetResumeIntent, pruneResumeIntents, clearResumeIntents, readResumeIntent, type ResumeIntent } from './resumeIntents';
 import { finalLayoutDelivered, useHomeCaptureStore } from './homeCaptureStore';
 import { chipSpace, defaultLevelName, distinctElevations, applyResumeGroup, layoutPlacement, roomName, type CaptureFrame, type HomeRoomPlacement, type ResumeGroup } from './homePlacement';
+import { withoutRebase } from './floorCandidates';
 import { normalizeCapture } from './normalizeCapture';
 import { CaptureNormalizationError, DROP_REASONS, DROPPED_OPENING_TYPES, HOST_ISSUES, MAX_DROPPED_ITEMS, type DroppedOpening } from './types';
 
@@ -920,7 +921,9 @@ async function runOnce(ownerKey: string, sessionId: string): Promise<void> {
         const normalized = normalizeCapture(excludeScanOpenings(file.scan, excluded));
         const frame = normalized.meta.frame!;
         const dropped = normalized.warnings.find((warning) => warning.code === 'OPENINGS_DROPPED');
-        const built = buildCapturePayload({ input: normalized.input, meta: normalized.meta, level: null, saveColors: false });
+        // LV-3 §4: home capture keeps RoomPlan's floor (LV-7 defines the hand-off), so a step below it is measured only and never re-based.
+        const meta = normalized.meta.floor ? { ...normalized.meta, floor: withoutRebase(normalized.meta.floor) } : normalized.meta;
+        const built = buildCapturePayload({ input: normalized.input, meta, level: null, saveColors: false });
         const { payload } = built;
         wallIds = { hostIds: built.hostIds, plainIds: built.plainIds };
         // P3-2g §6.1: interior-wall openings the save re-check left out join the scan's drops.

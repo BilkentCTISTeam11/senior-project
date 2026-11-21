@@ -31,7 +31,7 @@ line within ± 10 cm of the tape; the false-step room shows no card.
 ## 3. Candidates (normalizer, pure TypeScript, `levels.ts` and a new `floorCandidates.ts`)
 
 Input: `result.architecture.floor` when the block's `version` and the section's `analysis` family are known and
-`alignment.applied !== 'none'`; else today's stairs-box path alone.
+`alignment.applied` is `live` or `processed` (`none`, or any other value, means unaligned); else today's stairs-box path alone.
 
 1. **Transform.** Region polygons, edges, `unknown` and `boxChecks` go through the normalizer's rotation and shift,
    exactly as objects do.
@@ -167,3 +167,16 @@ coaching during the scan; re-reading old raw scans with a newer extractor.
    function is `deriveSplitRegion` (§3).
 3. No review-to-rescan path exists → a line, not a button (§5).
 4. Inputs follow LV-2 rev 2 (block `version`, section `analysis`, `baseOffset`).
+
+## 12. Implementation split (part 1 built, part 2 open)
+
+Part 1 (normalizer, no UI): `floorCandidates.ts`, `rebase.ts`, `architecture.floor` types, veto in `scanHints`/`levels.ts`, `meta.floor` kept by every store rebuild. Part 2 (with the card and store): the `LevelState` union (`wall | split`), the card, `rebaseInput` on confirm with Geri al, and the home-capture hand-off: `withoutRebase(meta.floor)` is wired in `homeUploader.ts` and the home review together with the card (those files are the RoomPlan window's). A positive `baseOffset` above 3 cm makes the block ignored whole (no re-base exists for it).
+
+## 13. Part 2 record (review card, built 2026-11-21)
+
+- `FloorStepCard.tsx` replaces the M8-11 card when `meta.floor` has candidates (otherwise the old card, unchanged). Texts: `capture.floorStep.*` (tr/en). Title "Zeminde 30 cm yükseklik farkı bulduk" / "We found a 30 cm height difference in the floor"; actions Doğru / Düzelt / Kaldır (Correct / Edit / Remove); "Eklendi" + Geri al; LOW adds "Emin değiliz, kontrol edin"; not drawable "Zeminde N cm fark ölçüldü, henüz çizilemiyor. Editörde elle ekleyebilirsiniz."; coverage and ramp lines; "1 kot farkı onaylanmadı" above Kaydet (does not block it).
+- State: `floorStep` in the store (null = unanswered, `added` with optional corrected `elevation`/`flipped` and, when the floor was re-based, the pre-rebase `before`; `removed`). A wall rectangle keeps using `LevelState` (Düzelt embeds the M8-11 fields via `LevelChangeCard embedded`); a split is derived by `splitStepArea` (`floorStep.ts`) from the step line, side and height. `LevelState` was not turned into a union: the split lives in `floorStep`, `deriveLevel(…, step)` returns `savedArea` (sent, no polygon), `reviewArea` (with polygon, for the plan and structures), `added`, `preview`.
+- Doğru / Düzelt (`confirmFloorStep`) re-bases with `rebaseInput` when `candidate.rebase > 0`, clears the level's own `rebase` so headroom is not shifted twice; Geri al (`undoFloorStep`) restores the pre-rebase ceiling, objects, openings and structure openings (only while their lists still line up; edits to those fields made after the confirmation are lost); Kaldır undoes first.
+- Payload: confirmed area carries `origin {source:'SCAN', confidence, scanElevation, analysis}`; unanswered or removed: byte-identical to today (tested with unusable `architecture` blocks too).
+- Home: `homeUploader` passes `withoutRebase(meta.floor)` to `buildCapturePayload`; the home review has no card yet (per-room collapsed line, §7, still open).
+- Not built: hatching of unobserved parts, line-end steppers for splits (height and side only, as M8-11).

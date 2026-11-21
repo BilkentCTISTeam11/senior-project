@@ -20,6 +20,7 @@ import { OpeningCorrections } from '../../capture/OpeningCorrections';
 import { addStateOnWall, OpeningWallPicker, type AddState } from '../../capture/OpeningList';
 import { reviewSelectedWall } from '../../capture/openingReview';
 import { LevelChangeCard } from '../../capture/LevelChangeCard';
+import { FloorStepCard } from '../../capture/FloorStepCard';
 import { deriveLevel } from '../../capture/levels';
 import { BuildingPartsCard } from '../../capture/BuildingPartsCard';
 import { deriveRoomStructure } from '../../capture/structures';
@@ -41,7 +42,7 @@ import { AppBar, Button, Card, Field, Screen, toast } from '../../ui';
 export default function CaptureReview() {
   const { place, compose } = useLocalSearchParams<{ place?: string; compose?: string }>();
   const { t } = useTranslation();
-  const { input, meta, level: levelState, openingEdited, objectEdited, typeConfirmed, structureOptOut, warnings, hints, name, saving, roomId, rawScanId, colorStripPending } = useCaptureStore();
+  const { input, meta, level: levelState, floorStep, openingEdited, objectEdited, typeConfirmed, structureOptOut, warnings, hints, name, saving, roomId, rawScanId, colorStripPending } = useCaptureStore();
   const [selectedOpening, setSelectedOpening] = useState<number | null>(null);
   const [selectedObject, setSelectedObject] = useState<number | null>(null);
   const [addingOpening, setAddingOpening] = useState<AddState | null>(null);
@@ -113,8 +114,8 @@ export default function CaptureReview() {
   const blockingReasons = [...new Set(blockingOpenings.map((issue) => t(`capture.openings.reasons.${issue.reason}`)))].join(' ');
   const openingSummary = blockingReasons ? t('capture.openings.invalidSummary', { reasons: blockingReasons }) : '';
   useEffect(() => { if (openingSummary) announceError(openingSummary); }, [openingSummary]);
-  const level = useMemo(() => input ? deriveLevel(input, meta, levelState) : null, [input, meta, levelState]);
-  const derived = useMemo(() => input ? deriveRoomStructure(input, meta, typeConfirmed, structureOptOut, level?.savedArea) : null, [input, meta, typeConfirmed, structureOptOut, level?.savedArea]);
+  const level = useMemo(() => input ? deriveLevel(input, meta, levelState, floorStep) : null, [input, meta, levelState, floorStep]);
+  const derived = useMemo(() => input ? deriveRoomStructure(input, meta, typeConfirmed, structureOptOut, level?.reviewArea) : null, [input, meta, typeConfirmed, structureOptOut, level?.reviewArea]);
   if (!input || !derived || !level) return <Redirect href={`/rooms/capture${placementSearch(place, compose)}`} />;
   const convertedIds = [...derived.convertedIds, ...level.convertedIds];
   const suggestedIds = suggestedObjectIndices(meta, input.capturedObjects.length);
@@ -143,7 +144,7 @@ export default function CaptureReview() {
       id: `object-${i}`,
       userCorrected: o.userCorrected ?? false,
     })),
-    raisedAreas: level.savedArea ? [level.savedArea] : [],
+    raisedAreas: level.reviewArea ? [level.reviewArea] : [],
     // P3-2g: interior-wall openings on the hosts above (read-only in this review).
     structureOpenings: input.structureOpenings?.map((o, i) => ({
       ...o,
@@ -216,7 +217,7 @@ export default function CaptureReview() {
         <View onLayout={(event) => { metrics.current.planY = event.nativeEvent.layout.y; metrics.current.planHeight = event.nativeEvent.layout.height; measurePlan(); }} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" aria-hidden><FloorPlanCanvas document={document} objects={planObjects}
           suggestedObjectIds={suggestedIds.map((index) => `object-${index}`)}
           structures={document.structures} structureOpenings={document.structureOpenings} ceilingAreas={derived.ceilingAreas}
-          raisedAreas={level.level?.enabled && level.area ? [level.area] : []} selectedWall={planWall} wallNumbers wallStart={openingWall}
+          raisedAreas={level.added && level.area ? [level.area] : level.preview ? [level.preview] : []} selectedWall={planWall} wallNumbers wallStart={openingWall}
           highlightStructureId={selectedObject !== null && derived.convertedIds.includes(selectedObject) ? `s-${selectedObject}`
             : selectedInterior?.kind === 'wall' ? selectedInterior.id : undefined}
           highlightStructureOpeningId={selectedInterior?.kind === 'opening' ? selectedInterior.id : undefined}
@@ -254,7 +255,10 @@ export default function CaptureReview() {
           })}
         </Text>
         {derived.convertedIds.length > 0 && <Text testID="capture-building-parts-count">{t('capture.structure.count', { count: derived.convertedIds.length })}</Text>}
-        <LevelChangeCard input={input} derived={level} disabled={!!roomId || saving} hasHint={hints.some((hint) => hint.code === 'LEVEL_CHANGE')} />
+        {meta?.floor && meta.floor.candidates.length > 0
+          ? <FloorStepCard input={input} meta={meta} derived={level} step={floorStep} disabled={!!roomId || saving}
+              hasHint={hints.some((hint) => hint.code === 'LEVEL_CHANGE')} />
+          : <LevelChangeCard input={input} derived={level} disabled={!!roomId || saving} hasHint={hints.some((hint) => hint.code === 'LEVEL_CHANGE')} />}
         <BuildingPartsCard input={input} derived={derived} disabled={!!roomId || saving} />
         {hints.length > 0 && (
           <Card testID="capture-hints" style={{ gap: spacing[3] }}>
@@ -350,11 +354,13 @@ export default function CaptureReview() {
         )}
         {!!blockingOpenings.length && <Text testID="capture-openings-summary" accessibilityRole="alert" accessibilityLiveRegion="polite"
           maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.danger }}>{openingSummary}</Text>}
+        {!roomId && meta?.floor?.proposal && !floorStep && <Text testID="capture-floor-step-unanswered"
+          maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('capture.floorStep.unanswered', { count: 1 })}</Text>}
         <Button
           testID="capture-save"
           block
           loading={saving}
-          disabled={colorStripPending || updateRequired || !name.trim() || !!blockingOpenings.length || interiorConflicts.length > 0 || !!(level.level?.enabled && level.reason) || selectedOpening !== null || selectedObject !== null || addingOpening !== null}
+          disabled={colorStripPending || updateRequired || !name.trim() || !!blockingOpenings.length || interiorConflicts.length > 0 || !!(level.added && level.reason) || selectedOpening !== null || selectedObject !== null || addingOpening !== null}
           onPress={() => {
             void save();
           }}

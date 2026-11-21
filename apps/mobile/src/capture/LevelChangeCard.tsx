@@ -7,22 +7,25 @@ import { isLevelWall, levelWalls, type deriveLevel, type LevelState } from './le
 import { updateLevel } from './store';
 import type { CaptureRoomInput } from './types';
 
-export function LevelChangeCard({ input, derived, disabled, hasHint }: {
+export function LevelChangeCard({ input, derived, disabled, hasHint, embedded = false }: {
   input: CaptureRoomInput; derived: ReturnType<typeof deriveLevel>; disabled: boolean; hasHint: boolean;
+  /** LV-3 part 2: the fields of a corrected (already added) measured step: no card, title or switch of their own. */
+  embedded?: boolean;
 }) {
   const { t } = useTranslation();
   const level = derived.level;
   if (!level && !hasHint) return null;
   const fields = ['along', 'length', 'depth', 'elevation'] as const;
   const edit = (key: keyof LevelState, value: number) => updateLevel({ [key]: value });
-  return <Card testID="capture-level" style={{ gap: spacing[3] }}>
-    <Text accessibilityRole="header" maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('capture.level.title')}</Text>
+  const Wrapper = embedded ? View : Card;
+  return <Wrapper testID={embedded ? 'capture-level-fields' : 'capture-level'} style={{ gap: spacing[3] }}>
+    {!embedded && <Text accessibilityRole="header" maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('capture.level.title')}</Text>}
     {!level ? <Text maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('capture.level.reasons.wall')}</Text> : <>
-      <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 44, gap: spacing[2] }}>
+      {!embedded && <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 44, gap: spacing[2] }}>
         <Text style={{ flex: 1 }} maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('capture.level.save')}</Text>
         <Switch testID="capture-level-enabled" accessibilityLabel={t('capture.level.save')} disabled={disabled}
           accessibilityState={{ disabled, checked: level.enabled }} value={level.enabled} onValueChange={(enabled) => { updateLevel({ enabled }); }} />
-      </View>
+      </View>}
       <Text maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('capture.level.checkSize')}</Text>
       {!level.enabled && derived.proposalReason && <Text maxFontSizeMultiplier={MAX_FONT_SCALE}>{t(`capture.level.reasons.${derived.proposalReason}`)}</Text>}
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing[2] }}>
@@ -53,5 +56,5 @@ export function LevelChangeCard({ input, derived, disabled, hasHint }: {
       {derived.reason && <Text testID="capture-level-reason" accessibilityRole="alert" accessibilityLiveRegion="polite"
         maxFontSizeMultiplier={MAX_FONT_SCALE}>{t(`capture.level.reasons.${derived.reason}`)}</Text>}
     </>}
-  </Card>;
+  </Wrapper>;
 }
