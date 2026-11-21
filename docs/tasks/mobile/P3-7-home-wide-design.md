@@ -296,3 +296,17 @@ S1-S4 have all landed.
 - **E3 yes**, copying `HomeStairsLayer`'s rules (Viewport.tsx ~225): no `userData`, raycast off, no shadows cast, owned and disposed geometry; phone
   cost measured with `?perf=1`.
 - **E4 no plan.** The store is single-design throughout: keep one active design and draw neighbours read-only (§3 stands).
+
+## Rev 5 (2026-11-21): editor team's switch guard for S5
+
+The editor team (editor-light window) put the E2 designId guards in PR #177 (`fix/design-switch-guards`, not merged on 2026-11-21). The contract:
+
+- `flushBeforeSwitch(expectedDesignId)` in `apps/web/src/editor/designSwitch.ts` returns `{ ok: true }` or `{ ok: false, message }`. The room strip calls
+  it and, only when `ok`, navigates to `/editor/:newId?hd=<setId>` in the same tick (synchronously).
+- It retries a busy save (150 ms x 3^n, up to 3 tries). It fails when the store is dirty, an AI proposal is pending, or the page flush is unavailable.
+  A clean store passes only if its designId equals `expectedDesignId`.
+- It never navigates or opens UI: on failure the strip shows its own notice (the `message`), and stays on the current room.
+- Known limits (accepted, no confirm dialog): an edit made between the flush and the navigation is lost; the undo history is dropped by `load()` of the
+  other design; `load()` of a different design closes the open sheet.
+- S5 starts after #177 merges to main and main is merged into the S5 branch. `apps/web/src/editor/**` stays read-only for us: import `designSwitch.ts`
+  only, no edits.
