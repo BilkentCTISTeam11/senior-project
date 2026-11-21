@@ -1,6 +1,7 @@
 import { floorElevationAt, validateRaisedAreas, wallsOf } from '@keyif/scene-engine';
 import { toCaptureKey, type RaisedArea } from '@keyif/scene-schema';
 import { axisAlignedFootprint } from './footprints';
+import { floorStepCandidate, floorStepOrigin, splitStepArea, type FloorStepState } from './floorStep';
 import { hintThresholds } from './hintThresholds';
 import { rebasedCeiling } from './rebase';
 import type { CaptureMeta, CaptureRoomInput } from './types';
@@ -109,7 +110,7 @@ export function deriveLevelCandidate(input: CaptureRoomInput, meta: CaptureMeta 
 
 /** Shared by memoized review and save. Raised floor takes priority: bulkheads are
  * validated afterwards against this area and fall back to objects on conflict. */
-export function deriveLevel(input: CaptureRoomInput, meta: CaptureMeta | null, state: LevelState | null) {
+export function deriveLevel(input: CaptureRoomInput, meta: CaptureMeta | null, state: LevelState | null, step: FloorStepState | null = null) {
   const proposal = deriveLevelCandidate(input, meta);
   // Only normalize-time proposals can default ON. A later retype needs opt-in.
   const level = state ?? (proposal ? { ...proposal.level, enabled: false } : null);
@@ -126,15 +127,30 @@ export function deriveLevel(input: CaptureRoomInput, meta: CaptureMeta | null, s
       if (issues.length) reason = issues[0]!.code === 'RAISED_AREA_OUTSIDE' ? 'outside' : issues[0]!.code === 'RAISED_HEADROOM' ? 'headroom' : 'height';
     }
   }
-  const savedArea = level?.enabled && !reason ? area ?? undefined : undefined;
+  const candidate = floorStepCandidate(meta);
+  const split = candidate?.shape === 'split' && step?.status === 'added' ? splitStepArea(input, candidate, step) : null;
+  let savedArea = level?.enabled && !reason ? area ?? undefined : undefined;
+  // LV-3 part 2: a confirmed measured candidate says where it came from (the server's rule decides `source` on later edits).
+  if (savedArea && candidate?.shape === 'wall' && meta) savedArea = { ...savedArea, origin: floorStepOrigin(meta, candidate) };
+  let reviewArea: typeof savedArea = savedArea;
+  if (split) {
+    reason = split.reason;
+    if (!split.reason && split.saved) { savedArea = { ...split.saved, origin: floorStepOrigin(meta!, candidate!) }; reviewArea = { ...savedArea, polygon: split.area!.polygon }; }
+    else savedArea = reviewArea = undefined;
+  }
+  const added = split ? true : !!level?.enabled;
   const source = level?.sourceIndex === undefined ? undefined : input.capturedObjects[level.sourceIndex];
   const sourceCovered = savedArea && source && isLevelObject(source)
     && floorElevationAt({ raisedAreas: [savedArea] }, source.position.x, source.position.z) > 0;
   const convertedIds = sourceCovered ? [level!.sourceIndex!] : [];
-  for (const index of savedArea ? level?.convertedIndices ?? [] : []) {
+  const convertedFrom = split ? meta?.floor?.converted ?? [] : level?.convertedIndices ?? [];
+  for (const index of reviewArea ? convertedFrom : []) {
     const object = input.capturedObjects[index];
     if (object && isLevelObject(object) && !convertedIds.includes(index)
-      && floorElevationAt({ raisedAreas: [savedArea!] }, object.position.x, object.position.z) > 0) convertedIds.push(index);
+      && floorElevationAt({ raisedAreas: [reviewArea!] }, object.position.x, object.position.z) > 0) convertedIds.push(index);
   }
-  return { level, area, savedArea, reason, proposalReason: proposal?.reason, convertedIds };
+  // The plan shows the measured step while the person has not answered, the added one afterwards.
+  const preview = !step && candidate?.drawable && candidate.raised
+    ? { ...candidate.raised, ...(candidate.splitPolygon ? { polygon: candidate.splitPolygon } : {}) } : undefined;
+  return { level, area: split?.area ?? area, savedArea, reviewArea, added, preview, reason, proposalReason: proposal?.reason, convertedIds };
 }

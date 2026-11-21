@@ -145,7 +145,8 @@ describe('stairs boxes', () => {
     expect(proposal).toMatchObject({ source: 'depth', level: { enabled: false, wallIndex: 0, along: 1, length: 2, depth: 1, elevation: 0.3, convertedIndices: [index] } });
     expect(proposal.level.sourceIndex).toBeUndefined();
     const derived = deriveLevel(out.input, out.meta, { ...proposal.level, enabled: true });
-    expect(derived.savedArea).toEqual({ id: 'r-0', x: 1, z: 0, width: 2, depth: 1, elevation: 0.3 });
+    expect(derived.savedArea).toEqual({ id: 'r-0', x: 1, z: 0, width: 2, depth: 1, elevation: 0.3,
+      origin: { source: 'SCAN', confidence: 'HIGH', scanElevation: 0.3, analysis: 'lv2-1' } });
     expect(derived.convertedIds).toEqual([index]);
     // Declined: nothing converts.
     expect(deriveLevel(out.input, out.meta, null).convertedIds).toEqual([]);

@@ -8,6 +8,8 @@ import { editedOpening, mergeReviewOpenings, splitCapturedOpening, substituteEdi
 import type { CapturedOpening } from './openingEdits';
 import { rawScanHasColors } from './colors';
 import { deriveLevelCandidate, isLevelObject, type LevelState } from './levels';
+import { floorStepCandidate, floorStepUndoable, type FloorStepState } from './floorStep';
+import { rebaseInput } from './rebase';
 import { isStructureTrusted } from './structures';
 import { isPlacedCaptureObject } from './objectSource';
 import { effectiveOpeningKind, getCaptureKeyDef } from '@keyif/scene-schema';
@@ -18,6 +20,8 @@ export interface ObjectCorrection { category: string; visible: boolean; confirm?
 
 interface CaptureState {
   level: LevelState | null;
+  /** LV-3 part 2: the answer to the measured floor step (null: not answered, nothing added). Memory only. */
+  floorStep: FloorStepState | null;
   rawScanId: string | null;
   input: CaptureRoomInput | null;
   // meta.objects[].sourceId keeps raw RoomPlan ids in memory only, until discard or save.
@@ -49,6 +53,7 @@ interface CaptureState {
 }
 const empty: CaptureState = {
   level: null,
+  floorStep: null,
   rawScanId: null,
   input: null,
   meta: null,
@@ -408,4 +413,66 @@ export function setSurfaceFocus(cls: string | null): void {
   const state = useCaptureStore.getState();
   const next = cls && state.meta?.surfaceSuggestions?.some((row) => row.cls === cls && !state.surfaceDismissed.includes(cls)) && state.surfaceFocus !== cls ? cls : null;
   if (next !== state.surfaceFocus) useCaptureStore.setState({ surfaceFocus: next });
+}
+
+/**
+ * LV-3 part 2 "Doğru" / "Düzelt": the measured step goes into the room exactly like the M8-11 path (a wall rectangle through `level`,
+ * a split through `floorStep`), and the floor is re-based first when the scan's base lies below RoomPlan's floor. Idempotent.
+ */
+export function confirmFloorStep(): boolean {
+  const { input, meta, level, floorStep, roomId, saving } = useCaptureStore.getState();
+  const candidate = floorStepCandidate(meta);
+  if (!input || !meta || !candidate || roomId || saving) return false;
+  if (floorStep?.status === 'added') return true;
+  const delta = candidate.rebase;
+  const nextInput = delta > 0 ? rebaseInput(input, meta, delta) : input;
+  let nextLevel = level;
+  if (candidate.shape === 'wall') {
+    const base = level ?? (candidate.level ? { ...candidate.level } : null);
+    if (!base) return false;
+    // The ceiling is already re-based: the headroom check must not add the shift twice.
+    const { rebase: _rebase, ...rest } = base;
+    nextLevel = { ...rest, enabled: true };
+  }
+  useCaptureStore.setState({
+    input: nextInput, level: nextLevel,
+    floorStep: { status: 'added', ...(delta > 0 ? { before: { input, level }, after: {
+      ceilingHeight: nextInput.ceilingHeight, capturedObjects: nextInput.capturedObjects, openings: nextInput.openings, structureOpenings: nextInput.structureOpenings, level: nextLevel } } : {}) },
+  });
+  return true;
+}
+
+/**
+ * "Geri al": without a re-base it only turns the step off (the current level and converted boxes, whatever was edited since);
+ * with one it restores the pre-confirmation room, and only while nothing changed since (never a stale snapshot).
+ */
+export function undoFloorStep(): boolean {
+  const state = useCaptureStore.getState();
+  const { input, level, floorStep, roomId, saving } = state;
+  if (!input || roomId || saving || !floorStepUndoable(state)) return false;
+  const before = floorStep!.before;
+  useCaptureStore.setState({
+    input: before ? before.input : input,
+    level: before ? before.level : level ? { ...level, enabled: false } : level,
+    floorStep: null,
+  });
+  return true;
+}
+
+/** "Kaldır": dismissed for this scan; the room keeps RoomPlan's floor and today's numbers. */
+export function removeFloorStep(): boolean {
+  // After edits a re-base cannot be undone safely: the step is dismissed and the room keeps its re-based floor.
+  if (useCaptureStore.getState().floorStep?.status === 'added') undoFloorStep();
+  const { input, level, roomId, saving } = useCaptureStore.getState();
+  if (!input || roomId || saving) return false;
+  useCaptureStore.setState({ floorStep: { status: 'removed' }, level: level ? { ...level, enabled: false } : level });
+  return true;
+}
+
+/** "Düzelt" on a split step: its height (m) or the raised side. */
+export function updateFloorStep(patch: { elevation?: number; flipped?: boolean }): boolean {
+  const { floorStep, roomId, saving } = useCaptureStore.getState();
+  if (floorStep?.status !== 'added' || roomId || saving) return false;
+  useCaptureStore.setState({ floorStep: { ...floorStep, ...patch } });
+  return true;
 }
