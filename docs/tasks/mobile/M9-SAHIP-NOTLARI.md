@@ -54,6 +54,10 @@ Kod bunları beklemeden ilerliyor. Gerçek müşteriye, canlı açılışa ve ya
 
 ## Günlük
 
+- **2026-11-21 (mutfak zemini demoda):** 9d + inceleme düzeltmeleri (dcbc834b) demoda (demo/all5 ac54d814). Hol kuralıyla
+  mutfak alanı salon 1'de 9,25, salon 2'de 9,48 m² (önce 11,8 / 12,2). Test listesine **M9-28** eklendi. Mutfak zemininin
+  gerçek sunucuya kaydı yalnız taklit sunucuyla test edildi; ilk gerçek kayıt senin testinde.
+
 - **2026-11-21 (zemin sorusu demoda):** 9a–9c + inceleme düzeltmeleri (68dc488c) demoda (demo/all5 d1681667), web
   `VITE_FLOOR_QUESTION=1` ile yeniden başlatıldı. Test listesine **M9-27** eklendi. Sıradaki: 9d (açık mutfakta ikinci
   zemin alanı).
