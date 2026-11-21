@@ -27,7 +27,7 @@ const PATH_LABEL: Record<string, string> = {
 
 type Message = { tone: 'danger' | 'success'; text: string; testid?: string };
 
-export function BuildingExteriorHost({ id, detail, visible, children }: { id: string; detail: BuildingDetail; /** The 3D tab is open: the facade is read and the card shown only then (the draft lives on across the tabs). */ visible: boolean; children: (scene: BuildingExteriorScene | undefined) => ReactNode }) {
+export function BuildingExteriorHost({ id, detail, visible, card = true, children }: { id: string; detail: BuildingDetail; /** The 3D tab is open: the facade is read and the card shown only then (the draft lives on across the tabs). */ visible: boolean; /** P3-8e S6: false = read-only (the phone embed): the skin and surroundings only, no "Dış görünüm" card. */ card?: boolean; children: (scene: BuildingExteriorScene | undefined) => ReactNode }) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const capability = useServerCapability(BUILDING_EXTERIOR_CAPABILITY);
@@ -102,7 +102,7 @@ export function BuildingExteriorHost({ id, detail, visible, children }: { id: st
   return (
     <>
       {children(scene)}
-      {active && visible && (
+      {active && visible && card && (
         <BuildingExteriorCard
           levels={detail.levels}
           facade={facade.data}

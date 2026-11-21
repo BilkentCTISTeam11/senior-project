@@ -70,6 +70,7 @@ interface PortalDraft {
   yB: number;
   connectionId?: string;
   openingId?: string;
+  kind: 'DOOR' | 'OPENING';
 }
 
 export interface PortalResult {
@@ -118,6 +119,7 @@ export function buildPortals(ctxs: readonly RoomCtx[], input: DollhouseInput, sh
       spaceAId: d.a.room.spaceId,
       spaceBId: d.b.room.spaceId,
       levelIds: [...new Set([d.a.room.levelId, d.b.room.levelId])],
+      kind: d.kind,
       quad,
       box: boxOf(quad),
       centre: midA,
@@ -156,7 +158,9 @@ export function buildPortals(ctxs: readonly RoomCtx[], input: DollhouseInput, sh
       const b0 = lerp(body.polygon[3], body.polygon[2], t0);
       const b1 = lerp(body.polygon[3], body.polygon[2], t1);
       const out = unit(sub(lerp(b0, b1, 0.5), lerp(a0, a1, 0.5))) ?? [-wa.inwardNormal[0], -wa.inwardNormal[1]];
-      register({ id: `wall:${body.id}#${k}`, source: 'SHARED_WALL', a, b, a0, a1, b0, b1, out, yA: a.room.baseY, yB: b.room.baseY, ...(o.sources?.[0] ? { openingId: o.sources[0].openingId } : {}) }, (x) => diagnostics.push(x));
+      // Any door among the sources limits the passage to a door; only openings on every side leave an open-plan opening.
+      const kind = (o.sources ?? []).some((s) => s.type === 'DOOR') ? 'DOOR' : 'OPENING';
+      register({ id: `wall:${body.id}#${k}`, source: 'SHARED_WALL', kind, a, b, a0, a1, b0, b1, out, yA: a.room.baseY, yB: b.room.baseY, ...(o.sources?.[0] ? { openingId: o.sources[0].openingId } : {}) }, (x) => diagnostics.push(x));
     });
   }
 
@@ -184,6 +188,7 @@ export function buildPortals(ctxs: readonly RoomCtx[], input: DollhouseInput, sh
     const draft: PortalDraft = {
       id: `struct:${ctx.room.spaceId}:${so.id}`,
       source: 'STRUCTURE',
+      kind: so.type === 'OPENING' ? 'OPENING' : 'DOOR',
       a: ctx,
       b: ctx,
       a0: home(axisPoint(axis, u0, -half)),
@@ -239,7 +244,7 @@ export function buildPortals(ctxs: readonly RoomCtx[], input: DollhouseInput, sh
       pending.push({ code: 'PORTAL_NO_NEIGHBOUR', connectionId: c.id, spaceId: a.room.spaceId, otherSpaceId: b.room.spaceId, openingId: wallOpening.id, pair });
       continue;
     }
-    register({ id: `conn:${c.id}`, source: 'CONNECTION', a, b, a0: ap.a0, a1: ap.a1, b0: add(ap.a0, scale(ap.out, t)), b1: add(ap.a1, scale(ap.out, t)), out: ap.out, yA: a.room.baseY, yB: b.room.baseY, connectionId: c.id, openingId: wallOpening.id }, (x) => diagnostics.push(x));
+    register({ id: `conn:${c.id}`, source: 'CONNECTION', kind: wallOpening.type === 'OPENING' || c.kind === 'OPENING' ? 'OPENING' : 'DOOR', a, b, a0: ap.a0, a1: ap.a1, b0: add(ap.a0, scale(ap.out, t)), b1: add(ap.a1, scale(ap.out, t)), out: ap.out, yA: a.room.baseY, yB: b.room.baseY, connectionId: c.id, openingId: wallOpening.id }, (x) => diagnostics.push(x));
   }
 
   // 3. A door or opening with a neighbour within 0.5 m on the same level (an OUTDOOR room included).
@@ -258,7 +263,7 @@ export function buildPortals(ctxs: readonly RoomCtx[], input: DollhouseInput, sh
       }
       if (!best) continue;
       const { b, t } = best;
-      register({ id: `near:${a.room.spaceId}:${o.id}`, source: 'NEIGHBOUR', a, b, a0: ap.a0, a1: ap.a1, b0: add(ap.a0, scale(ap.out, t)), b1: add(ap.a1, scale(ap.out, t)), out: ap.out, yA: a.room.baseY, yB: b.room.baseY, openingId: o.id }, (x) => diagnostics.push(x));
+      register({ id: `near:${a.room.spaceId}:${o.id}`, source: 'NEIGHBOUR', kind: o.type === 'OPENING' ? 'OPENING' : 'DOOR', a, b, a0: ap.a0, a1: ap.a1, b0: add(ap.a0, scale(ap.out, t)), b1: add(ap.a1, scale(ap.out, t)), out: ap.out, yA: a.room.baseY, yB: b.room.baseY, openingId: o.id }, (x) => diagnostics.push(x));
     }
   }
 

@@ -242,3 +242,8 @@ Villa predicate (mirror on the web; reference implementation `isVilla` in `apps/
 `levels.length >= 2` AND some connection with `kind` in {STAIR, RAMP, LIFT} whose `spaceAId` and (non-null) `spaceBId` are spaces on two DIFFERENT
 levels AND NOT (`buildingUnit !== null && buildingUnit.unitCount >= 2`). `buildingUnit` undefined (old API): the client decides (suggest: treat
 as no building).
+
+### Follow-up after kot-plan's LV-8c (branch `feature/lv-8c-dollhouse-caps` @ 100e94e1, not merged yet)
+When it is on main: the walk passes `ceilingDetail: true` to `homeDollhouseRooms` and draws `droppedCeilingTops/Risers/WallCaps`,
+`ceilingFrameTops/Risers`, `slabTops` with the ceiling material and `raisedWallCaps` with the floor material; `homeShell.ts` still reads only
+`raisedTops/raisedRisers` (caps not drawn by the shell; caps are in no WallGroup, so a faded wall leaves a sliver) — adopt both in the overview too.
