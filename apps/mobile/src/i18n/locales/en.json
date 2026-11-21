@@ -2778,6 +2778,7 @@
       "removed": "Removed",
       "undo": "Undo",
       "undoLabel": "Undo the floor step",
+      "polygonNote": "You can adjust the corners in the editor.",
       "noUndo": "You changed the room after confirming. Use Edit to adjust this step, or Remove.",
       "done": "Done",
       "height": "Height: {{cm}} cm",
@@ -2806,7 +2807,8 @@
         "outside": "The whole platform must be inside the room and along the selected wall.",
         "size": "Enter a positive length and depth, and complete all measurements.",
         "height": "Height must be between 2 and 100 cm.",
-        "headroom": "At least 180 cm of headroom is required above the platform."
+        "headroom": "At least 180 cm of headroom is required above the platform.",
+        "obstacle": "This side contains a stair or wall piece, so it cannot be the raised side."
       }
     },
     "structure": {

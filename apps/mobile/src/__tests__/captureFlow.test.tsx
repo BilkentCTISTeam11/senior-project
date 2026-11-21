@@ -38,6 +38,8 @@ import { scanHints } from '../capture/scanHints';
 import { MAX_FONT_SCALE } from '../ui/fontScale';
 import { hintThresholds } from '../capture/hintThresholds';
 import { architecture, edge, floorLevels, rectangle, region, salonStep } from '../capture/__fixtures__/floorArchitecture';
+import { deriveFloorCandidates } from '../capture/floorCandidates';
+import { roomInput, stubFloor } from '../capture/__fixtures__/floorPolygon';
 import { confirmFloorStep, removeFloorStep, removeObject, undoFloorStep } from '../capture/store';
 
 jest.mock('expo-router', () => ({
@@ -2357,6 +2359,27 @@ describe('LV-3 measured floor step card', () => {
     useCaptureStore.setState({ input: { ...useCaptureStore.getState().input!, ceilingHeight: 2.5 } });
     expect(undoFloorStep()).toBe(false);
     expect(useCaptureStore.getState().input!.ceilingHeight).toBe(2.5);
+  });
+
+  it('a free-polygon step: card, plan preview, Doğru uploads polygon + origin without split or holes', async () => {
+    const input = roomInput();
+    const floor = deriveFloorCandidates(stubFloor(), input, [], 2.7);
+    expect(floor.proposal).toMatchObject({ shape: 'polygon' });
+    useCaptureStore.setState({ ...useCaptureStore.getState(), input, name: 'Salon', consent: true, level: null, floorStep: null, roomId: null,
+      meta: { objects: input.capturedObjects.map(() => ({})), openings: [], floor }, openingEdited: [], objectEdited: input.capturedObjects.map(() => false),
+      structureOptOut: input.capturedObjects.map(() => false), typeConfirmed: input.capturedObjects.map(() => false) });
+    const screen = await renderScreen(CaptureReview);
+    expect(screen.getByTestId('capture-floor-title')).toHaveTextContent(i18n.t('capture.floorStep.title', { cm: 29 }));
+    expect(planProps()!.raisedAreas[0].polygon.length).toBeGreaterThan(3);
+    await fireEvent.press(screen.getByTestId('capture-floor-fix'));
+    expect(screen.getByTestId('capture-floor-polygon-note')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('capture-floor-height-plus'));
+    await fireEvent.press(screen.getByTestId('capture-save'));
+    await waitFor(() => expect(client.POST).toHaveBeenCalledTimes(1));
+    const area = body().raisedAreas[0] as { polygon: number[][] };
+    expect(Object.keys(area).sort()).toEqual(['depth', 'elevation', 'id', 'origin', 'polygon', 'width', 'x', 'z']);
+    expect(area).toMatchObject({ elevation: 0.3, origin: { source: 'SCAN', scanElevation: 0.29, analysis: 'lv2-1' } });
+    expect(area.polygon.every((p: number[]) => p[1]! >= 1.6 - 1e-9)).toBe(true);
   });
 
   it('scans without a usable architecture block render the old card and upload exactly as before', async () => {

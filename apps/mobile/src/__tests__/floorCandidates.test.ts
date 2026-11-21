@@ -6,6 +6,11 @@ import { scanHints } from '../capture/scanHints';
 import { discardCapture, removeObject, reviewCapture, updateLevel, useCaptureStore } from '../capture/store';
 import type { CaptureMark, CaptureResultV2, CaptureResult } from '../capture/types';
 import { architecture, edge, floorLevels, rectangle, region, salonStep } from '../capture/__fixtures__/floorArchitecture';
+import { alcove, kitchenSide, tableBite, lRoom, roomInput, stairsObject, stubEdge, stubFloor } from '../capture/__fixtures__/floorPolygon';
+import { acceptPolygon, deriveFloorCandidates } from '../capture/floorCandidates';
+import { polygonStepArea } from '../capture/floorStep';
+import { finalizePolygon, roundRoom, validatedPolygonArea } from '../capture/polygonStep';
+import { validateRaisedAreas } from '@keyif/scene-engine';
 
 const scanWith = (floor: ReturnType<typeof floorLevels> | undefined, patch: Parameters<typeof architecture>[1] = {}): CaptureResultV2 =>
   ({ ...sampleScanV2(), architecture: architecture(floor, patch) });
@@ -95,6 +100,7 @@ describe('proposal and confirmation rules', () => {
       scanWith({ ...floor, ramps: [null] as never }),
       scanWith({ ...floor, unknown: 3 as never }),
       scanWith({ ...floor, baseOffset: 0.1 }),
+      scanWith({ ...floor, baseOffset: 0.031 }),
       { ...scanWith(floor), architecture: { ...architecture(floor), version: 2 as never } },
       scanWith({ ...floor, analysis: 'zz9-1' }),
       scanWith({ ...floor, unplaced: true }),
@@ -188,14 +194,17 @@ describe('re-basing', () => {
   };
   const round = (value: unknown) => JSON.parse(JSON.stringify(value), (_k, v) => (typeof v === 'number' ? Math.round(v * 1e6) / 1e6 : v));
 
-  it('records no basis, and changes nothing, unless the base lies 3 cm or more below the floor', () => {
+  it('records no basis, and changes nothing, unless the base lies 5 cm or more below the floor', () => {
+    expect(normalizeCapture(base(-0.04)).meta.floor!.rebaseBasis).toBeUndefined();
+    expect(normalizeCapture(base(-0.04)).meta.floor!.proposal!.rebase).toBe(0);
+    expect(normalizeCapture(base(-0.05)).meta.floor!.rebaseBasis).toBeDefined();
     expect(normalizeCapture(base(-0.02)).meta.floor!.rebaseBasis).toBeUndefined();
     expect(normalizeCapture(base(-0.02)).meta.objects.every((m) => m.rebase === undefined)).toBe(true);
     expect(normalizeCapture(base(-0.2)).meta.floor!.rebaseBasis).toBeDefined();
     expect(normalizeCapture(base(-0.2)).meta.floor!.proposal!.rebase).toBeCloseTo(0.2);
   });
   it('property: rebaseInput(normalize(raw)) equals normalize(raw) run with the lower floor', () => {
-    for (const delta of [0.04, 0.2, 0.35]) {
+    for (const delta of [0.05, 0.2, 0.35]) {
       const raw = base(-delta);
       const out = normalizeCapture(raw);
       const lower = normalizeCapture({ ...raw, architecture: undefined }, { floorDrop: delta });
@@ -348,5 +357,192 @@ describe('realistic frames and surveys', () => {
     for (const r of variants) {
       expect(candidates(floorLevels([r]))!.candidates[0]).toMatchObject({ drawable: true, shape: 'split', elevation: 0.3 });
     }
+  });
+});
+
+describe('re-base bands (Rev 3)', () => {
+  it('3 to 5 cm below: no re-base; a region as high as the offset over more than half the room is LOW, anything else keeps its confidence', () => {
+    const whole = region(rectangle(0, 0, 5, 4), 0.04, { edges: [edge([0, 0], [5, 0])], confidence: 'HIGH' });
+    expect(candidates(floorLevels([whole], { baseOffset: -0.04 }))!.candidates[0]).toMatchObject({ confidence: 'LOW', rebase: 0 });
+    expect(candidates(floorLevels([whole], { baseOffset: -0.06 }))!.candidates[0]).toMatchObject({ confidence: 'HIGH' });
+    expect(candidates(floorLevels([salonStep()], { baseOffset: -0.04 }))!.candidates[0]).toMatchObject({ confidence: 'HIGH', rebase: 0 });
+  });
+  it('a base more than 3 cm above ignores the block whole', () => {
+    expect(candidates(floorLevels([salonStep()], { baseOffset: 0.031 }))).toBeUndefined();
+    expect(candidates(floorLevels([salonStep()], { baseOffset: 0.03 }))).toBeDefined();
+  });
+});
+
+describe('free polygon from an obstacle-bounded edge (Rev 3, L1-like, synthetic)', () => {
+  const derive = (floor = stubFloor(), objects = [stairsObject(5.285, 0.77, 1.05, 1.53)]) => deriveFloorCandidates(floor, roomInput(lRoom, objects), [], 2.7);
+  const first = (floor?: ReturnType<typeof stubFloor>, objects?: ReturnType<typeof stairsObject>[]) => derive(floor, objects).candidates[0]!;
+
+  it('is one drawable polygon: the 4.08 m edge, the hall (north of the stub end) not raised, valid as the server sees it', () => {
+    const c = first();
+    expect(c).toMatchObject({ drawable: true, proposed: true, shape: 'polygon', elevation: 0.29, confidence: 'MEDIUM', rebase: 0 });
+    expect(c.raised).not.toHaveProperty('split');
+    expect(c.raised).not.toHaveProperty('holes');
+    const ring = c.raised!.polygon!;
+    expect(Math.min(...ring.map((p) => p[1]))).toBeGreaterThanOrEqual(1.6 - 1e-9);
+    expect(Math.max(...ring.map((p) => p[0]))).toBeLessThanOrEqual(5.81 + 1e-9);
+    expect(Math.hypot(c.build!.b[0] - c.build!.a[0], c.build!.b[1] - c.build!.a[1])).toBeCloseTo(4.08, 2);
+    expect(ring.every((p) => Math.abs(p[0] * 1000 - Math.round(p[0] * 1000)) < 1e-6 && Math.abs(p[1] * 1000 - Math.round(p[1] * 1000)) < 1e-6)).toBe(true);
+    expect(ring.length).toBeLessThanOrEqual(64);
+    expect(validateRaisedAreas({ floorPolygon: roundRoom(lRoom), ceilingHeight: 2.7, raisedAreas: [c.raised!] })).toEqual([]);
+    const xs = ring.map((p) => p[0]), zs = ring.map((p) => p[1]);
+    expect(c.raised).toMatchObject({ x: Math.min(...xs), z: Math.min(...zs), width: Math.round((Math.max(...xs) - Math.min(...xs)) * 1000) / 1000 });
+  });
+
+  it('a snapped edge tolerates the measured outline lying 0.4 m beyond it; an unsnapped one does not', () => {
+    const overhang = (ring: [number, number][]) => ring.map(([x, z]) => (x === 5.75 || x === 5.5) && z < 3.1 ? [x + 0.7, z] as [number, number] : [x, z] as [number, number]);
+    const base = kitchenSide();
+    const wide = (snapped: boolean) => stubFloor({}, { polygon: overhang(base.polygon as [number, number][]) }, { snapped });
+    expect(first(wide(true))).toMatchObject({ drawable: true, shape: 'polygon' });
+    expect(first(wide(false))).toMatchObject({ drawable: false });
+  });
+
+  it('a flat room with a wall stub and a stairs box gives nothing', () => {
+    const floor = derive(floorLevels([], { boxChecks: [] }));
+    expect(floor.candidates).toEqual([]);
+    expect(floor.proposal).toBeUndefined();
+  });
+
+  it('a perpendicular obstacle face cuts at the same line as a collinear stub', () => {
+    const across = first(stubFloor({}, {}, { obstacleFaces: [[[5.0, 1.6], [6.5, 1.6]], null] }));
+    expect(across).toMatchObject({ drawable: true, shape: 'polygon' });
+    expect(Math.min(...across.raised!.polygon!.map((p) => p[1]))).toBeGreaterThanOrEqual(1.6 - 1e-9);
+    expect(across.raised!.polygon).toEqual(first().raised!.polygon);
+  });
+
+  it('stays measured only when an end is stopped or observed, too far from its face, or the face is short, oblique or a vetoed box', () => {
+    const measured = (c: ReturnType<typeof first>) => expect(c).toMatchObject({ drawable: false, reason: 'shape' });
+    measured(first(stubFloor({}, {}, { endKinds: ['stopped', 'wall'] })));
+    measured(first(stubFloor({}, {}, { endKinds: ['observed', 'wall'] })));
+    measured(first(stubFloor({}, {}, { endKinds: undefined })));
+    measured(first(stubFloor({}, {}, { obstacleFaces: [[[5.81, 0], [5.81, 1.4]], null] })));
+    measured(first(stubFloor({}, {}, { obstacleFaces: [[[5.81, 1.3], [5.81, 1.6]], null] })));
+    measured(first(stubFloor({}, {}, { obstacleFaces: [[[5.0, 1.0], [5.81, 1.6]], null] })));
+    // the face belongs to a stairs box the veto removed
+    const box = stairsObject(5.285, 0.77, 1.05, 1.53, 0.2);
+    const flat = stubFloor({ boxChecks: [{ centre: [5.285, 0.77], observed: 0.9, elevation: 0, height: 0, spread: 0 }] }, {}, { obstacleType: 'stairs', obstacleFaces: [[[5.81, 0.005], [5.81, 1.535]], null] });
+    const verdict = derive(flat, [box]);
+    expect(verdict.vetoed).toEqual([0]);
+    measured(verdict.candidates[0]!);
+  });
+
+  it('observed base floor inside the candidate refuses it; an unexplained sliver along a riser does not', () => {
+    measured_(first(stubFloor({ unknown: [] })));
+    function measured_(c: ReturnType<typeof first>) { expect(c).toMatchObject({ drawable: false, reason: 'shape' }); }
+    expect(first(stubFloor({ unknown: [alcove] }))).toMatchObject({ drawable: false });
+    expect(first(stubFloor({ unknown: [tableBite] }))).toMatchObject({ drawable: false });
+    expect(first(stubFloor())).toMatchObject({ drawable: true });
+  });
+
+  it('a candidate that is not the component holding the measured region is measured only', () => {
+    // A U-shaped room: the step edge lies in the left arm, the measured region in the right one.
+    const u: [number, number][] = [[0, 0], [6, 0], [6, 4], [4, 4], [4, 2], [2, 2], [2, 4], [0, 4]];
+    const right = region([[4, 3], [6, 3], [6, 4], [5, 4], [5, 3.5], [4, 3.5]], 0.3, { area: 1.75, confidence: 'MEDIUM',
+      edges: [{ ...edge([0, 3], [2, 3]), endKinds: ['wall', 'wall'] }] });
+    const out = deriveFloorCandidates(floorLevels([right]), roomInput(u, []), [], 2.7);
+    expect(out.candidates[0]).toMatchObject({ drawable: false, reason: 'shape' });
+  });
+
+  it('a vertex that rounds outside a non-orthogonal wall passes the engine validator after the 1 mm inward nudge, with the box recomputed', () => {
+    const room = roundRoom([[0, 0], [5, 0], [5, 3], [2.1, 4.237], [0, 4]]);
+    const [p, q] = [room[2]!, room[3]!];
+    let ring: [number, number][] | null = null;
+    for (let t = 0.05; t < 0.95 && !ring; t += 0.0137) {
+      const v: [number, number] = [Math.round((p[0] + t * (q[0] - p[0])) * 1000) / 1000, Math.round((p[1] + t * (q[1] - p[1])) * 1000) / 1000];
+      const candidate: [number, number][] = [[1, 1], [4, 1], [4, 3.2], v, [1, 3.5]];
+      const area = { id: 'r-0', x: 1, z: 1, width: 3, depth: Math.max(...candidate.map((c) => c[1])) - 1, elevation: 0.3, polygon: candidate };
+      if (validateRaisedAreas({ floorPolygon: room, ceilingHeight: 2.7, raisedAreas: [area] }).some((i) => i.code === 'RAISED_AREA_OUTSIDE')) ring = candidate;
+    }
+    expect(ring).not.toBeNull();
+    const out = validatedPolygonArea(room, 2.7, ring!, 0.3)!;
+    expect(out.issue).toBeUndefined();
+    expect(validateRaisedAreas({ floorPolygon: room, ceilingHeight: 2.7, raisedAreas: [out.area] })).toEqual([]);
+    const zs = out.polygon.map((v) => v[1]);
+    expect(out.area.depth).toBeCloseTo(Math.max(...zs) - Math.min(...zs), 6);
+  });
+
+  it('Düzelt: the other side is refused over a stairs box or the stub face, accepted when it holds none; height edits re-validate', () => {
+    const tread = stairsObject(6.1, 2.0, 0.34, 1.2, 0.35);
+    const c = first(stubFloor(), [stairsObject(5.285, 0.77, 1.05, 1.53), tread]);
+    expect(c.drawable).toBe(true);
+    const flippedWithTread = polygonStepArea(roomInput(lRoom, [stairsObject(5.285, 0.77, 1.05, 1.53), tread]), c, { status: 'added', flipped: true });
+    expect(flippedWithTread).toMatchObject({ reason: 'obstacle' });
+    const bare = first();
+    const flipped = polygonStepArea(roomInput(), bare, { status: 'added', flipped: true })!;
+    expect(flipped.reason).toBeUndefined();
+    expect(Math.min(...flipped.area!.polygon!.map((p) => p[0]))).toBeGreaterThanOrEqual(5.81 - 1e-9);
+    expect(polygonStepArea(roomInput(), bare, { status: 'added', elevation: 0.95 })!.reason).toBe('headroom');
+  });
+
+  describe('Rev 3 review fixes', () => {
+    it('a perpendicular face is cut along its own line when the end lies 8 cm off it', () => {
+      const c = first(stubFloor({}, {}, { ...stubEdge({ a: [5.81, 1.68] }), obstacleFaces: [[[5.0, 1.6], [6.5, 1.6]], null] }));
+      expect(c).toMatchObject({ drawable: true, shape: 'polygon' });
+      expect(Math.min(...c.raised!.polygon!.map((p) => p[1]))).toBeCloseTo(1.6, 6);
+    });
+
+    it('the keep side is the one the build computed, not the side of the vertex mean (non-convex candidate)', () => {
+      const zig: [number, number][] = [];
+      for (let k = 0; k <= 20; k++) zig.push([k % 2 ? 0.3 : 0.2, 3.8 - 0.2 * (k / 20)]);
+      const candidate: [number, number][] = [[1, 0], [5, 0], [5, 4], [1, 4], [1, 3.8], ...zig, [0.2, 3.6], [1, 3.6]];
+      const measured = region([[0.7, 0], [5, 0], [5, 4], [0.7, 4]], 0.3, { area: 17.2, confidence: 'MEDIUM', edges: [] });
+      const snapped = { a: [1, 0] as [number, number], b: [1, 10] as [number, number], side: -1 as const };
+      const ctx = { floor: floorLevels([]), vetoed: [], objectMeta: [], roomMm: roundRoom([[0, 0], [5, 0], [5, 4], [0, 4]]) };
+      const mean = candidate.reduce((n, p) => n + p[0], 0) / candidate.length;
+      expect(mean).toBeLessThan(1);
+      expect(acceptPolygon(candidate, measured, roomInput([], []), ctx, [], snapped)).toBe(true);
+      expect(acceptPolygon(candidate, measured, roomInput([], []), ctx, [], { ...snapped, side: 1 })).toBe(false);
+    });
+
+    it('a long thin un-raised strip inside the candidate is refused; furniture-hole noise is not', () => {
+      const strip: [number, number][] = [[0.8, 2.9], [1.05, 2.9], [1.05, 5.4], [0.8, 5.4]];
+      const base = kitchenSide();
+      expect(first(stubFloor({}, { holes: [...base.holes, strip] }))).toMatchObject({ drawable: false, reason: 'shape' });
+      expect(first(stubFloor())).toMatchObject({ drawable: true });
+    });
+
+    it('a snapped edge also spares base floor within 0.5 m on the raised side; an unsnapped one does not', () => {
+      const pulled = kitchenSide().polygon.map(([x, z]) => (x >= 5.5 ? [x - 0.4, z] : [x, z]) as [number, number]);
+      expect(first(stubFloor({}, { polygon: pulled }, { snapped: true }))).toMatchObject({ drawable: true, shape: 'polygon' });
+      expect(first(stubFloor({}, { polygon: pulled }, { snapped: false }))).toMatchObject({ drawable: false });
+    });
+
+    it('never drops a vertex on a room corner, drops other collinear points', () => {
+      const room: [number, number][] = [[0, 0], [3, 0], [5, 0], [5, 3], [0, 3]];
+      expect(finalizePolygon(room, room)).toHaveLength(5);
+      expect(finalizePolygon(room)).toHaveLength(4);
+    });
+
+    it('skips the acceptance grid above 200 m2: measured only', () => {
+      const big: [number, number][] = [[0, 0], [20, 0], [20, 11], [0, 11]];
+      const measured = region(big, 0.3, { area: 220, confidence: 'MEDIUM', edges: [] });
+      const ctx = { floor: floorLevels([]), vetoed: [], objectMeta: [], roomMm: roundRoom(big) };
+      expect(acceptPolygon(big, measured, roomInput([], []), ctx, [])).toBe(false);
+      const ok: [number, number][] = [[0, 0], [12, 0], [12, 6], [0, 6]];
+      expect(acceptPolygon(ok, region(ok, 0.3, { area: 72, confidence: 'MEDIUM', edges: [] }), roomInput([], []), { ...ctx, roomMm: roundRoom(ok) }, [])).toBe(true);
+    });
+
+    it('a stairs box the region overlaps with its top near the region height is a tread, never the obstacle', () => {
+      const face = { obstacleType: 'stairs' as const, obstacleFaces: [[[5.8, 1.7], [5.8, 2.7]], null] as [[[number, number], [number, number]] | null, null] };
+      const edgePatch = { ...face, a: [5.81, 1.65] as [number, number] };
+      const tall = first(stubFloor({}, {}, edgePatch), [stairsObject(5.5, 2.2, 0.6, 1.0, 1.63)]);
+      expect(tall).toMatchObject({ drawable: true, shape: 'polygon' });
+      const tread = first(stubFloor({}, {}, edgePatch), [stairsObject(5.5, 2.2, 0.6, 1.0, 0.35)]);
+      expect(tread).toMatchObject({ drawable: false, reason: 'shape' });
+    });
+  });
+
+  it('home capture never re-bases a polygon below the floor; one area at most is proposed', () => {
+    const floor = stubFloor({ baseOffset: -0.08 });
+    const out = deriveFloorCandidates(floor, roomInput(), [], 2.7);
+    expect(out.proposal).toMatchObject({ shape: 'polygon', rebase: 0.08 });
+    const home = withoutRebase(out);
+    expect(home.proposal).toBeUndefined();
+    expect(home.candidates[0]).toMatchObject({ drawable: false, reason: 'homeRebase' });
+    expect(derive().candidates.filter((c) => c.proposed)).toHaveLength(1);
   });
 });

@@ -228,3 +228,9 @@ wall to wall and the validator requires the stored polygon to equal that region 
     box, `suggested` object, short stub, component not containing the centroid, observed base floor inside the candidate, 13 degrees; the wall-to-wall edge still gives a split; swap
     side refused over an obstacle; unusable block unchanged; re-base 3.5 cm off, 5 cm on; payload keys. **Real-scan check:** a temporary jest/Python test reading `~/Downloads` scans and
     the scratch block, printing numbers only, deleted before any commit (owner data never enters the repo).
+
+**Rev 3 review fixes (2026-11-21).** A perpendicular obstacle face (>= 87 degrees) is cut along its own line, not the perpendicular through the edge end (which may lie 10 cm off it).
+The acceptance keep side is the build's `side`, not the vertex mean. A leftover patch with an inner part (> 0.30 m inside the outline) of diagonal >= 1.0 m and area >= 0.15 m2 is refused
+whatever the erosion says (`stripLength`, `stripArea`, `stripClearance`, provisional); a snapped edge spares base floor within 0.5 m on BOTH sides of the line. `finalizePolygon` never drops a
+room-corner vertex (1 mm). Grid cost: 10 cm sampling above 60 m2 (`gridCoarseArea`), skipped (measured only) above 200 m2 (`gridMaxArea`). Tread exception on the JS side: a stairs box the region
+overlaps (15 %) with its top within 10 cm of the region height (`treadTopTolerance`) is no obstacle: not a face carrier, not counted by the Düzelt swap refusal.
