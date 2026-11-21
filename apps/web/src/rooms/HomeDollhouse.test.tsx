@@ -5,7 +5,7 @@ import { PerspectiveCamera, BufferGeometry, Raycaster, TOUCH, Vector3 } from 'th
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as engine from '@keyif/scene-engine';
 import * as cutWalls from './cutWalls';
-import HomeDollhouse, { railFadeId, type HomeDollhouseProps } from './HomeDollhouse';
+import HomeDollhouse, { buildGeos, railFadeId, type HomeDollhouseProps } from './HomeDollhouse';
 import { HIGHLIGHT_HEX, isometricPosition } from './dollhouseView';
 import type * as BoxMeshes from './homeBoxMeshes';
 import type { BoxSet } from './homeBoxMeshes';
@@ -1739,4 +1739,20 @@ describe('a failed floor cut', () => {
     await render(home(), 'l2');
     expect(note()).toHaveLength(0);
   });
+});
+
+it('buildGeos makes one geometry per raised wall cap (none without a raised area on a wall)', () => {
+  const area = { id: 'ra', x: 0, z: 0, width: 2, depth: 4, elevation: 0.3 };
+  const room = (raisedAreas: unknown[]) => ({
+    id: 'r', name: 'r', floorPolygon: [[0, 0], [5, 0], [5, 4], [0, 4]], ceilingHeight: 2.6, openings: [], structureOpenings: [], structures: [], raisedAreas, invalid: false,
+  });
+  const home = (raisedAreas: unknown[]) => ({
+    levels: [{ id: 'L0', sortOrder: 0, elevation: 0 }],
+    spaces: [{ id: 's', levelId: 'L0', kind: 'ROOM', roomType: null, x: 0, z: 0, rotationY: 0, elevation: 0, placed: true, room: room(raisedAreas) }],
+    connections: [],
+  });
+  const withCaps = engine.homeDollhouse(home([area]) as never).rooms[0]!;
+  expect(withCaps.parts.raisedWallCaps!.length).toBeGreaterThan(0);
+  expect(buildGeos(withCaps).raisedWallCaps).toHaveLength(withCaps.parts.raisedWallCaps!.length);
+  expect(buildGeos(engine.homeDollhouse(home([]) as never).rooms[0]!).raisedWallCaps).toEqual([]);
 });

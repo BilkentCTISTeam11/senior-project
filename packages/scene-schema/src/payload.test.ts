@@ -242,6 +242,28 @@ describe('LV-8g design layer payload: eight skylights with every field filled (s
   });
 });
 
+describe('LV-8f-4 design layer payload: eight designed wall openings with every field filled', () => {
+  const cm = (n: number) => Math.round(n * 100) / 100;
+  const wallOpenings = (): NonNullable<SceneDocument['designZones']> =>
+    Array.from({ length: DESIGN_LIMITS.wallOpenings }, (_, i) => ({
+      id: `wall-opening-${i}`, kind: 'WALL_OPENING' as const, name: 'Balkon kapısı', wallId: uuid(9_000 + i), type: 'DOOR' as const, openingKind: 'SLIDING_DOOR' as const,
+      along: cm(1.5 + i), width: cm(1.5), height: cm(2.1), sillHeight: 0, swing: 'INWARD_LEFT' as const, productId: uuid(12_000 + i), createdByItemId: uuid(13_000 + i),
+    }));
+  it('adds about two kB, and a layer filled to the byte budget around them still fits the body limit on the worst-case scene', () => {
+    const own = designZonesBytes(wallOpenings());
+    console.info(`8f-4: eight full wall openings ${own} B (${Math.round(own / 8)} B each); budget ${DESIGN_LIMITS.bytes} B`);
+    expect(own).toBeLessThan(3_000);
+    const filled: NonNullable<SceneDocument['designZones']> = [...wallOpenings()];
+    for (let i = 0; i < 64; i++) {
+      const zone = { id: `wall-zone-${i}`, kind: 'WALL_ZONE' as const, wallId: uuid(9_000 + (i % 8)), from: cm(i % 5), to: cm((i % 5) + 1), bottom: 0.5, top: 2.4, protrusion: 0.05, finish: { key: 'wall/paint-white', productId: uuid(7_000 + i), variantId: uuid(8_000 + i) } };
+      if (designZonesBytes([...filled, zone]) > DESIGN_LIMITS.bytes) break;
+      filled.push(zone);
+    }
+    expect(designZonesBytes(filled)).toBeLessThanOrEqual(DESIGN_LIMITS.bytes);
+    expect(bodyOf({ ...worstCase(), designZones: filled })).toBeLessThan(DESIGN_BODY_LIMIT);
+  });
+});
+
 describe('MOD-1a design save payload', () => {
   it('keeps 200 placements: 188 ordinary items, 8 runs and 4 compositions (+28 net items)', () => {
     const scene = modularWorstCase();

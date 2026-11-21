@@ -17,7 +17,10 @@
     "GYM": "Gym",
     "CLINIC": "Clinic/Care",
     "SCHOOL": "School",
-    "WAREHOUSE": "Warehouse"
+    "WAREHOUSE": "Warehouse",
+    "ENTRANCE": "Entrance",
+    "TERRACE": "Terrace",
+    "GARDEN": "Garden"
   },
   "roleShell": {
     "goToOverview": "Go to overview",
@@ -2018,6 +2021,8 @@
         "laundry": "Laundry",
         "corridor": "Corridor / Hall",
         "stairs": "Stairs",
+        "entrance": "Entrance",
+        "terrace": "Terrace",
         "balcony": "Balcony",
         "storage": "Storage",
         "other": "Other"

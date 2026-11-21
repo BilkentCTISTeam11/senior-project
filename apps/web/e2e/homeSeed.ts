@@ -59,6 +59,8 @@ export interface CaptureSpec {
   placed?: boolean;
   homeId?: string;
   homeName?: string;
+  /** The scanned openings of the room (default: one door on wall 0). */
+  openings?: Record<string, unknown>[];
 }
 export interface Captured {
   homeId: string;
@@ -79,7 +81,7 @@ export async function captureRoom(request: APIRequestContext, customer: Customer
       name: spec.name,
       ceilingHeight: 2.6,
       floorPolygon: spec.polygon,
-      openings: [{ type: 'DOOR', wallIndex: 0, width: 0.9, height: 2.1, offset: 0.5 }],
+      openings: spec.openings ?? [{ type: 'DOOR', wallIndex: 0, width: 0.9, height: 2.1, offset: 0.5 }],
       capturedObjects: [],
       consent: true,
       consentVersion: 4,

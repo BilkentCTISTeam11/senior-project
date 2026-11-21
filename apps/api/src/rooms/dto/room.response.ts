@@ -128,6 +128,8 @@ export class DesignFeaturesResponse {
   designWalls!: boolean;
   @ApiProperty({ description: 'LV-8 design layer: ceiling openings and designed openings (design-openings-v1) are enabled in this environment (DESIGN_OPENINGS_ENABLED).' })
   designOpenings!: boolean;
+  @ApiProperty({ description: 'LV-8f-4: designed wall openings (a frame-only window or balcony door in one design, design-wall-openings-v1) are enabled in this environment (DESIGN_WALL_OPENINGS_ENABLED).' })
+  designWallOpenings!: boolean;
   @ApiProperty({ description: 'LV-8k: a wall\'s typed thickness can be set (WALL_THICKNESS_ENABLED); off, a new or changed thickness is refused (422 FEATURE_DISABLED).' })
   wallThickness!: boolean;
 }

@@ -90,6 +90,12 @@ export const envSchema = z.object({
   DESIGN_WALLS_ENABLED: bool.default(false),
   DESIGN_OPENINGS_ENABLED: bool.default(false),
   /**
+   * LV-8f-4 (`design-wall-openings-v1`): designed frame-only wall openings (`WALL_OPENING` zones: a window or balcony door that exists in one design
+   * only). Same rule as the flags above: a new or changed zone is refused while false (422 FEATURE_DISABLED), stored ones stay saveable. Turn it
+   * on only in the test environment until the web declares the key.
+   */
+  DESIGN_WALL_OPENINGS_ENABLED: bool.default(false),
+  /**
    * LV-8k wall thickness: while false, a new or changed `thickness` of a room wall (`PATCH /rooms/:id` `wallThickness`) is refused
    * (422 FEATURE_DISABLED); clearing a value (`null`) and round-trips (the stored value sent again) are always allowed. Stored thicknesses
    * are kept on every PATCH whatever the flag. Roll back by flag, never by reverting the API (an older zod strips the field).

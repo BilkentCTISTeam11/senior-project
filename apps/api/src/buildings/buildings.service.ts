@@ -7,13 +7,16 @@ import {
   NotFoundException,
   UnprocessableEntityException,
 } from '@nestjs/common';
-import { buildingChecks, type MassingUnit, type RoomSummary, type UnitWarning } from '@keyif/scene-engine';
+import type { BuildingExterior } from '@keyif/scene-schema';
+import { buildingChecks, type BuildingFacadeBody, type MassingUnit, type RoomSummary, type UnitWarning } from '@keyif/scene-engine';
 import { EntitlementsService } from '../entitlements/entitlements.service';
 import { type BuildingKind, type BuildingLevelKind, Prisma, type UnitKind } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import type { CreateBuildingDto, CreateBuildingUnitDto, BuildingLevelInputDto, UpdateBuildingDto, UpdateBuildingLevelDto, UpdateBuildingUnitDto, UpdateUnitPlacementsDto } from './dto/building.dto';
 import { HomeAreaCache, homeAreaEntry, readAreaRows, slimHomePlanInput, type HomeAreaEntry } from './buildings.areas';
 import { yieldToLoop } from './buildings.cache';
+import { buildingExteriorOf, parseBuildingExteriorInput } from './buildings.exterior';
+import { FacadeCache, facadeBody, facadeEtag, facadeRoomOf, type FacadeHome, type FacadeRoomRow } from './buildings.facade';
 import { FootprintCache, unionOutlines } from './buildings.footprints';
 import { levelFootprintOf, massingBody, massingUnitOf, type LevelFootprint, type LevelRoomRow, type MassingView } from './buildings.massing';
 import {
@@ -36,7 +39,7 @@ import { buildSchedule, type Schedule, scheduleToCsv } from './buildings.schedul
 
 type Tx = Prisma.TransactionClient;
 
-export interface BuildingView {
+export interface BuildingBaseView {
   id: string;
   name: string;
   blockName: string | null;
@@ -45,7 +48,11 @@ export interface BuildingView {
   createdAt: string;
   updatedAt: string;
 }
-export interface BuildingSummaryView extends BuildingView {
+/** The building as the detail and the PATCH carry it: the base and the exterior settings (P3-8e S3; null = derived defaults). Never in the list. */
+export interface BuildingView extends BuildingBaseView {
+  exterior: BuildingExterior | null;
+}
+export interface BuildingSummaryView extends BuildingBaseView {
   levelCount: number;
   unitCount: number;
 }
@@ -100,6 +107,7 @@ export interface FootprintsView {
   }[];
 }
 export type FootprintsResult = { status: 304; etag: string } | { status: 200; etag: string; body: FootprintsView };
+export type FacadeResult = { status: 304; etag: string } | { status: 200; etag: string; body: BuildingFacadeBody };
 export type MassingResult = { status: 304; etag: string } | { status: 200; etag: string; body: MassingView };
 
 export const notFound = (what = 'Building') => new NotFoundException({ code: 'NOT_FOUND', message: `${what} not found.` });
@@ -117,11 +125,12 @@ export interface HomeInfo {
   updatedAt: Date;
 }
 
-type BuildingRow = { id: string; userId: string; name: string; blockName: string | null; kind: BuildingKind; northAngle: number | null; createdAt: Date; updatedAt: Date };
-const buildingView = (b: BuildingRow): BuildingView => ({
+type BuildingRow = { id: string; userId: string; name: string; blockName: string | null; kind: BuildingKind; northAngle: number | null; exterior?: unknown; createdAt: Date; updatedAt: Date };
+const buildingBase = (b: BuildingRow): BuildingBaseView => ({
   id: b.id, name: b.name, blockName: b.blockName, kind: b.kind, northAngle: b.northAngle,
   createdAt: b.createdAt.toISOString(), updatedAt: b.updatedAt.toISOString(),
 });
+const buildingView = (b: BuildingRow): BuildingView => ({ ...buildingBase(b), exterior: buildingExteriorOf(b.exterior) });
 const levelView = (l: { id: string; name: string; kind: BuildingLevelKind; sortOrder: number; elevation: number }): BuildingLevelView => ({
   id: l.id, name: l.name, kind: l.kind, sortOrder: l.sortOrder, elevation: l.elevation,
 });
@@ -157,6 +166,8 @@ export class BuildingsService {
   readonly footprintCache = new FootprintCache<LevelFootprint>();
   /** The home area table's result per (homeId, home.updatedAt); per process, size-capped (R3-4). */
   readonly areaCache = new HomeAreaCache();
+  /** The home's levels and placed indoor rooms with the opening slice per (homeId, home.updatedAt); per process, size-capped (P3-8e S3). */
+  readonly facadeCache = new FacadeCache();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -234,7 +245,7 @@ export class BuildingsService {
       orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
       include: { _count: { select: { levels: true, units: { where: { home: { deletedAt: null } } } } } },
     });
-    return rows.map((b) => ({ ...buildingView(b), levelCount: b._count.levels, unitCount: b._count.units }));
+    return rows.map((b) => ({ ...buildingBase(b), levelCount: b._count.levels, unitCount: b._count.units }));
   }
 
   async create(userId: string, dto: CreateBuildingDto): Promise<BuildingDetailView> {
@@ -345,6 +356,8 @@ export class BuildingsService {
       ...(dto.blockName !== undefined ? { blockName: dto.blockName } : {}),
       ...(dto.kind !== undefined ? { kind: dto.kind } : {}),
       ...(dto.northAngle !== undefined ? { northAngle: dto.northAngle } : {}),
+      // P3-8e S3: an object replaces the stored one (never merged), validated as a whole by BuildingExteriorSchema; null clears (derived defaults).
+      ...(dto.exterior !== undefined ? { exterior: dto.exterior === null ? Prisma.DbNull : (parseBuildingExteriorInput(dto.exterior) as Prisma.InputJsonValue) } : {}),
     };
     if (Object.keys(data).length === 0) throw emptyBody();
     return this.tx(async (tx) => {
@@ -646,6 +659,77 @@ export class BuildingsService {
     return { status: 200, etag, body: massingBody(levels, massing, buildingChecks({ levels, units: massing })) };
   }
 
+  /**
+   * P3-8e S3: the facade body of every PLACED unit of a live home: its rooms (plain columns and the opening slice) and the home levels with their building
+   * level. The ETag comes from the light read (levels with kinds, units, home versions, mappings) before any room is read. Owner only; no document, no names.
+   */
+  async facade(userId: string, id: string, ifNoneMatch?: string): Promise<FacadeResult> {
+    if (!(await this.prisma.building.findFirst({ where: { id, userId }, select: { id: true } }))) throw notFound();
+    const [levels, units] = await Promise.all([
+      this.prisma.buildingLevel.findMany({ where: { buildingId: id }, orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }] }),
+      this.prisma.buildingUnit.findMany({
+        where: { buildingId: id, bx: { not: null }, bz: { not: null }, bRotationY: { not: null }, home: { deletedAt: null } },
+        select: {
+          homeId: true, kind: true, updatedAt: true, bx: true, bz: true, bRotationY: true, by: true,
+          home: { select: { updatedAt: true, exterior: true } },
+          levels: { select: { homeLevelId: true, buildingLevelId: true } },
+        },
+        orderBy: { homeId: 'asc' },
+      }),
+    ]);
+    const etag = facadeEtag(levels, units.map((u) => ({ homeId: u.homeId, homeUpdatedAt: u.home.updatedAt, unitUpdatedAt: u.updatedAt, mappings: u.levels })));
+    if (etagMatches(ifNoneMatch, etag)) return { status: 304, etag };
+    const homes = new Map<string, FacadeHome>();
+    const missing: { homeId: string; updatedAt: Date }[] = [];
+    for (const u of units) {
+      const hit = this.facadeCache.get(FacadeCache.key(u.homeId, u.home.updatedAt));
+      if (hit) homes.set(u.homeId, hit);
+      else missing.push({ homeId: u.homeId, updatedAt: u.home.updatedAt });
+    }
+    if (missing.length > 0) {
+      const read = await this.readFacadeHomes(missing.map((m) => m.homeId));
+      for (const m of missing) {
+        const entry = read.get(m.homeId) ?? { levels: [], rooms: [] };
+        this.facadeCache.set(FacadeCache.key(m.homeId, m.updatedAt), entry);
+        homes.set(m.homeId, entry);
+      }
+    }
+    const sources = units.map((u) => ({
+      homeId: u.homeId, kind: u.kind, placement: { bx: u.bx!, bz: u.bz!, bRotationY: u.bRotationY! }, by: u.by, mappings: u.levels, homeExterior: u.home.exterior,
+    }));
+    return { status: 200, etag, body: facadeBody(levels, sources, homes) };
+  }
+
+  /**
+   * Home levels and the placed, indoor-or-outdoor, live rooms of the given homes as plain columns plus the slim opening slice of `rooms.document -> 'openings'`
+   * (id, wallIndex, type, kind, width, height, sillHeight, offset of WINDOW / DOOR / OPENING only): the document itself, names and everything else stay in the database.
+   */
+  private async readFacadeHomes(homeIds: readonly string[]): Promise<Map<string, FacadeHome>> {
+    const out = new Map<string, FacadeHome>();
+    const entry = (homeId: string): FacadeHome => out.get(homeId) ?? out.set(homeId, { levels: [], rooms: [] }).get(homeId)!;
+    const levels = await this.prisma.$queryRaw<{ homeId: string; id: string; elevation: number }[]>`
+      SELECT hl.home_id AS "homeId", hl.id, hl.elevation FROM home_levels hl
+       WHERE hl.home_id = ANY(${[...homeIds]}::text[]) ORDER BY hl.home_id, hl.sort_order, hl.id`;
+    for (const l of levels) entry(l.homeId).levels.push({ id: l.id, elevation: l.elevation });
+    const rooms = await this.prisma.$queryRaw<(FacadeRoomRow & { homeId: string })[]>`
+      SELECT s.home_id AS "homeId", s.id, s.level_id AS "homeLevelId", s.kind::text AS kind, s.room_type::text AS "roomType",
+             s.x, s.z, s.rotation_y AS "rotationY", s.elevation, r.ceiling_height AS "ceilingHeight", r.floor_polygon AS "floorPolygon",
+             COALESCE((
+               SELECT jsonb_agg(jsonb_build_object('id', o->>'id', 'wallIndex', o->'wallIndex', 'type', o->>'type', 'kind', o->>'kind',
+                                                   'width', o->'width', 'height', o->'height', 'sillHeight', o->'sillHeight', 'offset', o->'offset'))
+                 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(r.document->'openings') = 'array' THEN r.document->'openings' ELSE '[]'::jsonb END) o
+                WHERE o->>'type' IN ('WINDOW', 'DOOR', 'OPENING')), '[]'::jsonb) AS openings
+        FROM home_spaces s
+        JOIN rooms r ON r.id = s.room_id AND r.deleted_at IS NULL
+       WHERE s.home_id = ANY(${[...homeIds]}::text[]) AND s.placed
+       ORDER BY s.home_id, s.id`;
+    for (const row of rooms) {
+      const room = facadeRoomOf(row);
+      if (room) entry(row.homeId).rooms.push(room);
+    }
+    return out;
+  }
+
   /** The engine's unit inputs: the cached level entries of every mapped home level, and the home levels with placed rooms but no mapping. */
   private async massingUnits(
     units: readonly { homeId: string; kind: UnitKind; unitNo: string | null; bx: number | null; bz: number | null; bRotationY: number | null; by: number; homeUpdatedAt: Date; levels: readonly { homeLevelId: string; buildingLevelId: string }[] }[],
@@ -684,7 +768,7 @@ export class BuildingsService {
         JOIN rooms r ON r.id = s.room_id AND r.deleted_at IS NULL
         JOIN home_levels hl ON hl.id = s.level_id
        WHERE s.level_id = ${homeLevelId} AND s.placed
-         AND s.kind::text <> 'OUTDOOR' AND (s.room_type IS NULL OR s.room_type::text <> 'OUTDOOR')`;
+         AND s.kind::text <> 'OUTDOOR' AND (s.room_type IS NULL OR s.room_type::text NOT IN ('OUTDOOR', 'TERRACE', 'GARDEN'))`;
   }
 
   /** Per home, the home levels that hold a placed indoor live room (to find the ones with no building level mapping). */
@@ -693,7 +777,7 @@ export class BuildingsService {
       SELECT DISTINCT s.home_id AS "homeId", s.level_id AS "levelId"
         FROM home_spaces s JOIN rooms r ON r.id = s.room_id AND r.deleted_at IS NULL
        WHERE s.home_id = ANY(${[...homeIds]}::text[]) AND s.placed
-         AND s.kind::text <> 'OUTDOOR' AND (s.room_type IS NULL OR s.room_type::text <> 'OUTDOOR')
+         AND s.kind::text <> 'OUTDOOR' AND (s.room_type IS NULL OR s.room_type::text NOT IN ('OUTDOOR', 'TERRACE', 'GARDEN'))
        ORDER BY 1, 2`;
     const out = new Map<string, string[]>();
     for (const r of rows) (out.get(r.homeId) ?? out.set(r.homeId, []).get(r.homeId)!).push(r.levelId);

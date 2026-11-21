@@ -118,6 +118,8 @@ const ISSUE_CODES = {
   // LV-8g (8g-1): the skylight.
   CEILING_OPENING_HOST_UNSUPPORTED: true, CEILING_OPENING_OVERLAPS_AREA: true, CEILING_OPENING_OVERLAPS_CUT: true, CEILING_OPENING_CLEARANCE: true,
   CEILING_OPENING_ITEM: true, CEILING_OPENING_STAIRWELL: true, CEILING_OPENING_NOT_TOP_STOREY: true, CEILING_OPENING_TOP_UNKNOWN: true, CEILING_OPENING_PRODUCT_SIZE: true,
+  // LV-8f-4: the designed wall opening.
+  WALL_OPENING_OVERLAPS_OPENING: true, WALL_OPENING_OVER_SOLID: true,
 } as const satisfies Record<IssueCode, true>;
 
 describe('issue texts (CV3-03c phone round 2)', () => {

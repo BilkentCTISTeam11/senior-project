@@ -105,6 +105,7 @@ export function EditorPage() {
           designZonesEnabled: design.data!.features?.designZones ?? false,
           designWallsEnabled: design.data!.features?.designWalls ?? false,
           designOpeningsEnabled: design.data!.features?.designOpenings ?? false,
+          designWallOpeningsEnabled: design.data!.features?.designWallOpenings ?? false,
           wallThicknessEnabled: design.data!.features?.wallThickness ?? false,
           customStorageEnabled: design.data!.features?.customStorage ?? false,
           ceilingExposure: design.data!.ceilingExposure ?? null,

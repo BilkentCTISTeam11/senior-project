@@ -448,6 +448,8 @@ export interface EditorState extends KitchenSlice {
   designWallsEnabled: boolean;
   /** LV-8g-2 `features.designOpenings` (DESIGN_OPENINGS_ENABLED): the skylight editor shows only while it is on (and `VITE_DESIGN_OPENINGS_EDIT`); a stored skylight always renders. */
   designOpeningsEnabled: boolean;
+  /** LV-8f-4 `features.designWallOpenings` (DESIGN_WALL_OPENINGS_ENABLED): M9 may add a designed window / balcony door (`designWallOpeningsAvailable`); stored ones always render. */
+  designWallOpeningsEnabled: boolean;
   /** LV-8k `features.wallThickness` (WALL_THICKNESS_ENABLED): the "Duvar kalınlığı" field shows only while it is on (and `VITE_WALL_THICKNESS`); a stored thickness always renders. */
   wallThicknessEnabled: boolean;
   /** CV3-09 `features.customStorage` (CUSTOM_STORAGE_ENABLED): the storage tools (09h) show only while it is on; the server stays the authority. */
@@ -649,6 +651,8 @@ export interface EditorState extends KitchenSlice {
     designWallsEnabled?: boolean;
     /** LV-8g-2: `features.designOpenings` and the design's `ceilingExposure`. */
     designOpeningsEnabled?: boolean;
+    /** LV-8f-4: `features.designWallOpenings`. */
+    designWallOpeningsEnabled?: boolean;
     /** LV-8k: `features.wallThickness`. */
     wallThicknessEnabled?: boolean;
     /** CV3-09: `features.customStorage`. */
@@ -4226,6 +4230,7 @@ const state: EditorState = {
   designZonesEnabled: false,
   designWallsEnabled: false,
   designOpeningsEnabled: false,
+  designWallOpeningsEnabled: false,
   wallThicknessEnabled: false,
   customStorageEnabled: false,
   ceilingExposure: null,
@@ -4379,6 +4384,7 @@ const state: EditorState = {
     designZonesEnabled = false,
     designWallsEnabled = false,
     designOpeningsEnabled = false,
+    designWallOpeningsEnabled = false,
     wallThicknessEnabled = false,
     customStorageEnabled = false,
     ceilingExposure = null,
@@ -4423,6 +4429,7 @@ const state: EditorState = {
       designZonesEnabled,
       designWallsEnabled,
       designOpeningsEnabled,
+      designWallOpeningsEnabled,
       wallThicknessEnabled,
       customStorageEnabled,
       ceilingExposure,

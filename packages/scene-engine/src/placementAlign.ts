@@ -1,4 +1,5 @@
 import { rotateY, type Vec2 } from '@keyif/scene-schema';
+import { isOutdoorSpace } from './outdoorSpaces';
 import { isDollhouseDrawable, type DollhouseSpace } from './homeDollhouse';
 import { type HomePlanConnection, type HomePlanLevel } from './homePlan';
 import {
@@ -300,7 +301,7 @@ function roomOf(space: PlacementAlignSpace): Room | null {
 /** The rooms `sharedWalls` would consider on the solved levels, id-sorted. */
 function roomsOf(input: PlacementAlignInput, levelIds: ReadonlySet<string>): Room[] {
   return input.spaces
-    .filter((s) => levelIds.has(s.levelId) && isDollhouseDrawable(s, input.levels) && s.kind !== 'OUTDOOR' && s.roomType !== 'OUTDOOR')
+    .filter((s) => levelIds.has(s.levelId) && isDollhouseDrawable(s, input.levels) && !isOutdoorSpace(s))
     .map(roomOf)
     .filter((r): r is Room => r !== null)
     .sort((p, q) => byId(p.id, q.id));

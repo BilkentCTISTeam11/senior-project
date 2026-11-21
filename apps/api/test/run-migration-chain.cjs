@@ -526,7 +526,7 @@ async function s3(name) {
 }
 
 /**
- * CV3-09a: the five storage values of "ConfigModuleType" (20261120120000_cv3_storage_module_types) exist after the head migration, in
+ * CV3-09a: the five storage values of "ConfigModuleType" (20261122120000_cv3_storage_module_types) exist after the head migration, in
  * the order of the Prisma enum and the scene-schema list (kitchen types first), and the values are castable.
  */
 async function s3StorageModuleTypes(client) {

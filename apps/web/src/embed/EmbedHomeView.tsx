@@ -15,6 +15,7 @@ import { useHome, type HomeDetail } from '../rooms/homes.api';
 import { useOverviewContents } from '../rooms/overviewContents';
 import { pageOverviewHome } from '../rooms/overviewHome';
 import { initialState, normalizeState, stageUp, type OverviewHome, type OverviewState } from '../rooms/overviewStage';
+import type { WalkRequest } from '../rooms/homeWalkUrl';
 import { throttle } from '../lib/throttle';
 import { isEmbedded, onHostMessage, postToHost } from './host';
 import type { HostToWeb } from './protocol';
@@ -132,8 +133,16 @@ function EmbeddedHome({ id }: { id: string | undefined }) {
   const [stageState, setStageState] = useState<OverviewState | null>(null);
   const stage = useMemo(() => (overviewHome && overviewOn ? normalizeState(overviewHome, stageState ?? initialState(overviewHome)) : null), [overviewHome, overviewOn, stageState]);
   // The back handler is subscribed once; it reads the latest stage, home and the page's own path from here.
-  const backContext = useRef<{ overviewHome: OverviewHome | null; stage: OverviewState | null; path: string }>({ overviewHome: null, stage: null, path: '/' });
-  useEffect(() => { backContext.current = { overviewHome, stage, path: location.pathname + location.search }; });
+  // P3-7 S11e: the walk of a villa (the same `HomeOverview` mode as the web page; here its state is a component state, like the stage, so no
+  // new bridge message is needed: Gez / Çık are inside the page and the host's Back is the existing `host/back`). Back leaves the walk first.
+  const [walk, setWalk] = useState<WalkRequest | null>(null);
+  const backContext = useRef<{ overviewHome: OverviewHome | null; stage: OverviewState | null; path: string; walking: boolean }>({ overviewHome: null, stage: null, path: '/', walking: false });
+  useEffect(() => { backContext.current = { overviewHome, stage, path: location.pathname + location.search, walking: walk !== null }; });
+  // `exitTo` is the room the walker stood in: leaving lands the overview there; a teleport (`next` set) keeps the stage.
+  const onWalk = useCallback((next: WalkRequest | null, exitTo?: OverviewState) => {
+    setWalk(next);
+    if (!next && exitTo) setStageState(exitTo);
+  }, []);
 
   // The page only ever shows this home: any other navigation is handed to the host instead.
   const blocker = useBlocker(true);
@@ -163,7 +172,9 @@ function EmbeddedHome({ id }: { id: string | undefined }) {
   // asks the host to close the screen.
   useEffect(() => onHostMessage((message) => {
     if (message.type === 'host/back') {
-      const { overviewHome: oh, stage: current, path } = backContext.current;
+      const { overviewHome: oh, stage: current, path, walking } = backContext.current;
+      // The walk covers the screen: Back (Android back, iOS swipe-back) leaves it first and keeps the screen; the next Back climbs the stages.
+      if (walking) { backContext.current.walking = false; setWalk(null); postToHost({ type: 'nav', path }); return; }
       const up = oh && current ? stageUp(current, oh) : null;
       if (up) { backContext.current.stage = up; setStageState(up); postToHost({ type: 'nav', path }); return; } // two quick Backs climb two stages
       setDraft(null);
@@ -234,6 +245,8 @@ function EmbeddedHome({ id }: { id: string | undefined }) {
                 lowDetail
                 onDesign={(spaceId) => roomPicked(spaceId, 'design')}
                 onMenu={(spaceId) => roomPicked(spaceId, 'menu')}
+                walk={walk}
+                onWalk={onWalk}
               />
             </Suspense>
           </DollhouseBoundary>

@@ -100,12 +100,15 @@ describe('copy refusal for the design layer (LV-8 ADR-1 stage 1b)', () => {
   const floor = { id: 'f', kind: 'FLOOR_ZONE', polygon: [[0, 0], [1, 0], [1, 1], [0, 1]] };
   const ceilingZone = { id: 'c', kind: 'CEILING_ZONE', polygon: [[0, 0], [1, 0], [1, 1], [0, 1]], finish: { key: 'ceiling/paint-white' } };
   const wall = { id: 'w', kind: 'WALL_ZONE', wallId: 'w0', from: 0, to: 1 };
+  const wallOpening = { id: 'wo', kind: 'WALL_OPENING', wallId: 'w0', type: 'WINDOW', along: 1, width: 1.2, height: 1.2, sillHeight: 0.9 };
   const sky = { id: 's', kind: 'CEILING_OPENING', x: 1, z: 1, width: 1, depth: 1, wellDepth: 0.1, host: 'ROOF' };
   it.each([
     ['design-zones-v1', 'DESIGN_ZONES_ENABLED', floor],
     ['design-zones-v1', 'DESIGN_ZONES_ENABLED', ceilingZone],
     ['design-walls-v1', 'DESIGN_WALLS_ENABLED', wall],
     ['design-openings-v1', 'DESIGN_OPENINGS_ENABLED', sky],
+    // LV-8f-4: a copy of a design with a designed wall opening needs its own flag.
+    ['design-wall-openings-v1', 'DESIGN_WALL_OPENINGS_ENABLED', wallOpening],
   ])('%s: flag off is 422 FEATURE_DISABLED; flag on, or a scene without the family, copies', async (key, flag, zone) => {
     expect(await refusal(flags({ [flag]: false }).assertCopyFeatures(tx, layered([zone])))).toEqual([422, 'FEATURE_DISABLED', { feature: key }]);
     expect(await refusal(flags({ [flag]: true }).assertCopyFeatures(tx, layered([zone])))).toBeNull();
