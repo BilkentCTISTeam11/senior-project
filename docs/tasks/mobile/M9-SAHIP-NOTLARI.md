@@ -54,6 +54,13 @@ Kod bunları beklemeden ilerliyor. Gerçek müşteriye, canlı açılışa ve ya
 
 ## Günlük
 
+- **2026-11-21 (N4 ölçüm, `M9-N4-coverage-2026-11-21.md`):** gerçek taramalarda 79 değiştirilebilir eşyanın %71'ine
+  ürün var (dokunarak dahil), otomatik yalnız %6. Mutfaktaki 30 dolap kutu kalıyor (N7'nin önemi arttı). Katalog
+  eksikleri: kapı (21) ve pencere (11) ürünü yok; dolap, fırın, TV, 235–251 cm kanepe, ayakkabılık, TV ünitesi, mikrodalga,
+  226–230 cm yemek masası ölçüye uymuyor. Masa/raf üstü 14 eşyanın hiçbiri ölçüsüne uyan ürün bulamadı. Kayıtlı
+  oda belgelerinde hiç `lighting.*` eşya yok (spot önerisi N8 için önce nedenine bakılacak). Liste katalog penceresine
+  senin onayınla gidecek.
+
 - **2026-11-21 (N3 denemesi):** Yerel demodaki 7 gerçek taramanın renkleri okundu (yalnız SELECT). Ham duvar renkleri
   griye ve yeşil-sarıya kaymış; düzeltince bütün duvarlar ve tavanlar beyaz çıkıyor. Varsayılan zaten beyaz olduğu için
   senin evinde renk özelliği görünür bir fark yaratmaz; yalnız boyalı odalarda işe yarar. Zemin rengi parke ile seramiği
