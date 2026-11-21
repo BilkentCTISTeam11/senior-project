@@ -210,23 +210,31 @@ export async function convertOpeningFixtures(
     const receipt = receiptByAsset.get(row.name)!;
     if (receipt.outputGlbSha256 !== sha256(glb)) throw new Error('opening_receipt_mismatch');
     const { front, modelProvenance } = fixtureProvenance(input.handoff, row.licence);
+    // CV2-16g1b: a set with a node contract (g1b) also measures the glTF nodes (real names, identity, world bounds) of both GLBs.
+    const nodes = set.kind === 'opening' && set.nodeContract === true;
     const primary = {
-      ...(await inspectModelBuffer(glb, pathOf(row.name, '.glb'), { names: true })),
+      ...(await inspectModelBuffer(glb, pathOf(row.name, '.glb'), { names: true, nodes })),
       front,
     };
     keep(glb);
     // CV2-16g2a: the g2a set merges the glass panes and drops the spacer in the derivative (`opening-mobile.ts`); g1a and g3a use the generic one.
     const mobileBytes =
-      input.mobileGlbs?.get(row.name) ?? (await buildOpeningMobileGlb(glb, set.mobileGlass));
+      input.mobileGlbs?.get(row.name) ??
+      (await buildOpeningMobileGlb(glb, set.mobileGlass, {
+        perNode: set.mobileGlassPerNode === true,
+      }));
     const mobile = {
       ...(await inspectModelBuffer(mobileBytes, pathOf(row.name, '.mobile.glb'), {
         names: true,
+        nodes,
       })),
       front,
     };
     // The mobile derivative must keep the primary's glass: identical names and glass count (g1a, g3a), or the merged panes of a glass
     // material without the spacer (g2a, `openingMobileGlassMismatch`).
-    if (openingMobileGlassMismatch(set.mobileGlass, primary, mobile))
+    if (
+      openingMobileGlassMismatch(set.mobileGlass, primary, mobile, set.mobileGlassPerNode === true)
+    )
       throw new Error('opening_mobile_glass_mismatch');
     keep(mobileBytes);
     const images = [] as Awaited<ReturnType<typeof inspectImageBuffer>>[];

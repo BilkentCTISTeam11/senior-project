@@ -1,0 +1,42 @@
+[
+  {
+    "type": "PRIVACY",
+    "version": 1,
+    "locale": "tr",
+    "sha256": "f67d379de3c1b327cb20b921671457d276fc4d99cd91327842db70c0992b1b26",
+    "effectiveAt": null,
+    "draft": true
+  },
+  {
+    "type": "DETECTOR",
+    "version": 1,
+    "locale": "tr",
+    "sha256": "2f82b80c4012edd88fcb39d4d03bdb48005b92f31e81b827e3ffeacc1a29ac98",
+    "effectiveAt": null,
+    "draft": true
+  },
+  {
+    "type": "OBJECT_PHOTOS",
+    "version": 1,
+    "locale": "tr",
+    "sha256": "d47e0b03c64a9992288a43b2f26119764cb33b0b166a86e8595a8d08c8ab95bc",
+    "effectiveAt": null,
+    "draft": true
+  },
+  {
+    "type": "OBJECT_PHOTOS_GEN",
+    "version": 1,
+    "locale": "tr",
+    "sha256": "2ba032d7e558f1b2ec2e7e3518d14e5a44ba8a428ebc4ad53486fbb64fbabc73",
+    "effectiveAt": null,
+    "draft": true
+  },
+  {
+    "type": "TRAINING",
+    "version": 1,
+    "locale": "tr",
+    "sha256": "6681671d508dc84a144b7bac61cb43fd1ce063e7c2b39a8774e45ebe12dafb0a",
+    "effectiveAt": null,
+    "draft": true
+  }
+]

@@ -15,11 +15,13 @@ import {
   openingsAboveCeiling,
   effectiveCeilingRecess,
   newRecessDropOffenders,
+  recessDropFailures,
   verticalFit,
   type PlacementIssue,
   type PreviousAnchors,
   type PreviousSurfaceBindings,
   type TemplateCatalog,
+  type WallSpanRemap,
 } from '@keyif/scene-engine';
 import { type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { type EditorProduct } from './editor.api';
@@ -41,6 +43,8 @@ export interface RoomChangeImpact {
    * removed), by the shared `newRecessDropOffenders` predicate the server's room-save gate uses. Blocks the save; nothing is clamped.
    */
   recessSpots: string[];
+  /** LV-8d-3: the part of `recessSpots` whose plane became a thin slab (a cloud or a cove lip takes no recessed spot): its own copy. */
+  recessSlabSpots?: string[];
   /** Room-wall doors/windows newly (or further) above the new ceiling height (`openingsAboveCeiling`). */
   openings: string[];
   /** Chandeliers/pendants whose drop gets shorter (D4) or that go flush. */
@@ -75,13 +79,15 @@ export function roomChangeImpact(
     /** Merge with CV3: the open design's custom-furniture baseline and template catalogue (kitchen runs). */
     customFurnitureBaseline?: EditorFurnitureBaseline;
     templates?: TemplateCatalog;
+    /** Review fix: a rectangle resize carries the rails that follow no window with the wall spans, exactly as the save does. */
+    wallSpanRemap?: WallSpanRemap;
   } = {},
 ): RoomChangeImpact {
   const customBaseline = baselines.customFurnitureBaseline ?? emptyFurnitureBaseline();
   const next = relevelForRoom(oldRoom, newRoom, scene, products, {
     templates: baselines.templates ?? customBaseline.templates ?? new Map(),
     runPoses: customBaseline.runPoses,
-  });
+  }, undefined, baselines.wallSpanRemap);
   const validate = (room: RoomDocument, s: SceneDocument) =>
     validateEditorScene(
       room,
@@ -138,6 +144,8 @@ export function roomChangeImpact(
     .filter(([id, overflow]) => overflow > Math.max(0, capturedBefore.get(id) ?? 0) + 1e-6)
     .map(([id]) => id);
   const recessSpots = newRecessDropOffenders(oldRoom, newRoom, next, dims);
+  const slabFailures = recessSpots.length > 0 ? recessDropFailures(newRoom, next, dims) : null;
+  const recessSlabSpots = recessSpots.filter((id) => slabFailures?.get(id)?.reason === 'recess-slab');
   const above = new Set([...aboveCeiling, ...recessSpots]);
   const blocked = new Map<string, PlacementIssue['code']>();
   for (const issue of newIssues) {
@@ -150,6 +158,7 @@ export function roomChangeImpact(
     aboveCeiling,
     capturedAbove,
     recessSpots,
+    ...(recessSlabSpots.length > 0 ? { recessSlabSpots } : {}),
     openings: openingsAboveCeiling(oldRoom, newRoom).map((o) => o.id),
     shortened,
     loweredWallItems,

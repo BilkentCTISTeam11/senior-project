@@ -1,0 +1,436 @@
+{
+ "name": "l6-reflection",
+ "note": "L6 (rev 2.5): a located ceiling light (>= 3 observations) whose depth point lies more than 0.05 m outside the closed 6 x 6 footprint is a reflection (spotlight, chandelier, track light, linear light); a point 0.03 m outside stays; no evidence or 2 observations is undecidable",
+ "room": {
+  "floor": 0,
+  "ceiling": 2.7,
+  "walls": [
+   {
+    "id": "6F1C2D3E-0000-4000-8000-00000000000A",
+    "x": 0,
+    "y": 1.35,
+    "z": -3,
+    "yaw": 0,
+    "width": 6,
+    "height": 2.7
+   },
+   {
+    "id": "6F1C2D3E-0000-4000-8000-00000000000B",
+    "x": 3,
+    "y": 1.35,
+    "z": 0,
+    "yaw": 1.5707963267948966,
+    "width": 6,
+    "height": 2.7
+   },
+   {
+    "id": "6F1C2D3E-0000-4000-8000-00000000000C",
+    "x": 0,
+    "y": 1.35,
+    "z": 3,
+    "yaw": 0,
+    "width": 6,
+    "height": 2.7
+   },
+   {
+    "id": "6F1C2D3E-0000-4000-8000-00000000000D",
+    "x": -3,
+    "y": 1.35,
+    "z": 0,
+    "yaw": 1.5707963267948966,
+    "width": 6,
+    "height": 2.7
+   }
+  ],
+  "openings": [],
+  "objects": []
+ },
+ "classes": {
+  "mirror": {
+   "key": "decor.mirror",
+   "anchors": [
+    "WALL"
+   ],
+   "glassProne": true,
+   "threshold": 0.85
+  },
+  "painting_frame": {
+   "key": "decor.wall_art",
+   "anchors": [
+    "WALL"
+   ],
+   "glassProne": true,
+   "threshold": 0.85
+  },
+  "air_conditioner": {
+   "key": "climate.air_conditioner",
+   "anchors": [
+    "WALL"
+   ],
+   "glassProne": true,
+   "threshold": 0.7
+  },
+  "chandelier": {
+   "key": "lighting.chandelier",
+   "anchors": [
+    "CEILING"
+   ],
+   "glassProne": true,
+   "threshold": 0.7
+  },
+  "spotlight": {
+   "key": "lighting.spotlight",
+   "anchors": [
+    "CEILING"
+   ],
+   "glassProne": false,
+   "threshold": 0.7
+  },
+  "potted_plant": {
+   "key": "decor.plant",
+   "anchors": [
+    "FLOOR"
+   ],
+   "glassProne": false,
+   "threshold": 0.7
+  },
+  "curtain": {
+   "key": "textiles.curtain",
+   "anchors": [
+    "WALL"
+   ],
+   "glassProne": false,
+   "threshold": 0.7
+  },
+  "ceiling_fan": {
+   "key": "climate.ceiling_fan",
+   "anchors": [
+    "CEILING"
+   ],
+   "glassProne": false,
+   "threshold": 0.7
+  },
+  "vacuum_cleaner": {
+   "key": "appliances",
+   "anchors": [
+    "FLOOR"
+   ],
+   "glassProne": false,
+   "threshold": 0.7
+  },
+  "robot_vacuum": {
+   "key": "appliances",
+   "anchors": [
+    "FLOOR"
+   ],
+   "glassProne": false,
+   "threshold": 0.7
+  },
+  "linear_light": {
+   "key": "lighting.ceiling",
+   "anchors": [
+    "CEILING"
+   ],
+   "glassProne": false,
+   "threshold": 0.7
+  },
+  "track_light": {
+   "key": "lighting.track",
+   "anchors": [
+    "CEILING"
+   ],
+   "glassProne": false,
+   "threshold": 0.7
+  }
+ },
+ "clusters": [
+  {
+   "id": "S_in",
+   "cls": "spotlight",
+   "surface": "ceiling",
+   "position": [
+    0,
+    2.7,
+    0
+   ],
+   "size": [
+    0.15,
+    0.15
+   ],
+   "n": 6,
+   "maxScore": 0.95,
+   "ev": {
+    "obs": 5,
+    "depthOk": 0,
+    "points": [
+     [
+      0.5,
+      2.5,
+      0.5
+     ]
+    ]
+   }
+  },
+  {
+   "id": "S_out",
+   "cls": "spotlight",
+   "surface": "ceiling",
+   "position": [
+    1,
+    2.7,
+    1
+   ],
+   "size": [
+    0.15,
+    0.15
+   ],
+   "n": 6,
+   "maxScore": 0.95,
+   "ev": {
+    "obs": 5,
+    "depthOk": 0,
+    "points": [
+     [
+      4.5,
+      2.5,
+      0.0
+     ]
+    ]
+   }
+  },
+  {
+   "id": "C_out",
+   "cls": "chandelier",
+   "surface": "ceiling",
+   "position": [
+    -1,
+    2.7,
+    -1
+   ],
+   "size": [
+    0.5,
+    0.5
+   ],
+   "n": 8,
+   "maxScore": 0.95,
+   "ev": {
+    "obs": 5,
+    "depthOk": 0,
+    "points": [
+     [
+      -5,
+      2.0,
+      0.0
+     ]
+    ]
+   }
+  },
+  {
+   "id": "S_edge",
+   "cls": "spotlight",
+   "surface": "ceiling",
+   "position": [
+    -1.5,
+    2.7,
+    1.5
+   ],
+   "size": [
+    0.15,
+    0.15
+   ],
+   "n": 6,
+   "maxScore": 0.95,
+   "ev": {
+    "obs": 5,
+    "depthOk": 0,
+    "points": [
+     [
+      3.03,
+      2.5,
+      0.0
+     ]
+    ]
+   }
+  },
+  {
+   "id": "S_noev",
+   "cls": "spotlight",
+   "surface": "ceiling",
+   "position": [
+    1.5,
+    2.7,
+    -1.5
+   ],
+   "size": [
+    0.15,
+    0.15
+   ],
+   "n": 6,
+   "maxScore": 0.95
+  },
+  {
+   "id": "S_few",
+   "cls": "spotlight",
+   "surface": "ceiling",
+   "position": [
+    -2,
+    2.7,
+    -2
+   ],
+   "size": [
+    0.15,
+    0.15
+   ],
+   "n": 6,
+   "maxScore": 0.95,
+   "ev": {
+    "obs": 2,
+    "depthOk": 0,
+    "points": [
+     [
+      4.5,
+      2.5,
+      0.0
+     ]
+    ]
+   }
+  },
+  {
+   "id": "T_out",
+   "cls": "track_light",
+   "surface": "ceiling",
+   "position": [
+    2,
+    2.7,
+    2
+   ],
+   "size": [
+    0.8,
+    0.1
+   ],
+   "n": 6,
+   "maxScore": 0.95,
+   "ev": {
+    "obs": 5,
+    "depthOk": 0,
+    "points": [
+     [
+      0,
+      2.5,
+      -6
+     ]
+    ]
+   }
+  },
+  {
+   "id": "T_in",
+   "cls": "track_light",
+   "surface": "ceiling",
+   "position": [
+    -2,
+    2.7,
+    2
+   ],
+   "size": [
+    0.8,
+    0.1
+   ],
+   "n": 6,
+   "maxScore": 0.95,
+   "ev": {
+    "obs": 5,
+    "depthOk": 0,
+    "points": [
+     [
+      0,
+      2.5,
+      0
+     ]
+    ]
+   }
+  },
+  {
+   "id": "L_out",
+   "cls": "linear_light",
+   "surface": "ceiling",
+   "position": [
+    2,
+    2.7,
+    -2
+   ],
+   "size": [
+    1.0,
+    0.1
+   ],
+   "n": 6,
+   "maxScore": 0.95,
+   "ev": {
+    "obs": 5,
+    "depthOk": 0,
+    "points": [
+     [
+      -4,
+      2.5,
+      2
+     ]
+    ]
+   }
+  }
+ ],
+ "expect": {
+  "S_in": {
+   "reject": null,
+   "gates": {
+    "L6": "pass"
+   }
+  },
+  "S_out": {
+   "reject": "reflection",
+   "gates": {
+    "L6": "fail"
+   }
+  },
+  "C_out": {
+   "reject": "reflection",
+   "gates": {
+    "L6": "fail"
+   }
+  },
+  "S_edge": {
+   "reject": null,
+   "gates": {
+    "L6": "pass"
+   }
+  },
+  "S_noev": {
+   "reject": null,
+   "gates": {
+    "L6": "undecidable"
+   }
+  },
+  "S_few": {
+   "reject": null,
+   "gates": {
+    "L6": "undecidable"
+   }
+  },
+  "T_out": {
+   "reject": "reflection",
+   "gates": {
+    "L6": "fail"
+   }
+  },
+  "T_in": {
+   "reject": null,
+   "gates": {
+    "L6": "pass"
+   }
+  },
+  "L_out": {
+   "reject": "reflection",
+   "gates": {
+    "L6": "fail"
+   }
+  }
+ }
+}

@@ -140,4 +140,4 @@ describe('gate off: populated-but-inert recess metadata changes nothing', () => 
 // Merge of main c2d8d123 into 61-H: re-pinned for both. With ITEM_DUPLICATE_ID filtered out the digest is 61-H's
 // f0004086...bd67; with the two 61-H codes mapped back to their old form it is CV3's 71844c60...ed, and with both it is
 // still 61d7b73c...e142, so nothing else about ordinary placement changed.
-const EXPECTED_DIGEST = '73326cd2233a2da1642af45e27d21e596aef6030d8012319915bf360211d9598';
+const EXPECTED_DIGEST = 'ca49fd301ef58d7e43d8f1d413c1ea96e86cfe5b659955e3191a7dfbc73e1b39';

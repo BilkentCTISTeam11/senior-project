@@ -1,0 +1,32 @@
+# Third-party notices
+
+The repository has no earlier third-party notice file; the catalogue credits (models, photos, textures) live in the app's
+"Licences and credits" screen and the catalogue API. This file records software and data that the apps use but the catalogue
+credits do not cover. Keep it in step with `apps/mobile/src/capture/detectorCredits.ts`.
+
+## Room detector model (M9-1g)
+
+The on-device room detector (`yolox-final-2026-11-all60-full-pretrained-v1`, downloaded only to accounts with the detector) is a
+YOLOX-S network initialised from the public COCO-pretrained YOLOX-S weights and trained on our own labelled data.
+
+- **YOLOX** (code and the COCO-pretrained starting weights `yolox_s.pth`, release `0.1.1rc0`): Megvii Technology / Megvii-BaseDetection,
+  licensed under the **Apache License 2.0**. Source and licence text: https://github.com/Megvii-BaseDetection/YOLOX (file `LICENSE`).
+  The licence text must accompany any redistribution of the weights.
+- **COCO 2017 annotations**: COCO Consortium, licensed under **CC BY 4.0** (https://creativecommons.org/licenses/by/4.0/);
+  https://cocodataset.org. The model was changed (retrained and re-exported to Core ML).
+- **Not covered by the above:** COCO *images* are Flickr content under per-image licences. Their rights must be settled before
+  the model is marked `CLEARED` (see `docs/tasks/mobile/M9-1g-detector-model-swap.md` section 9).
+
+## Scan-to-editor matcher image embedder (M9-4 P1b)
+
+The matcher (`apps/worker/src/room-match`, the `matcher` compose service) embeds catalogue photos and the crops of a scanned object with the vision
+tower of SigLIP 2 base and compares them. The weights are not in the repository or the image: the operator mounts one ONNX file and pins its sha256.
+
+- **SigLIP 2 base** (`google/siglip2-base-patch16-224`, revision `75de2d55ec2d0b4efc50b3e9ad70dba96a7b2fa2`): Google, licensed under the
+  **Apache License 2.0** (https://huggingface.co/google/siglip2-base-patch16-224, model card licence field). The vision tower with its projection head
+  was exported unchanged to ONNX fp32 (opset 17, `pixel_values` to `image_embeds`, 768-d); the file's sha256 is in `infra/.env.matcher.example`.
+  The licence text must accompany any redistribution of the file.
+- **ONNX Runtime for Node** (`onnxruntime-node` 1.31.1, CPU execution provider only): Microsoft, licensed under the **MIT License**
+  (https://github.com/microsoft/onnxruntime). Its install script (which only fetches optional CUDA libraries) is disabled in `pnpm-workspace.yaml`.
+- Not covered here: whether catalogue product photos (ABO, vendor photos) may be used as embedding inputs is a separate per-source licence question
+  (spec `docs/tasks/mobile/M9-4-scan-to-editor-matcher-worker.md` section 6), answered with catalog-v2 before the vectors are written on live.

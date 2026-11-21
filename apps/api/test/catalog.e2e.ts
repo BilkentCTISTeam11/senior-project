@@ -121,6 +121,17 @@ describe('catalog: vendor listings and public discovery', () => {
     const byVendorName = await t.http().get(`/api/v1/products?q=Koltuk Evi ${stamp}`).expect(200);
     expect(byVendorName.body.total).toBeGreaterThanOrEqual(1);
 
+    // Search as you type: the last word matches as a prefix, also past the stem ("koltuk" stems to 'kol').
+    for (const typed of ['kırm', 'kirmizi kolt', 'Kırmızı Koltu', 'kirmizi k']) {
+      const partial = await t.http().get(`/api/v1/products?q=${encodeURIComponent(typed)}&category=${rootSlug}`).expect(200);
+      expect(partial.body.items.map((p: { name: string }) => p.name), typed).toContainEqual(expect.stringContaining('Kırmızı'));
+    }
+    // A word in quotes, a negated word and a finished query are not prefixes.
+    const quoted = await t.http().get(`/api/v1/products?q=${encodeURIComponent('"kolt"')}&category=${rootSlug}`).expect(200);
+    expect(quoted.body.total).toBe(0);
+    const lone = await t.http().get(`/api/v1/products?q=k&category=${rootSlug}`).expect(200);
+    expect(lone.body.total).toBe(0);
+
     const priced = await t.http().get(`/api/v1/products?category=${rootSlug}&priceMax=1000`).expect(200);
     expect(priced.body.total).toBe(0);
 
@@ -141,6 +152,20 @@ describe('catalog: vendor listings and public discovery', () => {
     const root = tree.body.find((c: { slug: string }) => c.slug === rootSlug);
     expect(root.productCount).toBe(1);
     expect(root.children[0].children[0].productCount).toBe(1);
+  });
+
+  it('P3-2m review L3: an ENTRANCE room-type query returns the hallway categories; TERRACE and GARDEN the outdoor ones', async () => {
+    const q = async (roomType: string) => (await t.http().get('/api/v1/products').query({ category: rootSlug, roomType }).expect(200)).body.total as number;
+    expect(await q('ENTRANCE')).toBe(0);
+    await t.prisma.category.update({ where: { id: leafId }, data: { roomTypes: ['LIVING', 'HALLWAY', 'OUTDOOR'] } });
+    try {
+      expect(await q('HALLWAY')).toBe(1);
+      expect(await q('ENTRANCE')).toBe(1);
+      expect(await q('TERRACE')).toBe(1);
+      expect(await q('GARDEN')).toBe(1);
+    } finally {
+      await t.prisma.category.update({ where: { id: leafId }, data: { roomTypes: ['LIVING'] } });
+    }
   });
 
   it('combines room types with category and inherits ancestor tags without sibling leakage', async () => {

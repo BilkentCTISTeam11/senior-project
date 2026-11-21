@@ -37,7 +37,7 @@ describe('raised floor areas', () => {
       validateRaisedAreas({
         ...room,
         raisedAreas: [room.raisedAreas[0]!, { ...room.raisedAreas[0]!, id: 'second' }],
-      }),
+      }, { raisedMax: 1 }),
     ).toContainEqual(expect.objectContaining({ code: 'TOO_MANY_RAISED_AREAS' }));
     expect(
       validateRaisedAreas({ ...room, raisedAreas: [{ ...room.raisedAreas[0]!, elevation: 0.01 }] }),

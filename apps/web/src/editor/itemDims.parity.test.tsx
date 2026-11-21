@@ -11,6 +11,8 @@ import { itemOutline } from './three/MeasurementOverlay';
 import { modelUrlOf } from './three/PlacedItemMesh';
 
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ i18n: { language: 'en' }, t: (key: string) => key }) }));
+// P3-6i: the plan's home-stairs layer reads the API client, which these tests do not load.
+vi.mock('./PlanHomeStairs', () => ({ PlanHomeStairs: () => null }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 /** CV3-01a Part C parity in the editor: one template product placed at 0.6 m and at 0.9 m. */

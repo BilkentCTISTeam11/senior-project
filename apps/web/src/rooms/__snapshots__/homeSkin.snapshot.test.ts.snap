@@ -1,0 +1,39 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`the home skin of the Evim fixture (golden for the S5 extraction) > HIGH detail 1`] = `
+{
+  "detail": "HIGH",
+  "rows": [
+    "01a1920a-6456-710d-862a-3a7aba808b95 skin v248 i372 0796800d8410",
+    "01a1920a-6456-710d-862a-3a7aba808b95 plinth v56 i84 f573f1f995e9",
+    "01a1920a-6456-710d-862a-3a7aba808b95 band v62 i96 e6738a8fb35e",
+    "01a1920a-6456-710d-862a-3a7aba808b95 frame v52 i78 dd2bbd1df150",
+    "01a1920a-6456-710d-862a-3a7aba808b95 glass v12 i18 5b30269fcc2c",
+    "01a1920a-6456-710d-862a-3a7aba808b95 roof v30 i48 c20aed7ee5a3",
+    "01a1920f-e658-733d-898c-7c127287ed18 skin v248 i372 71f14acb97eb",
+    "01a1920f-e658-733d-898c-7c127287ed18 band v182 i312 f8752a10e8d8",
+    "01a1920f-e658-733d-898c-7c127287ed18 frame v76 i114 65db12bc6db0",
+    "01a1920f-e658-733d-898c-7c127287ed18 glass v16 i24 94be5ca5bcda",
+    "01a1920f-e658-733d-898c-7c127287ed18 roof v150 i198 ca649f9cf19f",
+  ],
+  "triangles": 572,
+}
+`;
+
+exports[`the home skin of the Evim fixture (golden for the S5 extraction) > LOW detail 1`] = `
+{
+  "detail": "LOW",
+  "rows": [
+    "01a1920a-6456-710d-862a-3a7aba808b95 skin v200 i300 d7d1dbaf348d",
+    "01a1920a-6456-710d-862a-3a7aba808b95 plinth v56 i84 f573f1f995e9",
+    "01a1920a-6456-710d-862a-3a7aba808b95 band v56 i84 e49b1591c480",
+    "01a1920a-6456-710d-862a-3a7aba808b95 glass v12 i18 dbd7b2d923f6",
+    "01a1920a-6456-710d-862a-3a7aba808b95 roof v30 i48 c20aed7ee5a3",
+    "01a1920f-e658-733d-898c-7c127287ed18 skin v184 i276 573617dc6091",
+    "01a1920f-e658-733d-898c-7c127287ed18 band v64 i96 ac4454033451",
+    "01a1920f-e658-733d-898c-7c127287ed18 glass v16 i24 6fd72bef6156",
+    "01a1920f-e658-733d-898c-7c127287ed18 roof v150 i198 ca649f9cf19f",
+  ],
+  "triangles": 376,
+}
+`;

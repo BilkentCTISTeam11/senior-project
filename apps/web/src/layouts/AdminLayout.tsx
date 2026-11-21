@@ -16,7 +16,7 @@ function initialsOf(name?: string, fallback = 'A'): string {
 }
 
 /**
- * Admin console shell (Figma "Header — Admin"): dark bar with the ADMIN chip, the admin's initials (password) and
+ * Admin console shell (Figma "Header — Admin"): dark bar with the ADMIN chip, the admin's initials (profile settings) and
  * sign-out. Every section, the activity log included, is in the bottom bar (AdminBottomNav), as in the vendor portal.
  * Admin accounts have no customer side, so nothing here leads to the storefront. The API checks admin rights live
  * on every request; RequireRole only keeps other roles out of the client routes.
@@ -41,9 +41,9 @@ export function AdminLayout() {
           </span>
           <div className="flex-1" />
           <NavLink
-            to="/admin/account/password"
-            aria-label={t('settings.changePassword')}
-            title={t('settings.changePassword')}
+            to="/admin/account"
+            aria-label={t('admin.profile.title')}
+            title={t('admin.profile.title')}
             className="flex size-9 items-center justify-center rounded-full bg-copper-500 text-xs font-semibold text-white hover:bg-copper-600"
           >
             {initialsOf(me.data?.name, principal?.email.slice(0, 1).toUpperCase())}

@@ -713,6 +713,7 @@ export function normalizeRoomPlan(plan: RoomPlan, ctx: NormalizeContext): Normal
   }));
 
   // 11. assemble and validate exactly as create will
+  // raw-room: a room draft is a fact, not a design
   const assemble = (list: { structure: RoomStructure; index: number }[]) => RoomDocumentSchema.safeParse({
     schemaVersion: 1,
     source: shape.kind === 'RECT' ? 'CONFIGURATOR_RECT' : 'CONFIGURATOR_POLYGON',

@@ -6,18 +6,25 @@ import { isApiError } from '../api/client';
 import { Alert } from '../components/ui/Alert';
 import { ToastViewport } from '../components/ui/Toast';
 import { fetchModularCatalogueForScene, fetchProductsBatch, fetchTemplateCatalog, missingSceneCapabilities, useDesign, useRoom, useSaveDesign } from './editor.api';
-import { useEditorStore } from './editor.store';
+import { saveSkipped, useEditorStore } from './editor.store';
+import { useFrozenDuringRunDrag } from './useFrozenDuringRunDrag';
 import { blockedSaveReason } from './issues';
 import { EditorShell } from './EditorShell';
 import { ShareDialog } from './share/ShareDialog';
 import { editorProductIds } from './surfaceProducts';
 import { useEditorDeepLink } from './useEditorDeepLink';
+import { useEditorGestureLock } from './useEditorGestureLock';
 import { useApplyOpeningProduct } from './useOpeningsPersist';
 import { useEditorIntents } from './usePlaceProduct';
+import { usePendingPlacements } from './usePendingPlacements';
 import { DefaultSpotsNotice, useDefaultSpotCount } from './defaultSpotsUi';
 import { toErrorText } from '../lib/errorText';
+import { usePrefetchCategoryTrees } from '../catalog/categories.api';
+import { useMatchProposal } from './match/useMatchProposal';
 
-const AUTOSAVE_IDLE_MS = 2 * 60 * 1000; // FR-DSN-11
+// FR-DSN-11. Owner decision 2026-11-11 (ClickUp z8tj1hf692): 10 s idle instead of 2 min, so an edit reaches the server
+// before the user leaves or wonders whether it was kept.
+const AUTOSAVE_IDLE_MS = 10_000;
 
 /**
  * Screens 10–13 — Design editor [FR-DSN-01…04, 10, 11, 15…18, 20, 22, 23, 25, 26 · FR-MOB-05].
@@ -25,15 +32,22 @@ const AUTOSAVE_IDLE_MS = 2 * 60 * 1000; // FR-DSN-11
  * top-left menu + save · top-right running total + summary · right tool rail with panels ·
  * bottom-left Kamera menu (views and the tour) · reset view · bottom-right undo/redo.
  */
+/** How long a save-failed banner stays (task 59: the same 8 s as the issue pills). */
+const SAVE_ERROR_MS = 8000;
+
 export function EditorPage() {
   const { t } = useTranslation();
   const { designId } = useParams();
   const navigate = useNavigate();
+  // Task 65: the page does not zoom, scroll or rubber-band while the editor is open (restored on leaving).
+  useEditorGestureLock();
   const design = useDesign(designId);
+  usePrefetchCategoryTrees(); // CV2-22: both category trees are warm before the catalogue sheet needs them
   const room = useRoom(design.data?.roomId);
   const save = useSaveDesign(designId);
   const applyOpeningProduct = useApplyOpeningProduct();
-  const store = useEditorStore();
+  // CV3-05a3 phone test: held while a run drag writes the scene every frame (a page render re-configures the canvas).
+  const store = useFrozenDuringRunDrag((s) => s);
   // CV3-01a (review C-F10): a design that needs a scene capability this build lacks opens read-only, so nothing is
   // edited that could never be saved.
   const outdatedScene = design.data ? missingSceneCapabilities(design.data.scene).length > 0 : false;
@@ -42,6 +56,8 @@ export function EditorPage() {
   useEditorDeepLink(designId, editable);
   const [shareOpen, setShareOpen] = useState(false);
   const { notice: placeNotice, spotsAdded, dismissSpots, limit: placementLimit } = useEditorIntents(designId, editable, applyOpeningProduct);
+  // M9-1f part 2: the per-design "Yerleştirilecekler" tray and the host's one-shot `placePending` hand-off.
+  usePendingPlacements(designId, editable, placementLimit);
   // The notice goes once no default spot is left (removed, or the placement undone).
   const liveSpots = useDefaultSpotCount();
   // Task 58-A: duplicate (toolbar and Ctrl+D) reads the same plan limit as the catalogue from the store; undefined
@@ -54,7 +70,7 @@ export function EditorPage() {
   const [saveError, setSaveError] = useState<string | null>(null);
   // CV3-01a: the API refused this build's save (the design needs a scene capability it lacks): no further saves.
   const outdated = useRef(false);
-  // A save refused as too large (413) stops autosave until a manual save succeeds.
+  // A save refused as too large (413) or over the plan quota stops autosave until a manual save succeeds.
   const autosaveOff = useRef(false);
 
   // Load: design + room + catalog snapshot for every product in the scene.
@@ -83,6 +99,15 @@ export function EditorPage() {
           products,
           templates,
           customFurnitureEnabled: design.data!.features?.customFurniture ?? false,
+          curtainLayersEnabled: design.data!.features?.curtainLayers ?? false,
+          skirtingEnabled: design.data!.features?.skirting ?? false,
+          materialColorEnabled: design.data!.features?.materialColor ?? false,
+          designZonesEnabled: design.data!.features?.designZones ?? false,
+          designWallsEnabled: design.data!.features?.designWalls ?? false,
+          designOpeningsEnabled: design.data!.features?.designOpenings ?? false,
+          designWallOpeningsEnabled: design.data!.features?.designWallOpenings ?? false,
+          wallThicknessEnabled: design.data!.features?.wallThickness ?? false,
+          ceilingExposure: design.data!.ceilingExposure ?? null,
           modularCatalog: modular?.catalog ?? null,
           ...(modular ? { modularVisibleProductIds: modular.visibleProductIds } : {}),
           modularEnabled: design.data!.features?.modular ?? false,
@@ -101,28 +126,48 @@ export function EditorPage() {
     };
   }, [design.data, room.data, loaded, outdatedScene, t]);
 
-  /** Resolves to the error text shown, or null when it saved (61-H: the room form awaits this). */
-  const doSave = async (autosave = false): Promise<string | null> => {
-    const s = useEditorStore.getState();
-    if (s.readOnly || !s.scene || !s.designId) return t('common.error');
+  // Task 59 (owner test 2026-11-10): the save-failed banner fades like the other notices. The two banners that carry
+  // the "reload" action (version conflict, outdated scene) stay, because the editor cannot recover without it.
+  useEffect(() => {
+    if (!saveError) return;
+    if (saveError === t('editor.conflict') || saveError === t('apiErrors.SCENE_CAPABILITY_REQUIRED')) return;
+    const timer = window.setTimeout(() => setSaveError(null), SAVE_ERROR_MS);
+    return () => window.clearTimeout(timer);
+  }, [saveError, t]);
+
+  /**
+   * Resolves to the error text shown, or null when it saved (61-H: the room form awaits this). `blocked` is true when
+   * the server refused it with PLACEMENT_BLOCKED (task 59: only the manual save paths open the issues panel then).
+   */
+  const runSave = async (autosave = false, noNavigate = false): Promise<{ message: string | null; blocked: boolean }> => {
+    const first = useEditorStore.getState();
+    if (first.readOnly || !first.scene || !first.designId) return { message: t('common.error'), blocked: false };
     // A save bumps the design version: a same-key retry of a pending AI request would then meet VERSION_CONFLICT.
-    if (s.aiPhase === 'pending') return null;
-    if (save.isPending) return t('editor.roomHeight.designSaveBusy');
+    if (first.aiPhase === 'pending') return { message: null, blocked: false };
+    if (save.isPending) return { message: t('editor.roomHeight.designSaveBusy'), blocked: false };
     // 61-H review 5: no autosave while a room save runs (its own design save comes first, through flushDesignSave).
-    if (autosave && (s.roomSavePending || s.autosaveHold > 0)) return null;
+    if (autosave && (first.roomSavePending || first.autosaveHold > 0)) return { message: null, blocked: false };
     // CV3 (merge): after a too-large save, autosave stays off until a manual save succeeds (a pending autosave timer
     // is not cleared from here: doSave is read by an effect through doSaveRef, so it must not write the timer ref).
-    if (autosave && autosaveOff.current) return null;
+    if (autosave && autosaveOff.current) return { message: null, blocked: false };
+    // CV3-05a §5.1 (M6): never while dragging (a transient scene); a pending stepper chain is committed first.
+    if (saveSkipped(first)) return { message: null, blocked: false };
+    first.flushRunSteps();
+    const s = useEditorStore.getState();
+    if (saveSkipped(s) || !s.scene || !s.designId) return { message: null, blocked: false };
     if (outdated.current) {
       const message = t('apiErrors.SCENE_CAPABILITY_REQUIRED');
       setSaveError(message);
-      return message;
+      return { message, blocked: false };
     }
     setSaveError(null);
     let message: string;
     // CV2-19 C: a new-room default surface product the server refuses (delisted since the page loaded) is put back to the built-in
     // key (only the target the refusal names) and the save is retried, once per target, so a stale default can never leave the design dirty and unsaveable.
     const restored = new Set<string>();
+    // M9-4 P1c: the server refused the matcher origin of some items (their scan or product is no longer backed by a run): they become the user's own
+    // placements and the save goes again once; if that hits the quota the normal quota message follows. Never a dead autosave.
+    let demoted = false;
     for (;;) {
       const sent = useEditorStore.getState();
       try {
@@ -138,13 +183,22 @@ export function EditorPage() {
           if (modular) useEditorStore.getState().setModularCatalogue(modular);
         });
         autosaveOff.current = false;
-        return null;
+        return { message: null, blocked: false };
       } catch (e) {
+        let blocked = false;
         // Cause-specific: only the ref whose target the refusal names, and each target once (the server names one target per refusal).
         if (isApiError(e) && e.code === 'SURFACE_PRODUCT_INVALID' && (e.field === 'FLOOR' || e.field === 'WALL') && !restored.has(e.field)
           && useEditorStore.getState().restoreBuiltinSurfaces(e.field)) {
           restored.add(e.field);
           continue;
+        }
+        if (!demoted && isApiError(e) && e.code === 'MATCH_ORIGIN_INVALID') {
+          const ids = (e.details as { itemIds?: unknown } | undefined)?.itemIds;
+          if (Array.isArray(ids) && ids.length > 0) {
+            demoted = true;
+            useEditorStore.getState().demoteMatchItems(ids.filter((id): id is string => typeof id === 'string'));
+            continue;
+          }
         }
         if (isApiError(e) && e.code === 'VERSION_CONFLICT') message = t('editor.conflict');
         else if (isApiError(e) && e.code === 'SCENE_CAPABILITY_REQUIRED') {
@@ -155,19 +209,38 @@ export function EditorPage() {
           autosaveOff.current = true;
           message = t('apiErrors.PAYLOAD_TOO_LARGE');
         }
-        else if (isApiError(e) && e.code === 'PLACEMENT_BLOCKED')
+        else if (isApiError(e) && e.code === 'PLACEMENT_BLOCKED') {
+          blocked = true;
           message = t('editor.blockedSave', { reason: blockedSaveReason(t, e.details) ?? t('apiErrors.PLACEMENT_BLOCKED') });
-        else if (isApiError(e) && e.code === 'QUOTA_EXCEEDED') {
+        } else if (isApiError(e) && e.code === 'QUOTA_EXCEEDED') {
+          // An idle save must not take the user away mid-edit: it shows the message and stops autosave (like a 413);
+          // Kaydet and Ctrl+S still go to the plans page.
+          if (autosave) {
+            autosaveOff.current = true;
+            message = t('apiErrors.QUOTA_EXCEEDED', { defaultValue: toErrorText(t, e) });
+            setSaveError(message);
+            return { message, blocked: false };
+          }
+          // The match apply (M9-4 P1c) saves with `noNavigate`: a refused quota is a plain failure there, never a trip to /plans.
+          if (noNavigate) {
+            message = t('apiErrors.QUOTA_EXCEEDED', { defaultValue: toErrorText(t, e) });
+            setSaveError(message);
+            return { message, blocked: false };
+          }
           navigate('/plans', { state: { reason: 'quota' } });
-          return t('apiErrors.QUOTA_EXCEEDED', { defaultValue: toErrorText(t, e) });
+          return { message: t('apiErrors.QUOTA_EXCEEDED', { defaultValue: toErrorText(t, e) }), blocked: false };
         } else message = toErrorText(t, e);
         setSaveError(message);
-        return message;
+        return { message, blocked };
       }
     }
   };
+  /** Autosave and the 61-H room form's flush: never opens a panel (the room form keeps `sheet === 'room'`). */
+  const doSave = async (autosave = false): Promise<string | null> => (await runSave(autosave)).message;
+  /** Kaydet and Ctrl+S: a PLACEMENT_BLOCKED refusal also opens the issues panel (task 59). */
   const saveNow = async () => {
-    await doSave();
+    const { blocked } = await runSave();
+    if (blocked && !useEditorStore.getState().readOnly) useEditorStore.getState().openSheet('issues');
   };
   // Task 61-H: the room form saves the open design before a room PATCH (the latest doSave, through a ref).
   const doSaveRef = useRef(doSave);
@@ -180,8 +253,8 @@ export function EditorPage() {
   }, []);
 
   // Autosave after idle (FR-DSN-11); also warn on unload when dirty (NFR-REL-02).
-  const dirty = useEditorStore((s) => s.dirty);
-  const lastChangeAt = useEditorStore((s) => s.lastChangeAt);
+  const dirty = useFrozenDuringRunDrag((s) => s.dirty);
+  const lastChangeAt = useFrozenDuringRunDrag((s) => s.lastChangeAt);
   const aiPhase = useEditorStore((s) => s.aiPhase);
   const roomSavePending = useEditorStore((s) => s.roomSavePending);
   const autosaveHold = useEditorStore((s) => s.autosaveHold > 0);
@@ -207,11 +280,22 @@ export function EditorPage() {
   // Keyboard: Delete, Ctrl+Z / Ctrl+Shift+Z, R rotate, Ctrl+S save, Ctrl+D duplicate, Escape closes the open panel
   // (or, with no panel open, clears the selection).
   useEffect(() => {
-    const onKey = (event: KeyboardEvent) => editorKeydown(event, () => doSave());
+    const onKey = (event: KeyboardEvent) => editorKeydown(event, () => saveNow());
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // M9-4 P1c: the scan-to-editor matcher's proposal (inert unless VITE_ROOM_MATCH=1 and the server answers).
+  useMatchProposal({
+    roomId: room.data?.id,
+    designId,
+    editable,
+    // P2/P3: a scan with no detected objects can still have an opening proposal or small items on surfaces (`surface[]`), which only the
+    // proposal itself tells: any scanned room asks (a 404 MATCH_DISABLED or an empty proposal costs one request).
+    hasScan: (room.data?.document.capturedObjects.length ?? 0) > 0 || room.data?.document.source === 'CAPTURE',
+    save: async () => (await runSave(false, true)).message,
+  });
 
   if (design.isError || room.isError || loadError)
     return (

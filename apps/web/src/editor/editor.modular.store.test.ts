@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { countedPlacements, modularCatalogOf, modularMappingKey } from '@keyif/scene-engine';
+import { compositionBounds, countedPlacements, modularCatalogOf, modularMappingKey, MODULAR_WALL_CLEARANCE, rotateComposition } from '@keyif/scene-engine';
 import { rectangularRoomPolygon, type SceneDocument } from '@keyif/scene-schema';
 import { useEditorStore } from './editor.store';
 import { room as baseRoom, state } from './recessTestKit';
@@ -211,6 +211,98 @@ describe('variant picks are finish picks (§3.2)', () => {
   });
 });
 
+describe('MOD-FIX-01 C/D: no wall snap on rotate and remove-module; rotation near a wall is invertible', () => {
+  const THETA = Math.PI / 12;
+  /** The stored group moved so its bounding rectangle is 5 cm from the back wall (inside the 0.12 m snap distance). */
+  const nearWall = () => {
+    const first = storedGroup();
+    const rect = compositionBounds(first.comp, rev)!.rect;
+    return storedGroup(undefined, { x: first.comp.position.x, z: first.comp.position.z - rect.minZ + 0.05 });
+  };
+  const expectPositions = (expected: ReturnType<typeof positions>) => {
+    const now = positions();
+    expect(now.map((p) => p[0])).toEqual(expected.map((p) => p[0]));
+    now.forEach((p, i) => {
+      for (const k of [1, 2, 3] as const) expect(Math.abs(p[k] - expected[i]![k])).toBeLessThan(1e-6);
+    });
+  };
+  const minZ = () => compositionBounds(compOf()!, rev)!.rect.minZ;
+
+  beforeEach(() => loadGroup(nearWall().scene));
+
+  it('the fixture sits within the snap distance and a +15° turn there needs the inward clamp', () => {
+    expect(minZ()).toBeCloseTo(0.05, 9);
+    expect(compositionBounds(rotateComposition(compOf()!, rev, THETA), rev)!.rect.minZ).toBeLessThan(-0.05);
+    expect(state().rotateCompositionBy(15, 'c1').ok).toBe(true);
+    expect(minZ()).toBeGreaterThanOrEqual(-1e-6);
+    // Clamped only as far as needed: no snap pulls a member anywhere else. MOD-7 7a-5: as far as the member boxes grown by the
+    // wall clearance need, which at 15° reach clearance·(cos θ + sin θ) past the plain rectangle.
+    expect(minZ()).toBeCloseTo(MODULAR_WALL_CLEARANCE * (Math.cos(THETA) + Math.sin(THETA)), 6);
+  });
+
+  it('removing the end module near a wall leaves the remaining members where they were', () => {
+    const before = positions().filter((p) => p[0] !== 'm2');
+    expect(state().removeModuleFromComposition('m2').ok).toBe(true);
+    expectPositions(before);
+  });
+
+  it('+15, +15, −15, −15 with rotateCompositionBy returns every member exactly', () => {
+    const before = positions();
+    for (const d of [15, 15, -15, -15]) expect(state().rotateCompositionBy(d, 'c1').ok).toBe(true);
+    expectPositions(before);
+    expect(compOf()!.rotationY).toBe(0);
+    expect(state().past).toHaveLength(4);
+  });
+
+  it('+15, +15, −15, −15 with rotateItem returns every member exactly', () => {
+    const before = positions();
+    for (const d of [THETA, THETA, -THETA, -THETA]) state().rotateItem('m1', d);
+    expectPositions(before);
+    expect(state().past).toHaveLength(4);
+  });
+
+  it('a nudge ends the series: the next turn starts from where the group is', () => {
+    expect(state().rotateCompositionBy(15, 'c1').ok).toBe(true);
+    expect(state().nudgeComposition(0.3, 0, 'c1').ok).toBe(true);
+    const nudged = compOf()!;
+    expect(state().rotateCompositionBy(-15, 'c1').ok).toBe(true);
+    const expected = rotateComposition(nudged, rev, -THETA);
+    expect(compOf()!.position.x).toBeCloseTo(expected.position.x, 6);
+    expect(compOf()!.position.z).toBeCloseTo(expected.position.z, 6);
+  });
+
+  it('undo ends the series: a turn after it starts a new base', () => {
+    const start = compOf()!;
+    expect(state().rotateCompositionBy(15, 'c1').ok).toBe(true);
+    expect(state().rotateCompositionBy(15, 'c1').ok).toBe(true);
+    state().undo();
+    const current = compOf()!;
+    expect(state().rotateCompositionBy(-15, 'c1').ok).toBe(true);
+    const expected = rotateComposition(current, rev, -THETA);
+    expect(compOf()!.position.z).toBeCloseTo(expected.position.z, 6);
+    // From the series base it would be back at the start; a new base keeps the clamp's shift.
+    expect(Math.abs(compOf()!.position.z - start.position.z)).toBeGreaterThan(1e-3);
+  });
+
+  it('an `outside` failure leaves the series base as it was', () => {
+    const rect = compositionBounds(nearWall().comp, rev)!.rect;
+    const width = rect.maxX - rect.minX;
+    const depth = rect.maxZ - rect.minZ;
+    // Wide enough for a 15° turn, too shallow for a quarter turn.
+    const narrow = { ...baseRoom, floorPolygon: rectangularRoomPolygon(Math.ceil((width + 0.6) * 10) / 10, depth + 1.1) };
+    const placed = storedGroup(undefined, { x: 0, z: 0 });
+    const r0 = compositionBounds(placed.comp, rev)!.rect;
+    const at = { x: (narrow.floorPolygon[1]![0] - (r0.maxX - r0.minX)) / 2 - r0.minX, z: 0.05 - r0.minZ };
+    loadGroup(storedGroup(undefined, at).scene, { room: narrow });
+    expect(minZ()).toBeCloseTo(0.05, 9);
+    const before = positions();
+    expect(state().rotateCompositionBy(15, 'c1').ok).toBe(true);
+    expect(state().rotateCompositionBy(75, 'c1')).toMatchObject({ ok: false, reason: 'outside' });
+    expect(state().rotateCompositionBy(-15, 'c1').ok).toBe(true);
+    expectPositions(before);
+  });
+});
+
 describe('removing (§3.2)', () => {
   it('requestRemoveItem on a member always asks; removeItem is "Modülü çıkar", never the whole group', () => {
     state().requestRemoveItem('m1');
@@ -384,6 +476,31 @@ describe('load and setRoom (§3.2)', () => {
     expect(compOf()!.position.x).toBeLessThan(2.2);
     expect(sceneItem('g1').position.x).toBeLessThan(lampX);
     expect(issueCodes()).not.toContain('BLOCK:COMPOSITION_LAYOUT_MISMATCH');
+  });
+
+  it('MOD-7 7a-5: setRoom moving a wall flush to a group re-clamps it 5 mm off that wall', () => {
+    const rect = compositionBounds(compOf()!, rev)!.rect;
+    // The right wall moved onto the group's module footprints: they still fit, the clearance does not.
+    state().setRoom({ ...baseRoom, floorPolygon: rectangularRoomPolygon(rect.maxX, 6) });
+    const after = compositionBounds(compOf()!, rev)!.rect;
+    expect(after.maxX).toBeLessThanOrEqual(rect.maxX - MODULAR_WALL_CLEARANCE + 1e-6);
+    expect(after.maxX).toBeGreaterThan(rect.maxX - MODULAR_WALL_CLEARANCE - 0.002);
+    expect(issueCodes().filter((c) => c.startsWith('BLOCK'))).toEqual([]);
+  });
+
+  it('MOD-7 7a-5: a room edit that does not take the clearance away leaves a group flush to a wall untouched', () => {
+    // Stored flush against the back wall (placed before the clearance).
+    const first = storedGroup();
+    const rect = compositionBounds(first.comp, rev)!.rect;
+    loadGroup(storedGroup(undefined, { x: first.comp.position.x, z: first.comp.position.z - rect.minZ }).scene);
+    expect(compositionBounds(compOf()!, rev)!.rect.minZ).toBeCloseTo(0, 9);
+    const before = positions();
+    // Unrelated edit: the polygon is unchanged.
+    state().setRoom({ ...baseRoom, ceilingHeight: 2.8 });
+    expect(positions()).toEqual(before);
+    // A wall elsewhere moves: the group was already flush, so this edit did not take its clearance away.
+    state().setRoom({ ...baseRoom, floorPolygon: rectangularRoomPolygon(7, 6) });
+    expect(positions()).toEqual(before);
   });
 
   it('setRoom leaves a group that still fits exactly where it is', () => {
@@ -623,12 +740,12 @@ describe('openModularSheet and closeModularSheet housekeeping', () => {
   });
 
   it('drops a saved camera pose on close when no 3D rig will consume it (plan view)', () => {
-    useEditorStore.setState({ cameraMode: 'FLOOR_PLAN', modularCameraPose: { position: [1, 2, 3], target: [0, 0, 0] } });
+    useEditorStore.setState({ cameraMode: 'FLOOR_PLAN', pendingCameraPose: { position: [1, 2, 3], target: [0, 0, 0], fov: 50 } });
     state().openModularSheet({ mode: 'new', systemSlug: 'bagley' });
     state().closeModularSheet();
-    expect(state().modularCameraPose).toBeNull();
-    useEditorStore.setState({ cameraMode: 'ORBIT', modularCameraPose: { position: [1, 2, 3], target: [0, 0, 0] } });
+    expect(state().pendingCameraPose).toBeNull();
+    useEditorStore.setState({ cameraMode: 'ORBIT', pendingCameraPose: { position: [1, 2, 3], target: [0, 0, 0], fov: 50 } });
     state().closeModularSheet();
-    expect(state().modularCameraPose).not.toBeNull();
+    expect(state().pendingCameraPose).not.toBeNull();
   });
 });

@@ -1,4 +1,4 @@
-import { productDimsOf, roomOpenings } from '@keyif/scene-engine';
+import { openingHoleOf, productDimsOf, roomOpenings } from '@keyif/scene-engine';
 import { RoomDocumentSchema, type RoomDocument } from '@keyif/scene-schema';
 import { Injectable } from '@nestjs/common';
 import { z } from 'zod';
@@ -11,6 +11,7 @@ import { plausibleForCategory } from './candidate-plausibility';
 import type { CandidateContext, CandidateResult, CandidateSlot, CompactCandidate, PinnedResult } from './candidate-query.types';
 import { spreadByPrice } from './price-spread';
 import { AiError } from './ai.errors';
+import { catalogRoomType } from '../catalog/catalog-room-type';
 
 export const CANDIDATE_PAGE_SIZE = 60;
 export const CANDIDATE_MAX_PAGES = 5;
@@ -108,7 +109,7 @@ export class CandidateQueryService {
       pageSize: CANDIDATE_PAGE_SIZE,
       ...(slot.kind === 'OBJECT' ? { has3d: true } : {}),
       ...(slot.surfaceTarget ? { surfaceTarget: slot.surfaceTarget } : {}),
-      ...(slot.roomType ? { roomType: slot.roomType } : {}),
+      ...(slot.roomType ? { roomType: catalogRoomType(slot.roomType) as RoomType } : {}),
       ...(slot.anchorType ? { anchorType: slot.anchorType } : {}),
       ...(slot.style.length ? { style: slot.style } : {}),
       ...(slot.colour.length ? { colour: slot.colour } : {}),
@@ -197,6 +198,7 @@ export class CandidateQueryService {
    * opening); everything else, and anything unavailable or without a validated asset, comes back as a reject reason.
    */
   async pinnedFor(productIds: readonly string[], roomInput: RoomDocument): Promise<PinnedResult[]> {
+    // raw-room: no scene reaches this reader; its callers (propose, alternatives) pass `effectiveRoom(room, scene)`, which is plain room data here
     const room = RoomDocumentSchema.parse(roomInput);
     const ids = [...new Set(productIds)];
     if (ids.length === 0) return [];
@@ -221,6 +223,7 @@ export class CandidateQueryService {
   private validate(slotInput: CandidateSlot, ctxInput: CandidateContext) {
     const slotParsed = slotSchema.safeParse(slotInput);
     const ctxParsed = contextSchema.safeParse(ctxInput ?? {});
+    // raw-room: same as `pinnedFor`; the context's room is already the designed room when the caller has a scene
     const roomParsed = RoomDocumentSchema.safeParse(ctxInput?.room);
     if (!slotParsed.success || !ctxParsed.success || !roomParsed.success) return invalid();
     const slot = slotParsed.data;
@@ -303,11 +306,13 @@ export class CandidateQueryService {
     const dims = productDimsOf({ ...p, asset: current, currentValidatedAsset: current });
     if (!fitsRoomAndMax(dims, room, slot.maxDims)) return { reject: 'fit' };
     if (!opening && !plausibleForCategory(slot.category, dims)) return unusable;
-    if (opening && p.opening) {
+    const hole = opening && p.opening ? openingHoleOf(p.opening, p) : undefined;
+    if (opening && p.opening && hole) {
       if (p.opening.openingType !== opening.kind) return { reject: 'fit' };
       // AI-07 E6f: `ANY_SIZE` skips only the size tolerance (the nearest-size suggestion); type, room fit, asset and price stay.
-      if (!anySize && !openingFits({ width: p.width, height: p.height }, opening)) return { reject: 'fit' };
-      if (anySize && !withinResizeCaps({ width: p.width, height: p.height }, opening)) return { reject: 'fit' };
+      // CV2-16g1b-1a-ii: the product's HOLE (`openingHoleOf`: the clear size of a barn leaf, the outer size of everything else) is what an opening is fitted to.
+      if (!anySize && !openingFits(hole, opening)) return { reject: 'fit' };
+      if (anySize && !withinResizeCaps(hole, opening)) return { reject: 'fit' };
     }
     return {
       candidate: {
@@ -317,7 +322,7 @@ export class CandidateQueryService {
         anchorType: dims.anchorType,
         allowedAnchors: dims.allowedAnchors ?? [dims.anchorType],
         assetVersion: current.version,
-        ...(opening && p.opening ? { opening: { type: opening.kind, frameSizeM: [mm(p.width), mm(p.height)] as [number, number] } } : {}),
+        ...(opening && p.opening && hole ? { opening: { type: opening.kind, frameSizeM: [mm(hole.width), mm(hole.height)] as [number, number] } } : {}),
       },
     };
   }

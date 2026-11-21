@@ -2,10 +2,11 @@ import { EditorAnnouncements } from './capturedAccessibility';
 import { CapturedObjectToolbar } from './CapturedObjectToolbar';
 import { catalogCategoryForCaptureKey, effectiveAnchor, toCaptureKey } from '@keyif/scene-schema';
 import { effectiveProduct } from '@keyif/scene-engine';
+import { PendingPlacementsTray } from './PendingPlacementsTray';
 import { PlacementNotice } from './PlacementNotice';
 import { SurfacePlacementUI } from './SurfacePlacementUI';
 import { ArrowRight, Redo2, Save, Undo2 } from 'lucide-react';
-import { type ReactNode, useEffect, useMemo } from 'react';
+import { lazy, type ReactNode, Suspense, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatPrice } from '../catalog/catalog.api';
 import { Alert } from '../components/ui/Alert';
@@ -18,20 +19,42 @@ import { ToolRail } from './chrome/ToolRail';
 import { WalkthroughExit, WalkthroughOverlay } from './chrome/Walkthrough';
 import { WalkthroughControls } from './chrome/WalkthroughControls';
 import { useEditorStore } from './editor.store';
-import { groupIssues, issueText } from './issues';
-import { recessGuestIdsOf } from './recessSelectors';
+import { KitchenEstimateChip } from './KitchenEstimateChip';
+import { useFrozenDuringRunDrag } from './useFrozenDuringRunDrag';
+import { IssuePills, IssuesStatusButton, useIssueNoticeClock } from './IssueNotices';
+import { IssuesSheet } from './sheets/IssuesSheet';
+import { GuestListSheet } from './sheets/GuestListSheet';
+import { MatchSheet } from './sheets/MatchSheet';
+import { MatchBanner } from './match/MatchBanner';
+import { MatchEntryChip } from './match/MatchEntryChip';
 import { FloorPlanView } from './FloorPlanView';
 import { AiPreviewBanner, AiRuntime, AiSheet, AiStatusPill } from './sheets/AiSheet';
 import { CatalogSheet } from './sheets/CatalogSheet';
+import { KitchenSheet } from './KitchenSheet';
+import { KitchenModuleSheet } from './KitchenModuleSheet';
+import { KitchenAnnouncer } from './KitchenAnnouncer';
+import { PickerBoundary } from './PickerBoundary';
 import type { EquivalentReference } from './equivalents';
 import { useStructureMovePersister } from './useStructureMovePersister';
 import { useOpeningRemovePersister } from './useOpeningsPersist';
-import { CostSheet, useCostSummary } from './sheets/CostSheet';
+import { CostSheet, CostSummaryProvider, useShellCost } from './sheets/CostSheet';
 import { ModularSheet } from './sheets/ModularSheet';
 import { RoomSheet, VariantSheet } from './sheets/StyleSheets';
 import { Viewport } from './three/Viewport';
+import { designZonesEditEnabled } from './designZones/designZonesGate';
+import { DesignZonesPanel } from './designZones/DesignZonesPanel';
+import { designWallsEditEnabled } from './designWalls/designWallsGate';
+import { DesignWallsPanel } from './designWalls/DesignWallsPanel';
+import { JoineryHintText } from './designWalls/JoineryHintText';
+import { PlacementHintText } from './PlacementHintText';
+import { RenderHost, RenderWalkButton } from './render/RenderEntry';
+import { designOpeningsEditEnabled } from './designOpenings/designOpeningsGate';
+import { DesignOpeningsPanel } from './designOpenings/DesignOpeningsPanel';
 
 /** Bottom offset of the phone bottom row while it rides on a small sheet (the sheet's height already holds the safe area). */
+const KitchenModulePicker = lazy(() => import('./KitchenModulePicker').then((m) => ({ default: m.KitchenModulePicker })));
+const KitchenOptionPicker = lazy(() => import('./KitchenOptionPicker').then((m) => ({ default: m.KitchenOptionPicker })));
+
 export const LIFTED_BOTTOM =
   'bottom-[max(0.75rem,env(safe-area-inset-bottom),calc(var(--editor-sheet-h,0px)+0.5rem))]';
 
@@ -58,7 +81,8 @@ export function EditorShell({
   topBar?: ReactNode;
 }) {
   const { t } = useTranslation();
-  const store = useEditorStore();
+  // CV3-05a3 phone test: held while a run drag writes the scene every frame (a shell render re-measures the canvas).
+  const store = useFrozenDuringRunDrag((s) => s);
   const dirty = store.dirty;
   // 53-A: saves a column/interior wall dragged in 3D, and says why when it can't.
   const structureMoveError = useStructureMovePersister();
@@ -75,20 +99,9 @@ export function EditorShell({
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
   }, [store.readOnly]);
-  const cost = useCostSummary();
-  const validation = useEditorStore((s) => s.validation);
-  // Stacked recess-overlap BLOCKs show once per host; the recess-aware copy applies only to guests that resolve a depth.
-  const sceneItems = store.scene?.items;
-  const recessGuestIds = recessGuestIdsOf(store.scene, store.products);
-  const blocks = useMemo(
-    () =>
-      groupIssues(
-        validation?.issues.filter((i) => i.severity === 'BLOCK') ?? [],
-        (id) => sceneItems?.find((item) => item.id === id)?.parentItemId,
-      ),
-    [validation, sceneItems],
-  );
-  const warnings = validation?.issues.filter((i) => i.severity === 'WARNING') ?? [];
+  const cost = useShellCost();
+  // Task 59: issue pills and markers show while an issue is fresh (8 s); the status button and panel list them all.
+  useIssueNoticeClock();
   const mode = store.cameraMode;
   const closeSheet = () => store.openSheet(null);
   // 60-A (B2): `--editor-sheet-h` is the open phone sheet's settled height (0 on md+, where this changes nothing).
@@ -139,7 +152,8 @@ export function EditorShell({
       : t('editor.saved', { v: store.version });
 
   return (
-    <div className="fixed inset-0 overflow-hidden bg-ink-100" data-testid="editor">
+    <CostSummaryProvider value={cost}>
+    <div className="fixed inset-0 overflow-hidden bg-ink-100 outline-none" tabIndex={-1} data-testid="editor">
       <SurfacePlacementUI />
       <EditorAnnouncements />
       {/* Viewport fills the screen; everything else floats above it. */}
@@ -169,7 +183,9 @@ export function EditorShell({
               {t(
                 store.openingPickFailed === 'column'
                   ? 'editor.pickWallNotColumn'
-                  : store.wallPickPurpose.kind === 'opening'
+                  : store.openingPickFailed === 'hanging'
+                    ? 'editor.pickWallNotHanging'
+                    : store.wallPickPurpose.kind === 'opening'
                     ? 'editor.pickWallForOpeningPrompt'
                     : 'editor.pickWallPrompt',
               )}
@@ -188,16 +204,28 @@ export function EditorShell({
       {/* Top-left: menu + save (Figma "TopLeft"). */}
       {topBar}
       {!readOnly && (
-        <div className="absolute left-3 top-3 z-10 flex items-center gap-3 md:left-8 md:top-8">
+        <div className="absolute left-3 top-3 z-10 flex items-center gap-2 md:left-8 md:top-8 md:gap-3">
           {!readOnly && !walking && <EditorMenu onShare={onShare} shareDisabled={store.aiPreview !== null} />}
+          {/* Task 59 (Q1): on a phone Kaydet is an icon (a dot marks unsaved changes) so the status button fits. */}
           <FloatPill
             onClick={() => void onSave()}
             disabled={!dirty || saving || aiPhase === 'pending'}
+            aria-label={t('common.save')}
             aria-describedby="editor-save-status"
+            data-testid="save-button"
+            className="relative w-11 justify-center px-0 md:w-auto md:justify-start md:pl-[18px] md:pr-5"
           >
             <Save className="size-4" aria-hidden />
-            {t('common.save')}
+            <span className="hidden md:inline">{t('common.save')}</span>
+            {dirty && (
+              <span
+                aria-hidden
+                data-testid="save-dirty-dot"
+                className="absolute right-2 top-2 size-2 rounded-full bg-accent-600 ring-2 ring-ink-50 md:hidden"
+              />
+            )}
           </FloatPill>
+          <IssuesStatusButton />
           <span
             id="editor-save-status"
             className="hidden text-xs text-ink-700 md:inline"
@@ -209,34 +237,54 @@ export function EditorShell({
       )}
 
       {/* Top-right: running total (FR-DSN-16 "remains visible during editing") + summary (Figma "TopRight"). */}
+      {/* CV3-05a5d: the estimate chip rides with the pill (below it on a phone, to its left from md up, clear of the sheets). */}
       <div
         className={cn(
+          'pointer-events-none absolute right-3 z-10 flex flex-col items-end gap-1.5 md:right-8 md:max-w-none md:flex-row-reverse md:items-center md:gap-2',
           readOnly
-            ? 'absolute right-3 top-20 z-10 flex h-11 items-center rounded-full bg-ink-50 py-1 pl-3.5 pr-1 md:right-8 md:top-20'
-            : 'absolute right-3 top-3 z-10 flex h-11 items-center rounded-full bg-ink-50 py-1 pl-3.5 pr-1 md:right-8 md:top-8 md:h-12 md:pl-[18px] md:pr-1.5',
-          FLOAT_SHADOW,
+            ? 'top-20 md:top-20'
+            : // Task 59: below md the menu, Kaydet and the status button take 160 px from the left; the total yields first.
+              'top-3 max-w-[calc(100%-188px)] md:top-8',
         )}
       >
-        <button
-          type="button"
-          onClick={() => store.openSheet('cost')}
-          className="flex items-center gap-2 pr-3 text-base font-semibold md:pr-5 md:text-lg"
-          data-testid="running-total"
-          aria-label={t('editor.grandTotal')}
+        <div
+          className={cn(
+            readOnly
+              ? 'pointer-events-auto flex h-11 items-center rounded-full bg-ink-50 py-1 pl-3.5 pr-1'
+              : 'pointer-events-auto flex h-11 min-w-0 max-w-full items-center rounded-full bg-ink-50 py-1 pl-3.5 pr-1 md:h-12 md:max-w-none md:pl-[18px] md:pr-1.5',
+            FLOAT_SHADOW,
+          )}
         >
-          {cost ? formatPrice(cost.total, cost.currency) : '—'}
-        </button>
-        <button
-          type="button"
-          onClick={() => store.openSheet('cost')}
-          className="flex h-9 items-center gap-2 rounded-full bg-ink-950 px-4 text-sm font-semibold text-ink-50 hover:bg-ink-900 md:h-10 md:px-[18px]"
-        >
-          {t('editor.summary')}
-          <ArrowRight className="size-4" aria-hidden />
-        </button>
+          <button
+            type="button"
+            onClick={() => store.openSheet('cost')}
+            className="flex min-w-0 items-center gap-2 pr-2 text-base font-semibold md:pr-5 md:text-lg"
+            data-testid="running-total"
+            aria-label={
+              cost
+                ? t('editor.grandTotalValue', { price: formatPrice(cost.total, cost.currency) })
+                : t('editor.grandTotal')
+            }
+          >
+            <span className="truncate">{cost ? formatPrice(cost.total, cost.currency) : '—'}</span>
+          </button>
+          {/* Task 59 (Q1): an icon on a phone, the "Özet" pill from md up. */}
+          <button
+            type="button"
+            onClick={() => store.openSheet('cost')}
+            aria-label={t('editor.summary')}
+            data-testid="summary-button"
+            className="flex size-9 shrink-0 items-center justify-center gap-2 rounded-full bg-ink-950 text-sm font-semibold text-ink-50 hover:bg-ink-900 md:h-10 md:w-auto md:px-[18px]"
+          >
+            <span className="hidden md:inline">{t('editor.summary')}</span>
+            <ArrowRight className="size-4" aria-hidden />
+          </button>
+        </div>
+        <KitchenEstimateChip />
       </div>
 
       {/* Notices: save errors, validation badges (FR-DSN-26), elevation wall switcher (FR-DSN-25). */}
+      {/* M9-5 W2: the match banner, chip and unsaved line stay clear of the tool rail below md (they leave 60 px on the right), so their tap targets are never under a floating button. */}
       <div className="pointer-events-none absolute left-1/2 top-[68px] z-10 flex w-[min(92vw,640px)] -translate-x-1/2 flex-col items-center gap-1.5 md:top-24">
         <PlacementNotice />
         {placeNotice && (
@@ -249,6 +297,8 @@ export function EditorShell({
             {spotsNotice}
           </Alert>
         )}
+        <MatchBanner />
+        <MatchEntryChip />
         {saveError && (
           <div className="pointer-events-auto w-full">
             <Alert tone="danger">
@@ -265,26 +315,8 @@ export function EditorShell({
             </Alert>
           </div>
         )}
-        {!readOnly &&
-          mode !== 'FLOOR_PLAN' &&
-          blocks.slice(0, 2).map((i, k) => (
-            <p
-              key={`b${k}`}
-              className="rounded-full bg-danger-600 px-3 py-1 text-xs font-medium text-white shadow"
-            >
-              {issueText(t, i, recessGuestIds)}
-            </p>
-          ))}
-        {!readOnly &&
-          mode !== 'FLOOR_PLAN' &&
-          warnings.slice(0, 2).map((i, k) => (
-            <p
-              key={`w${k}`}
-              className="rounded-full bg-warning-800 px-3 py-1 text-xs font-medium text-white shadow"
-            >
-              {issueText(t, i, recessGuestIds)}
-            </p>
-          ))}
+        {/* Task 59: fresh issues only; each fades after 8 s (hover/focus pauses). Save and room errors above stay. */}
+        {!readOnly && mode !== 'FLOOR_PLAN' && <IssuePills />}
         {mode === 'ELEVATION' && store.room && (
           <div className="pointer-events-auto flex flex-wrap justify-center gap-1.5">
             {store.room.floorPolygon.map((_, i) => (
@@ -333,6 +365,14 @@ export function EditorShell({
             replacingCaptured ? effectiveAnchor(replacingCaptured) : replacingItem?.anchor
           }
           reference={replaceReference}
+          {...(store.layerTarget && store.layerTarget.session === store.catalogSession ? { layer: { railId: store.layerTarget.railId, layer: store.layerTarget.layer } } : {})}
+          hostFilter={
+            store.replaceTarget
+              ? replacingItem?.anchor === 'SURFACE'
+                ? replacingItem.parentItemId
+                : undefined
+              : (store.addOnTopHostId ?? undefined)
+          }
         />
       )}
       {!readOnly &&
@@ -344,7 +384,37 @@ export function EditorShell({
           store.sheet === 'structures' ||
           store.sheet === 'lighting') && <RoomSheet tab={store.sheet} onClose={closeSheet} />}
       {!readOnly && !walking && store.sheet === 'variant' && <VariantSheet onClose={closeSheet} />}
+      {!readOnly && !walking && store.sheet === 'kitchen' && store.customFurnitureEnabled && <KitchenSheet onClose={closeSheet} onSave={onSave} />}
+      {!readOnly && !walking && store.kitchenModule && store.customFurnitureEnabled && <KitchenModuleSheet id={store.kitchenModule} />}
+      {!readOnly && !walking && store.kitchenPicker && store.customFurnitureEnabled && (
+        <PickerBoundary key={`${store.kitchenPicker.kind}:${store.kitchenPicker.scope}:${store.kitchenPicker.moduleId ?? store.kitchenPicker.runId ?? ''}`}>
+          <Suspense fallback={null}>
+            <KitchenOptionPicker target={store.kitchenPicker} />
+          </Suspense>
+        </PickerBoundary>
+      )}
+      {!readOnly && !walking && store.kitchenModulePicker && store.customFurnitureEnabled && (
+        <PickerBoundary>
+          <Suspense fallback={null}>
+            <KitchenModulePicker />
+          </Suspense>
+        </PickerBoundary>
+      )}
+      {!readOnly && <KitchenAnnouncer />}
       {store.sheet === 'cost' && <CostSheet onClose={closeSheet} />}
+      {!readOnly && !walking && store.sheet === 'issues' && <IssuesSheet onClose={closeSheet} />}
+      {!readOnly && !walking && store.sheet === 'guests' && <GuestListSheet onClose={closeSheet} />}
+      {/* LV-8e-3: the zone panel (flag default off: nothing is mounted). */}
+      {!walking && designZonesEditEnabled() && <DesignZonesPanel />}
+      {/* LV-8f-2/3: the wall panel (its own flag, default off: nothing is mounted). */}
+      {!walking && designWallsEditEnabled() && <DesignWallsPanel />}
+      {/* LV-8g-2: the skylight panel (its own flag, default off: nothing is mounted). */}
+      {!walking && designOpeningsEditEnabled() && <DesignOpeningsPanel />}
+      {/* LV-8f: the held-by-joinery hint (nothing unless a move was held). */}
+      <JoineryHintText />
+      {!readOnly && !walking && store.sheet === 'match' && <MatchSheet onClose={closeSheet} />}
+      {/* LV-8h §10: stepped / blocked at a raised edge (nothing unless a floor drag hit one). */}
+      <PlacementHintText />
       {modularOpen && store.modularSheet && <ModularSheet key={modularSheetKey(store.modularSheet)} request={store.modularSheet} />}
 
       {/* Bottom row: view toggles · customize room · undo/redo — or just "exit tour" while walking. */}
@@ -363,39 +433,58 @@ export function EditorShell({
               </div>
             )}
             <WalkthroughExit />
+            {import.meta.env.VITE_RENDER === 'true' && !readOnly && <RenderWalkButton />}
           </div>
           <WalkthroughControls />
           <WalkthroughOverlay />
         </>
       ) : (
-        <div
-          data-testid="editor-bottom-row"
-          className={cn(
-            'pointer-events-none absolute inset-x-3 z-10 flex items-center justify-between gap-2 md:inset-x-8 md:bottom-8',
-            // B2: over a small phone sheet the row rides on top of it, so undo stays one tap away after a pick.
-            sheetLifted ? LIFTED_BOTTOM : 'bottom-[max(0.75rem,env(safe-area-inset-bottom))]',
-          )}
-        >
-          <div className="pointer-events-auto flex items-center gap-2 md:gap-3">
-            <CameraMenu />
-            <ResetViewButton />
-          </div>
+        <>
           {!readOnly && (
-            <div className="pointer-events-auto flex items-center gap-2 md:gap-3">
-              <Fab label={t('editor.undo')} onClick={store.undo} disabled={store.past.length === 0 || aiLocked}>
-                <Undo2 className="size-5" aria-hidden />
-              </Fab>
-              <Fab
-                label={t('editor.redo')}
-                onClick={store.redo}
-                disabled={store.future.length === 0 || aiLocked}
-              >
-                <Redo2 className="size-5" aria-hidden />
-              </Fab>
+            // M9-1f part 2: the tray rides just above the bottom row (and above a small phone sheet), clear of the phone tool rail.
+            <div
+              className={cn(
+                'pointer-events-none absolute inset-x-3 z-10 flex justify-center md:inset-x-8',
+                sheetLifted
+                  ? 'bottom-[max(4.25rem,env(safe-area-inset-bottom),calc(var(--editor-sheet-h,0px)+4rem))] md:bottom-28'
+                  : 'bottom-[calc(max(0.75rem,env(safe-area-inset-bottom))+3.5rem)] md:bottom-28',
+              )}
+            >
+              <PendingPlacementsTray className="w-full max-w-xl" />
             </div>
           )}
-        </div>
+          <div
+            data-testid="editor-bottom-row"
+            className={cn(
+              'pointer-events-none absolute inset-x-3 z-10 flex items-center justify-between gap-2 md:inset-x-8 md:bottom-8',
+              // B2: over a small phone sheet the row rides on top of it, so undo stays one tap away after a pick.
+              sheetLifted ? LIFTED_BOTTOM : 'bottom-[max(0.75rem,env(safe-area-inset-bottom))]',
+            )}
+          >
+            <div className="pointer-events-auto flex items-center gap-2 md:gap-3">
+              <CameraMenu />
+              <ResetViewButton />
+            </div>
+            {!readOnly && (
+              <div className="pointer-events-auto flex items-center gap-2 md:gap-3">
+                <Fab label={t('editor.undo')} onClick={store.undo} disabled={store.past.length === 0 || aiLocked}>
+                  <Undo2 className="size-5" aria-hidden />
+                </Fab>
+                <Fab
+                  label={t('editor.redo')}
+                  onClick={store.redo}
+                  disabled={store.future.length === 0 || aiLocked}
+                >
+                  <Redo2 className="size-5" aria-hidden />
+                </Fab>
+              </div>
+            )}
+          </div>
+        </>
       )}
+      {/* LV-8i: the full-screen render view (flag VITE_RENDER; a build without it drops this and the lazy chunks behind it). */}
+      {import.meta.env.VITE_RENDER === 'true' && <RenderHost />}
     </div>
+    </CostSummaryProvider>
   );
 }

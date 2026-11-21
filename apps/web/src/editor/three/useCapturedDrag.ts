@@ -6,6 +6,7 @@ import { capturedPermissions } from '../capturedEdits';
 import { useEditorStore } from '../editor.store';
 import { capturedPickAllowed } from './capturedPicking';
 import { pointerRay } from './pointerRay';
+import { isMultiTouchGesture } from './touchGesture';
 
 /** Select first, then follow the grabbed point on a fixed horizontal plane. Scan y stays unchanged. */
 export function useCapturedDrag(object: CapturedObject, editable: boolean) {
@@ -23,6 +24,8 @@ export function useCapturedDrag(object: CapturedObject, editable: boolean) {
 
   const onPointerDown = (event: ThreeEvent<PointerEvent>) => {
     const store = useEditorStore.getState();
+    // Task 65 (B5): a second finger (a pinch) never starts the drag.
+    if (event.pointerType === 'touch' && isMultiTouchGesture()) return;
     const raw = store.room?.capturedObjects.find((candidate) => candidate.id === object.id);
     if (
       event.button !== 0 ||

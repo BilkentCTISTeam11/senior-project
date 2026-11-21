@@ -6,6 +6,8 @@ import { CategoryRolesSchema } from '@keyif/catalog-manifest';
 import { hashPassword } from '../../src/auth/password';
 import { seedRoomTemplates } from '../../src/bootstrap/roomTemplates';
 import { recessHostSlugs } from '../scripts/genCategoryRecess';
+import { softHostRules, type SoftHostRules } from '../scripts/genCategorySoftHost';
+import { softHostRulesV2To } from '../scripts/genCategorySoftHostV2';
 import { RETIRED_CATEGORY_SUCCESSORS } from './retired-categories';
 import { readFile, stat } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
@@ -65,6 +67,17 @@ interface VariantSeed {
   priceDelta: number;
   available: boolean;
 }
+
+/**
+ * CV2-21 21a0: the curtain type of the three lal-ev demo curtains, written to `product_curtain_specs` for fresh databases. Kept here, not in
+ * `seed/catalog.json`: that file is pinned by the catalogue manifest (canonical leaves, variant labels, frozen revisions). On live the demo
+ * curtains stay untyped (name fallback) unless an admin edits them (spec 3.5).
+ */
+const DEMO_CURTAIN_TYPES: Readonly<Record<string, 'SHEER' | 'DRAPE' | 'BLACKOUT'>> = {
+  'tul-perde': 'SHEER',
+  'desenli-perde': 'DRAPE',
+  'blackout-perde': 'BLACKOUT',
+};
 
 interface ProductSeed {
   vendorSlug: string;
@@ -398,6 +411,11 @@ export async function seedCategories(
   console.log(`categories: ${categories.length} upserted`);
 }
 
+/** CV2-24: the dev-seed soft-host rules = v1, then the v2 `to` row of each v2 host wins (what the v2 migration leaves on a migrated database). */
+export function softHostRulesMerged(): SoftHostRules {
+  return { ...softHostRules(), ...softHostRulesV2To() };
+}
+
 /**
  * CV2-07a: a placement rule for every non-material leaf from the catalog-manifest role table (C7).
  * Create-only like migration 20261024100000_catalog_placement_rules, which runs first, so on a
@@ -412,6 +430,7 @@ export async function seedPlacementRules(
   ids: ReadonlyMap<string, string>,
   roleTable: unknown = JSON.parse(readFileSync(categoryRolesPath, 'utf8')),
   recessHosts: ReadonlySet<string> = new Set(recessHostSlugs()),
+  softHosts: SoftHostRules = softHostRulesMerged(),
 ): Promise<void> {
   const roles = CategoryRolesSchema.parse(roleTable);
   const parents = new Set(categories.map((c) => c.parentSlug));
@@ -430,6 +449,7 @@ export async function seedPlacementRules(
           allowedAnchors: role.mounts.map(anchor),
           carriesItems: role.carriesItems ?? false,
           ...(recessHosts.has(c.slug) ? { acceptsRecessed: true } : {}),
+          ...(softHosts[c.slug] ? { softHostGuests: softHosts[c.slug]!.guests, softHostSeatFraction: softHosts[c.slug]!.seatFraction } : {}),
         },
       ];
     });
@@ -558,6 +578,15 @@ async function seedProducts(
       create: { slug: item.slug, ...data },
       update: data,
     });
+
+    // CV2-21 21a0: a fresh database gets the demo curtains typed; on live they stay untyped unless an admin edits them (spec 3.5).
+    const curtainType = DEMO_CURTAIN_TYPES[item.slug];
+    if (curtainType)
+      await prisma.productCurtainSpec.upsert({
+        where: { productId: product.id },
+        create: { productId: product.id, curtainType },
+        update: {}, // the seed only creates: it never overwrites a type an admin has set
+      });
 
     await prisma.productVariant.deleteMany({ where: { productId: product.id } });
     if (item.variants.length > 0) {

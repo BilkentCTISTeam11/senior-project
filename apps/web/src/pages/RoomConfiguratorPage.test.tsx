@@ -344,7 +344,7 @@ it.each([
   { code: 'AI_OUTPUT_FAILED', status: 502, text: 'geçerli bir yanıt veremedi', retry: true },
   { code: 'AI_TIMEOUT', status: 504, text: 'Yanıt çok uzun sürdü', retry: true },
   { code: 'AI_INPUT_TOO_LARGE', status: 422, text: 'Açıklama çok uzun', retry: false },
-  { code: 'QUOTA_EXCEEDED', status: 403, text: 'Oda hakkın dolmuş', retry: false },
+  { code: 'QUOTA_EXCEEDED', status: 403, text: 'Ev ya da tek oda hakkın dolmuş', retry: false },
   { code: 'SOMETHING_NEW', status: 500, text: 'Bir şeyler ters gitti', retry: false },
 ])('maps the $code error to friendly Turkish (retry offered: $retry)', async ({ code, status, text, retry }) => {
   routes['POST /rooms/ai/draft'] = () => aiError(status, code);

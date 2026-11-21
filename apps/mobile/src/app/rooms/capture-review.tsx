@@ -1,8 +1,9 @@
 import { Redirect, router, useLocalSearchParams } from 'expo-router';
-import { ROOM_CEILING_MIN, ROOM_CEILING_MAX, type RoomDocument } from '@keyif/scene-schema';
+import { validateStructureOpenings } from '@keyif/scene-engine';
+import { ROOM_CEILING_MIN, ROOM_CEILING_MAX, type RoomDocument, type RoomStructure } from '@keyif/scene-schema';
 import { ApiError } from '@keyif/api-client';
-import { Share, Text, View } from 'react-native';
-import { useEffect, useMemo, useState } from 'react';
+import { AccessibilityInfo, Share, Text, View, type ScrollView } from 'react-native';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Eye } from 'lucide-react-native';
 import { queryClient } from '../../api/queryClient';
@@ -11,20 +12,28 @@ import { CAPTURE_CONSENT_TEXT_VERSION } from '../../i18n';
 import { useSession } from '../../auth/session';
 import { RoomColorsCard } from '../../capture/RoomColorsCard';
 import { roomScanFileURL } from '../../capture/rawScans';
-import { captureConsentRequiredVersion, captureErrorRoute, saveCapture } from '../../capture/flow';
-import { discardCapture, useCaptureStore } from '../../capture/store';
+import { captureCarriers, captureConsentRequiredVersion, captureErrorRoute, saveCapture } from '../../capture/flow';
+import { discardCapture, suggestedObjectIndices, useCaptureStore } from '../../capture/store';
+import { detectionSummaryAllowed, objectPhotosGranted, surfaceHandoffItems, surfaceMarkers } from '../../capture/surfaceLane';
+import { pendingHandoff, setPendingPlacements } from '../../editor/pendingPlacements';
 import { OpeningCorrections } from '../../capture/OpeningCorrections';
+import { addStateOnWall, OpeningWallPicker, type AddState } from '../../capture/OpeningList';
+import { reviewSelectedWall } from '../../capture/openingReview';
 import { LevelChangeCard } from '../../capture/LevelChangeCard';
 import { deriveLevel } from '../../capture/levels';
 import { BuildingPartsCard } from '../../capture/BuildingPartsCard';
 import { deriveRoomStructure } from '../../capture/structures';
-import { ObjectCorrections } from '../../capture/ObjectCorrections';
+import { ObjectCorrections, objectKey, SuggestedObjects } from '../../capture/ObjectCorrections';
+import { SurfaceSuggestions } from '../../capture/SurfaceSuggestions';
 import { hintThresholds } from '../../capture/hintThresholds';
-import { validateCapturedOpenings } from '../../rooms/configurator';
+import { validateCapturedOpenings, validateOpeningsAgainstStructures } from '../../rooms/configurator';
+import { InteriorOpeningList, type InteriorSelection } from '../../capture/InteriorOpeningList';
+import { recheckInteriorWalls } from '../../capture/interiorWalls';
 import { FloorPlanCanvas } from '../../rooms/FloorPlanCanvas';
 import { placementSearch } from '../../rooms/placement';
 import { newRoomEditorSearch } from '../../editor/bridge';
 import { MAX_FONT_SCALE } from '../../ui/fontScale';
+import { useAnnouncement } from '../../ui/announce';
 import { announceError } from '../../ui/announceError';
 import { colors, spacing } from '../../theme';
 import { AppBar, Button, Card, Field, Screen, toast } from '../../ui';
@@ -35,13 +44,71 @@ export default function CaptureReview() {
   const { input, meta, level: levelState, openingEdited, objectEdited, typeConfirmed, structureOptOut, warnings, hints, name, saving, roomId, rawScanId, colorStripPending } = useCaptureStore();
   const [selectedOpening, setSelectedOpening] = useState<number | null>(null);
   const [selectedObject, setSelectedObject] = useState<number | null>(null);
-  const selectOpening = (index: number | null) => { setSelectedObject(null); setSelectedOpening(index); };
-  const selectObject = (index: number | null) => { setSelectedOpening(null); setSelectedObject(index); };
+  const [addingOpening, setAddingOpening] = useState<AddState | null>(null);
+  // P3-2g-g C4: the interior wall or interior-wall opening row tapped in `InteriorOpeningList`, highlighted on the plan.
+  const [selectedInterior, setSelectedInterior] = useState<InteriorSelection | null>(null);
+  const objectsHeader = useRef<Text>(null);
+  const scrollRef = useRef<ScrollView>(null);
+  // The suggestion whose box the plan shows (an objectKey). It is not a selection: it never opens the editor or blocks Save.
+  const [focusedSuggestion, setFocusedSuggestion] = useState<string | null>(null);
+  // Plan visibility, from the scroll offset and layouts (content coordinates). Never auto-scrolls: the owner reviews
+  // many suggestions in a row; a button offers the jump only while the plan is out of view.
+  const metrics = useRef({ offset: 0, viewport: 0, parentY: 0, planY: 0, planHeight: 0 });
+  const [planOffscreen, setPlanOffscreen] = useState(false);
+  const measurePlan = () => {
+    const m = metrics.current;
+    if (!m.viewport || !m.planHeight) return;
+    const top = m.parentY + m.planY;
+    // Off-screen means less than half of the plan is in the viewport.
+    const visible = Math.min(top + m.planHeight, m.offset + m.viewport) - Math.max(top, m.offset);
+    const off = visible < m.planHeight / 2;
+    setPlanOffscreen((current) => current === off ? current : off);
+  };
+  const showPlan = () => {
+    const y = Math.max(0, metrics.current.parentY + metrics.current.planY - spacing[2]);
+    // Reduce Motion: jump without the animation.
+    void Promise.resolve(AccessibilityInfo.isReduceMotionEnabled?.()).catch(() => false)
+      .then((reduce) => scrollRef.current?.scrollTo({ y, animated: !reduce }));
+  };
+  // Only one highlight on the plan: focusing a suggestion drops any selected opening or object.
+  const focusSuggestion = (key: string | null) => {
+    if (key) { setSelectedOpening(null); setSelectedObject(null); setSelectedInterior(null); }
+    setFocusedSuggestion(key);
+  };
+  const selectOpening = (index: number | null) => { setSelectedObject(null); setAddingOpening(null); setSelectedInterior(null); setFocusedSuggestion(null); setSelectedOpening(index); };
+  const selectObject = (index: number | null) => { setSelectedOpening(null); setAddingOpening(null); setSelectedInterior(null); setFocusedSuggestion(null); setSelectedObject(index); };
+  const selectInterior = (selection: InteriorSelection | null) => { setSelectedOpening(null); setSelectedObject(null); setAddingOpening(null); setFocusedSuggestion(null); setSelectedInterior(selection); };
+  // M9-1f rev 3: the focused "Masa/raf üstü" row's items as numbered dots (room-local metres, the plan's own frame).
+  const surfaceFocus = useCaptureStore((state) => state.surfaceFocus);
+  const surfaceDots = useMemo(() => surfaceMarkers(meta?.surfaceSuggestions?.find((row) => row.cls === surfaceFocus)), [meta, surfaceFocus]);
   const me = useMe();
   const [serverNeedsUpdate, setServerNeedsUpdate] = useState(false);
   const updateRequired = serverNeedsUpdate || captureConsentRequiredVersion(me.data) > CAPTURE_CONSENT_TEXT_VERSION;
   const ownerKey = useSession((state) => state.principal?.id);
-  const openingIssues = input ? validateCapturedOpenings(input.floorPolygon, input.openings, input.ceilingHeight) : [];
+  // P3-2g §6.2: an outer opening moved into a scanned interior wall (a host) blocks Save, as the API would refuse it.
+  // P3-2g-g R7: a plain interior wall (no openings) in its way does not block; the save leaves that wall out.
+  const hosts: RoomStructure[] = input?.structures ?? [];
+  const openingHosts = hosts.filter((structure) => input?.structureOpenings?.some((opening) => opening.structureId === structure.id));
+  const openingIssues = input ? [...validateCapturedOpenings(input.floorPolygon, input.openings, input.ceilingHeight),
+    ...validateOpeningsAgainstStructures(input.floorPolygon, input.openings, openingHosts, input.ceilingHeight)] : [];
+  // The plain walls the save will leave out (`recheckInteriorWalls` counts them in `wallsRemoved`): marked in the list,
+  // numbered after the saved ones, and the notice is spoken once.
+  const removedWallIds = useMemo(() => {
+    if (!input) return new Set<string>();
+    const kept = recheckInteriorWalls({
+      floorPolygon: input.floorPolygon, ceilingHeight: input.ceilingHeight, openings: input.openings,
+      structures: input.structures ?? [], structureOpenings: input.structureOpenings ?? [],
+    }).structures;
+    return new Set((input.structures ?? []).filter((structure) => !kept.some((candidate) => candidate.id === structure.id)
+      && !input.structureOpenings?.some((opening) => opening.structureId === structure.id)).map((structure) => structure.id));
+  }, [input]);
+  const wallsRemoved = removedWallIds.size;
+  const wallsRemovedNotice = wallsRemoved > 0 ? t('capture.warnings.INTERIOR_WALLS_REMOVED', { count: wallsRemoved }) : null;
+  useAnnouncement(wallsRemovedNotice);
+  const interiorConflicts = input ? validateStructureOpenings({
+    ceilingHeight: input.ceilingHeight, structures: hosts,
+    structureOpenings: (input.structureOpenings ?? []).map((opening, i) => ({ ...opening, id: opening.id ?? `so-${i}`, sillHeight: opening.sillHeight ?? 0, swing: opening.swing ?? 'NONE' })),
+  }).filter((issue) => issue.code === 'STRUCTURE_OPENING_OVERLAP') : [];
   const blockingOpenings = openingIssues.filter((issue) => issue.blocking);
   const blockingReasons = [...new Set(blockingOpenings.map((issue) => t(`capture.openings.reasons.${issue.reason}`)))].join(' ');
   const openingSummary = blockingReasons ? t('capture.openings.invalidSummary', { reasons: blockingReasons }) : '';
@@ -50,6 +117,10 @@ export default function CaptureReview() {
   const derived = useMemo(() => input ? deriveRoomStructure(input, meta, typeConfirmed, structureOptOut, level?.savedArea) : null, [input, meta, typeConfirmed, structureOptOut, level?.savedArea]);
   if (!input || !derived || !level) return <Redirect href={`/rooms/capture${placementSearch(place, compose)}`} />;
   const convertedIds = [...derived.convertedIds, ...level.convertedIds];
+  const suggestedIds = suggestedObjectIndices(meta, input.capturedObjects.length);
+  // Null once the focused row was added or removed: the key then matches no suggestion.
+  const focusedIndex = focusedSuggestion === null ? undefined
+    : suggestedIds.find((index) => objectKey(input.capturedObjects[index]!) === focusedSuggestion);
   const widestWindow = input.openings.reduce((best, opening, index) => opening.type === 'WINDOW'
     && opening.width > hintThresholds.wideWindowMinWidth && (best === null || opening.width > input.openings[best]!.width)
     ? index : best, null as number | null);
@@ -58,7 +129,8 @@ export default function CaptureReview() {
     source: 'CAPTURE',
     originClass: 'A',
     ...input,
-    structures: derived.structures,
+    // P3-2g §6.3: the scanned interior walls first, then the object-derived structures (as `buildCapturePayload`).
+    structures: [...hosts, ...derived.structures],
     ceilingAreas: derived.ceilingAreas,
     openings: input.openings.map((o, i) => ({
       ...o,
@@ -72,14 +144,34 @@ export default function CaptureReview() {
       userCorrected: o.userCorrected ?? false,
     })),
     raisedAreas: level.savedArea ? [level.savedArea] : [],
+    // P3-2g: interior-wall openings on the hosts above (read-only in this review).
+    structureOpenings: input.structureOpenings?.map((o, i) => ({
+      ...o,
+      id: o.id ?? `so-${i}`,
+      sillHeight: o.sillHeight ?? 0,
+      swing: o.swing ?? 'NONE',
+    })),
   };
+  const planObjects = document.capturedObjects.filter((_, index) => !convertedIds.includes(index));
+  const openingWall = reviewSelectedWall({ selectedOpening: selectedOpening !== null ? input.openings[selectedOpening] : null, adding: addingOpening });
+  const planWall = openingWall ?? reviewSelectedWall({ levelWall: level.level?.wallIndex });
   async function save() {
     if (updateRequired) return;
     try {
-      const designId = await saveCapture();
+      const designId = await saveCapture({ detection: detectionSummaryAllowed(me.data) });
       if (designId) {
+        // M9-1f part 2: with class picks, the incoming `place` product joins them in a one-shot hand-off (memory, not the URL: a WebView
+        // remount replays a URL); without picks the existing `?place=` path stays as it was.
+        // Merge with main (MOD-4/CV2-16c2): a configured `compose` draft only travels with `place` in the URL, so that product stays out
+        // of the hand-off and keeps its URL path; the class picks still go through the hand-off. A captured room is a new room (`newRoom=1`).
+        // M9-1f B1: a class pick becomes one keyed chip per item that rests on a carrier (up to 3), else one unkeyed chip; keys only when the
+        // room was saved with the detection summary (an older API refuses it), so no chip names an item the server never heard of.
+        const after = useCaptureStore.getState();
+        const surfaceItems = surfaceHandoffItems(after, after.input?.capturedObjects ?? [], after.input ? captureCarriers({ ...after, input: after.input }) : new Map(), after.detectionSent);
+        const handoff = pendingHandoff(compose ? undefined : place, surfaceItems);
+        const picked = surfaceItems.length > 0 && setPendingPlacements(designId, handoff.productIds, 'capture', handoff.items) !== null;
         discardCapture();
-        router.replace(`/editor/${designId}${newRoomEditorSearch(place, compose)}`);
+        router.replace(`/editor/${designId}${newRoomEditorSearch(picked && !compose ? undefined : place, compose)}`);
       }
     } catch (error) {
       const reason = captureErrorRoute(error);
@@ -100,7 +192,10 @@ export default function CaptureReview() {
       } else if (reason === 'geometry') {
         toast.show(t('capture.level.serverInvalid'));
       } else if (reason) router.push(`/plans?reason=${reason}`);
-      else toast.show(t('common.error'));
+      else if (error instanceof ApiError && error.code === 'NETWORK_ERROR') {
+        // No response at all (unwrap turns a thrown fetch into this code; every save call goes through it): the review state and the raw scan stay on the phone, so saving again is safe.
+        toast.show(t('capture.saveOffline'));
+      } else toast.show(t('common.error'));
     }
   }
   function ceiling(delta: number) {
@@ -112,25 +207,50 @@ export default function CaptureReview() {
     useCaptureStore.setState({ input: { ...input, ceilingHeight } });
   }
   return (
-    <Screen scroll>
+    <Screen scroll scrollRef={scrollRef}
+      onScroll={(event) => { metrics.current.offset = event.nativeEvent.contentOffset.y; measurePlan(); }}
+      onViewportLayout={(event) => { metrics.current.viewport = event.nativeEvent.layout.height; measurePlan(); }}>
       <AppBar title={t('capture.review')} back safeArea={false} />
-      <View style={{ gap: spacing[4] }}>
+      <View style={{ gap: spacing[4] }} onLayout={(event) => { metrics.current.parentY = event.nativeEvent.layout.y; measurePlan(); }}>
         {updateRequired && <Card><Text testID="capture-update-required" accessibilityRole="alert" accessibilityLiveRegion="assertive" maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('capture.updateRequired')}</Text></Card>}
-        <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" aria-hidden><FloorPlanCanvas document={document} objects={document.capturedObjects.filter((_, index) => !convertedIds.includes(index))}
-          structures={derived.structures} ceilingAreas={derived.ceilingAreas}
-          raisedAreas={level.level?.enabled && level.area ? [level.area] : []} selectedWall={level.level?.wallIndex}
-          highlightStructureId={selectedObject !== null && derived.convertedIds.includes(selectedObject) ? `s-${selectedObject}` : undefined}
+        <View onLayout={(event) => { metrics.current.planY = event.nativeEvent.layout.y; metrics.current.planHeight = event.nativeEvent.layout.height; measurePlan(); }} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" aria-hidden><FloorPlanCanvas document={document} objects={planObjects}
+          suggestedObjectIds={suggestedIds.map((index) => `object-${index}`)}
+          structures={document.structures} structureOpenings={document.structureOpenings} ceilingAreas={derived.ceilingAreas}
+          raisedAreas={level.level?.enabled && level.area ? [level.area] : []} selectedWall={planWall} wallNumbers wallStart={openingWall}
+          highlightStructureId={selectedObject !== null && derived.convertedIds.includes(selectedObject) ? `s-${selectedObject}`
+            : selectedInterior?.kind === 'wall' ? selectedInterior.id : undefined}
+          highlightStructureOpeningId={selectedInterior?.kind === 'opening' ? selectedInterior.id : undefined}
           highlightCeilingAreaId={selectedObject !== null && derived.convertedIds.includes(selectedObject) && !derived.structures.some((structure) => structure.id === `s-${selectedObject}`) ? 'c-0' : undefined}
-          highlightObjectId={selectedObject !== null && input.capturedObjects[selectedObject] ? `object-${selectedObject}` : undefined}
-          highlightOpeningId={selectedOpening !== null && input.openings[selectedOpening] ? `opening-${selectedOpening}` : undefined} /></View>
+          highlightObjectId={focusedIndex !== undefined ? `object-${focusedIndex}` : selectedObject !== null && input.capturedObjects[selectedObject] ? `object-${selectedObject}` : undefined}
+          highlightOpeningId={selectedOpening !== null && input.openings[selectedOpening] ? `opening-${selectedOpening}` : undefined}
+          // P3-2f §5.3: while the add flow asks for a wall, a tap on a wall picks it, centred on the tap.
+          onWall={addingOpening && !addingOpening.opening && !roomId && !saving
+            ? (wallIndex, along) => setAddingOpening(addStateOnWall(input, input.openings, addingOpening.mode, wallIndex, along, undefined, 'plan')) : undefined}
+          surfaceMarkers={surfaceDots} /></View>
+        <Text testID="capture-openings-plan-help" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{t('capture.openings.planHelp')}</Text>
+        {/* P3-2f6a: the wall picker sits right under the plan (the openings card passes 'none'). */}
+        {addingOpening && !addingOpening.opening && <OpeningWallPicker polygon={input.floorPolygon} mode={addingOpening.mode} noRoomWall={addingOpening.noRoomWall}
+          disabled={!!roomId || saving} onPick={(wallIndex) => setAddingOpening(addStateOnWall(input, input.openings, addingOpening.mode, wallIndex, undefined, undefined, 'list'))}
+          onCancel={() => setAddingOpening(null)} />}
+        {/* A key for the plan's outlines; the plan itself is hidden from screen readers, which use the lists. */}
+        {suggestedIds.length > 0 && <Text testID="capture-plan-legend" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" aria-hidden
+          maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{t('capture.suggestions.legend')}</Text>}
         <RoomColorsCard />
         <OpeningCorrections input={input} meta={meta} edited={openingEdited} disabled={!!roomId || saving}
-          selected={selectedOpening} onSelect={selectOpening} issues={openingIssues} />
+          selected={selectedOpening} onSelect={selectOpening} issues={openingIssues} adding={addingOpening} onAdding={setAddingOpening} renderPicker="none" objects={planObjects} />
+        <InteriorOpeningList structures={hosts} structureOpenings={document.structureOpenings} removedIds={removedWallIds}
+          selected={selectedInterior} onSelect={selectInterior} />
+        {interiorConflicts.length > 0 && <Text accessibilityRole="alert" testID="capture-interior-overlap">{t('capture.openings.reasons.OVERLAP')}</Text>}
+        {selectedInterior?.kind === 'opening' && interiorConflicts.length > 0 && <Button testID="capture-interior-conflict-remove" variant="dangerOutline" onPress={() => {
+          useCaptureStore.setState({ input: { ...input, structureOpenings: (input.structureOpenings ?? []).filter((opening, i) => (opening.id ?? `so-${i}`) !== selectedInterior.id) } });
+          setSelectedInterior(null);
+        }}>{t('capture.objects.remove')}</Button>}
         <Text testID="capture-counts">
           {t('capture.counts', {
             walls: input.floorPolygon.length,
-            openings: input.openings.length,
-            objects: input.capturedObjects.length - convertedIds.length,
+            openings: input.openings.length + (input.structureOpenings?.length ?? 0),
+            // Suggestions are never structure or level, so the two lists never overlap.
+            objects: input.capturedObjects.length - convertedIds.length - suggestedIds.length,
           })}
         </Text>
         {derived.convertedIds.length > 0 && <Text testID="capture-building-parts-count">{t('capture.structure.count', { count: derived.convertedIds.length })}</Text>}
@@ -165,9 +285,12 @@ export default function CaptureReview() {
             })}
           </Card>
         )}
-        {warnings.map((warning) => (
+        {/* Dropped detector boxes are never shown: the user did not ask for them (kept in the summary and raw scan). */}
+        {warnings.filter((warning) => warning.code !== 'DETECTED_DROPPED').map((warning) => (
           <Text key={warning.code}>{t(`capture.warnings.${warning.code}`, warning.params)}</Text>
         ))}
+        {!!wallsRemovedNotice && <Text testID="capture-interior-walls-removed" accessibilityLiveRegion="polite" maxFontSizeMultiplier={MAX_FONT_SCALE}
+          style={{ color: colors.ink[700] }}>{wallsRemovedNotice}</Text>}
         <Field
           maxFontSizeMultiplier={MAX_FONT_SCALE}
           testID="capture-name"
@@ -202,10 +325,14 @@ export default function CaptureReview() {
             {t('capture.raiseCeiling')}
           </Button>
         </View>
-        <ObjectCorrections input={input} meta={meta} edited={objectEdited} typeConfirmed={typeConfirmed} disabled={!!roomId || saving}
+        <SuggestedObjects input={input} meta={meta} disabled={!!roomId || saving} objectsHeaderRef={objectsHeader}
+          focusedKey={focusedSuggestion} onFocusKey={focusSuggestion} onShowPlan={planOffscreen ? showPlan : undefined} />
+        <SurfaceSuggestions ownerKey={ownerKey} rawScanId={rawScanId} disabled={!!roomId || saving} photos={objectPhotosGranted(me.data)} onShowPlan={planOffscreen ? showPlan : undefined} />
+        <ObjectCorrections headerRef={objectsHeader} input={input} meta={meta} edited={objectEdited} typeConfirmed={typeConfirmed} disabled={!!roomId || saving}
           selected={selectedObject} onSelect={selectObject} />
         {!!roomId && <Text>{t('capture.roomSaved')}</Text>}
-        {rawScanId && ownerKey && (
+        {/* Sharing a raw scan hands out room geometry: test builds only (owner decision 2026-11-10). */}
+        {__DEV__ && rawScanId && ownerKey && (
           <Button
             testID="capture-share-raw"
             variant="secondary"
@@ -227,7 +354,7 @@ export default function CaptureReview() {
           testID="capture-save"
           block
           loading={saving}
-          disabled={colorStripPending || updateRequired || !name.trim() || !!blockingOpenings.length || !!(level.level?.enabled && level.reason) || selectedOpening !== null || selectedObject !== null}
+          disabled={colorStripPending || updateRequired || !name.trim() || !!blockingOpenings.length || interiorConflicts.length > 0 || !!(level.level?.enabled && level.reason) || selectedOpening !== null || selectedObject !== null || addingOpening !== null}
           onPress={() => {
             void save();
           }}

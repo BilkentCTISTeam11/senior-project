@@ -16,6 +16,8 @@ import {
   footprintCorners,
   footprintInsidePolygon,
 } from '../geometry';
+import { withCurtainRail } from '../curtainLayers';
+import { effectiveRoom } from '../effectiveRoom';
 import { lightBudget, resolveFixtureLights } from '../lighting';
 import { signedArea, validatePolygon, wallsOf } from '../polygon';
 import { structureCorners, validateStructures } from '../structures';
@@ -290,7 +292,11 @@ export function solveLayoutWith(
   limits: { cost: number; total: number } = LAYOUT_LIMITS,
   trace?: (displacement: DisplacementTrace) => void,
 ): LayoutResult {
-  return solveRetries(input, zones, comfort, { cost: limits.cost, total: limits.total }, trace);
+  // LV-8 ADR-1 §3.4: the AI layout input is the room as designed (designed rises, linings and new walls are obstacles and levels).
+  // The same input object when the scene has no layer.
+  const designed = effectiveRoom(input.room, input.scene);
+  const layoutInput = designed === input.room ? input : { ...input, room: designed };
+  return solveRetries(layoutInput, zones, comfort, { cost: limits.cost, total: limits.total }, trace);
 }
 
 /** What a test sees of the displacement solve (`solveLayoutWith` `trace`): its inputs, the winner it competes with, its result. */
@@ -922,6 +928,7 @@ function solveWith(
             scene,
             fixtures: input.fixtures,
             budget: lightBudget(input.deviceTier ?? 'touch'),
+            capturedLights: false,
           });
     const lit = lights.map((l) => l.itemId);
     return {
@@ -1614,7 +1621,7 @@ function solveWith(
             ...base,
             items: [...base.items, candidate.item],
             ...(candidate.rail
-              ? { curtainRails: [...(base.curtainRails ?? []), candidate.rail] }
+              ? { curtainRails: withCurtainRail(base.curtainRails, candidate.rail) }
               : {}),
           };
           count(request.itemId, trial, addsFloorObstacle(candidate.item));
@@ -1707,7 +1714,7 @@ function solveWith(
             ...retained,
             items: [...retained.items, candidate.item],
             ...(candidate.rail
-              ? { curtainRails: [...(retained.curtainRails ?? []), candidate.rail] }
+              ? { curtainRails: withCurtainRail(retained.curtainRails, candidate.rail) }
               : {}),
           };
           count(head.itemId, trial, addsFloorObstacle(candidate.item));

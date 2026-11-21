@@ -220,3 +220,72 @@ enum RoomCaptureSerializer {
     }
   }
 }
+
+#if DEBUG
+// P3-1 multi-room probe only. Kept in this file so it reuses the private element encoders unchanged.
+extension RoomCaptureSerializer {
+  /// Whitelisted StructureBuilder output: the same element encoders plus `story` and the room/section
+  /// membership. No USDZ, mesh or texture export.
+  static func serializeStructure(_ structure: CapturedStructure) -> [String: Any] {
+    func sections(_ values: [CapturedRoom.Section]) -> [[String: Any]] {
+      values.compactMap { section -> [String: Any]? in
+        guard isFinite(section.center) else { return nil }
+        return ["label": sectionLabel(section.label), "center": vector(section.center), "story": section.story]
+      }
+    }
+    func object(_ object: CapturedRoom.Object) -> [String: Any] {
+      var value = element(object.identifier, object.parentIdentifier, object.transform, object.dimensions)
+      value["category"] = category(object.category)
+      value["confidence"] = confidence(object.confidence)
+      value["story"] = object.story
+      let attributes = attributes(object)
+      if !attributes.isEmpty { value["attributes"] = attributes }
+      return value
+    }
+    // Run 2 (P3-1 results §3c): one non-finite element made JSONSerialization refuse the whole structure.
+    // Drop such elements and count them instead.
+    var dropped = 0
+    func finite(_ transform: simd_float4x4, _ dimensions: SIMD3<Float>) -> Bool {
+      let columns = [transform.columns.0, transform.columns.1, transform.columns.2, transform.columns.3]
+      let ok = isFinite(dimensions) && columns.allSatisfy { $0.x.isFinite && $0.y.isFinite && $0.z.isFinite && $0.w.isFinite }
+      if !ok { dropped += 1 }
+      return ok
+    }
+    let walls = structure.walls.filter { finite($0.transform, $0.dimensions) }.map(surface)
+    let doors = structure.doors.filter { finite($0.transform, $0.dimensions) }.map { door -> [String: Any] in
+      var value = surface(door)
+      if case .door(let isOpen) = door.category { value["isOpen"] = isOpen }
+      return value
+    }
+    let windows = structure.windows.filter { finite($0.transform, $0.dimensions) }.map(surface)
+    let openings = structure.openings.filter { finite($0.transform, $0.dimensions) }.map(surface)
+    let objects = structure.objects.filter { finite($0.transform, $0.dimensions) }.map(object)
+    let floors = structure.floors.filter { finite($0.transform, $0.dimensions) }.map(surface)
+    return [
+      "version": structure.version,
+      "identifier": structure.identifier.uuidString,
+      "droppedNonFinite": dropped,
+      "walls": walls,
+      "doors": doors,
+      "windows": windows,
+      "openings": openings,
+      "objects": objects,
+      "floors": floors,
+      "sections": sections(structure.sections),
+      "rooms": structure.rooms.map { room in
+        [
+          "identifier": room.identifier.uuidString,
+          "story": room.story,
+          "walls": room.walls.map { $0.identifier.uuidString },
+          "doors": room.doors.map { $0.identifier.uuidString },
+          "windows": room.windows.map { $0.identifier.uuidString },
+          "openings": room.openings.map { $0.identifier.uuidString },
+          "objects": room.objects.map { $0.identifier.uuidString },
+          "floors": room.floors.map { $0.identifier.uuidString },
+          "sections": sections(room.sections),
+        ] as [String: Any]
+      },
+    ]
+  }
+}
+#endif

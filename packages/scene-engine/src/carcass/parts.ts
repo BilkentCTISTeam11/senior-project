@@ -146,6 +146,8 @@ export interface CarcassInput {
   handle: HandleStyle;
   /** In a kitchen run, the run draws plinth and worktop (04). */
   inRun: boolean;
+  /** D13/R12: an END_PANEL drawn in the front finish (its revision offers `frontFinish`); else the carcass. */
+  frontPanel?: boolean;
 }
 
 export interface CarcassLayout {
@@ -186,6 +188,7 @@ interface Frame {
   eg: number;
   handle: HandleStyle;
   inRun: boolean;
+  frontPanel: boolean;
 }
 
 class Builder {
@@ -268,6 +271,7 @@ function frameOf(input: CarcassInput): Frame {
     fT,
     eg: units(EDGE_GAP),
     handle: input.handle,
+    frontPanel: input.frontPanel === true,
     inRun: input.inRun,
   };
 }
@@ -722,7 +726,7 @@ const filler: Generator = (b, f) => {
 /** End panel: one carcass panel from the floor (it covers the plinth zone) to the worktop zone or the top. */
 const endPanel: Generator = (b, f) => {
   const tallPart = f.H > units(FLOOR_TALL_MIN_HEIGHT);
-  b.box(b.carcass, 'end-panel', 'END_PANEL', 'carcass', [f.xL, 0, f.zB], [f.xR, tallPart ? f.H : f.H - f.K, f.zF], 'x', true, END_EDGES);
+  b.box(f.frontPanel ? b.fronts : b.carcass, 'end-panel', 'END_PANEL', f.frontPanel ? 'front' : 'carcass', [f.xL, 0, f.zB], [f.xR, tallPart ? f.H : f.H - f.K, f.zF], 'x', true, END_EDGES);
   if (!f.inRun && !tallPart) b.box(b.carcass, 'worktop', 'WORKTOP_STUB', 'carcass', [f.xL, f.H - f.K, f.zB], [f.xR, f.H, f.zF], 'y', true, FRONT_EDGE);
 };
 

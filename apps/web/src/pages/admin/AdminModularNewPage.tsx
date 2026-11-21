@@ -16,11 +16,17 @@ import { Button } from '../../components/ui/Button';
 
 export const MODULAR_ROOT_SLUG = 'moduler-kanepe';
 
-/** The `moduler-kanepe` category and its descendants, flattened with their depth (the API accepts exactly these). */
-export function modularCategories(tree: CategoryNode[] | undefined): { id: string; name: string; depth: number }[] {
+/** MOD-9c: the kinds a new system can be created as (WARDROBE is reserved) and each kind's root category (the API's rule). */
+export type CreatableKind = 'SOFA' | 'STORAGE';
+export const CREATABLE_KINDS: readonly CreatableKind[] = ['SOFA', 'STORAGE'];
+export const MODULAR_ROOT_SLUGS: Readonly<Record<CreatableKind, string>> = { SOFA: MODULAR_ROOT_SLUG, STORAGE: 'depolama' };
+
+/** The kind's root category (`moduler-kanepe` / `depolama`) and its descendants, flattened with their depth (the API accepts exactly these). */
+export function modularCategories(tree: CategoryNode[] | undefined, kind: CreatableKind = 'SOFA'): { id: string; name: string; depth: number }[] {
+  const rootSlug = MODULAR_ROOT_SLUGS[kind];
   const find = (nodes: CategoryNode[]): CategoryNode | undefined => {
     for (const n of nodes) {
-      if (n.slug === MODULAR_ROOT_SLUG) return n;
+      if (n.slug === rootSlug) return n;
       const hit = find(n.children);
       if (hit) return hit;
     }
@@ -36,19 +42,21 @@ export function modularCategories(tree: CategoryNode[] | undefined): { id: strin
   return out;
 }
 
-/** MOD-2 §2 create form: vendor, name, slug (from the name, editable) and category. Then the detail page opens. */
+/** MOD-2 §2 create form: vendor, kind (MOD-9c), name, slug (from the name, editable) and category. Then the detail page opens. */
 export function AdminModularNewPage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const create = useCreateModularSystem();
   const tree = useCategoryTree({ sparse: true });
-  const categories = useMemo(() => modularCategories(tree.data), [tree.data]);
+  const [kind, setKind] = useState<CreatableKind>('SOFA');
+  const categories = useMemo(() => modularCategories(tree.data, kind), [tree.data, kind]);
   const [vendor, setVendor] = useState<VendorChoice | null>(null);
   const [name, setName] = useState('');
   const [slug, setSlug] = useState('');
   const [slugTouched, setSlugTouched] = useState(false);
   const [categoryId, setCategoryId] = useState('');
-  const category = categoryId || categories[0]?.id || '';
+  // A category of the other kind's tree is dropped when the kind changes (the first of the new tree is then preselected).
+  const category = (categories.some((c) => c.id === categoryId) ? categoryId : '') || categories[0]?.id || '';
   const valid = vendor !== null && name.trim().length > 0 && slugValid(slug) && category !== '';
   return (
     <AdminPage
@@ -67,7 +75,7 @@ export function AdminModularNewPage() {
           onSubmit={(e) => {
             e.preventDefault();
             if (!valid || !vendor) return;
-            create.mutate({ vendorId: vendor.id, name: name.trim(), slug, categoryId: category }, { onSuccess: (system) => navigate(`/admin/modular-systems/${system.id}`) });
+            create.mutate({ vendorId: vendor.id, name: name.trim(), slug, categoryId: category, kind }, { onSuccess: (system) => navigate(`/admin/modular-systems/${system.id}`) });
           }}
         >
           <AdminWrite>
@@ -77,6 +85,17 @@ export function AdminModularNewPage() {
               </label>
               <VendorPicker id="mod-vendor" value={vendor} onChange={setVendor} />
             </div>
+            <fieldset className="space-y-[7px]">
+              <legend className="block text-xs font-semibold text-ink-700">{t('admin.modular.create.kind')}</legend>
+              <div className="flex flex-wrap gap-4">
+                {CREATABLE_KINDS.map((k) => (
+                  <label key={k} className="flex min-h-9 items-center gap-2 text-sm text-ink-900">
+                    <input type="radio" name="mod-new-kind" value={k} data-testid={`kind-${k}`} checked={kind === k} onChange={() => setKind(k)} />
+                    {t(k === 'SOFA' ? 'admin.modular.create.kindSofa' : 'admin.modular.create.kindStorage')}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
             <div className="space-y-[7px]">
               <label htmlFor="mod-new-name" className="block text-xs font-semibold text-ink-700">
                 {t('admin.modular.create.name')}

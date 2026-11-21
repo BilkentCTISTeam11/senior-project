@@ -21,6 +21,15 @@ describe('buildReview', () => {
     expect(r.groups.find((g) => g.key === 'baseboard')!.rows[0]!.kind).toBe('baseboard');
   });
 
+  it('CV2-25 AI guard: no baseboard row when the current baseboard holds skirting-v1 content or a skirting/* key', () => {
+    const rowsOf = (baseboard: object) =>
+      buildReview({ proposal: proposalOf(), current: { ...clone(current), baseboard } as typeof current, room, allowMove: false, products })
+        .groups.find((g) => g.key === 'baseboard');
+    for (const baseboard of [{ key: 'wall/paint-sage', height: 0.08, profile: 'bullnose' }, { key: 'skirting/oak', height: 0.08 }])
+      expect(rowsOf(baseboard)).toBeUndefined();
+    expect(rowsOf({ key: 'wall/paint-sage', height: 0.08 })?.rows[0]?.kind).toBe('baseboard');
+  });
+
   it('labels walls and openings from the slot target, curtains are their own group', () => {
     const r = review();
     const walls = r.groups.find((g) => g.key === 'walls')!.rows;

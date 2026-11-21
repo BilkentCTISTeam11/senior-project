@@ -11,6 +11,7 @@
 const down = new Set<number>();
 let multi = false;
 let installed = false;
+const secondFingerListeners = new Set<(e: PointerEvent) => void>();
 
 const onDown = (e: PointerEvent) => {
   if (e.pointerType !== 'touch') return;
@@ -19,7 +20,12 @@ const onDown = (e: PointerEvent) => {
   if (e.isPrimary) down.clear();
   if (down.size === 0) multi = false;
   down.add(e.pointerId);
-  if (down.size > 1) multi = true;
+  if (down.size > 1) {
+    multi = true;
+    // Task 65 (B3): a second finger may land on empty canvas, where no item handler runs; whoever owns a pending or active
+    // drag hears it here, in the capture phase, before the orbit controls see the same event.
+    for (const listener of [...secondFingerListeners]) listener(e);
+  }
 };
 const onUp = (e: PointerEvent) => {
   if (e.pointerType === 'touch') down.delete(e.pointerId);
@@ -35,9 +41,25 @@ export function watchTouchGesture(target: Pick<Window, 'addEventListener'> = win
 
 export const isMultiTouchGesture = (): boolean => multi;
 
+/** Whether this touch pointer is down right now (as far as the window has seen). */
+export const isTouchDown = (pointerId: number): boolean => down.has(pointerId);
+
+/**
+ * Task 65 (B3) + CV3-05a §6.4 (M2): `listener` runs at the pointerdown of every further finger of a gesture (a touch pointerdown while another touch
+ * is already down), in the window capture phase. Installs the tracker on first use. Returns the unsubscribe. The run drag
+ * (CV3-05a) cancels itself here, before the orbit controls see the finger; the disposer only removes this very listener, so a
+ * press that ends late cannot drop the one a newer press registered (review MJ3).
+ */
+export function onSecondFinger(listener: (e: PointerEvent) => void, target: Pick<Window, 'addEventListener'> = window): () => void {
+  watchTouchGesture(target);
+  secondFingerListeners.add(listener);
+  return () => void secondFingerListeners.delete(listener);
+}
+
 /** Tests only: forget every pointer and the listener. */
 export function resetTouchGestureForTests(): void {
   down.clear();
   multi = false;
   installed = false;
+  secondFingerListeners.clear();
 }

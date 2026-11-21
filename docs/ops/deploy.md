@@ -4,8 +4,8 @@
 > `renoda.app`: follow [deploy-ai-server.md](deploy-ai-server.md). This page describes the planned
 > VPS setup; the environment variables, backup/restore and sizing sections apply to both.
 
-Target: one Hetzner Cloud VPS (≥ 8 GB RAM because the Blender container needs ~1.5 GB per
-conversion), Ubuntu 24.04, Docker Engine + Compose v2. Everything else is external SaaS:
+Target: one Hetzner Cloud VPS, x86-64 (≥ 8 GB RAM because the Blender container is limited to 4 GB and needs
+~1.5 GB per conversion), Ubuntu 24.04, Docker Engine + Compose v2. Everything else is external SaaS:
 Cloudflare R2 (assets + backups), Resend (mail), MapTiler (map tiles + geocoding).
 
 ## One-time VPS setup
@@ -25,6 +25,10 @@ every variable; drop the tunnel-only `PUBLIC_HOST`, `MOBILE_HOST`, `CLOUDFLARE_T
 - `DATABASE_URL=postgresql://keyif:<POSTGRES_PASSWORD>@postgres:5432/keyif?schema=public`
 - `REDIS_URL=redis://valkey:6379`
 - `S3_*` → R2 bucket (S3 API endpoint of the account, `S3_FORCE_PATH_STYLE=true`), `ASSET_PUBLIC_URL` → the bucket's public/custom domain
+- optional `S3_PRIVATE_BUCKET` / `S3_PRIVATE_ACCESS_KEY_ID` / `S3_PRIVATE_SECRET_ACCESS_KEY` → a second, private R2 bucket
+  (`renoda-private`: no custom domain, r2.dev off, no CORS) with its own Object Read & Write token, required in production
+  and refused when it is the asset token; unset keeps the detector download off (deploy-ai-server.md §1 step 3). The asset
+  token must then be Object Read & Write on the asset bucket only, never an Admin token (it would reach the private bucket)
 - `MAIL_PROVIDER=resend`, `RESEND_API_KEY`, `MAIL_FROM` on a verified domain
 - `MAPTILER_API_KEY`, `WEB_PUBLIC_URL=https://<domain>`, `API_PUBLIC_URL=https://<domain>`, `CORS_ORIGINS=https://<domain>`
 - fresh 32+ char `JWT_ACCESS_SECRET` / `JWT_REFRESH_SECRET`, `ADMIN_EMAIL` / `ADMIN_PASSWORD`
@@ -52,8 +56,8 @@ templates and, only with `--create-admin`, the admin from `ADMIN_EMAIL`/`ADMIN_P
 `pnpm seed` against a live database: it creates the admin with default credentials and the legacy demo vendors with the
 public password `vendor12345` (deploy-ai-server.md §4.2).
 
-FBX conversion (Blender) does not work in this composition as written: see _Known limitations_
-in deploy-ai-server.md.
+Blender runs in the `blender` service (OC-02): the worker listens on a Unix socket and the locked-down Blender container
+connects to it; no service mounts the Docker socket. See "Blender on the server" in deploy-ai-server.md, section 3.
 
 ## Backups and restore (NFR-REL-05)
 
@@ -77,5 +81,5 @@ Test the restore on a scratch database before relying on it.
 
 ## Sizing note
 
-Postgres ~1 GB, Valkey ~0.3, API ~0.5, worker ~0.5, Blender ~1.5 during a conversion, Caddy
-negligible → 8 GB is comfortable; 4 GB is not (Tech Stack §2).
+Postgres ~1 GB, Valkey ~0.3, API ~0.5 (limited to 1 GB), worker ~0.5, Blender ~1.5 during a conversion (limited to
+4 GB), Caddy negligible → 8 GB is comfortable; 4 GB is not (Tech Stack §2).

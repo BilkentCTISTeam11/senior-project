@@ -8,6 +8,8 @@ import {
   modularMappingKey,
   presetToComposition,
   type ModularMapping,
+  defaultConnectors,
+  validateModularRevPayload,
 } from './compositions';
 import { SYSTEM_ID, bagley, bagleyMapping, compositionOf, moduleDef, revisionOf, straightModules } from './compositionTestKit';
 
@@ -227,5 +229,35 @@ describe('MOD-3a compositionDimensions', () => {
   it('is zero when the group does not lay out', () => {
     const comp = compositionOf(straightModules(['ghost']));
     expect(compositionDimensions(comp, bagley)).toEqual({ width: 0, depth: 0, legs: [] });
+  });
+});
+
+describe('MOD-7 7c CONSOLE (a table module between two seats)', () => {
+  // The owner's example: arm seat · low table · arm seat; and a console at the end of a run (side table).
+  const rows: Row[] = [['laf-loveseat', 'ARM_LEFT', 1.388, 0.991], ['table', 'CONSOLE', 0.4, 0.93], ['armless-chair', 'ARMLESS', 0.674, 1.02], ['raf-loveseat', 'ARM_RIGHT', 1.388, 0.991]];
+  const rev = fixtureRev(rows);
+  const mapping = mappingFor(rows);
+
+  it('joins on both sides like an armless seat and is a valid revision', () => {
+    expect(defaultConnectors('CONSOLE', { w: 0.4, d: 0.93 }).map((c) => c.side)).toEqual(['LEFT', 'RIGHT']);
+    expect(validateModularRevPayload(rev)).toEqual([]);
+  });
+
+  it('sits mid-run between two seats and lays out without gaps', () => {
+    const built = compositionFromChain(rev, ['laf-loveseat', 'table', 'raf-loveseat'].map((moduleKey) => ({ moduleKey })), 'dove', mapping, counter());
+    expect(built.ok).toBe(true);
+    if (!built.ok) return;
+    const layout = layoutComposition(built.comp, rev);
+    expect(layout.ok).toBe(true);
+    if (!layout.ok) return;
+    // The table sits between the two seats: its centre x lies between theirs, edges touching (no gap, no overlap).
+    const [left, table, right] = built.comp.modules.map((m) => layout.transforms.get(m.itemId)!);
+    expect(left!.x < table!.x && table!.x < right!.x).toBe(true);
+    expect(compositionToChain(built.comp, rev)?.map((m) => m.moduleKey)).toEqual(['laf-loveseat', 'table', 'raf-loveseat']);
+  });
+
+  it('can also end a run (side table)', () => {
+    const built = compositionFromChain(rev, ['laf-loveseat', 'armless-chair', 'table'].map((moduleKey) => ({ moduleKey })), 'dove', mapping, counter());
+    expect(built.ok).toBe(true);
   });
 });

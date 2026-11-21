@@ -106,7 +106,7 @@ function DropField({ room, item, product }: { room: RoomDocument; item: PlacedIt
             event.currentTarget.blur();
           }
         }}
-        className="w-10 bg-transparent text-right text-xs tabular-nums outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+        className="w-10 pointer-coarse:w-16 bg-transparent text-right text-xs tabular-nums outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
       />
       <span aria-hidden="true" className="text-xs">
         cm

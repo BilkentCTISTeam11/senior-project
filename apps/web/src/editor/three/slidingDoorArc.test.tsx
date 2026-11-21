@@ -46,15 +46,15 @@ const room: RoomDocument = {
   structures: [{ id: 'iw', kind: 'WALL', shape: 'RECT', x: 3, z: 2.5, width: 2, depth: 0.1, rotationY: 0 }],
   structureOpenings: [{ id: 'inner', structureId: 'iw', type: 'DOOR', width: 0.8, height: 2, sillHeight: 0, offset: 0.5, swing: 'INWARD_LEFT' }],
 };
-const product = (id: string, operation: 'SINGLE_LEAF' | 'SLIDING', openingType: 'DOOR' | 'WINDOW' = 'DOOR', slideDepth: number | null = operation === 'SLIDING' ? 0.1 : null): EditorProduct =>
+const product = (id: string, operation: 'SINGLE_LEAF' | 'SLIDING', openingType: 'DOOR' | 'WINDOW' = 'DOOR', slideDepth: number | null = operation === 'SLIDING' ? 0.1 : null, slideMode: string | null = null): EditorProduct =>
   ({
     id, slug: id, name: id, price: 0, currency: 'TRY', width: 0.9, depth: 0.1, height: 2.1, anchorType: 'WALL', allowedAnchors: ['WALL'],
     categorySlug: 'kapi', fixtureType: 'NONE', thumbnailUrl: null, available: true, vendor: { id: 'v', slug: 'v', companyName: 'V' }, variants: [],
     asset: { id: 'a', version: 1, tier: 'TIER_1', glbUrl: `https://example.test/${id}.glb`, boundsWidth: 0.9, boundsDepth: 0.1, boundsHeight: 2.1 },
     assetVersions: [],
-    opening: { productId: id, openingType, operation, slideDepth, stackHint: operation === 'SLIDING' ? 'LEFT' : null },
+    opening: { productId: id, openingType, operation, slideDepth, slideMode, stackHint: operation === 'SLIDING' ? 'LEFT' : null },
   }) as unknown as EditorProduct;
-const products = { slider: product('slider', 'SLIDING'), hinged: product('hinged', 'SINGLE_LEAF'), windowSlider: product('windowSlider', 'SLIDING', 'WINDOW'), noDepth: product('noDepth', 'SLIDING', 'DOOR', null) };
+const products = { slider: product('slider', 'SLIDING'), modeSlider: product('modeSlider', 'SLIDING', 'DOOR', 0.1, 'IN_FRAME'), hinged: product('hinged', 'SINGLE_LEAF'), windowSlider: product('windowSlider', 'SLIDING', 'WINDOW'), noDepth: product('noDepth', 'SLIDING', 'DOOR', null) };
 const sceneWith = (openings: SceneDocument['openings']): SceneDocument => ({ ...emptyScene('r'), openings });
 
 function findAll(node: ReactNode, predicate: (element: ReactElement) => boolean, out: ReactElement[] = []) {
@@ -89,8 +89,12 @@ describe('RoomShell floor arcs (CV2-16g1b-0)', () => {
     expect(arcIds(sceneWith([{ openingId: 'door', productId: 'slider' }]))).toEqual(['inner', 'other']);
   });
 
-  it('keeps the arc of a sliding door in an interior wall (no clearance zone until G1b-1)', () => {
-    expect(arcIds(sceneWith([{ openingId: 'door', productId: 'slider' }, { openingId: 'inner', productId: 'slider' }]))).toEqual(['inner', 'other']);
+  it('draws no arc for a sliding door with a slide mode in an interior wall, and keeps a hinged or NULL-mode one (CV2-16g1b-1a-ii)', () => {
+    expect(arcIds(sceneWith([{ openingId: 'door', productId: 'slider' }, { openingId: 'inner', productId: 'modeSlider' }]))).toEqual(['other']);
+    expect(arcIds(sceneWith([{ openingId: 'inner', productId: 'modeSlider' }]))).toEqual(['door', 'other']);
+    expect(arcIds(sceneWith([{ openingId: 'inner', productId: 'hinged' }]))).toEqual(['door', 'inner', 'other']);
+    // a vendor's NULL-mode sliding product keeps the legacy interior arc (the outer one is dropped since G1b-0)
+    expect(arcIds(sceneWith([{ openingId: 'inner', productId: 'slider' }]))).toEqual(['door', 'inner', 'other']);
   });
 
   it('keeps the arc of a sliding product with no slide depth', () => {

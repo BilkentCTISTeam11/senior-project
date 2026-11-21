@@ -6,6 +6,7 @@ import { ApiErrorDto } from '../common/dto/api-error.response';
 import { CATALOG_CAPABILITIES } from './capabilities';
 import { HealthResponse } from './dto/health.response';
 import { PrismaService } from '../prisma/prisma.service';
+import { PrivateStorageService } from '../storage/private-storage.service';
 
 @ApiTags('health')
 @ApiDefaultResponse({ type: ApiErrorDto })
@@ -13,13 +14,21 @@ import { PrismaService } from '../prisma/prisma.service';
 @SkipThrottle()
 @Controller('health')
 export class HealthController {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly privateStorage: PrivateStorageService,
+  ) {}
 
   @Get()
   @ApiOperation({ summary: 'Liveness probe' })
   @ApiOkResponse({ type: HealthResponse })
-  live(): { status: 'ok'; time: string; capabilities: string[] } {
-    return { status: 'ok', time: new Date().toISOString(), capabilities: [...CATALOG_CAPABILITIES] };
+  live(): { status: 'ok'; time: string; capabilities: string[]; privateStorage: 'on' | 'off' } {
+    return {
+      status: 'ok',
+      time: new Date().toISOString(),
+      capabilities: [...CATALOG_CAPABILITIES],
+      privateStorage: this.privateStorage.enabled ? 'on' : 'off',
+    };
   }
 
   @Get('ready')

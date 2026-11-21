@@ -29,6 +29,11 @@ export interface StructureDraft {
   wallIndex: number;
   /** cm along the room wall to the interior wall's centre line (attached walls). */
   offset: string;
+  /**
+   * P3-2g §5.0: an attached wall that meets its room wall with its local +X end. Kept so a rebuild keeps the
+   * orientation its doors' offsets are measured in (`WallAttachment.flipped`).
+   */
+  flipped?: true;
   /** cm: a column's width / diameter, an interior wall's length. */
   width: string;
   /** cm: a column's depth, an interior wall's thickness. */
@@ -61,6 +66,7 @@ export function draftOf(s: RoomStructure, polygon: readonly Vec2[]): StructureDr
     placement: attachment ? 'attached' : 'free',
     wallIndex: attachment?.wallIndex ?? 0,
     offset: cm(attachment?.offset ?? 0),
+    ...(attachment?.flipped ? { flipped: true as const } : {}),
     width: cm(s.width),
     depth: cm(s.shape === 'ROUND' ? s.width : s.depth),
     x: cm(s.x),
@@ -69,8 +75,16 @@ export function draftOf(s: RoomStructure, polygon: readonly Vec2[]): StructureDr
   };
 }
 
-/** The structure a draft describes, or null while any field is not a usable number. */
-export function structureOf(draft: StructureDraft, polygon: readonly Vec2[]): RoomStructure | null {
+/**
+ * The structure a draft describes, or null while any field is not a usable number. P3-2g-i R3/I4: `base` is the stored
+ * structure being edited; its fields the form does not own (e.g. a hanging wall's `drop`) are kept, never rebuilt from a whitelist.
+ */
+export function structureOf(
+  draft: StructureDraft,
+  polygon: readonly Vec2[],
+  base?: RoomStructure,
+): RoomStructure | null {
+  const kept = base && base.id === draft.id ? base : undefined;
   const width = fromCm(draft.width);
   const depth = draft.shape === 'ROUND' ? width : fromCm(draft.depth);
   if (width === null || depth === null || width <= 0 || depth <= 0) return null;
@@ -79,9 +93,10 @@ export function structureOf(draft: StructureDraft, polygon: readonly Vec2[]): Ro
     if (offset === null) return null;
     return interiorWallFromAttachment(
       polygon,
-      { wallIndex: draft.wallIndex, offset },
+      { wallIndex: draft.wallIndex, offset, ...(draft.flipped ? { flipped: true as const } : {}) },
       { length: width, thickness: depth },
       draft.id,
+      kept,
     );
   }
   const x = fromCm(draft.x);
@@ -89,6 +104,7 @@ export function structureOf(draft: StructureDraft, polygon: readonly Vec2[]): Ro
   const angle = draft.angle.trim() === '' ? 0 : Number(draft.angle);
   if (x === null || z === null || !Number.isFinite(angle)) return null;
   return {
+    ...kept,
     id: draft.id,
     kind: draft.kind,
     shape: draft.kind === 'WALL' ? 'RECT' : draft.shape,
@@ -111,7 +127,7 @@ export function draftChanged(
   saved: RoomStructure,
   polygon: readonly Vec2[],
 ): boolean {
-  const next = structureOf(draft, polygon);
+  const next = structureOf(draft, polygon, saved);
   if (!next) return true;
   const near = (a: number, b: number, tolerance: number) => Math.abs(a - b) <= tolerance;
   const turn = Math.abs(next.rotationY - saved.rotationY) % Math.PI; // a rectangle repeats every 180°
@@ -212,11 +228,13 @@ export function withPlacement(
   }
   const attachment = current ? wallAttachmentOf(current, polygon) : null;
   const wall = wallsOf(ensureCounterClockwise(polygon))[attachment?.wallIndex ?? 0]!;
+  const { flipped: _flipped, ...rest } = draft;
   return {
-    ...draft,
+    ...rest,
     placement,
     wallIndex: wall.index,
     offset: cm(attachment?.offset ?? wall.length / 2),
+    ...(attachment?.flipped ? { flipped: true as const } : {}),
   };
 }
 
@@ -240,9 +258,11 @@ export function draggedStructure(
     return (
       interiorWallFromAttachment(
         polygon,
-        { wallIndex: attachment.wallIndex, offset },
+        // P3-2g: `flipped` keeps the orientation; slide only, the length is unchanged.
+        { wallIndex: attachment.wallIndex, offset, ...(attachment.flipped ? { flipped: true as const } : {}) },
         { length: s.width, thickness: s.depth },
         s.id,
+        s,
       ) ?? s
     );
   }

@@ -9,6 +9,7 @@ import {
 import { placedItemRotationY } from '@keyif/scene-engine';
 import type { EditorProduct } from './editor.api';
 import { useEditorStore } from './editor.store';
+import { setCarrierProducts } from './match/carrierPlacement';
 
 export const surfaceRoom: RoomDocument = {
   schemaVersion: 1,
@@ -480,6 +481,61 @@ describe('CV2-08b surface editor', () => {
     state().enterWalkthrough();
     state().addItem(lampProduct);
     expect(state().surfacePick).toBeNull();
+  });
+});
+
+describe('M9-4 P3 review S4: a matcher (MATCH) surface guest that changes host or anchor', () => {
+  const matchHost = (id: string, x: number, origin: PlacedItem['origin'] = 'MATCH') => surfaceItem({ id, position: { x, y: 0, z: 3 }, origin });
+  const matchGuest = surfaceItem({ id: 'guest', productId: lampProduct.id, anchor: 'SURFACE', parentItemId: 'host', position: { x: 3.2, y: 0.75, z: 3 }, origin: 'MATCH' });
+  const loadMatch = (hosts: PlacedItem[]) => {
+    state().load({
+      designId: 'design', roomId: 'room', name: 'test', version: 1, room: surfaceRoom,
+      scene: { ...surfaceScene([...hosts, matchGuest]), capturedEdits: hosts.map((h, i) => ({ capturedId: `box-${i + 1}`, replacedByItemId: h.id })) },
+      products: [surfaceProduct(), lampProduct],
+    });
+    registerSurfaceCameraTarget(() => ({ x: 3, z: 3 }));
+    useEditorStore.setState({ cameraMode: 'ORBIT', sheet: null });
+  };
+  const originOfGuest = () => state().scene!.items.find((i) => i.id === 'guest')!.origin;
+  const drag = (x: number) => {
+    state().select('guest');
+    state().setDragging(true);
+    state().moveSurfaceGuest('guest', { x, y: 4, z: 3 }, { x: 0, y: -1, z: 0 });
+    state().setDragging(false);
+  };
+  beforeEach(() => setCarrierProducts(null));
+
+  it('dragged onto another host the guest becomes MANUAL unless that host is a MATCH host whose carrier lists the product', () => {
+    loadMatch([matchHost('host', 3), matchHost('other', 5, 'MANUAL')]);
+    setCarrierProducts(() => [lampProduct.id]);
+    drag(5);
+    expect(state().scene!.items.find((i) => i.id === 'guest')).toMatchObject({ parentItemId: 'other', origin: 'MANUAL' });
+    loadMatch([matchHost('host', 3), matchHost('other', 5)]);
+    setCarrierProducts(null);
+    drag(5);
+    expect(state().scene!.items.find((i) => i.id === 'guest')).toMatchObject({ parentItemId: 'other', origin: 'MANUAL' });
+    loadMatch([matchHost('host', 3), matchHost('other', 5)]);
+    setCarrierProducts((carrierId) => (carrierId === 'box-2' ? ['another-product'] : undefined));
+    drag(5);
+    expect(originOfGuest()).toBe('MANUAL');
+  });
+  it('...and stays MATCH on a MATCH host whose carrier lists the product; moving on the same host keeps MATCH', () => {
+    loadMatch([matchHost('host', 3), matchHost('other', 5)]);
+    setCarrierProducts((carrierId) => (carrierId === 'box-2' ? [lampProduct.id] : undefined));
+    drag(5);
+    expect(state().scene!.items.find((i) => i.id === 'guest')).toMatchObject({ parentItemId: 'other', origin: 'MATCH' });
+    loadMatch([matchHost('host', 3), matchHost('other', 5)]);
+    state().moveItem('guest', { x: 3.4, y: 0, z: 3 });
+    expect(state().scene!.items.find((i) => i.id === 'guest')).toMatchObject({ parentItemId: 'host', origin: 'MATCH' });
+  });
+  it('a guest that becomes a floor or wall root (no host, no replacement of its own) is MANUAL; undo brings MATCH back', () => {
+    loadMatch([matchHost('host', 3)]);
+    expect(state().setItemAnchor('guest', 'FLOOR')).toBe(true);
+    expect(state().scene!.items.find((i) => i.id === 'guest')).toMatchObject({ anchor: 'FLOOR', origin: 'MANUAL' });
+    state().undo();
+    expect(originOfGuest()).toBe('MATCH');
+    expect(state().setItemAnchor('guest', 'WALL')).toBe(true);
+    expect(state().scene!.items.find((i) => i.id === 'guest')).toMatchObject({ anchor: 'WALL', origin: 'MANUAL' });
   });
 });
 

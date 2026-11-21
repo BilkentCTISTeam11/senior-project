@@ -14,6 +14,7 @@ import {
 import { type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { deviceTier } from '../../lib/device';
 import { type EditorProduct } from '../editor.api';
+import { renderCapabilities } from '../lightOptics';
 
 /**
  * The fixture-relevant facts of every product, the input `resolveFixtureLights` / `litFixtureIds` read. CV2-16e0b: derived
@@ -60,7 +61,8 @@ export function resolveLights(
   tier: DeviceTier,
 ): ResolvedLights {
   if (!room || !scene) return { resolved: [], litIds: new Set() };
-  const key = [room, scene, products, tier];
+  const cookieOptics = renderCapabilities.cookieOptics;
+  const key = [room, scene, products, tier, cookieOptics];
   if (cacheKey && cacheKey.every((value, index) => value === key[index])) return cacheValue;
   const resolved = resolveFixtureLights({
     room,
@@ -68,6 +70,8 @@ export function resolveLights(
     fixtures: fixtureDimsOf(products),
     defaults: { color: DEFAULT_FIXTURE_COLOR, intensity: DEFAULT_FIXTURE_INTENSITY },
     budget: lightBudget(tier),
+    // CV2-20 20b: OVAL / WASH resolve into cookie lights only while the renderer can draw them.
+    ...(cookieOptics ? { cookieOptics } : {}),
   });
   cacheKey = key;
   // CV2-16a: a merged spot light is lit for all its members.
@@ -76,7 +80,7 @@ export function resolveLights(
 }
 
 /** The real device tier of this session (read once, like `Lights`). */
-const sessionTier = (): DeviceTier =>
+export const sessionTier = (): DeviceTier =>
   typeof window !== 'undefined' && typeof window.matchMedia === 'function' ? deviceTier() : 'desktop';
 
 export function useResolvedLights(
@@ -85,7 +89,11 @@ export function useResolvedLights(
   products: Record<string, EditorProduct>,
   tier: DeviceTier = sessionTier(),
 ): ResolvedLights {
-  return useMemo(() => resolveLights(room, scene, products, tier), [room, scene, products, tier]);
+  return useMemo(
+    () => resolveLights(room, scene, products, tier),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the cookie flag is module state the resolution reads
+    [room, scene, products, tier, renderCapabilities.cookieOptics],
+  );
 }
 
 /** The ids of the fixtures that really cast light: the single source for the viewport (`lit`), the list badge and the toolbar. */
@@ -124,10 +132,11 @@ export function shadowSlotsOf(
   areaLights: boolean,
   interiorShadows: number,
 ): ReadonlySet<number> {
+  // Captured lights (M9-1c2-c) sit at slots >= interiorShadows, so they never change this set.
   if (!areaLights) return new Set(Array.from({ length: interiorShadows }, (_, slot) => slot));
   return new Set(
     resolved
-      .filter((light) => !drawnAsArea(light, true))
+      .filter((light) => !drawnAsArea(light, true) && light.captured !== true)
       .slice(0, interiorShadows)
       .map((light) => light.slot),
   );
@@ -136,3 +145,7 @@ export function shadowSlotsOf(
 /** True when a resolved light is drawn by its area light (desktop `high`): a PANEL/LINEAR light with an emitting face. */
 export const drawnAsArea = (light: ResolvedFixtureLight | undefined, areaLights: boolean) =>
   areaLights && light?.area !== undefined;
+
+/** The resolved light that drives a slot (slots can skip numbers: captured lights start after the shadow slots). */
+export const lightAtSlot = (resolved: readonly ResolvedFixtureLight[], slot: number) =>
+  resolved.find((light) => light.slot === slot);

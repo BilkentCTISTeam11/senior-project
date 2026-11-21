@@ -197,6 +197,12 @@ it('sanitizes admin links while preserving unrelated external links', () => {
   expect(redirectPanelSystemPath('keyif://admin-panel?path=/admin/settings&x=1')).toBe('/admin-panel?path=%2Fadmin');
   for (const path of ['keyif://messages/thread', 'keyif://auth/login?returnTo=/vendor-panel', '/vendor-panel-other']) expect(redirectPanelSystemPath(path)).toBe(path);
 });
+it('guards renoda:// panel links the same way and passes a capture link through unchanged (P3-2i)', () => {
+  expect(redirectPanelSystemPath('renoda://admin-panel?path=/admin/settings&x=1')).toBe('/admin-panel?path=%2Fadmin');
+  expect(redirectPanelSystemPath('renoda://vendor-panel?path=%2Fvendor%3Fx%3Devil')).toBe('/vendor-panel?path=%2Fvendor');
+  const capture = 'renoda://rooms/capture?mode=home&place=11111111-1111-4111-8111-111111111111';
+  expect(redirectPanelSystemPath(capture)).toBe(capture);
+});
 
 it('treats Android in-page history updates as the same document, never a real load', () => {
   expect(isSameDocumentHistoryUpdate('android', { loading: false })).toBe(true);
@@ -208,4 +214,36 @@ it('treats Android in-page history updates as the same document, never a real lo
 it('lists each vendor web page once', () => {
   const paths = vendorTools.map((tool) => tool.path);
   expect(new Set(paths).size).toBe(paths.length);
+});
+
+describe('building scope (P3-8a R3-8: /embed/building/:id)', () => {
+  const prefix = '/embed/building/b1' as const;
+  it('trusts that building\'s page (and its query), not another building, a home embed or a panel', () => {
+    expect(panelNavigation(`${origin}/embed/building/b1`, true, origin, prefix)).toBe('allow');
+    expect(panelNavigation(`${origin}/embed/building/b1?perf=1`, true, origin, prefix)).toBe('allow');
+    expect(panelNavigation(`${origin}/embed/building/b2`, true, origin, prefix)).toBe('block');
+    expect(panelNavigation(`${origin}/embed/building/b1x`, true, origin, prefix)).toBe('block');
+    expect(panelNavigation(`${origin}/embed/home/b1`, true, origin, prefix)).toBe('block');
+    expect(panelNavigation(`${origin}/homes/h1`, true, origin, prefix)).toBe('block');
+    expect(panelNavigation(`${origin}/vendor`, true, origin, prefix)).toBe('block');
+    expect(panelNavigation(`${origin}/embed/building/b1/../b2`, true, origin, prefix)).toBe('block');
+  });
+  it('trust: messages only from the building page; sending only after it loaded', () => {
+    const trust = createPanelTrust(origin, prefix);
+    expect(trust.canSend()).toBe(false);
+    trust.loaded(`${origin}/embed/building/b1?perf=1`);
+    expect(trust.canSend()).toBe(true);
+    expect(trust.acceptMessage(`${origin}/embed/building/b1?perf=1`)).toBe(true);
+    expect(trust.acceptMessage(`${origin}/embed/building/b2`)).toBe(false);
+  });
+  it('nav inside the scope is a no-op; /homes/x and any other path close the panel (so a home must use buildingUnit/open)', async () => {
+    const close = jest.fn();
+    const actions = createPanelActions({ prefix, send: jest.fn(), refresh: jest.fn(), signOut: jest.fn(), reload: jest.fn(), close, openPassword: jest.fn() });
+    await actions.nav('/embed/building/b1?perf=1');
+    expect(close).not.toHaveBeenCalled();
+    await actions.nav('/homes/h1');
+    expect(close).toHaveBeenCalledTimes(1);
+    await actions.nav('/');
+    expect(close).toHaveBeenCalledTimes(2);
+  });
 });

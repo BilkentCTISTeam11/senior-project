@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { perfBudget } from './testing/perfBudget';
 import { rectangularRoomPolygon, type Composition, type PlacedItem, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import {
   applyCompositionLayout,
@@ -6,11 +7,13 @@ import {
   compositionBounds,
   compositionIssues,
   findCompositionSpot,
+  MODULAR_WALL_CLEARANCE,
   moveComposition,
   rederiveCompositionY,
   rotateComposition,
 } from './compositions';
 import { convexPolygonsOverlap, footprintCorners } from './geometry';
+import { structureCorners } from './structures';
 import { bagley, bagleyProducts, catalogOf, compositionOf, membersOf, sceneOf } from './compositionTestKit';
 
 const room = (extra: Partial<RoomDocument> = {}, w = 8, d = 8): RoomDocument => ({
@@ -80,14 +83,82 @@ describe('MOD-3b group helpers', () => {
     const withColumn = room({ structures: [column] });
     const snapped = clampComposition(L(), bagley, withColumn);
     expect(snapped.ok).toBe(true);
-    if (snapped.ok) expect(compositionBounds(snapped.comp, bagley)!.rect.maxX).toBeCloseTo(column.x - 0.2, 2);
+    // MOD-7 7a-5: the group stops the wall clearance (5 mm) short of the column face.
+    if (snapped.ok) expect(compositionBounds(snapped.comp, bagley)!.rect.maxX).toBeCloseTo(column.x - 0.2 - MODULAR_WALL_CLEARANCE, 3);
     expect(clampComposition(L(), bagley, room({}, 1, 1))).toEqual({ ok: false, reason: 'outside' });
+  });
+
+  it('task 64: with `avoid` the group stops at an interior wall; without it, nothing changes', () => {
+    const rect = compositionBounds(L(), bagley)!.rect;
+    const wall = { id: 'iw', kind: 'WALL' as const, shape: 'RECT' as const, x: 4, z: rect.maxZ + 1, width: 7, depth: 0.1, rotationY: 0 };
+    const r = room({ structures: [wall] });
+    const obstacles = [structureCorners(wall)];
+    const moved = L({ position: { x: 4, z: 4 + 2.5 } });
+    const stopped = clampComposition(moved, bagley, r, { obstacles, from: L() });
+    expect(stopped.ok && compositionBounds(stopped.comp, bagley)!.rect.maxZ).toBeLessThanOrEqual(wall.z - 0.05 + 1e-6);
+    // Plain clamp: through the wall (the room only holds it inside the floor).
+    const plain = clampComposition(moved, bagley, r);
+    expect(plain.ok && compositionBounds(plain.comp, bagley)!.rect.maxZ).toBeGreaterThan(wall.z + 0.05);
+    // Not moving and already overlapping a structure (an older design): returned as it is.
+    const over = L({ position: { x: 4, z: rect.maxZ + 1 - (rect.maxZ - 4) } });
+    const legacy = clampComposition(over, bagley, room({ structures: [{ ...wall, z: 4 }] }), { obstacles: [structureCorners({ ...wall, z: 4 })], from: over });
+    expect(legacy).toEqual({ ok: true, comp: over });
+  });
+
+  it('task 64: an L-shaped group wrapped around a column does not jump when nudged 1 cm', () => {
+    // The L's bounding rectangle covers the notch where the column stands; no member touches it.
+    const column = { id: 'col', kind: 'COLUMN' as const, shape: 'RECT' as const, x: 4, z: 5.3, width: 0.4, depth: 0.4, rotationY: 0 };
+    const r = room({ structures: [column] });
+    const obstacles = [structureCorners(column)];
+    const start = L();
+    const rect = compositionBounds(start, bagley)!;
+    expect(convexPolygonsOverlap([[rect.rect.minX, rect.rect.minZ], [rect.rect.maxX, rect.rect.minZ], [rect.rect.maxX, rect.rect.maxZ], [rect.rect.minX, rect.rect.maxZ]], obstacles[0]!)).toBe(true);
+    for (const member of rect.members.values()) expect(convexPolygonsOverlap(member.corners, obstacles[0]!)).toBe(false);
+    const nudged = clampComposition(L({ position: { x: 4.01, z: 4 } }), bagley, r, { obstacles, from: start });
+    expect(nudged.ok).toBe(true);
+    if (nudged.ok) {
+      expect(nudged.comp.position.x).toBeCloseTo(4.01, 6);
+      expect(nudged.comp.position.z).toBeCloseTo(4, 6);
+    }
+    // A move that does not move: returned as it is.
+    expect(clampComposition(start, bagley, r, { obstacles, from: start })).toEqual({ ok: true, comp: start });
   });
 
   it('a group that fits and is clear of every wall (> 0.12 m) comes back unmoved', () => {
     const comp = L();
     const out = clampComposition(comp, bagley, room());
     expect(out).toEqual({ ok: true, comp });
+  });
+
+  it('MOD-FIX-01 C: `snap: false` leaves a fitting group near a wall unmoved; the default still snaps', () => {
+    const r = room();
+    const start = L();
+    const rect = compositionBounds(start, bagley)!.rect;
+    // 5 cm from the left wall: inside the 0.12 m snap distance.
+    const near = L({ position: { x: start.position.x - rect.minX + 0.05, z: 4 } });
+    expect(compositionBounds(near, bagley)!.rect.minX).toBeCloseTo(0.05, 9);
+    expect(clampComposition(near, bagley, r, undefined, { snap: false })).toEqual({ ok: true, comp: near });
+    const snapped = clampComposition(near, bagley, r);
+    expect(snapped.ok).toBe(true);
+    // Snapped against the wall (the snap leaves its own sub-millimetre gap), not left 5 cm off it. MOD-7 7a-5: plus the
+    // 5 mm wall clearance.
+    if (snapped.ok) {
+      expect(compositionBounds(snapped.comp, bagley)!.rect.minX).toBeGreaterThanOrEqual(MODULAR_WALL_CLEARANCE - 1e-9);
+      expect(compositionBounds(snapped.comp, bagley)!.rect.minX).toBeLessThan(MODULAR_WALL_CLEARANCE + 0.002);
+    }
+    expect(clampComposition(near, bagley, r, undefined, { snap: true })).toEqual(snapped);
+  });
+
+  it('MOD-FIX-01 C: `snap: false` still clamps a group that sticks out, and reports one that cannot fit', () => {
+    const r = room();
+    const out = clampComposition(L({ position: { x: 7.9, z: 4 } }), bagley, r, undefined, { snap: false });
+    expect(out.ok).toBe(true);
+    if (out.ok) {
+      const rect = compositionBounds(out.comp, bagley)!.rect;
+      expect(rect.maxX).toBeLessThanOrEqual(8 + 1e-6);
+      expect(rect.minX).toBeGreaterThanOrEqual(-1e-6);
+    }
+    expect(clampComposition(L(), bagley, room({}, 1, 1), undefined, { snap: false })).toEqual({ ok: false, reason: 'outside' });
   });
 
   it('a group on a raised-area edge is COMPOSITION_UNEVEN_FLOOR', () => {
@@ -187,6 +258,6 @@ describe('MOD-3b group helpers', () => {
     const t0 = Date.now();
     const out = findCompositionSpot(sceneOf(items), big, comp, bagley, sized(3.2), { x: 30, z: 30 });
     expect(out).toEqual({ ok: false });
-    expect(Date.now() - t0).toBeLessThan(2000);
+    expect(Date.now() - t0).toBeLessThan(perfBudget(2000));
   });
 });

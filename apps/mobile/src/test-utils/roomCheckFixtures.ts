@@ -26,6 +26,6 @@ export const checks = [
 ];
 export function room(items: CaptureCheck[] = checks, captureStatus: Room['captureStatus'] = 'NEEDS_USER'): Room {
   return { id: 'room', name: 'Living room', area: 13.12, source: 'CAPTURE', originClass: 'A', ceilingHeight: 2.7,
-    createdAt: '2026-10-18', updatedAt: '2026-10-18', designCount: 0, isTemplate: false, templateKey: null,
+    createdAt: '2026-10-18', updatedAt: '2026-10-18', designCount: 0, homeId: null, spaceId: null, isTemplate: false, templateKey: null,
     document: { ...document }, captureStatus, captureReport: { version: 1, rulesVersion: 1, checkedAt: '2026-10-18T12:00:00.000Z', items } };
 }

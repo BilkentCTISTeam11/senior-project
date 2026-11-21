@@ -196,6 +196,9 @@ describe('category seed upsert', () => {
           defaultFixture: 'NONE',
           allowedAnchors: ['FLOOR'],
           carriesItems: false,
+          // Task 63: a sofa is a frozen soft host (cushions at the seat plane); CV2-24 v2 adds the blanket.
+          softHostGuests: ['kirlent', 'battaniye'],
+          softHostSeatFraction: 0.5,
         },
       ],
       skipDuplicates: true,

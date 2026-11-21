@@ -1,14 +1,19 @@
 import { type ThreeEvent } from '@react-three/fiber';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Sphere, Vector3 } from 'three';
 import { resolveExterior, roomBounds, sunAngles, sunHandleRadius } from '@keyif/scene-engine';
 import { type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { useEditorStore } from '../editor.store';
+import { isMultiTouchGesture } from './touchGesture';
+import { renderTag } from '../render/renderTags';
 
 /**
  * A visual, direct-manipulation counterpart to the accessible compass dial. It has no semantic
  * role itself: pointer input only, excluded from ordinary scene picking and measurements.
  */
+// LV-8i: the sun handle is an editor helper: out of the render scene.
+const SUN_HANDLE_DATA = renderTag('exclude', { editorInteraction: 'handle' }, 'sun-handle');
+
 export function SunHandle({ room, scene }: { room: RoomDocument; scene: SceneDocument }) {
   const setExteriorLight = useEditorStore((s) => s.setExteriorLight);
   const setDragging = useEditorStore((s) => s.setDragging);
@@ -18,9 +23,11 @@ export function SunHandle({ room, scene }: { room: RoomDocument; scene: SceneDoc
   const isMoon = exterior.mode === 'MOON';
   const [hovered, setHovered] = useState(false);
   const [dragging, setHandleDragging] = useState(false);
-  const drag = useRef<{ pointerId: number; last: { azimuth: number; elevation: number } } | null>(
-    null,
-  );
+  const drag = useRef<{
+    pointerId: number;
+    target: Element;
+    last: { azimuth: number; elevation: number };
+  } | null>(null);
   const span = Math.max(bounds.maxX - bounds.minX, bounds.maxZ - bounds.minZ);
   const radius = sunHandleRadius(span);
   const center = useMemo(() => new Vector3(bounds.cx, bounds.height / 2, bounds.cz), [bounds]);
@@ -48,6 +55,22 @@ export function SunHandle({ room, scene }: { room: RoomDocument; scene: SceneDoc
     setExteriorLight(angles, { transient });
   };
 
+  // Task 65 (B3, B5): a second finger cancels the drag through the store (the sun goes back to where it was, no undo entry);
+  // the handle lets go of the pointer and stops following it.
+  useEffect(
+    () =>
+      useEditorStore.subscribe((store) => {
+        const current = drag.current;
+        if (!current || (store.dragging && store.dragPointerId === current.pointerId)) return;
+        drag.current = null;
+        current.target.releasePointerCapture?.(current.pointerId);
+        setHandleDragging(false);
+        setHovered(false);
+        setHoveredHandle(null);
+      }),
+    [setHoveredHandle],
+  );
+
   const finish = (event: ThreeEvent<PointerEvent>) => {
     if (!drag.current || event.pointerId !== drag.current.pointerId) return;
     event.stopPropagation();
@@ -65,7 +88,7 @@ export function SunHandle({ room, scene }: { room: RoomDocument; scene: SceneDoc
   };
 
   return (
-    <group userData={{ editorInteraction: 'handle' }}>
+    <group userData={SUN_HANDLE_DATA}>
       <group position={handlePosition.toArray()}>
         <mesh
           castShadow={false}
@@ -74,12 +97,14 @@ export function SunHandle({ room, scene }: { room: RoomDocument; scene: SceneDoc
           onPointerDown={(event) => {
             if (useEditorStore.getState().surfacePick) return;
             event.stopPropagation();
-            if (useEditorStore.getState().readOnly || event.button !== 0) return;
+            if (useEditorStore.getState().readOnly || useEditorStore.getState().inspect || event.button !== 0) return;
+            // A second finger (a pinch) never grabs the handle.
+            if (event.pointerType === 'touch' && isMultiTouchGesture()) return;
             const last = anglesAt(event);
-            drag.current = { pointerId: event.pointerId, last };
+            drag.current = { pointerId: event.pointerId, target: event.target as Element, last };
             (event.target as Element).setPointerCapture?.(event.pointerId);
             setHandleDragging(true);
-            setDragging(true);
+            setDragging(true, event.pointerId);
             setExteriorLight(last, { transient: true });
           }}
           onPointerMove={(event) => {

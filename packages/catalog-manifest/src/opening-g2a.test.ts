@@ -637,7 +637,7 @@ describe('CV2-16g2a sources and receipts', () => {
 
 describe('CV2-16g2a registry', () => {
   it('registers g1a, g2a (opening) and g3a (textile); the g2a entry is a 33-asset, 132-object opening set', () => {
-    expect(OPENING_SET_NAMES).toEqual(['g1a', 'g2a', 'g3a']);
+    expect(OPENING_SET_NAMES).toEqual(['g1a', 'g1b', 'g2a', 'g3a']);
     expect(openingSetOf('g2a')).toBe(OPENING_SETS.g2a);
     expect(openingSetOf(undefined).name).toBe('g1a');
     expect(() => openingSetOf('g2')).toThrow('opening_set_unknown');

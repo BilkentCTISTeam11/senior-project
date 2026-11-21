@@ -1,5 +1,5 @@
 import { railAt, railForWindow, wallsOf, windowRailSpan } from '@keyif/scene-engine';
-import type { RoomDocument, RoomOpening, SceneDocument } from '@keyif/scene-schema';
+import type { CurtainRailLayer, RoomDocument, RoomOpening, SceneDocument } from '@keyif/scene-schema';
 
 /**
  * AI-07 E6c: categories the server places by code instead of asking A5. Curtains go on windows, ceiling spots spread over the
@@ -42,6 +42,7 @@ export interface CodePlacedItem { alias: string; category: string; width: number
 export function codeRelations(
   items: readonly CodePlacedItem[], room: RoomDocument, scene: SceneDocument, zoneIds: ReadonlySet<string>,
   curtainWidth: (productId: string) => number | null = () => null,
+  curtainLayersEnabled = true,
 ): { relations: Map<string, CodeRelation>; full: string[] } {
   const relations = new Map<string, CodeRelation>();
   const walls = wallsOf(room.floorPolygon);
@@ -52,11 +53,15 @@ export function codeRelations(
     const span = windowSpan(room, scene, o, wall);
     const shared = given.some((g) => g.wallIndex === o.wallIndex && overlapsSpan(span, g.start, g.end));
     given.push({ wallIndex: o.wallIndex, ...span });
-    const taken = curtainOver(scene, o, wall, span, curtainWidth);
+    // CV2-21 (R10): with the flag off a layered rail counts as full (the AI never writes layers then). A window over a layered rail takes one curtain per free layer (a slot naming no live curtain is free) and is full
+    // only when none is free; a rail without layers is exactly as before (full as soon as a curtain hangs over its span).
+    const rail = railAt(scene.curtainRails, o.wallIndex, o.offset + o.width / 2);
+    const freeLayers = rail?.layers ? (curtainLayersEnabled ? freeLayerCount(rail.layers, scene, curtainWidth) : 0) : null;
+    const taken = freeLayers === null ? curtainOver(scene, o, wall, span, curtainWidth) : freeLayers === 0;
     const centre = o.offset + o.width / 2;
     // A curtain centred on the window must stay on its wall (a 1.7 m curtain cannot hang at a 0.8 m window on a 1 m bay wall).
     const fits = (width: number) => centre - width / 2 >= -1e-6 && centre + width / 2 <= wall.length + 1e-6;
-    return [{ id: o.id, length: span.end - span.start, full: shared || taken, fits, hung: [] as CodePlacedItem[] }];
+    return [{ id: o.id, length: span.end - span.start, full: shared || taken, fits, layers: freeLayers, hung: [] as CodePlacedItem[] }];
   });
 
   const waiting = items.filter((i) => hangsOnWindow(i.category));
@@ -64,11 +69,15 @@ export function codeRelations(
   for (const w of windows) {
     const first = w.hung[0];
     const next = waiting[0];
-    if (first && next && first.width + next.width <= w.length + 1e-6) w.hung.push(waiting.shift()!);
+    // Layered windows never spread a pair side by side: each curtain takes its own layer (below).
+    if (w.layers === null && first && next && first.width + next.width <= w.length + 1e-6) w.hung.push(waiting.shift()!);
   }
+  for (const w of windows)
+    while (w.layers !== null && w.hung.length > 0 && w.hung.length < w.layers && waiting.length > 0 && w.fits(waiting[0]!.width)) w.hung.push(waiting.shift()!);
   for (const w of windows) {
-    if (w.hung.length === 1) relations.set(w.hung[0]!.alias, { onWindow: w.id, onWindowAlign: 'centre' });
-    if (w.hung.length === 2) {
+    if (w.layers !== null) for (const item of w.hung) relations.set(item.alias, { onWindow: w.id, onWindowAlign: 'centre' });
+    else if (w.hung.length === 1) relations.set(w.hung[0]!.alias, { onWindow: w.id, onWindowAlign: 'centre' });
+    else if (w.hung.length === 2) {
       relations.set(w.hung[0]!.alias, { onWindow: w.id, onWindowAlign: 'start' });
       relations.set(w.hung[1]!.alias, { onWindow: w.id, onWindowAlign: 'end' });
     }
@@ -94,6 +103,13 @@ function windowSpan(room: RoomDocument, scene: SceneDocument, o: RoomOpening, wa
 
 const overlapsSpan = (span: Span, from: number, to: number): boolean => Math.min(to, span.end) - Math.max(from, span.start) > 1e-6;
 
+/** CV2-21: the layers of a rail that hold no live curtain: a slot whose item is missing or not a curtain counts as free. */
+function freeLayerCount(
+  layers: readonly CurtainRailLayer[], scene: SceneDocument, curtainWidth: (productId: string) => number | null,
+): number {
+  return layers.filter((layer) => !scene.items.some((i) => i.id === layer.itemId && curtainWidth(i.productId) !== null)).length;
+}
+
 /** A curtain of the scene hanging anywhere over this window's span (its own width counted) leaves no room for a new one. */
 function curtainOver(
   scene: SceneDocument, o: RoomOpening, wall: Wall, span: Span, curtainWidth: (productId: string) => number | null,
@@ -112,13 +128,17 @@ function curtainOver(
  * the windows still bare.
  */
 export function curtainedWindowIds(
-  room: RoomDocument, scene: SceneDocument, curtainWidth: (productId: string) => number | null,
+  room: RoomDocument, scene: SceneDocument, curtainWidth: (productId: string) => number | null, curtainLayersEnabled = true,
 ): Set<string> {
   const walls = wallsOf(room.floorPolygon);
   const out = new Set<string>();
   for (const o of curtainWindows(room)) {
     const wall = walls[o.wallIndex];
-    if (wall && curtainOver(scene, o, wall, windowSpan(room, scene, o, wall), curtainWidth)) out.add(o.id);
+    if (!wall) continue;
+    // CV2-21: over a layered rail a window is curtained only when no layer is free (see `codeRelations`).
+    const rail = railAt(scene.curtainRails, o.wallIndex, o.offset + o.width / 2);
+    const taken = rail?.layers ? !curtainLayersEnabled || freeLayerCount(rail.layers, scene, curtainWidth) === 0 : curtainOver(scene, o, wall, windowSpan(room, scene, o, wall), curtainWidth);
+    if (taken) out.add(o.id);
   }
   return out;
 }

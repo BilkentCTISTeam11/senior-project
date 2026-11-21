@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { createMemoryRouter, RouterProvider } from 'react-router';
@@ -24,9 +25,10 @@ async function mount(url: string) {
   document.body.append(container);
   await act(async () => {
     root = createRoot(container);
-    root.render(<RouterProvider router={router} />);
+    root.render(<QueryClientProvider client={new QueryClient()}><RouterProvider router={router} /></QueryClientProvider>);
   });
-  return [...container.querySelectorAll('a')].map((link) => ({
+  // Only the route cards: the scan hand-off (P3-2i) adds its own links further down the page.
+  return [...container.querySelectorAll('a')].filter((link) => link.getAttribute('href')?.startsWith('/rooms/new')).map((link) => ({
     href: link.getAttribute('href'),
     text: link.textContent,
   }));
@@ -57,6 +59,17 @@ it('keeps the place intent on every card, including the AI one', async () => {
     `/rooms/new/templates?place=${placeId}`,
     `/rooms/new/configurator?place=${placeId}&ai=1`,
   ]);
+});
+
+it('MOD-9d: keeps a configurator compose draft next to the place intent on every card; without a place it is dropped', async () => {
+  const links = await mount(`/rooms/new?place=${placeId}&compose=abc`);
+  expect(links.map((link) => link.href)).toEqual([
+    `/rooms/new/configurator?place=${placeId}&compose=abc`,
+    `/rooms/new/templates?place=${placeId}&compose=abc`,
+    `/rooms/new/configurator?place=${placeId}&compose=abc&ai=1`,
+  ]);
+  const bare = await mount('/rooms/new?compose=abc');
+  expect(bare.map((link) => link.href)).toEqual(['/rooms/new/configurator', '/rooms/new/templates', '/rooms/new/configurator?ai=1']);
 });
 
 it('hides the AI card when the plan has no AI', async () => {

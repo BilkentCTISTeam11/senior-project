@@ -21,6 +21,7 @@ import { renderProposalText } from '../../../test/live/eval/render-proposal';
 import { buildResults, renderReport } from '../../../test/live/eval/report';
 import { runCell } from '../../../test/live/eval/run-cell';
 import { briefOut, fakeCell, happy, testBrief, unitRig } from './support';
+import { perfBudget } from '../../testing/perfBudget';
 
 const spec = (over = {}) => ({ brief: testBrief(over), templateKey: 'living-room' as const, repeat: 1 });
 
@@ -694,7 +695,7 @@ describe('AI-07 E10e-a capacity guard simulation and calibration (eval only)', (
     expect(simulateCapacity(capture, input, { roomType: null, slots: new Map(), match: 'none' }, [], tiny)).toMatchObject({ removedInstances: 0, input });
   });
 
-  it('--capacity g1 raw|emulated: guard rows are reported and left out of the placed-drop gate; refused on a captured corpus', { timeout: 30_000 }, async () => {
+  it('--capacity g1 raw|emulated: guard rows are reported and left out of the placed-drop gate; refused on a captured corpus', { timeout: perfBudget(30_000) }, async () => {
     const root = tempRoot();
     const briefIndex = optionalTvIndex(root);
     const env = { AI_EVAL_OUT: root };
