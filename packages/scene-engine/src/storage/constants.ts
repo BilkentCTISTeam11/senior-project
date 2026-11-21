@@ -65,3 +65,32 @@ export const GLASS_DOOR_FRAME_W = 0.02;
 export const INTERNAL_DRAWER_FINGER_GAP = 0.012;
 /** Drawer box: side, back and bottom thickness; clearance to the bay on each side; setback from the carcass back; depth cap; lift above and room under the front's top. */
 export const DRAWER_BOX = { t: 0.012, sideClearance: 0.013, backSetback: 0.02, depthMax: 0.5, lift: 0.02, topRoom: 0.03, minH: 0.05, minDepth: 0.2 } as const;
+
+// ───────────────────────────── sliding (CV3-09 §4.5, 09c) ─────────────────────────────
+
+/** `storage-sliding`: the interior stops this far behind the carcass front; the two tracks live in that zone. */
+export const SLIDING_TRACK_ZONE = 0.085;
+/** A sliding panel (and the frame of a mirror or glass panel) is this thick; panels on the two tracks overlap by `SLIDING_OVERLAP`. */
+export const SLIDING_PANEL_T = 0.02;
+export const SLIDING_OVERLAP = 0.025;
+/** Panel faces, measured back from the carcass front: the front track's panel and the rear track's panel (clear of each other by 10 mm). */
+export const SLIDING_FACE = { front: [0.01, 0.03], rear: [0.04, 0.06] } as const;
+/** The top and bottom track rails: height; they span both tracks in depth (`SLIDING_TRACK_Z`, back from the carcass front). */
+export const SLIDING_TRACK_H = 0.015;
+export const SLIDING_TRACK_Z = [0.005, 0.07] as const;
+/** The edge grip of a panel: a metal bar (width x length) standing proud of the panel face. */
+export const SLIDING_GRIP = { width: 0.012, length: 0.3, projection: 0.012, inset: 0.04 } as const;
+/** Panel width (the panel itself, overlap included) and height bounds. */
+export const SLIDING_PANEL_W = { min: 0.55, max: 1.25 } as const;
+export const SLIDING_PANEL_MAX_H = 2.7;
+
+// ───────────────────────────── corner (CV3-09 §4.5, 09c) ─────────────────────────────
+
+/**
+ * `legDepth` (envelope depth of each leg of a `storage-corner`), whole millimetres. 09c corrects the provisional 300-1200:
+ * below 300 mm a leg holds nothing (a shelf needs about 0.20 m behind the door plane, plus the back); above 800 mm the leg
+ * is deeper than anything a person reaches into and, with `door-width` 0.25-0.60 m, no corner of at most 1.2 m has a bi-fold
+ * leaf left (W - legDepth). The bound is on what a template may declare; the generator also needs both legs to keep
+ * `STORAGE_BAY_W` clear.
+ */
+export const LEG_DEPTH_MM = { min: 300, max: 800 } as const;

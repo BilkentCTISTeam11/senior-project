@@ -33,9 +33,8 @@ describe('CV3-09a registry (review R2)', () => {
     expect(carcassVariantOf('BASE', undefined)).toBe('base');
   });
 
-  it('a storage template is refused at write time until its generator exists (sliding and corner: 09c)', () => {
-    for (const type of STORAGE_MODULE_TYPES)
-      expect(wellKnownOptionIssues(type, v2).map((i) => i.code).includes('carcass-unsupported')).toBe(type === 'STORAGE_SLIDING' || type === 'STORAGE_CORNER');
+  it('every storage template has a generator (09c added sliding and corner): none is refused as carcass-unsupported', () => {
+    for (const type of STORAGE_MODULE_TYPES) expect(wellKnownOptionIssues(type, v2).map((i) => i.code)).not.toContain('carcass-unsupported');
   });
 });
 

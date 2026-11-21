@@ -12,6 +12,7 @@ import {
   type SlotKind,
 } from '@keyif/scene-schema';
 import { FRIDGE_SPLIT_DEFAULT_MM } from './constants';
+import { LEG_DEPTH_MM } from '../storage/constants';
 
 type OptionValue = string | number | boolean;
 
@@ -65,8 +66,8 @@ export const WELL_KNOWN_OPTIONS: Readonly<Record<WellKnownOptionKey, WellKnownOp
   topBox: { type: 'integer', values: [0, 300, 350, 400, 450, 500, 550, 600], declaredAs: 'values', moduleTypes: ['STORAGE', 'STORAGE_SLIDING', 'STORAGE_CORNER'] },
   panels: { type: 'integer', values: [2, 3, 4], declaredAs: 'values', moduleTypes: ['STORAGE_SLIDING'] },
   panelMix: { type: 'enum', values: ['same', 'alt-mirror', 'alt-glass'], declaredAs: 'values', moduleTypes: ['STORAGE_SLIDING'] },
-  // One declared value (a leg depth in whole millimetres); the range bounds only what a template may declare.
-  legDepth: { type: 'integer', range: { min: 300, max: 1200 }, declaredAs: 'values', moduleTypes: ['STORAGE_CORNER'] },
+  // One declared value (a leg depth in whole millimetres); the range bounds only what a template may declare (CV3-09c: 300-800).
+  legDepth: { type: 'integer', range: LEG_DEPTH_MM, declaredAs: 'values', moduleTypes: ['STORAGE_CORNER'] },
   decor: { type: 'enum', values: ['auto', 'none'], declaredAs: 'values', moduleTypes: ['STORAGE', 'STORAGE_SLIDING', 'STORAGE_CORNER'] },
 };
 
@@ -88,7 +89,7 @@ export type CarcassVariant =
   | 'tall-fridge'
   | 'filler'
   | 'end-panel'
-  // CV3-09 §4.3: `storage`, filler and end panel are drawn by 09b2; sliding and corner follow in 09c.
+  // CV3-09 §4.3: every storage variant has a generator (09b2: storage, filler, end panel; 09c: sliding, corner).
   | 'storage'
   | 'storage-sliding'
   | 'storage-corner'
@@ -96,10 +97,7 @@ export type CarcassVariant =
   | 'storage-end-panel';
 
 /** Variants that are registered (their options are checked) but that no generator draws yet; a template of one is refused at write time. */
-export const CARCASS_VARIANTS_WITHOUT_GENERATOR: ReadonlySet<CarcassVariant> = new Set<CarcassVariant>([
-  'storage-sliding',
-  'storage-corner',
-]);
+export const CARCASS_VARIANTS_WITHOUT_GENERATOR: ReadonlySet<CarcassVariant> = new Set<CarcassVariant>([]);
 
 /**
  * The generator of `(moduleType, first slot kind)`, or null when no generator draws it (TALL_APPLIANCE needs an

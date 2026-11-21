@@ -89,7 +89,7 @@ export interface Part {
   /**
    * CV3-09 §4.4: how the part's motion group opens (same value on every part of the group). `hinge`: about a vertical axis
    * through the `side` edge of the group's DOOR parts at their back face; `slide`: along +z by `travel` (0.1 mm units, the
-   * drawer box depth). Absent = static. Kitchen parts never carry it.
+   * drawer box depth); `track`: along x within `[min, max]` (sliding panels). Absent = static. Kitchen parts never carry it.
    */
   motion?: PartMotion;
   /**
@@ -99,7 +99,13 @@ export interface Part {
   inset?: true;
 }
 
-export type PartMotion = { kind: 'hinge'; side: 'L' | 'R' } | { kind: 'slide'; travel: number };
+/**
+ * `track` (CV3-09c, sliding panels): the panel slides along X on its own track (`track` 0 = the front track, 1 = the rear one).
+ * `min` and `max` are the extreme offsets from the closed position, 0.1 mm units, `min <= 0 <= max`: the panel stays inside the
+ * clear box between the sides over the whole range, so 09g may place it anywhere in `[min, max]` (a pose target is a neighbour's
+ * position, one panel stride away; see `storageMotion`).
+ */
+export type PartMotion = { kind: 'hinge'; side: 'L' | 'R' } | { kind: 'slide'; travel: number } | { kind: 'track'; track: 0 | 1; min: number; max: number };
 
 /** The module axis of a Part's length and width for each thickness axis. */
 export const PART_LENGTH_AXIS: Readonly<Record<PartAxis, PartAxis>> = { x: 'y', y: 'x', z: 'y' };
@@ -125,7 +131,9 @@ export type CarcassIssueReason =
   | 'zone-height'
   | 'zone-count'
   // CV3-09 §4.5: a top box that leaves less than 1.20 m below it.
-  | 'top-box';
+  | 'top-box'
+  // CV3-09 §4.5: a sliding panel narrower than 0.55 m or wider than 1.25 m.
+  | 'panel-width';
 
 /** Why a configuration cannot be built; `part` names the Part (or would-be Part) when there is one. */
 export interface CarcassIssue {

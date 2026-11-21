@@ -314,9 +314,12 @@ describe('CV3-02a well-known options and feasibility (§5)', () => {
     expect(issues('STORAGE', payload({ options: { panels: { values: [2, 3], default: 2 } } }))).toContain('options.panels:option-not-applicable');
     expect(issues('STORAGE_SLIDING', payload({ options: { panels: { values: [2, 3], default: 2 }, topBox: { values: [0, 300], default: 0 } } }))).not.toContain('options.panels:option-not-applicable');
     expect(issues('STORAGE', payload({ options: { topBox: { values: [0, 250], default: 0 } } }))).toContain('options.topBox:option-value');
-    // 09b2: `storage`, filler and end panel have generators; sliding and corner are refused at write time until 09c.
-    expect(issues('STORAGE', payload())).not.toContain('slots:carcass-unsupported');
-    expect(issues('STORAGE_SLIDING', payload())).toContain('slots:carcass-unsupported');
+    // Every storage variant has a generator (09b2, 09c).
+    for (const moduleType of ['STORAGE', 'STORAGE_SLIDING', 'STORAGE_CORNER'] as const) expect(issues(moduleType, payload())).not.toContain('slots:carcass-unsupported');
+    // `legDepth` is declared with whole millimetres in 300-800 (09c).
+    expect(issues('STORAGE_CORNER', payload({ options: { legDepth: { values: [580], default: 580 } } }))).toEqual([]);
+    expect(issues('STORAGE_CORNER', payload({ options: { legDepth: { values: [850], default: 850 } } }))).toContain('options.legDepth:option-value');
+    expect(issues('STORAGE_CORNER', payload({ options: { legDepth: { values: [250], default: 250 } } }))).toContain('options.legDepth:option-value');
   });
 
   it('the registry declares type, module types and shape for every key, and its module types match the generators', () => {
