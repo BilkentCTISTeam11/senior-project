@@ -14,4 +14,7 @@ describe('HomeCaptureController throttling', () => {
   it('PUT capture-layout: 30 per minute', () => {
     expect(meta('captureLayout')).toEqual({ limit: 30, ttl: 60_000 });
   });
+  it('PUT capture-blocks/:sessionKey/placement: 30 per minute', () => {
+    expect(meta('placeCaptureBlock')).toEqual({ limit: 30, ttl: 60_000 });
+  });
 });

@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createMemoryRouter, RouterProvider } from 'react-router';
-import { beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../api/client';
 import type * as HomesApi from '../rooms/homes.api';
 import { HomeDetailPage } from './HomeDetailPage';
@@ -40,16 +40,16 @@ vi.mock('../rooms/rooms.api', () => ({
 vi.mock('../rooms/HomeDollhouse', () => {
   state.dollhouseLoaded = true;
   return {
-    default: ({ levelId, levelMode, selectedSpaceId, onSelect, openSelected }: { levelId: string; levelMode?: string; selectedSpaceId: string | null; onSelect: (id: string) => void; openSelected?: boolean }) => (
-      <div data-testid="dollhouse" data-open={String(!!openSelected)} data-level={levelId} data-mode={levelMode ?? ''} data-selected={selectedSpaceId ?? ''}>
+    default: ({ levelId, levelMode, selectedSpaceId, onSelect, openSelected, contents }: { levelId: string; levelMode?: string; selectedSpaceId: string | null; onSelect: (id: string) => void; openSelected?: boolean; contents?: { levelId?: string } | null }) => (
+      <div data-testid="dollhouse" data-open={String(!!openSelected)} data-level={levelId} data-mode={levelMode ?? ''} data-selected={selectedSpaceId ?? ''} data-contents={contents?.levelId ?? ''}>
         <button type="button" onClick={() => onSelect('s-b')}>pick-b</button>
       </div>
     ),
   };
 });
 vi.mock('../rooms/HomeOverview', () => ({
-  default: ({ state, onStateChange, viewAngle, focusNav }: { state: { stage: string; levelId: string | null; spaceId: string | null }; onStateChange: (s: unknown) => void; viewAngle?: number; focusNav?: boolean }) => (
-    <div data-testid="overview" data-stage={state.stage} data-level={state.levelId ?? ''} data-room={state.spaceId ?? ''} data-angle={String(viewAngle ?? '')} data-focus-nav={String(!!focusNav)}>
+  default: ({ state, onStateChange, viewAngle, focusNav, contents }: { state: { stage: string; levelId: string | null; spaceId: string | null }; onStateChange: (s: unknown) => void; viewAngle?: number; focusNav?: boolean; contents?: { levelId?: string } | null }) => (
+    <div data-testid="overview" data-stage={state.stage} data-level={state.levelId ?? ''} data-room={state.spaceId ?? ''} data-angle={String(viewAngle ?? '')} data-focus-nav={String(!!focusNav)} data-contents={contents?.levelId ?? ''}>
       {/* The navigation bar lives in HomeOverview (its own tests); these stand for its out, level-crumb and level buttons. */}
       <button type="button" onClick={() => onStateChange({ stage: 'out', levelId: null, spaceId: null })}>nav-out</button>
       <button type="button" onClick={() => onStateChange({ stage: 'level', levelId: 'l1', spaceId: null })}>nav-level-l1</button>
@@ -856,4 +856,109 @@ it('P3-8c-1: the page shows the area table and "Planı dışa aktar" opens the e
   await key(dlg!, 'Escape');
   expect(element.querySelector('[role="dialog"]')).toBeNull();
   done();
+});
+
+// -- P3-3e-3 S3: furniture boxes ---------------------------------------------------------------------------------------------------
+
+describe('furniture boxes: the contents query and the dev switches', () => {
+  const contentsFetches = (fetchMock: ReturnType<typeof vi.fn>) => fetchMock.mock.calls.map(([url]) => String(url)).filter((url) => url.includes('/contents'));
+  const flush = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+  const answer = (levelId: string) => new Response(JSON.stringify({ levelId, truncated: 0, rooms: [] }), { status: 200, headers: { 'content-type': 'application/json' } });
+  const stubFetch = (respond: (url: string) => Response) => {
+    const fetchMock = vi.fn(async (url: unknown) => respond(String(url)));
+    vi.stubGlobal('fetch', fetchMock);
+    return fetchMock;
+  };
+  afterEach(() => { vi.unstubAllGlobals(); });
+  const dollhouseOf = (el: Element) => el.querySelector('[data-testid="dollhouse"]');
+
+  it('the plan tab asks nothing; the 3D tab asks for the level it shows and hands the answer to the dollhouse; the level tab follows', async () => {
+    const fetchMock = stubFetch((url) => answer(new URL(url, 'http://x').searchParams.get('levelId')!));
+    const view = await render();
+    await flush();
+    expect(contentsFetches(fetchMock)).toEqual([]);
+    await click(button(view.element, 'homes.dollhouse.tab3d'));
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    await flush();
+    expect(contentsFetches(fetchMock)).toEqual(['/api/v1/homes/h1/contents?levelId=l1']);
+    expect(dollhouseOf(view.element)!.getAttribute('data-contents')).toBe('l1');
+    await click(button(view.element, 'First'));
+    await flush();
+    expect(contentsFetches(fetchMock)).toEqual(['/api/v1/homes/h1/contents?levelId=l1', '/api/v1/homes/h1/contents?levelId=l2']);
+    expect(dollhouseOf(view.element)!.getAttribute('data-contents')).toBe('l2');
+    // "Tümü": the top level alone (the lower levels of `upTo` get no boxes), already answered.
+    await click(button(view.element, 'homes.dollhouse.allLevels'));
+    await flush();
+    expect(contentsFetches(fetchMock)).toHaveLength(2);
+    expect(dollhouseOf(view.element)!.getAttribute('data-contents')).toBe('l2');
+    await click(button(view.element, 'homes.dollhouse.tabPlan'));
+    await flush();
+    expect(contentsFetches(fetchMock)).toHaveLength(2);
+    view.done();
+  });
+
+  it('?boxes=0 turns the boxes off everywhere: no request from the 3D tab or the overview', async () => {
+    const fetchMock = stubFetch((url) => answer(new URL(url, 'http://x').searchParams.get('levelId')!));
+    const view = await render('?boxes=0');
+    await click(button(view.element, 'homes.dollhouse.tab3d'));
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    await flush();
+    expect(dollhouseOf(view.element)).not.toBeNull();
+    expect(dollhouseOf(view.element)!.getAttribute('data-contents')).toBe('');
+    view.done();
+    const overview = await render('?boxes=0&stage=level&level=l1', { overview: true });
+    await flush();
+    expect(overviewOf(overview.element)!.getAttribute('data-contents')).toBe('');
+    overview.done();
+    expect(contentsFetches(fetchMock)).toEqual([]);
+  });
+
+  it('a 404 (an older API) is no boxes and no error: the 3D tab and the overview draw as before and show no alert', async () => {
+    const fetchMock = stubFetch(() => new Response(JSON.stringify({ statusCode: 404, message: 'Cannot GET /api/v1/homes/h1/contents' }), { status: 404 }));
+    const view = await render();
+    await click(button(view.element, 'homes.dollhouse.tab3d'));
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    await flush();
+    expect(contentsFetches(fetchMock)).toHaveLength(1);
+    expect(dollhouseOf(view.element)!.getAttribute('data-contents')).toBe('');
+    expect(view.element.querySelector('[role="alert"]')).toBeNull();
+    view.done();
+    const overview = await render('?stage=level&level=l1', { overview: true });
+    await flush();
+    expect(overviewOf(overview.element)!.getAttribute('data-contents')).toBe('');
+    expect(overview.element.querySelector('[role="alert"]')).toBeNull();
+    overview.done();
+  });
+
+  it('the overview asks only in the level and room stages, only for the chosen level, and never at the outside stage', async () => {
+    const fetchMock = stubFetch((url) => answer(new URL(url, 'http://x').searchParams.get('levelId')!));
+    const view = await render('?stage=out', { overview: true });
+    await flush();
+    expect(contentsFetches(fetchMock)).toEqual([]);
+    expect(overviewOf(view.element)!.getAttribute('data-contents')).toBe('');
+    await click(button(view.element, 'nav-level-l1'));
+    await flush();
+    expect(contentsFetches(fetchMock)).toEqual(['/api/v1/homes/h1/contents?levelId=l1']);
+    expect(overviewOf(view.element)!.getAttribute('data-contents')).toBe('l1');
+    await click(button(view.element, 'tap-room-b'));
+    await flush();
+    expect(contentsFetches(fetchMock)).toHaveLength(1); // the room stage of the same level reuses it
+    await click(button(view.element, 'tap-level-l2'));
+    await flush();
+    expect(contentsFetches(fetchMock)).toEqual(['/api/v1/homes/h1/contents?levelId=l1', '/api/v1/homes/h1/contents?levelId=l2']);
+    await click(button(view.element, 'nav-out'));
+    await flush();
+    expect(contentsFetches(fetchMock)).toHaveLength(2); // leaving asks nothing
+    view.done();
+  });
+
+  it('?perf=1 mounts the fps meter over the page; without it there is none', async () => {
+    stubFetch(() => answer('l1'));
+    const plain = await render();
+    expect(plain.element.querySelector('[data-testid="perf-meter"]')).toBeNull();
+    plain.done();
+    const perf = await render('?perf=1');
+    expect(perf.element.querySelector('[data-testid="perf-meter"]')).not.toBeNull();
+    perf.done();
+  });
 });

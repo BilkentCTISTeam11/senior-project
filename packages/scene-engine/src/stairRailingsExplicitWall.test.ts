@@ -69,8 +69,11 @@ const evimHome = (wh: WH) => {
 };
 const evimGeo = (wh: WH) => homeStairs(evimHome(wh))[0]!.railings;
 
+// The three Evim hashes (auto, LEFT, NONE) were re-recorded when `stairwellOpening` began cleaning its outline (stairwell.ts: 7 vertices instead of 17 for
+// this rotated stair, started at another vertex). The guard runs are the same except that their order is swapped (guard:2, guard:5) and one run ends up
+// to 0.3 mm (one 1 cm sample step of guardRuns) elsewhere (mesh max z 2.05756 -> 2.05727); path and vertex counts, newels and mesh bounds otherwise equal.
 describe('auto-wall output is unchanged by the explicit-side fix (golden hashes of the code before the fix)', () => {
-  it('Evim U stair, auto', () => expect(fingerprint(evimGeo(undefined))).toBe('e6353ad03969eced'));
+  it('Evim U stair, auto', () => expect(fingerprint(evimGeo(undefined))).toBe('67de880a104b8e09'));
   it('STRAIGHT against one wall, auto', () => expect(fingerprint(synth('STRAIGHT', undefined, straightRooms).geometry)).toBe('2c98f0631a99c8b2'));
   it('L with a landing against walls on both sides, auto', () => expect(fingerprint(synth('L', undefined, lRooms).geometry)).toBe('cffc3542039016bd'));
 });
@@ -84,8 +87,8 @@ describe('explicit sides that have no winder or landing part stay as before (gol
     expect(total(synth('STRAIGHT', 'LEFT', straightRooms).geometry)).toBe(0);
     expect(lengths(synth('STRAIGHT', 'BOTH', straightRooms).geometry)).toEqual(lengths(synth('STRAIGHT', 'RIGHT', straightRooms).geometry));
   });
-  it('Evim LEFT (the inner side of a left turn: no winder part)', () => expect(fingerprint(evimGeo('LEFT'))).toBe('b8e6d1c6e8de2e32'));
-  it('Evim NONE', () => expect(fingerprint(evimGeo('NONE'))).toBe('d9283c77db4b37b2'));
+  it('Evim LEFT (the inner side of a left turn: no winder part)', () => expect(fingerprint(evimGeo('LEFT'))).toBe('5bf33e0277079b27'));
+  it('Evim NONE', () => expect(fingerprint(evimGeo('NONE'))).toBe('7a089a3ed22da02a'));
 });
 
 describe('Evim U stair (LEFT turn, 4 winders per quarter): an explicit side gives at least what auto gives on it', () => {

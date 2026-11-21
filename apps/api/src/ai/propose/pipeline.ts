@@ -47,6 +47,7 @@ import {
 } from './stage-runner';
 import { AI_TOKEN_CAPS } from '../ai.types';
 import { DEFAULT_BUDGET_SHARE, ROOM_TYPE_LABEL_TR } from './vocabulary';
+import { catalogRoomType } from '../../catalog/catalog-room-type';
 
 /** Seam over the pure solver; inline in v1, a worker thread later (the worst case bounds the event loop near 3 s). */
 export interface LayoutRunner { run(input: LayoutInput): Promise<LayoutResult> }
@@ -215,7 +216,7 @@ function windowSlot(slot: PlanSlot, window: { min: number; max: number }, roomTy
     slotId: slot.slotId, category: slot.category, kind: slot.kind, style: [], colour: [], material: [],
     priceMin: Math.max(0, window.min), priceMax: Math.max(0, window.max),
     ...(slot.surfaceTarget ? { surfaceTarget: slot.surfaceTarget } : {}),
-    ...(roomType ? { roomType } : {}),
+    ...(roomType ? { roomType: catalogRoomType(roomType) as Brief['roomType'] } : {}),
   };
 }
 

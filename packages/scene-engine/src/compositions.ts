@@ -9,13 +9,17 @@
  * scene's convention (`footprintCorners`), in radians, normalised to (−π, π].
  */
 import {
+  FREE_MODULE_KINDS,
   MODULAR_LIMITS,
+  MODULE_TYPES_BY_KIND,
   ModularSystemRevPayloadSchema,
   type Composition,
   type CompositionModule,
+  type CompositionPose,
   type ModularConnector,
   type ModularModule,
   type ModularModuleType,
+  type ModularSystemKind,
   type ModularSystemRevPayload,
   type PlacedItem,
   type RoomDocument,
@@ -45,18 +49,28 @@ import type { PlacementIssue, Severity } from './validation';
 /**
  * MOD-00 §3.2 / MOD-2 §3.3 default connectors for a module type and footprint: stable keys `l`/`r`/`f`, side
  * connectors on the back edge, FRONT carries `mates`. The admin form recomputes connectors from this; nothing else
- * computes connector positions.
+ * computes connector positions. MOD-9: storage modules use the `'storage'` profile (cosmetic: it only has to match within
+ * one series); `UNIT` joins like `ARMLESS`, `CORNER_UNIT` like `CORNER`.
  */
-export function defaultConnectors(type: ModularModuleType, footprint: { w: number; d: number }, profile = 'seat'): ModularConnector[] {
+export function defaultConnectors(
+  type: ModularModuleType,
+  footprint: { w: number; d: number },
+  profile = type === 'UNIT' || type === 'CORNER_UNIT' ? 'storage' : 'seat',
+): ModularConnector[] {
   const { w, d } = footprint;
   const left: ModularConnector = { key: 'l', x: -w / 2, z: -d / 2, side: 'LEFT', profile };
   const right: ModularConnector = { key: 'r', x: w / 2, z: -d / 2, side: 'RIGHT', profile };
   switch (type) {
     case 'ARM_LEFT': return [right];
     case 'ARM_RIGHT': return [left];
+    // MOD-7 7c: a console / table module joins on both sides like an armless seat (mid-run or at an end).
+    // MOD-9: a storage unit joins on both sides at any height.
     case 'ARMLESS':
-    case 'CHAISE': return [left, right];
-    case 'CORNER': return [left, { key: 'f', x: w / 2, z: d / 2, side: 'FRONT', profile, mates: 'LEFT' }];
+    case 'CHAISE':
+    case 'CONSOLE':
+    case 'UNIT': return [left, right];
+    case 'CORNER':
+    case 'CORNER_UNIT': return [left, { key: 'f', x: w / 2, z: d / 2, side: 'FRONT', profile, mates: 'LEFT' }];
     case 'CORNER_SOFA_LEFT': return [{ key: 'f', x: w / 2, z: d / 2, side: 'FRONT', profile, mates: 'LEFT' }];
     case 'CORNER_SOFA_RIGHT': return [{ key: 'f', x: -w / 2, z: d / 2, side: 'FRONT', profile, mates: 'RIGHT' }];
     case 'OTTOMAN': return [];
@@ -79,6 +93,8 @@ export const modularMappingKey = (moduleKey: string, finishKey: string): string 
 
 export interface ModularCatalogEntry {
   status: ModularSystemStatus;
+  /** MOD-9: the system kind (immutable); `SOFA` when the source row does not say. */
+  kind: ModularSystemKind;
   vendorId: string;
   currentRev: number;
   /** The loaded revisions (the pinned ones and the current one), by `rev`, whatever the system status. */
@@ -91,7 +107,8 @@ export type ModularCatalog = ReadonlyMap<string, ModularCatalogEntry>;
 
 /** The rows a catalogue is built from. */
 export interface ModularCatalogSource {
-  systems: readonly { id: string; status: ModularSystemStatus; vendorId: string; currentRev: number }[];
+  /** MOD-9: `kind` absent = `SOFA` (sources older than the storage kind). */
+  systems: readonly { id: string; status: ModularSystemStatus; kind?: ModularSystemKind; vendorId: string; currentRev: number }[];
   revisions: readonly { systemId: string; rev: number; payload: unknown }[];
   mapping: readonly { systemId: string; moduleKey: string; finishKey: string; productId: string; variantId: string | null }[];
 }
@@ -131,6 +148,7 @@ export function modularCatalogOf(
   for (const system of source.systems)
     catalog.set(system.id, {
       status: system.status,
+      kind: system.kind ?? 'SOFA',
       vendorId: system.vendorId,
       currentRev: system.currentRev,
       revisions: revisions.get(system.id) ?? new Map(),
@@ -281,6 +299,30 @@ function joinedTransform(known: ModuleTransform, knownConnector: ModularConnecto
   return { x: known.x + p[0] - c[0], z: known.z + p[1] - c[1], rotationY: normaliseAngle(t) };
 }
 
+/** MOD-7 7b: `local` (a pose in `frame`'s local frame) in the frame's parent (world) frame. */
+function composePose(frame: ModuleTransform, local: Pick<ModuleTransform, 'x' | 'z' | 'rotationY'>): ModuleTransform {
+  const [x, z] = rotate(frame.rotationY, [local.x, local.z]);
+  return { x: frame.x + x, z: frame.z + z, rotationY: normaliseAngle(frame.rotationY + local.rotationY) };
+}
+
+/** MOD-7 7b: the inverse of `composePose`: `world` expressed in `frame`'s local frame. */
+function relativePose(frame: ModuleTransform, world: ModuleTransform): ModuleTransform {
+  const [x, z] = rotate(-frame.rotationY, [world.x - frame.x, world.z - frame.z]);
+  return { x, z, rotationY: normaliseAngle(world.rotationY - frame.rotationY) };
+}
+
+/** 1 mm, without a negative zero. */
+const mm = (v: number): number => Math.round(v * 1000) / 1000 || 0;
+
+/** MOD-7 7b: a pose as stored: x and z rounded to 1 mm and bounded to ±`MODULAR_LIMITS.pose`, the angle in (−π, π]. */
+export function roundPose(pose: CompositionPose): CompositionPose {
+  const bound = (v: number) => mm(Math.min(MODULAR_LIMITS.pose, Math.max(-MODULAR_LIMITS.pose, v)));
+  return { x: bound(pose.x), z: bound(pose.z), rotationY: normaliseAngle(pose.rotationY) };
+}
+
+/** MOD-7 7b: whether a composition member is a free (posed) module. */
+export const isFreeMember = (m: Pick<CompositionModule, 'pose'>): boolean => m.pose !== undefined;
+
 /** One join: `child` attaches with its `childConnector` to `parent`'s `parentConnector`. */
 interface Join {
   child: string;
@@ -291,7 +333,7 @@ interface Join {
 
 type ShapeOf = Pick<Composition, 'anchorItemId' | 'modules'>;
 
-const REASON_ORDER = ['anchor', 'chain', 'max-modules', 'key', 'finish', 'polarity'];
+const REASON_ORDER = ['anchor', 'chain', 'max-modules', 'key', 'free', 'finish', 'polarity'];
 const ordered = (reasons: Iterable<string>): string[] => {
   const set = new Set(reasons);
   return [...REASON_ORDER.filter((r) => set.has(r)), ...[...set].filter((r) => !REASON_ORDER.includes(r)).sort()];
@@ -301,24 +343,33 @@ const ordered = (reasons: Iterable<string>): string[] => {
  * §3.1 steps 1–2, catalogue-free: the anchor is a module (`anchor`); every `toItemId` is another module of this
  * composition, every `(itemId, connector)` is used at most once, exactly one module has no `attach`, and the joins form
  * one path (a head with two children allowed) (`chain`).
+ * MOD-7 7b: a posed (free) member stands outside the path: it has no `attach`, nothing attaches to it, it is neither the
+ * anchor nor `modules[0]` (the walk starts there), and at most `MODULAR_LIMITS.freeModules` members are posed (`chain`).
  */
 function chainShape(comp: ShapeOf): { reasons: string[]; joins: Join[] } {
   const reasons = new Set<string>();
   const ids = new Set(comp.modules.map((m) => m.itemId));
   if (ids.size !== comp.modules.length) reasons.add('chain');
   if (!ids.has(comp.anchorItemId)) reasons.add('anchor');
+  const posed = new Set(comp.modules.filter((m) => m.pose !== undefined).map((m) => m.itemId));
+  if (posed.size > MODULAR_LIMITS.freeModules || posed.has(comp.anchorItemId) || comp.modules[0]?.pose !== undefined) reasons.add('chain');
+  const joined = new Set([...ids].filter((id) => !posed.has(id)));
   const used = new Set<string>();
   const joins: Join[] = [];
   const degree = new Map<string, number>();
   const adjacency = new Map<string, string[]>();
   let heads = 0;
   for (const m of comp.modules) {
+    if (m.pose !== undefined) {
+      if (m.attach) reasons.add('chain');
+      continue;
+    }
     if (!m.attach) {
       heads++;
       continue;
     }
     const { toItemId, toConnector, connector } = m.attach;
-    if (!ids.has(toItemId) || toItemId === m.itemId) {
+    if (!joined.has(toItemId) || toItemId === m.itemId) {
       reasons.add('chain');
       continue;
     }
@@ -343,7 +394,7 @@ function chainShape(comp: ShapeOf): { reasons: string[]; joins: Join[] } {
           seen.add(next);
           queue.push(next);
         }
-    if (seen.size !== ids.size || joins.length !== ids.size - 1) reasons.add('chain');
+    if (seen.size !== joined.size || joins.length !== joined.size - 1) reasons.add('chain');
   }
   return { reasons: ordered(reasons), joins };
 }
@@ -354,7 +405,8 @@ export const compositionShapeReasons = (comp: ShapeOf): string[] => chainShape(c
 /**
  * §3.1: every member's transform from the frozen revision only (never product dims). The anchor sits at the group
  * transform and the chain is walked both ways from it. Reasons: `anchor`, `chain` (shape), `max-modules`, `key`
- * (unknown module or connector key) and `polarity` (same side, profile mismatch or unmatched `mates`).
+ * (unknown module or connector key), `free` (MOD-7 7b: a `free` module without a pose, or a pose on a module that is not
+ * `free`) and `polarity` (same side, profile mismatch or unmatched `mates`). A posed member sits at anchor ∘ pose.
  */
 export function layoutComposition(
   comp: Pick<Composition, 'anchorItemId' | 'modules' | 'position' | 'rotationY'>,
@@ -369,6 +421,7 @@ export function layoutComposition(
     const def = defs.get(m.moduleKey);
     if (def) moduleOf.set(m.itemId, def);
     else reasons.add('key');
+    if (def && (def.free === true) !== (m.pose !== undefined)) reasons.add('free');
   }
   const connectorOf = (itemId: string, key: string) => moduleOf.get(itemId)?.connectors.find((c) => c.key === key);
   for (const join of joins) {
@@ -399,6 +452,8 @@ export function layoutComposition(
       queue.push(next);
     }
   }
+  const anchor = transforms.get(comp.anchorItemId)!;
+  for (const m of comp.modules) if (m.pose) transforms.set(m.itemId, composePose(anchor, m.pose));
   return { ok: true, transforms };
 }
 
@@ -413,19 +468,40 @@ export interface CompositionBounds {
   members: Map<string, CompositionMemberBox>;
 }
 
-/** The group rectangle and per-member boxes, or null when the composition does not lay out. */
+/**
+ * MOD-1b §4: a mapped product's width and depth match its module's nominal footprint within this (1 cm). The API's and the
+ * web admin's mapping check (`FOOTPRINT_TOLERANCE`) derive from it.
+ */
+export const MODULAR_FOOTPRINT_TOLERANCE = 0.01;
+
+/**
+ * MOD-7 7a-5: how far a member's product may reach past its module footprint on each side. A product is centred on its module
+ * and at most `MODULAR_FOOTPRINT_TOLERANCE` larger, so half of that per side (5 mm). Group placement (wall snap, room clamp,
+ * free spot, free-member drag) keeps this clearance from walls, columns and interior walls, because validation
+ * (`ROOM_BOUNDARY`, `STRUCTURE_COLLISION`) checks the PRODUCT size: a group flush to a wall on its module footprints would
+ * poke through it.
+ */
+export const MODULAR_WALL_CLEARANCE = MODULAR_FOOTPRINT_TOLERANCE / 2;
+
+/**
+ * The group rectangle and per-member boxes, or null when the composition does not lay out. MOD-7 7a-5: `options.pad` grows
+ * every member box by that much on each side in the member's own axes (w and d + 2·pad, so a rotated member stays exact);
+ * the rectangle is then the rectangle of the grown boxes.
+ */
 export function compositionBounds(
   comp: Pick<Composition, 'anchorItemId' | 'modules' | 'position' | 'rotationY'>,
   rev: ModularSystemRevPayload,
+  options?: { pad?: number },
 ): CompositionBounds | null {
   const layout = layoutComposition(comp, rev);
   if (!layout.ok) return null;
+  const pad = options?.pad ?? 0;
   const defs = new Map(rev.modules.map((m) => [m.key, m]));
   const members = new Map<string, CompositionMemberBox>();
   for (const m of comp.modules) {
     const t = layout.transforms.get(m.itemId)!;
     const def = defs.get(m.moduleKey)!;
-    const fp: Footprint = { cx: t.x, cz: t.z, width: def.footprint.w, depth: def.footprint.d, rotationY: t.rotationY };
+    const fp: Footprint = { cx: t.x, cz: t.z, width: def.footprint.w + 2 * pad, depth: def.footprint.d + 2 * pad, rotationY: t.rotationY };
     members.set(m.itemId, { ...fp, corners: footprintCorners(fp) });
   }
   return { rect: aabbOf([...members.values()].flatMap((b) => b.corners)), members };
@@ -672,18 +748,57 @@ function orient(modules: readonly CompositionModule[], edges: readonly Edge[], h
   });
 }
 
+/** MOD-7 7b: joined members first, free members after them (stable), so `modules[0]` is never a free member. */
+const joinedFirst = (modules: readonly CompositionModule[]): CompositionModule[] => [
+  ...modules.filter((m) => !isFreeMember(m)),
+  ...modules.filter(isFreeMember),
+];
+
+/**
+ * MOD-7 7b: the free members' poses re-expressed in the frame of a new anchor transform `anchor`, keeping each free member
+ * where `transforms` (a layout of the same group) puts it.
+ */
+const rebasedPoses = (
+  modules: readonly CompositionModule[],
+  transforms: ReadonlyMap<string, ModuleTransform>,
+  anchor: ModuleTransform,
+): CompositionModule[] | null => {
+  // A re-base must keep the ottoman where it stands: refuse (null) rather than clamp a pose out of bounds.
+  const out: CompositionModule[] = [];
+  for (const m of modules) {
+    if (!m.pose) {
+      out.push(m);
+      continue;
+    }
+    const pose = exactPose(relativePose(anchor, transforms.get(m.itemId)!));
+    if (!pose) return null;
+    out.push({ ...m, pose });
+  }
+  return out;
+};
+
+/** MOD-7 7b: `roundPose` without clamping: null when the pose lies outside ±`MODULAR_LIMITS.pose`. */
+function exactPose(pose: CompositionPose): CompositionPose | null {
+  if (Math.abs(pose.x) > MODULAR_LIMITS.pose || Math.abs(pose.z) > MODULAR_LIMITS.pose) return null;
+  return roundPose(pose);
+}
+
 /**
  * MOD-00 §4.2: removes one member and re-chains: its two neighbours are joined directly when their freed connectors
  * mate (else `rechain`). When the anchor goes, a surviving neighbour becomes the anchor at its current transform, so
  * it does not move. Refused for the last module (`last-module`) or a composition that does not lay out (`layout`).
+ * MOD-7 7b: a free member just leaves (nothing re-chains or moves); the last JOINED member cannot go (`last-module`) while
+ * free members remain; when the anchor goes, the free members' poses are re-based on the new anchor so they stay put.
  */
 export function removeModule<T extends Composition | CompositionDraft>(
   comp: T,
   rev: ModularSystemRevPayload,
   itemId: string,
 ): ModularEdit<T> {
-  if (!comp.modules.some((m) => m.itemId === itemId)) return { ok: false, reason: 'unknown-module' };
-  if (comp.modules.length === 1) return { ok: false, reason: 'last-module' };
+  const target = comp.modules.find((m) => m.itemId === itemId);
+  if (!target) return { ok: false, reason: 'unknown-module' };
+  if (isFreeMember(target)) return { ok: true, comp: normaliseComposition({ ...comp, modules: comp.modules.filter((m) => m.itemId !== itemId) }) };
+  if (comp.modules.filter((m) => !isFreeMember(m)).length === 1) return { ok: false, reason: 'last-module' };
   const layout = layoutComposition(comp, rev);
   if (!layout.ok) return { ok: false, reason: 'layout' };
   // From here on the composition lays out: every module key, connector key and transform below exists, so the
@@ -703,21 +818,156 @@ export function removeModule<T extends Composition | CompositionDraft>(
     kept.push({ a: x.id, aConnector: x.connector, b: y.id, bConnector: y.connector });
   }
   const survivors = comp.modules.filter((m) => m.itemId !== itemId);
-  const oldHead = comp.modules.find((m) => !m.attach)!.itemId;
+  const oldHead = comp.modules.find((m) => !m.attach && !isFreeMember(m))!.itemId;
   const head = oldHead !== itemId ? oldHead : neighbours[0]!.id;
-  const modules = orient(survivors, kept, head);
+  const modules = joinedFirst(orient(survivors, kept, head));
   if (comp.anchorItemId !== itemId) return { ok: true, comp: normaliseComposition({ ...comp, modules }) };
   const anchor = neighbours[0]!.id;
   const t = layout.transforms.get(anchor)!;
+  const rebased = rebasedPoses(modules, layout.transforms, t);
+  if (!rebased) return { ok: false, reason: 'pose' };
   return {
     ok: true,
-    comp: normaliseComposition({ ...comp, modules, anchorItemId: anchor, position: { x: t.x, z: t.z }, rotationY: t.rotationY }),
+    comp: normaliseComposition({
+      ...comp, modules: rebased, anchorItemId: anchor, position: { x: t.x, z: t.z }, rotationY: t.rotationY,
+    }),
   };
+}
+
+/**
+ * MOD-7 7b: the same group with `anchorItemId` (a joined member) as its anchor, at that member's current transform, and the
+ * free members' poses re-based on it, so nothing moves. Refused for an unknown or free member (`unknown-module`, `free`)
+ * or a group that does not lay out (`layout`). The editor's reconfigure uses it when the kept anchor is not the draft's.
+ */
+export function reanchorComposition<T extends Composition | CompositionDraft>(
+  comp: T,
+  rev: ModularSystemRevPayload,
+  anchorItemId: string,
+): ModularEdit<T> {
+  const member = comp.modules.find((m) => m.itemId === anchorItemId);
+  if (!member) return { ok: false, reason: 'unknown-module' };
+  if (isFreeMember(member)) return { ok: false, reason: 'free' };
+  if (anchorItemId === comp.anchorItemId) return { ok: true, comp };
+  const layout = layoutComposition(comp, rev);
+  if (!layout.ok) return { ok: false, reason: 'layout' };
+  const t = layout.transforms.get(anchorItemId)!;
+  const rebased = rebasedPoses(comp.modules, layout.transforms, t);
+  if (!rebased) return { ok: false, reason: 'pose' };
+  return { ok: true, comp: { ...comp, anchorItemId, position: { x: t.x, z: t.z }, rotationY: t.rotationY, modules: rebased } };
+}
+
+/** Gap between the front of the sofa and a free module's default pose, metres. */
+export const FREE_MODULE_GAP = 0.25;
+
+/**
+ * MOD-7 7b: the default pose of a new free module `def`, in the anchor's frame: centred on the anchor's run (the chain-
+ * contiguous members turned like the anchor), `FREE_MODULE_GAP` in front (+Z) of whatever joined member lies across its
+ * width, unturned, rounded to 1 mm. Null when the joined members do not lay out.
+ */
+function defaultFreePose(comp: ShapeOf, rev: ModularSystemRevPayload, def: ModularModule): CompositionPose | null {
+  const joined = { anchorItemId: comp.anchorItemId, modules: comp.modules.filter((m) => !isFreeMember(m)), position: { x: 0, z: 0 }, rotationY: 0 };
+  const bounds = compositionBounds(joined, rev);
+  if (!bounds) return null;
+  const order = chainOrder(joined);
+  const straight = (m: CompositionModule) => Math.abs(normaliseAngle(bounds.members.get(m.itemId)!.rotationY)) < 1e-6;
+  const at = order.findIndex((m) => m.itemId === comp.anchorItemId);
+  let lo = at;
+  let hi = at;
+  while (lo > 0 && straight(order[lo - 1]!)) lo--;
+  while (hi < order.length - 1 && straight(order[hi + 1]!)) hi++;
+  const runXs = order.slice(lo, hi + 1).flatMap((m) => bounds.members.get(m.itemId)!.corners.map(([x]) => x));
+  const x = (Math.min(...runXs) + Math.max(...runXs)) / 2;
+  const half = def.footprint.w / 2;
+  let front = -Infinity;
+  for (const box of bounds.members.values()) {
+    const xs = box.corners.map(([cx]) => cx);
+    if (Math.max(...xs) > x - half && Math.min(...xs) < x + half) front = Math.max(front, ...box.corners.map(([, cz]) => cz));
+  }
+  return roundPose({ x, z: front + FREE_MODULE_GAP + def.footprint.d / 2, rotationY: 0 });
+}
+
+/**
+ * MOD-7 7b: adds the free module `moduleKey` (a `free: true` definition) at `pose` (anchor frame; rounded and bounded), or
+ * by default centred in front of the anchor's run (`defaultFreePose`). Refused for an unknown module (`unknown-module`),
+ * a joined one (`not-free`), a third free member (`max-free`), above `maxModules` (free members count), without a mapped
+ * finish (`unmapped-module`) or when the group does not lay out (`layout`).
+ */
+export function addFreeModule<T extends Composition | CompositionDraft>(
+  comp: T,
+  rev: ModularSystemRevPayload,
+  moduleKey: string,
+  mapping: ModularMapping,
+  ids: () => string,
+  pose?: CompositionPose,
+): ModularEdit<T> {
+  const def = rev.modules.find((m) => m.key === moduleKey);
+  if (!def) return { ok: false, reason: 'unknown-module' };
+  if (def.free !== true) return { ok: false, reason: 'not-free' };
+  if (comp.modules.filter(isFreeMember).length >= MODULAR_LIMITS.freeModules) return { ok: false, reason: 'max-free' };
+  if (comp.modules.length + 1 > Math.min(rev.rules.maxModules, MODULAR_LIMITS.maxModules)) return { ok: false, reason: 'max-modules' };
+  const finish = finishFor(rev, moduleKey, comp.finishKey, mapping);
+  if (!finish) return { ok: false, reason: 'unmapped-module' };
+  if (pose && ![pose.x, pose.z, pose.rotationY].every(Number.isFinite)) return { ok: false, reason: 'pose' };
+  const at = pose ? roundPose(pose) : defaultFreePose(comp, rev, def);
+  if (!at) return { ok: false, reason: 'layout' };
+  const module: CompositionModule = { itemId: ids(), moduleKey, ...finish, pose: at };
+  return { ok: true, comp: normaliseComposition({ ...comp, modules: [...comp.modules, module] }) };
+}
+
+/**
+ * MOD-7 7b: moves the free member `itemId` to `pose` (anchor frame), rounded to 1 mm and bounded to ±`MODULAR_LIMITS.pose`.
+ * A transform change, not a structural one. Refused for an unknown member, a joined one (`not-free`) or a non-finite pose.
+ */
+export function moveFreeModule<T extends Composition | CompositionDraft>(comp: T, itemId: string, pose: CompositionPose): ModularEdit<T> {
+  const member = comp.modules.find((m) => m.itemId === itemId);
+  if (!member) return { ok: false, reason: 'unknown-module' };
+  if (!isFreeMember(member)) return { ok: false, reason: 'not-free' };
+  if (![pose.x, pose.z, pose.rotationY].every(Number.isFinite)) return { ok: false, reason: 'pose' };
+  const next = roundPose(pose);
+  return { ok: true, comp: { ...comp, modules: comp.modules.map((m) => (m.itemId === itemId ? { ...m, pose: next } : m)) } };
+}
+
+/**
+ * MOD-7 7b-3: `moveFreeModule` with the member's centre given in WORLD x/z (the editor's drag): the point is expressed in
+ * the anchor's frame (the group transform) and the member keeps its own turn. Same refusals as `moveFreeModule`.
+ */
+export function moveFreeModuleTo<T extends Composition | CompositionDraft>(comp: T, itemId: string, world: { x: number; z: number }): ModularEdit<T> {
+  const member = comp.modules.find((m) => m.itemId === itemId);
+  if (!member) return { ok: false, reason: 'unknown-module' };
+  if (!member.pose) return { ok: false, reason: 'not-free' };
+  const local = relativePose({ x: comp.position.x, z: comp.position.z, rotationY: comp.rotationY }, { x: world.x, z: world.z, rotationY: 0 });
+  return moveFreeModule(comp, itemId, { x: local.x, z: local.z, rotationY: member.pose.rotationY });
+}
+
+/** MOD-7 7b: how far a free member may stand from the sofa (its footprint from the joined members' rectangle), metres. */
+export const FREE_MAX_DISTANCE = 2;
+
+/**
+ * MOD-7 7b: the distance between the footprint of the member `itemId` and the axis-aligned rectangle of the joined members
+ * (configurator and editor); Infinity when the group does not lay out or `itemId` is not a member.
+ */
+export function freeDistance(
+  comp: Pick<Composition, 'anchorItemId' | 'modules' | 'position' | 'rotationY'>,
+  rev: ModularSystemRevPayload,
+  itemId: string,
+): number {
+  const bounds = compositionBounds(comp, rev);
+  const box = bounds?.members.get(itemId);
+  if (!bounds || !box) return Infinity;
+  const joined = comp.modules.filter((m) => !isFreeMember(m)).flatMap((m) => bounds.members.get(m.itemId)!.corners);
+  const xs = joined.map(([x]) => x);
+  const zs = joined.map(([, z]) => z);
+  const bx = box.corners.map(([x]) => x);
+  const bz = box.corners.map(([, z]) => z);
+  const dx = Math.max(0, Math.min(...xs) - Math.max(...bx), Math.min(...bx) - Math.max(...xs));
+  const dz = Math.max(0, Math.min(...zs) - Math.max(...bz), Math.min(...bz) - Math.max(...zs));
+  return Math.hypot(dx, dz);
 }
 
 /**
  * The modules in path order. A head with one child comes first; a head with two children sits between its children's
  * branches (the first-listed child's branch first, reversed). A shape that is not a path keeps the stored order.
+ * MOD-7 7b: free (posed) members are not on the path and are left out.
  */
 export function chainOrder(comp: ShapeOf): CompositionModule[] {
   if (chainShape(comp).reasons.length) return [...comp.modules];
@@ -728,7 +978,7 @@ export function chainOrder(comp: ShapeOf): CompositionModule[] {
     for (let next = children(start.itemId)[0]; next; next = children(next.itemId)[0]) out.push(next);
     return out;
   };
-  const head = comp.modules.find((m) => !m.attach)!;
+  const head = comp.modules.find((m) => !m.attach && !isFreeMember(m))!;
   const [first, second] = children(head.itemId);
   if (!first) return [head];
   if (!second) return [head, ...walk(first)];
@@ -745,6 +995,12 @@ export function compositionToChain(
   comp: ShapeOf,
   rev: ModularSystemRevPayload,
 ): { moduleKey: string; finishKey?: string }[] | null {
+  const order = leftToRight(comp, rev);
+  return order && order.map((m) => ({ moduleKey: m.moduleKey, ...(m.finishKey !== undefined ? { finishKey: m.finishKey } : {}) }));
+}
+
+/** The joined members in `compositionToChain` order, or null (see there). */
+function leftToRight(comp: ShapeOf, rev: ModularSystemRevPayload): CompositionModule[] | null {
   if (chainShape(comp).reasons.length) return null;
   const defs = new Map(rev.modules.map((m) => [m.key, m]));
   let order = chainOrder(comp);
@@ -755,11 +1011,81 @@ export function compositionToChain(
     const side = defs.get(first.moduleKey)!.connectors.find((c) => c.key === key)?.side;
     if (side === 'LEFT') order = [...order].reverse();
   }
-  return order.map((m) => ({ moduleKey: m.moduleKey, ...(m.finishKey !== undefined ? { finishKey: m.finishKey } : {}) }));
+  return order;
+}
+
+/** MOD-7 7b: a free member as `compositionFreeModules` lists it: its pose is in the frame of the chain's first module. */
+export interface FreeModuleEntry {
+  moduleKey: string;
+  finishKey?: string;
+  pose: CompositionPose;
 }
 
 /**
- * Overall width (x extent) by depth (z extent) of the laid-out group at rotation 0. `legs` is the length of each arm
+ * MOD-7 7b: the companion of `compositionToChain` for the free members (which it leaves out): each with its pose re-based
+ * on the FIRST entry of `compositionToChain` (the head and anchor of a `compositionFromChain` rebuild), so a rebuild plus
+ * `withFreeModules` keeps every free member where it stood relative to the sofa. `[]` without free members; null when
+ * `compositionToChain` is null or the group does not lay out.
+ */
+export function compositionFreeModules(comp: ShapeOf, rev: ModularSystemRevPayload): FreeModuleEntry[] | null {
+  const order = leftToRight(comp, rev);
+  if (!order) return null;
+  const free = comp.modules.filter(isFreeMember);
+  if (!free.length) return [];
+  const layout = layoutComposition({ ...comp, position: { x: 0, z: 0 }, rotationY: 0 }, rev);
+  if (!layout.ok) return null;
+  const head = layout.transforms.get(order[0]!.itemId)!;
+  const entries: FreeModuleEntry[] = [];
+  for (const m of free) {
+    const pose = exactPose(relativePose(head, layout.transforms.get(m.itemId)!));
+    if (!pose) return null; // out of bounds: never move an ottoman silently
+    entries.push({ moduleKey: m.moduleKey, ...(m.finishKey !== undefined ? { finishKey: m.finishKey } : {}), pose });
+  }
+  return entries;
+}
+
+/**
+ * MOD-7 7b: `compositionFreeModules` entries added back to a rebuilt draft (`compositionFromChain`), each pose taken in the
+ * frame of the draft's first `compositionToChain` module and re-based on its anchor. An entry whose module is unknown or no
+ * longer free in `rev`, or that `addFreeModule` refuses (`max-free`, `max-modules`, `unmapped-module`), is listed in
+ * `dropped`; a requested finish that is not mapped falls back like `compositionFromChain` (`fallbacks`). Null when the draft
+ * does not lay out.
+ */
+export function withFreeModules<T extends Composition | CompositionDraft>(
+  comp: T,
+  rev: ModularSystemRevPayload,
+  free: readonly FreeModuleEntry[],
+  mapping: ModularMapping,
+  ids: () => string,
+): { comp: T; dropped: string[]; fallbacks: ChainFinishFallback[] } | null {
+  if (!free.length) return { comp, dropped: [], fallbacks: [] };
+  const order = leftToRight(comp, rev);
+  const layout = layoutComposition(comp, rev);
+  if (!order || !layout.ok) return null;
+  const head = layout.transforms.get(order[0]!.itemId)!;
+  const anchor = layout.transforms.get(comp.anchorItemId)!;
+  const dropped: string[] = [];
+  const fallbacks: ChainFinishFallback[] = [];
+  let next = comp;
+  for (const entry of free) {
+    const pose = relativePose(anchor, composePose(head, entry.pose));
+    const added = addFreeModule(next, rev, entry.moduleKey, mapping, ids, pose);
+    if (!added.ok) {
+      dropped.push(entry.moduleKey);
+      continue;
+    }
+    next = added.comp;
+    const itemId = next.modules[next.modules.length - 1]!.itemId;
+    if (entry.finishKey === undefined || !rev.finishes.some((f) => f.key === entry.finishKey)) continue;
+    const set = setModuleFinish(next, itemId, entry.finishKey, mapping);
+    if (set.ok) next = set.comp;
+    else fallbacks.push({ moduleKey: entry.moduleKey, requested: entry.finishKey, used: effectiveFinish(next, next.modules[next.modules.length - 1]!) });
+  }
+  return { comp: next, dropped, fallbacks };
+}
+
+/**
+ * Overall width (x extent) by depth (z extent) of the laid-out group at rotation 0, free members excluded. `legs` is the length of each arm
  * of an L: a leg is a maximal run of chain-contiguous members (path order) with equal rotation, measured along the
  * run's own width axis; the corner module sits in the first run. `legs` is `[]` unless there are exactly two runs
  * (straight, S/U and other shapes have none). All zero when the group does not lay out.
@@ -768,10 +1094,12 @@ export function compositionDimensions(
   comp: Pick<Composition, 'anchorItemId' | 'modules' | 'position' | 'rotationY'>,
   rev: ModularSystemRevPayload,
 ): { width: number; depth: number; legs: number[] } {
-  const bounds = compositionBounds({ ...comp, position: { x: 0, z: 0 }, rotationY: 0 }, rev);
+  // MOD-7 7b: the sofa's size: free members (ottomans) are left out (`compositionBounds` includes them).
+  const joined = { ...comp, modules: comp.modules.filter((m) => !isFreeMember(m)) };
+  const bounds = compositionBounds({ ...joined, position: { x: 0, z: 0 }, rotationY: 0 }, rev);
   if (!bounds) return { width: 0, depth: 0, legs: [] };
   const runs: { rotationY: number; corners: [number, number][] }[] = [];
-  for (const m of chainOrder(comp)) {
+  for (const m of chainOrder(joined)) {
     const box = bounds.members.get(m.itemId)!;
     const rotation = normaliseAngle(box.rotationY);
     let run = runs[runs.length - 1];
@@ -794,7 +1122,9 @@ export function compositionDimensions(
 /**
  * MOD-00 §4.2: reconfiguring `old` into `next` (e.g. a fresh `presetToComposition`). Every module that survives —
  * the same module key at the same chain position — keeps its `itemId` and its effective finish; the other modules of
- * `next` keep the ids minted for them. The result keeps `old.id`.
+ * `next` keep the ids minted for them. The result keeps `old.id`. MOD-7 7b: a free member of `next` survives as the first
+ * unmatched free member of `old` with the same module key (its id and effective finish; the pose is `next`'s). The anchor
+ * and poses are `next`'s: a caller that keeps another anchor re-bases with `reanchorComposition`.
  */
 export function diffForReconfigure<T extends Composition | CompositionDraft>(
   old: Pick<Composition, 'id' | 'finishKey' | 'anchorItemId' | 'modules'>,
@@ -811,6 +1141,16 @@ export function diffForReconfigure<T extends Composition | CompositionDraft>(
       finishes.set(m.itemId, effectiveFinish(old, o));
     }
   });
+  // MOD-7 7b: free members survive by module key, in listed order; `next`'s poses (already in its anchor's frame) are kept.
+  const oldFree = old.modules.filter(isFreeMember);
+  const taken = new Set<string>();
+  for (const m of next.modules.filter(isFreeMember)) {
+    const o = oldFree.find((x) => !taken.has(x.itemId) && x.moduleKey === m.moduleKey);
+    if (!o) continue;
+    taken.add(o.itemId);
+    rename.set(m.itemId, o.itemId);
+    finishes.set(m.itemId, effectiveFinish(old, o));
+  }
   const id = (itemId: string) => rename.get(itemId) ?? itemId;
   const modules = next.modules.map((m) => {
     const finish = finishes.get(m.itemId);
@@ -1070,13 +1410,17 @@ function catalogueRaw(
     const open: string[] = [];
     let openCount = 0;
     for (const m of comp.modules) {
+      const def = defsByKey.get(m.moduleKey)!;
+      // MOD-7 7c: a console at the end of a run is a deliberate side table, not an unfinished end.
+      if (def.moduleType === 'CONSOLE' || isFreeMember(m)) continue;
       const used = usedConnectors(comp, m.itemId);
-      const free = defsByKey.get(m.moduleKey)!.connectors.filter((c) => !used.has(c.key)).length;
+      const free = def.connectors.filter((c) => !used.has(c.key)).length;
       if (!free) continue;
       open.push(m.itemId);
       openCount += free;
     }
-    if (openCount) push('open-end', 'COMPOSITION_OPEN_END', open, { count: openCount });
+    // MOD-7 7a-1: an armless series (rules.openEnd ALLOW) has open ends by design: no issue.
+    if (openCount && rev.rules.openEnd !== 'ALLOW') push('open-end', 'COMPOSITION_OPEN_END', open, { count: openCount });
 
     const room = context.room;
     if (room?.raisedAreas.length) {
@@ -1113,6 +1457,8 @@ function identityWith(comp: Composition, byId: ReadonlyMap<string, Item[]>): str
     anchorItemId: n.anchorItemId,
     modules: n.modules.map((m) => ({
       itemId: m.itemId, moduleKey: m.moduleKey, effectiveFinish: effectiveFinish(n, m), attach: m.attach ?? null,
+      // MOD-7 7b: being free is identity; the pose values are a transform (`transformsWith`).
+      ...(m.pose ? { free: true } : {}),
     })),
     members: n.modules.map((m) => {
       const item = byId.get(m.itemId)?.[0];
@@ -1132,7 +1478,7 @@ export const compositionIdentityOf = (comp: Composition, scene: Pick<SceneDocume
   identityWith(comp, itemsById(scene));
 
 /**
- * The group and member transforms as exact floats. Exact comparison is safe: the API stores the scene it validated, so
+ * The group and member transforms (and MOD-7 7b free members' poses) as exact floats. Exact comparison is safe: the API stores the scene it validated, so
  * an untouched composition round-trips through JSON bit for bit; any edit, however small, is a transform change.
  */
 function transformsWith(comp: Composition, byId: ReadonlyMap<string, Item[]>): string {
@@ -1140,14 +1486,15 @@ function transformsWith(comp: Composition, byId: ReadonlyMap<string, Item[]>): s
     comp.position.x, comp.position.z, comp.rotationY,
     comp.modules.map((m) => {
       const item = byId.get(m.itemId)?.[0];
-      return item ? [m.itemId, item.position.x, item.position.z, item.rotationY] : [m.itemId];
+      const pose = m.pose ? [m.pose.x, m.pose.z, m.pose.rotationY] : [];
+      return item ? [m.itemId, item.position.x, item.position.z, item.rotationY, ...pose] : [m.itemId, ...pose];
     }),
   ]);
 }
 
 function rawIssues(scene: Scene, catalog: ModularCatalog | null, context: CompositionContext) {
   const state = structuralState(scene);
-  if (!catalog) return { state, raw: structuralRaw(state), clean: new Set<string>(), openEnd: new Map<string, 'WARN' | 'BLOCK'>() };
+  if (!catalog) return { state, raw: structuralRaw(state), clean: new Set<string>(), openEnd: new Map<string, ModularSystemRevPayload['rules']['openEnd']>() };
   const catalogue = catalogueRaw(scene, catalog, state, context);
   // The shape part of `COMPOSITION_INVALID` is merged into the catalogue one (one issue per composition).
   return { state, raw: [...state.raw, ...catalogue.raw], clean: catalogue.clean, openEnd: catalogue.openEnd };
@@ -1263,6 +1610,37 @@ type GroupRoom = Pick<RoomDocument, 'floorPolygon' | 'raisedAreas' | 'structures
 
 const centreOf = (rect: CompositionBounds['rect']): Vec2 => [(rect.minX + rect.maxX) / 2, (rect.minZ + rect.maxZ) / 2];
 
+/** The axis-aligned footprint of a bounds rectangle. */
+const rectFootprint = (rect: CompositionBounds['rect']): Footprint => {
+  const [cx, cz] = centreOf(rect);
+  return { cx, cz, width: rect.maxX - rect.minX, depth: rect.maxZ - rect.minZ, rotationY: 0 };
+};
+
+/** {@link compositionPlacementBounds}: the bounds group placement works on, and the clearance they carry (0 or `MODULAR_WALL_CLEARANCE`). */
+export interface CompositionPlacementBounds extends CompositionBounds {
+  pad: number;
+}
+
+/**
+ * MOD-7 7a-5: the bounds group placement works on: the member boxes grown by `MODULAR_WALL_CLEARANCE` (see there) when their
+ * rectangle fits the room somewhere (`clampFootprintToPolygon` finds an inside position), else the plain bounds (a group that
+ * exactly fits a niche behaves as before; validation then reports any product overhang). Used by `clampComposition`,
+ * `findCompositionSpot` and the web's `reclampGroups` "still fits" test, so they agree. Null when the group does not lay out.
+ */
+export function compositionPlacementBounds(
+  comp: Pick<Composition, 'anchorItemId' | 'modules' | 'position' | 'rotationY'>,
+  rev: ModularSystemRevPayload,
+  floorPolygon: readonly Vec2[],
+): CompositionPlacementBounds | null {
+  const padded = compositionBounds(comp, rev, { pad: MODULAR_WALL_CLEARANCE });
+  if (!padded) return null;
+  const rect = rectFootprint(padded.rect);
+  const at = clampFootprintToPolygon(rect, floorPolygon);
+  if (footprintInsidePolygon(footprintCorners({ ...rect, cx: at.cx, cz: at.cz }), floorPolygon))
+    return { ...padded, pad: MODULAR_WALL_CLEARANCE };
+  return { ...compositionBounds(comp, rev)!, pad: 0 };
+}
+
 /** The group moved by `(dx, dz)` metres. The members follow through `layoutComposition` (the anchor carries the transform). */
 export function moveComposition<T extends Composition | CompositionDraft>(
   comp: T,
@@ -1316,6 +1694,10 @@ export interface CompositionAvoid {
  * clamps the rectangle into the room (and past `avoid` obstacles when given), so a fitting group near a wall stays exactly
  * where it is. Rotate and remove-module pass it: snapping is for placement-style moves only (MOD-00 §4: removing an end
  * module keeps the survivors in place).
+ *
+ * MOD-7 7a-5: the rectangle is that of `compositionPlacementBounds` (member boxes grown by `MODULAR_WALL_CLEARANCE`, plain when
+ * that does not fit the room), so a snapped or clamped group stands 5 mm off walls, columns and interior walls and its
+ * slightly larger products still validate. With `snap: false` a group flush to a wall therefore moves 5 mm inward once.
  */
 export function clampComposition<T extends Composition | CompositionDraft>(
   comp: T,
@@ -1324,23 +1706,33 @@ export function clampComposition<T extends Composition | CompositionDraft>(
   avoid?: CompositionAvoid,
   options?: { snap?: boolean },
 ): CompositionClamp<T> {
-  const bounds = compositionBounds(comp, rev);
+  // MOD-7 7a-5: snap, clamp and the final inside test use the rectangle grown by the wall clearance (plain when that does not
+  // fit the room), so the group ends `MODULAR_WALL_CLEARANCE` off a wall, column or interior wall. Only the delta of the
+  // rectangle's centre moves the group, so the grown rectangle stands in for the plain one.
+  let bounds = compositionPlacementBounds(comp, rev, room.floorPolygon);
   if (!bounds) return { ok: false, reason: 'layout' };
-  const [cx, cz] = centreOf(bounds.rect);
-  const rect: Footprint = { cx, cz, width: bounds.rect.maxX - bounds.rect.minX, depth: bounds.rect.maxZ - bounds.rect.minZ, rotationY: 0 };
-  const fromBounds = avoid?.from ? compositionBounds(avoid.from, rev) : null;
-  const from = fromBounds ? { cx: centreOf(fromBounds.rect)[0], cz: centreOf(fromBounds.rect)[1] } : undefined;
+  const plainFrom = avoid?.from ? compositionBounds(avoid.from, rev) : null;
+  const plainFromCorners = plainFrom ? footprintCorners(rectFootprint(plainFrom.rect)) : null;
   let obstacles = avoid?.obstacles;
-  if (obstacles && fromBounds && from) {
-    const fromRect: Footprint = {
-      cx: from.cx,
-      cz: from.cz,
-      width: fromBounds.rect.maxX - fromBounds.rect.minX,
-      depth: fromBounds.rect.maxZ - fromBounds.rect.minZ,
-      rotationY: 0,
-    };
-    const fromCorners = footprintCorners(fromRect);
-    if (obstacles.some((o) => convexPolygonsOverlap(fromCorners, o))) {
+  if (obstacles && avoid?.from && plainFromCorners && bounds.pad > 0) {
+    // MOD-7 7a-5: a group standing flush to a column or interior wall (placed before the clearance) is clear of it on its plain
+    // rectangle but not on the grown one. `clampFootprintClear` would then find `from` invalid and skip collide-and-slide
+    // (it could jump across the obstacle, B2), so this move keeps the plain rectangle.
+    const paddedFrom = compositionBounds(avoid.from, rev, { pad: bounds.pad })!;
+    const paddedCorners = footprintCorners(rectFootprint(paddedFrom.rect));
+    if (!obstacles.some((o) => convexPolygonsOverlap(plainFromCorners, o)) && obstacles.some((o) => convexPolygonsOverlap(paddedCorners, o)))
+      bounds = { ...compositionBounds(comp, rev)!, pad: 0 };
+  }
+  const rect = rectFootprint(bounds.rect);
+  const { cx, cz } = rect;
+  // `from` is measured on the same (padded or plain) bounds as `rect`: with members at rotations that differ mod 90° (an
+  // ottoman at 30°) the grown rectangle's centre is not the plain one's, and a group that does not move must compare equal.
+  const fromBounds = avoid?.from && plainFrom ? compositionBounds(avoid.from, rev, { pad: bounds.pad }) : null;
+  const from = fromBounds ? { cx: centreOf(fromBounds.rect)[0], cz: centreOf(fromBounds.rect)[1] } : undefined;
+  if (obstacles && plainFromCorners && from) {
+    // MOD-7 7a-5: this test stays on the PLAIN rectangle: a group standing flush to a column (placed before the clearance)
+    // keeps its avoidance; only a real overlap turns it off.
+    if (obstacles.some((o) => convexPolygonsOverlap(plainFromCorners, o))) {
       // The group's CURRENT bounding rectangle already overlaps an obstacle (an older design, or an L-shaped group wrapped
       // around a column whose members clear it but whose rectangle does not): the rectangle cannot say where the group may
       // stand, so no avoidance for this move. A group that does not move stays as it is; a moving one gets the plain snap and
@@ -1459,22 +1851,31 @@ const SPOT_STEP = 0.1;
 const SPOT_MAX_CANDIDATES = 2000;
 
 /**
- * MOD-3b §3.4: where a group fits. Searches outward from `start` (where the group's bounding rectangle should be centred)
- * for the nearest spot whose rectangle lies inside the room, overlaps no floor item and no column or interior wall, as
- * `findDuplicatePlacement` does for a copy. `dims` is the productId-keyed size catalogue (as `itemDims`); an item with
- * no entry is IGNORED (not avoided). The group's own members (and its id) are ignored. The search is capped
- * (`SPOT_MAX_CANDIDATES` grid points), then `{ok: false}`. `position` is the new anchor position.
+ * MOD-9b: `findCompositionSpot`'s fit test, shared with the storage orient-to-wall search (`orientedStorageSpot`) so both
+ * judge a spot alike. `offset` is the placement rectangle's centre minus the anchor position, `half` its half extents
+ * (`compositionPlacementBounds`, MOD-7 7a-5), and `fits(cx, cz)` says whether that rectangle centred there lies inside the
+ * room with every member box clear of floor items (with dims; the group's own members are ignored), columns and interior
+ * walls. Null when the group does not lay out.
  */
-export function findCompositionSpot(
+export interface CompositionSpotProbe {
+  offset: { x: number; z: number };
+  half: { w: number; d: number };
+  fits: (cx: number, cz: number) => boolean;
+}
+
+/** {@link CompositionSpotProbe} of `comp` (at its current rotation) in `scene` and `room`. */
+export function compositionSpotProbe(
   scene: SceneDocument,
   room: GroupRoom,
   comp: Composition | CompositionDraft,
   rev: ModularSystemRevPayload,
   dims: ReadonlyMap<string, GeometricSize>,
-  start: { x: number; z: number },
-): { ok: true; position: { x: number; z: number } } | { ok: false } {
-  const bounds = compositionBounds(comp, rev);
-  if (!bounds) return { ok: false };
+): CompositionSpotProbe | null {
+  // MOD-7 7a-5: the member boxes (against items, columns and interior walls) and the room test carry the wall clearance,
+  // plain only when the grown rectangle cannot fit the room (`compositionPlacementBounds`). The search runs once: a gap that
+  // only the plain boxes would fit is not tried (the capped search stays within its budget).
+  const bounds = compositionPlacementBounds(comp, rev, room.floorPolygon);
+  if (!bounds) return null;
   const [ox, oz] = centreOf(bounds.rect);
   const offset = { x: ox - comp.position.x, z: oz - comp.position.z };
   const own = new Set(comp.modules.map((m) => m.itemId));
@@ -1500,6 +1901,28 @@ export function findCompositionSpot(
       return !obstacles.some((o) => convexPolygonsOverlap(corners, o));
     });
   };
+  return { offset, half, fits };
+}
+
+/**
+ * MOD-3b §3.4: where a group fits. Searches outward from `start` (where the group's bounding rectangle should be centred)
+ * for the nearest spot whose rectangle lies inside the room, overlaps no floor item and no column or interior wall, as
+ * `findDuplicatePlacement` does for a copy. `dims` is the productId-keyed size catalogue (as `itemDims`); an item with
+ * no entry is IGNORED (not avoided). The group's own members (and its id) are ignored. The search is capped
+ * (`SPOT_MAX_CANDIDATES` grid points), then `{ok: false}`. `position` is the new anchor position. The fit test is
+ * {@link compositionSpotProbe} (MOD-9b).
+ */
+export function findCompositionSpot(
+  scene: SceneDocument,
+  room: GroupRoom,
+  comp: Composition | CompositionDraft,
+  rev: ModularSystemRevPayload,
+  dims: ReadonlyMap<string, GeometricSize>,
+  start: { x: number; z: number },
+): { ok: true; position: { x: number; z: number } } | { ok: false } {
+  const probe = compositionSpotProbe(scene, room, comp, rev, dims);
+  if (!probe) return { ok: false };
+  const { offset, fits } = probe;
 
   const xs = room.floorPolygon.map((p) => p[0]);
   const zs = room.floorPolygon.map((p) => p[1]);
@@ -1547,9 +1970,11 @@ const duplicates = (keys: readonly string[]): string[] => [...new Set(keys.filte
  * `duplicate-preset`), preset keys that resolve (`preset-module`), connectors on their face within 5 mm
  * (`connector-face`), FRONT with `mates` (`connector-mates`), OTTOMAN with no connectors and `free` and `free` only
  * on OTTOMAN (`free`), every preset laying out without reasons (`preset-layout`) or self-overlap (`preset-overlap`),
- * and the serialised size (`size`).
+ * and the serialised size (`size`). MOD-9: with the system `kind`, a module type outside `MODULE_TYPES_BY_KIND[kind]`
+ * (`type-kind:<module>`) and a free module outside the `FREE_MODULE_KINDS` (`free-kind:<module>`); without a kind the
+ * kind rules are not checked (callers that do not know the system).
  */
-export function validateModularRevPayload(payload: unknown): string[] {
+export function validateModularRevPayload(payload: unknown, kind?: ModularSystemKind): string[] {
   const parsed = ModularSystemRevPayloadSchema.safeParse(payload);
   if (!parsed.success) return parsed.error.issues.map((i) => `schema:${i.path.join('.')}`);
   const rev = parsed.data;
@@ -1565,6 +1990,10 @@ export function validateModularRevPayload(payload: unknown): string[] {
     }
     if ((m.moduleType === 'OTTOMAN') !== (m.free === true) || (m.moduleType === 'OTTOMAN' && m.connectors.length > 0))
       errors.push(`free:${m.key}`);
+    if (kind !== undefined) {
+      if (!MODULE_TYPES_BY_KIND[kind].includes(m.moduleType)) errors.push(`type-kind:${m.key}`);
+      if (m.free && !FREE_MODULE_KINDS.includes(kind)) errors.push(`free-kind:${m.key}`);
+    }
   }
   const keys = new Set(rev.modules.map((m) => m.key));
   for (const preset of rev.presets) {

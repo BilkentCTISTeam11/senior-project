@@ -19,6 +19,8 @@ import {
   openingTakesCurtainRail,
   railOverOpening,
   type SlideSide,
+  designOf,
+  effectiveRoom,
   validateOpeningResize,
   wallsOf,
 } from '@keyif/scene-engine';
@@ -81,6 +83,7 @@ import {
   WINDOW_STYLES,
 } from '../openings';
 import { DimensionsTab } from './DimensionsTab';
+import { DesignedOpeningCards } from '../designWallOpenings/DesignedOpeningCards';
 import { StructuresTab } from './StructuresTab';
 import { SurfacePicker } from './SurfaceCatalog';
 import { SheetScrollBoxContext, useLibraryScrollMemory, useSheetScrollBox } from './useCatalogScrollMemory';
@@ -943,6 +946,8 @@ function OpeningsTab() {
   );
 
   const counters: Record<string, number> = {};
+  // LV-8f-4: designed wall openings (`dz:` entries of the effective room) are listed after the scanned ones; `allOpenings` stays the room's own (the writers' input).
+  const hasDesignedOpenings = designOf(effectiveRoom(room, scene)).wallOpenings.length > 0;
   return (
     <div className="space-y-5">
       <div className="flex items-center justify-between gap-2">
@@ -984,7 +989,7 @@ function OpeningsTab() {
       )}
 
       {allOpenings.length === 0 ? (
-        !adding && <p className="text-sm text-ink-500">{t('editor.noOpenings')}</p>
+        !adding && !hasDesignedOpenings && <p className="text-sm text-ink-500">{t('editor.noOpenings')}</p>
       ) : (
         <>
           {ordered.map((o) => {
@@ -1215,6 +1220,7 @@ function OpeningsTab() {
           })}
         </>
       )}
+      <DesignedOpeningCards />
     </div>
   );
 }

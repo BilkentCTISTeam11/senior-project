@@ -6,6 +6,7 @@ import { Button } from '../components/ui/Button';
 import { Card, SectionLabel } from '../components/ui/Card';
 import { toErrorText } from '../lib/errorText';
 import { downloadScheduleCsv, type Schedule } from './buildings.api';
+import { summaryText } from './UnitWarnings';
 
 const m2 = (n: number, lng: string) => new Intl.NumberFormat(lng, { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n);
 
@@ -58,7 +59,7 @@ export function SchedulePanel({ buildingId, schedule }: { buildingId: string; sc
                 <td className="py-1.5 pr-3">{r.unitNo ?? '—'}</td>
                 <td className="py-1.5 pr-3">{r.removed ? t('buildings.units.removedName') : r.name}</td>
                 <td className="py-1.5 pr-3">{r.levelNames.join(', ') || '—'}</td>
-                <td className="py-1.5 pr-3">{r.kindLabel}</td>
+                <td className="py-1.5 pr-3">{r.roomSummary ? `${r.kindLabel} ${summaryText(t, r.roomSummary)}` : r.kindLabel}</td>
                 <td className="py-1.5 pr-3 text-right tabular-nums">{m2(r.netArea, lng)}</td>
                 <td className="py-1.5 pr-3 text-right tabular-nums">{m2(r.openArea, lng)}</td>
                 <td className="py-1.5 text-xs text-ink-500">{r.notes.join(' · ')}</td>

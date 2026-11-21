@@ -1,4 +1,5 @@
 import { Button } from '../components/ui/Button';
+import { modularCopy } from '../configurator/modularCopy';
 import { cn } from '../lib/cn';
 import { isTouchFirst } from '../lib/device';
 import { useMediaQuery } from '../lib/useMediaQuery';
@@ -182,19 +183,21 @@ function DeleteGroupConfirm({ target }: { target: string }) {
   const enabled = useEditorStore((s) => s.modularEnabled);
   const cancel = () => useEditorStore.getState().cancelRemoveItem();
   if (!access) return null;
+  // MOD-9c: a storage group reads "Raf sistemini sil" and its own body text.
+  const copy = modularCopy(access.entry?.kind);
   const lastModule = access.comp.modules.length <= 1;
   const refusal = configureRefusal(access, enabled);
   const canRemoveModule = refusal === null && !lastModule;
-  const moduleHint = !canRemoveModule ? t(refusal ?? 'editor.modular.lastModule') : null;
+  const moduleHint = !canRemoveModule ? t(refusal ?? copy('editor.modular.lastModule')) : null;
   const body = [
-    t('editor.modular.deleteBody'),
+    t(copy('editor.modular.deleteBody')),
     moduleGuests > 0 ? t('editor.modular.deleteModuleGuests', { count: moduleGuests }) : '',
-    groupGuests > 0 ? t('editor.modular.deleteGroupGuests', { count: groupGuests }) : '',
+    groupGuests > 0 ? t(copy('editor.modular.deleteGroupGuests'), { count: groupGuests }) : '',
     moduleHint ?? '',
   ].filter(Boolean).join(' ');
   return (
     <ConfirmDeleteDialog
-      title={t('editor.modular.deleteTitle')}
+      title={t(copy('editor.modular.deleteTitle'))}
       body={body}
       onCancel={cancel}
       onConfirm={cancel}
@@ -220,7 +223,7 @@ function DeleteGroupConfirm({ target }: { target: string }) {
               cancel();
             }}
           >
-            {t('editor.modular.removeGroup')}
+            {t(copy('editor.modular.removeGroup'))}
           </Button>
         </>
       }

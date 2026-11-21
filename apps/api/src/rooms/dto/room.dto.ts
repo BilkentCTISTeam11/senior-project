@@ -29,7 +29,7 @@ import {
 } from 'class-validator';
 import {
   ROOM_CEILING_MIN, ROOM_CEILING_MAX, AnchorTypeSchema, CapturedObjectSourceSchema, OpeningCaptureConfidenceSchema,
-  OpeningKindSchema, WALL_ID_PATTERN, type AnchorType, type CapturedObjectSource, type OpeningCaptureConfidence, type OpeningKind,
+  OpeningKindSchema, WALL_ID_PATTERN, ZoneRoomTypeSchema, type AnchorType, type CapturedObjectSource, type OpeningCaptureConfidence, type OpeningKind, type RoomZone, type ZoneRoomType,
 } from '@keyif/scene-schema';
 import { CapabilityClass, OpeningType, SwingDirection } from '../../generated/prisma/client';
 
@@ -360,6 +360,77 @@ const STRUCTURE_ITEM_SCHEMA: SchemaObject = {
   },
 };
 
+const ZONE_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+/** An [x, z] pair as a tuple in a REQUEST: `prefixItems` makes the generated client type `[number, number]` (as scene-schema `Vec2`), not `number[]`. */
+const ZONE_VEC2_SCHEMA = { type: 'array', prefixItems: [{ type: 'number' }, { type: 'number' }], minItems: 2, maxItems: 2 } as unknown as SchemaObject;
+/** P3-4: the zone's `polygon` is room-frame [x, z] pairs; every coordinate must be finite (`1e400` parses to Infinity). */
+@ValidatorConstraint({ name: 'finiteZonePolygon', async: false })
+class FiniteZonePolygon implements ValidatorConstraintInterface {
+  validate(value: unknown): boolean {
+    return Array.isArray(value) && value.every((point: unknown) =>
+      Array.isArray(point) && point.length === 2 && point.every((n: unknown) => typeof n === 'number' && Number.isFinite(n)));
+  }
+  defaultMessage(): string { return 'polygon must contain finite [x, z] pairs'; }
+}
+@ValidatorConstraint({ name: 'finiteZonePoint', async: false })
+class FiniteZonePoint implements ValidatorConstraintInterface {
+  validate(value: unknown): boolean {
+    return Array.isArray(value) && value.length === 2 && value.every((n: unknown) => typeof n === 'number' && Number.isFinite(n));
+  }
+  defaultMessage(): string { return 'must be a finite [x, z] pair'; }
+}
+
+/** P3-4: the cut line of a `split` zone, as for the raised and ceiling areas (the zone is the piece on `side` of a-b). */
+export class RoomZoneSplitInputDto {
+  @ApiProperty(ZONE_VEC2_SCHEMA as never) @Validate(FiniteZonePoint) a!: [number, number];
+  @ApiProperty(ZONE_VEC2_SCHEMA as never) @Validate(FiniteZonePoint) b!: [number, number];
+  @ApiProperty({ enum: [1, -1] }) @IsIn([1, -1]) side!: 1 | -1;
+}
+
+/**
+ * P3-4: one named sub-area of the room (open kitchen into living), room frame, metres. The service validates the geometry
+ * (`resolveZones`: inside the floor, no overlaps, at least 2 m² and 1.2 m wide) and answers 400 `ZONES_INVALID`.
+ */
+export class RoomZoneInputDto {
+  @ApiProperty({ pattern: ZONE_ID_PATTERN.source, description: '1-64 characters of [A-Za-z0-9_-]; unique within the room. Zone ids are kept as sent.' })
+  @IsString() @Matches(ZONE_ID_PATTERN) id!: string;
+  @ApiProperty({ minLength: 1, maxLength: 40 }) @IsString() @Length(1, 40) name!: string;
+  @ApiProperty({ enum: ZoneRoomTypeSchema.options, nullable: true, description: 'The zone\'s function (the `RoomType` of a space, but never TERRACE or GARDEN: those are outdoor spaces, not sub-areas); null = none.' })
+  @ValidateIf((_o: unknown, value: unknown) => value !== null)
+  @IsIn(ZoneRoomTypeSchema.options) roomType!: ZoneRoomType | null;
+  @ApiProperty({ type: 'array', minItems: 3, maxItems: 32, items: ZONE_VEC2_SCHEMA, description: 'Room frame, metres. Ignored for a zone with `split`: the server derives it.' })
+  @IsArray() @ArrayMinSize(3) @ArrayMaxSize(32) @Validate(FiniteZonePolygon) polygon!: [number, number][];
+  @ApiPropertyOptional({ type: RoomZoneSplitInputDto, description: 'A straight cut: the zone is the piece of the floor on `side` of the line a-b, minus the zones before it. `null` is rejected.' })
+  @ValidateIf((_o: unknown, value: unknown) => value !== undefined)
+  @IsDefined() @ValidateNested() @Type(() => RoomZoneSplitInputDto) split?: RoomZoneSplitInputDto;
+  @ApiProperty({ enum: ['SECTION', 'GEOMETRY', 'USER'] }) @IsIn(['SECTION', 'GEOMETRY', 'USER']) source!: RoomZone['source'];
+}
+/**
+ * OpenAPI shape of one stored `RoomDocument.zones` item on a read (`RoomZone`): the same keys as the input. Points stay plain
+ * `number[]` on purpose, like `floorPolygon`/`raisedAreas` on the home read: openapi-fetch's `Readable<T>` turns every tuple in a
+ * response into an array, so a tuple here would make `unwrap<HomeDetail>(client.GET(...))` fail to typecheck.
+ */
+const ZONE_VEC2_READ_SCHEMA: SchemaObject = { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 };
+export const ZONE_READ_ITEM_SCHEMA: SchemaObject = {
+  type: 'object',
+  required: ['id', 'name', 'roomType', 'polygon', 'source'],
+  properties: {
+    id: { type: 'string' },
+    name: { type: 'string' },
+    roomType: { type: 'string', enum: [...ZoneRoomTypeSchema.options], nullable: true },
+    polygon: { type: 'array', items: ZONE_VEC2_READ_SCHEMA },
+    split: {
+      type: 'object',
+      required: ['a', 'b', 'side'],
+      properties: { a: ZONE_VEC2_READ_SCHEMA, b: ZONE_VEC2_READ_SCHEMA, side: { type: 'number', enum: [1, -1] } },
+    },
+    source: { type: 'string', enum: ['SECTION', 'GEOMETRY', 'USER'] },
+  },
+};
+const ZONES_DESCRIPTION =
+  'P3-4: named sub-areas of this one room (at most 8); zones need not tile the floor, the rest belongs to the space itself. ' +
+  'A zone breaking a geometry rule is a 400 `ZONES_INVALID` with `details: { index, reason }`.';
+
 class RoomBaseDto {
   @ApiProperty({ example: 'Yatak odam' }) @IsString() @Length(1, 80) name!: string;
   @ApiProperty({ description: 'metres', example: 2.7 })
@@ -409,6 +480,10 @@ class RoomBaseDto {
   })
   @Allow()
   structures?: unknown;
+  @ApiPropertyOptional({ type: [RoomZoneInputDto], maxItems: 8, description: ZONES_DESCRIPTION })
+  @ValidateIf((_o: unknown, value: unknown) => value !== undefined)
+  @IsArray() @ArrayMaxSize(8) @ValidateNested({ each: true }) @Type(() => RoomZoneInputDto)
+  zones?: RoomZoneInputDto[];
 }
 
 /** FR-ROOM-01: quick rectangular mode. */
@@ -574,6 +649,14 @@ export class UpdateRoomDto {
   @Allow()
   structures?: unknown;
   @ApiPropertyOptional({
+    type: [RoomZoneInputDto],
+    maxItems: 8,
+    description: `${ZONES_DESCRIPTION} Replaces the zones; omit to leave them unchanged (they follow a floor polygon edit and are clipped to it, see \`zonesDropped\`), an empty array removes them all. \`null\` is rejected.`,
+  })
+  @ValidateIf((_o: unknown, value: unknown) => value !== undefined)
+  @IsArray() @ArrayMaxSize(8) @ValidateNested({ each: true }) @Type(() => RoomZoneInputDto)
+  zones?: RoomZoneInputDto[];
+  @ApiPropertyOptional({
     type: [StructureOpeningInputDto],
     description:
       'Replaces the doors/windows in interior walls (task 50-E); omit to leave them unchanged. Openings of an interior wall that `structures` removes are dropped.',
@@ -600,7 +683,7 @@ export class UpdateRoomDto {
 
 
 @ValidatorConstraint({ name: 'finiteVec2Polygon', async: false })
-class FiniteVec2Polygon implements ValidatorConstraintInterface {
+export class FiniteVec2Polygon implements ValidatorConstraintInterface {
   validate(value: unknown): boolean {
     return Array.isArray(value) && value.every((point: unknown) =>
       Array.isArray(point) && point.length === 2 && point.every((n: unknown) => typeof n === 'number' && Number.isFinite(n)));
@@ -704,6 +787,10 @@ export class CaptureRoomDto {
   })
   @Allow()
   structures?: unknown;
+  @ApiPropertyOptional({ type: [RoomZoneInputDto], maxItems: 8, description: ZONES_DESCRIPTION })
+  @ValidateIf((_o: unknown, value: unknown) => value !== undefined)
+  @IsArray() @ArrayMaxSize(8) @ValidateNested({ each: true }) @Type(() => RoomZoneInputDto)
+  zones?: RoomZoneInputDto[];
   @ApiPropertyOptional({
     type: 'object',
     additionalProperties: true,

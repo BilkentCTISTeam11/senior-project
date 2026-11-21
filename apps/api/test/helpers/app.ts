@@ -1,3 +1,4 @@
+import { STRICT_VALIDATION_OPTIONS } from '../../src/common/validation-options';
 import { ValidationPipe, VersioningType, type INestApplication, type InjectionToken } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import cookieParser from 'cookie-parser';
@@ -41,12 +42,7 @@ export async function createTestApp(overrides: { token: InjectionToken; useValue
   app.enableVersioning({ type: VersioningType.URI, defaultVersion: '1' });
   app.useGlobalFilters(new HttpExceptionFilter());
   app.useGlobalPipes(
-    new ValidationPipe({
-      whitelist: true,
-      forbidNonWhitelisted: true,
-      transform: true,
-      transformOptions: { enableImplicitConversion: true },
-    }),
+    new ValidationPipe(STRICT_VALIDATION_OPTIONS),
   );
   // Listen once (on a free local port). Without it supertest opens and closes an ephemeral listener for every request,
   // and concurrent requests (Promise.all, race tests) can then hit a closing socket: "read ECONNRESET" on Windows.

@@ -3,10 +3,11 @@ import { editorPointerEvents } from './handlePriority';
 import { capturedPermissions } from '../capturedEdits';
 import { SurfacePicker } from './SurfacePicker';
 import { Canvas, useThree } from '@react-three/fiber';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { MathUtils } from 'three';
 import { effectiveRoom, fixtureOn, sceneBackground } from '@keyif/scene-engine';
 import { type CameraMode, useEditorStore } from '../editor.store';
+import { useFrozenDuringRunDrag } from '../useFrozenDuringRunDrag';
 import { groupMemberIds } from '../modularEditing';
 import { useVisibleIssueIds } from '../IssueNotices';
 import { CameraRig } from './CameraRig';
@@ -26,6 +27,8 @@ import { useEditorHomeStairs } from '../useEditorHomeStairs';
 import { useWallProfileStore } from '../wallProfile.store';
 import type { RoomStairView } from '@keyif/scene-engine';
 import { RunPartsLayer } from './RunPartsLayer';
+import { KitchenGhost } from './KitchenGhost';
+import { KitchenTargetChips } from './KitchenTargetChips';
 import { WalkthroughRig } from './WalkthroughRig';
 import { fixtureProps, useLitFixtureIds } from './fixtureLights';
 import { Lights } from './Lights';
@@ -60,7 +63,12 @@ export function PointerCaptureSafetyNet() {
       if (store.dragPointerId !== null && store.dragPointerId !== e.pointerId) return;
       const canvas = gl.domElement;
       if (canvas.hasPointerCapture?.(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
-      if (useEditorStore.getState().dragging) useEditorStore.getState().setDragging(false, e.pointerId);
+      const now = useEditorStore.getState();
+      if (!now.dragging) return;
+      // Review MJ3: a run drag's cancel reverts (§5.3: no undo entry); only its lift drops it. Free and captured items
+      // keep their own rule (a cancel ends the drag where it is, as `Draggable.onPointerCancel` intends).
+      if (e.type === 'pointercancel' && now.runDrag) now.cancelDrag();
+      else now.setDragging(false, e.pointerId);
     };
     window.addEventListener('pointerup', releaseStuckCapture);
     window.addEventListener('pointercancel', releaseStuckCapture);
@@ -130,6 +138,9 @@ function SceneContents({ stairView }: { stairView: RoomStairView }) {
   const selectedShell = useEditorStore((s) => s.selectedShell);
   const inspecting = useEditorStore((s) => s.inspect !== null);
   const { invalidate } = useThree();
+  // CV3-05a3 (§8): a run drag moves kitchen modules only; the room shell (walls, floor, ceiling, openings) reads none of
+  // that, so it keeps the scene it had when the drag began and re-renders nothing per move.
+  const shellScene = useFrozenDuringRunDrag((s) => s.aiPreview ?? s.scene);
   useEffect(
     () => invalidate(),
     [
@@ -189,7 +200,7 @@ function SceneContents({ stairView }: { stairView: RoomStairView }) {
         <CameraRig room={room} mode={mode} />
       )}
       <InspectController />
-      <RoomShell room={shellRoom} scene={scene} stairView={stairView} wallProfile={wallProfile} />
+      <MemoRoomShell room={shellRoom} scene={shellScene ?? scene} stairView={stairView} wallProfile={wallProfile} />
       {/* P3-6i: the home's stairs (read-only, no pointer, no fade); already stale-frame checked. */}
       <HomeStairsLayer view={stairView} />
       <CapturedObjectsMesh objects={captured} editable={canvasInteractive} />
@@ -207,6 +218,9 @@ function SceneContents({ stairView }: { stairView: RoomStairView }) {
       )}
       {/* CV3-04 §8.3: the run parts, a sibling of the item loop (worktop, plinth, cornice per run). */}
       <RunPartsLayer />
+      {/* CV3-05a §6.1: the Mutfak tool's plan preview (≤ 2 draws, never raycast). */}
+      <KitchenGhost />
+      <KitchenTargetChips />
       {scene.items.map((item) => {
         // The store's own product object: PlacedItemMesh applies a configured size itself, so its memo holds (CV3-02 §9).
         const product = products[item.productId];
@@ -274,6 +288,9 @@ function CursorController({ editable, mode }: { editable: boolean; mode: CameraM
   ]);
   return null;
 }
+
+/** CV3-05a3 (§8): memoised here (the shell's handler tests call `RoomShell` as a plain function). */
+const MemoRoomShell = memo(RoomShell);
 
 export function Viewport() {
   const mode = useEditorStore((s) => s.cameraMode);

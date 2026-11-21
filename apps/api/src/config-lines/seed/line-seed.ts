@@ -6,6 +6,8 @@ import {
   ConfigLineCarcassDefaultsSchema,
   ConfigLineOptionsSchema,
   configLineOptionsChangeIssues,
+  lineOptionsPriceIssues,
+  RENODA_REFERENCE_CARD_V1,
   type ConfigLineOptions,
   type ConfigRevisionPayload,
 } from '@keyif/scene-schema';
@@ -178,6 +180,7 @@ export function mergeLineOptions(stored: ConfigLineOptions, data: ConfigLineOpti
       }
   }
   const conflicts = configLineOptionsChangeIssues(stored, candidate).map((i) => `option ${i.path}: ${i.code} in the data (colour, material key and tier are frozen; write a new line)`);
+  conflicts.push(...lineOptionsPriceIssues(next, RENODA_REFERENCE_CARD_V1).map((i) => `option ${i.path}: ${i.code} (price shape; see the reference card)`));
   return { next, added, hidden, notes, conflicts };
 }
 

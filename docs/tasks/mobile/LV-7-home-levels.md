@@ -160,3 +160,59 @@ probe; 4. offsets under 5 cm are zeroed by `SNAP`; 5. applying is several PATCHe
 6. numbers must live in the layout file; 7. injected-session depth is already measured (LV-0b), the stop between
 rooms is not. RoomPlan window: a changed level elevation changes every stair on it → explicit confirm naming the
 stairs (§5.2).
+
+## 10. Rev 3 — offline suggestion engine (2026-11-17)
+
+The owner asked to start what is no longer blocked. Built: the pure engine `packages/scene-engine/src/homeLevelSuggest.ts`
+(+ test, exported from the package index). It touches none of RoomPlan's files and needs no phone probe: it takes the
+home model and optional evidence as input and returns suggestions only (`autoApply: false`, `preselect: false`, at any
+confidence; nothing is written, owner rule 2026-11-03).
+
+**API.** `homeLevelSuggest({ levels, spaces, connections?, evidence? }) → { clusters, spaceFloors, storeyHeights,
+raisedAreaNotes, suggestions }`; `homeFloorClusters(levels, spaces)`. Inputs are structural subsets of `HomePlanLevel` /
+`HomePlanSpace` / `HomePlanConnection`. Additive types (spec silent): `HomeLevelEvidence` (`stairs`: LV-6 `countKind`,
+`riserCount`, `meanRiser`, `totalRise`; `structureGaps`; `depth { gatesPassed, storeys, spaces }` with `sameRun`;
+`raisedAreas` measured by LV-2), `HomeFloorCluster`, `HomeStoreyHeight`, `HomeLevelSuggestionItem`
+(`LEVEL_HEIGHT | SPACE_OFFSET | LEVEL_MISMATCH | MULTI_STOREY_SPAN | NOT_MEASURED`), `HomeRaisedAreaNote`.
+
+**Clustering.** Floor = `level.elevation + space.elevation`. Floors within 0.45 m (anchored on the band's lowest) are one
+band; a raised side or a 30 cm room offset is never a level (`raisedAreaNotes.newLevel` is always false). Bands within
+2.0 m of a storey's lowest band belong to that storey: the most populated is the storey floor, the others are `SPLIT`
+(split level or sunken part); a band 2 m or more away starts a new storey. Mismatches against the present levels
+(rooms of two storeys in one level, two levels at one height) become `LEVEL_MISMATCH`.
+
+**Source ranking (storey height = difference of level elevations).** 1 `STAIR_TOTAL` (measured floor-to-floor) > 2
+`DEPTH_FLOOR` (only when the probe gates hold and both ends are in one run) > 3 `STAIR_COUNT_MEAN` (count x mean
+riser, biased: the first riser is shorter) > 4 `STRUCTURE_BUILDER` > 5 ungated depth. A stair reading is converted to a
+level difference with the spaces' present elevations held. The chosen value is the best reading, never an average;
+readings differing by more than 3 cm are listed in `conflicts` and cap the confidence at MEDIUM; agreeing readings
+raise it one step. Base confidence: stair total / gated depth HIGH, count x mean MEDIUM, StructureBuilder LOW; no
+reading means LOW, no change, and a `NOT_MEASURED` item. Two runs are "not measured" (§3). Changes under 2 cm are not offered.
+
+**Applying (for the UI).** `LEVEL_HEIGHT` carries `shiftsLevelIds` (the upper level and every level above, by `change`) and
+`affectedStairs` (only stairs with exactly one end on a moved level: rise before/after, riser height after). Each
+suggestion's `suggested` is relative to the present model, so lower suggestions are applied first and shift the rest.
+Room offsets come only from depth evidence (`SPACE_OFFSET`, under 5 cm not offered), HIGH only when gated and in one run.
+
+**Still blocked:** the LV-7p phone probe and its thresholds (†), native layout-file fields and storey floors, the review and
+home screens, the batch level route, and owner device runs. Real scan numbers are not in any fixture.
+
+**Rev 3 review fixes (2026-11-17).**
+- `OUTDOOR` spaces are left out of the clustering and `spaceFloors` (a garden or terrace is no floor of the home).
+- A band's floor is the median (mean of the two middle floors for an even count); the storey floor is the most populated band.
+- **SPLIT_LEVEL suggestion dropped.** `SPLIT` bands stay in `clusters` as data. A split level has no clean apply path (a new
+  `HomeLevel` needs the batch route and clears `captureManaged`; a room offset is already `HomeSpace.elevation`), so no card is made.
+- Levels are ordered by elevation, then `sortOrder` (as `homeVoids.ts`). Only ADJACENT pairs get a storey height. A reading
+  that spans several storeys (stair, gap, depth) becomes `MULTI_STOREY_SPAN` (span, levels between): reported, never split or
+  used as a storey height; adjacent pairs without their own reading still get `NOT_MEASURED`. Ids are
+  `level-height:<lowerId>:<upperId>` (same for `not-measured`, `multi-span`). Readings at or below zero are dropped.
+- **Stair direction:** the stair evidence (`totalRise`, count x mean) is the rise measured from A's floor to B's floor in
+  either direction; the engine orients by floor order, so A on the upper level gives the same reading. The reading is
+  converted with the two spaces' present elevations held (a raised stair-bottom room counts).
+- Equal-rank readings are ordered by connection id, then value: input order never decides.
+- `suggested` is rounded to whole cm, like the card text. Each `LEVEL_HEIGHT` item has a `note`: figures are per
+  suggestion against the present model, not cumulative; applying a lower one shifts the upper ones (their `change` stays).
+- Thresholds: `LEVEL_TOLERANCE` / `SNAP` live inside `apps/mobile/src/capture/homePlacement.ts` (not exported, and the
+  engine package cannot import from the app), so the engine has its own constants: band width 0.45 m (the app's
+  `distinctElevations` merges within 0.5 m), agree tolerance 3 cm, minimum storey change 2 cm, minimum room-offset change 5 cm
+  (= `SNAP`). The values are to be unified when the app wires the engine in.

@@ -226,6 +226,12 @@ export class SharingService {
         uses: async () => needs.has('modular-v1'),
         message: 'This design uses modular furniture, which is not available yet.',
       },
+      // MOD-7 7b: free members imply `modular-v1`, so the entry above already refuses them; kept for the key.
+      'modular-v2': {
+        flag: this.config.get('MODULAR_ENABLED'),
+        uses: async () => needs.has('modular-v2'),
+        message: 'This design uses modular furniture, which is not available yet.',
+      },
       // CV2-04g: a recessed ceiling spot copies like any spot (it renders as a flush spot while the flag is off), so a copy is
       // never refused for it; the capability only guards stale clients on write (`DesignsService.assertRecessCeilingCapability`).
       'recess-ceiling-v1': { flag: this.config.get('RECESS_ENABLED'), uses: async () => false, message: 'This design uses recessed ceiling spots, which are not available yet.' },
@@ -273,6 +279,12 @@ export class SharingService {
         flag: this.config.get('DESIGN_OPENINGS_ENABLED'),
         uses: async () => needs.has('design-openings-v1'),
         message: 'This design uses ceiling openings or designed openings, which are not available yet.',
+      },
+      // LV-8f-4: designed frame-only wall openings (the share view always renders stored ones; a copy needs the flag).
+      'design-wall-openings-v1': {
+        flag: this.config.get('DESIGN_WALL_OPENINGS_ENABLED'),
+        uses: async () => needs.has('design-wall-openings-v1'),
+        message: 'This design uses designed wall openings, which are not available yet.',
       },
       // M9-4 P1c: items the scan-to-editor matcher placed do not spread into other accounts while the matcher is off.
       'match-origin-v1': {

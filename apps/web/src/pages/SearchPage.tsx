@@ -23,7 +23,8 @@ export function SearchPage() {
   // Parameters the sidebar does not show (an older link's vendor, kind or anchor) keep working and survive changes.
   const { vendor, kind, anchorType, allowsAnchor, mountable } = urlQuery;
   const extras = { vendor, kind, anchorType, allowsAnchor, mountable };
-  const products = useProducts({ ...extras, ...filters, page });
+  // MOD-8: one card per modular series; a hook option, never written into the page URL (the facet query keeps modules).
+  const products = useProducts({ ...extras, ...filters, page }, { collapseSeries: true });
   const categories = useCategoryTree();
   const topCategories = useMemo(
     () => (categories.data ?? []).filter((c) => c.productCount > 0),

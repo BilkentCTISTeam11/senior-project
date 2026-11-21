@@ -154,6 +154,20 @@ describe('catalog: vendor listings and public discovery', () => {
     expect(root.children[0].children[0].productCount).toBe(1);
   });
 
+  it('P3-2m review L3: an ENTRANCE room-type query returns the hallway categories; TERRACE and GARDEN the outdoor ones', async () => {
+    const q = async (roomType: string) => (await t.http().get('/api/v1/products').query({ category: rootSlug, roomType }).expect(200)).body.total as number;
+    expect(await q('ENTRANCE')).toBe(0);
+    await t.prisma.category.update({ where: { id: leafId }, data: { roomTypes: ['LIVING', 'HALLWAY', 'OUTDOOR'] } });
+    try {
+      expect(await q('HALLWAY')).toBe(1);
+      expect(await q('ENTRANCE')).toBe(1);
+      expect(await q('TERRACE')).toBe(1);
+      expect(await q('GARDEN')).toBe(1);
+    } finally {
+      await t.prisma.category.update({ where: { id: leafId }, data: { roomTypes: ['LIVING'] } });
+    }
+  });
+
   it('combines room types with category and inherits ancestor tags without sibling leakage', async () => {
     const sibling = await t.prisma.category.create({ data: { name: 'Kitchen sibling', slug: `room-sibling-${stamp}`, parentId: (await t.prisma.category.findUniqueOrThrow({ where: { slug: rootSlug } })).id, depth: 1, roomTypes: ['KITCHEN'] } });
     try {

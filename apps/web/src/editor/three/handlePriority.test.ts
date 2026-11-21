@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { Group, Mesh } from 'three';
-import { handleHitsFirst } from './handlePriority';
+import { editorPointerEvents, handleHitsFirst } from './handlePriority';
 
 /** Task 61 review (N5): the always-on-top orange handle wins the raycast over nearer objects. */
 describe('handleHitsFirst', () => {
@@ -36,5 +36,32 @@ describe('handleHitsFirst', () => {
     sun.add(sunMesh);
     const hits = [{ object: wardrobe }, { object: sunMesh }];
     expect(handleHitsFirst(hits)).toBe(hits);
+  });
+});
+
+/** ClickUp z8tj1j0w3r: leaving the page before R3F's async `onCreated` calls `events.connect(null)`. */
+describe('editorPointerEvents.connect', () => {
+  type Store = Parameters<typeof editorPointerEvents>[0];
+  type FakeState = { events: Record<string, unknown>; set: (fn: (s: FakeState) => Partial<FakeState>) => void; internal: object };
+  const fakeStore = (): Store => {
+    const state: FakeState = { events: {}, set: (fn) => void Object.assign(state, fn(state)), internal: {} };
+    return { getState: () => state } as unknown as Store;
+  };
+
+  it('does nothing and does not throw for a missing target', () => {
+    const store = fakeStore();
+    const events = editorPointerEvents(store);
+    (store.getState() as unknown as FakeState).events = { ...events, handlers: { onClick: () => {} } };
+    expect(() => events.connect?.(null as unknown as HTMLElement)).not.toThrow();
+  });
+
+  it('still connects a real element', () => {
+    const store = fakeStore();
+    const state = store.getState() as unknown as FakeState;
+    const events = editorPointerEvents(store);
+    state.events = { ...events, handlers: { onClick: () => {} } };
+    const add = vi.fn();
+    events.connect?.({ addEventListener: add } as unknown as HTMLElement);
+    expect(add).toHaveBeenCalledWith('click', expect.any(Function), expect.anything());
   });
 });

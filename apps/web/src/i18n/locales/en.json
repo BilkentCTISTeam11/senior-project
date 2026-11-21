@@ -1519,7 +1519,7 @@
       "ASSET_NOT_FAILED": "This job is no longer failed.",
       "ASSET_NOT_RETRYABLE": "The source file of this job is gone; a new upload is needed.",
       "MODULAR_SLUG_TAKEN": "This URL key is used by another system.",
-      "MODULAR_CATEGORY_INVALID": "The category must be Modular sofas or one of its subcategories.",
+      "MODULAR_CATEGORY_INVALID": "The category must be the root of the chosen kind (Modular sofas for a sofa, Storage for a shelf system) or one of its subcategories.",
       "MODULAR_VENDOR_INVALID": "This vendor was not found.",
       "MODULAR_STATUS_INVALID": "The system cannot take this status. Reasons below.",
       "MODULAR_PAYLOAD_INVALID": "The revision is not valid. Reasons below.",
@@ -2511,6 +2511,7 @@
       },
       "rev": "Rev {{rev}}",
       "coveragePresets": "Presets that would break: {{presets}}",
+      "kinds": { "SOFA": "Sofa", "STORAGE": "Shelving / storage", "WARDROBE": "Wardrobe" },
       "moduleTypes": {
         "ARM_LEFT": "Arm left",
         "ARM_RIGHT": "Arm right",
@@ -2519,7 +2520,10 @@
         "CORNER_SOFA_LEFT": "Corner sofa (arm left)",
         "CORNER_SOFA_RIGHT": "Corner sofa (arm right)",
         "CHAISE": "Chaise",
-        "OTTOMAN": "Ottoman"
+        "CONSOLE": "Console / table",
+        "OTTOMAN": "Ottoman",
+        "UNIT": "Unit",
+        "CORNER_UNIT": "Corner unit"
       },
       "sides": {
         "LEFT": "left",
@@ -2555,7 +2559,10 @@
         "slug": "URL key",
         "slugInvalid": "2–80 characters: lowercase letters, digits and hyphens. “revisions” and “by-product” are reserved.",
         "category": "Category",
-        "submit": "Create"
+        "submit": "Create",
+        "kind": "Type",
+        "kindSofa": "Sofa",
+        "kindStorage": "Shelving / storage"
       },
       "general": {
         "title": "General",
@@ -2567,6 +2574,7 @@
         "slug": "URL key",
         "createdAt": "Created",
         "updatedAt": "Updated",
+        "kind": "Type",
         "actions": {
           "publish": "Publish",
           "republish": "Publish again",
@@ -2639,6 +2647,11 @@
         "rules": "Rules",
         "maxModules": "Max modules (1–8)",
         "openEnd": "Open end",
+        "openEndOptions": {
+          "WARN": "Warn",
+          "BLOCK": "Block",
+          "ALLOW": "Allow (armless series)"
+        },
         "history": "Revision history",
         "noRevisions": "No revisions yet.",
         "revisionUnavailable": "This revision could not be read.",
@@ -2703,6 +2716,8 @@
         "connector-face": "Connector “{{b}}” of module {{a}} is more than 5 mm off its face.",
         "connector-mates": "The mating of connector “{{b}}” of module {{a}} is wrong.",
         "free": "{{a}}: only an ottoman is free, and it has no connectors.",
+        "type-kind": "{{a}}: this module type is not allowed in this kind of system.",
+        "free-kind": "{{a}}: free modules exist only in sofa systems.",
         "preset-module": "Preset “{{a}}” uses the unknown module “{{b}}”.",
         "preset-layout": "Preset “{{a}}” cannot be laid out: {{reason}}",
         "preset-overlap": "Modules of preset “{{a}}” overlap.",
@@ -3037,6 +3052,17 @@
     },
     "mountableBadge": "Wall-mount",
     "modularBadge": "Modular",
+    "series": {
+      "label": "Modular series",
+      "modules_one": "{{count}} module",
+      "modules_other": "{{count}} modules",
+      "modulesFrom": "Modules from {{price}}",
+      "colours": "Colours",
+      "configureIn": "Configure {{name}} in {{label}}",
+      "more": "+{{count}}",
+      "moreColours_one": "{{count}} more colour",
+      "moreColours_other": "{{count}} more colours"
+    },
     "modularPart": "This product is part of the <b>{{name}}</b> modular series",
     "configure": "Configure",
     "emptyMountable": "No wall-mountable products for this selection.",
@@ -3725,6 +3751,25 @@
     "openingDraftHint": "Drag it into position on the wall, then confirm.",
     "openingDraftConfirm": "Confirm",
     "openingDraftCancel": "Cancel",
+    "designWallOpenings": {
+      "unavailable": "To place the curtain, you need to add a window to this wall.",
+      "badge": "Design",
+      "hint": "Exists in this design only; the scanned room data does not change.",
+      "remove": "Delete",
+      "removeWithRails": "Delete (the {{count}} curtain rail(s) over it go too)",
+      "moveHint": "To move it, delete it and add it again.",
+      "refusal": {
+        "WALL_IDS_MISSING": "The walls of this older scan are not numbered, so a design-only window cannot be added to this wall.",
+        "WALL_NOT_FOUND": "This wall was not found; the room may have changed.",
+        "WALL_SHARED": "This wall is shared with the neighbouring room; a design-only window cannot be added to it.",
+        "DESIGN_ZONE_OUTSIDE_ROOM": "The window runs past the end of the wall.",
+        "DESIGN_ZONE_GEOMETRY": "The window's size or height is not valid (it may not fit under the ceiling).",
+        "DESIGN_ZONE_ORPHAN": "The window's wall no longer exists.",
+        "WALL_OPENING_OVERLAPS_OPENING": "There is already a window or door here; they cannot overlap.",
+        "WALL_OPENING_OVER_SOLID": "A wall lining, niche, built-in joinery or new wall is here; a window cannot be opened.",
+        "DESIGN_ZONES_OVER_CAP": "A design can hold at most 8 design windows."
+      }
+    },
     "removeOpening": "Remove",
     "openingWidth": "Width (cm)",
     "openingHeight": "Height (cm)",
@@ -4198,6 +4243,8 @@
       "CEILING_OPENING_OVERLAPS_AREA": "A skylight must lie in the flat main ceiling, clear of dropped ceiling areas and the ceiling frame.",
       "CEILING_OPENING_OVERLAPS_CUT": "A ceiling opening overlaps another cut in the ceiling.",
       "CEILING_OPENING_CLEARANCE": "A skylight needs 50 cm of flat ceiling to the walls and to other openings.",
+      "WALL_OPENING_OVERLAPS_OPENING": "The window or door added to this design overlaps another window or door on the same wall, so it is not drawn.",
+      "WALL_OPENING_OVER_SOLID": "The window or door added to this design would sit over a wall lining, niche, built-in cupboard or new wall, so it is not drawn.",
       "CEILING_OPENING_ITEM": "A ceiling item is too close to a ceiling opening.",
       "CEILING_OPENING_STAIRWELL": "A skylight cannot be combined with a stairwell opening in the same ceiling.",
       "CEILING_OPENING_NOT_TOP_STOREY": "A skylight needs a room on the top storey; another room lies above this one.",
@@ -5071,7 +5118,368 @@
     },
     "run": {
       "locked": "Modules of a kitchen run can only be deleted for now.",
-      "deleteRun": "This is the last module of its kitchen run: the run is deleted too."
+      "deleteRun": "This is the last module of its kitchen run: the run is deleted too.",
+      "useKitchen": "Kitchen modules are edited with the Kitchen tool: select the module and use its toolbar or the Kitchen panel."
+    },
+    "kitchen": {
+      "unavailable": "The Kitchen tool is not available right now.",
+      "chain": {
+        "empty": "Pick at least one wall first.",
+        "tooMany": "You can pick at most three walls.",
+        "notAdjacent": "The picked walls must be next to each other.",
+        "faceMixed": "A partition face must be picked on its own, not together with room walls.",
+        "hasRun": "This wall already has a kitchen run.",
+        "unknownWall": "This wall was not found; try reopening the room."
+      },
+      "aisle": {
+        "refuseU": "Only {{cm}} cm is left between facing units; a U kitchen needs at least 90 cm. Try an L.",
+        "narrow": "Only {{cm}} cm of walkway is left in front of the units; at least 100 cm is recommended."
+      },
+      "limit": {
+        "runs": "A design can hold at most {{limit}} kitchen runs.",
+        "modules": "A design can hold at most {{limit}} kitchen modules."
+      },
+      "refuse": {
+        "config": "This module cannot be made with this size or option.",
+        "overflow": "The module does not fit at the end of the run.",
+        "occupied": "Another module is in this position.",
+        "opening": "The module would cover a door opening.",
+        "corner": "The module would enter the corner clearance.",
+        "obstacle": "The module would meet a window, door or tall unit zone.",
+        "cornerModule": "A corner module must stay at the corner end of its run.",
+        "cornerSwap": "A corner module cannot swap places; change the corner type in the Run tab.",
+        "noNeighbour": "There is no adjoining module in this direction.",
+        "kind": "This module cannot go into this run (base and wall units are separate runs).",
+        "otherLine": "This module belongs to a different kitchen line; pick one from the same line.",
+        "noWall": "There is no suitable wall to attach the run to.",
+        "block": "This change could not be made: {{reason}}",
+        "nothing": "There is nothing to change.",
+        "detached": "This run is not attached to a wall; reattach it first.",
+        "notACorner": "No two runs meet at a corner here.",
+        "notAllowed": "This corner type cannot be used at this corner.",
+        "dragging": "Finish the drag in progress first.",
+        "wallTooLow": "The ceiling is too low for wall units on this wall.",
+        "notDragging": "This change can only be made during a drag.",
+        "cornerChoice": "The chosen corner type does not fit this corner."
+      },
+      "shortWorktop": "The worktop is {{cm}} cm in total; at least 180 cm is recommended for comfortable work.",
+      "wallTooLow": "The ceiling is {{cm}} cm; no wall units were placed on this wall.",
+      "ceilingCheck": "The ceiling looks {{cm}} cm high; check the measurement.",
+      "fridgeNoWall": "No run end has a side wall for the fridge; it was placed at the end of the run.",
+      "fridgeNoSpace": "There was no room left for the fridge.",
+      "tallTooHigh": "The {{what}} was left out: it does not fit under the ceiling.",
+      "tallScribe": "The tall unit stands flush to the wall; a filler will be scribed during fitting.",
+      "cornerLeftEmpty": "No module fits one corner; it was left empty.",
+      "noSink": "The sink unit could not be placed.",
+      "noCookingZone": "No suitable place was found for the cooking zone.",
+      "panelSkipped": "An end panel was not added: {{reason}}",
+      "panelReason": {
+        "fixed-corner": "the run starts at a corner",
+        "corner": "it would enter the corner clearance",
+        "inset": "there is no room up to the wall",
+        "gap": "the gap is too narrow for a panel",
+        "obstacle": "a door, window or obstacle is there",
+        "wall": "it would leave the room",
+        "occupied": "a module is there"
+      },
+      "noGo": {
+        "base": "base units",
+        "wall": "wall units",
+        "petek": "No {{what}} were placed here because of the radiator.",
+        "kombi": "No {{what}} were placed here because of the combi boiler.",
+        "termosifon": "No {{what}} were placed here because of the water heater.",
+        "klima": "No {{what}} were placed here because of the air conditioner.",
+        "other": "No {{what}} were placed here because of an obstacle.",
+        "petekMove": "Consider moving the radiator."
+      },
+      "role": {
+        "fridgeTall": "built-in fridge unit",
+        "ovenTall": "tall oven unit",
+        "tall": "pantry unit"
+      },
+      "freeStretch": "{{cm}} cm left free (no module fits).",
+      "lookSkipped_one": "{{count}} module does not offer this finish and was left unchanged.",
+      "lookSkipped_other": "{{count}} modules do not offer this finish and were left unchanged.",
+      "title": "Kitchen",
+      "entry": "Custom design",
+      "card": {
+        "title": "Design a kitchen",
+        "body": "Pick the walls; units, sink and worktop are laid out for you."
+      },
+      "pick": {
+        "wall": "Wall {{n}}",
+        "face": "Partition {{n}}, side {{side}}",
+        "list": "Walls",
+        "hint": "Tap the walls for the kitchen (up to three adjoining walls, or one partition face).",
+        "hasRun": "has a kitchen",
+        "order": "order {{n}}",
+        "feature": {
+          "DOOR": "door",
+          "WINDOW": "window",
+          "noGo": "boiler, radiator, water heater, air conditioner",
+          "hasRun": "has a kitchen"
+        }
+      },
+      "shape": {
+        "straight": "Straight kitchen",
+        "L": "L-shaped kitchen",
+        "U": "U-shaped kitchen"
+      },
+      "next": "Continue",
+      "create": "Create",
+      "done": "Kitchen created. Runs: {{runs}} · modules: {{modules}}.",
+      "corner": {
+        "title": "Corners",
+        "n": "Corner {{n}}",
+        "L": "L corner",
+        "BLIND": "Blind corner",
+        "NONE": "No corner unit",
+        "lBlocked": "An L corner does not fit: there is a {{what}} within 90 cm of the corner.",
+        "what": {
+          "door": "door",
+          "window": "window",
+          "tall": "tall unit",
+          "noGo": "boiler, radiator or similar",
+          "structure": "column or partition",
+          "wallEnd": "wall end",
+          "angle": "corner that is not square",
+          "run": "another run",
+          "step": "floor step"
+        },
+        "blindBlocked": "Neither wall has room for a blind corner.",
+        "noneBlocked": "There is no room for a plain corner joint.",
+        "continuingWall": "Continuing wall",
+        "lBlockedAngle": "An L corner does not fit: the corner is not square.",
+        "leftEmpty": "No module fits this corner; it is left empty."
+      },
+      "fridge": {
+        "title": "Fridge",
+        "solo": "Freestanding",
+        "builtIn": "Built-in",
+        "none": "Not in the kitchen",
+        "width": "Fridge width",
+        "noTemplate": "This line has no built-in fridge unit."
+      },
+      "extras": {
+        "ovenTall": "Tall oven unit",
+        "pantry": "Pantry unit"
+      },
+      "wallUnits": "Wall units",
+      "wallHeight": {
+        "title": "Wall unit height",
+        "auto": "From the ceiling",
+        "fromCeiling": "{{cm}} cm (ceiling {{ceiling}} m)"
+      },
+      "ceilingClose": "Close up to the ceiling ({{cm}} cm cornice)",
+      "fill": {
+        "title": "Filling",
+        "auto": "Fill automatically",
+        "empty": "Start empty"
+      },
+      "endPanels": "End panels at open ends",
+      "doorSegment": "Other side of the door ({{cm}} cm, +1 placement)",
+      "look": {
+        "title": "Look",
+        "frontFinish": "Fronts",
+        "handle": "Handle",
+        "carcass": "Carcass",
+        "worktop": "Worktop"
+      },
+      "summary": {
+        "title": "Summary",
+        "counts": "Runs: {{runs}} · modules: {{modules}}",
+        "sink": "Sink placed.",
+        "cookingZone": "Cooking zone reserved.",
+        "fridge": {
+          "SOLO": "A {{cm}} cm gap for a freestanding fridge.",
+          "BUILT_IN": "A built-in fridge unit.",
+          "NONE": "No fridge in the kitchen."
+        }
+      },
+      "overQuota": "This design is over its plan's placement limit; remove items or upgrade your plan to save it.",
+      "plans": "Plans",
+      "quotaHint": "Turning wall units off halves the number of runs.",
+      "module": {
+        "position": "Position",
+        "title": "Module",
+        "width": "Width",
+        "custom": "Custom",
+        "widthCm": "Width, cm",
+        "height": "Height",
+        "depth": "Depth",
+        "topAligned": "Wall units are aligned at the top.",
+        "blindSideFollows": "follows the corner",
+        "changeType": "Change type",
+        "minus": "{{label}} −{{cm}} cm",
+        "plus": "{{label}} +{{cm}} cm",
+        "swapLeft": "Swap with the one on the left",
+        "swapRight": "Swap with the one on the right",
+        "adjust": "Adjust",
+        "listTitle": "Modules in the runs ({{count}})",
+        "group": {
+          "size": "Dimensions",
+          "position": "Position",
+          "type": "Type",
+          "more": "More options"
+        },
+        "runLabel": "Run {{n}}, {{kind}}",
+        "kind": {
+          "BASE": "Base",
+          "WALL": "Wall"
+        },
+        "row": "{{run}}, module {{n}}: {{name}}, {{cm}} cm",
+        "adjustNamed": "Adjust {{name}}",
+        "removed": "{{name}} removed.",
+        "removedWith": "{{name}} and {{n}} items attached to it removed. Use Undo to bring them back.",
+        "runRemoved": "Run removed. Use Undo to bring it back.",
+        "positionNow": "Position: {{cm}} cm from the start of the run.",
+        "positionValue": "{{cm}} cm from the start of the run",
+        "moveLeft": "{{label}}: {{cm}} cm to the left",
+        "moveRight": "{{label}}: {{cm}} cm to the right"
+      },
+      "plansLeave": "There are unsaved changes. If you go to the plans page they are lost. Continue?",
+      "estimate": {
+        "title": "Kitchen (estimate)",
+        "chip": "+ Kitchen ~{{low}}–{{high}} estimate",
+        "chipSr": "Kitchen estimate, VAT included, about {{low}} to {{high}} lira. Open the cost summary.",
+        "excluded": "The grand total does not include the kitchen estimate.",
+        "includedSr": "included in the other lines, estimate",
+        "moduleFallback": "Module",
+        "vat": "incl. VAT",
+        "module": "{{name}} · {{cm}} cm",
+        "total": "Kitchen total",
+        "totalSr": "Kitchen total about {{low}} to {{high}} lira, VAT included, estimate",
+        "disclaimer": "Prices are estimates calculated with Renoda reference rates and are not binding."
+      },
+      "picker": {
+        "title": {
+          "frontFinish": "Front",
+          "handle": "Handle",
+          "carcass": "Carcass",
+          "worktop": "Worktop"
+        },
+        "entry": {
+          "section": "Look",
+          "worktopRun": "Worktop (this run)"
+        },
+        "scope": {
+          "label": "Apply to",
+          "kitchen": "Whole kitchen",
+          "run": "This run",
+          "module": "This module"
+        },
+        "sameAsRun": "Same as the run: {{name}}",
+        "mixed": "Mixed",
+        "current": "Now: {{name}}",
+        "delta": {
+          "included": "Included",
+          "plus": "+{{price}}",
+          "minus": "−{{price}}",
+          "moreSr": "{{amount}} lira more",
+          "lessSr": "{{amount}} lira less",
+          "noneSr": "no price change"
+        },
+        "hint": "Prices are the difference from the current choice, incl. VAT. Press Enter to choose.",
+        "mixedHint": "Mixed: differences are against the most common choice.",
+        "unchanged": "No change.",
+        "dialogTitle": "{{kind}} choice",
+        "notSet": "Not set",
+        "scopeTotal": "{{scope}}: {{total}}",
+        "selected": "Selected",
+        "total": {
+          "kitchen": "Kitchen total",
+          "run": "Run total",
+          "module": "Module total"
+        },
+        "range": "about {{low}} to {{high}}",
+        "vat": "incl. VAT",
+        "disclaimer": "Prices are estimates from Renoda reference rates and are not binding. Ask the makers for a quote.",
+        "single": "Only option",
+        "done": "Done",
+        "options": "{{kind}} options",
+        "applied": "{{kind}}: {{name}} applied.",
+        "appliedDelta": "{{kind}}: {{name}} applied, {{delta}}.",
+        "skipped": "{{count}} modules do not take this option.",
+        "unavailable": "This option is not available for this module."
+      },
+      "palette": {
+        "title": "Modules",
+        "closeTargets": "Stop picking a place",
+        "pickTarget": "Pick a place below, or tap a + mark in the 3D view.",
+        "group": {
+          "base": "Base",
+          "wall": "Wall",
+          "tall": "Tall",
+          "corner": "Corner",
+          "filler": "Fillers and panels"
+        },
+        "noTarget": "There is no place for this module.",
+        "targets": "Places to add it",
+        "target": {
+          "start": "{{run}}, at the start, {{cm}} cm",
+          "end": "{{run}}, at the end, {{cm}} cm",
+          "between": "Between {{a}} and {{b}}, {{cm}} cm",
+          "gap": "{{run}}, in the gap, {{cm}} cm"
+        }
+      },
+      "modulePicker": {
+        "title": "Add a module",
+        "add": "Add a module",
+        "tabs": "Module groups",
+        "tabSpoken": "{{count}} modules",
+        "size": "{{w}}×{{d}}×{{h}} cm",
+        "sizeSr": "width {{w}}, depth {{d}}, height {{h}} centimetres",
+        "price": "~{{price}}",
+        "priceSr": "about {{amount}} lira, VAT included, estimate",
+        "hint": "Prices are estimates, VAT included. Select a module to add it.",
+        "empty": "No modules on this line",
+        "replaceTitle": "Replace module",
+        "replaceHint": "Prices are estimates, VAT included. Select a module to replace it with.",
+        "replaced": "Replaced with {{name}}",
+        "current": "Selected",
+        "currentSpoken": "{{name}} is already selected",
+        "added": "{{name}} added",
+        "pickPlace": "{{name}} · choose a place",
+        "reason": {
+          "noRun": "No run in this kitchen can take this module.",
+          "config": "This module cannot be added right now.",
+          "noPlace": "No place for it.",
+          "refused": "This module cannot be added right now."
+        }
+      },
+      "newKitchen": "New kitchen",
+      "option": {
+        "hinge": "Hinge",
+        "shelves": "Shelves",
+        "drawers": "Drawers",
+        "drawerSplit": "Drawer layout",
+        "glass": "Glass door",
+        "doors": "Doors",
+        "blindSide": "Blind side",
+        "fridgeSplit": "Fridge split"
+      },
+      "optionValue": {
+        "hinge": {
+          "L": "Left",
+          "R": "Right"
+        },
+        "glass": {
+          "true": "Glass",
+          "false": "Solid"
+        },
+        "drawerSplit": {
+          "equal": "Equal",
+          "top-small": "Small top"
+        },
+        "blindSide": {
+          "L": "Left",
+          "R": "Right"
+        }
+      },
+      "step": {
+        "pick": "Pick the walls",
+        "setup": "Set up the kitchen"
+      }
     },
     "grandTotalValue": "Grand total: {{price}}",
     "issuesPanel": {
@@ -5087,6 +5495,9 @@
       "announce_other": "{{count}} new issues: {{list}}",
       "openingLabel": "{{type}}, wall {{n}}",
       "designLabel": "Whole design"
+    },
+    "bedding": {
+      "noSize": "No size of this product fits this bed. Pick another bed or product."
     },
     "match": {
       "readyOpenings_one": "Suggestions for doors and windows are ready ({{count}})",
@@ -7127,7 +7538,10 @@
     "GYM": "Gym",
     "CLINIC": "Clinic/Care",
     "SCHOOL": "School",
-    "WAREHOUSE": "Warehouse"
+    "WAREHOUSE": "Warehouse",
+    "ENTRANCE": "Entrance",
+    "TERRACE": "Terrace",
+    "GARDEN": "Garden"
   },
   "reviews": {
     "title": {
@@ -7298,6 +7712,70 @@
     "accepted": "Design copied to your account"
   },
   "homes": {
+    "leave": {
+      "bothTitle": "Unsaved changes",
+      "bothBody": "If you leave this page, your placement and exterior changes are lost.",
+      "bothConfirm": "Leave and discard"
+    },
+    "exterior": {
+      "title": "Exterior",
+      "intro": "Set how the home looks from the outside. This is an approximate view, not a measurement, survey or permit drawing.",
+      "roofType": "Roof type",
+      "roofTypes": {
+        "GABLE": "Gable",
+        "HIP": "Hip",
+        "SHED": "Shed",
+        "FLAT": "Flat"
+      },
+      "pitch": "Roof pitch (°)",
+      "pitchHint": "Left empty, {{value}}° is used.",
+      "overhang": "Eave overhang (m)",
+      "overhangHint": "Left empty, {{value}} m is used.",
+      "floorAbove": "Height above the ground (m)",
+      "floorAboveHint": "How many metres the lowest floor of the home is above the ground. 0 = the ground floor is at ground level.",
+      "range": "Enter a number from {{min}} to {{max}}.",
+      "wallDefault": "Outer wall thickness: {{thickness}} m (estimate)",
+      "wallSet": "Outer wall thickness: {{thickness}} m",
+      "doorsTitle": "Doors that open to the outside",
+      "doorsHelp": "Nothing was scanned behind these doors. Until you say what they are, they are drawn as plain wall.",
+      "doorRow": "{{room}}, door {{width}} m: where does it open?",
+      "doorAnswer": {
+        "BALCONY": "Balcony",
+        "UNSCANNED_ROOM": "Unscanned room",
+        "EXTERIOR_DOOR": "Exterior door"
+      },
+      "roofRefused": "The roof you chose does not fit this plan: {{reason}} A flat roof is shown.",
+      "roofRefusal": {
+        "NOT_RECTILINEAR": "the plan has a wall that is not at a right angle (a diagonal wall).",
+        "HOLES": "there is an inner courtyard or void under the roof.",
+        "TOO_MANY_WINGS": "the plan splits into too many wings.",
+        "WING_TOO_NARROW": "a wing is narrower than 1.5 m.",
+        "DEGENERATE": "the plan is too tangled for a roof.",
+        "OTHER": "the shape of this plan cannot be closed with the chosen roof."
+      },
+      "saved": "Exterior saved.",
+      "resetDone": "Exterior reset to the defaults.",
+      "undo": "Undo changes",
+      "reset": "Reset to default",
+      "resetTitle": "Reset the exterior to the default?",
+      "resetBody": "Your roof, height and door answers are deleted. The home is shown with a gable roof (30°) and estimated values.",
+      "resetConfirm": "Yes, reset",
+      "changed": "The home was changed elsewhere and reloaded. Your draft is still here; check it and save again.",
+      "tooLarge": "The exterior settings are too large.",
+      "invalidWhole": "Could not save: the settings are invalid.",
+      "invalidAt": "Could not save: {{field}} is invalid.",
+      "pathRoofType": "Roof type",
+      "pathPitch": "Roof pitch",
+      "pathOverhang": "Eave overhang",
+      "pathFloor": "Height above the ground",
+      "pathDoors": "Door answers",
+      "discardTitle": "Unsaved exterior changes",
+      "discardBody": "If you leave this page, the exterior changes are lost.",
+      "discardConfirm": "Leave and discard",
+      "keepEditing": "Keep editing",
+      "approx": "The exterior is approximate and may be incomplete; it is not a survey or a permit drawing.",
+      "wallEstimate": "Outer wall thickness assumed: {{thickness}} m (estimate)"
+    },
     "overlap": {
       "pair": "{{a}} and {{b}} overlap by {{share}}%",
       "hint": "The same place may have been scanned twice",
@@ -7305,6 +7783,60 @@
       "keep": "Keep both",
       "which": "Which one to delete?",
       "deleteNamed": "Delete {{name}}"
+    },
+    "merge": {
+      "action": "Make one room",
+      "nested": "{{b}} was scanned inside {{a}}. Make one room and keep “{{b}}” as a zone?",
+      "title": "Make one room?",
+      "confirm": "Make one room",
+      "rechecked": "The home changed meanwhile; the summary was prepared again. Please check it again.",
+      "changed": "The home changed, try again",
+      "done": "Made one room: {{a}} (“{{b}}” zone).",
+      "doneNoZone": "Made one room: {{a}}.",
+      "fitHint": "Press “Fit to space” in the stair editor.",
+      "zoneSkipped": {
+        "TOO_SMALL": "the zone would be under 2 m²",
+        "TOO_NARROW": "the zone would be narrower than 1.2 m",
+        "NOT_ONE_PIECE": "the zone is not one piece",
+        "ZONE_LIMIT": "the room already has the most zones it can hold",
+        "INVALID": "the zone is not valid"
+      },
+      "lines": {
+        "zone": "{{b}} is removed; {{a}} gets a “{{zone}}” zone ({{area}} m²).",
+        "noZone": "{{b}} is removed. No zone is created: {{reason}}.",
+        "ceiling": "The ceiling takes {{a}}'s height: {{to}} m ({{b}}: {{from}} m).",
+        "floorDelta": "Floor difference {{cm}} cm: the rise of the stair joined to this room changes by {{cm}} cm.",
+        "movedObjects_one": "{{count}} object moves into {{a}}.",
+        "movedObjects_other": "{{count}} objects move into {{a}}.",
+        "movedStructures_one": "{{count}} structure moves into {{a}}.",
+        "movedStructures_other": "{{count}} structures move into {{a}}.",
+        "movedOpenings_one": "{{count}} door or window moves onto a wall of {{a}}.",
+        "movedOpenings_other": "{{count}} doors or windows move onto walls of {{a}}.",
+        "droppedOpenings_one": "{{count}} door or window cannot move and is deleted.",
+        "droppedOpenings_other": "{{count}} doors or windows cannot move and are deleted.",
+        "droppedStructures_one": "{{count}} structure lies outside {{a}} and is deleted.",
+        "droppedStructures_other": "{{count}} structures lie outside {{a}} and are deleted.",
+        "duplicates_one": "{{count}} object seems to be scanned in both rooms; both are kept.",
+        "duplicates_other": "{{count}} objects seem to be scanned in both rooms; both are kept.",
+        "connectionsRemoved_one": "{{count}} connection is deleted.",
+        "connectionsRemoved_other": "{{count}} connections are deleted.",
+        "connectionsRepointed_one": "{{count}} connection moves to {{a}}.",
+        "connectionsRepointed_other": "{{count}} connections move to {{a}}.",
+        "irreversible": "This cannot be undone."
+      },
+      "refusal": {
+        "ROOM_HAS_DESIGN": "{{name}} has a design. Remove its items or delete the design first.",
+        "MERGE_FLOOR_MISMATCH": "The two floors differ by more than 30 cm; they cannot be merged.",
+        "MERGE_HAS_AREAS": "The room to be removed has a raised floor or ceiling area; these cannot move, so the rooms cannot be merged.",
+        "MERGE_NOT_NESTED": "These two rooms no longer look nested; the home may have changed.",
+        "MERGE_TOO_LARGE": "The merged room would be too large (at most 150 objects and 20 structures).",
+        "MERGE_KIND_MISMATCH": "An outdoor area and an indoor room cannot be merged.",
+        "MERGE_NOT_ONE_PIECE": "The merged floor would not be one piece; they cannot be merged.",
+        "MERGE_INVALID": "The merged room would not be valid, so nothing was merged and nothing changed.",
+        "STAIR_ROOM_NOT_ELIGIBLE": "A stair starts in this room; mark the larger room as a stair room first.",
+        "OPENING_ABOVE_CEILING": "A door or window to move is taller than the larger room's ceiling; they cannot be merged.",
+        "OTHER": "Could not merge; nothing changed."
+      }
     },
     "embed": {
       "onlyThisLevel": "Only this level"
@@ -7375,6 +7907,7 @@
       "labelStairs_other": ", {{count}} staircases",
       "stairUp": "Up",
       "stairDown": "Down",
+      "void": "VOID",
       "hint": "Use the room list below, or Tab to a room and press Enter. Plus, minus and 0 zoom the plan.",
       "levels": "Levels",
       "notPlaced": "Not placed",
@@ -7448,6 +7981,13 @@
         "pin": "Pin",
         "pinNote": "A pinned room stays where it is in the drift proposal.",
         "none": "No drift to fix was found",
+        "blockButtonTitle": "Aligns the new block as one piece to the rest of the home by moving it as little as possible. The other rooms stay where they are. Nothing is saved until you press Save.",
+        "scopeBlock": "new block",
+        "blockAligned": "The block is already aligned with the rest of the home",
+        "blockNothing": "This block shares no wall or door with the rest of the home",
+        "blockFar": "The shift or turn is too large; move and turn the block closer by hand.",
+        "blockOverlaps": "The new block overlaps a room of the home; separate the block by hand.",
+        "blockGeneric": "No correction was found",
         "computing": "Calculating…",
         "scopeLevel": "this level",
         "scopeHome": "whole home",
@@ -7473,7 +8013,45 @@
         "stairParams": "With this placement a stair would leave its valid range; move the room less.",
         "stairSolid": "With this placement a stair would run into a wall, column or another solid; move the room a little.",
         "stairSolidUnresolved": "The geometry around a stair could not be verified for this placement; nothing was saved."
+      },
+      "block": {
+        "label": "Scan to place",
+        "banner": "The newly scanned rooms stand beside the plan as one block. Drag and turn the block; the rooms keep their positions relative to each other. Nothing is stored until you press Save.",
+        "afterNote": "If you cancel, the scan stays pending.",
+        "hint": "Drag a room: the whole block moves together (Esc cancels the drag). Arrow keys move the block 1 cm (Shift: 5 cm); [ and ] or R and Shift+R turn it 1°; Ctrl+Z or Cmd+Z undoes.",
+        "title_one": "New scan: {{count}} room",
+        "title_other": "New scan: {{count}} rooms",
+        "marks": "Overlapping old rooms: {{overlaps}} · crossing walls: {{crossings}}",
+        "marksNone": "No overlap with the old rooms.",
+        "doorTool": "Place at a door",
+        "doorHintNew": "Click a door of one of the new rooms.",
+        "doorHintOld": "Now click a door of an old room (switch to its level if it is on another one).",
+        "doorPickLabel": "Door of {{room}}",
+        "snap": {
+          "ok": "Door {{width}} cm. Width difference {{delta}} cm, wall gap ≈ {{gap}} cm (an estimate; a door match is not a measurement).",
+          "AMBIGUOUS": "Two placements are possible; choose one.",
+          "LEVEL": "These two doors are on different levels; nothing was placed.",
+          "WIDTH": "The door widths differ by {{delta}} cm, so they cannot be the same door; nothing was placed.",
+          "NO_MATCH": "The doors did not match; nothing was placed. You can place the block by hand."
+        },
+        "candidates": "Placement options",
+        "candidate": "Option {{n}} ({{area}} m² overlap with the old rooms)",
+        "changed": "The home changed, try again",
+        "gone": "This scan is no longer waiting to be placed; it may have been placed elsewhere or deleted.",
+        "close": "Close",
+        "savedTitle": "The rooms were placed",
+        "linkFailed": "The rooms were placed but the door link could not be created.",
+        "linkRetry": "Link the door",
+        "saveOverlap_one": "The new rooms overlap the old ones ({{count}} pair of rooms).",
+        "saveOverlap_other": "The new rooms overlap the old ones ({{count}} pairs of rooms)."
       }
+    },
+    "block": {
+      "label": "Pending scans",
+      "pending_one": "{{count}} new room is waiting to be placed",
+      "pending_other": "{{count}} new rooms are waiting to be placed",
+      "place": "Place",
+      "placeNth": "Place the {{count}} rooms of scan {{n}}"
     },
     "stairs": {
       "heading": "Stairs",
@@ -7988,6 +8566,7 @@
       "label": "Home overview",
       "approx": "Approximate, produced from the scan",
       "stairHallNoOpenings": "The stair hall has no door or opening: add one in the room editor",
+      "floorCutFailed": "{{names}}: the floor opening to the level below could not be drawn, so the floor is shown closed",
       "roofSchematic": "The roof is schematic",
       "unplaced_one": "{{count}} room is not placed yet",
       "unplaced_other": "{{count}} rooms are not placed yet",
@@ -8016,7 +8595,19 @@
       "levelUp": "▲ {{name}}",
       "levelDown": "▼ {{name}}",
       "levelUpLabel": "Go to the level above: {{name}}",
-      "levelDownLabel": "Go to the level below: {{name}}"
+      "levelDownLabel": "Go to the level below: {{name}}",
+      "walkEnter": "Walk",
+      "walkEnterLabel": "Walk through the home",
+      "walkLabel": "Walk through the home",
+      "walkExit": "Exit",
+      "walkReset": "Back to start",
+      "walkRooms": "Rooms",
+      "walkLift": "Go to level: {{name}}",
+      "walkLevel": "Level: {{name}}",
+      "walkHere": "{{room}} · {{level}}",
+      "walkOnStair": "On the stair · {{room}} · {{level}}",
+      "walkHint": "W A S D or arrows: walk · drag: look around · R: back to start · Esc: exit",
+      "walkHintTouch": "left: walk · right: look around"
     }
   },
   "configurator": {
@@ -8050,10 +8641,20 @@
       "pickerTitle": "Module to add",
       "close": "Close"
     },
+    "free": {
+      "add": "Add ottoman",
+      "addNamed": "Add ottoman: {{name}}",
+      "placement": "Ottoman position",
+      "left": "Left",
+      "front": "Front",
+      "right": "Right",
+      "nudgeHint": "Arrow keys move it by 5 cm"
+    },
     "summary": {
       "total": "Total",
       "modules": "{{count}} modules in total",
       "dimensions": "{{width}} × {{depth}} cm",
+      "dimensionsHeight": "{{width}} × {{depth}} × {{height}} cm",
       "legs": "Legs: {{legs}} cm",
       "unpriced": "{{count}} modules have no price"
     },
@@ -8099,7 +8700,13 @@
       "compose-system": "The shared layout belongs to another system; started from a ready-made layout.",
       "fallback": "That could not be done.",
       "from-unknown": "This product is not part of this system; started from the first layout.",
-      "compose-unavailable": "This layout cannot be carried to a room."
+      "compose-unavailable": "This layout cannot be carried to a room.",
+      "not-free": "This module cannot be placed freely.",
+      "max-free": "The ottoman limit is reached.",
+      "pose": "The ottoman cannot go there.",
+      "free": "An ottoman cannot be joined to the sofa.",
+      "last-module-free": "Keep at least one seat module to keep the ottoman.",
+      "too-far": "The ottoman can be at most 2 m from the sofa."
     }
   },
   "legal": {
@@ -8115,7 +8722,112 @@
       "currentLink": "Open the current privacy notice"
     }
   },
+  "modularStorage": {
+    "configurator": {
+      "loading": "Loading the shelf system…",
+      "finish": {
+        "group": "Colour (whole shelf system)"
+      },
+      "canvas": {
+        "alt": "Shelf system preview. Size: {{dimensions}}. Modules: {{modules}}.",
+        "altNoSize": "Shelf system preview. Modules: {{modules}}."
+      }
+    },
+    "editor": {
+      "modular": {
+        "lastModule": "The last module cannot be removed. Delete the shelf system.",
+        "toolbar": "Shelf system tools",
+        "toolbarHint": "Arrow keys: nudge the shelf system 5 cm. R: turn 15°.",
+        "deleteTitle": "What should be deleted?",
+        "deleteBody": "Remove one module or delete the whole shelf system.",
+        "deleteGroupGuests": "{{count}} item(s) on the shelf system go too.",
+        "removeGroup": "Delete shelf system",
+        "sheetTitle": "Shelf system configurator",
+        "sheetUnavailable": "This shelf system can't be opened right now.",
+        "failed": "The shelf system could not be placed. Try again."
+      }
+    },
+    "placement": {
+      "systemSofa": "{{system}} shelf system",
+      "sofa": "modular shelf system"
+    }
+  },
   "buildings": {
+    "exterior": {
+      "title": "Exterior",
+      "intro": "Set how the building looks from the outside. It is made approximately from the unit boxes and the scanned windows.",
+      "approx": "The exterior is made approximately from the unit boxes; it is not a survey, an elevation or a permit drawing.",
+      "markingHint": "Mark the entrance: tap the ground-floor facade of the building.",
+      "loading": "Loading the facade data…",
+      "loadFailed": "The facade data could not be loaded.",
+      "empty": "No placed, scanned unit, so there is no exterior to draw.",
+      "roofType": "Roof type",
+      "roofTypes": {
+        "GABLE": "Gable",
+        "HIP": "Hip",
+        "SHED": "Shed",
+        "FLAT": "Flat"
+      },
+      "roofDefault": "If you choose none, a hip roof is used.",
+      "pitch": "Roof pitch (°)",
+      "pitchHint": "Left empty, {{value}}° is used.",
+      "wall": "Outer wall thickness (m)",
+      "wallHint": "One value for the whole building. Left empty, {{value}} m (estimate) is used.",
+      "floorAbove": "Height above the ground (m)",
+      "floorAboveHint": "How many metres the ground-floor slab is above the ground. 0 = the ground floor is at ground level.",
+      "range": "Enter a number from {{min}} to {{max}}.",
+      "height": "Building height about {{value}} m (estimate).",
+      "doorsTitle": "Doors that open to the outside",
+      "doorsHelp": "Nothing was scanned behind these doors. Until you say what they are, they are drawn as plain wall.",
+      "doorsCount_one": "{{count}} door waits for an answer.",
+      "doorsCount_other": "{{count}} doors wait for an answer.",
+      "doorsNone": "No door waits for an answer.",
+      "doorRow": "Door {{n}}, {{level}}, {{width}} m: where does it open?",
+      "doorAnswer": {
+        "BALCONY": "Balcony",
+        "UNSCANNED_ROOM": "Unscanned room",
+        "EXTERIOR_DOOR": "Exterior door"
+      },
+      "allBalcony": "Make all balcony guards",
+      "allBalconyOn": "Every unanswered door is drawn as a balcony guard (no balcony is added, the hint “Scan the balcony” shows).",
+      "allBalconyUndo": "Ask each door separately",
+      "entranceTitle": "Building entrance",
+      "entranceHelp": "The main entrance is in the unscanned common area; until you mark it, no door and no road are drawn.",
+      "entranceMark": "Mark the entrance",
+      "entranceMarking": "Marking… (tap the 3D view)",
+      "entranceClear": "Clear the entrance",
+      "entranceSet": "Entrance marked. The drawn door and road are estimates.",
+      "entranceNone": "No entrance marked: no door and no road are drawn.",
+      "entranceStale": "The marked point is not within 3 m of any ground-floor facade and was ignored. Mark the entrance again.",
+      "notes": {
+        "LEVEL_UNSUPPORTED": "Some levels stand over no scanned unit; the building may be partly scanned.",
+        "BUILDING_HOLE_FILLED": "Enclosed voids such as a stair core or a courtyard were filled in (estimate).",
+        "LEVEL_APPROXIMATE": "On some levels the unit outlines could not be merged; the units are drawn side by side (approximate).",
+        "ID_COLLISION": "The exterior could not be built: two units use the same id.",
+        "NO_LEVELS": "There is no scanned room to draw.",
+        "UNIT_UNPLACED": "Units that are not placed were not drawn."
+      },
+      "roofRefused_one": "The roof you chose does not fit {{count}} wing; a flat roof is shown there.",
+      "roofRefused_other": "The roof you chose does not fit {{count}} wings; a flat roof is shown there.",
+      "save": "Save",
+      "saved": "Exterior saved.",
+      "resetDone": "Exterior reset to the defaults.",
+      "undo": "Undo changes",
+      "reset": "Reset to default",
+      "resetConfirm": "Your roof, height, entrance and door answers are deleted. Are you sure?",
+      "resetYes": "Yes, reset",
+      "changed": "The building was changed elsewhere and reloaded. Your draft is still here; check it and save again.",
+      "tooLarge": "The exterior settings are too large.",
+      "tooManyDoors": "Too many doors were answered one by one; use “Make all balcony guards”.",
+      "invalidWhole": "Could not save: the settings are invalid.",
+      "invalidAt": "Could not save: {{field}} is invalid.",
+      "pathRoofType": "Roof type",
+      "pathPitch": "Roof pitch",
+      "pathWall": "Outer wall thickness",
+      "pathFloor": "Height above the ground",
+      "pathDoors": "Door answers",
+      "pathEntrance": "Entrance"
+    },
     "title": "My buildings",
     "myBuildings": "My buildings",
     "new": "New building",
@@ -8131,6 +8843,7 @@
     "invalidNumber": "Enter a valid number",
     "loadFailed": "Could not load the building. Check your connection and try again.",
     "retry": "Try again",
+    "refreshFailed": "Could not refresh the building. You are looking at the version loaded earlier.",
     "changed": "This record changed while you were looking; the latest version is loaded. Check your change and save again.",
     "delete": "Delete building",
     "deleteYes": "Yes, delete",
@@ -8140,6 +8853,21 @@
       "name": "Building name",
       "blockName": "Block",
       "kind": "Type"
+    },
+    "tabs": {
+      "label": "Building views",
+      "plan": "Plan",
+      "view3d": "3D",
+      "layout": "Arrange"
+    },
+    "north": {
+      "label": "North (°)",
+      "hint": "0° means north points to the top of the plan. The angle turns counter-clockwise: 90° points north to the left, 180° down, 270° to the right. Leave empty if you do not know it.",
+      "clear": "Clear north",
+      "invalid": "Enter 0 to 359.9",
+      "preview": "North points {{deg}}° counter-clockwise from the top of the plan",
+      "notSet": "North not set",
+      "short": "N"
     },
     "kind": {
       "RESIDENTIAL": "Residential",
@@ -8177,7 +8905,10 @@
       "add": "Add level",
       "moveUp": "Move {{name}} up",
       "moveDown": "Move {{name}} down",
-      "delete": "Delete level {{name}}"
+      "delete": "Delete level {{name}}",
+      "deleteConfirm": "Delete level {{name}}? Units mapped to it must be remapped first.",
+      "deleteYes": "Yes, delete",
+      "deleteYesNamed": "Yes, delete level {{name}}"
     },
     "units": {
       "title": "Units",
@@ -8197,6 +8928,14 @@
       "edit": "Unit: {{name}}",
       "remove": "Remove",
       "removeNamed": "Remove {{name}} from the building",
+      "removeConfirm": "Remove {{name}} from the building? The home itself is kept.",
+      "removeYes": "Yes, remove",
+      "removeYesNamed": "Yes, remove {{name}}",
+      "bbNo": "Independent section no (BB no)",
+      "deedGrossArea": "Title-deed gross area (m²)",
+      "deedHint": "Your own declaration. Shown only; it never enters the net-area totals.",
+      "invalidDeed": "Enter an area above 0 and up to 1,000,000",
+      "rotationAuto": "Set from the home's walls so they sit square to the building grid.",
       "by": "Base elevation (m)",
       "byHint": "Building elevation of the home's zero point",
       "placement": "Placement",
@@ -8237,6 +8976,97 @@
       "openUnit": "Open {{name}}",
       "unplacedTitle": "Not placed",
       "unplaced": "not placed"
+    },
+    "view3d": {
+      "title": "3D view",
+      "label_one": "3D view of a building with {{count}} unit",
+      "label_other": "3D view of a building with {{count}} units",
+      "caption": "Approximate placement",
+      "hint": "Drag to turn, pinch or scroll to zoom, tap a unit.",
+      "loadFailed": "Could not load the 3D view. Check your connection and try again.",
+      "empty": "No placed unit yet",
+      "emptyHint": "Place a home on a level and it appears here.",
+      "unavailable": "The 3D view could not be opened on this device.",
+      "levels": "Levels",
+      "allLevels": "All levels",
+      "mode": "Show",
+      "upTo": "Up to this level",
+      "only": "Only this level",
+      "reset": "Reset view",
+      "pickUnit": "Pick a unit",
+      "noUnit": "None",
+      "northLegend": "The green arrow points north.",
+      "card": {
+        "number": "No {{no}}",
+        "levels": "Level: {{levels}}",
+        "open": "Open home",
+        "close": "Close",
+        "warnings": "Warnings",
+        "unnamed": "Unnamed home"
+      },
+      "warning": {
+        "ELEVATION_MISMATCH": "{{level}}: the home's floor differs from the level by {{cm}} cm",
+        "CLEAR_HEIGHT": "{{level}}: the ceiling of {{value}} m does not fit the storey (at most {{limit}} m)",
+        "UNMAPPED_LEVEL": "A level of this home is not mapped to a building level",
+        "OVERLAP": "{{level}}: overlaps {{other}} by {{area}} m²"
+      }
+    },
+    "layout": {
+      "title": "Arrange units",
+      "levels": "Choose level",
+      "hint": "Drag a unit to move it. Select a unit, then use the buttons or the keyboard to turn and nudge it.",
+      "caption": "Approximate placement. Overlaps are a warning and never block saving.",
+      "svgTitle": "Layout of {{level}}",
+      "svgDesc": "{{count}} placed units; select one to move or turn it",
+      "empty": "No placed unit on this level yet.",
+      "unitAria": "Unit {{name}}. Select to move or turn it.",
+      "trayTitle": "Not placed on this level",
+      "trayEmpty": "Every unit of this level is placed.",
+      "place": "Place",
+      "placeNamed": "Place {{name}} on the plan",
+      "placing": "Placing…",
+      "noOutline": "This unit has no rooms on this level, so there is no outline to place.",
+      "homeFailed": "Could not read {{name}}, so it was not placed. Try again.",
+      "snap": "Snap to neighbours",
+      "snapHint": "Keeps a 20 cm party wall between units and squares a unit to the building grid. Hold Alt to switch it off while dragging.",
+      "selected": "Selected: {{name}}",
+      "selectHint": "Select a unit to move or turn it.",
+      "pose": "x {{x}} m · z {{z}} m · {{rot}}°",
+      "turnGroup": "Turn the selected unit",
+      "turnCw": "Turn {{deg}}° clockwise",
+      "turnCcw": "Turn {{deg}}° counter-clockwise",
+      "unplace": "Remove from plan",
+      "keys": "Keys: arrows move 1 cm (Shift: 10 cm); [ and ] turn 1°; Shift with them turns 90°; Ctrl+Z undoes.",
+      "undo": "Undo",
+      "redo": "Redo",
+      "discard": "Discard changes",
+      "changed_one": "{{count}} unit changed",
+      "changed_other": "{{count}} units changed",
+      "unchanged": "No changes",
+      "overlapsTitle": "Overlapping units",
+      "overlap": "{{a}} and {{b}} overlap by {{area}} m². This is only a warning; you can still save.",
+      "conflict": "These units changed while you were arranging: {{names}}. They were reloaded and your changes to them were dropped; your other changes are kept. Check and save again.",
+      "gone": "These units are no longer in this building: {{names}}. Your changes to them were dropped.",
+      "dialog": {
+        "title": "Leave without saving?",
+        "body_one": "{{count}} unit has unsaved placement changes.",
+        "body_other": "{{count}} units have unsaved placement changes.",
+        "stay": "Stay",
+        "leave": "Leave without saving"
+      }
+    },
+    "warnings": {
+      "title": "Warnings",
+      "column": "Warnings",
+      "elevationHigh": "Level height mismatch ({{level}}): the home's floor is {{cm}} cm above the level (at most {{limit}} cm allowed).",
+      "elevationLow": "Level height mismatch ({{level}}): the home's floor is {{cm}} cm below the level (at most {{limit}} cm allowed).",
+      "clearHeight": "{{level}}: ceiling height {{value}} m is taller than the storey allows, please check (limit {{limit}} m).",
+      "unmappedLevel": "A level mapping points to a building level that no longer exists, please check.",
+      "unmappedHomeLevel": "A home level with placed rooms is not mapped to a building level; check the level mapping.",
+      "overlap": "{{level}}: overlaps {{other}} by {{area}} m² (warning; saving is not blocked).",
+      "otherUnit": "another unit",
+      "unknownLevel": "a level",
+      "summary": "{{label}} (estimate)"
     },
     "errors": {
       "QUOTA_EXCEEDED": "Your plan has no building allowance left.",
@@ -8321,6 +9151,93 @@
       "loading": "{{name}}: not drawn because its model has not loaded",
       "interiorDoors": "Light through interior doors was counted as daylight",
       "more": "and {{count}} more"
+    }
+  },
+  "homeDesigns": {
+    "title": "Designs",
+    "intro": "Create a named set to design the rooms of the home together: each room's design lives in the set and you see the cost for a level or the whole home.",
+    "empty": "This home has no home designs yet.",
+    "new": "New home design",
+    "name": "Design name",
+    "namePlaceholder": "e.g. Summer",
+    "adopt": "Take the rooms' latest designs into this set",
+    "adoptHint": "If ticked, each room's newest standalone design moves into the set and stops counting separately. Otherwise the set starts empty.",
+    "create": "Create",
+    "cancel": "Cancel",
+    "limit": "A home can have at most {{max}} home designs. Delete one to add another.",
+    "open": "Open",
+    "openNamed": "Open the design {{name}}",
+    "rename": "Rename",
+    "renameNamed": "Rename the design {{name}}",
+    "save": "Save",
+    "delete": "Delete",
+    "deleteNamed": "Delete the design {{name}}",
+    "confirmTitle": "Delete \"{{name}}\"?",
+    "confirmBody": "All room designs inside the set are deleted too. This cannot be undone.",
+    "confirmDelete": "Yes, delete",
+    "rooms": "Designed in {{count}} rooms",
+    "itemsInRooms": "Designed in {{rooms}} rooms · {{items}} products",
+    "notAvailable": "Home designs are not available on this server yet.",
+    "notFound": "This home design was not found.",
+    "back": "Back to the home",
+    "stageTitle": "The home in this design",
+    "scope": {
+      "title": "Scope",
+      "hint": "The cost is calculated for the scope you choose. Choosing changes nothing.",
+      "wholeHome": "Whole home",
+      "level": "This level: {{name}}",
+      "rooms": "Chosen rooms",
+      "summary": "{{count}} rooms chosen",
+      "none": "No room is chosen.",
+      "select": "Choose {{name}}",
+      "levelGroup": "{{name}}"
+    },
+    "room": {
+      "design": "Design",
+      "designNamed": "Design {{name}}",
+      "noDesign": "No design yet",
+      "hasDesign": "Designed · {{count}} products",
+      "opening": "Opening…"
+    },
+    "cost": {
+      "title": "Cost",
+      "loading": "Calculating the cost…",
+      "empty": "No priced products in the chosen rooms yet.",
+      "noMembers": "The chosen rooms have no design in this set.",
+      "perRoom": "By room",
+      "roomItems": "{{count}} products",
+      "total": "Total",
+      "products": "Products (by vendor)",
+      "quantity": "{{count}} pcs",
+      "inRooms": "Rooms: {{rooms}}",
+      "inquiryOn": "Inquiries accepted",
+      "inquiryOff": "Vendor is not taking inquiries right now",
+      "inquiryNote": "An inquiry to a vendor is sent from each room's own design.",
+      "unpriced": "{{count}} products have no price and are not in the total.",
+      "configured": "Sized modules for a quote (no price)",
+      "runs": "Kitchen worktop and plinths for a quote (no price)",
+      "packNote": "Surface packs are rounded per room; with the same tile in two rooms the total is an upper bound.",
+      "surfaces": "Finishes",
+      "runKind": {
+        "BASE": "Base cabinet run",
+        "WALL": "Wall cabinet run",
+        "OTHER": "Kitchen run"
+      },
+      "csv": "Download CSV",
+      "csvCols": {
+        "section": "Section",
+        "name": "Name",
+        "vendor": "Vendor",
+        "rooms": "Rooms",
+        "quantity": "Quantity",
+        "unitPrice": "Unit price",
+        "total": "Amount"
+      },
+      "retry": "Try again"
+    },
+    "errors": {
+      "QUOTA_EXCEEDED": "Your design quota is full. Upgrade your plan or delete an old design for a new home design.",
+      "HOME_LIMIT": "A home can have at most 5 home designs. Delete one to add another."
     }
   }
 }

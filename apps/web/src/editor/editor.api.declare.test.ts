@@ -1,16 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { declaredSceneCapabilities, missingSceneCapabilities, SUPPORTED_SCENE_CAPABILITIES } from './editor.api';
+import { designWallOpeningsDeclared } from './designWallOpenings/designWallOpeningsGate';
 import { emptyScene, requiredSceneCapabilities, type SceneDocument } from '@keyif/scene-schema';
 
 const withWall = (): SceneDocument => ({ ...emptyScene('r'), designZones: [{ id: 'w', kind: 'WALL_ZONE', wallId: 'w0', from: 0, to: 1 }] } as SceneDocument);
-const BASE = ['custom-furniture-v1', 'custom-furniture-v2', 'modular-v1', 'recess-ceiling-v1', 'curtain-layers-v1', 'skirting-v1', 'material-color-v1', 'design-zones-v1'];
+const BASE = ['custom-furniture-v1', 'custom-furniture-v2', 'modular-v1', 'modular-v2', 'recess-ceiling-v1', 'curtain-layers-v1', 'skirting-v1', 'material-color-v1', 'design-zones-v1'];
 
 describe('LV-8f-3: design-walls-v1 declaration (spec section 6)', () => {
   it('is declared by default now: the build renders every kind of the family, so a wall zone design opens editable', () => {
     expect(declaredSceneCapabilities(true)).toEqual([...BASE, 'design-walls-v1']);
     // vitest runs without VITE_DECLARE_DESIGN_WALLS: unset = declared (the ship default).
     // M9-4 P1c: the matcher's origin key follows the LV list.
-    expect(SUPPORTED_SCENE_CAPABILITIES).toEqual([...declaredSceneCapabilities(true), 'match-origin-v1']);
+    // LV-8f-4: design-wall-openings-v1 is declared by default too (after the walls key).
+    expect(SUPPORTED_SCENE_CAPABILITIES).toEqual([...declaredSceneCapabilities(true, false, true), 'match-origin-v1']);
     expect(missingSceneCapabilities(withWall())).toEqual([]);
   });
 
@@ -39,5 +41,26 @@ describe('LV-8g-2: design-openings-v1 declaration (spec section 6)', () => {
     expect(dev).toEqual([...BASE, 'design-walls-v1', 'design-openings-v1']);
     expect(requiredSceneCapabilities(withSkylight()).filter((key) => !dev.includes(key))).toEqual([]);
     expect(declaredSceneCapabilities(false, true)).toEqual([...BASE, 'design-openings-v1']);
+  });
+});
+
+describe('LV-8f-4: design-wall-openings-v1 declaration', () => {
+  const withWindow = (): SceneDocument => ({ ...emptyScene('r'), designZones: [{ id: 'wo', kind: 'WALL_OPENING', wallId: 'w0', type: 'WINDOW', along: 1, width: 1, height: 1, sillHeight: 0.9 }] } as SceneDocument);
+
+  it('is declared by default (after the walls key) and a design holding a designed opening opens editable', () => {
+    expect(SUPPORTED_SCENE_CAPABILITIES).toContain('design-wall-openings-v1');
+    expect(missingSceneCapabilities(withWindow())).toEqual([]);
+    expect(declaredSceneCapabilities(true, false, true)).toEqual([...BASE, 'design-walls-v1', 'design-wall-openings-v1']);
+  });
+
+  it('the pure list does not declare it unless asked, so the override can withdraw it: such a build opens the design read-only', () => {
+    expect(declaredSceneCapabilities(true)).not.toContain('design-wall-openings-v1');
+    expect(requiredSceneCapabilities(withWindow()).filter((key) => !declaredSceneCapabilities(true).includes(key))).toEqual(['design-wall-openings-v1']);
+  });
+
+  it('the gate: unset declares, 0 withdraws, 1 declares', () => {
+    expect(designWallOpeningsDeclared()).toBe(true);
+    expect(designWallOpeningsDeclared('0')).toBe(false);
+    expect(designWallOpeningsDeclared('1')).toBe(true);
   });
 });
