@@ -26,7 +26,7 @@ export function architecture(floor: CaptureFloorLevels | undefined, patch: Parti
   return {
     version: 1, frame: 'processed',
     sampling: { cell: 0.05, stride: 3, frames: 900, seconds: 80, reducedRateSeconds: 0, segments: 1, cellCapHit: false },
-    alignment: { applied: 'walls', wallPeak: 0.02, wallMad: 0.01, matchedFraction: 0.9, degenerate: false, floorY: 0, floorYSession: 0, liveToProcessedDy: 0, floorDelta: 0 },
+    alignment: { applied: 'live', wallPeak: 0.02, wallMad: 0.01, matchedFraction: 0.9, degenerate: false, floorY: 0, floorYSession: 0, liveToProcessedDy: 0, floorDelta: 0 },
     ...(floor ? { floor } : {}), ...patch,
   };
 }

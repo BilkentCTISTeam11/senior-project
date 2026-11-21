@@ -31,7 +31,7 @@ line within ± 10 cm of the tape; the false-step room shows no card.
 ## 3. Candidates (normalizer, pure TypeScript, `levels.ts` and a new `floorCandidates.ts`)
 
 Input: `result.architecture.floor` when the block's `version` and the section's `analysis` family are known and
-`alignment.applied !== 'none'`; else today's stairs-box path alone.
+`alignment.applied` is `live` or `processed` (`none`, or any other value, means unaligned); else today's stairs-box path alone.
 
 1. **Transform.** Region polygons, edges, `unknown` and `boxChecks` go through the normalizer's rotation and shift,
    exactly as objects do.

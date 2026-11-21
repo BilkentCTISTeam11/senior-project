@@ -60,7 +60,7 @@ CaptureArchitecture {
               segments: number;                   // 1 + interruptions; the block describes the last segment (§6)
               cellCapHit: boolean };
   alignment: {
-    applied: 'walls' | 'wallsRefined' | 'none';   // the app's wall fit, that fit plus the depth-to-wall refine, or no usable fit
+    applied: 'live' | 'processed' | 'none';       // as emitted: the placement in the live session frame, the processed-frame placement, or no usable fit
     wallPeak: number; wallMad: number;            // worst |peak| and MAD of the signed wall distance over walls with >= 20 matches, m, for the transform applied
     matchedFraction: number;
     degenerate: boolean;                          // matched wall normals span under 30 degrees: one direction unsolved

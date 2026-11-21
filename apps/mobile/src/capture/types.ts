@@ -151,7 +151,7 @@ export interface CaptureArchitecture {
   frame: 'processed';
   sampling: { cell: number; stride: number; frames: number; seconds: number; reducedRateSeconds: number; segments: number; cellCapHit: boolean };
   alignment: {
-    applied: 'walls' | 'wallsRefined' | 'none';
+    applied: 'live' | 'processed' | 'none';
     wallPeak: number;
     wallMad: number;
     matchedFraction: number;

@@ -117,7 +117,8 @@ export function usableFloor(raw: CaptureResult): { architecture: CaptureArchitec
   const architecture = raw.architecture;
   if (!architecture || architecture.version !== 1 || architecture.frame !== 'processed') return null;
   const applied = architecture.alignment?.applied;
-  if (applied !== 'walls' && applied !== 'wallsRefined') return null;
+  // The extractors emit `live` | `processed` | `none`; `none` and anything else is unaligned and ignores the block whole.
+  if (applied !== 'live' && applied !== 'processed') return null;
   const floor = architecture.floor;
   if (!floor || typeof floor.analysis !== 'string' || !floorThresholds.analysisFamily.test(floor.analysis)) return null;
   // A base more than 3 cm ABOVE RoomPlan's floor would put every elevation off by that much and has no re-base: the block is ignored whole.
