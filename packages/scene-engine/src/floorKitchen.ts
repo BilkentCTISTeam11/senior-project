@@ -113,6 +113,8 @@ export interface KitchenEvidence {
   islands: { boxId: string; category: string; footprint: Footprint }[];
   /** Every counted box's floor centre (the reflex rule's side test). */
   centres: Vec2[];
+  /** Every counted box's floor footprint (the hallway rule: a part of the candidate a kitchen box stands in is kitchen). */
+  footprints: Vec2[][];
   /** Distinct counted boxes. */
   count: number;
   /** Detector duplicates dropped. */
@@ -148,13 +150,18 @@ export function kitchenEvidence(room: Pick<RoomDocument, 'floorPolygon' | 'ceili
   const islands = scan.unmatched
     .filter((u) => kitchenBoxKind(u.category) === 'island')
     .map((u) => ({ boxId: u.box.id, category: u.category, footprint: boxFootprint(u.box) }));
-  const byId = new Map<string, { category: string; centre: Vec2 }>();
+  const byId = new Map<string, { category: string; centre: Vec2; footprint: Vec2[] }>();
   const boxes = new Map(kept.map((b) => [b.id, b] as const));
-  for (const s of spans) byId.set(s.boxId, { category: s.category, centre: [boxes.get(s.boxId)!.position.x, boxes.get(s.boxId)!.position.z] });
-  for (const i of islands) byId.set(i.boxId, { category: i.category, centre: [i.footprint.cx, i.footprint.cz] });
+  for (const s of spans) {
+    const b = boxes.get(s.boxId)!;
+    byId.set(s.boxId, { category: s.category, centre: [b.position.x, b.position.z], footprint: footprintCorners(boxFootprint(b)) });
+  }
+  for (const i of islands) byId.set(i.boxId, { category: i.category, centre: [i.footprint.cx, i.footprint.cz], footprint: footprintCorners(i.footprint) });
   const counted = [...byId.values()];
   const ok = counted.length >= 2 && counted.some((c) => COOKING_OR_WET.has(c.category));
-  return { ok, spans, islands, centres: counted.map((c) => c.centre), count: counted.length, deduped: objects.length - kept.length };
+  return {
+    ok, spans, islands, centres: counted.map((c) => c.centre), footprints: counted.map((c) => c.footprint), count: counted.length, deduped: objects.length - kept.length,
+  };
 }
 
 // ───────────────────────────── the piece ─────────────────────────────
@@ -249,6 +256,29 @@ const dedupeRing = (ring: readonly Vec2[]): Vec2[] => {
   while (out.length > 1 && out[0]![0] === out[out.length - 1]![0] && out[0]![1] === out[out.length - 1]![1]) out.pop();
   return out;
 };
+/** Drops straight and back-tracking vertices (the zero-width spikes a boolean difference leaves where a wall end meets an edge). */
+function dropSpikes(mp: MultiPoly2): MultiPoly2 {
+  const clean = (ring: Vec2[]): Vec2[] => {
+    const r = [...ring];
+    for (let changed = true; changed && r.length > 3; ) {
+      changed = false;
+      for (let i = 0; i < r.length && r.length > 3; i++) {
+        const p = r[(i + r.length - 1) % r.length]!;
+        const q = r[i]!;
+        const n = r[(i + 1) % r.length]!;
+        const cross = (q[0] - p[0]) * (n[1] - q[1]) - (q[1] - p[1]) * (n[0] - q[0]);
+        if (Math.abs(cross) < 1e-9 || Math.hypot(q[0] - p[0], q[1] - p[1]) < 1e-6) {
+          r.splice(i, 1);
+          changed = true;
+          i--;
+        }
+      }
+    }
+    return r;
+  };
+  return mp.map((poly) => poly.map(clean)).filter((poly) => poly[0]!.length >= 3);
+}
+
 const snapHole = (room: Room, ring: readonly Vec2[]): Vec2[] => dedupeRing(ring.map((p) => roundPointInRoom(room.floorPolygon, p)));
 
 /**
@@ -278,7 +308,7 @@ export function kitchenPiece(room: Room, candidate: MultiPoly2, layer?: Layer): 
     }
   }
   if (poly.length - 1 > KITCHEN_AREA_LIMITS.maxHoles) return { ok: false, reason: 'TOO_MANY_HOLES' };
-  const capped = capRings([poly], 0.01, KITCHEN_AREA_LIMITS.maxVertices)[0];
+  const capped = dropSpikes(capRings([poly], 0.01, KITCHEN_AREA_LIMITS.maxVertices))[0];
   if (!capped?.[0]) return { ok: false, reason: 'GEOMETRY' };
   const outline = ensureCounterClockwise(snapOutline(room, capped[0]));
   if (outline.length < 3 || outline.length > KITCHEN_AREA_LIMITS.maxVertices || validatePolygon(outline).length) return { ok: false, reason: 'GEOMETRY' };
@@ -381,7 +411,55 @@ function reflexChoice(room: Room, evidence: KitchenEvidence, floorArea: number):
 /** Two pieces with the same outline and holes (a saturated step against a wall gives the neighbour's polygon again). */
 const samePiece = (p: KitchenPiece, q: KitchenPiece) => ringsMatch(p.polygon, q.polygon, 1e-9) && holesMatch(p.holes, q.holes, 1e-9);
 
-function steppedArea(room: Room, layer: Layer, floorArea: number, source: KitchenSource, values: readonly number[], defaultIndex: number, build: (value: number) => MultiPoly2 | null): KitchenArea {
+/** The hallway rule's numbers: the gap a short interior wall may leave and still close off a part, and the least area worth cutting. */
+export const KITCHEN_HALL = Object.freeze({ gap: 0.25, minArea: 0.5, clean: 0.05 });
+
+/**
+ * The hallway rule (9d review H1): the part of the default candidate that a floor-reaching interior wall closes off from every kitchen box
+ * (the owner's salons: the entry behind the wall at z ≈ 2.5 m, ~22 % of the L-cut). `W` = the floor-reaching WALL structures (no columns);
+ * the candidate minus `W` grown by 0.25 m falls into parts; the parts holding a kitchen box centre or footprint are the kitchen; what they
+ * reach again (grown back by 0.25 m, inside the candidate) is kept; every other part of at least 0.5 m² is the hall `E`. A doorway wider than
+ * 2 × 0.25 m connects the parts, so such a hall stays (a documented limit). Null when nothing is cut.
+ */
+export function kitchenHall(room: Room, layer: Layer, evidence: KitchenEvidence, candidate: MultiPoly2): MultiPoly2 | null {
+  const walls = (room.structures ?? []).filter((s) => s.kind === 'WALL' && structureBottom(s, room.ceilingHeight) <= 1e-9);
+  if (!walls.length || !candidate.length) return null;
+  try {
+    const W = unionMulti(walls.map((s) => [[ensureCounterClockwise(structureCorners(s))]] as MultiPoly2));
+    const base = intersectMulti(candidate, baseFloor(room, layer));
+    const parts = differenceMulti(base, offsetMulti(W, KITCHEN_HALL.gap));
+    const inPart = (p: Vec2, part: Poly2) => pointInPolygon(p, part[0]!) && !part.slice(1).some((h) => pointInPolygon(p, h));
+    const keep = parts.filter(
+      (part) => evidence.centres.some((c) => inPart(c, part)) || evidence.footprints.some((f) => multiArea(intersectMulti([part], [[ensureCounterClockwise(f)]])) > 1e-4),
+    );
+    if (!keep.length) return null;
+    // What the kitchen parts reach again. The wall's own footprint is not added back (the review's `∪ W`): the piece then ends flat at the
+    // wall's face instead of wrapping the wall, whose ends next to a skewed room edge fold under the 1 cm snap (both salons). Only parts of
+    // at least 0.5 m² are the hall, so a wall standing inside the kitchen leaves no hole.
+    const reach = intersectMulti(offsetMulti(keep, KITCHEN_HALL.gap), base);
+    const hall = differenceMulti(base, reach).filter((part) => multiArea([part]) >= KITCHEN_HALL.minArea);
+    return hall.length ? hall : null;
+  } catch {
+    return null;
+  }
+}
+
+function steppedArea(
+  room: Room, layer: Layer, floorArea: number, source: KitchenSource, values: readonly number[], defaultIndex: number, evidence: KitchenEvidence, candidate: (value: number) => MultiPoly2 | null,
+): KitchenArea {
+  // The hall is found once, on the default step, and cut from EVERY step (recomputed per step, a wider step would bring it back).
+  const hall = kitchenHall(room, layer, evidence, candidate(values[defaultIndex]!) ?? []);
+  const build = (value: number): MultiPoly2 | null => {
+    const region = candidate(value);
+    if (!region || !region.length || !hall) return region;
+    try {
+      // The cut leaves slits and spikes where a wall end meets the room's edge: straight vertices go, then a 5 cm opening drops anything
+      // thinner than 10 cm that sticks out of the piece (rectilinear corners survive the mitred offsets).
+      return dropSpikes(offsetMulti(offsetMulti(dropSpikes(differenceMulti(region, hall)), -KITCHEN_HALL.clean), KITCHEN_HALL.clean));
+    } catch {
+      return null;
+    }
+  };
   const raw: (KitchenPiece | null)[] = values.map((v) => {
     const region = build(v);
     if (!region || !region.length) return null;
@@ -393,10 +471,18 @@ function steppedArea(room: Room, layer: Layer, floorArea: number, source: Kitche
   if (!fallback.ok) return fallback;
   const limit = kitchenLimit(fallback.piece, floorArea);
   if (limit) return { ok: false, reason: limit };
-  // A step that gives the same piece as the step toward the default is a no-op: dropped, so a tap always changes the area.
-  const steps: KitchenStep[] = values.map((value, i) => ({ value, piece: raw[i] ?? null }));
-  for (let i = defaultIndex + 1; i < steps.length; i++) if (steps[i]!.piece && steps[i - 1]!.piece && samePiece(steps[i]!.piece!, steps[i - 1]!.piece!)) steps[i] = { value: steps[i]!.value, piece: null };
-  for (let i = defaultIndex - 1; i >= 0; i--) if (steps[i]!.piece && steps[i + 1]!.piece && samePiece(steps[i]!.piece!, steps[i + 1]!.piece!)) steps[i] = { value: steps[i]!.value, piece: null };
+  // Outward from the default, every kept step is strictly larger (Genişlet) or smaller (Daralt) than the last kept one: a saturated step (the
+  // same piece again, or no more area because the room or the hall cut stops it) is dropped, so a tap always changes the area the right way.
+  const steps: KitchenStep[] = values.map((value, i) => ({ value, piece: i === defaultIndex ? fallback.piece : (raw[i] ?? null) }));
+  for (const dir of [1, -1] as const) {
+    let last = fallback.piece;
+    for (let i = defaultIndex + dir; i >= 0 && i < steps.length; i += dir) {
+      const piece = steps[i]!.piece;
+      if (!piece) continue;
+      if (samePiece(piece, last) || (dir === 1 ? piece.area <= last.area + 1e-6 : piece.area >= last.area - 1e-6)) steps[i] = { value: steps[i]!.value, piece: null };
+      else last = piece;
+    }
+  }
   return { ok: true, source, piece: fallback.piece, share: fallback.piece.area / floorArea, steps, stepIndex: defaultIndex };
 }
 
@@ -422,7 +508,7 @@ export function deriveKitchenArea(room: Room, evidence: KitchenEvidence, layer?:
     // The left normal; the kitchen is on the `side` of the line, so a positive offset moves the line away from it (a larger kitchen).
     const nx = (-dz / len) * -cut.side;
     const nz = (dx / len) * -cut.side;
-    const r = steppedArea(room, layer, floorArea, 'REFLEX', KITCHEN_REFLEX_OFFSETS, KITCHEN_REFLEX_OFFSETS.indexOf(0), (off) => {
+    const r = steppedArea(room, layer, floorArea, 'REFLEX', KITCHEN_REFLEX_OFFSETS, KITCHEN_REFLEX_OFFSETS.indexOf(0), evidence, (off) => {
       const a: Vec2 = [cut.a[0] + nx * off, cut.a[1] + nz * off];
       const b: Vec2 = [cut.b[0] + nx * off, cut.b[1] + nz * off];
       const region = deriveSplitRegion(room.floorPolygon, { a, b, side: cut.side });
@@ -432,7 +518,7 @@ export function deriveKitchenArea(room: Room, evidence: KitchenEvidence, layer?:
     // A refused reflex piece (a limit, the snap, the room test) falls through to the run strip, which may still fit.
     if (r.ok) return r;
   }
-  return steppedArea(room, layer, floorArea, 'STRIP', KITCHEN_AISLE_STEPS, KITCHEN_AISLE_STEPS.indexOf(KITCHEN_AISLE_M), (aisle) => kitchenStrip(room, evidence, aisle));
+  return steppedArea(room, layer, floorArea, 'STRIP', KITCHEN_AISLE_STEPS, KITCHEN_AISLE_STEPS.indexOf(KITCHEN_AISLE_M), evidence, (aisle) => kitchenStrip(room, evidence, aisle));
 }
 
 // ───────────────────────────── the stored zone ─────────────────────────────
@@ -467,15 +553,16 @@ export function storedKitchenZone(layer: Layer): FloorZone | undefined {
   const z = (layer?.designZones ?? []).find((zone) => zone.id === FLOORQ_KITCHEN_ZONE_ID);
   return z && isDesignZoneOfKind(z, 'FLOOR_ZONE') ? z : undefined;
 }
-/** §3.4: the user's own floor zones ("Bölgeler") make the question whole-floor only. */
-export const hasUserFloorZones = (layer: Layer): boolean => (layer?.designZones ?? []).some((z) => z.kind === 'FLOOR_ZONE' && !isFloorqZone(z));
+/** §3.4: the user's own finish zones ("Bölgeler") make the question whole-floor only; a designed rise (with `elevation`) is a level, not a finish, and does not. */
+export const hasUserFloorZones = (layer: Layer): boolean =>
+  (layer?.designZones ?? []).some((z) => isDesignZoneOfKind(z, 'FLOOR_ZONE') && !isFloorqZone(z) && z.elevation === undefined);
 
 /** The `FLOOR_ZONE` the kitchen answer writes: a finish only (no elevation), the reserved id. */
-export function kitchenFloorZone(piece: Pick<KitchenPiece, 'polygon' | 'holes'>, finish: MaterialRef): FloorZone {
+export function kitchenFloorZone(piece: Pick<KitchenPiece, 'polygon' | 'holes'>, finish: MaterialRef, name?: string): FloorZone {
   return {
     id: FLOORQ_KITCHEN_ZONE_ID,
     kind: 'FLOOR_ZONE',
-    name: 'Mutfak',
+    ...(name ? { name: name.slice(0, 40) } : {}),
     polygon: piece.polygon.map(([x, z]) => [x, z] as Vec2),
     ...(piece.holes.length ? { holes: piece.holes.map((h) => h.map(([x, z]) => [x, z] as Vec2)) } : {}),
     finish: { ...finish },

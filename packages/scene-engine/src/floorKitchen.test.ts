@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { rectangularRoomPolygon, type CapturedObject, type DesignZone, type RoomDocument, type Vec2 } from '@keyif/scene-schema';
 import { addZone } from './designZoneEdit';
-import { ringInsideRoom } from './designZones';
+import { ringInsideRoom, snapDesignZones } from './designZones';
 import {
   dedupeKitchenBoxes,
   deriveKitchenArea,
@@ -10,13 +10,14 @@ import {
   KITCHEN_AISLE_STEPS,
   kitchenEvidence,
   kitchenFloorZone,
+  kitchenHall,
   kitchenStepOf,
   ringsMatch,
   storedKitchenZone,
   visibleCapturedObjects,
 } from './floorKitchen';
 import { kitchenAnswerState, parseKitchenMemory, sameFloorProduct, serializeKitchenMemory } from './floorQuestion';
-import { pointInPolygon, wallsOf } from './polygon';
+import { ensureCounterClockwise, pointInPolygon, wallsOf } from './polygon';
 
 /**
  * M9-9 9d (spec §3, §8): the kitchen evidence, the area derivation order, the piece rules and the stepper's inference. Synthetic rooms only
@@ -278,5 +279,103 @@ describe('kitchen answer state (§3.2 R1)', () => {
     expect(sameFloorProduct({ key: 'a' }, { key: 'a' })).toBe(true);
     expect(sameFloorProduct({ key: 'a' }, { key: 'a', productId: 'p' })).toBe(false);
     expect(sameFloorProduct({ key: 'a', colorHex: '#ffffff' }, { key: 'a' })).toBe(false);
+  });
+});
+
+/**
+ * The hallway rule (9d review H1): a synthetic L-shaped open-plan room shaped like the owner's salons (not their data): the kitchen in the arm
+ * (x < 3.1), an interior wall across the arm at z ≈ 2.6 that stops 4 cm short of the cut, and an entry behind it holding a cabinet.
+ */
+const SALONISH = ensureCounterClockwise([[0, 5.7], [0, 2.6], [1.2, 2.6], [1.2, 1.1], [3.1, 1.1], [3.1, 0], [9.7, 0], [9.7, 5.7]]);
+const wallAt = (pred: (w: ReturnType<typeof wallsOf>[number]) => boolean) => wallsOf(SALONISH).findIndex(pred);
+const TOP = wallAt((w) => w.start[1] === 5.7 && w.end[1] === 5.7);
+const LEFT = wallAt((w) => w.start[0] === 0 && w.end[0] === 0);
+const salonish = (wall: { x: number; width: number } | null) => {
+  const top = wallsOf(SALONISH)[TOP]!;
+  // Along the top wall from its start (x = 9.7): x = 9.7 − along.
+  const along = (x0: number, width: number) => top.start[0] - x0 - width;
+  const left = wallsOf(SALONISH)[LEFT]!;
+  const alongLeft = (z0: number, width: number) => (left.start[1] > left.end[1] ? left.start[1] - z0 - width : z0 - left.start[1]);
+  return room(SALONISH, [
+    onWall(SALONISH, TOP, 'cabA', 'storage.cabinet', along(0, 1.4), 1.4),
+    onWall(SALONISH, TOP, 'oven', 'appliances.oven', along(1.4, 0.6), 0.6),
+    onWall(SALONISH, TOP, 'cabB', 'storage.cabinet', along(2.0, 1.0), 1.0),
+    onWall(SALONISH, LEFT, 'dw', 'appliances.dishwasher', alongLeft(3.8, 0.6), 0.6),
+    onWall(SALONISH, LEFT, 'fridge', 'appliances.refrigerator', alongLeft(2.75, 0.7), 0.7, 0.7, 2),
+    free('hallCab', 'storage.cabinet', 2.0, 1.6, 0.8, 0.4),
+    free('sofa', 'seating.sofa', 6, 2, 2.2, 0.9),
+  ], wall ? { structures: [{ id: 'iw', kind: 'WALL', shape: 'RECT', x: wall.x + wall.width / 2, z: 2.6, width: wall.width, depth: 0.15, rotationY: 0 }] as never } : {});
+};
+const areaOf = (r: Room) => {
+  const a = deriveKitchenArea(r, kitchenEvidence(r, r.capturedObjects));
+  if (!a.ok) throw new Error(`refused: ${a.reason}`);
+  return a;
+};
+
+describe('the hallway rule (9d review H1)', () => {
+  it('(a) an interior wall 4 cm short of the cut closes off the entry: its cabinet is outside the kitchen', () => {
+    const r = salonish({ x: 1.2, width: 1.86 });
+    const a = areaOf(r);
+    expect(a.source).toBe('REFLEX');
+    expect(pointInPolygon([2.0, 1.6], a.piece.polygon)).toBe(false);
+    expect(pointInPolygon([1.7, 4.5], a.piece.polygon)).toBe(true);
+    expect(kitchenHall(r, null, kitchenEvidence(r, r.capturedObjects), [[a.piece.polygon]])).toBeNull(); // nothing left to cut
+  });
+
+  it('(b) the same room without the wall is unchanged (the entry stays in the L-cut)', () => {
+    const r = salonish(null);
+    const a = areaOf(r);
+    expect(a.source).toBe('REFLEX');
+    expect(a.piece.area).toBeCloseTo(3.1 * 5.7 - 1.2 * 2.6 - 1.9 * 1.1, 1);
+    expect(pointInPolygon([2.0, 1.6], a.piece.polygon)).toBe(true);
+  });
+
+  it('(c) a 0.8 m doorway connects the entry, so it is kept (documented limit: only gaps under 2 × 0.25 m close a part off)', () => {
+    const withDoor = areaOf(salonish({ x: 1.2, width: 1.1 }));
+    const without = areaOf(salonish(null));
+    // Only the wall's own footprint (1.10 × 0.15 m, a hole of the piece) differs.
+    expect(Math.abs(withDoor.piece.area - without.piece.area)).toBeLessThan(0.2);
+    expect(pointInPolygon([2.0, 1.6], withDoor.piece.polygon)).toBe(true);
+  });
+
+  it('(d) a run strip crossing an interior wall stops at the wall', () => {
+    // The RoomPlan-only salon's back-wall run, with a wall across its strip (z = 3.6, from the left wall to x = 4).
+    const base = roomPlanSalon();
+    const r = { ...base, structures: [{ id: 'iw', kind: 'WALL', shape: 'RECT', x: 2, z: 3.6, width: 4, depth: 0.1, rotationY: 0 }] } as unknown as Room;
+    const plain = areaOf(base);
+    const cut = areaOf(r);
+    expect(cut.source).toBe('STRIP');
+    expect(cut.piece.area).toBeLessThan(plain.piece.area - 0.5);
+    expect(pointInPolygon([1.5, 3.4], cut.piece.polygon)).toBe(false);
+    expect(pointInPolygon([1.5, 4.5], cut.piece.polygon)).toBe(true);
+  });
+
+  it('(e) the hall is fixed from the default step: every step is strictly larger outward, and none brings the entry back', () => {
+    const a = areaOf(salonish({ x: 1.2, width: 1.86 }));
+    const kept = a.steps.map((s, i) => ({ i, piece: s.piece })).filter((s) => s.piece);
+    expect(kept.length).toBeGreaterThanOrEqual(3);
+    for (let k = 1; k < kept.length; k++) expect(kept[k]!.piece!.area).toBeGreaterThan(kept[k - 1]!.piece!.area);
+    for (const s of kept) expect(pointInPolygon([2.0, 1.6], s.piece!.polygon)).toBe(false);
+  });
+
+  it('(f) a salon-shaped room: the default kitchen is 9.2–9.5 m²; every step is accepted by the layer and found again after the save\'s snap', () => {
+    const r = salonish({ x: 1.2, width: 1.86 });
+    const a = areaOf(r);
+    expect(a.piece.area).toBeGreaterThanOrEqual(9.2);
+    expect(a.piece.area).toBeLessThanOrEqual(9.5);
+    a.steps.forEach((s, i) => {
+      if (!s.piece) return;
+      const zone = kitchenFloorZone(s.piece, { key: 'floor/white-tile' }, 'Mutfak');
+      const add = addZone(r, [], zone);
+      expect(add.ok).toBe(true);
+      expect(add.issues.filter((x) => x.severity === 'BLOCK')).toEqual([]);
+      const snapped = snapDesignZones([zone], r.floorPolygon)![0] as typeof zone;
+      expect(kitchenStepOf(snapped, a.steps)).toBe(i);
+    });
+  });
+
+  it('a designed rise does not count as the user\'s own floor zone', () => {
+    const rise = { id: 'r1', kind: 'FLOOR_ZONE', polygon: [[0, 0], [1, 0], [1, 1], [0, 1]], elevation: 0.2 } as DesignZone;
+    expect(hasUserFloorZones({ designZones: [rise] })).toBe(false);
   });
 });
