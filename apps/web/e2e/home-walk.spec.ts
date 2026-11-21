@@ -131,4 +131,115 @@ test.describe('home walk (villa)', () => {
     await expect(page.getByTestId('home-overview').locator('canvas')).toBeVisible();
     await expect(page.getByTestId('walk-overlay')).toHaveCount(0);
   });
+
+  /**
+   * P3-7 S11e: the phone. The app loads `/embed/home/:id` in a WebView; here the same page is loaded with the two things the app injects before
+   * any script runs (`ReactNativeWebView`, `__KEYIF_HOST__`). WRITTEN, NOT RUN. Mobile project only (a touch device).
+   */
+  test('phone embed: Gez on a villa, the touch joystick walks, the host Back leaves the walk first', async ({ page, request }, testInfo) => {
+    test.skip(testInfo.project.name !== 'mobile', 'the phone embed case runs on the touch (mobile) project');
+    const customer = await premiumCustomer(request, 'e2e-home-walk-embed');
+    const home = await seedTwoLevelHome(request, customer);
+    const errors = collectErrors(page);
+    await page.addInitScript((accessToken) => {
+      const posted: unknown[] = [];
+      (window as unknown as { __posted: unknown[] }).__posted = posted;
+      window.ReactNativeWebView = { postMessage: (raw: string) => { posted.push(JSON.parse(raw)); } };
+      window.__KEYIF_HOST__ = { accessToken, locale: 'tr' };
+    }, customer.accessToken);
+    const posted = () => page.evaluate(() => (window as unknown as { __posted: { type: string; path?: string }[] }).__posted);
+    const hostBack = () => page.evaluate(() => window.__keyifHostReceive?.({ type: 'host/back' }));
+
+    await page.goto(`/embed/home/${home.homeId}`);
+    const overview = page.getByTestId('home-overview');
+    await expect(overview.locator('canvas')).toBeVisible();
+    const gez = page.getByTestId('overview-walk-enter');
+    await expect(gez).toBeVisible();
+    await expect(gez).toHaveText('Gez');
+    await shot(page, 'embed-1-overview');
+
+    await gez.tap();
+    await expect(page.getByTestId('walk-overlay')).toBeVisible();
+    await expect(overview).toHaveAttribute('data-walking', 'true');
+    await expect(overview.locator('canvas')).toHaveCount(1);
+    await expect.poll(() => poseOf(page)).not.toBe('');
+    // The WebView's own gestures never take the joystick or the look drag: the walk layer is `touch-action: none` and fills the viewport.
+    expect(await overview.evaluate((el) => getComputedStyle(el).touchAction)).toBe('none');
+    const viewport = page.viewportSize()!;
+    expect(Math.round((await overview.boundingBox())!.height)).toBeGreaterThanOrEqual(viewport.height - 1);
+    await expect(page.getByTestId('walkthrough-controls')).toBeInViewport();
+    expect((await posted()).map((m) => m.type)).toEqual(['ready']); // entering the walk tells the app nothing
+
+    // The touch joystick (a held push to the top) moves the walker.
+    const stick = page.getByRole('group', { name: 'Hareket joystick\'i' });
+    const box = (await stick.boundingBox())!;
+    const before = await poseOf(page);
+    await stick.dispatchEvent('pointerdown', { pointerId: 7, pointerType: 'touch', clientX: box.x + box.width / 2, clientY: box.y + box.height / 2 });
+    await stick.dispatchEvent('pointermove', { pointerId: 7, pointerType: 'touch', clientX: box.x + box.width / 2, clientY: box.y + 8 });
+    await expect(stick).toHaveAttribute('data-dir', 'forward');
+    await expect.poll(() => poseOf(page), { timeout: 5_000 }).not.toBe(before);
+    await shot(page, 'embed-2-walking');
+    await stick.dispatchEvent('pointerup', { pointerId: 7, pointerType: 'touch' });
+    await expect(stick).toHaveAttribute('data-dir', 'idle');
+
+    // Drag on the canvas turns the view (a finger, no pointer lock).
+    const yawBefore = await page.getByTestId('walk-overlay').getAttribute('data-yaw');
+    const canvas = (await overview.locator('canvas').boundingBox())!;
+    await page.touchscreen.tap(canvas.x + canvas.width / 2, canvas.y + canvas.height / 2);
+    await overview.locator('canvas').dispatchEvent('pointerdown', { pointerId: 9, pointerType: 'touch', clientX: canvas.x + 200, clientY: canvas.y + 300 });
+    await overview.locator('canvas').dispatchEvent('pointermove', { pointerId: 9, pointerType: 'touch', clientX: canvas.x + 120, clientY: canvas.y + 300 });
+    await overview.locator('canvas').dispatchEvent('pointerup', { pointerId: 9, pointerType: 'touch' });
+    await expect.poll(() => page.getByTestId('walk-overlay').getAttribute('data-yaw')).not.toBe(yawBefore);
+
+    // The app's Back (Android back / the app bar) leaves the walk first and answers `nav` with the page's own path (the screen stays).
+    await hostBack();
+    await expect(page.getByTestId('walk-overlay')).toHaveCount(0);
+    await expect(overview).not.toHaveAttribute('data-walking', 'true');
+    await expect(overview.locator('canvas')).toBeVisible();
+    const navs = (await posted()).filter((m) => m.type === 'nav');
+    expect(navs.at(-1)?.path).toContain(`/embed/home/${home.homeId}`);
+
+    // Çık does the same and lands the overview on the room the walker stood in.
+    await page.getByTestId('overview-walk-enter').tap();
+    await expect(page.getByTestId('walk-overlay')).toBeVisible();
+    await page.getByTestId('walk-exit').tap();
+    await expect(page.getByTestId('walk-overlay')).toHaveCount(0);
+    await expect(overview).toHaveAttribute('data-stage', 'room');
+    expect(errors).toEqual([]);
+  });
+
+  test('phone embed: no Gez for a single-level home', async ({ page, request }, testInfo) => {
+    test.skip(testInfo.project.name !== 'mobile', 'the phone embed case runs on the touch (mobile) project');
+    const customer = await premiumCustomer(request, 'e2e-home-walk-embed-flat');
+    const home = await seedNestedPair(request, customer);
+    await page.addInitScript((accessToken) => {
+      window.ReactNativeWebView = { postMessage: () => {} };
+      window.__KEYIF_HOST__ = { accessToken, locale: 'tr' };
+    }, customer.accessToken);
+    await page.goto(`/embed/home/${home.homeId}`);
+    await expect(page.getByTestId('home-overview').locator('canvas')).toBeVisible();
+    await expect(page.getByTestId('overview-walk-enter')).toHaveCount(0);
+  });
+
+  /** P3-7 S7: portal culling is measured with `?perf=1` (dev server): the PerfMeter shows draw calls / triangles of the walk; `?cull=0` is "before". */
+  test('culling A/B: the walk with ?perf=1 draws no more than without culling (numbers go to the console)', async ({ page, request }, testInfo) => {
+    test.skip(testInfo.project.name !== 'desktop', 'the numbers are a desktop reading');
+    const customer = await premiumCustomer(request, 'e2e-home-walk-cull');
+    const home = await seedTwoLevelHome(request, customer);
+    await signIn(page, customer);
+    const read = async (query: string): Promise<{ calls: number; triangles: number }> => {
+      await page.goto(`/homes/${home.homeId}?walk=1&at=${home.hallId}&perf=1${query}`);
+      await expect(page.getByTestId('walk-overlay')).toBeVisible();
+      await page.keyboard.down('KeyW');
+      await page.waitForTimeout(1500);
+      await page.keyboard.up('KeyW');
+      await expect(page.getByTestId('perf-renderer')).toContainText('tris', { timeout: 10_000 }); // refreshed once a second
+      const m = /(\d+)\s*draws\s*·\s*(\d+)\s*tris/.exec((await page.getByTestId('perf-renderer').textContent()) ?? '');
+      return { calls: Number(m?.[1] ?? 0), triangles: Number(m?.[2] ?? 0) };
+    };
+    const after = await read('');
+    const before = await read('&cull=0');
+    console.info(`[S7 e2e] seeded villa, hall spawn: with culling ${JSON.stringify(after)}, without (?cull=0) ${JSON.stringify(before)}`);
+    if (before.triangles > 0 && after.triangles > 0) expect(after.triangles).toBeLessThanOrEqual(before.triangles);
+  });
 });

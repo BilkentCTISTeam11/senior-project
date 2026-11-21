@@ -87,6 +87,7 @@ test.describe('building exterior (?exterior=1)', () => {
     // Marking the entrance: the card button turns marking on, a tap on the building sets it, the road appears, and a save keeps it.
     await expect(view).toHaveAttribute('data-exterior', 'on', { timeout: 20_000 });
     await page.getByTestId('building-exterior-mark').click();
+    // data-marking is 1 once marking is on AND R3F has built its root (before that the canvas is the 300 x 150 default without pointer handlers).
     await expect(view).toHaveAttribute('data-marking', '1');
     // The card sits below the canvas and the mark button click scrolled it into view: bring the canvas back so the click lands on it.
     await view.scrollIntoViewIfNeeded();
@@ -123,6 +124,38 @@ test.describe('building exterior (?exterior=1)', () => {
     await expect(view.locator('canvas')).toBeVisible();
     await expect(view).not.toHaveAttribute('data-exterior', /.*/);
     await expect(page.getByTestId('building-exterior-card')).toHaveCount(0);
+  });
+
+  /**
+   * P3-8e S6: the phone's building screen loads `/embed/building/:id` in a WebView; the same page is loaded here with what the app injects before any
+   * script runs (`ReactNativeWebView`, `__KEYIF_HOST__`). Flag on through `?exterior=1` (the phone does not pass it by default). Read-only: no card.
+   * WRITTEN, NOT RUN. Mobile project only.
+   */
+  test('phone embed: ?exterior=1 draws the skin read-only; without the flag it is today\'s embed', async ({ page, request }, testInfo) => {
+    test.skip(testInfo.project.name !== 'mobile', 'the phone embed case runs on the touch (mobile) project');
+    const customer = await premiumCustomer(request, 'e2e-building-exterior-embed');
+    const { buildingId } = await seedBuilding(request, customer);
+    const errors = collectErrors(page);
+    await page.addInitScript((accessToken) => {
+      window.ReactNativeWebView = { postMessage: () => {} };
+      window.__KEYIF_HOST__ = { accessToken, locale: 'tr' };
+    }, customer.accessToken);
+
+    await page.goto(`/embed/building/${buildingId}?exterior=1`);
+    const view = page.getByTestId('building-3d');
+    await expect(view.locator('canvas')).toBeVisible();
+    await expect(view).toHaveAttribute('data-exterior', 'on', { timeout: 20_000 });
+    await expect(view).toHaveAttribute('data-exterior-shown', '1');
+    expect(Number(await view.getAttribute('data-exterior-triangles'))).toBeGreaterThan(0);
+    await expect(view).toHaveAttribute('data-marking', '0');
+    await expect(page.getByTestId('building-exterior-card')).toHaveCount(0);
+    await shot(page, testInfo.project.name, '7-embed-skin');
+
+    await page.goto(`/embed/building/${buildingId}`);
+    const plain = page.getByTestId('building-3d');
+    await expect(plain.locator('canvas')).toBeVisible();
+    await expect(plain).not.toHaveAttribute('data-exterior', /.*/);
+    expect(errors, errors.join('\n')).toEqual([]);
   });
 
   test('home page with ?exterior=1 still renders (evidence shot)', async ({ page, request }, testInfo) => {
