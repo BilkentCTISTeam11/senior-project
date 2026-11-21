@@ -140,6 +140,7 @@ export * from './carcass';
 export * from './runs';
 export * from './defaultSpots';
 export * from './newRoomDefaults';
+export * from './floorQuestion';
 export * from './compositions';
 export * from './compositionOrient';
 export * from './openingsBelowRaisedFloor';
