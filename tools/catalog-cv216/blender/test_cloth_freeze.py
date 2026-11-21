@@ -182,9 +182,10 @@ class FrozenSetTest(unittest.TestCase):
     def test_frozen_bytes_match_the_manifest(self):
         self.assertEqual(FZ.verify(str(FROZEN)), [])
 
-    def test_frozen_set_is_the_six_duvets(self):
+    def test_frozen_set_is_the_six_duvets_and_six_bedspreads(self):
         man = json.loads((FROZEN / "manifest.json").read_text())
-        self.assertEqual(sorted(man["files"]), sorted(f"yorgan-nevresim-{w}" for w in (90, 100, 120, 140, 160, 180)))
+        widths = (90, 100, 120, 140, 160, 180)
+        self.assertEqual(sorted(man["files"]), sorted([f"yorgan-nevresim-{w}" for w in widths] + [f"yatak-ortusu-{w}" for w in widths]))  # step 4m
         self.assertTrue(man["imageDigest"].startswith("sha256:8d97f648"))
         for e in man["files"].values():
             self.assertEqual(e["blender"], "4.2.3")

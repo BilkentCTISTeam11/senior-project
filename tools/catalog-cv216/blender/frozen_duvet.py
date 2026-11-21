@@ -30,7 +30,7 @@ LEAF = "yorgan-nevresim"
 FROZEN_DIR = os.path.join(HERE, "cloth_drape", "frozen", "cloth-drape-v1")
 FREEZE_PY = os.path.join(HERE, "cloth_drape", "freeze.py")
 # sha256 of the committed manifest.json bytes (cloth-drape-v1). A re-bake / manifest version bump re-pins this in the same commit.
-PINNED_MANIFEST_SHA256 = "4d2c63833791d005dd78efc4d8a51a7cb9f8fcde50b875d7f10780247b845621"
+PINNED_MANIFEST_SHA256 = "7e2e8950d34346a881c68a0d0db1ef1733ea2620bad932d7df45435f58ec6694"  # step 4m: the set now also holds the six frozen bedspreads (duvet entries unchanged)
 BAKE_BLENDER = "4.2.3"
 MATTRESS_EDGE_R = 0.025  # params-24b1 geometry.edgeRadiusM (the B1 mattress rolled top edge); the cloth script uses the same constant
 FLOOR_CLEARANCE = 0.02  # DRAPE_FLOOR_CLEARANCE of the engine
@@ -98,7 +98,7 @@ def load_frozen(member, directory=None, pinned=None):
     stem = f"{LEAF}-{member}"
     entry = manifest.get("files", {}).get(stem)
     if entry is None:
-        raise FrozenError(f"no frozen mesh for {stem} (known widths: {sorted(k[len(LEAF) + 1:] for k in manifest.get('files', {}))})")
+        raise FrozenError(f"no frozen mesh for {stem} (known widths: {sorted(k[len(LEAF) + 1:] for k in manifest.get('files', {}) if k.startswith(LEAF + '-'))})")
     if entry.get("leaf") != LEAF or entry.get("member") != str(member) or entry.get("file") != stem + ".bin" or entry.get("blender") != BAKE_BLENDER:
         raise FrozenError(f"manifest entry {stem} is inconsistent (leaf / member / file / blender)")
     tune = entry.get("tune") or {}
