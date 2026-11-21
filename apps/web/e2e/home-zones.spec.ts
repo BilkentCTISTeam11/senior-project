@@ -6,8 +6,10 @@ import { captureRoom, collectErrors, premiumCustomer, rectPolygon, readHome, sig
  * the middle into two zones of 12 m², each named; the area table shows the sub-rows; one zone is deleted. WRITTEN, NOT RUN: the dev
  * stack was not started when this was written. Assumes the Turkish texts of `homes.zones` and the test ids of `ZonePanel` / `HomePlanSvg`.
  */
+const SHOTS = '/private/tmp/claude-501/-Users-ulasctmac-projects-renoda-roomplan/20edcab4-09fa-464e-a7fc-011b4a810820/scratchpad/zone-shots';
+
 test.describe('home zones', () => {
-  test('a line across the room makes two zones, the area table lists them, one can be deleted', async ({ page, request }) => {
+  test('a line across the room makes two zones, the area table lists them, one can be deleted', async ({ page, request }, info) => {
     const customer = await premiumCustomer(request, 'e2e-home-zones');
     const salon = await captureRoom(request, customer, { name: 'Salon', polygon: rectPolygon(0, 0, 6, 4), roomType: 'LIVING', homeName: 'E2E Bölge Evi' });
     await signIn(page, customer);
@@ -24,7 +26,7 @@ test.describe('home zones', () => {
     await expect(panel).toBeVisible();
     await expect(panel.getByRole('heading', { name: 'Bölgeler' })).toBeVisible();
     await panel.getByTestId('zone-start-cut').click();
-    await expect(page.getByTestId('home-plan-zone-draw')).toBeVisible();
+    await expect(page.getByTestId('home-plan-zone-draw')).toHaveAttribute('data-mode', 'cut'); // an empty <g> has no box, so not toBeVisible
 
     // Two taps across the middle of the room, on the top and the bottom wall (they snap to the walls).
     const box = (await page.locator(`[data-testid="home-plan-room-${salon.spaceId}"] polygon`).first().boundingBox())!;
@@ -37,6 +39,7 @@ test.describe('home zones', () => {
     await expect(page.getByTestId('zone-form')).toBeVisible();
     await expect(page.getByTestId('home-plan-zone-preview-0')).toBeVisible();
     await expect(page.getByTestId('home-plan-zone-preview-1')).toBeVisible();
+    if (process.env.SHOTS) await page.screenshot({ path: `${SHOTS}/zone-panel-preview-${info.project.name}.png` });
     await page.getByTestId('zone-side-name-0').fill('Mutfak');
     await page.getByTestId('zone-side-type-0').selectOption('KITCHEN');
     await page.getByTestId('zone-side-name-1').fill('Yemek köşesi');
@@ -51,6 +54,7 @@ test.describe('home zones', () => {
     // The panel lists both zones; the plan draws them; the area table has the sub-rows (12 + 12 m²).
     await expect(panel.locator('[data-testid^="zone-row-"]')).toHaveCount(2);
     await expect(page.getByTestId('home-plan-zone-draw')).toHaveCount(0);
+    if (process.env.SHOTS) await page.screenshot({ path: `${SHOTS}/plan-after-cut-${info.project.name}.png` });
     const table = page.getByTestId('area-table');
     await expect(table.getByTestId(`area-zone-${salon.spaceId}-0`)).toContainText('Mutfak');
     await expect(table.getByTestId(`area-zone-${salon.spaceId}-1`)).toContainText('Yemek köşesi');
