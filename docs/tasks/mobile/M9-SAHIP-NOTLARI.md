@@ -15,6 +15,10 @@ değişiklikleri durur. Yeni not geldikçe bu dosyayı güncelliyorum.
 4. **Doğrulama taramaları:** salon, mutfak, bir yatak odası; tek oda ve ev modunda, aynı gün, test hesabıyla.
 5. **Test hesabında boyuta göre otomatik yerleştirme** (`ROOM_MATCH_SIZE_AUTO_MODE=fits`, yalnız senin hesabın) canlıda
    açılacaksa onayın.
+6. **Demoya genel modelleri yükleme (N9c):** yerel demo DB'sinde hiç genel model (şablon) yok; ürünü olmayan her eşya
+   kutu görünüyor. Komut senin (demo DB'sine yazar): `renoda-demo5` içinde
+   `pnpm --filter @keyif/api proxy-meshes:import --admin <demo admin e-postan> --dry-run`, çıktı temizse `--dry-run`
+   olmadan. Testten önce yapılırsa test turu genel modelleri de gösterir.
 
 ## Sana ait (avukat, CON-12, KVKK) — ben beklemiyorum
 
@@ -55,6 +59,12 @@ Kod bunları beklemeden ilerliyor. Gerçek müşteriye, canlı açılışa ve ya
 - Testten sonra: `M9-2-phase1-results.md`, M9-7b eşik notu (§14.6 M3).
 
 ## Günlük
+
+- **2026-11-21 (N9 genel model ölçümü, `M9-N9-generic-fallback-spec.md`):** Demoda şablon tablosu boş. 34 hazır CC0
+  şablon yüklense bile bugünkü kuralla gerçek taramalardaki 85 eşyanın yalnız 19'u (%22) model bulur, çünkü şablonların
+  hepsi tek ölçülü ve kural ±%25 dışını reddediyor. Model zaten eşyanın ölçüsüne esnetildiği için kural gevşetilirse
+  (eksen başına 0,5–2 kat, toplam bozulma sınırı) 66'sı (%78) model bulur; ev odalarında 8'den 40'a. Şablonu hiç olmayan
+  türler: TV, bulaşık makinesi, ocak, ayakkabılık, dinlenme koltuğu, eviye, bar masası. Spec mimar incelemesinde.
 
 - **2026-11-21 (dedektör, era8b bitti):** GPU boş. era8b 88 sınıf (era7'nin 85'i + merdiven, korkuluk, küpeşte). Aynı
   85 sınıfta era7'ye göre AP50 farkı -0,006 (güven aralığı -0,023..+0,023), anlamlı düşüş yok. Küpeşte AP50 0,23, recall
