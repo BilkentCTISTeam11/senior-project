@@ -88,6 +88,19 @@ describe('storage generator: doors and zone kinds', () => {
     expect(role(right, 'HANDLE')[0]!.positionMm[0]).toBeLessThan(role(right, 'DOOR')[0]!.positionMm[0]);
   });
 
+  it('the leaf count follows the clear bay width: exactly 0.60 m clear is one leaf, above it two (09b2 review MINOR 1)', () => {
+    // 0.636 m envelope = 0.600 m clear between the 18 mm sides (the old rule counted the 0.618 m front pitch and made two).
+    const exact = storageLayout('STORAGE', one([DOOR()]), { size: { width: 0.636, height: 2.2, depth: 0.6 } });
+    expect(exact.issues).toEqual([]);
+    expect(role(exact.parts, 'DOOR')).toHaveLength(1);
+    const over = storageLayout('STORAGE', one([DOOR()]), { size: { width: 0.638, height: 2.2, depth: 0.6 } });
+    expect(over.issues).toEqual([]);
+    expect(role(over.parts, 'DOOR')).toHaveLength(2);
+    // a top box door set decides alike
+    const top = storageLayout('STORAGE', one([DOOR()]), { size: { width: 0.636, height: 2.6, depth: 0.6 }, options: { topBox: 300 } });
+    expect(role(top.parts, 'DOOR').filter((p) => p.zone === 'top')).toHaveLength(1);
+  });
+
   it('a door taller than 1.4 m has its handle at 1.05 m above the floor', () => {
     const [handle] = role(layoutOf(one([DOOR()]), narrow), 'HANDLE');
     expect(handle!.positionMm[1]).toBe(10_500);

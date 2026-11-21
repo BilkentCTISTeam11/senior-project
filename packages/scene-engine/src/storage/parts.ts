@@ -222,7 +222,7 @@ export function storageGenerator(b: Builder, f: Frame, o: CarcassOptions, input:
     for (const set of frontSetsOf(bay)) {
       const first = zoneOf(set.zones[0]!);
       const last = zoneOf(set.zones[set.zones.length - 1]!);
-      leaf = doorSet(view, `door-b${bay.index}-`, leaf, bayX(bay), bayFront(bay), [lowEdge(first), highEdge(last)], first.key, set.front, bay.hinge);
+      leaf = doorSet(view, `door-b${bay.index}-`, leaf, bayX(bay), bay.x1 - bay.x0, [lowEdge(first), highEdge(last)], first.key, set.front, bay.hinge);
     }
     for (const zone of bay.zones)
       if (zone.kind === 'DRAWERS') {
@@ -232,7 +232,7 @@ export function storageGenerator(b: Builder, f: Frame, o: CarcassOptions, input:
   }
   if (interior.topBox) {
     const mid = oy + interior.topBox[0] - pT / 2;
-    for (const bay of interior.bays) doorSet(view, `top-b${bay.index}-`, 0, bayX(bay), bayFront(bay), [lowCut(mid, eg), H - eg], 'top', 'DOOR', bay.hinge);
+    for (const bay of interior.bays) doorSet(view, `top-b${bay.index}-`, 0, bayX(bay), bay.x1 - bay.x0, [lowCut(mid, eg), H - eg], 'top', 'DOOR', bay.hinge);
   }
 }
 
@@ -252,27 +252,28 @@ function shelvesOf(b: Builder, d: Draw, f: Frame, zone: ResolvedZone, [x0, x1]: 
 }
 
 /**
- * One door set over the gapped `xs` and `ys`; `span` is the ungapped bay front, which decides the leaf count (one leaf up to
- * `AUTO_SINGLE_DOOR_MAX`, two above). Returns the leaf counter after this set.
+ * One door set over the gapped `xs` and `ys`; `clear` is the clear bay width (between the sides or dividers, 0.1 mm units), which
+ * decides the leaf count (one leaf up to `AUTO_SINGLE_DOOR_MAX` = 0.60 m clear, two above) and the pitch check (CV3-09 09b2 review
+ * MINOR 1). Returns the leaf counter after this set.
  */
 function doorSet(
   v: FrontView,
   prefix: string,
   leaf: number,
   xs: [number, number],
-  span: [number, number],
+  clear: number,
   ys: [number, number],
   zone: string,
   front: 'DOOR' | 'GLASS',
   hinge: 'L' | 'R',
 ): number {
   const { b, f } = v;
-  const n = span[1] - span[0] <= units(AUTO_SINGLE_DOOR_MAX) ? 1 : 2;
+  const n = clear <= units(AUTO_SINGLE_DOOR_MAX) ? 1 : 2;
   const height = ys[1] - ys[0];
   cells(xs[0] - f.eg, xs[1] + f.eg, f.eg, equal(n)).forEach((cols, i) => {
     leaf += 1;
     const key = `${prefix}${leaf}`;
-    checkDoorPitch(b, key, (span[1] - span[0]) / n);
+    checkDoorPitch(b, key, clear / n);
     if (height < units(FRONT_MIN_H) || height > units(STORAGE_DOOR_MAX_H)) b.issue('front-height', key);
     const side = n === 1 ? hinge : i === 0 ? 'L' : 'R';
     const tag: Tag = { zone, group: key, motion: { kind: 'hinge', side } };
