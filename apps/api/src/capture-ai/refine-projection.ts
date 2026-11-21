@@ -95,13 +95,20 @@ export interface AdminRefineStep {
 
 /** The numbers of a replaced tube the admin sees (finite numbers only; the worker validated the rest when it wrote them). */
 const TUBE_FIT_NUMBERS = ['radius', 'taper', 'rmsKept', 'radiusSpread', 'coverage', 'length', 'kept', 'slices', 'bridged', 'gap', 'bridges', 'splits',
-  'envelopeShare', 'crossings', 'insideFaces', 'removedFaces', 'removedArea', 'addedFaces', 'addedArea', 'twinRadius'] as const;
+  'envelopeShare', 'crossings', 'insideFaces', 'removedFaces', 'removedArea', 'addedFaces', 'addedArea', 'twinRadius', 'details', 'swollen', 'traced'] as const;
 function tubeFitOf(value: unknown): Record<string, unknown> | null {
   const fit = jsonObject(value);
   if (!fit) return null;
   const out: Record<string, unknown> = {};
   for (const key of TUBE_FIT_NUMBERS) if (typeof fit[key] === 'number' && Number.isFinite(fit[key])) out[key] = fit[key];
   if (Array.isArray(fit.joins)) out.joinSteps = (fit.joins as unknown[]).map((j) => jsonObject(j)?.step).filter((s): s is number => typeof s === 'number');
+  // Rule 38: which fit, and for the sound-part fit "radius from the sound part at ..." (its place, length and distance).
+  if (fit.mode === 'SOUND_ENDS' || fit.mode === 'SOUND_PART') out.mode = fit.mode;
+  const sound = jsonObject(fit.soundPart);
+  if (out.mode === 'SOUND_PART' && sound) {
+    const at = Array.isArray(sound.at) && sound.at.length === 3 && sound.at.every((v) => typeof v === 'number' && Number.isFinite(v)) ? sound.at : null;
+    out.radiusFrom = { radius: sound.radius, sections: sound.sections, distance: sound.distance, at };
+  }
   return out;
 }
 

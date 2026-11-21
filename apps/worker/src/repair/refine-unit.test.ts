@@ -8,7 +8,8 @@ vi.mock('../convert.js', () => ({
   ConversionError: class extends Error { constructor(message: string, readonly code = 'CONVERSION_FAILED') { super(message); } },
 }));
 import { applyRefineT1, renderCandidate, REPAIR_MAIN_MARKER, repairDefinitions, sideDownRotation, turnSideDown, withGrid } from './refine.js';
-import { checksPassed, refineStepChecks, TUBE_LIMITS } from './refine-checks.js';
+import { MATERIAL_LOOKS } from '@keyif/scene-engine/blueprint';
+import { checksPassed, extentInRegions, refineStepChecks, TUBE_LIMITS } from './refine-checks.js';
 import { refinePlanSchema } from './refine-contracts.js';
 import { VIEWS } from './contracts.js';
 
@@ -27,7 +28,9 @@ describe('refine.py through the workspace', () => {
     const result = await applyRefineT1(Buffer.from('in'), [{ id: 'o1', op: 'close_hole', regions: [{ view: 'front', box: [0.4, 0.4, 0.6, 0.6] }] }], frame, 'back');
     const [, from, python, outputs, args] = workspace.mock.calls[0]!;
     expect([from, outputs]).toEqual(['glb', ['model.glb', 'metrics.json']]);
+    // The chrome look is scene-engine's own `metal_chrome` (never a copy of its numbers).
     expect(JSON.parse(args[0])).toEqual({ operations: [], surfaceArea: 0, refine: { frame, closedSide: 'back', tubeLimits: { ...TUBE_LIMITS },
+      chrome: { metallic: MATERIAL_LOOKS.metal_chrome.metallic, roughness: MATERIAL_LOOKS.metal_chrome.roughness },
       ops: [{ id: 'o1', op: 'close_hole', regions: [{ view: 'front', box: [0.4, 0.4, 0.6, 0.6] }] }] } });
     expect(python).not.toContain(REPAIR_MAIN_MARKER);
     expect(python.indexOf('def neighbour_colour(')).toBeLessThan(python.indexOf("REFINE = report['refine']"));
@@ -133,8 +136,9 @@ describe('the step checks of a replaced tube (slice 3)', () => {
   const declared = { width: 0.5, depth: 0.5, height: 0.5 };
   const size = { width: 0.5, depth: 0.5, height: 0.5 };
   const fit = {
-    slices: 50, kept: 45, coverage: 0.9, rmsKept: 0.0012, radius: 0.012, radiusSpread: 0.001, gap: 0, cutLoops: 2,
-    joins: [{ step: 0.0005, max: 0.001, vertices: 24 }, { step: 0.0008, max: 0.002, vertices: 24 }], crossings: 0, insideFaces: 0, envelopeShare: 1, removedOutsideRegion: 0,
+    slices: 50, kept: 45, coverage: 0.9, rmsKept: 0.0012, radius: 0.012, radiusSpread: 0.001, gap: 0, cutLoops: 2, mode: 'SOUND_ENDS', details: 0,
+    joins: [{ step: 0.0005, max: 0.001, vertices: 24, penetration: 0.002, band: 0.012, radius: 0.012 }, { step: 0.0008, max: 0.002, vertices: 24, penetration: 0.002, band: 0.01, radius: 0.012 }],
+    crossings: 0, insideFaces: 0, envelopeShare: 1, removedOutsideRegion: 0, removedExtent: { min: [0.2, 0, -0.2], max: [0.3, 0.03, 0.2] },
   };
   const tube = (change: Record<string, unknown> = {}) => metrics({ kind: 'refine-t3', operations: [{ id: 'o1', op: 'replace_tube', status: 'APPLIED', code: null, targets: [],
     addedFaces: 2000, removedFaces: 900, addedArea: 0.02, removedArea: 0.02, fit: { ...fit, ...change } }],
@@ -152,12 +156,37 @@ describe('the step checks of a replaced tube (slice 3)', () => {
     ['too few kept sections', { coverage: 0.39 }, 'TUBE_FIT'],
     ['the new tube outside the old one', { envelopeShare: 0.9 }, 'TUBE_ENVELOPE'],
     ['a gap too long to bridge', { gap: 0.07 }, 'TUBE_ENVELOPE'],
-    ['a join that does not meet the tube', { joins: [{ step: 0.004, max: 0.006, vertices: 20 }, fit.joins[1]] }, 'TUBE_JOINS'],
-    ['a part passed through', { crossings: 3 }, 'TUBE_CLEAR'],
+    ['a join that does not meet the tube', { joins: [{ ...fit.joins[0], step: 0.004, max: 0.006 }, fit.joins[1]] }, 'TUBE_JOINS'],
+    ['one join vertex far off the tube', { joins: [{ ...fit.joins[0], max: 0.009 }, fit.joins[1]] }, 'TUBE_JOINS'],
+    ['a join that reaches more than one radius into the kept surface', { joins: [fit.joins[0], { ...fit.joins[1], penetration: 0.013 }] }, 'TUBE_JOINS'],
+    ['a part passed through (body or zipper band)', { crossings: 3 }, 'TUBE_CLEAR'],
     ['kept faces left inside it', { insideFaces: 1 }, 'TUBE_CLEAR'],
+    ['a detail (bracket, weld, glide) in the span', { details: 2 }, 'TUBE_CLEAR'],
     ['a face removed outside the region', { removedOutsideRegion: 1 }, 'TUBE_IN_REGION'],
+    ['rule 38: a sound part too short', { mode: 'SOUND_PART', soundPart: { radius: 0.012, rms: 0.001, spread: 0.001, sections: 7, distance: 0.1, at: [0, 0, 0] }, endRatios: [1, 1] }, 'TUBE_FIT'],
+    ['rule 38: an end swollen past 1.5 x', { mode: 'SOUND_PART', soundPart: { radius: 0.012, rms: 0.001, spread: 0.001, sections: 20, distance: 0.1, at: [0, 0, 0] }, endRatios: [1.6, 1] }, 'TUBE_FIT'],
+    ['rule 38: a radius not the sound part\'s', { mode: 'SOUND_PART', radius: 0.013, soundPart: { radius: 0.012, rms: 0.001, spread: 0.001, sections: 20, distance: 0.1, at: [0, 0, 0] }, endRatios: [1, 1] }, 'TUBE_FIT'],
   ])('fails on %s', (_name, change, code) => {
     expect(failed(tube(change))).toEqual([code]);
+  });
+  it('rule 38: a sound-part fit with a long, tight sound part and ends within 1.5 x passes', () => {
+    expect(failed(tube({ mode: 'SOUND_PART', kept: 2, coverage: 1, soundPart: { radius: 0.012, rms: 0.001, spread: 0.001, sections: 51, distance: 0.04, at: [0, 0, 0] }, endRatios: [1.32, 1.12] }))).toEqual([]);
+  });
+  it('the 25 % limit is per scan: the run\'s earlier replaced surface counts', () => {
+    const checks = (prior: number) => refineStepChecks({ declared, base: size, candidate: size, issues: [], metrics: tube() as never, tube: { priorRemoved: prior, scanSurface: 1.4 } });
+    expect(checks(0.3).find((c) => c.code === 'TUBE_REMOVAL_SHARE')!.ok).toBe(true);
+    expect(checks(0.34).find((c) => c.code === 'TUBE_REMOVAL_SHARE')!.ok).toBe(false);
+  });
+  it('TUBE_IN_REGION projects the removal\'s extent into every cited region', () => {
+    const frame = { min: [-0.3, 0, -0.3], max: [0.3, 0.6, 0.3], width: 0.6, height: 0.6, depth: 0.6 };
+    // Scale 0.69: on the front view (mirrored) x = 0.2..0.3 is 0.21..0.07 and y = 0..0.03 is 0.93..0.89; on the top view
+    // x is 0.79..0.93 and z = -0.2..0.2 is 0.21..0.79.
+    const inside = { o1: [{ view: 'front', box: [0.05, 0.87, 0.23, 0.95] }, { view: 'top', box: [0.77, 0.19, 0.95, 0.81] }] };
+    const run = (regions: Record<string, { view: string; box: number[] }[]>) =>
+      refineStepChecks({ declared, base: size, candidate: size, issues: [], metrics: tube() as never, tube: { regions, frame } }).find((c) => c.code === 'TUBE_IN_REGION')!.ok;
+    expect(run(inside)).toBe(true);
+    expect(run({ o1: [inside.o1[0]!, { view: 'top', box: [0.77, 0.3, 0.95, 0.81] }] })).toBe(false);
+    expect(extentInRegions({ min: [0.2, 0, -0.2], max: [0.3, 0.03, 0.2] }, [{ view: 'left', box: [0.2, 0.9, 0.8, 1] }], frame)).toBe(true);
   });
   it('more than a quarter of the surface replaced fails', () => {
     const m = tube();

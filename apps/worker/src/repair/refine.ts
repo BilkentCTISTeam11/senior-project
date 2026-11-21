@@ -15,6 +15,7 @@ import { blenderWorkspace } from '../convert.js';
 import { readGlb, writeGlb } from '../glb.js';
 import { boundsSchema, parseReport, VIEWS, type AnalysisReport, type DeclaredSize, type View } from './contracts.js';
 import { REFINE_RENDER_SIZE, refineMetricsSchema, type RefineMetrics, type RefinePyOp, type RefineRegion, type RefineTubeMaterial } from './refine-contracts.js';
+import { MATERIAL_LOOKS } from '@keyif/scene-engine/blueprint';
 import { TUBE_LIMITS } from './refine-checks.js';
 
 /** The first line of repair.py's main section: everything before it is definitions and the header that reads the argv. */
@@ -47,7 +48,9 @@ export async function applyRefineT1(glb: Buffer, operations: readonly RefinePyOp
   const repair = repairDefinitions(await readFile(new URL('./repair.py', import.meta.url), 'utf8'));
   const tube = await readFile(new URL('./tube.py', import.meta.url), 'utf8');
   const refine = await readFile(new URL('./refine.py', import.meta.url), 'utf8');
-  const report = { operations: [], surfaceArea: 0, refine: { frame: boundsSchema.parse(frame), closedSide, tubeLimits: TUBE_LIMITS,
+  // The chrome look is the editor's own (`MATERIAL_LOOKS.metal_chrome` of scene-engine), never a copy of its numbers.
+  const chrome = { metallic: MATERIAL_LOOKS.metal_chrome.metallic, roughness: MATERIAL_LOOKS.metal_chrome.roughness };
+  const report = { operations: [], surfaceArea: 0, refine: { frame: boundsSchema.parse(frame), closedSide, tubeLimits: TUBE_LIMITS, chrome,
     ops: operations.map((o) => ({ id: o.id, op: o.op, regions: o.regions.map((r) => ({ view: r.view, box: [...r.box] })),
       ...(o.part ? { part: o.part } : {}), ...(o.material ? { material: o.material } : {}) })) } };
   // All five sources are controlled package resources; the report is one argv entry, never Python source.

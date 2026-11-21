@@ -73,8 +73,25 @@ const T1_ROWS: readonly { code: string; part: RefinePart | null; action: RefineA
   { code: 'MISSING_PART', part: null, action: 'CAP_TUBE_END', op: 'cap_tube_end', frames: true },
 ];
 
-/** A finding's key: an op proposed for it and rejected is not proposed again for the same finding (R6.3). */
-export const findingKey = (f: { code: string; part: string; action: string }): string => `${f.code}:${f.part}:${f.action}`;
+type AnyRegion = { view: string; box?: readonly number[]; x0?: number; y0?: number; x1?: number; y1?: number };
+/**
+ * Slice 3 review: which instance of a part a replacement is (a left and a right runner are two): per cited view, the third of
+ * the render its box's centre lies in, across and down. Boxes of a later look at the same tube land in the same thirds.
+ */
+export function partInstance(regions: readonly AnyRegion[]): string {
+  const third = (v: number) => Math.min(2, Math.max(0, Math.floor(v * 3)));
+  return regions.map((r) => {
+    const [x0, y0, x1, y1] = r.box ?? [r.x0 ?? 0, r.y0 ?? 0, r.x1 ?? 0, r.y1 ?? 0];
+    return `${r.view}${third((x0! + x1!) / 2)}${third((y0! + y1!) / 2)}`;
+  }).sort().join('+');
+}
+
+/**
+ * A finding's key: an op proposed for it and rejected is not proposed again for the same finding (R6.3). A part replacement's
+ * key also names the instance (`partInstance`), so a rejected left runner does not block the right one.
+ */
+export const findingKey = (f: { code: string; part: string; action: string; regions?: readonly AnyRegion[] }): string =>
+  `${f.code}:${f.part}:${f.action}${f.action === 'REPLACE_PART' && f.regions ? `@${partInstance(f.regions)}` : ''}`;
 
 /** The keys of the findings whose operations were tried in a rejected APPLY step, read from the steps' own plans. */
 export function triedKeys(steps: readonly { kind: string; verdict: string; plan: unknown }[]): Set<string> {
@@ -82,7 +99,7 @@ export function triedKeys(steps: readonly { kind: string; verdict: string; plan:
   for (const step of steps) {
     if (step.kind !== 'APPLY' || step.verdict !== 'REJECTED') continue;
     const ops = (step.plan as { ops?: Partial<PlannedOp>[] } | null)?.ops ?? [];
-    for (const op of ops) if (op.code && op.part && op.action) tried.add(findingKey({ code: op.code, part: op.part, action: op.action }));
+    for (const op of ops) if (op.code && op.part && op.action) tried.add(findingKey({ code: op.code, part: op.part, action: op.action, ...(op.regions ? { regions: op.regions } : {}) }));
   }
   return tried;
 }
@@ -235,6 +252,35 @@ export function refineWorstCaseMicroUsd(model: string): bigint {
 }
 
 /**
+ * The worst case of the final judgement of the refined child (feature `capture-judge`: the same 40 000 prompt tokens written to
+ * the cache and its whole output cap). Reserved under the scan's 1 USD (rule 33 a) before every refine call, so the layer's
+ * calls and that judgement together stay within it. (The gate's confirming judgement near the threshold, rule 31, is not
+ * reserved: it is rare and was approved as always allowed; R9.)
+ */
+export function judgeWorstCaseMicroUsd(model: string): bigint {
+  return aiCostMicroUsd(model, { inputTokens: 0, outputTokens: AI_TOKEN_CAPS['capture-judge'], cacheReadTokens: 0, cacheWriteTokens: REFINE_WORST_INPUT_TOKENS });
+}
+
+/**
+ * What is kept free for the final judgement: the run's own most expensive INSPECT so far (a judgement sends the same frames
+ * and renders, R9), or the judgement's worst case before any INSPECT was measured. The worst case itself (0.32 USD on Opus)
+ * would leave no room for a T3 step's two looks under 1 USD; the measured figure keeps the total within the cap unless the
+ * judgement costs more than the run's dearest look.
+ */
+export function judgeReserveMicroUsd(steps: readonly { kind: string; costMicroUsd: bigint | null }[], judgeWorstCase: bigint): bigint {
+  const measured = steps.filter((s) => s.kind === 'INSPECT' && s.costMicroUsd !== null).map((s) => s.costMicroUsd!);
+  return measured.length ? measured.reduce((a, b) => (a > b ? a : b)) : judgeWorstCase;
+}
+
+/**
+ * Slice 3 review: a T3 step costs two looks (two of two), so it is planned only when both fit under the scan's cap with the
+ * judgement's reserve: spent + 2 x the worst case + reserve <= cap. Otherwise its second look would be capped and the step
+ * rejected after a paid first look.
+ */
+export const t3StepAffordable = (input: { spent: bigint; worstCase: bigint; reserve: bigint; scanCapMicroUsd: bigint }): boolean =>
+  input.spent + 2n * input.worstCase + input.reserve <= input.scanCapMicroUsd;
+
+/**
  * R6.4 / rule 33 a: which cap stops the next call, checked in this order, or null. `spent`: this run's ledger spend;
  * `monthSpent`: this month's `capture-refine` spend; `captureCeiling`: the capture ceiling (the layer's binds when smaller);
  * `vendorRunsToday`: other runs of the vendor that made a call today (only a run that has made no call yet is counted out).
@@ -242,8 +288,10 @@ export function refineWorstCaseMicroUsd(model: string): bigint {
 export function refineCap(input: {
   settings: Pick<RefineSettings, 'scanCapMicroUsd' | 'vendorDaily' | 'monthlyBudgetMicroUsd'>; worstCase: bigint; spent: bigint;
   monthSpent: bigint; captureCeiling: bigint; vendorRunsToday: number; calledBefore: boolean;
+  /** Slice 3 review: kept free under the scan's cap for the final judgement (`judgeWorstCaseMicroUsd`), so refine + judge <= 1 USD. */
+  reserve?: bigint;
 }): 'SCAN_CAP' | 'VENDOR_DAILY_CAP' | 'LAYER_MONTHLY_CAP' | null {
-  if (input.spent + input.worstCase > input.settings.scanCapMicroUsd) return 'SCAN_CAP';
+  if (input.spent + input.worstCase + (input.reserve ?? 0n) > input.settings.scanCapMicroUsd) return 'SCAN_CAP';
   if (!input.calledBefore && input.vendorRunsToday >= input.settings.vendorDaily) return 'VENDOR_DAILY_CAP';
   const ceiling = input.settings.monthlyBudgetMicroUsd < input.captureCeiling ? input.settings.monthlyBudgetMicroUsd : input.captureCeiling;
   if (input.monthSpent + input.worstCase > ceiling) return 'LAYER_MONTHLY_CAP';

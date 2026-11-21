@@ -32,7 +32,7 @@ const step = (change: Partial<RefineStep>): RefineStep => ({
   id: 's', n: 0, kind: 'PREPARE', inSha256: ROOT_SHA, outSha256: C0, answer: null, plan: null, result: { operations: [], closedSide: null }, renders: renders(C0),
   verdict: 'ACCEPTED', rejectCode: null, operationId: null, model: null, costMicroUsd: null, createdAt: new Date(), finishedAt: new Date(), ...change,
 });
-const hole = { id: 'f1', code: 'HOLE', severity: 'major', part: 'BACK', shape: 'FLAT', material: 'UNKNOWN', regions: [{ view: 'front', x0: 0.4, y0: 0.4, x1: 0.6, y1: 0.6 }],
+const hole = { id: 'f1', code: 'HOLE', severity: 'major', part: 'BACK', shape: 'FLAT', regions: [{ view: 'front', x0: 0.4, y0: 0.4, x1: 0.6, y1: 0.6 }],
   frames: [2], action: 'CLOSE_OPENING', confidence: 'HIGH' };
 const answer = (change: Record<string, unknown> = {}) => ({ score: 60, productKind: 'FOUR_LEG_CHAIR', findings: [hole], previous: [], ...change });
 
@@ -45,6 +45,8 @@ class FakeStore {
   };
   released: number[] = [];
   vendorToday = 0;
+  /** What the database says of the deadline when the runner asks again before a second look. */
+  deadlineNow = false;
   /** A released run is not claimed again in the same tick (the real store's `next_attempt_at`); `due()` lets time pass. */
   delayed = false;
   due() { this.delayed = false; }
@@ -112,15 +114,18 @@ function harness(options: {
 } = {}) {
   const store = options.store ?? new FakeStore();
   const answers = [...(options.answers ?? [])];
-  const calls: { operationId: string; content: number; task: string }[] = [];
+  const calls: { operationId: string; content: number; task: string; images: string[]; labels: string[] }[] = [];
+  const prompts: { system: string; schema: string }[] = [];
   const jobs: RefineJob[] = [];
   const settings: RefineSettings = { mode: options.mode ?? 'on', tiers: ['T1'], maxSteps: 3, evidenceWaitMinutes: 8, scanCapMicroUsd: 1_000_000n,
     vendorDaily: 10, monthlyBudgetMicroUsd: 120_000_000n, ...options.settings };
   const ai = {
-    generate: async (request: { operationId: string; messages: { content: { type: string; text?: string }[] }[]; parse: (json: unknown) => unknown }) => {
+    generate: async (request: { operationId: string; systemPrefix: string; schema: unknown; messages: { content: { type: string; text?: string; data?: string }[] }[]; parse: (json: unknown) => unknown }) => {
       const next = answers.shift();
       const content = request.messages[0]!.content;
-      calls.push({ operationId: request.operationId, content: content.length, task: String(content.at(-1)!.text) });
+      calls.push({ operationId: request.operationId, content: content.length, task: String(content.at(-1)!.text),
+        images: content.filter((c) => c.type === 'image').map((c) => String(c.data)), labels: content.filter((c) => c.type === 'text').map((c) => String(c.text)) });
+      prompts.push({ system: request.systemPrefix, schema: JSON.stringify(request.schema) });
       if (next instanceof Error) throw next;
       const data = request.parse(next);
       if (data === undefined) throw new AiError('AI_INVALID_OUTPUT');
@@ -154,9 +159,10 @@ function harness(options: {
     renew: store.renew.bind(store), recordInspect: store.recordInspect.bind(store), rejectUnapplied: store.rejectUnapplied.bind(store),
     startApply: store.startApply.bind(store), startFinalise: store.startFinalise.bind(store), endWithoutChild: store.endWithoutChild.bind(store),
     lostWorkerJobs: store.lostWorkerJobs.bind(store), vendorRunsToday: store.vendorRunsToday.bind(store), markEnqueued: store.markEnqueued.bind(store),
+    deadlinePassed: async () => store.deadlineNow,
   };
   const runner = new CaptureRefineRunner(storeApi as never, { requiredConsentVersion: 2 } as never, ai as never, usage as never, evidence as never, reviews as never, config as never, queue);
-  return { runner, store, calls, jobs };
+  return { runner, store, calls, jobs, prompts };
 }
 
 describe('OC-11 slice 2a: the refine runner', () => {
@@ -365,11 +371,12 @@ describe('OC-11 slice 2a: the refine runner', () => {
     const tube = { ...hole, code: 'MELTED_SURFACE', part: 'SLED_RUNNER', shape: 'ROUND_TUBE', material: 'CHROME', action: 'REPLACE_PART',
       regions: [{ view: 'left', x0: 0.2, y0: 0.85, x1: 0.8, y1: 0.95 }, { view: 'bottom', x0: 0.7, y0: 0.2, x1: 0.85, y1: 0.8 }] };
     const first = () => answer({ productKind: 'CANTILEVER_CHAIR', findings: [tube] });
-    const fixed = (score = 70) => answer({ productKind: 'CANTILEVER_CHAIR', score, findings: [], previous: [{ op: 'o1', verdict: 'FIXED' }] });
+    const fixed = (score = 70, material = 'CHROME') => answer({ productKind: 'CANTILEVER_CHAIR', score, findings: [], previous: [{ op: 'o1', verdict: 'FIXED', material }] });
     const t3 = { tiers: ['T1', 'T3'] as RefineSettings['tiers'] };
 
     it('with T3 off the finding is not planned', async () => {
-      const { runner, store } = harness({ answers: [first()] });
+      const { material: _m, ...v1Tube } = tube;
+      const { runner, store } = harness({ answers: [answer({ productKind: 'CANTILEVER_CHAIR', findings: [v1Tube] })] });
       expect(await runner.runOnce()).toEqual(['finalise']);
       expect(store.run.endReason).toBe('NOTHING_TO_FIX');
     });
@@ -390,7 +397,7 @@ describe('OC-11 slice 2a: the refine runner', () => {
     });
 
     it('the second look disagrees: the step is rejected and the run ends with the candidate before it', async () => {
-      const { runner, store } = harness({ settings: t3, answers: [first(), fixed(), answer({ productKind: 'CANTILEVER_CHAIR', findings: [], previous: [{ op: 'o1', verdict: 'NOT_FIXED' }] })] });
+      const { runner, store } = harness({ settings: t3, answers: [first(), fixed(), answer({ productKind: 'CANTILEVER_CHAIR', findings: [], previous: [{ op: 'o1', verdict: 'NOT_FIXED', material: 'CHROME' }] })] });
       await runner.runOnce();
       store.workerApplied(C1, ['o1']);
       await runner.runOnce();
@@ -399,7 +406,7 @@ describe('OC-11 slice 2a: the refine runner', () => {
     });
 
     it('the first look rejects it: no second call', async () => {
-      const { runner, store, calls } = harness({ settings: t3, answers: [first(), answer({ productKind: 'CANTILEVER_CHAIR', findings: [], previous: [{ op: 'o1', verdict: 'WORSE' }] })] });
+      const { runner, store, calls } = harness({ settings: t3, answers: [first(), answer({ productKind: 'CANTILEVER_CHAIR', findings: [], previous: [{ op: 'o1', verdict: 'WORSE', material: 'CHROME' }] })] });
       await runner.runOnce();
       store.workerApplied(C1, ['o1']);
       await runner.runOnce();
@@ -407,15 +414,58 @@ describe('OC-11 slice 2a: the refine runner', () => {
       expect(store.steps[2]!).toMatchObject({ verdict: 'REJECTED', rejectCode: 'NOT_FIXED' });
     });
 
-    it('a cap before the second look: never accepted on one vote (NO_SECOND_VOTE)', async () => {
-      // 0.12 USD a call: after two calls the run's spend plus the worst case passes a 0.5 USD cap.
-      const { runner, store, calls } = harness({ settings: { ...t3, scanCapMicroUsd: 500_000n }, answers: [first(), fixed(), fixed()] });
+    it('the deadline passes between the looks (read again before the second): never accepted on one vote (NO_SECOND_VOTE)', async () => {
+      const { runner, store, calls } = harness({ settings: t3, answers: [first(), fixed(), fixed()] });
       await runner.runOnce();
       store.workerApplied(C1, ['o1']);
+      store.deadlineNow = true;
       await runner.runOnce();
       expect(calls).toHaveLength(2);
       expect(store.steps[2]!).toMatchObject({ verdict: 'REJECTED', rejectCode: 'NO_SECOND_VOTE' });
-      expect(store.run).toMatchObject({ endReason: 'SCAN_CAP', acceptedSha256: C0, finalSha: C0 });
+      expect(store.run).toMatchObject({ endReason: 'DEADLINE', acceptedSha256: C0, finalSha: C0 });
+    });
+
+    it('a T3 step is planned only when both looks and the judgement\'s reserve fit under the scan\'s cap', async () => {
+      // After the first look (0.12 USD): 0.12 + 2 x 0.36 + 0.12 = 0.96 USD; a 0.9 USD cap leaves no room for two looks.
+      const { runner, store, calls } = harness({ settings: { ...t3, scanCapMicroUsd: 900_000n }, answers: [first()] });
+      expect(await runner.runOnce()).toEqual(['finalise']);
+      expect(calls).toHaveLength(1);
+      expect(store.run.endReason).toBe('SCAN_CAP');
+      const roomy = harness({ settings: { ...t3, scanCapMicroUsd: 1_000_000n }, answers: [first()] });
+      expect(await roomy.runner.runOnce()).toEqual(['apply']);
+    });
+
+    it('the second look sees the frames reversed and the views in another order; its frame numbers are mapped back', async () => {
+      const again = answer({ productKind: 'CANTILEVER_CHAIR', findings: [{ ...hole, material: 'UNKNOWN', regions: [{ view: 'back', x0: 0.1, y0: 0.1, x1: 0.2, y1: 0.2 }], frames: [1], severity: 'minor' }],
+        previous: [{ op: 'o1', verdict: 'FIXED', material: 'CHROME' }] });
+      const { runner, store, calls } = harness({ settings: t3, answers: [first(), fixed(), again] });
+      await runner.runOnce();
+      store.workerApplied(C1, ['o1']);
+      await runner.runOnce();
+      expect(calls[2]!.images.slice(0, 3)).toEqual([...calls[1]!.images.slice(0, 3)].reverse());
+      expect(calls[2]!.labels.filter((l) => l.startsWith('Current model')).map((l) => l.split(' ')[4])).toEqual(['bottom', 'right', 'top', 'left', 'back', 'front']);
+      // Frame 1 of the reversed three is frame 3 of the first look's numbering.
+      expect((store.steps.filter((s) => s.kind === 'INSPECT').at(-1)!.answer as { findings: { frames: number[] }[] }).findings[0]!.frames).toEqual([3]);
+      expect(store.steps[2]!.verdict).toBe('ACCEPTED');
+    });
+
+    it('chrome stays only when both looks say the photos show chrome', async () => {
+      const { runner, store } = harness({ settings: t3, answers: [first(), fixed(), fixed(72, 'PAINTED_METAL')] });
+      await runner.runOnce();
+      store.workerApplied(C1, ['o1']);
+      await runner.runOnce();
+      expect(store.steps[2]!).toMatchObject({ verdict: 'REJECTED', rejectCode: 'MATERIAL_NOT_CONFIRMED' });
+    });
+
+    it('with only T1 on, the call is slice 2a\'s (prompt and schema v1, no material)', async () => {
+      const { runner, store, prompts } = harness({ answers: [answer()] });
+      await runner.runOnce();
+      expect(prompts[0]!.schema).not.toContain('"material"');
+      expect(prompts[0]!.system).not.toContain('material');
+      expect(store.steps[1]!.kind).toBe('INSPECT');
+      const t3run = harness({ settings: t3, answers: [first()] });
+      await t3run.runner.runOnce();
+      expect(t3run.prompts[0]!.schema).toContain('"material"');
     });
   });
 

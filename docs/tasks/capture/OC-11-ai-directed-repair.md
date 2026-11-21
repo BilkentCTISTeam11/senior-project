@@ -1692,3 +1692,82 @@ the cited box, and slice 3 does not invent the missing radius. Open: the runners
 (8-9 mm) of what is one bent tube on the real chair; a box reaching through the bend might anchor the runner on the upright,
 but its swollen stretch (about 25 cm) is longer than the 15 cm bridge limit. Needs the owner's look in AR and a real INSPECT on
 the test stack (no frames here, so neither the located boxes nor the two votes were exercised on this chair).
+
+### 12.3 As built: rule 38 and the review of slice 3 (2026-11-21, after c5ea35f5; not committed, not reviewed)
+
+**Rule 38, the sound-part fit (`tube_replace_sound_part`).** Tried when the sound-ends fit of 12.2 refuses for damage
+(`NO_GOOD_ENDS`, `COVERAGE_TOO_LOW`, `FIT_TOO_NOISY`, `GAP_TOO_LONG`, `OUTSIDE_ENVELOPE`, `JOIN_MISMATCH`, `BRIDGE_BENT`), and
+preferred over a sound-ends fit that would leave damage next to its span (`damageBeyond`). The tube is traced from the region
+through the whole model (`tube_trace`: a section every 6 mm across its own direction, circle rms <= 6 mm, stops after 3 sections
+with no such circle, at most 1 m each way); everything one trace reaches is one tube, continuous through the scan's own surface
+(through a bend included). The radius is the **thinnest sound run** of that trace (>= 8 sections, each rms <= 2 mm, radii within
+1.5 mm p90-p10): a chrome scan only swells, so the thinnest sound measurement is the unthickened one and keeps the new tube inside
+the old surface; never a twin, never a guess. The span is the trace's longest block inside the region; its centreline the
+sections' own centroids (equal weight per 30° sector), smoothed over up to 3 neighbours each side; the delete envelope each
+section's own (swollen) radius + max(4 mm, 35 %). At each end the new tube widens to that end's own radius over 3 cm (smoothstep)
+so the join meets the cut; an end swollen past 1.5 x the sound radius is refused (`JOIN_SWOLLEN`); a span with nothing swollen
+(> 1.15 x or rms > 2 mm) is `NOTHING_SWOLLEN`; no sound run `NO_SOUND_PART`. The joints, envelope, crossings, details, prisms
+and removal checks are the same build as 12.2 (`tube_build`). Recorded: `mode: SOUND_PART`, `soundPart` {radius, rms, spread,
+sections, distance along the tube to the span, `at`: where it was measured}, `endRatios`, `swollen`, `traced`; the admin
+projection shows it as `radiusFrom` ("radius from the sound part at …"). Step check `TUBE_FIT` in this mode: sound part >= 8
+sections, rms <= 2 mm, spread <= 1.5 mm, the tube's radius equal to it, both end ratios <= 1.5.
+
+**Review minors.**
+1. Second look: the frames in the reverse order and the six views in the order bottom, right, top, left, back, front; its cited
+   frame numbers are mapped back. Same frames and renders (no other subset exists: the set is at most 10 frames and all are
+   sent); two looks of different readings, not of different evidence.
+2. Caps: before every refine call `spent + worst case (0.36 USD) + the judgement's reserve <= 1 USD`; the reserve is the run's
+   dearest INSPECT so far (a judgement sends the same frames and renders, R9), or the judgement's worst case (0.32 USD) before
+   any look. A T3 step is planned only when `spent + 2 x 0.36 + reserve <= 1 USD` (else the run ends `SCAN_CAP`), so both looks
+   are paid for before the first. The refine calls are capped by worst case; the judgement by the run's measured look: the
+   total stays within 1 USD unless the judgement costs more than the run's dearest look. The gate's confirming judgement near
+   the threshold (rule 31) is not reserved (rare, approved as always allowed). With 0.12 USD looks a T3 step fits only right
+   after the first look (0.12 + 0.72 + 0.12 = 0.96): on the owner's chair the floor goes in PREPARE, so the first step can be T3;
+   a T1 step before it leaves no room for a T3 step.
+3. Slice limit back to R4's 2 mm: the owner's uprights still pass (48/48 kept, kept rms 1.0 / 1.2 mm), the 2.5 mm of 12.2 is
+   gone. Synthetic noisy chrome (every vertex jittered +-2 mm, blob in the middle) is replaced at radius 12.05 mm (kept rms
+   0.9 mm, 47/60 kept, envelope 99 %); +-6 mm jitter is refused (`NO_GOOD_ENDS`, sound part `NO_SOUND_PART`).
+4. Joins: the median radial step <= 3 mm and now the max <= 8 mm (measured 6.0 mm at the owner's upright's seat join; one
+   jagged vertex of a cut through 1 cm triangles), and the R4 penetration: how far the new tube's body reaches past the cut
+   into the kept surface, <= one radius (0 by construction: its end ring lies just past the loop's furthest vertex; the zipper
+   band's length is recorded as `band`, 10-27 mm on the chair). Crossings now include the zipper bands (a band triangle may
+   touch only kept faces at its own loop's vertices) and two new tubes of one step may not cross (`TUBES_CROSS`). Test:
+   two crossing tubes; the replacement never passes through the other tube.
+5. Details: a span is refused (`DETAIL_IN_SPAN`) when a section of its delete band has 1 to 4 of 12 sectors reaching beyond
+   r + max(1 cm, r) while at least 6 stay within r + 4 mm (a lug, weld or glide; a swollen tube swells all round and is
+   judged against its own section radius). The closed schema cannot name such a detail, so it is never deleted by a bridge.
+   Test: a 3 x 1 cm lug on a sound tube (5 sections flagged).
+6. `TUBE_IN_REGION`: tube.py counts deleted faces whose centre is outside any cited prism (refine.py's projection and slack;
+   `OUTSIDE_REGION` refusal), and the step check projects each removal's extent into every cited region box (`extentInRegions`).
+7. The 25 % limit is per scan: the step check adds the surface the run's accepted T3 steps replaced, over the input of the
+   first of them (`priorTubeArea`).
+8. A part replacement's tried key names the instance: per cited view, the third of the render its box's centre lies in
+   (`partInstance`); T1 keys unchanged. A rejected left runner no longer blocks the right one.
+9. With only T1 on, the call is slice 2a's exactly: `refine-inspect-v1` prompt (pinned by sha256) and schema (no material);
+   `refine-inspect-v2` only with T3 on. v2 verdicts carry the replaced part's material.
+Nits: a tube given chrome is kept only when both looks' verdicts call it CHROME (`MATERIAL_NOT_CONFIRMED`); the chrome look is
+read from scene-engine's `MATERIAL_LOOKS.metal_chrome` and sent to tube.py; the deadline is read again from the database before
+the second look. A pinched cut (a vertex where the kept faces fall into two fans) is cleaned by taking that vertex's faces into
+the deletion inside the box and span, or giving way where they lie outside (`tube_clean_cut`).
+
+**Owner's chair, again (hand-written locate, chrome; the runners' bottom-view boxes widened by 3 % of the render to cover their
+swollen inner side: `locate.json`, the 12.2 answer is `locate-v1.json`).** One Blender call, 13 s; every step check green; 0 open
+edges before and after; height 870.6 -> 866.4 mm (the swollen runner undersides).
+
+| Op | Fit | Radius | Numbers |
+| --- | --- | --- | --- |
+| o1 runner (x -0.29) | sound part | 9.30 mm from the same tube's upright at (-0.285, 0.202, 0.234), 51 sections, rms 1.2 mm, 4.2 cm past the region, through the front bend | 47 cm replaced, 73 of 79 sections swollen, end ratios 1.32 / 1.12, joins 1.8 / 0.7 mm (max 4.3), envelope 100 % |
+| o2 runner (x +0.29) | sound part | 11.30 mm from the same tube's back crossbar at (-0.107, 0.021, -0.314), 14 sections, rms 1.6 mm, 38.6 cm along the tube (its front bend is lost in the trace) | 47 cm, 59 swollen, end ratios 0.88 / 0.99, joins 1.3 / 1.7 mm (max 5.2), envelope 98 % |
+| o3 upright | sound ends | 9.29 mm | 48/48 kept, rms 1.2 mm, joins 0.5 / 2.1 mm (max 6.0), envelope 99.9 % |
+| o4 upright | sound ends | 8.31 mm | 48/48 kept, rms 1.0 mm, joins 0.8 / 1.2 mm, envelope 99.8 % |
+
+Twins agree within the limit (runners 9.3 / 11.3 mm: 2.0 mm <= max(2 mm, 20 %)). Renders: `after-*` (this run), `after-v1-*`
+(12.2), `before-*`, metrics `metrics.json` / `metrics-v1.json`. Open: the two runners take different sound parts (upright vs
+crossbar), so their radii differ by 2 mm though they are one tube on the real chair; the swollen remains at the bends stay as
+scanned (outside the boxes); the box widening is a hand-written choice that a real INSPECT may or may not make.
+
+**Tests added.** API: the T1 prompt pinned, v1/v2 answers, instance keys, the reserve and the T3 affordability, the second look's
+reversed frames and view order, `MATERIAL_NOT_CONFIRMED`, the deadline re-read (`NO_SECOND_VOTE`), the projection's `radiusFrom`.
+Worker: the sound-part, joins, details, prism and per-scan checks. Blender: noisy and rough chrome, the lug, a sled runner swollen
+up to its bend (sound-part fit, radius 11.97 mm from the upright beyond the region, centreline within 3 mm), a swollen tube with
+no sound part (refused), crossing tubes.

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  finalShaOf, findingKey, needsTwoVotes, pendingSecondVote, refineCap, refinePlan, refineWorstCaseMicroUsd, replacedParts, runModeOf, stepVerdict, triedKeys,
+  finalShaOf, findingKey, judgeReserveMicroUsd, judgeWorstCaseMicroUsd, needsTwoVotes, pendingSecondVote, refineCap, refinePlan, refineWorstCaseMicroUsd,
+  replacedParts, runModeOf, stepVerdict, t3StepAffordable, triedKeys,
   type PlannedOp,
 } from './refine-plan';
 import type { RefineAnswer, RefineFinding } from './refine-schema';
@@ -177,6 +178,35 @@ describe('OC-11 slice 3 refinePlan: T3 part replacement (plan-v2)', () => {
     expect(refinePlan(answer([tube()], chair), { ...t3, closedSide: 'bottom' }).refused).toEqual([{ findingId: 'f1', reason: 'ON_SUSPECT_SIDE' }]);
     expect(refinePlan(answer([tube(), tube()], chair), { ...t3, replaced: 5 }).refused).toEqual([{ findingId: 'f2', reason: 'PART_CAP' }]);
     expect(refinePlan(answer([tube()], chair), { ...t3, tried: new Set([findingKey(tube())]) }).refused).toEqual([{ findingId: 'f1', reason: 'ALREADY_TRIED' }]);
+  });
+
+  it('a rejected left runner does not block the right one: the tried key names the instance', () => {
+    const left = tube();
+    const right = tube({ regions: [{ view: 'left', x0: 0.2, y0: 0.85, x1: 0.8, y1: 0.95 }, { view: 'bottom', x0: 0.15, y0: 0.2, x1: 0.3, y1: 0.8 }] });
+    const tried = triedKeys([{ kind: 'APPLY', verdict: 'REJECTED', plan: refinePlan(answer([left], chair), t3).plan }]);
+    expect(refinePlan(answer([left], chair), { ...t3, tried }).refused).toEqual([{ findingId: 'f1', reason: 'ALREADY_TRIED' }]);
+    expect(refinePlan(answer([right], chair), { ...t3, tried }).plan!.ops).toHaveLength(1);
+    // The same tube boxed a little differently by a later look is still the same instance.
+    const nudged = tube({ regions: [{ view: 'left', x0: 0.22, y0: 0.86, x1: 0.78, y1: 0.95 }, { view: 'bottom', x0: 0.71, y0: 0.22, x1: 0.84, y1: 0.79 }] });
+    expect(refinePlan(answer([nudged], chair), { ...t3, tried }).refused).toEqual([{ findingId: 'f1', reason: 'ALREADY_TRIED' }]);
+    // T1 keys are unchanged.
+    expect(findingKey(finding())).toBe('HOLE:BACK:CLOSE_OPENING');
+  });
+
+  it('the judgement\'s reserve and a T3 step\'s two looks under the scan\'s cap (rule 33 a)', () => {
+    const judge = judgeWorstCaseMicroUsd('claude-opus-5-5');
+    const worst = refineWorstCaseMicroUsd('claude-opus-5-5');
+    expect(judge).toBe(320_000n);
+    expect(worst).toBe(360_000n);
+    // Before any look the worst case is reserved; after, the run's dearest look.
+    expect(judgeReserveMicroUsd([], judge)).toBe(judge);
+    expect(judgeReserveMicroUsd([{ kind: 'INSPECT', costMicroUsd: 110_000n }, { kind: 'INSPECT', costMicroUsd: 140_000n }, { kind: 'APPLY', costMicroUsd: null }], judge)).toBe(140_000n);
+    expect(t3StepAffordable({ spent: 120_000n, worstCase: worst, reserve: 120_000n, scanCapMicroUsd: 1_000_000n })).toBe(true);
+    expect(t3StepAffordable({ spent: 240_000n, worstCase: worst, reserve: 120_000n, scanCapMicroUsd: 1_000_000n })).toBe(false);
+    const settings = { scanCapMicroUsd: 1_000_000n, vendorDaily: 10, monthlyBudgetMicroUsd: 120_000_000n };
+    const base = { settings, worstCase: worst, monthSpent: 0n, captureCeiling: 200_000_000n, vendorRunsToday: 0, calledBefore: true };
+    expect(refineCap({ ...base, spent: 400_000n, reserve: 120_000n })).toBeNull();
+    expect(refineCap({ ...base, spent: 600_000n, reserve: 120_000n })).toBe('SCAN_CAP');
   });
 
   it('counts the replaced parts of accepted T3 steps and finds a step waiting for its second vote', () => {

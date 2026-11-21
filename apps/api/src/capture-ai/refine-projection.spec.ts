@@ -26,6 +26,10 @@ describe('OC-11 slice 3: adminRefine on a T3 step', () => {
     const run = { id: 'run', status: 'DONE', mode: 'ENFORCED', end_reason: 'NOTHING_TO_FIX', apply_steps: 1, steps_applied: 1, spent_micro_usd: 360000n,
       final_sha256: 'c1', root_sha256: 'r', deadline_at: new Date(0), created_at: new Date(0), finished_at: null };
     const projected = await adminRefine({ run, steps, child: { id: 'child', repairSourceAssetId: 'root', repairMetadata: {} } }, storage);
+    const rule38 = { ...steps[2]!, result: { operations: [{ id: 'o1', op: 'replace_tube', status: 'APPLIED', code: null,
+      fit: { radius: 0.0093, mode: 'SOUND_PART', soundPart: { radius: 0.0093, sections: 51, distance: 0.042, at: [-0.2845, 0.2021, 0.2341], rms: 0.001, spread: 0.0009 } } }] } };
+    const fromSound = await adminRefine({ run, steps: [steps[0]!, steps[1]!, rule38, steps[3]!, steps[4]!], child: { id: 'child', repairSourceAssetId: 'root', repairMetadata: {} } }, storage);
+    expect(fromSound.steps[2]!.ops[0]!.fit).toEqual({ radius: 0.0093, mode: 'SOUND_PART', radiusFrom: { radius: 0.0093, sections: 51, distance: 0.042, at: [-0.2845, 0.2021, 0.2341] } });
     expect(projected.steps[2]!.ops).toEqual([{ id: 'o1', op: 'replace_tube', findingId: 'f1', code: 'MELTED_SURFACE', part: 'CANTILEVER_TUBE', frames: [4],
       status: 'APPLIED', refusal: null, verdict: 'FIXED', material: 'metal_chrome', secondVerdict: 'FIXED',
       fit: { radius: 0.0093, rmsKept: 0.0012, coverage: 0.99, envelopeShare: 0.999, kept: 49, slices: 49, joinSteps: [0.0005] } }]);

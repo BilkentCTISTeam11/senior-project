@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MAX_OPTIONAL_PARAMS, MAX_UNION_PARAMS } from '../ai/provider-schema';
-import { REFINE_SCHEMA, refineAnswerOf, refineProvider } from './refine-schema';
+import { REFINE_SCHEMA, REFINE_SCHEMA_T1, refineAnswerOf, refineProvider, refineProviderT1 } from './refine-schema';
 
 const finding = (change: Record<string, unknown> = {}) => ({
   id: 'f1', code: 'SURROUNDINGS_FUSED', severity: 'major', part: 'FLOOR', shape: 'FLAT', material: 'UNKNOWN',
@@ -51,8 +51,20 @@ describe('OC-11 slice 2a: the INSPECT answer (refine-inspect-v1)', () => {
   });
 
   it('keeps one verdict per listed operation and drops the others', () => {
-    const parsed = refineAnswerOf(answer({ previous: [{ op: 'o1', verdict: 'FIXED' }, { op: 'o1', verdict: 'WORSE' }, { op: 'o7', verdict: 'FIXED' }] }),
+    const m = { material: 'UNKNOWN' };
+    const parsed = refineAnswerOf(answer({ previous: [{ op: 'o1', verdict: 'FIXED', ...m }, { op: 'o1', verdict: 'WORSE', ...m }, { op: 'o7', verdict: 'FIXED', ...m }] }),
       { frameCount: 10, ops: ['o1', 'o2'] })!;
-    expect(parsed.previous).toEqual([{ op: 'o1', verdict: 'FIXED' }]);
+    expect(parsed.previous).toEqual([{ op: 'o1', verdict: 'FIXED', ...m }]);
+  });
+
+  it('slice 3 review: with only T1 on the answer is v1 (no material anywhere); v2 requires it on verdicts too', () => {
+    const v1Finding = { ...finding() } as Record<string, unknown>;
+    delete v1Finding.material;
+    const v1 = answer({ findings: [v1Finding], previous: [{ op: 'o1', verdict: 'FIXED' }] });
+    expect(refineAnswerOf(v1, { frameCount: 10, ops: ['o1'], t1Only: true })).toEqual(v1);
+    expect(refineAnswerOf(answer(), { frameCount: 10, ops: [], t1Only: true })).toBeUndefined();
+    expect(refineAnswerOf(answer({ previous: [{ op: 'o1', verdict: 'FIXED' }] }), { frameCount: 10, ops: ['o1'] })).toBeUndefined();
+    expect(refineProviderT1.unionParams).toBe(0);
+    expect(JSON.stringify(REFINE_SCHEMA_T1)).not.toContain('material');
   });
 });

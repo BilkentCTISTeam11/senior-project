@@ -99,10 +99,16 @@ export const tubeFitSchema = z.object({
   splits: count.optional(), reference: nonnegative.optional(),
   fragments: count.optional(), removedArea: nonnegative.optional(), removedFaces: count.optional(), removedOutsideRegion: count.optional(),
   removedExtent: extentSchema.optional(), cutLoops: z.number().int().min(-1).optional(),
-  joins: z.array(z.object({ step: nonnegative, max: nonnegative, vertices: count }).strict()).max(2).optional(),
+  joins: z.array(z.object({ step: nonnegative, max: nonnegative, vertices: count, penetration: nonnegative, band: finite, radius: nonnegative }).strict()).max(2).optional(),
+  /** SOUND_ENDS: refitted between sound ends in the region (slice 3); SOUND_PART: rule 38, the radius from the same tube's sound part. */
+  mode: z.enum(['SOUND_ENDS', 'SOUND_PART']).optional(),
+  soundPart: z.object({ radius: nonnegative, rms: nonnegative, spread: nonnegative, sections: count, distance: nonnegative, at: point }).strict().optional(),
+  traced: count.optional(), swollen: count.optional(), endRatios: z.array(nonnegative).max(2).optional(), details: count.optional(),
+  soundEndsRefusal: z.string().max(40).optional(), soundPartRefusal: z.string().max(40).optional(), damageBeyond: z.boolean().optional(),
   crossings: count.optional(), insideFaces: count.optional(), envelopeShare: fraction.optional(),
   colour: point.optional(), addedFaces: count.optional(), addedArea: nonnegative.optional(),
-  region: extentSchema.optional(), centreline: z.array(point).max(32).optional(), twinRadius: nonnegative.optional(),}).strict();
+  region: extentSchema.optional(), centreline: z.array(point).max(32).optional(), twinRadius: nonnegative.optional(),
+}).strict();
 export type TubeFit = z.infer<typeof tubeFitSchema>;
 
 export const refineOpResultSchema = z.object({

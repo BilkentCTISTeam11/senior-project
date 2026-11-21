@@ -41,30 +41,49 @@ export const REFINE_MAX_FINDINGS = 8;
 export const REFINE_MAX_REGIONS = 3;
 export const REFINE_MAX_FRAMES = 3;
 
+/** With only T1 on, the answer is slice 2a's (`refine-inspect-v1`, no material): T1-only calls are unchanged. */
+export const REFINE_SCHEMA_VERSION_T1 = 'refine-inspect-v1';
+
 const fraction = z.number();
+const findingFields = {
+  id: z.string(),
+  code: z.enum(JUDGE_FLAW_CODES),
+  severity: z.enum(JUDGE_SEVERITIES),
+  part: z.enum(REFINE_PARTS),
+  shape: z.enum(REFINE_SHAPES),
+  regions: z.array(z.strictObject({ view: z.enum(JUDGE_VIEWS), x0: fraction, y0: fraction, x1: fraction, y1: fraction })),
+  frames: z.array(z.number().int()),
+  action: z.enum(REFINE_ACTIONS),
+  confidence: z.enum(REFINE_CONFIDENCE),
+};
+/** v1 (T1 only, slice 2a). */
+export const refineAnswerShapeT1 = z.strictObject({
+  score: z.number().int(),
+  productKind: z.enum(REFINE_PRODUCT_KINDS),
+  findings: z.array(z.strictObject(findingFields)),
+  previous: z.array(z.strictObject({ op: z.string(), verdict: z.enum(REFINE_VERDICTS) })),
+});
+/** v2 (T1 and T3): the material on every finding and on every verdict (the replaced part's, UNKNOWN for other operations). */
 export const refineAnswerShape = z.strictObject({
   score: z.number().int(),
   productKind: z.enum(REFINE_PRODUCT_KINDS),
-  findings: z.array(z.strictObject({
-    id: z.string(),
-    code: z.enum(JUDGE_FLAW_CODES),
-    severity: z.enum(JUDGE_SEVERITIES),
-    part: z.enum(REFINE_PARTS),
-    shape: z.enum(REFINE_SHAPES),
-    material: z.enum(REFINE_MATERIALS),
-    regions: z.array(z.strictObject({ view: z.enum(JUDGE_VIEWS), x0: fraction, y0: fraction, x1: fraction, y1: fraction })),
-    frames: z.array(z.number().int()),
-    action: z.enum(REFINE_ACTIONS),
-    confidence: z.enum(REFINE_CONFIDENCE),
-  })),
-  previous: z.array(z.strictObject({ op: z.string(), verdict: z.enum(REFINE_VERDICTS) })),
+  findings: z.array(z.strictObject({ ...findingFields, material: z.enum(REFINE_MATERIALS) })),
+  previous: z.array(z.strictObject({ op: z.string(), verdict: z.enum(REFINE_VERDICTS), material: z.enum(REFINE_MATERIALS) })),
 });
-export type RefineAnswer = z.infer<typeof refineAnswerShape>;
-export type RefineFinding = RefineAnswer['findings'][number];
+type AnswerV2 = z.infer<typeof refineAnswerShape>;
+/** A finding as stored: `material` only in v2 answers. */
+export type RefineFinding = Omit<AnswerV2['findings'][number], 'material'> & { material?: RefineMaterial };
+export type RefineAnswer = Omit<AnswerV2, 'findings' | 'previous'> & {
+  findings: RefineFinding[];
+  previous: { op: string; verdict: RefineVerdict; material?: RefineMaterial }[];
+};
 
 export const refineProvider = providerSchema(refineAnswerShape);
-/** The JSON schema passed as `schema` to `AiClient.generate` (feature `capture-refine`). Deep-frozen. */
+export const refineProviderT1 = providerSchema(refineAnswerShapeT1);
+/** The JSON schema passed as `schema` to `AiClient.generate` (feature `capture-refine`). Deep-frozen. T3 on: v2. */
 export const REFINE_SCHEMA = refineProvider.schema as Readonly<Record<string, unknown>>;
+/** T1 only: v1, slice 2a's. */
+export const REFINE_SCHEMA_T1 = refineProviderT1.schema as Readonly<Record<string, unknown>>;
 
 const inUnit = (v: number) => Number.isFinite(v) && v >= 0 && v <= 1;
 
@@ -77,10 +96,10 @@ const inUnit = (v: number) => Number.isFinite(v) && v >= 0 && v <= 1;
  *  - findings after the eighth; the rest are renumbered f1, f2, ... in their order;
  *  - a verdict for an operation that was not listed (`ops`), or a second verdict for one.
  */
-export function refineAnswerOf(json: unknown, context: { frameCount: number; ops: readonly string[] }): RefineAnswer | undefined {
-  const parsed = refineAnswerShape.safeParse(json);
+export function refineAnswerOf(json: unknown, context: { frameCount: number; ops: readonly string[]; t1Only?: boolean }): RefineAnswer | undefined {
+  const parsed = (context.t1Only ? refineAnswerShapeT1 : refineAnswerShape).safeParse(json);
   if (!parsed.success) return undefined;
-  const answer = parsed.data;
+  const answer = parsed.data as RefineAnswer;
   if (answer.score < 0 || answer.score > 100) return undefined;
   const findings: RefineFinding[] = [];
   for (const finding of answer.findings) {

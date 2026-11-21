@@ -13,12 +13,13 @@ import { isRefineRenderKey, reviewManifestEntries, REVIEW_VIEWS } from '../stora
 import { CaptureJudgeService, JUDGE_REVIEW_READER, type JudgeReviewReader } from './capture-judge.service';
 import { judgeCallTimeoutMs, judgeEvidence, judgeFailureOf, judgeGate, sizeMm } from './judge-rules';
 import {
-  finalShaOf, needsTwoVotes, pendingSecondVote, REFINE_PLAN_VERSION, refineCap, refinePlan, refineWorstCaseMicroUsd, replacedParts, runModeOf, stepVerdict, triedKeys,
+  finalShaOf, judgeReserveMicroUsd, judgeWorstCaseMicroUsd, needsTwoVotes, pendingSecondVote, REFINE_PLAN_VERSION, refineCap, refinePlan, refineWorstCaseMicroUsd,
+  replacedParts, runModeOf, stepVerdict, t3StepAffordable, triedKeys,
   type RefineEndReason, type RefinePlan,
   type RefineSettings,
 } from './refine-plan';
-import { REFINE_PROMPT_VERSION, REFINE_SHEET_LABEL, REFINE_SYSTEM, refineFrameLabel, refineRenderLabel, refineTask } from './refine-prompt';
-import { REFINE_SCHEMA, REFINE_SCHEMA_VERSION, refineAnswerOf, type RefineAnswer } from './refine-schema';
+import { REFINE_PROMPT_VERSION, REFINE_PROMPT_VERSION_T1, REFINE_SHEET_LABEL, REFINE_SYSTEM, REFINE_SYSTEM_T1, refineFrameLabel, refineRenderLabel, refineTask } from './refine-prompt';
+import { REFINE_SCHEMA, REFINE_SCHEMA_T1, REFINE_SCHEMA_VERSION, REFINE_SCHEMA_VERSION_T1, refineAnswerOf, type RefineAnswer } from './refine-schema';
 import { CaptureRefineStore, type ClaimedRefineRun, type RefineFacts, type RefineStep } from './refine-store';
 
 /** The worker jobs of a run, behind a seam (tests put a fake in). */
@@ -148,6 +149,8 @@ export class CaptureRefineRunner implements OnApplicationBootstrap, OnModuleDest
     // Slice 3 (R6.3): a T3 step one INSPECT accepted waits for its second vote on the same candidate.
     const pending = pendingSecondVote(steps);
     if (last.kind === 'INSPECT' && !pending) return this.plan(run, steps);
+    // The second look comes in the same hop as the first: the deadline is read again from the database before it.
+    if (pending) run = { ...run, deadlinePassed: await this.store.deadlinePassed(run.id) };
     // A candidate to inspect: c0 (PREPARE), an APPLY's output, or a T3 APPLY's output for its second vote.
     const target = pending ?? last;
     const candidate = target.outSha256!;
@@ -178,6 +181,8 @@ export class CaptureRefineRunner implements OnApplicationBootstrap, OnModuleDest
   private async inspect(run: ClaimedRefineRun, steps: RefineStep[], facts: RefineFacts, candidate: string, last: RefineStep, vote: 1 | 2 = 1): Promise<RefineOutcome> {
     const settings = this.settings;
     const vendorId = facts.vendorId!;
+    // Slice 3 review: with only T1 on, the call is slice 2a's exactly (prompt and schema v1).
+    const t1Only = !settings.tiers.includes('T3');
     // Evidence and consent (R7.5): the newest live set at the required version, its uploader's grant now.
     const set = judgeEvidence(await this.evidence.forAsset(run.rootAssetId), this.judgements.requiredConsentVersion);
     if (!set) {
@@ -200,6 +205,7 @@ export class CaptureRefineRunner implements OnApplicationBootstrap, OnModuleDest
       settings, worstCase, spent: run.spentMicroUsd, monthSpent,
       captureCeiling: this.config.aiCapture.monthlyBudgetMicroUsd,
       vendorRunsToday: calledBefore ? 0 : await this.store.vendorRunsToday(vendorId, run.id), calledBefore,
+      reserve: judgeReserveMicroUsd(steps, judgeWorstCaseMicroUsd(modelForFeature('capture-judge', this.config))),
     });
     if (cap) return this.finish(run, cap);
     const crossed = await this.ai.captureCeilings('capture-refine', vendorId, AI_TOKEN_CAPS['capture-refine']);
@@ -219,7 +225,11 @@ export class CaptureRefineRunner implements OnApplicationBootstrap, OnModuleDest
       while (frames.length > 1 && frames.reduce((sum, b) => sum + Math.ceil(b.length / 3) * 4, 0) > room) frames.pop();
       frameCount = frames.length;
       const [widthMm, depthMm, heightMm] = sizeMm(facts);
-      message = refineMessage(frames, views, sheet, refineTask({ category: facts.categoryName, widthMm, depthMm, heightMm, frames: frames.length,
+      // The second look (two of two) sees the same evidence differently: the frames in the reverse order and the six views in
+      // another order, so it is not a replay of the first look's reading (the answer's frame numbers are mapped back).
+      const shownFrames = vote === 2 ? [...frames].reverse() : frames;
+      const shownViews = vote === 2 ? SECOND_LOOK_VIEWS.map((v) => views.find((x) => x.view === v)!).filter(Boolean) : views;
+      message = refineMessage(shownFrames, shownViews, sheet, refineTask({ category: facts.categoryName, widthMm, depthMm, heightMm, frames: frames.length,
         ops: appliedOps.map((o) => ({ id: o.id, code: o.code, part: o.part, op: o.op })) }));
     } catch (error) {
       if (error instanceof NotFoundException) return this.finish(run, 'EVIDENCE_MISSING');
@@ -235,12 +245,13 @@ export class CaptureRefineRunner implements OnApplicationBootstrap, OnModuleDest
     let answeredBy: string;
     try {
       const result = await this.ai.generate<RefineAnswer>({
-        feature: 'capture-refine', vendorId, leaseScope: 'refine', operationId, systemPrefix: REFINE_SYSTEM, schema: REFINE_SCHEMA as Record<string, unknown>,
+        feature: 'capture-refine', vendorId, leaseScope: 'refine', operationId, systemPrefix: t1Only ? REFINE_SYSTEM_T1 : REFINE_SYSTEM,
+        schema: (t1Only ? REFINE_SCHEMA_T1 : REFINE_SCHEMA) as Record<string, unknown>,
         messages: [message], effort: 'medium', maxTokens: AI_TOKEN_CAPS['capture-refine'], timeoutMs: judgeCallTimeoutMs(this.config.ai.leaseTtlSeconds),
-        parse: (json) => refineAnswerOf(json, { frameCount, ops: appliedOps.map((o) => o.id) }) ?? (undefined as unknown as RefineAnswer),
+        parse: (json) => refineAnswerOf(json, { frameCount, ops: appliedOps.map((o) => o.id), t1Only }) ?? (undefined as unknown as RefineAnswer),
         signal: this.abort.signal,
       });
-      answer = result.data;
+      answer = vote === 2 ? withFramesReversed(result.data, frameCount) : result.data;
       answeredBy = result.model;
     } catch (error) {
       // The judge's failure table (`judgeFailureOf`): `delay` (busy, rate limited) is tried again without counting; `retry`
@@ -270,11 +281,14 @@ export class CaptureRefineRunner implements OnApplicationBootstrap, OnModuleDest
       const decided = stepVerdict({ appliedOps, answer, previousScore, madeCandidate: candidate !== null });
       // Slice 3: a T3 step this first look accepts waits for its second vote (the APPLY stays undecided).
       if (decided.accepted && vote === 1 && needsTwoVotes(appliedStep.plan)) firstVote = true;
-      else verdict = { n: appliedStep.n, accepted: decided.accepted, code: decided.accepted ? null : `${vote === 2 ? 'SECOND_VOTE_' : ''}${decided.code}`, outSha256: candidate };
+      else if (decided.accepted && vote === 2 && !chromeConfirmed(appliedOps, steps.at(-1)?.answer as RefineAnswer | undefined, answer)) {
+        // A tube given chrome stays only when both looks say its photos show chrome (rule 33 b).
+        verdict = { n: appliedStep.n, accepted: false, code: 'MATERIAL_NOT_CONFIRMED', outSha256: candidate };
+      } else verdict = { n: appliedStep.n, accepted: decided.accepted, code: decided.accepted ? null : `${vote === 2 ? 'SECOND_VOTE_' : ''}${decided.code}`, outSha256: candidate };
     }
     const n = run.step + 1;
     const stored = await this.store.recordInspect(run, { id: stepId, n, inSha256: candidate, answer, model: answeredBy, costMicroUsd: cost, spentMicroUsd,
-      evidenceId: set.id, versions: { prompt: REFINE_PROMPT_VERSION, schema: REFINE_SCHEMA_VERSION, plan: REFINE_PLAN_VERSION },
+      evidenceId: set.id, versions: { prompt: t1Only ? REFINE_PROMPT_VERSION_T1 : REFINE_PROMPT_VERSION, schema: t1Only ? REFINE_SCHEMA_VERSION_T1 : REFINE_SCHEMA_VERSION, plan: REFINE_PLAN_VERSION },
       ...(appliedStep && (firstVote || vote === 2) ? { vote: { vote, confirms: appliedStep.n } } : {}) }, verdict);
     if (!stored) return 'lost';
     const accepted = verdict?.accepted === true;
@@ -297,6 +311,12 @@ export class CaptureRefineRunner implements OnApplicationBootstrap, OnModuleDest
     const prepare = steps.find((s) => s.kind === 'PREPARE')?.result as { closedSide?: string | null } | undefined;
     const { plan } = refinePlan(source.answer as RefineAnswer, { tiers: settings.tiers, tried, closedSide: prepare?.closedSide ?? null, replaced: replacedParts(steps) });
     if (!plan) return this.finish(run, 'NOTHING_TO_FIX');
+    if (plan.tier === 'T3') {
+      // Both looks of a T3 step and the judgement's reserve must fit under the scan's cap before it is planned.
+      const worstCase = refineWorstCaseMicroUsd(modelForFeature('capture-refine', this.config));
+      const reserve = judgeReserveMicroUsd(steps, judgeWorstCaseMicroUsd(modelForFeature('capture-judge', this.config)));
+      if (!t3StepAffordable({ spent: run.spentMicroUsd, worstCase, reserve, scanCapMicroUsd: settings.scanCapMicroUsd })) return this.finish(run, 'SCAN_CAP');
+    }
     const nonce = randomUUID();
     if (!(await this.store.startApply(run, run.step + 1, plan, nonce))) return 'lost';
     await this.enqueue({ type: 'refine-apply', runId: run.id, nonce });
@@ -387,6 +407,20 @@ export class CaptureRefineRunner implements OnApplicationBootstrap, OnModuleDest
     }
     return sharp({ create: { width: 768, height: 512, channels: 3, background: { r: 46, g: 46, b: 46 } } }).composite(tiles).png().toBuffer();
   }
+}
+
+/** The second look's order of the six views (the first look's is REVIEW_VIEWS: front, back, left, right, top, bottom). */
+export const SECOND_LOOK_VIEWS = ['bottom', 'right', 'top', 'left', 'back', 'front'] as const;
+
+/** The second look saw the frames in reverse: its cited frame numbers are mapped back to the first look's numbering. */
+export function withFramesReversed(answer: RefineAnswer, frameCount: number): RefineAnswer {
+  return { ...answer, findings: answer.findings.map((f) => ({ ...f, frames: f.frames.map((n) => frameCount + 1 - n) })) };
+}
+
+/** Every replaced tube given chrome is called chrome by both looks' verdicts (rule 33 b: chrome only when the photos show it). */
+export function chromeConfirmed(ops: readonly { id: string; op: string; material?: string }[], first: RefineAnswer | undefined, second: RefineAnswer): boolean {
+  return ops.filter((o) => o.op === 'replace_tube' && o.material === 'metal_chrome').every((o) =>
+    [first, second].every((look) => look?.previous.find((p) => p.op === o.id)?.material === 'CHROME'));
 }
 
 /** The one user message: frames (the last one a cache breakpoint), the candidate's views, the uploaded scan's sheet, the task. */

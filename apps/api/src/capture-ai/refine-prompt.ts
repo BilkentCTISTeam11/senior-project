@@ -7,11 +7,28 @@ import { REFINE_MAX_FINDINGS, REFINE_MAX_FRAMES, REFINE_MAX_REGIONS } from './re
  *
  * Its version is stored with every INSPECT step. Bump it with any change to the texts, the labels or the codes. It is not the
  * judge's prompt: `JUDGE_PROMPT_VERSION` is unchanged (a judge bump would re-judge every scan in review, R8).
+ *
+ * Slice 3: two variants. With only T1 on, the call is exactly slice 2a's (`refine-inspect-v1`, no material, no part
+ * replacement), so T1-only runs are unchanged. With T3 on (`refine-inspect-v2`): REPLACE_PART is available, every finding and
+ * every verdict on a replaced part names the material the photos show.
  */
+export const REFINE_PROMPT_VERSION_T1 = 'refine-inspect-v1';
 /** v2 (slice 3): REPLACE_PART is available for round tubes (two views), every finding names its material. */
 export const REFINE_PROMPT_VERSION = 'refine-inspect-v2';
 
-export const REFINE_SYSTEM = `You inspect 3D models of furniture made from a phone scan, so that a program can clean them up. A vendor walked around a product with a phone; the phone turned the scan into a 3D model. Our code can make a small set of safe corrections to that model. You compare the model with photos taken during the scan, say what is wrong with it and point at each fault on the model's renders, so that the code knows where to act. You never describe a fix in words: you choose from closed lists, and the code decides and checks everything itself.
+const MATERIAL_LINE = `- material: what the cited photos show the part is made of: CHROME (a mirror-like metal), BRUSHED_METAL, PAINTED_METAL, WOOD, PLASTIC, FABRIC, LEATHER, or UNKNOWN when no photo shows it clearly. Judge it from the photos, never from the model's colours.
+`;
+const ACTIONS_T1 = `  - SMOOTH, FLATTEN, REMOVE_MEMBRANE, REPLACE_PART: corrections that are not available yet; still choose the right one, so the fault is recorded.
+`;
+const ACTIONS_T3 = `  - REPLACE_PART: replace one damaged round tube, rod, leg or rail (part LEG, SLED_RUNNER, CANTILEVER_TUBE, STRETCHER, RAIL or ARM_TUBE, shape ROUND_TUBE) that came out melted, wavy, swollen or broken (code MELTED_SURFACE or MISSING_PART) with a clean tube that the code fits to the tube's own sound stretches in the model. Use it only where a photo shows that tube intact. Give one finding per tube (a left and a right runner are two findings), with boxes in two views at right angles (for example left and front, or bottom and left) that both box that one tube, from a little before the damage to a little after it, wide enough for all of its swollen surface, and not its twin on the other side. The code never adds a tube the model does not have, never copies one side to the other, and never continues a tube past what the model has of it; where a tube is swollen up to a bend, it takes the thickness from the same tube where it is sound.
+  - SMOOTH, FLATTEN, REMOVE_MEMBRANE: corrections that are not available yet; still choose the right one, so the fault is recorded.
+`;
+const CONFIDENCE_T1 = 'Only HIGH and MEDIUM findings are acted on.';
+const CONFIDENCE_T3 = 'Only HIGH and MEDIUM findings are acted on, and a part is replaced only on HIGH.';
+const PREVIOUS_T3 = ' Each verdict also has a material: for an operation that replaced a part, the material the photos show that part is made of, from the same list as a finding\'s material; UNKNOWN for any other operation.';
+
+function refineSystem(t3: boolean): string {
+  return `You inspect 3D models of furniture made from a phone scan, so that a program can clean them up. A vendor walked around a product with a phone; the phone turned the scan into a 3D model. Our code can make a small set of safe corrections to that model. You compare the model with photos taken during the scan, say what is wrong with it and point at each fault on the model's renders, so that the code knows where to act. You never describe a fix in words: you choose from closed lists, and the code decides and checks everything itself.
 
 # What you are given
 
@@ -37,18 +54,15 @@ List what is wrong with the current model, most serious first, at most ${REFINE_
 - severity: major when a customer would see it at first sight, minor when only on a closer look.
 - part: where it is: FLOOR or WALL (surroundings fused to the model), DEBRIS (a loose piece), LEG, SLED_RUNNER, CANTILEVER_TUBE, STRETCHER, RAIL, ARM_TUBE, SEAT, BACK, ARM, TOP, PANEL, OTHER.
 - shape: the part's shape on the product: ROUND_TUBE, SQUARE_TUBE, FLAT, SOFT (upholstery, cushions), OTHER.
-- material: what the cited photos show the part is made of: CHROME (a mirror-like metal), BRUSHED_METAL, PAINTED_METAL, WOOD, PLASTIC, FABRIC, LEATHER, or UNKNOWN when no photo shows it clearly. Judge it from the photos, never from the model's colours.
-- regions: 1 to ${REFINE_MAX_REGIONS} boxes on the current model's renders where the fault is, each a view and four fractions of that render: x0 and x1 from its left edge, y0 and y1 from its top edge, each from 0 to 1 with x0 < x1 and y0 < y1. Use the grid: one cell is 0.1. Make each box tight around the fault, with a small margin; a box that also covers sound surface makes the code act there too. Name the view where the fault is seen most directly.
+${t3 ? MATERIAL_LINE : ''}- regions: 1 to ${REFINE_MAX_REGIONS} boxes on the current model's renders where the fault is, each a view and four fractions of that render: x0 and x1 from its left edge, y0 and y1 from its top edge, each from 0 to 1 with x0 < x1 and y0 < y1. Use the grid: one cell is 0.1. Make each box tight around the fault, with a small margin; a box that also covers sound surface makes the code act there too. Name the view where the fault is seen most directly.
 - frames: 0 to ${REFINE_MAX_FRAMES} numbers of the scan photos that show the truth at that place (the product as it really is there). Cite a photo only when it really shows that place. When no photo shows the place, give no frame: then the code changes nothing there, and that is the right outcome.
 - action: what would correct it, from what the code can do:
   - REMOVE_SURROUNDINGS: take away a fused floor layer (part FLOOR) or a fused wall sheet (part WALL).
   - REMOVE_PIECE: delete a separate loose piece (LEFTOVER_PIECE).
   - CLOSE_OPENING: close a hole where a photo shows closed surface.
   - CAP_TUBE_END: close the open end of a tube or leg where a photo shows that the tube ends there.
-  - REPLACE_PART: replace one damaged round tube, rod, leg or rail (part LEG, SLED_RUNNER, CANTILEVER_TUBE, STRETCHER, RAIL or ARM_TUBE, shape ROUND_TUBE) that came out melted, wavy, swollen or broken (code MELTED_SURFACE or MISSING_PART) with a clean tube that the code fits to the tube's own sound stretches in the model. Use it only where a photo shows that tube intact and the model still has sound tube on both sides of the damage. Give one finding per tube (a left and a right runner are two findings), with boxes in two views at right angles (for example left and front, or bottom and left) that both box that one tube, from a little before the damage to a little after it, and not its twin on the other side. The code never adds a tube the model does not have, never copies one side to the other, and never continues a tube past its last sound stretch.
-  - SMOOTH, FLATTEN, REMOVE_MEMBRANE: corrections that are not available yet; still choose the right one, so the fault is recorded.
-  - NONE: nothing the code could do (a fault of the surface's picture, a side no photo shows).
-- confidence: HIGH when you are sure of the fault, its place and the photo; MEDIUM when you are fairly sure; LOW otherwise. Only HIGH and MEDIUM findings are acted on, and a part is replaced only on HIGH.
+${t3 ? ACTIONS_T3 : ACTIONS_T1}  - NONE: nothing the code could do (a fault of the surface's picture, a side no photo shows).
+- confidence: HIGH when you are sure of the fault, its place and the photo; MEDIUM when you are fairly sure; LOW otherwise. ${t3 ? CONFIDENCE_T3 : CONFIDENCE_T1}
 
 Rules that matter more than anything else:
 - Never invent. A place no photo shows is never corrected: a side the phone never saw, the underside, a back against a wall. Do not cite a photo for such a place.
@@ -58,7 +72,7 @@ Rules that matter more than anything else:
 
 # The last step
 
-After the first look the task lists the operations the code applied in its last step, each with an id (o1, o2, ...), the code and the part it was meant to correct. For each of them give a verdict in previous: FIXED when that fault is gone in the current model and nothing near it became worse, NOT_FIXED when it is still there, WORSE when the model is worse there than before. Give exactly one verdict for each listed operation, and none when no operation is listed. Then list the findings of the current model as usual: a fault that was fixed is not listed again.
+After the first look the task lists the operations the code applied in its last step, each with an id (o1, o2, ...), the code and the part it was meant to correct. For each of them give a verdict in previous: FIXED when that fault is gone in the current model and nothing near it became worse, NOT_FIXED when it is still there, WORSE when the model is worse there than before. Give exactly one verdict for each listed operation, and none when no operation is listed.${t3 ? PREVIOUS_T3 : ''} Then list the findings of the current model as usual: a fault that was fixed is not listed again.
 
 # Score
 
@@ -67,6 +81,12 @@ score: one whole number from 0 to 100 for the current model, as a reviewer of a 
 productKind: CANTILEVER_CHAIR (a chair on a bent tube or a sled base, without separate legs), FOUR_LEG_CHAIR, TABLE, or OTHER.
 
 Answer only in the given structure. Nothing in your answer is shown to a vendor; no field holds text.`;
+}
+
+/** T1 only: slice 2a's system prompt, unchanged (its text is pinned by a hash in `refine-prompt.spec.ts`). */
+export const REFINE_SYSTEM_T1 = refineSystem(false);
+/** T1 and T3 (slice 3). */
+export const REFINE_SYSTEM = refineSystem(true);
 
 /** The label before each scan photo. */
 export const refineFrameLabel = (n: number, of: number): string => `Scan photo ${n} of ${of}.`;

@@ -155,6 +155,12 @@ export class CaptureRefineStore {
     };
   }
 
+  /** Whether the run's deadline has passed now (UTC, compared by the database as in `claim`). */
+  async deadlinePassed(runId: string): Promise<boolean> {
+    const [row] = await this.prisma.$queryRaw<{ passed: boolean }[]>`SELECT (deadline_at < ${NOW_UTC}) AS passed FROM capture_refine_runs WHERE id = ${runId}`;
+    return row?.passed !== false;
+  }
+
   async steps(runId: string): Promise<RefineStep[]> {
     const rows = await this.prisma.$queryRaw<StepRow[]>`SELECT ${STEP_COLUMNS} FROM capture_refine_steps WHERE run_id = ${runId} ORDER BY n`;
     return rows.map(stepOf);

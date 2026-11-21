@@ -204,3 +204,85 @@ path = line(Vector((-0.30, 0.40, 0.0)), Vector((0.30, 0.40, 0.0)))
 sweep('tube', path, lambda k: R, steel, lambda k, a: (1.0 + 1.3 * min(1.0, max(0.0, (path[k].x - 0.22) / 0.02))) * (ripple(k, a, 0.1) if path[k].x > 0.22 else 1.0))
 block(Vector((-0.2, 0.55, -0.15)), Vector((0.2, 0.60, 0.15)), wood)
 save('end_blob')
+
+
+def jitter(k, j, amount):
+    """A fixed pseudo-random radial factor per vertex, uniform in 1 +- amount / R (a scanned chrome surface's noise)."""
+    return 1.0 + (((math.sin(k * 12.9898 + j * 78.233) * 43758.5453) % 1.0) - 0.5) * 2 * amount / R
+
+
+def sweep_noisy(name, path, mat, amount, swell=None, sides=24):
+    tangents, normals = frames(path)
+    bm = bmesh.new()
+    rings = []
+    for k, (p, t, n) in enumerate(zip(path, tangents, normals)):
+        b = t.cross(n)
+        ring = []
+        for j in range(sides):
+            a = 2 * math.pi * j / sides
+            factor = jitter(k, j, amount) * (swell(k, a) if swell else 1.0)
+            ring.append(bm.verts.new(B(p + (n * math.cos(a) + b * math.sin(a)) * R * factor)))
+        rings.append(ring)
+    for k in range(len(rings) - 1):
+        for j in range(sides):
+            jn = (j + 1) % sides
+            bm.faces.new((rings[k][j], rings[k][jn], rings[k + 1][jn], rings[k + 1][j]))
+    bm.faces.new(list(reversed(rings[0])))
+    bm.faces.new(rings[-1])
+    link(name, bm, mat)
+
+
+# noisy_chrome / noisy_rough: the straight blob tube with every vertex jittered (uniform +-2 mm: sections fit at about
+# 1 mm rms, within the 2 mm slice limit; +-6 mm: about 3 mm rms, no section fits).
+for name, amount in (('noisy_chrome', 0.002), ('noisy_rough', 0.006)):
+    reset()
+    steel = material('steel', (0.62, 0.62, 0.64))
+    wood = material('wood', (0.55, 0.35, 0.2))
+    path = line(Vector((-0.30, 0.40, 0.0)), Vector((0.30, 0.40, 0.0)))
+    xs = [p.x for p in path]
+    sweep_noisy('tube', path, steel, amount, lambda k, a: bump(xs[k], 0.0, 0.03, 1.2))
+    block(Vector((-0.2, 0.55, -0.15)), Vector((0.2, 0.60, 0.15)), wood)
+    save(name)
+
+# bracket: the straight tube, sound, with a small 3 x 1 cm lug welded on its side at x = 0, reaching 25.5 mm from the axis
+# along -z: small enough that a bridge's delete band would take it whole, without a trace in the cut's loops.
+reset()
+steel = material('steel', (0.62, 0.62, 0.64))
+wood = material('wood', (0.55, 0.35, 0.2))
+sweep('tube', line(Vector((-0.30, 0.40, 0.0)), Vector((0.30, 0.40, 0.0))), lambda k: R, steel)
+block(Vector((-0.015, 0.395, -0.0255)), Vector((0.015, 0.405, -0.005)), steel)
+block(Vector((-0.2, 0.55, -0.15)), Vector((0.2, 0.60, 0.15)), wood)
+save('bracket')
+
+# sled_swollen: one sled runner (radius 12 mm) whose runner is swollen to 1.4 x its radius from its back end to the start of
+# the bend (x < 0.15), with the bend and the upright sound: the region covers only the swollen runner (rule 38).
+reset()
+steel = material('steel', (0.62, 0.62, 0.64))
+wood = material('wood', (0.55, 0.35, 0.2))
+path = sled_path(0.0)
+sweep('runner', path, lambda k: R, steel,
+      lambda k, a, path=path: (1.0 + 0.4 * min(1.0, max(0.0, (0.15 - path[k].x) / 0.02)) if path[k].y < 0.02 else 1.0) * (ripple(k, a, 0.04) if path[k].x < 0.15 and path[k].y < 0.02 else 1.0))
+block(Vector((-0.25, 0.45, -0.15)), Vector((0.25, 0.50, 0.15)), wood)
+save('sled_swollen')
+
+# swollen_alone: a straight tube swollen to 1.4 x and lumpy everywhere (sections at about 2.5 mm rms): no sound part
+# anywhere (rule 38 refuses).
+reset()
+steel = material('steel', (0.62, 0.62, 0.64))
+wood = material('wood', (0.55, 0.35, 0.2))
+path = line(Vector((-0.30, 0.40, 0.0)), Vector((0.30, 0.40, 0.0)))
+sweep('tube', path, lambda k: R * 1.4, steel, lambda k, a: ripple(k, a, 0.3))
+block(Vector((-0.2, 0.55, -0.15)), Vector((0.2, 0.60, 0.15)), wood)
+save('swollen_alone')
+
+# crossing: two straight tubes crossing at x = z = 0 (one along X, one along Z), the X one melted near the crossing: its new
+# tube would pass through the Z tube's kept surface.
+reset()
+steel = material('steel', (0.62, 0.62, 0.64))
+wood = material('wood', (0.55, 0.35, 0.2))
+path = line(Vector((-0.30, 0.40, 0.0)), Vector((0.30, 0.40, 0.0)))
+xs = [p.x for p in path]
+sweep('tube x', path, lambda k: R, steel, lambda k, a: bump(xs[k], 0.06, 0.02, 1.0))
+sweep('tube z', line(Vector((0.0, 0.40, -0.25)), Vector((0.0, 0.40, 0.25))), lambda k: R, steel)
+block(Vector((-0.2, 0.55, -0.15)), Vector((0.2, 0.60, 0.15)), wood)
+save('crossing')

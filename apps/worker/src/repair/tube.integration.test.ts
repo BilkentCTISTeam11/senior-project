@@ -125,7 +125,8 @@ describe.skipIf(!enabled)('OC-11 slice 3 part replacement on synthetic tubes (Bl
       shifts.set(name!, [-(f.min[0]! + f.max[0]!) / 2, -f.min[1]!, -(f.min[2]! + f.max[2]!) / 2]);
       files.set(name!, await normalised(raw));
     }
-    expect([...files.keys()]).toEqual(['straight_blob', 'straight_gap', 'sled', 'tapered_leg', 'beaded', 'end_blob']);
+    expect([...files.keys()]).toEqual(['straight_blob', 'straight_gap', 'sled', 'tapered_leg', 'beaded', 'end_blob', 'noisy_chrome', 'noisy_rough', 'bracket',
+      'sled_swollen', 'swollen_alone', 'crossing']);
   }, 400_000);
   const moved = (name: string, path: readonly V3[]) => path.map((p) => add(p, shifts.get(name)!));
 
@@ -237,6 +238,94 @@ describe.skipIf(!enabled)('OC-11 slice 3 part replacement on synthetic tubes (Bl
       expect(op).toMatchObject({ status: 'REFUSED', code });
       expect(metrics.sourceFaces.removed).toBe(0);
     }
+  }, 900_000);
+});
+
+describe.skipIf(!enabled)('OC-11 slice 3 review and rule 38 on synthetic tubes (Blender)', () => {
+  const files = new Map<string, Buffer>();
+  const shifts = new Map<string, V3>();
+  beforeAll(async () => {
+    expect(process.env.BLENDER_MODE, 'run with BLENDER_MODE=local').toBe('local');
+    const dir = await mkdtemp(join(tmpdir(), 'keyif-tube-fixtures-'));
+    const { stdout } = await execFileAsync('blender', ['--background', '--python-exit-code', '1', '--python', here('fixtures/generate_tube_fixtures.py'), '--', dir],
+      { timeout: 300_000, maxBuffer: 32 * 1024 * 1024 });
+    for (const [, name] of stdout.matchAll(/KEYIF_TUBE_FIXTURE (\S+)/g)) {
+      const raw = await readFile(join(dir, `${name}.glb`));
+      const f = await frameOf(raw);
+      shifts.set(name!, [-(f.min[0]! + f.max[0]!) / 2, -f.min[1]!, -(f.min[2]! + f.max[2]!) / 2]);
+      files.set(name!, await normalised(raw));
+    }
+  }, 400_000);
+  const moved = (name: string, path: readonly V3[]) => path.map((p) => add(p, shifts.get(name)!));
+  const along = (name: string, from: V3, to: V3) => moved(name, line(from, to, 6));
+  const ops = (frame: Frame, span: readonly V3[], part = 'RAIL', views: [View, View] = ['front', 'top']): Op[] =>
+    [{ id: 'o1', part, material: 'scan', regions: [regionAround(frame, views[0], span), regionAround(frame, views[1], span)] }];
+
+  it('noisy chrome (sections at about 1 mm rms) is replaced under the 2 mm slice limit; rough chrome (about 3 mm) is not', async () => {
+    const glb = files.get('noisy_chrome')!;
+    const frame = await frameOf(glb);
+    const { metrics, out } = await replace(glb, ops(frame, along('noisy_chrome', [-0.15, 0.4, 0], [0.15, 0.4, 0])));
+    const op = byId(metrics).o1!;
+    await record('noisy_chrome', op);
+    expect(op).toMatchObject({ status: 'APPLIED' });
+    expect(Math.abs(op.fit!.radius! - 0.012)).toBeLessThan(0.0015);
+    expect(op.fit!.rmsKept!).toBeLessThanOrEqual(TUBE_LIMITS.sliceRms);
+    for (const p of op.fit!.centreline!) expect(toPath(p, moved('noisy_chrome', line([-0.3, 0.4, 0], [0.3, 0.4, 0])))).toBeLessThan(0.003);
+    expect((await checksOf(frame, out, metrics)).filter((c) => !c.ok)).toEqual([]);
+    const rough = files.get('noisy_rough')!;
+    const roughFrame = await frameOf(rough);
+    const refused = byId((await replace(rough, ops(roughFrame, along('noisy_rough', [-0.15, 0.4, 0], [0.15, 0.4, 0])))).metrics).o1!;
+    await record('noisy_rough', refused);
+    expect(refused.status).toBe('REFUSED');
+    expect(['NOT_TUBULAR', 'FIT_TOO_NOISY', 'COVERAGE_TOO_LOW', 'NO_GOOD_ENDS']).toContain(refused.code);
+  }, 900_000);
+
+  it('a bridge over a bracket is refused (its detail would be deleted)', async () => {
+    const glb = files.get('bracket')!;
+    const frame = await frameOf(glb);
+    const { metrics } = await replace(glb, ops(frame, along('bracket', [-0.12, 0.4, 0], [0.12, 0.4, 0])));
+    const op = byId(metrics).o1!;
+    await record('bracket', op);
+    expect(op).toMatchObject({ status: 'REFUSED', code: 'DETAIL_IN_SPAN' });
+    expect(op.fit!.details).toBeGreaterThan(0);
+    expect(metrics.sourceFaces.removed).toBe(0);
+  }, 900_000);
+
+  it('rule 38: a runner swollen up to the bend takes the radius of the same tube\'s sound upright, through the bend', async () => {
+    const glb = files.get('sled_swollen')!;
+    const frame = await frameOf(glb);
+    const span = moved('sled_swollen', sledPath(0).filter((p) => p[0] > -0.2 && p[0] < 0.12 && p[1] < 0.05));
+    const { metrics, out } = await replace(glb, [{ id: 'o1', part: 'SLED_RUNNER', material: 'metal_chrome', regions: [regionAround(frame, 'front', span, 0.025), regionAround(frame, 'top', span, 0.025)] }]);
+    const op = byId(metrics).o1!;
+    await record('sled_swollen', op);
+    expect(op).toMatchObject({ status: 'APPLIED', code: null });
+    expect(op.fit).toMatchObject({ mode: 'SOUND_PART' });
+    expect(Math.abs(op.fit!.radius! - 0.012)).toBeLessThan(0.0015);
+    // The sound part is beyond the region: on the bend or the upright.
+    const at = op.fit!.soundPart!.at;
+    expect(at[0] > 0.13 + shifts.get('sled_swollen')![0] || at[1] > 0.03 + shifts.get('sled_swollen')![1]).toBe(true);
+    for (const p of op.fit!.centreline!) expect(toPath(p, moved('sled_swollen', sledPath(0)))).toBeLessThan(0.003);
+    expect(op.fit!.envelopeShare!).toBeGreaterThanOrEqual(TUBE_LIMITS.minEnvelopeShare);
+    expect((await checksOf(frame, out, metrics)).filter((c) => !c.ok)).toEqual([]);
+  }, 900_000);
+
+  it('rule 38 refuses a swollen tube with no sound part anywhere; a crossing tube is never passed through', async () => {
+    const alone = files.get('swollen_alone')!;
+    const aloneFrame = await frameOf(alone);
+    const refused = byId((await replace(alone, ops(aloneFrame, along('swollen_alone', [-0.15, 0.4, 0], [0.15, 0.4, 0])))).metrics).o1!;
+    await record('swollen_alone', refused);
+    expect(refused.status).toBe('REFUSED');
+    expect(refused.fit!.soundPartRefusal ?? refused.code).toBe('NO_SOUND_PART');
+    const crossing = files.get('crossing')!;
+    const crossingFrame = await frameOf(crossing);
+    const result = await replace(crossing, ops(crossingFrame, along('crossing', [-0.15, 0.4, 0], [0.15, 0.4, 0])));
+    const op = byId(result.metrics).o1!;
+    await record('crossing', op);
+    if (op.status === 'APPLIED') {
+      expect(op.fit!.crossings).toBe(0);
+      const x0 = shifts.get('crossing')![0];
+      for (const p of op.fit!.centreline!) expect(Math.abs(p[0] - x0)).toBeGreaterThan(0.012);
+    } else expect(['PASSES_THROUGH', 'CUT_NOT_CLEAN', 'DETAIL_IN_SPAN']).toContain(op.code);
   }, 900_000);
 });
 

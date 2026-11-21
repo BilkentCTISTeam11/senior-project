@@ -450,10 +450,18 @@ try:
     # T3: two replaced tubes never share a face (the second is refused), and twins of the same part kind must agree in radius
     # (both refused otherwise): a twin cross-checks a measurement, it never supplies one (rule 19).
     taken = set()
+    built = []
     for tube in tubes:
         if tube['faces'] & taken:
             tube['result']['code'] = 'OVERLAPS_OTHER'
             continue
+        # Nor may two new tubes of one step cross each other.
+        patch = tube['patch']
+        tree = BVHTree.FromPolygons([tuple(p) for p in patch.positions], [list(t) for t in patch.triangles], epsilon=0.0)
+        if any(tree.overlap(other) for other in built):
+            tube['result']['code'] = 'TUBES_CROSS'
+            continue
+        built.append(tree)
         taken |= tube['faces']
     live = [t for t in tubes if t['result']['code'] is None]
     for tube in live:

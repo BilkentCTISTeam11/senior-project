@@ -168,6 +168,22 @@ function rendersOf(steps: readonly RefineStepRow[], sha: string): RefineRenders 
 
 type ApplyOutcome = { glb: Buffer | null; result: Record<string, unknown>; code: string | null };
 
+/**
+ * Slice 3 (R4: "more than 25 % of the surface in one scan" refused): the surface already replaced by the run's accepted T3
+ * steps, and the surface it is a share of (the input of the first of them; none yet: the current step's own input).
+ */
+export function priorTubeArea(steps: readonly RefineStepRow[]): { priorRemoved: number; scanSurface?: number } {
+  let priorRemoved = 0;
+  let scanSurface: number | undefined;
+  for (const step of steps) {
+    if (step.kind !== 'APPLY' || step.verdict !== 'ACCEPTED' || (step.plan as { tier?: string } | null)?.tier !== 'T3') continue;
+    const result = step.result as { before?: { surfaceArea?: number }; operations?: { op?: string; status?: string; removedArea?: number }[] } | null;
+    scanSurface ??= typeof result?.before?.surfaceArea === 'number' ? result.before.surfaceArea : undefined;
+    for (const op of result?.operations ?? []) if (op.op === 'replace_tube' && op.status === 'APPLIED') priorRemoved += op.removedArea ?? 0;
+  }
+  return { priorRemoved, ...(scanSurface ? { scanSurface } : {}) };
+}
+
 /** A floor or wall slab through slice 1's `remove_floor` (the wall: turned down, cut as a floor, turned back). Exported for the Blender test. */
 export async function applyFloorLike(base: Buffer, op: RefinePlannedOp, declared: DeclaredSize, signal: AbortSignal): Promise<ApplyOutcome> {
   const side = op.op === 'remove_wall_slab' ? op.side as 'front' | 'back' | 'left' | 'right' : null;
@@ -242,6 +258,7 @@ async function applyStep(job: RefineJob, log: pino.Logger, signal: AbortSignal):
           .flatMap((o) => (o.extent ? [o.extent] : (o.targets ?? []).flatMap((t) => (t.min && t.max ? [{ min: t.min, max: t.max }] : [])))),
         baseExtent: baseRenders.frame,
         ...(typeof outcome.result.slabAxis === 'string' ? { slabAxis: outcome.result.slabAxis as keyof Size } : {}),
+        ...(plan.data.tier === 'T3' ? { tube: { regions: Object.fromEntries(plan.data.ops.map((o) => [o.id, o.regions])), frame: baseRenders.frame, ...priorTubeArea(steps) } } : {}),
       });
       outcome.result = { ...outcome.result, checks };
       if (!checksPassed(checks)) outcome = { glb: null, result: outcome.result, code: 'CHECKS_FAILED' };

@@ -23,6 +23,9 @@ refine.py, whose main section calls `tube_replace` for each `replace_tube` opera
    parallel-transported frames) is built between them and joined to each loop by a zipper band through the loop's exact
    vertices, so the result stays as closed as the input. Material: `metal_chrome` from our list when the operation says the
    cited frames show chrome (rule 33 b), otherwise the median texel colour of the tube's own kept sections.
+Rule 38 (owner, 2026-11-21; `tube_replace_sound_part`): a swollen stretch with no sound ends in the region is replaced when
+   the same tube, traced through the scan's own surface, is sound elsewhere: path from the stretch's own centroids, radius from
+   that sound part (as-built 12.3).
 5. Measured (the step checks in refine-checks.ts decide; this file refuses the same limits per operation so that one bad
    operation does not cost the step): kept sections, fit rms, radius spread, coverage, bridged and unsupported length,
    envelope share (new tube vertices inside the old surface or within the tolerance of it, where old surface existed),
@@ -59,9 +62,14 @@ def tube_limit(name, default):
 
 # The limits (metres, shares, degrees). The worker sends its own (refine-checks.ts `TUBE_LIMITS`, the one source of truth,
 # which the step checks apply again to what this file measured); these defaults are the same numbers.
-TUBE_DEFAULTS = dict(sliceRms=0.0025, fitRms=0.003, radiusSpread=0.003, minCoverage=0.4, maxBridge=0.15, maxGap=0.06,
+TUBE_DEFAULTS = dict(sliceRms=0.002, fitRms=0.003, radiusSpread=0.003, minCoverage=0.4, maxBridge=0.15, maxGap=0.06,
                      maxBridgeTurn=60.0, minRadius=0.004, maxRadius=0.04, envelopeTol=0.004, minEnvelopeShare=0.95,
-                     joinStep=0.003, maxRemovalShare=0.25, twinRadius=0.002, twinShare=0.2)
+                     joinStep=0.003, maxRemovalShare=0.25, twinRadius=0.002, twinShare=0.2,
+                     traceRms=0.006, traceLength=1.0, soundRms=0.002, soundMin=8, soundSpread=0.0015, joinRatio=1.5,
+                     joinStepMax=0.008)
+TUBE_TRACE_MISSES = 3
+# The sound-part fit's new tube widens to its cut loops' own radius over this length at each end (rule 38).
+TUBE_BLEND = 0.03
 TUBE_RULES = {name: tube_limit(name, value) for name, value in TUBE_DEFAULTS.items()}
 
 def tube_region_box(regions):
@@ -254,6 +262,73 @@ def tube_follow(surface, box, fit, axis, limits):
     # In order along the tube: the -1 side reversed, the seed, the +1 side; trimmed as (start, end) of that order.
     return list(reversed(sides[1])) + [seed] + sides[0], (trimmed[1], trimmed[0])
 
+def tube_centroid(surface, origin, axis, centre, reach):
+    """The centre of the section's own surface (rule 38): the mean of the cut points within `reach` of `centre`, each
+    weighted by its share of the contour, in 3D. None when the points do not go round (fewer than 7 of 12 sectors)."""
+    points, u, v = surface.section(origin, axis, reach)
+    if len(points) < TUBE_MIN_POINTS:
+        return None
+    du, dv = (centre - origin).dot(u), (centre - origin).dot(v)
+    near = [(s, h) for s, h in points if math.hypot(s - du, h - dv) <= reach]
+    if len(near) < TUBE_MIN_POINTS:
+        return None
+    sectors = {int(((math.atan2(h - dv, s - du) + math.pi) / (2 * math.pi)) * TUBE_SECTORS) % TUBE_SECTORS for s, h in near}
+    if len(sectors) < TUBE_MIN_SECTORS:
+        return None
+    # Equal weight per sector, so a densely meshed side does not pull the centre.
+    by_sector = {}
+    for s, h in near:
+        key = int(((math.atan2(h - dv, s - du) + math.pi) / (2 * math.pi)) * TUBE_SECTORS) % TUBE_SECTORS
+        by_sector.setdefault(key, []).append((s, h))
+    cu = sum(sum(p[0] for p in pts) / len(pts) for pts in by_sector.values()) / len(by_sector)
+    cv = sum(sum(p[1] for p in pts) / len(pts) for pts in by_sector.values()) / len(by_sector)
+    return origin + u * cu + v * cv
+
+def tube_trace(surface, bounds, fit, axis, limits):
+    """Rule 38: the tube followed through the scan's own surface, swollen or not, both ways from a seed: every 6 mm a
+    section across the current direction whose points fit a circle within the trace's lenient rms (`traceRms`) and go
+    round. Stops where the surface is lost (`TUBE_TRACE_MISSES` sections in a row with no such circle: the tube ends, or
+    it meets another part), at the model's bounds, or after `traceLength`. Sections in order along the tube: dicts
+    (point = circle centre, centroid, radius, rms, sound)."""
+    lenient = dict(limits, sliceRms=limits['traceRms'])
+    seed = dict(point=fit[0], radius=fit[1], rms=fit[2])
+    sides = []
+    for direction in (1.0, -1.0):
+        c = fit[0].copy()
+        t = axis * direction
+        radius = fit[1]
+        run = []
+        misses = 0
+        travelled = 0.0
+        while travelled < limits['traceLength']:
+            predicted = c + t * TUBE_STEP
+            travelled += TUBE_STEP
+            if not tube_inside(predicted, bounds):
+                break
+            found, _points = tube_fit_at(surface, predicted, t, radius)
+            if found and tube_good(found, None, lenient) and (found[0] - predicted).length <= max(radius, 0.01):
+                chord = found[0] - c
+                if chord.length > EPS:
+                    t = (t + chord.normalized()).normalized()
+                c = found[0]
+                radius = found[1]
+                run.append(dict(point=found[0], radius=found[1], rms=found[2]))
+                misses = 0
+            else:
+                misses += 1
+                if misses >= TUBE_TRACE_MISSES:
+                    break
+                c = predicted
+        sides.append(run)
+    sections = list(reversed(sides[1])) + [seed] + sides[0]
+    for i, s in enumerate(sections):
+        prev = sections[max(0, i - 1)]['point']
+        nxt = sections[min(len(sections) - 1, i + 1)]['point']
+        direction = (nxt - prev).normalized() if (nxt - prev).length > EPS else axis
+        s['centroid'] = tube_centroid(surface, s['point'], direction, s['point'], tube_reach(s['radius'])) or s['point']
+        s['sound'] = s['rms'] <= limits['soundRms']
+    return sections
+
 def tube_reclassify(sections, limits):
     """After following: the tube's radius is the median of its best-fitting half of kept sections, and a kept section whose
     radius disagrees with it by more than max(2 mm, 20 %) is unkept after all (following agrees with a running median, which
@@ -413,7 +488,10 @@ def tube_nearest(shape, point):
 
 def tube_envelope(shape, k, radius):
     """How far from the centreline the old tube's surface may lie at segment k: tight where both ends were kept, the whole
-    section's reach across an unkept run (a blob)."""
+    section's reach across an unkept run (a blob). The sound-part fit (rule 38) gives its own: the swollen surface's own radius
+    at that segment plus the same margin."""
+    if shape.get('envelope'):
+        return shape['envelope'][min(k, len(shape['envelope']) - 1)]
     if shape['kept'][k] and shape['kept'][min(k + 1, len(shape['kept']) - 1)]:
         return radius + max(0.004, 0.35 * radius)
     return tube_reach(radius)
@@ -508,12 +586,15 @@ def tube_inside_old(tree, point, tolerance):
     return crossings % 2 == 1
 
 def tube_chrome_material():
+    """`metal_chrome` with the editor's own look (MATERIAL_LOOKS, sent by refine.ts); the base colour, which the preset leaves
+    to the blueprint, is a light grey."""
+    look = (report.get('refine') or {}).get('chrome') or {}
     material = bpy.data.materials.new('metal_chrome_refine')
     material.use_nodes = True
     shader = next(n for n in material.node_tree.nodes if n.type == 'BSDF_PRINCIPLED')
     shader.inputs['Base Color'].default_value = (0.8, 0.8, 0.8, 1.0)
-    shader.inputs['Metallic'].default_value = 1.0
-    shader.inputs['Roughness'].default_value = 0.08
+    shader.inputs['Metallic'].default_value = float(look.get('metallic', 1.0))
+    shader.inputs['Roughness'].default_value = float(look.get('roughness', 0.08))
     material.diffuse_color = (0.8, 0.8, 0.8, 1.0)
     return material
 
@@ -562,6 +643,47 @@ def tube_fragments(bm, doomed, box, total_area):
             doomed.update(group)
             fragments += 1
     return fragments
+
+def tube_clean_cut(bm, doomed, shape, box):
+    """A cut through a scan's triangles can pinch: a vertex where the kept faces around it fall into more than one fan, so
+    the cut's boundary branches there and is no simple loop. Such a vertex's kept faces inside the box and within the span
+    go with the deletion (a few rounds); it never reaches outside the box or the span. Returns how many faces it added."""
+    s_first, s_last = shape['s'][0], shape['s'][-1]
+    added = 0
+    for _round in range(6):
+        bad = set()
+        for index in doomed:
+            for v in bm.faces[index].verts:
+                cut = sum(1 for e in v.link_edges if sum(1 for f in e.link_faces if f.index not in doomed) == 1
+                          and any(f.index in doomed for f in e.link_faces))
+                if cut not in (0, 2):
+                    bad.add(v)
+        if not bad:
+            break
+        grown = 0
+        for v in bad:
+            outside = []
+            for f in v.link_faces:
+                if f.index in doomed:
+                    continue
+                middle = f.calc_center_median()
+                s, _d, _k = tube_nearest(shape, middle)
+                if tube_inside(middle, box) and s is not None and s_first + EPS < s < s_last - EPS:
+                    doomed.add(f.index)
+                    grown += 1
+                else:
+                    outside.append(f)
+            if outside:
+                # The pinch reaches past the box or the span: there the deletion gives way instead (its faces at that vertex
+                # are kept), so it never grows outside the region.
+                for f in v.link_faces:
+                    if f.index in doomed:
+                        doomed.discard(f.index)
+                        grown += 1
+        added += grown
+        if not grown:
+            break
+    return added
 
 def tube_new_loops(bm, doomed):
     """Boundary loops of the welded copy without `doomed` faces that pass along a deleted face (the cut), as vertex lists in
@@ -618,6 +740,132 @@ def tube_new_loops(bm, doomed):
         loops.append(ring)
     return loops
 
+def tube_sound_runs(sections, limits):
+    """Runs of sound sections (rms <= soundRms) at least soundMin long whose radii agree (p90 - p10 <= soundSpread):
+    [(first, last, median radius, rms, spread)]."""
+    runs = []
+    i = 0
+    while i < len(sections):
+        if not sections[i]['sound']:
+            i += 1
+            continue
+        j = i
+        while j + 1 < len(sections) and sections[j + 1]['sound']:
+            j += 1
+        # Within a sound stretch, the longest window whose radii agree.
+        best = None
+        for a in range(i, j + 1):
+            for b in range(j, a + int(limits['soundMin']) - 2, -1):
+                radii = sorted(sections[k]['radius'] for k in range(a, b + 1))
+                spread = radii[int(0.9 * (len(radii) - 1))] - radii[int(0.1 * (len(radii) - 1))]
+                if spread <= limits['soundSpread']:
+                    if best is None or b - a > best[1] - best[0]:
+                        best = (a, b, radii[len(radii) // 2], spread)
+                    break
+        if best:
+            a, b, radius, spread = best
+            rms = math.sqrt(sum(sections[k]['rms'] ** 2 for k in range(a, b + 1)) / (b - a + 1))
+            runs.append((a, b, radius, rms, spread))
+        i = j + 1
+    return runs
+
+def tube_replace_sound_part(bm, operation, total_area, limits, regions, box):
+    """Rule 38 (owner, 2026-11-21): a swollen stretch with no sound ends in the region is replaced when the same tube is sound
+    elsewhere and continuous with it through the scan's own surface. The tube is traced from the region through the whole
+    model (`tube_trace`: it stops where the surface is lost, so everything it reaches is one continuous tube). The path is
+    the swollen stretch's own centre (the sections' centroids, smoothed); the radius is the thinnest sound run of that same
+    trace (at least 8 sections of rms <= 2 mm whose radii agree within 1.5 mm): a scan of chrome only swells, so the thinner
+    sound measurement is the one not thickened, and it keeps the new tube inside the old surface. Never a twin, never a guess.
+    The span is the traced sections inside the region; at each end the new tube widens to that end's own radius over 3 cm,
+    and an end that is itself swollen past 1.5 x the sound radius is refused (`JOIN_SWOLLEN`)."""
+    out = dict(fit=None)
+    bounds = ([FRAME['min'][a] - 0.01 for a in range(3)], [FRAME['max'][a] + 0.01 for a in range(3)])
+    whole = TubeSurface(bm, bounds)
+    local = TubeSurface(bm, box)
+    lenient = dict(limits, sliceRms=limits['traceRms'])
+    seeds = tube_seeds(local, box, lenient)
+    if not seeds:
+        return 'NOT_TUBULAR', out, None, set()
+    best = None
+    for fit, axis in seeds[:3]:
+        trace = tube_trace(whole, bounds, fit, axis, limits)
+        inside = sum(1 for s in trace if tube_inside(s['point'], box))
+        if best is None or inside > best[0]:
+            best = (inside, trace)
+    trace = best[1]
+    # The span: the longest block of consecutive traced sections inside the region.
+    blocks = []
+    i = 0
+    while i < len(trace):
+        if not tube_inside(trace[i]['point'], box):
+            i += 1
+            continue
+        j = i
+        while j + 1 < len(trace) and tube_inside(trace[j + 1]['point'], box):
+            j += 1
+        blocks.append((i, j))
+        i = j + 1
+    numbers = dict(slices=0, kept=0, mode='SOUND_PART', traced=len(trace))
+    out['fit'] = numbers
+    if not blocks:
+        return 'NO_TARGET', out, None, set()
+    first, last = max(blocks, key=lambda b: b[1] - b[0])
+    if last - first + 1 < 4:
+        return 'NO_GOOD_ENDS', out, None, set()
+    runs = tube_sound_runs(trace, limits)
+    if not runs:
+        return 'NO_SOUND_PART', out, None, set()
+    a, b, radius, rms, spread = min(runs, key=lambda run: run[2])
+    s_trace = [0.0]
+    for p, q in zip(trace, trace[1:]):
+        s_trace.append(s_trace[-1] + (q['point'] - p['point']).length)
+    distance = 0.0 if b >= first and a <= last else min(abs(s_trace[a] - s_trace[last]), abs(s_trace[b] - s_trace[first]),
+                                                         abs(s_trace[a] - s_trace[first]), abs(s_trace[b] - s_trace[last]))
+    middle = trace[(a + b) // 2]['point']
+    numbers['soundPart'] = dict(radius=radius, rms=rms, spread=spread, sections=b - a + 1, distance=distance,
+                                at=[round(c, 4) for c in middle])
+    span = trace[first:last + 1]
+    numbers.update(slices=len(span), kept=sum(1 for s in span if s['sound']), radius=radius, taper=0.0, rmsKept=rms, radiusSpread=spread)
+    swollen = [s for s in span if s['radius'] > 1.15 * radius or not s['sound']]
+    numbers['swollen'] = len(swollen)
+    if not swollen:
+        return 'NOTHING_SWOLLEN', out, None, set()
+    # Centreline: the sections' own centroids, smoothed with a symmetric window of up to 3 neighbours each side.
+    raw = [s['centroid'] for s in span]
+    points = []
+    for k in range(len(raw)):
+        w = min(3, k, len(raw) - 1 - k)
+        points.append(sum(raw[k - w:k + w + 1], Vector()) / (2 * w + 1))
+    s_at = [0.0]
+    for p, q in zip(points, points[1:]):
+        s_at.append(s_at[-1] + (q - p).length)
+    length = s_at[-1]
+    numbers['length'] = length
+    numbers['coverage'] = 1.0
+    ends = (span[0]['radius'], span[-1]['radius'])
+    numbers['endRatios'] = [round(e / radius, 4) for e in ends]
+    if max(ends) > limits['joinRatio'] * radius:
+        return 'JOIN_SWOLLEN', out, None, set()
+    def radius_at(s):
+        # The sound radius, widening to each end's own radius over TUBE_BLEND (smoothstep).
+        r = radius
+        for end_s, end_r in ((0.0, ends[0]), (length, ends[1])):
+            u = max(0.0, 1.0 - abs(s - end_s) / TUBE_BLEND)
+            r += (end_r - radius) * u * u * (3 - 2 * u) if end_r > radius else 0.0
+        return r
+    envelope = []
+    for k in range(len(span)):
+        r_here = max(span[k]['radius'], span[min(k + 1, len(span) - 1)]['radius'])
+        envelope.append(r_here + max(0.004, 0.35 * r_here))
+    shape = dict(points=points, s=s_at, radius_at=radius_at, kept=[True] * len(span), supported=[True] * len(span), envelope=envelope,
+                 section_radius=[s['radius'] for s in span])
+    doomed, fragments = tube_cut(bm, shape, box, total_area)
+    numbers['fragments'] = fragments
+    if not doomed:
+        return 'NO_TARGET', out, None, set()
+    numbers.update(splits=0, bridges=0, bridged=0.0, gap=0.0, trimmed=0)
+    return tube_build(bm, operation, shape, box, regions, doomed, numbers, out, total_area, limits)
+
 def tube_replace(bm, operation, total_area, limits):
     """One `replace_tube`: (result fields, Patch or None, doomed welded face indices). Refusals leave the model unchanged."""
     out = dict(fit=None)
@@ -627,6 +875,34 @@ def tube_replace(bm, operation, total_area, limits):
         return 'REGION_NOT_3D', out, None, set()
     if CLOSED_SIDE and (CLOSED_SIDE in [r['view'] for r in regions] or on_suspect_side(Vector([(box[0][a] + box[1][a]) / 2 for a in range(3)]))):
         return 'ON_SUSPECT_SIDE', out, None, set()
+    code, out, patch, doomed = tube_replace_sound_ends(bm, operation, total_area, limits, regions, box)
+    if code is None and (out.get('fit') or {}).get('damageBeyond'):
+        # A sound-ends fit that leaves damage next to its span: the sound-part fit is preferred when it holds (it replaces
+        # the swollen stretch too); otherwise the sound-ends fit stands.
+        part_code, part_out, part_patch, part_doomed = tube_replace_sound_part(bm, operation, total_area, limits, regions, box)
+        if part_code is None:
+            part_out['fit']['soundEndsRefusal'] = 'DAMAGE_BEYOND_SPAN'
+            return None, part_out, part_patch, part_doomed
+        out['fit']['soundPartRefusal'] = part_code
+        return code, out, patch, doomed
+    if code in TUBE_SOUND_PART_CODES:
+        # Rule 38: no sound ends in the region, but the same tube may be sound elsewhere.
+        part_code, part_out, part_patch, part_doomed = tube_replace_sound_part(bm, operation, total_area, limits, regions, box)
+        if part_code is None:
+            part_out['fit']['soundEndsRefusal'] = code
+            return None, part_out, part_patch, part_doomed
+        out['fit'] = out.get('fit') or dict(slices=0, kept=0)
+        out['fit']['soundPartRefusal'] = part_code
+        if part_out.get('fit') and part_out['fit'].get('soundPart'):
+            out['fit']['soundPart'] = part_out['fit']['soundPart']
+    return code, out, patch, doomed
+
+# Refusals of the sound-ends fit after which rule 38's sound-part fit is tried.
+TUBE_SOUND_PART_CODES = ('NO_GOOD_ENDS', 'COVERAGE_TOO_LOW', 'FIT_TOO_NOISY', 'GAP_TOO_LONG', 'OUTSIDE_ENVELOPE', 'JOIN_MISMATCH', 'BRIDGE_BENT')
+
+def tube_replace_sound_ends(bm, operation, total_area, limits, regions, box):
+    """The tube refitted between sound ends seen in the region (slice 3)."""
+    out = dict(fit=None)
     surface = TubeSurface(bm, box)
     seeds = tube_seeds(surface, box, limits)
     if not seeds:
@@ -663,6 +939,8 @@ def tube_replace(bm, operation, total_area, limits):
         adjacent = (first - 1 in before) or (last + 1 in after) or at_start or at_end
         if numbers['bridges'] == 0 and adjacent:
             return 'NO_GOOD_ENDS', out, None, set()
+        # Damage beyond the span stays as it is: rule 38's sound-part fit is tried first (it may reach it).
+        numbers['damageBeyond'] = bool(adjacent)
         s_first, s_last = shape['s'][0], shape['s'][-1]
         # The faces of the tube's span: in the box, between the end sections, within the envelope.
         bm.faces.ensure_lookup_table()
@@ -707,10 +985,71 @@ def tube_replace(bm, operation, total_area, limits):
         fused |= new_breaks
         splits += 1
     numbers['splits'] = splits
+    numbers['mode'] = 'SOUND_ENDS'
+    return tube_build(bm, operation, shape, box, regions, doomed, numbers, out, total_area, limits)
+
+def tube_cut(bm, shape, box, total_area):
+    """The faces of the tube's span: in the box, between the end sections, within the envelope; then the loose fragments."""
+    s_first, s_last = shape['s'][0], shape['s'][-1]
+    bm.faces.ensure_lookup_table()
+    doomed = set()
+    for face in bm.faces:
+        middle = face.calc_center_median()
+        if not tube_inside(middle, box):
+            continue
+        s, d, k = tube_nearest(shape, middle)
+        if s is None or s <= s_first + EPS or s >= s_last - EPS:
+            continue
+        if d <= tube_envelope(shape, k, shape['radius_at'](s)):
+            doomed.add(face.index)
+    if doomed:
+        tube_clean_cut(bm, doomed, shape, box)
+    fragments = tube_fragments(bm, doomed, box, total_area) if doomed else 0
+    return doomed, fragments
+
+def tube_in_prisms(regions, point):
+    """Whether the point projects inside every cited region's box (refine.py's camera, with its slack): the real prism test,
+    independent of the 3D box built from the prisms."""
+    return all(in_box(project(r['view'], point), r['box']) for r in regions)
+
+def tube_details(bm, shape, box):
+    """Sections whose surface has a detail that is not tube (a bracket, a weld, a glide): a few of the 12 sectors reach far out
+    (> r + max(1 cm, r)) while most stay at the tube (<= r + 4 mm). A swollen or melted tube swells all round, so it is not
+    one. Measured on the faces the cut would delete, per section of the centreline."""
+    surface = TubeSurface(bm, box)
+    tangents, _normals = tube_frames(shape['points'])
+    found = 0
+    for k, (p, t) in enumerate(zip(shape['points'], tangents)):
+        # Against the section's own radius where the fit measured one (a swollen section is judged as itself).
+        own = shape.get('section_radius')
+        r = max(shape['radius_at'](shape['s'][k]), own[k] if own else 0.0)
+        reach = max(tube_reach(r), r + max(0.01, r) + 0.01)
+        points, _u, _v = surface.section(p, t, reach)
+        if len(points) < TUBE_MIN_POINTS:
+            continue
+        far = {}
+        for s, h in points:
+            sector = int(((math.atan2(h, s) + math.pi) / (2 * math.pi)) * TUBE_SECTORS) % TUBE_SECTORS
+            far[sector] = max(far.get(sector, 0.0), math.hypot(s, h))
+        out = sum(1 for d in far.values() if d > r + max(0.01, r))
+        near = sum(1 for d in far.values() if d <= r + 0.004)
+        if 1 <= out <= 4 and near >= 6:
+            found += 1
+    return found
+
+def tube_build(bm, operation, shape, box, regions, doomed, numbers, out, total_area, limits):
+    """Checks the cut and builds the new tube (both fits): (code, out, Patch or None, doomed)."""
+    s_first, s_last = shape['s'][0], shape['s'][-1]
+    numbers['details'] = tube_details(bm, shape, box)
+    if numbers['details']:
+        # The closed schema has no way to name a bracket or a glide: a span over one is never replaced (its detail would go).
+        return 'DETAIL_IN_SPAN', out, None, set()
     removed_area = sum(bm.faces[i].calc_area() for i in doomed)
     numbers['removedArea'] = removed_area
     numbers['removedFaces'] = len(doomed)
-    numbers['removedOutsideRegion'] = sum(1 for i in doomed if not tube_inside(bm.faces[i].calc_center_median(), box, 0.02))
+    numbers['removedOutsideRegion'] = sum(1 for i in doomed if not tube_in_prisms(regions, bm.faces[i].calc_center_median()))
+    if numbers['removedOutsideRegion']:
+        return 'OUTSIDE_REGION', out, None, set()
     removed_points = [v.co for i in doomed for v in bm.faces[i].verts]
     numbers['removedExtent'] = dict(min=[round(min(p[a] for p in removed_points), 5) for a in range(3)],
                                     max=[round(max(p[a] for p in removed_points), 5) for a in range(3)])
@@ -757,6 +1096,7 @@ def tube_replace(bm, operation, total_area, limits):
     body_end = len(patch.triangles)
     # Zippers: the start loop must go round the tube with increasing angle, the far one with decreasing (outward faces).
     joins = []
+    zippers = []
     for which, ring_index, loop_first in ((0, 0, True), (1, len(rings) - 1, False)):
         loop = assigned[which]
         middle, tangent, normal = centres[ring_index], tangents[ring_index], normals[ring_index]
@@ -766,17 +1106,27 @@ def tube_replace(bm, operation, total_area, limits):
         ids = [patch.vertex(v.co) for v in loop]
         if not loop_first:
             ids, angles = ids[::-1], angles[::-1]
+        zipper_start = len(patch.triangles)
         tube_zipper(patch, add, ids, angles, rings[ring_index], ring_angles, loop_first)
+        zippers.append((zipper_start, len(patch.triangles)))
         radius = samples[ring_index][1]
         axis_point = ends[which]
         radial = []
+        # Along the tube, from the new tube's end ring towards the kept surface: positive for a loop vertex behind the ring.
+        sense = -1.0 if loop_first else 1.0
+        along = []
         for v in loop:
             offset = v.co - axis_point
             radial.append(abs((offset - end_tangents[which] * offset.dot(end_tangents[which])).length - radius))
+            along.append((v.co - centres[ring_index]).dot(tangents[ring_index]) * sense)
         radial.sort()
-        joins.append(dict(step=radial[len(radial) // 2], max=radial[-1], vertices=len(loop)))
+        # R4 "penetrates at most one radius": how far the new tube's body reaches past the cut into the kept surface (its end
+        # ring lies just beyond the loop's furthest vertex, so this is the negative of the nearest loop vertex's lead); band:
+        # the zipper's length along the tube (the jagged cut's depth).
+        joins.append(dict(step=radial[len(radial) // 2], max=radial[-1], vertices=len(loop), penetration=max(0.0, -min(along)),
+                          band=max(along), radius=radius))
     numbers['joins'] = joins
-    if any(j['step'] > limits['joinStep'] for j in joins):
+    if any(j['step'] > limits['joinStep'] or j['max'] > limits['joinStepMax'] or j['penetration'] > j['radius'] for j in joins):
         return 'JOIN_MISMATCH', out, None, set()
     # Kept surface: nothing of it may lie inside the new tube, and the new tube may cross none of it.
     kept_ids = [f.index for f in bm.faces if f.index not in doomed]
@@ -787,7 +1137,17 @@ def tube_replace(bm, operation, total_area, limits):
                                      [[position[v.index] for v in bm.faces[i].verts] for i in kept_ids], epsilon=0.0)
     body_tris = patch.triangles[body_start:body_end]
     body_tree = BVHTree.FromPolygons([tuple(p) for p in patch.positions], [list(t) for t in body_tris], epsilon=0.0)
-    numbers['crossings'] = len(kept_tree.overlap(body_tree))
+    crossings = len(kept_tree.overlap(body_tree))
+    # The zipper bands too: a band triangle may touch the kept faces that share its loop vertices (the seam), no other.
+    seam = {tuple(round(c, 6) for c in v.co) for loop in assigned for v in loop}
+    for start, end in zippers:
+        band = patch.triangles[start:end]
+        band_tree = BVHTree.FromPolygons([tuple(p) for p in patch.positions], [list(t) for t in band], epsilon=0.0)
+        for kept_index, _band_index in kept_tree.overlap(band_tree):
+            face = bm.faces[kept_ids[kept_index]]
+            if not any(tuple(round(c, 6) for c in v.co) in seam for v in face.verts):
+                crossings += 1
+    numbers['crossings'] = crossings
     inside = 0
     for index in kept_ids:
         middle = bm.faces[index].calc_center_median()

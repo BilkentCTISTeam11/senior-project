@@ -31,8 +31,8 @@ export interface RefineCheck { code: string; ok: boolean; detail?: string }
 /**
  * Slice 3 (T3, `replace_tube`): the limits of a replaced tube, in metres, shares and degrees. Sent to `tube.py`, which refuses
  * an operation that breaks one (so one bad tube does not cost the step), and applied again here to what it measured.
- *  - sliceRms: a cross-section is kept when its circle fits within this rms (R4: 2 mm; 2.5 mm, measured on the owner's chair
- *    of 2026-11-16, whose sound chrome sections fit at about 1.2 / 2.4 / 4.7 mm p10 / p50 / p90, see the as-built);
+ *  - sliceRms: a cross-section is kept when its circle fits within this rms (R4: 2 mm; the owner's chrome uprights keep all
+ *    their sections at it, and a synthetic +-2 mm jittered tube passes while +-6 mm does not, as-built 12.3);
  *  - fitRms: the kept sections' rms together (R4: <= 3 mm RMS); radiusSpread: p90 - p10 of the kept radii after the taper;
  *  - minCoverage: kept sections cover at least this share of the span (R4: 40 %);
  *  - maxBridge: an unkept run longer than this ends the tube there; maxGap: at most this much of the span with no surface at
@@ -46,28 +46,76 @@ export interface RefineCheck { code: string; ok: boolean; detail?: string }
  *  - twinRadius / twinShare: two tubes of one part kind in a step agree in radius within max(2 mm, 20 %).
  */
 export const TUBE_LIMITS = {
-  sliceRms: 0.0025, fitRms: 0.003, radiusSpread: 0.003, minCoverage: 0.4, maxBridge: 0.15, maxGap: 0.06, maxBridgeTurn: 60,
-  minRadius: 0.004, maxRadius: 0.04, envelopeTol: 0.004, minEnvelopeShare: 0.95, joinStep: 0.003, maxRemovalShare: 0.25,
-  twinRadius: 0.002, twinShare: 0.2,
+  sliceRms: 0.002, fitRms: 0.003, radiusSpread: 0.003, minCoverage: 0.4, maxBridge: 0.15, maxGap: 0.06, maxBridgeTurn: 60,
+  minRadius: 0.004, maxRadius: 0.04, envelopeTol: 0.004, minEnvelopeShare: 0.95, joinStep: 0.003, joinStepMax: 0.008,
+  maxRemovalShare: 0.25, twinRadius: 0.002, twinShare: 0.2,
+  // Rule 38 (the sound-part fit): the lenient trace through swollen surface, what counts as the same tube's sound part,
+  // and how swollen an end may be where the new tube widens to meet it.
+  traceRms: 0.006, traceLength: 1.0, soundRms: 0.002, soundMin: 8, soundSpread: 0.0015, joinRatio: 1.5,
 } as const;
 
-/** The checks of the applied `replace_tube` operations (on what tube.py measured; a missing number fails). */
-export function tubeChecks(metrics: RefineMetrics): RefineCheck[] {
+type Fit = NonNullable<RefineMetrics['operations'][number]['fit']>;
+type Region = { view: string; box: readonly number[] };
+type Frame = { min: readonly number[]; max: readonly number[]; width: number; height: number; depth: number };
+/** The view axes as refine.py's camera has them: the glTF axis (and sign) of the render's x (right) and y (down). */
+const VIEW_IMAGE_AXES: Record<string, { x: [number, number]; y: [number, number] }> = {
+  front: { x: [0, -1], y: [1, -1] }, back: { x: [0, 1], y: [1, -1] }, left: { x: [2, 1], y: [1, -1] }, right: { x: [2, -1], y: [1, -1] },
+  top: { x: [0, 1], y: [2, 1] }, bottom: { x: [0, -1], y: [2, 1] },
+};
+/** refine.py's `BOX_SLACK`: how far outside its box a point may project. */
+const BOX_SLACK = 0.02;
+/**
+ * Whether an axis-aligned extent lies inside every cited region (its orthographic projection on an axis-aligned view is the
+ * rectangle of its two axes), with refine.py's slack. The step check's own measurement, independent of tube.py's.
+ */
+export function extentInRegions(extent: { min: readonly number[]; max: readonly number[] }, regions: readonly Region[], frame: Frame): boolean {
+  const centre = frame.min.map((v, i) => (v + frame.max[i]!) / 2);
+  const scale = Math.max(frame.width, frame.height, frame.depth, 0.01) * 1.15;
+  const fraction = (axis: [number, number], value: number) => 0.5 + (axis[1] * (value - centre[axis[0]]!)) / scale;
+  return regions.every((region) => {
+    const axes = VIEW_IMAGE_AXES[region.view];
+    if (!axes) return false;
+    const xs = [fraction(axes.x, extent.min[axes.x[0]]!), fraction(axes.x, extent.max[axes.x[0]]!)];
+    const ys = [fraction(axes.y, extent.min[axes.y[0]]!), fraction(axes.y, extent.max[axes.y[0]]!)];
+    return Math.min(...xs) >= region.box[0]! - BOX_SLACK && Math.max(...xs) <= region.box[2]! + BOX_SLACK
+      && Math.min(...ys) >= region.box[1]! - BOX_SLACK && Math.max(...ys) <= region.box[3]! + BOX_SLACK;
+  });
+}
+
+/**
+ * The checks of the applied `replace_tube` operations (on what tube.py measured; a missing number fails). `context`: the
+ * cited regions per operation and the frame they refer to (TUBE_IN_REGION also projects each removal's extent into every
+ * cited region), and the surface already replaced by earlier accepted steps of the run with the run's surface (the 25 %
+ * limit is per scan, R4).
+ */
+export function tubeChecks(metrics: RefineMetrics, context: { regions?: Record<string, readonly Region[]>; frame?: Frame; priorRemoved?: number; scanSurface?: number } = {}): RefineCheck[] {
   const tubes = metrics.operations.filter((o) => o.op === 'replace_tube' && o.status === 'APPLIED');
   if (tubes.length === 0) return [];
-  const failed = (test: (fit: NonNullable<RefineMetrics['operations'][number]['fit']>) => boolean) =>
-    tubes.filter((o) => !o.fit || !test(o.fit)).map((o) => o.id);
+  const failed = (test: (fit: Fit, id: string) => boolean) => tubes.filter((o) => !o.fit || !test(o.fit, o.id)).map((o) => o.id);
   const L = TUBE_LIMITS;
+  const eps = 1e-9;
+  const fitOk = (f: Fit) => {
+    const radius = (f.radius ?? 0) >= L.minRadius && (f.radius ?? Infinity) <= L.maxRadius;
+    if (f.mode === 'SOUND_PART') {
+      // Rule 38: the radius is the same tube's sound part (long enough, tight, agreeing), and neither end is swollen past the limit.
+      const sound = f.soundPart;
+      return radius && !!sound && sound.sections >= L.soundMin && sound.rms <= L.soundRms + eps && sound.spread <= L.soundSpread + eps
+        && Math.abs(sound.radius - f.radius!) <= eps && (f.endRatios ?? []).length === 2 && f.endRatios!.every((r) => r <= L.joinRatio + eps);
+    }
+    return radius && f.kept >= 4 && (f.rmsKept ?? Infinity) <= L.fitRms + eps && (f.radiusSpread ?? Infinity) <= L.radiusSpread + eps
+      && (f.coverage ?? 0) >= L.minCoverage;
+  };
   const rows: [string, string[]][] = [
-    ['TUBE_FIT', failed((f) => f.kept >= 4 && (f.rmsKept ?? Infinity) <= L.fitRms + 1e-9 && (f.radiusSpread ?? Infinity) <= L.radiusSpread + 1e-9
-      && (f.coverage ?? 0) >= L.minCoverage && (f.radius ?? 0) >= L.minRadius && (f.radius ?? Infinity) <= L.maxRadius)],
-    ['TUBE_ENVELOPE', failed((f) => (f.envelopeShare ?? 0) >= L.minEnvelopeShare && (f.gap ?? Infinity) <= L.maxGap + 1e-9)],
-    ['TUBE_JOINS', failed((f) => f.cutLoops === 2 && f.joins?.length === 2 && f.joins.every((j) => j.step <= L.joinStep + 1e-9))],
-    ['TUBE_CLEAR', failed((f) => f.crossings === 0 && f.insideFaces === 0)],
-    ['TUBE_IN_REGION', failed((f) => f.removedOutsideRegion === 0)],
+    ['TUBE_FIT', failed(fitOk)],
+    ['TUBE_ENVELOPE', failed((f) => (f.envelopeShare ?? 0) >= L.minEnvelopeShare && (f.gap ?? Infinity) <= L.maxGap + eps)],
+    ['TUBE_JOINS', failed((f) => f.cutLoops === 2 && f.joins?.length === 2
+      && f.joins.every((j) => j.step <= L.joinStep + eps && j.max <= L.joinStepMax + eps && j.penetration <= j.radius + eps))],
+    ['TUBE_CLEAR', failed((f) => f.crossings === 0 && f.insideFaces === 0 && f.details === 0)],
+    ['TUBE_IN_REGION', failed((f, id) => f.removedOutsideRegion === 0 && !!f.removedExtent
+      && (!context.regions || !context.frame || extentInRegions(f.removedExtent, context.regions[id] ?? [], context.frame)))],
   ];
-  const surface = metrics.before.surfaceArea || 1;
-  const removed = tubes.reduce((sum, o) => sum + o.removedArea, 0);
+  const surface = context.scanSurface || metrics.before.surfaceArea || 1;
+  const removed = (context.priorRemoved ?? 0) + tubes.reduce((sum, o) => sum + o.removedArea, 0);
   return [
     ...rows.map(([code, ids]) => ({ code, ok: ids.length === 0, ...(ids.length ? { detail: ids.join(',') } : {}) })),
     { code: 'TUBE_REMOVAL_SHARE', ok: removed <= L.maxRemovalShare * surface },
@@ -96,6 +144,8 @@ export function refineStepChecks(input: {
   baseExtent?: { min: readonly number[]; max: readonly number[] };
   /** A floor or wall slab was cut: the axis it shortened (`height` for a floor). */
   slabAxis?: keyof Size;
+  /** Slice 3: the context of the tube checks (cited regions per operation, their frame, the run's earlier replaced surface). */
+  tube?: Parameters<typeof tubeChecks>[1];
 }): RefineCheck[] {
   const checks: RefineCheck[] = [];
   checks.push({ code: 'SIZE_VALID', ok: input.issues.length === 0, ...(input.issues.length ? { detail: input.issues.map((i) => i.code).join(',') } : {}) });
@@ -124,7 +174,7 @@ export function refineStepChecks(input: {
     checks.push({ code: 'WATERTIGHT_NOT_WORSE', ok: after.boundaryEdges <= before.boundaryEdges && after.nonManifoldEdges <= before.nonManifoldEdges });
     checks.push({ code: 'FACES_OUTSIDE_UNCHANGED', ok: sourceFaces.after === sourceFaces.before - sourceFaces.removed });
     checks.push({ code: 'SOMETHING_APPLIED', ok: input.metrics.operations.some((o) => o.status === 'APPLIED') });
-    checks.push(...tubeChecks(input.metrics));
+    checks.push(...tubeChecks(input.metrics, input.tube));
   }
   return checks;
 }
