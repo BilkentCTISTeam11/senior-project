@@ -214,3 +214,22 @@ No railing class (`DETECTOR-STAIRS-RESEARCH.md:54,92`); the class map is server-
   **Mean AP50 (obj_cls) era8 0.415 vs era7 0.431, delta -0.016, 95% CI [-0.038, +0.014]**: no significant regression, but the
   point estimate is negative. 21 classes worse / 19 better. Largest drops with >= 20 boxes: bathtub -0.12 (115 boxes),
   dishwasher -0.11 (24), nightstand -0.10 (176); insufficient (<20 boxes) classes swing both ways.
+- 2026-11-21 Part B committed f9381191 (code review: approve with minor fixes; security review: no blocker, 3 medium hardening items; all applied);
+  deployed by the owner (server suites 609 + 364/11s; services 61/61; label hash set 0b77e5b7 unchanged).
+- `commons-train-init commons-train-2026-11 --holdout-sha 512db992...`: rows 507, frames 505, excluded 2 (title_series), same-author+category
+  report-only 0, licences cc-by-sa 345 / pd 70 / cc-by 90.
+- Labelling (browser review tool, tab 2031016119, port 9301; from scratch, no prelabels): 11 sequential ranges of 50 (last 55), each with a Sonnet
+  labeller and an independent Sonnet auditor. Lessons: the ID helper of one labeller reused one instance id for several boxes of an image
+  (ranges 150-199 and others, 113 boxes in 37 images; found only at freeze as PhysicalIdentityRequired and fixed on disk with a backup in
+  backups/, server stopped; ids rewritten as `<id>_dN`); the orchestrator check must test duplicate instance ids per frame, not only in
+  state.objects. Orchestrator fixes: #326 stairs box narrowed to exclude an escalator; scale model (#306) turned into ignore regions.
+- Certified: 505/505 reviewed, exhaustive for the 3 classes, finished, 0 pending (server revision 614).
+- Freeze `commons-train-freeze`: images 505; boxes stairs 345, balustrade 977, handrail 612; ignores stairs 86, balustrade 171, handrail 63;
+  images without objects 33; **labels_sha256 b6f578bf4d776a9b805f87e97603a8c0e63ae74dc11fd9b7398431baa2e4239b**.
+- `public prepare` era8b config (same cache as era8: 18,801 images) and export `final-2026-11-era8b`: train 16,855 images (owner 4,088,
+  commons-train 505, LVIS 2,671, OI 9,591), 84,160 annotations, 88 categories; commons_train block: holdout_dropped 0, flickr_val_dropped 0,
+  near_duplicate_dropped 0; gate checks clean (commons-train scope exactly [86,87,88], no eval `commons` image in train.json, owner 88-scope
+  540 frames, 86 on commons-train+OI+owner only). export.json sha e186785b..., train.json sha b8389816...
+- Smoke 1-epoch fit and the full fit `yolox-final-2026-11-era8b-full-pretrained-v1` started ~11:52 server time (tmux era8b-fit, logs
+  smoke-era8b.log / fit-era8b.log). M9 told. Next: evaluate on eval/commons-holdout-2026-11 (handrail bar AP50 >= 0.20 and recall >= 0.30 @ .30),
+  shared-compare against era7 (stop at a shared-85 mean AP50 drop above 0.02), false-positive check on a stairs-free frame sample.
