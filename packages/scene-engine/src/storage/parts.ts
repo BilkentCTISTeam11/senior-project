@@ -67,7 +67,7 @@ import {
 } from './constants';
 import { type ResolvedBay, type ResolvedInterior, type ResolvedZone } from './interior';
 
-interface Tag {
+export interface Tag {
   zone?: string;
   group?: string;
   motion?: PartMotion;
@@ -104,11 +104,13 @@ const INTERIOR_ROLES: ReadonlySet<PartRole> = new Set<PartRole>(['SHELF', 'HANGI
 
 /**
  * The mesh filter of the closed representation (§7.3): visible parts except the contents of zones whose fronts are `DOOR`
- * (a `GLASS` or `OPEN` zone shows its contents). External drawer fronts are fronts of an `OPEN` zone, so they stay.
+ * (a `GLASS` or `OPEN` zone shows its contents). External drawer fronts are fronts of an `OPEN` zone, so they stay. With
+ * `behindPanels` (a sliding module: its opaque panels cover every zone) the contents of every zone are culled; the caller
+ * passes false for `panelMix` `alt-glass`, whose glass panels show part of the interior.
  */
-export function closedStorageFilter(interior: ResolvedInterior): (part: Part) => boolean {
+export function closedStorageFilter(interior: ResolvedInterior, behindPanels = false): (part: Part) => boolean {
   const opaque = new Set<string>();
-  for (const bay of interior.bays) for (const zone of bay.zones) if (zone.front === 'DOOR') opaque.add(zone.key);
+  for (const bay of interior.bays) for (const zone of bay.zones) if (behindPanels || zone.front === 'DOOR') opaque.add(zone.key);
   return (part) => part.visible && !(part.zone !== undefined && opaque.has(part.zone) && INTERIOR_ROLES.has(part.role));
 }
 

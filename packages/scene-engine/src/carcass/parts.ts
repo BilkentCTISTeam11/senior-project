@@ -70,6 +70,7 @@ import {
   type V3,
 } from './builder';
 import { type CarcassInput, type CarcassIssue, type Part, type PartEdges } from './partFormat';
+import { slidingGenerator } from '../storage/sliding';
 import { storageEndPanelGenerator, storageFillerGenerator, storageGenerator } from '../storage/parts';
 
 export * from './partFormat';
@@ -331,7 +332,6 @@ const endPanel: Generator = (b, f) => {
   if (!f.inRun && !tallPart) b.box(b.carcass, 'worktop', 'WORKTOP_STUB', 'carcass', [f.xL, f.H - f.K, f.zB], [f.xR, f.H, f.zF], 'y', true, FRONT_EDGE);
 };
 
-/** CV3-09: sliding and corner storage have no generator yet (09c): `carcassLayout` reports them `unsupported`. */
 const GENERATORS: Readonly<Partial<Record<CarcassVariant, Generator>>> = {
   base,
   'base-oven': baseOven,
@@ -348,6 +348,7 @@ const GENERATORS: Readonly<Partial<Record<CarcassVariant, Generator>>> = {
   filler,
   'end-panel': endPanel,
   storage: storageGenerator,
+  'storage-sliding': slidingGenerator,
   'storage-filler': storageFillerGenerator,
   'storage-end-panel': storageEndPanelGenerator,
 };
