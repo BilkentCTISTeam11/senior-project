@@ -1,426 +1,452 @@
 # M9-9 "Zemin ne?": the floor question (plan package N3 follow-up, owner question 9)
 
-Status: rev 1 (2026-11-21). The architect review is pending and will be run by the orchestrator. Plan:
-`M9-NEXT-plan-2026-11-21.md` (gap row "Floor type, kitchen/salon split"). Owner decision: `M9-SAHIP-NOTLARI.md` question 9 (a).
-Colour input: `M9-8-scanned-surface-colours-spec.md` rev 1.1 (helper not built yet).
+Status: **rev 2 (2026-11-21)**. It applies the architect review of rev 1 ("ready with changes", items R1–R16 below) and the
+owner's answers to O1–O8 of the same day. Plan: `M9-NEXT-plan-2026-11-21.md` (gap row "Floor type, kitchen/salon split").
+Owner decision: `M9-SAHIP-NOTLARI.md` question 9 (a). Colour input: `M9-8-scanned-surface-colours-spec.md` rev 1.1 (helper not
+built yet).
 
 **Owner decision (2026-11-21).**
-- A short question "Zemin ne?" offers Parke / Seramik / Halı / Diğer.
+- A short question "Zemin ne?" offers Parke / Seramik / Halıfleks / Diğer.
 - It is asked on the review screen and in the editor.
 - In an open-plan kitchen the two areas are asked separately.
 - The answer brings the nearest catalogue floor product, with one "Geri al".
 - Owner truth for his flat: parquet everywhere in the salon, cream ceramic in the kitchen.
 
+**Owner answers to rev 1 (2026-11-21).**
+- **O1 (b′).** The CV2-19 default laminate **is** Parke's member. Tapping Parke while the floor holds that default writes
+  nothing and records "answered Parke" in `localStorage`, like `kept`.
+- **"Halı" means wall-to-wall.** The chip is **"Halıfleks"**; rugs stay separate items. Its member is a plain mid-tone
+  wall-to-wall carpet, not "Uzun Tüylü Halı".
+- **O2 (a)** state from the scene plus `localStorage`.
+- **O3 (a)** accept the room-edit lock on test accounts, and show a clear message.
+- **O4 (a)** no native question in v1.
+- **O5 (a)** aisle 1.20 m, adjustable 0.60–2.40 m.
+- **O6 (a)** "Diğer" opens the floor tab.
+- **O7 (a)** curated list until a measured swatch exists.
+- **O8 (a)** an open floor question counts, through `counts.floor`.
+
 **Summary.**
 - The answer is a user tap, and the tap is a floor pick.
-- It writes one priced catalogue product to `scene.floor`, plus, for an open-plan kitchen, one `FLOOR_ZONE` that carries the
-  kitchen's product.
+- It writes one priced catalogue product to `scene.floor`, plus, for an open-plan kitchen (part 9d), one `FLOOR_ZONE` that
+  carries the kitchen's product.
 - It is one commit, undone by one "Geri al".
-- The product comes from a short curated list per type (scene-engine literals, pinned by an API spec, as CV2-19 does). The
-  corrected scan lightness picks within the type only where it means something (a single floor with a grounded sample).
-- Otherwise each type has a mid-tone member.
-- The question's state is derived from the scene: no decision row, no schema field, no API, worker or mobile change.
-- v1 lives in the web match review sheet (which is also the phone's review sheet) and in the editor's floor tab.
+- The product is the type's member from a short curated list (scene-engine literals, pinned by an API spec, as CV2-19 does).
+  Lightness within a type is part 9e.
+- State is derived from the scene plus a per-design `localStorage` note. There is no decision row, no schema field and no
+  API, worker or mobile change.
+- The question lives in the web match review sheet (which is also the phone's review sheet) and in the editor's floor tab,
+  behind its own flag `VITE_FLOOR_QUESTION`.
 
-## 1. Verified facts (code, 2026-11-21, branch `feature/m9-2-home-detector` 0ea319ab)
+## 0. Slicing
+
+| Part | Content | Ships alone |
+|---|---|---|
+| **9a** | scene-engine `floorQuestion.ts`: member table, slot rules, state derivation; API pin spec | helpers only |
+| **9b** | web store: `applyFloorAnswer`, refused-save repair for members, `localStorage` memory | no UI |
+| **9c** | web UI, **whole floor only**: the shared row in `MatchSheet` and the floor tab, `counts.floor`, banner text, copy, the `ROOM_HAS_DESIGN_ZONES` message, Playwright | **yes** |
+| 9d | kitchen area: evidence, polygon, `floorq-kitchen` zone, stepper, "Salonla aynı", zone repair, flag-off read-only row | later |
+| 9e | lightness within a type: `lStar` measurement, light/dark members, the M9-8 floor Lab | later |
+
+Sections 3 and 4.3 describe 9d and 9e, so the review covers the whole design. 9a–9c implement only what sections 2, 4.1–4.2,
+5, 6 and 7 need for one area.
+
+## 1. Verified facts (code, 2026-11-21, branch `feature/m9-2-home-detector`)
 
 | Fact | Where |
 |---|---|
-| Decision rows accept only keys that are in the run's proposal, and an `answer` only when it is one of that entry's `question.options` (`patchProblem`). Objects, `o-` openings and `s-` surface items are decidable. There is no key for the room or the floor. | `apps/api/src/capture/room-match/room-match-decisions.ts:65-118` |
-| The curtain question (S1c) is a worker-emitted proposal entry (`kind: 'question'`, `question.key: 'curtain-behind'`). The web stores its answer with `ui().decide([{state:'answered', answer}])`, and the answer changes nothing in the scene. | `apps/worker/src/room-match/proposal.ts:92, 209-215`; `apps/web/src/editor/match/matchActions.ts:201-210`; `matchPlan.ts:52` |
-| `kitchen-config` entries are worker-only and are dropped from the review rows. The sheet shows only a count line (`match-kitchen`). | `proposal.ts:217-222`; `matchPlan.ts:111`; `sheets/MatchSheet.tsx:302` |
-| `MatchSheet` shows rows only when `hasContent` (objects + openings + surface + lights + kitchen > 0). The entry chip hides without `hasContent`. With no run, the sheet is unreachable. | `match/useMatchModel.ts:75`; `match/MatchEntryChip.tsx:11`; `sheets/MatchSheet.tsx:229` |
-| The phone review sheet (commit 1abddaa9, "33 % / 70 % stops, compact rows") is `MatchSheet` at phone width. It runs inside the app's WebView editor, and that commit touches only `apps/web`. | `git show --stat 1abddaa9`; `MatchSheet.tsx:87-93` (`phone`, `compact`) |
-| The native capture review is a pre-upload screen of cards (`RoomColorsCard`, `LevelChangeCard`, `BuildingPartsCard`, hints). It has no catalogue and no design. | `apps/mobile/src/app/rooms/capture-review.tsx:13-24, 239-287` |
-| The editor floor tab is a `SurfacePicker` (target FLOOR, `hideLibrary`) plus library swatches. One pick is one commit (`setFloor`). | `apps/web/src/editor/sheets/StyleSheets.tsx:200-209` |
-| CV2-19 first open replaces only the untouched built-in floor `{key:'floor/oak-light'}` with `{key, productId: DEFAULT_FLOOR_SURFACE_PRODUCT_ID}` (Lamine Görünüm Parke – Açık Meşe Tonu, `polyhaven:laminate-floor-02`), in one commit with the wall and the spots. | `apps/web/src/editor/editor.store.ts:6703-6724`; `usePlaceProduct.ts:136-160`; `packages/scene-engine/src/newRoomDefaults.ts:20-53` |
-| Default product ids are literals in scene-engine, derived in `@keyif/catalog-manifest` (`surfaceProductIdOf = uuid5("surface:<productKey>:product")`) and pinned by an API spec. | `packages/catalog-manifest/src/new-room-defaults.ts:10-30`; `apps/api/src/catalog/new-room-defaults.spec.ts` (cited by the header of `newRoomDefaults.ts`) |
-| Floor surface products have **no colour value**. `SurfaceSpec.paintHex` is paint-only. Manifest records carry Turkish colour slugs (`colours: ['bej','krem']`) but no hex. | `apps/web/src/editor/surfaceProducts.ts:7-23`; `packages/catalog-manifest/data/surface-set-cv216-w1b.json` |
-| The w1b set holds 18 `parke`, 16 `fayans` (12 with FLOOR), 8 `hali-kaplama`, 13 `tas` and 8 `beton-mikrocement` records. These ids are verified in the manifest file, not in a database. | `surface-set-cv216-w1b.json` (count by `categorySlug`) |
-| The catalogue listing filters by `category` (comma-separated slugs, each with its descendants) next to `kind=SURFACE&surfaceTarget=FLOOR`. Live leaves: `parke` "Parke ve Laminat", `fayans` "Fayans ve Seramik", `hali-kaplama`, `tas`. | `apps/api/src/catalog/dto/product-query.dto.ts:48-51`; `products.service.ts:138-141`; `apps/api/prisma/seed/catalog-v2-tree.json`, `catalog-cv216-tree-v1.json:160-170` |
-| Built-in floor keys and their families: `oak-light` #d9b98a, `oak-dark`, `walnut`, `herringbone-oak` (planks/herringbone); `white-tile`, `anthracite-tile`, `marble-white` (tiles/marble); `concrete`; `carpet-beige`. | `apps/web/src/editor/materials.ts:60-140` |
-| `FLOOR_ZONE` = `{id, name?, groupId?, kind, preset?, polygon 3..32, holes? ≤ 8, finish?: MaterialRef, elevation?}`. A finish-only zone (no `elevation`) is not checked against raised areas. A catalogue product on a floor zone is allowed and priced on the zone's net area, and the base floor loses that area. | `packages/scene-schema/src/index.ts:1048-1084`; `packages/scene-engine/src/designZones.ts:385-410, 1032-1038`; `packages/scene-engine/src/cost.ts:154, 230-254` |
-| Adding or changing a zone needs `DESIGN_ZONES_ENABLED` (422 `FEATURE_DISABLED` otherwise). The web learns this from `features.designZones` (`designZonesEnabled` in the store). The web declares `design-zones-v1`. **Stored zones always render**, and only the zone editor UI is behind `VITE_DESIGN_ZONES_EDIT`. | `apps/api/src/rooms/designs.service.ts:322, 1094`; `apps/web/src/editor/editor.store.ts:441-442`; `editor.api.ts:293`; `designZones/designZonesGate.ts` |
-| The design-layer write path is `commitLayer`: snap to 1 cm (`snapDesignZones`), cap check, then one commit. Zone splitting is the pure `zoneSplit(zone \| {polygon: floorPolygon}, line)`. It refuses pieces under 0.05 m² and lines that cross a hole. | `apps/web/src/editor/designZones/designZoneActions.ts:60-80`; `packages/scene-engine/src/designZoneEdit.ts:95-120` |
-| The curtain "Evet" path gates its design-layer write on `features.*` and a declared capability (`designWallOpeningsAvailable`). | `apps/web/src/editor/designWallOpenings/designWallOpeningActions.ts:25-35`; `match/matchActions.ts:57-71` |
-| **A stored floor zone blocks a room frame shift.** A room PATCH whose new polygon moves the origin is refused while any design holds a floor or ceiling zone (`assertNoShiftingDesignZones`), because `shiftDesignZones` is not wired. | `apps/api/src/rooms/rooms.service.ts:486-488` |
-| P3-4 room zones: `room.zones` (≤ 8, `roomType` e.g. `KITCHEN`, source `SECTION`/`GEOMETRY`/`USER`) are confirmed facts of an open-plan room. Pure helpers exist: `zonesFromCut`, `reflexCuts` (L-shaped cuts, both parts ≥ 4 m² and ≥ 1.8 m wide) and `validateZones`. Nothing in `apps/web` reads `room.zones`. | `packages/scene-schema/src/index.ts:481-494, 518`; `packages/scene-engine/src/zones.ts:14-28, 250-345` |
-| Kitchen run geometry from a scan already exists, pure, in scene-engine. `scanBoxes(room, boxes, labels, options)` reads `box.category` when `labels` is empty. It attaches wall-standing kitchen boxes (`attached`, each with `wall`, `a..b` along the wall and the box itself) and marks `evidence: true` for base/wall/tall cabinets, oven, range, dishwasher and fridge. Sinks go to `sinks`. A hob or microwave (`noTemplate`) and an island or bar counter go to `unmatched` with their box and category (`NO_TEMPLATE`, `ISLAND_NOT_IN_V1`). `buildGroups` forms per-wall chains from `attached`. | `packages/scene-engine/src/kitchenFromScan/scan.ts:24-41` (`KINDS`), `146-226` (`evidence` at 189, island 181-184, noTemplate 200-203); `group.ts:48` |
-| The worker's kitchen rule (`kitchenCandidates`): `kitchen.*_cabinet`, or `storage.cabinet` within 0.15 m of an appliance. | `apps/worker/src/room-match/core/objects.ts:14-16, 172-184` |
-| Home rooms are created as `RoomSource.CAPTURE` (the same `createCaptureInTx` as single rooms) and get a SIZE match run. They have no colours (`saveColors: false`). The editor does not know a room's type (no `roomType` reader in `apps/web/src/editor`). | `apps/api/src/rooms/rooms.service.ts:317, 359`; `apps/api/src/homes/capture/home-capture.service.ts:80-82, 134`; `apps/mobile/src/capture/homeUploader.ts:706`; grep |
-| "Yakın boya" (`nearestPaintProduct`) ranks paint products by CIEDE2000 against each candidate's `paintHex`. Floor products have no such hex, so the pattern does not transfer as it is; section 4.1 uses a measured L* per curated member instead. | `packages/scene-engine/src/paintMatch.ts:133`; `apps/web/src/i18n/locales/tr.json` `nearPaint` |
-| The match banner and the entry chip are off while the run status is `NONE` (`off = disabled \|\| readOnly \|\| walking \|\| status === 'NONE'`). | `apps/web/src/editor/match/MatchBanner.tsx:11-25`; `MatchEntryChip.tsx:11` |
-| Editor copy uses the *siz* form ("Yanıtınız: {{answer}}", "Yanıtınız gerekiyor", "Evet derseniz cevabınız kaydedilir"). | `apps/web/src/i18n/locales/tr.json` `editor.match.*` |
-| `scanSurfaceColours` (M9-8a) is not in code. Its floor rule classes every spike floor `unreliable`. Corrected floor L* in the spike: salon 1 81, salon 2 74, bedroom 68, owner 07.11 72, stairwell 73. | M9-8 §3.5, §9; `git grep scanSurfaceColours` (spec only) |
-| Playwright for the match sheet: `apps/web/playwright.match.config.ts`, port 5674, `testMatch: ['match-review.spec.ts', 'match-phone.spec.ts']`. | config lines 9-13 |
+| Decision rows accept only keys that are in the run's proposal, and an `answer` only when it is one of that entry's `question.options` (`patchProblem`). There is no key for the room or the floor. | `apps/api/src/capture/room-match/room-match-decisions.ts:65-118` |
+| The curtain question (S1c) is a worker-emitted proposal entry. Its answer is stored with `ui().decide(...)` and changes nothing in the scene. | `apps/worker/src/room-match/proposal.ts:92, 209-215`; `apps/web/src/editor/match/matchActions.ts:201-210`; `matchPlan.ts:52` |
+| `MatchSheet` shows rows only when `hasContent`. The entry chip hides when `off \|\| visible \|\| sheet === 'match' \|\| !hasContent`. The chip's number is `counts.open`, else `counts.unreviewed`. | `match/useMatchModel.ts:75`; `match/MatchEntryChip.tsx:17-19`; `sheets/MatchSheet.tsx:229` |
+| One count definition serves the banner, the chip and the sheet (`matchCounts`). The banner's `ready` text depends on `objectRows` and `counts.surface`. The banner is `off` while the run status is `NONE`. | `match/useMatchModel.ts:11-40`; `match/MatchBanner.tsx:11-35, 66-69` |
+| The phone review sheet (commit 1abddaa9) is `MatchSheet` at phone width, inside the app's WebView editor; the commit touches only `apps/web`. The native capture review is a pre-upload screen of cards with no catalogue. | `git show --stat 1abddaa9`; `apps/mobile/src/app/rooms/capture-review.tsx:13-24, 239-287` |
+| The floor tab is `FloorTab`: a `SurfacePicker` (FLOOR, `hideLibrary`) plus swatches. A pick is one commit (`setFloor`). `openSheet('floor')` opens the room panel on that tab. | `apps/web/src/editor/sheets/StyleSheets.tsx:200-209, 1741-1760`; `editor.store.ts:6094`; `EditorShell.tsx:363` |
+| CV2-19 first open replaces the untouched built-in floor `{key:'floor/oak-light'}` with `{key:'floor/oak-light', productId: DEFAULT_FLOOR_SURFACE_PRODUCT_ID}` (Lamine Görünüm Parke – Açık Meşe Tonu, `polyhaven:laminate-floor-02`) in one commit. | `editor.store.ts:6703-6724`; `usePlaceProduct.ts:136-160`; `packages/scene-engine/src/newRoomDefaults.ts:20-53` |
+| Default product ids are scene-engine literals derived as `uuid5("surface:<productKey>:product")` and pinned by an API spec through `loadNamedSurfaceSet('w1b')` / `surfaceIds`. | `packages/catalog-manifest/src/new-room-defaults.ts:10-30`; `apps/api/src/catalog/new-room-defaults.spec.ts:35-58` |
+| A refused save `SURFACE_PRODUCT_INVALID` (field FLOOR/WALL) calls `restoreBuiltinSurfaces(target)`. It swaps only `NEW_ROOM_SURFACE_PRODUCT_IDS` back to the built-in key, outside history, and retries once per target. | `apps/web/src/editor/EditorPage.tsx:181-186`; `editor.store.ts:6725-6740` |
+| Floor surface products have no colour value: `SurfaceSpec.paintHex` is paint-only, and manifest records carry only colour slugs. "Yakın boya" (`nearestPaintProduct`) needs a hex per candidate, so it does not transfer. | `apps/web/src/editor/surfaceProducts.ts:7-23`; `packages/catalog-manifest/data/surface-set-cv216-w1b.json`; `packages/scene-engine/src/paintMatch.ts:133` |
+| The w1b set holds 18 `parke`, 16 `fayans` (12 with FLOOR) and 8 `hali-kaplama` records. These are verified in the manifest, not in a database. | `surface-set-cv216-w1b.json` |
+| Built-in floor keys: `oak-light`, `oak-dark`, `walnut`, `herringbone-oak`, `grey-laminate`, `white-tile`, `anthracite-tile`, `marble-white`, `concrete`, `carpet-beige`. | `apps/web/src/editor/materials.ts:60-140` |
+| `FLOOR_ZONE`: `{id, name?, groupId?, kind, preset?, polygon 3..32, holes? ≤ 8, finish?, elevation?}`. A finish-only zone is not checked against raised areas. A product finish is allowed and priced on the zone's net area, and the base floor loses that area. | `packages/scene-schema/src/index.ts:1048-1084`; `packages/scene-engine/src/designZones.ts:385-410, 1032-1038`; `cost.ts:154, 230-254` |
+| Adding or changing a zone needs `DESIGN_ZONES_ENABLED` (default false). Otherwise the save gets 422 `FEATURE_DISABLED`. **Removal and unchanged stored zones are accepted with the flag off.** The web reads `features.designZones` (`designZonesEnabled`) and declares `design-zones-v1`. Stored zones always render. | `apps/api/src/config/env.schema.ts:83`; `apps/api/src/rooms/designs.service.ts:1087-1104`; `editor.store.ts:441-442`; `editor.api.ts:293` |
+| The layer write path snaps to 1 cm (`snapDesignZones`) and checks caps. `zoneSplit` is pure. | `apps/web/src/editor/designZones/designZoneActions.ts:60-80`; `packages/scene-engine/src/designZoneEdit.ts:95-120` |
+| **A stored floor zone blocks a room frame shift.** `rooms.service.ts:488` calls `assertNoShiftingDesignZones`, which answers 409 `ROOM_HAS_DESIGN_ZONES` while any live design holds a FLOOR_ZONE, CEILING_PRESET, NEW_WALL or CEILING_OPENING (`:896-905`). `shiftDesignZones` exists in scene-engine (`designZones.ts:1120`) but is not wired. The web has no `apiErrors.ROOM_HAS_DESIGN_ZONES` text; `errorText` looks up `apiErrors.<code>`. | `apps/api/src/rooms/rooms.service.ts:486-488, 896-905`; `packages/scene-engine/src/designZones.ts:1120`; `apps/web/src/lib/errorText.ts:18-21` |
+| P3-4 room zones (`room.zones`, `roomType` e.g. `KITCHEN`) are confirmed facts. `reflexCuts` / `zonesFromCut` / `validateZones` are pure. The web does not read `room.zones`. | `packages/scene-schema/src/index.ts:481-494, 518`; `packages/scene-engine/src/zones.ts:14-28, 250-345` |
+| `scanBoxes(room, boxes, labels, options)` classifies by `box.category` when `labels` is empty (`KINDS`, `:24-41`). It attaches wall-standing boxes with `wall`, `a..b` and the box, and marks `evidence: true` for base/wall/tall cabinets, oven, range, dishwasher and fridge (`:189`). Attached `storage` boxes have `evidence: false`. Sinks go to `sinks`. Hob/microwave (`noTemplate`) and island/bar counter go to `unmatched` with **no wall fit** (`:181-184, 200-203`). `bestWall` is module-private (`:100`). | `packages/scene-engine/src/kitchenFromScan/scan.ts` |
+| The worker's kitchen rule: `kitchen.*_cabinet`, or `storage.cabinet` within `ADJACENT_GAP_M = 0.15` of an appliance (`footprintGap`). | `apps/worker/src/room-match/core/objects.ts:14-16, 172-184` |
+| Home rooms are `RoomSource.CAPTURE` (same `createCaptureInTx`) with a SIZE match run and no colours. | `apps/api/src/rooms/rooms.service.ts:317, 359`; `apps/api/src/homes/capture/home-capture.service.ts:80-82, 134`; `apps/mobile/src/capture/homeUploader.ts:706` |
+| Editor copy uses *siz* ("Yanıtınız: {{answer}}", "Evet derseniz cevabınız kaydedilir"). | `apps/web/src/i18n/locales/tr.json` `editor.match.*` |
+| Playwright for the match sheet: `apps/web/playwright.match.config.ts`, port 5674, `testMatch` list. | config lines 9-13 |
 
-## 2. Where the question lives (decision)
+**Definition.** `visibleCapturedObjects(room, scene)` is `room.capturedObjects` with `visible !== false` and no
+`scene.capturedEdits` entry with `hidden` for that id. Hidden boxes are never evidence.
 
-"İnceleme ekranı" in the owner's words is the scan review the user sees after a scan. On the phone that is `MatchSheet` in
-the WebView: the "phone review sheet" of this branch is that sheet. The native `capture-review` screen is a pre-upload form.
+## 2. Where the question lives
 
-| Option | What it costs | Verdict |
-|---|---|---|
-| **A. Web `MatchSheet` section "Zemin" + a card at the top of the editor floor tab** | Web only. The two hosts share one component. | **v1** |
-| B. Native capture review card | A room-level field (schema + API + mobile build), and the answer would be a room fact while a floor finish is a design choice (one room, several designs). No catalogue on that screen. Needs an app release. | Later (open question O4) |
-| C. A worker proposal entry `floor-type` (like S1c) | Matcher version bump. Old runs and rooms without a run (match off, no crops) never get it. The decision row would hold the answer. | Rejected for v1 |
+- **Hosts.** The web `MatchSheet` and the editor floor tab render **one shared component** (`FloorQuestionRow`) on the same
+  derived state. Answering in one shows as answered in the other.
+- **Native capture review: not in v1** (O4 a). It would need a room-level field, schema + API + an app build, and a floor
+  finish is a design choice.
+- **Gate (R15).** `VITE_FLOOR_QUESTION === '1'`, read in both hosts (`floorQuestionEnabled()` in `floorQuestion.ts` on web),
+  plus `room.source === 'CAPTURE'`, a loaded scene, and not read-only.
+  - It is independent of `VITE_ROOM_MATCH`: the floor tab shows the card even when the matcher is off.
+  - The match sheet itself needs `VITE_ROOM_MATCH`.
+  - It never shows in the share view, or for templates and configurator rooms.
+- **In `MatchSheet` (R9).** A "Zemin" section at the end of the panel.
+  - It shows in every run state that renders the sheet, including `QUEUED` / `RUNNING` and a proposal with no rows: it sits
+    outside the `hasContent` branch, next to the running/empty line.
+  - The empty text "Şu an incelenecek öneri yok." is suppressed while the floor row shows.
+  - `hasContent` includes the floor row, so the chip shows for a run whose rows are all done but whose floor is open.
+- **One number (R9).**
+  - `matchCounts` gains `floor` (0 or 1), and `open` includes it.
+  - The banner, the chip and the sheet summary all read `counts.open`.
+  - When only the floor is open (`counts.open === counts.floor`), the banner's `ready` text is its own: "Zemin türünü
+    seçebilirsiniz".
+  - The floor never counts for AUTO apply or `isFreshDesign`.
+  - With no run (status `NONE`) the banner and the chip are off. The floor tab is then the only host.
+- **"Diğer" (R12).** It opens the floor tab (`openSheet('floor')`) with an area context. In v1 that is the whole floor; 9d
+  adds a kitchen context for the zone's finish. No `SurfacePicker` is mounted inside `MatchSheet`. In the floor tab itself,
+  "Diğer" scrolls to and focuses the picker below the card.
 
-Why A is enough:
-- **The sheet.** A "Zemin" section after the openings section, before the surface ("Masa/raf üstü") section.
-  - It counts in `hasContent`, so a design whose proposal has nothing else still opens the sheet.
-  - While unanswered it adds 1 to the entry chip's open count. The chip's number is the banner's (`useMatchBannerState`),
-    and how a +1 changes the banner's texts is **for the web reviewer to confirm** (O8).
-  - It is **not** counted by AUTO apply or `isFreshDesign`.
-  - With no run (status `NONE`) the banner and the chip are off, so the sheet is unreachable whatever `hasContent` says.
-- **The floor tab.** A card at the top of `FloorTab` (`StyleSheets.tsx:201`), above the picker. This is the editor place the
-  owner named. It also covers every case the sheet cannot reach: no run, home rooms without a proposal, a closed banner.
-- Both hosts render the same component on the same derived state (section 6). Answering in one shows as answered in the
-  other.
-- **Gate:** `matchWebEnabled()` (`VITE_ROOM_MATCH=1`), `room.source === 'CAPTURE'`, and not read-only. The share view and
-  template or configurator rooms never show the question.
+## 3. Areas: one floor or two (part 9d)
 
-## 3. Areas: one floor or two
+### 3.1 Derivation order
 
-### 3.1 When there are two areas
+1. **A stored `floorq-kitchen` zone wins (R3).** If the design holds it, the kitchen area **is** that zone. No other rule
+   runs: no re-detection, no reflex cut, no new strip.
+2. **A confirmed room zone.** `room.zones` entry with `roomType: 'KITCHEN'`. Not adjustable here.
+3. **An L-shaped room.** A `reflexCuts` cut whose one side holds the centres of all evidence boxes and the other none, with
+   a kitchen side ≤ 60 % of the floor. Adjustable.
+4. **A run strip.** Per wall span (below), a rectangle along the wall from `a − 0.10` to `b + 0.10`, deep as the deepest box
+   of that wall (≥ 0.60) plus the aisle (`KITCHEN_AISLE_M = 1.20`, 0.60–2.40). An island is its footprint grown by the aisle
+   on every side. Union, intersect with the floor, keep the largest piece. Adjustable.
 
-`floorAreas(room, scene, { zonesAvailable })` is a pure scene-engine helper (`packages/scene-engine/src/floorQuestion.ts`). It
-returns `{ areas: [{id:'floor'}] }` or `{ areas: [{id:'floor', label:'salon'}, {id:'kitchen', polygon, source, adjustable}] }`,
-plus a `refused` reason when a split was considered and not made.
+**Kitchen evidence (R2):**
+- Input: `scanBoxes(room, visibleCapturedObjects, new Map(), DEFAULT_KITCHEN_SCAN_OPTIONS)`.
+- **Dedupe first.** A RoomPlan box and a detector box (`source: 'DETECTOR'`) of the same kind whose footprints overlap
+  ≥ 50 % of the smaller one count once; the RoomPlan box is kept. This happens before any count.
+- **Wall spans:**
+  - `attached` boxes with `evidence: true`;
+  - `sinks`;
+  - attached `storage` boxes on the same wall within 0.15 m (gap along the wall) of an evidence box. This is the worker's
+    `kitchenCandidates` rule, so the two never disagree on a run.
+  - **`appliances.hob`** gets a wall span through `bestWall`, which this part exports from `scan.ts`, when the same
+    attachment test as a base box passes.
+- **Free footprints:** island and bar-counter boxes from `unmatched`.
+- **Required:** ≥ 2 kitchen boxes after dedupe, at least one of oven / range / hob / dishwasher / sink.
+- **Fixtures:** a RoomPlan-only salon (no detector boxes; cabinets as `storage.cabinet` next to an oven) must give two
+  areas.
 
-**Kitchen evidence** (`kitchenEvidence(room)`):
-- Call `scanBoxes(room, visibleCapturedObjects, new Map(), DEFAULT_KITCHEN_SCAN_OPTIONS)`. With empty labels it classifies by
-  `box.category`.
-- **Wall spans:** the `attached` boxes with `evidence: true`, plus the `sinks`. Each gives a wall index, its `a..b` span and
-  its box depth. `buildGroups` is not needed: the strip in rule 3 below unions per wall anyway.
-- **Extra evidence and free footprints:** `unmatched` entries whose category is `appliances.hob` / `appliances.microwave`
-  (`NO_TEMPLATE`) or `kitchen.island` / `kitchen.bar_counter` (`ISLAND_NOT_IN_V1`).
-- **Require** ≥ 2 kitchen boxes in total, and at least one of oven / range / hob / dishwasher / sink.
-- A room whose cabinets all fail wall attachment has no wall spans. It is refused unless an island is present.
-- It reads the room document only, so it works without a match run and for home rooms.
-- **Unit-test it on the spike salon layout** (hob, oven, dishwasher, fridge, 6 wall cabinets): the wall cabinets must attach
-  in the `WALL` band, or rule 3 has no spans.
+**Polygon rules (R13):**
+- Holes of the floor (structures) that fall inside the kitchen piece are kept as `holes` (≤ 8; more → refuse the split).
+- The piece is simplified to ≤ 32 vertices and snapped to 1 cm.
+- After simplify and snap it must pass `ringInsideRoom` against the floor, or the split is refused.
+- Raised areas are subtracted from the piece **before** the `DESIGN_ZONE_SPANS_LEVELS` check. A piece that still spans
+  levels is refused.
 
-**The kitchen polygon, first rule that applies:**
-1. **A confirmed room zone.** If `room.zones` has an entry with `roomType: 'KITCHEN'`, use its polygon. Source `ZONE`, not
-   adjustable here; the room's own zone is the user's fact.
-2. **An L-shaped room.** Try each `reflexCuts(floorPolygon)` cut. Use one whose one side contains the centres of all
-   evidence boxes and whose other side contains none, and whose kitchen side is ≤ 60 % of the floor. Source `REFLEX`,
-   adjustable.
-3. **A run strip.** For each evidence chain on wall *w* (span `a..b`), build the rectangle along *w* from `a − 0.10` to
-   `b + 0.10`. Its depth from the wall is the deepest box of the chain (≥ 0.60) plus `KITCHEN_AISLE_M = 1.20`. An island is
-   its footprint grown by the aisle on every side. Union the pieces, intersect with the floor polygon (`unionMulti`,
-   `intersectMulti` in `offsetRing.ts`), and keep the largest piece. Simplify it to ≤ 32 vertices. Source `RUN`, adjustable.
-
-**Single area instead of two:**
+**Single area:**
 - no evidence;
-- the kitchen piece is under `ZONE_LIMITS.minArea` (2 m²);
-- the remainder is under `ZONE_THRESHOLDS.cutMinArea` (4 m²);
-- the kitchen covers ≥ 70 % of the floor. That is a kitchen room: one area, and the chips list Seramik first.
+- the piece is under 2 m², or the remainder is under 4 m²;
+- the kitchen covers ≥ 70 % of the floor (a kitchen room; Seramik is listed first).
 
-**Owner's flat (spike):** salon 1 and salon 2 hold a hob, an oven, a dishwasher, a fridge and 6 wall cabinets (M9-8 §9), so
-both give two areas. Rule 3 applies unless the room has a P3-4 kitchen zone or is L-shaped around the kitchen.
+### 3.2 Answers per area (R1, R11)
 
-### 3.2 How the user moves the split
+- **The kitchen stays `open` until** one of these:
+  - its zone is written (by a kitchen answer);
+  - the user taps **"Salonla aynı"** (`localStorage` `m9.floorq.<designId>.kitchen = 'same'`);
+  - the user taps **"Böyle kalsın"**.
+- Answering the salon never closes the kitchen.
+- There is no "İkisini de uygula": each area is answered by its own tap, one commit each.
+- If both areas would hold the same product, no zone is written and the kitchen reads `same`.
 
-- An adjustable kitchen area has a stepper in the question row: **"Mutfak alanı: Daralt · Genişlet"**.
-  - `RUN`: the aisle steps between 0.60 and 2.40 m, by 0.30 m.
-  - `REFLEX`: the cut moves along its normal, by 0.30 m, while both sides stay ≥ 4 m² and ≥ 1.8 m wide.
-  - Each step is one commit (an edit, not part of the answer's undo).
-- When the zone editor is on (`designZonesEditEnabled()` and `designZonesEnabled`), a link **"Alanı çiz"** opens "Bölgeler"
-  on this zone for a free polygon edit. It is not required.
-- **"Tek zemin yap"** removes the question's kitchen zone in one commit. The kitchen then follows `scene.floor`.
-- Before the kitchen answer is given, the proposed kitchen area is outlined in the plan view while the row is focused (a
-  small new overlay, plan view only, with no write). The zone is created only by the kitchen answer.
-  - A zone without a finish is a no-op.
-  - Creating it early would also lock the room's frame (section 3.4).
+### 3.3 Moving the split (R4, R5)
 
-### 3.3 The zone the question writes
+- The stepper ("Mutfak alanı: Daralt · Genişlet") shows **only after the kitchen answer**, so no commit happens before
+  the answer.
+- **Inferring the step.** It recomputes the candidate polygons for every aisle step (0.60–2.40 by 0.30; reflex offsets by
+  0.30). It matches the stored zone polygon to one of them within 1 cm per vertex. The match is the current step.
+- **No match** (the zone was hand-edited in "Bölgeler", or comes from a room zone): the stepper hides. Only "Tek zemin yap"
+  and, with the zone editor on, "Alanı çiz" remain.
+- **One undo.** While the answer's result line is live (`result.scene === scene`), a step **amends that history entry**
+  (`commit(..., { amendLast: true })`, a new commit option). One "Geri al" then reverts the answer and all its steps.
+- After the result line is gone (another edit), a step is its own commit.
 
-- One `FLOOR_ZONE`: `id: 'floorq-kitchen'` (reserved prefix `floorq-`), `name: 'Mutfak'`, `polygon`, and
-  `finish: {key, productId}`. There is no `elevation`, so it is finish-only and never re-levels items.
-- It is written through a new store action that sets `scene.floor` and the layer in **one** commit (section 5). The action
-  snaps with `snapDesignZones` and checks with `designLayerIssues`, as `commitLayer` does.
-- If both areas get the same product, no zone is written, and the row says "İki alan aynı: tek zemin".
+### 3.4 Zones unavailable (R6)
 
-### 3.4 Refused cases: whole floor only
+- **No stored zone, and the flag is off or the capability is missing:** whole floor only. The hint "Mutfak için ayrı zemin bu
+  ortamda seçilemiyor." shows when evidence exists.
+- **A stored `floorq-kitchen` zone with the flag off:** the kitchen row is read-only. It shows its answer and offers only
+  **"Tek zemin yap"**, because removal is accepted with the flag off. The chips and the stepper are hidden.
+- **Existing user `FLOOR_ZONE` (not `floorq-*`):** whole floor only.
+- **Layer BLOCK** on write: nothing is written, and the row says why.
 
-Each case falls back to one area with no error. A hint line appears only where the user could act.
-- `features.designZones` is false, an old server has no `features.designZones`, or the build does not declare
-  `design-zones-v1`. This mirrors `designWallOpeningsAvailable`.
-- The design already has a `FLOOR_ZONE` that is not `floorq-*`. A user's zones are never overlapped.
-- The proposed polygon fails `designLayerIssues` with a BLOCK (outside the room, the vertex or byte caps,
-  `DESIGN_ZONES_OVER_CAP`).
-- The room has levels or steps that the kitchen polygon would span (`DESIGN_ZONE_SPANS_LEVELS` from the validator).
-- **Trade-off named:** a stored floor zone makes the API refuse a later room edit that shifts the room frame
-  (`rooms.service.ts:486-488`). Two areas on a scanned room therefore make some later room-shape edits fail until LV wires
-  `shiftDesignZones`. That is acceptable on test accounts (O3). "Tek zemin yap" removes the lock.
+### 3.5 Room-edit lock (O3 a, R8)
+
+- A stored floor zone makes a room PATCH that shifts the frame fail with 409 `ROOM_HAS_DESIGN_ZONES`
+  (`rooms.service.ts:488, 896-905`).
+- v1 adds `apiErrors.ROOM_HAS_DESIGN_ZONES` (tr/en) in **9c**, since `errorText` is generic:
+  "Bu odanın bir tasarımında ayrı zemin alanı var. Oda şeklini değiştirmeden önce o alanı kaldırın (Zemin ne? → Tek zemin
+  yap)."
+- LV wires `shiftDesignZones` (`designZones.ts:1120`) before live.
 
 ## 4. Product choice
 
-### 4.1 The curated list (scene-engine literals, API-pinned)
+### 4.1 The member table (v1: one member per type)
 
-- `FLOOR_ANSWER_PRODUCTS` in `packages/scene-engine/src/floorQuestion.ts`: per type, three members `{ productId,
-  productKey, key (fallback built-in), lStar, role: 'light' | 'mid' | 'dark' }`.
-- The `productId` literals mirror `surfaceProductIdOf(productKey)`.
-- A new `apps/api/src/catalog/floor-answer-products.spec.ts` pins each id to its derivation, to its w1b record (category,
-  FLOOR target) and to the seed, exactly as `new-room-defaults.spec.ts` does.
+`FLOOR_ANSWER_MEMBERS` in `packages/scene-engine/src/floorQuestion.ts`. Each member is `{ type, productId, productKey,
+categorySlug, key }`; `key` is the fallback built-in, stored next to the product as a picker pick does.
 
-Proposed members (all FLOOR-target records of the w1b set). The `lStar` order is a guess until measured (below).
+| Type (chip) | Member | productId | Fallback key |
+|---|---|---|---|
+| `PARQUET` (Parke) | `polyhaven:laminate-floor-02` Lamine Görünüm Parke – Açık Meşe Tonu (**the CV2-19 default**, O1 b′) | `cf98bd48-181e-5328-85e8-e6d207f7cbc8` | `floor/oak-light` |
+| `CERAMIC` (Seramik) | `polyhaven:floor-tiles-08` Porselen Karo 60×60 – Bej | `acb41f5d-7e67-5b18-bced-9a8b4a04ad12` | `floor/white-tile` |
+| `CARPET` (Halıfleks) | `ambientcg:carpet016` Yün Görünüm Halı – Krem (plain wall-to-wall; not Uzun Tüylü) | `c9683529-2294-5db0-9ca6-c8cc9a60584d` | `floor/carpet-beige` |
+| `OTHER` (Diğer) | none: opens the floor tab | — | — |
 
-| Type (chip) | light | **mid (no-colour member)** | dark | Fallback keys (light / mid / dark) |
-|---|---|---|---|---|
-| Parke (`parke`) | `ambientcg:woodfloor047` Plank – Kum Beji | **`ambientcg:woodfloor051` Plank – Açık Doğal** | `ambientcg:woodfloor046` Plank – Koyu Ceviz Tonu | `floor/oak-light` / `floor/herringbone-oak` / `floor/walnut` |
-| Seramik (`fayans`) | `ambientcg:tiles107` Seramik Karo 12,5×12,5 – Beyaz | **`polyhaven:floor-tiles-08` Porselen Karo 60×60 – Bej** | `ambientcg:tiles052` Porselen Karo 60×60 – Antrasit | `floor/white-tile` / `floor/marble-white` / `floor/anthracite-tile` |
-| Halı (`hali-kaplama`) | `ambientcg:carpet016` Yün Görünüm Halı – Krem | **`polyhaven:curly-teddy-natural` Uzun Tüylü Halı – Doğal Bej** | `ambientcg:carpet004` Desenli Halı Noktalı – Antrasit | `floor/carpet-beige` (all) |
+- The ids were computed as `uuid5("surface:<productKey>:product")` over the seed namespace. The check: the laminate gives
+  the known `DEFAULT_FLOOR_SURFACE_PRODUCT_ID`.
+- `apps/api/src/catalog/floor-answer-products.spec.ts` pins every member:
+  - `surfaceIds(record).productId`;
+  - the w1b category (`parke` / `fayans` / `hali-kaplama`);
+  - a FLOOR target;
+  - the Parke member equals `DEFAULT_FLOOR_SURFACE`.
+- **Halıfleks member.** The w1b carpets that are plain are Krem (carpet016), Bukle Kiremit and Bukle Saks. Only Krem is
+  neutral, and it is light-mid rather than mid. A truly mid neutral plain carpet is a catalog-v2 gap (section 12).
 
-- **Why the Parke mid member is not the CV2-19 default** (`laminate-floor-02`): the answer must be visible and derivable
-  (section 6). With the default product in the list, a fresh design would read as "answered Parke". The cost is that
-  "Parke" changes a light laminate into another light parquet (O1).
-- **`lStar` measurement.** The mean of the colour texture, averaged in linear RGB as the sampler does and converted to L*.
-  It is measured once by a read-only script over the manifest textures and written as literals.
-  - Done in this window if the w1b textures are on disk, else by catalog-v2.
-  - When a measurement reorders a type, the roles follow the measured L*.
-- **Why not "nearest by colour" over the live listing:** products carry no hex, the colour slugs are too coarse, and the
-  scan floor colour is unreliable (M9-8 §9). A curated list is deterministic, testable and priced. It favours the seeded
-  products over vendor products, which is accepted for test accounts. A `swatchHex` on surface products (catalog-v2) would
-  allow a listing-wide nearest match later (O7).
+### 4.2 The choice rule (v1)
 
-### 4.2 The choice rule
+- The member of the tapped type.
+- **Availability:** the member is fetched with `fetchProductsBatch` on mount and is usable as in `usableSurfaceDefault`
+  (`apps/web/src/editor/newRoomDefaults.ts:59`): available, `kind: 'SURFACE'`, FLOOR target.
+  - Usable → write `{ key: member.key, productId }`.
+  - Unusable, or the fetch failed → write `{ key: member.key }` alone, with the row line "Ürün şu an yok; benzer bir doku
+    kondu."
+- **Parke on the default (O1 b′):** if the slot already equals `{ key: 'floor/oak-light', productId: <default> }`, or the
+  built-in `{ key: 'floor/oak-light' }` when the product is unusable, nothing is committed. Only the memory records
+  `answered:PARQUET`.
+- **No colour:** never a `colorHex`, so `MATERIAL_COLOR_ENABLED` is not involved.
 
-`chooseFloorProduct(type, { lightness?: number })`:
-- **Lightness is used only for a single-area floor**, and only when `scanSurfaceColours(room).floor` has a corrected Lab and
-  the room has ≥ 2 coloured walls (the M9-8 §3.5 gain condition).
-  - **Interface requirement on M9-8a:** the helper returns the corrected `floor.lab` even when the class is `unreliable`.
-  - Only L* is used. Hue is the cast (M9-8 §3.2).
-  - The member with the nearest `lStar` wins; a tie goes to the mid member.
-- **Two areas: no lightness.** The one sample is a blend of both floors (M9-8 §9), so each area takes its type's mid member.
-- **Home rooms** (no colours) and rooms with no floor sample take the mid member.
-- **Availability.** Members are fetched with `fetchProductsBatch` when the row mounts. A member is usable as in
-  `usableSurfaceDefault` (`apps/web/src/editor/newRoomDefaults.ts:59`): available, `kind: 'SURFACE'`, `surface.targets` includes FLOOR.
-  - If the chosen member is unusable, the next member of the same type is tried (mid, light, dark).
-  - If none is usable, the fallback key is written alone `{key}` with no product, and the row says "Ürün şu an yok; benzer
-    bir doku kondu". A fetch failure writes the fallback key.
-  - **A fallback write is not an answer** (section 6). Afterwards the area reads `own`, or `open` when the fallback is
-    `floor/oak-light`. This is accepted: it happens only when the catalogue fails, and the user can answer again.
-- **Priced product kept.** The written ref is `{key: fallbackKey, productId}`, the same shape as a picker pick
-  (`productSurfaceRef`). It is never a `colorHex`, so `MATERIAL_COLOR_ENABLED` is not involved.
-- **"Diğer"** writes nothing. It opens a floor `SurfacePicker` inline in the row, for that area:
-  - whole floor → `setFloor`;
-  - kitchen area → the zone's finish (creating the zone in the same commit as the pick).
-  - It is the same "the answer opens the catalogue" pattern as the R1 answer (`answerQuestion`, `openCatalogForCaptured`).
-  - Category-filtered picking ("Başka parke seç") needs a `category` on `surfaceCatalogQuery` and is v2.
+### 4.3 Lightness within a type (part 9e)
 
-**Paper check against the owner's truth.**
-- Salon 1 / salon 2 give two areas (3.1). Salon → Parke mid (Açık Doğal); kitchen → Seramik mid (Porselen 60×60 Bej, a
-  cream-beige). This matches "parquet everywhere, cream ceramic in the kitchen".
-- If zones are unavailable (3.4), one area: Parke with lightness L* 81 / 74 → the light or mid member (light parquet).
-  That is correct for the salon. The kitchen then shows parquet, which the hint line names: "Mutfak için ayrı zemin bu
-  ortamda seçilemiyor."
+- Light/dark members are added, and their `lStar` is measured from the colour texture (linear mean → L*) by a read-only
+  script.
+- **Interface requirement on M9-8a:** it returns the corrected `floor.lab` even when the class is `unreliable`.
+- Lightness is used only for a single-area floor with a grounded sample (≥ 2 coloured walls), using L* only; the nearest
+  `lStar` wins, and ties go to the mid member.
+- Two areas, home rooms and rooms with no sample keep the mid member.
 
 ## 5. Commits, undo and interplay with CV2-19 and M9-8
 
-- **The answer is never automatic.** CV2-19 (and M9-8 when built) keep their single first-open commit. The question runs
-  later, on a tap, as its own commit with its own "Geri al".
-- **One commit per answer.** New store action `applyFloorAnswer({ floor?: MaterialRef, kitchenZone?: FloorZone | null })`.
-  - It sets `scene.floor` and/or puts or removes `floorq-kitchen` in one `commit()`, and adds the product to `products`.
-  - Both areas answered in one go ("İkisini de uygula", when both have a selected chip) is still one commit.
-  - The sheet uses its existing result line with "İşlemi geri al" (`result.undo`, valid while `result.scene === scene`). The
-    floor-tab card has its own "Geri al" with the same guard (`undoAutoApply` pattern, `matchActions.ts:188-196`).
-- **What a write may replace** (`floorSlotWritable(ref, ctx)`):
-  - a slot that is **default-like**: the built-in `floor/oak-light` with no product and no colour; the CV2-19 default
-    product with its key; or, once M9-8 is built, a ref equal to the M9-8 plan's floor;
-  - or a slot that is **answer-owned**: its `productId` is in `FLOOR_ANSWER_PRODUCTS`. Product ids only: a key-only ref is
-    never answer-owned;
-  - for the kitchen, an absent zone or `floorq-kitchen`.
-- **A user-owned slot** (any other product, key or colour) puts the row in state "Kendi seçiminiz: <name>". The chips appear
-  only after **"Yine de değiştir"**: an explicit tap, a pick like any other.
-- Re-answering writes only the area being answered. The salon answer never touches the kitchen zone, and the reverse.
-- Walls, ceiling, items and the user's zones are never touched.
-- **M9-8:** it never writes the floor in v1 except the `wood` class, which the spike never reaches. The `default-like` rule
-  above treats an M9-8 floor as machine-written. Floor answers never change M9-8's chip state, because its plan has no floor
-  entry in practice.
-- **AUTO and `isFreshDesign`:** surfaces and finish-only zones do not count (`matchPlan.ts:39-44`;
-  `room-match-decisions.ts` `isFreshScene` reads items and `capturedEdits` only), so answering never blocks or re-triggers
-  AUTO.
+- **Never automatic.** CV2-19 (and M9-8 when built) keep their first-open commit. The answer is a later tap and makes its own
+  commit with its own "Geri al".
+- **Store action** `applyFloorAnswer({ type, product, force? })`:
+  - **one** `commit()` writing `scene.floor`;
+  - `addProducts([product])` when a product is used;
+  - returns `{ status: 'applied' | 'unchanged' | 'own' | 'none', scene? }`;
+  - `'own'` means the slot is user-owned and `force` was not given: nothing is written.
+- **Writable slot** (`floorSlotWritable(ref)`):
+  - **default-like**: `{key:'floor/oak-light'}` with no product and no colour, or `{key:'floor/oak-light', productId:
+    DEFAULT_FLOOR}` (CV2-19);
+  - **answer-owned**: `productId` is a member's id. **Product ids only**: a key-only ref other than the built-in is never
+    answer-owned;
+  - M9-8's floor plan ref, once M9-8 ships.
+- **User-owned** (anything else: another product, another key, a colour): the row reads "Kendi seçiminiz: <name>". The chips
+  appear only after "Yine de değiştir", whose tap passes `force`.
+- **Undo.** The sheet uses its result line with "İşlemi geri al" (`result.undo`, valid while `result.scene === scene`). The
+  floor-tab card has its own "Geri al" with the same guard (the `undoAutoApply` pattern, `matchActions.ts:188-196`).
+- **Refused save (R7).** `restoreBuiltinSurfaces('FLOOR')` also repairs a floor whose `productId` is a member. It is
+  restored to `{ key: member.key }`, outside history, as today. 9d extends the repair to zone finishes named by
+  `details.zoneId`.
+- **AUTO and `isFreshDesign`** ignore surfaces (`matchPlan.ts:39`; `isFreshScene` reads items and `capturedEdits` only).
 
-## 6. State and persistence (no new storage)
+## 6. State and persistence (O2 a)
 
-**Derived per area** (`floorAnswerState(scene, area)`):
-- `answered {type, productId}`: the slot's `productId` is a list member. **Only a product id counts.**
-- `own {name}`: not default-like and not answer-owned. This includes every key-only ref other than the built-in
-  `floor/oak-light`, so a user's library pick of walnut or white tile is never replaced without "Yine de değiştir". It also
-  includes a fallback write (4.2).
-- `open`: default-like.
-- `kept`: the user tapped **"Böyle kalsın"** on an open row. Stored in `localStorage` per design and area
-  (`m9.floorq.<designId>.<area>`), and only hides the row. This is a per-viewer convenience, as the surface tray's placed
-  keys are; a new device asks again. Every read and write is wrapped.
+**Memory.**
+- Key: `localStorage` `m9.floorq.<designId>.<area>`, with area `floor` (9d adds `kitchen`).
+- Values:
+  - `answered:<TYPE>`, written on every answer, including an unchanged Parke;
+  - `kept` ("Böyle kalsın");
+  - for the kitchen only (9d), `same`.
+- Every read and write is wrapped in `try/catch`, and a failing storage means "no memory".
+- A small zustand store mirrors it, so both hosts re-render together.
 
-Why there is no decision row or scene marker:
-- The scene already carries the answer's effect.
-- A decision row needs an API change to `decidableObjects` / `patchProblem` and a run to hang on.
-- A marker needs a scene-schema field and a capability (the M9-8 O4 question).
+**Derived state** (`floorAnswerState(ref, memory)`, pure, scene-engine):
 
-Old servers and capabilities:
-- No new field or capability. A floor product is the existing surface ref.
-- A floor zone is `design-zones-v1`, which the web declares (`editor.api.ts:293`).
-- On an environment with `DESIGN_ZONES_ENABLED` off (live today), only the whole-floor question exists.
+| Slot | Memory | State |
+|---|---|---|
+| `productId` = a member other than the default | any | `answered {type}` (also when the product was delisted since, R7) |
+| `productId` = the default (Parke member) | `answered:PARQUET` | `answered PARQUET` |
+| `productId` = the default | other or none | `open` (or `kept` when `kept`) |
+| `{key:'floor/oak-light'}`, no product or colour | `answered:PARQUET` | `answered PARQUET` (fallback write) |
+| key-only `= member(T).key`, no product or colour | `answered:T` | `answered T` (fallback write) |
+| default-like | `kept` | `kept` |
+| default-like | none, or a stale `answered:T` | `open` |
+| anything else | any | `own {ref}` |
+
+Consequences:
+- An undo of a Ceramic answer leaves the memory at `answered:CERAMIC`. The slot holds the default product, which reads
+  `open`, so undo needs no memory write.
+- On another device a Parke-on-default answer reads `open` again. This is accepted.
+
+**Old servers and capabilities.**
+- v1 adds no field and no capability. A floor product is the existing surface ref.
+- 9d's zone is `design-zones-v1` (declared by the web).
 
 **Share view.**
-- It renders the stored floor product and the zone finish. Stored zones always render, and zone products are on the share
-  allow-list through `designZoneProductIds`. This is inferred from the gate comment and `designZones.ts`. `SharePage.tsx`
-  itself was not read; Playwright confirms it (section 8).
-- No question is shown there.
-- A share **copy** of a design with a floor zone is refused while `DESIGN_ZONES_ENABLED` is off (`sharing.service.ts:269`).
-  That is existing behaviour and matters only on test environments where the flag differs.
+- `SharePage.tsx` was not read for rev 2. The implementation reads it before writing Playwright.
+- The share view renders stored refs. No question is shown there (gate: not read-only).
 
 ## 7. Copy, accessibility and phone layout
 
-**Copy** (tr; en in `en.json`). The editor's *siz* form; plain words, no "zon".
+**Copy** (`editor.floorQuestion.*`; tr, with en mirrored). *Siz* form, plain words.
 
-| Key (`editor.floorQuestion.*`) | Turkish |
+| Key | Turkish |
 |---|---|
 | `title` | Zemin ne? |
 | `help` | Taramadan zeminin türü anlaşılamıyor. Seçerseniz katalogdan en yakın zemin konur. |
-| `areaSalon` / `areaKitchen` | Salon tarafı / Mutfak tarafı |
-| `twoAreas` | Mutfak tarafını ayrı sorduk. Sınırı kaydırabilirsiniz. |
-| options | Parke · Seramik · Halı · Diğer |
-| `answered` | Yanıtınız: {{type}} · {{product}} |
+| `type.PARQUET` / `CERAMIC` / `CARPET` / `OTHER` | Parke / Seramik / Halıfleks / Diğer |
+| `answered` | Yanıtınız: {{type}} |
+| `answeredProduct` | Yanıtınız: {{type}} · {{product}} |
 | `own` | Kendi seçiminiz: {{name}} |
 | `changeAnyway` | Yine de değiştir |
+| `change` | Yanıtı değiştir |
 | `keep` | Böyle kalsın |
-| `narrow` / `widen` | Daralt / Genişlet |
-| `kitchenArea` | Mutfak alanı |
-| `single` | Tek zemin yap |
-| `drawArea` | Alanı çiz |
-| `sameBoth` | İki alan aynı: tek zemin |
-| `noZones` | Mutfak için ayrı zemin bu ortamda seçilemiyor. |
+| `kept` | Zemin böyle kalacak. |
 | `fallback` | Ürün şu an yok; benzer bir doku kondu. |
 | `applied` | Zemin değişti: {{product}} |
+| `unchanged` | Zemin zaten parke; yanıtınız kaydedildi. |
+| `undo` | Geri al |
+| `areaSalon` / `areaKitchen` / `sameAsSalon` / `kitchenArea` / `narrow` / `widen` / `single` / `drawArea` / `noZones` (9d) | Salon tarafı / Mutfak tarafı / Salonla aynı / Mutfak alanı / Daralt / Genişlet / Tek zemin yap / Alanı çiz / Mutfak için ayrı zemin bu ortamda seçilemiyor. |
+| `editor.match.readyFloor` (banner) | Zemin türünü seçebilirsiniz |
+| `apiErrors.ROOM_HAS_DESIGN_ZONES` | Bu odanın bir tasarımında ayrı zemin alanı var. Oda şeklini değiştirmeden önce o alanı kaldırın (Zemin ne? → Tek zemin yap). |
 
-**Accessibility.**
-- Each area is a `role="radiogroup"` labelled by its area title, with four `role="radio"` chips (`aria-checked` from the
-  derived state).
-- The stepper buttons carry `aria-label` with the new depth ("Mutfak alanı 1,5 m").
-- The result line goes to the sheet's existing `role="status"` live region (`match-live`).
-- Targets are ≥ 44 px (`min-h-11`, as the existing rows), and focus outlines are as in the sheet.
+**Accessibility (R10).**
+- Each area's chips are a `role="group"` labelled by the area title ("Zemin ne?" for the whole floor). Each chip is a
+  `<button aria-pressed>`, pressed for the answered type.
+- They are buttons, not radios, so **arrow keys never commit**. Tab moves between chips, and Enter or Space answers.
+- **Focus rules:**
+  - after an answer, focus stays on the pressed chip;
+  - the result text goes to the host's live region (`match-live` in the sheet, the card's own `role="status"`);
+  - "Yine de değiştir" moves focus to the first chip;
+  - "Geri al" keeps focus on itself until it disappears, then returns it to the chip group.
+- Targets are ≥ 44 px (`min-h-11`).
 
 **Phone.**
-- At the 33 % stop the row is one compact line (title + state) like the other compact rows (`isCompactRow`). Focus expands
-  it.
-- Chips wrap in one line of four at 360 px (short labels).
-- The stepper and "Tek zemin yap" sit under the kitchen chips.
-- The plan outline (3.2) is drawn only while the row is focused, the same rule as the existing row highlight.
+- At 360 px the four chips wrap 2×2: `grid grid-cols-2` below 400 px, one row of four above.
+- At the 33 % sheet stop the row stays compact (title + state).
 
-## 8. Tests
+## 8. Tests (R16)
 
-- **Unit, `packages/scene-engine/src/floorQuestion.test.ts`:**
-  - kitchen evidence on a fixture of the spike salon layout (hob, oven, dishwasher, fridge, 6 wall cabinets) → two areas,
-    source `RUN`;
-  - a room-zone `KITCHEN` → `ZONE`;
-  - an L room with all evidence on one side → `REFLEX`;
-  - one cabinet only → single area;
-  - a kitchen covering ≥ 70 % → single area, Seramik first;
-  - pieces under the area limits → single;
-  - aisle stepper bounds;
-  - polygon ≤ 32 vertices;
-  - determinism;
-  - `chooseFloorProduct`: lightness only for a single area, nearest `lStar`, ties to mid, next-member and fallback-key order;
-  - `floorAnswerState` for each state, including that the CV2-19 default reads `open` and a `floorq-kitchen` zone reads
-    per area.
-- **API spec, `apps/api/src/catalog/floor-answer-products.spec.ts`:** each literal equals `surfaceProductIdOf(productKey)`,
-  exists in w1b with the stated category and a FLOOR target, and is seeded.
-  - No decision or room-match change, so `room-match-decisions.spec.ts` is unchanged.
-- **Store, `editor.store` tests:**
-  - `applyFloorAnswer`: one commit; one undo reverts floor and zone together;
-  - it refuses a user-owned slot unless `force`, including a key-only library pick and a fallback-key write;
-  - "Tek zemin yap" removes only `floorq-*`;
-  - same product on both areas → no zone;
-  - zones unavailable → no zone is ever written;
-  - a user `FLOOR_ZONE` present → whole floor only;
-  - a layer BLOCK → nothing written.
-- **UI (vitest):** the shared row in both hosts; radiogroup semantics; `hasContent` with only the floor row; the entry chip
-  count +1 while open; "Böyle kalsın" with storage throwing.
-- **Playwright, `apps/web/e2e/floor-question.spec.ts`** (added to `testMatch` in `playwright.match.config.ts`, port 5674,
-  mocked routes as in `match-review.spec.ts`), desktop and phone:
-  - the spike-like salon: two areas; Parke on salon, Seramik on kitchen → plan and 3D show two finishes; "İşlemi geri al"
-    restores both;
-  - the stepper moves the kitchen edge;
-  - `features.designZones: false` → one area and the `noZones` line;
-  - a user floor product → "Kendi seçiminiz";
-  - the floor-tab card on a design with no run;
-  - the share view renders both finishes and no question.
-- **Checks:** `pnpm -C packages/scene-engine test`, `pnpm -C apps/web test`, `pnpm -C apps/api test -- floor-answer`,
-  `typecheck` and `lint` in all three, then the Playwright run. No DB writes. E2E only on 5674.
+**9a, `packages/scene-engine/src/floorQuestion.test.ts`:**
+- member table shape, and ids unique;
+- `floorSlotWritable` for each case;
+- `floorAnswerState` for every row of the section 6 table, including a delisted member (state by id only) and a stale
+  memory.
 
-## 9. Implementation parts (one reviewable commit each)
+**9a, `apps/api/src/catalog/floor-answer-products.spec.ts`:** each member against `surfaceIds`, w1b category, FLOOR target;
+the Parke member equals the CV2-19 default.
 
-1. **M9-9a** (scene-engine + API spec): `floorQuestion.ts` (evidence, areas, choice, state), the measured `lStar` literals,
-   and `floor-answer-products.spec.ts`.
-2. **M9-9b** (web store and actions): `applyFloorAnswer`, `floorSlotWritable`, the zone gate, member fetch and fallback.
-3. **M9-9c** (web UI): the shared row component, the `MatchSheet` "Zemin" section with `hasContent`/chip count, the
-   `FloorTab` card, the plan outline, copy tr/en, and Playwright.
+**9b, store tests:**
+- one commit and one undo;
+- Parke on the default → `unchanged`, no history entry;
+- `own` without force, and with force;
+- the fallback key when unusable;
+- `restoreBuiltinSurfaces('FLOOR')` repairs a member to its key;
+- memory: reload (a new store reads `localStorage`), and storage throwing.
 
-Reviewers: code, web/editor, interior architect (members, aisle depth, kitchen rule), API (one spec file only). Privacy: no
-new data. The answer is a finish in the design, and nothing about the room is stored.
+**9c, UI (vitest):**
+- the row in both hosts;
+- chips are a group of `aria-pressed` buttons, and arrow keys do not commit;
+- `counts.floor` in banner, chip and summary (one number);
+- the banner's `readyFloor` text when only the floor is open;
+- the floor row during `RUNNING`;
+- "Diğer" opens the floor tab;
+- the flag off → nothing renders;
+- the `ROOM_HAS_DESIGN_ZONES` text through `errorText`.
 
-## 10. Owner test step (Turkish)
+**9c, Playwright** `apps/web/e2e/floor-question.spec.ts` (added to `testMatch`, port 5674, mocked routes), desktop and
+phone (360 px):
+- Seramik in the sheet → the floor product changes, and "İşlemi geri al" restores the default;
+- Parke on the default → no change, answered;
+- a user floor product → "Kendi seçiminiz";
+- the floor-tab card without a run;
+- reload keeps the answer;
+- 2×2 chips at 360 px.
 
-**Prerequisite (not the owner's step).** The test API must run with `DESIGN_ZONES_ENABLED=true`; it defaults to false
-(`apps/api/src/config/env.schema.ts:83`). With it off, step 2 shows a single area. The orchestrator arranges the flag on the
-test environment with the window that owns that API. This window does not touch the running servers on
-3500/5573/8085/8095.
+**9d (later):**
+- RoomPlan-only fixture, duplicate boxes, hob span, storage joiner;
+- stored zone wins;
+- stepper inference after reload, and hidden on a hand edit;
+- undo after a step;
+- flag-off read-only zone;
+- kitchen open after the salon answer;
+- the 409 message;
+- zone repair.
 
-1. Test hesabıyla salonu (mutfak dahil) tara, editörde aç.
-2. "Taranan eşyalar"da (telefonda alttaki inceleme) "Zemin ne?" satırını bul: Salon tarafı ve Mutfak tarafı ayrı sorulmalı.
-3. Salon için Parke, mutfak için Seramik seç. Salonda parke, mutfakta krem/bej seramik görünmeli.
-4. "Daralt / Genişlet" ile mutfak sınırını kaydır; sınır doğru yere gelince bırak. "İşlemi geri al" iki zemini de eski
-   haline getirmeli.
-5. Oda panelinde "Zemin" sekmesini aç: aynı soru orada da cevaplı görünmeli.
-6. Not al: sınır doğru mu (cm), ürün tonu yakın mı (1–5), ekran görüntüsü.
+**Checks:**
+- the touched suites;
+- the full web vitest (`PERF_BUDGET_SCALE=5 --maxWorkers=3`; `useCookieSlots` and `FloorPlanView.stairs` are known flaky
+  under load, so rerun them alone);
+- scene-engine tests, the API unit pin spec;
+- `typecheck` and `lint`;
+- Playwright on 5674.
 
-## 11. Open questions (recommended option first)
+## 9. Owner test step (Turkish, for 9c)
 
-- **O1. Parke mid member.**
-  - (a) `woodfloor051` Açık Doğal, which differs from the CV2-19 default so the answer is visible and derivable.
-  - (b) Keep the CV2-19 laminate as Parke's member. That needs a stored marker (O2 b/c).
-- **O2. Where the answer lives.**
-  - (a) Derived from the scene, plus `localStorage` only for "Böyle kalsın".
-  - (b) A decision row, with an API change to `decidableObjects` and a key outside the proposal.
-  - (c) A scene marker under a capability (kot-plan/LV, same as M9-8 O4).
-- **O3. Frame-shift lock from a floor zone** (`rooms.service.ts:486`).
-  - (a) Accept it on test accounts; "Tek zemin yap" removes it. LV wires `shiftDesignZones` before live.
-  - (b) Wait for `shiftDesignZones` before writing zones.
-- **O4. Native capture review.**
-  - (a) Not in v1. Later, a native "Zemin ne?" card stores a room hint that the editor pre-selects.
-  - (b) Now. That means schema + API + an app build.
-- **O5. Kitchen aisle depth.**
-  - (a) 1.20 m from the counter front, adjustable 0.60–2.40 m.
-  - (b) 0.90 m.
-  - The owner's tape measure in his kitchen settles it.
-- **O6. "Diğer".**
-  - (a) Opens the floor catalogue for that area.
-  - (b) Also offers Taş / Beton chips.
-- **O7. Long-term colour match.**
-  - (a) Keep the curated list until catalog-v2 adds a measured `swatchHex` to floor surface products, then nearest-by-L* over
-    the listing.
-  - (b) Curated list only.
-- **O8. Entry chip count.**
-  - (a) The open floor question adds 1, so a scan whose other rows are done still shows the chip.
-  - (b) It does not count.
+**Ön koşul:** web derlemesinde `VITE_FLOOR_QUESTION=1` (ve sheet için `VITE_ROOM_MATCH=1`).
+1. Test hesabıyla bir odayı tara, editörde aç.
+2. "Taranan eşyalar"ın sonunda (telefonda alttaki inceleme) "Zemin ne?" satırını bul.
+3. Seramik'e dokun: zemin bej porselen olmalı. "İşlemi geri al" eski parkeye döndürmeli.
+4. Parke'ye dokun: zemin değişmemeli, "Yanıtınız: Parke" yazmalı.
+5. Oda paneli → Zemin: aynı soru orada da cevaplı görünmeli. Sayfayı yenile, cevap durmalı.
+6. Not al: soru anlaşılır mı, ürünler doğru tür mü (1–5), ekran görüntüsü.
+
+## 10. Open questions (after the owner's answers)
+
+- **Q1. Halıfleks member.** Accept `carpet016` Krem (light-mid, plain) until catalog-v2 adds a mid neutral plain
+  wall-to-wall carpet. Recommended: yes.
+- **Q2. Kitchen dedupe threshold** (≥ 50 % footprint overlap, same kind). Recommended as stated; to confirm on the owner's
+  scans in 9d.
+
+## 11. Review items applied (R1–R16)
+
+| Item | Section |
+|---|---|
+| R1 kitchen open until zone / "Salonla aynı" / "Böyle kalsın" | 3.2 |
+| R2 storage joiner, hob span, dedupe, RoomPlan-only fixture | 3.1 |
+| R3 stored zone wins | 3.1 |
+| R4 stepper inference and hiding, no commit before the answer | 3.3 |
+| R5 steps amend the answer's history entry | 3.3 |
+| R6 flag off with a stored zone → read-only | 3.4 |
+| R7 refused-save repair for members (zones in 9d); a delisted member keeps its type | 5, 6 |
+| R8 `ROOM_HAS_DESIGN_ZONES` copy and test | 3.5, 7, 8 |
+| R9 `counts.floor`, banner text, one number, floor row while running | 2 |
+| R10 group + `aria-pressed`, focus, 2×2 | 7 |
+| R11 no "İkisini de uygula" | 3.2 |
+| R12 "Diğer" opens the floor tab | 2 |
+| R13 holes, `ringInsideRoom` after snap, raised areas clipped | 3.1 |
+| R14 lightness to 9e | 4.3 |
+| R15 `VITE_FLOOR_QUESTION` | 2 |
+| R16 tests | 8 |
+
+Citation fixes:
+- `MatchEntryChip.tsx:17-19`;
+- `designs.service.ts:1087-1104`;
+- `rooms.service.ts:488` (call) and `:896-905` (assert);
+- `shiftDesignZones` exists at `designZones.ts:1120` but is unwired;
+- `visibleCapturedObjects` is defined (section 1).
 
 ## 12. Touches other windows
 
-- **kot-plan / LV (design layer owner):**
-  - the question writes one `FLOOR_ZONE` (`floorq-kitchen`, reserved prefix `floorq-`) through the store's layer path;
-  - test environments need `DESIGN_ZONES_ENABLED`;
-  - the frame-shift lock and `shiftDesignZones` (O3);
-  - the scene-marker option (O2 c).
+- **kot-plan / LV:**
+  - 9d writes one `FLOOR_ZONE` with the reserved prefix `floorq-` (`floorq-kitchen`) and needs `DESIGN_ZONES_ENABLED` on
+    test environments;
+  - the room-edit lock (`ROOM_HAS_DESIGN_ZONES`) stays until `shiftDesignZones` is wired;
+  - the new `commit` option `amendLast` (9d) touches the shared store.
 - **catalog-v2:**
-  - confirm the 9 members and their availability on live;
-  - the `lStar` measurement if the textures are not local;
-  - the pin spec next to `new-room-defaults.spec.ts`;
-  - the later `swatchHex` (O7). The N4 gap list is unaffected.
+  - confirm the three members and their availability on live;
+  - a mid neutral plain wall-to-wall carpet is a gap;
+  - 9e needs light/dark members and the `lStar` measurement, or a measured `swatchHex` (O7).
 - **roomplan:**
-  - nothing in v1: the phone review is the web `MatchSheet` in the WebView;
-  - O4 later;
-  - P3-4 `room.zones` with `KITCHEN` from home capture becomes the best split source (3.1 rule 1).
+  - nothing in v1;
+  - a native question is later (O4);
+  - P3-4 `room.zones` `KITCHEN` from home capture is a split source (3.1 rule 2).
