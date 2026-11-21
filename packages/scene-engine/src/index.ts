@@ -140,6 +140,7 @@ export * from './sceneFilter';
 export * from './config';
 export * from './templateCatalog';
 export * from './carcass';
+export * from './storage';
 export * from './runs';
 export * from './defaultSpots';
 export * from './newRoomDefaults';
