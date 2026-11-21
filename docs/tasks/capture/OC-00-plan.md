@@ -225,6 +225,13 @@ product's door frames, routed band, grips and real handles "much better". From t
     run costs 0.25 to 0.75 USD per scan from the 10 USD of rule 33(d). The photo-route frame layer (rule 36) is paused
     after a third trial (0.609 USD): the model confuses left and right points between photos; the owner was told it
     does not concern object capture.
+38. **Part replacement, 2026-11-21** (slice 3, c5ea35f5: on his 2026-11-16 chair both chrome uprights were replaced;
+    both sled runners were refused because their swollen 25 cm stretch has no sound ends). The owner chose: a
+    swollen stretch with no sound ends may be replaced when the same tube is sound elsewhere and continuous with it
+    through the scan's own surface; the path comes from the swollen stretch's own centre, the thickness from the same
+    tube's sound part, never from a twin or a guess. He also asked for part replacement to be switched on in the
+    local test stack once the independent review's findings are fixed (0.46 to 0.75 USD a scan from the 10 USD of
+    rule 33d).
 16. **The flow:** add the product, take or upload its photos, the system sorts them and names what is missing, enter
     the measured size, then the model: scan with the phone (matte, organic products) or build from the photos (boxy,
     glossy, mirrored products), with the pre-check proposing which; the model goes to review.
