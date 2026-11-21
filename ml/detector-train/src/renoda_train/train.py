@@ -820,7 +820,8 @@ def _train_dhashes(private, root, export):
     if (isinstance(cached, dict) and cached.get('train_sha256') == sha and isinstance(cached.get('hashes'), dict)
             and all(type(v) is int and 0 <= v < 1 << 64 for v in cached['hashes'].values())):
         hashes = cached['hashes']
-    dataset = ExportDataset(private, train_path, training=False)  # same guarded image resolution as training
+    # train.json is resolved exactly like training (this is what lets a Commons-train row through its declared folder)
+    dataset = ExportDataset(private, train_path, training=True)
     changed = False
     for image in dataset.images:
         if image['file_name'] not in hashes:
