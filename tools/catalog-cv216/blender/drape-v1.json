@@ -1219,9 +1219,9 @@
     "yatak-ortusu-kapitone-gri-140": {
       "colourway": "kapitone-gri",
       "drape": {
-        "down": 0.302285,
-        "foot": 0.177832,
-        "side": 0.182214
+        "down": 0.298802,
+        "foot": 0.200581,
+        "side": 0.220625
       },
       "fold": {
         "h": 0.064,
@@ -1231,9 +1231,9 @@
       "leaf": "yatak-ortusu",
       "member": "140",
       "outer": {
-        "h": 0.342191,
-        "l": 1.535833,
-        "w": 1.789429
+        "h": 0.33867,
+        "l": 1.558979,
+        "w": 1.866249
       },
       "realSize": {
         "l": 2.3,
@@ -1411,9 +1411,9 @@
     "yatak-ortusu-kapitone-mavi-140": {
       "colourway": "kapitone-mavi",
       "drape": {
-        "down": 0.302285,
-        "foot": 0.177832,
-        "side": 0.182214
+        "down": 0.298802,
+        "foot": 0.200581,
+        "side": 0.220625
       },
       "fold": {
         "h": 0.064,
@@ -1423,9 +1423,9 @@
       "leaf": "yatak-ortusu",
       "member": "140",
       "outer": {
-        "h": 0.342191,
-        "l": 1.535833,
-        "w": 1.789429
+        "h": 0.33867,
+        "l": 1.558979,
+        "w": 1.866249
       },
       "realSize": {
         "l": 2.3,
@@ -1603,9 +1603,9 @@
     "yatak-ortusu-pike-beyaz-140": {
       "colourway": "pike-beyaz",
       "drape": {
-        "down": 0.302285,
-        "foot": 0.177832,
-        "side": 0.182214
+        "down": 0.298802,
+        "foot": 0.200581,
+        "side": 0.220625
       },
       "fold": {
         "h": 0.064,
@@ -1615,9 +1615,9 @@
       "leaf": "yatak-ortusu",
       "member": "140",
       "outer": {
-        "h": 0.342191,
-        "l": 1.535833,
-        "w": 1.789429
+        "h": 0.33867,
+        "l": 1.558979,
+        "w": 1.866249
       },
       "realSize": {
         "l": 2.3,
@@ -1795,9 +1795,9 @@
     "yatak-ortusu-pike-ekru-140": {
       "colourway": "pike-ekru",
       "drape": {
-        "down": 0.302285,
-        "foot": 0.177832,
-        "side": 0.182214
+        "down": 0.298802,
+        "foot": 0.200581,
+        "side": 0.220625
       },
       "fold": {
         "h": 0.064,
@@ -1807,9 +1807,9 @@
       "leaf": "yatak-ortusu",
       "member": "140",
       "outer": {
-        "h": 0.342191,
-        "l": 1.535833,
-        "w": 1.789429
+        "h": 0.33867,
+        "l": 1.558979,
+        "w": 1.866249
       },
       "realSize": {
         "l": 2.3,

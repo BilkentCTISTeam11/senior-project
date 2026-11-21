@@ -607,7 +607,7 @@ SPREAD = "yatak-ortusu"
 # the 4.2.3 bake's own numbers, from the 4m server receipts (docs/tasks/catalog/receipts/cv2-24-b4e-4.2.3/4m/yatak-ortusu-<w>.report.json `normalised`) and the manifest's counts:
 # member -> (outer w, outer l, outer h, down, triangles, off-centre x of the bake)
 SPREAD_TABLE = {"90": (1.311714, 1.534112, 0.334291, 0.29432, 9040, -0.0119), "100": (1.362497, 1.652793, 0.343696, 0.303803, 9716, -0.0115),
-                "120": (1.57249, 1.630234, 0.315952, 0.276027, 10120, -0.0007), "140": (1.789429, 1.535833, 0.342191, 0.302285, 10136, -0.0291),
+                "120": (1.57249, 1.630234, 0.315952, 0.276027, 10120, -0.0007), "140": (1.866249, 1.558978, 0.33867, 0.298802, 10512, -0.0050),
                 "160": (2.018684, 1.646009, 0.336667, 0.296731, 10968, 0.0026), "180": (2.188238, 1.643851, 0.341263, 0.301337, 11336, 0.0099)}
 
 
@@ -692,20 +692,17 @@ class BedspreadGatesTest(unittest.TestCase):
             self.assertAlmostEqual(fd["fp"]["support"]["l"], fd["env"]["l"] + 0.008 - 0.55, places=6)  # head offset 0.55 (D23), not 0.0
             self.assertTrue(all(v >= 0.17 for v in fd["facts"]["seatMinusDown"].values()), fd["facts"]["seatMinusDown"])
 
-    def test_the_centring_deviation_is_pinned_and_the_spec_value_refuses_exactly_three_widths(self):
-        """OPEN DEVIATION: spec / D23 say 0.010, the 4.2.3 bake settles the 90, 100 and 140 widths further off-centre (0.0119 / 0.0115 / 0.0291). The interim limit is a single constant; with the
-        specified one those three cannot be generated. This test fails when someone changes the interim limit or re-bakes, so the decision is revisited on purpose.
-
-        Relaxing the centring does NOT make all three widths acceptable: the engine puts the bbox centre on the support centre, so the cloth moves by the off-centre x relative to the bed. Re-placed
-        that way the 90 and 100 still clear every frame gate, but the 140's hem outside the widest frame face drops below the 0.05 gate (0.0485), so the 140 needs a re-bake / a dropped width
-        (or a relaxed hem gate) whatever the centring tolerance."""
-        self.assertEqual(FD.BEDSPREAD_OFF_CENTRE_SPEC_M, 0.010)
-        self.assertEqual(FD.BEDSPREAD_GATES["offCentreM"], 0.030)
+    def test_the_centring_gate_is_0_015_the_old_0_010_would_refuse_exactly_90_and_100_and_every_width_passes_at_placement(self):
+        """Decision on Q18 (D24): the centring gate is 0.015. The 90 / 100 bakes measure 0.0119 / 0.0115 and are accepted (every frame gate passes at the engine placement); the 140 was re-tuned and
+        re-baked (step 4m-c, x -0.0050). The superseded 0.010 would refuse exactly the 90 and 100."""
+        self.assertEqual(FD.BEDSPREAD_OFF_CENTRE_SPEC_M, 0.015)
+        self.assertEqual(FD.BEDSPREAD_OFF_CENTRE_OLD_M, 0.010)
+        self.assertEqual(FD.BEDSPREAD_GATES["offCentreM"], 0.015)
         self.assertEqual(FD.GATES["offCentreM"], 0.005)  # the duvet's gate is unchanged
-        over = {m for m in WIDTHS if spread_for(m)["gates"]["offCentre"]["value"] > FD.BEDSPREAD_OFF_CENTRE_SPEC_M}
-        self.assertEqual(over, {"90", "100", "140"})
-        self.assertAlmostEqual(max(spread_for(m)["gates"]["offCentre"]["value"] for m in WIDTHS), 0.0291, delta=0.0006)
-        placed = {}
+        values = {m: spread_for(m)["gates"]["offCentre"]["value"] for m in WIDTHS}  # every width builds under 0.015
+        self.assertEqual({m for m, v in values.items() if v > FD.BEDSPREAD_OFF_CENTRE_SPEC_M}, set())
+        self.assertEqual({m for m, v in values.items() if v > FD.BEDSPREAD_OFF_CENTRE_OLD_M}, {"90", "100"})
+        self.assertAlmostEqual(values["140"], 0.005, delta=0.0006)
         for m in WIDTHS:  # the gates at the engine placement: the frozen vertices moved by the bake's off-centre x
             fd = spread_for(m)
             cx = fd["info"]["placementError"]["x"]
@@ -713,16 +710,15 @@ class BedspreadGatesTest(unittest.TestCase):
             _, g = FD.frozen_gates(sim, fd["frozen"]["mesh"]["tris"], fd["info"], fd["env"], SPREAD)
             self.assertEqual(g["mattressPenetration"]["points"], 0, m)
             self.assertGreaterEqual(g["postFrameClearance"]["value"], FD.GATES["frameClearanceM"], m)
-            placed[m] = g["hemOutsideFrame"]["value"]
-        self.assertLess(placed["140"], FD.GATES["hemOutsideFrameM"])  # 0.0485: fails the hem gate at placement
-        self.assertAlmostEqual(placed["140"], 0.0485, delta=0.0006)
-        for m in ("90", "100", "120", "160", "180"):
-            self.assertGreaterEqual(placed[m], FD.GATES["hemOutsideFrameM"], m)
+            self.assertGreaterEqual(g["hemOutsideFrame"]["value"], FD.GATES["hemOutsideFrameM"], m)
+            if m == "140":
+                self.assertAlmostEqual(g["hemOutsideFrame"]["value"], 0.0894, delta=0.0006)
+                self.assertAlmostEqual(g["postFrameClearance"]["value"], 0.076, delta=0.0006)
         orig = FD.GATES_BY_LEAF[SPREAD]
-        FD.GATES_BY_LEAF[SPREAD] = dict(orig, offCentreM=FD.BEDSPREAD_OFF_CENTRE_SPEC_M)
+        FD.GATES_BY_LEAF[SPREAD] = dict(orig, offCentreM=FD.BEDSPREAD_OFF_CENTRE_OLD_M)
         try:
             for m in WIDTHS:
-                if m in over:
+                if m in ("90", "100"):
                     with self.assertRaises(gen.ContractError, msg=m) as cm:
                         spread_for(m)
                     self.assertIn("offCentre", str(cm.exception))
@@ -745,8 +741,8 @@ class BedspreadGatesTest(unittest.TestCase):
         g = lambda v, t=tris, i=info: FD.frozen_gates(v, t, i, env, SPREAD)[1]  # noqa: E731
         self.assertFalse(g([(x, y - 0.12, z) for x, y, z in verts])["mattressPenetration"]["ok"])
         self.assertFalse(g([(x, y - 0.30, z) for x, y, z in verts])["postFrameClearance"]["ok"])
-        self.assertFalse(g(verts, i=dict(info, placementError={"x": 0.031, "z": 0.0}))["offCentre"]["ok"])  # over the interim limit
-        self.assertTrue(g(verts, i=dict(info, placementError={"x": 0.029, "z": 0.0}))["offCentre"]["ok"])
+        self.assertFalse(g(verts, i=dict(info, placementError={"x": 0.016, "z": 0.0}))["offCentre"]["ok"])  # over the 0.015 limit
+        self.assertTrue(g(verts, i=dict(info, placementError={"x": 0.0149, "z": 0.0}))["offCentre"]["ok"])
         self.assertFalse(g(verts, i=dict(info, outer=dict(info["outer"], h=info["down"] + 0.07)))["heightAboveRest"]["ok"])  # thicker than 0.06
         self.assertFalse(g(verts, i=dict(info, outer=dict(info["outer"], h=info["down"] + 0.01)))["heightAboveRest"]["ok"])  # thinner than 0.02
         self.assertFalse(g(verts, i=dict(info, down=0.47))["floor"]["ok"])

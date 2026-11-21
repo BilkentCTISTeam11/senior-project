@@ -43,10 +43,10 @@ WIDTHS = ["90", "100", "120", "140", "160", "180"]
 SPEC = {"90": (0.914, 1.914, "9df75a4f78d617a1"), "100": (1.014, 2.014, "9af7b7b695304674"), "120": (1.214, 2.014, "de6e4183903e322c"), "140": (1.414, 1.914, "c2948212685cf99c"),
         "160": (1.614, 2.014, "07f1a5d164c0f930"), "180": (1.814, 2.014, "d0bf8d2ba1353f58")}
 # the pinned bytes of the inputs the fitted sheet reads (sha256 of the committed files). Step 4j regenerated drape-v1.json (version 4), the fit matrix and the explicit-size table and re-pinned
-# them here in the same change; step 4m-b regenerated the same three (the frozen bedspreads) and re-pinned them again; params-24b2.json is unchanged
-UNTOUCHED = {"drape-v1.json": "a70baec2da7d356be98ebfe5b727caea76bb7e54d45021f8abb1546b2f3a468b",
-             "fit-matrix-24b2.json": "c49ee1b39d36148aed5f328601ddde88a9f5bb7ce9e0d52b85bda38d878999fb",
-             "explicit-size-matrix-24b2.json": "e61ca841ff6ae2f11d9c4275e65514a4eb742b33354305cc0bc42b4764fa3bd7",
+# them here in the same change; step 4m-b regenerated the same three (the frozen bedspreads) and 4m-c (the re-baked 140) again, re-pinned each time; params-24b2.json is unchanged
+UNTOUCHED = {"drape-v1.json": "1566854341b5a905e47a56e7cf3ed0c2939ffa6cf3d746674ea70db34c1153f4",
+             "fit-matrix-24b2.json": "89421081addee0b920f69d65ca5d67ae754173bd4eba783ec93a260e2d942f73",
+             "explicit-size-matrix-24b2.json": "8abaa0a0fdb1c591b487b3def49ed2a9cbbab6aa0e2c0d69920f0498c5f55e8f",
              "params-24b2.json": "e670ea6e77f1d2e79a5843476c0cb1d38b19420eda18675ee1516bdfe985cbd9"}
 
 
