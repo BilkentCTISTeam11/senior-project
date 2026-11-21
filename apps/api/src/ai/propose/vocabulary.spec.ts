@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { CATEGORY_SLUGS, CATEGORY_TREE, PLAIN_PAINT_WALL_KEYS, SURFACE_CATEGORIES, budgetKeyOf, isSurfaceCategory, layerOf } from './vocabulary';
+import { makeBriefSchema, OFF_TOPIC_BRIEF } from './stages/brief';
+import { CATEGORY_SLUGS, ROOM_TYPES, ROOM_TYPE_LABEL_TR, DEFAULT_STYLE_VOCABULARY, CATEGORY_TREE, PLAIN_PAINT_WALL_KEYS, SURFACE_CATEGORIES, budgetKeyOf, isSurfaceCategory, layerOf } from './vocabulary';
 
 const seed = JSON.parse(readFileSync(resolve(__dirname, '../../../prisma/seed/catalog-v2-tree.json'), 'utf8')) as {
   slug: string; name: string; parentSlug: string | null;
@@ -49,5 +50,16 @@ describe('category vocabulary', () => {
     const file = readFileSync(resolve(__dirname, '../../../../web/src/editor/materials.ts'), 'utf8');
     const keys = [...file.matchAll(/key: '([^']+)',\s*nameKey: '[^']+',\s*group: 'paint'/g)].map((m) => m[1]!);
     expect([...PLAIN_PAINT_WALL_KEYS].sort()).toEqual([...new Set(keys)].sort());
+  });
+});
+
+describe('room type vocabulary (P3-2m review L3)', () => {
+  it('has ENTRANCE, TERRACE and GARDEN with Turkish labels, and a brief for such a space is valid', () => {
+    expect(ROOM_TYPE_LABEL_TR.ENTRANCE).toBe('Giriş');
+    expect(ROOM_TYPE_LABEL_TR.TERRACE).toBe('Teras');
+    expect(ROOM_TYPE_LABEL_TR.GARDEN).toBe('Bahçe');
+    expect([...ROOM_TYPES]).toEqual([...ROOM_TYPES].sort());
+    const schema = makeBriefSchema(DEFAULT_STYLE_VOCABULARY);
+    for (const roomType of ['ENTRANCE', 'TERRACE', 'GARDEN']) expect(schema.safeParse({ ...OFF_TOPIC_BRIEF, onTopic: true, roomType }).success).toBe(true);
   });
 });

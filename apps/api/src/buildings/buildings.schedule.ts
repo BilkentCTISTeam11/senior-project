@@ -50,6 +50,8 @@ export interface ScheduleRow {
   netArea: number;
   /** m², the home area table's OUTDOOR subtotal. */
   openArea: number;
+  /** P3-2m: m², the home's garden subtotal; outside `netArea` and `openArea` and every level total. Present only when the unit has a garden. */
+  gardenArea?: number;
   deedGrossArea: number | null;
   roomCount: number;
   unplacedRooms: number;
@@ -74,6 +76,8 @@ export interface Schedule {
     removedCount: number;
     netArea: number;
     openArea: number;
+    /** P3-2m: the sum of the units' garden areas, outside every other total; present only when there is one. */
+    gardenArea?: number;
     perLevel: ScheduleLevelTotal[];
     /** Rooms on a home level with no building level: in the unit rows and the building total, in no level total. */
     unmapped: { netArea: number; openArea: number };
@@ -107,6 +111,7 @@ export function buildSchedule(input: {
     let unreadable = 0;
     let overlap = 0;
     let voids = 0;
+    let garden = 0;
     for (const room of entry?.rows ?? []) {
       if (room.invalid) {
         unreadable++;
@@ -114,6 +119,11 @@ export function buildSchedule(input: {
       }
       if (!room.placed) {
         unplaced++;
+        continue;
+      }
+      // P3-2m: a garden is a yard piece: its own subtotal, in no net, open or level bucket.
+      if (room.group === 'GARDEN') {
+        garden += room.countedArea;
         continue;
       }
       overlap += room.netArea - room.countedArea;
@@ -154,6 +164,7 @@ export function buildSchedule(input: {
       levelNames: levelIds.map((id) => levelById.get(id)!.name),
       netArea: entry?.net ?? 0,
       openArea: entry?.open ?? 0,
+      ...(cm2(garden) > 0 ? { gardenArea: cm2(garden) } : {}),
       deedGrossArea: u.deedGrossArea,
       roomCount: entry?.roomCount ?? 0,
       unplacedRooms: unplaced,
@@ -176,6 +187,7 @@ export function buildSchedule(input: {
       removedCount: rows.filter((r) => r.removed).length,
       netArea: cm2(rows.reduce((s, r) => s + r.netArea, 0)),
       openArea: cm2(rows.reduce((s, r) => s + r.openArea, 0)),
+      ...(rows.some((r) => (r.gardenArea ?? 0) > 0) ? { gardenArea: cm2(rows.reduce((s, r) => s + (r.gardenArea ?? 0), 0)) } : {}),
       perLevel: [...input.levels]
         .sort((a, b) => a.sortOrder - b.sortOrder)
         .map((l) => ({ levelId: l.id, name: l.name, netArea: cm2(perLevel.get(l.id)!.net), openArea: cm2(perLevel.get(l.id)!.open) })),
@@ -216,6 +228,8 @@ export function scheduleToCsv(schedule: Schedule): string {
     lines.push(pad(['Eşlenmemiş katlar', '', '', '', '', '', num(schedule.totals.unmapped.netArea), num(schedule.totals.unmapped.openArea)]));
   }
   lines.push(pad([`Bina toplamı (${schedule.totals.unitCount} bağımsız bölüm)`, '', '', '', '', '', num(schedule.totals.netArea), num(schedule.totals.openArea)]));
+  // P3-2m: the gardens, outside the building total.
+  if (schedule.totals.gardenArea !== undefined) lines.push(pad(['Bahçe (bina toplamına dahil değil)', '', '', '', '', '', '', '', '', `${num(schedule.totals.gardenArea)} m²`]));
   for (const t of [schedule.totals.note, `Alanlar ${schedule.areaLabel}dır.`, schedule.areaBasisNote, schedule.toleranceNote, schedule.notice]) lines.push(pad([t]));
   return `\uFEFF${lines.join('\r\n')}\r\n`;
 }

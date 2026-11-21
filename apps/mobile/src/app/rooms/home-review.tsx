@@ -4,7 +4,7 @@ import { Modal, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { queryClient } from '../../api/queryClient';
 import { useSession } from '../../auth/session';
-import { HOME_CAPTURE_CHIPS, type HomeCaptureChip } from '../../capture/homeCapture';
+import { HOME_REVIEW_CHIPS, type HomeCaptureChip } from '../../capture/homeCapture';
 import { homeKey, renameHomeLevel, renameHomeRoom, updateHomeSpace, useHome } from '../../capture/homeCapture.api';
 import { chipSpace, sameChipSpace } from '../../capture/homePlacement';
 import { buildReviewModel, connectedOpeningIds, droppedHintKey, placedSpaceIds, type ReviewLevel, type ReviewModel, type ReviewRoom } from '../../capture/homeReview';
@@ -616,7 +616,7 @@ function RoomRow({ room, unlocked, editing, levels, onEdit, onSave, onDelete, on
           <Field testID={`home-review-name-${room.index}`} label={t('capture.home.review.renameLabel')} value={name} maxLength={80} onChangeText={setName} />
           <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{t('capture.home.review.chipLabel')}</Text>
           <ChipRow>
-            {HOME_CAPTURE_CHIPS.map((option) => (
+            {HOME_REVIEW_CHIPS.map((option) => (
               <Chip key={option} testID={`home-review-chip-${room.index}-${option}`} active={chip === option} onPress={() => setChip(option)}>
                 {t(`capture.home.chips.${option}`)}
               </Chip>

@@ -218,6 +218,33 @@ describe('buildings', () => {
     expect(await t.prisma.room.count({ where: { id: a.id, deletedAt: null } })).toBe(1);
   });
 
+  it('home detail buildingUnit (P3-7 S11a): null outside a building, the live unit count of a 1- and a 2-unit building, null after the delete, never another user’s building', async () => {
+    const u = await premium();
+    const other = await premium();
+    const bu = async (who: User, homeId: string) => (await t.http().get(`${api}/homes/${homeId}`).set(as(who)).expect(200)).body.buildingUnit;
+    const a = await rect(u, 'A');
+    const c = await rect(u, 'C');
+    expect(await bu(u, a.homeId)).toBeNull();
+    const b = await building(u);
+    await addUnit(u, b.building.id, { homeId: a.homeId, unitNo: '1' }).expect(201);
+    expect(await bu(u, a.homeId)).toEqual({ buildingId: b.building.id, unitCount: 1 });
+    expect(await bu(u, c.homeId)).toBeNull();
+    await addUnit(u, b.building.id, { homeId: c.homeId, unitNo: '2' }).expect(201);
+    expect(await bu(u, a.homeId)).toEqual({ buildingId: b.building.id, unitCount: 2 });
+    expect(await bu(u, c.homeId)).toEqual({ buildingId: b.building.id, unitCount: 2 });
+    // another user's home is a 404 and its building id never appears in the caller's reads
+    await t.http().get(`${api}/homes/${a.homeId}`).set(as(other)).expect(404);
+    const o = await rect(other, 'O');
+    expect(await bu(other, o.homeId)).toBeNull();
+    // a unit row pointing at a building of another user (defensive: the API never writes it) does not leak
+    await t.prisma.buildingUnit.create({ data: { homeId: o.homeId, buildingId: b.building.id } });
+    expect(await bu(other, o.homeId)).toBeNull();
+    await t.prisma.buildingUnit.delete({ where: { homeId: o.homeId } });
+    await t.http().delete(`${api}/buildings/${b.building.id}`).set(as(u)).expect(204);
+    expect(await bu(u, a.homeId)).toBeNull();
+    expect(await bu(u, c.homeId)).toBeNull();
+  });
+
   it('concurrency (real Postgres): parallel unit adds (same number: exactly one wins, 409 for the other), a unit patch racing a room move, a patch racing a level delete: no 500, no deadlock', async () => {
     const u = await premium();
     const b = await building(u);

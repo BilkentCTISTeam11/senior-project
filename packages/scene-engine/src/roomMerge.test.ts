@@ -566,6 +566,24 @@ describe('mergeRoomIntoZone, refusals are values', () => {
     ok(mergeRoomIntoZone(outdoor(aSide()), outdoor(bSide())));
   });
 
+  it('P3-2m: a garden is never merged, with anything (even another garden, or a room whose kind is not OUTDOOR)', () => {
+    const garden = (s: MergeSide): MergeSide => ({ ...s, kind: 'OUTDOOR' as SpaceKind, roomType: 'GARDEN' });
+    const outdoor = (s: MergeSide): MergeSide => ({ ...s, kind: 'OUTDOOR' as SpaceKind });
+    for (const r of [
+      mergeRoomIntoZone(garden(aSide()), outdoor(bSide())),
+      mergeRoomIntoZone(outdoor(aSide()), garden(bSide())),
+      mergeRoomIntoZone(garden(aSide()), garden(bSide())),
+      mergeRoomIntoZone(aSide(), { ...bSide(), roomType: 'GARDEN' }),
+    ]) {
+      const f = refused(r);
+      expect(f.code).toBe('MERGE_KIND_MISMATCH');
+    }
+    expect(refused(mergeRoomIntoZone(garden(aSide()), garden(bSide()))).details).toMatchObject({ garden: true });
+    // a terrace merges with a terrace, and its zone is not typed TERRACE (that is not a zone label)
+    const terrace = (s: MergeSide): MergeSide => ({ ...s, kind: 'OUTDOOR' as SpaceKind, roomType: 'TERRACE' });
+    expect(ok(mergeRoomIntoZone(terrace(aSide()), terrace(bSide()))).document.zones?.every((z) => z.roomType !== 'TERRACE')).toBe(true);
+  });
+
   it('MERGE_FLOOR_MISMATCH above 0.30 m (levels and elevations counted), with the delta in details', () => {
     const lift = (e: number) => bSide(1, 1, {}, { pose: { ...POSE0, x: 1, z: 1, elevation: e } });
     expect(ok(mergeRoomIntoZone(aSide(), lift(0.29))).summary.floorDelta).toBeCloseTo(0.29, 12);

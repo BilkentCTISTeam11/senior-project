@@ -135,7 +135,7 @@ describe('CV3-01a scene capabilities', () => {
     const scene = emptyScene('room');
     const plain = KitchenRunSchema.parse({ ...run, plinth: { height: 0.1, recess: 0.05, finish: 'oak' }, cornice: { height: 0.05, finish: 'oak' } });
     const worktop = KitchenRunSchema.parse({ ...run, id: 'r2', worktop: { finish: 'oak' } });
-    expect(SCENE_CAPABILITIES).toEqual(['custom-furniture-v1', 'custom-furniture-v2', 'modular-v1', 'modular-v2', 'recess-ceiling-v1', 'item-params-v1', 'item-host-v1', 'curtain-layers-v1', 'skirting-v1', 'material-color-v1', 'design-zones-v1', 'design-walls-v1', 'design-openings-v1', 'match-origin-v1']);
+    expect(SCENE_CAPABILITIES).toEqual(['custom-furniture-v1', 'custom-furniture-v2', 'modular-v1', 'modular-v2', 'recess-ceiling-v1', 'item-params-v1', 'item-host-v1', 'curtain-layers-v1', 'skirting-v1', 'material-color-v1', 'design-zones-v1', 'design-walls-v1', 'design-openings-v1', 'design-wall-openings-v1', 'match-origin-v1']);
     expect(requiredSceneCapabilities({ ...scene, kitchenRuns: [plain] })).toEqual(['custom-furniture-v1']);
     expect(requiredSceneCapabilities({ ...scene, kitchenRuns: [plain, worktop] })).toEqual(['custom-furniture-v1', 'custom-furniture-v2']);
   });

@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { PrismaService } from '../prisma/prisma.service';
 import { Prisma } from '../generated/prisma/client';
 import { HomesService, homeSpaceView, roomGeometries, sessionPoseOf } from './homes.service';
+import { buildingUnitOf, isVilla } from './homes.villa';
 
 // E22d: the solid-conflict guards read the whole home; they are covered in homes.solids.spec.ts and the e2e suite.
 vi.mock('./homes.solids', () => ({ readHomeSolidInput: vi.fn(async () => null), assertPlacementSolids: vi.fn(async () => undefined), assertStairSolids: vi.fn(async () => undefined) }));
@@ -453,9 +454,10 @@ describe('HomesService home view and list carry the exterior only on the detail 
     id: 'home', userId: 'user', name: 'Ev', outerWallThickness: null, northAngle: null, exterior, createdAt: at, updatedAt: at,
     levels: [], spaces: [], connections: [],
   });
+  const unitDb = { findFirst: vi.fn(async () => null as { buildingId: string } | null), count: vi.fn(async () => 0) };
   const detail = async (exterior: unknown) => {
     const { service } = setup();
-    const db = { home: { findFirst: vi.fn(async () => row(exterior)) }, $queryRaw: vi.fn(async () => []) };
+    const db = { home: { findFirst: vi.fn(async () => row(exterior)) }, buildingUnit: unitDb, $queryRaw: vi.fn(async () => []) };
     return service.get('user', 'home', db as never);
   };
 
@@ -641,5 +643,61 @@ describe('session pose (P3-5 5b S2)', () => {
       await service.afterRoomDocument(tx as never, { id: 's', homeId: 'h', x: 1, z: 2, rotationY: 0, sessionPose: null } as never, [-1, 0], { openings: [], structureOpenings: [] } as never);
       expect(Object.keys((tx.homeSpace.update.mock.calls[0]![0] as { data: object }).data)).not.toContain('sessionPose');
     });
+  });
+});
+
+describe('HomesService.get buildingUnit (P3-7 S11a)', () => {
+  const at = new Date('2026-11-16T10:00:00.000Z');
+  const read = async (unit: { buildingId: string } | null, count = 0) => {
+    const { service } = setup();
+    const buildingUnit = { findFirst: vi.fn(async () => unit), count: vi.fn(async () => count) };
+    const db = {
+      home: { findFirst: vi.fn(async () => ({ id: 'home', userId: 'user', name: 'Ev', outerWallThickness: null, northAngle: null, exterior: null, createdAt: at, updatedAt: at, levels: [], spaces: [], connections: [] })) },
+      buildingUnit,
+      $queryRaw: vi.fn(async () => []),
+    };
+    const view = await service.get('user', 'home', db as never);
+    return { view, buildingUnit };
+  };
+
+  it('null when the home has no unit row of the caller; the count is not even queried', async () => {
+    const { view, buildingUnit } = await read(null);
+    expect(view.buildingUnit).toBeNull();
+    expect(buildingUnit.count).not.toHaveBeenCalled();
+    expect(buildingUnit.findFirst).toHaveBeenCalledWith({ where: { homeId: 'home', building: { userId: 'user' } }, select: { buildingId: true } });
+  });
+
+  it('carries the building and its live-unit count (live homes only)', async () => {
+    const { view, buildingUnit } = await read({ buildingId: 'b1' }, 2);
+    expect(view.buildingUnit).toEqual({ buildingId: 'b1', unitCount: 2 });
+    expect(buildingUnit.count).toHaveBeenCalledWith({ where: { buildingId: 'b1', home: { deletedAt: null, spaces: { some: { room: { deletedAt: null } } } } } });
+  });
+
+  it('never reports fewer than one unit (the home itself is live)', () => {
+    expect(buildingUnitOf({ buildingId: 'b', liveUnitCount: 0 })).toEqual({ buildingId: 'b', unitCount: 1 });
+    expect(buildingUnitOf(null)).toBeNull();
+  });
+});
+
+describe('isVilla (P3-7 S11a predicate)', () => {
+  const levels = [{ id: 'l0' }, { id: 'l1' }];
+  const spaces = [{ id: 'a', levelId: 'l0' }, { id: 'b', levelId: 'l1' }, { id: 'c', levelId: 'l0' }];
+  const stair = { kind: 'STAIR', spaceAId: 'a', spaceBId: 'b' };
+  const home = (over: Partial<Parameters<typeof isVilla>[0]> = {}) => ({ levels, spaces, connections: [stair], buildingUnit: null, ...over });
+
+  it('two levels joined by a stair, ramp or lift; not by a door; not on one level; not with one level', () => {
+    expect(isVilla(home())).toBe(true);
+    expect(isVilla(home({ connections: [{ ...stair, kind: 'RAMP' }] }))).toBe(true);
+    expect(isVilla(home({ connections: [{ ...stair, kind: 'LIFT' }] }))).toBe(true);
+    expect(isVilla(home({ connections: [{ ...stair, kind: 'DOOR' }] }))).toBe(false);
+    expect(isVilla(home({ connections: [{ kind: 'STAIR', spaceAId: 'a', spaceBId: 'c' }] }))).toBe(false);
+    expect(isVilla(home({ connections: [{ kind: 'STAIR', spaceAId: 'a', spaceBId: null }] }))).toBe(false);
+    expect(isVilla(home({ levels: [{ id: 'l0' }] }))).toBe(false);
+  });
+
+  it('a unit of a building with 2 or more units is not a villa; a one-unit building or no building is', () => {
+    expect(isVilla(home({ buildingUnit: { buildingId: 'b', unitCount: 2 } }))).toBe(false);
+    expect(isVilla(home({ buildingUnit: { buildingId: 'b', unitCount: 1 } }))).toBe(true);
+    expect(isVilla(home({ buildingUnit: null }))).toBe(true);
   });
 });

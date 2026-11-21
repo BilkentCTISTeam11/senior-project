@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
+  Allow,
   ArrayMaxSize,
   ArrayMinSize,
   IsArray,
@@ -18,6 +19,7 @@ import {
 import { HOME_MAX_ELEVATION, HOME_MAX_OFFSET } from '@keyif/scene-schema';
 import { BuildingKind, BuildingLevelKind, UnitKind } from '../../generated/prisma/client';
 import { OptionalNotNull, Raw } from '../../homes/dto/optional-fields';
+import { buildingExteriorRequestApi } from '../buildings.exterior';
 import { BUILDING_LIMITS, MAX_DEED_AREA, MAX_ROTATION } from '../buildings.rules';
 
 const FINITE = { allowNaN: false, allowInfinity: false } as const;
@@ -77,6 +79,16 @@ export class UpdateBuildingDto {
   @Min(-MAX_ROTATION)
   @Max(MAX_ROTATION)
   northAngle?: number | null;
+  // Not enumerated here on purpose: the service validates the whole value with `BuildingExteriorSchema` (@keyif/scene-schema), strict and versioned.
+  @ApiPropertyOptional(
+    buildingExteriorRequestApi(
+      'P3-8e: the exterior settings of the building (roof, wall thickness, ground, plot, entrance point, per-door answers by opening id, bulk door answer). An object REPLACES the stored one (never merged) and must be valid for `BuildingExteriorSchema` of @keyif/scene-schema, strict (an unknown key such as an address is refused) and at most 8192 bytes serialised, else 400 EXTERIOR_INVALID with `details: { path, reason }` of the first issue; `null` clears it (derived defaults); absent leaves it unchanged. ' +
+        'Only the building row changes: the massing and facade ETags do not move.',
+    ),
+  )
+  @Raw()
+  @Allow()
+  exterior?: unknown;
 }
 
 export class UpdateBuildingLevelDto {
