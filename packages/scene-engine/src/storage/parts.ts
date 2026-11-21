@@ -113,7 +113,7 @@ export function closedStorageFilter(interior: ResolvedInterior): (part: Part) =>
 }
 
 /** Boxes with `zone` and `group` set on the parts they add. */
-class Draw {
+export class Draw {
   constructor(private readonly b: Builder) {}
 
   box(
@@ -141,28 +141,46 @@ class Draw {
   }
 }
 
-interface FrontView {
+export interface FrontView {
   d: Draw;
   b: Builder;
   f: Frame;
   style: CarcassOptions['frontStyle'];
 }
 
-const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), hi);
+export const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), hi);
 
 /** A front's edge at a cut through the middle of a divider: the lower front ends `ceil(gap / 2)` short, the upper starts `floor(gap / 2)` after. */
-const lowCut = (mid: number, eg: number) => mid + Math.floor(eg / 2);
-const highCut = (mid: number, eg: number) => mid - Math.ceil(eg / 2);
+export const lowCut = (mid: number, eg: number) => mid + Math.floor(eg / 2);
+export const highCut = (mid: number, eg: number) => mid - Math.ceil(eg / 2);
 
-export function storageGenerator(b: Builder, f: Frame, o: CarcassOptions, input: CarcassInput): void {
+/** What the storage and sliding generators share once the shell and the interior are checked. */
+export interface StorageShell {
+  interior: ResolvedInterior;
+  d: Draw;
+  view: FrontView;
+  /** Origin of the interior frame: inner face of the left side, top face of the bottom panel. */
+  ox: number;
+  oy: number;
+  /** Clear height of the zones (below the top box). */
+  lowerClear: number;
+  /** Inner face of the back panel. */
+  zInner: number;
+}
+
+/**
+ * The shell (sides, bottom, top, back, plinth when standalone) and the check that the resolved interior is the one for this
+ * envelope. Null (with the issue reported) when it is not. `zFront` of the later steps is the plane the interior stops at.
+ */
+export function storageShell(b: Builder, f: Frame, o: CarcassOptions, input: CarcassInput): StorageShell | null {
   const interior = input.interior;
-  const { pT, bT, P, H, zB, zC, eg } = f;
+  const { pT, P, H, zB, zC } = f;
   const c: Box = { x0: f.xL, x1: f.xR, y0: P, y1: H, z0: zB, z1: zC };
   carcassBox(b, f, c, 'panel', true);
   standalone(b, f, false);
   if (!interior || !interior.bays.length) {
     b.issue('interior-shape');
-    return;
+    return null;
   }
   const d = new Draw(b);
   const ox = f.xL + pT;
@@ -173,48 +191,75 @@ export function storageGenerator(b: Builder, f: Frame, o: CarcassOptions, input:
   const topBoxFits = !interior.topBox || oy + interior.topBox[1] + pT === H;
   if (lastBay.x1 !== f.W - 2 * pT || !topBoxFits || interior.bays.some((bay) => bay.zones[bay.zones.length - 1]?.y1 !== lowerClear)) {
     b.issue('interior-shape');
-    return;
+    return null;
   }
   if (interior.topBox && oy + interior.topBox[0] < units(TOP_BOX_BELOW_MIN)) b.issue('top-box');
+  return { interior, d, view: { d, b, f, style: o.frontStyle }, ox, oy, lowerClear, zInner: zB + f.bT };
+}
 
-  const zInner = zB + bT;
-  // Dividers between bays (they stop under the top box floor) and between the zones of a bay.
+/**
+ * Dividers between bays (they stop under the top box floor) and between the zones of a bay, the top box floor, shelves and
+ * hanging rails. The interior stops at `zFront` (the carcass front for `storage`, set back by the track zone for sliding).
+ */
+export function storageInterior(b: Builder, f: Frame, sh: StorageShell, zFront: number): void {
+  const { interior, d, ox, oy, lowerClear, zInner } = sh;
+  const { pT } = f;
   interior.bays.slice(0, -1).forEach((bay, i) =>
-    d.box(b.carcass, {}, `divider-v-${i + 1}`, 'DIVIDER', 'carcass', [ox + bay.x1, oy, zInner], [ox + bay.x1 + pT, oy + lowerClear, zC], 'x', true, FRONT_EDGE),
+    d.box(b.carcass, {}, `divider-v-${i + 1}`, 'DIVIDER', 'carcass', [ox + bay.x1, oy, zInner], [ox + bay.x1 + pT, oy + lowerClear, zFront], 'x', true, FRONT_EDGE),
   );
   for (const bay of interior.bays)
     bay.zones.slice(0, -1).forEach((zone, k) =>
-      d.box(b.carcass, {}, `divider-b${bay.index}-${k + 1}`, 'DIVIDER', 'carcass', [ox + bay.x0, oy + zone.y1, zInner], [ox + bay.x1, oy + zone.y1 + pT, zC], 'y', true, FRONT_EDGE),
+      d.box(b.carcass, {}, `divider-b${bay.index}-${k + 1}`, 'DIVIDER', 'carcass', [ox + bay.x0, oy + zone.y1, zInner], [ox + bay.x1, oy + zone.y1 + pT, zFront], 'y', true, FRONT_EDGE),
     );
   if (interior.topBox)
-    d.box(b.carcass, { zone: 'top' }, 'bottom-top-box', 'BOTTOM', 'carcass', [ox, oy + interior.topBox[0] - pT, zInner], [f.xR - pT, oy + interior.topBox[0], zC], 'y', true, FRONT_EDGE);
-
-  // Contents: shelves and hanging rails.
+    d.box(b.carcass, { zone: 'top' }, 'bottom-top-box', 'BOTTOM', 'carcass', [ox, oy + interior.topBox[0] - pT, zInner], [f.xR - pT, oy + interior.topBox[0], f.zC], 'y', true, FRONT_EDGE);
   for (const bay of interior.bays)
     for (const zone of bay.zones) {
       const x0 = ox + bay.x0;
       const x1 = ox + bay.x1;
-      if (zone.kind === 'SHELVES') shelvesOf(b, d, f, zone, [x0, x1], [oy + zone.y0, oy + zone.y1]);
+      if (zone.kind === 'SHELVES') shelvesOf(b, d, f, zone, [x0, x1], [oy + zone.y0, oy + zone.y1], zFront);
       else if (zone.kind === 'HANG') {
         const top = oy + zone.y1 - evenUnits(HANGING_RAIL.drop);
-        const zc = Math.round((zInner + zC) / 2);
+        const zc = Math.round((zInner + zFront) / 2);
         const half = evenUnits(HANGING_RAIL.width) / 2;
         d.box(b.hardware, { zone: zone.key }, `rail-${zone.key}`, 'HANGING_RAIL', 'metal', [x0, top - evenUnits(HANGING_RAIL.height), zc - half], [x1, top, zc + half], 'y', null, undefined, 'HARDWARE');
       }
     }
+}
 
-  // Fronts, per bay bottom to top, then the top box. A block's y range ends in the middle of the divider it meets.
+/** Where a block of fronts begins and ends: the edges of zones and bays, each in the middle of the divider it meets. */
+export function frontEdges(f: Frame, sh: StorageShell) {
+  const { interior, oy, lowerClear, ox } = sh;
+  const { pT, eg, H, P } = f;
   const lowEdge = (zone: ResolvedZone) => (zone.y0 === 0 ? P + eg : lowCut(oy + zone.y0 - pT / 2, eg));
   const highEdge = (zone: ResolvedZone) => {
     if (zone.y1 !== lowerClear) return highCut(oy + zone.y1 + pT / 2, eg);
     return interior.topBox ? highCut(oy + interior.topBox[0] - pT / 2, eg) : H - eg;
   };
-  const bayFront = (bay: ResolvedBay): [number, number] => [bay.index === 1 ? f.xL : ox + bay.x0 - pT / 2, bay.index === interior.bays.length ? f.xR : ox + bay.x1 + pT / 2];
   const bayX = (bay: ResolvedBay): [number, number] => {
-    const [lo, hi] = bayFront(bay);
+    const lo = bay.index === 1 ? f.xL : ox + bay.x0 - pT / 2;
+    const hi = bay.index === interior.bays.length ? f.xR : ox + bay.x1 + pT / 2;
     return [bay.index === 1 ? lo + eg : lowCut(lo, eg), bay.index === interior.bays.length ? hi - eg : highCut(hi, eg)];
   };
-  const view: FrontView = { d, b, f, style: o.frontStyle };
+  return { lowEdge, highEdge, bayX };
+}
+
+/** The top box doors, one set per bay (all variants with a top box). */
+export function topBoxDoors(f: Frame, sh: StorageShell): void {
+  const { interior, oy, view } = sh;
+  if (!interior.topBox) return;
+  const { bayX } = frontEdges(f, sh);
+  const mid = oy + interior.topBox[0] - f.pT / 2;
+  for (const bay of interior.bays) doorSet(view, `top-b${bay.index}-`, 0, bayX(bay), bay.x1 - bay.x0, [lowCut(mid, f.eg), f.H - f.eg], 'top', 'DOOR', bay.hinge);
+}
+
+export function storageGenerator(b: Builder, f: Frame, o: CarcassOptions, input: CarcassInput): void {
+  const sh = storageShell(b, f, o, input);
+  if (!sh) return;
+  const { interior, view, ox, oy } = sh;
+  storageInterior(b, f, sh, f.zC);
+  // Fronts, per bay bottom to top, then the top box.
+  const { lowEdge, highEdge, bayX } = frontEdges(f, sh);
   for (const bay of interior.bays) {
     let leaf = 0;
     const zoneOf = (key: string) => bay.zones.find((z) => z.key === key)!;
@@ -229,14 +274,11 @@ export function storageGenerator(b: Builder, f: Frame, o: CarcassOptions, input:
         drawersOf(view, zone, [ox + bay.x0, ox + bay.x1], [oy + zone.y0, oy + zone.y1], external ? bayX(bay) : null, external ? [lowEdge(zone), highEdge(zone)] : null);
       }
   }
-  if (interior.topBox) {
-    const mid = oy + interior.topBox[0] - pT / 2;
-    for (const bay of interior.bays) doorSet(view, `top-b${bay.index}-`, 0, bayX(bay), bay.x1 - bay.x0, [lowCut(mid, eg), H - eg], 'top', 'DOOR', bay.hinge);
-  }
+  topBoxDoors(f, sh);
 }
 
 /** `n` shelves in a zone at equal clear pitch (the shelf pitch rule of the kitchen generators). */
-function shelvesOf(b: Builder, d: Draw, f: Frame, zone: ResolvedZone, [x0, x1]: [number, number], [lo, hi]: [number, number]): void {
+function shelvesOf(b: Builder, d: Draw, f: Frame, zone: ResolvedZone, [x0, x1]: [number, number], [lo, hi]: [number, number], zFront: number): void {
   const n = zone.n;
   if (n <= 0) return;
   const clear = hi - lo - n * f.pT;
@@ -245,7 +287,7 @@ function shelvesOf(b: Builder, d: Draw, f: Frame, zone: ResolvedZone, [x0, x1]: 
   let y = lo;
   for (let i = 1; i <= n; i++) {
     y += pitch;
-    d.box(b.carcass, { zone: zone.key }, `shelf-${zone.key}-${i}`, 'SHELF', 'carcass', [x0, y, f.zB + f.bT], [x1, y + f.pT, f.zC - evenUnits(SHELF_SETBACK)], 'y', true, FRONT_EDGE);
+    d.box(b.carcass, { zone: zone.key }, `shelf-${zone.key}-${i}`, 'SHELF', 'carcass', [x0, y, f.zB + f.bT], [x1, y + f.pT, zFront - evenUnits(SHELF_SETBACK)], 'y', true, FRONT_EDGE);
     y += f.pT;
   }
 }
@@ -255,7 +297,7 @@ function shelvesOf(b: Builder, d: Draw, f: Frame, zone: ResolvedZone, [x0, x1]: 
  * decides the leaf count (one leaf up to `AUTO_SINGLE_DOOR_MAX` = 0.60 m clear, two above) and the pitch check (CV3-09 09b2 review
  * MINOR 1). Returns the leaf counter after this set.
  */
-function doorSet(
+export function doorSet(
   v: FrontView,
   prefix: string,
   leaf: number,
@@ -284,7 +326,7 @@ function doorSet(
 }
 
 /** A flat, shaker or cane panel front on the Z plane at `z`. */
-function panelFront(v: FrontView, key: string, role: 'DOOR' | 'DRAWER_FRONT', xs: [number, number], ys: [number, number], z: [number, number], style: CarcassOptions['frontStyle'], tag: Tag): void {
+export function panelFront(v: FrontView, key: string, role: 'DOOR' | 'DRAWER_FRONT' | 'SLIDING_PANEL', xs: [number, number], ys: [number, number], z: [number, number], style: CarcassOptions['frontStyle'], tag: Tag): void {
   const { b, d } = v;
   if (style !== 'shaker' && style !== 'cane') {
     d.box(b.fronts, tag, key, role, 'front', [xs[0], ys[0], z[0]], [xs[1], ys[1], z[1]], 'z', true, ALL_EDGES);
@@ -302,7 +344,7 @@ function panelFront(v: FrontView, key: string, role: 'DOOR' | 'DRAWER_FRONT', xs
 }
 
 /** A glass door: a 20 mm metal frame around a pane. */
-function glassDoor(v: FrontView, key: string, xs: [number, number], ys: [number, number], tag: Tag): void {
+export function glassDoor(v: FrontView, key: string, xs: [number, number], ys: [number, number], tag: Tag): void {
   const { b, d, f } = v;
   const fw = evenUnits(GLASS_DOOR_FRAME_W);
   const z: [number, number] = [f.zF - f.fT, f.zF];
@@ -319,7 +361,7 @@ function glassDoor(v: FrontView, key: string, xs: [number, number], ys: [number,
  * A door handle on the free edge (opposite the hinge). A door taller than `DOOR_HANDLE_TALL_MIN` has it at
  * `DOOR_HANDLE_HEIGHT` above the floor (kept inside the door); shorter ones as the kitchen doors (`handleFor`).
  */
-function doorHandle(v: FrontView, key: string, xs: [number, number], ys: [number, number], hinge: 'L' | 'R', tag: Tag): void {
+export function doorHandle(v: FrontView, key: string, xs: [number, number], ys: [number, number], hinge: 'L' | 'R', tag: Tag): void {
   const { b, f } = v;
   const from = b.hardware.length;
   if (ys[1] - ys[0] > units(DOOR_HANDLE_TALL_MIN)) {
@@ -336,7 +378,7 @@ function doorHandle(v: FrontView, key: string, xs: [number, number], ys: [number
  * (behind a door): flat fronts inside the carcass with a finger gap and no handle. Each drawer has a hidden box (two sides,
  * back, bottom).
  */
-function drawersOf(v: FrontView, zone: ResolvedZone, [x0, x1]: [number, number], [y0, y1]: [number, number], fxs: [number, number] | null, fys: [number, number] | null): void {
+export function drawersOf(v: FrontView, zone: ResolvedZone, [x0, x1]: [number, number], [y0, y1]: [number, number], fxs: [number, number] | null, fys: [number, number] | null): void {
   const { b, d, f } = v;
   const boxCells = cells(y0, y1, f.eg, equal(zone.n));
   const frontCells = fys ? cells(fys[0] - f.eg, fys[1] + f.eg, f.eg, equal(zone.n)) : boxCells;
