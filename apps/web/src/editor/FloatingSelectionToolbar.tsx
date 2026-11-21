@@ -3,11 +3,20 @@ import { useTranslation } from 'react-i18next';
 import { GripVertical } from 'lucide-react';
 import { useEditorStore } from './editor.store';
 
-/** `label` names the toolbar for assistive technology (S11: `role="toolbar"`); `hint` is its tooltip and description (e.g. a keyboard alternative). */
-export function FloatingSelectionToolbar({ children, label, hint }: { children: ReactNode; label: string; hint?: string }) {
+/** Review MJ5: Tailwind's `md` breakpoint (the kitchen sheet is a bottom panel below it, a side panel from it up). */
+const isPhone = () => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && !window.matchMedia('(min-width: 768px)').matches;
+
+/**
+ * `label` names the toolbar for assistive technology (S11: `role="toolbar"`); `hint` is its tooltip and description
+ * (e.g. a keyboard alternative).
+ * `liftAboveKitchenSheet` (the run member's toolbar): on a phone the non-modal kitchen sheet is a bottom panel over the
+ * 3D view, so the toolbar's default place, and any place the user dragged it to, stays above the panel's measured height.
+ */
+export function FloatingSelectionToolbar({ children, label, hint, liftAboveKitchenSheet = false }: { children: ReactNode; label: string; hint?: string; liftAboveKitchenSheet?: boolean }) {
   const { t } = useTranslation();
   const storedPosition = useEditorStore((s) => s.toolbarPosition);
   const setToolbarPosition = useEditorStore((s) => s.setToolbarPosition);
+  const sheetHeight = useEditorStore((s) => s.kitchenSheetHeight);
   // 60.4: over a small phone sheet (catalogue after an add) the docked toolbar rides up with the bottom row
   // (`--editor-sheet-h`, 0 on md+), so it never covers the camera/undo buttons. A dragged position is kept as is.
   const sheetLifted = useEditorStore((s) => s.sheet !== null && s.sheetSnap === 'small');
@@ -32,14 +41,12 @@ export function FloatingSelectionToolbar({ children, label, hint }: { children: 
     return () => observer.disconnect();
   }, []);
 
-  const position = clampToolbarPosition(
-    storedPosition ?? {
-      x: viewportSize.width / 2,
-      y: viewportSize.height - toolbarSize.height / 2 - 104,
-    },
-    viewportSize,
-    toolbarSize,
-  );
+  // CV3-05a6: from md up an open sheet is a side panel on the right (Sheet.tsx: right 108 px + 420 px wide); the toolbar
+  // stays left of it so its last button (the X) is never under the panel.
+  const sideSheetOpen = useEditorStore((s) => s.sheet !== null);
+  const rightInset = sideSheetOpen && !isPhone() ? SIDE_SHEET_INSET_PX : 0;
+  const area = freeArea(viewportSize, toolbarSize, rightInset);
+  const position = placeToolbar(storedPosition, viewportSize, toolbarSize, liftAboveKitchenSheet && sheetHeight > 0 && isPhone() ? sheetHeight + 12 : 0, rightInset);
 
   const stopCanvasEvent = (event: React.PointerEvent<HTMLDivElement>) => event.stopPropagation();
   return (
@@ -89,7 +96,7 @@ export function FloatingSelectionToolbar({ children, label, hint }: { children: 
                   x: dragStart.current.toolbarX + event.clientX - dragStart.current.x,
                   y: dragStart.current.toolbarY + event.clientY - dragStart.current.y,
                 },
-                viewportSize,
+                area,
                 toolbarSize,
               ),
             );
@@ -110,6 +117,36 @@ export function FloatingSelectionToolbar({ children, label, hint }: { children: 
       </div>
     </div>
   );
+}
+
+/**
+ * Where the toolbar sits: its stored place, else bottom centre above the bottom row (104 px). `covered` (px, 0 for none) is
+ * the height of a panel over the bottom of the view (review MJ5: the phone's kitchen sheet): the toolbar, wherever it was
+ * put, stays above it.
+ */
+export function placeToolbar(
+  stored: { x: number; y: number } | null,
+  viewport: { width: number; height: number },
+  toolbar: { width: number; height: number },
+  covered = 0,
+  rightInset = 0,
+) {
+  const area = freeArea(viewport, toolbar, rightInset);
+  const clamped = clampToolbarPosition(
+    stored ?? { x: area.width / 2, y: viewport.height - toolbar.height / 2 - Math.max(104, covered) },
+    area,
+    toolbar,
+  );
+  return covered ? { x: clamped.x, y: Math.min(clamped.y, viewport.height - covered - toolbar.height / 2) } : clamped;
+}
+
+/** The side sheet's footprint from the view's right edge on md+ (Sheet.tsx `md:right-[108px] md:w-[420px]`). */
+export const SIDE_SHEET_INSET_PX = 108 + 420;
+
+/** The part of the view left of a side panel; never narrower than the toolbar plus its margins (a narrow md view). */
+function freeArea(viewport: { width: number; height: number }, toolbar: { width: number; height: number }, rightInset: number) {
+  if (rightInset <= 0) return viewport;
+  return { width: Math.min(viewport.width, Math.max(toolbar.width + 16, viewport.width - rightInset)), height: viewport.height };
 }
 
 function clampToolbarPosition(

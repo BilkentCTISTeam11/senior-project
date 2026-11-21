@@ -11,7 +11,7 @@ import { jsonOf } from './ai-plain-json';
 import { AI_EXISTING_FEATURE_MODELS, aiCostMicroUsd, assertAiModelPriced } from './ai-pricing';
 import { AiChatCreditsError, AiError, AiInvalidOutputError, AiRefusalError, AiTruncatedError } from './ai.errors';
 import {
-  AI_CAPTURE_FEATURES, AI_ENRICH_FEATURES, AI_TOKEN_CAPS, isCaptureFeature, isEnrichFeature, modelForFeature,
+  AI_CAPTURE_FEATURES, AI_CHAT_FEATURES, AI_ENRICH_FEATURES, AI_TOKEN_CAPS, isCaptureFeature, isEnrichFeature, modelForFeature,
   type AiCaptureFeature, type AiEnrichFeature, type AiChatRequest, type AiChatResult, type AiFeature, type AiOutcome, type AiRequest, type AiResult, type AiUsage,
 } from './ai.types';
 import { AiLeaseService } from './ai-lease.service';
@@ -23,7 +23,7 @@ import { AiUsageService } from './ai-usage.service';
  * to the same value, one that was invalid stays invalid (text only, 16 blocks, `schema` required, effort `low`/`medium`).
  */
 const EXISTING_FEATURES = ['brief', 'room', 'selection', 'relations', 'layout-repair', 'notes', 'existing'] as const;
-// Compile-time: EXISTING_FEATURES, AI_CAPTURE_FEATURES and the chat features together are exactly AiFeature, without overlap.
+// Compile-time: EXISTING_FEATURES, AI_CAPTURE_FEATURES, AI_ENRICH_FEATURES and the chat features together are exactly AiFeature, without overlap.
 type ExistingFeature = (typeof EXISTING_FEATURES)[number];
 /** The chat features run only through `streamChat` (their own tier models), never through `generate`. */
 type ChatFeature = AiChatRequest['feature'];
@@ -364,6 +364,7 @@ export class AiClient {
     try {
       await (request.lease ?? ownLease)?.renew();
       await this.assertWithinMonthlyBudget(request.model, maxTokens, monthlyBudgetMicroUsd);
+      await this.assertWithinChatBudget(request.model, maxTokens);
       const system = cachedChatSystem(request.system, request.stableSystemBlocks);
       const messages = cachedChatMessages(request.messages);
       const tools = sortedChatTools(request.tools);
@@ -479,6 +480,19 @@ export class AiClient {
   private async assertWithinMonthlyBudget(model: string, maxTokens: number, budget: bigint): Promise<void> {
     const worstCase = aiCostMicroUsd(model, { inputTokens: 0, outputTokens: maxTokens, cacheReadTokens: 0, cacheWriteTokens: MAX_PROMPT_TOKENS });
     const spent = await this.usage.monthlySpendMicroUsd();
+    if (spent + worstCase > budget) throw new AiError('AI_BUDGET_EXCEEDED');
+  }
+
+  /**
+   * AI-30: the chat features' own ceiling (AI_CHAT_MONTHLY_BUDGET_USD), checked like the whole-app one: this call's worst case
+   * plus the chat rows of the UTC month. No ceiling set = nothing to check. Same bound as the whole-app check: chat calls in flight
+   * in other leases are not yet recorded.
+   */
+  private async assertWithinChatBudget(model: string, maxTokens: number): Promise<void> {
+    const budget = this.config.chat.monthlyBudgetMicroUsd;
+    if (budget === null || budget === undefined) return;
+    const worstCase = aiCostMicroUsd(model, { inputTokens: 0, outputTokens: maxTokens, cacheReadTokens: 0, cacheWriteTokens: MAX_PROMPT_TOKENS });
+    const spent = await this.usage.monthlySpendMicroUsd({ features: AI_CHAT_FEATURES });
     if (spent + worstCase > budget) throw new AiError('AI_BUDGET_EXCEEDED');
   }
 

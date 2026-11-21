@@ -132,6 +132,8 @@ export const RoomSourceSchema = z.enum([
   'CONFIGURATOR_POLYGON',
   'TEMPLATE',
   'CAPTURE',
+  /** P3-2m: an ARKit corner-tap outline (garden, terrace); no RoomPlan scan data. */
+  'ARKIT',
 ]);
 export type RoomSource = z.infer<typeof RoomSourceSchema>;
 
@@ -436,6 +438,36 @@ export const RoomWallSchema = z.object({
 });
 export type RoomWall = z.infer<typeof RoomWallSchema>;
 
+/**
+ * P3-4: the room function labels. The literals mirror the Prisma `RoomType` enum (`apps/api/prisma/schema.prisma`);
+ * `zones.test.ts` pins the list against a copy of it.
+ */
+export const RoomTypeSchema = z.enum([
+  'LIVING', 'DINING', 'KITCHEN', 'BEDROOM', 'KIDS', 'BATHROOM', 'WC', 'HALLWAY', 'STUDY', 'LAUNDRY',
+  'OUTDOOR', 'OFFICE', 'RETAIL', 'HOSPITALITY', 'GYM', 'CLINIC', 'SCHOOL', 'WAREHOUSE',
+  /** P3-2m: entrance (counts indoors); TERRACE and GARDEN are outdoor spaces (OUTDOOR kind) and never zone types. */
+  'ENTRANCE', 'TERRACE', 'GARDEN',
+]);
+export type RoomType = z.infer<typeof RoomTypeSchema>;
+/** P3-2m: a zone is a sub-area of one indoor room; outdoor space types are not zone labels. */
+export const ZoneRoomTypeSchema = RoomTypeSchema.exclude(['TERRACE', 'GARDEN']);
+export type ZoneRoomType = z.infer<typeof ZoneRoomTypeSchema>;
+
+/**
+ * P3-4: a named sub-area of one room (open kitchen into living). `polygon` is in the room frame, counter-clockwise and
+ * simple; with a `split` the server derives it from the floor and the zones before it (`resolveZones`), as for
+ * `raisedAreas`. Zones need not tile the floor: the remainder is the space itself. Only confirmed zones are stored.
+ */
+export const RoomZoneSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1).max(40),
+  roomType: ZoneRoomTypeSchema.nullable(),
+  polygon: z.array(Vec2Schema).min(3).max(32),
+  split: AreaSplitSchema.optional(),
+  source: z.enum(['SECTION', 'GEOMETRY', 'USER']),
+});
+export type RoomZone = z.infer<typeof RoomZoneSchema>;
+
 export const RoomDocumentSchema = z.object({
   schemaVersion: z.literal(SCHEMA_VERSION),
   source: RoomSourceSchema,
@@ -457,6 +489,8 @@ export const RoomDocumentSchema = z.object({
   ceilingFrame: CeilingFrameSchema.optional(),
   /** Columns and interior walls (task 40). Absent/empty means none, so older documents are unchanged. */
   structures: z.array(RoomStructureSchema).optional(),
+  /** P3-4 S1: labelled sub-areas of this one room (open plan). Absent/empty means none, as for `structures`. */
+  zones: z.array(RoomZoneSchema).max(8).optional(),
   /** Doors/windows in interior walls (task 50-E). Absent/empty means none, as for `structures`. */
   structureOpenings: z.array(StructureOpeningSchema).optional(),
   surfaceColors: SurfaceColorsSchema.optional(),
@@ -1122,6 +1156,34 @@ export const CeilingOpeningSchema = z
   .loose();
 
 /**
+ * LV-8f-4: a frame-only window or balcony door that exists in ONE design (never in the room document). Effective id `dz:<zoneId>`.
+ * Numeric bounds (`WALL_OPENING_LIMITS`) are validator checks in `resolveDesign`, never zod limits (a stored scene must keep parsing).
+ */
+export const WallOpeningSchema = z
+  .object({
+    ...ZoneBase,
+    kind: z.literal('WALL_OPENING'),
+    /** The design layer keys walls by id (survives wall-index shifts). */
+    wallId: z.string().regex(WALL_ID_PATTERN),
+    /** Geometry class = `RoomOpening.type`; a DOOR includes a balcony door to the floor (sillHeight 0). */
+    type: z.enum(['WINDOW', 'DOOR']),
+    /** = `RoomOpening.kind`; ignored when it does not fit `type` (`kindAllowed`). */
+    openingKind: OpeningKindSchema.optional(),
+    /** The CENTRE, metres from the wall start; the effective offset is `along - width / 2`. */
+    along: zoneM.nonnegative(),
+    width: zoneM.positive(),
+    height: zoneM.positive(),
+    sillHeight: zoneM.nonnegative(),
+    /** Absent = NONE (no arc, no swing rule). */
+    swing: SwingDirectionSchema.optional(),
+    /** RESERVED for the Katalog door/window product; any value is refused (`DESIGN_ZONE_PRODUCT_UNSUPPORTED`). */
+    productId: z.string().uuid().optional(),
+    /** Provenance: the M9 item whose placement asked for this opening (removed with its owner). */
+    createdByItemId: z.string().min(1).max(64).optional(),
+  })
+  .loose();
+
+/**
  * Known kinds are `.loose()`: a field a newer client adds to a known kind is kept verbatim and never makes the stored scene unparseable.
  * A kind this build does not know (ADR §5.5): kept verbatim so a newer client's zone round-trips. A KNOWN kind with a
  * malformed payload is rejected here, never accepted as unknown.
@@ -1135,7 +1197,7 @@ export const UnknownDesignZoneSchema = z
   .loose();
 
 export const DesignZoneSchema = z.union([
-  z.discriminatedUnion('kind', [FloorZoneSchema, CeilingPresetSchema, CeilingZoneSchema, WallZoneSchema, NewWallSchema, JoinerySchema, CeilingOpeningSchema]),
+  z.discriminatedUnion('kind', [FloorZoneSchema, CeilingPresetSchema, CeilingZoneSchema, WallZoneSchema, NewWallSchema, JoinerySchema, CeilingOpeningSchema, WallOpeningSchema]),
   UnknownDesignZoneSchema,
 ]);
 export type DesignZone = z.infer<typeof DesignZoneSchema>;
@@ -1146,6 +1208,7 @@ export type WallZone = z.infer<typeof WallZoneSchema>;
 export type NewWall = z.infer<typeof NewWallSchema>;
 export type Joinery = z.infer<typeof JoinerySchema>;
 export type CeilingOpening = z.infer<typeof CeilingOpeningSchema>;
+export type WallOpening = z.infer<typeof WallOpeningSchema>;
 
 export const SceneDocumentSchema = z.object({
   schemaVersion: z.literal(SCHEMA_VERSION),
@@ -1243,4 +1306,7 @@ export * from './capabilities';
 export * from './designZones';
 export * from './paramSpec';
 export * from './configTemplates';
+export * from './rateCard';
+export * from './homeExterior';
+export * from './buildingExterior';
 export * from './detectionSummary';

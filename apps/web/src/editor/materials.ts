@@ -620,15 +620,34 @@ export const CABINET_MATERIALS: Readonly<Record<CabinetMaterialKey | WorktopMate
   'front.anthracite-matt': { color: '#3b3d40', roughness: 0.85 },
   'front.oak-light': { color: '#c8a77c', roughness: 0.65, grain: { tile: WOOD_TILE } },
   'front.walnut': { color: '#6b4a33', roughness: 0.55, grain: { tile: WOOD_TILE } },
+  // CV3-05a5a: the owner-approved market options (flat colours; the two oaks share the procedural grain).
+  'front.cream-matt': { color: '#e6dcc6', roughness: 0.85 },
+  'front.greige-matt': { color: '#b9ad9c', roughness: 0.85 },
+  'front.oak-grey': { color: '#9a8f82', roughness: 0.65, grain: { tile: WOOD_TILE } },
+  'front.oak-dark': { color: '#8a6a47', roughness: 0.65, grain: { tile: WOOD_TILE } },
+  'front.sage-matt': { color: '#8c9b84', roughness: 0.8 },
+  'front.navy-matt': { color: '#2f3e55', roughness: 0.8 },
+  'front.lake-white-silk': { color: '#f0efe9', roughness: 0.5 },
+  'front.lake-black-matt': { color: '#232323', roughness: 0.75 },
+  'front.lake-green-deep': { color: '#34493d', roughness: 0.5 },
+  'front.lake-navy-deep': { color: '#1f2b3f', roughness: 0.5 },
   'carcass.white': { color: '#f4f4f2', roughness: 0.8 },
   'carcass.anthracite': { color: '#3b3d40', roughness: 0.8 },
   'carcass.oak-light': { color: '#c8a77c', roughness: 0.7, grain: { tile: WOOD_TILE } },
+  'carcass.grey-light': { color: '#cfd0d0', roughness: 0.8 },
+  'carcass.black-matt': { color: '#232323', roughness: 0.75 },
   // Handles are not metallic here: the editor has no environment map, so metalness would only remove their diffuse
   // light and turn steel near-black (CV3-02b review 1; the same choice `editorMetalness` makes for GLBs).
   'handle.bar-steel': { color: '#a7a9ac', roughness: 0.4 },
   'handle.bar-black': { color: '#1f1f1f', roughness: 0.45 },
   'handle.knob-steel': { color: '#a7a9ac', roughness: 0.4 },
   'handle.gola': { color: '#8c8f93', roughness: 0.4 },
+  'handle.knob-black': { color: '#1f1f1f', roughness: 0.45 },
+  'handle.bar-gold': { color: '#b8975a', roughness: 0.4 },
+  'handle.bar-bronze': { color: '#7a5c3e', roughness: 0.45 },
+  'handle.profile-black': { color: '#1f1f1f', roughness: 0.45 },
+  // Push-open has no hardware; until its own geometry exists it is drawn as the closest handle (a bar), see 05a5a notes.
+  'handle.push-open': { color: '#8c8f93', roughness: 0.4 },
   'glass.clear': { color: '#dfe9ec', roughness: 0.05, opacity: 0.3 },
   // CV3-04 §5: the run worktop finishes (flat colours; oak shares the procedural grain, no new textures or licences).
   'worktop.white-stone': { color: '#e9e6df', roughness: 0.55 },
@@ -636,6 +655,11 @@ export const CABINET_MATERIALS: Readonly<Record<CabinetMaterialKey | WorktopMate
   'worktop.oak': { color: '#b98b5a', roughness: 0.6, grain: { tile: WOOD_TILE } },
   'worktop.black-compact': { color: '#1d1d1f', roughness: 0.5 },
   'worktop.white-quartz': { color: '#f3f2ee', roughness: 0.3 },
+  'worktop.dark-stone-lam': { color: '#5f6063', roughness: 0.6 },
+  'worktop.oak-solid': { color: '#b0834f', roughness: 0.6, grain: { tile: WOOD_TILE } },
+  'worktop.granite-grey': { color: '#6c6e70', roughness: 0.35 },
+  'worktop.quartz-anthracite': { color: '#3a3b3d', roughness: 0.3 },
+  'worktop.porcelain-marble': { color: '#ecebe6', roughness: 0.25 },
 };
 
 /** What a slot shows when its finish names nothing drawable. */

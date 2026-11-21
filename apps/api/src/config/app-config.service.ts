@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { availableParallelism } from 'node:os';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { type Env } from './env.schema';
@@ -12,6 +13,9 @@ export interface ConsentEvidenceKey {
 }
 const DEV_CONSENT_EVIDENCE_KEY = 'dev-only-consent-evidence-key-not-for-production';
 const keyWithId = (key: string): ConsentEvidenceKey => ({ id: createHash('sha256').update(key).digest('hex').slice(0, 8), key });
+
+/** One worker per spare CPU, at most 2: the solver is the only heavy work, and the API process itself needs a core. */
+export const defaultSolverWorkers = (cpus: number = availableParallelism()): number => Math.max(1, Math.min(2, cpus - 1));
 
 /** Typed façade over ConfigService; the only place raw env names appear. */
 @Injectable()
@@ -44,8 +48,11 @@ export class AppConfigService {
     return { model: this.get('AI_ENRICH_MODEL') };
   }
 
-  get chat(): { enabled: boolean; anonEnabled: boolean; fast: string; balanced: string; strong: string } {
+  /** `monthlyBudgetMicroUsd`: the chat features' own ceiling (AI-30), or null when AI_CHAT_MONTHLY_BUDGET_USD is unset. */
+  get chat(): { enabled: boolean; anonEnabled: boolean; fast: string; balanced: string; strong: string; monthlyBudgetMicroUsd: bigint | null } {
+    const budget = this.get('AI_CHAT_MONTHLY_BUDGET_USD');
     return {
+      monthlyBudgetMicroUsd: budget === undefined ? null : BigInt(Math.round(budget * 1_000_000)),
       enabled: this.get('AI_CHAT_ENABLED'),
       anonEnabled: this.get('AI_CHAT_ANON_ENABLED'),
       fast: this.get('AI_CHAT_MODEL_FAST'),
@@ -69,6 +76,11 @@ export class AppConfigService {
       monthlyBudgetMicroUsd: BigInt(Math.round(this.get('AI_CAPTURE_MONTHLY_BUDGET_USD') * 1_000_000)),
       vendorMonthlyBudgetMicroUsd: BigInt(Math.round(this.get('AI_CAPTURE_VENDOR_MONTHLY_BUDGET_USD') * 1_000_000)),
     };
+  }
+
+  /** The AI layout solver pool: `AI_SOLVER_WORKERS` (default max(1, min(2, CPUs - 1)); 0 = inline) and the per-solve timeout. */
+  get aiSolver(): { workers: number; timeoutMs: number } {
+    return { workers: this.get('AI_SOLVER_WORKERS') ?? defaultSolverWorkers(), timeoutMs: this.get('AI_SOLVER_TIMEOUT_MS') };
   }
 
   /** AI-19 F: the dev/phone layout-capture directory (validated by `validateEnv`), or null when off. */

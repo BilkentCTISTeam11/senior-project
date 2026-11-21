@@ -25,6 +25,7 @@ import {
   windowFillLights,
   designOf,
   effectiveRoom,
+  withDesignedOpenings,
 } from '@keyif/scene-engine';
 import { type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { deviceTier } from '../../lib/device';
@@ -208,8 +209,12 @@ function WindowFills({
   const skylightCutFailed = useSkylightStatus((s) => s.cutFailed);
   const glass = useOpeningGlass();
   const fills = useMemo(() => {
-    const facts = windowFillFacts(room, scene, products, { glass, openDoors, draftOpeningId });
-    const windows = windowFillLights(room, scene, exterior, {
+    // LV-8f-4: windows and doors come from the EFFECTIVE room (a designed wall opening is a `dz:` entry), like the render's `renderDaylight`; the same
+    // room object without a layer, so live view and render never diverge and rooms without a designed opening are unchanged.
+    // Only its openings come from the effective room, so a design with other zones but no designed opening is byte-identical.
+    const eff = withDesignedOpenings(room, effectiveRoom(room, { designZones: scene.designZones }));
+    const facts = windowFillFacts(eff, scene, products, { glass, openDoors, draftOpeningId });
+    const windows = windowFillLights(eff, scene, exterior, {
       max,
       fittedOpeningIds: facts.fittedOpeningIds,
       glazedOpenings: facts.glazedOpenings,
@@ -284,6 +289,12 @@ export const VIEW_ONLY_KEYS: ReadonlySet<string> = new Set([
   'selectedId',
   'placementNotice',
   'placementNoticeSeq',
+  // CV3-05a: the Mutfak tool's view state (its ghost casts no shadow).
+  'runNotice',
+  'kitchenSheetHeight',
+  'kitchenModule',
+  'kitchenInsert',
+  'kitchenDraft',
   // Merge with task 58: the shell selection and hover only tint the shell.
   'selectedShell',
   'hoveredShell',
@@ -328,6 +339,12 @@ function ExteriorLight({
     // they change nothing the sun's map holds, and a pinch, an orbit or a tap made one each. Anything that does show or
     // hide a caster (a fade, a selected item kept half-visible) asks through `requestLampShadowRefresh` itself.
     const offStore = useEditorStore.subscribe((state, previous) => {
+      // CV3-05a §8: no shadow redraw during a run drag; one when it ends (drop or cancel).
+      if (state.runDrag) return;
+      if (previous.runDrag) {
+        refresh();
+        return;
+      }
       for (const key in state)
         if (
           state[key as keyof typeof state] !== previous[key as keyof typeof previous] &&
@@ -347,7 +364,9 @@ function ExteriorLight({
     const sun = light.current;
     if (!sun) return;
     sun.shadow.autoUpdate = false;
-    if (useEditorStore.getState().dragging) pending.current = Math.max(pending.current, 1);
+    const st = useEditorStore.getState();
+    if (st.runDrag) return;
+    if (st.dragging) pending.current = Math.max(pending.current, 1);
     if (pending.current <= 0) return;
     pending.current -= 1;
     sun.shadow.needsUpdate = true;

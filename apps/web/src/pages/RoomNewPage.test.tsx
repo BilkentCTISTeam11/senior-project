@@ -61,6 +61,17 @@ it('keeps the place intent on every card, including the AI one', async () => {
   ]);
 });
 
+it('MOD-9d: keeps a configurator compose draft next to the place intent on every card; without a place it is dropped', async () => {
+  const links = await mount(`/rooms/new?place=${placeId}&compose=abc`);
+  expect(links.map((link) => link.href)).toEqual([
+    `/rooms/new/configurator?place=${placeId}&compose=abc`,
+    `/rooms/new/templates?place=${placeId}&compose=abc`,
+    `/rooms/new/configurator?place=${placeId}&compose=abc&ai=1`,
+  ]);
+  const bare = await mount('/rooms/new?compose=abc');
+  expect(bare.map((link) => link.href)).toEqual(['/rooms/new/configurator', '/rooms/new/templates', '/rooms/new/configurator?ai=1']);
+});
+
 it('hides the AI card when the plan has no AI', async () => {
   me.aiEnabled = false;
   const links = await mount('/rooms/new');

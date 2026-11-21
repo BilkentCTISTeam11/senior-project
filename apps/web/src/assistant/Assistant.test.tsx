@@ -50,7 +50,7 @@ vi.mock('../catalog/categories.api', () => ({
 }));
 vi.mock('../geo/mapStyle', () => ({ MAP_STYLE_URL: 'test-style' }));
 vi.mock('../components/catalog/FavoriteButton', () => ({
-  FavoriteToggleButton: ({ productId }: { productId: string }) => (
+  FavoriteIconButton: ({ productId }: { productId: string }) => (
     <button data-favorite={productId}>Favorite</button>
   ),
 }));
@@ -445,10 +445,12 @@ describe('Assistant', () => {
     const onClose = vi.fn();
     await mount(<AssistantDialog onClose={onClose} />);
     const dialog = document.querySelector('dialog')!;
-    // The close button takes initial focus; the history summary is the first control in DOM order.
+    // The close button takes initial focus; the hero's full-page link is the first control in DOM order.
     expect(document.activeElement?.getAttribute('aria-label')).toBe('Close Renoda AI');
     expect(dialog.querySelectorAll('header')).toHaveLength(1);
-    const first = dialog.querySelector<HTMLElement>('summary')!;
+    expect(dialog.querySelector('h1#assistant-heading')?.textContent).toBe('Renoda AI');
+    expect(dialog.querySelector('.ai-panel-shell')).not.toBeNull();
+    const first = dialog.querySelector<HTMLElement>('a[href="/assistant"]')!;
     first.focus();
     await act(async () =>
       first.dispatchEvent(
@@ -562,13 +564,12 @@ describe('Assistant', () => {
     expect(composer.className).not.toContain('border-t');
     expect(composer.className).not.toContain('backdrop-blur');
     expect(composer.className).not.toContain('ai-chat-surface');
-    expect(composer.querySelector('.rounded-2xl')?.className).toContain('bg-white');
-    expect(composer.querySelector('.rounded-2xl')?.className).toContain('shadow-sm');
-    expect(composer.querySelector('p.mt-2')?.className).toContain('text-ink-700');
+    expect(composer.querySelector('.ai-composer')?.className).toContain('rounded-[28px]');
+    expect(composer.querySelector('p.mt-2\\.5')?.className).toContain('text-ink-700');
     await mount(<Assistant />);
     expect(container.querySelector('form')?.className).toContain('bg-white/85');
     expect(container.querySelector('form')?.className).toContain('border-t');
-    expect(container.querySelector('form p.mt-2')?.className).toContain('text-ink-500');
+    expect(container.querySelector('form p.mt-2\\.5')?.className).toContain('text-ink-500');
   });
 
   it('keeps assistant-bubble product links and list markers dark on the brand copper', async () => {
@@ -613,7 +614,7 @@ describe('Assistant', () => {
     expect(container.querySelector('[data-testid="mode-lock"]')).toBeNull();
     await chooseMode('strong');
     expect(container.querySelector('[data-testid="mode-lock"]')).not.toBeNull();
-    expect(container.querySelector('#assistant-mode')?.className).toContain('bg-copper-100');
+    expect(container.querySelector('#assistant-mode')?.className).toContain('ai-chip--locked');
     await chooseMode('fast');
     expect(container.querySelector('[data-testid="mode-lock"]')).toBeNull();
   });

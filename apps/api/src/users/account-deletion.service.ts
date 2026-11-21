@@ -168,6 +168,12 @@ export class AccountDeletionService implements OnApplicationBootstrap, OnApplica
           // AI-30 O8: the chat history goes now (messages follow by the FK cascade), not at the later hard delete / 30-day retention.
           await tx.aiConversation.deleteMany({ where: { userId } });
           await tx.interactionEvent.updateMany({ where: { userId }, data: { userId: null } });
+          // P3-7 Rev 4: a home design set's name is the person's text; sets are soft-deleted with the designs and cascade with the user at the hard delete.
+          // A set the person deleted earlier is blanked too (its row stays until then).
+          await tx.homeDesign.updateMany({ where: { userId, deletedAt: null }, data: { deletedAt: now, name: '' } });
+          await tx.homeDesign.updateMany({ where: { userId, deletedAt: { not: null }, name: { not: '' } }, data: { name: '' } });
+          // After the set step on purpose: an ensure-member holds its set row until it commits, so the set update above waits for it and this
+          // statement (a new READ COMMITTED snapshot) then sees the member it inserted; the other order would leave that member live.
           await tx.design.updateMany({ where: { userId, deletedAt: null }, data: { deletedAt: now } });
           await tx.room.updateMany({ where: { userId, deletedAt: null }, data: { deletedAt: now, detectionSummary: Prisma.DbNull } }); // M9-4 P3: the lane summary goes with the content
           await purgeSurfaceData(tx, userId); // M9-4 P3 review S2: the lane copies in the match proposals and the `s-` review answers go with the summary

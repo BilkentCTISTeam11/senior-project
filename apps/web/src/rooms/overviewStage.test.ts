@@ -466,3 +466,20 @@ describe('bandFull (E22b review): only a band that is the whole home\'s range is
     expect(mid.levels.L0!.bandFull).toBeUndefined();
   });
 });
+
+describe('P3-3e-3 S3: the `contents` fraction (furniture boxes)', () => {
+  it('is 0 outside and 1 in the level and room stages', () => {
+    expect(stageTarget('out', home).contents).toBe(0);
+    expect(stageTarget('level', home, 'L1').contents).toBe(1);
+    expect(stageTarget('room', home, null, 'a1').contents).toBe(1);
+  });
+  it('interpolates with the stage move and returns the endpoints exactly', () => {
+    const out = stageTarget('out', home), lvl = stageTarget('level', home, 'L1'), room = stageTarget('room', home, null, 'a1');
+    expect(lerpStageTarget(out, lvl, 0.25).contents).toBeCloseTo(0.25);
+    expect(lerpStageTarget(lvl, out, 0.25).contents).toBeCloseTo(0.75);
+    expect(lerpStageTarget(out, lvl, 1).contents).toBe(1);
+    expect(lerpStageTarget(out, lvl, 0).contents).toBe(0);
+    // Level to room (and room to room) keeps the boxes fully shown the whole way.
+    expect(lerpStageTarget(lvl, room, 0.5).contents).toBe(1);
+  });
+});

@@ -6,7 +6,8 @@ import { isApiError } from '../api/client';
 import { Alert } from '../components/ui/Alert';
 import { ToastViewport } from '../components/ui/Toast';
 import { fetchModularCatalogueForScene, fetchProductsBatch, fetchTemplateCatalog, missingSceneCapabilities, useDesign, useRoom, useSaveDesign } from './editor.api';
-import { useEditorStore } from './editor.store';
+import { saveSkipped, useEditorStore } from './editor.store';
+import { useFrozenDuringRunDrag } from './useFrozenDuringRunDrag';
 import { blockedSaveReason } from './issues';
 import { EditorShell } from './EditorShell';
 import { ShareDialog } from './share/ShareDialog';
@@ -47,7 +48,8 @@ export function EditorPage() {
   const room = useRoom(design.data?.roomId);
   const save = useSaveDesign(designId);
   const applyOpeningProduct = useApplyOpeningProduct();
-  const store = useEditorStore();
+  // CV3-05a3 phone test: held while a run drag writes the scene every frame (a page render re-configures the canvas).
+  const store = useFrozenDuringRunDrag((s) => s);
   // CV3-01a (review C-F10): a design that needs a scene capability this build lacks opens read-only, so nothing is
   // edited that could never be saved.
   const outdatedScene = design.data ? missingSceneCapabilities(design.data.scene).length > 0 : false;
@@ -107,6 +109,7 @@ export function EditorPage() {
           designZonesEnabled: design.data!.features?.designZones ?? false,
           designWallsEnabled: design.data!.features?.designWalls ?? false,
           designOpeningsEnabled: design.data!.features?.designOpenings ?? false,
+          designWallOpeningsEnabled: design.data!.features?.designWallOpenings ?? false,
           wallThicknessEnabled: design.data!.features?.wallThickness ?? false,
           ceilingExposure: design.data!.ceilingExposure ?? null,
           modularCatalog: modular?.catalog ?? null,
@@ -141,16 +144,21 @@ export function EditorPage() {
    * the server refused it with PLACEMENT_BLOCKED (task 59: only the manual save paths open the issues panel then).
    */
   const runSave = async (autosave = false, noNavigate = false): Promise<{ message: string | null; blocked: boolean }> => {
-    const s = useEditorStore.getState();
-    if (s.readOnly || !s.scene || !s.designId) return { message: t('common.error'), blocked: false };
+    const first = useEditorStore.getState();
+    if (first.readOnly || !first.scene || !first.designId) return { message: t('common.error'), blocked: false };
     // A save bumps the design version: a same-key retry of a pending AI request would then meet VERSION_CONFLICT.
-    if (s.aiPhase === 'pending') return { message: null, blocked: false };
+    if (first.aiPhase === 'pending') return { message: null, blocked: false };
     if (save.isPending) return { message: t('editor.roomHeight.designSaveBusy'), blocked: false };
     // 61-H review 5: no autosave while a room save runs (its own design save comes first, through flushDesignSave).
-    if (autosave && (s.roomSavePending || s.autosaveHold > 0)) return { message: null, blocked: false };
+    if (autosave && (first.roomSavePending || first.autosaveHold > 0)) return { message: null, blocked: false };
     // CV3 (merge): after a too-large save, autosave stays off until a manual save succeeds (a pending autosave timer
     // is not cleared from here: doSave is read by an effect through doSaveRef, so it must not write the timer ref).
     if (autosave && autosaveOff.current) return { message: null, blocked: false };
+    // CV3-05a §5.1 (M6): never while dragging (a transient scene); a pending stepper chain is committed first.
+    if (saveSkipped(first)) return { message: null, blocked: false };
+    first.flushRunSteps();
+    const s = useEditorStore.getState();
+    if (saveSkipped(s) || !s.scene || !s.designId) return { message: null, blocked: false };
     if (outdated.current) {
       const message = t('apiErrors.SCENE_CAPABILITY_REQUIRED');
       setSaveError(message);
@@ -249,8 +257,8 @@ export function EditorPage() {
   }, []);
 
   // Autosave after idle (FR-DSN-11); also warn on unload when dirty (NFR-REL-02).
-  const dirty = useEditorStore((s) => s.dirty);
-  const lastChangeAt = useEditorStore((s) => s.lastChangeAt);
+  const dirty = useFrozenDuringRunDrag((s) => s.dirty);
+  const lastChangeAt = useFrozenDuringRunDrag((s) => s.lastChangeAt);
   const aiPhase = useEditorStore((s) => s.aiPhase);
   const roomSavePending = useEditorStore((s) => s.roomSavePending);
   const autosaveHold = useEditorStore((s) => s.autosaveHold > 0);

@@ -182,6 +182,22 @@ describe('AiClient streaming chat boundary', () => {
     await expect(client.streamChat(request())).rejects.toMatchObject({ code: 'AI_PROVIDER_REQUEST' });
     expect(record.mock.lastCall![0]).not.toHaveProperty('estimatedCostMicroUsd');
   });
+  it('AI-30: the chat ceiling sums only the chat features and refuses before the count; unset means no separate check', async () => {
+    const chatClient = new AiClient({ ai: { key: 'fake', baseUrl: 'https://api.anthropic.com', monthlyBudgetMicroUsd: 200_000_000n },
+      chat: { fast: 'claude-haiku-5-5', balanced: 'claude-sonnet-5-5', strong: 'claude-opus-5-5', monthlyBudgetMicroUsd: 100_000_000n } } as never,
+    { record, monthlySpendMicroUsd: spend } as never, { acquire } as never);
+    // Whole-app spend 150 USD fits the 200 USD total; the chat rows alone are 99.99 USD, so the worst case crosses the 100 USD chat ceiling.
+    spend.mockImplementation(async (scope?: { features: readonly string[] }) => (scope ? 99_990_000n : 150_000_000n));
+    await expect(chatClient.streamChat(request())).rejects.toMatchObject({ code: 'AI_BUDGET_EXCEEDED' });
+    expect(spend).toHaveBeenCalledWith({ features: ['chat', 'chat-router', 'chat-worker'] });
+    expect(mock.count).not.toHaveBeenCalled(); expect(mock.stream).not.toHaveBeenCalled(); expect(release).toHaveBeenCalledOnce();
+    spend.mockImplementation(async (scope?: { features: readonly string[] }) => (scope ? 50_000_000n : 150_000_000n));
+    await expect(chatClient.streamChat(request())).resolves.toMatchObject({ callId: 'call-1' });
+    // The default client has no chat ceiling: only the unscoped whole-app sum is read.
+    spend.mockReset(); spend.mockResolvedValue(0n);
+    await client.streamChat(request());
+    expect(spend.mock.calls.every((call) => call.length === 0 || call[0] === undefined)).toBe(true);
+  });
   it('blocks counted input exceeding the prompt or remaining credit budget before streaming', async () => {
     const error: unknown = await client.streamChat({ ...request(), maxCostMicroUsd: 2012n }).catch((failure: unknown) => failure);
     expect(error).toBeInstanceOf(AiChatCreditsError);
@@ -220,10 +236,12 @@ describe('AiClient streaming chat boundary', () => {
     await expect(client.streamChat({ ...request(), messages: [...messages.slice(0, 101), ...Array.from({ length: 28 }, (_, i) => ({ role: i % 2 ? 'user' as const : 'assistant' as const, content: 'x' }))] })).rejects.toMatchObject({ code: 'AI_REQUEST_INVALID' });
   });
   it('defaults all chat environment flags and exposes typed chat config', () => {
-    const names = ['AI_CHAT_ENABLED', 'AI_CHAT_ANON_ENABLED', 'AI_CHAT_MODEL_FAST', 'AI_CHAT_MODEL_BALANCED', 'AI_CHAT_MODEL_STRONG'] as const;
-    const values = Object.fromEntries(names.map((name) => [name, envSchema.shape[name].parse(undefined)]));
+    const names = ['AI_CHAT_ENABLED', 'AI_CHAT_ANON_ENABLED', 'AI_CHAT_MODEL_FAST', 'AI_CHAT_MODEL_BALANCED', 'AI_CHAT_MODEL_STRONG', 'AI_CHAT_MONTHLY_BUDGET_USD'] as const;
+    const values: Record<string, unknown> = Object.fromEntries(names.map((name) => [name, envSchema.shape[name].parse(undefined)]));
     expect(new AppConfigService({ get: (name: string) => values[name] } as never).chat).toEqual({ enabled: false, anonEnabled: false,
-      fast: 'claude-haiku-5-5', balanced: 'claude-sonnet-5-5', strong: 'claude-opus-5-5' });
+      fast: 'claude-haiku-5-5', balanced: 'claude-sonnet-5-5', strong: 'claude-opus-5-5', monthlyBudgetMicroUsd: null });
+    values.AI_CHAT_MONTHLY_BUDGET_USD = 100;
+    expect(new AppConfigService({ get: (name: string) => values[name] } as never).chat.monthlyBudgetMicroUsd).toBe(100_000_000n);
     expect(envSchema.shape.AI_CHAT_ENABLED.parse('false')).toBe(false);
     expect(envSchema.shape.AI_CHAT_ENABLED.parse('true')).toBe(true);
     expect(() => envSchema.shape.AI_CHAT_MODEL_FAST.parse(' ')).toThrow();

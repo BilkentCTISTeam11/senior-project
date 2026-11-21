@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
 import { useHome } from '../../../capture/homeCapture.api';
 import { useHomeRoomActions } from '../../../capture/useHomeRoomActions';
+import type { PanelHandle } from '../../../panel/handle';
 import { PanelWebView } from '../../../panel/PanelWebView';
 import { AppBar, Screen, Spinner, toast } from '../../../ui';
 
@@ -20,7 +21,13 @@ export default function HomeDollhouseScreen() {
   const { id, auto } = useLocalSearchParams<{ id: string; auto?: string }>();
   const valid = typeof id === 'string' && HOME_ID.test(id);
   const home = useHome(valid ? id : '');
-  const roomActions = useHomeRoomActions(home.data);
+  // P3-6q: closing the room sheet deselects the room in the page, but only once the page is ready (it ignores everything before that).
+  const page = useRef<PanelHandle | null>(null);
+  const pageReady = useRef(false);
+  const deselectInPage = useCallback(() => { if (pageReady.current) page.current?.sendToPage({ type: 'homeRoom/deselect' }); }, []);
+  const roomActions = useHomeRoomActions(home.data, { onRoomDismissed: deselectInPage });
+  // The page already cleared its own selection (second tap, level change): withdraw the sheet without answering with a deselect.
+  const { closeSheet } = roomActions;
   const close = useCallback(() => { if (router.canGoBack()) router.back(); else router.replace('/rooms'); }, []);
   const fellBack = useRef(false);
   const loadFailed = useCallback((reason?: string) => {
@@ -37,7 +44,8 @@ export default function HomeDollhouseScreen() {
   if (!home.data && !home.isError) return <Screen padded={false}><AppBar title={title} back onBack={close} /><Spinner /></Screen>;
   const url = home.data ? `${path}?v=${encodeURIComponent(home.data.updatedAt)}` : path;
   return <View style={{ flex: 1 }}>
-    <PanelWebView key={path} prefix={path} path={url} title={title} close={close} onHomeRoomSelected={roomActions.openBySpaceId} onLoadFailed={auto === '1' ? loadFailed : undefined} />
+    <PanelWebView key={path} prefix={path} path={url} title={title} close={close} onHomeRoomSelected={roomActions.openBySpaceId} onHomeRoomCleared={closeSheet}
+      handleRef={page} onReady={() => { pageReady.current = true; }} onNotReady={() => { pageReady.current = false; }} onLoadFailed={auto === '1' ? loadFailed : undefined} />
     {roomActions.element}
   </View>;
 }

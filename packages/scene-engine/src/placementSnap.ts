@@ -24,6 +24,9 @@ import { interiorWallAxis } from './structureOpenings';
  *   With several doors between the two rooms the nearest one is aligned and the others report their offset.
  * - Hysteresis: a snap that was active in `previous` is kept until the raw pose is 1.5 radii (4.5 degrees) away.
  *
+ * R3-2: the distance band is a parameter (`options.band`, `PlacementSnapBand`); without one it is the room band above. The unit drag
+ * (`unitSnap.ts`) passes the party band (0.15 - 0.40 m, closer pairs go to 0.20 m) and its own pivot (`input.pivot`).
+ *
  * Frames follow `sharedWalls`: the polygon is made counter-clockwise first, then mapped with the pose, so wall `i` here is wall `i`
  * of `sharedWalls` and of the dollhouse. The result never moves a room's own shape, only its pose.
  */
@@ -88,9 +91,37 @@ export interface PlacementSnapState {
   doorKey: string | null;
 }
 
+/**
+ * R3-2: the wall-distance band of the snap, metres (inner-face distance d of a facing pair). The default is the room band; the unit
+ * drag (`unitSnap.ts`) passes the party band 0.15 - 0.40, default 0.20.
+ * - `flagMax`: a start gap from here up to `max` is HELD while sliding; a gap below it goes to `gapTarget` (within the radius).
+ * - `max`: the widest gap that is still a candidate pair is `max` + radius.
+ * - `hintMax`: how far the faces may cross (negative d) and still be a candidate pair for the parallel turn.
+ * - `gapTarget`: where a closer pair is brought to. For the room band it is `flagMax`.
+ */
+export interface PlacementSnapBand {
+  flagMax: number;
+  max: number;
+  hintMax: number;
+  gapTarget: number;
+}
+
+/** The room band: today's `SHARED_D_*` values; used whenever no `band` is given. */
+export const PLACEMENT_ROOM_BAND: Readonly<PlacementSnapBand> = Object.freeze({
+  flagMax: SHARED_D_FLAG_MAX,
+  max: SHARED_D_MAX,
+  hintMax: SHARED_D_HINT_MAX,
+  gapTarget: SHARED_D_FLAG_MAX,
+});
+
+const bandOf = (band: PlacementSnapBand | undefined): PlacementSnapBand =>
+  band && [band.flagMax, band.max, band.hintMax, band.gapTarget].every(Number.isFinite) ? band : PLACEMENT_ROOM_BAND;
+
 export interface PlacementSnapInput {
   /** The dragged space (its room geometry; its stored pose is not read). */
   space: HomePlanSpace;
+  /** R3-2: room-local point the parallel turn pivots about; default the polygon's area centroid (`placementPivot`). */
+  pivot?: Vec2;
   /** Pose at the start of the gesture: held distances are measured here. */
   start: PlacementPose;
   /** The raw pose of the pointer, before any snap. */
@@ -107,6 +138,8 @@ export interface PlacementSnapOptions {
   /** false = no snapping (door statuses are still reported). Default true. */
   enabled?: boolean;
   previous?: PlacementSnapState | null;
+  /** R3-2: the distance band; default `PLACEMENT_ROOM_BAND`. */
+  band?: PlacementSnapBand;
 }
 
 export interface PlacementSnapResult {
@@ -297,6 +330,7 @@ export function placementSnap(input: PlacementSnapInput, options: PlacementSnapO
   const radius = options.radius;
   const enabled = options.enabled !== false;
   const prev = options.previous ?? null;
+  const band = bandOf(options.band);
   const neighbours = others.filter((s) => s.id !== space.id && s.placed);
   const otherPoseOf = (s: HomePlanSpace): PlacementPose => ({ x: s.x, z: s.z, rotationY: s.rotationY });
   const doors = doorPairs(space, neighbours, connections);
@@ -329,7 +363,7 @@ export function placementSnap(input: PlacementSnapInput, options: PlacementSnapO
           if (!pair) continue;
           const limit = prev?.pairKey === pair.key ? release : SIN_PARALLEL;
           if (pair.sin > limit + EPS) continue;
-          if (pair.d < -SHARED_D_HINT_MAX || pair.d > SHARED_D_MAX + radius) continue;
+          if (pair.d < -band.hintMax || pair.d > band.max + radius) continue;
           if (prev?.pairKey === pair.key) previousPair = pair;
           if (!best || pair.overlap > best.overlap + 1e-6) best = pair;
         }
@@ -338,7 +372,7 @@ export function placementSnap(input: PlacementSnapInput, options: PlacementSnapO
     // The pair that was engaged keeps the snap unless another one overlaps at least 20 % more (no flicker between near-equal walls).
     if (best && previousPair && best !== previousPair && best.overlap < previousPair.overlap * PLACEMENT_PAIR_SWITCH_RATIO) best = previousPair;
     if (best) {
-      const pivot = placementToHome(pose, placementPivot(space.room.floorPolygon));
+      const pivot = placementToHome(pose, input.pivot ?? placementPivot(space.room.floorPolygon));
       let next = Math.abs(best.turn) > EPS ? rotateAbout(pose, pivot, best.turn) : pose;
       const turned = next === pose ? own : frameOf(space, next);
       const again = turned ? evalPair(turned, turned.walls[best.wa.index]!, best.other, best.other.walls[best.wb.index]!, release) : null;
@@ -346,19 +380,19 @@ export function placementSnap(input: PlacementSnapInput, options: PlacementSnapO
         state.pairKey = best.key;
         let kind: PlacementSnapKind = 'parallel';
         let d = again.d;
-        // Distance: hold the gap the pair had at the start of the gesture, else bring a closer pair to the band edge.
+        // Distance: hold the gap the pair had at the start of the gesture, else bring a closer pair to `band.gapTarget`.
         const startFrame = frameOf(space, start);
         const atStart = startFrame ? evalPair(startFrame, startFrame.walls[best.wa.index]!, best.other, best.other.walls[best.wb.index]!, release) : null;
         const d0 = atStart ? atStart.d : null;
         let target: number | null = null;
         const heldBefore = prev?.pairKey === best.key && prev.distance === 'hold';
         const gapBefore = prev?.pairKey === best.key && prev.distance === 'gap';
-        if (d0 !== null && d0 >= SHARED_D_FLAG_MAX - 1e-6 && d0 <= SHARED_D_MAX + 1e-6 && Math.abs(d - d0) <= radius * (heldBefore ? PLACEMENT_SNAP_RELEASE : 1)) {
+        if (d0 !== null && d0 >= band.flagMax - 1e-6 && d0 <= band.max + 1e-6 && Math.abs(d - d0) <= radius * (heldBefore ? PLACEMENT_SNAP_RELEASE : 1)) {
           target = d0;
           kind = 'hold';
           state.distance = 'hold';
-        } else if (d < SHARED_D_FLAG_MAX && d >= SHARED_D_FLAG_MAX - radius * (gapBefore ? PLACEMENT_SNAP_RELEASE : 1)) {
-          target = SHARED_D_FLAG_MAX;
+        } else if (d < band.flagMax && d >= band.flagMax - radius * (gapBefore ? PLACEMENT_SNAP_RELEASE : 1)) {
+          target = band.gapTarget;
           kind = 'gap';
           state.distance = 'gap';
         }

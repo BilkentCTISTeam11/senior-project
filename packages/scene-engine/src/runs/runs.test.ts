@@ -5,6 +5,7 @@ import { CARCASS_DEFAULTS } from '../carcass/constants';
 import { applyRunPoses, layoutRuns } from './layout';
 import { runFrame } from './frame';
 import { insertIntoRun, moveInRun, removeFromRun, resizeInRun, snapAlongRun, suggestReattach } from './ops';
+import { FILLER_RANGE, RUN_DRAG_SNAP } from './constants';
 import { dims, faced, item, member, rectRoom, rng, roomOf, run, sceneOf, templates } from './runs.testkit';
 
 const T = templates();
@@ -265,6 +266,20 @@ describe('CV3-03 layout and editing operations (§5.2, §5.5)', () => {
     expect(snapAlongRun(layout, 0.6, 1.23)).toEqual({ runOffset: 1.2, snappedTo: 'neighbour' });
     expect(snapAlongRun(layout, 0.6, 0.03)).toEqual({ runOffset: 0, snappedTo: 'fixed-end' });
     expect(snapAlongRun(layout, 0.6, 1.6)).toEqual({ runOffset: 1.6, snappedTo: null });
+  });
+
+  it('the free wall end is a snap target; a drag snaps within RUN_DRAG_SNAP only and lands exactly flush', () => {
+    // Wall 4.00 m, run inset 0: a 0.6 module's farthest offset is 3.4 (the wall end).
+    expect(snapAlongRun(layout, 0.6, 3.38, RUN_DRAG_SNAP)).toEqual({ runOffset: 3.4, snappedTo: 'wall-end' });
+    // Closer to a neighbour's edge than to the wall end: the nearest wins; exact, not rounded.
+    expect(snapAlongRun(layout, 0.6, 1.21, RUN_DRAG_SNAP)).toEqual({ runOffset: 1.2, snappedTo: 'neighbour' });
+    // 3 cm is the range; 4 cm away keeps the gap (a filler-sized gap stays possible), 0.04 is still within the 5 cm default.
+    expect(snapAlongRun(layout, 0.6, 1.24, RUN_DRAG_SNAP)).toEqual({ runOffset: 1.24, snappedTo: null });
+    expect(snapAlongRun(layout, 0.6, 1.24)).toEqual({ runOffset: 1.2, snappedTo: 'neighbour' });
+    // Inclusive: a gap of exactly 3 cm snaps (float noise on the 0.1 mm grid cannot flip it).
+    expect(snapAlongRun(layout, 0.6, 1.23, RUN_DRAG_SNAP)).toEqual({ runOffset: 1.2, snappedTo: 'neighbour' });
+    expect(snapAlongRun(layout, 0.6, 1.2 + RUN_DRAG_SNAP + 1e-9, RUN_DRAG_SNAP)).toEqual({ runOffset: 1.2, snappedTo: 'neighbour' });
+    expect(RUN_DRAG_SNAP).toBe(FILLER_RANGE[0]);
   });
 
   it('a corner reservation limits insertion and is a snap target', () => {

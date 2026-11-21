@@ -12,18 +12,15 @@ import {
   X,
   Lock,
   Plus,
-  Scale,
-  Sofa,
   Sparkles,
   Square,
   Trash2,
-  Wallet,
 } from 'lucide-react';
 import { Link } from 'react-router';
 import { z } from 'zod';
 import { useTranslation } from 'react-i18next';
 import { useAuthStore } from '../auth/auth.store';
-import { FavoriteToggleButton } from '../components/catalog/FavoriteButton';
+import { FavoriteIconButton } from '../components/catalog/FavoriteButton';
 import { DesignCards, parsePlacement, parseFit, parseBudget } from './DesignCards';
 import { CommerceCards, parseInquiry, parseModular } from './CommerceCards';
 import { ChatText } from './ChatText';
@@ -44,7 +41,7 @@ import {
   type StoreMap,
 } from './chat.api';
 import { readChatEvents, type ChatEvent } from './sse';
-import { cardShell, ctaPrimary, ctaSecondary, safeImage } from './styles';
+import { ctaPrimary, ctaSecondary, safeImage } from './styles';
 import { DictationControl } from './DictationControl';
 import { useDictation } from './useDictation';
 
@@ -72,20 +69,20 @@ interface ConversationPage {
   hasMore: boolean;
 }
 
-/** The dialog passes its heading id and window actions so the panel has one header instead of two. */
-export interface AssistantHeader {
-  titleId: string;
-  actions: ReactNode;
-}
-
 /** Optional editor chrome; conversation, streaming, history and photos remain owned by this session. */
 export interface AssistantPanel {
   view: 'home' | 'chat';
   active?: boolean;
   home: (controls: { sendPrompt: (prompt: string) => void; focusComposer: () => void; disabled: boolean }) => ReactNode;
-  actions: ReactNode;
+  /** Extra entries of the composer's + menu; without them the photo control is a plain button (browse dialog). */
+  actions?: ReactNode;
   onChat: () => void;
   onHome?: () => void;
+  /** Full-page surface: wider reading column, colour haze behind bubbles and no composer autofocus on arrival. From md up the
+   *  toolbar becomes the left column (`aside` above History and New chat) and the chat fills the rest; phones keep a one-line toolbar. */
+  fullPage?: boolean;
+  /** Full page only: branding shown above the toolbar buttons in the left column (md and up). */
+  aside?: ReactNode;
 }
 
 function AssistantHomeContent({ renderHome, onSendPrompt, onFocusComposer, disabled }: {
@@ -100,9 +97,8 @@ function AssistantHomeContent({ renderHome, onSendPrompt, onFocusComposer, disab
 export function Assistant({
   designId,
   onPlacementConfirmed,
-  header,
   panel,
-}: { designId?: string; onPlacementConfirmed?: () => void; header?: AssistantHeader; panel?: AssistantPanel } = {}) {
+}: { designId?: string; onPlacementConfirmed?: () => void; panel?: AssistantPanel } = {}) {
   const identity = useAuthStore((state) => state.principal?.id ?? null);
   // A session owns all in-memory history and requests. An account change destroys the whole session.
   return (
@@ -112,7 +108,6 @@ export function Assistant({
       userId={identity}
       designId={designId}
       onPlacementConfirmed={onPlacementConfirmed}
-      header={header}
       panel={panel}
     />
   );
@@ -123,14 +118,12 @@ function AssistantSession({
   userId,
   designId,
   onPlacementConfirmed,
-  header,
   panel,
 }: {
   authenticated: boolean;
   userId: string | null;
   designId?: string;
   onPlacementConfirmed?: () => void;
-  header?: AssistantHeader;
   panel?: AssistantPanel;
 }) {
   const { t, i18n } = useTranslation();
@@ -221,8 +214,8 @@ function AssistantSession({
   const [showJump, setShowJump] = useState(false);
   const editor = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
-    if (panel?.view === 'chat' && panel.active !== false) editor.current?.focus();
-  }, [panel?.view, panel?.active]);
+    if (panel?.view === 'chat' && panel.active !== false && !panel.fullPage) editor.current?.focus();
+  }, [panel?.view, panel?.active, panel?.fullPage]);
   const focusComposer = () => { panel?.onChat(); editor.current?.focus(); };
   const list = async (signal: AbortSignal, next = 1, append = false) => {
     const data = await chatJson<ConversationPage>(`/conversations?page=${next}`, signal);
@@ -626,7 +619,6 @@ function AssistantSession({
     errorKey === 'AI_RATE_LIMITED' ||
     errorKey === 'CHAT_TOO_LONG' ||
     String(errorKey).startsWith('IMAGE');
-  const promptIcons = { chairs: Sofa, compare: Scale, budget: Wallet } as const;
   const lockedMode = (value: ChatMode) =>
     !authenticated ? value !== 'fast' : value !== 'auto' && !status?.tiers.includes(value);
   const canContinueFast =
@@ -649,35 +641,36 @@ function AssistantSession({
     } else setPhotoOpen(true);
   };
   const modeLocked = lockedMode(mode);
-  // The 440px dialog has four header actions, so the History and New chat labels stay screen-reader-only there.
-  const labelHidden = header || panel ? 'sr-only' : 'max-sm:sr-only';
+  const column = panel?.fullPage ? 'max-w-3xl' : 'max-w-2xl';
+  const labelHidden = panel ? 'sr-only' : 'max-sm:sr-only';
   const focusRing =
     'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500';
+  // Full-page buttons: 40 px content-sized rounded-xl on desktop, 44 px icon-only squares on phones.
+  const pageButton = 'inline-flex cursor-pointer list-none items-center justify-center gap-2 whitespace-nowrap rounded-full text-sm font-semibold max-md:size-11 md:h-10 md:px-4';
   const HeaderElement = panel ? 'div' : 'header';
   // Compact pill buttons of the Renoda AI panel toolbar: 44 px touch target, same radius language as the panel header.
   const panelPill =
     'inline-flex min-h-11 cursor-pointer list-none items-center justify-center gap-2 whitespace-nowrap rounded-full border px-4 text-sm font-semibold transition-colors';
   return (
-    <div className={`flex h-full min-h-0 flex-col ${panel ? '' : 'bg-white'}`}>
-      <HeaderElement role={panel ? 'toolbar' : undefined} aria-label={panel ? t('assistant.title') : undefined} className={`flex shrink-0 items-center gap-3 px-4 ${panel ? 'ai-panel-toolbar h-16' : 'h-14 border-b border-ink-100'}`}>
+    <div className={`flex h-full min-h-0 flex-col ${panel ? '' : 'bg-white'} ${panel?.fullPage ? 'md:grid md:grid-cols-[18rem_minmax(0,1fr)] md:grid-rows-[minmax(0,1fr)_auto] lg:grid-cols-[20rem_minmax(0,1fr)]' : ''}`}>
+      <HeaderElement role={panel ? 'toolbar' : undefined} aria-label={panel ? t('assistant.title') : undefined} className={`flex shrink-0 items-center gap-3 px-4 ${panel ? `ai-panel-toolbar h-16 ${panel.fullPage ? 'max-md:h-14 md:col-start-1 md:row-span-2 md:row-start-1 md:h-auto md:flex-col md:items-stretch md:gap-0 md:self-start md:px-8 md:pb-6 md:pt-12 lg:px-10' : ''}` : 'h-14 border-b border-ink-100'}`}>
+        {panel?.fullPage && <>
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-ink-50 md:hidden"><Sparkles aria-hidden className="size-4" /></span>
+          <p aria-hidden className="text-[15px] font-semibold text-ink-950 md:hidden">{t('assistant.title')}</p>
+          {panel.aside && <div aria-hidden className="hidden md:block">{panel.aside}</div>}
+        </>}
         {!panel && <>
         <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-600">
           <Sparkles aria-hidden className="size-4" />
         </span>
         <div className="flex min-w-0 flex-col">
-          {header ? (
-            <h1 id={header.titleId} className="text-[15px] font-semibold leading-tight text-ink-950">
-              {t('assistant.title')}
-            </h1>
-          ) : (
-            <p className="text-[15px] font-semibold leading-tight text-ink-950">
-              {t('assistant.title')}
-            </p>
-          )}
+          <p className="text-[15px] font-semibold leading-tight text-ink-950">
+            {t('assistant.title')}
+          </p>
           <p className="truncate text-xs text-ink-500 max-sm:hidden">{t('assistant.subtitle')}</p>
         </div>
         </>}
-        <div className={`flex items-center ${panel ? 'gap-2' : 'ml-auto gap-1'}`}>
+        <div className={`flex items-center ${panel ? `gap-2 ${panel.fullPage ? 'max-md:ml-auto md:mt-6' : ''}` : 'ml-auto gap-1'}`}>
           {authenticated && (
             <details
               ref={historyBox}
@@ -695,14 +688,16 @@ function AssistantSession({
               <summary
                 ref={historySummary}
                 className={panel
-                  ? `${panelPill} border-ink-200 bg-white text-ink-900 shadow-xs hover:border-ink-300 hover:bg-ink-50 group-open:border-ink-300 group-open:bg-ink-100 [&::-webkit-details-marker]:hidden ${focusRing}`
-                  : `inline-flex size-10 cursor-pointer list-none items-center justify-center gap-1.5 rounded-full text-sm font-medium text-ink-700 transition-colors hover:bg-ink-100 whitespace-nowrap ${header ? '' : 'sm:w-auto sm:px-3'} [&::-webkit-details-marker]:hidden ${focusRing}`}
+                  ? panel.fullPage
+                    ? `${pageButton} ai-glass-btn [&::-webkit-details-marker]:hidden ${focusRing}`
+                    : `${panelPill} border-ink-200 bg-white text-ink-900 shadow-xs hover:border-ink-300 hover:bg-ink-50 group-open:border-ink-300 group-open:bg-ink-100 [&::-webkit-details-marker]:hidden ${focusRing}`
+                  : `inline-flex size-10 cursor-pointer list-none items-center justify-center gap-1.5 rounded-full text-sm font-medium text-ink-700 transition-colors hover:bg-ink-100 whitespace-nowrap sm:w-auto sm:px-3 [&::-webkit-details-marker]:hidden ${focusRing}`}
               >
-                <History aria-hidden className={panel ? 'size-4 text-ink-500' : 'size-4'} />
+                <History aria-hidden className={panel ? `size-4 ${panel.fullPage ? 'text-ink-900' : 'text-ink-500'}` : 'size-4'} />
                 <span className={labelHidden}>{t('assistant.history')}</span>
-                {panel && <span aria-hidden>{t('editor.aiPanel.historyShort')}</span>}
+                {panel && <span aria-hidden className={panel.fullPage ? 'max-md:hidden' : undefined}>{t('editor.aiPanel.historyShort')}</span>}
               </summary>
-              <div className={`absolute z-20 w-[min(20rem,calc(100vw-2rem))] ${panel ? 'left-0 top-full mt-2' : 'right-0 top-12'} rounded-xl border border-ink-200 bg-white p-2 shadow-lg`}>
+              <div className={`absolute z-20 w-[min(20rem,calc(100vw-2rem))] ${panel ? `top-full mt-2 ${panel.fullPage ? 'max-md:right-0 md:left-0' : 'left-0'}` : 'right-0 top-12'} rounded-xl border border-ink-200 bg-white p-2 shadow-lg`}>
                 <ul className="max-h-72 space-y-0.5 overflow-auto">
                   {conversations.map((row) => {
                     const updated = new Date(row.updatedAt);
@@ -762,18 +757,19 @@ function AssistantSession({
           )}
           <button
             className={panel
-              ? `${panelPill} border-emerald-100 bg-emerald-100 text-emerald-600 hover:border-emerald-400 ${focusRing}`
-              : `inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-full border border-ink-200 text-sm font-medium text-ink-900 transition-colors hover:bg-ink-100 ${header ? 'w-10 justify-center' : 'px-3 max-sm:w-10 max-sm:justify-center max-sm:px-0'} ${focusRing}`}
+              ? panel.fullPage
+                ? `${pageButton} ai-glass-btn ai-glass-btn--primary ${focusRing}`
+                : `${panelPill} border-emerald-100 bg-emerald-100 text-emerald-600 hover:border-emerald-400 ${focusRing}`
+              : `inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-full border border-ink-200 text-sm font-medium text-ink-900 transition-colors hover:bg-ink-100 px-3 max-sm:w-10 max-sm:justify-center max-sm:px-0 ${focusRing}`}
             onClick={reset}
           >
             <Plus aria-hidden className="size-4" />
             <span className={labelHidden}>{t('assistant.new')}</span>
-            {panel && <span aria-hidden>{t('editor.aiPanel.newChatShort')}</span>}
+            {panel && <span aria-hidden className={panel.fullPage ? 'max-md:hidden' : undefined}>{t('editor.aiPanel.newChatShort')}</span>}
           </button>
-          {header?.actions}
         </div>
       </HeaderElement>
-      <div className="ai-chat-surface relative min-h-0 flex-1">
+      <div className={`ai-chat-surface relative min-h-0 flex-1 ${panel?.fullPage ? 'md:col-start-2 md:row-start-1' : ''}`}>
         <div
           ref={log}
           className="absolute inset-0 z-[1] overflow-y-auto overscroll-contain"
@@ -788,7 +784,7 @@ function AssistantSession({
             setShowJump(!near);
           }}
         >
-          <div className="mx-auto flex min-h-full w-full max-w-2xl flex-col gap-6 px-4 py-6">
+          <div className={`mx-auto flex min-h-full w-full ${column} flex-col gap-6 px-4 py-6`}>
             {panel?.view === 'home' && <AssistantHomeContent renderHome={panel.home} onSendPrompt={(prompt) => { void send(undefined, prompt); }} onFocusComposer={focusComposer} disabled={busy || loading || readingPhoto || !allowed} />}
             <div hidden={panel?.view === 'home'} className={panel?.view === 'home' ? 'hidden' : 'contents'}>
             {loading && (
@@ -798,32 +794,25 @@ function AssistantSession({
               </div>
             )}
             {!loading && !messages.length && (
-              <div className="my-auto flex flex-col items-center text-center">
-                <span className="flex size-12 items-center justify-center rounded-2xl bg-emerald-100 text-emerald-600">
-                  <Sparkles aria-hidden className="size-6" />
-                </span>
-                <h2 className="mt-4 text-xl font-semibold tracking-tight text-ink-950 sm:text-2xl">
+              <div className="ai-welcome relative isolate my-auto flex flex-col items-start py-6 text-left">
+                {/* One soft, static copper cloud ties the welcome to the chat haze; decorative only. */}
+                <span aria-hidden className="pointer-events-none absolute -left-8 -top-10 -z-10 size-60 rounded-full bg-ai-bubble/[0.13] blur-3xl" />
+                <h2 className="ai-welcome-item max-w-[18ch] font-display text-[30px] font-semibold leading-[1.08] tracking-[-0.03em] text-ink-950 [font-optical-sizing:auto] [text-wrap:balance] sm:max-w-[22ch] sm:text-4xl">
                   {t('assistant.welcome')}
                 </h2>
-                <p className="mt-2 max-w-sm text-sm text-ink-700">{t('assistant.intro')}</p>
+                <p className="ai-welcome-item mt-3 max-w-md text-[15px] leading-6 text-ink-700 [text-wrap:balance]">{t('assistant.intro')}</p>
                 {allowed && (
-                  <div className="mt-6 flex w-full max-w-md flex-col gap-2">
-                    {(['chairs', 'compare', 'budget'] as const).map((key) => {
-                      const Icon = promptIcons[key];
-                      return (
-                        <button
-                          key={key}
-                          className={`group flex items-center gap-3 rounded-xl border border-ink-200 bg-white px-3 py-3 text-left text-sm font-medium text-ink-900 transition-colors hover:border-ink-300 hover:bg-ink-50 ${focusRing}`}
-                          onClick={() => void send(undefined, t(`assistant.prompts.${key}`))}
-                        >
-                          <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-emerald-100 text-emerald-600">
-                            <Icon aria-hidden className="size-4" />
-                          </span>
-                          <span className="min-w-0 flex-1">{t(`assistant.prompts.${key}`)}</span>
-                          <ArrowUpRight aria-hidden className="size-4 shrink-0 text-ink-500" />
-                        </button>
-                      );
-                    })}
+                  <div className="mt-7 flex flex-wrap gap-2.5">
+                    {(['chairs', 'compare', 'budget'] as const).map((key) => (
+                      <button
+                        key={key}
+                        type="button"
+                        className={`ai-glass-btn ai-welcome-item min-h-11 cursor-pointer rounded-[1.375rem] px-4 py-2.5 text-left text-sm font-medium leading-snug ${focusRing}`}
+                        onClick={() => void send(undefined, t(`assistant.prompts.${key}`))}
+                      >
+                        {t(`assistant.prompts.${key}`)}
+                      </button>
+                    ))}
                   </div>
                 )}
               </div>
@@ -832,7 +821,7 @@ function AssistantSession({
               row.role === 'user' ? (
                 <article key={row.id} data-role="user" className={`flex justify-end ${row.fresh ? 'chat-send-in' : ''}`}>
                   <p className="sr-only">{t('assistant.you')}</p>
-                  <div className="max-w-[85%] rounded-2xl rounded-br-md bg-emerald-600 px-4 py-2.5 text-[15px] leading-relaxed text-white shadow-sm">
+                  <div className={`max-w-[85%] ${panel?.fullPage ? 'ai-haze-user' : ''} rounded-2xl rounded-br-md bg-emerald-600 px-4 py-2.5 text-[15px] leading-relaxed text-white shadow-sm`}>
                     <ChatText text={row.text} products={row.products} variant="user" />
                   </div>
                 </article>
@@ -850,7 +839,7 @@ function AssistantSession({
                     )}
                   </p>
                   {/* The copper bubble appears only once text exists; while waiting, only the "preparing an answer" row shimmers. */}
-                  {row.text.trim() !== '' && <div data-testid="assistant-text-bubble" className="max-w-[90%] rounded-2xl rounded-bl-md bg-ai-bubble px-4 py-3 text-[15.5px] font-medium leading-relaxed text-ai-bubble-ink shadow-sm">
+                  {row.text.trim() !== '' && <div data-testid="assistant-text-bubble" className={`max-w-[90%] ${panel?.fullPage ? 'ai-haze-ai' : ''} rounded-2xl rounded-bl-md bg-ai-bubble px-4 py-3 text-[15.5px] font-medium leading-relaxed text-ai-bubble-ink shadow-sm`}>
                     <ChatText text={row.text} products={row.products} variant="assistant" />
                   </div>}
                   {row.truncated && (
@@ -867,45 +856,47 @@ function AssistantSession({
                       {row.products.map((product) => (
                         <div
                           key={product.id}
-                          className="group relative flex w-44 shrink-0 snap-start flex-col rounded-xl has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-emerald-500 sm:w-48"
+                          className="group relative flex w-44 shrink-0 snap-start flex-col overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-ink-950/5 transition-shadow has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-emerald-500 hover:shadow-lg motion-safe:transition-[box-shadow,transform] motion-safe:hover:-translate-y-0.5 sm:w-48"
                         >
-                          <div className="aspect-[4/3] overflow-hidden rounded-xl bg-ink-100">
+                          <div className="aspect-[4/3] overflow-hidden bg-ink-100">
                             {safeImage(product.image) && (
                               <img
                                 alt=""
                                 src={product.image}
                                 loading="lazy"
-                                className="size-full object-cover motion-safe:transition-transform motion-safe:duration-300 motion-safe:group-hover:scale-[1.03]"
+                                className="size-full object-cover motion-safe:transition-transform motion-safe:duration-300 motion-safe:group-hover:scale-[1.04]"
                               />
                             )}
                           </div>
                           {authenticated && (
-                            <div className="absolute left-2 top-2 z-10">
-                              <FavoriteToggleButton productId={product.id} />
+                            <div className="absolute right-2 top-2 z-10">
+                              <FavoriteIconButton productId={product.id} prominent />
                             </div>
                           )}
-                          <div className="flex flex-1 flex-col pt-2.5">
+                          <div className="flex flex-1 flex-col p-3">
                             <Link
-                              className="line-clamp-2 text-[15px] font-semibold leading-snug text-ink-950 after:absolute after:inset-0 hover:text-emerald-600"
+                              className="line-clamp-2 min-h-[2.6rem] text-[15px] font-semibold leading-snug text-ink-950 after:absolute after:inset-0 hover:text-emerald-600"
                               to={`/p/${encodeURIComponent(product.slug)}`}
                             >
                               {product.name}
                             </Link>
-                            <p className="mt-0.5 truncate text-xs text-ink-500">{product.vendor}</p>
-                            <p
-                              className={`mt-1 text-sm tabular-nums ${product.price === null ? 'font-normal text-ink-500' : 'font-semibold text-ink-950'}`}
-                            >
-                              {product.price === null
-                                ? t('assistant.priceUnavailable')
-                                : `${product.price.toLocaleString(i18n.language)} ${product.currency}`}
-                            </p>
-                            <Link
-                              className="relative z-10 mt-1 inline-flex items-center gap-1 self-start text-xs font-medium text-emerald-600 hover:underline"
-                              to={`/p/${encodeURIComponent(product.slug)}`}
-                            >
-                              {t('assistant.viewProduct')}
-                              <ArrowUpRight aria-hidden className="size-3.5" />
-                            </Link>
+                            <p className="mt-0.5 truncate text-xs text-ink-700">{product.vendor}</p>
+                            <div className="mt-auto flex items-end justify-between gap-2 pt-3">
+                              <p
+                                className={`min-w-0 text-sm tabular-nums ${product.price === null ? 'font-normal text-ink-700' : 'text-base font-bold text-ink-950'}`}
+                              >
+                                {product.price === null
+                                  ? t('assistant.priceUnavailable')
+                                  : `${product.price.toLocaleString(i18n.language)} ${product.currency}`}
+                              </p>
+                              <Link
+                                className="relative z-10 flex size-8 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-600 transition-colors hover:bg-emerald-600 hover:text-white group-hover:bg-emerald-600 group-hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500"
+                                to={`/p/${encodeURIComponent(product.slug)}`}
+                              >
+                                <span className="sr-only">{t('assistant.viewProduct')}</span>
+                                <ArrowUpRight aria-hidden className="size-4" />
+                              </Link>
+                            </div>
                           </div>
                         </div>
                       ))}
@@ -1036,7 +1027,7 @@ function AssistantSession({
               </p>
             )}
             {!loading && config?.enabled && !authenticated && !config.anonymousEnabled && (
-              <div className={`${cardShell} text-center`}>
+              <div className="ai-composer rounded-[28px] p-4 text-center text-sm">
                 <Link className={ctaPrimary} to="/login" state={{ returnTo: '/assistant' }}>
                   {t('assistant.signIn')}
                 </Link>
@@ -1064,13 +1055,13 @@ function AssistantSession({
       </div>
       {allowed && (
         <form
-          className={`shrink-0 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3 ${panel ? 'bg-transparent' : 'border-t border-ink-100 bg-white/85 backdrop-blur-sm md:border-t-0'}`}
+          className={`shrink-0 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3 ${panel?.fullPage ? 'md:col-start-2 md:row-start-2' : ''} ${panel ? 'bg-transparent' : 'border-t border-ink-100 bg-white/85 backdrop-blur-sm md:border-t-0'}`}
           onSubmit={(event) => void send(event)}
         >
-          <div className="mx-auto w-full max-w-2xl">
-            <div className="rounded-2xl border border-ink-300 bg-white p-2 shadow-sm transition-colors focus-within:border-emerald-500 focus-within:ring-2 focus-within:ring-emerald-500/30">
+          <div className={`mx-auto w-full ${column}`}>
+            <div className="ai-composer rounded-[28px] p-2.5">
               {authenticated && (
-                <div id="assistant-photo" hidden={!photoVisible} className="mx-1 mb-1 rounded-xl bg-ink-50 p-3">
+                <div id="assistant-photo" hidden={!photoVisible} className="mx-1 mb-2 rounded-2xl bg-ink-950/[0.04] p-3">
                   <label className="flex items-start gap-2 text-xs text-ink-700">
                     <input
                       type="checkbox"
@@ -1087,7 +1078,7 @@ function AssistantSession({
                   {imageConsent && (
                     <div className="mt-3 flex flex-wrap items-center gap-3">
                       <label
-                        className={`inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full border border-ink-300 bg-white px-3 text-xs font-medium text-ink-900 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-emerald-500 ${busy || loading ? 'pointer-events-none opacity-50' : 'hover:bg-ink-100'}`}
+                        className={`ai-chip inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full px-3 text-xs font-medium text-ink-900 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-emerald-600 ${busy || loading ? 'pointer-events-none opacity-50' : ''}`}
                       >
                         <ImagePlus aria-hidden className="size-4" />
                         {t('assistant.photo.attach')}
@@ -1150,8 +1141,8 @@ function AssistantSession({
               {dictation.state !== 'idle' && <p role="status" className="px-3 py-1 text-xs text-emerald-700">{t(`assistant.dictation.${dictation.state}`)}</p>}
               {dictation.interim && <p aria-label={t('assistant.dictation.interim')} className="max-h-16 overflow-auto px-3 py-1 text-xs text-ink-500">{dictation.interim}</p>}
               {dictation.error && <p role="status" className="px-3 py-1 text-xs text-danger-600">{t(`assistant.dictation.errors.${dictation.error}`)}</p>}
-              <div className="flex items-center gap-2 px-1 pt-1">
-                {panel ? (
+              <div className="flex items-center gap-1 px-0.5 pt-1">
+                {panel?.actions ? (
                   <details ref={actionsBox} className="relative" onClick={(event) => {
                     if (event.target instanceof Element && event.target.closest('button')) event.currentTarget.open = false;
                   }} onKeyDown={(event) => {
@@ -1160,7 +1151,7 @@ function AssistantSession({
                       actionsBox.current.querySelector<HTMLElement>('summary')?.focus();
                     }
                   }}>
-                    <summary aria-controls="assistant-actions-menu" aria-label={t('editor.aiPanel.actionsMenu')} className={`inline-flex size-11 cursor-pointer list-none items-center justify-center rounded-full bg-copper-100 text-ink-950 hover:bg-ink-100 [&::-webkit-details-marker]:hidden ${focusRing}`}>
+                    <summary aria-controls="assistant-actions-menu" aria-label={t('editor.aiPanel.actionsMenu')} className="ai-icon-btn inline-flex size-11 cursor-pointer list-none items-center justify-center rounded-full sm:size-10 [&::-webkit-details-marker]:hidden">
                       <Plus aria-hidden className="size-5" />
                     </summary>
                     <div id="assistant-actions-menu" className="absolute bottom-full left-0 z-30 mb-2 flex w-64 max-w-[calc(100vw-3rem)] flex-col rounded-xl border border-ink-200 bg-white p-2 shadow-lg">
@@ -1178,7 +1169,7 @@ function AssistantSession({
                     aria-expanded={photoVisible}
                     aria-controls="assistant-photo"
                     disabled={busy || loading}
-                    className={`inline-flex size-10 shrink-0 items-center justify-center rounded-full transition-colors disabled:opacity-50 ${focusRing} ${photoVisible ? 'bg-emerald-100 text-emerald-600' : 'text-ink-700 hover:bg-ink-100'}`}
+                    className="ai-icon-btn inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full disabled:cursor-default disabled:opacity-50 sm:size-10"
                     onClick={togglePhotoOptions}
                   >
                     <ImagePlus aria-hidden className="size-5" />
@@ -1200,7 +1191,7 @@ function AssistantSession({
                       id="assistant-mode"
                       value={mode}
                       disabled={busy}
-                      className={`h-10 cursor-pointer appearance-none rounded-full border text-xs font-medium text-ink-900 hover:bg-ink-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 disabled:opacity-50 ${modeLocked ? 'border-copper-500/50 bg-copper-100 pl-8 pr-8' : 'border-ink-300 bg-ink-50 pl-3 pr-8'}`}
+                      className={`ai-chip h-9 cursor-pointer appearance-none rounded-full border-0 text-xs font-medium text-ink-900 focus:outline-none disabled:cursor-default disabled:opacity-50 ${modeLocked ? 'ai-chip--locked pl-8 pr-7' : 'pl-3 pr-7'}`}
                       onChange={(event) => {
                         const next = event.target.value as ChatMode;
                         setMode(next);
@@ -1231,7 +1222,7 @@ function AssistantSession({
                     </select>
                     <ChevronDown
                       aria-hidden
-                      className="pointer-events-none absolute right-3 top-1/2 size-3.5 -translate-y-1/2 text-ink-700"
+                      className="pointer-events-none absolute right-2.5 top-1/2 size-3.5 -translate-y-1/2 text-ink-500"
                     />
                   </div>
                   {tier && (
@@ -1246,7 +1237,7 @@ function AssistantSession({
                     type="button"
                     aria-label={t('assistant.stop')}
                     title={t('assistant.stop')}
-                    className={`flex size-11 shrink-0 items-center justify-center rounded-full bg-ink-900 text-white transition-colors hover:bg-ink-700 ${focusRing}`}
+                    className="ai-send ai-send--stop flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full sm:size-10"
                     onClick={() => {
                       active.current?.abort();
                       setBusy(false);
@@ -1263,7 +1254,7 @@ function AssistantSession({
                   </button>
                 ) : (
                   <button
-                    className={`flex size-11 shrink-0 items-center justify-center rounded-full bg-emerald-500 text-white transition-colors hover:bg-emerald-600 disabled:bg-ink-200 disabled:text-ink-500 ${focusRing}`}
+                    className="ai-send flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full disabled:cursor-default sm:size-10"
                     type="submit"
                     aria-label={t('assistant.send')}
                     title={t('assistant.send')}
@@ -1274,7 +1265,7 @@ function AssistantSession({
                 )}
               </div>
             </div>
-            <p className={`mt-2 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs ${panel ? 'text-ink-700' : 'text-ink-500'}`}>
+            <p className={`mt-2.5 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11px] ${panel ? 'text-ink-700' : 'text-ink-500'}`}>
               {status && (
                 <span className={status.dailyLeft <= 3 ? 'font-medium text-warning-800' : undefined}>
                   {t('assistant.credits', {

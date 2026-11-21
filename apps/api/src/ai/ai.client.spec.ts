@@ -6,7 +6,7 @@ import { deprecatedAiEnvWarning, envSchema, validateEnv } from '../config/env.sc
 import { AppConfigService as Config } from '../config/app-config.service';
 import { AiClient, CaptureReserves } from './ai.client';
 import { AiError } from './ai.errors';
-import { AI_CAPTURE_FEATURES, AI_CAPTURE_MODEL_SETTING, AI_ENRICH_FEATURES, AI_TOKEN_CAPS, isCaptureFeature, isEnrichFeature, modelForFeature, type AiFeature, type AiRequest } from './ai.types';
+import { AI_CAPTURE_FEATURES, AI_CAPTURE_MODEL_SETTING, AI_CHAT_FEATURES, AI_ENRICH_FEATURES, AI_TOKEN_CAPS, isCaptureFeature, isEnrichFeature, modelForFeature, type AiFeature, type AiRequest } from './ai.types';
 import type { AiLease, AiLeaseService } from './ai-lease.service';
 import type { AiUsageService } from './ai-usage.service';
 
@@ -505,6 +505,9 @@ describe('AiClient SDK boundary', () => {
       }
       expect([...AI_CAPTURE_FEATURES].sort()).toEqual(['capture-build', 'capture-judge', 'capture-precheck', 'capture-review']);
       expect(Object.keys(AI_CAPTURE_MODEL_SETTING).sort()).toEqual([...AI_CAPTURE_FEATURES].sort());
+      // Budget scopes: enrichment (offline, subject-free) counts only against the whole-app ceiling, never the chat or capture sums.
+      expect(AI_CHAT_FEATURES.filter((f) => (AI_ENRICH_FEATURES as readonly string[]).includes(f))).toEqual([]);
+      expect(AI_CAPTURE_FEATURES.filter((f) => (AI_ENRICH_FEATURES as readonly string[]).includes(f))).toEqual([]);
       expect(AI_TOKEN_CAPS).toMatchObject({ 'capture-precheck': 2048, 'capture-build': 24_000, 'capture-review': 24_000, 'capture-judge': 6000 });
     });
     it('runs a capture feature on its own model (OC-04 04b: through the streamed path), and records that model', async () => {

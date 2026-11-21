@@ -9,6 +9,10 @@ import { createPanelActions, type PanelScope } from './model';
 
 export function usePanelBridge(prefix: PanelScope, send: (message: HostToWeb) => void, options: {
   reload: () => void; close: () => void; fail: (reason?: string) => void; homeRoomSelected?: (spaceId: string, action: 'design' | 'menu') => void;
+  /** P3-6q: the page's open room was cleared (second tap, level change, or its answer to our `homeRoom/deselect`). */
+  homeRoomCleared?: () => void;
+  /** P3-8a R3-8: "Evi aç" on a unit of the building view; the screen validates the id and opens that home. */
+  buildingUnitOpen?: (homeId: string) => void;
   /** P3-6g: the 3D embed showed draft revision `rev`. */
   onDraftApplied?: (rev: number) => void;
   /** The 3B camera azimuth (radians, camera-to-target direction on XZ): the stair arrows follow the screen. */
@@ -47,6 +51,8 @@ export function usePanelBridge(prefix: PanelScope, send: (message: HostToWeb) =>
   const onPageMessage = useCallback((message: WebToHost) => {
     if (message.type === 'nav') { cancelBack(); void actions.current?.nav(message.path); }
     else if (message.type === 'homeRoom/selected') callbacks.current.options.homeRoomSelected?.(message.spaceId, message.action ?? 'menu');
+    else if (message.type === 'homeRoom/cleared') callbacks.current.options.homeRoomCleared?.();
+    else if (message.type === 'buildingUnit/open') callbacks.current.options.buildingUnitOpen?.(message.homeId);
     else if (message.type === 'homeStair/draftApplied') callbacks.current.options.onDraftApplied?.(message.rev);
     else if (message.type === 'homeStair/camera') callbacks.current.options.onCameraAzimuth?.(message.azimuth);
     else if (message.type === 'homeStair/drag') callbacks.current.options.onStairDrag?.(message.point, message.phase);

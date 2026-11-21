@@ -4,6 +4,7 @@ import {
   WALL_THICKNESS,
   type CornerMesh,
   type FloorBand,
+  type FrameTopMesh,
   type MeshData,
   type StructureMesh,
   type WallMesh,
@@ -12,8 +13,9 @@ import { stairMesh } from './stairs';
 import { mergeMeshes } from './stairWellGeometry';
 import { railingsMesh, type RailingPath } from './stairRailings';
 import { cutRoomFloor, stairwellWarn } from './stairwell';
-import { stairwellRingsFor } from './roomStairwell';
 import { homeStairs, type HomeStair } from './homeStairs';
+import { spaceCutRingsFor, spaceVoids, voidRingsFor, type SpaceVoid } from './homeVoids';
+import { voidGuards, type VoidGuard, type VoidGuardRoom } from './voidGuard';
 import type { HomePlanInput, HomePlanRoom, HomePlanSpace } from './homePlan';
 import { ensureCounterClockwise, wallsOf, type WallSegment } from './polygon';
 import type { RoomSharedWalls, SharedWalls } from './sharedWalls';
@@ -32,7 +34,10 @@ export interface DollhouseInput extends Omit<HomePlanInput, 'spaces'> {
 /** A convex-corner block without its roof pieces. */
 export type DollhouseCorner = Omit<CornerMesh, 'roof' | 'roofPrevSide' | 'roofNextSide'>;
 
-/** The kept `extrudeRoom` meshes: no ceiling, ceilingTop, roofBands, corner roofs, dropped-ceiling or frame parts. */
+/**
+ * The kept `extrudeRoom` meshes: no ceiling, ceilingTop, roofBands or corner roofs. The dropped-ceiling and frame parts are
+ * present only with `DollhouseOptions.ceilingDetail`; `raisedWallCaps` only when a raised area meets a wall.
+ */
 export interface DollhouseParts {
   floor: MeshData;
   floorEdge: MeshData;
@@ -44,6 +49,18 @@ export interface DollhouseParts {
   structures: StructureMesh[];
   raisedTops: MeshData[];
   raisedRisers: MeshData[];
+  /**
+   * LV-8c: the platform's caps against the walls (on the wall's inner face; draw with a polygon offset, never pick). Absent, not
+   * empty, when no raised area meets a wall, so a home without raised floors is what it was.
+   */
+  raisedWallCaps?: MeshData[];
+  /** `ceilingDetail` only (each key absent when empty): the dropped-ceiling and frame faces, see `extrudeRoom`. */
+  droppedCeilingTops?: MeshData[];
+  droppedCeilingRisers?: MeshData[];
+  droppedCeilingWallCaps?: MeshData[];
+  ceilingFrameTops?: FrameTopMesh[];
+  ceilingFrameRisers?: MeshData[];
+  slabTops?: MeshData[];
   /** P3-6d: the cut edges of a stairwell opening inside the room (y 0 to -WALL_THICKNESS, normals into the hole); only on rooms with an opening. */
   floorHoleSides?: MeshData;
 }
@@ -102,6 +119,12 @@ export interface DollhouseWallHandrailPart {
   bodyId?: string;
   mesh: MeshData;
 }
+/** A room whose floor stayed uncut because the cut failed (`Dollhouse.floorCutFailures`). */
+export interface DollhouseFloorCutFailure {
+  spaceId: string;
+  reason: string;
+}
+
 export interface Dollhouse {
   rooms: DollhouseRoomGeometry[];
   /** P3-3f: the shared walls the rooms were built with (bodies, notes, inferred openings); absent when not asked for. */
@@ -109,6 +132,17 @@ export interface Dollhouse {
   stairs: DollhouseStair[];
   /** P3-6m: the walls a wall handrail stands against; the classic 3B leaves them uncut. Absent without a supported wall rail. */
   wallLifts?: DollhouseWallLift[];
+  /**
+   * P3-6q S3: the guard rails along the cut edges of the gallery voids inside the upper rooms (see `voidGuards`), one entry per upper room of a
+   * void, in the home frame. Shown when the guard's level is shown. Absent without a guard (like `wallLifts`: the output of a home without a
+   * gallery void is what it was).
+   */
+  voidGuards?: VoidGuard[];
+  /**
+   * Review 2 E1: the rooms whose floor could not be cut although a stairwell or a gallery void reaches them (the cut failed on every grid
+   * of `CUT_FLOOR_GRIDS`): their floor is drawn whole. Absent when every cut worked (the normal case).
+   */
+  floorCutFailures?: DollhouseFloorCutFailure[];
   /** Home-frame bounds of the drawn rooms (floor polygons and heights) and stair meshes; null when none are drawn. */
   bounds: DollhouseBounds | null;
 }
@@ -157,7 +191,7 @@ export function isDollhouseDrawable(space: DollhouseSpace, levels: readonly { id
  * with the transform that places it in the home frame. A room whose extrusion throws is skipped.
  */
 export function homeDollhouse(input: DollhouseInput, options: DollhouseOptions = {}): Dollhouse {
-  return homeDollhouseStairs(input, homeDollhouseRooms(input, options));
+  return homeDollhouseStairs(input, homeDollhouseRooms(input, options), options.voids ? { voids: options.voids } : {});
 }
 
 /**
@@ -167,6 +201,25 @@ export function homeDollhouse(input: DollhouseInput, options: DollhouseOptions =
  */
 export interface DollhouseOptions {
   sharedWalls?: SharedWalls;
+  /** P3-6q S2: see `DollhouseStairOptions.voids` (only read by `homeDollhouse`, which passes it on to the stair half). */
+  voids?: readonly SpaceVoid[];
+  /**
+   * LV-8c follow-up: also build the room's dropped ceiling areas, ceiling frame (profile, thin slabs) and their wall caps into `parts`
+   * (`droppedCeiling*`, `ceilingFrame*`, `slabTops`). Default false: the top-down dollhouse has no ceiling, and these would hide the room
+   * from above. For first-person views inside the rooms (the villa walk). The room's flat ceiling is not built either way.
+   */
+  ceilingDetail?: boolean;
+}
+
+/** The options of the stair-dependent half (`homeDollhouseStairs`). */
+export interface DollhouseStairOptions {
+  separateWallHandrails?: boolean;
+  supportedWallHandrailsOnly?: boolean;
+  /**
+   * P3-6q S2: the gallery voids whose cuts are taken out of the upper rooms' floors together with the stairwells. Absent: derived with
+   * `spaceVoids(input)` (costly: memoise it on `home.updatedAt` and pass it); `[]` switches the space cuts off.
+   */
+  voids?: readonly SpaceVoid[];
 }
 
 /** P3-6g R3: the stair-independent half of the dollhouse: uncut rooms (memoise on home.updatedAt), their spaces and bounds. */
@@ -185,6 +238,22 @@ const unionBounds = (b: DollhouseBounds | null, n: DollhouseBounds): DollhouseBo
     ? { minX: Math.min(b.minX, n.minX), maxX: Math.max(b.maxX, n.maxX), minZ: Math.min(b.minZ, n.minZ), maxZ: Math.max(b.maxZ, n.maxZ), minY: Math.min(b.minY, n.minY), maxY: Math.max(b.maxY, n.maxY) }
     : n;
 
+const ceilingMeshes = (g: ReturnType<typeof extrudeRoom>): MeshData[] => [
+  ...g.droppedCeilingTops, ...g.droppedCeilingRisers, ...g.droppedCeilingWallCaps, ...g.ceilingFrameTops, ...g.ceilingFrameRisers, ...g.slabTops,
+];
+
+/** The `ceilingDetail` parts of a room geometry; a key is left out when its list is empty. */
+function ceilingDetailParts(g: ReturnType<typeof extrudeRoom>): Partial<DollhouseParts> {
+  const out: Partial<DollhouseParts> = {};
+  if (g.droppedCeilingTops.length > 0) out.droppedCeilingTops = g.droppedCeilingTops;
+  if (g.droppedCeilingRisers.length > 0) out.droppedCeilingRisers = g.droppedCeilingRisers;
+  if (g.droppedCeilingWallCaps.length > 0) out.droppedCeilingWallCaps = g.droppedCeilingWallCaps;
+  if (g.ceilingFrameTops.length > 0) out.ceilingFrameTops = g.ceilingFrameTops;
+  if (g.ceilingFrameRisers.length > 0) out.ceilingFrameRisers = g.ceilingFrameRisers;
+  if (g.slabTops.length > 0) out.slabTops = g.slabTops;
+  return out;
+}
+
 /** Every placed, valid room extruded once (no stair, no floor cuts). Pure; the result is never mutated by `homeDollhouseStairs`. */
 export function homeDollhouseRooms(input: DollhouseInput, options: DollhouseOptions = {}): DollhouseRooms {
   const elevationOf = new Map(input.levels.map((l) => [l.id, l.elevation]));
@@ -198,20 +267,37 @@ export function homeDollhouseRooms(input: DollhouseInput, options: DollhouseOpti
     const shared = options.sharedWalls?.byRoom.get(s.id);
     let geometry;
     let walls: WallSegment[];
+    let detail = false;
     try {
-      // Never pass ceilingAreas / ceilingFrame: the dollhouse has no ceiling.
-      geometry = extrudeRoom(
-        {
-          floorPolygon: r.floorPolygon.map((p) => [p[0], p[1]] as Vec2),
-          ceilingHeight: r.ceilingHeight,
-          openings: shared ? sharedRoomOpenings(r.openings, shared) : [...r.openings],
-          structures: [...r.structures],
-          structureOpenings: [...r.structureOpenings],
-          raisedAreas: [...(r.raisedAreas ?? [])],
-        },
-        undefined,
-        shared ? { skipWallIntervals: sharedWallSkips(shared) } : {},
-      );
+      // The dollhouse has no ceiling: ceilingAreas / ceilingFrame are passed only with `ceilingDetail` (first-person views).
+      const build = (withCeiling: boolean) =>
+        extrudeRoom(
+          {
+            floorPolygon: r.floorPolygon.map((p) => [p[0], p[1]] as Vec2),
+            ceilingHeight: r.ceilingHeight,
+            openings: shared ? sharedRoomOpenings(r.openings, shared) : [...r.openings],
+            structures: [...r.structures],
+            structureOpenings: [...r.structureOpenings],
+            raisedAreas: [...(r.raisedAreas ?? [])],
+            ...(withCeiling ? { ceilingAreas: [...(r.ceilingAreas ?? [])], ...(r.ceilingFrame ? { ceilingFrame: r.ceilingFrame } : {}) } : {}),
+          },
+          undefined,
+          shared ? { skipWallIntervals: sharedWallSkips(shared) } : {},
+        );
+      const wantsDetail = options.ceilingDetail === true && ((r.ceilingAreas?.length ?? 0) > 0 || r.ceilingFrame !== undefined);
+      if (wantsDetail) {
+        // A ceiling that cannot be built (throws, non-finite) never costs the room: it is built again without it.
+        try {
+          geometry = build(true);
+          detail = ceilingMeshes(geometry).every((m) => m.positions.every(finite));
+        } catch (e) {
+          stairwellWarn(`ceiling detail failed for room ${r.id}; the room is drawn without it`, e);
+          detail = false;
+        }
+        if (!detail && geometry) stairwellWarn(`ceiling detail not finite for room ${r.id}; the room is drawn without it`);
+        if (!detail) geometry = undefined;
+      }
+      geometry ??= build(false);
       walls = wallsOf(ensureCounterClockwise(r.floorPolygon.map((p) => [p[0], p[1]] as Vec2)));
       if (walls.some((w) => !finite(w.length) || w.length <= 0)) continue;
       if (!geometry.floor.positions.every(finite)) continue;
@@ -240,6 +326,8 @@ export function homeDollhouseRooms(input: DollhouseInput, options: DollhouseOpti
         structures: geometry.structures,
         raisedTops: geometry.raisedTops,
         raisedRisers: geometry.raisedRisers,
+        ...(geometry.raisedWallCaps.length > 0 ? { raisedWallCaps: geometry.raisedWallCaps } : {}),
+        ...(detail ? ceilingDetailParts(geometry) : {}),
       },
     });
     // Bounds: floor polygon corners (home frame) padded by the wall body thickness; y from the slab to the walls' top.
@@ -352,7 +440,7 @@ function wallHandrailPartsOf(wall: readonly RailingPath[]): DollhouseWallHandrai
  * the same object as in `roomsCtx`; a cut room is a copy (the input rooms are never mutated). `homeDollhouse` is
  * `homeDollhouseStairs(input, homeDollhouseRooms(input))`.
  */
-export function homeDollhouseStairs(input: DollhouseInput, roomsCtx: DollhouseRooms, options: { separateWallHandrails?: boolean; supportedWallHandrailsOnly?: boolean } = {}): Dollhouse {
+export function homeDollhouseStairs(input: DollhouseInput, roomsCtx: DollhouseRooms, options: DollhouseStairOptions = {}): Dollhouse {
   let b = roomsCtx.bounds;
   const stairs: DollhouseStair[] = [];
   const wallLifts: DollhouseWallLift[] = [];
@@ -374,8 +462,34 @@ export function homeDollhouseStairs(input: DollhouseInput, roomsCtx: DollhouseRo
     }
     b = unionBounds(b, { minX, maxX, minZ, maxZ, minY, maxY });
   }
-  const rooms = cutStairwells(roomsCtx.rooms, roomsCtx.spaces, homeStairList);
-  return { rooms, ...(roomsCtx.sharedWalls ? { sharedWalls: roomsCtx.sharedWalls } : {}), stairs, ...(wallLifts.length > 0 ? { wallLifts } : {}), bounds: b };
+  const voids = options.voids ?? spaceVoids(input).voids;
+  const floorCutFailures: DollhouseFloorCutFailure[] = [];
+  const rooms = cutStairwells(roomsCtx.rooms, roomsCtx.spaces, homeStairList, voids, floorCutFailures);
+  const guards = voidGuardsOf(input, roomsCtx, voids);
+  return { rooms, ...(floorCutFailures.length > 0 ? { floorCutFailures } : {}), ...(roomsCtx.sharedWalls ? { sharedWalls: roomsCtx.sharedWalls } : {}), stairs, ...(wallLifts.length > 0 ? { wallLifts } : {}), ...(guards.length > 0 ? { voidGuards: guards } : {}), bounds: b };
+}
+
+/** P3-6q S3: the guards of the voids' cuts, for the upper rooms they cut (home-frame polygon, floor y as the room's own transform). */
+function voidGuardsOf(input: DollhouseInput, roomsCtx: DollhouseRooms, voids: readonly SpaceVoid[]): VoidGuard[] {
+  if (voids.length === 0) return [];
+  const cutRooms = new Set(voids.flatMap((v) => v.cuts.map((c) => c.spaceId)));
+  const elevationOf = new Map(input.levels.map((l) => [l.id, l.elevation]));
+  const guardRooms: VoidGuardRoom[] = [];
+  roomsCtx.rooms.forEach((room, i) => {
+    const space = roomsCtx.spaces[i]!;
+    if (!cutRooms.has(space.id)) return;
+    const polygon = space.room.floorPolygon.map((p) => {
+      const h = spaceToHome(space, elevationOf.get(space.levelId)!, [p[0], p[1]]);
+      return [h.x, h.z] as Vec2;
+    });
+    guardRooms.push({ id: space.id, levelId: space.levelId, polygon, floorY: room.transform.y });
+  });
+  try {
+    return voidGuards(voids, guardRooms);
+  } catch (e) {
+    stairwellWarn('void guard failed; no gallery guard is drawn', e);
+    return [];
+  }
 }
 
 /** Sets `bodyId` on a part whose host stretch of the wall is replaced by a shared body (the rail then fades with that body). */
@@ -420,17 +534,20 @@ function wallLiftsOf(s: HomeStair, roomsCtx: DollhouseRooms): DollhouseWallLift[
  * P3-6d post-step: every upper room under a stair's opening gets its floor cut (floor, floorBottom, raised tops and
  * risers) and a `floorHoleSides` strip. The opening is measured at each room's own floor height and clipped to the room
  * polygon, so wall bodies and `floorBands` stay as they are; rooms not touched keep their meshes untouched.
+ * P3-6q S2: the cut of a room is the stairwell rings plus the room's gallery-void cuts (`voidRingsFor`), taken out in one call.
  */
 function cutStairwells(
   rooms: DollhouseRoomGeometry[],
   spaces: readonly DollhouseSpace[],
   stairs: readonly ReturnType<typeof homeStairs>[number][],
+  voids: readonly SpaceVoid[],
+  failures: DollhouseFloorCutFailure[],
 ): DollhouseRoomGeometry[] {
   const usable = stairs.filter((s) => s.layout && s.params && s.upperLevelId !== null);
-  if (usable.length === 0) return rooms.slice();
+  if (usable.length === 0 && voids.length === 0) return rooms.slice();
   return rooms.map((room, i) => {
     const space = spaces[i]!;
-    const rings = stairwellRingsFor(space, room.transform.y, usable);
+    const rings = voidRingsFor(space, room.transform.y, usable, voids);
     if (rings.length === 0) return room;
     const r = space.room;
     let cut;
@@ -441,15 +558,23 @@ function cutStairwells(
         raisedAreas: [...(r.raisedAreas ?? [])] as never,
         raisedTops: room.parts.raisedTops,
         raisedRisers: room.parts.raisedRisers,
+        ...(room.parts.raisedWallCaps ? { raisedWallCaps: room.parts.raisedWallCaps } : {}),
       });
     } catch (e) {
       stairwellWarn(`floor cut failed for room ${room.roomId}; its floor stays uncut`, e);
+      failures.push({ spaceId: space.id, reason: e instanceof Error ? e.message : String(e) });
+      return room;
+    }
+    if (cut?.failed) {
+      failures.push({ spaceId: space.id, reason: cut.reason });
       return room;
     }
     if (!cut || !cut.floor.positions.every(finite)) return room;
+    // A space cut that leaves no floor at all is not a gallery (the derivation caps it at 90 %): the room keeps its floor.
+    if (cut.floor.positions.length === 0 && spaceCutRingsFor(space, voids).length > 0) return room;
     return {
       ...room,
-      parts: { ...room.parts, floor: cut.floor, floorBottom: cut.floorBottom, raisedTops: cut.raisedTops, raisedRisers: cut.raisedRisers, floorHoleSides: cut.floorHoleSides },
+      parts: { ...room.parts, floor: cut.floor, floorBottom: cut.floorBottom, raisedTops: cut.raisedTops, raisedRisers: cut.raisedRisers, ...(cut.raisedWallCaps ? { raisedWallCaps: cut.raisedWallCaps } : {}), floorHoleSides: cut.floorHoleSides },
     };
   });
 }

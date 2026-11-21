@@ -6,7 +6,7 @@ import { PendingPlacementsTray } from './PendingPlacementsTray';
 import { PlacementNotice } from './PlacementNotice';
 import { SurfacePlacementUI } from './SurfacePlacementUI';
 import { ArrowRight, Redo2, Save, Undo2 } from 'lucide-react';
-import { type ReactNode, useEffect } from 'react';
+import { lazy, type ReactNode, Suspense, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatPrice } from '../catalog/catalog.api';
 import { Alert } from '../components/ui/Alert';
@@ -19,6 +19,8 @@ import { ToolRail } from './chrome/ToolRail';
 import { WalkthroughExit, WalkthroughOverlay } from './chrome/Walkthrough';
 import { WalkthroughControls } from './chrome/WalkthroughControls';
 import { useEditorStore } from './editor.store';
+import { KitchenEstimateChip } from './KitchenEstimateChip';
+import { useFrozenDuringRunDrag } from './useFrozenDuringRunDrag';
 import { IssuePills, IssuesStatusButton, useIssueNoticeClock } from './IssueNotices';
 import { IssuesSheet } from './sheets/IssuesSheet';
 import { GuestListSheet } from './sheets/GuestListSheet';
@@ -29,10 +31,14 @@ import { FloorPlanView } from './FloorPlanView';
 import { AiPreviewBanner, AiRuntime, AiStatusPill } from './sheets/AiSheet';
 import { AiPanel } from './ai-panel/AiPanel';
 import { CatalogSheet } from './sheets/CatalogSheet';
+import { KitchenSheet } from './KitchenSheet';
+import { KitchenModuleSheet } from './KitchenModuleSheet';
+import { KitchenAnnouncer } from './KitchenAnnouncer';
+import { PickerBoundary } from './PickerBoundary';
 import type { EquivalentReference } from './equivalents';
 import { useStructureMovePersister } from './useStructureMovePersister';
 import { useOpeningRemovePersister } from './useOpeningsPersist';
-import { CostSheet, useCostSummary } from './sheets/CostSheet';
+import { CostSheet, CostSummaryProvider, useShellCost } from './sheets/CostSheet';
 import { ModularSheet } from './sheets/ModularSheet';
 import { RoomSheet, VariantSheet } from './sheets/StyleSheets';
 import { Viewport } from './three/Viewport';
@@ -47,6 +53,9 @@ import { designOpeningsEditEnabled } from './designOpenings/designOpeningsGate';
 import { DesignOpeningsPanel } from './designOpenings/DesignOpeningsPanel';
 
 /** Bottom offset of the phone bottom row while it rides on a small sheet (the sheet's height already holds the safe area). */
+const KitchenModulePicker = lazy(() => import('./KitchenModulePicker').then((m) => ({ default: m.KitchenModulePicker })));
+const KitchenOptionPicker = lazy(() => import('./KitchenOptionPicker').then((m) => ({ default: m.KitchenOptionPicker })));
+
 export const LIFTED_BOTTOM =
   'bottom-[max(0.75rem,env(safe-area-inset-bottom),calc(var(--editor-sheet-h,0px)+0.5rem))]';
 
@@ -73,7 +82,8 @@ export function EditorShell({
   topBar?: ReactNode;
 }) {
   const { t } = useTranslation();
-  const store = useEditorStore();
+  // CV3-05a3 phone test: held while a run drag writes the scene every frame (a shell render re-measures the canvas).
+  const store = useFrozenDuringRunDrag((s) => s);
   const dirty = store.dirty;
   // 53-A: saves a column/interior wall dragged in 3D, and says why when it can't.
   const structureMoveError = useStructureMovePersister();
@@ -90,7 +100,7 @@ export function EditorShell({
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
   }, [store.readOnly]);
-  const cost = useCostSummary();
+  const cost = useShellCost();
   // Task 59: issue pills and markers show while an issue is fresh (8 s); the status button and panel list them all.
   useIssueNoticeClock();
   const mode = store.cameraMode;
@@ -143,6 +153,7 @@ export function EditorShell({
       : t('editor.saved', { v: store.version });
 
   return (
+    <CostSummaryProvider value={cost}>
     <div className="fixed inset-0 overflow-hidden bg-ink-100 outline-none" tabIndex={-1} data-testid="editor">
       <SurfacePlacementUI />
       <EditorAnnouncements />
@@ -227,39 +238,50 @@ export function EditorShell({
       )}
 
       {/* Top-right: running total (FR-DSN-16 "remains visible during editing") + summary (Figma "TopRight"). */}
+      {/* CV3-05a5d: the estimate chip rides with the pill (below it on a phone, to its left from md up, clear of the sheets). */}
       <div
         className={cn(
+          'pointer-events-none absolute right-3 z-10 flex flex-col items-end gap-1.5 md:right-8 md:max-w-none md:flex-row-reverse md:items-center md:gap-2',
           readOnly
-            ? 'absolute right-3 top-20 z-10 flex h-11 items-center rounded-full bg-ink-50 py-1 pl-3.5 pr-1 md:right-8 md:top-20'
+            ? 'top-20 md:top-20'
             : // Task 59: below md the menu, Kaydet and the status button take 160 px from the left; the total yields first.
-              'absolute right-3 top-3 z-10 flex h-11 max-w-[calc(100%-188px)] items-center rounded-full bg-ink-50 py-1 pl-3.5 pr-1 md:right-8 md:top-8 md:h-12 md:max-w-none md:pl-[18px] md:pr-1.5',
-          FLOAT_SHADOW,
+              'top-3 max-w-[calc(100%-188px)] md:top-8',
         )}
       >
-        <button
-          type="button"
-          onClick={() => store.openSheet('cost')}
-          className="flex min-w-0 items-center gap-2 pr-2 text-base font-semibold md:pr-5 md:text-lg"
-          data-testid="running-total"
-          aria-label={
-            cost
-              ? t('editor.grandTotalValue', { price: formatPrice(cost.total, cost.currency) })
-              : t('editor.grandTotal')
-          }
+        <div
+          className={cn(
+            readOnly
+              ? 'pointer-events-auto flex h-11 items-center rounded-full bg-ink-50 py-1 pl-3.5 pr-1'
+              : 'pointer-events-auto flex h-11 min-w-0 max-w-full items-center rounded-full bg-ink-50 py-1 pl-3.5 pr-1 md:h-12 md:max-w-none md:pl-[18px] md:pr-1.5',
+            FLOAT_SHADOW,
+          )}
         >
-          <span className="truncate">{cost ? formatPrice(cost.total, cost.currency) : '—'}</span>
-        </button>
-        {/* Task 59 (Q1): an icon on a phone, the "Özet" pill from md up. */}
-        <button
-          type="button"
-          onClick={() => store.openSheet('cost')}
-          aria-label={t('editor.summary')}
-          data-testid="summary-button"
-          className="flex size-9 shrink-0 items-center justify-center gap-2 rounded-full bg-ink-950 text-sm font-semibold text-ink-50 hover:bg-ink-900 md:h-10 md:w-auto md:px-[18px]"
-        >
-          <span className="hidden md:inline">{t('editor.summary')}</span>
-          <ArrowRight className="size-4" aria-hidden />
-        </button>
+          <button
+            type="button"
+            onClick={() => store.openSheet('cost')}
+            className="flex min-w-0 items-center gap-2 pr-2 text-base font-semibold md:pr-5 md:text-lg"
+            data-testid="running-total"
+            aria-label={
+              cost
+                ? t('editor.grandTotalValue', { price: formatPrice(cost.total, cost.currency) })
+                : t('editor.grandTotal')
+            }
+          >
+            <span className="truncate">{cost ? formatPrice(cost.total, cost.currency) : '—'}</span>
+          </button>
+          {/* Task 59 (Q1): an icon on a phone, the "Özet" pill from md up. */}
+          <button
+            type="button"
+            onClick={() => store.openSheet('cost')}
+            aria-label={t('editor.summary')}
+            data-testid="summary-button"
+            className="flex size-9 shrink-0 items-center justify-center gap-2 rounded-full bg-ink-950 text-sm font-semibold text-ink-50 hover:bg-ink-900 md:h-10 md:w-auto md:px-[18px]"
+          >
+            <span className="hidden md:inline">{t('editor.summary')}</span>
+            <ArrowRight className="size-4" aria-hidden />
+          </button>
+        </div>
+        <KitchenEstimateChip />
       </div>
 
       {/* Notices: save errors, validation badges (FR-DSN-26), elevation wall switcher (FR-DSN-25). */}
@@ -363,6 +385,23 @@ export function EditorShell({
           store.sheet === 'structures' ||
           store.sheet === 'lighting') && <RoomSheet tab={store.sheet} onClose={closeSheet} />}
       {!readOnly && !walking && store.sheet === 'variant' && <VariantSheet onClose={closeSheet} />}
+      {!readOnly && !walking && store.sheet === 'kitchen' && store.customFurnitureEnabled && <KitchenSheet onClose={closeSheet} onSave={onSave} />}
+      {!readOnly && !walking && store.kitchenModule && store.customFurnitureEnabled && <KitchenModuleSheet id={store.kitchenModule} />}
+      {!readOnly && !walking && store.kitchenPicker && store.customFurnitureEnabled && (
+        <PickerBoundary key={`${store.kitchenPicker.kind}:${store.kitchenPicker.scope}:${store.kitchenPicker.moduleId ?? store.kitchenPicker.runId ?? ''}`}>
+          <Suspense fallback={null}>
+            <KitchenOptionPicker target={store.kitchenPicker} />
+          </Suspense>
+        </PickerBoundary>
+      )}
+      {!readOnly && !walking && store.kitchenModulePicker && store.customFurnitureEnabled && (
+        <PickerBoundary>
+          <Suspense fallback={null}>
+            <KitchenModulePicker />
+          </Suspense>
+        </PickerBoundary>
+      )}
+      {!readOnly && <KitchenAnnouncer />}
       {store.sheet === 'cost' && <CostSheet onClose={closeSheet} />}
       {!readOnly && !walking && store.sheet === 'issues' && <IssuesSheet onClose={closeSheet} />}
       {!readOnly && !walking && store.sheet === 'guests' && <GuestListSheet onClose={closeSheet} />}
@@ -447,5 +486,6 @@ export function EditorShell({
       {/* LV-8i: the full-screen render view (flag VITE_RENDER; a build without it drops this and the lazy chunks behind it). */}
       {import.meta.env.VITE_RENDER === 'true' && <RenderHost />}
     </div>
+    </CostSummaryProvider>
   );
 }

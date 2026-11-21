@@ -75,6 +75,19 @@ function modularWorstCase(): SceneDocument {
   return SceneDocumentSchema.parse({ ...base, items: [...base.items.slice(4), ...members], compositions });
 }
 
+/**
+ * MOD-7 7b: the MOD-1a worst case with 2 posed (free) members per composition, each still carrying its `attach` (the
+ * schema alone allows both; validation refuses it), so the record is strictly larger than any valid one. Poses unrounded.
+ */
+function freeModulesWorstCase(): SceneDocument {
+  const scene = modularWorstCase();
+  const compositions = scene.compositions!.map((comp) => ({
+    ...comp,
+    modules: comp.modules.map((m, i) => (i >= 6 ? { ...m, pose: { x: float(-5), z: float(4), rotationY: float(2) } } : m)),
+  }));
+  return SceneDocumentSchema.parse({ ...scene, compositions });
+}
+
 const bodyOf = (scene: SceneDocument) =>
   Buffer.byteLength(JSON.stringify({ scene, baseVersion: 123, name: 'x'.repeat(80), autosave: true }));
 
@@ -229,6 +242,28 @@ describe('LV-8g design layer payload: eight skylights with every field filled (s
   });
 });
 
+describe('LV-8f-4 design layer payload: eight designed wall openings with every field filled', () => {
+  const cm = (n: number) => Math.round(n * 100) / 100;
+  const wallOpenings = (): NonNullable<SceneDocument['designZones']> =>
+    Array.from({ length: DESIGN_LIMITS.wallOpenings }, (_, i) => ({
+      id: `wall-opening-${i}`, kind: 'WALL_OPENING' as const, name: 'Balkon kapısı', wallId: uuid(9_000 + i), type: 'DOOR' as const, openingKind: 'SLIDING_DOOR' as const,
+      along: cm(1.5 + i), width: cm(1.5), height: cm(2.1), sillHeight: 0, swing: 'INWARD_LEFT' as const, productId: uuid(12_000 + i), createdByItemId: uuid(13_000 + i),
+    }));
+  it('adds about two kB, and a layer filled to the byte budget around them still fits the body limit on the worst-case scene', () => {
+    const own = designZonesBytes(wallOpenings());
+    console.info(`8f-4: eight full wall openings ${own} B (${Math.round(own / 8)} B each); budget ${DESIGN_LIMITS.bytes} B`);
+    expect(own).toBeLessThan(3_000);
+    const filled: NonNullable<SceneDocument['designZones']> = [...wallOpenings()];
+    for (let i = 0; i < 64; i++) {
+      const zone = { id: `wall-zone-${i}`, kind: 'WALL_ZONE' as const, wallId: uuid(9_000 + (i % 8)), from: cm(i % 5), to: cm((i % 5) + 1), bottom: 0.5, top: 2.4, protrusion: 0.05, finish: { key: 'wall/paint-white', productId: uuid(7_000 + i), variantId: uuid(8_000 + i) } };
+      if (designZonesBytes([...filled, zone]) > DESIGN_LIMITS.bytes) break;
+      filled.push(zone);
+    }
+    expect(designZonesBytes(filled)).toBeLessThanOrEqual(DESIGN_LIMITS.bytes);
+    expect(bodyOf({ ...worstCase(), designZones: filled })).toBeLessThan(DESIGN_BODY_LIMIT);
+  });
+});
+
 describe('MOD-1a design save payload', () => {
   it('keeps 200 placements: 188 ordinary items, 8 runs and 4 compositions (+28 net items)', () => {
     const scene = modularWorstCase();
@@ -243,6 +278,15 @@ describe('MOD-1a design save payload', () => {
   // target 0.9 × 196,608 = 176,947 B, so 3,223 B headroom. Over it: lower the caps first (MOD-00 §4.5).
   it('stays under 90 % of the design body limit with 4 × 8 compositions', () => {
     const bytes = bodyOf(modularWorstCase());
+    expect(bytes).toBeLessThanOrEqual(Math.floor(LIMIT));
+  });
+
+  // MOD-7 7b: 4 compositions × 2 posed members add ~0.6 kB, inside the 3,223 B headroom above.
+  it('MOD-7 7b: stays under 90 % of the design body limit with 2 posed members in each of the 4 compositions', () => {
+    const scene = freeModulesWorstCase();
+    expect(scene.compositions!.flatMap((c) => c.modules).filter((m) => m.pose !== undefined)).toHaveLength(8);
+    const bytes = bodyOf(scene);
+    expect(bytes - bodyOf(modularWorstCase())).toBeLessThan(800);
     expect(bytes).toBeLessThanOrEqual(Math.floor(LIMIT));
   });
 });

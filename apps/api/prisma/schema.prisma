@@ -59,6 +59,7 @@ model User {
   refreshTokens      RefreshToken[]
   rooms              Room[]
   homes              Home[]
+  homeDesigns        HomeDesign[]
   /// P3-8a: the user's buildings (hard-deleted with the account's content, see AccountDeletionService).
   buildings          Building[]
   roomObjectCrops    RoomObjectCrop[]
@@ -572,6 +573,9 @@ enum RoomType {
   CLINIC
   SCHOOL
   WAREHOUSE
+  ENTRANCE
+  TERRACE
+  GARDEN
 }
 
 model Category {
@@ -1581,6 +1585,7 @@ enum RoomSource {
   CONFIGURATOR_POLYGON
   TEMPLATE
   CAPTURE
+  ARKIT
 }
 
 enum RoomCaptureStatus {
@@ -1898,6 +1903,10 @@ model Design {
   version       Int       @default(1) // server-assigned monotonic (FR-DSN-11)
   itemCount     Int       @default(0) @map("item_count")
   thumbnailUrl  String?   @map("thumbnail_url")
+  /// P3-7: the home design set this design is a member of (at most one); null = a standalone design. Only a design of a room of the
+  /// set's own home can be a member (composite foreign key with `homeId`). The migration adds the partial unique index
+  /// (home_design_id, room_id) WHERE deleted_at IS NULL AND home_design_id IS NOT NULL by hand: one live member per room and set.
+  homeDesignId  String?   @map("home_design_id")
   createdAt     DateTime  @default(now()) @map("created_at")
   updatedAt     DateTime  @updatedAt @map("updated_at")
   deletedAt     DateTime? @map("deleted_at")
@@ -1905,6 +1914,7 @@ model Design {
   user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   room     Room      @relation(fields: [roomId], references: [id], onDelete: Cascade)
   home     Home?     @relation(fields: [homeId], references: [id], onDelete: Cascade)
+  homeDesign HomeDesign? @relation(fields: [homeDesignId, homeId], references: [id, homeId], onDelete: NoAction)
   messages Message[]
   shares DesignShare[]
   copyInvites DesignCopyInvite[]
@@ -1930,6 +1940,9 @@ model Home {
   outerWallThickness Float? @map("outer_wall_thickness")
   /// P3-8a/8c: the plan's north direction, radians; null = not set.
   northAngle         Float? @map("north_angle")
+  /// P3-9 S5: the exterior settings (`HomeExterior` of @keyif/scene-schema: roof, facade, ground, plot; at most 2 kB); null = derived defaults.
+  /// Validated by `HomeExteriorSchema` in the API (strict, versioned) and never shared, listed or copied with a design.
+  exterior           Json?
   createdAt DateTime  @default(now()) @map("created_at")
   updatedAt DateTime  @updatedAt @map("updated_at")
   deletedAt DateTime? @map("deleted_at")
@@ -1939,11 +1952,35 @@ model Home {
   spaces      HomeSpace[]
   connections HomeConnection[]
   designs     Design[]
+  /// P3-7: the named sets of per-room designs of this home (at most 5 live).
+  homeDesigns HomeDesign[]
   /// P3-8a: the building this home is a unit of (at most one).
   buildingUnit BuildingUnit?
 
   @@index([userId])
   @@map("homes")
+}
+
+/// P3-7 (docs/tasks/mobile/P3-7-home-wide-design.md, Rev 4): a named set of per-room designs of one home. A set is ONE quota unit with or
+/// without members. It holds only its name; the designs keep their own scene and version. The migration adds by hand the partial index
+/// (home_id) WHERE deleted_at IS NULL.
+model HomeDesign {
+  id        String    @id @default(uuid(7))
+  userId    String    @map("user_id")
+  homeId    String    @map("home_id")
+  name      String
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+  deletedAt DateTime? @map("deleted_at")
+
+  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  home    Home     @relation(fields: [homeId], references: [id], onDelete: Cascade)
+  designs Design[]
+
+  /// Target of the composite foreign key of designs (a member's home must be the set's home).
+  @@unique([id, homeId])
+  @@index([userId])
+  @@map("home_designs")
 }
 
 model HomeLevel {
@@ -2013,6 +2050,8 @@ model Building {
   kind       BuildingKind @default(RESIDENTIAL)
   /// Radians, counter-clockwise in plan view from the building frame's -z axis to north.
   northAngle Float?       @map("north_angle")
+  /// P3-8e S3: the exterior settings of the building (`BuildingExterior` of @keyif/scene-schema: roof, wall thickness, ground, plot, door answers, entrance point; at most 8 kB); null = derived defaults.
+  exterior   Json?
   createdAt  DateTime     @default(now()) @map("created_at")
   updatedAt  DateTime     @updatedAt @map("updated_at")
 
@@ -2122,6 +2161,12 @@ model HomeSpace {
   /// P3-3d: where the capture put this space ({x, z, rotationY}) before the user placed it by hand; written the first time a
   /// placed, capture-managed space is moved manually, cleared when a capture layout places the space again. Lets the user restore it.
   scanPose Json? @map("scan_pose")
+  /// P3-5 5b (docs/tasks/mobile/P3-5-resume-later.md Rev 2 D1): where a resumed capture session put this still unplaced space, as
+  /// {key, x, z, rotationY}: `key` is the scan session's UUID, the pose is the space origin's stored-frame pose in that session's
+  /// own frame (metres, radians). Written by the capture layout for capture-managed `placed: false` spaces only; the spaces of one
+  /// home that are unplaced and share a key form a "block" that is placed as one. Cleared (null) by every write that sets
+  /// `placed: true`; moves with the origin shift of a room edit like `scanPose`. Never x/z (those stay the origin while unplaced).
+  sessionPose Json? @map("session_pose")
   /// P3-2: where the submitted capture polygon's origin sits in the stored room frame (room-local metres), so a later
   /// capture layout given in the submitted frame can be compensated; room edits (B4) accumulate their origin shift.
   captureAnchorX Float   @default(0) @map("capture_anchor_x")
@@ -2848,10 +2893,12 @@ model ProductSlugRedirect {
   @@map("product_slug_redirects")
 }
 
-/// MOD-1b: the kind of a modular system. WARDROBE is reserved (refused by `modular_systems_kind_v1` in v1).
+/// MOD-1b: the kind of a modular system. WARDROBE is reserved (refused by `modular_systems_kind_v2`); MOD-9a: STORAGE is a
+/// shelf / bookcase series (category root `depolama`). Kept in the database order (ADD VALUE appends).
 enum ModularSystemKind {
   SOFA
   WARDROBE
+  STORAGE
 }
 
 /// MOD-1b: DRAFT -> ACTIVE, ACTIVE <-> HIDDEN only (`modular_systems_status_path`).

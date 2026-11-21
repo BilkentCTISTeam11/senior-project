@@ -1,8 +1,11 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, type CSSProperties, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useLocation } from 'react-router';
 import { useTranslation } from 'react-i18next';
-import { MessageCircle, X, ArrowUpRight } from 'lucide-react';
+import { Sparkles, ArrowUpRight } from 'lucide-react';
+import { useMobileActionBarOffset, useScrollCollapse } from './launcherLayout';
+import { AiPanelHero, aiPanelIconButton, aiPanelIconDisc } from './AiPanelHero';
+import type { AssistantPanel } from './Assistant';
 
 const Assistant = lazy(async () => ({ default: (await import('./Assistant')).Assistant }));
 export function FloatingAssistant() {
@@ -15,7 +18,10 @@ function Launcher() {
   const { t } = useTranslation();
   const [enabled, setEnabled] = useState(false);
   const [open, setOpen] = useState(false);
+  const [focused, setFocused] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
+  const barOffset = useMobileActionBarOffset();
+  const compact = useScrollCollapse(open || focused);
   useEffect(() => {
     const controller = new AbortController();
     void fetch('/api/v1/chat/config', { signal: controller.signal, credentials: 'include' })
@@ -28,6 +34,12 @@ function Launcher() {
       .catch(() => undefined);
     return () => controller.abort();
   }, []);
+  // Lets the layout reserve room under the last row of content for the launcher.
+  useEffect(() => {
+    if (!enabled) return;
+    document.documentElement.dataset.aiLauncher = '';
+    return () => void delete document.documentElement.dataset.aiLauncher;
+  }, [enabled]);
   if (!enabled) return null;
   return (
     <>
@@ -35,11 +47,23 @@ function Launcher() {
         ref={trigger}
         aria-haspopup="dialog"
         aria-expanded={open}
+        aria-label={t('assistant.title')}
+        data-compact={compact}
+        style={barOffset === null ? undefined : ({ '--launcher-bottom': `${barOffset}px` } as CSSProperties)}
         onClick={() => setOpen(true)}
-        className="fixed bottom-24 right-4 z-30 inline-flex h-12 items-center gap-2 rounded-full bg-emerald-500 px-5 font-semibold text-white shadow-lg shadow-ink-950/15 transition-colors hover:bg-emerald-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500 max-sm:size-12 max-sm:justify-center max-sm:px-0 md:bottom-6 md:right-6"
+        onFocus={(event) => {
+          // Only keyboard focus pins the button; a mouse click must not keep it visible forever.
+          try {
+            setFocused(event.currentTarget.matches(':focus-visible'));
+          } catch {
+            setFocused(true);
+          }
+        }}
+        onBlur={() => setFocused(false)}
+        className="ai-launcher fixed cursor-pointer bottom-[var(--launcher-bottom,6rem)] right-4 z-30 inline-flex h-12 items-center rounded-full pl-4 pr-5 font-semibold text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 max-md:size-12 max-md:justify-center max-md:px-0 md:bottom-6 md:right-6"
       >
-        <MessageCircle aria-hidden className="size-5" />
-        <span className="max-sm:sr-only">{t('assistant.title')}</span>
+        <Sparkles aria-hidden className="size-[18px] max-md:size-5" />
+        <span className="ai-launcher-label max-md:sr-only">{t('assistant.title')}</span>
       </button>
       {open && (
         <AssistantDialog
@@ -52,6 +76,8 @@ function Launcher() {
     </>
   );
 }
+/** Chat-only use of the editor panel chrome: no home view, no design actions. */
+const dialogPanel: AssistantPanel = { view: 'chat', home: () => null, onChat: () => undefined };
 export function AssistantDialog({ onClose, designId }: { onClose: () => void; designId?: string }) {
   const { t } = useTranslation();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -103,37 +129,31 @@ export function AssistantDialog({ onClose, designId }: { onClose: () => void; de
           }
         }
       }}
-      className="fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none overflow-hidden border-0 bg-white p-0 text-ink-950 backdrop:bg-ink-950/30 motion-safe:animate-toast-in md:inset-y-3 md:left-auto md:right-3 md:h-[calc(100dvh-1.5rem)] md:w-[440px] md:rounded-2xl md:border md:border-ink-200 md:shadow-lg"
+      className="fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none overflow-hidden border-0 bg-ink-50 p-0 text-ink-950 backdrop:bg-ink-950/30 motion-safe:animate-toast-in md:inset-y-3 md:left-auto md:right-3 md:h-[calc(100dvh-1.5rem)] md:w-[440px] md:rounded-2xl md:border md:border-ink-200 md:shadow-lg"
     >
-      <Suspense fallback={<p className="p-4">{t('assistant.loading')}</p>}>
-        <Assistant
-          designId={designId}
-          onPlacementConfirmed={onClose}
-          header={{
-            titleId: 'assistant-heading',
-            actions: (
-              <>
-                <Link
-                  to="/assistant"
-                  aria-label={t('assistant.fullPage')}
-                  className="inline-flex size-10 items-center justify-center rounded-full text-ink-700 hover:bg-ink-100 focus-visible:outline-2 focus-visible:outline-emerald-500"
-                >
-                  <ArrowUpRight className="size-5" aria-hidden />
-                </Link>
-                <button
-                  aria-label={t('assistant.close')}
-                  onClick={onClose}
-                  // The panel loads lazily: the close button may mount after the effect above ran.
-                  autoFocus
-                  className="inline-flex size-10 items-center justify-center rounded-full text-ink-700 hover:bg-ink-100 focus-visible:outline-2 focus-visible:outline-emerald-500"
-                >
-                  <X className="size-5" aria-hidden />
-                </button>
-              </>
-            ),
-          }}
+      {/* Same copper -> sage surface and hero as the editor's Renoda AI panel; the hero renders before the lazy chat loads. */}
+      <div className="ai-panel-shell flex h-full min-h-0 flex-col overflow-hidden font-sans text-ink-950">
+        <AiPanelHero
+          compact
+          titleVisible
+          heading="h1"
+          headingId="assistant-heading"
+          title={t('assistant.title')}
+          close={{ label: closeLabel, onClick: onClose }}
+          endActions={
+            <Link to="/assistant" aria-label={t('assistant.fullPage')} className={aiPanelIconButton}>
+              <span className={aiPanelIconDisc}>
+                <ArrowUpRight className="size-5" aria-hidden />
+              </span>
+            </Link>
+          }
         />
-      </Suspense>
+        <div className="min-h-0 flex-1">
+          <Suspense fallback={<p className="p-4">{t('assistant.loading')}</p>}>
+            <Assistant designId={designId} onPlacementConfirmed={onClose} panel={dialogPanel} />
+          </Suspense>
+        </div>
+      </div>
     </dialog>,
     document.body,
   );

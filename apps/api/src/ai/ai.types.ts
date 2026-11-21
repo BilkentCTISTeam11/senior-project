@@ -42,6 +42,9 @@ export type AiFeature = keyof typeof AI_TOKEN_CAPS;
 export const AI_CAPTURE_FEATURES = ['capture-precheck', 'capture-build', 'capture-review', 'capture-judge'] as const satisfies readonly AiFeature[];
 export type AiCaptureFeature = (typeof AI_CAPTURE_FEATURES)[number];
 
+/** AI-30: the chat features, summed together against AI_CHAT_MONTHLY_BUDGET_USD (inside the whole-app ceiling). */
+export const AI_CHAT_FEATURES = ['chat', 'chat-router', 'chat-worker'] as const satisfies readonly AiFeature[];
+
 export function isCaptureFeature(feature: AiFeature): feature is AiCaptureFeature {
   return (AI_CAPTURE_FEATURES as readonly AiFeature[]).includes(feature);
 }
