@@ -15,7 +15,7 @@ değişiklikleri durur. Yeni not geldikçe bu dosyayı güncelliyorum.
 4. **Doğrulama taramaları:** salon, mutfak, bir yatak odası; tek oda ve ev modunda, aynı gün, test hesabıyla.
 5. **Test hesabında boyuta göre otomatik yerleştirme** (`ROOM_MATCH_SIZE_AUTO_MODE=fits`, yalnız senin hesabın) canlıda
    açılacaksa onayın.
-6. **Demoya genel modelleri yükleme (N9c):** yerel demo DB'sinde hiç genel model (şablon) yok; ürünü olmayan her eşya
+6. ~~**Demoya genel modelleri yükleme (N9c):**~~ yapıldı 2026-11-21 (34 model). yerel demo DB'sinde hiç genel model (şablon) yok; ürünü olmayan her eşya
    kutu görünüyor. Komut senin (demo DB'sine yazar): `renoda-demo5` içinde
    `pnpm --filter @keyif/api proxy-meshes:import --admin <demo admin e-postan> --dry-run`, çıktı temizse `--dry-run`
    olmadan. Testten önce yapılırsa test turu genel modelleri de gösterir.
@@ -59,6 +59,12 @@ Kod bunları beklemeden ilerliyor. Gerçek müşteriye, canlı açılışa ve ya
 - Testten sonra: `M9-2-phase1-results.md`, M9-7b eşik notu (§14.6 M3).
 
 ## Günlük
+
+- **2026-11-21 (N9 demoda):** 34 genel model demoya yüklendi (senin komutun). Gevşetilmiş kural (a4694e52, 6d91c3cb;
+  mimar ve kod incelemesi, engelleyici bulgu yok) demoda (demo/all5 0ced0b75). Gerçek taramalarda genel model 19 → 66/85.
+  Eşleştirici 16 Kasım'dan beri eski kodla çalışıyordu; yeniden başlatıldı (p1b.6). Yeniden başlatma betikleri:
+  `~/m9-backups/matcher-run.sh` (gizli bilgiler `matcher.env`, chmod 600) ve `~/m9-backups/web-run.sh`. Test listesine
+  **M9-29** eklendi.
 
 - **2026-11-21 (N9 genel model ölçümü, `M9-N9-generic-fallback-spec.md`):** Demoda şablon tablosu boş. 34 hazır CC0
   şablon yüklense bile bugünkü kuralla gerçek taramalardaki 85 eşyanın yalnız 19'u (%22) model bulur, çünkü şablonların
