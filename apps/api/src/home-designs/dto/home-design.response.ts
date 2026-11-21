@@ -45,3 +45,25 @@ export class HomeDesignCostResponse {
   @ApiProperty({ ...OBJECTS, description: 'Kitchen run quantities for a quote (no price, never in the total), each with its roomId' }) runLines!: Record<string, unknown>[];
   @ApiProperty({ type: [String] }) unpriced!: string[];
 }
+
+export class HomeDesignApplyRoomResponse {
+  @ApiProperty({ format: 'uuid' }) roomId!: string;
+  @ApiProperty({ format: 'uuid' }) designId!: string;
+  @ApiProperty({ description: 'The design’s NEW version (the base version of an undo)' }) version!: number;
+  @ApiProperty({ description: 'The member was created by this call (it had none); an undo restores its previous values, it does not delete it' }) created!: boolean;
+  @ApiProperty({
+    type: 'object',
+    nullable: true,
+    additionalProperties: true,
+    description: 'The value the touched field had before (a `MaterialRef`, or the whole baseboard; `null` = the field was absent): send it back under `restore[roomId]` to undo.',
+  })
+  previous!: Record<string, unknown> | null;
+  @ApiProperty({ description: 'Zone finishes (`designZones`) of this room that kept their own finish' }) zonesKept!: number;
+}
+
+export class HomeDesignApplyResponse {
+  @ApiProperty({ format: 'uuid' }) homeDesignId!: string;
+  @ApiProperty({ enum: ['SET_FLOOR', 'SET_DEFAULT_WALL', 'SET_CEILING', 'SET_BASEBOARD'] }) op!: string;
+  @ApiProperty({ type: [HomeDesignApplyRoomResponse], description: 'One entry per target room, by design id' }) rooms!: HomeDesignApplyRoomResponse[];
+  @ApiProperty({ description: 'Zone finishes kept over all rooms (for the confirmation text)' }) zonesKept!: number;
+}

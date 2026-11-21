@@ -3364,6 +3364,26 @@ export interface paths {
         patch: operations["HomeDesignsController_rename_v1"];
         trace?: never;
     };
+    "/api/v1/home-designs/{id}/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Bulk finish: one floor, wall, ceiling or baseboard on several rooms at once, all or nothing
+         * @description The body is an operation, never a scene: `op` (SET_FLOOR, SET_DEFAULT_WALL, SET_CEILING, SET_BASEBOARD), `value` (a MaterialRef) xor `restore` (the inverse: `{roomId: previous value | null}`), `target` (`{levelId}` or `{roomIds}`, at most 64 rooms) and `baseVersions` (`{designId: version}` of every existing member design of the target). Zone floors (`designZones`) keep their own finish (`zonesKept`). A target room without a member gets one (no quota unit). Every design runs the full save path. One transaction: a stale or missing base version is 409 VERSION_CONFLICT `details.designIds`, a BLOCK in any room is 400 PLACEMENT_BLOCKED `details.perRoom`, and nothing is written. The answer carries the new versions and, per room, the previous value of the touched field: undo is this call again with `restore` and those versions (409 after any further edit). Owner only.
+         */
+        post: operations["HomeDesignsController_apply_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/home-designs/{id}/contents": {
         parameters: {
             query?: never;
@@ -5863,6 +5883,26 @@ export interface components {
             /** @description TRY total of the applied selection (AI-20a: accepted suggestion deltas included, so it may be negative). */
             totalTry: number;
         };
+        ApplyHomeDesignDto: {
+            /** @description `{designId: version}` of every EXISTING member design of the target rooms, as the client last saw them; a missing or stale one is 409. */
+            baseVersions: {
+                [key: string]: number;
+            };
+            /** @enum {string} */
+            op: "SET_FLOOR" | "SET_DEFAULT_WALL" | "SET_CEILING" | "SET_BASEBOARD";
+            /** @description The inverse of an earlier apply: `{roomId: previous value | null}` for every target room, exactly as the earlier answer reported it. Exactly one of `value` and `restore`. */
+            restore?: {
+                [key: string]: unknown;
+            };
+            /** @description `{levelId}` (the placed live rooms of that level of the set’s home) or `{roomIds}` (1 to 64 rooms of the home). */
+            target: {
+                [key: string]: unknown;
+            };
+            /** @description The finish to set: a `MaterialRef` `{key, productId?, variantId?, colorHex?}` (`colorHex` needs `material-color-v1`, never on a baseboard). Exactly one of `value` and `restore`. */
+            value?: {
+                [key: string]: unknown;
+            };
+        };
         ApplyOpeningProductDto: {
             /**
              * Format: date-time
@@ -8360,6 +8400,32 @@ export interface components {
             role: number;
             /** @description Non-finite or zero size, and objects that failed validation */
             size: number;
+        };
+        HomeDesignApplyResponse: {
+            /** Format: uuid */
+            homeDesignId: string;
+            /** @enum {string} */
+            op: "SET_FLOOR" | "SET_DEFAULT_WALL" | "SET_CEILING" | "SET_BASEBOARD";
+            /** @description One entry per target room, by design id */
+            rooms: components["schemas"]["HomeDesignApplyRoomResponse"][];
+            /** @description Zone finishes kept over all rooms (for the confirmation text) */
+            zonesKept: number;
+        };
+        HomeDesignApplyRoomResponse: {
+            /** @description The member was created by this call (it had none); an undo restores its previous values, it does not delete it */
+            created: boolean;
+            /** Format: uuid */
+            designId: string;
+            /** @description The value the touched field had before (a `MaterialRef`, or the whole baseboard; `null` = the field was absent): send it back under `restore[roomId]` to undo. */
+            previous: {
+                [key: string]: unknown;
+            } | null;
+            /** Format: uuid */
+            roomId: string;
+            /** @description The design’s NEW version (the base version of an undo) */
+            version: number;
+            /** @description Zone finishes (`designZones`) of this room that kept their own finish */
+            zonesKept: number;
         };
         HomeDesignCostResponse: {
             /** @description Configured modules for a quote (no price), each with its roomId */
@@ -17670,6 +17736,61 @@ export interface operations {
                 };
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    HomeDesignsController_apply_v1: {
+        parameters: {
+            query?: never;
+            header: {
+                "x-scene-capabilities": string;
+                /** @description The scene capabilities the client can save without loss, as on `PUT /designs/:id` (each target design is saved through the same rules). */
+                "X-Scene-Capabilities"?: string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApplyHomeDesignDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeDesignApplyResponse"];
+                };
+            };
+            /** @description VALIDATION_FAILED, PLACEMENT_BLOCKED (details.perRoom), NO_TARGET_ROOMS, ROOM_NOT_DESIGNABLE */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description VERSION_CONFLICT (details.designIds), SCENE_CAPABILITY_REQUIRED */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

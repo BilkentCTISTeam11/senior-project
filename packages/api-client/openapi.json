@@ -293,6 +293,47 @@
         ],
         "type": "object"
       },
+      "ApplyHomeDesignDto": {
+        "properties": {
+          "baseVersions": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "`{designId: version}` of every EXISTING member design of the target rooms, as the client last saw them; a missing or stale one is 409.",
+            "type": "object"
+          },
+          "op": {
+            "enum": [
+              "SET_FLOOR",
+              "SET_DEFAULT_WALL",
+              "SET_CEILING",
+              "SET_BASEBOARD"
+            ],
+            "type": "string"
+          },
+          "restore": {
+            "additionalProperties": true,
+            "description": "The inverse of an earlier apply: `{roomId: previous value | null}` for every target room, exactly as the earlier answer reported it. Exactly one of `value` and `restore`.",
+            "type": "object"
+          },
+          "target": {
+            "additionalProperties": true,
+            "description": "`{levelId}` (the placed live rooms of that level of the set’s home) or `{roomIds}` (1 to 64 rooms of the home).",
+            "type": "object"
+          },
+          "value": {
+            "additionalProperties": true,
+            "description": "The finish to set: a `MaterialRef` `{key, productId?, variantId?, colorHex?}` (`colorHex` needs `material-color-v1`, never on a baseboard). Exactly one of `value` and `restore`.",
+            "type": "object"
+          }
+        },
+        "required": [
+          "op",
+          "target",
+          "baseVersions"
+        ],
+        "type": "object"
+      },
       "ApplyOpeningProductDto": {
         "properties": {
           "baseUpdatedAt": {
@@ -9125,6 +9166,82 @@
           "footprint",
           "outside",
           "aboveCeiling"
+        ],
+        "type": "object"
+      },
+      "HomeDesignApplyResponse": {
+        "properties": {
+          "homeDesignId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "op": {
+            "enum": [
+              "SET_FLOOR",
+              "SET_DEFAULT_WALL",
+              "SET_CEILING",
+              "SET_BASEBOARD"
+            ],
+            "type": "string"
+          },
+          "rooms": {
+            "description": "One entry per target room, by design id",
+            "items": {
+              "$ref": "#/components/schemas/HomeDesignApplyRoomResponse"
+            },
+            "type": "array"
+          },
+          "zonesKept": {
+            "description": "Zone finishes kept over all rooms (for the confirmation text)",
+            "type": "number"
+          }
+        },
+        "required": [
+          "homeDesignId",
+          "op",
+          "rooms",
+          "zonesKept"
+        ],
+        "type": "object"
+      },
+      "HomeDesignApplyRoomResponse": {
+        "properties": {
+          "created": {
+            "description": "The member was created by this call (it had none); an undo restores its previous values, it does not delete it",
+            "type": "boolean"
+          },
+          "designId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "previous": {
+            "additionalProperties": true,
+            "description": "The value the touched field had before (a `MaterialRef`, or the whole baseboard; `null` = the field was absent): send it back under `restore[roomId]` to undo.",
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "roomId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "version": {
+            "description": "The design’s NEW version (the base version of an undo)",
+            "type": "number"
+          },
+          "zonesKept": {
+            "description": "Zone finishes (`designZones`) of this room that kept their own finish",
+            "type": "number"
+          }
+        },
+        "required": [
+          "roomId",
+          "designId",
+          "version",
+          "created",
+          "previous",
+          "zonesKept"
         ],
         "type": "object"
       },
@@ -31211,6 +31328,100 @@
           }
         ],
         "summary": "Rename a design set",
+        "tags": [
+          "home-designs"
+        ]
+      }
+    },
+    "/api/v1/home-designs/{id}/apply": {
+      "post": {
+        "description": "The body is an operation, never a scene: `op` (SET_FLOOR, SET_DEFAULT_WALL, SET_CEILING, SET_BASEBOARD), `value` (a MaterialRef) xor `restore` (the inverse: `{roomId: previous value | null}`), `target` (`{levelId}` or `{roomIds}`, at most 64 rooms) and `baseVersions` (`{designId: version}` of every existing member design of the target). Zone floors (`designZones`) keep their own finish (`zonesKept`). A target room without a member gets one (no quota unit). Every design runs the full save path. One transaction: a stale or missing base version is 409 VERSION_CONFLICT `details.designIds`, a BLOCK in any room is 400 PLACEMENT_BLOCKED `details.perRoom`, and nothing is written. The answer carries the new versions and, per room, the previous value of the touched field: undo is this call again with `restore` and those versions (409 after any further edit). Owner only.",
+        "operationId": "HomeDesignsController_apply_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-scene-capabilities",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The scene capabilities the client can save without loss, as on `PUT /designs/:id` (each target design is saved through the same rules).",
+            "in": "header",
+            "name": "X-Scene-Capabilities",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyHomeDesignDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomeDesignApplyResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "VALIDATION_FAILED, PLACEMENT_BLOCKED (details.perRoom), NO_TARGET_ROOMS, ROOM_NOT_DESIGNABLE"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "VERSION_CONFLICT (details.designIds), SCENE_CAPABILITY_REQUIRED"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Bulk finish: one floor, wall, ceiling or baseboard on several rooms at once, all or nothing",
         "tags": [
           "home-designs"
         ]

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { AREA_OUTLINE_CAPABILITY, AREA_OUTLINE_CAPABILITY_PUBLISHED, BUILDING_EXTERIOR_CAPABILITY_PUBLISHED, CATALOG_CAPABILITIES, HOME_DESIGN_CAPABILITY_PUBLISHED } from './capabilities';
+import { AREA_OUTLINE_CAPABILITY, AREA_OUTLINE_CAPABILITY_PUBLISHED, BUILDING_EXTERIOR_CAPABILITY_PUBLISHED, CATALOG_CAPABILITIES, HOME_DESIGN_APPLY_CAPABILITY, HOME_DESIGN_APPLY_CAPABILITY_PUBLISHED, HOME_DESIGN_CAPABILITY_PUBLISHED } from './capabilities';
 
 describe('CATALOG_CAPABILITIES', () => {
   it('lists well-formed unique keys', () => {
@@ -52,5 +52,11 @@ describe('CATALOG_CAPABILITIES', () => {
   it('reports the home design sets of P3-7 S1-S4 (published once all four landed, Rev 4)', () => {
     expect(HOME_DESIGN_CAPABILITY_PUBLISHED).toBe(true);
     expect(CATALOG_CAPABILITIES).toContain('home-design@1');
+  });
+
+  it('defines home-design-apply@1 (P3-7 S6) and does not publish it until the web dialog lands', () => {
+    expect(HOME_DESIGN_APPLY_CAPABILITY).toBe('home-design-apply@1');
+    expect(HOME_DESIGN_APPLY_CAPABILITY_PUBLISHED).toBe(false);
+    expect(CATALOG_CAPABILITIES).not.toContain('home-design-apply@1');
   });
 });
