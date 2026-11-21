@@ -174,3 +174,58 @@ describe('66-E E3 notices', () => {
     expect((tr as never as { editor: { surface: Record<string, string> } }).editor.surface['fold-fit']).toBe('Bu yatağa uygun katlı boyut yok');
   });
 });
+
+describe('66-E notice rules: a refusal reason only when refused, "shown folded" when placed folded', () => {
+  beforeEach(() => vi.stubEnv('VITE_DECLARE_BEDDING_DRAPE', '1'));
+  afterEach(() => vi.unstubAllEnvs());
+  const ray = (x: number, z: number) => state().previewSurface({ x, y: 4, z }, { x: 0, y: -1, z: 0 });
+
+  it('a 180 duvet on a 120 bed through addOnTop: folded, notice is the info text', () => {
+    load([bedItem(120)], false);
+    expect(state().addOnTop('bed', family[5]!).ok).toBe(true);
+    expect(guests()[0]!.fold).toBe(true);
+    expect(state().placementNotice).toBe('editor.bedding.folded');
+  });
+
+  it('a 180 duvet on a 120 bed through the surface pick (add, tap, place): folded, notice stays the info text', () => {
+    load([bedItem(120)], false);
+    expect(state().addItem(family[5]!).ok).toBe(true);
+    ray(3, 3.3);
+    expect(state().surfacePick!.reason).toBeNull();
+    expect(state().placeSurface()).toBe(true);
+    expect(guests()[0]!.fold).toBe(true);
+    expect(state().placementNotice).toBe('editor.bedding.folded');
+  });
+
+  it('replacing a draped duvet by the 180 on a 120 bed: folded, info text', () => {
+    load([bedItem(120)], false);
+    expect(state().addOnTop('bed', family[2]!).ok).toBe(true);
+    expect('fold' in guests()[0]!).toBe(false);
+    expect(state().replaceItem(guests()[0]!.id, family[5]!).ok).toBe(true);
+    expect(guests()[0]!.fold).toBe(true);
+    expect(state().placementNotice).toBe('editor.bedding.folded');
+  });
+
+  it('a placement that fits nowhere is refused with its reason and adds nothing', () => {
+    load([bedItem(90)], false);
+    const before = state().scene;
+    const r = state().addOnTop('bed', family[5]!);
+    expect(r.ok).toBe(false);
+    expect(state().scene).toBe(before);
+    expect(state().placementNotice === null || state().placementNotice!.startsWith('editor.bedding.')).toBe(true);
+    if (!r.ok) expect(r.reason).toMatch(/^editor\.surface\.fold-fit$/);
+  });
+
+  it('an explicit toggle that is refused keeps its reason; a successful toggle shows no notice', () => {
+    load([bedItem(120)], false);
+    state().addOnTop('bed', family[5]!);
+    const id = guests()[0]!.id;
+    expect(state().setBeddingFold(id, false).ok).toBe(false);
+    expect(state().placementNotice).toMatch(/^editor\.surface\.fold-/);
+    load([bedItem(160)]);
+    state().addOnTop('bed', family[4]!);
+    const draped160 = guests()[0]!.id;
+    expect(state().setBeddingFold(draped160, true).ok).toBe(true);
+    expect(state().placementNotice).toBeNull();
+  });
+});

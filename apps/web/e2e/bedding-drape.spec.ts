@@ -228,6 +228,8 @@ test('a 180 duvet chosen on a 120 bed is placed folded with the notice and canno
   expect(folded!.y).toBeCloseTo(seatOf('bed120'), 4);
   expect(folded!.z + 0.6 / 2).toBeCloseTo(bedZ('bed120').max, 3); // the 180 fold footprint is 1.10 x 0.60
   await expect(page.getByText('Yorgan katlı gösterildi')).toBeVisible();
+  await expect(page.getByText('Bu yorgan bu yatakta katlı gösterilmeli')).toHaveCount(0); // the refusal reason is not shown for an automatic fold
+  await phoneShot(page, 'folded-180-on-120'); // the evidence shows the "shown folded" notice, taken before the refused un-fold below
   expect(await blocksOf(page)).toEqual([]);
   const checked = await serverCheck(request, designId, await sceneItems(page));
   expect(checked.body.validation!.issues.filter((i) => i.severity === 'BLOCK')).toEqual([]);
@@ -235,7 +237,7 @@ test('a 180 duvet chosen on a 120 bed is placed folded with the notice and canno
   const result = await storeEval(page, (s: any, id: string) => s.getState().setBeddingFold(id, false), folded!.id);
   expect(result.ok).toBe(false);
   expect(await guestsOf(page)).toEqual([folded]);
-  await phoneShot(page, 'folded-180-on-120');
+  await expect(page.getByText('Bu yorgan bu yatakta katlı gösterilmeli')).toBeVisible(); // a genuinely refused un-fold keeps its reason
 });
 
 test('a fitted sheet of the bed width rests at seat - down; a pillow over it rests at the seat plane (the sheet lifts nothing)', async ({ page, request }) => {

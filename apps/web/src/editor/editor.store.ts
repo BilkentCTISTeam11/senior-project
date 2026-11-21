@@ -3441,13 +3441,15 @@ function placeOnCarrier(entry: PendingPlacement, product: EditorProduct, carrier
   // An open host pick (or its tray link) is cancelled first: this placement replaces it.
   if (store.surfacePick || store.pendingPick) store.cancelSurfacePick();
   const before = useEditorStore.getState().scene;
+  const seqBefore = useEditorStore.getState().placementNoticeSeq;
   // Owner decision 2026-11-15: a candidate of THIS surface entry on the MATCH host that replaced the carrier is a matcher placement (the server
   // earns it from the run); anything else is the user's own (MANUAL, counted).
   const guest: PlacedItem = { ...plan.guest, origin: carrierGuestOrigin(scene, carrier, product.id) };
   useEditorStore.getState().commit((s) => ({ ...s, items: [...s.items, guest] }));
   // A refused commit keeps its own notice (a run lock) and the chip.
   if (useEditorStore.getState().scene === before) return { ok: false, reason: RUN_LOCKED };
-  useEditorStore.setState({ ...selectionPatch({ item: guest.id }), placementNotice: null });
+  // 66-E: the commit's own notice ("shown folded", a replaced top) stays.
+  useEditorStore.setState({ ...selectionPatch({ item: guest.id }), ...(useEditorStore.getState().placementNoticeSeq === seqBefore ? { placementNotice: null } : {}) });
   finishPendingChip(entry.id);
   return { ok: true, state: 'placed' };
 }
@@ -4183,6 +4185,7 @@ const state: EditorState = {
     }
     const supported = result.item;
     const before = get().scene;
+    const seqBefore = get().placementNoticeSeq;
     get().commit((s) => ({
       ...s,
       items: reseatGuestHosts(
@@ -4200,7 +4203,8 @@ const state: EditorState = {
     set((s) => ({
       surfacePick: null,
       ...selectionPatch({ item: guest.id }),
-      placementNotice: null,
+      // 66-E: the commit's own notice ("shown folded", a replaced top) stays; a stale refusal reason of the pick goes.
+      ...(s.placementNoticeSeq === seqBefore ? { placementNotice: null } : {}),
       ...(link?.guestId === guest.id
         ? { pendingPlacements: s.pendingPlacements.filter((e) => e.id !== link.entryId), pendingPick: null }
         : {}),
