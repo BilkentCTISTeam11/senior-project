@@ -5,8 +5,10 @@
  * API checks every size × declared value combination of a revision at write time; `resolveConfig` checks one config at
  * runtime (rejection `infeasible`).
  */
-import { type ConfigModuleType, type ConfigOptionDeclaration, type ConfigRevisionPayload, type PlacedItemConfig } from '@keyif/scene-schema';
+import { isStorageModuleType, type ConfigModuleType, type ConfigOptionDeclaration, type ConfigRevisionPayload, type ConfigRevisionPayloadAny, type PlacedItemConfig } from '@keyif/scene-schema';
 import { type HandleStyle, type LineCarcass } from './constants';
+import { resolveStorageInteriorOf } from '../storage/resolve';
+import { type ResolvedInterior } from '../storage/interior';
 import { isWellKnownOption } from './options';
 import { carcassLayout, type CarcassInput, type CarcassIssue, type CarcassIssueReason } from './parts';
 
@@ -35,14 +37,14 @@ export function carcassInputOf(
   payload: Pick<ConfigRevisionPayload, 'slots'> & Partial<Pick<ConfigRevisionPayload, 'finishKinds'>>,
   config: Pick<PlacedItemConfig, 'width' | 'height' | 'depth' | 'options'>,
   line: LineCarcass,
-  { handle, inRun }: { handle: HandleStyle; inRun: boolean },
+  { handle, inRun, interior }: { handle: HandleStyle; inRun: boolean; interior?: ResolvedInterior },
 ): CarcassInput {
   const firstSlotKind = payload.slots?.[0]?.kind;
   return {
     moduleType,
     ...(firstSlotKind ? { firstSlotKind } : {}),
     // D13/R12: an end panel whose revision offers the front finish is drawn in it (rev 1 keeps the carcass).
-    ...(moduleType === 'END_PANEL' && payload.finishKinds?.includes('frontFinish') ? { frontPanel: true } : {}),
+    ...((moduleType === 'END_PANEL' || moduleType === 'STORAGE_END_PANEL') && payload.finishKinds?.includes('frontFinish') ? { frontPanel: true } : {}),
     width: config.width,
     height: config.height,
     depth: config.depth,
@@ -50,6 +52,7 @@ export function carcassInputOf(
     line,
     handle,
     inRun,
+    ...(interior ? { interior } : {}),
   };
 }
 
@@ -83,6 +86,9 @@ function onStepSizesOf(range: Range, extra: number | undefined, limit: number): 
   return [...new Set([...steps, ...standardSizesOf(range, extra)])].sort((a, b) => a - b);
 }
 
+const defaultsOf = (payload: ConfigRevisionPayloadAny): Record<string, OptionValue> =>
+  Object.fromEntries(Object.entries(payload.options).flatMap(([key, declared]) => (declared.default !== undefined ? [[key, declared.default]] : [])));
+
 const valuesOf = (declared: ConfigOptionDeclaration): OptionValue[] =>
   'values' in declared ? [...declared.values] : [...new Set([declared.min, declared.max, ...(declared.default === undefined ? [] : [declared.default])])];
 
@@ -94,7 +100,7 @@ const valuesOf = (declared: ConfigOptionDeclaration): OptionValue[] =>
  */
 export function carcassFeasibility(
   moduleType: ConfigModuleType,
-  payload: ConfigRevisionPayload,
+  payload: ConfigRevisionPayloadAny,
   line: LineCarcass,
   include?: { width: number; height: number; depth: number },
 ): CarcassInfeasible | null {
@@ -120,7 +126,17 @@ export function carcassFeasibility(
       for (const d of depths!)
         for (const options of combos)
           for (const handle of FEASIBILITY_HANDLE_STYLES) {
-            const [issue] = carcassLayout({ ...base, width: w, height: h, depth: d, options, handle, inRun: false }).issues;
+            // CV3-09: a storage module is drawn from its interior at this size (the revision default), resolved like `resolveConfig`.
+            let interior: ResolvedInterior | undefined;
+            if (isStorageModuleType(moduleType)) {
+              const resolved = resolveStorageInteriorOf(payload, moduleType, line, { width: w, height: h, depth: d, options: { ...defaultsOf(payload), ...options } });
+              if (!resolved.ok) {
+                const [first] = resolved.issues;
+                return { ...first!, combination: { width: w, height: h, depth: d, options, handle } };
+              }
+              interior = resolved.interior;
+            }
+            const [issue] = carcassLayout({ ...base, width: w, height: h, depth: d, options, handle, inRun: false, ...(interior ? { interior } : {}) }).issues;
             if (!issue) continue;
             if (issue.reason === 'unsupported' || issue.reason === 'carcass-defaults') return { reason: issue.reason };
             return { ...issue, combination: { width: w, height: h, depth: d, options, handle } };

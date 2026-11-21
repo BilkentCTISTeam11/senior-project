@@ -338,6 +338,12 @@ export function drawers(
   });
 }
 
+/** A front strip with a return behind it (FILLER, WALL panelOnly): the strip faces the run, the return reaches the back. */
+export function fillerStrip(b: Builder, f: Frame, y0: number, y1: number): void {
+  b.box(b.carcass, 'filler-return', 'FILLER', 'carcass', [f.xL, y0, f.zB], [f.xL + Math.min(f.pT, f.W), y1, f.zF - f.fT], 'x', true, FRONT_EDGE);
+  b.box(b.fronts, 'filler-front', 'FILLER', 'front', [f.xL, y0, f.zF - f.fT], [f.xR, y1, f.zF], 'z', true, ALL_EDGES);
+}
+
 /** A standalone floor module draws its own plinth (toe recess from the front) and, for the base family, a worktop-thickness top. */
 export function standalone(b: Builder, f: Frame, worktop: boolean): void {
   if (f.inRun) return;

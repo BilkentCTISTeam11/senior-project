@@ -110,7 +110,9 @@ export type CarcassIssueReason =
   | 'zone-kind'
   | 'zone-front'
   | 'zone-height'
-  | 'zone-count';
+  | 'zone-count'
+  // CV3-09 §4.5: a top box that leaves less than 1.20 m below it.
+  | 'top-box';
 
 /** Why a configuration cannot be built; `part` names the Part (or would-be Part) when there is one. */
 export interface CarcassIssue {

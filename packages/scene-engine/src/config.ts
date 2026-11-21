@@ -17,8 +17,8 @@ import {
 } from '@keyif/scene-schema';
 import { type LineCarcass } from './carcass/constants';
 import { carcassConfigIssues } from './carcass/feasibility';
-import { carcassOptionsOf } from './carcass/options';
-import { resolveInterior, storageClearOf } from './storage/interior';
+import { type ResolvedInterior } from './storage/interior';
+import { resolveStorageInteriorOf } from './storage/resolve';
 
 export type { ConfigDimensionRange, ConfigOptionDeclaration, ConfigRevisionPayload } from '@keyif/scene-schema';
 
@@ -123,11 +123,13 @@ export function resolveConfig(revision: ResolvableRevision, config: PlacedItemCo
     Object.entries(payload.options).flatMap(([key, declared]) => (declared.default !== undefined ? [[key, declared.default]] : [])),
   );
   let resolved: PlacedItemConfig = { ...config, options: { ...defaults, ...config.options } };
+  let interior: ResolvedInterior | undefined;
   // CV3-09 §4.2: storage modules also resolve their interior (rejected, never clamped); an absent one takes the default.
   if (revision.carcass && isStorageModuleType(revision.carcass.moduleType)) {
     const step = resolveStorageInterior(payload, revision.carcass.moduleType, revision.carcass.line, resolved);
     if (!step.ok) return step;
     resolved = step.config;
+    interior = step.interior;
   }
   // CV3-02a: in range but not buildable (e.g. a custom width with one door wider than 0.60 m). Field `carcass.<reason>`.
   if (revision.carcass) {
@@ -140,6 +142,7 @@ export function resolveConfig(revision: ResolvableRevision, config: PlacedItemCo
       depth: resolved.depth,
       options: resolved.options,
       line: revision.carcass.line,
+      ...(interior ? { interior } : {}),
     });
     const reasons = [...new Set(issues.map((i) => i.reason))];
     if (reasons.length) return { ok: false, rejections: reasons.map((reason) => ({ field: `carcass.${reason}`, reason: 'infeasible' })) };
@@ -150,30 +153,20 @@ export function resolveConfig(revision: ResolvableRevision, config: PlacedItemCo
 /**
  * CV3-09 §4.2: the interior step of `resolveConfig` for a storage module type: the config with `interior` filled from the
  * revision default when absent (not for a filler or end panel, which carry none), or one rejection per reason, field
- * `interior.<reason>`. The clear box is the envelope less sides, plinth, bottom and top panel and the top box.
+ * `interior.<reason>`. `interior` is the resolved layout the generators draw.
  */
 export function resolveStorageInterior(
   payload: ConfigRevisionPayloadAny,
   moduleType: ConfigModuleType,
   line: LineCarcass,
   config: PlacedItemConfig,
-): { ok: true; config: PlacedItemConfig } | { ok: false; rejections: ConfigRejection[] } {
+): { ok: true; config: PlacedItemConfig; interior: ResolvedInterior } | { ok: false; rejections: ConfigRejection[] } {
   const declared = 'interior' in payload ? payload.interior : undefined;
-  const clear = storageClearOf(config, line, carcassOptionsOf(config.options).topBox);
-  const result = resolveInterior({
-    moduleType,
-    declared,
-    interior: config.interior,
-    // A corner's legs are provisional until 09c: leg A is the width, leg B the depth, each between its panels.
-    clearW: moduleType === 'STORAGE_CORNER' ? [clear.clearW, storageClearOf({ width: config.depth, height: config.height }, line).clearW] : clear.clearW,
-    clearH: clear.clearH,
-    panelT: clear.panelT,
-    topBox: clear.topBox,
-  });
+  const result = resolveStorageInteriorOf(payload, moduleType, line, config);
   if (!result.ok) {
     const reasons = [...new Set(result.issues.map((i) => i.reason))];
     return { ok: false, rejections: reasons.map((reason) => ({ field: `interior.${reason}`, reason: 'infeasible' })) };
   }
   const carries = declared !== undefined && moduleType !== 'STORAGE_FILLER' && moduleType !== 'STORAGE_END_PANEL';
-  return { ok: true, config: carries ? { ...config, interior: config.interior ?? declared.default } : config };
+  return { ok: true, config: carries ? { ...config, interior: config.interior ?? declared.default } : config, interior: result.interior };
 }

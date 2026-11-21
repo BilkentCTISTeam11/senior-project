@@ -10,6 +10,8 @@
  * between zones) are `panelT` thick and are taken out of the clear size before the bays and zones are laid out.
  */
 import {
+  STORAGE_BAY_W_MM,
+  STORAGE_ZONE_H_MM,
   isStorageModuleType,
   storageInteriorSizeIssues,
   type ConfigModuleType,
@@ -116,30 +118,38 @@ export function resolveInterior(input: ResolveInteriorInput): ResolveInteriorRes
   if (bays.length < declared.bays.min || bays.length > declared.bays.max || (corner && bays.length !== 2)) issue('interior-shape');
   if (!bays.length) return { ok: false, issues };
 
-  // Bay widths: fixed ones in units, the rest share what is left; at least one must be free (not for a corner leg).
+  // Bay widths: fixed ones in units, the rest share what is left; at least one must be free (not for a corner leg). The
+  // first failure ends the width step: later checks would only compute on a width that is already wrong.
   const legs = typeof input.clearW === 'number' ? null : input.clearW;
   const minW = mmToUnits(declared.bayWidth.min);
   const maxW = mmToUnits(declared.bayWidth.max);
   const widths: (number | null)[] = bays.map((bay) => (bay.w === undefined ? null : mmToUnits(bay.w)));
   const free = widths.filter((w) => w === null).length;
-  if (!corner && free === 0) issue('interior-shape');
-  if (widths.some((w) => w !== null && (w < minW || w > maxW))) issue('interior-shape');
-  let bayW: number[] = [];
-  if (corner) {
-    // Each leg is one bay; a fixed width must equal its leg.
-    if (!legs) issue('interior-shape');
-    bayW = bays.map((_, i) => legs?.[i] ?? 0);
-    if (widths.some((w, i) => w !== null && w !== bayW[i])) issue('interior-shape');
-  } else if (typeof input.clearW === 'number') {
+  let bayW: number[] = bays.map(() => 0);
+  const widthIssue = () => {
+    issue('interior-shape');
+    return false;
+  };
+  const widthsOk = (): boolean => {
+    if (!corner && free === 0) return widthIssue();
+    if (widths.some((w) => w !== null && (w < minW || w > maxW))) return widthIssue();
+    if (corner) {
+      // Each leg is one bay; a fixed width must equal its leg.
+      if (!legs) return widthIssue();
+      bayW = bays.map((_, i) => legs[i] ?? 0);
+      return widths.every((w, i) => w === null || w === bayW[i]) || widthIssue();
+    }
+    if (typeof input.clearW !== 'number') return widthIssue();
     const avail = input.clearW - (bays.length - 1) * panelT;
     const fixed = widths.reduce<number>((sum, w) => sum + (w ?? 0), 0);
     const rest = avail - fixed;
-    if (free && rest <= 0) issue('interior-shape');
+    if (free && rest <= 0) return widthIssue();
     const share = free ? even(Math.floor(rest / free)) : 0;
     const lastFree = widths.lastIndexOf(null);
     bayW = widths.map((w, i) => w ?? (i === lastFree ? rest - share * (free - 1) : share));
-    if (free && bayW.some((w, i) => widths[i] === null && (w < minW || w > maxW))) issue('interior-shape');
-  } else issue('interior-shape');
+    return !bayW.some((w, i) => widths[i] === null && (w < minW || w > maxW)) || widthIssue();
+  };
+  widthsOk();
 
   // Zones of every bay.
   const resolvedBays: ResolvedBay[] = [];
@@ -211,10 +221,10 @@ export function fitInterior(interior: StorageInterior, from: FitSize, to: FitSiz
       const { w, zones, ...rest } = bay;
       return {
         ...rest,
-        ...(w === undefined ? {} : { w: clamp(Math.round(w * rw), Math.max(declared.bayWidth.min, 200), Math.min(declared.bayWidth.max, 1500)) }),
+        ...(w === undefined ? {} : { w: clamp(Math.round(w * rw), Math.max(declared.bayWidth.min, STORAGE_BAY_W_MM.min), Math.min(declared.bayWidth.max, STORAGE_BAY_W_MM.max)) }),
         zones: zones.map((zone) => {
           const { h, ...zrest } = zone;
-          return { ...zrest, ...(h === undefined ? {} : { h: clamp(Math.round(h * rh), 100, 3000) }) };
+          return { ...zrest, ...(h === undefined ? {} : { h: clamp(Math.round(h * rh), STORAGE_ZONE_H_MM.min, STORAGE_ZONE_H_MM.max) }) };
         }),
       };
     }),

@@ -26,6 +26,7 @@
  * run along the length at the high/low end of the width axis, `widthA`/`widthB` run along the width at the high/low end
  * of the length axis.
  */
+import { isStorageModuleType } from '@keyif/scene-schema';
 import { type CarcassVariant, carcassOptionsOf, carcassVariantOf, type CarcassOptions } from './options';
 import {
   APPLIANCE_NICHE_MIN_W,
@@ -56,6 +57,7 @@ import {
   doors,
   drawers,
   evenUnits,
+  fillerStrip,
   frameOf,
   golaDrop,
   golaProfile,
@@ -68,6 +70,7 @@ import {
   type V3,
 } from './builder';
 import { type CarcassInput, type CarcassIssue, type Part, type PartEdges } from './partFormat';
+import { storageEndPanelGenerator, storageFillerGenerator, storageGenerator } from '../storage/parts';
 
 export * from './partFormat';
 
@@ -79,7 +82,7 @@ export interface CarcassLayout {
 
 // ───────────────────────────── generators ─────────────────────────────
 
-type Generator = (b: Builder, f: Frame, o: CarcassOptions) => void;
+type Generator = (b: Builder, f: Frame, o: CarcassOptions, input: CarcassInput) => void;
 
 const baseBox = (f: Frame): Box => ({ x0: f.xL, x1: f.xR, y0: f.P, y1: f.H - f.K, z0: f.zB, z1: f.zC });
 const tallBox = (f: Frame): Box => ({ x0: f.xL, x1: f.xR, y0: f.P, y1: f.H, z0: f.zB, z1: f.zC });
@@ -223,12 +226,6 @@ const baseCornerBlind: Generator = (b, f, o) => {
   standalone(b, f, true);
 };
 
-/** A front strip with a return behind it (FILLER, WALL panelOnly): the strip faces the run, the return reaches the back. */
-function fillerStrip(b: Builder, f: Frame, y0: number, y1: number): void {
-  b.box(b.carcass, 'filler-return', 'FILLER', 'carcass', [f.xL, y0, f.zB], [f.xL + Math.min(f.pT, f.W), y1, f.zF - f.fT], 'x', true, FRONT_EDGE);
-  b.box(b.fronts, 'filler-front', 'FILLER', 'front', [f.xL, y0, f.zF - f.fT], [f.xR, y1, f.zF], 'z', true, ALL_EDGES);
-}
-
 const wall: Generator = (b, f, o) => {
   if (o.panelOnly) {
     if ((o.doors ?? 0) !== 0 || o.shelves > 0 || o.glass) b.issue('panel-only');
@@ -334,7 +331,7 @@ const endPanel: Generator = (b, f) => {
   if (!f.inRun && !tallPart) b.box(b.carcass, 'worktop', 'WORKTOP_STUB', 'carcass', [f.xL, f.H - f.K, f.zB], [f.xR, f.H, f.zF], 'y', true, FRONT_EDGE);
 };
 
-/** CV3-09: the storage variants have no generator yet (09b2, 09c): `carcassLayout` reports them `unsupported`. */
+/** CV3-09: sliding and corner storage have no generator yet (09c): `carcassLayout` reports them `unsupported`. */
 const GENERATORS: Readonly<Partial<Record<CarcassVariant, Generator>>> = {
   base,
   'base-oven': baseOven,
@@ -350,6 +347,9 @@ const GENERATORS: Readonly<Partial<Record<CarcassVariant, Generator>>> = {
   'tall-fridge': tallFridge,
   filler,
   'end-panel': endPanel,
+  storage: storageGenerator,
+  'storage-filler': storageFillerGenerator,
+  'storage-end-panel': storageEndPanelGenerator,
 };
 
 /** The Part list of a module and what keeps it from being buildable (empty `issues` = feasible). */
@@ -367,7 +367,7 @@ export function carcassLayout(input: CarcassInput): CarcassLayout {
     b.issue('carcass-defaults');
     return { variant, parts: [], issues: b.issues };
   }
-  generator(b, frameOf(input), carcassOptionsOf(input.options));
+  generator(b, frameOf(input), carcassOptionsOf(input.options), input);
   return { variant, parts: [...b.carcass, ...b.fronts, ...b.hardware], issues: b.issues };
 }
 
@@ -386,6 +386,8 @@ export function carcassEnvelope(input: Pick<CarcassInput, 'moduleType' | 'width'
   const D = evenUnits(input.depth);
   const P = evenUnits(input.line.plinthH);
   const K = evenUnits(input.line.worktopT);
+  // CV3-09 §4.6: storage modules have a plinth zone and no worktop zone.
+  const storage = isStorageModuleType(input.moduleType);
   const wallFamily = input.moduleType === 'WALL' || input.moduleType === 'WALL_CORNER';
   const tallFamily =
     input.moduleType === 'TALL' ||
@@ -395,6 +397,6 @@ export function carcassEnvelope(input: Pick<CarcassInput, 'moduleType' | 'width'
     min: [-W / 2, 0, -D / 2],
     max: [W / 2, H, D / 2],
     plinth: wallFamily ? null : [0, P],
-    worktop: wallFamily || tallFamily ? null : [H - K, H],
+    worktop: wallFamily || tallFamily || storage ? null : [H - K, H],
   };
 }

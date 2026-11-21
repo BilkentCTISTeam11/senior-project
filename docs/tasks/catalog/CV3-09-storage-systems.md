@@ -815,6 +815,13 @@ local commit.
 - **Depends on:** 09b1.
 - **Done when:** storage goldens exist for the hinged wardrobe, bookcase, TV unit and vestiyer defaults; the §9
   parts property tests pass; closed and interior budgets of §10 hold.
+- **As built (09b2):** `src/storage/parts.ts` holds the `storage`, filler and end panel generators, `frontSetsOf` (door sets per bay) and
+  `closedStorageFilter` (the closed-representation mesh filter, §7.3). Group keys: `door-b<bay>-<n>` (one per leaf), `top-b<bay>-<n>`,
+  `drawer-b<bay>z<zone>-<i>`; `Part.zone` of a door set is its lowest zone, `top` for the top box; a leaf's hinge is opposite its handle.
+  The `cane` inset panel is keyed `<door>-inset` (no new slot). `topBox` is the clear height of the box compartment (its floor is one more
+  panel). `CarcassInput.interior` is required to draw `storage` (`interior-shape` otherwise); `resolveConfig`, `carcassFeasibility` and
+  `moduleCarcassPlan` resolve it (`storage/resolve.ts`). New issue reason `top-box`. Closed-state budgets of the four default presets:
+  <= 396 triangles; static interior <= 228.
 
 ### 09c — Engine: sliding, corner, motion groups
 - **Build:** `storage-sliding` and `storage-corner` generators; `panels`, `panelMix`, `legDepth`; §4.9

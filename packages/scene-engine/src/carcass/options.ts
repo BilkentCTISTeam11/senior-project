@@ -88,7 +88,7 @@ export type CarcassVariant =
   | 'tall-fridge'
   | 'filler'
   | 'end-panel'
-  // CV3-09 §4.3: no generator yet (09b2 draws storage, filler and end panel; 09c sliding and corner).
+  // CV3-09 §4.3: `storage`, filler and end panel are drawn by 09b2; sliding and corner follow in 09c.
   | 'storage'
   | 'storage-sliding'
   | 'storage-corner'
@@ -97,11 +97,8 @@ export type CarcassVariant =
 
 /** Variants that are registered (their options are checked) but that no generator draws yet; a template of one is refused at write time. */
 export const CARCASS_VARIANTS_WITHOUT_GENERATOR: ReadonlySet<CarcassVariant> = new Set<CarcassVariant>([
-  'storage',
   'storage-sliding',
   'storage-corner',
-  'storage-filler',
-  'storage-end-panel',
 ]);
 
 /**

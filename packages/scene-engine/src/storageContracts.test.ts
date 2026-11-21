@@ -25,7 +25,7 @@ const v2: ConfigRevisionPayloadV2 = {
 } as ConfigRevisionPayloadV2;
 
 describe('CV3-09a registry (review R2)', () => {
-  it('every storage module type maps to a storage variant (CV3-09b1 registry); no generator draws it yet', () => {
+  it('every storage module type maps to a storage variant (CV3-09b1 registry); 09b2 draws storage, filler and end panel', () => {
     for (const type of ConfigModuleTypeSchema.options as readonly ConfigModuleType[]) {
       const variant = carcassVariantOf(type, undefined);
       if ((STORAGE_MODULE_TYPES as readonly string[]).includes(type)) expect(variant).toMatch(/^storage/);
@@ -33,8 +33,9 @@ describe('CV3-09a registry (review R2)', () => {
     expect(carcassVariantOf('BASE', undefined)).toBe('base');
   });
 
-  it('a storage template is refused at write time until its generator exists', () => {
-    for (const type of STORAGE_MODULE_TYPES) expect(wellKnownOptionIssues(type, v2).map((i) => i.code)).toContain('carcass-unsupported');
+  it('a storage template is refused at write time until its generator exists (sliding and corner: 09c)', () => {
+    for (const type of STORAGE_MODULE_TYPES)
+      expect(wellKnownOptionIssues(type, v2).map((i) => i.code).includes('carcass-unsupported')).toBe(type === 'STORAGE_SLIDING' || type === 'STORAGE_CORNER');
   });
 });
 

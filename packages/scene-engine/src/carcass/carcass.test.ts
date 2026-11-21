@@ -314,8 +314,9 @@ describe('CV3-02a well-known options and feasibility (§5)', () => {
     expect(issues('STORAGE', payload({ options: { panels: { values: [2, 3], default: 2 } } }))).toContain('options.panels:option-not-applicable');
     expect(issues('STORAGE_SLIDING', payload({ options: { panels: { values: [2, 3], default: 2 }, topBox: { values: [0, 300], default: 0 } } }))).not.toContain('options.panels:option-not-applicable');
     expect(issues('STORAGE', payload({ options: { topBox: { values: [0, 250], default: 0 } } }))).toContain('options.topBox:option-value');
-    // No generator draws a storage variant yet, so every storage template is still refused at write time.
-    expect(issues('STORAGE', payload())).toContain('slots:carcass-unsupported');
+    // 09b2: `storage`, filler and end panel have generators; sliding and corner are refused at write time until 09c.
+    expect(issues('STORAGE', payload())).not.toContain('slots:carcass-unsupported');
+    expect(issues('STORAGE_SLIDING', payload())).toContain('slots:carcass-unsupported');
   });
 
   it('the registry declares type, module types and shape for every key, and its module types match the generators', () => {

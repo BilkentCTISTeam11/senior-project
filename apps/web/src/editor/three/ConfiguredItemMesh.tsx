@@ -66,7 +66,7 @@ export function configuredModulePlan(
     handle: cabinetLookOf('handle', handle),
     // Glass is chosen by the `glass` option, never a finish (CV3-02 §7).
     glass: cabinetLookOf('glass'),
-    // CV3-09b1 (R21): storage rails and frames; no kitchen part uses it, so no mesh is built for it.
+    // CV3-09b1 (R21): storage rails and frames; its material is created only when a part uses the slot (`slotMaterials`).
     metal: cabinetLookOf('metal'),
   };
   return {
@@ -83,6 +83,8 @@ export function configuredModulePlan(
       input.handle,
       input.inRun,
       LINE_CARCASS_KEYS.map((key) => input.line[key]),
+      // CV3-09b2: a storage module is drawn from its resolved interior (absent for kitchen modules).
+      input.interior ?? null,
     ]),
     // The looks, not only the finish ids: a reloaded catalogue entry with another colour rebuilds too (review 5).
     finishKey: JSON.stringify(looks),
@@ -91,7 +93,8 @@ export function configuredModulePlan(
 }
 
 type SlotGeometries = Partial<Record<MaterialSlot, BufferGeometry>>;
-type SlotMaterials = Record<MaterialSlot, MeshStandardMaterial>;
+/** One material per slot; `metal` (CV3-09 storage rails, tracks, glass-door frames) exists only when a part uses it. */
+type SlotMaterials = Record<Exclude<MaterialSlot, 'metal'>, MeshStandardMaterial> & Partial<Record<'metal', MeshStandardMaterial>>;
 
 /** One merged geometry per slot that has parts; null when the generator builds nothing (the proxy is drawn). */
 function slotGeometries(input: CarcassInput): SlotGeometries | null {
@@ -106,8 +109,8 @@ function slotGeometries(input: CarcassInput): SlotGeometries | null {
   return out;
 }
 
-function slotMaterials(looks: ConfiguredModulePlan['looks']): SlotMaterials {
-  return Object.fromEntries(MATERIAL_SLOTS.map((slot) => [slot, createCabinetMaterial(looks[slot])])) as SlotMaterials;
+function slotMaterials(looks: ConfiguredModulePlan['looks'], usesMetal: boolean): SlotMaterials {
+  return Object.fromEntries(MATERIAL_SLOTS.filter((slot) => slot !== 'metal' || usesMetal).map((slot) => [slot, createCabinetMaterial(looks[slot])])) as SlotMaterials;
 }
 
 /**
@@ -119,8 +122,9 @@ function moduleGroup(geometries: SlotGeometries | null, materials: SlotMaterials
   const group = new Group();
   for (const slot of MATERIAL_SLOTS) {
     const geometry = geometries?.[slot];
-    if (!geometry) continue;
-    const mesh = new Mesh(geometry, materials[slot]);
+    const material = materials[slot];
+    if (!geometry || !material) continue;
+    const mesh = new Mesh(geometry, material);
     mesh.name = `cabinet-${slot}`;
     mesh.userData.cabinetSlot = slot;
     mesh.castShadow = slot === 'carcass';
@@ -168,8 +172,9 @@ function ConfiguredModule({
   // Keyed on what each reads, so a colour change never rebuilds geometry and a resize never rebuilds materials.
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `geometryKey` names every input the geometry reads
   const geometries = useMemo(() => slotGeometries(plan.input), [geometryKey]);
+  const usesMetal = Boolean(geometries?.metal);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `finishKey` names every input the materials read
-  const materials = useMemo(() => slotMaterials(plan.looks), [finishKey]);
+  const materials = useMemo(() => slotMaterials(plan.looks, usesMetal), [finishKey, usesMetal]);
   // Owned by this instance: released on change and on unmount (shared grain textures are never disposed).
   useEffect(() => () => Object.values(geometries ?? {}).forEach((geometry) => geometry.dispose()), [geometries]);
   useEffect(() => () => Object.values(materials).forEach((material) => material.dispose()), [materials]);

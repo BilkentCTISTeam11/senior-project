@@ -17,6 +17,10 @@ export const STORAGE_ZONES_TOTAL_MAX = 24;
 /** R5: the serialised (compact JSON, UTF-8) interior of one module. */
 export const STORAGE_INTERIOR_MAX_BYTES = 1536;
 
+/** Whole-millimetre bounds of a fixed bay width and a fixed zone height (the schema's own; the engine's `fitInterior` reads them). */
+export const STORAGE_BAY_W_MM = { min: 200, max: 1500 } as const;
+export const STORAGE_ZONE_H_MM = { min: 100, max: 3000 } as const;
+
 export const StorageZoneKindSchema = z.enum(['SHELVES', 'HANG', 'DRAWERS']);
 export type StorageZoneKind = z.infer<typeof StorageZoneKindSchema>;
 export const StorageZoneFrontSchema = z.enum(['OPEN', 'DOOR', 'GLASS']);
@@ -26,7 +30,7 @@ export const StorageZoneSchema = z
   .object({
     kind: StorageZoneKindSchema,
     /** Clear height in whole millimetres. Absent on exactly one zone of a bay: that zone takes the rest. */
-    h: z.number().int().min(100).max(3000).optional(),
+    h: z.number().int().min(STORAGE_ZONE_H_MM.min).max(STORAGE_ZONE_H_MM.max).optional(),
     /** SHELVES: shelves inside the zone, 0..8 (0 = an empty compartment). DRAWERS: drawers, 1..5. HANG: absent. */
     n: z.number().int().min(0).max(8).optional(),
     /** Review R13: required (spec rev 2 had a `DOOR` default), so a parsed value equals the stored JSON. */
@@ -38,7 +42,7 @@ export type StorageZone = z.infer<typeof StorageZoneSchema>;
 export const StorageBaySchema = z
   .object({
     /** Clear width in whole millimetres. Absent = an equal share of what the fixed bays leave. */
-    w: z.number().int().min(200).max(1500).optional(),
+    w: z.number().int().min(STORAGE_BAY_W_MM.min).max(STORAGE_BAY_W_MM.max).optional(),
     /** Bottom to top. */
     zones: z.array(StorageZoneSchema).min(1).max(STORAGE_ZONES_MAX),
     /** Hinge side of a single-leaf door of this bay. */

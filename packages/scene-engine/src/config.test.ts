@@ -118,21 +118,21 @@ describe('CV3-09b1 resolveConfig interior step (§4.2)', () => {
   });
 
   it('a module without an interior takes the revision default, resolved with the clear size of its envelope', () => {
-    // No interior rejection: the only reason left is the missing storage generator.
-    expect(run(wardrobe())).toEqual(['carcass.unsupported:infeasible']);
+    // No interior rejection and the generator builds it (09b2); a sliding module has no generator until 09c.
+    expect(run(wardrobe())).toEqual([]);
   });
 
   it('resolveStorageInterior fills the revision default into a config without one, and leaves a given interior and fillers alone', () => {
     const filled = resolveStorageInterior(storagePayload, 'STORAGE', CARCASS_DEFAULTS, wardrobe());
-    expect(filled).toEqual({ ok: true, config: wardrobe({ interior: storagePayload.interior!.default }) });
+    expect(filled).toMatchObject({ ok: true, config: wardrobe({ interior: storagePayload.interior!.default }) });
     const given = wardrobe({ interior: { bays: [{ zones: [{ kind: 'SHELVES', n: 3, front: 'OPEN' }] }] } });
-    expect(resolveStorageInterior(storagePayload, 'STORAGE', CARCASS_DEFAULTS, given)).toEqual({ ok: true, config: given });
-    expect(resolveStorageInterior(storagePayload, 'STORAGE_FILLER', CARCASS_DEFAULTS, wardrobe())).toEqual({ ok: true, config: wardrobe() });
+    expect(resolveStorageInterior(storagePayload, 'STORAGE', CARCASS_DEFAULTS, given)).toMatchObject({ ok: true, config: given });
+    expect(resolveStorageInterior(storagePayload, 'STORAGE_FILLER', CARCASS_DEFAULTS, wardrobe())).toMatchObject({ ok: true, config: wardrobe() });
   });
 
   it('the top box option shrinks the clear height the zones must fit in', () => {
     const tall = wardrobe({ height: 2.0, interior: { bays: [{ zones: [{ kind: 'HANG', h: 1000, front: 'DOOR' }, { kind: 'SHELVES', n: 3, front: 'DOOR' }] }] } });
-    expect(run(tall)).toEqual(['carcass.unsupported:infeasible']);
+    expect(run(tall)).toEqual([]);
     // 2.0 m − 0.1 plinth − 2 × 18 mm − 0.4 top box − 18 mm divider leaves 1.446 m: 1.0 m + one divider + shelves 0.428 m, below 0.534.
     expect(run({ ...tall, options: { topBox: 400 } })).toEqual(['interior.zone-height:infeasible']);
   });
