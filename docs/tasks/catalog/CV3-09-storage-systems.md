@@ -160,7 +160,7 @@ well-known keys (engine registry, §4.3):
 | `topBox` | integer mm, values `0, 300, 350, …, 600` | STORAGE, SLIDING, CORNER | Height of the top box; 0 = none |
 | `panels` | integer `2, 3, 4` | SLIDING | Sliding panel count |
 | `panelMix` | enum `same`, `alt-mirror`, `alt-glass` | SLIDING | Every second panel a mirror or tinted glass |
-| `legDepth` | integer mm, one declared value | CORNER | Envelope depth of each leg |
+| `legDepth` | integer mm, one declared value, 300-800 | CORNER | Envelope depth of each leg |
 | `decor` | enum `auto`, `none` | STORAGE, SLIDING, CORNER | Decorative interior fill (§7.5); not priced |
 
 Finish ids stay `frontFinish`, `handle`, `carcass` from the line's option catalogue. `ConfigLineOptionsSchema`
@@ -288,7 +288,7 @@ vertical bay dividers, zone divider panels, optional top box (a second compartme
 
 | Variant | Parts |
 |---|---|
-| `storage` | Shell + per zone: `SHELVES` → `n` shelves at equal pitch (`shelf-b1z2-1`); `HANG` → one `HANGING_RAIL` (metal, 25 × 15 mm bar) 80 mm under the zone top; `DRAWERS` → `n` drawer fronts, each with a hidden `DRAWER_BOX` set (two sides, back, bottom). Fronts per bay: consecutive zones with the same `DOOR` or `GLASS` front share one door set (one leaf up to 0.60 m bay pitch, two above, CV3-02 rule); `OPEN` zones have none. Glass doors = frame (metal slot, 20 mm) + `GLASS_PANE`. Handles from `handleFor`, placed at 1.05 m above the floor for doors taller than 1.4 m. |
+| `storage` | Shell + per zone: `SHELVES` → `n` shelves at equal pitch (`shelf-b1z2-1`); `HANG` → one `HANGING_RAIL` (metal, 25 × 15 mm bar) 80 mm under the zone top; `DRAWERS` → `n` drawer fronts, each with a hidden `DRAWER_BOX` set (two sides, back, bottom). Fronts per bay: consecutive zones with the same `DOOR` or `GLASS` front share one door set (one leaf up to 0.60 m clear bay width, two above); `OPEN` zones have none. Glass doors = frame (metal slot, 20 mm) + `GLASS_PANE`. Handles from `handleFor`, placed at 1.05 m above the floor for doors taller than 1.4 m. |
 | `storage-sliding` | Shell with the carcass front set back by `SLIDING_TRACK_ZONE` (0.085 m); `panels` × `SLIDING_PANEL` alternating on the front and back track with a 25 mm overlap; top and bottom `TRACK` (metal); `panelMix` turns every second panel into a `MIRROR` or tinted glass panel in a 20 mm metal frame; an edge grip (`HANDLE`, metal) per panel. Interior as `storage`, all zones open behind the panels. |
 | `storage-corner` | The CV3-02 `cornerL` L carcass at `legDepth`, plinth to top; each leg's zones as `storage` (shelves stop at the leg boundary; the rail of a `HANG` zone runs along its leg); fronts: none (`OPEN`) or the bi-fold pair, split at the top box. |
 | `storage-filler` | CV3-02 `fillerStrip`, plinth to top. |
@@ -296,8 +296,8 @@ vertical bay dividers, zone divider panels, optional top box (a second compartme
 
 Front styles (`frontStyle`), box-only geometry:
 - `flat`: one panel. `shaker`: four frame members (70 mm) proud of a 6 mm recessed panel. `cane`: the shaker
-  frame with the recessed panel on a new front material role (`front-inset`, drawn with the cane look; it is a
-  material key, not a new slot: the web maps it, §7.3). `fluted`: one panel; the relief is a material effect
+  frame with the recessed panel flagged `Part.inset` (drawn with the cane look, `front-inset`; a flag, not a key convention
+  or a new slot: the web maps it, §7.3). `fluted`: one panel; the relief is a material effect
   (§7.3), not geometry, to keep triangles flat. `arched`: as `flat` until part 09l adds an arch profile.
 - Mirror and glass sliding panels ignore `frontStyle`.
 
@@ -818,7 +818,7 @@ local commit.
 - **As built (09b2):** `src/storage/parts.ts` holds the `storage`, filler and end panel generators, `frontSetsOf` (door sets per bay) and
   `closedStorageFilter` (the closed-representation mesh filter, §7.3). Group keys: `door-b<bay>-<n>` (one per leaf), `top-b<bay>-<n>`,
   `drawer-b<bay>z<zone>-<i>`; `Part.zone` of a door set is its lowest zone, `top` for the top box; a leaf's hinge is opposite its handle.
-  The `cane` inset panel is keyed `<door>-inset` (no new slot). `topBox` is the clear height of the box compartment (its floor is one more
+  The `cane` inset panel was keyed `<door>-inset` (09c replaced that with the `Part.inset` flag). `topBox` is the clear height of the box compartment (its floor is one more
   panel). `CarcassInput.interior` is required to draw `storage` (`interior-shape` otherwise); `resolveConfig`, `carcassFeasibility` and
   `moduleCarcassPlan` resolve it (`storage/resolve.ts`). New issue reason `top-box`. Closed-state budgets of the four default presets:
   <= 396 triangles; static interior <= 228.
@@ -835,6 +835,38 @@ local commit.
 - **Depends on:** 09b2.
 - **Done when:** goldens for sliding (2, 3, 4 panels, mirror mix) and corner; motion property tests pass;
   budgets hold.
+
+- **As built (09c):** `storage/sliding.ts`, `storage/corner.ts`, `storage/motion.ts`; `CARCASS_VARIANTS_WITHOUT_GENERATOR` is empty.
+  09b2 review fixes: the hinged leaf count and the pitch check use the **clear bay width** (exactly 0.60 m clear = one leaf; the four
+  goldens did not change); the cane inset is flagged `Part.inset` (key `<door>-panel`, as shaker's; `FRONT_INSET_SUFFIX` removed).
+  - *Sliding:* sides, top, bottom and back as `storage`; the interior stops at `zS = zC - 0.085 m`; panels 20 mm thick in `[zS, zC]`
+    recessed between the sides (front track faces 10-30 mm and rear track faces 40-60 mm behind `zC`), odd panels on track 0 (front),
+    even on track 1; neighbours overlap exactly 25 mm, all panels one width (the rounding remainder is gap at the right side);
+    `track-bottom` / `track-top` (`TRACK`, metal) span both tracks. `panelMix` frames panels 2, 4 (metal, 20 mm) around `MIRROR` or
+    `GLASS_PANE` (glass slot). One metal `grip-<i>` (`HANDLE`, always drawn: the line's handle style does not apply) per panel, at 1.05 m;
+    front-track panels have it at the edge towards the neighbour, rear-track panels in the middle (uncovered there). Drawers are
+    internal (flat front inside the interior, no handle). The top box keeps its hinged door sets above the top track. New reason
+    `panel-width` (panel 0.55-1.25 m, overlap included); `front-height` above 2.70 m. Keys `panel-<i>`, group `panel-<i>`.
+  - *`Part.motion` track:* `{ kind: 'track', track: 0 | 1, min, max }`, offsets along X in 0.1 mm from the closed position, `min <= 0 <= max`,
+    on every part of the panel's group. Over `[min, max]` every part stays between the inner faces of the sides (property-tested), so
+    09g can place a panel anywhere in it; a pose target is a neighbour's position (one stride).
+  - *Corner:* leg A (bay 1) runs the full width `x` from the inner face of the left back panel to the inner face of the end side and owns the
+    corner square; a vertical `divider-v-1` closes it towards leg B (bay 2), which runs to the end panel. `cornerLegsOf`:
+    `clearA = W - backT - panelT`, `clearB = D - Dc - 2 panelT`, `Dc = legDepth - frontT - frontGap`; `resolveStorageInteriorOf` uses it, so a
+    corner is `envelope` without a valid `legDepth` option and `interior-shape` when a leg is under `STORAGE_BAY_W.min` (0.20 m). Contents per leg
+    (SHELVES, HANG; `DRAWERS` is `zone-kind`); fronts `OPEN` or one leaf per leg (`door-b1-1` hinged at its outer end, side R; `door-b2-1` on
+    the X plane hinged at its front end, side L as seen from in front of it; handles at the corner end), split at the top box
+    (`top-b1-1`, `top-b2-1`). Leaf pitch is `W - legDepth` / `D - legDepth` (`door-width` outside 0.25-0.60 m). `legDepth` range **corrected
+    from the provisional 300-1200 to 300-800 mm** (`LEG_DEPTH_MM`): under 300 mm a leg holds nothing, above 800 mm it is deeper than anything
+    reachable and, with `door-width`, no corner of up to 1.2 m keeps a bi-fold leaf (`W - legDepth`).
+  - *Motion (`storageMotion(layout, interior?)`, `slidingPose`):* groups are read from the Part list (Part order = bays left to right,
+    bottom to top). Deviations from the §4.9 sketch: sizes are 0.1 mm units (not mm); `HINGE` carries `pivot` (x, z at the leaf's back face),
+    `sign` (`rotation.y = sign x angle` swings the free edge to the front; `-1` for side L, `+1` for R) and `maxAngle` 95 degrees; the corner's
+    two leaves are separate groups (no `bifold` key); `PULL.travel = min(0.75 x box depth, 0.40 m)`; `SLIDE` carries `track`, `range`,
+    `strideLeft`, `strideRight`; `slidingPose` returns the **offset** of every panel (0 = at rest) instead of `0 | 1`, because the displacement
+    depends on the exposed bay (the front-most panel over the bay centre, `zones`, goes to the right neighbour, else the left).
+  - *Budgets:* `closedStorageFilter(interior, behindPanels)` culls every zone's contents behind opaque sliding panels (pass `false` for
+    `alt-glass`). Sliding closed <= 700 (<= 2400 with `alt-glass`), static interior <= 2400; corner closed <= 600, static <= 1400.
 
 ### 09d — Engine: runs, ceiling, validation, plan
 - **Build:** §4.6 run integration; §4.7 `fitToCeiling`; §4.8 `STORAGE_FRONT_BLOCKED`; §4.11 `planStorage`.
