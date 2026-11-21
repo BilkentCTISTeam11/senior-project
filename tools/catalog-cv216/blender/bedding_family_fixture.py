@@ -1,11 +1,12 @@
 """CV2-24 step 4j: the SIZE-family e2e fixture for the editor window (pure Python, no bpy; spec CV2-24 rev 15 4.2a.4 / 4.2b.7).
 
-Writes `apps/web/e2e/fixtures/bedding-family.sql`, a sibling of `family-variants.sql`: four synthetic SIZE families of bedding products with the version-4 drape columns, so the three skipped
+Writes `apps/web/e2e/fixtures/bedding-family.sql`, a sibling of `family-variants.sql`: five synthetic SIZE families of bedding products with the version-4 drape columns, so the three skipped
 placeholders of `apps/web/e2e/bedding-fit.spec.ts` (180 duvet -> 160 member, 2'li pillow stays 2'li, bed replace 160 -> 120) and the sheet / throw flows can run.
 
     python3 bedding_family_fixture.py --params params-24b2.json --out apps/web/e2e/fixtures/bedding-family.sql      # (--check compares the committed file)
 
-* Families (one colourway each, all `axis = SIZE`): `e2e-bedfam-duvet` (6 frozen-duvet widths, drape version 4 + folded model), `e2e-bedfam-sheet` (6 fitted-sheet widths, drape version 4,
+* Families (one colourway each, all `axis = SIZE`): `e2e-bedfam-duvet` (6 frozen-duvet widths, drape version 4 + folded model), `e2e-bedfam-bedspread` (6 frozen-bedspread widths, drape
+  version 4 + folded model, step 4m-b), `e2e-bedfam-sheet` (6 fitted-sheet widths, drape version 4,
   side = foot = 0, no fold), `e2e-bedfam-throw` (battaniye, 2 sizes, flat) and `e2e-bedfam-pillow` (yastik, 1 adet / 2'li, flat).
 * Every number comes from `drape-v1.json` (measured bounds, drape, reference mattress, fold dims) and the generator's footprints; nothing is typed here. Prices, file sizes and GLB URLs are
   PLACEHOLDERS (the URLs point at `http://localhost:5274/cv224-assets/<assetId>.glb`, which a Playwright spec answers or aborts, like `recess-ceiling.sql`).
@@ -28,14 +29,15 @@ import gen_bedding as GB  # noqa: E402
 
 PREFIX = "e2e-bedfam"
 FIXTURE_REL = os.path.join("apps", "web", "e2e", "fixtures", "bedding-family.sql")
-GUESTS = ("yastik", "yorgan-nevresim", "carsaf", "battaniye")  # every guest the two bed hosts must list (carsaf from migration 20261119120000)
+GUESTS = ("yastik", "yorgan-nevresim", "yatak-ortusu", "carsaf", "battaniye")  # every guest the two bed hosts must list (carsaf from migration 20261119120000)
 HOSTS = ("yatak", "cocuk-karyolasi")
 GLB_BASE = "http://localhost:5274/cv224-assets"
 VENDOR_ID = f"{PREFIX}-vendor"
 VENDOR_USER_ID = f"{PREFIX}-vendor-user"
 # family: (leaf, colourway). Placeholder prices (TRY, whole liras, owner sets the real ones, spec section 6).
-FAMILIES = (("duvet", "yorgan-nevresim", "ranforce-gri"), ("sheet", "carsaf", "ranforce-gri"), ("throw", "battaniye", "orgu-krem"), ("pillow", "yastik", "ranforce-gri"))
-PRICES = {"yorgan-nevresim": {"90": 1500, "100": 1650, "120": 1900, "140": 2250, "160": 2600, "180": 3000}, "battaniye": {"kucuk": 450, "buyuk": 750}, "yastik": {"1adet": 300, "2li": 550}}
+FAMILIES = (("duvet", "yorgan-nevresim", "ranforce-gri"), ("bedspread", "yatak-ortusu", "pike-beyaz"), ("sheet", "carsaf", "ranforce-gri"), ("throw", "battaniye", "orgu-krem"), ("pillow", "yastik", "ranforce-gri"))
+PRICES = {"yorgan-nevresim": {"90": 1500, "100": 1650, "120": 1900, "140": 2250, "160": 2600, "180": 3000},
+          "yatak-ortusu": {"90": 1100, "100": 1250, "120": 1500, "140": 1800, "160": 2100, "180": 2400}, "battaniye": {"kucuk": 450, "buyuk": 750}, "yastik": {"1adet": 300, "2li": 550}}
 PLACEHOLDER_BYTES_PER_TRIANGLE = 52  # file_size placeholder (> 0)
 
 
@@ -63,8 +65,8 @@ def rows(inputs, bed_params):
             if leaf in GB.V4_LEAVES:
                 e = drape["assets"][aid]
                 row.update({"drape": dict(e["drape"], version=drape["version"], refW=e["ref"]["w"], refL=e["ref"]["l"]), "h": e["outer"]["h"]})
-                if leaf == GB.FD.LEAF:
-                    fd = GB.FD.load_frozen(m["member"])
+                if leaf in GB.FOLDED_V4_LEAVES:
+                    fd = GB.FD.load_frozen(m["member"], leaf=leaf)
                     row["triangles"] = fd["mesh"]["counts"]["tris"]
                     f = e["fold"]
                     row["fold"] = {"w": f["w"], "d": f["l"], "h": f["h"], "triangles": GB.fold_triangles(p, asset, sizes)}
@@ -84,8 +86,9 @@ def rows(inputs, bed_params):
             row["name"] = "E2E " + row["name"]
             assert len(row["label"]) <= 40 and row["label"] == row["label"].strip(), row["label"]
             out.append(row)
-    if len({r["label"] for r in out if r["family"] == f"{PREFIX}-duvet"}) != 6:
-        raise GB.ContractError("duvet family labels must be unique")
+    for fam_key in ("duvet", "bedspread"):
+        if len({r["label"] for r in out if r["family"] == f"{PREFIX}-{fam_key}"}) != 6:
+            raise GB.ContractError(f"{fam_key} family labels must be unique")
     return out
 
 
@@ -108,13 +111,14 @@ def sql_text(inputs, bed_params):
         members.append(f"    ({q(pid)}, {q(r['family'])}, {q(r['label'])}, {'true' if r['default'] else 'false'}, {r['sort']})")
     families = sorted({r["family"] for r in rs})
     return f"""-- GENERATED by tools/catalog-cv216/blender/bedding_family_fixture.py from drape-v1.json (version {drape_version}) and params-24b2.json. Do not edit; test_bedding_family_fixture.py compares the bytes.
--- CV2-24 step 4j e2e fixture: four synthetic SIZE families of bedding products (spec CV2-24 rev 15 4.2a.4, 4.2b.7), for the editor window's bedding-fit.spec.ts placeholders.
+-- CV2-24 step 4j / 4m-b e2e fixture: five synthetic SIZE families of bedding products (spec CV2-24 rev 15 4.2a.4, 4.2b.7), for the editor window's bedding-fit.spec.ts placeholders.
 --
 --   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f apps/web/e2e/fixtures/bedding-family.sql
 --
 -- Only ever run it on a scratch / e2e database, AFTER `prisma migrate deploy` and the production bootstrap (`vendor_free` plan). Idempotent: it removes its own rows (`{PREFIX}-%`) first.
 --
 --   {PREFIX}-duvet   yorgan-nevresim, ranforce-gri: the 6 frozen-duvet widths, drape version {drape_version} (measured side / foot / down), folded model, default = the 160 member
+--   {PREFIX}-bedspread yatak-ortusu, pike-beyaz: the 6 frozen-bedspread widths, drape version {drape_version} (measured), folded model, default = the 160 member
 --   {PREFIX}-sheet   carsaf, ranforce-gri: the 6 fitted-sheet widths, drape version {drape_version}, side = foot = 0, down = bounds height - 0.007, no folded model
 --   {PREFIX}-throw   battaniye, orgu-krem: 2 flat sizes (kucuk, buyuk)
 --   {PREFIX}-pillow  yastik, ranforce-gri: 1 adet and 2'li (flat)

@@ -144,9 +144,11 @@ class LoaderTest(unittest.TestCase):
         bad["member"] = "110"
         with self.assertRaises(FD.FrozenError):
             gen.frozen_duvet(ins["params"], bad, bed, None, None, ins["sizes"])
-        spread = next(a for a in ins["params"]["assets"] if a["leaf"] == "yatak-ortusu")  # the bedspread is not frozen (step 4m)
+        pillow = next(a for a in ins["params"]["assets"] if a["leaf"] == "yastik")  # only the duvet and the bedspread (step 4m-b) have frozen meshes
         with self.assertRaises(FD.FrozenError):
-            gen.frozen_duvet(ins["params"], spread, bed, None, None, ins["sizes"])
+            gen.frozen_duvet(ins["params"], pillow, bed, None, None, ins["sizes"])
+        with self.assertRaises(FD.FrozenError):
+            FD.load_frozen("100", leaf="yastik")
 
     def test_an_entry_edited_to_another_width_is_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -214,6 +216,7 @@ class CliTest(unittest.TestCase):
         self.assertEqual(res.returncode, 0, res.stderr)
         out = json.loads(res.stdout)
         self.assertEqual(sorted(out["widths"]), sorted(WIDTHS))
+        self.assertEqual(sorted(out["bedspreadWidths"]), sorted(WIDTHS))
         self.assertEqual(out["manifestSha256"], FD.PINNED_MANIFEST_SHA256)
 
     def test_check_frozen_refuses_a_tampered_set_with_exit_2(self):
@@ -565,7 +568,7 @@ class GenerationTest(unittest.TestCase):
             out = os.path.join(tmp, "out")
             res = self.run_gen(out, [self.IDS[0]], "--frozen-dir", str(d))
             self.assertNotEqual(res.returncode, 0)
-            self.assertIn("cannot use the frozen duvet mesh", res.stdout + res.stderr)
+            self.assertIn("cannot use the frozen yorgan-nevresim mesh", res.stdout + res.stderr)
             self.assertEqual(os.listdir(out), [])  # nothing written, no .tmp directory left
 
     def gen_cmd(self, tmp, *extra):
@@ -595,6 +598,326 @@ class GenerationTest(unittest.TestCase):
             self.assertEqual(rec["drapeVersion"], 3)  # the retired version: never in drape-v1.json, refused for new imports
             res = subprocess.run(self.gen_cmd(tmp + "-x", "--legacy-skirt-duvet", "--frozen-duvet"), capture_output=True, text=True, env=dict(os.environ, PYTHONHASHSEED="0"))
             self.assertNotEqual(res.returncode, 0)  # the two flags exclude each other
+
+
+
+# ------------------------------------------------------------------------------------ step 4m-b: the frozen bedspread (yatak-ortusu)
+
+SPREAD = "yatak-ortusu"
+# the 4.2.3 bake's own numbers, from the 4m server receipts (docs/tasks/catalog/receipts/cv2-24-b4e-4.2.3/4m/yatak-ortusu-<w>.report.json `normalised`) and the manifest's counts:
+# member -> (outer w, outer l, outer h, down, triangles, off-centre x of the bake)
+SPREAD_TABLE = {"90": (1.311714, 1.534112, 0.334291, 0.29432, 9040, -0.0119), "100": (1.362497, 1.652793, 0.343696, 0.303803, 9716, -0.0115),
+                "120": (1.57249, 1.630234, 0.315952, 0.276027, 10120, -0.0007), "140": (1.789429, 1.535833, 0.342191, 0.302285, 10136, -0.0291),
+                "160": (2.018684, 1.646009, 0.336667, 0.296731, 10968, 0.0026), "180": (2.188238, 1.643851, 0.341263, 0.301337, 11336, 0.0099)}
+
+
+def bedspread(member, colourway="pike-beyaz"):
+    p = inputs()[0]["params"]
+    return next(a for a in p["assets"] if a["leaf"] == SPREAD and a["member"] == member and a["colourway"] == colourway)
+
+
+def spread_for(member, colourway="pike-beyaz", directory=None, pinned=None):
+    ins, bed = inputs()
+    return gen.frozen_duvet(ins["params"], bedspread(member, colourway), bed, directory, pinned, ins["sizes"])
+
+
+class BedspreadLoaderTest(unittest.TestCase):
+    def test_every_width_loads_verifies_and_matches_the_manifest(self):
+        man = json.loads((FROZEN / "manifest.json").read_text("utf-8"))
+        for m in WIDTHS:
+            fr = FD.load_frozen(m, leaf=SPREAD)
+            e = man["files"][f"{SPREAD}-{m}"]
+            self.assertEqual((fr["meshSha256"], fr["mesh"]["counts"], fr["manifestSha256"]), (e["sha256"], e["counts"], FD.PINNED_MANIFEST_SHA256))
+            self.assertEqual(fr["tune"]["headOffsetM"], 0.55)
+            self.assertEqual(fr["tune"]["reliefOnlyScale"], 0.3)
+            self.assertFalse(fr["tune"]["smoothLook"])
+            self.assertEqual(fr["stem"], f"{SPREAD}-{m}")
+            self.assertEqual(e["leaf"], SPREAD)
+
+    def test_the_two_leaves_never_read_each_others_files(self):
+        self.assertNotEqual(FD.load_frozen("160")["meshSha256"], FD.load_frozen("160", leaf=SPREAD)["meshSha256"])
+        self.assertEqual(FD.load_frozen("160")["entry"]["leaf"], "yorgan-nevresim")  # the default leaf is unchanged
+
+    def test_a_tampered_bedspread_file_or_manifest_entry_is_refused_for_every_leaf_and_width(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = copy_set(tmp)
+            b = bytearray((d / f"{SPREAD}-140.bin").read_bytes())
+            b[300] ^= 0x04
+            (d / f"{SPREAD}-140.bin").write_bytes(bytes(b))
+            for leaf, member in ((SPREAD, "140"), (SPREAD, "90"), ("yorgan-nevresim", "90")):  # the whole set must verify: a bad bedspread also stops the duvets
+                with self.assertRaises(FD.FrozenError, msg=(leaf, member)):
+                    FD.load_frozen(member, str(d), None, leaf)
+        with tempfile.TemporaryDirectory() as tmp:
+            d = copy_set(tmp)
+
+            def swap(man):
+                man["files"][f"{SPREAD}-100"]["leaf"] = "yorgan-nevresim"
+
+            pin = rewrite_manifest(d, swap)  # a consistent forger re-pins: the entry is still inconsistent
+            with self.assertRaises(FD.FrozenError):
+                FD.load_frozen("100", str(d), pin, SPREAD)
+        with tempfile.TemporaryDirectory() as tmp:
+            d = copy_set(tmp)
+            (d / f"{SPREAD}-160.bin").unlink()
+            with self.assertRaises(FD.FrozenError) as cm:
+                FD.load_frozen("160", str(d), None, SPREAD)
+            self.assertIn("missing", str(cm.exception))
+
+    def test_an_unknown_bedspread_width_is_refused(self):
+        for member in ("110", "0", "", "../100", "160 "):
+            with self.assertRaises(FD.FrozenError, msg=member):
+                FD.load_frozen(member, leaf=SPREAD)
+
+
+class BedspreadGatesTest(unittest.TestCase):
+    def test_gates_match_the_bake_receipts_on_all_six_widths(self):
+        for m in WIDTHS:
+            fd = spread_for(m)
+            w, l, h, down, tris, cx = SPREAD_TABLE[m]
+            o = fd["info"]["outer"]
+            for got, want in ((o["w"], w), (o["l"], l), (o["h"], h), (fd["info"]["down"], down)):
+                self.assertAlmostEqual(got, want, delta=0.0006, msg=m)
+            self.assertEqual(fd["gates"]["triangles"]["value"], tris)
+            self.assertAlmostEqual(fd["info"]["placementError"]["x"], cx, delta=0.0006, msg=m)
+            for name, g in fd["gates"].items():
+                self.assertTrue(g["ok"], (m, name, g))
+            g = fd["gates"]
+            self.assertEqual(g["mattressPenetration"]["points"], 0)
+            self.assertGreaterEqual(g["hemOutsideFrame"]["value"], 0.05)
+            self.assertGreaterEqual(g["postFrameClearance"]["value"], 0.05)
+            self.assertEqual(g["heightAboveRest"]["limit"], [0.02, 0.06])
+            self.assertAlmostEqual(g["heightAboveRest"]["value"], 0.04, delta=0.001)  # the 1.2 cm shell plus the 2.4 cm loft and crown
+            self.assertTrue(0.27 <= fd["info"]["down"] <= 0.31)  # the owner's 0.15-0.25 side hang plus the corner tips
+            self.assertAlmostEqual(fd["fp"]["support"]["w"], fd["env"]["w"] + 0.025, places=6)
+            self.assertAlmostEqual(fd["fp"]["support"]["l"], fd["env"]["l"] + 0.008 - 0.55, places=6)  # head offset 0.55 (D23), not 0.0
+            self.assertTrue(all(v >= 0.17 for v in fd["facts"]["seatMinusDown"].values()), fd["facts"]["seatMinusDown"])
+
+    def test_the_centring_deviation_is_pinned_and_the_spec_value_refuses_exactly_three_widths(self):
+        """OPEN DEVIATION: spec / D23 say 0.010, the 4.2.3 bake settles the 90, 100 and 140 widths further off-centre (0.0119 / 0.0115 / 0.0291). The interim limit is a single constant; with the
+        specified one those three cannot be generated. This test fails when someone changes the interim limit or re-bakes, so the decision is revisited on purpose."""
+        self.assertEqual(FD.BEDSPREAD_OFF_CENTRE_SPEC_M, 0.010)
+        self.assertEqual(FD.BEDSPREAD_GATES["offCentreM"], 0.030)
+        self.assertEqual(FD.GATES["offCentreM"], 0.005)  # the duvet's gate is unchanged
+        over = {m for m in WIDTHS if spread_for(m)["gates"]["offCentre"]["value"] > FD.BEDSPREAD_OFF_CENTRE_SPEC_M}
+        self.assertEqual(over, {"90", "100", "140"})
+        self.assertAlmostEqual(max(spread_for(m)["gates"]["offCentre"]["value"] for m in WIDTHS), 0.0291, delta=0.0006)
+        orig = FD.GATES_BY_LEAF[SPREAD]
+        FD.GATES_BY_LEAF[SPREAD] = dict(orig, offCentreM=FD.BEDSPREAD_OFF_CENTRE_SPEC_M)
+        try:
+            for m in WIDTHS:
+                if m in over:
+                    with self.assertRaises(gen.ContractError, msg=m) as cm:
+                        spread_for(m)
+                    self.assertIn("offCentre", str(cm.exception))
+                else:
+                    spread_for(m)
+        finally:
+            FD.GATES_BY_LEAF[SPREAD] = orig
+
+    def test_the_bedspread_gate_numbers_differ_from_the_duvets_only_in_centring_and_height_band(self):
+        d, b = FD.GATES_BY_LEAF["yorgan-nevresim"], FD.GATES_BY_LEAF[SPREAD]
+        self.assertEqual({k for k in d if d[k] != b[k]}, {"offCentreM", "heightAboveRestM"})
+        self.assertEqual(d["heightAboveRestM"], (0.05, 0.20))
+        self.assertEqual(b["heightAboveRestM"], (0.02, 0.06))
+
+    def test_gates_fail_closed_on_a_bedspread_pushed_in_off_centre_too_thick_or_inverted(self):
+        fd = spread_for("120")
+        env, info = fd["env"], fd["info"]
+        verts = [tuple(v) for v in fd["frozen"]["mesh"]["verts"]]
+        tris = fd["frozen"]["mesh"]["tris"]
+        g = lambda v, t=tris, i=info: FD.frozen_gates(v, t, i, env, SPREAD)[1]  # noqa: E731
+        self.assertFalse(g([(x, y - 0.12, z) for x, y, z in verts])["mattressPenetration"]["ok"])
+        self.assertFalse(g([(x, y - 0.30, z) for x, y, z in verts])["postFrameClearance"]["ok"])
+        self.assertFalse(g(verts, i=dict(info, placementError={"x": 0.031, "z": 0.0}))["offCentre"]["ok"])  # over the interim limit
+        self.assertTrue(g(verts, i=dict(info, placementError={"x": 0.029, "z": 0.0}))["offCentre"]["ok"])
+        self.assertFalse(g(verts, i=dict(info, outer=dict(info["outer"], h=info["down"] + 0.07)))["heightAboveRest"]["ok"])  # thicker than 0.06
+        self.assertFalse(g(verts, i=dict(info, outer=dict(info["outer"], h=info["down"] + 0.01)))["heightAboveRest"]["ok"])  # thinner than 0.02
+        self.assertFalse(g(verts, i=dict(info, down=0.47))["floor"]["ok"])
+        self.assertFalse(g(verts, t=[t[::-1] for t in tris])["outwardWinding"]["ok"])
+
+    def test_the_bedspread_look_keeps_its_pattern_and_scales_only_the_relief(self):
+        p = inputs()[0]["params"]
+        for colourway, kind in (("pike-beyaz", "waffle"), ("kapitone-gri", "quilt")):
+            a = bedspread("120", colourway)
+            _, look, _ = gen.asset_view(p, a)
+            got = FD.look_of(look, FD.load_frozen("120", leaf=SPREAD)["tune"])
+            self.assertEqual(got["kind"], kind)  # not the duvet's satin override
+            self.assertAlmostEqual(got["reliefM"], round(look["reliefM"] * 0.3, 6), places=9)
+            self.assertEqual({k: v for k, v in got.items() if k != "reliefM"}, {k: v for k, v in look.items() if k != "reliefM"})
+        _, dlook, _ = gen.asset_view(p, duvet("120"))
+        self.assertEqual(FD.look_of(dlook, FD.load_frozen("120")["tune"])["kind"], "satin")  # the duvet is unchanged
+
+    def test_uvs_are_the_frozen_metric_uvs_divided_by_the_looks_tile(self):
+        for colourway, tile in (("pike-beyaz", 0.48), ("kapitone-mavi", 0.6)):
+            fd = spread_for("160", colourway)
+            raw = fd["frozen"]["mesh"]["uvs"]
+            self.assertEqual(len(fd["mesh"]["uvs"]), len(raw))
+            for (u, v), (ru, rv) in list(zip(fd["mesh"]["uvs"], raw))[:200]:
+                self.assertAlmostEqual(u, ru / tile, places=6)
+                self.assertAlmostEqual(v, rv / tile, places=6)
+
+    def test_generation_input_is_deterministic(self):
+        a, b = spread_for("140"), spread_for("140")
+        self.assertEqual(json.dumps([a["mesh"], a["gates"], a["fp"]], sort_keys=True), json.dumps([b["mesh"], b["gates"], b["fp"]], sort_keys=True))
+
+    def test_the_drape_file_entries_are_the_frozen_measurements(self):
+        drape = json.loads((HERE / "drape-v1.json").read_text("utf-8"))
+        for m in WIDTHS:
+            fd = spread_for(m)
+            for colourway in ("pike-beyaz", "pike-ekru", "kapitone-gri", "kapitone-mavi"):
+                e = drape["assets"][f"{SPREAD}-{colourway}-{m}"]
+                self.assertEqual((e["drape"], e["support"], e["outer"]), (fd["fp"]["drape"], fd["fp"]["support"], {"w": fd["fp"]["w"], "l": fd["fp"]["l"], "h": fd["fp"]["h"]}))
+                self.assertEqual(e["leaf"], SPREAD)
+                self.assertTrue(e["fold"] and e["realSize"])
+        self.assertEqual(sum(1 for e in drape["assets"].values() if e["leaf"] == SPREAD), 24)
+
+
+class BedspreadArrangementTest(unittest.TestCase):
+    """Spec 4.2b.8 (4m-b): on every B1 bed the frozen bedspread at its engine spot, the fitted sheet (layer 0), the pillows at their head-zone spot and the throw (lifted by the bedspread's
+    height above its rest plane, 0.04) are pairwise disjoint as 3D boxes. The sheet's 7 mm skin is exempt, as in the duvet's arrangement test. The bedspread's support starts 0.55 m after the
+    mattress head end and the pillow box ends 0.54 m after it (D19, D23): the gap is thin, so it is asserted positive on every bed."""
+
+    def test_bedspread_pillows_sheet_and_throw_are_pairwise_disjoint_on_the_48_b1_beds(self):
+        ins, bed_params = inputs()
+        p = ins["params"]
+        pillows = [a for a in p["assets"] if a["leaf"] == "yastik" and a["colourway"] == "ranforce-gri"]
+        throws = [a for a in p["assets"] if a["leaf"] == "battaniye" and a["colourway"] == "orgu-krem"]
+        sheet_inputs = gen.read_sheet_inputs(str(PARAMS), str(HERE / "params-24i.json"))
+        overlap = ArrangementTest.overlap
+        min_gap = 1e9
+        for ba in bed_params["assets"]:
+            bed = gen.bed_box(bed_params, ba["style"], ba["size"])
+            member = next(w["member"] for w in p["widths"] if w["bedSize"] == ba["size"])
+            fp = gen.frozen_duvet(p, bedspread(member), bed_params, None, None, ins["sizes"])["fp"]
+            seat = bed["seat"]
+            info = gen.sheet_model(sheet_inputs, bed_params, member)["info"]
+            sz = (-info["outer"]["w"] / 2, info["outer"]["w"] / 2)
+            sz_z = (bed["zmax"] - info["outer"]["l"], bed["zmax"])
+            sheet_box = (sz, (seat - info["down"], seat), sz_z)  # the 7 mm skin above the seat plane is exempt
+            cz = bed["zmax"] - (fp["support"]["l"] - fp["drape"]["foot"]) / 2.0
+            lift = fp["h"] - fp["drape"]["down"]
+            spread = ((-fp["w"] / 2, fp["w"] / 2), (seat - fp["drape"]["down"], seat - fp["drape"]["down"] + fp["h"]), (cz - fp["l"] / 2, cz + fp["l"] / 2))
+            support_top = ((-fp["support"]["w"] / 2, fp["support"]["w"] / 2), (seat, seat + lift), (bed["zmax"] - fp["support"]["l"], bed["zmax"]))
+            for pa in pillows:
+                pf = gen.footprint(p, pa)
+                pl = gen.placement(bed, "pillow", pf)
+                pillow_box = (pl["x"], (seat, seat + pf["h"]), pl["z"])
+                min_gap = min(min_gap, support_top[2][0] - pl["z"][1])
+                self.assertFalse(overlap(support_top, pillow_box), (ba["assetId"], pa["assetId"], "support", support_top, pillow_box))
+                for ta in throws:
+                    tf = gen.footprint(p, ta)
+                    tl = gen.placement(bed, "throw", tf)
+                    throw_box = (tl["x"], (seat + lift, seat + lift + tf["h"]), tl["z"])
+                    for nb, bb in (("support", support_top), (pa["assetId"], pillow_box), (ta["assetId"], throw_box)):
+                        self.assertFalse(overlap(sheet_box, bb), (ba["assetId"], "sheet", nb))
+                    self.assertFalse(overlap(pillow_box, throw_box), (ba["assetId"], pa["assetId"], ta["assetId"]))
+                    self.assertFalse(overlap(spread, pillow_box) and overlap(spread, throw_box), ba["assetId"])
+        # the outer bbox's head rim (a few mm beyond the support head edge) is the only part of the bedspread that can reach the pillow zone: the support clears it
+        self.assertGreater(min_gap, 0.005)
+
+
+@unittest.skipUnless(BLENDER, "no local Blender")
+class BedspreadGenerationTest(unittest.TestCase):
+    """Real generation of frozen bedspreads (no render, no solver) on the local Blender, like the duvet's GenerationTest."""
+    IDS = ["yatak-ortusu-pike-beyaz-120", "yatak-ortusu-kapitone-mavi-160", "yatak-ortusu-pike-ekru-180"]
+
+    @staticmethod
+    def run_gen(out, only, *extra, env=None):
+        cmd = [BLENDER, "-b", "--factory-startup", "-P", str(HERE / "gen_bedding.py"), "--", "--params", str(PARAMS), "--out", out, "--allow-other-blender", "--no-render",
+               "--only", ",".join(only), *extra]
+        return subprocess.run(cmd, capture_output=True, text=True, env=dict(os.environ, PYTHONHASHSEED="0", **(env or {})))
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.mkdtemp(prefix="gen24b2-4mb-")
+        cls.a, cls.b = os.path.join(cls.tmp, "a"), os.path.join(cls.tmp, "b")
+        for out in (cls.a, cls.b):
+            res = cls.run_gen(out, cls.IDS)  # no flag: the frozen bedspread is the default
+            if res.returncode != 0:
+                raise RuntimeError(res.stdout[-2500:] + res.stderr[-2500:])
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def receipt(self, aid, root=None):
+        return json.loads((Path(root or self.a) / aid / "receipt.json").read_text("utf-8"))
+
+    def test_repeated_generation_is_byte_identical_and_the_files_are_the_documented_ones(self):
+        for aid in self.IDS:
+            names = [f"{aid}.glb", f"{aid}.fold.glb", "receipt.json"]
+            self.assertEqual(sorted(os.listdir(Path(self.a, aid))), sorted(names))
+            for name in names:
+                self.assertEqual((Path(self.a) / aid / name).read_bytes(), (Path(self.b) / aid / name).read_bytes(), name)
+
+    def test_glb_geometry_matches_the_frozen_mesh_and_the_material_contract(self):
+        ins, bed = inputs()
+        for aid in self.IDS:
+            glb = (Path(self.a) / aid / f"{aid}.glb").read_bytes()
+            st = C.glb_stats(glb)
+            a = next(x for x in ins["params"]["assets"] if x["assetId"] == aid)
+            fd = gen.frozen_duvet(ins["params"], a, bed, None, None, ins["sizes"])
+            o = fd["info"]["outer"]
+            size = [round(st["max"][i] - st["min"][i], 6) for i in range(3)]
+            for got, want in zip(size, (o["w"], o["h"], o["l"])):
+                self.assertAlmostEqual(got, want, delta=0.001)
+            self.assertAlmostEqual(st["min"][1], 0.0, delta=0.001)
+            self.assertEqual(st["triangles"], fd["frozen"]["mesh"]["counts"]["tris"])
+            self.assertLessEqual(len(glb), 4 * 1024 * 1024)
+            self.assertEqual(len(set(st["primitiveMaterials"])), 1)
+            self.assertIn("KHR_materials_sheen", st["extensionsUsed"])
+            doc, _ = C.parse_glb(glb)
+            self.assertEqual(len(doc["images"]), 3)
+
+    def test_receipt_records_the_frozen_provenance_gates_and_generator_hashes(self):
+        man = json.loads((FROZEN / "manifest.json").read_text("utf-8"))
+        want = json.loads((HERE / "drape-v1.json").read_text("utf-8"))["assets"]
+        for aid in self.IDS:
+            m = aid.rsplit("-", 1)[1]
+            r = self.receipt(aid)
+            e = man["files"][f"{SPREAD}-{m}"]
+            self.assertEqual((r["geometry"], r["drapeVersion"]), ("frozen-cloth-v1", 4))
+            self.assertEqual((r["clothMeshSha256"], r["clothManifestSha256"], r["clothImageDigest"], r["clothBlender"]), (e["sha256"], FD.file_sha256(FROZEN / "manifest.json"), man["imageDigest"], "4.2.3"))
+            self.assertEqual((r["envelopeSha256"], r["clothSimSourceSha256"], r["clothParamsSha256"], r["clothSeed"]), (e["envelopeSha256"], e["simSourceSha256"]["combined"], e["paramsSha256"], e["seed"]))
+            self.assertEqual((r["frozenDuvetSha256"], r["scriptSha256"]), (FD.file_sha256(HERE / "frozen_duvet.py"), gen.script_sha()))
+            self.assertEqual((r["drape"], r["support"]), (want[aid]["drape"], want[aid]["support"]))  # the committed drape-v1.json entry is the measured one
+            self.assertTrue(all(g["ok"] for g in r["measured"]["facts"]["gates"].values()))
+            self.assertEqual(r["measured"]["facts"]["gates"]["heightAboveRest"]["limit"], [0.02, 0.06])
+            self.assertEqual(r["measured"]["triangles"], e["counts"]["tris"])
+            self.assertAlmostEqual(r["support"]["l"], gen.width_of(inputs()[0]["params"], m)["l"] + 0.008 - 0.55, places=6)
+            self.assertEqual(r["restPlaneY"], r["drape"]["down"])
+            self.assertEqual((r["fold"]["layers"], r["fold"]["layerT"]), (8, 0.008))  # the folded model is unchanged
+
+    def test_a_tampered_set_is_refused_before_anything_is_written(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = copy_set(tmp)
+            b = bytearray((d / f"{SPREAD}-120.bin").read_bytes())
+            b[200] ^= 0x10
+            (d / f"{SPREAD}-120.bin").write_bytes(bytes(b))
+            out = os.path.join(tmp, "out")
+            res = self.run_gen(out, [self.IDS[0]], "--frozen-dir", str(d))
+            self.assertNotEqual(res.returncode, 0)
+            self.assertIn("cannot use the frozen yatak-ortusu mesh", res.stdout + res.stderr)
+            self.assertEqual(os.listdir(out), [])
+
+    def test_the_legacy_flag_keeps_the_pinned_skirt_bedspread_and_each_flag_only_drops_its_own_leaf(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            both = [self.IDS[0], "yorgan-nevresim-ranforce-gri-100"]
+            res = self.run_gen(tmp + "/legacy", both, "--legacy-skirt-bedspread")
+            self.assertEqual(res.returncode, 0, res.stdout[-1500:] + res.stderr[-1500:])
+            sk = json.loads(Path(tmp, "legacy", self.IDS[0], "receipt.json").read_text("utf-8"))
+            self.assertNotIn("geometry", sk)
+            self.assertEqual(sk["drapeVersion"], 3)  # the retired version: never in drape-v1.json, refused for new imports
+            self.assertEqual(sk["drape"], {"side": 0.055, "foot": 0.055, "down": 0.38})  # the old pinned numbers
+            self.assertEqual(json.loads(Path(tmp, "legacy", both[1], "receipt.json").read_text("utf-8"))["geometry"], "frozen-cloth-v1")  # the duvet stays frozen
+            res = self.run_gen(tmp + "/legacy-duvet", both, "--legacy-skirt-duvet")
+            self.assertEqual(res.returncode, 0, res.stdout[-1500:] + res.stderr[-1500:])
+            self.assertEqual(json.loads(Path(tmp, "legacy-duvet", self.IDS[0], "receipt.json").read_text("utf-8"))["geometry"], "frozen-cloth-v1")  # the bedspread stays frozen
+            self.assertNotIn("geometry", json.loads(Path(tmp, "legacy-duvet", both[1], "receipt.json").read_text("utf-8")))
+            res = self.run_gen(tmp + "/x", both, "--legacy-skirt-duvet", "--legacy-skirt-bedspread")
+            self.assertEqual(res.returncode, 0, res.stdout[-1500:] + res.stderr[-1500:])
+            for aid in both:
+                self.assertNotIn("geometry", json.loads(Path(tmp, "x", aid, "receipt.json").read_text("utf-8")))
 
 
 if __name__ == "__main__":

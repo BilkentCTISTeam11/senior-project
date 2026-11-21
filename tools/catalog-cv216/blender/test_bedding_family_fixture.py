@@ -46,21 +46,25 @@ class BeddingFamilyFixtureTest(unittest.TestCase):
         self.assertIn("soft-host rule of", code)  # asserted, from the migrations
         self.assertIn("'yatak'", code)
         self.assertIn("'cocuk-karyolasi'", code)
+        self.assertIn("'yatak-ortusu'", code)  # the bedspread is a guest the two bed hosts must list (migration 20261112120000)
 
     def test_the_numbers_are_the_drape_file_and_the_family_shape_is_as_documented(self):
         rows = BF.rows(self.inputs, self.bed)
-        self.assertEqual(len(rows), 16)
+        self.assertEqual(len(rows), 22)
         fams = {}
         for r in rows:
             fams.setdefault(r["family"], []).append(r)
-        self.assertEqual({k: len(v) for k, v in fams.items()}, {"e2e-bedfam-duvet": 6, "e2e-bedfam-sheet": 6, "e2e-bedfam-throw": 2, "e2e-bedfam-pillow": 2})
+        self.assertEqual({k: len(v) for k, v in fams.items()}, {"e2e-bedfam-duvet": 6, "e2e-bedfam-bedspread": 6, "e2e-bedfam-sheet": 6, "e2e-bedfam-throw": 2, "e2e-bedfam-pillow": 2})
         for fam in fams.values():
             self.assertEqual(sum(1 for r in fam if r["default"]), 1)
             self.assertEqual(len({r["label"] for r in fam}), len(fam))
         self.assertEqual({r["member"] for r in fams["e2e-bedfam-duvet"] if r["default"]}, {"160"})
+        self.assertEqual({r["member"] for r in fams["e2e-bedfam-bedspread"] if r["default"]}, {"160"})
+        self.assertEqual({r["leaf"] for r in fams["e2e-bedfam-bedspread"]}, {"yatak-ortusu"})
+        self.assertEqual({r["assetId"] for r in fams["e2e-bedfam-bedspread"]}, {f"yatak-ortusu-pike-beyaz-{m}" for m in ("90", "100", "120", "140", "160", "180")})
         for r in rows:
             if r["drape"] is None:
-                self.assertEqual(r["assetId"].split("-")[0] in ("yorgan", "carsaf"), False)
+                self.assertEqual(r["assetId"].split("-")[0] in ("yorgan", "yatak", "carsaf"), False)
                 continue
             e = self.drape["assets"][r["assetId"]]
             self.assertEqual((r["w"], r["d"], r["h"]), (e["outer"]["w"], e["outer"]["l"], e["outer"]["h"]))
@@ -70,7 +74,7 @@ class BeddingFamilyFixtureTest(unittest.TestCase):
                 self.assertEqual((r["drape"]["side"], r["drape"]["foot"]), (0.0, 0.0))
             else:
                 self.assertEqual((r["fold"]["w"], r["fold"]["d"], r["fold"]["h"]), (e["fold"]["w"], e["fold"]["l"], e["fold"]["h"]))
-        self.assertEqual(sum(1 for r in rows if r["fold"]), 6)
+        self.assertEqual(sum(1 for r in rows if r["fold"]), 12)  # 6 duvets + 6 bedspreads
 
     def test_every_drape_row_satisfies_the_migration_checks(self):
         for r in BF.rows(self.inputs, self.bed):

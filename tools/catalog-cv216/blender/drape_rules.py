@@ -12,10 +12,10 @@ Rules per leaf (version 4), with tolerance `toleranceM` (0.005), `headOffsetM[le
 * `depth`:  |bounds.depth - foot - (refL + marginL - headOffset)| <= tol
 * `side`, `foot`: inside the leaf's `sideM` / `footM` range (the fitted sheet is exactly 0; the DB CHECK is 0 <= x <= 0.35)
 * `down`:   0 < down < bounds.height and down <= 0.6 (the DB CHECKs of migration 20261114120000_catalog_asset_drape)
-* `height_above_rest`: bounds.height - down inside the leaf's `heightAboveRestM` range (duvet 0.05..0.20, no thickness equality; sheet = its 7 mm skin +- 2 mm)
+* `height_above_rest`: bounds.height - down inside the leaf's `heightAboveRestM` range (duvet 0.05..0.20, no thickness equality; bedspread 0.02..0.06, the thin slab; sheet = its 7 mm skin +- 2 mm)
 
 An unknown `drape_version` (including the retired version 3) fails closed with `unknown_version`; a leaf without a row in the version's table fails closed with
-`no_leaf_rule` (the bedspread has no row until its slab rebuild, step 4m). Pure Python, no bpy, no dependency on the generator.
+`no_leaf_rule` (the bedspread has had its row since step 4m-b). Pure Python, no bpy, no dependency on the generator.
 """
 
 from __future__ import annotations

@@ -1152,6 +1152,774 @@
         "w": 0.914
       }
     },
+    "yatak-ortusu-kapitone-gri-100": {
+      "colourway": "kapitone-gri",
+      "drape": {
+        "down": 0.303803,
+        "foot": 0.194793,
+        "side": 0.168749
+      },
+      "fold": {
+        "h": 0.064,
+        "l": 0.6,
+        "w": 0.8
+      },
+      "leaf": "yatak-ortusu",
+      "member": "100",
+      "outer": {
+        "h": 0.343696,
+        "l": 1.652794,
+        "w": 1.362497
+      },
+      "realSize": {
+        "l": 2.4,
+        "w": 1.6
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.0
+      },
+      "support": {
+        "l": 1.458,
+        "w": 1.025
+      }
+    },
+    "yatak-ortusu-kapitone-gri-120": {
+      "colourway": "kapitone-gri",
+      "drape": {
+        "down": 0.276027,
+        "foot": 0.172007,
+        "side": 0.173745
+      },
+      "fold": {
+        "h": 0.064,
+        "l": 0.6,
+        "w": 0.9
+      },
+      "leaf": "yatak-ortusu",
+      "member": "120",
+      "outer": {
+        "h": 0.315952,
+        "l": 1.630235,
+        "w": 1.57249
+      },
+      "realSize": {
+        "l": 2.4,
+        "w": 1.8
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.2
+      },
+      "support": {
+        "l": 1.458,
+        "w": 1.225
+      }
+    },
+    "yatak-ortusu-kapitone-gri-140": {
+      "colourway": "kapitone-gri",
+      "drape": {
+        "down": 0.302285,
+        "foot": 0.177832,
+        "side": 0.182214
+      },
+      "fold": {
+        "h": 0.064,
+        "l": 0.575,
+        "w": 1.0
+      },
+      "leaf": "yatak-ortusu",
+      "member": "140",
+      "outer": {
+        "h": 0.342191,
+        "l": 1.535833,
+        "w": 1.789429
+      },
+      "realSize": {
+        "l": 2.3,
+        "w": 2.0
+      },
+      "ref": {
+        "l": 1.9,
+        "w": 1.4
+      },
+      "support": {
+        "l": 1.358,
+        "w": 1.425
+      }
+    },
+    "yatak-ortusu-kapitone-gri-160": {
+      "colourway": "kapitone-gri",
+      "drape": {
+        "down": 0.296731,
+        "foot": 0.188008,
+        "side": 0.196842
+      },
+      "fold": {
+        "h": 0.064,
+        "l": 0.6,
+        "w": 1.0
+      },
+      "leaf": "yatak-ortusu",
+      "member": "160",
+      "outer": {
+        "h": 0.336667,
+        "l": 1.646008,
+        "w": 2.018684
+      },
+      "realSize": {
+        "l": 2.4,
+        "w": 2.0
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.6
+      },
+      "support": {
+        "l": 1.458,
+        "w": 1.625
+      }
+    },
+    "yatak-ortusu-kapitone-gri-180": {
+      "colourway": "kapitone-gri",
+      "drape": {
+        "down": 0.301337,
+        "foot": 0.185767,
+        "side": 0.181619
+      },
+      "fold": {
+        "h": 0.064,
+        "l": 0.6,
+        "w": 1.1
+      },
+      "leaf": "yatak-ortusu",
+      "member": "180",
+      "outer": {
+        "h": 0.341263,
+        "l": 1.643851,
+        "w": 2.188238
+      },
+      "realSize": {
+        "l": 2.4,
+        "w": 2.2
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.8
+      },
+      "support": {
+        "l": 1.458,
+        "w": 1.825
+      }
+    },
+    "yatak-ortusu-kapitone-gri-90": {
+      "colourway": "kapitone-gri",
+      "drape": {
+        "down": 0.29432,
+        "foot": 0.175831,
+        "side": 0.193356
+      },
+      "fold": {
+        "h": 0.064,
+        "l": 0.5,
+        "w": 0.75
+      },
+      "leaf": "yatak-ortusu",
+      "member": "90",
+      "outer": {
+        "h": 0.334291,
+        "l": 1.534112,
+        "w": 1.311713
+      },
+      "realSize": {
+        "l": 2.0,
+        "w": 1.5
+      },
+      "ref": {
+        "l": 1.9,
+        "w": 0.9
+      },
+      "support": {
+        "l": 1.358,
+        "w": 0.925
+      }
+    },
+    "yatak-ortusu-kapitone-mavi-100": {
+      "colourway": "kapitone-mavi",
+      "drape": {
+        "down": 0.303803,
+        "foot": 0.194793,
+        "side": 0.168749
+      },
+      "fold": {
+        "h": 0.064,
+        "l": 0.6,
+        "w": 0.8
+      },
+      "leaf": "yatak-ortusu",
+      "member": "100",
+      "outer": {
+        "h": 0.343696,
+        "l": 1.652794,
+        "w": 1.362497
+      },
+      "realSize": {
+        "l": 2.4,
+        "w": 1.6
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.0
+      },
+      "support": {
+        "l": 1.458,
+        "w": 1.025
+      }
+    },
+    "yatak-ortusu-kapitone-mavi-120": {
+      "colourway": "kapitone-mavi",
+      "drape": {
+        "down": 0.276027,
+        "foot": 0.172007,
+        "side": 0.173745
+      },
+      "fold": {
+        "h": 0.064,
+        "l": 0.6,
+        "w": 0.9
+      },
+      "leaf": "yatak-ortusu",
+      "member": "120",
+      "outer": {
+        "h": 0.315952,
+        "l": 1.630235,
+        "w": 1.57249
+      },
+      "realSize": {
+        "l": 2.4,
+        "w": 1.8
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.2
+      },
+      "support": {
+        "l": 1.458,
+        "w": 1.225
+      }
+    },
+    "yatak-ortusu-kapitone-mavi-140": {
+      "colourway": "kapitone-mavi",
+      "drape": {
+        "down": 0.302285,
+        "foot": 0.177832,
+        "side": 0.182214
+      },
+      "fold": {
+        "h": 0.064,
+        "l": 0.575,
+        "w": 1.0
+      },
+      "leaf": "yatak-ortusu",
+      "member": "140",
+      "outer": {
+        "h": 0.342191,
+        "l": 1.535833,
+        "w": 1.789429
+      },
+      "realSize": {
+        "l": 2.3,
+        "w": 2.0
+      },
+      "ref": {
+        "l": 1.9,
+        "w": 1.4
+      },
+      "support": {
+        "l": 1.358,
+        "w": 1.425
+      }
+    },
+    "yatak-ortusu-kapitone-mavi-160": {
+      "colourway": "kapitone-mavi",
+      "drape": {
+        "down": 0.296731,
+        "foot": 0.188008,
+        "side": 0.196842
+      },
+      "fold": {
+        "h": 0.064,
+        "l": 0.6,
+        "w": 1.0
+      },
+      "leaf": "yatak-ortusu",
+      "member": "160",
+      "outer": {
+        "h": 0.336667,
+        "l": 1.646008,
+        "w": 2.018684
+      },
+      "realSize": {
+        "l": 2.4,
+        "w": 2.0
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.6
+      },
+      "support": {
+        "l": 1.458,
+        "w": 1.625
+      }
+    },
+    "yatak-ortusu-kapitone-mavi-180": {
+      "colourway": "kapitone-mavi",
+      "drape": {
+        "down": 0.301337,
+        "foot": 0.185767,
+        "side": 0.181619
+      },
+      "fold": {
+        "h": 0.064,
+        "l": 0.6,
+        "w": 1.1
+      },
+      "leaf": "yatak-ortusu",
+      "member": "180",
+      "outer": {
+        "h": 0.341263,
+        "l": 1.643851,
+        "w": 2.188238
+      },
+      "realSize": {
+        "l": 2.4,
+        "w": 2.2
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.8
+      },
+      "support": {
+        "l": 1.458,
+        "w": 1.825
+      }
+    },
+    "yatak-ortusu-kapitone-mavi-90": {
+      "colourway": "kapitone-mavi",
+      "drape": {
+        "down": 0.29432,
+        "foot": 0.175831,
+        "side": 0.193356
+      },
+      "fold": {
+        "h": 0.064,
+        "l": 0.5,
+        "w": 0.75
+      },
+      "leaf": "yatak-ortusu",
+      "member": "90",
+      "outer": {
+        "h": 0.334291,
+        "l": 1.534112,
+        "w": 1.311713
+      },
+      "realSize": {
+        "l": 2.0,
+        "w": 1.5
+      },
+      "ref": {
+        "l": 1.9,
+        "w": 0.9
+      },
+      "support": {
+        "l": 1.358,
+        "w": 0.925
+      }
+    },
+    "yatak-ortusu-pike-beyaz-100": {
+      "colourway": "pike-beyaz",
+      "drape": {
+        "down": 0.303803,
+        "foot": 0.194793,
+        "side": 0.168749
+      },
+      "fold": {
+        "h": 0.064,
+        "l": 0.6,
+        "w": 0.8
+      },
+      "leaf": "yatak-ortusu",
+      "member": "100",
+      "outer": {
+        "h": 0.343696,
+        "l": 1.652794,
+        "w": 1.362497
+      },
+      "realSize": {
+        "l": 2.4,
+        "w": 1.6
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.0
+      },
+      "support": {
+        "l": 1.458,
+        "w": 1.025
+      }
+    },
+    "yatak-ortusu-pike-beyaz-120": {
+      "colourway": "pike-beyaz",
+      "drape": {
+        "down": 0.276027,
+        "foot": 0.172007,
+        "side": 0.173745
+      },
+      "fold": {
+        "h": 0.064,
+        "l": 0.6,
+        "w": 0.9
+      },
+      "leaf": "yatak-ortusu",
+      "member": "120",
+      "outer": {
+        "h": 0.315952,
+        "l": 1.630235,
+        "w": 1.57249
+      },
+      "realSize": {
+        "l": 2.4,
+        "w": 1.8
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.2
+      },
+      "support": {
+        "l": 1.458,
+        "w": 1.225
+      }
+    },
+    "yatak-ortusu-pike-beyaz-140": {
+      "colourway": "pike-beyaz",
+      "drape": {
+        "down": 0.302285,
+        "foot": 0.177832,
+        "side": 0.182214
+      },
+      "fold": {
+        "h": 0.064,
+        "l": 0.575,
+        "w": 1.0
+      },
+      "leaf": "yatak-ortusu",
+      "member": "140",
+      "outer": {
+        "h": 0.342191,
+        "l": 1.535833,
+        "w": 1.789429
+      },
+      "realSize": {
+        "l": 2.3,
+        "w": 2.0
+      },
+      "ref": {
+        "l": 1.9,
+        "w": 1.4
+      },
+      "support": {
+        "l": 1.358,
+        "w": 1.425
+      }
+    },
+    "yatak-ortusu-pike-beyaz-160": {
+      "colourway": "pike-beyaz",
+      "drape": {
+        "down": 0.296731,
+        "foot": 0.188008,
+        "side": 0.196842
+      },
+      "fold": {
+        "h": 0.064,
+        "l": 0.6,
+        "w": 1.0
+      },
+      "leaf": "yatak-ortusu",
+      "member": "160",
+      "outer": {
+        "h": 0.336667,
+        "l": 1.646008,
+        "w": 2.018684
+      },
+      "realSize": {
+        "l": 2.4,
+        "w": 2.0
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.6
+      },
+      "support": {
+        "l": 1.458,
+        "w": 1.625
+      }
+    },
+    "yatak-ortusu-pike-beyaz-180": {
+      "colourway": "pike-beyaz",
+      "drape": {
+        "down": 0.301337,
+        "foot": 0.185767,
+        "side": 0.181619
+      },
+      "fold": {
+        "h": 0.064,
+        "l": 0.6,
+        "w": 1.1
+      },
+      "leaf": "yatak-ortusu",
+      "member": "180",
+      "outer": {
+        "h": 0.341263,
+        "l": 1.643851,
+        "w": 2.188238
+      },
+      "realSize": {
+        "l": 2.4,
+        "w": 2.2
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.8
+      },
+      "support": {
+        "l": 1.458,
+        "w": 1.825
+      }
+    },
+    "yatak-ortusu-pike-beyaz-90": {
+      "colourway": "pike-beyaz",
+      "drape": {
+        "down": 0.29432,
+        "foot": 0.175831,
+        "side": 0.193356
+      },
+      "fold": {
+        "h": 0.064,
+        "l": 0.5,
+        "w": 0.75
+      },
+      "leaf": "yatak-ortusu",
+      "member": "90",
+      "outer": {
+        "h": 0.334291,
+        "l": 1.534112,
+        "w": 1.311713
+      },
+      "realSize": {
+        "l": 2.0,
+        "w": 1.5
+      },
+      "ref": {
+        "l": 1.9,
+        "w": 0.9
+      },
+      "support": {
+        "l": 1.358,
+        "w": 0.925
+      }
+    },
+    "yatak-ortusu-pike-ekru-100": {
+      "colourway": "pike-ekru",
+      "drape": {
+        "down": 0.303803,
+        "foot": 0.194793,
+        "side": 0.168749
+      },
+      "fold": {
+        "h": 0.064,
+        "l": 0.6,
+        "w": 0.8
+      },
+      "leaf": "yatak-ortusu",
+      "member": "100",
+      "outer": {
+        "h": 0.343696,
+        "l": 1.652794,
+        "w": 1.362497
+      },
+      "realSize": {
+        "l": 2.4,
+        "w": 1.6
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.0
+      },
+      "support": {
+        "l": 1.458,
+        "w": 1.025
+      }
+    },
+    "yatak-ortusu-pike-ekru-120": {
+      "colourway": "pike-ekru",
+      "drape": {
+        "down": 0.276027,
+        "foot": 0.172007,
+        "side": 0.173745
+      },
+      "fold": {
+        "h": 0.064,
+        "l": 0.6,
+        "w": 0.9
+      },
+      "leaf": "yatak-ortusu",
+      "member": "120",
+      "outer": {
+        "h": 0.315952,
+        "l": 1.630235,
+        "w": 1.57249
+      },
+      "realSize": {
+        "l": 2.4,
+        "w": 1.8
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.2
+      },
+      "support": {
+        "l": 1.458,
+        "w": 1.225
+      }
+    },
+    "yatak-ortusu-pike-ekru-140": {
+      "colourway": "pike-ekru",
+      "drape": {
+        "down": 0.302285,
+        "foot": 0.177832,
+        "side": 0.182214
+      },
+      "fold": {
+        "h": 0.064,
+        "l": 0.575,
+        "w": 1.0
+      },
+      "leaf": "yatak-ortusu",
+      "member": "140",
+      "outer": {
+        "h": 0.342191,
+        "l": 1.535833,
+        "w": 1.789429
+      },
+      "realSize": {
+        "l": 2.3,
+        "w": 2.0
+      },
+      "ref": {
+        "l": 1.9,
+        "w": 1.4
+      },
+      "support": {
+        "l": 1.358,
+        "w": 1.425
+      }
+    },
+    "yatak-ortusu-pike-ekru-160": {
+      "colourway": "pike-ekru",
+      "drape": {
+        "down": 0.296731,
+        "foot": 0.188008,
+        "side": 0.196842
+      },
+      "fold": {
+        "h": 0.064,
+        "l": 0.6,
+        "w": 1.0
+      },
+      "leaf": "yatak-ortusu",
+      "member": "160",
+      "outer": {
+        "h": 0.336667,
+        "l": 1.646008,
+        "w": 2.018684
+      },
+      "realSize": {
+        "l": 2.4,
+        "w": 2.0
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.6
+      },
+      "support": {
+        "l": 1.458,
+        "w": 1.625
+      }
+    },
+    "yatak-ortusu-pike-ekru-180": {
+      "colourway": "pike-ekru",
+      "drape": {
+        "down": 0.301337,
+        "foot": 0.185767,
+        "side": 0.181619
+      },
+      "fold": {
+        "h": 0.064,
+        "l": 0.6,
+        "w": 1.1
+      },
+      "leaf": "yatak-ortusu",
+      "member": "180",
+      "outer": {
+        "h": 0.341263,
+        "l": 1.643851,
+        "w": 2.188238
+      },
+      "realSize": {
+        "l": 2.4,
+        "w": 2.2
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.8
+      },
+      "support": {
+        "l": 1.458,
+        "w": 1.825
+      }
+    },
+    "yatak-ortusu-pike-ekru-90": {
+      "colourway": "pike-ekru",
+      "drape": {
+        "down": 0.29432,
+        "foot": 0.175831,
+        "side": 0.193356
+      },
+      "fold": {
+        "h": 0.064,
+        "l": 0.5,
+        "w": 0.75
+      },
+      "leaf": "yatak-ortusu",
+      "member": "90",
+      "outer": {
+        "h": 0.334291,
+        "l": 1.534112,
+        "w": 1.311713
+      },
+      "realSize": {
+        "l": 2.0,
+        "w": 1.5
+      },
+      "ref": {
+        "l": 1.9,
+        "w": 0.9
+      },
+      "support": {
+        "l": 1.358,
+        "w": 0.925
+      }
+    },
     "yorgan-nevresim-cizgili-lacivert-beyaz-100": {
       "colourway": "cizgili-lacivert-beyaz",
       "drape": {
@@ -2699,6 +3467,7 @@
     "4": {
       "headOffsetM": {
         "carsaf": 0.0,
+        "yatak-ortusu": 0.55,
         "yorgan-nevresim": 0.55
       },
       "leaves": {
@@ -2718,6 +3487,24 @@
           "supportMarginM": {
             "l": 0.014,
             "w": 0.014
+          }
+        },
+        "yatak-ortusu": {
+          "footM": {
+            "max": 0.35,
+            "min": 0.0
+          },
+          "heightAboveRestM": {
+            "max": 0.06,
+            "min": 0.02
+          },
+          "sideM": {
+            "max": 0.35,
+            "min": 0.0
+          },
+          "supportMarginM": {
+            "l": 0.008,
+            "w": 0.025
           }
         },
         "yorgan-nevresim": {

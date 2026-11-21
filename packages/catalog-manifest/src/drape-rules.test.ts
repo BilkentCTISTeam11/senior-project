@@ -43,11 +43,12 @@ describe('CV2-24 4j drape rules (mirror of drape-v1.json rules)', () => {
   it('is exactly the rules table of the generated drape-v1.json (version 4)', () => {
     expect(file.version).toBe(4);
     expect(JSON.parse(JSON.stringify(DRAPE_RULES_BY_VERSION))).toEqual(file.rules);
-    expect([...DRAPE_RULE_LEAVES].sort()).toEqual(['carsaf', 'yorgan-nevresim']);
-    expect(DRAPE_FAIL_CLOSED_LEAVES.has('yatak-ortusu')).toBe(true);
+    expect([...DRAPE_RULE_LEAVES].sort()).toEqual(['carsaf', 'yatak-ortusu', 'yorgan-nevresim']);
+    expect([...DRAPE_FAIL_CLOSED_LEAVES].sort()).toEqual([...DRAPE_RULE_LEAVES].sort());
     // F8: the head offset is a version-keyed constant per leaf, not a column
     expect(DRAPE_RULES_BY_VERSION['4']!.headOffsetM).toEqual({
       carsaf: 0,
+      'yatak-ortusu': 0.55,
       'yorgan-nevresim': 0.55,
     });
   });
@@ -59,7 +60,10 @@ describe('CV2-24 4j drape rules (mirror of drape-v1.json rules)', () => {
     const names = guard.map((r) => r.name);
     expect(names).toContain('reject-yorgan-nevresim-version-3');
     expect(names).toContain('reject-yorgan-nevresim-version-unknown');
-    expect(names).toContain('reject-yatak-ortusu-no-rule-until-4m');
+    expect(names).not.toContain('reject-yatak-ortusu-no-rule-until-4m');
+    expect(names).toContain('accept-yatak-ortusu-160-v4');
+    expect(names).toContain('reject-yatak-ortusu-duvet-shaped');
+    expect(names).toContain('reject-yorgan-nevresim-bedspread-shaped');
     expect(new Set(guard.flatMap((r) => r.expect))).toEqual(
       new Set([
         'unknown_version',
@@ -74,9 +78,9 @@ describe('CV2-24 4j drape rules (mirror of drape-v1.json rules)', () => {
     );
   });
 
-  it('accepts all 96 measured entries and they satisfy the 4c ranges (side / foot <= 0.35, 0 < down < height, ref 0.5-2.5)', () => {
+  it('accepts all 120 measured entries and they satisfy the 4c ranges (side / foot <= 0.35, 0 < down < height, ref 0.5-2.5)', () => {
     const ids = Object.keys(file.assets);
-    expect(ids).toHaveLength(96);
+    expect(ids).toHaveLength(120);
     let maxSideFoot = 0;
     for (const id of ids) {
       const e = file.assets[id]!;
@@ -94,10 +98,10 @@ describe('CV2-24 4j drape rules (mirror of drape-v1.json rules)', () => {
       maxSideFoot = Math.max(maxSideFoot, e.drape.side, e.drape.foot);
     }
     expect(maxSideFoot).toBeLessThanOrEqual(OBJECT_DRAPE_RULES.sideFootMaxM);
-    expect(maxSideFoot).toBeGreaterThan(0.2); // measured 0.155-0.203: the 0.35 CHECK of #146 holds with margin
+    expect(maxSideFoot).toBeGreaterThan(0.2); // measured 0.155-0.203 (bedspread 0.17-0.20): the 0.35 CHECK of #146 holds with margin
   });
 
-  it('fails closed on an unknown version, a retired version 3, a missing leaf row and a prototype-key version', () => {
+  it('fails closed on an unknown version, a retired version 3, a leaf without a row and a prototype-key version', () => {
     const e = file.assets['yorgan-nevresim-ranforce-gri-160']!;
     const bounds = { width: e.outer.w, depth: e.outer.l, height: e.outer.h };
     const drape = { version: 4, ...e.drape, refW: e.ref.w, refL: e.ref.l };
@@ -106,7 +110,10 @@ describe('CV2-24 4j drape rules (mirror of drape-v1.json rules)', () => {
         drapeRuleViolations('yorgan-nevresim', { ...drape, version }, bounds),
         String(version),
       ).toEqual(['unknown_version']);
-    expect(drapeRuleViolations('yatak-ortusu', drape, bounds)).toEqual(['no_leaf_rule']);
+    expect(drapeRuleViolations('kanepe', drape, bounds)).toEqual(['no_leaf_rule']);
+    expect(drapeRuleViolations('yatak-ortusu', { ...drape, version: 3 }, bounds)).toEqual([
+      'unknown_version',
+    ]);
     expect(drapeRuleViolations('constructor', drape, bounds)).toEqual(['no_leaf_rule']);
     expect(drapeRuleViolations('yorgan-nevresim', { ...drape, version: 4 }, bounds, {})).toEqual([
       'unknown_version',
@@ -122,6 +129,7 @@ describe('CV2-24 4j the importer verify rules for a record of a drape leaf', () 
   const codes = (categorySlug: string, drape: DrapeRuleInput, w: number, h: number, d: number) =>
     objectDrapeViolations({ categorySlug, drape } as never, measuredOf(w, h, d), null);
   const duvet = file.assets['yorgan-nevresim-ranforce-gri-160']!;
+  const spread = file.assets['yatak-ortusu-pike-beyaz-160']!;
   const sheet = file.assets['carsaf-ranforce-beyaz-160']!;
   const asDrape = (e: DrapeFile['assets'][string], version = 4): DrapeRuleInput => ({
     version,
@@ -130,15 +138,18 @@ describe('CV2-24 4j the importer verify rules for a record of a drape leaf', () 
     refL: e.ref.l,
   });
 
-  it('passes a measured version-4 duvet and sheet (side = foot = 0 and the 7 mm skin are inside the 4c checks)', () => {
+  it('passes a measured version-4 duvet, bedspread and sheet (side = foot = 0 and the 7 mm skin are inside the 4c checks)', () => {
     expect(
       codes('yorgan-nevresim', asDrape(duvet), duvet.outer.w, duvet.outer.h, duvet.outer.l),
+    ).toEqual([]);
+    expect(
+      codes('yatak-ortusu', asDrape(spread), spread.outer.w, spread.outer.h, spread.outer.l),
     ).toEqual([]);
     expect(codes('carsaf', asDrape(sheet), sheet.outer.w, sheet.outer.h, sheet.outer.l)).toEqual(
       [],
     );
   });
-  it('refuses version 3 and unknown versions for a drape leaf, and the bedspread until its rules row exists', () => {
+  it('refuses version 3 and unknown versions for every drape leaf, the bedspread included, and a duvet-shaped bedspread', () => {
     expect(
       codes('yorgan-nevresim', asDrape(duvet, 3), duvet.outer.w, duvet.outer.h, duvet.outer.l),
     ).toEqual(['drape_unknown_version']);
@@ -146,12 +157,25 @@ describe('CV2-24 4j the importer verify rules for a record of a drape leaf', () 
       ['drape_unknown_version'],
     );
     expect(
+      codes('yatak-ortusu', asDrape(spread, 3), spread.outer.w, spread.outer.h, spread.outer.l),
+    ).toEqual(['drape_unknown_version']);
+    expect(
+      codes('yatak-ortusu', asDrape(spread, 9), spread.outer.w, spread.outer.h, spread.outer.l),
+    ).toEqual(['drape_unknown_version']);
+    // the rows are not conflated: the duvet's thick slab is not a bedspread (0.02-0.06), and the other way round
+    expect(
       codes('yatak-ortusu', asDrape(duvet), duvet.outer.w, duvet.outer.h, duvet.outer.l),
-    ).toEqual(['drape_no_leaf_rule']);
+    ).toEqual(['drape_rule_height_above_rest']);
+    expect(
+      codes('yorgan-nevresim', asDrape(spread), spread.outer.w, spread.outer.h, spread.outer.l),
+    ).toEqual(['drape_rule_height_above_rest']);
   });
   it('refuses a drape that does not describe the measured bounds (the pre-rev-15 depth without the head offset, a thick sheet skin)', () => {
     expect(
       codes('yorgan-nevresim', asDrape(duvet), duvet.outer.w, duvet.outer.h, duvet.outer.l + 0.55),
+    ).toEqual(['drape_rule_depth']);
+    expect(
+      codes('yatak-ortusu', asDrape(spread), spread.outer.w, spread.outer.h, spread.outer.l + 0.55),
     ).toEqual(['drape_rule_depth']);
     expect(
       codes('carsaf', asDrape(sheet), sheet.outer.w, sheet.outer.h + 0.004, sheet.outer.l),

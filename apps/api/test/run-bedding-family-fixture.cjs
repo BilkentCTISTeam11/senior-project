@@ -10,7 +10,8 @@
  *
  *  A  setup: empty scratch `_e2e` -> `prisma migrate deploy` (the full chain) -> the one `vendor_free` plan row the production bootstrap would create.
  *  B  guard: the fixture REFUSES a database whose name does not end in `_e2e` (the `_dev` scratch), writing nothing.
- *  C  load: the fixture loads on the `_e2e` scratch: 16 products, 16 assets (12 drape version-4 rows, 6 with a folded model), 4 SIZE families (6 + 6 + 2 + 2 members, one default each);
+ *  C  load: the fixture loads on the `_e2e` scratch: 22 products, 22 assets (18 drape version-4 rows, 12 with a folded model), 5 SIZE families (6 + 6 + 6 + 2 + 2 members: duvet, bedspread, sheet,
+ *     throw, pillow; one default each);
  *     every drape / bounds / fold number equals drape-v1.json; every asset passes its leaf rule (drape-v1.json rules); the database CHECKs accepted all rows.
  *  D  idempotent: a second load leaves the same rows (count and a content hash, ids included) and no duplicate.
  *  E  fail closed, each in a rolled-back transaction: the guard names the missing guest when the `yatak` soft-host rule lacks `carsaf`, the missing plan, a missing bedding leaf; nothing stays applied.
@@ -132,17 +133,17 @@ async function main() {
   // C: load
   await E.db.query(fixtureSql);
   const fx = await rows(E.db, FIXTURE_ROWS);
-  must(fx.length === 16, `C: expected 16 fixture products, got ${fx.length}`);
+  must(fx.length === 22, `C: expected 22 fixture products, got ${fx.length}`);
   const per = {};
   for (const r of fx) per[r.family_id] = (per[r.family_id] ?? 0) + 1;
-  must(per['e2e-bedfam-duvet'] === 6 && per['e2e-bedfam-sheet'] === 6 && per['e2e-bedfam-throw'] === 2 && per['e2e-bedfam-pillow'] === 2, `C: family sizes ${JSON.stringify(per)}`);
+  must(per['e2e-bedfam-duvet'] === 6 && per['e2e-bedfam-bedspread'] === 6 && per['e2e-bedfam-sheet'] === 6 && per['e2e-bedfam-throw'] === 2 && per['e2e-bedfam-pillow'] === 2, `C: family sizes ${JSON.stringify(per)}`);
   must((await rows(E.db, "SELECT family_id FROM product_family_members WHERE family_id LIKE 'e2e-bedfam-%' AND is_default GROUP BY family_id HAVING count(*) > 1")).length === 0, 'C: two defaults in a family');
   must(fx.every((r) => r.kind === 'OBJECT' && r.anchor === 'SURFACE' && r.status === 'ACTIVE' && r.astatus === 'VALIDATED' && r.is_current && r.axis === 'SIZE'), 'C: kind / anchor / status / axis');
   let drapeRows = 0;
   let foldRows = 0;
   for (const r of fx) {
     must(near(r.width, r.bounds_width) && near(r.depth, r.bounds_depth) && near(r.height, r.bounds_height), `C: ${r.slug} listing size != asset bounds`);
-    if (r.drape_version == null) { must(!['yorgan-nevresim', 'carsaf'].includes(r.leaf), `C: ${r.slug} lost its drape`); continue; }
+    if (r.drape_version == null) { must(!['yorgan-nevresim', 'yatak-ortusu', 'carsaf'].includes(r.leaf), `C: ${r.slug} lost its drape`); continue; }
     drapeRows++;
     const entry = drapeFile.assets[r.slug.replace('e2e-bedfam-', '')];
     must(entry && entry.leaf === r.leaf, `C: ${r.slug} has no drape-v1.json entry`);
@@ -156,20 +157,20 @@ async function main() {
     if (r.fold_glb_url !== null) {
       foldRows++;
       must(near(r.fold_bounds_width, entry.fold.w) && near(r.fold_bounds_depth, entry.fold.l) && near(r.fold_bounds_height, entry.fold.h), `C: ${r.slug} fold bounds`);
-    } else must(r.leaf !== 'yorgan-nevresim', `C: ${r.slug} lost its fold`);
+    } else must(!['yorgan-nevresim', 'yatak-ortusu'].includes(r.leaf), `C: ${r.slug} lost its fold`);
   }
-  must(drapeRows === 12 && foldRows === 6, `C: drape rows ${drapeRows}, fold rows ${foldRows}`);
-  log('PASS C the fixture loads: 16 products / assets, 12 drape version-4 rows (6 with a fold), 4 SIZE families (6 + 6 + 2 + 2), numbers equal drape-v1.json and pass the leaf rules');
+  must(drapeRows === 18 && foldRows === 12, `C: drape rows ${drapeRows}, fold rows ${foldRows}`);
+  log('PASS C the fixture loads: 22 products / assets, 18 drape version-4 rows (12 with a fold), 5 SIZE families (6 + 6 + 6 + 2 + 2), numbers equal drape-v1.json and pass the leaf rules');
   const hash = async () => (await rows(E.db, "SELECT md5(string_agg(x::text, ';' ORDER BY x::text)) AS h, count(*)::int AS n FROM (SELECT p.id, p.slug, p.price, a.id AS aid, a.drape_down, m.family_id, m.label FROM products p JOIN assets_3d a ON a.product_id = p.id JOIN product_family_members m ON m.product_id = p.id WHERE p.slug LIKE 'e2e-bedfam-%') x"))[0];
   const h1 = await hash();
 
   // D: idempotent
   await E.db.query(fixtureSql);
   const h2 = await hash();
-  must(h1.n === 16 && h1.n === h2.n, `D: row count ${h1.n} -> ${h2.n}`);
-  must((await rows(E.db, "SELECT count(*)::int AS n FROM product_families WHERE id LIKE 'e2e-bedfam-%'"))[0].n === 4, 'D: family count');
+  must(h1.n === 22 && h1.n === h2.n, `D: row count ${h1.n} -> ${h2.n}`);
+  must((await rows(E.db, "SELECT count(*)::int AS n FROM product_families WHERE id LIKE 'e2e-bedfam-%'"))[0].n === 5, 'D: family count');
   must((await rows(E.db, "SELECT count(*)::int AS n FROM vendor_profiles WHERE id = 'e2e-bedfam-vendor'"))[0].n === 1, 'D: vendor duplicated');
-  log('PASS D a second load leaves the same 16 rows, 4 families and one vendor');
+  log('PASS D a second load leaves the same 22 rows, 5 families and one vendor');
 
   // E: fail closed (each rolled back)
   await refused(E.db, "UPDATE category_placement_rules r SET soft_host_guests = array_remove(r.soft_host_guests, 'carsaf') FROM categories c WHERE c.id = r.category_id AND c.slug = 'yatak';" + fixtureSql.replace(/^BEGIN;$/m, '').replace(/^COMMIT;$/m, ''), /does not list every bedding guest/, 'E1');

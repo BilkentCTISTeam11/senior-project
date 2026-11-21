@@ -1101,7 +1101,7 @@ export function objectDrapeViolations(
     const [w, h, d] = [0, 1, 2].map((i) => measured.primary.bounds.max[i]! - measured.primary.bounds.min[i]!) as [number, number, number];
     if (!(2 * drape.side < w) || !(drape.foot < d) || !(drape.down < h)) fail('drape_invalid');
     // CV2-24 4j (spec 4.2b.7, F1): a record of a drape leaf must pass the row of its `drape_version` against the measured bounds. Fails closed: an unknown version (3 included) is
-    // `drape_unknown_version`, a drape leaf without a row (the bedspread until step 4m) `drape_no_leaf_rule`, a failed consistency rule `drape_rule_<reason>`.
+    // `drape_unknown_version`, a drape leaf without a row in the version table `drape_no_leaf_rule` (the bedspread has its row since step 4m-b), a failed consistency rule `drape_rule_<reason>`.
     if (record.categorySlug !== undefined && DRAPE_FAIL_CLOSED_LEAVES.has(record.categorySlug))
       for (const reason of drapeRuleViolations(record.categorySlug, drape, { width: w, depth: d, height: h }))
         fail(reason === 'unknown_version' || reason === 'no_leaf_rule' ? `drape_${reason}` : `drape_rule_${reason}`);

@@ -182,4 +182,4 @@ sha256sum $B/cloth_drape/frozen/cloth-drape-v1/manifest.json
 3. Any test listing the set's files (`test_frozen_duvet.py`).
 
 The generator integration of the bedspread (`gen_bedding.py` reading the frozen bedspread, the `yatak-ortusu` row in the `drape-v1.json` v4 rules with
-`headOffsetM` 0.55, its assets, the importer and engine mirrors and the fixtures) is the follow-up step 4m-b (spec §7). It needs the frozen files.
+`headOffsetM` 0.55, its assets, the importer mirror and the fixtures) is step 4m-b (spec §7, "Step 4m-b as built"); the engine mirror (4k) is unowned.
