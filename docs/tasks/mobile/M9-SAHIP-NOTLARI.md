@@ -1,0 +1,54 @@
+# M9: sahip notları (tek yer)
+
+Plan: `docs/tasks/mobile/M9-NEXT-plan-2026-11-21.md`. Burada senden istediklerim, sana ait işler, açık sorular ve dosya
+değişiklikleri durur. Yeni not geldikçe bu dosyayı güncelliyorum.
+
+## Testten sonra senden istediklerim
+
+1. **Test sonuçları:** birleşik test listesi, ev taraması turu (M9-2 §10.6 A1–A8, aynı gün OFF/ON çifti: ısı, pil,
+   RoomPlan hataları), mezura tablosu (M9-7b §5, 10–11 eşya, ~30 dk), ters dönen eşya sayısı, her oda için "Bu benim
+   odam mı?" (1–5), yanlış görünen eşyaların ekran görüntüleri.
+2. **PR onayı:** dalı güncel main ile birleştirip 3 PR'a böleceğim (API+worker / editör / mobil+native). Önce mirror CI'a
+   push, sonra origin'de PR için "tamam". Deploy sırası API → matcher → web → uygulama.
+3. **Kalibrasyon etiketleme:** fotoğraflı eşleşmeler oluşunca ~60–80 eşyaya "aynı / benzer / farklı / atla" (~30–45 dk),
+   sonunda "Onayla".
+4. **Doğrulama taramaları:** salon, mutfak, bir yatak odası; tek oda ve ev modunda, aynı gün, test hesabıyla.
+5. **Test hesabında boyuta göre otomatik yerleştirme** (`ROOM_MATCH_SIZE_AUTO_MODE=fits`, yalnız senin hesabın) canlıda
+   açılacaksa onayın.
+
+## Sana ait (avukat, CON-12, KVKK) — ben beklemiyorum
+
+Kod bunları beklemeden ilerliyor. Gerçek müşteriye, canlı açılışa ve yayına giden adımlar bekler.
+- Avukatın yazılı cevabı: T1–T8 metinleri, L1–L15 (özellikle L1 veri sorumlusu/VERBİS, L2 açık rıza, L7 saklama ve
+  geri çekme sonrası kutular, L13 eğitim izni, L14 derinlik sensörü, L15 ev taraması ham kayıt saklama).
+- CON-12 ekip kararı: test hesaplarındaki fotoğraf istisnası müşteriye genişleyecek mi?
+- Eğitim verisi ve ağırlıkların lisans/atıf incelemesi (karar 16.4).
+- Bekleyen adımlar: modelin canlıda aktifleşmesi, gerçek kullanıcılara `ROOM_DETECTOR`, müşteri izin metinleri, eğitim
+  izni ekranı (3t), ev taraması ham kayıtlarının dev dışına çıkması.
+
+## Açık sorular (önerim ilk seçenek)
+
+1. L15 "main'e PR'dan önce" diyordu. (a) Kod main'e girebilir, bayraklar kapalı ve yalnız test hesapları; L15 ilk
+   gerçek kullanıcıdan önce çözülür. (b) PR L15'i bekler.
+2. Tarama renkleri (duvar/zemin/tavan) yeni tasarımda: (a) otomatik, tek "Geri al". (b) öneri kartı, dokunarak.
+3. Mutfak dolapları: (a) "Mutfağı modüllerle kur?" sorusu, tek dokunuş. (b) otomatik. (c) kutu kalsın.
+4. Eksik spotlar: (a) "Spotları tamamla" ızgara önerisi, dokunarak. (b) yalnız sayı.
+5. Ev modunda fotoğraf kırpımı ve fotoğrafla eşleşme: (a) güvenlik spec'i şimdi, yapım tur sonrası. (b) ev odaları
+   yalnız boyutla.
+6. Kalibrasyon nerede: (a) yerel demo kopyasında. (b) canlıda, yalnız senin hesabın (deploy onayı gerekir).
+7. SAM 3D ile üretim: (a) salon 4/5 olana kadar beklesin. (b) tek eşyalık deneme.
+8. `tools/m9-replay` (çevrimdışı araçlar): (a) main'e girmesin. (b) girsin.
+
+## Dosyalarda yapacağım değişiklikler
+
+- `M9-00-plan.md`: başa "kısmen geçersiz" notu (11-09 yönü: A parametrik, B benzer ürün, C gruplama; B1/B2 beklemede).
+- `M9-open-items.md`: 11-13'ten kalma, güncellenecek.
+- Yeni spec'ler: tarama renkleri (N3), ev odası faz 2/3 (N5), mutfak denemesi (N7), spot tamamlama (N8).
+- Testten sonra: `M9-2-phase1-results.md`, M9-7b eşik notu (§14.6 M3).
+
+## Günlük
+
+- **2026-11-21:** Plan çıkarıldı. Dal origin/main'in 88 commit önünde, 96 gerisinde; migration yok; matcher main p1b.3,
+  dal p1b.6. Bulgular: taranan duvar/zemin/tavan renkleri kaydediliyor ama editör hiç kullanmıyor (N3, ilk iş); mutfak
+  dolapları hep kutu (N7); ev odalarında renk, seviye, kırpım ve masa üstü satırları yok (N5). Talimatınla avukat ve
+  CON-12 beklenmeden başlıyorum; push, PR, deploy ve canlı için onayını bekliyorum.
