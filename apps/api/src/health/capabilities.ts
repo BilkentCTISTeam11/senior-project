@@ -22,14 +22,14 @@
  *   when that step ships (and update capabilities.spec.ts).
  * - `home-design@1` (P3-7 S1-S4): NOT PUBLISHED YET. Home design sets (`/homes/:id/designs`, `/home-designs/*`). Rev 4: it is added only when S1-S4 have
  *   all landed, so a client never sees a half-built feature. Flip `HOME_DESIGN_CAPABILITY_PUBLISHED` then (and update capabilities.spec.ts).
- * - `home-design-apply@1` (P3-7 S6): NOT PUBLISHED YET. `POST /home-designs/:id/apply` (bulk finish on several rooms, all or nothing, with an inverse). The API part is built;
- *   it is published when the web confirmation dialog lands (`HOME_DESIGN_APPLY_CAPABILITY_PUBLISHED`), so a client never sees a half-built feature.
+ * - `home-design-apply@1` (P3-7 S6): `POST /home-designs/:id/apply` (bulk finish on several rooms, all or nothing, with an inverse). Published with the web confirmation
+ *   dialog and undo (`HOME_DESIGN_APPLY_CAPABILITY_PUBLISHED`).
  */
 export const HOME_DESIGN_CAPABILITY_PUBLISHED = true; // 2026-11-16: S1-S4 landed (API, web, phone), reviewed, Playwright green
 
-/** The capability string of P3-7 S6. Defined, never published until the web dialog exists. */
+/** The capability string of P3-7 S6 (bulk finish). Published now that the web confirmation dialog exists. */
 export const HOME_DESIGN_APPLY_CAPABILITY = 'home-design-apply@1';
-export const HOME_DESIGN_APPLY_CAPABILITY_PUBLISHED = false;
+export const HOME_DESIGN_APPLY_CAPABILITY_PUBLISHED = true; // P3-7 S6: the web confirmation dialog + undo landed
 
 /** The capability string of P3-2m. Defined, never published until the native ARKit step exists. */
 export const AREA_OUTLINE_CAPABILITY = 'area-outline@1';

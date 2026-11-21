@@ -9227,6 +9227,49 @@
     "errors": {
       "QUOTA_EXCEEDED": "Tasarım hakkın dolmuş. Yeni bir ev tasarımı için planını yükselt ya da eski bir tasarımı sil.",
       "HOME_LIMIT": "Bir evde en fazla 5 ev tasarımı olabilir. Yenisi için birini sil."
+    },
+    "bulk": {
+      "title": "Toplu kaplama",
+      "hint": "Seçili kapsamdaki {{count}} odaya aynı kaplamayı bir kerede uygula. Önce odaları göreceksin, sonra onaylarsın.",
+      "opLabel": "Neye uygulanacak",
+      "ops": {
+        "SET_FLOOR": "Zemin",
+        "SET_DEFAULT_WALL": "Duvarlar",
+        "SET_CEILING": "Tavan",
+        "SET_BASEBOARD": "Süpürgelik"
+      },
+      "search": "Kaplama ara",
+      "empty": "Bu kaplama türü için ürün bulunamadı.",
+      "more": "Daha fazla",
+      "chosen": "Seçilen: {{name}}",
+      "review": "Odaları gözden geçir",
+      "dialogTitle": "{{count}} odaya uygulanacak",
+      "summary": {
+        "SET_FLOOR": "Zemin kaplaması “{{material}}” olacak.",
+        "SET_DEFAULT_WALL": "Duvarlar “{{material}}” olacak.",
+        "SET_CEILING": "Tavan “{{material}}” olacak.",
+        "SET_BASEBOARD": "Süpürgelik “{{material}}” olacak."
+      },
+      "newDesign": "Bu odanın henüz tasarımı yok; uygulayınca bir tasarım oluşturulur.",
+      "zonesNote": {
+        "SET_FLOOR": "Odalardaki bölge zeminleri (varsa) kendi kaplamasını korur; yalnız odanın ana zemini değişir.",
+        "SET_CEILING": "Odalardaki tavan bölgeleri (varsa) kendi kaplamasını korur; yalnız odanın ana tavanı değişir."
+      },
+      "undoNote": "Uyguladıktan sonra “Geri al” ile tek adımda eski haline dönebilirsin; odalar bu arada başka yerde değişirse geri alma kapanır.",
+      "confirm": "Uygula",
+      "applied": "Toplu kaplama uygulandı",
+      "undo": "Geri al",
+      "undone": "Toplu kaplama geri alındı",
+      "dismiss": "Kapat",
+      "undoBlocked": "Odalar sonradan değişti, geri alma kapandı.",
+      "zonesKept": "{{count}} bölge kendi kaplamasını korudu.",
+      "blockedRoom": "{{name}}: {{reason}}",
+      "blockedReason": "Bu odada uygulanamadı.",
+      "errors": {
+        "VERSION_CONFLICT": "Bazı odalar başka yerde değişti, sayfa yenilendi. Tekrar dene.",
+        "PLACEMENT_BLOCKED": "Hiçbir odaya uygulanmadı; şu odalarda sorun var:",
+        "FEATURE_DISABLED": "Serbest renk bu ortamda henüz açık değil; bir katalog ürünü seç."
+      }
     }
   }
 }

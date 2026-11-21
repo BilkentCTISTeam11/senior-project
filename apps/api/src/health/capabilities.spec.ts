@@ -54,9 +54,10 @@ describe('CATALOG_CAPABILITIES', () => {
     expect(CATALOG_CAPABILITIES).toContain('home-design@1');
   });
 
-  it('defines home-design-apply@1 (P3-7 S6) and does not publish it until the web dialog lands', () => {
+  it('publishes home-design-apply@1 (P3-7 S6) now that the web dialog landed, and lists it exactly when the constant is true', () => {
     expect(HOME_DESIGN_APPLY_CAPABILITY).toBe('home-design-apply@1');
-    expect(HOME_DESIGN_APPLY_CAPABILITY_PUBLISHED).toBe(false);
-    expect(CATALOG_CAPABILITIES).not.toContain('home-design-apply@1');
+    expect(HOME_DESIGN_APPLY_CAPABILITY_PUBLISHED).toBe(true);
+    expect(CATALOG_CAPABILITIES).toContain('home-design-apply@1');
+    expect(CATALOG_CAPABILITIES.includes('home-design-apply@1')).toBe(HOME_DESIGN_APPLY_CAPABILITY_PUBLISHED);
   });
 });

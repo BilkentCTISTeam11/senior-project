@@ -66,4 +66,58 @@ test.describe('home design sets', () => {
 
     expect(errors).toEqual([]);
   });
+  /**
+   * P3-7 S6 (bulk finish): WRITTEN, NOT RUN. Like the spec above it adds the `home-design-apply@1` key to `GET /health` in the browser until the
+   * deployed API publishes it (the API flag is flipped in this slice; keep the intercept for a stale build, delete it later). Unverified: the e2e
+   * catalogue has at least one published FLOOR surface product (the picker's first card is used), and the test ids against the real DOM.
+   */
+  test('bulk finish: apply a floor to a level, the dialog lists the rooms, Geri al restores', async ({ page, request }) => {
+    test.setTimeout(90_000);
+    const customer = await premiumCustomer(request, 'e2e-home-designs-bulk');
+    const home = await seedTwoLevelHome(request, customer);
+    await signIn(page, customer);
+    await publishHomeDesign(page);
+    const errors = collectErrors(page);
+
+    await page.goto(`/homes/${home.homeId}`);
+    await page.getByTestId('home-design-new').click();
+    await page.getByLabel('Tasarım adı').fill('Toplu');
+    await page.getByTestId('home-design-create').click();
+    await expect(page.getByTestId('home-design-name')).toHaveText('Toplu');
+    await page.getByTestId('home-designs-card').getByRole('link', { name: 'Toplu tasarımını aç' }).click();
+    await expect(page.getByTestId('home-design-title')).toHaveText('Toplu');
+
+    // Scope: the first level; open "Toplu kaplama", floor, the first catalogue product.
+    await page.getByRole('button', { name: /Bu kat: / }).first().click();
+    await page.getByTestId('bulk-start').click();
+    await page.getByTestId('bulk-op-SET_FLOOR').click();
+    await page.locator('[data-testid^="bulk-material-"]').first().click();
+    await page.getByTestId('bulk-review').click();
+
+    // The dialog lists the rooms of the level (Salon has no design yet: a design will be created) and says zone floors keep theirs.
+    const dialog = page.getByTestId('bulk-dialog');
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toContainText('Salon');
+    await expect(dialog).toContainText('henüz tasarımı yok');
+    await expect(page.getByTestId('bulk-dialog-zones-note')).toBeVisible();
+
+    const applied = page.waitForResponse((r) => r.url().includes('/home-designs/') && r.url().endsWith('/apply') && r.request().method() === 'POST');
+    await page.getByTestId('bulk-confirm').click();
+    const first = await applied;
+    expect(first.status()).toBe(200);
+    expect(first.request().postDataJSON()).toMatchObject({ op: 'SET_FLOOR', target: { levelId: expect.any(String) } });
+    await expect(page.getByTestId('bulk-toast')).toContainText('Toplu kaplama uygulandı');
+    await expect(page.getByTestId('home-design-scope')).toContainText('Tasarım var'); // the set refetched: the room now has a design
+
+    // Geri al: the restore op with the new versions; the toast goes and the rooms keep their (now restored) designs.
+    await expect(page.getByTestId('bulk-undo')).toBeEnabled();
+    const undone = page.waitForResponse((r) => r.url().endsWith('/apply') && r.request().method() === 'POST');
+    await page.getByTestId('bulk-undo').click();
+    const second = await undone;
+    expect(second.status()).toBe(200);
+    expect(second.request().postDataJSON()).toMatchObject({ op: 'SET_FLOOR', restore: expect.any(Object) });
+    await expect(page.getByTestId('bulk-toast')).toHaveCount(0);
+
+    expect(errors).toEqual([]);
+  });
 });

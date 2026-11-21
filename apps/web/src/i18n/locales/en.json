@@ -9234,6 +9234,49 @@
     "errors": {
       "QUOTA_EXCEEDED": "Your design quota is full. Upgrade your plan or delete an old design for a new home design.",
       "HOME_LIMIT": "A home can have at most 5 home designs. Delete one to add another."
+    },
+    "bulk": {
+      "title": "Bulk finish",
+      "hint": "Apply the same finish to the {{count}} rooms of the chosen scope at once. You see the rooms first, then confirm.",
+      "opLabel": "What to apply to",
+      "ops": {
+        "SET_FLOOR": "Floor",
+        "SET_DEFAULT_WALL": "Walls",
+        "SET_CEILING": "Ceiling",
+        "SET_BASEBOARD": "Baseboard"
+      },
+      "search": "Search finishes",
+      "empty": "No products for this finish type.",
+      "more": "Load more",
+      "chosen": "Chosen: {{name}}",
+      "review": "Review rooms",
+      "dialogTitle": "Applies to {{count}} rooms",
+      "summary": {
+        "SET_FLOOR": "The floor becomes “{{material}}”.",
+        "SET_DEFAULT_WALL": "The walls become “{{material}}”.",
+        "SET_CEILING": "The ceiling becomes “{{material}}”.",
+        "SET_BASEBOARD": "The baseboard becomes “{{material}}”."
+      },
+      "newDesign": "This room has no design yet; applying creates one.",
+      "zonesNote": {
+        "SET_FLOOR": "Zone floors in the rooms (if any) keep their own finish; only the room's main floor changes.",
+        "SET_CEILING": "Ceiling zones in the rooms (if any) keep their own finish; only the room's main ceiling changes."
+      },
+      "undoNote": "After applying, \"Undo\" restores everything in one step; it closes if a room is changed elsewhere meanwhile.",
+      "confirm": "Apply",
+      "applied": "Bulk finish applied",
+      "undo": "Undo",
+      "undone": "Bulk finish undone",
+      "dismiss": "Dismiss",
+      "undoBlocked": "The rooms changed since, undo is closed.",
+      "zonesKept": "{{count}} zones kept their own finish.",
+      "blockedRoom": "{{name}}: {{reason}}",
+      "blockedReason": "Could not be applied in this room.",
+      "errors": {
+        "VERSION_CONFLICT": "Some rooms changed elsewhere, the page was refreshed. Try again.",
+        "PLACEMENT_BLOCKED": "Nothing was applied; these rooms have a problem:",
+        "FEATURE_DISABLED": "Free colours are not available yet; choose a catalogue product."
+      }
     }
   }
 }
