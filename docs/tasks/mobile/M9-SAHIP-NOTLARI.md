@@ -54,6 +54,12 @@ Kod bunları beklemeden ilerliyor. Gerçek müşteriye, canlı açılışa ve ya
 
 ## Günlük
 
+- **2026-11-21 (zemin sorusu):** spec M9-9 rev 1 yazıldı, mimar incelemesi "değişikliklerle hazır". Senin cevapların:
+  Parke = varsayılan laminat kalır (fiyat değişmez, yalnız cevap kaydedilir); "Halı" seçeneği "Halıfleks" (duvardan
+  duvara). Rev 2 ile önce tek zemin (9a–9c), sonra açık mutfakta ikinci alan (9d) yapılacak. Açık mutfak sınırı tahmin;
+  "Daralt / Genişlet" ve "Alanı çiz" ile düzeltilecek. Tasarımda ayrı mutfak zemini varken taranan oda düzenlenemez
+  (kot-plan düzeltene kadar, test hesaplarında kabul).
+
 - **2026-11-21 (katalog cevabı):** katalogda kapı ve pencere ürünleri var, ama yalnız birkaç sabit ölçüde ve "ölçüye
   uyan" filtresi yok; yani eksik tür değil, eksik ölçü. TV, mikrodalga, fırın büyük olasılıkla gerçek eksik; büyük
   kanepe, masa, TV ünitesi ve dolap ölçüleri yok. Katalog sırası: kapı/pencere ölçü aileleri + ölçü filtresi → beyaz eşya
