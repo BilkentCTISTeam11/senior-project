@@ -5,7 +5,8 @@ import { type MaterialRef, type SceneDocument } from '@keyif/scene-schema';
 import { cn } from '../../lib/cn';
 import { useEditorStore } from '../editor.store';
 import { materialByKey } from '../materials';
-import { answerFloor, keepFloor, useFloorQuestion } from './floorQuestion';
+import { answerFloor, keepFloor, useFloorQuestion, useFloorQuestionUi } from './floorQuestion';
+import { KitchenAreaRow } from './KitchenAreaRow';
 
 const CHIP =
   'inline-flex min-h-11 items-center justify-center rounded-full border px-4 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500 disabled:opacity-50';
@@ -18,7 +19,7 @@ const LINK = 'inline-flex min-h-11 items-center px-2 text-sm font-semibold under
  */
 export function FloorQuestionRow({ host, onOther }: { host: 'sheet' | 'tab'; onOther: () => void }) {
   const { t } = useTranslation();
-  const { shown, state } = useFloorQuestion();
+  const { shown, state, kitchen } = useFloorQuestion();
   const products = useEditorStore((s) => s.products);
   const floor = useEditorStore((s) => s.scene?.floor);
   const scene = useEditorStore((s) => s.scene);
@@ -47,6 +48,11 @@ export function FloorQuestionRow({ host, onOther }: { host: 'sheet' | 'tab'; onO
 
   if (!shown || !floor) return null;
   const titleId = `floor-question-${host}`;
+  // 9d: an open-plan kitchen is asked on its own row; the salon's chips are then labelled by their own area title.
+  const two = kitchen.kind === 'two';
+  const groupLabel = two ? `${titleId}-salon` : titleId;
+  // A kitchen room (the kitchen would be ≥ 70 % of the floor): Seramik comes first (§3.1).
+  const types: readonly FloorAnswerType[] = kitchen.kind === 'none' && kitchen.kitchenRoom ? ['CERAMIC', 'PARQUET', 'CARPET', 'OTHER'] : FLOOR_ANSWER_TYPES;
   const typeName = (type: FloorAnswerType) => t(`editor.floorQuestion.type.${type}`);
   const pressed = state.kind === 'answered' ? state.type : null;
   // The chips stay while the question is open or answered (the pressed chip shows the answer); a floor of the user's own or "Böyle kalsın" needs a tap first.
@@ -60,6 +66,7 @@ export function FloorQuestionRow({ host, onOther }: { host: 'sheet' | 'tab'; onO
 
   const answer = async (type: FloorAnswerType) => {
     if (type === 'OTHER') {
+      useFloorQuestionUi.getState().setPickArea('floor');
       onOther();
       return;
     }
@@ -99,10 +106,11 @@ export function FloorQuestionRow({ host, onOther }: { host: 'sheet' | 'tab'; onO
   return (
     <section aria-labelledby={titleId} data-testid={`floor-question-${host}`} data-state={state.kind} className="flex flex-col gap-2 rounded-xl border border-ink-200 p-3">
       <h3 id={titleId} className="text-sm font-semibold text-ink-950">{t('editor.floorQuestion.title')}</h3>
+      {two && <h4 id={groupLabel} className="text-sm font-semibold text-ink-950">{t('editor.floorQuestion.areaSalon')}</h4>}
       <p className="text-sm text-ink-700" data-testid="floor-question-line">{line}</p>
       {chipsShown && (
-        <div ref={groupRef} role="group" aria-labelledby={titleId} className="grid grid-cols-2 gap-2 min-[400px]:flex min-[400px]:flex-wrap">
-          {FLOOR_ANSWER_TYPES.map((type) => (
+        <div ref={groupRef} role="group" aria-labelledby={groupLabel} className="grid grid-cols-2 gap-2 min-[400px]:flex min-[400px]:flex-wrap">
+          {types.map((type) => (
             <button
               key={type}
               type="button"
@@ -134,6 +142,17 @@ export function FloorQuestionRow({ host, onOther }: { host: 'sheet' | 'tab'; onO
           </p>
         )}
       </div>
+      {kitchen.kind === 'hint' && <p className="text-sm text-ink-700" data-testid="floor-question-nozones">{t('editor.floorQuestion.noZones')}</p>}
+      {kitchen.kind === 'two' && (
+        <KitchenAreaRow
+          host={host}
+          model={kitchen}
+          onOther={() => {
+            useFloorQuestionUi.getState().setPickArea('kitchen');
+            onOther();
+          }}
+        />
+      )}
     </section>
   );
 }

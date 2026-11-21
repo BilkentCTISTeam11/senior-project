@@ -26,6 +26,7 @@ import {
 } from '@keyif/scene-engine';
 import { kindAllowed, type MaterialRef, type RoomOpening } from '@keyif/scene-schema';
 import { FloorQuestionRow } from '../floorQuestion/FloorQuestionRow';
+import { setKitchenRef, useFloorQuestion, useFloorQuestionUi } from '../floorQuestion/floorQuestion';
 import {
   type AnyOpening,
   inInteriorWall,
@@ -200,10 +201,20 @@ function Swatches({
 
 /** FR-DSN-06: floor material from the library, applied within 1 s (it is a colour swap). */
 function FloorTab() {
-  const current = useEditorStore((s) => s.scene?.floor);
+  const { t } = useTranslation();
+  const floor = useEditorStore((s) => s.scene?.floor);
   const setFloor = useEditorStore((s) => s.setFloor);
   const pickerRef = useRef<HTMLDivElement>(null);
-  if (!current) return null;
+  // M9-9 9d: the kitchen row's "Diğer" points the picker at the kitchen side (its zone's finish) until the user goes back to the salon.
+  const { kitchen } = useFloorQuestion();
+  const pickArea = useFloorQuestionUi((s) => s.pickArea);
+  const kitchenPick = pickArea === 'kitchen' && kitchen.kind === 'two' && !kitchen.readOnly ? kitchen : null;
+  const current = kitchenPick ? (kitchenPick.zone?.finish ?? floor) : floor;
+  if (!current || !floor) return null;
+  const pick = (ref: string | MaterialRef) => {
+    if (!kitchenPick) return setFloor(ref);
+    setKitchenRef(typeof ref === 'string' ? { key: ref } : ref, kitchenPick.piece);
+  };
   // M9-9: "Zemin ne?" above the picker; its "Diğer" brings the picker into view and focus.
   const other = () => {
     pickerRef.current?.scrollIntoView({ block: 'start' });
@@ -211,10 +222,18 @@ function FloorTab() {
   };
   return <>
     <div className="mb-3"><FloorQuestionRow host="tab" onOther={other} /></div>
-    <div ref={pickerRef} tabIndex={-1} data-testid="floor-picker" className="outline-none">
-      <SurfacePicker target="FLOOR" current={current} onPick={setFloor} hideLibrary>
+    <div ref={pickerRef} tabIndex={-1} data-testid="floor-picker" data-area={kitchenPick ? 'kitchen' : 'floor'} className="outline-none">
+      {kitchenPick && (
+        <p className="mb-2 flex flex-wrap items-center gap-x-2 text-sm font-semibold text-ink-950" data-testid="floor-picker-kitchen">
+          <span>{t('editor.floorQuestion.pickingKitchen')}</span>
+          <button type="button" className="inline-flex min-h-11 items-center underline" onClick={() => useFloorQuestionUi.getState().setPickArea('floor')}>
+            {t('editor.floorQuestion.pickSalon')}
+          </button>
+        </p>
+      )}
+      <SurfacePicker target="FLOOR" current={current} onPick={pick} hideLibrary>
         <LibraryScrollMemory memoryKey="FLOOR" />
-        <Swatches items={FLOOR_MATERIALS} current={current.productId || current.colorHex ? '' : current.key} onPick={setFloor} />
+        <Swatches items={FLOOR_MATERIALS} current={current.productId || current.colorHex ? '' : current.key} onPick={pick} />
       </SurfacePicker>
     </div>
   </>;
