@@ -72,6 +72,23 @@ export function EditorPage() {
   const outdated = useRef(false);
   // A save refused as too large (413) or over the plan quota stops autosave until a manual save succeeds.
   const autosaveOff = useRef(false);
+  // Task 68: the route's design id, read fresh by `runSave` (its closure may be older than the latest navigation).
+  const routeIdRef = useRef(designId);
+  useEffect(() => {
+    routeIdRef.current = designId;
+  });
+  // Task 68 (G3): the page stays mounted when the route goes from one design to another, so the page-local state of the
+  // old design is reset here (declared before the load effect; the first mount is a no-op).
+  const previousDesignId = useRef(designId);
+  useEffect(() => {
+    if (previousDesignId.current === designId) return;
+    previousDesignId.current = designId;
+    setShareOpen(false);
+    setLoadError(null);
+    setSaveError(null);
+    outdated.current = false;
+    autosaveOff.current = false;
+  }, [designId]);
 
   // Load: design + room + catalog snapshot for every product in the scene.
   useEffect(() => {
@@ -141,6 +158,9 @@ export function EditorPage() {
    */
   const runSave = async (autosave = false, noNavigate = false): Promise<{ message: string | null; blocked: boolean }> => {
     const first = useEditorStore.getState();
+    // Task 68 (G1): the store holds another design than the route (a switch is in progress): never save, never PUT.
+    const notReady = () => ({ message: autosave ? null : t('editor.switch.notReady'), blocked: false });
+    if (first.designId !== null && first.designId !== routeIdRef.current) return notReady();
     if (first.readOnly || !first.scene || !first.designId) return { message: t('common.error'), blocked: false };
     // A save bumps the design version: a same-key retry of a pending AI request would then meet VERSION_CONFLICT.
     if (first.aiPhase === 'pending') return { message: null, blocked: false };
@@ -155,6 +175,7 @@ export function EditorPage() {
     first.flushRunSteps();
     const s = useEditorStore.getState();
     if (saveSkipped(s) || !s.scene || !s.designId) return { message: null, blocked: false };
+    if (s.designId !== routeIdRef.current) return notReady();
     if (outdated.current) {
       const message = t('apiErrors.SCENE_CAPABILITY_REQUIRED');
       setSaveError(message);
@@ -170,17 +191,21 @@ export function EditorPage() {
     let demoted = false;
     for (;;) {
       const sent = useEditorStore.getState();
+      // Task 68 (G1/G2): repeated here because the loop continues after awaits; the request is made for the design the scene belongs to.
+      if (!sent.scene || !sent.designId || sent.designId !== routeIdRef.current) return notReady();
+      const startedFor = sent.designId;
       try {
         const result = await save.mutateAsync({
-          scene: sent.scene!,
+          scene: sent.scene,
           baseVersion: sent.version,
           name: sent.name,
           autosave,
+          designId: startedFor,
         });
-        sent.markSaved(result.version, result.scene, { scene: sent.scene!, name: sent.name });
+        sent.markSaved(result.version, result.scene, { scene: sent.scene, name: sent.name }, startedFor);
         // MOD-3 §3.1: refresh the modular catalogue for the scene the server now holds (a new group's system, its revisions).
-        void fetchModularCatalogueForScene(s.designId, result.scene).then((modular) => {
-          if (modular) useEditorStore.getState().setModularCatalogue(modular);
+        void fetchModularCatalogueForScene(startedFor, result.scene).then((modular) => {
+          if (modular && useEditorStore.getState().designId === startedFor) useEditorStore.getState().setModularCatalogue(modular);
         });
         autosaveOff.current = false;
         return { message: null, blocked: false };
@@ -244,8 +269,11 @@ export function EditorPage() {
   };
   // Task 61-H: the room form saves the open design before a room PATCH (the latest doSave, through a ref).
   const doSaveRef = useRef(doSave);
+  // Task 68: Ctrl+S goes through a ref too (its keydown effect has no deps, so it would keep the first render's design).
+  const saveNowRef = useRef(saveNow);
   useEffect(() => {
     doSaveRef.current = doSave;
+    saveNowRef.current = saveNow;
   });
   useEffect(() => {
     useEditorStore.setState({ flushDesignSave: () => doSaveRef.current() });
@@ -262,7 +290,7 @@ export function EditorPage() {
   useEffect(() => {
     if (timer.current) window.clearTimeout(timer.current);
     if (!store.readOnly && !outdated.current && !autosaveOff.current && dirty && lastChangeAt && !roomSavePending && !autosaveHold && aiPhase !== 'pending')
-      timer.current = window.setTimeout(() => void doSave(true), AUTOSAVE_IDLE_MS);
+      timer.current = window.setTimeout(() => void doSaveRef.current(true), AUTOSAVE_IDLE_MS);
     return () => {
       if (timer.current) window.clearTimeout(timer.current);
     };
@@ -280,10 +308,9 @@ export function EditorPage() {
   // Keyboard: Delete, Ctrl+Z / Ctrl+Shift+Z, R rotate, Ctrl+S save, Ctrl+D duplicate, Escape closes the open panel
   // (or, with no panel open, clears the selection).
   useEffect(() => {
-    const onKey = (event: KeyboardEvent) => editorKeydown(event, () => saveNow());
+    const onKey = (event: KeyboardEvent) => editorKeydown(event, () => saveNowRef.current());
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // M9-4 P1c: the scan-to-editor matcher's proposal (inert unless VITE_ROOM_MATCH=1 and the server answers).

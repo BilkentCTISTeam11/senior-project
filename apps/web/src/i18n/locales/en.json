@@ -3627,6 +3627,10 @@
     "unsaved": "Unsaved changes",
     "saved": "Saved · v{{v}}",
     "conflict": "This design was changed elsewhere.",
+    "switch": {
+      "notReady": "The design is not loaded yet",
+      "unsaved": "There are unsaved changes"
+    },
     "reload": "Reload",
     "blockedSave": "Could not save: {{reason}}",
     "rotateLeft": "Rotate left",
