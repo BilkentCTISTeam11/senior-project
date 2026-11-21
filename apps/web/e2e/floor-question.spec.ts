@@ -168,6 +168,28 @@ test.describe('phone 360 px', () => {
     for (const b of boxes) expect(b.height).toBeGreaterThanOrEqual(44);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
   });
+
+  test('the kitchen row: five 44 px chips in two columns, the stepper with its area, no sideways scroll', async ({ page }) => {
+    await mockApi(page, { room: openPlan, zones: true });
+    await page.goto(`/editor/${DESIGN_ID}`);
+    await expect(page.getByTestId('editor')).toBeVisible();
+    await openReview(page);
+    const kitchen = page.getByTestId('floor-question-kitchen-sheet');
+    const chips = kitchen.getByRole('group', { name: 'Mutfak tarafı' }).getByRole('button');
+    await expect(chips).toHaveCount(5);
+    await chips.first().scrollIntoViewIfNeeded();
+    const boxes = await Promise.all([0, 1, 2, 3, 4].map(async (i) => (await chips.nth(i).boundingBox())!));
+    expect(Math.abs(boxes[0]!.y - boxes[1]!.y)).toBeLessThan(2);
+    expect(boxes[2]!.y).toBeGreaterThan(boxes[0]!.y + boxes[0]!.height - 1);
+    for (const b of boxes) {
+      expect(b.height).toBeGreaterThanOrEqual(44);
+      expect(b.x + b.width).toBeLessThanOrEqual(360);
+    }
+    await kitchen.getByRole('button', { name: 'Seramik' }).click();
+    await expect(kitchen.getByTestId('floor-kitchen-area')).toHaveText(/^Mutfak alanı: \d+,\d m²$/);
+    for (const id of ['floor-kitchen-narrow', 'floor-kitchen-widen', 'floor-kitchen-single']) expect((await kitchen.getByTestId(id).boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+  });
 });
 
 /**

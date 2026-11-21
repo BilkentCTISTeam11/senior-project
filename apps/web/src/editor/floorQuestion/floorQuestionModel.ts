@@ -1,4 +1,3 @@
-import { useMemo } from 'react';
 import { create } from 'zustand';
 import {
   deriveKitchenArea,
@@ -87,6 +86,18 @@ export function deriveKitchenModel(room: RoomDocument, scene: Pick<SceneDocument
   return { kind: 'two', zone: undefined, piece: area.piece, source: area.source, steps: area.steps, stepIndex: area.stepIndex, readOnly: false };
 }
 
+/**
+ * One entry, shared by every host (the review sheet, the floor tab, the plan outline, the match counts): the derivation (polygon booleans
+ * for every step) runs once per change of the room, the captured edits, the layer or the zones capability, compared by identity.
+ */
+let cache: { room: RoomDocument; capturedEdits: unknown; designZones: unknown; zonesEnabled: boolean; value: DerivedKitchen } | null = null;
+export function cachedKitchenModel(room: RoomDocument, capturedEdits: SceneDocument['capturedEdits'], designZones: SceneDocument['designZones'], zonesEnabled: boolean): DerivedKitchen {
+  if (cache && cache.room === room && cache.capturedEdits === capturedEdits && cache.designZones === designZones && cache.zonesEnabled === zonesEnabled) return cache.value;
+  const value = deriveKitchenModel(room, { capturedEdits, designZones }, zonesEnabled);
+  cache = { room, capturedEdits, designZones, zonesEnabled, value };
+  return value;
+}
+
 /** The derived model of the floor question (both areas), from the scene and the per-design memory. */
 export function useFloorQuestion(): FloorQuestionModel {
   const room = useEditorStore((s) => s.room);
@@ -99,10 +110,7 @@ export function useFloorQuestion(): FloorQuestionModel {
   const memory = useFloorAreaMemory(designId, 'floor');
   const kitchenMemory = useFloorAreaMemory(designId, 'kitchen');
   const gate = floorQuestionEnabled() && !!room && room.source === 'CAPTURE' && !!floor && !readOnly && !!designId;
-  const derived = useMemo<DerivedKitchen>(
-    () => (gate && room ? deriveKitchenModel(room, { capturedEdits, designZones }, zonesEnabled) : NONE),
-    [gate, room, capturedEdits, designZones, zonesEnabled],
-  );
+  const derived = gate && room ? cachedKitchenModel(room, capturedEdits, designZones, zonesEnabled) : NONE;
   if (!gate || !floor) return HIDDEN;
   const state = floorAnswerState(floor, memory);
   const kitchen: KitchenModel = derived.kind === 'two' ? { ...derived, state: kitchenAnswerState(derived.zone?.finish, !!derived.zone, kitchenMemory) } : derived;

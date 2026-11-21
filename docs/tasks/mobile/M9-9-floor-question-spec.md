@@ -475,3 +475,22 @@ Citation fixes:
   - The vacuous arrow-key test is dropped: native buttons carry the semantics.
 - **L3, L4, L5, L8:** noted from the review record, with no code change in 9c. They are carried to 9d/9e review.
 
+
+## 14. 9d as built and its review (2026-11-21)
+
+- **Hallway rule (review H1).** `kitchenHall`: the floor-reaching WALL structures `W` (no columns); the default candidate minus `W` grown by
+  0.25 m falls into parts; parts holding a kitchen box centre or footprint are the kitchen; what they reach again (grown back 0.25 m, inside
+  the candidate) is kept; every other part ≥ 0.5 m² is the hall `E`, cut from **every** step (fixed from the default step). Divergence from the
+  review's formula: the wall's own footprint is not added back (`∪ W`), so the piece ends flat at the wall's face; with it, the wall ends next
+  to the salons' skewed room edges folded under the 1 cm snap. A doorway wider than 0.5 m keeps the hall (documented limit).
+- **Owner's salons (offline, read-only):** salon 1 9.25 m² (18.5 %), salon 2 9.48 m² (18.9 %), both L-cut; every step accepted by the layer and
+  found again after the save's snap.
+- **Steps** are strictly larger (Genişlet) or smaller (Daralt) outward from the default; a saturated step is dropped.
+- **UI (M2–M4, L8–L10, L12):** "Mutfak alanı: 9,3 m² · Daralt · Genişlet"; every step announces the area (an amended step after the answer's
+  text); a refused picker pick for the kitchen says why; one module cache for the derivation shared by every host, and the plan outline reads
+  it only while a kitchen row is on screen; a designed rise is not a user floor zone; the zone name comes from the locale; the stepper hands
+  the focus to the other button at its end; a 360 px check for the kitchen row; `amendLast` clears `future` and redo works after the undo.
+- **Other 9d choices:** storage joiner by gap along the same wall to any kitchen box (the worker: 2D gap to appliances); run join gap 0.60 m;
+  reflex offsets ±0.90 m; a 2 cm opening and an edge-aware 1 cm snap; a refused reflex piece falls through to the strip; a room zone needs no
+  evidence; a podium inside the piece is a hole; "Salonla aynı" is a fifth chip; `commit({ amendLast })` is a new option of the shared store.
+- Review items 6, 7 and 11 are to be recorded here with the reviewer's wording.

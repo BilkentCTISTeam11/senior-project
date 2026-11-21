@@ -27,6 +27,7 @@ import {
 import { kindAllowed, type MaterialRef, type RoomOpening } from '@keyif/scene-schema';
 import { FloorQuestionRow } from '../floorQuestion/FloorQuestionRow';
 import { setKitchenRef, useFloorQuestion, useFloorQuestionUi } from '../floorQuestion/floorQuestion';
+import { layerIssueText } from '../designZones/zoneText';
 import {
   type AnyOpening,
   inInteriorWall,
@@ -211,11 +212,15 @@ function FloorTab() {
   const kitchenPick = pickArea === 'kitchen' && kitchen.kind === 'two' && !kitchen.readOnly ? kitchen : null;
   // The kitchen context lasts while the tab is open: the next visit picks for the salon again.
   useEffect(() => () => useFloorQuestionUi.getState().setPickArea('floor'), []);
+  // A kitchen pick the layer refuses (a BLOCK) or the editor cannot write (read-only, a lock) says so instead of doing nothing.
+  const [pickNotice, setPickNotice] = useState<string | null>(null);
   const current = kitchenPick ? (kitchenPick.zone?.finish ?? floor) : floor;
   if (!current || !floor) return null;
   const pick = (ref: string | MaterialRef) => {
     if (!kitchenPick) return setFloor(ref);
-    setKitchenRef(typeof ref === 'string' ? { key: ref } : ref, kitchenPick.piece);
+    const r = setKitchenRef(typeof ref === 'string' ? { key: ref } : ref, kitchenPick.piece, undefined, t('editor.floorQuestion.zoneName'));
+    if (r.status === 'blocked') setPickNotice(t('editor.floorQuestion.blocked', { reason: layerIssueText(t, r.code, undefined, r.code) }));
+    else setPickNotice(r.status === 'none' ? t('editor.floorQuestion.kitchenNotWritten') : null);
   };
   // M9-9: "Zemin ne?" above the picker; its "Diğer" brings the picker into view and focus.
   const other = () => {
@@ -233,6 +238,7 @@ function FloorTab() {
           </button>
         </p>
       )}
+      <p role="status" data-testid="floor-picker-notice" className="text-sm font-semibold text-ink-950">{kitchenPick ? pickNotice : null}</p>
       <SurfacePicker target="FLOOR" current={current} onPick={pick} hideLibrary>
         <LibraryScrollMemory memoryKey="FLOOR" />
         <Swatches items={FLOOR_MATERIALS} current={current.productId || current.colorHex ? '' : current.key} onPick={pick} />

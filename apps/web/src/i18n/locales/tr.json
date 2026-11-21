@@ -5172,7 +5172,10 @@
       "kitchenReadOnly": "Ayrı mutfak zemini bu ortamda değiştirilemiyor; tek zemine dönebilirsiniz.",
       "blocked": "Mutfak alanı yazılamadı: {{reason}}",
       "pickingKitchen": "Seçtiğiniz zemin mutfak tarafına konur.",
-      "pickSalon": "Salon tarafı için seç"
+      "pickSalon": "Salon tarafı için seç",
+      "zoneName": "Mutfak",
+      "kitchenAreaValue": "Mutfak alanı: {{area}} m²",
+      "kitchenNotWritten": "Mutfak zemini şu an yazılamadı."
     },
     "match": {
       "readyFloor": "Zemin türünü seçebilirsiniz",

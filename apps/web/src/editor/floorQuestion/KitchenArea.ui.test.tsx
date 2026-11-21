@@ -134,9 +134,16 @@ describe('two areas (§3.2, §7)', () => {
     // The salon is untouched and stays open.
     expect(state().scene!.floor).toEqual(DEFAULT);
     expect(q('[data-testid="floor-question-tab"]')?.dataset.state).toBe('open');
+    expect(zone()?.name).toBe('Mutfak');
     const stepper = q('[data-testid="floor-kitchen-stepper"]');
     expect(stepper?.dataset.step).toBe('2');
+    expect(q('[data-testid="floor-kitchen-area"]')?.textContent).toMatch(/^Mutfak alanı: \d+,\d m²$/);
+    const before = q('[data-testid="floor-kitchen-area"]')?.textContent;
     await click(q('[data-testid="floor-kitchen-widen"]'));
+    // The amended step announces the answer and the new area together.
+    expect(q('[data-testid="floor-kitchen-status"]')?.textContent).toMatch(/Mutfak zemini değişti: Porselen Karo 60×60 – Bej · Mutfak alanı değişti: \d+,\d m²/);
+    expect(q('[data-testid="floor-kitchen-area"]')?.textContent).not.toBe(before);
+    expect(document.activeElement).toBe(q('[data-testid="floor-kitchen-widen"]'));
     await click(q('[data-testid="floor-kitchen-widen"]'));
     expect(q('[data-testid="floor-kitchen-stepper"]')?.dataset.step).toBe('4');
     expect(state().past.length).toBe(past + 1);
@@ -179,6 +186,14 @@ describe('two areas (§3.2, §7)', () => {
     expect(q('[data-testid="floor-kitchen-stepper"]')).toBeNull();
     expect(q('[data-testid="floor-kitchen-single"]')).not.toBeNull();
   });
+});
+
+it('the stepper hands the focus to the other button when the end is reached', async () => {
+  await mount();
+  await click(q('[data-testid="floor-kitchen-CERAMIC"]'));
+  for (let i = 0; i < 6 && !(q('[data-testid="floor-kitchen-widen"]') as HTMLButtonElement).disabled; i++) await click(q('[data-testid="floor-kitchen-widen"]'));
+  expect((q('[data-testid="floor-kitchen-widen"]') as HTMLButtonElement).disabled).toBe(true);
+  expect(document.activeElement).toBe(q('[data-testid="floor-kitchen-narrow"]'));
 });
 
 describe('zones unavailable (§3.4)', () => {

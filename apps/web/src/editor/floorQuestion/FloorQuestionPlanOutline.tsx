@@ -7,9 +7,14 @@ const ring = (pts: readonly (readonly number[])[]) => `M${pts.map((p) => p.join(
  * `floorq-kitchen` zone, or the proposed one before the answer. A dashed line only (no fill, no hit target); nothing otherwise.
  */
 export function FloorQuestionPlanOutline() {
+  // The model is read only while a kitchen row is on screen: the plan re-renders often and pays nothing otherwise.
   const choosing = useFloorQuestionUi((s) => s.choosing > 0);
+  return choosing ? <KitchenOutline /> : null;
+}
+
+function KitchenOutline() {
   const { kitchen } = useFloorQuestion();
-  if (!choosing || kitchen.kind !== 'two') return null;
+  if (kitchen.kind !== 'two') return null;
   const { polygon, holes } = kitchen.piece;
   return (
     <path

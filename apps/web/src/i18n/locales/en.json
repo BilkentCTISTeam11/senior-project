@@ -5179,7 +5179,10 @@
       "kitchenReadOnly": "The separate kitchen floor cannot be changed here; you can go back to one floor.",
       "blocked": "The kitchen area could not be written: {{reason}}",
       "pickingKitchen": "The floor you pick goes on the kitchen side.",
-      "pickSalon": "Pick for the living side"
+      "pickSalon": "Pick for the living side",
+      "zoneName": "Kitchen",
+      "kitchenAreaValue": "Kitchen area: {{area}} m²",
+      "kitchenNotWritten": "The kitchen floor could not be written now."
     },
     "match": {
       "readyFloor": "You can choose the floor type",

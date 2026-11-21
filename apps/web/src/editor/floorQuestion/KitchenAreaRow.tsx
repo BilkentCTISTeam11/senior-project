@@ -33,15 +33,17 @@ function nextStep(model: Two, dir: 1 | -1): number | null {
  * - While it is on screen the plan outlines the kitchen area (`FloorQuestionPlanOutline`).
  */
 export function KitchenAreaRow({ host, model, onOther }: { host: 'sheet' | 'tab'; model: Two; onOther: () => void }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const products = useEditorStore((s) => s.products);
   const scene = useEditorStore((s) => s.scene);
   const zones = scene?.designZones;
   const [granted, setGranted] = useState<DesignZone[] | undefined | null>(null);
   const [busy, setBusy] = useState(false);
-  const [result, setResult] = useState<{ text: string; scene: SceneDocument | null } | null>(null);
+  // `base`: the answer's own text, kept so an amended step can announce the answer and the new area together.
+  const [result, setResult] = useState<{ text: string; base: string; scene: SceneDocument | null } | null>(null);
   const groupRef = useRef<HTMLDivElement>(null);
-  const focusAfter = useRef<Pressed | 'first' | null>(null);
+  const focusAfter = useRef<Pressed | 'first' | 'narrow' | 'widen' | null>(null);
+  const stepperRef = useRef<HTMLDivElement>(null);
   const wrote = useRef<DesignZone[] | undefined>(undefined);
   const titleId = `floor-question-kitchen-${host}`;
 
@@ -54,6 +56,14 @@ export function KitchenAreaRow({ host, model, onOther }: { host: 'sheet' | 'tab'
     const target = focusAfter.current;
     if (!target) return;
     focusAfter.current = null;
+    if (target === 'narrow' || target === 'widen') {
+      // The stepper button just used keeps the focus, unless the step it reached is the last one: then the other one takes it.
+      const [own, other] = (['narrow', 'widen'] as const).map((d) => stepperRef.current?.querySelector<HTMLButtonElement>(`[data-testid="floor-kitchen-${d}"]`));
+      const first = target === 'narrow' ? own : other;
+      const second = target === 'narrow' ? other : own;
+      (first && !first.disabled ? first : second)?.focus();
+      return;
+    }
     const chips = groupRef.current?.querySelectorAll<HTMLButtonElement>('button[data-kitchen-type]');
     const chip = target === 'first' ? chips?.[0] : [...(chips ?? [])].find((c) => c.dataset.kitchenType === target);
     chip?.focus();
@@ -71,12 +81,15 @@ export function KitchenAreaRow({ host, model, onOther }: { host: 'sheet' | 'tab'
   const prev = nextStep(model, -1);
   const next = nextStep(model, 1);
   const stepper = !readOnly && !!zone && model.stepIndex !== null && (state.kind === 'answered' || state.kind === 'own');
+  const fmtArea = (piece: Pick<Two['piece'], 'polygon' | 'holes'>) =>
+    new Intl.NumberFormat(i18n.language, { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(polygonArea(piece.polygon) - piece.holes.reduce((sum, h) => sum + polygonArea(h), 0));
+  const zoneName = t('editor.floorQuestion.zoneName');
 
   /** Records a write: the line (with "Geri al" when the scene changed) and the layer it left. */
   const done = (text: string, changed: boolean) => {
     const now = useEditorStore.getState().scene;
     wrote.current = now?.designZones;
-    setResult({ text, scene: changed ? now : null });
+    setResult({ text, base: text, scene: changed ? now : null });
   };
   const blockedText = (w: Extract<KitchenWrite, { status: 'blocked' }>) => t('editor.floorQuestion.blocked', { reason: layerIssueText(t, w.code, undefined, w.code) });
 
@@ -87,7 +100,7 @@ export function KitchenAreaRow({ host, model, onOther }: { host: 'sheet' | 'tab'
     }
     setBusy(true);
     try {
-      const r = await answerKitchen(type, model.piece);
+      const r = await answerKitchen(type, model.piece, zoneName);
       if (r.status === 'applied') done(r.product ? t('editor.floorQuestion.kitchenApplied', { product: r.product.name }) : t('editor.floorQuestion.fallback'), true);
       else if (r.status === 'same') done(t('editor.floorQuestion.kitchenSame'), !!zone);
       else if (r.status === 'unchanged') done(t('editor.floorQuestion.unchangedType', { type: typeName(type) }), false);
@@ -117,11 +130,12 @@ export function KitchenAreaRow({ host, model, onOther }: { host: 'sheet' | 'tab'
     const amend = !!result?.scene && result.scene === useEditorStore.getState().scene;
     const r = stepKitchen(target, amend);
     if (r.status === 'applied') {
-      const area = target.piece ? Math.round((polygonArea(target.piece.polygon) - target.piece.holes.reduce((s, h) => s + polygonArea(h), 0)) * 10) / 10 : 0;
+      const stepped = t('editor.floorQuestion.kitchenStepped', { area: target.piece ? fmtArea(target.piece) : '' });
       const now = useEditorStore.getState().scene;
       wrote.current = now?.designZones;
-      // An amended step keeps the answer's own line (its undo now reverts both); a step of its own gets its own line.
-      setResult(amend && result ? { text: result.text, scene: now } : { text: t('editor.floorQuestion.kitchenStepped', { area: area.toLocaleString('tr-TR') }), scene: now });
+      // Every step announces the new area. An amended step keeps the answer's text in front (its undo reverts both); a step of its own stands alone.
+      setResult(amend && result ? { text: `${result.base} · ${stepped}`, base: result.base, scene: now } : { text: stepped, base: stepped, scene: now });
+      focusAfter.current = index < (model.stepIndex ?? index) ? 'narrow' : 'widen';
     } else if (r.status === 'blocked') done(blockedText(r), false);
   };
   const undo = () => {
@@ -178,8 +192,9 @@ export function KitchenAreaRow({ host, model, onOther }: { host: 'sheet' | 'tab'
         </div>
       )}
       {stepper && (
-        <div role="group" aria-label={t('editor.floorQuestion.kitchenArea')} className="flex flex-wrap items-center gap-x-2" data-testid="floor-kitchen-stepper" data-step={model.stepIndex ?? undefined}>
-          <span className="text-sm text-ink-700">{t('editor.floorQuestion.kitchenArea')}:</span>
+        <div ref={stepperRef} role="group" aria-label={t('editor.floorQuestion.kitchenArea')} className="flex flex-wrap items-center gap-x-2" data-testid="floor-kitchen-stepper" data-step={model.stepIndex ?? undefined}>
+          <span className="text-sm text-ink-700" data-testid="floor-kitchen-area">{t('editor.floorQuestion.kitchenAreaValue', { area: fmtArea(model.piece) })}</span>
+          <span aria-hidden="true">·</span>
           <button type="button" className={LINK} data-testid="floor-kitchen-narrow" disabled={prev === null} onClick={() => step(prev)}>{t('editor.floorQuestion.narrow')}</button>
           <span aria-hidden="true">·</span>
           <button type="button" className={LINK} data-testid="floor-kitchen-widen" disabled={next === null} onClick={() => step(next)}>{t('editor.floorQuestion.widen')}</button>

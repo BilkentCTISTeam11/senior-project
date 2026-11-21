@@ -91,6 +91,7 @@ describe('answers (§3.2)', () => {
     expect(state().past.length).toBe(steps + 1);
     expect(zone()?.finish).toEqual({ key: CERAMIC.key, productId: CERAMIC.productId });
     expect(zone()).not.toHaveProperty('elevation');
+    expect(zone()).not.toHaveProperty('name'); // the name comes from the caller's locale (the row passes it)
     expect(state().scene!.floor).toEqual(DEFAULT);
     expect(useFloorMemory.getState().get('d', 'kitchen')).toEqual({ kind: 'answered', type: 'CERAMIC' });
     state().undo();
@@ -193,13 +194,32 @@ describe('the stepper (§3.3)', () => {
     expect(two().stepIndex).toBeNull();
   });
 
-  it('commit(amendLast) keeps `past` and clears `future`', () => {
+  it('commit(amendLast) keeps `past` and clears `future`; redo after the amended undo restores the amended scene', () => {
+    state().setFloor({ key: 'floor/walnut' });
+    state().undo();
+    expect(state().future.length).toBe(1);
     state().setFloor({ key: 'floor/walnut' });
     const past = state().past.length;
+    // A stale redo entry from before must not survive an amendment.
+    state().undo();
+    state().redo();
+    expect(state().future).toEqual([]);
     state().commit((s) => ({ ...s, floor: { key: 'floor/oak-dark' } }), { amendLast: true });
     expect(state().past.length).toBe(past);
+    expect(state().future).toEqual([]);
     state().undo();
     expect(state().scene!.floor).toEqual(DEFAULT);
+    state().redo();
+    expect(state().scene!.floor).toEqual({ key: 'floor/oak-dark' });
+  });
+
+  it('commit(amendLast) clears a pending redo', () => {
+    state().setFloor({ key: 'floor/walnut' });
+    state().setFloor({ key: 'floor/oak-dark' });
+    state().undo();
+    expect(state().future.length).toBe(1);
+    state().commit((s) => ({ ...s, floor: { key: 'floor/concrete' } }), { amendLast: true });
+    expect(state().future).toEqual([]);
   });
 });
 

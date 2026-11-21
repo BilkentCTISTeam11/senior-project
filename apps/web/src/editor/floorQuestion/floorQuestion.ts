@@ -120,7 +120,7 @@ function rememberKitchen(memory: Exclude<KitchenAnswerMemory, null>): void {
  * Writes `ref` as the kitchen's floor (§3.2): when it is the salon's own product nothing is stored (an existing zone is removed) and the kitchen
  * reads `same`; else the stored zone keeps its polygon and takes the finish, or the proposed `piece` becomes the zone. One commit.
  */
-export function setKitchenRef(ref: MaterialRef, piece: Pick<KitchenPiece, 'polygon' | 'holes'>, answered?: FloorProductType): Exclude<KitchenOutcome, { status: 'applied' }> | { status: 'applied' } {
+export function setKitchenRef(ref: MaterialRef, piece: Pick<KitchenPiece, 'polygon' | 'holes'>, answered?: FloorProductType, zoneName?: string): Exclude<KitchenOutcome, { status: 'applied' }> | { status: 'applied' } {
   const scene = useEditorStore.getState().scene;
   if (!scene) return { status: 'none' };
   const stored = storedKitchenZone(scene);
@@ -134,20 +134,20 @@ export function setKitchenRef(ref: MaterialRef, piece: Pick<KitchenPiece, 'polyg
     if (answered) rememberKitchen({ kind: 'answered', type: answered });
     return { status: 'unchanged' };
   }
-  const zone: FloorZone = stored ? { ...stored, finish: { ...ref } } : kitchenFloorZone(piece, ref);
+  const zone: FloorZone = stored ? { ...stored, finish: { ...ref } } : kitchenFloorZone(piece, ref, zoneName);
   const written = writeKitchenZone(zone);
   if (written.status === 'applied' && answered) rememberKitchen({ kind: 'answered', type: answered });
   return written;
 }
 
 /** The kitchen's answer: the type's member as the zone's finish (or nothing, when the salon already holds it). */
-export async function answerKitchen(type: FloorProductType, piece: Pick<KitchenPiece, 'polygon' | 'holes'>): Promise<KitchenOutcome> {
+export async function answerKitchen(type: FloorProductType, piece: Pick<KitchenPiece, 'polygon' | 'holes'>, zoneName?: string): Promise<KitchenOutcome> {
   const product = await memberProduct(type);
   const usable = memberUsable(type, product);
   const ref = floorAnswerRef(type, usable);
   // The product joins the editor before the commit, so the zone is priced and drawn at once (an unused product entry is harmless, as after a picker pick).
   if (usable) useEditorStore.getState().addProducts([product]);
-  const r = setKitchenRef(ref, piece, type);
+  const r = setKitchenRef(ref, piece, type, zoneName);
   return r.status === 'applied' ? { status: 'applied', product: usable ? product : null } : r;
 }
 
