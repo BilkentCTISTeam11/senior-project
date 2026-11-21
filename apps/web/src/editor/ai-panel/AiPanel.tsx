@@ -115,7 +115,7 @@ export function AiPanel({ onClose }: { onClose: () => void }) {
     if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
     else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
   };
-  const body = <div ref={content} data-testid="ai-panel" onKeyDown={trap} className={`ai-panel-shell flex min-h-0 flex-col overflow-hidden font-sans text-ink-950 ${wide ? 'h-full' : 'h-[min(76dvh,52rem)]'}`}>
+  const body = <div ref={content} data-testid="ai-panel" onKeyDown={trap} className={`${wide ? 'ai-panel-shell' : ''} flex min-h-0 flex-col overflow-hidden font-sans text-ink-950 ${wide ? 'h-full' : 'h-[min(76dvh,52rem)]'}`}>
     <AiPanelHero compact={compact} titleVisible={wide} headingId="ai-panel-heading" title={t('editor.aiPanel.title')}
       back={view !== 'home' ? { label: t('editor.aiPanel.back'), onClick: () => show('home') } : undefined}
       close={wide ? { label: t('common.close'), onClick: onClose, ref: close } : undefined}
@@ -137,6 +137,7 @@ export function AiPanel({ onClose }: { onClose: () => void }) {
     </div>
     {view === 'proposal' && <div className="min-h-0 flex-1 overflow-y-auto p-4"><AiSheetContent onClose={onClose} /></div>}
   </div>;
-  if (!wide) return <Sheet title={t('editor.aiPanel.title')} onClose={onClose}>{body}</Sheet>;
+  // On phones the sheet itself carries the copper -> sage surface, edge to edge (no white frame around a copper box).
+  if (!wide) return <Sheet title={t('editor.aiPanel.title')} onClose={onClose} surfaceClassName="ai-panel-shell">{body}</Sheet>;
   return createPortal(<dialog ref={dialog} aria-labelledby="ai-panel-heading" aria-modal="true" onCancel={(event) => { event.preventDefault(); onClose(); }} className="fixed inset-y-3 left-auto right-3 m-0 h-[calc(100dvh-1.5rem)] max-h-none w-[420px] max-w-[calc(100vw-1.5rem)] overflow-hidden rounded-2xl border border-ink-200 bg-ink-50 p-0 text-ink-950 shadow-lg backdrop:bg-ink-950/20">{body}</dialog>, document.body);
 }
