@@ -1,6 +1,7 @@
 import type { CaptureRoomBody } from '@keyif/api-client';
 import type { Classification } from '@keyif/scene-engine';
 import type { AnchorType, Vec2, Vec3 } from '@keyif/scene-schema';
+import type { FloorCandidates } from './floorCandidates';
 
 /** RoomPlan matrix: 16 column-major values, translation in indices 12–14. */
 export type CaptureTransform = [
@@ -103,6 +104,69 @@ export interface ManualMarkMeta {
   method?: CaptureMark['method'];
   reseated?: boolean;
 }
+/** One straight boundary piece of a floor region against a lower level (LV-2 §4.1). Processed RoomPlan frame, metres. */
+export interface CaptureFloorEdge {
+  a: Vec2;
+  b: Vec2;
+  rms: number;
+  observed: number;
+  riser: number;
+  toElevation: number;
+}
+export interface CaptureFloorRegion {
+  /** Above the base (negative: below), m. */
+  elevation: number;
+  mad: number;
+  polygon: Vec2[];
+  holes: Vec2[][];
+  area: number;
+  samples: number;
+  coverage: number;
+  edges: CaptureFloorEdge[];
+  wallContact: number;
+  objectOverlap: number;
+  floorBeneath: number;
+  reachable: boolean;
+  confidence: 'HIGH' | 'MEDIUM' | 'LOW';
+}
+/** LV-2 §4.1: the measured floor levels of a scan. Elevations are relative to the base (`baseOffset` from RoomPlan's floor). */
+export interface CaptureFloorLevels {
+  /** Extractor family and revision, e.g. `lv2-1`; an unknown family is ignored. */
+  analysis: string;
+  baseOffset: number;
+  noiseMad: number;
+  coverage: number;
+  unplaced: boolean;
+  levels: { elevation: number; mad: number; area: number }[];
+  regions: CaptureFloorRegion[];
+  ramps: { polygon: Vec2[]; low: number; high: number }[];
+  belowResolution: number;
+  unknown: Vec2[][];
+  boxChecks: { centre: Vec2; height: number; observed: number; elevation: number | null; spread: number | null }[];
+}
+/** LV-2 §4: the optional `architecture` block of a v2 result. Memory/raw scan only; never uploaded. */
+export interface CaptureArchitecture {
+  /** An unknown version: the whole block is ignored by the normalizer. */
+  version: 1;
+  frame: 'processed';
+  sampling: { cell: number; stride: number; frames: number; seconds: number; reducedRateSeconds: number; segments: number; cellCapHit: boolean };
+  alignment: {
+    applied: 'walls' | 'wallsRefined' | 'none';
+    wallPeak: number;
+    wallMad: number;
+    matchedFraction: number;
+    degenerate: boolean;
+    floorY: number;
+    floorYSession: number;
+    liveToProcessedDy: number;
+    floorDelta: number | null;
+  };
+  floor?: CaptureFloorLevels;
+  /** LV-5a / LV-5b / LV-5d: not read here. */
+  ceiling?: unknown;
+  /** LV-6: not read here. */
+  stairs?: unknown;
+}
 export interface CaptureResultV2 {
   version: 2;
   story: number;
@@ -128,6 +192,8 @@ export interface CaptureResultV2 {
   surfaceColors?: { floor?: string; ceiling?: string };
   /** M9-1f: raw "Masa/raf üstü" rows from the detector's surface lane (keys, counts, sizes and a room-local x/z per item; never a world or session coordinate). Validated by `normalizeSurfaceSuggestions`. */
   surfaceSuggestions?: unknown;
+  /** LV-2: measured architecture (floor levels first). Optional; scans without it normalize exactly as before. */
+  architecture?: CaptureArchitecture;
   /** Native DEBUG builds only; ignored by normalization. */
   probe?: CaptureProbe;
 }
@@ -145,6 +211,8 @@ export interface CapturedObjectMeta extends ManualMarkMeta {
   confidence?: Confidence;
   attributes?: CaptureAttributes;
   story?: number;
+  /** LV-3 §4: kept only when a floor re-base is possible (the base lies below RoomPlan's floor). The unclamped height the clamps started from. */
+  rebase?: { rawY: number; y: number };
 }
 /**
  * The ARKit world -> room transform `normalizeCapture` applied: rotate x/z by `-rotation`, subtract (`minX`, `minZ`),
@@ -181,13 +249,15 @@ export interface SurfaceSuggestion {
 export interface CaptureMeta {
   objects: CapturedObjectMeta[];
   /** `edgeTrimmed`: metres cut off its edge where it grazed another scanned type (local diagnostic, never uploaded). */
-  openings: (ManualMarkMeta & { confidence?: Confidence; sourceIndices?: number[]; edgeTrimmed?: number })[];
+  openings: (ManualMarkMeta & { confidence?: Confidence; sourceIndices?: number[]; edgeTrimmed?: number; rebase?: { rawBase: number; rawHeight: number } })[];
   /** Scan indices aligned with local structure openings; never uploaded. */
   structureOpeningSources?: number[][];
   /** P3-2 §4.2: local = rotateY(p, rotation) − (minX, minZ); floorY is the raw floor height. Memory only. */
   frame?: CaptureFrame;
   /** M9-1f: the surface lane's rows, memory only (no room-document, API or schema field). Kept by every meta rebuild in the store. */
   surfaceSuggestions?: SurfaceSuggestion[];
+  /** LV-3: the measured floor candidates; present only when the scan carries a usable `architecture.floor`. Memory only. */
+  floor?: FloorCandidates;
 }
 export type CaptureRoomInput = Omit<CaptureRoomBody, 'name' | 'consent' | 'floorPolygon' | 'detectionSummary'> & {
   floorPolygon: Vec2[];

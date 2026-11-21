@@ -15,7 +15,7 @@ export type ScanHint =
 /** Informational only. Evaluate once against the scanned geometry, before review edits. */
 export function scanHints(
   raw: CaptureResult,
-  { input }: { input: CaptureRoomInput; meta: CaptureMeta },
+  { input, meta }: { input: CaptureRoomInput; meta: CaptureMeta },
 ): ScanHint[] {
   if (raw.version !== 2) return [];
   const hints: ScanHint[] = [];
@@ -26,7 +26,9 @@ export function scanHints(
   const tallOrBelowFloor = (object: (typeof stairs)[number]) =>
     object.height >= thresholds.stairsLevelChangeMaxHeight ||
     object.position.y + object.height <= thresholds.stairsBelowFloorMaxTop;
-  const steps = stairs.filter((object) => !tallOrBelowFloor(object));
+  // LV-3 §3.6: a stairs box the depth scan found flat is vetoed here, before the hint is built (it stays in the object list).
+  const vetoed = new Set(meta?.floor?.vetoed ?? []);
+  const steps = stairs.filter((object) => !tallOrBelowFloor(object) && !vetoed.has(input.capturedObjects.indexOf(object)));
   if (steps.length)
     hints.push({ code: 'LEVEL_CHANGE', params: { heightCm: Math.round(Math.max(...steps.map((o) => o.height)) * 100) } });
   const stairsCount = stairs.filter(tallOrBelowFloor).length;

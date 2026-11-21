@@ -167,3 +167,7 @@ coaching during the scan; re-reading old raw scans with a newer extractor.
    function is `deriveSplitRegion` (§3).
 3. No review-to-rescan path exists → a line, not a button (§5).
 4. Inputs follow LV-2 rev 2 (block `version`, section `analysis`, `baseOffset`).
+
+## 12. Implementation split (part 1 built, part 2 open)
+
+Part 1 (normalizer, no UI): `floorCandidates.ts`, `rebase.ts`, `architecture.floor` types, veto in `scanHints`/`levels.ts`, `meta.floor` kept by every store rebuild. Part 2 (with the card and store): the `LevelState` union (`wall | split`), the card, `rebaseInput` on confirm with Geri al, and the home-capture hand-off: `withoutRebase(meta.floor)` is wired in `homeUploader.ts` and the home review together with the card (those files are the RoomPlan window's). A positive `baseOffset` above 3 cm makes the block ignored whole (no re-base exists for it).

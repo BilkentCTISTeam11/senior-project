@@ -34,6 +34,9 @@ import { FLAT_DETECTED_KEYS, detectedMarkSize, markSize, pickableCaptureKey } fr
 import { normalizeSurfaceSuggestions } from './surfaceLane';
 import { isHarmlessCover, resolveOpeningOverlaps } from './openingOverlaps';
 import { placeInteriorWalls, type InteriorCandidate, type InteriorParent } from './interiorWalls';
+import { deriveFloorCandidates, floorThresholds, transformFloor, usableFloor } from './floorCandidates';
+
+export { rebaseInput, rebaseStairEvidence } from './rebase';
 
 const attributeValues: Record<keyof CaptureAttributes, readonly string[]> = {
   chairType: ['dining', 'stool', 'swivel', 'unidentified'],
@@ -201,11 +204,14 @@ function simplify(input: Vec2[], openingSpans: OpeningSpan[]): Vec2[] {
 }
 
 /** A rigid Y rotation, never a reflection; the same frame is used for every scan element. */
-export function normalizeCapture(raw: CaptureResult): {
+export function normalizeCapture(raw: CaptureResult, options: { floorDrop?: number } = {}): {
   input: CaptureRoomInput;
   warnings: CaptureWarning[];
   meta: CaptureMeta;
 } {
+  // LV-3 §4: `floorDrop` builds the room as if RoomPlan's floor had been that much lower (the reference `rebaseInput` is tested
+  // against; the app never passes it). Absent or 0: every number below is exactly what it always was.
+  const lowered = options.floorDrop ?? 0;
   if (raw.version !== 1 && raw.version !== 2)
     throw new CaptureNormalizationError('UNSUPPORTED_VERSION');
   if (!raw.floors.length) throw new CaptureNormalizationError('NO_FLOOR');
@@ -232,7 +238,10 @@ export function normalizeCapture(raw: CaptureResult): {
   if (floors.length > 1)
     warnings.push({ code: 'MULTIPLE_FLOORS', params: { count: floors.length } });
   if (corners.length < 3) throw new CaptureNormalizationError('INVALID_POLYGON');
-  const floorY = corners.reduce((sum, p) => sum + p.y, 0) / corners.length;
+  const floorY = corners.reduce((sum, p) => sum + p.y, 0) / corners.length - lowered;
+  // LV-3: the measured floor section, only behind a usable `architecture` block (a re-base basis is recorded when the base lies lower).
+  const measured = lowered ? null : usableFloor(raw);
+  const recordBasis = !!measured && measured.floor.baseOffset <= -floorThresholds.rebaseMin;
   const floorDifference =
     Math.max(...corners.map((p) => p.y)) - Math.min(...corners.map((p) => p.y));
   if (floorDifference > 0.02)
@@ -304,8 +313,8 @@ export function normalizeCapture(raw: CaptureResult): {
   if (!heights.length) throw new CaptureNormalizationError('NO_WALLS');
   const mid = Math.floor(heights.length / 2);
   const median = heights.length % 2 ? heights[mid]! : (heights[mid - 1]! + heights[mid]!) / 2;
-  const ceilingHeight = clamp(median, ROOM_CEILING_MIN, ROOM_CEILING_MAX);
-  if (ceilingHeight !== median)
+  const ceilingHeight = clamp(median + lowered, ROOM_CEILING_MIN, ROOM_CEILING_MAX);
+  if (ceilingHeight !== median + lowered)
     warnings.push({
       code: 'CEILING_CLAMPED',
       params: { min: ROOM_CEILING_MIN, max: ROOM_CEILING_MAX },
@@ -347,7 +356,7 @@ export function normalizeCapture(raw: CaptureResult): {
     const surface = parent as CaptureElement & { polygonCorners?: Vec3[]; curve?: unknown };
     // §4.1: a stepped top (polygonCorners) counts at its lowest point above the wall's mid-height.
     const tops = (surface.polygonCorners ?? []).map((corner) => corner?.y).filter((y): y is number => typeof y === 'number' && finite(y) && y > 0);
-    const top = tops.length ? Math.min(...tops) + parentCentre.y - floorY : parent.dimensions.y;
+    const top = tops.length ? Math.min(...tops) + parentCentre.y - floorY : parent.dimensions.y + lowered;
     return {
       key: parent.identifier, order: (raw.walls as CaptureElement[]).indexOf(parent), centre: project(parentCentre),
       dir: [parentDir[0] / parentMagnitude, parentDir[1] / parentMagnitude], length: parentLength,
@@ -458,8 +467,11 @@ export function normalizeCapture(raw: CaptureResult): {
         offset: clamp(match.along - width / 2, 0, match.wall.length - width),
         wallIndex: match.wall.index,
         swing: 'NONE',
-      }, meta: raw.version === 2 && 'confidence' in entry
-        ? { sourceIndices: [sourceIndex], confidence: entry.confidence as CaptureMeta['openings'][number]['confidence'] } : { sourceIndices: [sourceIndex] } });
+      }, meta: {
+        sourceIndices: [sourceIndex],
+        ...(raw.version === 2 && 'confidence' in entry ? { confidence: entry.confidence as CaptureMeta['openings'][number]['confidence'] } : {}),
+        ...(recordBasis ? { rebase: { rawBase: observedBase, rawHeight: height } } : {}),
+      } });
     }
   }
   const capturedObjects: CaptureRoomInput['capturedObjects'] = [];
@@ -574,6 +586,9 @@ export function normalizeCapture(raw: CaptureResult): {
     if (!inside) { drop(); continue; }
     const position = { x: inside[0], z: inside[1], y: mark.anchor === 'FLOOR' ? 0 : mark.anchor === 'CEILING'
       ? ceilingHeight - size.height : clamp(wy - floorY - size.height / 2, 0, ceilingHeight - size.height) };
+    // LV-3 §4: the unclamped height a wall/surface mark's clamp started from, for a later `rebaseInput`.
+    const markBasis = recordBasis && mark.anchor !== 'FLOOR' && mark.anchor !== 'CEILING'
+      ? { rebase: { rawY: wy - floorY - size.height / 2, y: position.y } } : {};
     if (detected) {
       // No id (the server mints it) and no rawCategory (the classifier skips it).
       detectedObjects.push({ ...(normalizedColor(mark.colorHex) ? { colorHex: normalizedColor(mark.colorHex) } : {}),
@@ -582,13 +597,13 @@ export function normalizeCapture(raw: CaptureResult): {
       const clusterId = typeof mark.clusterId === 'string' && CLUSTER_ID.test(mark.clusterId) ? mark.clusterId.toLowerCase() : undefined;
       // Native A1c (M9-1d): the mark's point lies inside, or within 0.15 m of, a live RoomPlan box; kept, but low tier.
       const lowTier = mark.tier === 'low';
-      detectedMeta.push({ detected: true, suggested: true, method: mark.method, reseated: mark.reseated, ...(clusterId ? { sourceId: `det:${clusterId}` } : {}),
+      detectedMeta.push({ detected: true, suggested: true, method: mark.method, reseated: mark.reseated, ...markBasis, ...(clusterId ? { sourceId: `det:${clusterId}` } : {}),
         ...(lowTier ? { tier: 'low' as const, ...(mark.overlap === 'roomPlan' || mark.overlap === 'roomPlanEdge' ? { overlap: mark.overlap } : {}) } : {}) });
       continue;
     }
     capturedObjects.push({ ...(normalizedColor(mark.colorHex) ? { colorHex: normalizedColor(mark.colorHex) } : {}), category: mark.key, source: 'MANUAL', anchor: mark.anchor, ...size,
       position, rotationY, visible: true, userCorrected: false });
-    objectMeta.push(manualMeta);
+    objectMeta.push({ ...manualMeta, ...markBasis });
   }
   // P3-2f0: after the marks (which can add glass doors) and before the cut, so no overlap reaches the API.
   const resolved = resolveOpeningOverlaps(openingPairs, walls);
@@ -736,6 +751,18 @@ export function normalizeCapture(raw: CaptureResult): {
   // P3-2 §4.2: the frame, so a gauged room placement can be expressed against the submitted polygon.
   // M9-1f: the surface lane's rows ride in memory only; they are never marks, objects or part of the room document.
   const surfaceSuggestions = normalizeSurfaceSuggestions(raw.version === 2 ? raw.surfaceSuggestions : undefined);
+  // LV-3 §3: measured floor candidates through the same rotation and shift as the objects (processed frame -> room frame).
+  // The block can never fail a scan: anything unexpected in it leaves the room as if it were absent.
+  let floorSection: ReturnType<typeof deriveFloorCandidates> | null;
+  try {
+    floorSection = measured ? deriveFloorCandidates(transformFloor(measured.floor, ([x, z]) => {
+      const [rx, rz] = rotate({ x, y: 0, z });
+      return [rx - minX, rz - minZ];
+    }), input, meta.objects, median) : null;
+  } catch {
+    floorSection = null;
+  }
+  const floor = floorSection ? { ...floorSection, ...(recordBasis ? { rebaseBasis: { ceilingMedian: median, ceilingHeight } } : {}) } : null;
   return { input, warnings, meta: { objects: meta.objects.slice(0, 150), openings: meta.openings, structureOpeningSources: meta.structureOpeningSources, frame: { rotation, minX, minZ, floorY },
-    ...(surfaceSuggestions.length ? { surfaceSuggestions } : {}) } };
+    ...(surfaceSuggestions.length ? { surfaceSuggestions } : {}), ...(floor ? { floor } : {}) } };
 }

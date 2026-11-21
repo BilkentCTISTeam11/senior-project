@@ -73,7 +73,11 @@ const empty: CaptureState = {
   surfaceFocus: null,
 };
 /** Every meta rebuild below keeps the memory-only surface-lane rows (M9-1f): they are not part of an object or opening edit. */
-const keepSurface = (meta: CaptureMeta | null | undefined) => meta?.surfaceSuggestions ? { surfaceSuggestions: meta.surfaceSuggestions } : {};
+/** Memory-only meta that every rebuild keeps: the surface lane's rows and (LV-3) the measured floor candidates with their veto. */
+const keepSurface = (meta: CaptureMeta | null | undefined) => ({
+  ...(meta?.surfaceSuggestions ? { surfaceSuggestions: meta.surfaceSuggestions } : {}),
+  ...(meta?.floor ? { floor: meta.floor } : {}),
+});
 /** Memory-only review geometry and a reference to the account's native scan file. */
 export const useCaptureStore = create<CaptureState>(() => ({ ...empty }));
 export function discardCapture() {
@@ -162,15 +166,28 @@ export function applyObjectCorrection(index: number, draft: ObjectCorrection): '
   return 'changed';
 }
 
+/** An object index after `removed` left the list: its own index drops, later ones move up. */
+const shiftIndex = (value: number, removed: number) => (value > removed ? value - 1 : value);
+const shiftList = (list: readonly number[], removed: number) => list.filter((value) => value !== removed).map((value) => shiftIndex(value, removed));
+function renumberLevel(level: NonNullable<CaptureState['level']>, removed: number) {
+  const { convertedIndices, ...rest } = level;
+  const next = convertedIndices ? shiftList(convertedIndices, removed) : undefined;
+  const source = rest.sourceIndex === undefined ? rest
+    : rest.sourceIndex === removed ? { ...rest, sourceIndex: undefined, enabled: false } : { ...rest, sourceIndex: shiftIndex(rest.sourceIndex, removed) };
+  return next?.length ? { ...source, convertedIndices: next } : source;
+}
+function renumberFloor(floor: NonNullable<CaptureMeta['floor']>, removed: number): NonNullable<CaptureMeta['floor']> {
+  return { ...floor, vetoed: shiftList(floor.vetoed, removed), converted: shiftList(floor.converted, removed), unobserved: shiftList(floor.unobserved, removed) };
+}
+
 export function removeObject(index: number): boolean {
   const { input, roomId, saving, meta, objectEdited, structureOptOut, typeConfirmed, level } = useCaptureStore.getState();
   if (!input || roomId || saving || !Number.isInteger(index) || !input.capturedObjects[index] || !isPlacedCaptureObject(input.capturedObjects[index])) return false;
   useCaptureStore.setState({
     input: { ...input, capturedObjects: input.capturedObjects.filter((_, i) => i !== index) },
-    meta: { ...(meta?.frame ? { frame: meta.frame } : {}), ...keepSurface(meta), openings: meta?.openings ?? [], objects: input.capturedObjects.flatMap((_, i) => i === index ? [] : [meta?.objects[i] ?? {}]) },
+    meta: { ...(meta?.frame ? { frame: meta.frame } : {}), ...keepSurface(meta), ...(meta?.floor ? { floor: renumberFloor(meta.floor, index) } : {}), openings: meta?.openings ?? [], objects: input.capturedObjects.flatMap((_, i) => i === index ? [] : [meta?.objects[i] ?? {}]) },
     objectEdited: input.capturedObjects.flatMap((_, i) => i === index ? [] : [!!objectEdited[i]]),
-    level: level?.sourceIndex === undefined ? level : level.sourceIndex === index
-      ? { ...level, sourceIndex: undefined, enabled: false } : { ...level, sourceIndex: level.sourceIndex > index ? level.sourceIndex - 1 : level.sourceIndex },
+    level: level && renumberLevel(level, index),
     structureOptOut: input.capturedObjects.flatMap((_, i) => i === index ? [] : [!!structureOptOut[i]]),
     typeConfirmed: input.capturedObjects.flatMap((_, i) => i === index ? [] : [!!typeConfirmed[i]]),
   });
@@ -288,7 +305,7 @@ export function addOpening(opening: CapturedOpening): boolean {
     .some((issue) => issue.blocking && issue.index === input.openings.length)) return false;
   useCaptureStore.setState({
     input: { ...input, openings: candidate },
-    meta: { objects: meta?.objects ?? [], openings: [...input.openings.map((_, i) => meta?.openings[i] ?? {}), {}] },
+    meta: { ...keepSurface(meta), objects: meta?.objects ?? [], openings: [...input.openings.map((_, i) => meta?.openings[i] ?? {}), {}] },
     openingEdited: [...input.openings.map((_, i) => !!openingEdited[i]), true],
   });
   return true;
@@ -318,7 +335,7 @@ export function mergeOpenings(a: number, b: number, edited?: CapturedOpening & {
   delete kept.confidence;
   useCaptureStore.setState({
     input: { ...input, openings: result.openings },
-    meta: { objects: meta?.objects ?? [], openings: input.openings.flatMap((_, i) =>
+    meta: { ...keepSurface(meta), objects: meta?.objects ?? [], openings: input.openings.flatMap((_, i) =>
       i === result.index ? [kept] : i === result.removed ? [] : [meta?.openings[i] ?? {}]) },
     openingEdited: input.openings.flatMap((_, i) => i === result.index ? [true] : i === result.removed ? [] : [!!openingEdited[i]]),
   });
