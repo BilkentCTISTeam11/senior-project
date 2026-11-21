@@ -73,6 +73,19 @@ enum LevelFloorK {
   static let edgeExtFillDepthM: Double = 0.5
   static let edgeMergeGapM: Double = 1.5
   static let edgeExtKeepObserved: Double = 0.5
+  static let snapAxisDeg: Double = 12.0
+  static let snapAxisMinDeg: Double = 0.5
+  static let snapFaceDeg: Double = 3.0
+  static let snapReachM: Double = 1.2
+  static let snapOffsetM: Double = 0.6
+  static let snapShiftMaxM: Double = 0.5
+  static let faceMinM: Double = 0.5
+  static let stubOnLineM: Double = 0.05
+  static let obstacleEndTolM: Double = 0.05
+  static let treadOverlapMin: Double = 0.15
+  static let treadTopTolM: Double = 0.15
+  static let boxFlatObservedMin: Double = 0.6
+  static let boxFlatElevM: Double = 0.03
   static let pitMinShare: Double = 0.3
   static let pitMinAreaM2: Double = 3.0
   static let maxPlausibleRaisedM: Double = 0.4
@@ -186,6 +199,19 @@ let levelFloorConstants: [String: Double] = [
     "EDGE_EXT_FILL_DEPTH_M": Double(LevelFloorK.edgeExtFillDepthM),
     "EDGE_MERGE_GAP_M": Double(LevelFloorK.edgeMergeGapM),
     "EDGE_EXT_KEEP_OBSERVED": Double(LevelFloorK.edgeExtKeepObserved),
+    "SNAP_AXIS_DEG": Double(LevelFloorK.snapAxisDeg),
+    "SNAP_AXIS_MIN_DEG": Double(LevelFloorK.snapAxisMinDeg),
+    "SNAP_FACE_DEG": Double(LevelFloorK.snapFaceDeg),
+    "SNAP_REACH_M": Double(LevelFloorK.snapReachM),
+    "SNAP_OFFSET_M": Double(LevelFloorK.snapOffsetM),
+    "SNAP_SHIFT_MAX_M": Double(LevelFloorK.snapShiftMaxM),
+    "FACE_MIN_M": Double(LevelFloorK.faceMinM),
+    "STUB_ON_LINE_M": Double(LevelFloorK.stubOnLineM),
+    "OBSTACLE_END_TOL_M": Double(LevelFloorK.obstacleEndTolM),
+    "TREAD_OVERLAP_MIN": Double(LevelFloorK.treadOverlapMin),
+    "TREAD_TOP_TOL_M": Double(LevelFloorK.treadTopTolM),
+    "BOX_FLAT_OBSERVED_MIN": Double(LevelFloorK.boxFlatObservedMin),
+    "BOX_FLAT_ELEV_M": Double(LevelFloorK.boxFlatElevM),
     "PIT_MIN_SHARE": Double(LevelFloorK.pitMinShare),
     "PIT_MIN_AREA_M2": Double(LevelFloorK.pitMinAreaM2),
     "MAX_PLAUSIBLE_RAISED_M": Double(LevelFloorK.maxPlausibleRaisedM),
@@ -288,6 +314,9 @@ struct LevelFloorObject {
   var centre: LevelFloorPoint
   var height: Double?
   var rect: [LevelFloorPoint]
+  /// Rev 8: the top of the object above the processed floor (the Python `y1`; nil: the height), and the flags of an object that is no obstacle.
+  var top: Double?
+  var vetoed = false, suggested = false
 }
 
 struct LevelFloorExcluded {
@@ -307,6 +336,8 @@ struct LevelFloorAlign {
   var wallsUsed = 0
   var normalSpan = 0.0
   var wallsExcluded: [LevelFloorExcluded] = []
+  /// Rev 8: every gated candidate in order (evidence, passed, inlier share).
+  var candidates: [(evidence: String, passed: Bool, share: Double)] = []
 }
 
 struct LevelFloorSampling {
@@ -337,6 +368,8 @@ struct LevelFloorOutput {
   var levelsMm: [Double] = [], baseMm: Double?, noiseMm: Double?, joinMm: Double?
   /// Per region (the order of the block): confidence rules that fired and caps.
   var regionLowRules: [[String]] = [], regionCaps: [[String]] = []
+  /// Rev 8: the obstacle faces (type, a, b; rounded like the block), the Python `diag["obstacles"]`.
+  var obstacles: [(type: String, a: [Double], b: [Double])] = []
 }
 
 /// The floor RoomPlan returns several of: the index of the polygon of the largest AREA (the first on a tie; polygons with fewer than 3 points or a
@@ -869,22 +902,31 @@ struct LevelFloorGateCandidate {
   var normalSpan: Double?
 }
 
-/// replay.regions_block's choice: every candidate is gated; the passing one with the larger inlier share wins (a tie: the smaller median);
+/// replay.regions_block's choice: every candidate is gated; Rev 8: a passing depth-refined (`processed`) candidate wins (the frame the consumer cuts in),
+/// otherwise the passing one with the larger inlier share (a tie: the smaller median);
 /// none passing gives `applied: none` with the numbers of the first candidate. Returns the transform to use (nil when there is no candidate and
 /// no `fallback`) and the alignment (without `floorDelta`, which the extraction fills).
 func levelFloorChooseAlignment(_ candidates: [LevelFloorGateCandidate], fallback xf0: LevelFloorTransform?, floorY: Double, floorYSession: Double,
                                liveToProcessedDy: Double) -> (xf: LevelFloorTransform?, align: LevelFloorAlign) {
   var first: (LevelFloorGate, LevelFloorGateCandidate)?, chosen: (LevelFloorGate, LevelFloorGateCandidate)?
+  var seen: [(evidence: String, passed: Bool, share: Double)] = []
+  func better(_ g: LevelFloorGate, _ c: LevelFloorGateCandidate, than o: (LevelFloorGate, LevelFloorGateCandidate)) -> Bool {
+    let kc = c.applied == "processed", ko = o.1.applied == "processed"
+    if kc != ko { return kc }
+    return g.share > o.0.share || (g.share == o.0.share && -g.medianPeak > -o.0.medianPeak)
+  }
   for c in candidates {
     let g = levelFloorAlignmentGate(walls: c.walls, geometry: c.geometry, matchedFraction: c.matchedFraction, normalSpan: c.normalSpan)
     if first == nil { first = (g, c) }
-    if g.passed, chosen == nil || g.share > chosen!.0.share || (g.share == chosen!.0.share && -g.medianPeak > -chosen!.0.medianPeak) { chosen = (g, c) }
+    seen.append((c.evidence, g.passed, g.share))
+    if g.passed, chosen == nil || better(g, c, than: chosen!) { chosen = (g, c) }
   }
   let pick = chosen ?? first
   let xf: LevelFloorTransform? = chosen?.1.xf ?? (first == nil ? xf0 : first!.1.xf)
   var a = LevelFloorAlign()
   a.applied = chosen?.1.applied ?? "none"
   a.floorY = floorY; a.floorYSession = floorYSession; a.liveToProcessedDy = liveToProcessedDy
+  a.candidates = seen
   if let (g, c) = pick {
     a.wallPeak = g.maxPeak; a.wallMad = g.maxMad
     a.matchedFraction = (c.matchedFraction.map { $0.isFinite } ?? false) ? c.matchedFraction! : 0.0
@@ -1074,6 +1116,9 @@ private struct LFEdge {
   var pin = [false, false]    // an end pinned to a wall
   var observedLength: Double?, inferredLength: Double?, endKinds: [String]?
   var uid = 0
+  /// Rev 8 (main edge only): set when the edge was snapped to an obstacle face, and the face of every end that is an `obstacle`.
+  var snapped = false, snapAngleDeg = 0.0, snapShifts: [Double] = []
+  var obstacleFaces: [[P]?]?, obstacleTypes: [String?]?
 }
 
 private struct LFRegion {
@@ -1097,6 +1142,17 @@ private func lfPt(_ p: P) -> [Double] { [lfR(p.x), lfR(p.z)] }
 private func lfEdgeDict(_ e: LFEdge) -> [String: Any] {
   ["a": lfPt(e.a), "b": lfPt(e.b), "rms": e.rms, "observed": e.observed, "riser": NSNull(), "toElevation": e.toElevation,
    "observedLength": e.observedLength ?? 0.0, "inferredLength": e.inferredLength ?? 0.0, "endKinds": e.endKinds ?? ["observed", "observed"]]
+    .merging(lfSnapKeys(e)) { a, _ in a }
+}
+
+private func lfSnapKeys(_ e: LFEdge) -> [String: Any] {
+  var d: [String: Any] = [:]
+  if e.snapped { d["snapped"] = true; d["snapAngleDeg"] = e.snapAngleDeg; d["snapShifts"] = e.snapShifts }
+  if let faces = e.obstacleFaces, let types = e.obstacleTypes {
+    d["obstacleFaces"] = faces.map { f -> Any in f.map { [lfPt($0[0]), lfPt($0[1])] } ?? NSNull() }
+    d["obstacleTypes"] = types.map { t -> Any in t ?? NSNull() }
+  }
+  return d
 }
 
 private func lfRegionDict(_ r: LFRegion) -> [String: Any] {
@@ -1130,7 +1186,8 @@ func levelFloorExtract(_ input: LevelFloorInput) -> LevelFloorOutput {
                         "wallsExcluded": align.wallsExcluded.prefix(64).map { e -> [String: Any] in
                           ["id": e.id, "reason": e.reason, "matched": e.matched, "peak": e.peak.map { $0 as Any } ?? NSNull(),
                            "aliasedWith": e.partner.map { $0 as Any } ?? NSNull()]
-                        }] as [String: Any]
+                        },
+                        "candidates": align.candidates.prefix(4).filter { $0.evidence.count <= 32 }.map { c -> [String: Any] in ["evidence": c.evidence, "passed": c.passed, "share": an(c.share)] }] as [String: Any]
   if let f = floor { block["floor"] = f }
   if JSONSerialization.isValidJSONObject(block), let data = try? JSONSerialization.data(withJSONObject: block) {
     if data.count > Int(LevelFloorK.maxBlockBytes) {
@@ -1279,6 +1336,8 @@ private func lfFloor(_ input: LevelFloorInput, _ alignment: inout LevelFloorAlig
       }
     }
   }
+  let obst = lfObstacles(walls, objects, poly, E, cell, xf, centre, baseMm, join)
+  out.obstacles = obst.faces.map { (type: $0.type, a: lfPt($0.a), b: lfPt($0.b)) }
   let obsAll = Set(E.keys)
   let free = core.subtracting(fp)
   var unk = lfComponents(free.subtracting(obsAll)).filter { Double($0.count) >= C.unknownMinCells }
@@ -1330,7 +1389,7 @@ private func lfFloor(_ input: LevelFloorInput, _ alignment: inout LevelFloorAlig
   var outRegions: [LFRegion] = []
   for (ri, r) in regions.enumerated() {
     if input.expired?() == true { out.error = "deadline"; return nil }
-    if let rec = lfRegionBlock(r, reach[ri], E, centres, baseMm, baseI, cell, xf, walls, footNonStairs, core, rampCells, &out, wallLines) { outRegions.append(rec) }
+    if let rec = lfRegionBlock(r, reach[ri], E, centres, baseMm, baseI, cell, xf, walls, footNonStairs, core, rampCells, &out, wallLines, obst) { outRegions.append(rec) }
   }
   outRegions = lfSorted(outRegions) { $0.area != $1.area ? $0.area > $1.area : $0.elevation < $1.elevation }
   if outRegions.count > Int(C.maxRegions) { out.dropped.append("regions over \(Int(C.maxRegions))") }
@@ -1446,7 +1505,7 @@ private func lfMinWidth(_ poly: [P]) -> Double {
 
 private func lfRegionBlock(_ r: LFRegionCells, _ reachable: Bool, _ E: [Key: [Ent]], _ centres: [Double], _ baseMm: Double, _ baseI: Int, _ cell: Double,
                            _ xf: LevelFloorTransform, _ walls: [(P, P)], _ foot: Set<Key>, _ core: Set<Key>, _ rampCells: Set<Key>,
-                           _ out: inout LevelFloorOutput, _ wallLines: [(P, P)]) -> LFRegion? {
+                           _ out: inout LevelFloorOutput, _ wallLines: [(P, P)], _ obst: LFObstacles) -> LFRegion? {
   typealias C = LevelFloorK
   let li = r.li, cset = r.set, obs = r.obs
   let pit = centres[li] < centres[baseI] - 1e-9
@@ -1516,7 +1575,7 @@ private func lfRegionBlock(_ r: LFRegionCells, _ reachable: Bool, _ E: [Key: [En
   var confidence = !low.isEmpty ? "LOW" : (high ? "HIGH" : "MEDIUM")
   // Rev 6: the confidence rests on the edges and the outline AS OBSERVED; the extension never raises it
   if confidence != "LOW" && !edges.isEmpty && !wallLines.isEmpty {
-    let note = lfExtendMainEdge(&edges, cset, E, li, pit, centres, cell, xf, core, foot, wallLines)
+    let note = lfExtendMainEdge(&edges, cset, E, li, pit, centres, cell, xf, core, foot, wallLines, obst, elevation)
     if note.extended {
       let okKeep = note.bothWalls && edges[0].observed >= C.edgeExtKeepObserved
       if confidence == "HIGH" && !okKeep { confidence = "MEDIUM" }
@@ -1752,12 +1811,132 @@ private enum LFCls { case skip, none, levels(Set<Int>) }
 
 private struct LFExtension { var extended: Bool, bothWalls: Bool, fill: Set<Key> }
 
+// MARK: - Obstacles (Rev 8)
+
+/// One obstacle face: a RoomPlan wall, or a side of a stairs box / column (with the footprint `rect`, its object index and its top above the base).
+private struct LFFace { var type: String, a: P, b: P, rect: [P]?, obj: Int, top: Double }
+
+private struct LFObstacles { var faces: [LFFace] = [], poly: [P] = [] }
+
+private func lfRectCells(_ rect: [P], _ cell: Double, _ xf: LevelFloorTransform, _ centre: (Key) -> P) -> Set<Key> {
+  let inv = rect.map { xf.inverse($0.x, $0.z) }
+  var out = Set<Key>()
+  for i in (lfFloor(inv.map { $0.x }.min()! / cell) - 1)..<(lfCeil(inv.map { $0.x }.max()! / cell) + 2) {
+    for j in (lfFloor(inv.map { $0.z }.min()! / cell) - 1)..<(lfCeil(inv.map { $0.z }.max()! / cell) + 2) {
+      let c = centre(Key(i, j))
+      if lfInRect(rect, c.x, c.z) { out.insert(Key(i, j)) }
+    }
+  }
+  return out
+}
+
+/// Rev 8: lv2_floor._obstacles.
+private func lfObstacles(_ walls: [(P, P)], _ objects: [LevelFloorObject], _ poly: [P], _ E: [Key: [Ent]], _ cell: Double, _ xf: LevelFloorTransform,
+                         _ centre: (Key) -> P, _ baseMm: Double, _ join: Double) -> LFObstacles {
+  typealias C = LevelFloorK
+  var faces: [LFFace] = []
+  for (a, b) in walls where lfHypot(a.x - b.x, a.z - b.z) >= C.faceMinM { faces.append(LFFace(type: "wall", a: a, b: b, rect: nil, obj: -1, top: 0.0)) }
+  for (oi, o) in objects.enumerated() {
+    let cat = o.category
+    if (cat != "stairs" && cat != "column") || o.rect.count < 4 || o.vetoed || o.suggested { continue }
+    let height = o.height ?? 0.0
+    if cat == "stairs", let h = o.height, h < C.boxMaxHeightM {
+      let chk = lfBoxCheck(o, E, cell, xf, baseMm, centre, join)       // the rounded numbers of the block, as the Python reference compares them
+      if let ob = chk["observed"] as? Double, ob >= C.boxFlatObservedMin, let el = chk["elevation"] as? Double, abs(el) <= C.boxFlatElevM { continue }
+    }
+    let top = (o.top ?? height) - baseMm / 1000
+    for q in 0..<o.rect.count {
+      let a = o.rect[q], b = o.rect[(q + 1) % o.rect.count]
+      if lfHypot(a.x - b.x, a.z - b.z) >= C.faceMinM { faces.append(LFFace(type: cat, a: a, b: b, rect: o.rect, obj: oi, top: top)) }
+    }
+  }
+  return LFObstacles(faces: faces, poly: poly)
+}
+
+/// Share of a footprint (7 x 7 sample points) lying on the cells `cset`.
+private func lfRectShare(_ rect: [P], _ cset: Set<Key>, _ cell: Double, _ xf: LevelFloorTransform) -> Double {
+  let n = 7
+  var inside = 0
+  let p0 = rect[0], p1 = rect[1], p3 = rect[3]
+  for i in 0..<n {
+    for j in 0..<n {
+      let fx = (Double(i) + 0.5) / Double(n), fz = (Double(j) + 0.5) / Double(n)
+      let q = xf.inverse(p0.x + fx * (p1.x - p0.x) + fz * (p3.x - p0.x), p0.z + fx * (p1.z - p0.z) + fz * (p3.z - p0.z))
+      if cset.contains(Key(lfFloor(q.x / cell), lfFloor(q.z / cell))) { inside += 1 }
+    }
+  }
+  return Double(inside) / Double(n * n)
+}
+
+private struct LFSnap { var snapped = false, angle: Double?, shifts: [Double] = [], why = "" }
+
+/// Rev 8 step 2: lv2_floor._snap_edge. Refits `e` (a, b, c, u) to the straight line of an obstacle face; a tie of the candidates keeps the first.
+private func lfSnapEdge(_ e: inout LFEdge, _ obst: LFObstacles, _ isTread: (LFFace) -> Bool) -> LFSnap {
+  typealias C = LevelFloorK
+  let u = e.u
+  let poly = obst.poly
+  var best: (Double, P)?
+  for q in 0..<poly.count {
+    let a = poly[q], b = poly[(q + 1) % poly.count]
+    if lfHypot(a.x - b.x, a.z - b.z) < 1.0 { continue }
+    let dx = b.x - a.x, dz = b.z - a.z
+    let l = lfHypot(dx, dz)
+    let ang = acos(min(1.0, abs(dx * u.x + dz * u.z) / l)) * (180.0 / Double.pi)
+    if best == nil || ang < best!.0 { best = (ang, P(dx / l, dz / l)) }
+  }
+  guard let bst = best, bst.0 <= C.snapAxisDeg, bst.0 >= C.snapAxisMinDeg else { return LFSnap(angle: best?.0) }
+  var axis = bst.1
+  if axis.x * u.x + axis.z * u.z < 0 { axis = P(-axis.x, -axis.z) }
+  let nrm = P(-axis.z, axis.x)
+  let ends = [e.a, e.b]
+  var cands: [(o: Double, d: Double, f: LFFace)] = []
+  for f in obst.faces {
+    let fd = P(f.b.x - f.a.x, f.b.z - f.a.z)
+    let fl = lfHypot(fd.x, fd.z)
+    if acos(min(1.0, abs(fd.x * axis.x + fd.z * axis.z) / fl)) * (180.0 / Double.pi) > C.snapFaceDeg { continue }
+    if f.type == "stairs" && isTread(f) { continue }
+    for p in ends {
+      let o = abs((p.x - f.a.x) * nrm.x + (p.z - f.a.z) * nrm.z)
+      let t = max(0.0, min(1.0, ((p.x - f.a.x) * fd.x + (p.z - f.a.z) * fd.z) / (fl * fl)))
+      let d = lfHypot(p.x - (f.a.x + t * fd.x), p.z - (f.a.z + t * fd.z))
+      if d <= C.snapReachM && o <= C.snapOffsetM { cands.append((o, d, f)) }
+    }
+  }
+  if cands.isEmpty { return LFSnap(angle: bst.0, why: "no face") }
+  let f = lfSorted(cands) { $0.o != $1.o ? $0.o < $1.o : $0.d < $1.d }[0].f
+  let coord = f.a.x * nrm.x + f.a.z * nrm.z
+  let shifts = ends.map { abs(($0.x * nrm.x + $0.z * nrm.z) - coord) }
+  if shifts.max()! > C.snapShiftMaxM { return LFSnap(angle: bst.0, why: "shift") }
+  let proj = ends.map { p in P(p.x - ((p.x * nrm.x + p.z * nrm.z) - coord) * nrm.x, p.z - ((p.x * nrm.x + p.z * nrm.z) - coord) * nrm.z) }
+  e.a = proj[0]; e.b = proj[1]
+  e.u = axis; e.c = e.a
+  return LFSnap(snapped: true, angle: bst.0, shifts: shifts)
+}
+
 /// Rev 6: the main edge (edges[0]) of an offered region is completed up to the walls it runs into; see lv2_floor._extend_main_edge. Edits
 /// edges[0] in place and removes merged pieces from `edges`.
 private func lfExtendMainEdge(_ edges: inout [LFEdge], _ cset: Set<Key>, _ E: [Key: [Ent]], _ li: Int, _ pit: Bool, _ centres: [Double], _ cell: Double,
-                              _ xf: LevelFloorTransform, _ core: Set<Key>, _ foot: Set<Key>, _ wallLines: [(P, P)]) -> LFExtension {
+                              _ xf: LevelFloorTransform, _ core: Set<Key>, _ foot: Set<Key>, _ wallLines: [(P, P)], _ obst: LFObstacles,
+                              _ regionElev: Double) -> LFExtension {
   typealias C = LevelFloorK
   var e = edges[0]
+  // Rev 8: snap first (the edge to an obstacle face's line), then extend; a tread box of this region is never a target or a stop
+  var treads: [Int: Bool] = [:]
+  func isTread(_ f: LFFace) -> Bool {
+    guard f.type == "stairs", let rect = f.rect else { return false }
+    if let t = treads[f.obj] { return t }
+    let t = lfRectShare(rect, cset, cell, xf) >= C.treadOverlapMin && abs(f.top - regionElev) <= C.treadTopTolM
+    treads[f.obj] = t
+    return t
+  }
+  let snap = obst.faces.isEmpty ? LFSnap() : lfSnapEdge(&e, obst, isTread)
+  let snapped = snap.snapped
+  var treadCells = Set<Key>()
+  if snapped {
+    for f in obst.faces where f.type == "stairs" && isTread(f) {
+      treadCells.formUnion(lfRectCells(f.rect!, cell, xf) { xf.apply((Double($0.i) + 0.5) * cell, (Double($0.j) + 0.5) * cell) })
+    }
+  }
   let c = e.c, u = e.u, ov = e.ov
   let n = P(-u.z, u.x)
   let outN = ov.x * n.x + ov.z * n.z >= 0 ? n : P(-n.x, -n.z)
@@ -1768,7 +1947,7 @@ private func lfExtendMainEdge(_ edges: inout [LFEdge], _ cset: Set<Key>, _ E: [K
   func cls(_ pt: P) -> LFCls {
     let q = xf.inverse(pt.x, pt.z)
     let k = Key(lfFloor(q.x / cell), lfFloor(q.z / cell))
-    if foot.contains(k) { return .skip }
+    if foot.contains(k) || treadCells.contains(k) { return .skip }
     var lv = Set<Int>()
     for x in E[k] ?? [] { if let l = x.lv, l == li || across(l) { lv.insert(l) } }
     return lv.isEmpty ? .none : .levels(lv)
@@ -1820,6 +1999,10 @@ private func lfExtendMainEdge(_ edges: inout [LFEdge], _ cset: Set<Key>, _ E: [K
   var obsLen = e.observed * (tb - ta)
   var inferred = 0.0
   var pins = e.pin
+  if snapped {      // an end pinned to a wall before the snap stays pinned only where the snapped line still meets a wall
+    let ends = [pt(ta), pt(tb)]
+    pins = (0..<2).map { i in pins[i] && wallLines.map { lfSegDist(ends[i], $0.0, $0.1) }.min()! <= C.snapDistM }
+  }
   // 1. merge collinear pieces of the same region
   let others = lfSorted(Array(edges.dropFirst())) { $0.observed * lfHypot($0.a.x - $0.b.x, $0.a.z - $0.b.z) > $1.observed * lfHypot($1.a.x - $1.b.x, $1.a.z - $1.b.z) }
   var mergedIds = Set<Int>()
@@ -1837,20 +2020,67 @@ private func lfExtendMainEdge(_ edges: inout [LFEdge], _ cset: Set<Key>, _ E: [K
   }
   var kinds = pins.map { $0 ? "wall" : "observed" }
   var ext = [0.0, 0.0]
+  var faces: [LFFace?] = [nil, nil]
+  let cosF = cos(C.snapFaceDeg * (Double.pi / 180)), sinF = sin(C.snapFaceDeg * (Double.pi / 180))
+  /// Rev 8: (distance along d, face, orthogonal) of the first obstacle ahead of p0 on the snapped line (lv2_floor.obstacle_dist). Negative: p0 lies inside a
+  /// collinear face, the end is drawn back to its near end. A box face across at another angle than 0 or 90 degrees blocks, it is no end.
+  func obstacleDist(_ p0: P, _ d: P) -> (dist: Double, face: LFFace, ortho: Bool)? {
+    var best: (dist: Double, face: LFFace, ortho: Bool)?
+    for f in obst.faces {
+      if isTread(f) { continue }
+      let fa = f.a, fb = f.b
+      let wx = fb.x - fa.x, wz = fb.z - fa.z
+      let lw = lfHypot(wx, wz)
+      let cosang = (wx * d.x + wz * d.z) / lw
+      var ortho = true
+      var dist: Double
+      if abs(cosang) >= cosF {
+        if max(perp(fa), perp(fb)) > C.stubOnLineM { continue }
+        let s0 = (fa.x - p0.x) * d.x + (fa.z - p0.z) * d.z, s1 = (fb.x - p0.x) * d.x + (fb.z - p0.z) * d.z
+        let lo = min(s0, s1), hi = max(s0, s1)
+        if hi < -C.obstacleEndTolM { continue }
+        dist = (lo < -C.obstacleEndTolM && hi > C.obstacleEndTolM) ? lo : max(0.0, lo)
+      } else {
+        if f.type == "wall" { continue }
+        ortho = abs(cosang) <= sinF
+        let den = d.x * wz - d.z * wx
+        if abs(den) < 1e-12 { continue }
+        let sg = ((fa.x - p0.x) * wz - (fa.z - p0.z) * wx) / den
+        let q = P(p0.x + sg * d.x, p0.z + sg * d.z)
+        let w = ((q.x - fa.x) * wx + (q.z - fa.z) * wz) / (lw * lw)
+        if sg < -1e-6 || !(-C.obstacleEndTolM / lw <= w && w <= 1 + C.obstacleEndTolM / lw) { continue }
+        dist = max(0.0, sg)
+      }
+      if best == nil || dist < best!.dist { best = (dist, f, ortho) }
+    }
+    return best
+  }
   // 2. extend each end that is not on a wall yet
   for end in 0..<2 {
     if pins[end] { continue }
     let t0 = end == 0 ? ta : tb, d = end == 0 ? P(-u.x, -u.z) : u
-    guard let sw = wallDist(pt(t0), d), sw <= C.edgeExtMaxM else { continue }
-    if let stop = scan(pt(t0), d, sw) { ext[end] = stop; kinds[end] = "stopped" } else { ext[end] = sw; kinds[end] = "wall" }
+    var sw = wallDist(pt(t0), d)
+    if let w = sw, w > C.edgeExtMaxM { sw = nil }
+    var kindHit = "wall"
+    var face: LFFace?
+    if snapped, let ob = obstacleDist(pt(t0), d), ob.dist <= C.edgeExtMaxM, sw == nil || ob.dist < sw! {
+      if !ob.ortho { continue }       // a box across the line at an odd angle: the end stays as seen, nothing is inferred past it
+      sw = ob.dist; kindHit = "obstacle"; face = ob.face
+    }
+    guard let dist = sw else { continue }
+    if dist > 0, let stop = scan(pt(t0), d, dist) { ext[end] = stop; kinds[end] = "stopped" } else { ext[end] = dist; kinds[end] = kindHit; faces[end] = face }
+  }
+  for end in 0..<2 where ext[end] < 0 && tb + ext[1] - (ta - ext[0]) < C.edgeMinLenM {   // never draw an end back to a stub shorter than EDGE_MIN_LEN_M
+    ext[end] = 0.0; kinds[end] = pins[end] ? "wall" : "observed"; faces[end] = nil
   }
   let newTa = ta - ext[0], newTb = tb + ext[1]
-  inferred += ext[0] + ext[1]
+  inferred += max(0.0, ext[0]) + max(0.0, ext[1])
+  obsLen = min(obsLen, newTb - newTa)
   let total = newTb - newTa
   var fill = Set<Key>()
   for end in 0..<2 {
     let (lo, hi) = end == 0 ? (newTa, ta) : (tb, newTb)
-    if kinds[end] != "wall" || hi - lo < cell { continue }
+    if (kinds[end] != "wall" && kinds[end] != "obstacle") || hi - lo < cell { continue }
     var quad: [P] = []
     for dd in [0.0, C.edgeExtFillDepthM] { quad.append(P(pt(lo).x + dd * regN.x, pt(lo).z + dd * regN.z)) }
     for dd in [C.edgeExtFillDepthM, 0.0] { quad.append(P(pt(hi).x + dd * regN.x, pt(hi).z + dd * regN.z)) }
@@ -1879,7 +2109,14 @@ private func lfExtendMainEdge(_ edges: inout [LFEdge], _ cset: Set<Key>, _ E: [K
   e.observed = total > 0 ? lfR(min(1.0, obsLen / total)) : 0.0
   e.endKinds = kinds
   e.pin = kinds.map { $0 == "wall" }
+  if snapped {
+    e.snapped = true; e.snapAngleDeg = lfR(snap.angle ?? 0, 2); e.snapShifts = snap.shifts.map { lfR($0) }
+  }
+  if faces.contains(where: { $0 != nil }) {
+    e.obstacleFaces = faces.map { f in f.map { [P(lfR($0.a.x), lfR($0.a.z)), P(lfR($0.b.x), lfR($0.b.z))] } }
+    e.obstacleTypes = faces.map { $0?.type }
+  }
   edges = [e] + edges.dropFirst().filter { !mergedIds.contains($0.uid) }
-  return LFExtension(extended: inferred > 1e-9, bothWalls: kinds == ["wall", "wall"], fill: fill)
+  return LFExtension(extended: inferred > 1e-9 || snapped, bothWalls: kinds == ["wall", "wall"], fill: fill)
 }
 #endif

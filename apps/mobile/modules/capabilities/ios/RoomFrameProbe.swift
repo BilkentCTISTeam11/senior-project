@@ -415,7 +415,7 @@ final class ProbeConsumer: RoomFrameConsumer, @unchecked Sendable {
       var twiceArea = 0.0
       for i in rect.indices { let a = rect[i], b = rect[(i + 1) % rect.count]; twiceArea += a.x * b.z - b.x * a.z }
       if twiceArea < 0 { rect.reverse() }
-      out.append(LevelFloorObject(category: RoomCaptureSerializer.category(o.category), centre: LevelFloorPoint(cx, cz), height: Double(d.y), rect: rect))
+      out.append(LevelFloorObject(category: RoomCaptureSerializer.category(o.category), centre: LevelFloorPoint(cx, cz), height: Double(d.y), rect: rect, top: Double(t.columns.3.y) + Double(d.y) / 2))
     }
     return out
   }

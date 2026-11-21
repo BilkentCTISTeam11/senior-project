@@ -1281,7 +1281,7 @@ def regions_block(raw, refine=None):
     gives a block with no `floor` section. Frames and placement as the other sections (session -> processed fit). The alignment is decided by
     `lv2_floor.alignment_gate` on the per-wall aggregates of `registration` (a consensus of the inlier walls; the others are reported in
     `alignment.wallsExcluded`): `applied` is 'none' when there is no fit or no candidate passes, 'live' for the app's fit and 'processed' for
-    that fit plus the depth refinement. `refine`: None chooses (the passing candidate of `_gate_candidates` with the larger inlier share), False only the app's fit
+    that fit plus the depth refinement. `refine`: None chooses (a passing depth-refined candidate of `_gate_candidates` first, else the larger inlier share), False only the app's fit
     against the processed walls, True only the refined one (`--refine`)."""
     lv2 = _lv2_floor()
     try:
@@ -1299,15 +1299,20 @@ def regions_block(raw, refine=None):
         xf0 = fit_from(get(level, "placement", "liveToProcessed"))
         scan = scan_walls(raw) if isinstance(raw, dict) else []
         geometry = {w[0]: (w[1], w[2]) for w in scan if not w[3]}
-        gate, chosen = None, None
+        gate, chosen, seen = None, None, []
         for applied, evidence, xf_c, section, geo, degenerate, span in _gate_candidates(level, xf0, geometry, refine):
             matched = section.get("matchedFraction")
             g = lv2.alignment_gate(section.get("walls") or [], geo, matched, span)
             g.update(applied=applied, evidence=evidence, matched=matched, degenerate=degenerate, xf=xf_c)
             if gate is None:
                 gate = g
-            if g["passed"] and (chosen is None or (g["share"], -g["medianPeak"]) > (chosen["share"], -chosen["medianPeak"])):
-                chosen = g     # the larger inlier share wins, a tie the smaller median
+            seen.append(g)
+        # Rev 8: the placement in the frame the consumer cuts in (processed room, walls, boxes): a passing depth-refined candidate wins; otherwise
+        # (and among several of one kind) the larger inlier share, a tie the smaller median.
+        key = lambda g: (g["applied"] == "processed", g["share"], -g["medianPeak"])
+        for g in seen:
+            if g["passed"] and (chosen is None or key(g) > key(chosen)):
+                chosen = g
         if chosen:
             gate = chosen
         xf = chosen["xf"] if chosen else (xf0 if gate is None else gate["xf"])
@@ -1319,7 +1324,8 @@ def regions_block(raw, refine=None):
                  "matchedFraction": g["matched"] if _num(g.get("matched")) else 0.0, "degenerate": bool(g.get("degenerate", False)),
                  "floorY": fy if _num(fy) else 0.0, "floorYSession": get(level, "placement", "floorYSession", default=(fy or 0.0) - dy),
                  "liveToProcessedDy": dy, "evidence": g.get("evidence", "none"), "pointShare": g.get("share", 0.0),
-                 "medianPeak": g.get("medianPeak", 0.0), "normalSpan": g.get("normalSpan", 0.0), "wallsUsed": len(g.get("used", [])), "wallsExcluded": g.get("excluded", [])}
+                 "medianPeak": g.get("medianPeak", 0.0), "normalSpan": g.get("normalSpan", 0.0), "wallsUsed": len(g.get("used", [])), "wallsExcluded": g.get("excluded", []),
+                 "candidates": [{"evidence": c["evidence"], "passed": bool(c["passed"]), "share": c["share"]} for c in seen]}
         stats = get(level, "gridStats") or {}
         sampling = {"cell": cell, "stride": level.get("stride", 0), "frames": stats.get("framesUsed", 0), "seconds": level.get("durationSeconds", 0.0),
                     "reducedRateSeconds": 0.0, "cellCapHit": level.get("cellCapHit", False),

@@ -22,6 +22,7 @@ let elevationTol = 0.001, polygonTol = 0.01, edgeLengthTol = 0.05, edgeEndTol = 
 struct Stats {
   var elevation = 0.0, polygon = 0.0, areaRel = 0.0, edgeLength = 0.0, edgeEnd = 0.0, ratio = 0.0, levelElev = 0.0
   var regions = 0, edges = 0, cases = 0
+  var snapped = 0, obstacleEnds = 0, snapAngle = 0.0, snapShift = 0.0
 }
 var stats = Stats()
 
@@ -55,7 +56,8 @@ func parseInput(_ c: [String: Any]) -> LevelFloorInput {
   if let p = c["poly"] as? [Any] { input.floorPolygon = p.compactMap(pt) }
   for w in c["walls"] as! [[Any]] { input.walls.append((pt(w[0])!, pt(w[1])!)) }
   for o in c["objects"] as! [[String: Any]] {
-    input.objects.append(LevelFloorObject(category: o["category"] as? String ?? "", centre: pt(o["centre"])!, height: num(o["height"]), rect: ring(o["rect"])))
+    input.objects.append(LevelFloorObject(category: o["category"] as? String ?? "", centre: pt(o["centre"])!, height: num(o["height"]), rect: ring(o["rect"]),
+                                          top: num(o["top"]), vetoed: o["vetoed"] as? Bool ?? false, suggested: o["suggested"] as? Bool ?? false))
   }
   let a = c["align"] as! [String: Any]
   var al = LevelFloorAlign()
@@ -69,6 +71,7 @@ func parseInput(_ c: [String: Any]) -> LevelFloorInput {
     al.wallsExcluded.append(LevelFloorExcluded(id: Int(num(e["id"])!), reason: e["reason"] as! String, matched: Int(num(e["matched"]) ?? 0), peak: num(e["peak"]),
                                                partner: num(e["partner"]).map { Int($0) }))
   }
+  for k in a["candidates"] as? [[String: Any]] ?? [] { al.candidates.append((k["evidence"] as? String ?? "", k["passed"] as? Bool ?? false, num(k["share"]) ?? 0)) }
   input.align = al
   let s = c["sampling"] as! [String: Any]
   input.sampling = LevelFloorSampling(cell: num(s["cell"]) ?? 0.05, stride: num(s["stride"]) ?? 0, frames: num(s["frames"]) ?? 0, seconds: num(s["seconds"]) ?? 0,
@@ -97,9 +100,12 @@ func compare(_ name: String, _ got: [String: Any], _ want: [String: Any]) {
   for k in ws.keys { eq("sampling.\(k)", gs[k], ws[k]) }
   let ga = got["alignment"] as! [String: Any], wa = want["alignment"] as! [String: Any]
   check(Set(ga.keys) == Set(wa.keys), "\(name): alignment keys")
-  for k in wa.keys where k != "wallsExcluded" {
+  for k in wa.keys where k != "wallsExcluded" && k != "candidates" {
     if k == "floorDelta" { var t = 0.0; if wa[k] is NSNull { eq("alignment.floorDelta", ga[k], wa[k]) } else { near("alignment.floorDelta", ga[k], wa[k], 1e-4, &t) } } else { eq("alignment.\(k)", ga[k], wa[k]) }
   }
+  let gc = ga["candidates"] as? [[String: Any]] ?? [], wc = wa["candidates"] as? [[String: Any]] ?? []
+  check(gc.count == wc.count, "\(name): candidates count")
+  for (a, b) in zip(gc, wc) { for k in b.keys { eq("candidates.\(k)", a[k], b[k]) } }
   let gx = ga["wallsExcluded"] as! [[String: Any]], wx = wa["wallsExcluded"] as! [[String: Any]]
   check(gx.count == wx.count, "\(name): wallsExcluded count")
   for (a, b) in zip(gx, wx) { for k in b.keys { eq("wallsExcluded.\(k)", a[k], b[k]) } }
@@ -153,6 +159,32 @@ func compare(_ name: String, _ got: [String: Any], _ want: [String: Any]) {
       near("\(et).toElevation", x["toElevation"], y["toElevation"], elevationTol, &scratch)
       check((x["endKinds"] as? [String]) == (y["endKinds"] as? [String]), "\(et): endKinds \(String(describing: x["endKinds"])) vs \(String(describing: y["endKinds"]))")
       check(x["riser"] is NSNull && y["riser"] is NSNull, "\(et): riser is null")
+      // Rev 8: the snap and the obstacle ends: key presence, numbers and faces
+      check(Set(x.keys) == Set(y.keys), "\(et): edge keys \(x.keys.sorted()) vs \(y.keys.sorted())")
+      check((x["snapped"] as? Bool) == (y["snapped"] as? Bool), "\(et): snapped")
+      if y["snapped"] != nil {
+        stats.snapped += 1
+        near("\(et).snapAngleDeg", x["snapAngleDeg"], y["snapAngleDeg"], 0.01, &stats.snapAngle)
+        let sx = x["snapShifts"] as? [Any] ?? [], sy = y["snapShifts"] as? [Any] ?? []
+        check(sx.count == sy.count, "\(et): snapShifts count")
+        for (p, q) in zip(sx, sy) { near("\(et).snapShifts", p, q, 1e-3, &stats.snapShift) }
+      }
+      if let fy = y["obstacleFaces"] as? [Any] {
+        let fx = x["obstacleFaces"] as? [Any] ?? []
+        check(fx.count == fy.count, "\(et): obstacleFaces count")
+        for (p, q) in zip(fx, fy) {
+          if q is NSNull { check(p is NSNull, "\(et): obstacleFaces null"); continue }
+          stats.obstacleEnds += 1
+          let pp = ring(p), qq = ring(q)
+          check(pp.count == 2 && qq.count == 2, "\(et): obstacleFaces points")
+          if pp.count == 2 && qq.count == 2 { for (m, n) in zip(pp, qq) { stats.snapShift = max(stats.snapShift, hypot(m.x - n.x, m.z - n.z)); check(hypot(m.x - n.x, m.z - n.z) <= 1e-3, "\(et): obstacleFaces point \(m) vs \(n)") } }
+        }
+        let tx = (x["obstacleTypes"] as? [Any] ?? []).map { $0 as? String }, ty = (y["obstacleTypes"] as? [Any] ?? []).map { $0 as? String }
+        check(tx == ty, "\(et): obstacleTypes \(tx) vs \(ty)")
+        // TREAD_TOP_TOL_M 0.15 (provisional): a tread box 12 cm above the step is a tread (the edge ends on the wall stub), one 19 cm above is a flight
+        if t.hasPrefix("stub_tread_in") { check(tx.contains("wall") && !tx.contains("stairs"), "\(et): tread box inside the tolerance ends on the wall \(tx)") }
+        if t.hasPrefix("stub_tread_out") { check(tx.contains("stairs"), "\(et): box above the tolerance stops the edge \(tx)") }
+      } else { check(x["obstacleFaces"] == nil, "\(et): Swift has obstacleFaces, Python none") }
     }
   }
   let gu = gf["unknown"] as! [[Any]], wu = wf["unknown"] as! [[Any]]
@@ -214,10 +246,19 @@ func testChooser() {
   var c = LevelFloorGateCandidate(applied: "live", evidence: "live.after", xf: xb, walls: walls([1, 2, 1, 2]), geometry: nil, degenerate: false, matchedFraction: 0.8, normalSpan: 90)
   var b = LevelFloorGateCandidate(applied: "processed", evidence: "processed.after", xf: xc, walls: walls([1, 2, 1, 2]), geometry: sq, degenerate: false, matchedFraction: 0.8, normalSpan: 90)
   var r = levelFloorChooseAlignment([a, c, b], fallback: nil, floorY: 0.12, floorYSession: 0.11, liveToProcessedDy: 0.01)
-  check(r.align.applied == "live" && r.align.evidence == "live.after" && r.xf?.tx == 3, "a tie keeps the first candidate: \(r.align.evidence)")
-  b.walls = walls([0.5, 0.5, 0.5, 0.5]); c.walls = walls([1, 2, 1, 2], matched: 400)   // c: 400 points each, still a full share; b: smaller median
+  check(r.align.applied == "processed" && r.align.evidence == "processed.after" && r.xf?.tx == 5, "Rev 8: a passing processed candidate wins even at a tie: \(r.align.evidence)")
+  check(r.align.candidates.map { $0.passed } == [false, true, true], "candidates passed flags")
+  // live has the larger share (5 of 6) but processed passes (3 of 4): processed
+  c.walls = (walls([1, 1, 1, 1, 1], matched: 400) + [LevelFloorGateWall(id: 9, matched: 400, peakCm: 130, madCm: 1.0)])
+  b.walls = walls([1, 1, 1, 40], matched: 400)
   r = levelFloorChooseAlignment([a, c, b], fallback: nil, floorY: 0.12, floorYSession: 0.11, liveToProcessedDy: 0.01)
-  check(r.align.applied == "processed" && r.xf?.tx == 5, "a tie of shares: the smaller median wins")
+  check(r.align.applied == "processed" && r.xf?.tx == 5 && r.align.candidates.count == 3 && abs(r.align.candidates[1].share - 5.0 / 6.0) < 1e-3, "live has the larger share, processed passes: processed")
+  // processed fails (1 of 4), live passes: live
+  b.walls = walls([1, 40, 40, 40], matched: 400)
+  r = levelFloorChooseAlignment([a, c, b], fallback: nil, floorY: 0.12, floorYSession: 0.11, liveToProcessedDy: 0.01)
+  check(r.align.applied == "live" && r.align.evidence == "live.after" && r.xf?.tx == 3 && r.align.candidates.map { $0.passed } == [false, true, false], "processed fails: live")
+  b.walls = walls([1, 2, 1, 2]); c.walls = walls([1, 2, 1, 2])
+  c.applied = "live"
   r = levelFloorChooseAlignment([a], fallback: nil, floorY: 0.12, floorYSession: 0.11, liveToProcessedDy: 0.01)
   check(r.align.applied == "none" && r.xf?.tx == 1 && r.align.evidence == "processed.before" && r.align.wallsExcluded.count == 4, "none passing: applied none with the first candidate's numbers")
   r = levelFloorChooseAlignment([], fallback: xa, floorY: 0.12, floorYSession: 0.11, liveToProcessedDy: 0.01)
@@ -291,9 +332,17 @@ struct LevelExtractorTests {
       if let j = num(d["joinMm"]) { check(abs((out.joinMm ?? -1) - j) < 1e-9, "\(name): join mm") }
       check(out.regionLowRules == (d["lowRules"] as! [[String]]), "\(name): low rules \(out.regionLowRules) vs \(d["lowRules"]!)")
       check(out.regionCaps == (d["caps"] as! [[String]]), "\(name): caps \(out.regionCaps) vs \(d["caps"]!)")
+      let wo = d["obstacles"] as? [[String: Any]] ?? []
+      check(out.obstacles.count == wo.count, "\(name): obstacle faces \(out.obstacles.count) vs \(wo.count)")
+      for (g, w) in zip(out.obstacles, wo) {
+        let wa = (w["a"] as! [Any]).compactMap { num($0) }, wb = (w["b"] as! [Any]).compactMap { num($0) }
+        check(g.type == (w["type"] as! String) && g.a == wa && g.b == wb, "\(name): obstacle face \(g) vs \(w)")
+      }
     }
     print(String(format: "parity: %d cases, %d regions, %d edges: max elevation diff %.4f m (level %.4f), outline distance %.4f m, area rel %.4f, edge length diff %.4f m, edge end diff %.4f m, ratio diff %.4f; slowest case %@ %.0f ms",
                  stats.cases, stats.regions, stats.edges, stats.elevation, stats.levelElev, stats.polygon, stats.areaRel, stats.edgeLength, stats.edgeEnd, stats.ratio, worst.0, worst.1))
+    print(String(format: "rev 8: %d snapped edges (max angle diff %.4f deg), %d obstacle ends (max shift / face point diff %.5f m)", stats.snapped, stats.snapAngle, stats.obstacleEnds, stats.snapShift))
+    if cases.contains(where: { ($0["name"] as? String) == "stub_edge" }) { check(stats.snapped >= 8 && stats.obstacleEnds >= 6, "Rev 8 cases are present in the fixtures (snapped \(stats.snapped), obstacle ends \(stats.obstacleEnds))") }
     if !failures.isEmpty {
       for f in failures.prefix(60) { print("FAIL \(f)") }
       print("\(failures.count) failures")
