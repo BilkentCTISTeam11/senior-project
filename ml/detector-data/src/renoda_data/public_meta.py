@@ -129,11 +129,18 @@ def load_export_config(path):
                 raise ValueError
         if not isinstance(public['manifest'], str) or not public['manifest']:
             raise ValueError
-        if set(public) - {'manifest', 'train_total_cap', 'train_per_class_cap', 'seed', 'holdout_dhashes'}:
+        if set(public) - {'manifest', 'train_total_cap', 'train_per_class_cap', 'seed', 'holdout_dhashes',
+                              'commons_train'}:
             raise ValueError
         if 'holdout_dhashes' in public and (not isinstance(public['holdout_dhashes'], str)
                                             or not public['holdout_dhashes']):
             raise ValueError
+        if 'commons_train' in public:
+            # private-relative `public-labelled/<name>` (never eval/ or exports/); needs the holdout filter too.
+            if (not isinstance(public['commons_train'], str)
+                    or not re.fullmatch(r'public-labelled/[A-Za-z0-9][A-Za-z0-9_-]{0,79}', public['commons_train'])
+                    or 'holdout_dhashes' not in public):
+                raise ValueError
         config.setdefault('exclude_origins', [])
         if (not isinstance(config['exclude_origins'], list) or
                 any(v not in ('owner', 'teacher', 'teacher-corrected')

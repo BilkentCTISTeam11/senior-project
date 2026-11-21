@@ -1,5 +1,6 @@
 """Synthetic-only data/geometry tests; no private images, IO or networks."""
 
+import hashlib
 import json
 from pathlib import Path
 
@@ -234,6 +235,17 @@ def test_mosaic_tile_clips_low_visibility_and_keeps_zones():
                        for zone in result['zones'])
 
 
+def test_mosaic_keeps_each_tiles_zone_bits_separate():
+    """A Commons TRAIN tile (3-class scope) next to full-scope tiles never widens or narrows a neighbour's scope."""
+    scopes = [[1, 0], [0, 1], [1, 1], [0, 0]]
+    tiles = [sample(shape=(10, 10), image_id=i, zones=[[0, 0, 10, 10, *bits]]) for i, bits in enumerate(scopes)]
+    result = mosaic_samples(tiles, (10, 10), rng=FixedRng())
+    assert result['image_ids'] == [0, 1, 2, 3]
+    np.testing.assert_equal(result['zones'][:, 4:], scopes)
+    np.testing.assert_equal(result['zones'][:, :4],
+                            [[0, 0, 5, 5], [5, 0, 10, 5], [0, 5, 5, 10], [5, 5, 10, 10]])
+
+
 def test_mosaic_padding_and_empty_sources_are_safe():
     tiles = [sample(shape=(1, 20), image_id=i) for i in range(4)]
     result = mosaic_samples(tiles, (20, 20), rng=FixedRng())
@@ -383,3 +395,129 @@ def test_commons_file_must_be_in_the_holdout_images_folder(tmp_path, place):
     annotation.write_text(json.dumps(payload))
     with pytest.raises(PrivacyError, match='AbsoluteImageRequired'):
         ExportDataset(private, annotation, training=False, allow_eval=True)
+
+
+# ---- Commons TRAIN source (DETECTOR-ERA8B-SPEC B2): training only, exports/<x>/train.json, public-labelled/<name>/images
+
+def make_commons_train(tmp_path, *, name='labelled', declare=True, file_name='train.json'):
+    private = SyntheticRoot(tmp_path)
+    images = tmp_path / 'public-labelled' / name / 'images'
+    images.mkdir(parents=True)
+    path = images / 't0001.jpg'
+    assert cv2.imwrite(str(path), sample()['image'])
+    folder = tmp_path / 'exports' / 'era8b'
+    folder.mkdir(parents=True)
+    labels = tmp_path / 'public-labelled' / name / 'labels.json'
+    labels.write_text('{"frames":{}}')
+    if declare:
+        sha = hashlib.sha256(labels.read_bytes()).hexdigest()
+        (folder / 'export.json').write_text(json.dumps(dict(commons_train=dict(name=name, labels_sha256=sha))))
+    payload = dict(categories=[dict(id=i + 1, name=f'class_{i + 1}') for i in range(88)],
+                   images=[dict(id=1, file_name=str(path), width=20, height=10, source='commons-train',
+                                exhaustive_category_ids=[86, 87, 88], ignore_regions=[])],
+                   annotations=[dict(id=1, image_id=1, category_id=86, bbox=[2, 3, 6, 4])])
+    annotation = folder / file_name
+    annotation.write_text(json.dumps(payload))
+    return private, annotation, payload
+
+
+def test_commons_train_loads_for_training_with_a_three_class_scope(tmp_path):
+    private, annotation, _ = make_commons_train(tmp_path)
+    dataset = ExportDataset(private, annotation, training=True)
+    raw = dataset.raw(0)
+    np.testing.assert_equal(raw['targets'], [[85, 2, 3, 8, 7]])
+    np.testing.assert_equal(raw['zones'][0, 4:], [0.0] * 85 + [1.0] * 3)
+
+
+def test_commons_train_is_refused_when_not_training_or_not_train_json(tmp_path):
+    private, annotation, payload = make_commons_train(tmp_path)
+    for allow_eval in (False, True):
+        with pytest.raises(PrivacyError, match='CommonsTrainForbidden'):
+            ExportDataset(private, annotation, training=False, allow_eval=allow_eval)
+    # val.json is refused even with training=True
+    val = annotation.parent / 'val.json'
+    val.write_text(json.dumps(payload))
+    with pytest.raises(PrivacyError, match='CommonsTrainForbidden'):
+        ExportDataset(private, val, training=True)
+    # a different file name under exports/ too
+    other = annotation.parent / 'train-copy.json'
+    other.write_text(json.dumps(payload))
+    with pytest.raises(PrivacyError, match='CommonsTrainForbidden'):
+        ExportDataset(private, other, training=True)
+
+
+def test_commons_train_is_refused_under_eval(tmp_path):
+    private, annotation, payload = make_commons_train(tmp_path)
+    folder = tmp_path / 'eval' / 'x'
+    folder.mkdir(parents=True)
+    (folder / 'val.json').write_text(json.dumps(payload))
+    for training, allowed in ((True, True), (True, False), (False, True), (False, False)):
+        with pytest.raises(PrivacyError):
+            ExportDataset(private, folder / 'val.json', training=training, allow_eval=allowed)
+
+
+@pytest.mark.parametrize('declare', ['missing-export-json', 'no-name', 'bad-name', 'other-name', 'no-sha', 'wrong-sha',
+                                     'wrong-train-sha'])
+def test_commons_train_needs_the_export_to_declare_the_same_set(tmp_path, declare):
+    private, annotation, _ = make_commons_train(tmp_path)
+    export = annotation.parent / 'export.json'
+    if declare == 'missing-export-json':
+        export.unlink()
+    elif declare == 'no-name':
+        export.write_text(json.dumps(dict(commons_train={})))
+    elif declare == 'bad-name':
+        export.write_text(json.dumps(dict(commons_train=dict(name='../labelled'))))
+    elif declare == 'no-sha':
+        export.write_text(json.dumps(dict(commons_train=dict(name='labelled'))))
+    elif declare == 'wrong-sha':
+        export.write_text(json.dumps(dict(commons_train=dict(name='labelled', labels_sha256='0' * 64))))
+    elif declare == 'wrong-train-sha':
+        value = json.loads(export.read_text())
+        value['train_sha256'] = '0' * 64
+        export.write_text(json.dumps(value))
+    else:
+        export.write_text(json.dumps(dict(commons_train=dict(name='another'))))
+    with pytest.raises(PrivacyError, match='CommonsTrain'):
+        ExportDataset(private, annotation, training=True)
+
+
+def test_commons_train_declaration_is_read_once_and_train_sha_is_checked(tmp_path, monkeypatch):
+    private, annotation, _ = make_commons_train(tmp_path)
+    export = annotation.parent / 'export.json'
+    value = json.loads(export.read_text())
+    value['train_sha256'] = hashlib.sha256(annotation.read_bytes()).hexdigest()
+    export.write_text(json.dumps(value))
+    dataset = ExportDataset(private, annotation, training=True)
+    export.unlink()  # the per-sample path never re-reads export.json
+    assert dataset.raw(0)['image'].shape == (10, 20, 3)
+
+
+@pytest.mark.parametrize('place', ['sibling-set', 'not-images', 'eval', 'missing'])
+def test_commons_train_file_must_be_in_the_declared_images_folder(tmp_path, place):
+    private, annotation, payload = make_commons_train(tmp_path)
+    path = tmp_path / 'public-labelled' / 'labelled' / 'images' / 't0001.jpg'
+    if place == 'sibling-set':
+        folder = tmp_path / 'public-labelled' / 'another' / 'images'
+    elif place == 'not-images':
+        folder = tmp_path / 'public-labelled' / 'labelled'
+    elif place == 'eval':
+        folder = tmp_path / 'eval' / 'holdout' / 'images'
+    else:
+        folder = None
+    if folder:
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / 't0001.jpg').write_bytes(path.read_bytes())
+        payload['images'][0]['file_name'] = str(folder / 't0001.jpg')
+    else:
+        payload['images'][0]['file_name'] = str(path.parent / 'absent.jpg')
+    annotation.write_text(json.dumps(payload))
+    with pytest.raises(PrivacyError, match='CommonsTrainImageOutsideLabelled'):
+        ExportDataset(private, annotation, training=True)
+
+
+def test_commons_source_in_a_train_json_is_still_refused(tmp_path):
+    private, annotation, payload = make_commons_train(tmp_path)
+    payload['images'][0]['source'] = 'commons'
+    annotation.write_text(json.dumps(payload))
+    with pytest.raises(PrivacyError, match='EvaluationForbidden'):
+        ExportDataset(private, annotation, training=True)

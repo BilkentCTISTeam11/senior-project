@@ -173,6 +173,19 @@ def test_zone_membership_and_independent_class_bits(num_classes):
     assert outputs.grad[0, 2:].count_nonzero() == 0
 
 
+def test_three_bit_zone_teaches_nothing_about_the_other_85_classes():
+    """A Commons TRAIN image (exhaustive [86,87,88] only): no class loss, no objectness background, for classes 1-85."""
+    head = make_head_class(FakeHead)(88)
+    scope = [0] * 85 + [1, 1, 1]
+    for targets in ([], [[85, 0, 0, 8, 8]]):
+        values, outputs = loss(head, batch(88, targets=targets, exhaustive=scope))
+        values[0].backward()
+        assert outputs.grad[..., 5:5 + 85].count_nonzero() == 0
+        assert outputs.grad[..., 5 + 85:].count_nonzero() > 0
+        if not targets:
+            assert outputs.grad[..., 4].count_nonzero() == 0  # no objectness negatives either
+
+
 def test_explicit_counts_ignore_padded_targets_and_regions():
     head = make_head_class(FakeHead)(3)
     data = batch()

@@ -5,8 +5,10 @@ targets N x 5 (class, xyxy), zones Z x (4+C) (xyxy, exhaustive indicators),
 and ignores I x 5 (xyxy, class; -1 means all classes). Coordinates remain pixels.
 """
 
+import hashlib
 import json
 import math
+import re
 from pathlib import Path
 
 import cv2
@@ -71,6 +73,7 @@ class ExportDataset(Dataset):
         if relative.parts[0] == 'eval' and (training or not allow_eval):
             raise PrivacyError('EvaluationForbidden')
         self.training, self.allow_eval = training, allow_eval
+        self._commons_train_dir = None  # set once, on the first commons-train image
         self.input_size = _size(input_size)
         self.mosaic = bool(mosaic)
         self.seed, self.epoch = seed, 0
@@ -127,9 +130,45 @@ class ExportDataset(Dataset):
             if path.parent != self.private.path(self.annotation_path.parent / 'images') or not path.is_file():
                 raise PrivacyError('CommonsImageOutsideHoldout')
             return path
+        if image['source'] == 'commons-train':
+            return self._commons_train_path(candidate)
         if image['source'] not in ('openimages', 'lvis'):
             raise ValueError('UnknownImageSource')
         return _safe_public(candidate, self.public_root)
+
+    def _declare_commons_train(self):
+        """Validate the Commons TRAIN declaration ONCE and return the only allowed image folder.
+
+        Allowed only for training, from exports/<x>/train.json whose export.json names the frozen set, records
+        the labels.json sha256 of private/public-labelled/<name> (and, if present, the sha256 of train.json).
+        """
+        relative = self.annotation_path.relative_to(self.private.root)
+        if (not self.training or len(relative.parts) != 3 or relative.parts[0] != 'exports'
+                or relative.parts[2] != 'train.json'):
+            raise PrivacyError('CommonsTrainForbidden')
+        try:
+            declared = json.loads((self.annotation_path.parent / 'export.json').read_text())['commons_train']
+            name, labels_sha = declared['name'], declared['labels_sha256']
+            if (not isinstance(name, str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]{0,79}', name)
+                    or not isinstance(labels_sha, str)):
+                raise ValueError
+            folder = self.private.path(self.private.root / 'public-labelled' / name)
+            if hashlib.sha256((folder / 'labels.json').read_bytes()).hexdigest() != labels_sha:
+                raise ValueError
+            train_sha = json.loads((self.annotation_path.parent / 'export.json').read_text()).get('train_sha256')
+            if train_sha is not None and hashlib.sha256(self.annotation_path.read_bytes()).hexdigest() != train_sha:
+                raise ValueError
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            raise PrivacyError('CommonsTrainNotDeclared') from None
+        return self.private.path(folder / 'images')
+
+    def _commons_train_path(self, candidate):
+        if self._commons_train_dir is None:
+            self._commons_train_dir = self._declare_commons_train()
+        path = self.private.path(candidate)
+        if path.parent != self._commons_train_dir or not path.is_file():
+            raise PrivacyError('CommonsTrainImageOutsideLabelled')
+        return path
 
     def __len__(self):
         return len(self.images)

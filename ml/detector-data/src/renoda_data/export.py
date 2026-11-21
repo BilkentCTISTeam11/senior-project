@@ -1057,6 +1057,112 @@ def drop_holdout(records, holdout):
     return kept, dropped
 
 
+class CommonsTrainError(ValueError):
+    """A refusal of the frozen Commons TRAIN set; the message is a fixed name, never an input value."""
+
+
+COMMONS_TRAIN_NAMES = ['stairs', 'balustrade', 'handrail']
+COMMONS_TRAIN_NOTICE = ('Wikimedia Commons images (stairs, balustrade, handrail) are used for training; each keeps its own '
+                        'licence (CC BY, CC BY-SA or public domain); see ATTRIBUTION.csv.\n')
+
+
+def commons_train_dir(private, config):
+    """`public-labelled/<name>` of the config key, or None when unset."""
+    value = config['public'].get('commons_train')
+    if not value:
+        return None
+    root = private.path(value)
+    if root.parent != private.path('public-labelled') or not root.is_dir():
+        raise CommonsTrainError('CommonsTrainRootInvalid')
+    return root
+
+
+def load_commons_train(private, config):
+    """Build train records from the frozen, labelled Commons TRAIN set; None when the config key is unset.
+
+    Verifies the labels sha against labelled.json, re-runs the licence guard and the baked-image shas, and
+    sets the exhaustive scope to exactly the three stairs-group classes (the other classes stay out of scope).
+    """
+    root = commons_train_dir(private, config)
+    if root is None:
+        return None
+    names = config['classes']
+    if any(n not in names for n in COMMONS_TRAIN_NAMES):
+        raise CommonsTrainError('CommonsTrainClassesMissing')
+    ids = {n: names.index(n) + 1 for n in COMMONS_TRAIN_NAMES}
+    labelled = private.read_json(root / 'labelled.json')
+    sources = private.read_json(root / 'sources.json')
+    if not isinstance(labelled, dict) or not isinstance(sources, dict):
+        raise CommonsTrainError('CommonsTrainRootInvalid')
+    labels_path = private.path(root / 'labels.json')
+    if not labels_path.is_file() or data.sha256(labels_path) != labelled.get('labels_sha256'):
+        raise CommonsTrainError('StaleCommonsTrainLabels')
+    for file, key in (('sources.json', 'sources_sha256'), ('excluded.json', 'excluded_sha256')):
+        path = private.path(root / file)
+        if not path.is_file() or data.sha256(path) != labelled.get(key):
+            raise CommonsTrainError('StaleCommonsTrainLabels')
+    # The holdout the set was separated from must still be the frozen one, and no frozen image may equal a holdout image.
+    holdout_name = labelled.get('holdout_eval')
+    if not isinstance(holdout_name, str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]{0,79}', holdout_name):
+        raise CommonsTrainError('CommonsTrainHoldoutMismatch')
+    holdout_dir = private.path('eval', holdout_name)
+    holdout_manifest = private.read_json(holdout_dir / 'export.json')
+    holdout_val, holdout_sources = holdout_dir / 'val.json', holdout_dir / 'sources.json'
+    if (not holdout_manifest or not holdout_val.is_file() or not holdout_sources.is_file()
+            or data.sha256(holdout_val) != labelled.get('holdout_sha256')
+            or data.sha256(holdout_sources) != labelled.get('holdout_sources_sha256')):
+        raise CommonsTrainError('CommonsTrainHoldoutMismatch')
+    holdout_shas = {h for v in private.read_json(holdout_sources).values()
+                    for h in (v.get('source_sha256'), v.get('baked_sha256')) if h}
+    labels = private.read_json(labels_path)
+    if labels.get('classes') != COMMONS_TRAIN_NAMES or set(labels['frames']) - set(sources):
+        raise CommonsTrainError('CommonsTrainRootInvalid')
+    images = private.path(root / 'images')
+    records = []
+    for key in sorted(labels['frames']):
+        frame, source = labels['frames'][key], sources[key]
+        licence_kind(source.get('licence'))
+        if {source.get('source_sha256'), source.get('baked_sha256')} & holdout_shas:
+            raise CommonsTrainError('CommonsTrainHoldoutMismatch')
+        path = private.path(images / frame['file'])
+        if (path.parent != images or not path.is_file() or data.sha256(path) != source['baked_sha256']
+                or (frame['width'], frame['height']) != (source['width'], source['height'])):
+            raise CommonsTrainError('CommonsTrainImageMismatch')
+        annotations = []
+        if (any(b['class'] not in ids for b in frame['boxes'])
+                or any(r['class'] is not None and r['class'] not in ids for r in frame['ignore_regions'])):
+            raise CommonsTrainError('CommonsTrainUnknownClass')
+        for box in frame['boxes']:
+            x, y, w, h = box['bbox']
+            annotations.append(dict(category_id=ids[box['class']], bbox=[x, y, w, h], area=w * h, iscrowd=0,
+                                    origin='owner', background=False, instance_id=box['instance_id']))
+        regions = [dict(bbox=r['bbox'], category_id=None if r['class'] is None else ids[r['class']])
+                   for r in frame['ignore_regions']]
+        flickr = public_meta._flickr(source.get('original_url'))
+        if source.get('flickr_id'):
+            flickr = 'flickr:' + str(source['flickr_id'])
+        image = dict(file_name=str(path), width=frame['width'], height=frame['height'], source='commons-train',
+                     frame_id=key, exhaustive_category_ids=sorted(ids.values()), ignore_regions=regions)
+        records.append(dict(
+            key='commons-train:' + key, split='train', image=image, annotations=annotations,
+            attribution=dict(licence=source['licence'], author=source['author'], author_url=source.get('author_url') or '',
+                             original_url=source.get('original_url') or '', title=source['title']),
+            dhash=public_meta.dhash(path), group_keys=[flickr] if flickr else []))
+    return dict(records=records, name=root.name, labels_sha256=labelled['labels_sha256'])
+
+
+def drop_commons_train_val_flickr(records, public_records):
+    """Drop Commons TRAIN rows whose Flickr group matches a public VAL record (the `_drop_flickr` rule)."""
+    val = set()
+    for record in public_records:
+        if record['split'] == 'val':
+            val |= {k for k in record.get('group_keys', []) if k.startswith('flickr:')}
+            val.add(public_meta._flickr(record.get('attribution', {}).get('original_url')))
+    val.discard(None)
+    kept = [r for r in records if not ({*r['group_keys'], public_meta._flickr(r['attribution']['original_url'])} & val)]
+    return kept, len(records) - len(kept)
+
+
 def git_commit():
     value = os.environ.get('RENODA_DATA_GIT_COMMIT')
     if value is None:
@@ -1104,18 +1210,21 @@ def write_outputs(private, stage, records, classes, splits=('train', 'val')):
         writer = csv.DictWriter(file, fieldnames=['image_id', 'source', 'split', 'licence', 'author', 'author_url', 'original_url', 'title'])
         writer.writeheader()
         writer.writerows(attribution)
-    private.write_text(stage / 'NOTICE.txt', 'Open Images and LVIS annotations are CC BY 4.0.\nImages retain their own licences; see ATTRIBUTION.csv.\n')
+    notice = 'Open Images and LVIS annotations are CC BY 4.0.\nImages retain their own licences; see ATTRIBUTION.csv.\n'
+    if any(r['image']['source'] == 'commons-train' for r in records):
+        notice += COMMONS_TRAIN_NOTICE
+    private.write_text(stage / 'NOTICE.txt', notice)
     return dict(images={s: len(coco[s]['images']) for s in coco},
                 boxes={s: len(coco[s]['annotations']) for s in coco},
                 class_box_counts=box_counts)
 
 
-def new_class_positives(counts, classes, all_classes):
+def new_class_positives(counts, classes, all_classes, extra_sources=()):
     """Positive boxes per class added in era7 or later, per source (zeros included), so a typo cannot pass silently."""
     added = all_classes[CLASS_ERAS[ERA7_INDEX]['prior_count']:CLASS_ERAS[-1]['class_count']]
     names = [c for c in classes if c in added]
     sources = sorted({s for per in counts['class_box_counts'].values() for s in per} | {
-        'owner', 'openimages', 'lvis'})
+        'owner', 'openimages', 'lvis', *extra_sources})
     return {c: {s: sum(per.get(s, {}).get(c, 0) for per in counts['class_box_counts'].values())
                 for s in sources} for c in names}
 
@@ -1130,6 +1239,11 @@ def check_image_paths(private, config, records):
             root = data.home(private, record['image']['code']) / 'frames'
             if path.parent != private.path(root):
                 raise ValueError('OwnerImageOutsideFrames')
+        elif record['image']['source'] == 'commons-train':
+            configured = config['public'].get('commons_train')
+            path = private.path(value)
+            if not configured or path.parent != private.path(configured, 'images'):
+                raise ValueError('CommonsTrainImageOutsideLabelled')
         else:
             path = public_meta.public_image_path(config, value)
         if not path.is_file():
@@ -1149,8 +1263,31 @@ def export_dataset(private, name, config_path, test=False):
         cache = dict(records=[], dropped={}, related={}) if test else public_meta.cached_public(config_path)
         holdout = None if test else load_holdout(private, config)
         holdout_dropped = {}
+        commons_train = None
+        if config['public'].get('commons_train'):
+            # Order: cached public rows, holdout list, frozen Commons TRAIN rows appended, then ONE drop_holdout
+            # over the combined list (a holdout-close commons-train row is dropped and counted).
+            if test:
+                raise ValueError('CommonsTrainNotAllowedForTest')
+            if fold:
+                raise ValueError('CommonsTrainFoldUnsupported')
+            if not holdout:
+                raise ValueError('CommonsTrainRequiresHoldout')
+            commons_train = load_commons_train(private, config)
+            loaded, flickr_dropped = drop_commons_train_val_flickr(commons_train['records'], cache['records'])
+            commons_train.update(loaded_images=len(commons_train['records']), flickr_val_dropped=flickr_dropped)
+            commons_train['records'] = loaded
+            cache['records'] = cache['records'] + loaded
         if holdout:
+            before = {r['key'] for r in cache['records']}
             cache['records'], holdout_dropped = drop_holdout(cache['records'], holdout)
+            if commons_train:
+                kept_keys = {r['key'] for r in cache['records']}
+                commons_train['holdout_dropped'] = sum(
+                    r['key'] in before and r['key'] not in kept_keys for r in commons_train['records'])
+                if commons_train['holdout_dropped']:
+                    # init already separated the set from the holdout; a non-zero count means the filters disagree.
+                    raise CommonsTrainError('CommonsTrainHoldoutDropped')
         destination = private.path('eval' if test else 'exports', name)
         if destination.exists():
             raise ValueError('ExportExists')
@@ -1186,8 +1323,11 @@ def export_dataset(private, name, config_path, test=False):
                     code: snapshot['exhaustive_decision'].get('excluded_boxes', 0)
                     for code, snapshot in sorted(snapshots.items())
                     if code in config['exclude_classes_by_home']}
+            if commons_train:
+                dropped['commons_train_flickr_val'] = commons_train['flickr_val_dropped']
             if len(CLASS_ERAS) > ERA7_INDEX:
-                stats['new_class_positives'] = new_class_positives(counts, config['classes'], all_names)
+                stats['new_class_positives'] = new_class_positives(
+                    counts, config['classes'], all_names, ('commons-train',) if commons_train else ())
             private.write_json(stage / 'stats.json', stats)
             codes = fold.fold['split'] if fold else {split: sorted(code for code, meta in metadata.items() if ('val' if test or meta['role'] == 'calibration' or code in config['owner'].get('val_codes', []) else 'train') == split) for split in ('train', 'val')}
             manifest = dict(codes=codes, config_sha256=config_hash, classes_sha256=class_hash,
@@ -1201,6 +1341,19 @@ def export_dataset(private, name, config_path, test=False):
             if holdout:
                 manifest['public_holdout'] = dict(sha256=holdout['sha256'], entries=holdout['entries'],
                                                   unmatched_entries=holdout['unmatched'])
+            if commons_train:
+                final = [r for r in records if r['image']['source'] == 'commons-train']
+                per_class = counts['class_box_counts']['train'].get('commons-train', Counter())
+                manifest['commons_train'] = dict(
+                    name=commons_train['name'], labels_sha256=commons_train['labels_sha256'],
+                    loaded_images=commons_train['loaded_images'], images=len(final),
+                    boxes={n: per_class.get(n, 0) for n in COMMONS_TRAIN_NAMES},
+                    licence_counts=dict(sorted(Counter(
+                        licence_kind(r['attribution']['licence']) for r in final).items())),
+                    holdout_dropped=commons_train['holdout_dropped'],
+                    flickr_val_dropped=commons_train['flickr_val_dropped'],
+                    near_duplicate_dropped=commons_train['loaded_images'] - commons_train['flickr_val_dropped']
+                    - commons_train['holdout_dropped'] - len(final))
             if fold:
                 manifest['source_sha256']['folds.py'] = data.sha256(Path(folds.__file__))
                 manifest['fold'] = dict(

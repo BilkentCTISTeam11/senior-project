@@ -60,6 +60,21 @@ def parser():
     commons_eval = public.add_parser('commons-eval')
     commons_eval.add_argument('name')
     commons_eval.add_argument('--review', required=True)
+    train_init = public.add_parser('commons-train-init')
+    train_init.add_argument('name')
+    train_init.add_argument('--manifest', required=True)
+    train_init.add_argument('--holdout-eval', required=True, help='eval/<name> folder name of the frozen holdout')
+    train_init.add_argument('--holdout', help='private-relative holdout sidecar list (secondary check)')
+    train_init.add_argument('--holdout-sha', help='refuse unless the holdout val.json sha256 equals this (frozen holdout: '
+                            '512db992c3c4012b007bf1b7279724de583f4601d6ba5c94262b39d18234a012)')
+    train_init.add_argument('--public-root', help='root the sidecar `file` entries resolve against '
+                            '(default: parent of the manifest folder)')
+    train_review = public.add_parser('commons-train-review')
+    train_review.add_argument('name')
+    train_review.add_argument('--port', type=int, default=8767)
+    train_freeze = public.add_parser('commons-train-freeze')
+    train_freeze.add_argument('name')
+    train_freeze.add_argument('--review', required=True)
     manifest = public.add_parser('build-stairs-manifest')
     manifest.add_argument('--root', help='public pool root (default: ~/renoda/data/public)')
     manifest.add_argument('--source', help='existing manifest (default: <public root>/manifest.jsonl)')
@@ -193,7 +208,7 @@ def main(argv=None):
             print(json.dumps(result, separators=(',', ':'), allow_nan=False))
         return 0
     except KeyboardInterrupt:
-        return 0 if args.command == 'review' or getattr(args, 'public_command', None) == 'commons-review' else 130
+        return 0 if args.command == 'review' or getattr(args, 'public_command', None) in ('commons-review', 'commons-train-review') else 130
     except Exception as error:
         # Never print exception values, tracebacks, arrays or pixels.
         result = {'stage': args.command + '_failed', 'error_type': type(error).__name__}
