@@ -46,13 +46,17 @@ export interface PanelPlace {
 /**
  * The panels of a sliding module over the clear span `[xs0, xs1]`: `n` panels of one even width, each overlapping the next by
  * exactly `overlap`, the first against `xs0`; the few units the rounding leaves go to the gap on the right. Integers in 0.1 mm
- * units. `min` / `max` keep a panel inside the span.
+ * units. `min` / `max` keep a panel inside the span and clear of the next panel on its own track (`i ± 2`): two panels on one
+ * track cannot pass, so with 3 or 4 panels a panel stops `overlap` short of its neighbour's position.
  */
 export function panelPlaces(xs0: number, xs1: number, n: number, overlap: number): PanelPlace[] {
   const w = 2 * Math.floor((xs1 - xs0 + (n - 1) * overlap) / n / 2);
+  const x0Of = (i: number) => xs0 + i * (w - overlap);
   return Array.from({ length: n }, (_, i) => {
-    const x0 = xs0 + i * (w - overlap);
-    return { index: i + 1, track: (i % 2) as 0 | 1, x0, x1: x0 + w, min: xs0 - x0, max: xs1 - (x0 + w) };
+    const x0 = x0Of(i);
+    const lo = i >= 2 ? x0Of(i - 2) + w : xs0;
+    const hi = i + 2 < n ? x0Of(i + 2) : xs1;
+    return { index: i + 1, track: (i % 2) as 0 | 1, x0, x1: x0 + w, min: lo - x0, max: hi - (x0 + w) };
   });
 }
 

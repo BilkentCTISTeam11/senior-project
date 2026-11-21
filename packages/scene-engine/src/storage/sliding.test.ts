@@ -162,14 +162,14 @@ describe('sliding: motion track data', () => {
       expect(g1 + m.max).toBeLessThanOrEqual(sideR);
       strides.push(x0);
     }
-    // A pose target (a neighbour's position, one stride away) is always inside each range.
-    strides.slice(1).forEach((x, i) => {
-      const a = panelParts(parts, i + 1)[0]!.motion;
-      const b = panelParts(parts, i + 2)[0]!.motion;
-      if (a?.kind !== 'track' || b?.kind !== 'track') throw new Error('track');
-      expect(x - strides[i]!).toBeLessThanOrEqual(a.max);
-      expect(strides[i]! - x).toBeGreaterThanOrEqual(b.min);
-    });
+    // No two panels on one track can overlap anywhere in their ranges (they cannot pass on a track).
+    for (let i = 1; i + 2 <= strides.length; i++) {
+      const a = panelParts(parts, i)[0]!.motion;
+      const c = panelParts(parts, i + 2)[0]!.motion;
+      if (a?.kind !== 'track' || c?.kind !== 'track') throw new Error('track');
+      expect(xRange(bodyOf(parts, i))[1] + a.max).toBeLessThanOrEqual(strides[i + 1]!);
+      expect(strides[i + 1]! + c.min).toBeGreaterThanOrEqual(xRange(bodyOf(parts, i))[1]);
+    }
   });
 });
 

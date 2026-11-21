@@ -102,9 +102,10 @@ export function storageMotion(layout: Pick<CarcassLayout, 'parts'>, interior?: R
 }
 
 /**
- * The pose of the sliding panels that exposes `exposedBay` (1-based; null = all closed): the panel in front of it moves onto its
- * neighbour on the other track, the right neighbour first, else the left one; every other panel stays. Returns the X offset of
- * every sliding group in units (0 = at rest). Always within the group's `range`.
+ * The pose of the sliding panels that exposes `exposedBay` (1-based; null = all closed): the panel in front of it moves towards
+ * its neighbour on the other track, the right one first, else the left one, by one stride or as far as its `range` allows (the
+ * next panel on its own track stops it `SLIDING_OVERLAP` short); every other panel stays. Returns the X offset of every sliding
+ * group in units (0 = at rest). Always within the group's `range`.
  */
 export function slidingPose(groups: readonly MotionGroup[], exposedBay: number | null): Record<string, number> {
   const pose: Record<string, number> = Object.fromEntries(groups.filter((g) => g.kind === 'SLIDE').map((g) => [g.key, 0]));
@@ -112,7 +113,7 @@ export function slidingPose(groups: readonly MotionGroup[], exposedBay: number |
   const front = groups.find((g) => g.kind === 'SLIDE' && g.zones.includes(`b${exposedBay}z1`));
   if (!front) return pose;
   const [min, max] = front.range ?? [0, 0];
-  if (front.strideRight != null && front.strideRight <= max) pose[front.key] = front.strideRight;
-  else if (front.strideLeft != null && -front.strideLeft >= min) pose[front.key] = -front.strideLeft;
+  if (front.strideRight != null && max > 0) pose[front.key] = Math.min(front.strideRight, max);
+  else if (front.strideLeft != null && min < 0) pose[front.key] = Math.max(-front.strideLeft, min);
   return pose;
 }

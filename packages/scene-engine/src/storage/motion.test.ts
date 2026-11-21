@@ -115,7 +115,7 @@ describe('slidingPose', () => {
     for (const bay of [1, 2, 3]) expect(slides.filter((g) => g.zones.includes(`b${bay}z1`))).toHaveLength(1);
   });
 
-  it('exposing a bay moves the panel in front of it onto its right neighbour (else the left one); the others stay; null closes all', () => {
+  it('exposing a bay moves the panel in front of it towards its right neighbour (else the left one) as far as its own track allows; the others stay; null closes all', () => {
     const { groups: all } = slidingOf(3, 3.0);
     const groups = all.filter((g) => g.kind === 'SLIDE');
     const closed = slidingPose(groups, null);
@@ -126,12 +126,15 @@ describe('slidingPose', () => {
     expect(front(1).key).toBe('panel-1');
     expect(front(3).key).toBe('panel-3');
     const p1 = slidingPose(groups, 1);
-    expect(p1['panel-1']).toBe(groups[0]!.strideRight);
+    // Panel 3 is on panel 1's track: panel 1 stops against it, one overlap short of panel 2's position.
+    expect(p1['panel-1']).toBe(groups[0]!.range![1]);
+    expect(p1['panel-1']).toBe(groups[0]!.strideRight! - 250);
     expect(p1['panel-2']).toBe(0);
     expect(p1['panel-3']).toBe(0);
-    // Panel 3 has no right neighbour: it moves left.
+    // Panel 3 has no right neighbour: it moves left, again stopped by panel 1.
     const p3 = slidingPose(groups, 3);
-    expect(p3['panel-3']).toBe(-groups[2]!.strideLeft!);
+    expect(p3['panel-3']).toBe(groups[2]!.range![0]);
+    expect(p3['panel-3']).toBe(-groups[2]!.strideLeft! + 250);
     // A bay that does not exist changes nothing.
     expect(Object.values(slidingPose(groups, 9)).every((v) => v === 0)).toBe(true);
   });
@@ -149,11 +152,15 @@ describe('slidingPose', () => {
     }
   });
 
-  it('a pose target lands the panel exactly on its neighbour (one stride, to the unit)', () => {
-    const { groups: all, layout } = slidingOf(4, 3.6);
-    const groups = all.filter((g) => g.kind === 'SLIDE');
-    const x0 = (g: MotionGroup) => Math.min(...layout.parts.filter((p) => p.group === g.key && p.role !== 'HANDLE').map((p) => extent(p)[0]![0]));
-    const [g1, g2] = groups as [MotionGroup, MotionGroup];
-    expect(x0(g1) + slidingPose(groups, 1)['panel-1']!).toBe(x0(g2));
+  it('a pose target lands the panel exactly on its neighbour with 2 panels, and against the next panel on its own track with 4', () => {
+    const body = (layout: { parts: readonly Part[] }, g: MotionGroup) => layout.parts.filter((p) => p.group === g.key && p.role !== 'HANDLE').map((p) => extent(p)[0]!);
+    const x0 = (layout: { parts: readonly Part[] }, g: MotionGroup) => Math.min(...body(layout, g).map((e) => e[0]));
+    const x1 = (layout: { parts: readonly Part[] }, g: MotionGroup) => Math.max(...body(layout, g).map((e) => e[1]));
+    const two = slidingOf(2, 1.2);
+    const [a1, a2] = two.groups.filter((g) => g.kind === 'SLIDE') as [MotionGroup, MotionGroup];
+    expect(x0(two.layout, a1) + slidingPose(two.groups, 1)['panel-1']!).toBe(x0(two.layout, a2));
+    const four = slidingOf(4, 3.6);
+    const [g1, , g3] = four.groups.filter((g) => g.kind === 'SLIDE') as [MotionGroup, MotionGroup, MotionGroup];
+    expect(x1(four.layout, g1) + slidingPose(four.groups, 1)['panel-1']!).toBe(x0(four.layout, g3));
   });
 });
