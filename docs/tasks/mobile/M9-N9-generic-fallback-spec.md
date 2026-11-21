@@ -1,4 +1,4 @@
-# M9 N9: generic fallback quality (measurement + spec rev 1, 2026-11-21)
+# M9 N9: generic fallback quality (measurement + spec rev 2, 2026-11-21)
 
 Goal: a scanned object with no catalogue product shows a stretched category model (proxy template) instead of a grey
 box, as long as the stretch still looks like the category. Plan: `M9-NEXT-plan-2026-11-21.md` N9; measure of done 2
@@ -41,20 +41,28 @@ box, as long as the stretch still looks like the category. Plan: `M9-NEXT-plan-2
 
 ## 3. Changes
 
-**N9a picker (scene-engine, small).** For an axis where the template range is a point (`min === max`), skip the range
-gate and rely on the ratio gate. Widen the ratio gate to `[0.5, 2.0]` per axis and add a total cap
-`Σ |ln r| ≤ 1.2` over the non-thin axes. Axes with a real range (`min < max`, vendor/team templates) keep today's range
-gate unchanged. Ranking unchanged (tier, then distortion, then code). Same behaviour in the editor and the matcher
-(shared function), so GENERIC proposals and editor proxies stay consistent.
-Tests: point-range template accepts 2.0× / 0.5× and rejects 2.01× / Σ > 1.2; ranged template keeps the ±25 % boundary
-test (`proxyPicker.test.ts:98-113`); thin-axis rule unchanged; existing ranking tests pass.
+**N9a picker (scene-engine, small; rev 2 after architect review "ready with changes").**
+- A template is *point-range* when every axis has `|max − min| ≤ 0.5 cm` (rounding noise in stored rows). Only those
+  get the new rule; ranged and mixed templates (any axis with a real range) are bit-for-bit on the M8-13 rule
+  (range ±25 %, ratio 0.6–1.67, no total cap).
+- Point-range rule: skip the range gate on non-thin axes; ratio per axis `[0.5, 2.0]` inclusive; `Σ |ln r| ≤ 1.2`
+  (+1e-9) over the non-thin axes. Thin axes (scan or bound < 5 cm: rug height, mirror depth) keep the range gate.
+- Non-finite or ≤ 0 scan sizes return no template before any gate; non-finite or ≤ 0 bounds reject the template.
+- Anchor gate, tiers and ranking (tier, distortion, code) unchanged. Same function in editor and matcher; in the matcher
+  it only decides GENERIC vs KEEP (`proposal.ts:186-191`), after the product branches, so CHOOSE/AUTO cannot change.
+- Tests: `proxyPicker.test.ts` "point-range templates (M9 N9)" (0.5/2.0 inclusive, 2.01/0.49 out, Σ boundary, 0.5 cm
+  epsilon, mixed and ranged unchanged incl. a Σ ≈ 1.53 ranged case, thin rug/mirror, WALL TV at 2× and anchor
+  mismatch, NaN/∞/0/negative); the M8-13 boundary test now uses a ranged depth axis;
+  `apps/worker/src/room-match/proposal-generic.test.ts` (sofa KEEP → GENERIC, chair tier unchanged).
+- Verified after the change (offline, same data): real scans 66/85 (78 %), demo home rooms 40/58 (69 %). The
+  measurement script stays in the scratchpad (one-off; `tools/m9-replay` is not shipped).
 
 **N9b templates for missing keys (catalogue window).** Request CC0 (Kenney or own Blender) proxies for TV (WALL and
 FLOOR), dishwasher, hob (SURFACE), shoe cabinet, lounge chair, kitchen sink, bar table; and a decision for bare
 `tables` (ancestor-only key: map to `tables.coffee` by height < 60 cm else `tables.dining`, or keep box). Licence
 recorded in `seed/assets/LICENSES.md`.
 
-**N9c demo data (owner).** Load the seed templates into the demo DB so the test round shows them. This writes
+**N9c demo data (owner; done 2026-11-21: 34 created, API serves 34, GLB 200).** Load the seed templates into the demo DB so the test round shows them. This writes
 `keyif_m9` and the demo bucket, so it is the owner's command (dry run first):
 `pnpm --filter @keyif/api proxy-meshes:import --admin <demo admin e-mail> --dry-run`, then without `--dry-run`
 (cwd `renoda-demo5`; add `--ensure-bucket` only if the bucket policy may be replaced).
