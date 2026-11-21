@@ -60,7 +60,7 @@ export interface ResolveInteriorInput {
   interior: StorageInterior | undefined;
   /**
    * Units. Between the two sides, dividers not yet taken out (`STORAGE`, `STORAGE_SLIDING`). For `STORAGE_CORNER` one
-   * clear length per leg `[A, B]`: each bay is a leg (provisional, 09c settles the leg geometry).
+   * clear length per leg `[A, B]`: each bay is a leg (09c: the leg lengths of `cornerLegsOf`).
    */
   clearW: number | readonly [number, number];
   /** Units. Between the bottom and the top panel, below the top box; zone dividers not yet taken out. */

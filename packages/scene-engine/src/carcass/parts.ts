@@ -70,6 +70,7 @@ import {
   type V3,
 } from './builder';
 import { type CarcassInput, type CarcassIssue, type Part, type PartEdges } from './partFormat';
+import { cornerGenerator } from '../storage/corner';
 import { slidingGenerator } from '../storage/sliding';
 import { storageEndPanelGenerator, storageFillerGenerator, storageGenerator } from '../storage/parts';
 
@@ -349,6 +350,7 @@ const GENERATORS: Readonly<Partial<Record<CarcassVariant, Generator>>> = {
   'end-panel': endPanel,
   storage: storageGenerator,
   'storage-sliding': slidingGenerator,
+  'storage-corner': cornerGenerator,
   'storage-filler': storageFillerGenerator,
   'storage-end-panel': storageEndPanelGenerator,
 };
