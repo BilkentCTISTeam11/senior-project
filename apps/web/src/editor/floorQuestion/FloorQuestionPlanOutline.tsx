@@ -1,4 +1,4 @@
-import { useFloorQuestion, useFloorQuestionUi } from './floorQuestion';
+import { useFloorQuestion, useFloorQuestionUi } from './floorQuestionModel';
 
 const ring = (pts: readonly (readonly number[])[]) => `M${pts.map((p) => p.join(',')).join('L')}Z`;
 
