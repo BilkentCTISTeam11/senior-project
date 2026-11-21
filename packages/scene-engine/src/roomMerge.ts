@@ -7,6 +7,7 @@ import {
   type RoomOpening,
   type RoomStructure,
   type RoomType,
+  type RoomWall,
   type RoomZone,
   type SpaceKind,
   type StructureOpening,
@@ -17,6 +18,7 @@ import { distanceToBoundary } from './geometry';
 import { NESTED_OVERLAP_SHARE } from './nestedPairs';
 import { differenceMulti, type MultiPoly2 } from './offsetRing';
 import { ensureCounterClockwise, minAreaRect, pointInPolygon, polygonArea } from './polygon';
+import { reconcileWallIds } from './wallIds';
 import { isGardenSpace } from './outdoorSpaces';
 import { SHARED_D_MAX, SHARED_OPENING_MERGE_RATIO, SHARED_PARALLEL_DEG } from './sharedWalls';
 import { polygonIntersectionArea } from './stairOverlap';
@@ -57,6 +59,9 @@ export const MERGE_MAX_OPENINGS = 20;
 /** Cap of a room's structure openings (the same API limit as `MERGE_MAX_OPENINGS`). */
 export const MERGE_MAX_STRUCTURE_OPENINGS = 20;
 
+/** Vertex cap of the merged floor (a room's polygon); a UNION past it is refused `MERGE_TOO_LARGE` with `vertices` / `maxVertices`. */
+export const MERGE_MAX_FLOOR_VERTICES = 40;
+
 export type NestingKind = 'NESTED' | 'DUPLICATE' | 'PARTIAL' | 'APART';
 
 export interface MergeSide {
@@ -80,7 +85,7 @@ export type MergeRefusal =
   | 'MERGE_HAS_AREAS'
   | 'MERGE_TOO_LARGE'
   | 'ROOM_HAS_DESIGN'
-  /** S4 (UNION) only; CLIP never returns it (a zone in several pieces is `zoneSkipped: 'NOT_ONE_PIECE'`). */
+  /** S4 (UNION) only: the union of the two floors is several pieces or has a hole. CLIP never returns it (a zone in several pieces is `zoneSkipped: 'NOT_ONE_PIECE'`). */
   | 'MERGE_NOT_ONE_PIECE';
 
 export type ZoneSkipReason = 'TOO_SMALL' | 'TOO_NARROW' | 'NOT_ONE_PIECE' | 'ZONE_LIMIT' | 'INVALID';
@@ -111,6 +116,18 @@ export interface MergeSummary {
   bZones: { kept: number; dropped: number };
   /** A visible captured stair is in the merged objects (the service's `STAIR_ROOM_NOT_ELIGIBLE` rule). */
   mergedHasCapturedStair: boolean;
+  /** S4: CLIP (B nested in A, A's floor unchanged) or UNION (partial overlap: A's floor becomes the union of both). */
+  mode: 'CLIP' | 'UNION';
+  /** m²: A's floor area after the merge (CLIP: unchanged). */
+  newArea: number;
+  /** A's walls that no longer exist as they were (an end moved, cut or swallowed); their ids are retired. 0 for CLIP. */
+  edgesChanged: number;
+  /** A's own wall openings that follow a cut wall onto the new edge that still carries their span. 0 for CLIP. */
+  openingsReattached: number;
+  /** A's own wall openings that lost their wall (their span is no longer on the boundary): removed. 0 for CLIP. */
+  openingsDropped: number;
+  /** A's wall colours that were on a changed wall and are gone. 0 for CLIP. */
+  coloursLost: number;
 }
 
 export type MergeResult =
@@ -163,6 +180,151 @@ export function classifyNesting(
   return { kind, share, ratio, outside, smaller };
 }
 
+
+// ───────────────────────────── UNION (spec §3.5) ─────────────────────────────
+interface UnionPlan {
+  ok: true;
+  /** The merged floor in A's frame: one simple ring, counter-clockwise, mm-cleaned, at most `MERGE_MAX_FLOOR_VERTICES` vertices. */
+  ring: Vec2[];
+  /** One wall per edge (an unchanged edge keeps its id, the others get new ones); undefined when A has no wall ids yet. */
+  walls: RoomWall[] | undefined;
+  /** A's own openings on the new edges (re-attached) minus the dropped ones. */
+  openings: RoomOpening[];
+  surfaceColors: RoomDocument['surfaceColors'] | undefined;
+  edgesChanged: number;
+  reattached: number;
+  droppedOpenings: number;
+  coloursLost: number;
+}
+const SAME_POINT = 0.001 + 1e-9;
+const samePoint = (p: Vec2, q: Vec2) => Math.abs(p[0] - q[0]) <= SAME_POINT && Math.abs(p[1] - q[1]) <= SAME_POINT;
+/** Perpendicular distance and sine of the angle at which an edge may differ from the old wall's line and still be "the same wall" (cut walls). */
+const CUT_LINE_TOLERANCE = 0.002;
+const CUT_SIN_PARALLEL = 1e-3;
+
+/** `ring` without vertices that lie on the line of their neighbours (within 1 mm), except the ones `keep` names (A's own corners). */
+function dropCollinear(ring: readonly Vec2[], keep: readonly Vec2[]): Vec2[] {
+  let pts = [...ring];
+  for (let changed = true; changed && pts.length > 3; ) {
+    changed = false;
+    for (let i = 0; i < pts.length && pts.length > 3; i++) {
+      const prev = pts[(i + pts.length - 1) % pts.length]!;
+      const cur = pts[i]!;
+      const next = pts[(i + 1) % pts.length]!;
+      if (keep.some((k) => samePoint(k, cur))) continue;
+      const len = Math.hypot(next[0] - prev[0], next[1] - prev[1]);
+      if (!(len > 0)) continue;
+      const dist = Math.abs((next[0] - prev[0]) * (prev[1] - cur[1]) - (prev[0] - cur[0]) * (next[1] - prev[1])) / len;
+      if (dist <= 0.001) {
+        pts = pts.filter((_, k) => k !== i);
+        changed = true;
+        i--;
+      }
+    }
+  }
+  return pts;
+}
+
+/**
+ * The union of A's floor and B's footprint (both in A's frame) and what follows from it for A's walls, wall colours and own
+ * openings. An edge keeps its wall id only when both ends are unchanged (±1 mm); wall colours are re-keyed with the ids; an opening
+ * of A follows its wall, or, when its wall was cut, moves to the new edge that still carries its whole span (same line), else it is
+ * dropped. Several pieces or a hole: `MERGE_NOT_ONE_PIECE`; more than 40 vertices: `MERGE_TOO_LARGE`.
+ */
+function planUnion(
+  aDoc: RoomDocument,
+  aRing: readonly Vec2[],
+  bRing: readonly Vec2[],
+  mint: () => string,
+): UnionPlan | { ok: false; code: MergeRefusal; details: Record<string, unknown> } {
+  const notOne = (pieces: number, holes: number) => ({ ok: false as const, code: 'MERGE_NOT_ONE_PIECE' as const, details: { pieces, holes } });
+  let raw: MultiPoly2;
+  try {
+    raw = pc.union([roundRing(aRing)], [roundRing(bRing)]).map((piece) => piece.map((r) => r.slice(0, -1) as Vec2[]));
+  } catch {
+    return { ok: false, code: 'MERGE_NOT_ONE_PIECE', details: { reason: 'UNION_FAILED' } };
+  }
+  if (raw.length !== 1) return notOne(raw.length, 0);
+  if (raw[0]!.length !== 1) return notOne(1, raw[0]!.length - 1);
+  const cleaned = cleanRing(raw[0]![0]!);
+  if (!cleaned) return notOne(1, 0);
+  const ring = dropCollinear(ensureCounterClockwise(cleaned), aRing);
+  if (ring.length > MERGE_MAX_FLOOR_VERTICES) return { ok: false, code: 'MERGE_TOO_LARGE', details: { vertices: ring.length, maxVertices: MERGE_MAX_FLOOR_VERTICES } };
+
+  // Edge matching by geometry: new edge j is old edge i when both ends are the same points.
+  const n = ring.length;
+  const m = aRing.length;
+  const oldToNew = new Map<number, number>();
+  const sentIds: string[] = [];
+  const oldIds = aDoc.walls && aDoc.walls.length === m ? aDoc.walls.map((w) => w.id) : undefined;
+  for (let j = 0; j < n; j++) {
+    const s0 = ring[j]!;
+    const s1 = ring[(j + 1) % n]!;
+    let hit = -1;
+    for (let i = 0; i < m && hit < 0; i++) if (!oldToNew.has(i) && samePoint(aRing[i]!, s0) && samePoint(aRing[(i + 1) % m]!, s1)) hit = i;
+    if (hit >= 0) oldToNew.set(hit, j);
+    sentIds.push(hit >= 0 && oldIds ? oldIds[hit]! : `\u0000new-${j}`);
+  }
+  // `reconcileWallIds` with sent ids applies exactly "an id is kept when it names an old wall": the unchanged edges, nothing by index.
+  const walls = oldIds ? reconcileWallIds(aRing, aDoc.walls, ring, sentIds, mint).walls : undefined;
+  const edgesChanged = m - oldToNew.size;
+
+  // Wall colours follow their wall.
+  let coloursLost = 0;
+  let surfaceColors = aDoc.surfaceColors;
+  if (surfaceColors?.walls) {
+    const rekeyed: { wallIndex: number; colorHex: string }[] = [];
+    for (const c of surfaceColors.walls) {
+      const j = oldToNew.get(c.wallIndex);
+      if (j === undefined) coloursLost++;
+      else rekeyed.push({ wallIndex: j, colorHex: c.colorHex });
+    }
+    const { walls: _old, ...rest } = surfaceColors;
+    surfaceColors = rekeyed.length > 0 ? { ...rest, walls: rekeyed.sort((x, y) => x.wallIndex - y.wallIndex) } : rest;
+  }
+
+  // A's openings follow their wall; on a cut wall they go to the new edge on the same line that still carries the whole span.
+  const openings: RoomOpening[] = [];
+  let reattached = 0;
+  let droppedOpenings = 0;
+  for (const o of aDoc.openings) {
+    const same = oldToNew.get(o.wallIndex);
+    if (same !== undefined) {
+      openings.push({ ...o, wallIndex: same });
+      continue;
+    }
+    const p0 = aRing[o.wallIndex];
+    const p1 = aRing[(o.wallIndex + 1) % m];
+    const len = p0 && p1 ? Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) : 0;
+    let target: { j: number; offset: number } | null = null;
+    if (p0 && p1 && len > 0) {
+      const dx = (p1[0] - p0[0]) / len;
+      const dz = (p1[1] - p0[1]) / len;
+      for (let j = 0; j < n && !target; j++) {
+        const taken = [...oldToNew.values()].includes(j);
+        if (taken) continue;
+        const q0 = ring[j]!;
+        const q1 = ring[(j + 1) % n]!;
+        const qlen = Math.hypot(q1[0] - q0[0], q1[1] - q0[1]);
+        if (!(qlen > 0)) continue;
+        const cross = (dx * (q1[1] - q0[1]) - dz * (q1[0] - q0[0])) / qlen;
+        const dot = (dx * (q1[0] - q0[0]) + dz * (q1[1] - q0[1])) / qlen;
+        if (Math.abs(cross) > CUT_SIN_PARALLEL || dot <= 0) continue;
+        const perp = (p: Vec2) => Math.abs(dx * (p[1] - p0[1]) - dz * (p[0] - p0[0]));
+        if (perp(q0) > CUT_LINE_TOLERANCE || perp(q1) > CUT_LINE_TOLERANCE) continue;
+        const u0 = dx * (q0[0] - p0[0]) + dz * (q0[1] - p0[1]);
+        const u1 = dx * (q1[0] - p0[0]) + dz * (q1[1] - p0[1]);
+        if (o.offset >= u0 - CUT_LINE_TOLERANCE && o.offset + o.width <= u1 + CUT_LINE_TOLERANCE) target = { j, offset: Math.min(Math.max(o.offset - u0, 0), Math.max(0, qlen - o.width)) };
+      }
+    }
+    if (target) {
+      openings.push({ ...o, wallIndex: target.j, offset: target.offset });
+      reattached++;
+    } else droppedOpenings++;
+  }
+  return { ok: true, ring, walls, openings, surfaceColors, edgesChanged, reattached, droppedOpenings, coloursLost };
+}
+
 /** A unique id from `mint`, skipping ids that `used` already holds; the winner joins `used`. */
 function mintUnique(mint: () => string, used: Set<string>): string {
   for (let i = 0; i < 10_000; i++) {
@@ -197,7 +359,7 @@ interface PlacedOpening {
  * merge is not first asked to clear its design. `options.mint` makes the ids (new opening ids, re-minted clashes); the default
  * is deterministic (`mg_<B spaceId>_<n>`).
  */
-export function mergeRoomIntoZone(a: MergeSide, b: MergeSide, options: { zoneName?: string; mint?: () => string } = {}): MergeResult {
+export function mergeRoomIntoZone(a: MergeSide, b: MergeSide, options: { zoneName?: string; mint?: () => string; forceUnion?: boolean } = {}): MergeResult {
   const fail = (code: MergeRefusal, details: Record<string, unknown>): MergeResult => ({ ok: false, code, details });
   const aDoc = a.document;
   const bDoc = b.document;
@@ -227,7 +389,9 @@ export function mergeRoomIntoZone(a: MergeSide, b: MergeSide, options: { zoneNam
   const cls = classifyNesting(aFloor, bRing);
   const nestingDetails = { kind: cls.kind, share: cls.share, ratio: cls.ratio, outside: cls.outside };
   if (cls.smaller === 'a') return fail('MERGE_NOT_NESTED', { ...nestingDetails, reason: 'B_LARGER' });
-  if (cls.kind !== 'NESTED') return fail('MERGE_NOT_NESTED', nestingDetails);
+  if (cls.kind !== 'NESTED' && cls.kind !== 'PARTIAL') return fail('MERGE_NOT_NESTED', nestingDetails);
+  // `forceUnion` is a test hook (stress test on a NESTED pair): the API never passes it.
+  const mode: 'CLIP' | 'UNION' = cls.kind === 'PARTIAL' || options.forceUnion === true ? 'UNION' : 'CLIP';
 
   const raised = bDoc.raisedAreas?.length ?? 0;
   const ceil = bDoc.ceilingAreas?.length ?? 0;
@@ -236,10 +400,22 @@ export function mergeRoomIntoZone(a: MergeSide, b: MergeSide, options: { zoneNam
   let n = 0;
   const mint = options.mint ?? (() => `mg_${b.spaceId}_${++n}`);
 
-  // ── B's wall openings, onto A's walls ──
-  const aWallCount = aFloor.length;
+  // ── UNION (spec §3.5): A's floor becomes union(A, B); A's walls, colours and openings follow ──
+  let union: UnionPlan | null = null;
+  if (mode === 'UNION') {
+    const planned = planUnion(aDoc, aWalls, bRing, mint);
+    if (!planned.ok) return fail(planned.code, planned.details);
+    union = planned;
+  }
+  /** The floor the merged room has: A's own (CLIP) or the union (UNION); in A's frame, counter-clockwise. */
+  const floor: readonly Vec2[] = union ? union.ring : aFloor;
+  const targetWalls: readonly Vec2[] = union ? union.ring : aWalls;
+  const keptOpenings: readonly RoomOpening[] = union ? union.openings : aDoc.openings;
+
+  // ── B's wall openings, onto the merged room's walls ──
+  const aWallCount = targetWalls.length;
   const onWall: PlacedOpening[][] = Array.from({ length: aWallCount }, () => []);
-  for (const o of aDoc.openings) if (o.wallIndex < aWallCount) onWall[o.wallIndex]!.push({ offset: o.offset, width: o.width });
+  for (const o of keptOpenings) if (o.wallIndex < aWallCount) onWall[o.wallIndex]!.push({ offset: o.offset, width: o.width });
   const openingIds = new Set<string>([...aDoc.openings.map((o) => o.id), ...(aDoc.structureOpenings ?? []).map((o) => o.id)]);
   const openingIdMap = new Map<string, string>();
   const movedOpenings: RoomOpening[] = [];
@@ -260,8 +436,8 @@ export function mergeRoomIntoZone(a: MergeSide, b: MergeSide, options: { zoneNam
     const mid: Vec2 = [(left[0] + right[0]) / 2, (left[1] + right[1]) / 2];
     let best: { j: number; d: number; lo: number; hi: number; len: number } | null = null;
     for (let j = 0; j < aWallCount; j++) {
-      const p0 = aWalls[j]!;
-      const p1 = aWalls[(j + 1) % aWallCount]!;
+      const p0 = targetWalls[j]!;
+      const p1 = targetWalls[(j + 1) % aWallCount]!;
       const len = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]);
       if (!(len > 0)) continue;
       const dirA: Vec2 = [(p1[0] - p0[0]) / len, (p1[1] - p0[1]) / len];
@@ -284,7 +460,7 @@ export function mergeRoomIntoZone(a: MergeSide, b: MergeSide, options: { zoneNam
     const overlap = (e: PlacedOpening) => Math.min(best!.hi, e.offset + e.width) - Math.max(best!.lo, e.offset);
     // The same opening as one of A's: they overlap by at least half of the narrower one (SHARED_OPENING_MERGE_RATIO).
     let same: { id: string; overlap: number } | null = null;
-    for (const e of aDoc.openings) {
+    for (const e of keptOpenings) {
       if (e.wallIndex !== best.j) continue;
       const lap = overlap(e);
       if (lap >= SHARED_OPENING_MERGE_RATIO * Math.min(width, e.width) - EPS && lap > 0 && (!same || lap > same.overlap)) same = { id: e.id, overlap: lap };
@@ -313,7 +489,7 @@ export function mergeRoomIntoZone(a: MergeSide, b: MergeSide, options: { zoneNam
   let droppedStructures = 0;
   for (const s of bDoc.structures ?? []) {
     const c = toA([s.x, s.z]);
-    if (!insideOrOn(c, aFloor)) {
+    if (!insideOrOn(c, floor)) {
       droppedStructures++;
       continue;
     }
@@ -344,7 +520,7 @@ export function mergeRoomIntoZone(a: MergeSide, b: MergeSide, options: { zoneNam
   // ── caps (only when something moves; a room that was over a cap already is not refused for it) ──
   const objectTotal = aDoc.capturedObjects.length + movedObjects.length;
   const structureTotal = (aDoc.structures?.length ?? 0) + movedStructures.length;
-  const openingTotal = aDoc.openings.length + movedOpenings.length;
+  const openingTotal = keptOpenings.length + movedOpenings.length;
   const structureOpeningTotal = (aDoc.structureOpenings?.length ?? 0) + movedStructureOpenings.length;
   if (
     (movedObjects.length > 0 && objectTotal > MERGE_MAX_OBJECTS) ||
@@ -366,7 +542,8 @@ export function mergeRoomIntoZone(a: MergeSide, b: MergeSide, options: { zoneNam
 
   // ── designs: an empty design never blocks (owner answer 1) ──
   if (b.hasLiveItemsDesign) return fail('ROOM_HAS_DESIGN', { roomId: b.roomId, name: b.name });
-  if (a.hasLiveItemsDesign && movedOpenings.length > 0) return fail('ROOM_HAS_DESIGN', { roomId: a.roomId, name: a.name });
+  // CLIP leaves A's floor alone, so A's design only blocks when an opening is put on its wall; UNION changes the floor, so it always blocks.
+  if (a.hasLiveItemsDesign && (movedOpenings.length > 0 || mode === 'UNION')) return fail('ROOM_HAS_DESIGN', { roomId: a.roomId, name: a.name });
 
   // ── zones ──
   const aZones: readonly RoomZone[] = aDoc.zones ?? [];
@@ -384,7 +561,7 @@ export function mergeRoomIntoZone(a: MergeSide, b: MergeSide, options: { zoneNam
     let ring: Vec2[] | null = null;
     let pieces = 0;
     try {
-      const before = intersectRings(roundRing(aFloor), roundRing(bRing));
+      const before = intersectRings(roundRing(floor), roundRing(bRing));
       const rest = opened(differenceMulti(before, ...aZones.map((z): MultiPoly2 => [[roundRing(z.polygon)]])));
       pieces = rest.length;
       if (rest.length === 1 && rest[0]!.length === 1) ring = cleanRing(rest[0]![0]!);
@@ -398,7 +575,7 @@ export function mergeRoomIntoZone(a: MergeSide, b: MergeSide, options: { zoneNam
       else if (polygonArea(ring) < ZONE_LIMITS.minArea - 1e-6) skip('TOO_SMALL');
       else if (minAreaRect(ring).width < ZONE_LIMITS.minWidth - 1e-6) skip('TOO_NARROW');
       else {
-        const checked = validateZones(aFloor, [...aZones, { id: zoneId, name: zoneName, roomType: b.roomType === 'TERRACE' || b.roomType === 'GARDEN' ? null : b.roomType, polygon: ring, source: 'USER' }]);
+        const checked = validateZones(floor, [...aZones, { id: zoneId, name: zoneName, roomType: b.roomType === 'TERRACE' || b.roomType === 'GARDEN' ? null : b.roomType, polygon: ring, source: 'USER' }]);
         if (checked.ok) zones = checked.zones;
         else skip('INVALID', checked.reason);
       }
@@ -413,11 +590,11 @@ export function mergeRoomIntoZone(a: MergeSide, b: MergeSide, options: { zoneNam
   });
   let keptFromB = 0;
   if (bOwn.length > 0 && zones.length < ZONE_LIMITS.maxZones) {
-    const clipped = clipZonesToFloor(aFloor, bOwn).zones;
+    const clipped = clipZonesToFloor(floor, bOwn).zones;
     const zoneIds = new Set(zones.map((z) => z.id));
     for (const z of clipped) {
       const id = zoneIds.has(z.id) ? mintUnique(mint, zoneIds) : (zoneIds.add(z.id), z.id);
-      const next = validateZones(aFloor, [...zones, { ...z, id }]);
+      const next = validateZones(floor, [...zones, { ...z, id }]);
       if (next.ok) {
         zones = next.zones;
         keptFromB++;
@@ -428,9 +605,15 @@ export function mergeRoomIntoZone(a: MergeSide, b: MergeSide, options: { zoneNam
   // ── the document ──
   const document: RoomDocument = {
     ...aDoc,
-    openings: [...aDoc.openings, ...movedOpenings],
+    openings: [...keptOpenings, ...movedOpenings],
     capturedObjects: [...aDoc.capturedObjects, ...movedObjects],
   };
+  if (union) {
+    document.floorPolygon = union.ring.map((p) => [p[0], p[1]] as Vec2);
+    if (union.walls) document.walls = union.walls;
+    if (union.surfaceColors) document.surfaceColors = union.surfaceColors;
+    else delete document.surfaceColors;
+  }
   if (aDoc.structures !== undefined || movedStructures.length > 0) document.structures = [...(aDoc.structures ?? []), ...movedStructures];
   if (aDoc.structureOpenings !== undefined || movedStructureOpenings.length > 0) document.structureOpenings = [...(aDoc.structureOpenings ?? []), ...movedStructureOpenings];
   if (aDoc.zones !== undefined || zones.length > 0) document.zones = zones;
@@ -447,7 +630,7 @@ export function mergeRoomIntoZone(a: MergeSide, b: MergeSide, options: { zoneNam
     zone: zoneRow ? { id: zoneId, name: zoneName, area: zoneRow.area } : null,
     ...(zoneSkipped ? { zoneSkipped } : {}),
     ...(zoneSkippedReason ? { zoneSkippedReason } : {}),
-    clippedArea: cls.outside,
+    clippedArea: union ? 0 : cls.outside,
     floorDelta,
     ...(ceilingWarning ? { ceilingChange: { from: bDoc.ceilingHeight, to: aDoc.ceilingHeight } } : {}),
     ceilingWarning,
@@ -457,6 +640,12 @@ export function mergeRoomIntoZone(a: MergeSide, b: MergeSide, options: { zoneNam
     duplicates,
     bZones: { kept: keptFromB, dropped: bOwn.length - keptFromB },
     mergedHasCapturedStair: hasCapturedStairs(mergedObjects),
+    mode,
+    newArea: polygonArea(floor as Vec2[]),
+    edgesChanged: union?.edgesChanged ?? 0,
+    openingsReattached: union?.reattached ?? 0,
+    openingsDropped: union?.droppedOpenings ?? 0,
+    coloursLost: union?.coloursLost ?? 0,
   };
   return { ok: true, document, openingIdMap, summary };
 }

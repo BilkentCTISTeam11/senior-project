@@ -3735,7 +3735,7 @@ export interface paths {
         put?: never;
         /**
          * Merge a nested room into the larger room as one zone (not undoable)
-         * @description P3-4d. The space in the path (B) is removed and becomes the zone `zm_<B space id>` of `intoSpaceId` (A): A’s floor, walls, wall ids, colours, ceiling height and doors stay (the part of B outside A’s floor is cut off); B’s captured objects, structures, interior openings and the wall openings that lie on a wall of A move into A (new opening ids). The server classifies the pair from the stored geometry (nested: at least 85 % of B inside A, B at most 80 % of A, at most 0.5 m² outside); the client’s preview is never trusted. Connections: those between A and B are deleted, those of B are re-pointed to A and become USER rows (duplicates dropped, STAIR rows kept, an opening that did not move is cleared and the row marked stale). A STAIR that starts in B needs A to be a stair room. Designs: an empty design of B goes with it, a design of B with at least one item blocks (409 ROOM_HAS_DESIGN, details roomId, name, count). One transaction: a rejection of the merged document is 422 MERGE_INVALID and nothing is written. dryRun true answers `{ merge }` (no home) after every check, takes no lock and writes nothing. A retry after a lost response (B gone, A carries the zone) answers 200 `{ home, replay: true }` before the baseUpdatedAt check and writes nothing; when the merge made no zone there is no marker and the retry is 404 NOT_FOUND (details.spaceId): reload the home. There is no undo; deleting the zone later does not bring B back.
+         * @description P3-4d. The space in the path (B) is removed and becomes the zone `zm_<B space id>` of `intoSpaceId` (A): A’s floor, walls, wall ids, colours, ceiling height and doors stay (the part of B outside A’s floor is cut off); B’s captured objects, structures, interior openings and the wall openings that lie on a wall of A move into A (new opening ids). The server classifies the pair from the stored geometry (nested: at least 85 % of B inside A, B at most 80 % of A, at most 0.5 m² outside: mode CLIP; partial: more than 30 % of B inside A and not nested or a duplicate: mode UNION, A’s floor becomes the union of both floors in one simple ring of at most 40 vertices, A’s walls keep their ids only where both ends are unchanged, wall colours follow their wall, A’s own doors follow a cut wall or are dropped, and a design of A with items blocks); the client’s preview is never trusted. The summary carries `mode`, `newArea`, `edgesChanged`, `openingsReattached`, `openingsDropped`, `coloursLost`. Connections: those between A and B are deleted, those of B are re-pointed to A and become USER rows (duplicates dropped, STAIR rows kept, an opening that did not move is cleared and the row marked stale). A STAIR that starts in B needs A to be a stair room. Designs: an empty design of B goes with it, a design of B with at least one item blocks (409 ROOM_HAS_DESIGN, details roomId, name, count). One transaction: a rejection of the merged document is 422 MERGE_INVALID and nothing is written. dryRun true answers `{ merge }` (no home) after every check, takes no lock and writes nothing. A retry after a lost response (B gone, A carries the zone) answers 200 `{ home, replay: true }` before the baseUpdatedAt check and writes nothing; when the merge made no zone there is no marker and the retry is 404 NOT_FOUND (details.spaceId): reload the home. There is no undo; deleting the zone later does not bring B back.
          */
         post: operations["HomeMergeController_mergeSpace_v1"];
         delete?: never;
@@ -9156,10 +9156,14 @@ export interface components {
             ceilingWarning: boolean;
             /** @description m²: the part of the removed room outside A's floor, cut off */
             clippedArea: number;
+            /** @description UNION: A's wall colours on a changed wall, gone; 0 for CLIP */
+            coloursLost: number;
             connections: components["schemas"]["MergeConnectionsResponse"];
             dropped: components["schemas"]["MergeDroppedResponse"];
             /** @description Pairs of captured boxes (one per room) that look like the same object scanned twice; kept, the capture check asks */
             duplicates: number;
+            /** @description UNION: A's walls that no longer exist as they were (an end moved, cut or swallowed); 0 for CLIP */
+            edgesChanged: number;
             /** @description m: the removed room's floor height minus A's; its objects move by it, a stair from or to it changes its rise by the same amount */
             floorDelta: number;
             /** Format: uuid */
@@ -9168,7 +9172,18 @@ export interface components {
             matchedOpenings: number;
             /** @description A visible captured stair is in the merged room (a stair from the removed room needs a stair room) */
             mergedHasCapturedStair: boolean;
+            /**
+             * @description CLIP: the removed room lies inside A, A's floor is unchanged. UNION: the rooms overlap partly, A's floor becomes the union of both
+             * @enum {string}
+             */
+            mode: "CLIP" | "UNION";
             moved: components["schemas"]["MergeMovedResponse"];
+            /** @description m²: A's floor area after the merge (CLIP: unchanged) */
+            newArea: number;
+            /** @description UNION: A's own doors and windows that lost their wall and are removed; 0 for CLIP */
+            openingsDropped: number;
+            /** @description UNION: A's own doors and windows that follow a cut wall onto the new edge that still carries them; 0 for CLIP */
+            openingsReattached: number;
             /** Format: uuid */
             removedSpaceId: string;
             /** @description The zone the removed room became; null when it did not validate (zoneSkipped says why) */
@@ -18834,7 +18849,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description MERGE_NOT_NESTED (details.reason NOT_PLACED, DIFFERENT_LEVEL, INVALID_DOCUMENT, INVALID_GEOMETRY, B_LARGER, or kind/share/ratio/outside), MERGE_FLOOR_MISMATCH, MERGE_KIND_MISMATCH, MERGE_HAS_AREAS, MERGE_TOO_LARGE, MERGE_NOT_ONE_PIECE, MERGE_INVALID (details.code: the room validator that rejected the merged document), STAIR_ROOM_NOT_ELIGIBLE (details.spaceId: B starts a stair and A is not a stair room) */
+            /** @description MERGE_NOT_NESTED (neither nested nor partial; details.reason NOT_PLACED, DIFFERENT_LEVEL, INVALID_DOCUMENT, INVALID_GEOMETRY, B_LARGER, or kind/share/ratio/outside), MERGE_FLOOR_MISMATCH, MERGE_KIND_MISMATCH, MERGE_HAS_AREAS, MERGE_TOO_LARGE (also: a UNION floor over 40 vertices, details.vertices), MERGE_NOT_ONE_PIECE (UNION: the union has a hole; details.holes), MERGE_INVALID (details.code: the room validator that rejected the merged document), STAIR_ROOM_NOT_ELIGIBLE (details.spaceId: B starts a stair and A is not a stair room) */
             422: {
                 headers: {
                     [name: string]: unknown;
