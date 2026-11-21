@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { mergeMeshData, type MeshData } from '../extrude';
 import { MATERIAL_SLOTS, type HandleStyle, type MaterialSlot } from './constants';
-import { boxMesh, meshTriangles, partsToMeshData } from './mesh';
+import { boxMesh, meshTriangles, partAtFace, partsToMeshData, partsToMeshSet } from './mesh';
 import { carcassLayout, type CarcassInput, type Part } from './parts';
 import { defaultOptions, loadRenodaLine, optionCombos, sizesOf, type LineTemplate } from './lineData.testkit';
 
@@ -110,5 +110,86 @@ describe('CV3-02a partsToMeshData and budgets (§6)', () => {
     expect(triangles).toBeLessThanOrEqual(15_000);
     expect(meshes).toBeLessThanOrEqual(100);
     expect({ triangles, meshes }).toMatchSnapshot();
+  });
+});
+
+describe('CV3-09b1 mesh filter and part ranges (§4.4, reviews R6, R12)', () => {
+  const part = (key: string, slot: MaterialSlot, extra: Partial<Part> = {}): Part => ({
+    key,
+    role: 'SIDE',
+    kind: 'PANEL',
+    visible: true,
+    sizeMm: [7200, 5800, 180],
+    thicknessAxis: 'x',
+    positionMm: [0, 4600, 0],
+    slot,
+    grainAlongLength: true,
+    ...extra,
+  });
+  const list = [part('a', 'carcass'), part('drawer', 'carcass', { role: 'DRAWER_BOX', visible: false, group: 'g1', zone: 'b1z1' }), part('b', 'front'), part('c', 'carcass'), part('rail', 'metal', { role: 'HANGING_RAIL' })];
+
+  it('the default filter is the visible flag: a hidden drawer box is in no mesh and no range', () => {
+    const set = partsToMeshSet(list);
+    expect(Object.keys(set.meshes).sort()).toEqual(['carcass', 'front', 'metal']);
+    expect(set.partRanges.carcass!.map((r) => r.key)).toEqual(['a', 'c']);
+    expect(partsToMeshData(list)).toEqual(set.meshes);
+  });
+
+  it('a predicate replaces the visibility test: hidden parts can be drawn, visible ones left out (per-group meshes)', () => {
+    const open = partsToMeshSet(list, (p) => p.group === 'g1');
+    expect(Object.keys(open.meshes)).toEqual(['carcass']);
+    expect(open.partRanges.carcass).toEqual([{ key: 'drawer', start: 0, count: 12 }]);
+    const everything = partsToMeshSet(list, () => true);
+    expect(everything.partRanges.carcass!.map((r) => r.key)).toEqual(['a', 'drawer', 'c']);
+    const staticOnly = partsToMeshSet(list, (p) => p.visible && p.group === undefined);
+    expect(staticOnly.partRanges.carcass!.map((r) => r.key)).toEqual(['a', 'c']);
+    expect(partsToMeshSet(list, () => false).meshes).toEqual({});
+  });
+
+  it('keeps the new part fields (zone, group) on the Part and the metal slot last in MATERIAL_SLOTS', () => {
+    expect(list[1]).toMatchObject({ zone: 'b1z1', group: 'g1' });
+    expect(MATERIAL_SLOTS).toEqual(['carcass', 'front', 'handle', 'glass', 'metal']);
+  });
+
+  it('ranges are sorted, contiguous and cover each slot index buffer exactly, for every kitchen template and size', () => {
+    for (const t of data.templates)
+      for (const width of sizesOf(t.payload.params.width))
+        for (const inRun of [false, true]) {
+          const parts = carcassLayout(inputOf(t, { width, inRun, options: { ...defaultOptions(t.payload) } })).parts;
+          const { meshes, partRanges } = partsToMeshSet(parts);
+          expect(Object.keys(partRanges).sort()).toEqual(Object.keys(meshes).sort());
+          for (const [slot, ranges] of Object.entries(partRanges) as [MaterialSlot, { key: string; start: number; count: number }[]][]) {
+            let next = 0;
+            for (const r of ranges) {
+              expect(r.start).toBe(next);
+              expect(r.count).toBe(12);
+              next += r.count;
+            }
+            expect(next * 3).toBe(meshes[slot]!.indices.length);
+            expect(ranges.map((r) => r.key)).toEqual(parts.filter((p) => p.slot === slot).map((p) => p.key));
+          }
+        }
+  });
+
+  it('a triangle index resolves to the part that drew it (face → part key, for tap-to-toggle)', () => {
+    const { meshes, partRanges } = partsToMeshSet(list, () => true);
+    const ranges = partRanges.carcass!;
+    expect(partAtFace(ranges, 0)?.key).toBe('a');
+    expect(partAtFace(ranges, 11)?.key).toBe('a');
+    expect(partAtFace(ranges, 12)?.key).toBe('drawer');
+    expect(partAtFace(ranges, 35)?.key).toBe('c');
+    expect(partAtFace(ranges, 36)).toBeUndefined();
+    expect(partAtFace(ranges, -1)).toBeUndefined();
+    expect(meshes.carcass!.indices.length / 3).toBe(36);
+  });
+
+  it('the ranges follow the part boxes: a face index lands on a triangle whose vertices lie inside that part', () => {
+    const parts = [part('left', 'carcass', { positionMm: [-20000, 0, 0] }), part('right', 'carcass', { positionMm: [20000, 0, 0] })];
+    const { meshes, partRanges } = partsToMeshSet(parts);
+    const m = meshes.carcass!;
+    for (let tri = 0; tri < m.indices.length / 3; tri++) {
+      const x = m.positions[m.indices[tri * 3]! * 3]!;
+      expect(partAtFace(partRanges.carcass!, tri)?.key).toBe(x < 0 ? 'left' : 'right');
+    }
   });
 });

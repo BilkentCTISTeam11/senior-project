@@ -66,6 +66,8 @@ export function configuredModulePlan(
     handle: cabinetLookOf('handle', handle),
     // Glass is chosen by the `glass` option, never a finish (CV3-02 §7).
     glass: cabinetLookOf('glass'),
+    // CV3-09b1 (R21): storage rails and frames; no kitchen part uses it, so no mesh is built for it.
+    metal: cabinetLookOf('metal'),
   };
   return {
     input,

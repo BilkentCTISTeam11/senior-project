@@ -649,6 +649,11 @@ export const CABINET_MATERIALS: Readonly<Record<CabinetMaterialKey | WorktopMate
   // Push-open has no hardware; until its own geometry exists it is drawn as the closest handle (a bar), see 05a5a notes.
   'handle.push-open': { color: '#8c8f93', roughness: 0.4 },
   'glass.clear': { color: '#dfe9ec', roughness: 0.05, opacity: 0.3 },
+  // CV3-09b1 (review R21): the storage `metal` slot (rails, tracks, glass-door frames). Kitchen modules emit no metal part, so
+  // these are unused until the storage generators (09b2) exist; flat colours, not metallic (no environment map, as handles).
+  'metal.chrome': { color: '#b4b7ba', roughness: 0.35 },
+  'metal.black': { color: '#1f1f1f', roughness: 0.45 },
+  'metal.bronze': { color: '#7a5c3e', roughness: 0.45 },
   // CV3-04 §5: the run worktop finishes (flat colours; oak shares the procedural grain, no new textures or licences).
   'worktop.white-stone': { color: '#e9e6df', roughness: 0.55 },
   'worktop.grey-concrete': { color: '#9b9a96', roughness: 0.8 },
@@ -668,6 +673,7 @@ export const CABINET_SLOT_DEFAULTS: Readonly<Record<CabinetLookSlot, CabinetMate
   front: 'front.white-matt',
   handle: 'handle.bar-steel',
   glass: 'glass.clear',
+  metal: 'metal.chrome',
   worktop: WORKTOP_DEFAULT_MATERIAL_KEY,
 };
 

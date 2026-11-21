@@ -1,6 +1,6 @@
 /**
  * CV3-02a §6 — Part list → mesh data. Each Part is a box (6 quads, 12 triangles, flat normals, the `extrude.ts` quad
- * convention); parts are merged per material slot, so a module is at most four meshes (carcass, front, handle, glass).
+ * convention); parts are merged per material slot, so a module is at most five meshes (carcass, front, handle, glass, metal; kitchen modules never use metal).
  * UVs are in metres; the texture's U axis follows the grain (the Part's length, or its width when the grain runs across),
  * so wood grain runs the right way on every face that shows it.
  */
@@ -61,14 +61,66 @@ export function boxMesh(
   return mergeMeshData(faces);
 }
 
-/** One merged mesh per material slot that has visible parts; slots without parts are absent (never an empty mesh). */
-export function partsToMeshData(parts: readonly Part[]): Partial<Record<MaterialSlot, MeshData>> {
-  const out: Partial<Record<MaterialSlot, MeshData>> = {};
+/** Which triangles of a slot mesh belong to a Part: `start` and `count` are in triangles (index buffer / 3). */
+export interface PartRange {
+  key: string;
+  start: number;
+  count: number;
+}
+
+export type PartMeshFilter = (part: Part) => boolean;
+
+/** CV3-02 default: only parts marked visible are drawn. */
+export const VISIBLE_PARTS: PartMeshFilter = (p) => p.visible;
+
+/** The slot meshes of a Part list and, per slot, the triangle range of every part (CV3-09 §4.4, review R6). */
+export interface PartMeshSet {
+  meshes: Partial<Record<MaterialSlot, MeshData>>;
+  /** Per slot, sorted by `start`, contiguous: the ranges cover the slot's index buffer exactly. Parts appear in Part order. */
+  partRanges: Partial<Record<MaterialSlot, PartRange[]>>;
+}
+
+/**
+ * One merged mesh per material slot that has drawn parts; slots without parts are absent (never an empty mesh). `filter`
+ * replaces the visibility test (default `p => p.visible`; review R12), so the web can build the closed, static and
+ * per-group meshes of one Part list, drawing hidden drawer boxes only while their group is open. `partRanges` lets a
+ * raycast `faceIndex` on a merged mesh resolve to a part key (and through it `Part.group`).
+ */
+export function partsToMeshSet(parts: readonly Part[], filter: PartMeshFilter = VISIBLE_PARTS): PartMeshSet {
+  const meshes: Partial<Record<MaterialSlot, MeshData>> = {};
+  const partRanges: Partial<Record<MaterialSlot, PartRange[]>> = {};
   for (const slot of MATERIAL_SLOTS) {
-    const boxes = parts.filter((p) => p.visible && p.slot === slot).map((p) => boxMesh(p.sizeMm, p.positionMm, p.thicknessAxis, p.grainAlongLength));
-    if (boxes.length) out[slot] = mergeMeshData(boxes);
+    const drawn = parts.filter((p) => p.slot === slot && filter(p));
+    if (!drawn.length) continue;
+    const boxes = drawn.map((p) => boxMesh(p.sizeMm, p.positionMm, p.thicknessAxis, p.grainAlongLength));
+    meshes[slot] = mergeMeshData(boxes);
+    let start = 0;
+    partRanges[slot] = drawn.map((p, i) => {
+      const count = boxes[i]!.indices.length / 3;
+      const range = { key: p.key, start, count };
+      start += count;
+      return range;
+    });
   }
-  return out;
+  return { meshes, partRanges };
+}
+
+/** The slot meshes alone (`partsToMeshSet(...).meshes`). */
+export const partsToMeshData = (parts: readonly Part[], filter?: PartMeshFilter): Partial<Record<MaterialSlot, MeshData>> =>
+  partsToMeshSet(parts, filter).meshes;
+
+/** The part whose triangle range holds `faceIndex` (binary search over `partRanges` of one slot), or undefined. */
+export function partAtFace(ranges: readonly PartRange[], faceIndex: number): PartRange | undefined {
+  let lo = 0;
+  let hi = ranges.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    const r = ranges[mid]!;
+    if (faceIndex < r.start) hi = mid - 1;
+    else if (faceIndex >= r.start + r.count) lo = mid + 1;
+    else return r;
+  }
+  return undefined;
 }
 
 /** Triangles of a slot mesh set (budget checks, the dev overlay). */
