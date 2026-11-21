@@ -13,7 +13,8 @@ import { JUDGE_FLAW_CODES, JUDGE_SEVERITIES, JUDGE_VIEWS } from './codes';
  * (`x0`, `y0`, `x1`, `y1`) instead of a four-item array; there is no `schema` field (the version is the prompt's, stored with
  * the step). No union and no optional property: the schema has 0 of the 16 unions the provider admits.
  */
-export const REFINE_SCHEMA_VERSION = 'refine-inspect-v1';
+/** v2 (slice 3): every finding also names the material the cited photos show at its part (`material`). */
+export const REFINE_SCHEMA_VERSION = 'refine-inspect-v2';
 
 export const REFINE_PRODUCT_KINDS = ['CANTILEVER_CHAIR', 'FOUR_LEG_CHAIR', 'TABLE', 'OTHER'] as const;
 export const REFINE_PARTS = ['FLOOR', 'WALL', 'DEBRIS', 'LEG', 'SLED_RUNNER', 'CANTILEVER_TUBE', 'STRETCHER', 'RAIL', 'ARM_TUBE', 'SEAT', 'BACK', 'ARM', 'TOP', 'PANEL', 'OTHER'] as const;
@@ -21,6 +22,14 @@ export const REFINE_SHAPES = ['ROUND_TUBE', 'SQUARE_TUBE', 'FLAT', 'SOFT', 'OTHE
 export const REFINE_ACTIONS = ['REMOVE_SURROUNDINGS', 'REMOVE_PIECE', 'CLOSE_OPENING', 'CAP_TUBE_END', 'SMOOTH', 'FLATTEN', 'REMOVE_MEMBRANE', 'REPLACE_PART', 'NONE'] as const;
 export const REFINE_CONFIDENCE = ['HIGH', 'MEDIUM', 'LOW'] as const;
 export const REFINE_VERDICTS = ['FIXED', 'NOT_FIXED', 'WORSE'] as const;
+/**
+ * Slice 3 (rules 33 b, 34 b): the material the cited photos show at a finding's part, from our list. Only CHROME decides
+ * anything yet: a replaced tube then takes `metal_chrome` from the material list instead of the scan's own colour (a scanned
+ * chrome texture is mottled reflections). Required on every finding (the schema has no optional property); UNKNOWN when the
+ * photos do not show it.
+ */
+export const REFINE_MATERIALS = ['CHROME', 'BRUSHED_METAL', 'PAINTED_METAL', 'WOOD', 'PLASTIC', 'FABRIC', 'LEATHER', 'UNKNOWN'] as const;
+export type RefineMaterial = (typeof REFINE_MATERIALS)[number];
 
 export type RefinePart = (typeof REFINE_PARTS)[number];
 export type RefineShape = (typeof REFINE_SHAPES)[number];
@@ -42,6 +51,7 @@ export const refineAnswerShape = z.strictObject({
     severity: z.enum(JUDGE_SEVERITIES),
     part: z.enum(REFINE_PARTS),
     shape: z.enum(REFINE_SHAPES),
+    material: z.enum(REFINE_MATERIALS),
     regions: z.array(z.strictObject({ view: z.enum(JUDGE_VIEWS), x0: fraction, y0: fraction, x1: fraction, y1: fraction })),
     frames: z.array(z.number().int()),
     action: z.enum(REFINE_ACTIONS),

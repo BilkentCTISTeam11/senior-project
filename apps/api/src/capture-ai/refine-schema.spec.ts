@@ -3,7 +3,7 @@ import { MAX_OPTIONAL_PARAMS, MAX_UNION_PARAMS } from '../ai/provider-schema';
 import { REFINE_SCHEMA, refineAnswerOf, refineProvider } from './refine-schema';
 
 const finding = (change: Record<string, unknown> = {}) => ({
-  id: 'f1', code: 'SURROUNDINGS_FUSED', severity: 'major', part: 'FLOOR', shape: 'FLAT',
+  id: 'f1', code: 'SURROUNDINGS_FUSED', severity: 'major', part: 'FLOOR', shape: 'FLAT', material: 'UNKNOWN',
   regions: [{ view: 'bottom', x0: 0.1, y0: 0.2, x1: 0.9, y1: 0.8 }], frames: [2], action: 'REMOVE_SURROUNDINGS', confidence: 'HIGH', ...change,
 });
 const answer = (change: Record<string, unknown> = {}) => ({ score: 64, productKind: 'CANTILEVER_CHAIR', findings: [finding()], previous: [], ...change });
@@ -27,6 +27,8 @@ describe('OC-11 slice 2a: the INSPECT answer (refine-inspect-v1)', () => {
     ['a score above 100', answer({ score: 101 })],
     ['a negative score', answer({ score: -1 })],
     ['an unknown code', answer({ findings: [finding({ code: 'SMUDGE' })] })],
+    ['an unknown material (slice 3: a closed list)', answer({ findings: [finding({ material: 'GOLD' })] })],
+    ['a finding without its material', answer({ findings: [{ ...finding(), material: undefined }] })],
     ['an unknown key (free text)', answer({ note: 'looks fine' })],
     ['a finding with a note', answer({ findings: [{ ...finding(), note: 'x' }] })],
   ])('refuses %s (the call is then invalid output)', (_name, value) => {

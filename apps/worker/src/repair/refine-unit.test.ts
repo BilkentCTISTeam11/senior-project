@@ -8,7 +8,7 @@ vi.mock('../convert.js', () => ({
   ConversionError: class extends Error { constructor(message: string, readonly code = 'CONVERSION_FAILED') { super(message); } },
 }));
 import { applyRefineT1, renderCandidate, REPAIR_MAIN_MARKER, repairDefinitions, sideDownRotation, turnSideDown, withGrid } from './refine.js';
-import { checksPassed, refineStepChecks } from './refine-checks.js';
+import { checksPassed, refineStepChecks, TUBE_LIMITS } from './refine-checks.js';
 import { refinePlanSchema } from './refine-contracts.js';
 import { VIEWS } from './contracts.js';
 
@@ -22,16 +22,26 @@ const metrics = (change: Record<string, unknown> = {}) => ({
 });
 
 describe('refine.py through the workspace', () => {
-  it('runs analyse.py, repair.py\'s definitions only, then refine.py, with one JSON argument of fixed keys', async () => {
+  it('runs analyse.py, floor.py, repair.py\'s definitions only, tube.py, then refine.py, with one JSON argument of fixed keys', async () => {
     workspace.mockResolvedValue({ 'model.glb': Buffer.from('out'), 'metrics.json': Buffer.from(JSON.stringify(metrics())) });
     const result = await applyRefineT1(Buffer.from('in'), [{ id: 'o1', op: 'close_hole', regions: [{ view: 'front', box: [0.4, 0.4, 0.6, 0.6] }] }], frame, 'back');
     const [, from, python, outputs, args] = workspace.mock.calls[0]!;
     expect([from, outputs]).toEqual(['glb', ['model.glb', 'metrics.json']]);
-    expect(JSON.parse(args[0])).toEqual({ operations: [], surfaceArea: 0, refine: { frame, closedSide: 'back', ops: [{ id: 'o1', op: 'close_hole', regions: [{ view: 'front', box: [0.4, 0.4, 0.6, 0.6] }] }] } });
+    expect(JSON.parse(args[0])).toEqual({ operations: [], surfaceArea: 0, refine: { frame, closedSide: 'back', tubeLimits: { ...TUBE_LIMITS },
+      ops: [{ id: 'o1', op: 'close_hole', regions: [{ view: 'front', box: [0.4, 0.4, 0.6, 0.6] }] }] } });
     expect(python).not.toContain(REPAIR_MAIN_MARKER);
     expect(python.indexOf('def neighbour_colour(')).toBeLessThan(python.indexOf("REFINE = report['refine']"));
-    expect(python).not.toContain('def remove_floor(');
+    // floor.py only defines its functions (tube.py reuses its circle fit); refine.py never calls `remove_floor`.
+    expect(python.indexOf('def floor_fit_circle(')).toBeLessThan(python.indexOf('def tube_replace('));
+    expect(python.indexOf('def tube_replace(')).toBeLessThan(python.indexOf("REFINE = report['refine']"));
+    expect(python.slice(python.indexOf("REFINE = report['refine']"))).not.toContain('remove_floor(');
     expect(result.metrics.operations[0]!.status).toBe('APPLIED');
+  });
+  it('a replace_tube carries its part kind and material', async () => {
+    workspace.mockResolvedValue({ 'model.glb': Buffer.from('out'), 'metrics.json': Buffer.from(JSON.stringify(metrics({ kind: 'refine-t3', operations: [] }))) });
+    const regions = [{ view: 'left' as const, box: [0.2, 0.8, 0.8, 0.95] as [number, number, number, number] }, { view: 'bottom' as const, box: [0.7, 0.2, 0.85, 0.8] as [number, number, number, number] }];
+    await applyRefineT1(Buffer.from('in'), [{ id: 'o1', op: 'replace_tube', regions, part: 'SLED_RUNNER', material: 'metal_chrome' }], frame, null);
+    expect(JSON.parse(workspace.mock.calls[0]![4][0]).refine.ops[0]).toEqual({ id: 'o1', op: 'replace_tube', regions, part: 'SLED_RUNNER', material: 'metal_chrome' });
   });
   it('repair.py\'s main section starts at its marker, exactly once', async () => {
     const source = await readFile(new URL('./repair.py', import.meta.url), 'utf8');
@@ -119,10 +129,63 @@ describe('the step checks (R6.2)', () => {
   });
 });
 
+describe('the step checks of a replaced tube (slice 3)', () => {
+  const declared = { width: 0.5, depth: 0.5, height: 0.5 };
+  const size = { width: 0.5, depth: 0.5, height: 0.5 };
+  const fit = {
+    slices: 50, kept: 45, coverage: 0.9, rmsKept: 0.0012, radius: 0.012, radiusSpread: 0.001, gap: 0, cutLoops: 2,
+    joins: [{ step: 0.0005, max: 0.001, vertices: 24 }, { step: 0.0008, max: 0.002, vertices: 24 }], crossings: 0, insideFaces: 0, envelopeShare: 1, removedOutsideRegion: 0,
+  };
+  const tube = (change: Record<string, unknown> = {}) => metrics({ kind: 'refine-t3', operations: [{ id: 'o1', op: 'replace_tube', status: 'APPLIED', code: null, targets: [],
+    addedFaces: 2000, removedFaces: 900, addedArea: 0.02, removedArea: 0.02, fit: { ...fit, ...change } }],
+  before: { faces: 1000, boundaryEdges: 0, nonManifoldEdges: 0, components: 1, surfaceArea: 1.4 },
+  after: { faces: 2100, boundaryEdges: 0, nonManifoldEdges: 0, components: 1, surfaceArea: 1.4 }, sourceFaces: { before: 1000, removed: 900, after: 100 } });
+  const failed = (m: unknown) => refineStepChecks({ declared, base: size, candidate: size, issues: [], metrics: m as never }).filter((c) => !c.ok).map((c) => c.code);
+  it('a good replacement passes every check, the tube checks included', () => {
+    const checks = refineStepChecks({ declared, base: size, candidate: size, issues: [], metrics: tube() as never });
+    expect(checks.map((c) => c.code)).toEqual(expect.arrayContaining(['TUBE_FIT', 'TUBE_ENVELOPE', 'TUBE_JOINS', 'TUBE_CLEAR', 'TUBE_IN_REGION', 'TUBE_REMOVAL_SHARE']));
+    expect(checksPassed(checks)).toBe(true);
+  });
+  it.each([
+    ['a fit residual over 3 mm', { rmsKept: 0.0031 }, 'TUBE_FIT'],
+    ['radii that disagree', { radiusSpread: TUBE_LIMITS.radiusSpread + 0.001 }, 'TUBE_FIT'],
+    ['too few kept sections', { coverage: 0.39 }, 'TUBE_FIT'],
+    ['the new tube outside the old one', { envelopeShare: 0.9 }, 'TUBE_ENVELOPE'],
+    ['a gap too long to bridge', { gap: 0.07 }, 'TUBE_ENVELOPE'],
+    ['a join that does not meet the tube', { joins: [{ step: 0.004, max: 0.006, vertices: 20 }, fit.joins[1]] }, 'TUBE_JOINS'],
+    ['a part passed through', { crossings: 3 }, 'TUBE_CLEAR'],
+    ['kept faces left inside it', { insideFaces: 1 }, 'TUBE_CLEAR'],
+    ['a face removed outside the region', { removedOutsideRegion: 1 }, 'TUBE_IN_REGION'],
+  ])('fails on %s', (_name, change, code) => {
+    expect(failed(tube(change))).toEqual([code]);
+  });
+  it('more than a quarter of the surface replaced fails', () => {
+    const m = tube();
+    m.operations[0]!.removedArea = 0.4;
+    expect(failed(m)).toEqual(['TUBE_REMOVAL_SHARE']);
+  });
+});
+
 describe('the plan the worker reads', () => {
   const op = { id: 'o1', op: 'close_hole', findingId: 'f1', code: 'HOLE', part: 'BACK', action: 'CLOSE_OPENING', frames: [2], regions: [{ view: 'front', box: [0.1, 0.1, 0.2, 0.2] }] };
   it('parses the API\'s plan-v1', () => {
     expect(refinePlanSchema.safeParse({ version: 'plan-v1', tier: 'T1', ops: [op] }).success).toBe(true);
+  });
+  const tube = { ...op, op: 'replace_tube', code: 'MELTED_SURFACE', part: 'SLED_RUNNER', action: 'REPLACE_PART', material: 'metal_chrome',
+    regions: [{ view: 'left', box: [0.2, 0.8, 0.8, 0.95] }, { view: 'bottom', box: [0.7, 0.2, 0.85, 0.8] }] };
+  it('parses the API\'s plan-v2: a T1 step and a T3 step', () => {
+    expect(refinePlanSchema.safeParse({ version: 'plan-v2', tier: 'T1', ops: [op] }).success).toBe(true);
+    expect(refinePlanSchema.safeParse({ version: 'plan-v2', tier: 'T3', ops: [tube] }).success).toBe(true);
+  });
+  it.each([
+    ['a T3 op in plan-v1', { version: 'plan-v1', tier: 'T3', ops: [tube] }],
+    ['tiers mixed in one step', { version: 'plan-v2', tier: 'T3', ops: [tube, { ...op, id: 'o2' }] }],
+    ['a T1 step with a T3 op', { version: 'plan-v2', tier: 'T1', ops: [tube] }],
+    ['a tube without a material', { version: 'plan-v2', tier: 'T3', ops: [{ ...tube, material: undefined }] }],
+    ['a tube located in one view', { version: 'plan-v2', tier: 'T3', ops: [{ ...tube, regions: [tube.regions[0]] }] }],
+    ['a tube in two views along one axis', { version: 'plan-v2', tier: 'T3', ops: [{ ...tube, regions: [tube.regions[0], { view: 'right', box: [0.2, 0.8, 0.8, 0.95] }] }] }],
+  ])('refuses %s', (_name, plan) => {
+    expect(refinePlanSchema.safeParse(plan).success).toBe(false);
   });
   it.each([
     ['an unknown op', { ops: [{ ...op, op: 'smooth_region' }] }],

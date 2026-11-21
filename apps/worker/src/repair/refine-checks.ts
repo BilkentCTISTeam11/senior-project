@@ -28,6 +28,52 @@ const DECLARED_SLACK = 0.005;
 
 export interface RefineCheck { code: string; ok: boolean; detail?: string }
 
+/**
+ * Slice 3 (T3, `replace_tube`): the limits of a replaced tube, in metres, shares and degrees. Sent to `tube.py`, which refuses
+ * an operation that breaks one (so one bad tube does not cost the step), and applied again here to what it measured.
+ *  - sliceRms: a cross-section is kept when its circle fits within this rms (R4: 2 mm; 2.5 mm, measured on the owner's chair
+ *    of 2026-11-16, whose sound chrome sections fit at about 1.2 / 2.4 / 4.7 mm p10 / p50 / p90, see the as-built);
+ *  - fitRms: the kept sections' rms together (R4: <= 3 mm RMS); radiusSpread: p90 - p10 of the kept radii after the taper;
+ *  - minCoverage: kept sections cover at least this share of the span (R4: 40 %);
+ *  - maxBridge: an unkept run longer than this ends the tube there; maxGap: at most this much of the span with no surface at
+ *    all (a broken-off piece is bridged only between kept ends seen in the scan); maxBridgeTurn: a bridge's end tangents turn
+ *    at most this far from its chord (no invented bend);
+ *  - min/maxRadius: what a tube, rod, leg or rail is here;
+ *  - envelopeTol, minEnvelopeShare: where old surface existed, the new tube's vertices lie inside it or within the tolerance
+ *    of it (the new tube stays inside the old one);
+ *  - joinStep: at each end, the cut loop's median radial mismatch with the new tube (R4: the join's gap <= 3 mm);
+ *  - maxRemovalShare: the step's replaced surface at most 25 % of the model (R4: "more than 25 % of the surface" refused);
+ *  - twinRadius / twinShare: two tubes of one part kind in a step agree in radius within max(2 mm, 20 %).
+ */
+export const TUBE_LIMITS = {
+  sliceRms: 0.0025, fitRms: 0.003, radiusSpread: 0.003, minCoverage: 0.4, maxBridge: 0.15, maxGap: 0.06, maxBridgeTurn: 60,
+  minRadius: 0.004, maxRadius: 0.04, envelopeTol: 0.004, minEnvelopeShare: 0.95, joinStep: 0.003, maxRemovalShare: 0.25,
+  twinRadius: 0.002, twinShare: 0.2,
+} as const;
+
+/** The checks of the applied `replace_tube` operations (on what tube.py measured; a missing number fails). */
+export function tubeChecks(metrics: RefineMetrics): RefineCheck[] {
+  const tubes = metrics.operations.filter((o) => o.op === 'replace_tube' && o.status === 'APPLIED');
+  if (tubes.length === 0) return [];
+  const failed = (test: (fit: NonNullable<RefineMetrics['operations'][number]['fit']>) => boolean) =>
+    tubes.filter((o) => !o.fit || !test(o.fit)).map((o) => o.id);
+  const L = TUBE_LIMITS;
+  const rows: [string, string[]][] = [
+    ['TUBE_FIT', failed((f) => f.kept >= 4 && (f.rmsKept ?? Infinity) <= L.fitRms + 1e-9 && (f.radiusSpread ?? Infinity) <= L.radiusSpread + 1e-9
+      && (f.coverage ?? 0) >= L.minCoverage && (f.radius ?? 0) >= L.minRadius && (f.radius ?? Infinity) <= L.maxRadius)],
+    ['TUBE_ENVELOPE', failed((f) => (f.envelopeShare ?? 0) >= L.minEnvelopeShare && (f.gap ?? Infinity) <= L.maxGap + 1e-9)],
+    ['TUBE_JOINS', failed((f) => f.cutLoops === 2 && f.joins?.length === 2 && f.joins.every((j) => j.step <= L.joinStep + 1e-9))],
+    ['TUBE_CLEAR', failed((f) => f.crossings === 0 && f.insideFaces === 0)],
+    ['TUBE_IN_REGION', failed((f) => f.removedOutsideRegion === 0)],
+  ];
+  const surface = metrics.before.surfaceArea || 1;
+  const removed = tubes.reduce((sum, o) => sum + o.removedArea, 0);
+  return [
+    ...rows.map(([code, ids]) => ({ code, ok: ids.length === 0, ...(ids.length ? { detail: ids.join(',') } : {}) })),
+    { code: 'TUBE_REMOVAL_SHARE', ok: removed <= L.maxRemovalShare * surface },
+  ];
+}
+
 const ratio = (a: number, b: number) => Math.max(a, b) / Math.max(1e-6, Math.min(a, b));
 /** Per axis (width, depth, height) the ratio to the declared size, in the orientation that fits `size` best. */
 function declaredRatios(size: Size, declared: DeclaredSize, turned?: boolean): { turned: boolean; ratios: [number, number, number] } {
@@ -78,6 +124,7 @@ export function refineStepChecks(input: {
     checks.push({ code: 'WATERTIGHT_NOT_WORSE', ok: after.boundaryEdges <= before.boundaryEdges && after.nonManifoldEdges <= before.nonManifoldEdges });
     checks.push({ code: 'FACES_OUTSIDE_UNCHANGED', ok: sourceFaces.after === sourceFaces.before - sourceFaces.removed });
     checks.push({ code: 'SOMETHING_APPLIED', ok: input.metrics.operations.some((o) => o.status === 'APPLIED') });
+    checks.push(...tubeChecks(input.metrics));
   }
   return checks;
 }

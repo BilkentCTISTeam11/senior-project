@@ -225,6 +225,8 @@ export class CaptureRefineStore {
     spentMicroUsd: bigint;
     /** The prompt, schema and plan versions the answer was asked under and planned with. */
     versions: { prompt: string; schema: string; plan: string };
+    /** Slice 3: a look at a T3 step (two of two): which vote, and the APPLY step it judges. */
+    vote?: { vote: 1 | 2; confirms: number };
   }, verdict: { n: number; accepted: boolean; code: string | null; outSha256: string | null } | null): Promise<boolean> {
     return this.prisma.$transaction(async (tx) => {
       const spent = inspect.spentMicroUsd;
@@ -238,7 +240,7 @@ export class CaptureRefineStore {
       await tx.$executeRaw`
         INSERT INTO capture_refine_steps (id, run_id, n, kind, in_sha256, answer, result, verdict, operation_id, model, cost_micro_usd, created_at, finished_at)
         VALUES (${inspect.id}, ${run.id}, ${inspect.n}::int, 'INSPECT', ${inspect.inSha256}, ${JSON.stringify(inspect.answer)}::jsonb,
-          ${JSON.stringify({ evidenceId: inspect.evidenceId, ...inspect.versions })}::jsonb, 'NONE', ${`refine-${inspect.id}`}, ${inspect.model},
+          ${JSON.stringify({ evidenceId: inspect.evidenceId, ...inspect.versions, ...(inspect.vote ?? {}) })}::jsonb, 'NONE', ${`refine-${inspect.id}`}, ${inspect.model},
           ${inspect.costMicroUsd}::bigint, ${NOW_UTC}, ${NOW_UTC})`;
       // (A null cost is stored as NULL: unknown, never 0.)
       if (verdict) {

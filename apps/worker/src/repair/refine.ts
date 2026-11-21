@@ -14,7 +14,8 @@ import sharp from 'sharp';
 import { blenderWorkspace } from '../convert.js';
 import { readGlb, writeGlb } from '../glb.js';
 import { boundsSchema, parseReport, VIEWS, type AnalysisReport, type DeclaredSize, type View } from './contracts.js';
-import { REFINE_RENDER_SIZE, refineMetricsSchema, type RefineMetrics, type RefinePyOp, type RefineRegion } from './refine-contracts.js';
+import { REFINE_RENDER_SIZE, refineMetricsSchema, type RefineMetrics, type RefinePyOp, type RefineRegion, type RefineTubeMaterial } from './refine-contracts.js';
+import { TUBE_LIMITS } from './refine-checks.js';
 
 /** The first line of repair.py's main section: everything before it is definitions and the header that reads the argv. */
 export const REPAIR_MAIN_MARKER = '# OC-07: a v2 report carries the turn that puts the scan\'s front at +Z.';
@@ -26,22 +27,31 @@ export function repairDefinitions(source: string): string {
   return source.slice(0, at);
 }
 
-export interface RefinePyOperation { id: string; op: RefinePyOp; regions: readonly RefineRegion[] }
+export interface RefinePyOperation {
+  id: string; op: RefinePyOp; regions: readonly RefineRegion[];
+  /** `replace_tube` only (slice 3): the part kind (twins of one kind are compared) and the replaced tube's surface. */
+  part?: string; material?: RefineTubeMaterial;
+}
 
 /**
- * `refine.py` on one candidate. `frame` is the frame of the renders the regions refer to; `closedSide` the 07e record's
- * side, never acted on. The argument is one JSON entry with fixed keys (repair.py's header reads `operations` and
- * `surfaceArea`; neither is used here).
+ * `refine.py` on one candidate (T1 operations, and since slice 3 the T3 `replace_tube` of `tube.py`). `frame` is the frame of
+ * the renders the regions refer to; `closedSide` the 07e record's side, never acted on. The argument is one JSON entry with
+ * fixed keys (repair.py's header reads `operations` and `surfaceArea`; neither is used here); `tubeLimits` are the step
+ * checks' own limits (`TUBE_LIMITS`), so the operation refuses what the checks would refuse.
  */
 export async function applyRefineT1(glb: Buffer, operations: readonly RefinePyOperation[], frame: AnalysisReport['bounds'],
   closedSide: View | null, signal?: AbortSignal): Promise<{ glb: Buffer; metrics: RefineMetrics }> {
   const helper = await readFile(new URL('./analyse.py', import.meta.url), 'utf8');
+  // floor.py and tube.py only define functions (tube.py reuses floor.py's circle fit); refine.py's main section calls them.
+  const floor = await readFile(new URL('./floor.py', import.meta.url), 'utf8');
   const repair = repairDefinitions(await readFile(new URL('./repair.py', import.meta.url), 'utf8'));
+  const tube = await readFile(new URL('./tube.py', import.meta.url), 'utf8');
   const refine = await readFile(new URL('./refine.py', import.meta.url), 'utf8');
-  const report = { operations: [], surfaceArea: 0, refine: { frame: boundsSchema.parse(frame), closedSide,
-    ops: operations.map((o) => ({ id: o.id, op: o.op, regions: o.regions.map((r) => ({ view: r.view, box: [...r.box] })) })) } };
-  // All three sources are controlled package resources; the report is one argv entry, never Python source.
-  const outputs = await blenderWorkspace(glb, 'glb', `${helper}\n${repair}\n${refine}`, ['model.glb', 'metrics.json'], [JSON.stringify(report)], signal);
+  const report = { operations: [], surfaceArea: 0, refine: { frame: boundsSchema.parse(frame), closedSide, tubeLimits: TUBE_LIMITS,
+    ops: operations.map((o) => ({ id: o.id, op: o.op, regions: o.regions.map((r) => ({ view: r.view, box: [...r.box] })),
+      ...(o.part ? { part: o.part } : {}), ...(o.material ? { material: o.material } : {}) })) } };
+  // All five sources are controlled package resources; the report is one argv entry, never Python source.
+  const outputs = await blenderWorkspace(glb, 'glb', `${helper}\n${floor}\n${repair}\n${tube}\n${refine}`, ['model.glb', 'metrics.json'], [JSON.stringify(report)], signal);
   return { glb: outputs['model.glb']!, metrics: parseReport(outputs['metrics.json']!, refineMetricsSchema) };
 }
 

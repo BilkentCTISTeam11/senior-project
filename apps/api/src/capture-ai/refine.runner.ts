@@ -13,7 +13,8 @@ import { isRefineRenderKey, reviewManifestEntries, REVIEW_VIEWS } from '../stora
 import { CaptureJudgeService, JUDGE_REVIEW_READER, type JudgeReviewReader } from './capture-judge.service';
 import { judgeCallTimeoutMs, judgeEvidence, judgeFailureOf, judgeGate, sizeMm } from './judge-rules';
 import {
-  finalShaOf, REFINE_PLAN_VERSION, refineCap, refinePlan, refineWorstCaseMicroUsd, runModeOf, stepVerdict, triedKeys, type RefineEndReason, type RefinePlan,
+  finalShaOf, needsTwoVotes, pendingSecondVote, REFINE_PLAN_VERSION, refineCap, refinePlan, refineWorstCaseMicroUsd, replacedParts, runModeOf, stepVerdict, triedKeys,
+  type RefineEndReason, type RefinePlan,
   type RefineSettings,
 } from './refine-plan';
 import { REFINE_PROMPT_VERSION, REFINE_SHEET_LABEL, REFINE_SYSTEM, refineFrameLabel, refineRenderLabel, refineTask } from './refine-prompt';
@@ -144,13 +145,16 @@ export class CaptureRefineRunner implements OnApplicationBootstrap, OnModuleDest
       if (!(await this.store.rejectUnapplied(run, last.n, last.rejectCode ?? run.workerFailureCode ?? 'NOTHING_APPLIED'))) return 'lost';
       return this.plan(run, await this.store.steps(run.id));
     }
-    if (last.kind === 'INSPECT') return this.plan(run, steps);
-    // A candidate to inspect: c0 (PREPARE) or an APPLY's output.
-    const candidate = last.outSha256!;
+    // Slice 3 (R6.3): a T3 step one INSPECT accepted waits for its second vote on the same candidate.
+    const pending = pendingSecondVote(steps);
+    if (last.kind === 'INSPECT' && !pending) return this.plan(run, steps);
+    // A candidate to inspect: c0 (PREPARE), an APPLY's output, or a T3 APPLY's output for its second vote.
+    const target = pending ?? last;
+    const candidate = target.outSha256!;
     const reason = this.gates(run, facts, mode);
     if (reason === 'WAIT') return (await this.store.release(run, REFINE_RETRY_MS)) ? 'delayed' : 'lost';
     if (reason) return this.finish(run, reason);
-    return this.inspect(run, steps, facts, candidate, last);
+    return this.inspect(run, steps, facts, candidate, target, pending ? 2 : 1);
   }
 
   /** What stops a call now (the end reason), `WAIT` for the evidence that has not arrived, or null. */
@@ -167,7 +171,11 @@ export class CaptureRefineRunner implements OnApplicationBootstrap, OnModuleDest
     return null;
   }
 
-  private async inspect(run: ClaimedRefineRun, steps: RefineStep[], facts: RefineFacts, candidate: string, last: RefineStep): Promise<RefineOutcome> {
+  /**
+   * One INSPECT of `candidate`, the output of `last` (PREPARE's c0 or an APPLY). `vote` 2: the second look at a T3 step that
+   * the first look accepted (R6.3, two of two); the same call, made again without the first answer.
+   */
+  private async inspect(run: ClaimedRefineRun, steps: RefineStep[], facts: RefineFacts, candidate: string, last: RefineStep, vote: 1 | 2 = 1): Promise<RefineOutcome> {
     const settings = this.settings;
     const vendorId = facts.vendorId!;
     // Evidence and consent (R7.5): the newest live set at the required version, its uploader's grant now.
@@ -255,19 +263,25 @@ export class CaptureRefineRunner implements OnApplicationBootstrap, OnModuleDest
 
     // R6.3: the APPLY this INSPECT judged is accepted or rejected now.
     let verdict: { n: number; accepted: boolean; code: string | null; outSha256: string | null } | null = null;
+    let firstVote = false;
     if (appliedStep) {
       const previous = [...steps].reverse().find((s) => s.kind === 'INSPECT' && s.inSha256 === appliedStep.inSha256);
       const previousScore = (previous?.answer as RefineAnswer | undefined)?.score ?? 0;
       const decided = stepVerdict({ appliedOps, answer, previousScore, madeCandidate: candidate !== null });
-      verdict = { n: appliedStep.n, accepted: decided.accepted, code: decided.accepted ? null : decided.code, outSha256: candidate };
+      // Slice 3: a T3 step this first look accepts waits for its second vote (the APPLY stays undecided).
+      if (decided.accepted && vote === 1 && needsTwoVotes(appliedStep.plan)) firstVote = true;
+      else verdict = { n: appliedStep.n, accepted: decided.accepted, code: decided.accepted ? null : `${vote === 2 ? 'SECOND_VOTE_' : ''}${decided.code}`, outSha256: candidate };
     }
     const n = run.step + 1;
     const stored = await this.store.recordInspect(run, { id: stepId, n, inSha256: candidate, answer, model: answeredBy, costMicroUsd: cost, spentMicroUsd,
-      evidenceId: set.id, versions: { prompt: REFINE_PROMPT_VERSION, schema: REFINE_SCHEMA_VERSION, plan: REFINE_PLAN_VERSION } }, verdict);
+      evidenceId: set.id, versions: { prompt: REFINE_PROMPT_VERSION, schema: REFINE_SCHEMA_VERSION, plan: REFINE_PLAN_VERSION },
+      ...(appliedStep && (firstVote || vote === 2) ? { vote: { vote, confirms: appliedStep.n } } : {}) }, verdict);
     if (!stored) return 'lost';
     const accepted = verdict?.accepted === true;
     const next: ClaimedRefineRun = { ...run, step: n, spentMicroUsd, callFailures: 0, calledBefore: true,
       acceptedSha256: accepted ? candidate : run.acceptedSha256, stepsApplied: run.stepsApplied + (accepted ? 1 : 0) };
+    // The second vote comes in the same hop, through every gate and cap again (a cap or a failure there rejects the step).
+    if (firstVote) return this.process(next);
     return this.plan(next, await this.store.steps(run.id));
   }
 
@@ -281,7 +295,7 @@ export class CaptureRefineRunner implements OnApplicationBootstrap, OnModuleDest
     if (run.applySteps >= settings.maxSteps) return this.finish(run, 'MAX_STEPS');
     const tried = triedKeys(steps);
     const prepare = steps.find((s) => s.kind === 'PREPARE')?.result as { closedSide?: string | null } | undefined;
-    const { plan } = refinePlan(source.answer as RefineAnswer, { tiers: settings.tiers, tried, closedSide: prepare?.closedSide ?? null });
+    const { plan } = refinePlan(source.answer as RefineAnswer, { tiers: settings.tiers, tried, closedSide: prepare?.closedSide ?? null, replaced: replacedParts(steps) });
     if (!plan) return this.finish(run, 'NOTHING_TO_FIX');
     const nonce = randomUUID();
     if (!(await this.store.startApply(run, run.step + 1, plan, nonce))) return 'lost';
@@ -298,6 +312,10 @@ export class CaptureRefineRunner implements OnApplicationBootstrap, OnModuleDest
     const mode = run.mode ?? runModeOf(this.settings.mode);
     const nonce = randomUUID();
     const finalSha = reason === 'ADMIN_DECIDED' ? run.rootSha256 : finalShaOf(mode, run);
+    // Slice 3: a T3 step still waiting for its second vote is never accepted on one vote; it is rejected with its own code
+    // (the accepted candidate is still the one before it).
+    const pending = pendingSecondVote(await this.store.steps(run.id));
+    if (pending && !(await this.store.rejectUnapplied(run, pending.n, 'NO_SECOND_VOTE'))) return 'lost';
     if (!(await this.store.startFinalise(run, reason, finalSha, nonce))) return 'lost';
     await this.enqueue({ type: 'refine-finalise', runId: run.id, nonce });
     return 'finalise';

@@ -222,8 +222,10 @@ async function applyStep(job: RefineJob, log: pino.Logger, signal: AbortSignal):
     const floorLike = plan.data.ops[0]!.op === 'remove_floor' || plan.data.ops[0]!.op === 'remove_wall_slab';
     if (floorLike) outcome = await applyFloorLike(base, plan.data.ops[0]!, declared, signal);
     else {
-      const t1 = await applyRefineT1(base, plan.data.ops.map((o) => ({ id: o.id, op: o.op as 'remove_piece' | 'close_hole' | 'cap_tube_end', regions: o.regions })),
-        baseRenders.frame, closedSide === 'TURNED' ? null : closedSide, signal);
+      // T1 clean-up and (slice 3) T3 `replace_tube` both run in refine.py; a T3 operation carries its part kind and material.
+      const t1 = await applyRefineT1(base, plan.data.ops.map((o) => ({ id: o.id, op: o.op as 'remove_piece' | 'close_hole' | 'cap_tube_end' | 'replace_tube', regions: o.regions,
+        ...(o.op === 'replace_tube' ? { part: o.part, ...(o.material ? { material: o.material } : {}) } : {}) })),
+      baseRenders.frame, closedSide === 'TURNED' ? null : closedSide, signal);
       const out = await normalised(t1.glb);
       const applied = t1.metrics.operations.some((o) => o.status === 'APPLIED');
       outcome = { glb: applied ? out : null, result: { ...t1.metrics }, code: applied ? null : 'NOTHING_APPLIED' };
@@ -233,7 +235,7 @@ async function applyStep(job: RefineJob, log: pino.Logger, signal: AbortSignal):
       const checks: RefineCheck[] = refineStepChecks({
         declared, base: sizeOf(baseRenders.frame), candidate: sizeOf(await boundsOf(outcome.glb)),
         issues: validateGlb(await inspectGlb(doc), outcome.glb.length, budget, declared),
-        ...(outcome.result.kind === 'refine-t1' ? { metrics: outcome.result as never } : {}),
+        ...(outcome.result.kind === 'refine-t1' || outcome.result.kind === 'refine-t3' ? { metrics: outcome.result as never } : {}),
         // Each removal's union extent (it covers every removed component, also past the 64 listed targets).
         removed: ((outcome.result.operations ?? []) as { status: string; extent?: { min: number[]; max: number[] }; targets?: { min?: number[]; max?: number[] }[] }[])
           .filter((o) => o.status === 'APPLIED')
@@ -286,7 +288,8 @@ function refineSummary(run: { id: string; mode: string | null; end_reason: strin
     if (!plan.success) return [];
     const results = ((step.result as { operations?: { id?: string; status?: string }[] } | null)?.operations ?? []);
     return plan.data.ops.filter((op) => results.some((r) => r.id === op.id && r.status === 'APPLIED'))
-      .map((op) => ({ step: step.n, op: op.op, tier: 'T1', findingId: op.findingId, code: op.code, part: op.part, frames: op.frames }));
+      .map((op) => ({ step: step.n, op: op.op, tier: plan.data.tier, findingId: op.findingId, code: op.code, part: op.part, frames: op.frames,
+        ...(op.material ? { material: op.material } : {}) }));
   });
   return { state, runId: run.id, mode: run.mode, reason: run.end_reason, stepsApplied: accepted.length, ops,
     prepare: (prepare as { operations?: unknown } | null)?.operations ?? [] };

@@ -26,6 +26,12 @@ describe('OC-04 capture settings', () => {
     });
     expect(error).not.toHaveBeenCalled();
   });
+  it('CAPTURE_REFINE_TIERS: T1 or T1,T3 (OC-11 slice 3), nothing else', () => {
+    expect(envSchema.safeParse({ ...base, CAPTURE_REFINE_TIERS: 'T1,T3' }).success).toBe(true);
+    for (const bad of ['T3', 'T1,T2', 'T1, T3']) expect(envSchema.safeParse({ ...base, CAPTURE_REFINE_TIERS: bad }).success).toBe(false);
+    const config = new AppConfigService({ get: (key: string) => (key === 'CAPTURE_REFINE_TIERS' ? 'T1,T3' : undefined) } as never);
+    expect(config.captureRefine.tiers).toEqual(['T1', 'T3']);
+  });
   it.each(MODELS)('%s: trimmed, and empty or blank means the default', (name) => {
     const fallback = name === 'AI_CAPTURE_PRECHECK_MODEL' ? 'claude-haiku-5-5' : 'claude-opus-5-5';
     for (const value of ['', '   ', undefined]) expect(validateEnv({ ...base, [name]: value })[name]).toBe(fallback);

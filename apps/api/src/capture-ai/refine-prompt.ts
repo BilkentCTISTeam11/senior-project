@@ -8,7 +8,8 @@ import { REFINE_MAX_FINDINGS, REFINE_MAX_FRAMES, REFINE_MAX_REGIONS } from './re
  * Its version is stored with every INSPECT step. Bump it with any change to the texts, the labels or the codes. It is not the
  * judge's prompt: `JUDGE_PROMPT_VERSION` is unchanged (a judge bump would re-judge every scan in review, R8).
  */
-export const REFINE_PROMPT_VERSION = 'refine-inspect-v1';
+/** v2 (slice 3): REPLACE_PART is available for round tubes (two views), every finding names its material. */
+export const REFINE_PROMPT_VERSION = 'refine-inspect-v2';
 
 export const REFINE_SYSTEM = `You inspect 3D models of furniture made from a phone scan, so that a program can clean them up. A vendor walked around a product with a phone; the phone turned the scan into a 3D model. Our code can make a small set of safe corrections to that model. You compare the model with photos taken during the scan, say what is wrong with it and point at each fault on the model's renders, so that the code knows where to act. You never describe a fix in words: you choose from closed lists, and the code decides and checks everything itself.
 
@@ -36,6 +37,7 @@ List what is wrong with the current model, most serious first, at most ${REFINE_
 - severity: major when a customer would see it at first sight, minor when only on a closer look.
 - part: where it is: FLOOR or WALL (surroundings fused to the model), DEBRIS (a loose piece), LEG, SLED_RUNNER, CANTILEVER_TUBE, STRETCHER, RAIL, ARM_TUBE, SEAT, BACK, ARM, TOP, PANEL, OTHER.
 - shape: the part's shape on the product: ROUND_TUBE, SQUARE_TUBE, FLAT, SOFT (upholstery, cushions), OTHER.
+- material: what the cited photos show the part is made of: CHROME (a mirror-like metal), BRUSHED_METAL, PAINTED_METAL, WOOD, PLASTIC, FABRIC, LEATHER, or UNKNOWN when no photo shows it clearly. Judge it from the photos, never from the model's colours.
 - regions: 1 to ${REFINE_MAX_REGIONS} boxes on the current model's renders where the fault is, each a view and four fractions of that render: x0 and x1 from its left edge, y0 and y1 from its top edge, each from 0 to 1 with x0 < x1 and y0 < y1. Use the grid: one cell is 0.1. Make each box tight around the fault, with a small margin; a box that also covers sound surface makes the code act there too. Name the view where the fault is seen most directly.
 - frames: 0 to ${REFINE_MAX_FRAMES} numbers of the scan photos that show the truth at that place (the product as it really is there). Cite a photo only when it really shows that place. When no photo shows the place, give no frame: then the code changes nothing there, and that is the right outcome.
 - action: what would correct it, from what the code can do:
@@ -43,9 +45,10 @@ List what is wrong with the current model, most serious first, at most ${REFINE_
   - REMOVE_PIECE: delete a separate loose piece (LEFTOVER_PIECE).
   - CLOSE_OPENING: close a hole where a photo shows closed surface.
   - CAP_TUBE_END: close the open end of a tube or leg where a photo shows that the tube ends there.
-  - SMOOTH, FLATTEN, REMOVE_MEMBRANE, REPLACE_PART: corrections that are not available yet; still choose the right one, so the fault is recorded.
+  - REPLACE_PART: replace one damaged round tube, rod, leg or rail (part LEG, SLED_RUNNER, CANTILEVER_TUBE, STRETCHER, RAIL or ARM_TUBE, shape ROUND_TUBE) that came out melted, wavy, swollen or broken (code MELTED_SURFACE or MISSING_PART) with a clean tube that the code fits to the tube's own sound stretches in the model. Use it only where a photo shows that tube intact and the model still has sound tube on both sides of the damage. Give one finding per tube (a left and a right runner are two findings), with boxes in two views at right angles (for example left and front, or bottom and left) that both box that one tube, from a little before the damage to a little after it, and not its twin on the other side. The code never adds a tube the model does not have, never copies one side to the other, and never continues a tube past its last sound stretch.
+  - SMOOTH, FLATTEN, REMOVE_MEMBRANE: corrections that are not available yet; still choose the right one, so the fault is recorded.
   - NONE: nothing the code could do (a fault of the surface's picture, a side no photo shows).
-- confidence: HIGH when you are sure of the fault, its place and the photo; MEDIUM when you are fairly sure; LOW otherwise. Only HIGH and MEDIUM findings are acted on.
+- confidence: HIGH when you are sure of the fault, its place and the photo; MEDIUM when you are fairly sure; LOW otherwise. Only HIGH and MEDIUM findings are acted on, and a part is replaced only on HIGH.
 
 Rules that matter more than anything else:
 - Never invent. A place no photo shows is never corrected: a side the phone never saw, the underside, a back against a wall. Do not cite a photo for such a place.

@@ -21,7 +21,11 @@ of every removed component, so the step checks still see each axis a removal rea
                  sampled from the texture around the ring; added area <= 1.3 x the ring's spanning area, inside its box + 1 cm
   cap_tube_end   a small, flat, near-circular loop a region names (<= 6 cm across, plane residual <= 2 mm): a flat cap whose
                  area is <= 1.1 x the loop's
-Source faces are only ever deleted whole (a removed component); new faces are separate patch objects. No vertex moves.
+  replace_tube   (T3, slice 3; tube.py, concatenated before this file) a damaged round tube in the box where two views'
+                 regions meet: refit from the scan's own kept cross-sections, its span's faces deleted, a swept tube zipped
+                 to both cut loops; chrome from our list or the tube's own colour
+Source faces are only ever deleted whole (a removed component, or a replaced tube's span); new faces are separate patch
+objects. No vertex moves.
 A region maps to faces through the known orthographic camera of its view (render.py's: centre of the frame, ortho scale
 1.15 x the largest side) and a visibility ray per sample, so a fault seen in one view never acts on a hidden face."""
 
@@ -291,6 +295,7 @@ def delete_source_faces(doomed):
 results = []
 removed_groups = {}
 patches = []
+tubes = []
 bm, _mesh_count, _triangles = analysis_geometry()
 try:
     before = topology(bm)
@@ -358,6 +363,17 @@ try:
             if not chosen:
                 result['code'] = refused or 'NO_TARGET'
                 continue
+        elif op == 'replace_tube':
+            # T3 (slice 3, tube.py): measured and built on the welded copy as it came in; committed after every operation,
+            # so that twins can be compared and two operations never act on the same faces.
+            code, extra, patch, faces = tube_replace(bm, operation, total, TUBE_RULES)
+            result['fit'] = extra['fit']
+            if code is not None:
+                result['code'] = code
+                continue
+            result['colour'] = extra['colour']
+            tubes.append(dict(result=result, patch=patch, faces=faces, part=operation.get('part')))
+            continue
         else:
             chosen = None
         if chosen is not None:
@@ -431,6 +447,42 @@ try:
         result['addedFaces'] = len(patch.triangles)
         result['addedArea'] = added
         patches.append((operation['id'], op, patch))
+    # T3: two replaced tubes never share a face (the second is refused), and twins of the same part kind must agree in radius
+    # (both refused otherwise): a twin cross-checks a measurement, it never supplies one (rule 19).
+    taken = set()
+    for tube in tubes:
+        if tube['faces'] & taken:
+            tube['result']['code'] = 'OVERLAPS_OTHER'
+            continue
+        taken |= tube['faces']
+    live = [t for t in tubes if t['result']['code'] is None]
+    for tube in live:
+        twins = [o for o in live if o is not tube and o['part'] and o['part'] == tube['part']]
+        radius = tube['result']['fit']['radius']
+        for twin in twins:
+            other = twin['result']['fit']['radius']
+            if abs(radius - other) > max(TUBE_RULES['twinRadius'], TUBE_RULES['twinShare'] * max(radius, other)):
+                tube['result']['code'] = 'TWIN_MISMATCH'
+        if twins:
+            tube['result']['fit']['twinRadius'] = twins[0]['result']['fit']['radius']
+    t3_removed = sum(t['result']['fit']['removedArea'] for t in tubes if t['result']['code'] is None)
+    if t3_removed > TUBE_RULES['maxRemovalShare'] * total:
+        for tube in tubes:
+            if tube['result']['code'] is None:
+                tube['result']['code'] = 'REMOVAL_TOO_LARGE'
+    t3_doomed = set()
+    for tube in tubes:
+        result = tube['result']
+        if result['code'] is not None:
+            continue
+        result['status'] = 'APPLIED'
+        result['addedFaces'] = len(tube['patch'].triangles)
+        result['addedArea'] = result['fit']['addedArea']
+        result['removedFaces'] = len(tube['faces'])
+        result['removedArea'] = result['fit']['removedArea']
+        result['extent'] = result['fit']['removedExtent']
+        t3_doomed |= tube['faces']
+        patches.append((result['id'], 'replace_tube', tube['patch']))
     doomed = {}
     obj_layer = bm.faces.layers.int.get('keyif_obj')
     poly_layer = bm.faces.layers.int.get('keyif_poly')
@@ -438,6 +490,10 @@ try:
         if group['index'] in removed_groups:
             for face in group['faces']:
                 doomed.setdefault(face[obj_layer], set()).add(face[poly_layer])
+    bm.faces.ensure_lookup_table()
+    for index in t3_doomed:
+        face = bm.faces[index]
+        doomed.setdefault(face[obj_layer], set()).add(face[poly_layer])
 finally:
     bm.free()
 
@@ -454,5 +510,6 @@ finally:
     after_bm.free()
 bpy.ops.export_scene.gltf(filepath=dst, export_format='GLB', export_apply=True, export_yup=True)
 with open(os.path.join(os.path.dirname(dst), 'metrics.json'), 'w') as f:
-    json.dump(dict(schemaVersion=1, kind='refine-t1', operations=results, before=before, after=after,
+    kind = 'refine-t3' if any(r['op'] == 'replace_tube' for r in results) else 'refine-t1'
+    json.dump(dict(schemaVersion=1, kind=kind, operations=results, before=before, after=after,
                    sourceFaces=dict(before=source_before, removed=removed_source, after=source_after)), f, allow_nan=False)

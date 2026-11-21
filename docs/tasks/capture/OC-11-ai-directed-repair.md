@@ -1578,3 +1578,117 @@ sentences are (rule 29, §7.1).
 - **Tests:** phone `objectCaptureRefine.test.tsx` (parser, sentence choice, `pollScanAsset` deadline, RUNNING / REFINED / RAW /
   admin-rejected / flags off, held and released); web `VendorModelPage.refine.test.tsx` (the same states, history, lock box,
   edit-page filter helper); API `refine-judge.spec.ts` (the projection's new cases).
+
+## 12.2 As built: slice 3, T3 part replacement (2026-11-21, not committed, not reviewed)
+
+Plan rules 19, 32 b (part D in scope), 33 a/b, 34 b, 37. Behind `CAPTURE_REFINE_TIERS=T1,T3` (accepted values `T1`, the
+default, and `T1,T3`). Nothing deployed, migrated or called; no paid call was made.
+
+**Locate (API).** `refine-inspect-v2` (prompt and schema): REPLACE_PART is available; every finding carries a required closed
+`material` (CHROME, BRUSHED_METAL, PAINTED_METAL, WOOD, PLASTIC, FABRIC, LEATHER, UNKNOWN) "as the cited photos show it". The
+prompt asks for one finding per tube, boxes in two views at right angles around that tube only, frames that show it intact.
+`refinePlan` (plan-v2): a T3 op `replace_tube` for (MELTED_SURFACE | MISSING_PART) + REPLACE_PART, only with T3 on, HIGH
+confidence, a cited frame, product kind CANTILEVER_CHAIR / FOUR_LEG_CHAIR / TABLE, part LEG / SLED_RUNNER / CANTILEVER_TUBE /
+STRETCHER / RAIL / ARM_TUBE, shape ROUND_TUBE, regions in two views along different axes, not on the suspected side, not tried
+before, at most 6 parts a run, 4 a step; material CHROME -> `metal_chrome`, anything else -> the scan's own colour. One tier
+per step, T1 first (a T3 finding waits, `LATER_TIER`). New refusals: `NOT_T3_CLASS`, `NOT_ROUND`, `NEEDS_TWO_VIEWS`,
+`PART_CAP`, `LATER_TIER`.
+
+**Fit and replace (worker, `repair/tube.py`, run inside `refine.py` after analyse.py, floor.py and repair.py's definitions).**
+1. The two regions' prisms through the known cameras meet in one 3D box (+1 cm); no visibility ray, so the hidden side of the
+   tube is in it. Front + back (one axis) -> `REGION_NOT_3D`.
+2. Seeds: sample points in the box, local axis by PCA, a planar cross-section of the mesh across it, Kasa circle fit (floor.py's
+   `floor_fit_circle`, one trimmed refit). From the best seeds the tube is followed both ways along its own tangent, a
+   section every 6 mm. Kept: rms <= 2.5 mm, >= 7 of 12 sectors, radius within max(2 mm, 25 %) of the running median. After
+   following, the reference radius is the median of the best-fitting half; sections more than max(2 mm, 20 %) off it are
+   unkept, as are isolated kept sections. Unkept runs longer than 15 cm end the span; unkept sections past the last kept
+   one are dropped. The span is always first kept -> last kept section: a tube is never extended past surviving geometry.
+3. Radius: median, or one straight taper when it fits clearly better. Centreline: kept centres (symmetric window of kept
+   neighbours); an unkept run is bridged by a cubic Hermite between its kept ends with their own tangents (each within 60° of
+   the chord, else `BRIDGE_BENT`); no surface at all (a gap) at most 6 cm.
+4. Faces whose centre is in the box, inside the span and within the envelope (kept: r + max(4 mm, 0.35 r); unkept: the section
+   reach) are deleted whole; loose fragments this leaves wholly in the box (<= 1 % of the surface) go too. The deletion must open
+   exactly two loops round the two ends. An extra loop on an unkept run means the tube is fused with another part there (the
+   owner's uprights where they pass the seat): the span is split there and the longest kept stretch is tried (up to 3 splits);
+   an extra loop elsewhere -> `CUT_NOT_CLEAN`. A swept tube (24 sides, a ring every 6 mm, parallel-transported frames) runs
+   between the two cut loops and is zipped to each through the loop's exact vertices (a jagged cut may step back <= 0.35 rad),
+   so the model stays as closed as it was.
+5. Refusals per operation (the step keeps the others): `NOT_TUBULAR`, `NO_GOOD_ENDS` (fewer than 4 kept, or damage next to the
+   span with no kept tube beyond it, e.g. a blob up to a free end), `FIT_TOO_NOISY`, `COVERAGE_TOO_LOW`, `GAP_TOO_LONG`,
+   `BRIDGE_BENT`, `CUT_NOT_CLEAN`, `LOOP_WINDING`, `TOO_SHORT`, `JOIN_MISMATCH`, `PASSES_THROUGH`, `OUTSIDE_ENVELOPE`,
+   `REMOVAL_TOO_LARGE`, `OVERLAPS_OTHER`, `TWIN_MISMATCH` (two tubes of one part kind in a step whose radii differ by more than
+   max(2 mm, 20 %); a twin only cross-checks, it never supplies a tube), `ON_SUSPECT_SIDE`.
+6. Material: `metal_chrome_refine` (Principled, metallic 1, roughness 0.08, base 0.8 grey; `metal_chrome` of
+   `MATERIAL_LOOKS`; the editor treats metalness > 0.5 as metal) or the median texel colour of the tube's own kept-section faces
+   (`COLOUR_OWN`, `COLOUR_FALLBACK` grey when no texel reads). Never frame pixels.
+
+**Checks (rule 19; `refine-checks.ts` `TUBE_LIMITS`, the one source of the numbers, also sent to tube.py).** On top of the
+slice 2a step checks (size valid and not further from the declared size, bounds vs the step's input within 2 cm unless the
+removed extent set the bound, open/non-manifold edges not more, faces outside the deletion unchanged): `TUBE_FIT` (>= 4 kept,
+kept rms <= 3 mm, radius spread p90-p10 <= 3 mm after the taper, coverage >= 40 %, 4-40 mm radius), `TUBE_ENVELOPE` (>= 95 %
+of the new tube's vertices inside the old surface or within 4 mm of it, where old surface existed; gap <= 6 cm), `TUBE_JOINS`
+(two cut loops, median radial mismatch at each join <= 3 mm), `TUBE_CLEAR` (the new tube crosses no kept face, no kept face
+inside it), `TUBE_IN_REGION` (no face removed outside the region), `TUBE_REMOVAL_SHARE` (<= 25 % of the surface).
+
+**Two of two (R6.3).** The first INSPECT of a T3 candidate that accepts it stores `vote: 1` and leaves the APPLY undecided; the
+runner then makes a second INSPECT of the same candidate in the same hop, through every gate and cap again (`vote: 2`). Accepted
+only when both accept (every op FIXED, no new major fault in a region, score not 10 lower); a second look that disagrees
+rejects it (`SECOND_VOTE_<code>`); a first look that rejects costs no second call. A run that ends between the two (cap,
+deadline, consent, a failed call) rejects the step `NO_SECOND_VOTE`; a T3 step is never accepted on one vote. No migration:
+`reject_code` is free text and the votes live in the INSPECT row's `result` jsonb.
+
+**Cost.** One extra INSPECT per T3 step, only when the first look accepts it: 0.10-0.15 USD uncached (R9). A scan with one T3
+step: c0 look + T3 look x2 (+ one look per T1 step) + the final judgement, about 0.46-0.75 USD, inside rule 33 a's 1 USD (the
+cap reserves 0.36 USD before each call, so a run makes about 4-5 calls before `SCAN_CAP`; a cap before the second vote rejects
+the step). The vendor's daily count and the 120 USD month are unchanged.
+
+**Admin projection.** `GET admin/assets/:id` `refine.steps[].ops[]` of a `replace_tube` carry `material`, `secondVerdict` and
+`fit` (finite numbers only: radius, taper, kept rms, spread, coverage, length, kept/sections, bridged, gap, splits, envelope
+share, crossings, inside faces, removed/added faces and area, twin radius, join steps); before/after views per step as in 2a.
+`repair_metadata.refine.ops` carry `tier` (T1/T3) and `material`. Not in the OpenAPI document (as 2a), so no client change.
+No vendor sentence is new; the admin page still shows codes (R8's admin line "Boru parçası yenilendi / Tube part replaced"
+is not built).
+
+**Deviations.** (1) No new flaw codes (MELTED_TUBE, BROKEN_LEG): the schema already says it as (MELTED_SURFACE | MISSING_PART) +
+tubular part + ROUND_TUBE + REPLACE_PART, and `CAPTURE_FLAW_CODES` is the judge's list (a judge prompt bump would re-judge every
+scan in review, R8). (2) The tube is built in Python, not with scene-engine's `frustumMesh` / `ringMesh`: one swept, zipped tube
+needs the cut loops' exact vertices in the same process; separate frusta and torus arcs would overlap. (3) Square tubes are
+refused (`NOT_ROUND`). (4) Slice kept limit 2.5 mm, not R4's 2 mm (the owner's chrome sections fit at 1.2 / 2.4 / 4.7 mm
+p10/p50/p90 in slice 1). (5) The two votes see the same inputs (independent samples, not independent evidence). (6) The radius
+spread limit and the "damage beyond the kept end" refusal are additions to R4 (R4's "a profile" refusal).
+
+**Tests.** API: `refine-plan.spec.ts` (T3 rows, refusals, tier order, v1 answers without material, part counter, pending second
+vote), `refine.runner.spec.ts` (T3 off; two FIXED looks accepted; second look disagrees; first rejects with no second call; a
+cap before the second vote -> `NO_SECOND_VOTE`), `refine-schema.spec.ts` (material closed and required), `refine-projection.spec.ts`,
+`env.schema.spec.ts`. Worker: `refine-unit.test.ts` (plan-v2 contract, the tube checks, the concatenation and arguments).
+Blender (opt-in, `tube.integration.test.ts`, fixtures `generate_tube_fixtures.py`): synthetic tubes of radius 12 mm, all
+recovered with radius within 0.04 mm and every centreline sample within 3 mm of the truth:
+
+| Fixture | Outcome | Radius (mm) | Kept / sections | Bridged (cm) | Envelope |
+| --- | --- | --- | --- | --- | --- |
+| straight + melted blob (2.2 r) | applied, chrome; refit after: no bridge, 11.93 mm | 11.97 | 47 / 60 | 8.4 | 1.00 |
+| straight, broken (4.8 cm gap) | applied, own colour; two pieces become one, 0 open edges | 11.98 | 43 / 50 | 4.8 (gap) | 1.00 |
+| sled pair, blob on each runner, through the 6 cm bend | both applied, twins agree | 11.97 / 11.97 | 85 / 95 | 6.6 | 1.00 |
+| tapered leg 10 -> 15 mm, blob | applied, taper 12.5 mm/m (true 11.9) | 11.6 mean | 34 / 47 | 8.4 | 1.00 |
+| radius jumping 10-14.5 mm | `FIT_TOO_NOISY` | | | | |
+| blob up to the free end | `NO_GOOD_ENDS` | | | | |
+
+Plus `REGION_NOT_3D` (front + back) and `NOT_TUBULAR` (a block's corner). The 2a refine and slice 1 floor Blender tests still pass.
+
+**Owner's chair (2026-11-16 model, read-only, no frames; hand-written locate answer for 2 runners and 2 uprights, chrome).**
+c0 = slice 1's floor removal, as PREPARE makes it. One Blender call, 2.6 s. Outputs (six 512 px views before and after,
+metrics, checks, the locate answer) in `~/.claude/jobs/68d19766/tmp/part-replace/`.
+
+| Op | Part | Outcome | Numbers |
+| --- | --- | --- | --- |
+| o3 | upright (x -0.29) | applied, chrome | r 9.3 mm, kept rms 1.2 mm, spread 1.0 mm, 49/49 kept over 28.9 cm, split once at the seat (fused), joins 0.5 / 2.6 mm, envelope 99.9 %, 0 crossings |
+| o4 | upright (x +0.29) | applied, chrome | r 8.3 mm, kept rms 1.0 mm, spread 1.7 mm, 48/48 kept over 28.3 cm, split once at the seat, joins 0.8 / 1.2 mm, envelope 99.8 %, twin radius 9.3 mm agrees |
+| o1 | runner (x -0.29) | `NO_GOOD_ENDS` | only 9 sound sections (4.8 cm, r 10.5 mm) before melted tube to the box's end |
+| o2 | runner (x +0.29) | `OUTSIDE_ENVELOPE` | r 10 -> 16 mm along it; best stretch 18 cm, taper 21 mm/m, envelope 93.5 % < 95 % |
+
+Step checks all green (size, bounds unchanged, 0 open edges before and after, faces outside unchanged, tube checks). The
+uprights come out straight; the runners stay as scanned: their swelling runs to the bend with no sound tube beyond it inside
+the cited box, and slice 3 does not invent the missing radius. Open: the runners' radius (10-16 mm) versus the uprights'
+(8-9 mm) of what is one bent tube on the real chair; a box reaching through the bend might anchor the runner on the upright,
+but its swollen stretch (about 25 cm) is longer than the 15 cm bridge limit. Needs the owner's look in AR and a real INSPECT on
+the test stack (no frames here, so neither the located boxes nor the two votes were exercised on this chair).

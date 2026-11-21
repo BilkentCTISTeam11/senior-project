@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
-  finalShaOf, findingKey, refineCap, refinePlan, refineWorstCaseMicroUsd, runModeOf, stepVerdict, triedKeys, type PlannedOp,
+  finalShaOf, findingKey, needsTwoVotes, pendingSecondVote, refineCap, refinePlan, refineWorstCaseMicroUsd, replacedParts, runModeOf, stepVerdict, triedKeys,
+  type PlannedOp,
 } from './refine-plan';
 import type { RefineAnswer, RefineFinding } from './refine-schema';
 
 const finding = (change: Partial<RefineFinding> = {}): RefineFinding => ({
-  id: 'f1', code: 'HOLE', severity: 'major', part: 'BACK', shape: 'FLAT', regions: [{ view: 'front', x0: 0.4, y0: 0.4, x1: 0.6, y1: 0.6 }],
+  id: 'f1', code: 'HOLE', severity: 'major', part: 'BACK', shape: 'FLAT', material: 'UNKNOWN', regions: [{ view: 'front', x0: 0.4, y0: 0.4, x1: 0.6, y1: 0.6 }],
   frames: [3], action: 'CLOSE_OPENING', confidence: 'HIGH', ...change,
 });
 const answer = (findings: RefineFinding[], change: Partial<RefineAnswer> = {}): RefineAnswer =>
@@ -29,7 +30,8 @@ describe('OC-11 slice 2a refinePlan (plan-v1)', () => {
   });
 
   it.each([
-    ['no T1 row (a melted leg asks for a part replacement)', finding({ code: 'MELTED_SURFACE', action: 'REPLACE_PART' }), 'NO_OP_FOR_FINDING'],
+    ['a part replacement while T3 is off', finding({ code: 'MELTED_SURFACE', action: 'REPLACE_PART' }), 'TIER_OFF'],
+    ['no row (a melted seat asks to be smoothed)', finding({ code: 'MELTED_SURFACE', action: 'SMOOTH' }), 'NO_OP_FOR_FINDING'],
     ['a texture fault', finding({ code: 'BLURRY_TEXTURE', action: 'NONE' }), 'NO_OP_FOR_FINDING'],
     ['LOW confidence', finding({ confidence: 'LOW' }), 'LOW_CONFIDENCE'],
     ['no frame cited', finding({ frames: [] }), 'NO_FRAME'],
@@ -126,5 +128,65 @@ describe('OC-11 slice 2a caps (rule 33 a) and the end', () => {
     const run = { baseSha256: 'c0', acceptedSha256: 'c2' };
     expect([finalShaOf('ENFORCED', run), finalShaOf('WATCH', run), finalShaOf('OFF', run)]).toEqual(['c2', 'c0', 'c0']);
     expect([runModeOf('on'), runModeOf('watch'), runModeOf('off')]).toEqual(['ENFORCED', 'WATCH', 'OFF']);
+  });
+});
+
+describe('OC-11 slice 3 refinePlan: T3 part replacement (plan-v2)', () => {
+  const t3 = { ...input, tiers: ['T1', 'T3'] };
+  const tube = (change: Partial<RefineFinding> = {}) => finding({
+    code: 'MELTED_SURFACE', part: 'SLED_RUNNER', shape: 'ROUND_TUBE', material: 'CHROME', action: 'REPLACE_PART',
+    regions: [{ view: 'left', x0: 0.2, y0: 0.85, x1: 0.8, y1: 0.95 }, { view: 'bottom', x0: 0.7, y0: 0.2, x1: 0.85, y1: 0.8 }], ...change,
+  });
+  const chair = { productKind: 'CANTILEVER_CHAIR' as const };
+
+  it('a melted chrome runner becomes replace_tube with metal_chrome; another material takes the scan\'s colour', () => {
+    const { plan } = refinePlan(answer([tube(), tube({ code: 'MISSING_PART', part: 'LEG', material: 'PAINTED_METAL' })], chair), t3);
+    expect(plan).toMatchObject({ version: 'plan-v2', tier: 'T3', ops: [
+      { id: 'o1', op: 'replace_tube', part: 'SLED_RUNNER', material: 'metal_chrome', frames: [3] },
+      { id: 'o2', op: 'replace_tube', part: 'LEG', material: 'scan' }] });
+    expect(plan!.ops[0]!.regions).toHaveLength(2);
+  });
+
+  it('an answer stored before the material field (refine-inspect-v1) reads as the scan\'s colour', () => {
+    const old = tube();
+    delete (old as { material?: string }).material;
+    expect(refinePlan(answer([old], chair), t3).plan!.ops[0]!.material).toBe('scan');
+  });
+
+  it('T1 first: a replacement waits while a clean-up is planned (one tier per step)', () => {
+    const { plan, refused } = refinePlan(answer([tube(), finding()], chair), t3);
+    expect(plan).toMatchObject({ tier: 'T1', ops: [{ op: 'close_hole', findingId: 'f2' }] });
+    expect(refused).toEqual([{ findingId: 'f1', reason: 'LATER_TIER' }]);
+  });
+
+  it.each([
+    ['MEDIUM confidence', tube({ confidence: 'MEDIUM' }), chair, 'LOW_CONFIDENCE'],
+    ['no frame', tube({ frames: [] }), chair, 'NO_FRAME'],
+    ['a sofa (not a T3 product)', tube(), { productKind: 'OTHER' as const }, 'NOT_T3_CLASS'],
+    ['a seat (not a tubular part)', tube({ part: 'SEAT' }), chair, 'NOT_T3_CLASS'],
+    ['a square tube', tube({ shape: 'SQUARE_TUBE' }), chair, 'NOT_ROUND'],
+    ['two views along one axis', tube({ regions: [{ view: 'left', x0: 0.2, y0: 0.8, x1: 0.8, y1: 0.95 }, { view: 'right', x0: 0.2, y0: 0.8, x1: 0.8, y1: 0.95 }] }), chair, 'NEEDS_TWO_VIEWS'],
+    ['one view only', tube({ regions: [{ view: 'left', x0: 0.2, y0: 0.8, x1: 0.8, y1: 0.95 }] }), chair, 'NEEDS_TWO_VIEWS'],
+  ])('refuses %s', (_name, f, change, reason) => {
+    const { plan, refused } = refinePlan(answer([f], change), t3);
+    expect(plan).toBeNull();
+    expect(refused).toEqual([{ findingId: 'f1', reason }]);
+  });
+
+  it('never on the suspected closed side, never past 6 parts in a run, never again after a rejected try', () => {
+    expect(refinePlan(answer([tube()], chair), { ...t3, closedSide: 'bottom' }).refused).toEqual([{ findingId: 'f1', reason: 'ON_SUSPECT_SIDE' }]);
+    expect(refinePlan(answer([tube(), tube()], chair), { ...t3, replaced: 5 }).refused).toEqual([{ findingId: 'f2', reason: 'PART_CAP' }]);
+    expect(refinePlan(answer([tube()], chair), { ...t3, tried: new Set([findingKey(tube())]) }).refused).toEqual([{ findingId: 'f1', reason: 'ALREADY_TRIED' }]);
+  });
+
+  it('counts the replaced parts of accepted T3 steps and finds a step waiting for its second vote', () => {
+    const apply = { kind: 'APPLY', n: 2, verdict: 'ACCEPTED', outSha256: 'c1', plan: { tier: 'T3' }, result: { operations: [{ op: 'replace_tube', status: 'APPLIED' }, { op: 'replace_tube', status: 'REFUSED' }] } };
+    expect(replacedParts([apply, { ...apply, verdict: 'REJECTED' }])).toBe(1);
+    const firstLook = { kind: 'INSPECT', n: 3, verdict: 'NONE', outSha256: null, plan: null, result: { vote: 1, confirms: 2 } };
+    expect(pendingSecondVote([{ ...apply, verdict: 'NONE' }, firstLook])?.n).toBe(2);
+    expect(pendingSecondVote([{ ...apply, verdict: 'NONE' }, { ...firstLook, result: { vote: 2, confirms: 2 } }])).toBeNull();
+    expect(pendingSecondVote([{ ...apply, verdict: 'NONE', plan: { tier: 'T1' } }, firstLook])).toBeNull();
+    expect(needsTwoVotes({ tier: 'T3' })).toBe(true);
+    expect(needsTwoVotes({ tier: 'T1' })).toBe(false);
   });
 });

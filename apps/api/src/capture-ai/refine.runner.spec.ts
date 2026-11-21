@@ -32,7 +32,7 @@ const step = (change: Partial<RefineStep>): RefineStep => ({
   id: 's', n: 0, kind: 'PREPARE', inSha256: ROOT_SHA, outSha256: C0, answer: null, plan: null, result: { operations: [], closedSide: null }, renders: renders(C0),
   verdict: 'ACCEPTED', rejectCode: null, operationId: null, model: null, costMicroUsd: null, createdAt: new Date(), finishedAt: new Date(), ...change,
 });
-const hole = { id: 'f1', code: 'HOLE', severity: 'major', part: 'BACK', shape: 'FLAT', regions: [{ view: 'front', x0: 0.4, y0: 0.4, x1: 0.6, y1: 0.6 }],
+const hole = { id: 'f1', code: 'HOLE', severity: 'major', part: 'BACK', shape: 'FLAT', material: 'UNKNOWN', regions: [{ view: 'front', x0: 0.4, y0: 0.4, x1: 0.6, y1: 0.6 }],
   frames: [2], action: 'CLOSE_OPENING', confidence: 'HIGH' };
 const answer = (change: Record<string, unknown> = {}) => ({ score: 60, productKind: 'FOUR_LEG_CHAIR', findings: [hole], previous: [], ...change });
 
@@ -67,8 +67,9 @@ class FakeStore {
     return true;
   }
   async renew() { this.run.calledBefore = true; return true; }
-  async recordInspect(_run: ClaimedRefineRun, inspect: { id: string; n: number; inSha256: string; answer: unknown; costMicroUsd: bigint | null; spentMicroUsd: bigint }, verdict: { n: number; accepted: boolean; code: string | null; outSha256: string | null } | null) {
-    this.steps.push(step({ id: inspect.id, n: inspect.n, kind: 'INSPECT', inSha256: inspect.inSha256, outSha256: null, answer: inspect.answer, renders: null, verdict: 'NONE', costMicroUsd: inspect.costMicroUsd }));
+  async recordInspect(_run: ClaimedRefineRun, inspect: { id: string; n: number; inSha256: string; answer: unknown; costMicroUsd: bigint | null; spentMicroUsd: bigint; vote?: { vote: number; confirms: number } }, verdict: { n: number; accepted: boolean; code: string | null; outSha256: string | null } | null) {
+    this.steps.push(step({ id: inspect.id, n: inspect.n, kind: 'INSPECT', inSha256: inspect.inSha256, outSha256: null, answer: inspect.answer, renders: null, verdict: 'NONE', costMicroUsd: inspect.costMicroUsd,
+      result: { ...(inspect.vote ?? {}) } }));
     if (verdict) {
       const applied = this.steps.find((s) => s.n === verdict.n)!;
       applied.verdict = verdict.accepted ? 'ACCEPTED' : 'REJECTED';
@@ -170,7 +171,7 @@ describe('OC-11 slice 2a: the refine runner', () => {
     expect(calls[0]!.task).not.toMatch(/chair 2|Corta/);
     expect(store.run.mode).toBe('ENFORCED');
     expect(store.steps.map((s) => s.kind)).toEqual(['PREPARE', 'INSPECT', 'APPLY']);
-    expect(store.steps[2]!.plan).toMatchObject({ version: 'plan-v1', tier: 'T1', ops: [{ id: 'o1', op: 'close_hole', findingId: 'f1', action: 'CLOSE_OPENING' }] });
+    expect(store.steps[2]!.plan).toMatchObject({ version: 'plan-v2', tier: 'T1', ops: [{ id: 'o1', op: 'close_hole', findingId: 'f1', action: 'CLOSE_OPENING' }] });
     expect(jobs).toEqual([{ type: 'refine-apply', runId: 'run-1', nonce: expect.any(String) }]);
     expect(store.run.spentMicroUsd).toBe(120_000n);
   });
@@ -358,6 +359,64 @@ describe('OC-11 slice 2a: the refine runner', () => {
     const { runner, store } = harness({ store: new FakeStore({ deadlinePassed: true, acceptedSha256: C1 }), answers: [answer()] });
     await runner.runOnce();
     expect(store.run).toMatchObject({ endReason: 'DEADLINE', finalSha: C1 });
+  });
+
+  describe('slice 3: a T3 step (replace_tube) needs two accepting looks', () => {
+    const tube = { ...hole, code: 'MELTED_SURFACE', part: 'SLED_RUNNER', shape: 'ROUND_TUBE', material: 'CHROME', action: 'REPLACE_PART',
+      regions: [{ view: 'left', x0: 0.2, y0: 0.85, x1: 0.8, y1: 0.95 }, { view: 'bottom', x0: 0.7, y0: 0.2, x1: 0.85, y1: 0.8 }] };
+    const first = () => answer({ productKind: 'CANTILEVER_CHAIR', findings: [tube] });
+    const fixed = (score = 70) => answer({ productKind: 'CANTILEVER_CHAIR', score, findings: [], previous: [{ op: 'o1', verdict: 'FIXED' }] });
+    const t3 = { tiers: ['T1', 'T3'] as RefineSettings['tiers'] };
+
+    it('with T3 off the finding is not planned', async () => {
+      const { runner, store } = harness({ answers: [first()] });
+      expect(await runner.runOnce()).toEqual(['finalise']);
+      expect(store.run.endReason).toBe('NOTHING_TO_FIX');
+    });
+
+    it('plans replace_tube with chrome; accepted only after the second look also says FIXED', async () => {
+      const { runner, store, calls } = harness({ settings: t3, answers: [first(), fixed(), fixed(72)] });
+      await runner.runOnce();
+      expect(store.steps[2]!.plan).toMatchObject({ version: 'plan-v2', tier: 'T3', ops: [{ op: 'replace_tube', part: 'SLED_RUNNER', material: 'metal_chrome' }] });
+      store.workerApplied(C1, ['o1']);
+      expect(await runner.runOnce()).toEqual(['finalise']);
+      expect(calls).toHaveLength(3);
+      // Both looks list the step's operation and judge the same candidate.
+      expect(calls[1]!.task).toContain('- o1: replace_tube for MELTED_SURFACE at SLED_RUNNER');
+      expect(calls[2]!.task).toContain('- o1: replace_tube for MELTED_SURFACE at SLED_RUNNER');
+      expect(store.steps.filter((s) => s.kind === 'INSPECT').map((s) => [s.inSha256, (s.result as { vote?: number }).vote])).toEqual([[C0, undefined], [C1, 1], [C1, 2]]);
+      expect(store.steps[2]!.verdict).toBe('ACCEPTED');
+      expect(store.run).toMatchObject({ acceptedSha256: C1, endReason: 'NOTHING_TO_FIX', finalSha: C1 });
+    });
+
+    it('the second look disagrees: the step is rejected and the run ends with the candidate before it', async () => {
+      const { runner, store } = harness({ settings: t3, answers: [first(), fixed(), answer({ productKind: 'CANTILEVER_CHAIR', findings: [], previous: [{ op: 'o1', verdict: 'NOT_FIXED' }] })] });
+      await runner.runOnce();
+      store.workerApplied(C1, ['o1']);
+      await runner.runOnce();
+      expect(store.steps[2]!).toMatchObject({ verdict: 'REJECTED', rejectCode: 'SECOND_VOTE_NOT_FIXED' });
+      expect(store.run).toMatchObject({ acceptedSha256: C0, finalSha: C0 });
+    });
+
+    it('the first look rejects it: no second call', async () => {
+      const { runner, store, calls } = harness({ settings: t3, answers: [first(), answer({ productKind: 'CANTILEVER_CHAIR', findings: [], previous: [{ op: 'o1', verdict: 'WORSE' }] })] });
+      await runner.runOnce();
+      store.workerApplied(C1, ['o1']);
+      await runner.runOnce();
+      expect(calls).toHaveLength(2);
+      expect(store.steps[2]!).toMatchObject({ verdict: 'REJECTED', rejectCode: 'NOT_FIXED' });
+    });
+
+    it('a cap before the second look: never accepted on one vote (NO_SECOND_VOTE)', async () => {
+      // 0.12 USD a call: after two calls the run's spend plus the worst case passes a 0.5 USD cap.
+      const { runner, store, calls } = harness({ settings: { ...t3, scanCapMicroUsd: 500_000n }, answers: [first(), fixed(), fixed()] });
+      await runner.runOnce();
+      store.workerApplied(C1, ['o1']);
+      await runner.runOnce();
+      expect(calls).toHaveLength(2);
+      expect(store.steps[2]!).toMatchObject({ verdict: 'REJECTED', rejectCode: 'NO_SECOND_VOTE' });
+      expect(store.run).toMatchObject({ endReason: 'SCAN_CAP', acceptedSha256: C0, finalSha: C0 });
+    });
   });
 
   it('a child that is no longer refining ends the run without a worker job', async () => {

@@ -116,7 +116,7 @@ export class AppConfigService {
     const usd = (name: 'CAPTURE_REFINE_SCAN_CAP_USD' | 'CAPTURE_REFINE_MONTHLY_BUDGET_USD') => BigInt(Math.round((Number(this.get(name) ?? 0) || 0) * 1_000_000));
     return {
       mode: this.get('CAPTURE_REFINE') ?? 'off',
-      tiers: [this.get('CAPTURE_REFINE_TIERS') ?? 'T1'],
+      tiers: (this.get('CAPTURE_REFINE_TIERS') ?? 'T1').split(',') as RefineSettings['tiers'],
       maxSteps: this.get('CAPTURE_REFINE_MAX_STEPS') ?? 3,
       evidenceWaitMinutes: this.get('CAPTURE_REFINE_EVIDENCE_WAIT_MINUTES') ?? 8,
       scanCapMicroUsd: usd('CAPTURE_REFINE_SCAN_CAP_USD'),

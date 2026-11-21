@@ -83,10 +83,26 @@ export interface AdminRefineStep {
   after: View[] | null;
   score: number | null;
   findings: unknown[];
-  ops: { id: string; op: string; findingId: string; code: string; part: string; frames: number[]; status: string | null; refusal: string | null; verdict: string | null }[];
+  ops: {
+    id: string; op: string; findingId: string; code: string; part: string; frames: number[]; status: string | null; refusal: string | null; verdict: string | null;
+    /** Slice 3 (T3, `replace_tube`): the material chosen, the second look's verdict, and what tube.py measured (numbers only). */
+    material?: string | null; secondVerdict?: string | null; fit?: Record<string, unknown> | null;
+  }[];
   checks: unknown[];
   costMicroUsd: string | null;
   createdAt: Date;
+}
+
+/** The numbers of a replaced tube the admin sees (finite numbers only; the worker validated the rest when it wrote them). */
+const TUBE_FIT_NUMBERS = ['radius', 'taper', 'rmsKept', 'radiusSpread', 'coverage', 'length', 'kept', 'slices', 'bridged', 'gap', 'bridges', 'splits',
+  'envelopeShare', 'crossings', 'insideFaces', 'removedFaces', 'removedArea', 'addedFaces', 'addedArea', 'twinRadius'] as const;
+function tubeFitOf(value: unknown): Record<string, unknown> | null {
+  const fit = jsonObject(value);
+  if (!fit) return null;
+  const out: Record<string, unknown> = {};
+  for (const key of TUBE_FIT_NUMBERS) if (typeof fit[key] === 'number' && Number.isFinite(fit[key])) out[key] = fit[key];
+  if (Array.isArray(fit.joins)) out.joinSteps = (fit.joins as unknown[]).map((j) => jsonObject(j)?.step).filter((s): s is number => typeof s === 'number');
+  return out;
 }
 
 /** The admin's projection of one run (null when the asset has none). */
@@ -101,13 +117,20 @@ export async function adminRefine(input: {
     const result = jsonObject(step.result);
     const plan = jsonObject(step.plan);
     const next = steps.find((s) => s.kind === 'INSPECT' && s.n > step.n);
-    const verdicts = Array.isArray(jsonObject(next?.answer)?.previous) ? (jsonObject(next?.answer)!.previous as { op?: string; verdict?: string }[]) : [];
-    const outcomes = Array.isArray(result?.operations) ? (result!.operations as { id?: string; status?: string; code?: string | null }[]) : [];
+    const verdictsOf = (inspect: RefineStep | undefined) =>
+      Array.isArray(jsonObject(inspect?.answer)?.previous) ? (jsonObject(inspect?.answer)!.previous as { op?: string; verdict?: string }[]) : [];
+    const verdicts = verdictsOf(next);
+    // Slice 3: the second look at a T3 step (two of two) is the INSPECT that records `vote: 2` for it.
+    const second = steps.find((s) => s.kind === 'INSPECT' && jsonObject(s.result)?.vote === 2 && jsonObject(s.result)?.confirms === step.n);
+    const outcomes = Array.isArray(result?.operations) ? (result!.operations as { id?: string; status?: string; code?: string | null; fit?: unknown }[]) : [];
     const ops = step.kind === 'APPLY' && Array.isArray(plan?.ops)
-      ? (plan!.ops as AdminRefineStep['ops']).map((op) => {
+      ? (plan!.ops as (AdminRefineStep['ops'][number] & { material?: string })[]).map((op) => {
         const outcome = outcomes.find((o) => o.id === op.id);
-        return { id: op.id, op: op.op, findingId: op.findingId, code: op.code, part: op.part, frames: op.frames,
+        const base = { id: op.id, op: op.op, findingId: op.findingId, code: op.code, part: op.part, frames: op.frames,
           status: outcome?.status ?? null, refusal: outcome?.code ?? null, verdict: verdicts.find((v) => v.op === op.id)?.verdict ?? null };
+        if (op.op !== 'replace_tube') return base;
+        return { ...base, material: op.material ?? null, secondVerdict: verdictsOf(second).find((v) => v.op === op.id)?.verdict ?? null,
+          fit: tubeFitOf(outcome?.fit) };
       })
       : [];
     projected.push({

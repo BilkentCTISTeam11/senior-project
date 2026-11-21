@@ -7,12 +7,15 @@ import type { RefineAction, RefineAnswer, RefinePart } from './refine-schema';
  * OC-11 slice 2a: the refinement layer's decisions, as pure functions (R5.3 `refinePlan`, R6.3 acceptance, R6.4 the caps and
  * the end), so each rule is tested on its own. The runner (`refine.runner.ts`) only fetches, calls these and writes.
  */
-export const REFINE_PLAN_VERSION = 'plan-v1';
+/** plan-v2 (slice 3): T1 or T3, one tier per step; the worker still reads plan-v1 rows of runs made before. */
+export const REFINE_PLAN_VERSION = 'plan-v2';
 
 export type RefineMode = 'off' | 'watch' | 'on';
+export type RefineTier = 'T1' | 'T3';
 export interface RefineSettings {
   mode: RefineMode;
-  tiers: readonly 'T1'[];
+  /** `CAPTURE_REFINE_TIERS`: `T1` (default) or `T1,T3`. */
+  tiers: readonly RefineTier[];
   maxSteps: number;
   evidenceWaitMinutes: number;
   scanCapMicroUsd: bigint;
@@ -29,14 +32,17 @@ export type RefineEndReason = (typeof REFINE_END_REASONS)[number];
 
 export const REFINE_T1_OPS = ['remove_floor', 'remove_wall_slab', 'remove_piece', 'close_hole', 'cap_tube_end'] as const;
 export type RefineT1Op = (typeof REFINE_T1_OPS)[number];
-const FLOOR_LIKE: readonly RefineT1Op[] = ['remove_floor', 'remove_wall_slab'];
+/** Slice 3: T3, part replacement (R4): a damaged round tube, rod, leg or rail refitted from the scan's own geometry. */
+export const REFINE_T3_OPS = ['replace_tube'] as const;
+export type RefineT3Op = (typeof REFINE_T3_OPS)[number];
+const FLOOR_LIKE: readonly string[] = ['remove_floor', 'remove_wall_slab'];
 const SIDES = ['front', 'back', 'left', 'right'] as const;
 
 export interface PlannedRegion { view: JudgeView; box: [number, number, number, number] }
 /** One planned operation, as the worker reads it (`apps/worker/src/repair/refine-contracts.ts` `refinePlannedOpSchema`). */
 export interface PlannedOp {
   id: string;
-  op: RefineT1Op;
+  op: RefineT1Op | RefineT3Op;
   findingId: string;
   code: string;
   part: string;
@@ -45,11 +51,14 @@ export interface PlannedOp {
   frames: number[];
   regions: PlannedRegion[];
   side?: (typeof SIDES)[number];
+  /** T3 only (rule 33 b): `metal_chrome` from our list when the model says the cited frames show chrome, else the scan's own colour. */
+  material?: 'metal_chrome' | 'scan';
 }
-export interface RefinePlan { version: typeof REFINE_PLAN_VERSION; tier: 'T1'; ops: PlannedOp[] }
+export interface RefinePlan { version: typeof REFINE_PLAN_VERSION; tier: RefineTier; ops: PlannedOp[] }
 
 /** Why a finding became no operation (recorded with the step, for the admin). */
-export type PlanRefusal = 'NO_OP_FOR_FINDING' | 'NO_FRAME' | 'LOW_CONFIDENCE' | 'TIER_OFF' | 'ON_SUSPECT_SIDE' | 'ALREADY_TRIED' | 'STEP_FULL' | 'NOT_A_SIDE';
+export type PlanRefusal = 'NO_OP_FOR_FINDING' | 'NO_FRAME' | 'LOW_CONFIDENCE' | 'TIER_OFF' | 'ON_SUSPECT_SIDE' | 'ALREADY_TRIED' | 'STEP_FULL' | 'NOT_A_SIDE'
+  | 'LATER_TIER' | 'NOT_T3_CLASS' | 'NOT_ROUND' | 'NEEDS_TWO_VIEWS' | 'PART_CAP';
 
 /**
  * The T1 rows of R4's mapping (code, part, action -> op). A part of `null` matches any part. `frames: false`: geometry alone
@@ -81,44 +90,113 @@ export function triedKeys(steps: readonly { kind: string; verdict: string; plan:
 export const MAX_OPS_PER_STEP = 4;
 
 /**
- * R5.3 `refinePlan` (plan-v1): the operations of the next APPLY step, from the INSPECT answer about the current accepted
- * candidate. A finding becomes an operation only when its (code, part, action) is a T1 row, its confidence is HIGH or MEDIUM,
- * it cites a frame (except the floor), it was not already tried, and none of its regions is on the suspected closed side
- * (07e; `TURNED`: the side is unknown in this frame, so every regioned op is refused). At most 4 operations, in the answer's
- * order (most serious first); a floor or wall slab goes alone in its step (it moves the whole model).
+ * Slice 3, the T3 row of R4's mapping: a damaged tube (melted, or a piece missing from it) whose finding asks for its part to
+ * be replaced. Only for the T3 classes of R4 (cantilever and sled chairs, four-leg chairs, tables) and their tubular parts,
+ * and only round tubes (a square tube is refused for now, `NOT_ROUND`).
+ */
+const T3_CODES: readonly string[] = ['MELTED_SURFACE', 'MISSING_PART'];
+export const T3_PARTS: readonly RefinePart[] = ['LEG', 'SLED_RUNNER', 'CANTILEVER_TUBE', 'STRETCHER', 'RAIL', 'ARM_TUBE'];
+export const T3_PRODUCT_KINDS: readonly string[] = ['CANTILEVER_CHAIR', 'FOUR_LEG_CHAIR', 'TABLE'];
+/** R4: more than 6 replaced parts in one scan is refused. */
+export const MAX_T3_PARTS = 6;
+/** Two views look along different axes (front/back share one, left/right one, top/bottom one): their prisms meet in a 3D box. */
+const VIEW_AXIS: Record<JudgeView, number> = { front: 2, back: 2, left: 0, right: 0, top: 1, bottom: 1 };
+export const regionsPinBox = (regions: readonly { view: JudgeView }[]): boolean => new Set(regions.map((r) => VIEW_AXIS[r.view])).size >= 2;
+
+/**
+ * R5.3 `refinePlan` (plan-v2): the operations of the next APPLY step, from the INSPECT answer about the current accepted
+ * candidate. One tier per step, T1 first (R5.3: T1 -> T3 -> T2): a T3 finding waits (`LATER_TIER`) while any T1 operation is
+ * planned. A T1 finding becomes an operation when its (code, part, action) is a T1 row, its confidence is HIGH or MEDIUM, it
+ * cites a frame (except the floor), it was not already tried, and none of its regions is on the suspected closed side (07e;
+ * `TURNED`: the side is unknown in this frame, so every regioned op is refused); a floor or wall slab goes alone in its step.
+ * A T3 finding (`replace_tube`) needs, in addition, the tier switched on, HIGH confidence, a T3 product kind and part, a round
+ * tube, regions in two views along different axes, and fewer than 6 parts replaced in the run so far (`replaced`). At most 4
+ * operations, in the answer's order (most serious first).
  */
 export function refinePlan(answer: RefineAnswer, input: {
-  tiers: readonly string[]; tried: ReadonlySet<string>; closedSide: string | null;
+  tiers: readonly string[]; tried: ReadonlySet<string>; closedSide: string | null; replaced?: number;
 }): { plan: RefinePlan | null; refused: { findingId: string; reason: PlanRefusal }[] } {
   const refused: { findingId: string; reason: PlanRefusal }[] = [];
-  const ops: PlannedOp[] = [];
   if (!input.tiers.includes('T1')) {
     return { plan: null, refused: answer.findings.map((f) => ({ findingId: f.id, reason: 'TIER_OFF' as const })) };
   }
+  const t1: PlannedOp[] = [];
+  const t3: PlannedOp[] = [];
+  const t3Waiting: string[] = [];
+  const regionsOf = (finding: RefineAnswer['findings'][number]): PlannedRegion[] => finding.regions.map((r) => ({ view: r.view, box: [r.x0, r.y0, r.x1, r.y1] }));
+  const onSuspectSide = (regions: readonly PlannedRegion[]) => input.closedSide === 'TURNED' || regions.some((r) => r.view === input.closedSide);
   for (const finding of answer.findings) {
+    const refuse = (reason: PlanRefusal) => refused.push({ findingId: finding.id, reason });
     const row = T1_ROWS.find((r) => r.code === finding.code && r.action === finding.action && (r.part === null || r.part === finding.part));
-    if (!row) { refused.push({ findingId: finding.id, reason: 'NO_OP_FOR_FINDING' }); continue; }
-    if (finding.confidence === 'LOW') { refused.push({ findingId: finding.id, reason: 'LOW_CONFIDENCE' }); continue; }
-    if (row.frames && finding.frames.length === 0) { refused.push({ findingId: finding.id, reason: 'NO_FRAME' }); continue; }
-    if (input.tried.has(findingKey(finding))) { refused.push({ findingId: finding.id, reason: 'ALREADY_TRIED' }); continue; }
-    const regions: PlannedRegion[] = finding.regions.map((r) => ({ view: r.view, box: [r.x0, r.y0, r.x1, r.y1] }));
-    if (row.op !== 'remove_floor' && (input.closedSide === 'TURNED' || regions.some((r) => r.view === input.closedSide))) {
-      refused.push({ findingId: finding.id, reason: 'ON_SUSPECT_SIDE' }); continue;
+    const isT3 = !row && finding.action === 'REPLACE_PART' && T3_CODES.includes(finding.code);
+    if (!row && !isT3) { refuse('NO_OP_FOR_FINDING'); continue; }
+    if (isT3) {
+      if (!input.tiers.includes('T3')) { refuse('TIER_OFF'); continue; }
+      if (finding.confidence !== 'HIGH') { refuse('LOW_CONFIDENCE'); continue; }
+      if (finding.frames.length === 0) { refuse('NO_FRAME'); continue; }
+      if (!T3_PRODUCT_KINDS.includes(answer.productKind) || !T3_PARTS.includes(finding.part)) { refuse('NOT_T3_CLASS'); continue; }
+      if (finding.shape !== 'ROUND_TUBE') { refuse('NOT_ROUND'); continue; }
+      if (input.tried.has(findingKey(finding))) { refuse('ALREADY_TRIED'); continue; }
+      const regions = regionsOf(finding);
+      if (onSuspectSide(regions)) { refuse('ON_SUSPECT_SIDE'); continue; }
+      if (!regionsPinBox(regions)) { refuse('NEEDS_TWO_VIEWS'); continue; }
+      if ((input.replaced ?? 0) + t3.length >= MAX_T3_PARTS) { refuse('PART_CAP'); continue; }
+      if (t3.length >= MAX_OPS_PER_STEP) { refuse('STEP_FULL'); continue; }
+      // Read leniently: an answer stored before the material field (refine-inspect-v1) has none, so the scan's own colour.
+      const material = (finding as { material?: string }).material === 'CHROME' ? 'metal_chrome' as const : 'scan' as const;
+      t3.push({ id: `o${t3.length + 1}`, op: 'replace_tube', findingId: finding.id, code: finding.code, part: finding.part, action: finding.action,
+        frames: [...finding.frames], regions, material });
+      t3Waiting.push(finding.id);
+      continue;
     }
+    if (finding.confidence === 'LOW') { refuse('LOW_CONFIDENCE'); continue; }
+    if (row!.frames && finding.frames.length === 0) { refuse('NO_FRAME'); continue; }
+    if (input.tried.has(findingKey(finding))) { refuse('ALREADY_TRIED'); continue; }
+    const regions = regionsOf(finding);
+    if (row!.op !== 'remove_floor' && onSuspectSide(regions)) { refuse('ON_SUSPECT_SIDE'); continue; }
     let side: PlannedOp['side'];
-    if (row.op === 'remove_wall_slab') {
+    if (row!.op === 'remove_wall_slab') {
       side = SIDES.find((s) => s === regions[0]?.view);
-      if (!side) { refused.push({ findingId: finding.id, reason: 'NOT_A_SIDE' }); continue; }
+      if (!side) { refuse('NOT_A_SIDE'); continue; }
     }
-    const floorLike = FLOOR_LIKE.includes(row.op);
-    if (ops.length >= MAX_OPS_PER_STEP || (floorLike && ops.length > 0) || ops.some((o) => FLOOR_LIKE.includes(o.op))) {
-      refused.push({ findingId: finding.id, reason: 'STEP_FULL' }); continue;
-    }
-    ops.push({ id: `o${ops.length + 1}`, op: row.op, findingId: finding.id, code: finding.code, part: finding.part, action: finding.action, frames: [...finding.frames],
-      regions: row.op === 'remove_floor' ? [] : regions, ...(side ? { side } : {}) });
+    const floorLike = FLOOR_LIKE.includes(row!.op);
+    if (t1.length >= MAX_OPS_PER_STEP || (floorLike && t1.length > 0) || t1.some((o) => FLOOR_LIKE.includes(o.op))) { refuse('STEP_FULL'); continue; }
+    t1.push({ id: `o${t1.length + 1}`, op: row!.op, findingId: finding.id, code: finding.code, part: finding.part, action: finding.action, frames: [...finding.frames],
+      regions: row!.op === 'remove_floor' ? [] : regions, ...(side ? { side } : {}) });
   }
-  return { plan: ops.length ? { version: REFINE_PLAN_VERSION, tier: 'T1', ops } : null, refused };
+  if (t1.length) {
+    for (const findingId of t3Waiting) refused.push({ findingId, reason: 'LATER_TIER' });
+    return { plan: { version: REFINE_PLAN_VERSION, tier: 'T1', ops: t1 }, refused };
+  }
+  return { plan: t3.length ? { version: REFINE_PLAN_VERSION, tier: 'T3', ops: t3 } : null, refused };
 }
+
+/** The parts replaced so far in a run: the applied `replace_tube` operations of its accepted T3 steps (R4's 6-part cap). */
+export function replacedParts(steps: readonly { kind: string; verdict: string; plan: unknown; result: unknown }[]): number {
+  let count = 0;
+  for (const step of steps) {
+    if (step.kind !== 'APPLY' || step.verdict !== 'ACCEPTED' || (step.plan as RefinePlan | null)?.tier !== 'T3') continue;
+    const applied = ((step.result as { operations?: { op?: string; status?: string }[] } | null)?.operations ?? []);
+    count += applied.filter((o) => o.op === 'replace_tube' && o.status === 'APPLIED').length;
+  }
+  return count;
+}
+
+/**
+ * R6.3 for T3: a replaced part is the largest change and one call's verdict is noisy, so a T3 step is accepted only when two
+ * INSPECT calls on its candidate each accept it (two of two). The first INSPECT that accepts it stores `vote: 1` and leaves the
+ * step undecided; the run's next hop makes the second call. This is the T3 step that waits for its second vote, or null.
+ */
+export function pendingSecondVote<S extends { kind: string; n: number; verdict: string; outSha256: string | null; result: unknown; plan: unknown }>(steps: readonly S[]): S | null {
+  const last = steps.at(-1);
+  if (!last || last.kind !== 'INSPECT') return null;
+  const vote = last.result as { vote?: unknown; confirms?: unknown } | null;
+  if (vote?.vote !== 1 || typeof vote.confirms !== 'number') return null;
+  return steps.find((s) => s.kind === 'APPLY' && s.n === vote.confirms && s.verdict === 'NONE' && s.outSha256 !== null && (s.plan as RefinePlan | null)?.tier === 'T3') ?? null;
+}
+
+/** A T3 step needs two accepting INSPECTs (R6.3). */
+export const needsTwoVotes = (plan: unknown): boolean => (plan as RefinePlan | null)?.tier === 'T3';
 
 /** Two boxes of the same view overlap (the region of a new fault touches an operation's region). */
 const overlaps = (a: PlannedRegion, b: { view: string; x0: number; y0: number; x1: number; y1: number }) =>

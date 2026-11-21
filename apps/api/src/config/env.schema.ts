@@ -273,8 +273,11 @@ export const envSchema = z.object({
    * accepted candidate. Needs CAPTURE_JUDGE_ENABLED's storage (review bucket, evidence) and the capture ceilings above 0.
    */
   CAPTURE_REFINE: z.enum(['off', 'watch', 'on']).default('off'),
-  /** OC-11 slice 2a: the operation tiers the plan may use; only `T1` (clean-up) exists in slice 2a. */
-  CAPTURE_REFINE_TIERS: z.enum(['T1']).default('T1'),
+  /**
+   * OC-11: the operation tiers the plan may use. `T1` (clean-up, slice 2a; the default) or `T1,T3` (slice 3: also part
+   * replacement, a damaged round tube refitted from the scan's own geometry, accepted only on two agreeing re-checks).
+   */
+  CAPTURE_REFINE_TIERS: z.enum(['T1', 'T1,T3']).default('T1'),
   /** OC-11 slice 2a (R6.4): APPLY steps of one run at most (accepted or not). */
   CAPTURE_REFINE_MAX_STEPS: z.coerce.number().int().min(1).max(5).default(3),
   /** OC-11 slice 2a (R6.1): how long a run waits for its scan frames to arrive before it is finalised without AI. */
