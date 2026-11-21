@@ -15,6 +15,7 @@ import { useHome, type HomeDetail } from '../rooms/homes.api';
 import { pageOverviewHome } from '../rooms/overviewHome';
 import { areaCsvFileName } from '../rooms/planExport';
 import { mergeStageParams, parseStageParams, type OverviewState } from '../rooms/overviewStage';
+import { leaveWalkParams, walkChangeParams, walkFromParams, type WalkRequest } from '../rooms/homeWalkUrl';
 
 const HomeOverview = lazy(() => import('../rooms/HomeOverview'));
 
@@ -86,11 +87,17 @@ function SetView({ home, setId, name, members }: { home: HomeDetail; setId: stri
   const overviewHome = useMemo(() => pageOverviewHome(home, viewAngle), [home, viewAngle]);
   const hasOverview = overviewHome.rooms.length > 0;
   const stage = useMemo(() => parseStageParams(searchParams, overviewHome), [overviewHome, searchParams]);
+  const walk = useMemo(() => walkFromParams(searchParams), [searchParams]);
   const goStage = useCallback((next: OverviewState) => {
     const same = next.stage === stage.stage && next.levelId === stage.levelId && next.spaceId === stage.spaceId;
-    if (same) return;
-    setSearchParams(mergeStageParams(searchParams, next), { replace: stage.stage === 'room' && next.stage === 'room' });
-  }, [stage, searchParams, setSearchParams]);
+    if (same && !walk) return;
+    // P3-7 S11d: a stage change leaves the walk (no stale `walk=1` / `at` on a stage address).
+    setSearchParams(leaveWalkParams(mergeStageParams(searchParams, next)), { replace: stage.stage === 'room' && next.stage === 'room' });
+  }, [stage, searchParams, setSearchParams, walk]);
+  // P3-7 S11d: the walk lives in the address; entering is a history entry, a teleport replaces it, leaving deletes `walk` / `at` (and may land on a stage).
+  const goWalk = useCallback((next: WalkRequest | null, exitTo?: OverviewState) => {
+    setSearchParams(walkChangeParams(searchParams, next, exitTo), { replace: next !== null && walk !== null });
+  }, [searchParams, setSearchParams, walk]);
 
   // The set's contents: only for the level or room stage, never the outside (the same rule as the home page's overview).
   const chosenLevel = stage.stage !== 'out' ? stage.levelId : null;
@@ -146,7 +153,7 @@ function SetView({ home, setId, name, members }: { home: HomeDetail; setId: stri
         <div data-testid="home-design-stage" aria-label={t('homeDesigns.stageTitle')}>
           <DollhouseBoundary>
             <Suspense fallback={<p className="text-ink-500">{t('common.loading')}</p>}>
-              <HomeOverview home={home} state={stage} onStateChange={goStage} viewAngle={viewAngle} contents={contents} skin={false} />
+              <HomeOverview home={home} state={stage} onStateChange={goStage} viewAngle={viewAngle} contents={contents} skin={false} walk={walk} onWalk={goWalk} />
             </Suspense>
           </DollhouseBoundary>
         </div>

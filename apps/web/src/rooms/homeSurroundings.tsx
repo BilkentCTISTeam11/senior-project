@@ -291,6 +291,15 @@ export function useHomeSurroundings(home: HomeDetail, exterior: HomeExterior | n
     if (!ground) return null;
     return surroundingsInputFor(ground, { homeId: home.id, plot: JSON.parse(plotJson) as HomeExterior['plot'] | null, floorAboveGround: floor, northAngle, lod });
   }, [ground, home.id, plotJson, floor, northAngle, lod]);
+  return useSurroundingsViewOf(input);
+}
+
+/**
+ * The meshes of a layout input, built once per `surroundingsKey` (the home's and the building's shared last step): a new copy of the input that
+ * changes nothing the layout reads rebuilds nothing. `null` for no input or when a step throws; the geometries are disposed when the view is replaced
+ * and on unmount.
+ */
+export function useSurroundingsViewOf(input: SurroundingsInput | null): SurroundingsView | null {
   // The same key keeps the same input object: a new `home` that changes nothing the layout reads does not rebuild the layout or the meshes.
   const key = input ? surroundingsKey(input) : null;
   const [held, setHeld] = useState<{ key: string; input: SurroundingsInput } | null>(null);

@@ -1,4 +1,6 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import type { BuildingFacadeBody } from '@keyif/scene-engine';
+import type { BuildingExterior } from '@keyif/scene-schema';
 import { api, apiDownload, isApiError } from '../api/client';
 
 /**
@@ -19,6 +21,11 @@ export interface Building {
   blockName: string | null;
   kind: BuildingKind;
   northAngle: number | null;
+  /**
+   * P3-8e (capability `building-exterior@1`): the exterior settings, `null` = nothing chosen (derived defaults). ABSENT = an API that does not know the
+   * field: the "Dış görünüm" card and the skin stay hidden.
+   */
+  exterior?: BuildingExterior | null;
   createdAt: string;
   /** Send as `baseUpdatedAt` of PATCH. */
   updatedAt: string;
@@ -198,6 +205,8 @@ export interface UpdateBuildingBody {
   blockName?: string | null;
   kind?: BuildingKind;
   northAngle?: number | null;
+  /** P3-8e: replaces the whole object (never merged); `null` clears it. */
+  exterior?: BuildingExterior | null;
 }
 export interface LevelBody {
   name?: string;
@@ -246,6 +255,17 @@ export const massingKey = (id: string) => ['buildings', id, 'massing'] as const;
  */
 export const useBuildingMassing = (id: string | undefined) =>
   useQuery({ queryKey: massingKey(id ?? ''), queryFn: () => api<MassingBody>(`${base(id ?? '')}/massing`), enabled: Boolean(id) });
+
+/** Under `['buildings', id]`, so every write refetches it (a 304 costs nothing). */
+export const facadeKey = (id: string) => ['buildings', id, 'facade'] as const;
+
+/**
+ * P3-8e: `GET /buildings/:id/facade`, the engine's `BuildingFacadeBody` (placed units' rooms and openings, geometry only). Same ETag handling as the
+ * massing: the browser revalidates on its own, an unchanged body keeps its `data` reference, so the memoised envelope is not rebuilt. `enabled` is the
+ * flag and the capability: nothing is requested for a building whose exterior is off.
+ */
+export const useBuildingFacade = (id: string | undefined, enabled: boolean) =>
+  useQuery({ queryKey: facadeKey(id ?? ''), queryFn: () => api<BuildingFacadeBody>(`${base(id ?? '')}/facade`), enabled: enabled && Boolean(id) });
 
 /** Every write refetches the detail (levels, units, schedule), the list counts and the footprints. */
 export const invalidateBuilding = (queryClient: QueryClient, id?: string) =>

@@ -347,7 +347,10 @@ export function homePlan(input: HomePlanInput, levelId: string, options: HomePla
     if (s.placed && hasPolygon(s)) placedPolys.set(s.id, s.room.floorPolygon.map((p) => toHome(s, p)));
   }
   const stairs = planStairsFor(homeStairs(input), levelId);
-  const bounds = boundsOf([...placedPolys.values(), ...stairs.map((s) => s.footprint)].flat());
+  // P3-2m: a garden does not set the plan extent (a long yard would shrink the house on the sheet); it is drawn where it lies. Only when it is the sole
+  // placed space does it give the bounds, so the plan still has a frame.
+  const framePolys = [...placedPolys].filter(([id]) => spaces.find((s) => s.id === id)?.roomType !== 'GARDEN').map(([, poly]) => poly);
+  const bounds = boundsOf([...(framePolys.length > 0 || stairs.length > 0 ? framePolys : [...placedPolys.values()]), ...stairs.map((s) => s.footprint)].flat());
 
   // Overlap flags between placed rooms.
   const overlaps = new Set<string>();

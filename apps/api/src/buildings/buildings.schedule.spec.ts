@@ -15,7 +15,7 @@ const row = (over: Partial<HomeAreaRow> = {}): HomeAreaRow => {
 /** An area entry as `homeAreaEntry` returns it: net = INDOOR + CIRCULATION counted areas, open = OUTDOOR. */
 const entryOf = (rows: HomeAreaRow[], types: (string | null)[] = []): HomeAreaEntry => ({
   rows,
-  net: cm2(rows.filter((r) => r.group !== 'OUTDOOR').reduce((s, r) => s + r.countedArea, 0)),
+  net: cm2(rows.filter((r) => r.group !== 'OUTDOOR' && r.group !== 'GARDEN').reduce((s, r) => s + r.countedArea, 0)),
   open: cm2(rows.filter((r) => r.group === 'OUTDOOR').reduce((s, r) => s + r.countedArea, 0)),
   roomSummary: roomSummary(types),
   roomCount: rows.length,
@@ -105,6 +105,31 @@ describe('buildSchedule on the home area table (§6, R3.2 decision 11)', () => {
       areas: new Map(),
     });
     expect(s.rows.map((r) => r.homeId)).toEqual(['c', 'b', 'a']);
+  });
+});
+
+describe('P3-2m: a garden has its own subtotal', () => {
+  const entry = () => entryOf([row({ netArea: 12 }), row({ group: 'OUTDOOR', netArea: 6 }), row({ group: 'GARDEN', netArea: 80 }), row({ group: 'GARDEN', netArea: 20, placed: false, countedArea: 0 })]);
+
+  it('is in no net, open or level bucket; unit and totals carry it apart, only when there is one', () => {
+    const s = buildSchedule({ blockName: null, levels, units: [unit()], areas: areas(entry()) });
+    expect(s.rows[0]).toMatchObject({ netArea: 12, openArea: 6, gardenArea: 80, unplacedRooms: 1 });
+    expect(s.totals).toMatchObject({ netArea: 12, openArea: 6, gardenArea: 80 });
+    expect(s.totals.perLevel[0]).toMatchObject({ netArea: 12, openArea: 6 });
+    expect(s.totals.unmapped).toEqual({ netArea: 0, openArea: 0 });
+    const plain = buildSchedule({ blockName: null, levels, units: [unit()], areas: areas(entryOf([row({ netArea: 12 })])) });
+    expect('gardenArea' in plain.rows[0]!).toBe(false);
+    expect('gardenArea' in plain.totals).toBe(false);
+  });
+
+  it('a garden on a level with no mapping is in no unmapped bucket either; the CSV has one garden line outside the building total', () => {
+    const s = buildSchedule({ blockName: null, levels, units: [unit({ mappings: [] })], areas: areas(entry()) });
+    expect(s.totals.unmapped).toMatchObject({ openArea: 6 });
+    expect(s.totals.gardenArea).toBe(80);
+    const csv = scheduleToCsv(s);
+    expect(csv).toContain('Bahçe (bina toplamına dahil değil)');
+    expect(csv).toContain('80,00 m²');
+    expect(scheduleToCsv(buildSchedule({ blockName: null, levels, units: [unit()], areas: areas(entryOf([row()])) }))).not.toContain('Bahçe');
   });
 });
 

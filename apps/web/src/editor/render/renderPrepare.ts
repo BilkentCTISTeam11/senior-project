@@ -1,4 +1,4 @@
-import { effectiveRoom, renderLighting } from '@keyif/scene-engine';
+import { effectiveRoom, renderLighting, withDesignedOpenings } from '@keyif/scene-engine';
 import type { PerspectiveCamera, Scene } from 'three';
 import { useEditorStore } from '../editor.store';
 import { fixtureDimsOf } from '../three/fixtureLights';
@@ -36,13 +36,15 @@ export function prepareRender(longSide: number): PrepareResult {
   if (state.cameraMode === 'FLOOR_PLAN') return { ok: false, reason: 'CAMERA_MODE' };
   if (!source) return { ok: false, reason: 'NO_SOURCE' };
   const { width, height } = renderSize(longSide, source.size.width / Math.max(1, source.size.height));
-  const webFacts = currentRenderWebFacts(room, docScene, state.products);
+  // LV-8f-4: the web facts (window fills, fitted ids) read the EFFECTIVE room so a designed wall opening lights the render like the live view.
+  const designed = effectiveRoom(room, docScene);
+  const webFacts = currentRenderWebFacts(withDesignedOpenings(room, designed), docScene, state.products);
   const lighting = renderLighting({ room, scene: docScene, fixtures: fixtureDimsOf(state.products), webFacts });
   const built = buildRenderScene(source.scene, {
     camera: source.camera,
     cameraMode: state.cameraMode,
     aspect: width / height,
-    room: effectiveRoom(room, docScene),
+    room: designed,
     lighting,
     webFacts,
   });

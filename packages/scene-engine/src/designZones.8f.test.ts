@@ -95,8 +95,8 @@ describe('wall zone: bottom, net area, overlap (A1), capability family', () => {
 
   it('a wall zone change is a "walls" family change (capability design-walls-v1), also for bottom', () => {
     const before = { designZones: zones([wz('a', 0, 1)]) };
-    expect(changedDesignZoneFamilies(before, { designZones: zones([wz('a', 0, 1, { bottom: 0.2 })]) })).toEqual({ zones: false, walls: true, openings: false });
-    expect(changedDesignZoneFamilies(before, before)).toEqual({ zones: false, walls: false, openings: false });
+    expect(changedDesignZoneFamilies(before, { designZones: zones([wz('a', 0, 1, { bottom: 0.2 })]) })).toEqual({ zones: false, walls: true, openings: false, wallOpenings: false });
+    expect(changedDesignZoneFamilies(before, before)).toEqual({ zones: false, walls: false, openings: false, wallOpenings: false });
   });
 
   it('1 cm snap covers bottom and top; a snap that would reach top keeps the pair', () => {

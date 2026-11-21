@@ -51,6 +51,7 @@ import {
 } from './stage-runner';
 import { AI_TOKEN_CAPS } from '../ai.types';
 import { DEFAULT_BUDGET_SHARE, ROOM_TYPE_LABEL_TR } from './vocabulary';
+import { catalogRoomType } from '../../catalog/catalog-room-type';
 
 /** An object left out before the solver; `fit` (AI-29 3b, env `AI_SEATING_GROUPS` only) carries the proven fit reason and its text. */
 type PreUnplaced = { slotId: string; itemId: string | null; category: string; reason: UnplacedCode; issueCodes: string[]; fit?: { code: FitCode } & FitExplanation };
@@ -236,7 +237,7 @@ function windowSlot(slot: PlanSlot, window: { min: number; max: number }, roomTy
     slotId: slot.slotId, category: slot.category, kind: slot.kind, style: [], colour: [], material: [],
     priceMin: Math.max(0, window.min), priceMax: Math.max(0, window.max),
     ...(slot.surfaceTarget ? { surfaceTarget: slot.surfaceTarget } : {}),
-    ...(roomType ? { roomType } : {}),
+    ...(roomType ? { roomType: catalogRoomType(roomType) as Brief['roomType'] } : {}),
   };
 }
 

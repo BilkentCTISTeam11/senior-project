@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { emptyScene, RoomDocumentSchema, SceneDocumentSchema } from '@keyif/scene-schema';
 import { effectiveRoom, type CostSummary, type VendorSubtotal } from '@keyif/scene-engine';
 import { Prisma, type HomeDesign } from '../generated/prisma/client';
@@ -150,9 +150,11 @@ export class HomeDesignsService {
     const set = await this.lockSet(tx, userId, setId);
     const space = await tx.homeSpace.findFirst({
       where: { roomId, homeId: set.homeId, room: { userId, deletedAt: null, isTemplate: false } },
-      select: { id: true },
+      select: { id: true, room: { select: { source: true } } },
     });
     if (!space) throw notFound('Room');
+    // P3-2m review L2: an ARKit outline has no walls or ceiling to design.
+    if (space.room.source === 'ARKIT') throw new BadRequestException({ code: 'ROOM_NOT_DESIGNABLE', message: 'This area is an outline and cannot be designed.' });
     const existing = await tx.design.findFirst({ where: { homeDesignId: setId, roomId, deletedAt: null }, orderBy: { id: 'asc' } });
     if (existing) return this.memberView(existing, space.id);
     // The shared create path: space FOR SHARE and a re-read of the room's liveness under it (a merge or delete that committed meanwhile).

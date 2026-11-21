@@ -29,7 +29,7 @@ import {
 } from 'class-validator';
 import {
   ROOM_CEILING_MIN, ROOM_CEILING_MAX, AnchorTypeSchema, CapturedObjectSourceSchema, OpeningCaptureConfidenceSchema,
-  OpeningKindSchema, RoomTypeSchema, WALL_ID_PATTERN, type AnchorType, type CapturedObjectSource, type OpeningCaptureConfidence, type OpeningKind, type RoomType, type RoomZone,
+  OpeningKindSchema, WALL_ID_PATTERN, ZoneRoomTypeSchema, type AnchorType, type CapturedObjectSource, type OpeningCaptureConfidence, type OpeningKind, type RoomZone, type ZoneRoomType,
 } from '@keyif/scene-schema';
 import { CapabilityClass, OpeningType, SwingDirection } from '../../generated/prisma/client';
 
@@ -395,9 +395,9 @@ export class RoomZoneInputDto {
   @ApiProperty({ pattern: ZONE_ID_PATTERN.source, description: '1-64 characters of [A-Za-z0-9_-]; unique within the room. Zone ids are kept as sent.' })
   @IsString() @Matches(ZONE_ID_PATTERN) id!: string;
   @ApiProperty({ minLength: 1, maxLength: 40 }) @IsString() @Length(1, 40) name!: string;
-  @ApiProperty({ enum: RoomTypeSchema.options, nullable: true, description: 'The zone\'s function (the `RoomType` of a space); null = none.' })
+  @ApiProperty({ enum: ZoneRoomTypeSchema.options, nullable: true, description: 'The zone\'s function (the `RoomType` of a space, but never TERRACE or GARDEN: those are outdoor spaces, not sub-areas); null = none.' })
   @ValidateIf((_o: unknown, value: unknown) => value !== null)
-  @IsIn(RoomTypeSchema.options) roomType!: RoomType | null;
+  @IsIn(ZoneRoomTypeSchema.options) roomType!: ZoneRoomType | null;
   @ApiProperty({ type: 'array', minItems: 3, maxItems: 32, items: ZONE_VEC2_SCHEMA, description: 'Room frame, metres. Ignored for a zone with `split`: the server derives it.' })
   @IsArray() @ArrayMinSize(3) @ArrayMaxSize(32) @Validate(FiniteZonePolygon) polygon!: [number, number][];
   @ApiPropertyOptional({ type: RoomZoneSplitInputDto, description: 'A straight cut: the zone is the piece of the floor on `side` of the line a-b, minus the zones before it. `null` is rejected.' })
@@ -417,7 +417,7 @@ export const ZONE_READ_ITEM_SCHEMA: SchemaObject = {
   properties: {
     id: { type: 'string' },
     name: { type: 'string' },
-    roomType: { type: 'string', enum: [...RoomTypeSchema.options], nullable: true },
+    roomType: { type: 'string', enum: [...ZoneRoomTypeSchema.options], nullable: true },
     polygon: { type: 'array', items: ZONE_VEC2_READ_SCHEMA },
     split: {
       type: 'object',
@@ -683,7 +683,7 @@ export class UpdateRoomDto {
 
 
 @ValidatorConstraint({ name: 'finiteVec2Polygon', async: false })
-class FiniteVec2Polygon implements ValidatorConstraintInterface {
+export class FiniteVec2Polygon implements ValidatorConstraintInterface {
   validate(value: unknown): boolean {
     return Array.isArray(value) && value.every((point: unknown) =>
       Array.isArray(point) && point.length === 2 && point.every((n: unknown) => typeof n === 'number' && Number.isFinite(n)));

@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { I18nextProvider } from 'react-i18next';
+import { useEffect, useState } from 'react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { BufferGeometry, Material, PerspectiveCamera, Vector3 } from 'three';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -16,6 +17,8 @@ import { massingToEngine, massingBounds, unitFlyFrame } from './buildingScene';
 import { bodyOfSynthetic, smallBody, unitRow } from './buildingView3dKit';
 import BuildingView3D from './BuildingView3D';
 import type { BuildingLevel, MassingBody } from './buildings.api';
+import type { BuildingExteriorScene } from './buildingExteriorModel';
+import type * as Skin from './buildingSkin';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -54,6 +57,8 @@ vi.mock('@react-three/drei', async () => {
   const { Vector3: V3 } = await import('three');
   return {
     OrbitControls: React.forwardRef((props: Record<string, unknown>, ref) => {
+      // The test mock records the latest props and keeps one controls api across renders on purpose.
+      // eslint-disable-next-line react-hooks/immutability
       ctl.props = props;
       ctl.api ??= { target: new V3(), update: () => {} };
       React.useImperativeHandle(ref, () => ctl.api!);
@@ -64,6 +69,12 @@ vi.mock('@react-three/drei', async () => {
 vi.mock('@keyif/scene-engine', async (importOriginal) => {
   const actual = await importOriginal<typeof engine>();
   return { ...actual, buildingMassing: vi.fn(actual.buildingMassing), buildingMeshes: vi.fn(actual.buildingMeshes) };
+});
+const skinForce = vi.hoisted(() => ({ on: false }));
+vi.mock('./buildingSkin', async (importOriginal) => {
+  const actual = await importOriginal<typeof Skin>();
+  // The exterior skin needs a facade body; the marking tests only need the view to count as "outside" (status on, no skin parts to draw).
+  return { ...actual, useBuildingSkin: (...a: Parameters<typeof actual.useBuildingSkin>) => (skinForce.on ? { skin: null, status: 'on' as const } : actual.useBuildingSkin(...a)) };
 });
 vi.mock('./buildingGeometry', async (importOriginal) => {
   const actual = await importOriginal<typeof geometry>();
@@ -76,17 +87,24 @@ const levels: BuildingLevel[] = [
   { id: 'L2', name: '2. Kat', kind: 'NORMAL', sortOrder: 2, elevation: 6 },
 ];
 
+let setExterior: ((e: BuildingExteriorScene | undefined) => void) | undefined;
+/** The host of the view: its state stands in for the card's marking flag (a state change re-renders the view and its canvas children). */
+function ExteriorHarness({ base, north }: { base: BuildingExteriorScene | undefined; north: number | null }) {
+  const [exterior, set] = useState(base);
+  useEffect(() => { setExterior = set; }, [set]);
+  return <BuildingView3D buildingId="b1" levels={levels} northAngle={north} exterior={exterior} />;
+}
 let root: ReturnType<typeof createRoot> | undefined;
 let element: HTMLElement;
 let client: QueryClient;
 let router: ReturnType<typeof createMemoryRouter>;
-async function render(body: MassingBody | Error | (() => unknown), opts: { north?: number | null; entry?: string } = {}) {
+async function render(body: MassingBody | Error | (() => unknown), opts: { north?: number | null; entry?: string; exterior?: BuildingExteriorScene } = {}) {
   api.handler = (path) => (path === '/buildings/b1/massing' ? (typeof body === 'function' ? body() : body) : undefined);
   const i18n = await testI18n('tr');
   client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
   router = createMemoryRouter(
     [
-      { path: '/', element: <BuildingView3D buildingId="b1" levels={levels} northAngle={opts.north ?? null} /> },
+      { path: '/', element: <ExteriorHarness base={opts.exterior} north={opts.north ?? null} /> },
       { path: '/homes/:id', element: <p data-testid="home-page">home</p> },
     ],
     { initialEntries: [opts.entry ?? '/'] },
@@ -143,6 +161,50 @@ const clickChip = async (label: string) => {
   if (!b) throw new Error(`no button ${label}`);
   await act(async () => { b.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
 };
+
+describe('entrance marking', () => {
+  const scene = (marking: boolean, onMark: BuildingExteriorScene['onMark']): BuildingExteriorScene => ({ buildingId: 'b1', model: null, loading: false, plot: null, marking, onMark });
+  const reactProps = (el: Element) => (el as unknown as Record<string, Record<string, (e: unknown) => void>>)[Object.keys(el).find((k) => k.startsWith('__reactProps$'))!]!;
+  beforeEach(() => { skinForce.on = true; });
+  afterEach(() => { skinForce.on = false; });
+
+  it('marking is only armed (attribute and hint) once R3F has built its root: before onCreated the canvas has no pointer handlers and a click is lost', async () => {
+    await render(smallBody(), { exterior: scene(true, vi.fn()) });
+    expect(q('[data-testid="building-3d"]')!.getAttribute('data-marking')).toBe('0');
+    expect(q('[data-testid="building-exterior-marking"]')).toBeNull();
+    act(() => { three.canvas.onCreated!({ gl: { domElement: document.createElement('canvas') } }); });
+    expect(q('[data-testid="building-3d"]')!.getAttribute('data-marking')).toBe('1');
+  });
+
+  it('a click lands as the entrance when the click handlers still hold the previous render (the canvas tree commits after the page)', async () => {
+    const onMark = vi.fn();
+    await render(smallBody(), { exterior: scene(false, onMark) });
+    // R3F renders its tree in its own root: a pointer-down right after "Girişi işaretle" is still served by the handlers of the render before the flag changed.
+    const stale = reactProps(q('mesh[name="level-units-L0"]')!);
+    const staleGround = reactProps(q('mesh[name="ground"]')!);
+    act(() => { three.canvas.onCreated!({ gl: { domElement: document.createElement('canvas') } }); });
+    await act(async () => { setExterior!(scene(true, onMark)); });
+    expect(q('[data-testid="building-3d"]')!.getAttribute('data-marking')).toBe('1');
+    await act(async () => { stale.onClick!({ delta: 0, stopPropagation() {}, faceIndex: faceOf(0, 'H1'), point: { x: 3, z: 4 } }); });
+    expect(onMark).toHaveBeenCalledExactlyOnceWith({ x: 3, z: 4 });
+    expect(card()).toBeNull();
+    // The ground handler of the same stale render answers too (a click beside the building).
+    onMark.mockClear();
+    await act(async () => { staleGround.onClick?.({ delta: 0, stopPropagation() {}, point: { x: -2, z: 9 } }); });
+    expect(onMark).toHaveBeenCalledExactlyOnceWith({ x: -2, z: 9 });
+  });
+
+  it('without marking a click still picks the unit, and a drag is no mark', async () => {
+    const onMark = vi.fn();
+    await render(smallBody(), { exterior: scene(false, onMark) });
+    await fire(q('mesh[name="level-units-L0"]')!, 'onClick', { faceIndex: faceOf(0, 'H1'), point: { x: 1, z: 1 } });
+    expect(onMark).not.toHaveBeenCalled();
+    expect(card()).not.toBeNull();
+    await act(async () => { setExterior!(scene(true, onMark)); });
+    await fire(q('mesh[name="level-units-L0"]')!, 'onClick', { faceIndex: faceOf(0, 'H1'), point: { x: 1, z: 1 }, delta: 12 });
+    expect(onMark).not.toHaveBeenCalled();
+  });
+});
 
 describe('states', () => {
   it('loading, then the scene', async () => {
