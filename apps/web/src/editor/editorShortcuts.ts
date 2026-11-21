@@ -1,9 +1,30 @@
+import { layoutRuns } from '@keyif/scene-engine';
 import { handleCapturedKey } from './capturedKeyboard';
+import { dimsOf, useEditorStore } from './editor.store';
 import { focusEditorMenu } from './capturedAccessibility';
 import { GROUP_NUDGE } from './modularEditing';
-import { useEditorStore } from './editor.store';
 import { useRenderUi } from './render/renderUi.store';
 import { walkExitsOnKey, walkLock } from './three/walkLock';
+import { screenStep } from './KitchenMemberToolbar';
+
+/** Review mn: a keyboard move says where the module is now, once the presses stop (the stepper's value is spoken the same way). */
+const POSITION_ANNOUNCE_MS = 500;
+let positionTimer: ReturnType<typeof setTimeout> | null = null;
+function announcePosition(id: string) {
+  if (positionTimer) clearTimeout(positionTimer);
+  positionTimer = setTimeout(() => {
+    positionTimer = null;
+    const s = useEditorStore.getState();
+    const runId = s.scene?.items.find((i) => i.id === id)?.runId;
+    if (!s.room || !s.scene || !runId) return;
+    const member = layoutRuns(s.room, s.scene, dimsOf(s.products), s.templates).runs.get(runId)?.members.find((m) => m.item.id === id);
+    if (member) s.announceRun('editor.kitchen.module.positionNow', { cm: Math.round(member.t0 * 100) });
+  }, POSITION_ANNOUNCE_MS);
+}
+
+/** Review MJ4/M1: nothing else owns the focus (the page, or the 3D canvas): only then are Enter and ←/→ the member's. */
+const focusIsFree = (target: HTMLElement | null) =>
+  !target || target === document.body || target === document.documentElement || target.tagName === 'CANVAS';
 
 /** Arrow key → direction on the floor (x right, z towards the viewer at the default camera). */
 const GROUP_NUDGE_KEYS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
@@ -50,6 +71,13 @@ export function editorKeydown(e: KeyboardEvent, doSave: () => unknown) {
     return;
   // A shared design is read-only: the viewer's own Escape handling lives in EditorShell.
   if (s.readOnly) return;
+  // Review M2: focus inside a (non-modal) panel such as the kitchen sheet: Delete, Backspace, R, ←/→ and Enter belong to
+  // the panel's controls, not to the selection behind it. Only Escape, undo/redo and save act from there.
+  if (target?.closest('[role="dialog"]')) {
+    const mod = e.ctrlKey || e.metaKey;
+    const key = e.key.toLowerCase();
+    if (!(e.key === 'Escape' || (mod && (key === 'z' || key === 's')))) return;
+  }
   if (s.surfacePick) return; // SurfacePlacementUI owns picker keys.
   if (s.deleteTarget || s.openingDeleteTarget) return; // the confirmation dialog owns the keys
   if (s.wallPick && e.key === 'Escape') {
@@ -74,11 +102,52 @@ export function editorKeydown(e: KeyboardEvent, doSave: () => unknown) {
     return;
   }
   if (handleCapturedKey(e)) return;
+  // CV3-05a3 §6.4 (m7): the selected run member's keys, outside every sheet: ←/→ 1 cm (Shift 10 cm) in the screen
+  // direction, Alt+←/→ swaps, Enter opens the module sheet (Delete below routes to the run action).
+  const member = s.selectedId ? s.scene?.items.find((i) => i.id === s.selectedId && i.runId !== undefined && i.slot === undefined) : undefined;
+  if (member && s.runEditingEnabled() && focusIsFree(target) && !(e.ctrlKey || e.metaKey)) {
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      e.preventDefault();
+      const side = e.key === 'ArrowLeft' ? -1 : 1;
+      const dir = screenStep(member, side);
+      if (e.altKey) s.swapModule(member.id, dir);
+      else if (s.moveModule(member.id, (member.runOffset ?? 0) + dir * (e.shiftKey ? 0.1 : 0.01), { coalesce: true }).ok) announcePosition(member.id);
+      return;
+    }
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      s.openKitchenModule(member.id);
+      return;
+    }
+  }
+  if (e.key === 'Escape' && s.kitchenModulePicker) {
+    // CV3-05a5c: the module picker is a top-most stacked sheet too; it closes first.
+    e.preventDefault();
+    s.openKitchenModulePicker(false);
+    return;
+  }
+  if (e.key === 'Escape' && s.kitchenPicker) {
+    // CV3-05a5b: the option picker is the top-most stacked sheet: it closes before "Hedef seçin", the module sheet and the kitchen sheet.
+    e.preventDefault();
+    s.openKitchenPicker(null);
+    return;
+  }
+  if (e.key === 'Escape' && s.kitchenInsert) {
+    // §6.4 Esc order (review m9): the drag (above), the option picker (05a5b), then "Hedef seçin", the module sheet, the kitchen sheet, the selection.
+    e.preventDefault();
+    s.setKitchenInsert(null);
+    return;
+  }
+  if (e.key === 'Escape' && s.kitchenModule) {
+    e.preventDefault();
+    s.openKitchenModule(null);
+    return;
+  }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
     e.preventDefault();
     if (e.shiftKey) s.redo();
     else s.undo();
-  } else if ((e.key === 'Delete' || e.key === 'Backspace') && s.selectedId) {
+  } else if ((e.key === 'Delete' || e.key === 'Backspace') && s.selectedId && focusIsFree(target)) {
     e.preventDefault();
     s.requestRemoveItem(s.selectedId);
   } else if ((e.key === 'Delete' || e.key === 'Backspace') && s.selectedShell && !s.sheet) {
@@ -98,6 +167,7 @@ export function editorKeydown(e: KeyboardEvent, doSave: () => unknown) {
   } else if (
     e.key.toLowerCase() === 'r' &&
     s.selectedId &&
+    focusIsFree(target) &&
     s.scene?.items.find((i) => i.id === s.selectedId)?.anchor !== 'WALL'
   ) {
     s.rotateItem(s.selectedId, (e.shiftKey ? -1 : 1) * (Math.PI / 12));

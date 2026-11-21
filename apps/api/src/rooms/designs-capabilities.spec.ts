@@ -76,6 +76,8 @@ const appliances = (['oven', 'fridge'] as const).map((id) => ({
 }));
 /** A table that carries items and a small SURFACE product (the surface-guest tests of the matcher origin). */
 const surfaceKit = [
+  // LV-8f-4: a curtain (WALL anchor) for the designed-window + rail + curtain save.
+  { ...appliances[0]!, id: 'curtain', categoryId: 'cat-curtain', name: 'curtain', width: 1.4, depth: 0.12, height: 2.5, anchorType: 'WALL', category: { slug: 'perde', placementRule: null } },
   { ...appliances[0]!, id: 'tbl', categoryId: 'cat-tbl', name: 'tbl', width: 1, depth: 0.6, height: 0.7, category: { slug: 'masa', placementRule: { allowedAnchors: ['FLOOR'], carriesItems: true } } },
   { ...appliances[0]!, id: 'cup', categoryId: 'cat-cup', name: 'cup', width: 0.1, depth: 0.1, height: 0.1, anchorType: 'SURFACE', category: { slug: 'dekorasyon', placementRule: null } },
 ];
@@ -96,7 +98,7 @@ const DEFAULT_ENTRIES = [
 const setup = (
   stored: SceneDocument,
   flags: {
-    custom?: boolean; modular?: boolean; itemParams?: boolean; curtainLayers?: boolean; skirting?: boolean; materialColor?: boolean; match?: boolean; noDetector?: boolean; noRun?: boolean; scanCount?: number; entries?: unknown[]; surface?: unknown[]; designZones?: boolean; designWalls?: boolean; designOpenings?: boolean; room?: RoomDocument; catalog?: ModularCatalog; raced?: boolean; template?: boolean; lineStatus?: string;
+    custom?: boolean; modular?: boolean; itemParams?: boolean; curtainLayers?: boolean; skirting?: boolean; materialColor?: boolean; match?: boolean; noDetector?: boolean; noRun?: boolean; scanCount?: number; entries?: unknown[]; surface?: unknown[]; designZones?: boolean; designWalls?: boolean; designOpenings?: boolean; designWallOpenings?: boolean; room?: RoomDocument; catalog?: ModularCatalog; raced?: boolean; template?: boolean; lineStatus?: string;
     currentRev?: number; productStatus?: string;
     /** LV-8g: the room's HomeSpace row (null = a room without a home), the spaces on higher levels and the room geometry rows `roomGeometries` reads. */
     space?: Record<string, unknown> | null; levels?: Record<string, unknown>[]; higher?: Record<string, unknown>[]; geometry?: Record<string, unknown>[];
@@ -182,9 +184,11 @@ const setup = (
                       ? flags.designWalls ?? false
                       : key === 'DESIGN_OPENINGS_ENABLED'
                         ? flags.designOpenings ?? false
-                        : key === 'ROOM_MATCH_ENABLED'
-                          ? flags.match ?? false
-                          : false,
+                        : key === 'DESIGN_WALL_OPENINGS_ENABLED'
+                          ? flags.designWallOpenings ?? false
+                          : key === 'ROOM_MATCH_ENABLED'
+                            ? flags.match ?? false
+                            : false,
   } as unknown as AppConfigService;
   const empty = new EmptyModularCatalogProvider();
   const modular = { forScene: vi.fn(async (...args: Parameters<EmptyModularCatalogProvider['forScene']>) => flags.catalog ?? empty.forScene(...args)) };
@@ -254,10 +258,10 @@ describe('custom-furniture flag (CV3-01a Part E)', () => {
   });
 
   it('get reports features.customFurniture from the flag (false by default)', async () => {
-    expect((await setup(plain).service.get('u', 'd')).features).toEqual({ customFurniture: false, modular: false, itemParams: false, curtainLayers: false, skirting: false, materialColor: false, designZones: false, designWalls: false, designOpenings: false, wallThickness: false });
-    expect((await setup(plain, { custom: true }).service.get('u', 'd')).features).toEqual({ customFurniture: true, modular: false, itemParams: false, curtainLayers: false, skirting: false, materialColor: false, designZones: false, designWalls: false, designOpenings: false, wallThickness: false });
-    expect((await setup(plain, { modular: true }).service.get('u', 'd')).features).toEqual({ customFurniture: false, modular: true, itemParams: false, curtainLayers: false, skirting: false, materialColor: false, designZones: false, designWalls: false, designOpenings: false, wallThickness: false });
-    expect((await setup(plain, { itemParams: true }).service.get('u', 'd')).features).toEqual({ customFurniture: false, modular: false, itemParams: true, curtainLayers: false, skirting: false, materialColor: false, designZones: false, designWalls: false, designOpenings: false, wallThickness: false });
+    expect((await setup(plain).service.get('u', 'd')).features).toEqual({ customFurniture: false, modular: false, itemParams: false, curtainLayers: false, skirting: false, materialColor: false, designZones: false, designWalls: false, designOpenings: false, designWallOpenings: false, wallThickness: false });
+    expect((await setup(plain, { custom: true }).service.get('u', 'd')).features).toEqual({ customFurniture: true, modular: false, itemParams: false, curtainLayers: false, skirting: false, materialColor: false, designZones: false, designWalls: false, designOpenings: false, designWallOpenings: false, wallThickness: false });
+    expect((await setup(plain, { modular: true }).service.get('u', 'd')).features).toEqual({ customFurniture: false, modular: true, itemParams: false, curtainLayers: false, skirting: false, materialColor: false, designZones: false, designWalls: false, designOpenings: false, designWallOpenings: false, wallThickness: false });
+    expect((await setup(plain, { itemParams: true }).service.get('u', 'd')).features).toEqual({ customFurniture: false, modular: false, itemParams: true, curtainLayers: false, skirting: false, materialColor: false, designZones: false, designWalls: false, designOpenings: false, designWallOpenings: false, wallThickness: false });
   });
 });
 
@@ -269,7 +273,7 @@ describe('save write and limits (CV3-01a-2 review)', () => {
   });
 
   it('save returns features too, so the design cache keeps them', async () => {
-    expect((await save(setup(plain).service, plain)).features).toEqual({ customFurniture: false, modular: false, itemParams: false, curtainLayers: false, skirting: false, materialColor: false, designZones: false, designWalls: false, designOpenings: false, wallThickness: false });
+    expect((await save(setup(plain).service, plain)).features).toEqual({ customFurniture: false, modular: false, itemParams: false, curtainLayers: false, skirting: false, materialColor: false, designZones: false, designWalls: false, designOpenings: false, designWallOpenings: false, wallThickness: false });
   });
 
   it('refuses more than 400 items before the quota and validation (save and check)', async () => {
@@ -985,12 +989,14 @@ describe('design layer (LV-8 ADR-1 stage 1b: design-zones-v1 / design-walls-v1 /
   const ZONES = new Set(['design-zones-v1']);
   const WALLS = new Set(['design-walls-v1']);
   const OPENINGS = new Set(['design-openings-v1']);
+  const WALL_OPENINGS = new Set(['design-wall-openings-v1']);
   const ALL = new Set([...ZONES, ...WALLS, ...OPENINGS]);
   const square = (x: number, z: number, s: number) => [[x, z], [x + s, z], [x + s, z + s], [x, z + s]];
   const floorZone = (id: string, over: object = {}) => ({ id, kind: 'FLOOR_ZONE', polygon: square(1, 1, 1), finish: { key: 'floor/tile-grey' }, ...over });
   const wallZone = (id: string, over: object = {}) => ({ id, kind: 'WALL_ZONE', wallId: 'w0', from: 0, to: 1, finish: { key: 'wall/paint-white' }, ...over });
   const ceilingZone = (id: string, over: object = {}) => ({ id, kind: 'CEILING_ZONE', polygon: square(1, 1, 1), finish: { key: 'ceiling/paint-white' }, ...over });
   const PRODUCT = '00000000-0000-4000-8000-0000000000aa';
+  const wallOpening = { id: 'wo', kind: 'WALL_OPENING', wallId: 'w0', type: 'WINDOW', along: 2.5, width: 1.2, height: 1.2, sillHeight: 0.9, createdByItemId: 'curtain1' };
   const skylight = { id: 'sky', kind: 'CEILING_OPENING', x: 2, z: 2, width: 1, depth: 1, wellDepth: 0.2, host: 'ROOF' };
   const withZones = (zones: unknown[]): SceneDocument => ({ ...emptyScene('room'), designZones: zones } as SceneDocument);
   const plain = emptyScene('room');
@@ -1002,6 +1008,8 @@ describe('design layer (LV-8 ADR-1 stage 1b: design-zones-v1 / design-walls-v1 /
     ['design-zones-v1', 'DESIGN_ZONES_ENABLED', withZones([ceilingZone('c')]), ZONES, 'designZones'],
     ['design-walls-v1', 'DESIGN_WALLS_ENABLED', withZones([wallZone('w')]), WALLS, 'designWalls'],
     ['design-openings-v1', 'DESIGN_OPENINGS_ENABLED', withZones([skylight]), OPENINGS, 'designOpenings'],
+    // LV-8f-4: its own key and flag, independent of the walls and skylight ones.
+    ['design-wall-openings-v1', 'DESIGN_WALL_OPENINGS_ENABLED', withZones([wallOpening]), WALL_OPENINGS, 'designWallOpenings'],
   ] as const;
 
   it('a scene without a layer needs no key and saves with every flag off', async () => {
@@ -1052,6 +1060,46 @@ describe('design layer (LV-8 ADR-1 stage 1b: design-zones-v1 / design-walls-v1 /
     // written whole (the schema adds only its defaults, `rotationY: 0` on the skylight)
     expect(written.designZones).toEqual([scene.designZones![0], scene.designZones![1], { ...(scene.designZones![2] as object), rotationY: 0 }]);
     expect((await setup(plain, { designWalls: true }).service.get('u', 'd')).features).toMatchObject({ designZones: false, designWalls: true, designOpenings: false });
+  });
+
+  describe('LV-8f-4: a designed wall opening with its curtain rail and curtain', () => {
+    const rail = { id: 'rail1', wallIndex: 0, offset: 1.75, length: 1.5, height: 2.1, mount: 'WALL' };
+    const curtain = { ...item('curtain1', 2.5, { anchor: 'WALL', wallIndex: 0 }), productId: 'curtain', position: { x: 2.5, y: 0.1, z: 0.15 } };
+    const hung = (): SceneDocument => ({ ...withZones([wallOpening]), curtainRails: [rail], items: [curtain] } as unknown as SceneDocument);
+    const only = new Set(['design-wall-openings-v1']);
+
+    it('flag on: 200, written whole (the opening is effective, so the rail is not an orphan)', async () => {
+      const { service, update } = setup(plain, { designWallOpenings: true });
+      expect(await codeOf(save(service, hung(), only))).toBe('OK');
+      expect((update.mock.calls[0]![0].data.scene as SceneDocument).designZones).toEqual([wallOpening]);
+      const checked = await service.check('u', 'd', hung(), only);
+      expect(checked.validation.issues.map((i) => i.code)).not.toContain('CURTAIN_NOT_ON_WINDOW');
+    });
+    it('flag off: a new opening is 422 FEATURE_DISABLED; a stored one stays saveable; removal is accepted', async () => {
+      expect(await details(save(setup(plain).service, hung(), only))).toMatchObject({ code: 'FEATURE_DISABLED', details: { feature: 'design-wall-openings-v1', flag: 'DESIGN_WALL_OPENINGS_ENABLED' } });
+      expect(await codeOf(save(setup(hung()).service, hung(), only))).toBe('OK');
+      expect(await codeOf(save(setup(hung()).service, { ...hung(), designZones: undefined } as SceneDocument, only))).toBe('OK');
+    });
+    it('flag off: a stored designed opening plus an unrelated edit (a new item) still saves', async () => {
+      const edited = { ...hung(), items: [...hung().items, item('sofa', 1)] } as SceneDocument;
+      const { service, update } = setup(hung());
+      expect(await codeOf(save(service, edited, only))).toBe('OK');
+      expect(update).toHaveBeenCalledTimes(1);
+    });
+    it('a client that did not declare the key gets 409 (needs only this key, not walls or openings)', async () => {
+      await expect(save(setup(plain, { designWallOpenings: true }).service, hung(), ALL)).rejects.toMatchObject({ response: { code: 'SCENE_CAPABILITY_REQUIRED', details: { missing: ['design-wall-openings-v1'] } } });
+    });
+    it('the layer refusals ride the save: an opening over a scanned one is 422 WALL_OPENING_OVERLAPS_OPENING, an unknown wall DESIGN_ZONE_ORPHAN (new) and a product slot is refused', async () => {
+      const scanned = { id: 'o1', wallIndex: 0, type: 'WINDOW', width: 1, height: 1.2, sillHeight: 0.9, offset: 2, swing: 'NONE' };
+      const svc = setup(plain, { designWallOpenings: true, room: { ...room, openings: [scanned] } as RoomDocument });
+      expect(await details(save(svc.service, withZones([wallOpening]), only))).toMatchObject({ code: 'WALL_OPENING_OVERLAPS_OPENING' });
+      expect(await details(save(setup(plain, { designWallOpenings: true }).service, withZones([{ ...wallOpening, wallId: 'gone' }]), only))).toMatchObject({ code: 'DESIGN_ZONE_ORPHAN' });
+      expect(await details(save(setup(plain, { designWallOpenings: true }).service, withZones([{ ...wallOpening, productId: PRODUCT }]), only))).toMatchObject({ code: 'DESIGN_ZONE_PRODUCT_UNSUPPORTED' });
+    });
+    it('the feature bit is on its own flag and the stored opening never needs it on a read', async () => {
+      expect((await setup(plain, { designWallOpenings: true }).service.get('u', 'd')).features.designWallOpenings).toBe(true);
+      expect((await setup(plain, { designWalls: true, designOpenings: true }).service.get('u', 'd')).features.designWallOpenings).toBe(false);
+    });
   });
 
   it('a zone colour also needs material-color-v1 and its flag', async () => {

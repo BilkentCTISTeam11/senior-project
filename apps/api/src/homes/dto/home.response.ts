@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import type { HomeExterior, RaisedArea, RoomDocument, RoomZone, Vec2 } from '@keyif/scene-schema';
+import type { HomeExterior, RaisedArea, RoomDocument, RoomSource, RoomZone, Vec2 } from '@keyif/scene-schema';
 import { homeExteriorResponseApi } from '../homes.exterior';
 import { ZONE_READ_ITEM_SCHEMA } from '../../rooms/dto/room.dto';
 import type { HomeBoxSkipped, HomeContentObject, HomeContents, HomeRoomContents, StairScanObject } from '@keyif/scene-engine';
@@ -59,6 +59,11 @@ export class HomeSpaceRoomResponse implements HomeSpaceRoomView {
       'The key is absent when the room has no zones (or they are unreadable); read it as `[]`.',
   })
   zones?: RoomZone[];
+  @ApiPropertyOptional({
+    enum: ['CONFIGURATOR_RECT', 'CONFIGURATOR_POLYGON', 'TEMPLATE', 'CAPTURE', 'ARKIT'],
+    description: 'P3-2m: how the room was made (ARKIT = a corner-tap outline: garden, terrace). Absent when the stored document could not be read.',
+  })
+  source?: RoomSource;
   @ApiProperty({ description: 'RoomPlan saw a stair in this room (a visible captured structure.stairs object); false when none or unreadable. With kind STAIR_HALL it makes the room a stair room, the only kind of room a stair may start in' })
   hasCapturedStairs!: boolean;
   @ApiProperty({
@@ -134,6 +139,11 @@ export class HomeConnectionResponse implements HomeConnectionView {
   source!: ConnectionSource;
 }
 
+export class BuildingUnitResponse {
+  @ApiProperty() buildingId!: string;
+  @ApiProperty({ minimum: 1, description: 'Live units of that building, this home included' }) unitCount!: number;
+}
+
 export class HomeDetailResponse implements HomeDetailView {
   @ApiProperty() id!: string;
   @ApiProperty({ description: 'Home name, or the primary room’s name when none was set' }) name!: string;
@@ -147,6 +157,14 @@ export class HomeDetailResponse implements HomeDetailView {
     ),
   )
   exterior!: HomeExterior | null;
+  @ApiProperty({
+    type: BuildingUnitResponse,
+    nullable: true,
+    description:
+      'P3-7 S11a: the building this home is a unit of (only the caller’s own building) and its number of live units; null = not a unit of any building. Detail only; absent on an older API = unknown. ' +
+      'Villa rule: >= 2 levels joined by a STAIR/RAMP/LIFT connection and not a unit of a building with unitCount >= 2.',
+  })
+  buildingUnit!: BuildingUnitResponse | null;
   @ApiProperty({ type: [HomeLevelResponse] }) levels!: HomeLevelResponse[];
   @ApiProperty({ type: [HomeSpaceResponse], description: 'Live spaces, lowest level first' }) spaces!: HomeSpaceResponse[];
   @ApiProperty({ type: [HomeConnectionResponse] }) connections!: HomeConnectionResponse[];

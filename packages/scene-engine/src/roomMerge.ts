@@ -17,6 +17,7 @@ import { distanceToBoundary } from './geometry';
 import { NESTED_OVERLAP_SHARE } from './nestedPairs';
 import { differenceMulti, type MultiPoly2 } from './offsetRing';
 import { ensureCounterClockwise, minAreaRect, pointInPolygon, polygonArea } from './polygon';
+import { isGardenSpace } from './outdoorSpaces';
 import { SHARED_D_MAX, SHARED_OPENING_MERGE_RATIO, SHARED_PARALLEL_DEG } from './sharedWalls';
 import { polygonIntersectionArea } from './stairOverlap';
 import { hasCapturedStairs } from './stairRoom';
@@ -214,6 +215,8 @@ export function mergeRoomIntoZone(a: MergeSide, b: MergeSide, options: { zoneNam
   const floorDelta = b.levelElevation + b.pose.elevation - (a.levelElevation + a.pose.elevation);
 
   if ((a.kind === 'OUTDOOR') !== (b.kind === 'OUTDOOR')) return fail('MERGE_KIND_MISMATCH', { aKind: a.kind, bKind: b.kind });
+  // P3-2m: a garden is a yard piece of its own: it is never merged with anything (not even another garden), whatever the kind says.
+  if (isGardenSpace(a) || isGardenSpace(b)) return fail('MERGE_KIND_MISMATCH', { aKind: a.kind, bKind: b.kind, garden: true });
   if (Math.abs(floorDelta) > MERGE_THRESHOLDS.maxFloorDelta + EPS) return fail('MERGE_FLOOR_MISMATCH', { floorDelta, max: MERGE_THRESHOLDS.maxFloorDelta });
 
   const bRing = bFloor.map((p) => toA(p));
@@ -395,7 +398,7 @@ export function mergeRoomIntoZone(a: MergeSide, b: MergeSide, options: { zoneNam
       else if (polygonArea(ring) < ZONE_LIMITS.minArea - 1e-6) skip('TOO_SMALL');
       else if (minAreaRect(ring).width < ZONE_LIMITS.minWidth - 1e-6) skip('TOO_NARROW');
       else {
-        const checked = validateZones(aFloor, [...aZones, { id: zoneId, name: zoneName, roomType: b.roomType, polygon: ring, source: 'USER' }]);
+        const checked = validateZones(aFloor, [...aZones, { id: zoneId, name: zoneName, roomType: b.roomType === 'TERRACE' || b.roomType === 'GARDEN' ? null : b.roomType, polygon: ring, source: 'USER' }]);
         if (checked.ok) zones = checked.zones;
         else skip('INVALID', checked.reason);
       }

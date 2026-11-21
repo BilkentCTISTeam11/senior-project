@@ -16,6 +16,12 @@ export const CORNER_GAP_TOL = 0.003;
 export const IMPLICIT_CORNER_REACH = 1.5;
 /** Snap distance of the along-run editing operations. */
 export const RUN_SNAP = 0.05;
+/**
+ * CV3-05a3 phone test: the magnetic range of a run drag. A gap below the filler minimum (`FILLER_RANGE[0]`, 3 cm) is
+ * never deliberate (no filler is that narrow), so it closes exactly flush; a filler-sized gap (3 cm and more) stays
+ * possible. The drag position is already on a 1 cm grid, so the range is the nearest 3 grid steps.
+ */
+export const RUN_DRAG_SNAP = 0.03;
 /** A gap in this range is a filler; above it a module, below it a shift. */
 export const FILLER_RANGE: readonly [number, number] = [0.03, 0.15];
 /**

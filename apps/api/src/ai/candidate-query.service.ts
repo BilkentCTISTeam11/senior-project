@@ -11,6 +11,7 @@ import { plausibleForCategory } from './candidate-plausibility';
 import type { CandidateContext, CandidateResult, CandidateSlot, CompactCandidate, PinnedResult } from './candidate-query.types';
 import { spreadByPrice } from './price-spread';
 import { AiError } from './ai.errors';
+import { catalogRoomType } from '../catalog/catalog-room-type';
 
 export const CANDIDATE_PAGE_SIZE = 60;
 export const CANDIDATE_MAX_PAGES = 5;
@@ -108,7 +109,7 @@ export class CandidateQueryService {
       pageSize: CANDIDATE_PAGE_SIZE,
       ...(slot.kind === 'OBJECT' ? { has3d: true } : {}),
       ...(slot.surfaceTarget ? { surfaceTarget: slot.surfaceTarget } : {}),
-      ...(slot.roomType ? { roomType: slot.roomType } : {}),
+      ...(slot.roomType ? { roomType: catalogRoomType(slot.roomType) as RoomType } : {}),
       ...(slot.anchorType ? { anchorType: slot.anchorType } : {}),
       ...(slot.style.length ? { style: slot.style } : {}),
       ...(slot.colour.length ? { colour: slot.colour } : {}),

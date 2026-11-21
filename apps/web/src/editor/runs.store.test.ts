@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { applyRunPoses, layoutRuns } from '@keyif/scene-engine';
 import type { PlacedItem, RoomDocument, SceneDocument } from '@keyif/scene-schema';
 import { dimsOf, useEditorStore } from './editor.store';
-import { changesRunContent, isRunLocked, itemWallOf, runCarriedGuests, runFade, runFadeWalls, RUN_LOCKED } from './runs';
+import { changesRunContent, isRunLocked, itemWallOf, runCarriedGuests, runFade, runFadeWalls, runLockNotice, RUN_LOCKED, RUN_USE_KITCHEN } from './runs';
 import { itemFadeAlpha } from './three/shellFade';
 import { lineCatalog, lineProducts, PERF_PARTITION_ROOM, PERF_RUNS_ROOM, perfPartitionScene, perfRunsScene } from './three/cabinetTestKit';
 import { product } from './recessTestKit';
@@ -75,23 +75,26 @@ describe('setRoom (§8.3–8.4)', () => {
 });
 
 describe('locks until 05a (§8.5)', () => {
-  it('refuses every listed action on a member and a slot guest of one, with editor.run.locked', () => {
+  it('refuses every listed action on a member (editor.run.useKitchen, 05a m16) and a slot guest of one (editor.run.locked)', () => {
     load(stored());
     const before = s().scene;
     const sibling = s().products['tpl-alt-dolap']!;
     for (const id of [B0, 'oven']) {
       const item = pose(before, id);
+      const notice = id === B0 ? RUN_USE_KITCHEN : RUN_LOCKED;
       expect(isRunLocked(before, id)).toBe(true);
+      expect(runLockNotice(before, id, true)).toBe(notice);
+      expect(runLockNotice(before, id, false)).toBe(RUN_LOCKED);
       s().moveItem(id, { ...item.position, x: item.position.x + 0.1 });
-      expect(s().placementNotice).toBe(RUN_LOCKED);
+      expect(s().placementNotice).toBe(notice);
       s().clearPlacementNotice();
       s().setItemHeight(id, 1);
       s().setRotation(id, 1);
       s().rotateItem(id, 0.2);
       expect(s().setItemAnchor(id, 'WALL')).toBe(false);
-      expect(s().replaceItem(id, sibling)).toEqual({ ok: false, reason: RUN_LOCKED });
-      expect(s().swapFamilyMember(id, sibling)).toMatchObject({ ok: false, reason: RUN_LOCKED });
-      expect(s().placementNotice).toBe(RUN_LOCKED);
+      expect(s().replaceItem(id, sibling)).toEqual({ ok: false, reason: notice });
+      expect(s().swapFamilyMember(id, sibling)).toMatchObject({ ok: false, reason: notice });
+      expect(s().placementNotice).toBe(notice);
     }
     // A generic commit that changes a member (or adds one) is refused too.
     s().commit((scene) => ({ ...scene, items: scene.items.map((i) => (i.id === B0 ? { ...i, runOffset: 1.0 } : i)) }));
@@ -200,7 +203,7 @@ describe('CV3-03c review', () => {
     for (let k = 0; k < 3; k++) {
       s().clearPlacementNotice();
       s().setItemHeight(unit, 1 + k * 0.1);
-      expect(s().placementNotice).toBe(RUN_LOCKED);
+      expect(s().placementNotice).toBe(RUN_USE_KITCHEN);
     }
     expect(s().dirty).toBe(false);
   });

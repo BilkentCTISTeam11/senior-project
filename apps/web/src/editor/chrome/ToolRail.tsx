@@ -1,5 +1,6 @@
 import {
   BrickWall,
+  PencilRuler,
   Columns3,
   DoorOpen,
   LayoutGrid,
@@ -93,6 +94,7 @@ export function ToolRail() {
   const setSheetSnap = useEditorStore((s) => s.setSheetSnap);
   const wide = useMediaQuery('(min-width: 768px)');
   const canPlace = mode !== 'FLOOR_PLAN';
+  const kitchenEnabled = useEditorStore((s) => s.customFurnitureEnabled && !s.readOnly);
   // The dot is visual only; the trigger is described by the same state for screen readers (its name stays "Özelleştir").
   const { low } = useLowLight();
   const lowLightId = useId();
@@ -138,6 +140,19 @@ export function ToolRail() {
                 {key === 'lighting' && <LowLightDot className="ml-2 align-middle" />}
               </MenuItem>
             ))}
+            {kitchenEnabled && (
+              // CV3-05a OD1: the Mutfak tool (flag on and editable only).
+              <MenuItem
+                icon={<PencilRuler className="size-4 text-ink-500" aria-hidden />}
+                active={sheet === 'kitchen'}
+                onClick={() => {
+                  openSheet(sheet === 'kitchen' ? null : 'kitchen');
+                  close();
+                }}
+              >
+                {t('editor.kitchen.entry')}
+              </MenuItem>
+            )}
             <MenuSeparator />
             <MenuItem
               icon={<Paintbrush className="size-4 text-ink-500" aria-hidden />}

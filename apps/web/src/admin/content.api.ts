@@ -7,6 +7,8 @@ import { type HomeModuleType, type ModuleState, type ResolvedModule } from '../c
 /** Faz 4 — content & platform: categories (A12), home curation (A13), policies (A17), settings & status (A18). */
 
 export type RoomType = components['schemas']['RoomType'];
+/** Room types a category can be tied to. TERRACE and GARDEN are not listed: the catalogue maps them to OUTDOOR before category filters. */
+export const CATEGORY_ROOM_TYPES: RoomType[] = ['LIVING', 'DINING', 'KITCHEN', 'BEDROOM', 'KIDS', 'BATHROOM', 'WC', 'HALLWAY', 'STUDY', 'LAUNDRY', 'ENTRANCE', 'OUTDOOR', 'OFFICE', 'RETAIL', 'HOSPITALITY', 'GYM', 'CLINIC', 'SCHOOL', 'WAREHOUSE'];
 export type CategoryStatus = 'ACTIVE' | 'HIDDEN';
 export type FieldType = 'SELECT' | 'MULTI_SELECT' | 'NUMBER_UNIT' | 'TEXT';
 export const FIELD_TYPES: FieldType[] = ['SELECT', 'MULTI_SELECT', 'NUMBER_UNIT', 'TEXT'];

@@ -85,6 +85,11 @@ export interface HomeDetail {
    * chosen (derived defaults). ABSENT = an API that does not know the field: the "Dış görünüm" card is hidden (`exteriorSupported`).
    */
   exterior?: HomeExterior | null;
+  /**
+   * P3-7 S11a (detail read, owner only): the building this home is a unit of and its live unit count. `null` = not a unit of any of the caller's
+   * buildings; ABSENT = an older API (unknown: the walk gate treats it as no building, `isVillaHome`).
+   */
+  buildingUnit?: { buildingId: string; unitCount: number } | null;
   levels: HomeLevelView[];
   spaces: HomeSpaceView[];
   connections: HomeConnectionView[];
