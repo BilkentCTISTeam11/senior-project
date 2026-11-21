@@ -54,6 +54,12 @@ Kod bunları beklemeden ilerliyor. Gerçek müşteriye, canlı açılışa ve ya
 
 ## Günlük
 
+- **2026-11-21 (katalog cevabı):** katalogda kapı ve pencere ürünleri var, ama yalnız birkaç sabit ölçüde ve "ölçüye
+  uyan" filtresi yok; yani eksik tür değil, eksik ölçü. TV, mikrodalga, fırın büyük olasılıkla gerçek eksik; büyük
+  kanepe, masa, TV ünitesi ve dolap ölçüleri yok. Katalog sırası: kapı/pencere ölçü aileleri + ölçü filtresi → beyaz eşya
+  ve elektronik → büyük mobilya; yatak takımı işinden (CV2-24) sonra, sen öncelik değiştirmezsen. Kontrol edeceğim: yerel
+  eşleştirici kapı/pencere ürünlerini neden "ürün yok" sayıyor (yerel kopyada olmayabilirler).
+
 - **2026-11-21 (N4 ölçüm, `M9-N4-coverage-2026-11-21.md`):** gerçek taramalarda 79 değiştirilebilir eşyanın %71'ine
   ürün var (dokunarak dahil), otomatik yalnız %6. Mutfaktaki 30 dolap kutu kalıyor (N7'nin önemi arttı). Katalog
   eksikleri: kapı (21) ve pencere (11) ürünü yok; dolap, fırın, TV, 235–251 cm kanepe, ayakkabılık, TV ünitesi, mikrodalga,
