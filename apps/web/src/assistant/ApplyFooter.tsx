@@ -3,7 +3,7 @@ import { Check } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useEditorStore } from '../editor/editor.store';
 import { useAiPanelStore } from '../editor/ai-panel/ai-panel.store';
-import { ctaPrimary, ctaSecondary } from './styles';
+import { ctaPrimary, ctaText } from './styles';
 
 /**
  * Result footer shared by the wall-paint, door/window, place and rearrange cards (the replace and remove cards keep their own copy of the
@@ -42,7 +42,7 @@ export function ApplyFooter({ outcomeKey, designId, cta, hint, applyingKey, done
     <div className="mt-3" data-testid={`${testId}-result`}>
       <div role="status" className="flex flex-wrap items-center justify-between gap-2">
         <span className="flex items-center gap-1.5 font-semibold text-emerald-700"><Check aria-hidden className="size-4" />{t(doneKey)}</span>
-        {undo && <button type="button" disabled={!undoable} className={`${ctaSecondary} disabled:cursor-not-allowed disabled:opacity-50`} onClick={onUndo}>{t('assistant.design.replaceUndo')}</button>}
+        {undo && <button type="button" disabled={!undoable} className={`${ctaText} disabled:cursor-not-allowed disabled:opacity-50`} onClick={onUndo}>{t('assistant.design.replaceUndo')}</button>}
       </div>
       {undo && !undoable && <p data-testid={`${testId}-undo-reason`} className="mt-2 text-xs text-ink-700">{t(inEditor ? 'assistant.design.undoStale' : 'assistant.design.undoInEditor')}</p>}
     </div>

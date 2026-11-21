@@ -18,6 +18,7 @@ function Launcher() {
   const { t } = useTranslation();
   const [enabled, setEnabled] = useState(false);
   const [open, setOpen] = useState(false);
+  const [origin, setOrigin] = useState<{ x: number; y: number }>();
   const [focused, setFocused] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const barOffset = useMobileActionBarOffset();
@@ -50,7 +51,11 @@ function Launcher() {
         aria-label={t('assistant.title')}
         data-compact={compact}
         style={barOffset === null ? undefined : ({ '--launcher-bottom': `${barOffset}px` } as CSSProperties)}
-        onClick={() => setOpen(true)}
+        onClick={(event) => {
+          const box = event.currentTarget.getBoundingClientRect();
+          setOrigin({ x: box.left + box.width / 2, y: box.top + box.height / 2 });
+          setOpen(true);
+        }}
         onFocus={(event) => {
           // Only keyboard focus pins the button; a mouse click must not keep it visible forever.
           try {
@@ -67,6 +72,7 @@ function Launcher() {
       </button>
       {open && (
         <AssistantDialog
+          origin={origin}
           onClose={() => {
             setOpen(false);
             trigger.current?.focus();
@@ -78,24 +84,54 @@ function Launcher() {
 }
 /** Chat-only use of the editor panel chrome: no home view, no design actions. */
 const dialogPanel: AssistantPanel = { view: 'chat', home: () => null, onChat: () => undefined };
-export function AssistantDialog({ onClose, designId }: { onClose: () => void; designId?: string }) {
+export function AssistantDialog({ onClose, designId, origin }: { onClose: () => void; designId?: string; origin?: { x: number; y: number } }) {
   const { t } = useTranslation();
   const dialog = useRef<HTMLDialogElement>(null);
+  const closing = useRef(false);
+  const finished = useRef(false);
+  const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  function finishClose() {
+    if (finished.current) return;
+    finished.current = true;
+    if (closeTimer.current !== null) clearTimeout(closeTimer.current);
+    closeTimer.current = null;
+    onClose();
+  }
+  function requestClose() {
+    if (closing.current || finished.current) return;
+    closing.current = true;
+    dialog.current?.setAttribute('data-state', 'closing');
+    dialog.current?.setAttribute('inert', '');
+    closeTimer.current = setTimeout(finishClose, 400);
+  }
   const closeLabel = t('assistant.close');
   useEffect(() => {
     const target = dialog.current;
+    closing.current = false;
+    finished.current = false;
+    target?.removeAttribute('data-state');
+    target?.removeAttribute('inert');
     const previous = document.activeElement as HTMLElement | null;
     const overflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     if (target?.showModal) target.showModal();
     else target?.setAttribute('open', '');
-    target?.querySelector<HTMLButtonElement>(`button[aria-label="${closeLabel}"]`)?.focus();
+    if (target && origin) {
+      const box = target.getBoundingClientRect();
+      target.style.setProperty('--ai-origin', `${origin.x - box.left}px ${origin.y - box.top}px`);
+    }
+    // Focus the panel itself, not a control: a focused close button draws a focus ring on every open (even a mouse
+    // open). Screen readers still announce the dialog by its label, and the first Tab lands on the first control.
+    target?.focus({ preventScroll: true });
     return () => {
+      finished.current = true;
+      if (closeTimer.current !== null) clearTimeout(closeTimer.current);
+      closeTimer.current = null;
       target?.close?.();
       document.body.style.overflow = overflow;
       previous?.focus();
     };
-    // The close label is fixed for the dialog's lifetime; the effect must run once.
+    // Origin and close label belong to this mounted dialog; replay resets closing guards for StrictMode.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   return createPortal(
@@ -103,14 +139,22 @@ export function AssistantDialog({ onClose, designId }: { onClose: () => void; de
       ref={dialog}
       aria-labelledby="assistant-heading"
       aria-modal="true"
+      tabIndex={-1}
       onCancel={(event) => {
         event.preventDefault();
-        onClose();
+        requestClose();
+      }}
+      onClose={() => {
+        // close() queues its event: ignore a StrictMode cleanup event if setup has already reopened the dialog.
+        if (!dialog.current?.open) finishClose();
+      }}
+      onAnimationEnd={(event) => {
+        if (closing.current && event.target === event.currentTarget && !(event.nativeEvent as AnimationEvent).pseudoElement) finishClose();
       }}
       onKeyDown={(event) => {
         if (event.key === 'Escape') {
           event.preventDefault();
-          onClose();
+          requestClose();
         }
         if (event.key === 'Tab') {
           const elements = [
@@ -120,7 +164,10 @@ export function AssistantDialog({ onClose, designId }: { onClose: () => void; de
           ];
           const first = elements[0];
           const last = elements.at(-1);
-          if (event.shiftKey && document.activeElement === first) {
+          if (document.activeElement === dialog.current) {
+            event.preventDefault();
+            (event.shiftKey ? last : first)?.focus();
+          } else if (event.shiftKey && document.activeElement === first) {
             event.preventDefault();
             last?.focus();
           } else if (!event.shiftKey && document.activeElement === last) {
@@ -129,7 +176,7 @@ export function AssistantDialog({ onClose, designId }: { onClose: () => void; de
           }
         }
       }}
-      className="fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none overflow-hidden border-0 bg-ink-50 p-0 text-ink-950 backdrop:bg-ink-950/30 motion-safe:animate-toast-in md:inset-y-3 md:left-auto md:right-3 md:h-[calc(100dvh-1.5rem)] md:w-[440px] md:rounded-2xl md:border md:border-ink-200 md:shadow-lg"
+      className="fixed inset-0 m-0 h-dvh outline-none max-h-none w-full max-w-none overflow-hidden border-0 bg-ink-50 p-0 text-ink-950 backdrop:bg-ink-950/30 ai-dialog md:inset-y-3 md:left-auto md:right-3 md:h-[calc(100dvh-1.5rem)] md:w-[440px] md:rounded-2xl md:border md:border-ink-200 md:shadow-lg"
     >
       {/* Same copper -> sage surface and hero as the editor's Renoda AI panel; the hero renders before the lazy chat loads. */}
       <div className="ai-panel-shell flex h-full min-h-0 flex-col overflow-hidden font-sans text-ink-950">
@@ -139,7 +186,7 @@ export function AssistantDialog({ onClose, designId }: { onClose: () => void; de
           heading="h1"
           headingId="assistant-heading"
           title={t('assistant.title')}
-          close={{ label: closeLabel, onClick: onClose }}
+          close={{ label: closeLabel, onClick: requestClose }}
           endActions={
             <Link to="/assistant" aria-label={t('assistant.fullPage')} className={aiPanelIconButton}>
               <span className={aiPanelIconDisc}>
@@ -150,7 +197,7 @@ export function AssistantDialog({ onClose, designId }: { onClose: () => void; de
         />
         <div className="min-h-0 flex-1">
           <Suspense fallback={<p className="p-4">{t('assistant.loading')}</p>}>
-            <Assistant designId={designId} onPlacementConfirmed={onClose} panel={dialogPanel} />
+            <Assistant designId={designId} onPlacementConfirmed={requestClose} panel={dialogPanel} />
           </Suspense>
         </div>
       </div>

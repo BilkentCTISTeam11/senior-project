@@ -6,7 +6,7 @@ import { fetchProductsBatch } from '../editor/editor.api';
 import { useEditorStore } from '../editor/editor.store';
 import { replaceKey, useAiPanelStore } from '../editor/ai-panel/ai-panel.store';
 import { isReplaceableProduct, replaceFitFor, type ReplaceFit } from '../editor/replaceFit';
-import { cardChip, cardShell, ctaPrimary, ctaSecondary, safeImage } from './styles';
+import { cardChip, cardShell, ctaPrimary, ctaText, safeImage } from './styles';
 import type { Placement } from './chat.api';
 
 type ReplacePlacement = Extract<Placement, { kind: 'replace' }>;
@@ -21,7 +21,7 @@ const sizeText = (dims: Dims, locale: string) => [dims.width, dims.depth, dims.h
 const sameSize = (a: Dims, b: Dims) => [a.width - b.width, a.depth - b.depth, a.height - b.height].every((n) => Math.abs(n) < 0.5);
 
 const row = 'flex items-start gap-3 px-3 py-1.5 text-xs';
-const rowLabel = 'w-12 shrink-0 font-semibold uppercase tracking-wide text-ink-600 text-[11px] leading-4';
+const rowLabel = 'w-14 shrink-0 font-semibold uppercase tracking-wide text-ink-600 text-label';
 
 /**
  * Replace card. Before the click it compares the current item with the new product (price and size from the server card, the fit
@@ -95,14 +95,14 @@ export function ReplaceCard({ placement, label, confirm }: { placement: ReplaceP
       </div>
       <div className="mt-3 overflow-hidden rounded-xl border border-ink-200 bg-white">
         <div className="flex items-start gap-3 px-3 py-2.5">
-          <span className="mt-0.5 w-12 shrink-0 text-[11px] font-semibold uppercase tracking-wide text-ink-600">{t('assistant.design.replaceCurrent')}</span>
+          <span className="mt-0.5 w-14 shrink-0 text-label font-semibold uppercase tracking-wide text-ink-600">{t('assistant.design.replaceCurrent')}</span>
           <span className="line-clamp-2 min-w-0 text-sm text-ink-700" title={placement.itemName}>{placement.itemName ?? t('assistant.design.item')}</span>
         </div>
         <div className="relative border-t border-ink-100">
           <span aria-hidden className="absolute -top-3 left-1/2 flex size-6 -translate-x-1/2 items-center justify-center rounded-full border border-ink-200 bg-white text-ink-600"><ArrowDown className="size-3.5" /></span>
         </div>
         <div className="flex items-start gap-3 bg-emerald-100/40 px-3 py-2.5">
-          <span className="mt-0.5 w-12 shrink-0 text-[11px] font-semibold uppercase tracking-wide text-emerald-600">{t('assistant.design.replaceNew')}</span>
+          <span className="mt-0.5 w-14 shrink-0 text-label font-semibold uppercase tracking-wide text-emerald-600">{t('assistant.design.replaceNew')}</span>
           {safeImage(product.image) && <img alt="" src={product.image} loading="lazy" className="size-10 shrink-0 rounded-lg bg-ink-100 object-cover" />}
           <span className="line-clamp-2 min-w-0 text-sm font-medium text-ink-950" title={product.name}>{product.name}</span>
         </div>
@@ -117,7 +117,7 @@ export function ReplaceCard({ placement, label, confirm }: { placement: ReplaceP
       {applied ? <div className="mt-3" data-testid="replace-result">
         <div role="status" className="flex flex-wrap items-center justify-between gap-2">
           <span className="flex items-center gap-1.5 font-semibold text-emerald-700"><Check aria-hidden className="size-4" />{t('assistant.design.replaceDone')}</span>
-          <button type="button" disabled={!undoable} className={`${ctaSecondary} disabled:cursor-not-allowed disabled:opacity-50`} onClick={onUndo}>{t('assistant.design.replaceUndo')}</button>
+          <button type="button" disabled={!undoable} className={`${ctaText} disabled:cursor-not-allowed disabled:opacity-50`} onClick={onUndo}>{t('assistant.design.replaceUndo')}</button>
         </div>
         {!undoable && <p data-testid="replace-undo-reason" className="mt-2 text-xs text-ink-700">{t(inEditor ? 'assistant.design.undoStale' : 'assistant.design.undoInEditor')}</p>}
       </div> : <>

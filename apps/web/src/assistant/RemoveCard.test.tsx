@@ -73,6 +73,7 @@ it('shows the result with an enabled Undo that restores the item and its guest i
   expect(text('remove-result')).toContain('assistant.design.removeDone');
   const undo = host.querySelector<HTMLButtonElement>('[data-testid="remove-result"] button')!;
   expect(undo.disabled).toBe(false);
+  expect(undo.className).toContain('text-emerald-700'); expect(undo.className).not.toContain('border');
   act(() => useEditorStore.getState().markSaved(2)); // an autosave keeps the same scene
   expect(host.querySelector<HTMLButtonElement>('[data-testid="remove-result"] button')!.disabled).toBe(false);
   await act(async () => undo.click());

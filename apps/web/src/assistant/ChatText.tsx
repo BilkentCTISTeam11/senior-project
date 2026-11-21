@@ -74,5 +74,5 @@ export function ChatText({ text, products, variant = 'default' }: { text: string
         </p>,
       );
   }
-  return <div className="space-y-2 text-[15px] leading-relaxed">{blocks}</div>;
+  return <div className="space-y-2 text-chat">{blocks}</div>;
 }

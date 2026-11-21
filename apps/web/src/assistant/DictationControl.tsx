@@ -36,7 +36,7 @@ export function DictationControl({ controller, language, onLanguage, disabled, o
       className="absolute bottom-full right-0 z-30 mb-2 w-60 max-w-[calc(100vw-4rem)] rounded-xl border border-ink-200 bg-white p-3 text-sm text-ink-950 shadow-lg"
       onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); } }}>
       <div className="flex items-start gap-2"><p id={`${id}-privacy`} className="flex-1 text-xs leading-relaxed text-ink-700">{t('assistant.dictation.privacy')}</p>
-        <button type="button" aria-label={t('assistant.dictation.close')} className="-mr-1 -mt-1 flex size-8 shrink-0 items-center justify-center rounded-lg hover:bg-ink-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500" onClick={close}><X aria-hidden className="size-4" /></button></div>
+        <button type="button" aria-label={t('assistant.dictation.close')} className="-mr-2 -mt-2 flex size-11 shrink-0 items-center justify-center rounded-lg hover:bg-ink-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500" onClick={close}><X aria-hidden className="size-4" /></button></div>
       {controller.supported ? <>
         <label htmlFor={`${id}-language`} className="mt-3 block text-xs font-medium">{t('assistant.dictation.language')}</label>
         <select id={`${id}-language`} value={language} onChange={(event) => onLanguage(event.target.value)} className="mt-1 h-10 w-full rounded-lg border border-ink-300 bg-white px-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500">

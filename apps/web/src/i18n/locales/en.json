@@ -9395,6 +9395,8 @@
     "input": "Write a message to Renoda AI…",
     "keyboard": "Enter: send · Shift+Enter: new line",
     "stop": "Stop",
+    "stopped": "Stopped",
+    "retry": "Try again",
     "send": "Send",
     "close": "Close Renoda AI",
     "mapLabel": "Map of {{vendor}}'s stores",
