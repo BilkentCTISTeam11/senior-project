@@ -4,7 +4,7 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Linking, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
-import { MAP_STYLE, TURKEY_CENTER, directionsUrl, locationAddress } from '../catalog/map';
+import { MAP_FONT, MAP_STYLE, TURKEY_CENTER, directionsUrl, locationAddress } from '../catalog/map';
 import { useMapLocations } from '../catalog/queries';
 import { colors, spacing, typography } from '../theme';
 import { AppBar, Button, Chip, ChipRow, Screen } from '../ui';
@@ -40,7 +40,7 @@ export default function VendorMapWeb() {
     else {
       instance.addSource('vendors', { type: 'geojson', data, cluster: true, clusterRadius: 50 });
       instance.addLayer({ id: 'clusters', type: 'circle', source: 'vendors', filter: ['has', 'point_count'], paint: { 'circle-color': '#1d8869', 'circle-radius': 22 } });
-      instance.addLayer({ id: 'cluster-count', type: 'symbol', source: 'vendors', filter: ['has', 'point_count'], layout: { 'text-field': ['get', 'point_count_abbreviated'], 'text-size': 13 }, paint: { 'text-color': '#ffffff' } });
+      instance.addLayer({ id: 'cluster-count', type: 'symbol', source: 'vendors', filter: ['has', 'point_count'], layout: { 'text-field': ['get', 'point_count_abbreviated'], 'text-font': MAP_FONT, 'text-size': 13 }, paint: { 'text-color': '#ffffff' } });
       instance.addLayer({ id: 'vendor-points', type: 'circle', source: 'vendors', filter: ['!', ['has', 'point_count']], paint: { 'circle-color': '#1d8869', 'circle-radius': 11, 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2 } });
     }
     const focused = locations.find((item) => item.id === params.location);

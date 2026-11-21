@@ -35,7 +35,7 @@ import { StorageService } from '../storage/storage.service';
 import { VendorScoped } from '../tenancy/tenant.guard';
 import { TenantService } from '../tenancy/tenant.service';
 
-import { assertRecessPromotable, editAssetRecess, lockObjectProduct, PromotionTargetError, RecessMetadataError, setCurrent } from './object-promotion';
+import { assertDrapePreserved, assertNotDrapeProduct, assertRecessPromotable, editAssetRecess, lockObjectProduct, PromotionTargetError, RecessMetadataError, setCurrent } from './object-promotion';
 import { AssetRecessDto, AssetRecessResponse } from './recess-metadata.dto';
 
 const MAX_RAW_UPLOAD = 60 * 1024 * 1024; // raw scans can be large before conversion; CON-06 applies to the output
@@ -161,6 +161,7 @@ export class VendorAssetsController {
     @Req() req: Request,
   ) {
     const product = await this.owned(productId, vendorId, user, req);
+    await assertNotDrapeProduct(this.prisma, product.id);
     if (!file) throw new BadRequestException({ code: 'FILE_REQUIRED', message: 'Attach the model in the "file" field.' });
     const format = detectFormat(file.buffer, file.originalname);
     if (!format) {
@@ -208,6 +209,7 @@ export class VendorAssetsController {
     @Req() req: Request,
   ) {
     const product = await this.owned(productId, vendorId, user, req);
+    await assertNotDrapeProduct(this.prisma, product.id);
     const photo = dto.usePhoto === false ? null : await this.prisma.productImage.findFirst({ where: { productId: product.id }, orderBy: { sortOrder: 'asc' } });
     const asset = await this.allocateVersion(product.id, {
       data: { productId: product.id, tier: AssetTier.TIER2_PARAMETRIC, sourceFormat: AssetSourceFormat.GENERATED, status: AssetStatus.PENDING },
@@ -261,6 +263,7 @@ export class VendorAssetsController {
       // CV2-09a1: switching version never bypasses the recess shape/range/bounds checks.
       try { assertRecessPromotable(asset); }
       catch (error) { if (error instanceof RecessMetadataError) throw new BadRequestException({ code: 'RECESS_INVALID', message: 'This version has recess metadata that does not fit its model.', details: { reason: error.reason } }); throw error; }
+      await assertDrapePreserved(tx, product.id, asset.id);
       try { await setCurrent(tx, product.id, asset.id); }
       catch (error) { if (error instanceof PromotionTargetError) throw invalid(); throw error; }
       return { ...await assetReviewResponse(asset, this.storage), isCurrent: true };

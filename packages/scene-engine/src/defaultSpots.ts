@@ -2,8 +2,11 @@
  * CV2-16c2 §2.1: default ceiling spots for a room created from a template or the configurator. Pure and deterministic, so the
  * editor (placement, low-light warning, quota display) and the API (server-enforced quota exemption) agree by construction.
  */
-import { type RoomDocument, type SceneDocument, type Vec2 } from '@keyif/scene-schema';
-import { ceilingElevationAt, ceilingFrameOpenPolygon } from './ceilingAreas';
+import { type FixtureLight, type RoomDocument, type SceneDocument, type Vec2 } from '@keyif/scene-schema';
+import { frameBands, frameOpenOf, frameProfileGeometry, hasFrameEffect, hasFrameProfile } from './frameProfile';
+import { ceilingAreaRings } from './ceilingRings';
+import { minCeilingOverFootprint } from './ceilingSurface';
+import { footprintCorners } from './geometry';
 import {
   DEFAULT_SPOT_PRODUCT_ID,
   fixtureOn,
@@ -13,6 +16,7 @@ import {
 import { placementCount } from './customFurniture';
 import { distancePointToSegment } from './geometry';
 import {
+  emittingCapturedLights,
   lightBudget,
   litIdsOf,
   resolveExterior,
@@ -163,6 +167,8 @@ interface Obstacles {
   edges: { a: Vec2; b: Vec2; clearance: number }[];
   /** Solid floor-to-ceiling outlines (structures, future beams): the centre may not be inside them. */
   solids: (readonly Vec2[])[];
+  /** LV-8d: the sloped bands of a frame PROFILE (no recessed spot sits on a slope): the centre may not lie in `outer` and outside `inner`. */
+  slopes: { outer: readonly Vec2[]; inner: readonly Vec2[] }[];
   doors: { hinge: Vec2; closed: Vec2; inward: Vec2; radius: number }[];
 }
 
@@ -174,23 +180,31 @@ function obstaclesOf(
   const { footprintRadius, ceilingEdge, structure, door } = DEFAULT_SPOT_CLEARANCE;
   const edges: Obstacles['edges'] = [];
   const solids: Obstacles['solids'] = [];
+  const slopes: Obstacles['slopes'] = [];
   const ring = (points: readonly Vec2[], clearance: number) =>
     points.forEach((a, i) => edges.push({ a, b: points[(i + 1) % points.length]!, clearance }));
   // A footprint may sit inside a dropped area, never across its edge.
   for (const area of room.ceilingAreas ?? []) {
-    ring(
-      [
-        [area.x, area.z],
-        [area.x + area.width, area.z],
-        [area.x + area.width, area.z + area.depth],
-        [area.x, area.z + area.depth],
-      ],
-      footprintRadius + ceilingEdge,
-    );
+    // LV-8a: the true outline (a split region, a band or a polygon), the rectangle corners otherwise.
+    for (const edge of ceilingAreaRings(area)) ring(edge, footprintRadius + ceilingEdge); // LV-8b: and never across a ring's hole edge
   }
-  if (room.ceilingFrame) {
-    const open = ceilingFrameOpenPolygon(room.floorPolygon, room.ceilingFrame);
-    if (open) ring(open, footprintRadius + ceilingEdge);
+  if (room.ceilingFrame && hasFrameEffect(room.ceilingFrame)) {
+    // LV-8d: a frame with a profile has an edge at every ring (a step or a slope foot), not only at the open centre.
+    const geo = hasFrameProfile(room.ceilingFrame) ? frameProfileGeometry(room.floorPolygon, room.ceilingFrame) : null;
+    if (geo?.ok) {
+      for (const band of frameBands(geo)) {
+        ring(band.inner, footprintRadius + ceilingEdge);
+        if (!band.flat) {
+          // A slope takes no spot: forbidden inside the band, and the same clearance from its outer edge as from its inner one.
+          slopes.push({ outer: band.outer, inner: band.inner });
+          ring(band.outer, footprintRadius + ceilingEdge);
+        }
+      }
+    }
+    else {
+      const open = frameOpenOf(room.floorPolygon, room.ceilingFrame);
+      if (open) ring(open, footprintRadius + ceilingEdge);
+    }
   }
   for (const s of room.structures ?? []) {
     const corners = structureCorners(s);
@@ -219,11 +233,12 @@ function obstaclesOf(
       radius: opening.width + door + footprintRadius,
     });
   }
-  return { edges, solids, doors };
+  return { edges, solids, slopes, doors };
 }
 
 function blocked(point: Vec2, obstacles: Obstacles): boolean {
   if (obstacles.solids.some((solid) => pointInPolygon(point, solid))) return true;
+  if (obstacles.slopes.some((s) => pointInPolygon(point, s.outer) && !pointInPolygon(point, s.inner))) return true;
   if (
     obstacles.edges.some(
       (edge) => distancePointToSegment(point, edge.a, edge.b) < edge.clearance - EPS,
@@ -327,22 +342,57 @@ const spotDims: FixtureDims = {
   anchorType: 'CEILING',
 };
 
+/** A default spot's `lighting.fixtures` entry without its item id. */
+export type DefaultSpotStamp = Omit<FixtureLight, 'itemId'>;
+
+/**
+ * CV2-20 (14.15.4): the `lighting.fixtures` entry of every default spot of a NEW room (one per point, in order), the single source for
+ * both the placement (`withDefaultSpots`) and the merge simulation (`allSpotsLit`), so the layout can never report "all lit" for a
+ * look the placed scene does not have. 20a1 keeps today's entry (`on`, brightness 1, 3000 K, no `beam`, no `optic`): the stamped
+ * beam and wash of P9 arrive with 20f2, which is why `room`, `product` and `look` are already part of the signature and unused here.
+ */
+export function defaultSpotStamps(
+  _room: RoomDocument,
+  points: readonly (readonly [number, number])[],
+  _product: { productId: string },
+  _look?: number,
+): DefaultSpotStamp[] {
+  return points.map(() => ({ on: true, intensity: 1, colorTemp: DEFAULT_SPOT_COLOR_TEMP }));
+}
+
+/** CV2-23 C0c: the height of a default spot at (x, z): it hangs from the lowest ceiling over its footprint. */
+export function defaultSpotY(room: Parameters<typeof minCeilingOverFootprint>[0], x: number, z: number): number {
+  return (
+    minCeilingOverFootprint(
+      room,
+      footprintCorners({ cx: x, cz: z, width: DEFAULT_SPOT_DIMS.width, depth: DEFAULT_SPOT_DIMS.depth, rotationY: 0 }),
+    ) - DEFAULT_SPOT_DIMS.height
+  );
+}
+
 /** CV2-16a merge simulation: do all spots get a real light (desktop budget)? */
 function allSpotsLit(room: RoomDocument, points: readonly Vec2[]): boolean {
   if (points.length === 0) return true;
+  const stamps = defaultSpotStamps(room, points, { productId: DEFAULT_SPOT_PRODUCT_ID });
   const items = points.map(([x, z], i) => ({
     id: defaultSpotItemId('spot', i),
     productId: DEFAULT_SPOT_PRODUCT_ID,
     variantId: null,
     assetVersion: 1,
-    position: { x, y: ceilingElevationAt(room, x, z) - DEFAULT_SPOT_DIMS.height, z },
+    position: { x, y: defaultSpotY(room, x, z), z },
     rotationY: 0,
     anchor: 'CEILING' as const,
     origin: 'MANUAL' as const,
   }));
   const scene = {
     items,
-    lighting: { preset: 'DAYLIGHT', fixtureItemId: null },
+    lighting: {
+      preset: 'DAYLIGHT',
+      fixtureItemId: null,
+      fixtures: items.map((item, i) => ({ itemId: item.id, ...stamps[i]! })),
+      defaultSpotIds: items.map((item) => item.id),
+      defaultSpotsOn: true,
+    },
   } as unknown as SceneDocument;
   const lit = litIdsOf(
     resolveFixtureLights({
@@ -350,6 +400,7 @@ function allSpotsLit(room: RoomDocument, points: readonly Vec2[]): boolean {
       scene,
       fixtures: new Map([[DEFAULT_SPOT_PRODUCT_ID, spotDims]]),
       budget: lightBudget('desktop'),
+      capturedLights: false,
     }),
   );
   return lit.size === points.length;
@@ -519,16 +570,36 @@ export function exemptDefaultSpotIds(
   return ids;
 }
 
+/** The most items one design may hold with origin `MATCH` (the abuse limit that replaces the plan quota for matcher placements). */
+export const MATCH_PLACEMENT_CAP = 64;
+
+/**
+ * The most surface guests (anchor SURFACE, origin `MATCH`) one host item may hold (M9-4 P3 review S2): a flat bound, so one `surface[]` entry
+ * ("2 cushions") cannot back dozens of identical free guests on one carrier. The server refuses more with `MATCH_ORIGIN_INVALID {reason: 'cap'}`
+ * and the editor makes the guest past the bound a MANUAL (counted) placement.
+ */
+export const MATCH_GUESTS_PER_HOST = 8;
+
 /**
  * The number of placements that count toward the per-design limit (§2.5): the CV3 §9 count (`placementCount`: a kitchen run
- * is one placement, its modules and slotted appliances are free) of every item except the exempt default spots.
+ * is one placement, its modules and slotted appliances are free) of every item except the exempt default spots and the items the
+ * scan-to-editor matcher placed (origin `MATCH`, owner decision 2026-11-14: they do not use the plan's placement quota; the server only
+ * accepts that origin for a real scan replacement of a room that has a matcher run, and at most `MATCH_PLACEMENT_CAP` per design).
  */
 export function countedPlacements(
   scene: Pick<SceneDocument, 'items' | 'lighting' | 'kitchenRuns' | 'compositions'>,
   room: Pick<RoomDocument, 'floorPolygon'> | null | undefined,
 ): number {
-  const exempt = exemptDefaultSpotIds(scene, room);
-  return placementCount({ ...scene, items: scene.items.filter((item) => !exempt.has(item.id)) });
+  // Matcher items never take one of the default spots' exemption slots (the cap picks the first listed default-product items).
+  const nonMatch = { ...scene, items: scene.items.filter((item) => item.origin !== 'MATCH') };
+  const exempt = exemptDefaultSpotIds(nonMatch, room);
+  const counted = scene.items.filter((item) => !exempt.has(item.id));
+  // The count is judged on the whole scene (slots and compositions need every item); then the plain matcher items, which `placementCount`
+  // counted one each, are taken off. A MATCH item that is a kitchen module, a slotted guest or a group member keeps its normal accounting.
+  const matchFree = counted.filter(
+    (item) => item.origin === 'MATCH' && item.slot === undefined && item.runId === undefined && item.compositionId === undefined && item.config === undefined,
+  ).length;
+  return placementCount({ ...scene, items: counted }) - matchFree;
 }
 
 /** A product's lumen for the estimate: the default spot's own, else the internal per-type table, else the fallback. */
@@ -546,8 +617,8 @@ export function defaultLumenOf(product: Pick<FixtureDims, 'productId' | 'fixture
  * `lumen × intensity × UF × MF / A`. Daylight is never counted. A degenerate room gives 0 (never NaN).
  */
 export function estimateIlluminance(
-  room: Pick<RoomDocument, 'floorPolygon'>,
-  scene: Pick<SceneDocument, 'items' | 'lighting'>,
+  room: Pick<RoomDocument, 'floorPolygon'> & Partial<Pick<RoomDocument, 'ceilingHeight' | 'capturedObjects'>>,
+  scene: Pick<SceneDocument, 'items' | 'lighting'> & Partial<Pick<SceneDocument, 'capturedEdits'>>,
   fixtures: ReadonlyMap<string, Pick<FixtureDims, 'productId' | 'fixtureType'>>,
   lumenOf: (product: Pick<FixtureDims, 'productId' | 'fixtureType'>) => number = defaultLumenOf,
 ): number {
@@ -561,6 +632,17 @@ export function estimateIlluminance(
       continue;
     const value = lumenOf(dims) * (overrides.get(item.id)?.intensity ?? 1);
     if (Number.isFinite(value) && value > 0) lumen += value;
+  }
+  // M9-1c2-c: the scanned lamps that are on count like placed ones (the low-light banner is off with a scanned chandelier lit).
+  if (room.capturedObjects?.length && room.ceilingHeight !== undefined) {
+    const captured = emittingCapturedLights(
+      { room: { ...room, ceilingHeight: room.ceilingHeight, capturedObjects: room.capturedObjects }, scene },
+      { respectSwitches: true },
+    );
+    for (const light of captured) {
+      const value = lumenOf({ productId: light.id, fixtureType: light.fixtureType }) * (overrides.get(light.id)?.intensity ?? 1);
+      if (Number.isFinite(value) && value > 0) lumen += value;
+    }
   }
   return (lumen * UF * MF) / area;
 }

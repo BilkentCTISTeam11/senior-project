@@ -156,8 +156,9 @@ async function mount(path = '/map', historyIdx = 0, withPrevious = false) {
 }
 
 function control(element: HTMLElement, label: string) {
-  const trigger = [...element.querySelectorAll<HTMLButtonElement>('[role="combobox"]')].find((item) =>
-    document.getElementById(item.getAttribute('aria-labelledby') ?? '')?.textContent === label,
+  const trigger = [...element.querySelectorAll<HTMLButtonElement>('[role="combobox"]')].find(
+    (item) =>
+      document.getElementById(item.getAttribute('aria-labelledby') ?? '')?.textContent === label,
   );
   expect(trigger, label).toBeDefined();
   return trigger!;
@@ -177,18 +178,26 @@ function popup(trigger: HTMLButtonElement) {
 
 async function optionTexts(trigger: HTMLButtonElement) {
   await clickTrigger(trigger);
-  return [...popup(trigger).querySelectorAll('[role="option"]')].map((option) => option.textContent);
+  return [...popup(trigger).querySelectorAll('[role="option"]')].map(
+    (option) => option.textContent,
+  );
 }
 
 async function change(trigger: HTMLButtonElement, label: string) {
   if (trigger.getAttribute('aria-expanded') !== 'true') await clickTrigger(trigger);
-  const option = [...popup(trigger).querySelectorAll<HTMLElement>('[role="option"]')].find((item) => item.textContent === label);
+  const option = [...popup(trigger).querySelectorAll<HTMLElement>('[role="option"]')].find(
+    (item) => item.textContent === label,
+  );
   expect(option, label).toBeDefined();
   await act(async () => option!.click());
 }
 
 async function key(trigger: HTMLButtonElement, value: string) {
-  await act(async () => trigger.dispatchEvent(new KeyboardEvent('keydown', { key: value, bubbles: true, cancelable: true })));
+  await act(async () =>
+    trigger.dispatchEvent(
+      new KeyboardEvent('keydown', { key: value, bubbles: true, cancelable: true }),
+    ),
+  );
 }
 
 const resultTitles = (element: HTMLElement) =>
@@ -198,17 +207,20 @@ const resultTitles = (element: HTMLElement) =>
 
 it('labels filters and derives stable city and vendor counts from the unfiltered list', async () => {
   const { element } = await mount();
-  expect(
-    await optionTexts(control(element, 'map.filters.location')),
-  ).toEqual(['map.filters.allTurkey', 'Ankara (2)', 'İstanbul (1)']);
+  expect(await optionTexts(control(element, 'map.filters.location'))).toEqual([
+    'map.filters.allTurkey',
+    'Ankara (2)',
+    'İstanbul (1)',
+  ]);
   expect(await optionTexts(control(element, 'map.filters.vendor'))).toEqual([
     'map.filters.allVendors',
     'Lâl Ev (2)',
     'Nova Mobilya (1)',
   ]);
-  expect(
-    await optionTexts(control(element, 'map.filters.category')),
-  ).toEqual(['map.filters.allCategories', 'Oturma']);
+  expect(await optionTexts(control(element, 'map.filters.category'))).toEqual([
+    'map.filters.allCategories',
+    'Oturma',
+  ]);
   expect(element.textContent).toContain('map.filters.categoryHint');
 });
 
@@ -327,7 +339,6 @@ it('falls back to home when opened directly', async () => {
   expect(router.state.historyAction).toBe('REPLACE');
 });
 
-
 it('opens another filter with a single pointer click without cancelling that outside event', async () => {
   const { element } = await mount();
   const city = control(element, 'map.filters.location');
@@ -338,7 +349,10 @@ it('opens another filter with a single pointer click without cancelling that out
   await act(async () => vendor.dispatchEvent(pointer));
   expect(pointer.defaultPrevented).toBe(false);
   expect(city.getAttribute('aria-expanded')).toBe('false');
-  await act(async () => { vendor.focus(); vendor.click(); });
+  await act(async () => {
+    vendor.focus();
+    vendor.click();
+  });
   expect(vendor.getAttribute('aria-expanded')).toBe('true');
   expect(element.querySelectorAll('[role="listbox"]')).toHaveLength(1);
   expect(popup(vendor).textContent).toContain('Nova Mobilya (1)');
@@ -398,7 +412,9 @@ it('opens with Enter, selects with Space, type-ahead highlights and the hint des
   expect(router.state.location.search).toBe('?vendor=nova');
   expect(vendor.getAttribute('aria-expanded')).toBe('false');
   const category = control(element, 'map.filters.category');
-  expect(document.getElementById(category.getAttribute('aria-describedby')!)?.textContent).toBe('map.filters.categoryHint');
+  expect(document.getElementById(category.getAttribute('aria-describedby')!)?.textContent).toBe(
+    'map.filters.categoryHint',
+  );
   await clickTrigger(category);
   await act(async () => document.body.dispatchEvent(new Event('pointerdown', { bubbles: true })));
   expect(category.getAttribute('aria-expanded')).toBe('false');

@@ -89,6 +89,9 @@ export interface OpeningSpec {
    */
   slideMode?: 'SURFACE' | 'POCKET' | 'IN_FRAME' | null;
 }
+/** CV2-21 21a0: the curtain type of a perde listing (Tül / Fon / Karartma). */
+export type CurtainType = 'SHEER' | 'DRAPE' | 'BLACKOUT';
+export const CURTAIN_TYPES: readonly CurtainType[] = ['SHEER', 'DRAPE', 'BLACKOUT'];
 export const defaultSurface = (): SurfaceSpec => ({
   targets: ['FLOOR'],
   priceUnit: 'M2',
@@ -100,6 +103,8 @@ export interface ProductInput {
   kind?: 'OBJECT' | 'SURFACE';
   surface?: SurfaceSpec | null;
   opening?: OpeningSpec | null;
+  /** CV2-21: only for OBJECT listings in the perde leaf; null removes the type. The response is null outside perde. */
+  curtain?: { curtainType: CurtainType } | null;
   name: string;
   description?: string;
   categoryId: string;

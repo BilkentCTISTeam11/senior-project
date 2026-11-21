@@ -15,6 +15,9 @@ export const forgotPassword = (email: string) => postAuth<void>('forgot-password
 export const resendVerification = () => unwrap<void>(client.POST('/api/v1/auth/resend-verification'));
 export const changePassword = (currentPassword: string, newPassword: string) =>
   unwrap<TokenPair>(client.POST('/api/v1/auth/change-password', { body: { currentPassword, newPassword } }));
+/** M9-3D: the server revokes every session, purges crops and 3D models and anonymises the account; the caller wipes the phone. */
+export const deleteAccount = (password: string) =>
+  unwrap<{ status: 'scheduled'; hardDeleteAt: string; purge: 'done' | 'pending' }>(client.POST('/api/v1/users/me/delete', { body: { password } }));
 export async function updateMe(body: { name?: string; locale?: 'tr' | 'en' }) {
   const me = await unwrap<Me>(client.PATCH('/api/v1/users/me', { body }));
   queryClient.setQueryData(['me'], me);

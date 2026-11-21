@@ -1,11 +1,16 @@
 import {
   type CurtainRail,
+  type CurtainRailLayer,
   type CurtainRailMount,
   type RoomDocument,
   type RoomOpening,
+  type SceneDocument,
   type Vec2,
 } from '@keyif/scene-schema';
-import { ceilingElevationAt, ceilingFrameOpenPolygon } from './ceilingAreas';
+import { ceilingElevationAt } from './ceilingAreas';
+import { frameBands, frameOpenOf, frameProfileGeometry, hasFrameProfile } from './frameProfile';
+import { ceilingAreaRings } from './ceilingRings';
+import type { CeilingMembersField } from './ceilingSurface';
 import { WINDOW_SILL_INWARD_REACH } from './geometry';
 import { type WallSegment, wallsOf } from './polygon';
 
@@ -24,11 +29,44 @@ export const ROD_DROP = 0.04;
 /** 57-D: the lowest a wall rail goes when no window is under it. */
 export const RAIL_MIN_HEIGHT = 0.5;
 
-type RailRoom = Pick<RoomDocument, 'floorPolygon' | 'ceilingHeight' | 'ceilingAreas' | 'ceilingFrame' | 'openings'>;
+type RailRoom = Pick<RoomDocument, 'floorPolygon' | 'ceilingHeight' | 'ceilingAreas' | 'ceilingFrame' | 'openings'> & CeilingMembersField;
 
 /** 57-D: what holds a rail; designs saved before 57-D have none and are wall rails. */
 export function railMount(rail: Pick<CurtainRail, 'mount'>): CurtainRailMount {
   return rail.mount ?? 'WALL';
+}
+
+/**
+ * CV2-21: distance between the rod lines of neighbouring layers: 0.09 m for a ceiling korniş (tracks on shared clips), 0.10 m for a
+ * wall rail (rods on a double or triple bracket). Wider than bare channel spacing on purpose: generated folds are 10 to 13.5 cm deep.
+ */
+export const CURTAIN_LAYER_PITCH: Readonly<Record<CurtainRailMount, number>> = { CEILING: 0.09, WALL: 0.1 };
+
+type LayeredRail = Pick<CurtainRail, 'mount' | 'layers'>;
+
+/** CV2-21: how far from the wall layer `k` (0 = back, next to the window) hangs. Layer 0 is exactly `CURTAIN_RAIL_STANDOFF`. */
+export function railLayerStandoff(rail: LayeredRail, layer = 0): number {
+  return CURTAIN_RAIL_STANDOFF + layer * CURTAIN_LAYER_PITCH[railMount(rail)];
+}
+
+/** CV2-21: a rail's layers; a rail without `layers` is one legacy layer (every curtain on it hangs at layer 0). */
+export function effectiveLayers(rail: Pick<CurtainRail, 'layers'>): readonly CurtainRailLayer[] {
+  return rail.layers ?? LEGACY_LAYERS;
+}
+const LEGACY_LAYERS: readonly CurtainRailLayer[] = [{}];
+
+/**
+ * CV2-21: the slot (0 = back) that holds `itemId` on rail `railId`, or null when the rail has no layers or no slot names it. An
+ * unassigned curtain hangs at layer 0's line, so callers use `?? 0` for the geometry.
+ */
+export function layerOfCurtain(
+  scene: Pick<SceneDocument, 'curtainRails'>,
+  railId: string,
+  itemId: string,
+): number | null {
+  const rail = scene.curtainRails?.find((r) => r.id === railId);
+  const k = rail?.layers?.findIndex((layer) => layer.itemId === itemId) ?? -1;
+  return k < 0 ? null : k;
 }
 
 /** Where along [0, 1] the segment p0→p1 crosses the segment a→b, if it does. */
@@ -52,38 +90,51 @@ function crossing(p0: Vec2, p1: Vec2, a: Vec2, b: Vec2): number | null {
  * constant between area and frame edges, so sampling the ends, the midpoint and just either side
  * of every edge the rod crosses finds the exact minimum.
  */
-export function railLocalCeiling(rail: Pick<CurtainRail, 'wallIndex' | 'offset' | 'length'>, room: RailRoom): number {
+export function railLocalCeiling(
+  rail: Pick<CurtainRail, 'wallIndex' | 'offset' | 'length'> & Partial<LayeredRail>,
+  room: RailRoom,
+): number {
   const wall = wallsOf(room.floorPolygon)[rail.wallIndex];
   if (!wall) return room.ceilingHeight;
-  const at = (a: number): Vec2 => [
-    wall.start[0] + wall.dir[0] * a + wall.inwardNormal[0] * CURTAIN_RAIL_STANDOFF,
-    wall.start[1] + wall.dir[1] * a + wall.inwardNormal[1] * CURTAIN_RAIL_STANDOFF,
-  ];
-  const p0 = at(rail.offset);
-  const p1 = at(rail.offset + rail.length);
   const edges: [Vec2, Vec2][] = [];
   for (const area of room.ceilingAreas ?? []) {
-    const c: Vec2[] = [
-      [area.x, area.z],
-      [area.x + area.width, area.z],
-      [area.x + area.width, area.z + area.depth],
-      [area.x, area.z + area.depth],
-    ];
-    for (let i = 0; i < 4; i++) edges.push([c[i]!, c[(i + 1) % 4]!]);
+    // LV-8a: the true outline (a split region, a band or a polygon), the rectangle corners otherwise.
+    // LV-8b: a ring's hole edges change the local ceiling where the rod crosses them, like the outline edges.
+    for (const c of ceilingAreaRings(area))
+      for (let i = 0; i < c.length; i++) edges.push([c[i]!, c[(i + 1) % c.length]!]);
   }
-  const open = room.ceilingFrame ? ceilingFrameOpenPolygon(room.floorPolygon, room.ceilingFrame) : null;
-  if (open) for (let i = 0; i < open.length; i++) edges.push([open[i]!, open[(i + 1) % open.length]!]);
-  const ts = [0, 0.5, 1];
+  // LV-8d: a frame with a profile changes the local ceiling at every ring, not only at the open centre.
+  const profile = room.ceilingFrame && hasFrameProfile(room.ceilingFrame) ? frameProfileGeometry(room.floorPolygon, room.ceilingFrame) : null;
+  const frameRings = profile?.ok
+    ? frameBands(profile).map((b) => b.inner)
+    : [room.ceilingFrame ? frameOpenOf(room.floorPolygon, room.ceilingFrame) : null];
+  for (const open of frameRings)
+    if (open) for (let i = 0; i < open.length; i++) edges.push([open[i]!, open[(i + 1) % open.length]!]);
+  // CV2-23 C0c: a member's outline edges change the local ceiling where the rod crosses them, like area and frame edges.
+  for (const member of room.ceilingMembers ?? [])
+    for (let i = 0; i < member.outline.length; i++) edges.push([member.outline[i]!, member.outline[(i + 1) % member.outline.length]!]);
   const eps = Math.min(0.25, 1e-4 / Math.max(rail.length, 1e-6));
-  for (const [a, b] of edges) {
-    const t = crossing(p0, p1, a, b);
-    if (t !== null) ts.push(Math.max(0, t - eps), Math.min(1, t + eps));
-  }
+  // CV2-21: one profile, one height: every layer's rod line is sampled and the lowest local ceiling wins (a rail without layers
+  // is the single line at the standoff, exactly as before).
   let lowest = Infinity;
-  for (const t of ts) {
-    const x = p0[0] + (p1[0] - p0[0]) * t;
-    const z = p0[1] + (p1[1] - p0[1]) * t;
-    lowest = Math.min(lowest, ceilingElevationAt(room, x, z));
+  for (let k = 0; k < effectiveLayers(rail).length; k++) {
+    const standoff = railLayerStandoff(rail, k);
+    const at = (a: number): Vec2 => [
+      wall.start[0] + wall.dir[0] * a + wall.inwardNormal[0] * standoff,
+      wall.start[1] + wall.dir[1] * a + wall.inwardNormal[1] * standoff,
+    ];
+    const p0 = at(rail.offset);
+    const p1 = at(rail.offset + rail.length);
+    const ts = [0, 0.5, 1];
+    for (const [a, b] of edges) {
+      const t = crossing(p0, p1, a, b);
+      if (t !== null) ts.push(Math.max(0, t - eps), Math.min(1, t + eps));
+    }
+    for (const t of ts) {
+      const x = p0[0] + (p1[0] - p0[0]) * t;
+      const z = p0[1] + (p1[1] - p0[1]) * t;
+      lowest = Math.min(lowest, ceilingElevationAt(room, x, z));
+    }
   }
   return lowest;
 }
@@ -331,7 +382,8 @@ export function curtainCentreOnRail(rail: Pick<CurtainRail, 'offset' | 'length'>
  * Where a curtain hangs on `rail`: centred on its rod, at `along` kept so the whole curtain
  * (`width`) stays on the rail (`curtainCentreOnRail`), its top at the rod (`rod`, the rail's
  * effective height from `railHeight`; products are never scaled, so a curtain longer than the rod
- * is high stands on the floor). Returns the world position of the item's origin (bottom centre).
+ * is high stands on the floor). Returns the world position of the item's origin (bottom centre). CV2-21: `layer` is the curtain's
+ * slot on a layered rail (0 = back, the legacy line).
  */
 export function curtainOnRail(
   rail: CurtainRail,
@@ -340,11 +392,14 @@ export function curtainOnRail(
   height: number,
   rod: number = rail.height,
   width = 0,
+  layer = 0,
 ): { x: number; y: number; z: number; along: number } {
   const a = curtainCentreOnRail(rail, along, width);
+  // CV2-21: layer `k` hangs `k` pitches in front of layer 0 (the legacy line). Every caller passes the curtain's slot (`layerOfCurtain`).
+  const standoff = railLayerStandoff(rail, layer);
   const p: Vec2 = [
-    wall.start[0] + wall.dir[0] * a + wall.inwardNormal[0] * CURTAIN_RAIL_STANDOFF,
-    wall.start[1] + wall.dir[1] * a + wall.inwardNormal[1] * CURTAIN_RAIL_STANDOFF,
+    wall.start[0] + wall.dir[0] * a + wall.inwardNormal[0] * standoff,
+    wall.start[1] + wall.dir[1] * a + wall.inwardNormal[1] * standoff,
   ];
   return { x: p[0], y: Math.max(0, rod - height), z: p[1], along: a };
 }

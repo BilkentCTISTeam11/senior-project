@@ -28,5 +28,9 @@ describe.each([['vendor', VendorLayout], ['admin', AdminLayout]] as const)('%s p
     expect(container.querySelector('header') !== null).toBe(!embedded);
     expect(container.querySelector('nav') !== null).toBe(!embedded);
     expect(container.querySelector('main')!.classList.contains('pb-32')).toBe(!embedded);
+    // z8tj1j0285: the admin avatar opens the admin's own profile settings.
+    if (prefix === 'admin') expect(container.querySelector('header a[href="/admin/account"]') !== null).toBe(!embedded);
+    // z8tj1j04hq: the vendor avatar opens the vendor user's own profile settings.
+    if (prefix === 'vendor') expect(container.querySelector('header a[href="/vendor/profile"]') !== null).toBe(!embedded);
   });
 });

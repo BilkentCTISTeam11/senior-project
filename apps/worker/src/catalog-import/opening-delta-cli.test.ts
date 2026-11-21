@@ -215,3 +215,46 @@ describe('CV2-16g2a --set g2a (importer side)', () => {
     );
   });
 });
+
+describe('CV2-16g1b --set g1b (importer side)', () => {
+  const base = ['apply', '--delta', 'openings', '--delta-dir', '/tmp/x', '--profile', 'live'];
+  const g1b = 'kapi-barn-lake-90';
+  it.each([
+    ['the g1a canary under g1b', ['--set', 'g1b', '--hidden', '--only', 'kapi-duz-mese-86']],
+    [
+      'the g2a canary under g1b',
+      ['--set', 'g1b', '--hidden', '--only', 'pencere-vasistas-beyaz-90x120'],
+    ],
+    ['another g1b size', ['--set', 'g1b', '--hidden', '--only', 'kapi-barn-lake-80']],
+    [
+      'the g1b canary plus another id',
+      ['--set', 'g1b', '--hidden', '--only', `${g1b},kapi-cep-lake-90`],
+    ],
+    ['the g1b canary under g2a', ['--set', 'g2a', '--hidden', '--only', g1b]],
+    ['the g1b canary without --hidden', ['--set', 'g1b', '--only', g1b]],
+    ['neither --only nor --after-canary', ['--set', 'g1b', '--hidden']],
+  ])('refuses %s', async (_name, extra) => {
+    expect(await fail([...base, ...extra])).toBe('invalid_arguments');
+  });
+  it('lets the g1b canary and after-canary shapes through to the next check, which stops closed on the filled g1b pins for non-frozen data', async () => {
+    for (const extra of [
+      ['--set', 'g1b', '--hidden', '--only', g1b],
+      ['--set', 'g1b', '--hidden', '--after-canary', 'b1'],
+    ])
+      expect(await fail([...base, ...extra])).not.toBe('invalid_arguments');
+  });
+  it('reads the g1b sources file and refuses non-frozen data against the filled pins (input_pin_mismatch)', async () => {
+    const { out, input } = await verifiedOpeningScenario({}, 'g1b');
+    const dir = await mkdtemp(join(tmpdir(), 'opening-delta-g1b-'));
+    dirs.push(dir);
+    await mkdir(join(dir, 'objects'));
+    await writeFile(join(dir, 'openings-manifest.json'), out.files.manifest);
+    await writeFile(join(dir, 'openings-selection.json'), out.files.selection);
+    await writeFile(join(dir, 'openings-freeze-report.json'), out.files.freezeReport);
+    await writeFile(join(dir, 'opening-sources-g1b.json'), input.openingsBytes);
+    await writeFile(join(dir, 'fix-openings-receipts.json'), input.receiptsBytes);
+    expect(await fail(['plan', '--delta', 'openings', '--delta-dir', dir, '--set', 'g1b'])).toMatch(
+      /^input_pin_mismatch:/,
+    );
+  });
+});

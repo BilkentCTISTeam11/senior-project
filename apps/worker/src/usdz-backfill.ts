@@ -1,3 +1,12 @@
+/**
+ * USDZ derivatives for validated assets that have none.
+ *
+ *   pnpm --filter @keyif/worker usdz:backfill [--force --asset-id=<id> ...]
+ *
+ * Needs BLENDER_MODE=local or docker. With BLENDER_MODE=off it does nothing. With BLENDER_MODE=runner (the live
+ * composition) it refuses: there the worker process owns the Blender socket and is the only one that can submit jobs,
+ * so a second process (such as this backfill in the worker container) cannot reach Blender.
+ */
 import { pathToFileURL } from 'node:url';
 import { pool } from './db.js';
 import { config } from './config.js';
@@ -19,6 +28,9 @@ export async function backfillUsdz(options: { force?: boolean; assetIds?: string
   if (config.BLENDER_MODE === 'off') {
     console.log('USDZ backfill skipped: BLENDER_MODE=off. No database or storage writes.');
     return;
+  }
+  if (config.BLENDER_MODE === 'runner') {
+    throw new Error('USDZ backfill cannot run with BLENDER_MODE=runner: the worker process owns the Blender socket and is the only process that can submit Blender jobs. No database or storage writes.');
   }
   // Force is deliberately scoped: never rewrite every existing derivative accidentally.
   if (options.force && !options.assetIds?.length) throw new Error('--force requires explicit --asset-id values');

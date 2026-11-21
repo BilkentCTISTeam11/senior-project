@@ -20,8 +20,21 @@ export function handleHitsFirst<T extends Pick<Intersection, 'object'>>(intersec
   return [...handles, ...intersections.filter((hit) => !isHeightHandle(hit.object))];
 }
 
-/** The default DOM pointer events of the editor canvas, with `handleHitsFirst` as their filter. */
-export const editorPointerEvents: typeof createPointerEvents = (store) => ({
-  ...createPointerEvents(store),
-  filter: (intersections) => handleHitsFirst(intersections),
-});
+/**
+ * The default DOM pointer events of the editor canvas, with `handleHitsFirst` as their filter.
+ *
+ * `connect` ignores a missing target. R3F configures the root asynchronously and its `onCreated` then calls
+ * `events.connect(divRef.current)`; when the page is left before that finishes (a back navigation under load) the canvas
+ * wrapper is already unmounted, `divRef.current` is null and the library throws "Cannot read properties of null (reading
+ * 'addEventListener')" as an uncaught error (ClickUp z8tj1j0w3r). With no element there is nothing to listen on.
+ */
+export const editorPointerEvents: typeof createPointerEvents = (store) => {
+  const base = createPointerEvents(store);
+  return {
+    ...base,
+    connect: (target) => {
+      if (target) base.connect?.(target);
+    },
+    filter: (intersections) => handleHitsFirst(intersections),
+  };
+};

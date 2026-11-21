@@ -19,6 +19,7 @@ import { runFade } from '../runs';
 import { createCabinetMaterial } from './cabinetMaterials';
 import { requestLampShadowRefresh } from './lampShadows';
 import { toGeometry } from './meshData';
+import { renderTag } from '../render/renderTags';
 import { applyItemFade, itemFadeAlpha, shellFade } from './shellFade';
 
 const noRaycast = () => undefined;
@@ -78,6 +79,8 @@ function RunPartsGroup({ runId, parts, fadeWall, lineId }: { runId: string; part
   const group = useMemo(() => {
     const g = new Group();
     g.name = `run-parts:${runId}`;
+    // LV-8i: the wall fade hides this group (`applyItemFade`); the render draws it. A fresh object per instance (the fade writes userData).
+    g.userData = renderTag('keep');
     for (const [key, geometry] of geometries) {
       const material = materials.get(key);
       if (!material) continue;

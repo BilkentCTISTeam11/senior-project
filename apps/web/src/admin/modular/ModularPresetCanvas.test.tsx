@@ -9,12 +9,12 @@ const mocks = vi.hoisted(() => ({ clear: vi.fn() }));
 vi.mock('@react-three/drei', () => {
   const useGLTF = Object.assign(() => ({ scene: null }), { clear: mocks.clear });
   const Null = () => null;
-  return { useGLTF, Html: Null, Line: Null, OrbitControls: Null, OrthographicCamera: Null, Stage: Null };
+  return { Environment: Null, useGLTF, Html: Null, Line: Null, OrbitControls: Null, OrthographicCamera: Null, Stage: Null };
 });
 vi.mock('@react-three/fiber', () => ({ Canvas: () => null, useThree: () => ({ size: { width: 100, height: 100 } }) }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const { default: ModularPresetCanvas, createModelRegistry, disposeTree } = await import('./ModularPresetCanvas');
+const { default: ModularPresetCanvas, createModelRegistry, disposeTree, topViewFrame } = await import('./ModularPresetCanvas');
 
 const member = (itemId: string, glbUrl: string | null): PreviewMember => ({ itemId, moduleKey: itemId, x: 0, z: 0, rotationY: 0, width: 1, depth: 1, glbUrl });
 const texturedMesh = () => {
@@ -70,4 +70,14 @@ it('clears only the URLs that leave the scene on a finish change, and all of the
   act(() => root.unmount());
   expect(mocks.clear.mock.calls.map((c) => c[0])).toContain('a.glb');
   root = createRoot(host);
+});
+
+it('topViewFrame targets an offset rectangle centre and fits its limiting dimension', () => {
+  const rect = { minX: 1, maxX: 5, minZ: 1, maxZ: 3 };
+  expect(topViewFrame(rect, { width: 560, height: 560 })).toEqual({ target: [3, 0, 2], zoom: 100 });
+  expect(topViewFrame(rect, { width: 560, height: 140 })).toEqual({ target: [3, 0, 2], zoom: 50 });
+});
+
+it('topViewFrame uses the origin and a two-metre footprint without a rectangle', () => {
+  expect(topViewFrame(null, { width: 280, height: 560 })).toEqual({ target: [0, 0, 0], zoom: 100 });
 });

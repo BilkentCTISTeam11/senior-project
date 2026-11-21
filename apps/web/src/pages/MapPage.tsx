@@ -217,7 +217,7 @@ export function MapPage() {
       const element = document.createElement('button');
       element.type = 'button';
       element.dataset.storeMarker = location.id;
-      element.className = markerClass(selected, Boolean(selectedIdRef.current) && !selected);
+      element.className = `cursor-pointer ${markerClass(selected, Boolean(selectedIdRef.current) && !selected)}`;
       element.setAttribute('aria-pressed', String(selected));
       element.setAttribute(
         'aria-label',
@@ -291,7 +291,10 @@ export function MapPage() {
             onChange={(value) => setParam('city', value || undefined)}
             options={[
               { value: '', label: t('map.filters.allTurkey') },
-              ...cityOptions.map((option) => ({ value: option.name, label: `${option.name} (${option.count})` })),
+              ...cityOptions.map((option) => ({
+                value: option.name,
+                label: `${option.name} (${option.count})`,
+              })),
             ]}
           />
           <FilterSelect
@@ -303,7 +306,10 @@ export function MapPage() {
             onChange={(value) => setParam('vendor', value || undefined)}
             options={[
               { value: '', label: t('map.filters.allVendors') },
-              ...vendorOptions.map((option) => ({ value: option.slug, label: `${option.name} (${option.count})` })),
+              ...vendorOptions.map((option) => ({
+                value: option.slug,
+                label: `${option.name} (${option.count})`,
+              })),
             ]}
           />
           <FilterSelect
@@ -331,6 +337,7 @@ export function MapPage() {
           {city && (
             <Chip
               active
+              className="cursor-pointer"
               onClick={() => removeFilter('city', citySelectRef)}
               aria-label={t('map.filters.remove', { filter: city })}
             >
@@ -340,6 +347,7 @@ export function MapPage() {
           {selectedVendor && (
             <Chip
               active
+              className="cursor-pointer"
               onClick={() => removeFilter('vendor', vendorSelectRef)}
               aria-label={t('map.filters.remove', { filter: selectedVendor.name })}
             >
@@ -349,6 +357,7 @@ export function MapPage() {
           {selectedCategory && (
             <Chip
               active
+              className="cursor-pointer"
               onClick={() => removeFilter('category', categorySelectRef)}
               aria-label={t('map.filters.remove', { filter: selectedCategory.name })}
             >
@@ -358,6 +367,7 @@ export function MapPage() {
           {locationId && (
             <Chip
               active
+              className="cursor-pointer"
               onClick={() => {
                 setParam('location');
                 citySelectRef.current?.focus();
@@ -370,7 +380,7 @@ export function MapPage() {
           <button
             type="button"
             onClick={clearFilters}
-            className="h-9 rounded-lg px-2 text-sm font-semibold text-emerald-700 hover:bg-emerald-50"
+            className="h-9 cursor-pointer rounded-lg px-2 text-sm font-semibold text-emerald-700 hover:bg-emerald-50"
           >
             {t('map.filters.clear')}
           </button>
@@ -407,7 +417,7 @@ export function MapPage() {
               <button
                 type="button"
                 onClick={clearFilters}
-                className="mt-3 text-sm font-semibold text-emerald-700 hover:underline"
+                className="mt-3 cursor-pointer text-sm font-semibold text-emerald-700 hover:underline"
               >
                 {t('map.filters.clear')}
               </button>
@@ -423,19 +433,19 @@ export function MapPage() {
                       if (element) listItems.current.set(location.id, element);
                       else listItems.current.delete(location.id);
                     }}
-                    className={`scroll-m-2 rounded-xl border bg-ink-50 ${selected ? 'border-emerald-500 ring-2 ring-emerald-200' : 'border-ink-200'}`}
+                    className={`scroll-m-2 rounded-xl border transition-colors ${selected ? 'border-ink-300 bg-white shadow-sm' : 'border-ink-200 bg-ink-50 hover:border-ink-300 hover:bg-white'}`}
                   >
                     <button
                       type="button"
                       aria-current={selected ? 'location' : undefined}
                       onClick={() => selectLocation(location.id)}
-                      className="flex w-full items-start gap-3 rounded-t-xl p-4 pb-2 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500"
+                      className="group flex w-full cursor-pointer items-start gap-3 rounded-t-xl p-4 pb-2 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink-500"
                     >
                       <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-emerald-100 font-semibold text-emerald-700">
                         {location.vendor.companyName.slice(0, 1)}
                       </span>
                       <span className="min-w-0">
-                        <span className="block font-semibold text-ink-950">
+                        <span className="block font-semibold text-ink-950 transition-colors group-hover:text-emerald-700">
                           {location.vendor.companyName} — {location.name}
                         </span>
                         <span className="mt-1 block text-sm text-ink-600">
@@ -495,7 +505,10 @@ const FilterSelect = forwardRef<
   const search = useRef({ text: '', at: 0 });
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
-  const selectedIndex = Math.max(0, options.findIndex((option) => option.value === value));
+  const selectedIndex = Math.max(
+    0,
+    options.findIndex((option) => option.value === value),
+  );
   const currentIndex = Math.min(activeIndex, options.length - 1);
   const optionId = (index: number) => `${id}-option-${index}`;
   const openList = () => {
@@ -514,7 +527,8 @@ const FilterSelect = forwardRef<
   useEffect(() => {
     if (!open) return;
     const outside = (event: PointerEvent) => {
-      if (event.target instanceof Node && !container.current?.contains(event.target)) setOpen(false);
+      if (event.target instanceof Node && !container.current?.contains(event.target))
+        setOpen(false);
       // Do not cancel the event: another segment must receive this same pointer's click.
     };
     document.addEventListener('pointerdown', outside);
@@ -522,11 +536,18 @@ const FilterSelect = forwardRef<
   }, [open]);
 
   useEffect(() => {
-    if (open) document.getElementById(`${id}-option-${currentIndex}`)?.scrollIntoView({ block: 'nearest' });
+    if (open)
+      document.getElementById(`${id}-option-${currentIndex}`)?.scrollIntoView({ block: 'nearest' });
   }, [open, currentIndex, id]);
 
   return (
-    <div ref={container} className={cn('relative h-16 rounded-xl transition-colors focus-within:bg-ink-50 hover:bg-ink-50', open && 'z-20')}>
+    <div
+      ref={container}
+      className={cn(
+        'relative h-16 rounded-xl transition-colors focus-within:bg-ink-50 hover:bg-ink-50',
+        open && 'z-20',
+      )}
+    >
       <button
         ref={(element) => {
           trigger.current = element;
@@ -542,13 +563,22 @@ const FilterSelect = forwardRef<
         aria-describedby={hint ? `${id}-hint` : undefined}
         aria-activedescendant={open && options[currentIndex] ? optionId(currentIndex) : undefined}
         className="absolute inset-0 size-full cursor-pointer truncate rounded-xl bg-transparent pt-6 pb-2 pl-12 pr-10 text-left text-[15px] font-medium text-ink-950 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
-        onClick={() => { if (open) setOpen(false); else openList(); }}
+        onClick={() => {
+          if (open) setOpen(false);
+          else openList();
+        }}
         onBlur={() => setOpen(false)}
         onKeyDown={(event) => {
           const key = event.key;
-          if (key === 'Tab') { setOpen(false); return; }
+          if (key === 'Tab') {
+            setOpen(false);
+            return;
+          }
           if (key === 'Escape') {
-            if (open) { event.preventDefault(); setOpen(false); }
+            if (open) {
+              event.preventDefault();
+              setOpen(false);
+            }
             return;
           }
           if (['ArrowDown', 'ArrowUp', 'Home', 'End', 'Enter', ' '].includes(key)) {
@@ -560,7 +590,13 @@ const FilterSelect = forwardRef<
             } else if (key === 'Enter' || key === ' ') select(currentIndex);
             else if (key === 'Home') setActiveIndex(0);
             else if (key === 'End') setActiveIndex(options.length - 1);
-            else setActiveIndex(Math.max(0, Math.min(options.length - 1, currentIndex + (key === 'ArrowDown' ? 1 : -1))));
+            else
+              setActiveIndex(
+                Math.max(
+                  0,
+                  Math.min(options.length - 1, currentIndex + (key === 'ArrowDown' ? 1 : -1)),
+                ),
+              );
             return;
           }
           if (key.length === 1 && !event.ctrlKey && !event.altKey && !event.metaKey) {
@@ -590,22 +626,46 @@ const FilterSelect = forwardRef<
         )}
         aria-hidden
       />
-      <span id={`${id}-caption`} className="pointer-events-none absolute left-12 top-2.5 text-xs font-semibold text-ink-500">
+      <span
+        id={`${id}-caption`}
+        className="pointer-events-none absolute left-12 top-2.5 text-xs font-semibold text-ink-500"
+      >
         {label}
       </span>
-      <ChevronDown className="pointer-events-none absolute right-4 top-1/2 size-4 -translate-y-1/2 text-ink-400" aria-hidden />
-      {hint && <p id={`${id}-hint`} className="sr-only">{hint}</p>}
+      <ChevronDown
+        className="pointer-events-none absolute right-4 top-1/2 size-4 -translate-y-1/2 text-ink-400"
+        aria-hidden
+      />
+      {hint && (
+        <p id={`${id}-hint`} className="sr-only">
+          {hint}
+        </p>
+      )}
       {open && (
-        <ul id={`${id}-listbox`} role="listbox" aria-labelledby={`${id}-caption`}
-          className="absolute left-0 top-full z-50 mt-1 max-h-80 w-full overflow-auto rounded-xl border border-ink-200 bg-white py-1 shadow-lg">
+        <ul
+          id={`${id}-listbox`}
+          role="listbox"
+          aria-labelledby={`${id}-caption`}
+          className="absolute left-0 top-full z-50 mt-1 max-h-80 w-full overflow-auto rounded-xl border border-ink-200 bg-white py-1 shadow-lg"
+        >
           {options.map((option, index) => (
-            <li key={option.value} id={optionId(index)} role="option" aria-selected={option.value === value}
-              className={cn('flex cursor-pointer items-center justify-between gap-2 px-4 py-3 text-sm text-ink-950 hover:bg-ink-50', currentIndex === index && 'bg-ink-50')}
+            <li
+              key={option.value}
+              id={optionId(index)}
+              role="option"
+              aria-selected={option.value === value}
+              className={cn(
+                'flex cursor-pointer items-center justify-between gap-2 px-4 py-3 text-sm text-ink-950 hover:bg-ink-50',
+                currentIndex === index && 'bg-ink-50',
+              )}
               onPointerMove={() => setActiveIndex(index)}
               onPointerDown={(event) => event.preventDefault()}
-              onClick={() => select(index)}>
+              onClick={() => select(index)}
+            >
               <span>{option.label}</span>
-              {option.value === value && <Check className="size-4 shrink-0 text-emerald-600" aria-hidden />}
+              {option.value === value && (
+                <Check className="size-4 shrink-0 text-emerald-600" aria-hidden />
+              )}
             </li>
           ))}
         </ul>

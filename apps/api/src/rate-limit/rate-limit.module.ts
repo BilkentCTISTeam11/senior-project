@@ -1,6 +1,7 @@
-import { Module } from '@nestjs/common';
+import { Global, Module } from '@nestjs/common';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { AppConfigService } from '../config/app-config.service';
+import { PerUserRateCounter } from './per-user-throttle';
 
 /**
  * NFR-SEC-06: global rate limiting. Default budget applies to every route;
@@ -8,7 +9,10 @@ import { AppConfigService } from '../config/app-config.service';
  * `@Throttle()` limits locally. Storage is in-memory for now; swapped to Valkey
  * when the queue module lands so limits are shared across API replicas.
  */
+@Global()
 @Module({
+  // M9-1a: the per-account fixed-window counter behind @ThrottlePerUser (one per application).
+  providers: [{ provide: PerUserRateCounter, useFactory: () => new PerUserRateCounter() }],
   imports: [
     ThrottlerModule.forRootAsync({
       inject: [AppConfigService],
@@ -20,7 +24,8 @@ import { AppConfigService } from '../config/app-config.service';
       }),
     }),
   ],
-  // Re-exported so route-level guards in other modules (AiUserThrottlerGuard) can inject the same options and storage.
-  exports: [ThrottlerModule],
+  // PerUserRateCounter: M9-1a @ThrottlePerUser. ThrottlerModule is re-exported so route-level guards in other modules
+  // (AiUserThrottlerGuard) can inject the same options and storage.
+  exports: [PerUserRateCounter, ThrottlerModule],
 })
 export class RateLimitModule {}

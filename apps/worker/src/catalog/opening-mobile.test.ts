@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { Document } from '@gltf-transform/core';
+import { Document, type Node } from '@gltf-transform/core';
 import { KHRMaterialsIOR, KHRMaterialsTransmission } from '@gltf-transform/extensions';
+import { getBounds } from '@gltf-transform/functions';
 import { readGlb, writeGlb } from '../glb.js';
 import { inspectModelBuffer } from './inspect-core.js';
 import { buildOpeningMobileGlb, mergeGlassPanes } from './opening-mobile.js';
-import { buildOpeningGlb, windowParts } from './testing/opening-fixtures.js';
+import { buildOpeningGlb, slidingParts, windowParts } from './testing/opening-fixtures.js';
 import { openingMobileGlassMismatch } from '@keyif/catalog-manifest/opening-sets';
 
 /** CV2-16g2a rev 2 section 8.6: the mobile derivative merges the two Glass panes into one Glass primitive and drops Spacer. */
@@ -261,5 +262,183 @@ describe('opening mobile derivative: glass merge (CV2-16g2a)', () => {
     await expect(buildOpeningMobileGlb(await writeGlb(doc), 'merged')).rejects.toThrow(
       'opening_mobile_glass_split',
     );
+  });
+});
+
+/**
+ * CV2-16g1b (spec sections 4.4 and 9 notes): a sliding door's GLB has separate nodes (`Body`, `Slide_*`) and the engine moves the `Slide_*` node in its parent space.
+ * The mobile derivative (simplify only above the budget, WebP, dedup without materials, prune, meshopt quantisation) must keep every node, its name, its place under
+ * the scene and its geometry, and a translation of the moving node must move exactly that node's vertices, on the quantised (meshopt) file too.
+ */
+describe('opening mobile derivative keeps the sliding nodes (CV2-16g1b)', () => {
+  const nodeBounds = (node: Node) => getBounds(node);
+  const SLIDING = [
+    ['kapi-barn-lake-90', 'Slide_Leaf'],
+    ['kapi-barn-camli-90', 'Slide_Leaf'],
+    ['kapi-cep-lake-90', 'Slide_Leaf'],
+    ['kapi-surme-antrasit-180x220', 'Slide_Panel'],
+  ] as const;
+
+  it.each(SLIDING)(
+    '%s: the mobile GLB keeps Body and %s as scene children with their geometry, in every glass mode',
+    async (id, slide) => {
+      const primary = await buildOpeningGlb(slidingParts(id));
+      const p = await readGlb(primary);
+      for (const [mode, perNode] of [
+        ['merged', true],
+        ['identical', false],
+      ] as const) {
+        const m = await readGlb(await buildOpeningMobileGlb(primary, mode, { perNode }));
+        const nodes = m.getRoot().listNodes();
+        expect(nodes.map((n) => n.getName()).sort(), `${id} ${mode}`).toEqual(['Body', slide]);
+        const scene = m.getRoot().listScenes()[0]!;
+        for (const node of nodes) {
+          expect(node.getParentNode()).toBeNull();
+          expect(scene.listChildren()).toContain(node);
+          expect(node.getMesh(), node.getName()).not.toBeNull();
+          expect(node.getMesh()!.listPrimitives().length).toBeGreaterThan(0);
+        }
+        // world bounds per node (the quantised positions are restored by the node's scale and translation)
+        for (const name of ['Body', slide]) {
+          const before = nodeBounds(
+            p
+              .getRoot()
+              .listNodes()
+              .find((n) => n.getName() === name)!,
+          );
+          const after = nodeBounds(nodes.find((n) => n.getName() === name)!);
+          for (let i = 0; i < 3; i++) {
+            expect(after.min[i]!, `${id} ${mode} ${name} min${i}`).toBeCloseTo(before.min[i]!, 3);
+            expect(after.max[i]!, `${id} ${mode} ${name} max${i}`).toBeCloseTo(before.max[i]!, 3);
+          }
+        }
+        const info = await names(await buildOpeningMobileGlb(primary, mode, { perNode }));
+        expect(info.meshNames).toEqual(['Body', slide]);
+      }
+    },
+  );
+
+  it('the sürme keeps one Glass primitive in each node, drops the Spacer and keeps every other material name', async () => {
+    const id = 'kapi-surme-antrasit-180x220';
+    const primary = await buildOpeningGlb(slidingParts(id));
+    const p = await names(primary);
+    expect(p.glassPrimitiveCount).toBe(2);
+    expect(p.primitiveMaterialNames).toEqual([
+      'Frame',
+      'Glass',
+      'Handle',
+      'Sash',
+      'Spacer',
+      'Track',
+    ]);
+    const mobile = await names(await buildOpeningMobileGlb(primary, 'merged', { perNode: true }));
+    expect(mobile.glassPrimitiveCount).toBe(2);
+    expect(mobile.primitiveMaterialNames).toEqual(['Frame', 'Glass', 'Handle', 'Sash', 'Track']);
+    expect(openingMobileGlassMismatch('merged', p, mobile, true)).toBe(false);
+    // the glass sits in both nodes of the mobile GLB
+    const doc = await readGlb(await buildOpeningMobileGlb(primary, 'merged', { perNode: true }));
+    for (const node of doc.getRoot().listNodes())
+      expect(
+        node
+          .getMesh()!
+          .listPrimitives()
+          .filter((prim) => prim.getMaterial()?.getName() === 'Glass'),
+        node.getName(),
+      ).toHaveLength(1);
+    // without perNode the generic g2a rule still refuses a glass material that spans two nodes
+    await expect(buildOpeningMobileGlb(primary, 'merged')).rejects.toThrow(
+      'opening_mobile_glass_split',
+    );
+  });
+
+  it('merges the panes of ONE node and never across nodes: two panes in Body become one, the moving node keeps its own', async () => {
+    const parts = slidingParts('kapi-surme-antrasit-180x220');
+    parts.push({
+      ...parts.find((q) => q.node === 'Body' && q.material === 'Glass')!,
+      min: [0.1, 0.5, -0.03],
+      max: [0.3, 0.9, -0.02],
+    });
+    const primary = await buildOpeningGlb(parts);
+    expect((await names(primary)).glassPrimitiveCount).toBe(3);
+    const doc = await readGlb(await buildOpeningMobileGlb(primary, 'merged', { perNode: true }));
+    const glass = Object.fromEntries(
+      doc
+        .getRoot()
+        .listNodes()
+        .map((n) => [
+          n.getName(),
+          n
+            .getMesh()!
+            .listPrimitives()
+            .filter((q) => q.getMaterial()?.getName() === 'Glass').length,
+        ]),
+    );
+    expect(glass).toEqual({ Body: 1, Slide_Panel: 1 });
+  });
+
+  it.each(SLIDING)(
+    '%s: translating the moving node by delta in its parent space moves exactly that node by delta (quantised mobile file)',
+    async (id, slide) => {
+      const primary = await buildOpeningGlb(slidingParts(id));
+      const doc = await readGlb(await buildOpeningMobileGlb(primary, 'merged', { perNode: true }));
+      const nodes = doc.getRoot().listNodes();
+      const moving = nodes.find((n) => n.getName() === slide)!;
+      const body = nodes.find((n) => n.getName() === 'Body')!;
+      const before = { moving: nodeBounds(moving), body: nodeBounds(body) };
+      const delta = -0.95;
+      const t = moving.getTranslation();
+      moving.setTranslation([t[0] + delta, t[1], t[2]]);
+      const after = { moving: nodeBounds(moving), body: nodeBounds(body) };
+      for (const [axis, d] of [
+        [0, delta],
+        [1, 0],
+        [2, 0],
+      ] as const) {
+        expect(after.moving.min[axis]! - before.moving.min[axis]!, `${id} min${axis}`).toBeCloseTo(
+          d,
+          6,
+        );
+        expect(after.moving.max[axis]! - before.moving.max[axis]!, `${id} max${axis}`).toBeCloseTo(
+          d,
+          6,
+        );
+      }
+      expect(after.body).toEqual(before.body);
+      // the same node moved in the primary lands on the same place (the quantisation is a transform, never a change of the geometry)
+      const raw = await readGlb(primary);
+      const rawMoving = raw
+        .getRoot()
+        .listNodes()
+        .find((n) => n.getName() === slide)!;
+      const rawT = rawMoving.getTranslation();
+      rawMoving.setTranslation([rawT[0] + delta, rawT[1], rawT[2]]);
+      const rawAfter = nodeBounds(rawMoving);
+      for (let i = 0; i < 3; i++) {
+        expect(after.moving.min[i]!, `${id} min${i}`).toBeCloseTo(rawAfter.min[i]!, 3);
+        expect(after.moving.max[i]!, `${id} max${i}`).toBeCloseTo(rawAfter.max[i]!, 3);
+      }
+    },
+  );
+
+  it('the mobile node transforms are what meshopt quantisation puts on a node: a scale and a translation, no rotation, no matrix', async () => {
+    const primary = await buildOpeningGlb(slidingParts('kapi-barn-lake-90'));
+    const doc = await readGlb(await buildOpeningMobileGlb(primary, 'merged', { perNode: true }));
+    // the file IS quantised (otherwise this test proves nothing): the extension is on and a node carries a non-identity scale
+    expect(
+      doc
+        .getRoot()
+        .listExtensionsUsed()
+        .map((e) => e.extensionName),
+    ).toContain('KHR_mesh_quantization');
+    expect(
+      doc
+        .getRoot()
+        .listNodes()
+        .some((n) => n.getScale().some((v) => v !== 1)),
+    ).toBe(true);
+    for (const node of doc.getRoot().listNodes()) {
+      expect(node.getRotation()).toEqual([0, 0, 0, 1]);
+      expect(node.getScale().every((v) => Number.isFinite(v) && v > 0)).toBe(true);
+    }
   });
 });

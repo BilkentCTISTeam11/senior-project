@@ -89,9 +89,9 @@ export function VendorLayout() {
               {t('vendorPortal.account')}
             </span>
             <NavLink
-              to="/vendor/settings"
-              aria-label={t('vendorPortal.accountSettings')}
-              title={t('vendorPortal.accountSettings')}
+              to="/vendor/profile"
+              aria-label={t('vendorProfile.title')}
+              title={t('vendorProfile.title')}
               className="flex size-9 items-center justify-center rounded-full bg-emerald-500 text-[13px] font-bold text-white hover:bg-emerald-600"
             >
               {initialsOf(me.data?.name, principal?.email.slice(0, 1).toUpperCase())}

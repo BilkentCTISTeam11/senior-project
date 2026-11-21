@@ -1,0 +1,366 @@
+import {
+  type Camera,
+  Matrix3,
+  type MeshPhysicalMaterial,
+  type MeshStandardMaterial,
+  type Material,
+  type Mesh,
+  type Object3D,
+  PerspectiveCamera,
+  Scene,
+  Vector3,
+} from 'three';
+import { kelvinToLinearRgb, type RenderLight, type RenderLighting } from '@keyif/scene-engine';
+import { boxOfPoints, insidePolygon, worldCornerPoints } from './renderBounds';
+import { applyEnvironment, type CurtainBody, daylightLights, fixtureLights, newRigReport, type RigReport } from './renderLightRig';
+import { type MaterialContext, type RenderUnsupported, toRenderMaterial, toTranslucentShade, withGlow } from './renderMaterials';
+import { sceneIlluminant } from './renderIlluminant';
+import { renderSceneLint, type RenderLintViolation } from './renderSceneLint';
+import { isGlassName } from '../three/glassMaterial';
+import { capturedIdOf, placedItemIdOf, renderReasonOf, renderTagOf } from './renderTags';
+import type { RenderWebFacts } from '@keyif/scene-engine';
+
+/**
+ * LV-8i-1b: the render hand-over. A pure three.js function (no React, no renderer, no tracer): clone-and-normalise the live scene into a
+ * fresh `Scene` the path tracer can take. The live graph and its materials are never modified.
+ *
+ * Rules, in order, per object: tagged `render:'exclude'` => dropped with its subtree (counted by reason); an untagged `visible = false`
+ * => dropped ("invisible"); lights and cameras => dropped (the rig below replaces them); untagged Line / Points / Sprite => dropped and
+ * reported; a mesh whose materials all use a positive polygon offset (a platform / dropped-ceiling cap lying on a wall's inner face, which
+ * the live view pushes BEHIND the wall) => dropped ("behind-wall", the opaque wall wins); `render:'keep'` => forced visible. Materials
+ * follow `renderMaterials.ts`. Coplanar finish layers drawn with a NEGATIVE polygon offset + renderOrder (design floor / ceiling / wall
+ * zones) are lifted 0.5 mm per renderOrder step toward the room. Lights: ALL live lights removed; the inventory's physical lights and
+ * the daylight emitters are added (`renderLightRig.ts`).
+ *
+ * Lamp bodies (spec 9, B2): a fixture's own meshes (housing SHADE: the item group; PROXY: the captured group) get
+ * `visibleToShadowRays = false`, which the WebGPU tracer honours (`PathtracerBVHComputeData`): the body stays visible to camera and
+ * bounce rays, but never shadows the light inside it. Curtains: the opening's emitter is placed room-side of the curtain (see `daylightLights`).
+ */
+
+export const COPLANAR_LIFT_PER_STEP_M = 0.0005;
+const REFUSED_MODES = new Set(['TOP_DOWN', 'TOP_3D', 'DOLLHOUSE', 'ELEVATION', 'FLOOR_PLAN']);
+
+/** LV-8i: why a hand-over is refused; the texts belong to the UI (8i-1d). */
+export const RENDER_REFUSALS = ['CAMERA_MODE', 'NOT_PERSPECTIVE', 'CAMERA_OUTSIDE'] as const;
+export type RenderRefusal = (typeof RENDER_REFUSALS)[number];
+
+export interface BuildRenderSceneOptions {
+  /** The live view's camera (a clone is returned; the live one is not touched). */
+  camera: Camera;
+  /** The editor's `cameraMode`; the top-down, dollhouse, elevation and plan views are refused. */
+  cameraMode?: string;
+  /** Output aspect (width / height); default: the camera's own. */
+  aspect?: number;
+  /** The room the view draws (`effectiveRoom(room, scene)`): the camera must be inside its footprint, between the floor and the ceiling. */
+  room: { floorPolygon: readonly (readonly [number, number])[]; ceilingHeight: number };
+  /** `renderLighting(...)` of the same room + scene + web facts. */
+  lighting: RenderLighting;
+  /** The facts passed to `renderLighting`; only the curtain item ids are read here. */
+  webFacts?: RenderWebFacts;
+}
+
+export interface RenderSceneReport {
+  counts: { objects: number; meshes: number; materials: number; pointLights: number; spotLights: number; rectLights: number; daylightEmitters: number };
+  /** Dropped objects by reason (an exclude tag's reason, or 'invisible' | 'behind-wall' | 'light' | 'camera' | 'loading-placeholder' | 'line'). */
+  excluded: Record<string, number>;
+  unsupported: RenderUnsupported[];
+  materials: { converted: number; basic: number; glass: number; restored: number; metalsRestored: number; highlightsCleared: number };
+  coplanarLifted: number;
+  estimatedLights: number;
+  /** White point of the lighting (flux-weighted mean colour of lamps and daylight, Y = 1); the white balance of the picture works from it. */
+  illuminantRgb: [number, number, number];
+  /** A fixture light is on, or daylight reaches the room. */
+  anyLightOn: boolean;
+  /** Nothing lights the room: the view must say so plainly (spec 3). */
+  dark: boolean;
+  housing: { shade: number; proxy: number };
+  curtainPushed: RigReport['curtainPushed'];
+  /** Curtains that could not be cleared by moving the emitter (max push or blocked): their meshes stop shadowing the emitter instead. */
+  curtainFallback: { openingId: string; reason: 'MAX_PUSH' | 'BLOCKED' }[];
+  /** Emitting openings whose far side is unknown (interior doors / passages emit like the live fills; no policy change). */
+  unknownExposureOpenings: string[];
+  /** Lamp glow surfaces capped at `GLOW_NITS` and shade meshes given the v1 translucency. */
+  glowSurfaces: number;
+  translucentShades: number;
+  /** Daylight is on: the background is the two-tone sky / ground-tone picture (no ground geometry exists). */
+  ground: boolean;
+  cameraKind: 'perspective';
+  /** Lint of the OUTPUT (strict stage); expected empty. */
+  lint: RenderLintViolation[];
+}
+
+export type BuildRenderSceneResult =
+  | { ok: true; scene: Scene; camera: PerspectiveCamera; report: RenderSceneReport; dispose(): void }
+  | { ok: false; reason: RenderRefusal; message: string };
+
+const materialsOf = (mesh: Object3D): Material[] => {
+  const material = (mesh as Mesh).material as Material | Material[] | undefined;
+  return Array.isArray(material) ? material : material ? [material] : [];
+};
+
+/** LV-8i: `Object3D.clone` round-trips userData through JSON, which throws on a cycle: clone without it, then copy what JSON allows. */
+function cloneNode(source: Object3D): Object3D {
+  const saved = source.userData;
+  source.userData = {};
+  let clone: Object3D;
+  try {
+    clone = source.clone(false);
+  } finally {
+    source.userData = saved;
+  }
+  try {
+    clone.userData = JSON.parse(JSON.stringify(saved)) as Record<string, unknown>;
+  } catch {
+    clone.userData = typeof saved.render === 'string' ? { render: saved.render } : {};
+  }
+  return clone;
+}
+
+type Flags = Record<string, unknown>;
+
+export function buildRenderScene(live: Object3D, options: BuildRenderSceneOptions): BuildRenderSceneResult {
+  const { camera: liveCamera, cameraMode, lighting } = options;
+  if (cameraMode !== undefined && REFUSED_MODES.has(cameraMode))
+    return { ok: false, reason: 'CAMERA_MODE', message: `Render is offered from the room camera only, not ${cameraMode}` };
+  if (!(liveCamera as PerspectiveCamera).isPerspectiveCamera)
+    return { ok: false, reason: 'NOT_PERSPECTIVE', message: 'Render needs a perspective camera' };
+  // LV-8i: world pose (a camera inside a moved rig keeps its parents' transforms).
+  liveCamera.updateWorldMatrix(true, false);
+  const eye = new Vector3().setFromMatrixPosition(liveCamera.matrixWorld);
+  if (!insidePolygon(eye.x, eye.z, options.room.floorPolygon) || eye.y <= 0 || eye.y >= options.room.ceilingHeight)
+    return { ok: false, reason: 'CAMERA_OUTSIDE', message: 'The camera is outside the room (footprint, floor or ceiling)' };
+
+  const excluded: Record<string, number> = {};
+  const skip = (reason: string): null => {
+    excluded[reason] = (excluded[reason] ?? 0) + 1;
+    return null;
+  };
+  const unsupported: RenderUnsupported[] = [];
+  const stats: MaterialContext['stats'] = { converted: 0, basic: 0, glass: 0, highlightsCleared: 0, restored: 0, metalsRestored: 0 };
+  const curtainIds = new Set(options.webFacts?.curtains?.keys() ?? []);
+  const materialCache = new Map<Material, Map<string, Material>>();
+  const created = new Set<Material>();
+  const itemGroups = new Map<string, Object3D>();
+  const capturedGroups = new Map<string, Object3D>();
+  const counts = { objects: 0, meshes: 0 };
+  let coplanarLifted = 0;
+
+  const convert = (source: Material, ctx: Omit<MaterialContext, 'unsupported' | 'stats'>): Material => {
+    // LV-8i: glass depends on the mesh name too, so the cache key carries "is this a glass-named mesh"; shared materials stay shared.
+    const key = `${ctx.noGlass ? 'n' : 'g'}${isGlassName(ctx.meshName) ? 'G' : '-'}`;
+    let perMaterial = materialCache.get(source);
+    if (!perMaterial) materialCache.set(source, (perMaterial = new Map()));
+    const hit = perMaterial.get(key);
+    if (hit) return hit;
+    const made = toRenderMaterial(source, { ...ctx, unsupported, stats });
+    perMaterial.set(key, made);
+    created.add(made);
+    return made;
+  };
+
+  const visit = (source: Object3D, parentItem: string | undefined, inCurtain: boolean): Object3D | null => {
+    const flags = source as unknown as Flags;
+    const tag = renderTagOf(source);
+    if (tag === 'exclude') return skip(renderReasonOf(source));
+    if (flags.isLight) return skip('light');
+    if (flags.isCamera) return skip('camera');
+    if (!source.visible && tag !== 'keep') return skip('invisible');
+    if (flags.isLine || flags.isLineSegments2 || flags.isPoints || flags.isSprite) {
+      unsupported.push({ kind: 'object-type', ...(parentItem ? { itemId: parentItem } : {}), name: source.name || source.type, detail: `${source.type} is not drawn` });
+      return skip('line');
+    }
+    const mats = materialsOf(source);
+    if (flags.isMesh) {
+      if (source.userData.renderPlaceholder === 'loading') {
+        unsupported.push({ kind: 'loading-placeholder', ...(parentItem ? { itemId: parentItem } : {}), name: source.name || source.type, detail: 'the model has not loaded; the placeholder box is not rendered' });
+        return skip('loading-placeholder');
+      }
+      // LV-8i: positive polygon offset = pushed behind the wall that lies on the same plane; the opaque wall wins in the render too.
+      if (mats.length > 0 && mats.every((m) => m.polygonOffset && m.polygonOffsetFactor > 0)) return skip('behind-wall');
+    }
+    const itemId = placedItemIdOf(source) ?? capturedIdOf(source) ?? parentItem;
+    const curtainHere = inCurtain || (placedItemIdOf(source) !== undefined && curtainIds.has(placedItemIdOf(source)!));
+    const clone = cloneNode(source);
+    clone.visible = true;
+    counts.objects++;
+    const placed = placedItemIdOf(source);
+    if (placed !== undefined) itemGroups.set(placed, clone);
+    const captured = capturedIdOf(source);
+    if (captured !== undefined) capturedGroups.set(captured, clone);
+    if (flags.isMesh) {
+      counts.meshes++;
+      if (flags.isSkinnedMesh) unsupported.push({ kind: 'skinned-mesh', ...(itemId ? { itemId } : {}), name: source.name || source.type, detail: 'skinned mesh is drawn in its current pose through the live skeleton' });
+      const ctx = { meshName: source.name, ...(itemId ? { itemId } : {}), noGlass: curtainHere };
+      const converted = mats.map((m) => convert(m, ctx));
+      (clone as Mesh).material = Array.isArray((source as Mesh).material) ? converted : converted[0]!;
+    }
+    for (const child of source.children) {
+      const next = visit(child, itemId, curtainHere);
+      if (next) clone.add(next);
+    }
+    return clone;
+  };
+
+  const scene = new Scene();
+  scene.name = 'render-scene';
+  const root = visit(live, undefined, false);
+  if (root) {
+    // The live root is a Scene: its children move to the render scene directly.
+    for (const child of [...root.children]) scene.add(child);
+  }
+  scene.updateMatrixWorld(true);
+
+  // LV-8i: coplanar finish layers (design floor / ceiling / wall zones): 0.5 mm per renderOrder step toward the room.
+  scene.traverse((object) => {
+    const mesh = object as Mesh;
+    if (!mesh.isMesh) return;
+    const name = mesh.name;
+    const steps = mesh.renderOrder + 1;
+    let worldDir: Vector3 | null = null;
+    if (name.startsWith('design-floor-zone:')) worldDir = new Vector3(0, 1, 0);
+    else if (name.startsWith('design-ceiling-zone:')) worldDir = new Vector3(0, -1, 0);
+    else if (name.startsWith('design-wall-zone:')) worldDir = meanWorldNormal(mesh);
+    if (!worldDir) return;
+    if (worldDir.lengthSq() < 1e-9) {
+      unsupported.push({ kind: 'coplanar', name, detail: 'no usable normal; layer left coplanar' });
+      return;
+    }
+    mesh.position.add(parentLocal(mesh.parent, worldDir.clone().normalize().multiplyScalar(COPLANAR_LIFT_PER_STEP_M * steps)));
+    coplanarLifted++;
+  });
+  scene.updateMatrixWorld(true);
+
+  // LV-8i: housing. A lit fixture's own meshes stop shadowing its light.
+  const housing = { shade: 0, proxy: 0 };
+  for (const light of lighting.lights) {
+    if (light.housing !== 'SHADE' && light.housing !== 'PROXY') continue;
+    const group = light.housing === 'PROXY' ? capturedGroups.get(light.id.replace(/^cap:/, '')) : itemGroups.get(light.id);
+    if (!group) {
+      unsupported.push({ kind: 'housing-missing', itemId: light.id, name: light.id, detail: `${light.housing} body not found in the scene; its light may be shadowed by its own body` });
+      continue;
+    }
+    group.traverse((o) => {
+      if ((o as Mesh).isMesh) (o as Object3D & { visibleToShadowRays?: boolean }).visibleToShadowRays = false;
+    });
+    housing[light.housing === 'PROXY' ? 'proxy' : 'shade']++;
+  }
+
+  // LV-8i: lamp looks (glow cap, shade translucency), on per-mesh copies of the materials.
+  const look = lampLook(lighting.lights, itemGroups, created);
+
+  // LV-8i: lights. Curtains are measured from their meshes' own bounding boxes; the other items bound where an emitter may not move.
+  const curtainBodies: CurtainBody[] = [...curtainIds].flatMap((id) => {
+    const group = itemGroups.get(id);
+    if (!group) return [];
+    const meshesOf: Object3D[] = [];
+    group.traverse((o) => (o as Mesh).isMesh && meshesOf.push(o));
+    return [{ id, points: worldCornerPoints(group), meshes: meshesOf }];
+  });
+  const blockers = [...itemGroups]
+    .filter(([id]) => !curtainIds.has(id))
+    .map(([, group]) => boxOfPoints(worldCornerPoints(group)))
+    .filter((box) => !box.isEmpty());
+  const rig = newRigReport();
+  const lights = [...fixtureLights(lighting, rig), ...daylightLights(lighting.daylight, curtainBodies, blockers, rig)];
+  const env = applyEnvironment(scene, lighting.daylight);
+  for (const light of lights) scene.add(light);
+  scene.updateMatrixWorld(true);
+
+  const camera = new PerspectiveCamera();
+  camera.copy(liveCamera as PerspectiveCamera, false);
+  // LV-8i: the render camera is a root object: its pose is the live camera's WORLD pose.
+  liveCamera.matrixWorld.decompose(camera.position, camera.quaternion, camera.scale);
+  camera.aspect = options.aspect ?? (liveCamera as PerspectiveCamera).aspect;
+  camera.layers.set(0);
+  camera.updateProjectionMatrix();
+  camera.updateMatrixWorld(true);
+
+  // LV-8i: dark = no light with lumens and no emitting opening (a listed light of 0 lm is off).
+  const anyLightOn = lighting.lights.some((l) => l.lumens > 0) || rig.daylightEmitters > 0;
+  const report: RenderSceneReport = {
+    counts: { ...counts, materials: created.size, pointLights: rig.point, spotLights: rig.spot, rectLights: rig.rect + rig.disc, daylightEmitters: rig.daylightEmitters },
+    excluded,
+    unsupported,
+    materials: { converted: stats.converted, basic: stats.basic, glass: stats.glass, restored: stats.restored, metalsRestored: stats.metalsRestored, highlightsCleared: stats.highlightsCleared },
+    coplanarLifted,
+    estimatedLights: rig.estimated,
+    illuminantRgb: sceneIlluminant(lighting),
+    anyLightOn,
+    dark: !anyLightOn,
+    housing,
+    curtainPushed: rig.curtainPushed,
+    curtainFallback: rig.curtainFallback,
+    unknownExposureOpenings: rig.unknownExposure,
+    glowSurfaces: look.glow,
+    translucentShades: look.shades,
+    ground: env.background !== null,
+    cameraKind: 'perspective',
+    lint: renderSceneLint(scene, { stage: 'render' }),
+  };
+  return {
+    ok: true,
+    scene,
+    camera,
+    report,
+    dispose() {
+      for (const m of created) m.dispose();
+      env.background?.dispose();
+    },
+  };
+}
+
+/** LV-8i: a world-space displacement as the parent's local one (the parent may be rotated or scaled). */
+function parentLocal(parent: Object3D | null, world: Vector3): Vector3 {
+  if (!parent) return world;
+  return world.clone().applyMatrix3(new Matrix3().setFromMatrix4(parent.matrixWorld.clone().invert()));
+}
+
+/** LV-8i: the mean world normal of a mesh's geometry (the zone's facing). */
+function meanWorldNormal(mesh: Mesh): Vector3 {
+  const normal = mesh.geometry.getAttribute('normal');
+  const sum = new Vector3();
+  if (!normal) return sum;
+  const v = new Vector3();
+  for (let i = 0; i < normal.count; i++) sum.add(v.fromBufferAttribute(normal, i));
+  return sum.transformDirection(mesh.matrixWorld);
+}
+
+/**
+ * LV-8i: how a lit fixture looks in the render. The ANALYTIC light does all the lighting; these are looks only:
+ * - a lit lamp's "Glow" mesh and its former unlit diffuser disc show `GLOW_NITS` x the light colour (a fixed cap, never the live cue);
+ * - a lit SHADE fixture's non-metal meshes become thinly translucent (v1 look choice, so a lit shade does not look dead); metal unchanged.
+ * Materials are cloned per mesh first (shared ones stay untouched); the new ones join `created` for disposal.
+ */
+function lampLook(lights: readonly RenderLight[], itemGroups: ReadonlyMap<string, Object3D>, created: Set<Material>): { glow: number; shades: number } {
+  const out = { glow: 0, shades: 0 };
+  const swap = (mesh: Mesh, make: (m: MeshStandardMaterial) => Material | null): boolean => {
+    let changed = false;
+    const next = (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).map((m) => {
+      const made = (m as MeshStandardMaterial).isMeshStandardMaterial ? make(m as MeshStandardMaterial) : null;
+      if (!made) return m;
+      created.add(made);
+      changed = true;
+      return made;
+    });
+    if (changed) mesh.material = Array.isArray(mesh.material) ? next : next[0]!;
+    return changed;
+  };
+  for (const light of lights) {
+    if (light.captured || !(light.lumens > 0)) continue;
+    const group = itemGroups.get(light.id);
+    if (!group) continue;
+    const colour = kelvinToLinearRgb(light.cctK);
+    group.traverse((o) => {
+      const mesh = o as Mesh;
+      if (!mesh.isMesh) return;
+      const glows = mesh.name === 'Glow' || (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).some((m) => m.userData.renderFromBasic === true);
+      if (glows) {
+        if (swap(mesh, (m) => withGlow(m, colour))) out.glow++;
+      } else if (light.housing === 'SHADE') {
+        const translucent = swap(mesh, (m) => ((m as Partial<MeshPhysicalMaterial>).transmission ?? 0) > 0 || m.metalness >= 0.5 || m.userData.renderShade === true ? null : toTranslucentShade(m));
+        if (translucent) out.shades++;
+      }
+    });
+  }
+  return out;
+}

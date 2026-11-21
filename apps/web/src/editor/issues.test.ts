@@ -78,7 +78,7 @@ describe('groupIssues', () => {
 const ISSUE_CODES = {
   ROOM_BOUNDARY: true, VERTICAL_BOUNDARY: true, STEP_STRADDLE: true, ANCHOR_SURFACE: true, ANCHOR_NO_LONGER_ALLOWED: true,
   SURFACE_HOST_NO_LONGER_ALLOWED: true, DOOR_SWING: true, DOOR_CLEARANCE: true, WALKWAY_CLEARANCE: true, ITEM_OVERLAP: true,
-  CAPTURED_OVERLAP: true, STRUCTURE_COLLISION: true, WALL_PENETRATION: true, OPENING_FRAME_COLLISION: true,
+  CAPTURED_OVERLAP: true, CAPTURED_PAIR_OVERLAP: true, STRUCTURE_COLLISION: true, WALL_PENETRATION: true, OPENING_FRAME_COLLISION: true,
   CURTAIN_NOT_ON_WINDOW: true, WALL_ITEM_DETACHED: true, WALL_TOO_SHORT: true, CURTAIN_NOT_ON_RAIL: true, UNKNOWN_PRODUCT: true,
   RUN_UNKNOWN: true, RUN_ITEM_UNCONFIGURED: true, SLOT_HOST_INVALID: true, CORNER_NOT_RECIPROCAL: true, RUN_DUPLICATE_ID: true,
   RUN_ITEM_LIMIT: true, SLOT_DUPLICATE: true, SLOT_LIMIT: true, ITEM_DUPLICATE_ID: true, CONFIG_REQUIRED: true,
@@ -97,9 +97,29 @@ const ISSUE_CODES = {
   COMPOSITION_REVISION_RETIRED: true, COMPOSITION_FINISH_MISMATCH: true, COMPOSITION_MEMBER_MISSING: true,
   COMPOSITION_LAYOUT_MISMATCH: true, COMPOSITION_SELF_OVERLAP: true, COMPOSITION_OPEN_END: true, COMPOSITION_UNEVEN_FLOOR: true,
   OPENING_PRODUCT_MISFIT: true, OPENING_PRODUCT_TYPE_MISMATCH: true, OPENING_PRODUCT_AS_ITEM: true, DOOR_SLIDE_CLEARANCE: true,
+  OPENING_SLIDE_NO_SPACE: true, OPENING_POCKET_WALL_THIN: true, DOOR_POCKET_RUN_ITEM: true,
   PARAM_EXCLUSIVE: true,
+  // CV2-21 layered curtain rails.
+  CURTAIN_LAYER_DUPLICATE: true, CURTAIN_LAYER_STALE: true, CURTAIN_LAYER_UNASSIGNED: true, CURTAIN_LAYER_TIGHT: true,
   // CV2-16e0b catalogue-dependent param rules.
   PARAM_NOT_ALLOWED: true, PARAM_OUT_OF_RANGE: true, PARAM_OFF_STEP: true, HOST_KIND_NOT_ALLOWED: true,
+  // CV2-25a1 skirting-v1 WARNINGs.
+  BASEBOARD_WALL_UNRESOLVED: true, BASEBOARD_PROFILE_UNKNOWN: true,
+  // ADR-1 stage 1b design layer.
+  DESIGN_ZONE_ID_DUPLICATE: true, DESIGN_ZONES_OVER_CAP: true, DESIGN_VERTEX_LIMIT: true, DESIGN_ZONES_TOO_LARGE: true,
+  DESIGN_ZONE_GEOMETRY: true, DESIGN_ZONE_OUTSIDE_ROOM: true, DESIGN_ZONE_OVERLAPS_FACT: true, DESIGN_ZONE_OVERLAPS_ZONE: true,
+  DESIGN_ZONE_ORPHAN: true, DESIGN_FRAME_CONFLICT: true, WALL_ZONE_BLOCKS_OPENING: true, JOINERY_OVER_OPENING: true,
+  DESIGN_CEILING_CONCEPT_CONFLICT: true, DESIGN_ZONE_PRODUCT_UNSUPPORTED: true,
+  // LV-8e (8e-1): level and plane rules of finish zones.
+  DESIGN_ZONE_SPANS_LEVELS: true, DESIGN_ZONE_SPANS_PLANES: true,
+  // LV-8f (8f-1): wall zones, new walls, joinery boxes and their obstacles.
+  WALL_ZONE_NICHE_OVER_OPENING: true, WALL_ZONE_NICHE_TOO_DEEP: true, NEW_WALL_BLOCKS_OPENING: true, NEW_WALL_OVERLAPS_SOLID: true, JOINERY_OVERLAPS_JOINERY: true,
+  JOINERY_ITEM_OVERLAP: true, JOINERY_RUN_OVERLAP: true,
+  // LV-8g (8g-1): the skylight.
+  CEILING_OPENING_HOST_UNSUPPORTED: true, CEILING_OPENING_OVERLAPS_AREA: true, CEILING_OPENING_OVERLAPS_CUT: true, CEILING_OPENING_CLEARANCE: true,
+  CEILING_OPENING_ITEM: true, CEILING_OPENING_STAIRWELL: true, CEILING_OPENING_NOT_TOP_STOREY: true, CEILING_OPENING_TOP_UNKNOWN: true, CEILING_OPENING_PRODUCT_SIZE: true,
+  // LV-8f-4: the designed wall opening.
+  WALL_OPENING_OVERLAPS_OPENING: true, WALL_OPENING_OVER_SOLID: true,
 } as const satisfies Record<IssueCode, true>;
 
 describe('issue texts (CV3-03c phone round 2)', () => {
@@ -113,6 +133,7 @@ describe('issue texts (CV3-03c phone round 2)', () => {
     'SLOT_LIMIT_DESIGN',
     'VERTICAL_BOUNDARY_ABOVE',
     'CURTAIN_LEGACY_ANCHOR',
+    'CAPTURED_PAIR_DUPLICATE',
   ].map((code) => `editor.issues.${code}`);
   // A plural text (OPENING_ABOVE_CEILING) is looked up by its `_other` form.
   const text = (locale: Record<string, unknown>, key: string) => resolve(locale, key) ?? resolve(locale, `${key}_other`);
@@ -120,6 +141,19 @@ describe('issue texts (CV3-03c phone round 2)', () => {
   it.each([['tr', tr], ['en', en]] as const)('every engine issue code has a %s text', (_, locale) => {
     const missing = keys.filter((key) => typeof text(locale, key) !== 'string' || !(text(locale, key) as string).trim());
     expect(missing).toEqual([]);
+  });
+
+  it('shows a captured pair overlap with both names in the active language, the duplicate wording apart (M9-1d C3)', () => {
+    const pair: PlacementIssue = {
+      code: 'CAPTURED_PAIR_OVERLAP', severity: 'WARNING', itemIds: [], message: 'Two captured boxes overlap; one of them may be wrong.',
+      details: { key: 'a:b', a: 'a', b: 'b', sharePct: 80, nameEnA: 'Plant', nameEnB: 'Cabinet', nameTrA: 'Bitki', nameTrB: 'Dolap' },
+    };
+    expect(issueText(t, pair)).toBe('editor.issues.CAPTURED_PAIR_OVERLAP|Two captured boxes overlap; one of them may be wrong.');
+    expect(issueText(t, { ...pair, details: { ...pair.details!, duplicate: 1 } })).toContain('editor.issues.CAPTURED_PAIR_DUPLICATE|');
+    const interpolate = (text: string) => text.replace(/\{\{(\w+)\}\}/g, (_, k: string) => String(pair.details![k]));
+    const at = (locale: Record<string, unknown>, key: string) => resolve(locale, `editor.issues.${key}`) as string;
+    expect(interpolate(at(en, 'CAPTURED_PAIR_OVERLAP'))).toBe('Two scanned boxes overlap: Plant and Cabinet. One of them may be wrong.');
+    expect(interpolate(at(tr, 'CAPTURED_PAIR_OVERLAP'))).toBe('Taramadaki iki kutu iç içe: Bitki ve Dolap. Biri yanlış olabilir.');
   });
 
   it('localises the kitchen corner gap with its width, and a low window sill apart from a door', () => {

@@ -27,6 +27,9 @@ LEFT (x < 0) seen from the room (+Z) for hand `L`, mirrored for `R` (RoomShell r
 CV2-16g2a: a params file with `"set": "cv216-16g-g2a"` (`params-16g-g2a.json`: kind `window` / `balcony`, PVC windows and balcony doors) is validated and
 built by `gen_window.py` through the same CLI, receipts and guards (`python3 gen_opening.py --check-params --params params-16g-g2a.json`); its receipts also
 carry `studio-3q.webp`, and `scriptSha256` then covers `gen_window.py` too. The door path above is unchanged.
+
+CV2-16g1b-2: a params file with `"set": "cv216-16g-g1b"` (`params-16g-g1b.json`: barn / pocket / PVC sürme sliding doors) is validated and built by
+`gen_sliding.py` the same way; its receipts carry `measured.slide` and `scriptSha256` covers `gen_window.py` and `gen_sliding.py`.
 """
 
 from __future__ import annotations
@@ -46,6 +49,7 @@ import gen_common as C  # noqa: E402  (pure part works without bpy)
 
 SET_ID = "cv216-16g-g1a"
 WINDOW_SET_ID = "cv216-16g-g2a"  # kind window / balcony, built by gen_window.py
+SLIDING_SET_ID = "cv216-16g-g1b"  # barn / pocket / sürme sliding doors, built by gen_sliding.py
 BLENDER_VERSION = "4.2.3"
 IMAGE_DIGEST_PREFIX = "sha256:"
 GENERATOR_TAG = "Renoda gen_opening.py (CV2-16g)"
@@ -95,6 +99,10 @@ def validate_params(p):
         import gen_window as W  # noqa: PLC0415
 
         return W.validate_params(p)
+    if isinstance(p, dict) and p.get("set") == SLIDING_SET_ID:  # CV2-16g1b sliding doors: gen_sliding.py owns that params shape
+        import gen_sliding as S  # noqa: PLC0415
+
+        return S.validate_params(p)
     _keys(p, ["blender", "set", "licence", "render", "bake", "glassVolume", "geometry", "hardware", "finishes", "looks", "assets"], "params")
     if p["blender"] != BLENDER_VERSION:
         raise ParamsError(f"blender must be {BLENDER_VERSION}")
@@ -718,7 +726,8 @@ def generate(params_path, out_dir, image_digest, allow_other_blender, only, samp
         raise SystemExit("gen_opening: PYTHONHASHSEED=0 is required")
     params_sha = C.sha256_bytes(raw)
     is_window = params["set"] == WINDOW_SET_ID
-    sha = script_sha(("gen_window.py",) if is_window else ())
+    is_sliding = params["set"] == SLIDING_SET_ID
+    sha = script_sha(("gen_window.py", "gen_sliding.py") if is_sliding else ("gen_window.py",) if is_window else ())
     assets = [a for a in params["assets"] if not only or a["assetId"] in only]
     if only and len(assets) != len(only):
         raise SystemExit("gen_opening: --only names an unknown assetId")
@@ -739,6 +748,10 @@ def generate(params_path, out_dir, image_digest, allow_other_blender, only, samp
             import gen_window as W  # noqa: PLC0415
 
             make = W.generate_asset
+        if is_sliding:
+            import gen_sliding as S  # noqa: PLC0415
+
+            make = S.generate_asset
         receipt, tris = make(params, asset, directory, image_digest, params_sha, sha, version, samples, do_render, allow_other_blender)
         os.rename(directory, final)
         print(json.dumps({"assetId": asset["assetId"], "seconds": round(time.time() - t0, 1), "triangles": tris, "measured": receipt["measured"]["outer"],

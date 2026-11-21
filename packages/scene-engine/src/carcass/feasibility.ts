@@ -32,7 +32,7 @@ export function carcassConfigIssues(input: CarcassCheckInput): CarcassIssue[] {
 /** The generator input of a placed config against its revision and line. */
 export function carcassInputOf(
   moduleType: ConfigModuleType,
-  payload: Pick<ConfigRevisionPayload, 'slots'>,
+  payload: Pick<ConfigRevisionPayload, 'slots'> & Partial<Pick<ConfigRevisionPayload, 'finishKinds'>>,
   config: Pick<PlacedItemConfig, 'width' | 'height' | 'depth' | 'options'>,
   line: LineCarcass,
   { handle, inRun }: { handle: HandleStyle; inRun: boolean },
@@ -41,6 +41,8 @@ export function carcassInputOf(
   return {
     moduleType,
     ...(firstSlotKind ? { firstSlotKind } : {}),
+    // D13/R12: an end panel whose revision offers the front finish is drawn in it (rev 1 keeps the carcass).
+    ...(moduleType === 'END_PANEL' && payload.finishKinds?.includes('frontFinish') ? { frontPanel: true } : {}),
     width: config.width,
     height: config.height,
     depth: config.depth,

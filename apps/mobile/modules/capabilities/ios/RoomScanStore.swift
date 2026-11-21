@@ -168,6 +168,45 @@ enum RoomScanStore {
     try stripScanColors(in: ownerDirectory(ownerKey), id: id)
   }
 
+  /// M9-3c: what the on-device detector contributed to a raw scan: the `detector` block (votes, camera poses) and the surface lane rows.
+  /// Withdrawing the detector consent removes exactly these; the room geometry, the marks and the boxes already in the scan stay.
+  static let detectorKeys: Set<String> = ["detector", "surfaceSuggestions"]
+  static func withoutDetector(_ json: [String: Any]) -> [String: Any] {
+    json.filter { !detectorKeys.contains($0.key) }
+  }
+  /// Rewrites the file only when it carries detector data. Returns whether it changed the file. A file that is not a JSON object (corrupt,
+  /// unusable by the app, and it may still hold detector data) is removed instead. The DEBUG-only `probe` block is deliberately left.
+  @discardableResult
+  static func stripDetectorFile(_ url: URL) throws -> Bool {
+    let data = try Data(contentsOf: url)
+    guard let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+      guard (try? FileManager.default.removeItem(at: url)) != nil else { throw RoomScanStoreError.notFound }
+      return true
+    }
+    guard json.keys.contains(where: { detectorKeys.contains($0) }) else { return false }
+    let stripped = try JSONSerialization.data(withJSONObject: withoutDetector(json), options: [.sortedKeys])
+    try stripped.write(to: url, options: [.atomic, .completeFileProtection])
+    return true
+  }
+  /// Filesystem helper accepts an explicit protected owner folder, also used by isolated host tests.
+  static func stripScanDetector(in folder: URL, id: String, now: Int64 = Int64(Date().timeIntervalSince1970 * 1000)) throws {
+    guard let name = parseName(id + ".json"), !isExpired(name.epochMillis, now: now) else { return }
+    let url = folder.appendingPathComponent(id + ".json")
+    guard isCapturePathContained(url, in: folder) else { throw RoomScanStoreError.notFound }
+    do { try stripDetectorFile(url) }
+    catch {
+      let failure = error as NSError
+      if failure.domain == NSCocoaErrorDomain && failure.code == CocoaError.fileReadNoSuchFile.rawValue { return }
+      throw error
+    }
+  }
+  static func stripRoomScanDetector(_ ownerKey: String, id: String) throws {
+    lock.lock(); defer { lock.unlock() }
+    try validateOwner(ownerKey)
+    pruneLocked()
+    try stripScanDetector(in: ownerDirectory(ownerKey), id: id)
+  }
+
   private static func files(in folder: URL) -> [URL]? {
     guard let urls = try? FileManager.default.contentsOfDirectory(at: folder,
       includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey], options: .skipsHiddenFiles) else { return nil }
@@ -228,6 +267,8 @@ enum RoomScanStore {
     lock.lock(); defer { lock.unlock() }
     let url = try file(ownerKey, id: id)
     guard (try? FileManager.default.removeItem(at: url)) != nil else { throw RoomScanStoreError.notFound }
+    // The object-crop sidecar of the same scan goes with it; a leftover is removed by the next prune sweep.
+    if let base = try? RoomCropStore.supportDirectory() { try? RoomCropStore.removeScan(base: base, ownerKey: ownerKey, scanId: id) }
   }
 
   static func deleteAll(_ ownerKey: String, beforeEpochMs: Double?) throws {
@@ -246,7 +287,9 @@ enum RoomScanStore {
       guard let regular = values.isRegularFile else { failures.append(url); continue }
       guard regular else { continue }
       if (try? FileManager.default.removeItem(at: url)) == nil { failures.append(url) }
+      else if let base = try? RoomCropStore.supportDirectory() { try? RoomCropStore.removeScan(base: base, ownerKey: ownerKey, scanId: name.id) }
     }
+    if beforeEpochMs == nil, let base = try? RoomCropStore.supportDirectory() { try? RoomCropStore.removeOwner(base: base, ownerKey: ownerKey) }
     if !failures.isEmpty { throw RoomScanStoreError.notFound }
   }
 
@@ -257,21 +300,41 @@ enum RoomScanStore {
 
   private static func pruneLocked() {
     guard let root = try? root(), let folders = try? FileManager.default.contentsOfDirectory(at: root,
-      includingPropertiesForKeys: [.isDirectoryKey], options: .skipsHiddenFiles) else { return }
+      includingPropertiesForKeys: [.isDirectoryKey], options: .skipsHiddenFiles) else {
+      if let base = try? RoomCropStore.supportDirectory() { RoomCropStore.sweepTmp(base: base) }
+      return
+    }
     var entries: [Entry] = []
     var paths: [String: URL] = [:]
+    var unreadOwners = Set<String>()
     for folder in folders {
       guard matches(folder.lastPathComponent, "^[a-f0-9]{64}$"), isCapturePathContained(folder, in: root),
         (try? folder.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true else { continue }
-      for url in files(in: folder) ?? [] {
+      guard let urls = files(in: folder) else { unreadOwners.insert(folder.lastPathComponent); continue }
+      for url in urls {
         guard let name = parseName(url.lastPathComponent) else { continue }
         let entry = Entry(owner: folder.lastPathComponent, name: url.lastPathComponent, epochMillis: name.epochMillis)
         entries.append(entry)
         paths[entry.key] = url
       }
     }
-    for key in pruningKeys(entries, now: Int64(Date().timeIntervalSince1970 * 1000)) {
+    let removed = pruningKeys(entries, now: Int64(Date().timeIntervalSince1970 * 1000))
+    for key in removed {
       if let url = paths[key], isCapturePathContained(url, in: root) { try? FileManager.default.removeItem(at: url) }
     }
+    if let base = try? RoomCropStore.supportDirectory() {
+      // An owner folder that could not be listed keeps all of its sidecars until a later sweep.
+      RoomCropStore.sweep(base: base, keeping: sidecarKeeping(entries, removed: removed,
+        exists: { paths[$0].map { FileManager.default.fileExists(atPath: $0.path) } ?? false }), preserving: unreadOwners)
+    }
+  }
+
+  /// Owner hash -> scan ids whose JSON is still stored; every other object-crop sidecar is swept.
+  static func sidecarKeeping(_ entries: [Entry], removed: Set<String>, exists: (String) -> Bool = { _ in true }) -> [String: Set<String>] {
+    var keeping: [String: Set<String>] = [:]
+    for entry in entries where !removed.contains(entry.key) && exists(entry.key) {
+      if let name = parseName(entry.name) { keeping[entry.owner, default: []].insert(name.id) }
+    }
+    return keeping
   }
 }

@@ -3,7 +3,7 @@ import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } f
 import { useDebouncedValue } from '../../lib/useDebouncedValue';
 import { useTranslation } from 'react-i18next';
 import { countedPlacements } from '@keyif/scene-engine';
-import { BrickWall, ChevronLeft } from 'lucide-react';
+import { BrickWall, ChefHat, ChevronLeft } from 'lucide-react';
 import { formatPrice, type ProductCard, useInfiniteProducts } from '../../catalog/catalog.api';
 import { type CategoryNode, useCategoryTree } from '../../catalog/categories.api';
 import { Chip, ChipRow } from '../../components/ui/Chip';
@@ -11,7 +11,9 @@ import { useMe } from '../../auth/auth.api';
 import { type FamilySwatch, isPickerMember, trAblativeSuffix } from '../../catalog/family';
 import { cn } from '../../lib/cn';
 import { type EditorProduct, fetchFamily, fetchProductsBatch } from '../editor.api';
+import { prefetchBeddingFamily, prefetchGuestFamilies } from '../beddingPrefetch';
 import { capturedReplaceRefusal, useEditorStore } from '../editor.store';
+import { cardAcceptedBy, hostCategoryScope, onTopReasonKey } from '../guests';
 import { type CatalogNav, catalogEntryKey, catalogQueryKey, readCatalogNav, writeCatalogNav } from '../catalogMemory';
 import { EQUIV_PAGE_SIZE, EQUIV_PAGES, type EquivalentReference, rankEquivalentPages } from '../equivalents';
 import { useFocusTrap } from '../../configurator/useFocusTrap';
@@ -19,6 +21,9 @@ import { rememberModularSlug } from './ModularSheet';
 import { LoadMoreFooter, useLoadMore } from './LoadMoreFooter';
 import { Sheet } from './Sheet';
 import { useCatalogScrollMemory } from './useCatalogScrollMemory';
+
+/** The catalogue's kitchen root (seed `mutfak`): its top shows the "Mutfak tasarla" card. */
+const KITCHEN_BRANCH = 'mutfak';
 
 interface Props {
   onClose: () => void;
@@ -34,6 +39,13 @@ interface Props {
   allowsAnchor?: 'FLOOR' | 'WALL' | 'CEILING' | 'SURFACE';
   /** Replace mode only (60-E): what is being replaced. With a category the sheet opens on its size equivalents. */
   reference?: EquivalentReference;
+  /** CV2-21c: add mode scoped to one layer of a curtain rail: the pick hangs on that layer (`addCurtainToLayer`), with the family member that fits. */
+  layer?: { railId: string; layer: number };
+  /**
+   * Task 66-A: the placed host item whose guests are being chosen. Only products it can carry are listed (a soft host:
+   * its guest categories; `carriesItems`: every surface product); in add mode the pick goes on that host (`addOnTop`).
+   */
+  hostFilter?: string;
 }
 
 /** 60-D: the editor catalogue keeps its pages for a while, so a reopen restores them without a refetch burst. */
@@ -72,6 +84,26 @@ function collectSlugs(nodes: CategoryNode[], into = new Set<string>()): Set<stri
   return into;
 }
 
+/**
+ * CV2-22: the category a branch really lists. A new category that is still thin (fewer than 2 cards) is not in the public tree, so a
+ * replace sheet opened on it would be an empty state: it falls back to the nearest ancestor that is in the public tree (found through
+ * the sparse tree's parent links, which hold every node). A leaf that has appeared in the public tree (>= 2 cards) is used directly.
+ * An unknown slug keeps its own scope (a removed branch), and a whole chain of thin ancestors falls back to the full catalogue.
+ */
+export function nearestPublicSlug(
+  slug: string | undefined,
+  publicTree: CategoryNode[] | undefined,
+  sparseTree: CategoryNode[] | undefined,
+): string | undefined {
+  if (!slug || !publicTree || !sparseTree) return slug;
+  if (collectSlugs(publicTree).has(slug)) return slug;
+  const path = findPath(sparseTree, slug);
+  if (!path) return slug;
+  const visible = collectSlugs(publicTree);
+  for (let i = path.length - 2; i >= 0; i--) if (visible.has(path[i]!.slug)) return path[i]!.slug;
+  return undefined;
+}
+
 /** Screen 11 — in-editor catalog panel [UC-17 · FR-DSN-02/14 · FR-SUB-10]. Placement quota shown
  * inline; in replace mode (task 10) the quota is not enforced, since the item count doesn't change. */
 export function CatalogSheet({
@@ -82,6 +114,8 @@ export function CatalogSheet({
   replaceTarget,
   allowsAnchor,
   reference,
+  layer,
+  hostFilter,
 }: Props) {
   const { t } = useTranslation();
   const tabsId = useId();
@@ -95,24 +129,47 @@ export function CatalogSheet({
   const similarSearch = useDebouncedValue(similarQ, 250);
   // 60-D: navigation (sub-category, search, "Montelenebilir") is remembered per entry point for this tab. A new
   // entry point (another rail branch) starts from its own memory or fresh, so the chip resets with it (U4).
-  const entryKey = catalogEntryKey(mode, branch, mode === 'replace' ? allowsAnchor : undefined);
+  // Task 66-A: an "Üstüne ekle" list is its own entry point (a remembered branch such as sofas would list nothing here).
+  const addingOnTop = mode === 'add' && hostFilter !== undefined;
+  const hostProduct = useEditorStore((st) => {
+    const host = hostFilter ? st.scene?.items.find((i) => i.id === hostFilter) : undefined;
+    return host ? st.products[host.productId] : undefined;
+  });
+  // The memory is per host product too: what a table list remembered (a category, a search) must not empty a sofa's list.
+  const hostKey = hostFilter !== undefined ? `:on:${hostProduct?.id ?? '*'}` : '';
+  const entryKey = addingOnTop
+    ? `add-on-top${hostKey}`
+    : catalogEntryKey(mode, branch, mode === 'replace' ? allowsAnchor : undefined) + hostKey;
   const [navigationState, setNavigation] = useState<NavState>(() => navigationFor(entryKey, branch));
   let navigation = navigationState;
   if (navigationState.key !== entryKey) {
     navigation = navigationFor(entryKey, branch);
     setNavigation(navigation);
   }
-  const category = navigation.slug;
+  const rawCategory = navigation.slug;
   const q = navigation.q;
   // Adding only; a replacement is already filtered by its anchor.
   const mountableOnly = navigation.mountableOnly;
-  const mountable = mode === 'add' && mountableOnly;
+  const mountable = mode === 'add' && !addingOnTop && mountableOnly;
+  // The guest being replaced keeps its own category listed even when its host no longer accepts it (a legacy guest).
+  const ownCategory = useEditorStore((st) => {
+    const target = mode === 'replace' && replaceTarget?.kind === 'item' ? st.scene?.items.find((i) => i.id === replaceTarget.id) : undefined;
+    return target ? st.products[target.productId]?.categorySlug : undefined;
+  });
+  // A soft host (a sofa) takes a few guest categories: the server pages only those, the client filter is the backstop.
+  const hostScope = hostFilter !== undefined ? hostCategoryScope(hostProduct, ownCategory) : null;
   useEffect(() => {
-    writeCatalogNav(entryKey, { slug: category, q, mountableOnly });
-  }, [entryKey, category, q, mountableOnly]);
+    writeCatalogNav(entryKey, { slug: rawCategory, q, mountableOnly });
+  }, [entryKey, rawCategory, q, mountableOnly]);
   const categories = useCategoryTree();
   // S8: chips and Geri follow the public tree; the breadcrumb is display-only and also resolves thin CV2-16a categories.
   const sparseCategories = useCategoryTree({ sparse: true });
+  // CV2-22: a thin new category falls back to its nearest public ancestor; the list waits for the trees that decide it.
+  const category = nearestPublicSlug(rawCategory, categories.data, sparseCategories.data);
+  const branchPending =
+    Boolean(rawCategory) &&
+    (categories.isPending ||
+      (sparseCategories.isPending && !collectSlugs(categories.data ?? []).has(rawCategory!)));
   const path = category ? (findPath(categories.data ?? [], category) ?? []) : [];
   // Unknown/removed branches retain their query scope, but All/Back and fresh roots remain usable.
   const chipNodes = (path.at(-1)?.children ?? categories.data ?? [])
@@ -125,19 +182,30 @@ export function CatalogSheet({
   const publicSlugs = collectSlugs(categories.data ?? []);
   const query = {
     q: q || undefined,
-    category,
+    category: hostScope ? hostScope.join(',') : category,
     kind: 'OBJECT' as const, // the object sheet lists placeable objects; surface finishes have their own material panels
     has3d: true, // only products with a 3D model can be placed in the editor
-    allowsAnchor: mode === 'replace' ? allowsAnchor : undefined,
+    allowsAnchor: mode === 'replace' ? allowsAnchor : addingOnTop ? ('SURFACE' as const) : undefined,
     mountable: mountable || undefined,
     pageSize: 40,
   };
-  const products = useInfiniteProducts(query, { ...CATALOG_CACHE, enabled: !showSimilar });
+  // MOD-8: the add list (where MOD-4 offers the configurator) shows one card per modular series; replace, add-on-top and the
+  // "similar" view keep single modules.
+  const collapseSeries = mode === 'add' && !addingOnTop;
+  const products = useInfiniteProducts(query, {
+    ...CATALOG_CACHE,
+    enabled: !showSimilar && !branchPending,
+    collapseSeries,
+  });
+  const kitchenEnabled = useEditorStore((s) => s.customFurnitureEnabled && !s.readOnly);
   const addItem = useEditorStore((s) => s.addItem);
+  const addCurtainToLayer = useEditorStore((s) => s.addCurtainToLayer);
+  const layerCount = useEditorStore((s) => s.scene?.curtainRails?.find((r) => r.id === layer?.railId)?.layers?.length ?? 1);
   const addBundle = useEditorStore((s) => s.addBundle);
   const collapseSheetAfterPick = useEditorStore((s) => s.collapseSheetAfterPick);
   const replaceCaptured = useEditorStore((s) => s.replaceCaptured);
   const replaceItem = useEditorStore((s) => s.replaceItem);
+  const addOnTop = useEditorStore((s) => s.addOnTop);
   const currentProductId = useEditorStore((s) =>
     mode === 'replace' && replaceTarget?.kind === 'item'
       ? s.scene?.items.find((i) => i.id === replaceTarget.id)?.productId
@@ -152,10 +220,12 @@ export function CatalogSheet({
   const currentFamilyId = useEditorStore((s) =>
     currentProductId ? s.products[currentProductId]?.familyId : undefined,
   );
+  // Task 66-A: only what the host can carry (also in the equivalents view); a bundle never goes on top of something.
   const listable = (p: ProductCard) =>
     p.id !== currentProductId &&
     (mode !== 'replace' || !p.isBundle) &&
-    !(currentFamilyId && p.family?.id === currentFamilyId);
+    !(currentFamilyId && p.family?.id === currentFamilyId) &&
+    (hostFilter === undefined || (!p.isBundle && cardAcceptedBy(hostProduct, p, ownCategory)));
   // Offset pagination can repeat a card when the catalogue changes between page requests: the first one wins.
   const items = uniqueById(allItems.filter(listable));
   // CV2-16c2 + CV3 §9: the counted placements (default spots up to the room's cap, run modules and slotted appliances
@@ -190,6 +260,8 @@ export function CatalogSheet({
   // After a breadcrumb or "Tüm kataloğu göster" the activated control is gone; focus goes to the "Tüm katalog" tab, or
   // without tabs (add mode) to the new current crumb.
   const focusAfterShowAll = useRef(false);
+  // "Aramayı temizle" disappears with the empty state, so focus goes back to the search box.
+  const searchInput = useRef<HTMLInputElement>(null);
   useLayoutEffect(() => {
     if (!focusAfterShowAll.current) return;
     focusAfterShowAll.current = false;
@@ -223,6 +295,20 @@ export function CatalogSheet({
       return [];
     }
   };
+  /** CV2-21c: the other available, 3D SIZE-family members of a curtain (empty without a family or when the read fails). */
+  const curtainFamilyOf = async (product: EditorProduct): Promise<EditorProduct[]> => {
+    if (!product.familyId) return [];
+    try {
+      const family = await fetchFamily(product.id);
+      const ids = (family?.members ?? [])
+        // Only SIZE members (same colour and material) are candidates for the width fit: a colour sibling is not a size of this curtain.
+        .filter((m) => m.productId !== product.id && m.available && m.has3d && m.axis === 'SIZE')
+        .map((m) => m.productId);
+      return ids.length ? await fetchProductsBatch(ids) : [];
+    } catch {
+      return [];
+    }
+  };
   // `productId` is the card's product, or the member a swatch names: the sibling is fetched, rechecked and added itself.
   // MOD-4: a card of an ACTIVE modular system (its `modular` field, flag on) offers "Tek ürün ekle" or "Yapılandır"; no extra request.
   const modularEnabled = useEditorStore((s) => s.modularEnabled);
@@ -232,12 +318,18 @@ export function CatalogSheet({
     setAdding(productId);
     setNotice(null);
     try {
-      if (!plain && mode === 'add' && modular && useEditorStore.getState().modularEnabled) {
+      if (!plain && mode === 'add' && !addingOnTop && modular && useEditorStore.getState().modularEnabled) {
         rememberModularSlug({ id: modular.systemId, slug: modular.slug });
-        setModularChoice({ productId, slug: modular.slug });
+        // MOD-8: a series card stands for the whole system: it opens the configurator directly (no single/configure choice).
+        if (modular.series) useEditorStore.getState().openModularSheet({ mode: 'new', systemSlug: modular.slug });
+        else setModularChoice({ productId, slug: modular.slug });
         return;
       }
       const [full] = await fetchProductsBatch([productId]);
+      // Task 66-D: a bedding product's size family is read before the store picks the member that fits (a failed read places the chosen one).
+      await prefetchBeddingFamily(full);
+      // …and so are the size families of the bedding on a bed that is being replaced (its guests swap to the new bed's sizes).
+      if (mode === 'replace' && replaceTarget?.kind === 'item') await prefetchGuestFamilies(replaceTarget.id);
       // Re-check after fetching: another placement may have happened while the request was pending.
       const latest = useEditorStore.getState();
       if (replaceTarget?.kind === 'captured' && !latest.room?.capturedObjects.some((object) => object.id === replaceTarget.id)) {
@@ -251,7 +343,20 @@ export function CatalogSheet({
         setNotice(t('editor.placementLimit'));
         return;
       }
-      if (mode === 'replace' && full?.isBundle) { setNotice(t('editor.surface.bundleRefused')); return; }
+      if ((mode === 'replace' || addingOnTop) && full?.isBundle) { setNotice(t('editor.surface.bundleRefused')); return; }
+      // CV2-21c: a bundle is never hung on one layer (its curtain members would spread over the rail): refused like a full rail.
+      if (layer && full?.isBundle) { setNotice(t('editor.curtainRail.layers.full')); return; }
+      if (addingOnTop && full && hostFilter) {
+        if (!full.asset?.glbUrl) setNotice(t('editor.no3dModel'));
+        else {
+          // Task 66-A: the pick goes on this host; closing returns to the list (`guestListReturn`), which marks the new row.
+          const result = addOnTop(hostFilter, full);
+          // A read-only editor answers undefined; any refusal shows a real message, never a raw code.
+          if (result?.ok) onClose();
+          else setNotice(t(onTopReasonKey(result?.reason)));
+        }
+        return;
+      }
       if (full?.isBundle) {
         if (!full.bundleMembers?.every((m) => m.product.asset?.glbUrl)) {
           setNotice(t('editor.no3dModel'));
@@ -271,9 +376,20 @@ export function CatalogSheet({
           }
         } else {
           const result = replaceItem(replaceTarget.id, full);
-          if (result.ok) onClose();
-          else setNotice(t(result.reason));
+          if (result.ok) {
+            // Closing the sheet clears the placement notice; "the previous beam/optic was removed" (CV2-20) must outlive it, like the fallback size one.
+            const { placementNotice, placementNoticeParams, placementNoticeSeq } = useEditorStore.getState();
+            onClose();
+            if (placementNotice === 'editor.opticNotAccepted')
+              useEditorStore.setState({ placementNotice, placementNoticeParams, placementNoticeSeq: placementNoticeSeq + 1 });
+          } else setNotice(t(result.reason));
         }
+      } else if (full && layer) {
+        // CV2-21c: hung on the chosen layer, as the SIZE-family member that fits the layer span best (products are never scaled).
+        const members = await curtainFamilyOf(full);
+        const result = addCurtainToLayer(layer.railId, layer.layer, full, { familyMembers: members });
+        if (result.ok) afterAdd();
+        else setNotice(t(result.reason));
       } else if (full) {
         // CV2-04g (S2b): a recessed spot that does not fit at the drop point falls back to the largest smaller member of its
         // family; the siblings are read only for a recessed circle product (any other product is placed as before).
@@ -294,81 +410,97 @@ export function CatalogSheet({
     }
   };
 
-  const renderCard = (p: ProductCard) => (
-    <div
-      key={p.id}
-      data-product-id={p.id}
-      className="flex flex-col overflow-hidden rounded-xl bg-white ring-1 ring-ink-200 transition-shadow hover:ring-emerald-500"
-    >
-      <button
-        type="button"
-        disabled={atLimit || adding === p.id}
-        onClick={() => void add(p.id, false, p.modular ?? null)}
-        className="flex flex-col text-left disabled:opacity-50"
+  const renderCard = (p: ProductCard) => {
+    // MOD-8: a series card shows the system name, its module count and the lowest module price; no family swatches.
+    const series = p.modular?.series ?? null;
+    return (
+      <div
+        key={p.id}
+        data-product-id={p.id}
+        className="flex flex-col overflow-hidden rounded-xl bg-white ring-1 ring-ink-200 transition-shadow hover:ring-emerald-500"
       >
-        <div className="relative aspect-[4/3] bg-ink-100">
-          {p.thumbnailUrl && (
-            <img
-              src={p.thumbnailUrl}
-              alt=""
-              className="size-full object-cover"
-              loading="lazy"
-            />
-          )}
-          <div className="absolute right-1.5 top-1.5 flex flex-col items-end gap-1">
-            {p.has3d && (
-              <span className="rounded-md bg-ink-950/80 px-1.5 py-0.5 text-[10px] font-semibold text-ink-50">
-                3D
-              </span>
+        <button
+          type="button"
+          disabled={atLimit || adding === p.id}
+          onClick={() => void add(p.id, false, p.modular ?? null)}
+          className="flex flex-col text-left disabled:opacity-50"
+        >
+          <div className="relative aspect-[4/3] bg-ink-100">
+            {p.thumbnailUrl && (
+              <img
+                src={p.thumbnailUrl}
+                alt=""
+                className="size-full object-cover"
+                loading="lazy"
+              />
             )}
-            {p.anchorType === 'SURFACE' && (
-              <span className="rounded-md bg-white/90 px-1.5 py-0.5 text-[10px]">
-                {t('catalog.surfaceBadge')}
-              </span>
-            )}
-            {p.mountable && (
-              <span className="flex items-center gap-1 rounded-md bg-white/90 px-1.5 py-0.5 text-[10px] font-semibold text-ink-700">
-                <BrickWall className="size-3" aria-hidden />
-                {t('catalog.mountableBadge')}
-              </span>
-            )}
-            {p.modular && modularEnabled && (
-              <span data-testid="card-modular-badge" className="rounded-md bg-white/90 px-1.5 py-0.5 text-[10px] font-semibold text-ink-700">
-                {t('catalog.modularBadge')}
+            <div className="absolute right-1.5 top-1.5 flex flex-col items-end gap-1">
+              {p.has3d && (
+                <span className="rounded-md bg-ink-950/80 px-1.5 py-0.5 text-[10px] font-semibold text-ink-50">
+                  3D
+                </span>
+              )}
+              {p.anchorType === 'SURFACE' && (
+                <span className="rounded-md bg-white/90 px-1.5 py-0.5 text-[10px]">
+                  {t('catalog.surfaceBadge')}
+                </span>
+              )}
+              {p.mountable && (
+                <span className="flex items-center gap-1 rounded-md bg-white/90 px-1.5 py-0.5 text-[10px] font-semibold text-ink-700">
+                  <BrickWall className="size-3" aria-hidden />
+                  {t('catalog.mountableBadge')}
+                </span>
+              )}
+              {p.modular && modularEnabled && (
+                <span data-testid="card-modular-badge" className="rounded-md bg-white/90 px-1.5 py-0.5 text-[10px] font-semibold text-ink-700">
+                  {t('catalog.modularBadge')}
+                </span>
+              )}
+            </div>
+            {p.bundleItemCount > 0 && (
+              <span className="absolute left-1.5 top-1.5 rounded-md bg-emerald-600/90 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                {t('catalog.bundleBadge', { count: p.bundleItemCount })}
               </span>
             )}
           </div>
-          {p.bundleItemCount > 0 && (
-            <span className="absolute left-1.5 top-1.5 rounded-md bg-emerald-600/90 px-1.5 py-0.5 text-[10px] font-semibold text-white">
-              {t('catalog.bundleBadge', { count: p.bundleItemCount })}
-            </span>
-          )}
-        </div>
-        <div className="p-2">
-          <p className="line-clamp-2 text-[13px] font-medium leading-snug">{p.name}</p>
-          <p className="truncate text-xs text-ink-500">{p.vendor.companyName}</p>
-          <p className="mt-1 text-[13px] font-semibold">
-            {p.family && p.family.priceMin < p.family.priceMax
-              ? t('catalog.family.priceFrom', {
-                  price: formatPrice(p.family.priceMin, p.currency),
-                  suffix: trAblativeSuffix(p.family.priceMin),
-                })
-              : formatPrice(p.price, p.currency)}
-          </p>
-          <p className="text-[11px] text-ink-500">
-            {Math.round(p.width * 100)}×{Math.round(p.depth * 100)}×{Math.round(p.height * 100)}{' '}
-            cm
-          </p>
-        </div>
-      </button>
-      <CatalogSwatches
-        card={p}
-        disabled={atLimit}
-        busyId={adding}
-        onPick={(swatch) => void add(swatch.productId)}
-      />
-    </div>
-  );
+          <div className="p-2">
+            <p className="line-clamp-2 text-[13px] font-medium leading-snug">{series ? p.modular!.name : p.name}</p>
+            <p className="truncate text-xs text-ink-500">{p.vendor.companyName}</p>
+            <p className="mt-1 text-[13px] font-semibold">
+              {series
+                ? t('catalog.series.modulesFrom', {
+                    price: formatPrice(series.priceMin, series.currency),
+                    suffix: trAblativeSuffix(series.priceMin),
+                  })
+                : p.family && p.family.priceMin < p.family.priceMax
+                ? t('catalog.family.priceFrom', {
+                    price: formatPrice(p.family.priceMin, p.currency),
+                    suffix: trAblativeSuffix(p.family.priceMin),
+                  })
+                : formatPrice(p.price, p.currency)}
+            </p>
+            <p className="text-[11px] text-ink-500" data-testid={series ? 'card-series-modules' : undefined}>
+              {series ? (
+                t('catalog.series.modules', { count: series.moduleCount })
+              ) : (
+                <>
+                  {Math.round(p.width * 100)}×{Math.round(p.depth * 100)}×{Math.round(p.height * 100)} cm
+                </>
+              )}
+            </p>
+          </div>
+        </button>
+        {!series && (
+          <CatalogSwatches
+            card={p}
+            disabled={atLimit}
+            busyId={adding}
+            onPick={(swatch) => void add(swatch.productId)}
+          />
+        )}
+      </div>
+    );
+  };
 
   const views = ['similar', 'all'] as const;
   const choice = modularChoice && (
@@ -382,7 +514,14 @@ export function CatalogSheet({
     <>
     {choice}
     <Sheet
-      title={title ?? (mode === 'replace' ? t('editor.replaceProduct') : t('editor.catalog'))}
+      title={
+        title ??
+        (layer
+          ? t('editor.curtainRail.layers.pickTitle', { layer: t(`editor.curtainRail.layers.${layerNameKey(layerCount, layer.layer)}`) })
+          : mode === 'replace'
+            ? t('editor.replaceProduct')
+            : t('editor.catalog'))
+      }
       onClose={onClose}
       scrollRef={scrollRef}
     >
@@ -421,6 +560,7 @@ export function CatalogSheet({
         </div>
       )}
       <input
+        ref={searchInput}
         type="search"
         value={showSimilar ? similarQ : q}
         onChange={(e) =>
@@ -465,7 +605,7 @@ export function CatalogSheet({
           </ol>
         </nav>
       )}
-      {!showSimilar && (
+      {!showSimilar && !hostScope && (
         <ChipRow className="mb-3 -mx-5 px-5">
           <Chip active={!category} onClick={() => navigate()}>
             {t('catalog.all')}
@@ -483,7 +623,7 @@ export function CatalogSheet({
           ))}
         </ChipRow>
       )}
-      {mode === 'add' && (
+      {mode === 'add' && !addingOnTop && (
         <div className="mb-3 flex">
           <Chip
             active={mountableOnly}
@@ -494,6 +634,21 @@ export function CatalogSheet({
           </Chip>
         </div>
       )}
+      {mode === 'add' && kitchenEnabled && path[0]?.slug === KITCHEN_BRANCH && (
+        // CV3-05a OD1: "Mutfak tasarla" at the top of the Mutfak branch opens the Mutfak tool.
+        <button
+          type="button"
+          data-testid="kitchen-design-card"
+          onClick={() => useEditorStore.getState().openSheet('kitchen')}
+          className="mb-3 flex w-full items-center gap-3 rounded-xl bg-emerald-50 p-3 text-left ring-1 ring-emerald-500 hover:bg-emerald-100"
+        >
+          <ChefHat className="size-6 shrink-0 text-emerald-700" aria-hidden />
+          <span>
+            <span className="block text-sm font-semibold text-ink-950">{t('editor.kitchen.card.title')}</span>
+            <span className="block text-xs text-ink-700">{t('editor.kitchen.card.body')}</span>
+          </span>
+        </button>
+      )}
       <p className="mb-3 text-xs text-ink-500">
         {limit === null
           ? t('editor.placements', { count: itemCount })
@@ -503,6 +658,7 @@ export function CatalogSheet({
       {replaceTarget?.kind === 'captured' && (
         <p className="mb-3 text-xs text-ink-500">{t('editor.capturedSurfaceNote')}</p>
       )}
+      {layer && <p className="mb-3 text-xs text-ink-500" data-testid="curtain-layer-hint">{t('editor.curtainRail.layers.orderHint')}</p>}
       {notice && (
         <p role="status" className="mb-3 text-xs text-warning-600">
           {notice}
@@ -530,9 +686,26 @@ export function CatalogSheet({
             )}
             <div className="grid grid-cols-2 gap-3 md:grid-cols-3">{items.map(renderCard)}</div>
             {products.data && !products.isPlaceholderData && items.length === 0 && (
-              <p className="text-ink-500">
-                {mountable ? t('catalog.emptyMountable') : t('catalog.emptyNo3d')}
-              </p>
+              q.trim() ? (
+                // A search with no hit names the term and offers a way back; the 3D/mountable texts mislead here.
+                <div data-testid="catalog-search-empty" className="text-ink-500">
+                  <p>{t(mountable ? 'catalog.noResultsForMountable' : 'catalog.noResultsFor', { q: q.trim() })}</p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNavigation({ ...navigation, q: '' });
+                      searchInput.current?.focus();
+                    }}
+                    className="mt-2 min-h-11 rounded-lg px-2 text-sm font-medium text-emerald-700 underline underline-offset-2 hover:text-emerald-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/40"
+                  >
+                    {t('catalog.clearSearch')}
+                  </button>
+                </div>
+              ) : (
+                <p className="text-ink-500">
+                  {mountable ? t('catalog.emptyMountable') : t('catalog.emptyNo3d')}
+                </p>
+              )
             )}
             <p role="status" className="sr-only">
               {loadMore.added ? t('catalog.loadedMore', { count: loadMore.added }) : ''}
@@ -780,4 +953,10 @@ function CatalogSwatches({
       {more > 0 && <li className="px-1 text-xs font-medium text-ink-500">{t('catalog.family.more', { count: more })}</li>}
     </ul>
   );
+}
+
+/** The translation key (under `editor.curtainRail.layers`) of layer `k` of a rail of `n` layers, for the picker title. */
+function layerNameKey(n: number, k: number): string {
+  if (n >= 3) return ['back', 'middle', 'front'][k] ?? 'back';
+  return n === 2 ? ['backShort', 'frontShort'][k]! : 'single';
 }

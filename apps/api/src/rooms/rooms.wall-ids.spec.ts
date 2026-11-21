@@ -4,11 +4,14 @@ import { ROOM_CAPTURE_QUEUE } from '@keyif/jobs';
 import { type RoomDocument, RoomDocumentSchema, type Vec2 } from '@keyif/scene-schema';
 import { interiorWallFromAttachment, wallAttachmentOf } from '@keyif/scene-engine';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ObjectCropsService } from '../capture/object-crops.service';
 import { RoomsService } from './rooms.service';
 import { DesignsService } from './designs.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { EntitlementsService } from '../entitlements/entitlements.service';
+import { HomesService } from '../homes/homes.service';
 import { CAPTURE_CONSENT_REQUIRED_VERSION } from '../users/consent';
+import { ConsentStateService } from '../users/consent-state.service';
 import { CapabilityClass, RoomSource } from '../generated/prisma/client';
 import { type UpdateRoomDto } from './dto/room.dto';
 
@@ -62,6 +65,8 @@ const tx = {
   design: { aggregate: vi.fn(), findMany: vi.fn() },
 };
 const prisma = { ...tx, $transaction: vi.fn() };
+// P3-0 (merge): every room write takes the home lock and keeps its space; these specs have no home.
+const homes = { lockRoomHome: vi.fn(), afterRoomDocument: vi.fn(), afterRoomDeleted: vi.fn(), createForRoom: vi.fn(), ensureHomeNow: vi.fn() };
 let service: RoomsService;
 const written = (call = -1): RoomDocument => tx.room.updateMany.mock.calls.at(call)![0].data.document;
 const ids = (document: RoomDocument | undefined) => document?.walls?.map((wall) => wall.id);
@@ -73,14 +78,19 @@ beforeEach(async () => {
     providers: [
       RoomsService,
       { provide: PrismaService, useValue: prisma },
-      { provide: EntitlementsService, useValue: { assertUser: vi.fn() } },
+      { provide: EntitlementsService, useValue: { assertUser: vi.fn(), assertRoomCreate: vi.fn() } },
+      { provide: HomesService, useValue: homes },
       { provide: CAPTURE_CONSENT_REQUIRED_VERSION, useValue: 3 },
+      { provide: ConsentStateService, useValue: { isCurrent: vi.fn(async () => true), required: vi.fn(() => 1) } },
       { provide: getQueueToken(ROOM_CAPTURE_QUEUE), useValue: queue },
       // 61-H (merge): the room service checks a room's designs through the designs service.
       { provide: DesignsService, useValue: { catalogFor: vi.fn() } },
+      { provide: ObjectCropsService, useValue: { purgeRoomBestEffort: vi.fn() } },
     ],
   }).compile();
   service = module.get(RoomsService);
+  homes.lockRoomHome.mockResolvedValue(null);
+  homes.createForRoom.mockResolvedValue({ homeId: 'home', spaceId: 'space' });
   tx.room.findFirst.mockResolvedValue(record(room()));
   tx.room.create.mockImplementation(async ({ data }) => ({ ...record(data.document), ...data }));
   tx.room.updateMany.mockResolvedValue({ count: 1 });
@@ -324,6 +334,20 @@ describe('POST /rooms/:id/wall-ids (ensure)', () => {
     expect(tx.room.updateMany.mock.calls[0]![0].where).toEqual({ id: 'room', userId: 'owner', deletedAt: null, updatedAt });
     expect(tx.room.updateMany.mock.calls[0]![0].data).toEqual({ document: { ...legacy, walls: expect.any(Array) } });
     expect(result.document.walls).toHaveLength(4);
+  });
+
+  it('answers homeId and spaceId for a room in a home, on both the unchanged and the minted path', async () => {
+    const space = { id: 'space-1', homeId: 'home-1' };
+    tx.room.findFirst.mockResolvedValue(record(room(), { space }));
+    const unchanged = await service.ensureWallIds('owner', 'room');
+    expect(tx.room.findFirst).toHaveBeenLastCalledWith(expect.objectContaining({ include: expect.objectContaining({ space: expect.anything() }) }));
+    expect(unchanged).toMatchObject({ homeId: 'home-1', spaceId: 'space-1' });
+
+    tx.room.findFirst.mockResolvedValue(record(room({ walls: undefined }), { space }));
+    tx.room.findUniqueOrThrow.mockResolvedValue(record(room(), { space }));
+    const minted = await service.ensureWallIds('owner', 'room');
+    expect(tx.room.findUniqueOrThrow).toHaveBeenLastCalledWith(expect.objectContaining({ include: expect.objectContaining({ space: expect.anything() }) }));
+    expect(minted).toMatchObject({ homeId: 'home-1', spaceId: 'space-1' });
   });
 
   it('a lost race re-reads once and returns the ids the other call minted', async () => {

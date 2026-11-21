@@ -1,5 +1,5 @@
-import { defaultConnectors, modularMappingKey, validateModularRevPayload } from '@keyif/scene-engine';
-import type { ModularConnector, ModularFinish, ModularModule, ModularModuleType, ModularPreset } from '@keyif/scene-schema';
+import { MODULAR_FOOTPRINT_TOLERANCE, defaultConnectors, modularMappingKey, validateModularRevPayload } from '@keyif/scene-engine';
+import { MODULE_TYPES_BY_KIND, type ModularConnector, type ModularFinish, type ModularModule, type ModularModuleType, type ModularPreset, type ModularSystemKind, type ModularSystemRevPayload } from '@keyif/scene-schema';
 import type { ModularMappingRow, PutModularMappingBody } from './modular.api';
 
 /**
@@ -12,13 +12,28 @@ export interface RevDraft {
   modules: ModularModule[];
   finishes: ModularFinish[];
   presets: ModularPreset[];
-  rules: { maxModules: number; openEnd: 'WARN' | 'BLOCK' };
+  rules: { maxModules: number; openEnd: ModularSystemRevPayload['rules']['openEnd'] };
 }
 
-export const MODULE_TYPES: ModularModuleType[] = ['ARM_LEFT', 'ARM_RIGHT', 'ARMLESS', 'CORNER', 'CORNER_SOFA_LEFT', 'CORNER_SOFA_RIGHT', 'CHAISE', 'OTTOMAN'];
+export const MODULE_TYPES: ModularModuleType[] = ['ARM_LEFT', 'ARM_RIGHT', 'ARMLESS', 'CORNER', 'CORNER_SOFA_LEFT', 'CORNER_SOFA_RIGHT', 'CHAISE', 'CONSOLE', 'OTTOMAN'];
+
+/**
+ * MOD-9c: the module types the admin type select offers for a system of `kind` (`MODULE_TYPES_BY_KIND`). A module whose
+ * stored type is outside the list (a hand-edited JSON) keeps it as an extra option so the select still shows its value.
+ */
+export function moduleTypesFor(kind: ModularSystemKind, current?: ModularModuleType): readonly ModularModuleType[] {
+  const types = MODULE_TYPES_BY_KIND[kind];
+  return current !== undefined && !types.includes(current) ? [...types, current] : types;
+}
+
+/** MOD-9c: the connector profile a module type starts with: `storage` for the storage types, `seat` for every sofa type. */
+export const defaultProfileFor = (type: ModularModuleType): string => (MODULE_TYPES_BY_KIND.STORAGE.includes(type) ? 'storage' : 'seat');
+
+/** MOD-9c: the type of a new module row: an armless seat for a sofa system, a unit for a storage system. */
+export const defaultModuleTypeFor = (kind: ModularSystemKind): ModularModuleType => (kind === 'STORAGE' ? 'UNIT' : 'ARMLESS');
 export const NUDGE_MAX_M = 0.1;
-/** The mapping footprint rule of MOD-1b §4: ≤ 1 cm per axis, plus float noise. */
-export const FOOTPRINT_TOLERANCE = 0.01 + 1e-9;
+/** The mapping footprint rule of MOD-1b §4: ≤ 1 cm per axis, plus float noise. The engine's constant (MOD-7 7a-5). */
+export const FOOTPRINT_TOLERANCE = MODULAR_FOOTPRINT_TOLERANCE + 1e-9;
 
 export const emptyDraft = (): RevDraft => ({ payloadVersion: 1, modules: [], finishes: [], presets: [], rules: { maxModules: 8, openEnd: 'WARN' } });
 
@@ -170,15 +185,18 @@ export function asFormDraft(value: unknown): RevDraft | null {
   return value as unknown as RevDraft;
 }
 
-/** Client-side `validateModularRevPayload`; save stays disabled while it reports reasons. */
-export const draftReasons = (value: unknown): string[] => validateModularRevPayload(value);
+/** Client-side `validateModularRevPayload` (MOD-9c: with the system kind, as the server checks it); save stays disabled while it reports reasons. */
+export const draftReasons = (value: unknown, kind?: ModularSystemKind): string[] => validateModularRevPayload(value, kind);
 
 // ───────────────────────── modules ─────────────────────────
 
-/** The profile of a module's connectors; `null` when they carry different profiles ("özel – JSON'da düzenle"). */
-export function profileOf(m: Pick<ModularModule, 'connectors'>): string | null {
+/**
+ * The profile of a module's connectors; `null` when they carry different profiles ("özel – JSON'da düzenle"). A module
+ * without connectors (OTTOMAN) reads its type's default profile (MOD-9c).
+ */
+export function profileOf(m: Pick<ModularModule, 'connectors'> & Partial<Pick<ModularModule, 'moduleType'>>): string | null {
   const profiles = new Set(m.connectors.map((c) => c.profile));
-  if (profiles.size === 0) return 'seat';
+  if (profiles.size === 0) return m.moduleType ? defaultProfileFor(m.moduleType) : 'seat';
   return profiles.size === 1 ? [...profiles][0]! : null;
 }
 
@@ -218,7 +236,9 @@ export function reshapeModule(m: ModularModule, patch: ModulePatch): ModularModu
   const profile = profileOf(m);
   if (profile === null && patch.profile === undefined) return base;
   const nudges = nudgesOf(m);
-  const connectors = defaultConnectors(moduleType, footprint, patch.profile ?? profile ?? 'seat').map((c) => withNudge(c, nudges[c.key] ?? 0, footprint.d));
+  // MOD-9c: no profile to keep (no connectors yet) → the new type's default (`storage` for a storage unit), never a forced `seat`.
+  const kept = profile !== null && m.connectors.length > 0 ? profile : undefined;
+  const connectors = defaultConnectors(moduleType, footprint, patch.profile ?? kept ?? defaultProfileFor(moduleType)).map((c) => withNudge(c, nudges[c.key] ?? 0, footprint.d));
   return { ...base, connectors };
 }
 
@@ -242,10 +262,11 @@ const nextKey = (prefix: string, taken: string[]): string => {
   return `${prefix}-${i}`;
 };
 
-export function addModule(draft: RevDraft): RevDraft {
+export function addModule(draft: RevDraft, kind: ModularSystemKind = 'SOFA'): RevDraft {
   const key = nextKey('modul', draft.modules.map((m) => m.key));
   const footprint = { w: 1, d: 1 };
-  const module: ModularModule = { key, moduleType: 'ARMLESS', labelTr: key, labelEn: key, footprint, connectors: defaultConnectors('ARMLESS', footprint, 'seat') };
+  const moduleType = defaultModuleTypeFor(kind);
+  const module: ModularModule = { key, moduleType, labelTr: key, labelEn: key, footprint, connectors: defaultConnectors(moduleType, footprint, defaultProfileFor(moduleType)) };
   return { ...draft, modules: [...draft.modules, module] };
 }
 

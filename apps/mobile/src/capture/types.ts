@@ -81,9 +81,22 @@ export interface CaptureMark {
   surface: 'wall' | 'floor' | 'ceiling';
   position: [number, number, number];
   surfaceId?: string;
-  method: 'capturedRoom' | 'arRaycast';
+  method: 'capturedRoom' | 'arRaycast' | 'detector';
   reseated: boolean;
   arDeltaCm?: number;
+  /** Absent in M8-19 payloads, which are manual. */
+  origin?: 'manual' | 'detected';
+  /** Detected only: the fused cluster's upright size in metres (width, height; depth for flat keys). */
+  size?: [number, number];
+  score?: number;
+  n?: number;
+  /** Detected only: the mean horizontal viewing direction (x, z) in world space. */
+  view?: [number, number];
+  /** Detected only: the on-device cluster's stable id (a UUID); the saved object's `sourceId` is `det:<clusterId>`. */
+  clusterId?: string;
+  /** Detected only (M9-1d A1c): `low` when the point lies inside (`roomPlan`) or within 0.15 m of (`roomPlanEdge`) a live RoomPlan box. */
+  tier?: 'low';
+  overlap?: 'roomPlan' | 'roomPlanEdge';
 }
 export interface ManualMarkMeta {
   manual?: true;
@@ -113,22 +126,70 @@ export interface CaptureResultV2 {
   session: CaptureSession;
   marks?: CaptureMark[];
   surfaceColors?: { floor?: string; ceiling?: string };
+  /** M9-1f: raw "Masa/raf üstü" rows from the detector's surface lane (keys, counts, sizes and a room-local x/z per item; never a world or session coordinate). Validated by `normalizeSurfaceSuggestions`. */
+  surfaceSuggestions?: unknown;
   /** Native DEBUG builds only; ignored by normalization. */
   probe?: CaptureProbe;
 }
 export type CaptureResult = CaptureResultV1 | CaptureResultV2;
 export interface CapturedObjectMeta extends ManualMarkMeta {
+  /** A DETECTOR box from the on-device detector (memory only). */
+  detected?: true;
+  /** Still a suggestion: left out of save, structure, level and counts until the user adds it. */
+  suggested?: true;
+  /** Detector items only: `low` (kept, listed apart once Part C2 lands) for an overlap with a RoomPlan box (M9-1d A1c). */
+  tier?: 'high' | 'low';
+  overlap?: 'roomPlan' | 'roomPlanEdge';
   classification?: Classification;
   sourceId?: string;
   confidence?: Confidence;
   attributes?: CaptureAttributes;
   story?: number;
 }
+/**
+ * The ARKit world -> room transform `normalizeCapture` applied: rotate x/z by `-rotation`, subtract (`minX`, `minZ`),
+ * y minus `floorY`; every object's `rotationY` got `+ rotation`. GEN photo metadata carries it so the Mac maps camera
+ * poses into room coordinates.
+ */
+export interface CaptureFrame {
+  rotation: number;
+  minX: number;
+  minZ: number;
+  floorY: number;
+}
+/**
+ * One item of a surface-lane row: a cluster id (a UUID), its best score, observations and upright size in metres, and, when depth gave a
+ * point, `at`: its x/z in the review plan's room-local frame (metres, whole centimetres; no height, never a session or absolute coordinate).
+ * Memory and the raw scan only; never on the server.
+ */
+export interface SurfaceSuggestionItem {
+  id: string;
+  score: number;
+  observations: number;
+  size: [number, number];
+  at?: [number, number];
+}
+/** One "Masa/raf üstü" row: a class with a count (exact, or approximate when depth was missing) and its items. Memory only. */
+export interface SurfaceSuggestion {
+  cls: string;
+  key: string;
+  count: number;
+  approx: boolean;
+  score: number;
+  items: SurfaceSuggestionItem[];
+}
 export interface CaptureMeta {
   objects: CapturedObjectMeta[];
-  openings: (ManualMarkMeta & { confidence?: Confidence })[];
+  /** `edgeTrimmed`: metres cut off its edge where it grazed another scanned type (local diagnostic, never uploaded). */
+  openings: (ManualMarkMeta & { confidence?: Confidence; sourceIndices?: number[]; edgeTrimmed?: number })[];
+  /** Scan indices aligned with local structure openings; never uploaded. */
+  structureOpeningSources?: number[][];
+  /** P3-2 §4.2: local = rotateY(p, rotation) − (minX, minZ); floorY is the raw floor height. Memory only. */
+  frame?: CaptureFrame;
+  /** M9-1f: the surface lane's rows, memory only (no room-document, API or schema field). Kept by every meta rebuild in the store. */
+  surfaceSuggestions?: SurfaceSuggestion[];
 }
-export type CaptureRoomInput = Omit<CaptureRoomBody, 'name' | 'consent' | 'floorPolygon'> & {
+export type CaptureRoomInput = Omit<CaptureRoomBody, 'name' | 'consent' | 'floorPolygon' | 'detectionSummary'> & {
   floorPolygon: Vec2[];
 };
 
@@ -145,18 +206,57 @@ export class CaptureNormalizationError extends Error {
     this.name = 'CaptureNormalizationError';
   }
 }
+/**
+ * P3-2f7d: why `normalizeCapture` did not import a RoomPlan opening. P3-2g-g: `OPEN_PLAN`, an opening on a mostly-open
+ * line between two areas, which is not kept as a wall.
+ */
+export const DROP_REASONS = ['TOO_SMALL', 'TOO_LARGE', 'INVALID_SIZE', 'NO_WALL', 'OFF_WALL', 'COVERED', 'LIMIT', 'INTERIOR_WALL', 'OPEN_PLAN'] as const;
+export type DropReason = (typeof DROP_REASONS)[number];
+/**
+ * P3-2g §4.8: why an opening on an interior (non-outline) RoomPlan wall could not be kept on that wall as an interior
+ * wall (`INTERIOR_WALL` drops only; no UI). `API`: the server refused the interior walls and the room was saved without
+ * them (§6.4).
+ */
+export const HOST_ISSUES = ['OUTSIDE', 'BLOCKS_OPENING', 'DOOR_SWING', 'SIZE', 'JUNCTION', 'FIT', 'OVERLAP', 'CURVED', 'HEIGHT', 'API'] as const;
+export type HostIssue = (typeof HOST_ISSUES)[number];
+export const DROPPED_OPENING_TYPES = ['DOOR', 'WINDOW', 'OPENING'] as const;
+/** A RoomPlan opening that was not imported; `width` is null when RoomPlan's value is not finite. */
+export interface DroppedOpening {
+  type: (typeof DROPPED_OPENING_TYPES)[number]; width: number | null; reason: DropReason;
+  /**
+   * P3-2f7d diagnostics for NO_WALL / OFF_WALL (no UI): the opening centre's distance to the nearest floor edge (m, to
+   * the cm), its angle to that edge (degrees, 0–90, rounded; absent without a direction), and whether its parent wall
+   * lies on the floor polygon (null when RoomPlan gave no parent wall).
+   */
+  edgeDistance?: number; angle?: number; onBoundary?: boolean | null;
+  /** P3-2g §4.8: for `INTERIOR_WALL`, which interior-wall rule failed. */
+  hostIssue?: HostIssue;
+}
+/** The most items an `OPENINGS_DROPPED` warning (and a ledger room) keeps; the count stays the full number. */
+export const MAX_DROPPED_ITEMS = 20;
 export type CaptureWarning =
   | { code: 'MULTIPLE_FLOORS'; params: { count: number } }
   | { code: 'UNEVEN_FLOOR'; params: { differenceCm: number } }
   | { code: 'CEILING_CLAMPED'; params: { min: number; max: number } }
   | { code: 'AREA_CHANGED'; params: { percent: number } }
-  | { code: 'OPENINGS_DROPPED'; params: { count: number } }
+  | { code: 'OPENINGS_DROPPED'; params: { count: number; items?: DroppedOpening[] } }
+  | { code: 'OPENINGS_MERGED'; params: { count: number } }
+  /** P3-2g §4.8: openings kept on interior walls (scanned partitions saved as structures). */
+  | { code: 'INTERIOR_OPENINGS'; params: { count: number } }
+  /** P3-2g-g A5: interior walls kept (with or without openings). */
+  | { code: 'INTERIOR_WALLS_FOUND'; params: { count: number } }
+  /** P3-2g-g R7: plain interior walls left out at save because a door or window was moved into them. */
+  | { code: 'INTERIOR_WALLS_REMOVED'; params: { count: number } }
   | { code: 'SILLS_CLAMPED'; params: { count: number } }
   | { code: 'MARKS_DROPPED'; params: { count: number } }
+  | { code: 'DETECTED_DROPPED'; params: { count: number } }
   | { code: 'OBJECTS_DROPPED'; params: { count: number } };
 
 /** Development-only setup; native Release ignores this option. */
-export type CaptureProbeSetup = 'off' | 'default' | 'customSession' | 'customSessionRerun';
+export type CaptureProbeSetup =
+  | 'off' | 'default' | 'customSession' | 'customSessionRerun' | 'customSessionMesh'
+  /** LV-1 calibration capture, sampling stride 2, 3 or 4 (docs/tasks/mobile/LV-1-calibration-capture.md). */
+  | 'level2' | 'level3' | 'level4';
 export interface CaptureProbeConfiguration {
   seconds: number;
   available: boolean;
@@ -185,20 +285,109 @@ export interface CaptureProbeSecond {
   slowSamples: number;
   maxProcessingMs: number;
   maxFrameGapMs: number;
+  /** LV-0b live anchor counts (last 1 Hz read in this second); never vertex data. Absent in LV-0a-era files. */
+  meshAnchors?: number;
+  meshFaces?: number;
+  planeAnchors?: number;
+  planeFloor?: number;
+  planeCeiling?: number;
+  planeOther?: number;
+  anchorReadMs?: number;
+}
+/** LV-0b: p50/p95/max of a duration in milliseconds. */
+export interface CaptureProbeDurationStats { p50: number; p95: number; max: number }
+/** LV-0b depth usefulness (channel B): 1-D world-Y histograms of high-confidence sceneDepth points; no depth values. */
+export interface CaptureProbeDepth {
+  available: boolean;
+  framesUsed: number;
+  pointsUsed: number;
+  /** Frames skipped because the depth or confidence pixel format was not Float32 / OneComponent8. */
+  skippedFormat: number;
+  /** Median angle (degrees) of up-facing normals to +Y, 0.5 degree resolution. */
+  normalAngleP50Deg: number;
+  copyMs: CaptureProbeDurationStats;
+  processMs: CaptureProbeDurationStats;
+  /** 2 cm bins (centre Y, metres) with count >= 200, sorted, at most 60. */
+  upHeights: { y: number; count: number }[];
+  downHeights: { y: number; count: number }[];
+  /** Per processed floor: heaviest up bin within +-10 cm of its Y, minus the floor Y (cm). */
+  floorDeltaCm: number[];
+  /** Up bins relative to the lowest processed floor (cm). */
+  upLevelsCm: { cm: number; count: number }[];
+  /** Down bins relative to the highest substantial down bin, the main ceiling (cm); a ceiling step reads negative. */
+  downLevelsCm: { cm: number; count: number }[];
+}
+/** LV-0b final ARMeshAnchor snapshot (channel A): counts and 1-D area-weighted world-Y histograms only. */
+export interface CaptureProbeMesh {
+  available: boolean;
+  /** True when a mesh anchor reduction took more than 2 s; the totals then cover the finished anchors only. */
+  timedOut: boolean;
+  anchors: number;
+  faces: number;
+  vertices: number;
+  bytes: number;
+  copyMs: number;
+  processMs: number;
+  footprintBeforeMb: number;
+  footprintPeakMb: number;
+  footprintAfterMb: number;
+  classificationAvailable: boolean;
+  /** Face count per ARMeshClassification raw value 0-7 (eight zeros without classification). */
+  classes: number[];
+  upFaces: number;
+  downFaces: number;
+  verticalFaces: number;
+  /** 2 cm bins (centre Y, metres) with area >= 0.05 m2, sorted, at most 60. */
+  upHeights: { y: number; areaM2: number }[];
+  downHeights: { y: number; areaM2: number }[];
+  floorDeltaCm: number[];
+  upLevelsCm: { cm: number; areaM2: number }[];
+}
+/** LV-1 summary as JS receives it (numbers and booleans only; nested shape documented in the LV-1 spec §3.4). */
+export interface CaptureProbeLevel {
+  version: number;
+  available: boolean;
+  stride?: number;
+  interrupted?: boolean;
+  /** LV-1c: kept cells with a mixed up or down side (two heights in one cell); 0 when the grid was dropped. */
+  mixedCells?: number;
+  /** LV-1c: cells with at least five slope-class samples (down-facing, 15-75 degrees of tilt). */
+  slopeCells?: number;
+  /** LV-1c: the per-cell sparse sections (mixed heights, slope) were emptied to fit the 4 MB cap; `mixedCells` is then 0. */
+  gridSectionsDropped?: boolean;
+  registration?: Record<string, unknown>;
+  coverage?: Record<string, unknown>;
+  [key: string]: unknown;
 }
 export interface CaptureProbe {
   /** DEBUG world-space floor evidence only; never part of review geometry or payload. */
   floors?: { y: number; area: number }[];
-  /** 1 default, 2 injected session, 3 injected session + rerun. */
+  /** 1 default, 2 injected session, 3 injected session + rerun, 4 injected session + mesh rerun. */
   setup: number;
   durationSeconds: number;
   configurations: CaptureProbeConfiguration[];
   rerun: {
-    /** 0 not requested, 1 ran, 2 missing configuration, 3 wrong configuration type. */
+    /**
+     * 0 not requested, 1 ran, 2 missing configuration (old files only), 3 wrong configuration type, 4 mesh unsupported,
+     * 5 configuration never readable (15 s), 6 scan ended before the re-run.
+     */
     status: number;
     sceneDepthSupported: boolean;
     smoothedSceneDepthSupported: boolean;
+    /** Seconds from probe start to the re-run decision. */
+    delaySeconds?: number;
+    /** Raw `sceneReconstruction` values before and as applied (union with RoomPlan's own bits). */
+    sceneReconstructionBefore?: number;
+    sceneReconstructionApplied?: number;
   };
+  /** LV-0b; absent in LV-0a-era files. */
+  depth?: CaptureProbeDepth;
+  mesh?: CaptureProbeMesh;
+  /**
+   * LV-1, `level*` setups only: registration, histograms, cost and coverage numbers. The per-cell `grid` is kept only in
+   * the raw scan on the phone and is stripped natively before the result reaches JS, so it never appears here.
+   */
+  level?: CaptureProbeLevel;
   seconds: CaptureProbeSecond[];
   pixelBuffer: { available: boolean; format: number; width: number; height: number };
   walls: {

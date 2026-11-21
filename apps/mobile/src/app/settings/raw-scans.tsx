@@ -15,6 +15,7 @@ import {
 import { MAX_FONT_SCALE } from '../../ui/fontScale';
 import { ErrorText } from '../../ui/ErrorText';
 import { spacing } from '../../theme';
+import { useDetectorSweepSettled } from '../../capture/detectorConsentPurge';
 import { AppBar, Button, Card, Screen, Spinner, toast } from '../../ui';
 
 export default function RawScans() {
@@ -28,7 +29,10 @@ function Library({ ownerKey }: { ownerKey: string | undefined }) {
   const [busy, setBusy] = useState(false);
   const me = useMe();
   const purgeSettled = usePurgeWithdrawnRoomScans(me.data?.consents);
-  const enabled = !!ownerKey && !me.isPending && purgeSettled;
+  // M9-3c: nothing is listed or shared before the detector data of a withdrawn consent is stripped.
+  const detectorSettled = useDetectorSweepSettled(me.data);
+  // An unreachable `/me` (offline) must not lock the person out of listing and deleting their scans.
+  const enabled = !!ownerKey && !me.isPending && purgeSettled && (me.isError || detectorSettled);
   const query = useQuery({
     queryKey: ['rawScans', ownerKey],
     queryFn: () => (ownerKey ? listRoomScans(ownerKey) : Promise.resolve([])),
@@ -52,8 +56,9 @@ function Library({ ownerKey }: { ownerKey: string | undefined }) {
     }, [refetch]),
   );
   const scans = enabled ? (query.data ?? []) : [];
+  // Sharing a raw scan hands out room geometry: test builds only (owner decision 2026-11-10); Release keeps list and delete.
   async function share(id: string) {
-    if (!ownerKey || busy) return;
+    if (!__DEV__ || !ownerKey || busy) return;
     setBusy(true);
     try {
       const url = await roomScanFileURL(ownerKey, id);
@@ -111,17 +116,19 @@ function Library({ ownerKey }: { ownerKey: string | undefined }) {
                 </Text>
                 {scan.summary && <Text maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('capture.counts', scan.summary)}</Text>}
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing[3] }}>
-                  <Button
-                    variant="secondary"
-                    disabled={busy}
-                    accessibilityLabel={t('rawScans.shareLabel', { date })}
-                    testID={`raw-scan-share-${scan.id}`}
-                    onPress={() => {
-                      void share(scan.id);
-                    }}
-                  >
-                    {t('capture.shareRaw')}
-                  </Button>
+                  {__DEV__ && (
+                    <Button
+                      variant="secondary"
+                      disabled={busy}
+                      accessibilityLabel={t('rawScans.shareLabel', { date })}
+                      testID={`raw-scan-share-${scan.id}`}
+                      onPress={() => {
+                        void share(scan.id);
+                      }}
+                    >
+                      {t('capture.shareRaw')}
+                    </Button>
+                  )}
                   <Button
                     variant="danger"
                     disabled={busy}

@@ -10,4 +10,9 @@ export class HealthResponse {
     example: ['family-read@1', 'family-collapse@1'],
   })
   capabilities!: string[];
+  @ApiProperty({
+    enum: ['on', 'off'],
+    description: 'M9-1a: whether the private bucket is configured (S3_PRIVATE_BUCKET). Off: detector model downloads answer DETECTOR_NONE.',
+  })
+  privateStorage!: 'on' | 'off';
 }

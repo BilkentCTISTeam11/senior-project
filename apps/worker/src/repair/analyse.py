@@ -1,6 +1,6 @@
 """Bounded evaluated geometry analysis. Coordinates in reports are glTF Y-up metres."""
 import bpy, bmesh, sys, json, math, hashlib, os
-from mathutils import Vector
+from mathutils import Vector, Matrix
 from mathutils.geometry import tessellate_polygon
 from mathutils.kdtree import KDTree
 from mathutils.bvhtree import BVHTree
@@ -220,11 +220,287 @@ def analyse(src):
     finally:
         bm.free()
 
+# ---- OC-07 (heuristic-v2): alignment to the declared box, and the open back ----------------------------------
+# A scan is upright but turned about Y by an unknown angle. Everything here works on the welded analysis copy.
+ALIGN_MAX_RATIO = 1.10
+ALIGN_MAX_COST = 0.30
+ALIGN_MIN_GAP = 0.03
+OPENING_MIN_SHARE = 0.25
+OPEN_BACK_MIN_SHARE = 0.30
+# The opening may run on over the bottom or the top (one loop for a scan without back and bottom). On a low, deep
+# product the bottom is the larger part (a sofa: 0.45 of the loop's area looks backwards), so the direction only
+# rules out an opening that does not look backwards at all; how much of the back it covers decides.
+OPENING_MIN_HORIZONTAL = 0.35
+OPEN_BACK_MIN_COS = 0.35
+BOX_GROWTH = 0.10
+
+def loop_ring(vertices, edges):
+    """The loop's points in the order a cap that continues the retained surface runs, or None when the faces
+    around it disagree. The Newell normal of this ring points out of the model through the hole."""
+    forward = []
+    for i, edge in enumerate(edges):
+        direction = None
+        for loop in edge.link_faces[0].loops:
+            if loop.edge == edge:
+                direction = (loop.vert, loop.link_loop_next.vert)
+        if direction is None:
+            return None
+        forward.append(direction[0] == vertices[i] and direction[1] == vertices[(i+1) % len(vertices)])
+    if all(forward):
+        return [v.co.copy() for v in reversed(vertices)]
+    if not any(forward):
+        return [v.co.copy() for v in vertices]
+    return None
+
+def ring_normal(points):
+    normal = Vector((0.0, 0.0, 0.0))
+    for i, p in enumerate(points):
+        normal += p.cross(points[(i+1) % len(points)])
+    return normal / 2
+
+def oriented_rings(bm):
+    """(first edge index, ring, vector area, edges) of every closed loop whose orientation is defined."""
+    rings = []
+    for first, vertices, edges in boundary_loops(bm):
+        ring = loop_ring(vertices, edges)
+        if ring is not None:
+            rings.append((first.index, ring, ring_normal(ring), edges))
+    return rings
+
+def convex_hull(points):
+    points = sorted(set(points))
+    if len(points) <= 2:
+        return points
+    def half(sequence):
+        hull = []
+        for p in sequence:
+            while len(hull) >= 2 and (hull[-1][0]-hull[-2][0])*(p[1]-hull[-2][1]) - (hull[-1][1]-hull[-2][1])*(p[0]-hull[-2][0]) <= 0:
+                hull.pop()
+            hull.append(p)
+        return hull
+    lower = half(points)
+    upper = half(reversed(points))
+    return lower[:-1] + upper[:-1]
+
+def opening_of(rings, declared):
+    """The largest loop that opens sideways and is large enough to be a missing back, as `oriented_rings` gives it."""
+    best = None
+    for index, ring, area, edges in rings:
+        size = area.length
+        if size <= EPS:
+            continue
+        horizontal = math.hypot(area.x, area.z) / size
+        if horizontal >= OPENING_MIN_HORIZONTAL and size >= OPENING_MIN_SHARE * declared['width'] * declared['height'] and (best is None or size > best[2].length):
+            best = (index, ring, area, edges)
+    return best
+
+def alignment(bm, declared):
+    """The turn about Y that puts the scan's front at +Z and its width along X.
+
+    The angle comes from the footprint's shape alone: the hull edge whose enclosing rectangle is the smallest. The
+    declared size only chooses among that rectangle's four quarter turns and says whether it fits. (Letting the
+    declared size choose the angle turns a scan that is a little narrower than declared until its width matches.)"""
+    hull = convex_hull([(v.co.x, v.co.z) for v in bm.verts])
+    rings = oriented_rings(bm)
+    opening = opening_of(rings, declared)
+    out = None
+    rival = False
+    if opening:
+        length = math.hypot(opening[2].x, opening[2].z)
+        out = (opening[2].x / length, opening[2].z / length)
+        # A second opening of about the same size that looks another way: which of them is the back is a guess.
+        for index, _ring, area, _edges in rings:
+            horizontal = math.hypot(area.x, area.z)
+            if (index != opening[0] and area.length >= 0.7 * opening[2].length and horizontal >= OPENING_MIN_HORIZONTAL * area.length
+                    and (area.x*out[0] + area.z*out[1]) / horizontal < 0.5):
+                rival = True
+    none = dict(yaw=0.0, fit=0.0, runnerUpGap=None, width=None, depth=None, uncertain=True, opening=opening is not None, rivalOpening=rival)
+    if len(hull) < 3:
+        return none
+    smallest = None
+    for i, p in enumerate(hull):
+        q = hull[(i+1) % len(hull)]
+        length = math.hypot(q[0]-p[0], q[1]-p[1])
+        if length <= EPS:
+            continue
+        direction = ((q[0]-p[0]) / length, (q[1]-p[1]) / length)
+        along = [h[0]*direction[0] + h[1]*direction[1] for h in hull]
+        across = [-h[0]*direction[1] + h[1]*direction[0] for h in hull]
+        area = (max(along) - min(along)) * (max(across) - min(across))
+        angle = math.atan2(direction[1], direction[0]) % (math.pi/2)
+        # Among equal rectangles the one that needs the smaller turn.
+        key = (round(area, 9), min(angle, math.pi/2 - angle))
+        if smallest is None or key < smallest[0]:
+            smallest = (key, angle)
+    if smallest is None:
+        return none
+    candidates = []
+    for angle in [smallest[1]]:
+        for quarter in range(4):
+            front = (math.cos(angle + quarter*math.pi/2), math.sin(angle + quarter*math.pi/2))
+            across = (-front[1], front[0])
+            along = [p[0]*front[0] + p[1]*front[1] for p in hull]
+            side = [p[0]*across[0] + p[1]*across[1] for p in hull]
+            depth = max(along) - min(along)
+            width = max(side) - min(side)
+            width_ratio = width / declared['width']
+            depth_ratio = depth / declared['depth']
+            if width_ratio > ALIGN_MAX_RATIO or depth_ratio > ALIGN_MAX_RATIO:
+                continue
+            cost = abs(width_ratio - 1)
+            # A scan without its back may be shallower than declared; otherwise a short depth counts like any misfit.
+            cost += depth_ratio - 1 if depth_ratio > 1 else (0.0 if out else 1 - depth_ratio)
+            if out:
+                # The opening looks out of the back.
+                cost += 0.5 * (1 + out[0]*front[0] + out[1]*front[1])
+            yaw = math.atan2(-front[0], front[1])
+            candidates.append((cost, abs(yaw), yaw, width, depth))
+    candidates.sort()
+    if not candidates:
+        return none
+    best = candidates[0]
+    # Without an opening a half turn is the same answer.
+    period = 2*math.pi if out else math.pi
+    def apart(a, b):
+        d = abs(a - b) % period
+        return min(d, period - d) > math.radians(1)
+    runner = next((c for c in candidates[1:] if apart(c[2], best[2])), None)
+    gap = runner[0] - best[0] if runner else None
+    uncertain = rival or best[0] > ALIGN_MAX_COST or (gap is not None and gap < ALIGN_MIN_GAP)
+    return dict(yaw=best[2], fit=max(0.0, 1 - best[0]), runnerUpGap=gap, width=best[3], depth=best[4], uncertain=uncertain, opening=opening is not None, rivalOpening=rival)
+
+def turn(bm, yaw):
+    """Turns the analysis copy about Y, so that an aligned scan faces +Z."""
+    c, s = math.cos(yaw), math.sin(yaw)
+    for v in bm.verts:
+        x, z = v.co.x, v.co.z
+        v.co.x = x*c + z*s
+        v.co.z = -x*s + z*c
+    bm.normal_update()
+
+def panel_outline(ring, plane, merge):
+    """The ring seen from behind, on the panel's plane, tidied: points closer than `merge` run together (an edge that
+    runs front to back is one point from behind) and out-and-back spikes are dropped. Returns the outline's points
+    and, for each ring point, the index of the outline point it is joined to."""
+    outline = []
+    owner = []
+    for p in ring:
+        q = Vector((p.x, p.y, plane))
+        if not outline or (q - outline[-1]).length > merge:
+            outline.append(q)
+        owner.append(len(outline) - 1)
+    while len(outline) > 1 and (outline[-1] - outline[0]).length <= merge:
+        last = len(outline) - 1
+        owner = [0 if o == last else o for o in owner]
+        outline.pop()
+    changed = True
+    while changed and len(outline) > 3:
+        changed = False
+        n = len(outline)
+        for k in range(n):
+            u = outline[k-1] - outline[k]
+            v = outline[(k+1) % n] - outline[k]
+            if u.length <= EPS or v.length <= EPS or u.normalized().dot(v.normalized()) > 0.9:
+                target = (k - 1) % n
+                owner = [(target if o == k else o) for o in owner]
+                owner = [(o - 1 if o > k else o) for o in owner]
+                outline.pop(k)
+                changed = True
+                break
+    return outline, owner
+
+def open_back(bm, declared):
+    """The missing back of an ALIGNED scan: the ring, the plane a panel goes on and what the gate needs, or a reason.
+
+    The loop looks out of the back, covers enough of the declared back face seen from behind, lies inside the
+    declared box (grown), and does not cross itself seen from behind. It need not be flat: the ring is swept straight
+    back to the panel, so where it runs along the floor or under the top the sweep is the bottom or the top."""
+    found = opening_of(oriented_rings(bm), declared)
+    if not found:
+        return None, 'NO_OPENING'
+    index, ring, area, edges = found
+    if -area.z / area.length < OPEN_BACK_MIN_COS:
+        return None, 'OPENING_NOT_AT_BACK'
+    xs = [v.co.x for v in bm.verts]
+    centre_x = (min(xs) + max(xs)) / 2
+    floor = min(v.co.y for v in bm.verts)
+    front = max(v.co.z for v in bm.verts)
+    grow = 1 + BOX_GROWTH
+    slack = 1e-4
+    for p in ring:
+        if (abs(p.x - centre_x) > declared['width']*grow/2 + slack or p.y > floor + declared['height']*grow + slack
+                or p.z < front - declared['depth']*grow - slack):
+            return None, 'OPENING_OUTSIDE_BOX'
+    # The panel never sits in front of its ring: the further of the declared back plane and the ring's own back. It
+    # stays a millimetre behind the ring, so that every ring point has a sweep of its own: a ring point lying on the
+    # plane and merged into a neighbour would leave the panel's edge beside two retained edges, not on them.
+    plane = min(front - declared['depth'], min(p.z for p in ring) - 0.001)
+    outline, owner = panel_outline(ring, plane, max(0.01, 0.02 * min(declared['width'], declared['height'])))
+    if len(outline) < 3:
+        return None, 'OPENING_TOO_SMALL'
+    projected = abs(ring_normal(outline).z)
+    if projected < OPEN_BACK_MIN_SHARE * declared['width'] * declared['height']:
+        return None, 'OPENING_TOO_SMALL'
+    tris = tessellate_polygon([outline])
+    tessellated = sum((outline[b]-outline[a]).cross(outline[c]-outline[a]).length/2 for a,b,c in tris)
+    if not tris or abs(tessellated - projected) > max(EPS, projected*0.001):
+        return None, 'OPENING_CROSSES_ITSELF'
+    perimeter = sum((p-ring[(i+1) % len(ring)]).length for i,p in enumerate(ring))
+    return dict(index=index, ring=ring, edges=edges, outline=outline, owner=owner, plane=plane, area=area.length, projectedArea=projected, perimeter=perimeter,
+                maxGap=max(p.z for p in ring) - plane, vertexCount=len(ring)), None
+
+def facing_of(normal):
+    x, y, z = abs(normal.x), abs(normal.y), abs(normal.z)
+    if z >= x and z >= y:
+        return 'front' if normal.z > 0 else 'back'
+    if x >= y:
+        return 'right' if normal.x > 0 else 'left'
+    return 'top' if normal.y > 0 else 'bottom'
+
+def analyse_v2(src, declared):
+    """The v1 report plus: the alignment, the open back in the aligned frame, and large openings left alone."""
+    report = analyse(src)
+    report.update(schemaVersion=2, selector='heuristic-v2', declared=declared, alignment=None, openBack=None, unsupported=[])
+    if report['safetyLimitsHit']:
+        return report
+    bm, _mesh_count, _triangles = analysis_geometry()
+    try:
+        found = alignment(bm, declared)
+        report['alignment'] = found
+        if found['uncertain']:
+            return report
+        turn(bm, found['yaw'])
+        back, reason = open_back(bm, declared)
+        if back:
+            report['openBack'] = dict(area=back['area'], projectedArea=back['projectedArea'], perimeter=back['perimeter'],
+                                      maxGap=back['maxGap'], vertexCount=back['vertexCount'])
+        elif reason != 'NO_OPENING':
+            report['skipReasons'].append(dict(code=reason, message='A large opening is not a missing back this version can close.'))
+        limit = max(0.005, 0.01*report['bounds']['height'])
+        for index, ring, area, _edges in oriented_rings(bm):
+            if back and index == back['index']:
+                continue
+            base = abs(area.y) >= 0.99*area.length and max(abs(p.y) for p in ring) <= limit
+            if area.length >= 0.05 and not base:
+                report['unsupported'].append(dict(facing=facing_of(area), area=area.length))
+        # The largest first, and no more than the report may carry.
+        report['unsupported'] = sorted(report['unsupported'], key=lambda entry: -entry['area'])[:64]
+        return report
+    finally:
+        bm.free()
+
 # repair.py is concatenated by the controlled wrapper; it sets an extra argv argument.
 if __name__ == '__main__' and len(sys.argv[sys.argv.index('--')+1:]) == 2:
     src, dst = sys.argv[sys.argv.index('--')+1:]
     load(src)
     # Compute first: a failing analysis must not leave an empty analysis.json behind.
     encoded = json.dumps(analyse(src),allow_nan=False)
+    with open(dst,'w') as f:
+        f.write(encoded)
+# OC-07: an explicit mode, because the declared size is one more argument.
+if __name__ == '__main__' and len(sys.argv[sys.argv.index('--')+1:]) == 4 and sys.argv[sys.argv.index('--')+1] == 'analyse-v2':
+    _mode, src, dst, encoded_declared = sys.argv[sys.argv.index('--')+1:]
+    load(src)
+    encoded = json.dumps(analyse_v2(src, json.loads(encoded_declared)),allow_nan=False)
     with open(dst,'w') as f:
         f.write(encoded)

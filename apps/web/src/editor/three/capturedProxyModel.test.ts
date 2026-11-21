@@ -13,6 +13,8 @@ import {
   fitCapturedProxy,
   prepareCapturedProxy,
   desaturateCapturedColour,
+  chooseCapturedModel,
+  fitGeneratedModel,
 } from './capturedProxyModel';
 import { capturedPickAllowed } from './capturedPicking';
 it('fits an off-centre WALL mesh to the captured bottom-centred box', () => {
@@ -140,4 +142,23 @@ it('disposes old colour clones when a template source changes', () => {
   const replacement = source.clone(true);
   prepareCapturedProxy('updated-template', replacement);
   expect(dispose).toHaveBeenCalledOnce();
+});
+
+const genModel = { key: 'gen/a/b.glb', source: 'SAM3D', fit: 'UNIFORM', url: 'http://assets/gen/a/b.glb' } as const;
+it('M9-1c: a generated url wins over the template; no url means template, then box', () => {
+  expect(chooseCapturedModel({ generatedModel: genModel }, {})).toEqual({ kind: 'generated', url: genModel.url, fit: 'UNIFORM' });
+  expect(chooseCapturedModel({ generatedModel: { ...genModel, fit: 'BOX' } }, undefined)).toMatchObject({ kind: 'generated', fit: 'BOX' });
+  // A stored key without the API-built url (e.g. a public share view) is ignored.
+  const { url: _url, ...noUrl } = genModel;
+  expect(chooseCapturedModel({ generatedModel: noUrl }, {})).toEqual({ kind: 'template' });
+  expect(chooseCapturedModel({}, {})).toEqual({ kind: 'template' });
+  expect(chooseCapturedModel({}, undefined)).toEqual({ kind: 'box' });
+});
+it('M9-1c: UNIFORM keeps the GLB size (scale 1, bottom-centre); BOX stretches to the captured box', () => {
+  const bounds = new Box3(new Vector3(2, 4, -3), new Vector3(4, 8, -2));
+  const captured = { width: 1, height: 2, depth: 0.4 };
+  const uniform = fitGeneratedModel(bounds, captured, 'UNIFORM');
+  expect(uniform.scale).toEqual([1, 1, 1]);
+  expect(uniform.position).toEqual([-3, -4, 2.5]);
+  expect(fitGeneratedModel(bounds, captured, 'BOX')).toEqual(fitCapturedProxy(bounds, captured));
 });

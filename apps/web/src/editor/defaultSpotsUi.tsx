@@ -1,10 +1,16 @@
-import { useEffect } from 'react';
+import { useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { TriangleAlert } from 'lucide-react';
-import { estimateRoomIlluminance, isDefaultSpot, LOW_LIGHT_LUX } from '@keyif/scene-engine';
+import {
+  emittingCapturedLightIds,
+  lightBudget,
+  estimateRoomIlluminance,
+  isDefaultSpot,
+  LOW_LIGHT_LUX,
+} from '@keyif/scene-engine';
 import { cn } from '../lib/cn';
 import { type EditorState, useEditorStore } from './editor.store';
-import { fixtureDimsOf } from './three/fixtureLights';
+import { fixtureDimsOf, sessionTier } from './three/fixtureLights';
 
 export interface LowLight {
   lux: number;
@@ -27,7 +33,16 @@ export function selectLowLight(state: Pick<EditorState, 'room' | 'scene' | 'prod
   const { room, scene, products } = state;
   if (!room || !scene) return NO_LIGHT;
   const signature = scene.items.map((item) => `${item.id}\u0000${item.productId}`).join('\u0001');
-  const key = [scene.lighting, signature, room.floorPolygon, room.openings, products];
+  const key = [
+    scene.lighting,
+    signature,
+    room.floorPolygon,
+    room.openings,
+    products,
+    room.capturedObjects,
+    room.ceilingHeight,
+    scene.capturedEdits,
+  ];
   if (lowLightKey && lowLightKey.every((value, index) => value === key[index]))
     return lowLightValue;
   const estimate = estimateRoomIlluminance(room, scene, fixtureDimsOf(products));
@@ -130,6 +145,54 @@ export function DefaultSpotsControls() {
       >
         {t('editor.defaultSpotsRemove')}
       </button>
+    </div>
+  );
+}
+
+/** The scanned lights that really emit (visible, not replaced, past the beam guard and the cap), the ones `capturedLightsOn` switches. */
+export function useCapturedLightCount(): number {
+  const room = useEditorStore((s) => s.room);
+  const scene = useEditorStore((s) => s.scene);
+  const products = useEditorStore((s) => s.products);
+  // Memoised on the documents: a drag frame that only moves an item still changes `scene`, but nothing here runs for other store keys.
+  return useMemo(
+    () =>
+      room && scene
+        ? emittingCapturedLightIds({ room, scene, fixtures: fixtureDimsOf(products), budget: lightBudget(sessionTier()) }).length
+        : 0,
+    [room, scene, products],
+  );
+}
+
+/** M9-1c2-c: the switch of lights emitted by scanned lamps; independent of "Varsayılan spotlar". Hidden while the design has none. */
+export function CapturedLightsControls() {
+  const { t } = useTranslation();
+  const scene = useEditorStore((s) => s.scene);
+  const setCapturedLightsOn = useEditorStore((s) => s.setCapturedLightsOn);
+  const count = useCapturedLightCount();
+  if (!scene || count === 0) return null;
+  const on = scene.lighting.capturedLightsOn !== false;
+  return (
+    <div className="rounded-xl border border-ink-200 bg-white p-3" data-testid="captured-lights">
+      <div className="flex min-w-0 items-center justify-between gap-3">
+        <div className="min-w-0">
+          <p className="truncate text-sm font-medium">{t('editor.capturedLights')}</p>
+          <p className="text-xs text-ink-500">{t('editor.capturedLightsCount', { count })}</p>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={on}
+          aria-label={t('editor.capturedLightsOnOff')}
+          onClick={() => setCapturedLightsOn(!on)}
+          className={cn(
+            'min-h-11 min-w-11 rounded-full px-3 text-xs font-medium',
+            on ? 'bg-amber-400 text-ink-950' : 'bg-ink-200 text-ink-600',
+          )}
+        >
+          {on ? t('editor.on') : t('editor.off')}
+        </button>
+      </div>
     </div>
   );
 }

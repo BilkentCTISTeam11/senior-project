@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "hosts": {
+    "kanepe": { "guests": ["kirlent"], "seatFraction": 0.5 },
+    "moduler-kanepe": { "guests": ["kirlent"], "seatFraction": 0.5 },
+    "koltuk": { "guests": ["kirlent"], "seatFraction": 0.5 },
+    "berjer": { "guests": ["kirlent"], "seatFraction": 0.44 },
+    "yatak": { "guests": ["kirlent"], "seatFraction": 0.45 }
+  }
+}

@@ -200,3 +200,32 @@ it('CV2-04g S4: pickerScope ALL, or none at all (older API), keeps the swatches'
   const none = await mount(card());
   expect(none.querySelector('[data-testid="card-swatches"]')).not.toBeNull();
 });
+
+it('steps through the card photos with the arrows, wrapping, without opening the product', async () => {
+  const images = ['a', 'b', 'c'].map((n) => ({ url: `/${n}.jpg`, width: 1200, height: 900 }));
+  const host = await mount(card({ images, family: null }));
+  const photo = () => host.querySelector('img')!.getAttribute('src');
+  const prev = host.querySelector<HTMLButtonElement>('[data-testid="card-photo-prev"]')!;
+  const next = host.querySelector<HTMLButtonElement>('[data-testid="card-photo-next"]')!;
+  expect(prev.getAttribute('aria-label')).toBe('Önceki');
+  expect(next.getAttribute('aria-label')).toBe('Sonraki');
+  expect(photo()).toBe('/a.jpg');
+  const click = (button: HTMLButtonElement) => {
+    const event = new MouseEvent('click', { bubbles: true, cancelable: true });
+    act(() => button.dispatchEvent(event));
+    return event;
+  };
+  expect(click(next).defaultPrevented).toBe(true);
+  expect(photo()).toBe('/b.jpg');
+  click(next);
+  click(next);
+  expect(photo()).toBe('/a.jpg');
+  click(prev);
+  expect(photo()).toBe('/c.jpg');
+});
+
+it('shows no arrows for a card with a single photo', async () => {
+  const host = await mount(card({ images: [{ url: '/a.jpg', width: 1, height: 1 }], family: null }));
+  expect(host.querySelector('[data-testid="card-photo-next"]')).toBeNull();
+  expect(host.querySelector('[data-testid="card-photo-prev"]')).toBeNull();
+});

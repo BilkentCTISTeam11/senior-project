@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { emptyScene, rectangularRoomPolygon, type RoomDocument } from '@keyif/scene-schema';
 import { useEditorStore } from '../editor.store';
 import { recordClickForTest } from './clickGesture';
+import { resetTouchGestureForTests, watchTouchGesture } from './touchGesture';
+import { cancelTouchDrag } from './SecondFingerCancel';
 import { RoomShell } from './RoomShell';
 import { shellFade } from './shellFade';
 import { shellHandlers } from './shellPointer';
@@ -302,5 +304,41 @@ describe('RoomShell ceiling (addendum D)', () => {
       expect((flat.raycast as () => unknown)()).toBeNull();
       useEditorStore.setState({ readOnly: false, cameraMode: 'ORBIT' });
     }
+  });
+});
+
+describe('structure drag (task 65, B5)', () => {
+  const structureDown = () =>
+    findAll(RoomShell({ room, scene }), (e) => typeof (e.props as Props).onPointerDown === 'function')[0]!.props as Props;
+  const down = (pointerId: number, pointerType: string) => {
+    const eventObject = {};
+    return {
+      eventObject, intersections: [{ eventObject }], pointerId, pointerType, button: 0, stopPropagation: vi.fn(),
+      target: { setPointerCapture: vi.fn(), releasePointerCapture: vi.fn() },
+      ray: { intersectPlane: (_plane: unknown, out: { set: (x: number, y: number, z: number) => void }) => (out.set(3, 0, 2.5), out) },
+    };
+  };
+
+  it('starts with its pointer id from a finger, never from a second finger, and a second finger cancels it', () => {
+    resetTouchGestureForTests();
+    const window = new EventTarget(); // the tracker listens on the window; a plain target stands in for it
+    watchTouchGesture(window as unknown as Window);
+    const finger = (type: string, pointerId: number, isPrimary: boolean) =>
+      window.dispatchEvent(Object.assign(new Event(type), { pointerId, pointerType: 'touch', isPrimary }));
+    const handler = structureDown().onPointerDown as (e: unknown) => void;
+    finger('pointerdown', 1, true);
+    finger('pointerdown', 2, false);
+    handler(down(2, 'touch'));
+    expect(state().dragging).toBe(false);
+    finger('pointerup', 2, false);
+    finger('pointerup', 1, true);
+    finger('pointerdown', 3, true);
+    handler(down(3, 'touch'));
+    expect(state()).toMatchObject({ dragging: true, dragPointerId: 3 });
+    // A second finger cancels it through the store (the structure's own listener then drops its drafts).
+    finger('pointerdown', 4, false);
+    expect(cancelTouchDrag()).toBe(true);
+    expect(state()).toMatchObject({ dragging: false, dragPointerId: null });
+    resetTouchGestureForTests();
   });
 });

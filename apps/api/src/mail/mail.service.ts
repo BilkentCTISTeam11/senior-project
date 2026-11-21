@@ -214,6 +214,37 @@ Tekrarlanması hâlinde görüşmeler kısıtlanabilir veya hesabın askıya al�
     });
   }
 
+  /**
+   * M9-3D: the farewell mail to the address of an account that is being deleted (sent before the address is anonymised). Outside
+   * production it only goes to the local sink (Mailpit) or nowhere (noop): a developer's database must never mail real addresses.
+   * The failure log never carries the address.
+   */
+  async sendAccountDeleted(to: string, name: string, hardDeleteAt: Date, locale: string): Promise<void> {
+    const { provider, smtpHost } = this.config.mail;
+    const local = ['localhost', '127.0.0.1', '::1'].includes(smtpHost);
+    if (!this.config.isProduction && !(provider === 'noop' || (provider === 'smtp' && local))) return;
+    const en = locale === 'en';
+    const date = hardDeleteAt.toISOString().slice(0, 10);
+    const hello = name.trim() ? (en ? `Hello ${name.trim()},` : `Merhaba ${name.trim()},`) : en ? 'Hello,' : 'Merhaba,';
+    try {
+      await this.mailer.send(
+        en
+          ? {
+              to,
+              subject: 'Renoda — your account was deleted',
+              text: `${hello}\n\nYour Renoda account was closed at your request and you were signed out everywhere. Your rooms, designs, object photos and generated 3D models are removed; the remaining records are erased for good by ${date}.\n\nIf this was not you, write to us right away.`,
+            }
+          : {
+              to,
+              subject: 'Renoda — hesabın silindi',
+              text: `${hello}\n\nRenoda hesabın isteğin üzerine kapatıldı ve tüm oturumların sonlandırıldı. Odaların, tasarımların, nesne fotoğrafların ve oluşturulan 3D modeller silindi; kalan kayıtlar en geç ${date} tarihinde kalıcı olarak silinecek.\n\nBu işlemi sen yapmadıysan hemen bize yaz.`,
+            },
+      );
+    } catch (err) {
+      this.log.error({ err: (err as Error).message.replaceAll(to, '<address>') }, 'account-deleted mail failed');
+    }
+  }
+
   private async safeSend(message: Parameters<MailerPort['send']>[0]): Promise<void> {
     try {
       await this.mailer.send(message);

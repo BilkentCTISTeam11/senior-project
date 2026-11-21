@@ -6,7 +6,8 @@
  * wall/ceiling items flush → settle floor items on their local floor → re-support surface guests). The editor's `load`
  * and `relevelForRoom` use `settleFloorItems` and `resupportGuests` from here too, so the three agree. Pure.
  */
-import { type CapturedObject, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
+import { type CapturedObject, type PlacedItem, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
+import { beddingLayerItemOf, beddingLayerY, isLowerBeddingLayer } from './bedding';
 import { effectiveCapturedObjects } from './capturedEdits';
 import { isAboveCeiling, liftUnderCeiling, localCeilingOver, verticalFit, type FitProduct } from './ceilingFit';
 import { itemDims } from './itemDims';
@@ -15,6 +16,7 @@ import { floorElevationAt } from './raisedAreas';
 import { ceilingRecessGeometry, type CeilingClearanceDetails } from './recessCeiling';
 import { isCeilingRecessGuest, isRecessGuest, recessPlacement, type RecessRootGeometryMap } from './recessPlacement';
 import { surfaceHostOf, surfaceItemIndex } from './surfaceBindings';
+import { beddingLayerOf } from './softHost';
 import { itemSurfaceSupport, surfaceGuestBase } from './surfacePlacement';
 import { SURFACE_BASE_TOLERANCE } from './surfaceSupport';
 import { deriveRuns } from './runs/layout';
@@ -37,6 +39,9 @@ function fitProductsOf(dims: Dims): Record<string, FitProduct> {
  * top (a recessed guest at its derived base) when that differs by more than `SURFACE_BASE_TOLERANCE`; a guest whose host
  * or support cannot be resolved keeps its pose (the validator reports it). Each guest is resolved against the input
  * items. Returns the same scene object when nothing moves.
+ *
+ * 66-D: an upper bedding layer (throw, pillow) is layer-aware: it rests on the lower layers it overlaps (a pillow on a
+ * bedspread keeps its lift), not on the flat seat plane. Every other guest is re-seated exactly as before.
  */
 export function resupportGuests(
   room: Pick<RoomDocument, 'floorPolygon'>,
@@ -55,6 +60,7 @@ export function resupportGuests(
     const hd = host && itemDims(host, dims);
     const gd = itemDims(guest, dims);
     if (!host || !hd || !gd) return guest;
+    if (upperBedding(gd)) return guest; // the layer pass below re-seats it on the lower layers
     let y: number | null = null;
     if (isRecessGuest(gd)) {
       const placement = recessPlacement(scene, dims, guest, host, room.floorPolygon, rootGeometry);
@@ -67,7 +73,41 @@ export function resupportGuests(
     changed = true;
     return { ...guest, position: { ...guest.position, y } };
   });
-  return changed ? { ...scene, items } : scene;
+  // 66-D layer pass: the upper bedding layers, lowest first so a pillow over a throw over a duvet stacks.
+  const upper = items
+    .filter((guest) => guest.anchor === 'SURFACE' && !runOwned(guest) && scene.items.filter((i) => i.id === guest.id).length === 1)
+    .map((guest) => ({ guest, gd: itemDims(guest, dims) }))
+    .filter((entry): entry is { guest: PlacedItem; gd: ProductDims } => !!entry.gd && upperBedding(entry.gd))
+    .sort((a, b) => beddingLayerOf(a.gd.categorySlug)! - beddingLayerOf(b.gd.categorySlug)!);
+  let current = items;
+  for (const { guest, gd } of upper) {
+    const host = surfaceHostOf(guest, index);
+    const hd = host && itemDims(host, dims);
+    if (!host || !hd) continue;
+    const support = itemSurfaceSupport(host, hd, guest, gd, room.floorPolygon);
+    if (!support.supported) continue;
+    const seat = surfaceGuestBase(support.topY);
+    const lower = current
+      .filter((sibling) => sibling.id !== guest.id && sibling.parentItemId === host.id && sibling.anchor === 'SURFACE')
+      .flatMap((sibling) => {
+        const sd = itemDims(sibling, dims);
+        return sd && isLowerBeddingLayer(gd.categorySlug, sd.categorySlug) ? [beddingLayerItemOf(sibling, sd, room.floorPolygon)] : [];
+      });
+    const y =
+      lower.length === 0
+        ? seat
+        : beddingLayerY(seat, { footprint: beddingLayerItemOf(guest, gd, room.floorPolygon).footprint, categorySlug: gd.categorySlug }, lower, support.range?.max ?? Infinity);
+    const now = current.find((item) => item.id === guest.id)!;
+    if (Math.abs(y - now.position.y) <= SURFACE_BASE_TOLERANCE) continue;
+    changed = true;
+    current = current.map((item) => (item.id === guest.id ? { ...item, position: { ...item.position, y } } : item));
+  }
+  return changed ? { ...scene, items: current } : scene;
+}
+
+/** An upper bedding layer (throw, pillow) that is not a recess guest: the guests the layer pass seats. */
+function upperBedding(gd: ProductDims): boolean {
+  return (beddingLayerOf(gd.categorySlug) ?? 0) > 0 && !isRecessGuest(gd) && !gd.recessPlacementReason;
 }
 
 /**
@@ -157,7 +197,7 @@ export function capturedOverflows(room: RoomDocument, scene: Pick<SceneDocument,
 
 /** CV2-04g (S2b): why a placed recessed spot no longer holds under a ceiling: the drop under it got too shallow or moved away. */
 export interface RecessDropFailure {
-  reason: 'recess-clearance' | 'recess-margin';
+  reason: 'recess-clearance' | 'recess-margin' | 'recess-slab';
   details?: CeilingClearanceDetails;
 }
 
@@ -179,6 +219,8 @@ export function recessDropFailures(room: RoomDocument, scene: SceneDocument, dim
     if (geometry.reason === 'recess-clearance')
       out.set(item.id, { reason: 'recess-clearance', ...(geometry.details ? { details: geometry.details } : {}) });
     else if (geometry.reason === 'recess-margin') out.set(item.id, { reason: 'recess-margin' });
+    // LV-8d-3: a room edit that turns the plane under a spot into a thin slab leaves the spot without a host (no recess in a slab).
+    else if (geometry.reason === 'recess-slab') out.set(item.id, { reason: 'recess-slab' });
   }
   return out;
 }

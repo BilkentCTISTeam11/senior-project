@@ -1,7 +1,27 @@
-import { type AnchorType, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
-import { openingOfRail, openingTakesCurtainRail, railAt } from './curtainRails';
-import { fixtureOn, lumenScale } from './defaultSpotProduct';
+import {
+  type AnchorType,
+  type CapturedObject,
+  type FixtureLight,
+  type LightOptic,
+  type PlacedItem,
+  type RoomDocument,
+  type SceneDocument,
+  toCaptureKey,
+} from '@keyif/scene-schema';
+import type { CurtainLayerRole } from './curtainLayers';
+import { layerOfCurtain, openingOfRail, openingTakesCurtainRail, railAt } from './curtainRails';
+import { effectiveCapturedObjects } from './capturedEdits';
+import { fixtureOn, isDefaultSpot, lumenScale } from './defaultSpotProduct';
+import {
+  effectiveLook,
+  legacyHalfAngleDeg,
+  SPOT_MAX_HALF_ANGLE_DEG,
+  spotOptics,
+  storedLookKey,
+  type StoredLook,
+} from './spotOptics';
 import { placedItemRotationY } from './geometry';
+import { ovalAim, washGeometry, type WashGeometry } from './washOptics';
 import { wallsOf } from './polygon';
 import { itemDims } from './itemDims';
 import type { ParamDims } from './paramQuant';
@@ -171,6 +191,8 @@ export const SPOT_MERGE_RADIUS_XZ = 1.5;
 export const SPOT_MERGE_DELTA_Y = 0.3;
 /** A merged spot's cone widens by this many degrees (capped at 90°) so the pool covers its members. */
 export const SPOT_MERGE_WIDEN_DEG = 10;
+/** CV2-20 (14.6): the slot rank of a user-chosen OVAL / WASH spot, between PENDANT (1) and SPOT (2). */
+export const SPOT_CHOSEN_COOKIE_RANK = 1.5;
 export const POINT_DECAY = 2;
 export const EXTERIOR_DAYLIGHT_INTENSITY = 1.6;
 export const DAYLIGHT_WHITE = '#fff6e6';
@@ -329,7 +351,7 @@ export interface RoomBounds {
   radius: number;
 }
 
-export function roomBounds(room: RoomDocument): RoomBounds {
+export function roomBounds(room: Pick<RoomDocument, 'floorPolygon' | 'ceilingHeight'>): RoomBounds {
   const xs = room.floorPolygon.map((point) => point[0]);
   const zs = room.floorPolygon.map((point) => point[1]);
   const minX = Math.min(...xs);
@@ -352,6 +374,8 @@ export function roomBounds(room: RoomDocument): RoomBounds {
 
 export interface ResolvedFixtureLight {
   itemId: string;
+  /** M9-1c2-c: true on a light from a captured object (never casts a shadow, never in a shadow slot); absent on every item light. */
+  captured?: true;
   slot: number;
   fixtureType: FixtureType;
   position: [number, number, number];
@@ -378,6 +402,14 @@ export interface ResolvedFixtureLight {
    * front (on a wall: the wall's inward normal). `rotationY` is the placed yaw (`placedItemRotationY`).
    */
   area?: { width: number; height: number; rotationY: number; facing: 'down' | 'room' };
+  /**
+   * CV2-20 20b: this spot wears a cookie (a `SpotLight.map`): `oval` (an elliptical pool, long axis along the item's yaw) or `wash` (a
+   * gradient that evens out the wall it is aimed at). Present only when `resolveFixtureLights` ran with `cookieOptics` and the stored optic is
+   * OVAL, or WASH on a spot within reach of a wall. The renderer draws it only while it has a map to spend (`COOKIE_SLOTS`); otherwise a plain cone.
+   */
+  cookie?: 'oval' | 'wash';
+  /** `wash` only: what the cookie texture is made from (the wall distance and the light height, metres, and the cone's half-angle, radians). */
+  cookieWash?: { distance: number; height: number; halfAngle: number };
 }
 
 interface LightDraft {
@@ -392,6 +424,185 @@ interface LightDraft {
   penumbra?: number;
   members?: string[];
   area?: ResolvedFixtureLight['area'];
+  /** M9-1c2-c: the light comes from a captured object (`itemId` is `cap:<objectId>`). */
+  captured?: true;
+  cookie?: 'oval' | 'wash';
+  cookieWash?: ResolvedFixtureLight['cookieWash'];
+  /** CV2-20: what the SPOT's stored fields say (merge key, optic); never part of the resolved output. */
+  look?: SpotLook;
+}
+
+/**
+ * CV2-20 (spec 14.6): the stored `beam` / `optic` of a SPOT, as saved (never the product-constrained values, so the lit set and the
+ * slot order do not depend on what a product accepts, 14.5). `explicit` is false for a legacy entry: it merges exactly as before.
+ */
+interface SpotLook {
+  explicit: boolean;
+  /** `(angle, penumbra, cookie, colour)` of the stored values; two units with an explicit member merge only when these are equal. */
+  key: string;
+  optic?: string;
+}
+
+/** LV-8i-0: an emitting fixture type (not `NONE`). */
+export type RenderFixtureType = Exclude<FixtureType, 'NONE'>;
+
+/** LV-8i-0: stage-2 inputs of a draft (live mapping only, not for renderers); a captured light has no item or dims. */
+export interface FixtureDraftSource {
+  item?: PlacedItem;
+  dims?: FixtureDims;
+  override: FixtureLight | undefined;
+  profile: FixtureProfile;
+  /** The live view's light position (a room-facing PANEL/LINEAR draws its cone elsewhere than `FixtureDraft.position`). */
+  position?: [number, number, number];
+}
+
+/**
+ * LV-8i-0 stage 1: one lit source in physical terms, before the live-only mapping (gain, budget, merge, cap). Read by
+ * `resolveFixtureLights` (stage 2) and `renderLights`. Only sources lit by today's rules have a draft (an off one has none).
+ */
+export interface FixtureDraft {
+  /** Item id, or `cap:<objectId>`. */
+  itemId: string;
+  captured: boolean;
+  /** `isDefaultSpot`; never for a captured light. */
+  defaultSpot: boolean;
+  fixtureType: RenderFixtureType;
+  /** Absent for a captured light. */
+  productId?: string;
+  /** Metres, room frame: the live light position (a room-facing PANEL/LINEAR: its body's mid-height). */
+  position: [number, number, number];
+  /** Unit direction it shines in (a spot: its aim, OVAL/WASH included). */
+  aim: [number, number, number];
+  /** `placedItemRotationY`; a captured object's own. */
+  rotationY: number;
+  anchor: AnchorType | undefined;
+  /** Body size (m). */
+  size: { width: number; depth: number; height: number };
+  /** SPOT: full beam angle (deg) after the product constraint and the optic. */
+  beamDeg?: number;
+  /** SPOT: effective optic, `CLEAR` when none (a WASH out of reach of a wall is `CLEAR`). */
+  optic?: LightOptic;
+  /** LV-8i: SPOT soft-edge hint 0..1 from `spotOptics`, only for a spot with an explicit beam/optic (a legacy spot has none). A live-fake value. */
+  penumbra?: number;
+  /** User colour temperature (K); absent = default. */
+  colorTempK?: number;
+  /** User multiplier (`FixtureLight.intensity`, default 1). */
+  intensityMul: number;
+  source: FixtureDraftSource;
+}
+
+/** LV-8i-0: a draft of a placed item (item and dims present). */
+export type ItemFixtureDraft = FixtureDraft & {
+  source: FixtureDraftSource & { item: PlacedItem; dims: FixtureDims; position: [number, number, number] };
+};
+
+const AIM_DOWN: [number, number, number] = [0, -1, 0];
+const AIM_UP: [number, number, number] = [0, 1, 0];
+
+/** LV-8i-0: aim. Spot, chandelier, pendant, ceiling: down (as live); PANEL/LINEAR/SCONCE, wall: along the front; the rest: up. */
+function aimOf(type: FixtureType, anchor: AnchorType | undefined, rotationY: number): [number, number, number] {
+  if (type === 'SPOT' || type === 'CHANDELIER' || type === 'PENDANT' || anchor === 'CEILING') return AIM_DOWN;
+  if (type === 'PANEL' || type === 'LINEAR' || type === 'SCONCE' || anchor === 'WALL') return [Math.sin(rotationY), 0, Math.cos(rotationY)];
+  return AIM_UP;
+}
+
+const unitFrom = (from: readonly number[], to: readonly number[]): [number, number, number] => {
+  const d = [to[0]! - from[0]!, to[1]! - from[1]!, to[2]! - from[2]!];
+  const length = Math.hypot(d[0]!, d[1]!, d[2]!) || 1;
+  return [d[0]! / length, d[1]! / length, d[2]! / length];
+};
+
+/** LV-8i-0: a SPOT's beam, optic and aim; mirrors the live cone choice but always resolves OVAL/WASH (`cookieOptics` is a renderer capability). */
+function spotPhysics(
+  room: RoomDocument,
+  item: PlacedItem,
+  position: [number, number, number],
+  rotationY: number,
+  angle: number | undefined,
+  effective: StoredLook,
+): { beamDeg: number; optic: LightOptic; aim: [number, number, number]; penumbra?: number } {
+  if (effective.beam === undefined && effective.optic === undefined)
+    return { beamDeg: 2 * legacyHalfAngleDeg(angle), optic: 'CLEAR', aim: AIM_DOWN };
+  const beamDeg = effective.beam ?? 2 * legacyHalfAngleDeg(angle);
+  let optic: LightOptic = effective.optic ?? 'CLEAR';
+  let aim = AIM_DOWN;
+  let wash: { halfAngleDeg: number } | undefined;
+  if (optic === 'OVAL') aim = unitFrom(position, ovalAim(position, rotationY).target);
+  else if (optic === 'WASH') {
+    const geometry = washGeometry(room, item, position);
+    if (geometry) {
+      aim = unitFrom(position, geometry.target);
+      wash = { halfAngleDeg: geometry.halfAngleDeg };
+    } else optic = 'CLEAR';
+  }
+  const optics = spotOptics({ beamDeg, optic, ...(wash ? { wash } : {}) });
+  return { beamDeg: 2 * degrees(optics.angle), optic, aim, penumbra: optics.penumbra };
+}
+
+/** LV-8i-0 stage 1 (items): lit placed fixtures in item order (type not `NONE`, own switch, default-spots switch); no merge, budget or sort. */
+export function itemFixtureDrafts(input: {
+  room: RoomDocument;
+  scene: SceneDocument;
+  fixtures: ReadonlyMap<string, FixtureDims>;
+}): ItemFixtureDraft[] {
+  const fixtureOverrides = new Map(
+    input.scene.lighting.fixtures?.map((fixture) => [fixture.itemId, fixture]),
+  );
+  return input.scene.items.flatMap((item): ItemFixtureDraft[] => {
+    const dims = itemDims(item, input.fixtures);
+    if (!dims || !isFixtureType(dims.fixtureType) || dims.fixtureType === 'NONE') return [];
+    const override = fixtureOverrides.get(item.id);
+    // CV2-16c2: the item's own switch and, for a default spot, the design-wide default-spots switch.
+    if (!fixtureOn(input.scene, item)) return [];
+    const type: RenderFixtureType = dims.fixtureType;
+    const profile = FIXTURE_PROFILES[type];
+    const wall =
+      item.wallIndex === undefined ? undefined : wallsOf(input.room.floorPolygon)[item.wallIndex];
+    const position: [number, number, number] = [
+      item.position.x + (wall?.inwardNormal[0] ?? 0) * profile.offsetOut,
+      item.position.y + dims.height * profile.heightFactor + profile.offsetY,
+      item.position.z + (wall?.inwardNormal[1] ?? 0) * profile.offsetOut,
+    ];
+    const rotationY = placedItemRotationY(item, input.room.floorPolygon);
+    let aim = aimOf(type, item.anchor, rotationY);
+    let spot: { beamDeg: number; optic: LightOptic; penumbra?: number } | undefined;
+    if (type === 'SPOT') {
+      const effective = effectiveLook(item.productId, { beam: override?.beam, optic: override?.optic });
+      const physics = spotPhysics(input.room, item, position, rotationY, override?.angle, effective);
+      aim = physics.aim;
+      spot = { beamDeg: physics.beamDeg, optic: physics.optic, ...(physics.penumbra === undefined ? {} : { penumbra: physics.penumbra }) };
+    }
+    // LV-8i: a room-facing PANEL/LINEAR emits from its mid-height (item.position.y is its bottom).
+    const roomFacing = (type === 'PANEL' || type === 'LINEAR') && item.anchor !== 'CEILING';
+    return [
+      {
+        itemId: item.id,
+        captured: false,
+        defaultSpot: isDefaultSpot(input.scene, item),
+        fixtureType: type,
+        productId: item.productId,
+        position: roomFacing ? [position[0], item.position.y + dims.height / 2, position[2]] : position,
+        aim,
+        rotationY,
+        anchor: item.anchor,
+        size: { width: dims.width, depth: dims.depth, height: dims.height },
+        ...(spot ?? {}),
+        ...(override?.colorTemp === undefined ? {} : { colorTempK: override.colorTemp }),
+        intensityMul: override?.intensity ?? 1,
+        source: { item, dims, override, profile, position },
+      },
+    ];
+  });
+}
+
+/** LV-8i-0 stage 1: every lit fixture (items, then captured unless `capturedLights` is false); no cap, budget or merge. */
+export function fixtureDrafts(input: {
+  room: RoomDocument;
+  scene: SceneDocument;
+  fixtures: ReadonlyMap<string, FixtureDims>;
+  capturedLights?: boolean;
+}): FixtureDraft[] {
+  return [...itemFixtureDrafts(input), ...(input.capturedLights === false ? [] : capturedFixtureDrafts(input))];
 }
 
 const below = (position: readonly [number, number, number]): [number, number, number] => [
@@ -400,37 +611,193 @@ const below = (position: readonly [number, number, number]): [number, number, nu
   position[2],
 ];
 
+/** M9-1c2-c: resolved-light / override-map id prefix of a light that comes from a captured object (`cap:<objectId>`). */
+export const CAPTURED_LIGHT_PREFIX = 'cap:';
+/** At most this many captured lights, nearest the room centre first. */
+export const MAX_CAPTURED_LIGHTS = 6;
+// (A hard cap only: the slots left after the shadow slots (4 on desktop, 5 on touch) are reached first.)
+/** A captured spot within this XZ distance of an enabled default spot is skipped (same light twice). */
+export const CAPTURED_SPOT_DEDUPE_XZ = 0.3;
+/** Tolerance (ARKit box noise) when comparing a scanned box top with the ceiling height. */
+const CAPTURED_CEILING_TOLERANCE = 0.15;
+
+/** Capture keys whose objects emit light, and the fixture profile each one uses. Never the RECESS_ENABLED path. */
+const CAPTURED_LIGHT_TYPES: Readonly<Record<string, FixtureType>> = {
+  'lighting.chandelier': 'CHANDELIER',
+  'lighting.pendant': 'PENDANT',
+  'lighting.spotlight': 'SPOT',
+  'lighting.wall_sconce': 'SCONCE',
+  'lighting.floor_lamp': 'FLOOR_LAMP',
+  'lighting.table_lamp': 'TABLE_LAMP',
+};
+
+export const capturedLightId = (objectId: string): string => `${CAPTURED_LIGHT_PREFIX}${objectId}`;
+
+/** The fixture type a captured object lights as, or undefined when it is not a light we emit from. */
+export function capturedLightType(object: Pick<CapturedObject, 'category' | 'rawCategory'>): FixtureType | undefined {
+  const key = toCaptureKey(object.category, undefined, object.rawCategory);
+  return CAPTURED_LIGHT_TYPES[key];
+}
+
+/**
+ * Whether a captured light shines now: the design-wide `capturedLightsOn` (absent = on) and the object's own override
+ * (`lighting.fixtures[]` entry keyed `cap:<objectId>`, absent = on). The default-spots switch never reads here.
+ */
+export function capturedFixtureOn(scene: Pick<SceneDocument, 'lighting'>, objectId: string): boolean {
+  if (scene.lighting.capturedLightsOn === false) return false;
+  const id = capturedLightId(objectId);
+  return scene.lighting.fixtures?.find((fixture) => fixture.itemId === id)?.on !== false;
+}
+
+/**
+ * Roomplan beam guard: a ceiling light is valid only when its top is at or below `ceilingHeight - drop`; never emit from inside a
+ * hanging wall (beam). TODO(M9-roomplan): this branch has no WALL `drop` data yet, so callers pass 0 and only the ceiling height
+ * is checked. When the field lands, pass `drop` only for a beam whose footprint contains the object (not the room's largest drop).
+ */
+export function capturedLightInsideBeam(room: Pick<RoomDocument, 'ceilingHeight'>, object: CapturedObject, drop = 0): boolean {
+  return object.position.y + object.height > room.ceilingHeight - drop + CAPTURED_CEILING_TOLERANCE;
+}
+
+type CapturedLightRoom = Pick<RoomDocument, 'floorPolygon' | 'ceilingHeight' | 'capturedObjects'>;
+type CapturedLightScene = Pick<SceneDocument, 'items' | 'lighting' | 'capturedEdits'>;
+
+/**
+ * The captured lights that really emit (beam guard, de-dupe and the cap applied) and the fixture type each lights as: for the UI
+ * count (switches ignored, so the control stays visible when off) and the illuminance estimate (`respectSwitches`). `freeSlots` is
+ * the room left after the item lights and the shadow slots; omitted = the hard cap.
+ */
+export function emittingCapturedLights(
+  input: { room: CapturedLightRoom; scene: CapturedLightScene },
+  options: { freeSlots?: number; respectSwitches?: boolean } = {},
+): { id: string; fixtureType: FixtureType }[] {
+  return capturedLightDrafts(
+    input,
+    roomBounds(input.room),
+    options.freeSlots ?? MAX_CAPTURED_LIGHTS,
+    options.respectSwitches !== true,
+  ).map((draft) => ({ id: draft.itemId, fixtureType: draft.fixtureType }));
+}
+
+/** `emittingCapturedLights` ids with the real free slots of a budget (items resolved without captured lights). */
+export function emittingCapturedLightIds(input: {
+  room: RoomDocument;
+  scene: SceneDocument;
+  fixtures: ReadonlyMap<string, FixtureDims>;
+  budget: LightBudget;
+}): string[] {
+  const items = resolveFixtureLights({ ...input, capturedLights: false }).length;
+  const freeSlots = input.budget.interiorSlots - Math.max(items, input.budget.interiorShadows);
+  return emittingCapturedLights(input, { freeSlots }).map((light) => light.id);
+}
+
+/**
+ * LV-8i-0 stage 1 (captured): lit sources by the physical rules only (visible, light category, beam guard, default-spot de-dupe, the
+ * two switches), in object order; no cap, count or sort (stage 2). `ignoreSwitches` skips the switches (UI count).
+ */
+export function capturedFixtureDrafts(
+  input: { room: CapturedLightRoom; scene: CapturedLightScene },
+  ignoreSwitches = false,
+): FixtureDraft[] {
+  if (!ignoreSwitches && input.scene.lighting.capturedLightsOn === false) return [];
+  const objects = effectiveCapturedObjects(input.room, input.scene);
+  if (!objects.length) return [];
+  const overrides = new Map(input.scene.lighting.fixtures?.map((fixture) => [fixture.itemId, fixture]));
+  // Enabled default spots are placed items (not captured): a scanned spot at the same place is the same light.
+  const defaultSpots = input.scene.items.filter((item) => isDefaultSpot(input.scene, item) && fixtureOn(input.scene, item));
+  const drafts: FixtureDraft[] = [];
+  for (const object of objects) {
+    const type = object.visible === false ? undefined : capturedLightType(object);
+    if (!type || (!ignoreSwitches && !capturedFixtureOn(input.scene, object.id))) continue;
+    if ((type === 'CHANDELIER' || type === 'PENDANT' || type === 'SPOT') && capturedLightInsideBeam(input.room, object)) continue;
+    const profile = FIXTURE_PROFILES[type];
+    const { x, y, z } = object.position;
+    // Chandelier / pendant emit from the box bottom centre (the measured box, not the ceiling anchor point). A spot emits from the
+    // box TOP (= the ceiling), unlike the item SPOT profile, which sits `offsetY` below its item's origin.
+    const position: [number, number, number] = [
+      x,
+      type === 'SPOT' ? y + object.height : y + object.height * profile.heightFactor + profile.offsetY,
+      z,
+    ];
+    if (type === 'SPOT' && defaultSpots.some((spot) => Math.hypot(spot.position.x - x, spot.position.z - z) <= CAPTURED_SPOT_DEDUPE_XZ))
+      continue;
+    const override = overrides.get(capturedLightId(object.id));
+    drafts.push({
+      itemId: capturedLightId(object.id),
+      captured: true,
+      defaultSpot: false,
+      fixtureType: type as RenderFixtureType,
+      position,
+      aim: aimOf(type, object.anchor, object.rotationY),
+      rotationY: object.rotationY,
+      anchor: object.anchor,
+      size: { width: object.width, depth: object.depth, height: object.height },
+      ...(type === 'SPOT' ? { beamDeg: 2 * legacyHalfAngleDeg(override?.angle), optic: 'CLEAR' as const } : {}),
+      ...(override?.colorTemp === undefined ? {} : { colorTempK: override.colorTemp }),
+      intensityMul: override?.intensity ?? 1,
+      source: { override, profile },
+    });
+  }
+  return drafts;
+}
+
+/** LV-8i-0 stage 2 (captured, live only): drafts as live lights: non-physical gain, nearest the centre first, capped by the free slots. */
+function capturedLightDrafts(
+  input: { room: CapturedLightRoom; scene: CapturedLightScene; defaults?: { color?: string; intensity?: number } },
+  bounds: RoomBounds,
+  freeSlots: number,
+  ignoreSwitches = false,
+): LightDraft[] {
+  const limit = Math.min(MAX_CAPTURED_LIGHTS, freeSlots);
+  if (limit <= 0) return [];
+  const drafts: LightDraft[] = capturedFixtureDrafts(input, ignoreSwitches).map((fixture) => {
+    const { override, profile } = fixture.source;
+    const draft: LightDraft = {
+      itemId: fixture.itemId,
+      fixtureType: fixture.fixtureType,
+      position: fixture.position,
+      color: override?.colorTemp === undefined ? (input.defaults?.color ?? DEFAULT_FIXTURE_COLOR) : kelvinToHex(override.colorTemp),
+      intensity: (input.defaults?.intensity ?? DEFAULT_FIXTURE_INTENSITY) * profile.gain * (override?.intensity ?? 1),
+      distance: profile.distance,
+      captured: true,
+    };
+    return fixture.fixtureType === 'SPOT'
+      ? { ...draft, angle: radians(clamp(override?.angle ?? SPOT_DEFAULT_ANGLE_DEG, 10, 90)), target: below(fixture.position) }
+      : draft;
+  });
+  const d2 = (draft: LightDraft) => (draft.position[0] - bounds.cx) ** 2 + (draft.position[2] - bounds.cz) ** 2;
+  return drafts.sort((a, b) => d2(a) - d2(b) || a.itemId.localeCompare(b.itemId)).slice(0, limit);
+}
+
 export function resolveFixtureLights(input: {
   room: RoomDocument;
   scene: SceneDocument;
   fixtures: ReadonlyMap<string, FixtureDims>;
   defaults?: { color?: string; intensity?: number };
   budget: LightBudget;
+  /** M9-1c2-c: false leaves the lights of captured objects out (layout and default-spot simulations); default true. */
+  capturedLights?: boolean;
+  /**
+   * CV2-20 20b: resolve a stored OVAL / WASH into its cookie light (aim, cone, gain, `cookie`). Off (the default) keeps the 20a behaviour:
+   * they draw as the bare spot. The editor turns it on once its renderer can draw cookies (`renderCapabilities.cookieOptics`).
+   */
+  cookieOptics?: boolean;
 }): ResolvedFixtureLight[] {
   const bounds = roomBounds(input.room);
   const legacy = input.scene.lighting.fixtureItemId;
-  const fixtureOverrides = new Map(
-    input.scene.lighting.fixtures?.map((fixture) => [fixture.itemId, fixture]),
-  );
-  const candidates = input.scene.items.flatMap((item) => {
-    const dims = itemDims(item, input.fixtures);
-    if (!dims || !isFixtureType(dims.fixtureType) || dims.fixtureType === 'NONE') return [];
-    const override = fixtureOverrides.get(item.id);
-    // CV2-16c2: the item's own switch and, for a default spot, the design-wide default-spots switch.
-    if (!fixtureOn(input.scene, item)) return [];
-    const profile = FIXTURE_PROFILES[dims.fixtureType];
-    const wall =
-      item.wallIndex === undefined ? undefined : wallsOf(input.room.floorPolygon)[item.wallIndex];
-    const position: [number, number, number] = [
-      item.position.x + (wall?.inwardNormal[0] ?? 0) * profile.offsetOut,
-      item.position.y + dims.height * profile.heightFactor + profile.offsetY,
-      item.position.z + (wall?.inwardNormal[1] ?? 0) * profile.offsetOut,
-    ];
-    return [{ item, dims, override, profile, position }];
-  });
+  // LV-8i-0 stage 1: the lit placed fixtures; stage 2 below is the live-only mapping (rank, gain, budget, merge).
+  const candidates = itemFixtureDrafts(input).map((draft) => draft.source);
+  // CV2-20 (14.6): a user-chosen OVAL / WASH spot ranks 1.5 (after CHANDELIER 0 and PENDANT 1, before SPOT 2); a default spot never does (14.14.6).
+  const rank = (c: (typeof candidates)[number]) =>
+    c.item.id === legacy
+      ? -1
+      : c.dims.fixtureType === 'SPOT' &&
+          (c.override?.optic === 'OVAL' || c.override?.optic === 'WASH') &&
+          !isDefaultSpot(input.scene, c.item)
+        ? SPOT_CHOSEN_COOKIE_RANK
+        : c.profile.shadowRank;
   candidates.sort((a, b) => {
-    const aPriority = a.item.id === legacy ? -1 : a.profile.shadowRank;
-    const bPriority = b.item.id === legacy ? -1 : b.profile.shadowRank;
+    const aPriority = rank(a);
+    const bPriority = rank(b);
     if (aPriority !== bPriority) return aPriority - bPriority;
     const aDistance = (a.position[0] - bounds.cx) ** 2 + (a.position[2] - bounds.cz) ** 2;
     const bDistance = (b.position[0] - bounds.cx) ** 2 + (b.position[2] - bounds.cz) ** 2;
@@ -456,14 +823,69 @@ export function resolveFixtureLights(input: {
         lumenScale(candidate.item.productId, type),
       distance: candidate.profile.distance,
     };
-    if (type === 'SPOT')
+    if (type === 'SPOT') {
+      const override = candidate.override;
+      const look = spotLookOf(override, base.color);
+      // CV2-20 (6.5): the product-constrained values. No `beam` and no `optic` (or both ignored) is the legacy look, byte for byte.
+      const effective = effectiveLook(candidate.item.productId, { beam: override?.beam, optic: override?.optic });
+      if (effective.beam === undefined && effective.optic === undefined)
+        return [
+          {
+            ...base,
+            angle: radians(clamp(override?.angle ?? SPOT_DEFAULT_ANGLE_DEG, 10, 90)),
+            target: below(candidate.position),
+            look,
+          },
+        ];
+      const beamDeg = effective.beam ?? 2 * legacyHalfAngleDeg(override?.angle);
+      // OVAL and WASH draw as the bare spot (CLEAR) unless the renderer can draw cookies (`cookieOptics`); a WASH out of reach of a wall
+      // falls back to CLEAR as well (the stored choice stays, so moving the spot back brings it back).
+      if (input.cookieOptics && (effective.optic === 'OVAL' || effective.optic === 'WASH')) {
+        if (effective.optic === 'OVAL') {
+          const optics = spotOptics({ beamDeg, optic: 'OVAL' });
+          const aim = ovalAim(candidate.position, placedItemRotationY(candidate.item, input.room.floorPolygon));
+          return [
+            {
+              ...base,
+              intensity: base.intensity * optics.gain,
+              angle: optics.angle,
+              ...(optics.penumbra === SPOT_PENUMBRA ? {} : { penumbra: optics.penumbra }),
+              target: aim.target,
+              cookie: 'oval' as const,
+              look,
+            },
+          ];
+        }
+        const wash: WashGeometry | null = washGeometry(input.room, candidate.item, candidate.position);
+        if (wash) {
+          const optics = spotOptics({ beamDeg, optic: 'WASH', wash: { halfAngleDeg: wash.halfAngleDeg } });
+          return [
+            {
+              ...base,
+              intensity: base.intensity * optics.gain,
+              angle: optics.angle,
+              penumbra: optics.penumbra,
+              target: wash.target,
+              cookie: 'wash' as const,
+              cookieWash: { distance: wash.distance, height: candidate.position[1], halfAngle: optics.angle },
+              look,
+            },
+          ];
+        }
+      }
+      const drawn = effective.optic === 'OVAL' || effective.optic === 'WASH' ? undefined : effective.optic;
+      const optics = spotOptics({ beamDeg, optic: drawn ?? 'CLEAR' });
       return [
         {
           ...base,
-          angle: radians(clamp(candidate.override?.angle ?? SPOT_DEFAULT_ANGLE_DEG, 10, 90)),
+          intensity: base.intensity * optics.gain,
+          angle: optics.angle,
+          ...(optics.penumbra === SPOT_PENUMBRA ? {} : { penumbra: optics.penumbra }),
           target: below(candidate.position),
+          look,
         },
       ];
+    }
     if (type !== 'PANEL' && type !== 'LINEAR') return [base];
     const { width, depth, height } = candidate.dims;
     // The placed yaw: a wall item faces the wall's inward normal whatever its stored rotation (as the editor draws it).
@@ -514,8 +936,24 @@ export function resolveFixtureLights(input: {
     };
     return [half(-1), half(1)];
   });
-  const lights = drafts.length > input.budget.interiorSlots ? mergeSpots(drafts, legacy, input.budget.interiorSlots) : drafts;
-  return lights.slice(0, input.budget.interiorSlots).map((light, slot) => ({
+  const itemLights = (
+    drafts.length > input.budget.interiorSlots ? mergeSpots(drafts, legacy, input.budget.interiorSlots) : drafts
+  ).slice(0, input.budget.interiorSlots);
+  // M9-1c2-c: captured lights sort after every item light and start at slot max(items, interiorShadows), so they never occupy a
+  // shadow slot (the shadow-caster set, hence the shader programs, is the same with captured lights on or off). `slot` is explicit;
+  // the array may therefore skip slot numbers, and consumers look a slot up by its `slot` field.
+  const capturedStart = Math.max(itemLights.length, input.budget.interiorShadows);
+  const lights = [
+    ...itemLights.map((light, slot) => ({ light, slot })),
+    ...(input.capturedLights === false
+      ? []
+      : capturedLightDrafts(input, bounds, Math.max(0, input.budget.interiorSlots - capturedStart))
+    ).map((light, n) => ({
+      light,
+      slot: capturedStart + n,
+    })),
+  ];
+  return lights.map(({ light, slot }) => ({
     itemId: light.itemId,
     slot,
     fixtureType: light.fixtureType,
@@ -524,12 +962,28 @@ export function resolveFixtureLights(input: {
     intensity: light.intensity,
     distance: light.distance,
     decay: POINT_DECAY,
-    castShadow: slot < input.budget.interiorShadows,
+    castShadow: light.captured !== true && slot < input.budget.interiorShadows,
     ...(light.angle !== undefined ? { angle: light.angle, target: light.target! } : {}),
     ...(light.penumbra !== undefined ? { penumbra: light.penumbra } : {}),
     ...(light.members ? { members: light.members } : {}),
     ...(light.area ? { area: light.area } : {}),
+    ...(light.captured ? { captured: true as const } : {}),
+    ...(light.cookie ? { cookie: light.cookie } : {}),
+    ...(light.cookieWash ? { cookieWash: light.cookieWash } : {}),
   }));
+}
+
+/** The stored look of a SPOT entry (spec 14.6): `explicit` when it carries a `beam` or an `optic`; the key is over the STORED values. */
+function spotLookOf(
+  override: (StoredLook & { angle?: number }) | undefined,
+  color: string,
+): SpotLook {
+  const explicit = override?.beam !== undefined || override?.optic !== undefined;
+  return {
+    explicit,
+    key: storedLookKey(override, color),
+    ...(override?.optic === undefined ? {} : { optic: override.optic }),
+  };
 }
 
 /**
@@ -543,7 +997,10 @@ export function resolveFixtureLights(input: {
 function mergeSpots(drafts: readonly LightDraft[], legacy: string | null | undefined, slots: number): LightDraft[] {
   type Unit = { light: LightDraft; members: LightDraft[] };
   const units: Unit[] = drafts.map((light) => ({ light, members: [light] }));
-  const mergeable = (u: Unit) => u.light.fixtureType === 'SPOT' && !u.members.some((m) => m.itemId === legacy);
+  // OVAL and WASH never merge (orientation / wall-bound, 14.6).
+  const cookieOptic = (m: LightDraft) => m.look?.optic === 'OVAL' || m.look?.optic === 'WASH';
+  const mergeable = (u: Unit) =>
+    u.light.fixtureType === 'SPOT' && !u.members.some((m) => m.itemId === legacy || cookieOptic(m));
   const centroidOf = (members: readonly LightDraft[]) =>
     [0, 1, 2].map((axis) => members.reduce((sum, m) => sum + m.position[axis]!, 0) / members.length) as [
       number,
@@ -564,6 +1021,8 @@ function mergeSpots(drafts: readonly LightDraft[], legacy: string | null | undef
         const distance = Math.hypot(a[0] - b[0], a[2] - b[2]);
         if (best && distance >= best.distance) continue;
         const members = [...units[i]!.members, ...units[j]!.members];
+        // CV2-20 (14.6): a pair with an explicit member merges only when every member has the same resolved look; legacy pairs as before.
+        if (members.some((m) => m.look?.explicit) && new Set(members.map((m) => m.look?.key)).size > 1) continue;
         const centroid = centroidOf(members);
         if (!members.every((m) => within(m.position, centroid))) continue;
         best = { i, j, distance, members, centroid };
@@ -574,6 +1033,13 @@ function mergeSpots(drafts: readonly LightDraft[], legacy: string | null | undef
     const first = members[0]!;
     const meanIntensity = members.reduce((sum, m) => sum + m.intensity, 0) / members.length;
     const widest = Math.max(...members.map((m) => m.angle ?? 0));
+    // CV2-20 (7.3): with an explicit member the widening is capped at 75° and skipped for a honeycomb (hard edge); legacy keeps +10°, 90°.
+    const explicit = members.some((m) => m.look?.explicit);
+    const widened = explicit
+      ? members.some((m) => m.look?.optic === 'HONEYCOMB')
+        ? widest
+        : Math.min(widest + radians(SPOT_MERGE_WIDEN_DEG), radians(SPOT_MAX_HALF_ANGLE_DEG))
+      : Math.min(widest + radians(SPOT_MERGE_WIDEN_DEG), Math.PI / 2);
     units[best.i] = {
       members,
       light: {
@@ -581,7 +1047,7 @@ function mergeSpots(drafts: readonly LightDraft[], legacy: string | null | undef
         position: centroid,
         intensity: meanIntensity * Math.sqrt(members.length),
         distance: Math.max(...members.map((m) => m.distance)),
-        angle: Math.min(widest + radians(SPOT_MERGE_WIDEN_DEG), Math.PI / 2),
+        angle: widened,
         target: below(centroid),
         members: members.map((m) => m.itemId),
       },
@@ -722,6 +1188,14 @@ export const WINDOW_FILL_GAIN = 3;
 export const WINDOW_FILL_MIN_FACING = 0.25;
 /** A window (or, CV2-16g1b-3, a glazed or open door; `admitsDaylight` filters) with a curtain hanging over it lets this share of its fill through. */
 export const WINDOW_FILL_CURTAIN_FACTOR = 0.35;
+/**
+ * CV2-21 R4: the share of a window's light one closed layer of a layered rail lets through, by role (SHEER 0.75, DRAPE 0.35 as the
+ * legacy factor, BLACKOUT 0.08). A rail without `layers` keeps `WINDOW_FILL_CURTAIN_FACTOR` whatever its curtains.
+ */
+export const CURTAIN_LAYER_TRANSMISSION: Readonly<Record<CurtainLayerRole, number>> = { SHEER: 0.75, DRAPE: 0.35, BLACKOUT: 0.08 };
+/** CV2-21: an open layer (`open` = 1) covers `1 - 0.75` of the window; the product over layers never goes below this share. */
+export const CURTAIN_OPEN_UNCOVER = 0.75;
+export const CURTAIN_LAYERED_MIN_FACTOR = 0.05;
 /** The fill sits this far inside the inner wall face, so it does not light the wall it is on. */
 export const WINDOW_FILL_INSET = 0.02;
 /** Colour of a fill on the side away from the sun: neutral sky light, not the sun's colour. */
@@ -777,10 +1251,18 @@ export interface WindowFillOptions {
    * floored at `GLAZED_DOOR_MIN_FILL`; an open one gets the full fill.
    */
   glazedOpenings?: ReadonlyMap<string, number>;
+  /**
+   * CV2-16g1b-1b-render: for a sliding door that keeps glass while open (a sürme's fixed pane), the share of the opening still glazed when it is
+   * open (0..1; `openGlazedShare`: the clear strip the moving pane leaves counts as full light). An open door listed here is scaled by that share
+   * (floored at `GLAZED_DOOR_MIN_FILL`, never below its shut share, so opening never lowers the fill); every other open door gets the full fill.
+   */
+  openGlazedOpenings?: ReadonlyMap<string, number>;
   /** Doors currently standing open (the editor's `openDoors`). */
   openDoors?: Readonly<Record<string, boolean | undefined>>;
   /** Curtain items: item id → width along the wall. A curtain over a window dims its fill. */
   curtains?: ReadonlyMap<string, number>;
+  /** CV2-21: the role of each curtain item (`curtainLayerRole`), read only on layered rails; absent = DRAPE. */
+  curtainRoles?: ReadonlyMap<string, CurtainLayerRole>;
   gain?: number;
 }
 
@@ -814,10 +1296,18 @@ export function windowFillLights(
     );
     const facing = sunXZ < 1e-3 ? WINDOW_FILL_MIN_FACING : clamp(outward, WINDOW_FILL_MIN_FACING, 1);
     const sunny = sunXZ >= 1e-3 && outward > 0;
-    const curtained = openingTakesCurtainRail(opening) && curtainCovers(opening, wall, scene, options.curtains, room.openings);
-    const glassShare = opening.type === 'DOOR' && !options.openDoors?.[opening.id]
-      ? options.glazedOpenings?.get(opening.id)
-      : undefined;
+    const curtained = openingTakesCurtainRail(opening)
+      ? curtainFactor(opening, wall, scene, options.curtains, options.curtainRoles, room.openings)
+      : 1;
+    // An open door admits full daylight, except a sliding one that keeps a fixed glazed part (`openGlazedOpenings`).
+    const shutShare = opening.type === 'DOOR' ? options.glazedOpenings?.get(opening.id) : undefined;
+    const openShare = options.openDoors?.[opening.id] ? options.openGlazedOpenings?.get(opening.id) : undefined;
+    // Opening never lowers the fill: an open share below the shut one (a caller's rounding) is lifted to it.
+    const glassShare = opening.type !== 'DOOR'
+      ? undefined
+      : options.openDoors?.[opening.id]
+        ? openShare === undefined ? undefined : Math.max(openShare, shutShare ?? 0)
+        : shutShare;
     const doorFactor = glassShare === undefined ? 1 : clamp(glassShare, GLAZED_DOOR_MIN_FILL, 1);
     const along = opening.offset + opening.width / 2;
     const position: [number, number, number] = [
@@ -834,7 +1324,7 @@ export function windowFillLights(
         width: opening.width,
         height: opening.height,
         intensity:
-          gain * exterior.sunIntensity * facing * doorFactor * (curtained ? WINDOW_FILL_CURTAIN_FACTOR : 1),
+          gain * exterior.sunIntensity * facing * doorFactor * curtained,
         color: sunny ? exterior.color : SKY_FILL_COLOR,
         facing,
       },
@@ -863,24 +1353,47 @@ function admitsDaylight(
   return finish?.style === 'GLAZED';
 }
 
-/** True when a curtain hangs from a rail on the opening's wall across any part of it (for a door: from a rail over that door). */
-function curtainCovers(
+/**
+ * The share of daylight the curtains over an opening let through (1 = none cover it). A curtain covers the opening when it hangs from a
+ * rail on its wall across any part of it (for a door: from a rail over that door). CV2-21 R4:
+ * - legacy rails (no `layers`): any covering curtain gives exactly `WINDOW_FILL_CURTAIN_FACTOR`, whatever its type and however many;
+ * - layered rails: the product over layers of `1 - cover_k * (1 - t_k)`, `cover_k = 1 - open_k * 0.75` (closed = 1), `t_k` the role's
+ *   transmission. Within one layer (a curtain beside another, or an unassigned one on layer 0) the curtains combine by coverage, never
+ *   multiplied: the layer takes the most blocking one. Clamped at `CURTAIN_LAYERED_MIN_FACTOR`.
+ */
+function curtainFactor(
   opening: RoomDocument['openings'][number],
   wall: ReturnType<typeof wallsOf>[number],
   scene: Pick<SceneDocument, 'items' | 'curtainRails'>,
   curtains: ReadonlyMap<string, number> | undefined,
+  roles: ReadonlyMap<string, CurtainLayerRole> | undefined,
   openings: readonly RoomDocument['openings'][number][],
-): boolean {
-  if (!curtains?.size) return false;
-  return scene.items.some((item) => {
+): number {
+  if (!curtains?.size) return 1;
+  let legacy = false;
+  const layers = new Map<string, number>();
+  for (const item of scene.items) {
     const width = curtains.get(item.id);
-    if (width === undefined || item.wallIndex !== opening.wallIndex) return false;
+    if (width === undefined || item.wallIndex !== opening.wallIndex) continue;
     const along =
       (item.position.x - wall.start[0]) * wall.dir[0] + (item.position.z - wall.start[1]) * wall.dir[1];
     const rail = railAt(scene.curtainRails, item.wallIndex, along);
-    if (!rail) return false;
+    if (!rail) continue;
     // CV2-16g1b-3: a door is dimmed only by a curtain on a rail over that door; a window's rail beside it never dims it.
-    if (opening.type === 'DOOR' && openingOfRail(rail, openings)?.id !== opening.id) return false;
-    return along + width / 2 > opening.offset && along - width / 2 < opening.offset + opening.width;
-  });
+    if (opening.type === 'DOOR' && openingOfRail(rail, openings)?.id !== opening.id) continue;
+    if (!(along + width / 2 > opening.offset && along - width / 2 < opening.offset + opening.width)) continue;
+    if (!rail.layers) {
+      legacy = true;
+      continue;
+    }
+    const k = layerOfCurtain(scene, rail.id, item.id) ?? 0;
+    const cover = 1 - (rail.layers[k]?.open ?? 0) * CURTAIN_OPEN_UNCOVER;
+    const factor = 1 - cover * (1 - CURTAIN_LAYER_TRANSMISSION[roles?.get(item.id) ?? 'DRAPE']);
+    const key = `${rail.id}#${k}`;
+    layers.set(key, Math.min(layers.get(key) ?? 1, factor));
+  }
+  if (layers.size === 0) return legacy ? WINDOW_FILL_CURTAIN_FACTOR : 1;
+  let product = legacy ? WINDOW_FILL_CURTAIN_FACTOR : 1;
+  for (const factor of layers.values()) product *= factor;
+  return Math.max(CURTAIN_LAYERED_MIN_FACTOR, product);
 }

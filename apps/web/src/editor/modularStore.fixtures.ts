@@ -1,25 +1,39 @@
 /** MOD-3b store-test fixtures (not part of the app bundle): the configurator's Bagley-like system placed into the editor store. */
 import {
+  addFreeModule,
   applyCompositionLayout,
   compositionFromChain,
   modularMappingKey,
   presetToComposition,
+  reanchorComposition,
   type ModularCatalog,
 } from '@keyif/scene-engine';
-import { emptyScene, type Composition, type PlacedItem, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
+import { emptyScene, type Composition, type CompositionPose, type PlacedItem, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { mod } from '../admin/modular.fixtures';
 import { buildConfiguratorData, counterIds } from '../configurator/modular.logic';
 import { SYSTEM_ID, mappingRow, payload, view as baseView } from '../configurator/modular.fixtures';
 import type { EditorProduct } from './editor.api';
-import { useEditorStore } from './editor.store';
+import { resetRotationBase, useEditorStore } from './editor.store';
 import { product, room as baseRoom } from './recessTestKit';
 
 export { SYSTEM_ID };
-/** The configurator's system plus a wide armless sofa, so a reconfigure can swap a middle module for one of another width. */
+/**
+ * The configurator's system plus a wide armless sofa, so a reconfigure can swap a middle module for one of another width, and
+ * (MOD-7 7b) a free `footrest` ottoman.
+ */
 const view = () =>
   baseView({
-    payload: { ...payload(), modules: [...payload().modules, mod('armless-sofa', 'ARMLESS', 2.092, 1.127)] },
-    mapping: [...baseView().mapping, mappingRow('armless-sofa', 'dove'), mappingRow('armless-sofa', 'linen')],
+    payload: {
+      ...payload(),
+      modules: [...payload().modules, mod('armless-sofa', 'ARMLESS', 2.092, 1.127), { ...mod('footrest', 'OTTOMAN', 0.93, 0.93), free: true as const }],
+    },
+    mapping: [
+      ...baseView().mapping,
+      mappingRow('armless-sofa', 'dove'),
+      mappingRow('armless-sofa', 'linen'),
+      mappingRow('footrest', 'dove'),
+      mappingRow('footrest', 'linen'),
+    ],
   });
 export const data = buildConfiguratorData(view())!;
 export const rev = data.rev;
@@ -63,6 +77,32 @@ export function storedGroup(
   return { comp, items: scene.items, scene };
 }
 
+/**
+ * MOD-7 7b: `storedGroup` plus a free footrest `o1` at its default pose (in front of the sofa) or at `pose`; the anchor may be
+ * moved to another member first (`anchor`), so re-basing is exercised.
+ */
+export function storedGroupWithOttoman(
+  options: { at?: { x: number; z: number }; pose?: CompositionPose; anchor?: string; rotationY?: number } = {},
+): { comp: Composition; scene: SceneDocument } {
+  const base = storedGroup(undefined, options.at ?? { x: 2.2, z: 1.2 });
+  let comp: Composition = { ...base.comp, rotationY: options.rotationY ?? 0 };
+  if (options.anchor) {
+    const moved = reanchorComposition(comp, rev, options.anchor);
+    if (!moved.ok) throw new Error(moved.reason);
+    comp = moved.comp;
+  }
+  const added = addFreeModule(comp, rev, 'footrest', data.mapping, () => 'o1', options.pose);
+  if (!added.ok) throw new Error(added.reason);
+  comp = added.comp;
+  const target = data.mapping.get(modularMappingKey('footrest', 'dove'))!;
+  const ottoman: PlacedItem = {
+    id: 'o1', productId: target.productId, variantId: target.variantId, assetVersion: 1,
+    position: { x: 0, y: 0, z: 0 }, rotationY: 0, anchor: 'FLOOR', origin: 'MANUAL', compositionId: comp.id,
+  };
+  const scene = applyCompositionLayout({ ...base.scene, items: [...base.scene.items, ottoman], compositions: [comp] }, comp.id, rev, baseRoom);
+  return { comp, scene };
+}
+
 export const guestOn = (id: string, hostId: string, scene: SceneDocument): PlacedItem => {
   const host = scene.items.find((i) => i.id === hostId)!;
   return {
@@ -80,6 +120,8 @@ export interface LoadOptions {
 }
 
 export function loadGroup(scene: SceneDocument, options: LoadOptions = {}): void {
+  // MOD-FIX-01 D: no rotation series carries over from an earlier test.
+  resetRotationBase();
   useEditorStore.setState({ cameraMode: 'ORBIT', sheet: null, modularSheet: null, placementNotice: null });
   useEditorStore.getState().load({
     designId: 'd', roomId: 'r', name: 'D', version: 1, room: options.room ?? baseRoom, scene, products: allProducts,

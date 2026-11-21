@@ -17,6 +17,11 @@ export interface OpeningGlass {
   /** Union bounds of the model's glass meshes in the opening's local frame (x along the wall, y up, both
    *  from its centre, door shut), or null when the model has no glass. */
   bounds: OpeningRect | null;
+  /**
+   * CV2-16g1b-1b-render: how far (m) a sliding IN_FRAME door's moving pane travels when open (a sürme keeps its fixed pane and clears a strip that wide).
+   * Absent for every other product; the window fill then gives an open door the full fill.
+   */
+  slideTravel?: number;
 }
 
 type Entry = { token: number; glass: OpeningGlass };
@@ -72,6 +77,9 @@ function subscribe(listener: () => void): () => void {
 }
 
 const snapshot = () => snapshotValue;
+
+/** LV-8i: the current reports outside React (the render hand-over reads them once). Same map `useOpeningGlass` hands out. */
+export const getOpeningGlass = (): ReadonlyMap<string, OpeningGlass> => snapshotValue;
 
 /** Loaded fitted opening models, by opening id. A new map on every change. */
 export function useOpeningGlass(): ReadonlyMap<string, OpeningGlass> {
