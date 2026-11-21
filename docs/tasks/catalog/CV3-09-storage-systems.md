@@ -822,6 +822,11 @@ local commit.
   panel). `CarcassInput.interior` is required to draw `storage` (`interior-shape` otherwise); `resolveConfig`, `carcassFeasibility` and
   `moduleCarcassPlan` resolve it (`storage/resolve.ts`). New issue reason `top-box`. Closed-state budgets of the four default presets:
   <= 396 triangles; static interior <= 228.
+  Every part of a motion group carries `Part.motion`: `{ kind: 'hinge', side }` (axis: the `side` edge of the group's DOOR parts at
+  their back face) or `{ kind: 'slide', travel }` (drawer box depth, 0.1 mm units); 09g reads it instead of inferring from handles.
+  Budget decision: the §10 limits (closed 600, interior 1400) are tested on the default presets in every front style; the engine
+  does not cap drawers, so a user config with many external drawers may exceed 600 (the editor merges by slot; revisit in 09g if
+  phone frame time suffers). `arched` draws as `flat` until 09l.
 
 ### 09c — Engine: sliding, corner, motion groups
 - **Build:** `storage-sliding` and `storage-corner` generators; `panels`, `panelMix`, `legDepth`; §4.9
