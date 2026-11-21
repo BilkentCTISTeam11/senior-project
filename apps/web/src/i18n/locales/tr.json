@@ -2510,7 +2510,11 @@
       },
       "rev": "Rev {{rev}}",
       "coveragePresets": "Bozulacak hazır düzenler: {{presets}}",
-      "kinds": { "SOFA": "Kanepe", "STORAGE": "Raf / depolama", "WARDROBE": "Gardırop" },
+      "kinds": {
+        "SOFA": "Kanepe",
+        "STORAGE": "Raf / depolama",
+        "WARDROBE": "Gardırop"
+      },
       "moduleTypes": {
         "ARM_LEFT": "Sol kollu",
         "ARM_RIGHT": "Sağ kollu",
@@ -9262,13 +9266,27 @@
       "undone": "Toplu kaplama geri alındı",
       "dismiss": "Kapat",
       "undoBlocked": "Odalar sonradan değişti, geri alma kapandı.",
-      "zonesKept": "{{count}} bölge kendi kaplamasını korudu.",
+      "zonesKept": "Kendi kaplamasını koruyanlar: {{parts}}.",
       "blockedRoom": "{{name}}: {{reason}}",
       "blockedReason": "Bu odada uygulanamadı.",
       "errors": {
         "VERSION_CONFLICT": "Bazı odalar başka yerde değişti, sayfa yenilendi. Tekrar dene.",
         "PLACEMENT_BLOCKED": "Hiçbir odaya uygulanmadı; şu odalarda sorun var:",
         "FEATURE_DISABLED": "Serbest renk bu ortamda henüz açık değil; bir katalog ürünü seç."
+      },
+      "nothingChanged": "Odalar zaten bu kaplamadaydı; değişen bir şey yok.",
+      "keptParts": {
+        "walls": "{{count}} duvar",
+        "zones": "{{count}} bölge",
+        "structures": "{{count}} kolon / iç duvar",
+        "baseboardOverrides": "{{count}} süpürgelik farkı"
+      },
+      "preview": {
+        "loading": "Odalar denetleniyor…",
+        "changes": "Değişir",
+        "same": "Zaten aynı",
+        "kept": "Kendi kaplamasını korur ({{parts}})",
+        "blocked": "Engelli: {{reason}}"
       }
     }
   }

@@ -41,13 +41,26 @@ export interface HomeDesignOpOptions {
   allowColorHex: boolean;
 }
 
+/**
+ * Per room, exactly what an op leaves alone because it has its own finish: `zones` (design zones of the op's family with a `finish`), `walls`
+ * (explicit per-wall finishes), `structures` (`structureFinishes`) and `baseboardOverrides` (per-wall baseboard overrides with their own `style`).
+ */
+export interface HomeDesignKept {
+  zones: number;
+  walls: number;
+  structures: number;
+  baseboardOverrides: number;
+}
+
 export type HomeDesignOpResult =
   | {
       ok: true;
       scene: SceneDocument;
       /** The field's value before the op, for the inverse. */
       previous: HomeDesignPrevious;
-      /** Zone finishes (`designZones`) that kept their own finish and did not take the new one. */
+      /** What the op left untouched because it carries its own finish (see `HomeDesignKept`). */
+      kept: HomeDesignKept;
+      /** The sum of `kept` (compatibility with the first answer shape, which counted zone floors only). */
       zonesKept: number;
       /** False when the field already held exactly this value. */
       changed: boolean;
@@ -58,7 +71,7 @@ const FIELD = { SET_FLOOR: 'floor', SET_DEFAULT_WALL: 'defaultWall', SET_CEILING
 const REQUIRED: Record<HomeDesignOpKind, boolean> = { SET_FLOOR: true, SET_DEFAULT_WALL: true, SET_CEILING: false, SET_BASEBOARD: false };
 const ZONE_KINDS: Record<HomeDesignOpKind, readonly string[]> = {
   SET_FLOOR: ['FLOOR_ZONE'],
-  SET_DEFAULT_WALL: [],
+  SET_DEFAULT_WALL: ['WALL_ZONE'],
   SET_CEILING: ['CEILING_PRESET', 'CEILING_ZONE'],
   SET_BASEBOARD: [],
 };
@@ -114,7 +127,15 @@ export function applyHomeDesignOp(scene: SceneDocument, op: HomeDesignOp, option
     const { [field]: _removed, ...rest } = scene as unknown as Record<string, unknown>;
     out = rest as unknown as SceneDocument;
   } else out = { ...scene, [field]: next } as SceneDocument;
-  return { ok: true, scene: out, previous: previous === null ? null : structuredClone(previous), zonesKept: zonesKept(scene, k), changed };
+  const kept = keptOf(scene, k);
+  return {
+    ok: true,
+    scene: out,
+    previous: previous === null ? null : structuredClone(previous),
+    kept,
+    zonesKept: kept.zones + kept.walls + kept.structures + kept.baseboardOverrides,
+    changed,
+  };
 }
 
 /** The room's baseboard with a new material: look fields of the old material are replaced, the rest (height, thickness, profile, wallOverrides) stays. */
@@ -130,8 +151,13 @@ function baseboardWith(existing: Baseboard | null, value: MaterialRef): Baseboar
   } as Baseboard;
 }
 
-function zonesKept(scene: SceneDocument, kind: HomeDesignOpKind): number {
+function keptOf(scene: SceneDocument, kind: HomeDesignOpKind): HomeDesignKept {
   const kinds = ZONE_KINDS[kind];
-  if (kinds.length === 0) return 0;
-  return (scene.designZones ?? []).filter((z) => kinds.includes(z.kind) && (z as { finish?: unknown }).finish !== undefined).length;
+  const zones = (scene.designZones ?? []).filter((z) => kinds.includes(z.kind) && (z as { finish?: unknown }).finish !== undefined).length;
+  return {
+    zones,
+    walls: kind === 'SET_DEFAULT_WALL' ? (scene.walls ?? []).length : 0,
+    structures: kind === 'SET_DEFAULT_WALL' ? (scene.structureFinishes ?? []).length : 0,
+    baseboardOverrides: kind === 'SET_BASEBOARD' ? (scene.baseboard?.wallOverrides ?? []).filter((o) => o.style !== undefined).length : 0,
+  };
 }

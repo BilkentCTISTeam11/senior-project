@@ -5888,6 +5888,8 @@ export interface components {
             baseVersions: {
                 [key: string]: number;
             };
+            /** @description true: validate and answer `preview` (per room: changed, kept, created, block) without writing or taking any lock beyond reads; the same checks as the write (a stale base version is 409). */
+            dryRun?: boolean;
             /** @enum {string} */
             op: "SET_FLOOR" | "SET_DEFAULT_WALL" | "SET_CEILING" | "SET_BASEBOARD";
             /** @description The inverse of an earlier apply: `{roomId: previous value | null}` for every target room, exactly as the earlier answer reported it. Exactly one of `value` and `restore`. */
@@ -8401,13 +8403,39 @@ export interface components {
             /** @description Non-finite or zero size, and objects that failed validation */
             size: number;
         };
+        HomeDesignApplyBlockResponse: {
+            code: string;
+            message: string;
+        };
+        HomeDesignApplyPreviewRoomResponse: {
+            /** @description Why the room cannot take the finish (the write would be 400 PLACEMENT_BLOCKED); null when it can */
+            block: components["schemas"]["HomeDesignApplyBlockResponse"] | null;
+            /** @description The op would change the room’s value (false: it already holds it, nothing would be written) */
+            changed: boolean;
+            /** @description A member design would be created (only for a changed room without one) */
+            created: boolean;
+            /**
+             * Format: uuid
+             * @description The room’s member design; null when it has none
+             */
+            designId: Record<string, never> | null;
+            kept: components["schemas"]["HomeDesignKeptResponse"];
+            /** Format: uuid */
+            roomId: string;
+        };
         HomeDesignApplyResponse: {
+            /** @description true: nothing was written; see `preview` */
+            dryRun: boolean;
             /** Format: uuid */
             homeDesignId: string;
             /** @enum {string} */
             op: "SET_FLOOR" | "SET_DEFAULT_WALL" | "SET_CEILING" | "SET_BASEBOARD";
+            /** @description dryRun only: one entry per target room */
+            preview?: components["schemas"]["HomeDesignApplyPreviewRoomResponse"][];
             /** @description One entry per target room, by design id */
             rooms: components["schemas"]["HomeDesignApplyRoomResponse"][];
+            /** @description Target rooms whose value would not change: not written, no version bump, not in `rooms`, not part of an undo */
+            unchanged: string[];
             /** @description Zone finishes kept over all rooms (for the confirmation text) */
             zonesKept: number;
         };
@@ -8416,6 +8444,8 @@ export interface components {
             created: boolean;
             /** Format: uuid */
             designId: string;
+            /** @description What the op left untouched in this room because it has its own finish */
+            kept: components["schemas"]["HomeDesignKeptResponse"];
             /** @description The value the touched field had before (a `MaterialRef`, or the whole baseboard; `null` = the field was absent): send it back under `restore[roomId]` to undo. */
             previous: {
                 [key: string]: unknown;
@@ -8424,7 +8454,7 @@ export interface components {
             roomId: string;
             /** @description The design’s NEW version (the base version of an undo) */
             version: number;
-            /** @description Zone finishes (`designZones`) of this room that kept their own finish */
+            /** @description Sum of `kept` (zone finishes, wall finishes, structure finishes, baseboard overrides that kept their own look) */
             zonesKept: number;
         };
         HomeDesignCostResponse: {
@@ -8458,6 +8488,16 @@ export interface components {
             vendors: {
                 [key: string]: unknown;
             }[];
+        };
+        HomeDesignKeptResponse: {
+            /** @description Per-wall baseboard overrides with their own style (baseboard op) */
+            baseboardOverrides: number;
+            /** @description Column / interior wall finishes (default-wall op) */
+            structures: number;
+            /** @description Explicit per-wall finishes (default-wall op) */
+            walls: number;
+            /** @description Design zones of the op’s family (floor / ceiling / wall zones) with their own finish */
+            zones: number;
         };
         HomeDesignMemberResponse: {
             /**

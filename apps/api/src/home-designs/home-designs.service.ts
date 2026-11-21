@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, HttpException, Injectable, UnprocessableEntityException } from '@nestjs/common';
-import { emptyScene, RoomDocumentSchema, SceneDocumentSchema } from '@keyif/scene-schema';
-import { applyHomeDesignOp, effectiveRoom, type CostSummary, type HomeDesignOp, type HomeDesignOpKind, type HomeDesignPrevious, type VendorSubtotal } from '@keyif/scene-engine';
+import { emptyScene, RoomDocumentSchema, SceneDocumentSchema, type SceneDocument } from '@keyif/scene-schema';
+import { applyHomeDesignOp, effectiveRoom, type CostSummary, type HomeDesignKept, type HomeDesignOp, type HomeDesignOpKind, type HomeDesignPrevious, type VendorSubtotal } from '@keyif/scene-engine';
 import { Prisma, type Design, type HomeDesign } from '../generated/prisma/client';
 import { AppConfigService } from '../config/app-config.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -25,6 +25,14 @@ import {
 import type { AdoptMode, ApplyHomeDesignDto } from './dto/home-design.dto';
 
 type Tx = Prisma.TransactionClient;
+interface ParsedApply {
+  kind: HomeDesignOpKind;
+  target: ApplyTarget;
+  baseVersions: Map<string, number>;
+  value: Record<string, unknown> | undefined;
+  restore: Map<string, unknown> | undefined;
+  dryRun: boolean;
+}
 
 export interface HomeDesignMemberView {
   roomId: string;
@@ -68,13 +76,28 @@ export interface HomeDesignApplyRoom {
   created: boolean;
   previous: HomeDesignPrevious;
   zonesKept: number;
+  kept: HomeDesignKept;
+}
+
+export interface HomeDesignApplyPreviewRoom {
+  roomId: string;
+  designId: string | null;
+  changed: boolean;
+  created: boolean;
+  kept: HomeDesignKept;
+  block: { code: string; message: string } | null;
 }
 
 export interface HomeDesignApplyView {
   homeDesignId: string;
   op: HomeDesignOpKind;
+  /** The rooms that were written (a dry run: none). */
   rooms: HomeDesignApplyRoom[];
   zonesKept: number;
+  /** Target rooms whose value would not change: not written, no version bump. */
+  unchanged: string[];
+  dryRun: boolean;
+  preview?: HomeDesignApplyPreviewRoom[];
 }
 
 export type SetContentsResult = { status: 304; etag: string } | { status: 200; etag: string; body: HomeContentsBody };
@@ -216,89 +239,157 @@ export class HomeDesignsService {
 
   /**
    * POST /home-designs/:id/apply: ONE finish op on several rooms of the set, all or nothing (docs/tasks/mobile/P3-7-home-wide-design.md §5.2).
-   * One transaction; LOCK ORDER home FOR SHARE, set FOR NO KEY UPDATE (`lockSet`), the members that do not exist yet are created (space FOR SHARE,
-   * no quota unit), the target room rows FOR SHARE in id order, then the member designs are read and written by compare-and-set in id order.
-   * Every target design runs the FULL per-design path (`DesignsService.prepareSave`: capability and feature gates, product rules, validation, the
-   * placement quota) and is written by `commitPrepared`, exactly as a single save would. Any stale base version is 409 VERSION_CONFLICT
-   * {designIds}; any BLOCK is 400 PLACEMENT_BLOCKED {perRoom}; either way nothing is written (the transaction rolls back, created members included).
-   * `restore` (the inverse) is the same call with the previous values of the earlier answer and the versions it reported.
+   * Phase 1 (no transaction, plain reads): the target rooms, the members, the op on each room's scene, and for every room whose value changes the
+   * FULL per-design path (`DesignsService.prepareSave`: capability and feature gates, product rules, validation, the placement quota) against ONE
+   * shared catalogue load. A room whose value would not change is neither prepared nor written (`unchanged`, no version bump).
+   * Phase 2 (one short transaction that only locks and writes): LOCK ORDER home FOR SHARE, set FOR NO KEY UPDATE (`lockSet`), the members that do
+   * not exist yet are created (space FOR SHARE, no quota unit), the changed rooms' rows FOR SHARE in id order, then every member is re-checked by
+   * version (a move since phase 1 is 409) and written by `commitPrepared` (compare-and-set; it re-validates when the room moved).
+   * Every per-room refusal is `400 PLACEMENT_BLOCKED {perRoom: [{roomId, code, message}]}`; a stale base version is 409 VERSION_CONFLICT
+   * {designIds}; either way nothing is written. `dryRun` answers `preview` after phase 1 and writes nothing. `restore` (the inverse) is the same
+   * call with the previous values of the earlier answer and the versions it reported; restoring stored content is allowed even when setting
+   * the same content (a free colour) is not.
    */
   async apply(userId: string, setId: string, dto: ApplyHomeDesignDto, capabilities: ReadonlySet<string> = new Set()): Promise<HomeDesignApplyView> {
     const input = this.parseApply(dto);
-    return this.prisma.$transaction(
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await this.applyOnce(userId, setId, input, capabilities);
+      } catch (error) {
+        // A member inserted by a racing path between phase 1 and 2: plan again, the live member is then the one that is read.
+        if (attempt === 0 && error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') continue;
+        throw error;
+      }
+    }
+  }
+
+  private async applyOnce(userId: string, setId: string, input: ParsedApply, capabilities: ReadonlySet<string>): Promise<HomeDesignApplyView> {
+    const set = await this.liveSet(this.prisma, userId, setId);
+    const roomIds = await this.applyTargets(this.prisma, userId, set, input.target);
+    if (input.restore) {
+      const missing = roomIds.filter((id) => !input.restore!.has(id));
+      if (missing.length > 0) throw badApply('`restore` needs a previous value for every target room.', { roomIds: missing });
+    }
+    const members = await this.prisma.design.findMany({ where: { homeDesignId: set.id, roomId: { in: roomIds }, deletedAt: null, userId }, orderBy: { id: 'asc' } });
+    const memberOf = new Map<string, Design>();
+    for (const m of members) if (!memberOf.has(m.roomId)) memberOf.set(m.roomId, m);
+    const stale = [...memberOf.values()].filter((m) => input.baseVersions.get(m.id) !== m.version).map((m) => m.id);
+    if (stale.length > 0) throw versionConflict(stale);
+
+    const allowColorHex = Boolean(this.config.get('MATERIAL_COLOR_ENABLED'));
+    type Plan = { roomId: string; member: Design | null; design: Design; scene: SceneDocument; next: SceneDocument; previous: HomeDesignPrevious; kept: HomeDesignKept; zonesKept: number; changed: boolean; featureBaseline?: SceneDocument };
+    const plans: Plan[] = [];
+    const blocks = new Map<string, { roomId: string; designId: string | null; code: string; message: string; details?: unknown }>();
+    const block = (roomId: string, designId: string | null, code: string, message: string, details?: unknown) => blocks.set(roomId, { roomId, designId, code, message, ...(details !== undefined ? { details } : {}) });
+    for (const roomId of roomIds) {
+      const member = memberOf.get(roomId) ?? null;
+      const design = member ?? placeholderDesign(userId, set, roomId);
+      const scene = SceneDocumentSchema.parse(design.scene);
+      const op: HomeDesignOp = input.restore
+        ? { kind: input.kind, restore: input.restore.get(roomId) as HomeDesignPrevious }
+        : ({ kind: input.kind, value: input.value } as HomeDesignOp);
+      const result = applyHomeDesignOp(scene, op, { allowColorHex });
+      if (!result.ok) {
+        if (result.code === 'COLOR_NOT_ALLOWED' && input.kind !== 'SET_BASEBOARD') throw colourDisabled();
+        block(roomId, member?.id ?? null, result.code, result.message);
+        continue;
+      }
+      // A restore puts stored content back: the feature flags judge it against the scene with that field already restored (no change), so
+      // an honest undo of a free colour still lands after the flag was turned off; setting a NEW colour never does (`colourDisabled`).
+      plans.push({
+        roomId, member, design, scene, next: result.scene, previous: result.previous, kept: result.kept, zonesKept: result.zonesKept, changed: result.changed,
+        ...(input.restore ? { featureBaseline: result.scene } : {}),
+      });
+    }
+
+    const changed = plans.filter((p) => p.changed);
+    const saves = new Map<string, PreparedSave>();
+    if (changed.length > 0 && blocks.size === 0) {
+      // ONE catalogue load for every changed room (the new and the stored scenes), outside any transaction.
+      const catalogue = await this.designs.catalogForScenes([...changed.map((p) => p.next), ...changed.map((p) => p.scene)]);
+      for (const plan of changed) {
+        try {
+          saves.set(plan.roomId, await this.designs.prepareSave(userId, plan.design, { scene: plan.next, baseVersion: plan.design.version }, capabilities, { catalogue, featureBaseline: plan.featureBaseline }));
+        } catch (error) {
+          const refusal = refusalOf(error);
+          if (!refusal) throw error;
+          block(plan.roomId, plan.member?.id ?? null, refusal.code, refusal.message, refusal.details);
+        }
+      }
+    }
+
+    if (input.dryRun) {
+      const preview: HomeDesignApplyPreviewRoom[] = roomIds.map((roomId) => {
+        const plan = plans.find((p) => p.roomId === roomId);
+        const refused = blocks.get(roomId);
+        return {
+          roomId,
+          designId: memberOf.get(roomId)?.id ?? null,
+          changed: plan?.changed ?? false,
+          created: Boolean(plan?.changed && !plan.member),
+          kept: plan?.kept ?? { zones: 0, walls: 0, structures: 0, baseboardOverrides: 0 },
+          block: refused ? { code: refused.code, message: refused.message } : null,
+        };
+      });
+      return {
+        homeDesignId: set.id, op: input.kind, rooms: [], dryRun: true, preview,
+        unchanged: plans.filter((p) => !p.changed).map((p) => p.roomId),
+        zonesKept: plans.filter((p) => p.changed).reduce((n, p) => n + p.zonesKept, 0),
+      };
+    }
+    if (blocks.size > 0) throw placementBlocked([...blocks.values()]);
+    const unchanged = plans.filter((p) => !p.changed).map((p) => p.roomId);
+    if (changed.length === 0) return { homeDesignId: set.id, op: input.kind, rooms: [], zonesKept: 0, unchanged, dryRun: false };
+
+    const rooms = await this.prisma.$transaction(
       async (tx) => {
-        const set = await this.lockSet(tx, userId, setId);
-        const roomIds = await this.applyTargets(tx, userId, set, input.target);
-        if (input.restore) {
-          const missing = roomIds.filter((id) => !input.restore!.has(id));
-          if (missing.length > 0) throw badApply('`restore` needs a previous value for every target room.', { roomIds: missing });
-        }
-        // Members that do not exist yet are created first (space lock, then insert), so the room rows are locked after every space lock.
-        const have = new Set((await tx.design.findMany({ where: { homeDesignId: set.id, roomId: { in: roomIds }, deletedAt: null, userId }, select: { roomId: true } })).map((d) => d.roomId));
-        const created = new Set<string>();
-        for (const roomId of roomIds) {
-          if (have.has(roomId)) continue;
-          created.add((await this.ensureMemberRow(tx, userId, set, roomId)).design.id);
-        }
-        const locked = await tx.$queryRaw<{ id: string }[]>`
-          SELECT id FROM rooms WHERE id = ANY(${roomIds}::text[]) AND user_id = ${userId} AND deleted_at IS NULL ORDER BY id FOR SHARE`;
-        if (locked.length !== roomIds.length) throw notFound('Room');
-        const members = await tx.design.findMany({ where: { homeDesignId: set.id, roomId: { in: roomIds }, deletedAt: null, userId }, orderBy: { id: 'asc' } });
-        if (members.length !== roomIds.length) throw notFound('Room');
-        // Stale base versions, all of them listed (a member created by this call has none to be stale).
-        const stale = members.filter((m) => !created.has(m.id) && input.baseVersions.get(m.id) !== m.version).map((m) => m.id);
-        if (stale.length > 0)
-          throw new ConflictException({ code: 'VERSION_CONFLICT', message: 'A design was changed elsewhere. Reload to continue.', details: { designIds: stale } });
-
-        const allowColorHex = Boolean(this.config.get('MATERIAL_COLOR_ENABLED'));
-        const prepared: { member: Design; save: PreparedSave; previous: HomeDesignPrevious; zonesKept: number }[] = [];
-        const blocked: { roomId: string; designId: string; code: string; message: string; details?: unknown }[] = [];
-        for (const member of members) {
-          const op: HomeDesignOp = input.restore
-            ? { kind: input.kind, restore: input.restore.get(member.roomId) as HomeDesignPrevious }
-            : ({ kind: input.kind, value: input.value } as HomeDesignOp);
-          const result = applyHomeDesignOp(SceneDocumentSchema.parse(member.scene), op, { allowColorHex });
-          if (!result.ok) {
-            if (result.code === 'COLOR_NOT_ALLOWED' && input.kind !== 'SET_BASEBOARD')
-              throw new UnprocessableEntityException({ code: 'FEATURE_DISABLED', message: 'Free colours are not available yet.', details: { feature: 'material-color-v1', flag: 'MATERIAL_COLOR_ENABLED' } });
-            throw badApply(result.message, { roomId: member.roomId, reason: result.code });
+        const locked = await this.lockSet(tx, userId, setId);
+        // The target list is read again under the locks: a level's rooms (or a deleted room) that moved since phase 1 are a conflict, not a partial write.
+        const again = await this.applyTargets(tx, userId, locked, input.target);
+        if (again.length !== roomIds.length || again.some((id, i) => id !== roomIds[i])) throw versionConflict([]);
+        const have = new Map((await tx.design.findMany({ where: { homeDesignId: set.id, roomId: { in: changed.map((p) => p.roomId) }, deletedAt: null, userId }, select: { id: true, roomId: true } })).map((d) => [d.roomId, d.id]));
+        const createdIds = new Set<string>();
+        for (const plan of changed) {
+          if (plan.member) {
+            if (!have.has(plan.roomId)) throw versionConflict([plan.member.id]);
+            continue;
           }
-          try {
-            const save = await this.designs.prepareSave(userId, member, { scene: result.scene, baseVersion: member.version }, capabilities);
-            prepared.push({ member, save, previous: result.previous, zonesKept: result.zonesKept });
-          } catch (error) {
-            // A refusal of THIS room's scene (a BLOCK, or any 400 of the save path) is collected so the owner sees every room that cannot take the finish.
-            if (!(error instanceof HttpException) || error.getStatus() !== 400) throw error;
-            const response = error.getResponse() as { code?: string; message?: string; details?: unknown };
-            blocked.push({ roomId: member.roomId, designId: member.id, code: response.code ?? 'PLACEMENT_BLOCKED', message: response.message ?? error.message, details: response.details });
-          }
+          // Prepared against an empty scene: a member that appeared since is a change this plan did not see.
+          if (have.has(plan.roomId)) throw versionConflict([have.get(plan.roomId)!]);
+          createdIds.add((await this.ensureMemberRow(tx, userId, locked, plan.roomId)).design.id);
         }
-        if (blocked.length > 0)
-          throw new BadRequestException({
-            code: 'PLACEMENT_BLOCKED',
-            message: blocked.length === 1 ? blocked[0]!.message : `${blocked.length} rooms cannot take this finish.`,
-            details: { perRoom: blocked },
-          });
-
-        const rooms: HomeDesignApplyRoom[] = [];
-        for (const { member, save, previous, zonesKept } of prepared) {
-          let row: Design;
+        const targetIds = changed.map((p) => p.roomId).sort();
+        const roomRows = await tx.$queryRaw<{ id: string }[]>`
+          SELECT id FROM rooms WHERE id = ANY(${targetIds}::text[]) AND user_id = ${userId} AND deleted_at IS NULL ORDER BY id FOR SHARE`;
+        if (roomRows.length !== targetIds.length) throw notFound('Room');
+        const rows = await tx.design.findMany({ where: { homeDesignId: set.id, roomId: { in: targetIds }, deletedAt: null, userId }, orderBy: { id: 'asc' } });
+        const rowOf = new Map(rows.map((r) => [r.roomId, r]));
+        const moved = changed.filter((p) => p.member && rowOf.get(p.roomId)?.version !== p.member.version).map((p) => p.member!.id);
+        if (moved.length > 0) throw versionConflict(moved);
+        const written: HomeDesignApplyRoom[] = [];
+        for (const plan of [...changed].sort((x, y) => (rowOf.get(x.roomId)?.id ?? '').localeCompare(rowOf.get(y.roomId)?.id ?? ''))) {
+          const row = rowOf.get(plan.roomId);
+          if (!row) throw notFound('Room');
+          let saved: Design;
           try {
-            row = await this.designs.commitPrepared(tx, userId, save, { baseVersion: member.version });
+            saved = await this.designs.commitPrepared(tx, userId, { ...saves.get(plan.roomId)!, design: row }, { baseVersion: row.version });
           } catch (error) {
-            if (error instanceof ConflictException) throw new ConflictException({ code: 'VERSION_CONFLICT', message: 'A design was changed elsewhere. Reload to continue.', details: { designIds: [member.id] } });
+            if (error instanceof ConflictException) throw versionConflict([row.id]);
+            const refusal = refusalOf(error);
+            if (refusal) throw placementBlocked([{ roomId: plan.roomId, designId: row.id, ...refusal }]);
             throw error;
           }
-          rooms.push({ roomId: member.roomId, designId: member.id, version: row.version, created: created.has(member.id), previous, zonesKept });
+          written.push({ roomId: plan.roomId, designId: row.id, version: saved.version, created: createdIds.has(row.id), previous: plan.previous, zonesKept: plan.zonesKept, kept: plan.kept });
         }
-        return { homeDesignId: set.id, op: input.kind, rooms, zonesKept: rooms.reduce((n, r) => n + r.zonesKept, 0) };
+        return written;
       },
-      { timeout: 60_000, maxWait: 10_000 },
+      { timeout: 30_000, maxWait: 10_000 },
     );
+    return { homeDesignId: set.id, op: input.kind, rooms, zonesKept: rooms.reduce((n, r) => n + r.zonesKept, 0), unchanged, dryRun: false };
   }
 
   /** The body checks that need no database (one error shape, 400 VALIDATION_FAILED): target, versions, value xor restore, and the value itself. */
-  private parseApply(dto: ApplyHomeDesignDto) {
+  private parseApply(dto: ApplyHomeDesignDto): ParsedApply {
     try {
       const target = parseApplyTarget(dto.target);
       const baseVersions = parseBaseVersions(dto.baseVersions);
@@ -309,11 +400,11 @@ export class HomeDesignsService {
         const probe = applyHomeDesignOp(emptyScene('probe'), { kind, value: dto.value } as HomeDesignOp, { allowColorHex: Boolean(this.config.get('MATERIAL_COLOR_ENABLED')) });
         if (!probe.ok) {
           if (probe.code === 'COLOR_NOT_ALLOWED' && kind !== 'SET_BASEBOARD')
-            throw new UnprocessableEntityException({ code: 'FEATURE_DISABLED', message: 'Free colours are not available yet.', details: { feature: 'material-color-v1', flag: 'MATERIAL_COLOR_ENABLED' } });
+            throw colourDisabled();
           throw new ApplyBodyError(probe.message);
         }
       }
-      return { kind, target, baseVersions, value: dto.value, restore: dto.restore !== undefined ? parseRestore(dto.restore) : undefined };
+      return { kind, target, baseVersions, value: dto.value, restore: dto.restore !== undefined ? parseRestore(dto.restore) : undefined, dryRun: dto.dryRun === true } satisfies ParsedApply;
     } catch (error) {
       if (error instanceof ApplyBodyError) throw new BadRequestException({ code: 'VALIDATION_FAILED', message: error.message });
       throw error;
@@ -321,7 +412,7 @@ export class HomeDesignsService {
   }
 
   /** The target rooms, in id order: a level's placed live designable rooms, or the named rooms (each a live room of the set's home, else 404). */
-  private async applyTargets(tx: Tx, userId: string, set: HomeDesign, target: ApplyTarget): Promise<string[]> {
+  private async applyTargets(tx: Tx | PrismaService, userId: string, set: HomeDesign, target: ApplyTarget): Promise<string[]> {
     if ('levelId' in target) {
       const level = await tx.homeLevel.findFirst({ where: { id: target.levelId, homeId: set.homeId }, select: { id: true } });
       if (!level) throw notFound('Level');
@@ -538,6 +629,35 @@ export class HomeDesignsService {
   }
 }
 
+const colourDisabled = () =>
+  new UnprocessableEntityException({ code: 'FEATURE_DISABLED', message: 'Free colours are not available yet.', details: { feature: 'material-color-v1', flag: 'MATERIAL_COLOR_ENABLED' } });
+const versionConflict = (designIds: string[]) =>
+  new ConflictException({ code: 'VERSION_CONFLICT', message: 'A design was changed elsewhere. Reload to continue.', details: { designIds } });
+const placementBlocked = (perRoom: { roomId: string; designId: string | null; code: string; message: string; details?: unknown }[]) =>
+  new BadRequestException({
+    code: 'PLACEMENT_BLOCKED',
+    message: perRoom.length === 1 ? perRoom[0]!.message : `${perRoom.length} rooms cannot take this finish.`,
+    details: { perRoom },
+  });
+/** A per-room refusal of the save path (any 4xx HttpException: BLOCK, quota, capability, 422 rules) as {code, message, details}; null for anything else (a bug stays a 5xx). */
+function refusalOf(error: unknown): { code: string; message: string; details?: unknown } | null {
+  if (!(error instanceof HttpException) || error.getStatus() >= 500) return null;
+  const response = error.getResponse();
+  const body = (typeof response === 'object' && response !== null ? response : {}) as { code?: unknown; message?: unknown; details?: unknown };
+  return {
+    code: typeof body.code === 'string' ? body.code : 'PLACEMENT_BLOCKED',
+    message: typeof body.message === 'string' ? body.message : error.message,
+    ...(body.details !== undefined ? { details: body.details } : {}),
+  };
+}
+/** The design a room WITHOUT a member would get (an empty scene), so it can be prepared before the member row exists. Never written as is. */
+function placeholderDesign(userId: string, set: HomeDesign, roomId: string): Design {
+  const now = new Date();
+  return {
+    id: `new:${roomId}`, userId, roomId, homeId: set.homeId, homeDesignId: set.id, name: set.name, scene: emptyScene(roomId) as unknown as Prisma.JsonValue,
+    version: 1, itemCount: 0, deletedAt: null, createdAt: now, updatedAt: now,
+  } as unknown as Design;
+}
 const badApply = (message: string, details: Record<string, unknown>) => new BadRequestException({ code: 'VALIDATION_FAILED', message, details });
 
 const emptyCost = (currency: string): CostSummary => ({ currency, surfaceLines: [], lines: [], configuredLines: [], runLines: [], vendors: [], total: 0, itemCount: 0, unpriced: [] });

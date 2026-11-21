@@ -4,10 +4,10 @@ import { useTranslation } from 'react-i18next';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
 import { toErrorText } from '../lib/errorText';
-import { BULK_OPS, buildApplyBody, buildUndoBody, bulkErrorText, productMaterial, undoPossible, type BulkErrorText, type BulkTarget } from './bulkFinishOps';
-import { BulkFinishDialog } from './BulkFinishDialog';
+import { BULK_OPS, buildApplyBody, buildUndoBody, bulkErrorText, keptParts, productMaterial, sumKept, undoPossible, type BulkErrorText, type BulkTarget } from './bulkFinishOps';
+import { BulkFinishDialog, type BulkPreview } from './BulkFinishDialog';
 import { BulkFinishPicker } from './BulkFinishPicker';
-import { useApplyHomeDesign, type HomeDesignApplyOp, type HomeDesignApplyResult, type HomeDesignMember } from './homeDesigns.api';
+import { useApplyHomeDesign, useApplyPreview, type HomeDesignApplyOp, type HomeDesignApplyResult, type HomeDesignMember } from './homeDesigns.api';
 import { showToast } from '../components/ui/Toast';
 
 /**
@@ -32,6 +32,15 @@ export function BulkFinish({ setId, target, rooms, members, roomName }: { setId:
   const dialog = dialogFor === scopeKey;
   const setDialog = (on: boolean) => setDialogFor(on ? scopeKey : null);
 
+  // The dry run runs when the dialog opens (same body as the apply, `dryRun: true`): nothing is written, no lock beyond reads.
+  const previewBody = dialog && material ? buildApplyBody(op, productMaterial(op, material.id), target, members) : null;
+  const previewQuery = useApplyPreview(setId, previewBody);
+  const preview: BulkPreview = previewQuery.isError
+    ? { status: 'error', message: bulkErrorText(t, previewQuery.error, roomName, (err) => toErrorText(t, err, 'homeDesigns')).message }
+    : previewQuery.data?.preview
+      ? { status: 'ready', rooms: previewQuery.data.preview }
+      : { status: 'loading' };
+
   const fail = (e: unknown) => setError(bulkErrorText(t, e, roomName, (err) => toErrorText(t, err, 'homeDesigns')));
 
   const confirm = async () => {
@@ -40,7 +49,8 @@ export function BulkFinish({ setId, target, rooms, members, roomName }: { setId:
     try {
       const result = await apply.mutateAsync(buildApplyBody(op, productMaterial(op, material.id), target, members));
       setDialog(false);
-      setDone(result);
+      if (result.rooms.length === 0) showToast(t('homeDesigns.bulk.nothingChanged'));
+      else setDone(result);
     } catch (e) {
       setDialog(false);
       fail(e);
@@ -63,7 +73,6 @@ export function BulkFinish({ setId, target, rooms, members, roomName }: { setId:
   };
 
   const chip = (active: boolean) => `inline-flex min-h-9 items-center rounded-full border px-3 text-sm font-medium ${active ? 'border-emerald-500 bg-emerald-50 text-emerald-700' : 'border-ink-200 bg-white text-ink-950 hover:bg-ink-100'}`;
-  const memberRoomIds = new Set(members.map((m) => m.roomId));
   const canReview = material !== null && rooms.length > 0;
 
   return (
@@ -103,7 +112,8 @@ export function BulkFinish({ setId, target, rooms, members, roomName }: { setId:
         <BulkFinishDialog
           op={op}
           materialName={material.name}
-          rooms={rooms.map((r) => ({ roomId: r.roomId, name: r.name, isNew: !memberRoomIds.has(r.roomId) }))}
+          rooms={rooms.map((r) => ({ roomId: r.roomId, name: r.name }))}
+          preview={preview}
           pending={apply.isPending}
           onConfirm={() => void confirm()}
           onCancel={() => setDialog(false)}
@@ -113,7 +123,7 @@ export function BulkFinish({ setId, target, rooms, members, roomName }: { setId:
         <div data-testid="bulk-toast" role="status" className="fixed inset-x-4 bottom-20 z-50 mx-auto flex max-w-[480px] items-center gap-3 rounded-xl bg-ink-950/90 px-4 py-3 text-sm text-ink-50 shadow-lg md:bottom-6">
           <span className="min-w-0 flex-1">
             {t('homeDesigns.bulk.applied')}
-            {done.zonesKept > 0 && <span className="block text-xs text-ink-300">{t('homeDesigns.bulk.zonesKept', { count: done.zonesKept })}</span>}
+            {done.zonesKept > 0 && <span className="block text-xs text-ink-300">{t('homeDesigns.bulk.zonesKept', { parts: keptParts(t, sumKept(done.rooms)).join(', ') })}</span>}
           </span>
           <Button size="sm" variant="secondary" data-testid="bulk-undo" disabled={!undoPossible(done, members)} title={undoPossible(done, members) ? undefined : t('homeDesigns.bulk.undoBlocked')} loading={undoing} onClick={() => void undo()}>{t('homeDesigns.bulk.undo')}</Button>
           <button type="button" aria-label={t('homeDesigns.bulk.dismiss')} className="rounded p-1 hover:bg-ink-800" onClick={() => setDone(null)}><X className="size-4" aria-hidden /></button>

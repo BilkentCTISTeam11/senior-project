@@ -44,19 +44,29 @@ const product = (id: string, name: string) => ({
   vendor: { id: 'v1', slug: 'v', companyName: 'Vendor One' },
 });
 const productPage = () => ({ items: [product('p-oak', 'Meşe parke'), product('p-tile', 'Gri karo')], page: 1, pageSize: 24, total: 2, facets: { colours: [], materials: [], styles: [], cities: [] } });
+const none = { zones: 0, walls: 0, structures: 0, baseboardOverrides: 0 };
 const applyAnswer = () => ({
   homeDesignId: 'set1', op: 'SET_FLOOR', zonesKept: 1,
   rooms: [
-    { roomId: 'room-s-a', designId: 'd-a', version: 2, created: false, previous: { key: 'floor/oak-light' }, zonesKept: 1 },
-    { roomId: 'room-s-b', designId: 'd-b', version: 1, created: true, previous: { key: 'floor/oak-light' }, zonesKept: 0 },
+    { roomId: 'room-s-a', designId: 'd-a', version: 2, created: false, previous: { key: 'floor/oak-light' }, zonesKept: 1, kept: { ...none, zones: 1 } },
+    { roomId: 'room-s-b', designId: 'd-b', version: 1, created: true, previous: { key: 'floor/oak-light' }, zonesKept: 0, kept: none },
   ],
 });
 
+/** The dry run: Salon changes and keeps a zone floor and 2 walls, Mutfak has no design yet (it would get one). */
+let previewRooms: { roomId: string; designId: string | null; changed: boolean; created: boolean; kept: typeof none; block: { code: string; message: string } | null }[];
+let previewError: unknown;
+const defaultPreview = () => [
+  { roomId: 'room-s-a', designId: 'd-a', changed: true, created: false, kept: { zones: 1, walls: 2, structures: 0, baseboardOverrides: 0 }, block: null },
+  { roomId: 'room-s-b', designId: null, changed: true, created: true, kept: none, block: null },
+];
 let calls: Call[];
 let applyError: unknown;
 beforeEach(() => {
   calls = [];
   applyError = undefined;
+  previewError = undefined;
+  previewRooms = defaultPreview();
   setVersion = 1;
   applied = false;
   state.caps = ['home-design@1', 'home-design-apply@1'];
@@ -68,6 +78,10 @@ beforeEach(() => {
     if (path.startsWith('/home-designs/set1/contents')) return { levelId: 'l1', boxes: [] };
     if (path.startsWith('/products')) return productPage();
     if (path === '/home-designs/set1/apply') {
+      if ((options?.body as { dryRun?: boolean } | undefined)?.dryRun) {
+        if (previewError) throw previewError;
+        return { homeDesignId: 'set1', op: 'SET_FLOOR', rooms: [], zonesKept: 1, unchanged: [], dryRun: true, preview: previewRooms };
+      }
       if (applyError) throw applyError;
       applied = true;
       return applyAnswer();
@@ -81,7 +95,8 @@ const routes = [{ path: '/homes/:id/designs/:setId', element: <HomeDesignPage />
 const mountPage = () => mount(routes, '/homes/h1/designs/set1', 'tr');
 const q = (el: Element | null, id: string) => el?.querySelector<HTMLElement>(`[data-testid="${id}"]`) ?? null;
 const text = (el: Element | null) => el?.textContent?.replace(/\s+/g, ' ').trim() ?? '';
-const applies = () => calls.filter((c) => c.path === '/home-designs/set1/apply');
+const applies = () => calls.filter((c) => c.path === '/home-designs/set1/apply' && !(c.body as { dryRun?: boolean } | undefined)?.dryRun);
+const previews = () => calls.filter((c) => c.path === '/home-designs/set1/apply' && (c.body as { dryRun?: boolean } | undefined)?.dryRun);
 
 /** Level scope Zemin, floor, "Meşe parke", open the dialog. */
 async function reviewFloorOnZemin(element: HTMLElement) {
@@ -92,6 +107,7 @@ async function reviewFloorOnZemin(element: HTMLElement) {
   await flush();
   await click(q(element, 'bulk-material-p-oak'));
   await click(q(element, 'bulk-review'));
+  await flush();
 }
 
 describe('HomeDesignPage bulk finish', () => {
@@ -124,6 +140,50 @@ describe('HomeDesignPage bulk finish', () => {
     expect(q(element, 'bulk-dialog-new-room-s-a')).toBeNull();
     expect(text(dialog)).toContain('Meşe parke');
     expect(applies()).toHaveLength(0);
+    done();
+  });
+
+  it('opening the dialog asks for the dry run (same body, dryRun true) and renders each room from the answer; Uygula is enabled', async () => {
+    const { element, done } = await mountPage();
+    await reviewFloorOnZemin(element);
+    expect(previews()).toHaveLength(1);
+    expect(previews()[0]!.body).toEqual({ op: 'SET_FLOOR', value: { key: 'floor/oak-light', productId: 'p-oak' }, target: { levelId: 'l1' }, baseVersions: { 'd-a': 1 }, dryRun: true });
+    expect(text(q(element, 'bulk-dialog-changes-room-s-a'))).toBe('Değişir');
+    expect(text(q(element, 'bulk-dialog-kept-room-s-a'))).toBe('Kendi kaplamasını korur (2 duvar, 1 bölge)');
+    expect(q(element, 'bulk-dialog-kept-room-s-b')).toBeNull();
+    expect(text(q(element, 'bulk-dialog-new-room-s-b'))).toContain('oluşturulur');
+    expect((q(element, 'bulk-confirm') as HTMLButtonElement).disabled).toBe(false);
+    done();
+  });
+
+  it('a room that already has the value is "Zaten aynı"; with nothing to change Uygula stays disabled', async () => {
+    previewRooms = previewRooms.map((r) => ({ ...r, changed: false, created: false }));
+    const { element, done } = await mountPage();
+    await reviewFloorOnZemin(element);
+    expect(text(q(element, 'bulk-dialog-same-room-s-a'))).toBe('Zaten aynı');
+    expect(text(q(element, 'bulk-dialog-same-room-s-b'))).toBe('Zaten aynı');
+    expect(q(element, 'bulk-dialog-new-room-s-b')).toBeNull();
+    expect((q(element, 'bulk-confirm') as HTMLButtonElement).disabled).toBe(true);
+    done();
+  });
+
+  it('a blocked room shows "Engelli: <neden>" and disables Uygula, so nothing can be sent', async () => {
+    previewRooms = [previewRooms[0]!, { ...previewRooms[1]!, designId: 'd-b', created: false, block: { code: 'PLACEMENT_BLOCKED', message: 'y' } }];
+    const { element, done } = await mountPage();
+    await reviewFloorOnZemin(element);
+    expect(text(q(element, 'bulk-dialog-blocked-room-s-b'))).toBe('Engelli: Bazı ürünler duvara, kapıya veya başka bir ürüne çakışıyor.');
+    expect((q(element, 'bulk-confirm') as HTMLButtonElement).disabled).toBe(true);
+    await click(q(element, 'bulk-confirm'));
+    expect(applies()).toHaveLength(0);
+    done();
+  });
+
+  it('while the dry run is pending Uygula is disabled; if it fails (409) the dialog says so and the page is refetched', async () => {
+    previewError = new ApiError({ statusCode: 409, code: 'VERSION_CONFLICT', message: 'x' });
+    const { element, done } = await mountPage();
+    await reviewFloorOnZemin(element);
+    expect(text(q(element, 'bulk-dialog-preview-error'))).toContain('başka yerde değişti');
+    expect((q(element, 'bulk-confirm') as HTMLButtonElement).disabled).toBe(true);
     done();
   });
 

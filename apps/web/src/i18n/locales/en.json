@@ -2511,7 +2511,11 @@
       },
       "rev": "Rev {{rev}}",
       "coveragePresets": "Presets that would break: {{presets}}",
-      "kinds": { "SOFA": "Sofa", "STORAGE": "Shelving / storage", "WARDROBE": "Wardrobe" },
+      "kinds": {
+        "SOFA": "Sofa",
+        "STORAGE": "Shelving / storage",
+        "WARDROBE": "Wardrobe"
+      },
       "moduleTypes": {
         "ARM_LEFT": "Arm left",
         "ARM_RIGHT": "Arm right",
@@ -9269,13 +9273,27 @@
       "undone": "Bulk finish undone",
       "dismiss": "Dismiss",
       "undoBlocked": "The rooms changed since, undo is closed.",
-      "zonesKept": "{{count}} zones kept their own finish.",
+      "zonesKept": "Keeping their own finish: {{parts}}.",
       "blockedRoom": "{{name}}: {{reason}}",
       "blockedReason": "Could not be applied in this room.",
       "errors": {
         "VERSION_CONFLICT": "Some rooms changed elsewhere, the page was refreshed. Try again.",
         "PLACEMENT_BLOCKED": "Nothing was applied; these rooms have a problem:",
         "FEATURE_DISABLED": "Free colours are not available yet; choose a catalogue product."
+      },
+      "nothingChanged": "The rooms already had this finish; nothing changed.",
+      "keptParts": {
+        "walls": "{{count}} wall(s)",
+        "zones": "{{count}} zone(s)",
+        "structures": "{{count}} column / interior wall(s)",
+        "baseboardOverrides": "{{count}} baseboard override(s)"
+      },
+      "preview": {
+        "loading": "Checking the rooms…",
+        "changes": "Changes",
+        "same": "Already the same",
+        "kept": "Keeps its own finish ({{parts}})",
+        "blocked": "Blocked: {{reason}}"
       }
     }
   }

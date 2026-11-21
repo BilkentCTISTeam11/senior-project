@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { Vec2 } from '@keyif/scene-schema';
+import { emptyScene, type Vec2 } from '@keyif/scene-schema';
 import { bearer, createTestApp, registerUser, type TestApp } from './helpers/app';
 import type { Prisma } from '../src/generated/prisma/client';
 
@@ -14,6 +14,7 @@ describe('home design apply (bulk finish)', () => {
   const users: string[] = [];
   const api = '/api/v1';
   const ZONES = { 'x-scene-capabilities': 'design-zones-v1' };
+  const ALL = { 'x-scene-capabilities': 'design-zones-v1,skirting-v1,material-color-v1' };
 
   type User = Awaited<ReturnType<typeof registerUser>> & { id: string };
   async function user(): Promise<User> {
@@ -45,12 +46,13 @@ describe('home design apply (bulk finish)', () => {
     (await t.http().put(`${api}/home-designs/${setId}/members/${roomId}`).set(as(u)).expect(200)).body as { designId: string; version: number };
   const apply = (u: User, setId: string, payload: Record<string, unknown>, headers: Record<string, string> = ZONES) =>
     t.http().post(`${api}/home-designs/${setId}/apply`).set({ ...as(u), ...headers }).send(payload);
-  type Applied = { homeDesignId: string; zonesKept: number; rooms: { roomId: string; designId: string; version: number; created: boolean; previous: unknown; zonesKept: number }[] };
+  type Applied = { homeDesignId: string; zonesKept: number; unchanged: string[]; dryRun: boolean; preview?: { roomId: string; designId: string | null; changed: boolean; created: boolean; kept: Record<string, number>; block: { code: string; message: string } | null }[]; rooms: { roomId: string; designId: string; version: number; created: boolean; previous: unknown; zonesKept: number; kept: Record<string, number> }[] };
   const scene = async (designId: string) => (await t.prisma.design.findUniqueOrThrow({ where: { id: designId } })).scene as Record<string, unknown>;
   const versionOf = async (designId: string) => (await t.prisma.design.findUniqueOrThrow({ where: { id: designId } })).version;
   const putScene = (designId: string, s: Record<string, unknown>) =>
     t.prisma.design.update({ where: { id: designId }, data: { scene: s as unknown as Prisma.InputJsonValue } });
 
+  const emptyDoc = (roomId: string) => emptyScene(roomId) as unknown as Record<string, unknown>;
   const FLOOR = { key: 'floor/e2e-tile' };
   const ZONE = { id: 'zone-1', kind: 'FLOOR_ZONE', polygon: [[0.5, 0.5], [1.5, 0.5], [1.5, 1.5], [0.5, 1.5]], finish: { key: 'floor/e2e-marble' } };
 
@@ -257,4 +259,122 @@ describe('home design apply (bulk finish)', () => {
       } else expect(await scene(m1.designId), `round ${i}: a refused apply writes nothing`).not.toHaveProperty('floor.key', FLOOR.key);
     }
   }, 180_000);
+
+  it('a room whose value would not change is not written and not version-bumped (listed unchanged), so an undo of the first apply still works', async () => {
+    const { u, h, set, r1, r2, r3, m1, m2 } = await fixture();
+    const first = (await apply(u, set.id, { op: 'SET_FLOOR', value: FLOOR, target: { levelId: h.levelId }, baseVersions: { [m1.designId]: m1.version, [m2.designId]: m2.version } }).expect(200)).body as Applied;
+    expect(first.unchanged).toEqual([]);
+    const versions = Object.fromEntries(first.rooms.map((r) => [r.designId, r.version]));
+    const again = (await apply(u, set.id, { op: 'SET_FLOOR', value: FLOOR, target: { levelId: h.levelId }, baseVersions: versions }).expect(200)).body as Applied;
+    expect(again.rooms).toEqual([]);
+    expect(again.unchanged.sort()).toEqual([r1, r2, r3].sort());
+    for (const r of first.rooms) expect(await versionOf(r.designId)).toBe(r.version); // no bump
+    // a mixed call: only r2 differs now
+    await putScene(m2.designId, { ...(await scene(m2.designId)), floor: { key: 'floor/other' } });
+    const mixed = (await apply(u, set.id, { op: 'SET_FLOOR', value: FLOOR, target: { levelId: h.levelId }, baseVersions: { ...versions, [m2.designId]: await versionOf(m2.designId) } }).expect(200)).body as Applied;
+    expect(mixed.rooms.map((r) => r.roomId)).toEqual([r2]);
+    expect(mixed.unchanged.sort()).toEqual([r1, r3].sort());
+    // the first apply's undo is still possible for the rooms it wrote and are untouched since (r1, r3): r2 moved, so the whole undo is a 409
+    const undoR1R3 = await apply(u, set.id, { op: 'SET_FLOOR', restore: Object.fromEntries(first.rooms.filter((r) => r.roomId !== r2).map((r) => [r.roomId, r.previous])), target: { roomIds: [r1, r3] }, baseVersions: { [m1.designId]: first.rooms.find((r) => r.roomId === r1)!.version, [first.rooms.find((r) => r.roomId === r3)!.designId]: first.rooms.find((r) => r.roomId === r3)!.version } }).expect(200);
+    expect((undoR1R3.body as Applied).rooms).toHaveLength(2);
+  });
+
+  it('kept: per room, exactly what the op leaves untouched (wall finishes, wall zones, structure finishes, baseboard override styles); zonesKept is the sum', async () => {
+    const { u, set, r2, m2 } = await fixture();
+    await putScene(m2.designId, {
+      ...(await scene(m2.designId)),
+      walls: [{ wallIndex: 0, material: { key: 'wall/brick' } }],
+      baseboard: { key: 'skirting/a', height: 0.1, wallOverrides: [{ wallIndex: 0, at: [0, 0], enabled: true, style: { key: 'skirting/b', height: 0.1 } }, { wallIndex: 1, at: [4, 0], enabled: false }] },
+    });
+    const target = { roomIds: [r2] };
+    const wall = (await apply(u, set.id, { op: 'SET_DEFAULT_WALL', value: { key: 'wall/e2e-blue' }, target, baseVersions: { [m2.designId]: await versionOf(m2.designId) } }, ALL).expect(200)).body as Applied;
+    expect(wall.rooms[0]!.kept).toEqual({ zones: 0, walls: 1, structures: 0, baseboardOverrides: 0 });
+    expect(wall.rooms[0]!.zonesKept).toBe(1);
+    expect(wall.zonesKept).toBe(1);
+    const board = (await apply(u, set.id, { op: 'SET_BASEBOARD', value: { key: 'skirting/e2e' }, target, baseVersions: { [m2.designId]: wall.rooms[0]!.version } }, ALL).expect(200)).body as Applied;
+    expect(board.rooms[0]!.kept).toEqual({ zones: 0, walls: 0, structures: 0, baseboardOverrides: 1 });
+    expect(board.zonesKept).toBe(1);
+  });
+
+  it('every per-room failure is 400 PLACEMENT_BLOCKED {perRoom: [{roomId, code, message}]}: a capability the client lacks names its room', async () => {
+    const { u, h, set, r1, m1, m2 } = await fixture(); // room 1 holds a zone floor; the client does not declare design-zones-v1
+    const res = await apply(u, set.id, { op: 'SET_FLOOR', value: FLOOR, target: { levelId: h.levelId }, baseVersions: { [m1.designId]: m1.version, [m2.designId]: m2.version } }, {}).expect(400);
+    expect(res.body).toMatchObject({ code: 'PLACEMENT_BLOCKED' });
+    expect(res.body.details.perRoom).toEqual([expect.objectContaining({ roomId: r1, designId: m1.designId, code: 'SCENE_CAPABILITY_REQUIRED', message: expect.any(String) })]);
+    expect(await versionOf(m1.designId)).toBe(m1.version);
+    expect(await versionOf(m2.designId)).toBe(m2.version);
+  });
+
+  it('a free colour: setting a NEW one is 422 FEATURE_DISABLED with the flag off; restoring a stored one (an honest undo) lands, and names no foreign room on failure', async () => {
+    const { u, set, r2, m2 } = await fixture();
+    const target = { roomIds: [r2] };
+    const colour = { key: 'floor/e2e-tile', colorHex: '#102030' };
+    const set1 = await apply(u, set.id, { op: 'SET_FLOOR', value: colour, target, baseVersions: { [m2.designId]: m2.version } });
+    if (set1.status !== 422) return; // the flag is on in this environment: nothing to distinguish
+    expect(set1.body).toMatchObject({ code: 'FEATURE_DISABLED', details: { feature: 'material-color-v1' } });
+    // the design stored a colour while the flag was on (written directly), then the flag went off: undoing a later change restores it
+    await putScene(m2.designId, { ...(await scene(m2.designId)), floor: colour });
+    const v = await versionOf(m2.designId);
+    const swapped = (await apply(u, set.id, { op: 'SET_FLOOR', value: FLOOR, target, baseVersions: { [m2.designId]: v } }, ALL).expect(200)).body as Applied;
+    expect(swapped.rooms[0]!.previous).toEqual(colour);
+    const undone = await apply(u, set.id, { op: 'SET_FLOOR', restore: { [r2]: swapped.rooms[0]!.previous }, target, baseVersions: { [m2.designId]: swapped.rooms[0]!.version } }, ALL).expect(200);
+    expect((await scene(m2.designId)).floor).toEqual(colour);
+    expect((undone.body as Applied).rooms[0]!.version).toBe(swapped.rooms[0]!.version + 1);
+  });
+
+  it('dryRun: per room changed / kept / created / block, nothing written, no member created, a stale version is still 409', async () => {
+    const { u, h, set, r1, r2, r3, m1, m2 } = await fixture();
+    const versions = { [m1.designId]: m1.version, [m2.designId]: m2.version };
+    await putScene(m2.designId, { ...(await scene(m2.designId)), floor: FLOOR });
+    const v2 = await versionOf(m2.designId);
+    const before = JSON.stringify(await scene(m1.designId));
+    const res = (await apply(u, set.id, { op: 'SET_FLOOR', value: FLOOR, target: { levelId: h.levelId }, baseVersions: { ...versions, [m2.designId]: v2 }, dryRun: true }).expect(200)).body as Applied;
+    expect(res.dryRun).toBe(true);
+    expect(res.rooms).toEqual([]);
+    const by = new Map(res.preview!.map((p) => [p.roomId, p]));
+    expect(by.get(r1)).toMatchObject({ designId: m1.designId, changed: true, created: false, kept: { zones: 1 }, block: null });
+    expect(by.get(r2)).toMatchObject({ designId: m2.designId, changed: false, created: false, block: null });
+    expect(by.get(r3)).toMatchObject({ designId: null, changed: true, created: true, block: null });
+    expect(res.unchanged).toEqual([r2]);
+    expect(JSON.stringify(await scene(m1.designId))).toBe(before);
+    expect(await versionOf(m1.designId)).toBe(m1.version);
+    expect(await t.prisma.design.count({ where: { homeDesignId: set.id, roomId: r3, deletedAt: null } })).toBe(0);
+    await apply(u, set.id, { op: 'SET_FLOOR', value: FLOOR, target: { levelId: h.levelId }, baseVersions: { [m1.designId]: m1.version + 3, [m2.designId]: v2 }, dryRun: true }).expect(409);
+    if (blockProductId) {
+      const item = { id: 'out', productId: blockProductId, variantId: null, assetVersion: 1, position: { x: 40, y: 0, z: 40 }, rotationY: 0, anchor: 'FLOOR', origin: 'MANUAL' };
+      await putScene(m2.designId, { ...(await scene(m2.designId)), floor: { key: 'floor/zzz' }, items: [item] });
+      const blocked = (await apply(u, set.id, { op: 'SET_FLOOR', value: FLOOR, target: { levelId: h.levelId }, baseVersions: { ...versions, [m2.designId]: await versionOf(m2.designId) }, dryRun: true }).expect(200)).body as Applied;
+      expect(blocked.preview!.find((p) => p.roomId === r2)!.block).toMatchObject({ code: 'PLACEMENT_BLOCKED', message: expect.any(String) });
+    }
+  });
+
+  it('6 concurrent applies + autosaves on a 12-room set: no 5xx, and a 30-room apply is timed', async () => {
+    const u = await user();
+    const h = await homeOf(u, 12);
+    const set = await create(u, h.homeId);
+    const ms = h.rooms.map((r) => r.room.id);
+    const members = [] as { roomId: string; designId: string; version: number }[];
+    for (const id of ms.slice(0, 6)) members.push({ roomId: id, ...(await ensure(u, set.id, id)) });
+    const fire = (i: number) => {
+      const m = members[i]!;
+      const floor = { key: `floor/e2e-${i}` };
+      const payload = { op: 'SET_FLOOR', value: floor, target: { levelId: h.levelId }, baseVersions: Object.fromEntries(members.map((x) => [x.designId, x.version])) };
+      return [
+        apply(u, set.id, payload).then((r) => ({ status: r.status, body: r.body })),
+        t.http().put(`${api}/designs/${m.designId}`).set({ ...as(u), ...ZONES }).send({ scene: { ...emptyDoc(m.roomId), ceiling: { key: `ceiling/e2e-${i}` } }, baseVersion: m.version, autosave: true }).then((r) => ({ status: r.status, body: r.body })),
+      ];
+    };
+    const results = await Promise.all(Array.from({ length: 6 }, (_, i) => fire(i)).flat());
+    for (const r of results) expect(r.status, JSON.stringify(r.body)).toBeLessThan(500);
+    expect(results.some((r) => r.status === 200)).toBe(true);
+
+    const big = await homeOf(u, 30);
+    const bigSet = await create(u, big.homeId);
+    const started = Date.now();
+    const res = await apply(u, bigSet.id, { op: 'SET_FLOOR', value: FLOOR, target: { levelId: big.levelId }, baseVersions: {} }).expect(200);
+    const elapsed = Date.now() - started;
+    expect((res.body as Applied).rooms).toHaveLength(30);
+    process.stderr.write(`TIMING 30-room apply: ${elapsed} ms\n`);
+    expect(elapsed).toBeLessThan(30_000);
+  }, 300_000);
 });

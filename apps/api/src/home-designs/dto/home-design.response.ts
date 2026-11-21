@@ -1,4 +1,4 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { CostResponse } from '../../rooms/dto/room.response';
 
 export class HomeDesignMemberResponse {
@@ -46,6 +46,27 @@ export class HomeDesignCostResponse {
   @ApiProperty({ type: [String] }) unpriced!: string[];
 }
 
+export class HomeDesignKeptResponse {
+  @ApiProperty({ description: 'Design zones of the op’s family (floor / ceiling / wall zones) with their own finish' }) zones!: number;
+  @ApiProperty({ description: 'Explicit per-wall finishes (default-wall op)' }) walls!: number;
+  @ApiProperty({ description: 'Column / interior wall finishes (default-wall op)' }) structures!: number;
+  @ApiProperty({ description: 'Per-wall baseboard overrides with their own style (baseboard op)' }) baseboardOverrides!: number;
+}
+
+export class HomeDesignApplyBlockResponse {
+  @ApiProperty() code!: string;
+  @ApiProperty() message!: string;
+}
+
+export class HomeDesignApplyPreviewRoomResponse {
+  @ApiProperty({ format: 'uuid' }) roomId!: string;
+  @ApiProperty({ format: 'uuid', nullable: true, description: 'The room’s member design; null when it has none' }) designId!: string | null;
+  @ApiProperty({ description: 'The op would change the room’s value (false: it already holds it, nothing would be written)' }) changed!: boolean;
+  @ApiProperty({ description: 'A member design would be created (only for a changed room without one)' }) created!: boolean;
+  @ApiProperty({ type: () => HomeDesignKeptResponse }) kept!: HomeDesignKeptResponse;
+  @ApiProperty({ type: () => HomeDesignApplyBlockResponse, nullable: true, description: 'Why the room cannot take the finish (the write would be 400 PLACEMENT_BLOCKED); null when it can' }) block!: HomeDesignApplyBlockResponse | null;
+}
+
 export class HomeDesignApplyRoomResponse {
   @ApiProperty({ format: 'uuid' }) roomId!: string;
   @ApiProperty({ format: 'uuid' }) designId!: string;
@@ -58,7 +79,8 @@ export class HomeDesignApplyRoomResponse {
     description: 'The value the touched field had before (a `MaterialRef`, or the whole baseboard; `null` = the field was absent): send it back under `restore[roomId]` to undo.',
   })
   previous!: Record<string, unknown> | null;
-  @ApiProperty({ description: 'Zone finishes (`designZones`) of this room that kept their own finish' }) zonesKept!: number;
+  @ApiProperty({ description: 'Sum of `kept` (zone finishes, wall finishes, structure finishes, baseboard overrides that kept their own look)' }) zonesKept!: number;
+  @ApiProperty({ type: () => HomeDesignKeptResponse, description: 'What the op left untouched in this room because it has its own finish' }) kept!: HomeDesignKeptResponse;
 }
 
 export class HomeDesignApplyResponse {
@@ -66,4 +88,7 @@ export class HomeDesignApplyResponse {
   @ApiProperty({ enum: ['SET_FLOOR', 'SET_DEFAULT_WALL', 'SET_CEILING', 'SET_BASEBOARD'] }) op!: string;
   @ApiProperty({ type: [HomeDesignApplyRoomResponse], description: 'One entry per target room, by design id' }) rooms!: HomeDesignApplyRoomResponse[];
   @ApiProperty({ description: 'Zone finishes kept over all rooms (for the confirmation text)' }) zonesKept!: number;
+  @ApiProperty({ type: [String], format: 'uuid', description: 'Target rooms whose value would not change: not written, no version bump, not in `rooms`, not part of an undo' }) unchanged!: string[];
+  @ApiProperty({ description: 'true: nothing was written; see `preview`' }) dryRun!: boolean;
+  @ApiPropertyOptional({ type: [HomeDesignApplyPreviewRoomResponse], description: 'dryRun only: one entry per target room' }) preview?: HomeDesignApplyPreviewRoomResponse[];
 }

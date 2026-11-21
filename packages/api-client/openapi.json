@@ -302,6 +302,10 @@
             "description": "`{designId: version}` of every EXISTING member design of the target rooms, as the client last saw them; a missing or stale one is 409.",
             "type": "object"
           },
+          "dryRun": {
+            "description": "true: validate and answer `preview` (per room: changed, kept, created, block) without writing or taking any lock beyond reads; the same checks as the write (a stale base version is 409).",
+            "type": "boolean"
+          },
           "op": {
             "enum": [
               "SET_FLOOR",
@@ -9169,8 +9173,74 @@
         ],
         "type": "object"
       },
+      "HomeDesignApplyBlockResponse": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "type": "object"
+      },
+      "HomeDesignApplyPreviewRoomResponse": {
+        "properties": {
+          "block": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HomeDesignApplyBlockResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the room cannot take the finish (the write would be 400 PLACEMENT_BLOCKED); null when it can"
+          },
+          "changed": {
+            "description": "The op would change the room’s value (false: it already holds it, nothing would be written)",
+            "type": "boolean"
+          },
+          "created": {
+            "description": "A member design would be created (only for a changed room without one)",
+            "type": "boolean"
+          },
+          "designId": {
+            "description": "The room’s member design; null when it has none",
+            "format": "uuid",
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "kept": {
+            "$ref": "#/components/schemas/HomeDesignKeptResponse"
+          },
+          "roomId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "roomId",
+          "designId",
+          "changed",
+          "created",
+          "kept",
+          "block"
+        ],
+        "type": "object"
+      },
       "HomeDesignApplyResponse": {
         "properties": {
+          "dryRun": {
+            "description": "true: nothing was written; see `preview`",
+            "type": "boolean"
+          },
           "homeDesignId": {
             "format": "uuid",
             "type": "string"
@@ -9184,10 +9254,25 @@
             ],
             "type": "string"
           },
+          "preview": {
+            "description": "dryRun only: one entry per target room",
+            "items": {
+              "$ref": "#/components/schemas/HomeDesignApplyPreviewRoomResponse"
+            },
+            "type": "array"
+          },
           "rooms": {
             "description": "One entry per target room, by design id",
             "items": {
               "$ref": "#/components/schemas/HomeDesignApplyRoomResponse"
+            },
+            "type": "array"
+          },
+          "unchanged": {
+            "description": "Target rooms whose value would not change: not written, no version bump, not in `rooms`, not part of an undo",
+            "items": {
+              "format": "uuid",
+              "type": "string"
             },
             "type": "array"
           },
@@ -9200,7 +9285,9 @@
           "homeDesignId",
           "op",
           "rooms",
-          "zonesKept"
+          "zonesKept",
+          "unchanged",
+          "dryRun"
         ],
         "type": "object"
       },
@@ -9213,6 +9300,14 @@
           "designId": {
             "format": "uuid",
             "type": "string"
+          },
+          "kept": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/HomeDesignKeptResponse"
+              }
+            ],
+            "description": "What the op left untouched in this room because it has its own finish"
           },
           "previous": {
             "additionalProperties": true,
@@ -9231,7 +9326,7 @@
             "type": "number"
           },
           "zonesKept": {
-            "description": "Zone finishes (`designZones`) of this room that kept their own finish",
+            "description": "Sum of `kept` (zone finishes, wall finishes, structure finishes, baseboard overrides that kept their own look)",
             "type": "number"
           }
         },
@@ -9241,7 +9336,8 @@
           "version",
           "created",
           "previous",
-          "zonesKept"
+          "zonesKept",
+          "kept"
         ],
         "type": "object"
       },
@@ -9328,6 +9424,33 @@
           "configuredLines",
           "runLines",
           "unpriced"
+        ],
+        "type": "object"
+      },
+      "HomeDesignKeptResponse": {
+        "properties": {
+          "baseboardOverrides": {
+            "description": "Per-wall baseboard overrides with their own style (baseboard op)",
+            "type": "number"
+          },
+          "structures": {
+            "description": "Column / interior wall finishes (default-wall op)",
+            "type": "number"
+          },
+          "walls": {
+            "description": "Explicit per-wall finishes (default-wall op)",
+            "type": "number"
+          },
+          "zones": {
+            "description": "Design zones of the op’s family (floor / ceiling / wall zones) with their own finish",
+            "type": "number"
+          }
+        },
+        "required": [
+          "zones",
+          "walls",
+          "structures",
+          "baseboardOverrides"
         ],
         "type": "object"
       },

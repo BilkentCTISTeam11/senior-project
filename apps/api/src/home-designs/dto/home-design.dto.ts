@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsIn, IsObject, IsOptional, IsString, Length, MaxLength } from 'class-validator';
+import { IsBoolean, IsIn, IsObject, IsOptional, IsString, Length, MaxLength } from 'class-validator';
 import { OptionalNotNull, Raw } from '../../homes/dto/optional-fields';
 
 export const ADOPT_MODES = ['LATEST', 'NONE'] as const;
@@ -79,4 +79,12 @@ export class ApplyHomeDesignDto {
   @Raw()
   @IsObject()
   baseVersions!: Record<string, unknown>;
+
+  @ApiPropertyOptional({
+    description:
+      'true: validate and answer `preview` (per room: changed, kept, created, block) without writing or taking any lock beyond reads; the same checks as the write (a stale base version is 409).',
+  })
+  @OptionalNotNull()
+  @IsBoolean()
+  dryRun?: boolean;
 }

@@ -418,6 +418,15 @@ export class DesignsService {
     design: Design,
     input: { scene: unknown; baseVersion: number },
     capabilities: ReadonlySet<string> = new Set(),
+    shared: {
+      /** A catalogue the caller loaded once for several scenes (`catalogForScenes`); it must cover this scene and the stored one. */
+      catalogue?: SceneCatalogue;
+      /**
+       * The stored scene the FEATURE-FLAG checks compare against instead of the stored one: the stored scene with the restored field put
+       * back, so an undo of stored content is "no change" to a flag that is off now (a restore of a colour after the flag was turned off).
+       */
+      featureBaseline?: SceneDocument;
+    } = {},
   ): Promise<PreparedSave> {
     if (design.version !== input.baseVersion) {
       throw new ConflictException({
@@ -446,12 +455,12 @@ export class DesignsService {
       });
     const storedScene = withSnappedLayer(SceneDocumentSchema.parse(design.scene), snapPolygon, snapRoom.walls);
     this.assertSceneCapabilities(storedScene, submitted, capabilities);
-    await this.assertFeatures(storedScene, submitted);
+    await this.assertFeatures(shared.featureBaseline ?? storedScene, submitted);
     this.assertItemCount(submitted);
     this.assertRunItems(storedScene, submitted);
     // CV3-01b §6.3: one catalogue load (products, templates, pinned revisions, line options, modular systems) serves the
     // CONFIG_* and COMPOSITION_* checks and the validation below.
-    const catalogue = await this.catalogFor(submitted, undefined, { templates: true, stored: storedScene });
+    const catalogue = shared.catalogue ?? (await this.catalogFor(submitted, undefined, { templates: true, stored: storedScene }));
     this.assertRecessCeilingCapability(storedScene, submitted, catalogue, capabilities);
     this.assertConfiguredItems(storedScene, submitted, catalogue);
     this.assertCompositions(storedScene, submitted, catalogue);

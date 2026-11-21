@@ -1,6 +1,6 @@
 import { isApiError } from '../api/client';
 import { DEFAULT_CEILING_KEY, FLOOR_MATERIALS, WALL_MATERIALS } from '../editor/materials';
-import type { BulkMaterialRef, HomeDesignApplyBody, HomeDesignApplyOp, HomeDesignApplyResult, HomeDesignMember } from './homeDesigns.api';
+import type { BulkMaterialRef, HomeDesignApplyBody, HomeDesignApplyOp, HomeDesignApplyPreviewRoom, HomeDesignApplyResult, HomeDesignKept, HomeDesignMember } from './homeDesigns.api';
 
 /**
  * P3-7 S6 (docs/tasks/mobile/P3-7-home-wide-design.md §5.2): the pure parts of the web "Toplu kaplama" (bulk finish) — the op list, the
@@ -75,3 +75,19 @@ export function bulkErrorText(t: T, error: unknown, roomName: (roomId: string) =
   }
   return { message: fallback(error), lines: [] };
 }
+
+/** "2 duvar, 1 bölge": what a room keeps because it has its own finish (empty parts left out). */
+export function keptParts(t: T, kept: HomeDesignKept): string[] {
+  return (['walls', 'zones', 'structures', 'baseboardOverrides'] as const).flatMap((key) => (kept[key] > 0 ? [t(`homeDesigns.bulk.keptParts.${key}`, { count: kept[key] })] : []));
+}
+export const keptTotal = (kept: HomeDesignKept): number => kept.zones + kept.walls + kept.structures + kept.baseboardOverrides;
+export function sumKept(rooms: readonly { kept: HomeDesignKept }[]): HomeDesignKept {
+  return rooms.reduce((sum, r) => ({ zones: sum.zones + r.kept.zones, walls: sum.walls + r.kept.walls, structures: sum.structures + r.kept.structures, baseboardOverrides: sum.baseboardOverrides + r.kept.baseboardOverrides }), { zones: 0, walls: 0, structures: 0, baseboardOverrides: 0 });
+}
+
+export type BulkRoomState = 'changes' | 'same' | 'blocked';
+/** One dialog row from a dry-run room: blocked wins, then "already the same", else it changes. */
+export const roomState = (room: HomeDesignApplyPreviewRoom): BulkRoomState => (room.block ? 'blocked' : room.changed ? 'changes' : 'same');
+/** "Uygula" needs a finished dry run, no blocked room, and at least one room that changes. */
+export const canApply = (rooms: readonly HomeDesignApplyPreviewRoom[] | undefined): boolean =>
+  rooms !== undefined && rooms.length > 0 && rooms.every((r) => !r.block) && rooms.some((r) => r.changed);

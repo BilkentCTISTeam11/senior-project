@@ -126,4 +126,35 @@ describe('homeDesignOps', () => {
     expect(applyHomeDesignOp(scene, { kind: 'SET_FLOOR', value: { key: 'f', productId: P1 } }, { allowColorHex: false }).ok).toBe(true);
     expect(applyHomeDesignOp(scene, inverseHomeDesignOp('SET_FLOOR', { key: 'f', colorHex: '#aabbcc' }), { allowColorHex: false }).ok).toBe(true);
   });
+
+  it('kept (per op): exactly what the op leaves untouched; zonesKept is the sum', () => {
+    const scene = sceneWith({
+      walls: [{ wallIndex: 0, material: { key: 'wall/brick' } }, { wallIndex: 2, material: { key: 'wall/stone' } }],
+      structureFinishes: [{ structureId: 's1', material: { key: 'wall/paint' } }],
+      designZones: [
+        zone('FLOOR_ZONE', 'f1', { key: 'floor/tile' }),
+        zone('FLOOR_ZONE', 'f2'),
+        zone('CEILING_ZONE', 'c1', { key: 'ceiling/wood' }),
+        { id: 'w1', kind: 'WALL_ZONE', wallId: 'w0', from: 0, to: 1, finish: { key: 'wall/panel' } },
+        { id: 'w2', kind: 'WALL_ZONE', wallId: 'w0', from: 1, to: 2 },
+      ],
+      baseboard: {
+        key: 'skirting/a', height: 0.1,
+        wallOverrides: [
+          { wallIndex: 0, at: [0, 0], enabled: true, style: { key: 'skirting/b', height: 0.1 } },
+          { wallIndex: 1, at: [4, 0], enabled: false },
+          { wallIndex: 2, at: [4, 3], enabled: true },
+        ],
+      },
+    });
+    const kept = (kind: HomeDesignOp['kind'], value = { key: 'x/new' }) => ok(scene, { kind, value } as HomeDesignOp);
+    expect(kept('SET_FLOOR').kept).toEqual({ zones: 1, walls: 0, structures: 0, baseboardOverrides: 0 });
+    expect(kept('SET_CEILING').kept).toEqual({ zones: 1, walls: 0, structures: 0, baseboardOverrides: 0 });
+    const wall = kept('SET_DEFAULT_WALL');
+    expect(wall.kept).toEqual({ zones: 1, walls: 2, structures: 1, baseboardOverrides: 0 });
+    expect(wall.zonesKept).toBe(4);
+    const board = kept('SET_BASEBOARD');
+    expect(board.kept).toEqual({ zones: 0, walls: 0, structures: 0, baseboardOverrides: 1 });
+    expect(board.zonesKept).toBe(1);
+  });
 });
