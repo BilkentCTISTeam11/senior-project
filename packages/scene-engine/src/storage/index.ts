@@ -1,7 +1,8 @@
 export * from './constants';
-export * from './corner';
+export { type CornerLegs, cornerGenerator, cornerLegsOf } from './corner';
 export * from './interior';
 export * from './motion';
-export * from './parts';
+// The drawing helpers of `parts` (Draw, clamp, cuts, shell and front steps) stay internal to `storage/`.
+export { type FrontSet, closedStorageFilter, frontSetsOf, storageEndPanelGenerator, storageFillerGenerator, storageGenerator } from './parts';
 export * from './resolve';
-export * from './sliding';
+export { type PanelPlace, panelPlaces, slidingGenerator } from './sliding';
