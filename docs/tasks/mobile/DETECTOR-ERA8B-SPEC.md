@@ -246,3 +246,12 @@ No railing class (`DETECTOR-STAIRS-RESEARCH.md:54,92`); the class map is server-
   delta -0.0062 (95% CI -0.0235..+0.0228) -> the stop rule (drop > 0.02) does not trigger. Per class 16 worse / 18 better of 34 comparable;
   largest drops air_conditioner -0.16 (33 boxes), bathtub -0.12, oven -0.10, microwave -0.09, potted_plant -0.07; gains wardrobe +0.11, speaker +0.09, window +0.08.
 - Open: false-positive check of the 3 classes on a stairs-free frame sample (era8b vs era8); E02 owner home review; M9 stays on era7 unless the owner decides.
+- False-alarm check (2026-11-21). Public val (6,501 images) has exhaustive scope for stairs only (209 images, 168 boxes); balustrade/handrail have no
+  scoped val images, and no home val frames carry these classes, so a stairs-free home sample does not exist for them. Used instead: public val
+  (stairs) and the Commons holdout (155 images). Stairs on public val @ .30: era8b TP 147 / FP 2,356 (precision 0.059, recall 0.875, AP50 0.342)
+  vs era8 TP 148 / FP 3,320 (precision 0.043, recall 0.881, AP50 0.394): ~29% fewer false positives, AP50 lower.
+- The fixed .30 threshold is far too low for these three classes (about 11-24 false boxes per image). Best-F1 diagnostic points on the Commons
+  holdout (era8b): stairs thr 0.91 prec 0.49 rec 0.38; balustrade thr 0.86 prec 0.32 rec 0.48; handrail thr 0.88 prec 0.35 rec 0.31. Era8 at its best-F1 was
+  unusable for balustrade/handrail (AP50 0.02/0.03). Consequence: the 3 classes must be shipped with a ~0.85-0.9 per-class threshold (to be fixed on
+  home frames, E02), not the global .30. Recall at those thresholds is 0.31-0.48: usable as hints, not as a reliable detector.
+- Owner decision pending: per-class thresholds and E02 home review before any switch from era7. M9 notified (stays on era7).
