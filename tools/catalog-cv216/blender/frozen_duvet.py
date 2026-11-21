@@ -35,7 +35,7 @@ FROZEN_LEAVES = (LEAF, BEDSPREAD_LEAF)
 FROZEN_DIR = os.path.join(HERE, "cloth_drape", "frozen", "cloth-drape-v1")
 FREEZE_PY = os.path.join(HERE, "cloth_drape", "freeze.py")
 # sha256 of the committed manifest.json bytes (cloth-drape-v1). A re-bake / manifest version bump re-pins this in the same commit.
-PINNED_MANIFEST_SHA256 = "7e2e8950d34346a881c68a0d0db1ef1733ea2620bad932d7df45435f58ec6694"  # step 4m: the set now also holds the six frozen bedspreads (duvet entries unchanged)
+PINNED_MANIFEST_SHA256 = "d5ed8061cdd8e7e4a712229961b508f4410b9665027624358fb0105460e69b69"  # step 4m-c: yatak-ortusu-140 re-baked on 4.2.3 (plateau 0.10), every other entry unchanged; step 4m added the six bedspreads
 BAKE_BLENDER = "4.2.3"
 MATTRESS_EDGE_R = 0.025  # params-24b1 geometry.edgeRadiusM (the B1 mattress rolled top edge); the cloth script uses the same constant
 FLOOR_CLEARANCE = 0.02  # DRAPE_FLOOR_CLEARANCE of the engine

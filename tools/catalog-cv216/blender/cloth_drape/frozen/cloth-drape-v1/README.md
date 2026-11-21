@@ -334,3 +334,11 @@ first). Every other entry, the manifest-level fields and the `blender` list must
 `frozen_duvet.py` `PINNED_MANIFEST_SHA256` gets the new manifest sha256. The 4m-b owner sets the bedspread centring gate to 0.015 and updates
 `BedspreadGatesTest`. Its pinned numbers (0.0291, placed hem 0.0485, the over-limit set {90, 100, 140}) fail by design once the 140 is replaced.
 The generator outputs that carry the 140's measured drape (`drape-v1.json`, fixtures, importer mirror) are regenerated in that step.
+
+### Step 4m-c result (merged 2026-11-21)
+
+4.2.3 bake: A (`-t 1 --runs 2`) and B (default threads) rc 0, `SAME 140`, `identicalInProcess` / `gatesOk` true. `yatak-ortusu-140.bin` sha256
+`b3e063aa5765e071d8da254a7f0b683f80f9a04d59a985dc6cd9eed7b4a04ab7` (5 258 vertices, 10 512 triangles). Go / no-go: off-centre x -0.0050,
+placed hem 0.0894, placed frame clearance 0.076, no other gate failed (GO). Receipts in `docs/tasks/catalog/receipts/cv2-24-b4e-4.2.3/4m-c/`.
+The `--replace yatak-ortusu-140` merge changed only that entry; the new manifest sha256 `d5ed8061cdd8e7e4a712229961b508f4410b9665027624358fb0105460e69b69`
+is pinned in `frozen_duvet.py`.

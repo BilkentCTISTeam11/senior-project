@@ -272,35 +272,35 @@
   },
   "yatak-ortusu-140": {
    "blender": "4.2.3",
-   "bytes": 223096,
+   "bytes": 231368,
    "counts": {
-    "tris": 10136,
-    "verts": 5070
+    "tris": 10512,
+    "verts": 5258
    },
-   "envelopeSha256": "39d512e4dc1d6042a940d27763e8f5080dec7ea45b49620ccae1e0aeb553fe15",
+   "envelopeSha256": "d817dcfc98b95c56ccbc221548755479dc0ca366288f0c245166ecaf1be4b187",
    "file": "yatak-ortusu-140.bin",
    "leaf": "yatak-ortusu",
    "member": "140",
    "paramsSha256": "387cd405ceacf0f156bfcf3995308a84bc2983d577d11d164277a3eb146c1f68",
    "runs": [
     {
-     "glbSha256": "e023f52cef043bb444392e0d74e3959f2825300fbe382390493c2a7fec4b2f8f",
-     "postVertsSha256": "725f235753fb3b672d14b038645a2450339755c334caef07e30b369fdfdbefcc",
-     "simVertsSha256": "abb54ac9994a865fb69eab8d8a5702ac20c91da68f0e7bc8bd2cf584dc1ef72b"
+     "glbSha256": "1e56b535e6301ea829c6cf5468e6dcfd219ab95c4bd548ca1ff050d593d317eb",
+     "postVertsSha256": "9e25ef0c19abf24f13bae8fd780f1258bcaafc9344cd2b0e19d495dcaea67fb1",
+     "simVertsSha256": "c0720681b7e00cab67d576a3b615abf40b9deca8f7a34b40c5392052b5e056cf"
     },
     {
-     "glbSha256": "e023f52cef043bb444392e0d74e3959f2825300fbe382390493c2a7fec4b2f8f",
-     "postVertsSha256": "725f235753fb3b672d14b038645a2450339755c334caef07e30b369fdfdbefcc",
-     "simVertsSha256": "abb54ac9994a865fb69eab8d8a5702ac20c91da68f0e7bc8bd2cf584dc1ef72b"
+     "glbSha256": "1e56b535e6301ea829c6cf5468e6dcfd219ab95c4bd548ca1ff050d593d317eb",
+     "postVertsSha256": "9e25ef0c19abf24f13bae8fd780f1258bcaafc9344cd2b0e19d495dcaea67fb1",
+     "simVertsSha256": "c0720681b7e00cab67d576a3b615abf40b9deca8f7a34b40c5392052b5e056cf"
     }
    ],
-   "scriptSha256": "8d2cd4936f492f5c3b7b32f1e764f02872c951e1afec87ad52a6009f34dc0a55",
+   "scriptSha256": "b5d6e32083817fd358fa6eab524646a1b871bce121c7d36bf8cd1e506daca2b4",
    "seed": 7342351,
    "serverReceipt": {
     "file": "yatak-ortusu-140.report.json",
-    "sha256": "691c6a8178d2447bf7c85ff38a1753acdad256a3da6f160826472593be490799"
+    "sha256": "2acd36dfdefaa928de8c4160fdd2aa3e5c98058ce11b35cdbd4e9d2003763d38"
    },
-   "sha256": "27fe7ff72c819e5789a35d90932733508d30e266b9a817c5d1b166b788ab1815",
+   "sha256": "b3e063aa5765e071d8da254a7f0b683f80f9a04d59a985dc6cd9eed7b4a04ab7",
    "simSourceSha256": {
     "_tent_offset": "5f0ff4e236c4041c90e4a38c439ac8c84eabe9a735cccf0d1838e83f64516df5",
     "_tent_side": "7d3e67598479d095faab0b57d67df7b3f0295e818a0145ec920acfbf34a61132",
@@ -365,8 +365,8 @@
     "planarDeg": 0.5,
     "plateauEdgeR": 0.04,
     "plateauFaceDepthM": 0.36,
-    "plateauOverFootM": 0.08,
-    "plateauOverSideM": 0.08,
+    "plateauOverFootM": 0.1,
+    "plateauOverSideM": 0.1,
     "pressure": 0.0,
     "pressureFactor": 1.0,
     "quality": 10,
