@@ -538,3 +538,33 @@ probe sources, with and without `-D DEBUG`): 0 matching symbols in the Release o
 
 **Open for LV-2c/2d and the device.** (1) Done in Rev 7 (floor choice by area, above). (2) Sampling `reducedRateSeconds` is 0 (no thermal tracking in the probe). (3) Device: a Debug build must show the top-level `architecture`
 in a stored scan and in the JS result, and `level.architectureMs` on the phone.
+
+## Rev 8 — step edges bounded by obstacles (2026-11-21, rev 2 after architect review; Python reference first, then Swift parity; Rev 6 and 7 live on `test/lv-floor-step`)
+
+Motivation: salon L1. Rev 6 extends only to processed walls and floor-polygon edges within 1.5 m; the edge ran (5.64, 5.68) to (6.26, 2.46), `['observed','wall']`, 10.9 degrees off the axes,
+just beyond `SNAP_ANGLE_DEG` 10; its north end sat on the east face of a 35 cm `stairs` box (a tread). A ray from there at 10.9 degrees passes 0.6 m east of the wall stub w-1 where the tape
+says the edge ends (4.05 m) and would stop on the box face (about 3.2 m). So the rule is snap first, extend second. Prototype: `/private/tmp/claude-501/lvdev/lv2_proto.py` (scratch).
+
+**Order for the main edge of an offered (MEDIUM/HIGH) region, per region:**
+1. **Obstacle faces** (processed frame, all >= `FACE_MIN_M` 0.5 m): RoomPlan walls (interior stubs included, `suggested`/vetoed objects excluded), the four faces of each `stairs` box
+   (not vetoed, not on observed flat floor), columns. A stairs box is a **tread** only if the region overlaps >= 15 % of its footprint AND its top is within 10 cm of the region's elevation (or of a tread height in a detected run): never a snap target
+   and never a stop; its footprint cells count as neither support nor contradiction, and are treated as unobserved only within the 1.5 m extension cap (`EDGE_EXT_MAX_M`), never beyond it. Any other stairs box
+   on the snapped line (a real stair) STOPS the edge at its near end (kind `obstacle`).
+2. **Snap.** Axis = the polygon wall direction nearest to the edge; if the edge is within `SNAP_AXIS_DEG` 12 of it (and more than 0.5 degrees), choose the target face: parallel to the
+   axis within `SNAP_FACE_DEG` 3, nearest point within `SNAP_REACH_M` 1.2 of an end, line within `SNAP_OFFSET_M` 0.6 of that end; nearest line wins. Refit the edge to that line (axis
+   direction, the face's coordinate); refuse when an observed end moves more than `SNAP_SHIFT_MAX_M` 0.5 (provisional: fitted on L1 and L2 only, to be checked on the held-out scans). Report `snapped`, `snapAngleDeg`, `snapShifts`.
+3. **Extend** each end that is not on a wall, at most `EDGE_EXT_MAX_M` 1.5 m (unchanged), to the first of: a wall/floor-polygon edge (as Rev 6), or the near end of an obstacle face **on the
+   snapped line** (within `STUB_ON_LINE_M` 0.05), or a perpendicular obstacle face. The Rev 6 contradiction scan runs along the stretch (`stopped`).
+4. End kinds `observed|wall|obstacle|stopped`; an `obstacle` end reports `obstacleFace` (two points) and `obstacleType`. `inferredLength` covers the snap shift and the extension.
+   Confidence is never raised; `EDGE_EXT_KEEP_OBSERVED` applies as before. No snap -> Rev 6 unchanged.
+
+**Prototype results (geometry only, numbers):**
+- **L1:** snap 10.9 degrees, target x -> 5.808 (shifts 0.45 / 0.04 m), edge (5.809, 1.598) to (5.808, 5.675) = **4.077 m** (tape 4.05), angle 0, kinds `['obstacle','wall']`,
+  observed 0.44, 0.291 m, MEDIUM. Without the tread rule the north end is `stopped` at 3.22 m.
+- **L2** (unplaced; run with the alignment gate forced, geometry only): refined placement: snap 4.2 degrees, 4.21 m, `['wall','wall']`, 0.308 m, MEDIUM; the live fit: no snap
+  (shift 0.56 > 0.5), 4.12 m, `['observed','wall']`.
+- **L5** (flat bedroom): no offered region, no edge, nothing to snap.
+
+**Tests:** synthetic: edge ending on a stairs-box face, a collinear wall stub, a perpendicular face; beyond 1.5 m; behind a contradicting same-level run (`stopped`); 11 and 13 degrees; a
+tread box straddling the edge (not a stop); furniture, vetoed box, `suggested` object and a short stub are not obstacles; unchanged block without an obstacle. Swift parity as Rev 7
+(zero differences on the synthetic cases and L1). Constants provisional until the held-out scans of LV-3 Rev 3 §9.
