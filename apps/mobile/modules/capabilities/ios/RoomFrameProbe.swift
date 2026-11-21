@@ -73,6 +73,11 @@ final class ProbeConsumer: RoomFrameConsumer, @unchecked Sendable {
   private var levelTracker = LevelInterruptionTracker()
   private var levelFootprintStartMb = 0.0
   private var levelResult: [String: Any]?
+  /// LV-2b: the `architecture` block built beside `levelResult` (guarded by `lock`); nil when the extractor did not run, overran or failed.
+  private var levelArchitectureBlock: [String: Any]?
+  /// LV-2b: the finished `architecture` block for `RoomCaptureHost.completeScan`, which sets it as the TOP-LEVEL `result.architecture` (LV-2 4), not
+  /// under `probe`. nil when the extractor did not run, overran its budget or failed.
+  var architectureBlock: [String: Any]? { locked { levelArchitectureBlock } }
   @MainActor private weak var tap: RoomFrameTap?
   private var errors: [[String: Any]] = []
   private var started = false
@@ -365,7 +370,7 @@ final class ProbeConsumer: RoomFrameConsumer, @unchecked Sendable {
       "yawDeg": (fit?.yaw ?? 0) * 180 / .pi,
       "translationCm": [(fit?.translationX ?? 0) * 100, (fit?.translationY ?? 0) * 100, (fit?.translationZ ?? 0) * 100],
       "rmsCm": (fit?.rms ?? 0) * 100]
-    let room = PlacementRoom(processed)
+    let room = Self.levelPlacementRoom(processed)
     let edges = room.edges
     input.floorY = Double(room.floor)
     // Only the floor polygon has a meaningful area; the wall-edge fallback does not (coverage fraction is then omitted).
@@ -373,7 +378,46 @@ final class ProbeConsumer: RoomFrameConsumer, @unchecked Sendable {
     input.floorPolygonSource = fromFloor ? 1 : 2
     input.floorAreaM2 = fromFloor ? Double(placementPolygonArea(edges.map { $0.0 })) : 0
     input.insideProcessed = { x, z in placementPolygonContains(simd_float2(Float(x), Float(z)), edges: edges) }
+    // LV-2b: the extractor needs the polygon itself (only the real floor polygon) and the objects' footprints.
+    if fromFloor { input.floorPolygon = edges.map { SIMD2(Double($0.0.x), Double($0.0.y)) } }
+    input.floorObjects = levelFloorObjects(processed)
     return input
+  }
+
+  /// The processed room as `PlacementRoom`, with the floor of the largest polygon AREA when RoomPlan returns several (LV-2 4; `PlacementRoom(_:)` picks by
+  /// the bounding-box product of the dimensions, which a long thin or rotated floor wins). Only this probe uses it: placement elsewhere is unchanged.
+  @MainActor static func levelPlacementRoom(_ room: CapturedRoom) -> PlacementRoom {
+    var polygons: [[simd_float3]] = []
+    if #available(iOS 17.0, *) {
+      polygons = room.floors.map { surface in
+        surface.polygonCorners.map { let p = surface.transform * simd_float4($0, 1); return simd_float3(p.x, p.y, p.z) }
+      }
+    }
+    let pick = levelFloorLargestPolygon(polygons.map { $0.map { LevelFloorPoint(Double($0.x), Double($0.z)) } })
+    return PlacementRoom(walls: placementWalls(room), floorCorners: pick.map { polygons[$0] } ?? [], floors: polygons.count)
+  }
+
+  /// RoomPlan objects as footprints in the processed frame (LV-2b; the same rule as replay.scan_objects: the footprint comes from the transform's
+  /// X and Z columns and the dimensions, counter-clockwise; elements with a non-finite pose or a dimension of 1 mm or less are skipped).
+  @MainActor static func levelFloorObjects(_ room: CapturedRoom) -> [LevelFloorObject] {
+    var out: [LevelFloorObject] = []
+    for o in room.objects {
+      let t = o.transform, d = o.dimensions
+      let ex0 = Double(t.columns.0.x), ez0 = Double(t.columns.0.z), ex2 = Double(t.columns.2.x), ez2 = Double(t.columns.2.z)
+      let cx = Double(t.columns.3.x), cz = Double(t.columns.3.z)
+      guard [ex0, ez0, ex2, ez2, cx, cz, Double(d.x), Double(d.y), Double(d.z)].allSatisfy({ $0.isFinite }), min(d.x, d.y, d.z) > 1e-3 else { continue }
+      let lx = hypot(ex0, ez0), lz = hypot(ex2, ez2)
+      guard lx > 1e-6, lz > 1e-6 else { continue }
+      let hx = Double(d.x) / 2, hz = Double(d.z) / 2
+      var rect: [LevelFloorPoint] = [(1.0, 1.0), (-1.0, 1.0), (-1.0, -1.0), (1.0, -1.0)].map { sx, sz in
+        LevelFloorPoint(cx + sx * hx * ex0 / lx + sz * hz * ex2 / lz, cz + sx * hx * ez0 / lx + sz * hz * ez2 / lz)
+      }
+      var twiceArea = 0.0
+      for i in rect.indices { let a = rect[i], b = rect[(i + 1) % rect.count]; twiceArea += a.x * b.z - b.x * a.z }
+      if twiceArea < 0 { rect.reverse() }
+      out.append(LevelFloorObject(category: RoomCaptureSerializer.category(o.category), centre: LevelFloorPoint(cx, cz), height: Double(d.y), rect: rect))
+    }
+    return out
   }
 
   /// Done, after the tap is idle: converts the walls on main, then builds the level output (registration, histograms,
@@ -399,12 +443,29 @@ final class ProbeConsumer: RoomFrameConsumer, @unchecked Sendable {
       return ["p50": finite(s.p50), "p95": finite(s.p95), "max": finite(s.max)]
     }
     var level: [String: Any] = [:]
-    if let grid = levelGrid { level = levelAssemble(grid: grid, input: input) } else { level["gridDropped"] = true }
-    let footprintAfter = Self.megabytes(capturePhysFootprint())
+    var assembled: LevelAssembled?
+    if let grid = levelGrid {
+      let full = levelAssembleFull(grid: grid, input: input)
+      assembled = full
+      level = full.level
+    } else { level["gridDropped"] = true }
     let (interrupted, atSecond, reasonCode, restarts, startMb, duration) = locked {
       (levelTracker.interrupted, levelTracker.atSecond, levelTracker.reasonCode, levelTracker.restarts, levelFootprintStartMb,
        finite(max(0, (stoppedAt ?? CACurrentMediaTime()) - startedAt)))
     }
+    // LV-2b: the architecture block (floor extractor) from the same grid and fits; kept beside the level output, never inside it.
+    var architecture: [String: Any]?
+    if let grid = levelGrid, let assembled {
+      let sampling = LevelFloorSampling(cell: levelGridCell, stride: Double(setup.levelStride ?? 0), frames: Double(grid.framesUsed), seconds: duration,
+                                        reducedRateSeconds: 0, segments: restarts >= 0 && restarts <= 1000 ? Double(1 + restarts) : (interrupted ? 2 : 1),
+                                        cellCapHit: grid.cellCapHit > 0)
+      let built = levelArchitecture(grid: grid, input: input, assembled: assembled, sampling: sampling)
+      architecture = built.block
+      level["architectureMs"] = finite(built.ms)
+      level["architectureBudgetMs"] = levelFloorBudgetSeconds * 1000
+    }
+    locked { levelArchitectureBlock = architecture }
+    let footprintAfter = Self.megabytes(capturePhysFootprint())   // after the extractor's copy of the cells, so the peak includes it
     level["version"] = 1
     level["available"] = levelGrid != nil
     level["cell"] = levelGridCell
@@ -440,7 +501,7 @@ final class ProbeConsumer: RoomFrameConsumer, @unchecked Sendable {
     guard setup.isLevel else { return }
     let work: @Sendable () -> Void = { [self] in
       levelGrid = nil; levelPreviousPose = nil
-      locked { levelResult = nil }
+      locked { levelResult = nil; levelArchitectureBlock = nil }
     }
     if let tap { tap.probeAsync(work) } else { work() }
   }

@@ -60,7 +60,7 @@ CaptureArchitecture {
               segments: number;                   // 1 + interruptions; the block describes the last segment (§6)
               cellCapHit: boolean };
   alignment: {
-    applied: 'walls' | 'wallsRefined' | 'none';   // the app's wall fit, that fit plus the depth-to-wall refine, or no usable fit
+    applied: 'live' | 'processed' | 'none';       // Rev 4 vocabulary: the app's live -> processed fit, that fit plus the depth refine, or none = unaligned (no region is offered)
     wallPeak: number; wallMad: number;            // worst |peak| and MAD of the signed wall distance over walls with >= 20 matches, m, for the transform applied
     matchedFraction: number;
     degenerate: boolean;                          // matched wall normals span under 30 degrees: one direction unsolved
@@ -490,3 +490,51 @@ region is completed to the walls it runs into (`_extend_main_edge`). All numbers
 Real scans (owner's home, read only; numbers only, nothing stored): see the report of the Rev 6 run. Limits: horizontal positions of walls carry the live ->
 processed placement error (L1: about 36 cm), which moves where the line meets a wall; the stair's inner wall is not known to be a processed wall; the extension
 looks at one main edge per region only; an intermediate tread under 0.25 m2 is not offered as a region.
+
+## 16. Rev 7 — LV-2b: the Swift floor extractor (2026-11-21, DEBUG build only; numbers only)
+
+`apps/mobile/modules/capabilities/ios/LevelExtractor.swift` (new, whole file `#if DEBUG`, Foundation only, no clock, no logging): a port of
+`lv2_floor.py` as of Rev 6, same algorithm in the same order, same named constants (`LevelFloorK`, 110 values generated from `CONSTANT_NAMES`; the
+parity test compares every one with the Python module's own value). Input: cell rows (`LevelFloorCell`), session -> processed transform, floor polygon,
+walls, object footprints, alignment, sampling. Output: the `architecture` block (`floor` section "lv2-1", Rev 3-6 fields incl. `kind`, `observedLength`,
+`inferredLength`, `endKinds`, `coverageBaseAndTop`, `edges[].riser` null) as a JSON-compatible dictionary, dropped whole over 64 kB.
+Also ported: the Rev 4 alignment consensus gate (`levelFloorAlignmentGate`, `levelFloorChooseAlignment`, candidates A processed.before, C live.after,
+B processed.after, the larger inlier share wins, a tie the smaller median).
+
+**Wiring (all DEBUG).** `LevelGridMath.swift`: `levelAssembleFull` (the old `levelAssemble` is its wrapper) also returns the live and processed `LevelFit`;
+`LevelGrid.floorCells` builds the extractor's rows from the full grid with the serializer's shift and Int rounding and the same mode split;
+`levelArchitecture` assembles candidates, polygon, walls, objects and runs the extractor; `LevelBuildInput` gains `floorPolygon` (only when
+`floorPolygonSource == 1`, else the result is `unplaced`) and `floorObjects`. `RoomFrameProbe.swift` calls it off main inside `assembleLevel` and exposes
+`architectureBlock`; `RoomCaptureHost.completeScan` sets the TOP-LEVEL `result.architecture` (two DEBUG lines), not `probe.*`. `level.architectureMs` is the
+extractor time. Sanitised, validated as JSON on its own (an invalid block is removed alone by `levelScanResultForStorage`, never the scan), dropped whole on
+any failure. **Delivery:** the bridge copy keeps it (JS types declare the strings; the numbers-only whitelist applies to `probe` only) and strips only the
+grid; the raw scan store keeps the result unchanged. **Never uploaded:** `createCaptureRoom` and the home uploader post bodies built field by field from the
+normalizer's output (`buildCapturePayload`, `buildLayoutBody`, `CaptureHomeRoomBody`), no path spreads the scan; the only path that carries the whole stored
+file is the DEV-only, owner-initiated Share of a raw scan (`settings/raw-scans.tsx`), the same as for `probe`. **Floor choice:** the probe now picks the
+floor of the largest polygon AREA (`levelPlacementRoom`, `levelFloorLargestPolygon`), like Python; placement elsewhere keeps its bounding-box pick.
+**Budget:** a deadline (300 ms) is checked between the stages and before each region, so a slow run stops at most one region late and gives no block;
+the footprint is measured after the extractor's cell copy.
+
+**Parity (G2-parity: elevation 1 mm, vertices 1 cm), `tests/run-host-tests.sh levelextract`.** The Python reference runs on synthetic grids of `lv2_synth.py`
+(`LevelExtractorParityGen.py`, scratch folder, nothing stored) and Swift gets the identical extractor inputs.
+- 35 cases (26 acceptance scenarios at 8 mm cell noise + step_*, poor_fit, box, platform45, sunken_big), 37 regions, 71 edges: 0 mismatches in region count,
+  kind, confidence, reachable, low rules and caps, edge count and `endKinds`, level count, `belowResolution`, unknown, ramps, boxChecks; max difference
+  elevation, outline distance (symmetric vertex-to-outline), edge length and end points, area share and ratios: all under 0.00005 (m, or share).
+- 147 cases (all 40 scenarios + the 9 step cases, seeds 1-3), 150 regions, 295 edges: same, 0 differences. 110 alignment-gate calls (regions_block's own and
+  8 hand-made: outliers, small, unmeasured, alias partner, no inlier, no geometry): equal in every field.
+- 4 of the owner's real scans (read in place, never stored; the fixture lived in a scratch folder and was deleted): 16 regions, 28 edges, 0 differences.
+  Python sanity numbers: salon scans +29.1 and +30.9 cm, main edge 3.89 and 4.12 m (`applied live`, `live.after`).
+- Cost, `-O`, M-series Mac: slowest synthetic case (19 m2) 52 ms; `-Onone` 0.35-1.5 s. Not the phone: G2-cost (150 ms) needs the device; the 300 ms budget
+  drops the block on overrun.
+
+**One porting finding.** Douglas-Peucker on a stair-stepped lattice ring is full of exact distance ties, and the first wins. Python's `math.hypot` (3.10+) is
+correctly rounded, the C library's differs in the last bit, which alone flipped a vertex (4.5 cm outline difference on `patches`). The port therefore uses a
+correctly rounded hypot (`lfHypot`, double-double with fma). No change to `lv2_floor.py`. Anything that compares float distances for a first-wins rule in
+another port needs the same.
+
+**Release.** The file is in `PROBE_FILES` of `RoomProbeReleaseGuardTests.py` (whole-file DEBUG, no logging, no simd/ARKit, its names and the `architecture` key
+only in the probe files, the bridge strip present); the guard and the other three release guards pass. Object-level check (iphonesimulator SDK, `-O -wmo` of the
+probe sources, with and without `-D DEBUG`): 0 matching symbols in the Release object, 40 in Debug. Not done: a full Xcode Release build (needs `pod install`).
+
+**Open for LV-2c/2d and the device.** (1) Done in Rev 7 (floor choice by area, above). (2) Sampling `reducedRateSeconds` is 0 (no thermal tracking in the probe). (3) Device: a Debug build must show the top-level `architecture`
+in a stored scan and in the JS result, and `level.architectureMs` on the phone.

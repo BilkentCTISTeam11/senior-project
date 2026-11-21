@@ -15,7 +15,7 @@ from MultiRoomProbeReleaseGuardTests import unguarded_probe_lines  # noqa: E402 
 import MultiRoomProbeReleaseGuardTests as base  # noqa: E402
 
 IOS = Path(__file__).resolve().parents[1] / 'ios'
-PROBE_FILES = ['RoomFrameProbe.swift', 'LevelProbeMath.swift', 'LevelGridMath.swift']
+PROBE_FILES = ['RoomFrameProbe.swift', 'LevelProbeMath.swift', 'LevelGridMath.swift', 'LevelExtractor.swift']
 SYMBOLS = re.compile(
     r'snapshotMesh|depthProbe|DepthHistogram|customSessionMesh|ProbeConsumer|RoomProbeSetup|copyDepth|probeAsync|'
     r'MeshAccumulator|DepthAccumulator|DepthFrameCopy|MeshAnchorCopy|LevelHistogram|levelCopyPaddedRows|capturePhysFootprint|injectsSession|recordAnchors|rerunIfReady|WeakSession|'
@@ -28,8 +28,12 @@ SYMBOLS = re.compile(
     r'mixedUp|mixedDown|slopeSamples|mixedCells|slopeCells|slopeSamplesRefused|gridSectionsDropped|levelModeSplit|levelClassify|'
     r'LevelSurfaceClass|LevelSlopeRecord|addSlopeSample|'
     # The constants are covered too (the symbol scan matches any identifier text): levelSplitMadMm, levelSlopeMinSamples, ...
-    r'levelSplit[A-Za-z]*|levelSlope[A-Za-z]*')
+    r'levelSplit[A-Za-z]*|levelSlope[A-Za-z]*|'
+    # LV-2b (LevelExtractor.swift and its glue in LevelGridMath.swift): the floor extractor, its types and constants, and the `architecture` block.
+    r'LevelFloor[A-Za-z]*|levelFloor[A-Za-z]*|levelArchitecture[A-Za-z]*|LevelAssembled|levelAssembleFull|floorCells|architectureBlock|levelPlacementRoom')
 # Distinctive LV-1c strings: they must be in the DEBUG-only probe files and in no other iOS source.
+LV2B_NAMES = ['levelFloorExtract', 'LevelFloorInput', 'LevelFloorK', 'levelFloorAlignmentGate', 'levelFloorChooseAlignment', 'levelArchitecture',
+              'levelAssembleFull', 'floorCells', 'levelFloorObjects', 'levelArchitectureBlock', 'architectureBlock', 'levelPlacementRoom', 'levelFloorLargestPolygon']
 LV1C_NAMES = ['mixedUp', 'mixedDown', 'mixedCells', 'slopeCells', 'slopeSamples', 'slopeSamplesRefused', 'gridSectionsDropped',
               'tiltDeciDeg', 'levelModeSplit', 'levelClassify', 'addSlopeSample']
 
@@ -107,6 +111,33 @@ class RoomProbeReleaseGuardTests(unittest.TestCase):
             for name in LV1C_NAMES:
                 self.assertNotIn(name, text, f'{name} in {path.name}')
 
+    def test_lv2b_extractor_is_debug_only(self):
+        # LV-2b: the floor extractor is a whole-file DEBUG file (PROBE_FILES); its names appear in no other source, except the DEBUG-only glue and the probe
+        # that calls it (all inside the PROBE_FILES). The block reaches `result["architecture"]` only through DEBUG lines of RoomCaptureHost.
+        extractor = (IOS / 'LevelExtractor.swift').read_text(encoding='utf-8')
+        self.assertIsNone(re.search(r'\b(NSLog|print|debugPrint|dump|os_log|Logger)\s*\(', extractor), 'the extractor logs nothing')
+        self.assertNotIn('import simd', extractor)      # Foundation only
+        self.assertNotIn('import ARKit', extractor)
+        for name in LV2B_NAMES:
+            self.assertTrue(any(name in (IOS / f).read_text(encoding='utf-8') for f in PROBE_FILES), name)
+        for path in sorted(IOS.glob('*.swift')):
+            if path.name in PROBE_FILES or path.name == 'RoomCaptureHost.swift':
+                continue
+            text = path.read_text(encoding='utf-8')
+            for name in LV2B_NAMES:
+                self.assertNotIn(name, text, f'{name} in {path.name}')
+            self.assertNotIn('["architecture"]', text, path.name)
+        host = (IOS / 'RoomCaptureHost.swift').read_text(encoding='utf-8')
+        self.assertEqual(len(re.findall(r'architectureBlock', host)), 1)
+        self.assertEqual(len(re.findall(r'\["architecture"\]', host)), 1)
+        self.assertEqual(unguarded(host), [])           # both lines sit inside the active `#if DEBUG` branch
+        probe = (IOS / 'RoomFrameProbe.swift').read_text(encoding='utf-8')
+        self.assertNotIn('value["architecture"]', probe)    # not under `probe`: the top-level key is set by the host
+        self.assertIn('var architectureBlock', probe)
+        # The top-level block is kept by the bridge copy (JS types declare it) and the stored scan: no strip of it.
+        grid_math = (IOS / 'LevelGridMath.swift').read_text(encoding='utf-8')
+        self.assertNotIn('removeValue(forKey: "architecture")', grid_math)
+
     def test_guard_detects_unguarded_references(self):
         self.assertEqual(unguarded('#if DEBUG\nprobe?.snapshotMesh(session: s)\n#endif'), [])
         self.assertEqual(len(unguarded('probe?.snapshotMesh(session: s)')), 1)
@@ -114,6 +145,11 @@ class RoomProbeReleaseGuardTests(unittest.TestCase):
         self.assertEqual(len(unguarded('let s: RoomProbeSetup = .customSessionMesh')), 1)
         self.assertEqual(len(unguarded('var grid = LevelGrid()')), 1)
         self.assertEqual(len(unguarded('let w = WallStore()')), 1)
+        for line in ['let b = levelFloorExtract(input)', 'var i = LevelFloorInput()', 'let c = LevelFloorK.cellMinCount', 'let a = levelArchitecture(grid: g)',
+                     'let r = levelAssembleFull(grid: g, input: i)', 'let cells = grid.floorCells(floorY: 0)',
+                     'let o = levelFloorObjects(room)']:
+            self.assertEqual(len(unguarded(line)), 1, line)
+            self.assertEqual(unguarded('#if DEBUG\n' + line + '\n#endif'), [], line)
         self.assertEqual(len(unguarded('let s = RoomProbeSetup(rawValue: "level2")')), 1)
         self.assertEqual(unguarded('#if DEBUG\nlevelFit(store, walls: w)\n#endif'), [])
         for line in ['let g = ["mixedUp": 1]', 'out["slopeSamples"] = 3', 'let m = levelModeSplit(heights)',

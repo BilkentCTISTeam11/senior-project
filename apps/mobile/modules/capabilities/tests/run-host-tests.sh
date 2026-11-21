@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Host-compiled Swift tests for the capabilities module (no simulator, no device, no camera).
-# Usage: tests/run-host-tests.sh [name ...]   names: detector vote depth depthopt c4 lane laneopt crop surface color util scanstore level levelbridge levelprobe  (default: all except the three LV level ones, which are opt-in: `tests/run-host-tests.sh level levelbridge levelprobe`)
+# Usage: tests/run-host-tests.sh [name ...]   names: detector vote depth depthopt c4 lane laneopt crop surface color util scanstore level levelbridge levelprobe levelextract levelextractopt  (default: all except the LV level ones, which are opt-in: `tests/run-host-tests.sh level levelbridge levelprobe levelextract`)
+# `levelextract` (LV-2b) generates SYNTHETIC grids with the Python reference (tests/LevelExtractorParityGen.py, into a scratch folder, nothing in the repo) and
+# feeds identical inputs to the Swift floor extractor: regions, elevations, edges. `levelextractopt` is the same built with -O (timing). KEYIF_LV2B_SEEDS=N: N seeds per case.
 # `depthopt` is the depth test built with -O (KEYIF_HOST_OPTIMISED=1): the C4 evidence cost limit of 1 ms per frame is checked there.
 # `lane` is the M9-1f surface lane test; `laneopt` is the same built with -O, where the lane cost budget (p95 <= 1.5 ms per inferred frame) is checked.
 # `assert` needs a non-optimised build, hence -Onone. RoomDetectorTests takes an optional model path as its first argument
@@ -50,11 +52,17 @@ for t in "${want[@]}"; do
     scanstore)
       build RoomScanStoreTests "$ios/CaptureUtilities.swift" "$ios/SurfacePlacement.swift" "$ios/RoomColorMath.swift" "$ios/RoomDetectorMath.swift" "$ios/RoomCropSelection.swift" "$ios/RoomCropGen.swift" "$ios/RoomScanStore.swift" "$ios/RoomCropStore.swift" "$here/RoomScanStoreTests.swift" ;;
     level)
-      build LevelGridTests "$ios/LevelProbeMath.swift" "$ios/LevelGridMath.swift" "$here/LevelGridTests.swift" ;;
+      build LevelGridTests "$ios/LevelProbeMath.swift" "$ios/LevelExtractor.swift" "$ios/LevelGridMath.swift" "$here/LevelGridTests.swift" ;;
     levelbridge)
-      build LevelGridBridgeTests "$ios/LevelProbeMath.swift" "$ios/LevelGridMath.swift" "$here/LevelGridBridgeTests.swift" ;;
+      build LevelGridBridgeTests "$ios/LevelProbeMath.swift" "$ios/LevelExtractor.swift" "$ios/LevelGridMath.swift" "$here/LevelGridBridgeTests.swift" ;;
     levelprobe)
       build LevelProbeTests "$ios/LevelProbeMath.swift" "$here/LevelProbeTests.swift" ;;
+    levelextract|levelextractopt)
+      fixtures="$out/lv2b-fixtures"
+      python3 -I -B "$here/LevelExtractorParityGen.py" "$fixtures" $([[ -n "${KEYIF_LV2B_SEEDS:-}" ]] && echo "--all --seeds $KEYIF_LV2B_SEEDS") > "$out/lv2b-gen.log"
+      tail -1 "$out/lv2b-gen.log"
+      xcrun swiftc $([[ $t == levelextractopt ]] && echo -O || echo -Onone) -D DEBUG -swift-version 5 -warnings-as-errors -module-cache-path "$cache" "$ios/LevelExtractor.swift" "$here/LevelExtractorTests.swift" -o "$out/LevelExtractorTests"
+      "$out/LevelExtractorTests" "$fixtures/lv2b-fixtures.json" ;;
     *) echo "unknown test $t"; exit 2 ;;
   esac
 done

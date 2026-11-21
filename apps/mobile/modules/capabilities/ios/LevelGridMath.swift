@@ -1030,7 +1030,7 @@ func levelScanResultForStorage(_ result: [String: Any]) -> (result: [String: Any
   var out = result, removed: [String] = []
   func valid(_ r: [String: Any]) -> Bool { JSONSerialization.isValidJSONObject(levelBridgeCopy(r)) }
   guard !valid(out) else { return (out, removed, true) }
-  let keys = ["probe", "detector"]
+  let keys = ["probe", "detector", "architecture"]   // an invalid architecture block is removed, never the scan (it was validated where it was built)
   func judged(_ key: String, _ value: Any) -> Any { key == "probe" ? (levelBridgeCopy(["probe": value])["probe"] ?? value) : value }
   for key in keys {
     if let v = out[key], !JSONSerialization.isValidJSONObject([key: judged(key, v)]) { out.removeValue(forKey: key); removed.append(key) }
@@ -1051,6 +1051,8 @@ func levelBridgeCopy(_ result: [String: Any]) -> [String: Any] {
   copy["probe"] = probe
   return copy
 }
+// LV-2b: the top-level `architecture` block (LV-2 4) is deliberately NOT stripped: JS types declare it (the numbers-only whitelist applies to `probe`
+// only) and the raw scan store keeps the result unchanged. It is never uploaded: only the normalizer's room document leaves the phone.
 
 // MARK: Cell summaries, histograms, levels, coverage
 
@@ -1251,12 +1253,27 @@ struct LevelBuildInput: @unchecked Sendable {
   var floorPolygonSource = 0
   var insideProcessed: (Double, Double) -> Bool = { _, _ in true }
   var maxGridBytes = levelGridMaxBytes
+  /// LV-2b: the real processed floor polygon corners (x, z), only when `floorPolygonSource == 1` (the wall-edge fallback gives no polygon: the
+  /// architecture block is then `unplaced`), and the RoomPlan objects' footprints in the processed frame.
+  var floorPolygon: [SIMD2<Double>] = []
+  var floorObjects: [LevelFloorObject] = []
 }
 
 /// Everything §3.3-3.5 asks for at Done, from the grid and the walls: registration against live then processed walls,
 /// histograms, vertical check, coverage and the serialized grid. Heavy: call off the main thread. The grid heights are
 /// relative to the processed floor (the session-frame floor is `floorY` minus the fit's Y translation).
-func levelAssemble(grid: LevelGrid, input: LevelBuildInput) -> [String: Any] {
+func levelAssemble(grid: LevelGrid, input: LevelBuildInput) -> [String: Any] { levelAssembleFull(grid: grid, input: input).level }
+
+/// The assembled `probe.level` summary with the two wall fits it was made from (LV-2b: the extractor's alignment gate judges them).
+struct LevelAssembled {
+  var level: [String: Any]
+  var liveFit: LevelFit?
+  var processedFit: LevelFit?
+  /// The processed floor Y minus the fit's Y translation: the zero of the grid heights.
+  var sessionFloorY: Double
+}
+
+func levelAssembleFull(grid: LevelGrid, input: LevelBuildInput) -> LevelAssembled {
   func now() -> Double { ProcessInfo.processInfo.systemUptime }
   let begin = now()
   var out: [String: Any] = [:]
@@ -1265,8 +1282,11 @@ func levelAssemble(grid: LevelGrid, input: LevelBuildInput) -> [String: Any] {
   var registration: [String: Any] = [:]
   registration["liveWalls"] = levelWallListJSON(input.liveWalls)
   registration["processedWalls"] = levelWallListJSON(input.processedWalls)
+  var liveFit: LevelFit?, processedFit: LevelFit?
   if input.liveWalls.isEmpty { registration["live"] = ["available": false] } else {
-    registration["live"] = levelFitJSON(levelFit(store, walls: input.liveWalls), store: store, walls: input.liveWalls)
+    let fit = levelFit(store, walls: input.liveWalls)
+    liveFit = fit
+    registration["live"] = levelFitJSON(fit, store: store, walls: input.liveWalls)
   }
   let chained = input.liveToProcessed.map { store.applying($0, dy: input.liveToProcessedDy) } ?? store
   var processed: [String: Any] = ["liveToProcessed": input.liveToProcessedInfo]
@@ -1274,6 +1294,7 @@ func levelAssemble(grid: LevelGrid, input: LevelBuildInput) -> [String: Any] {
     // LV-1d: the processed floor polygon (when it is the real one) decides each wall's room side.
     let pw = input.floorPolygonSource == 1 ? levelRoomSides(input.processedWalls, inside: input.insideProcessed) : input.processedWalls
     if let f = levelFitProcessed(chained, walls: pw) {
+      processedFit = f
       for (k, v) in levelFitJSON(f, store: chained, walls: pw) { processed[k] = v }
     } else { processed["available"] = false; processed["reasonCode"] = 2 }
   }
@@ -1335,6 +1356,92 @@ func levelAssemble(grid: LevelGrid, input: LevelBuildInput) -> [String: Any] {
   for (k, v) in out { if let value = levelSanitize(v, replaced: &replaced) { clean[k] = value } }
   clean["nonFiniteSummary"] = replaced
   if let grid = output.grid { clean["grid"] = grid }
-  return clean
+  return LevelAssembled(level: clean, liveFit: liveFit, processedFit: processedFit, sessionFloorY: sessionFloorY)
+}
+// MARK: LV-2b: the floor extractor's input from the grid, and the `architecture` block
+
+extension LevelGrid {
+  /// The extractor's cell rows (LV-2b): what the serialized grid gives the Python reader, from the same reservoirs with the same shift and rounding
+  /// (`build`: Int mm, away from zero), sorted (iz, ix) like the serialized grid. Cells with fewer than 3 up samples are left out (the extractor
+  /// reads none of them). The full grid, not the 4 MB serialized subset.
+  func floorCells(floorY: Double) -> [LevelFloorCell] {
+    let shiftMm = ((originY ?? 0) - floorY) * 1000
+    func int(_ v: Double) -> Double? { v.isFinite && abs(v) < 1e9 ? v.rounded() : nil }
+    func mode(_ m: LevelMode) -> LevelFloorMode? {
+      guard let mm = int(m.median + shiftMm), let mad = int(m.mad) else { return nil }
+      return LevelFloorMode(mm: mm, mad: mad, n: Double(m.n))
+    }
+    let keys = cells.keys.map { (key: $0, index: levelCellIndex($0)) }.sorted { ($0.index.iz, $0.index.ix) < ($1.index.iz, $1.index.ix) }
+    var out: [LevelFloorCell] = []
+    out.reserveCapacity(keys.count)
+    for (key, index) in keys.map({ ($0.key, $0.index) }) {
+      let c = cells[key]!
+      guard c.upCount >= 3, !c.upHeights.isEmpty else { continue }
+      let values = c.upHeights.map { Double($0) }, median = levelMedian(values)
+      var row = LevelFloorCell(ix: index.ix, iz: index.iz, upCount: Double(c.upCount), upMedianMm: int(median + shiftMm), upMadMm: int(levelMAD(values, median: median)))
+      if let split = levelModeSplit(c.upHeights) { row.low = mode(split.low); row.high = mode(split.high) }
+      out.append(row)
+    }
+    return out
+  }
+}
+
+/// The extractor's time budget (LV-2 section 4): over it, the result is delivered without the block.
+/// 0.3 s optimised; the Debug dev client builds the pod unoptimised (about 10x slower), where 4 s applies so the owner's test still shows a block.
+/// `level.architectureMs` and `level.architectureBudgetMs` (numbers) record the elapsed time and the budget that applied.
+let levelFloorBudgetSeconds: Double = {
+  var seconds = 0.3
+  assert({ seconds = 4.0; return true }())   // asserts are compiled out when optimised: the closure runs only in an unoptimised build
+  return seconds
+}()
+
+/// LV-2b, DEBUG only: the `architecture` block of a finished level capture, from the grid, the wall fits `levelAssembleFull` made and the
+/// processed room. Off main (the tap queue). `ms` is the extractor's own time. The block is sanitised, validated as JSON on its own and dropped
+/// whole on overrun, so it cannot fail a scan.
+func levelArchitecture(grid: LevelGrid, input: LevelBuildInput, assembled: LevelAssembled, sampling: LevelFloorSampling) -> (block: [String: Any]?, ms: Double, note: String?) {
+  let begin = ProcessInfo.processInfo.systemUptime
+  func gateWalls(_ r: LevelRegistration) -> [LevelFloorGateWall] {
+    r.walls.map { LevelFloorGateWall(id: $0.id, matched: Double($0.matched), peakCm: $0.all.peakCm.isFinite ? $0.all.peakCm : nil, madCm: $0.all.madCm.isFinite ? $0.all.madCm : nil) }
+  }
+  func transform(_ t: LevelRigid2D) -> LevelFloorTransform { LevelFloorTransform(yaw: t.yaw, tx: t.originTranslation.x, tz: t.originTranslation.y) }
+  let straight = input.processedWalls.filter { !$0.curved }
+  var geometry: [Int: (LevelFloorPoint, LevelFloorPoint)] = [:]
+  for w in straight { geometry[w.id] = (LevelFloorPoint(w.a.x, w.a.y), LevelFloorPoint(w.b.x, w.b.y)) }
+  let xf0 = input.liveToProcessed.map(transform)
+  // replay._gate_candidates, refine = None: A the app's fit judged against the processed walls, C the same placement judged in the live frame
+  // (depth against the live walls after the depth fit), B the app's fit plus the depth-to-processed-walls refinement.
+  var candidates: [LevelFloorGateCandidate] = []
+  if let xf0 = xf0, let f = assembled.processedFit {
+    candidates.append(LevelFloorGateCandidate(applied: "live", evidence: "processed.before", xf: xf0, walls: gateWalls(f.before), geometry: geometry,
+                                              degenerate: f.fitDegenerate, matchedFraction: f.before.matchedFraction, normalSpan: f.normalSpanDeg))
+  }
+  if let xf0 = xf0, let f = assembled.liveFit {
+    candidates.append(LevelFloorGateCandidate(applied: "live", evidence: "live.after", xf: xf0, walls: gateWalls(f.after), geometry: nil,
+                                              degenerate: f.fitDegenerate, matchedFraction: f.after.matchedFraction, normalSpan: f.normalSpanDeg))
+  }
+  if let xf0 = xf0, let f = assembled.processedFit, !f.fitDegenerate {
+    candidates.append(LevelFloorGateCandidate(applied: "processed", evidence: "processed.after", xf: xf0.then(transform(f.transform)), walls: gateWalls(f.after),
+                                              geometry: geometry, degenerate: false, matchedFraction: f.after.matchedFraction, normalSpan: f.normalSpanDeg))
+  }
+  let dy = input.liveToProcessed == nil ? 0.0 : input.liveToProcessedDy
+  let chosen = levelFloorChooseAlignment(candidates, fallback: xf0, floorY: input.floorY, floorYSession: assembled.sessionFloorY, liveToProcessedDy: dy)
+  var floorInput = LevelFloorInput()
+  floorInput.cells = grid.floorCells(floorY: assembled.sessionFloorY)
+  floorInput.cell = levelGridCell
+  floorInput.xf = chosen.xf
+  if input.floorPolygonSource == 1, input.floorPolygon.count >= 3 { floorInput.floorPolygon = input.floorPolygon.map { LevelFloorPoint($0.x, $0.y) } }
+  floorInput.walls = straight.map { (LevelFloorPoint($0.a.x, $0.a.y), LevelFloorPoint($0.b.x, $0.b.y)) }
+  floorInput.objects = input.floorObjects
+  floorInput.align = chosen.align
+  floorInput.sampling = sampling
+  floorInput.expired = { ProcessInfo.processInfo.systemUptime - begin > levelFloorBudgetSeconds }
+  let result = levelFloorExtract(floorInput)
+  let ms = (ProcessInfo.processInfo.systemUptime - begin) * 1000
+  guard var block = result.block else { return (nil, ms, result.error ?? result.dropped.first ?? "no block") }   // error "deadline": the budget passed between two stages
+  if ms > levelFloorBudgetSeconds * 1000 { return (nil, ms, "over the time budget") }
+  var replaced = 0
+  if let clean = levelSanitize(block, replaced: &replaced) as? [String: Any] { block = clean } else { return (nil, ms, "not sanitisable") }
+  guard JSONSerialization.isValidJSONObject(block) else { return (nil, ms, "not valid JSON") }
+  return (block, ms, replaced > 0 ? "\(replaced) non-finite values removed" : nil)
 }
 #endif

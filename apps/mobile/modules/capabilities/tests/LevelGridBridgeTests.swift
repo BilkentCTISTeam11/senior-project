@@ -380,11 +380,95 @@ func testLevelsAndCoverage() {
   print("levels and coverage ok")
 }
 
+// MARK: - LV-2b: the architecture block beside probe.level
+
+func testArchitectureBridge() {
+  let level: [String: Any] = ["version": 1, "gridBytes": 40, "grid": ["cells": 1, "ix": [0]]]
+  let architecture: [String: Any] = ["version": 1, "frame": "processed", "alignment": ["applied": "live", "evidence": "live.after"],
+                                     "floor": ["analysis": "lv2-1", "regions": [["kind": "raised", "polygon": [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0]]]]]]
+  // LV-2 4: the block is the TOP-LEVEL `architecture` key. The bridge copy keeps it (JS types declare it) and strips only the grid; the stored scan is unchanged.
+  let result: [String: Any] = ["walls": [], "probe": ["setup": 5, "level": level], "architecture": architecture]
+  let copy = levelBridgeCopy(result)
+  check(NSDictionary(dictionary: copy["architecture"] as! [String: Any]).isEqual(to: architecture), "bridge copy keeps architecture")
+  check((((copy["probe"] as! [String: Any])["level"]) as! [String: Any])["grid"] == nil, "grid still stripped")
+  check(NSDictionary(dictionary: result["architecture"] as! [String: Any]).isEqual(to: architecture), "the stored result is unchanged")
+  let stored = levelScanResultForStorage(result)
+  check(stored.valid && stored.removed.isEmpty && stored.result["architecture"] != nil, "valid result: the block is stored")
+  // An invalid block is removed on its own: the scan and the probe stay.
+  var bad = result
+  bad["architecture"] = ["version": 1, "x": Double.nan]
+  let fixed = levelScanResultForStorage(bad)
+  check(fixed.valid && fixed.removed == ["architecture"] && fixed.result["probe"] != nil && fixed.result["architecture"] == nil, "an invalid block is dropped alone: \(fixed.removed)")
+  print("architecture bridge ok")
+}
+
+func testArchitectureEndToEnd() {
+  // The synthetic room of testAssemble: 4 x 3 m, a 30 cm raised half at x in 3...5; session = processed - 0.25 m in X, + 0.10 m in Y.
+  let (grid, live, processed) = syntheticGrid(sessionShiftX: 0.25, sessionDy: 0.10)
+  var input = LevelBuildInput()
+  input.liveWalls = live; input.processedWalls = processed
+  input.liveToProcessed = LevelRigid2D(yaw: 0, pivot: SIMD2(0, 0), translation: SIMD2(0.25, 0))
+  input.liveToProcessedDy = -0.10
+  input.liveToProcessedInfo = ["available": true, "matchedWalls": 4, "yawDeg": 0.0]
+  input.floorY = 0; input.floorAreaM2 = 12; input.floorPolygonSource = 1
+  input.floorPolygon = [SIMD2(1, -2), SIMD2(5, -2), SIMD2(5, 1), SIMD2(1, 1)]
+  input.insideProcessed = { x, z in x >= 1 && x <= 5 && z >= -2 && z <= 1 }
+  let assembled = levelAssembleFull(grid: grid, input: input)
+  check(assembled.liveFit != nil && assembled.processedFit != nil && abs(assembled.sessionFloorY - 0.10) < 1e-9, "fits and the session floor Y are returned")
+  // floorCells reads the grid like the serialized columns do (shift, Int rounding, the mode split).
+  let rows = grid.floorCells(floorY: assembled.sessionFloorY)
+  let g = assembled.level["grid"] as! [String: Any]
+  let ix0 = (g["origin"] as! [Int])[0], iz0 = (g["origin"] as! [Int])[1]
+  let ix = g["ix"] as! [Int], iz = g["iz"] as! [Int], counts = g["upCount"] as! [Int], med = g["upMedianMm"] as! [Int], mad = g["upMadMm"] as! [Int]
+  var serialized: [String: (Int, Int, Int)] = [:]
+  for i in 0..<ix.count where counts[i] >= 3 { serialized["\(ix[i] + ix0),\(iz[i] + iz0)"] = (counts[i], med[i], mad[i]) }
+  check(rows.count == serialized.count && rows.count > 4000, "floorCells holds the same cells as the serialized grid: \(rows.count) vs \(serialized.count)")
+  for r in rows {
+    let s = serialized["\(r.ix),\(r.iz)"]
+    check(s != nil && Double(s!.0) == r.upCount && Double(s!.1) == r.upMedianMm && Double(s!.2) == r.upMadMm, "row \(r.ix),\(r.iz) equals the serialized one")
+  }
+  var sampling = LevelFloorSampling(); sampling.cell = levelGridCell; sampling.stride = 2; sampling.frames = 10; sampling.seconds = 60
+  let built = levelArchitecture(grid: grid, input: input, assembled: assembled, sampling: sampling)
+  guard let block = built.block else { check(false, "block built: \(String(describing: built.note))"); return }
+  check(JSONSerialization.isValidJSONObject(block) && built.ms < levelFloorBudgetSeconds * 1000, "valid JSON inside the time budget (\(built.ms) ms)")
+  let alignment = block["alignment"] as! [String: Any]
+  check(alignment["applied"] as? String != "none" && abs((alignment["floorY"] as! Double)) < 1e-9 && abs((alignment["floorYSession"] as! Double) - 0.10) < 1e-9
+        && abs((alignment["liveToProcessedDy"] as! Double) + 0.10) < 1e-9, "alignment accepted, floor numbers carried: \(alignment)")
+  let floor = block["floor"] as! [String: Any]
+  check(floor["unplaced"] as? Bool == false, "placed")
+  let regions = floor["regions"] as! [[String: Any]]
+  check(regions.count == 1, "one raised region: \(regions.count)")
+  if let r = regions.first {
+    check(abs((r["elevation"] as! Double) - 0.30) < 0.01, "elevation 30 cm: \(r["elevation"]!)")
+    check(abs((r["area"] as! Double) - 6.0) < 0.3, "area about 6 m2: \(r["area"]!)")
+    check((r["confidence"] as! String) != "LOW" && r["reachable"] as? Bool == true, "offered and reachable")
+    let e = (r["edges"] as! [[String: Any]]).first
+    check(e != nil, "the step edge was found")
+    if let e = e {
+      let a = e["a"] as! [Double], b = e["b"] as! [Double]
+      check(abs(a[0] - 3) < 0.1 && abs(b[0] - 3) < 0.1 && abs(hypot(a[0] - b[0], a[1] - b[1]) - 3) < 0.3, "edge on x = 3, about 3 m long: \(a) \(b)")
+    }
+  }
+  // Without the real polygon (wall-edge fallback): unplaced, levels only, no regions.
+  var fallback = input; fallback.floorPolygonSource = 2; fallback.floorPolygon = []
+  let unplaced = levelArchitecture(grid: grid, input: fallback, assembled: assembled, sampling: sampling).block!["floor"] as! [String: Any]
+  check(unplaced["unplaced"] as? Bool == true && (unplaced["regions"] as! [Any]).isEmpty && (unplaced["levels"] as! [Any]).count == 2, "no floor polygon: unplaced with levels")
+  // No fit at all (no live -> processed): alignment none, still no trap.
+  var noFit = input; noFit.liveToProcessed = nil
+  let none = levelArchitecture(grid: grid, input: noFit, assembled: levelAssembleFull(grid: grid, input: noFit), sampling: sampling).block!
+  check((none["alignment"] as! [String: Any])["applied"] as? String == "none" && (none["floor"] as? [String: Any])?["unplaced"] as? Bool == true, "no placement: applied none, unplaced")
+  // An empty grid and empty input: a block without floor.
+  let empty = levelArchitecture(grid: LevelGrid(), input: LevelBuildInput(), assembled: levelAssembleFull(grid: LevelGrid(), input: LevelBuildInput()), sampling: sampling)
+  check(empty.block != nil && empty.block!["floor"] == nil, "empty input: block without floor")
+  print("architecture end to end ok")
+}
+
 @main
 struct LevelGridBridgeTests {
   static func main() {
     testSurfacesToWalls(); testInterruption(); testBridgeSplit(); testSanitize(); testStorageValidityGridSetAside()
     testAssemble(); testLv1cSummary(); testAssembleDegenerateInputs(); testLevelsAndCoverage()
+    testArchitectureBridge(); testArchitectureEndToEnd()
     print("LevelGridBridgeTests: all checks passed")
   }
 }

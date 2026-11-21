@@ -532,6 +532,8 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
     }
     #if DEBUG
     if let probe { result["probe"] = probe.result(live: liveWalls, processed: room) }
+    // LV-2b: the floor extractor's block, top level like LV-2 4 (kept in the raw scan, delivered to JS; never uploaded).
+    if let block = probe?.architectureBlock { result["architecture"] = block }
     #endif
     // Valid JSON is judged once. DEBUG: with the level grid set aside (it was validated off main where it was built);
     // an invalid probe or detector is removed instead of failing the scan. Release: an invalid detector block is removed,
