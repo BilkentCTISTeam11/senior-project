@@ -2,17 +2,11 @@
 import { describe, expect, it } from 'vitest';
 import { STORAGE_INTERIOR_MAX_BYTES, STORAGE_ZONES_TOTAL_MAX, type ConfigStorageInteriorDeclaration, type StorageInterior, type StorageZone } from '@keyif/scene-schema';
 import { fitInterior, mmToUnits, resolveInterior, storageClearOf, type ResolveInteriorInput } from './interior';
+import { STORAGE_DECLARED } from './storageLine.testkit';
 import { zoneMaxUnits, zoneMinUnits } from './constants';
 
 const PT = 180; // 18 mm in units
-const declared: ConfigStorageInteriorDeclaration = {
-  bays: { min: 1, max: 4 },
-  bayWidth: { min: 300, max: 1500 },
-  zonesMax: 4,
-  zoneKinds: ['SHELVES', 'HANG', 'DRAWERS'],
-  fronts: ['OPEN', 'DOOR', 'GLASS'],
-  default: { bays: [{ zones: [{ kind: 'HANG', front: 'DOOR' }] }] },
-};
+const declared: ConfigStorageInteriorDeclaration = STORAGE_DECLARED;
 const hang = (extra: Partial<StorageZone> = {}): StorageZone => ({ kind: 'HANG', front: 'DOOR', ...extra });
 const shelves = (n: number, extra: Partial<StorageZone> = {}): StorageZone => ({ kind: 'SHELVES', n, front: 'DOOR', ...extra });
 const drawers = (n: number, extra: Partial<StorageZone> = {}): StorageZone => ({ kind: 'DRAWERS', n, front: 'OPEN', ...extra });

@@ -304,6 +304,20 @@ describe('CV3-02a well-known options and feasibility (§5)', () => {
   });
   const issues = (moduleType: ConfigModuleType, p: ConfigRevisionPayload) => wellKnownOptionIssues(moduleType, p).map((i) => `${i.path}:${i.code}`);
 
+  it('CV3-09 R14: a storage template may not declare the kitchen hinge or glass keys; its own keys are read per variant', () => {
+    for (const moduleType of ['STORAGE', 'STORAGE_SLIDING', 'STORAGE_CORNER'] as const) {
+      expect(issues(moduleType, payload({ options: { hinge: { values: ['L', 'R'], default: 'L' } } }))).toContain('options.hinge:option-not-applicable');
+      expect(issues(moduleType, payload({ options: { glass: { values: [false, true], default: false } } }))).toContain('options.glass:option-not-applicable');
+    }
+    for (const moduleType of ['STORAGE_FILLER', 'STORAGE_END_PANEL'] as const)
+      expect(issues(moduleType, payload({ options: { metal: { values: ['chrome'], default: 'chrome' } } }))).toContain('options.metal:option-not-applicable');
+    expect(issues('STORAGE', payload({ options: { panels: { values: [2, 3], default: 2 } } }))).toContain('options.panels:option-not-applicable');
+    expect(issues('STORAGE_SLIDING', payload({ options: { panels: { values: [2, 3], default: 2 }, topBox: { values: [0, 300], default: 0 } } }))).not.toContain('options.panels:option-not-applicable');
+    expect(issues('STORAGE', payload({ options: { topBox: { values: [0, 250], default: 0 } } }))).toContain('options.topBox:option-value');
+    // No generator draws a storage variant yet, so every storage template is still refused at write time.
+    expect(issues('STORAGE', payload())).toContain('slots:carcass-unsupported');
+  });
+
   it('the registry declares type, module types and shape for every key, and its module types match the generators', () => {
     expect(Object.keys(WELL_KNOWN_OPTIONS).sort()).toEqual([
       'blindSide', 'decor', 'doors', 'drawerSplit', 'drawers', 'fridgeSplit', 'frontStyle', 'glass', 'glassTint', 'hinge', 'legDepth', 'metal', 'panelMix', 'panelOnly', 'panels', 'shelves', 'topBox',

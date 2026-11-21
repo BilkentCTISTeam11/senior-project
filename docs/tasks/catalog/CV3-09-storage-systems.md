@@ -255,6 +255,11 @@ fitInterior(interior, from: {clearW, clearH}, to: {clearW, clearH}, declared): S
   calls it (reject, never clamp: CV3-00 §4.2).
 - `resolveConfig` gains the interior step for storage module types and returns the resolved config with
   `interior` filled from the revision default when absent.
+- As built in 09b1: `resolveInterior` takes its sizes in 0.1 mm units (`clearW` between the sides, `clearH` between the bottom and
+  top panel below the top box; dividers are taken out inside) and returns spans relative to that clear box; `storageClearOf`
+  derives the clear box from the envelope. The 09a size bound (`storageInteriorSizeIssues`) is mapped to `interior-shape`.
+  `resolveConfig` rejections read `interior.<reason>` (reason `infeasible`), like `carcass.<reason>`. `partsToMeshSet` returns
+  `{ meshes, partRanges }`; `partsToMeshData(parts, filter?)` is its `meshes`. A corner's two legs are provisional until 09c.
 
 ### 4.3 Registry
 `WELL_KNOWN_OPTIONS` gains the §3.3 keys with their module types; `CarcassVariant` gains `storage`,
@@ -354,7 +359,7 @@ Run integration (`runs/structural.ts`, `runs/issues.ts`, `runs/corners.ts`, `run
   smallest declared `topBox` that brings the door within the maximum; then `fitInterior`. Refusal when the
   height leaves the template range or no declared top box works.
 - `headroom` is the minimum clear height over the module footprint from the existing ceiling helpers
-  (`headroom.ts` / `ceilingFit.ts`; the implementer names the exported function in the 09d report). A sloped or
+  (`localCeilingOver(room, item, size)` in `ceilingFit.ts`, review R11; `headroom.ts` holds only constants). A sloped or
   stepped ceiling therefore fits to its lowest point. No scribe-to-ceiling part in v1; the request text says
   "ölçü ve uygulama keşifte doğrulanır".
 - The existing ceiling validation applies to storage members like any item. Verify with a test that a member

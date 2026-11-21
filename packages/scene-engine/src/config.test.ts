@@ -3,13 +3,13 @@ import {
   CONFIG_TEMPLATE_SLOTS_MAX,
   ConfigLineOptionsSchema,
   ConfigRevisionPayloadSchema,
-  ConfigRevisionPayloadV2Schema,
   PlacedItemConfigSchema,
   type ConfigModuleType,
   type PlacedItemConfig,
 } from '@keyif/scene-schema';
 import { allowedFinishIds, resolveConfig, resolveStorageInterior, type ResolvableRevision } from './config';
 import { CARCASS_DEFAULTS } from './carcass/constants';
+import { STORAGE_DECLARED, storagePayload as storagePayloadOf, storageRevision as storageRevisionOf } from './storage/storageLine.testkit';
 import { SLOT_GUESTS_PER_HOST } from './customFurniture';
 import fixtures from './fixtures/config-revisions.json';
 
@@ -97,27 +97,9 @@ describe('CV3-01b finishes from the line catalogue', () => {
 });
 
 describe('CV3-09b1 resolveConfig interior step (§4.2)', () => {
-  const storagePayload = ConfigRevisionPayloadV2Schema.parse({
-    params: { width: { min: 0.8, max: 2.4 }, height: { min: 2.0, max: 2.6 }, depth: { min: 0.5, max: 0.65 } },
-    options: { topBox: { values: [0, 300, 400], default: 0 } },
-    finishKinds: ['frontFinish'],
-    interior: {
-      bays: { min: 1, max: 4 },
-      bayWidth: { min: 300, max: 1500 },
-      zonesMax: 4,
-      zoneKinds: ['SHELVES', 'HANG', 'DRAWERS'],
-      fronts: ['OPEN', 'DOOR'],
-      default: { bays: [{ zones: [{ kind: 'HANG', front: 'DOOR' }] }] },
-    },
-  });
+  const storagePayload = storagePayloadOf({ ...STORAGE_DECLARED, fronts: ['OPEN', 'DOOR'] });
   const storageRevision = (moduleType: ConfigModuleType = 'STORAGE'): ResolvableRevision => ({
-    productId: 'wardrobe',
-    rev: 1,
-    payload: storagePayload,
-    finishes: { frontFinish: ['white-matt'] },
-    // The storage generators arrive in 09b2: until then `carcass.unsupported` would hide the interior step, so these
-    // tests give the module type through the carcass key and read only the interior rejections.
-    carcass: { moduleType, line: CARCASS_DEFAULTS },
+    ...storageRevisionOf(moduleType, storagePayload),
   });
   const wardrobe = (extra: Partial<PlacedItemConfig> = {}): PlacedItemConfig =>
     PlacedItemConfigSchema.parse({ templateRev: 1, width: 1.2, height: 2.4, depth: 0.6, options: {}, ...extra });
