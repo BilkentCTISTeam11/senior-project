@@ -90,6 +90,19 @@ EDGE_EXT_CONTRA_M = 0.30        # LV-2a: provisional (Rev 6): observed cells of 
 EDGE_EXT_FILL_DEPTH_M = 0.50    # LV-2a: provisional (Rev 6): an extension to a wall adds the unobserved / furniture cells within this of the line on the raised side to the region outline
 EDGE_MERGE_GAP_M = 1.5          # LV-2a: provisional (Rev 6): a collinear piece of the same region within this gap along the line is merged into the main edge (the gap is inferred, if not contradicted)
 EDGE_EXT_KEEP_OBSERVED = 0.5    # LV-2a: provisional (Rev 6): an extended edge with walls at both ends keeps a region's confidence only when this share of it is observed
+SNAP_AXIS_DEG = 12.0            # LV-2a: provisional (Rev 8): a main edge within this of the nearest floor-polygon wall direction (and over SNAP_AXIS_MIN_DEG) may snap
+SNAP_AXIS_MIN_DEG = 0.5         # LV-2a: provisional (Rev 8): an edge already this close to the axis is left as fitted
+SNAP_FACE_DEG = 3.0             # LV-2a: provisional (Rev 8): a target / end face is parallel (or perpendicular) to the axis within this; any other face is not orthogonal and is no obstacle end
+SNAP_REACH_M = 1.2              # LV-2a: provisional (Rev 8): the target face's nearest point is within this of an end of the edge ...
+SNAP_OFFSET_M = 0.6             # LV-2a: provisional (Rev 8): ... and its line within this of that end, across
+SNAP_SHIFT_MAX_M = 0.5          # LV-2a: provisional (Rev 8; fitted on L1 and L2 only): the snap is refused when an end of the edge would move more than this
+FACE_MIN_M = 0.5                # LV-2a: provisional (Rev 8): shortest wall / box face that is an obstacle (a shorter stub is nothing)
+STUB_ON_LINE_M = 0.05           # LV-2a: provisional (Rev 8): a face on the snapped line (collinear) is within this of it at both ends
+OBSTACLE_END_TOL_M = 0.05       # LV-2a: provisional (Rev 8): a perpendicular face is hit within this beyond its ends
+TREAD_OVERLAP_MIN = 0.15        # LV-2a: provisional (Rev 8): a stairs box is a tread of a region when the region covers this share of its footprint ...
+TREAD_TOP_TOL_M = 0.15          # LV-2a: provisional (Rev 8; was 0.10: L1's platform tread sits at 0.097, 3 mm from the old cliff): ... and its top is within this of the region's elevation
+BOX_FLAT_OBSERVED_MIN = 0.6     # LV-2a: provisional (Rev 8, LV-3 3.6): a stairs box with this share of its footprint observed ...
+BOX_FLAT_ELEV_M = 0.03          # LV-2a: provisional (Rev 8, LV-3 3.6): ... flat within this of the base is vetoed: no obstacle
 PIT_MIN_SHARE = 0.30            # LV-2a: provisional (LV-2a): a level that is not the dominant one is the base only with this share of the observed floor ...
 PIT_MIN_AREA_M2 = 3.0           # LV-2a: provisional (LV-2a): ... or this area (a sunken room section); a smaller, lower patch is a pit (tub, tray, drain)
 MAX_PLAUSIBLE_RAISED_M = 0.40   # LV-2a: provisional (LV-2a): no HIGH above this elevation (a raised floor, not furniture)
@@ -602,8 +615,11 @@ def _clean_align(align):
                        "peak": _r(e["peak"]) if _num(e.get("peak")) else None,
                        "aliasedWith": int(e["partner"]) if _num(e.get("partner")) else None})
     out["wallsExcluded"] = ex[:64]
+    out["candidates"] = [{"evidence": c["evidence"], "passed": bool(c.get("passed")), "share": _r(c["share"]) if _num(c.get("share")) else 0.0}
+                         for c in (a.get("candidates") if isinstance(a.get("candidates"), list) else [])[:4]
+                         if isinstance(c, dict) and isinstance(c.get("evidence"), str) and len(c["evidence"]) <= 32]
     order = ("applied", "wallPeak", "wallMad", "matchedFraction", "degenerate", "floorY", "floorYSession", "liveToProcessedDy", "floorDelta",
-             "evidence", "pointShare", "medianPeak", "normalSpan", "wallsUsed", "wallsExcluded")
+             "evidence", "pointShare", "medianPeak", "normalSpan", "wallsUsed", "wallsExcluded", "candidates")
     return {k: out[k] for k in order}
 
 
@@ -772,6 +788,8 @@ def _floor(cells, cell, xf, floor_poly, walls, objects, alignment, diag):
                     fp.add((i, j))
                     if o.get("category") != "stairs":
                         foot_nonstairs.add((i, j))
+    obst = _obstacles(walls, objects, poly, E, cell, xf, centre, base_mm, join)
+    diag["obstacles"] = [{"type": f["type"], "a": [_r(f["a"][0]), _r(f["a"][1])], "b": [_r(f["b"][0]), _r(f["b"][1])]} for f in obst["faces"]]
     obs_all = set(E)
     free = core - fp
     unk = _components(free - obs_all)
@@ -813,7 +831,7 @@ def _floor(cells, cell, xf, floor_poly, walls, objects, alignment, diag):
     for ri, r in enumerate(regions):
         poly_edges = [(poly[q], poly[(q + 1) % len(poly)]) for q in range(len(poly))]
         rec = _region_block(r, reach[ri], E, centres, base_mm, base_i, cell, xf, walls, foot_nonstairs, core, ramp_cells, diag,
-                            list(walls) + poly_edges)
+                            list(walls) + poly_edges, obst)
         if rec is not None:
             out_regions.append(rec)
     out_regions.sort(key=lambda r: (-r[0]["area"], r[0]["elevation"]))
@@ -1039,7 +1057,7 @@ def _min_width(poly):
     return best
 
 
-def _region_block(r, reachable, E, centres, base_mm, base_i, cell, xf, walls, foot, core, ramp_cells, diag, wall_lines=None):
+def _region_block(r, reachable, E, centres, base_mm, base_i, cell, xf, walls, foot, core, ramp_cells, diag, wall_lines=None, obst=None):
     """One region of LV-2 4.1 from its cell set: outline (5.8), edges (5.9), evidence (5.10), confidence (5.11).
     Returns (CaptureFloorRegion dict, diagnostics dict) or None when no outline can be made."""
     li, cset, obs = r["li"], r["set"], r["obs"]
@@ -1127,7 +1145,7 @@ def _region_block(r, reachable, E, centres, base_mm, base_i, cell, xf, walls, fo
     # region keeps it only when the extended main edge reaches walls at both ends on an observed fraction >= EDGE_EXT_KEEP_OBSERVED
     ext_note = None
     if confidence != "LOW" and edges and wall_lines:
-        ext_note = _extend_main_edge(edges, cset, E, li, pit, centres, cell, xf, core, foot, wall_lines, base_i)
+        ext_note = _extend_main_edge(edges, cset, E, li, pit, centres, cell, xf, core, foot, wall_lines, base_i, obst, elevation)
         if ext_note and ext_note["extended"]:
             ok_keep = ext_note["bothWalls"] and edges[0]["observed"] >= EDGE_EXT_KEEP_OBSERVED
             if confidence == "HIGH" and not ok_keep:
@@ -1357,7 +1375,107 @@ def _line_end(c, u, t, walls):
     return (best[1], True) if best else (last, False)
 
 
-def _extend_main_edge(edges, cset, E, li, pit, centres, cell, xf, core, foot, wall_lines, base_i):
+def _rect_cells(rect, cell, xf, centre):
+    """Lattice cells whose processed centre lies in `rect` (a processed-frame footprint)."""
+    inv = [_inv(xf, p) for p in rect]
+    return {(i, j) for i in range(math.floor(min(p[0] for p in inv) / cell) - 1, math.ceil(max(p[0] for p in inv) / cell) + 2)
+            for j in range(math.floor(min(p[1] for p in inv) / cell) - 1, math.ceil(max(p[1] for p in inv) / cell) + 2)
+            if _in_rect(rect, *centre((i, j)))}
+
+
+def _obstacles(walls, objects, poly, E, cell, xf, centre, base_mm, join):
+    """Rev 8: the obstacle faces of the room, processed frame, all of at least FACE_MIN_M: RoomPlan walls (interior stubs included), the four faces
+    of every `stairs` box and of every `column`. Never an obstacle: a stairs box on observed flat floor (a `boxChecks` entry observed >=
+    BOX_FLAT_OBSERVED_MIN and within BOX_FLAT_ELEV_M of the base), an object flagged `vetoed` or `suggested`, furniture, a face under FACE_MIN_M.
+    Returns {"faces": [{type 'wall'|'stairs'|'column', a, b, rect, top}], "poly": floor polygon}. A stairs box that is a TREAD of the region
+    in hand is filtered per region (`_extend_main_edge`)."""
+    faces = []
+    for a, b in walls:
+        if math.dist(a, b) >= FACE_MIN_M:
+            faces.append({"type": "wall", "a": a, "b": b, "rect": None, "top": 0.0})
+    for o in objects:
+        cat, rect = o.get("category"), o.get("rect")
+        if cat not in ("stairs", "column") or not rect or len(rect) < 4 or o.get("vetoed") or o.get("suggested"):
+            continue
+        dims = o.get("dims")
+        if cat == "stairs" and isinstance(dims, (tuple, list)) and dims[1] < BOX_MAX_HEIGHT_M:
+            chk = _box_check(o, E, cell, xf, base_mm, centre, join)
+            if chk["observed"] >= BOX_FLAT_OBSERVED_MIN and chk["elevation"] is not None and abs(chk["elevation"]) <= BOX_FLAT_ELEV_M:
+                continue
+        top = (o["y1"] if _num(o.get("y1")) else dims[1]) - base_mm / 1000
+        for q in range(len(rect)):
+            a, b = rect[q], rect[(q + 1) % len(rect)]
+            if math.dist(a, b) >= FACE_MIN_M:
+                faces.append({"type": cat, "a": a, "b": b, "rect": rect, "top": top})
+    return {"faces": faces, "poly": list(poly) if poly else []}
+
+
+def _rect_share(rect, cset, cell, xf):
+    """Share of a footprint (7 x 7 sample points) lying on the cells `cset`."""
+    n, inside = 7, 0
+    p0, p1, p3 = rect[0], rect[1], rect[3]
+    for i in range(n):
+        for j in range(n):
+            fx, fz = (i + 0.5) / n, (j + 0.5) / n
+            q = _inv(xf, (p0[0] + fx * (p1[0] - p0[0]) + fz * (p3[0] - p0[0]), p0[1] + fx * (p1[1] - p0[1]) + fz * (p3[1] - p0[1])))
+            if (math.floor(q[0] / cell), math.floor(q[1] / cell)) in cset:
+                inside += 1
+    return inside / (n * n)
+
+
+def _snap_edge(e, obst, is_tread):
+    """Rev 8 step 2: refit the main edge `e` (in place: a, b, _c, _u) to the straight line of an obstacle face. Axis: the floor-polygon wall direction
+    (edges of at least 1 m) nearest to the edge; the edge must lie within SNAP_AXIS_DEG of it and over SNAP_AXIS_MIN_DEG. Target: a face parallel to
+    the axis within SNAP_FACE_DEG (never a tread box of the region), its nearest point within SNAP_REACH_M of an end and its line within SNAP_OFFSET_M
+    of that end across; the nearest line wins (a tie: the nearer end, then the earlier face). Refused when an end would move more than SNAP_SHIFT_MAX_M.
+    Returns a note {snapped, ...}."""
+    u = e["_u"]
+    poly = obst["poly"]
+    best = None
+    for q in range(len(poly)):
+        a, b = poly[q], poly[(q + 1) % len(poly)]
+        if math.dist(a, b) < 1.0:
+            continue
+        dx, dz = b[0] - a[0], b[1] - a[1]
+        l = math.hypot(dx, dz)
+        ang = math.degrees(math.acos(min(1.0, abs(dx * u[0] + dz * u[1]) / l)))
+        if best is None or ang < best[0]:
+            best = (ang, (dx / l, dz / l))
+    if best is None or best[0] > SNAP_AXIS_DEG or best[0] < SNAP_AXIS_MIN_DEG:
+        return {"snapped": False, "angle": best[0] if best else None}
+    axis = best[1]
+    if axis[0] * u[0] + axis[1] * u[1] < 0:
+        axis = (-axis[0], -axis[1])
+    nrm = (-axis[1], axis[0])
+    ends = [e["a"], e["b"]]
+    cands = []
+    for f in obst["faces"]:
+        fd = (f["b"][0] - f["a"][0], f["b"][1] - f["a"][1])
+        fl = math.hypot(*fd)
+        if math.degrees(math.acos(min(1.0, abs(fd[0] * axis[0] + fd[1] * axis[1]) / fl))) > SNAP_FACE_DEG:
+            continue
+        if f["type"] == "stairs" and is_tread(f):
+            continue
+        for p in ends:
+            o = abs((p[0] - f["a"][0]) * nrm[0] + (p[1] - f["a"][1]) * nrm[1])
+            t = max(0.0, min(1.0, ((p[0] - f["a"][0]) * fd[0] + (p[1] - f["a"][1]) * fd[1]) / (fl * fl)))
+            d = math.dist(p, (f["a"][0] + t * fd[0], f["a"][1] + t * fd[1]))
+            if d <= SNAP_REACH_M and o <= SNAP_OFFSET_M:
+                cands.append((o, d, f))
+    if not cands:
+        return {"snapped": False, "angle": best[0], "why": "no face"}
+    cands.sort(key=lambda x: (x[0], x[1]))
+    f = cands[0][2]
+    coord = f["a"][0] * nrm[0] + f["a"][1] * nrm[1]
+    shifts = [abs((p[0] * nrm[0] + p[1] * nrm[1]) - coord) for p in ends]
+    if max(shifts) > SNAP_SHIFT_MAX_M:
+        return {"snapped": False, "angle": best[0], "why": "shift %.2f" % max(shifts)}
+    e["a"], e["b"] = [[p[0] - ((p[0] * nrm[0] + p[1] * nrm[1]) - coord) * nrm[0], p[1] - ((p[0] * nrm[0] + p[1] * nrm[1]) - coord) * nrm[1]] for p in ends]
+    e["_u"], e["_c"] = axis, e["a"]
+    return {"snapped": True, "angle": best[0], "coord": coord, "shifts": shifts, "face": f["type"]}
+
+
+def _extend_main_edge(edges, cset, E, li, pit, centres, cell, xf, core, foot, wall_lines, base_i, obst=None, region_elev=0.0):
     """Rev 6: the main edge (edges[0]) of an offered region is completed up to the walls it runs into. RoomPlan knows the walls; a step edge
     is straight, so where the fitted line meets a wall segment (walls and floor-polygon edges, processed frame) within EDGE_EXT_MAX_M of an
     end, the part between is INFERRED, unless the observed cells contradict the step on the way: both sides of the line, EDGE_EXT_SIDE_M off
@@ -1368,8 +1486,33 @@ def _extend_main_edge(edges, cset, E, li, pit, centres, cell, xf, core, foot, wa
     EDGE_MERGE_GAP_M, not contradicted) are merged first. The edge gets `observedLength`, `inferredLength`, `endKinds` ('observed' | 'wall' |
     'stopped', ordered as `a`, `b`) and `observed` over the full length. Returns a note (with the region cells `fill` to add where an end
     reaches a wall: the unobserved or furniture cells on the raised side within EDGE_EXT_FILL_DEPTH_M of the added stretch, connected to
-    the region), edits edges[0] in place and removes merged pieces from `edges`."""
+    the region), edits edges[0] in place and removes merged pieces from `edges`.
+
+    Rev 8 (with `obst` from `_obstacles`): first the edge SNAPS (`_snap_edge`) to an obstacle face's straight line; only then, on a snapped
+    edge, an end that is not on a wall also stops at an obstacle: the near end of a face on the snapped line (a collinear stub or box side),
+    or a face across it (a stairs box or column; a wall across is a wall, as in Rev 6), whichever is first and within EDGE_EXT_MAX_M. End kind
+    `obstacle`, with the face's endpoints and type per end (`obstacleFaces`, `obstacleTypes`, ordered as `endKinds`). A stairs box that is a TREAD of
+    this region (>= TREAD_OVERLAP_MIN of its footprint on the region and its top within TREAD_TOP_TOL_M of `region_elev`) is never a target or
+    a stop, and its footprint cells are neither support nor contradiction; any other stairs box on the line stops the edge. A face not
+    orthogonal to the axis (SNAP_FACE_DEG) is no obstacle end. No snap: Rev 6 unchanged."""
     e = edges[0]
+    obst = obst or {"faces": [], "poly": []}
+    treads = {}
+
+    def is_tread(f):
+        if f["type"] != "stairs":
+            return False
+        key = id(f["rect"])
+        if key not in treads:
+            treads[key] = _rect_share(f["rect"], cset, cell, xf) >= TREAD_OVERLAP_MIN and abs(f["top"] - region_elev) <= TREAD_TOP_TOL_M
+        return treads[key]
+    snap_note = _snap_edge(e, obst, is_tread) if obst["faces"] else {"snapped": False}
+    snapped = snap_note["snapped"]
+    tread_cells = set()
+    if snapped:
+        for f in obst["faces"]:
+            if f["type"] == "stairs" and is_tread(f):
+                tread_cells |= _rect_cells(f["rect"], cell, xf, lambda k: xf.apply((k[0] + 0.5) * cell, (k[1] + 0.5) * cell))
     c, u, ov = e["_c"], e["_u"], e["_ov"]
     n = (-u[1], u[0])
     out_n = n if ov[0] * n[0] + ov[1] * n[1] >= 0 else (-n[0], -n[1])
@@ -1381,7 +1524,7 @@ def _extend_main_edge(edges, cset, E, li, pit, centres, cell, xf, core, foot, wa
     def cls(pt):      # the floor-class levels seen at a point: a set, 'skip' (furniture footprint) or None (nothing usable)
         q = _inv(xf, pt)
         k = (math.floor(q[0] / cell), math.floor(q[1] / cell))
-        if k in foot:
+        if k in foot or k in tread_cells:
             return "skip"
         lv = {x[2] for x in E.get(k, ()) if x[2] is not None and (x[2] == li or across(x[2]))}
         return lv or None
@@ -1435,6 +1578,8 @@ def _extend_main_edge(edges, cset, E, li, pit, centres, cell, xf, core, foot, wa
     obs_len = e["observed"] * (tb - ta)
     inferred = 0.0
     pins = list(e["_pin"])
+    if snapped:       # an end pinned to a wall before the snap stays pinned only where the snapped line still meets a wall
+        pins = [bool(p) and min(_seg_dist(q, wa, wb) for wa, wb in wall_lines) <= SNAP_DIST_M for p, q in zip(pins, (pt(ta), pt(tb)))]
     merged = 0
     for f in sorted(edges[1:], key=lambda g: -g["observed"] * math.dist(g["a"], g["b"])):      # 1. merge collinear pieces
         fa, fb = sorted((al(f["a"]), al(f["b"])))
@@ -1456,23 +1601,75 @@ def _extend_main_edge(edges, cset, E, li, pit, centres, cell, xf, core, foot, wa
         merged += 1
     kinds = ["wall" if q else "observed" for q in pins]
     ext = [0.0, 0.0]
+    faces = [None, None]
+    cos_f, sin_f = math.cos(math.radians(SNAP_FACE_DEG)), math.sin(math.radians(SNAP_FACE_DEG))
+
+    def obstacle_dist(p0, d):
+        """Rev 8: (distance along d, face, orthogonal) of the first obstacle ahead of p0 on the snapped line, else None. The distance is negative when
+        p0 lies inside a collinear face (the observed edge runs along it): the end is drawn back to the face's near end. A stairs box or column
+        whose face crosses the line at another angle than 0 or 90 degrees (SNAP_FACE_DEG) is `orthogonal` False: it blocks, it is no end."""
+        best = None
+        for f in obst["faces"]:
+            if is_tread(f):
+                continue
+            fa_, fb_ = f["a"], f["b"]
+            wx, wz = fb_[0] - fa_[0], fb_[1] - fa_[1]
+            lw = math.hypot(wx, wz)
+            cosang = (wx * d[0] + wz * d[1]) / lw
+            ortho = True
+            if abs(cosang) >= cos_f:                  # on the line: a stub or box side, its near end
+                if max(perp(fa_), perp(fb_)) > STUB_ON_LINE_M:
+                    continue
+                ss = sorted((q[0] - p0[0]) * d[0] + (q[1] - p0[1]) * d[1] for q in (fa_, fb_))
+                if ss[1] < -OBSTACLE_END_TOL_M:
+                    continue
+                dist = ss[0] if (ss[0] < -OBSTACLE_END_TOL_M and ss[1] > OBSTACLE_END_TOL_M) else max(0.0, ss[0])
+            else:
+                if f["type"] == "wall":               # a wall across is a wall (Rev 6: `wall_dist`)
+                    continue
+                ortho = abs(cosang) <= sin_f
+                den = d[0] * wz - d[1] * wx
+                if abs(den) < 1e-12:
+                    continue
+                sg = ((fa_[0] - p0[0]) * wz - (fa_[1] - p0[1]) * wx) / den
+                q = (p0[0] + sg * d[0], p0[1] + sg * d[1])
+                w = ((q[0] - fa_[0]) * wx + (q[1] - fa_[1]) * wz) / (lw * lw)
+                if sg < -1e-6 or not (-OBSTACLE_END_TOL_M / lw <= w <= 1 + OBSTACLE_END_TOL_M / lw):
+                    continue
+                dist = max(0.0, sg)
+            if best is None or dist < best[0]:
+                best = (dist, f, ortho)
+        return best
     for end, (t0, d) in enumerate(((ta, (-u[0], -u[1])), (tb, u))):       # 2. extend each end that is not on a wall yet
         if pins[end]:
             continue
         sw = wall_dist(pt(t0), d)
-        if sw is None or sw > EDGE_EXT_MAX_M:
+        if sw is not None and sw > EDGE_EXT_MAX_M:
+            sw = None
+        kind_hit, face = "wall", None
+        if snapped:
+            ob = obstacle_dist(pt(t0), d)
+            if ob is not None and ob[0] <= EDGE_EXT_MAX_M and (sw is None or ob[0] < sw):
+                if not ob[2]:
+                    continue                          # a box across the line at an odd angle: the end stays as seen, nothing is inferred past it
+                sw, kind_hit, face = ob[0], "obstacle", ob[1]
+        if sw is None:
             continue
-        stop = scan(pt(t0), d, sw)
+        stop = scan(pt(t0), d, sw) if sw > 0 else None
         if stop is not None:
             ext[end], kinds[end] = stop, "stopped"
         else:
-            ext[end], kinds[end] = sw, "wall"
+            ext[end], kinds[end], faces[end] = sw, kind_hit, face
+    for end in range(2):          # an observed end inside a collinear obstacle face is drawn back to its near end (never to a stub shorter than one cell)
+        if ext[end] < 0 and tb + ext[1] - (ta - ext[0]) < EDGE_MIN_LEN_M:
+            ext[end], kinds[end], faces[end] = 0.0, "observed" if not pins[end] else "wall", None
     new_ta, new_tb = ta - ext[0], tb + ext[1]
-    inferred += ext[0] + ext[1]
+    inferred += max(0.0, ext[0]) + max(0.0, ext[1])
+    obs_len = min(obs_len, new_tb - new_ta)
     total = new_tb - new_ta
     fill = set()
     for end, (lo, hi) in enumerate(((new_ta, ta), (tb, new_tb))):
-        if kinds[end] != "wall" or hi - lo < cell:
+        if kinds[end] not in ("wall", "obstacle") or hi - lo < cell:
             continue
         quad = [(pt(lo)[0] + dd * reg_n[0], pt(lo)[1] + dd * reg_n[1]) for dd in (0.0, EDGE_EXT_FILL_DEPTH_M)] + \
                [(pt(hi)[0] + dd * reg_n[0], pt(hi)[1] + dd * reg_n[1]) for dd in (EDGE_EXT_FILL_DEPTH_M, 0.0)]
@@ -1502,9 +1699,15 @@ def _extend_main_edge(edges, cset, E, li, pit, centres, cell, xf, core, foot, wa
     e["observed"] = _r(min(1.0, obs_len / total)) if total > 0 else 0.0
     e["endKinds"] = kinds
     e["_pin"] = tuple(k == "wall" for k in kinds)
-    return {"extended": inferred > 1e-9, "bothWalls": kinds == ["wall", "wall"], "lengthBefore": _r(length0), "lengthAfter": _r(total),
+    if snapped:
+        e["snapped"], e["snapAngleDeg"], e["snapShifts"] = True, _r(snap_note["angle"], 2), [_r(x) for x in snap_note["shifts"]]
+    if any(f is not None for f in faces):
+        e["obstacleFaces"] = [None if f is None else [[_r(f["a"][0]), _r(f["a"][1])], [_r(f["b"][0]), _r(f["b"][1])]] for f in faces]
+        e["obstacleTypes"] = [None if f is None else f["type"] for f in faces]
+    return {"extended": inferred > 1e-9 or snapped, "bothWalls": kinds == ["wall", "wall"], "lengthBefore": _r(length0), "lengthAfter": _r(total),
             "observedLength": e["observedLength"], "inferredLength": e["inferredLength"], "endKinds": kinds, "merged": merged,
-            "fillCells": len(fill), "fill": fill}
+            "fillCells": len(fill), "fill": fill,
+            "snap": {k: (_r(v) if isinstance(v, float) else [_r(x) for x in v] if isinstance(v, list) else v) for k, v in snap_note.items()}}
 
 
 def _stair_run(regions, diag):

@@ -51,7 +51,7 @@ def check_block(tc, block):
     tc.assertEqual(set(block["sampling"]), {"cell", "stride", "frames", "seconds", "reducedRateSeconds", "segments", "cellCapHit"})
     tc.assertEqual(set(block["alignment"]), {"applied", "wallPeak", "wallMad", "matchedFraction", "degenerate", "floorY", "floorYSession",
                                              "liveToProcessedDy", "floorDelta", "evidence", "pointShare", "medianPeak", "normalSpan", "wallsUsed",
-                                             "wallsExcluded"})
+                                             "wallsExcluded", "candidates"})
     tc.assertIn(block["alignment"]["applied"], ("live", "processed", "none"))
     tc.assertIsInstance(block["alignment"]["degenerate"], bool)
     if block["alignment"]["floorDelta"] is not None:
@@ -106,8 +106,19 @@ def check_block(tc, block):
             list(map(vec, h))
         tc.assertLessEqual(len(r["edges"]), 8)
         for e in r["edges"]:
-            tc.assertEqual(set(e), {"a", "b", "rms", "observed", "riser", "toElevation", "observedLength", "inferredLength", "endKinds"})
-            tc.assertTrue(all(k in ("observed", "wall", "stopped") for k in e["endKinds"]) and len(e["endKinds"]) == 2)
+            base_keys = {"a", "b", "rms", "observed", "riser", "toElevation", "observedLength", "inferredLength", "endKinds"}
+            tc.assertTrue(base_keys <= set(e) <= base_keys | {"snapped", "snapAngleDeg", "snapShifts", "obstacleFaces", "obstacleTypes"}, set(e) ^ base_keys)
+            tc.assertTrue(all(k in ("observed", "wall", "obstacle", "stopped") for k in e["endKinds"]) and len(e["endKinds"]) == 2)
+            tc.assertEqual("snapped" in e, "snapAngleDeg" in e)
+            tc.assertEqual("obstacleFaces" in e, "obstacleTypes" in e)
+            if "obstacleFaces" in e:
+                tc.assertEqual([f is not None for f in e["obstacleFaces"]], [k == "obstacle" for k in e["endKinds"]])
+                tc.assertEqual([t is not None for t in e["obstacleTypes"]], [k == "obstacle" for k in e["endKinds"]])
+                for face in e["obstacleFaces"]:
+                    if face is not None:
+                        vec(face[0]), vec(face[1])
+                for t in e["obstacleTypes"]:
+                    tc.assertIn(t, (None, "wall", "stairs", "column"))
             tc.assertGreaterEqual(e["inferredLength"], 0.0)
             vec(e["a"]), vec(e["b"])
             list(map(num, (e["rms"], e["observed"], e["toElevation"])))
@@ -633,7 +644,7 @@ class Rev4FirstRealScan(unittest.TestCase):
         self.assertEqual(g["used"], [1, 3])
         self.assertAlmostEqual(g["share"], 4800 / 5499, places=3)
 
-    def test_the_registration_chooses_the_candidate_with_the_larger_inlier_share(self):
+    def test_the_registration_prefers_a_passing_processed_candidate_else_the_larger_inlier_share(self):
         _, raw, _, _ = run("salon")
         raw = json.loads(json.dumps(raw))
         reg = raw["probe"]["level"]["registration"]
@@ -645,10 +656,13 @@ class Rev4FirstRealScan(unittest.TestCase):
         reg["live"]["after"] = wf([1.5, 1.0, 1.0, 1.0, 1.0, 130.0], frac=0.7)
         block, _ = replay.regions_block(raw)
         a = block["alignment"]
-        self.assertEqual((a["applied"], a["evidence"], a["wallsUsed"]), ("live", "live.after", 5))      # 5/6 beats 3/4
-        self.assertEqual([(e["id"], e["reason"]) for e in a["wallsExcluded"]], [(5, "outlier")])
-        self.assertAlmostEqual(a["pointShare"], 5 / 6, places=3)
-        self.assertAlmostEqual(a["normalSpan"], 89.0)
+        # Rev 8: the depth-refined candidate passes (3 of 4 inliers, 0.75 >= 0.60) and is the frame the consumer cuts in: it wins although live.after has the larger share (5/6)
+        self.assertEqual((a["applied"], a["evidence"], a["wallsUsed"]), ("processed", "processed.after", 3))
+        self.assertEqual([(c["evidence"], c["passed"]) for c in a["candidates"]], [("processed.before", False), ("live.after", True), ("processed.after", True)])
+        self.assertAlmostEqual(a["candidates"][1]["share"], 5 / 6, places=3)
+        self.assertAlmostEqual(a["candidates"][2]["share"], 0.75, places=3)
+        self.assertAlmostEqual(a["pointShare"], 0.75, places=3)
+        self.assertAlmostEqual(a["normalSpan"], 90.0)
         self.assertFalse(block["floor"]["unplaced"])
         for refine, ev in ((False, "processed.before"), (True, "processed.after")):
             b, _ = replay.regions_block(raw, refine)
@@ -660,6 +674,12 @@ class Rev4FirstRealScan(unittest.TestCase):
         c, _ = replay.regions_block(raw)
         self.assertEqual((c["alignment"]["applied"], c["floor"]["unplaced"]), ("none", True))
         check_block(self, c)
+        # processed fails (1 of 4) while live.after passes (5/6 inliers): live is chosen, and the passed flags say so
+        reg["live"]["after"] = wf([1.5, 1.0, 1.0, 1.0, 1.0, 130.0])
+        d, _ = replay.regions_block(raw)
+        self.assertEqual((d["alignment"]["applied"], d["alignment"]["evidence"]), ("live", "live.after"))
+        self.assertEqual([c["passed"] for c in d["alignment"]["candidates"]], [False, True, False])
+        check_block(self, d)
 
     def test_a_long_step_through_a_riser_band_is_one_edge(self):
         truth = synth.STEP_BAND_LINE
@@ -819,6 +839,181 @@ class Rev6EdgeExtension(unittest.TestCase):
                 _, (off, _) = self.run_case(name, seed, max_ext=0.0)
                 for a, b in zip(on["floor"]["regions"], off["floor"]["regions"]):
                     self.assertLessEqual(rank[a["confidence"]], rank[b["confidence"]], (name, seed))
+
+
+class Rev8ObstacleEnds(unittest.TestCase):
+    """Rev 8: a main edge snaps to the straight line of an obstacle face first and then ends on an obstacle (interior wall stub, stairs box, column);
+    synthetic described rooms (lv2_synth `_snap_case`), no scan. Tread boxes, vetoed / flat-floor boxes, `suggested` objects, short stubs and furniture
+    are never obstacles."""
+
+    def go(self, name, seed=1, consts=None, mutate=None):
+        """(block, diag) of a case; `consts` temporarily overrides module constants; `mutate(objects)` edits the extractor's objects (flags)."""
+        old = {k: getattr(lv2, k) for k in (consts or {})}
+        orig = lv2.extract
+        try:
+            for k, v in (consts or {}).items():
+                setattr(lv2, k, v)
+            if mutate:
+                def patched(cells, cell, xf, poly, walls, objects, align, sampling):
+                    objects = [dict(o) for o in objects]
+                    mutate(objects)
+                    return orig(cells, cell, xf, poly, walls, objects, align, sampling)
+                lv2.extract = patched
+            raw = synth.build_scan(synth.CASES[name](), synth.Noise(cell_mad_mm=8.0), seed)
+            block, diag = replay.regions_block(raw, False)
+        finally:
+            lv2.extract = orig
+            for k, v in old.items():
+                setattr(lv2, k, v)
+        self.assertIsNone(diag["error"])
+        check_block(self, block)
+        return block, diag
+
+    def main(self, name, seed=1, **kw):
+        block, diag = self.go(name, seed, **kw)
+        r = block["floor"]["regions"][0]
+        e = r["edges"][0]
+        return r, e, diag
+
+    @staticmethod
+    def ends(e):
+        """[(z of the end, kind, face, type)] ordered south to north in z (the lower z first = the north end)."""
+        rows = [(e["a"][1], e["endKinds"][0], (e.get("obstacleFaces") or [None, None])[0], (e.get("obstacleTypes") or [None, None])[0]),
+                (e["b"][1], e["endKinds"][1], (e.get("obstacleFaces") or [None, None])[1], (e.get("obstacleTypes") or [None, None])[1])]
+        return sorted(rows, key=lambda r: r[0])
+
+    def test_l1_like_the_edge_snaps_and_ends_on_the_wall_stub_not_the_tread_box(self):
+        for seed in (1, 2, 3):
+            r, e, diag = self.main("stub_edge", seed)
+            self.assertTrue(e["snapped"], seed)
+            self.assertAlmostEqual(e["snapAngleDeg"], 11.0, delta=1.0)
+            self.assertEqual(len(e["snapShifts"]), 2)
+            for q in (e["a"], e["b"]):
+                self.assertAlmostEqual(q[0], 4.4, delta=0.02)               # the stub's line
+            north, south = self.ends(e)
+            self.assertEqual((north[1], north[3], south[1]), ("obstacle", "wall", "wall"), e)
+            self.assertAlmostEqual(north[0], 0.8, delta=0.03)               # the stub's near end, not the tread box's face (z 1.6)
+            self.assertEqual([[round(x, 3) for x in p] for p in north[2]], [[4.4, 0.0], [4.4, 0.8]])
+            self.assertAlmostEqual(south[0], synth.ROOM_D, delta=0.03)
+            self.assertAlmostEqual(math.dist(e["a"], e["b"]), 2.8, delta=0.06)
+            self.assertAlmostEqual(r["elevation"], 0.30, delta=0.03)
+            self.assertIn(r["confidence"], ("MEDIUM", "HIGH"))
+            self.assertGreater(e["inferredLength"], 0.1)
+            self.assertEqual(diag["regions"][0]["edgeExtension"]["snap"]["snapped"], True)
+        _, e0, _ = self.main("stub_edge", consts={"TREAD_OVERLAP_MIN": 2.0})  # without the tread rule the box face ends it
+        self.assertEqual(self.ends(e0)[0][1:2] + self.ends(e0)[0][3:], ("obstacle", "stairs"), e0)
+        self.assertGreater(self.ends(e0)[0][0], 0.95)
+
+    def test_tread_top_tolerance_is_provisional_015_positive_and_negative(self):
+        """A tread box 12 cm above the step (inside TREAD_TOP_TOL_M 0.15) is a tread: the edge ends on the stub. One 19 cm above (outside) is a flight: it stops the edge."""
+        self.assertEqual(lv2.TREAD_TOP_TOL_M, 0.15)
+        _, e_in, _ = self.main("stub_tread_in")
+        north = self.ends(e_in)[0]
+        self.assertEqual((north[1], north[3]), ("obstacle", "wall"), e_in)
+        self.assertAlmostEqual(north[0], 0.8, delta=0.03)
+        _, e_out, _ = self.main("stub_tread_out")
+        north = self.ends(e_out)[0]
+        self.assertEqual((north[1], north[3]), ("obstacle", "stairs"), e_out)
+        self.assertGreater(north[0], 0.95)
+
+    def test_without_a_snap_rev6_is_unchanged(self):
+        r, e, _ = self.main("stub_edge", consts={"SNAP_AXIS_DEG": 0.0})
+        self.assertNotIn("snapped", e)
+        self.assertNotIn("obstacleFaces", e)
+        self.assertNotIn("obstacle", e["endKinds"])
+        self.assertAlmostEqual(self.ends(e)[0][0], 0.0, delta=0.05)         # run on to the north wall along the slanted line, 10.9 degrees off
+        self.assertGreater(abs(e["a"][0] - e["b"][0]), 0.6)
+
+    def test_a_flat_room_with_a_stub_and_a_stairs_box_gives_no_edge(self):
+        block, diag = self.go("stub_flat")
+        self.assertEqual(block["floor"]["regions"], [])
+        kinds = [f["type"] for f in diag["obstacles"]]
+        self.assertIn("wall", kinds)
+        self.assertNotIn("stairs", kinds)                                    # observed flat floor under it: vetoed
+
+    def test_a_stairs_box_that_is_no_tread_stops_the_edge_at_its_near_end(self):
+        r, e, _ = self.main("stub_stairs")
+        north, south = self.ends(e)
+        self.assertEqual((north[1], north[3]), ("obstacle", "stairs"), e)
+        self.assertAlmostEqual(north[0], 1.6, delta=0.05)                    # the box's near face, not on to the stub's end at z 0.8
+        self.assertEqual(south[1], "wall")
+
+    def test_a_box_turned_off_the_axis_is_no_obstacle(self):
+        _, e, _ = self.main("stub_rot")
+        north, south = self.ends(e)
+        self.assertEqual((north[1], north[2], north[3]), ("observed", None, None), e)           # the box blocks the way, it is no end: left as seen
+        self.assertGreater(north[0], 1.3)                                                       # nothing inferred past it to the stub at z 1.2
+        self.assertEqual(south[1], "wall")
+        self.assertNotIn("obstacleFaces", e)
+
+    def test_a_column_across_the_line_ends_the_step_on_its_face(self):
+        _, e, _ = self.main("stub_column")
+        north, south = self.ends(e)
+        self.assertEqual((north[1], north[3]), ("obstacle", "column"), e)
+        self.assertAlmostEqual(north[0], 1.8, delta=0.03)
+        self.assertEqual(sorted([round(x, 3) for x in p] for p in north[2]), [[4.1, 1.8], [4.7, 1.8]])
+
+    def test_an_obstacle_beyond_the_maximum_leaves_the_end_as_seen(self):
+        _, e, _ = self.main("stub_far")
+        north, _south = self.ends(e)
+        self.assertEqual(north[1], "observed", e)
+        self.assertNotIn("obstacleFaces", e)
+        self.assertAlmostEqual(north[0], 2.4, delta=0.2)
+        self.assertNotEqual(self.main("stub_far")[0]["confidence"], "HIGH")                  # a snapped edge with a free end is inferred: never HIGH
+
+    def test_a_contradicting_same_level_run_stops_the_edge_before_the_obstacle(self):
+        _, e, _ = self.main("stub_stopped")
+        self.assertEqual(self.ends(e)[0][1], "stopped", e)
+        self.assertGreater(self.ends(e)[0][0], 2.0)
+
+    def test_eleven_degrees_snap_thirteen_do_not(self):
+        _, e11, _ = self.main("stub_11")
+        self.assertTrue(e11["snapped"])
+        _, e13, _ = self.main("stub_13")
+        self.assertNotIn("snapped", e13)
+        self.assertNotIn("obstacle", e13["endKinds"])
+
+    def test_a_short_stub_and_furniture_are_no_obstacles(self):
+        _, e, diag = self.main("stub_short")
+        self.assertNotIn("snapped", e)
+        self.assertNotIn("obstacle", e["endKinds"])
+        self.assertEqual([f["type"] for f in diag["obstacles"]].count("wall"), 4)       # the room's four walls only: the 0.4 m stub is no face
+        _, e2, diag2 = self.main("stub_furniture")
+        self.assertEqual((self.ends(e2)[0][1], self.ends(e2)[0][3]), ("obstacle", "wall"))
+        self.assertAlmostEqual(self.ends(e2)[0][0], 1.0, delta=0.03)         # runs past the table to the stub
+        self.assertNotIn("table", [f["type"] for f in diag2["obstacles"]])
+
+    def test_vetoed_and_suggested_objects_are_not_obstacles(self):
+        for flag in ("vetoed", "suggested"):
+            def mutate(objects, flag=flag):
+                for o in objects:
+                    if o["category"] == "stairs":
+                        o[flag] = True
+            _, e, diag = self.main("stub_stairs", mutate=mutate)
+            self.assertNotIn("stairs", [f["type"] for f in diag["obstacles"]], flag)
+            self.assertEqual((self.ends(e)[0][1], self.ends(e)[0][3]), ("obstacle", "wall"), flag)
+            self.assertAlmostEqual(self.ends(e)[0][0], 0.8, delta=0.03)
+
+    def test_blocks_without_a_snap_carry_none_of_the_new_keys(self):
+        for name in ("step_hidden", "step_hidden_short", "step_stopped", "step_bent", "step_tread", "salon_owner", "salon", "salon_diag", "podium", "stairs_wide"):
+            block, _ = self.go_plain(name)
+            for r in block["floor"]["regions"]:
+                for e in r["edges"]:
+                    if "snapped" not in e:
+                        self.assertNotIn("obstacleFaces", e)
+                        self.assertNotIn("obstacle", e["endKinds"])
+
+    def go_plain(self, name):
+        _, (block, diag) = Rev6EdgeExtension.run_case(self, name)
+        return block, diag
+
+    def test_never_raised(self):
+        rank = {"LOW": 0, "MEDIUM": 1, "HIGH": 2}
+        for name in ("stub_edge", "stub_stairs", "stub_column", "stub_far", "stub_stopped", "stub_furniture"):
+            on, _ = self.go(name)
+            off, _ = self.go(name, consts={"SNAP_AXIS_DEG": 0.0})
+            for a, b in zip(on["floor"]["regions"], off["floor"]["regions"]):
+                self.assertLessEqual(rank[a["confidence"]], rank[b["confidence"]], name)
 
 
 class Robustness(unittest.TestCase):

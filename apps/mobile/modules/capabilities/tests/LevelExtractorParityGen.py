@@ -6,7 +6,8 @@ folder such as $TMPDIR/lv2b-fixtures), never into the repo.
 Real scans (private, owner's own): `--scan <raw-scan.json>` (repeatable) adds a case named real0, real1, ... whose fixture is written to <out-dir> only (a scratch
 folder, never the repo); the case holds per-cell data, so delete the folder afterwards.
 
-Usage: python3 -I -B LevelExtractorParityGen.py <out-dir> [--all] [--seeds N] [--scan <raw-scan.json> ...]   (--all: every acceptance scenario; --seeds: N seeds per case)
+Usage: python3 -I -B LevelExtractorParityGen.py <out-dir> [--all] [--seeds N] [--scan <raw-scan.json> ...] [--refine]   (--all: every acceptance scenario; --seeds: N seeds per case;
+--refine: the real scans run with the depth refine forced, the third alignment candidate, as `replay.py --refine` does)
 (-B keeps __pycache__ out of scripts/lv1; the modules are loaded by path.)
 """
 import importlib.util
@@ -36,7 +37,12 @@ lv2 = replay._lv2_floor()
 CURATED = ["flat", "salon", "salon_diag", "salon_aligned", "salon_owner", "step_band", "rot33", "lroom", "podium", "sunken_mid", "sunken_small",
            "tub", "ramp", "two", "patches", "table_shadow", "sill", "rug", "table", "table_fp", "bed_fp", "stairs", "stairs_wide", "sofa_fp",
            "strip", "stairs_11"]
-STEP_CASES = ["step_hidden", "step_hidden_short", "step_stopped", "step_bent", "step_tread", "poor_fit", "box", "platform45", "sunken_big"]
+STEP_CASES = ["step_hidden", "step_hidden_short", "step_stopped", "step_bent", "step_tread", "poor_fit", "box", "platform45", "sunken_big",
+              # Rev 8: edges snapped to an obstacle face and ended on a wall stub / stairs box / column
+              "stub_edge", "stub_edge_plain", "stub_stairs", "stub_flat", "stub_rot", "stub_column", "stub_far", "stub_stopped", "stub_short", "stub_furniture",
+              "stub_11", "stub_13", "stub_tread_in", "stub_tread_out", "stub_l1"]
+# Rev 8: the same case with every stairs box flagged (the flag has no producer in the raw scan: set on the extractor's objects here)
+FLAGGED = [("stub_stairs", "vetoed"), ("stub_stairs", "suggested"), ("stub_edge", "vetoed")]
 
 
 def pt(p):
@@ -49,12 +55,14 @@ def cell_row(k, row):
     return [k[0], k[1], row.get("upCount"), row.get("upMedianMm"), row.get("upMadMm"), mode(row.get("upLow")), mode(row.get("upHigh"))]
 
 
-def run_case(name, case, noise, seed=1, raw=None):
+def run_case(name, case, noise, seed=1, raw=None, flag=None, refine=None):
     raw = synth.build_scan(case, noise, seed) if raw is None else raw
     cap = {"extract": None, "gates": []}
     orig_extract, orig_gate = lv2.extract, lv2.alignment_gate
 
     def extract(*args):
+        if flag:
+            args = args[:5] + ([dict(o, **({flag: True} if o.get("category") == "stairs" else {})) for o in args[5]],) + args[6:]
         cap["extract"] = args
         return orig_extract(*args)
 
@@ -65,7 +73,7 @@ def run_case(name, case, noise, seed=1, raw=None):
         return res
     lv2.extract, lv2.alignment_gate = extract, gate
     try:
-        block, diag = replay.regions_block(raw, None)
+        block, diag = replay.regions_block(raw, refine)
     finally:
         lv2.extract, lv2.alignment_gate = orig_extract, orig_gate
     cells, cell, xf, poly, walls, objects, align, sampling = cap["extract"]
@@ -73,10 +81,11 @@ def run_case(name, case, noise, seed=1, raw=None):
         "name": name, "cell": cell, "cells": [cell_row(k, r) for k, r in cells.items()],
         "xf": None if xf is None else {"yaw": xf.yaw, "tx": xf.tx, "tz": xf.tz},
         "poly": None if poly is None else [pt(p) for p in poly], "walls": [[pt(a), pt(b)] for a, b in walls],
-        "objects": [{"category": o.get("category"), "centre": pt(o["centre"]), "height": o["dims"][1], "rect": [pt(p) for p in o["rect"]]} for o in objects],
+        "objects": [{"category": o.get("category"), "centre": pt(o["centre"]), "height": o["dims"][1], "rect": [pt(p) for p in o["rect"]],
+                     "top": o.get("y1"), "vetoed": bool(o.get("vetoed")), "suggested": bool(o.get("suggested"))} for o in objects],
         "align": align, "sampling": sampling, "block": block,
         "diag": {"levelsMm": diag.get("levels_mm"), "baseMm": diag.get("base_mm"), "noiseMm": diag.get("noise_mm"), "joinMm": diag.get("join_mm"),
-                 "lowRules": [r["lowRules"] for r in diag["regions"]], "caps": [r["caps"] for r in diag["regions"]]},
+                 "lowRules": [r["lowRules"] for r in diag["regions"]], "caps": [r["caps"] for r in diag["regions"]], "obstacles": diag.get("obstacles")},
     }, cap["gates"]
 
 
@@ -104,12 +113,18 @@ def main(argv):
             cases.append(c)
             gates += g
             print("%-18s %5.1f s  regions %d" % (c["name"], time.time() - t, len((c["block"] or {}).get("floor", {}).get("regions", []))), flush=True)
+    for n, flag in (FLAGGED if names else []):
+        t = time.time()
+        c, g = run_case("%s+%s" % (n, flag), synth.CASES[n](), synth.Noise(cell_mad_mm=8.0), 1, flag=flag)
+        cases.append(c)
+        gates += g
+        print("%-18s %5.1f s  regions %d" % (c["name"], time.time() - t, len((c["block"] or {}).get("floor", {}).get("regions", []))), flush=True)
     for i, path in enumerate(a for k, a in enumerate(argv) if k and argv[k - 1] == "--scan"):
         with open(path, encoding="utf-8") as f:
             raw = json.load(f)
         raw = raw.get("result", raw) if "probe" not in raw and isinstance(raw.get("result"), dict) else raw
         t = time.time()
-        c, g = run_case("real%d" % i, None, None, 1, raw)
+        c, g = run_case("real%d" % i, None, None, 1, raw, refine=True if "--refine" in argv else None)
         cases.append(c)
         gates += g
         print("%-18s %5.1f s  regions %d" % (c["name"], time.time() - t, len((c["block"] or {}).get("floor", {}).get("regions", []))), flush=True)

@@ -50,7 +50,8 @@ class Case:
     name: str
     surface: object                              # (x, z) -> [(height_mm, weight)] or None (processed frame)
     polygon: list = field(default_factory=lambda: [(0.0, 0.0), (ROOM_W, 0.0), (ROOM_W, ROOM_D), (0.0, ROOM_D)])
-    objects: list = field(default_factory=list)  # [(category, x0, z0, x1, z1, top_m)]
+    objects: list = field(default_factory=list)  # [(category, x0, z0, x1, z1, top_m)] or with a yaw (rad, Rev 8) as a 7th item: the box turns about its centre
+    walls: list = field(default_factory=list)    # Rev 8: interior wall stubs [((x0, z0), (x1, z1))] on top of the polygon's walls
     patches: list = field(default_factory=list)  # [(x0, z0, x1, z1)] unobserved
     truth: list = field(default_factory=list)    # [{"elev": m, "inside": fn, "edge": ((x, z), (x, z)) or None}]
     applied: str = "walls"                       # 'none' writes a scan whose fit is unavailable
@@ -116,9 +117,10 @@ def _wall(a, b, height=2.5):
             "dimensions": {"x": length, "y": height, "z": 0.1}}
 
 
-def _box(category, x0, z0, x1, z1, top):
+def _box(category, x0, z0, x1, z1, top, yaw=0.0):
+    c, s = math.cos(yaw), math.sin(yaw)
     return {"identifier": "o", "category": category, "confidence": "high", "dimensions": {"x": x1 - x0, "y": top, "z": z1 - z0},
-            "transform": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, (x0 + x1) / 2, FLOOR_Y + top / 2, (z0 + z1) / 2, 1]}
+            "transform": [c, 0, s, 0, 0, 1, 0, 0, -s, 0, c, 0, (x0 + x1) / 2, FLOOR_Y + top / 2, (z0 + z1) / 2, 1]}
 
 
 def _floor(polygon, yaw=0.3):
@@ -243,7 +245,8 @@ def build_scan(case, noise=None, seed=1, fit_peak_cm=1.5, fit_mad_cm=0.8, segmen
     ok = case.applied != "none"
     wall_fit = lambda peak, mad_: {"matched": 400, "matchedFraction": 0.8, "rmsCm": 2.0,
                                    "walls": [{"id": i, "matched": 300, "matchedFraction": 0.8, "peakCm": peak, "madCm": mad_} for i in range(4)]}
-    proc = {"available": ok, "yawDeg": 0.4, "originTranslationCm": [1.0, -2.0], "iterations": 3, "converged": True, "fitDegenerate": False,
+    proc = {"available": ok, "yawDeg": 0.0, "originTranslationCm": [0.0, 0.0],   # Rev 8: the depth refine is chosen when it passes, so the synthetic one must be the identity (the grid is already placed)
+             "iterations": 3, "converged": True, "fitDegenerate": False,
             "normalSpanDeg": 90, "before": wall_fit(fit_peak_cm, fit_mad_cm), "after": wall_fit(fit_peak_cm * 0.6, fit_mad_cm * 0.9)}
     dy_cm = 1.0
     info = {"available": ok, "matchedWalls": 4 if ok else 0, "byIdentifier": 4 if ok else 0, "yawDeg": case.yaw_deg if ok else 0.0,
@@ -253,7 +256,7 @@ def build_scan(case, noise=None, seed=1, fit_peak_cm=1.5, fit_mad_cm=0.8, segmen
              "verticalCheck": {"floorDeltaCm": 0.3},
              "placement": {"floorYProcessed": FLOOR_Y, "floorYSession": FLOOR_Y - dy_cm / 100, "cell": CELL, "floorPolygonSource": 1,
                            "liveToProcessed": info}}
-    walls = [_wall(poly[i], poly[(i + 1) % len(poly)]) for i in range(len(poly))]
+    walls = [_wall(poly[i], poly[(i + 1) % len(poly)]) for i in range(len(poly))] + [_wall(a, b) for a, b in case.walls]
     return {"version": 2, "walls": walls, "floors": [_floor(poly)], "objects": [_box(*o) for o in case.objects],
             "probe": {"level": level}}
 
@@ -710,7 +713,116 @@ def case_podium_far():
                 truth=[{"elev": 0.15, "inside": inside, "edge": None, "n_edges": 4}])
 
 
-CASES = {"step_hidden": case_step_hidden, "step_hidden_short": case_step_hidden_short, "step_stopped": case_step_stopped, "step_bent": case_step_bent, "step_tread": case_step_tread, "podium_far": case_podium_far,
+# ---- Rev 8: step edges bounded by obstacles (interior wall stubs, stairs boxes, columns) -------------------------------------------------
+# The salon of the owner as a described room (numbers only): a 30 cm step whose true line is `slant_deg` off the room's z axis, crossing x = 4.4 at
+# z = 2.4; an interior wall stub on x = 4.4 from the north wall (the stair's inner wall); the step line hidden north of `hide_north`; boxes on or
+# beside the line. The raised side is +x. Everything is described, nothing is measured.
+
+def _snap_case(name, slant_deg=10.9, hide_north=1.7, stubs=(((4.4, 0.0), (4.4, 1.2)),), boxes=(), surface_in_box=300.0, raised_from=None, patches=(), walls=(),
+               tread_everywhere=False, polygon=None):
+    t = math.tan(math.radians(slant_deg))
+    line_x = lambda z: 4.4 + t * (z - 2.4)
+    raised = lambda x, z: x >= line_x(z) and (raised_from is None or z >= raised_from)
+
+    def inside_box(b, x, z):
+        yaw = b[6] if len(b) > 6 else 0.0
+        cx, cz = (b[1] + b[3]) / 2, (b[2] + b[4]) / 2
+        dx, dz = x - cx, z - cz
+        lx, lz = dx * math.cos(yaw) + dz * math.sin(yaw), -dx * math.sin(yaw) + dz * math.cos(yaw)
+        return abs(lx) <= (b[3] - b[1]) / 2 and abs(lz) <= (b[4] - b[2]) / 2
+
+    def surface(x, z):
+        for b in boxes:
+            if b[0] == "stairs" and inside_box(b, x, z) and surface_in_box is not None:
+                if b[5] < 0.5 and (tread_everywhere or raised(x, z)):
+                    return [(surface_in_box, 1.0)]
+                if b[5] >= 0.5:
+                    return [(700.0, 1.0)]
+        return [(300.0 if raised(x, z) else 0.0, 1.0)]
+    hide = [(2.5, 0.0, ROOM_W, hide_north)] if hide_north > 0 else []
+    hide += [(b[1], b[2], b[3], b[4]) for b in boxes if b[0] == "column"] + list(patches)
+    extra = {} if polygon is None else {"polygon": polygon}
+    return Case(name, surface, patches=hide, objects=list(boxes), walls=list(stubs) + list(walls),
+                truth=[{"elev": 0.30, "inside": raised, "edge": None}], **extra)
+
+
+def case_stub_edge():
+    """L1: the stair's inner wall (a stub on x = 4.4, z 0..0.8), the flight against it (a 1.2 m box, x 4.4..5.4, z 0..0.8), a 35 cm tread box straddling
+    the line against the stub's end (x 4.2..4.8, z 0.8..1.6, measured at the platform's 30 cm: mostly seen), the step line seen from z = 1.0 on."""
+    return _snap_case("stub_edge", hide_north=1.0, stubs=(((4.4, 0.0), (4.4, 0.8)),),
+                      boxes=[("stairs", 4.4, 0.0, 5.4, 0.8, 1.2), ("stairs", 4.2, 0.8, 4.8, 1.6, 0.35)], tread_everywhere=True)
+
+
+def case_stub_tread(box_h):
+    """The L1 stub case with the tread box's top at `box_h` above the base (the step is 0.30): a top within TREAD_TOP_TOL_M of it is a tread, a higher one a flight."""
+    return _snap_case("stub_tread", hide_north=1.0, stubs=(((4.4, 0.0), (4.4, 0.8)),),
+                      boxes=[("stairs", 4.4, 0.0, 5.4, 0.8, 1.2), ("stairs", 4.2, 0.8, 4.8, 1.6, box_h)], tread_everywhere=True)
+
+
+def case_stub_l1():
+    """The contract-fixture room (LV-3 cross-language test): `stub_edge` in a room 4.88 m deep, so the step line runs from the stub's end (z 0.8) to the south wall: 4.08 m."""
+    return _snap_case("stub_l1", hide_north=1.0, stubs=(((4.4, 0.0), (4.4, 0.8)),), tread_everywhere=True,
+                      boxes=[("stairs", 4.4, 0.0, 5.4, 0.8, 1.2), ("stairs", 4.2, 0.8, 4.8, 1.6, 0.35)],
+                      polygon=[(0.0, 0.0), (ROOM_W, 0.0), (ROOM_W, 4.88), (0.0, 4.88)])
+
+
+def case_stub_edge_plain():
+    return _snap_case("stub_edge_plain")
+
+
+def case_stub_stairs():
+    """Not a tread: a real stair flight (box 1.2 m high, z 0.8..1.6) stands on the line south of the stub: it stops the edge at its near face."""
+    return _snap_case("stub_stairs", hide_north=1.0, stubs=(((4.4, 0.0), (4.4, 0.8)),), boxes=[("stairs", 4.4, 0.8, 5.0, 1.6, 1.2)])
+
+
+def case_stub_flat():
+    """A flat room (no step) with a wall stub and a stairs box on observed flat floor: nothing comes out."""
+    return Case("stub_flat", lambda x, z: [(0.0, 1.0)], objects=[("stairs", 4.4, 1.2, 5.0, 1.8, 0.35)], walls=[((4.4, 0.0), (4.4, 1.2))],
+                truth=[])
+
+
+def case_stub_rot():
+    """A box turned 20 degrees stands on the line: its faces are not orthogonal to the axis, so it is no obstacle end."""
+    return _snap_case("stub_rot", stubs=(((4.4, 0.0), (4.4, 0.9)),), boxes=[("stairs", 4.1, 1.2, 4.7, 1.8, 1.2, math.radians(20.0))])
+
+
+def case_stub_column():
+    """A column across the line (hidden: unobserved), a short collinear wall at the south end as the snap target: the edge ends on the column's face."""
+    return _snap_case("stub_column", hide_north=0.0, stubs=(((4.4, 2.9), (4.4, 3.6)),), boxes=[("column", 4.1, 1.2, 4.7, 1.8, 2.5)],
+                      patches=[(2.5, 0.0, ROOM_W, 1.9)])
+
+
+def case_stub_far():
+    """The only obstacle on the line is 1.8 m from the seen end: beyond EDGE_EXT_MAX_M, so the end stays as seen; a short stub at the south end is the snap target."""
+    return _snap_case("stub_far", hide_north=2.4, stubs=(((4.4, 3.0), (4.4, 3.6)), ((4.4, 0.0), (4.4, 0.6))))
+
+
+def case_stub_stopped():
+    """The platform ends at z = 2.2 (observed base floor on both sides of the line beyond): the contradiction stops the edge before the stub."""
+    return _snap_case("stub_stopped", hide_north=0.0, raised_from=2.2)
+
+
+def case_stub_short():
+    """The only stub is 0.4 m: under FACE_MIN_M, so no face to snap to and no obstacle."""
+    return _snap_case("stub_short", stubs=(((4.4, 0.0), (4.4, 0.4)),))
+
+
+def case_stub_furniture():
+    """A table on the line between the seen end and the stub: furniture is no obstacle, the edge runs on to the stub."""
+    return _snap_case("stub_furniture", stubs=(((4.4, 0.0), (4.4, 1.0)),), boxes=[("table", 4.2, 1.3, 4.6, 1.9, 0.75)], surface_in_box=None)
+
+
+def case_stub_11():
+    return _snap_case("stub_11", slant_deg=11.0)
+
+
+def case_stub_13():
+    return _snap_case("stub_13", slant_deg=13.0)
+
+
+CASES = {"stub_edge": case_stub_edge, "stub_l1": case_stub_l1, "stub_tread_in": lambda: case_stub_tread(0.42), "stub_tread_out": lambda: case_stub_tread(0.49), "stub_edge_plain": case_stub_edge_plain, "stub_stairs": case_stub_stairs, "stub_flat": case_stub_flat, "stub_rot": case_stub_rot, "stub_column": case_stub_column, "stub_far": case_stub_far,
+         "stub_stopped": case_stub_stopped, "stub_short": case_stub_short, "stub_furniture": case_stub_furniture, "stub_11": case_stub_11, "stub_13": case_stub_13,
+         "step_hidden": case_step_hidden, "step_hidden_short": case_step_hidden_short, "step_stopped": case_step_stopped, "step_bent": case_step_bent, "step_tread": case_step_tread, "podium_far": case_podium_far,
          "platform45": case_platform45, "sunken_mid": case_sunken_mid, "sunken_small": case_sunken_small, "sunken_big": case_sunken_big, "strip": case_strip, "rot33": case_rot33, "lroom": case_lroom,
          "tub": case_tub, "tray": case_tray, "sofa": case_sofa, "sofa_fp": lambda: case_sofa(True), "counter": case_counter,
          "stairs_11": case_stairs_11, "salon_owner": case_salon_owner, "table_shadow": case_table_shadow, "salon_aligned": case_salon_aligned, "thin": case_thin, "blind_part": case_blind, "blind_full": lambda: case_blind(True), "stool": case_stool, "flat": case_flat, "salon": case_salon, "salon_diag": case_salon_diag, "step_band": case_step_band, "podium": case_podium,

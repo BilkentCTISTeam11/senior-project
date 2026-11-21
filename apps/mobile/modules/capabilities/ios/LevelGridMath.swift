@@ -1431,7 +1431,8 @@ func levelArchitecture(grid: LevelGrid, input: LevelBuildInput, assembled: Level
   floorInput.xf = chosen.xf
   if input.floorPolygonSource == 1, input.floorPolygon.count >= 3 { floorInput.floorPolygon = input.floorPolygon.map { LevelFloorPoint($0.x, $0.y) } }
   floorInput.walls = straight.map { (LevelFloorPoint($0.a.x, $0.a.y), LevelFloorPoint($0.b.x, $0.b.y)) }
-  floorInput.objects = input.floorObjects
+  // Rev 8: the probe hands over the absolute processed top of every object (centre Y + height / 2); the extractor wants it above the floor (replay y1).
+  floorInput.objects = input.floorObjects.map { o in var c = o; if let t = o.top { c.top = t - input.floorY }; return c }
   floorInput.align = chosen.align
   floorInput.sampling = sampling
   floorInput.expired = { ProcessInfo.processInfo.systemUptime - begin > levelFloorBudgetSeconds }
