@@ -1,13 +1,31 @@
 import { LngLatBounds, Map as MapLibreMap, Marker, NavigationControl } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { MapPin, Navigation, Store, X } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import {
+  Check,
+  ChevronDown,
+  LayoutGrid,
+  MapPin,
+  Navigation,
+  Store,
+  X,
+  type LucideIcon,
+} from 'lucide-react';
+import {
+  forwardRef,
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type RefObject,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router';
 import { useAllMapLocations, useMapLocations } from '../catalog/catalog.api';
 import { useCategoryTree } from '../catalog/categories.api';
 import { Chip } from '../components/ui/Chip';
-import { Select } from '../components/ui/Field';
+import { cn } from '../lib/cn';
 import { PageHeader } from '../components/ui/PageHeader';
 import { MAP_STYLE_URL } from '../geo/mapStyle';
 import { cityWithStores } from '../geo/locationForCity';
@@ -58,9 +76,9 @@ export function MapPage() {
   const mapRef = useRef<MapLibreMap | null>(null);
   const markerRecords = useRef(new Map<string, MarkerRecord>());
   const listItems = useRef(new Map<string, HTMLLIElement>());
-  const citySelectRef = useRef<HTMLSelectElement>(null);
-  const vendorSelectRef = useRef<HTMLSelectElement>(null);
-  const categorySelectRef = useRef<HTMLSelectElement>(null);
+  const citySelectRef = useRef<HTMLButtonElement>(null);
+  const vendorSelectRef = useRef<HTMLButtonElement>(null);
+  const categorySelectRef = useRef<HTMLButtonElement>(null);
   const selectedIdRef = useRef(locationId);
   const handlers = useRef({ select: (_id: string) => {} });
 
@@ -199,7 +217,7 @@ export function MapPage() {
       const element = document.createElement('button');
       element.type = 'button';
       element.dataset.storeMarker = location.id;
-      element.className = markerClass(selected, Boolean(selectedIdRef.current) && !selected);
+      element.className = `cursor-pointer ${markerClass(selected, Boolean(selectedIdRef.current) && !selected)}`;
       element.setAttribute('aria-pressed', String(selected));
       element.setAttribute(
         'aria-label',
@@ -246,7 +264,7 @@ export function MapPage() {
   };
   const removeFilter = (
     key: 'city' | 'vendor' | 'category',
-    focusRef: RefObject<HTMLSelectElement | null>,
+    focusRef: RefObject<HTMLButtonElement | null>,
   ) => {
     setParam(key);
     focusRef.current?.focus();
@@ -262,47 +280,52 @@ export function MapPage() {
         back
         backLabel={t('common.back')}
       />
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <Select
-          ref={citySelectRef}
-          label={t('map.filters.location')}
-          value={city ?? ''}
-          onChange={(event) => setParam('city', event.target.value || undefined)}
-        >
-          <option value="">{t('map.filters.allTurkey')}</option>
-          {cityOptions.map((option) => (
-            <option key={foldCity(option.name)} value={option.name}>
-              {option.name} ({option.count})
-            </option>
-          ))}
-        </Select>
-        <Select
-          ref={vendorSelectRef}
-          label={t('map.filters.vendor')}
-          value={vendor ?? ''}
-          onChange={(event) => setParam('vendor', event.target.value || undefined)}
-        >
-          <option value="">{t('map.filters.allVendors')}</option>
-          {vendorOptions.map((option) => (
-            <option key={option.slug} value={option.slug}>
-              {option.name} ({option.count})
-            </option>
-          ))}
-        </Select>
-        <Select
-          ref={categorySelectRef}
-          label={t('map.filters.category')}
-          hint={t('map.filters.categoryHint')}
-          value={category ?? ''}
-          onChange={(event) => setParam('category', event.target.value || undefined)}
-        >
-          <option value="">{t('map.filters.allCategories')}</option>
-          {categoryOptions.map((option) => (
-            <option key={option.id} value={option.slug}>
-              {option.name}
-            </option>
-          ))}
-        </Select>
+      <div className="mb-4 rounded-2xl border border-ink-200 bg-white p-1.5 shadow-sm">
+        <div className="grid grid-cols-1 gap-1 sm:grid-cols-3 sm:gap-0 sm:divide-x sm:divide-ink-100">
+          <FilterSelect
+            icon={MapPin}
+            active={Boolean(city)}
+            ref={citySelectRef}
+            label={t('map.filters.location')}
+            value={city ?? ''}
+            onChange={(value) => setParam('city', value || undefined)}
+            options={[
+              { value: '', label: t('map.filters.allTurkey') },
+              ...cityOptions.map((option) => ({
+                value: option.name,
+                label: `${option.name} (${option.count})`,
+              })),
+            ]}
+          />
+          <FilterSelect
+            icon={Store}
+            active={Boolean(vendor)}
+            ref={vendorSelectRef}
+            label={t('map.filters.vendor')}
+            value={vendor ?? ''}
+            onChange={(value) => setParam('vendor', value || undefined)}
+            options={[
+              { value: '', label: t('map.filters.allVendors') },
+              ...vendorOptions.map((option) => ({
+                value: option.slug,
+                label: `${option.name} (${option.count})`,
+              })),
+            ]}
+          />
+          <FilterSelect
+            icon={LayoutGrid}
+            active={Boolean(category)}
+            ref={categorySelectRef}
+            label={t('map.filters.category')}
+            hint={t('map.filters.categoryHint')}
+            value={category ?? ''}
+            onChange={(value) => setParam('category', value || undefined)}
+            options={[
+              { value: '', label: t('map.filters.allCategories') },
+              ...categoryOptions.map((option) => ({ value: option.slug, label: option.name })),
+            ]}
+          />
+        </div>
       </div>
 
       {hasFilters && (
@@ -314,6 +337,7 @@ export function MapPage() {
           {city && (
             <Chip
               active
+              className="cursor-pointer"
               onClick={() => removeFilter('city', citySelectRef)}
               aria-label={t('map.filters.remove', { filter: city })}
             >
@@ -323,6 +347,7 @@ export function MapPage() {
           {selectedVendor && (
             <Chip
               active
+              className="cursor-pointer"
               onClick={() => removeFilter('vendor', vendorSelectRef)}
               aria-label={t('map.filters.remove', { filter: selectedVendor.name })}
             >
@@ -332,6 +357,7 @@ export function MapPage() {
           {selectedCategory && (
             <Chip
               active
+              className="cursor-pointer"
               onClick={() => removeFilter('category', categorySelectRef)}
               aria-label={t('map.filters.remove', { filter: selectedCategory.name })}
             >
@@ -341,6 +367,7 @@ export function MapPage() {
           {locationId && (
             <Chip
               active
+              className="cursor-pointer"
               onClick={() => {
                 setParam('location');
                 citySelectRef.current?.focus();
@@ -353,7 +380,7 @@ export function MapPage() {
           <button
             type="button"
             onClick={clearFilters}
-            className="h-9 rounded-lg px-2 text-sm font-semibold text-emerald-700 hover:bg-emerald-50"
+            className="h-9 cursor-pointer rounded-lg px-2 text-sm font-semibold text-emerald-700 hover:bg-emerald-50"
           >
             {t('map.filters.clear')}
           </button>
@@ -390,7 +417,7 @@ export function MapPage() {
               <button
                 type="button"
                 onClick={clearFilters}
-                className="mt-3 text-sm font-semibold text-emerald-700 hover:underline"
+                className="mt-3 cursor-pointer text-sm font-semibold text-emerald-700 hover:underline"
               >
                 {t('map.filters.clear')}
               </button>
@@ -406,19 +433,19 @@ export function MapPage() {
                       if (element) listItems.current.set(location.id, element);
                       else listItems.current.delete(location.id);
                     }}
-                    className={`scroll-m-2 rounded-xl border bg-ink-50 ${selected ? 'border-emerald-500 ring-2 ring-emerald-200' : 'border-ink-200'}`}
+                    className={`scroll-m-2 rounded-xl border transition-colors ${selected ? 'border-ink-300 bg-white shadow-sm' : 'border-ink-200 bg-ink-50 hover:border-ink-300 hover:bg-white'}`}
                   >
                     <button
                       type="button"
                       aria-current={selected ? 'location' : undefined}
                       onClick={() => selectLocation(location.id)}
-                      className="flex w-full items-start gap-3 rounded-t-xl p-4 pb-2 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500"
+                      className="group flex w-full cursor-pointer items-start gap-3 rounded-t-xl p-4 pb-2 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink-500"
                     >
                       <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-emerald-100 font-semibold text-emerald-700">
                         {location.vendor.companyName.slice(0, 1)}
                       </span>
                       <span className="min-w-0">
-                        <span className="block font-semibold text-ink-950">
+                        <span className="block font-semibold text-ink-950 transition-colors group-hover:text-emerald-700">
                           {location.vendor.companyName} — {location.name}
                         </span>
                         <span className="mt-1 block text-sm text-ink-600">
@@ -458,3 +485,191 @@ export function MapPage() {
     </section>
   );
 }
+
+/** Select-only combobox: DOM focus stays on the segment while the listbox's active option moves. */
+const FilterSelect = forwardRef<
+  HTMLButtonElement,
+  {
+    icon: LucideIcon;
+    label: string;
+    hint?: string;
+    active: boolean;
+    value: string;
+    options: { value: string; label: string }[];
+    onChange: (value: string) => void;
+  }
+>(function FilterSelect({ icon: Icon, label, hint, active, value, options, onChange }, ref) {
+  const id = useId();
+  const container = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const search = useRef({ text: '', at: 0 });
+  const [open, setOpen] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(0);
+  const selectedIndex = Math.max(
+    0,
+    options.findIndex((option) => option.value === value),
+  );
+  const currentIndex = Math.min(activeIndex, options.length - 1);
+  const optionId = (index: number) => `${id}-option-${index}`;
+  const openList = () => {
+    setActiveIndex(selectedIndex);
+    search.current = { text: '', at: 0 };
+    setOpen(true);
+  };
+  const select = (index: number) => {
+    const option = options[index];
+    if (!option) return;
+    onChange(option.value);
+    setOpen(false);
+    trigger.current?.focus();
+  };
+
+  useEffect(() => {
+    if (!open) return;
+    const outside = (event: PointerEvent) => {
+      if (event.target instanceof Node && !container.current?.contains(event.target))
+        setOpen(false);
+      // Do not cancel the event: another segment must receive this same pointer's click.
+    };
+    document.addEventListener('pointerdown', outside);
+    return () => document.removeEventListener('pointerdown', outside);
+  }, [open]);
+
+  useEffect(() => {
+    if (open)
+      document.getElementById(`${id}-option-${currentIndex}`)?.scrollIntoView({ block: 'nearest' });
+  }, [open, currentIndex, id]);
+
+  return (
+    <div
+      ref={container}
+      className={cn(
+        'relative h-16 rounded-xl transition-colors focus-within:bg-ink-50 hover:bg-ink-50',
+        open && 'z-20',
+      )}
+    >
+      <button
+        ref={(element) => {
+          trigger.current = element;
+          if (typeof ref === 'function') ref(element);
+          else if (ref) ref.current = element;
+        }}
+        type="button"
+        role="combobox"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-controls={`${id}-listbox`}
+        aria-labelledby={`${id}-caption`}
+        aria-describedby={hint ? `${id}-hint` : undefined}
+        aria-activedescendant={open && options[currentIndex] ? optionId(currentIndex) : undefined}
+        className="absolute inset-0 size-full cursor-pointer truncate rounded-xl bg-transparent pt-6 pb-2 pl-12 pr-10 text-left text-[15px] font-medium text-ink-950 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+        onClick={() => {
+          if (open) setOpen(false);
+          else openList();
+        }}
+        onBlur={() => setOpen(false)}
+        onKeyDown={(event) => {
+          const key = event.key;
+          if (key === 'Tab') {
+            setOpen(false);
+            return;
+          }
+          if (key === 'Escape') {
+            if (open) {
+              event.preventDefault();
+              setOpen(false);
+            }
+            return;
+          }
+          if (['ArrowDown', 'ArrowUp', 'Home', 'End', 'Enter', ' '].includes(key)) {
+            event.preventDefault();
+            if (!open) {
+              openList();
+              if (key === 'Home') setActiveIndex(0);
+              if (key === 'End') setActiveIndex(options.length - 1);
+            } else if (key === 'Enter' || key === ' ') select(currentIndex);
+            else if (key === 'Home') setActiveIndex(0);
+            else if (key === 'End') setActiveIndex(options.length - 1);
+            else
+              setActiveIndex(
+                Math.max(
+                  0,
+                  Math.min(options.length - 1, currentIndex + (key === 'ArrowDown' ? 1 : -1)),
+                ),
+              );
+            return;
+          }
+          if (key.length === 1 && !event.ctrlKey && !event.altKey && !event.metaKey) {
+            event.preventDefault();
+            const now = Date.now();
+            const text = (now - search.current.at > 700 ? '' : search.current.text) + foldCity(key);
+            search.current = { text, at: now };
+            const query = [...text].every((letter) => letter === text[0]) ? text[0]! : text;
+            const start = open ? currentIndex : selectedIndex;
+            for (let offset = 1; offset <= options.length; offset += 1) {
+              const index = (start + offset) % options.length;
+              if (foldCity(options[index]!.label).startsWith(query)) {
+                setActiveIndex(index);
+                setOpen(true);
+                break;
+              }
+            }
+          }
+        }}
+      >
+        {options[selectedIndex]?.label ?? ''}
+      </button>
+      <Icon
+        className={cn(
+          'pointer-events-none absolute left-4 top-1/2 size-5 -translate-y-1/2',
+          active ? 'text-emerald-600' : 'text-ink-400',
+        )}
+        aria-hidden
+      />
+      <span
+        id={`${id}-caption`}
+        className="pointer-events-none absolute left-12 top-2.5 text-xs font-semibold text-ink-500"
+      >
+        {label}
+      </span>
+      <ChevronDown
+        className="pointer-events-none absolute right-4 top-1/2 size-4 -translate-y-1/2 text-ink-400"
+        aria-hidden
+      />
+      {hint && (
+        <p id={`${id}-hint`} className="sr-only">
+          {hint}
+        </p>
+      )}
+      {open && (
+        <ul
+          id={`${id}-listbox`}
+          role="listbox"
+          aria-labelledby={`${id}-caption`}
+          className="absolute left-0 top-full z-50 mt-1 max-h-80 w-full overflow-auto rounded-xl border border-ink-200 bg-white py-1 shadow-lg"
+        >
+          {options.map((option, index) => (
+            <li
+              key={option.value}
+              id={optionId(index)}
+              role="option"
+              aria-selected={option.value === value}
+              className={cn(
+                'flex cursor-pointer items-center justify-between gap-2 px-4 py-3 text-sm text-ink-950 hover:bg-ink-50',
+                currentIndex === index && 'bg-ink-50',
+              )}
+              onPointerMove={() => setActiveIndex(index)}
+              onPointerDown={(event) => event.preventDefault()}
+              onClick={() => select(index)}
+            >
+              <span>{option.label}</span>
+              {option.value === value && (
+                <Check className="size-4 shrink-0 text-emerald-600" aria-hidden />
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+});

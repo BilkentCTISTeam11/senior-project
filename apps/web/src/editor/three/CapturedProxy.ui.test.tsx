@@ -158,3 +158,38 @@ it('repicks a new item template and falls back to a box after an item becomes a 
   expect(container.querySelector('primitive')).toBeNull();
   expect(container.querySelector('[opacity="0.6"]')).not.toBeNull();
 });
+
+const generated = {
+  ...object,
+  generatedModel: { key: 'gen/a/b.glb', source: 'SAM3D' as const, fit: 'UNIFORM' as const, url: 'http://assets/gen/a/b.glb' },
+};
+it('M9-1c: loads the generated GLB at scale 1 (UNIFORM) and the captured box (BOX), not the proxy template', () => {
+  const scene = new Group();
+  scene.add(new Mesh(new BoxGeometry(1, 2, 0.5), new MeshStandardMaterial()));
+  mocks.query.mockReturnValue({ data: [template], isError: false });
+  mocks.gltf.mockReset().mockReturnValue({ scene });
+  act(() => root.render(<CapturedObjectsMesh objects={[generated]} editable />));
+  expect(mocks.gltf).toHaveBeenCalledWith('http://assets/gen/a/b.glb');
+  expect(mocks.gltf).not.toHaveBeenCalledWith('/sofa.glb');
+  expect(container.querySelector('primitive')?.getAttribute('scale')).toBe('1,1,1');
+  expect(container.querySelectorAll('[name="captured-object-scan"]')).toHaveLength(1);
+  const box = { ...generated, generatedModel: { ...generated.generatedModel, fit: 'BOX' as const } };
+  act(() => root.render(<CapturedObjectsMesh objects={[box]} editable />));
+  expect(container.querySelector('primitive')?.getAttribute('scale')).toBe('2,0.5,2');
+});
+it('M9-1c: a generated GLB that fails to load falls back to the proxy template, then the box', () => {
+  const scene = new Group();
+  scene.add(new Mesh(new BoxGeometry(1, 2, 0.5), new MeshStandardMaterial()));
+  mocks.query.mockReturnValue({ data: [template], isError: false });
+  mocks.gltf.mockReset().mockImplementation((url: string) => {
+    if (url.startsWith('http://assets')) throw new Error('404');
+    return { scene };
+  });
+  act(() => root.render(<CapturedObjectsMesh objects={[generated]} editable />));
+  expect(mocks.gltf).toHaveBeenCalledWith('/sofa.glb');
+  expect(container.querySelector('primitive')?.getAttribute('scale')).toBe('2,0.5,2');
+  mocks.query.mockReturnValue({ data: [], isError: false });
+  act(() => root.render(<CapturedObjectsMesh objects={[{ ...generated, id: 'other' }]} editable />));
+  expect(container.querySelector('primitive')).toBeNull();
+  expect(container.querySelector('[opacity="0.6"]')).not.toBeNull();
+});

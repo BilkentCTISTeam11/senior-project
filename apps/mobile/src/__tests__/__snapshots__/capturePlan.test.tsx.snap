@@ -1,0 +1,323 @@
+// Jest Snapshot v1, https://goo.gl/fbAQLP
+
+exports[`P3-2f6a: callers without wallNumbers render as before capture-check wall highlight (captureCheckText.ts → selectedWall) 1`] = `
+[
+  {
+    "fill": {
+      "payload": 4293061601,
+      "type": 0,
+    },
+    "type": "RNSVGPath",
+  },
+  {
+    "fill": {
+      "payload": 4278190080,
+      "type": 0,
+    },
+    "stroke": {
+      "payload": 4280228630,
+      "type": 0,
+    },
+    "strokeWidth": 5,
+    "type": "RNSVGLine",
+    "x1": 144.5906432748538,
+    "x2": 455.4093567251462,
+    "y1": 131.21345029239765,
+    "y2": 131.21345029239765,
+  },
+  {
+    "fill": {
+      "payload": 4278190080,
+      "type": 0,
+    },
+    "stroke": {
+      "payload": 4280228630,
+      "type": 0,
+    },
+    "strokeWidth": 5,
+    "type": "RNSVGLine",
+    "x1": 455.4093567251462,
+    "x2": 455.4093567251462,
+    "y1": 131.21345029239765,
+    "y2": 348.7865497076024,
+  },
+  {
+    "fill": {
+      "payload": 4278190080,
+      "type": 0,
+    },
+    "stroke": {
+      "payload": 4289226543,
+      "type": 0,
+    },
+    "strokeWidth": 5,
+    "type": "RNSVGLine",
+    "x1": 455.4093567251462,
+    "x2": 144.5906432748538,
+    "y1": 348.7865497076024,
+    "y2": 348.7865497076024,
+  },
+  {
+    "fill": {
+      "payload": 4278190080,
+      "type": 0,
+    },
+    "stroke": {
+      "payload": 4280228630,
+      "type": 0,
+    },
+    "strokeWidth": 5,
+    "type": "RNSVGLine",
+    "x1": 144.5906432748538,
+    "x2": 144.5906432748538,
+    "y1": 348.7865497076024,
+    "y2": 131.21345029239765,
+  },
+  {
+    "cx": 144.5906432748538,
+    "cy": 131.21345029239765,
+    "fill": {
+      "payload": 4282869322,
+      "type": 0,
+    },
+    "r": 6,
+    "stroke": {
+      "payload": 4294967295,
+      "type": 0,
+    },
+    "strokeWidth": 2,
+    "testID": "plan-corner-0",
+    "type": "RNSVGCircle",
+  },
+  {
+    "cx": 455.4093567251462,
+    "cy": 131.21345029239765,
+    "fill": {
+      "payload": 4282869322,
+      "type": 0,
+    },
+    "r": 6,
+    "stroke": {
+      "payload": 4294967295,
+      "type": 0,
+    },
+    "strokeWidth": 2,
+    "testID": "plan-corner-1",
+    "type": "RNSVGCircle",
+  },
+  {
+    "cx": 455.4093567251462,
+    "cy": 348.7865497076024,
+    "fill": {
+      "payload": 4282869322,
+      "type": 0,
+    },
+    "r": 6,
+    "stroke": {
+      "payload": 4294967295,
+      "type": 0,
+    },
+    "strokeWidth": 2,
+    "testID": "plan-corner-2",
+    "type": "RNSVGCircle",
+  },
+  {
+    "cx": 144.5906432748538,
+    "cy": 348.7865497076024,
+    "fill": {
+      "payload": 4282869322,
+      "type": 0,
+    },
+    "r": 6,
+    "stroke": {
+      "payload": 4294967295,
+      "type": 0,
+    },
+    "strokeWidth": 2,
+    "testID": "plan-corner-3",
+    "type": "RNSVGCircle",
+  },
+]
+`;
+
+exports[`P3-2f6a: callers without wallNumbers render as before configurator plan with a selected wall (configurator.tsx) 1`] = `
+[
+  {
+    "fill": {
+      "payload": 4293061601,
+      "type": 0,
+    },
+    "type": "RNSVGPath",
+  },
+  {
+    "fill": {
+      "payload": 4278190080,
+      "type": 0,
+    },
+    "stroke": {
+      "payload": 4280228630,
+      "type": 0,
+    },
+    "strokeWidth": 5,
+    "type": "RNSVGLine",
+    "x1": 149.21985815602835,
+    "x2": 450.78014184397165,
+    "y1": 126.91489361702126,
+    "y2": 126.91489361702126,
+  },
+  {
+    "fill": {
+      "payload": 4278190080,
+      "type": 0,
+    },
+    "stroke": {
+      "payload": 4289226543,
+      "type": 0,
+    },
+    "strokeWidth": 5,
+    "type": "RNSVGLine",
+    "x1": 450.78014184397165,
+    "x2": 450.78014184397165,
+    "y1": 126.91489361702126,
+    "y2": 353.0851063829787,
+  },
+  {
+    "fill": {
+      "payload": 4278190080,
+      "type": 0,
+    },
+    "stroke": {
+      "payload": 4280228630,
+      "type": 0,
+    },
+    "strokeWidth": 5,
+    "type": "RNSVGLine",
+    "x1": 450.78014184397165,
+    "x2": 149.21985815602835,
+    "y1": 353.0851063829787,
+    "y2": 353.0851063829787,
+  },
+  {
+    "fill": {
+      "payload": 4278190080,
+      "type": 0,
+    },
+    "stroke": {
+      "payload": 4280228630,
+      "type": 0,
+    },
+    "strokeWidth": 5,
+    "type": "RNSVGLine",
+    "x1": 149.21985815602835,
+    "x2": 149.21985815602835,
+    "y1": 353.0851063829787,
+    "y2": 126.91489361702126,
+  },
+  {
+    "fill": {
+      "payload": 4278190080,
+      "type": 0,
+    },
+    "stroke": {
+      "payload": 4294967295,
+      "type": 0,
+    },
+    "strokeWidth": 8,
+    "type": "RNSVGLine",
+    "x1": 224.60992907801418,
+    "x2": 292.46099290780137,
+    "y1": 126.91489361702126,
+    "y2": 126.91489361702126,
+  },
+  {
+    "fill": {
+      "payload": 4278190080,
+      "type": 0,
+    },
+    "stroke": {
+      "payload": 4290870592,
+      "type": 0,
+    },
+    "strokeWidth": 2,
+    "testID": "opening-stroke-door",
+    "type": "RNSVGLine",
+    "x1": 224.60992907801418,
+    "x2": 292.46099290780137,
+    "y1": 126.91489361702126,
+    "y2": 126.91489361702126,
+  },
+  {
+    "fill": null,
+    "stroke": {
+      "payload": 4289226543,
+      "type": 0,
+    },
+    "strokeWidth": 2,
+    "type": "RNSVGPath",
+  },
+  {
+    "cx": 149.21985815602835,
+    "cy": 126.91489361702126,
+    "fill": {
+      "payload": 4282869322,
+      "type": 0,
+    },
+    "r": 6,
+    "stroke": {
+      "payload": 4294967295,
+      "type": 0,
+    },
+    "strokeWidth": 2,
+    "testID": "plan-corner-0",
+    "type": "RNSVGCircle",
+  },
+  {
+    "cx": 450.78014184397165,
+    "cy": 126.91489361702126,
+    "fill": {
+      "payload": 4282869322,
+      "type": 0,
+    },
+    "r": 6,
+    "stroke": {
+      "payload": 4294967295,
+      "type": 0,
+    },
+    "strokeWidth": 2,
+    "testID": "plan-corner-1",
+    "type": "RNSVGCircle",
+  },
+  {
+    "cx": 450.78014184397165,
+    "cy": 353.0851063829787,
+    "fill": {
+      "payload": 4282869322,
+      "type": 0,
+    },
+    "r": 6,
+    "stroke": {
+      "payload": 4294967295,
+      "type": 0,
+    },
+    "strokeWidth": 2,
+    "testID": "plan-corner-2",
+    "type": "RNSVGCircle",
+  },
+  {
+    "cx": 149.21985815602835,
+    "cy": 353.0851063829787,
+    "fill": {
+      "payload": 4282869322,
+      "type": 0,
+    },
+    "r": 6,
+    "stroke": {
+      "payload": 4294967295,
+      "type": 0,
+    },
+    "strokeWidth": 2,
+    "testID": "plan-corner-3",
+    "type": "RNSVGCircle",
+  },
+]
+`;

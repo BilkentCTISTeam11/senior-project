@@ -3,13 +3,15 @@
  * grand total. Captured objects are never priced (FR-SCAN-10). Pure function; the server
  * computes the authoritative figures from the catalog at save/inquiry time.
  */
-import { type ParamPriceUnit, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
+import { type ParamPriceUnit, type RateCardV1, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { openingProductRefs, roomOpenings } from './openingProducts';
-import { ceilingArea, floorArea, structureArea, surfaceReferences, wallArea } from './surfaces';
+import { effectiveRoom } from './effectiveRoom';
+import { ceilingArea, floorArea, structureArea, surfaceReferences, wallArea, wallZoneCoverage, zoneCoverage } from './surfaces';
 import type { TemplateCatalog } from './templateCatalog';
 import type { ProductDims } from './validation';
 import { effectiveWastePct, wasteSource, type PricedSurface } from './surfaceWaste';
 import { runCostLines, type RunCostLine } from './runs/runCost';
+import { referencePrice, type ReferencePrice } from './runs/referencePrice';
 
 export type { RunCostLine } from './runs/runCost';
 
@@ -63,6 +65,8 @@ export interface SurfaceCostLine {
   wallIndexes: number[];
   /** 51-B: columns and interior walls in this line (target WALL); absent when there are none. */
   structureIds?: string[];
+  /** LV-8e: the design zones whose area is in this line (a zone and a base finish of the same product merge into one line); absent when there are none. */
+  zoneIds?: string[];
   productId: string;
   name: string;
   variantName: string | null;
@@ -109,6 +113,11 @@ export interface CostSummary {
    * type is optional (04b review mn-7) because an older API and a stored share cost lack it: read `runLines ?? []`.
    */
   runLines?: RunCostLine[];
+  /**
+   * CV3-05a5 §5.3: the indicative reference price ("tahmini") of the configured modules and run lines. Present only when
+   * the caller passed `options.estimate`; never inferred from `templates`, never part of `total`, `vendors` or an inquiry.
+   */
+  estimate?: ReferencePrice;
   vendors: VendorSubtotal[];
   total: number;
   itemCount: number;
@@ -138,15 +147,26 @@ export function openingLinePrice(
 export function summarizeCost(
   scene: SceneDocument,
   products: ReadonlyMap<string, PricedProduct>,
-  room?: RoomDocument,
+  roomInput?: RoomDocument,
   templates?: TemplateCatalog,
   dims?: ReadonlyMap<string, ProductDims>,
   /**
    * 04b review: `runLines` precomputed by the caller (`runCostLinesOf`, from the parts it already holds), or `false` to
    * leave them out (the editor until 04c feeds them from its `runPartsFor` selector). Omitted: computed here.
    */
-  options: { runLines?: RunCostLine[] | false } = {},
+  options: {
+    runLines?: RunCostLine[] | false;
+    /**
+     * CV3-05a5 §5.3: a rate card; only then the summary carries an `estimate`. The API does not pass one (saves, shares
+     * and inquiries stay estimate-free); the web passes the Renoda reference card. With `runLines: false` the estimate
+     * has no worktop, plinth or cornice lines.
+     */
+    estimate?: RateCardV1;
+  } = {},
 ): CostSummary {
+  // LV-8 ADR-1 §3.4: the surface areas are those of the room as designed (a new wall or lining takes floor and ceiling area). With no
+  // layer this is `roomInput` itself. LV-8e: floor and ceiling zone finishes are priced as surface references (net area), and the base finish area is reduced by the zones.
+  const room = roomInput ? effectiveRoom(roomInput, scene) : roomInput;
   const lines: CostLine[] = [];
   const configuredLines: ConfiguredCostLine[] = [];
   const grouped = new Map<string, SurfaceCostLine>();
@@ -221,16 +241,37 @@ export function summarizeCost(
     v.subtotal = round2(v.subtotal + line.unitPrice);
     byVendor.set(line.vendorId, v);
   }
+  const coverage = room ? zoneCoverage(room) : { floor: 0, ceiling: 0 };
   if (room)
     for (const ref of surfaceReferences(scene, room)) {
       if (!ref.material.productId) continue;
       const p = products.get(ref.material.productId);
       if (!p?.surface) {
+        // LV-8e §2.4(5): an unpublished or missing zone product is unpriced as `surface:zone:<id>` (it still renders its fallback key colour).
         unpriced.push(
-          `surface:${ref.target}${ref.wallIndex === undefined ? '' : `:${ref.wallIndex}`}${ref.structureId === undefined ? '' : `:${ref.structureId}`}`,
+          ref.zoneId !== undefined
+            ? `surface:zone:${ref.zoneId}`
+            : `surface:${ref.target}${ref.wallIndex === undefined ? '' : `:${ref.wallIndex}`}${ref.structureId === undefined ? '' : `:${ref.structureId}`}`,
         );
         continue;
       }
+      // LV-8e: a zone reference carries its own net area; the base floor and ceiling lose what the zones cover (clamped at 0).
+      const area =
+        ref.area !== undefined
+          ? ref.area
+          : ref.structureId !== undefined
+            ? structureArea(room, ref.structureId)
+            : ref.target === 'FLOOR'
+              ? Math.max(0, floorArea(room) - coverage.floor)
+              : ref.target === 'CEILING'
+                ? Math.max(0, ceilingArea(room) - coverage.ceiling)
+                : Math.max(0, wallArea(room, ref.wallIndex!) - wallZoneCoverage(room, ref.wallIndex!));
+      // A base finish the zones cover completely has nothing left to buy: no empty line (LV-8f: walls too, per wall index).
+      if (
+        ref.area === undefined && area <= 1e-5 &&
+        ((ref.target === 'FLOOR' && coverage.floor > 0) || (ref.target === 'CEILING' && coverage.ceiling > 0) ||
+          (ref.target === 'WALL' && ref.structureId === undefined && wallZoneCoverage(room, ref.wallIndex!) > 0))
+      ) continue;
       currency = p.currency;
       const variant = p.variants.find((v) => v.id === ref.material.variantId);
       const key = `${p.productId}:${variant?.id ?? ''}:${ref.target}`;
@@ -248,36 +289,24 @@ export function summarizeCost(
         vendorId: p.vendor.id,
         wastePct: 0,
       };
-      line.area +=
-        ref.structureId !== undefined
-          ? structureArea(room, ref.structureId)
-          : ref.target === 'FLOOR'
-            ? floorArea(room)
-            : ref.target === 'CEILING'
-              ? ceilingArea(room)
-              : wallArea(room, ref.wallIndex!);
-      if (ref.wallIndex !== undefined) line.wallIndexes.push(ref.wallIndex);
+      line.area += area;
+      if (ref.wallIndex !== undefined && !line.wallIndexes.includes(ref.wallIndex)) line.wallIndexes.push(ref.wallIndex);
       if (ref.structureId !== undefined) (line.structureIds ??= []).push(ref.structureId);
+      if (ref.zoneId !== undefined) (line.zoneIds ??= []).push(ref.zoneId);
       grouped.set(key, line);
     }
   const surfaceLines = [...grouped.values()];
   for (const line of surfaceLines) {
     const p = products.get(line.productId)!;
     const spec = p.surface!;
-    if (spec.priceUnit === 'M2') {
-      // CV2-18 §2.4: waste on the summed net area, then whole packs when the product has a pack size.
-      line.wastePct = effectiveWastePct(spec);
-      if (line.wastePct > 0) line.wasteSource = wasteSource(spec);
-      const gross = line.area * (1 + line.wastePct / 100);
-      const pack = spec.packM2 != null && spec.packM2 > 0 ? spec.packM2 : null;
-      if (pack) {
-        line.packs = Math.ceil(gross / pack - 1e-9);
-        line.packM2 = pack;
-        line.quantity = round2(line.packs * pack);
-      } else line.quantity = Math.ceil(gross * 100 - 1e-9) / 100;
-    } else
-      line.quantity =
-        Math.ceil(((line.area * (spec.coats ?? 2)) / (spec.coverageM2PerLitre ?? 10)) * 10 - 1e-9) / 10;
+    const q = surfaceLineQuantity(line.area, spec);
+    line.wastePct = q.wastePct;
+    if (q.wasteSource !== undefined) line.wasteSource = q.wasteSource;
+    if (q.packs !== undefined) {
+      line.packs = q.packs;
+      line.packM2 = q.packM2!;
+    }
+    line.quantity = q.quantity;
     line.total = round2(line.quantity * line.unitPrice);
     const v = byVendor.get(line.vendorId) ?? {
       vendorId: p.vendor.id,
@@ -290,19 +319,45 @@ export function summarizeCost(
     byVendor.set(line.vendorId, v);
   }
   const vendors = [...byVendor.values()].sort((a, b) => b.subtotal - a.subtotal);
+  // A run line never reaches the total, the vendors or an inquiry (§7, M4).
+  const runLines =
+    options.runLines === false || !room || !templates ? [] : (options.runLines ?? runCostLines(room, scene, templates, dims));
   return {
     currency,
     surfaceLines,
     lines,
     configuredLines,
-    // A run line never reaches the total, the vendors or an inquiry (§7, M4).
-    runLines:
-      options.runLines === false || !room || !templates ? [] : (options.runLines ?? runCostLines(room, scene, templates, dims)),
+    runLines,
+    ...(options.estimate ? { estimate: referencePrice(scene, templates ?? new Map(), runLines, options.estimate) } : {}),
     vendors,
     total: round2(vendors.reduce((s, v) => s + v.subtotal, 0)),
     itemCount: lines.length,
     unpriced,
   };
+}
+
+/**
+ * CV2-18 §2.4 (extracted, same arithmetic): the quantity a surface line bills for a net `area`: M2 = waste on the summed net area, then whole
+ * packs when the product has a pack size; LITRE = coats / coverage, rounded up to 0.1 l. Also the paint estimate of LV-8e zones.
+ */
+export function surfaceLineQuantity(
+  area: number,
+  spec: PricedSurface,
+): { quantity: number; wastePct: number; wasteSource?: 'vendor' | 'category'; packs?: number; packM2?: number } {
+  if (spec.priceUnit === 'M2') {
+    const wastePct = effectiveWastePct(spec);
+    const gross = area * (1 + wastePct / 100);
+    const pack = spec.packM2 != null && spec.packM2 > 0 ? spec.packM2 : null;
+    const out: { quantity: number; wastePct: number; wasteSource?: 'vendor' | 'category'; packs?: number; packM2?: number } = { quantity: 0, wastePct };
+    if (wastePct > 0) out.wasteSource = wasteSource(spec);
+    if (pack) {
+      out.packs = Math.ceil(gross / pack - 1e-9);
+      out.packM2 = pack;
+      out.quantity = round2(out.packs * pack);
+    } else out.quantity = Math.ceil(gross * 100 - 1e-9) / 100;
+    return out;
+  }
+  return { quantity: Math.ceil(((area * (spec.coats ?? 2)) / (spec.coverageM2PerLitre ?? 10)) * 10 - 1e-9) / 10, wastePct: 0 };
 }
 
 const round2 = (n: number): number => Math.round(n * 100) / 100;

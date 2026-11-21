@@ -9,6 +9,8 @@ import { FloorPlanView } from './FloorPlanView';
 import { isSlidingDoor } from './openings';
 
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ i18n: { language: 'en' }, t: (key: string) => key }) }));
+// P3-6i: the plan's home-stairs layer reads the API client, which these tests do not load.
+vi.mock('./PlanHomeStairs', () => ({ PlanHomeStairs: () => null }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 // CV2-16g1b-0: the editor plan draws no quarter arc for a door whose fitted product slides (FloorPlanSvg, the list thumbnail, keeps it).
@@ -89,5 +91,14 @@ describe('isSlidingDoor', () => {
     expect(isSlidingDoor(sceneWith([]), door, products)).toBe(false);
     expect(isSlidingDoor(sceneWith([{ openingId: 'win', productId: 'slider' }]), win, products)).toBe(false);
     expect(isSlidingDoor(sceneWith([{ openingId: 'door', productId: 'noDepth' }]), door, products)).toBe(false);
+  });
+  it('also answers for a door in an interior wall (CV2-16g1b-1a-ii: it has a clearance zone on face 0)', () => {
+    const inner = { id: 'inner', type: 'DOOR' as const, structureId: 'iw' };
+    const withMode = { ...products, modeSlider: { ...products.slider, id: 'modeSlider', opening: { ...products.slider.opening!, slideMode: 'IN_FRAME' as const } } };
+    expect(isSlidingDoor(sceneWith([{ openingId: 'inner', productId: 'modeSlider' }]), inner, withMode)).toBe(true);
+    expect(isSlidingDoor(sceneWith([{ openingId: 'inner', productId: 'hinged' }]), inner, withMode)).toBe(false);
+    // a NULL-mode sliding product (a vendor's) keeps its legacy arc on an interior wall, but not on an outer one
+    expect(isSlidingDoor(sceneWith([{ openingId: 'inner', productId: 'slider' }]), inner, withMode)).toBe(false);
+    expect(isSlidingDoor(sceneWith([{ openingId: 'door', productId: 'slider' }]), door, withMode)).toBe(true);
   });
 });

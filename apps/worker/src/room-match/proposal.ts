@@ -1,0 +1,248 @@
+import { type ApprovedThresholds, familyOf, isAutoByThreshold } from '@keyif/jobs';
+import { pickProxyTemplate, type ProxyTemplate } from '@keyif/scene-engine';
+import { isMatchOnlyCaptureKey, type CapturedObject } from '@keyif/scene-schema';
+import type { Conflict, MatchObject } from './core/objects.js';
+import type { OpeningProposal } from './core/openings.js';
+import type { SurfaceProposal } from './core/surface.js';
+import { dimsOf } from './core/objects.js';
+import type { PlanGroup } from './core/plan.js';
+import { memberSize, type Candidate } from './core/score.js';
+import { maxAxisDeltaCm, passesSizeAuto, passesSizeAutoFits, sizeAutoAmbiguous } from './core/size-auto.js';
+
+/**
+ * The proposal JSON of a run (spec 3.7), version 1. Ids, scores and room-local numbers only: no photo bytes, no world coordinates, no product
+ * name, no URL, no storage key. It never writes a design; the editor (P1c) reads it through `GET /rooms/:id/match`.
+ *
+ * Tiers: `AUTO` only when the owner's approved per-family table is live for this run (P1d-2: `input.auto`, owner accounts only) and the top candidate clears it under
+ * the shared population predicate (photo basis with its own appearance score, fits at scale 1, not approximate, not match-only); otherwise never (spec 3.6). `CHOOSE`: a catalogue product at or above the
+ * threshold that fits at the scanned size, or (`approximate: true`, owner answer Q2a) the best product below it, shown as "yaklasik". `GENERIC`: no
+ * product, but a proxy template fits. `KEEP`: the box stays (`reasonCode` says why).
+ */
+export const PROPOSAL_VERSION = 1;
+
+export type ProposalTier = 'AUTO' | 'CHOOSE' | 'GENERIC' | 'KEEP';
+export type ProposalKind = 'replace' | 'question' | 'kitchen-config';
+
+export interface ProposalCandidate {
+  productId: string;
+  score: number;
+  /** Components that exist (null = not scored for this entry). `size` is the score at the scanned size (scale 1). */
+  components: { category: number; appearance: number | null; colour: number | null; size: number; material: number | null };
+  /** Product minus scanned box, in cm, in the orientation the score chose (a rotated product is already swapped). */
+  sizeDeltaCm: { w: number; d: number; h: number };
+  fits: boolean;
+  /** Catalogue image that looked most like the scan (PHOTO runs). */
+  imageId: string | null;
+  colourDE: number | null;
+}
+
+export interface ProposalEntry {
+  capturedId: string;
+  groupId: string | null;
+  kind: ProposalKind;
+  tier: ProposalTier;
+  /** True: the best product is below the threshold or does not fit (owner Q2a); one tap to change, no coloured box. */
+  approximate?: true;
+  basis: 'photo' | 'size';
+  /** Only on `tier: 'AUTO'`: what earned it. 'photo': the owner's approved per-family table (P1d-2). 'size': the exact-size rule (ROOM_MATCH_SIZE_AUTO, owner decision 2026-11-15). */
+  autoBasis?: 'photo' | 'size';
+  /** Only with `autoBasis: 'size'`: other products of the same size exist (rank 2 within the margin); placed anyway (ROOM_MATCH_SIZE_AUTO_AMBIGUOUS). The UI says so. */
+  autoAmbiguous?: true;
+  /** Only with `autoBasis: 'size'` in mode `fits`: an axis is more than 3 cm / 5 % off the scanned box (the nearest-size product was placed). */
+  autoLoose?: true;
+  candidates: ProposalCandidate[];
+  generic?: { templateId: string };
+  /** R1 (hood or air conditioner) and R2 (chandelier or fan). `decision: 'decided'` (R1): the evidence clearly favoured `chosen`, no question is asked; `question`: the user chooses (`default` is null for R1: never a silent default). */
+  conflict?: { rule: 'R1' | 'R2'; decision: 'decided' | 'question'; chosen: string | null; default: string | null; alternatives: string[]; members: string[]; evidence?: { term: string; value: number }[]; score?: number };
+  question?: { key: string; options: string[] };
+  /** A curtain box merged into another box of the same window: it takes the leader's choice. */
+  mergedInto?: string;
+  /** A merged curtain run: the leader's place along the wall (room-local x/z, metres). */
+  place?: { x: number; z: number; width: number; members: string[] };
+  /** Why the box stays or why the tier is what it is (machine-readable). */
+  reasonCode: string;
+  reasonTr: string;
+}
+
+export interface MatchProposal {
+  version: typeof PROPOSAL_VERSION;
+  roomId: string;
+  docHash: string;
+  pass: 'SIZE' | 'PHOTO';
+  entries: ProposalEntry[];
+  /** M9-4 P2 (additive, version stays 1): one item per door or window of the room, with its finish suggestion, fitting products and glass question. Absent when the room has none or the matcher is older. */
+  openings?: OpeningProposal[];
+  /** M9-4 P3 (additive, version stays 1): one item per table or shelf item of a candidate class from the capture's detection summary, with size-only `approximate` candidates. Absent when the room has no summary or the matcher is older. */
+  surface?: SurfaceProposal[];
+}
+
+export interface DemotedObject { id: string; reasonCode: 'R3' | 'R4' | 'R1_AC_DUPLICATE'; reasonTr: string }
+
+const r3 = (x: number) => Math.round(x * 1000) / 1000;
+const maxAbsDelta = (d: { w: number; d: number; h: number }) => Math.max(Math.abs(d.w), Math.abs(d.d), Math.abs(d.h));
+
+function candidateOf(c: Candidate, dims: readonly [number, number, number]): ProposalCandidate {
+  const ms = memberSize(dims, c.ev);
+  return {
+    productId: c.productId,
+    score: c.score,
+    components: { category: c.components.category, appearance: c.components.appearance, colour: c.components.colour, size: r3(ms.rawScore), material: c.components.material },
+    sizeDeltaCm: ms.deltaCm,
+    fits: c.components.fitsRaw,
+    imageId: c.imageId,
+    colourDE: c.components.colourDE,
+  };
+}
+
+function reasonFor(tier: ProposalTier, g: PlanGroup, top: ProposalCandidate | undefined, approximate: boolean): { code: string; tr: string } {
+  const delta = top ? maxAbsDelta(top.sizeDeltaCm) : 0;
+  const sizeNote = top && delta >= 2 ? `; ölçü ${Math.round(delta)} cm farklı` : '';
+  const basis = g.scoredWithPhoto ? 'fotoğraf, ölçü ve renk karşılaştırıldı' : 'fotoğraf yok: sadece ölçü ve renk';
+  if (tier === 'CHOOSE' && approximate) return { code: g.reason.startsWith('best score') ? 'BELOW_THRESHOLD' : 'DOES_NOT_FIT', tr: `Yaklaşık: en yakın ürün (${basis})${sizeNote}` };
+  if (tier === 'CHOOSE') return { code: 'MATCH', tr: `${basis[0]!.toUpperCase()}${basis.slice(1)}${sizeNote}` };
+  if (tier === 'GENERIC') return { code: 'GENERIC_TEMPLATE', tr: 'Uygun ürün yok: genel model' };
+  if (g.reason.startsWith('no photo and no photographed curtain')) return { code: 'CURTAIN_NO_PHOTO', tr: 'Perde için fotoğraf yok: kutu kalsın' };
+  if (g.reason.startsWith('no compatible')) return { code: 'NO_PRODUCT', tr: 'Katalogda uygun ürün yok: kutu kalsın' };
+  return { code: 'KEEP_BOX', tr: 'Kutu kalsın' };
+}
+
+export interface ProposalInput {
+  roomId: string;
+  docHash: string;
+  pass: 'SIZE' | 'PHOTO';
+  /** The objects that went through the plan (R3/R4 demotions are not in it). */
+  objects: readonly MatchObject[];
+  captured: ReadonlyMap<string, CapturedObject>;
+  plan: readonly PlanGroup[];
+  conflicts: readonly Conflict[];
+  kitchen: ReadonlyMap<string, { reason: string; adjacentTo: string[] }>;
+  demoted: readonly DemotedObject[];
+  templates: readonly ProxyTemplate[];
+  /** P1d-2: the owner's approved thresholds, already checked for this version, embedder and account by the plumbing. Absent: no AUTO. */
+  auto?: { thresholds: ApprovedThresholds; userId: string; matcherVersion: string };
+  /** ROOM_MATCH_SIZE_AUTO: an entry of the size basis that passes `passesSizeAuto` becomes AUTO with `autoBasis: 'size'` (never in a family that has an approved PHOTO table for this account). */
+  sizeAuto?: boolean;
+  /** ROOM_MATCH_SIZE_AUTO_AMBIGUOUS (with `sizeAuto`): the rank-2 margin is not required; the entry is marked `autoAmbiguous` when it was within it. */
+  sizeAutoAmbiguous?: boolean;
+  /** ROOM_MATCH_SIZE_AUTO_MODE=fits: AUTO for every non-approximate entry whose best candidate fits (`passesSizeAutoFits`); marks `autoLoose` beyond the exact bars. */
+  sizeAutoFits?: boolean;
+}
+
+export function buildProposal(input: ProposalInput): MatchProposal {
+  const byId = new Map(input.objects.map((o) => [o.id, o]));
+  const conflictOf = new Map<string, Conflict>();
+  for (const c of input.conflicts) for (const m of c.members) if (!conflictOf.has(m)) conflictOf.set(m, c);
+  const entries: ProposalEntry[] = [];
+
+  const genericFor = (id: string): { templateId: string } | undefined => {
+    const captured = input.captured.get(id);
+    const t = captured ? pickProxyTemplate(captured, input.templates) : undefined;
+    return t ? { templateId: t.id } : undefined;
+  };
+
+  for (const g of input.plan) {
+    for (const id of g.memberIds) {
+      const o = byId.get(id)!;
+      const runLeader = g.merged.get(id);
+      const place = g.places.get(id);
+      // A merged curtain run was scored on the run's width: its leader's size deltas are against that width, not the single box's.
+      const cands = g.candidates.map((c) => candidateOf(c, place ? [place.width, o.h, o.d] : dimsOf(o)));
+      const generic = genericFor(id);
+      let tier: ProposalTier;
+      let approximate = false;
+      if (g.decision === 'benzer') tier = 'CHOOSE';
+      else if (g.approximate && g.candidates.length) { tier = 'CHOOSE'; approximate = true; }
+      else if (generic) tier = 'GENERIC';
+      else tier = 'KEEP';
+      const reason = reasonFor(tier, g, cands[0], approximate);
+      const entry: ProposalEntry = {
+        capturedId: id, groupId: g.id, kind: 'replace', tier, basis: g.scoredWithPhoto ? 'photo' : 'size',
+        candidates: tier === 'GENERIC' || tier === 'KEEP' ? [] : cands, reasonCode: reason.code, reasonTr: reason.tr,
+      };
+      if (approximate) entry.approximate = true;
+      if (generic) entry.generic = generic;
+      if (runLeader) entry.mergedInto = runLeader;
+      if (place) entry.place = place;
+
+      const kit = input.kitchen.get(id);
+      if (kit) {
+        entry.kind = 'kitchen-config'; entry.tier = 'KEEP'; entry.candidates = [];
+        delete entry.approximate;
+        entry.question = { key: 'kitchen-modules', options: ['yes', 'no'] };
+        entry.reasonCode = 'KITCHEN_RUN'; entry.reasonTr = 'Mutfak dolabı: taranan kutu olduğu gibi duruyor';
+      }
+      const conflict = conflictOf.get(id);
+      if (conflict) {
+        entry.conflict = conflict;
+        if (conflict.rule === 'R1' && conflict.decision === 'decided' && id === conflict.members[0]) {
+          if (entry.candidates.length) {
+            entry.reasonCode = conflict.chosen === 'climate.air_conditioner' ? 'R1_AC' : 'R1_HOOD';
+            entry.reasonTr = conflict.chosen === 'climate.air_conditioner' ? 'Ocak görünmediği için klima olarak eşleştirildi' : 'Davlumbaz olarak eşleştirildi';
+          }
+        }
+        // R1 undecided: the hood-or-AC box is the doubtful one; R2: the fan (the default is the chandelier). Both become a question.
+        const doubtful = conflict.decision === 'question' && (conflict.rule === 'R1' ? id === conflict.members[0] : id === conflict.members[1]);
+        if (doubtful && !kit) {
+          entry.kind = 'question'; entry.tier = 'KEEP';
+          entry.question = { key: 'which-one', options: conflict.alternatives };
+          entry.reasonCode = conflict.rule;
+          entry.reasonTr = conflict.rule === 'R1' ? 'Hangisi olduğunu siz söyleyin: davlumbaz mı, klima mı?' : 'Avize ve tavan vantilatörü aynı yerde: hangisi olduğunu siz söyleyin';
+          // An R1 question preselects nothing, so it carries no product, no approximate flag and no generic model of either kind (those would be
+          // an implicit hood choice); the user picks first and the editor then asks for candidates of that class.
+          if (conflict.rule === 'R1') { entry.candidates = []; delete entry.approximate; delete entry.generic; }
+        }
+      }
+      // AUTO: the same predicate and threshold rule the owner calibrated with (@keyif/jobs). Never a merged curtain run (leader or member), an entry in a plausibility conflict (R1/R2: its answer is heuristic or pending), or anything but a plain replace (the labels include those entries, so the population is only wider than what AUTO acts on).
+      const top = entry.candidates[0];
+      // Audit 2026-11-15 (LOW): the family is read from the NORMALISED capture key (`toCaptureKey`, as `objectsFromRoom` made it), not the raw stored category: the
+      // API's calibration page derives the family from the normalised key, and the two must agree on the owner's tAuto table.
+      const captureKey = o.category;
+      if (input.auto && top && captureKey && entry.kind === 'replace' && entry.tier === 'CHOOSE' && !entry.approximate && !entry.mergedInto && !entry.place && !entry.conflict &&
+        isAutoByThreshold(input.auto.thresholds, input.auto.userId, familyOf(captureKey),
+          { basis: entry.basis, appearanceScored: top.components.appearance !== null, fits: top.fits, approximate: false, tier: entry.tier, matchOnly: isMatchOnlyCaptureKey(captureKey), score: top.score }, input.auto.matcherVersion)) {
+        entry.tier = 'AUTO';
+        entry.autoBasis = 'photo';
+        entry.reasonCode = 'AUTO';
+        entry.reasonTr = 'Kendiliğinden yerleştirildi';
+      } else if (input.sizeAuto && top && captureKey && entry.kind === 'replace' && entry.tier === 'CHOOSE' && entry.basis === 'size' && !entry.approximate && !entry.mergedInto && !entry.place && !entry.conflict &&
+        !isMatchOnlyCaptureKey(captureKey) && !(input.auto && input.auto.thresholds.tAuto[familyOf(captureKey)] !== undefined && input.auto.thresholds.sourceUserIds.includes(input.auto.userId)) &&
+        (input.sizeAutoFits ? passesSizeAutoFits(top, g.candidates[0]?.dimsFromGlb === true) : passesSizeAuto(dimsOf(o), top, entry.candidates[1], g.candidates[0]?.dimsFromGlb === true, input.sizeAutoAmbiguous === true))) {
+        // An approved PHOTO table for the family takes precedence (the branch above decided it); this is the rule for families nobody calibrated yet.
+        entry.tier = 'AUTO';
+        entry.autoBasis = 'size';
+        entry.reasonCode = 'AUTO_SIZE';
+        entry.reasonTr = 'Ölçüye göre yerleştirildi';
+        if ((input.sizeAutoAmbiguous || input.sizeAutoFits) && sizeAutoAmbiguous(top, entry.candidates[1])) {
+          entry.autoAmbiguous = true;
+          entry.reasonTr = 'Ölçüye göre yerleştirildi · aynı ölçüde başka ürünler de var';
+        }
+        if (input.sizeAutoFits && !passesSizeAuto(dimsOf(o), top, undefined, false, true)) {
+          entry.autoLoose = true;
+          entry.reasonTr = `Ölçüsü yakın bir ürün yerleştirildi (fark: ${Math.round(maxAxisDeltaCm(top))} cm)`;
+        }
+      }
+      entries.push(entry);
+    }
+  }
+  for (const d of input.demoted) {
+    const conflict = conflictOf.get(d.id);
+    entries.push({ capturedId: d.id, groupId: null, kind: 'replace', tier: 'KEEP', basis: 'size', candidates: [], ...(conflict ? { conflict } : {}), reasonCode: d.reasonCode, reasonTr: d.reasonTr });
+  }
+  entries.sort((a, b) => ((a.groupId ?? '~') < (b.groupId ?? '~') ? -1 : (a.groupId ?? '~') > (b.groupId ?? '~') ? 1 : a.capturedId < b.capturedId ? -1 : a.capturedId > b.capturedId ? 1 : 0));
+  return { version: PROPOSAL_VERSION, roomId: input.roomId, docHash: input.docHash, pass: input.pass, entries };
+}
+
+export function proposalCounts(p: MatchProposal, extra: Record<string, number> = {}): Record<string, number> {
+  const c: Record<string, number> = { entries: p.entries.length, choose: 0, approximate: 0, generic: 0, keep: 0, auto: 0, autoSize: 0, autoSizeAmbiguous: 0, autoSizeLoose: 0, questions: 0, kitchen: 0, withCandidates: 0 };
+  for (const e of p.entries) {
+    if (e.tier === 'CHOOSE') c.choose!++;
+    else if (e.tier === 'GENERIC') c.generic!++;
+    else if (e.tier === 'AUTO') { c.auto!++; if (e.autoBasis === 'size') { c.autoSize!++; if (e.autoAmbiguous) c.autoSizeAmbiguous!++; if (e.autoLoose) c.autoSizeLoose!++; } }
+    else c.keep!++;
+    if (e.approximate) c.approximate!++;
+    if (e.kind === 'question') c.questions!++;
+    if (e.kind === 'kitchen-config') c.kitchen!++;
+    if (e.candidates.length) c.withCandidates!++;
+  }
+  return { ...c, ...extra };
+}

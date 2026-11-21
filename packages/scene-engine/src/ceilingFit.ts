@@ -9,7 +9,7 @@
  * validator.
  */
 import { type PlacedItem, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
-import { ceilingElevationAt } from './ceilingAreas';
+import { minCeilingOverFootprint, type CeilingMembersField } from './ceilingSurface';
 import { footprintCorners, placedItemRotationY } from './geometry';
 import { geometricSize, type ProductWithBounds } from './geometricSize';
 import { effectiveProduct } from './itemDims';
@@ -27,26 +27,22 @@ export const DROP_SNAP = 0.01;
 /** Metres: a drop that rounds (to `DROP_SNAP`) to this or less snaps flush to the ceiling. */
 export const FLUSH_SNAP = 0.03;
 
-type CeilingRoom = Pick<RoomDocument, 'ceilingHeight' | 'ceilingAreas' | 'floorPolygon' | 'ceilingFrame'>;
+type CeilingRoom = Pick<RoomDocument, 'ceilingHeight' | 'ceilingAreas' | 'floorPolygon' | 'ceilingFrame'> &
+  CeilingMembersField;
 type FitItem = Pick<PlacedItem, 'position' | 'rotationY' | 'anchor'> & Partial<Pick<PlacedItem, 'wallIndex'>>;
 type FitSize = { width: number; depth: number; height: number };
 /** What the fit helpers read about a product: its bounds and the two height-rule facts. */
 export type FitProduct = Omit<HeightSubject, 'anchor'> & ProductWithBounds;
 
 /**
- * The lowest local ceiling over an item's footprint: its centre and four corners (CV2-07b D4/C7),
- * the same samples the validator's vertical check uses, so a dropped-ceiling edge under one corner
- * counts.
+ * The lowest local ceiling over an item's footprint (CV2-07b D4/C7): the footprint minimum over every ceiling face
+ * (LV-5e-m1b, `minCeilingOverFootprint`), so a dropped-ceiling edge, a slope kink or a thin step between the
+ * corners counts. The validator's vertical check, the room-change impact and the server's room-save check all read it.
  */
 export function localCeilingOver(room: CeilingRoom, item: FitItem, size: Pick<FitSize, 'width' | 'depth'>): number {
   const rotationY = placedItemRotationY(item, ensureCounterClockwise(room.floorPolygon));
   const { x, z } = item.position;
-  return Math.min(
-    ceilingElevationAt(room, x, z),
-    ...footprintCorners({ cx: x, cz: z, width: size.width, depth: size.depth, rotationY }).map(([px, pz]) =>
-      ceilingElevationAt(room, px, pz),
-    ),
-  );
+  return minCeilingOverFootprint(room, footprintCorners({ cx: x, cz: z, width: size.width, depth: size.depth, rotationY }));
 }
 
 /** D1: how far an item's top hangs below the lowest local ceiling over it (0 when flush or poking through). */
@@ -95,8 +91,8 @@ export function isHangingItem(item: Pick<PlacedItem, 'anchor'>, product: Omit<He
 
 const sameRoomCeiling = (a: CeilingRoom, b: CeilingRoom) =>
   a === b ||
-  JSON.stringify([a.ceilingHeight, a.ceilingAreas ?? [], a.ceilingFrame ?? null, a.floorPolygon]) ===
-    JSON.stringify([b.ceilingHeight, b.ceilingAreas ?? [], b.ceilingFrame ?? null, b.floorPolygon]);
+  JSON.stringify([a.ceilingHeight, a.ceilingAreas ?? [], a.ceilingFrame ?? null, a.floorPolygon, a.ceilingMembers ?? []]) ===
+    JSON.stringify([b.ceilingHeight, b.ceilingAreas ?? [], b.ceilingFrame ?? null, b.floorPolygon, b.ceilingMembers ?? []]);
 
 /**
  * D1/D4 (rev 2, B2): re-places every hanging item after a room edit so it keeps its drop under the new

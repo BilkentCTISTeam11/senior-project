@@ -10,6 +10,7 @@ import type { CameraMode } from '../editor.store';
 import { useEditorStore } from '../editor.store';
 import { CapturedObjectProxyView } from './CapturedObjectsMesh';
 import { PointerCaptureSafetyNet } from './Viewport';
+import { SecondFingerCancel } from './SecondFingerCancel';
 
 const mocks = vi.hoisted(() => ({ three: {} as Record<string, unknown> }));
 vi.mock('@react-three/fiber', () => ({
@@ -62,7 +63,12 @@ function Harness() {
   useLayoutEffect(() => {
     handlers = (tree.props.children[1] as ReactElement<Handlers>).props;
   });
-  return <PointerCaptureSafetyNet />;
+  return (
+    <>
+      <PointerCaptureSafetyNet />
+      <SecondFingerCancel />
+    </>
+  );
 }
 const render = () => act(() => root.render(<Harness />));
 const target = { setPointerCapture: vi.fn(), releasePointerCapture: vi.fn() };
@@ -379,4 +385,31 @@ it.each([false, true])('cancel restores capturedEdits by reference on coarse poi
   fire('onPointerUp'); fire('onPointerCancel');
   fire('onPointerMove', event(7, { clientX: 290 }));
   expect(useEditorStore.getState()).toBe(settled);
+});
+
+it('task 65 (B5): a second finger never starts a scan drag, and one that lands mid-drag cancels it', () => {
+  const finger = (type: string, pointerId: number, isPrimary: boolean) =>
+    act(() => {
+      window.dispatchEvent(Object.assign(new Event(type), { pointerId, pointerType: 'touch', isPrimary }));
+    });
+  act(() => useEditorStore.getState().selectCaptured('scan'));
+  // A pinch whose second finger lands on the selected scan.
+  finger('pointerdown', 1, true);
+  finger('pointerdown', 2, false);
+  fire('onPointerDown', event(2, { pointerType: 'touch' }));
+  expect(useEditorStore.getState()).toMatchObject({ dragging: false, scene });
+  expect(target.setPointerCapture).not.toHaveBeenCalled();
+  finger('pointerup', 2, false);
+  finger('pointerup', 1, true);
+  // A one-finger drag, then a second finger anywhere: the scan goes back, nothing is recorded.
+  finger('pointerdown', 3, true);
+  fire('onPointerDown', event(3, { pointerType: 'touch' }));
+  fire('onPointerMove', event(3, { pointerType: 'touch', clientX: 280 }));
+  expect(useEditorStore.getState().dragging).toBe(true);
+  expect(useEditorStore.getState().scene).not.toBe(scene);
+  finger('pointerdown', 4, false);
+  expect(useEditorStore.getState()).toMatchObject({ dragging: false, past: [] });
+  expect(useEditorStore.getState().scene!.capturedEdits ?? []).toEqual(scene.capturedEdits ?? []);
+  finger('pointerup', 3, true);
+  finger('pointerup', 4, false);
 });

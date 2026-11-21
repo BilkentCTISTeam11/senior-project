@@ -197,3 +197,63 @@ describe('CV2-09a1 recess capability and fallback depth on the rule PUT', () => 
     expect(sql).not.toContain('recess');
   });
 });
+
+describe('task 63 soft-host fields on the admin rule DTO', () => {
+  it('accepts slugs and a fraction, keeps omission absent, null clears the fraction', async () => {
+    const ok = await parse({ softHostGuests: ['kirlent'], softHostSeatFraction: 0.5 });
+    expect(ok.softHostGuests).toEqual(['kirlent']);
+    expect(ok.softHostSeatFraction).toBe(0.5);
+    const none = await parse({});
+    expect(none.softHostGuests).toBeUndefined();
+    expect(none.softHostSeatFraction).toBeUndefined();
+    expect((await parse({ softHostSeatFraction: null })).softHostSeatFraction).toBeNull();
+    expect((await parse({ softHostGuests: [] })).softHostGuests).toEqual([]);
+  });
+  it.each([
+    { softHostSeatFraction: 0.01 }, { softHostSeatFraction: 1 }, { softHostSeatFraction: 'x' },
+    { softHostGuests: ['Kirlent'] }, { softHostGuests: ['a b'] }, { softHostGuests: 'kirlent' },
+    { softHostGuests: Array.from({ length: 9 }, (_, i) => `s${i}`) },
+  ])('rejects %j', async (extra) => {
+    await expect(parse(extra)).rejects.toThrow();
+  });
+});
+
+describe('task 63 soft-host rule PUT: leaf guests and guests + fraction together', () => {
+  const put = async (extra: object, current: { softHostGuests: string[]; softHostSeatFraction: number | null } | null, leaves: string[]) => {
+    const upsert = vi.fn(async ({ create, update }: { create: object; update?: object }) => ({ categoryId: 'owned', ...create, ...update }));
+    const tx = {
+      categoryPlacementRule: { upsert, findUnique: vi.fn().mockResolvedValue(current) },
+      category: { findMany: vi.fn().mockResolvedValue(leaves.map((slug) => ({ slug }))) },
+    };
+    const prisma = {
+      category: { findUnique: vi.fn().mockResolvedValue({ name: 'Owned', slug: 'kanepe' }) },
+      $transaction: vi.fn(async (fn: (value: typeof tx) => unknown) => fn(tx)),
+    };
+    const controller = new AdminPlacementController(prisma as unknown as PrismaService, { record: vi.fn() } as unknown as AuditService);
+    const call = async () => controller.setRule('00000000-0000-4000-8000-000000000001', await parse(extra), { id: 'admin' } as AuthUser);
+    return { call, upsert };
+  };
+  it('accepts guests with a fraction when every guest is a leaf category', async () => {
+    const { call, upsert } = await put({ softHostGuests: ['kirlent'], softHostSeatFraction: 0.5 }, null, ['kirlent']);
+    await call();
+    expect(upsert.mock.calls[0]![0].create).toMatchObject({ softHostGuests: ['kirlent'], softHostSeatFraction: 0.5 });
+  });
+  it('refuses an unknown or non-leaf guest slug', async () => {
+    const { call } = await put({ softHostGuests: ['kirlent', 'nope'], softHostSeatFraction: 0.5 }, null, ['kirlent']);
+    await expect(call()).rejects.toMatchObject({ response: { code: 'PLACEMENT_SOFT_HOST_GUEST', details: { unknown: ['nope'] } } });
+  });
+  it.each([
+    [{ softHostGuests: ['kirlent'] }, null],
+    [{ softHostSeatFraction: 0.5 }, null],
+    [{ softHostSeatFraction: null }, { softHostGuests: ['kirlent'], softHostSeatFraction: 0.5 }],
+    [{ softHostGuests: [] }, { softHostGuests: ['kirlent'], softHostSeatFraction: 0.5 }],
+  ])('refuses a one-sided edit %j', async (extra, current) => {
+    const { call } = await put(extra, current, ['kirlent']);
+    await expect(call()).rejects.toMatchObject({ response: { code: 'PLACEMENT_SOFT_HOST' } });
+  });
+  it('clears both together', async () => {
+    const { call, upsert } = await put({ softHostGuests: [], softHostSeatFraction: null }, { softHostGuests: ['kirlent'], softHostSeatFraction: 0.5 }, []);
+    await call();
+    expect(upsert.mock.calls[0]![0].update).toMatchObject({ softHostGuests: [], softHostSeatFraction: null });
+  });
+});

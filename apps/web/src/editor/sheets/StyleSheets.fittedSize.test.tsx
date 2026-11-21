@@ -128,6 +128,17 @@ it('shows the actual hole size and, when it differs from the product by more tha
   expect(container.textContent).toContain('Ürünü yeniden seçin');
 });
 
+it('a barn (SURFACE) is judged by its hole: a 90 x 210 opening is no misfit though the leaf is 100 x 220 (CV2-16g1b-1a-ii)', () => {
+  const barn = { ...door, width: 1.0, height: 2.2, opening: { ...door.opening!, operation: 'SLIDING' as const, slideMode: 'SURFACE' as const, clearWidth: 0.9, clearHeight: 2.1, slideDepth: 0.1, stackHint: 'LEFT' as const } };
+  useEditorStore.setState({ products: { [DOOR_ID]: barn } });
+  fit();
+  expect(container.textContent).not.toContain('Ürünü yeniden seçin');
+  // an opening that is as big as the leaf is the misfit: the hint names the hole the product wants
+  act(() => useEditorStore.getState().setRoom({ ...room, openings: [{ ...room.openings[0]!, width: 1.0, height: 2.2 }] } as never));
+  expect(container.textContent).toContain('ürün: 90×210 cm');
+  expect(container.textContent).toContain('Ürünü yeniden seçin');
+});
+
 it('fitting a product clears the stale size draft', async () => {
   type(inputs()[1]!, '250');
   expect(inputs()[1]!.value).toBe('250');

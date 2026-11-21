@@ -1,19 +1,16 @@
 import { Bell, Globe, KeyRound, Trash2 } from 'lucide-react';
-import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
-import { Alert } from '../components/ui/Alert';
 import { ListGroup, ListRow } from '../components/ui/ListRow';
 import { useUpdateMe } from '../auth/auth.api';
 
 /**
  * Screen 19 — Settings [FR-ACC-04/06/09 · NFR-LOC-01 · NFR-LEG-01]. Language switches the UI
- * locale; account deletion leads to a support note.
+ * locale; account deletion opens its own confirmation page (M9-3D).
  */
 export function SettingsPage() {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
-  const [deleteNote, setDeleteNote] = useState(false);
   const updateMe = useUpdateMe();
   const lang = i18n.resolvedLanguage?.startsWith('en') ? 'en' : 'tr';
   const changeLanguage = () => {
@@ -45,10 +42,9 @@ export function SettingsPage() {
         <ListRow
           icon={<Trash2 className="size-4" />}
           title={t('settings.deleteAccount')}
-          onClick={() => setDeleteNote(true)}
+          onClick={() => navigate('/settings/delete-account')}
         />
       </ListGroup>
-      {deleteNote && <Alert tone="info">{t('settings.deleteAccountNote')}</Alert>}
     </div>
   );
 }

@@ -10,7 +10,7 @@
  * Pure. The editor (`relevelForRoom`) and the server's fan-out to the room's other designs run this same function.
  */
 import { type CurtainRail, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
-import { curtainOnRail, openingOfRail, railAt, railHeight, railsOverlap } from './curtainRails';
+import { curtainOnRail, layerOfCurtain, openingOfRail, railAt, railHeight, railsOverlap } from './curtainRails';
 import { itemDims } from './itemDims';
 import { isCurtain } from './mountRules';
 import { roomOpenings } from './openingProducts';
@@ -124,7 +124,8 @@ export function reconcileOpeningBindings(
     const along = alongOf(item);
     if (!owner || !dims || !wall || along === null) return item;
     const { rail, delta } = owner[1];
-    const hung = curtainOnRail(rail, wall, along + delta, dims.height, rail.height, dims.width);
+    // CV2-21: the curtain keeps its layer (its slot is on the rail record, copied by spread above); its z is never recomputed here.
+    const hung = curtainOnRail(rail, wall, along + delta, dims.height, rail.height, dims.width, layerOfCurtain(next, rail.id, item.id) ?? 0);
     notes.push({ code: 'CURTAIN_FOLLOWED_RAIL', railId: rail.id, itemId: item.id });
     // Keep the curtain's own distance from the wall (the standoff the editor set), move only along it and in height.
     const shift = hung.along - along;

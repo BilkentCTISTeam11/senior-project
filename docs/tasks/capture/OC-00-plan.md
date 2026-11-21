@@ -1,0 +1,187 @@
+# OC-00 — Vendor-made 3D models: capture plan (Claude + worker)
+
+Status: plan approved by the owner (2026-11-12). Branch `feature/object-capture`.
+
+This plan supersedes AI-09 and AI-10 in `docs/tasks/ai/AI-00-plan.md` (Part B) and its decision 2 ("frames are kept
+only for shiny products"). It builds on AI-08 (deterministic scan repair), M8 decision 15 and M9-E.
+
+## 1. Problem
+
+A vendor shoots a product wherever it stands: a store under track lights, a fixed room display, a workshop.
+
+- Large products cannot be walked around, moved or flipped.
+- The back and bottom of wardrobes and bed bases are never visible.
+- Chrome, high-gloss lacquer, mirror and glass break photogrammetry.
+- Hard light bakes shadows and highlights into scan textures.
+
+Goal: the vendor reaches a good model alone, by the route that fits the product, and contacts our team as little as
+possible. AI works as layers on top of deterministic code: **the model decides, code executes**.
+
+## 2. Owner decisions (2026-11-12)
+
+1. No generative image-to-3D service in the vendor flow. The pipeline is **Claude API + worker** only.
+   The Claude budget is 200 USD per month.
+2. First route to try: quality photos + optional video + **mandatory dimensions** → a model built on the server.
+3. Every vendor scan keeps 8–12 downscaled reference frames in private storage. They are deleted when the model is
+   approved, or after 30 days.
+4. The editor gets a light environment map so that metals reflect.
+5. Review: every model still goes to `ADMIN_REVIEW`, with an AI score, a short note and before/after images
+   (one-click approval). A low score sends the vendor a specific re-shoot instruction. Auto-publish may follow after
+   measurement.
+6. The NeRF pipeline for shiny products (M8 decision 15, M9-E) stays deferred.
+
+### Rules for the photo route (owner, 2026-11-13, after the first own product)
+
+The owner judged the first model of his own product (right layout, plain box) not good enough, and a model with the
+product's door frames, routed band, grips and real handles "much better". From that:
+
+7. **Likeness is the requirement, not only layout.** A model must carry what makes the product recognisable: the
+   detail of its parts, and the look of its materials and textures. A model with the right proportions and a wrong or
+   missing surface is not accepted.
+8. **The model is built in layers, with a check after each:** structure (volumes, layout, sizes), then the detail of
+   each part, then materials and textures, then a comparison against the photos region by region. Several passes are
+   fine when they give a better result.
+9. **Materials and textures are chosen deliberately.** For every visible surface the kind, the colour, the gloss and,
+   where it has one, the pattern are decided from what the photos show, and the same surface gets the same answer on
+   every run.
+10. **Close-ups are part of a shoot.** Where a part or a surface cannot be read from the overall photos, it is shot
+    from near: materials, handles, grips, edges, legs. The flow may ask the vendor for a specific close-up.
+
+## 3. Answers to the three research questions
+
+1. **Photos/video + dimensions → model with the Claude API and a tool.** Yes for box-like furniture (wardrobe, bed
+   base, nightstand, table, TV unit). The pattern that works: the model returns a structured construction plan
+   (blueprint), fixed code builds it, renders are compared with the photos, the plan is corrected. Free-form 3D code
+   written by a model is not faithful to a specific product (BlenderGym). Soft shapes (sofas) stay block-like; the
+   spike measures where the boundary is.
+2. **NeRF for reflections.** Partly. Reflection-aware methods (NeRO, Ref-NeRF, Ref-DGS, SSR-GS) recover the geometry
+   of glossy objects, but they need 100–200 posed frames around the object and GPU hours. That contradicts the
+   capture constraint and the budget. A shiny product is instead built by the photo route, with real PBR materials
+   on its shiny parts and an environment map in the editor.
+3. **Partial orbit + closing unseen surfaces.** Yes. The angle does not matter; which faces were seen does. Unseen
+   flat faces are capped on the planes of the declared box, and a symmetric product's unseen side is mirrored. A
+   closed face is a plausible guess, not the real face.
+
+## 4. Engine choice
+
+- **Photo-route builder: pure TypeScript in `packages/scene-engine`.** It reuses the mesh layer of the kitchen
+  carcass generator (`extrude.ts` `MeshData`, `facingQuad`, `mergeMeshData`; the box conventions of
+  `carcass/mesh.ts`). The worker writes the GLB with gltf-transform, as `buildParametricBox` does.
+  - It runs on the live server today (Blender is off there), builds in milliseconds and interprets data only.
+  - The same code runs in the browser, so the vendor can see the AI draft at once and correct a door count or a leg
+    height alone.
+- **Blender stays** for scan conversion (USDZ), scan repair, judge renders and USDZ output.
+
+## 5. Vendor routes
+
+| Route | When | How |
+| --- | --- | --- |
+| **Photo model** (new) | box-like products; products whose main surface is mirror, chrome, glass or gloss lacquer; Android and web | photos + video frames + dimensions → Claude blueprint → builder |
+| **Fixed-product scan** (new mode) | matte, organic shapes (sofa, upholstered chair); LiDAR iPhone | partial orbit, no flip → worker cleans and closes |
+| **Full orbit / ready file** (existing) | small products, vendors with a model | unchanged |
+
+**Reflective rule.** Object Capture is not recommended for a product whose main surface reflects. The pre-check sees
+this and sends the vendor to the photo route. A product with only a small shiny part (a fabric chair on chrome legs)
+may be scanned; the judge recommends the photo route when the shiny region is damaged. A hybrid of a scanned body
+with built shiny parts is later work.
+
+## 6. Where Claude acts during capture
+
+Claude never watches the live camera. It acts at three points:
+
+1. **Pre-check** (before shooting, seconds): from 1–2 photos it recommends a route and product-specific preparation.
+2. **Leave check** (after shooting, on the phone): from the 8–12 selected frames it reports missing faces and blur
+   while the vendor is still next to the product.
+3. **Server**: repair strategy, score and note of the result, a specific re-shoot instruction when needed.
+
+Live guidance (too close, too fast, too dark) stays in Apple's capture UI. Claude produces no geometry.
+
+## 7. Lighting and flaw correction
+
+- **Detection:** hard shadow, highlight, colour cast, dark side, hole, melted surface, floater, blurred texture, each
+  with the view and region.
+- **Photo route:** a colour is sampled from a well-lit region and the part gets one material on all faces, so the
+  well-lit side defines the other side. Exposure and white balance are corrected on the front photo.
+- **Scan route, three reliable corrections** (code executes, Claude chooses): exposure and white balance; mirroring
+  the well-lit half of a symmetric product onto the dark or damaged half; flattening a soft light gradient.
+- **Not possible here:** removing a hard-edged shadow or a baked reflection from a scan texture. That needs a
+  generative model. The answer is a re-shoot instruction or the photo route.
+
+## 8. Closing unseen faces
+
+- **Photo route:** the model is built closed. Back: flat matte panel in the body colour. Bottom: flat, dark, matte.
+- **Scan route:**
+  1. align the scan to the declared box;
+  2. remove floor, wall and floaters;
+  3. find the open boundary loops;
+  4. for each unseen face, extend the boundary to that face's plane and cap it;
+  5. the cap takes the neighbouring colour (`repair.py` `neighbour_colour`); the bottom is darkened;
+  6. the unseen side of a symmetric product is the mirror of the seen side;
+  7. gate: new faces lie on a declared plane and the bounds move toward the declared size.
+- Claude decides which face is capped and which is mirrored from the category and the frames. Code executes only
+  what the analysis permits. A guessed face is marked on the asset.
+
+## 9. Blocking facts in the code
+
+- Finish requires a full orbit: `ObjectCaptureModel.swift` L142 (`userCompletedScanPass`).
+- The phone uploads only `model.usdz` and deletes the frames: `ObjectReconstruction.swift` L99, `upload.ts`.
+- A partial scan never reaches repair: `pipeline.ts` L135 rejects on scale before the repair checkpoint.
+- The repair gate forbids a large added face: `heuristic.ts` `assertRepairQuality` (bounds change ≤ 2 %).
+- `AiClient` cannot send images and prices only Haiku: `ai.client.ts` L23, `ai-pricing.ts`.
+- The API does not hear a worker job finish; Claude calls can run only in the API.
+- Blender is off on the live server (`infra/docker-compose.tunnel.yml`): USDZ input, USDZ output and repair do not
+  run there.
+- The editor forces metals to non-metallic: `editorMaterial.ts` `editorMetalness`.
+- The current capture flow was never verified end to end on a device (D3 failed, D4–D8 not run).
+
+## 10. Work items
+
+Each item: spec → architect review → implementation → review → checks → local commit.
+
+| ID | Work | Needs |
+| --- | --- | --- |
+| OC-00 | This plan | — |
+| **OC-01** | **Spike: photo model, not wired into the product; 3 models × 12–16 products; results → gate G1** | — |
+| OC-02 | Blender on the live server (docker CLI + shared temp dir, or Blender in the image; hardening flags) | — |
+| OC-03 | Editor environment map: per-material `envMap` on metals only, never `scene.environment` (task 28) | — |
+| OC-06a | Baseline device run D3–D8 of the current capture flow | — |
+| OC-04 | `AiClient`: image input, per-feature model, second model's prices, capture sub-budget | G1 |
+| OC-05 | `CaptureEvidence` table, frame upload in the existing multipart, private storage, retention sweep | — |
+| OC-07 | Repair v2: order of the scale check, clean stage, `cap_back`/`cap_side`, good-half mirroring, light correction, new gate | — |
+| OC-06 | Mobile: frame selection, fixed-product mode (finish after a partial orbit), against-wall flag, consent line | OC-05 |
+| OC-08 | `capture-ai` queue processed in the API: pre-check, leave check, strategy, judge, re-shoot messages | OC-04, 05, 07 |
+| OC-09 | Admin and vendor review UI (score, note, before/after) | OC-08 |
+| OC-10 | Photo model as a product: job type, vendor UI (live preview, corrections, questions), frames from video in the browser | G1, OC-04, 05, 08 |
+
+- **Wave 1 (parallel):** OC-01, OC-02, OC-03, OC-06a. **Wave 2:** OC-04, OC-05, OC-07, then OC-06.
+  **Wave 3:** OC-08, then OC-09 and OC-10.
+- **G1** (owner): which Claude model, and for which categories the photo route opens.
+
+## 11. Budget and time (estimates; the spike measures them)
+
+- Per product, 3 rounds with 10 photos: Haiku 5.5 ≈ 0.02 USD, Sonnet 5.5 ≈ 0.3–0.5 USD, Opus 5.5 ≈ 0.6–1 USD.
+- 200 USD covers roughly 200–300 products a month on Opus, 400–600 on Sonnet.
+- Production: `AI_MONTHLY_BUDGET_USD=200`, a capture sub-cap, a per-vendor monthly cap and a per-run cap.
+- Photo route: about 2–5 minutes on the server after upload; the vendor's corrections in the browser are instant.
+- Scan route: 1–3 min shooting + 3–8 min reconstruction on the phone + 2–3 min on the server.
+
+## 12. Risks and limits
+
+- The photo route may be good only for box-like products. Soft shapes then stay on the scan route.
+- Corner coordinates from the model may be too coarse for the front-photo homography.
+- `finish()` before a completed pass must be tested on a device. iOS 18 area mode is a separate half-day spike.
+- In a room display, neighbouring items touching the product leak into a scan. Cleaning reduces this, not removes it.
+- Frames can show people: consent line, EXIF stripped, private storage, timed deletion.
+- Live-server work (OC-02 deploy, budget env) needs the owner's go and SSH pane.
+- The editor environment map is next to the mirror/glass task (ClickUp `z8tj1h9n52`); this plan touches metals only.
+
+## 13. Sources
+
+- BlenderGym: https://arxiv.org/abs/2504.01786v1
+- CAD2Program: https://arxiv.org/html/2412.11892v2
+- Zero-to-CAD: https://arxiv.org/abs/2604.24479
+- Ref-DGS: https://arxiv.org/abs/2603.07664 · SSR-GS: https://arxiv.org/abs/2603.05152
+- Apple area mode (WWDC24): https://developer.apple.com/videos/play/wwdc2024/10107/
+- Area-mode reconstruction error thread: https://developer.apple.com/forums/thread/794169
+- In repo: `docs/tasks/mobile/M8-research-report.md` §4.1, `M8-00-plan.md` decision 15, `docs/tasks/ai/AI-00-plan.md`
+  Part B, `docs/tasks/ai/AI-08-scan-repair.md`.

@@ -9,7 +9,7 @@ const INTERSECTION_EPSILON = 1e-9;
 const ROUNDING = 0.001;
 
 export type SurfaceSupport =
-  | { supported: true; topY: number; source: 'heightMap' | 'bounds' }
+  | { supported: true; topY: number; source: 'heightMap' | 'bounds' | 'seat-fraction'; range?: { min: number; max: number } }
   | { supported: false; reason: 'geometry' | 'footprint' | 'no-support' | 'hole' | 'uneven' };
 
 /** Local guard for unknown support JSON. Invalid maps use bounds; valid nulls mean empty space. */

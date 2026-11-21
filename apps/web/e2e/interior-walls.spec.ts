@@ -127,3 +127,23 @@ test('the wall sheet lists interior walls and columns and paints them (53-C)', a
     })
     .toEqual({ finishes: [{ structureId: 'iw', material: { key: 'wall/paint-sage' } }], walls: [] });
 });
+
+// P3-2g-e: NOT RUN against the isolated e2e stack when written (no servers in that session); run it before relying on it.
+test('a kept interior-wall passage is drawn on the 2D plan and its card shows the kind label (P3-2g-e)', async ({ page }) => {
+  test.setTimeout(120_000);
+  const passage = { id: 'ip', structureId: 'iw', type: 'DOOR', kind: 'PASSAGE', width: 0.9, height: 2.1, sillHeight: 0, offset: 0.5, swing: 'NONE' };
+  await setup(page, { structures: [wall], structureOpenings: [passage] });
+  await page.getByRole('button', { name: 'Kamera', exact: true }).click();
+  await page.getByRole('menuitemradio', { name: '2D üstten', exact: true }).click();
+  const drawn = page.getByTestId('floor-plan').getByTestId('structure-opening-plan');
+  await expect(drawn).toHaveCount(1);
+  await expect(drawn).toHaveAttribute('data-structure-id', 'iw');
+  // The wall axis runs x 1.1..3.1 at z 1.8, so the passage spans x 1.6..2.5 on it.
+  const line = drawn.locator('line').last();
+  expect(Number(await line.getAttribute('x1'))).toBeCloseTo(1.6, 2);
+  expect(Number(await line.getAttribute('y1'))).toBeCloseTo(1.8, 2);
+  await page.getByRole('button', { name: 'Özelleştir' }).click();
+  await page.getByRole('menuitem', { name: 'Kapı & pencere' }).click();
+  const sheet = page.getByRole('dialog', { name: 'Kapı & pencere' });
+  await expect(sheet.getByTestId('opening-card').first()).toContainText('Kapısız geçiş');
+});

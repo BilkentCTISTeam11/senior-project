@@ -4,6 +4,7 @@ import { hashPassword } from '../src/auth/password';
 import { config as loadEnv } from 'dotenv';
 import { Client } from 'pg';
 import { E2E_ADMIN_EMAIL, E2E_ADMIN_PASSWORD } from './helpers/e2e-admin';
+import { assertE2eTarget } from './helpers/e2e-guard';
 
 loadEnv({ path: [resolve(__dirname, '../.env'), resolve(__dirname, '../../../.env')], quiet: true });
 
@@ -21,6 +22,7 @@ const connect = async () => {
  * while the suites run stays in A08 "İşlem Geçmişi".
  */
 export default async function setup(): Promise<() => Promise<void>> {
+  await assertE2eTarget(); // M9: never run against the dev DB or dev buckets
   const db = await connect();
   try {
     const hash = await hashPassword(E2E_ADMIN_PASSWORD);

@@ -1,7 +1,9 @@
+import { curtainSpecOf } from '../catalog/curtain-spec';
 import { publicContactPrefs } from '../catalog/contact-prefs';
 import { PLACEMENT_CATEGORY_SELECT } from '../catalog/placement';
 import { assembleRecess } from '../catalog/recess';
 import { AppConfigService } from '../config/app-config.service';
+import { loadCeilingExposure, loadStairCeilingRings } from './ceiling-exposure';
 import { paramSpecOf } from '../catalog/param-spec';
 import {
   BadRequestException,
@@ -14,6 +16,7 @@ import {
 import {
   emptyScene,
   requiredSceneCapabilities,
+  undeclarableSceneCapabilities,
   RoomDocumentSchema,
   SCENE_CAPABILITIES,
   type SceneCapability,
@@ -22,6 +25,8 @@ import {
   SceneDocumentSchema,
 } from '@keyif/scene-schema';
 import {
+  type CeilingExposure,
+  type CeilingOpeningEnv,
   changedCompositions,
   changedCustomFurniture,
   compositionIssues,
@@ -42,6 +47,8 @@ import {
   templateRevisionPairs,
   type TemplateCatalog,
   countedPlacements,
+  MATCH_PLACEMENT_CAP,
+  MATCH_GUESTS_PER_HOST,
   type CostSummary,
   type FixtureDims,
   productPlacement,
@@ -51,6 +58,14 @@ import {
   recessFieldsOf,
   previousAnchorsOf,
   itemParamsBaselineOf,
+  changedRailLayers,
+  changedMaterialColor,
+  changedDesignZoneFamilies,
+  designLayerIssues,
+  designOf,
+  effectiveRoom,
+  withSnappedLayer,
+  changedSkirting,
   previousSurfaceBindingsOf,
   previousOpeningProductsOf,
   type PricedProduct,
@@ -68,7 +83,8 @@ import {
 } from '@keyif/scene-engine';
 import { PLATFORM_BINDING_SELECT, placeable, TEMPLATE_REF_SELECT, toTemplateRef } from '../config-lines/template-visibility';
 import { EntitlementsService } from '../entitlements/entitlements.service';
-import { type Design, InteractionType, type Prisma } from '../generated/prisma/client';
+import { HomesService } from '../homes/homes.service';
+import { type Design, InteractionType, Prisma, UserFeature } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { ModularCatalogProvider } from './modular-catalog.provider';
 import { PUBLIC_MAPPING_SELECT, publicMappingOf } from '../modular-systems/modular-systems.service';
@@ -126,6 +142,8 @@ export const SCENE_FEATURE_CHECKS = {
   // CV3-04: `custom-furniture-v2` (worktops) is CV3 content too; the CV3 check covers it (run once, see below).
   'custom-furniture-v2': 'assertCustomFurniture',
   'modular-v1': 'assertModular',
+  // MOD-7 7b: free members (`pose`) are modular content too; the same check covers them (run once, see `assertFeatures`).
+  'modular-v2': 'assertModular',
   // CV2-04g: `recess-ceiling-v1` needs the catalogue to know which items are recessed ceiling guests, so its client check runs
   // after `catalogFor` (`assertRecessCeilingCapability`); the flag rule needs no write-time check (with RECESS_ENABLED off
   // no item resolves a depth, so no content can be new or changed).
@@ -133,6 +151,20 @@ export const SCENE_FEATURE_CHECKS = {
   // CV2-16e0a: `params` and `host` share the one flag and the one check (run once, see `assertFeatures`).
   'item-params-v1': 'assertItemParams',
   'item-host-v1': 'assertItemParams',
+  // CV2-21: layered curtain rails (new or changed layers need the flag; removal-only edits never do).
+  'curtain-layers-v1': 'assertCurtainLayers',
+  // CV2-25a1: skirting presets (new or changed skirting-v1 baseboard content needs the flag; removal-only edits never do).
+  'skirting-v1': 'assertSkirting',
+  // M9-4 P1c: items the scan-to-editor matcher placed (origin MATCH): new or changed ones need ROOM_MATCH_ENABLED; removal-only edits never do.
+  'match-origin-v1': 'assertMatchOrigin',
+  // LV-8 ADR-1: free colour (a new or changed `colorHex` needs the flag; removal-only edits never do).
+  'material-color-v1': 'assertMaterialColor',
+  // LV-8 ADR-1 stage 1b: the design layer, one check per family (new or changed zones need the flag; removal-only edits never do).
+  'design-zones-v1': 'assertDesignZones',
+  'design-walls-v1': 'assertDesignWalls',
+  'design-openings-v1': 'assertDesignOpenings',
+  // LV-8f-4: designed frame-only wall openings (their own flag, independent of the walls and skylight flags).
+  'design-wall-openings-v1': 'assertDesignWallOpenings',
 } as const satisfies Record<SceneCapability, string>;
 
 export interface CatalogSnapshot {
@@ -184,6 +216,10 @@ export function blockedDetails(validation: ValidationResult):
 export interface DesignView {
   id: string;
   roomId: string;
+  /** P3-0: the home of the room's space; null only for designs of legacy rooms without an owner. */
+  homeId: string | null;
+  /** P3-7: the home design set this design is a member of; null for a standalone design. */
+  homeDesignId: string | null;
   name: string;
   version: number;
   itemCount: number;
@@ -203,6 +239,8 @@ export interface DesignModularCatalogue {
   systems: {
     id: string;
     status: string;
+    /** MOD-9a: the system kind (SOFA, STORAGE). */
+    kind: string;
     currentRev: number;
     revisions: Record<string, unknown>;
     mapping: ReturnType<typeof publicMappingOf>[];
@@ -212,8 +250,17 @@ export interface DesignModularCatalogue {
 
 /** The design read also tells the editor which gated features this environment offers (CV3-01a Part E). */
 export interface DesignDetail extends DesignSaveResult {
-  features: { customFurniture: boolean; modular: boolean; itemParams: boolean };
+  features: { customFurniture: boolean; modular: boolean; itemParams: boolean; curtainLayers: boolean; skirting: boolean; materialColor: boolean; designZones: boolean; designWalls: boolean; designOpenings: boolean; designWallOpenings: boolean; wallThickness: boolean };
+  /**
+   * LV-8g spec §4.1: whether the room's ceiling is open to the sky, recomputed on EVERY read (a level added later changes it). Only a hint so the
+   * editor can grey the skylight tool out early; the server stays the authority. Present only while `DESIGN_OPENINGS_ENABLED` is on or the
+   * design holds a skylight (a read without either is byte-identical to before).
+   */
+  ceilingExposure?: CeilingExposure;
 }
+
+/** LV-8g: the layer holds at least one skylight (the only designs that need the API's top-storey and stairwell facts). */
+const hasSkylight = (scene: Pick<SceneDocument, 'designZones'>): boolean => (scene.designZones ?? []).some((z) => z.kind === 'CEILING_OPENING');
 
 /**
  * FR-DSN-11/12/15/16/26 server side: designs are versioned scene documents; every save
@@ -229,6 +276,7 @@ export class DesignsService {
     private readonly entitlements: EntitlementsService,
     private readonly config: AppConfigService,
     private readonly modularCatalogs: ModularCatalogProvider,
+    private readonly homes: HomesService,
   ) {}
 
   async listMine(userId: string, roomId?: string): Promise<DesignView[]> {
@@ -243,13 +291,24 @@ export class DesignsService {
     const design = await this.owned(userId, id);
     const scene = SceneDocumentSchema.parse(design.scene);
     // The stored scene is its own baseline: a rule narrowed since the save only warns (CV2-07a C1).
-    const { validation, cost } = await this.evaluate(design.roomId, scene, scene);
+    // LV-8g: a design with a skylight is evaluated under the room's CURRENT exposure, so a level added since only warns (stored baseline = itself).
+    const openingEnv = hasSkylight(scene) ? await this.ceilingOpeningEnv(design.roomId) : undefined;
+    const { validation, cost } = await this.evaluate(design.roomId, scene, scene, undefined, undefined, undefined, openingEnv);
+    const features = this.features();
+    const ceilingExposure = openingEnv?.exposure ?? (features.designOpenings ? (await loadCeilingExposure(this.prisma, design.roomId)).exposure : undefined);
     return {
       ...this.view(design),
       validation,
       cost: await this.withInquiryFlags(cost),
-      features: this.features(),
+      features,
+      ...(ceilingExposure ? { ceilingExposure } : {}),
     };
+  }
+
+  /** LV-8g: the facts only the API knows about a skylight's room: top storey (HomeSpace/HomeLevel) and the stairwell cuts of its home. */
+  private async ceilingOpeningEnv(roomId: string, strict = false): Promise<CeilingOpeningEnv & { exposure: CeilingExposure }> {
+    const { exposure, space } = await loadCeilingExposure(this.prisma, roomId);
+    return { exposure, stairRings: space ? await loadStairCeilingRings(this.homes, space, strict) : [] };
   }
 
   private features(): DesignDetail['features'] {
@@ -257,6 +316,14 @@ export class DesignsService {
       customFurniture: this.config.get('CUSTOM_FURNITURE_ENABLED'),
       modular: this.config.get('MODULAR_ENABLED'),
       itemParams: this.config.get('ITEM_PARAMS_ENABLED'),
+      curtainLayers: this.config.get('CURTAIN_LAYERS_ENABLED'),
+      skirting: this.config.get('SKIRTING_ENABLED'),
+      materialColor: this.config.get('MATERIAL_COLOR_ENABLED'),
+      designZones: this.config.get('DESIGN_ZONES_ENABLED'),
+      designWalls: this.config.get('DESIGN_WALLS_ENABLED'),
+      designOpenings: this.config.get('DESIGN_OPENINGS_ENABLED'),
+      designWallOpenings: this.config.get('DESIGN_WALL_OPENINGS_ENABLED'),
+      wallThickness: this.config.get('WALL_THICKNESS_ENABLED'),
     };
   }
 
@@ -265,7 +332,7 @@ export class DesignsService {
    * `inquiry=false` can be skipped up front (the server still refuses it with INQUIRY_DISABLED). Only the read
    * endpoint carries it; a save does not pay for the extra query. Absent or non-boolean prefs mean "on".
    */
-  private async withInquiryFlags(cost: CostSummary): Promise<CostSummary> {
+  async withInquiryFlags(cost: CostSummary): Promise<CostSummary> {
     if (!cost.vendors.length) return cost;
     const rows = await this.prisma.vendorProfile.findMany({
       where: { id: { in: cost.vendors.map((v) => v.vendorId) } },
@@ -280,16 +347,28 @@ export class DesignsService {
       where: { id: roomId, userId, deletedAt: null },
     });
     if (!room) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Room not found.' });
-    await this.entitlements.assertUser(userId, 'design.create');
+    // P3-2m review L2: an ARKit outline has no walls or ceiling to design.
+    if (room.source === 'ARKIT') throw new BadRequestException({ code: 'ROOM_NOT_DESIGNABLE', message: 'This area is an outline and cannot be designed.' });
     const scene = emptyScene(roomId);
-    const design = await this.prisma.design.create({
-      data: {
-        userId,
-        roomId,
-        name,
-        scene: scene as unknown as Prisma.InputJsonValue,
-        itemCount: 0,
-      },
+    // P3-0 §5.2: homeId comes from the room's space (swept into existence when missing), read FOR SHARE so a
+    // concurrent move of the room is waited for.
+    const design = await this.prisma.$transaction(async (tx) => {
+      const home = await this.homes.ensureHome(tx, userId, roomId);
+      // Review 2 A3: the room was live when read above, but a merge or delete may have committed while this transaction waited for the
+      // space lock; `ensureHome` read it again under that lock. Same answer as for a room that was already gone.
+      if (!home) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Room not found.' });
+      // The quota check and the insert share this transaction and the user lock, so racing creates cannot pass the last unit together.
+      await this.entitlements.assertDesignCreate(userId, tx);
+      return tx.design.create({
+        data: {
+          userId,
+          roomId,
+          homeId: home.homeId,
+          name,
+          scene: scene as unknown as Prisma.InputJsonValue,
+          itemCount: 0,
+        },
+      });
     });
     return this.view(design);
   }
@@ -320,13 +399,17 @@ export class DesignsService {
         details: parsed.error.issues.slice(0, 10),
       });
     }
-    const submitted = parsed.data;
+    // LV-8e: the layer is snapped to 1 cm before any rule and before the stored-vs-incoming comparison (both sides; `snapDesignZones`).
+    const roomRow = await this.prisma.room.findUniqueOrThrow({ where: { id: design.roomId } });
+    const snapRoom = RoomDocumentSchema.parse(roomRow.document); // raw-room: the outline and wall ids, for the 1 cm snap
+    const snapPolygon = snapRoom.floorPolygon;
+    const submitted = withSnappedLayer(parsed.data, snapPolygon, snapRoom.walls);
     if (submitted.roomId !== design.roomId)
       throw new BadRequestException({
         code: 'SCENE_ROOM_MISMATCH',
         message: 'Scene belongs to a different room.',
       });
-    const storedScene = SceneDocumentSchema.parse(design.scene);
+    const storedScene = withSnappedLayer(SceneDocumentSchema.parse(design.scene), snapPolygon, snapRoom.walls);
     this.assertSceneCapabilities(storedScene, submitted, capabilities);
     await this.assertFeatures(storedScene, submitted);
     this.assertItemCount(submitted);
@@ -338,8 +421,13 @@ export class DesignsService {
     this.assertConfiguredItems(storedScene, submitted, catalogue);
     this.assertCompositions(storedScene, submitted, catalogue);
 
-    const room = await this.prisma.room.findUniqueOrThrow({ where: { id: design.roomId } });
-    const roomDoc = RoomDocumentSchema.parse(room.document);
+    const room = roomRow;
+    // LV-8 ADR-1 §3.4: everything below evaluates the design, so it reads the room as designed (the same object without a layer).
+    const roomDoc = effectiveRoom(RoomDocumentSchema.parse(room.document), submitted);
+    const openingEnv = hasSkylight(submitted) ? await this.ceilingOpeningEnv(design.roomId, true) : undefined;
+    this.assertDesignLayer(storedScene, submitted, roomDoc, openingEnv);
+    // M9-4 P1c: matcher-origin items are earned (its scanned objects are needed; the room is already loaded).
+    await this.assertMatchBacking(userId, design.roomId, storedScene, submitted, roomDoc);
     // CV3-03 §7: the server stores derived run poses (and the guests carried with them), never the client's cache.
     const scene = this.normalise(roomDoc, submitted, catalogue, storedScene);
     await this.assertProductRules(roomDoc, scene, storedScene);
@@ -347,7 +435,7 @@ export class DesignsService {
     // kitchen run is one placement, its modules and slotted appliances are free.
     await this.entitlements.assertUser(userId, 'design.place', countedPlacements(scene, roomDoc));
     // C1: an item kept with its stored product and anchor stays saveable after a rule narrowed.
-    const { validation, cost, dims } = await this.evaluate(design.roomId, scene, storedScene, undefined, catalogue, roomDoc);
+    const { validation, cost, dims } = await this.evaluate(design.roomId, scene, storedScene, undefined, catalogue, roomDoc, openingEnv);
     const roomUpdatedAt = room.updatedAt;
     if (!validation.ok) {
       throw new BadRequestException({
@@ -374,12 +462,12 @@ export class DesignsService {
         // Merge with CV3: the scene is normalised again under the locked room (its run poses, CV3-03 §7) and validated
         // with the same options as `evaluate` (templates and the run geometry baseline under the locked room); that
         // scene is the one written, so no run pose of the older room is stored.
-        const lockedRoom = RoomDocumentSchema.parse(locked.document);
+        const lockedRoom = effectiveRoom(RoomDocumentSchema.parse(locked.document), submitted);
         toWrite = this.normalise(lockedRoom, submitted, catalogue, storedScene);
         const recheck = validateScene(lockedRoom, toWrite, dims, this.validationOptions(lockedRoom, storedScene, dims, catalogue.templates, {
           catalog: catalogue.modular,
           visible: catalogue.visible,
-        }));
+        }, openingEnv));
         if (!recheck.ok)
           throw new BadRequestException({
             code: 'PLACEMENT_BLOCKED',
@@ -432,10 +520,12 @@ export class DesignsService {
    * design whose product was later delisted still saves (it shows as unpriced instead).
    */
   async assertProductRules(roomDoc: RoomDocument, scene: SceneDocument, storedScene: SceneDocument): Promise<void> {
+    // LV-8e: zone refs come from `surfaceReferences`, i.e. only from zones that survive `effectiveRoom`. A new or changed zone that the
+    // layer drops is a BLOCK refused earlier by `assertDesignLayer` (and a stored one only warns), so no zone product skips these rules.
     const previous = surfaceReferences(storedScene, roomDoc);
     const refs = surfaceReferences(scene, roomDoc).filter((ref) => {
       const old = previous.find(
-        (r) => r.target === ref.target && r.wallIndex === ref.wallIndex && r.structureId === ref.structureId,
+        (r) => r.target === ref.target && r.wallIndex === ref.wallIndex && r.structureId === ref.structureId && r.zoneId === ref.zoneId,
       );
       return JSON.stringify(old?.material) !== JSON.stringify(ref.material);
     });
@@ -458,6 +548,8 @@ export class DesignsService {
         throw new UnprocessableEntityException({
           code: 'SURFACE_PRODUCT_INVALID',
           field: ref.target,
+          // LV-8e: a floor or ceiling zone finish product passes the same rules as the base finish (active, approved vendor, SURFACE, target).
+          ...(ref.zoneId !== undefined ? { details: { zoneId: ref.zoneId } } : {}),
           message: 'Choose an active surface product for this target.',
         });
     }
@@ -521,8 +613,11 @@ export class DesignsService {
         details: result.error.issues.slice(0, 10),
       });
     }
-    const parsed = result.data;
-    const stored = SceneDocumentSchema.parse(design.scene);
+    const roomRow = await this.prisma.room.findUniqueOrThrow({ where: { id: design.roomId } });
+    const snapRoom = RoomDocumentSchema.parse(roomRow.document); // raw-room: the outline and wall ids, for the 1 cm snap
+    const snapPolygon = snapRoom.floorPolygon;
+    const parsed = withSnappedLayer(result.data, snapPolygon, snapRoom.walls);
+    const stored = withSnappedLayer(SceneDocumentSchema.parse(design.scene), snapPolygon, snapRoom.walls);
     this.assertSceneCapabilities(stored, parsed, capabilities);
     await this.assertFeatures(stored, parsed);
     this.assertItemCount(parsed);
@@ -532,11 +627,13 @@ export class DesignsService {
     this.assertConfiguredItems(stored, parsed, catalogue);
     // MOD-1a review: check never throws on composition BLOCKs; it returns them in the validation, so the configurator can
     // list every issue. Save refuses them (`assertCompositions`).
-    const room = await this.prisma.room.findUniqueOrThrow({ where: { id: design.roomId } });
-    const roomDoc = RoomDocumentSchema.parse(room.document);
+    const room = roomRow;
+    const roomDoc = effectiveRoom(RoomDocumentSchema.parse(room.document), parsed);
+    await this.assertMatchBacking(userId, design.roomId, stored, parsed, roomDoc);
     // CV3-03 §7: the same normalisation (and its re-parse) as a save, so check answers what a save would store.
     const normalised = this.normalise(roomDoc, parsed, catalogue, stored);
-    const { validation, cost } = await this.evaluate(design.roomId, normalised, stored, undefined, catalogue, roomDoc);
+    const openingEnv = hasSkylight(parsed) ? await this.ceilingOpeningEnv(design.roomId) : undefined;
+    const { validation, cost } = await this.evaluate(design.roomId, normalised, stored, undefined, catalogue, roomDoc, openingEnv);
     return { validation, cost };
   }
 
@@ -571,6 +668,7 @@ export class DesignsService {
         return {
           id: systemId,
           status: entry.status,
+          kind: entry.kind,
           currentRev: entry.currentRev,
           revisions: Object.fromEntries([...entry.revisions].sort(([a], [b]) => a - b).map(([rev, payload]) => [String(rev), payload])),
           // Only the rows the provider's mapping holds, so the two reads of one request cannot disagree.
@@ -591,15 +689,21 @@ export class DesignsService {
 
   async duplicate(userId: string, id: string): Promise<DesignView> {
     const design = await this.owned(userId, id);
-    await this.entitlements.assertUser(userId, 'design.create');
-    const copy = await this.prisma.design.create({
-      data: {
-        userId,
-        roomId: design.roomId,
-        name: `${design.name} (kopya)`,
-        scene: design.scene as Prisma.InputJsonValue,
-        itemCount: design.itemCount,
-      },
+    const copy = await this.prisma.$transaction(async (tx) => {
+      const home = await this.homes.ensureHome(tx, userId, design.roomId);
+      // Review 2 A3: the room (soft-deleted with its designs) went away while this transaction waited for the space lock.
+      if (!home) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Design not found.' });
+      await this.entitlements.assertDesignCreate(userId, tx);
+      return tx.design.create({
+        data: {
+          userId,
+          roomId: design.roomId,
+          homeId: home.homeId,
+          name: `${design.name} (kopya)`,
+          scene: design.scene as Prisma.InputJsonValue,
+          itemCount: design.itemCount,
+        },
+      });
     });
     return this.view(copy);
   }
@@ -648,7 +752,7 @@ export class DesignsService {
     roomDocument: unknown,
     published: ReadonlySet<string>,
   ): Promise<{ scene: SceneDocument; cost: CostSummary }> {
-    const room = RoomDocumentSchema.parse(roomDocument);
+    const room = effectiveRoom(RoomDocumentSchema.parse(roomDocument), scene);
     const catalogue = await this.catalogFor(scene, undefined, { templates: true });
     let normalised = scene;
     if (scene.kitchenRuns?.length)
@@ -681,7 +785,13 @@ export class DesignsService {
    * stored or the submitted scene needs; otherwise it would drop fields it does not know. 409, nothing written.
    */
   private assertSceneCapabilities(stored: SceneDocument, scene: SceneDocument, declared: ReadonlySet<string>): void {
-    const required = new Set([...requiredSceneCapabilities(stored), ...requiredSceneCapabilities(scene)]);
+    // ADR §5.5: a layer entry of a kind this build does not know cannot be declared by any client: 409 `design-zones-future`.
+    const required = new Set<string>([
+      ...requiredSceneCapabilities(stored),
+      ...requiredSceneCapabilities(scene),
+      ...undeclarableSceneCapabilities(stored),
+      ...undeclarableSceneCapabilities(scene),
+    ]);
     const missing = [...required].filter((key) => !declared.has(key)).sort();
     if (missing.length)
       throw new ConflictException({
@@ -788,6 +898,244 @@ export class DesignsService {
       code: 'FEATURE_DISABLED',
       message: 'Resizing and binding items is not available yet.',
       details: { feature, flag: 'ITEM_PARAMS_ENABLED' },
+    });
+  }
+
+  /**
+   * CV2-21 §3.1 (option a): a new or changed rail `layers` (compared by rail id with the stored scene) needs
+   * `CURTAIN_LAYERS_ENABLED`. Flag changes: a new rail with layers, layers on a rail that had none, a grown `layers`, a slot that
+   * newly names an item or a different one, a changed `open`. Not flag changes: unchanged stored layers, and every removal-only
+   * edit (clearing a slot's `itemId` or `open`, dropping a slot, removing `layers`, removing the rail), so a design with stored
+   * layers stays editable and cleanable with the flag off. Details carry the flag name as well as the capability key.
+   */
+  private assertCurtainLayers(stored: SceneDocument, scene: SceneDocument): void {
+    if (this.config.get('CURTAIN_LAYERS_ENABLED')) return;
+    if (changedRailLayers(stored.curtainRails, scene.curtainRails)) {
+      throw new UnprocessableEntityException({
+        code: 'FEATURE_DISABLED',
+        message: 'Layered curtain rails are not available yet.',
+        details: { feature: 'curtain-layers-v1', flag: 'CURTAIN_LAYERS_ENABLED' },
+      });
+    }
+  }
+
+  /**
+   * CV2-25a1: new or changed skirting-v1 content of the baseboard (compared with the stored scene, `changedSkirting`) needs
+   * `SKIRTING_ENABLED`. Unchanged stored content and every removal-only edit (dropping a field, an override or the whole
+   * baseboard) are always accepted, so a design with stored skirting stays editable and cleanable with the flag off.
+   */
+  private assertSkirting(stored: SceneDocument, scene: SceneDocument): void {
+    if (this.config.get('SKIRTING_ENABLED')) return;
+    if (changedSkirting(stored.baseboard, scene.baseboard)) {
+      throw new UnprocessableEntityException({
+        code: 'FEATURE_DISABLED',
+        message: 'Skirting presets are not available yet.',
+        details: { feature: 'skirting-v1', flag: 'SKIRTING_ENABLED' },
+      });
+    }
+  }
+
+  /**
+   * M9-4 P1c: an item whose origin BECOMES `MATCH` (a new id, or the origin changed) needs `ROOM_MATCH_ENABLED`. Stored matcher items
+   * stay saveable (moved, rotated, swapped, removed) with the flag off.
+   */
+  private assertMatchOrigin(stored: SceneDocument, scene: SceneDocument): void {
+    if (this.config.get('ROOM_MATCH_ENABLED')) return;
+    const before = new Map(stored.items.map((item) => [item.id, item]));
+    const added = scene.items.some((item) => {
+      if (item.origin !== 'MATCH') return false;
+      const was = before.get(item.id);
+      return !was || was.origin !== 'MATCH';
+    });
+    if (added) {
+      throw new UnprocessableEntityException({
+        code: 'FEATURE_DISABLED',
+        message: 'Placing scanned objects from the catalogue is not available yet.',
+        details: { feature: 'match-origin-v1', flag: 'ROOM_MATCH_ENABLED' },
+      });
+    }
+  }
+
+  /**
+   * M9-4 P1c (owner decision 2026-11-14: matcher placements do not use the plan quota, so the origin must be earned and stays earned). Every item
+   * with origin `MATCH` in the submitted scene must be either KEPT or EARNED, and the design holds at most `MATCH_PLACEMENT_CAP` of them:
+   * - kept: the stored item is the same id, `MATCH`, same product and anchor, and it still replaces the SAME scanned object
+   *   (`capturedEdits[].replacedByItemId`, compared with the stored edit); moving, rotating or deleting it is free and it survives a missing or
+   *   superseded run;
+   * - a surface guest (owner decision 2026-11-15: `MATCH`, anchor SURFACE, with a `parentItemId`, and not itself the replacement of a scanned
+   *   object) has no replacement of its own and is judged through its parent, which must replace a scanned object (the carrier) of this room.
+   *   Kept: same id, `MATCH`, product, anchor and `parentItemId` as stored, and the parent still replaces the same carrier (stored and submitted
+   *   links compared). Earned: ROOM_DETECTOR, and a `surface[]` entry of this room's READY, PARTIAL or SUPERSEDED runs has that carrier and names
+   *   the product among its candidates (`product` otherwise), and its parent is itself a `MATCH` item of the submitted scene (a counted parent buys no
+   *   free guests); an earning guest whose parent fails here fails with it, so one demote-and-retry converges. A kept guest stays lenient about the
+   *   parent's origin. Guests count toward the cap, and one host holds at most `MATCH_GUESTS_PER_HOST` of them (`cap`, the ones past the bound listed);
+   * - earned: an account with ROOM_DETECTOR, the item replaces a scanned object of THIS room that a READY, PARTIAL or SUPERSEDED matcher run of
+   *   this room names in its proposal, and its product is one of that entry's candidates (an entry without candidates, such as a question or a
+   *   box that stays, earns nothing: those picks are the user's own placements). Superseded runs count so undo/redo after a room edit works.
+   * A detached item, a re-pointed one, a swapped product, a manual placement relabelled `MATCH` all fall to "earned". All failing items are
+   * listed at once; the client turns them into MANUAL placements and saves again once, where the normal quota applies.
+   * 422 `MATCH_ORIGIN_INVALID {reason: cap | account | not-a-scan-replacement | product, itemIds}`.
+   */
+  private async assertMatchBacking(userId: string, roomId: string, stored: SceneDocument, scene: SceneDocument, roomDoc: RoomDocument): Promise<void> {
+    const refuse = (reason: 'cap' | 'account' | 'not-a-scan-replacement' | 'product', itemIds: readonly string[]) =>
+      new UnprocessableEntityException({
+        code: 'MATCH_ORIGIN_INVALID',
+        message: 'Items placed from a scan match must replace a scanned object of this room.',
+        details: { reason, itemIds: itemIds.slice(0, 64) },
+      });
+    const matched = scene.items.filter((item) => item.origin === 'MATCH');
+    if (matched.length > MATCH_PLACEMENT_CAP) throw refuse('cap', matched.map((item) => item.id));
+    if (matched.length === 0) return;
+    const linkOf = (s: SceneDocument) => new Map((s.capturedEdits ?? []).flatMap((edit) => (edit.replacedByItemId ? [[edit.replacedByItemId, edit.capturedId] as const] : [])));
+    const replaces = linkOf(scene);
+    const storedLinks = linkOf(stored);
+    const before = new Map(stored.items.map((item) => [item.id, item]));
+    // A surface guest placed on a carrier's replacement (owner decision 2026-11-15); an item that itself replaces a scanned object is a replacement.
+    const isGuest = (item: SceneDocument['items'][number]) => item.anchor === 'SURFACE' && item.parentItemId !== undefined && !replaces.has(item.id);
+    // The id whose replacement link backs an item: its own, or its parent's (the carrier's replacement) for a guest.
+    const linkIdOf = (item: SceneDocument['items'][number]) => (isGuest(item) ? item.parentItemId! : item.id);
+    // Bound per host (P3 review S2): a flat cap of MATCH guests per parent item. The guests past the bound (scene order) are listed, so the editor's
+    // demote-and-retry leaves exactly the bound and converges.
+    const perHost = new Map<string, string[]>();
+    for (const item of matched) if (isGuest(item)) perHost.set(item.parentItemId!, [...(perHost.get(item.parentItemId!) ?? []), item.id]);
+    const overBound = [...perHost.values()].flatMap((ids) => ids.slice(MATCH_GUESTS_PER_HOST));
+    if (overBound.length > 0) throw refuse('cap', overBound);
+    const wasKept = (item: SceneDocument['items'][number]) => {
+      const was = before.get(item.id);
+      if (was?.origin !== 'MATCH' || was.productId !== item.productId || was.anchor !== item.anchor) return false;
+      if (isGuest(item) && was.parentItemId !== item.parentItemId) return false;
+      const through = linkIdOf(item);
+      return replaces.has(through) && storedLinks.get(through) === replaces.get(through);
+    };
+    const inRoom = new Set(roomDoc.capturedObjects.map((o) => o.id));
+    // Every failing item is collected first, so one refusal lists them all (the editor demotes them in one go and saves again once).
+    const failing = new Map<string, 'not-a-scan-replacement' | 'account' | 'product'>();
+    const fail = (item: SceneDocument['items'][number], reason: 'not-a-scan-replacement' | 'account' | 'product') => { if (!failing.has(item.id)) failing.set(item.id, reason); };
+    for (const item of matched) {
+      const captured = replaces.get(linkIdOf(item));
+      if (captured === undefined || !inRoom.has(captured)) fail(item, 'not-a-scan-replacement');
+    }
+    // An EARNING guest also needs a parent that is itself a MATCH item of the submitted scene (P3 review S1: the free guests belong to the matcher's
+    // replacement, never to a counted one). A kept guest stays lenient: the editor demotes a swapped host while its guests stay.
+    const byId = new Map(scene.items.map((item) => [item.id, item]));
+    for (const item of matched) {
+      if (!failing.has(item.id) && isGuest(item) && !wasKept(item) && byId.get(item.parentItemId!)?.origin !== 'MATCH') fail(item, 'not-a-scan-replacement');
+    }
+    const earning = matched.filter((item) => !failing.has(item.id) && !wasKept(item));
+    if (earning.length > 0) {
+      const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { features: true } });
+      if (!user?.features.includes(UserFeature.ROOM_DETECTOR)) {
+        for (const item of earning) fail(item, 'account');
+      } else {
+        // The proposals of this room's runs (the API prunes them to a few rows per room); only an entry's own candidates back a product.
+        const runs = await this.prisma.roomMatchRun.findMany({
+          where: { roomId, userId, status: { in: ['READY', 'PARTIAL', 'SUPERSEDED'] }, proposal: { not: Prisma.DbNull } },
+          select: { proposal: true },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          take: 10,
+        });
+        const candidates = new Map<string, Set<string>>();
+        // Surface guests: the candidates of every `surface[]` entry that rested on a carrier, keyed by the carrier's captured id.
+        const guestCandidates = new Map<string, Set<string>>();
+        const collect = (into: Map<string, Set<string>>, id: unknown, list: unknown) => {
+          if (typeof id !== 'string') return;
+          const set = into.get(id) ?? new Set<string>();
+          for (const c of Array.isArray(list) ? (list as { productId?: unknown }[]) : []) if (typeof c?.productId === 'string') set.add(c.productId);
+          into.set(id, set);
+        };
+        for (const run of runs) {
+          const proposal = run.proposal as { entries?: unknown; surface?: unknown } | null;
+          if (Array.isArray(proposal?.entries)) for (const e of proposal.entries as { capturedId?: unknown; candidates?: unknown }[]) collect(candidates, e?.capturedId, e?.candidates);
+          if (Array.isArray(proposal?.surface)) for (const e of proposal.surface as { carrierId?: unknown; candidates?: unknown }[]) collect(guestCandidates, e?.carrierId, e?.candidates);
+        }
+        // A merged curtain run is placed through its leader only (its other boxes are hidden), so a member scan earns nothing by itself. An entry
+        // without candidates (KEEP, a question) earns nothing either: those picks are the user's own placements.
+        for (const item of earning) {
+          const named = (isGuest(item) ? guestCandidates : candidates).get(replaces.get(linkIdOf(item))!);
+          // A carrier (or entry) no run names is not a scan replacement the matcher proposed, for a guest as for a replacement.
+          if (!named) fail(item, 'not-a-scan-replacement');
+          else if (!named.has(item.productId)) fail(item, 'product');
+        }
+      }
+    }
+    // An earning guest whose parent fails (the editor demotes the parent to MANUAL) fails in the same pass: one demote-and-retry then converges.
+    for (const item of earning) {
+      const parentReason = isGuest(item) ? failing.get(item.parentItemId!) : undefined;
+      if (parentReason) fail(item, parentReason);
+    }
+    if (failing.size > 0) {
+      const reasons = [...failing.values()];
+      const reason = reasons.includes('not-a-scan-replacement') ? 'not-a-scan-replacement' : reasons.includes('account') ? 'account' : 'product';
+      throw refuse(reason, [...failing.keys()]);
+    }
+  }
+
+  /**
+   * LV-8 ADR-1: a new or changed `colorHex` (floor, walls, ceiling, structure finishes, baseboard and its overrides; compared with
+   * the stored scene, `changedMaterialColor`) needs `MATERIAL_COLOR_ENABLED`. Unchanged stored colours and every removal-only edit
+   * are always accepted, so a design with a stored colour stays editable and cleanable with the flag off.
+   */
+  private assertMaterialColor(stored: SceneDocument, scene: SceneDocument): void {
+    if (this.config.get('MATERIAL_COLOR_ENABLED')) return;
+    if (changedMaterialColor(stored, scene)) {
+      throw new UnprocessableEntityException({
+        code: 'FEATURE_DISABLED',
+        message: 'Free colours are not available yet.',
+        details: { feature: 'material-color-v1', flag: 'MATERIAL_COLOR_ENABLED' },
+      });
+    }
+  }
+
+  /**
+   * LV-8 ADR-1 §5.2 item 3: a new or changed zone of the family (`changedDesignZoneFamilies`: compared per zone id with the stored
+   * layer) needs its flag. Unchanged stored zones and every removal-only edit are always accepted, and so is a pure reorder (it can
+   * only repaint stored content), so a design with a stored layer stays editable and cleanable with the flag off.
+   */
+  private assertDesignFamily(stored: SceneDocument, scene: SceneDocument, family: 'zones' | 'walls' | 'openings' | 'wallOpenings'): void {
+    const spec = {
+      zones: { flag: 'DESIGN_ZONES_ENABLED', feature: 'design-zones-v1', message: 'Floor zones, ceiling zones and ceiling presets are not available yet.' },
+      walls: { flag: 'DESIGN_WALLS_ENABLED', feature: 'design-walls-v1', message: 'Wall zones, new walls and joinery are not available yet.' },
+      openings: { flag: 'DESIGN_OPENINGS_ENABLED', feature: 'design-openings-v1', message: 'Ceiling openings and designed openings are not available yet.' },
+      wallOpenings: { flag: 'DESIGN_WALL_OPENINGS_ENABLED', feature: 'design-wall-openings-v1', message: 'Wall openings are not available yet.' },
+    } as const;
+    const { flag, feature, message } = spec[family];
+    if (this.config.get(flag)) return;
+    if (changedDesignZoneFamilies(stored, scene)[family])
+      throw new UnprocessableEntityException({ code: 'FEATURE_DISABLED', message, details: { feature, flag } });
+  }
+
+  private assertDesignZones(stored: SceneDocument, scene: SceneDocument): void {
+    this.assertDesignFamily(stored, scene, 'zones');
+  }
+
+  private assertDesignWalls(stored: SceneDocument, scene: SceneDocument): void {
+    this.assertDesignFamily(stored, scene, 'walls');
+  }
+
+  private assertDesignOpenings(stored: SceneDocument, scene: SceneDocument): void {
+    this.assertDesignFamily(stored, scene, 'openings');
+  }
+
+  private assertDesignWallOpenings(stored: SceneDocument, scene: SceneDocument): void {
+    this.assertDesignFamily(stored, scene, 'wallOpenings');
+  }
+
+  /**
+   * LV-8 ADR-1 §2.1 / §3.2-§3.3: the layer's own refusals on a save, as 422 with the issue's code (`DESIGN_ZONES_OVER_CAP`,
+   * `DESIGN_VERTEX_LIMIT`, `DESIGN_ZONES_TOO_LARGE`, `DESIGN_ZONE_ID_DUPLICATE`, `DESIGN_ZONE_OVERLAPS_FACT` naming the scanned area,
+   * `DESIGN_ZONE_OUTSIDE_ROOM`, `DESIGN_ZONE_ORPHAN`, ..., and `DESIGN_CEILING_CONCEPT_CONFLICT` for any new or changed ceiling
+   * preset while Q4 is open). Only BLOCKs: a zone kept as stored (a later room edit broke it) only warns in the validation and
+   * never refuses a save. The same issues also reach the editor through `validateScene`.
+   */
+  private assertDesignLayer(stored: SceneDocument, scene: SceneDocument, designedRoom: RoomDocument, openingEnv?: CeilingOpeningEnv): void {
+    if (!scene.designZones?.length) return;
+    const blocking = designLayerIssues(scene.designZones, designOf(effectiveRoom(designedRoom, scene)), stored.designZones, openingEnv).filter((i) => i.severity === 'BLOCK');
+    const first = blocking[0];
+    if (!first) return;
+    throw new UnprocessableEntityException({
+      code: first.code,
+      message: first.message,
+      details: { ...(first.zoneIds.length ? { zoneIds: first.zoneIds } : {}), ...first.details },
     });
   }
 
@@ -913,12 +1261,58 @@ export class DesignsService {
     return { dims, priced, recess, fixtures };
   }
 
+  /**
+   * P3-7 S4: ONE catalogue load for several scenes (the member designs of a home design set): the union of the item, surface and opening product
+   * ids, the template catalogue over all items (each scene is its own stored baseline, as in `GET /designs/:id`) and the modular catalogue for all
+   * the compositions. A product used by several rooms is read once.
+   */
+  async catalogForScenes(scenes: readonly SceneDocument[], productFilter?: ReadonlySet<string>): Promise<SceneCatalogue> {
+    const items = scenes.flatMap((scene) => scene.items);
+    const ids = [
+      ...new Set([...items.map((i) => i.productId), ...scenes.flatMap((scene) => [...surfaceProductIds(scene), ...openingProductIds(scene)])]),
+    ].filter((id) => !productFilter || productFilter.has(id));
+    return this.loadCatalogue(ids, undefined, items, productFilter, { templates: true, scenes });
+  }
+
+  /**
+   * One modular catalogue for several stored scenes: the compositions of all of them, each scene being its own stored baseline (as
+   * `GET /designs/:id` loads it), in one pass of the provider's `forScene`.
+   */
+  private modularForScenes(scenes: readonly SceneDocument[], productFilter?: ReadonlySet<string>): Promise<ModularCatalog> {
+    const merged = { compositions: scenes.flatMap((s) => s.compositions ?? []) } as unknown as SceneDocument;
+    return this.modularCatalogs.forScene(merged, merged, productFilter);
+  }
+
+  /**
+   * P3-7 S4: the cost of one design against a catalogue loaded by `catalogForScenes` / `catalogFor`, exactly what `evaluate` returns as `cost`
+   * (the run lines from the same derivation) without the validation pass and without the skylight environment (neither feeds a price).
+   * `roomDoc` is the room as designed (`effectiveRoom`).
+   */
+  costOf(roomDoc: RoomDocument, scene: SceneDocument, catalogue: Pick<SceneCatalogue, 'dims' | 'priced' | 'templates'>): CostSummary {
+    const { dims, priced, templates } = catalogue;
+    const runLines = scene.kitchenRuns?.length ? this.runsOf(roomDoc, scene, dims, templates, customFurnitureBaselineOf(scene, templates).runPoses).runLines : [];
+    return summarizeCost(scene, priced, roomDoc, templates, dims, { runLines });
+  }
+
+  /** The run derivation and its parts and cost lines, once (`evaluate` and `costOf` share it, so a price and a validation never disagree). */
+  private runsOf(
+    roomDoc: RoomDocument,
+    scene: SceneDocument,
+    dims: SceneCatalogue['dims'],
+    templates: TemplateCatalog,
+    runPoses: ReturnType<typeof customFurnitureBaselineOf>['runPoses'],
+  ): { parts: ReturnType<typeof runParts>; runLines: RunCostLine[] } {
+    const { scene: derived, layout } = deriveRuns(roomDoc, scene, dims, templates, scene, runPoses);
+    const parts = runParts(roomDoc, derived, layout, templates, dims);
+    return { parts, runLines: runCostLinesOf(derived, layout, parts, templates, dims) };
+  }
+
   private async loadCatalogue(
     ids: string[],
     scene: SceneDocument | undefined,
     items: SceneDocument['items'],
     productFilter: ReadonlySet<string> | undefined,
-    options: { templates?: boolean; stored?: SceneDocument },
+    options: { templates?: boolean; stored?: SceneDocument; scenes?: readonly SceneDocument[] },
   ): Promise<SceneCatalogue> {
     const recessOn = this.config.get('RECESS_ENABLED');
     const rows = ids.length
@@ -927,6 +1321,7 @@ export class DesignsService {
           include: {
             surface: true,
             opening: true,
+            curtain: true,
             paramSpec: true,
             vendor: { select: { id: true, slug: true, companyName: true, status: true, ...PLATFORM_BINDING_SELECT } },
             category: { select: PLACEMENT_CATEGORY_SELECT },
@@ -971,6 +1366,9 @@ export class DesignsService {
         anchorType: p.anchorType,
         allowedAnchors: placement.allowedAnchors,
         carriesItems: placement.carriesItems,
+        softHostGuests: placement.softHostGuests,
+        softHostSeatFraction: placement.softHostSeatFraction,
+        name: p.name,
         categorySlug: p.category.slug,
         // Task 61 review (C2): rod-hung vs flush ceiling fixtures for the headroom warnings, as on the web.
         fixtureType: p.fixtureType,
@@ -982,6 +1380,8 @@ export class DesignsService {
         recessPlacementReason: resolved.recessPlacementReason,
         currentValidatedAsset: currentValidated,
         paramSpec,
+        // CV2-21 21a0: the curtain type, as on the web (`productDimsOf` uses it only in the perde leaf); no server rule depends on it.
+        curtain: curtainSpecOf(p.curtain, p.category.slug),
         // CV2-16d0c: a door/window product carries its spec, so the engine can tell it from an item and judge the fit.
         opening: p.opening
           ? { ...p.opening, stackHint: p.opening.stackHint === 'LEFT' || p.opening.stackHint === 'RIGHT' ? p.opening.stackHint : null }
@@ -1014,9 +1414,13 @@ export class DesignsService {
       options.templates ? this.templateCatalogFor(rows, items) : new Map(),
       // MOD-1a §5: always a catalogue (empty when no system is loaded), never absent: the engine fails open without one. The
       // provider is asked only when the submitted or the stored scene holds modular content.
-      scene && (hasModularContent(scene) || (options.stored && hasModularContent(options.stored)))
-        ? this.modularCatalogs.forScene(scene, options.stored, productFilter)
-        : Promise.resolve<ModularCatalog>(new Map()),
+      options.scenes
+        ? options.scenes.some(hasModularContent)
+          ? this.modularForScenes(options.scenes, productFilter)
+          : Promise.resolve<ModularCatalog>(new Map())
+        : scene && (hasModularContent(scene) || (options.stored && hasModularContent(options.stored)))
+          ? this.modularCatalogs.forScene(scene, options.stored, productFilter)
+          : Promise.resolve<ModularCatalog>(new Map()),
     ]);
     return { dims, priced, recess, fixtures, templates, modular, visible: shown };
   }
@@ -1068,8 +1472,9 @@ export class DesignsService {
     productFilter?: ReadonlySet<string>,
     catalogue?: SceneCatalogue,
     loadedRoom?: RoomDocument,
+    openingEnv?: CeilingOpeningEnv,
   ) {
-    const roomDoc = loadedRoom ?? RoomDocumentSchema.parse((await this.prisma.room.findUniqueOrThrow({ where: { id: roomId } })).document);
+    const roomDoc = loadedRoom ?? effectiveRoom(RoomDocumentSchema.parse((await this.prisma.room.findUniqueOrThrow({ where: { id: roomId } })).document), scene);
     const { dims, priced, templates, modular, visible } = catalogue ?? (await this.catalogFor(scene, productFilter, { templates: true, stored }));
     const baseline = customFurnitureBaselineOf(stored, templates);
     // CV3-04b review (security 2, n-7): the run parts once, from the derivation `validateScene` makes (same memory), for
@@ -1077,12 +1482,12 @@ export class DesignsService {
     let parts: ReturnType<typeof runParts> | undefined;
     let runLines: RunCostLine[] = [];
     if (scene.kitchenRuns?.length) {
-      const { scene: derived, layout } = deriveRuns(roomDoc, scene, dims, templates, scene, baseline.runPoses);
-      parts = runParts(roomDoc, derived, layout, templates, dims);
-      runLines = runCostLinesOf(derived, layout, parts, templates, dims);
+      ({ parts, runLines } = this.runsOf(roomDoc, scene, dims, templates, baseline.runPoses));
     }
+    // LV-8g: loaded here for the callers that did not (AI evaluate); only a design with a skylight pays for it.
+    const env = openingEnv ?? (hasSkylight(scene) ? await this.ceilingOpeningEnv(roomId) : undefined);
     const validation = validateScene(roomDoc, scene, dims, {
-      ...this.validationOptions(roomDoc, stored, dims, templates, { catalog: modular, visible }),
+      ...this.validationOptions(roomDoc, stored, dims, templates, { catalog: modular, visible }, env),
       ...(parts ? { runParts: parts } : {}),
     });
     // CV3-04b §7: the run lines (no price, no vendor) with their recess cutouts named by the dims.
@@ -1100,6 +1505,7 @@ export class DesignsService {
     dims: ReadonlyMap<string, ProductDims>,
     templates: TemplateCatalog | null | undefined,
     modular: { catalog: ModularCatalog; visible: ReadonlySet<string> },
+    openingEnv?: CeilingOpeningEnv,
   ): ValidationOptions {
     return {
       previousAnchors: previousAnchorsOf(stored),
@@ -1110,12 +1516,17 @@ export class DesignsService {
       previousOpeningProducts: previousOpeningProductsOf(stored),
       // CV3-03 §6.3: the stored scene's run geometry under the current room, so a room edit on unchanged run content
       // only warns (`runGeometryBaselineOf`).
-      previousCustomFurniture: { ...customFurnitureBaselineOf(stored, templates ?? null), geometry: runGeometryBaselineOf(roomDoc, stored, dims, templates) },
+      previousCustomFurniture: { ...customFurnitureBaselineOf(stored, templates ?? null), geometry: runGeometryBaselineOf(effectiveRoom(roomDoc, stored), stored, dims, templates) },
+      // LV-8 ADR-1: the stored layer is the baseline of the layer's issues (a zone kept as stored only warns).
+      ...(stored.designZones ? { previousDesignZones: stored.designZones } : {}),
+      // LV-8g: the skylight rules (items kept as stored only warn; top storey and stairwell facts). Read only when the layer holds a skylight.
+      previousItems: stored.items,
+      ...(openingEnv ? { ceilingOpeningEnv: openingEnv } : {}),
       templates: templates ?? undefined,
       // MOD-1a §5: the modular catalogue is always passed (an empty one gives COMPOSITION_SYSTEM_UNKNOWN), and so are the
       // products the reader may see (the public-visibility set of this load).
       modular: modular.catalog,
-      previousModular: modularBaselineOf(stored, modular.catalog, { room: roomDoc, visibleProductIds: modular.visible }),
+      previousModular: modularBaselineOf(stored, modular.catalog, { room: effectiveRoom(roomDoc, stored), visibleProductIds: modular.visible }),
       visibleProductIds: modular.visible,
     };
   }
@@ -1123,6 +1534,7 @@ export class DesignsService {
   /** The room's document (AI-04 needs it next to the design). */
   async roomDocument(roomId: string): Promise<RoomDocument> {
     const room = await this.prisma.room.findUniqueOrThrow({ where: { id: roomId } });
+    // raw-room: the facts, for callers that pair them with a scene and pass both through effectiveRoom (AI-04 propose and review)
     return RoomDocumentSchema.parse(room.document);
   }
 
@@ -1136,6 +1548,8 @@ export class DesignsService {
     return {
       id: d.id,
       roomId: d.roomId,
+      homeId: d.homeId,
+      homeDesignId: d.homeDesignId,
       name: d.name,
       version: d.version,
       itemCount: d.itemCount,

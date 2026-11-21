@@ -6,6 +6,7 @@ import { colors, spacing } from '../theme';
 import { MAX_FONT_SCALE } from '../ui/fontScale';
 import { ColorSwatch } from './RoomColorsCard';
 import { captureLocale } from './captureCategoryName';
+import { isPlacedCaptureObject } from './objectSource';
 import type { CaptureAttributes, CaptureRoomInput } from './types';
 
 const buildingParts = [
@@ -48,7 +49,7 @@ export function ObjectTypePicker({ original, attrs, category, disabled, onChange
   const locale = captureLocale();
   const [query, setQuery] = useState('');
   const candidateKey = toCaptureKey(original.category, attrs, original.rawCategory);
-  const anchorAllowed = (key: string) => original.source !== 'MANUAL' || !!getCaptureKeyDef(key)?.allowedAnchors.includes(effectiveAnchor(original));
+  const anchorAllowed = (key: string) => !isPlacedCaptureObject(original) || !!getCaptureKeyDef(key)?.allowedAnchors.includes(effectiveAnchor(original));
   const eligible = (key: string) => key !== original.category && pickable(key)
     && anchorAllowed(key);
   const suggestions = retypeCandidates(candidateKey, locale).filter(eligible).slice(0, 8);

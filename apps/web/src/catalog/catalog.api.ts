@@ -40,8 +40,33 @@ export interface ProductCard {
   category: { id: string; slug: string; name: string };
   /** CV2-05v-2a: colour/material/size siblings; null (or absent on older payloads) without an effective family. */
   family?: ProductCardFamily | null;
-  /** MOD-4: the ACTIVE modular system this product belongs to; null without one or with the flag off. */
-  modular: { systemId: string; slug: string; name: string } | null;
+  /**
+   * MOD-4: the ACTIVE modular system this product belongs to; null without one or with the flag off. MOD-8: `series` is
+   * set only on a `collapseSeries` listing (the card stands for the whole series); absent/null everywhere else.
+   */
+  modular: { systemId: string; slug: string; name: string; series?: ProductModularSeries | null } | null;
+}
+
+/** MOD-8: a finish of a series card (only finishes that build at least one preset). */
+export interface ProductModularSeriesFinish {
+  key: string;
+  labelTr: string;
+  labelEn: string;
+  /** Lowercase #rrggbb, or null for a finish without a colour. */
+  colourHex: string | null;
+}
+
+/** MOD-8: the series block of a collapsed modular card. */
+export interface ProductModularSeries {
+  /** Module keys with at least one visible mapped product. */
+  moduleCount: number;
+  /** At most six, in revision order. */
+  finishes: ProductModularSeriesFinish[];
+  /** All such finishes (for "+N"). */
+  finishCount: number;
+  /** Lowest matching module price (a module price, not a sofa price). */
+  priceMin: number;
+  currency: string;
 }
 
 export interface ProductPage {
@@ -254,10 +279,35 @@ export function withDefaultKind(query: ProductQuery): ProductQuery {
   return { ...query, kind: 'OBJECT' };
 }
 
-export const useProducts = (query: ProductQuery) =>
+/**
+ * MOD-8: the `/products` request path. `collapseSeries` is a per-caller opt-in (shop grid/category, search results, the
+ * editor's main add list), never part of `ProductQuery`, so it is not written into a page URL and facet, suggestion and
+ * picker queries keep single modules.
+ */
+export function productsPath(query: ProductQuery, collapseSeries = false): string {
+  const params = toSearchParams(withDefaultKind(query));
+  if (collapseSeries) params.set('collapseSeries', 'true');
+  return `/products?${params}`;
+}
+
+export const useProducts = (query: ProductQuery, options: { collapseSeries?: boolean } = {}) => {
+  const collapseSeries = options.collapseSeries === true;
+  return useQuery({
+    // MOD-8: the key carries the opt-in, so a collapsed and a per-module page never share a cache entry.
+    queryKey: collapseSeries ? ['products', query, { collapseSeries }] : ['products', query],
+    queryFn: () => api<ProductPage>(productsPath(query, collapseSeries)),
+    placeholderData: keepPreviousData,
+  });
+};
+
+/** Search-as-you-type: the first few products for what is typed (nothing below two letters). */
+export const useProductSuggestions = (q: string) =>
   useQuery({
-    queryKey: ['products', query],
-    queryFn: () => api<ProductPage>(`/products?${toSearchParams(withDefaultKind(query))}`),
+    queryKey: ['products', 'suggest', q],
+    queryFn: () =>
+      api<ProductPage>(`/products?${toSearchParams(withDefaultKind({ q, pageSize: 5 }))}`),
+    enabled: q.trim().length >= 2,
+    staleTime: 60_000,
     placeholderData: keepPreviousData,
   });
 
@@ -268,15 +318,20 @@ export const nextProductPage = (last: ProductPage): number | undefined =>
 /** Same listing, loaded a page at a time (the in-editor catalog panel's "Daha fazla göster"). */
 export const useInfiniteProducts = (
   query: Omit<ProductQuery, 'page'>,
-  /** Task 60-D: the editor catalogue keeps its pages longer so a reopen restores them without a refetch burst. */
-  options: { staleTime?: number; gcTime?: number; enabled?: boolean } = {},
+  /**
+   * Task 60-D: the editor catalogue keeps its pages longer so a reopen restores them without a refetch burst.
+   * MOD-8: `collapseSeries` lists one card per modular series (opt-in per caller, see `productsPath`).
+   */
+  { collapseSeries = false, ...options }: {
+    staleTime?: number;
+    gcTime?: number;
+    enabled?: boolean;
+    collapseSeries?: boolean;
+  } = {},
 ) =>
   useInfiniteQuery({
-    queryKey: ['products', 'infinite', query],
-    queryFn: ({ pageParam }) =>
-      api<ProductPage>(
-        `/products?${toSearchParams(withDefaultKind({ ...query, page: pageParam }))}`,
-      ),
+    queryKey: collapseSeries ? ['products', 'infinite', query, { collapseSeries }] : ['products', 'infinite', query],
+    queryFn: ({ pageParam }) => api<ProductPage>(productsPath({ ...query, page: pageParam }, collapseSeries)),
     initialPageParam: 1,
     getNextPageParam: nextProductPage,
     placeholderData: keepPreviousData,

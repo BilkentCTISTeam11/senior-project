@@ -9,11 +9,23 @@ import { DESIGN_BODY_LIMIT } from '@keyif/scene-schema';
  */
 const express = createRequire(createRequire(__filename).resolve('@nestjs/platform-express'))('express') as {
   json: (options: { limit: number | string }) => RequestHandler;
+  raw: (options: { type: string; limit: number | string }) => RequestHandler;
   urlencoded: (options: { extended: boolean; limit: number | string }) => RequestHandler;
 };
 
 /** Exactly `PUT /api/v1/designs/:id` and `POST /api/v1/designs/:id/check`: the design save body (CV3-01a Part F). */
 const DESIGN_ROUTE = /^\/api\/v1\/designs\/[0-9a-fA-F-]{36}(\/check)?$/;
+/** Exactly `PUT /api/v1/capture/rooms/:roomId/object-crops/:objectRef/:index`: one object crop as a raw JPEG (M9-1b3). */
+const CROP_ROUTE = /^\/api\/v1\/capture\/rooms\/[0-9a-fA-F-]{36}\/object-crops\/[0-9a-fA-F-]{36}\/\d{1,2}$/;
+/** M9-1c2: `.../object-crops/:objectRef/gen/:index`, a generation photo (raw JPEG up to 1 MB). */
+const GEN_CROP_ROUTE = /^\/api\/v1\/capture\/rooms\/[0-9a-fA-F-]{36}\/object-crops\/[0-9a-fA-F-]{36}\/gen\/\d{1,2}$/;
+export const CROP_BODY_LIMIT = 204_800;
+export const GEN_CROP_BODY_LIMIT = 1_048_576;
+
+export function isCropBodyRoute(method: string, path: string): boolean {
+  return method === 'PUT' && (CROP_ROUTE.test(path) || GEN_CROP_ROUTE.test(path));
+}
+
 export const DEFAULT_BODY_LIMIT = 100 * 1024;
 export const PROPOSE_BODY_LIMIT = 16 * 1024 * 1024;
 const PROPOSE_ROUTE = /^\/api\/v1\/designs\/[0-9a-fA-F-]{36}\/ai\/propose$/;
@@ -36,6 +48,7 @@ export const MAX_BODY_DEPTH = 64;
  * (the global validation pipe and serialisers recurse and would answer 500 on a few thousand levels).
  */
 export function jsonDepthExceeds(value: unknown, max = MAX_BODY_DEPTH): boolean {
+  if (Buffer.isBuffer(value)) return false; // a raw body (object crop) has no nesting
   const stack: [unknown, number][] = [[value, 1]];
   while (stack.length) {
     const [node, depth] = stack.pop()!;
@@ -61,6 +74,32 @@ export function configureBodyParsers(app: INestApplication): void {
   app.use(function proposeBodyParser(req: Request, res: Response, next: NextFunction) {
     if (isProposeBodyRoute(req.method, req.path)) proposeJson(req, res, next);
     else next();
+  });
+  // M9-1b3: the crop route only. A declared Content-Length over 200 KB is refused before any body byte is read; the raw
+  // parser's own limit covers a chunked body. Other content types on this route leave `req.body` unset (the handler answers 400).
+  const cropRaw = express.raw({ type: 'image/jpeg', limit: CROP_BODY_LIMIT });
+  const genCropRaw = express.raw({ type: 'image/jpeg', limit: GEN_CROP_BODY_LIMIT });
+  app.use(function cropBodyParser(req: Request, res: Response, next: NextFunction) {
+    if (!isCropBodyRoute(req.method, req.path)) return next();
+    // Parsing runs before the auth guard: no bearer token, no buffering (the guard still validates the token itself).
+    if (!/^Bearer\s+\S+/i.test(req.headers.authorization ?? '')) {
+      res.status(401).json({ statusCode: 401, code: 'UNAUTHORIZED', message: 'Authentication is required.' });
+      return;
+    }
+    const declared = Number(req.headers['content-length']);
+    const tooLarge = () => res.status(413).json({ statusCode: 413, code: 'PAYLOAD_TOO_LARGE', message: 'The request body is too large.' });
+    const isGen = GEN_CROP_ROUTE.test(req.path);
+    if (Number.isFinite(declared) && declared > (isGen ? GEN_CROP_BODY_LIMIT : CROP_BODY_LIMIT)) {
+      tooLarge();
+      return;
+    }
+    (isGen ? genCropRaw : cropRaw)(req, res, (err?: unknown) => {
+      if ((err as { type?: string } | undefined)?.type === 'entity.too.large') {
+        tooLarge();
+        return;
+      }
+      next(err);
+    });
   });
   const designJson = express.json({ limit: DESIGN_BODY_LIMIT });
   app.use(function designBodyParser(req: Request, res: Response, next: NextFunction) {

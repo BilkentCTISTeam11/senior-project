@@ -81,7 +81,7 @@ CI (`.github/workflows/ci.yml`) runs the first two groups, the generated API cli
 
 ### Worker: scan repair (AI-08)
 
-With `BLENDER_MODE=local|docker` the worker analyses vendor scans and may create a repaired, non-current version for admin review. Before/after
+With `BLENDER_MODE=local|docker|runner` (the live composition uses `runner`: a locked-down Blender container connected to the worker's socket, OC-02; its runner's unit tests run with `pnpm --filter @keyif/worker test` when Python 3.9+ is on PATH, and `infra/docker/blender-runner-it.sh` is the opt-in container check) the worker analyses vendor scans and may create a repaired, non-current version for admin review. Before/after
 review PNGs are written to a **private** bucket named by `S3_REVIEW_BUCKET` (worker and API; create it yourself, never the public asset bucket).
 Without it the repair still runs but no previews exist; the worker logs a warning at start-up and per job. Timeouts: `REPAIR_TASK_TIMEOUT_MS`,
 `SCAN_CHECKPOINT_TIMEOUT_MS` (see `.env.example`). The Blender scripts are verified on synthetic fixtures with a real Blender:

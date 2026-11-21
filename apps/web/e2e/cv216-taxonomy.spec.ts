@@ -63,8 +63,7 @@ test('thin new categories stay out of the public tree and its filters; ?sparse=1
   // The discover page and the search filters never show a hidden one.
   await page.goto('/search');
   await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: /Filtre/ }).click();
-  const filters = page.getByRole('dialog', { name: /Filtre/ });
+  const filters = await openFilters(page);
   await expect(filters.getByRole('button', { name: 'Aydınlatma', exact: true })).toBeVisible();
   if (!pub.some((n) => n.slug === 'tasarim-uygulamalari'))
     await expect(
@@ -349,3 +348,12 @@ test('a PANEL light lights the room at night; desktop `high` draws it as an area
     await request.delete(`/api/v1/rooms/${f.roomId}`, { headers: f.headers });
   }
 });
+
+/** The listing filters: the left column from md up, the "Filtrele" sheet on phones. */
+async function openFilters(page: Page) {
+  if ((page.viewportSize()?.width ?? 1280) < 768) {
+    await page.getByRole('button', { name: /^Filtrele/ }).click();
+    return page.getByRole('dialog', { name: 'Filtreler' });
+  }
+  return page.getByRole('complementary', { name: 'Filtreler' });
+}

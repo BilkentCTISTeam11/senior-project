@@ -12,7 +12,9 @@ import { LoginDto, RefreshDto, RegisterUserDto, RegisterVendorDto, VerifyEmailDt
 import { AcceptVendorInviteDto, ChangePasswordDto, ForgotPasswordDto, ResetPasswordDto } from './dto/auth.dto';
 import { SessionResponse, TokenPairResponse } from './dto/auth.response';
 
-const REFRESH_COOKIE = 'keyif_rt';
+export const REFRESH_COOKIE = 'keyif_rt';
+/** The cookie is scoped to the auth routes; clearing it must name the same path. */
+export const REFRESH_COOKIE_PATH = '/api/v1/auth';
 
 @ApiTags('auth')
 @ApiDefaultResponse({ type: ApiErrorDto })
@@ -145,7 +147,7 @@ export class AuthController {
     @Res({ passthrough: true }) res: Response,
   ): Promise<void> {
     await this.auth.logout(dto.refreshToken ?? (req.cookies?.[REFRESH_COOKIE] as string | undefined));
-    res.clearCookie(REFRESH_COOKIE, { path: '/api/v1/auth' });
+    res.clearCookie(REFRESH_COOKIE, { path: REFRESH_COOKIE_PATH });
   }
 
   @Public()

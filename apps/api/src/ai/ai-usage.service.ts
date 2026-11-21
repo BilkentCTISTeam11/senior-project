@@ -2,25 +2,55 @@ import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { AI_PRICING_VERSION, aiCostMicroUsd } from './ai-pricing';
 import { AiError } from './ai.errors';
-import type { AiCallRecord, AiFeature, AiOperationUsage } from './ai.types';
+import type { AiCallRecord, AiFeature, AiOperationUsage, AiSpendScope } from './ai.types';
+
+/** The UTC calendar month containing `now`, as a `createdAt` range. */
+function monthOf(now: Date): { gte: Date; lt: Date } {
+  return { gte: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)), lt: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)) };
+}
 
 @Injectable()
 export class AiUsageService {
   private readonly logger = new Logger(AiUsageService.name);
   constructor(private readonly prisma: PrismaService) {}
 
-  /** Sum of billed cost in the UTC calendar month containing `now`. Rows with unknown usage carry a conservative estimate when the call may have been billed (aborts, timeouts). */
-  async monthlySpendMicroUsd(now: Date = new Date()): Promise<bigint> {
+  /**
+   * Sum of billed cost in the UTC calendar month containing `now`. Rows with unknown usage carry a conservative estimate when the
+   * call may have been billed (aborts, timeouts). Without a scope it sums every row (the whole-app figure of the admin costs page);
+   * This unscoped sum is what the whole-app ceiling (`AI_MONTHLY_BUDGET_USD`) is checked against, capture rows included (D2: one
+   * hard total). OC-04: `{ features }` sums only those features (the all-capture ceiling).
+   */
+  async monthlySpendMicroUsd(now?: Date): Promise<bigint>;
+  async monthlySpendMicroUsd(scope: AiSpendScope, now?: Date): Promise<bigint>;
+  async monthlySpendMicroUsd(scopeOrNow?: AiSpendScope | Date, at?: Date): Promise<bigint> {
+    const scope = scopeOrNow instanceof Date ? undefined : scopeOrNow;
+    const now = (scopeOrNow instanceof Date ? scopeOrNow : at) ?? new Date();
     try {
-      const from = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
-      const to = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
+      const feature = scope ? { in: [...scope.features] } : undefined;
       const sum = await this.prisma.aiCall.aggregate({
         _sum: { costMicroUsd: true },
-        where: { createdAt: { gte: from, lt: to } },
+        where: { ...(feature ? { feature } : {}), createdAt: monthOf(now) },
       });
       return sum._sum.costMicroUsd ?? 0n;
     } catch {
       this.logger.error({ code: 'AI_ACCOUNTING_FAILED', reason: 'monthly_spend_read' });
+      throw new AiError('AI_ACCOUNTING_FAILED');
+    }
+  }
+
+  /**
+   * OC-04: one vendor's billed cost over the given features in the UTC calendar month containing `now` (the per-vendor capture
+   * ceiling). Rows recorded detached (a vendor that no longer exists) are not seen here, only in the feature-wide sum.
+   */
+  async vendorMonthlySpendMicroUsd(vendorId: string, features: readonly AiFeature[], now: Date = new Date()): Promise<bigint> {
+    try {
+      const sum = await this.prisma.aiCall.aggregate({
+        _sum: { costMicroUsd: true },
+        where: { vendorId, feature: { in: [...features] }, createdAt: monthOf(now) },
+      });
+      return sum._sum.costMicroUsd ?? 0n;
+    } catch {
+      this.logger.error({ code: 'AI_ACCOUNTING_FAILED', reason: 'vendor_monthly_spend_read' });
       throw new AiError('AI_ACCOUNTING_FAILED');
     }
   }

@@ -1,6 +1,7 @@
 import { SurfaceSpecFields, surfaceWasteProblems } from '../../vendor/SurfaceSpecFields';
+import { CurtainTypeField } from '../../vendor/CurtainTypeField';
 import { OpeningSpecFields, openingSpecBody, openingSpecProblems } from '../../vendor/OpeningSpecFields';
-import { defaultSurface, type SurfaceSpec, type OpeningSpec } from '../../vendor/products.api';
+import { defaultSurface, type CurtainType, type SurfaceSpec, type OpeningSpec } from '../../vendor/products.api';
 import { VendorListingAssistant, type ListingDraft } from '../../vendor/components/VendorListingAssistant';
 import { VendorFamilyCard } from '../../vendor/components/FamilyContext';
 import {
@@ -68,6 +69,8 @@ interface ProductFormState {
   kind: 'OBJECT' | 'SURFACE';
   surface: SurfaceSpec;
   opening?: OpeningSpec;
+  /** CV2-21: '' = not set. Sent (and required to publish) only while the leaf category is perde. */
+  curtainType: CurtainType | '';
   name: string;
   description: string;
   categoryId: string;
@@ -135,6 +138,7 @@ function formatFileSize(bytes: number | null): string {
 const emptyForm = (): ProductFormState => ({
   kind: 'OBJECT',
   surface: defaultSurface(),
+  curtainType: '',
   name: '',
   description: '',
   categoryId: '',
@@ -170,7 +174,7 @@ function findCategoryPath(
   return null;
 }
 
-function inputFromForm(form: ProductFormState): ProductInput {
+function inputFromForm(form: ProductFormState, isCurtain: boolean): ProductInput {
   return {
     kind: form.kind,
     surface:
@@ -196,6 +200,9 @@ function inputFromForm(form: ProductFormState): ProductInput {
         : undefined,
     // CV2-16g1b-1a-i: only the vendor-writable fields (never `productId` or the importer-only `slideMode` the row was hydrated with).
     opening: form.kind === 'OBJECT' ? (form.opening ? openingSpecBody(form.opening) : null) : undefined,
+    // CV2-21: only a perde OBJECT sends the type field (an unset choice removes it). Elsewhere it is left out, so a row kept from an
+    // earlier perde category is never touched (R8 option a).
+    curtain: form.kind === 'OBJECT' && isCurtain ? (form.curtainType ? { curtainType: form.curtainType } : null) : undefined,
     name: form.name.trim(),
     description: form.description.trim() || undefined,
     categoryId: form.categoryId,
@@ -282,6 +289,7 @@ export function VendorProductEditPage() {
       kind: value.kind ?? 'OBJECT',
       surface: value.surface ?? defaultSurface(),
       opening: value.opening ?? undefined,
+      curtainType: value.curtain?.curtainType ?? '',
       name: value.name,
       description: value.description ?? '',
       categoryId: value.categoryId,
@@ -325,6 +333,8 @@ export function VendorProductEditPage() {
     categories.data && form.categoryPath.length
       ? nodeAtPath(categories.data, form.categoryPath, form.categoryPath.length - 1)
       : undefined;
+  // CV2-21: the type field belongs to the perde leaf only (stor and jaluzi have their own categories).
+  const isCurtain = form.kind === 'OBJECT' && leafCategory?.slug === 'perde';
   const showFixture =
     rootCategory?.slug === 'aydinlatma' ||
     form.anchorType === 'CEILING' ||
@@ -334,7 +344,7 @@ export function VendorProductEditPage() {
   const visibleCategoryLevels = categoryLevels(categoryTree, form.categoryPath);
   const busy = create.isPending || update.isPending || activate.isPending;
 
-  const validate = (): boolean => {
+  const validate = (publish = false): boolean => {
     const next: FormErrors = {};
     const nameLength = form.name.trim().length;
     if (nameLength < 2 || nameLength > 140) next.name = t('vendorProducts.validation.name');
@@ -366,6 +376,9 @@ export function VendorProductEditPage() {
       ).length
     )
       next.opening = t('surfaceProducts.openingInvalid');
+    // CV2-21 (R8): a type is required to publish a curtain; a draft may stay untyped, and an ACTIVE untyped listing stays editable
+    // (the API returns early for an already ACTIVE listing, so its re-publish is not gated here either).
+    if (publish && isCurtain && !form.curtainType && product.data?.status !== 'ACTIVE') next.curtainType = t('vendorProducts.validation.curtainType');
     if (form.kind === 'SURFACE' && Object.keys(surfaceWasteProblems(form.surface)).length)
       next.surface = t('surfaceProducts.wasteRange');
     if (form.materials.length > 12) next.materials = t('vendorProducts.validation.chips');
@@ -396,6 +409,11 @@ export function VendorProductEditPage() {
   };
 
   const mapServerErrors = (error: unknown) => {
+    // CV2-21: the API refuses to activate a perde without a type (it checks the stored row), shown next to the field.
+    if (isApiError(error) && error.code === 'CURTAIN_TYPE_REQUIRED') {
+      setErrors((current) => ({ ...current, curtainType: t('vendorProducts.validation.curtainType') }));
+      return;
+    }
     if (!isApiError(error) || error.code !== 'VALIDATION_FAILED' || !Array.isArray(error.details))
       return;
     const fields: (keyof ProductFormState)[] = [
@@ -435,12 +453,15 @@ export function VendorProductEditPage() {
   const save = async (publish: boolean) => {
     setServerError(undefined);
     setSaveStatus('');
-    if (!validate()) return;
+    if (!validate(publish)) return;
     try {
-      const input = inputFromForm({
-        ...form,
-        fixtureType: showFixture ? form.fixtureType : 'NONE',
-      });
+      const input = inputFromForm(
+        {
+          ...form,
+          fixtureType: showFixture ? form.fixtureType : 'NONE',
+        },
+        isCurtain,
+      );
       const saved = id ? await update.mutateAsync({ id, input }) : await create.mutateAsync(input);
       if (id) {
         setForm((current) => ({
@@ -794,6 +815,13 @@ export function VendorProductEditPage() {
               productId={id}
               textures={product.data?.surface}
               categorySlug={leafCategory?.slug}
+            />
+          )}
+          {isCurtain && (
+            <CurtainTypeField
+              value={form.curtainType}
+              onChange={(v) => setField('curtainType', v)}
+              error={errors.curtainType}
             />
           )}
           {form.kind === 'OBJECT' && form.opening && (

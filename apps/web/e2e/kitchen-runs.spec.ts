@@ -210,14 +210,18 @@ test('run modules fade with their wall; free floor furniture stays; the save dec
   const request = page.waitForRequest((r) => r.method() === 'PUT' && /\/api\/v1\/designs\//.test(r.url()));
   await store(page, 's.getState().setFloor("floor/walnut")');
   await page.getByRole('button', { name: 'Kaydet' }).click();
-  expect((await request).headers()['x-scene-capabilities']).toBe('custom-furniture-v1,custom-furniture-v2');
+  // Other features (the ceiling recess) add their own capabilities; this test is about the two furniture ones.
+  const capabilities = ((await request).headers()['x-scene-capabilities'] ?? '').split(',');
+  expect(capabilities).toEqual(expect.arrayContaining(['custom-furniture-v1', 'custom-furniture-v2']));
 });
 
 test('CV3-03d: a partition run renders on its face and never fades, while a room-wall run fades with its wall', async ({ page }) => {
   test.setTimeout(120_000);
   const floor = ((await (await page.request.get('/api/v1/products?has3d=true&pageSize=40')).json()) as {
-    items: { id: string; anchorType: string; width: number; depth: number }[];
-  }).items.filter((p) => p.anchorType === 'FLOOR' && p.width <= 1.2 && p.depth <= 1);
+    items: { id: string; anchorType: string; width: number; depth: number; height: number }[];
+    // The wall unit hangs top-aligned under the 2.6 m ceiling (1.45 + height, clipped): a module taller than 1.15 m
+    // (a floor lamp, a wardrobe) would sit lower than the line's 1.45 m bottom, so the test uses a low product.
+  }).items.filter((p) => p.anchorType === 'FLOOR' && p.width <= 1.2 && p.depth <= 1 && p.height <= 1);
   await setup(page, { structures: [{ id: 'p', kind: 'WALL', shape: 'RECT', x: 2, z: 1.6, width: 2, depth: 0.1, rotationY: 0 }] });
   await waitForR3f(page);
   // A run on each room wall and one on each partition face, one member each; poses are derived on load.
@@ -362,11 +366,12 @@ test('CV3-04c: run parts render, fade with their wall (the partition run never),
   expect(await tapFromAbove(page, { x: sink[0], y: 0.86, z: 0.5 })).toBe('perf-03'); // in front of the wall units
   expect(await tapFromAbove(page, { x: 2.35, y: 0.86, z: 0.615 }, 0.5)).toBeNull();
 
-  // §8.9: the CostSheet lists the run quantities (custom furniture on).
+  // §8.9 (05a5d): the CostSheet lists the run quantities inside the estimate group, which replaces the quote-only rows.
   await store(page, 's.getState().openSheet("cost")');
-  const rows = page.getByTestId('cost-run-lines').locator('li');
+  await expect(page.getByTestId('cost-run-lines')).toHaveCount(0);
+  const rows = page.getByTestId('cost-estimate-line').filter({ hasText: /^(Tezgâh|Baza|Korniş)/ });
   await expect(rows).toHaveCount(12);
-  await expect(rows.first()).toHaveText(/^Tezgâh · Meşe laminat · \d+,\d{2} m · \d+ ek$/);
+  await expect(rows.first()).toHaveText(/^Tezgâh · Meşe laminat · \d+,\d{2} m · \d+ ek · Dizi \d+, (Alt|Üst)/);
   await store(page, 's.getState().openSheet(null)');
 
   // The share page draws the same layer (read-only): its own route, with the kitchen loaded into its store.

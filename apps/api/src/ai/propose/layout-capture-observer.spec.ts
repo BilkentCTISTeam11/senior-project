@@ -74,7 +74,7 @@ describe('AI-19 F AI_CAPTURE_LAYOUT_DIR', () => {
 
   it('fails closed in production, for a relative path and inside a git checkout', () => {
     const dir = scratch();
-    expect(() => validateEnv({ ...ENV_BASE, NODE_ENV: 'production', AI_CAPTURE_LAYOUT_DIR: dir })).toThrow(/refused in production/);
+    expect(() => validateEnv({ ...ENV_BASE, NODE_ENV: 'production', CONSENT_EVIDENCE_HMAC_KEY: 'c'.repeat(32), AI_CAPTURE_LAYOUT_DIR: dir })).toThrow(/refused in production/);
     expect(() => validateEnv({ ...ENV_BASE, AI_CAPTURE_LAYOUT_DIR: 'tmp/captures' })).toThrow(/absolute/);
     expect(() => validateEnv({ ...ENV_BASE, AI_CAPTURE_LAYOUT_DIR: join(REPO, 'apps/api/tmp-captures') })).toThrow(/outside any git checkout/);
     expect(insideGitCheckout(join(REPO, 'does/not/exist'))).toBe(true);

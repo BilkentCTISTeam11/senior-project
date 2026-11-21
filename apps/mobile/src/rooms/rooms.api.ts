@@ -20,15 +20,18 @@ export async function confirmCaptureCheck(id: string, key: string, checkedAt: st
   await unwrap(client.POST('/api/v1/rooms/{id}/capture-checks/{key}/confirm', { params: { path: { id, key } }, body: { checkedAt } }));
   await queryClient.invalidateQueries({ queryKey: roomsKey });
 }
-export async function changeCapturedObjectType(id: string, objectId: string, category: string) {
-  await unwrap(client.PATCH('/api/v1/rooms/{id}/captured-objects/{objectId}', { params: { path: { id, objectId } }, body: { category } }));
+/** Retypes a captured object for every design of the room; resolves with the updated room (its new `updatedAt`). */
+export async function changeCapturedObjectType(id: string, objectId: string, category: string): Promise<Room> {
+  const room = await unwrap<Room>(client.PATCH('/api/v1/rooms/{id}/captured-objects/{objectId}', { params: { path: { id, objectId } }, body: { category } }));
   await queryClient.invalidateQueries({ queryKey: roomsKey });
+  return room;
 }
 export const useTemplates = () => useQuery({ queryKey: ['room-templates'], queryFn: () => unwrap<Room[]>(client.GET('/api/v1/rooms/templates')), staleTime: 300_000 });
 export async function refreshRooms() {
   await Promise.all([
     queryClient.invalidateQueries({ queryKey: roomsKey }),
     queryClient.invalidateQueries({ queryKey: designsKey }),
+    queryClient.invalidateQueries({ queryKey: ['homes', 'list'], exact: true }),
     queryClient.invalidateQueries({ queryKey: ['me'] }),
   ]);
 }
@@ -98,6 +101,9 @@ export function draftRoom(input: AiRoomDraftInput, signal?: AbortSignal) {
 export async function renameRoom(id: string, name: string) {
   await unwrap(client.PATCH('/api/v1/rooms/{id}', { params: { path: { id } }, body: { name } }));
   await refreshRooms();
+  // A rename now bumps the home's version on the server (it can change the home's shown name): a cached home detail would
+  // carry a stale base and answer 409 on its next write.
+  await queryClient.invalidateQueries({ queryKey: ['homes'] });
 }
 export async function deleteRoom(id: string) {
   const owner = useSession.getState().principal?.id;

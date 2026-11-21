@@ -392,6 +392,13 @@ describe('CandidateQueryService opening slots', () => {
     expect((await run(doorRow({ opening: { openingType: 'WINDOW' } }))).emptyReason).toBe('NO_FIT');
     expect((await run(doorRow({ opening: null }))).emptyReason).toBe('NO_USABLE_ASSET');
   });
+  it('CV2-16g1b-1a-ii: a barn is fitted by its hole (clear size), the frame size shown is the hole; other slide modes by the outer size', async () => {
+    const barn = doorRow({ width: 1, height: 2.2, opening: { openingType: 'DOOR', operation: 'SLIDING', slideMode: 'SURFACE', clearWidth: 0.92, clearHeight: 2.1 } });
+    expect((await run(barn)).candidates[0]).toMatchObject({ opening: { type: 'DOOR', frameSizeM: [0.92, 2.1] } });
+    // the leaf size alone (1.0 x 2.2) is not within 5 cm of the 0.9 x 2.1 opening, the hole is
+    expect((await run(doorRow({ width: 1, height: 2.2, opening: { openingType: 'DOOR', operation: 'SLIDING', slideMode: 'IN_FRAME', clearWidth: 0.92, clearHeight: 2.1 } }))).emptyReason).toBe('NO_FIT');
+    expect((await run(doorRow({ width: 0.92, opening: { openingType: 'DOOR', operation: 'SLIDING', slideMode: 'POCKET', clearWidth: 0.7, clearHeight: 1.5 } }))).candidates[0]).toMatchObject({ opening: { frameSizeM: [0.92, 2.1] } });
+  });
   it('never offers an opening product to a plain furniture slot', async () => {
     const r = await harness({ pages: [['d']], rows: [doorRow()] }).service.candidatesFor(objectSlot(), ctx());
     expect(r.candidates).toEqual([]);

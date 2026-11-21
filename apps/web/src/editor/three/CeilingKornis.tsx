@@ -1,9 +1,10 @@
 import { useFrame } from '@react-three/fiber';
-import { useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { type Group } from 'three';
 import { type CurtainRail, type RoomDocument } from '@keyif/scene-schema';
-import { CURTAIN_RAIL_STANDOFF, ROD_DROP, railHeight, railMount, wallsOf } from '@keyif/scene-engine';
+import { CURTAIN_RAIL_STANDOFF, ROD_DROP, railHeight, railMount, wallsOf, type WallSegment } from '@keyif/scene-engine';
 import { applyItemFade, itemFadeAlpha } from './shellFade';
+import { isLayeredRail, layeredKornisGeometry } from './railLayerGeometry';
 
 /** The track's own height and depth (its top is flush with the ceiling). */
 const TRACK_HEIGHT = 0.026;
@@ -21,6 +22,8 @@ const COLOR = '#d8d8d4';
  */
 export function CeilingKornis({ room, rails }: { room: RoomDocument; rails: readonly CurtainRail[] | undefined }) {
   const group = useRef<Group>(null);
+  // LV-8i: untagged on purpose: it only GHOSTS with the ceiling (`CEILING_ITEM_GHOST`, never `visible = false`) and the legacy snapshot test pins
+  // its userData; the render restores its materials through `itemOpacity` (see `tagging.fade.test.tsx`).
   const faded = useRef(1);
   useFrame(() => {
     const g = group.current;
@@ -59,6 +62,8 @@ export function CeilingKornis({ room, rails }: { room: RoomDocument; rails: read
           y,
           wall.start[1] + wall.dir[1] * a + wall.inwardNormal[1] * CURTAIN_RAIL_STANDOFF,
         ];
+        // CV2-21b: two or three layers take the layered path; no layers or one layer keep the original meshes below, unchanged.
+        if (isLayeredRail(r)) return <LayeredKornis key={`kornis-${r.id}`} rail={r} wall={wall} top={top} />;
         return (
           <group key={`kornis-${r.id}`} name={`curtain-rail-${r.id}`} userData={{ railMount: 'CEILING' }}>
             <mesh
@@ -87,6 +92,28 @@ export function CeilingKornis({ room, rails }: { room: RoomDocument; rails: read
           </group>
         );
       })}
+    </group>
+  );
+}
+
+/** CV2-21b §4.1: a ceiling korniş with 2-3 layers: one track per layer on shared deepened clips, merged into two meshes. */
+function LayeredKornis({ rail: r, wall, top }: { rail: CurtainRail; wall: WallSegment; top: number }) {
+  const geometry = useMemo(() => layeredKornisGeometry(r, wall, top)!, [r, wall, top]);
+  useEffect(
+    () => () => {
+      geometry.rods.dispose();
+      geometry.brackets.dispose();
+    },
+    [geometry],
+  );
+  return (
+    <group name={`curtain-rail-${r.id}`} userData={{ railMount: 'CEILING', layers: geometry.layers }}>
+      <mesh name="kornis-track" geometry={geometry.rods} castShadow raycast={() => null}>
+        <meshStandardMaterial color={COLOR} metalness={0.5} roughness={0.4} />
+      </mesh>
+      <mesh name="kornis-bracket" geometry={geometry.brackets} castShadow raycast={() => null}>
+        <meshStandardMaterial color={COLOR} metalness={0.5} roughness={0.4} />
+      </mesh>
     </group>
   );
 }

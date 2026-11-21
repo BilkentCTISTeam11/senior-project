@@ -1,9 +1,10 @@
-import { layoutUnreachableOpenings } from '@keyif/scene-engine';
+import { effectiveRoom, layoutUnreachableOpenings, withSnappedLayer } from '@keyif/scene-engine';
 import { SceneDocumentSchema, type SceneDocument } from '@keyif/scene-schema';
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { EntitlementsService } from '../../entitlements/entitlements.service';
 import { InteractionType, type Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import { AppConfigService } from '../../config/app-config.service';
 import { DesignsService } from '../../rooms/designs.service';
 import { AiLeaseService } from '../ai-lease.service';
 import { AiUsageService } from '../ai-usage.service';
@@ -50,6 +51,7 @@ export class AiProposeService {
     private readonly styles: StyleVocabularyService,
     private readonly pipeline: ProposalPipeline,
     private readonly prisma: PrismaService,
+    private readonly config: AppConfigService,
   ) {}
 
   async propose(userId: string, designId: string, dto: ProposeDto, closeSignal?: AbortSignal): Promise<ProposalResponse> {
@@ -71,7 +73,9 @@ export class AiProposeService {
       const parsed = SceneDocumentSchema.safeParse(dto.scene);
       if (!parsed.success) throw new BadRequestException({ code: 'SCENE_INVALID', message: 'The scene document is not valid.', details: parsed.error.issues.slice(0, 10) });
       if (parsed.data.roomId !== design.roomId) throw new BadRequestException({ code: 'SCENE_ROOM_MISMATCH', message: 'Scene belongs to a different room.' });
-      sent = parsed.data;
+      // LV-8e: the same 1 cm snap of the layer as a save (the AI creates no zones; it must not carry unsnapped ones into a proposal).
+      const snapRoom = await this.designs.roomDocument(design.roomId);
+      sent = withSnappedLayer(parsed.data, snapRoom.floorPolygon, snapRoom.walls);
     }
     const pinnedIds = [...(dto.pinnedProductIds ?? [])];
     const locale = dto.locale ?? 'tr';
@@ -91,9 +95,11 @@ export class AiProposeService {
     if (dto.baseVersion !== design.version) {
       throw new ConflictException({ code: 'VERSION_CONFLICT', message: 'This design was changed elsewhere. Reload to continue.', details: { currentVersion: design.version } });
     }
-    const stored = SceneDocumentSchema.parse(design.scene);
+    const storedRoom = await this.designs.roomDocument(design.roomId);
+    const stored = withSnappedLayer(SceneDocumentSchema.parse(design.scene), storedRoom.floorPolygon, storedRoom.walls);
     const working = sent ?? stored;
-    const room = await this.designs.roomDocument(design.roomId);
+    // LV-8 ADR-1 §3.4: the AI works on the room as designed (the working scene's layer); `evaluate` below merges it too.
+    const room = effectiveRoom(await this.designs.roomDocument(design.roomId), working);
 
     await this.entitlements.assertUser(userId, 'ai.propose');
     await this.entitlements.assertUser(userId, 'design.place', working.items.length + 1);
@@ -146,6 +152,7 @@ export class AiProposeService {
         ...(photos.images.length ? { images: photos.images } : {}),
         room, working, stored, maxNewItems, styles: await this.styles.styles(), locale, catalogueCategories: await this.styles.categories(),
         existingSuggestions: dto.existingSuggestions !== false,
+        curtainLayersEnabled: this.config.get('CURTAIN_LAYERS_ENABLED'),
         finalChecks: async (scene) => {
           await this.designs.assertProductRules(room, scene, stored);
           await this.entitlements.assertUser(userId, 'design.place', scene.items.length);

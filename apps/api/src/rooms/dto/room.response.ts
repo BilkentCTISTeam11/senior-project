@@ -4,6 +4,7 @@ import type { CaptureCheck, CaptureReport, CaptureStatus, CostSummary, Validatio
 import { CapabilityClass, RoomSource } from '../../generated/prisma/client';
 import type { RoomView } from '../rooms.service';
 import { ModularPublicMappingResponse } from '../../modular-systems/modular-systems.responses';
+import { MODULAR_SYSTEM_KINDS } from '../../modular-systems/modular-systems.dto';
 import type { DesignDetail, DesignSaveResult, DesignView } from '../designs.service';
 
 export class CaptureCheckTargetResponse {
@@ -40,8 +41,12 @@ export class RoomResponse implements RoomView {
   @ApiProperty({ type: String, enum: ['PENDING', 'VALIDATED', 'NEEDS_USER', 'REJECTED'], nullable: true }) captureStatus!: CaptureStatus | null;
   @ApiPropertyOptional({ type: CaptureReportResponse, nullable: true, description: 'GET room detail only; at most 50 items, unconfirmed questions first.' }) captureReport?: CaptureReport | null;
   @ApiProperty() designCount!: number;
+  @ApiProperty({ type: String, nullable: true, description: 'P3-0: home of the room; null for templates and legacy rooms without an owner.' }) homeId!: string | null;
+  @ApiProperty({ type: String, nullable: true, description: 'P3-0: the room\'s space in its home.' }) spaceId!: string | null;
   @ApiPropertyOptional({ type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, version: { type: 'number' } }, required: ['id', 'version'] }, description: 'PATCH only: the designs of this room the edit rewrote (rails and curtains followed a moved window) and their new versions.' })
   designVersions?: { id: string; version: number }[];
+  @ApiPropertyOptional({ type: 'integer', minimum: 1, description: 'P3-4, PATCH only: present only when above 0 - how many stored zones the floor polygon edit dropped because they no longer fit (zones that still fit were clipped to the new floor). Absent when none was dropped.' })
+  zonesDropped?: number;
   @ApiProperty({ format: 'date-time' }) createdAt!: string;
   @ApiProperty({ format: 'date-time' }) updatedAt!: string;
 }
@@ -49,6 +54,8 @@ export class RoomResponse implements RoomView {
 export class DesignResponse implements DesignView {
   @ApiProperty() id!: string;
   @ApiProperty() roomId!: string;
+  @ApiProperty({ type: String, nullable: true, description: 'P3-0: home of the room\'s space.' }) homeId!: string | null;
+  @ApiProperty({ type: String, nullable: true, format: 'uuid', description: 'P3-7: the home design set this design is a member of; null for a standalone design.' }) homeDesignId!: string | null;
   @ApiProperty() name!: string;
   @ApiProperty() version!: number;
   @ApiProperty() itemCount!: number;
@@ -107,10 +114,32 @@ export class DesignFeaturesResponse {
   modular!: boolean;
   @ApiProperty({ description: 'CV2 stretchable products and host binding are enabled in this environment (ITEM_PARAMS_ENABLED).' })
   itemParams!: boolean;
+  @ApiProperty({ description: 'CV2-21 layered curtain rails are enabled in this environment (CURTAIN_LAYERS_ENABLED).' })
+  curtainLayers!: boolean;
+  @ApiProperty({ description: 'CV2-25 skirting presets are enabled in this environment (SKIRTING_ENABLED).' })
+  skirting!: boolean;
+  @ApiProperty({ description: 'LV-8 free colours (material-color-v1) are enabled in this environment (MATERIAL_COLOR_ENABLED).' })
+  materialColor!: boolean;
+  @ApiProperty({ description: 'LV-8 design layer: floor zones and ceiling presets (design-zones-v1) are enabled in this environment (DESIGN_ZONES_ENABLED).' })
+  designZones!: boolean;
+  @ApiProperty({ description: 'LV-8 design layer: wall zones, new walls and joinery (design-walls-v1) are enabled in this environment (DESIGN_WALLS_ENABLED).' })
+  designWalls!: boolean;
+  @ApiProperty({ description: 'LV-8 design layer: ceiling openings and designed openings (design-openings-v1) are enabled in this environment (DESIGN_OPENINGS_ENABLED).' })
+  designOpenings!: boolean;
+  @ApiProperty({ description: 'LV-8f-4: designed wall openings (a frame-only window or balcony door in one design, design-wall-openings-v1) are enabled in this environment (DESIGN_WALL_OPENINGS_ENABLED).' })
+  designWallOpenings!: boolean;
+  @ApiProperty({ description: 'LV-8k: a wall\'s typed thickness can be set (WALL_THICKNESS_ENABLED); off, a new or changed thickness is refused (422 FEATURE_DISABLED).' })
+  wallThickness!: boolean;
 }
 
 export class DesignDetailResponse extends DesignSaveResponse implements DesignDetail {
   @ApiProperty({ type: DesignFeaturesResponse }) features!: DesignFeaturesResponse;
+  @ApiPropertyOptional({
+    enum: ['TOP', 'COVERED', 'UNKNOWN'],
+    description:
+      'LV-8g: whether the room ceiling is open to the sky (top storey of its home, nothing on a higher level above its footprint). A hint only; the server is the authority. Recomputed on every read; present only while DESIGN_OPENINGS_ENABLED is on or the design holds a ceiling opening.',
+  })
+  ceilingExposure?: 'TOP' | 'COVERED' | 'UNKNOWN';
 }
 
 export class DesignCheckResponse {
@@ -129,6 +158,7 @@ export class OpeningProductResponse {
 export class DesignModularSystemResponse {
   @ApiProperty() id!: string;
   @ApiProperty({ enum: ['DRAFT', 'ACTIVE', 'HIDDEN'], description: 'A system that is not ACTIVE reports its published revision as `currentRev`.' }) status!: string;
+  @ApiProperty({ enum: MODULAR_SYSTEM_KINDS, description: 'MOD-9a: the system kind.' }) kind!: string;
   @ApiProperty() currentRev!: number;
   @ApiProperty({
     type: 'object',

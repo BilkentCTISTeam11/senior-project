@@ -1,7 +1,7 @@
 import { spreadByPrice } from '../price-spread';
 import {
   BAR_STOOLS, CURTAIN_CATEGORIES, hasImportance, importanceOf, keepWithImportance, LAYOUT_KIND_SLUGS, layoutUnreachableOpenings, LayoutRelationsSchema,
-  itemDims, roomOpenings, solveLayout,
+  itemDims, openingHoleOf, roomOpenings, solveLayout,
   type CostSummary, type LayoutInput, type LayoutRequest, type LayoutResult, type ProductDims, type ValidationResult,
 } from '@keyif/scene-engine';
 import { Logger } from '@nestjs/common';
@@ -47,6 +47,7 @@ import {
 } from './stage-runner';
 import { AI_TOKEN_CAPS } from '../ai.types';
 import { DEFAULT_BUDGET_SHARE, ROOM_TYPE_LABEL_TR } from './vocabulary';
+import { catalogRoomType } from '../../catalog/catalog-room-type';
 
 /** Seam over the pure solver; inline in v1, a worker thread later (the worst case bounds the event loop near 3 s). */
 export interface LayoutRunner { run(input: LayoutInput): Promise<LayoutResult> }
@@ -158,6 +159,8 @@ export interface PipelineInput {
   catalogueCategories?: readonly string[];
   /** AI-20a: ask for existing-item suggestions (default true; PLACE_ONLY never gets any). */
   existingSuggestions?: boolean;
+  /** CV2-21: `CURTAIN_LAYERS_ENABLED`. Off (the default) a layered rail counts as full: the AI never adds a curtain to one. */
+  curtainLayersEnabled?: boolean;
 }
 
 const CANDIDATE_LIMIT = 8;
@@ -215,7 +218,7 @@ function windowSlot(slot: PlanSlot, window: { min: number; max: number }, roomTy
     slotId: slot.slotId, category: slot.category, kind: slot.kind, style: [], colour: [], material: [],
     priceMin: Math.max(0, window.min), priceMax: Math.max(0, window.max),
     ...(slot.surfaceTarget ? { surfaceTarget: slot.surfaceTarget } : {}),
-    ...(roomType ? { roomType } : {}),
+    ...(roomType ? { roomType: catalogRoomType(roomType) as Brief['roomType'] } : {}),
   };
 }
 
@@ -509,7 +512,7 @@ export class ProposalPipeline {
         curtainedWindowIds: curtainedWindowIds(room, working, (productId) => {
           const d = baseCatalog.dims.get(productId);
           return d && CURTAIN_CATEGORIES.has(d.categorySlug ?? '') ? d.width : null;
-        }),
+        }, input.curtainLayersEnabled === true),
       });
       try {
         this.ports.observe?.brief?.({ slots: plan.dropped.filter((d) => d.reason === 'TOO_MANY_SLOTS').length, ...cut.trimmed, openings: plan.omittedOpenings });
@@ -1020,7 +1023,7 @@ export class ProposalPipeline {
           good = row.currentValidatedAsset?.version === c.assetVersion;
           const opening = pick.slot.openingId ? openings.get(pick.slot.openingId) : undefined;
           if (good && pick.slot.openingId) {
-            good = !!opening && row.opening?.openingType === pick.slot.openingKind && openingFits({ width: row.width, height: row.height }, opening);
+            good = !!opening && row.opening?.openingType === pick.slot.openingKind && openingFits(openingHoleOf(row.opening, row), opening);
           }
         }
         if (good && c.kind === 'SURFACE') {
@@ -1079,6 +1082,7 @@ export class ProposalPipeline {
         const d = catalog.dims.get(productId);
         return d && CURTAIN_CATEGORIES.has(d.categorySlug ?? '') ? d.width : null;
       },
+      input.curtainLayersEnabled === true,
     );
     // Curtains beyond the windows' capacity are never sent to the solver (review M1): one honest `WINDOW_FULL` each.
     const full = new Set(code.full);

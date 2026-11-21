@@ -4,14 +4,17 @@
  *
  * The ceiling is not a placed item. It is described by the room: one flat plane at `ceilingHeight`, each dropped
  * `ceilingAreas` rectangle, and the `ceilingFrame` band. {@link ceilingRecessHostAt} resolves the plane under a point with
- * exactly the precedence of `ceilingElevationAt` (first area containing the point, boundaries inclusive; else the frame
- * band; else flat), and lists the boundary segments of that plane's region (the room walls plus every area/frame edge
+ * exactly the precedence of `ceilingElevationAt` (the lowest of the areas containing the point, boundaries inclusive, and the
+ * frame band; else flat), and lists the boundary segments of that plane's region (the room walls plus every area/frame edge
  * piece that borders a different plane). A recessed circle is valid only when it lies in one plane with a margin to all of
  * them. No new IssueCode: the BLOCKs are `ANCHOR_SURFACE` with the 09a2 `details.reason` vocabulary.
  */
 import type { PlacedItem, RoomDocument, SceneDocument, Vec2 } from '@keyif/scene-schema';
-import { ceilingFrameOpenPolygon } from './ceilingAreas';
-import { railMount, CURTAIN_RAIL_STANDOFF } from './curtainRails';
+import { areaSlabThickness } from './ceilingAreas';
+import { ceilingAreaRings, pointUnderCeilingArea } from './ceilingRings';
+import { ceilingFaces, faceContains, faceHeightAt } from './ceilingSurface';
+import { frameBands, frameMaxDrop, frameOpenOf, frameProfileGeometry, hasFrameEffect, hasFrameProfile, type FrameBand } from './frameProfile';
+import { effectiveLayers, railLayerStandoff, railMount } from './curtainRails';
 import { CEILING_EDGE_THICKNESS } from './extrude';
 import { distancePointToSegment, footprintCorners, placedItemRotationY } from './geometry';
 import { itemDims } from './itemDims';
@@ -35,7 +38,11 @@ type CeilingRoom = Pick<
 >;
 type Segment = readonly [Vec2, Vec2];
 
-/** Plane key: `flat`, `frame`, or `area:<index in room.ceilingAreas>`. */
+/**
+ * Plane key: `flat`, `frame`, or `area:<index in room.ceilingAreas>`. LV-8d: a frame with a profile has one plane per band,
+ * `frame:<k>` (k = the band's entry index, see `frameProfile.ts`); the legacy key `frame` stays for a frame without a profile and
+ * for a profile that cannot be used (the flat fallback band).
+ */
 export type CeilingPlaneKey = string;
 
 export interface CeilingRecessHost {
@@ -54,28 +61,49 @@ export interface CeilingRecessModel {
   room: CeilingRoom;
   polygon: Vec2[];
   open: Vec2[] | null;
+  /** LV-8d: the bands of a frame with a usable profile (`frame:k` planes); `null` for every other room. */
+  bands: FrameBand[] | null;
   planeY: Map<CeilingPlaneKey, number>;
   segments: Map<CeilingPlaneKey, Segment[]>;
+  /** LV-8d-3: the planes that are thin slabs (a valid area `thickness`, a cove lip band): a recessed spot is refused there. */
+  slabPlanes: ReadonlySet<CeilingPlaneKey>;
 }
 
+/** The edges of an area's outline: its free outline or step region (LV-5c) when it has one, else its rectangle. */
 function areaEdges(area: CeilingRoom['ceilingAreas'][number]): Segment[] {
-  const c: Vec2[] = [
-    [area.x, area.z],
-    [area.x + area.width, area.z],
-    [area.x + area.width, area.z + area.depth],
-    [area.x, area.z + area.depth],
-  ];
-  return c.map((p, i) => [p, c[(i + 1) % 4]!] as const);
+  // LV-8b: a ring's hole edges are plane boundaries too (a recess must keep its margin from them).
+  return ceilingAreaRings(area).flatMap((c) => c.map((p, i) => [p, c[(i + 1) % c.length]!] as const));
 }
 
-function planeKeyAt(room: CeilingRoom, open: Vec2[] | null, x: number, z: number): CeilingPlaneKey {
+/**
+ * Same rule as `ceilingElevationAt` for a room without ceiling transitions (merge with LV-5e-m1b): the LOWEST of the areas
+ * containing the point and the frame band wins, the first of equals (areas before the frame). With a polygon the outline alone
+ * decides, else the rectangle, boundaries inclusive. A sloped ceiling face (a `transition`) has no single plane and is not modelled
+ * here: `ceilingRecessGeometry` refuses a spot on or beside one.
+ */
+function planeKeyAt(room: CeilingRoom, open: Vec2[] | null, x: number, z: number, bands: FrameBand[] | null = null): CeilingPlaneKey {
+  let best: { key: CeilingPlaneKey; y: number } | null = null;
   for (let k = 0; k < room.ceilingAreas.length; k++) {
     const area = room.ceilingAreas[k]!;
-    if (x >= area.x && x <= area.x + area.width && z >= area.z && z <= area.z + area.depth)
-      return `area:${k}`;
+    const under = pointUnderCeilingArea(area, x, z);
+    const y = room.ceilingHeight - area.elevation;
+    if (under && (!best || y < best.y)) best = { key: `area:${k}`, y };
   }
-  if (room.ceilingFrame && (!open || !pointInPolygon([x, z], open))) return 'frame';
-  return 'flat';
+  // LV-8d: a degenerate stored profile (no run or no drop) is no frame at all: no `frame` plane, the main ceiling stays whole.
+  if (room.ceilingFrame && hasFrameEffect(room.ceilingFrame) && (!open || !pointInPolygon([x, z], open))) {
+    if (bands?.length) {
+      // LV-8d: the band whose ring pair holds the point (a boundary belongs to the inner band, like the open centre); a point
+      // outside every band (outside the room) takes the outermost band, as the legacy frame does outside its open centre.
+      const band = bands.find((b) => pointInPolygon([x, z], b.outer) && !pointInPolygon([x, z], b.inner)) ?? bands[0]!;
+      const face = ceilingFaces(room).find((f) => f.ring === band.k && faceContains(f, x, z));
+      const y = face ? faceHeightAt(face, x, z) : room.ceilingHeight - Math.max(band.dropOuter, band.dropInner);
+      if (!best || y < best.y) best = { key: `frame:${band.k}`, y };
+    } else {
+      const y = room.ceilingHeight - frameMaxDrop(room.ceilingFrame);
+      if (!best || y < best.y) best = { key: 'frame', y };
+    }
+  }
+  return best?.key ?? 'flat';
 }
 
 /** Parameters t in (0, 1) along `s` where another segment crosses it or one of that segment's ends lies on it. */
@@ -108,18 +136,26 @@ function breakpoints(s: Segment, others: readonly Segment[]): number[] {
 
 function buildModel(room: CeilingRoom): CeilingRecessModel {
   const polygon = ensureCounterClockwise(room.floorPolygon);
-  const open = room.ceilingFrame
-    ? ceilingFrameOpenPolygon(room.floorPolygon, room.ceilingFrame)
-    : null;
+  const open = room.ceilingFrame && hasFrameEffect(room.ceilingFrame) ? frameOpenOf(room.floorPolygon, room.ceilingFrame) : null;
+  // LV-8d: a usable profile has one plane per band; everything else keeps the single `frame` plane.
+  const profile = room.ceilingFrame && hasFrameProfile(room.ceilingFrame) ? frameProfileGeometry(room.floorPolygon, room.ceilingFrame) : null;
+  const bands = profile?.ok ? frameBands(profile) : null;
   const planeY = new Map<CeilingPlaneKey, number>([['flat', room.ceilingHeight]]);
   room.ceilingAreas.forEach((area, k) =>
     planeY.set(`area:${k}`, room.ceilingHeight - area.elevation),
   );
-  if (room.ceilingFrame) planeY.set('frame', room.ceilingHeight - room.ceilingFrame.elevation);
+  if (bands) {
+    // A sloped band has no single plane; its entry is the lowest end (a spot on it is refused before the depth test).
+    for (const b of bands) planeY.set(`frame:${b.k}`, room.ceilingHeight - Math.max(b.dropOuter, b.dropInner));
+  } else if (room.ceilingFrame && hasFrameEffect(room.ceilingFrame)) planeY.set('frame', room.ceilingHeight - frameMaxDrop(room.ceilingFrame));
 
   const walls: Segment[] = wallsOf(polygon).map((w) => [w.start, w.end] as const);
   const candidates: Segment[] = [...room.ceilingAreas.flatMap(areaEdges)];
-  if (open)
+  if (bands) {
+    // LV-8d: every band's inner ring is a plane boundary (the first band's outer ring is the wall).
+    for (const b of bands)
+      for (let i = 0; i < b.inner.length; i++) candidates.push([b.inner[i]!, b.inner[(i + 1) % b.inner.length]!]);
+  } else if (open)
     for (let i = 0; i < open.length; i++) candidates.push([open[i]!, open[(i + 1) % open.length]!]);
 
   const segments = new Map<CeilingPlaneKey, Segment[]>(
@@ -142,14 +178,19 @@ function buildModel(room: CeilingRoom): CeilingRecessModel {
       const right: Vec2 = [mx - nx * SIDE_EPSILON, mz - nz * SIDE_EPSILON];
       // A piece outside the room (an area reaching past the polygon) is ignored: the walls stay the boundary there.
       if (!pointInPolygon(left, polygon) || !pointInPolygon(right, polygon)) continue;
-      const kl = planeKeyAt(room, open, left[0], left[1]);
-      const kr = planeKeyAt(room, open, right[0], right[1]);
+      const kl = planeKeyAt(room, open, left[0], left[1], bands);
+      const kr = planeKeyAt(room, open, right[0], right[1], bands);
       if (kl === kr) continue;
       segments.get(kl)!.push([p, q]);
       segments.get(kr)!.push([p, q]);
     }
   }
-  return { room, polygon, open, planeY, segments };
+  const slabPlanes = new Set<CeilingPlaneKey>();
+  room.ceilingAreas.forEach((area, k) => {
+    if (areaSlabThickness(area) !== undefined) slabPlanes.add(`area:${k}`);
+  });
+  for (const b of bands ?? []) if (b.thickness !== undefined) slabPlanes.add(`frame:${b.k}`);
+  return { room, polygon, open, bands, planeY, segments, slabPlanes };
 }
 
 /** The ceiling model of one room, built once per validation and passed to the queries below. */
@@ -167,7 +208,7 @@ export function ceilingRecessHostAt(
   z: number,
   model: CeilingRecessModel = buildModel(room),
 ): CeilingRecessHost {
-  const planeKey = planeKeyAt(room, model.open, x, z);
+  const planeKey = planeKeyAt(room, model.open, x, z, model.bands);
   return {
     planeKey,
     planeY: model.planeY.get(planeKey)!,
@@ -202,7 +243,7 @@ const cmOf = (metres: number): number => Math.round(metres * 1000) / 10;
 export type CeilingClearanceDetails = { depthCm: number; availableCm: number };
 
 export type CeilingRecessReason =
-  'recess-depth' | 'recess-clearance' | 'recess-margin' | 'cutout-size';
+  'recess-depth' | 'recess-clearance' | 'recess-margin' | 'cutout-size' | 'recess-slab';
 
 export type CeilingRecessGeometry =
   | {
@@ -229,7 +270,7 @@ export type CeilingRecessGeometry =
 /**
  * Pure geometric core for one ceiling guest, independent of the rest of the scene: depth admission, hole size, usable depth
  * at the centre and the 3 cm margin from the ring to every boundary of its plane's region (room walls, area edges, the
- * frame's open edge).
+ * frame's open edge) and to every inclined face of a ceiling transition (LV-5e), which takes no recessed spot.
  */
 export function ceilingRecessGeometry(
   room: CeilingRoom,
@@ -256,6 +297,25 @@ export function ceilingRecessGeometry(
     reason,
     planeKey: host.planeKey,
   });
+  const limit = radius + RECESS_MARGIN - RECESS_NUMERIC_EPSILON;
+  // LV-8d-3: a thin slab has no second hole plane at its top face (v1): a spot on a slab area or on a cove lip is refused. Spots go on
+  // the solid ledge.
+  if (model.slabPlanes.has(host.planeKey)) return fail('recess-slab');
+  // LV-5e: an inclined ceiling face (a `transition`) has no single plane to cut a round hole in. A ring on one, or within
+  // the margin of one, is refused before the depth test, whose plane height would be wrong there.
+  for (const face of ceilingFaces(room)) {
+    if (face.kind !== 'SLOPE') continue;
+    if (pointInPolygon([cx, cz], face.outline)) return fail('recess-margin');
+    for (let i = 0; i < face.outline.length; i++)
+      if (
+        distancePointToSegment(
+          [cx, cz],
+          face.outline[i]!,
+          face.outline[(i + 1) % face.outline.length]!,
+        ) < limit
+      )
+        return fail('recess-margin');
+  }
   const available = ceilingRecessAvailable(room, host.planeY);
   if (!(depth <= available + RECESS_NUMERIC_EPSILON))
     return {
@@ -264,7 +324,6 @@ export function ceilingRecessGeometry(
       planeKey: host.planeKey,
       details: { depthCm: cmOf(depth), availableCm: cmOf(Math.max(0, available)) },
     };
-  const limit = radius + RECESS_MARGIN - RECESS_NUMERIC_EPSILON;
   for (const [a, b] of host.regionSegments)
     if (distancePointToSegment([cx, cz], a, b) < limit) return fail('recess-margin');
   return {
@@ -371,22 +430,28 @@ function circleOverlapsPolygon(
   return inside || distance < radius - RECESS_OVERLAP_EPSILON;
 }
 
-/** A ceiling-mounted curtain rail's rod as a segment (the rod runs `CURTAIN_RAIL_STANDOFF` in front of its wall). */
-function ceilingRailSegments(
+/**
+ * A ceiling-mounted curtain rail's tracks as segments: one per layer (CV2-21 R2; a rail without `layers` is the single track), each
+ * running `railLayerStandoff(rail, k)` in front of its wall, so the recess-overlap and clearance rules see the front tracks too.
+ */
+export function ceilingRailSegments(
   room: CeilingRoom,
   scene: Pick<SceneDocument, 'curtainRails'>,
-): { id: string; segment: Segment }[] {
+): { id: string; layer: number; segment: Segment }[] {
   const walls = wallsOf(room.floorPolygon);
-  const out: { id: string; segment: Segment }[] = [];
+  const out: { id: string; layer: number; segment: Segment }[] = [];
   for (const rail of scene.curtainRails ?? []) {
     if (railMount(rail) !== 'CEILING') continue;
     const wall = walls[rail.wallIndex];
     if (!wall) continue;
-    const at = (a: number): Vec2 => [
-      wall.start[0] + wall.dir[0] * a + wall.inwardNormal[0] * CURTAIN_RAIL_STANDOFF,
-      wall.start[1] + wall.dir[1] * a + wall.inwardNormal[1] * CURTAIN_RAIL_STANDOFF,
-    ];
-    out.push({ id: rail.id, segment: [at(rail.offset), at(rail.offset + rail.length)] });
+    effectiveLayers(rail).forEach((_layer, k) => {
+      const standoff = railLayerStandoff(rail, k);
+      const at = (a: number): Vec2 => [
+        wall.start[0] + wall.dir[0] * a + wall.inwardNormal[0] * standoff,
+        wall.start[1] + wall.dir[1] * a + wall.inwardNormal[1] * standoff,
+      ];
+      out.push({ id: rail.id, layer: k, segment: [at(rail.offset), at(rail.offset + rail.length)] });
+    });
   }
   return out;
 }
@@ -419,7 +484,7 @@ export function ceilingRecessIssues(
       details: { reason, host: 'ceiling', ...extra },
     });
 
-  const planeOf = (x: number, z: number) => planeKeyAt(model.room, model.open, x, z);
+  const planeOf = (x: number, z: number) => planeKeyAt(model.room, model.open, x, z, model.bands);
   const geometries = new Map(
     guests.map((g) => [g.item, ceilingRecessGeometry(room, g.item, g.dims, model)] as const),
   );
@@ -451,7 +516,10 @@ export function ceilingRecessIssues(
       } else overlap = circleOverlapsPolygon(cx, cz, radius, other.corners);
       if (overlap) block([g.id, other.id].sort(), 'recess-overlap');
     }
+    // CV2-21: a layered rail has several tracks; the guest is reported once per rail, not once per track.
+    const hitRails = new Set<string>();
     for (const { id, segment } of rails) {
+      if (hitRails.has(id)) continue;
       const [a, b] = segment;
       if (distancePointToSegment([cx, cz], a, b) >= radius - RECESS_OVERLAP_EPSILON) continue;
       // Same plane: the plane at the rod's nearest point to the circle centre.
@@ -461,6 +529,7 @@ export function ceilingRecessIssues(
       const t =
         len2 === 0 ? 0 : Math.max(0, Math.min(1, ((cx - a[0]) * abx + (cz - a[1]) * abz) / len2));
       if (planeOf(a[0] + abx * t, a[1] + abz * t) !== plane) continue;
+      hitRails.add(id);
       block([g.id], 'recess-overlap', { railId: id });
     }
   }
@@ -532,7 +601,7 @@ function ceilingRecessGuestRefusalCore(
   const radius = ceilingRingRadius(dims);
   const { x: cx, z: cz } = guest.position;
   const plane = geometry.planeKey;
-  const planeOf = (x: number, z: number) => planeKeyAt(model.room, model.open, x, z);
+  const planeOf = (x: number, z: number) => planeKeyAt(model.room, model.open, x, z, model.bands);
   let onPlane = 1;
   for (const other of scene.items) {
     if (other.id === guestId || other.anchor !== 'CEILING') continue;

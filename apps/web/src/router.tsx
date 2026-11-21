@@ -1,7 +1,12 @@
 import { EmbedPanel, panelErrorElement } from './embed/EmbedPanel';
 import { createBrowserRouter } from 'react-router';
 import { CommerceOnly, RequireAuth, RequireRole } from './auth/RequireAuth';
+import { BuildingPage } from './pages/BuildingPage';
+import { BuildingsPage } from './pages/BuildingsPage';
+import { HomeDesignPage } from './pages/HomeDesignPage';
+import { HomeDetailPage } from './pages/HomeDetailPage';
 import { SharePage } from './pages/SharePage';
+import { PrivacyPage } from './pages/legal/PrivacyPage';
 import { InvitePage } from './pages/InvitePage';
 import { EditorPage } from './editor/EditorPage';
 import { EmbedHost } from './embed/EmbedHost';
@@ -29,6 +34,7 @@ import { AdminPoliciesPage } from './pages/admin/AdminPoliciesPage';
 import { AdminQueuePage } from './pages/admin/AdminQueuePage';
 import { AdminProductDetailPage } from './pages/admin/AdminProductDetailPage';
 import { AdminProductsPage } from './pages/admin/AdminProductsPage';
+import { AdminProfilePage } from './pages/admin/AdminProfilePage';
 import { AdminProxyMeshesPage } from './pages/admin/AdminProxyMeshesPage';
 import { AdminReplyQueuePage } from './pages/admin/AdminReplyQueuePage';
 import { AdminReportDetailPage } from './pages/admin/AdminReportDetailPage';
@@ -60,6 +66,7 @@ import { VendorPage } from './pages/VendorPage';
 import { PlaceholderPage } from './pages/PlaceholderPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { ChangePasswordPage } from './pages/auth/ChangePasswordPage';
+import { AccountDeletedPage, DeleteAccountPage } from './pages/auth/DeleteAccountPage';
 import { NotificationsPage } from './pages/NotificationsPage';
 import { PlansPage } from './pages/PlansPage';
 import { ProfilePage } from './pages/ProfilePage';
@@ -88,10 +95,12 @@ import { VendorPlanPage } from './pages/vendor/VendorPlanPage';
 import { VendorLocationsPage } from './pages/vendor/VendorLocationsPage';
 import { VendorStorePage } from './pages/vendor/VendorStorePage';
 import { VendorSettingsPage } from './pages/vendor/VendorSettingsPage';
+import { VendorProfilePage } from './pages/vendor/VendorProfilePage';
 import { VendorInvitePage } from './pages/auth/VendorInvitePage';
 import { AdminInvitePage } from './pages/auth/AdminInvitePage';
 import { VendorStockPage } from './pages/vendor/VendorStockPage';
 import { VendorRoute } from './vendor/components/VendorRoute';
+import { buildingPerfRoutes } from './buildings/buildingPerfRoutes';
 
 /**
  * One web deployable, three experiences separated by route and role (CON-17):
@@ -100,7 +109,19 @@ import { VendorRoute } from './vendor/components/VendorRoute';
  *   /admin     admin console (ADMIN)
  */
 export const router = createBrowserRouter([
+  // LV-8i-1d: the render harness (real editor three components + the real render session, no API, no login). Dev server only.
+  ...(import.meta.env.DEV
+    ? [
+        {
+          path: '/dev/render-harness',
+          lazy: async () => ({ Component: (await import('./dev/render-harness/RenderHarnessPage')).RenderHarnessPage }),
+        },
+      ]
+    : []),
   { path: '/share/:token', Component: SharePage },
+  // M9-3 §6: the privacy notice is public and outside the app shell (the phone opens it without signing in).
+  { path: '/privacy', Component: PrivacyPage },
+  { path: '/privacy/v/:version', Component: PrivacyPage },
   {
     path: '/embed/product/:slug',
     lazy: async () => ({
@@ -112,6 +133,24 @@ export const router = createBrowserRouter([
     path,
     lazy: async () => ({ Component: (await import('./configurator/ConfiguratorPage')).ConfiguratorPage }),
   })),
+  {
+    path: '/embed/home/:id',
+    lazy: async () => {
+      const { EmbedHomeView } = await import('./embed/EmbedHomeView');
+      return { Component: EmbedHomeView };
+    },
+  },
+  // P3-8a R3-8: the read-only 3D building view in the phone's WebView (outside the app it redirects to /buildings/:id).
+  {
+    path: '/embed/building/:id',
+    lazy: async () => {
+      const { EmbedBuildingView } = await import('./embed/EmbedBuildingView');
+      return { Component: EmbedBuildingView };
+    },
+  },
+  // P3-8a R3-9: the building perf page (/dev/building-perf), development only. Keep the guard literal: Vite folds `import.meta.env.DEV`
+  // to `false` in a production build, which drops the factory and the page's chunk (asserted by buildings/buildingPerfRoute.test.tsx).
+  ...(import.meta.env.DEV ? buildingPerfRoutes() : []),
   {
     path: '/',
     element: (
@@ -131,6 +170,38 @@ export const router = createBrowserRouter([
         element: (
           <RequireAuth feature="rooms">
             <RoomsPage />
+          </RequireAuth>
+        ),
+      },
+      {
+        path: 'buildings',
+        element: (
+          <RequireAuth feature="rooms">
+            <BuildingsPage />
+          </RequireAuth>
+        ),
+      },
+      {
+        path: 'buildings/:id',
+        element: (
+          <RequireAuth feature="rooms">
+            <BuildingPage />
+          </RequireAuth>
+        ),
+      },
+      {
+        path: 'homes/:id',
+        element: (
+          <RequireAuth feature="rooms">
+            <HomeDetailPage />
+          </RequireAuth>
+        ),
+      },
+      {
+        path: 'homes/:id/designs/:setId',
+        element: (
+          <RequireAuth feature="rooms">
+            <HomeDesignPage />
           </RequireAuth>
         ),
       },
@@ -210,6 +281,15 @@ export const router = createBrowserRouter([
         ),
       },
       {
+        path: 'settings/delete-account',
+        element: (
+          <RequireAuth feature="profile">
+            <DeleteAccountPage />
+          </RequireAuth>
+        ),
+      },
+      { path: 'account-deleted', element: <AccountDeletedPage /> },
+      {
         path: 'notifications',
         element: (
           <RequireAuth feature="profile">
@@ -217,7 +297,6 @@ export const router = createBrowserRouter([
           </RequireAuth>
         ),
       },
-      { path: 'privacy', element: <PlaceholderPage titleKey="profile.privacy" /> },
       { path: 'support', element: <PlaceholderPage titleKey="profile.help" /> },
       { path: '*', Component: NotFoundPage },
     ],
@@ -369,6 +448,8 @@ export const router = createBrowserRouter([
       { path: 'store', Component: VendorStorePage },
       { path: 'store/locations', Component: VendorLocationsPage },
       { path: 'settings', Component: VendorSettingsPage },
+      // z8tj1j04hq: the user's own profile settings; no VendorRoute, so every store status (PENDING too) reaches it.
+      { path: 'profile', Component: VendorProfilePage },
       { path: 'settings/password', element: <ChangePasswordPage backTo="/vendor/settings" /> },
       { path: 'appeal', Component: VendorAppealPage },
       {
@@ -431,13 +512,19 @@ export const router = createBrowserRouter([
         path: 'modular-systems/:id',
         lazy: async () => ({ Component: (await import('./pages/admin/AdminModularSystemPage')).AdminModularSystemPage }),
       },
+      // M9-4 P1d: the owner's calibration page (flag-gated; the API answers 404 to anyone else).
+      {
+        path: 'match-calibration',
+        lazy: async () => ({ Component: (await import('./pages/admin/AdminMatchCalibrationPage')).AdminMatchCalibrationPage }),
+      },
       { path: 'categories', Component: AdminCategoriesPage },
       { path: 'showcase', Component: AdminShowcasePage },
       { path: 'settings', Component: AdminSettingsPage },
       { path: 'settings/policies', Component: AdminPoliciesPage },
       { path: 'settings/plans', Component: AdminPlansPage },
       { path: 'settings/costs', Component: AdminCostsPage },
-      { path: 'account/password', element: <ChangePasswordPage backTo="/admin" /> },
+      { path: 'account', Component: AdminProfilePage },
+      { path: 'account/password', element: <ChangePasswordPage backTo="/admin/account" /> },
       { path: 'users', Component: AdminCustomersPage },
       { path: 'users/admins', Component: AdminTeamPage },
     ],

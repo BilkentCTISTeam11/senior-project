@@ -48,7 +48,7 @@ it('stays while its link has keyboard focus and dismisses after focus leaves (WC
   await act(async () => vi.advanceTimersByTime(30000));
   expect(useEditorStore.getState().placementNotice).toBe('editor.placementLimit');
   await act(async () => link()!.blur());
-  await act(async () => vi.advanceTimersByTime(3900));
+  await act(async () => vi.advanceTimersByTime(5900));
   expect(useEditorStore.getState().placementNotice).toBe('editor.placementLimit');
   await act(async () => vi.advanceTimersByTime(200));
   expect(useEditorStore.getState().placementNotice).toBeNull();
@@ -64,6 +64,6 @@ it('stays while hovered', async () => {
       new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body }),
     ),
   );
-  await act(async () => vi.advanceTimersByTime(4100));
+  await act(async () => vi.advanceTimersByTime(6100));
   expect(useEditorStore.getState().placementNotice).toBeNull();
 });

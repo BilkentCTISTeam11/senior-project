@@ -6,7 +6,8 @@ import { I18nextProvider } from 'react-i18next';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as EditorApi from './editor.api';
 import type * as ReactRouter from 'react-router';
-import { view as publicView } from '../configurator/modular.fixtures';
+import { requiredSceneCapabilities, type ComposeDraft } from '@keyif/scene-schema';
+import { ottomanView, storageView, view as publicView } from '../configurator/modular.fixtures';
 import { fakeGltf, resetR3f, setGltfLoaded, silenceIntrinsicWarnings } from '../test-r3f-viewer';
 import { testI18n } from '../test-i18n';
 import { EditorShell } from './EditorShell';
@@ -33,7 +34,13 @@ vi.mock('./three/Viewport', async () => {
     },
   };
 });
-vi.mock('./sheets/CostSheet', () => ({ CostSheet: () => null, useCostSummary: () => null }));
+// CV3 (main merge): the shell computes the cost once (`useShellCost`) and shares it through `CostSummaryProvider`.
+vi.mock('./sheets/CostSheet', () => ({
+  CostSheet: () => null,
+  useCostSummary: () => null,
+  useShellCost: () => null,
+  CostSummaryProvider: ({ children }: { children: React.ReactNode }) => children,
+}));
 vi.mock('../configurator/modular.api', () => ({ fetchModularBySlug: mocks.bySlug, fetchModularByProduct: mocks.byProduct, fetchModularById: mocks.byId }));
 vi.mock('./editor.api', async (importOriginal) => ({ ...(await importOriginal<typeof EditorApi>()), fetchProductsBatch: mocks.batch }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -200,6 +207,46 @@ describe('new group', () => {
     expect(mocks.byId).toHaveBeenCalledWith(draft.s, expect.anything());
     expect(mocks.bySlug).not.toHaveBeenCalled();
     expect(qa('[data-testid^="tile-"]')).toHaveLength(2);
+  });
+});
+
+describe('MOD-9c: a storage system', () => {
+  it('the sheet reads "Raf sistemi yapılandırıcı" and the configurator the storage wording; a sofa keeps "Kanepe yapılandırıcı"', async () => {
+    await open({ mode: 'new', systemSlug: 'bagley' });
+    expect(q('[data-testid="modular-sheet"]')!.getAttribute('aria-label')).toBe('Kanepe yapılandırıcı');
+    escape(q('[data-testid="modular-sheet"]'));
+    await vi.waitFor(() => expect(q('[data-testid="modular-sheet"]')).toBeNull());
+    for (const row of storageView().mapping) setGltfLoaded(row.product.mobileGlb!, fakeGltf(0).gltf);
+    mocks.bySlug.mockImplementation(async () => storageView());
+    await open({ mode: 'new', systemSlug: 'iris-cx' });
+    expect(q('[data-testid="modular-sheet"]')!.getAttribute('aria-label')).toBe('Raf sistemi yapılandırıcı');
+    expect(q('[data-testid="dimensions"]')!.textContent).toBe('120 × 29 × 120 cm');
+    expect(qa('[data-testid^="free-add-"]')).toEqual([]);
+  });
+});
+
+describe('MOD-7 7b-2: a ?compose= draft with an ottoman', () => {
+  it('opens prefilled with the ottoman and places the group with it (capability modular-v2)', async () => {
+    for (const finish of ['dove', 'linen']) setGltfLoaded(`/footrest-${finish}-m.glb`, fakeGltf(0).gltf);
+    mocks.byId.mockImplementation(async () => ottomanView());
+    mocks.bySlug.mockImplementation(async () => ottomanView());
+    loadGroup({ ...stored.scene, items: [], compositions: undefined });
+    const draft: ComposeDraft = { s: ottomanView().system.id, r: 1, f: 'dove', m: [['laf-loveseat'], ['raf-loveseat']], o: [['footrest', 0.69, 1.7, 'linen']] };
+    await open({ mode: 'new', draft });
+    expect(qa('[data-testid^="tile-"]')).toHaveLength(3);
+    expect(qa('[data-testid^="tile-"][data-free]')).toHaveLength(1);
+    expect(q('[data-testid="notice"]')).toBeNull();
+    await act(async () => q('[data-testid="place"]')!.click());
+    await vi.waitFor(() => expect(q('[data-testid="modular-sheet"]')).toBeNull());
+    const scene = state().scene!;
+    const comp = scene.compositions![0]!;
+    const ottoman = comp.modules.find((m) => m.pose !== undefined)!;
+    expect(comp.modules).toHaveLength(3);
+    expect([ottoman.moduleKey, ottoman.finishKey]).toEqual(['footrest', 'linen']);
+    expect(ottoman.pose).toEqual({ x: 0.69, z: 1.7, rotationY: 0 });
+    expect(scene.items).toHaveLength(3);
+    expect(scene.items.find((i) => i.id === ottoman.itemId)!.productId).toBe('p-footrest-linen');
+    expect(requiredSceneCapabilities(scene)).toContain('modular-v2');
   });
 });
 

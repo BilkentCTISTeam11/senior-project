@@ -1,24 +1,30 @@
 import {
+  addFreeModule,
   appendModule,
   chainOrder,
   compositionBounds,
   compositionDimensions,
+  compositionFreeModules,
   compositionFromChain,
   compositionIssues,
   compositionToChain,
   effectiveFinish,
+  FREE_MODULE_GAP,
+  isFreeMember,
   layoutComposition,
   modularCatalogOf,
   modularMappingKey,
   presetToComposition,
+  roundPose,
   selfOverlaps,
+  withFreeModules,
   type ChainFinishFallback,
   type CompositionDraft,
   type ModularCatalog,
   type ModularMapping,
   type PlacementIssue,
 } from '@keyif/scene-engine';
-import { decodeComposeDraft, encodeComposeDraft, type ModularSystemRevPayload, type PlacedItem } from '@keyif/scene-schema';
+import { decodeComposeDraft, encodeComposeDraft, type CompositionPose, type ModularSystemRevPayload, type PlacedItem } from '@keyif/scene-schema';
 import type { ModularPublicMapping, ModularPublicView } from './modular.api';
 
 /** What the configurator works from: one ACTIVE system, its current revision and the mapping the reader may see. */
@@ -37,7 +43,8 @@ const round2 = (n: number): number => Math.round(n * 100) / 100;
 export function buildConfiguratorData(view: ModularPublicView): ConfiguratorData | null {
   const rows = view.mapping.filter((row) => row.variant === null || row.variant.available);
   const catalog = modularCatalogOf({
-    systems: [{ id: view.system.id, status: 'ACTIVE', vendorId: '', currentRev: view.system.currentRev }],
+    // MOD-9c: the kind travels into the engine entry, so the editor's addComposition orients a storage group (9b).
+    systems: [{ id: view.system.id, status: 'ACTIVE', kind: view.system.kind, vendorId: '', currentRev: view.system.currentRev }],
     revisions: [{ systemId: view.system.id, rev: view.system.currentRev, payload: view.payload }],
     mapping: rows.map((row) => ({
       systemId: view.system.id,
@@ -65,9 +72,7 @@ export function counterIds(prefix = 'm'): () => string {
   return () => `${prefix}${++n}`;
 }
 
-/** The label of a payload entry in the active language (presets only have a Turkish label). */
-export const labelOf = (entry: { labelTr: string; labelEn?: string }, language: string): string =>
-  language.startsWith('en') && entry.labelEn ? entry.labelEn : entry.labelTr;
+export { labelOf } from './labelOf';
 
 type Comp = CompositionDraft;
 
@@ -127,8 +132,19 @@ export interface MemberView {
   rotationY: number;
   width: number;
   depth: number;
+  /** MOD-9c: the mapped product's height in the module's current finish, metres (`PREVIEW_BOX_HEIGHT` when unknown). */
+  height: number;
   glbUrl: string | null;
   corners: [number, number][];
+}
+
+/** MOD-9c: the placeholder box height when a module has no mapped product (or the product has no height), metres. */
+export const PREVIEW_BOX_HEIGHT = 0.8;
+
+/** The height of a module in its effective finish: the mapped product's catalogue height, else `PREVIEW_BOX_HEIGHT`. */
+export function memberHeight(comp: Pick<Comp, 'finishKey'>, module: Comp['modules'][number], data: ConfiguratorData): number {
+  const height = targetOf(comp, module, data)?.product.height;
+  return typeof height === 'number' && Number.isFinite(height) && height > 0 ? height : PREVIEW_BOX_HEIGHT;
 }
 
 /** Members at their laid-out transforms (the group at the origin); empty when the draft does not lay out. */
@@ -146,11 +162,41 @@ export function memberViews(comp: Comp, data: ConfiguratorData): { members: Memb
       rotationY: box.rotationY,
       width: box.width,
       depth: box.depth,
+      height: memberHeight(comp, module, data),
       glbUrl: target ? (target.product.mobileGlb ?? target.product.glb) : null,
       corners: box.corners as [number, number][],
     };
   });
   return { members, rect: bounds.rect };
+}
+
+/**
+ * The camera's refit key: the floor rectangle (sofas: exactly today's key) plus, with `showHeight`, the tallest member, so a
+ * finish whose product is taller re-frames the view (MOD-9c).
+ */
+export function previewSignature(rect: { minX: number; minZ: number; maxX: number; maxZ: number } | null, members: readonly Pick<MemberView, 'height'>[], showHeight = false): string {
+  if (!rect) return 'none';
+  const key = [rect.minX, rect.minZ, rect.maxX, rect.maxZ].map((n) => n.toFixed(2)).join(',');
+  return showHeight ? `${key},${Math.max(0, ...members.map((m) => m.height)).toFixed(2)}` : key;
+}
+
+/** The preview's base camera margin (drei `Bounds`). */
+export const PREVIEW_FIT_MARGIN = 1.5;
+
+/**
+ * MOD-9d: the camera margin of the preview. drei's `Bounds` sets the distance from the LONGEST axis of the group's box, which
+ * frames a long row well but cuts a compact tall group (a storage corner, about as tall as it is wide and deep) and its height
+ * label: seen from the corner such a box spans its diagonal. The margin grows with diagonal / longest axis once that passes
+ * 1.25 (the mixed row, which fits). Sofa previews (no height line) keep the base margin unchanged.
+ */
+export function previewFitMargin(rect: { minX: number; minZ: number; maxX: number; maxZ: number } | null, members: readonly Pick<MemberView, 'height'>[], showHeight = false): number {
+  if (!rect || !showHeight) return PREVIEW_FIT_MARGIN;
+  const width = rect.maxX - rect.minX;
+  const depth = rect.maxZ - rect.minZ;
+  const height = Math.max(0, ...members.map((m) => m.height));
+  const longest = Math.max(width, depth, height);
+  if (!(longest > 0)) return PREVIEW_FIT_MARGIN;
+  return PREVIEW_FIT_MARGIN * Math.max(1, Math.hypot(width, depth, height) / longest / 1.25);
 }
 
 /**
@@ -203,11 +249,33 @@ export function candidatesAt(comp: Comp, data: ConfiguratorData, atItemId: strin
 }
 
 /**
+ * MOD-7 7a-2: the skipped modules of a group-finish swap that are worth a "N modülde yok" notice. A module that is mapped
+ * in exactly one finish could never follow any group finish (Elvas: one colour per module type), so it is not counted.
+ */
+export function noticeableSkips(comp: Comp, skipped: readonly string[], data: Pick<ConfiguratorData, 'rev' | 'mapping'>): number {
+  const finishesOf = (moduleKey: string) => data.rev.finishes.filter((f) => data.mapping.has(modularMappingKey(moduleKey, f.key))).length;
+  return skipped.filter((itemId) => {
+    const module = comp.modules.find((m) => m.itemId === itemId);
+    return module !== undefined && finishesOf(module.moduleKey) > 1;
+  }).length;
+}
+
+/**
  * The first draft: with `from` (a product id) the first preset containing a module that product maps to, in the finish it
  * is mapped in; otherwise the first preset that builds in the first finish. Null when no preset builds.
+ * MOD-8: `finish` (a series card's colour dot, `?finish=`) is tried across all presets in order before that default: the
+ * first preset whose every chain module is mapped in it (the API's "builds a preset" rule for the card's colours, §6.8).
+ * It is ignored when `from` names one of this system's products (precedence `compose` > `from` > `finish`), when it is
+ * not a finish of the revision, or when no preset builds in it.
  */
-export function initialDraft(data: ConfiguratorData, ids: () => string, from?: string | null): Comp | null {
+export function initialDraft(data: ConfiguratorData, ids: () => string, from?: string | null, finish?: string | null): Comp | null {
   const hit = from ? [...data.targets.values()].find((row) => row.product.id === from) : undefined;
+  if (!hit && finish && data.rev.finishes.some((f) => f.key === finish))
+    for (const preset of data.rev.presets) {
+      if (!preset.chain.every((moduleKey) => data.mapping.has(modularMappingKey(moduleKey, finish)))) continue;
+      const built = presetToComposition(data.rev, preset.key, finish, data.mapping, ids);
+      if (built.ok) return built.comp;
+    }
   const finishes = [...new Set([...(hit ? [hit.finishKey] : []), ...data.rev.finishes.map((f) => f.key)])];
   const presets = data.rev.presets.filter((p) => !hit || p.chain.includes(hit.moduleKey));
   for (const preset of [...presets, ...data.rev.presets.filter((p) => !presets.includes(p))])
@@ -227,23 +295,40 @@ export function placeProductId(comp: Comp, data: ConfiguratorData): string | nul
 /** The `?compose=` value of a draft: system, revision, group finish and the modules in chain order. */
 export function composeParamOf(comp: Comp, data: ConfiguratorData): string | null {
   const chain = compositionToChain(comp, data.rev);
-  if (!chain) return null;
+  // MOD-7 7b: free members (ottomans) as `o`, posed in the frame of the chain's first module, the turn in whole degrees.
+  const free = compositionFreeModules(comp, data.rev);
+  if (!chain || !free) return null;
   try {
     return encodeComposeDraft({
       s: data.system.id,
       r: data.system.currentRev,
       f: comp.finishKey,
       m: chain.map((c) => (c.finishKey === undefined ? [c.moduleKey] : [c.moduleKey, c.finishKey])),
+      ...(free.length
+        ? { o: free.map((e) => [e.moduleKey, e.pose.x, e.pose.z, e.finishKey ?? null, toDegrees(e.pose.rotationY)] as [string, number, number, string | null, number]) }
+        : {}),
     });
   } catch {
     return null;
   }
 }
 
-/** Overall size and legs of the draft, or null when it does not lay out (the engine returns zeros then). */
-export function dimensionsOf(comp: Comp, data: ConfiguratorData): { width: number; depth: number; legs: number[] } | null {
+/** Radians as whole degrees in (−180, 180] (the `?compose=` turn of a free member). */
+export function toDegrees(rad: number): number {
+  const deg = Math.round((rad * 180) / Math.PI) % 360;
+  const wrapped = deg > 180 ? deg - 360 : deg <= -180 ? deg + 360 : deg;
+  return wrapped || 0;
+}
+
+/**
+ * Overall size and legs of the draft, or null when it does not lay out (the engine returns zeros then). MOD-9c: `height` is
+ * the tallest member's `memberHeight` (shown for STORAGE only).
+ */
+export function dimensionsOf(comp: Comp, data: ConfiguratorData): { width: number; depth: number; height: number; legs: number[] } | null {
   const d = compositionDimensions(comp, data.rev);
-  return d.width > 0 && d.depth > 0 ? d : null;
+  if (!(d.width > 0 && d.depth > 0)) return null;
+  const height = comp.modules.reduce((max, module) => Math.max(max, memberHeight(comp, module, data)), 0);
+  return { ...d, height: height || PREVIEW_BOX_HEIGHT };
 }
 
 /** What `compositionFromChain` refuses, plus the `?compose=` decode reasons, are all text keys of `configurator.reasons`. */
@@ -264,5 +349,58 @@ export function restoreDraft(
     data.mapping,
     ids,
   );
-  return built.ok ? { ok: true, comp: built.comp, dropped: built.dropped.length, fallbacks: built.fallbacks } : built;
+  if (!built.ok) return built;
+  // MOD-7 7b: the free members go back where they stood relative to the first module; those the revision refuses are dropped.
+  const free = (draft.o ?? []).map((entry) => {
+    const [moduleKey, x, z, finishKey, deg] = entry as [string, number, number, (string | null)?, number?];
+    return { moduleKey, ...(finishKey != null ? { finishKey } : {}), pose: { x, z, rotationY: ((deg ?? 0) * Math.PI) / 180 } };
+  });
+  const withFree = withFreeModules(built.comp, data.rev, free, data.mapping, ids);
+  if (!withFree) return { ok: true, comp: built.comp, dropped: built.dropped.length + free.length, fallbacks: built.fallbacks };
+  return {
+    ok: true,
+    comp: withFree.comp,
+    dropped: built.dropped.length + withFree.dropped.length,
+    fallbacks: [...built.fallbacks, ...withFree.fallbacks],
+  };
+}
+
+// ───────────────────────────── MOD-7 7b free modules (ottoman) ─────────────────────────────
+
+export type FreeDirection = 'left' | 'front' | 'right';
+
+/** The revision's free module definitions (OTTOMAN, `free: true`), in revision order. */
+export const freeModuleDefs = (rev: ConfiguratorData['rev']) => rev.modules.filter((m) => m.free === true);
+
+/** MOD-7 7b-3: the 2 m bound and its distance live in the engine (shared with the editor's pose drag). */
+export { FREE_MAX_DISTANCE, freeDistance } from '@keyif/scene-engine';
+
+/** Whether the member `itemId` overlaps another member (or the draft does not lay out). */
+export function overlapsAny(comp: Comp, rev: ConfiguratorData['rev'], itemId: string): boolean {
+  const bounds = compositionBounds(comp, rev);
+  return !bounds || selfOverlaps(bounds).some((pair) => pair.includes(itemId));
+}
+
+/**
+ * The pose (anchor frame, unturned) that puts the free member `itemId` centred in front of the sofa (`front`, the engine's
+ * default pose) or beside the left/right end of the chain (`left`/`right`), `FREE_MODULE_GAP` from the joined members: left
+ * and right sit beyond the joined members' x extent, level with the end module, so they never overlap a joined module.
+ * Null for an unknown or joined member, or when the joined members do not lay out.
+ */
+export function freePlacement(comp: Comp, data: Pick<ConfiguratorData, 'rev' | 'mapping'>, itemId: string, direction: FreeDirection): CompositionPose | null {
+  const member = comp.modules.find((m) => m.itemId === itemId);
+  const def = member && data.rev.modules.find((m) => m.key === member.moduleKey);
+  if (!member || !def || !isFreeMember(member)) return null;
+  const joined: Comp = { ...comp, position: { x: 0, z: 0 }, rotationY: 0, modules: comp.modules.filter((m) => !isFreeMember(m)) };
+  if (direction === 'front') {
+    const added = addFreeModule(joined, data.rev, member.moduleKey, data.mapping, () => itemId);
+    return added.ok ? added.comp.modules[added.comp.modules.length - 1]!.pose! : null;
+  }
+  const bounds = compositionBounds(joined, data.rev);
+  if (!bounds) return null;
+  const path = orderedChain(joined, data.rev);
+  const end = bounds.members.get((direction === 'left' ? path[0] : path[path.length - 1])!.itemId)!;
+  const half = def.footprint.w / 2 + FREE_MODULE_GAP;
+  const x = direction === 'left' ? bounds.rect.minX - half : bounds.rect.maxX + half;
+  return roundPose({ x, z: end.cz, rotationY: 0 });
 }

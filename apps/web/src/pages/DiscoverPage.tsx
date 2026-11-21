@@ -1,11 +1,24 @@
-import { BrickWall, MapPin, X } from 'lucide-react';
+import { MapPin, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { useIsAuthenticated } from '../auth/auth.store';
-import { useAllMapLocations, useInfiniteProducts } from '../catalog/catalog.api';
+import {
+  fromSearchParams,
+  toSearchParams,
+  useAllMapLocations,
+  useInfiniteProducts,
+  useProducts,
+} from '../catalog/catalog.api';
 import { useCategoryTree } from '../catalog/categories.api';
 import { useHome } from '../catalog/home.api';
+import { CategoryMenu } from '../components/catalog/CategoryMenu';
+import {
+  activeFilterChips,
+  FilteredListing,
+  pickFilters,
+} from '../components/catalog/FilteredListing';
+import type { DiscoverFilters } from '../components/catalog/FilterSidebar';
 import { HomeModules } from '../components/catalog/HomeModules';
 import { ProductGrid } from '../components/catalog/ProductCard';
 import { SearchBar } from '../components/catalog/SearchBar';
@@ -14,6 +27,8 @@ import { Chip, ChipRow } from '../components/ui/Chip';
 import { useAvailableCities } from '../geo/location.api';
 import { cityWithStores } from '../geo/locationForCity';
 import { useLocationStore } from '../geo/location.store';
+import { cn } from '../lib/cn';
+import { useScrollReveal } from '../lib/useScrollReveal';
 
 /**
  * Screen 03 — Discover. First launch lands here as a guest with no login screen (FR-ACC-07);
@@ -47,24 +62,61 @@ export function DiscoverPage() {
       )
     : [];
   const mapCityCount = new Set(
-    (allMapLocations.data ?? []).map((location) =>
-      location.city.trim().toLocaleLowerCase('tr'),
-    ),
+    (allMapLocations.data ?? []).map((location) => location.city.trim().toLocaleLowerCase('tr')),
   ).size;
   const mapHref = mapCity ? `/map?city=${encodeURIComponent(mapCity)}` : '/map';
-  const [category, setCategory] = useState<string | undefined>();
+  // Category and filters live in the URL (?category=…&colour=…): the logo / Keşfet link to "/" clears them all,
+  // and Back from a product returns to the same filtered feed.
+  const [params, setParams] = useSearchParams();
+  // Discover has no query text, and its city comes from the chosen location (LOC-05), never the URL.
+  const filters = useMemo<DiscoverFilters>(
+    () => ({ ...pickFilters(fromSearchParams(params)), q: undefined, city: undefined }),
+    [params],
+  );
+  const category = filters.category;
+  // A new category has its own colours, materials and styles, so those choices start over; price, 3D and sort stay.
+  const setFilters = (next: DiscoverFilters) =>
+    setParams(
+      toSearchParams(
+        next.category === filters.category
+          ? next
+          : { ...next, colour: undefined, material: undefined, style: undefined },
+      ),
+      { preventScrollReset: true },
+    );
+  const setCategory = (slug: string | undefined) => setFilters({ ...filters, category: slug });
   const section = useRef<HTMLElement>(null);
-  // "Montelenebilir" (CV2-07b D11): local like the category, combined with it in one query.
-  const [mountable, setMountable] = useState(false);
+  const chipBar = useRef<HTMLDivElement>(null);
+  const chipBarReveal = useScrollReveal(chipBar);
+  const [menuOpen, setMenuOpen] = useState(false);
   const categories = useCategoryTree();
-  const products = useInfiniteProducts({
+  const topCategories = useMemo(
+    () => (categories.data ?? []).filter((c) => c.productCount > 0),
+    [categories.data],
+  );
+  // MOD-8: the shop grid lists one card per modular series (the facet query below keeps single modules).
+  const products = useInfiniteProducts(
+    {
+      ...filters,
+      city: filterCity,
+      pageSize: 24,
+    },
+    { collapseSeries: true },
+  );
+  // The filter options come from the same feed without the colour/material/style picks, so choosing one value
+  // never hides the others in its list (the API narrows facets to the matching products).
+  const facetQuery = useProducts({
     category,
     city: filterCity,
-    mountable: mountable || undefined,
-    pageSize: 24,
+    priceMin: filters.priceMin,
+    priceMax: filters.priceMax,
+    has3d: filters.has3d,
+    pageSize: 1,
   });
+  const facets = facetQuery.data?.facets;
+  const activeFilters = activeFilterChips(filters, t);
+  const total = products.data?.pages[0]?.total;
   const home = useHome();
-  const mountableLoading = mountable && products.isPlaceholderData;
   const cityLoading = Boolean(filterCity) && products.isPlaceholderData;
   // Offset pages can overlap when rows change between requests; show each product once.
   const items = useMemo(() => {
@@ -73,7 +125,7 @@ export function DiscoverPage() {
       .flatMap((page) => page.items)
       .filter((item) => !seen.has(item.id) && !!seen.add(item.id));
   }, [products.data]);
-  const visibleItems = mountableLoading || cityLoading || !products.data ? undefined : items;
+  const visibleItems = cityLoading || !products.data ? undefined : items;
   const clearLocationFilter = () => {
     clearLocation();
     section.current?.querySelector<HTMLButtonElement>('[data-all-products]')?.focus();
@@ -118,28 +170,45 @@ export function DiscoverPage() {
         </div>
       )}
 
-      {!category && !mountable && home.data && home.data.length > 0 && (
+      {!category && activeFilters.length === 0 && home.data && home.data.length > 0 && (
         <HomeModules modules={home.data} />
       )}
 
-      <ChipRow>
-        <Chip data-all-products active={!category} onClick={() => setCategory(undefined)}>
-          {t('catalog.all')}
-        </Chip>
-        <Chip active={mountable} onClick={() => setMountable((on) => !on)}>
-          <BrickWall className="-ml-1 mr-1.5 size-4" aria-hidden />
-          {t('catalog.mountable')}
-        </Chip>
-        {/* The filter above, the category branches below. */}
-        <span aria-hidden className="my-1.5 w-px shrink-0 bg-ink-200" />
-        {categories.data
-          ?.filter((c) => c.productCount > 0)
-          .map((c) => (
-            <Chip key={c.id} active={category === c.slug} onClick={() => setCategory(c.slug)}>
-              {c.name}
-            </Chip>
-          ))}
-      </ChipRow>
+      {/* Category bar sticks under the app header: it slides away while scrolling down and comes back on a small
+          scroll up, so the categories stay one flick away on a long feed. "Kategoriler" opens the subcategory menu. */}
+      <div
+        ref={chipBar}
+        data-category-bar
+        onFocusCapture={chipBarReveal.reveal}
+        className={cn(
+          'sticky top-14 z-10 -mx-4 flex items-center gap-2 bg-ink-50/95 px-4 py-2 backdrop-blur transition-[transform,opacity] duration-200 motion-reduce:transition-none md:top-[72px] md:-mx-16 md:px-16',
+          !chipBarReveal.shown && !menuOpen && 'pointer-events-none -translate-y-full opacity-0',
+        )}
+      >
+        <CategoryMenu
+          categories={topCategories}
+          selected={category}
+          onSelect={setCategory}
+          onOpenChange={setMenuOpen}
+        />
+        <ChipRow className="mx-0 min-w-0 flex-1 px-0">
+          <Chip data-all-products active={!category} onClick={() => setCategory(undefined)}>
+            {t('catalog.all')}
+          </Chip>
+          {topCategories.map((c) => {
+            const sub = c.children.find((child) => child.slug === category);
+            return (
+              <Chip
+                key={c.id}
+                active={category === c.slug || !!sub}
+                onClick={() => setCategory(c.slug)}
+              >
+                {sub ? `${c.name} › ${sub.name}` : c.name}
+              </Chip>
+            );
+          })}
+        </ChipRow>
+      </div>
 
       <Link
         to={mapHref}
@@ -184,38 +253,51 @@ export function DiscoverPage() {
         </div>
       )}
 
-      {(products.isPending || mountableLoading || cityLoading) && (
-        <p className="text-ink-500">{t('common.loading')}</p>
-      )}
-      {products.isError && <p className="text-danger-600">{t('common.error')}</p>}
-      {visibleItems &&
-        visibleItems.length === 0 &&
-        (filterCity ? (
-          <div className="space-y-3 rounded-2xl border border-ink-200 bg-ink-50 px-5 py-6 text-center">
-            <p className="text-ink-700">{t('discover.emptyCity', { city: filterCity })}</p>
-            <Button variant="secondary" size="sm" onClick={clearLocationFilter}>
-              {t('discover.showAll')}
+      {/* Trendyol-style listing: filter column on the left from md up; on phones the same filters open as a sheet. */}
+      <FilteredListing
+        filters={filters}
+        onChange={setFilters}
+        facets={facets}
+        categories={topCategories}
+        total={total}
+        cleared={(f) => ({ category: f.category, sort: f.sort })}
+      >
+        {(products.isPending || cityLoading) && (
+          <p className="text-ink-500">{t('common.loading')}</p>
+        )}
+        {products.isError && <p className="text-danger-600">{t('common.error')}</p>}
+        {visibleItems &&
+          visibleItems.length === 0 &&
+          (filterCity ? (
+            <div className="space-y-3 rounded-2xl border border-ink-200 bg-ink-50 px-5 py-6 text-center">
+              <p className="text-ink-700">{t('discover.emptyCity', { city: filterCity })}</p>
+              <Button variant="secondary" size="sm" onClick={clearLocationFilter}>
+                {t('discover.showAll')}
+              </Button>
+            </div>
+          ) : (
+            <p className="text-ink-500">{t('catalog.empty')}</p>
+          ))}
+        {visibleItems && (
+          <ProductGrid
+            products={visibleItems}
+            className="md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-4 min-[1800px]:grid-cols-5"
+          />
+        )}
+        {visibleItems && hasNextPage && (
+          <div ref={sentinel} className="flex justify-center pb-2">
+            <Button
+              variant="secondary"
+              size="sm"
+              loading={isFetchingNextPage}
+              disabled={isFetchingNextPage || isPlaceholderData}
+              onClick={() => void fetchNextPage()}
+            >
+              {t('catalog.showMore')}
             </Button>
           </div>
-        ) : (
-          <p className="text-ink-500">
-            {mountable ? t('catalog.emptyMountable') : t('catalog.empty')}
-          </p>
-        ))}
-      {visibleItems && <ProductGrid products={visibleItems} />}
-      {visibleItems && hasNextPage && (
-        <div ref={sentinel} className="flex justify-center pb-2">
-          <Button
-            variant="secondary"
-            size="sm"
-            loading={isFetchingNextPage}
-            disabled={isFetchingNextPage || isPlaceholderData}
-            onClick={() => void fetchNextPage()}
-          >
-            {t('catalog.showMore')}
-          </Button>
-        </div>
-      )}
+        )}
+      </FilteredListing>
     </section>
   );
 }

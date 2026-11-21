@@ -187,6 +187,25 @@ describe('room edit under a placed Family B (S2b)', () => {
     expect(impact.recessSpots).toEqual(server.recessSpots);
   });
 
+  it('LV-8d-3: an edit that turns the area under the spot into a thin slab is refused with the slab copy, not the drop copy; parity with the server predicate', () => {
+    const slabRoom = (thickness?: number): RoomDocument => ({
+      ...dropRoom(0.1),
+      ceilingAreas: [{ ...dropRoom(0.1).ceilingAreas[0]!, ...(thickness ? { thickness } : {}) }],
+    });
+    loadScene(scene(), family, slabRoom());
+    const impact = roomChangeImpact(slabRoom(), slabRoom(0.05), state().scene!, products);
+    expect(impact.recessSpots).toEqual(['s']);
+    expect(impact.recessSlabSpots).toEqual(['s']);
+    expect(newCeilingOffenders(slabRoom(), slabRoom(0.05), state().scene!, dimsOf(products)).recessSpots).toEqual(['s']);
+    const t = ((key: string, o?: Record<string, unknown>) => (o ? `${key}:${JSON.stringify(o)}` : key)) as never;
+    const lines = impactErrors(t, impact, slabRoom(), slabRoom(0.05), { b75: 'Spot' } as never, 'tr');
+    expect(lines.some((l) => l.includes('reasonRecessSlab'))).toBe(true);
+    expect(lines.some((l) => l.includes('reasonRecessDrop'))).toBe(false);
+    // a drop that merely shrinks keeps the drop copy
+    const shrunk = roomChangeImpact(dropRoom(0.02), dropRoom(0.01), state().scene!, products);
+    expect(shrunk.recessSlabSpots).toBeUndefined();
+  });
+
   it('allows an edit that keeps the drop deep enough', () => {
     loadScene(scene(), family, dropRoom(0.02));
     expect(roomChangeImpact(dropRoom(0.02), dropRoom(0.05), state().scene!, products).recessSpots).toEqual([]);

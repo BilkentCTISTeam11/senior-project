@@ -2,7 +2,7 @@ import sharp from 'sharp';
 import { describe, expect, it, vi } from 'vitest';
 import { AiHttpException } from '../ai-http';
 import { AiError, AiInvalidOutputError } from '../ai.errors';
-import type { AiRequest } from '../ai.types';
+import type { AiRequest, AiSourceImageBlock } from '../ai.types';
 import { LISTING_DRAFT_PREFIX, listingDraftMessages } from './listing-draft.prompt';
 import { normalizeListingDraft } from './listing-draft.schema';
 import { ListingDraftService } from './listing-draft.service';
@@ -106,7 +106,7 @@ describe('ListingDraftService', () => {
     expect(r.storage.client.send.mock.calls.map(([command]) => (command as { input: unknown }).input)).toEqual(
       [0, 1, 2, 3].map((i) => ({ Bucket: 'test', Key: `products/p/images/${i}.jpg` })),
     );
-    const images = r.requests[0]!.messages[0]!.content.filter((b) => b.type === 'image');
+    const images = r.requests[0]!.messages[0]!.content.filter((b): b is AiSourceImageBlock => b.type === 'image' && 'source' in b);
     expect(images).toHaveLength(4);
     for (const image of images) {
       const meta = await sharp(Buffer.from(image.source.data, 'base64')).metadata();

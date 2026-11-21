@@ -14,7 +14,12 @@ export const AI_TOKEN_CAPS = {
   selection: 8192,
   relations: 6144,
   'layout-repair': 3072,
-  'capture-judge': 1024,
+  // OC-04 capture features (see AI_CAPTURE_FEATURES). Precheck: 2048, to be measured in 04b's live check (Haiku spends most of its
+  // output on thinking). Build and review: 24 000 (a blueprint, OC-01). Judge: 6 000 (measured in OC-01: up to 1 783 used).
+  'capture-precheck': 2048,
+  'capture-build': 24_000,
+  'capture-review': 24_000,
+  'capture-judge': 6000,
   // AI-15: designer notes, one best-effort call after the proposal is finished (no retry, so first = cap). AI-16 F4: 512 -> 768
   // (1/14 live calls truncated at 512); the runner's worst-case check rises from 556 to 684 micro-USD, far below the per-proposal cap (0.02 USD then, AI-17: 0.03).
   notes: 768,
@@ -24,12 +29,61 @@ export const AI_TOKEN_CAPS = {
 } as const;
 
 export type AiFeature = keyof typeof AI_TOKEN_CAPS;
+
+/**
+ * OC-04: the capture features, the one list the client, the usage sums and the capture code share (OC-08 adds to it). They run on
+ * their own model settings, against the whole-app ceiling and their own two ceilings (D2: one hard total), and carry a
+ * `vendorId` (a canonical UUID) and no `userId`.
+ */
+export const AI_CAPTURE_FEATURES = ['capture-precheck', 'capture-build', 'capture-review', 'capture-judge'] as const satisfies readonly AiFeature[];
+export type AiCaptureFeature = (typeof AI_CAPTURE_FEATURES)[number];
+
+export function isCaptureFeature(feature: AiFeature): feature is AiCaptureFeature {
+  return (AI_CAPTURE_FEATURES as readonly AiFeature[]).includes(feature);
+}
+
+/** The model settings `modelForFeature` reads (`AppConfigService.ai` and `.aiCapture` satisfy it). */
+export interface AiModelSettings {
+  readonly ai: { readonly model: string };
+  readonly aiCapture: { readonly precheckModel: string; readonly buildModel: string; readonly judgeModel: string };
+}
+
+/**
+ * Which capture model setting each capture feature runs on. Keyed by the capture feature type, so a feature added to
+ * AI_CAPTURE_FEATURES without a setting here (or here without the list) is a compile error.
+ */
+export const AI_CAPTURE_MODEL_SETTING: Readonly<Record<AiCaptureFeature, keyof AiModelSettings['aiCapture']>> = {
+  'capture-precheck': 'precheckModel',
+  'capture-build': 'buildModel',
+  'capture-review': 'buildModel',
+  'capture-judge': 'judgeModel',
+};
+
+/**
+ * The only feature-to-model mapping. Every existing feature runs on `AI_MODEL`; the capture settings are read only for a capture
+ * feature, so a capture setting never affects an existing feature.
+ */
+export function modelForFeature(feature: AiFeature, config: AiModelSettings): string {
+  return isCaptureFeature(feature) ? config.aiCapture[AI_CAPTURE_MODEL_SETTING[feature]] : config.ai.model;
+}
+
+/** Which ledger rows a monthly sum covers (`AiUsageService.monthlySpendMicroUsd`); none = every row. */
+export type AiSpendScope = { features: readonly AiFeature[] };
+/**
+ * OC-04 04b: a photo or render, for the capture features only and only in a user message. `data` is plain base64 (no `data:`
+ * prefix) whose first bytes match `mediaType`; `cache: true` puts a cache breakpoint on the block (at most two in a request).
+ * The client neither resizes nor strips metadata: what is sent is what the caller prepared (OC-05).
+ */
+export type AiImageBlock = { type: 'image'; mediaType: 'image/jpeg' | 'image/png'; data: string; cache?: true };
+/**
+ * AI-22/AI-24: a server-re-encoded photo for the `listing` (up to 4) and `brief` (up to 10) features only. The caller (the listing
+ * and brief services) has already decoded, resized, stripped metadata from and re-encoded it; the client only bounds it, and its
+ * request schema admits only `image/jpeg`, `image/png` and `image/webp` here.
+ */
+export type AiSourceImageBlock = { type: 'image'; source: { type: 'base64'; mediaType: string; data: string } };
 export type AiInputMessage = {
   role: 'user' | 'assistant';
-  content: readonly (
-    | { type: 'text'; text: string }
-    | { type: 'image'; source: { type: 'base64'; mediaType: string; data: string } }
-  )[];
+  content: readonly ({ type: 'text'; text: string } | AiImageBlock | AiSourceImageBlock)[];
 };
 
 export interface AiRequest<T> {
@@ -38,16 +92,22 @@ export interface AiRequest<T> {
   vendorId?: string;
   operationId: string;
   systemPrefix: string;
-  schema: Record<string, unknown>;
+  /**
+   * The structured-output schema. Required for every feature except `capture-build` and `capture-review` (OC-04 04b): without it
+   * the answer is plain JSON, read by `jsonOf`.
+   */
+  schema?: Record<string, unknown>;
   messages: readonly AiInputMessage[];
-  effort: 'low' | 'medium';
+  /** `high` only for `capture-build` and `capture-review`. */
+  effort: 'low' | 'medium' | 'high';
   maxTokens: number;
   parse: (json: unknown) => T;
   signal?: AbortSignal;
   /**
    * Hard wall-time limit of this whole call (token count + message), in ms from the moment `generate` starts. The client derives
    * the SDK request timeout from what is left of it and cuts the call off itself shortly after, whatever the SDK or the network
-   * does. A pipeline passes the time left to its deadline; default 60 s.
+   * does. A pipeline passes the time left to its deadline; default 60 s. OC-04 04b: required for a capture feature, and at most
+   * the lease TTL minus 5 s (the client renews the lease once before the call, never during it); the count step gets at most 30 s.
    */
   timeoutMs?: number;
   /**

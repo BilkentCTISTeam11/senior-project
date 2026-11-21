@@ -1,7 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import sharp from 'sharp';
-import type { AiInputMessage } from '../ai.types';
+import type { AiSourceImageBlock } from '../ai.types';
 
 export const BRIEF_IMAGE_MAX_INPUT_BYTES = 4 * 1024 * 1024;
 export const BRIEF_IMAGE_MAX_BASE64_LENGTH = Math.ceil(BRIEF_IMAGE_MAX_INPUT_BYTES / 3) * 4;
@@ -9,7 +9,7 @@ export const BRIEF_IMAGE_MAX_COUNT = 10;
 /** Matches AiClient's existing AI-22 per-image base64 envelope. */
 export const BRIEF_IMAGE_MAX_OUTPUT_BASE64_LENGTH = 220_000;
 export type BriefImageInput = { mediaType: string; data: string };
-export type BriefImageBlock = Extract<AiInputMessage['content'][number], { type: 'image' }>;
+export type BriefImageBlock = AiSourceImageBlock;
 export interface PreparedBriefImages { images: BriefImageBlock[]; digests: string[] }
 
 const invalidImage = () => new BadRequestException({ code: 'IMAGE_INVALID', message: 'The photos could not be decoded. Use JPEG, PNG or WebP images.' });

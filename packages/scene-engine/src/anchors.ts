@@ -13,6 +13,9 @@ export type AnchorRule = {
   readonly carriesItems?: boolean;
   /** CV2-09a1: the category may host recessed guests (independent of carriesItems). */
   readonly acceptsRecessed?: boolean;
+  /** Task 63: guest category slugs a floor host accepts without `carriesItems` (cushions on a sofa), and the seat height fraction. */
+  readonly softHostGuests?: readonly string[];
+  readonly softHostSeatFraction?: number | null;
 } | null | undefined;
 
 interface AnchorProduct {
@@ -48,13 +51,15 @@ export function isMountable(product: MountableProduct, rule: AnchorRule): boolea
 export function productPlacement(
   product: MountableProduct,
   rule: AnchorRule,
-): { allowedAnchors: AnchorType[]; mountable: boolean; carriesItems: boolean; acceptsRecessed: boolean } {
+): { allowedAnchors: AnchorType[]; mountable: boolean; carriesItems: boolean; acceptsRecessed: boolean; softHostGuests: string[]; softHostSeatFraction: number | null } {
   const plainObject = product.kind === 'OBJECT' && !product.isBundle;
   return {
     allowedAnchors: effectiveAnchors(product, rule),
     mountable: isMountable(product, rule),
     carriesItems: plainObject && rule?.carriesItems === true,
     acceptsRecessed: plainObject && rule?.acceptsRecessed === true,
+    softHostGuests: plainObject ? [...(rule?.softHostGuests ?? [])] : [],
+    softHostSeatFraction: plainObject ? (rule?.softHostSeatFraction ?? null) : null,
   };
 }
 

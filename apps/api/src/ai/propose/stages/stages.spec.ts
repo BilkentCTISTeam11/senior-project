@@ -53,9 +53,10 @@ describe('provider schemas', () => {
     // AI-17: "maxNewItems is an upper limit, not a goal" (AI-16 hash 40bdde82…): cached briefs miss once.
     // AI-20a0: count 1-16 with the several-tables example, existing categories planned again only for more, the named rule (AI-17
     // hash 4b3c614c…): cached briefs miss once (owner accepted).
-    // AI-24: photo trust/geometry restrictions and bounded material preferences replace the AI-20a0 prefix 8012baf3…;
+    // P3-2m review L3: ENTRANCE, GARDEN and TERRACE joined the ROOM TYPES line (AI-20a0 hash 8012baf3…): cached briefs miss once.
+    // AI-24: photo trust/geometry restrictions and bounded material preferences join the prefix (main hash 1058c93c… before it);
     // text brief cache keys change once. Photo briefs bypass the cache entirely. Update deliberately.
-    expect(createHash('sha256').update(briefPrefix()).digest('hex')).toBe('cd609950c8fb044cc24cc9c7cf76acb1609b4978966a971e0db0ee9e94d61ab1');
+    expect(createHash('sha256').update(briefPrefix()).digest('hex')).toBe('50e459ac2cf8a1e041a90474ed1ace35fa9a690c226cb06d53c5e8ff80a97003');
     expect(briefPrefix()).toContain('"count" is the number of identical items (1 to 16).');
     expect(briefPrefix()).toContain('Never plan a category the user has pinned ("pinned"). Do not plan a category the user already has in the room ("existing"), except when the user explicitly asks for more of it or for an additional or larger table or seating group that needs more of it');
     expect(briefPrefix()).toContain('Replacing, restyling or renewing an item never adds more of a category already in "existing".');

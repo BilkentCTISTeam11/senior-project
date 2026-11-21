@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 2,
+  "revision": "soft-host-2",
+  "hosts": {
+    "yatak": {
+      "from": { "guests": ["kirlent"], "seatFraction": 0.45 },
+      "to": { "guests": ["kirlent", "yastik", "yorgan-nevresim", "yatak-ortusu", "battaniye"], "seatFraction": 0.45 }
+    },
+    "cocuk-karyolasi": {
+      "from": null,
+      "to": { "guests": ["kirlent", "yastik", "yorgan-nevresim", "yatak-ortusu", "battaniye"], "seatFraction": 0.45 }
+    },
+    "kanepe": {
+      "from": { "guests": ["kirlent"], "seatFraction": 0.5 },
+      "to": { "guests": ["kirlent", "battaniye"], "seatFraction": 0.5 }
+    },
+    "moduler-kanepe": {
+      "from": { "guests": ["kirlent"], "seatFraction": 0.5 },
+      "to": { "guests": ["kirlent", "battaniye"], "seatFraction": 0.5 }
+    },
+    "koltuk": {
+      "from": { "guests": ["kirlent"], "seatFraction": 0.5 },
+      "to": { "guests": ["kirlent", "battaniye"], "seatFraction": 0.5 }
+    },
+    "berjer": {
+      "from": { "guests": ["kirlent"], "seatFraction": 0.44 },
+      "to": { "guests": ["kirlent", "battaniye"], "seatFraction": 0.44 }
+    }
+  }
+}

@@ -2,10 +2,13 @@ import { registerSurfaceCameraTarget } from '../surfaceCamera';
 import { OrbitControls } from '@react-three/drei';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { registerKitchenCamera } from '../kitchenCamera';
 import { MathUtils, type OrthographicCamera, type PerspectiveCamera, Vector3 } from 'three';
 import { type RoomDocument } from '@keyif/scene-schema';
 import { elevationCamera } from '@keyif/scene-engine';
-import { type CameraMode, useEditorStore } from '../editor.store';
+import { type CameraMode, dimsOf, useEditorStore } from '../editor.store';
+import { compositionOfItem } from '../modularEditing';
+import { runFade } from '../runs';
 import {
   clampZoom,
   dollyDistance,
@@ -25,7 +28,18 @@ import {
   overheadPose,
 } from './cameraTransition';
 import { sunHandleFrame, type VisibleWindow } from './sunHandleFrame';
-import { lightingVisibleWindow } from '../sheets/sheetSnap';
+import { halfRatioOf, lightingVisibleWindow } from '../sheets/sheetSnap';
+import { selectEffectiveCapturedObjects } from '../capturedSelectors';
+import { shiftPoseIntoWindow } from './focusFrame';
+import { applyPinchZoom, pinchCentreNdc, type PinchState, pinchStateOf } from './pinchZoom';
+import { touchCount, watchTouchPositions } from './touchPositions';
+import { onSecondFinger } from './touchGesture';
+import { handOverToCamera } from './SecondFingerCancel';
+import { useAreaEdit } from '../areaEdit.store';
+import { areaEdit3dEnabled } from '../sheets/areaListGate';
+import { exitPose, type InspectLimits, polarLimits, type ViewOffset } from './inspectCamera';
+import { type InspectPlan, inspectSubject, inspectSubjectKey, planInspect } from './inspectRigPlan';
+import { registerCameraProbe, registerInspectRig } from './inspectEntry';
 
 const MIN_DISTANCE = 1.2;
 const DEFAULT_FOV = 50;
@@ -36,25 +50,70 @@ function prefersReducedMotion(): boolean {
 }
 
 /**
+ * INS-00 INS-3: what the rig keeps while the product inspect mode runs. `returnPose` is the pose exit flies back to (the
+ * live pose when inspect started, kept across a guest re-target); `fitKey` is the subject (box, anchor) the frame was fitted
+ * to, so a re-fit only follows a real change.
+ */
+interface InspectSession {
+  itemId: string;
+  plan: InspectPlan;
+  returnPose: CameraPose;
+  fitKey: string | null;
+  /** The canvas size and sheet state the frame was fitted to. */
+  fitWindow: string;
+}
+
+/** The inspect limits OrbitControls is given as props once the enter flight has landed. */
+type InspectLimitProps = Pick<InspectLimits, 'minDistance' | 'maxDistance' | 'minPolar' | 'maxPolar' | 'azimuth'>;
+
+/** Relaxed minimum distance while a flight runs (an inspect close-up is nearer than any room view allows). */
+const FLIGHT_MIN_DISTANCE = 0.2;
+
+/**
  * FR-DSN-20/22/23/25: per-mode camera rules. Orbit is bounded so a first-time user cannot
  * lose the room off-screen; the 2D top view locks rotation; dollhouse is a corner preset with
  * tighter angle bounds. The 3D top-down and wall views are ordinary 3D cameras that merely start at
  * a fixed position (straight above the room / eye level facing a wall): from there they orbit,
  * pan and zoom like "3D", including stepping back out of the room.
  */
+/** CV3-05a2 review m3: the vertical view offset (px) under an open phone kitchen sheet of `panelHeight` px. */
+export function kitchenViewOffset(sheet: string | null, width: number, height: number, panelHeight: number): number {
+  if (sheet !== 'kitchen' || width >= 768 || panelHeight <= 0) return 0;
+  return Math.round(Math.min(panelHeight, height * 0.45) / 2);
+}
+
 export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode }) {
   const controls = useRef<React.ComponentRef<typeof OrbitControls>>(null);
-  const { camera, size } = useThree();
+  const { camera, size, gl } = useThree();
   useEffect(() => registerSurfaceCameraTarget(() => controls.current?.target ?? null), []);
   const mutableCamera = useRef(camera);
+  // CV3-05a3: the toolbar's and keys' screen direction along a run.
+  useEffect(() => registerKitchenCamera(() => mutableCamera.current), []);
   const request = useEditorStore((s) => s.cameraRequest);
   const selectedId = useEditorStore((s) => s.selectedId);
+  const selectedCapturedId = useEditorStore((s) => s.selectedCapturedId);
   const scene = useEditorStore((s) => s.scene);
   const sheet = useEditorStore((s) => s.sheet);
   const sheetSnap = useEditorStore((s) => s.sheetSnap);
   const elevationWall = useEditorStore((s) => s.elevationWall);
   const dragging = useEditorStore((s) => s.dragging);
+  // LV-8b step 4: an area-edit handle gesture (3D "Düzenle") disables the orbit like a scene drag does, and only while it is active.
+  const areaEdit3d = areaEdit3dEnabled();
+  const areaEditDragging = useAreaEdit((s) => areaEdit3d && s.gesture !== null);
+  // INS-00: only the item id matters to the rig (a flag changed on the same inspect, like `switched`, is not a new flight).
+  const inspectItemId = useEditorStore((s) => s.inspect?.itemId ?? null);
   const setOrbiting = useEditorStore((s) => s.setOrbiting);
+  // CV3-05a §6.1 (M9) / 05a2 review m3: on a phone the non-modal kitchen sheet covers the bottom of the view; the
+  // projection (perspective or the top-down orthographic one) shifts by half the panel's measured height, so what the
+  // camera looks at stays centred in the part above the sheet.
+  const kitchenSheetHeight = useEditorStore((s) => s.kitchenSheetHeight);
+  const kitchenOffset = kitchenViewOffset(sheet, size.width, size.height, kitchenSheetHeight);
+  useEffect(() => {
+    const cam = camera as PerspectiveCamera | OrthographicCamera;
+    if (kitchenOffset > 0) cam.setViewOffset(size.width, size.height, 0, kitchenOffset, size.width, size.height);
+    else cam.clearViewOffset();
+    return () => cam.clearViewOffset();
+  }, [camera, kitchenOffset, size.width, size.height]);
   const lightingMode = sheet === 'lighting' && (mode === 'ORBIT' || mode === 'DOLLHOUSE')
     ? mode
     : null;
@@ -99,7 +158,7 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
   const phoneLightingSnap = lightingMode && size.width < 768 ? sheetSnap : null;
   const lightingWindow = useMemo(
     (): VisibleWindow =>
-      lightingVisibleWindow(size.width, size.height, sheet ? sheetSnap : null),
+      lightingVisibleWindow(size.width, size.height, sheet ? sheetSnap : null, halfRatioOf(sheet)),
     [size.width, size.height, sheet, sheetSnap],
   );
   const lightingDistance = useMemo(() => {
@@ -117,7 +176,21 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
     [room, elevationWall, aspect],
   );
   // The wall view may come closer to its wall than the others (detail), and goes as far back as they do.
-  const distanceLimits = { min: mode === 'ELEVATION' ? elevation.minDistance : MIN_DISTANCE, max: maxDistance };
+  // INS-00 INS-3: the inspect session (a ref, so every handler reads the live one) and the limits it hands OrbitControls.
+  const session = useRef<InspectSession | null>(null);
+  const [inspectLimits, setInspectLimits] = useState<InspectLimitProps | null>(null);
+  const modeDistanceLimits = { min: mode === 'ELEVATION' ? elevation.minDistance : MIN_DISTANCE, max: maxDistance };
+  // INS-00: while inspecting, the one source of the zoom limits for `zoomBy`, `publishZoomLimits` and the controls is the
+  // inspect frame's (read from the session ref, which is set the moment inspect starts, not a render later).
+  const activeDistanceLimits = () => {
+    const active = session.current;
+    return active
+      ? { min: active.plan.frame.limits.minDistance, max: active.plan.frame.limits.maxDistance }
+      : modeDistanceLimits;
+  };
+  const distanceLimits = inspectLimits
+    ? { min: inspectLimits.minDistance, max: inspectLimits.maxDistance }
+    : modeDistanceLimits;
   const transition = useRef<{
     from: OrbitPose;
     goal: OrbitPose;
@@ -135,7 +208,24 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
   // The target of the rig's last pose write; the pan clamp keeps it reachable (see clampOrbitTarget).
   const rigTarget = useRef(new Vector3());
   const rigPlacedTarget = useRef(false);
+  // Task 65 (B-zoom): the camera's distance / zoom before the controls' last dolly step, while two fingers are down, so the
+  // pinch can zoom about its centre (see pinchZoom.ts). Taken when the second finger lands and after every change.
+  const pinchPrevious = useRef<PinchState>({ radius: 0, zoom: 1 });
   const [transitioning, setTransitioning] = useState(false);
+  const transitioningRef = useRef(false);
+  useEffect(() => {
+    transitioningRef.current = transitioning;
+  }, [transitioning]);
+  useEffect(() => {
+    watchTouchPositions();
+    return onSecondFinger(() => {
+      const c = controls.current;
+      if (!c) return;
+      // B3: before OrbitControls sees this finger, cancel a touch drag and give the controls back (they are owned here).
+      handOverToCamera(c, transitioningRef.current || transition.current !== null);
+      pinchStateOf(c.object, c.target, pinchPrevious.current);
+    });
+  }, []);
   // A mode change relaxes the limits in the very render that carries it, so the outgoing pose is
   // never clamped to the new mode's bounds for a frame before the flight starts.
   const [seenMode, setSeenMode] = useState(mode);
@@ -146,7 +236,7 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
   // Do not let OrbitControls clamp the outgoing pose while it is travelling to a mode with tighter limits.
   const controlDistanceLimits = transitioning
     ? {
-        min: 0.6,
+        min: FLIGHT_MIN_DISTANCE,
         max: Math.max(maxDistance, top3dDistance * 1.25),
       }
     : distanceLimits;
@@ -160,7 +250,7 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
 
   const poseForFrame = (kind: 'reset' | 'focus'): CameraPose => {
     const target = new Vector3(bounds.cx, room.ceilingHeight * 0.35, bounds.cz);
-    const focusing = kind === 'focus' && selectedId && mode !== 'TOP_3D' && mode !== 'ELEVATION';
+    const focusing = kind === 'focus' && (selectedId || selectedCapturedId) && mode !== 'TOP_3D' && mode !== 'ELEVATION';
     // Give the farther handle room at every azimuth, including straight overhead, only while the
     // lighting controls are open. Explicit focus requests keep their usual close-up framing.
     if (lightingMode && !focusing)
@@ -169,8 +259,13 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
         fov: DEFAULT_FOV,
       };
     if (focusing) {
-      const item = scene?.items.find((i) => i.id === selectedId);
+      const item = selectedId ? scene?.items.find((i) => i.id === selectedId) : undefined;
       if (item) target.set(item.position.x, item.position.y + 0.4, item.position.z);
+      else if (selectedCapturedId) {
+        // M9-5: a scanned box (a review row's "Göster" or a tap on the row).
+        const box = selectEffectiveCapturedObjects(useEditorStore.getState()).find((o) => o.id === selectedCapturedId);
+        if (box) target.set(box.position.x, box.position.y + box.height / 2, box.position.z);
+      }
     }
     const dist = focusing ? Math.max(2.5, bounds.span * 0.6) : bounds.span * 1.35;
     const position = new Vector3();
@@ -201,11 +296,13 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
         target.z + dist * 0.85,
       );
     }
-    return {
+    const pose: CameraPose = {
       position: [position.x, position.y, position.z],
       target: [target.x, target.y, target.z],
       fov,
     };
+    // M9-5: the scan review panel covers part of the view (the lower part of a phone); the object it points at goes into the part that stays visible.
+    return focusing && sheet === 'match' ? shiftPoseIntoWindow(pose, lightingWindow, aspect) : pose;
   };
 
   const currentPose = (): CameraPose => {
@@ -253,16 +350,16 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
     }
   };
 
-  const frame = (kind: 'reset' | 'focus') => {
+  /** The camera goes to `pose`: a flight, or a cut when asked, on the first frame, on an orthographic camera and with reduced motion. */
+  const flyTo = (pose: CameraPose, cut = false) => {
     const c = controls.current;
     if (!c) {
       setTransitioning(false);
       return;
     }
-    const pose = poseForFrame(kind);
-    if (lightingMode && kind === 'reset') userMovedSinceFrame.current = false;
     const framed = mutableCamera.current as PerspectiveCamera | OrthographicCamera;
     const instant =
+      cut ||
       initialFrame.current ||
       (framed as OrthographicCamera).isOrthographicCamera ||
       prefersReducedMotion();
@@ -290,6 +387,16 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
     setTransitioning(true);
   };
 
+  const frame = (kind: 'reset' | 'focus') => {
+    if (!controls.current) {
+      setTransitioning(false);
+      return;
+    }
+    const pose = poseForFrame(kind);
+    if (lightingMode && kind === 'reset') userMovedSinceFrame.current = false;
+    flyTo(pose);
+  };
+
   const fitOrtho = () => {
     const cam = mutableCamera.current as PerspectiveCamera | OrthographicCamera;
     if ((cam as OrthographicCamera).isOrthographicCamera) {
@@ -313,10 +420,7 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
     const cam = mutableCamera.current;
     const limit = (cam as OrthographicCamera).isOrthographicCamera
       ? zoomLimitsOf(cam.zoom, ORTHO_ZOOM)
-      : dollyLimitsOf(cam.position.distanceTo(c.target), {
-          min: distanceLimits.min,
-          max: distanceLimits.max,
-        });
+      : dollyLimitsOf(cam.position.distanceTo(c.target), activeDistanceLimits());
     useEditorStore.getState().setZoomAtLimit(limit);
   };
 
@@ -337,15 +441,190 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
       o.updateProjectionMatrix();
     } else {
       const offset = cam.position.clone().sub(c.target);
-      const next = dollyDistance(offset.length(), direction, {
-        min: distanceLimits.min,
-        max: distanceLimits.max,
-      });
+      const next = dollyDistance(offset.length(), direction, activeDistanceLimits());
       cam.position.copy(c.target).add(offset.setLength(next));
     }
     c.update();
     publishZoomLimits();
   };
+
+
+  // ───────────── INS-00 INS-3: product inspect mode ─────────────
+  const applyViewOffset = (offset: ViewOffset | null) => {
+    const cam = mutableCamera.current as PerspectiveCamera;
+    if (!cam.isPerspectiveCamera) return;
+    if (offset) cam.setViewOffset(offset.fullWidth, offset.fullHeight, offset.x, offset.y, offset.width, offset.height);
+    else cam.clearViewOffset();
+    cam.updateProjectionMatrix();
+  };
+
+  /** The inspect frame for `itemId` from the live camera, or null (it cannot be framed). Reads the store, not a render's copy. */
+  const inspectPlanFor = (itemId: string, current: CameraPose, currentMode: CameraMode): InspectPlan | null => {
+    const store = useEditorStore.getState();
+    if (!store.scene) return null;
+    return planInspect({
+      scene: store.scene,
+      room,
+      dims: dimsOf(store.products),
+      inspect: { itemId, compositionId: compositionOfItem(store.scene, itemId)?.id ?? null },
+      fade: runFade(store.room, store.scene, store.templates),
+      current,
+      currentMode,
+      canvas: { width: size.width, height: size.height },
+      sheetSnap: store.sheetSnap,
+      sheetOpen: store.sheet !== null,
+      roomSpan: bounds.span,
+    });
+  };
+
+  // The entry points ask this before `enterInspect`, so an item that cannot be framed never flips the camera mode.
+  useEffect(
+    () =>
+      registerInspectRig((itemId) => {
+        const cam = mutableCamera.current as PerspectiveCamera;
+        return cam.isPerspectiveCamera && inspectPlanFor(itemId, currentPose(), useEditorStore.getState().cameraMode) !== null;
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [room, size.width, size.height, bounds],
+  );
+
+  // Dev builds only: the e2e test reads the live camera (see inspectEntry.ts).
+  useEffect(() => {
+    if (!import.meta.env.DEV) return;
+    return registerCameraProbe(() => {
+      const c = controls.current;
+      const cam = mutableCamera.current as PerspectiveCamera;
+      if (!c || !cam.isPerspectiveCamera) return null;
+      const screen = c.target.clone().project(cam);
+      return {
+        position: cam.position.toArray(),
+        target: c.target.toArray(),
+        fov: cam.fov,
+        distance: cam.position.distanceTo(c.target),
+        targetScreen: { x: ((screen.x + 1) / 2) * size.width, y: ((1 - screen.y) / 2) * size.height },
+        canvas: { width: size.width, height: size.height },
+        viewOffset: cam.view?.enabled === true,
+      };
+    });
+  }, [size.width, size.height]);
+
+  /**
+   * A cut applies its pose through `OrbitControls.update`, which clamps to the limits the PREVIOUS render handed it (inspect's
+   * on the way out, the mode's on the way in). The limits open up first; the next render sets the new ones.
+   */
+  const relaxControls = () => {
+    const c = controls.current;
+    if (!c) return;
+    c.minDistance = FLIGHT_MIN_DISTANCE;
+    c.maxDistance = Math.max(maxDistance, top3dDistance * 1.25, c.maxDistance);
+    c.minPolarAngle = 0;
+    c.maxPolarAngle = Math.PI;
+    c.minAzimuthAngle = -Infinity;
+    c.maxAzimuthAngle = Infinity;
+  };
+
+  /** Fits the camera to the inspected item and flies there. `retarget` keeps the pose exit returns to. */
+  const fitInspect = (fresh: boolean) => {
+    const store = useEditorStore.getState();
+    const inspect = store.inspect;
+    if (!inspect) return;
+    const cam = mutableCamera.current as PerspectiveCamera;
+    const live = currentPose();
+    const plan = cam.isPerspectiveCamera ? inspectPlanFor(inspect.itemId, live, inspect.returnMode) : null;
+    if (!plan) {
+      // Cannot be framed after all (the camera became orthographic, the item vanished): inspect ends, nothing flies.
+      session.current = null;
+      setInspectLimits(null);
+      store.exitInspect();
+      return;
+    }
+    const previous = session.current;
+    // The pose before inspect: the live one, or where an interrupted flight was heading. A re-target keeps the first.
+    const returnPose = fresh || !previous ? { ...(transition.current?.to ?? live) } : previous.returnPose;
+    session.current = {
+      itemId: inspect.itemId,
+      plan,
+      returnPose,
+      fitKey: inspectSubjectKey(plan.subject),
+      fitWindow: `${size.width}x${size.height}|${store.sheet !== null}|${store.sheetSnap}`,
+    };
+    if (fresh || !previous) store.setInspectReturnPose({ position: [...returnPose.position], target: [...returnPose.target], fov: returnPose.fov });
+    userMovedSinceFrame.current = false;
+    applyViewOffset(plan.frame.viewOffset);
+    const { limits } = plan.frame;
+    setInspectLimits({
+      minDistance: limits.minDistance,
+      maxDistance: limits.maxDistance,
+      minPolar: limits.minPolar,
+      maxPolar: limits.maxPolar,
+      azimuth: limits.azimuth,
+    });
+    relaxControls();
+    flyTo(plan.frame.pose);
+    // The inspect-owned switch to ORBIT has landed at once when the flight is a cut; otherwise `useFrame` reports it.
+    if (!transition.current) store.markInspectSwitched();
+  };
+
+  /** Ends the rig's part of inspect: the view offset goes first, then the camera flies back where it was. */
+  const leaveInspect = (flyBack: boolean) => {
+    const ended = session.current;
+    session.current = null;
+    setInspectLimits(null);
+    applyViewOffset(null);
+    if (!ended || !flyBack) return;
+    const store = useEditorStore.getState();
+    // The way back is the saved pose, in the mode it was taken in. A restored mode (pending pose) is flown by the mode
+    // effect below, and a mode the user switched to has its own frame: only a same-mode exit flies here.
+    if (store.cameraMode !== 'ORBIT' || store.pendingCameraPose || ended.plan.returnMode !== 'ORBIT') return;
+    relaxControls();
+    flyTo(exitPose({ returnPose: ended.returnPose, returnMode: ended.plan.returnMode }).pose);
+  };
+
+  // Inspect starts, re-targets (the guest list) or ends. Before the mode effect: an exit that restores the mode leaves the
+  // pose in `pendingCameraPose`, which that effect flies; this one must see it first.
+  useEffect(() => {
+    if (inspectItemId === null) {
+      if (session.current) leaveInspect(true);
+      return;
+    }
+    if (session.current?.itemId === inspectItemId) return;
+    fitInspect(session.current === null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [inspectItemId]);
+  // The rig leaves with the camera in the canvas's hands again (the walkthrough and the configurator share it).
+  useEffect(
+    () => () => {
+      if (session.current) {
+        session.current = null;
+        const cam = mutableCamera.current as PerspectiveCamera;
+        if (cam.isPerspectiveCamera) {
+          cam.clearViewOffset();
+          cam.updateProjectionMatrix();
+        }
+      }
+    },
+    [],
+  );
+  // The box changed (rotate, variant, replace, resize) or the visible window did (canvas size, a sheet at another snap).
+  const subjectKey = useEditorStore((s) => {
+    if (!s.inspect || !s.scene || !room) return null;
+    return inspectSubjectKey(inspectSubject(s.scene, room, dimsOf(s.products), s.inspect, runFade(s.room, s.scene, s.templates)));
+  });
+  const windowKey = useEditorStore((s) => `${s.sheet !== null}|${s.sheetSnap}`);
+  useEffect(() => {
+    const active = session.current;
+    if (!active) return;
+    // The re-fit follows a changed box always, and a changed window only until the user has orbited or zoomed (60-C rule).
+    const boxChanged = subjectKey !== null && subjectKey !== active.fitKey;
+    const windowChanged = `${size.width}x${size.height}|${windowKey}` !== active.fitWindow;
+    if (!boxChanged && !windowChanged) return;
+    if (boxChanged || !userMovedSinceFrame.current) fitInspect(false);
+    else {
+      active.fitWindow = `${size.width}x${size.height}|${windowKey}`;
+      applyViewOffset(inspectPlanFor(active.itemId, currentPose(), active.plan.returnMode)?.frame.viewOffset ?? null);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [subjectKey, windowKey, size.width, size.height]);
 
   // Re-frame on mode change, elevation wall change, and explicit reset/focus requests.
   useEffect(() => {
@@ -357,21 +636,34 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
     () =>
       useEditorStore.subscribe((state, previous) => {
         if (!state.modularSheet || previous.modularSheet) return;
+        // INS-00 §3.4a (R3 option b): opening the configurator from inspect already wrote the pre-inspect pose. Read from
+        // the store, not this notification (a nested write by the reconciler may be newer); with no pose written (before
+        // INS-3 records one) the live pose is still better than none.
+        if (previous.inspect && useEditorStore.getState().pendingCameraPose) return;
         // The walkthrough's eye pose is not an orbit pose: never saved, so the orbit camera is framed afresh on return.
         if (state.cameraMode === 'WALKTHROUGH' || previous.cameraMode === 'WALKTHROUGH') return;
         const pose = currentPose();
-        state.setModularCameraPose({ position: pose.position, target: pose.target });
+        state.setPendingCameraPose({ position: pose.position, target: pose.target, fov: pose.fov });
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [],
   );
   useEffect(() => {
-    const saved = useEditorStore.getState().modularCameraPose;
+    const store = useEditorStore.getState();
+    // INS-00: while inspect runs its flight owns the camera; the switch to ORBIT must not also reset-frame the room.
+    if (store.inspect) return;
+    const saved = store.pendingCameraPose;
+    // R3: the pose inspect mode returns to, after it restored another mode: a flight there, not a reset frame.
+    if (saved && !initialFrame.current) {
+      store.setPendingCameraPose(null);
+      flyTo({ position: saved.position, target: saved.target, fov: saved.fov });
+      return;
+    }
     if (saved && initialFrame.current) {
       const restore = () => {
         initialFrame.current = false;
-        useEditorStore.getState().setModularCameraPose(null);
-        applyPose({ position: saved.position, target: saved.target, fov: DEFAULT_FOV });
+        useEditorStore.getState().setPendingCameraPose(null);
+        applyPose({ position: saved.position, target: saved.target, fov: saved.fov });
         publishZoomLimits();
       };
       if (controls.current) {
@@ -411,7 +703,18 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
     handledNonce.current = request.nonce;
     if (request.kind === 'zoomIn') zoomBy('in');
     else if (request.kind === 'zoomOut') zoomBy('out');
-    else frame(request.kind);
+    else {
+      // INS-00: reset and focus end inspect first, then do their usual frame. With a restored mode the saved pose is dropped
+      // and the mode effect frames that mode; in the same mode the frame is made here (nothing flies back first).
+      if (useEditorStore.getState().inspect) {
+        useEditorStore.getState().exitInspect();
+        if (useEditorStore.getState().inspect) return; // refused (an AI phase): the reconciler ends it
+        useEditorStore.getState().setPendingCameraPose(null);
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- a store request is the external event; the rig's own limits follow it
+        leaveInspect(false);
+      }
+      if (useEditorStore.getState().cameraMode === mode) frame(request.kind);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [request]);
   useEffect(fitOrtho, [size]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -438,6 +741,7 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
       transition.current = null;
       setTransitioning(false);
       publishZoomLimits();
+      if (session.current) useEditorStore.getState().markInspectSwitched();
     }
     // With the orbit controls (-1), before the shell fade (SHELL_FADE_PRIORITY): a flight's pose is the one the walls fade
     // for in the same frame (phone round 2, review N1).
@@ -455,16 +759,25 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
         };
   // The flight interpolates through poses the target mode would not allow; OrbitControls clamps
   // the polar angle on every update, so the limits open up until it lands.
-  const polarLimits = transitioning ? { minPolar: 0, maxPolar: Math.PI } : orbitLimits;
+  const polarProps = transitioning
+    ? { minPolar: 0, maxPolar: Math.PI }
+    : inspectLimits
+      ? { minPolar: inspectLimits.minPolar, maxPolar: inspectLimits.maxPolar }
+      : orbitLimits;
+  // Wall items only: the azimuth stays within 80 degrees of the wall's inward normal (INS-1 gives it in OrbitControls' frame).
+  const azimuthProps =
+    !transitioning && inspectLimits?.azimuth
+      ? { min: inspectLimits.azimuth.min, max: inspectLimits.azimuth.max }
+      : { min: -Infinity, max: Infinity };
   const rotate = mode !== 'TOP_DOWN'; // every 3D view; only the orthographic 2D top view is flat
 
   return (
     <OrbitControls
       ref={controls}
       makeDefault
-      enabled={!dragging && !transitioning}
+      enabled={!dragging && !transitioning && !areaEditDragging}
       enableRotate={rotate}
-      enablePan
+      enablePan={inspectLimits === null}
       enableZoom
       enableDamping
       dampingFactor={0.12}
@@ -472,8 +785,10 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
       maxDistance={controlDistanceLimits.max}
       minZoom={ORTHO_ZOOM.min}
       maxZoom={ORTHO_ZOOM.max}
-      minPolarAngle={polarLimits.minPolar}
-      maxPolarAngle={polarLimits.maxPolar}
+      minPolarAngle={polarProps.minPolar}
+      maxPolarAngle={polarProps.maxPolar}
+      minAzimuthAngle={azimuthProps.min}
+      maxAzimuthAngle={azimuthProps.max}
       // The cursor: a hold-drag on the view (rotate or pan) reads as "grabbing" while it lasts.
       onStart={() => setOrbiting(true)}
       onEnd={() => setOrbiting(false)}
@@ -483,11 +798,32 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
         if (!c) return;
         // A change outside the rig's own pose writes and flights is the user's (orbit, pan, pinch, wheel, damping).
         if (!applyingPose.current && !transition.current) userMovedSinceFrame.current = true;
-        clampOrbitTarget(
-          c.target,
-          targetBox,
-          rigPlacedTarget.current ? rigTarget.current : null,
-        );
+        // Two touch fingers: the dolly step the controls just made is redone about the point between the fingers.
+        if (touchCount() === 2) {
+          const centre = pinchCentreNdc(gl.domElement.getBoundingClientRect());
+          // Inspect keeps its target on the item: no re-centring about the fingers (INS-00 3.2).
+          if (centre && !applyingPose.current && !transition.current && !session.current)
+            applyPinchZoom(c.object as PerspectiveCamera | OrthographicCamera, c.target, pinchPrevious.current, centre);
+          pinchStateOf(c.object, c.target, pinchPrevious.current);
+        }
+        const inspecting = session.current;
+        if (inspecting) {
+          // The floor clamp of the polar range follows the distance (INS-1); the target stays on the item, so no pan clamp.
+          if (!transition.current && !transitioningRef.current) {
+            const range = polarLimits(
+              inspecting.plan.frame.anchor,
+              c.target.y,
+              c.object.position.distanceTo(c.target),
+            );
+            c.minPolarAngle = range.min;
+            c.maxPolarAngle = range.max;
+          }
+        } else
+          clampOrbitTarget(
+            c.target,
+            targetBox,
+            rigPlacedTarget.current ? rigTarget.current : null,
+          );
         publishZoomLimits();
       }}
       mouseButtons={{ LEFT: rotate ? 0 : 2, MIDDLE: 1, RIGHT: 2 }}

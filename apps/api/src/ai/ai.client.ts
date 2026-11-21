@@ -3,15 +3,32 @@ import { Injectable, Logger } from '@nestjs/common';
 import { performance } from 'node:perf_hooks';
 import { z } from 'zod';
 import { AppConfigService } from '../config/app-config.service';
-import { parseFailureIssues } from './ai-parse-diagnostics';
-import { aiCostMicroUsd, assertAiModelPriced } from './ai-pricing';
+import { NO_JSON_OBJECT_ISSUE, parseFailureIssues } from './ai-parse-diagnostics';
+import { jsonOf } from './ai-plain-json';
+import { AI_EXISTING_FEATURE_MODELS, aiCostMicroUsd, assertAiModelPriced } from './ai-pricing';
 import { AiError, AiInvalidOutputError, AiRefusalError, AiTruncatedError } from './ai.errors';
-import { AI_TOKEN_CAPS, type AiOutcome, type AiRequest, type AiResult, type AiUsage } from './ai.types';
+import {
+  AI_CAPTURE_FEATURES, AI_TOKEN_CAPS, isCaptureFeature, modelForFeature,
+  type AiCaptureFeature, type AiFeature, type AiOutcome, type AiRequest, type AiResult, type AiUsage,
+} from './ai.types';
 import { AiLeaseService } from './ai-lease.service';
 import { AiUsageService } from './ai-usage.service';
 
+/**
+ * The seven features that existed before OC-04, and AI-22's `listing`. Their request schema below is the pre-OC-04 one, unchanged
+ * except that its feature list no longer names the capture features (those parse with `captureRequestSchema`) and that AI-24
+ * allows server-re-encoded image blocks in `brief` and `listing` (`generate` refuses them for every other feature): a text-only
+ * request of theirs that was valid parses to the same value, one that was invalid stays invalid (16 blocks, `schema` required,
+ * effort `low`/`medium`).
+ */
+const EXISTING_FEATURES = ['brief', 'room', 'selection', 'relations', 'layout-repair', 'notes', 'existing', 'listing'] as const;
+// Compile-time: EXISTING_FEATURES and AI_CAPTURE_FEATURES together are exactly AiFeature, without overlap.
+type ExistingFeature = (typeof EXISTING_FEATURES)[number];
+const exhaustive: [Exclude<AiFeature, AiCaptureFeature>] extends [ExistingFeature] ? [ExistingFeature] extends [Exclude<AiFeature, AiCaptureFeature>] ? true : never : never = true;
+void exhaustive;
+
 const requestSchema = z.object({
-  feature: z.enum(['brief', 'room', 'selection', 'relations', 'layout-repair', 'capture-judge', 'notes', 'existing', 'listing']),
+  feature: z.enum(EXISTING_FEATURES),
   operationId: z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/),
   userId: z.string().min(1).max(128).optional(),
   vendorId: z.string().min(1).max(128).optional(),
@@ -36,6 +53,131 @@ const requestSchema = z.object({
   maxTokens: z.number().int().positive(),
 });
 
+/** OC-04 04b: the capture features that may run without a schema (plain JSON, read by `jsonOf`) and with effort `high`. */
+const PLAIN_JSON_FEATURES: readonly AiCaptureFeature[] = ['capture-build', 'capture-review'];
+/** Images in one capture request, blocks in one capture message, cache breakpoints on images in one request. */
+const MAX_IMAGES = 20;
+const MAX_CAPTURE_BLOCKS = 48;
+const MAX_IMAGE_BREAKPOINTS = 2;
+/** The request as JSON with every image's `data` emptied (the pre-OC-04 envelope), and the sum of the `data` lengths. */
+const MAX_REQUEST_JSON_BYTES = 1_048_576;
+/** AI-24/AI-22: images in one `brief` / `listing` request, and the larger JSON envelope a `brief` request with images may have. */
+const MAX_BRIEF_IMAGES = 10;
+const MAX_LISTING_IMAGES = 4;
+const MAX_BRIEF_IMAGE_REQUEST_JSON_BYTES = 3 * 1024 * 1024;
+const MAX_IMAGE_DATA_CHARS = 12 * 1_048_576;
+/** A capture call's deadline must end this long before its lease would expire (the lease is renewed once, before the call). */
+const LEASE_MARGIN_MS = 5_000;
+/** The count step of a capture call gets at most this much of the call's deadline. */
+const CAPTURE_COUNT_MS = 30_000;
+
+const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
+/** Plain base64, not empty, whose first decoded bytes are the declared type's signature. Only the first 12 characters are decoded. */
+function imageDataMatches(mediaType: 'image/jpeg' | 'image/png', data: string): boolean {
+  if (data.length === 0 || data.length % 4 !== 0 || !BASE64.test(data)) return false;
+  const head = Buffer.from(data.slice(0, 12), 'base64');
+  const signature = mediaType === 'image/jpeg' ? [0xff, 0xd8, 0xff] : [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+  return head.length >= signature.length && signature.every((byte, i) => head[i] === byte);
+}
+
+const textBlockSchema = z.object({ type: z.literal('text'), text: z.string().max(100_000) }).strict();
+const imageBlockSchema = z.object({
+  type: z.literal('image'),
+  mediaType: z.enum(['image/jpeg', 'image/png']),
+  data: z.string(),
+  cache: z.literal(true).optional(),
+}).strict().refine((image) => imageDataMatches(image.mediaType, image.data));
+/** Capture messages: up to 48 blocks; images in user messages only, at most 20 in a request, at most two of them cached. */
+const captureMessagesSchema = z.array(z.discriminatedUnion('role', [
+  z.object({ role: z.literal('user'), content: z.array(z.union([textBlockSchema, imageBlockSchema])).min(1).max(MAX_CAPTURE_BLOCKS) }).strict(),
+  z.object({ role: z.literal('assistant'), content: z.array(textBlockSchema).min(1).max(MAX_CAPTURE_BLOCKS) }).strict(),
+])).min(1).max(32)
+  .refine((messages) => messages.at(0)?.role === 'user' && messages.at(-1)?.role === 'user', 'conversation must start and end with a user message')
+  .refine((messages) => {
+    const images = messages.flatMap((message) => message.content.flatMap((block) => (block.type === 'image' ? [block] : [])));
+    return images.length <= MAX_IMAGES && images.filter((image) => image.cache).length <= MAX_IMAGE_BREAKPOINTS;
+  });
+const captureCommon = {
+  operationId: z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/),
+  userId: z.string().min(1).max(128).optional(),
+  vendorId: z.string().min(1).max(128).optional(),
+  systemPrefix: z.string().min(1).max(128_000),
+  messages: captureMessagesSchema,
+  maxTokens: z.number().int().positive(),
+};
+/** OC-04 04b: `capture-build` and `capture-review`: the schema is optional (plain JSON without it) and effort may be `high`. */
+const capturePlainJsonSchema = z.object({
+  feature: z.enum(['capture-build', 'capture-review']),
+  ...captureCommon,
+  schema: z.record(z.string(), z.json()).optional(),
+  effort: z.enum(['low', 'medium', 'high']),
+});
+/** OC-04 04b: `capture-precheck` and `capture-judge`: a schema is required and effort is `low` or `medium`, as for the others. */
+const captureStructuredSchema = z.object({
+  feature: z.enum(['capture-precheck', 'capture-judge']),
+  ...captureCommon,
+  schema: z.record(z.string(), z.json()),
+  effort: z.enum(['low', 'medium']),
+});
+
+type ExistingInput = z.infer<typeof requestSchema>;
+type CaptureInput = z.infer<typeof capturePlainJsonSchema> | z.infer<typeof captureStructuredSchema>;
+type ParsedInput = ExistingInput | CaptureInput;
+
+/** Picks the schema by feature group, so nothing about images, `high` or a missing schema can reach an existing feature. */
+function parseRequest(request: AiRequest<unknown> | null | undefined): ParsedInput | undefined {
+  // A missing request, or a feature that is not a capture feature name, goes to the existing schema, which refuses it.
+  const feature = request?.feature as AiFeature;
+  const schema = !isCaptureFeature(feature) ? requestSchema
+    : PLAIN_JSON_FEATURES.includes(feature) ? capturePlainJsonSchema : captureStructuredSchema;
+  const parsed = schema.safeParse(request);
+  return parsed.success ? parsed.data : undefined;
+}
+
+/**
+ * OC-04 04b: the two size figures of a capture request, without building one string of the whole request: the UTF-8 length of
+ * its JSON with every image's `data` emptied (exactly `Buffer.byteLength(JSON.stringify(emptied))`, summed block by block and
+ * stopped as soon as it passes `limit`), and the sum of the `data` lengths.
+ */
+export function captureRequestSize(input: { messages: readonly { content: readonly ({ type: 'text' } | { type: 'image'; data: string })[] }[] }, limit: number): { jsonBytes: number; imageDataChars: number } {
+  const bytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value), 'utf8');
+  let imageDataChars = 0;
+  for (const message of input.messages) for (const block of message.content) if (block.type === 'image') imageDataChars += block.data.length;
+  // Each array adds its items and one comma between two items; the brackets are already in the parent's `[]`.
+  let jsonBytes = bytes({ ...input, messages: [] }) + input.messages.length - 1;
+  for (const message of input.messages) {
+    jsonBytes += bytes({ ...message, content: [] }) + message.content.length - 1;
+    for (const block of message.content) {
+      jsonBytes += bytes(block.type === 'image' ? { ...block, data: '' } : block);
+      if (jsonBytes > limit) return { jsonBytes, imageDataChars };
+    }
+  }
+  return { jsonBytes, imageDataChars };
+}
+
+type WireBlock = { type: 'text'; text: string }
+  | { type: 'image'; source: { type: 'base64'; media_type: 'image/jpeg' | 'image/png' | 'image/webp'; data: string }; cache_control?: { type: 'ephemeral' } };
+/** OC-04 04b: a capture message in the SDK's shape; an image's `cache` becomes `cache_control: ephemeral` on that block. */
+function captureWireMessages(messages: CaptureInput['messages']): { role: 'user' | 'assistant'; content: WireBlock[] }[] {
+  return messages.map((message) => ({
+    role: message.role,
+    content: message.content.map((block): WireBlock => (block.type === 'text' ? block : {
+      type: 'image', source: { type: 'base64', media_type: block.mediaType, data: block.data },
+      ...(block.cache ? { cache_control: { type: 'ephemeral' as const } } : {}),
+    })),
+  }));
+}
+
+/** AI-22/AI-24: an existing feature's message in the SDK's shape; text blocks pass through unchanged, an image becomes a base64 source. */
+function existingWireMessages(messages: ExistingInput['messages']): { role: 'user' | 'assistant'; content: WireBlock[] }[] {
+  return messages.map((message) => ({
+    role: message.role,
+    content: message.content.map((block): WireBlock => (block.type === 'text' ? block : {
+      type: 'image', source: { type: 'base64', media_type: block.source.mediaType, data: block.source.data },
+    })),
+  }));
+}
+
 /** Largest prompt the preflight admits; the budget guard prices a call at this size plus `maxTokens` of output. */
 const MAX_PROMPT_TOKENS = 80_000;
 /**
@@ -53,11 +195,40 @@ const HARD_GRACE_MS = 500;
 
 interface SdkCallOptions { signal: AbortSignal; timeout: number; maxRetries: 0 }
 
+/** OC-04: a capture call's `vendorId` is a `VendorProfile.id`: Prisma `uuid(7)`, canonical lower-case form only. */
+const VENDOR_PROFILE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
+type CaptureLimits = { monthlyBudgetMicroUsd: bigint; vendorMonthlyBudgetMicroUsd: bigint };
+
+/**
+ * OC-04 (D2, one hard total): the worst-case reserves of capture calls in this process that passed a budget check and have not
+ * yet written their ledger row (or failed), in total and per vendor. Every capture budget check adds them to the recorded spend,
+ * so parallel capture calls (vendors at once, or several calls under one vendor's caller-owned lease) cannot together pass a
+ * ceiling that fits only one of them. Not covered: other API processes (each keeps its own tally), and existing-feature calls in
+ * flight (their check is unchanged and adds no reserve; neither does a capture check reserve for them).
+ */
+export class CaptureReserves {
+  private total = 0n;
+  private readonly byVendor = new Map<string, bigint>();
+  get totalMicroUsd(): bigint { return this.total; }
+  get vendorCount(): number { return this.byVendor.size; }
+  vendorMicroUsd(vendorId: string): bigint { return this.byVendor.get(vendorId) ?? 0n; }
+  /** Moves one call's reserve for `vendorId` from `from` to `to` (0n = none). */
+  shift(vendorId: string, from: bigint, to: bigint): void {
+    this.total += to - from;
+    const next = this.vendorMicroUsd(vendorId) + to - from;
+    if (next === 0n) this.byVendor.delete(vendorId);
+    else this.byVendor.set(vendorId, next);
+  }
+}
+
 @Injectable()
 export class AiClient {
   private readonly logger = new Logger(AiClient.name);
   /** One SDK instance (and its connection pool) per credential/host, never rebuilt per call. */
   private sdk?: { key: string; baseUrl: string; client: Anthropic };
+  /** OC-04: capture reserves in flight in this process (see `CaptureReserves`). */
+  readonly captureReserves = new CaptureReserves();
 
   constructor(
     private readonly config: AppConfigService,
@@ -66,18 +237,44 @@ export class AiClient {
   ) {}
 
   async generate<T>(request: AiRequest<T>): Promise<AiResult<T>> {
-    const parsed = requestSchema.safeParse(request);
-    if (!parsed.success || typeof request.parse !== 'function') throw new AiError('AI_REQUEST_INVALID');
-    const input = parsed.data;
-    const images = input.messages.flatMap((message) => message.content.filter((block) => block.type === 'image'));
-    const imageLimit = input.feature === 'brief' ? 10 : input.feature === 'listing' ? 4 : 0;
-    if (images.length > imageLimit) throw new AiError('AI_REQUEST_INVALID');
+    const input = parseRequest(request);
+    if (!input || typeof request?.parse !== 'function') throw new AiError('AI_REQUEST_INVALID');
     if (input.maxTokens > AI_TOKEN_CAPS[input.feature]) throw new AiError('AI_REQUEST_INVALID');
-    // Ten bounded brief images need a larger in-memory envelope; text-only and listing requests keep their old cap.
-    const byteLimit = input.feature === 'brief' && images.length > 0 ? 3 * 1024 * 1024 : 1_048_576;
-    if (Buffer.byteLength(JSON.stringify(input), 'utf8') > byteLimit) throw new AiError('AI_INPUT_TOO_LARGE');
-    const { key, model, baseUrl, monthlyBudgetMicroUsd } = this.config.ai;
+    // OC-04: a capture call is a vendor's, never a user's: the per-user plan limits sum every feature of a user, so a capture row
+    // with a userId would eat that user's proposal allowance. Only the shape is checked here (a canonical uuid v7): the caller must
+    // pass a verified VendorProfile.id (a made-up one is recorded detached and escapes the per-vendor ceiling, not the others).
+    const capture = isCaptureFeature(input.feature);
+    if (capture && (input.userId !== undefined || !VENDOR_PROFILE_ID.test(input.vendorId ?? ''))) throw new AiError('AI_REQUEST_INVALID');
+    // OC-04 04b: a capture call must set its deadline, and the deadline must end before its lease could expire: the lease is renewed
+    // once before the call, and one that expired mid-call would let a second call of the same vendor start.
+    if (capture && !(typeof request.timeoutMs === 'number' && request.timeoutMs <= this.config.ai.leaseTtlSeconds * 1000 - LEASE_MARGIN_MS)) {
+      throw new AiError('AI_REQUEST_INVALID');
+    }
+    if (!capture) {
+      // AI-24: only `brief` (up to 10) and `listing` (up to 4) accept images, as bounded server-re-encoded raster blocks; every
+      // other existing feature stays text only. These are not capture images: they never use the capture limits or breakpoints.
+      const images = (input as ExistingInput).messages.flatMap((message) => message.content.filter((block) => block.type === 'image'));
+      const imageLimit = input.feature === 'brief' ? MAX_BRIEF_IMAGES : input.feature === 'listing' ? MAX_LISTING_IMAGES : 0;
+      if (images.length > imageLimit) throw new AiError('AI_REQUEST_INVALID');
+      // Ten bounded brief images need a larger in-memory envelope; text-only and listing requests keep the pre-OC-04 cap.
+      const byteLimit = input.feature === 'brief' && images.length > 0 ? MAX_BRIEF_IMAGE_REQUEST_JSON_BYTES : MAX_REQUEST_JSON_BYTES;
+      if (Buffer.byteLength(JSON.stringify(input), 'utf8') > byteLimit) throw new AiError('AI_INPUT_TOO_LARGE');
+    } else {
+      const size = captureRequestSize(input as CaptureInput, MAX_REQUEST_JSON_BYTES);
+      if (size.jsonBytes > MAX_REQUEST_JSON_BYTES || size.imageDataChars > MAX_IMAGE_DATA_CHARS) throw new AiError('AI_INPUT_TOO_LARGE');
+    }
+    // OC-04: capture is off while either capture ceiling is 0: refused before the key, the lease or any SDK request (a count
+    // would upload the photos). The capture settings are read only for a capture feature.
+    const captureLimits = capture ? this.config.aiCapture : undefined;
+    if (capture && !(captureLimits!.monthlyBudgetMicroUsd > 0n && captureLimits!.vendorMonthlyBudgetMicroUsd > 0n)) {
+      throw new AiError('AI_BUDGET_EXCEEDED');
+    }
+    const { key, baseUrl, monthlyBudgetMicroUsd } = this.config.ai;
     if (!key.trim()) throw new AiError('AI_NOT_CONFIGURED');
+    // Only the requested feature's model is asserted to be priced: a bad capture model setting never stops an existing feature.
+    // The existing features keep their pre-OC-04 model set: pricing Opus does not let AI_MODEL move them onto it.
+    const model = modelForFeature(input.feature, this.config);
+    if (!capture && !(AI_EXISTING_FEATURE_MODELS as readonly string[]).includes(model)) throw new AiError('AI_MODEL_UNPRICED');
     assertAiModelPriced(model);
     if (request.signal?.aborted) throw new AiError('AI_ABORTED');
     if (request.timeoutMs !== undefined && !(Number.isFinite(request.timeoutMs) && request.timeoutMs > 0)) throw new AiError('AI_REQUEST_INVALID');
@@ -88,12 +285,25 @@ export class AiClient {
     const subject = input.userId ? `user:${input.userId}` : input.vendorId ? `vendor:${input.vendorId}` : undefined;
     if (request.lease && request.lease.subject !== subject) throw new AiError('AI_REQUEST_INVALID');
     const ownLease = subject && !request.lease ? await this.leases.acquire(subject) : undefined;
+    // This call's capture reserve (micro-USD); released in `finally`, after the ledger row was written or the call failed.
+    const reserve = { amount: 0n };
     try {
       await (request.lease ?? ownLease)?.renew();
-      await this.assertWithinMonthlyBudget(model, input.maxTokens, monthlyBudgetMicroUsd);
+      let afterCount: ((countedInputTokens: number) => Promise<void>) | undefined;
+      if (capture) {
+        const vendorId = input.vendorId!;
+        const limits = captureLimits!;
+        // OC-04 capture step 2: before the count, an output-only worst case (the prompt is not known yet).
+        await this.reserveWithinCaptureBudgets(vendorId, reserve, this.worstCaseCost(model, 0, input.maxTokens), limits, monthlyBudgetMicroUsd);
+        // Step 3: after the count, the counted prompt as a cache write plus `maxTokens` of output replaces the reserve.
+        afterCount = (counted) => this.reserveWithinCaptureBudgets(vendorId, reserve, this.worstCaseCost(model, counted, input.maxTokens), limits, monthlyBudgetMicroUsd);
+      } else {
+        await this.assertWithinMonthlyBudget(model, input.maxTokens, monthlyBudgetMicroUsd);
+      }
       if (request.signal?.aborted) throw new AiError('AI_ABORTED');
-      return await this.dispatch(request, input, { key, model, baseUrl }, endAt, request.timeoutMs === undefined ? DEFAULT_SDK_TIMEOUT_MS : Number.POSITIVE_INFINITY);
+      return await this.dispatch(request, input, { key, model, baseUrl }, endAt, request.timeoutMs === undefined ? DEFAULT_SDK_TIMEOUT_MS : Number.POSITIVE_INFINITY, afterCount);
     } finally {
+      if (reserve.amount > 0n) this.captureReserves.shift(input.vendorId!, reserve.amount, 0n);
       await ownLease?.release();
     }
   }
@@ -106,11 +316,40 @@ export class AiClient {
    * to 3 (50 items) or 4 (the 64-item ceiling) calls at once under its one lease, so the bound becomes concurrent users x 3 (x 4)
    * worst-case calls. Two further gaps: a call aborted after the provider started it may still be billed before its row is
    * written, and parallel chunks of a cold proposal may each write the shared relations prefix to the cache.
+   * OC-04 (D2, one hard total): unchanged; capture rows count here like every other row. Capture reserves in flight are not
+   * added (this check is exactly the pre-OC-04 one).
    */
   private async assertWithinMonthlyBudget(model: string, maxTokens: number, budget: bigint): Promise<void> {
     const worstCase = aiCostMicroUsd(model, { inputTokens: 0, outputTokens: maxTokens, cacheReadTokens: 0, cacheWriteTokens: MAX_PROMPT_TOKENS });
     const spent = await this.usage.monthlySpendMicroUsd();
     if (spent + worstCase > budget) throw new AiError('AI_BUDGET_EXCEEDED');
+  }
+
+  /**
+   * OC-04 (D2, one hard total): a capture call must fit three ceilings at once: the whole-app ceiling (all rows), all capture
+   * features together, and this vendor's capture features, each for this UTC month, with the other capture reserves in flight
+   * added (`CaptureReserves`). On success this call's reserve becomes `worstCase`, in the same synchronous step as the comparison,
+   * so two calls whose reads overlap cannot both pass on the same headroom. What remains possible: other API processes and
+   * existing-feature calls in flight (one worst case each), and a call aborted after the provider started it being billed before
+   * its row is written. An aborted call is booked at its worst case, so near a ceiling the reserve refuses calls that would have
+   * fit; for `capture-build` on Opus at the 80K prompt limit one worst case is 0.88 USD.
+   */
+  private async reserveWithinCaptureBudgets(
+    vendorId: string, reserve: { amount: bigint }, worstCase: bigint, limits: CaptureLimits, appBudget: bigint,
+  ): Promise<void> {
+    const appSpent = await this.usage.monthlySpendMicroUsd();
+    const captureSpent = await this.usage.monthlySpendMicroUsd({ features: AI_CAPTURE_FEATURES });
+    const vendorSpent = await this.usage.vendorMonthlySpendMicroUsd(vendorId, AI_CAPTURE_FEATURES);
+    // From here to the shift nothing awaits: the comparison and the reserve are one step for the event loop.
+    const othersInFlight = this.captureReserves.totalMicroUsd - reserve.amount;
+    const vendorOthersInFlight = this.captureReserves.vendorMicroUsd(vendorId) - reserve.amount;
+    if (appSpent + othersInFlight + worstCase > appBudget
+      || captureSpent + othersInFlight + worstCase > limits.monthlyBudgetMicroUsd
+      || vendorSpent + vendorOthersInFlight + worstCase > limits.vendorMonthlyBudgetMicroUsd) {
+      throw new AiError('AI_BUDGET_EXCEEDED');
+    }
+    this.captureReserves.shift(vendorId, reserve.amount, worstCase);
+    reserve.amount = worstCase;
   }
 
   private client(key: string, baseUrl: string): Anthropic {
@@ -128,40 +367,59 @@ export class AiClient {
 
   private async dispatch<T>(
     request: AiRequest<T>,
-    input: z.infer<typeof requestSchema>,
+    input: ParsedInput,
     { key, model, baseUrl }: { key: string; model: string; baseUrl: string },
     endAt: number,
     sdkCapMs: number,
+    /** OC-04: a capture call's second budget check, run between the count and the message; never set for existing features. */
+    afterCount?: (countedInputTokens: number) => Promise<void>,
   ): Promise<AiResult<T>> {
     const sdk = this.client(key, baseUrl);
     const system = [{ type: 'text' as const, text: input.systemPrefix, cache_control: { type: 'ephemeral' as const } }];
-    const output_config = { format: { type: 'json_schema' as const, schema: input.schema }, effort: input.effort };
-    const messages = input.messages.map((message) => ({
-      role: message.role,
-      content: message.content.map((block) => block.type === 'image'
-        ? { type: 'image' as const, source: { type: 'base64' as const, media_type: block.source.mediaType, data: block.source.data } }
-        : block),
-    }));
+    // The existing features always carry a schema, so their output_config is the pre-OC-04 object. OC-04 04b: a schema-less capture
+    // call (build, review) sends only the effort and its answer is plain JSON.
+    const output_config = input.schema
+      ? { format: { type: 'json_schema' as const, schema: input.schema }, effort: input.effort }
+      : { effort: input.effort };
+    // OC-04 04b: the capture features are streamed (an answer is up to 24 000 tokens) and may carry images; the existing features
+    // keep `messages.create` and their messages exactly as parsed.
+    const streamed = isCaptureFeature(input.feature);
+    const messages = streamed ? captureWireMessages((input as CaptureInput).messages) : existingWireMessages((input as ExistingInput).messages);
+    // A capture call's count gets at most 30 s of its deadline; the existing features' count shares the call's deadline as before.
+    const countEndAt = streamed ? Math.min(endAt, Date.now() + CAPTURE_COUNT_MS) : endAt;
+    const countCapMs = streamed ? CAPTURE_COUNT_MS : sdkCapMs;
     let countedInputTokens: number;
     try {
-      const count = await this.bounded(request.signal, endAt, sdkCapMs, (options) => sdk.messages.countTokens({ model, system, messages, output_config }, options));
+      const count = await this.bounded(request.signal, countEndAt, countCapMs, (options) => sdk.messages.countTokens({ model, system, messages, output_config }, options));
       if (!Number.isSafeInteger(count.input_tokens) || count.input_tokens < 0) throw new AiError('AI_PROVIDER_ERROR');
       if (count.input_tokens > MAX_PROMPT_TOKENS) throw new AiError('AI_INPUT_TOO_LARGE');
       countedInputTokens = count.input_tokens;
+      if (afterCount) await afterCount(countedInputTokens);
     } catch (error) {
       throw this.mapError(error, request.signal);
     }
     if (request.signal?.aborted) throw new AiError('AI_ABORTED');
+    // OC-04 04b review item 1: a capture count that answered with no time left must not book a message that was never sent (an
+    // Opus build's worst case is 0.88 USD). Same test as `bounded`'s own; the existing features keep their pre-OC-04 path.
+    if (streamed && Math.floor(endAt - Date.now()) <= 0) throw new AiError('AI_TIMEOUT');
 
     const started = performance.now();
     let response;
     try {
-      response = await this.bounded(request.signal, endAt, sdkCapMs, (options) => sdk.messages.create({
-        model, system, messages, max_tokens: input.maxTokens,
-        output_config,
-      }, options));
+      response = streamed
+        // `.finalMessage()` in the same expression as `.stream()`: it marks the stream's errors as handled before any event can
+        // arrive (SDK 1.3.0 re-throws an early stream error as an unhandled rejection otherwise). `bounded` still owns the deadline:
+        // the SDK timeout ends at the response headers, so a stalled stream is cut off by its timer and booked like a timeout.
+        ? await this.bounded(request.signal, endAt, sdkCapMs, (options) => sdk.messages.stream({
+          model, system, messages, max_tokens: input.maxTokens,
+          output_config,
+        }, options).finalMessage())
+        : await this.bounded(request.signal, endAt, sdkCapMs, (options) => sdk.messages.create({
+          model, system, messages, max_tokens: input.maxTokens,
+          output_config: output_config as { format: { type: 'json_schema'; schema: Record<string, unknown> }; effort: 'low' | 'medium' },
+        }, options));
     } catch (error) {
-      const mapped = this.mapError(error, request.signal);
+      const mapped = this.mapError(error, request.signal, streamed);
       // S-5: the provider error is what the caller must see. A failing accounting write must not replace it
       // (that would hide an auth failure or a retry-after behind AI_ACCOUNTING_FAILED).
       try {
@@ -197,8 +455,13 @@ export class AiClient {
       else if (texts.length !== 1 || response.content.some((block) => !['text', 'thinking', 'redacted_thinking'].includes(block.type))) issues = ['$:content_shape'];
       else {
         try {
-          data = request.parse(JSON.parse(texts[0]!.text));
-          if (data === undefined) issues = ['$:undefined'];
+          // OC-04 04b: without a schema (capture build/review) the object is read out of the text by `jsonOf`; null = none found.
+          const json: unknown = input.schema ? JSON.parse(texts[0]!.text) : jsonOf(texts[0]!.text);
+          if (!input.schema && json === null) issues = [NO_JSON_OBJECT_ISSUE];
+          else {
+            data = request.parse(json);
+            if (data === undefined) issues = ['$:undefined'];
+          }
         } catch (error) {
           issues = parseFailureIssues(error);
         }
@@ -218,6 +481,9 @@ export class AiClient {
       operationId: input.operationId, userId: input.userId, vendorId: input.vendorId,
       feature: input.feature, model, usage: knownUsage, stopReason: response.stop_reason, outcome, durationMs,
       ...(failure instanceof AiInvalidOutputError ? { issues: failure.issues } : {}),
+      // OC-04: a billed capture answer whose usage is unusable is booked at the worst case, as a failed call is, so it cannot escape
+      // the ceilings. Existing features keep the null cost they had.
+      ...(!knownUsage && isCaptureFeature(input.feature) ? { estimatedCostMicroUsd: this.worstCaseCost(model, countedInputTokens, input.maxTokens) } : {}),
     });
     if (failure) throw failure;
     if (!knownUsage) throw new AiError('AI_ACCOUNTING_FAILED');
@@ -246,10 +512,11 @@ export class AiClient {
         callerSignal.addEventListener('abort', onCallerAbort, { once: true });
       }
     });
-    const pending = run({ signal, timeout: Math.min(sdkCapMs, remaining), maxRetries: 0 });
-    // If the race is lost the request still settles later; that must not surface as an unhandled rejection.
-    pending.catch(() => undefined);
     try {
+      // Started inside the `try`, so a request that throws synchronously still clears the timers (OC-04 04b review item 5).
+      const pending = run({ signal, timeout: Math.min(sdkCapMs, remaining), maxRetries: 0 });
+      // If the race is lost the request still settles later; that must not surface as an unhandled rejection.
+      pending.catch(() => undefined);
       return await Promise.race([pending, cutoff]);
     } finally {
       for (const timer of timers) clearTimeout(timer);
@@ -267,7 +534,12 @@ export class AiClient {
     return aiCostMicroUsd(model, { inputTokens: 0, outputTokens: maxTokens, cacheReadTokens: 0, cacheWriteTokens: inputTokens });
   }
 
-  private mapError(error: unknown, signal?: AbortSignal): AiError {
+  /**
+   * OC-04 04b (`streamed`, capture only): an error event inside the stream surfaces as an `APIError` without a status, a broken
+   * stream as a plain `AnthropicError`; both are `AI_UNAVAILABLE` and, like every error not answered before any work, booked at
+   * the worst case. The existing features' mapping is unchanged (the `streamed` branch is never evaluated for them).
+   */
+  private mapError(error: unknown, signal?: AbortSignal, streamed = false): AiError {
     if (error instanceof AiError) return error;
     if (signal?.aborted || error instanceof Anthropic.APIUserAbortError) return new AiError('AI_ABORTED');
     if (error instanceof Anthropic.RateLimitError) {
@@ -279,6 +551,8 @@ export class AiClient {
     if (error instanceof Anthropic.APIConnectionTimeoutError) return new AiError('AI_TIMEOUT');
     if (error instanceof Anthropic.APIConnectionError) return new AiError('AI_UNAVAILABLE');
     if (error instanceof Anthropic.APIError && (error.status ?? 0) >= 500) return new AiError('AI_UNAVAILABLE');
+    if (streamed && ((error instanceof Anthropic.APIError && error.status === undefined)
+      || (error instanceof Anthropic.AnthropicError && !(error instanceof Anthropic.APIError)))) return new AiError('AI_UNAVAILABLE');
     return new AiError('AI_PROVIDER_ERROR');
   }
 }

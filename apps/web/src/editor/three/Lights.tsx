@@ -1,15 +1,18 @@
-import { useFrame } from '@react-three/fiber';
+import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { type DirectionalLight, type Object3D, type PointLight, type SpotLight } from 'three';
+import {
+  type DirectionalLight,
+  type Object3D,
+  type PointLight,
+  type SpotLight,
+  type Texture,
+} from 'three';
 import { RectAreaLightUniformsLib } from 'three/examples/jsm/lights/RectAreaLightUniformsLib.js';
 import {
   exteriorLight,
-  geometricSize,
   INTERIOR_BASE_COLOR,
   INTERIOR_SLOTS,
-  effectiveProduct,
   interiorBaseIntensity,
-  isCurtain,
   lightBudget,
   maxWindowFills,
   resolveExterior,
@@ -20,16 +23,26 @@ import {
   type DeviceTier,
   type WindowFillLight,
   windowFillLights,
+  designOf,
+  effectiveRoom,
+  withDesignedOpenings,
 } from '@keyif/scene-engine';
 import { type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { deviceTier } from '../../lib/device';
 import { type EditorProduct } from '../editor.api';
 import { useEditorStore } from '../editor.store';
-import { fittedOpeningIds } from '../openings';
-import { drawnAsArea, shadowSlotsOf, useResolvedLights } from './fixtureLights';
-import { glassShare, useOpeningGlass } from './glazedOpenings';
+import { drawnAsArea, lightAtSlot, useResolvedLights } from './fixtureLights';
+import { sceneCanWearCookie } from '../lightOptics';
+import { flagMaterialsForUpdate } from './flagMaterials';
+import { type CookieMap, planCookieElements, planShadows } from './cookiePlan';
+import { ovalCookie, padCookie, washCookie } from './cookieTextures';
+import { useCookieSlots } from './useCookieSlots';
+import { useOpeningGlass } from './glazedOpenings';
+import { windowFillFacts } from './windowFillFacts';
 import { onLampShadowRefresh } from './lampShadows';
 import { SHADOW_ONLY_LAYER } from './shadowLayers';
+import { mergeFillLights, skylightFillLights } from './skylight/skylightFill';
+import { useSkylightStatus } from './skylight/skylightStatus';
 
 // Task 57-A: the window fills are RectAreaLights, whose shaders need the LTC lookup tables. Once, before
 // any of them renders.
@@ -55,20 +68,51 @@ export function Lights({
   // CV2-16a: area lights for panel/linear fixtures, desktop only and only when the viewer chose `high`.
   const quality = useEditorStore((s) => s.lightQuality);
   const areaLights = tier === 'desktop' && quality === 'high';
+  // CV2-20 20b (review M5): the spot maps (cookies) of OVAL / WASH. Desktop: a scene with a spot that can wear one is armed from its first
+  // frame. Touch (a compile costs the phone seconds): armed on intent, sticky for the session: the Lighting sheet opens, or an OVAL / WASH is
+  // already stored; where the browser cannot compile in parallel (no KHR_parallel_shader_compile) touch stays always-armed, because a late
+  // arming could not be hidden. Armed never turns off again (removing the maps would recompile).
+  const lightingOpen = useEditorStore((s) => s.sheet === 'lighting');
+  const gl = useThree((state) => state.gl) as unknown as {
+    extensions?: { has?: (name: string) => boolean };
+  };
+  const canCookie = sceneCanWearCookie(scene, products);
+  const hasStoredCookie = !!scene.lighting.fixtures?.some(
+    (f) => f.optic === 'OVAL' || f.optic === 'WASH',
+  );
+  const parallelCompile = !!gl.extensions?.has?.('KHR_parallel_shader_compile');
+  const wanted =
+    canCookie && (tier === 'desktop' || lightingOpen || hasStoredCookie || !parallelCompile);
+  const [armed, setArmed] = useState(wanted);
+  if (wanted && !armed) setArmed(true);
+  const cookieSlots = useCookieSlots(tier, armed);
+  const plan = useMemo(() => planCookieElements(resolved, cookieSlots), [resolved, cookieSlots]);
+  const shadows = useMemo(
+    () =>
+      planShadows(resolved, { cookieSlots, areaLights, interiorShadows: budget.interiorShadows }),
+    [resolved, cookieSlots, areaLights, budget.interiorShadows],
+  );
   return (
     <>
       <ExteriorLight room={room} exterior={exterior} budget={budget} />
       {/* Task 57-A: a low, neutral base in every camera mode instead of the old sky-white hemisphere,
           which lit a sealed room as if it had no ceiling. Daylight comes in through the openings. */}
       <ambientLight color={INTERIOR_BASE_COLOR} intensity={interiorBaseIntensity(exterior.mode)} />
-      <WindowFills room={room} scene={scene} products={products} exterior={exterior} max={maxWindowFills(tier)} />
+      <WindowFills
+        room={room}
+        scene={scene}
+        products={products}
+        exterior={exterior}
+        max={maxWindowFills(tier)}
+      />
       <InteriorLights
         room={room}
         scene={scene}
         products={products}
         tier={tier}
         budget={budget}
-        resolved={resolved}
+        plan={plan}
+        shadows={shadows}
         areaLights={areaLights}
       />
       {areaLights && <AreaLights room={room} resolved={resolved} />}
@@ -111,7 +155,7 @@ function AreaLights({
   return (
     <>
       {Array.from({ length: INTERIOR_SLOTS }, (_, slot) => {
-        const light = resolved[slot];
+        const light = lightAtSlot(resolved, slot);
         const area = light?.area;
         const size = area ? area.width * area.height : 0;
         return (
@@ -161,30 +205,30 @@ function WindowFills({
 }) {
   const openDoors = useEditorStore((s) => s.openDoors);
   const draftOpeningId = useEditorStore((s) => s.draftOpeningId);
+  const ceilingExposure = useEditorStore((s) => s.ceilingExposure);
+  const skylightCutFailed = useSkylightStatus((s) => s.cutFailed);
   const glass = useOpeningGlass();
   const fills = useMemo(() => {
-    const loaded = new Set(
-      [...fittedOpeningIds(room, scene, products, draftOpeningId)].filter((id) => glass.has(id)),
-    );
-    const glazedOpenings = new Map<string, number>();
-    for (const o of room.openings) {
-      const share = loaded.has(o.id) ? glassShare(glass.get(o.id)!, o.width, o.height) : 0;
-      if (share > 0) glazedOpenings.set(o.id, share);
-    }
-    const curtains = new Map<string, number>();
-    for (const item of scene.items) {
-      const product = effectiveProduct(item, products[item.productId]);
-      if (product && isCurtain({ anchor: item.anchor, categorySlug: product.categorySlug }))
-        curtains.set(item.id, geometricSize(product).width);
-    }
-    return windowFillLights(room, scene, exterior, {
+    // LV-8f-4: windows and doors come from the EFFECTIVE room (a designed wall opening is a `dz:` entry), like the render's `renderDaylight`; the same
+    // room object without a layer, so live view and render never diverge and rooms without a designed opening are unchanged.
+    // Only its openings come from the effective room, so a design with other zones but no designed opening is byte-identical.
+    const eff = withDesignedOpenings(room, effectiveRoom(room, { designZones: scene.designZones }));
+    const facts = windowFillFacts(eff, scene, products, { glass, openDoors, draftOpeningId });
+    const windows = windowFillLights(eff, scene, exterior, {
       max,
-      fittedOpeningIds: loaded,
-      glazedOpenings,
-      openDoors,
-      curtains,
+      fittedOpeningIds: facts.fittedOpeningIds,
+      glazedOpenings: facts.glazedOpenings,
+      openGlazedOpenings: facts.openGlazedOpenings,
+      openDoors: facts.openDoors,
+      curtains: facts.curtains,
+      curtainRoles: facts.curtainRoles,
     });
-  }, [room, scene, products, exterior, max, openDoors, draftOpeningId, glass]);
+    // LV-8g-2: a skylight's sky fill shares the window slots (a room without one gets its window fills back untouched).
+    // A covered ceiling (a room above) sees no sky, and a skylight whose slab cut failed lets nothing in.
+    if (ceilingExposure === 'COVERED' || skylightCutFailed || !scene.designZones?.some((z) => z.kind === 'CEILING_OPENING')) return windows;
+    const design = designOf(effectiveRoom(room, { designZones: scene.designZones }));
+    return mergeFillLights(windows, skylightFillLights(room, design, exterior, { max }), max);
+  }, [room, scene, products, exterior, max, openDoors, draftOpeningId, glass, ceilingExposure, skylightCutFailed]);
   const slots = windowFillSlots(fills.length, max);
   const park = useParkPosition(room);
   return (
@@ -204,12 +248,19 @@ function useParkPosition(room: RoomDocument): [number, number, number] {
   }, [room]);
 }
 
-function WindowFillSlot({ fill, park }: { fill: WindowFillLight | undefined; park: [number, number, number] }) {
+function WindowFillSlot({
+  fill,
+  park,
+}: {
+  fill: WindowFillLight | undefined;
+  park: [number, number, number];
+}) {
   return (
     <rectAreaLight
       name="window-fill"
       position={fill?.position ?? park}
-      rotation={[0, fill?.rotationY ?? 0, 0]}
+      // A skylight's fill faces down (-z turned to -y), a window's fill is upright; the yaw is applied last as for the fixture area lights.
+      rotation={fill && fill.direction[1] < -0.5 ? [-Math.PI / 2, fill.rotationY, 0, 'YXZ'] : [0, fill?.rotationY ?? 0, 0]}
       width={fill?.width ?? 1}
       height={fill?.height ?? 1}
       intensity={fill?.intensity ?? 0}
@@ -228,10 +279,28 @@ export const SUN_SHADOW_REFRESH_FRAMES = 3;
 
 /** Editor store fields that change only the view or the UI around it, never what casts a shadow (see ExteriorLight). */
 export const VIEW_ONLY_KEYS: ReadonlySet<string> = new Set([
-  'orbiting', 'hoveredItemId', 'hoveredCapturedId', 'hoveredHandle', 'hoveredWall', 'zoomAtLimit', 'cameraRequest',
-  'selectedId', 'placementNotice', 'placementNoticeSeq',
+  'orbiting',
+  'hoveredItemId',
+  'hoveredCapturedId',
+  'hoveredHandle',
+  'hoveredWall',
+  'zoomAtLimit',
+  'cameraRequest',
+  'selectedId',
+  'placementNotice',
+  'placementNoticeSeq',
+  // CV3-05a: the Mutfak tool's view state (its ghost casts no shadow).
+  'runNotice',
+  'kitchenSheetHeight',
+  'kitchenModule',
+  'kitchenInsert',
+  'kitchenDraft',
   // Merge with task 58: the shell selection and hover only tint the shell.
-  'selectedShell', 'hoveredShell',
+  'selectedShell',
+  'hoveredShell',
+  // INS-00: inspect mode and the pose waiting for the rig are camera state only.
+  'inspect',
+  'pendingCameraPose',
 ]);
 
 function ExteriorLight({
@@ -270,8 +339,17 @@ function ExteriorLight({
     // they change nothing the sun's map holds, and a pinch, an orbit or a tap made one each. Anything that does show or
     // hide a caster (a fade, a selected item kept half-visible) asks through `requestLampShadowRefresh` itself.
     const offStore = useEditorStore.subscribe((state, previous) => {
+      // CV3-05a §8: no shadow redraw during a run drag; one when it ends (drop or cancel).
+      if (state.runDrag) return;
+      if (previous.runDrag) {
+        refresh();
+        return;
+      }
       for (const key in state)
-        if (state[key as keyof typeof state] !== previous[key as keyof typeof previous] && !VIEW_ONLY_KEYS.has(key)) {
+        if (
+          state[key as keyof typeof state] !== previous[key as keyof typeof previous] &&
+          !VIEW_ONLY_KEYS.has(key)
+        ) {
           refresh();
           return;
         }
@@ -286,7 +364,9 @@ function ExteriorLight({
     const sun = light.current;
     if (!sun) return;
     sun.shadow.autoUpdate = false;
-    if (useEditorStore.getState().dragging) pending.current = Math.max(pending.current, 1);
+    const st = useEditorStore.getState();
+    if (st.runDrag) return;
+    if (st.dragging) pending.current = Math.max(pending.current, 1);
     if (pending.current <= 0) return;
     pending.current -= 1;
     sun.shadow.needsUpdate = true;
@@ -326,7 +406,8 @@ function InteriorLights({
   products,
   tier,
   budget,
-  resolved,
+  plan,
+  shadows,
   areaLights,
 }: {
   room: RoomDocument;
@@ -334,7 +415,10 @@ function InteriorLights({
   products: Record<string, EditorProduct>;
   tier: DeviceTier;
   budget: ReturnType<typeof lightBudget>;
-  resolved: ReturnType<typeof resolveFixtureLights>;
+  /** CV2-20 20b: what each of the six spot elements draws and which map it carries (the identity plan when nothing wears a cookie). */
+  plan: ReturnType<typeof planCookieElements>;
+  /** Which element casts, as a spot or as a point light: fixed by the identity plan, so picking an optic never changes the program key. */
+  shadows: ReturnType<typeof planShadows>;
   areaLights: boolean;
 }) {
   const shadowLights = useRef<(PointLight | SpotLight | null)[]>([]);
@@ -367,8 +451,19 @@ function InteriorLights({
       });
     });
   }, [tier]);
-  const shadowSlots = shadowSlotsOf(resolved, areaLights, budget.interiorShadows);
-  const shadowKey = [...shadowSlots].join();
+  const shadowKey = `${shadows.spot.map(Number).join('')}|${shadows.point.map(Number).join('')}`;
+  // Review R3: on the WebKit iPhone profile, after the lights' structure changed at run time (maps added by a late arming, then a caster element
+  // left parked), the room's shell stayed undrawn (68 draw calls instead of 141) until every material was flagged for update; programs are cached,
+  // so this re-selects them without compiling. Flagged whenever the element types or the caster flags change (not on the first mount, not on a texture swap, and not when the maps are armed: that compile is the warm-up's).
+  const rootScene = useThree((state) => state.scene);
+  const structureKey = `${shadowKey}|${plan.lights.map((l) => (l ? (l.angle !== undefined ? 'S' : 'P') : '-')).join('')}`;
+  const structureSeen = useRef<string | null>(null);
+  useEffect(() => {
+    const before = structureSeen.current;
+    structureSeen.current = structureKey;
+    if (before === null || before === structureKey) return;
+    flagMaterialsForUpdate(rootScene);
+  }, [structureKey, rootScene]);
   // A caster that changed (an area light freed its shadow to the next real light): render its map now.
   useEffect(() => {
     shadowLights.current.forEach((light) => {
@@ -386,16 +481,21 @@ function InteriorLights({
           spotRef={(light) => {
             shadowLights.current[slot * 2 + 1] = light;
           }}
-          light={drawnAsArea(resolved[slot], areaLights) ? undefined : resolved[slot]}
+          light={drawnAsArea(plan.lights[slot], areaLights) ? undefined : plan.lights[slot]}
+          cookie={plan.maps[slot]}
           park={park}
           budget={budget}
-          castsShadow={shadowSlots.has(slot)}
+          castSpot={shadows.spot[slot] ?? false}
+          castPoint={shadows.point[slot] ?? false}
           touch={tier === 'touch'}
         />
       ))}
     </>
   );
 }
+
+/** S0: the shadow camera's near plane of every map-carrying spot (the default 0.5 m leaves a blind zone under the light). */
+const COOKIE_NEAR = 0.05;
 
 type PointLightRef = (instance: PointLight | null) => void;
 type SpotLightRef = (instance: SpotLight | null) => void;
@@ -412,17 +512,25 @@ function FixtureSlot({
   light,
   park,
   budget,
-  castsShadow,
+  castSpot,
+  castPoint,
   touch,
+  cookie,
   pointRef,
   spotRef,
 }: {
   light: ReturnType<typeof resolveFixtureLights>[number] | undefined;
   park: [number, number, number];
   budget: ReturnType<typeof lightBudget>;
-  /** `shadowSlotsOf`: this slot's point/spot light casts the shadow. */
-  castsShadow: boolean;
+  /**
+   * `planShadows`: this element's spot / point light casts the shadow. Fixed per element (not by the light drawn there), because three's program
+   * key counts `castShadow` lights whatever their intensity (CV2-20 20b review B1).
+   */
+  castSpot: boolean;
+  castPoint: boolean;
   touch: boolean;
+  /** CV2-20 20b: the map this element's spot carries (a padded white one, or a cookie), `undefined` = none. */
+  cookie?: CookieMap;
   pointRef: PointLightRef;
   spotRef: SpotLightRef;
 }) {
@@ -430,13 +538,21 @@ function FixtureSlot({
   const isSpot = light?.angle !== undefined;
   const spot = useRef<SpotLight | null>(null);
   const target = useRef<Object3D | null>(null);
-  const targetPosition = isSpot ? (light!.target ?? light!.position) : park;
+  // A PARKED spot aims 1 m below its parking place, never at itself: a shadow-casting spot whose position equals its target has no direction (its
+  // shadow camera and matrices are degenerate) and the WebKit iPhone profile then raised INVALID_OPERATION on every draw of the room's shell, leaving
+  // only the background (CV2-20 20b review R3; the per-element caster flags keep a parked spot casting at intensity 0).
+  const targetPosition: [number, number, number] = isSpot
+    ? (light!.target ?? light!.position)
+    : [park[0], park[1] - 1, park[2]];
   const [targetX, targetY, targetZ] = targetPosition;
   useEffect(() => {
     if (!spot.current || !target.current) return;
     spot.current.target = target.current;
     target.current.updateMatrixWorld();
   }, [targetX, targetY, targetZ]);
+  const map = cookieTexture(cookie);
+  // S0 finding 1 (set in the spot's ref below): a light ignores its cookie for points closer than the shadow camera's near plane along the aim axis (default 0.5 m), which
+  // is exactly the wall point a wash lights 0.25 m below itself. Every map-carrying spot gets near = 0.05; the camera is rebuilt for it.
   return (
     <>
       <pointLight
@@ -446,7 +562,7 @@ function FixtureSlot({
         color={light?.color ?? '#ffffff'}
         distance={!isSpot ? (light?.distance ?? 0) : 0}
         decay={light?.decay ?? 2}
-        castShadow={!isSpot && castsShadow}
+        castShadow={castPoint}
         shadow-mapSize={[budget.shadowMapSize, budget.shadowMapSize]}
         shadow-bias={-0.0008}
         shadow-normalBias={0.02}
@@ -458,6 +574,16 @@ function FixtureSlot({
         ref={(instance) => {
           spot.current = instance;
           spotRef(instance);
+          if (!instance) return;
+          // The map is assigned here and not through the `map` prop: R3F turns every texture it assigns to a `map` prop into an sRGB one,
+          // and the GPU would then decode the cookie's weights (measured in the editor: the wall wash came out as weight squared).
+          if (map) {
+            if (instance.map !== map) instance.map = map;
+            if (instance.shadow.camera.near !== COOKIE_NEAR) {
+              instance.shadow.camera.near = COOKIE_NEAR;
+              instance.shadow.camera.updateProjectionMatrix();
+            }
+          } else if (instance.map) instance.map = null;
         }}
         position={isSpot ? light!.position : park}
         intensity={isSpot ? light!.intensity : 0}
@@ -466,7 +592,7 @@ function FixtureSlot({
         decay={light?.decay ?? 2}
         angle={isSpot ? (light!.angle ?? Math.PI / 4) : Math.PI / 4}
         penumbra={isSpot ? (light!.penumbra ?? SPOT_PENUMBRA) : SPOT_PENUMBRA}
-        castShadow={isSpot && castsShadow}
+        castShadow={castSpot}
         shadow-mapSize={[budget.shadowMapSize, budget.shadowMapSize]}
         shadow-bias={-0.0008}
         shadow-normalBias={0.02}
@@ -475,4 +601,12 @@ function FixtureSlot({
       <object3D ref={target} position={targetPosition} />
     </>
   );
+}
+
+/** The texture of a planned map, stable while the map does not change. */
+function cookieTexture(cookie: CookieMap | undefined): Texture | undefined {
+  if (!cookie) return undefined;
+  if (cookie.kind === 'oval') return ovalCookie();
+  if (cookie.kind === 'wash') return washCookie(cookie.distance, cookie.height, cookie.halfAngle);
+  return padCookie();
 }

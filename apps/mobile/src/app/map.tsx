@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Linking, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { useMapLocations } from '../catalog/queries';
-import { MAP_STYLE, TURKEY_CENTER, directionsUrl, locationAddress } from '../catalog/map';
+import { MAP_FONT, MAP_STYLE, TURKEY_CENTER, directionsUrl, locationAddress } from '../catalog/map';
 import { colors, spacing, typography } from '../theme';
 import { AppBar, Button, Chip, ChipRow, Screen, Spinner } from '../ui';
 
@@ -52,7 +52,7 @@ export default function VendorMap() {
           else if (feature.geometry.type === 'Point') camera.current?.flyTo({ center: feature.geometry.coordinates as [number, number], zoom: 11, duration: 300 });
         }}>
           <Layer id="clusters" type="circle" filter={['has', 'point_count']} paint={{ 'circle-color': colors.emerald[500], 'circle-radius': 22 }} />
-          <Layer id="cluster-count" type="symbol" filter={['has', 'point_count']} layout={{ 'text-field': ['get', 'point_count_abbreviated'], 'text-size': 13 }} paint={{ 'text-color': '#ffffff' }} />
+          <Layer id="cluster-count" type="symbol" filter={['has', 'point_count']} layout={{ 'text-field': ['get', 'point_count_abbreviated'], 'text-font': MAP_FONT, 'text-size': 13 }} paint={{ 'text-color': '#ffffff' }} />
           <Layer id="vendor-points" type="circle" filter={['!', ['has', 'point_count']]} paint={{ 'circle-color': colors.emerald[500], 'circle-radius': 11, 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2 }} />
         </GeoJSONSource>
       </NativeMap>

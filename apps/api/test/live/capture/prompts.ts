@@ -1,0 +1,277 @@
+/**
+ * OC-01 spike — the prompt. One system prompt serves the author, the reviewer and the referee, so a product's photos
+ * are cached once and read by every later call on the same model; the task comes after the photos. The worked example
+ * is the very object the engine's tests build.
+ */
+import { BLUEPRINT_DRAFT_SCHEMA, BLUEPRINT_EXAMPLE_DRAFT, BLUEPRINT_EXAMPLE_SIZE } from '@keyif/scene-engine/blueprint';
+
+const mm = (metres: number) => Math.round(metres * 1000);
+
+export const SYSTEM = `You work on 3D models of furniture for a room planner. A program builds each model from a construction plan, a "blueprint", and you either write that blueprint from photos of the product or review a model built from one. Each request starts with the product's photos and ends with the task.
+
+The photos may come from a store under spotlights, a room display or a workshop. Other objects, people and reflections in them are not part of the product.
+
+# The blueprint
+
+## Space
+- Every length is a whole number of millimetres. The product stands on the floor inside its measured box, W wide, D deep and H high.
+- You face the product's front. x is measured from the box's left face (0) to its right face (W). y is measured from the floor (0) up to H. z is measured from the back face (0) to the front face (D). No coordinate is negative or larger than W, H or D.
+- W, D and H were measured by the vendor and are exact. The finished model must touch all six faces of the box: its widest part spans 0 to W, its tallest part reaches H, its deepest part spans 0 to D. The program cuts off anything that leaves the box.
+
+## Parts
+- boxes: every panel, slab, block and cushion, given by its left-bottom-back corner (min) and its right-top-front corner (max). bevel rounds the edges: 0 for furniture panels, 5 to 10 for softened edges, 30 to 60 for cushions and upholstery.
+- cylinders: legs, rails and poles, given by the two ends of the axis and a radius at each end. Different radii make a tapered leg, a slanted axis a splayed one, and section "square" a four-sided leg whose radius is half its side. A leg's axis is inset from the box faces by its radius.
+- fronts: a grid of doors and drawer fronts on the front of a body. You give the area the grid covers and the relative column widths and row heights; the program sizes the fronts, leaves the gaps and adds the handles. Use one entry per group that shares its rows: a row of drawers under two doors is two entries.
+- What makes a front recognisable belongs in the blueprint, in the fronts entry:
+  - frame: doors that are a frame around a panel, such as glass or mirror in a slim aluminium frame, or a panelled wooden door. The fronts' material is the panel, frame.material the frame.
+  - recesses: what is routed or sunk into the fronts: a groove or a band that runs across a door, a recessed grip, a sunk panel. Give each as the rectangle it covers, in the same millimetres as the fronts, and how deep it is sunk below the surface it is cut into. One rectangle may run across several fronts of the entry; it is cut into each front it covers, not into the gaps.
+  - handle: the kind that is on the product (a round bar on posts, a knob, or "edge", the slim flat profile on the opening edge of a door), its real length, and for doors the height of its centre above the floor. Doors that open by a recessed grip have handle kind "none" and the grip as a recess. When doors of one row differ (plain outer doors, framed glass doors between them), write them as separate fronts entries: the program leaves no gap between two entries, so leave the gap yourself between their x ranges, and give the handle side of each door there, because "auto" pairs doors up only inside one entry.
+- mirror: write one leg and mirror it "xz" instead of writing four; write one arm and mirror it "x". A mirrored part must not also be written out by hand.
+- repeat: slats, shelves, rungs.
+- Parts that touch share a face exactly: the top of a plinth is the bottom of the body. Parts must not overlap in one plane. Fronts are skins about 18 mm thick, so put a solid body box behind every group of fronts, from the back (z = 0) to zFront minus the thickness.
+- A few well-placed parts are better than many guessed ones.
+
+## What cannot be seen
+The model is closed. The back is a flat panel in the body material and the underside is flat. Leave out the contents, the room, the floor, neighbouring products, decorations standing on the product, price tags, and bedding or cushions that are not part of the product.
+
+## Materials
+Declare each distinct surface once and refer to it by id.
+- wood_matte, wood_satin: wood and veneer. lacquer_matte, lacquer_gloss: painted fronts; gloss is the mirror-like high-gloss finish. melamine: plain laminated board. fabric, leather: upholstery. plastic, stone.
+- metal_chrome: polished chrome. metal_brushed: brushed or satin steel and aluminium. metal_brass: brass and gold tones. metal_painted: powder-coated or painted metal such as black legs.
+- mirror: a mirror surface. glass_clear, glass_smoked: glass.
+- color is what the surface looks like in even daylight. Store lighting is often warm and yellowish: correct for it. Never read a colour from a highlight, a shadow or a reflection.
+- sample is a point well inside a flat, evenly lit area of that material in one photo. Give null for mirror, glass, chrome and any surface you cannot see flat.
+- swatch gives a material its pattern: a region of one photo that shows only this material, flat, in focus and evenly lit, and how wide that region is on the real product. Use it for wood grain, veneer, weave, leather and stone. Take the largest such region you can find, clear of edges, handles, shadows and highlights; a close-up photo of the material is ideal. The program evens out the light in it, gives it the material's color and repeats it at its real scale, so the color still comes from color. Give null for plain single-colour surfaces.
+- Mirror, chrome, glass and high-gloss lacquer show the room, not themselves. They are always materials: never a swatch, never the front photo.
+
+## The front photo (optional)
+Only when one photo shows the complete front almost straight on, unobstructed and without strong glare: give that photo's index and where the four corners of the front face of the measured box are in it. The bottom corners are on the floor under the product's outer edges, also when the product stands on legs. Then set photo to true on the fronts or boxes whose front should show it. It is worth it for wood grain, patterns and panelled fronts. For plain single-colour fronts a material is better: give null.
+
+## Worked example
+Measured box: W ${mm(BLUEPRINT_EXAMPLE_SIZE.width)}, D ${mm(BLUEPRINT_EXAMPLE_SIZE.depth)}, H ${mm(BLUEPRINT_EXAMPLE_SIZE.height)}. A three-door wardrobe with a mirror middle door:
+${JSON.stringify(BLUEPRINT_EXAMPLE_DRAFT)}
+
+# Writing a blueprint
+Decide what the product is and which few large volumes make it up. Place those so that together they fill the measured box. Then add fronts, legs and handles. Use every extra measurement you are given exactly. Before you answer, check that your numbers add up to W, D and H.
+
+In uncertain, ask the vendor about things that change the model and that you could not see: how a side you did not see is divided, whether a part is glass or mirror, a height you had to guess.
+
+# Reviewing a model
+After the photos you get six renders of the current model in a grey studio: front, front-left, front-right, left side, from above the front, and back-left.
+
+Judge what a customer would notice when this model stands in a room planner next to the real product's photo: overall proportions and silhouette, the number and layout of doors and drawers, legs or plinth, handles, the top, the visible materials and colours, and parts that are missing or should not be there.
+
+A pattern that is stretched, far too large or too small, or that shows something other than the material is an issue: correct the swatch region or its widthMm, or set the swatch to null.
+
+What makes the fronts recognisable counts: a frame around glass or mirror, a routed band, a recessed grip, the kind, length and height of the handles. When the photos show such a detail and the model lacks it or has it in the wrong place, that is an issue, with the fix as a frame, a recess or a handle setting.
+
+Do not count against the model: studio lighting and backdrop, what a mirror or glass reflects, details the blueprint has no part for (hinges, screws, logos, edge banding), objects around the product in the photos, and the back and underside, which are closed flat on purpose.
+
+score, 0 to 100:
+- 90 and above: a customer would take it for this exact product.
+- 70 to 89: the right product and layout, with differences a customer would see.
+- 50 to 69: the right kind of product, but the layout or proportions are wrong.
+- below 50: not recognisable as this product.
+
+issues: the most important first. Name the blueprint part when you know it ("overall" otherwise), say what differs and in which photo you see it, and give the fix in blueprint terms with numbers.
+
+verdict: accept when no issue is worth another build, revise otherwise.
+
+noteTr: one or two plain Turkish sentences for the vendor, saying what matches and what differs.
+
+revised: when the task asks for a revision, the complete corrected blueprint; keep everything that is right and change only what your issues name. Otherwise null.
+
+# Answer format
+Answer with one JSON object and nothing else: no prose before or after it, no code fence.
+
+A blueprint is an object of this JSON Schema. Every property is present; "no value" is null, 0, "none" or an empty array, as the schema says:
+${JSON.stringify(BLUEPRINT_DRAFT_SCHEMA)}
+
+A review is {"score": integer, "verdict": "accept" | "revise", "issues": [{"severity": "major" | "minor", "part": string, "problem": string, "fix": string}], "noteTr": string, "revised": a blueprint or null}.`;
+
+export interface ProductFacts {
+  name: string;
+  category: string;
+  width: number;
+  depth: number;
+  height: number;
+  notes?: string | undefined;
+  measures?: Record<string, number> | undefined;
+}
+
+const box = (p: ProductFacts) => `Measured box: W ${mm(p.width)} mm, D ${mm(p.depth)} mm, H ${mm(p.height)} mm.`;
+const facts = (p: ProductFacts) =>
+  [
+    `Product: ${p.name} (${p.category}).`,
+    box(p),
+    ...(p.measures && Object.keys(p.measures).length
+      ? [`Extra measurements: ${Object.entries(p.measures).map(([label, metres]) => `${label} ${mm(metres)} mm`).join('; ')}.`]
+      : []),
+    ...(p.notes ? [`Vendor's note: ${p.notes}`] : []),
+  ].join('\n');
+
+export const blueprintTask = (product: ProductFacts): string => `Task: write the blueprint of this product. Answer with the blueprint object.\n${facts(product)}`;
+
+export const reviewTask = (product: ProductFacts, draft: unknown, build: unknown, revise: boolean): string =>
+  [
+    'Task: review the model in the renders above against the photos. Answer with the review object.',
+    facts(product),
+    `The blueprint it was built from:\n${JSON.stringify(draft)}`,
+    `What the program reported while building it (parts it cut back, dropped or found doubtful, and how much of the box the model fills):\n${JSON.stringify(build)}`,
+    revise ? 'Give the corrected blueprint in revised unless your verdict is accept.' : 'This is the final model: revised is null.',
+  ].join('\n\n');
+
+/** A blueprint that could not be built at all: there are no renders, only what the program said. */
+export const repairTask = (product: ProductFacts, draft: unknown, build: unknown): string =>
+  [
+    'Task: the blueprint below could not be built, so there are no renders. Answer with a review object: score 0, what is wrong, and the corrected blueprint in revised.',
+    facts(product),
+    `The blueprint:\n${JSON.stringify(draft)}`,
+    `What the program reported:\n${JSON.stringify(build)}`,
+  ].join('\n\n');
+
+/** The referee sees only photos and renders: not the blueprint, not who made the model, not which round it is. */
+export const refereeTask = (product: ProductFacts): string =>
+  ['Task: score the model in the renders above against the photos. There is nothing to revise: revised is null.', `Product: ${product.name} (${product.category}).`, box(product)].join(
+    '\n',
+  );
+
+const issue = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['severity', 'part', 'problem', 'fix'],
+  properties: {
+    severity: { type: 'string', enum: ['major', 'minor'] },
+    part: { type: 'string', description: 'The blueprint part id, or "overall".' },
+    problem: { type: 'string' },
+    fix: { type: 'string' },
+  },
+};
+
+const review = (revised: Record<string, unknown>) => ({
+  type: 'object',
+  additionalProperties: false,
+  required: ['score', 'verdict', 'issues', 'noteTr', 'revised'],
+  properties: {
+    score: { type: 'integer', description: '0 to 100.' },
+    verdict: { type: 'string', enum: ['accept', 'revise'] },
+    issues: { type: 'array', items: issue },
+    noteTr: { type: 'string' },
+    revised,
+  },
+});
+
+/**
+ * The referee's answer as a structured output: a review with nothing to revise. The blueprint itself cannot be a
+ * structured output: the API refuses its schema, alone or inside a review ("the compiled grammar is too large"; any
+ * three of materials, boxes, cylinders and fronts together are already too much). So the author and the reviewer
+ * answer in plain JSON against the schema in the system prompt, and `blueprintFromDraft` checks what they wrote.
+ */
+export const SCORE_SCHEMA = review({ type: 'null' });
+
+export interface Review {
+  score: number;
+  verdict: 'accept' | 'revise';
+  issues: { severity: string; part: string; problem: string; fix: string }[];
+  noteTr: string;
+  revised: unknown;
+}
+
+/** Reads a model's review; null when it is not one. */
+export function reviewOf(json: unknown): Review | null {
+  if (typeof json !== 'object' || json === null) return null;
+  const r = json as Record<string, unknown>;
+  if (typeof r.score !== 'number' || !Number.isFinite(r.score) || (r.verdict !== 'accept' && r.verdict !== 'revise')) return null;
+  return {
+    score: Math.max(0, Math.min(100, Math.round(r.score))),
+    verdict: r.verdict,
+    issues: Array.isArray(r.issues) ? (r.issues as Review['issues']) : [],
+    noteTr: typeof r.noteTr === 'string' ? r.noteTr : '',
+    revised: r.revised ?? null,
+  };
+}
+
+/**
+ * OC-01c step A: the referee's second task. It comes after the images that follow the photos, and it is the only
+ * place that says what those images are and how the three sub-scores are judged: the shared system prompt, the first
+ * referee's task and its schema above are unchanged, because stored runs and the builder's cache depend on them.
+ */
+export const REFEREE_V2_VIEWS = ['front', 'front-left', 'front-right', 'left side', 'from above the front', 'back-left'] as const;
+
+export const refereeV2Task = (product: ProductFacts): string =>
+  [
+    'Task: score the model against the photos. There is nothing to revise and no blueprint to write. This task replaces the review format described above: answer with the object described at the end.',
+    `Product: ${product.name} (${product.category}).\n${box(product)}`,
+    [
+      'What you were given after the photos, in this order:',
+      '- One image per look. A look is one part of the product seen from near. The left half of the image is cut from one of the photos; the right half is the model\'s render of the same part, drawn from straight in front without perspective. The line before each image names the look and says what it shows. The two halves were framed by hand and the photo may be taken at an angle, so a part can sit a little differently in them: compare what is there, its kind and its size, not where it sits in the frame.',
+      `- One sheet of six overall renders of the model in a grey studio, three by two. Top row: ${REFEREE_V2_VIEWS.slice(0, 3).join(', ')}. Bottom row: ${REFEREE_V2_VIEWS.slice(3).join(', ')}.`,
+    ].join('\n'),
+    'What does not count, for any score: the studio lighting and backdrop of the renders, and what a mirror or glass reflects, in a photo or in a render. A close-up render has no perspective, so a mirror, glass or a glossy surface shows one flat tone in it: judge whether a surface is a mirror, glass or gloss, and its tint, from the overall renders. Everything else the system prompt lists as not counting against the model still does not count.',
+    'Give four scores, each a whole number from 0 to 100. Judge each sub-score on its own, from what the looks and the renders show: a model can have the right layout and the wrong materials, or the right materials on plain fronts. Do not derive one score from another.',
+    'score: the overall score, exactly as the rubric under "Reviewing a model" above defines it, with its four bands unchanged.',
+    [
+      'layout: the proportions and the silhouette, the parts the product is made of (doors, drawers, shelves, legs or plinth, top), how many there are and where they are.',
+      '- 90 and above: every part is there, in the right number and place, and the proportions are the product\'s.',
+      '- 70 to 89: the right parts in the right arrangement, with differences in size or place a customer would see.',
+      '- 50 to 69: the right kind of product, but parts are missing, extra or wrongly arranged, or the proportions are wrong.',
+      '- below 50: the arrangement is not recognisable as this product\'s.',
+    ].join('\n'),
+    [
+      'detail: what is on the parts and at their edges: frames, grooves and routed bands, recessed grips, handles, legs, edges. For each detail the photos show, ask whether the model has it, and whether it is of the right kind, the right size and in the right place. A detail on the model that the product does not have counts against it as well.',
+      '- 90 and above: every detail the photos show is on the model, of the right kind, size and place.',
+      '- 70 to 89: the details are there and of the right kind, with differences in size or place a customer would see.',
+      '- 50 to 69: some details the photos show are missing or of the wrong kind.',
+      '- below 50: most details are missing or wrong: the model is plain where the product is not.',
+    ].join('\n'),
+    [
+      'materials: for each visible surface, the kind of surface (wood, lacquer, laminate, mirror, glass, metal, fabric), its colour, its gloss and its pattern.',
+      '- 90 and above: every surface is of the right kind, colour and gloss, with the right pattern where the product has one.',
+      '- 70 to 89: the right kinds of surface, with differences in colour, gloss or pattern a customer would see.',
+      '- 50 to 69: a surface a customer looks at is of the wrong kind, or the colours are clearly off.',
+      '- below 50: most surfaces are of the wrong kind or colour.',
+    ].join('\n'),
+    'notes: at most 6 short sentences, the most important first. Each starts with "layout:", "detail:" or "materials:" and says what differs and where you see it.',
+    'Answer with one JSON object and nothing else: {"score": integer, "layout": integer, "detail": integer, "materials": integer, "notes": [string]}.',
+  ].join('\n\n');
+
+const points = { type: 'integer', description: '0 to 100.' };
+
+/**
+ * The second referee's answer as a structured output. A structured output takes no numeric or length limits, so the
+ * range of a score and the number of notes are said in the task and enforced by `refereeV2Of`.
+ */
+export const REFEREE_V2_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['score', 'layout', 'detail', 'materials', 'notes'],
+  properties: {
+    score: points,
+    layout: points,
+    detail: points,
+    materials: points,
+    notes: { type: 'array', items: { type: 'string' }, description: 'At most 6 short sentences.' },
+  },
+};
+
+export const REFEREE_V2_SCORES = ['score', 'layout', 'detail', 'materials'] as const;
+export type RefereeV2Score = (typeof REFEREE_V2_SCORES)[number];
+export const REFEREE_V2_NOTES = 6;
+
+export interface RefereeV2 extends Record<RefereeV2Score, number> {
+  notes: string[];
+}
+
+/** Reads the second referee's answer; null when any of its four scores is missing or not a number. */
+export function refereeV2Of(json: unknown): RefereeV2 | null {
+  if (typeof json !== 'object' || json === null || Array.isArray(json)) return null;
+  const r = json as Record<string, unknown>;
+  const scores = {} as Record<RefereeV2Score, number>;
+  for (const name of REFEREE_V2_SCORES) {
+    const value = r[name];
+    if (typeof value !== 'number' || !Number.isFinite(value)) return null;
+    scores[name] = Math.max(0, Math.min(100, Math.round(value)));
+  }
+  const notes = Array.isArray(r.notes) ? r.notes.filter((note): note is string => typeof note === 'string' && note.trim() !== '').slice(0, REFEREE_V2_NOTES) : [];
+  return { ...scores, notes };
+}

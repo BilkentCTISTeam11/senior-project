@@ -1,0 +1,23 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+
+/**
+ * LV-8e guard: the web declares `design-zones-v1` but cannot render or price ceiling zones until the 8e-3 web work merges, so no
+ * production-facing env example may enable a DESIGN_* flag. Flip this guard on purpose (with the web work) when a flag is turned on.
+ */
+const REPO = join(__dirname, '../../../..');
+describe.each(['.env.example', 'infra/.env.production.example'])('%s', (file) => {
+  const text = readFileSync(join(REPO, file), 'utf8');
+  it.each(['DESIGN_ZONES_ENABLED', 'DESIGN_WALLS_ENABLED', 'DESIGN_OPENINGS_ENABLED', 'DESIGN_WALL_OPENINGS_ENABLED'])('%s is present and false', (flag) => {
+    const line = text.split('\n').find((l) => l.startsWith(`${flag}=`));
+    expect(line).toBe(`${flag}=false`);
+  });
+  it('enables no DESIGN_* flag anywhere', () => {
+    expect(text.split('\n').filter((l) => /^DESIGN_\w+_ENABLED\s*=\s*(true|1)\b/i.test(l))).toEqual([]);
+  });
+  // LV-8k: the wall thickness flag is off in every example until the wall panel field ships.
+  it('WALL_THICKNESS_ENABLED is present and false', () => {
+    expect(text.split('\n').find((l) => l.startsWith('WALL_THICKNESS_ENABLED='))).toBe('WALL_THICKNESS_ENABLED=false');
+  });
+});
