@@ -198,6 +198,9 @@ describe('zones unavailable (§3.4)', () => {
     root = createRoot(host);
     await mount({ scene: saved, zones: false });
     expect(kitchen()?.dataset.readonly).toBe('true');
+    // R6: the row still shows its answer, with the note beside it.
+    expect(q('[data-testid="floor-question-kitchen-line"]')?.textContent).toBe('Yanıtınız: Seramik · Porselen Karo 60×60 – Bej');
+    expect(q('[data-testid="floor-question-kitchen-readonly"]')?.textContent).toContain('tek zemine dönebilirsiniz');
     expect(kitchen()?.querySelector('[role="group"]')).toBeNull();
     expect(q('[data-testid="floor-kitchen-stepper"]')).toBeNull();
     expect(q('[data-testid="floor-kitchen-keep"]')).toBeNull();

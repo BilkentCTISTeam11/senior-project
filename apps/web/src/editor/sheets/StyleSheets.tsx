@@ -209,6 +209,8 @@ function FloorTab() {
   const { kitchen } = useFloorQuestion();
   const pickArea = useFloorQuestionUi((s) => s.pickArea);
   const kitchenPick = pickArea === 'kitchen' && kitchen.kind === 'two' && !kitchen.readOnly ? kitchen : null;
+  // The kitchen context lasts while the tab is open: the next visit picks for the salon again.
+  useEffect(() => () => useFloorQuestionUi.getState().setPickArea('floor'), []);
   const current = kitchenPick ? (kitchenPick.zone?.finish ?? floor) : floor;
   if (!current || !floor) return null;
   const pick = (ref: string | MaterialRef) => {

@@ -233,6 +233,12 @@ test('open-plan kitchen in the floor tab: the plan outlines the kitchen area whi
   await expect(kitchen).toHaveAttribute('data-state', 'open');
   await expect(page.getByTestId('floor-plan')).toBeVisible();
   await expect(page.getByTestId('floor-question-kitchen-outline')).toHaveCount(1);
+  // The kitchen's "Diğer" points the picker below at the kitchen side, and back.
+  await kitchen.getByRole('button', { name: 'Diğer' }).click();
+  await expect(page.getByTestId('floor-picker')).toHaveAttribute('data-area', 'kitchen');
+  await expect(page.getByTestId('floor-picker-kitchen')).toContainText('Seçtiğiniz zemin mutfak tarafına konur.');
+  await page.getByRole('button', { name: 'Salon tarafı için seç' }).click();
+  await expect(page.getByTestId('floor-picker')).toHaveAttribute('data-area', 'floor');
   await kitchen.getByRole('button', { name: 'Salonla aynı' }).click();
   await expect(kitchen).toHaveAttribute('data-state', 'same');
   expect(await kitchenZoneOf(page)).toBeNull();
@@ -246,6 +252,8 @@ test('a stored kitchen zone with the zones feature off is read-only: only "Tek z
   await openSheet(page, 'floor');
   const kitchen = page.getByTestId('floor-question-kitchen-tab');
   await expect(kitchen).toHaveAttribute('data-readonly', 'true');
+  await expect(kitchen.getByTestId('floor-question-kitchen-line')).toContainText('Yanıtınız: Seramik');
+  await expect(kitchen.getByTestId('floor-question-kitchen-readonly')).toBeVisible();
   await expect(kitchen.getByRole('group')).toHaveCount(0);
   await expect(kitchen.getByTestId('floor-kitchen-stepper')).toHaveCount(0);
   await kitchen.getByRole('button', { name: 'Tek zemin yap' }).click();

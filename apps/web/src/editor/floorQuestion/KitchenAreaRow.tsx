@@ -135,9 +135,9 @@ export function KitchenAreaRow({ host, model, onOther }: { host: 'sheet' | 'tab'
     ui.select(FLOORQ_KITCHEN_ZONE_ID);
   };
 
+  // R6: a read-only zone still shows its answer; the note beside it says why only "Tek zemin yap" is offered.
   let line: string;
-  if (readOnly) line = t('editor.floorQuestion.kitchenReadOnly');
-  else if (state.kind === 'answered') line = productName ? t('editor.floorQuestion.answeredProduct', { type: typeName(state.type), product: productName }) : t('editor.floorQuestion.answered', { type: typeName(state.type) });
+  if (state.kind === 'answered') line = productName ? t('editor.floorQuestion.answeredProduct', { type: typeName(state.type), product: productName }) : t('editor.floorQuestion.answered', { type: typeName(state.type) });
   else if (state.kind === 'same') line = t('editor.floorQuestion.answered', { type: t('editor.floorQuestion.sameAsSalon') });
   else if (state.kind === 'own') line = t('editor.floorQuestion.own', { name: finishName });
   else if (state.kind === 'kept') line = t('editor.floorQuestion.kept');
@@ -147,6 +147,7 @@ export function KitchenAreaRow({ host, model, onOther }: { host: 'sheet' | 'tab'
     <div data-testid={`floor-question-kitchen-${host}`} data-state={state.kind} data-readonly={readOnly ? 'true' : undefined} className="flex flex-col gap-2 border-t border-ink-200 pt-2">
       <h4 id={titleId} className="text-sm font-semibold text-ink-950">{t('editor.floorQuestion.areaKitchen')}</h4>
       <p className="text-sm text-ink-700" data-testid="floor-question-kitchen-line">{line}</p>
+      {readOnly && <p className="text-sm text-ink-700" data-testid="floor-question-kitchen-readonly">{t('editor.floorQuestion.kitchenReadOnly')}</p>}
       {chipsShown && (
         <div ref={groupRef} role="group" aria-labelledby={titleId} className="grid grid-cols-2 gap-2 min-[400px]:flex min-[400px]:flex-wrap">
           {FLOOR_ANSWER_TYPES.map((type) => (

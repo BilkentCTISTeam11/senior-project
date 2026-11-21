@@ -20,8 +20,10 @@ import { DEFAULT_KITCHEN_SCAN_OPTIONS } from './kitchenFromScan/types';
  *   `scanBoxes` (wall attachment, bands). Wall spans: attached kitchen boxes, sinks, a hob that passes the base box test, and attached
  *   `storage` boxes on the same wall within 0.15 m (along the wall) of one of those. Free footprints: islands and bar counters.
  * - **Area order**: a confirmed P3-4 `KITCHEN` room zone, an L-shaped room's reflex cut, a strip along the run (deepest box + aisle).
- * - **Piece rules** (R13): raised areas clipped first, floor-reaching structures inside kept as holes (≤ 8), ≤ 32 vertices, snapped to 1 cm
- *   exactly as the design layer's save does (`roundPointInRoom`), then `ringInsideRoom` against the floor, else refused.
+ * - **Piece rules** (R13): raised areas clipped first (a podium inside the piece becomes a hole), a 2 cm morphological opening drops necks,
+ *   floor-reaching structures wholly inside kept as holes (≤ 8), ≤ 32 vertices, then a 1 cm snap: each outline vertex takes the nearest grid
+ *   point inside the unsnapped piece that keeps its two edges in the room (`snapOutline`; grid points are stable under the save's own
+ *   `roundPointInRoom` re-snap), holes take the save's rounding; finally `ringInsideRoom` against the floor, else refused.
  * - **Single area**: no evidence, a piece under 2 m², a remainder under 4 m², or a kitchen of ≥ 70 % of the floor (a kitchen room).
  *
  * The zone itself is a design-layer `FLOOR_ZONE` with the reserved id `floorq-kitchen` (kot-plan / LV own the layer and its validator).
@@ -427,7 +429,8 @@ export function deriveKitchenArea(room: Room, evidence: KitchenEvidence, layer?:
       if (!region.ok || !evidence.centres.every((c) => insideRegion(c, region.polygon))) return null;
       return [[ensureCounterClockwise(region.polygon)]];
     });
-    if (r.ok || r.reason !== 'NO_PIECE') return r;
+    // A refused reflex piece (a limit, the snap, the room test) falls through to the run strip, which may still fit.
+    if (r.ok) return r;
   }
   return steppedArea(room, layer, floorArea, 'STRIP', KITCHEN_AISLE_STEPS, KITCHEN_AISLE_STEPS.indexOf(KITCHEN_AISLE_M), (aisle) => kitchenStrip(room, evidence, aisle));
 }

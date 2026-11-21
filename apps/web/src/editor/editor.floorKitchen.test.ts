@@ -5,7 +5,7 @@ import { rectangularRoomPolygon, type CapturedObject, type DesignZone, type Room
 import { type EditorProduct } from './editor.api';
 import { useEditorStore } from './editor.store';
 import { useFloorMemory } from './floorQuestion/floorMemory';
-import { answerKitchen, deriveKitchenModel, kitchenSameAsSalon, stepKitchen, writeKitchenZone } from './floorQuestion/floorQuestion';
+import { answerKitchen, deriveKitchenModel, kitchenSameAsSalon, setKitchenRef, stepKitchen, writeKitchenZone } from './floorQuestion/floorQuestion';
 import { product, room as baseRoom, sceneOf, state } from './recessTestKit';
 
 /**
@@ -136,6 +136,15 @@ describe('answers (§3.2)', () => {
     const r = writeKitchenZone(across);
     expect(r).toEqual({ status: 'blocked', code: 'DESIGN_ZONE_SPANS_LEVELS' });
     expect(state().past.length).toBe(steps);
+    expect(zone()).toBeUndefined();
+  });
+
+  it('a picker pick for the kitchen ("Diğer") writes the zone with that finish; it reads as the user\'s own', () => {
+    expect(setKitchenRef({ key: 'floor/walnut' }, two().piece).status).toBe('applied');
+    expect(zone()?.finish).toEqual({ key: 'floor/walnut' });
+    expect(kitchenAnswerState(zone()?.finish, true, useFloorMemory.getState().get('d', 'kitchen'))).toEqual({ kind: 'own' });
+    // Picking the salon's own floor for the kitchen removes the zone and reads `same`.
+    expect(setKitchenRef(DEFAULT, two().piece).status).toBe('same');
     expect(zone()).toBeUndefined();
   });
 
