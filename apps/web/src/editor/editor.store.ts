@@ -7401,7 +7401,7 @@ const state: EditorState = {
   for (const [name, action] of Object.entries(state)) {
     if (typeof action !== 'function' || VIEWER_ACTIONS.has(name)) continue;
     const fallback =
-      name === 'addBundle' ? [] : name === 'addItem' ? '' : name === 'duplicateItem' || MODULAR_RESULT_ACTIONS.has(name) ? { ok: false, reason: 'READ_ONLY' } : name === 'openModularSheet' || name === 'enterInspect' ? false : name === 'addOpeningDraft' ? null : name === 'applyAiProposal' ? { ok: false, reason: 'editor.ai.blocked' } : undefined;
+      name === 'addBundle' ? [] : name === 'addItem' ? '' : name === 'duplicateItem' || MODULAR_RESULT_ACTIONS.has(name) ? { ok: false, reason: 'READ_ONLY' } : name === 'openModularSheet' || name === 'enterInspect' ? false : name === 'addOpeningDraft' ? null : name === 'applyAiProposal' ? { ok: false, reason: 'editor.ai.blocked' } : name === 'applyFloorAnswer' ? { status: 'none' } : undefined;
     const lockable = !AI_ACTIONS.has(name) && !AI_LOCK_EXEMPT.has(name);
     Object.assign(state, {
       [name]: guardEditing(action, () => get().readOnly || (lockable && get().aiPhase !== 'idle'), fallback),

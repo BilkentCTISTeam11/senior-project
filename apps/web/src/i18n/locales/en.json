@@ -5159,7 +5159,8 @@
       "kept": "The floor stays as it is.",
       "fallback": "The product is not available now; a similar texture was used.",
       "applied": "Floor changed: {{product}}",
-      "unchanged": "The floor already is parquet; your answer is saved.",
+      "unchanged": "The floor already is parquet; your answer is noted.",
+      "unchangedType": "Your answer already is {{type}}.",
       "undo": "Undo"
     },
     "match": {

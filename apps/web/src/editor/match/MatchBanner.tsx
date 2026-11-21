@@ -75,7 +75,7 @@ export function MatchBanner() {
       );
       break;
     case 'ready':
-      text = notice === 'saveFailed' ? t('editor.match.saveFailed') : counts.floor > 0 && counts.open === counts.floor ? t('editor.match.readyFloor') : t(objectRows ? 'editor.match.ready' : counts.surface > 0 ? 'editor.match.readyMore' : 'editor.match.readyOpenings', { count: counts.open });
+      text = notice === 'saveFailed' ? t('editor.match.saveFailed') : counts.floor > 0 && counts.open === counts.floor ? t('editor.match.readyFloor') : t(objectRows || counts.floor > 0 ? 'editor.match.ready' : counts.surface > 0 ? 'editor.match.readyMore' : 'editor.match.readyOpenings', { count: counts.open });
       live = notice === 'saveFailed' ? text : t('editor.match.readyLive');
       actions = review;
       break;

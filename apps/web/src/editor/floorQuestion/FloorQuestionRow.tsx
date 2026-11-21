@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { FLOOR_ANSWER_TYPES, type FloorAnswerType } from '@keyif/scene-engine';
-import { type SceneDocument } from '@keyif/scene-schema';
+import { type MaterialRef, type SceneDocument } from '@keyif/scene-schema';
 import { cn } from '../../lib/cn';
 import { useEditorStore } from '../editor.store';
 import { materialByKey } from '../materials';
@@ -22,11 +22,19 @@ export function FloorQuestionRow({ host, onOther }: { host: 'sheet' | 'tab'; onO
   const products = useEditorStore((s) => s.products);
   const floor = useEditorStore((s) => s.scene?.floor);
   const scene = useEditorStore((s) => s.scene);
-  const [changing, setChanging] = useState(false);
+  // "Yine de değiştir" / "Yanıtı değiştir" is granted for ONE floor ref: any other change of the floor (the user's own pick, an undo, a redo)
+  // takes it back, so a floor the user chose is never replaced without a fresh tap (code review H2).
+  const [grantedFor, setGrantedFor] = useState<MaterialRef | null>(null);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{ text: string; scene: SceneDocument | null } | null>(null);
   const groupRef = useRef<HTMLDivElement>(null);
   const focusAfter = useRef<FloorAnswerType | 'first' | null>(null);
+  /** The floor ref the row's own last answer left; a different one means the floor changed elsewhere and the result line goes. */
+  const wrote = useRef<MaterialRef | undefined>(undefined);
+
+  useEffect(() => {
+    if (floor !== wrote.current) setResult(null);
+  }, [floor]);
 
   useEffect(() => {
     const target = focusAfter.current;
@@ -42,10 +50,13 @@ export function FloorQuestionRow({ host, onOther }: { host: 'sheet' | 'tab'; onO
   const typeName = (type: FloorAnswerType) => t(`editor.floorQuestion.type.${type}`);
   const pressed = state.kind === 'answered' ? state.type : null;
   // The chips stay while the question is open or answered (the pressed chip shows the answer); a floor of the user's own or "Böyle kalsın" needs a tap first.
+  const changing = grantedFor !== null && grantedFor === floor;
   const chipsShown = state.kind === 'open' || state.kind === 'answered' || changing;
   const canUndo = !!result?.scene && result.scene === scene;
   const productName = floor.productId ? products[floor.productId]?.name : undefined;
-  const floorName = productName ?? t(`editor.materials.${materialByKey(floor.key).nameKey}`);
+  const floorName = floor.colorHex
+    ? t('editor.surfaceProducts.freeColor.label', { hex: floor.colorHex })
+    : (productName ?? t(`editor.materials.${materialByKey(floor.key).nameKey}`));
 
   const answer = async (type: FloorAnswerType) => {
     if (type === 'OTHER') {
@@ -54,15 +65,19 @@ export function FloorQuestionRow({ host, onOther }: { host: 'sheet' | 'tab'; onO
     }
     setBusy(true);
     try {
-      const outcome = await answerFloor(type, state.kind === 'own');
+      // An answered floor may hold a member's built-in key alone (a fallback write or a refused-save repair), which is not writable by the
+      // slot rule: the answer that explains it grants the overwrite, as "Yine de değiştir" does for the user's own floor (code review H1).
+      const outcome = await answerFloor(type, state.kind === 'answered' || (state.kind === 'own' && changing));
       const now = useEditorStore.getState().scene;
+      wrote.current = now?.floor;
       if (outcome.status === 'applied') {
         const name = outcome.product?.name;
         setResult({ text: name ? t('editor.floorQuestion.applied', { product: name }) : t('editor.floorQuestion.fallback'), scene: now });
       } else if (outcome.status === 'unchanged') {
-        setResult({ text: t('editor.floorQuestion.unchanged'), scene: null });
+        setResult({ text: type === 'PARQUET' ? t('editor.floorQuestion.unchanged') : t('editor.floorQuestion.unchangedType', { type: typeName(type) }), scene: null });
       } else setResult(null);
-      setChanging(false);
+      // 'own' (the floor changed under the tap) or 'none' (read-only): nothing was written; the own line and "Yine de değiştir" show again.
+      setGrantedFor(null);
       // The answered chip keeps the focus when it is still on screen, else the group's first chip comes back with "Yanıtı değiştir".
       focusAfter.current = type;
     } finally {
@@ -73,7 +88,6 @@ export function FloorQuestionRow({ host, onOther }: { host: 'sheet' | 'tab'; onO
     useEditorStore.getState().undo();
     setResult(null);
     focusAfter.current = 'first';
-    setChanging(true);
   };
 
   let line: string;
@@ -107,7 +121,7 @@ export function FloorQuestionRow({ host, onOther }: { host: 'sheet' | 'tab'; onO
       <div className="flex flex-wrap items-center gap-x-2">
         {state.kind === 'open' && <button type="button" className={LINK} data-testid="floor-keep" onClick={keepFloor}>{t('editor.floorQuestion.keep')}</button>}
         {!chipsShown && (
-          <button type="button" className={LINK} data-testid="floor-change" onClick={() => { setChanging(true); focusAfter.current = 'first'; }}>
+          <button type="button" className={LINK} data-testid="floor-change" onClick={() => { setGrantedFor(floor); focusAfter.current = 'first'; }}>
             {t(state.kind === 'own' ? 'editor.floorQuestion.changeAnyway' : 'editor.floorQuestion.change')}
           </button>
         )}

@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from 'vitest';
-import { BUILTIN_FLOOR_KEY, DEFAULT_FLOOR_SURFACE_PRODUCT_ID, floorAnswerMember } from '@keyif/scene-engine';
+import { BUILTIN_FLOOR_KEY, DEFAULT_FLOOR_SURFACE_PRODUCT_ID, FLOOR_ANSWER_MEMBERS, floorAnswerMember } from '@keyif/scene-engine';
+import { FLOOR_MATERIALS } from './materials';
 import { type EditorProduct } from './editor.api';
+import { useEditorStore } from './editor.store';
 import { useFloorMemory } from './floorQuestion/floorMemory';
 import { loadScene, product, sceneOf, state } from './recessTestKit';
 
@@ -68,6 +70,18 @@ describe('applyFloorAnswer', () => {
     const carpet = surface(floorAnswerMember('CARPET').productId);
     expect(state().applyFloorAnswer({ type: 'CARPET', product: carpet }).status).toBe('applied');
     expect(state().scene!.floor).toEqual({ key: 'floor/carpet-beige', productId: floorAnswerMember('CARPET').productId });
+  });
+});
+
+describe('member keys and the read-only guard', () => {
+  it('every member key is a built-in floor of the library (L6)', () => {
+    for (const m of FLOOR_ANSWER_MEMBERS) expect(FLOOR_MATERIALS.map((f) => f.key)).toContain(m.key);
+  });
+  it('read-only answers { status: none } and writes nothing (M2)', () => {
+    useEditorStore.setState({ readOnly: true });
+    expect(state().applyFloorAnswer({ type: 'CERAMIC', product: ceramic })).toEqual({ status: 'none' });
+    expect(state().scene!.floor).toEqual({ key: BUILTIN_FLOOR_KEY });
+    useEditorStore.setState({ readOnly: false });
   });
 });
 

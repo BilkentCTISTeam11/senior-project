@@ -314,7 +314,8 @@ Consequences:
 | `kept` | Zemin böyle kalacak. |
 | `fallback` | Ürün şu an yok; benzer bir doku kondu. |
 | `applied` | Zemin değişti: {{product}} |
-| `unchanged` | Zemin zaten parke; yanıtınız kaydedildi. |
+| `unchanged` | Zemin zaten parke; yanıtınız not edildi. ("not edildi": the memory lives only in this browser) |
+| `unchangedType` | Yanıtınız zaten {{type}}. (re-tapping a pressed Seramik or Halıfleks) |
 | `undo` | Geri al |
 | `areaSalon` / `areaKitchen` / `sameAsSalon` / `kitchenArea` / `narrow` / `widen` / `single` / `drawArea` / `noZones` (9d) | Salon tarafı / Mutfak tarafı / Salonla aynı / Mutfak alanı / Daralt / Genişlet / Tek zemin yap / Alanı çiz / Mutfak için ayrı zemin bu ortamda seçilemiyor. |
 | `editor.match.readyFloor` (banner) | Zemin türünü seçebilirsiniz |
@@ -452,3 +453,25 @@ Citation fixes:
   - nothing in v1;
   - a native question is later (O4);
   - P3-4 `room.zones` `KITCHEN` from home capture is a split source (3.1 rule 2).
+
+## 13. Code review of 9a–9c (2026-11-21), applied in 9c-fix
+
+- **H1.** An answered floor may hold a member's key alone, after a fallback write or a refused-save repair. The slot rule does
+  not count that key as writable, so the answering row now passes `force` for an `answered` state too.
+  - An `own` or `none` outcome is never swallowed: the own line and "Yine de değiştir" show again.
+- **H2.** "Yine de değiştir" is granted for one floor ref only (`grantedFor === scene.floor`). Any other floor change takes
+  the grant back, and so does an undo, a redo or a pick in the catalogue. The row's result line clears when the floor changes
+  outside its own answer. Undo no longer re-opens the chips.
+- **M1.** Re-tapping a pressed type says "Yanıtınız zaten {{type}}."; the "zaten parke" text is used for Parke only.
+- **M2.** `applyFloorAnswer` has a `{ status: 'none' }` fallback in the store's read-only / AI-lock guard, and the row handles
+  it.
+- **M3.** With the floor and other open rows, the banner uses the general `editor.match.ready` text with the shared count.
+- **L2.** A free-colour floor is named "Serbest renk #hex" in the own line.
+- **L6.** A web test pins every member key against `FLOOR_MATERIALS`.
+- **L7.** Added tests:
+  - one number with rows and the floor, including the sheet summary;
+  - QUEUED;
+  - undo and redo.
+  - The vacuous arrow-key test is dropped: native buttons carry the semantics.
+- **L3, L4, L5, L8:** noted from the review record, with no code change in 9c. They are carried to 9d/9e review.
+

@@ -55,7 +55,8 @@ export async function answerFloor(type: FloorProductType, force = false): Promis
   }
   const state = useEditorStore.getState();
   const designId = state.designId;
-  const result = state.applyFloorAnswer({ type, product, force });
+  // The store's read-only / AI-lock guard answers `{ status: 'none' }`.
+  const result = state.applyFloorAnswer({ type, product, force }) ?? { status: 'none' as const };
   if (designId && (result.status === 'applied' || result.status === 'unchanged')) useFloorMemory.getState().set(designId, 'floor', { kind: 'answered', type });
   if (result.status === 'applied') return { status: 'applied', product: result.ref?.productId ? (useEditorStore.getState().products[member.productId] ?? null) : null };
   return { status: result.status };

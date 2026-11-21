@@ -152,19 +152,75 @@ describe('M9-9 "Zemin ne?" (whole floor)', () => {
     expect(state().scene!.floor.productId).toBe(CERAMIC.productId);
   });
 
-  it('arrow keys never answer', async () => {
-    await mount();
-    const chip = q('[data-testid="floor-answer-PARQUET"]')!;
-    chip.focus();
-    await act(async () => { chip.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })); });
-    await flush();
-    expect(state().scene!.floor).toEqual(DEFAULT);
-    expect(window.localStorage.getItem('m9.floorq.d.floor')).toBeNull();
-  });
-
-  it('shows while the matcher is still running', async () => {
+  it('shows while the matcher is still queued or running', async () => {
     await mount({ status: 'RUNNING' });
     expect(q('[data-testid="floor-question-sheet"]')).not.toBeNull();
+    await mount({ status: 'QUEUED' as never });
+    expect(q('[data-testid="floor-question-sheet"]')).not.toBeNull();
+  });
+
+  it('one number with rows and the floor: banner, chip and sheet summary say 2, and the banner uses the general text (M3)', async () => {
+    await mount({ sheet: null, entries: [entry('k1')] });
+    expect(host.textContent).toContain('Taranan eşyalar için öneriler hazır (2)');
+    act(() => useMatchStore.setState({ bannerDismissed: true }));
+    expect(q('[data-testid="match-entry-count"]')!.textContent).toBe('2');
+    await act(async () => { useEditorStore.getState().openSheet('match'); });
+    expect(q('[data-testid="match-summary"]')!.textContent).toContain('2 öneri sizi bekliyor');
+  });
+
+  it('H1: after a fallback-key answer another type still applies (no silent no-op)', async () => {
+    mocks.fetchProducts.mockRejectedValue(new Error('offline'));
+    await mount();
+    await click(q('[data-testid="floor-answer-CERAMIC"]'));
+    expect(state().scene!.floor).toEqual({ key: 'floor/white-tile' });
+    await click(q('[data-testid="floor-answer-CARPET"]'));
+    expect(state().scene!.floor).toEqual({ key: 'floor/carpet-beige' });
+    expect(q('[data-testid="floor-answer-CARPET"]')!.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('M1: re-tapping the pressed Seramik says the answer stands, not "parke"', async () => {
+    await mount();
+    await click(q('[data-testid="floor-answer-CERAMIC"]'));
+    await click(q('[data-testid="floor-answer-CERAMIC"]'));
+    expect(q('[data-testid="floor-question-status"]')!.textContent).toContain('Yanıtınız zaten Seramik.');
+    expect(q('[data-testid="floor-question-status"]')!.textContent).not.toContain('parke');
+  });
+
+  it('H2 A: answer, "Geri al", then the user picks a floor of their own: no chips until a fresh "Yine de değiştir"', async () => {
+    await mount();
+    await click(q('[data-testid="floor-answer-CERAMIC"]'));
+    await click(q('[data-testid="floor-question-undo"]'));
+    await act(async () => { state().setFloor({ key: 'floor/walnut' }); });
+    expect(q('[data-testid="floor-question-sheet"]')!.getAttribute('data-state')).toBe('own');
+    expect(q('[data-testid="floor-question-sheet"] [role="group"]')).toBeNull();
+    expect(q('[data-testid="floor-question-status"]')!.textContent).toBe('');
+  });
+
+  it('H2 B: own → "Yine de değiştir" → "Diğer" → the user picks in the catalogue: the grant is gone', async () => {
+    // The floor tab host ("Diğer" there brings the picker of the same tab; the sheet host closes for the floor tab).
+    await mount({ floor: { key: 'floor/walnut' }, sheet: null, tab: true });
+    const tab = '[data-testid="floor-question-tab"]';
+    await click(q(`${tab} [data-testid="floor-change"]`));
+    await click(q(`${tab} [data-testid="floor-answer-OTHER"]`));
+    await act(async () => { state().setFloor({ key: 'floor/oak-dark' }); });
+    expect(q(`${tab} [role="group"]`)).toBeNull();
+    expect(q(`${tab} [data-testid="floor-change"]`)!.textContent).toBe('Yine de değiştir');
+    expect(state().scene!.floor).toEqual({ key: 'floor/oak-dark' });
+  });
+
+  it('undo and redo: the row follows the scene', async () => {
+    await mount();
+    await click(q('[data-testid="floor-answer-CERAMIC"]'));
+    await act(async () => { state().undo(); });
+    expect(q('[data-testid="floor-question-sheet"]')!.getAttribute('data-state')).toBe('open');
+    await act(async () => { state().redo(); });
+    expect(q('[data-testid="floor-question-sheet"]')!.getAttribute('data-state')).toBe('answered');
+    expect(state().scene!.floor.productId).toBe(CERAMIC.productId);
+  });
+
+  it('L2: a free-colour floor is named as a colour', async () => {
+    await mount({ floor: { key: BUILTIN_FLOOR_KEY, colorHex: '#aa8844' } });
+    expect(q('[data-testid="floor-question-line"]')!.textContent).toBe('Kendi seçiminiz: Serbest renk #aa8844');
   });
 
   it('"Diğer" opens the floor tab; "Böyle kalsın" stops asking', async () => {

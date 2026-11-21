@@ -5152,7 +5152,8 @@
       "kept": "Zemin böyle kalacak.",
       "fallback": "Ürün şu an yok; benzer bir doku kondu.",
       "applied": "Zemin değişti: {{product}}",
-      "unchanged": "Zemin zaten parke; yanıtınız kaydedildi.",
+      "unchanged": "Zemin zaten parke; yanıtınız not edildi.",
+      "unchangedType": "Yanıtınız zaten {{type}}.",
       "undo": "Geri al"
     },
     "match": {
