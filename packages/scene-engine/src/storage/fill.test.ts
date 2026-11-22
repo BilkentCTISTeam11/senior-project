@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { type StorageInterior } from '@keyif/scene-schema';
-import { carcassLayout, type Part } from '../carcass/parts';
+import { carcassLayout } from '../carcass/parts';
 import { type CarcassInput } from '../carcass/partFormat';
 import { FILL_CAPS, fillExtent, fillGroups, storageFill, type FillInstance } from './fill';
 import { FILL_BOX_MESH, FILL_GARMENT_MESH, fillMeshTriangles } from './fillMesh';
