@@ -3626,6 +3626,10 @@
     "unsaved": "Kaydedilmemiş değişiklikler",
     "saved": "Kaydedildi · v{{v}}",
     "conflict": "Bu tasarım başka bir yerde değiştirildi.",
+    "switch": {
+      "notReady": "Tasarım henüz yüklenmedi",
+      "unsaved": "Kaydedilmemiş değişiklikler var"
+    },
     "reload": "Yeniden yükle",
     "blockedSave": "Kaydedilemedi: {{reason}}",
     "rotateLeft": "Sola döndür",
