@@ -6,7 +6,7 @@
  * shown, it follows the corner); the look as summary rows that open the option picker (05a5b); "Türünü değiştir" within the line. Steppers coalesce
  * (m6) and every press is checked; a refused press says why.
  */
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { layoutRuns, runKindAccepts } from '@keyif/scene-engine';
 import type { PlacedItemConfig } from '@keyif/scene-schema';
@@ -76,7 +76,8 @@ function Stepper({
   );
 }
 
-export function KitchenModuleSheet({ id }: { id: string }) {
+/** `extra`: the storage module's interior editor (CV3-09 §7.2 step 5, `StorageModuleSheet`), placed under the size group. */
+export function KitchenModuleSheet({ id, extra }: { id: string; extra?: ReactNode }) {
   const { t } = useTranslation();
   const scene = useEditorStore((s) => s.scene);
   const room = useEditorStore((s) => s.room);
@@ -212,6 +213,7 @@ export function KitchenModuleSheet({ id }: { id: string }) {
             </section>
           )}
           </Disclosure>
+          {extra}
           {member && (
             <Disclosure title={t('editor.kitchen.module.group.position')} testId="kitchen-group-position">
             <section>

@@ -33,7 +33,7 @@ import { CatalogSheet } from './sheets/CatalogSheet';
 import { KitchenSheet } from './KitchenSheet';
 import { CustomDesignHub } from './CustomDesignHub';
 import { StorageSheet } from './StorageSheet';
-import { KitchenModuleSheet } from './KitchenModuleSheet';
+import { ModuleSheet } from './StorageModuleSheet';
 import { KitchenAnnouncer } from './KitchenAnnouncer';
 import { StorageLifecycle } from './StorageLifecycle';
 import { PickerBoundary } from './PickerBoundary';
@@ -395,7 +395,7 @@ export function EditorShell({
       {!readOnly && !walking && store.sheet === 'kitchen' && store.customFurnitureEnabled && !(store.storageTool && store.customStorageEnabled) && (
         <KitchenSheet onClose={closeSheet} onSave={onSave} />
       )}
-      {!readOnly && !walking && store.kitchenModule && store.customFurnitureEnabled && <KitchenModuleSheet id={store.kitchenModule} />}
+      {!readOnly && !walking && store.kitchenModule && store.customFurnitureEnabled && <ModuleSheet id={store.kitchenModule} />}
       {!readOnly && !walking && store.kitchenPicker && store.customFurnitureEnabled && (
         <PickerBoundary key={`${store.kitchenPicker.kind}:${store.kitchenPicker.scope}:${store.kitchenPicker.moduleId ?? store.kitchenPicker.runId ?? ''}`}>
           <Suspense fallback={null}>
