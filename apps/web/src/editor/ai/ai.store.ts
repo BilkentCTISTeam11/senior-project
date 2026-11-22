@@ -565,6 +565,9 @@ export const useAiStore = create<AiState>()((set, get) => {
             ...s.form,
             // Consent and the internal pins are per request and per mode.
             ...(modeChanged ? { moveConsent: false, pins: [] } : {}),
+            // A chat targeted move is per request: any other form edit drops it (the chat intent sets it with its own patch).
+            moveItemIds: undefined,
+            moveReferenceItemId: undefined,
             ...patch,
           },
         };
@@ -812,7 +815,7 @@ export const useAiStore = create<AiState>()((set, get) => {
         phase: 'idle',
         applied: null,
         proposal: null,
-        form: { ...s.form, mode: 'PLACE_ONLY', moveConsent: false, pins: unique.slice(0, PIN_MAX) },
+        form: { ...s.form, mode: 'PLACE_ONLY', moveConsent: false, moveItemIds: undefined, moveReferenceItemId: undefined, pins: unique.slice(0, PIN_MAX) },
       }));
     },
 

@@ -31,7 +31,7 @@ function useFavoriteToggle(productId: string) {
 }
 
 /** Floating circular toggle for the product card image overlay. */
-export function FavoriteIconButton({ productId, className }: { productId: string; className?: string }) {
+export function FavoriteIconButton({ productId, className, prominent }: { productId: string; className?: string; prominent?: boolean }) {
   const { t } = useTranslation();
   const { favorited, onToggle } = useFavoriteToggle(productId);
   return (
@@ -44,6 +44,11 @@ export function FavoriteIconButton({ productId, className }: { productId: string
       className={cn(
         'flex size-8 cursor-pointer items-center justify-center rounded-full bg-white/90 text-ink-700 shadow-sm backdrop-blur transition-colors hover:bg-white',
         favorited && 'text-copper-600',
+        // Chat product cards: solid white disc with a hairline border and a firmer shadow so it reads on dark photos too;
+        // the pseudo-element grows the hit area to 44 px without growing the disc.
+        prominent &&
+          'relative size-9 bg-white text-ink-950 shadow-[0_2px_8px_rgb(31_27_22/0.28)] after:absolute after:-inset-1 after:content-[""] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500',
+        prominent && favorited && 'text-ai-bubble',
         className,
       )}
     >

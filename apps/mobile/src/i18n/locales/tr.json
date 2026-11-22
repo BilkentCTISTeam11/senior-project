@@ -196,7 +196,7 @@
       "designs": "{{n}} tasarım",
       "configurator": "Oda düzenleyici ve şablonlar",
       "capture": "LiDAR ile oda tarama (A sınıfı cihazlar)",
-      "ai": "Yapay zekâ tasarım asistanı",
+      "ai": "Renoda AI",
       "placements": "Tasarım başına {{n}} ürün"
     },
     "select": "Seç"

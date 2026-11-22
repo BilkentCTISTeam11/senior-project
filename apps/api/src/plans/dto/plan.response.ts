@@ -16,6 +16,10 @@ export class PlanResponse {
   @ApiProperty({ type: Boolean }) captureEnabled!: boolean;
   @ApiProperty({ type: Boolean }) aiEnabled!: boolean;
   @ApiProperty({ type: Number }) aiAllowance!: number;
+  @ApiProperty({ type: Boolean }) chatEnabled!: boolean;
+  @ApiProperty({ type: [String], enum: ['fast', 'balanced', 'strong'], isArray: true }) chatTiers!: string[];
+  @ApiProperty({ type: Number, minimum: 0 }) chatMonthlyCredits!: number;
+  @ApiProperty({ type: Number, minimum: 0 }) chatDailyMessages!: number;
   @ApiProperty({ type: Boolean }) variantsEnabled!: boolean;
   @ApiProperty({ type: Boolean }) isDefault!: boolean;
   @ApiProperty({ type: Number }) sortOrder!: number;

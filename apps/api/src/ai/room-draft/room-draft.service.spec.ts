@@ -379,3 +379,16 @@ describe('RoomDraftDto', () => {
     expect((await errors({ text: 5 })).length).toBeGreaterThan(0);
   });
 });
+
+
+it('returns an outward balcony door beside an inward-left normal door without a retry', async () => {
+  const r = rig([emptyPlan({ name: 'Living room', width: 6, depth: 7, openings: [
+    openingOf({ type: 'DOOR', compass: 'N', swing: 'OUTWARD_LEFT' }),
+    openingOf({ type: 'DOOR', compass: 'S', swing: 'INWARD_LEFT' }),
+    openingOf({ type: 'WINDOW', compass: 'E', swing: 'NONE' }),
+  ] })]);
+  const out = await r.service.draft('u1', dto({ text: '6x7 living room, two doors, one for balcony opens outwards and one for normal door inward left, one normal window', locale: 'en' }), signal());
+  expect(out.document.openings.map((o) => o.swing)).toEqual(['OUTWARD_LEFT', 'INWARD_LEFT', 'NONE']);
+  expect(out.draft.body.openings.map((o) => o.swing)).toEqual(['OUTWARD_LEFT', 'INWARD_LEFT', 'NONE']);
+  expect(r.ai.generate).toHaveBeenCalledOnce();
+});

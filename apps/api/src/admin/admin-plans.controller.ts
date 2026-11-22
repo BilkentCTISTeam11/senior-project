@@ -1,7 +1,7 @@
 import { BadRequestException, Body, ConflictException, Controller, Get, NotFoundException, Param, ParseUUIDPipe, Patch, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { IsBoolean, IsInt, IsObject, IsOptional, IsString, Length, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
+import { ArrayUnique, IsArray, IsBoolean, IsIn, IsInt, IsObject, IsOptional, IsString, Length, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
 import { AuditService } from '../audit/audit.service';
 import { type AuthUser } from '../auth/auth.types';
 import { Roles } from '../common/decorators/roles.decorator';
@@ -15,7 +15,7 @@ const MAX_LIMIT = 1_000_000;
 const utc = (d: Date) => Prisma.sql`${d}::timestamptz AT TIME ZONE 'UTC'`;
 
 /** The limits an admin may change. Price, name and period stay as seeded (no payments, CON-02). */
-class PlanLimitsDto {
+export class PlanLimitsDto {
   @ApiPropertyOptional({ nullable: true, description: 'Vendor: live listings; null = unlimited' })
   @IsOptional()
   @ValidateIf((_o, v) => v !== null)
@@ -77,6 +77,32 @@ class PlanLimitsDto {
   aiAllowance?: number;
 
   @ApiPropertyOptional()
+  @ValidateIf((_o, v) => v !== undefined)
+  @IsBoolean()
+  chatEnabled?: boolean;
+
+  @ApiPropertyOptional({ type: [String], enum: ['fast', 'balanced', 'strong'], isArray: true })
+  @ValidateIf((_o, v) => v !== undefined)
+  @IsArray()
+  @ArrayUnique()
+  @IsIn(['fast', 'balanced', 'strong'], { each: true })
+  chatTiers?: string[];
+
+  @ApiPropertyOptional({ minimum: 0, maximum: MAX_LIMIT })
+  @ValidateIf((_o, v) => v !== undefined)
+  @IsInt()
+  @Min(0)
+  @Max(MAX_LIMIT)
+  chatMonthlyCredits?: number;
+
+  @ApiPropertyOptional({ minimum: 0, maximum: MAX_LIMIT })
+  @ValidateIf((_o, v) => v !== undefined)
+  @IsInt()
+  @Min(0)
+  @Max(MAX_LIMIT)
+  chatDailyMessages?: number;
+
+  @ApiPropertyOptional()
   @IsOptional()
   @IsBoolean()
   captureEnabled?: boolean;
@@ -97,10 +123,10 @@ class PlanLimitsDto {
   aiMonthlyCostCapCents?: number;
 }
 
-const LIMIT_KEYS = ['listingQuota', 'modelQuota', 'visualSearchQuota', 'roomQuota', 'designQuota', 'placementQuota', 'aiEnabled', 'aiAllowance', 'captureEnabled', 'aiDailyAttempts', 'aiMonthlyCostCapCents'] as const;
+const LIMIT_KEYS = ['listingQuota', 'modelQuota', 'visualSearchQuota', 'roomQuota', 'designQuota', 'placementQuota', 'aiEnabled', 'aiAllowance', 'captureEnabled', 'aiDailyAttempts', 'aiMonthlyCostCapCents', 'chatEnabled', 'chatTiers', 'chatMonthlyCredits', 'chatDailyMessages'] as const;
 type LimitKey = (typeof LIMIT_KEYS)[number];
 const VENDOR_KEYS: LimitKey[] = ['listingQuota', 'modelQuota', 'visualSearchQuota', 'aiEnabled', 'aiAllowance'];
-const USER_KEYS: LimitKey[] = ['roomQuota', 'designQuota', 'placementQuota', 'aiEnabled', 'aiAllowance', 'captureEnabled', 'aiDailyAttempts', 'aiMonthlyCostCapCents'];
+const USER_KEYS: LimitKey[] = ['roomQuota', 'designQuota', 'placementQuota', 'aiEnabled', 'aiAllowance', 'captureEnabled', 'aiDailyAttempts', 'aiMonthlyCostCapCents', 'chatEnabled', 'chatTiers', 'chatMonthlyCredits', 'chatDailyMessages'];
 
 class UpdatePlanDto {
   @ApiProperty({ type: PlanLimitsDto, description: 'New values' })
@@ -129,7 +155,7 @@ class PreviewDto {
   limits!: PlanLimitsDto;
 }
 
-const pick = (plan: PlanDefinition) => Object.fromEntries(LIMIT_KEYS.map((k) => [k, plan[k]])) as Record<LimitKey, number | boolean | null>;
+const pick = (plan: PlanDefinition) => Object.fromEntries(LIMIT_KEYS.map((k) => [k, plan[k]])) as Record<LimitKey, number | boolean | string[] | null>;
 
 /**
  * A19 Plan, Kota ve AI Limitleri [FR-ADM-04, FR-SUB-13]: the plan matrix, this month's use against it, and editing
@@ -213,7 +239,7 @@ export class AdminPlansController {
     if (keys.some((k) => expected[k] === undefined)) throw new BadRequestException({ code: 'PLAN_EXPECTED', message: 'Send the current value of every changed limit.' });
     const impact = await this.impact(plan, dto.limits);
     return this.prisma.$transaction(async (tx) => {
-      const where: Prisma.PlanDefinitionWhereInput = { id, AND: keys.map((k) => ({ [k]: expected[k] })) };
+      const where: Prisma.PlanDefinitionWhereInput = { id, AND: keys.map((k) => ({ [k]: k === 'chatTiers' ? { equals: expected[k] } : expected[k] })) };
       const data = Object.fromEntries(keys.map((k) => [k, (dto.limits as Record<string, unknown>)[k]])) as Prisma.PlanDefinitionUpdateManyMutationInput;
       const claimed = await tx.planDefinition.updateMany({ where, data });
       if (claimed.count === 0) throw new ConflictException({ code: 'PLAN_CHANGED', message: 'The plan was changed meanwhile; reload it.' });

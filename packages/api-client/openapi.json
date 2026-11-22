@@ -444,6 +444,75 @@
         ],
         "type": "string"
       },
+      "AnonymousChatDto": {
+        "properties": {
+          "designId": {
+            "description": "Open design context, validated against the authenticated owner.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/AnonymousHistoryDto"
+            },
+            "maxItems": 20,
+            "type": "array"
+          },
+          "image": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ChatImageDto"
+              }
+            ],
+            "description": "One request-only inspiration photo, never stored."
+          },
+          "imageConsent": {
+            "description": "Explicit consent to send the photo to Anthropic; true required when image exists.",
+            "type": "boolean"
+          },
+          "mode": {
+            "default": "auto",
+            "enum": [
+              "auto",
+              "fast",
+              "balanced",
+              "strong"
+            ],
+            "type": "string"
+          },
+          "text": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "type": "object"
+      },
+      "AnonymousHistoryDto": {
+        "properties": {
+          "role": {
+            "enum": [
+              "user",
+              "assistant"
+            ],
+            "type": "string"
+          },
+          "text": {
+            "description": "User history is limited to 4000 characters; assistant history to 32000.",
+            "maxLength": 32000,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "role",
+          "text"
+        ],
+        "type": "object"
+      },
       "AnswerDto": {
         "properties": {
           "body": {
@@ -4471,6 +4540,68 @@
         "required": [
           "currentPassword",
           "newPassword"
+        ],
+        "type": "object"
+      },
+      "ChatImageDto": {
+        "properties": {
+          "data": {
+            "description": "Base64 bytes only, no data URL. Maximum 4 MiB decoded.",
+            "maxLength": 5592408,
+            "type": "string"
+          },
+          "mediaType": {
+            "enum": [
+              "image/jpeg",
+              "image/png",
+              "image/webp"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "mediaType",
+          "data"
+        ],
+        "type": "object"
+      },
+      "ChatMessageDto": {
+        "properties": {
+          "designId": {
+            "description": "Open design context, validated against the authenticated owner.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "image": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ChatImageDto"
+              }
+            ],
+            "description": "One request-only inspiration photo, never stored."
+          },
+          "imageConsent": {
+            "description": "Explicit consent to send the photo to Anthropic; true required when image exists.",
+            "type": "boolean"
+          },
+          "mode": {
+            "default": "auto",
+            "enum": [
+              "auto",
+              "fast",
+              "balanced",
+              "strong"
+            ],
+            "type": "string"
+          },
+          "text": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
         ],
         "type": "object"
       },
@@ -14722,6 +14853,30 @@
           "captureEnabled": {
             "type": "boolean"
           },
+          "chatDailyMessages": {
+            "maximum": 1000000,
+            "minimum": 0,
+            "type": "number"
+          },
+          "chatEnabled": {
+            "type": "boolean"
+          },
+          "chatMonthlyCredits": {
+            "maximum": 1000000,
+            "minimum": 0,
+            "type": "number"
+          },
+          "chatTiers": {
+            "items": {
+              "enum": [
+                "fast",
+                "balanced",
+                "strong"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          },
           "designQuota": {
             "type": [
               "object",
@@ -14782,6 +14937,28 @@
           },
           "captureEnabled": {
             "type": "boolean"
+          },
+          "chatDailyMessages": {
+            "minimum": 0,
+            "type": "number"
+          },
+          "chatEnabled": {
+            "type": "boolean"
+          },
+          "chatMonthlyCredits": {
+            "minimum": 0,
+            "type": "number"
+          },
+          "chatTiers": {
+            "items": {
+              "enum": [
+                "fast",
+                "balanced",
+                "strong"
+              ],
+              "type": "string"
+            },
+            "type": "array"
           },
           "code": {
             "type": "string"
@@ -14859,6 +15036,10 @@
           "captureEnabled",
           "aiEnabled",
           "aiAllowance",
+          "chatEnabled",
+          "chatTiers",
+          "chatMonthlyCredits",
+          "chatDailyMessages",
           "variantsEnabled",
           "isDefault",
           "sortOrder",
@@ -30236,6 +30417,202 @@
         ]
       }
     },
+    "/api/v1/chat/anonymous/messages": {
+      "post": {
+        "operationId": "AnonymousChatController_send_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnonymousChatDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "chat"
+        ]
+      }
+    },
+    "/api/v1/chat/config": {
+      "get": {
+        "operationId": "AnonymousChatController_settings_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "chat"
+        ]
+      }
+    },
+    "/api/v1/chat/conversations": {
+      "get": {
+        "operationId": "ChatController_list_v1",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "chat"
+        ]
+      },
+      "post": {
+        "operationId": "ChatController_create_v1",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "chat"
+        ]
+      }
+    },
+    "/api/v1/chat/conversations/{id}": {
+      "delete": {
+        "operationId": "ChatController_remove_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "chat"
+        ]
+      },
+      "get": {
+        "operationId": "ChatController_detail_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "chat"
+        ]
+      }
+    },
+    "/api/v1/chat/conversations/{id}/messages": {
+      "post": {
+        "operationId": "ChatController_send_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatMessageDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "tier, delta, tool, products, map, placement, fit, budget, inquiry, modular, notice, usage, done or error SSE events"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Stream a catalogue assistant turn as typed Server-Sent Events; disconnect aborts generation",
+        "tags": [
+          "chat"
+        ]
+      }
+    },
+    "/api/v1/chat/status": {
+      "get": {
+        "operationId": "ChatController_status_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "chat"
+        ]
+      }
+    },
     "/api/v1/config-lines/{id}/options": {
       "get": {
         "operationId": "ConfigLinesController_options_v1",
@@ -34131,6 +34508,30 @@
             "required": false,
             "schema": {
               "$ref": "#/components/schemas/RoomType"
+            }
+          },
+          {
+            "in": "query",
+            "name": "maxWidthCm",
+            "required": false,
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "maxDepthCm",
+            "required": false,
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "maxHeightCm",
+            "required": false,
+            "schema": {
+              "type": "number"
             }
           },
           {

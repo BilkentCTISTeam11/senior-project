@@ -55,6 +55,11 @@ export class ProductQueryDto {
   @IsEnum(RoomType)
   roomType?: RoomType;
 
+  /** Optional catalogue dimensions in centimetres; applied before pagination and counts. */
+  @ApiPropertyOptional({ type: Number }) @IsOptional() @IsNumber() @Min(0) maxWidthCm?: number;
+  @ApiPropertyOptional({ type: Number }) @IsOptional() @IsNumber() @Min(0) maxDepthCm?: number;
+  @ApiPropertyOptional({ type: Number }) @IsOptional() @IsNumber() @Min(0) maxHeightCm?: number;
+
   @ApiPropertyOptional({ type: Number })
   @IsOptional()
   @IsNumber()

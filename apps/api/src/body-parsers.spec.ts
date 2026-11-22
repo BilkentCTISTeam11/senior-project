@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { PassThrough, Readable } from 'node:stream';
 import { describe, expect, it } from 'vitest';
 import type { NextFunction, Request, Response } from 'express';
-import { configureBodyParsers, DEFAULT_BODY_LIMIT, isCropBodyRoute, isDesignBodyRoute, isProposeBodyRoute, jsonDepthExceeds, MAX_BODY_DEPTH, PROPOSE_BODY_LIMIT } from './body-parsers';
+import { CHAT_IMAGE_BODY_LIMIT, configureBodyParsers, DEFAULT_BODY_LIMIT, isChatImageBodyRequest, isChatImageBodyRoute, isCropBodyRoute, isDesignBodyRoute, isProposeBodyRoute, jsonDepthExceeds, MAX_BODY_DEPTH, PROPOSE_BODY_LIMIT } from './body-parsers';
 
 const id = '0198f1a2-3b4c-7d5e-8f60-123456789abc';
 
@@ -45,6 +45,36 @@ describe('JSON nesting depth (CV3-01b-1 review)', () => {
   });
 });
 
+
+describe('chat photo JSON scope', () => {
+  it('widens only POST conversation messages, leaving anonymous and other routes unchanged', () => {
+    expect(CHAT_IMAGE_BODY_LIMIT).toBe(6 * 1024 * 1024);
+    expect(isChatImageBodyRoute('POST', `/api/v1/chat/conversations/${id}/messages`)).toBe(true);
+    for (const [method, path] of [
+      ['GET', `/api/v1/chat/conversations/${id}/messages`],
+      ['POST', '/api/v1/chat/anonymous/messages'],
+      ['POST', `/api/v1/chat/conversations/${id}/messages/extra`],
+      ['POST', `/api/v1/chat/conversations/not-uuid/messages`],
+      ['POST', `/api/v1/chat/conversations/${id}`],
+      ['POST', `/api/v2/chat/conversations/${id}/messages`],
+    ]) expect(isChatImageBodyRoute(method!, path!)).toBe(false);
+  });
+});
+
+describe('chat photo JSON needs a bearer token', () => {
+  const path = `/api/v1/chat/conversations/${id}/messages`;
+  it('widens the limit only when an Authorization: Bearer header is present', () => {
+    expect(isChatImageBodyRequest('POST', path, 'Bearer abc.def')).toBe(true);
+    expect(isChatImageBodyRequest('POST', path, 'bearer abc.def')).toBe(true);
+    for (const header of [undefined, '', 'Bearer', 'Bearer ', 'Basic abc', 'abc.def']) {
+      expect(isChatImageBodyRequest('POST', path, header)).toBe(false);
+    }
+  });
+  it('still requires the exact route', () => {
+    expect(isChatImageBodyRequest('POST', '/api/v1/chat/anonymous/messages', 'Bearer abc')).toBe(false);
+    expect(isChatImageBodyRequest('GET', path, 'Bearer abc')).toBe(false);
+  });
+});
 
 describe('brief photo body limit (AI-24)', () => {
   const path = `/api/v1/designs/${id}/ai/propose`;

@@ -13,7 +13,8 @@ export function useEditorDeepLink(designId: string | undefined, loaded: boolean)
     const focus = params.get('focus');
     if (!params.has('place')) {
       const store = useEditorStore.getState();
-      if (panel === 'dimensions') store.openSheet('room');
+      if (panel === 'ai') store.openSheet('ai');
+      else if (panel === 'dimensions') store.openSheet('room');
       else if (panel === 'openings' || panel === 'structures') store.openSheet(panel);
       if (focus && store.room?.openings.some((o) => o.id === focus)) store.setActiveOpening(focus);
       else if (focus && store.room?.structures?.some((s) => s.id === focus))

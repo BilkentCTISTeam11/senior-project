@@ -26,3 +26,8 @@ export class AiInvalidOutputError extends AiError {
    */
   constructor(readonly issues: readonly string[] = []) { super('AI_INVALID_OUTPUT'); }
 }
+
+/** A chat turn's remaining credits cannot cover the next call; distinct from the global budget guard. */
+export class AiChatCreditsError extends AiError {
+  constructor() { super('AI_BUDGET_EXCEEDED'); }
+}

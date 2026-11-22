@@ -1,3 +1,5 @@
+import { tracedAi, type StageTrace } from '../proposal-trace';
+import type { AiRequest } from '../../ai.types';
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import type { CompactCandidate } from '../../candidate-query.types';
@@ -320,6 +322,62 @@ describe('relations: tolerant parsing (AI-07 E6b)', () => {
     { item: 'a1', against: { wallIndex: 1 }, facing: 'e1' }, { item: 'a2', beside: { itemId: 'a1', side: 'left' as const } }, { item: 'a3', onSurface: 'a2' },
     { item: 'a4', onWindow: 'o1' }, { item: 'a5', above: 'a1' }, { item: 'a6', centeredOn: { type: 'zone' as const, zoneId: 'z-left' } },
   ];
+
+  it('repairs the captured zone/facing string without mutating raw output', () => {
+    const raw = { relations: [{ item: 'a1', zone: "z-left','facing':'e1" }, ...valid().slice(1)] };
+    const before = JSON.stringify(raw), out = parse(raw);
+    expect(out.relations[0]).toEqual({ item: 'a1', zone: 'z-left', facing: 'e1' });
+    expect(out.repaired).toEqual([{ item: 'a1', source: 'zone', fields: ['facing'] }]);
+    expect(JSON.stringify(raw)).toBe(before);
+  });
+  it('also repairs double-quoted fragments and a scalar reference source', () => {
+    const out = parse({ relations: [
+      { item: 'a1', zone: 'z-left","facing":"a2' },
+      { item: 'a2', facing: "a1','zone':'z-left'" }, ...valid().slice(2),
+    ] });
+    expect(out.relations[0]).toEqual({ item: 'a1', zone: 'z-left', facing: 'a2' });
+    expect(out.relations[1]).toEqual({ item: 'a2', facing: 'a1', zone: 'z-left' });
+  });
+  it('applies self-reference and anchor checks after repair', () => {
+    const out = parse({ relations: [
+      { item: 'a1', zone: "z-left','facing':'a1','onSurface':'a2'" }, ...valid().slice(1),
+    ] });
+    expect(out.relations[0]).toEqual({ item: 'a1', zone: 'z-left' });
+    expect(out.trimmed).toEqual(expect.arrayContaining([{ item: 'a1', fields: ['facing'], code: 'SELF_REF' }, { item: 'a1', fields: ['onSurface'], code: 'ANCHOR_MISMATCH' }]));
+  });
+
+  it('repairs nested wall/beside fields and validates aliases/walls without overwriting explicit values', () => {
+    const out = parse({ relations: [
+      { item: 'a1', zone: "z-left','against':{'wallIndex':2},'beside':{'itemId':'a2','side':'left'},'facing':'a2'", facing: 'e1' },
+      { item: 'a2', zone: "z-left','facing':'e9','against':{'wallIndex':9}" }, ...valid().slice(2),
+    ] });
+    expect(out.relations[0]).toMatchObject({ zone: 'z-left', facing: 'e1', against: { wallIndex: 2 }, beside: { itemId: 'a2', side: 'left' } });
+    expect(out.relations[1]).toEqual({ item: 'a2', zone: 'z-left' });
+    expect(out.trimmed).toEqual(expect.arrayContaining([{ item: 'a2', fields: ['facing'], code: 'UNKNOWN_REF' }, { item: 'a2', fields: ['against'], code: 'UNKNOWN_WALL' }]));
+  });
+  it.each(["z-left','facing':'a2','facing':'a3'", "z-left','facing':'a2' prose", "z-unknown','facing':'a2'", "z-left','invented':'a2'"])(
+    'ambiguous fragments retain old field-drop behaviour: %s', zone => {
+      const out = parse({ relations: [{ item: 'a1', zone, against: { wallIndex: 1 } }, ...valid().slice(1)] });
+      expect(out.relations[0]).toEqual({ item: 'a1', against: { wallIndex: 1 } });
+      expect(out.trimmed).toContainEqual({ item: 'a1', fields: ['zone'], code: 'SHAPE' });
+      expect(out.repaired).toBeUndefined();
+    });
+  it('traces seating facing lost with a TV, without changing the parsed placement', async () => {
+    const events: StageTrace[] = [];
+    const raw = { relations: [{ item: 'a1', zone: "z-left','facing':'e9'" }, ...valid().slice(1)] };
+    const fake = { generate: async <T>(r: AiRequest<T>) => ({ data: r.parse(raw), callId: 'fake', model: 'fake', durationMs: 0 }) };
+    const ai = tracedAi(fake, event => events.push(event));
+    const messages = (tv: boolean) => relationsMessage({ style: [], room: {}, zones: [], fixed: [], brief: '', items: tv ? [
+      { alias: 'a1', slot: 's1', category: 'kanepe', anchor: 'FLOOR', allowedAnchors: ['FLOOR'], sizeM: [2, 1, 1] },
+      { alias: 'a2', slot: 's2', category: 'tv-unitesi', anchor: 'FLOOR', allowedAnchors: ['FLOOR'], sizeM: [2, 1, 1] },
+    ] : [] });
+    const req = { feature: 'relations' as const, operationId: 'test', systemPrefix: relationsPrefix, schema: {}, effort: 'low' as const, maxTokens: 100, messages: messages(true), parse };
+    expect((await ai.generate(req)).data.relations[0]).toEqual({ item: 'a1', zone: 'z-left' });
+    expect(events[0]?.diagnostics?.warnings).toEqual([{ code: 'SEATING_FACING_DROPPED_WITH_TV', item: 'a1' }]);
+    expect(events[0]?.diagnostics?.trimmed).toContainEqual({ item: 'a1', fields: ['facing'], code: 'UNKNOWN_REF' });
+    await ai.generate({ ...req, messages: messages(false) });
+    expect(events[1]?.diagnostics?.warnings).toEqual([]);
+  });
 
   it('an all-valid answer returns exactly the relations it was given, with empty logs (regression)', () => {
     expect(parse({ relations: valid() })).toEqual({ relations: valid(), dropped: [], trimmed: [], forgotten: [], nullItemDrops: 0, bare: 0 });

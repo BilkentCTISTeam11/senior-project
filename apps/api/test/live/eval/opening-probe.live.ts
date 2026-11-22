@@ -13,7 +13,7 @@ import { newOperationId, DEFAULT_OPTIONS } from '../../../src/ai/propose/stage-r
 import { briefPrefix, trimBrief, type Brief } from '../../../src/ai/propose/stages/brief';
 import { DEFAULT_STYLE_VOCABULARY, isOpeningCategory } from '../../../src/ai/propose/vocabulary';
 import { World } from '../../../src/ai/propose/__fixtures__/world';
-import { MemoryLeaseStore, RecordingUsage } from '../live-support';
+import { MemoryLeaseStore, RecordingUsage, memoryBudgets } from '../live-support';
 import { EvalStop } from './replay-ai';
 import { MAX_NEW_ITEMS } from './run-cell';
 import { roomIdOf, templateRooms } from './seed-catalogue';
@@ -125,7 +125,7 @@ describe.skipIf(!ENABLED)('AI-07 E10e-w3: opening recall probe, w3 prompt', () =
       for (let repeat = 1; repeat <= REPEATS; repeat++) {
         if (spentUsd + WORST_CALL_USD > cap) { aborted = 'SPEND_CAP'; break; }
         const usage = new RecordingUsage();
-        const client = new AiClient(config, usage as never, leases);
+        const client = new AiClient(config, usage as never, leases, memoryBudgets());
         let brief: Brief | null = null;
         let nonBrief = 0;
         const port = {

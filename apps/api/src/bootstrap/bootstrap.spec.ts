@@ -106,6 +106,27 @@ describe('plan definitions', () => {
     expect(rows.size).toBe(6);
   });
 
+  it('AI-25: fresh bootstrap creates the approved chat grants and keeps them on a create-only rerun', async () => {
+    const { client, rows } = fakePlanClient();
+    await seedPlans(client, 'create-only', {});
+    expect(rows.get('user_free')).toMatchObject({ chatEnabled: true, chatTiers: ['fast', 'balanced'], chatMonthlyCredits: 300, chatDailyMessages: 30 });
+    for (const code of ['user_premium_monthly', 'user_premium_annual']) {
+      expect(rows.get(code)).toMatchObject({ chatEnabled: true, chatTiers: ['fast', 'balanced', 'strong'], chatMonthlyCredits: 3000, chatDailyMessages: 200 });
+    }
+    // No vendor chat fields are overwritten by either seed mode; fresh inserts use database defaults.
+    for (const row of rows.values()) if (row.audience === PlanAudience.VENDOR) {
+      expect(row.chatEnabled).toBeUndefined();
+      expect(row.chatTiers).toBeUndefined();
+      expect(row.chatMonthlyCredits).toBeUndefined();
+      expect(row.chatDailyMessages).toBeUndefined();
+    }
+    const free = rows.get('user_free')!;
+    free.chatMonthlyCredits = 123;
+    free.chatTiers = ['fast'];
+    await seedPlans(client, 'create-only', {});
+    expect(rows.get('user_free')).toMatchObject({ chatMonthlyCredits: 123, chatTiers: ['fast'] });
+  });
+
   it('sync overwrites an existing row', async () => {
     const { client, rows } = fakePlanClient([{ code: 'user_free', roomQuota: 99 }]);
     await seedPlans(client, 'sync', {});

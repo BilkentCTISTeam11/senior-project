@@ -80,6 +80,17 @@
               "WIDE"
             ]
           },
+          "swing": {
+            "type": "string",
+            "enum": [
+              "DEFAULT",
+              "INWARD_LEFT",
+              "INWARD_RIGHT",
+              "NONE",
+              "OUTWARD_LEFT",
+              "OUTWARD_RIGHT"
+            ]
+          },
           "sillHeight": {
             "type": "number"
           },
@@ -106,6 +117,7 @@
           "width",
           "height",
           "size",
+          "swing",
           "sillHeight",
           "placement",
           "distance"

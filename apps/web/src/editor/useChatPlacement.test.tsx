@@ -1,0 +1,488 @@
+// @vitest-environment jsdom
+import { act, StrictMode } from 'react';
+import type * as ReactI18next from 'react-i18next';
+import { createRoot, type Root } from 'react-dom/client';
+import { MemoryRouter, useLocation } from 'react-router';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import type * as EditorApi from './editor.api';
+import { fetchProductsBatch } from './editor.api';
+import { emptyScene, RoomDocumentSchema } from '@keyif/scene-schema';
+import { buildProposeBody } from './ai/ai.api';
+import { useChatPlacement } from './useChatPlacement';
+import { useAuthStore } from '../auth/auth.store';
+import { useEditorStore } from './editor.store';
+import { cardKey, openingKey, placeKey, rearrangeKey, removeKey, replaceKey, useAiPanelStore, wallFinishKey } from './ai-panel/ai-panel.store';
+import { useAiStore } from './ai/ai.store';
+
+vi.mock('./editor.api', async (original) => ({ ...(await original<typeof EditorApi>()), fetchProductsBatch: vi.fn() }));
+vi.mock('react-i18next', async (original) => ({
+  ...(await original<typeof ReactI18next>()),
+  useTranslation: () => ({ t: (key: string) => key }),
+}));
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+const designId = '019a1122-1234-7123-8123-123456789abc';
+const productId = '019a1122-1234-7123-8123-123456789abd';
+let root: Root;
+let host: HTMLDivElement;
+let submit: ReturnType<typeof vi.fn<() => boolean>>;
+let form: ReturnType<typeof useAiStore.getState>['form'];
+const applyOpening = vi.fn<(input: { openingId: string; product: unknown; patch?: unknown }) => Promise<void>>();
+function Harness({ editable = true }: { editable?: boolean }) {
+  const notice = useChatPlacement(designId, editable, applyOpening as never);
+  const location = useLocation();
+  return <div data-state={JSON.stringify(location.state)}>{notice}</div>;
+}
+beforeEach(() => {
+  host = document.createElement('div');
+  document.body.append(host);
+  root = createRoot(host);
+  useAuthStore.setState({ principal: { id: 'u1', role: 'END_USER', email: 'u@test' } });
+  useEditorStore.setState({
+    designId,
+    readOnly: false,
+    scene: { items: [] } as unknown as NonNullable<
+      ReturnType<typeof useEditorStore.getState>['scene']
+    >,
+    aiPhase: 'idle',
+    sheet: null,
+    hoveredItemId: null,
+  });
+  useAiPanelStore.setState({ view: 'home', intent: null, blockedPlacement: null, replaceOutcomes: {} });
+  submit = vi.fn<() => boolean>().mockReturnValue(true);
+  form = useAiStore.getState().form;
+  vi.spyOn(useAiStore.getState(), 'submit').mockImplementation(submit);
+  useAiStore.setState({ phase: 'idle', resume: null, resumeBlocked: false, error: null, request: null });
+  vi.mocked(fetchProductsBatch).mockReset();
+  applyOpening.mockReset().mockResolvedValue();
+  localStorage.clear();
+});
+afterEach(() => {
+  act(() => root.unmount());
+  host.remove();
+  vi.restoreAllMocks();
+  useAiStore.setState({ form });
+});
+async function mount(state: unknown, editable = true) {
+  await act(async () =>
+    root.render(
+      <MemoryRouter initialEntries={[{ pathname: `/editor/${designId}`, state }]}>
+        <Harness editable={editable} />
+      </MemoryRouter>,
+    ),
+  );
+}
+it('consumes a confirmed placement once, pins products in PLACE_ONLY and opens the existing review flow', async () => {
+  await mount({ chatPlacement: { designId, productIds: [productId], userId: 'u1' } });
+  expect(submit).toHaveBeenCalledOnce();
+  expect(useAiStore.getState().form).toMatchObject({
+    mode: 'PLACE_ONLY',
+    pins: [productId],
+    moveConsent: false,
+    min: null,
+    max: null,
+  });
+  expect(useEditorStore.getState().sheet).toBe('ai');
+  expect(host.querySelector('div')?.dataset.state).toBe('null');
+});
+it.each(['wrong-owner', 'wrong-design', 'invalid', 'not-loaded'])(
+  'does not submit a %s intent',
+  async (kind) => {
+    await mount(
+      {
+        chatPlacement: {
+          designId: kind === 'wrong-design' ? productId : designId,
+          productIds: kind === 'invalid' ? ['bad'] : [productId],
+          userId: kind === 'wrong-owner' ? 'other' : 'u1',
+        },
+      },
+      kind !== 'not-loaded',
+    );
+    expect(submit).not.toHaveBeenCalled();
+  },
+);
+it('preserves an existing pending proposal and never silently supersedes it', async () => {
+  useAiStore.setState({ phase: 'pending' });
+  await mount({ chatPlacement: { designId, productIds: [productId], userId: 'u1' } });
+  expect(submit).not.toHaveBeenCalled();
+  expect(useAiStore.getState().form).toBe(form);
+  expect(useAiPanelStore.getState().blockedPlacement).toMatchObject({ designId, userId: 'u1' });
+  act(() => useEditorStore.getState().openSheet(null));
+  expect(document.body.textContent).toContain('assistant.design.blocked');
+  expect(document.body.querySelector('[data-testid="chat-placement-blocked"]')?.parentElement).toBe(document.body);
+  expect(document.body.querySelector('[data-testid="chat-placement-blocked"]')?.className).toContain('z-[60]');
+});
+
+const itemId = 'existing-item';
+const intent = (kind: string, extra: object = {}) => ({ chatPlacement: { kind, designId, userId: 'u1', ...extra } });
+const withItem = () => useEditorStore.setState({ scene: { ...emptyScene('room'), items: [{ id: itemId, productId, position: { x: 0, y: 0, z: 0 }, rotationY: 0, anchor: 'FLOOR', origin: 'MANUAL', variantId: null, assetVersion: 1 }] } });
+const fresh = { id: productId, kind: 'OBJECT', width: 1, depth: 1, height: 1, isBundle: false, currentValidatedAsset: { glbUrl: '/asset.glb' } } as EditorApi.EditorProduct;
+const click = async (key: string) => { if (useEditorStore.getState().sheet === 'ai') act(() => useEditorStore.getState().openSheet(null)); const button = [...document.body.querySelectorAll('button')].find((entry) => entry.textContent === key); expect(button).toBeDefined(); await act(async () => button!.click()); };
+it('rearranges existing items with no pins and maps consent to allowMoveManual', async () => {
+  withItem();
+  await mount(intent('rearrange', { note: 'Keep the doorway clear' }));
+  expect(submit).toHaveBeenCalledOnce();
+  const form = useAiStore.getState().form;
+  expect(form).toMatchObject({ mode: 'PLACE_ONLY', pins: [], moveConsent: true, brief: 'Keep the doorway clear' });
+  const body = buildProposeBody({ form, scene: emptyScene('room'), requestKey: 'key', baseVersion: 1 });
+  expect(body.allowMoveManual).toBe(true); expect(body.pinnedProductIds).toBeUndefined();
+});
+it('targeted move: the named items go to the form and the request body, nothing else is unlocked', async () => {
+  withItem();
+  await mount(intent('rearrange', { note: 'next to the other armchair', moveItemIds: [itemId], moveReferenceItemId: 'other-item' }));
+  expect(submit).toHaveBeenCalledOnce();
+  const form = useAiStore.getState().form;
+  expect(form).toMatchObject({ mode: 'PLACE_ONLY', moveConsent: true, moveItemIds: [itemId], moveReferenceItemId: 'other-item', brief: 'next to the other armchair' });
+  const body = buildProposeBody({ form, scene: emptyScene('room'), requestKey: 'key', baseVersion: 1 });
+  expect(body.allowMoveManual).toBe(true); expect(body.moveItemIds).toEqual([itemId]); expect(body.moveReferenceItemId).toBe('other-item');
+});
+it('targeted move: an item that is no longer in the scene starts nothing', async () => {
+  withItem();
+  await mount(intent('rearrange', { moveItemIds: ['gone'] }));
+  expect(submit).not.toHaveBeenCalled(); expect(useEditorStore.getState().placementNotice).toBe('assistant.design.itemMissing');
+});
+it('a plain rearrange after a targeted one clears the targets (the whole room moves as before)', async () => {
+  withItem();
+  useAiStore.setState({ form: { ...useAiStore.getState().form, mode: 'PLACE_ONLY', moveConsent: true, moveItemIds: [itemId] } });
+  await mount(intent('rearrange', { note: 'tidy' }));
+  const form = useAiStore.getState().form;
+  expect(form.moveItemIds).toBeUndefined();
+  expect('moveItemIds' in buildProposeBody({ form, scene: emptyScene('room'), requestKey: 'key', baseVersion: 1 })).toBe(false);
+});
+it('does not rearrange an empty scene', async () => {
+  await mount(intent('rearrange'));
+  expect(submit).not.toHaveBeenCalled(); expect(useEditorStore.getState().placementNotice).toBe('assistant.design.nothingToArrange');
+});
+it('replaces an existing item with freshly fetched public product and never calls AI', async () => {
+  withItem(); vi.mocked(fetchProductsBatch).mockResolvedValue([fresh]);
+  const replace = vi.spyOn(useEditorStore.getState(), 'replaceItem').mockReturnValue({ ok: true, value: undefined });
+  await mount(intent('replace', { itemId, productId }));
+  expect(fetchProductsBatch).toHaveBeenCalledWith([productId], { signal: expect.any(AbortSignal) });
+  expect(replace).toHaveBeenCalledWith(itemId, fresh); expect(submit).not.toHaveBeenCalled();
+  expect(useEditorStore.getState().placementNotice).toBe('assistant.design.replaced');
+});
+it('ignores a missing target without even fetching a product', async () => {
+  await mount(intent('replace', { itemId, productId }));
+  expect(fetchProductsBatch).not.toHaveBeenCalled(); expect(submit).not.toHaveBeenCalled();
+  expect(useEditorStore.getState().placementNotice).toBe('assistant.design.itemMissing');
+});
+it('rechecks the target and rejects unplaceable products after fetching', async () => {
+  withItem(); vi.mocked(fetchProductsBatch).mockResolvedValue([{ ...fresh, isBundle: true }]);
+  const replace = vi.spyOn(useEditorStore.getState(), 'replaceItem');
+  await mount(intent('replace', { itemId, productId }));
+  expect(replace).not.toHaveBeenCalled(); expect(useEditorStore.getState().placementNotice).toBe('editor.no3dModel');
+});
+it('discards an unresolved proposal only after confirmation, then runs the original intent once', async () => {
+  useAiStore.setState({ phase: 'review' });
+  const discard = vi.spyOn(useAiStore.getState(), 'discard');
+  await mount(intent('place', { productIds: [productId] }));
+  expect(discard).not.toHaveBeenCalled(); expect(submit).not.toHaveBeenCalled();
+  await click('assistant.design.showPrevious'); expect(discard).not.toHaveBeenCalled();
+  await click('assistant.design.discardAndStart');
+  expect(discard).toHaveBeenCalledOnce(); expect(submit).toHaveBeenCalledOnce();
+  expect(useAiStore.getState().form.pins).toEqual([productId]);
+});
+it.each(['error', 'applied'] as const)('resets terminal %s state and starts the confirmed intent', async (phase) => {
+  useAiStore.setState({ phase }); const reset = vi.spyOn(useAiStore.getState(), 'reset');
+  await mount(intent('place', { productIds: [productId] }));
+  expect(reset).toHaveBeenCalledOnce(); expect(submit).toHaveBeenCalledOnce();
+});
+it('refreshes a stale resume after a definitive terminal failure before resetting', async () => {
+  useAiStore.setState({ phase: 'error', error: { klass: { kind: 'definitive', action: 'none' } as never, error: null }, resume: { requestKey: 'old' } as never });
+  await mount(intent('place', { productIds: [productId] }));
+  expect(submit).toHaveBeenCalledOnce();
+});
+it('does not edit if another AI proposal starts while the product is loading', async () => {
+  withItem(); let resolve!: (products: EditorApi.EditorProduct[]) => void;
+  vi.mocked(fetchProductsBatch).mockReturnValue(new Promise((done) => { resolve = done; }));
+  const replace = vi.spyOn(useEditorStore.getState(), 'replaceItem');
+  await mount(intent('replace', { itemId, productId }));
+  useAiStore.setState({ phase: 'pending' });
+  await act(async () => resolve([fresh]));
+  expect(replace).not.toHaveBeenCalled();
+  expect(useAiPanelStore.getState().blockedPlacement).toMatchObject({ kind: 'replace', itemId });
+  act(() => useEditorStore.getState().openSheet(null));
+  expect(document.body.textContent).toContain('assistant.design.discardAndStart');
+});
+it('aborts replacement on logout and ignores its late response', async () => {
+  withItem(); let resolve!: (products: EditorApi.EditorProduct[]) => void;
+  vi.mocked(fetchProductsBatch).mockReturnValue(new Promise((done) => { resolve = done; }));
+  const replace = vi.spyOn(useEditorStore.getState(), 'replaceItem');
+  await mount(intent('replace', { itemId, productId }));
+  const signal = vi.mocked(fetchProductsBatch).mock.calls[0]![1]!.signal;
+  await act(async () => useAuthStore.setState({ principal: null }));
+  expect(signal?.aborted).toBe(true);
+  await act(async () => resolve([fresh])); expect(replace).not.toHaveBeenCalled();
+});
+
+it('does not replay a placement during StrictMode effect remounts', async () => {
+  await act(async () => root.render(<StrictMode><MemoryRouter initialEntries={[{ pathname: `/editor/${designId}`, state: intent('place', { productIds: [productId] }) }]}><Harness /></MemoryRouter></StrictMode>));
+  expect(submit).toHaveBeenCalledOnce();
+});
+it('does not revive a blocked intent after leaving and returning to the same account', async () => {
+  useAiStore.setState({ phase: 'pending' });
+  await mount(intent('place', { productIds: [productId] }));
+  expect(useAiPanelStore.getState().blockedPlacement).not.toBeNull();
+  act(() => useEditorStore.getState().openSheet(null));
+  expect(document.body.querySelector('[data-testid="chat-placement-blocked"]')).not.toBeNull();
+  await act(async () => useAuthStore.setState({ principal: null }));
+  await act(async () => useAuthStore.setState({ principal: { id: 'u1', role: 'END_USER', email: 'u@test' } }));
+  expect(document.body.querySelector('[data-testid="chat-placement-blocked"]')).toBeNull();
+  expect(submit).not.toHaveBeenCalled();
+});
+it('ignores a replacement whose item was removed while the product loaded', async () => {
+  withItem(); let resolve!: (products: EditorApi.EditorProduct[]) => void;
+  vi.mocked(fetchProductsBatch).mockReturnValue(new Promise((done) => { resolve = done; }));
+  const replace = vi.spyOn(useEditorStore.getState(), 'replaceItem');
+  await mount(intent('replace', { itemId, productId }));
+  useEditorStore.setState({ scene: emptyScene('room') });
+  await act(async () => resolve([fresh]));
+  expect(replace).not.toHaveBeenCalled(); expect(useEditorStore.getState().placementNotice).toBe('assistant.design.itemMissing');
+});
+
+it('executes an in-panel confirmation through the same actor once without route state', async () => {
+  await mount(null);
+  await act(async () => useAiPanelStore.getState().requestPlacement({ kind: 'place', designId, userId: 'u1', productIds: [productId] }));
+  expect(submit).toHaveBeenCalledOnce();
+  expect(useAiStore.getState().form.pins).toEqual([productId]);
+  expect(useAiPanelStore.getState().intent).toBeNull();
+  expect(host.querySelector('div')?.dataset.state).toBe('null');
+});
+
+const wallIntent = (extra: object = {}) => intent('wall_finish', { walls: [2], allWalls: false, paint: { source: 'library', key: 'wall/paint-forest' }, ...extra });
+const setRoom = () => useEditorStore.setState({ room: RoomDocumentSchema.parse({ schemaVersion: 1, source: 'CONFIGURATOR_RECT', originClass: 'C', floorPolygon: [[0, 0], [4, 0], [4, 3], [0, 3]], ceilingHeight: 2.7 }), scene: emptyScene('room'), past: [], future: [] } as never);
+const paint = { id: productId, kind: 'SURFACE', available: true, surface: { targets: ['WALL', 'CEILING'], paintHex: '#3a5a47' }, variants: [] } as unknown as EditorApi.EditorProduct;
+it('wall finish: paints only the chosen walls with a library paint in one undoable step, without an AI run', async () => {
+  setRoom();
+  await mount(wallIntent({ walls: [2, 4] }));
+  const scene = useEditorStore.getState().scene!;
+  expect(scene.walls).toEqual([{ wallIndex: 1, material: { key: 'wall/paint-forest' } }, { wallIndex: 3, material: { key: 'wall/paint-forest' } }]);
+  expect(scene.defaultWall).toEqual(emptyScene('room').defaultWall);
+  expect(useEditorStore.getState().past).toHaveLength(1); expect(submit).not.toHaveBeenCalled(); expect(fetchProductsBatch).not.toHaveBeenCalled();
+  expect(useEditorStore.getState().placementNotice).toBe('assistant.design.wallFinished');
+});
+it('wall finish: all walls sets the default wall and clears per-wall overrides; a product paint is fetched, registered and kept with its library fallback key', async () => {
+  setRoom();
+  useEditorStore.setState({ scene: { ...emptyScene('room'), walls: [{ wallIndex: 0, material: { key: 'wall/paint-navy' } }] } } as never);
+  vi.mocked(fetchProductsBatch).mockResolvedValue([paint]);
+  await mount(wallIntent({ walls: [1, 2, 3, 4], allWalls: true, paint: { source: 'product', productId, key: 'wall/paint-forest' } }));
+  const state = useEditorStore.getState();
+  expect(fetchProductsBatch).toHaveBeenCalledWith([productId], expect.anything());
+  expect(state.scene!.defaultWall).toEqual({ key: 'wall/paint-forest', productId }); expect(state.scene!.walls).toEqual([]);
+  expect(state.products[productId]).toBeDefined(); expect(state.placementNotice).toBe('assistant.design.wallFinished');
+});
+it('wall finish: a withdrawn paint product falls back to the library colour and says so', async () => {
+  setRoom();
+  vi.mocked(fetchProductsBatch).mockResolvedValue([{ ...paint, available: false } as EditorApi.EditorProduct]);
+  await mount(wallIntent({ walls: [1, 2, 3, 4], allWalls: true, paint: { source: 'product', productId, key: 'wall/paint-forest' } }));
+  expect(useEditorStore.getState().scene!.defaultWall).toEqual({ key: 'wall/paint-forest' });
+  expect(useEditorStore.getState().placementNotice).toBe('assistant.design.wallFinishFallback');
+});
+it('wall finish: an unknown paint key, a wall that no longer exists or a pending AI proposal change nothing', async () => {
+  setRoom();
+  await mount(wallIntent({ walls: [9] }));
+  expect(useEditorStore.getState().scene).toEqual(emptyScene('room')); expect(useEditorStore.getState().placementNotice).toBe('assistant.design.wallFinishUnavailable');
+});
+it('wall finish: waits behind an unresolved AI proposal instead of editing the scene', async () => {
+  setRoom(); useAiStore.setState({ phase: 'pending' });
+  await mount(wallIntent());
+  expect(useEditorStore.getState().scene).toEqual(emptyScene('room')); expect(useAiPanelStore.getState().blockedPlacement).toMatchObject({ kind: 'wall_finish', designId });
+});
+
+const winRoom = () => RoomDocumentSchema.parse({ schemaVersion: 1, source: 'CONFIGURATOR_RECT', originClass: 'C', floorPolygon: [[0, 0], [4, 0], [4, 3], [0, 3]], ceilingHeight: 2.7,
+  openings: [{ id: 'win-1', wallIndex: 1, type: 'WINDOW', width: 1.4, height: 1.2, sillHeight: 0.9, offset: 0.8, swing: 'NONE' }, { id: 'door-1', wallIndex: 0, type: 'DOOR', width: 0.9, height: 2.05, sillHeight: 0, offset: 0.5, swing: 'INWARD_LEFT' }] });
+const windowProduct = (extra: object = {}, opening: object = {}) => ({ id: productId, kind: 'OBJECT', available: true, width: 1.4, depth: 0.1, height: 1.2, isBundle: false, currentValidatedAsset: { glbUrl: '/w.glb' },
+  opening: { openingType: 'WINDOW', operation: 'TILT_TURN', sillHeight: 1.1, clearWidth: null, clearHeight: null, slideMode: null, stackHint: null, ...opening }, ...extra }) as unknown as EditorApi.EditorProduct;
+const openingIntent = (extra: object = {}) => intent('opening_product', { openingId: 'win-1', productId, ...extra });
+const setWindowRoom = () => useEditorStore.setState({ room: winRoom(), scene: emptyScene('room') } as never);
+it('opening product: refetches the product, recomputes the fit from the live room and applies through the editor opening-product path (window keeps its sill)', async () => {
+  setWindowRoom();
+  const product = windowProduct({ width: 1.8 });
+  vi.mocked(fetchProductsBatch).mockResolvedValue([product]);
+  await mount(openingIntent());
+  expect(fetchProductsBatch).toHaveBeenCalledWith([productId], expect.anything());
+  expect(applyOpening).toHaveBeenCalledOnce();
+  expect(applyOpening).toHaveBeenCalledWith({ openingId: 'win-1', product, patch: expect.objectContaining({ width: 1.8, height: 1.2, sillHeight: 0.9 }) });
+  expect(submit).not.toHaveBeenCalled(); expect(useEditorStore.getState().placementNotice).toBe('assistant.design.openingProductApplied');
+});
+it('opening product: an exact fit passes a null patch (nothing to resize)', async () => {
+  setWindowRoom(); vi.mocked(fetchProductsBatch).mockResolvedValue([windowProduct()]);
+  await mount(openingIntent());
+  expect(applyOpening).toHaveBeenCalledWith(expect.objectContaining({ openingId: 'win-1', patch: null }));
+});
+it.each([
+  ['the opening was removed since', () => openingIntent({ openingId: 'gone' }), () => windowProduct(), 'openingMissing'],
+  ['the product is withdrawn', () => openingIntent(), () => windowProduct({ available: false }), 'openingProductUnavailable'],
+  ['the product is a door but the opening a window', () => openingIntent(), () => windowProduct({}, { openingType: 'DOOR', operation: 'SINGLE_LEAF' }), 'openingProductUnavailable'],
+  ['the product has no opening spec any more', () => openingIntent(), () => windowProduct({ opening: undefined }), 'openingProductUnavailable'],
+  ['it no longer fits the live wall and ceiling', () => openingIntent(), () => windowProduct({ height: 2.2 }), 'openingProductUnavailable'],
+])('opening product: changes nothing when %s', async (_label, makeIntent, makeProduct, key) => {
+  setWindowRoom(); vi.mocked(fetchProductsBatch).mockResolvedValue([makeProduct()]);
+  await mount(makeIntent());
+  expect(applyOpening).not.toHaveBeenCalled(); expect(useEditorStore.getState().placementNotice).toBe(`assistant.design.${key}`);
+});
+it('opening product: says so when the server refuses, and waits behind an unresolved AI proposal', async () => {
+  setWindowRoom(); vi.mocked(fetchProductsBatch).mockResolvedValue([windowProduct({ width: 1.8 })]);
+  applyOpening.mockRejectedValue(new Error('409'));
+  await mount(openingIntent());
+  expect(useEditorStore.getState().placementNotice).toBe('assistant.design.openingProductFailed');
+  applyOpening.mockClear(); useAiStore.setState({ phase: 'pending' });
+  await act(async () => { root.unmount(); }); root = createRoot(host);
+  await mount(openingIntent());
+  expect(applyOpening).not.toHaveBeenCalled(); expect(useAiPanelStore.getState().blockedPlacement).toMatchObject({ kind: 'opening_product', designId, openingId: 'win-1' });
+});
+
+const outcome = () => useAiPanelStore.getState().replaceOutcomes[replaceKey(designId, itemId, productId)];
+it('applies a replace in place: the panel stays in the chat, the result records the one undo step, the item is outlined for 1.5 s', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout'] });
+  try {
+    withItem(); vi.mocked(fetchProductsBatch).mockResolvedValue([fresh]);
+    useAiPanelStore.setState({ view: 'chat', replaceOutcomes: {} });
+    const before = useEditorStore.getState().scene;
+    vi.spyOn(useEditorStore.getState(), 'replaceItem').mockImplementation((id) => {
+      useEditorStore.setState({ scene: { ...before!, items: before!.items.map((entry) => (entry.id === id ? { ...entry, productId: 'new' } : entry)) } });
+      return { ok: true, value: undefined };
+    });
+    await mount(intent('replace', { itemId, productId }));
+    expect(useAiPanelStore.getState().view).toBe('chat');
+    expect(useEditorStore.getState().sheet).not.toBe('ai');
+    expect(outcome()).toEqual({ status: 'applied', itemId, before, after: useEditorStore.getState().scene });
+    expect(outcome()).toMatchObject({ after: expect.not.objectContaining({ items: before!.items }) });
+    expect(useEditorStore.getState().hoveredItemId).toBe(itemId);
+    await act(async () => { vi.advanceTimersByTime(1499); }); expect(useEditorStore.getState().hoveredItemId).toBe(itemId);
+    await act(async () => { vi.advanceTimersByTime(2); }); expect(useEditorStore.getState().hoveredItemId).toBeNull();
+  } finally { vi.useRealTimers(); }
+});
+it('does not clear an outline another item has taken since', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout'] });
+  try {
+    withItem(); vi.mocked(fetchProductsBatch).mockResolvedValue([fresh]);
+    vi.spyOn(useEditorStore.getState(), 'replaceItem').mockReturnValue({ ok: true, value: undefined });
+    await mount(intent('replace', { itemId, productId }));
+    act(() => useEditorStore.getState().setHoveredItem('other'));
+    await act(async () => { vi.advanceTimersByTime(2000); }); expect(useEditorStore.getState().hoveredItemId).toBe('other');
+  } finally { vi.useRealTimers(); }
+});
+it.each([
+  ['the item is gone', () => undefined, 'assistant.design.itemMissing'],
+  ['the product has no 3D model', () => { withItem(); vi.mocked(fetchProductsBatch).mockResolvedValue([{ ...fresh, currentValidatedAsset: null } as never]); }, 'editor.no3dModel'],
+  ['the editor refuses it', () => { withItem(); vi.mocked(fetchProductsBatch).mockResolvedValue([fresh]); vi.spyOn(useEditorStore.getState(), 'replaceItem').mockReturnValue({ ok: false, reason: 'editor.replaceAnchorRefused' }); }, 'editor.replaceAnchorRefused'],
+  ['the product request fails', () => { withItem(); vi.mocked(fetchProductsBatch).mockRejectedValue(new Error('network')); }, 'common.error'],
+])('records the reason on the card when %s, and leaves the view alone', async (_name, arrange, reason) => {
+  arrange(); useAiPanelStore.setState({ view: 'chat', replaceOutcomes: {} });
+  await mount(intent('replace', { itemId, productId }));
+  expect(outcome()).toEqual({ status: 'failed', reason }); expect(useEditorStore.getState().placementNotice).toBe(reason);
+  expect(useAiPanelStore.getState().view).toBe('chat'); expect(useEditorStore.getState().hoveredItemId).toBeNull();
+});
+it('a blocked replace leaves the card pending and the user in the chat while the proposal strip asks them to decide', async () => {
+  withItem(); useAiStore.setState({ phase: 'pending' }); useAiPanelStore.setState({ view: 'chat', replaceOutcomes: {} });
+  useEditorStore.getState().openSheet('ai'); useAiPanelStore.setState({ view: 'chat' });
+  const replace = vi.spyOn(useEditorStore.getState(), 'replaceItem');
+  await mount(intent('replace', { itemId, productId }));
+  expect(replace).not.toHaveBeenCalled(); expect(outcome()).toBeUndefined();
+  expect(useAiPanelStore.getState().blockedPlacement).toMatchObject({ kind: 'replace', itemId });
+  expect(useAiPanelStore.getState().view).toBe('chat');
+});
+
+const removeOutcome = () => useAiPanelStore.getState().replaceOutcomes[removeKey(designId, [itemId])];
+it('applies a remove through the editor delete: the panel stays in the chat, the result records the one undo step', async () => {
+  withItem(); useAiPanelStore.setState({ view: 'chat', replaceOutcomes: {} });
+  const before = useEditorStore.getState().scene;
+  const remove = vi.spyOn(useEditorStore.getState(), 'removeItems').mockImplementation(() => {
+    useEditorStore.setState({ scene: { ...before!, items: [] } });
+    return { ok: true, removed: 1 };
+  });
+  await mount(intent('remove', { itemIds: [itemId] }));
+  expect(remove).toHaveBeenCalledWith([itemId]); expect(submit).not.toHaveBeenCalled(); expect(fetchProductsBatch).not.toHaveBeenCalled();
+  expect(useAiPanelStore.getState().view).toBe('chat'); expect(useEditorStore.getState().sheet).not.toBe('ai');
+  expect(removeOutcome()).toEqual({ status: 'applied', itemId, before, after: useEditorStore.getState().scene });
+  expect(useEditorStore.getState().placementNotice).toBe('assistant.design.removed');
+});
+it.each([
+  ['the editor refuses it', 'assistant.design.removeModular'],
+  ['the item is gone', 'assistant.design.itemMissing'],
+])('records the reason on the remove card when %s, and leaves the view alone', async (_name, reason) => {
+  withItem(); useAiPanelStore.setState({ view: 'chat', replaceOutcomes: {} });
+  vi.spyOn(useEditorStore.getState(), 'removeItems').mockReturnValue({ ok: false, reason });
+  await mount(intent('remove', { itemIds: [itemId] }));
+  expect(removeOutcome()).toEqual({ status: 'failed', reason }); expect(useEditorStore.getState().placementNotice).toBe(reason);
+  expect(useAiPanelStore.getState().view).toBe('chat');
+});
+it('a read-only editor answers nothing: the card fails with a generic reason, nothing is removed', async () => {
+  withItem(); useAiPanelStore.setState({ view: 'chat', replaceOutcomes: {} });
+  vi.spyOn(useEditorStore.getState(), 'removeItems').mockReturnValue(undefined as never);
+  await mount(intent('remove', { itemIds: [itemId] }));
+  expect(removeOutcome()).toEqual({ status: 'failed', reason: 'common.error' });
+});
+it('a blocked remove waits for the user decision and leaves the card pending', async () => {
+  withItem(); useAiStore.setState({ phase: 'pending' }); useAiPanelStore.setState({ view: 'chat', replaceOutcomes: {} });
+  const remove = vi.spyOn(useEditorStore.getState(), 'removeItems');
+  await mount(intent('remove', { itemIds: [itemId] }));
+  expect(remove).not.toHaveBeenCalled(); expect(removeOutcome()).toBeUndefined();
+  expect(useAiPanelStore.getState().blockedPlacement).toMatchObject({ kind: 'remove', itemIds: [itemId] });
+});
+it('rejects a malformed remove intent (no ids, duplicates) without touching the scene', async () => {
+  withItem(); const remove = vi.spyOn(useEditorStore.getState(), 'removeItems');
+  await mount(intent('remove', { itemIds: [] })); await mount(intent('remove', { itemIds: [itemId, itemId] }));
+  expect(remove).not.toHaveBeenCalled();
+});
+
+const outcomes = () => useAiPanelStore.getState().replaceOutcomes;
+it('wall finish: the card gets an applied result carrying the one undo step; a missing wall fails the card with its reason', async () => {
+  setRoom();
+  const before = useEditorStore.getState().scene;
+  await mount(wallIntent({ walls: [2] }));
+  expect(outcomes()[wallFinishKey(designId, false, [2], 'wall/paint-forest')]).toEqual({ status: 'applied', itemId: '2', before, after: useEditorStore.getState().scene });
+  expect(useEditorStore.getState().past).toHaveLength(1);
+  useAiPanelStore.setState({ replaceOutcomes: {} }); await act(async () => { root.unmount(); }); root = createRoot(host);
+  await mount(wallIntent({ walls: [9] }));
+  expect(outcomes()[wallFinishKey(designId, false, [9], 'wall/paint-forest')]).toEqual({ status: 'failed', reason: 'assistant.design.wallFinishUnavailable' });
+});
+it('wall finish: a blocked paint leaves the card pending', async () => {
+  setRoom(); useAiStore.setState({ phase: 'pending' });
+  await mount(wallIntent());
+  expect(outcomes()[wallFinishKey(designId, false, [2], 'wall/paint-forest')]).toBeUndefined();
+});
+it('opening product: the card gets an applied result; a refusal fails it with the reason', async () => {
+  setWindowRoom(); vi.mocked(fetchProductsBatch).mockResolvedValue([windowProduct({ width: 1.8 })]);
+  const before = useEditorStore.getState().scene;
+  await mount(openingIntent());
+  expect(outcomes()[openingKey(designId, 'win-1', productId)]).toEqual({ status: 'applied', itemId: 'win-1', before, after: useEditorStore.getState().scene });
+  useAiPanelStore.setState({ replaceOutcomes: {} }); await act(async () => { root.unmount(); }); root = createRoot(host);
+  applyOpening.mockRejectedValue(new Error('409'));
+  await mount(openingIntent());
+  expect(outcomes()[openingKey(designId, 'win-1', productId)]).toEqual({ status: 'failed', reason: 'assistant.design.openingProductFailed' });
+});
+it('place and rearrange: starting the proposal marks the card opened; a refused start fails it', async () => {
+  await mount(null);
+  await act(async () => useAiPanelStore.getState().requestPlacement({ kind: 'place', designId, userId: 'u1', productIds: [productId] }));
+  expect(outcomes()[placeKey(designId, [productId])]).toEqual({ status: 'applied', itemId: '', before: null, after: null });
+  submit.mockReturnValue(false);
+  useEditorStore.setState({ scene: { items: [{ id: 'a' }] } } as never);
+  await act(async () => useAiPanelStore.getState().requestPlacement({ kind: 'rearrange', designId, userId: 'u1' }));
+  expect(outcomes()[rearrangeKey(designId)]).toEqual({ status: 'failed', reason: 'assistant.design.cannotStart' });
+});
+
+it('keys a place/rearrange/wall result by the card id, so identical content from another message is a different card', async () => {
+  withItem(); await mount(null);
+  await act(async () => useAiPanelStore.getState().requestPlacement({ kind: 'rearrange', designId, userId: 'u1', cardId: 'm1', note: 'toparla' }));
+  const outcomes = useAiPanelStore.getState().replaceOutcomes;
+  expect(outcomes[cardKey('m1')]).toMatchObject({ status: 'applied' });
+  expect(outcomes[rearrangeKey(designId, 'toparla')]).toBeUndefined();
+  expect(outcomes[cardKey('m2')]).toBeUndefined();
+});
+it('a place/rearrange card goes back to failed when the proposal request that it opened ends in an error', async () => {
+  await mount(null);
+  await act(async () => useAiPanelStore.getState().requestPlacement({ kind: 'place', designId, userId: 'u1', cardId: 'm1', productIds: [productId] }));
+  expect(useAiPanelStore.getState().replaceOutcomes[cardKey('m1')]).toMatchObject({ status: 'applied' });
+  act(() => useAiStore.setState({ phase: 'pending' }));
+  expect(useAiPanelStore.getState().replaceOutcomes[cardKey('m1')]).toMatchObject({ status: 'applied' }); // still running: stays opened
+  act(() => useAiStore.setState({ phase: 'error' }));
+  expect(useAiPanelStore.getState().replaceOutcomes[cardKey('m1')]).toEqual({ status: 'failed', reason: 'assistant.design.proposalFailed' });
+});
+it('a proposal that reaches review keeps its card opened', async () => {
+  await mount(null);
+  await act(async () => useAiPanelStore.getState().requestPlacement({ kind: 'place', designId, userId: 'u1', cardId: 'm1', productIds: [productId] }));
+  act(() => useAiStore.setState({ phase: 'review' }));
+  act(() => useAiStore.setState({ phase: 'error' }));
+  expect(useAiPanelStore.getState().replaceOutcomes[cardKey('m1')]).toMatchObject({ status: 'applied' });
+});

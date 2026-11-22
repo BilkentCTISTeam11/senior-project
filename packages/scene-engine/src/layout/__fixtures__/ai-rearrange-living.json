@@ -1,0 +1,237 @@
+{
+ "room": {
+  "source": "TEMPLATE",
+  "openings": [
+   {
+    "id": "fd869372-f2d1-4408-9b97-388b27721ca0",
+    "type": "DOOR",
+    "swing": "INWARD_RIGHT",
+    "width": 0.95,
+    "height": 2.1,
+    "offset": 0.3,
+    "wallIndex": 0,
+    "sillHeight": 0
+   },
+   {
+    "id": "a4e8d389-5b35-415e-ad40-7820ae1adcce",
+    "type": "WINDOW",
+    "swing": "NONE",
+    "width": 2,
+    "height": 1.3,
+    "offset": 1.7,
+    "wallIndex": 1,
+    "sillHeight": 0.9
+   }
+  ],
+  "originClass": "C",
+  "raisedAreas": [],
+  "ceilingAreas": [],
+  "floorPolygon": [
+   [
+    0,
+    0
+   ],
+   [
+    4.8,
+    0
+   ],
+   [
+    4.8,
+    5.6
+   ],
+   [
+    0,
+    5.6
+   ]
+  ],
+  "ceilingHeight": 2.7,
+  "schemaVersion": 1,
+  "capturedObjects": []
+ },
+ "scene": {
+  "floor": {
+   "key": "floor/oak-light",
+   "productId": "cf98bd48-181e-5328-85e8-e6d207f7cbc8"
+  },
+  "items": [
+   {
+    "id": "loveseat",
+    "anchor": "FLOOR",
+    "origin": "AI",
+    "position": {
+     "x": 0.476,
+     "y": 0,
+     "z": 2.8
+    },
+    "productId": "loveseat",
+    "rotationY": 1.5707963267948966,
+    "variantId": null,
+    "assetVersion": 1
+   },
+   {
+    "id": "coffee",
+    "anchor": "FLOOR",
+    "origin": "AI",
+    "position": {
+     "x": 1.642,
+     "y": 0,
+     "z": 2.8
+    },
+    "productId": "coffee",
+    "rotationY": -1.5707963267948966,
+    "variantId": null,
+    "assetVersion": 1
+   },
+   {
+    "id": "wing",
+    "anchor": "FLOOR",
+    "origin": "AI",
+    "position": {
+     "x": 3.45,
+     "y": 0,
+     "z": 2.8
+    },
+    "productId": "wing",
+    "rotationY": -1.5707963267948966,
+    "variantId": null,
+    "assetVersion": 1
+   },
+   {
+    "id": "tvstand",
+    "anchor": "FLOOR",
+    "origin": "AI",
+    "position": {
+     "x": 2.4,
+     "y": 0,
+     "z": 0.21
+    },
+    "productId": "tvstand",
+    "rotationY": 0,
+    "variantId": null,
+    "assetVersion": 1
+   },
+   {
+    "id": "tv",
+    "anchor": "SURFACE",
+    "origin": "AI",
+    "position": {
+     "x": 2.4,
+     "y": 0.31,
+     "z": 0.21
+    },
+    "productId": "tv",
+    "rotationY": 0,
+    "variantId": null,
+    "assetVersion": 1,
+    "parentItemId": "tvstand"
+   },
+   {
+    "id": "sofa",
+    "anchor": "FLOOR",
+    "origin": "AI",
+    "position": {
+     "x": 2.375,
+     "y": 0,
+     "z": 1.625
+    },
+    "productId": "sofa",
+    "rotationY": 3.141592653589793,
+    "variantId": null,
+    "assetVersion": 1
+   },
+   {
+    "id": "rug",
+    "anchor": "FLOOR",
+    "origin": "AI",
+    "position": {
+     "x": 2.375,
+     "y": 0,
+     "z": 1.625
+    },
+    "productId": "rug",
+    "rotationY": 3.141592653589793,
+    "variantId": null,
+    "assetVersion": 1
+   }
+  ],
+  "walls": [],
+  "roomId": "rearrange",
+  "lighting": {
+   "preset": "WARM_EVENING",
+   "fixtures": []
+  },
+  "openings": [],
+  "baseboard": {
+   "key": "wall/paint-white",
+   "height": 0.1
+  },
+  "defaultWall": {
+   "key": "wall/paint-white",
+   "productId": "c51ed28f-2b14-50e0-998b-78704c18e4e9"
+  },
+  "schemaVersion": 1
+ },
+ "products": [
+  {
+   "productId": "tv",
+   "categorySlug": "televizyon",
+   "width": 0.906,
+   "depth": 0.298,
+   "height": 0.554,
+   "anchorType": "SURFACE",
+   "allowedAnchors": [
+    "SURFACE",
+    "FLOOR"
+   ]
+  },
+  {
+   "productId": "coffee",
+   "categorySlug": "sehpa",
+   "width": 1.016,
+   "depth": 0.483,
+   "height": 0.457,
+   "anchorType": "FLOOR"
+  },
+  {
+   "productId": "loveseat",
+   "categorySlug": "kanepe",
+   "width": 1.838,
+   "depth": 0.95,
+   "height": 0.963,
+   "anchorType": "FLOOR"
+  },
+  {
+   "productId": "wing",
+   "categorySlug": "berjer",
+   "width": 0.861,
+   "depth": 0.984,
+   "height": 1.064,
+   "anchorType": "FLOOR"
+  },
+  {
+   "productId": "sofa",
+   "categorySlug": "kanepe",
+   "width": 1.987,
+   "depth": 0.956,
+   "height": 0.847,
+   "anchorType": "FLOOR"
+  },
+  {
+   "productId": "tvstand",
+   "categorySlug": "tv-unitesi",
+   "width": 1.4,
+   "depth": 0.42,
+   "height": 0.31,
+   "anchorType": "FLOOR",
+   "carriesItems": true
+  },
+  {
+   "productId": "rug",
+   "categorySlug": "hali",
+   "width": 2.444,
+   "depth": 1.531,
+   "height": 0.023,
+   "anchorType": "FLOOR"
+  }
+ ]
+}

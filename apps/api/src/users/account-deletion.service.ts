@@ -145,7 +145,7 @@ export class AccountDeletionService implements OnApplicationBootstrap, OnApplica
     }
 
     // 3. Content, in one short transaction: reviews and questions are removed (and the rating counters follow), what the person
-    //    wrote to stores is blanked, public share links and copy invites are gone, favourites too, analytics and security logs
+    //    wrote to stores is blanked, public share links and copy invites are gone, favourites and AI chat conversations too, analytics and security logs
     //    lose their link to the account, rooms and designs are soft-deleted (the 30-day shell, then cascade), buildings are hard-deleted at once (P3-8a).
     if (!row.contentRemovedAt) {
       await this.prisma.$transaction(
@@ -165,6 +165,8 @@ export class AccountDeletionService implements OnApplicationBootstrap, OnApplica
           await tx.designShare.deleteMany({ where: { createdById: userId } });
           await tx.designCopyInvite.deleteMany({ where: { createdById: userId } });
           await tx.favorite.deleteMany({ where: { userId } });
+          // AI-30 O8: the chat history goes now (messages follow by the FK cascade), not at the later hard delete / 30-day retention.
+          await tx.aiConversation.deleteMany({ where: { userId } });
           await tx.interactionEvent.updateMany({ where: { userId }, data: { userId: null } });
           // P3-7 Rev 4: a home design set's name is the person's text; sets are soft-deleted with the designs and cascade with the user at the hard delete.
           // A set the person deleted earlier is blanked too (its row stays until then).

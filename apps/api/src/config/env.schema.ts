@@ -167,6 +167,11 @@ export const envSchema = z.object({
   RESEND_API_KEY: z.string().optional().default(''),
 
   MAPTILER_API_KEY: z.string().optional().default(''),
+  AI_CHAT_ENABLED: bool.default(false),
+  AI_CHAT_ANON_ENABLED: bool.default(false),
+  AI_CHAT_MODEL_FAST: z.string().trim().min(1).default('claude-haiku-5-5'),
+  AI_CHAT_MODEL_BALANCED: z.string().trim().min(1).default('claude-sonnet-5-5'),
+  AI_CHAT_MODEL_STRONG: z.string().trim().min(1).default('claude-opus-5-5'),
   AI_MODEL: z.string().min(1).default('claude-haiku-5-5'),
   ANTHROPIC_API_KEY: z.string().optional().default(''),
   /** Empty = the SDK's own default host. Deliberately NOT the SDK's ANTHROPIC_BASE_URL, so a stray env var cannot redirect the key. */
@@ -176,6 +181,8 @@ export const envSchema = z.object({
    * hard total). 0 blocks all calls. At most AI_BUDGET_MAX_USD so a typo cannot make the ceiling effectively unlimited.
    */
   AI_MONTHLY_BUDGET_USD: budgetUsd(20),
+  /** SQ-02a enrichment model: trimmed, empty = default; unpriced models are refused at start-up. */
+  AI_ENRICH_MODEL: captureModel('claude-haiku-5-5').refine(isAiModelPriced, 'must name a priced AI model'),
   /**
    * OC-04 capture models: trimmed, empty = the default. Not refused at start (a bad value must not stop the API): an unpriced
    * model is logged once at start by name and fails each capture call on it with AI_MODEL_UNPRICED.
@@ -191,6 +198,14 @@ export const envSchema = z.object({
   AI_CAPTURE_MONTHLY_BUDGET_USD: budgetUsd(0),
   /** OC-04: ceiling per UTC month for one vendor's capture features. 0 also turns capture off. */
   AI_CAPTURE_VENDOR_MONTHLY_BUDGET_USD: budgetUsd(5),
+  /**
+   * AI-30 owner decision (2026-11-16): ceiling per UTC month for the chat features together (`AI_CHAT_FEATURES`), inside
+   * AI_MONTHLY_BUDGET_USD (the start is refused when it is above it). Unset or empty = no separate chat ceiling (the whole-app
+   * ceiling alone). 0 pauses chat. Only the chat calls' own rows count; a design proposal a chat turn starts is the `propose`
+   * feature and counts against the whole-app ceiling only.
+   */
+  AI_CHAT_MONTHLY_BUDGET_USD: z.preprocess((v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+    z.coerce.number().finite().nonnegative().max(AI_BUDGET_MAX_USD).optional()),
   AI_LEASE_TTL_SECONDS: z.coerce.number().int().min(10).max(900).default(120),
   /** DEPRECATED (AI-12 F5): no longer read; the per-plan `aiDailyAttempts` column decides. Accepted so an old .env still boots. */
   AI_PROPOSAL_DAILY_ATTEMPTS: z.unknown().optional(),
@@ -203,6 +218,28 @@ export const envSchema = z.object({
    * each proposal's kept solve (ids and numbers only, newest 50 kept), so a phone run can be re-solved at $0. Refused in production.
    */
   AI_CAPTURE_LAYOUT_DIR: z.string().trim().optional().default(''),
+
+  /**
+   * AI-29 feature flags. They are read straight from process.env (`seatingGroupsEnabled`), and @nestjs/config copies only the keys
+   * this schema keeps into process.env, so without these two lines a value in .env never reached the code and the flag stayed off.
+   * Plain strings on purpose: the readers accept 1/true/on, the `bool` transform would reject `on`.
+   */
+  AI_SEATING_GROUPS: z.string().optional(),
+  AI_SEATING_GENERATOR: z.string().optional(),
+  /**
+   * AI-30 Y2: the chat's targeted move (moveTargets/moveItemIds/moveReference* in propose_rearrange, the server referent resolver and the
+   * lock), read straight from process.env by `targetedMoveEnabled` like the flags above (hence a plain string, 1/true/on, default off).
+   * Independent of AI_SEATING_GROUPS, which gates only the seating generator/archetypes.
+   */
+  AI_TARGETED_MOVE: z.string().optional(),
+
+  /**
+   * Worker threads that run the AI layout solver off the API event loop. Unset or empty = max(1, min(2, CPUs - 1)) (computed by
+   * `AppConfigService.aiSolver`); 0 = solve inline on the event loop. At most 16.
+   */
+  AI_SOLVER_WORKERS: z.preprocess((v) => (typeof v === 'string' && v.trim() === '' ? undefined : v), z.coerce.number().int().min(0).max(16).optional()),
+  /** Longest one solve may run on a worker before the worker is terminated and replaced (the solve then fails like a spent deadline). */
+  AI_SOLVER_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(120_000).default(15_000),
 
   PLAN_FREE_USER_ROOMS: z.coerce.number().int().default(3),
   PLAN_FREE_USER_DESIGNS: z.coerce.number().int().default(3),
@@ -255,6 +292,10 @@ export function validateEnv(raw: Record<string, unknown>): Env {
   // OC-04 D2 (one hard total): the capture ceiling lies inside the whole-app ceiling.
   if (result.data.AI_CAPTURE_MONTHLY_BUDGET_USD > result.data.AI_MONTHLY_BUDGET_USD) {
     throw new Error('Invalid environment configuration:\n  AI_CAPTURE_MONTHLY_BUDGET_USD: must not exceed AI_MONTHLY_BUDGET_USD (one shared AI budget)');
+  }
+  // AI-30: the chat ceiling lies inside the whole-app ceiling too.
+  if (result.data.AI_CHAT_MONTHLY_BUDGET_USD !== undefined && result.data.AI_CHAT_MONTHLY_BUDGET_USD > result.data.AI_MONTHLY_BUDGET_USD) {
+    throw new Error('Invalid environment configuration:\n  AI_CHAT_MONTHLY_BUDGET_USD: must not exceed AI_MONTHLY_BUDGET_USD (one shared AI budget)');
   }
   // OC-05: names settings only, never their values.
   const evidenceError = evidenceStorageError(result.data, raw.S3_REVIEW_BUCKET);

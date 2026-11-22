@@ -1,4 +1,7 @@
+import { cachedChatMessages, cachedChatSystem, sortedChatTools } from './chat-cache';
 import Anthropic from '@anthropic-ai/sdk';
+import type { Message, MessageCreateParamsNonStreaming } from '@anthropic-ai/sdk/resources/messages';
+import type { MessageStream } from '@anthropic-ai/sdk/lib/MessageStream';
 import { Injectable, Logger } from '@nestjs/common';
 import { performance } from 'node:perf_hooks';
 import { z } from 'zod';
@@ -6,11 +9,12 @@ import { AppConfigService } from '../config/app-config.service';
 import { NO_JSON_OBJECT_ISSUE, parseFailureIssues } from './ai-parse-diagnostics';
 import { jsonOf } from './ai-plain-json';
 import { AI_EXISTING_FEATURE_MODELS, aiCostMicroUsd, assertAiModelPriced } from './ai-pricing';
-import { AiError, AiInvalidOutputError, AiRefusalError, AiTruncatedError } from './ai.errors';
+import { AiChatCreditsError, AiError, AiInvalidOutputError, AiRefusalError, AiTruncatedError } from './ai.errors';
 import {
-  AI_CAPTURE_FEATURES, AI_TOKEN_CAPS, isCaptureFeature, modelForFeature,
-  type AiCaptureFeature, type AiFeature, type AiOutcome, type AiRequest, type AiResult, type AiUsage,
+  AI_CAPTURE_FEATURES, AI_CHAT_FEATURES, AI_ENRICH_FEATURES, AI_TOKEN_CAPS, isCaptureFeature, isEnrichFeature, modelForFeature,
+  type AiCaptureFeature, type AiEnrichFeature, type AiChatRequest, type AiChatResult, type AiFeature, type AiOutcome, type AiRequest, type AiResult, type AiUsage,
 } from './ai.types';
+import { AiBudgetReservations, RESERVE_TTL_MARGIN_MS, type AiBudgetReservation, type AiBudgetScope } from './ai-budget-reservations';
 import { AiLeaseService } from './ai-lease.service';
 import { AiUsageService } from './ai-usage.service';
 
@@ -22,9 +26,11 @@ import { AiUsageService } from './ai-usage.service';
  * effort `low`/`medium`).
  */
 const EXISTING_FEATURES = ['brief', 'room', 'selection', 'relations', 'layout-repair', 'notes', 'existing', 'listing'] as const;
-// Compile-time: EXISTING_FEATURES and AI_CAPTURE_FEATURES together are exactly AiFeature, without overlap.
+// Compile-time: EXISTING_FEATURES, AI_CAPTURE_FEATURES, AI_ENRICH_FEATURES and the chat features together are exactly AiFeature, without overlap.
 type ExistingFeature = (typeof EXISTING_FEATURES)[number];
-const exhaustive: [Exclude<AiFeature, AiCaptureFeature>] extends [ExistingFeature] ? [ExistingFeature] extends [Exclude<AiFeature, AiCaptureFeature>] ? true : never : never = true;
+/** The chat features run only through `streamChat` (their own tier models), never through `generate`. */
+type ChatFeature = AiChatRequest['feature'];
+const exhaustive: [Exclude<AiFeature, AiCaptureFeature | AiEnrichFeature | ChatFeature>] extends [ExistingFeature] ? [ExistingFeature] extends [Exclude<AiFeature, AiCaptureFeature | AiEnrichFeature | ChatFeature>] ? true : never : never = true;
 void exhaustive;
 
 const requestSchema = z.object({
@@ -120,15 +126,26 @@ const captureStructuredSchema = z.object({
   effort: z.enum(['low', 'medium']),
 });
 
+/** Catalogue enrichment is subject-free and structured, with the capture image policy. */
+const enrichRequestSchema = z.object({
+  ...captureCommon,
+  feature: z.enum(AI_ENRICH_FEATURES),
+  userId: z.never().optional(),
+  vendorId: z.never().optional(),
+  schema: z.record(z.string(), z.json()),
+  effort: z.literal('low'),
+});
+type EnrichInput = z.infer<typeof enrichRequestSchema>;
+
 type ExistingInput = z.infer<typeof requestSchema>;
 type CaptureInput = z.infer<typeof capturePlainJsonSchema> | z.infer<typeof captureStructuredSchema>;
-type ParsedInput = ExistingInput | CaptureInput;
+type ParsedInput = ExistingInput | CaptureInput | EnrichInput;
 
 /** Picks the schema by feature group, so nothing about images, `high` or a missing schema can reach an existing feature. */
 function parseRequest(request: AiRequest<unknown> | null | undefined): ParsedInput | undefined {
   // A missing request, or a feature that is not a capture feature name, goes to the existing schema, which refuses it.
   const feature = request?.feature as AiFeature;
-  const schema = !isCaptureFeature(feature) ? requestSchema
+  const schema = isEnrichFeature(feature) ? enrichRequestSchema : !isCaptureFeature(feature) ? requestSchema
     : PLAIN_JSON_FEATURES.includes(feature) ? capturePlainJsonSchema : captureStructuredSchema;
   const parsed = schema.safeParse(request);
   return parsed.success ? parsed.data : undefined;
@@ -180,6 +197,17 @@ function existingWireMessages(messages: ExistingInput['messages']): { role: 'use
 
 /** Largest prompt the preflight admits; the budget guard prices a call at this size plus `maxTokens` of output. */
 const MAX_PROMPT_TOKENS = 80_000;
+/** Chat history window plus one turn of tool rounds (was 64, which a 20-turn conversation with tool rounds already exceeded). */
+const MAX_CHAT_MESSAGES = 128;
+/** Images are admitted only to one tool-free photo worker, after chat sanitation; URLs are never accepted. */
+function validWorkerImage(block: unknown): boolean {
+  const parsed = z.object({ type: z.literal('image'), source: z.object({ type: z.literal('base64'), media_type: z.literal('image/jpeg'), data: z.string().min(1).max(220_000) }).strict() }).strict().safeParse(block);
+  if (!parsed.success) return false;
+  const { data } = parsed.data.source;
+  const bytes = Buffer.from(data, 'base64');
+  return bytes.toString('base64') === data && bytes.length >= 4 && bytes[0] === 0xff && bytes[1] === 0xd8
+    && bytes.at(-2) === 0xff && bytes.at(-1) === 0xd9;
+}
 /**
  * SDK request timeout of a call whose caller sets no `timeoutMs`. A non-streaming call answers only when the generation is done, so
  * this is that call's per-request ceiling. AI-17 (rev 2 item 1): a caller that sets `timeoutMs` (the proposal pipeline passes what is
@@ -193,6 +221,15 @@ const DEFAULT_CALL_MS = 60_000;
 /** How long the SDK gets after the deadline or an abort to surface it by itself before the client cuts the call off. */
 const HARD_GRACE_MS = 500;
 
+/**
+ * Y4 output floor for a call stopped before the provider reported output usage. Thinking is billed but `thinking_delta` is only a
+ * summary (or absent) and `message_delta` normally arrives at the end, so streamed characters under-count a stop during long
+ * thinking. The floor books the time the model was generating at a deliberately LOW rate, 0.08 tokens/ms (80 tokens/s, below the
+ * usual speed of the chat models), so it errs towards under-charging the user, never over; it is capped by the call's own
+ * `maxTokens` (the reservation's output) and applies only when no provider-reported output was seen.
+ */
+const OUTPUT_TOKENS_PER_MS = 0.08;
+
 interface SdkCallOptions { signal: AbortSignal; timeout: number; maxRetries: 0 }
 
 /** OC-04: a capture call's `vendorId` is a `VendorProfile.id`: Prisma `uuid(7)`, canonical lower-case form only. */
@@ -200,26 +237,9 @@ const VENDOR_PROFILE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{
 
 type CaptureLimits = { monthlyBudgetMicroUsd: bigint; vendorMonthlyBudgetMicroUsd: bigint };
 
-/**
- * OC-04 (D2, one hard total): the worst-case reserves of capture calls in this process that passed a budget check and have not
- * yet written their ledger row (or failed), in total and per vendor. Every capture budget check adds them to the recorded spend,
- * so parallel capture calls (vendors at once, or several calls under one vendor's caller-owned lease) cannot together pass a
- * ceiling that fits only one of them. Not covered: other API processes (each keeps its own tally), and existing-feature calls in
- * flight (their check is unchanged and adds no reserve; neither does a capture check reserve for them).
- */
-export class CaptureReserves {
-  private total = 0n;
-  private readonly byVendor = new Map<string, bigint>();
-  get totalMicroUsd(): bigint { return this.total; }
-  get vendorCount(): number { return this.byVendor.size; }
-  vendorMicroUsd(vendorId: string): bigint { return this.byVendor.get(vendorId) ?? 0n; }
-  /** Moves one call's reserve for `vendorId` from `from` to `to` (0n = none). */
-  shift(vendorId: string, from: bigint, to: bigint): void {
-    this.total += to - from;
-    const next = this.vendorMicroUsd(vendorId) + to - from;
-    if (next === 0n) this.byVendor.delete(vendorId);
-    else this.byVendor.set(vendorId, next);
-  }
+/** Conservative pricing shared with offline per-run admission checks. */
+export function worstCaseCost(model: string, inputTokens: number, maxTokens: number): bigint {
+  return aiCostMicroUsd(model, { inputTokens: 0, outputTokens: maxTokens, cacheReadTokens: 0, cacheWriteTokens: inputTokens });
 }
 
 @Injectable()
@@ -227,13 +247,15 @@ export class AiClient {
   private readonly logger = new Logger(AiClient.name);
   /** One SDK instance (and its connection pool) per credential/host, never rebuilt per call. */
   private sdk?: { key: string; baseUrl: string; client: Anthropic };
-  /** OC-04: capture reserves in flight in this process (see `CaptureReserves`). */
-  readonly captureReserves = new CaptureReserves();
+  /** Monotonic clock in ms; replaceable so the abort accounting can be tested without waiting. */
+  now: () => number = () => performance.now();
 
   constructor(
     private readonly config: AppConfigService,
     private readonly usage: AiUsageService,
     private readonly leases: AiLeaseService,
+    /** The shared (Redis) ledger of in-flight worst-case reserves behind every monthly budget check. */
+    private readonly budgets: AiBudgetReservations,
   ) {}
 
   async generate<T>(request: AiRequest<T>): Promise<AiResult<T>> {
@@ -250,7 +272,7 @@ export class AiClient {
     if (capture && !(typeof request.timeoutMs === 'number' && request.timeoutMs <= this.config.ai.leaseTtlSeconds * 1000 - LEASE_MARGIN_MS)) {
       throw new AiError('AI_REQUEST_INVALID');
     }
-    if (!capture) {
+    if (!capture && !isEnrichFeature(input.feature)) {
       // AI-24: only `brief` (up to 10) and `listing` (up to 4) accept images, as bounded server-re-encoded raster blocks; every
       // other existing feature stays text only. These are not capture images: they never use the capture limits or breakpoints.
       const images = (input as ExistingInput).messages.flatMap((message) => message.content.filter((block) => block.type === 'image'));
@@ -274,7 +296,7 @@ export class AiClient {
     // Only the requested feature's model is asserted to be priced: a bad capture model setting never stops an existing feature.
     // The existing features keep their pre-OC-04 model set: pricing Opus does not let AI_MODEL move them onto it.
     const model = modelForFeature(input.feature, this.config);
-    if (!capture && !(AI_EXISTING_FEATURE_MODELS as readonly string[]).includes(model)) throw new AiError('AI_MODEL_UNPRICED');
+    if (!capture && !isEnrichFeature(input.feature) && !(AI_EXISTING_FEATURE_MODELS as readonly string[]).includes(model)) throw new AiError('AI_MODEL_UNPRICED');
     assertAiModelPriced(model);
     if (request.signal?.aborted) throw new AiError('AI_ABORTED');
     if (request.timeoutMs !== undefined && !(Number.isFinite(request.timeoutMs) && request.timeoutMs > 0)) throw new AiError('AI_REQUEST_INVALID');
@@ -285,71 +307,218 @@ export class AiClient {
     const subject = input.userId ? `user:${input.userId}` : input.vendorId ? `vendor:${input.vendorId}` : undefined;
     if (request.lease && request.lease.subject !== subject) throw new AiError('AI_REQUEST_INVALID');
     const ownLease = subject && !request.lease ? await this.leases.acquire(subject) : undefined;
-    // This call's capture reserve (micro-USD); released in `finally`, after the ledger row was written or the call failed.
-    const reserve = { amount: 0n };
+    // This call's budget reserve in the shared ledger; released in `finally`, after the ledger row was written or the call failed.
+    let reservation: AiBudgetReservation | undefined;
     try {
       await (request.lease ?? ownLease)?.renew();
       let afterCount: ((countedInputTokens: number) => Promise<void>) | undefined;
+      // The reserve lives as long as the call can (its deadline) plus the ledger write; see `RESERVE_TTL_MARGIN_MS`.
+      const ttlMs = (request.timeoutMs ?? DEFAULT_CALL_MS) + RESERVE_TTL_MARGIN_MS;
       if (capture) {
         const vendorId = input.vendorId!;
         const limits = captureLimits!;
+        const scopes = [this.appScope(monthlyBudgetMicroUsd), ...this.captureScopes(vendorId, limits)];
         // OC-04 capture step 2: before the count, an output-only worst case (the prompt is not known yet).
-        await this.reserveWithinCaptureBudgets(vendorId, reserve, this.worstCaseCost(model, 0, input.maxTokens), limits, monthlyBudgetMicroUsd);
+        const held = await this.budgets.reserve(scopes, this.worstCaseCost(model, 0, input.maxTokens), ttlMs);
+        reservation = held;
         // Step 3: after the count, the counted prompt as a cache write plus `maxTokens` of output replaces the reserve.
-        afterCount = (counted) => this.reserveWithinCaptureBudgets(vendorId, reserve, this.worstCaseCost(model, counted, input.maxTokens), limits, monthlyBudgetMicroUsd);
+        afterCount = (counted) => held.resize(this.worstCaseCost(model, counted, input.maxTokens));
       } else {
-        await this.assertWithinMonthlyBudget(model, input.maxTokens, monthlyBudgetMicroUsd);
+        reservation = await this.budgets.reserve([this.appScope(monthlyBudgetMicroUsd)], this.worstCaseCost(model, MAX_PROMPT_TOKENS, input.maxTokens), ttlMs);
       }
       if (request.signal?.aborted) throw new AiError('AI_ABORTED');
       return await this.dispatch(request, input, { key, model, baseUrl }, endAt, request.timeoutMs === undefined ? DEFAULT_SDK_TIMEOUT_MS : Number.POSITIVE_INFINITY, afterCount);
     } finally {
-      if (reserve.amount > 0n) this.captureReserves.shift(input.vendorId!, reserve.amount, 0n);
+      await reservation?.release();
+      await ownLease?.release();
+    }
+  }
+
+  /** Streams provisional text, while keeping signed thinking/tool blocks in the SDK message for the agent loop. */
+  async streamChat(request: AiChatRequest): Promise<AiChatResult> {
+    const maxTokens = request.maxTokens ?? 4000;
+    if (!['chat', 'chat-router', 'chat-worker'].includes(request.feature)
+      || !/^[a-zA-Z0-9_-]{1,128}$/.test(request.operationId)
+      || (request.userId !== undefined && (request.userId.length < 1 || request.userId.length > 128))
+      || !['low', 'medium'].includes(request.effort)
+      || !Number.isSafeInteger(maxTokens) || maxTokens <= 0 || maxTokens > AI_TOKEN_CAPS[request.feature]
+      || !Array.isArray(request.system) || request.system.length < 1
+      || request.system.some((block) => block.type !== 'text' || !block.text.trim())
+      || (request.stableSystemBlocks !== undefined && (!Number.isInteger(request.stableSystemBlocks) || request.stableSystemBlocks < 1 || request.stableSystemBlocks > request.system.length))
+      || !Array.isArray(request.messages) || request.messages.length < 1 || request.messages.length > MAX_CHAT_MESSAGES
+      || request.messages.some((message) => !['user', 'assistant'].includes(message.role)
+        || (typeof message.content !== 'string' && (!Array.isArray(message.content) || message.content.length === 0
+          || message.content.some((block) => block.type === 'image'
+            ? request.feature !== 'chat-worker' || !request.userId || message.role !== 'user' || request.tools?.length !== 0 || !validWorkerImage(block)
+            : !['text', 'tool_use', 'tool_result', 'thinking', 'redacted_thinking'].includes(block.type)))))
+      || (Array.isArray(request.messages) && request.messages.flatMap((message) => Array.isArray(message.content) ? message.content : []).filter((block) => block.type === 'image').length > 1)
+      || request.messages[0]?.role !== 'user' || request.messages.at(-1)?.role !== 'user'
+      || !Array.isArray(request.tools)
+      || (request.maxCostMicroUsd !== undefined && (typeof request.maxCostMicroUsd !== 'bigint' || request.maxCostMicroUsd < 0n))) {
+      throw new AiError('AI_REQUEST_INVALID');
+    }
+    // Do not serialise signals, callbacks or the lease; only provider-bound data belongs in the byte envelope.
+    const payload = { system: request.system, messages: request.messages, tools: request.tools, outputSchema: request.outputSchema };
+    let bytes: number;
+    try { bytes = Buffer.byteLength(JSON.stringify(payload), 'utf8'); } catch { throw new AiError('AI_REQUEST_INVALID'); }
+    if (bytes > 1_048_576) throw new AiError('AI_INPUT_TOO_LARGE');
+    const { key, baseUrl, monthlyBudgetMicroUsd } = this.config.ai;
+    if (!key.trim()) throw new AiError('AI_NOT_CONFIGURED');
+    // Like capture, chat has its own model settings: a configured chat tier model may run if it is priced. AI_EXISTING_FEATURE_MODELS
+    // gates only the existing `generate` features (AI_MODEL), never chat.
+    if (![this.config.chat.fast, this.config.chat.balanced, this.config.chat.strong].includes(request.model)) throw new AiError('AI_REQUEST_INVALID');
+    assertAiModelPriced(request.model);
+    if (request.signal?.aborted) throw new AiError('AI_ABORTED');
+    const subject = request.userId ? `user:${request.userId}` : undefined;
+    if (request.lease && request.lease.subject !== subject) throw new AiError('AI_REQUEST_INVALID');
+    const ownLease = subject && !request.lease ? await this.leases.acquire(subject) : undefined;
+    const endAt = Date.now() + DEFAULT_CALL_MS;
+    // The reserve is released after the ledger row was written (or the call failed): see the `finally` below.
+    let reservation: AiBudgetReservation | undefined;
+    try {
+      await (request.lease ?? ownLease)?.renew();
+      // AI-30: the whole-app ceiling and, when set, the chat ceiling; one atomic reserve of this call's worst case (an 80K-token
+      // prompt written to cache plus `maxTokens` of output) in both. It is held for the whole call at that size, not shrunk after
+      // the count: a chat call is short, and the larger hold only errs towards refusing.
+      reservation = await this.budgets.reserve(
+        [this.appScope(monthlyBudgetMicroUsd), ...this.chatScopes()],
+        this.worstCaseCost(request.model, MAX_PROMPT_TOKENS, maxTokens), DEFAULT_CALL_MS + RESERVE_TTL_MARGIN_MS);
+      const system = cachedChatSystem(request.system, request.stableSystemBlocks);
+      const messages = cachedChatMessages(request.messages);
+      const tools = sortedChatTools(request.tools);
+      const body: MessageCreateParamsNonStreaming = {
+        model: request.model, system, messages, max_tokens: maxTokens,
+        thinking: { type: 'adaptive' }, output_config: {
+          effort: request.effort,
+          ...(request.outputSchema ? { format: { type: 'json_schema', schema: request.outputSchema } } : {}),
+        },
+        ...(tools.length ? { tools, tool_choice: { type: request.toolChoice === 'none' ? 'none' : 'auto' } } : {}),
+      };
+      const sdk = this.client(key, baseUrl);
+      let counted: number;
+      try {
+        const { max_tokens: _maxTokens, ...countBody } = body;
+        const count = await this.bounded(request.signal, endAt, DEFAULT_SDK_TIMEOUT_MS,
+          (options) => sdk.messages.countTokens(countBody, options));
+        counted = count.input_tokens;
+        if (!Number.isSafeInteger(counted) || counted < 0) throw new AiError('AI_PROVIDER_ERROR');
+        if (counted > MAX_PROMPT_TOKENS) throw new AiError('AI_INPUT_TOO_LARGE');
+      } catch (error) { throw this.mapError(error, request.signal); }
+      const estimate = this.worstCaseCost(request.model, counted, maxTokens);
+      if (request.maxCostMicroUsd !== undefined && estimate > request.maxCostMicroUsd) throw new AiChatCreditsError();
+      if (request.signal?.aborted) throw new AiError('AI_ABORTED');
+      const started = this.now();
+      let stream: MessageStream | undefined;
+      let response: Message;
+      // What the stream has shown so far, so an abort can be booked at what was really used (Y4), not at the reservation.
+      const seen: { input?: AiUsage; outputTokens?: number; streamedChars: number; firstEventAt?: number } = { streamedChars: 0 };
+      try {
+        response = await this.bounded(request.signal, endAt, DEFAULT_SDK_TIMEOUT_MS, async (options) => {
+          stream = sdk.messages.stream(body, options);
+          // Registered before the text listener: the text listener is the one fakes keep when they track only one listener.
+          stream.on('streamEvent', (event) => {
+            seen.firstEventAt ??= this.now();
+            if (event.type === 'message_start') {
+              const u = event.message.usage;
+              seen.input = { inputTokens: u.input_tokens ?? 0, outputTokens: 0, cacheReadTokens: u.cache_read_input_tokens ?? 0, cacheWriteTokens: u.cache_creation_input_tokens ?? 0 };
+            } else if (event.type === 'message_delta') {
+              const u = event.usage;
+              if (typeof u.output_tokens === 'number') seen.outputTokens = u.output_tokens;
+              if (seen.input) {
+                if (typeof u.input_tokens === 'number') seen.input.inputTokens = u.input_tokens;
+                if (typeof u.cache_read_input_tokens === 'number') seen.input.cacheReadTokens = u.cache_read_input_tokens;
+                if (typeof u.cache_creation_input_tokens === 'number') seen.input.cacheWriteTokens = u.cache_creation_input_tokens;
+              }
+            } else if (event.type === 'content_block_start') {
+              if (event.content_block.type === 'tool_use') request.onToolUse?.();
+            } else if (event.type === 'content_block_delta') {
+              // Visible text is counted by the text listener; thinking and tool-input output is billed too.
+              if (event.delta.type === 'thinking_delta') seen.streamedChars += event.delta.thinking.length;
+              else if (event.delta.type === 'input_json_delta') seen.streamedChars += event.delta.partial_json.length;
+            }
+          });
+          stream.on('text', (text) => { seen.streamedChars += text.length; request.onText?.(text); });
+          return stream.finalMessage();
+        });
+      } catch (error) {
+        stream?.abort();
+        const mapped = this.mapError(error, request.signal);
+        // A user stop or disconnect is booked at the usage actually seen: input from message_start (cache included) plus the
+        // output (provider-reported if message_delta arrived; else the larger of the character estimate and the time floor,
+        // capped at this call's `maxTokens`). Never zero, never above the reservation. Other failures keep the conservative
+        // full estimate: their usage is unknown.
+        const generatingMs = seen.firstEventAt === undefined ? 0 : Math.max(0, this.now() - seen.firstEventAt);
+        const timeFloor = Math.round(generatingMs * OUTPUT_TOKENS_PER_MS);
+        const partial: AiUsage | undefined = mapped.code === 'AI_ABORTED' ? {
+          // No message_start seen (the stop came before the first event): the counted prompt is booked as `inputTokens` at the
+          // plain input rate, not as a cache write. A cache write costs 1.25x or more, and with no event there is no evidence
+          // the prompt was cached at all, so the plain rate does not over-charge the user.
+          ...(seen.input ?? { inputTokens: counted, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 }),
+          outputTokens: seen.outputTokens ?? Math.max(1, Math.min(maxTokens, Math.max(Math.ceil(seen.streamedChars / 3.5), timeFloor))),
+        } : undefined;
+        try {
+          await this.usage.record({ operationId: request.operationId, userId: request.userId,
+            feature: request.feature, model: request.model, usage: partial ?? null, stopReason: null,
+            ...(!partial && this.mayHaveBeenBilled(mapped) ? { estimatedCostMicroUsd: estimate } : {}),
+            outcome: mapped.code === 'AI_ABORTED' ? 'aborted' : 'provider_error',
+            durationMs: Math.max(0, Math.round(this.now() - started)) });
+        } catch { this.logger.error({ code: 'AI_ACCOUNTING_FAILED', operationId: request.operationId, providerCode: mapped.code }); }
+        throw mapped;
+      }
+      const durationMs = Math.max(0, Math.round(this.now() - started));
+      const raw = response.usage;
+      const tokens = [raw?.input_tokens, raw?.output_tokens, raw?.cache_read_input_tokens ?? 0, raw?.cache_creation_input_tokens ?? 0];
+      const usage: AiUsage | null = tokens.every((n) => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0)
+        ? { inputTokens: tokens[0]!, outputTokens: tokens[1]!, cacheReadTokens: tokens[2]!, cacheWriteTokens: tokens[3]! } : null;
+      const outcome: AiOutcome = response.stop_reason === 'refusal' ? 'refusal'
+        : response.stop_reason === 'max_tokens' ? 'truncated'
+        : ['end_turn', 'tool_use'].includes(response.stop_reason ?? '') ? 'success' : 'invalid_output';
+      const callId = await this.usage.record({ operationId: request.operationId, userId: request.userId,
+        feature: request.feature, model: request.model, usage, stopReason: response.stop_reason, outcome, durationMs,
+        ...(!usage ? { estimatedCostMicroUsd: estimate } : {}) });
+      if (!usage) throw new AiError('AI_ACCOUNTING_FAILED');
+      if (outcome === 'refusal') throw new AiRefusalError();
+      if (outcome === 'invalid_output') throw new AiInvalidOutputError(['$:stop_reason']);
+      return { message: response, callId, costMicroUsd: aiCostMicroUsd(request.model, usage), usage, durationMs };
+    } finally {
+      await reservation?.release();
       await ownLease?.release();
     }
   }
 
   /**
-   * Whole-feature ceiling for the UTC month, summed from ai_calls. The call is priced at its worst case (a full
-   * 80K-token prompt written to cache plus `maxTokens` of output) so a call that would cross the ceiling is refused up
-   * front. Calls already in flight in other leases are not yet recorded, so the ceiling can be exceeded by at most
-   * (concurrent users x one worst-case call), about $0.012 each for Haiku 5.5. AI-17b: a proposal with relations chunks runs up
-   * to 3 (50 items) or 4 (the 64-item ceiling) calls at once under its one lease, so the bound becomes concurrent users x 3 (x 4)
-   * worst-case calls. Two further gaps: a call aborted after the provider started it may still be billed before its row is
-   * written, and parallel chunks of a cold proposal may each write the shared relations prefix to the cache.
-   * OC-04 (D2, one hard total): unchanged; capture rows count here like every other row. Capture reserves in flight are not
-   * added (this check is exactly the pre-OC-04 one).
+   * The budget scopes (`AiBudgetReservations`): each is a ceiling, the recorded spend it is compared with, and a name that keys
+   * its in-flight reserves in the shared ledger. A call is priced at its worst case (the counted or, before the count, the
+   * largest admitted prompt as a cache write, plus `maxTokens` of output) and must fit EVERY scope it touches, with the reserves
+   * of all other calls in flight in any process added. That closes what the old per-call checks left open: N concurrent calls
+   * (or processes) passing on the same headroom. What remains: a call aborted after the provider started it may still be billed
+   * before its row is written, parallel chunks of a cold proposal may each write the shared relations prefix to the cache, and
+   * an aborted call is booked at its worst case, so near a ceiling the reserve refuses calls that would have fit (for
+   * `capture-build` on Opus at the 80K prompt limit one worst case is 0.88 USD).
+   *
+   * `app`: the whole-app ceiling (`AI_MONTHLY_BUDGET_USD`): every row of the month, every feature, capture and chat included
+   * (D2: one hard total).
    */
-  private async assertWithinMonthlyBudget(model: string, maxTokens: number, budget: bigint): Promise<void> {
-    const worstCase = aiCostMicroUsd(model, { inputTokens: 0, outputTokens: maxTokens, cacheReadTokens: 0, cacheWriteTokens: MAX_PROMPT_TOKENS });
-    const spent = await this.usage.monthlySpendMicroUsd();
-    if (spent + worstCase > budget) throw new AiError('AI_BUDGET_EXCEEDED');
+  private appScope(budget: bigint): AiBudgetScope {
+    return { name: 'app', ceiling: budget, recorded: () => this.usage.monthlySpendMicroUsd() };
   }
 
   /**
-   * OC-04 (D2, one hard total): a capture call must fit three ceilings at once: the whole-app ceiling (all rows), all capture
-   * features together, and this vendor's capture features, each for this UTC month, with the other capture reserves in flight
-   * added (`CaptureReserves`). On success this call's reserve becomes `worstCase`, in the same synchronous step as the comparison,
-   * so two calls whose reads overlap cannot both pass on the same headroom. What remains possible: other API processes and
-   * existing-feature calls in flight (one worst case each), and a call aborted after the provider started it being billed before
-   * its row is written. An aborted call is booked at its worst case, so near a ceiling the reserve refuses calls that would have
-   * fit; for `capture-build` on Opus at the 80K prompt limit one worst case is 0.88 USD.
+   * AI-30: the chat features' own ceiling (AI_CHAT_MONTHLY_BUDGET_USD), checked like the whole-app one against the chat rows of
+   * the UTC month. No ceiling set = no chat scope.
    */
-  private async reserveWithinCaptureBudgets(
-    vendorId: string, reserve: { amount: bigint }, worstCase: bigint, limits: CaptureLimits, appBudget: bigint,
-  ): Promise<void> {
-    const appSpent = await this.usage.monthlySpendMicroUsd();
-    const captureSpent = await this.usage.monthlySpendMicroUsd({ features: AI_CAPTURE_FEATURES });
-    const vendorSpent = await this.usage.vendorMonthlySpendMicroUsd(vendorId, AI_CAPTURE_FEATURES);
-    // From here to the shift nothing awaits: the comparison and the reserve are one step for the event loop.
-    const othersInFlight = this.captureReserves.totalMicroUsd - reserve.amount;
-    const vendorOthersInFlight = this.captureReserves.vendorMicroUsd(vendorId) - reserve.amount;
-    if (appSpent + othersInFlight + worstCase > appBudget
-      || captureSpent + othersInFlight + worstCase > limits.monthlyBudgetMicroUsd
-      || vendorSpent + vendorOthersInFlight + worstCase > limits.vendorMonthlyBudgetMicroUsd) {
-      throw new AiError('AI_BUDGET_EXCEEDED');
-    }
-    this.captureReserves.shift(vendorId, reserve.amount, worstCase);
-    reserve.amount = worstCase;
+  private chatScopes(): AiBudgetScope[] {
+    const budget = this.config.chat.monthlyBudgetMicroUsd;
+    if (budget === null || budget === undefined) return [];
+    return [{ name: 'chat', ceiling: budget, recorded: () => this.usage.monthlySpendMicroUsd({ features: AI_CHAT_FEATURES }) }];
+  }
+
+  /** OC-04 (D2): a capture call must also fit all capture features together and this vendor's capture features, each for the UTC month. */
+  private captureScopes(vendorId: string, limits: CaptureLimits): AiBudgetScope[] {
+    return [
+      { name: 'capture', ceiling: limits.monthlyBudgetMicroUsd, recorded: () => this.usage.monthlySpendMicroUsd({ features: AI_CAPTURE_FEATURES }) },
+      { name: `capture:vendor:${vendorId}`, ceiling: limits.vendorMonthlyBudgetMicroUsd, recorded: () => this.usage.vendorMonthlySpendMicroUsd(vendorId, AI_CAPTURE_FEATURES) },
+    ];
   }
 
   private client(key: string, baseUrl: string): Anthropic {
@@ -384,7 +553,7 @@ export class AiClient {
     // OC-04 04b: the capture features are streamed (an answer is up to 24 000 tokens) and may carry images; the existing features
     // keep `messages.create` and their messages exactly as parsed.
     const streamed = isCaptureFeature(input.feature);
-    const messages = streamed ? captureWireMessages((input as CaptureInput).messages) : existingWireMessages((input as ExistingInput).messages);
+    const messages = streamed || isEnrichFeature(input.feature) ? captureWireMessages((input as CaptureInput | EnrichInput).messages) : existingWireMessages((input as ExistingInput).messages);
     // A capture call's count gets at most 30 s of its deadline; the existing features' count shares the call's deadline as before.
     const countEndAt = streamed ? Math.min(endAt, Date.now() + CAPTURE_COUNT_MS) : endAt;
     const countCapMs = streamed ? CAPTURE_COUNT_MS : sdkCapMs;
@@ -483,7 +652,7 @@ export class AiClient {
       ...(failure instanceof AiInvalidOutputError ? { issues: failure.issues } : {}),
       // OC-04: a billed capture answer whose usage is unusable is booked at the worst case, as a failed call is, so it cannot escape
       // the ceilings. Existing features keep the null cost they had.
-      ...(!knownUsage && isCaptureFeature(input.feature) ? { estimatedCostMicroUsd: this.worstCaseCost(model, countedInputTokens, input.maxTokens) } : {}),
+      ...(!knownUsage && (isCaptureFeature(input.feature) || isEnrichFeature(input.feature)) ? { estimatedCostMicroUsd: this.worstCaseCost(model, countedInputTokens, input.maxTokens) } : {}),
     });
     if (failure) throw failure;
     if (!knownUsage) throw new AiError('AI_ACCOUNTING_FAILED');
@@ -531,7 +700,7 @@ export class AiClient {
 
   /** The counted prompt priced as a cache write (the dearest input rate) plus the whole `maxTokens` as output. */
   private worstCaseCost(model: string, inputTokens: number, maxTokens: number): bigint {
-    return aiCostMicroUsd(model, { inputTokens: 0, outputTokens: maxTokens, cacheReadTokens: 0, cacheWriteTokens: inputTokens });
+    return worstCaseCost(model, inputTokens, maxTokens);
   }
 
   /**
@@ -547,7 +716,11 @@ export class AiClient {
       return new AiError('AI_RATE_LIMITED', Number.isFinite(value) && value > 0 ? Math.min(Math.ceil(value), 3600) : undefined);
     }
     if (error instanceof Anthropic.AuthenticationError || error instanceof Anthropic.PermissionDeniedError) return new AiError('AI_PROVIDER_AUTH');
-    if (error instanceof Anthropic.BadRequestError) return new AiError('AI_PROVIDER_REQUEST');
+    if (error instanceof Anthropic.BadRequestError) {
+      // The provider's 400 text names the rejected field (schema/parameter), never the user's content: log it so a failure is traceable.
+      new Logger('AiClient').warn({ code: 'AI_PROVIDER_REQUEST', provider: String(error.message ?? '').slice(0, 400) });
+      return new AiError('AI_PROVIDER_REQUEST');
+    }
     if (error instanceof Anthropic.APIConnectionTimeoutError) return new AiError('AI_TIMEOUT');
     if (error instanceof Anthropic.APIConnectionError) return new AiError('AI_UNAVAILABLE');
     if (error instanceof Anthropic.APIError && (error.status ?? 0) >= 500) return new AiError('AI_UNAVAILABLE');
