@@ -1,5 +1,5 @@
 import { type CostSummary, type PricedProduct, type RunCostLine, type TemplateCatalog, summarizeCost } from '@keyif/scene-engine';
-import { CONFIG_MODULE_CATEGORY_SLUG, type RateCardV1, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
+import { isConfigModuleCategorySlug, type RateCardV1, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { type EditorProduct } from './editor.api';
 import { pricedEditorSurface } from './surfaceProducts';
 
@@ -21,9 +21,9 @@ export function costOf(
     priced.set(p.id, {
       surface: pricedEditorSurface(p),
       opening: p.available && p.opening ? { openingType: p.opening.openingType } : undefined,
-      // CV3-01b: a template product is never priced by its list price or vendor (as on the server). The reserved leaf
-      // holds template products only, so it marks one whose line is DRAFT too (served with `configTemplate: null`).
-      ...(p.configTemplate || p.categorySlug === CONFIG_MODULE_CATEGORY_SLUG
+      // CV3-01b: a template product is never priced by its list price or vendor (as on the server). The reserved leaves
+      // (kitchen and storage) hold template products only, so it marks one whose line is DRAFT too (served with `configTemplate: null`).
+      ...(p.configTemplate || isConfigModuleCategorySlug(p.categorySlug)
         ? { configTemplate: { lineId: p.configTemplate?.lineId ?? '' } }
         : {}),
       // CV2-16e0b: plumbed from the catalogue like the server does; priced from 16e0c on.

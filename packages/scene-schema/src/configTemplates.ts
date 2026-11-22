@@ -17,8 +17,22 @@ import {
 } from './configPrimitives';
 import { STORAGE_BAYS_MAX, STORAGE_ZONES_MAX, StorageInteriorSchema, StorageZoneFrontSchema, StorageZoneKindSchema } from './storageInterior';
 
-/** The category leaf reserved for template products (exclusive both ways; HIDDEN until 05a). */
+/** The category leaf reserved for kitchen template products (exclusive both ways; HIDDEN until 05a). */
 export const CONFIG_MODULE_CATEGORY_SLUG = 'mutfak-modulu';
+
+/**
+ * CV3-09 §6 / R4: one reserved leaf per line kind. A template's category is the leaf of its line's kind; each leaf holds template
+ * products only. `CONFIG_MODULE_CATEGORY_SLUG` stays exported as the kitchen value.
+ */
+export const CONFIG_MODULE_CATEGORY_SLUGS = { KITCHEN: 'mutfak-modulu', STORAGE: 'dolap-modulu' } as const;
+export type ConfigLineKindKey = keyof typeof CONFIG_MODULE_CATEGORY_SLUGS;
+
+/** Whether the slug is one of the reserved template leaves (kitchen or storage). */
+export const isConfigModuleCategorySlug = (slug: string | null | undefined): boolean =>
+  slug === CONFIG_MODULE_CATEGORY_SLUGS.KITCHEN || slug === CONFIG_MODULE_CATEGORY_SLUGS.STORAGE;
+
+/** Which line kind a module type belongs to: a storage type needs a STORAGE line, every other type a KITCHEN line. */
+export const lineKindOfModuleType = (type: ConfigModuleType): ConfigLineKindKey => (isStorageModuleType(type) ? 'STORAGE' : 'KITCHEN');
 
 /** The appliance or sink kind a template slot holds (plan §4.1; SINK and HOB use the CV2-09 recess). */
 export const SlotKindSchema = z.enum(['OVEN_TALL', 'OVEN_UNDER', 'DISHWASHER', 'FRIDGE_INT', 'MICRO', 'SINK', 'HOB']);

@@ -25,7 +25,7 @@ import { ApiBearerAuth, ApiBody, ApiConsumes, ApiOperation, ApiResponse, ApiTags
 import { Throttle } from '@nestjs/throttler';
 import { type Request } from 'express';
 import sharp, { type Metadata, type Sharp } from 'sharp';
-import { CONFIG_MODULE_CATEGORY_SLUG } from '@keyif/scene-schema';
+import { isConfigModuleCategorySlug } from '@keyif/scene-schema';
 import { AppConfigService } from '../config/app-config.service';
 import { assertCurtainTypeForActivation, assertCurtainWritable, CURTAIN_INCLUDE, curtainSpecOf, writeCurtainType } from './curtain-spec';
 import { assertParamSpec, assertParamsWritable, paramSpecData, paramSpecOf } from './param-spec';
@@ -542,7 +542,7 @@ export class VendorProductsController {
     if (!cat) throw new BadRequestException({ code: 'CATEGORY_UNKNOWN', message: 'Unknown category.' });
     if (cat._count.children > 0) throw new BadRequestException({ code: 'CATEGORY_NOT_LEAF', message: 'Pick the most specific category.' });
     // CV3-01b §3.4: the configurable-module leaf holds platform template products only (a DB trigger enforces it too).
-    if (cat.slug === CONFIG_MODULE_CATEGORY_SLUG)
+    if (isConfigModuleCategorySlug(cat.slug))
       throw new BadRequestException({ code: 'CATEGORY_RESERVED', message: 'This category is reserved for configurable modules.' });
     return cat.slug;
   }

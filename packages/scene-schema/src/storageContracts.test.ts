@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   CONFIG_MODULE_ANCHOR,
+  CONFIG_MODULE_CATEGORY_SLUG,
+  CONFIG_MODULE_CATEGORY_SLUGS,
+  isConfigModuleCategorySlug,
+  lineKindOfModuleType,
   CONFIG_PAYLOAD_VERSION,
   ConfigModuleTypeSchema,
   ConfigRevisionPayloadV1Schema,
@@ -191,5 +195,20 @@ describe('CV3-09a payload version 2 (§3.4, review R9)', () => {
     expect(issues(withInterior({ zonesMax: 1, default: { bays: [{ zones: [{ kind: 'HANG', front: 'DOOR' }, { kind: 'HANG', front: 'DOOR' }] }] } }))).toContain('interior.default.bays[0].zones:default-invalid');
     expect(issues(withInterior({ zoneKinds: ['SHELVES'] }))).toContain('interior.default.bays[0].zones[0]:default-invalid');
     expect(issues(withInterior({ fronts: ['OPEN'] }))).toContain('interior.default.bays[0].zones[0]:default-invalid');
+  });
+});
+
+describe('CV3-09f reserved template leaves (§6, review R4)', () => {
+  it('one leaf per line kind; the kitchen constant stays the kitchen value', () => {
+    expect(CONFIG_MODULE_CATEGORY_SLUGS).toEqual({ KITCHEN: 'mutfak-modulu', STORAGE: 'dolap-modulu' });
+    expect(CONFIG_MODULE_CATEGORY_SLUG).toBe('mutfak-modulu');
+    expect(isConfigModuleCategorySlug('mutfak-modulu')).toBe(true);
+    expect(isConfigModuleCategorySlug('dolap-modulu')).toBe(true);
+    expect(isConfigModuleCategorySlug('dolap')).toBe(false);
+    expect(isConfigModuleCategorySlug(null)).toBe(false);
+  });
+  it('a module type belongs to the line kind of its family', () => {
+    for (const t of STORAGE_MODULE_TYPES) expect(lineKindOfModuleType(t)).toBe('STORAGE');
+    for (const t of KITCHEN_MODULE_TYPES) expect(lineKindOfModuleType(t)).toBe('KITCHEN');
   });
 });
