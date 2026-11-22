@@ -2569,7 +2569,11 @@
       },
       "rev": "Rev {{rev}}",
       "coveragePresets": "Presets that would break: {{presets}}",
-      "kinds": { "SOFA": "Sofa", "STORAGE": "Shelving / storage", "WARDROBE": "Wardrobe" },
+      "kinds": {
+        "SOFA": "Sofa",
+        "STORAGE": "Shelving / storage",
+        "WARDROBE": "Wardrobe"
+      },
       "moduleTypes": {
         "ARM_LEFT": "Arm left",
         "ARM_RIGHT": "Arm right",
@@ -7884,6 +7888,7 @@
     "merge": {
       "action": "Make one room",
       "nested": "{{b}} was scanned inside {{a}}. Make one room and keep “{{b}}” as a zone?",
+      "partial": "{{b}} partly overlaps {{a}}. Make them one room?",
       "title": "Make one room?",
       "confirm": "Make one room",
       "rechecked": "The home changed meanwhile; the summary was prepared again. Please check it again.",
@@ -7919,6 +7924,15 @@
         "connectionsRemoved_other": "{{count}} connections are deleted.",
         "connectionsRepointed_one": "{{count}} connection moves to {{a}}.",
         "connectionsRepointed_other": "{{count}} connections move to {{a}}.",
+        "union": "The two rooms merge into one room; the new area is {{area}} m².",
+        "unionEdges_one": "{{count}} wall changes",
+        "unionEdges_other": "{{count}} walls change",
+        "unionReattached_one": "{{count}} door/window moves to a new wall",
+        "unionReattached_other": "{{count}} doors/windows move to a new wall",
+        "unionDropped_one": "{{count}} door/window is removed",
+        "unionDropped_other": "{{count}} doors/windows are removed",
+        "unionColours_one": "{{count}} wall colour is lost",
+        "unionColours_other": "{{count}} wall colours are lost",
         "irreversible": "This cannot be undone."
       },
       "refusal": {
@@ -7927,8 +7941,9 @@
         "MERGE_HAS_AREAS": "The room to be removed has a raised floor or ceiling area; these cannot move, so the rooms cannot be merged.",
         "MERGE_NOT_NESTED": "These two rooms no longer look nested; the home may have changed.",
         "MERGE_TOO_LARGE": "The merged room would be too large (at most 150 objects and 20 structures).",
+        "MERGE_TOO_LARGE_CORNERS": "The merged room would be too complex (more than 40 corners); it cannot be merged.",
         "MERGE_KIND_MISMATCH": "An outdoor area and an indoor room cannot be merged.",
-        "MERGE_NOT_ONE_PIECE": "The merged floor would not be one piece; they cannot be merged.",
+        "MERGE_NOT_ONE_PIECE": "Merging would leave a hole or two pieces; these rooms cannot be merged.",
         "MERGE_INVALID": "The merged room would not be valid, so nothing was merged and nothing changed.",
         "STAIR_ROOM_NOT_ELIGIBLE": "A stair starts in this room; mark the larger room as a stair room first.",
         "OPENING_ABOVE_CEILING": "A door or window to move is taller than the larger room's ceiling; they cannot be merged.",
@@ -7971,6 +7986,49 @@
     "renameLevel": "Rename level",
     "renameLevelNamed": "Rename level {{name}}",
     "renameRoom": "Rename room",
+    "zones": {
+      "title": "Zones",
+      "hint": "Split an open-plan room into zones, such as a kitchen and a dining corner.",
+      "cut": "Split with a line",
+      "area": "Draw an area",
+      "planOnly": "Switch to the Plan view to draw a zone.",
+      "unavailable": "A room that is not placed or not valid cannot have zones drawn.",
+      "none": "This room has no zones.",
+      "cutFirst": "Tap the first point of the line. It snaps to walls and corners.",
+      "cutSecond": "Tap the second point.",
+      "areaPoints": "Tap the corners ({{count}} points). Finish by tapping the first point or “Close area”.",
+      "closeArea": "Close area",
+      "escape": "Press Esc to cancel.",
+      "cancel": "Cancel",
+      "save": "Save",
+      "sideN": "Zone {{n}}",
+      "sideName": "Name of zone {{n}}",
+      "sideType": "Type of zone {{n}}",
+      "sideBlank": "A side left without a name stays part of the room itself.",
+      "newZone": "New zone",
+      "name": "Zone name",
+      "type": "Type",
+      "typeNone": "No type",
+      "typeOf": "Type of {{name}}",
+      "rename": "Rename {{name}}",
+      "delete": "Delete zone {{name}}",
+      "confirmDelete": "Delete the zone “{{name}}”?",
+      "mergedNote": "It came from a merged room; deleting it does not bring the room back.",
+      "deleteYes": "Delete",
+      "error": {
+        "limit": "A room can have at most 8 zones.",
+        "tooSmall": "The part of the zone inside the room must be at least 2 m² and 1.2 m wide.",
+        "tooNarrow": "A zone must be at least 1.2 m wide.",
+        "overlap": "Zones cannot overlap.",
+        "outside": "The zone leaves the room.",
+        "shape": "Invalid shape: the edges must not cross.",
+        "name": "The zone name must be 1 to 40 characters.",
+        "noCut": "This line does not split the room in two.",
+        "invalid": "The zone is not valid.",
+        "changed": "The room changed elsewhere and was reloaded. Try again.",
+        "save": "The zones could not be saved. Try again."
+      }
+    },
     "openInEditor": "Open in editor",
     "doorLinks_one": "{{count}} door link",
     "doorLinks_other": "{{count}} door links",
@@ -9335,6 +9393,63 @@
     "errors": {
       "QUOTA_EXCEEDED": "Your design quota is full. Upgrade your plan or delete an old design for a new home design.",
       "HOME_LIMIT": "A home can have at most 5 home designs. Delete one to add another."
+    },
+    "bulk": {
+      "title": "Bulk finish",
+      "hint": "Apply the same finish to the {{count}} rooms of the chosen scope at once. You see the rooms first, then confirm.",
+      "opLabel": "What to apply to",
+      "ops": {
+        "SET_FLOOR": "Floor",
+        "SET_DEFAULT_WALL": "Walls",
+        "SET_CEILING": "Ceiling",
+        "SET_BASEBOARD": "Baseboard"
+      },
+      "search": "Search finishes",
+      "empty": "No products for this finish type.",
+      "more": "Load more",
+      "chosen": "Chosen: {{name}}",
+      "review": "Review rooms",
+      "dialogTitle": "Applies to {{count}} rooms",
+      "summary": {
+        "SET_FLOOR": "The floor becomes “{{material}}”.",
+        "SET_DEFAULT_WALL": "The walls become “{{material}}”.",
+        "SET_CEILING": "The ceiling becomes “{{material}}”.",
+        "SET_BASEBOARD": "The baseboard becomes “{{material}}”."
+      },
+      "newDesign": "This room has no design yet; applying creates one.",
+      "zonesNote": {
+        "SET_FLOOR": "Zone floors in the rooms (if any) keep their own finish; only the room's main floor changes.",
+        "SET_CEILING": "Ceiling zones in the rooms (if any) keep their own finish; only the room's main ceiling changes."
+      },
+      "undoNote": "After applying, \"Undo\" restores everything in one step; it closes if a room is changed elsewhere meanwhile.",
+      "confirm": "Apply",
+      "applied": "Bulk finish applied",
+      "undo": "Undo",
+      "undone": "Bulk finish undone",
+      "dismiss": "Dismiss",
+      "undoBlocked": "The rooms changed since, undo is closed.",
+      "zonesKept": "Keeping their own finish: {{parts}}.",
+      "blockedRoom": "{{name}}: {{reason}}",
+      "blockedReason": "Could not be applied in this room.",
+      "errors": {
+        "VERSION_CONFLICT": "Some rooms changed elsewhere, the page was refreshed. Try again.",
+        "PLACEMENT_BLOCKED": "Nothing was applied; these rooms have a problem:",
+        "FEATURE_DISABLED": "Free colours are not available yet; choose a catalogue product."
+      },
+      "nothingChanged": "The rooms already had this finish; nothing changed.",
+      "keptParts": {
+        "walls": "{{count}} wall(s)",
+        "zones": "{{count}} zone(s)",
+        "structures": "{{count}} column / interior wall(s)",
+        "baseboardOverrides": "{{count}} baseboard override(s)"
+      },
+      "preview": {
+        "loading": "Checking the rooms…",
+        "changes": "Changes",
+        "same": "Already the same",
+        "kept": "Keeps its own finish ({{parts}})",
+        "blocked": "Blocked: {{reason}}"
+      }
     }
   }
 }

@@ -3398,6 +3398,26 @@ export interface paths {
         patch: operations["HomeDesignsController_rename_v1"];
         trace?: never;
     };
+    "/api/v1/home-designs/{id}/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Bulk finish: one floor, wall, ceiling or baseboard on several rooms at once, all or nothing
+         * @description The body is an operation, never a scene: `op` (SET_FLOOR, SET_DEFAULT_WALL, SET_CEILING, SET_BASEBOARD), `value` (a MaterialRef) xor `restore` (the inverse: `{roomId: previous value | null}`), `target` (`{levelId}` or `{roomIds}`, at most 64 rooms) and `baseVersions` (`{designId: version}` of every existing member design of the target). Zone floors (`designZones`) keep their own finish (`zonesKept`). A target room without a member gets one (no quota unit). Every design runs the full save path. One transaction: a stale or missing base version is 409 VERSION_CONFLICT `details.designIds`, a BLOCK in any room is 400 PLACEMENT_BLOCKED `details.perRoom`, and nothing is written. The answer carries the new versions and, per room, the previous value of the touched field: undo is this call again with `restore` and those versions (409 after any further edit). Owner only.
+         */
+        post: operations["HomeDesignsController_apply_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/home-designs/{id}/contents": {
         parameters: {
             query?: never;
@@ -3749,7 +3769,7 @@ export interface paths {
         put?: never;
         /**
          * Merge a nested room into the larger room as one zone (not undoable)
-         * @description P3-4d. The space in the path (B) is removed and becomes the zone `zm_<B space id>` of `intoSpaceId` (A): A’s floor, walls, wall ids, colours, ceiling height and doors stay (the part of B outside A’s floor is cut off); B’s captured objects, structures, interior openings and the wall openings that lie on a wall of A move into A (new opening ids). The server classifies the pair from the stored geometry (nested: at least 85 % of B inside A, B at most 80 % of A, at most 0.5 m² outside); the client’s preview is never trusted. Connections: those between A and B are deleted, those of B are re-pointed to A and become USER rows (duplicates dropped, STAIR rows kept, an opening that did not move is cleared and the row marked stale). A STAIR that starts in B needs A to be a stair room. Designs: an empty design of B goes with it, a design of B with at least one item blocks (409 ROOM_HAS_DESIGN, details roomId, name, count). One transaction: a rejection of the merged document is 422 MERGE_INVALID and nothing is written. dryRun true answers `{ merge }` (no home) after every check, takes no lock and writes nothing. A retry after a lost response (B gone, A carries the zone) answers 200 `{ home, replay: true }` before the baseUpdatedAt check and writes nothing; when the merge made no zone there is no marker and the retry is 404 NOT_FOUND (details.spaceId): reload the home. There is no undo; deleting the zone later does not bring B back.
+         * @description P3-4d. The space in the path (B) is removed and becomes the zone `zm_<B space id>` of `intoSpaceId` (A): A’s floor, walls, wall ids, colours, ceiling height and doors stay (the part of B outside A’s floor is cut off); B’s captured objects, structures, interior openings and the wall openings that lie on a wall of A move into A (new opening ids). The server classifies the pair from the stored geometry (nested: at least 85 % of B inside A, B at most 80 % of A, at most 0.5 m² outside: mode CLIP; partial: more than 30 % of B inside A and not nested or a duplicate: mode UNION, A’s floor becomes the union of both floors in one simple ring of at most 40 vertices, A’s walls keep their ids only where both ends are unchanged, wall colours follow their wall, A’s own doors follow a cut wall or are dropped, and a design of A with items blocks); the client’s preview is never trusted. The summary carries `mode`, `newArea`, `edgesChanged`, `openingsReattached`, `openingsDropped`, `coloursLost`. Connections: those between A and B are deleted, those of B are re-pointed to A and become USER rows (duplicates dropped, STAIR rows kept, an opening that did not move is cleared and the row marked stale). A STAIR that starts in B needs A to be a stair room. Designs: an empty design of B goes with it, a design of B with at least one item blocks (409 ROOM_HAS_DESIGN, details roomId, name, count). One transaction: a rejection of the merged document is 422 MERGE_INVALID and nothing is written. dryRun true answers `{ merge }` (no home) after every check, takes no lock and writes nothing. A retry after a lost response (B gone, A carries the zone) answers 200 `{ home, replay: true }` before the baseUpdatedAt check and writes nothing; when the merge made no zone there is no marker and the retry is 404 NOT_FOUND (details.spaceId): reload the home. There is no undo; deleting the zone later does not bring B back.
          */
         post: operations["HomeMergeController_mergeSpace_v1"];
         delete?: never;
@@ -5974,6 +5994,28 @@ export interface components {
             suggestionsOffered?: number;
             /** @description TRY total of the applied selection (AI-20a: accepted suggestion deltas included, so it may be negative). */
             totalTry: number;
+        };
+        ApplyHomeDesignDto: {
+            /** @description `{designId: version}` of every EXISTING member design of the target rooms, as the client last saw them; a missing or stale one is 409. */
+            baseVersions: {
+                [key: string]: number;
+            };
+            /** @description true: validate and answer `preview` (per room: changed, kept, created, block) without writing or taking any lock beyond reads; the same checks as the write (a stale base version is 409). */
+            dryRun?: boolean;
+            /** @enum {string} */
+            op: "SET_FLOOR" | "SET_DEFAULT_WALL" | "SET_CEILING" | "SET_BASEBOARD";
+            /** @description The inverse of an earlier apply: `{roomId: previous value | null}` for every target room, exactly as the earlier answer reported it. Exactly one of `value` and `restore`. */
+            restore?: {
+                [key: string]: unknown;
+            };
+            /** @description `{levelId}` (the placed live rooms of that level of the set’s home) or `{roomIds}` (1 to 64 rooms of the home). */
+            target: {
+                [key: string]: unknown;
+            };
+            /** @description The finish to set: a `MaterialRef` `{key, productId?, variantId?, colorHex?}` (`colorHex` needs `material-color-v1`, never on a baseboard). Exactly one of `value` and `restore`. */
+            value?: {
+                [key: string]: unknown;
+            };
         };
         ApplyOpeningProductDto: {
             /**
@@ -8479,6 +8521,60 @@ export interface components {
             /** @description Non-finite or zero size, and objects that failed validation */
             size: number;
         };
+        HomeDesignApplyBlockResponse: {
+            code: string;
+            message: string;
+        };
+        HomeDesignApplyPreviewRoomResponse: {
+            /** @description Why the room cannot take the finish (the write would be 400 PLACEMENT_BLOCKED); null when it can */
+            block: components["schemas"]["HomeDesignApplyBlockResponse"] | null;
+            /** @description The op would change the room’s value (false: it already holds it, nothing would be written) */
+            changed: boolean;
+            /** @description A member design would be created (only for a changed room without one) */
+            created: boolean;
+            /**
+             * Format: uuid
+             * @description The room’s member design; null when it has none
+             */
+            designId: Record<string, never> | null;
+            kept: components["schemas"]["HomeDesignKeptResponse"];
+            /** Format: uuid */
+            roomId: string;
+        };
+        HomeDesignApplyResponse: {
+            /** @description true: nothing was written; see `preview` */
+            dryRun: boolean;
+            /** Format: uuid */
+            homeDesignId: string;
+            /** @enum {string} */
+            op: "SET_FLOOR" | "SET_DEFAULT_WALL" | "SET_CEILING" | "SET_BASEBOARD";
+            /** @description dryRun only: one entry per target room */
+            preview?: components["schemas"]["HomeDesignApplyPreviewRoomResponse"][];
+            /** @description One entry per target room, by design id */
+            rooms: components["schemas"]["HomeDesignApplyRoomResponse"][];
+            /** @description Target rooms whose value would not change: not written, no version bump, not in `rooms`, not part of an undo */
+            unchanged: string[];
+            /** @description Zone finishes kept over all rooms (for the confirmation text) */
+            zonesKept: number;
+        };
+        HomeDesignApplyRoomResponse: {
+            /** @description The member was created by this call (it had none); an undo restores its previous values, it does not delete it */
+            created: boolean;
+            /** Format: uuid */
+            designId: string;
+            /** @description What the op left untouched in this room because it has its own finish */
+            kept: components["schemas"]["HomeDesignKeptResponse"];
+            /** @description The value the touched field had before (a `MaterialRef`, or the whole baseboard; `null` = the field was absent): send it back under `restore[roomId]` to undo. */
+            previous: {
+                [key: string]: unknown;
+            } | null;
+            /** Format: uuid */
+            roomId: string;
+            /** @description The design’s NEW version (the base version of an undo) */
+            version: number;
+            /** @description Sum of `kept` (zone finishes, wall finishes, structure finishes, baseboard overrides that kept their own look) */
+            zonesKept: number;
+        };
         HomeDesignCostResponse: {
             /** @description Configured modules for a quote (no price), each with its roomId */
             configuredLines: {
@@ -8510,6 +8606,16 @@ export interface components {
             vendors: {
                 [key: string]: unknown;
             }[];
+        };
+        HomeDesignKeptResponse: {
+            /** @description Per-wall baseboard overrides with their own style (baseboard op) */
+            baseboardOverrides: number;
+            /** @description Column / interior wall finishes (default-wall op) */
+            structures: number;
+            /** @description Explicit per-wall finishes (default-wall op) */
+            walls: number;
+            /** @description Design zones of the op’s family (floor / ceiling / wall zones) with their own finish */
+            zones: number;
         };
         HomeDesignMemberResponse: {
             /**
@@ -9181,10 +9287,14 @@ export interface components {
             ceilingWarning: boolean;
             /** @description m²: the part of the removed room outside A's floor, cut off */
             clippedArea: number;
+            /** @description UNION: A's wall colours on a changed wall, gone; 0 for CLIP */
+            coloursLost: number;
             connections: components["schemas"]["MergeConnectionsResponse"];
             dropped: components["schemas"]["MergeDroppedResponse"];
             /** @description Pairs of captured boxes (one per room) that look like the same object scanned twice; kept, the capture check asks */
             duplicates: number;
+            /** @description UNION: A's walls that no longer exist as they were (an end moved, cut or swallowed); 0 for CLIP */
+            edgesChanged: number;
             /** @description m: the removed room's floor height minus A's; its objects move by it, a stair from or to it changes its rise by the same amount */
             floorDelta: number;
             /** Format: uuid */
@@ -9193,7 +9303,18 @@ export interface components {
             matchedOpenings: number;
             /** @description A visible captured stair is in the merged room (a stair from the removed room needs a stair room) */
             mergedHasCapturedStair: boolean;
+            /**
+             * @description CLIP: the removed room lies inside A, A's floor is unchanged. UNION: the rooms overlap partly, A's floor becomes the union of both
+             * @enum {string}
+             */
+            mode: "CLIP" | "UNION";
             moved: components["schemas"]["MergeMovedResponse"];
+            /** @description m²: A's floor area after the merge (CLIP: unchanged) */
+            newArea: number;
+            /** @description UNION: A's own doors and windows that lost their wall and are removed; 0 for CLIP */
+            openingsDropped: number;
+            /** @description UNION: A's own doors and windows that follow a cut wall onto the new edge that still carries them; 0 for CLIP */
+            openingsReattached: number;
             /** Format: uuid */
             removedSpaceId: string;
             /** @description The zone the removed room became; null when it did not validate (zoneSkipped says why) */
@@ -17853,6 +17974,61 @@ export interface operations {
             };
         };
     };
+    HomeDesignsController_apply_v1: {
+        parameters: {
+            query?: never;
+            header: {
+                "x-scene-capabilities": string;
+                /** @description The scene capabilities the client can save without loss, as on `PUT /designs/:id` (each target design is saved through the same rules). */
+                "X-Scene-Capabilities"?: string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApplyHomeDesignDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeDesignApplyResponse"];
+                };
+            };
+            /** @description VALIDATION_FAILED, PLACEMENT_BLOCKED (details.perRoom), NO_TARGET_ROOMS, ROOM_NOT_DESIGNABLE */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description VERSION_CONFLICT (details.designIds), SCENE_CAPABILITY_REQUIRED */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     HomeDesignsController_contents_v1: {
         parameters: {
             query: {
@@ -18847,7 +19023,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description MERGE_NOT_NESTED (details.reason NOT_PLACED, DIFFERENT_LEVEL, INVALID_DOCUMENT, INVALID_GEOMETRY, B_LARGER, or kind/share/ratio/outside), MERGE_FLOOR_MISMATCH, MERGE_KIND_MISMATCH, MERGE_HAS_AREAS, MERGE_TOO_LARGE, MERGE_NOT_ONE_PIECE, MERGE_INVALID (details.code: the room validator that rejected the merged document), STAIR_ROOM_NOT_ELIGIBLE (details.spaceId: B starts a stair and A is not a stair room) */
+            /** @description MERGE_NOT_NESTED (neither nested nor partial; details.reason NOT_PLACED, DIFFERENT_LEVEL, INVALID_DOCUMENT, INVALID_GEOMETRY, B_LARGER, or kind/share/ratio/outside), MERGE_FLOOR_MISMATCH, MERGE_KIND_MISMATCH, MERGE_HAS_AREAS, MERGE_TOO_LARGE (also: a UNION floor over 40 vertices, details.vertices), MERGE_NOT_ONE_PIECE (UNION: the union has a hole; details.holes), MERGE_INVALID (details.code: the room validator that rejected the merged document), STAIR_ROOM_NOT_ELIGIBLE (details.spaceId: B starts a stair and A is not a stair room) */
             422: {
                 headers: {
                     [name: string]: unknown;

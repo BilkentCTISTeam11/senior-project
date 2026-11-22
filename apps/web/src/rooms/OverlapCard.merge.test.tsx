@@ -91,7 +91,17 @@ describe('the action', () => {
     expect(btn(el, 'homes.overlap.keep')).toBeDefined();
     done();
   });
-  it.each([['PARTIAL', partial], ['DUPLICATE', duplicate]])('is not offered for a %s pair (today\'s actions only)', (_n, build) => {
+  it('is offered for a PARTIAL pair too (UNION), with its own sentence; the smaller room is the one merged in', async () => {
+    const { el, done } = mount(partial());
+    expect(btn(el, 'homes.merge.action')).toBeDefined();
+    expect(el.textContent).toContain('homes.merge.partial{"a":"Koridor","b":"Salon"}');
+    expect(el.textContent).not.toContain('homes.merge.nested');
+    await click(btn(el, 'homes.merge.action'));
+    expect(calls()[0]![0]).toBe('/homes/h1/spaces/s-b/merge');
+    expect(calls()[0]![1]).toMatchObject({ body: { intoSpaceId: 's-a', dryRun: true } });
+    done();
+  });
+  it.each([['DUPLICATE', duplicate]])('is not offered for a %s pair (today\'s actions only)', (_n, build) => {
     const { el, done } = mount(build());
     expect(el.querySelector('[data-testid="home-overlap-row"]')).not.toBeNull();
     expect(btn(el, 'homes.merge.action')).toBeUndefined();
@@ -179,11 +189,59 @@ describe('the dry run and its confirmation', () => {
   });
 });
 
+describe('UNION dry run', () => {
+  const union = { ...summary, mode: 'UNION', newArea: 33.5, edgesChanged: 3, openingsReattached: 2, openingsDropped: 1, coloursLost: 4, clippedArea: 0 };
+  it('lists the union lines that are non-zero, then the irreversible line', async () => {
+    apiMock.fn = vi.fn().mockResolvedValue({ merge: union });
+    const { el, done } = mount(partial());
+    await click(btn(el, 'homes.merge.action'));
+    const text = dialog()!.textContent!;
+    expect(text).toContain('homes.merge.lines.union{"area":"33,50"}');
+    expect(text).toContain('homes.merge.lines.unionEdges{"count":3}');
+    expect(text).toContain('homes.merge.lines.unionReattached{"count":2}');
+    expect(text).toContain('homes.merge.lines.unionDropped{"count":1}');
+    expect(text).toContain('homes.merge.lines.unionColours{"count":4}');
+    expect(text).not.toContain('homes.merge.lines.zone');
+    expect(text.indexOf('lines.irreversible')).toBeGreaterThan(text.indexOf('lines.unionColours'));
+    done();
+  });
+  it('leaves out zero union counts; a CLIP summary shows no union line', async () => {
+    apiMock.fn = vi.fn().mockResolvedValue({ merge: { ...union, edgesChanged: 0, openingsReattached: 0, openingsDropped: 0, coloursLost: 0 } });
+    const a = mount(partial());
+    await click(btn(a.el, 'homes.merge.action'));
+    const text = dialog()!.textContent!;
+    expect(text).toContain('homes.merge.lines.union{');
+    expect(text).not.toContain('unionEdges');
+    expect(text).not.toContain('unionReattached');
+    expect(text).not.toContain('unionDropped');
+    expect(text).not.toContain('unionColours');
+    a.done();
+    apiMock.fn = vi.fn().mockResolvedValue({ merge: { ...summary, mode: 'CLIP', newArea: 24, edgesChanged: 0, openingsReattached: 0, openingsDropped: 0, coloursLost: 0 } });
+    const b = mount(nested());
+    await click(btn(b.el, 'homes.merge.action'));
+    expect(dialog()!.textContent).not.toContain('lines.union');
+    expect(dialog()!.textContent).toContain('homes.merge.lines.zone');
+    b.done();
+  });
+  it('the real texts exist in both languages', () => {
+    const get = (o: unknown, path: string) => path.split('.').reduce((x, k) => (x as Record<string, unknown>)?.[k], o);
+    for (const lang of [tr, en]) {
+      for (const k of ['homes.merge.partial', 'homes.merge.lines.union', 'homes.merge.lines.unionEdges_one', 'homes.merge.lines.unionEdges_other', 'homes.merge.lines.unionReattached_other', 'homes.merge.lines.unionDropped_other', 'homes.merge.lines.unionColours_other']) {
+        expect(typeof get(lang, k), k).toBe('string');
+      }
+    }
+    expect(get(tr, 'homes.merge.lines.union')).toBe('İki oda birleşip tek oda olur; yeni alan {{area}} m².');
+    expect(get(tr, 'homes.merge.refusal.MERGE_NOT_ONE_PIECE')).toBe('Birleşince ortada boşluk kalıyor ya da iki parça oluyor; bu odalar birleştirilemez.');
+    expect(get(tr, 'homes.merge.refusal.MERGE_TOO_LARGE')).toBe('Birleşik oda çok büyük olurdu (en çok 150 nesne ve 20 yapı).');
+    expect(get(tr, 'homes.merge.refusal.MERGE_TOO_LARGE_CORNERS')).toBe('Birleşik oda çok karmaşık oluyor (40 köşeden fazla); birleştirilemez.');
+  });
+});
+
 describe('refusals (no confirm button)', () => {
   const codes: [number, string, unknown?][] = [
     [409, 'ROOM_HAS_DESIGN', { roomId: 'r-s-b', name: 'Merdiven Odası', count: 2 }],
     [422, 'MERGE_FLOOR_MISMATCH'], [422, 'MERGE_HAS_AREAS'], [422, 'MERGE_NOT_NESTED'], [422, 'MERGE_TOO_LARGE'], [422, 'MERGE_KIND_MISMATCH'],
-    [422, 'MERGE_INVALID', { code: 'X' }], [422, 'STAIR_ROOM_NOT_ELIGIBLE', { spaceId: 's-a' }], [400, 'OPENING_ABOVE_CEILING'],
+    [422, 'MERGE_NOT_ONE_PIECE'], [422, 'MERGE_INVALID', { code: 'X' }], [422, 'STAIR_ROOM_NOT_ELIGIBLE', { spaceId: 's-a' }], [400, 'OPENING_ABOVE_CEILING'],
   ];
   it.each(codes)('%i %s shows its own text and no confirm', async (status, code, details) => {
     apiMock.fn = vi.fn().mockRejectedValue(refusal(status, code, details));
@@ -198,6 +256,20 @@ describe('refusals (no confirm button)', () => {
     await click(btn(d, 'common.close'));
     expect(dialog()).toBeNull();
     done();
+  });
+  it('MERGE_TOO_LARGE shows the corner text only when the server sent the vertex counts, else the object/structure cap text', async () => {
+    for (const [details, key] of [
+      [{ vertices: 42, maxVertices: 40 }, 'MERGE_TOO_LARGE_CORNERS'],
+      [{ objects: 160, maxObjects: 150 }, 'MERGE_TOO_LARGE'],
+    ] as const) {
+      apiMock.fn = vi.fn().mockRejectedValue(refusal(422, 'MERGE_TOO_LARGE', details));
+      const { el, done } = mount(nested());
+      await click(btn(el, 'homes.merge.action'));
+      expect(dialog()!.textContent).toContain(`homes.merge.refusal.${key}`);
+      if (key === 'MERGE_TOO_LARGE') expect(dialog()!.textContent).not.toContain('CORNERS');
+      await click(btn(dialog()!, 'common.close'));
+      done();
+    }
   });
   it('an unknown 422 code gets the generic refusal text', async () => {
     apiMock.fn = vi.fn().mockRejectedValue(refusal(422, 'SOMETHING_NEW'));
@@ -316,7 +388,7 @@ describe('confirm', () => {
   });
   it('P1: when the reloaded home no longer has the pair the dialog closes with "the home changed"', async () => {
     apiMock.fn = vi.fn(async (path: string, init?: { body?: { dryRun?: boolean } }) => {
-      if (path === '/homes/h1') return at(make([space('s-a', 'Koridor', rect(6, 4)), space('s-b', 'Merdiven', rect(3, 4), 5)]), T3);
+      if (path === '/homes/h1') return at(make([space('s-a', 'Koridor', rect(6, 4)), space('s-b', 'Merdiven', rect(3, 4), 10)]), T3);
       if (init?.body?.dryRun) return { merge: summary };
       throw refusal(409, 'HOME_CHANGED');
     });

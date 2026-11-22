@@ -196,6 +196,24 @@ export interface SceneCatalogue {
   visible: ReadonlySet<string>;
 }
 
+/**
+ * P3-7 S6: what `prepareSave` computed and `commitPrepared` writes: the validated, normalised scene with the checks' by-products (catalogue,
+ * validation, cost, the placements to log) and the room's `updated_at` it was validated against.
+ */
+export interface PreparedSave {
+  design: Design;
+  scene: SceneDocument;
+  submitted: SceneDocument;
+  storedScene: SceneDocument;
+  catalogue: SceneCatalogue;
+  openingEnv: (CeilingOpeningEnv & { exposure: CeilingExposure }) | undefined;
+  validation: ValidationResult;
+  cost: CostSummary;
+  dims: Map<string, ProductDims>;
+  newlyPlaced: ReturnType<typeof placeEventItems<{ id: string; productId: string }>>;
+  roomUpdatedAt: Date;
+}
+
 /** Issues echoed in a `PLACEMENT_BLOCKED` body before it is truncated (as `SCENE_INVALID` truncates its list). */
 export const PLACEMENT_BLOCKED_MAX_ISSUES = 10;
 
@@ -390,6 +408,32 @@ export class DesignsService {
     capabilities: ReadonlySet<string> = new Set(),
   ): Promise<DesignDetail> {
     const design = await this.owned(userId, id);
+    const prepared = await this.prepareSave(userId, design, input, capabilities);
+    const updated = await this.prisma.$transaction((tx) => this.commitPrepared(tx, userId, prepared, input));
+    return { ...this.view(updated), validation: prepared.validation, cost: prepared.cost, features: this.features() };
+  }
+
+  /**
+   * P3-7 S6 (spec §6.5): everything `save` does before its transaction, extracted unchanged so a design can be validated by a caller that
+   * writes it inside its own transaction (`HomeDesignsService.apply`): the version check against the loaded `design`, the scene parse, the room
+   * snap, the capability and feature gates, the catalogue rules, the product rules, the placement quota and the validation (a BLOCK is the
+   * 400 PLACEMENT_BLOCKED). It writes nothing. `design` is the row as loaded by the caller; the room is read here.
+   */
+  async prepareSave(
+    userId: string,
+    design: Design,
+    input: { scene: unknown; baseVersion: number },
+    capabilities: ReadonlySet<string> = new Set(),
+    shared: {
+      /** A catalogue the caller loaded once for several scenes (`catalogForScenes`); it must cover this scene and the stored one. */
+      catalogue?: SceneCatalogue;
+      /**
+       * The stored scene the FEATURE-FLAG checks compare against instead of the stored one: the stored scene with the restored field put
+       * back, so an undo of stored content is "no change" to a flag that is off now (a restore of a colour after the flag was turned off).
+       */
+      featureBaseline?: SceneDocument;
+    } = {},
+  ): Promise<PreparedSave> {
     if (design.version !== input.baseVersion) {
       throw new ConflictException({
         code: 'VERSION_CONFLICT',
@@ -417,12 +461,12 @@ export class DesignsService {
       });
     const storedScene = withSnappedLayer(SceneDocumentSchema.parse(design.scene), snapPolygon, snapRoom.walls);
     this.assertSceneCapabilities(storedScene, submitted, capabilities);
-    await this.assertFeatures(storedScene, submitted);
+    await this.assertFeatures(shared.featureBaseline ?? storedScene, submitted);
     this.assertItemCount(submitted);
     this.assertRunItems(storedScene, submitted);
     // CV3-01b §6.3: one catalogue load (products, templates, pinned revisions, line options, modular systems) serves the
     // CONFIG_* and COMPOSITION_* checks and the validation below.
-    const catalogue = await this.catalogFor(submitted, undefined, { templates: true, stored: storedScene });
+    const catalogue = shared.catalogue ?? (await this.catalogFor(submitted, undefined, { templates: true, stored: storedScene }));
     this.assertRecessCeilingCapability(storedScene, submitted, catalogue, capabilities);
     this.assertBeddingDrapeCapability(storedScene, submitted, catalogue, capabilities);
     this.assertConfiguredItems(storedScene, submitted, catalogue);
@@ -456,69 +500,81 @@ export class DesignsService {
     // family sibling under the same item id is a placement of the new product; CV2-05v-2c).
     // CV2-16c2: the automatically placed default spots are not a user's placement choice, so they log no PLACE event.
     const newlyPlaced = placeEventItems(storedScene.items, scene, roomDoc, dims);
+    return { design, scene, submitted, storedScene, catalogue, openingEnv, validation, cost, dims, newlyPlaced, roomUpdatedAt };
+  }
 
-    const updated = await this.prisma.$transaction(async (tx) => {
-      // Task 61-H (review 1): a room edit committed after the check above (e.g. a lower ceiling) must not let this save
-      // through unchecked. Lock the room row (a room PATCH holds it while it writes, so this waits for it and then sees
-      // the new room); if it changed since the validation, validate again against the locked room. The room PATCH in
-      // turn re-reads the designs' stamp after its own write, so the opposite order is a 409 there.
-      const [locked] = await tx.$queryRaw<{ updated_at: Date; document: unknown }[]>`
-        SELECT updated_at, document FROM rooms WHERE id = ${design.roomId} FOR SHARE`;
-      let toWrite = scene;
-      if (locked && locked.updated_at.getTime() !== roomUpdatedAt.getTime()) {
-        // Merge with CV3: the scene is normalised again under the locked room (its run poses, CV3-03 §7) and validated
-        // with the same options as `evaluate` (templates and the run geometry baseline under the locked room); that
-        // scene is the one written, so no run pose of the older room is stored.
-        const lockedRoom = effectiveRoom(RoomDocumentSchema.parse(locked.document), submitted);
-        toWrite = this.normalise(lockedRoom, submitted, catalogue, storedScene);
-        const recheck = validateScene(lockedRoom, toWrite, dims, this.validationOptions(lockedRoom, storedScene, dims, catalogue.templates, {
-          catalog: catalogue.modular,
-          visible: catalogue.visible,
-        }, openingEnv));
-        if (!recheck.ok)
-          throw new BadRequestException({
-            code: 'PLACEMENT_BLOCKED',
-            message: recheck.issues.find((i) => i.severity === 'BLOCK')!.message,
-            details: blockedDetails(recheck),
-          });
-      }
-      // Compare-and-set on the version (S-F3): two saves from one base version cannot both land, so a stale tab can
-      // never overwrite content the capability guard just let through.
-      const written = await tx.design.updateMany({
-        where: { id, version: input.baseVersion, deletedAt: null },
-        data: {
-          scene: toWrite as unknown as Prisma.InputJsonValue,
-          version: { increment: 1 },
-          itemCount: toWrite.items.length,
-          ...(input.name ? { name: input.name } : {}),
-        },
-      });
-      if (written.count !== 1) {
-        const current = await tx.design.findUnique({ where: { id }, select: { version: true } });
-        throw new ConflictException({
-          code: 'VERSION_CONFLICT',
-          message: 'This design was changed elsewhere. Reload to continue.',
-          details: { currentVersion: current?.version ?? null },
+  /**
+   * The write half of `save` (extracted, behaviour unchanged): inside the caller's transaction, lock the room row, re-validate when the room
+   * changed since `prepareSave`, then the compare-and-set on the version `input.baseVersion`. A lost race is 409 VERSION_CONFLICT.
+   */
+  async commitPrepared(
+    tx: Prisma.TransactionClient,
+    userId: string,
+    prepared: PreparedSave,
+    input: { baseVersion: number; name?: string; autosave?: boolean },
+  ): Promise<Design> {
+    const { design, scene, submitted, storedScene, catalogue, openingEnv, dims, newlyPlaced, roomUpdatedAt } = prepared;
+    const id = design.id;
+
+    // Task 61-H (review 1): a room edit committed after the check above (e.g. a lower ceiling) must not let this save
+    // through unchecked. Lock the room row (a room PATCH holds it while it writes, so this waits for it and then sees
+    // the new room); if it changed since the validation, validate again against the locked room. The room PATCH in
+    // turn re-reads the designs' stamp after its own write, so the opposite order is a 409 there.
+    const [locked] = await tx.$queryRaw<{ updated_at: Date; document: unknown }[]>`
+      SELECT updated_at, document FROM rooms WHERE id = ${design.roomId} FOR SHARE`;
+    let toWrite = scene;
+    if (locked && locked.updated_at.getTime() !== roomUpdatedAt.getTime()) {
+      // Merge with CV3: the scene is normalised again under the locked room (its run poses, CV3-03 §7) and validated
+      // with the same options as `evaluate` (templates and the run geometry baseline under the locked room); that
+      // scene is the one written, so no run pose of the older room is stored.
+      const lockedRoom = effectiveRoom(RoomDocumentSchema.parse(locked.document), submitted);
+      toWrite = this.normalise(lockedRoom, submitted, catalogue, storedScene);
+      const recheck = validateScene(lockedRoom, toWrite, dims, this.validationOptions(lockedRoom, storedScene, dims, catalogue.templates, {
+        catalog: catalogue.modular,
+        visible: catalogue.visible,
+      }, openingEnv));
+      if (!recheck.ok)
+        throw new BadRequestException({
+          code: 'PLACEMENT_BLOCKED',
+          message: recheck.issues.find((i) => i.severity === 'BLOCK')!.message,
+          details: blockedDetails(recheck),
         });
-      }
-      const row = await tx.design.findUniqueOrThrow({ where: { id } });
-      if (newlyPlaced.length > 0) {
-        await tx.interactionEvent.createMany({
-          data: newlyPlaced.map((i) => ({
-            userId,
-            productId: i.productId,
-            type: InteractionType.PLACE,
-            metadata: { designId: id, autosave: Boolean(input.autosave) },
-          })),
-        });
-        await tx.product.updateMany({
-          where: { id: { in: [...new Set(newlyPlaced.map((i) => i.productId))] } },
-          data: { placeCount: { increment: 1 } },
-        });
-      }
-      return row;
+    }
+    // Compare-and-set on the version (S-F3): two saves from one base version cannot both land, so a stale tab can
+    // never overwrite content the capability guard just let through.
+    const written = await tx.design.updateMany({
+      where: { id, version: input.baseVersion, deletedAt: null },
+      data: {
+        scene: toWrite as unknown as Prisma.InputJsonValue,
+        version: { increment: 1 },
+        itemCount: toWrite.items.length,
+        ...(input.name ? { name: input.name } : {}),
+      },
     });
-    return { ...this.view(updated), validation, cost, features: this.features() };
+    if (written.count !== 1) {
+      const current = await tx.design.findUnique({ where: { id }, select: { version: true } });
+      throw new ConflictException({
+        code: 'VERSION_CONFLICT',
+        message: 'This design was changed elsewhere. Reload to continue.',
+        details: { currentVersion: current?.version ?? null },
+      });
+    }
+    const row = await tx.design.findUniqueOrThrow({ where: { id } });
+    if (newlyPlaced.length > 0) {
+      await tx.interactionEvent.createMany({
+        data: newlyPlaced.map((i) => ({
+          userId,
+          productId: i.productId,
+          type: InteractionType.PLACE,
+          metadata: { designId: id, autosave: Boolean(input.autosave) },
+        })),
+      });
+      await tx.product.updateMany({
+        where: { id: { in: [...new Set(newlyPlaced.map((i) => i.productId))] } },
+        data: { placeCount: { increment: 1 } },
+      });
+    }
+    return row;
   }
 
   /**
