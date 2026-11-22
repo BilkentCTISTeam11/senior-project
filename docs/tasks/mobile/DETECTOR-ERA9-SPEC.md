@@ -1,325 +1,196 @@
-# Era9: feed the low-box classes from Open Images / LVIS, then from Wikimedia Commons (spec)
+# Era9: feed the low-box classes (era9a = Open Images / LVIS, era9b = Wikimedia Commons) (spec rev 2)
 
-Status: rev 1 draft, 2026-11-22. Nothing here is implemented, run or committed. Needs an architect review before any code.
-Inputs: `DETECTOR-ERA9-DATA-RESEARCH.md` (counts), `DETECTOR-ERA8B-SPEC.md` (Part B and run log), `DETECTOR-ERA8-EXPORT-SPEC.md`,
-`DETECTOR-ERA8-COMMONS-HOLDOUT-SPEC.md`, `DETECTOR-STAIRS-REVIEW-RULES.md`, and the code read for this spec: `public_meta.py`
-(`build_stairs_manifest`, `_build`, `_oi`, `_lvis`, `_select`), `export.py` (`licence_kind`, `load_commons_train`, `drop_holdout`,
-`write_outputs`, `check_image_paths`), `commons_holdout.py`, `cli.py`, trainer `data.py` (`_declare_commons_train`), `configs/final-2026-11-era8b-all60.yaml`.
-Paths: `D` = `ml/detector-data/src/renoda_data`, `T` = `ml/detector-train/src/renoda_train`.
-**[server]** = ai-server, run by the owner/orchestrator. **VERIFY (server)** = not provable from the repo. Counts marked (R) come from the research file (E = estimate there).
+Status: rev 2, 2026-11-22, after the independent architect review (`DETECTOR-ERA9-SPEC-REVIEW.md`: 3 blockers, 7 major, 11 minor; all verified against the code, responses in section R).
+Nothing here is implemented, run or committed. **era9a (Part A + C) is fully specified and implementable first. era9b (Part B) is a shorter second stage that starts only after era9a results and the owner's answers.**
+Inputs: `DETECTOR-ERA9-DATA-RESEARCH.md` (counts, marked (R)), `DETECTOR-ERA8B-SPEC.md`, `DETECTOR-ERA8-EXPORT-SPEC.md`, `DETECTOR-ERA8-COMMONS-HOLDOUT-SPEC.md`, `DETECTOR-STAIRS-REVIEW-RULES.md`, and the code
+(`public_meta.py`, `export.py`, `commons_holdout.py`, `cli.py`, trainer `data.py`, `train.py`, `shared_compare.py`, `configs/final-2026-11-era8b-all60.yaml`).
+Paths: `D` = `ml/detector-data/src/renoda_data`, `T` = `ml/detector-train/src/renoda_train`. **[server]** = ai-server, by owner/orchestrator. **VERIFY (server)** = not provable from the repo.
 
-## 0. Situation, owner decisions, goal
+## 0. Situation, decisions, goal
+- era8b trains 88 classes; many have almost no non-owner boxes (trash_can 6, fan 12, heater 11, radiator 3, shower 0). `manifest-era8.jsonl` has no rows for their images. (`_build` raises `MissingPublicImage` for any
+  manifest row whose image is absent, and era8b prepares fine, so those rows do not exist; they are not "rows without files".) The class map already maps their LVIS/OI ids. Cheapest lever first: fetch the already boxed OI/LVIS images.
+- Owner decisions 2026-11-22: (1) Commons licence "No restrictions" accepted; unclear provenance is investigated and, if still unproven, the file is USED with `provenance_unverified: true` (manifest + ledger). (2) Order: OI/LVIS first, then Commons for classes still short.
+  (3) Wikimedia requests: generic User-Agent (no personal/project detail, no e-mail), <= 2 concurrent, honour 429/Retry-After with backoff.
+- Standing rules: CC0/PD/CC BY/CC BY-SA train; NC excluded; real photos; stairs-style from-scratch labelling with an independent auditor for every range; no teacher suggestions; `eval/commons-holdout-2026-11` (155 images, val sha256 512db992...) never trained on;
+  private data never leaves the server; no push/PR/deploy without the owner; E02 owner home review is the real gate; M9 stays on era7 until the owner decides.
+- Principle of rev 2: **only the data changes.** The 85 old classes keep era8b's selected rows, ground truth, owner data and recipe; every difference is measured and reported per class.
 
-- era8b trains 88 classes; many have almost no non-owner boxes (trash_can 6, fan 12, heater 11, radiator 3, shower 0, ...).
-  `manifest-era8.jsonl` (124,576 rows, LVIS 6,284 images) never fetched images for most of them; the class map already maps their LVIS/OI ids.
-  So the first, cheapest lever is to fetch the already boxed OI/LVIS images; Commons labelling is only for what is still short afterwards.
-- Owner decisions 2026-11-22 (fixed):
-  1. Commons licence "No restrictions" is accepted. If source/author is unclear, investigate the file page; if provenance still cannot be
-     established the file is USED anyway but carries `provenance_unverified: true` in the manifest and the licence ledger (counsel can filter).
-  2. Order: OI/LVIS extension first (Part A), then Commons labelling for classes still short (Part B).
-  3. Wikimedia requests: generic User-Agent (no personal or project detail, no e-mail), at most 2 concurrent requests, honour 429/Retry-After with backoff.
-- Standing rules: CC0/PD/CC BY/CC BY-SA train; NC/ND excluded; real photos only; stairs-style from-scratch labelling with a mandatory
-  independent auditor pass; no teacher suggestions or prelabels; the Commons eval holdout (`eval/commons-holdout-2026-11`, 155 images, val sha256
-  512db992...) is never trained on; private data never leaves the server; no push/PR/deploy without owner approval; the E02 owner home review stays the real gate.
-- Goal: `final-2026-11-era9` (88 classes, same recipe as era8b, only the data changes) and a per-class before/after on the fed classes.
-  Not a ship decision: M9 stays on era7 until the owner decides.
+## R. Review responses (rev 1 -> rev 2)
+| finding | verified | response |
+|---|---|---|
+| B1 shared `related-classes.json`/`class-map.json` edits | yes: `RELATED_FILE` is a module constant read by `_build` for every config; class-map path is fixed in `_inputs`; both are in the cache key; `test_lvis_era7_related` asserts the packaged file | accepted: new config keys `public.related`, `public.class_map` pointing at NEW era9 files; legacy files untouched (A3.1) |
+| B2 non-stable `_select`, weak gate | yes: the shuffle covers the whole sorted train list and the class order is by availability, so any added row reshuffles old picks; key-share is the wrong metric | accepted: pin mode is the **default** (A4.2), cap defined as a difference of two prepares, per-class retention STOP (>= 95 %) |
+| B3 list of frozen sets | yes: `_bake` ids `t0001..` collide across sets; `check_image_paths`, trainer, `new_class_positives`, single `holdout_eval` all assume one set | accepted: `commons-train-merge` into ONE set with per-frame scope (B3); trainer guard, config shape, `export.json` shape untouched |
+| M1 premise/order | yes (section 0); S0 needed code from S1; Q1 needed before S0 | accepted: S0 is a reviewed hashed read-only script; assumed definitions listed (A2.3) |
+| M2 leakage coherence | yes: legacy rows are only filtered at 6 (`drop_holdout`), shared-compare uses 10 | accepted, per-gate distances (C2); same-user key added; thumbnail/sha point moves to era9b |
+| M3 eval | yes: `--near-dup-limit` does not exist (`cli.py` has only `--run/--baseline/--classes`; the 8 % run was `sh.MAX_NEAR_DUP_FRACTION = 0.08` set at call time) | accepted: real CLI option, default .05; per-class floor; `--val-from` specified; false-alarm denominators fixed. Checkpoint selection on val: `chosen_score` is only a score definition (`train.py:456,711`); the rest **VERIFY (server)** and stated in A6 |
+| M4 licence/provenance | yes: COCO id 7 is `pd` with no flag; `author` is `''` for LVIS in `_build` | accepted (A3.6, B2) |
+| M5 OI-side negatives | yes: `related-classes.json` is read only by `_lvis`; OI uses hierarchy and `proxies` | accepted (A5) |
+| M6 scope | agreed | split into era9a / era9b |
+| M7 candidate layout | yes: `read_rows` needs `<manifest dir>/<split>/`; `holdout_list`/`load_holdout` resolve against the PUBLIC root | accepted: candidates live under the public root (B1) |
+| minor 1-11 | agreed | folded in (gap defined; `--labels` schema; partial files; `MAX_PIXELS` imported; era9a carries the legacy commons string; owner box counts; tests; UA test; pinned file list; `prepare --report`) |
+Disagreement: none on substance. One refinement: in pin mode the new-row pass uses its **own** per-class counts (not shared with pass 1), because sharing would skip target images that contain saturated common classes (chairs, tables), which is most trash_can/stool images; growth of common classes is reported instead (A4.2).
 
-## Part A: Open Images / LVIS manifest extension
+# era9a: Part A (Open Images / LVIS) and Part C (export, training, evaluation)
 
-### A1. What the code does today (verified in the repo)
-- `_build` (`D/public_meta.py`) only reads manifest rows whose `classes` list names a mapped label; the image must exist at
-  `images/<source>/<split>/<id>.jpg`; OI rows with `rotation != 0` and any image with EXIF orientation != 1 are dropped and counted.
-  Boxes, exhaustive scope and ignore regions are then computed from the OI/LVIS annotation files for **every** mapped class on every manifest image.
-- Unfetched images therefore simply do not exist for the model. No code change is needed for a class that is already mapped; what is missing is
-  (a) rows + image files, (b) caps that let them in, (c) the look-alike (`related-classes.json`) audit.
-- `build_stairs_manifest` is the template: reads only local CSV metadata, writes a NEW manifest, refuses to overwrite, supports `rows_out`
-  (fetch manifest for the existing downloader, which is not in the repo: **VERIFY (server)**), keeps CC BY 2.0 + rotation 0 only.
-  It is OI-only and takes one MID; era9 needs a label list and LVIS.
+## A1. What the code does today (verified)
+- `_build`: reads only manifest rows whose `classes` hit a mapped label; image must exist at `images/<source>/<split>/<id>.jpg`; OI `rotation != 0` and EXIF orientation != 1 dropped and counted; boxes, exhaustive scope and ignores are computed for every mapped class on every manifest image.
+- `_oi` uses the OI hierarchy (`hierarchy[label] - all_mapped` -> ignore) and the class map's `proxies`; `_lvis` uses `related-classes.json` (`related_seen`, ignore) and proxies. Exhaustive bits: LVIS `neg_category_ids` or annotated-and-not-`not_exhaustive` (and no related class seen); OI verified label confidence 0, or 1 with a box.
+- `build_stairs_manifest` is the template (local CSVs only, new manifest, refuses overwrite, `rows_out`, `existing_oi_fields` self-check). It is OI-only and one MID.
+- `oi-<split>-boxes.csv` under `meta/downloads` may be pre-filtered to earlier labels (the names differ from Google's files): **VERIFY (server)**; if so, new target labels have no boxes locally and the OI box files must be re-downloaded (public, checksummed, `fetch-meta` style).
 
-### A2. Target classes
-Rule (so nobody hand-picks): a class is a **fetch target** when it has a non-proxy OI or LVIS mapping in `class-map.json` and era8b had fewer than
-250 train boxes in total (owner + public; numbers from the research table). `shower`, `towel_radiator`, `combi_boiler`, `robot_vacuum`, `smoke_detector`,
-`freezer`, `dryer`, `security_camera`, `coat_rack` (LVIS 2 images), `ceiling_light`, `led_panel`, `troffer_light`, `linear_light`, `office_chair`,
-`glass_door`, `tv_upper_module` have no usable OI/LVIS source (R section 4) and go to Part B or the owner.
+## A2. Target classes
+1. Rule: a class is a fetch target when it has a non-proxy OI or LVIS mapping in the era9 class map and era8b had < 250 train boxes (owner + public). `gap = accepted-licence images - images already in the manifest`; tier 2 is fetched only when `gap >= 50`.
+2. Targets (LVIS: accepted/train images; OI MID: train images; (R)):
 
-| tier | class | LVIS category (accepted-licence images / train images, R) | OI class (MID; train images, R) | era8b train boxes |
+| tier | class | LVIS | OI | era8b train boxes |
 |---|---|---|---|---|
-| 1 | trash_can | `trash_can` (501 / 1,883) | Waste container `/m/0bjyj5` (1,020) | 6 |
-| 1 | fan | `fan` (151 / 575) | Mechanical fan `/m/02x984l` (589) | 12 |
-| 1 | stool | `stool` (77 / 297) | Stool `/m/0fqt361` (576) | 118 |
-| 1 | heater | `heater` (15 / 57) | Heater `/m/03qhv5` (32) | 11 |
-| 1 | radiator | `radiator` (35 / 180) | none | 3 |
-| 1 | water_heater | `water_heater` (1 / 7) | none | 1 |
-| 1 | vacuum_cleaner | `vacuum_cleaner` (15 / 37) | none | 65 |
-| 2 | piano | `piano` (35 / 114) | Piano `/m/05r5c` (1,246) | 148 |
-| 2 | whiteboard | none | Whiteboard `/m/02d9qx` (899) | 85 |
-| 2 | roller_blind | none | Window blind `/m/031b6r` (397) | 133 |
-| 2 | printer | `printer` (49 / 194) | Printer `/m/01m4t` (210) | 92 |
-| 2 | filing_cabinet | `file_cabinet` (15 / 32) | Filing cabinet `/m/047j0r` (275) | 201 |
-| 2 | speaker, hob, range_hood, air_conditioner, table_lamp, water_dispenser, spotlight | `speaker_(stero_equipment)`, `stove`, `fume_hood`, `air_conditioner`, `table_lamp`, `water_cooler`, `spotlight` | per class-map | 241 / 92 / 60 / 215 / 81 / 38 / 37 |
+| 1 | trash_can | `trash_can` 501/1,883 | Waste container `/m/0bjyj5` 1,020 | 6 |
+| 1 | fan | `fan` 151/575 | Mechanical fan `/m/02x984l` 589 | 12 |
+| 1 | stool | `stool` 77/297 | Stool `/m/0fqt361` 576 | 118 |
+| 1 | heater | `heater` 15/57 | Heater `/m/03qhv5` 32 | 11 |
+| 1 | radiator | `radiator` 35/180 | none | 3 |
+| 1 | water_heater, vacuum_cleaner | `water_heater` 1/7, `vacuum_cleaner` 15/37 | none | 1, 65 |
+| 2 (gap rule) | piano, whiteboard, roller_blind, printer, filing_cabinet | `piano` 35/114, none, none, `printer` 49/194, `file_cabinet` 15/32 | `/m/05r5c` 1,246, `/m/02d9qx` 899, Window blind `/m/031b6r` 397, `/m/01m4t` 210, `/m/047j0r` 275 | 148, 85, 133, 92, 201 |
+| 2 (gap rule) | speaker, hob, range_hood, air_conditioner, table_lamp, water_dispenser, spotlight | `speaker_(stero_equipment)`, `stove`, `fume_hood`, `air_conditioner`, `table_lamp`, `water_cooler`, `spotlight` | per class map | 241, 92, 60, 215, 81, 38, 37 |
+Final names/ids are what the era9 class map holds; LVIS ids are resolved by name in `_resolve_lvis`.
+**Excluded:** shower (OI Shower `/m/02f9f_`, LVIS `shower_head`) stays **proxy-only** (a head/fixture is not proof of an enclosure; no positives, not fetched); OI/LVIS `box` (no definition-matching source); OI Lamp (not split by type); LVIS `towel_rack` (existing ignore relation); OI Gas/Wood-burning stove for hob (do not widen); every class without a usable source (towel_radiator, combi_boiler, robot_vacuum, smoke_detector, freezer, dryer, security_camera, coat_rack, ceiling_light, led_panel, troffer_light, linear_light, office_chair, glass_door, tv_upper_module): era9b or owner photos.
+3. **Class definitions assumed for era9a (PENDING OWNER CONFIRMATION before S0; they decide the look-alike pairs):** `radiator` = fixed hydronic panel/column/sectional unit on a wall or floor; `heater` = free-standing portable electric/oil/fan/convector unit (not a hydronic radiator, not a fireplace/stove); `towel_radiator` = heated towel rail (stays unfed); `fan` = portable desk/pedestal/box/table fan (not `ceiling_fan`, not computer or ventilation fans); `stool` = seat without back or arms, bar stools included, footstool/ottoman/pouf NOT stool (related, ignore); `trash_can` = household-size waste bin or basket, indoor or street wheelie bin (dumpsters/skips related, ignore). Owner changes feed A3.1 and the era9 class map.
 
-Tier 1 is fetched unconditionally. Tier 2 is fetched only for a class whose A0 gap (A3 step 1) is >= 50 images (many may already be in the manifest).
-Final names/MIDs are whatever `class-map.json` holds (`OI_ids`/`LVIS_ids`); LVIS names above are from the research and are resolved by name in `_resolve_lvis`.
+## A3. Producing the new rows (nothing existing is mutated)
+0. **S0 coverage report (read-only [server], counts only, no private data):** a small script, reviewed by an independent agent, sha256 recorded, run before implementation. Per target class: OI train/validation/test images with the label, of which CC BY 2.0 and rotation 0; LVIS train/val images, of which licence id in {4,5,7,8}; how many are already manifest-era8 rows and on disk (`gap`); era8b selected counts per class (cached `prepared.json`); whether the local OI box CSVs contain the target labels; OI hierarchy relatives of every target MID. It also **pins** (path + sha256): `class-map.json`, `related-classes.json`, `lvis_v1_*.json`, the OI CSVs, `manifest-era8.jsonl`, the era8b prepared cache and export.
+1. **era9 related/class-map files (B1).** New config keys `public.related` and `public.class_map` (default = today's paths; both hashed into the cache key as the current paths are). Commit `D/related-classes.era9.json` (NEW file; `related-classes.json` and `test_lvis_era7_related` untouched) and place `meta/results/class-map.era9.json` (NEW file; original kept, sha recorded). Allowed edits: ids added to unmapped target classes, new `related` pairs, new OI `proxies`. **Look-alike audit** (S0 output, counts and decisions only) uses LVIS `name`, `synonyms` and `def` text plus OI hierarchy siblings, not name regexes; candidates include bar stool, ottoman, pouf, footrest, bench, pail, bucket, hamper, wastebasket, recycling bin, fireplace, convector, stove, blower, conditioner. Expected related pairs: `heater`<->`radiator`<->`towel_radiator`, `fan`<->`ceiling_fan`, trash_can synonyms. **Stated openly:** related/proxy edits also change the ground truth of already fetched old rows (heater, radiator, fan are among the first 85 classes); shared-compare GT mismatches caused by them are expected and reported per class; the retention gate (A4) is measured after them.
+2. **Rows builder** `build_manifest_rows` + CLI `public build-era9-manifest` (`build-stairs-manifest` unchanged). Inputs: `--labels` (JSON list of `{"class": "trash_can", "source": "openimages"|"lvis", "label": "/m/0bjyj5"|"trash_can", "splits": ["train","validation","test"]}`), `--source manifest-era8.jsonl`, `--class-map`, `--rows-out manifest-era9-new-rows.jsonl`, `--out manifest-era9.jsonl`, `--dry-run`.
+   - OI rows: stairs schema; CC BY 2.0 only; rotation 0; `classes` = display names; S3 URL; splits train, validation, test (validation/test become public `val`).
+   - LVIS rows: train/val images with a target category, licence id in {4,5,7,8}, `licence` = `licenses[id].url` (the four URLs are in `export.KNOWN_LICENCES`), `flickr_url`, `flickr_id`, `source: 'lvis'`, image from `coco_url`. The builder **fails** if the key set of its LVIS rows differs from the era8 LVIS rows' (same self-check as `existing_oi_fields`).
+   - `manifest-era9.jsonl` = every era8 line byte-for-byte + new rows sorted by (split, id); exclusive atomic link, `ManifestExists` on overwrite; prints source/output sha256 and re-verifies the era8 manifest sha256. A row already in era8 (`source:split:id`) is counted, not duplicated. Empty `--labels` gives a manifest byte-identical to era8 (test).
+3. **Fetch** (existing downloader, [server]) from public hosts (OI S3, `images.cocodataset.org`) into `images/<source>/<split>/<id>.jpg`; an existing file is never rewritten. Then `public verify-fetched` (counts only): zero-size/truncated/`.part` files dropped, PIL decode, pixels <= `MAX_PIXELS` (imported from `commons_holdout`, not copied), width/height equal the annotation file's, EXIF orientation 1, sha256 into `manifest-era9-shas.jsonl`; failures are dropped from the final manifest and counted, never retried silently.
+4. **Dedupe and leakage at build** (before the final manifest): exact sha256, OI `OriginalMD5` and Flickr-id groups vs the era8b-selected set; near dHash (stored and EXIF-transposed) <= 6 vs the era8b-selected train+val records and among new rows (keep first by key); vs the stairs holdout: dHash <= 10 (baked images and `doubts/commons-holdout.json`), same sha256/Flickr id/OI id/title series. **Same-user key:** a `flickr_user` group (OI `AuthorProfileURL`, LVIS `flickr_url` path) is recorded on each row; for the fed classes, train rows whose user also owns a val row of that class are dropped (counted), because Flickr series would otherwise make the fed-class val slice optimistic.
+5. **Expected rows (E from R; real numbers from S0).** Tier 1 about 2,900 images: trash_can ~1,450 (OI ~950 + LVIS 501), fan ~700, stool ~620, heater ~45, radiator ~35, vacuum_cleaner +15, water_heater +1. Tier 2 up to ~3,000 more before the gap rule. OI CC BY 2.0 share unmeasured (assume 85-95 %).
+6. **Rights ledger parity.** Every non-owner row gets `rights_basis` derived from the raw licence string: `cc` (BY, BY-SA), `pd-declared` (CC0/PD template), `no-known-restrictions` (COCO id 7, Commons "No restrictions"), `usgov` (COCO id 8). LVIS rows have `author: ''` in `_build`; era9a derives the Flickr user from `flickr_url` into `author_url`. The new `ATTRIBUTION.csv` columns (`rights_basis`, `provenance_unverified`) are written only when `public.attribution_extended: true` (a config flag in era9 configs, not data-dependent), so old exports stay byte-identical and counsel sees one shape per config. In era9a `provenance_unverified` is `true` for `no-known-restrictions` rows (same rights statement as Commons "No restrictions") and empty otherwise.
 
-**Excluded on purpose**
-| item | why |
-|---|---|
-| shower (OI Shower `/m/02f9f_`, LVIS `shower_head`) | proxy-only in the class map: a shower head or fixture is not proof of an enclosure (class definition open, Q1). Not mapped, not fetched. Part B batch A1 supplies `shower`. |
-| OI Box `/m/025dyy`, LVIS `box` (5,364 / 7,855 boxes) | `box` has no definition-matching public source (R); would teach "any carton". |
-| OI Lamp `/m/0dtln` | not split into floor/table/sconce. |
-| LVIS `towel_rack` | already an ignore relation for radiator; not the heated towel radiator. |
-| OI Gas stove / Wood-burning stove for hob | stove vs hob definition; keep the existing mapping, do not widen. |
-| LVIS categories of other classes of the 88 | untouched; no new positives for classes not in the target list. |
+## A4. Selection (the stability fix)
+Facts (`_select`): the shuffle covers the whole sorted train list; the class order is by availability over all rows; era8b's public train is 12,262 images against a cap of 12,300 (binding). Adding rows reshuffles old picks, moves trash_can from the front to the middle of the order, and lets new rows consume common-class caps, so old images would be evicted.
+1. **Cap definition (only if pin mode is off).** `N_new = |selected(uncapped total, per-class cap 6000, era9 manifest)| - |selected(uncapped total, same cap, era8 manifest)|`, cap = 12,300 + N_new; both runs on the same era9 related/class-map files so old rows are comparable.
+2. **Pin mode (DEFAULT for era9a).** New config keys `public.pin_selection` (path to the era8b `prepared.json`), `public.new_rows` (`manifest-era9-new-rows.jsonl`), `public.train_new_cap` (safety, 1.1 x the S3 measured selected count), both pin keys required together. `_select` then: pass 1 keeps exactly the era8b-selected train keys still present (a key list; no shuffle dependence, so the old selection is reproduced exactly even if related edits changed some boxes); pass 2 runs the existing rarest-first algorithm over the NEW records only, with its own `counts` (not shared with pass 1), `train_per_class_cap` and `train_new_cap`. Val rows are never capped. About 30 lines; test with synthetic records (T6).
+   Why default: it is the only way "only the data changes" is true; re-running `_select` on the larger list changes old subsets by construction. Why separate counts: sharing would skip target images containing saturated common classes. Cost: common-class box totals can grow; GA reports old-class growth and flags > 25 %.
+3. **Retention STOP.** For each of the 85 old classes: `selected_boxes_era9 >= 0.95 * selected_boxes_era8b`; an old class with era8b boxes below the per-class cap loses none (boxes turned into ignore regions by the era9 related edits excepted, listed per class). Holds by construction in pin mode apart from those edits; the gate also guards the non-pin fallback.
+4. `public prepare --report` (S1 deliverable) prints per class: available, selected, evicted, by source, old-key retention, growth.
 
-### A3. How the new rows are produced (never mutating anything existing)
-0. **A0 read-only report [server], counts only** (new command `public coverage-report --config <yaml>` or a script run by the orchestrator, output kept private): per target
-   class: OI train/validation/test images with the label, of which CC BY 2.0 and rotation 0; LVIS train/val images, of which licence id in {4,5,7,8};
-   how many are already rows of `manifest-era8.jsonl`; `to_fetch`. Also the era8b `public prepare` per-class selected counts. This replaces the
-   research's unverifiable "mapped or capped?" question and decides tier 2.
-1. **Look-alike audit** before any fetch (cheap, repo + server metadata): regex over LVIS `categories[].name` and OI `oi-classes.csv` for
-   `bin|trash|waste|garbage|basket|fan|stool|heat|radiat|boiler|vacuum|shower|piano|board|blind` and list every hit that is neither mapped nor in
-   `related-classes.json`. Each hit is decided as positive synonym, `related` ignore, or nothing. Expected additions to `D/related-classes.json` (committed,
-   reviewed): `heater` <-> `radiator` <-> `towel_radiator` (radiator currently lists only `towel_rack`), a wastebasket/recycling bin synonym for `trash_can`
-   if LVIS has one, `fan` <-> `ceiling_fan`. Edits to `class-map.json` are allowed only to add ids to an unmapped target class; first copy it to
-   `class-map.era8.json` and record both sha256 (it is a `_inputs` path and part of the cache key).
-2. **Rows builder**: generalise `build_stairs_manifest` into `build_manifest_rows` (new function and CLI `public build-era9-manifest`; `build-stairs-manifest` stays as is):
-   `--labels <file>` (private-relative list of `{class, source, label_id_or_name, splits}` produced from the target table and A0), `--source manifest-era8.jsonl`,
-   `--rows-out manifest-era9-new-rows.jsonl`, `--out manifest-era9.jsonl`, `--dry-run`.
-   - OI: same filters and row schema as stairs (CC BY 2.0 only, rotation 0, `classes` = display names, `url` = the dataset's S3 URL, attribution fields from `oi-<split>-images.csv`);
-     splits **train, validation and test** (validation/test become public `val` rows, see A6).
-   - LVIS: rows for images with a target category in `lvis_v1_train.json` / `val.json`, licence id in {4,5,7,8}; `licence` = the `licenses[id].url` string
-     (these four URLs are already in `export.KNOWN_LICENCES`), `flickr_url`, `flickr_id`, `source: 'lvis'`, image from `coco_url`. Copy the exact field set of an existing LVIS row of
-     era8 (**VERIFY (server)**; the repo has no LVIS row writer).
-   - `manifest-era9.jsonl` = every line of era8 byte-for-byte + new rows sorted by (split, id); refuses to overwrite (`ManifestExists`), exclusive link as the stairs builder does;
-     prints source and output sha256 and re-checks the era8 manifest sha256 unchanged. New rows already in era8 (by `source:split:id`) are counted, not duplicated.
-3. **Fetch** (the existing downloader on the `rows_out` file, [server]): public hosts only (OI S3 bucket, `images.cocodataset.org`), throttled like the earlier fetches;
-   into `~/renoda/data/public/images/<source>/<split>/<id>.jpg` (same layout as today; era8 files untouched, a file that already exists is never rewritten).
-   After download, per file (new `public verify-fetched` step, counts only): decodes with PIL, size <= `MAX_PIXELS` (60 M), width/height equal the annotation file's, EXIF
-   orientation 1 (else dropped, as `_build` does), sha256 recorded in a sidecar `manifest-era9-shas.jsonl`. Failures are dropped from the final manifest and counted, never retried silently.
-4. **Dedupe** (same step, before the final manifest is written):
-   - exact: sha256 against all files named by the era8 manifest rows that are in the era8b selected set, plus OI `OriginalMD5` / Flickr id groups (`_flickr`) against the same set;
-   - near: dHash (stored and EXIF-transposed) distance <= 6 against the era8b selected train+val records (`cached_public` already stores `dhash`) and between new rows (keep the first by key);
-   - leakage: dHash distance <= 10 (stored and transposed) and same Flickr id / OI id / sha256 against **every frozen holdout**: the 155 stairs holdout
-     (`doubts/commons-holdout.json` plus baked images) and each era9 Commons holdout once it exists (Part B). `export.drop_holdout` (distance 6) still runs at export as the backstop.
-   Drops are written as counts per reason and class.
-5. **Rows count expected (E, from R; real numbers come from A0).** Tier 1 about 2,900 images: trash_can about 1,450 (OI ~950 + LVIS 501), fan ~700, stool ~620, heater ~45, radiator ~35,
-   vacuum_cleaner +15, water_heater +1. Tier 2 up to about 3,000 more (piano, whiteboard, roller_blind, printer, filing_cabinet) before the gap rule trims them.
-   OI "CC BY 2.0 and rotation 0" share is not measured; assume 85-95 percent until A0.
+## A5. Exhaustiveness and negatives (no false negatives for the other classes)
+- LVIS/OI exhaustive bits (A1) give no negatives for unmapped or unverified classes. New images are chosen because they contain class X (prevalence bias, accepted; objectness background needs all 88 bits and these rows almost never have it).
+- Risk = look-alikes. **LVIS** mechanism: `related` pairs (A3.1). **OI** mechanism: hierarchy relatives and `proxies` in the era9 class map (OI does not read `related-classes`); `proxies` edits are allowed in the NEW class-map file. OI "Mechanical fan" vs "Ceiling fan": a relative mapped to another class is not an ignore (`- all_mapped`), so a ceiling-fan box inside a parent box could make one object a positive for both classes. **Gate GA.3 counts, per pair (fan/ceiling_fan, heater/radiator, stool/(bar stool, chair), trash_can/(bin, basket)), images where class A has a box and class B a box with IoU > 0.7**; > 0 needs a proxy/related fix or dropping those images before export.
+- Existing behaviour kept: OI IsDepiction/IsGroupOf/IsInside -> ignore regions; boxes < `min_box_px` -> ignore; an OI conf-1 label whose only boxes are group boxes sets the exhaustive bit with no positive.
+- GA.3 also: per target class, exhaustive-negative images carrying a related-class annotation = 0; about 20 random new public images per class spot-checked (public images, decisions and counts only).
 
-### A4. Selection caps
-`_select` takes rarest class first (by available box count), then shuffled images, until `train_per_class_cap` (boxes) or `train_total_cap` (images). Facts: era8b's
-public train is 12,262 images against a cap of 12,300, so **the total cap already binds**; adding ~3-6k images without raising it would evict common-class images
-(late in the rarest-first order), silently changing the 85-class baseline.
-| item | change |
-|---|---|
-| `train_total_cap` | config only: new `configs/final-2026-11-era9-all60.yaml` = era8b file with `train_total_cap` = 12,300 + (images selected for the new classes), measured by a `public prepare` with an uncapped total (as the O4 measurement did for stairs: 2,287), then rounded. No code. |
-| `train_per_class_cap` | stays 6,000 boxes. trash_can (about 4.5k boxes in OI+LVIS, E) fits. An image is skipped entirely when ANY of its classes would exceed the cap (`_select` rule); expect common-class-heavy new images (chairs, tables) to be partly skipped. Report `available / selected` per class. |
-| rarest-first order | keep. New rare classes are taken first, which is what we want. No per-class floor/quota code (not needed: floors are met by rarest-first as long as the total cap is raised). |
-| val rows | never capped (existing). |
-| stability | the selection will NOT be a superset of era8b's (availability counts change the class order and the shuffle sequence). Gate GA reports the share of era8b train keys also in era9 train; below 85 percent the owner decides whether a "keep all era8b rows, add only new rows" selection mode is worth a code change (not specified here). |
-Optional second cap (open Q5): `train_per_class_image_cap` to stop trash_can dominating; default off.
+## A6. Held-out slice for the fed classes
+Official OI validation/test and LVIS val for the target classes become public `val` rows (group-safe: `_drop_flickr`, `drop_near_duplicates`, plus the same-user rule A3.4). Expected (E): roughly 60-150 images for trash_can, fan, stool; a handful for heater/radiator/water_heater/vacuum_cleaner (flag `insufficient` < 20 boxes). No train carve (needs a `_build` change; Q4). If the trainer picks the best checkpoint on `val` (**VERIFY (server)**; `chosen_score` is only the score definition), fed-class val numbers are mildly optimistic; the report says so.
 
-### A5. Exhaustiveness and negatives (why new rows must not create false negatives)
-Existing rules do the work; this spec adds checks, not code:
-- `_lvis`: class X is exhaustive on an image only if X's id is in `neg_category_ids`, or X is annotated and not in `not_exhaustive_category_ids`, and no related class was seen
-  (`related_seen`). `_oi`: only when the image-level label is verified (confidence 0, or 1 with a box). So a fetched image taught nothing about classes nobody verified.
-- New images are chosen **because** they contain class X. That biases X's prevalence (known, accepted; the objectness background needs `fully_exhaustive` on all 88 bits, which these rows almost never have).
-- Real risk is look-alike confusion, e.g. `heater` boxes on an image whose radiator panel is unboxed: that would make `radiator` a false negative. Mitigation = the A3.1 `related-classes.json`
-  edits, which turn the related class's boxes into ignore regions and block the exhaustive bit (`related_seen`).
-- OI `IsDepiction/IsGroupOf/IsInside` boxes already become ignore regions (`_oi`). Boxes below `min_box_px` 4 become ignore regions.
-- Gate GA.3: per target class, count of images with the class exhaustive-negative AND a related-class annotation present = 0; and a spot count of exhaustive ids on 20 random new images per class
-  (counts only, by script; nobody views frames beyond public images).
+## C1. Export and training (era9a)
+- `configs/final-2026-11-era9a-all60.yaml` = era8b file + `public.manifest: manifest-era9.jsonl`, `public.related`, `public.class_map`, `public.pin_selection`, `public.new_rows`, `public.train_new_cap`, `public.attribution_extended: true`. It carries the legacy `public.commons_train` string (`public-labelled/commons-train-2026-11`) and `holdout_dhashes` sidecar **unchanged**, so era9a is comparable to era8b. Same 88 classes, owner codes M01-M60, `exclude_classes_by_home`, `pass2_doubts`, seed, `min_box_px`, `strict_scope`.
+- `public prepare --report` -> `export final-2026-11-era9a` -> gates -> 1-epoch smoke -> `fit --export final-2026-11-era9a --profile full --run-suffix pretrained-v1 --init yolox_s_coco` (run `yolox-final-2026-11-era9a-full-pretrained-v1`; about 7-8 h, E). No active run may touch checkpoints. era9a changes no trainer privacy path; trainer and data packages are still deployed together (an old trainer fails closed on a new export).
 
-### A6. Held-out slice for the fed classes (never trained on)
-Primary (no new code): the **official OI validation and test splits and the LVIS val split** for the target classes are fetched in A3 and enter the export as public `val` rows
-(`_build` maps `validation`/`test`/`val` to `val`, caps do not apply, `_drop_flickr` removes any train row sharing a Flickr group with them, `drop_near_duplicates` removes train rows
-within dHash 6 of them). They are group-safe by construction. Expected size (E): OI validation+test is about 9-10 percent of train, LVIS val about 20 percent; trash_can, fan, stool
-get roughly 60-150 images, heater/radiator/water_heater/vacuum_cleaner a handful (flag `insufficient` below 20 boxes, as `T/evaluate.py:316`).
-Fallback only if the owner wants a number for a tiny class: a deterministic 12 percent carve by group key (`sha256(group_key) % 100 < 12`) needs a `_build` change (OI rows pick the box CSV by
-`split`, so the split cannot be faked in the manifest); not planned (open Q4).
-
-## Part B: Wikimedia Commons for classes still short after Part A
-
-### B0. Which classes
-After A, run `public prepare` on the era9 config and list non-owner train boxes per class. **Short** = fewer than 100 non-owner boxes. Expected (from R, to be replaced by the real list):
-shower, radiator (maybe), towel_radiator, heater (maybe), water_heater, combi_boiler, robot_vacuum, smoke_detector, air_cooler, ceiling_light, led_panel, troffer_light,
-linear_light, surface_spotlight. B-priority batches (freezer, dryer, water_dispenser, coat_rack, computer_case, security_camera, range_hood, hob, kitchen_units, wall_sconce,
-table_lamp, floor_lamp, small_appliance, speaker) start only after batch A results are measured (R section 7 step 5). No Commons supply: tv_upper_module, box, linear_light (0-5), surface_spotlight (5-10);
-these need owner photos (Q6), not this spec.
-
-### B1. Batches (scope = exactly the classes labelled in the batch)
-| batch | scope (exhaustive for exactly these) | category roots (Commons `Category:`; depth <= 1, block list in the config) | queries (feed the candidate list only) | block (examples) | R usable (E) |
-|---|---|---|---|---|---|
-| A1 | shower | Showers, Shower cabins, Shower heads | "shower cabin bathroom", "shower enclosure glass" | Communal showers, People in showers, Shower icons, Hand showers | 100-140 |
-| A2 | radiator, towel_radiator, heater | Radiators, Cast iron radiators, Sheet metal radiators, Finned tube radiators, Heated towel rails, Space heaters, Electric heaters, Fan heaters, Convection heaters, Oil heaters | "radiator heating room", "panel radiator wall", "heated towel rail", "electric space heater", "oil-filled radiator" | Radiators (engine cooling), aircraft/car, Bed warmers, Brasero, museum series | 135-180 |
-| A3 | water_heater, combi_boiler | Water heating devices, Gas-powered tankless water heaters, Hot water storage tanks, Domestic boilers, Heating boilers, Condensing boilers, Boilers in the Netherlands, Kondenzacni kotel Wolf, Junkers boilers | "wall-hung gas boiler", "combi boiler", "chaudiere murale" | Samovars, patent drawings, cut-aways, industrial boilers | 90-130 |
-| A4 | robot_vacuum, vacuum_cleaner | Robotic vacuum cleaners, Vacuum cleaners | "robot vacuum cleaner floor", "vacuum cleaner household" | software/Valetudo | 115-145 |
-| A5 | smoke_detector | Smoke detectors | "smoke detector ceiling" | Disassembled smoke detectors, Beam smoke detectors, sprinkler/fire-panel files | 45-60 |
-| A6 | fan, air_cooler, ceiling_fan | Electric fans, Pedestal fans, Box fans, Desk fans, Evaporative coolers | "electric table fan", "pedestal fan room", "air cooler room" | Centrifugal fans, Air curtains, computer fans/CPU coolers, industrial coolers | 75-105 |
-| A7 | ceiling_light, pendant_light, led_panel, troffer_light, linear_light, surface_spotlight, spotlight, track_light | Ceiling light fixtures, Recessed light fixtures, Hanging ceiling light fixtures, Flush mount ceiling lights, Grille lamps, LED lighting, Spotlights, Track lighting | "LED panel light ceiling", "recessed LED panel office", "flat LED ceiling panel", "track lighting spotlight interior" | lanterns, candle fixtures, icons | 150-250 |
-Notes: `Grille lamps` (106 files) is the only troffer candidate source; one author (`w_lemay`) gave 19 of 70 sampled LED-panel files (author cap below). Class rules for confusable pairs (ceiling_fan vs fan, pendant vs
-ceiling light, boiler vs water heater, radiator vs heater) and for shower (head only vs enclosure) are written first in `DETECTOR-ERA9-REVIEW-RULES.md`
-(new, stairs-rules style; owner signs off, Q1). An instance of an out-of-scope look-alike gets no box; a real doubt gets a class-specific ignore region (as stairs).
-
-### B2. Fetch and candidate list (new module `D/commons_fetch.py`, CLI `public commons-fetch`; the stairs fetch script was never in the repo)
-- Config `configs/commons-era9-batches.yaml` (batches as in B1 plus `depth`, `max_files`, `min_mpix: 0.3`, `max_per_author: 8`, `max_per_category: 5`, `block_categories`), outputs under the private root
-  `public-candidates/<batch>/` (never inside the repo, never under `eval/` or `exports/`): `manifest.jsonl`, `images/`, `journal.jsonl`.
-- **Request policy (decision 3).** One fixed generic User-Agent string, no personal or project name, no e-mail, e.g. `open-licence-image-fetch/1.0 (read-only, non-commercial research)`;
-  <= 2 concurrent requests (one semaphore for API and downloads together), `maxlag=5` on API calls, HTTP 429/503 honour `Retry-After` (seconds or HTTP date), else exponential backoff 5 s doubling to 300 s with jitter;
-  after 8 consecutive throttled responses the run stops resumable (journal) and reports, it never hammers. Downloads: `iiurlwidth=1600` thumbnails for chosen candidates only (originals not needed; trained at 1280 px long side);
-  record the served bytes' sha256. Risk: Wikimedia asks for a contact in the UA; if the generic UA is blocked, stop and ask the owner (do not add contact data).
-- Manifest row fields: `file, title, author (HTML stripped), licence (LicenseShortName), licence_url, sha256, source_url (File: page), split, roots, bytes, width, height, batch,
-  query_or_category, flickr_id`, plus `licence_raw`, `provenance_unverified` (bool), `provenance_reason` (enum), `provenance_checked_at`.
-- Filters in order: bitmap extensions (jpg jpeg png webp), `min_mpix`, licence (B3), category block list, dedupe (below), author cap, then the contact-sheet review (B4).
-- Dedupe: sha256, Flickr id (`flickr_id()` rules), dHash <= 10 (stored and transposed) vs (a) all frozen holdouts (stairs 155 + era9 holdouts), (b) already frozen Commons sets, (c) the era9 selected OI/LVIS train+val records, and title-series stems vs holdouts
-  (`title_stem`). Same-author clusters beyond the cap are dropped, counted per class.
-
-### B3. Licence change and provenance (decision 1)
-| item | change |
-|---|---|
-| `export.licence_kind` | accept the exact Commons string "No restrictions" (case-insensitive, whitespace-collapsed; also "No known copyright restrictions" if the survey sees it, open Q7) -> kind `'pd'`. Everything else unchanged: NC/ND, GFDL, OGL, KOGL, GPL, "Copyrighted free use", bare "Attribution" stay refused. `KNOWN_LICENCES`/`_COMMONS` otherwise unchanged. OI/LVIS never produce that string. |
-| why `'pd'` | downstream code (`licence_counts`, `write_outputs` guard) only knows three kinds; the raw string and the flag below carry the difference. |
-| `provenance_unverified` | new boolean on every Commons row: `false` only when (a) the licence is CC0/PD/CC BY/CC BY-SA from a licence template and (b) the author is a named person/institution (not empty/"Unknown"). Rows with licence "No restrictions", empty/unknown author, or an unclear source are investigated (next row) and are `true` unless the investigation succeeds. |
-| file-page investigation (only for rows needing it; same request policy) | fetch for the File: page: `extmetadata` (`ImageDescription, Credit, Artist, Permission, UsageTerms, AttributionRequired, LicenseUrl, Restrictions, Categories`) and the wikitext of the page. Provenance is **established** if one of: a category matching `PD-USGov*`/`Flickr Commons`/an institution upload project, a `Source` naming a known holding institution with an accession id, a Flickr Commons member as author, or `Permission` quoting an explicit release. Record `provenance_reason` as an enum (`flickr_commons`, `pd_usgov`, `institution`, `permission`, `none_found`) and a sha256 of the evidence text, not the text. If none: `provenance_unverified: true`, the file is **still used**. |
-| propagation | manifest row -> review `sources.json` -> frozen `sources.json` -> `labelled.json` count (`provenance_unverified_count`) -> `ATTRIBUTION.csv` new column `provenance_unverified` (written only when a commons-train set carries the flag, so era7/era8/era8b exports stay byte-identical) -> `export.json` `commons_train.provenance_unverified` per set and total. |
-| ledger | `LICENCE-LEDGER.md` section in the era9 run log: counts by `licence_kind`, by raw string, by `provenance_reason`; the filtering recipe for counsel (`provenance_unverified == true`). |
-Release of any model trained on CC BY-SA or unverified-provenance images stays gated by the lawyer pack (owner decision, ERA8B-SPEC); this spec only records the data.
-
-### B4. Review, labelling, freeze
-1. **Candidate triage (contact sheets).** Tool `public commons-sheets <batch>` builds 4x4 sheets (256 px thumbnails, id captions) of the candidates; a Sonnet reviewer keeps/drops per image with an enum reason
-   (`diagram, museum_object, product_cutout, outdoor_street, historic_scan, wrong_object, duplicate_look, too_small`). This is triage of public images, not labelling: no boxes, no model output. The decision file is private and hashed.
-2. **Holdout cut before labelling.** 12 percent of the kept images (by author group: `sha256(author or title_stem) % 100 < 12`) become batch rows `split: 'test'`; they are labelled with the same tool and frozen as
-   `eval/commons-holdout-era9-<batch>` (generalised `commons-review-init`/`commons-eval`, scope = the batch classes). The rest are `train`. Holdout and train never share an author group.
-   Tiny classes will have < 20 holdout boxes: reported `insufficient` (indicative only).
-3. **Range rules** (as era8b): 50 images per range; for each range one Sonnet labeller (from scratch) and one independent Sonnet auditor with a separate session; the auditor checks missed boxes and class choice (class choice matters most in
-   confusable pairs). Pilot: first 50 images of each batch, edge cases to the owner before the rest. Keep about 10 percent images with zero objects from the same categories (scoped negatives).
-   Orchestrator check per range (lesson of the run log): **duplicate `instance_id` per frame**, boxes outside the image, boxes < 4 px, `frame['exhaustive_classes'] == scope`.
-4. **Exhaustive scope rule.** Every frame of a batch has `exhaustive_category_ids` = exactly the batch scope (stored in `meta.json` `scope`, `labelled.json` `scope`); the other 80+ classes are neither positive nor negative.
-   Never claim 88-class exhaustive scope.
-5. **Freeze** per batch to `public-labelled/<name>` (one set per batch, scope differs per set) with the existing refusals plus: scope subset of the 88 names; every frame reviewed and exhaustive for exactly the scope; `provenance_unverified` carried; `licence_kind` re-run.
-
-### B5. Export path: one list, same source name (smallest safe change)
-`commons_holdout.py`, `export.py` and the trainer hard-code the three stairs names (`NAMES`, `COMMONS_TRAIN_NAMES`, `latest_classes()[0][85:88]`, `len(classes) != 88 or classes[85:88]`)
-and one set (`public.commons_train` is a single string, `export.json commons_train` a single `{name, labels_sha256}`).
-| option | verdict |
-|---|---|
-| (a) append a second frozen set to the existing single `commons-train` set | not possible without merging scopes: `load_commons_train` stamps one scope on every image of a set. |
-| (b) `public.commons_train` becomes a string OR a list of `public-labelled/<name>`; scope per set; source name stays `commons-train` | **chosen**: no new source name (`write_outputs`, `check_image_paths`, trainer branch, `new_class_positives` already know it); era8b config (a string) behaves byte-identically. |
-| (c) new source name `commons-train-era9` | rejected: touches `_source`, `write_outputs`, `check_image_paths`, trainer and tests for no gain. |
-Concrete changes:
-- `D/public_meta.py` `load_export_config`: accept a list of unique `public-labelled/<name>` entries (same regex); still requires `holdout_dhashes`.
-- `D/commons_holdout.py`: `commons-train-init`, `commons-review-init`, `-review`, `-freeze`, `-eval` take `--classes a,b,c` (default the three stairs names; stored in `meta.json` `scope`); replace the `[85:88]`/`88` asserts by "scope is a subset of `latest_classes()[0]`"; `--holdout-eval` repeatable
-  (a train init is separated from every frozen holdout); `commons-holdout-list` accepts several manifests to write one union sidecar (new file, e.g. `doubts/commons-holdout-era9.json`; the stairs sidecar sha stays pinned).
-- `D/export.py` `load_commons_train` loops over the sets: scope from `labelled.json['scope']` (absent = legacy stairs names, so the existing set loads unchanged) must equal `labels.json['classes']`; `exhaustive_category_ids` = that scope; the holdout check covers the
-  union of holdouts named in each `labelled.json`; `COMMONS_TRAIN_NOTICE` is built from the scopes present; `export.json` `commons_train` = `{sets: [{name, scope, labels_sha256, images, boxes, licence_counts, provenance_unverified, holdout_dropped, flickr_val_dropped, near_duplicate_dropped}], total_*}`.
-- `T/data.py` `_declare_commons_train`: accept `sets` (every declared folder's `labels.json` sha must match; image parent must equal one of the declared folders) or the legacy `{name, labels_sha256}`; all other conditions unchanged (training only, `exports/<x>/train.json`, `train_sha256`).
-- Commons rows stay exempt from `_select` caps (appended after `_select`), as in era8b.
-
-## Part C: Export, training, evaluation, gates
-
-### C1. Export and training
-- Config `configs/final-2026-11-era9-all60.yaml`: era8b file + `public.manifest: ~/renoda/data/public/manifest-era9.jsonl`, raised `train_total_cap` (A4), `public.holdout_dhashes: doubts/commons-holdout-era9.json`,
-  `public.commons_train: [public-labelled/commons-train-2026-11, public-labelled/<A1>, ...]`; owner codes M01-M60, `exclude_classes_by_home` E01 stairs group, `pass2_doubts`, seed, `min_box_px`, `strict_scope` unchanged. Classes: the same 88.
-- `public prepare` -> `export final-2026-11-era9` -> gates -> 1-epoch smoke -> `fit --export final-2026-11-era9 --profile full --run-suffix pretrained-v1 --init yolox_s_coco` (run `yolox-final-2026-11-era9-full-pretrained-v1`; about 7-8 h, E: era8b 6.5 h plus +30-45 percent images). No active run may touch checkpoints.
-- An era9 export that lacks any new set (Part B not done yet) is a valid interim **era9a** (Part A only): train it first if Part B is slow; Part B then yields era9b. Names `final-2026-11-era9a` / `-era9b` (open Q8).
-
-### C2. Gates (all counts only; any failure is a stop)
+## C2. Gates (counts only; any failure stops)
 | gate | check |
 |---|---|
-| G1 holdout leakage | 0 train rows within dHash <= 10 (stored and transposed) of any baked holdout image, 0 same sha256 / Flickr id / OI id / title series; `dropped.holdout_*` at export == 0 for commons-train rows (init already removed them; non-zero means the filters disagree); `val_sha256` of the stairs holdout unchanged. |
-| G2 near duplicates | `drop_near_duplicates` and `_drop_flickr` counts reported per source; era9 train vs era9 val near-dup drops < 5 percent of new rows, else investigate (not auto-accept). |
-| G3 scope proofs | per commons-train set: every image has `exhaustive_category_ids` == set scope; no annotation or ignore region outside the scope; no commons-train record in `val.json`; no `commons` (eval) image in `train.json`; owner 88-scope frame count equals era8b (540 frames, run log); positives per class by source. |
-| G4 licence ledger | every non-owner record passes `licence_kind` in `write_outputs`; `ATTRIBUTION.csv` rows == non-owner images; `provenance_unverified` count in the ledger == flagged rows in the frozen `sources.json` == column count; per-set `licence_counts` and `provenance_reason` counts printed; no NC/ND/GFDL/OGL string. |
-| G5 regression of old exports | `final-2026-11-era7-all60`, `era8` and `era8b` configs re-export byte-identical (`test_export_golden.py` extended to the new config keys and the ATTRIBUTION column rule). |
-| GA selection | `available / selected` per class; share of era8b train keys kept (A4); per-class images and boxes by source; the A5.3 false-negative counts. |
-| GB manifest | `manifest-era8.jsonl` sha256 unchanged; `manifest-era9.jsonl` first N lines == era8 lines; class-map sha256 recorded (original kept). |
+| G1 holdout leakage | new OI/LVIS rows: 0 within dHash <= 10 (stored + transposed) of any baked holdout image, 0 same sha/Flickr/OI id/title series (A3.4). Legacy rows are filtered only at <= 6 (`drop_holdout`); G1 **cannot** assert <= 10 for them, so the S0/S3 script reports legacy selected rows at distance 7-10 as information. Stairs holdout val sha unchanged. |
+| G2 near duplicates | build dedupe <= 6 (train vs train/val); export `drop_near_duplicates` <= 6; `shared-compare` <= 10 (`NEAR_DUP_DISTANCE`; era8/era8b measured 7.1 / 7.2 %). Each count reported with its own distance; new rows dropped at export < 5 %, else investigate. |
+| G3 scope and owner data | owner 88-scope frame count == era8b (540) AND owner box counts per class == era8b (owner data must not change); no commons eval image in `train.json`; commons-train rows unchanged from era8b. |
+| G4 rights ledger | every non-owner record passes `licence_kind`; `ATTRIBUTION.csv` rows == non-owner images; `rights_basis` counts by source; flagged `provenance_unverified` count == column count. |
+| G5 old configs | era7/era8/era8b configs on REAL data re-export byte-identical with the era9 files on disk (they never read them), using the packaged `related-classes.json` as-is. |
+| GA selection | retention STOP (A4.3); per-class available/selected/evicted; old-class growth; old-key retention; GA.3 look-alike counts (A5). |
+| GB inputs | `manifest-era8.jsonl`, `class-map.json`, `related-classes.json` sha256 unchanged; `manifest-era9.jsonl` first N lines == era8; pin list sha recorded. |
 
-### C3. Evaluation plan
-| question | method | bar / report |
+## C3. Evaluation
+`shared-compare` changes (real code, T7): `--near-dup-limit` is a **new** CLI option wired through `cli.py` and `train.shared_compare` (parameter beside `min_images/min_fraction`), **default .05** (`MAX_NEAR_DUP_FRACTION`). The 8 % limit used for the era8/era8b runs was a code override (`sh.MAX_NEAR_DUP_FRACTION = 0.08` set at call time), not an option. Because era8b measured 7.2 %, era9a runs pass `--near-dup-limit 0.08` explicitly and state why.
+| question | method | bar |
 |---|---|---|
-| stairs group must not regress | `evaluate --split eval/commons-holdout-2026-11` with era9 vs the era8b numbers in the run log (stairs 0.381, balustrade 0.320, handrail 0.230 AP50 obj_cls) | stop if any drops by > 0.05 AP50 or handrail falls below AP50 0.20 / recall 0.30 @ .30. The holdout is optimistic (shares a pool with commons-train); label it "commons holdout". |
-| 85 classes vs era7 | `shared-compare --run era9 --baseline era7-pass2 --classes 85`; the near-dup limit is a CLI option `--near-dup-limit` (default 5 percent; the 8 percent used for era8/era8b is passed explicitly, not patched in code) | stop if the mean AP50 delta < -0.02 (`ab_verdict` tolerance). Era8b was -0.0062 (CI -0.0235..+0.0228); per-class swings on < 20-box classes are noise. Note the era8b near-dup 7.2 percent. |
-| per-class before/after on fed classes | new `shared-compare --val-from <export> --baseline era8b --classes 88`: scores BOTH models on the era9 public val images of the target classes (A6), after the A2.5 leakage checks against **each model's own** train (key + dHash <= 10; era8b never saw these images, so expected drops are small). Per target class: images, boxes, AP50 era8b, AP50 era9, delta, `insufficient` flag. | report only; no pass/fail except "a class that is still at AP50 0 with >= 20 val boxes" goes to the owner. Paired image bootstrap as in A2.10. |
-| Commons-fed classes | `evaluate --split eval/commons-holdout-era9-<batch>` for era9 vs era8b (era8b scores near zero on shower etc.) | indicative only (about 15 images per class): never an adopt/reject argument. |
-| false alarms | detections per 100 images at .30 of trash_can, fan, stool, heater, radiator (the over-fed classes) on public val images without those classes (counts only) and on the E02 test export (counts only for agents) vs era8b | stop and report if a fed class fires > 2x era8b's rate with no AP gain. The three stairs classes need ~0.85-0.9 thresholds (run log); same likely for new classes: thresholds to be fixed on home frames. |
-| real gate | **E02 owner home review** (test home, never trained; `export-test` path), owner looks at frames; agents see counts only | owner decision; M9 stays on era7 meanwhile. |
+| old classes (mean) | `shared-compare --run era9a --baseline era8b --classes 85`, and vs era7-pass2, `--near-dup-limit 0.08` | stop if mean AP50 delta < -0.02 vs era7 or vs era8b (CI reported) |
+| old classes (collapse) | same, per class | **floor:** any old class with >= 50 shared val boxes dropping > 0.10 AP50 vs era8b is stop-and-explain (era8b vs era7 had air_conditioner -0.16, bathtub -0.12, oven -0.10) |
+| fed classes before/after | `shared-compare --val-from final-2026-11-era9a --baseline era8b --classes 88` | report per class (images, boxes, AP50 each, delta, `insufficient`); a fed class at AP50 0 with >= 20 boxes goes to the owner; paired image bootstrap as A2.10 of the era8b spec |
+| owner domain | same `--val-from` mode includes the era9a owner val frames (identical to era8b's, no train overlap) | per-class AP50 report; counts only for agents |
+| stairs group | `evaluate --split eval/commons-holdout-2026-11` vs era8b (0.381 / 0.320 / 0.230) | stop-and-look (155 images, shares a pool with commons-train, within noise): any class down > 0.05 or handrail below AP50 0.20 / recall 0.30 @ .30 |
+| false alarms | detections per 100 images at .30 of trash_can, fan, stool, heater, radiator, era9a vs era8b, on public val images where the class is **exhaustive-negative** (not merely "without the class", which mixes in unlabelled true positives) and on the E02 test export (counts only) | stop and report if a fed class fires > 2x era8b with no AP gain; per-class thresholds are fixed on home frames |
+| real gate | E02 owner home review (test home, `export-test`) | owner decision |
+`--val-from` spec: input = the era9a export `val.json` (same 88-class list as both runs; contract check as today). Eligible images = public val rows carrying a target class (positive or exhaustive), plus all owner val frames. Leakage: a key present in EITHER run's `train.json` -> refuse; dHash <= 10 against EACH run's own train (union over both sides, as `shared-compare` does today) -> drop, counted, stop over the near-dup limit. Payload = renumbered shared-image projection, never written to disk; output only `runs/<run>/shared-<baseline>-valfrom.json` (counts and AP).
 
-## Part D: Work breakdown
+# era9b: Part B (Wikimedia Commons), shorter second stage
 
-Implementation by Sonnet agents (medium effort) under the usual loop: spec -> independent architect review (Opus, this file) -> implement -> independent code review AND independent security review per code step -> fix -> checks -> local commit
-(trailer `Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>`; no push/PR/deploy without the owner). Server actions only by owner/orchestrator.
+Starts only after era9a results AND the owner's answers (Q1 definitions incl. shower and the confusable pairs, Q5 owner photos). It then gets its own spec revision (`DETECTOR-ERA9B-SPEC.md`); the decisions fixed now:
 
+## B1. Fetch and candidates
+- **Short class** = fewer than 100 non-owner train boxes in the era9a `prepare --report`. Expected: shower, towel_radiator, combi_boiler, robot_vacuum, smoke_detector, air_cooler, ceiling_light, led_panel, troffer_light, linear_light, surface_spotlight, water_heater, maybe radiator/heater. No Commons supply (owner photos): tv_upper_module, box, linear_light, surface_spotlight.
+- Batches and roots (from R, depth <= 1, block lists in the config): A1 shower (Showers, Shower cabins; block communal/people/icons); A2 radiator, towel_radiator, heater (Radiators, Cast iron/Sheet metal/Finned tube radiators, Heated towel rails, Space/Electric/Fan/Convection/Oil heaters; block engine-cooling radiators); A3 water_heater, combi_boiler (Water heating devices, Gas-powered tankless water heaters, Domestic/Heating/Condensing boilers, Junkers, Wolf; block Samovars, cut-aways); A4 robot_vacuum, vacuum_cleaner; A5 smoke_detector (block Disassembled/Beam); A6 fan, air_cooler, ceiling_fan (block Centrifugal fans, Air curtains); A7 lighting (Ceiling light, Recessed, Hanging, Flush mount, Grille lamps, LED lighting, Spotlights, Track lighting). B-priority batches only after A is measured. **Scope of a batch = exactly the classes labelled in it**; out-of-scope look-alikes get no box (real doubt: class-specific ignore).
+- **Layout (fits the existing readers):** candidates under the PUBLIC root `<public root>/commons-era9/<batch>/` with `manifest.jsonl` and `train/` and `test/` folders (public licence-clean images, not private data), so `read_rows`, `holdout_list` and `load_holdout` (which resolve against the public root, else `PublicRootMismatch`) work unchanged. The fetch tool materialises the 12 % holdout cut by author group (`sha256(author or title_stem) % 100 < 12`) by placing files in `test/` vs `train/`; the folders are disjoint by author group. `MANIFEST_FIELDS`, `_bake` `sources`, the `_freeze` summary and `labelled.json` get explicit additions: `licence_raw`, `rights_basis`, `provenance_unverified`, `provenance_reason`, `revision_id`, `flickr_review_status`, `batch`, `source_url`.
+- **Request policy:** one fixed generic UA string (no personal/project name, no e-mail) for API and image requests alike (tested), <= 2 concurrent (one semaphore for both), `maxlag=5`, 429/503 honour `Retry-After` (seconds or date), else backoff 5 s doubling to 300 s with jitter, 8 consecutive throttles stop resumably; thumbnails (`iiurlwidth=1600`) for chosen candidates. If the generic UA is blocked: stop and ask the owner; never add contact data silently (Wikimedia's policy asks for contact info).
+- **Dedupe:** thumbnails differ from the originals the stairs sets hashed, so exact-sha matching cannot match them: record the API `sha1` of the original and the File: page URL, and add exact `source_url` equality (and sha1 where known) to the holdout/frozen-set dedupe, besides dHash <= 10 (stored + transposed), Flickr id, title series, and cross-batch dedupe at candidate time (unfrozen batches too). The era9a OI/LVIS selected rows are checked at <= 10 against the NEW holdouts at the era9b export (dropped and counted); this is their only protection against holdouts created after the manifest was built. Author cap 8 per class and 5 per category; `min_mpix` 0.3.
+
+## B2. Licence and provenance
+- `export.licence_kind`: accept the exact string "No restrictions" (case-insensitive, whitespace-collapsed) -> kind `'pd'`; NC/ND tokens, GFDL, OGL, KOGL, GPL, "Copyrighted free use", bare "Attribution" stay refused. `commons_holdout._validate_rows` calls it too, so holdout rows accept the same string. "No known copyright restrictions" only if the survey sees it (Q6).
+- `provenance_unverified: false` only for a CC/PD template licence and a named author. Rows with "No restrictions", an unknown author or unclear source get the file-page investigation (same request policy): `extmetadata` (`ImageDescription, Credit, Artist, Permission, UsageTerms, LicenseUrl, Restrictions, Categories`), page wikitext, upload history. Established if a `PD-USGov*`/`Flickr Commons`/institution category, a source naming a holding institution with an accession id, a Flickr Commons author, or an explicit permission is found; else `provenance_unverified: true` and the file is still used.
+- **Evidence kept privately per flagged row**, not only a hash: Commons `oldid`/revision id and timestamp, uploader, upload date, raw `extmetadata` JSON, wikitext, `licence_url` (private snapshot under the public-labelled root, hashed; the ledger stores the hash). Extra field `flickr_review_status` (Flickr review / LicenseReview categories) for third-party uploads: recorded, not a gate. Ledger = counts by `rights_basis`, raw string, `provenance_reason`, plus the counsel recipe (`provenance_unverified == true`). Release of any model trained on CC BY-SA or unverified-provenance data stays gated by the lawyer pack.
+
+## B3. Labelling and the export path (merge, not a list)
+- Triage by contact sheet (4x4, public images, enum reasons); pilot 50 images per batch with the owner on edge cases; ranges of 50 with one labeller and one independent auditor; orchestrator checks (duplicate `instance_id` per frame, box sanity, `exhaustive_classes == scope`); about 10 % zero-object frames **re-checked specifically by the auditor** (a zero-object frame is a scoped negative; the class rule decides); freeze per batch.
+- `commons_holdout.py` generalisation: `--classes a,b,c` on init/review/freeze/eval (stored as `meta.json` `scope`; the `[85:88]`/`88` asserts become "scope is a subset of the 88 names"); `--holdout-eval` repeatable (a train init is separated from the stairs holdout AND every earlier batch holdout); `commons-holdout-list` takes several manifests to write one union sidecar (new file; the stairs sidecar sha stays pinned).
+- **`commons-train-merge --name <new> --from <frozen sets...>`**: one new frozen set in `public-labelled/<name>`; images copied as `<batch>-t0001.jpg` (the legacy stairs set is a source too, `stairs-t0001.jpg`), so frame keys (`commons-train:<id>`) are unique; `labels.json` = `{classes: <union in config order>, frames: {<id>: {file, width, height, boxes, ignore_regions, scope: [names]}}}`; `sources.json` re-keyed to the new ids; `excluded.json` = union with batch prefix. `labelled.json` = `{kind: 'merged', sources: [{name, labels_sha256, scope, images}], holdout_evals: [{name, val_sha256, sources_sha256}] (every holdout any source was separated from; the legacy single `holdout_eval`/`holdout_sha256`/`holdout_sources_sha256` fields exist only on legacy one-holdout sets), labels_sha256, sources_sha256, excluded_sha256, images, boxes per class, licence_counts, rights_basis counts, provenance_unverified_count, scope_union}`. The merge refuses unfinished sets, overlapping frame ids, an image sha256 repeated across sets, and any scope not a subset of the 88 names.
+- `load_commons_train`: per-frame `scope` -> `exhaustive_category_ids` (absent = legacy stairs names); checks EVERY `holdout_evals` entry (legacy sets load unchanged); `COMMONS_TRAIN_NOTICE` built from the scopes present. Unchanged: config string shape, `check_image_paths`, trainer `_declare_commons_train`, `export.json commons_train` `{name, labels_sha256,...}` (plus per-scope counts), `new_class_positives`, `write_outputs` guard, exemption from the caps.
+- Export `final-2026-11-era9b` = era9a config + `public.commons_train: public-labelled/<merged name>` + the union sidecar; same fit recipe; per-class before/after vs era9a and era8b; Commons-fed classes also on `eval/commons-holdout-era9-<batch>` (about 15 images per class, indicative only, never an adopt/reject argument); E02 remains the gate.
+
+# Work breakdown
+
+Implementation by Sonnet agents (medium effort) under the loop: spec -> independent architect review -> implement -> independent code AND security review per code step -> fix -> checks -> local commit (trailer `Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>`; no push/PR/deploy without the owner). Server steps by owner/orchestrator.
 | step | what | owner | depends |
 |---|---|---|---|
-| S0 | A0 coverage report + look-alike audit, counts only [server]; decide tier 2 and `related-classes.json` edits | orchestrator + owner SSH | spec approved |
-| S1 | code: `build_manifest_rows` + CLI `build-era9-manifest` (OI+LVIS, 3 splits, dedupe hooks, holdout leak filter), `public verify-fetched`, `public coverage-report`; tests T1-T6 | Sonnet impl; code + security review | S0 |
-| S2 | `related-classes.json` edits; era9 config (cap placeholder); `shared-compare --near-dup-limit` and `--val-from`; tests T7-T9 | Sonnet impl; code review | S0 |
-| S3 | deploy [server]; build rows (dry run, then real); fetch (existing downloader); verify; write `manifest-era9.jsonl`; `public prepare` uncapped -> set the cap; `public prepare` real; GA/GB report | orchestrator | S1, S2 |
-| S4 | **interim era9a**: export, gates G1-G5, smoke, full fit, evaluation C3 (stairs, shared-85, fed-class before/after, false alarms) | orchestrator | S3 |
-| S5 | code: `licence_kind` + provenance; `commons_fetch.py`; contact-sheet tool; tests T10-T13 | Sonnet impl; code + security review (request policy, path safety, UA content) | S3 may overlap |
-| S6 | code: commons-train generalisation (B5: scope param, list of sets, repeatable holdout, union sidecar, trainer declaration, ATTRIBUTION column, NOTICE); tests T14-T20 | Sonnet impl; code + security review | S5 |
-| S7 | `DETECTOR-ERA9-REVIEW-RULES.md` (class rules incl. shower, confusable pairs) -> owner sign-off | orchestrator + owner | S0 |
-| S8 | deploy; Commons fetch per batch [server]; provenance investigation; triage; holdout cut; pilot 50 per batch; owner answers on edge cases | orchestrator | S5, S6, S7 |
-| S9 | label ranges of 50 (labeller + auditor), orchestrator checks, freeze per batch; holdout sets frozen as `eval/commons-holdout-era9-<batch>` | Sonnet label agents (not the implementation agents), orchestrator | S8 |
-| S10 | era9b export, gates, smoke, full fit, evaluation, report, E02 owner review | orchestrator + owner | S9 |
+| Q1 | owner answers the assumed class definitions (A2.3) | owner | - |
+| S0 | coverage script (read-only [server], counts only, reviewed, hashed, pins files) + look-alike audit output | orchestrator + independent reviewer | Q1 (for the pairs) |
+| S1 | code: `build_manifest_rows` + `build-era9-manifest`, `verify-fetched`, `prepare --report`, config keys (`public.related`, `public.class_map`, `pin_selection`, `new_rows`, `train_new_cap`, `attribution_extended`), `_select` pin mode, `rights_basis` columns, same-user key; tests T1-T9, T13 | Sonnet impl; code + security review | S0 |
+| S2 | `related-classes.era9.json`; `shared-compare --near-dup-limit` and `--val-from`; tests T10-T12 | Sonnet impl; code review | S0 |
+| S3 | deploy [server]; rows (dry run first, counts diffed with S0), fetch, verify, `manifest-era9.jsonl`, `prepare --report`, GA/GB | orchestrator | S1, S2 |
+| S4 | era9a export, G1-G5, smoke, full fit, C3 evaluation, report, E02 review | orchestrator + owner | S3 |
+| S5 | era9b decision after S4: short-class list, owner answers, `DETECTOR-ERA9B-SPEC.md` + architect review | orchestrator + owner | S4 |
+| S6+ | era9b code (fetch, provenance, generalisation, merge), labelling, merged freeze, export, evaluation | per the era9b spec | S5 |
 
-### D1. Tests (repo, `ml/detector-data/tests/`, `ml/detector-train/tests/`)
-- T1 manifest builder: refuses to overwrite; era8 lines copied byte-for-byte; OI keeps only CC BY 2.0 and rotation 0; LVIS keeps only licence ids 4/5/7/8; row already in era8 counted not duplicated; `rows_out` and `out` exclusive; dry run writes nothing.
-- T2 splits: OI validation/test and LVIS val rows become public `val`; a train row sharing a Flickr group with a val row is dropped by `_drop_flickr`.
-- T3 verify-fetched: size mismatch, undecodable, EXIF != 1, over `MAX_PIXELS` -> dropped and counted; no retry; sha sidecar written.
-- T4 dedupe: sha256, Flickr id, OI md5 group, dHash <= 6 vs existing and new rows; holdout dHash <= 10 (stored and transposed), Flickr id, OI id, sha -> dropped with the right reason; a distance-11 pair is kept.
-- T5 exhaustiveness: a fetched image with the target class positive and a related class (new `related-classes.json` entry) annotated gets no exhaustive bit for the related class; an unverified OI label gives no exhaustive bit for any class other than the verified ones; a proxy-only class (shower) produces no positives.
-- T6 selection: with the cap too low the rarest-first order keeps the new rare classes and the report shows the evicted common-class images; with the raised cap all candidates are kept; boxes per class never exceed `train_per_class_cap`; seed reproducible.
-- T7 `shared-compare --near-dup-limit`; `--val-from` scores both models on the same renumbered payload, refuses a leaked key, counts near-dup drops, flags `insufficient`.
-- T8 era7/era8/era8b configs export byte-identical (golden); T9 `related-classes.json` schema test (symmetry for the new heater/radiator/towel_radiator entries).
-- T10 `licence_kind`: "No restrictions" (and spacing/case variants) -> `'pd'`; GFDL, "OGL v1.0", "KOGL Type 1", "GPL", "Copyrighted free use", bare "Attribution", any nc/nd token still raise; OI/LVIS URL strings unchanged.
-- T11 commons-fetch (offline fixtures, no network): generic UA header exact and contains no e-mail/host/user name; semaphore never exceeds 2; 429 with `Retry-After` seconds and date waits that long; backoff capped; 8 consecutive throttles stop resumably; author cap, `min_mpix`, block list, extension filter; journal resumes without refetching.
-- T12 provenance: each `provenance_reason` rule (fixture file pages); "No restrictions" + unknown author + no evidence -> `provenance_unverified: true` and the row is still kept; flag reaches `sources.json`, `labelled.json`, `ATTRIBUTION.csv`, `export.json`.
-- T13 candidate separation: holdout cut is deterministic and author-group-safe (no author in both splits); a candidate matching a frozen holdout by dHash <= 10, sha, Flickr id or title series is excluded.
-- T14 init/freeze with `--classes`: scope stored; scope not a subset of the 88 names refused; legacy default equals the stairs names; planted `prelabels.json` still refused; frame exhaustive for other than the scope refused; duplicate `instance_id` in a frame refused.
-- T15 export: two sets with different scopes -> each image's `exhaustive_category_ids` equals its own set scope, no annotation outside it; stale `labels.json` sha of any set refused; planted holdout-close row dropped and counted; commons rows exempt from the cap; era8b single-string config identical to today.
-- T16 trainer: `sets` declaration accepted; a folder not declared, a wrong sha, `val.json`, evaluation mode, `exports/<x>/train.json` mismatch all refused; legacy declaration still works.
-- T17 `ATTRIBUTION.csv` has the `provenance_unverified` column only when a set carries it; NOTICE text lists the scopes present; `write_outputs` still refuses a non-allowed licence before any file is written.
-- T18 head/mosaic: an image whose zone has only scope bits gives no loss for out-of-scope classes (extend `test_head.py` to a non-stairs scope).
-- T19 no network in any test (monkeypatch socket); T20 console output of every new command contains counts and hashes only.
+## Tests (repo; no network in any test; console output of every new command counts/hashes only)
+- T1 builder: refuses overwrite; era8 lines byte-identical; empty `--labels` -> manifest identical to era8; OI keeps CC BY 2.0 and rotation 0; LVIS keeps ids 4/5/7/8; LVIS key-set mismatch fails; already-present row counted; `rows_out` xor `out`; dry run writes nothing.
+- T2 splits: OI validation/test and LVIS val -> public `val`; a train row sharing a Flickr group or same-user key with a val row is handled as specified.
+- T3 verify-fetched: truncated/zero/`.part`, size mismatch, EXIF != 1, over `MAX_PIXELS` dropped and counted; sha sidecar.
+- T4 dedupe/leakage: sha, md5, Flickr id, dHash <= 6 vs existing and new rows; holdout dHash <= 10 (stored + transposed), Flickr id, OI id, sha, title series; distance 11 kept.
+- T5 exhaustiveness: target positive plus related annotation -> no exhaustive bit for the related class; unverified OI label -> no bit; proxy-only class (shower) gives no positives; the IoU > 0.7 double-label count (fan/ceiling_fan) is reported.
+- T6 selection: with no new rows the old algorithm and pin mode select identically; pin mode keeps the old key list exactly on synthetic data, selects new rows with their own counts and `train_new_cap`, reports growth; non-pin cap behaviour; boxes per class <= cap; seed reproducible.
+- T7 `shared-compare --near-dup-limit` (default .05; 7.2 % refused at default, accepted at .08; wired through `train.shared_compare`); `--val-from`: renumbered payload, leaked key refused, dHash drops counted on both sides, owner val included, `insufficient` flags.
+- T8 golden: era7/era8/era8b configs export byte-identical on real-shaped data with the era9 files present and the packaged `related-classes.json`; `public.related`/`public.class_map` default to the legacy paths; changing an era9 file changes only era9 cache keys.
+- T9 `ATTRIBUTION.csv` extended columns only with `public.attribution_extended: true`; `rights_basis` per raw string; LVIS `author_url` from `flickr_url`.
+- T10 `related-classes.era9.json` schema/symmetry (heater/radiator/towel_radiator, fan/ceiling_fan); T11 retention gate (a synthetic old class losing 6 % stops); T12 look-alike counts reported; T13 config validation (unknown keys refused, pin keys required together, paths checked).
+- era9b tests (when started): `licence_kind` "No restrictions" plus refusals; UA identical for API and downloads and free of user/host/e-mail; semaphore <= 2; `Retry-After` seconds/date; backoff cap; resumable stop; provenance rules and evidence snapshot; candidate layout accepted by `read_rows`/`holdout_list`/`load_holdout`; merge (colliding `t0001`, repeated sha, scope subset, `holdout_evals` checked, legacy set unchanged); loader per-frame scope; head/mosaic with a non-stairs scope.
 
 ## Risks
 | risk | mitigation |
 |---|---|
-| Part A shifts the 85-class baseline (cap binding, reshuffle) | A4 cap measurement; GA keeps-share report; shared-compare stop rule; interim era9a isolates Part A from Part B |
-| trash_can/fan/stool dominate and over-fire | rarest-first + 6000 box cap; false-alarm check; optional image cap (Q5); thresholds per class on home frames |
-| look-alike false negatives (heater/radiator) | A3.1 audit, `related-classes.json`, GA.3 counts |
-| OI depiction/group boxes and "Mechanical fan" containing ceiling fans | existing ignore logic; **VERIFY (server)** the OI hierarchy for `/m/02x984l` vs `/m/03ldnb` |
-| Commons supply smaller than R (20-150 usable per class, lower bound) | B0 only runs for still-short classes; depth-2 walk after the first batch; owner photos for the rest |
-| Wikimedia throttling or block with the generic UA | policy in B2; stop and ask, never add contact data silently |
-| unverified-provenance files | flag + ledger + counsel filter; counted in G4 |
-| domain gap (museum, historic, outdoor) | contact-sheet triage; block lists; pre-1960 scans dropped unless clear (Q3) |
-| leakage into the Commons or public val | G1/G2; holdout cut before labelling; union sidecar; `drop_holdout` backstop |
-| labelling quality (shared instance ids, class choice in confusable pairs) | independent auditor on every range; orchestrator duplicate-id check; pilot with owner |
-| tiny holdouts overinterpreted | `insufficient` flag; E02 is the real gate; no adopt verdict from these numbers |
-| generalising the stairs path breaks era8b | G5 golden tests; legacy `labelled.json` without `scope` = stairs names |
+| era9a shifts the old-class baseline | pin mode + retention STOP + per-class floor + G5 on real data; related edits only in NEW files, reported per class |
+| related/proxy edits change old rows' GT | stated openly (A3.1); shared-compare GT mismatches expected and listed |
+| trash_can/fan/stool over-fire or dominate | own per-class cap (6000), growth report, false-alarm check on exhaustive-negative images, thresholds on home frames |
+| look-alike false negatives | LVIS related + OI proxy/hierarchy, GA.3 IoU > 0.7 counts, audit by synonyms/def |
+| local OI box CSVs pre-filtered | S0 checks; re-download (public) if needed |
+| leakage: legacy 7-10, same Flickr user, later holdouts | A3.4 same-user key, G1 information report, era9b <= 10 check at export |
+| tiny fed-class val slices | `insufficient`, E02 as gate, no adopt verdict |
+| Commons throttling/blocking, thin supply, provenance | era9b policy: stop and ask; owner photos; evidence snapshot and flag |
+| generalising the Commons path breaks era8b | merge keeps trainer/config/export shape; legacy sets load unchanged |
 
-## Order of work and stop conditions
-Order: this spec -> architect review -> S0 + S7 in parallel -> S1/S2 -> S3 -> S4 (era9a) while S5/S6 are built and reviewed -> S8 -> S9 -> S10.
-Stop: any G1-G5/GA/GB failure; a licence string outside the allowed set at export; an era8 manifest/class-map sha change; shared-85 mean AP50 drop > 0.02; stairs holdout regression (C3); throttling stop in B2;
-pilot yield of a batch < 40 usable images (stop that batch, ask: owner photos?); the `public prepare` per-class report shows a fed class with < 20 train images after A (look for a mapping bug, `PublicMappingSuspect`).
+## Stop conditions
+Any G1-G5/GA/GB failure; retention < 95 % on any old class; shared-85 mean AP50 delta < -0.02 or a per-class floor breach; stairs holdout regression (stop-and-look); a licence failure at export; a pinned input sha256 changed; a fed class with < 20 train images after A (mapping bug, `PublicMappingSuspect`).
 
-## Open questions for the owner
-1. Class definitions: shower (enclosure/cabin vs head vs both), radiator vs heater vs towel_radiator, water_heater vs combi_boiler, ceiling_light/pendant/led_panel/troffer. Needed before S9 (S7).
-2. Tier 2 (piano, whiteboard, roller_blind, printer, filing_cabinet, speaker, hob, ...): fetch only when A0 shows a gap (proposed), or all?
-3. Pre-1960 historic photos when the object is clear: accept (R Q7)?
-4. Is a 12 percent group-hash carve from OI/LVIS train for tiny classes wanted (needs a `_build` change), or are the official val/test splits plus E02 enough (proposed)?
-5. Per-class image cap for trash_can/fan/stool (default off)?
-6. Owner photos or extra home frames for troffer, linear_light, led_panel, surface_spotlight, combi_boiler, tv_upper_module.
-7. Exact "No restrictions"-style strings: accept only the measured "No restrictions", or also "No known copyright restrictions"?
-8. Two stages (era9a Part A only, then era9b) or one export after Part B (proposed: two; the first is cheap and isolates the effect)?
-9. Roboflow Universe CC BY datasets as a labelled shortcut (R Q6): still no.
+## Open questions needing an owner decision
+1. **Q1 (before S0):** confirm or correct the assumed definitions in A2.3 (radiator vs heater vs towel_radiator, fan vs ceiling_fan, stool incl. bar stool but not ottoman/pouf, trash_can incl. wheelie bins, shower proxy-only in era9a); the shower/enclosure definition before era9b.
+2. Tier 2 classes (piano, whiteboard, roller_blind, printer, filing_cabinet, speaker, ...): fetch only when `gap >= 50` (proposed), or all?
+3. Pre-1960 historic Commons photos when the object is clear (era9b)?
+4. Is a train carve for tiny fed classes wanted (needs a `_build` change), or are official val/test plus E02 enough (proposed)?
+5. Owner photos or extra home frames for troffer, linear_light, led_panel, surface_spotlight, combi_boiler, tv_upper_module.
+6. Accept only the exact string "No restrictions", or also "No known copyright restrictions" (era9b)?
+7. Run era9a (Part A only) first and decide era9b from its results (proposed), or one export after Part B?
 
 ## Could not verify (needs the server)
-- `class-map.json` contents (LVIS/OI ids per class), the real LVIS category ids, the existing LVIS manifest row schema and the existing downloader (neither is in the repo).
-- OI licence/rotation shares per class, the A0 gap per class, the era8b per-class selected counts, whether OI "Mechanical fan" includes "Ceiling fan" in the hierarchy.
-- Which classes truly lack mappings versus caps (R item 2): the premise "never fetched" is the orchestrator's verification, not the repo's.
-- Commons figures are the research's (lower bounds raw, +/- 50 percent usable, depth > 1 not walked); the generic-UA throttling behaviour; the exact `LicenseShortName` spellings beyond "No restrictions".
+`class-map.json` contents and real LVIS ids; the existing LVIS row schema and downloader; whether local OI box CSVs are pre-filtered; per-class OI licence/rotation shares and the `gap` per class; era8b per-class selected counts and the key list for pin mode; whether the OI hierarchy has Ceiling fan under Mechanical fan; whether the checkpoint is selected on val; Wikimedia behaviour with a generic UA; exact Commons `LicenseShortName` spellings beyond "No restrictions"; Commons usable counts are research estimates (lower-bound raw, +/- 50 %).
 
 ## Run log
 (empty; filled when steps run)
