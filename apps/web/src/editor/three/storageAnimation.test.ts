@@ -15,6 +15,14 @@ describe('storageAnimation', () => {
     expect(easeInOutCubic(0.25)).toBeLessThan(0.25);
   });
 
+  it('step allocates nothing per frame: it returns the same record every time', () => {
+    const a = new StorageAnimator([hinge('h'), pull('p')]);
+    a.setTargets({ h: 1, p: 1 }, 0, false);
+    const first = a.step(100);
+    expect(a.step(200)).toBe(first);
+    expect(first.h).toBeGreaterThan(0);
+  });
+
   it('uses 350 / 400 / 300 ms for hinge, slide and pull', () => {
     const run = (g: MotionGroup, to: number) => {
       const a = new StorageAnimator([g]);

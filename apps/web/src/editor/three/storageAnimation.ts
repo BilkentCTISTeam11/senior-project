@@ -37,6 +37,8 @@ interface Tracker {
 
 export class StorageAnimator {
   private readonly trackers: Tracker[];
+  /** Reused by every `step` (a frame loop must not allocate): the same object each time, read before the next step. */
+  private readonly values: Record<string, number> = {};
 
   /** Starts at `initial` (no animation): a remounted or rebuilt open item is simply open. */
   constructor(groups: readonly MotionGroup[], initial: Record<string, number> = {}) {
@@ -65,9 +67,9 @@ export class StorageAnimator {
     this.step(now);
   }
 
-  /** Advances to `now` and returns the current value of every group. */
+  /** Advances to `now` and returns the current value of every group (one shared object, overwritten by the next step). */
   step(now: number): Record<string, number> {
-    const out: Record<string, number> = {};
+    const out = this.values;
     for (const t of this.trackers) {
       if (t.value !== t.to) {
         const p = t.duration <= 0 ? 1 : Math.min(1, Math.max(0, (now - t.start) / t.duration));
