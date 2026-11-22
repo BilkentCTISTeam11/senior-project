@@ -5851,7 +5851,20 @@
       "failedDeadline": "Suggestions could not be prepared",
       "summaryReview_one": "{{count}} object awaits your OK",
       "summaryReview_other": "{{count}} objects await your OK",
-      "undoLast": "Undo this action"
+      "undoLast": "Undo this action",
+      "offer": {
+        "title": "Is it one of these products?",
+        "intro": "Similarity alone is not enough: you pick the right product. If it is none of them, the scanned object keeps its generated model.",
+        "rank": "{{n}}.",
+        "score": "Similarity {{n}}%",
+        "image": "Image",
+        "dimensions": "Size",
+        "categoryColour": "Category/colour",
+        "noValue": "n/a",
+        "choose": "This one",
+        "none": "None of these — keep the generated model",
+        "empty": "No similar product in the catalogue; the generated model stays."
+      }
     },
     "guests": {
       "title": "On top",

@@ -10,7 +10,8 @@ import type { Dims } from '../room-match/core/group.js';
  *       w/d may swap for floor items), the matcher's `sizeEval` raw score;
  *   (3) category + colour: the category compatibility (0 excludes the product) and exp(-dE2000 / 30) of the dominant colours.
  * The score is the weighted mean of the components that exist (a missing colour or missing embeddings renormalise the weights).
- * Above `accept` the match is taken; below it the user is asked to choose among the top candidates. Weights and thresholds are
+ * RS-03: the user always chooses among the top 5 (`decideMatch`, policy `ask`); PR-1's accept threshold remains only for rollback and for
+ * the retrieval metrics. Weights and thresholds are
  * PROVISIONAL and are calibrated on the 20-object evaluation (pre-registered); the false-match rate at the chosen threshold is reported.
  * Pure: embeddings are injected (no model is loaded here), so it runs in CI without any download.
  */
@@ -23,7 +24,7 @@ export interface SimilarityWeights {
 
 /** Provisional (not calibrated): appearance and size dominate as in the matcher's WEIGHTS_PHOTO; category and colour share the rest. */
 export const DEFAULT_SIMILARITY_WEIGHTS: Readonly<SimilarityWeights> = { appearance: 0.45, dimension: 0.3, category: 0.1, colour: 0.15 };
-/** Provisional threshold: at or above it the top candidate is accepted without asking. */
+/** Provisional threshold of PR-1 (policy `threshold`, rollback only) and of the retrieval metrics' "would be accepted" counts. */
 export const DEFAULT_ACCEPT_THRESHOLD = 0.75;
 
 export interface QueryFeatures {
@@ -144,17 +145,64 @@ export function rankCandidates(query: QueryFeatures, candidates: readonly Candid
   return out.sort((a, b) => b.score - a.score || a.components.dimensionErr - b.components.dimensionErr || (a.productId < b.productId ? -1 : a.productId > b.productId ? 1 : 0));
 }
 
-export type MatchDecision = { kind: 'accept'; productId: string; score: number } | { kind: 'ask'; candidates: string[]; topScore: number | null };
+export type MatchPolicy = 'ask' | 'threshold';
+
+/** One row of the "is it one of these?" sheet: the candidate and the three parts of its score, as the user sees them. */
+export interface MatchOfferCandidate {
+  productId: string;
+  /** 1-based rank in the offer. */
+  rank: number;
+  score: number;
+  breakdown: {
+    /** Appearance (image embedding), 0..1; null when no photo was compared. */
+    image: number | null;
+    /** Dimension agreement at scale 1, 0..1, and the mean relative axis error behind it. */
+    dimensions: number;
+    dimensionErr: number;
+    /** Category compatibility 0..1 and colour agreement 0..1 (null without colours), with the colour distance (dE2000). */
+    category: number;
+    colour: number | null;
+    colourDE: number | null;
+  };
+}
+
+export type MatchDecision =
+  | { kind: 'accept'; productId: string; score: number; policy: 'threshold' }
+  /** The user picks one of `candidates` or "none of these" (`none`: the object keeps its generated model, else the box/template). */
+  | { kind: 'ask'; candidates: MatchOfferCandidate[]; topScore: number | null; none: 'generated'; policy: MatchPolicy };
+
+export interface DecideOptions {
+  /** ask (default, RS-03): never accept automatically. threshold: PR-1's rule, kept for rollback (`ROOMSCAN_MATCH_POLICY=threshold`). */
+  policy?: MatchPolicy;
+  threshold?: number;
+  /** How many candidates the user sees (default 5). */
+  ask?: number;
+}
+
+export const OFFER_SIZE = 5;
+
+export function offerCandidates(ranked: readonly SimilarityResult[], n = OFFER_SIZE): MatchOfferCandidate[] {
+  return ranked.slice(0, n).map((r, i) => ({
+    productId: r.productId, rank: i + 1, score: r.score,
+    breakdown: { image: r.components.appearance, dimensions: r.components.dimension, dimensionErr: r.components.dimensionErr, category: r.components.category,
+      colour: r.components.colour, colourDE: r.components.colourDE },
+  }));
+}
 
 /**
- * Founder rule: at or above the threshold the top candidate is taken; below it the user chooses among the top `ask` candidates (none: generate).
- * Without visual evidence (no embedding on either side) nothing is accepted automatically: size and category alone renormalise to a high
- * score for any same-size product of the category.
+ * RS-03 (founder decision after the benchmark, 2026-11-23): the score alone never accepts. In the bench 11 of 12 out-of-catalogue objects
+ * scored at or above 0.75 (look-alikes of other brands/colours, top scores up to 0.97 against 0.88-0.97 in the catalogue), so any threshold
+ * with 0 false matches accepted almost nothing. The user always sees the top 5 with the breakdown and a "none of these" that falls back
+ * to the generated model; the choice is recorded (`recordChoice`) for the calibration of a later identity signal.
+ * `policy: 'threshold'` restores PR-1's rule (accept at or above the threshold, and only with visual evidence).
  */
-export function decideMatch(ranked: readonly SimilarityResult[], threshold = DEFAULT_ACCEPT_THRESHOLD, ask = 5): MatchDecision {
+export function decideMatch(ranked: readonly SimilarityResult[], opts: DecideOptions = {}): MatchDecision {
+  const policy = opts.policy ?? 'ask';
   const top = ranked[0];
-  if (top && top.score >= threshold && top.components.appearance !== null) return { kind: 'accept', productId: top.productId, score: top.score };
-  return { kind: 'ask', candidates: ranked.slice(0, ask).map((r) => r.productId), topScore: top ? top.score : null };
+  if (policy === 'threshold' && top && top.score >= (opts.threshold ?? DEFAULT_ACCEPT_THRESHOLD) && top.components.appearance !== null) {
+    return { kind: 'accept', productId: top.productId, score: top.score, policy };
+  }
+  return { kind: 'ask', candidates: offerCandidates(ranked, opts.ask ?? OFFER_SIZE), topScore: top ? top.score : null, none: 'generated', policy };
 }
 
 export interface RetrievalCase {

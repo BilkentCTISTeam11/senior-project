@@ -46,16 +46,32 @@ describe('RS-01 three-part similarity', () => {
     expect(similarity(query, cand('arm', { category: 'armchair' }), { compat })!.components.category).toBe(0.5);
   });
 
-  it('ranks best first; the founder rule accepts at the threshold and asks below it', () => {
+  it('ranks best first; RS-03: never accepts by default, always the top 5 with the breakdown and "none" (generated)', () => {
     const ranked = rankCandidates(query, [cand('far', { dims: [1.2, 0.8, 0.8] }), cand('same'), cand('grey', { colourLab: [80, 0, 0] }), cand('t', { category: 'table' })], { compat });
     expect(ranked.map((r) => r.productId)).toEqual(['same', 'grey', 'far']);
-    expect(decideMatch(ranked, 0.9)).toEqual({ kind: 'accept', productId: 'same', score: 1 });
-    expect(decideMatch(ranked, 1.01, 2)).toEqual({ kind: 'ask', candidates: ['same', 'grey'], topScore: 1 });
-    expect(decideMatch([], 0.5)).toEqual({ kind: 'ask', candidates: [], topScore: null });
+    // A perfect score is still a question: the bench's look-alikes scored up to 0.97 out of the catalogue.
+    const d = decideMatch(ranked);
+    expect(d.kind).toBe('ask');
+    if (d.kind !== 'ask') throw new Error('ask expected');
+    expect(d).toMatchObject({ topScore: 1, none: 'generated', policy: 'ask' });
+    expect(d.candidates.map((c) => [c.productId, c.rank])).toEqual([['same', 1], ['grey', 2], ['far', 3]]);
+    expect(d.candidates[0]!.breakdown).toEqual({ image: 1, dimensions: 1, dimensionErr: 0, category: 1, colour: 1, colourDE: 0 });
+    expect(d.candidates[1]!.breakdown.colour).toBeLessThan(1);
+    const many = rankCandidates(query, Array.from({ length: 8 }, (_, i) => cand(`p${i}`, { dims: [2 + i * 0.05, 0.85, 0.9] })), { compat });
+    const offer = decideMatch(many);
+    expect(offer.kind === 'ask' && offer.candidates.length).toBe(5);
+    expect(decideMatch([])).toEqual({ kind: 'ask', candidates: [], topScore: null, none: 'generated', policy: 'ask' });
+  });
+
+  it('rollback policy `threshold` keeps PR-1: accept at the threshold with visual evidence, else ask', () => {
+    const ranked = rankCandidates(query, [cand('same'), cand('grey', { colourLab: [80, 0, 0] })], { compat });
+    expect(decideMatch(ranked, { policy: 'threshold', threshold: 0.9 })).toEqual({ kind: 'accept', productId: 'same', score: 1, policy: 'threshold' });
+    const below = decideMatch(ranked, { policy: 'threshold', threshold: 1.01, ask: 1 });
+    expect(below.kind === 'ask' && below.candidates.map((c) => c.productId)).toEqual(['same']);
     // No visual evidence: size + category alone renormalise to 1, but nothing is accepted automatically.
     const blind = rankCandidates({ ...query, embeddings: [], colourLab: null }, [cand('same')], { compat });
     expect(blind[0]!.score).toBe(1);
-    expect(decideMatch(blind, 0.75)).toEqual({ kind: 'ask', candidates: ['same'], topScore: 1 });
+    expect(decideMatch(blind, { policy: 'threshold', threshold: 0.75 }).kind).toBe('ask');
   });
 
   it('retrieval metrics: top-1/top-5 over catalogue objects, false matches over accepted ones, out-of-catalogue accept rate', () => {

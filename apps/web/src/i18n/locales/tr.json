@@ -5844,7 +5844,20 @@
       "failedDeadline": "Öneriler hazırlanamadı",
       "summaryReview_one": "{{count}} eşya onayınızı bekliyor",
       "summaryReview_other": "{{count}} eşya onayınızı bekliyor",
-      "undoLast": "İşlemi geri al"
+      "undoLast": "İşlemi geri al",
+      "offer": {
+        "title": "Bu ürünlerden biri mi?",
+        "intro": "Benzerlik tek başına yetmiyor: doğru ürünü siz seçin. Hiçbiri değilse taranan nesnenin oluşturulan modeli kalır.",
+        "rank": "{{n}}.",
+        "score": "Benzerlik %{{n}}",
+        "image": "Görsel",
+        "dimensions": "Ölçü",
+        "categoryColour": "Kategori/renk",
+        "noValue": "yok",
+        "choose": "Bu",
+        "none": "Hiçbiri — oluşturulan model kalsın",
+        "empty": "Katalogda benzer ürün bulunamadı; oluşturulan model kalır."
+      }
     },
     "guests": {
       "title": "Üzerindekiler",
