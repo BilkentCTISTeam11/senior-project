@@ -99,3 +99,16 @@ describe('ProposeDto brief (AI-12 F6)', () => {
     await expect(body(ProposeDto, { ...ok, brief: 'salon', locale: 'de' })).rejects.toMatchObject({ status: 400 });
   });
 });
+
+
+describe('AI-24 receipt recovery route', () => {
+  it('is a guarded read-only receipt path and delegates without a body', async () => {
+    const handler = AiProposeController.prototype.proposalReceipt;
+    expect(Reflect.getMetadata(PATH_METADATA, handler)).toBe(':id/ai/proposals/:requestKey');
+    expect(Reflect.getMetadata('__guards__', handler)).toContain(AiUserThrottlerGuard);
+    const service = { proposalReceipt: vi.fn(async () => ({ replayed: true })) };
+    const controller = new AiProposeController(service as never, {} as never);
+    await controller.proposalReceipt({ id: 'u1' } as never, 'd1', 'key-1');
+    expect(service.proposalReceipt).toHaveBeenCalledExactlyOnceWith('u1', 'd1', 'key-1');
+  });
+});

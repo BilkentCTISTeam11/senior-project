@@ -14,6 +14,9 @@ import { PrismaService } from '../prisma/prisma.service';
 import { DesignsService } from '../rooms/designs.service';
 import { RoomsModule } from '../rooms/rooms.module';
 import { RoomsService } from '../rooms/rooms.service';
+import { StorageService } from '../storage/storage.service';
+import { ListingDraftController } from './listing-draft/listing-draft.controller';
+import { ListingDraftService } from './listing-draft/listing-draft.service';
 import { SettingsService } from '../settings/settings.service';
 import { AiModule } from './ai.module';
 import { AiClient } from './ai.client';
@@ -52,9 +55,10 @@ const store: AiLeaseStore = { acquire: vi.fn(async () => true), renew: vi.fn(asy
   providers: [
     { provide: AppConfigService, useValue: config },
     { provide: PrismaService, useValue: prisma },
+    { provide: StorageService, useValue: { client: { send: vi.fn() }, bucket: 'test' } },
     { provide: EntitlementsService, useValue: entitlements },
   ],
-  exports: [AppConfigService, PrismaService, EntitlementsService],
+  exports: [AppConfigService, PrismaService, EntitlementsService, StorageService],
 })
 class GlobalFakes {}
 
@@ -93,7 +97,7 @@ describe('AiModule dependency graph (S6)', () => {
   it('resolves the propose service, its pipeline and every provider it needs', () => {
     for (const token of [
       AiProposeService, ProposalPipeline, AiClient, AiUsageService, AiLeaseService, CandidateQueryService, AiUserLimitsService,
-      StyleVocabularyService, RoomDraftService, AiAlternativesService,
+      StyleVocabularyService, RoomDraftService, AiAlternativesService, ListingDraftService,
     ]) {
       expect(moduleRef.get(token, { strict: false }), String(token)).toBeDefined();
     }
@@ -104,9 +108,10 @@ describe('AiModule dependency graph (S6)', () => {
     expect(moduleRef.get(AiUserThrottlerGuard, { strict: false })).toBeInstanceOf(AiUserThrottlerGuard);
   });
 
-  it('resolves both AI controllers (AI-04 propose and AI-05 room draft)', () => {
+  it('resolves the proposal, room and vendor listing controllers', () => {
     expect(moduleRef.get(AiProposeController, { strict: false })).toBeInstanceOf(AiProposeController);
     expect(moduleRef.get(RoomDraftController, { strict: false })).toBeInstanceOf(RoomDraftController);
+    expect(moduleRef.get(ListingDraftController, { strict: false })).toBeInstanceOf(ListingDraftController);
   });
 
   it('exports AiUsageService (and the rest) to a controller outside the module: AdminCostsController resolves', () => {

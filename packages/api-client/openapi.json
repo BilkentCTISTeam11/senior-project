@@ -743,6 +743,28 @@
         ],
         "type": "object"
       },
+      "BriefImageDto": {
+        "properties": {
+          "data": {
+            "description": "Base64 image bytes only (no data URL); at most 4 MB decoded input.",
+            "maxLength": 5592408,
+            "type": "string"
+          },
+          "mediaType": {
+            "enum": [
+              "image/jpeg",
+              "image/png",
+              "image/webp"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "mediaType",
+          "data"
+        ],
+        "type": "object"
+      },
       "BuildingDetailResponse": {
         "properties": {
           "building": {
@@ -10993,6 +11015,64 @@
         },
         "required": [
           "note"
+        ],
+        "type": "object"
+      },
+      "ListingDraftDto": {
+        "properties": {},
+        "type": "object"
+      },
+      "ListingDraftResponseDto": {
+        "properties": {
+          "categoryNote": {
+            "type": "string"
+          },
+          "colours": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "description": {
+            "type": "string"
+          },
+          "materials": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "styleTags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "usage": {
+            "$ref": "#/components/schemas/ListingDraftUsageDto"
+          }
+        },
+        "required": [
+          "description",
+          "colours",
+          "styleTags",
+          "materials",
+          "usage"
+        ],
+        "type": "object"
+      },
+      "ListingDraftUsageDto": {
+        "properties": {
+          "limit": {
+            "type": "number"
+          },
+          "used": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "used",
+          "limit"
         ],
         "type": "object"
       },
@@ -30296,6 +30376,43 @@
         ]
       }
     },
+    "/api/v1/designs/{id}/ai/proposals/{requestKey}": {
+      "get": {
+        "operationId": "AiProposeController_proposalReceipt_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "requestKey",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "ProposalResponse (see AI-04)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Read an owned proposal receipt without resending private photos or starting generation; AI_BUSY while not ready",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
     "/api/v1/designs/{id}/ai/propose": {
       "post": {
         "operationId": "AiProposeController_propose_v1",
@@ -36843,6 +36960,52 @@
           }
         ],
         "summary": "Publish the listing — quota enforced server-side (FR-SUB-03); requires ≥1 image",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/products/{id}/ai/listing-draft": {
+      "post": {
+        "operationId": "ListingDraftController_draft_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ListingDraftDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListingDraftResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Draft a Turkish listing description and tags; nothing is saved to the product",
         "tags": [
           "vendor"
         ]
