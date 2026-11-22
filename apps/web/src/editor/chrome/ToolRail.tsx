@@ -16,6 +16,7 @@ import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { type Sheet, useEditorStore } from '../editor.store';
 import { type MeasurementKind } from '../measure';
+import { hubEnabled } from '../customDesignTypes';
 import { useMediaQuery } from '../../lib/useMediaQuery';
 import { LowLightDot, useLowLight } from '../defaultSpotsUi';
 import { DropdownMenu, MenuItem, MenuSeparator } from './DropdownMenu';
@@ -95,6 +96,8 @@ export function ToolRail() {
   const wide = useMediaQuery('(min-width: 768px)');
   const canPlace = mode !== 'FLOOR_PLAN';
   const kitchenEnabled = useEditorStore((s) => s.customFurnitureEnabled && !s.readOnly);
+  // CV3-09h: with a storage flag on the entry opens the "Özel tasarım" hub; with only the kitchen flag it opens the kitchen sheet as before.
+  const hub = useEditorStore((s) => hubEnabled({ customFurniture: s.customFurnitureEnabled, customStorage: s.customStorageEnabled }));
   // The dot is visual only; the trigger is described by the same state for screen readers (its name stays "Özelleştir").
   const { low } = useLowLight();
   const lowLightId = useId();
@@ -144,9 +147,10 @@ export function ToolRail() {
               // CV3-05a OD1: the Mutfak tool (flag on and editable only).
               <MenuItem
                 icon={<PencilRuler className="size-4 text-ink-500" aria-hidden />}
-                active={sheet === 'kitchen'}
+                active={sheet === 'kitchen' || sheet === 'customDesign'}
                 onClick={() => {
-                  openSheet(sheet === 'kitchen' ? null : 'kitchen');
+                  if (hub) openSheet(sheet === 'customDesign' ? null : 'customDesign');
+                  else openSheet(sheet === 'kitchen' ? null : 'kitchen');
                   close();
                 }}
               >

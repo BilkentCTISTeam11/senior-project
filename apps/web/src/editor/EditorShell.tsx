@@ -31,6 +31,8 @@ import { FloorPlanView } from './FloorPlanView';
 import { AiPreviewBanner, AiRuntime, AiSheet, AiStatusPill } from './sheets/AiSheet';
 import { CatalogSheet } from './sheets/CatalogSheet';
 import { KitchenSheet } from './KitchenSheet';
+import { CustomDesignHub } from './CustomDesignHub';
+import { StorageSheet } from './StorageSheet';
 import { KitchenModuleSheet } from './KitchenModuleSheet';
 import { KitchenAnnouncer } from './KitchenAnnouncer';
 import { StorageLifecycle } from './StorageLifecycle';
@@ -385,7 +387,14 @@ export function EditorShell({
           store.sheet === 'structures' ||
           store.sheet === 'lighting') && <RoomSheet tab={store.sheet} onClose={closeSheet} />}
       {!readOnly && !walking && store.sheet === 'variant' && <VariantSheet onClose={closeSheet} />}
-      {!readOnly && !walking && store.sheet === 'kitchen' && store.customFurnitureEnabled && <KitchenSheet onClose={closeSheet} onSave={onSave} />}
+      {/* CV3-09h: the storage tool runs on the kitchen sheet's shell (`sheet === 'kitchen'` with `storageTool`); the hub is its own sheet. */}
+      {!readOnly && !walking && store.sheet === 'customDesign' && store.customFurnitureEnabled && <CustomDesignHub onClose={closeSheet} />}
+      {!readOnly && !walking && store.sheet === 'kitchen' && store.customFurnitureEnabled && store.storageTool && store.customStorageEnabled && (
+        <StorageSheet onClose={closeSheet} onSave={onSave} />
+      )}
+      {!readOnly && !walking && store.sheet === 'kitchen' && store.customFurnitureEnabled && !(store.storageTool && store.customStorageEnabled) && (
+        <KitchenSheet onClose={closeSheet} onSave={onSave} />
+      )}
       {!readOnly && !walking && store.kitchenModule && store.customFurnitureEnabled && <KitchenModuleSheet id={store.kitchenModule} />}
       {!readOnly && !walking && store.kitchenPicker && store.customFurnitureEnabled && (
         <PickerBoundary key={`${store.kitchenPicker.kind}:${store.kitchenPicker.scope}:${store.kitchenPicker.moduleId ?? store.kitchenPicker.runId ?? ''}`}>

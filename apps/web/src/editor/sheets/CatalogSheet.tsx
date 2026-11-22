@@ -3,7 +3,7 @@ import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } f
 import { useDebouncedValue } from '../../lib/useDebouncedValue';
 import { useTranslation } from 'react-i18next';
 import { countedPlacements } from '@keyif/scene-engine';
-import { BrickWall, ChefHat, ChevronLeft } from 'lucide-react';
+import { BrickWall, ChefHat, ChevronLeft, Shirt } from 'lucide-react';
 import { formatPrice, type ProductCard, useInfiniteProducts } from '../../catalog/catalog.api';
 import { type CategoryNode, useCategoryTree } from '../../catalog/categories.api';
 import { Chip, ChipRow } from '../../components/ui/Chip';
@@ -24,6 +24,8 @@ import { useCatalogScrollMemory } from './useCatalogScrollMemory';
 
 /** The catalogue's kitchen root (seed `mutfak`): its top shows the "Mutfak tasarla" card. */
 const KITCHEN_BRANCH = 'mutfak';
+/** CV3-09 §7.1: "Dolap tasarla" sits at the top of the storage branch. */
+const STORAGE_BRANCH = 'depolama';
 
 interface Props {
   onClose: () => void;
@@ -198,6 +200,7 @@ export function CatalogSheet({
     collapseSeries,
   });
   const kitchenEnabled = useEditorStore((s) => s.customFurnitureEnabled && !s.readOnly);
+  const storageEnabled = useEditorStore((s) => s.customFurnitureEnabled && s.customStorageEnabled && !s.readOnly);
   const addItem = useEditorStore((s) => s.addItem);
   const addCurtainToLayer = useEditorStore((s) => s.addCurtainToLayer);
   const layerCount = useEditorStore((s) => s.scene?.curtainRails?.find((r) => r.id === layer?.railId)?.layers?.length ?? 1);
@@ -646,6 +649,21 @@ export function CatalogSheet({
           <span>
             <span className="block text-sm font-semibold text-ink-950">{t('editor.kitchen.card.title')}</span>
             <span className="block text-xs text-ink-700">{t('editor.kitchen.card.body')}</span>
+          </span>
+        </button>
+      )}
+      {mode === 'add' && storageEnabled && path[0]?.slug === STORAGE_BRANCH && (
+        // CV3-09h: "Dolap tasarla" at the top of the Depolama branch opens the storage tool (wardrobe first; the setup step offers the rest).
+        <button
+          type="button"
+          data-testid="storage-design-card"
+          onClick={() => useEditorStore.getState().openStorageTool('wardrobe-hinged')}
+          className="mb-3 flex w-full items-center gap-3 rounded-xl bg-emerald-50 p-3 text-left ring-1 ring-emerald-500 hover:bg-emerald-100"
+        >
+          <Shirt className="size-6 shrink-0 text-emerald-700" aria-hidden />
+          <span>
+            <span className="block text-sm font-semibold text-ink-950">{t('editor.storage.card.title')}</span>
+            <span className="block text-xs text-ink-700">{t('editor.storage.card.body')}</span>
           </span>
         </button>
       )}
