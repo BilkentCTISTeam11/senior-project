@@ -495,7 +495,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Create a template product (price 0, mutfak-modulu, platform owner) with revision 1, moderated at write */
+        /** Create a template product (price 0, the reserved leaf of the line kind, platform owner) with revision 1, moderated at write */
         post: operations["AdminConfigLinesController_createTemplate_v1"];
         delete?: never;
         options?: never;
@@ -2931,7 +2931,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The palette of an ACTIVE line: non-hidden options and placeable templates with current revisions (flag on only) */
+        /** The palette of an ACTIVE line: non-hidden options and placeable templates with current revisions (flag on only; a STORAGE line also needs CUSTOM_STORAGE_ENABLED) */
         get: operations["ConfigLinesController_palette_v1"];
         put?: never;
         post?: never;

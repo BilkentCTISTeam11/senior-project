@@ -22946,7 +22946,7 @@
             "bearer": []
           }
         ],
-        "summary": "Create a template product (price 0, mutfak-modulu, platform owner) with revision 1, moderated at write",
+        "summary": "Create a template product (price 0, the reserved leaf of the line kind, platform owner) with revision 1, moderated at write",
         "tags": [
           "admin"
         ]
@@ -29714,7 +29714,7 @@
             "bearer": []
           }
         ],
-        "summary": "The palette of an ACTIVE line: non-hidden options and placeable templates with current revisions (flag on only)",
+        "summary": "The palette of an ACTIVE line: non-hidden options and placeable templates with current revisions (flag on only; a STORAGE line also needs CUSTOM_STORAGE_ENABLED)",
         "tags": [
           "config-lines"
         ]

@@ -30,8 +30,18 @@ describe('CV3-09f storage line: leaf, admin v2 write path, seed', () => {
   const wardrobe = data.templates.find((x) => x.seedKey === 'gardirop-kapakli')!;
   const filler = data.templates.find((x) => x.seedKey === 'dolap-dolgu')!;
   const copy = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
-  const wardrobePayload = (change: (p: any) => void = () => undefined) => {
-    const p = copy(wardrobe.rawPayload) as any;
+  interface Interior {
+    bays: { min: number; max: number };
+    fronts: string[];
+    zonesMax: number;
+    layout?: string;
+    default: { bays: { zones: { h?: number; n?: number; front: string }[] }[] };
+  }
+  interface Payload extends Record<string, unknown> {
+    interior: Interior;
+  }
+  const wardrobePayload = (change: (p: Payload) => void = () => undefined) => {
+    const p = copy(wardrobe.rawPayload) as unknown as Payload;
     change(p);
     return p;
   };
@@ -149,7 +159,7 @@ describe('CV3-09f storage line: leaf, admin v2 write path, seed', () => {
 
     it('appends a version 2 revision from baseRev; a stale base is 409; the revision keeps payload version 2', async () => {
       const next = wardrobePayload((p) => {
-        p.interior.default.bays[0].zones[2].n = 1;
+        p.interior.default.bays[0]!.zones[2]!.n = 1;
       });
       const res = await t.http().post(`${api}/admin/config-templates/${templateId}/revisions`).set(bearer(admin)).send({ baseRev: 1, payload: next }).expect(201);
       expect(res.body).toMatchObject({ productId: templateId, currentRev: 2 });
@@ -170,7 +180,7 @@ describe('CV3-09f storage line: leaf, admin v2 write path, seed', () => {
 
     it('refuses bad payloads and bad interiors with 422 CONFIG_PAYLOAD_INVALID, on create and on revise', async () => {
       const noInterior = wardrobePayload((p) => {
-        delete p.interior;
+        delete (p as { interior?: Interior }).interior;
       });
       expect(issues(await create(lineId, { payload: noInterior }).expect(422))).toEqual(expect.arrayContaining([{ path: 'interior', code: 'interior-required' }]));
       // A kitchen-shaped (version 1) payload for the filler may not carry an interior.
@@ -179,25 +189,29 @@ describe('CV3-09f storage line: leaf, admin v2 write path, seed', () => {
       // The declaration contradicts itself: min > max bays, a default outside the declared fronts and kinds, zones over the maximum.
       expect(issues(await create(lineId, { payload: wardrobePayload((p) => { p.interior.bays = { min: 2, max: 1 }; }) }).expect(422))).toEqual(expect.arrayContaining([{ path: 'interior.bays', code: 'range-inverted' }]));
       expect(issues(await create(lineId, { payload: wardrobePayload((p) => { p.interior.fronts = ['OPEN']; }) }).expect(422))).toEqual(
-        expect.arrayContaining([{ path: 'interior.default.bays[0].zones[0]', code: 'default-invalid' }]),
+        expect.arrayContaining([{ path: 'interior.default.bays[0]!.zones[0]!', code: 'default-invalid' }]),
       );
       expect(issues(await create(lineId, { payload: wardrobePayload((p) => { p.interior.zonesMax = 2; }) }).expect(422))).toEqual(expect.arrayContaining([{ path: 'interior.default.bays[0].zones', code: 'default-invalid' }]));
       // The shape: an unknown interior key and a zone without its front default are schema errors.
       expect((await create(lineId, { payload: wardrobePayload((p) => { p.interior.layout = 'x'; }) }).expect(422)).body.code).toBe('CONFIG_PAYLOAD_INVALID');
       // The default interior is not buildable: two drawers in 0.20 m, under the 0.12 m each of the engine (feasibility names the first failing combination).
-      const infeasible = await create(lineId, { payload: wardrobePayload((p) => { p.interior.default.bays[0].zones[0].h = 200; }) }).expect(422);
+      const infeasible = await create(lineId, { payload: wardrobePayload((p) => { p.interior.default.bays[0]!.zones[0]!.h = 200; }) }).expect(422);
       expect(issues(infeasible)).toEqual([{ path: 'feasibility', code: 'zone-height' }]);
       expect(infeasible.body.details.infeasible).toMatchObject({ reason: 'zone-height', part: 'b1z1' });
       // A zone height above what its kind allows, and a sliding template whose default has a door front.
       const slidingTemplate = data.templates.find((x) => x.seedKey === 'gardirop-surgulu')!;
-      const slidingBody = (change: (p: any) => void) => ({ name: `Surgulu ${stamp}`, moduleType: 'STORAGE_SLIDING', width: slidingTemplate.width, height: slidingTemplate.height, depth: slidingTemplate.depth, payload: (() => { const p = copy(slidingTemplate.rawPayload) as any; change(p); return p; })() });
+      const slidingBody = (change: (p: Payload) => void) => {
+        const p = copy(slidingTemplate.rawPayload) as unknown as Payload;
+        change(p);
+        return { name: `Surgulu ${stamp}`, moduleType: 'STORAGE_SLIDING', width: slidingTemplate.width, height: slidingTemplate.height, depth: slidingTemplate.depth, payload: p };
+      };
       await create(lineId, slidingBody(() => undefined)).expect(201);
-      const sliding = await create(lineId, slidingBody((p) => { p.interior.fronts = ['OPEN', 'DOOR']; p.interior.default.bays[0].zones[0].front = 'DOOR'; })).expect(422);
+      const sliding = await create(lineId, slidingBody((p) => { p.interior.fronts = ['OPEN', 'DOOR']; p.interior.default.bays[0]!.zones[0]!.front = 'DOOR'; })).expect(422);
       expect(issues(sliding)).toEqual([{ path: 'feasibility', code: 'zone-front' }]);
       // The same rules on the revision path: an infeasible interior is refused and writes no revision.
       const revs = () => t.prisma.productConfigTemplateRev.count({ where: { productId: templateId } });
       const count = await revs();
-      const bad = await t.http().post(`${api}/admin/config-templates/${templateId}/revisions`).set(bearer(admin)).send({ baseRev: 2, payload: wardrobePayload((p) => { p.interior.default.bays[0].zones[0].h = 200; }) }).expect(422);
+      const bad = await t.http().post(`${api}/admin/config-templates/${templateId}/revisions`).set(bearer(admin)).send({ baseRev: 2, payload: wardrobePayload((p) => { p.interior.default.bays[0]!.zones[0]!.h = 200; }) }).expect(422);
       expect(issues(bad)).toEqual([{ path: 'feasibility', code: 'zone-height' }]);
       expect(await revs()).toBe(count);
     });
