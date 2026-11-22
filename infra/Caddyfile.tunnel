@@ -14,6 +14,16 @@
 	}
 }
 
+# SEO-02: the SPA shell exactly as the catch-all serves it, for the server-rendered pages' fallbacks.
+(spa_shell) {
+	root * /srv/web
+	rewrite * /index.html
+	file_server {
+		status 200
+	}
+	header Cache-Control "public, max-age=0, must-revalidate"
+}
+
 :80 {
 	encode zstd gzip
 
@@ -63,6 +73,30 @@ Disallow: /
 		}
 	}
 
+	# SEO-02: product and vendor store pages come from the API: the SPA's own index.html with the page's title, description,
+	# canonical, Open Graph and JSON-LD, and a content block in #root that React replaces. The same bytes for every client.
+	# Never worse than the plain SPA: anything but the API's own HTML (a 5xx, a JSON 4xx such as 429) and an unreachable API
+	# (handle_errors below) serve the static index.html exactly like the catch-all. An unknown slug is the API's HTML 404.
+	@seoPage path_regexp seoPage ^/(p|v)/[^/]+/?$
+	handle @seoPage {
+		rewrite * /api/v1/seo/pages{path}
+		reverse_proxy api:3000 {
+			header_up X-Forwarded-For {client_ip}
+			header_up X-Forwarded-Proto https
+			@seoServerError status 5xx
+			handle_response @seoServerError {
+				import spa_shell
+			}
+			@seoJsonError {
+				status 4xx
+				header Content-Type application/json*
+			}
+			handle_response @seoJsonError {
+				import spa_shell
+			}
+		}
+	}
+
 	# Everything else is the SPA; unknown paths fall back to index.html for the client router.
 	handle {
 		root * /srv/web
@@ -71,6 +105,14 @@ Disallow: /
 		header Cache-Control "public, max-age=0, must-revalidate"
 		@assets path /assets/*
 		header @assets Cache-Control "public, max-age=31536000, immutable"
+	}
+
+	# SEO-02: the API is down or unreachable (a proxy error, not a response): a product or vendor page still gets the SPA.
+	handle_errors {
+		@seoPageError expression `{http.request.orig_uri.path}.matches("^/(p|v)/[^/]+/?$")`
+		handle @seoPageError {
+			import spa_shell
+		}
 	}
 
 	header {

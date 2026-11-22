@@ -13,6 +13,7 @@ import { VendorSurfaceTexturesController } from './vendor-surface-textures.contr
 import { VendorProductsController } from './vendor-products.controller';
 import { VendorsPublicController } from './vendors-public.controller';
 import { SeoController } from './seo.controller';
+import { SeoPagesController } from './seo-pages.controller';
 
 @Module({
   controllers: [
@@ -26,6 +27,7 @@ import { SeoController } from './seo.controller';
     FavoritesController,
     HomeController,
     SeoController,
+    SeoPagesController,
   ],
   providers: [ProductsService, CreditsService, FavoritesService, HomeService],
   exports: [ProductsService, HomeService],

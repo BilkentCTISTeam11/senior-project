@@ -8,10 +8,38 @@ import { PrismaService } from '../prisma/prisma.service';
 export const SITEMAP_STATIC_PATHS = ['/', '/search', '/map', '/credits', '/privacy'];
 const PRIVATE_PREFIXES = ['/api/', '/docs', '/admin', '/vendor', '/share/', '/embed/', '/rooms', '/homes', '/buildings', '/dev/'];
 
-/** SEO-01: crawl policy. Until launch (SEO_INDEXING=false) every crawler is kept out of the whole site. */
-export function robotsTxt(indexing: boolean, base: string): string {
+/**
+ * SEO-02: AI search and user-initiated retrieval agents (they cite and link the page). Names as their operators document them
+ * (checked 2026-11-22): developers.openai.com/api/docs/bots, support.claude.com/en/articles/8896518, docs.perplexity.ai/guides/bots.
+ */
+export const AI_SEARCH_AGENTS = ['OAI-SearchBot', 'ChatGPT-User', 'Claude-SearchBot', 'Claude-User', 'PerplexityBot', 'Perplexity-User'];
+
+/**
+ * SEO-02: crawlers (or robots.txt tokens) that collect content for model training, kept out unless SEO_AI_TRAINING=true.
+ * GPTBot (OpenAI), ClaudeBot (Anthropic), Google-Extended (developers.google.com common crawlers), CCBot (commoncrawl.org/ccbot),
+ * Applebot-Extended (support.apple.com/en-us/119829), meta-externalagent (developers.facebook.com web-crawlers). Bytespider
+ * (ByteDance) has no operator documentation; the token is the one its user agent string carries.
+ */
+export const AI_TRAINING_AGENTS = ['GPTBot', 'ClaudeBot', 'Google-Extended', 'CCBot', 'Applebot-Extended', 'Bytespider', 'meta-externalagent'];
+
+/**
+ * SEO-01/02: crawl policy. Until launch (SEO_INDEXING=false) every crawler is kept out of the whole site. After launch a crawler
+ * obeys only the most specific group naming it (RFC 9309), so the AI search group repeats the private disallows.
+ */
+export function robotsTxt(indexing: boolean, base: string, aiTraining = false): string {
   if (!indexing) return 'User-agent: *\nDisallow: /\n';
-  return ['User-agent: *', 'Allow: /', ...PRIVATE_PREFIXES.map((p) => `Disallow: ${p}`), '', `Sitemap: ${base}/sitemap.xml`, ''].join('\n');
+  const open = ['Allow: /', ...PRIVATE_PREFIXES.map((p) => `Disallow: ${p}`)];
+  return [
+    'User-agent: *',
+    ...open,
+    '',
+    ...AI_SEARCH_AGENTS.map((a) => `User-agent: ${a}`),
+    ...open,
+    '',
+    ...(aiTraining ? [] : [...AI_TRAINING_AGENTS.map((a) => `User-agent: ${a}`), 'Disallow: /', '']),
+    `Sitemap: ${base}/sitemap.xml`,
+    '',
+  ].join('\n');
 }
 
 const esc = (s: string) =>
@@ -53,7 +81,7 @@ export class SeoController {
   @Header('Content-Type', 'text/plain; charset=utf-8')
   @Header('Cache-Control', 'public, max-age=3600')
   robots(): string {
-    return robotsTxt(this.indexing(), this.base());
+    return robotsTxt(this.indexing(), this.base(), Boolean(this.config.get('SEO_AI_TRAINING')));
   }
 
   @Public()
