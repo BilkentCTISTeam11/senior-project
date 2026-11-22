@@ -19,6 +19,7 @@ import { requestLampShadowRefresh } from './lampShadows';
 import { toGeometry } from './meshData';
 import { useRecessMasks } from './useRecessMasks';
 import { useInRunPickBox } from './configuredPickBox';
+import { StorageItemMesh } from './StorageItemMesh';
 
 /** What a configured module is drawn from, and the keys that decide when its geometry and its materials are rebuilt. */
 export interface ConfiguredModulePlan {
@@ -163,7 +164,13 @@ export function ConfiguredItemMesh({
     () => (config ? configuredModulePlan(entry, item.productId, config, inRun) : null),
     [entry, item.productId, config, inRun],
   );
-  return plan ? <ConfiguredModule plan={plan} cutouts={cutouts} fallback={fallback} /> : <>{fallback}</>;
+  if (!plan) return <>{fallback}</>;
+  // CV3-09 §7.3: a storage module (it carries a resolved interior) opens and closes; kitchen modules and storage fillers do not.
+  return plan.input.interior ? (
+    <StorageItemMesh item={item} plan={plan} cutouts={cutouts} fallback={fallback} />
+  ) : (
+    <ConfiguredModule plan={plan} cutouts={cutouts} fallback={fallback} />
+  );
 }
 
 function ConfiguredModule({

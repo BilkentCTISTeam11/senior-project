@@ -1,0 +1,189 @@
+import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useReducer, useRef } from 'react';
+import { Group, type MeshBasicMaterial } from 'three';
+import { carcassLayout, closedStorageFilter, partAtFace, storageMotion, type MaterialSlot, type RecessCutout } from '@keyif/scene-engine';
+import { type PlacedItem } from '@keyif/scene-schema';
+import { useEditorStore } from '../editor.store';
+import { isEntryOpen, useStorageView } from '../storageView.store';
+import { type ConfiguredModulePlan } from './ConfiguredItemMesh';
+import { useInRunPickBox } from './configuredPickBox';
+import { createCabinetMaterial } from './cabinetMaterials';
+import { requestLampShadowRefresh } from './lampShadows';
+import { useRecessMasks } from './useRecessMasks';
+import { prefersReducedMotion, StorageAnimator, targetsOf } from './storageAnimation';
+import { StorageFill } from './storageFillState';
+import { requestFillCap, StorageFillLayer } from './StorageFillLayer';
+import { applyPose, buildClosed, buildOpen, groupAtHit, variantsUsed, type StorageBuild, type VariantMaterials } from './storageMeshes';
+import { storagePerf } from './storagePerf';
+
+/** A tap that moved more than this (px) was a drag, not a tap. */
+const TAP_SLOP_PX = 6;
+
+const optionString = (value: unknown) => (typeof value === 'string' ? value : undefined);
+
+/**
+ * CV3-09 §7.3/§7.4 — a storage module: closed = one merged mesh per material variant (interior behind opaque fronts culled);
+ * open = a static mesh plus one group per motion group, only while any group is open or still moving. The item is one selectable
+ * object in both. Open and close animate (`storageAnimation`), with progress in refs: the one `useFrame` returns at once when every
+ * group is at its target, so an idle open item costs nothing. Tapping a front of the already selected item toggles its group.
+ * Lives inside the item's Draggable group, so fade, outline, hover and drag work as for any item.
+ */
+export function StorageItemMesh({ item, plan, cutouts, fallback }: { item: PlacedItem; plan: ConfiguredModulePlan; cutouts: readonly RecessCutout[]; fallback: ReactNode }) {
+  const { geometryKey, finishKey, input } = plan;
+  const invalidate = useThree((s) => s.invalidate);
+  const gl = useThree((s) => s.gl);
+  const [, rerender] = useReducer((n: number) => n + 1, 0);
+
+  const layout = useMemo(() => {
+    const l = carcassLayout(plan.input);
+    return l.issues.length || !l.parts.length ? null : l;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `geometryKey` names every input the layout reads
+  }, [geometryKey]);
+  const motion = useMemo(() => (layout ? storageMotion(layout, input.interior) : []), [layout, input.interior]);
+  const entry = useStorageView((s) => s.open[item.id]);
+  const wantOpen = isEntryOpen(entry);
+
+  // The view store learns the groups from here (toolbar, actions); the item's entry is dropped when the item goes (I2).
+  useEffect(() => {
+    useStorageView.getState().register(item.id, motion);
+  }, [item.id, motion]);
+  useEffect(() => () => useStorageView.getState().forget(item.id), [item.id]);
+
+  // A rebuilt item (resize, remount) starts at its targets: an open module stays open without replaying the swing.
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- rebuilt with the motion groups only; targets are applied by the effect below
+  const animator = useMemo(() => new StorageAnimator(motion, targetsOf(motion, useStorageView.getState().open[item.id])), [motion]);
+  const poses = useRef<Record<string, number>>({});
+
+  // Materials: one per variant the parts use; owned here, released on change and on unmount (shared maps never).
+  const used = useMemo(() => (layout ? variantsUsed(layout.parts) : []), [layout]);
+  const materials = useMemo<VariantMaterials>(() => {
+    const out: VariantMaterials = {};
+    for (const variant of used) {
+      const look = variant === 'inset' ? plan.extraLooks?.inset : variant === 'mirror' ? plan.extraLooks?.mirror : plan.looks[variant as MaterialSlot];
+      if (look) out[variant] = createCabinetMaterial(look);
+    }
+    return out;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `finishKey` names every input the materials read
+  }, [finishKey, used]);
+  useEffect(() => () => Object.values(materials).forEach((m) => m.dispose()), [materials]);
+
+  // The representation: the open one is built while any group is open or still moving (read from the animator, so the closing
+  // swing finishes before the swap back; the frame loop re-renders once when it has).
+  const showOpen = layout !== null && (wantOpen || !animator.closed);
+  const closedBuild = useMemo<StorageBuild | null>(() => {
+    if (!layout || !input.interior) return null;
+    const behindPanels = input.moduleType === 'STORAGE_SLIDING' && input.options.panelMix !== 'alt-glass';
+    return buildClosed(layout.parts, closedStorageFilter(input.interior, behindPanels), materials);
+  }, [layout, input.interior, input.moduleType, input.options.panelMix, materials]);
+  const openBuild = useMemo<StorageBuild | null>(() => (layout && showOpen ? buildOpen(layout.parts, motion, materials) : null), [layout, showOpen, motion, materials]);
+  useEffect(() => () => closedBuild?.geometries.forEach((g) => g.dispose()), [closedBuild]);
+  useEffect(() => () => openBuild?.geometries.forEach((g) => g.dispose()), [openBuild]);
+  const active = showOpen && openBuild ? openBuild : closedBuild;
+  useEffect(() => {
+    requestLampShadowRefresh();
+  }, [active]);
+
+  // The fill: persists across the swap; rebuilt with the geometry or the decor option.
+  const decor = input.options.decor === 'none' ? 'none' : 'auto';
+  const glassTint = optionString(input.options.glassTint);
+  const fill = useMemo(() => {
+    if (!layout || !input.interior) return null;
+    const behindPanels = input.moduleType === 'STORAGE_SLIDING' && input.options.panelMix !== 'alt-glass';
+    return new StorageFill({ parts: layout.parts, interior: input.interior, groups: motion, seed: item.id, decor, behindPanels, glassTint });
+  }, [layout, input.interior, input.moduleType, input.options.panelMix, motion, item.id, decor, glassTint]);
+  useEffect(() => () => fill?.dispose(), [fill]);
+  useLayoutEffect(() => {
+    if (!fill) return;
+    fill.update(animator.step(performance.now()));
+    requestFillCap();
+  }, [fill, animator]);
+
+  // Poses of a freshly built open representation (its groups start at rest).
+  useLayoutEffect(() => {
+    if (!openBuild) return;
+    const values = animator.step(performance.now());
+    for (const g of motion) {
+      const holder = openBuild.groups.get(g.key);
+      if (holder) applyPose(holder, g, values[g.key] ?? 0);
+    }
+  }, [openBuild, animator, motion]);
+
+  const openRef = useRef<StorageBuild | null>(null);
+  const fillRef = useRef<StorageFill | null>(null);
+  useLayoutEffect(() => {
+    openRef.current = openBuild;
+    fillRef.current = fill;
+  }, [openBuild, fill]);
+
+  // A new target: start (or redirect) the transition from where it is; reduced motion is read now, live.
+  useEffect(() => {
+    animator.setTargets(targetsOf(motion, entry), performance.now(), prefersReducedMotion());
+    // Reduced motion (or a no-op change) lands at once and leaves the frame loop idle: write that pose here.
+    if (animator.idle) {
+      const values = animator.step(performance.now());
+      const build = openRef.current;
+      if (build) for (const g of motion) applyPose(build.groups.get(g.key)!, g, values[g.key] ?? 0);
+      fillRef.current?.update(values);
+    }
+    invalidate();
+  }, [animator, motion, entry, invalidate]);
+
+  useEffect(() => {
+    storagePerf.attach(() => ({ calls: gl.info.render.calls, triangles: gl.info.render.triangles }));
+  }, [gl]);
+
+  useFrame((_, delta) => {
+    if (animator.idle) {
+      // At rest: the closed representation comes back once the last group has settled shut (one render).
+      if (openBuild && animator.closed && !isEntryOpen(useStorageView.getState().open[item.id])) rerender();
+      return;
+    }
+    const values = animator.step(performance.now());
+    poses.current = values;
+    if (openBuild) for (const g of motion) applyPose(openBuild.groups.get(g.key)!, g, values[g.key] ?? 0);
+    if (fill) {
+      const before = fill.wanted;
+      fill.update(values);
+      if (fill.wanted !== before) requestFillCap();
+    }
+    storagePerf.frame(delta * 1000);
+    invalidate();
+    if (animator.idle && animator.closed) rerender();
+  });
+
+  // Recess masks and the in-run pick stand-in follow the representation on screen.
+  useRecessMasks(active?.root ?? null, cutouts);
+  const idleRoot = useMemo(() => new Group(), []);
+  const pickBox = useInRunPickBox(active?.root ?? idleRoot, input, cutouts);
+  useEffect(
+    () => () => {
+      pickBox?.geometry.dispose();
+      (pickBox?.material as MeshBasicMaterial | undefined)?.dispose();
+    },
+    [pickBox],
+  );
+
+  // Tap on a front of the item that was already selected when the pointer went down toggles that group; the first tap on an
+  // unselected item only selects it, and a drag still moves the module.
+  const wasSelected = useRef(false);
+  const onPointerDown = () => {
+    wasSelected.current = useEditorStore.getState().selectedId === item.id;
+  };
+  const onClick = (event: ThreeEvent<MouseEvent>) => {
+    const armed = wasSelected.current;
+    wasSelected.current = false;
+    if (!armed || event.delta > TAP_SLOP_PX) return;
+    const s = useEditorStore.getState();
+    if (s.selectedId !== item.id || s.dragging) return;
+    const group = groupAtHit(event.object, event.faceIndex, partAtFace);
+    if (group) useStorageView.getState().toggleGroup(item.id, group);
+  };
+
+  if (!active) return <>{fallback}</>;
+  return (
+    <group name="storage-item" onPointerDown={onPointerDown} onClick={onClick}>
+      <primitive object={active.root} />
+      {fill && <StorageFillLayer fill={fill} />}
+    </group>
+  );
+}
