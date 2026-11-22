@@ -2,7 +2,8 @@
 import { readFile } from 'node:fs/promises';
 import sharp from 'sharp';
 import type { BlueprintSize } from '@keyif/scene-engine/blueprint';
-import { runBlenderLocal } from '../blender/runner.js';
+import { runBlenderLocal, type BlenderLocalRun } from '../blender/runner.js';
+import { blenderGpuSettingsFromEnv, runWithBlenderGpu, type BlenderGpuSettings } from '../blender/gpu.js';
 import { buildParametricBox, normalizeGlb, readGlb, writeGlb } from '../glb.js';
 import { closeupArgument, type CloseupFrame } from './closeups.js';
 
@@ -17,9 +18,16 @@ export interface RenderOptions {
   samples: number;
   timeoutMs?: number;
   signal?: AbortSignal;
+  /** Cycles device (default: BLENDER_GPU / BLENDER_GPU_DEVICES / BLENDER_GPU_MIN_FREE_MB from the environment). */
+  gpu?: BlenderGpuSettings;
 }
 
 const script = () => readFile(new URL('./render.py', import.meta.url), 'utf8');
+
+/** One Blender run of `render.py` on the GPU when BLENDER_GPU allows it; a failed GPU run is repeated once on the CPU. */
+async function runRender(run: Omit<BlenderLocalRun, 'script'>, gpu: BlenderGpuSettings | undefined, label: string): Promise<Record<string, Buffer>> {
+  return runWithBlenderGpu(await script(), gpu ?? blenderGpuSettingsFromEnv(), (source) => runBlenderLocal({ ...run, script: source }), label, run.signal);
+}
 const sizeArgs = (size: BlueprintSize) => [String(size.width), String(size.depth), String(size.height)];
 
 /** Six perspective views of the model in a neutral studio, framed on the declared box. */
@@ -39,15 +47,14 @@ export async function renderViewsAndCloseups(
 ): Promise<{ views: Record<ViewName, Buffer>; closeups: Buffer[] }> {
   // The runner's file names have no hyphen and a close-up id may: the files are numbered here and named by the caller.
   const names = frames.map((_, index) => `closeup_${index}.png`);
-  const outputs = await runBlenderLocal({
+  const outputs = await runRender({
     tmpRoot: options.tmpRoot,
-    script: await script(),
     inputs: { 'model.glb': glb },
     outputs: [...VIEW_NAMES.map((view) => `${view}.png`), ...names],
     args: ['views', String(options.sizePx), String(options.samples), ...sizeArgs(size), ...(frames.length > 0 ? [closeupArgument(frames)] : [])],
     timeoutMs: options.timeoutMs ?? 900_000,
     ...(options.signal ? { signal: options.signal } : {}),
-  });
+  }, options.gpu, 'photo-model views');
   return {
     views: Object.fromEntries(VIEW_NAMES.map((view) => [view, outputs[`${view}.png`]!])) as Record<ViewName, Buffer>,
     closeups: names.map((name) => outputs[name]!),
@@ -65,15 +72,14 @@ export async function renderMasks(
   size: BlueprintSize,
   options: Omit<RenderOptions, 'samples'> & { yaws: readonly number[] },
 ): Promise<Record<string, Buffer>> {
-  return runBlenderLocal({
+  return runRender({
     tmpRoot: options.tmpRoot,
-    script: await script(),
     inputs: { 'model.glb': glb },
     outputs: options.yaws.flatMap((yaw) => MASK_VIEWS.map((view) => maskName(yaw, view))),
     args: ['masks', String(options.sizePx), '1', ...sizeArgs(size), options.yaws.join(',')],
     timeoutMs: options.timeoutMs ?? 600_000,
     ...(options.signal ? { signal: options.signal } : {}),
-  });
+  }, options.gpu, 'photo-model masks');
 }
 
 /** Red (depth) and alpha of a mask as 16-bit samples. */
