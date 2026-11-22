@@ -458,7 +458,6 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
     cam.updateProjectionMatrix();
   };
 
-  /** The inspect frame for `itemId` from the live camera, or null (it cannot be framed). Reads the store, not a render's copy. */
   // CV3-09 §7.4: the interior editor frames a zone's front (orbit only; a flight like any other, instant under reduced motion).
   const framer = useRef<(r: FrameRequest) => boolean>(() => false);
   useEffect(() => {
@@ -474,6 +473,7 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
     };
   });
   useEffect(() => registerCameraFramer((r) => framer.current(r)), []);
+  /** The inspect frame for `itemId` from the live camera, or null (it cannot be framed). Reads the store, not a render's copy. */
   const inspectPlanFor = (itemId: string, current: CameraPose, currentMode: CameraMode): InspectPlan | null => {
     const store = useEditorStore.getState();
     if (!store.scene) return null;
