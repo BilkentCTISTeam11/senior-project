@@ -413,8 +413,10 @@ slidingPose(groups, exposedBay: number | null): Record<groupKey, number>        
 ### 4.10 Interior fill (`storage/fill.ts`)
 ```ts
 interface FillInstance { kind: 'BOX' | 'GARMENT'; zone: string;
-                         positionMm: [x, y, z]; sizeMm: [w, h, d]; tint: number /* palette index 0..15 */ }
-storageFill(layout: CarcassLayout, seed: string, caps = { box: 160, garment: 24 }): FillInstance[]
+                         positionMm: [x, y, z]; sizeMm: [w, h, d]; tint: number /* palette index 0..15 */;
+                         rotYDeg: 0 | 90; rotZDeg: number }
+storageFill(layout: { parts: Part[] }, interior: ResolvedInterior, seed: string,
+            options?: { decor?: 'auto' | 'none'; caps?: { box?: number; garment?: number } /* default 160, 24 */ }): FillInstance[]
 ```
 - Deterministic: a small seeded PRNG (mulberry32) keyed by `seed = item.id` and the zone key. The same item
   shows the same fill on every device and reload. Changing a zone re-rolls only that zone.
@@ -424,7 +426,7 @@ storageFill(layout: CarcassLayout, seed: string, caps = { box: 160, garment: 24 
   deeper prefers folded stacks and boxes.
 - `HANG` zones: garments on the rail every 55–90 mm, 60 % of the rail used, lengths 0.6–1.1 m clipped to the
   zone.
-- `DRAWERS`: no fill (the pulled-out box shows one folded-stack box per drawer, counted in the cap).
+- `DRAWERS`: no fill in `storageFill` (v1). One folded-stack box per pulled-out drawer needs the open pose and is deferred to 09g (counted in the cap there).
 - Caps are per module and independent of the device, so the layout is identical everywhere; when a cap is
   reached, later zones (top first) stay empty. `decor: 'none'` returns `[]`.
 - Not catalogue products, not Parts, not in the cut list, not priced, not selectable, never in validation.
@@ -901,6 +903,16 @@ local commit.
 - **Files:** `src/storage/fill.ts` + tests.
 - **Depends on:** 09b2 (09c for sliding/corner fixtures).
 - **Done when:** determinism, containment and cap tests pass; a snapshot of the fill of the bookcase default.
+
+- **As built (09e):** `storage/fill.ts`, `storage/fillMesh.ts`. `storageFill(layout, interior, seed, { decor, caps })` (the resolved interior is
+  needed for zone kinds and heights; `decor: 'none'` gives `[]`). Instances are 0.1 mm integers, centres and even sizes, with `rotYDeg`
+  (90 on a corner's second leg, which runs along Z) and `rotZDeg` (only the leaning last book); `fillExtent` is the world size.
+  Zone clear boxes are read off the Part list by role, `Part.zone` and geometry, never by part key (a test renames every key; 09e review): sides, bottom, back, dividers, shelves, rails, 10 mm of air to every panel, so fill never
+  intersects a Part. Shelves: cells between shelves, each seeded per `seed|zone|cell` (about 1 in 5 empty; 
+  clear depth <= 340 mm prefers books, deeper prefers stacks and boxes). `HANG`: 60 % of the rail, pitch 55-90 mm, 0.6-1.1 m long.
+  **`DRAWERS` zones get no fill** (§4.10; the one-stack-per-drawer fill needs the pulled-out pose, so 09g). Caps are
+  per kind (160 BOX, 24 GARMENT), zones top first. `fillGroups` gives at most two draws (BOX, GARMENT) as column-major metre matrices
+  plus tints; `FILL_BOX_MESH` (12 triangles) and `FILL_GARMENT_MESH` (24) are unit-cube mesh data. Goldens: `__golden__/fill-{wardrobe,bookcase}.txt`.
 
 ### 09f — API and seed
 - **Build:** §6 (category leaf + trigger migration, reserved-category helpers, admin v2 write path, flag

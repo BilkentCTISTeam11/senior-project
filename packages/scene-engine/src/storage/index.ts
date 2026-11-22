@@ -8,3 +8,5 @@ export { type FrontSet, closedStorageFilter, frontSetsOf, storageEndPanelGenerat
 export * from './resolve';
 export { type PanelPlace, panelPlaces, slidingGenerator } from './sliding';
 export * from './plan';
+export * from './fill';
+export * from './fillMesh';
