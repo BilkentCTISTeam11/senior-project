@@ -104,10 +104,12 @@ def use_cpu(reason='cpu', log=_log):
         try:
             import _cycles
 
-            _cycles.set_device_override('CPU')
-        except Exception as error:  # Cycles keeps the GPU override; the caller's retry then fails as it would have
+            if _cycles.set_device_override('CPU') is False:
+                raise RuntimeError('override refused')
+            _state['device'] = 'CPU'
+        except Exception as error:  # Cycles keeps the GPU override and says so: `current_device()` stays the GPU
+            info['device'] = _state['device']
             info['reason'] = reason + '; override failed: ' + type(error).__name__
-        _state['device'] = 'CPU'
     return _report(info, log)
 
 
@@ -143,9 +145,11 @@ def enable_gpu(mode=None, devices=None, min_free_mb=None, log=_log):
         try:
             import _cycles
 
-            _cycles.set_device_override('CPU')
-        except Exception:
-            pass
+            if _cycles.set_device_override('CPU') is False:
+                raise RuntimeError('override refused')
+        except Exception as error:  # still on the earlier GPU override: report that, not the CPU
+            info['device'] = _state['device']
+            info['reason'] = (info['reason'] or 'cpu') + '; override failed: ' + type(error).__name__
     _state['device'] = info['device']
     return _report(info, log)
 

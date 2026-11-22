@@ -423,7 +423,7 @@ class GenerationTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.tmp = tempfile.mkdtemp(prefix="gen16g1b-")
-        env = dict(os.environ, PYTHONHASHSEED="0")
+        env = dict(os.environ, PYTHONHASHSEED="0", BLENDER_GPU="off")  # determinism is pinned on the CPU
         cls.dirs = []
         for run, only in (("a", None), ("b", ",".join(cls.TEXTURED))):
             out = os.path.join(cls.tmp, run)
@@ -735,7 +735,7 @@ class GuardAndRenderTest(unittest.TestCase):
 
     def run_gen(self, out, *extra, env=None):
         cmd = [BLENDER, "-b", "--factory-startup", "-P", str(HERE / "gen_opening.py"), "--", "--params", str(PARAMS), "--out", out, "--only", self.ID, *extra]
-        return subprocess.run(cmd, capture_output=True, text=True, env=dict(os.environ, **(env or {})))
+        return subprocess.run(cmd, capture_output=True, text=True, env=dict(os.environ, **{"BLENDER_GPU": "off", **(env or {})}))  # determinism is pinned on the CPU
 
     def test_strict_path_refuses_unpinned_blender(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -748,7 +748,7 @@ class GuardAndRenderTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             cmd = [BLENDER, "-b", "--factory-startup", "-P", str(HERE / "gen_opening.py"), "--", "--params", str(PARAMS), "--out", tmp, "--only", "kapi-nope",
                    "--allow-other-blender", "--no-render"]
-            res = subprocess.run(cmd, capture_output=True, text=True, env=dict(os.environ, PYTHONHASHSEED="0"))
+            res = subprocess.run(cmd, capture_output=True, text=True, env=dict(os.environ, PYTHONHASHSEED="0", BLENDER_GPU="off"))  # determinism is pinned on the CPU
             self.assertNotEqual(res.returncode, 0)
 
     def test_renders_five_views_reproducibly_and_never_overwrites(self):

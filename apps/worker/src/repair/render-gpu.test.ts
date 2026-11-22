@@ -25,8 +25,8 @@ describe('repair previews with BLENDER_GPU', () => {
     expect(mocks.blenderWorkspace.mock.calls[0]![2]).toMatch(/^# KEYIF Blender GPU prelude/);
   });
 
-  it('repeats a failed GPU render once on the CPU, without the prelude', async () => {
-    mocks.blenderWorkspace.mockRejectedValueOnce(new Error('Blender exited with 1')).mockResolvedValueOnce(images);
+  it('repeats a render that failed on the GPU once on the CPU, without the prelude', async () => {
+    mocks.blenderWorkspace.mockRejectedValueOnce(Object.assign(new Error('Blender exited with 1'), { blenderDevice: 'OPTIX' })).mockResolvedValueOnce(images);
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const out = await renderScan(Buffer.from('glb'), bounds);
     expect(out.front).toEqual(Buffer.from('front'));
@@ -35,15 +35,24 @@ describe('repair previews with BLENDER_GPU', () => {
     warn.mockRestore();
   });
 
+  it('does not retry a run that was on the CPU, had no device line or timed out', async () => {
+    for (const error of [Object.assign(new Error('Blender exited with 1'), { blenderDevice: 'CPU' }), new Error('runner gone'),
+      Object.assign(new Error('Command failed: blender timed out after 180 s'), { blenderDevice: 'OPTIX' })]) {
+      mocks.blenderWorkspace.mockReset().mockRejectedValueOnce(error);
+      await expect(renderScan(Buffer.from('glb'), bounds)).rejects.toBe(error);
+      expect(mocks.blenderWorkspace).toHaveBeenCalledTimes(1);
+    }
+  });
+
   it('does not retry with the GPU off', async () => {
-    mocks.blenderWorkspace.mockImplementation(async () => { throw new Error('boom'); });
+    mocks.blenderWorkspace.mockImplementation(async () => { throw Object.assign(new Error('boom'), { blenderDevice: 'OPTIX' }); });
     const error = await renderScan(Buffer.from('glb'), bounds, undefined, { mode: 'off', devices: ['CUDA'], minFreeMb: 0 }).then(() => null, (e: Error) => e);
     expect(error?.message).toBe('boom');
     expect(mocks.blenderWorkspace).toHaveBeenCalledTimes(1);
   });
 
   it('does not retry after an abort', async () => {
-    mocks.blenderWorkspace.mockImplementation(async () => { throw new Error('aborted'); });
+    mocks.blenderWorkspace.mockImplementation(async () => { throw Object.assign(new Error('aborted'), { blenderDevice: 'OPTIX' }); });
     const controller = new AbortController();
     controller.abort();
     const error = await renderScan(Buffer.from('glb'), bounds, controller.signal).then(() => null, (e: Error) => e);

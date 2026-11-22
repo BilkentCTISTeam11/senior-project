@@ -51,7 +51,38 @@ del _keyif_blender_gpu
 
 /** The render script as Blender should get it: unchanged when the GPU is off. */
 export function withBlenderGpu(script: string, settings: BlenderGpuSettings): string {
-  return settings.mode === 'off' ? script : blenderGpuPrelude(settings) + script;
+  if (settings.mode === 'off') return script;
+  // A `from __future__` import must stay the first statement: a prelude in front of it would be a SyntaxError.
+  if (/^\s*from\s+__future__\s+import/m.test(script)) throw new Error('withBlenderGpu: a script with a __future__ import cannot take the GPU prelude');
+  return blenderGpuPrelude(settings) + script;
+}
+
+/** The Cycles device the last `KEYIF_BLENDER_DEVICE` line of a run names (OPTIX, CUDA, CPU), if any. */
+export function blenderDeviceOf(lines: Iterable<string>): string | undefined {
+  let device: string | undefined;
+  for (const line of lines) {
+    if (!line.startsWith('KEYIF_BLENDER_DEVICE ')) continue;
+    try {
+      const parsed = JSON.parse(line.slice('KEYIF_BLENDER_DEVICE '.length)) as { device?: unknown };
+      if (typeof parsed.device === 'string') device = parsed.device;
+    } catch { /* not ours */ }
+  }
+  return device;
+}
+
+/** Puts the device a failed Blender run reported on its error (`blenderDevice`), for `runWithBlenderGpu`. */
+export function withBlenderDevice<E>(error: E, lines: Iterable<string>): E {
+  const device = blenderDeviceOf(lines);
+  if (device && error && typeof error === 'object') Object.assign(error, { blenderDevice: device });
+  return error;
+}
+
+/** Only a run that failed while Cycles was on the GPU is repeated, and never a timeout (it would just double the time). */
+function failedOnGpu(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const e = error as { blenderDevice?: unknown; killed?: unknown; message?: unknown };
+  if (e.killed === true || /timed out/i.test(String(e.message ?? ''))) return false;
+  return typeof e.blenderDevice === 'string' && (BLENDER_GPU_KINDS as readonly string[]).includes(e.blenderDevice);
 }
 
 /** BLENDER_GPU_DEVICES: a comma-separated list such as "OPTIX,CUDA". */
@@ -84,9 +115,10 @@ export function logBlenderDevice(lines: Iterable<string>, label: string): void {
 }
 
 /**
- * Runs a Blender job with the GPU prelude; a GPU run that fails (for example out of memory because the shared GPU
- * filled up during the job) is repeated once on the CPU, without the prelude, so the GPU can only make a render faster,
- * never make it fail. No retry with the GPU off or after an abort.
+ * Runs a Blender job with the GPU prelude; a run that fails while Cycles was on the GPU (its KEYIF_BLENDER_DEVICE line
+ * named OPTIX or CUDA; for example out of memory because the shared GPU filled up during the job) is repeated once on
+ * the CPU, without the prelude, so the GPU can only make a render faster, never make it fail. No retry with the GPU
+ * off, after an abort, after a timeout, or for a run that was on the CPU anyway (its failure is the file's or the host's).
  */
 export async function runWithBlenderGpu<T>(
   script: string,
@@ -98,7 +130,7 @@ export async function runWithBlenderGpu<T>(
   try {
     return await run(withBlenderGpu(script, settings));
   } catch (error) {
-    if (settings.mode === 'off' || signal?.aborted) throw error;
+    if (settings.mode === 'off' || signal?.aborted || !failedOnGpu(error)) throw error;
     console.warn(`${label} failed with BLENDER_GPU=auto; retrying on the CPU: ${(error as Error).message.split('\n')[0]}`);
     return run(script);
   }

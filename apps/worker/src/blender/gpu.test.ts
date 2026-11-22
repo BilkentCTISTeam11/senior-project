@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it, vi } from 'vitest';
-import { blenderGpuHelperSource, blenderGpuPrelude, blenderGpuSettingsFromEnv, logBlenderDevice, parseBlenderGpuDevices, runWithBlenderGpu, withBlenderGpu } from './gpu.js';
+import { blenderDeviceOf, blenderGpuHelperSource, blenderGpuPrelude, blenderGpuSettingsFromEnv, logBlenderDevice, parseBlenderGpuDevices, runWithBlenderGpu, withBlenderDevice, withBlenderGpu } from './gpu.js';
 
 const script = "import bpy\nscene = bpy.context.scene\nscene.cycles.device = 'CPU'\n";
 const auto = { mode: 'auto', devices: ['OPTIX', 'CUDA'], minFreeMb: 2048 } as const;
@@ -60,20 +60,38 @@ describe('runWithBlenderGpu', () => {
   });
   it('repeats a failed GPU run once on the CPU, without the prelude', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const run = vi.fn<(s: string) => Promise<string>>().mockRejectedValueOnce(new Error('System is out of GPU memory')).mockResolvedValueOnce('ok');
+    const failed = withBlenderDevice(new Error('System is out of GPU memory'), ['KEYIF_BLENDER_DEVICE {"device": "OPTIX", "freeMb": 1900, "reason": null}']);
+    const run = vi.fn<(s: string) => Promise<string>>().mockRejectedValueOnce(failed).mockResolvedValueOnce('ok');
     await expect(runWithBlenderGpu(script, auto, run, 'test')).resolves.toBe('ok');
     expect(run.mock.calls[1]![0]).toBe(script);
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('retrying on the CPU'));
     warn.mockRestore();
   });
+  it('does not retry a CPU run, a run without a device line, or a timeout', async () => {
+    for (const error of [withBlenderDevice(new Error('exit 1'), ['KEYIF_BLENDER_DEVICE {"device": "CPU", "reason": "low-vram"}']), new Error('exit 1'),
+      Object.assign(new Error('killed'), { killed: true, blenderDevice: 'CUDA' })]) {
+      const run = vi.fn(async () => { throw error; });
+      await expect(runWithBlenderGpu(script, auto, run, 'test')).rejects.toBe(error);
+      expect(run).toHaveBeenCalledTimes(1);
+    }
+  });
   it('does not retry with the GPU off or after an abort', async () => {
-    const run = vi.fn(async () => { throw new Error('boom'); });
+    const run = vi.fn(async () => { throw Object.assign(new Error('boom'), { blenderDevice: 'OPTIX' }); });
     await expect(runWithBlenderGpu(script, { ...auto, mode: 'off' }, run, 'test')).rejects.toThrow('boom');
     const controller = new AbortController();
     controller.abort();
     await expect(runWithBlenderGpu(script, auto, run, 'test', controller.signal)).rejects.toThrow('boom');
     expect(run).toHaveBeenCalledTimes(2);
   });
+});
+
+it('reads the device of the last KEYIF_BLENDER_DEVICE line', () => {
+  expect(blenderDeviceOf(['x', 'KEYIF_BLENDER_DEVICE {"device": "OPTIX"}', 'KEYIF_BLENDER_DEVICE {"device": "CPU"}'])).toBe('CPU');
+  expect(blenderDeviceOf(['KEYIF_BLENDER_DEVICE not-json'])).toBeUndefined();
+});
+
+it('refuses a script whose __future__ import must stay first', () => {
+  expect(() => withBlenderGpu('from __future__ import annotations\nimport bpy\n', auto)).toThrow(/__future__/);
 });
 
 it('logs only the KEYIF_BLENDER_DEVICE lines', () => {

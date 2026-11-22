@@ -22,7 +22,7 @@ describe('OC-01 photo-model renders with BLENDER_GPU', () => {
 
   it('repeats a failed GPU render once on the CPU', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    mocks.runBlenderLocal.mockRejectedValueOnce(new Error('System is out of GPU memory')).mockResolvedValueOnce({ mask_0_front: Buffer.from('m') });
+    mocks.runBlenderLocal.mockRejectedValueOnce(Object.assign(new Error('System is out of GPU memory'), { blenderDevice: 'CUDA' })).mockResolvedValueOnce({ mask_0_front: Buffer.from('m') });
     await renderMasks(Buffer.from('glb'), size, { tmpRoot: '/tmp/x', sizePx: 64, yaws: [0], gpu });
     expect(mocks.runBlenderLocal).toHaveBeenCalledTimes(2);
     expect(mocks.runBlenderLocal.mock.calls[1]![0].script).not.toContain('KEYIF Blender GPU prelude');

@@ -10,7 +10,7 @@ import { execFile } from 'node:child_process';
 import { lstat, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
-import { logBlenderDevice } from './gpu.js';
+import { logBlenderDevice, withBlenderDevice } from './gpu.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -95,7 +95,7 @@ export function runBlenderLocal(run: BlenderLocalRun): Promise<Record<string, Bu
           timeout: run.timeoutMs,
           maxBuffer: 16 * 1024 * 1024,
           ...(run.signal ? { signal: run.signal } : {}),
-        });
+        }).catch((err: unknown) => { throw withBlenderDevice(err, String((err as { stdout?: unknown }).stdout ?? '').split('\n')); });
         logBlenderDevice(String(stdout ?? '').split('\n'), 'blender');
         const result: Record<string, Buffer> = {};
         for (const name of run.outputs) {

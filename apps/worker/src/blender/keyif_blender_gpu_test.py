@@ -108,6 +108,14 @@ class Helper(unittest.TestCase):
         self.assertEqual(self.logged()['reason'], 'bake')
         self.assertEqual(self.gpu.current_device(), 'CPU')
 
+    def test_failed_switch_back_is_reported_as_the_gpu(self):
+        self.enable(mode='auto', devices=('OPTIX',), min_free_mb=0)
+        self.cycles.override_ok = False
+        info = self.gpu.use_cpu('bake', log=self.lines.append)
+        self.assertEqual(info['device'], 'OPTIX')
+        self.assertIn('override failed', info['reason'])
+        self.assertEqual(self.gpu.current_device(), 'OPTIX')
+
     def test_settings_from_env(self):
         s = self.gpu.settings_from_env
         self.assertEqual(s({}), ('auto', ('OPTIX', 'CUDA'), 2048))

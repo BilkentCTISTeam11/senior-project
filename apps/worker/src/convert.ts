@@ -3,6 +3,7 @@
  * headless (the runner container on the live server, a sibling Docker container, a local
  * binary on a dev machine, or disabled).
  */
+import { withBlenderDevice } from './blender/gpu.js';
 import { execFile } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm, writeFile, lstat } from 'node:fs/promises';
@@ -192,7 +193,7 @@ async function runnerWorkspace(input: Buffer, from: string, python: string, outp
   // Blender's own verdict: plain errors, as execFile gives them in the other modes (blenderConvert wraps them).
   const stderr = run.stderrTail ? `\n${run.stderrTail}` : '';
   if (run.timedOut) throw new Error(`Command failed: blender timed out after ${timeoutSeconds} s${stderr}`);
-  if (run.exitCode !== 0 || run.signal) throw new Error(`Command failed: blender exited with ${run.signal ?? `code ${run.exitCode}`}${stderr}`);
+  if (run.exitCode !== 0 || run.signal) throw withBlenderDevice(new Error(`Command failed: blender exited with ${run.signal ?? `code ${run.exitCode}`}${stderr}`), run.lines);
   for (const line of run.lines) if (line.startsWith('KEYIF_USDZ_SOURCE ') || line.startsWith('KEYIF_BLENDER_DEVICE ')) console.info(line);
   const result: Partial<Record<BlenderOutput,Buffer>> = {};
   for (const name of outputs) {
@@ -225,9 +226,10 @@ export async function blenderWorkspace(input: Buffer, from: string, python: stri
       // --python-exit-code: a Python exception must fail the run (exit 1), not leave a missing/empty output file behind.
       const args = ['--background', '--python-exit-code', '1', '--python', script, '--', src, join(dir, destination), ...extraArgs];
       const options = { timeout: config.BLENDER_MODE === 'local' ? 120_000 : 180_000, maxBuffer: 16 * 1024 * 1024, ...(signal ? { signal } : {}) };
-      const { stdout } = config.BLENDER_MODE === 'local'
-        ? await execFileAsync('blender', args, options)
-        : await execFileAsync('docker', ['run','--rm','--name',containerName,'--network','none','-v', `${dir}:/work`,config.BLENDER_DOCKER_IMAGE,'blender','--background','--python-exit-code','1','--python','/work/convert.py','--',`/work/model.${from}`,`/work/${destination}`,...extraArgs], options);
+      const { stdout } = await (config.BLENDER_MODE === 'local'
+        ? execFileAsync('blender', args, options)
+        : execFileAsync('docker', ['run','--rm','--name',containerName,'--network','none','-v', `${dir}:/work`,config.BLENDER_DOCKER_IMAGE,'blender','--background','--python-exit-code','1','--python','/work/convert.py','--',`/work/model.${from}`,`/work/${destination}`,...extraArgs], options))
+        .catch((err: unknown) => { throw withBlenderDevice(err, String((err as { stdout?: unknown }).stdout ?? '').split('\n')); });
       for (const line of (stdout ?? '').split('\n')) if (line.startsWith('KEYIF_USDZ_SOURCE ') || line.startsWith('KEYIF_BLENDER_DEVICE ')) console.info(line);
       const stats = await Promise.all(outputs.map(n => lstat(join(dir,n))));
       if (stats.reduce((sum,s) => sum + s.size,0) > 70 * 1024 * 1024) throw new Error('Blender outputs exceed total byte cap');
