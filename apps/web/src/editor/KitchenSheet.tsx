@@ -109,7 +109,7 @@ function CornerChoiceRow({ option, value, index, onChange }: { option: KitchenCo
  * Review M3: the way to the plans never drops unsaved edits: the design is saved first; when it stays unsaved (a
  * refused save) leaving is confirmed. In the app's WebView the host opens its own plans screen (`nav`).
  */
-function PlansLink({ onSave }: { onSave?: () => Promise<void> }) {
+export function PlansLink({ onSave }: { onSave?: () => Promise<void> }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const go = async () => {

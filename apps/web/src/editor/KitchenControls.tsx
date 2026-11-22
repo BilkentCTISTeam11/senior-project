@@ -27,7 +27,7 @@ export function ChipRadios<T extends string>({
   label?: string;
   labelledBy?: string;
   value: T | null;
-  options: { value: T; label: string; disabled?: string | null }[];
+  options: { value: T; label: ReactNode; disabled?: string | null }[];
   onChange: (value: T) => void;
 }) {
   const id = useId();

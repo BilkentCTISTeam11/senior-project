@@ -96,7 +96,7 @@ export function KitchenOptionPicker({ target }: { target: KitchenPickerTarget })
 
   const priceState = useMemo(() => ({ room, products, templates, customFurnitureBaseline }), [room, products, templates, customFurnitureBaseline]);
   const baseline = useMemo(
-    () => (target.draft || !scene ? { value: draft?.look?.[kind], mixed: false } : baselineOf(scene, templates, target, scope)),
+    () => (target.draft || !scene ? { value: (draft?.look as Record<string, string | undefined> | undefined)?.[kind], mixed: false } : baselineOf(scene, templates, target, scope)),
     [target, scene, templates, scope, draft, kind],
   );
   const same = useMemo(
@@ -211,7 +211,7 @@ export function KitchenOptionPicker({ target }: { target: KitchenPickerTarget })
     if (target.draft) {
       if (storage) {
         const current = st.storageDraft;
-        if (current && current.look?.[kind as 'frontFinish'] !== card.id) {
+        if (current && (current.look as Record<string, string | undefined> | undefined)?.[kind] !== card.id) {
           st.setStorageDraft({ ...current, look: { ...current.look, [kind]: card.id } });
           r = { ok: true, changed: true };
         }

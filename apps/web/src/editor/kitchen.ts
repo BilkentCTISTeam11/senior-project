@@ -10,6 +10,7 @@ import {
   type KitchenPlanWarning,
   type PlacementIssue,
   type RunPlanRefusal,
+  type StoragePlanRefusal,
   type TemplateCatalog,
   type TemplateCatalogEntry,
   type ValidationResult,
@@ -136,14 +137,15 @@ export function mergeCatalogs(current: TemplateCatalog, fresh: TemplateCatalog):
 }
 
 /** A planner refusal as a store refusal (the keys under `editor.kitchen`). */
-export function planRefusal(r: RunPlanRefusal): RunRefusal {
+export function planRefusal(r: RunPlanRefusal | StoragePlanRefusal): RunRefusal {
   switch (r.refused) {
     case 'aisle.refuseU':
       return { key: 'editor.kitchen.aisle.refuseU', params: { cm: r.cm } };
     case 'corner':
       return { key: 'editor.kitchen.refuse.cornerChoice', params: { vertex: r.vertex } };
     case 'refuse.config':
-      return { key: 'editor.kitchen.refuse.config', params: { role: r.role } };
+      // A storage refusal names no role (one template per preset).
+      return { key: 'editor.kitchen.refuse.config', params: { role: 'role' in r ? r.role : 'storage' } };
     case 'unavailable':
       return { key: 'editor.kitchen.unavailable' };
     case 'nothing':

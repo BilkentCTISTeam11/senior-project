@@ -34,7 +34,9 @@ export function createStorageSlice(set: SetState, get: () => EditorState): Stora
       set({ storageTool: { preset, runId }, storageDraft: runId ? null : { preset, picks: [] } });
       get().openSheet('kitchen');
     },
-    setStorageDraft: (storageDraft) => set({ storageDraft }),
+    // A new preset in the draft (the wardrobe type chips) is the tool's preset too.
+    setStorageDraft: (storageDraft) =>
+      set((s) => ({ storageDraft, ...(storageDraft && s.storageTool && s.storageTool.preset !== storageDraft.preset ? { storageTool: { ...s.storageTool, preset: storageDraft.preset } } : {}) })),
     setStorageRunId: (runId) => set((s) => (s.storageTool ? { storageTool: { ...s.storageTool, runId } } : {})),
   };
 }

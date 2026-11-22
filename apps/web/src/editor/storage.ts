@@ -5,9 +5,9 @@
  * (`createStorage`, `setStorageRun`) live in `kitchen.store.ts` beside the kitchen's, the tool state in `storage.store.ts`.
  */
 import {
+  CEILING_FIT_GAP,
   fitInterior,
   fitToCeiling,
-  isStorageModuleType,
   storageClearOf,
   storageHeadroom,
   type StoragePreset,
@@ -15,7 +15,7 @@ import {
   type TemplateCatalog,
   type TemplateCatalogEntry,
 } from '@keyif/scene-engine';
-import type { KitchenRunWallRef, PlacedItem, PlacedItemConfig, SceneDocument, StorageInterior } from '@keyif/scene-schema';
+import { isStorageModuleType, type KitchenRunWallRef, type PlacedItem, type PlacedItemConfig, type SceneDocument, type StorageInterior } from '@keyif/scene-schema';
 import type { RoomDocument } from '@keyif/scene-schema';
 import { isRefusal, membersOfRun, reconfigure } from './kitchenLook';
 import type { RunRefusal } from './kitchen';
@@ -109,6 +109,9 @@ function declaredValues(entry: Entry, rev: number, key: string): readonly (strin
   return decl && 'values' in decl ? (decl.values as (string | number | boolean)[]) : undefined;
 }
 
+/** A ceiling above a template's tallest height fits to that height (the planner's rule), not to a refusal. */
+const headroomFor = (payload: { params: { height: { max: number } } }, headroom: number) => Math.min(headroom, payload.params.height.max + CEILING_FIT_GAP);
+
 /** `config` with `patch` applied and its interior fitted to the new clear size, or null when this member cannot take it. */
 function retarget(
   room: RoomDocument,
@@ -135,7 +138,7 @@ function retarget(
   if (typeof patch.height === 'number' && within(patch.height, payload.params.height) && Math.abs(patch.height - next.height) > EPS) next = { ...next, height: patch.height };
   if (patch.height === 'ceiling') {
     const headroom = storageHeadroom(room, { position: item.position, rotationY: item.rotationY }, { width: next.width, depth: next.depth });
-    const fitted = fitToCeiling(entry, next, headroom);
+    const fitted = fitToCeiling(entry, next, headroomFor(payload, headroom));
     if ('refusal' in fitted) return null;
     next = fitted.config;
   } else if (next !== config) {
@@ -185,6 +188,12 @@ export function applyStorageRun(
   });
   const same = items.every((i, k) => i === scene.items[k]);
   return { scene: same ? scene : { ...scene, items }, skipped };
+}
+
+/** The sizes a chip row offers for a range: its standard values and both ends, sorted (a template with one standard size still offers its limits). */
+export function sizeChoices(range: { min: number; max: number; standard?: readonly number[] }): number[] {
+  const all = [...(range.standard ?? []), range.min, range.max].map((v) => Math.round(v * 1000) / 1000);
+  return [...new Set(all)].filter((v) => v >= range.min - EPS && v <= range.max + EPS).sort((a, b) => a - b);
 }
 
 // ───────────────────────────── what a run offers ─────────────────────────────
@@ -262,7 +271,10 @@ export function runFitsCeiling(scene: SceneDocument, room: RoomDocument, templat
   return members.every((i) => {
     const entry = templates.get(i.productId);
     if (!entry) return false;
-    const fitted = fitToCeiling(entry, i.config!, storageHeadroom(room, { position: i.position, rotationY: i.rotationY }, { width: i.config!.width, depth: i.config!.depth }));
+    const payload = entry.revisions.get(i.config!.templateRev);
+    if (!payload) return false;
+    const headroom = storageHeadroom(room, { position: i.position, rotationY: i.rotationY }, { width: i.config!.width, depth: i.config!.depth });
+    const fitted = fitToCeiling(entry, i.config!, headroomFor(payload, headroom));
     return 'config' in fitted && Math.abs(fitted.config.height - i.config!.height) < EPS && fitted.config.options.topBox === i.config!.options.topBox;
   });
 }
