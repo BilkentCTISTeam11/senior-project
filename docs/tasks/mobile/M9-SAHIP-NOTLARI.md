@@ -20,6 +20,8 @@ değişiklikleri durur. Yeni not geldikçe bu dosyayı güncelliyorum.
    kutu görünüyor. Komut senin (demo DB'sine yazar): `renoda-demo5` içinde
    `pnpm --filter @keyif/api proxy-meshes:import --admin <demo admin e-postan> --dry-run`, çıktı temizse `--dry-run`
    olmadan. Testten önce yapılırsa test turu genel modelleri de gösterir.
+7. **Tezgah yüksekliği (N7):** mutfak tezgahının yerden yüksekliği, cm (şerit metre, 1 dk). Tarama alt dolapları
+   119–121 cm gösteriyor; modül 86 cm + tezgah. Ölçü kısaltmanın doğru mu, tarama sapması mı olduğunu belirler.
 
 ## Sana ait (avukat, CON-12, KVKK) — ben beklemiyorum
 
@@ -60,6 +62,11 @@ Kod bunları beklemeden ilerliyor. Gerçek müşteriye, canlı açılışa ve ya
 - Testten sonra: `M9-2-phase1-results.md`, M9-7b eşik notu (§14.6 M3).
 
 ## Günlük
+
+- **2026-11-22 (N7 ön çalışma, `M9-N7-kitchen-from-scan-spike.md` rev 2):** Mutfağı modüle çeviren kod hazır ama
+  bağlı değil. Senin mutfakta çevrimdışı: Salon 1 7/18, salon 2 8/18 dolap modüle döner; evye duvarı iyi, fırın duvarı
+  ve buzdolabı küçük düzeltme istiyor; ada v1'de kutu kalır. Mimar incelemesi işlendi (şema değişikliği yok; palete
+  `seedKey` eklenecek). **Senden:** tezgah yüksekliği (cm, şerit metre).
 
 - **2026-11-22 (N5 a+b spec, `M9-N5ab-home-colours-summary-spec.md` rev 2):** Ev odalarına renk (her odada tek odadaki
   renk örnekleyici; yalnız test hesapları, başlangıçta "Renkler kaydedilsin" açık) ve "Masa/raf üstü" satırları. Ev
