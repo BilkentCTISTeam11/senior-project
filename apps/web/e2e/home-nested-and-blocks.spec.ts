@@ -43,7 +43,7 @@ test.describe('partly overlapping rooms: Tek oda yap (UNION)', () => {
   test('two rooms overlapping by 2 m become one room with a zone', async ({ page, request }, info) => {
     const customer = await premiumCustomer(request, 'e2e-home-union');
     const a = await captureRoom(request, customer, { name: 'Sol Oda', polygon: rectPolygon(0, 0, 5, 4), homeName: 'E2E Kısmi Ev' });
-    const b = await captureRoom(request, customer, { name: 'Sağ Oda', polygon: rectPolygon(3, 0, 5, 4), roomType: 'KITCHEN', homeId: a.homeId });
+    await captureRoom(request, customer, { name: 'Sağ Oda', polygon: rectPolygon(3, 0, 5, 4), roomType: 'KITCHEN', homeId: a.homeId });
     await signIn(page, customer);
     await page.goto(`/homes/${a.homeId}`);
 
