@@ -98,9 +98,10 @@ describe('CV3-02a Renoda standard line data (§11)', () => {
     // Every option entry names a §7 material key of its slot; glass is never a front choice.
     const keys = [...CABINET_MATERIAL_KEYS.front, ...CABINET_MATERIAL_KEYS.carcass, ...CABINET_MATERIAL_KEYS.handle] as string[];
     for (const kind of ['frontFinish', 'handle', 'carcass'] as const) for (const o of data.options[kind]) expect(keys).toContain(o.materialKey);
-    expect(data.options.frontFinish.map((o) => o.materialKey)).toEqual(CABINET_MATERIAL_KEYS.front);
-    expect(data.options.carcass.map((o) => o.materialKey)).toEqual(CABINET_MATERIAL_KEYS.carcass);
-    expect(data.options.handle.map((o) => o.materialKey)).toEqual(CABINET_MATERIAL_KEYS.handle);
+    // CV3-09f: the key lists are add-only; the kitchen line names the leading entries.
+    expect(data.options.frontFinish.map((o) => o.materialKey)).toEqual(CABINET_MATERIAL_KEYS.front.slice(0, data.options.frontFinish.length));
+    expect(data.options.carcass.map((o) => o.materialKey)).toEqual(CABINET_MATERIAL_KEYS.carcass.slice(0, data.options.carcass.length));
+    expect(data.options.handle.map((o) => o.materialKey)).toEqual(CABINET_MATERIAL_KEYS.handle.slice(0, data.options.handle.length));
     // Appliance slots name category slugs (02c resolves them to ids).
     expect(data.raw.templates.flatMap((t) => t.payload.slots ?? []).map((s) => s.acceptsCategorySlugs)).toEqual([
       ['firin'], ['bulasik-makinesi'], ['firin'], ['buzdolabi'],
