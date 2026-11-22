@@ -1,0 +1,6 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "paths": { "@keyif/scene-engine": ["../../packages/scene-engine/src/index.ts"] }
+  }
+}

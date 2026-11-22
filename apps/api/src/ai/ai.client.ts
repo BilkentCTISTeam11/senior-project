@@ -11,8 +11,8 @@ import { jsonOf } from './ai-plain-json';
 import { AI_EXISTING_FEATURE_MODELS, aiCostMicroUsd, assertAiModelPriced } from './ai-pricing';
 import { AiChatCreditsError, AiError, AiInvalidOutputError, AiRefusalError, AiTruncatedError } from './ai.errors';
 import {
-  AI_CAPTURE_FEATURES, AI_CHAT_FEATURES, AI_TOKEN_CAPS, isCaptureFeature, modelForFeature,
-  type AiCaptureFeature, type AiChatRequest, type AiChatResult, type AiFeature, type AiOutcome, type AiRequest, type AiResult, type AiUsage,
+  AI_CAPTURE_FEATURES, AI_CHAT_FEATURES, AI_ENRICH_FEATURES, AI_TOKEN_CAPS, isCaptureFeature, isEnrichFeature, modelForFeature,
+  type AiCaptureFeature, type AiEnrichFeature, type AiChatRequest, type AiChatResult, type AiFeature, type AiOutcome, type AiRequest, type AiResult, type AiUsage,
 } from './ai.types';
 import { AiBudgetReservations, RESERVE_TTL_MARGIN_MS, type AiBudgetReservation, type AiBudgetScope } from './ai-budget-reservations';
 import { AiLeaseService } from './ai-lease.service';
@@ -26,11 +26,11 @@ import { AiUsageService } from './ai-usage.service';
  * effort `low`/`medium`).
  */
 const EXISTING_FEATURES = ['brief', 'room', 'selection', 'relations', 'layout-repair', 'notes', 'existing', 'listing'] as const;
-// Compile-time: EXISTING_FEATURES, AI_CAPTURE_FEATURES and the chat features together are exactly AiFeature, without overlap.
+// Compile-time: EXISTING_FEATURES, AI_CAPTURE_FEATURES, AI_ENRICH_FEATURES and the chat features together are exactly AiFeature, without overlap.
 type ExistingFeature = (typeof EXISTING_FEATURES)[number];
 /** The chat features run only through `streamChat` (their own tier models), never through `generate`. */
 type ChatFeature = AiChatRequest['feature'];
-const exhaustive: [Exclude<AiFeature, AiCaptureFeature | ChatFeature>] extends [ExistingFeature] ? [ExistingFeature] extends [Exclude<AiFeature, AiCaptureFeature | ChatFeature>] ? true : never : never = true;
+const exhaustive: [Exclude<AiFeature, AiCaptureFeature | AiEnrichFeature | ChatFeature>] extends [ExistingFeature] ? [ExistingFeature] extends [Exclude<AiFeature, AiCaptureFeature | AiEnrichFeature | ChatFeature>] ? true : never : never = true;
 void exhaustive;
 
 const requestSchema = z.object({
@@ -126,15 +126,26 @@ const captureStructuredSchema = z.object({
   effort: z.enum(['low', 'medium']),
 });
 
+/** Catalogue enrichment is subject-free and structured, with the capture image policy. */
+const enrichRequestSchema = z.object({
+  ...captureCommon,
+  feature: z.enum(AI_ENRICH_FEATURES),
+  userId: z.never().optional(),
+  vendorId: z.never().optional(),
+  schema: z.record(z.string(), z.json()),
+  effort: z.literal('low'),
+});
+type EnrichInput = z.infer<typeof enrichRequestSchema>;
+
 type ExistingInput = z.infer<typeof requestSchema>;
 type CaptureInput = z.infer<typeof capturePlainJsonSchema> | z.infer<typeof captureStructuredSchema>;
-type ParsedInput = ExistingInput | CaptureInput;
+type ParsedInput = ExistingInput | CaptureInput | EnrichInput;
 
 /** Picks the schema by feature group, so nothing about images, `high` or a missing schema can reach an existing feature. */
 function parseRequest(request: AiRequest<unknown> | null | undefined): ParsedInput | undefined {
   // A missing request, or a feature that is not a capture feature name, goes to the existing schema, which refuses it.
   const feature = request?.feature as AiFeature;
-  const schema = !isCaptureFeature(feature) ? requestSchema
+  const schema = isEnrichFeature(feature) ? enrichRequestSchema : !isCaptureFeature(feature) ? requestSchema
     : PLAIN_JSON_FEATURES.includes(feature) ? capturePlainJsonSchema : captureStructuredSchema;
   const parsed = schema.safeParse(request);
   return parsed.success ? parsed.data : undefined;
@@ -226,6 +237,11 @@ const VENDOR_PROFILE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{
 
 type CaptureLimits = { monthlyBudgetMicroUsd: bigint; vendorMonthlyBudgetMicroUsd: bigint };
 
+/** Conservative pricing shared with offline per-run admission checks. */
+export function worstCaseCost(model: string, inputTokens: number, maxTokens: number): bigint {
+  return aiCostMicroUsd(model, { inputTokens: 0, outputTokens: maxTokens, cacheReadTokens: 0, cacheWriteTokens: inputTokens });
+}
+
 @Injectable()
 export class AiClient {
   private readonly logger = new Logger(AiClient.name);
@@ -256,7 +272,7 @@ export class AiClient {
     if (capture && !(typeof request.timeoutMs === 'number' && request.timeoutMs <= this.config.ai.leaseTtlSeconds * 1000 - LEASE_MARGIN_MS)) {
       throw new AiError('AI_REQUEST_INVALID');
     }
-    if (!capture) {
+    if (!capture && !isEnrichFeature(input.feature)) {
       // AI-24: only `brief` (up to 10) and `listing` (up to 4) accept images, as bounded server-re-encoded raster blocks; every
       // other existing feature stays text only. These are not capture images: they never use the capture limits or breakpoints.
       const images = (input as ExistingInput).messages.flatMap((message) => message.content.filter((block) => block.type === 'image'));
@@ -280,7 +296,7 @@ export class AiClient {
     // Only the requested feature's model is asserted to be priced: a bad capture model setting never stops an existing feature.
     // The existing features keep their pre-OC-04 model set: pricing Opus does not let AI_MODEL move them onto it.
     const model = modelForFeature(input.feature, this.config);
-    if (!capture && !(AI_EXISTING_FEATURE_MODELS as readonly string[]).includes(model)) throw new AiError('AI_MODEL_UNPRICED');
+    if (!capture && !isEnrichFeature(input.feature) && !(AI_EXISTING_FEATURE_MODELS as readonly string[]).includes(model)) throw new AiError('AI_MODEL_UNPRICED');
     assertAiModelPriced(model);
     if (request.signal?.aborted) throw new AiError('AI_ABORTED');
     if (request.timeoutMs !== undefined && !(Number.isFinite(request.timeoutMs) && request.timeoutMs > 0)) throw new AiError('AI_REQUEST_INVALID');
@@ -537,7 +553,7 @@ export class AiClient {
     // OC-04 04b: the capture features are streamed (an answer is up to 24 000 tokens) and may carry images; the existing features
     // keep `messages.create` and their messages exactly as parsed.
     const streamed = isCaptureFeature(input.feature);
-    const messages = streamed ? captureWireMessages((input as CaptureInput).messages) : existingWireMessages((input as ExistingInput).messages);
+    const messages = streamed || isEnrichFeature(input.feature) ? captureWireMessages((input as CaptureInput | EnrichInput).messages) : existingWireMessages((input as ExistingInput).messages);
     // A capture call's count gets at most 30 s of its deadline; the existing features' count shares the call's deadline as before.
     const countEndAt = streamed ? Math.min(endAt, Date.now() + CAPTURE_COUNT_MS) : endAt;
     const countCapMs = streamed ? CAPTURE_COUNT_MS : sdkCapMs;
@@ -636,7 +652,7 @@ export class AiClient {
       ...(failure instanceof AiInvalidOutputError ? { issues: failure.issues } : {}),
       // OC-04: a billed capture answer whose usage is unusable is booked at the worst case, as a failed call is, so it cannot escape
       // the ceilings. Existing features keep the null cost they had.
-      ...(!knownUsage && isCaptureFeature(input.feature) ? { estimatedCostMicroUsd: this.worstCaseCost(model, countedInputTokens, input.maxTokens) } : {}),
+      ...(!knownUsage && (isCaptureFeature(input.feature) || isEnrichFeature(input.feature)) ? { estimatedCostMicroUsd: this.worstCaseCost(model, countedInputTokens, input.maxTokens) } : {}),
     });
     if (failure) throw failure;
     if (!knownUsage) throw new AiError('AI_ACCOUNTING_FAILED');
@@ -684,7 +700,7 @@ export class AiClient {
 
   /** The counted prompt priced as a cache write (the dearest input rate) plus the whole `maxTokens` as output. */
   private worstCaseCost(model: string, inputTokens: number, maxTokens: number): bigint {
-    return aiCostMicroUsd(model, { inputTokens: 0, outputTokens: maxTokens, cacheReadTokens: 0, cacheWriteTokens: inputTokens });
+    return worstCaseCost(model, inputTokens, maxTokens);
   }
 
   /**

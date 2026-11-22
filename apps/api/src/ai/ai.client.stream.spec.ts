@@ -85,7 +85,7 @@ describe('AiClient OC-04 04b: real SDK streaming against a local SSE server', ()
       monthlyBudgetMicroUsd: 180_000_000n, vendorMonthlyBudgetMicroUsd: 5_000_000n };
     const lease = { subject: `vendor:${V1}`, renew: vi.fn().mockResolvedValue(undefined), release: vi.fn().mockResolvedValue(undefined) };
     budgetStore = new MemoryBudgetStore();
-    client = new AiClient({ ai, aiCapture } as unknown as AppConfigService,
+    client = new AiClient({ ai, aiCapture, aiEnrich: { model: 'claude-haiku-5-5' } } as unknown as AppConfigService,
       { record, monthlySpendMicroUsd: vi.fn().mockResolvedValue(0n), vendorMonthlySpendMicroUsd: vi.fn().mockResolvedValue(0n) } as unknown as AiUsageService,
       { acquire: vi.fn().mockResolvedValue(lease) } as unknown as AiLeaseService, new AiBudgetReservations(budgetStore));
   });
