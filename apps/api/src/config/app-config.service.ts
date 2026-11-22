@@ -44,6 +44,10 @@ export class AppConfigService {
     };
   }
 
+  get aiEnrich(): { model: string } {
+    return { model: this.get('AI_ENRICH_MODEL') };
+  }
+
   /** `monthlyBudgetMicroUsd`: the chat features' own ceiling (AI-30), or null when AI_CHAT_MONTHLY_BUDGET_USD is unset. */
   get chat(): { enabled: boolean; anonEnabled: boolean; fast: string; balanced: string; strong: string; monthlyBudgetMicroUsd: bigint | null } {
     const budget = this.get('AI_CHAT_MONTHLY_BUDGET_USD');

@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { liveAi, liveConfig, recordLiveSpend } from '../guard';
 import { AiClient } from '../../../src/ai/ai.client';
+import { memoryBudgets } from '../live-support';
 import { AiLeaseService, type AiLeaseStore } from '../../../src/ai/ai-lease.service';
 import { AiUsageService } from '../../../src/ai/ai-usage.service';
 import { AiUserLimitsService } from '../../../src/ai/ai-user-limits.service';
@@ -93,7 +94,7 @@ export async function runLiveChatEval(): Promise<{ records: TurnRecord[]; stoppe
     const leaseStore = new EvalLeases();
     const leases = new AiLeaseService(config, leaseStore);
     const usage = new EvalUsage(prisma, spend);
-    const ai = new AiClient(config, usage, leases);
+    const ai = new AiClient(config, usage, leases, memoryBudgets());
     const original = ai.streamChat.bind(ai);
     let operations = new Set<string>();
     ai.streamChat = (request: AiChatRequest) => {

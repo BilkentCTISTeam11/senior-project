@@ -8,7 +8,7 @@ import { RoomDraftService, type RoomDraftResponse } from '../../src/ai/room-draf
 import { WINDOW_SIZES } from '../../src/ai/room-draft/room-plan.normalize';
 import { roomPlanProvider } from '../../src/ai/room-draft/room-plan.schema';
 import { describeLive, liveAi, liveConfig, printTable } from './guard';
-import { MemoryLeaseStore, RecordingUsage } from './live-support';
+import { MemoryLeaseStore, RecordingUsage, memoryBudgets } from './live-support';
 
 /**
  * Opt-in, paid (about 0.005 to 0.015 USD), never in CI: `RUN_AI_LIVE=1 pnpm --filter @keyif/api test:ai-live`.
@@ -19,7 +19,7 @@ function rig() {
   const config = liveConfig();
   const usage = new RecordingUsage();
   const leases = new AiLeaseService(config, new MemoryLeaseStore());
-  const client = new AiClient(config, usage as unknown as AiUsageService, leases);
+  const client = new AiClient(config, usage as unknown as AiUsageService, leases, memoryBudgets());
   const entitlements = { assertUser: async () => undefined, forUser: async () => ({ aiDailyAttempts: 10, aiMonthlyCostCapCents: 50 }) };
   const limits = { assertDailyOperations: async () => undefined, assertUserMonthlyBudget: async () => undefined };
   const service = new RoomDraftService(client, leases, entitlements as never, limits as never, config);
