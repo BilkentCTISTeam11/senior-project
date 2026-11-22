@@ -85,7 +85,7 @@ export class ConfigLinesController {
   }
 
   @Get('config-lines/:slug')
-  @ApiOperation({ summary: 'The palette of an ACTIVE line: non-hidden options and placeable templates with current revisions (flag on only)' })
+  @ApiOperation({ summary: 'The palette of an ACTIVE line: non-hidden options and placeable templates with current revisions (flag on only; a STORAGE line also needs CUSTOM_STORAGE_ENABLED)' })
   @ApiParam({ name: 'slug' })
   @ApiOkResponse({ type: ConfigLinePaletteResponse })
   @ApiNotFoundResponse({ type: ApiErrorDto, description: 'NOT_FOUND (flag off, unknown or not ACTIVE)' })

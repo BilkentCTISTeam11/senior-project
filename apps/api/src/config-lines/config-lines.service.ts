@@ -8,7 +8,9 @@ import {
 import {
   CONFIG_FINISH_KINDS,
   CONFIG_MODULE_ANCHOR,
-  CONFIG_MODULE_CATEGORY_SLUG,
+  CONFIG_MODULE_CATEGORY_SLUGS,
+  isConfigModuleCategorySlug,
+  lineKindOfModuleType,
   ConfigLineCarcassDefaultsSchema,
   ConfigLineOptionsSchema,
   PlacedItemConfigSchema,
@@ -185,7 +187,8 @@ export class ConfigLinesService {
         },
       },
     });
-    if (!line) throw notFound();
+    // CV3-09 §6: a storage line is not served while CUSTOM_STORAGE_ENABLED is off.
+    if (!line || (line.kind === 'STORAGE' && !this.storageEnabled())) throw notFound();
     const options = ConfigLineOptionsSchema.parse(line.options);
     const { templates, ...rest } = line;
     return {
@@ -416,14 +419,19 @@ export class ConfigLinesService {
    * concurrent second create of the same seed template fails instead of duplicating it.
    */
   async createTemplate(lineId: string, dto: CreateConfigTemplateDto, admin: AuthUser, { seedKey }: { seedKey?: string } = {}) {
-    const line = await this.prisma.configLine.findUnique({ where: { id: lineId }, select: { id: true, ownerVendorId: true, ownerKind: true } });
+    const line = await this.prisma.configLine.findUnique({ where: { id: lineId }, select: { id: true, ownerVendorId: true, ownerKind: true, kind: true } });
     if (!line) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Line not found.' });
     if (line.ownerKind !== 'PLATFORM')
       throw new ConflictException({ code: 'CONFIG_LINE_NOT_PLATFORM', message: 'Only platform lines are authored here.' });
-    this.assertModuleTypeAuthorable(dto.moduleType);
-    const category = await this.prisma.category.findUnique({ where: { slug: CONFIG_MODULE_CATEGORY_SLUG }, select: { id: true } });
+    this.assertModuleTypeFitsLine(dto.moduleType, line.kind);
+    // The seed CLI (operator-run, `seedKey`) may author storage templates before the flag is on: they stay invisible while it is off.
+    if (isStorageModuleType(dto.moduleType) && !seedKey && !this.storageEnabled())
+      throw new ConflictException({ code: 'FEATURE_DISABLED', message: 'Storage systems are not enabled in this environment.', details: { feature: 'custom-furniture-v3' } });
+    // CV3-09 R4: the template's category is the reserved leaf of its line's kind.
+    const leafSlug = CONFIG_MODULE_CATEGORY_SLUGS[line.kind];
+    const category = await this.prisma.category.findUnique({ where: { slug: leafSlug }, select: { id: true } });
     if (!category)
-      throw new ConflictException({ code: 'CONFIG_CATEGORY_MISSING', message: `The ${CONFIG_MODULE_CATEGORY_SLUG} category is missing.` });
+      throw new ConflictException({ code: 'CONFIG_CATEGORY_MISSING', message: `The ${leafSlug} category is missing.` });
     const dims = { width: dto.width, height: dto.height, depth: dto.depth };
     const payload = await this.parsePayload(dto.payload, dims, dto.moduleType);
     const name = dto.name.trim();
@@ -512,12 +520,17 @@ export class ConfigLinesService {
   // ───────────────────────── internals ─────────────────────────
 
   /**
-   * CV3-09a (review R2): storage module types are in the contracts but cannot be authored until their generators and the
-   * category leaf exist (09f); until then the admin API refuses them, so no storage template row can appear.
+   * CV3-09f: a storage module type is authored on a STORAGE line only, every other type on a KITCHEN line (the line kind picks the
+   * reserved category leaf, and a template in the wrong leaf is refused by the DB trigger anyway). 09a's refusal of storage types
+   * (`CONFIG_MODULE_TYPE_UNAVAILABLE`) is lifted; the kind check replaces it.
    */
-  private assertModuleTypeAuthorable(moduleType: ConfigModuleType): void {
-    if (isStorageModuleType(moduleType))
-      throw new BadRequestException({ code: 'CONFIG_MODULE_TYPE_UNAVAILABLE', message: 'Storage module types cannot be authored yet.', details: { moduleType } });
+  private assertModuleTypeFitsLine(moduleType: ConfigModuleType, lineKind: 'KITCHEN' | 'STORAGE'): void {
+    if (lineKindOfModuleType(moduleType) !== lineKind)
+      throw new BadRequestException({ code: 'CONFIG_MODULE_TYPE_LINE_MISMATCH', message: `A ${moduleType} template belongs to a ${lineKindOfModuleType(moduleType)} line.`, details: { moduleType, lineKind } });
+  }
+
+  private storageEnabled(): boolean {
+    return Boolean(this.config.get('CUSTOM_STORAGE_ENABLED')) && Boolean(this.config.get('CUSTOM_FURNITURE_ENABLED'));
   }
 
   private insertRevision(tx: Tx, productId: string, rev: number, moduleType: ConfigModuleType, payload: ConfigRevisionPayloadAny, admin: AuthUser) {
@@ -607,7 +620,7 @@ export class ConfigLinesService {
           const c = found.get(id);
           const code = !c
             ? 'category-unknown'
-            : c.slug === CONFIG_MODULE_CATEGORY_SLUG
+            : isConfigModuleCategorySlug(c.slug)
               ? 'category-reserved'
               : [c.status, c.parent?.status, c.parent?.parent?.status].includes('HIDDEN')
                 ? 'category-hidden'
