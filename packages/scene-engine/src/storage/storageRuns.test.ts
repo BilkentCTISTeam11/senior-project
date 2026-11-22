@@ -5,11 +5,10 @@
 import { describe, expect, it } from 'vitest';
 import { emptyScene, type KitchenRun, type PlacedItem, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { deriveRuns } from '../runs/layout';
-import { runIssues } from '../runs/issues';
 import { runStructuralIssues } from '../runs/structural';
 import { runParts } from '../runs/parts';
 import { door, window } from '../runs/plan.testkit';
-import { rectRoom, roomOf, run as runOf } from '../runs/runs.testkit';
+import { rectRoom, run as runOf } from '../runs/runs.testkit';
 import { validateScene } from '../validation';
 import { STORAGE_CATALOG, storageDims, storageMember } from './storageRuns.testkit';
 

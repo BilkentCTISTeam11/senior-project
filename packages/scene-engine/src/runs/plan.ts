@@ -2095,7 +2095,7 @@ export function runMemberRotation(room: Pick<RoomDocument, 'floorPolygon' | 'wal
  * A planned member as a placed item with a provisional position (`applyRunPoses` writes the real pose) and the run's
  * facing (`runMemberRotation`). The store's `buildRunMember` (05a1b) adds the product's asset version.
  */
-export function plannedItem(m: Omit<PlannedMember, 'role'> & { role?: KitchenRole }, rotationY = 0): PlacedItem {
+export function plannedItem(m: Omit<PlannedMember, 'role'> & { role?: string }, rotationY = 0): PlacedItem {
   return {
     id: m.id, productId: m.productId, variantId: null, assetVersion: 1, position: { x: 0, y: 0, z: 0 }, rotationY,
     anchor: m.anchor, origin: 'MANUAL', runId: m.runId, runOffset: m.runOffset, config: m.config,
@@ -2107,7 +2107,7 @@ export function sceneWithPlan(
   room: PlanRoom,
   scene: SceneDocument,
   runs: readonly KitchenRun[],
-  members: readonly (Omit<PlannedMember, 'role'> & { role?: KitchenRole })[],
+  members: readonly (Omit<PlannedMember, 'role'> & { role?: string })[],
   templates: TemplateCatalog,
   dims?: ReadonlyMap<string, ProductDims> | null,
 ): SceneDocument {
