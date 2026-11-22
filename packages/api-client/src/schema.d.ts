@@ -2924,6 +2924,103 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/chat/anonymous/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["AnonymousChatController_send_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/chat/config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["AnonymousChatController_settings_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/chat/conversations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ChatController_list_v1"];
+        put?: never;
+        post: operations["ChatController_create_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/chat/conversations/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ChatController_detail_v1"];
+        put?: never;
+        post?: never;
+        delete: operations["ChatController_remove_v1"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/chat/conversations/{id}/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Stream a catalogue assistant turn as typed Server-Sent Events; disconnect aborts generation */
+        post: operations["ChatController_send_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/chat/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ChatController_status_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/config-lines/{id}/options": {
         parameters: {
             query?: never;
@@ -5969,6 +6066,30 @@ export interface components {
         };
         /** @enum {string} */
         AnchorType: "FLOOR" | "WALL" | "CEILING" | "SURFACE";
+        AnonymousChatDto: {
+            /**
+             * Format: uuid
+             * @description Open design context, validated against the authenticated owner.
+             */
+            designId?: string;
+            history?: components["schemas"]["AnonymousHistoryDto"][];
+            /** @description One request-only inspiration photo, never stored. */
+            image?: components["schemas"]["ChatImageDto"];
+            /** @description Explicit consent to send the photo to Anthropic; true required when image exists. */
+            imageConsent?: boolean;
+            /**
+             * @default auto
+             * @enum {string}
+             */
+            mode: "auto" | "fast" | "balanced" | "strong";
+            text: string;
+        };
+        AnonymousHistoryDto: {
+            /** @enum {string} */
+            role: "user" | "assistant";
+            /** @description User history is limited to 4000 characters; assistant history to 32000. */
+            text: string;
+        };
         AnswerDto: {
             body: string;
         };
@@ -7041,6 +7162,29 @@ export interface components {
         ChangePasswordDto: {
             currentPassword: string;
             newPassword: string;
+        };
+        ChatImageDto: {
+            /** @description Base64 bytes only, no data URL. Maximum 4 MiB decoded. */
+            data: string;
+            /** @enum {string} */
+            mediaType: "image/jpeg" | "image/png" | "image/webp";
+        };
+        ChatMessageDto: {
+            /**
+             * Format: uuid
+             * @description Open design context, validated against the authenticated owner.
+             */
+            designId?: string;
+            /** @description One request-only inspiration photo, never stored. */
+            image?: components["schemas"]["ChatImageDto"];
+            /** @description Explicit consent to send the photo to Anthropic; true required when image exists. */
+            imageConsent?: boolean;
+            /**
+             * @default auto
+             * @enum {string}
+             */
+            mode: "auto" | "fast" | "balanced" | "strong";
+            text: string;
         };
         CheckDesignDto: {
             scene: Record<string, never>;
@@ -10022,6 +10166,10 @@ export interface components {
             /** @description End user: ceiling on one user's UTC-month AI spend, US cents */
             aiMonthlyCostCapCents?: number;
             captureEnabled?: boolean;
+            chatDailyMessages?: number;
+            chatEnabled?: boolean;
+            chatMonthlyCredits?: number;
+            chatTiers?: ("fast" | "balanced" | "strong")[];
             designQuota?: Record<string, never> | null;
             /** @description Vendor: live listings; null = unlimited */
             listingQuota?: Record<string, never> | null;
@@ -10039,6 +10187,10 @@ export interface components {
             /** @enum {string} */
             audience: "VENDOR" | "END_USER";
             captureEnabled: boolean;
+            chatDailyMessages: number;
+            chatEnabled: boolean;
+            chatMonthlyCredits: number;
+            chatTiers: ("fast" | "balanced" | "strong")[];
             code: string;
             /** Format: date-time */
             createdAt: string;
@@ -16899,6 +17051,159 @@ export interface operations {
             };
         };
     };
+    AnonymousChatController_send_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnonymousChatDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AnonymousChatController_settings_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ChatController_list_v1: {
+        parameters: {
+            query?: {
+                page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ChatController_create_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ChatController_detail_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ChatController_remove_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ChatController_send_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChatMessageDto"];
+            };
+        };
+        responses: {
+            /** @description tier, delta, tool, products, map, placement, fit, budget, inquiry, modular, notice, usage, done or error SSE events */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ChatController_status_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     ConfigLinesController_options_v1: {
         parameters: {
             query?: never;
@@ -19395,6 +19700,9 @@ export interface operations {
                 category?: string;
                 /** @description Effective category room type */
                 roomType?: components["schemas"]["RoomType"];
+                maxWidthCm?: number;
+                maxDepthCm?: number;
+                maxHeightCm?: number;
                 priceMin?: number;
                 priceMax?: number;
                 /** @description Comma-separated or repeated */

@@ -190,6 +190,9 @@ export interface ProposeBody {
   mode: AiMode;
   allowMoveManual?: true;
   pinnedProductIds?: string[];
+  /** AI-29 targeted move: ids of the design's own items that may move (with allowMoveManual); all others stay fixed. */
+  moveItemIds?: string[];
+  moveReferenceItemId?: string;
   /** AI-15: the UI language for the designer notes; part of the server's request hash (tr hashes like no locale). */
   locale?: AiNoteLocale;
   scene: SceneDocument;

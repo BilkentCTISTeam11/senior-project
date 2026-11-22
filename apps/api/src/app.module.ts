@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { ChatModule } from './ai/chat/chat.module';
 import { AiModule } from './ai/ai.module';
 import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerGuard } from '@nestjs/throttler';
@@ -67,6 +68,7 @@ import { VendorModule } from './vendor/vendor.module';
     StorageModule,
     EntitlementsModule,
     AiModule,
+    ChatModule,
     // Guard order: Throttler (here) → JwtAuth → Roles (AuthModule) → Tenant (TenancyModule).
     AuthModule,
     TenancyModule,

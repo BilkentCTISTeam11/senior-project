@@ -85,8 +85,8 @@ describe('room draft prompt', () => {
   it('the cache key does not drift by accident: prefix and schema hash to a golden value', () => {
     const hash = createHash('sha256').update(ROOM_DRAFT_PREFIX).update('\u0000').update(JSON.stringify(roomPlanProvider.schema)).digest('hex');
     // An intentional prompt or schema change updates this value; an accidental one fails CI (it would evict the provider cache).
-    // AI-12 F6 (2026-11-02): "at most 5 notes" -> "at most 8 notes" in the prompt; the provider schema is unchanged.
-    expect(hash).toBe('3f50b8e6a7d5dfd742db9c256135a514b16822f44c9930653356ecb72dbbd6b6');
+    // Explicit door-swing support intentionally changes both the room schema and worked examples.
+    expect(hash).toBe('8ab9a875fa69af59c60dff3605f0a3fd84c110bf6651fec15d9d5a239482a764');
   });
 
   it('holds no date, no per-user data and never mentions winding', () => {
@@ -133,4 +133,25 @@ describe('room draft prompt', () => {
     expect((JSON.parse(inner) as { text: string }).text.replace(/\\u005f|_/g, '_')).toContain('UNTRUSTED_DATA_END');
     expect(draftMessages({ text: 'a', locale: 'en' })[0]!.content[0]).toEqual({ type: 'text', text: '{"task":"room","locale":"en"}' });
   });
+});
+
+
+it('requires a closed swing enum while keeping zero provider unions/optionals', () => {
+  for (const swing of ['DEFAULT', 'INWARD_LEFT', 'INWARD_RIGHT', 'OUTWARD_LEFT', 'OUTWARD_RIGHT', 'NONE'] as const) {
+    expect(RoomPlanSchema.safeParse(emptyPlan({ openings: [openingOf({ type: 'DOOR', swing })] })).success).toBe(true);
+  }
+  const { swing: _swing, ...missing } = openingOf({ type: 'DOOR' });
+  expect(RoomPlanParseSchema.safeParse(emptyPlan({ openings: [missing] } as never)).success).toBe(false);
+  expect(RoomPlanParseSchema.safeParse(emptyPlan({ openings: [{ ...missing, swing: 'SIDEWAYS' }] } as never)).success).toBe(false);
+  expect(roomPlanProvider.unionParams).toBe(0); expect(roomPlanProvider.optionalParams).toBe(0);
+});
+
+it('the exact mixed balcony-door report and Turkish counterpart retain separate swings', () => {
+  const english = EXAMPLES.find((e) => e.text === '6x7 living room, two doors, one for balcony opens outwards and one for normal door inward left, one normal window')!;
+  const turkish = EXAMPLES.find((e) => e.text.includes('balkona açılan kapı dışa sağa'))!;
+  for (const [example, expected] of [[english, 'OUTWARD_LEFT'], [turkish, 'OUTWARD_RIGHT']] as const) {
+    const r = normalizeRoomPlan(example.plan, { locale: 'en' });
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(r.document.openings.map((o) => o.swing)).toEqual([expected, 'INWARD_LEFT', 'NONE']);
+  }
 });

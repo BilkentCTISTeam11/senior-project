@@ -20,6 +20,7 @@ import { useMediaQuery } from '../../lib/useMediaQuery';
 import { LowLightDot, useLowLight } from '../defaultSpotsUi';
 import { DropdownMenu, MenuItem, MenuSeparator } from './DropdownMenu';
 import { Fab } from './Fab';
+import { useAiPanelStore } from '../ai-panel/ai-panel.store';
 import { ZoomButtons } from './ZoomButtons';
 
 type Tool = Exclude<Sheet, null | 'variant' | 'cost' | 'room' | 'catalog' | 'ai'>;
@@ -67,7 +68,11 @@ function MeasurementsMenu() {
           className="ml-5 border-l border-ink-200 pl-1"
         >
           {MEASUREMENT_OPTIONS.map(({ kind, labelKey }) => (
-            <MenuItem key={kind} toggled={measurements[kind]} onClick={() => toggleMeasurement(kind)}>
+            <MenuItem
+              key={kind}
+              toggled={measurements[kind]}
+              onClick={() => toggleMeasurement(kind)}
+            >
               {t(labelKey)}
             </MenuItem>
           ))}
@@ -174,11 +179,14 @@ export function ToolRail() {
         </span>
       )}
       <Fab
-        label={t('editor.ai.open')}
+        label={t('editor.aiPanel.title')}
         active={sheet === 'ai'}
         data-testid="ai-fab"
         className="relative"
-        onClick={() => openSheet(sheet === 'ai' ? null : 'ai')}
+        onClick={() => {
+          if (sheet === 'ai') openSheet(null);
+          else { openSheet('ai'); useAiPanelStore.getState().show('home'); }
+        }}
       >
         <Sparkles className="size-5" aria-hidden />
         {aiPhase !== 'idle' && (

@@ -43,6 +43,11 @@ interface Props {
   focusTitle?: boolean;
   /** Share of the editor the phone's half stop covers (default one half; the scan review sheet leaves more of the room visible). */
   halfRatio?: number;
+  /**
+   * Surface class for the whole sheet (e.g. `ai-panel-shell`). With it the content runs edge to edge (no side or top
+   * padding), so a branded surface reads as one piece behind the handle, title and content instead of a box inside a box.
+   */
+  surfaceClassName?: string;
 }
 
 /** A move shorter than this on the handle is a tap, not a drag. */
@@ -71,7 +76,7 @@ const layoutHeightOf = (root: HTMLElement | null) =>
  * non-modal bottom sheet with three heights (small / half / full, `sheetSnap` in the store): the handle
  * and title row drag it, the handle is also a keyboard slider, and the canvas around it stays live.
  */
-export function Sheet({ title, onClose, children, tabs, scrollRef, modal = true, testId, stacked = false, id, focusTitle = false, halfRatio }: Props) {
+export function Sheet({ title, onClose, children, tabs, scrollRef, modal = true, testId, stacked = false, id, focusTitle = false, halfRatio, surfaceClassName }: Props) {
   const { t } = useTranslation();
   const phone = !useMediaQuery('(min-width: 768px)');
   const storeSnap = useEditorStore((s) => s.sheetSnap);
@@ -403,6 +408,7 @@ export function Sheet({ title, onClose, children, tabs, scrollRef, modal = true,
           'pointer-events-auto relative flex w-full flex-col overflow-hidden rounded-t-[20px] bg-ink-50 shadow-xl transition-[height] duration-[220ms] ease-out motion-reduce:transition-none md:max-h-[calc(100vh-200px)] md:overflow-visible md:rounded-[20px] md:transition-none',
           !modal && 'touch-pan-y select-none',
           FLOAT_SHADOW,
+          surfaceClassName,
         )}
       >
         {phone && (
@@ -475,7 +481,8 @@ export function Sheet({ title, onClose, children, tabs, scrollRef, modal = true,
           ref={setContentRef}
           inert={atSmall}
           className={cn(
-            'min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] pt-1 md:pb-5',
+            'min-h-0 flex-1 overflow-y-auto overscroll-contain',
+            surfaceClassName ? 'pb-[env(safe-area-inset-bottom)]' : 'px-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] pt-1 md:pb-5',
             // At small nothing below the title row shows (the safe area under it would otherwise reveal a strip).
             atSmall && 'invisible',
           )}

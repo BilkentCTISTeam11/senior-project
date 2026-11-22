@@ -13,6 +13,7 @@ vi.mock('./useOpeningsPersist', () => ({ useApplyOpeningProduct: () => vi.fn() }
 vi.mock('react-router', () => ({
   useParams: () => ({ designId: 'loading-design' }),
   useNavigate: () => vi.fn(),
+  useLocation: () => ({ key: 'test', state: null }),
   useSearchParams: () => [new URLSearchParams(), vi.fn()],
 }));
 vi.mock('react-i18next', async (importOriginal) => ({

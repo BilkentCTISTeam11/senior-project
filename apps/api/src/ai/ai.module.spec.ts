@@ -26,6 +26,7 @@ import { AiUsageService } from './ai-usage.service';
 import { AiUserLimitsService } from './ai-user-limits.service';
 import { CandidateQueryService } from './candidate-query.service';
 import { ProposalPipeline } from './propose/pipeline';
+import { PooledLayoutRunner } from './propose/solver-runner';
 import { AiAlternativesService } from './propose/alternatives.service';
 import { AiProposeController } from './propose/propose.controller';
 import { AiProposeService } from './propose/propose.service';
@@ -40,7 +41,7 @@ import { RoomDraftService } from './room-draft/room-draft.service';
  * RoomsService, ProductsService): their own graphs (BullMQ queues, storage, ...) are not what is under test.
  */
 const config = {
-  isTest: true, isProduction: false, get: () => false, redisUrl: 'redis://127.0.0.1:1',
+  isTest: true, isProduction: false, get: () => false, redisUrl: 'redis://127.0.0.1:1', aiSolver: { workers: 0, timeoutMs: 15_000 },
   ai: {
     model: 'claude-haiku-5-5', key: '', baseUrl: 'https://api.anthropic.com', monthlyBudgetMicroUsd: 20_000_000n, leaseTtlSeconds: 120,
     draftDailyLimit: 10,
@@ -92,7 +93,8 @@ describe('AiModule dependency graph (S6)', () => {
       .overrideProvider(AI_LEASE_STORE).useValue(store)
       .compile();
   });
-  afterAll(async () => { await moduleRef.close(); });
+  let closed = false;
+  afterAll(async () => { if (!closed) await moduleRef.close(); });
 
   it('resolves the propose service, its pipeline and every provider it needs', () => {
     for (const token of [
@@ -125,5 +127,14 @@ describe('AiModule dependency graph (S6)', () => {
     expect(store.acquire).toHaveBeenCalledOnce();
     await lease.release();
     expect(store.release).toHaveBeenCalledOnce();
+  });
+
+  it('provides the solver runner from env AI_SOLVER_WORKERS (0 here = inline) and destroys it with the module (the Nest lifecycle reaches the factory instance)', async () => {
+    expect(moduleRef.get(PooledLayoutRunner, { strict: false }).workers).toBe(0);
+    const destroyed = vi.spyOn(PooledLayoutRunner.prototype, 'onModuleDestroy');
+    await moduleRef.close();
+    closed = true;
+    expect(destroyed).toHaveBeenCalledOnce();
+    destroyed.mockRestore();
   });
 });

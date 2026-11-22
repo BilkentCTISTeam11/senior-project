@@ -27,6 +27,8 @@ export interface LayoutInput {
   relations: unknown;
   allowMoveManual?: boolean;
   deviceTier?: DeviceTier;
+  /** AI-29: rearrange without ghost obstacles (moved items still to be placed are no obstacle at their old pose). Off = HEAD. */
+  dropMovedGhosts?: boolean;
 }
 
 export type UnplacedReason =

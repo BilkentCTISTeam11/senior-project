@@ -12,6 +12,7 @@ export const COMPASS = ['NONE', 'E', 'N', 'S', 'W'] as const;
 export const PLACEMENT = ['CENTRED', 'DEFAULT', 'FROM_END', 'FROM_START', 'NEAR_END', 'NEAR_START', 'ROOM_CENTRE'] as const;
 /** E6g size hint of an opening ("geniş" = WIDE, "dar" = NARROW); only windows without a given width read it. */
 export const OPENING_SIZE_HINT = ['DEFAULT', 'NARROW', 'WIDE'] as const;
+export const OPENING_SWING = ['DEFAULT', 'INWARD_LEFT', 'INWARD_RIGHT', 'NONE', 'OUTWARD_LEFT', 'OUTWARD_RIGHT'] as const;
 export const MAX_PLAN_VERTICES = 40;
 export const MAX_PLAN_OPENINGS = 20;
 export const MAX_PLAN_STRUCTURES = 20;
@@ -46,6 +47,7 @@ const buildRoomPlan = (strict: boolean) => {
       width: z.number(),
       height: z.number(),
       size: z.enum(OPENING_SIZE_HINT),
+      swing: z.enum(OPENING_SWING),
       sillHeight: z.number(),
       placement: Placement,
       distance: z.number(),

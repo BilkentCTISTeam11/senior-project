@@ -1,7 +1,9 @@
 import { useQuery } from '@tanstack/react-query';
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useNavigate, useSearchParams } from 'react-router';
+import { useLocation, useNavigate, useSearchParams } from 'react-router';
+import { z } from 'zod';
+import { useAuthStore } from '../../auth/auth.store';
 import { api } from '../../api/client';
 import { useProduct } from '../../catalog/catalog.api';
 import { Alert } from '../../components/ui/Alert';
@@ -18,10 +20,29 @@ import { partitionVendors, sendDesignInquiries } from '../../messaging/designInq
  * Compose the first message: from a product page (?product=slug) or from a design's cost
  * summary (?design=id → one thread per vendor in the design, each with the snapshot attached).
  */
+const chatInquirySchema = z
+  .object({
+    userId: z.string().min(1).max(128),
+    productId: z.string().uuid(),
+    body: z.string().trim().min(1).max(2000),
+  })
+  .strict();
 export function NewMessagePage() {
+  const userId = useAuthStore((state) => state.principal?.id ?? null);
+  const [params] = useSearchParams();
+  return (
+    <NewMessageSession
+      key={`${userId ?? 'anonymous'}:${params.get('product') ?? ''}:${params.get('design') ?? ''}`}
+      userId={userId}
+    />
+  );
+}
+function NewMessageSession({ userId }: { userId: string | null }) {
   const { t } = useTranslation();
   const [params] = useSearchParams();
   const navigate = useNavigate();
+  const location = useLocation();
+  const consumed = useRef<string | null>(null);
   const productSlug = params.get('product') ?? undefined;
   const designId = params.get('design') ?? undefined;
   const product = useProduct(productSlug);
@@ -46,7 +67,58 @@ export function NewMessagePage() {
     enabled: Boolean(designId),
   });
   const open = useOpenThread();
-  const [body, setBody] = useState('');
+  const [draftState, setDraftState] = useState(() => ({
+    key: location.key,
+    draft: chatInquirySchema.safeParse(
+      (location.state as { chatInquiry?: unknown } | null)?.chatInquiry,
+    ).data,
+    editedBody: null as string | null,
+  }));
+  const incomingState = location.state as Record<string, unknown> | null;
+  if (
+    incomingState &&
+    Object.hasOwn(incomingState, 'chatInquiry') &&
+    draftState.key !== location.key
+  ) {
+    // A fresh navigation intent replaces the previous editable draft, even on the same product route.
+    setDraftState({
+      key: location.key,
+      draft: chatInquirySchema.safeParse(incomingState.chatInquiry).data,
+      editedBody: null,
+    });
+  }
+  const { draft, editedBody } = draftState;
+  const setBody = (value: string) => setDraftState((old) => ({ ...old, editedBody: value }));
+  const body =
+    editedBody ??
+    (draft &&
+    userId &&
+    draft.userId === userId &&
+    draft.productId === product.data?.id &&
+    product.data?.slug === productSlug &&
+    !designId
+      ? draft.body
+      : '');
+  useEffect(() => {
+    const state = location.state as Record<string, unknown> | null;
+    if (consumed.current === location.key || !state || !Object.hasOwn(state, 'chatInquiry')) return;
+    const intent = chatInquirySchema.safeParse(state.chatInquiry);
+    // Valid drafts wait for the canonical product. Invalid/account-mismatched state is cleared immediately.
+    if (
+      intent.success &&
+      intent.data.userId === userId &&
+      productSlug &&
+      !product.data &&
+      !product.isError
+    )
+      return;
+    consumed.current = location.key;
+    const { chatInquiry: _draft, ...rest } = state;
+    void navigate(
+      { pathname: location.pathname, search: location.search, hash: location.hash },
+      { replace: true, state: Object.keys(rest).length ? rest : null },
+    );
+  }, [designId, location, navigate, product.data, product.isError, productSlug, userId]);
   const [error, setError] = useState<string | null>(null);
   const [raceSkipped, setRaceSkipped] = useState<string[]>([]);
   const { sendable, skipped: skippedUpFront } = partitionVendors(design.data?.cost.vendors ?? []);

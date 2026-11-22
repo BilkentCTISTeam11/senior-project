@@ -12,7 +12,8 @@ import { AiUsageService } from './ai-usage.service';
 import { AiUserLimitsService } from './ai-user-limits.service';
 import { CandidateQueryService } from './candidate-query.service';
 import { createLayoutCaptureObserver } from './propose/layout-capture-observer';
-import { inlineLayoutRunner, ProposalPipeline } from './propose/pipeline';
+import { ProposalPipeline } from './propose/pipeline';
+import { PooledLayoutRunner } from './propose/solver-runner';
 import { AiAlternativesService } from './propose/alternatives.service';
 import { AiProposeController } from './propose/propose.controller';
 import { AiProposeService } from './propose/propose.service';
@@ -29,22 +30,24 @@ import { RoomDraftService } from './room-draft/room-draft.service';
     AiClient, AiUsageService, AiLeaseService, CandidateQueryService, AiUserLimitsService, AiUserThrottlerGuard,
     StyleVocabularyService, AiProposeService, AiAlternativesService, RoomDraftService, ListingDraftService,
     { provide: AI_LEASE_STORE, inject: [AppConfigService], useFactory: (config: AppConfigService) => new RedisLeaseStore(config.redisUrl) },
+    // The layout solver runs on a small worker-thread pool (env AI_SOLVER_WORKERS, 0 = inline); destroyed with the module.
+    { provide: PooledLayoutRunner, inject: [AppConfigService], useFactory: (config: AppConfigService) => new PooledLayoutRunner(config.aiSolver) },
     {
       provide: ProposalPipeline,
-      inject: [AiClient, AiUsageService, CandidateQueryService, DesignsService, ProductsService, AppConfigService],
+      inject: [AiClient, AiUsageService, CandidateQueryService, DesignsService, ProductsService, AppConfigService, PooledLayoutRunner],
       useFactory: (
         ai: AiClient, usage: AiUsageService, candidates: CandidateQueryService, designs: DesignsService,
-        products: ProductsService, config: AppConfigService,
+        products: ProductsService, config: AppConfigService, layout: PooledLayoutRunner,
       ) => {
         // AI-19 F: env-gated dev/phone layout capture (off by default, refused in production by `validateEnv`).
         const captureDir = config.layoutCaptureDir;
         const logger = new Logger('AiLayoutCapture');
         const capture = captureDir
-          ? createLayoutCaptureObserver(captureDir, { onError: (e) => logger.warn(`layout capture failed: ${e instanceof Error ? e.message : String(e)}`) })
+          ? createLayoutCaptureObserver(captureDir, { onError: () => logger.warn({ code: 'AI_LAYOUT_CAPTURE_FAILED' }) })
           : undefined;
         return new ProposalPipeline({
-        ai, usage, candidates, products, layout: inlineLayoutRunner, model: config.ai.model,
-        ...(capture ? { observe: { layout: (c) => capture.layout(c) } } : {}),
+        ai, usage, candidates, products, layout, model: config.ai.model,
+        ...(capture ? { observe: { layout: (c) => capture.layout(c), stage: (c) => capture.stage(c), proposal: (c) => capture.proposal(c) } } : {}),
         catalog: {
           catalogForProductIds: (ids) => designs.catalogForProductIds(ids),
           evaluate: (roomId, scene, stored) => designs.evaluate(roomId, scene, stored),

@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "runId": "f0-baseline-20261110",
+  "ratings": {
+    "a-owner": "unusable",
+    "a-narrow": "small-fix",
+    "a-wide": "unusable",
+    "a-bedroom": "small-fix",
+    "a-small-bedroom": "direct-use",
+    "a-dining-office": "small-fix",
+    "a-partly-furnished": "small-fix",
+    "a-irregular": "direct-use",
+    "a-balcony": "unusable",
+    "a-inward-door": "direct-use",
+    "a-outward-door": "direct-use",
+    "a-cannot-fit": "unusable",
+    "b-owner": "unusable",
+    "b-narrow": "direct-use",
+    "b-wide": "unusable",
+    "b-bedroom": "direct-use",
+    "b-small-bedroom": "direct-use",
+    "b-dining-office": "small-fix",
+    "b-partly-furnished": "unusable",
+    "b-irregular": "direct-use",
+    "b-balcony": "small-fix",
+    "b-inward-door": "direct-use",
+    "b-outward-door": "direct-use",
+    "b-cannot-fit": "unusable",
+    "a-capture-1": "unusable"
+  }
+}

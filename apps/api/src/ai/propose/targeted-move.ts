@@ -1,0 +1,65 @@
+import type { PlacedItem, SceneDocument } from '@keyif/scene-schema';
+
+/**
+ * AI-30 Y2: env `AI_TARGETED_MOVE` (default off) enables the whole targeted move: the chat tool fields (`moveTargets`, `moveItemIds`,
+ * `moveReference`, `moveReferenceItemId`), the server referent resolver (target-resolver.ts) and the lock (`enforceTargetedLock`), which the
+ * propose service only lets run for a request that carries `moveItemIds`. It is independent of `AI_SEATING_GROUPS`, which gates only the
+ * seating generator. Same reader style as `seatingGroupsEnabled`: 1/true/on.
+ */
+export const targetedMoveEnabled = (env: NodeJS.ProcessEnv = process.env): boolean => ['1', 'true', 'on'].includes((env.AI_TARGETED_MOVE ?? '').trim().toLowerCase());
+
+/** A targeted move names a handful of items; more than this is a rearrange of the room. */
+export const MOVE_ITEM_IDS_MAX = 8;
+
+/**
+ * AI-29 targeted move: the ids of the items a rearrange may move when the user named specific existing items ("move the armchair next
+ * to the other armchair"): the named items plus everything resting on them (a lamp on a moved table travels with it). Every other
+ * item is fixed. Pure; ids that are not in the scene are ignored (the service refuses them before the pipeline runs).
+ */
+export function targetedMoveIds(items: readonly Pick<PlacedItem, 'id' | 'parentItemId'>[], ids: readonly string[] | undefined): Set<string> | null {
+  if (!ids?.length) return null;
+  const moved = new Set(items.filter((i) => ids.includes(i.id)).map((i) => i.id));
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const i of items) if (i.parentItemId && moved.has(i.parentItemId) && !moved.has(i.id)) { moved.add(i.id); grew = true; }
+  }
+  return moved;
+}
+
+/** The destination reference of a targeted move: the fixed item (request-local alias `eN`) the moved items go next to. */
+export interface TargetedReference { alias: string; category: string; /** the moved items are of this category too ("the other armchair") */ sameCategory: boolean }
+
+/**
+ * Server-made line appended to the A5 brief of a targeted move so the relations stay on the named items (aliases are request-local).
+ * With a resolved reference the destination is named, not guessed from the user's words: "move a1 next to e3 (the other berjer)".
+ */
+export function targetedBriefNote(brief: string, movedAliases: readonly string[], reference?: TargetedReference | null): string {
+  const moved = movedAliases.join(', ');
+  const destination = reference ? ` Move ${moved} next to ${reference.alias} (${reference.sameCategory ? 'the other ' : ''}${reference.category}); ${reference.alias} is fixed and is the destination.` : '';
+  return `${brief}\n[Targeted move: only ${moved} may move; every other item stays exactly where it is and is only a reference. Place ${moved} as the request says, relative to those fixed items.${destination}]`;
+}
+
+const POSE_EPS = 1e-9;
+const samePose = (a: PlacedItem, b: PlacedItem) =>
+  Math.abs(a.position.x - b.position.x) <= POSE_EPS && Math.abs(a.position.y - b.position.y) <= POSE_EPS && Math.abs(a.position.z - b.position.z) <= POSE_EPS
+  && Math.abs(a.rotationY - b.rotationY) <= POSE_EPS && a.anchor === b.anchor && a.wallIndex === b.wallIndex && a.parentItemId === b.parentItemId;
+
+/**
+ * Final invariant of a targeted move: every item that is not a target (or resting on one) has exactly its input pose, and is still
+ * there. Anything the pipeline changed or dropped is put back from the input; `restored` lists those ids (empty = invariant held),
+ * so the caller can log it. The restored scene still goes through the normal validation afterwards.
+ */
+export function enforceTargetedLock(input: SceneDocument, output: SceneDocument, targeted: ReadonlySet<string>): { scene: SceneDocument; restored: string[] } {
+  const restored: string[] = [];
+  const out = new Map(output.items.map((item) => [item.id, item]));
+  for (const original of input.items) {
+    if (targeted.has(original.id)) continue;
+    const now = out.get(original.id);
+    if (!now || !samePose(original, now)) { restored.push(original.id); out.set(original.id, original); }
+  }
+  if (!restored.length) return { scene: output, restored };
+  const order = new Map(input.items.map((item, index) => [item.id, index]));
+  const kept = output.items.map((item) => out.get(item.id)!);
+  const added = restored.filter((id) => !output.items.some((item) => item.id === id)).map((id) => out.get(id)!);
+  return { scene: { ...output, items: [...kept, ...added].sort((a, b) => (order.get(a.id) ?? Number.MAX_SAFE_INTEGER) - (order.get(b.id) ?? Number.MAX_SAFE_INTEGER)) }, restored };
+}

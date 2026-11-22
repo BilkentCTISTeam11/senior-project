@@ -12,6 +12,8 @@ import { blockedSaveReason } from './issues';
 import { EditorShell } from './EditorShell';
 import { ShareDialog } from './share/ShareDialog';
 import { editorProductIds } from './surfaceProducts';
+import { useChatPlacement } from './useChatPlacement';
+import { useAiPanelResume } from './ai-panel/useAiPanelResume';
 import { useEditorDeepLink } from './useEditorDeepLink';
 import { useEditorGestureLock } from './useEditorGestureLock';
 import { useApplyOpeningProduct } from './useOpeningsPersist';
@@ -54,6 +56,8 @@ export function EditorPage() {
   const loaded = useEditorStore((s) => s.designId === designId && s.scene !== null && (!s.readOnly || outdatedScene));
   const editable = loaded && !outdatedScene;
   useEditorDeepLink(designId, editable);
+  useAiPanelResume(designId, editable);
+  const chatPlacementNotice = useChatPlacement(designId, editable, applyOpeningProduct);
   const [shareOpen, setShareOpen] = useState(false);
   const { notice: placeNotice, spotsAdded, dismissSpots, limit: placementLimit } = useEditorIntents(designId, editable, applyOpeningProduct);
   // M9-1f part 2: the per-design "Yerleştirilecekler" tray and the host's one-shot `placePending` hand-off.
@@ -339,7 +343,7 @@ export function EditorPage() {
         saving={save.isPending}
         onSave={saveNow}
         saveError={saveError}
-        placeNotice={placeNotice}
+        placeNotice={chatPlacementNotice ?? placeNotice}
         spotsNotice={spotsAdded > 0 && liveSpots > 0 ? <DefaultSpotsNotice count={spotsAdded} onDismiss={dismissSpots} /> : null}
         onShare={() => setShareOpen(true)}
       />

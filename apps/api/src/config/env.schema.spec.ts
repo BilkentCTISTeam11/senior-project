@@ -1,7 +1,54 @@
 import { Logger } from '@nestjs/common';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AppConfigService } from './app-config.service';
+import { seatingGeneratorEnabled, seatingGroupsEnabled } from '../ai/propose/seating-group';
+import { targetedMoveEnabled } from '../ai/propose/targeted-move';
+import { AppConfigService, defaultSolverWorkers } from './app-config.service';
 import { AI_BUDGET_MAX_USD, envSchema, unpricedCaptureModelSettings, validateEnv } from './env.schema';
+
+const BASE = {
+  DATABASE_URL: 'postgresql://u:p@localhost:5432/x',
+  JWT_ACCESS_SECRET: 'a'.repeat(32),
+  JWT_REFRESH_SECRET: 'b'.repeat(32),
+  S3_ENDPOINT: 'http://localhost:9000',
+  S3_BUCKET: 'b',
+  S3_ACCESS_KEY_ID: 'k',
+  S3_SECRET_ACCESS_KEY: 's',
+  ASSET_PUBLIC_URL: 'http://localhost:9000/b',
+};
+
+describe('AI-29 flags survive env validation', () => {
+  it('keeps AI_SEATING_GROUPS / AI_SEATING_GENERATOR so @nestjs/config copies them into process.env (a .env value reaches the readers)', () => {
+    const env = validateEnv({ ...BASE, AI_SEATING_GROUPS: '1', AI_SEATING_GENERATOR: '0' });
+    expect(env.AI_SEATING_GROUPS).toBe('1');
+    expect(env.AI_SEATING_GENERATOR).toBe('0');
+    // what the readers see once the validated config is assigned to process.env
+    expect(seatingGroupsEnabled({ AI_SEATING_GROUPS: env.AI_SEATING_GROUPS })).toBe(true);
+    expect(seatingGeneratorEnabled({ AI_SEATING_GENERATOR: env.AI_SEATING_GENERATOR })).toBe(false);
+    expect(validateEnv({ ...BASE, AI_SEATING_GROUPS: 'on' }).AI_SEATING_GROUPS).toBe('on');
+  });
+  it('leaves them absent (flag off) when .env does not set them', () => {
+    const env = validateEnv({ ...BASE });
+    expect('AI_SEATING_GROUPS' in env).toBe(false);
+    expect(seatingGroupsEnabled({ AI_SEATING_GROUPS: env.AI_SEATING_GROUPS })).toBe(false);
+  });
+});
+
+describe('AI-30 flags', () => {
+  it('AI_TARGETED_MOVE survives env validation (same plain-string style as AI_SEATING_GROUPS), default off, independent of the seating flag', () => {
+    expect('AI_TARGETED_MOVE' in validateEnv({ ...BASE })).toBe(false);
+    expect(targetedMoveEnabled({ AI_TARGETED_MOVE: validateEnv({ ...BASE }).AI_TARGETED_MOVE })).toBe(false);
+    const env = validateEnv({ ...BASE, AI_TARGETED_MOVE: '1' });
+    expect(env.AI_TARGETED_MOVE).toBe('1');
+    expect(targetedMoveEnabled({ AI_TARGETED_MOVE: env.AI_TARGETED_MOVE })).toBe(true);
+    expect(seatingGroupsEnabled({ AI_SEATING_GROUPS: env.AI_SEATING_GROUPS })).toBe(false);
+    expect(validateEnv({ ...BASE, AI_TARGETED_MOVE: 'on' }).AI_TARGETED_MOVE).toBe('on');
+  });
+  it('AI_CHAT_ENABLED defaults to false (chat ships off); an explicit true/1 turns it on', () => {
+    expect(validateEnv({ ...BASE }).AI_CHAT_ENABLED).toBe(false);
+    expect(validateEnv({ ...BASE, AI_CHAT_ENABLED: 'true' }).AI_CHAT_ENABLED).toBe(true);
+    expect(validateEnv({ ...BASE, AI_CHAT_ENABLED: '1' }).AI_CHAT_ENABLED).toBe(true);
+  });
+});
 
 const base = {
   DATABASE_URL: 'postgresql://x@localhost/x', JWT_ACCESS_SECRET: 'a'.repeat(32), JWT_REFRESH_SECRET: 'b'.repeat(32),
@@ -30,7 +77,8 @@ describe('OC-04 capture settings', () => {
     expect(error).not.toHaveBeenCalled();
   });
   it.each(MODELS)('%s: an unpriced or wrong-case model does not stop the start; one error line names the setting, not the value', (name) => {
-    for (const bad of ['Claude-Opus-5-5', 'claude-sonnet-5-5', 'claude-haku-typo']) {
+    // claude-sonnet-5-5 is priced since the AI chat merge, so an unpriced model name from another family stands in for it.
+    for (const bad of ['Claude-Opus-5-5', 'claude-sonnet-4-0', 'claude-haku-typo']) {
       error.mockClear();
       expect(validateEnv({ ...base, [name]: bad })[name]).toBe(bad);
       expect(error).toHaveBeenCalledOnce();
@@ -70,6 +118,14 @@ describe('OC-04 capture settings', () => {
         .toThrow(/AI_CAPTURE_MONTHLY_BUDGET_USD: must not exceed AI_MONTHLY_BUDGET_USD/);
     }
   });
+  it('AI-30 AI_CHAT_MONTHLY_BUDGET_USD: unset or empty = no chat ceiling, 0 pauses chat, never above the whole-app ceiling', () => {
+    for (const value of [undefined, '', '  ']) expect(validateEnv({ ...base, AI_CHAT_MONTHLY_BUDGET_USD: value }).AI_CHAT_MONTHLY_BUDGET_USD).toBeUndefined();
+    expect(validateEnv({ ...base, AI_CHAT_MONTHLY_BUDGET_USD: '0' }).AI_CHAT_MONTHLY_BUDGET_USD).toBe(0);
+    expect(validateEnv({ ...base, AI_MONTHLY_BUDGET_USD: '100', AI_CHAT_MONTHLY_BUDGET_USD: '100' }).AI_CHAT_MONTHLY_BUDGET_USD).toBe(100);
+    for (const bad of ['-1', 'abc', 'Infinity', '100000.01']) expect(() => validateEnv({ ...base, AI_MONTHLY_BUDGET_USD: '100', AI_CHAT_MONTHLY_BUDGET_USD: bad })).toThrow('AI_CHAT_MONTHLY_BUDGET_USD');
+    expect(() => validateEnv({ ...base, AI_MONTHLY_BUDGET_USD: '100', AI_CHAT_MONTHLY_BUDGET_USD: '100.01' }))
+      .toThrow(/AI_CHAT_MONTHLY_BUDGET_USD: must not exceed AI_MONTHLY_BUDGET_USD/);
+  });
   it('exposes the capture settings through their own getter in micro-USD and leaves `ai` as it was', () => {
     const values: Record<string, unknown> = {
       AI_MODEL: 'claude-haiku-5-5', ANTHROPIC_API_KEY: '', AI_BASE_URL: '', AI_MONTHLY_BUDGET_USD: 200, AI_LEASE_TTL_SECONDS: 120, AI_DRAFT_DAILY_LIMIT: 20,
@@ -82,6 +138,25 @@ describe('OC-04 capture settings', () => {
       monthlyBudgetMicroUsd: 180_000_000n, vendorMonthlyBudgetMicroUsd: 500_000n,
     });
     expect(facade.ai).toEqual({ model: 'claude-haiku-5-5', key: '', baseUrl: 'https://api.anthropic.com', monthlyBudgetMicroUsd: 200_000_000n, leaseTtlSeconds: 120, draftDailyLimit: 20 });
+  });
+});
+
+describe('AI solver pool settings', () => {
+  it('AI_SOLVER_WORKERS: unset or empty keeps the CPU-based default (undefined here), 0 = inline, at most 16; AI_SOLVER_TIMEOUT_MS defaults to 15000', () => {
+    expect(validateEnv(base).AI_SOLVER_WORKERS).toBeUndefined();
+    expect(validateEnv(base).AI_SOLVER_TIMEOUT_MS).toBe(15_000);
+    for (const value of ['', '  ']) expect(validateEnv({ ...base, AI_SOLVER_WORKERS: value }).AI_SOLVER_WORKERS).toBeUndefined();
+    expect(validateEnv({ ...base, AI_SOLVER_WORKERS: '0' }).AI_SOLVER_WORKERS).toBe(0);
+    expect(validateEnv({ ...base, AI_SOLVER_WORKERS: '3', AI_SOLVER_TIMEOUT_MS: '20000' })).toMatchObject({ AI_SOLVER_WORKERS: 3, AI_SOLVER_TIMEOUT_MS: 20_000 });
+    for (const bad of ['-1', '17', '1.5', 'abc']) expect(() => validateEnv({ ...base, AI_SOLVER_WORKERS: bad })).toThrow('AI_SOLVER_WORKERS');
+    for (const bad of ['0', '999', '200000', 'abc']) expect(() => validateEnv({ ...base, AI_SOLVER_TIMEOUT_MS: bad })).toThrow('AI_SOLVER_TIMEOUT_MS');
+  });
+  it('the façade defaults to max(1, min(2, CPUs - 1)) workers and passes an explicit value (0 included) through', () => {
+    expect([1, 2, 3, 4, 8, 64].map((cpus) => defaultSolverWorkers(cpus))).toEqual([1, 1, 2, 2, 2, 2]);
+    const facade = (values: Record<string, unknown>) => new AppConfigService({ get: (name: string) => values[name] } as never);
+    expect(facade({ AI_SOLVER_TIMEOUT_MS: 15_000 }).aiSolver).toEqual({ workers: defaultSolverWorkers(), timeoutMs: 15_000 });
+    expect(facade({ AI_SOLVER_WORKERS: 0, AI_SOLVER_TIMEOUT_MS: 9_000 }).aiSolver).toEqual({ workers: 0, timeoutMs: 9_000 });
+    expect(facade({ AI_SOLVER_WORKERS: 3, AI_SOLVER_TIMEOUT_MS: 15_000 }).aiSolver.workers).toBe(3);
   });
 });
 

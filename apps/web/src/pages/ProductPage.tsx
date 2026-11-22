@@ -18,6 +18,7 @@ import { familyIsEffective, familyPickerHidden } from '../catalog/family';
 import { cityWithStores, locationForCity } from '../geo/locationForCity';
 import { useLocationStore } from '../geo/location.store';
 import { RECESS_FLAT_CEILING_ALLOWANCE } from '@keyif/scene-engine';
+import { registerMobileActionBar } from '../assistant/launcherLayout';
 import { cn } from '../lib/cn';
 import { useWheelSwipe } from '../lib/useWheelSwipe';
 
@@ -416,7 +417,11 @@ export function ProductPage() {
 
       {/* Phones: sticky action bar above the tab bar. */}
       {(canPlace || canInquire || configureHref) && (
-        <div className="fixed inset-x-0 bottom-16 z-10 border-t border-ink-200 bg-ink-50/95 p-3 backdrop-blur md:hidden">
+        <div
+          ref={registerMobileActionBar}
+          data-mobile-action-bar
+          className="fixed inset-x-0 bottom-16 z-10 border-t border-ink-200 bg-ink-50/95 p-3 backdrop-blur md:hidden"
+        >
           {p.modular && configureHref && (
             <Button
               block

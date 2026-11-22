@@ -35,6 +35,13 @@ export function isProposeBodyRoute(method: string, path: string): boolean {
   return method === 'POST' && PROPOSE_ROUTE.test(path);
 }
 
+export const CHAT_IMAGE_BODY_LIMIT = 6 * 1024 * 1024;
+const CHAT_IMAGE_ROUTE = /^\/api\/v1\/chat\/conversations\/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\/messages$/;
+export const isChatImageBodyRoute = (method: string, path: string): boolean => method === 'POST' && CHAT_IMAGE_ROUTE.test(path);
+/** The large chat parser runs before auth, so it only serves requests that at least present a bearer token. */
+export const isChatImageBodyRequest = (method: string, path: string, authorization: string | undefined): boolean =>
+  isChatImageBodyRoute(method, path) && /^Bearer\s+\S/i.test(authorization ?? '');
+
 export function isDesignBodyRoute(method: string, path: string): boolean {
   const match = DESIGN_ROUTE.exec(path);
   return match !== null && (match[1] ? method === 'POST' : method === 'PUT');
@@ -63,7 +70,9 @@ export function jsonDepthExceeds(value: unknown, max = MAX_BODY_DEPTH): boolean 
 
 /**
  * Body parsing for the whole API, used by `main.ts` and the e2e app. Create the app with `bodyParser: false`: JSON is
- * capped at 100 kB, except the two design routes above at `DESIGN_BODY_LIMIT` (192 kB); body-parser skips a body that
+ * capped at 100 kB, except the two design routes at `DESIGN_BODY_LIMIT` (192 kB) and authenticated chat-message
+ * routes at 6 MiB for one request-only photo, but only when the request carries a bearer token (the parser runs before
+ * auth, so a request without one keeps the 100 kB default). Anonymous chat remains 100 kB. Body-parser skips a body that
  * an earlier parser already read. The photo-bearing propose POST alone allows 16 MB. A body over its limit is a JSON 413 `PAYLOAD_TOO_LARGE` (these parsers run before
  * Nest's exception filter). The scoped parser is wrapped, so its handler is never named `jsonParser`, the name Nest
  * looks for when deciding whether to add its own global parser. A JSON body nested deeper than 64 levels is a JSON 400
@@ -104,6 +113,11 @@ export function configureBodyParsers(app: INestApplication): void {
   const designJson = express.json({ limit: DESIGN_BODY_LIMIT });
   app.use(function designBodyParser(req: Request, res: Response, next: NextFunction) {
     if (isDesignBodyRoute(req.method, req.path)) designJson(req, res, next);
+    else next();
+  });
+  const chatImageJson = express.json({ limit: CHAT_IMAGE_BODY_LIMIT });
+  app.use(function chatImageBodyParser(req: Request, res: Response, next: NextFunction) {
+    if (isChatImageBodyRequest(req.method, req.path, req.headers.authorization)) chatImageJson(req, res, next);
     else next();
   });
   app.use(express.json({ limit: DEFAULT_BODY_LIMIT }));

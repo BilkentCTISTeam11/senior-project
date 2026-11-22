@@ -1,3 +1,4 @@
+import type { Message, MessageParam, TextBlockParam, Tool } from '@anthropic-ai/sdk/resources/messages';
 import type { AiLease } from './ai-lease.service';
 
 /**
@@ -26,6 +27,9 @@ export const AI_TOKEN_CAPS = {
   // AI-20a: existing-item suggestions, one best-effort call in parallel with the notes (no retry, so first = cap; the first attempt
   // scales with the eligible rows, `existingMaxTokens`, and never exceeds this).
   existing: 4096,
+  chat: 4000,
+  'chat-router': 256,
+  'chat-worker': 4000,
 } as const;
 
 export type AiFeature = keyof typeof AI_TOKEN_CAPS;
@@ -37,6 +41,9 @@ export type AiFeature = keyof typeof AI_TOKEN_CAPS;
  */
 export const AI_CAPTURE_FEATURES = ['capture-precheck', 'capture-build', 'capture-review', 'capture-judge'] as const satisfies readonly AiFeature[];
 export type AiCaptureFeature = (typeof AI_CAPTURE_FEATURES)[number];
+
+/** AI-30: the chat features, summed together against AI_CHAT_MONTHLY_BUDGET_USD (inside the whole-app ceiling). */
+export const AI_CHAT_FEATURES = ['chat', 'chat-router', 'chat-worker'] as const satisfies readonly AiFeature[];
 
 export function isCaptureFeature(feature: AiFeature): feature is AiCaptureFeature {
   return (AI_CAPTURE_FEATURES as readonly AiFeature[]).includes(feature);
@@ -169,5 +176,38 @@ export interface AiOperationUsage {
   cacheReadTokens: number;
   cacheWriteTokens: number;
   costMicroUsd: bigint;
+  durationMs: number;
+}
+
+/** SDK-native tool history; one caller-owned lease can cover every call in a chat turn. */
+export interface AiChatRequest {
+  feature: 'chat' | 'chat-router' | 'chat-worker';
+  model: string;
+  userId?: string;
+  operationId: string;
+  system: TextBlockParam[];
+  /** Number of frozen prefix blocks; volatile context follows this cache boundary. Defaults to all blocks. */
+  stableSystemBlocks?: number;
+  messages: MessageParam[];
+  tools: Tool[];
+  effort: 'low' | 'medium';
+  maxTokens?: number;
+  /** `none` keeps the tool definitions (history may contain tool_use blocks) but forbids a new call; default `auto`. */
+  toolChoice?: 'auto' | 'none';
+  lease?: AiLease;
+  signal?: AbortSignal;
+  /** Provisional text deltas; callers must clear them on refusal. Thinking is never exposed. */
+  onText?: (text: string) => void;
+  /** Called when the model starts a tool call in this response, so text streamed so far is known to be scratch prose. */
+  onToolUse?: () => void;
+  outputSchema?: Record<string, unknown>;
+  maxCostMicroUsd?: bigint;
+}
+
+export interface AiChatResult {
+  message: Message;
+  callId: string;
+  costMicroUsd: bigint;
+  usage: AiUsage;
   durationMs: number;
 }

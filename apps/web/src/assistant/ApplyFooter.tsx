@@ -1,0 +1,59 @@
+import { useEffect } from 'react';
+import { Check } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import { useEditorStore } from '../editor/editor.store';
+import { useAiPanelStore } from '../editor/ai-panel/ai-panel.store';
+import { ctaPrimary, ctaText } from './styles';
+
+/**
+ * Result footer shared by the wall-paint, door/window, place and rearrange cards (the replace and remove cards keep their own copy of the
+ * same pattern). Reads the card's result from the shared outcome store: the button is disabled while applying and after applying, a
+ * second click never reaches the editor, the result is an in-card `role="status"`, and a direct edit offers "Undo" for exactly that step.
+ */
+export function ApplyFooter({ outcomeKey, designId, cta, hint, applyingKey, doneKey, testId, undo, confirm }: {
+  outcomeKey: string; designId: string; cta: string; hint: string; applyingKey: string; doneKey: string; testId: string;
+  /** False for cards whose result is a proposal in the AI panel (nothing to undo from the card). */
+  undo: boolean;
+  /** Queues the intent; true when it was handed to the open editor (so a result will come back), false when it navigates there. */
+  confirm: () => boolean;
+}) {
+  const { t } = useTranslation();
+  const outcome = useAiPanelStore((state) => state.replaceOutcomes[outcomeKey]);
+  const applied = outcome?.status === 'applied' ? outcome : null;
+  // The edit is the editor's latest history step and the scene is still exactly what it left; any later edit disables Undo.
+  const undoable = useEditorStore((state) => undo && Boolean(applied) && state.designId === designId && state.scene === applied!.after && state.past[state.past.length - 1] === applied!.before);
+  const inEditor = useEditorStore((state) => state.designId === designId && Boolean(state.scene));
+  const revertedElsewhere = useEditorStore((state) => undo && Boolean(applied?.before) && state.designId === designId && state.scene === applied!.before);
+  useEffect(() => { if (revertedElsewhere) useAiPanelStore.getState().setReplaceOutcome(outcomeKey, null); }, [revertedElsewhere, outcomeKey]);
+
+  const onApply = () => {
+    // Read the live store, not the rendered value: two clicks in one tick must still apply once.
+    const current = useAiPanelStore.getState().replaceOutcomes[outcomeKey];
+    if (current?.status === 'applying' || current?.status === 'applied') return;
+    if (confirm()) useAiPanelStore.getState().setReplaceOutcome(outcomeKey, { status: 'applying' });
+  };
+  const onUndo = () => {
+    if (!undoable) return;
+    useEditorStore.getState().undo();
+    useAiPanelStore.getState().setReplaceOutcome(outcomeKey, null);
+  };
+
+  if (applied) return (
+    <div className="mt-3" data-testid={`${testId}-result`}>
+      <div role="status" className="flex flex-wrap items-center justify-between gap-2">
+        <span className="flex items-center gap-1.5 font-semibold text-emerald-700"><Check aria-hidden className="size-4" />{t(doneKey)}</span>
+        {undo && <button type="button" disabled={!undoable} className={`${ctaText} disabled:cursor-not-allowed disabled:opacity-50`} onClick={onUndo}>{t('assistant.design.replaceUndo')}</button>}
+      </div>
+      {undo && !undoable && <p data-testid={`${testId}-undo-reason`} className="mt-2 text-xs text-ink-700">{t(inEditor ? 'assistant.design.undoStale' : 'assistant.design.undoInEditor')}</p>}
+    </div>
+  );
+  const applying = outcome?.status === 'applying';
+  return (
+    <>
+      {outcome?.status === 'failed' && <p role="alert" data-testid={`${testId}-failed`} className="mt-3 text-xs text-warning-700">{t(outcome.reason)}</p>}
+      <p className="my-3 text-xs text-ink-700">{hint}</p>
+      <div role="status" className="sr-only">{applying ? t(applyingKey) : ''}</div>
+      <button type="button" disabled={applying} className={`${ctaPrimary} w-full disabled:cursor-wait disabled:opacity-60 sm:w-auto`} onClick={onApply}>{applying ? t(applyingKey) : cta}</button>
+    </>
+  );
+}

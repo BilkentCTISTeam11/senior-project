@@ -48,3 +48,6 @@ tools/p3/**/*.json
 !tools/p3/fixtures/**
 __pycache__/
 *.pyc
+
+# Local scratch output at the repo root: placement-bench runs (apps/api/test/placement-bench -> out/placement-bench/<run>), logs, sketches
+/out/
