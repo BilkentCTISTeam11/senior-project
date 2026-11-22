@@ -19,6 +19,7 @@ import { Button } from '../../components/ui/Button';
 import { cn } from '../../lib/cn';
 import { AdminWrite } from '../../admin/components/AdminWrite';
 import { assetReasonText } from '../../lib/assetReason';
+import { AdminAiUsageSection } from './AdminAiUsageSection';
 
 const STATE_TONE: Record<string, ChipTone> = { ok: 'success', configured: 'info', degraded: 'warning', down: 'danger', not_configured: 'neutral' };
 
@@ -75,6 +76,7 @@ export function AdminCostsPage() {
       ) : (
         <Body data={costs.data} monthLabel={monthLabel} />
       )}
+      <AdminAiUsageSection month={month} />
     </AdminPage>
   );
 }

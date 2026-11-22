@@ -45,3 +45,18 @@ describe('AI-20a existingSuggestions in the input hash', () => {
     expect(proposalInputHash({ ...base, existingSuggestions: false })).not.toBe(h);
   });
 });
+
+
+describe('AI-24 image hash boundary', () => {
+  it('hashes ordered final-image digests only; absent/empty photos retain text-only receipt identity', () => {
+    const a = 'a'.repeat(64), b = 'b'.repeat(64);
+    const expected = proposalInputHash({ ...base, imageDigests: [a, b] });
+    expect(proposalInputHash({ ...base, imageDigests: [] })).toBe(proposalInputHash(base));
+    expect(proposalInputHash({ ...base, imageDigests: [b, a] })).not.toBe(expected);
+    expect(proposalInputHash({ ...base, imageDigests: [a] })).not.toBe(expected);
+    const untrusted = { ...base, imageDigests: [a, b] };
+    Object.defineProperty(untrusted, 'images', { get: () => { throw new Error('Image bytes must never be read by the hash'); } });
+    expect(proposalInputHash(untrusted)).toBe(expected);
+    expect(() => proposalInputHash({ ...base, imageDigests: ['RAW_PHOTO_BASE64'] })).toThrow('Invalid image digest');
+  });
+});

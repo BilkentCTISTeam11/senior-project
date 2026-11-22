@@ -1,6 +1,6 @@
 import { InjectQueue } from '@nestjs/bullmq';
 import { Controller, Get, HttpCode, NotFoundException, Param, ParseUUIDPipe, Post, Query, ServiceUnavailableException } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiOkResponse, ApiOperation, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { ASSET_JOB_OPTIONS, ASSET_QUEUE, type AssetJob, type AssetSourceFormat } from '@keyif/jobs';
 import { type Queue } from 'bullmq';
 import { IsOptional, Matches } from 'class-validator';
@@ -16,6 +16,8 @@ import { AssetSourceFormat as SourceFormat, AssetStatus, InteractionType, Role }
 import { PrismaService } from '../prisma/prisma.service';
 import { SettingsService } from '../settings/settings.service';
 import { AdminAreas } from './admin-access';
+import { AiCostsQuery, AiCostsResponseDto } from './admin-ai-costs.dto';
+import { adminAiCosts } from './admin-ai-costs.query';
 
 class CostsQuery {
   @ApiPropertyOptional({ example: '2026-10', description: 'Month (UTC); default the current one' })
@@ -143,6 +145,13 @@ export class AdminCostsController {
       // A repair child copies its source's raw key but is never a process-asset job: only the root scan upload is retryable here.
       failed: failed.map(({ rawObjectKey, ...a }) => ({ ...a, retryable: a.repairSourceAssetId === null && (a.sourceFormat === SourceFormat.GENERATED || rawObjectKey !== null) })),
     };
+  }
+
+  @Get('ai')
+  @ApiOperation({ summary: 'Monthly AI ledger usage, feature and daily costs, top accounts and recent failures (last 12 UTC months)' })
+  @ApiOkResponse({ type: AiCostsResponseDto })
+  ai(@Query() query: AiCostsQuery): Promise<AiCostsResponseDto> {
+    return adminAiCosts(this.prisma, query.month, this.config.ai.monthlyBudgetMicroUsd);
   }
 
   @Post('assets/:id/retry')

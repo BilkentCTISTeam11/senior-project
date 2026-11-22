@@ -161,6 +161,8 @@ export class HomeMergeService {
 
     // The same validators as a room update; a rejection is a 422 MERGE_INVALID (or 400 OPENING_ABOVE_CEILING) and nothing is written.
     const prepared = this.rooms.prepareMergeDocument(a.room, merged.document);
+    // S4 (UNION): the union may reach negative coordinates, so A's frame moves (B4); designs holding floor or ceiling zones refuse it, as for a polygon edit.
+    if (merged.summary.mode === 'UNION' && (prepared.originShift[0] !== 0 || prepared.originShift[1] !== 0)) await this.rooms.assertNoShiftingDesignZones(a.roomId);
     // The API's own cap guard (review 2 A4), whatever the engine build says: the merged room must stay editable by a later PATCH.
     const tooLarge = mergeTooLarge(aDoc.data, prepared.document);
     if (tooLarge) throw mergeRefusalException('MERGE_TOO_LARGE', tooLarge);

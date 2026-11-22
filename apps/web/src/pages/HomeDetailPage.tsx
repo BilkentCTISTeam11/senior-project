@@ -23,6 +23,8 @@ import { PlanExportDialog } from '../rooms/PlanExportDialog';
 import { HomePlacementPanel, PageLeaveGuard, PlacementConfirm } from '../rooms/HomePlacementPanel';
 import { HomeDesignsCard } from '../rooms/HomeDesignsCard';
 import { HomePlanSvg } from '../rooms/HomePlanSvg';
+import { useZoneEditor } from '../rooms/useZoneEditor';
+import { ZonePanel } from '../rooms/ZonePanel';
 import { StairEditorPanel, type StairEditorCloseReason } from '../rooms/StairEditorPanel';
 import { stairCardVisible, StairsCard } from '../rooms/StairsCard';
 import { handleHomeChanged, invalidateAfterHomeRename, renameHome, renameHomeLevel, useHome, useHomeContents, type HomeDetail } from '../rooms/homes.api';
@@ -140,6 +142,8 @@ export function HomeDetailPage() {
   const view: View = pickedView === 'overview' && !hasOverview ? 'plan' : pickedView ?? (hasOverview ? 'overview' : 'plan');
   const stage = useMemo(() => (overviewHome ? parseStageParams(searchParams, overviewHome) : null), [overviewHome, searchParams]);
   const walk = useMemo(() => walkFromParams(searchParams), [searchParams]);
+  // P3-4 S6: zone management of the selected room (drawing only on the plan view, outside the layout and stair modes).
+  const zoneEditor = useZoneEditor({ home, spaceId: selected, canDraw: view === 'plan' && !placing && !stairEdit });
   const showAll = view === '3d' && allLevels && levels.length >= 2;
   // P3-3e-3 S3: the furniture boxes. `?boxes=0` turns them off (the A/B fps check); the classic 3D tab asks for the level it shows (the top
   // level in "Tümü"), only while that tab is open; the overview asks by its stage (see `OverviewTab`).
@@ -324,12 +328,23 @@ export function HomeDetailPage() {
               <>
                 {plan.rooms.some((r) => !r.invalid && r.polygon.length >= 3) && (
                   <div className="mb-2 flex justify-end">
-                    <Button size="sm" variant="secondary" data-testid="home-placement-toggle" disabled={!!stairEdit} onClick={() => { setPlaceBlock(null); setPlacing(true); }}>
+                    <Button size="sm" variant="secondary" data-testid="home-placement-toggle" disabled={!!stairEdit || zoneEditor.drawing} onClick={() => { setPlaceBlock(null); setPlacing(true); }}>
                       <MapPinned className="size-4" aria-hidden />{t('homes.placement.toggle')}
                     </Button>
                   </div>
                 )}
-                <HomePlanSvg key={levelId} home={home} levelId={levelId} selectedSpaceId={selected} onSelect={setSelected} viewAngle={viewAngle} voids={voids} />
+                <HomePlanSvg
+                  key={levelId}
+                  home={home}
+                  levelId={levelId}
+                  selectedSpaceId={selected}
+                  onSelect={zoneEditor.drawing ? undefined : setSelected}
+                  onPlanPoint={zoneEditor.drawing ? zoneEditor.onPlanPoint : undefined}
+                  onPlanHover={zoneEditor.drawing ? zoneEditor.onPlanHover : undefined}
+                  zoneDraw={zoneEditor.overlay}
+                  viewAngle={viewAngle}
+                  voids={voids}
+                />
               </>
             )}
           </div>
@@ -374,7 +389,7 @@ export function HomeDetailPage() {
       onKeyDown={(event) => {
         if (event.key !== 'Escape') return;
         if (menuOpen && !dialog) setMenuOpen(false);
-        else if (selected && !dialog && !stairEdit) closePanel();
+        else if (selected && !dialog && !stairEdit && !zoneEditor.drawing) closePanel(); // Escape while a zone is drawn cancels the drawing only
       }}
     >
       <Link to={`/rooms${place}`} className="inline-flex items-center gap-1 text-sm text-ink-700 hover:underline"><ArrowLeft className="size-4" aria-hidden />{t('homes.back')}</Link>
@@ -491,6 +506,7 @@ export function HomeDetailPage() {
                     <Edit3 className="size-4" aria-hidden />{t('homes.renameRoom')}
                   </Button>
                 </div>
+                <ZonePanel editor={zoneEditor} />
               </>
             ) : (
               <p className="text-sm text-ink-500">{t('homes.panel.empty')}</p>
