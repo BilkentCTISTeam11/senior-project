@@ -293,7 +293,9 @@ function mapEditorProductAsset(product: EditorProduct): EditorProduct {
  * CV3-01a Part D: the scene capabilities this editor saves without loss, declared on every design write. CV3-03c: this
  * build round-trips the CV3 scene fields as of 03 (runs in the frame-independent shape, `runOffset`), so it declares
  * `custom-furniture-v1`; the API refuses to let it overwrite a scene that needs a later key. CV3-04c: it also round-trips
- * `KitchenRun.worktop` (`custom-furniture-v2`). MOD-1a: MOD-3b: `modular-v1` is declared, so a design holding a composition
+ * `KitchenRun.worktop` (`custom-furniture-v2`). CV3-09h: it renders (09g) and round-trips `config.interior` and writes storage runs, so it declares
+ * `custom-furniture-v3` (without it a storage design opens read-only and every save is 409; the server still gates changes by
+ * `CUSTOM_STORAGE_ENABLED`, so declaring it is safe with the flag off). MOD-1a: MOD-3b: `modular-v1` is declared, so a design holding a composition
  * (record or member) opens for editing; the server still checks the flag on a change. CV2-04g: this build ships the ceiling-recess code (pin at the product depth,
  * geometry holes, the ceiling rules), so it declares `recess-ceiling-v1`; an older bundle never does, and cannot overwrite a
  * scene that holds a recessed ceiling spot. CV2-21: `curtain-layers-v1` (rail `layers` round-trip; the layer UI itself is gated by
@@ -321,7 +323,7 @@ function mapEditorProductAsset(product: EditorProduct): EditorProduct {
  * revert), `1` or unset declares it. `design-openings-v1` stays undeclared; LV-8f-4 declares `design-wall-openings-v1` by default (`VITE_DECLARE_DESIGN_WALL_OPENINGS=0` withdraws it). Pure so both lists stay pinned by a test.
  */
 export const declaredSceneCapabilities = (declareDesignWalls: boolean, declareDesignOpenings = false, declareDesignWallOpenings = false): readonly SceneCapability[] => [
-  'custom-furniture-v1', 'custom-furniture-v2', 'modular-v1', 'modular-v2', 'recess-ceiling-v1', 'curtain-layers-v1', 'skirting-v1', 'material-color-v1', 'design-zones-v1',
+  'custom-furniture-v1', 'custom-furniture-v2', 'custom-furniture-v3', 'modular-v1', 'modular-v2', 'recess-ceiling-v1', 'curtain-layers-v1', 'skirting-v1', 'material-color-v1', 'design-zones-v1',
   ...(declareDesignWalls ? (['design-walls-v1'] as const) : []),
   ...(declareDesignOpenings ? (['design-openings-v1'] as const) : []),
   ...(declareDesignWallOpenings ? (['design-wall-openings-v1'] as const) : []),
