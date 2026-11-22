@@ -153,12 +153,14 @@ export function cornerGenerator(b: Builder, f: Frame, o: CarcassOptions, input: 
   const leaf = (prefix: string, n: number, bay: ResolvedBay, ys: [number, number], zone: string) => {
     const key = `${prefix}b${bay.index}-${n}`;
     const A = bay.index === 1;
-    const pitch = A ? f.W - Le : f.D - Le;
-    checkDoorPitch(b, key, pitch);
+    // The leaf the generator draws is what `door-width` judges (09c review MINOR): leaf A spans from `fT` inside the corner
+    // square to the end side, leaf B from the leg depth to the front, each less the front gap at both ends.
+    const xs = single(xL + Le - fT, xR, eg);
+    const zs = single(zB + Le, zF, eg);
+    checkDoorPitch(b, key, A ? xs[1] - xs[0] : zs[1] - zs[0]);
     if (ys[1] - ys[0] < units(FRONT_MIN_H) || ys[1] - ys[0] > units(STORAGE_DOOR_MAX_H)) b.issue('front-height', key);
     const hKey = key.replace(/^door-/, 'handle-').replace(/^top-/, 'handle-top-');
     if (A) {
-      const xs = single(xL + Le - fT, xR, eg);
       const tag: Tag = { zone, group: key, motion: { kind: 'hinge', side: 'R' } };
       const va: FrontView = { ...view, f: { ...f, zF: zB + Le } };
       panelFront(view, key, 'DOOR', xs, ys, [zB + Le - fT, zB + Le], o.frontStyle, tag);
@@ -166,7 +168,6 @@ export function cornerGenerator(b: Builder, f: Frame, o: CarcassOptions, input: 
       return;
     }
     // Leaf B is drawn as a leaf on a Z plane in a frame turned a quarter turn (virtual x = -z, virtual z = x), then turned back.
-    const zs = single(zB + Le, zF, eg);
     const tmp = new Builder([-1e8, -1e8, -1e8], [1e8, 1e8, 1e8]);
     const vb: FrontView = { d: new Draw(tmp), b: tmp, f: { ...f, zF: xL + Le }, style: o.frontStyle };
     const vxs: [number, number] = [-zs[1], -zs[0]];

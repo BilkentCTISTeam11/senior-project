@@ -162,6 +162,23 @@ describe('corner: fronts', () => {
     expect(reasons(CORNER_PRESET.door, { size: { width: 1.3, height: 2.4, depth: 1.0 } })).toContain('door-width');
   });
 
+  it('the door-width check is on the leaf the generator draws (09c review MINOR): the nominal W - legDepth is not the drawn width', () => {
+    // Leaf A is drawn W - legDepth + front thickness (18 mm) - the 3 mm front gap wide; leaf B D - legDepth - 3 mm.
+    const leaf = (parts: Part[], key: string, axis: 0 | 2) => {
+      const e = extent(parts.find((p) => p.group === key && p.role === 'DOOR' && p.key === key)!)[axis]!;
+      return e[1] - e[0];
+    };
+    const parts = build(CORNER_PRESET.door);
+    expect(leaf(parts, 'door-b1-1', 0)).toBe(10000 - 5800 + 180 - 30);
+    expect(leaf(parts, 'door-b2-1', 2)).toBe(10000 - 5800 - 30);
+    // 1.16 x 1.0 m: the drawn leaf A is 0.5985 m, in range. 1.18 m: nominal 0.60 m passes the old check, the drawn 0.615 m does not.
+    expect(reasons(CORNER_PRESET.door, { size: { width: 1.16, height: 2.4, depth: 1.0 } })).not.toContain('door-width');
+    expect(reasons(CORNER_PRESET.door, { size: { width: 1.18, height: 2.4, depth: 1.0 } })).toContain('door-width');
+    // Leaf B: depth 1.2 draws 0.627 m.
+    expect(reasons(CORNER_PRESET.door, { size: { width: 1.0, height: 2.4, depth: 1.16 } })).not.toContain('door-width');
+    expect(reasons(CORNER_PRESET.door, { size: { width: 1.0, height: 2.4, depth: 1.2 } })).toContain('door-width');
+  });
+
   it('shaker and cane fronts turn with the leaf (frame members of leaf B are on the X plane); cane flags the inset', () => {
     const parts = build(CORNER_PRESET.door, { options: { frontStyle: 'cane' } });
     const b = parts.filter((p) => p.group === 'door-b2-1' && p.role === 'DOOR');
