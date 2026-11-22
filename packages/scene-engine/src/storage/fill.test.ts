@@ -6,7 +6,8 @@ import { describe, expect, it } from 'vitest';
 import { type StorageInterior } from '@keyif/scene-schema';
 import { carcassLayout, type Part } from '../carcass/parts';
 import { type CarcassInput } from '../carcass/partFormat';
-import { FILL_CAPS, fillExtent, storageFill, type FillInstance } from './fill';
+import { FILL_CAPS, fillExtent, fillGroups, storageFill, type FillInstance } from './fill';
+import { FILL_BOX_MESH, FILL_GARMENT_MESH, fillMeshTriangles } from './fillMesh';
 import { type ResolvedInterior } from './interior';
 import { CORNER_PRESET, SLIDING_PRESET, STORAGE_PRESETS, extent, rng, storageInput } from './storageLine.testkit';
 
@@ -154,4 +155,53 @@ describe('storageFill: caps', () => {
     for (const kind of ['BOX', 'GARMENT'] as const) expect(capped.filter((i) => i.kind === kind)).toEqual(full.filter((i) => i.kind === kind).slice(0, capped.filter((i) => i.kind === kind).length));
     expect(full.filter((i) => i.kind === 'BOX').length).toBeLessThanOrEqual(FILL_CAPS.box);
   });
+});
+
+describe('storageFill: draw groups and budgets', () => {
+  it('at most two groups per item (boxes, garments); counts and tints match the instances; the matrix places the unit mesh', () => {
+    for (const c of PRESET_CASES) {
+      const { fill } = fillOf(c, 'g');
+      const groups = fillGroups(fill);
+      expect(groups.length, c.name).toBeLessThanOrEqual(2);
+      expect(groups.reduce((n, g) => n + g.count, 0)).toBe(fill.length);
+      for (const g of groups) {
+        const list = fill.filter((i) => i.kind === g.kind);
+        expect(g.matrices.length).toBe(g.count * 16);
+        expect(Array.from(g.tints)).toEqual(list.map((i) => i.tint));
+        // The unit cube's corner (0.5, 0.5, 0.5) lands on the corner of the instance's world box.
+        list.forEach((i, n) => {
+          if (i.rotZDeg !== 0) return;
+          const m = g.matrices.subarray(n * 16, n * 16 + 16);
+          const world = [0, 1, 2].map((a) => m[a]! * 0.5 + m[4 + a]! * 0.5 + m[8 + a]! * 0.5 + m[12 + a]!);
+          const box = boxOf(i);
+          const hi = box.map((b) => b[1] / 10_000);
+          const lo = box.map((b) => b[0] / 10_000);
+          world.forEach((w, a) => expect([hi[a]!, lo[a]!].some((e) => Math.abs(e - w) < 1e-4)).toBe(true));
+        });
+      }
+    }
+    expect(fillGroups([])).toEqual([]);
+  });
+
+  it('the largest fill stays inside the instance and triangle budgets (160 boxes + 24 garments, about 2 600 triangles)', () => {
+    const wide = caseOf('wide', 'STORAGE', { bays: Array.from({ length: 4 }, () => ({ zones: [{ kind: 'SHELVES' as const, n: 6, front: 'OPEN' as const }] })) }, { size: { width: 2.4, height: 2.4, depth: 0.6 } });
+    const hang = caseOf('hang', 'STORAGE', { bays: Array.from({ length: 4 }, () => ({ zones: [{ kind: 'HANG' as const, front: 'OPEN' as const }] })) }, { size: { width: 2.4, height: 2.4, depth: 0.6 } });
+    let boxes = 0;
+    for (let s = 0; s < 10; s++) {
+      boxes = Math.max(boxes, fillOf(wide, `m${s}`).fill.length);
+      const g = fillOf(hang, `m${s}`).fill;
+      expect(g.length).toBeLessThanOrEqual(FILL_CAPS.garment);
+    }
+    expect(boxes).toBeLessThanOrEqual(FILL_CAPS.box);
+    expect(FILL_CAPS.box * fillMeshTriangles(FILL_BOX_MESH) + FILL_CAPS.garment * fillMeshTriangles(FILL_GARMENT_MESH)).toBeLessThanOrEqual(2600);
+  });
+});
+
+describe('golden fills', () => {
+  const line = (i: FillInstance) => [i.kind, i.zone, i.sizeMm.join('x'), `@${i.positionMm.join(',')}`, `t${i.tint}`, ...(i.rotYDeg ? [`ry${i.rotYDeg}`] : []), ...(i.rotZDeg ? [`rz${i.rotZDeg}`] : [])].join(' ');
+  for (const name of ['wardrobe', 'bookcase'] as const)
+    it(name, async () => {
+      const { fill } = fillOf(PRESET_CASES.find((c) => c.name === name)!, `golden-${name}`);
+      await expect(`${fill.map(line).join('\n')}\n`).toMatchFileSnapshot(`./__golden__/fill-${name}.txt`);
+    });
 });
