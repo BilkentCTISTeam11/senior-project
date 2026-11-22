@@ -63,6 +63,19 @@ describe('storageView.store', () => {
     expect(s().open.a).toBeUndefined();
   });
 
+  it('exposeZone on an open zone closes what the editor had opened, and leaves a hand-opened item alone', () => {
+    const groups = groupsOf('gardirop-kapakli');
+    s().register('a', groups);
+    const door = groups.find((g) => g.kind === 'HINGE')!;
+    s().exposeZone('a', door.zones[0]!);
+    expect(s().open.a).toBeDefined();
+    s().exposeZone('a', 'b1z9');
+    expect(s().open.a).toBeUndefined();
+    s().toggleGroup('a', door.key);
+    s().exposeZone('a', 'b1z9');
+    expect(s().open.a).toBeDefined();
+  });
+
   it('I2: a changed group set or a forgotten item drops the entry', () => {
     const groups = groupsOf('gardirop-kapakli');
     s().register('a', groups);

@@ -157,7 +157,11 @@ export const useStorageView = create<StorageViewState>()((set, get) => ({
   exposeZone(itemId, zoneKey) {
     const s = get();
     const groups = (s.motion[itemId] ?? []).filter((g) => g.zones.includes(zoneKey));
-    if (!groups.length) return;
+    // An open zone (nothing in front of it): what the editor opened for the zone before closes; a user's own opening stays.
+    if (!groups.length) {
+      if (s.open[itemId]?.auto) set(withEntry(s, itemId, null));
+      return;
+    }
     const slide = groups.find((g) => g.kind === 'SLIDE');
     const entry: StorageOpenEntry = {
       groups: Object.fromEntries(groups.filter((g) => g.kind !== 'SLIDE').map((g) => [g.key, true])),

@@ -27,3 +27,32 @@ export function runScreenSign(room: RoomDocument, scene: SceneDocument, template
   const mid = Math.max(0, ...l.members.map((m) => m.t1)) / 2;
   return point(mid + 0.1).x - point(mid).x >= 0 ? 1 : -1;
 }
+
+/**
+ * CV3-09 §7.4 (09i): `exposeZone` from the interior editor frames the module front. The editor asks, the rig (which owns the
+ * camera, its flights and the limits) answers; with no rig mounted, or outside the orbit mode, nothing moves.
+ */
+export interface FrameRequest {
+  /** World point to look at, metres. */
+  target: [number, number, number];
+  /** Horizontal unit direction from the target towards the camera (the front of the module), `[x, z]`. */
+  normal: [number, number];
+  /** The width in metres the view must hold. */
+  span: number;
+}
+let framer: ((request: FrameRequest) => boolean) | null = null;
+export function registerCameraFramer(fn: (request: FrameRequest) => boolean): () => void {
+  framer = fn;
+  return () => {
+    if (framer === fn) framer = null;
+  };
+}
+/** True when the camera was sent. */
+export const frameCamera = (request: FrameRequest): boolean => framer?.(request) ?? false;
+
+/** How far from the target a perspective camera of `fovDeg` (vertical) and `aspect` sits to hold `span` metres across, with a margin; kept within a room-sized range. */
+export function frameDistance(span: number, fovDeg: number, aspect: number): number {
+  const half = Math.tan((fovDeg * Math.PI) / 360);
+  const d = (span * 0.5 * 1.25) / (half * Math.min(1, Math.max(aspect, 0.2)));
+  return Math.min(Math.max(d, 1.2), 5);
+}

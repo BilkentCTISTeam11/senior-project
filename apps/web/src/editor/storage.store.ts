@@ -15,7 +15,16 @@ export interface StorageToolState {
   runId: string | null;
 }
 
+/** The zone the interior editor has selected (0-based bay and zone of the module `itemId`). */
+export interface StorageSelection {
+  itemId: string;
+  bay: number;
+  zone: number;
+}
+
 export interface StorageSlice {
+  storageSelection: StorageSelection | null;
+  setStorageSelection: (selection: StorageSelection | null) => void;
   storageTool: StorageToolState | null;
   storageDraft: StorageDraft | null;
   /** The hub's card / the catalogue's "Dolap tasarla": open the tool on a preset (set up a new run) or on an existing run. */
@@ -30,6 +39,8 @@ export function createStorageSlice(set: SetState, get: () => EditorState): Stora
   return {
     storageTool: null,
     storageDraft: null,
+    storageSelection: null,
+    setStorageSelection: (storageSelection) => set({ storageSelection }),
     openStorageTool: (preset, runId = null) => {
       set({ storageTool: { preset, runId }, storageDraft: runId ? null : { preset, picks: [] } });
       get().openSheet('kitchen');

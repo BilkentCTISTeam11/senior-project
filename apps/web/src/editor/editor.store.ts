@@ -4488,6 +4488,7 @@ const state: EditorState = {
       kitchenCatalog: { status: 'idle', lineId: get().kitchenCatalog.lineId },
       storageCatalog: { status: 'idle', lineId: get().storageCatalog.lineId, seedKeys: get().storageCatalog.seedKeys },
       storageDraft: null,
+      storageSelection: null,
       storageTool: null,
       dirty: false,
       past: [],
@@ -4761,7 +4762,7 @@ const state: EditorState = {
       return {
         placementNotice: null,
         // CV3-05a2 review m11: the Mutfak draft lives while its sheet is the open one (a walkthrough keeps it).
-        ...(sheet !== 'kitchen' ? { storageDraft: null, storageTool: null, kitchenDraft: null, kitchenModule: null, kitchenPicker: null, kitchenModulePicker: false, kitchenModuleReplaceId: null, kitchenModuleTab: null, kitchenInsert: null } : {}),
+        ...(sheet !== 'kitchen' ? { storageDraft: null, storageSelection: null, storageTool: null, kitchenDraft: null, kitchenModule: null, kitchenPicker: null, kitchenModulePicker: false, kitchenModuleReplaceId: null, kitchenModuleTab: null, kitchenInsert: null } : {}),
         ...sheetPatch(s, s.readOnly && sheet !== 'cost' ? null : sheet, sheet === 'catalog'),
         ...(sheet !== null ? { surfacePick: null } : {}),
         catalogBranch: null,

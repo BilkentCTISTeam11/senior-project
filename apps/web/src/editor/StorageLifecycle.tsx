@@ -14,7 +14,11 @@ export function StorageLifecycle() {
       const view = useStorageView.getState();
       if (s.designId !== prev.designId) view.closeAll();
       else if (prev.sheet === 'kitchen' && s.sheet !== 'kitchen') view.closeAll();
-      if (prev.kitchenModule && !s.kitchenModule) view.closeAuto();
+      // The module sheet closed or moved to another module: what the interior editor opened closes, its selection goes.
+      if (prev.kitchenModule && s.kitchenModule !== prev.kitchenModule) {
+        view.closeAuto();
+        if (s.storageSelection) useEditorStore.setState({ storageSelection: null });
+      }
       if (s.scene !== prev.scene) {
         const ids = Object.keys(view.motion);
         if (ids.length) {

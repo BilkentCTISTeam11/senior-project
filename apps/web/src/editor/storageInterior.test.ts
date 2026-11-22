@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { STORAGE_ZONES_TOTAL_MAX, type StorageInterior } from '@keyif/scene-schema';
 import {
   addBay, addZoneAbove, applyPreset, canAddZone, copyBayToAll, defaultInterior, equalizeBays, hitBox, interiorViewOf, moveBayDivider, moveSelection,
-  moveZoneDivider, removeBay, removeZone, setCount, setFront, setKind, setZoneHeight, splitBay, stepBayWidth, stepZoneHeight, type InteriorEdit,
+  moveZoneDivider, removeBay, zoneFrameOf, removeZone, setCount, setFront, setKind, setZoneHeight, splitBay, stepBayWidth, stepZoneHeight, type InteriorEdit,
 } from './storageInterior';
 import { storageCatalog, storageItem, storageProductId } from './three/storageTestKit';
 
@@ -151,5 +151,20 @@ describe('storageInterior edits', () => {
     expect(moveSelection(v.interior, { bay: 0, zone: 0 }, 'up')).toEqual({ bay: 0, zone: 1 });
     expect(moveSelection(v.interior, { bay: 0, zone: 2 }, 'up')).toEqual({ bay: 0, zone: 2 });
     expect(moveSelection(v.interior, { bay: 0, zone: 1 }, 'right')).toEqual({ bay: 0, zone: 1 });
+  });
+
+  it('zoneFrameOf: the zone centre on the front, turned with the module; the span holds the bay', () => {
+    const v = view('gardirop-kapakli');
+    const item = storageItem('gardirop-kapakli', 'i', { x: 1, z: 0.4 });
+    const f = zoneFrameOf(item, item.config!, v, { bay: 0, zone: 1 })!;
+    expect(f.normal).toEqual([0, 1]);
+    expect(f.target[2]).toBeCloseTo(0.4 + item.config!.depth / 2, 6);
+    expect(f.target[0]).toBeCloseTo(1, 2);
+    const zone = v.resolved!.bays[0]!.zones[1]!;
+    expect(f.target[1]).toBeCloseTo(0.08 + 0.018 + (zone.y0 + zone.y1) / 20000, 6);
+    const turned = zoneFrameOf({ ...item, rotationY: Math.PI / 2 }, item.config!, v, { bay: 0, zone: 1 })!;
+    expect(turned.normal[0]).toBeCloseTo(1, 6);
+    expect(turned.target[0]).toBeCloseTo(1 + item.config!.depth / 2, 6);
+    expect(zoneFrameOf(item, item.config!, v, { bay: 3, zone: 0 })).toBeNull();
   });
 });

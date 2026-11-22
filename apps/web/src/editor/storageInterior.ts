@@ -485,6 +485,8 @@ export interface InteriorView {
   /** Total height of the elevation in mm, top box included, and the top box's. */
   topBoxMm: number;
   moduleType: ConfigModuleType;
+  /** Plinth height, mm (the zones stand on it and the bottom panel). */
+  plinthMm: number;
 }
 
 /** Everything the editor reads of a module: null for anything that carries no interior (filler, end panel, a kitchen module). */
@@ -503,6 +505,7 @@ export function interiorViewOf(config: PlacedItemConfig, entry: TemplateCatalogE
     resolved: result.ok ? result.interior : null,
     topBoxMm,
     moduleType: entry.moduleType,
+    plinthMm: Math.round(entry.lineCarcass.plinthH * 1000),
   };
 }
 
@@ -561,3 +564,32 @@ export function validRef(interior: StorageInterior, ref: ZoneRef | null): ZoneRe
 /** The i18n key of an engine reason (`interior-shape`, `zone-height`, ...), under `editor.storage.interior.reason`. */
 export const interiorReasonKey = (reason: string) => `editor.storage.interior.reason.${reason}`;
 export const INTERIOR_REASONS = ['interior-shape', 'zone-kind', 'zone-front', 'zone-height', 'zone-count'] as const;
+
+/**
+ * Where the camera looks to see a zone's front: the zone's centre on the module front in world metres, the front's direction and the
+ * width the view must hold (`kitchenCamera.frameCamera`). A module stands on its position at floor level with its front towards local +z.
+ * A corner has no single front plane: it frames the module's centre at the zone's height.
+ */
+export function zoneFrameOf(
+  item: Pick<PlacedItem, 'position' | 'rotationY'>,
+  config: Pick<PlacedItemConfig, 'width' | 'depth'>,
+  view: InteriorView,
+  ref: ZoneRef,
+): { target: [number, number, number]; normal: [number, number]; span: number } | null {
+  const bay = view.resolved?.bays[ref.bay];
+  const zone = bay?.zones[ref.zone];
+  if (!bay || !zone) return null;
+  const U = 10_000;
+  const panel = view.ctx.panelMm / 1000;
+  const corner = view.moduleType === 'STORAGE_CORNER';
+  const lx = corner ? 0 : -config.width / 2 + panel + (bay.x0 + bay.x1) / 2 / U;
+  const ly = view.plinthMm / 1000 + panel + (zone.y0 + zone.y1) / 2 / U;
+  const lz = config.depth / 2;
+  const [sin, cos] = [Math.sin(item.rotationY), Math.cos(item.rotationY)];
+  const span = Math.max(((zone.y1 - zone.y0) / U) * 1.3, ((bay.x1 - bay.x0) / U) * 1.2, 0.6);
+  return {
+    target: [item.position.x + lx * cos + lz * sin, item.position.y + ly, item.position.z - lx * sin + lz * cos],
+    normal: [sin, cos],
+    span: corner ? Math.max(span, config.width) : span,
+  };
+}
