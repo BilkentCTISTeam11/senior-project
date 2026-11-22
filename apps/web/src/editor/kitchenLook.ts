@@ -5,7 +5,7 @@
  * (slotted guests, modules whose revision lacks the finish kind, modules `resolveConfig` refuses) live here only.
  */
 import { configuredItemProblem, DEFAULT_KITCHEN_LOOK, type TemplateCatalog } from '@keyif/scene-engine';
-import type { KitchenRun, PlacedItem, PlacedItemConfig, SceneDocument } from '@keyif/scene-schema';
+import { isStorageModuleType, type KitchenRun, type PlacedItem, type PlacedItemConfig, type SceneDocument } from '@keyif/scene-schema';
 import type { ModuleLookPatch, RunPartsPatch, RunRefusal, RunScope } from './kitchen';
 
 export const LOOK_KINDS = ['frontFinish', 'handle', 'carcass'] as const;
@@ -56,8 +56,21 @@ export function reconfigure(templates: TemplateCatalog, item: Pick<PlacedItem, '
   const entry = templates.get(item.productId);
   if (!entry) return { key: 'editor.kitchen.refuse.config' };
   const next = { ...config, templateRev: entry.currentRev };
-  return configuredItemProblem({ productId: item.productId, config: next }, templates) ? { key: 'editor.kitchen.refuse.config' } : next;
+  const problem = configuredItemProblem({ productId: item.productId, config: next }, templates);
+  if (!problem) return next;
+  // CV3-09 §7.6: a storage module names the engine's reason (`interior.zone-height`, `carcass.front-height`, ...), never a bare refusal.
+  if (problem.code === 'CONFIG_INVALID' && isStorageModuleType(entry.moduleType)) {
+    const field = problem.reasons.map((r) => r.field).find((f) => /^(interior|carcass)\./.test(f));
+    const name = field?.split('.')[1];
+    if (name && STORAGE_REFUSAL_REASONS.includes(name)) return { key: `editor.storage.interior.reason.${name}` };
+  }
+  return { key: 'editor.kitchen.refuse.config' };
 }
+
+/** The engine reasons (`interior.<reason>`, `carcass.<reason>`) a storage refusal names; each has a text in tr and en. */
+export const STORAGE_REFUSAL_REASONS: readonly string[] = [
+  'interior-shape', 'zone-kind', 'zone-front', 'zone-height', 'zone-count', 'door-width', 'front-height', 'drawer-height', 'shelf-pitch', 'top-box', 'panel-width', 'envelope',
+];
 
 export const runIdsOf = (scene: SceneDocument, scope: RunScope, kind?: 'BASE' | 'WALL') =>
   (scene.kitchenRuns ?? []).filter((r) => (scope === 'kitchen' || r.id === scope.runId) && (!kind || r.kind === kind)).map((r) => r.id);
