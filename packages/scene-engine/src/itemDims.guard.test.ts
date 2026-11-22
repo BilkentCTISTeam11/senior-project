@@ -26,6 +26,12 @@ const SIZED = /effectiveProduct\(\s*[^,()]+,\s*[\w$.?()]*$/;
 const ALLOWED: [string, string, string, number?][] = [
   // CV3-05a5/05a6 (main merge 2026-11-16): the palette became KitchenModulePicker + KitchenTargetList, the look code moved from kitchen.store to kitchenLook.
   ["apps/web/src/editor/KitchenModulePicker.tsx", "const lineId = replacing ? (member ? (templates.get(member.productId)?.lineId ?? null) : null) : catalogLineId;", "the replaced member's line (picker filter; no item size)"],
+  // CV3-09h: the storage tool reads a member's template (module type, revisions, line carcass), never an item size (the size is its config's).
+  ["apps/web/src/editor/KitchenModulePicker.tsx", "const memberType = member ? templates.get(member.productId)?.moduleType : undefined;", "the replaced member's module type: which line's cards the picker lists (no item size)"],
+  ["apps/web/src/editor/storage.ts", "const entry = templates.get(i.productId);", "a member's template for the ceiling-fit check (the size read is its config)"],
+  ["apps/web/src/editor/storage.ts", "const entry = templates.get(item.productId)!;", "a member's template for the run's declared choices (no item size)"],
+  ["apps/web/src/editor/storage.ts", "const entry = templates.get(item.productId);", "a member's template for the run-wide reducer (the size read is its config)"],
+  ["apps/web/src/editor/storage.ts", "const t = templates.get(i.productId)?.moduleType;", "a member's module type: storage or not (no item size)", 2],
   ["apps/web/src/editor/KitchenTargetList.tsx", "const module = products[insert.productId]?.name ?? '';", "product name of the module being placed (no item size)"],
   ["apps/web/src/editor/KitchenTargetList.tsx", "const nameOf = (id: string) => products[scene?.items.find((i) => i.id === id)?.productId ?? '']?.name ?? '';", "product name of a target label (no item size)"],
   ["apps/web/src/editor/kitchen.store.ts", "if (role.entry.lineId !== e.templates.get(m.item.productId)?.lineId) return bail('editor.kitchen.refuse.otherLine');", "member's line vs the new template's (no item size)"],
