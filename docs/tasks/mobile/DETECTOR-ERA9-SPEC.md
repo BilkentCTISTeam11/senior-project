@@ -194,3 +194,9 @@ Any G1-G5/GA/GB failure; retention < 95 % on any old class; shared-85 mean AP50 
 
 ## Run log
 (empty; filled when steps run)
+- Owner answers (2026-11-22), all seven accepted as proposed: (Q1) class definitions as assumed in A2.3 (radiator/heater/towel_radiator, fan vs ceiling_fan, stool incl. bar stools without ottoman/pouf, trash_can incl. wheelie bins; shower proxy-only in era9a, enclosure definition to be settled before era9b);
+  (Q2) tier-2 classes fetched only when gap >= 50 images; (Q3) pre-1960 Commons photos allowed when the object is clear (era9b); (Q4) no train carve for tiny fed classes (official OI/LVIS val/test + E02 are enough);
+  (Q5) troffer/linear_light/led_panel/surface_spotlight/combi_boiler/tv_upper_module: public sources weak, owner photos or extra home frames may be needed (noted only);
+  (Q6) Commons licence string: only the exact "No restrictions" in era9b (similar strings discussed separately); (Q7) stage order: era9a first, era9b decided from its results.
+  Earlier (2026-11-22): "No restrictions" accepted; unclear provenance investigated on the file page, used anyway if unresolved but flagged `provenance_unverified`; Wikimedia requests use a generic User-Agent.
+- S0 started: coverage script `ml/tools/era9_coverage.py` (Sonnet agent), independent review, then a read-only run on the server (counts only).
