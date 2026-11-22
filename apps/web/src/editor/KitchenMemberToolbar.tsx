@@ -13,6 +13,7 @@ import { DeselectButton } from './DeselectButton';
 import { FloatingSelectionToolbar } from './FloatingSelectionToolbar';
 import { useEditorStore } from './editor.store';
 import { runScreenSign } from './kitchenCamera';
+import { StorageOpenButton } from './StorageOpenButton';
 
 const isCorner = (item: PlacedItem, templates: TemplateCatalog) => {
   const type = templates.get(item.productId)?.moduleType ?? null;
@@ -70,6 +71,8 @@ export function KitchenMemberToolbar({ item }: { item: PlacedItem }) {
         <Button label={t('editor.kitchen.module.swapRight')} disabled={corner} reason={corner ? t('editor.kitchen.refuse.cornerSwap') : undefined} onClick={() => swap(1)}>
           <ChevronRight className="size-5" aria-hidden />
         </Button>
+        {/* CV3-09 §7.4: storage modules with doors, drawers or sliding panels open and close (view state only). */}
+        <StorageOpenButton itemId={item.id} />
         {/* CV3-05a6 F3: with a module selected the toolbar replaces it (adding stays on the sheet's "Modül ekle"). */}
         <Button label={t('editor.replace')} extra={{ 'aria-haspopup': 'dialog', 'data-replace-trigger': true }} onClick={() => useEditorStore.getState().openKitchenModulePicker(true, item.id)}>
           <Repeat2 className="size-5" aria-hidden />

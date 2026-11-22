@@ -5122,6 +5122,18 @@
       "deleteRun": "This is the last module of its kitchen run: the run is deleted too.",
       "useKitchen": "Kitchen modules are edited with the Kitchen tool: select the module and use its toolbar or the Kitchen panel."
     },
+    "storage": {
+      "open": "Open",
+      "close": "Close",
+      "openLabel": "Open the doors",
+      "closeLabel": "Close the doors",
+      "announce": {
+        "doorsOpened": "Doors opened",
+        "doorsClosed": "Doors closed",
+        "drawerOpened": "Drawer opened",
+        "drawerClosed": "Drawer closed"
+      }
+    },
     "kitchen": {
       "unavailable": "The Kitchen tool is not available right now.",
       "chain": {

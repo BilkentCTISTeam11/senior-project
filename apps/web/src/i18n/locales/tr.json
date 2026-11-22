@@ -5115,6 +5115,18 @@
       "deleteRun": "Bu, mutfak dizisinin son modülü: dizi de silinecek.",
       "useKitchen": "Mutfak modülleri Mutfak aracından düzenlenir: modülü seçip araç çubuğunu ya da Mutfak panelini kullan."
     },
+    "storage": {
+      "open": "Aç",
+      "close": "Kapat",
+      "openLabel": "Kapakları aç",
+      "closeLabel": "Kapakları kapat",
+      "announce": {
+        "doorsOpened": "Kapaklar açıldı",
+        "doorsClosed": "Kapaklar kapandı",
+        "drawerOpened": "Çekmece açıldı",
+        "drawerClosed": "Çekmece kapandı"
+      }
+    },
     "kitchen": {
       "unavailable": "Mutfak aracı şu an kullanılamıyor.",
       "chain": {
