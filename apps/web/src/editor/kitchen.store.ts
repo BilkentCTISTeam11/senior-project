@@ -50,7 +50,7 @@ import type { KitchenPickerTarget } from './kitchenPickerData';
 import { applyLook, applyRunParts, isRefusal, lookOfItems, membersOfRun, neighbourFor, neighbourHeight, reconfigure, round4, runIdsOf } from './kitchenLook';
 import type { EditorProduct } from './editor.api';
 import type { EditorState } from './editor.store';
-import { applyStorageRun, availablePresets, STORAGE_PRESETS, storageTemplateCandidates, type StorageDraft, type StorageRunPatch } from './storage';
+import { applyStorageRun, availablePresets, fitInteriorOf, STORAGE_PRESETS, storageTemplateCandidates, type StorageDraft, type StorageRunPatch } from './storage';
 import {
   KITCHEN_LINE_SLUG,
   STORAGE_LINE_SLUG,
@@ -891,7 +891,11 @@ export function createKitchenSlice(set: SetState, get: () => EditorState, deps: 
         const hit = memberOf(e, e.layout(scene), id);
         if (!hit?.l.frame || !hit.m.item.config) return { key: 'editor.kitchen.refuse.detached' };
         const { l, m } = hit;
-        const config = reconfigured(e, m.item, { ...m.item.config!, ...(size.width !== undefined ? { width: round4(size.width) } : {}), ...(size.height !== undefined ? { height: round4(size.height) } : {}), ...(size.depth !== undefined ? { depth: round4(size.depth) } : {}) });
+        const before = m.item.config!;
+        const resized: PlacedItemConfig = { ...before, ...(size.width !== undefined ? { width: round4(size.width) } : {}), ...(size.height !== undefined ? { height: round4(size.height) } : {}), ...(size.depth !== undefined ? { depth: round4(size.depth) } : {}) };
+        // CV3-09 §7.2: a storage module's fixed zone heights and bay widths scale with its clear size (`fitInterior`).
+        const entry = e.templates.get(m.item.productId);
+        const config = reconfigured(e, m.item, entry ? fitInteriorOf(entry, before, resized) : resized);
         if (isRefusal(config)) return config;
         const offsets = widthOffsets(e, scene, l, id, config.width);
         if (isRefusal(offsets)) return offsets;
@@ -910,7 +914,12 @@ export function createKitchenSlice(set: SetState, get: () => EditorState, deps: 
         // blindSide follows the corner (`setCorner`); it is never set here.
         if (patch.options && 'blindSide' in patch.options && patch.options.blindSide !== item.config.options.blindSide) return { key: 'editor.kitchen.refuse.config' };
         const { options: opts, ...finishes } = patch;
-        const config = reconfigured(e, item, { ...item.config, ...finishes, options: { ...item.config.options, ...opts } });
+        const before = item.config;
+        let wanted: PlacedItemConfig = { ...before, ...finishes, options: { ...before.options, ...opts } };
+        // CV3-09 §7.2: a storage module's top box (or any size-changing option) moves its clear height, so the interior follows (an explicit one is as given).
+        const entry = e.templates.get(item.productId);
+        if (entry && patch.interior === undefined) wanted = fitInteriorOf(entry, before, wanted);
+        const config = reconfigured(e, item, wanted);
         if (isRefusal(config)) return config;
         return { ...scene, items: scene.items.map((i) => (i.id === id ? { ...i, config } : i)) };
       };

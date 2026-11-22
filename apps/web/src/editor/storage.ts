@@ -112,6 +112,21 @@ function declaredValues(entry: Entry, rev: number, key: string): readonly (strin
 /** A ceiling above a template's tallest height fits to that height (the planner's rule), not to a refusal. */
 const headroomFor = (payload: { params: { height: { max: number } } }, headroom: number) => Math.min(headroom, payload.params.height.max + CEILING_FIT_GAP);
 
+/**
+ * `after` (a width, height or top box change of `before`) with its interior fitted to the new clear size: fixed zone heights and bay
+ * widths scale, the remainder absorbs (`fitInterior`, §4.2). Anything that carries no interior (a kitchen module, a filler) is returned as is.
+ */
+export function fitInteriorOf(entry: Entry, before: PlacedItemConfig, after: PlacedItemConfig): PlacedItemConfig {
+  const payload = entry.revisions.get(before.templateRev);
+  const declared = payload && 'interior' in payload ? payload.interior : undefined;
+  if (!declared || !isStorageModuleType(entry.moduleType) || entry.moduleType === 'STORAGE_FILLER' || entry.moduleType === 'STORAGE_END_PANEL') return after;
+  const box = (c: PlacedItemConfig) => (typeof c.options.topBox === 'number' ? c.options.topBox : 0);
+  const from = storageClearOf(before, entry.lineCarcass, box(before));
+  const to = storageClearOf(after, entry.lineCarcass, box(after));
+  const interior: StorageInterior = fitInterior(before.interior ?? declared.default, { clearW: from.clearW, clearH: from.clearH }, { clearW: to.clearW, clearH: to.clearH }, declared);
+  return { ...after, interior };
+}
+
 /** `config` with `patch` applied and its interior fitted to the new clear size, or null when this member cannot take it. */
 function retarget(
   room: RoomDocument,
@@ -142,16 +157,7 @@ function retarget(
     if ('refusal' in fitted) return null;
     next = fitted.config;
   } else if (next !== config) {
-    // A top box or height change moves the clear height: the interior follows (fixed zone heights scale, the rest absorb).
-    const declared = 'interior' in payload ? payload.interior : undefined;
-    const carries = declared !== undefined && entry.moduleType !== 'STORAGE_FILLER' && entry.moduleType !== 'STORAGE_END_PANEL';
-    if (carries) {
-      const box = (c: PlacedItemConfig) => (typeof c.options.topBox === 'number' ? c.options.topBox : 0);
-      const from = storageClearOf(config, entry.lineCarcass, box(config));
-      const to = storageClearOf(next, entry.lineCarcass, box(next));
-      const interior: StorageInterior = fitInterior(config.interior ?? declared.default, { clearW: from.clearW, clearH: from.clearH }, { clearW: to.clearW, clearH: to.clearH }, declared);
-      next = { ...next, interior };
-    }
+    next = fitInteriorOf(entry, config, next);
   }
   return next;
 }

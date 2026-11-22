@@ -15,7 +15,7 @@ import {
   type TemplateCatalogEntry,
   type ValidationResult,
 } from '@keyif/scene-engine';
-import type { PlacedItemConfig, SceneDocument } from '@keyif/scene-schema';
+import type { PlacedItemConfig, SceneDocument, StorageInterior } from '@keyif/scene-schema';
 import { issueText } from './issues';
 
 /** OD1: the line the Mutfak tool reads (`GET /config-lines/:slug`). */
@@ -77,6 +77,8 @@ export interface ModuleLookPatch {
 export interface ModuleConfigPatch extends ModuleLookPatch {
   options?: PlacedItemConfig['options'];
   worktop?: string;
+  /** CV3-09 §7.6: the storage module's interior grid (the interior editor writes it; a change of size fits the old one, `fitInteriorOf`). */
+  interior?: StorageInterior;
 }
 
 /** `setRunParts`: the run parts of CV3-04. `cornice: null` removes it. */
