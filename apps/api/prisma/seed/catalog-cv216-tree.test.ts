@@ -163,6 +163,9 @@ describe('CV2-16a M2 catalog_cv216_tree (no database)', () => {
     for (const later of afterM2) {
       // CV2-22 M2 (W0b, spec 4.2) is the one later migration that creates category rows (its own tests pin it byte for byte).
       if (later === '20261110120100_catalog_cv222_tree') continue;
+      // CV3-09f (spec 6, R4): the reserved `dolap-modulu` template leaf, the second one after `mutfak-modulu` (20261030120100). It is HIDDEN, childless
+      // and exclusive to template products, so it adds no browsable category; its own tests (migration chain S3 `s3StorageLeaf`, the storage e2e) pin it.
+      if (later === '20261123120000_cv3_storage_module_leaf') continue;
       const body = readFileSync(resolve(__dirname, '../migrations', later, 'migration.sql'), 'utf8')
         .split('\n')
         .filter((line) => !line.startsWith('--'))
