@@ -79,6 +79,7 @@ import { compositionReport, structuralCompositionIssues, type ModularBaseline, t
 import { deriveRuns } from './runs/layout';
 import { RUN_GEOMETRIC_CODES, runIssues } from './runs/issues';
 import { runParts, type RunPartsResult } from './runs/parts';
+import { storageFrontIssues } from './storage/front';
 import { itemWallSegment } from './runs/walls';
 import type { RunsLayout } from './runs/types';
 
@@ -332,6 +333,8 @@ export type IssueCode =
   | 'RUN_PART_INVALID'
   | 'WORKTOP_CUTOUT_UNCUT'
   | 'WORKTOP_CORNER_OPEN'
+  // CV3-09 storage run fronts (storage/front.ts)
+  | 'STORAGE_FRONT_BLOCKED'
   // MOD-1a modular compositions (compositions.ts)
   | 'COMPOSITION_UNKNOWN'
   | 'COMPOSITION_DUPLICATE_ID'
@@ -1593,6 +1596,8 @@ export function validateScene(
   issues.push(...customFurnitureIssues(scene, opt.previousCustomFurniture, templates));
   // §6.3 step 7: the geometric (G) and warning (W) run issues come after the structural ones.
   issues.push(...runIssues(layout, scene, products, room));
+  // CV3-09 §4.8: a storage door or drawer that cannot open (static geometry; never the editor's open state).
+  if (layout.runs.size) issues.push(...storageFrontIssues(room, scene, layout, templates, products));
   // CV3-04 §6: the run-part warnings, from the same `runParts` call the renderer uses. Review mn4: a caller that already
   // holds the result for this scene (the editor's `runPartsFor` selector, 04c) passes it instead of computing it again.
   if (layout.runs.size) issues.push(...(opt.runParts ?? runParts(room, scene, layout, templates, products)).issues);
