@@ -5125,8 +5125,16 @@
     "storage": {
       "open": "Open",
       "close": "Close",
-      "openLabel": "Open the doors",
-      "closeLabel": "Close the doors",
+      "openLabel": {
+        "doors": "Open the doors",
+        "drawers": "Open the drawers",
+        "panels": "Open the panels"
+      },
+      "closeLabel": {
+        "doors": "Close the doors",
+        "drawers": "Close the drawers",
+        "panels": "Close the panels"
+      },
       "announce": {
         "doorsOpened": "Doors opened",
         "doorsClosed": "Doors closed",

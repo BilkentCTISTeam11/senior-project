@@ -5118,8 +5118,16 @@
     "storage": {
       "open": "Aç",
       "close": "Kapat",
-      "openLabel": "Kapakları aç",
-      "closeLabel": "Kapakları kapat",
+      "openLabel": {
+        "doors": "Kapakları aç",
+        "drawers": "Çekmeceleri aç",
+        "panels": "Panelleri aç"
+      },
+      "closeLabel": {
+        "doors": "Kapakları kapat",
+        "drawers": "Çekmeceleri kapat",
+        "panels": "Panelleri kapat"
+      },
       "announce": {
         "doorsOpened": "Kapaklar açıldı",
         "doorsClosed": "Kapaklar kapandı",

@@ -55,4 +55,17 @@ describe('StorageOpenButton', () => {
     await act(async () => toggle()!.click());
     expect(toggle()!.getAttribute('aria-pressed')).toBe('false');
   });
+
+  it('names what it opens: doors, drawers or panels', async () => {
+    const g = (kind: 'HINGE' | 'PULL' | 'SLIDE') => [{ key: 'g', kind, partKeys: [], zones: [] }];
+    for (const [kind, noun] of [['HINGE', 'doors'], ['PULL', 'drawers'], ['SLIDE', 'panels']] as const) {
+      useStorageView.getState().register('n1', g(kind));
+      await mount(<StorageOpenButton itemId="n1" />);
+      expect(toggle()!.getAttribute('aria-label')).toBe(`editor.storage.openLabel.${noun}`);
+      await act(async () => root.unmount());
+      container.remove();
+    }
+    useStorageView.getState().register('n1', g('HINGE'));
+    await mount(<StorageOpenButton itemId="n1" />);
+  });
 });

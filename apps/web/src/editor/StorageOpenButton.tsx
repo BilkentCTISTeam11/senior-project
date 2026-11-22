@@ -6,9 +6,14 @@ import { DoorClosed, DoorOpen } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { isEntryOpen, useStorageView } from './storageView.store';
 
+/** What the item opens: drawers only, sliding panels only, or doors (any hinged leaf, mixed included). */
+const nounOf = (kinds: readonly string[]): 'doors' | 'drawers' | 'panels' =>
+  kinds.every((k) => k === 'PULL') ? 'drawers' : kinds.every((k) => k === 'SLIDE') ? 'panels' : 'doors';
+
 export function StorageOpenButton({ itemId }: { itemId: string }) {
   const { t } = useTranslation();
   const hasMotion = useStorageView((s) => (s.motion[itemId]?.length ?? 0) > 0);
+  const noun = useStorageView((s) => nounOf((s.motion[itemId] ?? []).map((g) => g.kind)));
   const open = useStorageView((s) => isEntryOpen(s.open[itemId]));
   if (!hasMotion) return null;
   const Icon = open ? DoorClosed : DoorOpen;
@@ -16,7 +21,7 @@ export function StorageOpenButton({ itemId }: { itemId: string }) {
     <button
       type="button"
       aria-pressed={open}
-      aria-label={open ? t('editor.storage.closeLabel') : t('editor.storage.openLabel')}
+      aria-label={t(open ? `editor.storage.closeLabel.${noun}` : `editor.storage.openLabel.${noun}`)}
       title={open ? t('editor.storage.close') : t('editor.storage.open')}
       data-testid="storage-open-toggle"
       onClick={() => useStorageView.getState().toggleItem(itemId)}
