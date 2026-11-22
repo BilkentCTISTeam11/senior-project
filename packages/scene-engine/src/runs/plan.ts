@@ -702,7 +702,8 @@ function planWalls(ctx: Ctx, chain: KitchenChain): PlanWall[] {
  * a 1 mm split point at each of its along-wall edges (a run may cross the step between modules, CV3-04 banding); one
  * that covers the band only partly blocks its whole extent (a module there would stand on both levels).
  */
-export function stepSpans(room: PlanRoom, wall: WallSegment, L: number, depth = 0.6 + WORKTOP_FRONT_OVERHANG): Span[] {
+function stepSpans(room: PlanRoom, wall: WallSegment, L: number): Span[] {
+  const depth = 0.6 + WORKTOP_FRONT_OVERHANG;
   const out: Span[] = [];
   for (const area of room.raisedAreas ?? []) {
     const poly = raisedAreaCorners(area);

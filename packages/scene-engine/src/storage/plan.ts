@@ -18,19 +18,22 @@ import {
 } from '@keyif/scene-schema';
 import { allowedFinishIds, resolveConfig } from '../config';
 import { localCeilingOver } from '../ceilingFit';
-import { floorElevationAt } from '../raisedAreas';
+import { footprintCorners, footprintInsidePolygon } from '../geometry';
+import { ensureCounterClockwise } from '../polygon';
+import { floorElevationAt, raisedAreaCorners } from '../raisedAreas';
 import { fitInterior, storageClearOf } from './interior';
 import type { TemplateCatalog, TemplateCatalogEntry } from '../templateCatalog';
 import type { ProductDims } from '../validation';
 import { FILLER_RANGE, RUN_EPS } from '../runs/constants';
 import { planCorner, cornerVertex, wallEndClearance, endMember, type CornerLeg } from '../runs/corners';
 import { layoutRuns } from '../runs/layout';
+import type { RunLayout } from '../runs/types';
 import { runObstacleHit } from '../runs/drag';
 import { isDoorLike } from '../runs/openings';
-import { runObstacleIndex, runObstaclesIn } from '../runs/obstacles';
+import { bandExtent, runObstacleIndex, runObstaclesIn, type RunObstacle } from '../runs/obstacles';
 import {
-  defaultIds, kitchenChain, stepSpans, subtract, wallEndKind,
-  type KitchenChain, type KitchenChainRefusal,
+  defaultIds, kitchenChain, subtract, wallEndKind,
+  type KitchenChain, type KitchenChainRefusal, type KitchenChainWall,
 } from '../runs/plan';
 
 /** §4.7: the module top stands this far under the lowest ceiling over its footprint (the validation tolerates 1 µm). */
@@ -163,6 +166,8 @@ const tplOf = (catalog: TemplateCatalog, productId: string | undefined): Tpl | u
 const PANEL_W = 0.9;
 const floorGrid = (r: Range, x: number) => round4(r.min + Math.floor((x - r.min) / (r.step && r.step > 0 ? r.step : 0.001) + 1e-9) * (r.step && r.step > 0 ? r.step : 0.001));
 const up = (m: number) => Math.ceil(m * 1000 - 1e-6) / 1000;
+const floor4 = (m: number) => Math.floor(m * 10000 + 1e-6) / 10000 + 0;
+const ceil4 = (m: number) => Math.ceil(m * 10000 - 1e-6) / 10000 + 0;
 
 /** `n` bays from a default interior: its first bay repeated (fixed widths dropped), or the default itself when it already has `n`. */
 function interiorWithBays(base: StorageInterior, n: number): StorageInterior {
@@ -185,25 +190,26 @@ function splitPart(len: number, range: Range, wmax: number, filler: Range | null
     const w = Math.min(floorGrid(range, len / n), floorGrid(range, hi));
     if (w < range.min - 1e-9) continue;
     const widths = Array.from({ length: n }, () => w);
-    let rem = round4(len - n * w);
+    // Not rounded: a remainder rounded up would let the widened modules reach past the part.
+    let rem = len - n * w;
     // The remainder is spread over the modules in whole steps, as far as the template maximum allows.
     for (let moved = true; moved && rem >= step - 1e-9; ) {
       moved = false;
       for (let k = 0; k < n && rem >= step - 1e-9; k++)
         if (widths[k]! + step <= hi + 1e-9) {
           widths[k] = round4(widths[k]! + step);
-          rem = round4(rem - step);
+          rem -= step;
           moved = true;
         }
     }
     const f = fit(rem);
-    const cand = { widths, filler: f, gap: round4(rem - f) };
+    const cand = { widths, filler: f, gap: Math.max(0, rem - f) };
     if (cand.gap < FILLER_RANGE[0] - 1e-9) return cand;
     if (!best || cand.gap < best.gap) best = cand;
   }
   if (best) return best;
   const f = fit(len);
-  return f > 0 ? { widths: [], filler: f, gap: round4(len - f) } : null;
+  return f > 0 ? { widths: [], filler: f, gap: Math.max(0, len - f) } : null;
 }
 
 interface Placed { role: StorageRole; tpl: Tpl; u0: number; u1: number; config: PlacedItemConfig }
@@ -253,18 +259,34 @@ export function planStorage(
   const layout = layoutRuns(room, provisional, dims, catalog);
   const index = runObstacleIndex(layout, provisional, dims, room);
   const existing = scene.kitchenRuns?.length ? layoutRuns(room, scene, dims, catalog) : null;
+  const ccw = ensureCounterClockwise(room.floorPolygon);
+  const bandDepth = Math.max(depth, cornerTpl ? cornerTpl.payload.params.depth.min : 0);
+  const cornerDepth = cornerTpl ? cornerTpl.payload.params.depth.min : 0;
+  /** The spans a module of `d` deep cannot stand in (obstacles judged at the module height, a raised floor's band, runs already there). */
+  const blockingOf = (cw: KitchenChainWall, l: RunLayout | undefined, d: number): { obstacles: RunObstacle[]; blocking: [number, number][] } => {
+    const obstacles = l?.frame ? runObstaclesIn(l, index, { planning: true, baseTop: hGuess, tallTop: hGuess, depth: d, room }) : [];
+    return {
+      obstacles,
+      blocking: [
+        ...obstacles.filter((o) => o.blocks && runObstacleHit([o], { moduleType: 'STORAGE', height: hGuess }, o.t0, o.t1)).map((o): [number, number] => [o.t0, o.t1]),
+        // A raised floor: no module touches its band (conservative: the whole extent of the area along the wall, at the deepest module).
+        ...(room.raisedAreas ?? []).flatMap((area): [number, number][] => {
+          const e = bandExtent(raisedAreaCorners(area), cw.wall, bandDepth);
+          return e ? [[e[0] - 0.001, e[1] + 0.001]] : [];
+        }),
+        ...cw.occupied.BASE,
+      ],
+    };
+  };
   const walls = chain.walls.map((cw, i) => {
     const l = layout.runs.get(ids[i]!);
-    const obstacles = l?.frame ? runObstaclesIn(l, index, { planning: true, baseTop: hGuess, tallTop: hGuess, depth, room }) : [];
     const doors = (l?.openings ?? []).filter(isDoorLike).map((o): [number, number] => [o.t0, o.t1]);
-    const blocking: [number, number][] = [
-      ...obstacles.filter((o) => o.blocks && runObstacleHit([o], { moduleType: 'STORAGE', height: hGuess }, o.t0, o.t1)).map((o): [number, number] => [o.t0, o.t1]),
-      ...stepSpans(room, cw.wall, cw.length, depth).map((x): [number, number] => [x.u0, x.u1]),
-      ...cw.occupied.BASE,
-    ];
-    return { cw, i, L: cw.length, obstacles, doors, blocking, raw: { lo: wallEndKind(room, cw, 'lo'), hi: wallEndKind(room, cw, 'hi') } };
+    const main = blockingOf(cw, l, depth);
+    // A corner module is deeper than the others: its legs are checked against the obstacles at its own depth.
+    const deep = cornerTpl ? blockingOf(cw, l, cornerDepth) : main;
+    return { cw, i, L: cw.length, obstacles: main.obstacles, deepObstacles: deep.obstacles, doors, blocking: main.blocking, deepBlocking: deep.blocking, raw: { lo: wallEndKind(room, cw, 'lo'), hi: wallEndKind(room, cw, 'hi') } };
   });
-  const free = (wallIndex: number, a: number, b: number) => !walls[wallIndex]!.blocking.some(([x, y]) => Math.min(b, y) - Math.max(a, x) > 1e-6);
+  const free = (wallIndex: number, a: number, b: number) => !walls[wallIndex]!.deepBlocking.some(([x, y]) => Math.min(b, y) - Math.max(a, x) > 1e-6);
 
   const cornerSize = cornerTpl ? { width: cornerTpl.payload.params.width.min, depth: cornerTpl.payload.params.depth.min } : null;
   const WIDE = 1.2;
@@ -321,8 +343,7 @@ export function planStorage(
       const offset = (side: 'lo' | 'hi'): number => {
         const c = side === 'lo' ? lo : hi;
         const ch = side === 'lo' ? loCh : hiCh;
-        if (c && ch) return ch.owner === (side === 'lo' ? 'Q' : 'P') ? ch.ownerMin : ch.reserve;
-        return Math.max(endMin(side), neighbour(side));
+        return c && ch ? (ch.owner === (side === 'lo' ? 'Q' : 'P') ? ch.ownerMin : ch.reserve) : Math.max(endMin(side), neighbour(side));
       };
       let a = offset('lo');
       const b = w.L - offset('hi');
@@ -331,7 +352,8 @@ export function planStorage(
       if (lo && loCh?.type === 'L') {
         if (!cornerTpl || !cornerSize) return { ok: false, fail: lo.vertex };
         const u1 = a + cornerSize.width;
-        if (!free(w.i, a, u1) || !free(lo.p, walls[lo.p]!.L - loCh.reserve, walls[lo.p]!.L)) return { ok: false, fail: lo.vertex };
+        // Both legs free, and leg A inside the wall up to its other end's corner offset.
+        if (u1 > b + 1e-9 || !free(w.i, a, u1) || !free(lo.p, walls[lo.p]!.L - loCh.reserve, walls[lo.p]!.L)) return { ok: false, fail: lo.vertex };
         cornerModule = { role: 'corner', tpl: cornerTpl, u0: a, u1, config: undefined as never };
         a = u1;
       }
@@ -347,7 +369,7 @@ export function planStorage(
         if (request.preset === 'TV') {
           const wTv = Math.min(floorGrid(mainRange, Math.min(len, 2.4)), floorGrid(mainRange, mainRange.max));
           if (wTv >= mainRange.min - 1e-9) {
-            const u0 = round4(x + (len - wTv) / 2);
+            const u0 = Math.min(Math.max(ceil4(x), round4(x + (len - wTv) / 2)), floor4(y - wTv));
             out.push({ role: 'main', tpl: main, u0, u1: round4(u0 + wTv), config: undefined as never });
           }
           continue;
@@ -356,7 +378,9 @@ export function planStorage(
         if (!split) continue;
         const items: { role: StorageRole; tpl: Tpl; width: number }[] = split.widths.map((width) => ({ role: 'main' as const, tpl: main, width }));
         if (split.filler > 0 && fillerTpl) items.splice(gapSide === 'lo' ? 0 : items.length, 0, { role: 'filler', tpl: fillerTpl, width: split.filler });
-        let cursor = gapSide === 'lo' ? y - items.reduce((s, it) => s + it.width, 0) : x;
+        // Rounded inward to the stored 0.1 mm grid, so no module reaches past the free part (the wall or a corner offset).
+        const total = items.reduce((s, it) => s + it.width, 0);
+        let cursor = gapSide === 'lo' ? floor4(y - total) : Math.min(ceil4(x), floor4(y - total));
         for (const it of items) {
           out.push({ role: it.role, tpl: it.tpl, u0: round4(cursor), u1: round4(cursor + it.width), config: undefined as never });
           cursor += it.width;
@@ -364,18 +388,18 @@ export function planStorage(
       }
       placed[w.i] = out.sort((p, q) => p.u0 - q.u0);
     }
+    // A corner module must not be the end member of its own wall when the chain goes on there: it would meet the next run as a
+    // second corner module (CORNER_CONFLICT) or stand at an unlinked vertex (CORNER_MISMATCH).
+    for (const w of walls) {
+      const last = placed[w.i]!.at(-1);
+      const lo = chain.corners.find((c) => c.q === w.i);
+      if (last?.role === 'corner' && lo && w.i + 1 < walls.length) return { ok: false, fail: lo.vertex };
+    }
     return { ok: true, placed, links: choices };
   };
 
   // Corner types: L where an L corner is offered and the vertex is within tolerance, then downgraded one at a time when a leg or a link fails.
   const types = new Map<number, 'L' | 'NONE'>(chain.corners.map((c) => [c.vertex, cornerTpl && cornerSize && c.status === 'ok' && request.preset !== 'TV' ? 'L' : 'NONE'] as const));
-  let result = attempt(types);
-  for (let guard = 0; !result.ok && guard <= chain.corners.length; guard++) {
-    types.set(result.fail, 'NONE');
-    result = attempt(types);
-  }
-  if (!result.ok) return { refused: 'nothing' };
-
   // Configs: the height from the ceiling over the module, the bays from its width, the panels from the sliding rule.
   const pose = (w: (typeof walls)[number], u0: number, u1: number, d: number) => {
     const n = w.cw.wall.inwardNormal;
@@ -419,82 +443,112 @@ export function planStorage(
     return settle(base({}, tpl.entry.moduleType === 'STORAGE' && request.preset !== 'TV' ? (width > 0.6 + 1e-9 ? 2 : 1) : undefined));
   };
 
-  const newId = options.newId ?? defaultIds(scene);
-  const runs: KitchenRun[] = [];
-  const members: StoragePlannedMember[] = [];
-  const segmentsOf = new Map<number, { id: string; u0: number; u1: number }[]>();
-  const corners = result.links;
-  for (const w of walls) {
-    const kept: Placed[] = [];
-    for (const p of result.placed[w.i]!) {
-      const config = make(w, p);
-      if (!config) {
-        if (p.role === 'corner') return { refused: 'nothing' };
+  const finish = (result: Extract<ReturnType<typeof attempt>, { ok: true }>): StoragePlan | StoragePlanRefusal | { fail: number } => {
+    const newId = options.newId ?? defaultIds(scene);
+    const runs: KitchenRun[] = [];
+    const members: StoragePlannedMember[] = [];
+    const segmentsOf = new Map<number, { id: string; u0: number; u1: number }[]>();
+    const corners = result.links;
+    for (const w of walls) {
+      const kept: Placed[] = [];
+      for (const p of result.placed[w.i]!) {
+        const config = make(w, p);
+        if (!config) {
+          if (p.role === 'corner') return { fail: chain.corners.find((c) => c.q === w.i)!.vertex };
+          continue;
+        }
+        // A module the engine's own obstacle predicate refuses at its final height is never placed.
+        if (runObstacleHit(p.role === 'corner' ? w.deepObstacles : w.obstacles, { moduleType: p.tpl.entry.moduleType, height: config.height }, p.u0, p.u1)) continue;
+        // Nor one that would stand outside the room (a face run beside a slanted wall): ROOM_BOUNDARY is the validation's BLOCK for it.
+      const at = pose(w, p.u0, p.u1, config.depth);
+      if (!footprintInsidePolygon(footprintCorners({ cx: at.position.x, cz: at.position.z, width: config.width, depth: config.depth, rotationY: at.rotationY }), ccw)) {
+        if (p.role === 'corner') return { fail: chain.corners.find((c) => c.q === w.i)!.vertex };
         continue;
       }
-      // A module the engine's own obstacle predicate refuses at its final height is never placed.
-      if (runObstacleHit(w.obstacles, { moduleType: p.tpl.entry.moduleType, height: config.height }, p.u0, p.u1)) continue;
       kept.push({ ...p, config });
+      }
+      if (!kept.length) {
+        warnings.push({ code: result.placed[w.i]!.length ? 'ceilingLow' : 'nothingFits', wallKey: w.cw.key });
+        segmentsOf.set(w.i, []);
+        continue;
+      }
+      // One run per stretch between doors (a run never crosses a door).
+      const groups: Placed[][] = [[]];
+      for (const p of kept) {
+        const last = groups[groups.length - 1]!;
+        const prev = last[last.length - 1];
+        if (prev && w.doors.some(([a, b]) => a < p.u0 + RUN_EPS && b > prev.u1 - RUN_EPS)) groups.push([]);
+        groups[groups.length - 1]!.push(p);
+      }
+      const segs: { id: string; u0: number; u1: number }[] = [];
+      for (const g of groups) {
+        const id = newId('run');
+        segs.push({ id, u0: g[0]!.u0, u1: g[g.length - 1]!.u1 });
+            for (const p of g) members.push({ id: newId('item'), runId: id, productId: p.tpl.productId, role: p.role, anchor: CONFIG_MODULE_ANCHOR[p.tpl.entry.moduleType as ConfigModuleType], runOffset: p.u0, config: p.config });
+      }
+      segmentsOf.set(w.i, segs);
     }
-    if (!kept.length) {
-      warnings.push({ code: result.placed[w.i]!.length ? 'ceilingLow' : 'nothingFits', wallKey: w.cw.key });
-      segmentsOf.set(w.i, []);
+    if (!members.length) return { refused: 'nothing' };
+
+    // A corner module must not be the end member of its own wall when the chain goes on there (a second corner module at the next
+    // vertex is CORNER_CONFLICT, a corner module at an unlinked vertex CORNER_MISMATCH): checked on what was really placed.
+    for (const w of walls) {
+      const lo = chain.corners.find((c) => c.q === w.i);
+      const mine = members.filter((m) => (segmentsOf.get(w.i) ?? []).some((sg) => sg.id === m.runId));
+      const last = mine.reduce<StoragePlannedMember | undefined>((a, m) => (!a || m.runOffset >= a.runOffset ? m : a), undefined);
+      if (lo && last?.role === 'corner' && w.i + 1 < walls.length) return { fail: lo.vertex };
+    }
+
+    // Corner links: the run holding the member nearest the vertex on each wall, when both are within reach of the corner offsets.
+    const linkOf = new Map<string, { start?: string; end?: string }>();
+    for (const c of chain.corners) {
+      const ch = corners.get(c.vertex)!;
+      const P = walls[c.p]!;
+      const pRun = (segmentsOf.get(c.p) ?? []).at(-1);
+      const qRun = (segmentsOf.get(c.q) ?? [])[0];
+      const pNear = pRun && P.L - pRun.u1 <= (ch.owner === 'P' ? ch.ownerMin : ch.reserve) + 0.05;
+      const qNear = qRun && qRun.u0 <= (ch.owner === 'Q' ? ch.ownerMin : ch.reserve) + 0.05;
+      if (pRun && qRun && pNear && qNear) {
+        linkOf.set(pRun.id, { ...linkOf.get(pRun.id), end: qRun.id });
+        linkOf.set(qRun.id, { ...linkOf.get(qRun.id), start: pRun.id });
+      } else if (ch.type === 'L') return { fail: c.vertex };
+      else warnings.push({ code: 'cornerPlain', vertex: c.vertex });
+    }
+    for (const w of walls)
+      for (const seg of segmentsOf.get(w.i) ?? []) {
+        const link = linkOf.get(seg.id) ?? {};
+        const loWall = !link.start && seg.u0 <= 0.5 && w.raw.lo === 'wall' && w.cw.roomWallIndex !== null && seg.u0 < 0.5;
+        const hiWall = !link.end && w.L - seg.u1 <= 0.5 && w.raw.hi === 'wall' && w.cw.roomWallIndex !== null;
+        const fixedEnd: 'START' | 'END' = link.start && link.end ? 'START' : link.start ? 'START' : link.end ? 'END' : loWall !== hiWall ? (loWall ? 'START' : 'END') : 'START';
+        const fixedLink = fixedEnd === 'START' ? link.start : link.end;
+        // Rounded down to the stored 0.1 mm (with `runOffset` rounded down too): a member then stays between the wall ends, however the run is fixed.
+        const inset = fixedLink ? 0 : Math.max(0, floor4(fixedEnd === 'START' ? seg.u0 : w.L - seg.u1));
+        const run: KitchenRun = {
+          id: seg.id, kind: 'BASE', wall: w.cw.ref, fixedEnd, inset,
+          ...(link.start || link.end ? { corners: { ...(link.start ? { start: link.start } : {}), ...(link.end ? { end: link.end } : {}) } } : {}),
+          plinth: { height: line.plinthH, recess: line.toeRecess, finish: look.frontFinish },
+        };
+        runs.push(run);
+        for (const m of members.filter((x) => x.runId === seg.id)) {
+          const width = m.config.width;
+          const t0 = fixedEnd === 'START' ? m.runOffset - inset : w.L - inset - (m.runOffset + width);
+          m.runOffset = Math.max(0, Math.floor(t0 * 10000 + 1e-6) / 10000) + 0;
+        }
+      }
+    if ((scene.kitchenRuns?.length ?? 0) + runs.length > (options.maxRuns ?? 8)) return { refused: 'limit.runs' };
+    if (scene.items.filter((i) => i.runId !== undefined && i.slot === undefined).length + members.length > (options.maxMembers ?? 60)) return { refused: 'limit.modules' };
+    return { runs, members, warnings };
+  };
+
+  for (let guard = 0; guard <= chain.corners.length + 1; guard++) {
+    const attempted = attempt(types);
+    if (!attempted.ok) {
+      types.set(attempted.fail, 'NONE');
       continue;
     }
-    // One run per stretch between doors (a run never crosses a door).
-    const groups: Placed[][] = [[]];
-    for (const p of kept) {
-      const last = groups[groups.length - 1]!;
-      const prev = last[last.length - 1];
-      if (prev && w.doors.some(([a, b]) => a < p.u0 + RUN_EPS && b > prev.u1 - RUN_EPS)) groups.push([]);
-      groups[groups.length - 1]!.push(p);
-    }
-    const segs: { id: string; u0: number; u1: number }[] = [];
-    for (const g of groups) {
-      const id = newId('run');
-      segs.push({ id, u0: g[0]!.u0, u1: g[g.length - 1]!.u1 });
-          for (const p of g) members.push({ id: newId('item'), runId: id, productId: p.tpl.productId, role: p.role, anchor: CONFIG_MODULE_ANCHOR[p.tpl.entry.moduleType as ConfigModuleType], runOffset: p.u0, config: p.config });
-    }
-    segmentsOf.set(w.i, segs);
+    const done = finish(attempted);
+    if (!('fail' in done)) return done;
+    types.set(done.fail, 'NONE');
   }
-  if (!members.length) return { refused: 'nothing' };
-
-  // Corner links: the run holding the member nearest the vertex on each wall, when both are within reach of the corner offsets.
-  const linkOf = new Map<string, { start?: string; end?: string }>();
-  for (const c of chain.corners) {
-    const ch = corners.get(c.vertex)!;
-    const P = walls[c.p]!;
-    const pRun = (segmentsOf.get(c.p) ?? []).at(-1);
-    const qRun = (segmentsOf.get(c.q) ?? [])[0];
-    const pNear = pRun && P.L - pRun.u1 <= (ch.owner === 'P' ? ch.ownerMin : ch.reserve) + 0.05;
-    const qNear = qRun && qRun.u0 <= (ch.owner === 'Q' ? ch.ownerMin : ch.reserve) + 0.05;
-    if (pRun && qRun && pNear && qNear) {
-      linkOf.set(pRun.id, { ...linkOf.get(pRun.id), end: qRun.id });
-      linkOf.set(qRun.id, { ...linkOf.get(qRun.id), start: pRun.id });
-    } else if (ch.type === 'L') return { refused: 'nothing' };
-    else warnings.push({ code: 'cornerPlain', vertex: c.vertex });
-  }
-  for (const w of walls)
-    for (const seg of segmentsOf.get(w.i) ?? []) {
-      const link = linkOf.get(seg.id) ?? {};
-      const loWall = !link.start && seg.u0 <= 0.5 && w.raw.lo === 'wall' && w.cw.roomWallIndex !== null && seg.u0 < 0.5;
-      const hiWall = !link.end && w.L - seg.u1 <= 0.5 && w.raw.hi === 'wall' && w.cw.roomWallIndex !== null;
-      const fixedEnd: 'START' | 'END' = link.start && link.end ? 'START' : link.start ? 'START' : link.end ? 'END' : loWall !== hiWall ? (loWall ? 'START' : 'END') : 'START';
-      const fixedLink = fixedEnd === 'START' ? link.start : link.end;
-      const inset = fixedLink ? 0 : Math.max(0, Math.ceil((fixedEnd === 'START' ? seg.u0 : w.L - seg.u1) * 10000 - 1e-6) / 10000);
-      const run: KitchenRun = {
-        id: seg.id, kind: 'BASE', wall: w.cw.ref, fixedEnd, inset,
-        ...(link.start || link.end ? { corners: { ...(link.start ? { start: link.start } : {}), ...(link.end ? { end: link.end } : {}) } } : {}),
-        plinth: { height: line.plinthH, recess: line.toeRecess, finish: look.frontFinish },
-      };
-      runs.push(run);
-      for (const m of members.filter((x) => x.runId === seg.id)) {
-        const width = m.config.width;
-        const t0 = fixedEnd === 'START' ? m.runOffset - inset : w.L - inset - (m.runOffset + width);
-        m.runOffset = Math.max(0, Math.floor(t0 * 10000 + 1e-6) / 10000) + 0;
-      }
-    }
-  if ((scene.kitchenRuns?.length ?? 0) + runs.length > (options.maxRuns ?? 8)) return { refused: 'limit.runs' };
-  if (scene.items.filter((i) => i.runId !== undefined && i.slot === undefined).length + members.length > (options.maxMembers ?? 60)) return { refused: 'limit.modules' };
-  return { runs, members, warnings };
+  return { refused: 'nothing' };
 }
