@@ -8,6 +8,7 @@ import {
   CEILING_FIT_GAP,
   fitInterior,
   fitToCeiling,
+  resolveStorageInteriorOf,
   storageClearOf,
   storageHeadroom,
   type StoragePreset,
@@ -123,7 +124,13 @@ export function fitInteriorOf(entry: Entry, before: PlacedItemConfig, after: Pla
   const box = (c: PlacedItemConfig) => (typeof c.options.topBox === 'number' ? c.options.topBox : 0);
   const from = storageClearOf(before, entry.lineCarcass, box(before));
   const to = storageClearOf(after, entry.lineCarcass, box(after));
-  const interior: StorageInterior = fitInterior(before.interior ?? declared.default, { clearW: from.clearW, clearH: from.clearH }, { clearW: to.clearW, clearH: to.clearH }, declared);
+  const current = before.interior ?? declared.default;
+  const interior: StorageInterior = fitInterior(current, { clearW: from.clearW, clearH: from.clearH }, { clearW: to.clearW, clearH: to.clearH }, declared);
+  // Scaling can leave a zone short of its kind's minimum (a hanging zone under a top box on a short wardrobe) where the interior as it
+  // was still fits: the fit that resolves wins, so the editor never refuses a top box or size the unchanged interior could take.
+  const [rev, moduleType] = [payload!, entry.moduleType];
+  const resolves = (i: StorageInterior) => resolveStorageInteriorOf(rev, moduleType, entry.lineCarcass, { ...after, interior: i }).ok;
+  if (!resolves(interior) && resolves(current)) return { ...after, interior: current };
   return { ...after, interior };
 }
 

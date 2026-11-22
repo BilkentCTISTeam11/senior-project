@@ -63,6 +63,15 @@ describe('setModuleConfig({ interior })', () => {
     expect(drawers.h).toBeGreaterThanOrEqual(360);
   });
 
+  it('a top box on a short wardrobe is offered: when scaling leaves a zone too short, the interior as it was is kept', () => {
+    expect(s().resizeModule(main().id, { height: 2.0 }).ok).toBe(true);
+    const before = main().config!.interior;
+    const r = s().setModuleConfig(main().id, { options: { topBox: 400 } });
+    expect(r, JSON.stringify(r)).toMatchObject({ ok: true });
+    expect(main().config!.options.topBox).toBe(400);
+    if (before) expect(main().config!.interior).toEqual(before);
+  });
+
   it('resizeModule fits the interior to the new height (fixed zone heights scale)', () => {
     const before = main().config!.interior!.bays[0]!.zones.filter((z) => z.h !== undefined).map((z) => z.h!);
     expect(s().resizeModule(main().id, { height: 2.6 }).ok).toBe(true);
