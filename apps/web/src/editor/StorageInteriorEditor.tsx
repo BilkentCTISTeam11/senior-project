@@ -266,6 +266,13 @@ export function StorageInteriorEditor({ id }: { id: string }) {
     if (commit && d.last) write({ ok: true, interior: d.last });
   };
 
+  /** Escape during a drag drops it (and does not close the sheet); otherwise it is the sheet's. */
+  const cancel = (e: React.KeyboardEvent) => {
+    if (!dragRef.current) return;
+    e.stopPropagation();
+    end(false)();
+  };
+
   /** Alt + arrow: the divider above the zone (the one below the top zone) by 1 cm; sideways the bay divider right of the bay (left of the last). */
   const nudge = (ref: ZoneRef, key: string): boolean => {
     if (!resolved) return false;
@@ -413,7 +420,7 @@ export function StorageInteriorEditor({ id }: { id: string }) {
                       onPointerMove={move}
                       onPointerUp={end(true)}
                       onPointerCancel={end(false)}
-                      onKeyDown={(e) => (e.key === 'Escape' ? end(false)() : onHandleKey('h', bi, k)(e))}
+                      onKeyDown={(e) => (e.key === 'Escape' ? cancel(e) : onHandleKey('h', bi, k)(e))}
                     />
                   );
                 }),
@@ -441,7 +448,7 @@ export function StorageInteriorEditor({ id }: { id: string }) {
                     onPointerMove={move}
                     onPointerUp={end(true)}
                     onPointerCancel={end(false)}
-                    onKeyDown={(e) => (e.key === 'Escape' ? end(false)() : onHandleKey('v', bi, bi)(e))}
+                    onKeyDown={(e) => (e.key === 'Escape' ? cancel(e) : onHandleKey('v', bi, bi)(e))}
                   />
                 );
               })}
