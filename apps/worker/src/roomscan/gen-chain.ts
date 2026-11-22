@@ -29,11 +29,11 @@ export interface GenView {
 }
 
 /**
- * score x sharpness x visibility: the M9 tool's `view_value`. A missing factor counts as 1 (the M9 tool would still pick such a view with
- * `max`, so a capture without these fields must not end in "no GEN view"); an explicit 0 still drops the view.
+ * score (absent = 1) x sharpness x visibility (absent = 0): exactly the M9 tool's `view_value` (`fullplan.py:47-50`); its `skip_reason` skips
+ * an object whose views are all at or below MIN_VIEW_VALUE, as `rankGenViews` does here.
  */
 export function viewValue(meta: GenViewMeta): number {
-  return (meta.score ?? 1) * (meta.sharpness ?? 1) * (meta.visibility ?? 1);
+  return (meta.score ?? 1) * (meta.sharpness ?? 0) * (meta.visibility ?? 0);
 }
 
 export const MIN_VIEW_VALUE = 1e-6;
@@ -100,9 +100,13 @@ export async function runGenChain(object: ChainObject, generate: Generator, conf
     if (!pts || pts.length < 9) { attempts.push({ index: view.index, status: 'failed', residual: null }); continue; }
     // Without measured points (no mask on any view) the measured mode cannot choose a turn: the legacy placement is used for that object.
     const mode = legacy || !measured ? 'legacy' : 'measured';
+    // The no-measured-points fallback of the new chain takes the azimuth from the pose in the SAVED box frame (M9 bug 1: a detector
+    // object's `azimuthDeg` is measured against the provisional box); only the rollback keeps the metadata's azimuth. The bin-centre
+    // yaw (bug 2) remains on this path: nothing measured to choose by.
+    const azimuthDeg = legacy ? view.meta.azimuthDeg : null;
     let align: AlignResult;
     try {
-      align = alignGenerated({ points: pts, box: object.box, measured: measured?.points, view: { azimuthDeg: view.meta.azimuthDeg, cameraToWorld: view.meta.cameraToWorld } }, mode);
+      align = alignGenerated({ points: pts, box: object.box, measured: measured?.points, view: { azimuthDeg, cameraToWorld: view.meta.cameraToWorld } }, mode);
     } catch {
       attempts.push({ index: view.index, status: 'failed', residual: null });
       continue;

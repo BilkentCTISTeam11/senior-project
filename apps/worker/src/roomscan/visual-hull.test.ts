@@ -84,6 +84,11 @@ describe('RS-03 visual hull + LiDAR free-space', () => {
     // A failed segmentation (all-object mask) or a single view leaves the padded block: never a hull fallback.
     const full = views(false).map((v) => ({ ...v, mask: { ...v.mask, data: new Uint8Array(v.mask.data.length).fill(1) } }));
     expect(hullQa(obj, carveHull(obj, full, { cells: 32 }), 'chair')).toEqual({ ok: false, reason: 'HULL_UNCARVED' });
+    // ...and is not used as the yaw signal either. With depth, LiDAR free-space alone still carves a real shape.
+    expect(measuredPoints(obj, full, { cells: 32 })).toBeNull();
+    expect(measuredPoints(obj, views(false).slice(0, 1), { cells: 32 })).toBeNull();
+    const fullWithDepth = views(true).map((v) => ({ ...v, mask: { ...v.mask, data: new Uint8Array(v.mask.data.length).fill(1) } }));
+    expect(measuredPoints(obj, fullWithDepth, { cells: 32 })!.source).toBe('hull+depth');
     expect(hullQa(obj, carveHull(obj, views(true).slice(0, 1), { cells: 32 }), 'chair', { minPoints: 10 })).toEqual({ ok: false, reason: 'HULL_UNCARVED' });
     // A depth map without one valid pixel is not "used": the source stays `hull` (no 4-view spend, no depth-gated fallback).
     const blank = views(true).map((v) => ({ ...v, depth: { ...v.depth!, depth: new Float32Array(v.depth!.depth.length) } }));

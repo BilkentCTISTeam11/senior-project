@@ -7,7 +7,8 @@ import { bounds, nearestDistances, type Points, subsample } from './geometry-met
  *  - `measured` (new default): +Y up; the footprint is snapped to the box axes (minimum-area rectangle, 1 deg steps); among the 4
  *    axis-aligned quarter turns the one whose BOX fit lies closest to the MEASURED points (visual hull of the GEN masks, plus LiDAR
  *    free-space when depth exists) wins; then the editor's BOX fit (bottom centre to the box bottom centre, every axis stretched to the
- *    box). No azimuth is read, so M9 bugs 1 (detector azimuth in the provisional box frame) and 2 (bin-centre yaw) cannot occur.
+ *    box). No azimuth is read, so M9 bugs 1 (detector azimuth in the provisional box frame) and 2 (bin-centre yaw) cannot occur here.
+ *    (Without measured points the chain falls back to `legacy` with the pose-derived azimuth: bug 1 fixed, bug 2 remains there.)
  *  - `legacy` (rollback): today's `tools/m9-match gen/fit.py`: yaw = (45 deg bin + 0.5) * 45 deg, min-area snap, quarter turn when the
  *    footprint's long side disagrees with the box, BOX fit. The one change is M9 bug 3: a missing `azimuthDeg` is derived from the
  *    camera pose (`azimuthFromPose`) instead of silently becoming bin 0.

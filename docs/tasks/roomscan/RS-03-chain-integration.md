@@ -20,10 +20,10 @@ The M9 tool then calls this chain, or ports it. The M9 work that has to follow i
 
 ### View choice and number of calls
 
-- **Ranking.** GEN views are ranked by score × sharpness × visibility, as `fullplan.py:47-50` already does. A missing factor counts as 1, so a capture without these fields still gets a view; an explicit 0 drops the view. Only `kind: 'GEN'` crops are eligible. This fixes M9 bug 4: a stale MATCH `input.jpg` can no longer become the input.
+- **Ranking.** GEN views are ranked by score × sharpness × visibility, as `fullplan.py:47-50` already does. A missing score counts as 1 and a missing sharpness or visibility as 0, exactly as in `fullplan.py`. (The review suggested treating them as 1; that was declined, because the M9 tool's `skip_reason` skips such an object as well.) Only `kind: 'GEN'` crops are eligible. This fixes M9 bug 4: a stale MATCH `input.jpg` can no longer become the input.
 - **Number of calls.** The best N views are sent to the generator.
 - **Where "best of 4" comes from.** The bench's 2.9 cm is *not* "pick the best view and send it". Sending the best view is what the M9 tool already does, and with the corrected yaw it gives 3.1 cm. The 2.9 cm comes from calling SAM 3D on **all 4** GEN views and keeping the result with the lowest residual to the measured points (`rsb.py stage_sam3d_place`). That costs 4 calls, $0.08 per object instead of $0.02.
-- **Cost decision.** The replay of the recorded outputs (table below) shows that best of 4 helps only when the measured points include LiDAR. With the hull alone, 4 views give the same result as 1 view (3.31 cm). So `ROOMSCAN_GEN_VIEWS=auto` (the default) sends 4 views when depth is part of the measured points and 1 otherwise. Production has no `sceneDepth` today (#186), so **auto costs $0.02 per object, as today**. Values 1–4 force a count. Depth counts only when at least one valid depth pixel was actually compared, so an empty depth map does not trigger 4 calls. Without any measured points (no masks), one call is made whatever the setting, because there is nothing to choose by.
+- **Cost decision.** The replay of the recorded outputs (table below) shows that best of 4 helps only when the measured points include LiDAR. With the hull alone, 4 views give the same result as 1 view (3.31 cm). This is indicative: those 4 recorded calls were made with the LiDAR pointmap. So `ROOMSCAN_GEN_VIEWS=auto` (the default) sends 4 views when depth is part of the measured points and 1 otherwise. Production has no `sceneDepth` today (#186), so **auto costs $0.02 per object, as today**. Values 1–4 force a count. Depth counts only when at least one valid depth pixel was actually compared, so an empty depth map does not trigger 4 calls. Without any measured points (no masks), one call is made whatever the setting, because there is nothing to choose by.
 
 ### Alignment (`measured`, the default)
 
@@ -33,7 +33,9 @@ The M9 tool then calls this chain, or ports it. The M9 work that has to follow i
 4. Apply the editor's BOX fit: bottom centre to bottom centre, every axis stretched to the box.
 
 What the alignment does not use:
-- No azimuth is read, so M9 bugs 1 and 2 cannot happen: the detector azimuth measured in the provisional box frame, and the bin-centre yaw.
+- When measured points exist, no azimuth is read, so M9 bugs 1 and 2 cannot happen: the detector azimuth measured in the provisional box frame, and the bin-centre yaw.
+- Without measured points (no posed mask), the new chain falls back to the legacy placement, flagged `alignFallback`. It then takes the azimuth from the pose in the saved box frame, which fixes bug 1, but the bin-centre yaw (bug 2) remains, because there is nothing measured to choose by.
+- An uncarved hull (fewer than 2 views carved, or more than 80 % of the grid still full) is not used as measured points either: LiDAR points take over, or the fallback above applies.
 - fal's `metadata` (scale, rotation, translation) is not used. In the bench, 48 conventions were tried and none placed a mesh better than 24 cm.
 - No uniform scale either. It was worse in the bench (3.5–3.9 cm, 8 % dimension error), so the box stays the scale prior.
 
@@ -196,7 +198,7 @@ Changes on that branch:
    - Replace `phi_deg(bin) + snap + quarter` with `bakeYaw` from `alignMeasured`, which also removes bugs 1 and 2.
    - Keep `fit: BOX`, and keep the old code behind `ROOMSCAN_GEN_ALIGN=legacy`.
 3. `runner.py:120-121`: never prefer a stale `input.jpg` over the plan's GEN crop (bug 4).
-4. `multiview.py`: pass the posed SAM 2.1 masks of all GEN views (already computed) to `measuredPoints`.
+4. `mvrun.py` (`load_views` and `_mask_for`, lines 49-88) already computes and caches a SAM 2.1 mask for every GEN view, for the texture bake. Pass those posed masks to `measuredPoints` (so far only the sent view's mask from `enhance.py` reaches SAM 3D).
 5. When the chain returns `hull`, place the hull as the generated model. The editor treats it like any `generatedModel` with `fit: BOX`.
 
 ## Not in this PR

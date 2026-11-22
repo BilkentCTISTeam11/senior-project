@@ -155,11 +155,16 @@ export function depthPoints(box: MeasuredBox, views: readonly PosedView[], minCo
 
 export type MeasuredSource = 'hull+depth' | 'depth' | 'hull';
 
-/** The measured points for the alignment: hull + free-space when depth exists (the bench's signal), LiDAR alone when carving left < 30 points, else the hull. */
-export function measuredPoints(box: MeasuredBox, views: readonly PosedView[], opts: HullOptions = {}): { points: Points; source: MeasuredSource; hull: HullResult } | null {
+/**
+ * The measured points for the alignment: hull + free-space when depth exists (the bench's signal), the hull alone without depth, LiDAR
+ * points alone when the carving left < 30 points or was not really carved (< 2 views, or > 80 % of the grid still full); else none.
+ */
+export function measuredPoints(box: MeasuredBox, views: readonly PosedView[], opts: HullOptions & Pick<HullQaOptions, 'minViews' | 'maxFill'> = {}): { points: Points; source: MeasuredSource; hull: HullResult } | null {
   if (!views.length) return null;
   const hull = carveHull(box, views, opts);
-  if (hull.points.length / 3 >= 30) return { points: hull.points, source: hull.usedDepth ? 'hull+depth' : 'hull', hull };
+  // An uncarved block (one view, or a failed all-object mask) carries no shape: it must not pick the turn of the generated mesh.
+  const carved = hull.carvingViews >= (opts.minViews ?? 2) && hull.fill <= (opts.maxFill ?? 0.8);
+  if (carved && hull.points.length / 3 >= 30) return { points: hull.points, source: hull.usedDepth ? 'hull+depth' : 'hull', hull };
   const dp = depthPoints(box, views, opts.minConfidence);
   if (dp.length / 3 >= 30) return { points: dp, source: 'depth', hull };
   return null;

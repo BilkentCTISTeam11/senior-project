@@ -43,9 +43,9 @@ describe('RS-03 generation chain (recorded SAM 3D outputs)', () => {
     ];
     expect(viewValue(views[0]!.meta)).toBe(0.25);
     expect(rankGenViews(views).map((v) => v.index)).toEqual([2, 0, 4]);
-    // Missing factors count as 1 (the M9 tool would still pick such a view); an explicit 0 drops it.
-    expect(viewValue({ ...meta })).toBe(1);
-    expect(rankGenViews([{ index: 7, kind: 'GEN', meta }]).map((v) => v.index)).toEqual([7]);
+    // As fullplan.py: a missing score counts as 1, missing sharpness/visibility as 0 (the M9 tool skips such an object too).
+    expect(viewValue({ ...meta, sharpness: 0.5, visibility: 0.5 })).toBe(0.25);
+    expect(rankGenViews([{ index: 7, kind: 'GEN', meta }])).toEqual([]);
   });
 
   it('with depth (auto = best of 4): four calls, the lowest residual wins and is never worse than the single best view', async () => {
@@ -119,6 +119,9 @@ describe('RS-03 generation chain (recorded SAM 3D outputs)', () => {
     const r = await runGenChain({ category: 'chair', box: o.box, views: bare }, recorded(o, 'today'), { ...DEFAULTS, views: 4 }, CELLS);
     // Nothing to choose by: one paid call even when 4 are configured.
     expect(r).toMatchObject({ kind: 'generated', alignFallback: true, measuredSource: null, calls: 1 });
-    if (r.kind === 'generated') expect(r.align.mode).toBe('legacy');
+    // The azimuth comes from the pose in the saved box frame (M9 bug 1), not from the metadata.
+    if (r.kind === 'generated') expect(r.align).toMatchObject({ mode: 'legacy', azimuth: { source: 'pose' } });
+    const rollback = await runGenChain({ category: 'chair', box: o.box, views: bare }, recorded(o, 'today'), LEGACY_CHAIN, CELLS);
+    if (rollback.kind === 'generated') expect(rollback.align.azimuth!.source).toBe('meta');
   });
 });
