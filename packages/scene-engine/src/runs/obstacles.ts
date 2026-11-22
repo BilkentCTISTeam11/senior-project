@@ -12,6 +12,7 @@ import { structureCorners } from '../structures';
 import { interiorWallFaces } from '../structureOpenings';
 import type { ProductDims } from '../validation';
 import { WINDOW_WORKTOP_CLEARANCE } from './constants';
+import { isCornerModule } from './corners';
 import { alongInterval } from './frame';
 import { isDoorLike } from './openings';
 import type { RunLayout, RunMember, RunsLayout } from './types';
@@ -291,7 +292,7 @@ export function runObstaclesIn(layout: RunLayout, index: RunObstacleIndex, opts:
 
   // R1: the cross-wall BLOCK sources of the validation, as hard spans in the run's module band.
   const { wall } = frame;
-  const plain = layout.members.filter((m) => m.moduleType !== 'BASE_CORNER_L' && m.moduleType !== 'BASE_CORNER_BLIND' && m.moduleType !== 'WALL_CORNER');
+  const plain = layout.members.filter((m) => !isCornerModule(m));
   const depth = opts.depth ?? (plain.length ? Math.max(...plain.map((m) => m.depth)) : isBase ? 0.6 : 0.35);
   const topBase = baseTop ?? 0.86;
   let tallTop = opts.tallTop ?? 2.4;
