@@ -6,3 +6,4 @@ export * from './motion';
 export { type FrontSet, closedStorageFilter, frontSetsOf, storageEndPanelGenerator, storageFillerGenerator, storageGenerator } from './parts';
 export * from './resolve';
 export { type PanelPlace, panelPlaces, slidingGenerator } from './sliding';
+export * from './plan';
