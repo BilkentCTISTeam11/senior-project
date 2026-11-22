@@ -5160,6 +5160,94 @@
       "runModules": "{{count}} modül"
     },
     "storage": {
+      "interior": {
+        "title": "Raflar ve bölümler",
+        "elevation": "Ön görünüş",
+        "selectHint": "Düzenlemek için bir bölüm seçin.",
+        "remainder": "kalan",
+        "zoneLabel": "{{bay}}. bölme, {{zone}}. alan: {{kind}}, {{front}}, {{cm}} cm",
+        "zoneLabelRest": "{{bay}}. bölme, {{zone}}. alan: {{kind}}, {{front}}, kalan alan ({{cm}} cm)",
+        "kind": {
+          "SHELVES": "Raf",
+          "HANG": "Askı",
+          "DRAWERS": "Çekmece",
+          "label": "Alan türü"
+        },
+        "front": {
+          "OPEN": "Açık",
+          "DOOR": "Kapaklı",
+          "GLASS": "Camlı",
+          "label": "Ön yüz"
+        },
+        "count": {
+          "SHELVES": "Raf sayısı",
+          "DRAWERS": "Çekmece sayısı"
+        },
+        "height": "Yükseklik",
+        "width": "Bölme genişliği",
+        "cm": "{{cm}} cm",
+        "minus": "{{label}} azalt ({{cm}} cm)",
+        "plus": "{{label}} artır ({{cm}} cm)",
+        "countMinus": "{{label}} azalt",
+        "countPlus": "{{label}} artır",
+        "addZone": "Üstüne bölme ekle",
+        "removeZone": "Alanı sil",
+        "bay": {
+          "title": "Bölme",
+          "menu": "Bölme işlemleri",
+          "add": "Bölme ekle",
+          "remove": "Bölmeyi sil",
+          "split": "Ortadan ikiye böl",
+          "equalize": "Eşit dağıt",
+          "copy": "Bu bölmeyi tüm bölmelere kopyala",
+          "hinge": "Menteşe tarafı",
+          "hingeL": "Sol",
+          "hingeR": "Sağ"
+        },
+        "presets": {
+          "title": "Hazır düzenler",
+          "longHang": "Uzun askı",
+          "doubleHang": "Çift askı",
+          "shelves": "Raflı",
+          "drawersHang": "Çekmece + askı",
+          "bookcase": "Kitaplık",
+          "bookcaseDoors": "Alt kapaklı kitaplık"
+        },
+        "reset": "Varsayılana dön",
+        "stale": "Bu iç düzen modülün şu anki ölçüsüne uymuyor. Varsayılana dönebilirsiniz.",
+        "dividerH": "{{bay}}. bölmede {{zone}}. ve {{next}}. alanın sınırı",
+        "dividerV": "{{bay}}. ve {{next}}. bölmenin sınırı",
+        "dividerHint": "Sürükleyin veya Alt + ok tuşlarıyla 1 cm kaydırın",
+        "blocked": "{{bay}}. bölme, {{zone}}. alan: kapak veya çekmece burada açılamıyor, önünde bir engel var.",
+        "refuse": {
+          "zones-cap": "Bir modülde en fazla 24 alan olabilir.",
+          "size-cap": "İç düzen çok ayrıntılı; biraz sadeleştirin.",
+          "bays-cap": "Bu modül daha fazla bölme almıyor.",
+          "bay-zones-cap": "Bir bölmede bu modül için en fazla {{max}} alan olabilir.",
+          "last-bay": "Bu modülün en az bölme sayısına ulaşıldı.",
+          "last-zone": "Bir bölmede en az bir alan kalmalı.",
+          "fixed-bays": "Köşe modülünde bölme genişlikleri köşenin ayaklarından gelir; değiştirilemez.",
+          "kind-unavailable": "Bu modülde bu alan türü yok.",
+          "front-unavailable": "Bu modülde bu ön yüz yok.",
+          "count-range": "Raf sayısı 0-8, çekmece sayısı 1-5 olabilir.",
+          "bounds": "Bu ölçü izin verilen aralığın dışında.",
+          "nothing": "Bu değişiklik yapılamıyor."
+        },
+        "reason": {
+          "interior-shape": "Bölme sayısı, bölme genişliği veya alan sayısı bu modül için uygun değil.",
+          "zone-kind": "Bu modülde bu alan türü kullanılamaz.",
+          "zone-front": "Bu ön yüz bu alan veya modül için kullanılamaz (sürgülüde hepsi açık, köşede hepsi aynı).",
+          "zone-height": "Bir alanın yüksekliği uygun değil: raf aralığı en az 12 cm, askı en az 80 cm, çekmece başına 12-32 cm.",
+          "zone-count": "Raf ya da çekmece sayısı bu alan için uygun değil.",
+          "door-width": "Bir kapak çok geniş; bölmeyi daraltın veya ikiye bölün.",
+          "front-height": "Kapak seti çok yüksek; üst kutu ekleyin ya da alanı bölün.",
+          "drawer-height": "Çekmece yüksekliği uygun değil (12-32 cm).",
+          "shelf-pitch": "Raflar arası en az 12 cm kalmalı.",
+          "top-box": "Üst kutunun altında en az 1,20 m boşluk kalmalı.",
+          "panel-width": "Sürgülü kapak genişliği 55-125 cm arasında olmalı.",
+          "envelope": "Bu ölçü modüle uymuyor."
+        }
+      },
       "title": "Dolap",
       "shape": {
         "straight": "Düz hat",

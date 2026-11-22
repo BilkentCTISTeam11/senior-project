@@ -5167,6 +5167,94 @@
       "runModules": "{{count}} modules"
     },
     "storage": {
+      "interior": {
+        "title": "Interior",
+        "elevation": "Front view",
+        "selectHint": "Pick a zone to edit it.",
+        "remainder": "rest",
+        "zoneLabel": "Bay {{bay}}, zone {{zone}}: {{kind}}, {{front}}, {{cm}} cm",
+        "zoneLabelRest": "Bay {{bay}}, zone {{zone}}: {{kind}}, {{front}}, takes the rest ({{cm}} cm)",
+        "kind": {
+          "SHELVES": "Shelves",
+          "HANG": "Hanging",
+          "DRAWERS": "Drawers",
+          "label": "Zone type"
+        },
+        "front": {
+          "OPEN": "Open",
+          "DOOR": "Door",
+          "GLASS": "Glass",
+          "label": "Front"
+        },
+        "count": {
+          "SHELVES": "Shelves",
+          "DRAWERS": "Drawers"
+        },
+        "height": "Height",
+        "width": "Bay width",
+        "cm": "{{cm}} cm",
+        "minus": "Decrease {{label}} ({{cm}} cm)",
+        "plus": "Increase {{label}} ({{cm}} cm)",
+        "countMinus": "Decrease {{label}}",
+        "countPlus": "Increase {{label}}",
+        "addZone": "Add a divider above",
+        "removeZone": "Delete zone",
+        "bay": {
+          "title": "Bay",
+          "menu": "Bay actions",
+          "add": "Add a bay",
+          "remove": "Delete bay",
+          "split": "Split in two",
+          "equalize": "Distribute evenly",
+          "copy": "Copy this bay to all bays",
+          "hinge": "Hinge side",
+          "hingeL": "Left",
+          "hingeR": "Right"
+        },
+        "presets": {
+          "title": "Ready layouts",
+          "longHang": "Long hanging",
+          "doubleHang": "Double hanging",
+          "shelves": "Shelves",
+          "drawersHang": "Drawers + hanging",
+          "bookcase": "Bookcase",
+          "bookcaseDoors": "Bookcase with lower doors"
+        },
+        "reset": "Reset to default",
+        "stale": "This interior does not fit the module's present size. You can reset it to the default.",
+        "dividerH": "Bay {{bay}}: boundary of zones {{zone}} and {{next}}",
+        "dividerV": "Boundary of bays {{bay}} and {{next}}",
+        "dividerHint": "Drag, or move 1 cm with Alt + arrow keys",
+        "blocked": "Bay {{bay}}, zone {{zone}}: the door or drawer cannot open here, something stands in its way.",
+        "refuse": {
+          "zones-cap": "A module can have at most 24 zones.",
+          "size-cap": "The interior is too detailed; simplify it a little.",
+          "bays-cap": "This module takes no more bays.",
+          "bay-zones-cap": "A bay of this module can have at most {{max}} zones.",
+          "last-bay": "This module is at its minimum number of bays.",
+          "last-zone": "A bay keeps at least one zone.",
+          "fixed-bays": "A corner module's bay widths come from its legs and cannot be changed.",
+          "kind-unavailable": "This module does not offer that zone type.",
+          "front-unavailable": "This module does not offer that front.",
+          "count-range": "Shelves 0-8, drawers 1-5.",
+          "bounds": "That size is outside the allowed range.",
+          "nothing": "That change is not possible."
+        },
+        "reason": {
+          "interior-shape": "The number of bays, a bay width or the number of zones does not suit this module.",
+          "zone-kind": "This module cannot have that zone type.",
+          "zone-front": "That front is not possible here (sliding: all open, corner: all the same).",
+          "zone-height": "A zone height is not right: shelf gap at least 12 cm, hanging at least 80 cm, 12-32 cm per drawer.",
+          "zone-count": "The shelf or drawer count does not suit this zone.",
+          "door-width": "A door is too wide; narrow the bay or split it.",
+          "front-height": "The door set is too tall; add a top box or split the zone.",
+          "drawer-height": "The drawer height is not right (12-32 cm).",
+          "shelf-pitch": "Shelves need at least 12 cm between them.",
+          "top-box": "At least 1.20 m must stay clear below the top box.",
+          "panel-width": "A sliding panel must be 55-125 cm wide.",
+          "envelope": "This size does not suit the module."
+        }
+      },
       "title": "Storage",
       "shape": {
         "straight": "Straight run",
