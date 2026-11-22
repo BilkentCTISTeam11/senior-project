@@ -10,8 +10,9 @@ değişiklikleri durur. Yeni not geldikçe bu dosyayı güncelliyorum.
    odam mı?" (1–5), yanlış görünen eşyaların ekran görüntüleri.
 2. **PR onayı:** dalı güncel main ile birleştirip 3 PR'a böleceğim (API+worker / editör / mobil+native). Önce mirror CI'a
    push, sonra origin'de PR için "tamam". Deploy sırası API → matcher → web → uygulama.
-3. **Kalibrasyon etiketleme:** fotoğraflı eşleşmeler oluşunca ~60–80 eşyaya "aynı / benzer / farklı / atla" (~30–45 dk),
-   sonunda "Onayla".
+3. **Kalibrasyon etiketleme:** sayfa demoda hazır (`http://ulass-macbook-pro.local:5573/admin/match-calibration`, demo
+   admin hesabıyla). Bugünkü verilerle yalnız oturma (18) ve masa (8) ailesi ayarlanabilir, ~30 eşya, 10–15 dk. Asıl oturum
+   doğrulama taramalarından sonra (yatak odası, mutfak ile ~60–80 eşya, 30–45 dk), sonunda "Onayla".
 4. **Doğrulama taramaları:** salon, mutfak, bir yatak odası; tek oda ve ev modunda, aynı gün, test hesabıyla.
 5. **Test hesabında boyuta göre otomatik yerleştirme** (`ROOM_MATCH_SIZE_AUTO_MODE=fits`, yalnız senin hesabın) canlıda
    açılacaksa onayın.
@@ -39,7 +40,7 @@ Kod bunları beklemeden ilerliyor. Gerçek müşteriye, canlı açılışa ve ya
 4. Eksik spotlar: (a) "Spotları tamamla" ızgara önerisi, dokunarak. (b) yalnız sayı.
 5. Ev modunda fotoğraf kırpımı ve fotoğrafla eşleşme: (a) güvenlik spec'i şimdi, yapım tur sonrası. (b) ev odaları
    yalnız boyutla.
-6. Kalibrasyon nerede: (a) yerel demo kopyasında. (b) canlıda, yalnız senin hesabın (deploy onayı gerekir).
+6. Kalibrasyon nerede (2026-11-22: (a) ile başladım, demoda açık): (a) yerel demo kopyasında. (b) canlıda, yalnız senin hesabın (deploy onayı gerekir).
 7. SAM 3D ile üretim: (a) salon 4/5 olana kadar beklesin. (b) tek eşyalık deneme.
 8. `tools/m9-replay` (çevrimdışı araçlar): (a) main'e girmesin. (b) girsin.
 9. Zemin (N3 denemesinin sonucu, aşağıda günlükte): tarama rengi parke ile seramiği ayıramıyor. (a) İnceleme ekranında
@@ -59,6 +60,12 @@ Kod bunları beklemeden ilerliyor. Gerçek müşteriye, canlı açılışa ve ya
 - Testten sonra: `M9-2-phase1-results.md`, M9-7b eşik notu (§14.6 M3).
 
 ## Günlük
+
+- **2026-11-22 (N6, `M9-N6-photo-calibration-readiness-2026-11-22.md`):** Katalog vektörleri hazır (18.049 görselin
+  17.760'ı; eksikler neredeyse hep boya/parke/fayans). 3 fotoğraflı eşleştirme var (iki salon, ulas oda 1). Kalibrasyon
+  sayfası demoda kapalıydı; yalnız senin admin ve test hesabın için açtım (`apps/api/.env`, yedek
+  `~/m9-backups/api.env.pre-calibration`), API yeniden başlatıldı. Bugünkü verilerle yalnız oturma ve masa ailesi
+  ayarlanabilir; diğer aileler için doğrulama taramaları gerekiyor. İki salon aynı oda olduğu için eşik iyimser çıkar.
 
 - **2026-11-21 (N9 demoda):** 34 genel model demoya yüklendi (senin komutun). Gevşetilmiş kural (a4694e52, 6d91c3cb;
   mimar ve kod incelemesi, engelleyici bulgu yok) demoda (demo/all5 0ced0b75). Gerçek taramalarda genel model 19 → 66/85.
