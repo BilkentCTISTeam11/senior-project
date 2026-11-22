@@ -186,7 +186,7 @@ export function HomeOverlapCard({ home }: { home: HomeDetail }) {
             {t('homes.overlap.text', { a, b, share: Math.min(100, Math.round(p.share * 100)) })}
           </Text>
           <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[500] }}>{t('homes.overlap.hint')}</Text>
-          {plan && <Text testID={`home-overlap-nested-${key}`} maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{t('homes.merge.nested', { a: nameOf(plan.intoId), b: nameOf(plan.removedId) })}</Text>}
+          {plan && <Text testID={`home-overlap-nested-${key}`} maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{t(plan.kind === 'PARTIAL' ? 'homes.merge.partial' : 'homes.merge.nested', { a: nameOf(plan.intoId), b: nameOf(plan.removedId) })}</Text>}
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing[2] }}>
             {plan && <Button testID={`home-overlap-merge-${key}`} size="sm" loading={previewing === key} disabled={mergeBusy} onPress={() => void startMerge(key, plan)}>{t('homes.merge.action')}</Button>}
             <Button testID={`home-overlap-delete-${key}`} size="sm" variant="secondary" onPress={() => setChoosing(key)}>{t('homes.overlap.deleteOne')}</Button>

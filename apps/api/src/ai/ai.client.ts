@@ -15,11 +15,13 @@ import { AiLeaseService } from './ai-lease.service';
 import { AiUsageService } from './ai-usage.service';
 
 /**
- * The seven features that existed before OC-04. Their request schema below is the pre-OC-04 one, unchanged except that its feature
- * list no longer names the capture features (those parse with `captureRequestSchema`): a request of theirs that was valid parses
- * to the same value, one that was invalid stays invalid (text only, 16 blocks, `schema` required, effort `low`/`medium`).
+ * The seven features that existed before OC-04, and AI-22's `listing`. Their request schema below is the pre-OC-04 one, unchanged
+ * except that its feature list no longer names the capture features (those parse with `captureRequestSchema`) and that AI-24
+ * allows server-re-encoded image blocks in `brief` and `listing` (`generate` refuses them for every other feature): a text-only
+ * request of theirs that was valid parses to the same value, one that was invalid stays invalid (16 blocks, `schema` required,
+ * effort `low`/`medium`).
  */
-const EXISTING_FEATURES = ['brief', 'room', 'selection', 'relations', 'layout-repair', 'notes', 'existing'] as const;
+const EXISTING_FEATURES = ['brief', 'room', 'selection', 'relations', 'layout-repair', 'notes', 'existing', 'listing'] as const;
 // Compile-time: EXISTING_FEATURES and AI_CAPTURE_FEATURES together are exactly AiFeature, without overlap.
 type ExistingFeature = (typeof EXISTING_FEATURES)[number];
 const exhaustive: [Exclude<AiFeature, AiCaptureFeature>] extends [ExistingFeature] ? [ExistingFeature] extends [Exclude<AiFeature, AiCaptureFeature>] ? true : never : never = true;
@@ -34,8 +36,14 @@ const requestSchema = z.object({
   schema: z.record(z.string(), z.json()),
   messages: z.array(z.object({
     role: z.enum(['user', 'assistant']),
-    // Images stay disabled until AI-09 defines their access and size policy.
-    content: z.array(z.object({ type: z.literal('text'), text: z.string().max(100_000) }).strict()).min(1).max(16),
+    // AI-24: listing and brief accept bounded server-reencoded raster images only.
+    content: z.array(z.discriminatedUnion('type', [
+      z.object({ type: z.literal('text'), text: z.string().max(100_000) }).strict(),
+      z.object({ type: z.literal('image'), source: z.object({
+        type: z.literal('base64'), mediaType: z.enum(['image/jpeg', 'image/png', 'image/webp']),
+        data: z.string().min(4).max(220_000).regex(/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/),
+      }).strict() }).strict(),
+    ])).min(1).max(16),
   }).strict()).min(1).max(32).refine(
     // Current models reject assistant prefill with a 400, so refuse it before any (free) count call or billed attempt.
     (messages) => messages.at(0)?.role === 'user' && messages.at(-1)?.role === 'user',
@@ -53,6 +61,10 @@ const MAX_CAPTURE_BLOCKS = 48;
 const MAX_IMAGE_BREAKPOINTS = 2;
 /** The request as JSON with every image's `data` emptied (the pre-OC-04 envelope), and the sum of the `data` lengths. */
 const MAX_REQUEST_JSON_BYTES = 1_048_576;
+/** AI-24/AI-22: images in one `brief` / `listing` request, and the larger JSON envelope a `brief` request with images may have. */
+const MAX_BRIEF_IMAGES = 10;
+const MAX_LISTING_IMAGES = 4;
+const MAX_BRIEF_IMAGE_REQUEST_JSON_BYTES = 3 * 1024 * 1024;
 const MAX_IMAGE_DATA_CHARS = 12 * 1_048_576;
 /** A capture call's deadline must end this long before its lease would expire (the lease is renewed once, before the call). */
 const LEASE_MARGIN_MS = 5_000;
@@ -144,7 +156,7 @@ export function captureRequestSize(input: { messages: readonly { content: readon
 }
 
 type WireBlock = { type: 'text'; text: string }
-  | { type: 'image'; source: { type: 'base64'; media_type: 'image/jpeg' | 'image/png'; data: string }; cache_control?: { type: 'ephemeral' } };
+  | { type: 'image'; source: { type: 'base64'; media_type: 'image/jpeg' | 'image/png' | 'image/webp'; data: string }; cache_control?: { type: 'ephemeral' } };
 /** OC-04 04b: a capture message in the SDK's shape; an image's `cache` becomes `cache_control: ephemeral` on that block. */
 function captureWireMessages(messages: CaptureInput['messages']): { role: 'user' | 'assistant'; content: WireBlock[] }[] {
   return messages.map((message) => ({
@@ -152,6 +164,16 @@ function captureWireMessages(messages: CaptureInput['messages']): { role: 'user'
     content: message.content.map((block): WireBlock => (block.type === 'text' ? block : {
       type: 'image', source: { type: 'base64', media_type: block.mediaType, data: block.data },
       ...(block.cache ? { cache_control: { type: 'ephemeral' as const } } : {}),
+    })),
+  }));
+}
+
+/** AI-22/AI-24: an existing feature's message in the SDK's shape; text blocks pass through unchanged, an image becomes a base64 source. */
+function existingWireMessages(messages: ExistingInput['messages']): { role: 'user' | 'assistant'; content: WireBlock[] }[] {
+  return messages.map((message) => ({
+    role: message.role,
+    content: message.content.map((block): WireBlock => (block.type === 'text' ? block : {
+      type: 'image', source: { type: 'base64', media_type: block.source.mediaType, data: block.source.data },
     })),
   }));
 }
@@ -229,7 +251,14 @@ export class AiClient {
       throw new AiError('AI_REQUEST_INVALID');
     }
     if (!capture) {
-      if (Buffer.byteLength(JSON.stringify(input), 'utf8') > MAX_REQUEST_JSON_BYTES) throw new AiError('AI_INPUT_TOO_LARGE');
+      // AI-24: only `brief` (up to 10) and `listing` (up to 4) accept images, as bounded server-re-encoded raster blocks; every
+      // other existing feature stays text only. These are not capture images: they never use the capture limits or breakpoints.
+      const images = (input as ExistingInput).messages.flatMap((message) => message.content.filter((block) => block.type === 'image'));
+      const imageLimit = input.feature === 'brief' ? MAX_BRIEF_IMAGES : input.feature === 'listing' ? MAX_LISTING_IMAGES : 0;
+      if (images.length > imageLimit) throw new AiError('AI_REQUEST_INVALID');
+      // Ten bounded brief images need a larger in-memory envelope; text-only and listing requests keep the pre-OC-04 cap.
+      const byteLimit = input.feature === 'brief' && images.length > 0 ? MAX_BRIEF_IMAGE_REQUEST_JSON_BYTES : MAX_REQUEST_JSON_BYTES;
+      if (Buffer.byteLength(JSON.stringify(input), 'utf8') > byteLimit) throw new AiError('AI_INPUT_TOO_LARGE');
     } else {
       const size = captureRequestSize(input as CaptureInput, MAX_REQUEST_JSON_BYTES);
       if (size.jsonBytes > MAX_REQUEST_JSON_BYTES || size.imageDataChars > MAX_IMAGE_DATA_CHARS) throw new AiError('AI_INPUT_TOO_LARGE');
@@ -355,7 +384,7 @@ export class AiClient {
     // OC-04 04b: the capture features are streamed (an answer is up to 24 000 tokens) and may carry images; the existing features
     // keep `messages.create` and their messages exactly as parsed.
     const streamed = isCaptureFeature(input.feature);
-    const messages = streamed ? captureWireMessages((input as CaptureInput).messages) : (input as ExistingInput).messages;
+    const messages = streamed ? captureWireMessages((input as CaptureInput).messages) : existingWireMessages((input as ExistingInput).messages);
     // A capture call's count gets at most 30 s of its deadline; the existing features' count shares the call's deadline as before.
     const countEndAt = streamed ? Math.min(endAt, Date.now() + CAPTURE_COUNT_MS) : endAt;
     const countCapMs = streamed ? CAPTURE_COUNT_MS : sdkCapMs;
@@ -386,7 +415,7 @@ export class AiClient {
           output_config,
         }, options).finalMessage())
         : await this.bounded(request.signal, endAt, sdkCapMs, (options) => sdk.messages.create({
-          model, system, messages: (input as ExistingInput).messages, max_tokens: input.maxTokens,
+          model, system, messages, max_tokens: input.maxTokens,
           output_config: output_config as { format: { type: 'json_schema'; schema: Record<string, unknown> }; effort: 'low' | 'medium' },
         }, options));
     } catch (error) {

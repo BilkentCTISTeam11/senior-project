@@ -389,6 +389,9 @@ function MassScene({ body, massing, levels, northAngle, exterior }: { body: Mass
   const skinState = useBuildingSkin(exterior?.model ?? null, { enabled: !!exterior, loading: exterior?.loading ?? false, lowDetail: false });
   const outside = skinState.status === 'on' && shown.size === levelIds.length;
   const surroundings = useBuildingSurroundings(exterior?.model ?? null, { enabled: outside, buildingId: exterior?.buildingId ?? '', plot: exterior?.plot ?? null, northAngle, lowDetail: false });
+  // R3F builds its root a beat after React committed (react-use-measure, then an async configure): until `onCreated` the canvas is still the 300 x 150 default
+  // and has no pointer handlers, so a click there is lost. The skin state above says nothing about that.
+  const [sceneReady, setSceneReady] = useState(false);
   const exteriorAttrs = exterior
     ? {
         'data-exterior': skinState.status,
@@ -396,7 +399,8 @@ function MassScene({ body, massing, levels, northAngle, exterior }: { body: Mass
         'data-exterior-triangles': String(skinState.skin?.triangles ?? 0),
         'data-road': outside && surroundings?.layout.path ? '1' : '0',
         'data-entrance': exterior.model?.entrance ? '1' : '0',
-        'data-marking': exterior.marking ? '1' : '0',
+        // "Armed" = marking is on AND the R3F root exists (its event handlers are connected and the canvas is sized): until then a click goes nowhere.
+        'data-marking': exterior.marking && sceneReady ? '1' : '0',
       }
     : {};
   const unitsById = useMemo(() => new Map(body.units.map((u) => [u.homeId, u])), [body]);
@@ -463,7 +467,7 @@ function MassScene({ body, massing, levels, northAngle, exterior }: { body: Mass
               frameloop={perf ? 'always' : 'demand'}
               dpr={[1, 1.5]}
               camera={initial.camera}
-              onCreated={({ gl }) => { gl.domElement.addEventListener('webglcontextlost', onError, { once: true }); }}
+              onCreated={({ gl }) => { gl.domElement.addEventListener('webglcontextlost', onError, { once: true }); setSceneReady(true); }}
               onPointerMissed={clear}
             >
               <Scene geos={geos} massing={massing} shown={shown} selectedId={selectedId} onPick={pick} anchors={anchors} layer={layer} initial={initial} bounds={bounds} north={north} ground={ground} reduced={reduced} perf={perf} apiRef={apiRef}
@@ -486,7 +490,7 @@ function MassScene({ body, massing, levels, northAngle, exterior }: { body: Mass
         {north && <span>{t('buildings.view3d.northLegend')}</span>}
       </div>
       {outside && <p data-testid="building-exterior-approx" className="text-sm text-ink-500">{t('buildings.exterior.approx')}</p>}
-      {exterior?.marking && <p data-testid="building-exterior-marking" role="status" className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-ink-900">{t('buildings.exterior.markingHint')}</p>}
+      {exterior?.marking && sceneReady && <p data-testid="building-exterior-marking" role="status" className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-ink-900">{t('buildings.exterior.markingHint')}</p>}
       <label className="flex flex-wrap items-center gap-2 text-sm text-ink-700">
         {t('buildings.view3d.pickUnit')}
         <select className="h-9 rounded-lg border border-ink-200 bg-white px-2" value={selectedId ?? ''} onChange={(e) => pick(e.target.value === '' ? null : e.target.value)}>

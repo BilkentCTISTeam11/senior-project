@@ -35,7 +35,10 @@ export class HomeMergeController {
       'P3-4d. The space in the path (B) is removed and becomes the zone `zm_<B space id>` of `intoSpaceId` (A): A’s floor, walls, wall ids, ' +
       'colours, ceiling height and doors stay (the part of B outside A’s floor is cut off); B’s captured objects, structures, interior openings ' +
       'and the wall openings that lie on a wall of A move into A (new opening ids). The server classifies the pair from the stored geometry ' +
-      '(nested: at least 85 % of B inside A, B at most 80 % of A, at most 0.5 m² outside); the client’s preview is never trusted. Connections: ' +
+      '(nested: at least 85 % of B inside A, B at most 80 % of A, at most 0.5 m² outside: mode CLIP; partial: more than 30 % of B inside A and not nested ' +
+      'or a duplicate: mode UNION, A’s floor becomes the union of both floors in one simple ring of at most 40 vertices, A’s walls keep their ids only where ' +
+      'both ends are unchanged, wall colours follow their wall, A’s own doors follow a cut wall or are dropped, and a design of A with items blocks); ' +
+      'the client’s preview is never trusted. The summary carries `mode`, `newArea`, `edgesChanged`, `openingsReattached`, `openingsDropped`, `coloursLost`. Connections: ' +
       'those between A and B are deleted, those of B are re-pointed to A and become USER rows (duplicates dropped, STAIR rows kept, an opening ' +
       'that did not move is cleared and the row marked stale). A STAIR that starts in B needs A to be a stair room. Designs: an empty design of B ' +
       'goes with it, a design of B with at least one item blocks (409 ROOM_HAS_DESIGN, details roomId, name, count). One transaction: ' +
@@ -52,8 +55,8 @@ export class HomeMergeController {
   @ApiUnprocessableEntityResponse({
     type: ErrorResponse,
     description:
-      'MERGE_NOT_NESTED (details.reason NOT_PLACED, DIFFERENT_LEVEL, INVALID_DOCUMENT, INVALID_GEOMETRY, B_LARGER, or kind/share/ratio/outside), MERGE_FLOOR_MISMATCH, ' +
-      'MERGE_KIND_MISMATCH, MERGE_HAS_AREAS, MERGE_TOO_LARGE, MERGE_NOT_ONE_PIECE, MERGE_INVALID (details.code: the room validator that rejected the merged document), ' +
+      'MERGE_NOT_NESTED (neither nested nor partial; details.reason NOT_PLACED, DIFFERENT_LEVEL, INVALID_DOCUMENT, INVALID_GEOMETRY, B_LARGER, or kind/share/ratio/outside), MERGE_FLOOR_MISMATCH, ' +
+      'MERGE_KIND_MISMATCH, MERGE_HAS_AREAS, MERGE_TOO_LARGE (also: a UNION floor over 40 vertices, details.vertices), MERGE_NOT_ONE_PIECE (UNION: the union has a hole; details.holes), MERGE_INVALID (details.code: the room validator that rejected the merged document), ' +
       'STAIR_ROOM_NOT_ELIGIBLE (details.spaceId: B starts a stair and A is not a stair room)',
   })
   @ApiTooManyRequestsResponse({ type: ErrorResponse, description: 'RATE_LIMITED' })

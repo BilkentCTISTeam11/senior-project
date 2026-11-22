@@ -17,15 +17,17 @@ import { AiAlternativesService } from './propose/alternatives.service';
 import { AiProposeController } from './propose/propose.controller';
 import { AiProposeService } from './propose/propose.service';
 import { StyleVocabularyService } from './propose/style-vocabulary.service';
+import { ListingDraftController } from './listing-draft/listing-draft.controller';
+import { ListingDraftService } from './listing-draft/listing-draft.service';
 import { RoomDraftController } from './room-draft/room-draft.controller';
 import { RoomDraftService } from './room-draft/room-draft.service';
 
 @Module({
   imports: [CatalogModule, RoomsModule, RateLimitModule],
-  controllers: [AiProposeController, RoomDraftController],
+  controllers: [AiProposeController, RoomDraftController, ListingDraftController],
   providers: [
     AiClient, AiUsageService, AiLeaseService, CandidateQueryService, AiUserLimitsService, AiUserThrottlerGuard,
-    StyleVocabularyService, AiProposeService, AiAlternativesService, RoomDraftService,
+    StyleVocabularyService, AiProposeService, AiAlternativesService, RoomDraftService, ListingDraftService,
     { provide: AI_LEASE_STORE, inject: [AppConfigService], useFactory: (config: AppConfigService) => new RedisLeaseStore(config.redisUrl) },
     {
       provide: ProposalPipeline,

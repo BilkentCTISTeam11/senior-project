@@ -14,6 +14,19 @@ export interface ResumeEntry {
   requestKey: string;
   body: ProposeBody;
   sentAt: number;
+  /** Image-backed jobs fetch a receipt; their photos never enter this entry. */
+  receiptOnly?: true;
+}
+
+/** Explicit request-field allowlist: image payloads and any future transient fields cannot reach storage. */
+export function resumeBody(body: ProposeBody): ProposeBody {
+  return {
+    requestKey: body.requestKey, baseVersion: body.baseVersion, brief: body.brief, mode: body.mode,
+    ...(body.priceBand ? { priceBand: body.priceBand } : {}),
+    ...(body.allowMoveManual ? { allowMoveManual: body.allowMoveManual } : {}),
+    ...(body.pinnedProductIds ? { pinnedProductIds: body.pinnedProductIds } : {}),
+    ...(body.locale ? { locale: body.locale } : {}), scene: body.scene,
+  };
 }
 
 export const resumeStorageKey = (userId: string, designId: string) => `${RESUME_PREFIX}${userId}.${designId}`;
@@ -53,7 +66,7 @@ export function writeResume(userId: string, designId: string, entry: ResumeEntry
   if (!store) return;
   try {
     pruneResume(entry.sentAt);
-    store.setItem(resumeStorageKey(userId, designId), JSON.stringify(entry));
+    store.setItem(resumeStorageKey(userId, designId), JSON.stringify({ userId: entry.userId, requestKey: entry.requestKey, body: resumeBody(entry.body), sentAt: entry.sentAt, ...(entry.receiptOnly ? { receiptOnly: true } : {}) }));
   } catch {
     /* private window or full storage: only the convenience is lost */
   }
@@ -72,12 +85,15 @@ export function readResume(userId: string, designId: string, now = Date.now()): 
       typeof entry.requestKey !== 'string' ||
       typeof entry.sentAt !== 'number' ||
       !entry.body ||
+      Object.prototype.hasOwnProperty.call(entry.body, 'images') ||
+      Object.prototype.hasOwnProperty.call(entry.body, 'imageConsent') ||
       now - entry.sentAt > RESUME_TTL_MS
     ) {
       store.removeItem(resumeStorageKey(userId, designId));
       return null;
     }
-    return entry as ResumeEntry;
+    // Defensive reading also drops photos from entries written by any older or external client.
+    return { userId: entry.userId, requestKey: entry.requestKey, body: resumeBody(entry.body), sentAt: entry.sentAt, ...(entry.receiptOnly ? { receiptOnly: true } : {}) };
   } catch {
     return null;
   }
