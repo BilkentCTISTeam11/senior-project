@@ -84,16 +84,24 @@ export function fitToCeiling(
   for (const topBox of candidates) {
     const options = topBoxDecl ? { ...config.options, topBox } : config.options;
     const next: PlacedItemConfig = { ...config, height, options };
+    // The scaled interior first; when scaling its fixed zone heights leaves it infeasible (a door-fronted zone has a maximum), the
+    // interior as it was: its fixed heights stay valid and the zones without one absorb the new height.
+    const interiors: (StorageInterior | undefined)[] = [undefined];
     if (carries) {
       const to = storageClearOf(next, entry.lineCarcass, topBox);
-      next.interior = fitInterior(config.interior ?? declared.default, { clearW: from.clearW, clearH: from.clearH }, { clearW: to.clearW, clearH: to.clearH }, declared);
+      const before = config.interior ?? declared.default;
+      interiors[0] = fitInterior(before, { clearW: from.clearW, clearH: from.clearH }, { clearW: to.clearW, clearH: to.clearH }, declared);
+      interiors.push(before);
     }
-    const resolved = resolveConfig(
-      { productId, rev: config.templateRev, payload, finishes, carcass: { moduleType: entry.moduleType, line: entry.lineCarcass } },
-      next,
-      productId,
-    );
-    if (resolved.ok) return { config: resolved.config };
+    for (const interior of interiors) {
+      const candidate: PlacedItemConfig = interior ? { ...next, interior } : next;
+      const resolved = resolveConfig(
+        { productId, rev: config.templateRev, payload, finishes, carcass: { moduleType: entry.moduleType, line: entry.lineCarcass } },
+        candidate,
+        productId,
+      );
+      if (resolved.ok) return { config: resolved.config };
+    }
   }
   return { refusal: 'top-box' };
 }
