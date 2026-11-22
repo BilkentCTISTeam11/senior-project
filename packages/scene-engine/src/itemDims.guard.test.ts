@@ -126,6 +126,8 @@ const ALLOWED: [string, string, string, number?][] = [
   ["apps/web/src/editor/kitchenTargetUi.ts", "() => (insert && room && scene ? insertTargets(room, scene, templates, dimsOf(products), insert.productId, products[insert.productId]?.width, memory) : []),", "a catalogue template's default width for a module not placed yet"],
   ["apps/web/src/editor/three/KitchenTargetChips.tsx", "const nameOf = (id: string) => products[scene?.items.find((i) => i.id === id)?.productId ?? '']?.name ?? '';", "product name of a target chip label (no item size)"],
   ["apps/web/src/editor/kitchen.store.ts", "const entry = e.templates.get(i.productId);", "template current revision of a narrowed filler (CV3-05a setCorner); its size is the plan's"],
+  ["apps/web/src/editor/kitchen.store.ts", "const entry = e.templates.get(item.productId);", "setModuleConfig: the template of the edited member, to fit its interior (CV3-09i), no size read"],
+  ["apps/web/src/editor/kitchen.store.ts", "const entry = e.templates.get(m.item.productId);", "resizeModule: the template of the resized member, to fit its interior (CV3-09i), no size read"],
   ["apps/web/src/editor/kitchen.store.ts", "const entry = e.templates.get(m.productId);", "planned member's template (module type for buildRunMember)"],
   ["apps/web/src/editor/kitchen.store.ts", "const entry = e.templates.get(productId);", "template role entry for insert/change type (CV3-05a §5.2)"],
   ["apps/web/src/editor/kitchen.store.ts", "const entry = e.templates.get(role!.productId);", "corner role template (CV3-05a setCorner)"],
