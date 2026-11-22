@@ -156,6 +156,253 @@
         ],
         "type": "object"
       },
+      "AiCostTotalsDto": {
+        "properties": {
+          "budgetMicroUsd": {
+            "description": "Current configured monthly budget; historical budget snapshots are not stored.",
+            "type": "string"
+          },
+          "cacheReadTokens": {
+            "type": "number"
+          },
+          "cacheWriteTokens": {
+            "type": "number"
+          },
+          "calls": {
+            "type": "number"
+          },
+          "costMicroUsd": {
+            "description": "Micro-USD integer, including conservative estimates for unknown billed usage.",
+            "type": "string"
+          },
+          "inputTokens": {
+            "type": "number"
+          },
+          "outputTokens": {
+            "type": "number"
+          },
+          "successfulCalls": {
+            "type": "number"
+          },
+          "usedPercent": {
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "calls",
+          "successfulCalls",
+          "costMicroUsd",
+          "inputTokens",
+          "outputTokens",
+          "cacheReadTokens",
+          "cacheWriteTokens",
+          "budgetMicroUsd",
+          "usedPercent"
+        ],
+        "type": "object"
+      },
+      "AiCostsResponseDto": {
+        "properties": {
+          "byDay": {
+            "items": {
+              "$ref": "#/components/schemas/AiDailyCostDto"
+            },
+            "type": "array"
+          },
+          "byFeature": {
+            "items": {
+              "$ref": "#/components/schemas/AiFeatureCostDto"
+            },
+            "type": "array"
+          },
+          "month": {
+            "type": "string"
+          },
+          "recentFailures": {
+            "items": {
+              "$ref": "#/components/schemas/AiFailureDto"
+            },
+            "type": "array"
+          },
+          "threshold": {
+            "enum": [
+              "ok",
+              "warning",
+              "exceeded"
+            ],
+            "type": "string"
+          },
+          "topUsers": {
+            "items": {
+              "$ref": "#/components/schemas/AiSubjectCostDto"
+            },
+            "type": "array"
+          },
+          "topVendors": {
+            "items": {
+              "$ref": "#/components/schemas/AiSubjectCostDto"
+            },
+            "type": "array"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/AiCostTotalsDto"
+          }
+        },
+        "required": [
+          "month",
+          "threshold",
+          "totals",
+          "byFeature",
+          "byDay",
+          "topUsers",
+          "topVendors",
+          "recentFailures"
+        ],
+        "type": "object"
+      },
+      "AiDailyCostDto": {
+        "properties": {
+          "calls": {
+            "type": "number"
+          },
+          "costMicroUsd": {
+            "type": "string"
+          },
+          "date": {
+            "example": "2026-11-09",
+            "type": "string"
+          }
+        },
+        "required": [
+          "date",
+          "calls",
+          "costMicroUsd"
+        ],
+        "type": "object"
+      },
+      "AiFailureDto": {
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "durationMs": {
+            "type": "number"
+          },
+          "feature": {
+            "type": "string"
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "stopReason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "createdAt",
+          "feature",
+          "outcome",
+          "stopReason",
+          "durationMs"
+        ],
+        "type": "object"
+      },
+      "AiFeatureCostDto": {
+        "properties": {
+          "avgDurationMs": {
+            "type": "number"
+          },
+          "calls": {
+            "type": "number"
+          },
+          "costMicroUsd": {
+            "type": "string"
+          },
+          "feature": {
+            "type": "string"
+          },
+          "inputTokens": {
+            "type": "number"
+          },
+          "outcomes": {
+            "$ref": "#/components/schemas/AiOutcomeCountsDto"
+          },
+          "outputTokens": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "feature",
+          "calls",
+          "outcomes",
+          "inputTokens",
+          "outputTokens",
+          "costMicroUsd",
+          "avgDurationMs"
+        ],
+        "type": "object"
+      },
+      "AiOutcomeCountsDto": {
+        "properties": {
+          "aborted": {
+            "type": "number"
+          },
+          "invalid_output": {
+            "type": "number"
+          },
+          "provider_error": {
+            "type": "number"
+          },
+          "refusal": {
+            "type": "number"
+          },
+          "success": {
+            "type": "number"
+          },
+          "truncated": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "success",
+          "refusal",
+          "truncated",
+          "invalid_output",
+          "provider_error",
+          "aborted"
+        ],
+        "type": "object"
+      },
+      "AiSubjectCostDto": {
+        "properties": {
+          "calls": {
+            "type": "number"
+          },
+          "costMicroUsd": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "calls",
+          "costMicroUsd"
+        ],
+        "type": "object"
+      },
       "AlternativesDto": {
         "properties": {
           "exclude": {
@@ -785,6 +1032,28 @@
           "email",
           "emailVerified",
           "rebind"
+        ],
+        "type": "object"
+      },
+      "BriefImageDto": {
+        "properties": {
+          "data": {
+            "description": "Base64 image bytes only (no data URL); at most 4 MB decoded input.",
+            "maxLength": 5592408,
+            "type": "string"
+          },
+          "mediaType": {
+            "enum": [
+              "image/jpeg",
+              "image/png",
+              "image/webp"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "mediaType",
+          "data"
         ],
         "type": "object"
       },
@@ -11233,6 +11502,64 @@
         },
         "required": [
           "note"
+        ],
+        "type": "object"
+      },
+      "ListingDraftDto": {
+        "properties": {},
+        "type": "object"
+      },
+      "ListingDraftResponseDto": {
+        "properties": {
+          "categoryNote": {
+            "type": "string"
+          },
+          "colours": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "description": {
+            "type": "string"
+          },
+          "materials": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "styleTags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "usage": {
+            "$ref": "#/components/schemas/ListingDraftUsageDto"
+          }
+        },
+        "required": [
+          "description",
+          "colours",
+          "styleTags",
+          "materials",
+          "usage"
+        ],
+        "type": "object"
+      },
+      "ListingDraftUsageDto": {
+        "properties": {
+          "limit": {
+            "type": "number"
+          },
+          "used": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "used",
+          "limit"
         ],
         "type": "object"
       },
@@ -23319,6 +23646,44 @@
         ]
       }
     },
+    "/api/v1/admin/costs/ai": {
+      "get": {
+        "operationId": "AdminCostsController_ai_v1",
+        "parameters": [
+          {
+            "description": "UTC month; current month or one of the previous 11. Defaults to current.",
+            "in": "query",
+            "name": "month",
+            "required": false,
+            "schema": {
+              "example": "2026-11",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiCostsResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Monthly AI ledger usage, feature and daily costs, top accounts and recent failures (last 12 UTC months)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/admin/costs/assets/{id}/retry": {
       "post": {
         "operationId": "AdminCostsController_retry_v1",
@@ -30570,6 +30935,43 @@
         ]
       }
     },
+    "/api/v1/designs/{id}/ai/proposals/{requestKey}": {
+      "get": {
+        "operationId": "AiProposeController_proposalReceipt_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "requestKey",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "ProposalResponse (see AI-04)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Read an owned proposal receipt without resending private photos or starting generation; AI_BUSY while not ready",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
     "/api/v1/designs/{id}/ai/propose": {
       "post": {
         "operationId": "AiProposeController_propose_v1",
@@ -37211,6 +37613,52 @@
           }
         ],
         "summary": "Publish the listing — quota enforced server-side (FR-SUB-03); requires ≥1 image",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/products/{id}/ai/listing-draft": {
+      "post": {
+        "operationId": "ListingDraftController_draft_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ListingDraftDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListingDraftResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Draft a Turkish listing description and tags; nothing is saved to the product",
         "tags": [
           "vendor"
         ]

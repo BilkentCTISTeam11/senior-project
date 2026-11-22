@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
-import { act } from 'react';
+import { act, type ComponentProps } from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type * as ReactI18next from 'react-i18next';
 import type * as ProductsApi from '../../vendor/products.api';
+import type * as ApiClient from '../../api/client';
 import { createRoot, type Root } from 'react-dom/client';
-import { MemoryRouter, Route, Routes } from 'react-router';
+import { MemoryRouter as Router, Route, Routes } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CategoryNode } from '../../catalog/categories.api';
 import { VendorProductEditPage } from './VendorProductEditPage';
@@ -11,8 +13,20 @@ import { VendorProductEditPage } from './VendorProductEditPage';
 const mocks = vi.hoisted(() => ({
   tree: [] as CategoryNode[],
   create: vi.fn(),
+  update: vi.fn(),
+  api: vi.fn(),
+  plan: { used: 0, limit: 5 },
+  refetchPlan: vi.fn(),
   treeOptions: [] as unknown[],
   product: null as null | { data: unknown },
+}));
+vi.mock('../../api/client', async (importOriginal) => ({
+  ...await importOriginal<typeof ApiClient>(),
+  api: mocks.api,
+}));
+vi.mock('../../vendor/account.api', () => ({
+  planKey: ['vendor', 'plan'],
+  useVendorPlan: () => ({ data: { usage: [{ key: 'ai', ...mocks.plan }] }, isPending: false, refetch: mocks.refetchPlan }),
 }));
 vi.mock('../../catalog/categories.api', () => ({
   useCategoryTree: (options?: unknown) => {
@@ -33,7 +47,7 @@ vi.mock('../../vendor/products.api', async (importOriginal) => {
     useVendorProducts: () => ({ data: { items: [] } }),
     useVendorAssets: () => ({}),
     useCreateProduct: () => ({ isPending: false, mutateAsync: mocks.create }),
-    useUpdateProduct: mutation,
+    useUpdateProduct: () => ({ isPending: false, mutateAsync: mocks.update }),
     useActivateProduct: mutation,
     useUploadProductImage: mutation,
     useReorderImages: mutation,
@@ -45,14 +59,23 @@ vi.mock('../../vendor/products.api', async (importOriginal) => {
   };
 });
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+let queryClient: QueryClient;
+function MemoryRouter(props: ComponentProps<typeof Router>) {
+  return <QueryClientProvider client={queryClient}><Router {...props} /></QueryClientProvider>;
+}
 let root: Root;
 let host: HTMLDivElement;
 const node = (id: string, children: CategoryNode[] = [], depth = 0): CategoryNode => ({
   id, slug: id, name: id, nameEn: null, depth, productCount: 0, children,
 });
 beforeEach(() => {
+  queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   mocks.tree = [node('root', [node('leaf', [], 1), node('group', [node('deep-leaf', [], 2)], 1)]), node('empty')];
   mocks.create.mockReset();
+  mocks.update.mockReset();
+  mocks.api.mockReset();
+  mocks.plan = { used: 0, limit: 5 };
+  mocks.refetchPlan.mockReset();
   mocks.treeOptions = [];
   mocks.product = null;
   host = document.createElement('div');
@@ -234,3 +257,118 @@ describe('CV2-16a: new categories and fixture types in the vendor form', () => {
   });
 });
 
+
+describe('AI-22 listing assistant', () => {
+  const draft = {
+    description: 'Önerilen ürün açıklaması.', materials: ['ahşap'], colours: ['bej'], styleTags: ['modern'],
+    categoryNote: 'Fotoğraftaki ürünün kategorisini kontrol edin.', usage: { used: 1, limit: 5 },
+  };
+  function editProduct() {
+    act(() => root.unmount());
+    mocks.product = { data: {
+      id: 'p1', slug: 'p1', currency: 'TRY', status: 'DRAFT', kind: 'OBJECT', name: 'Masa', description: 'Eski açıklama',
+      categoryId: 'leaf', price: 1200, width: 1.2, depth: 0.8, height: 0.75, anchorType: 'FLOOR', fixtureType: 'NONE',
+      materials: [], colours: [], styleTags: [], externalUrl: '', brand: '', sku: '', images: [], variants: [],
+      isBundle: false, bundleMembers: [], createdAt: '', updatedAt: '', takenDownAt: null, takedownReason: null,
+    } };
+    mocks.update.mockResolvedValue(mocks.product.data);
+    root = createRoot(host);
+    act(() => root.render(
+      <MemoryRouter initialEntries={['/vendor/products/p1']}>
+        <Routes><Route path="/vendor/products/:id" element={<VendorProductEditPage />} /></Routes>
+      </MemoryRouter>,
+    ));
+  }
+  function button(text: string) {
+    const result = [...host.querySelectorAll('button')].find((item) => item.textContent === text);
+    expect(result).toBeDefined();
+    return result!;
+  }
+  function click(text: string) { act(() => button(text).click()); }
+
+  it('requests a draft, edits/removes suggestions and applies to the basic form without saving until Save', async () => {
+    editProduct();
+    mocks.api.mockResolvedValue(draft);
+    click('vendorProducts.tabs.ai');
+    await act(async () => button('vendorProducts.ai.generate').click());
+    expect(mocks.api).toHaveBeenCalledExactlyOnceWith('/vendor/products/p1/ai/listing-draft', { method: 'POST', body: {} });
+    expect(host.textContent).toContain(draft.categoryNote);
+    const textarea = host.querySelector('textarea')!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(textarea, 'Düzenlenmiş açıklama.');
+      textarea.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    // Remove the colour suggestion before applying.
+    act(() => host.querySelector<HTMLButtonElement>('li button')!.click());
+    click('vendorProducts.ai.applyDescription');
+    click('vendorProducts.ai.applyTags');
+    expect(mocks.update).not.toHaveBeenCalled();
+    click('vendorProducts.tabs.basic');
+    expect(host.querySelector('textarea')!.value).toBe('Düzenlenmiş açıklama.');
+    expect(host.textContent).toContain('ahşap');
+    expect(host.textContent).toContain('modern');
+    expect(host.textContent).not.toContain('bej');
+    await act(async () => button('vendorProducts.form.saveDraft').click());
+    expect(mocks.update).toHaveBeenCalledWith({ id: 'p1', input: expect.objectContaining({
+      description: 'Düzenlenmiş açıklama.', materials: ['ahşap'], colours: [], styleTags: ['modern'],
+    }) });
+  });
+
+  it('disables generation and explains when this month’s quota is reached', () => {
+    mocks.plan = { used: 5, limit: 5 };
+    editProduct();
+    click('vendorProducts.tabs.ai');
+    expect(button('vendorProducts.ai.generate').disabled).toBe(true);
+    expect(host.textContent).toContain('vendorProducts.ai.errors.quota');
+    expect(mocks.api).not.toHaveBeenCalled();
+  });
+
+  it('disables generation when AI is off', () => {
+    mocks.plan = { used: 0, limit: 0 };
+    editProduct();
+    click('vendorProducts.tabs.ai');
+    expect(button('vendorProducts.ai.generate').disabled).toBe(true);
+    expect(host.textContent).toContain('vendorProducts.ai.errors.off');
+  });
+
+  it('requires saving a new product before requesting suggestions', () => {
+    click('vendorProducts.tabs.ai');
+    expect(button('vendorProducts.ai.generate').disabled).toBe(true);
+    expect(host.textContent).toContain('vendorProducts.ai.saveFirst');
+    expect(mocks.api).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['VENDOR_AI_QUOTA', 'quota'], ['AI_NOT_ENABLED', 'off'], ['AI_NOT_CONFIGURED', 'notConfigured'], ['AI_UNAVAILABLE', 'network'],
+  ])('maps %s to a translated message', async (code, key) => {
+    editProduct();
+    const { ApiError } = await import('../../api/client');
+    mocks.api.mockRejectedValue(new ApiError({ statusCode: 429, code, message: 'error' }));
+    click('vendorProducts.tabs.ai');
+    await act(async () => button('vendorProducts.ai.generate').click());
+    expect(host.textContent).toContain(`vendorProducts.ai.errors.${key}`);
+    expect(mocks.update).not.toHaveBeenCalled();
+  });
+
+  it('shows loading while generating and maps a network failure', async () => {
+    editProduct();
+    let reject!: (error: Error) => void;
+    mocks.api.mockImplementation(() => new Promise((_resolve, fail) => { reject = fail; }));
+    click('vendorProducts.tabs.ai');
+    click('vendorProducts.ai.generate');
+    expect(button('vendorProducts.ai.loading').disabled).toBe(true);
+    await act(async () => reject(new Error('network')));
+    expect(host.textContent).toContain('vendorProducts.ai.errors.network');
+    expect(button('vendorProducts.ai.generate').disabled).toBe(false);
+  });
+
+  it('maps an invalid output error without writing to the product', async () => {
+    editProduct();
+    const { ApiError } = await import('../../api/client');
+    mocks.api.mockRejectedValue(new ApiError({ statusCode: 502, code: 'AI_INVALID_OUTPUT', message: 'invalid' }));
+    click('vendorProducts.tabs.ai');
+    await act(async () => button('vendorProducts.ai.generate').click());
+    expect(host.textContent).toContain('vendorProducts.ai.errors.invalidOutput');
+    expect(mocks.update).not.toHaveBeenCalled();
+  });
+});
