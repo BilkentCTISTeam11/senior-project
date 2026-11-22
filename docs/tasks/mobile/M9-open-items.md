@@ -1,4 +1,18 @@
-# M9: what is live, what is not, what remains (2026-11-13)
+# M9: what is live, what is not, what remains (refreshed 2026-11-22)
+
+> Refresh 2026-11-22 (plan N10). Live state below is from the 2026-11-15 audit and **not re-checked** (the public URL
+> redirects through Cloudflare); verify before any deploy decision. Work order now: `M9-NEXT-plan-2026-11-21.md`.
+
+## Changed since 2026-11-13
+- Consent screens: built and on main (#151). Lawyer review of the texts still open (owner, pack sent 2026-11-14).
+- Matcher worker P1a–P3, calibration page P1d, openings P2, surfaces/lights P3: on main (flags off on live).
+- Branch `feature/m9-2-home-detector` (local only, not pushed): M9-2 home detector, M9-6 live boxes, M9-7a/7b, phone
+  review sheet, M9-9d kitchen floor area, N9 generic-model rule. PR split waits for the owner's go (plan N2).
+- Detector: era7 stays; era8b trained (2026-11-21), the switch is the owner's decision (notes question 12).
+- Specs ready, build after the test round (N1): N5 a+b, N7 (kitchen from scan), N8 (complete spots); N3 colours draft.
+- Owner's open inputs: test round results, worktop height (N7), salon rescan with spots (N8), calibration session.
+
+## Original list (2026-11-13), kept for history
 
 Owner decision 2026-11-13 ("Doğru sırayla"): merge #129/#130, ship the phone build **with the consent screens**, register the
 detector model on live **but do not activate it**. Activation, the `ROOM_DETECTOR` flag and any release to real users come only

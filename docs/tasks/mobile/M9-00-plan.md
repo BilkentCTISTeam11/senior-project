@@ -1,5 +1,8 @@
 # M9 — Faithful look: plan draft
 
+> **Superseded 2026-11-21** for the order of work by [M9-NEXT-plan-2026-11-21.md](M9-NEXT-plan-2026-11-21.md)
+> (packages N1–N10). Kept for history and for decisions 21 and §9, which still hold.
+
 Status: **draft 2026-10-13**, written at the owner's request. The architect review is applied (review of
 2026-10-13). The owner decided A + B (decision 21, below) and the §9 decisions. This is a plan, not a spec.
 
