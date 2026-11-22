@@ -11,6 +11,7 @@ import {
   fillReachable,
   gapExplained,
   insertIntoRun,
+  isCornerModule,
   layoutRuns,
   runObstacleHit,
   runKindAccepts,
@@ -79,8 +80,7 @@ export function insertTargets(
     const candidates: { t: number; at: InsertTarget['at']; room?: number }[] = [];
     const maxT1 = Math.max(0, ...l.members.map((m) => m.t1));
     // Never beyond a corner module: it must stay its run's corner-side end member (CORNER_MODULE_MISPLACED).
-    const isCorner = (m: (typeof l.members)[number] | undefined) =>
-      !!m && (m.moduleType === 'BASE_CORNER_L' || m.moduleType === 'BASE_CORNER_BLIND' || m.moduleType === 'WALL_CORNER');
+    const isCorner = (m: (typeof l.members)[number] | undefined) => !!m && isCornerModule(m);
     const last = [...l.members].sort((a, b) => b.t1 - a.t1)[0];
     if (!isCorner(last) || l.members.length === 0) candidates.push({ t: l.members.length ? maxT1 : (limits.fixed ?? 0), at: 'far' });
     const cornerFirst = isCorner(l.members[0]);
