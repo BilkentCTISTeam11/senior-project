@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CATALOG_CAPABILITIES, HOME_DESIGN_CAPABILITY_PUBLISHED } from './capabilities';
+import { AREA_OUTLINE_CAPABILITY, AREA_OUTLINE_CAPABILITY_PUBLISHED, BUILDING_EXTERIOR_CAPABILITY_PUBLISHED, CATALOG_CAPABILITIES, HOME_DESIGN_APPLY_CAPABILITY, HOME_DESIGN_APPLY_CAPABILITY_PUBLISHED, HOME_DESIGN_CAPABILITY_PUBLISHED } from './capabilities';
 
 describe('CATALOG_CAPABILITIES', () => {
   it('lists well-formed unique keys', () => {
@@ -10,6 +10,12 @@ describe('CATALOG_CAPABILITIES', () => {
   it('reports the family read contract of 05v-2a and the one-card-per-family collapse of 05v-2b', () => {
     expect(CATALOG_CAPABILITIES).toContain('family-read@1');
     expect(CATALOG_CAPABILITIES).toContain('family-collapse@1');
+  });
+
+  it('P3-2m: area-outline@1 is defined but NOT published (the phone step is native and waits for the P3-1c walk)', () => {
+    expect(AREA_OUTLINE_CAPABILITY).toBe('area-outline@1');
+    expect(AREA_OUTLINE_CAPABILITY_PUBLISHED).toBe(false);
+    expect(CATALOG_CAPABILITIES).not.toContain('area-outline@1');
   });
 
   it('reports the hanging-wall schema of P3-2g-i', () => {
@@ -37,8 +43,21 @@ describe('CATALOG_CAPABILITIES', () => {
     expect(CATALOG_CAPABILITIES).toContain('home-exterior@1');
   });
 
+  it('publishes building-exterior@1 now that the web slice S5 has landed (P3-8e), and lists it exactly when the constant is true', () => {
+    expect(BUILDING_EXTERIOR_CAPABILITY_PUBLISHED).toBe(true);
+    expect(CATALOG_CAPABILITIES).toContain('building-exterior@1');
+    expect(CATALOG_CAPABILITIES.includes('building-exterior@1')).toBe(BUILDING_EXTERIOR_CAPABILITY_PUBLISHED);
+  });
+
   it('reports the home design sets of P3-7 S1-S4 (published once all four landed, Rev 4)', () => {
     expect(HOME_DESIGN_CAPABILITY_PUBLISHED).toBe(true);
     expect(CATALOG_CAPABILITIES).toContain('home-design@1');
+  });
+
+  it('publishes home-design-apply@1 (P3-7 S6) now that the web dialog landed, and lists it exactly when the constant is true', () => {
+    expect(HOME_DESIGN_APPLY_CAPABILITY).toBe('home-design-apply@1');
+    expect(HOME_DESIGN_APPLY_CAPABILITY_PUBLISHED).toBe(true);
+    expect(CATALOG_CAPABILITIES).toContain('home-design-apply@1');
+    expect(CATALOG_CAPABILITIES.includes('home-design-apply@1')).toBe(HOME_DESIGN_APPLY_CAPABILITY_PUBLISHED);
   });
 });

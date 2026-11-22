@@ -8,6 +8,16 @@
  * can be tuned later without touching components.
  */
 @theme {
+  /* Assistant type scale: chat text is 16px (owner, 2026-11-17); caption and label are the small sizes of the cards and footer. */
+  --text-chat: 1rem;
+  --text-chat--line-height: 1.5;
+  --text-caption: 0.8125rem;
+  --text-caption--line-height: 1.35;
+  --text-caption--letter-spacing: 0.01em;
+  --text-label: 0.75rem;
+  --text-label--line-height: 1rem;
+  --text-label--letter-spacing: 0.04em;
+
   --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --font-display: 'Bricolage Grotesque Variable', 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
 
@@ -52,6 +62,40 @@
    screen stop this far from the right edge so they never cover it (CV2-12c; rail: editor/chrome/ToolRail.tsx). */
 :root {
   --tool-rail-clearance: 68px;
+  /* Fallback for browsers without linear(): a no-overshoot ease-out; the spring curve replaces it below. */
+  --ease-spring-soft: cubic-bezier(0.22, 1, 0.36, 1);
+}
+@supports (animation-timing-function: linear(0, 1)) {
+  :root {
+    --ease-spring-soft: linear(0, 0.136 8.3%, 0.367 16.7%, 0.573 25%, 0.726 33.3%, 0.83 41.7%, 0.897 50%, 0.938 58.3%, 0.964 66.7%, 0.979 75%, 0.988 83.3%, 0.993 91.7%, 1);
+  }
+}
+
+/* The floating panel opens and closes around its launcher; reduced motion keeps only a short fade. */
+.ai-dialog { transform-origin: var(--ai-origin, 100% 100%); }
+.ai-dialog[open] { animation: ai-panel-in 350ms var(--ease-spring-soft) both; }
+.ai-dialog[data-state='closing'] { animation: ai-panel-out 200ms cubic-bezier(0.4, 0, 1, 1) both; }
+.ai-dialog::backdrop { animation: ai-fade-in 200ms ease-out both; }
+.ai-dialog[data-state='closing']::backdrop { animation: ai-fade-out 200ms ease-in both; }
+@keyframes ai-panel-in {
+  from { opacity: 0; transform: scale(0.96); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes ai-panel-out {
+  from { opacity: 1; transform: none; }
+  to { opacity: 0; transform: scale(0.96); }
+}
+@keyframes ai-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes ai-fade-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ai-dialog[open], .ai-dialog::backdrop { animation: ai-fade-in 120ms ease-out both; transform: none; }
+  .ai-dialog[data-state='closing'], .ai-dialog[data-state='closing']::backdrop { animation: ai-fade-out 120ms ease-in both; transform: none; }
 }
 
 /* Renoda AI launcher (floating button on browse, search and product pages): the same family as the full-page New chat button.
@@ -95,7 +139,10 @@
   background-color: rgb(58 86 62 / 0.88);
   box-shadow: 0 10px 26px -8px rgb(31 27 22 / 0.36), 0 2px 4px rgb(31 27 22 / 0.1);
 }
-.ai-launcher:active { transform: scale(0.97); }
+.ai-launcher:active {
+  transform: scale(0.97);
+  transition: transform 90ms ease-out, background-color 200ms ease, box-shadow 200ms ease, opacity 200ms ease, padding 220ms ease;
+}
 @media (prefers-reduced-motion: reduce) { .ai-launcher, .ai-launcher-label { transition: none !important; } .ai-launcher:active { transform: none; } }
 
 /* Renoda AI panel header: warm sand/copper into soft sage, with a pale glow behind the room illustration. Text on it is
@@ -141,7 +188,7 @@
   border: 0;
   /* No rim lines at all: the edge comes from the fill and a soft neutral shadow only. */
   box-shadow: 0 6px 16px -5px rgb(31 27 22 / 0.2), 0 1px 3px rgb(31 27 22 / 0.1);
-  transition: background-color 200ms ease, box-shadow 200ms ease, transform 150ms ease;
+  transition: background-color 200ms ease, box-shadow 200ms ease, transform 90ms ease;
 }
 .ai-glass-btn:hover,
 details[open] > .ai-glass-btn {
@@ -203,10 +250,10 @@ details[open] > .ai-glass-btn {
   color: #fff;
   background-color: var(--color-emerald-600);
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.2), 0 1px 2px rgb(31 27 22 / 0.2);
-  transition: background-color 200ms ease, box-shadow 200ms ease, transform 150ms ease, color 200ms ease;
+  transition: background-color 200ms ease, box-shadow 200ms ease, transform 90ms ease-out, color 200ms ease;
 }
 .ai-send:hover:not(:disabled) { background-color: color-mix(in srgb, var(--color-emerald-600) 88%, black); }
-.ai-send:active:not(:disabled) { transform: scale(0.95); }
+.ai-send:active:not(:disabled) { transform: scale(0.97); }
 .ai-send:disabled {
   color: var(--color-ink-300);
   background-color: rgb(255 255 255 / 0.55);
@@ -219,6 +266,19 @@ details[open] > .ai-glass-btn {
 @media (prefers-reduced-motion: reduce) {
   .ai-composer, .ai-chip, .ai-icon-btn, .ai-send { transition: none; }
   .ai-send:active:not(:disabled) { transform: none; }
+}
+
+/* Chat empty state: the headline, subtitle and prompt pills rise in one after another; reduced motion shows them at once. */
+@keyframes ai-welcome-in {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ai-welcome-item { animation: ai-welcome-in 480ms cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+  .ai-welcome .ai-welcome-item:nth-child(4) { animation-delay: 60ms; }
+  .ai-welcome > div .ai-welcome-item:nth-child(1) { animation-delay: 140ms; }
+  .ai-welcome > div .ai-welcome-item:nth-child(2) { animation-delay: 200ms; }
+  .ai-welcome > div .ai-welcome-item:nth-child(3) { animation-delay: 260ms; }
 }
 
 /* No dot grid on the full page. */
@@ -263,6 +323,12 @@ details[open] > .ai-glass-btn {
   -webkit-mask-image: linear-gradient(to bottom, black calc(100% - 24px), transparent 100%);
   mask-image: linear-gradient(to bottom, black calc(100% - 24px), transparent 100%);
 }
+/* Scroll-edge effect: content that scrolls under the toolbar or down behind the composer dissolves over 24 px (the log's top padding, so content at rest is never faded) instead of being cut by a hard line,
+   so the copper header and the lighter chat read as one surface. */
+.ai-chat-surface > [role='log'] {
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, black 24px, black calc(100% - 24px), transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0, black 24px, black calc(100% - 24px), transparent 100%);
+}
 
 /* Sent message rises from the composer like a bubble; the reply fades in just after. */
 @keyframes chat-send-in {
@@ -277,6 +343,18 @@ details[open] > .ai-glass-btn {
 @media (prefers-reduced-motion: no-preference) {
   .chat-send-in > div { animation: chat-send-in 420ms cubic-bezier(0.2, 0.9, 0.3, 1.2) both; transform-origin: 100% 100%; }
   .chat-reply-in { animation: chat-reply-in 360ms ease-out 120ms both; }
+}
+
+/* Unlayered overrides keep every glass state opaque when transparency is reduced. */
+@media (prefers-reduced-transparency: reduce) {
+  .ai-launcher, .ai-launcher[data-compact='true'], .ai-composer, .ai-glass-btn, .ai-send:disabled, .ai-glass-disc {
+    -webkit-backdrop-filter: none; backdrop-filter: none;
+  }
+  .ai-launcher, .ai-launcher:hover { background-color: var(--color-emerald-600); background-image: none; }
+  .ai-composer, .ai-composer:focus-within, .ai-glass-btn, .ai-glass-btn:hover, details[open] > .ai-glass-btn,
+  .ai-send:disabled { background-color: #fff; background-image: none; box-shadow: 0 0 0 1px var(--color-ink-200); }
+  .ai-glass-btn--primary, .ai-glass-btn--primary:hover { background-color: var(--color-emerald-600); background-image: none; box-shadow: none; }
+  .ai-glass-disc { background-color: #fff; background-image: none; }
 }
 
 html,

@@ -15,6 +15,7 @@ import {
   type CeilingArea,
   type CeilingFrame,
   CeilingFrameSchema,
+  DESIGN_ID_PREFIX,
   RaisedAreaSchema,
   RoomStructureSchema,
   RoomZoneSchema,
@@ -193,7 +194,8 @@ export class RoomsService {
 
   async listMine(userId: string): Promise<RoomView[]> {
     const rooms = await this.prisma.room.findMany({
-      where: { userId, deletedAt: null },
+      // P3-2m review L2: an ARKit outline (garden, terrace) is not a room to open in the room editor; it stays in the home detail.
+      where: { userId, deletedAt: null, source: { not: RoomSource.ARKIT } },
       orderBy: { updatedAt: 'desc' },
       include: ROOM_INCLUDE,
     });
@@ -361,6 +363,23 @@ export class RoomsService {
     // M9-4 P3: the lane summary rides on the room row (never in `document`); best effort, it never fails the scan.
     if (dto.detectionSummary !== undefined && dto.detectionSummary !== null) await this.storeDetectionSummary(tx, userId, dto, created.room, options.summaryGate);
     return created;
+  }
+
+  /**
+   * P3-2m: an ARKit corner-tap outline (garden, terrace) as a room in the caller's transaction: `source` ARKIT, no openings, areas, structures or
+   * capture data, so no consent and no capture check. It joins a live home (`intoLiveHome`: no unit of the room quota) and leaves its space to the caller
+   * (`withHome: false`), which gets the origin shift of the re-anchored polygon. `ceilingHeight` is a nominal value (a yard has no ceiling).
+   */
+  async createOutlineInTx(
+    tx: Prisma.TransactionClient,
+    userId: string,
+    input: { name: string; floorPolygon: Vec2[]; ceilingHeight: number },
+  ): Promise<{ room: RoomView; originShift: Vec2 }> {
+    return this.create(userId, input.name, RoomSource.ARKIT, CapabilityClass.C, input.floorPolygon, input.ceilingHeight, [], [], [], undefined, [], [], {
+      tx,
+      withHome: false,
+      intoLiveHome: true,
+    });
   }
 
   /**
@@ -631,6 +650,7 @@ export class RoomsService {
       zonesInput,
     );
     assertOpeningKinds(dto.openings ?? [], dto.structureOpenings ?? []);
+    assertOpeningIdsNotReserved(dto.openings ?? []);
     // A design-share copy (`copyDocument`) keeps source CAPTURE but has no scanned objects and no capture status: nothing was scanned
     // by this user, so its geometry edits are not queued for capture checks (they would only raise a "check" badge). A scanned room
     // always has a status from creation on; a pre-M8 scan without one is still checked while it has scanned objects.
@@ -891,7 +911,8 @@ export class RoomsService {
   }
 
   /** 409 `ROOM_HAS_DESIGN_ZONES` while a live design of the room holds a FLOOR_ZONE, CEILING_PRESET, NEW_WALL or CEILING_OPENING (WALL_ZONE, JOINERY and unknown kinds never block). */
-  private async assertNoShiftingDesignZones(roomId: string): Promise<void> {
+  /** Also used by the UNION merge (S4): the merged room may move in its frame like a polygon edit. */
+  async assertNoShiftingDesignZones(roomId: string): Promise<void> {
     const rows = await this.prisma.design.findMany({ where: { roomId, deletedAt: null }, select: { id: true, scene: true } });
     const blocked = rows.filter((row) => frameShiftZoneKinds((row.scene as { designZones?: unknown } | null)?.designZones).length > 0);
     if (blocked.length === 0) return;
@@ -1160,7 +1181,9 @@ export class RoomsService {
 
   /**
    * P3-4d S2: the document of the room A that absorbs a nested room, as `mergeRoomIntoZone` made it (A's frame), put through the
-   * same `buildDocument` a room update uses, with A's polygon and wall ids unchanged. Pure (no database), so a dry run can use it.
+   * same `buildDocument` a room update uses, with A's polygon and wall ids unchanged (CLIP) or A's new union polygon and the wall ids the
+   * engine reconciled (UNION, S4: `merged.floorPolygon` / `merged.walls`; the polygon may reach negative coordinates, `buildDocument`
+   * re-anchors it and the caller moves A's space by the returned `originShift`, B4). Pure (no database), so a dry run can use it.
    * A validator that rejects the document is a 422 `MERGE_INVALID` carrying the inner code, and nothing may be written; the one
    * exception is `OPENING_ABOVE_CEILING`, which keeps its 400 (a moved opening is taller than A's ceiling). `changed` says whether
    * the capture check has to run again (the fingerprint ignores zones, not moved objects or openings; the caller enqueues it after commit).
@@ -1173,7 +1196,7 @@ export class RoomsService {
       built = this.buildDocument(
         existing.source,
         existing.originClass,
-        current.floorPolygon,
+        merged.floorPolygon,
         current.ceilingHeight,
         merged.openings,
         merged.capturedObjects,
@@ -1184,7 +1207,8 @@ export class RoomsService {
         merged.surfaceColors,
         merged.structureOpenings ?? [],
         false,
-        (polygon) => reconcileWallIds(current.floorPolygon, current.walls, polygon).walls,
+        // The engine reconciled the ids against the merged polygon (an unchanged edge keeps its id, UNION); a room without ids gets minted ones.
+        (polygon) => (merged.walls && merged.walls.length === polygon.length ? merged.walls : reconcileWallIds(current.floorPolygon, current.walls, polygon).walls),
         { zones: merged.zones ?? [] },
       );
     } catch (error) {
@@ -1210,7 +1234,7 @@ export class RoomsService {
   /**
    * P3-4d S2: writes `prepareMergeDocument`'s result into A in the caller's transaction (the caller holds the home lock and has read
    * `existing` under it): compare-and-set on A's `updatedAt` (409 `ROOM_CHANGED`), `captureStatus` PENDING when the check has to run
-   * again, and A's `room_openings` rows replaced when the merge added openings (B's rows stay as they are, with the soft-deleted room).
+   * again, and A's `room_openings` rows replaced when A's openings changed (added, dropped, moved to another wall or offset; B's rows stay as they are, with the soft-deleted room).
    */
   async writeMergeInTx(tx: Prisma.TransactionClient, userId: string, existing: Room, prepared: { document: RoomDocument; changed: boolean }): Promise<void> {
     const { document } = prepared;
@@ -1224,9 +1248,12 @@ export class RoomsService {
       },
     });
     if (result.count === 0) throw new ConflictException({ code: 'ROOM_CHANGED', message: 'The room changed. Reload and try again.' });
-    // raw-room: only the stored facts' opening ids are compared
-    const before = new Set(RoomDocumentSchema.parse(existing.document).openings.map((o) => o.id));
-    if (document.openings.some((o) => !before.has(o.id))) {
+    // raw-room: only the stored facts' openings are compared (id, wall and offset: a re-attached door keeps its id but not its wall)
+    const key = (o: { id: string; wallIndex: number; offset: number }) => `${o.id}:${o.wallIndex}:${o.offset}`;
+    // raw-room: see above
+    const before = RoomDocumentSchema.parse(existing.document).openings.map(key).sort();
+    const after = document.openings.map(key).sort();
+    if (before.length !== after.length || before.some((k, i) => k !== after[i])) {
       await tx.roomOpening.deleteMany({ where: { roomId: existing.id } });
       await tx.roomOpening.createMany({ data: document.openings.map((o) => ({ id: o.id, roomId: existing.id, ...openingRow(o) })) });
     }
@@ -1295,6 +1322,7 @@ export class RoomsService {
         { zones: zonesInput },
       );
       assertOpeningKinds(openingsInput, structureOpeningsInput);
+      assertOpeningIdsNotReserved(openingsInput);
       const room = await this.persistDocument(db, userId, name, document, source === RoomSource.CAPTURE);
       if (!withHome) return { room: { ...room, space: null }, originShift };
       const home = await this.homes.createForRoom(db, { id: room.id, userId });
@@ -1962,6 +1990,20 @@ export function assertOpeningKinds(
       details,
     });
   }
+}
+
+/**
+ * LV-8f-4 leak guard: `dz:` ids belong to the effective room of a design (designed wall openings); a room write that carries one would turn a
+ * design-only opening into a room fact. The web never sends one (writers read the raw room); this is the server backstop.
+ */
+export function assertOpeningIdsNotReserved(input: readonly Pick<OpeningInputDto, 'id'>[]): void {
+  const index = input.findIndex((o) => o.id?.startsWith(DESIGN_ID_PREFIX));
+  if (index >= 0)
+    throw new BadRequestException({
+      code: 'OPENING_ID_RESERVED',
+      message: `Opening ${index + 1}: ids starting with "${DESIGN_ID_PREFIX}" are reserved for designed openings.`,
+      details: [{ list: 'openings', index }],
+    });
 }
 
 /**

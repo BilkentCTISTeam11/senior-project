@@ -10,10 +10,11 @@ import { ProductQueryDto } from './dto/product-query.dto';
 const NEW = ['HOSPITALITY', 'GYM', 'CLINIC', 'SCHOOL', 'WAREHOUSE'] as const;
 
 describe('CV2-22 RoomType DTO validation', () => {
-  it('Prisma knows 18 values; the five new ones come last, in migration order', () => {
+  it('Prisma knows 21 values; the five W0a ones follow RETAIL, then P3-2m adds ENTRANCE, TERRACE, GARDEN, in migration order', () => {
     const all = Object.values(RoomType);
-    expect(all).toHaveLength(18);
-    expect(all.slice(13)).toEqual([...NEW]);
+    expect(all).toHaveLength(21);
+    expect(all.slice(13, 18)).toEqual([...NEW]);
+    expect(all.slice(18)).toEqual(['ENTRANCE', 'TERRACE', 'GARDEN']);
     expect(all[12]).toBe('RETAIL');
   });
 

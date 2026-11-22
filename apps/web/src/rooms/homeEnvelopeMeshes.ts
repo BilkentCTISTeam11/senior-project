@@ -95,17 +95,34 @@ export interface Skin {
   triangles: number;
 }
 
+/** One material group's merged mesh data (no three object yet). */
+export interface SkinGroupData {
+  group: EnvelopeMaterialGroup;
+  data: MeshData;
+}
+
+/**
+ * The slot meshes of one or several levels merged into one mesh per material group, in `SKIN_GROUPS` order, empty groups left out. The home skin
+ * merges per level (`buildSkin`); the building skin (P3-8e) hands in every level at once so the whole building is at most six draws.
+ */
+export function mergeSkinGroups(slotMaps: readonly Partial<Record<EnvelopeSlot, MeshData>>[]): SkinGroupData[] {
+  const out: SkinGroupData[] = [];
+  for (const group of SKIN_GROUPS) {
+    const slots = slotMaps.flatMap((m) => (Object.keys(m) as EnvelopeSlot[]).filter((s) => ENVELOPE_SLOT_MATERIAL[s] === group).map((s) => m[s]!));
+    const data = mergeMeshData(slots);
+    if (data) out.push({ group, data });
+  }
+  return out;
+}
+
 /** The engine's slot meshes merged into one geometry per material group and level. */
 export function buildSkin(meshes: EnvelopeMeshes): Skin {
   const levels = new Map<string, SkinPart[]>();
   const geometries: BufferGeometry[] = [];
   for (const level of meshes.levels) {
     const parts: SkinPart[] = [];
-    for (const group of SKIN_GROUPS) {
-      const slots = (Object.keys(level.slots) as EnvelopeSlot[]).filter((s) => ENVELOPE_SLOT_MATERIAL[s] === group).map((s) => level.slots[s]!);
-      const merged = mergeMeshData(slots);
-      if (!merged) continue;
-      const geo = toGeometry(merged);
+    for (const { group, data } of mergeSkinGroups([level.slots])) {
+      const geo = toGeometry(data);
       geometries.push(geo);
       parts.push({ group, geo });
     }

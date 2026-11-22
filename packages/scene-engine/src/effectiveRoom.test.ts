@@ -446,14 +446,16 @@ describe('designLayerIssues and validateScene (severity by baseline)', () => {
 describe('changedDesignZoneFamilies (feature-flag change test)', () => {
   const a = zones([riseZone, { id: 'wz', kind: 'WALL_ZONE', wallId: 'w0', from: 0, to: 1 }]);
   it('new or changed content counts per family; removal and a pure reorder never do', () => {
-    expect(changedDesignZoneFamilies(sceneOf(a), sceneOf(a))).toEqual({ zones: false, walls: false, openings: false });
-    expect(changedDesignZoneFamilies({}, sceneOf(a))).toEqual({ zones: true, walls: true, openings: false });
-    expect(changedDesignZoneFamilies(sceneOf(a), sceneOf(a.slice(0, 1)))).toEqual({ zones: false, walls: false, openings: false });
-    expect(changedDesignZoneFamilies(sceneOf(a), sceneOf([...a].reverse()))).toEqual({ zones: false, walls: false, openings: false });
+    expect(changedDesignZoneFamilies(sceneOf(a), sceneOf(a))).toEqual({ zones: false, walls: false, openings: false, wallOpenings: false });
+    expect(changedDesignZoneFamilies({}, sceneOf(a))).toEqual({ zones: true, walls: true, openings: false, wallOpenings: false });
+    expect(changedDesignZoneFamilies(sceneOf(a), sceneOf(a.slice(0, 1)))).toEqual({ zones: false, walls: false, openings: false, wallOpenings: false });
+    expect(changedDesignZoneFamilies(sceneOf(a), sceneOf([...a].reverse()))).toEqual({ zones: false, walls: false, openings: false, wallOpenings: false });
     const edited = zones([{ ...riseZone, elevation: 0.2 }, { id: 'wz', kind: 'WALL_ZONE', wallId: 'w0', from: 0, to: 1 }]);
-    expect(changedDesignZoneFamilies(sceneOf(a), sceneOf(edited))).toEqual({ zones: true, walls: false, openings: false });
+    expect(changedDesignZoneFamilies(sceneOf(a), sceneOf(edited))).toEqual({ zones: true, walls: false, openings: false, wallOpenings: false });
     const sky = zones([{ id: 'sky', kind: 'CEILING_OPENING', x: 2, z: 2, width: 1, depth: 1, wellDepth: 0.1, host: 'ROOF' }]);
-    expect(changedDesignZoneFamilies({}, sceneOf(sky))).toEqual({ zones: false, walls: false, openings: true });
+    expect(changedDesignZoneFamilies({}, sceneOf(sky))).toEqual({ zones: false, walls: false, openings: true, wallOpenings: false });
+    // LV-8f-4: a designed wall opening is its own family (never walls or openings).
+    expect(changedDesignZoneFamilies({}, sceneOf([{ id: 'wo', kind: 'WALL_OPENING', wallId: 'w1', type: 'WINDOW', along: 1, width: 1, height: 1, sillHeight: 1 } as never]))).toEqual({ zones: false, walls: false, openings: false, wallOpenings: true });
   });
 });
 

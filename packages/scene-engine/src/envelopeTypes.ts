@@ -50,6 +50,10 @@ export const ENVELOPE_WINGS_MAX = 6;
 export const ENVELOPE_WING_MIN_WIDTH = 1.5;
 /** S1b: the edges of a patch may be this far (radians, 4 degrees) off a common pair of perpendicular axes to count as rectilinear. */
 export const ENVELOPE_WING_ANGLE_TOL = (4 * Math.PI) / 180;
+/** P3-8e: in a building, gaps narrower than this (m) between grown units are closed (hand-placed units are noisier than room-to-room gaps). */
+export const ENVELOPE_BUILDING_SLOT_CLOSE = 0.5;
+/** P3-8e: with roof scope `WINGS`, a lower patch at least this wide (mean width, m) is roofed; narrower ones (setback strips) stay flat terraces. An estimate. */
+export const ENVELOPE_ROOF_WING_MIN_WIDTH = 4;
 /** Spec budgets (4-level home): triangles at HIGH / LOW detail and draw calls per level. */
 export const ENVELOPE_BUDGET = { trianglesHigh: 25_000, trianglesLow: 8_000, drawCallsPerLevel: 6 } as const;
 
@@ -132,6 +136,34 @@ export interface EnvelopeOptions {
    * scanned behind it. No answer = undecided (plain wall, reported in `Envelope.undecidedDoors`); an answer that no longer applies is `staleDoorAnswers`.
    */
   doorAnswers?: Readonly<Record<string, ExteriorDoorAnswer>> | null;
+  /**
+   * P3-8e: `'AUTO'` (default, today's behaviour) derives the entrance from the first facade door of the lowest level; `'NONE'` derives none (no
+   * `Envelope.entrance`, no `ENTRANCE` opening, no default-entrance exemption of the door questions, no surroundings entrance): a building has no
+   * scanned main door and the user marks the entrance on the plan instead.
+   */
+  entrance?: 'AUTO' | 'NONE';
+  /**
+   * P3-8e: building level id -> the level's finished floor height (building frame). Overrides `EnvelopeLevel.floorY` (the lower median of the unit
+   * floors) and `baseY` (`min(floor, lowest room floor) - SLAB_UNDER_FLOOR`), so a unit 0.15 m off its storey still gets the skin `[E(L), E(L+1)]`
+   * and the terrace rule reads the next level's real floor. `capTopY` follows its own rules (next floor - 0.10 under a terrace, else the highest ceiling).
+   * Undefined (every home) = today.
+   */
+  levelFloors?: Readonly<Record<string, number>>;
+  /** P3-8e: building mode: see `BuildingOutlineOptions`. Undefined (every home) = today. */
+  building?: BuildingOutlineOptions;
+}
+
+/** P3-8e: the outline rules of a building level: every enclosed hole filled, slots under `slotClose` closed, a failed union falls back to the units side by side. */
+export interface BuildingOutlineOptions {
+  /** Space id -> the unit (home) it belongs to; spaces not listed form one unit of their own. */
+  unitOf: Readonly<Record<string, string>>;
+  /** Default `ENVELOPE_BUILDING_SLOT_CLOSE`. */
+  slotClose?: number;
+  /**
+   * Per-unit, per-level memo of the grown unit outline (`key` = level, unit and growth). The caller that builds the same composed input twice (the
+   * `doorsDefault` second pass) shares one map; omitted = nothing is remembered. Only valid for ONE composed input.
+   */
+  unitOutlines?: Map<string, MultiPoly2>;
 }
 
 export type DoorAnswer = ExteriorDoorAnswer;
@@ -156,8 +188,16 @@ export interface EnvelopeLevel {
   rank: number;
   /** Lower median floor height of the level's indoor rooms (stair halls excluded when other rooms exist). */
   floorY: number;
-  /** Underside of the lowest floor slab. */
+  /**
+   * Underside of the lowest floor slab; in building mode the skin of the LOWEST level starts `plinthDrop` lower (see below), so `baseY` is where
+   * the wall starts.
+   */
   baseY: number;
+  /**
+   * P3-8e building mode, lowest level only, only when the ground lies under the slab (`floorAboveGround` > 0, e.g. a skipped semi-basement below):
+   * the skin was extended down by this much (a plinth, no windows) so it reaches the ground plane; `baseY` already includes it. Absent for every home.
+   */
+  plinthDrop?: number;
   /** Top of the level's cap: the next level's floor - 0.10 when a terrace, else the highest ceiling. */
   capTopY: number;
   capBottomY: number;
@@ -388,6 +428,14 @@ export interface RoofSettings {
   scope: 'TOP' | 'ALL';
   /** Fields that were outside their range and clamped (note `ROOF_SETTING_CLAMPED`). */
   clamped: string[];
+}
+
+/** P3-8e: the scope of a BUILDING's roof: `WINGS` also roofs every lower wing wider than `ENVELOPE_ROOF_WING_MIN_WIDTH` (a setback strip stays a terrace). */
+export type BuildingRoofScope = 'TOP' | 'ALL' | 'WINGS';
+
+/** P3-8e: resolved roof settings of a building (`resolveBuildingRoofSettings`); the home's `RoofSettings` and its enum are unchanged. */
+export interface BuildingRoofSettings extends Omit<RoofSettings, 'scope'> {
+  scope: BuildingRoofScope;
 }
 
 export interface RoofPatchRun {

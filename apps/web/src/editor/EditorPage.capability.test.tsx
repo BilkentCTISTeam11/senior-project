@@ -236,8 +236,8 @@ describe('design writes declare the scene capabilities', () => {
   it('sends X-Scene-Capabilities: custom-furniture-v1 since 03c, and v2 (run worktops) since 04c', async () => {
     const { SUPPORTED_SCENE_CAPABILITIES, sceneCapabilityHeaders, missingSceneCapabilities } = await vi.importActual<typeof EditorApi>('./editor.api');
     // LV-8f-3: design-walls-v1 is declared (the build renders every kind of the family); the server flag stays off.
-    expect(SUPPORTED_SCENE_CAPABILITIES).toEqual(['custom-furniture-v1', 'custom-furniture-v2', 'modular-v1', 'modular-v2', 'recess-ceiling-v1', 'curtain-layers-v1', 'skirting-v1', 'material-color-v1', 'design-zones-v1', 'design-walls-v1', 'match-origin-v1']);
-    expect(sceneCapabilityHeaders()).toEqual({ 'X-Scene-Capabilities': 'custom-furniture-v1,custom-furniture-v2,modular-v1,modular-v2,recess-ceiling-v1,curtain-layers-v1,skirting-v1,material-color-v1,design-zones-v1,design-walls-v1,match-origin-v1' });
+    expect(SUPPORTED_SCENE_CAPABILITIES).toEqual(['custom-furniture-v1', 'custom-furniture-v2', 'modular-v1', 'modular-v2', 'recess-ceiling-v1', 'curtain-layers-v1', 'skirting-v1', 'material-color-v1', 'design-zones-v1', 'design-walls-v1', 'design-wall-openings-v1', 'match-origin-v1']);
+    expect(sceneCapabilityHeaders()).toEqual({ 'X-Scene-Capabilities': 'custom-furniture-v1,custom-furniture-v2,modular-v1,modular-v2,recess-ceiling-v1,curtain-layers-v1,skirting-v1,material-color-v1,design-zones-v1,design-walls-v1,design-wall-openings-v1,match-origin-v1' });
     // A scene with a run worktop opens editable now (nothing missing).
     expect(missingSceneCapabilities({ items: [], kitchenRuns: [{ id: 'r', kind: 'BASE', wall: { wallId: 'w' }, fixedEnd: 'START', inset: 0, worktop: { finish: 'oak' } }] })).toEqual([]);
   });

@@ -17,7 +17,10 @@
     "GYM": "Gym",
     "CLINIC": "Clinic/Care",
     "SCHOOL": "School",
-    "WAREHOUSE": "Warehouse"
+    "WAREHOUSE": "Warehouse",
+    "ENTRANCE": "Entrance",
+    "TERRACE": "Terrace",
+    "GARDEN": "Garden"
   },
   "roleShell": {
     "goToOverview": "Go to overview",
@@ -731,6 +734,7 @@
     "merge": {
       "action": "Make one room",
       "nested": "{{b}} was scanned inside {{a}}. Make one room and keep “{{b}}” as a zone?",
+      "partial": "{{b}} partly overlaps {{a}}. Make them one room?",
       "title": "Make one room?",
       "confirm": "Make one room",
       "changed": "The home changed, try again",
@@ -766,6 +770,15 @@
         "connectionsRemoved_other": "{{count}} connections are deleted.",
         "connectionsRepointed_one": "{{count}} connection moves to {{a}}.",
         "connectionsRepointed_other": "{{count}} connections move to {{a}}.",
+        "union": "The two rooms merge into one room; the new area is {{area}} m².",
+        "unionEdges_one": "{{count}} wall changes",
+        "unionEdges_other": "{{count}} walls change",
+        "unionReattached_one": "{{count}} door/window moves to a new wall",
+        "unionReattached_other": "{{count}} doors/windows move to a new wall",
+        "unionDropped_one": "{{count}} door/window is removed",
+        "unionDropped_other": "{{count}} doors/windows are removed",
+        "unionColours_one": "{{count}} wall colour is lost",
+        "unionColours_other": "{{count}} wall colours are lost",
         "irreversible": "This cannot be undone."
       },
       "refusal": {
@@ -774,8 +787,9 @@
         "MERGE_HAS_AREAS": "The room to be removed has a raised floor or ceiling area; these cannot move, so the rooms cannot be merged.",
         "MERGE_NOT_NESTED": "These two rooms no longer look nested; the home may have changed.",
         "MERGE_TOO_LARGE": "The merged room would be too large (at most 150 objects and 20 structures).",
+        "MERGE_TOO_LARGE_CORNERS": "The merged room would be too complex (more than 40 corners); it cannot be merged.",
         "MERGE_KIND_MISMATCH": "An outdoor area and an indoor room cannot be merged.",
-        "MERGE_NOT_ONE_PIECE": "The merged floor would not be one piece; they cannot be merged.",
+        "MERGE_NOT_ONE_PIECE": "Merging would leave a hole or two pieces; these rooms cannot be merged.",
         "MERGE_INVALID": "The merged room would not be valid, so nothing was merged and nothing changed.",
         "STAIR_ROOM_NOT_ELIGIBLE": "A stair starts in this room; mark the larger room as a stair room first.",
         "OPENING_ABOVE_CEILING": "A door or window to move is taller than the larger room's ceiling; they cannot be merged.",
@@ -2018,6 +2032,8 @@
         "laundry": "Laundry",
         "corridor": "Corridor / Hall",
         "stairs": "Stairs",
+        "entrance": "Entrance",
+        "terrace": "Terrace",
         "balcony": "Balcony",
         "storage": "Storage",
         "other": "Other"

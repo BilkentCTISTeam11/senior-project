@@ -10,6 +10,7 @@ import {
   compensateOriginShift,
   RaisedAreaSchema,
   RoomOpeningSchema,
+  RoomSourceSchema,
   RoomStructureSchema,
   RoomZoneSchema,
   spaceToHome,
@@ -19,6 +20,7 @@ import {
   type HomeExterior,
   type RaisedArea,
   type RoomDocument,
+  type RoomSource,
   type RoomZone,
   type Vec2,
 } from '@keyif/scene-schema';
@@ -36,6 +38,7 @@ import {
 } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { homeExteriorOf, parseHomeExteriorInput } from './homes.exterior';
+import { buildingUnitOf, type BuildingUnitView } from './homes.villa';
 import { assertPlacementSolids, assertStairSolids, readHomeSolidInput } from './homes.solids';
 import { buildContents, CONTENTS_OBJECTS_PER_ROOM_READ_MAX, contentsEtag, type ContentsRoomInput, type ContentsSpaceRow, type HomeContentsBody } from './homes.contents';
 import { etagMatches } from '../buildings/buildings.rules';
@@ -89,6 +92,8 @@ export interface HomeSpaceRoomView {
   hasCapturedStairs: boolean;
   /** P3-6l: the room's scanned stairs boxes, geometry and category only (room frame); `[]` when none or unreadable. */
   stairObjects: StairScanObject[];
+  /** P3-2m: how the room was made (CONFIGURATOR_RECT, CONFIGURATOR_POLYGON, TEMPLATE, CAPTURE, ARKIT); absent when the document could not be read. */
+  source?: RoomSource;
   /** True when the stored room document could not be read; geometry and openings are then empty. */
   invalid: boolean;
 }
@@ -173,6 +178,8 @@ export interface HomeDetailView {
   northAngle: number | null;
   /** P3-9 S5: the exterior settings (roof, facade, ground, plot), validated by `HomeExteriorSchema`; null = not set (derived defaults). Detail only: never in the list or a public view. */
   exterior: HomeExterior | null;
+  /** P3-7 S11a: the building this home is a unit of (the caller's own, live) with its live-unit count; null = not a unit of any. Detail only. */
+  buildingUnit: BuildingUnitView | null;
   levels: HomeLevelView[];
   spaces: HomeSpaceView[];
   connections: HomeConnectionView[];
@@ -221,6 +228,8 @@ const RoomGeometrySchema = z.object({
     .catch([]),
   // P3-4: the zones of an open-plan room, read leniently like `structures`.
   zones: RoomZoneSchema.array().nullish().transform((v) => v ?? []).catch([]),
+  // P3-2m: how the room was made (the document's `source`); an unknown or missing value reads as absent.
+  source: RoomSourceSchema.nullish().transform((v) => v ?? undefined).catch(undefined),
   // P3-6k: only the captured objects whose category mentions a stair (see the query); the engine decides what counts.
   stairObjects: z.array(z.unknown()).nullish().transform((v) => v ?? []).catch([]),
 }).transform(({ stairObjects, ...geometry }) => ({ ...geometry, hasCapturedStairs: hasCapturedStairs(stairObjects), stairObjects: stairScanObjectsOf(stairObjects) }));
@@ -228,10 +237,10 @@ export type RoomGeometry = z.infer<typeof RoomGeometrySchema>;
 
 export async function roomGeometries(db: Tx, roomIds: string[]): Promise<Map<string, RoomGeometry | null>> {
   if (roomIds.length === 0) return new Map();
-  const rows = await db.$queryRaw<{ id: string; floor_polygon: unknown; openings: unknown; structure_openings: unknown; structures: unknown; raised_areas: unknown; zones: unknown; stair_objects: unknown }[]>`
+  const rows = await db.$queryRaw<{ id: string; floor_polygon: unknown; openings: unknown; structure_openings: unknown; structures: unknown; raised_areas: unknown; zones: unknown; stair_objects: unknown; source: unknown }[]>`
     SELECT id, document->'floorPolygon' AS floor_polygon, document->'openings' AS openings,
            document->'structureOpenings' AS structure_openings, document->'structures' AS structures,
-           document->'raisedAreas' AS raised_areas, document->'zones' AS zones,
+           document->'raisedAreas' AS raised_areas, document->'zones' AS zones, source::text AS source,
            (SELECT COALESCE(jsonb_agg(jsonb_build_object('category', o->'category', 'rawCategory', o->'rawCategory', 'visible', o->'visible', 'width', o->'width', 'depth', o->'depth', 'height', o->'height', 'position', o->'position', 'rotationY', o->'rotationY')), '[]'::jsonb)
               FROM jsonb_array_elements(CASE WHEN jsonb_typeof(document->'capturedObjects') = 'array' THEN document->'capturedObjects' ELSE '[]'::jsonb END) AS o
              WHERE jsonb_typeof(o) = 'object' AND lower(COALESCE(o->>'category', '')) LIKE '%stair%') AS stair_objects
@@ -244,6 +253,7 @@ export async function roomGeometries(db: Tx, roomIds: string[]): Promise<Map<str
       structures: r.structures,
       raisedAreas: r.raised_areas,
       zones: r.zones,
+      source: r.source,
       stairObjects: r.stair_objects,
     });
     return [r.id, parsed.success ? parsed.data : null];
@@ -280,6 +290,7 @@ export function homeSpaceView(
       structures: doc?.structures ?? [],
       raisedAreas: doc?.raisedAreas ?? [],
       ...(doc?.zones.length ? { zones: doc.zones } : {}),
+      ...(doc?.source ? { source: doc.source } : {}),
       hasCapturedStairs: doc?.hasCapturedStairs ?? false,
       stairObjects: doc?.stairObjects ?? [],
       invalid: doc === null,
@@ -514,6 +525,11 @@ export class HomesService {
       (a, b) => a.level.sortOrder - b.level.sortOrder || a.createdAt.getTime() - b.createdAt.getTime(),
     );
     const geometry = await roomGeometries(db, spaces.map((s) => s.room.id));
+    // P3-7 S11a: one PK lookup of the unit row (own building only), then one indexed count of the building's live units.
+    const unit = await db.buildingUnit.findFirst({ where: { homeId: id, building: { userId } }, select: { buildingId: true } });
+    const liveUnitCount = unit
+      ? await db.buildingUnit.count({ where: { buildingId: unit.buildingId, home: { deletedAt: null, spaces: { some: LIVE_SPACE } } } })
+      : 0;
     return {
       id: home.id,
       name: home.name ?? spaces[0]?.room.name ?? '',
@@ -521,6 +537,7 @@ export class HomesService {
       outerWallThickness: home.outerWallThickness,
       northAngle: home.northAngle,
       exterior: homeExteriorOf(home.exterior),
+      buildingUnit: buildingUnitOf(unit && { buildingId: unit.buildingId, liveUnitCount }),
       levels: home.levels.map(levelView),
       spaces: spaces.map((s) => homeSpaceView(s, geometry.get(s.room.id) ?? null)),
       connections: home.connections.map(connectionView),
@@ -736,6 +753,11 @@ export class HomesService {
       if (!space) throw notFound('Space');
       if (input.levelId !== undefined && !(await tx.homeLevel.count({ where: { id: input.levelId, homeId: id } })))
         throw notFound('Level');
+      // P3-2m: a terrace or garden is an OUTDOOR space; the other kinds would give it walls and a ceiling (a garden is never indoor).
+      const nextType = input.roomType !== undefined ? input.roomType : space.roomType;
+      const nextKind = input.kind ?? space.kind;
+      if ((nextType === 'TERRACE' || nextType === 'GARDEN') && nextKind !== 'OUTDOOR')
+        throw new BadRequestException({ code: 'VALIDATION_FAILED', message: 'A terrace or garden must be an OUTDOOR space.' });
       await tx.homeSpace.update({
         where: { id: spaceId },
         data: {

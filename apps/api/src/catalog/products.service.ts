@@ -24,6 +24,7 @@ import { PUBLIC_PRODUCT_INPUT, PUBLIC_WHERE } from './public-where';
 import { PLATFORM_BINDING_SELECT, placeable, TEMPLATE_REF_SELECT, toTemplateRef } from '../config-lines/template-visibility';
 import { drapeFieldsOf, type AssetDrapeColumns } from './drape';
 import { assembleRecess, currentValidatedAssetOf, CEILING_RECESS_INPUT, CEILING_RECESS_SQL, hasCeilingRecess, NOT_CEILING_RECESS_INPUT } from './recess';
+import { catalogRoomType } from './catalog-room-type';
 import { resolveVisibleProduct } from './slug-redirect';
 
 export { PUBLIC_WHERE };
@@ -155,7 +156,7 @@ export class ProductsService {
     if (q.roomType) {
       conditions.push(Prisma.sql`p.category_id IN (
         WITH RECURSIVE tagged AS (
-          SELECT id, parent_id FROM categories WHERE ${q.roomType}::"RoomType" = ANY(room_types)
+          SELECT id, parent_id FROM categories WHERE ${catalogRoomType(q.roomType)}::"RoomType" = ANY(room_types)
         ), descendants AS (
           SELECT id FROM tagged
           UNION

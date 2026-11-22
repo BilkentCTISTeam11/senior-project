@@ -9,12 +9,15 @@ import { Button } from '../components/ui/Button';
 import { Checkbox } from '../components/ui/Checkbox';
 import { toErrorText } from '../lib/errorText';
 import { DollhouseBoundary } from '../rooms/DollhouseBoundary';
-import { ensureHomeDesignMember, useHomeDesign, useHomeDesignContents, useHomeDesignCost, useHomeDesignsSupported } from '../rooms/homeDesigns.api';
+import { ensureHomeDesignMember, useHomeDesign, useHomeDesignApplySupported, useHomeDesignContents, useHomeDesignCost, useHomeDesignsSupported, type HomeDesignMember } from '../rooms/homeDesigns.api';
+import { BulkFinish } from '../rooms/BulkFinish';
+import type { BulkTarget } from '../rooms/bulkFinishOps';
 import { HomeDesignCostSheet } from '../rooms/HomeDesignCostSheet';
 import { useHome, type HomeDetail } from '../rooms/homes.api';
 import { pageOverviewHome } from '../rooms/overviewHome';
 import { areaCsvFileName } from '../rooms/planExport';
 import { mergeStageParams, parseStageParams, type OverviewState } from '../rooms/overviewStage';
+import { leaveWalkParams, walkChangeParams, walkFromParams, type WalkRequest } from '../rooms/homeWalkUrl';
 
 const HomeOverview = lazy(() => import('../rooms/HomeOverview'));
 
@@ -72,7 +75,7 @@ export function HomeDesignPage() {
   return <SetView home={home} setId={set.data.id} name={set.data.name} members={set.data.members} />;
 }
 
-function SetView({ home, setId, name, members }: { home: HomeDetail; setId: string; name: string; members: { roomId: string; itemCount: number }[] }) {
+function SetView({ home, setId, name, members }: { home: HomeDetail; setId: string; name: string; members: HomeDesignMember[] }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -86,11 +89,17 @@ function SetView({ home, setId, name, members }: { home: HomeDetail; setId: stri
   const overviewHome = useMemo(() => pageOverviewHome(home, viewAngle), [home, viewAngle]);
   const hasOverview = overviewHome.rooms.length > 0;
   const stage = useMemo(() => parseStageParams(searchParams, overviewHome), [overviewHome, searchParams]);
+  const walk = useMemo(() => walkFromParams(searchParams), [searchParams]);
   const goStage = useCallback((next: OverviewState) => {
     const same = next.stage === stage.stage && next.levelId === stage.levelId && next.spaceId === stage.spaceId;
-    if (same) return;
-    setSearchParams(mergeStageParams(searchParams, next), { replace: stage.stage === 'room' && next.stage === 'room' });
-  }, [stage, searchParams, setSearchParams]);
+    if (same && !walk) return;
+    // P3-7 S11d: a stage change leaves the walk (no stale `walk=1` / `at` on a stage address).
+    setSearchParams(leaveWalkParams(mergeStageParams(searchParams, next)), { replace: stage.stage === 'room' && next.stage === 'room' });
+  }, [stage, searchParams, setSearchParams, walk]);
+  // P3-7 S11d: the walk lives in the address; entering is a history entry, a teleport replaces it, leaving deletes `walk` / `at` (and may land on a stage).
+  const goWalk = useCallback((next: WalkRequest | null, exitTo?: OverviewState) => {
+    setSearchParams(walkChangeParams(searchParams, next, exitTo), { replace: next !== null && walk !== null });
+  }, [searchParams, setSearchParams, walk]);
 
   // The set's contents: only for the level or room stage, never the outside (the same rule as the home page's overview).
   const chosenLevel = stage.stage !== 'out' ? stage.levelId : null;
@@ -112,6 +121,10 @@ function SetView({ home, setId, name, members }: { home: HomeDetail; setId: stri
   };
   const roomIds = scopeRoomIds();
   const cost = useHomeDesignCost(setId, roomIds);
+  const applySupported = useHomeDesignApplySupported().supported;
+  // The rooms a bulk finish would touch: the placed rooms of the scope (the API skips unplaced ones the same way); a level goes as the level.
+  const bulkSpaces = spaces.filter((s) => s.placed !== false && (scope.kind === 'home' || (scope.kind === 'level' ? s.levelId === scope.levelId : (roomIds ?? []).includes(s.room.id))));
+  const bulkTarget: BulkTarget = scope.kind === 'level' ? { levelId: scope.levelId, roomIds: bulkSpaces.map((s) => s.room.id) } : { roomIds: bulkSpaces.map((s) => s.room.id) };
   const selectedIds = new Set(scope.kind === 'home' ? spaces.map((s) => s.room.id) : roomIds ?? []);
   const toggle = (roomId: string) => {
     const next = new Set(selectedIds);
@@ -146,7 +159,7 @@ function SetView({ home, setId, name, members }: { home: HomeDetail; setId: stri
         <div data-testid="home-design-stage" aria-label={t('homeDesigns.stageTitle')}>
           <DollhouseBoundary>
             <Suspense fallback={<p className="text-ink-500">{t('common.loading')}</p>}>
-              <HomeOverview home={home} state={stage} onStateChange={goStage} viewAngle={viewAngle} contents={contents} skin={false} />
+              <HomeOverview home={home} state={stage} onStateChange={goStage} viewAngle={viewAngle} contents={contents} skin={false} walk={walk} onWalk={goWalk} />
             </Suspense>
           </DollhouseBoundary>
         </div>
@@ -208,6 +221,10 @@ function SetView({ home, setId, name, members }: { home: HomeDetail; setId: stri
           })}
         </div>
       </section>
+
+      {applySupported && (
+        <BulkFinish setId={setId} target={bulkTarget} rooms={bulkSpaces.map((s) => ({ roomId: s.room.id, name: roomName(s) }))} members={members} roomName={(roomId) => roomNames.get(roomId) || t('homes.kind.ROOM')} />
+      )}
 
       {roomIds !== null && roomIds.length === 0 ? null : cost.isPending ? (
         <p data-testid="home-design-cost-loading" className="text-sm text-ink-500">{t('homeDesigns.cost.loading')}</p>

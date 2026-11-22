@@ -23,12 +23,15 @@ import { PlanExportDialog } from '../rooms/PlanExportDialog';
 import { HomePlacementPanel, PageLeaveGuard, PlacementConfirm } from '../rooms/HomePlacementPanel';
 import { HomeDesignsCard } from '../rooms/HomeDesignsCard';
 import { HomePlanSvg } from '../rooms/HomePlanSvg';
+import { useZoneEditor } from '../rooms/useZoneEditor';
+import { ZonePanel } from '../rooms/ZonePanel';
 import { StairEditorPanel, type StairEditorCloseReason } from '../rooms/StairEditorPanel';
 import { stairCardVisible, StairsCard } from '../rooms/StairsCard';
 import { handleHomeChanged, invalidateAfterHomeRename, renameHome, renameHomeLevel, useHome, useHomeContents, type HomeDetail } from '../rooms/homes.api';
 import { useOverviewContents } from '../rooms/overviewContents';
 import { pageOverviewHome } from '../rooms/overviewHome';
 import { useHomeSpaceVoids } from '../rooms/placementView';
+import { leaveWalkParams, walkChangeParams, walkFromParams, type WalkRequest } from '../rooms/homeWalkUrl';
 import {
   mergeStageParams, parseStageParams,
   type OverviewHome, type OverviewState,
@@ -138,6 +141,9 @@ export function HomeDetailPage() {
   const hasOverview = !!overviewHome && overviewHome.rooms.length > 0;
   const view: View = pickedView === 'overview' && !hasOverview ? 'plan' : pickedView ?? (hasOverview ? 'overview' : 'plan');
   const stage = useMemo(() => (overviewHome ? parseStageParams(searchParams, overviewHome) : null), [overviewHome, searchParams]);
+  const walk = useMemo(() => walkFromParams(searchParams), [searchParams]);
+  // P3-4 S6: zone management of the selected room (drawing only on the plan view, outside the layout and stair modes).
+  const zoneEditor = useZoneEditor({ home, spaceId: selected, canDraw: view === 'plan' && !placing && !stairEdit });
   const showAll = view === '3d' && allLevels && levels.length >= 2;
   // P3-3e-3 S3: the furniture boxes. `?boxes=0` turns them off (the A/B fps check); the classic 3D tab asks for the level it shows (the top
   // level in "Tümü"), only while that tab is open; the overview asks by its stage (see `OverviewTab`).
@@ -157,10 +163,17 @@ export function HomeDetailPage() {
   const goStage = useCallback((next: OverviewState) => {
     if (!stage) return;
     const same = next.stage === stage.stage && next.levelId === stage.levelId && next.spaceId === stage.spaceId;
-    if (same) return;
+    if (same && !walk) return;
     setMenuOpen(false);
-    setSearchParams(mergeStageParams(searchParams, next), { replace: stage.stage === 'room' && next.stage === 'room', state: location.state });
-  }, [stage, searchParams, setSearchParams, location.state]);
+    // P3-7 S11d: a stage change leaves the walk (no stale `walk=1` / `at` on a stage address).
+    setSearchParams(leaveWalkParams(mergeStageParams(searchParams, next)), { replace: stage.stage === 'room' && next.stage === 'room', state: location.state });
+  }, [stage, searchParams, setSearchParams, location.state, walk]);
+  // P3-7 S11d: the walk lives in the address (`walk=1`, `at`). Entering is a history entry (back leaves the walk); a teleport replaces it; leaving
+  // deletes both and may land on a stage in the same step.
+  const goWalk = useCallback((next: WalkRequest | null, exitTo?: OverviewState) => {
+    setMenuOpen(false);
+    setSearchParams(walkChangeParams(searchParams, next, exitTo), { replace: next !== null && walk !== null, state: location.state });
+  }, [searchParams, setSearchParams, location.state, walk]);
 
   // Moving focus to the panel when it opens keeps a keyboard user from tabbing through the whole plan and list.
   // (Not in the layout mode: there the keyboard stays on the plan, where the arrow keys nudge the selected room.)
@@ -315,12 +328,23 @@ export function HomeDetailPage() {
               <>
                 {plan.rooms.some((r) => !r.invalid && r.polygon.length >= 3) && (
                   <div className="mb-2 flex justify-end">
-                    <Button size="sm" variant="secondary" data-testid="home-placement-toggle" disabled={!!stairEdit} onClick={() => { setPlaceBlock(null); setPlacing(true); }}>
+                    <Button size="sm" variant="secondary" data-testid="home-placement-toggle" disabled={!!stairEdit || zoneEditor.drawing} onClick={() => { setPlaceBlock(null); setPlacing(true); }}>
                       <MapPinned className="size-4" aria-hidden />{t('homes.placement.toggle')}
                     </Button>
                   </div>
                 )}
-                <HomePlanSvg key={levelId} home={home} levelId={levelId} selectedSpaceId={selected} onSelect={setSelected} viewAngle={viewAngle} voids={voids} />
+                <HomePlanSvg
+                  key={levelId}
+                  home={home}
+                  levelId={levelId}
+                  selectedSpaceId={selected}
+                  onSelect={zoneEditor.drawing ? undefined : setSelected}
+                  onPlanPoint={zoneEditor.drawing ? zoneEditor.onPlanPoint : undefined}
+                  onPlanHover={zoneEditor.drawing ? zoneEditor.onPlanHover : undefined}
+                  zoneDraw={zoneEditor.overlay}
+                  viewAngle={viewAngle}
+                  voids={voids}
+                />
               </>
             )}
           </div>
@@ -343,6 +367,8 @@ export function HomeDetailPage() {
       overviewHome={overviewHome}
       stage={stage}
       goStage={goStage}
+      walk={walk}
+      goWalk={goWalk}
       viewAngle={viewAngle}
       boxesOn={boxesOn}
       designs={designs.data}
@@ -363,7 +389,7 @@ export function HomeDetailPage() {
       onKeyDown={(event) => {
         if (event.key !== 'Escape') return;
         if (menuOpen && !dialog) setMenuOpen(false);
-        else if (selected && !dialog && !stairEdit) closePanel();
+        else if (selected && !dialog && !stairEdit && !zoneEditor.drawing) closePanel(); // Escape while a zone is drawn cancels the drawing only
       }}
     >
       <Link to={`/rooms${place}`} className="inline-flex items-center gap-1 text-sm text-ink-700 hover:underline"><ArrowLeft className="size-4" aria-hidden />{t('homes.back')}</Link>
@@ -480,6 +506,7 @@ export function HomeDetailPage() {
                     <Edit3 className="size-4" aria-hidden />{t('homes.renameRoom')}
                   </Button>
                 </div>
+                <ZonePanel editor={zoneEditor} />
               </>
             ) : (
               <p className="text-sm text-ink-500">{t('homes.panel.empty')}</p>
@@ -548,6 +575,9 @@ interface OverviewTabProps {
   overviewHome: OverviewHome;
   stage: OverviewState;
   goStage: (next: OverviewState) => void;
+  /** P3-7 S11d: the walk of the address and the way to change it. */
+  walk: WalkRequest | null;
+  goWalk: (next: WalkRequest | null, exitTo?: OverviewState) => void;
   viewAngle: number;
   /** P3-3e-3 S3: false with `?boxes=0`: the overview asks for no furniture boxes. */
   boxesOn: boolean;
@@ -571,7 +601,7 @@ interface OverviewTabProps {
  * a level, and the room card (name, area, design, **Tasarla**, "...") in the room stage. Single column at every width: on a phone the
  * card sits under the 3D view with the page's gutter and sticks to the bottom of the screen.
  */
-function OverviewTab({ home, voids, overviewHome, stage, goStage, viewAngle, boxesOn, designs, designsReady, openReady, menuOpen, setMenuOpen, onDesign, onRename, exterior, skin }: OverviewTabProps) {
+function OverviewTab({ home, voids, overviewHome, stage, goStage, walk, goWalk, viewAngle, boxesOn, designs, designsReady, openReady, menuOpen, setMenuOpen, onDesign, onRename, exterior, skin }: OverviewTabProps) {
   const { t, i18n } = useTranslation();
   const fmt = (n: number) => new Intl.NumberFormat(i18n.resolvedLanguage ?? 'tr', { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(n);
   // P3-3e-3 S3: the furniture boxes of the chosen level; nothing is asked outside (the building stage loads no interiors).
@@ -625,7 +655,7 @@ function OverviewTab({ home, voids, overviewHome, stage, goStage, viewAngle, box
         <div className="mt-3">
           <DollhouseBoundary>
             <Suspense fallback={<p className="text-ink-500">{t('common.loading')}</p>}>
-              <HomeOverview home={home} state={stage} onStateChange={goStage} viewAngle={viewAngle} focusNav contents={contents} exterior={exterior} skin={skin} />
+              <HomeOverview home={home} state={stage} onStateChange={goStage} viewAngle={viewAngle} focusNav contents={contents} exterior={exterior} skin={skin} walk={walk} onWalk={goWalk} />
             </Suspense>
           </DollhouseBoundary>
         </div>

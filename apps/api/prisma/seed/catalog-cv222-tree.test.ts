@@ -382,8 +382,12 @@ describe('CV2-22 frozen tree and generators, releases W0a + W0b (no database)', 
       'CLINIC',
       'SCHOOL',
       'WAREHOUSE',
+      // P3-2m (20261121120000_area_types) appends three after M1; M1's own migration is unchanged.
+      'ENTRANCE',
+      'TERRACE',
+      'GARDEN',
     ]);
-    // The generator's RoomType list is the same 18 values: every frozen room type parses.
+    // Every frozen room type of the generator is one of them.
     for (const c of cv222Tree().categories)
       for (const r of c.roomTypes) expect(values).toContain(r);
   });

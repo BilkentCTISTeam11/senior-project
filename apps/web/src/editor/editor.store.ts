@@ -449,6 +449,8 @@ export interface EditorState extends KitchenSlice {
   designWallsEnabled: boolean;
   /** LV-8g-2 `features.designOpenings` (DESIGN_OPENINGS_ENABLED): the skylight editor shows only while it is on (and `VITE_DESIGN_OPENINGS_EDIT`); a stored skylight always renders. */
   designOpeningsEnabled: boolean;
+  /** LV-8f-4 `features.designWallOpenings` (DESIGN_WALL_OPENINGS_ENABLED): M9 may add a designed window / balcony door (`designWallOpeningsAvailable`); stored ones always render. */
+  designWallOpeningsEnabled: boolean;
   /** LV-8k `features.wallThickness` (WALL_THICKNESS_ENABLED): the "Duvar kalınlığı" field shows only while it is on (and `VITE_WALL_THICKNESS`); a stored thickness always renders. */
   wallThicknessEnabled: boolean;
   /** LV-8g-2: the API's hint whether the room's ceiling is open to the sky (recomputed per design GET); null = an older API. Greys the tool out and gates the sky card; the server stays the authority. */
@@ -648,6 +650,8 @@ export interface EditorState extends KitchenSlice {
     designWallsEnabled?: boolean;
     /** LV-8g-2: `features.designOpenings` and the design's `ceilingExposure`. */
     designOpeningsEnabled?: boolean;
+    /** LV-8f-4: `features.designWallOpenings`. */
+    designWallOpeningsEnabled?: boolean;
     /** LV-8k: `features.wallThickness`. */
     wallThicknessEnabled?: boolean;
     ceilingExposure?: CeilingExposure | null;
@@ -951,7 +955,11 @@ export interface EditorState extends KitchenSlice {
    * `savedScene` is the scene the server stored; it becomes the validation baseline. `sent` is what the request carried:
    * an edit made while the save was in flight leaves the editor dirty (B7), instead of being marked saved unsaved.
    */
-  markSaved: (version: number, savedScene?: SceneDocument, sent?: { scene: SceneDocument; name: string }) => void;
+  /**
+   * Task 68: `forDesignId` is the design the save was started for; when the store holds another design by now (the route
+   * switched and `load()` ran) the result belongs to the old design and nothing changes. Omitted: always applied.
+   */
+  markSaved: (version: number, savedScene?: SceneDocument, sent?: { scene: SceneDocument; name: string }, forDesignId?: string) => void;
   /**
    * CV2-16d0b: the room PATCH rewrote this design on the server (rails and curtains followed a moved window). The editor keeps its own
    * scene (already reconciled by `setRoom`, with any edit made meanwhile) and takes only the new version, so the next autosave does
@@ -4229,6 +4237,7 @@ const state: EditorState = {
   designZonesEnabled: false,
   designWallsEnabled: false,
   designOpeningsEnabled: false,
+  designWallOpeningsEnabled: false,
   wallThicknessEnabled: false,
   ceilingExposure: null,
   layerTarget: null,
@@ -4381,6 +4390,7 @@ const state: EditorState = {
     designZonesEnabled = false,
     designWallsEnabled = false,
     designOpeningsEnabled = false,
+    designWallOpeningsEnabled = false,
     wallThicknessEnabled = false,
     ceilingExposure = null,
     modularCatalog = null,
@@ -4409,6 +4419,8 @@ const state: EditorState = {
       readOnly,
       publicCost: readOnly ? publicCost ?? null : null,
       ...(readOnly ? { sheet: null, cameraMode: 'ORBIT' as const, ...planZoomState(1) } : {}),
+      // Task 68 (G4): a sheet of the previous design does not stay open on another one (first load and a reload of the same design unchanged).
+      ...(get().designId !== null && get().designId !== designId ? { sheet: null } : {}),
       designId,
       roomId,
       name,
@@ -4424,6 +4436,7 @@ const state: EditorState = {
       designZonesEnabled,
       designWallsEnabled,
       designOpeningsEnabled,
+      designWallOpeningsEnabled,
       wallThicknessEnabled,
       ceilingExposure,
       modularCatalog,
@@ -6849,8 +6862,9 @@ const state: EditorState = {
       validation: validateEditorScene(room, next, products, get().validationBaseline, get().surfaceValidationBaseline, get().customFurnitureBaseline),
     });
   },
-  markSaved: (version, savedScene, sent) =>
+  markSaved: (version, savedScene, sent, forDesignId) =>
     set((s) => {
+      if (forDesignId !== undefined && s.designId !== forDesignId) return s;
       // The server compares the next save with what it stored now, so the editor does too.
       const validationBaseline = previousAnchorsOf(savedScene ?? s.scene ?? { items: [] });
       const surfaceValidationBaseline = savedScene ? previousSurfaceBindingsOf(savedScene) : s.surfaceValidationBaseline;

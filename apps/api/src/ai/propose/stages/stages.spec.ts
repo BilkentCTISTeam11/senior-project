@@ -14,10 +14,10 @@ import { candidateRow, selectionMessage, selectionParser, selectionPrefix, selec
 const styles = ['loft', 'skandinav tarzı']; // catalogue tags beyond the curated vocabulary
 
 describe('provider schemas', () => {
-  it('brief: pinned by a snapshot, 0 union-typed and 0 optional parameters, no nullable field', () => {
+  it('brief: pinned by a snapshot, 0 union-typed and 1 optional material preference, no nullable field', () => {
     const { provider } = briefStage([]); // the curated vocabulary alone
     expect(provider.unionParams).toBe(0);
-    expect(provider.optionalParams).toBe(0);
+    expect(provider.optionalParams).toBe(1);
     expect(JSON.stringify(provider.schema)).not.toContain('"null"');
     expect(provider.schema).toMatchSnapshot();
   });
@@ -55,8 +55,10 @@ describe('provider schemas', () => {
     // AI-17: "maxNewItems is an upper limit, not a goal" (AI-16 hash 40bdde82…): cached briefs miss once.
     // AI-20a0: count 1-16 with the several-tables example, existing categories planned again only for more, the named rule (AI-17
     // hash 4b3c614c…): cached briefs miss once (owner accepted).
-    // Update deliberately.
-    expect(createHash('sha256').update(briefPrefix()).digest('hex')).toBe('8012baf3151279a64c3727c22f52c576432871dc04daf780fc58db0efaf95de5');
+    // P3-2m review L3: ENTRANCE, GARDEN and TERRACE joined the ROOM TYPES line (AI-20a0 hash 8012baf3…): cached briefs miss once.
+    // AI-24: photo trust/geometry restrictions and bounded material preferences join the prefix (main hash 1058c93c… before it);
+    // text brief cache keys change once. Photo briefs bypass the cache entirely. Update deliberately.
+    expect(createHash('sha256').update(briefPrefix()).digest('hex')).toBe('50e459ac2cf8a1e041a90474ed1ace35fa9a690c226cb06d53c5e8ff80a97003');
     expect(briefPrefix()).toContain('"count" is the number of identical items (1 to 16).');
     expect(briefPrefix()).toContain('Never plan a category the user has pinned ("pinned"). Do not plan a category the user already has in the room ("existing"), except when the user explicitly asks for more of it or for an additional or larger table or seating group that needs more of it');
     expect(briefPrefix()).toContain('Replacing, restyling or renewing an item never adds more of a category already in "existing".');
@@ -544,13 +546,13 @@ describe('AI-07 E10e-b brief prompt, EXAMPLE and block 1 capacity', () => {
 describe('AI-12 F4: the off-topic guard of the brief stage', () => {
   const { zod, provider } = briefStage([]);
   const ok = JSON.parse(briefPrefix().split('EXAMPLE OUTPUT:\n')[1]!.split('\n')[0]!) as Brief;
-  it('onTopic is a required boolean and the FIRST property; still 0 union and 0 optional parameters', () => {
+  it('onTopic is required and FIRST; 0 union and 1 optional material preference', () => {
     const schema = provider.schema as { required: string[]; properties: Record<string, { type: string }> };
     expect(schema.required[0]).toBe('onTopic');
     expect(Object.keys(schema.properties)[0]).toBe('onTopic');
     expect(schema.properties.onTopic).toEqual({ type: 'boolean' });
     expect(provider.unionParams).toBe(0);
-    expect(provider.optionalParams).toBe(0);
+    expect(provider.optionalParams).toBe(1);
   });
   it('the strict schema rejects a brief without onTopic or with a non-boolean onTopic', () => {
     const { onTopic: _o, ...without } = ok;

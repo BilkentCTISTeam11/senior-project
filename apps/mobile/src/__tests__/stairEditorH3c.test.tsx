@@ -88,7 +88,7 @@ beforeEach(async () => {
   (client.GET as jest.Mock).mockResolvedValue(ok([]));
   await i18n.changeLanguage('tr');
 });
-afterEach(async () => { await cleanup(); queryClient.clear(); jest.restoreAllMocks(); });
+afterEach(async () => { await cleanup(); await i18n.changeLanguage('tr'); queryClient.clear(); jest.restoreAllMocks(); });
 
 describe('h3.1 3B level chips', () => {
   const to3d = async (screen: Screen) => { await press(screen, 'stair-preview-3d'); await waitFor(() => expect(mockWeb.mounts).toBe(1)); };
@@ -125,6 +125,7 @@ describe('h3.1 3B level chips', () => {
     const screen = await open(tall());
     await to3d(screen);
     await press(screen, 'stair-level-chip-l3');
+    await waitFor(() => expect(drafts()).toHaveLength(1)); // let the debounced draft of entering 3B go out first, so it cannot land after the clear
     mockSend.mockClear();
     await act(async () => { (mockWeb.props!.onReady as () => void)(); });
     expect(views()).toHaveLength(1);
@@ -328,7 +329,7 @@ describe('h3.2 plan: frozen fit, drag, scroll lock, hint', () => {
   });
 
   it('the hint reads in English too', async () => {
-    await i18n.changeLanguage('en');
+    await act(async () => { await i18n.changeLanguage('en'); });
     const screen = await open(homeOf());
     expect(screen.getByTestId('stair-drag-hint').props.children).toBe('Drag the stair with your finger');
   });
@@ -463,7 +464,7 @@ describe('h3.3 warnings and info', () => {
   });
 
   it('the info rows read in English', async () => {
-    await i18n.changeLanguage('en');
+    await act(async () => { await i18n.changeLanguage('en'); });
     const screen = await open(lowHome(), 'c9');
     expect(within(screen.getByTestId('stair-info-STAIR_FLOOR_MISMATCH')).getByText('The lower room is recorded 1.03 m below the floor of its storey.')).toBeTruthy();
     expect(screen.getByText('Align to floor')).toBeTruthy();
@@ -506,7 +507,7 @@ describe('h3.4 diagrams and controls', () => {
     await press(screen, 'stair-type-STRAIGHT');
     expect(within(screen.getByTestId('stair-rail-inner')).getByText('Sol')).toBeTruthy();
     expect(within(screen.getByTestId('stair-rail-outer')).getByText('Sağ')).toBeTruthy();
-    await i18n.changeLanguage('en');
+    await act(async () => { await i18n.changeLanguage('en'); });
     const en_ = await open(homeWith(v2('L')));
     expect(within(en_.getAllByTestId('stair-rail-inner').at(-1)!).getByText('Inner (well side)')).toBeTruthy();
   });
@@ -541,7 +542,7 @@ describe('h3.4 diagrams and controls', () => {
     const screen = await open(homeWith(v2('U')));
     await press(screen, 'stair-help-riserCount');
     expect(screen.getByTestId('stair-help-text-riserCount').props.children).toBe('Basamak sayısı arttıkça her basamağın yüksekliği (rıht) azalır. İki kat arasındaki fark bu sayıya bölünür.');
-    await i18n.changeLanguage('en');
+    await act(async () => { await i18n.changeLanguage('en'); });
     const e = await open(homeWith(v2('U')));
     await press(e, 'stair-help-flightGap');
     expect(e.getByTestId('stair-help-text-flightGap').props.children).toBe('On a U stair, the empty space between the up flight and the return flight.');
@@ -621,7 +622,7 @@ describe('notes summary under the plan and inline placement notes', () => {
     expect(summary.props.accessibilityRole).toBe('button');
     expect(summary.props.accessibilityLabel).toBe(`Bu merdiven için ${count} not. İlki: Merdiven bu alana sığmıyor.`);
     await cleanup();
-    await i18n.changeLanguage('en');
+    await act(async () => { await i18n.changeLanguage('en'); });
     const en = await open(badHome(), 'c9');
     expect(textOf(en, 'stair-summary-text')).toBe(`⚠ ${count} notes · The staircase does not fit in this space`);
     expect(en.getByTestId('stair-summary').props.accessibilityLabel).toBe(`${count} notes about this staircase. First: The staircase does not fit in this space.`);
@@ -721,7 +722,7 @@ describe('railing in a wall (RAILING_IN_WALL)', () => {
   });
 
   it('English texts; the button is rendered once, in Placement', async () => {
-    await i18n.changeLanguage('en');
+    await act(async () => { await i18n.changeLanguage('en'); });
     const screen = await open(evim());
     expect(screen.getByTestId('stair-warning-RAILING_IN_WALL').props.children).toBe('The railing runs into or behind a wall.');
     expect(screen.getAllByText('Detect walls automatically')).toHaveLength(1);

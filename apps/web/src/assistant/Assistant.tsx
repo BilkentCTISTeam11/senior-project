@@ -4,7 +4,6 @@ import {
   ArrowDown,
   ArrowUp,
   ArrowUpRight,
-  Check,
   ChevronDown,
   History,
   ImagePlus,
@@ -12,12 +11,9 @@ import {
   X,
   Lock,
   Plus,
-  Scale,
-  Sofa,
   Sparkles,
   Square,
   Trash2,
-  Wallet,
 } from 'lucide-react';
 import { Link } from 'react-router';
 import { z } from 'zod';
@@ -44,7 +40,7 @@ import {
   type StoreMap,
 } from './chat.api';
 import { readChatEvents, type ChatEvent } from './sse';
-import { ctaPrimary, ctaSecondary, safeImage } from './styles';
+import { ctaPrimary, ctaSecondary, ctaText, safeImage } from './styles';
 import { DictationControl } from './DictationControl';
 import { useDictation } from './useDictation';
 
@@ -66,6 +62,7 @@ function upgradeDetails(data: unknown): UpgradeDetails {
 }
 const modes: ChatMode[] = ['auto', 'fast', 'balanced', 'strong'];
 const toolNames: readonly string[] = CHAT_TOOL_NAMES;
+const retryableErrors = new Set(['CHAT_FAILED', 'CHAT_TIMEOUT', 'CHAT_RATE_LIMITED', 'CHAT_BUSY']);
 interface ConversationPage {
   items: Conversation[];
   page: number;
@@ -160,11 +157,11 @@ function AssistantSession({
     clearPhoto();
     if (!file || !authenticated || !imageConsent) return;
     if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
-      setError('IMAGE_INVALID');
+      reportError('IMAGE_INVALID');
       return;
     }
     if (!file.size || file.size > 4 * 1024 * 1024) {
-      setError('IMAGE_TOO_LARGE');
+      reportError('IMAGE_TOO_LARGE');
       return;
     }
     const generation = photoGeneration.current;
@@ -178,13 +175,13 @@ function AssistantSession({
       const prefix = `data:${file.type};base64,`;
       if (value.startsWith(prefix) && value.length > prefix.length)
         setPhoto({ mediaType: file.type, data: value.slice(prefix.length) });
-      else setError('IMAGE_INVALID');
+      else reportError('IMAGE_INVALID');
       setReadingPhoto(false);
       photoReader.current = null;
     };
     reader.onerror = () => {
       if (generation !== photoGeneration.current) return;
-      setError('IMAGE_INVALID');
+      reportError('IMAGE_INVALID');
       setReadingPhoto(false);
       photoReader.current = null;
     };
@@ -199,8 +196,24 @@ function AssistantSession({
   );
   const [mode, setMode] = useState<ChatMode>(authenticated ? 'auto' : 'fast');
   const [busy, setBusy] = useState(false);
+  const [stopped, setStopped] = useState(false);
+  const [stoppedMessageId, setStoppedMessageId] = useState<string | null>(null);
+  const [resend, setResend] = useState<{ text: string; code: string | null } | null>(null);
+  const lastSend = useRef<{ text: string } | null>(null);
+  const turnRow = useRef<string | null>(null);
+  const currentMessages = useRef(messages);
+  useEffect(() => { currentMessages.current = messages; }, [messages]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  function reportError(code: string) {
+    setResend(null);
+    setError(code);
+  }
+  useEffect(() => {
+    // Clear retry context when its banner is dismissed, as required by AP-01a.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (error === null) setResend((previous) => previous?.code ? null : previous);
+  }, [error]);
   const [upgradeInfo, setUpgradeInfo] = useState<UpgradeDetails>({});
   const [notice, setNotice] = useState<string | null>(null);
   const [tools, setTools] = useState<Record<string, string>>({});
@@ -274,7 +287,7 @@ function AssistantSession({
         }
       } catch (failure) {
         if (!init.signal.aborted)
-          setError(failure instanceof ChatApiError ? failure.code : 'CHAT_FAILED');
+          reportError(failure instanceof ChatApiError ? failure.code : 'CHAT_FAILED');
       } finally {
         if (!init.signal.aborted) setLoading(false);
       }
@@ -322,6 +335,10 @@ function AssistantSession({
     return next;
   }
   function reset() {
+    setStopped(false);
+    setResend(null);
+    lastSend.current = null;
+    turnRow.current = null;
     dictation.cancel();
     panel?.onHome?.();
     active.current?.abort();
@@ -341,6 +358,10 @@ function AssistantSession({
     setTier(null);
   }
   async function select(id: string) {
+    setStopped(false);
+    setResend(null);
+    lastSend.current = null;
+    turnRow.current = null;
     dictation.cancel();
     panel?.onChat();
     stuck.current = true;
@@ -360,7 +381,7 @@ function AssistantSession({
       await loadConversation(id, run.signal);
     } catch (failure) {
       if (!run.signal.aborted)
-        setError(failure instanceof ChatApiError ? failure.code : 'CHAT_FAILED');
+        reportError(failure instanceof ChatApiError ? failure.code : 'CHAT_FAILED');
     } finally {
       if (!run.signal.aborted) setLoading(false);
     }
@@ -371,6 +392,10 @@ function AssistantSession({
     setBusy(false);
     setLoading(false);
     if (id === conversation) {
+      setStopped(false);
+      setResend(null);
+      lastSend.current = null;
+      turnRow.current = null;
       rememberConversation(null);
       setMessages([]);
     }
@@ -384,7 +409,7 @@ function AssistantSession({
       if (!run.signal.aborted) await list(run.signal);
     } catch (failure) {
       if (!run.signal.aborted)
-        setError(failure instanceof ChatApiError ? failure.code : 'CHAT_FAILED');
+        reportError(failure instanceof ChatApiError ? failure.code : 'CHAT_FAILED');
     }
   }
   const allowed = config?.enabled && (authenticated ? status?.enabled : config.anonymousEnabled);
@@ -393,11 +418,13 @@ function AssistantSession({
     enabled: dictationEnabled, language: dictationLanguage,
     onText: (text) => setInput((draft) => `${draft}${draft && !/\s$/.test(draft) ? ' ' : ''}${text}`.slice(0, 4000)),
   });
-  async function send(event?: FormEvent, prompt?: string) {
+  async function send(event?: FormEvent, prompt?: string, retry = false) {
     event?.preventDefault();
-    const attachedPhoto = authenticated && imageConsent ? photo : null;
+    const attachedPhoto = !retry && authenticated && imageConsent ? photo : null;
     const text = (prompt ?? input).trim() || (attachedPhoto ? t('assistant.photo.prompt') : '');
     if (!text || text.length > 4000 || busy || loading || readingPhoto || !allowed) return;
+    setStopped(false);
+    setResend(null);
     panel?.onChat();
     if (authenticated && mode !== 'auto' && !status?.tiers.includes(mode)) {
       setError('CHAT_UPGRADE_REQUIRED');
@@ -421,13 +448,17 @@ function AssistantSession({
       setError('CHAT_TOO_LONG');
       return;
     }
+    lastSend.current = attachedPhoto ? null : { text };
+    turnRow.current = assistantId;
     setBusy(true);
     setError(null);
     setUpgradeInfo({});
     setNotice(null);
     setTools({});
-    setInput('');
-    clearPhoto();
+    if (!retry) {
+      setInput('');
+      clearPhoto();
+    }
     let terminal = false;
     const update = (fn: (row: ChatMessage) => ChatMessage) => {
       if (!run.signal.aborted)
@@ -555,7 +586,10 @@ function AssistantSession({
         if (name === 'error') {
           if (typeof data.code === 'string') endChatSessionIfRevoked(data.code);
           terminal = true;
-          setError(typeof data.code === 'string' ? data.code : 'CHAT_FAILED');
+          turnRow.current = null;
+          const code = typeof data.code === 'string' ? data.code : 'CHAT_FAILED';
+          setError(code);
+          setResend(lastSend.current && retryableErrors.has(code) ? { text: lastSend.current.text, code } : null);
           setUpgradeInfo(upgradeDetails(data));
           update((row) => ({
             ...row,
@@ -564,14 +598,24 @@ function AssistantSession({
             modular: undefined,
           }));
         }
-        if (name === 'done') terminal = true;
+        if (name === 'done') {
+          terminal = true;
+          // Transport may stay open after done; Stop must not interrupt a completed turn.
+          turnRow.current = null;
+        }
       };
       await readChatEvents(response.body, receive, run.signal);
       if (!terminal && !run.signal.aborted) throw new ChatApiError('CHAT_FAILED');
+      if (!run.signal.aborted) {
+        setBusy(false);
+        setTools({});
+      }
       if (authenticated && !run.signal.aborted) await list(run.signal).catch(() => undefined);
     } catch (failure) {
       if (!run.signal.aborted) {
-        setError(failure instanceof ChatApiError ? failure.code : 'CHAT_FAILED');
+        const code = failure instanceof ChatApiError ? failure.code : 'CHAT_FAILED';
+        setError(code);
+        setResend(lastSend.current && retryableErrors.has(code) ? { text: lastSend.current.text, code } : null);
         update((row) => ({
           ...row,
           truncated: Boolean(row.text),
@@ -582,7 +626,8 @@ function AssistantSession({
     } finally {
       if (!run.signal.aborted) {
         setBusy(false);
-        editor.current?.focus();
+        const focused = document.activeElement;
+        if (!focused || focused === document.body || editor.current?.form?.contains(focused)) editor.current?.focus();
       }
     }
   }
@@ -622,7 +667,6 @@ function AssistantSession({
     errorKey === 'AI_RATE_LIMITED' ||
     errorKey === 'CHAT_TOO_LONG' ||
     String(errorKey).startsWith('IMAGE');
-  const promptIcons = { chairs: Sofa, compare: Scale, budget: Wallet } as const;
   const lockedMode = (value: ChatMode) =>
     !authenticated ? value !== 'fast' : value !== 'auto' && !status?.tiers.includes(value);
   const canContinueFast =
@@ -660,7 +704,7 @@ function AssistantSession({
       <HeaderElement role={panel ? 'toolbar' : undefined} aria-label={panel ? t('assistant.title') : undefined} className={`flex shrink-0 items-center gap-3 px-4 ${panel ? `ai-panel-toolbar h-16 ${panel.fullPage ? 'max-md:h-14 md:col-start-1 md:row-span-2 md:row-start-1 md:h-auto md:flex-col md:items-stretch md:gap-0 md:self-start md:px-8 md:pb-6 md:pt-12 lg:px-10' : ''}` : 'h-14 border-b border-ink-100'}`}>
         {panel?.fullPage && <>
           <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-ink-50 md:hidden"><Sparkles aria-hidden className="size-4" /></span>
-          <p aria-hidden className="text-[15px] font-semibold text-ink-950 md:hidden">{t('assistant.title')}</p>
+          <p aria-hidden className="text-base font-semibold text-ink-950 md:hidden">{t('assistant.title')}</p>
           {panel.aside && <div aria-hidden className="hidden md:block">{panel.aside}</div>}
         </>}
         {!panel && <>
@@ -668,7 +712,7 @@ function AssistantSession({
           <Sparkles aria-hidden className="size-4" />
         </span>
         <div className="flex min-w-0 flex-col">
-          <p className="text-[15px] font-semibold leading-tight text-ink-950">
+          <p className="text-base font-semibold leading-tight text-ink-950">
             {t('assistant.title')}
           </p>
           <p className="truncate text-xs text-ink-500 max-sm:hidden">{t('assistant.subtitle')}</p>
@@ -723,7 +767,7 @@ function AssistantSession({
                         </button>
                         <button
                           disabled={busy}
-                          className="flex size-10 shrink-0 items-center justify-center rounded-lg text-ink-500 hover:bg-danger-600/10 hover:text-danger-600 focus-visible:opacity-100 disabled:opacity-40 group-focus-within/item:opacity-100 group-hover/item:opacity-100 [@media(hover:hover)]:opacity-0"
+                          className="flex size-11 shrink-0 items-center justify-center rounded-lg text-ink-500 hover:bg-danger-600/10 hover:text-danger-600 focus-visible:opacity-100 disabled:opacity-40 group-focus-within/item:opacity-100 group-hover/item:opacity-100 [@media(hover:hover)]:opacity-0"
                           aria-label={t('assistant.deleteTitle', {
                             title: row.title || t('assistant.untitled'),
                           })}
@@ -745,11 +789,11 @@ function AssistantSession({
                 {hasMore && (
                   <button
                     disabled={busy || loading}
-                    className="mt-1 h-10 w-full rounded-lg text-sm font-medium text-emerald-600 hover:bg-emerald-100 disabled:opacity-50"
+                    className="mt-1 h-11 w-full rounded-lg text-sm font-medium text-emerald-600 hover:bg-emerald-100 disabled:opacity-50"
                     onClick={() => {
                       const run = start();
                       void list(run.signal, page + 1, true).catch(() => {
-                        if (!run.signal.aborted) setError('CHAT_FAILED');
+                        if (!run.signal.aborted) reportError('CHAT_FAILED');
                       });
                     }}
                   >
@@ -798,32 +842,25 @@ function AssistantSession({
               </div>
             )}
             {!loading && !messages.length && (
-              <div className="my-auto flex flex-col items-center text-center">
-                <span className="flex size-12 items-center justify-center rounded-2xl bg-emerald-100 text-emerald-600">
-                  <Sparkles aria-hidden className="size-6" />
-                </span>
-                <h2 className="mt-4 text-xl font-semibold tracking-tight text-ink-950 sm:text-2xl">
+              <div className="ai-welcome relative isolate my-auto flex flex-col items-start py-6 text-left">
+                {/* One soft, static copper cloud ties the welcome to the chat haze; decorative only. */}
+                <span aria-hidden className="pointer-events-none absolute -left-8 -top-10 -z-10 size-60 rounded-full bg-ai-bubble/[0.13] blur-3xl" />
+                <h2 className="ai-welcome-item max-w-[18ch] font-display text-[30px] font-semibold leading-[1.08] tracking-[-0.03em] text-ink-950 [font-optical-sizing:auto] [text-wrap:balance] sm:max-w-[22ch] sm:text-4xl">
                   {t('assistant.welcome')}
                 </h2>
-                <p className="mt-2 max-w-sm text-sm text-ink-700">{t('assistant.intro')}</p>
+                <p className="ai-welcome-item mt-3 max-w-md text-chat text-ink-700 [text-wrap:balance]">{t('assistant.intro')}</p>
                 {allowed && (
-                  <div className="mt-6 flex w-full max-w-md flex-col gap-2">
-                    {(['chairs', 'compare', 'budget'] as const).map((key) => {
-                      const Icon = promptIcons[key];
-                      return (
-                        <button
-                          key={key}
-                          className={`group flex items-center gap-3 rounded-xl border border-ink-200 bg-white px-3 py-3 text-left text-sm font-medium text-ink-900 transition-colors hover:border-ink-300 hover:bg-ink-50 ${focusRing}`}
-                          onClick={() => void send(undefined, t(`assistant.prompts.${key}`))}
-                        >
-                          <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-emerald-100 text-emerald-600">
-                            <Icon aria-hidden className="size-4" />
-                          </span>
-                          <span className="min-w-0 flex-1">{t(`assistant.prompts.${key}`)}</span>
-                          <ArrowUpRight aria-hidden className="size-4 shrink-0 text-ink-500" />
-                        </button>
-                      );
-                    })}
+                  <div className="mt-7 flex flex-wrap gap-2.5">
+                    {(['chairs', 'compare', 'budget'] as const).map((key) => (
+                      <button
+                        key={key}
+                        type="button"
+                        className={`ai-glass-btn ai-welcome-item min-h-11 cursor-pointer rounded-[1.375rem] px-4 py-2.5 text-left text-sm font-medium leading-snug ${focusRing}`}
+                        onClick={() => void send(undefined, t(`assistant.prompts.${key}`))}
+                      >
+                        {t(`assistant.prompts.${key}`)}
+                      </button>
+                    ))}
                   </div>
                 )}
               </div>
@@ -832,7 +869,7 @@ function AssistantSession({
               row.role === 'user' ? (
                 <article key={row.id} data-role="user" className={`flex justify-end ${row.fresh ? 'chat-send-in' : ''}`}>
                   <p className="sr-only">{t('assistant.you')}</p>
-                  <div className={`max-w-[85%] ${panel?.fullPage ? 'ai-haze-user' : ''} rounded-2xl rounded-br-md bg-emerald-600 px-4 py-2.5 text-[15px] leading-relaxed text-white shadow-sm`}>
+                  <div className={`max-w-[85%] ${panel?.fullPage ? 'ai-haze-user' : ''} rounded-2xl rounded-br-md bg-emerald-600 px-4 py-2.5 text-chat text-white shadow-sm`}>
                     <ChatText text={row.text} products={row.products} variant="user" />
                   </div>
                 </article>
@@ -850,10 +887,10 @@ function AssistantSession({
                     )}
                   </p>
                   {/* The copper bubble appears only once text exists; while waiting, only the "preparing an answer" row shimmers. */}
-                  {row.text.trim() !== '' && <div data-testid="assistant-text-bubble" className={`max-w-[90%] ${panel?.fullPage ? 'ai-haze-ai' : ''} rounded-2xl rounded-bl-md bg-ai-bubble px-4 py-3 text-[15.5px] font-medium leading-relaxed text-ai-bubble-ink shadow-sm`}>
+                  {row.text.trim() !== '' && <div data-testid="assistant-text-bubble" className={`max-w-[90%] ${panel?.fullPage ? 'ai-haze-ai' : ''} rounded-2xl rounded-bl-md bg-ai-bubble px-4 py-3 font-medium text-ai-bubble-ink shadow-sm`}>
                     <ChatText text={row.text} products={row.products} variant="assistant" />
                   </div>}
-                  {row.truncated && (
+                  {row.truncated && !(stopped && row.id === stoppedMessageId) && (
                     <p className="mt-2 flex items-center gap-1.5 text-xs text-ink-700">
                       <AlertCircle aria-hidden className="size-3.5 shrink-0 text-warning-600" />
                       {t('assistant.partial')}
@@ -886,7 +923,7 @@ function AssistantSession({
                           )}
                           <div className="flex flex-1 flex-col p-3">
                             <Link
-                              className="line-clamp-2 min-h-[2.6rem] text-[15px] font-semibold leading-snug text-ink-950 after:absolute after:inset-0 hover:text-emerald-600"
+                              className="line-clamp-2 min-h-[2.6rem] text-base font-semibold leading-snug text-ink-950 after:absolute after:inset-0 hover:text-emerald-600"
                               to={`/p/${encodeURIComponent(product.slug)}`}
                             >
                               {product.name}
@@ -916,7 +953,7 @@ function AssistantSession({
                 </article>
               ),
             )}
-            {(busy || Object.keys(tools).length > 0) && (
+            {busy && (
               <div className="flex flex-wrap items-center gap-2">
                 {busy && (!streaming || messages[messages.length - 1]?.text.trim() === '') && (
                   <p role="status" className="flex items-center gap-2 text-sm text-ink-700">
@@ -924,34 +961,37 @@ function AssistantSession({
                     {t('assistant.thinking')}
                   </p>
                 )}
-                {Object.entries(tools).map(([name, state]) => (
+                {Object.entries(tools).filter(([, state]) => state !== 'done').map(([name, state]) => (
                   <p
                     key={name}
                     className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs ${
                       state === 'started'
                         ? 'border-emerald-400/40 bg-emerald-100 text-ink-900'
-                        : state === 'done'
-                          ? 'border-ink-200 bg-ink-50 text-ink-700'
-                          : 'border-danger-600/30 bg-danger-600/10 text-ink-900'
+                        : 'border-danger-600/30 bg-danger-600/10 text-ink-900'
                     }`}
                     role="status"
                   >
                     {state === 'started' ? (
                       <SkeletonBar className="h-3 w-8" />
-                    ) : state === 'done' ? (
-                      <Check aria-hidden className="size-3.5 text-success-600" />
                     ) : (
                       <AlertCircle aria-hidden className="size-3.5 text-danger-600" />
                     )}
                     {toolLabel(t, name)}
-                    {state === 'done' ? (
-                      <span className="sr-only"> · {toolStatusLabel(t, state)}</span>
-                    ) : (
-                      <> · {toolStatusLabel(t, state)}</>
-                    )}
+                    <> · {toolStatusLabel(t, state)}</>
                   </p>
                 ))}
               </div>
+            )}
+            {stopped && !busy && (
+              <p className="text-sm text-ink-700">
+                {t('assistant.stopped')}
+                {resend && <>
+                  <span aria-hidden> · </span>
+                  <button type="button" className={`inline-flex min-h-11 items-center px-2 text-sm font-semibold text-emerald-700 hover:underline ${focusRing}`} onClick={() => void send(undefined, resend.text, true)}>
+                    {t('assistant.retry')}
+                  </button>
+                </>}
+              </p>
             )}
             {notice && (
               <p
@@ -977,6 +1017,11 @@ function AssistantSession({
                 />
                 <div className="min-w-0">
                   <p>{t(`assistant.errors.${errorKey}`)}</p>
+                  {resend && resend.code === error && !busy && (
+                    <button type="button" className={`${ctaSecondary} mt-2`} onClick={() => void send(undefined, resend.text, true)}>
+                      {t('assistant.retry')}
+                    </button>
+                  )}
                   {errorKey === 'CHAT_TOO_LONG' && (
                     <button type="button" className={`${ctaSecondary} mt-2`} onClick={reset}>
                       {t('assistant.new')}
@@ -1015,7 +1060,7 @@ function AssistantSession({
                   </Link>
                   {canContinueFast && (
                     <button
-                      className={ctaSecondary}
+                      className={ctaText}
                       onClick={() => {
                         setMode('fast');
                         setError(null);
@@ -1051,7 +1096,7 @@ function AssistantSession({
         {showJump && panel?.view !== 'home' && (
           <button
             type="button"
-            className={`absolute bottom-3 left-1/2 z-[2] inline-flex h-9 -translate-x-1/2 items-center gap-1.5 rounded-full border border-ink-200 bg-white px-3 text-xs font-medium text-ink-900 shadow-sm hover:bg-ink-50 ${focusRing}`}
+            className={`absolute bottom-3 left-1/2 z-[2] inline-flex h-9 -translate-x-1/2 before:absolute before:-inset-y-1 before:inset-x-0 before:content-[''] items-center gap-1.5 rounded-full border border-ink-200 bg-white px-3 text-xs font-medium text-ink-900 shadow-sm hover:bg-ink-50 ${focusRing}`}
             onClick={() => {
               const box = log.current;
               if (box) box.scrollTop = box.scrollHeight;
@@ -1089,7 +1134,7 @@ function AssistantSession({
                   {imageConsent && (
                     <div className="mt-3 flex flex-wrap items-center gap-3">
                       <label
-                        className={`ai-chip inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full px-3 text-xs font-medium text-ink-900 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-emerald-600 ${busy || loading ? 'pointer-events-none opacity-50' : ''}`}
+                        className={`ai-chip inline-flex h-9 max-sm:h-11 cursor-pointer items-center gap-1.5 rounded-full px-3 text-xs font-medium text-ink-900 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-emerald-600 ${busy || loading ? 'pointer-events-none opacity-50' : ''}`}
                       >
                         <ImagePlus aria-hidden className="size-4" />
                         {t('assistant.photo.attach')}
@@ -1140,10 +1185,11 @@ function AssistantSession({
                 maxLength={4000}
                 rows={1}
                 placeholder={t('assistant.input')}
-                className="block max-h-40 min-h-11 w-full resize-none bg-transparent px-3 py-2.5 text-[15px] leading-relaxed text-ink-950 [field-sizing:content] placeholder:text-ink-500 focus:outline-none max-sm:text-base"
-                disabled={busy || loading}
+                className="block max-h-40 min-h-11 w-full resize-none bg-transparent px-3 py-2.5 text-chat text-ink-950 [field-sizing:content] placeholder:text-ink-500 focus:outline-none"
+                disabled={loading}
                 onKeyDown={(event) => {
                   if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                    if (busy) { event.preventDefault(); return; }
                     event.preventDefault();
                     void send();
                   }
@@ -1152,7 +1198,7 @@ function AssistantSession({
               {dictation.state !== 'idle' && <p role="status" className="px-3 py-1 text-xs text-emerald-700">{t(`assistant.dictation.${dictation.state}`)}</p>}
               {dictation.interim && <p aria-label={t('assistant.dictation.interim')} className="max-h-16 overflow-auto px-3 py-1 text-xs text-ink-500">{dictation.interim}</p>}
               {dictation.error && <p role="status" className="px-3 py-1 text-xs text-danger-600">{t(`assistant.dictation.errors.${dictation.error}`)}</p>}
-              <div className="flex items-center gap-1 px-0.5 pt-1">
+              <div className="flex min-w-0 items-center gap-1 px-0.5 pt-1">
                 {panel?.actions ? (
                   <details ref={actionsBox} className="relative" onClick={(event) => {
                     if (event.target instanceof Element && event.target.closest('button')) event.currentTarget.open = false;
@@ -1186,11 +1232,11 @@ function AssistantSession({
                     <ImagePlus aria-hidden className="size-5" />
                   </button>
                 ))}
-                <div className="flex min-w-0 items-center gap-2">
+                <div className="flex min-w-0 flex-1 items-center gap-2">
                   <label className="sr-only" htmlFor="assistant-mode">
                     {t('assistant.mode')}
                   </label>
-                  <div className="relative">
+                  <div className="relative min-w-0 max-w-full">
                     {modeLocked && (
                       <Lock
                         aria-hidden
@@ -1202,11 +1248,12 @@ function AssistantSession({
                       id="assistant-mode"
                       value={mode}
                       disabled={busy}
-                      className={`ai-chip h-9 cursor-pointer appearance-none rounded-full border-0 text-xs font-medium text-ink-900 focus:outline-none disabled:cursor-default disabled:opacity-50 ${modeLocked ? 'ai-chip--locked pl-8 pr-7' : 'pl-3 pr-7'}`}
+                      className={`ai-chip h-9 max-sm:h-11 w-full min-w-0 truncate cursor-pointer appearance-none rounded-full border-0 text-xs font-medium text-ink-900 focus:outline-none disabled:cursor-default disabled:opacity-50 ${modeLocked ? 'ai-chip--locked pl-8 pr-7' : 'pl-3 pr-7'}`}
                       onChange={(event) => {
                         const next = event.target.value as ChatMode;
                         setMode(next);
-                        setError(lockedMode(next) ? 'CHAT_UPGRADE_REQUIRED' : null);
+                        if (lockedMode(next)) reportError('CHAT_UPGRADE_REQUIRED');
+                        else setError(null);
                         setUpgradeInfo(
                           lockedMode(next)
                             ? upgradeDetails({
@@ -1244,27 +1291,35 @@ function AssistantSession({
                 </div>
                 <DictationControl controller={dictation} language={dictationLanguage} onLanguage={(language) => { dictation.cancel(); setDictationLanguage(language); }} disabled={!dictationEnabled} onStart={focusComposer} />
                 {busy ? (
+                  // Distinct keys: without them React reuses this <button> for Send and flips it to type="submit"
+                  // inside the click, so the browser would submit the form and send the draft after Stop.
                   <button
+                    key="stop"
                     type="button"
                     aria-label={t('assistant.stop')}
                     title={t('assistant.stop')}
                     className="ai-send ai-send--stop flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full sm:size-10"
-                    onClick={() => {
+                    onClick={(event) => {
+                      event.preventDefault();
+                      const rowId = turnRow.current;
+                      const previousSend = lastSend.current;
                       active.current?.abort();
                       setBusy(false);
-                      setMessages((old) =>
-                        old.map((row, index) =>
-                          index === old.length - 1 && row.role === 'assistant'
-                            ? { ...row, truncated: true }
-                            : row,
-                        ),
-                      );
+                      setTools({});
+                      editor.current?.focus();
+                      if (currentMessages.current.some((row) => row.id === rowId)) {
+                        setStopped(true);
+                        setStoppedMessageId(rowId);
+                        setResend(previousSend && { text: previousSend.text, code: null });
+                        setMessages((old) => old.map((row) => row.id === rowId ? { ...row, truncated: true } : row));
+                      }
                     }}
                   >
                     <Square aria-hidden className="size-4 fill-current" />
                   </button>
                 ) : (
                   <button
+                    key="send"
                     className="ai-send flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full disabled:cursor-default sm:size-10"
                     type="submit"
                     aria-label={t('assistant.send')}
@@ -1276,7 +1331,7 @@ function AssistantSession({
                 )}
               </div>
             </div>
-            <p className={`mt-2.5 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11px] ${panel ? 'text-ink-700' : 'text-ink-500'}`}>
+            <p className={`mt-2.5 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-caption ${panel ? 'text-ink-700' : 'text-ink-500'}`}>
               {status && (
                 <span className={status.dailyLeft <= 3 ? 'font-medium text-warning-800' : undefined}>
                   {t('assistant.credits', {

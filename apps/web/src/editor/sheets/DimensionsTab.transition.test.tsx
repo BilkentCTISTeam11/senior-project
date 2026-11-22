@@ -43,6 +43,8 @@ const withStep = withDoc({ ceilingAreas: [stepArea] });
 const withFrame = withDoc({ ceilingFrame: { width: 0.3, elevation: 0.15 } });
 
 let root: Root;
+// Every tree a test mounts (several tests mount more than once); each one is unmounted in afterEach.
+let mounted: { root: Root; container: HTMLDivElement }[] = [];
 let container: HTMLDivElement;
 let qc: QueryClient;
 const flush = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 10)); });
@@ -70,11 +72,15 @@ function mount(room: RoomView) {
   document.body.appendChild(container);
   act(() => {
     root = createRoot(container);
+    mounted.push({ root, container });
     root.render(<QueryClientProvider client={qc}><DimensionsTab /></QueryClientProvider>);
   });
 }
 afterEach(() => {
-  act(() => root.unmount());
+  // An earlier tree of the same test would otherwise keep its 250 ms / 800 ms settle timers (and a late setState)
+  // alive past the end of the file, where React's scheduler then finds the jsdom window gone.
+  act(() => { for (const m of mounted) m.root.unmount(); });
+  mounted = [];
   qc.clear();
   document.body.innerHTML = '';
 });
