@@ -14,6 +14,7 @@ import { type CarcassLayout } from '../carcass/parts';
 import { PART_LENGTH_AXIS, PART_WIDTH_AXIS, type Part, type PartAxis } from '../carcass/partFormat';
 import { frontSetsOf } from './parts';
 import { type ResolvedInterior } from './interior';
+import { shellParts } from './shell';
 
 export type MotionKind = 'HINGE' | 'SLIDE' | 'PULL';
 
@@ -95,7 +96,7 @@ export function storageMotion(layout: Pick<CarcassLayout, 'parts'>, interior?: R
   // The bays a sliding panel uncovers: those whose centre it is in front of (the front-most panel over that x). The interior's x is
   // relative to the inner face of the left side, the SIDE part with the lowest x (read by role, not by name).
   // Shell parts are the ones with no zone and no group (as the fill reads them): drawer boxes carry SIDE parts too.
-  const sides = layout.parts.filter((p) => p.role === 'SIDE' && p.zone === undefined && p.group === undefined);
+  const sides = shellParts(layout.parts, 'SIDE');
   if (interior && sides.length && panels.length) {
     const left = sides.reduce((a, b) => (extentOf(b)[0]![0] < extentOf(a)[0]![0] ? b : a));
     const ox = extentOf(left)[0]![1];

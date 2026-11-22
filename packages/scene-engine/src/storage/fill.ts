@@ -17,6 +17,7 @@ import { SHELF_SETBACK } from '../carcass/constants';
 import { evenUnits } from '../carcass/builder';
 import { PART_LENGTH_AXIS, PART_WIDTH_AXIS, type Part } from '../carcass/partFormat';
 import { type ResolvedInterior, type ResolvedZone } from './interior';
+import { shellParts } from './shell';
 import { SLIDING_TRACK_ZONE } from './constants';
 
 export type FillKind = 'BOX' | 'GARMENT';
@@ -130,7 +131,7 @@ const TRACK_ZONE_U = evenUnits(SLIDING_TRACK_ZONE);
  * no `zone` (the top box floor is `zone: 'top'`); a corner has two of each, its legs told apart by the back's thickness axis.
  */
 function runsOf(parts: Part[], interior: ResolvedInterior): { runs: Map<number, Run>; oy: number } | null {
-  const shell = (role: Part['role']) => parts.filter((p) => p.role === role && p.zone === undefined);
+  const shell = (role: Part['role']) => shellParts(parts, role);
   const bottoms = shell('BOTTOM');
   const backs = shell('BACK');
   const runs = new Map<number, Run>();
