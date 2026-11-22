@@ -190,6 +190,7 @@ import type { MatchDesignDecisions, MatchProposal } from './match/matchTypes';
 import { joineryPlacementInput } from './designWalls/placementObstacles';
 import { buildPlacedItem } from './buildPlacedItem';
 import { createKitchenSlice, type KitchenSlice } from './kitchen.store';
+import { createStorageSlice, type StorageSlice } from './storage.store';
 import { lowestCeilingForWallMount, lowestCeilingOverFootprint, lowestCeilingOverItem } from './lowestCeilingOverItem';
 import { clampAlongClear, clearAlong, wallHasRoomFor } from './wallSpans';
 import { placeDecision } from './placementLimit';
@@ -279,8 +280,10 @@ export type Sheet =
   | 'lighting'
   | 'variant'
   | 'cost'
-  /** CV3-05a §6.1: the Mutfak tool (non-modal). */
+  /** CV3-05a §6.1: the Mutfak tool (non-modal); with `storageTool` set (CV3-09h) the same shell runs the storage tool. */
   | 'kitchen'
+  /** CV3-09 §7.1 (09h): the "Özel tasarım" hub, a sheet of cards that opens the kitchen or a storage tool. */
+  | 'customDesign'
   /** Task 59: the issues panel (status button, a pill tap, a manual save refused with PLACEMENT_BLOCKED). */
   | 'issues'
   /** Task 66-A: "Üzerindekiler", the products on the selected product (the host is the selection). */
@@ -361,7 +364,7 @@ export interface SurfacePick {
   hint: string | null;
 }
 
-export interface EditorState extends KitchenSlice {
+export interface EditorState extends KitchenSlice, StorageSlice {
   readOnly: boolean;
   publicCost: CostSummary | null;
   surfacePick: SurfacePick | null;
@@ -3931,6 +3934,8 @@ const state: EditorState = {
     newId,
     undoDepth: UNDO_DEPTH,
   }),
+  // CV3-09h: the storage tool's own state (preset, draft); its scene writes are the kitchen channel's.
+  ...createStorageSlice(set, get),
   readOnly: false,
   publicCost: null,
   surfacePick: null,
@@ -4479,6 +4484,9 @@ const state: EditorState = {
       kitchenInsert: null,
       // The palette is merged into `templates`, which this load replaces: it is read again on the next Mutfak entry.
       kitchenCatalog: { status: 'idle', lineId: get().kitchenCatalog.lineId },
+      storageCatalog: { status: 'idle', lineId: get().storageCatalog.lineId, seedKeys: get().storageCatalog.seedKeys },
+      storageDraft: null,
+      storageTool: null,
       dirty: false,
       past: [],
       future: [],
@@ -4751,7 +4759,7 @@ const state: EditorState = {
       return {
         placementNotice: null,
         // CV3-05a2 review m11: the Mutfak draft lives while its sheet is the open one (a walkthrough keeps it).
-        ...(sheet !== 'kitchen' ? { kitchenDraft: null, kitchenModule: null, kitchenPicker: null, kitchenModulePicker: false, kitchenModuleReplaceId: null, kitchenModuleTab: null, kitchenInsert: null } : {}),
+        ...(sheet !== 'kitchen' ? { storageDraft: null, storageTool: null, kitchenDraft: null, kitchenModule: null, kitchenPicker: null, kitchenModulePicker: false, kitchenModuleReplaceId: null, kitchenModuleTab: null, kitchenInsert: null } : {}),
         ...sheetPatch(s, s.readOnly && sheet !== 'cost' ? null : sheet, sheet === 'catalog'),
         ...(sheet !== null ? { surfacePick: null } : {}),
         catalogBranch: null,

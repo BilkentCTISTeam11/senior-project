@@ -19,6 +19,8 @@ import { issueText } from './issues';
 
 /** OD1: the line the Mutfak tool reads (`GET /config-lines/:slug`). */
 export const KITCHEN_LINE_SLUG = 'renoda-standart';
+/** CV3-09 §7.2: the storage line the storage tool reads (the same `GET /config-lines/:slug`). */
+export const STORAGE_LINE_SLUG = 'renoda-dolap';
 /** §7: checked before the server's 422 (schema `kitchenRuns.max(8)`, `RUN_ITEM_LIMIT`). */
 export const KITCHEN_RUN_LIMIT = 8;
 export const KITCHEN_MEMBER_LIMIT = 60;

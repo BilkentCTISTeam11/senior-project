@@ -19,6 +19,7 @@ import {
   placementCount,
   planEndPanels,
   planKitchen,
+  planStorage,
   planRunFill,
   planWallRunsFor,
   resizeInRun,
@@ -39,6 +40,8 @@ import {
   type RunLayout,
   type RunObstacle,
   type RunsLayout,
+  type StoragePlan,
+  type StoragePlanRefusal,
   type ValidationResult,
 } from '@keyif/scene-engine';
 import { CONFIG_MODULE_ANCHOR, type KitchenRun, type PlacedItem, type PlacedItemConfig, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
@@ -47,8 +50,10 @@ import type { KitchenPickerTarget } from './kitchenPickerData';
 import { applyLook, applyRunParts, isRefusal, lookOfItems, membersOfRun, neighbourFor, neighbourHeight, reconfigure, round4, runIdsOf } from './kitchenLook';
 import type { EditorProduct } from './editor.api';
 import type { EditorState } from './editor.store';
+import { applyStorageRun, availablePresets, STORAGE_PRESETS, storageTemplateCandidates, type StorageDraft, type StorageRunPatch } from './storage';
 import {
   KITCHEN_LINE_SLUG,
+  STORAGE_LINE_SLUG,
   KITCHEN_MEMBER_LIMIT,
   KITCHEN_RUN_LIMIT,
   STEP_COALESCE_MS,
@@ -87,6 +92,8 @@ export interface RunDrag {
 export interface KitchenSlice {
   /** §6.1: the palette read for the Mutfak tool (C8). `unavailable`: the read failed or the line lacks a role (§4.1). */
   kitchenCatalog: { status: 'idle' | 'loading' | 'ready' | 'unavailable'; lineId: string | null };
+  /** CV3-09h: the same read for the storage line; `seedKeys` (product id -> seed key) is how the presets find their templates. */
+  storageCatalog: { status: 'idle' | 'loading' | 'ready' | 'unavailable'; lineId: string | null; seedKeys: Record<string, string> };
   runDrag: RunDrag | null;
   /** m6: the scene before a chain of coalesced stepper presses. */
   runSteps: { start: SceneDocument } | null;
@@ -127,6 +134,14 @@ export interface KitchenSlice {
   /** §5.1: `customFurnitureEnabled && !readOnly`. */
   runEditingEnabled: () => boolean;
   loadKitchenCatalog: () => Promise<boolean>;
+  /** One read per line, keyed by its slug (`renoda-standart` into `kitchenCatalog`, `renoda-dolap` into `storageCatalog`). */
+  loadLineCatalog: (slug: string) => Promise<boolean>;
+  /** CV3-09h: the storage tool's plan of a draft without writing it (`planStorage`; the main template is the one that fills the walls best). */
+  previewStorage: (draft: StorageDraft) => StoragePlan | StoragePlanRefusal;
+  /** Writes the previewed storage runs: one undo step, the kitchen's limits and quota. */
+  createStorage: (draft: StorageDraft, limit?: number | null) => RunActionResult;
+  /** One run-wide change of a storage run (height, "Tavana kadar", depth, declared options); `preview` checks only. */
+  setStorageRun: (runId: string, patch: StorageRunPatch, options?: { preview?: boolean }) => RunActionResult;
   /** The setup summary: the plan of `request` without writing it. */
   previewKitchen: (request: KitchenCreateRequest) => KitchenPlan | KitchenPlanRefusal;
   commitRun: (mutate: (scene: SceneDocument) => SceneDocument | RunRefusal, options?: { transient?: boolean; limit?: number | null; runDrag?: RunDrag }) => RunActionResult;
@@ -202,6 +217,8 @@ export function createKitchenSlice(set: SetState, get: () => EditorState, deps: 
   };
 
   const enabled = () => get().customFurnitureEnabled && !get().readOnly;
+  /** CV3-09h: storage runs additionally need `features.customStorage`. */
+  const storageEnabled = () => enabled() && get().customStorageEnabled;
 
   const env = () => {
     const s = get();
@@ -397,13 +414,18 @@ export function createKitchenSlice(set: SetState, get: () => EditorState, deps: 
   };
 
   /** Members a plan or an engine helper adds, built through `buildRunMember`. */
-  const addMembers = (e: Env, scene: SceneDocument, runs: readonly KitchenRun[], planned: readonly PlannedMember[]): SceneDocument | RunRefusal => {
+  const addMembers = (
+    e: Env,
+    scene: SceneDocument,
+    runs: readonly KitchenRun[],
+    planned: readonly (Pick<PlannedMember, 'id' | 'runId' | 'productId' | 'runOffset' | 'config'> & { role?: string })[],
+  ): SceneDocument | RunRefusal => {
     const byId = new Map(runs.map((r) => [r.id, r] as const));
     const items: PlacedItem[] = [];
     for (const m of planned) {
       const run = byId.get(m.runId);
       const entry = e.templates.get(m.productId);
-      if (!run || !entry) return { key: 'editor.kitchen.refuse.config', params: { role: m.role } };
+      if (!run || !entry) return { key: 'editor.kitchen.refuse.config', params: { role: m.role ?? '' } };
       items.push(buildRunMember(e.room, run, e.s.products[m.productId] ?? { id: m.productId }, entry, m.config, m.runOffset, m.id));
     }
     return { ...scene, items: [...scene.items, ...items] };
@@ -635,34 +657,76 @@ export function createKitchenSlice(set: SetState, get: () => EditorState, deps: 
       }),
   });
 
-  let catalogRead: Promise<boolean> | null = null;
-  const readCatalog = async (current: () => boolean): Promise<boolean> => {
+  /** The line catalogues the tools read: one state field and one availability rule per line slug (CV3-09h generalises the kitchen's). */
+  const reads = new Map<string, Promise<boolean>>();
+  const readCatalog = async (slug: string, current: () => boolean): Promise<boolean> => {
+    const storage = slug === STORAGE_LINE_SLUG;
+    const field = storage ? 'storageCatalog' : 'kitchenCatalog';
     try {
       // Loaded on demand, so the store module never pulls the API client (and i18n) in statically.
       const { fetchKitchenCatalog } = await import('./editor.api');
-      const { lineId, products, templates: fresh } = await fetchKitchenCatalog(KITCHEN_LINE_SLUG);
+      const { lineId, products, templates: fresh, seedKeys } = await fetchKitchenCatalog(slug);
       if (!current()) return false;
       const s = get();
       const templates = mergeCatalogs(s.templates, fresh);
       const merged = { ...s.products, ...Object.fromEntries(products.map((p) => [p.id, p])) };
       const baseline = s.customFurnitureBaseline.saved ? editorFurnitureBaseline(s.customFurnitureBaseline.saved, templates) : { ...s.customFurnitureBaseline, templates };
+      const ready = storage ? availablePresets(seedKeys).length > 0 : kitchenAvailable(kitchenRoles(templates, lineId));
+      const status = ready ? 'ready' : 'unavailable';
       set({
         products: merged,
         templates,
         customFurnitureBaseline: baseline,
-        kitchenCatalog: { status: kitchenAvailable(kitchenRoles(templates, lineId)) ? 'ready' : 'unavailable', lineId },
+        ...(storage ? { storageCatalog: { status, lineId, seedKeys } } : { kitchenCatalog: { status, lineId } }),
       });
       const after = get();
       if (after.room && after.scene) set({ validation: deps.validate(after, after.room, after.scene) });
-      return get().kitchenCatalog.status === 'ready';
+      return get()[field].status === 'ready';
     } catch {
-      if (current()) set({ kitchenCatalog: { status: 'unavailable', lineId: get().kitchenCatalog.lineId } });
+      if (current()) set(storage ? { storageCatalog: { ...get().storageCatalog, status: 'unavailable' } } : { kitchenCatalog: { status: 'unavailable', lineId: get().kitchenCatalog.lineId } });
       return false;
     }
   };
 
+  const loadLineCatalog = (slug: string): Promise<boolean> => {
+    const storage = slug === STORAGE_LINE_SLUG;
+    if (!(storage ? storageEnabled() : enabled())) return Promise.resolve(false);
+    const field = storage ? 'storageCatalog' : 'kitchenCatalog';
+    // mn7: one read at a time; a design loaded meanwhile (`load` replaces the catalogue state) drops the answer.
+    const running = reads.get(slug);
+    if (get()[field].status === 'loading' && running) return running;
+    const loading = { ...get()[field], status: 'loading' as const };
+    set(storage ? { storageCatalog: loading as EditorState['storageCatalog'] } : { kitchenCatalog: loading });
+    const current = () => get()[field] === loading;
+    const read = readCatalog(slug, current).finally(() => {
+      if (reads.get(slug) === read) reads.delete(slug);
+    });
+    reads.set(slug, read);
+    return read;
+  };
+
+  /** CV3-09h: the plan of a storage draft. A wall too long for the main template tries the wide one; the plan that fills most wins. */
+  const planStorageDraft = (e: Env, draft: StorageDraft, newId?: (kind: 'run' | 'item') => string): StoragePlan | StoragePlanRefusal => {
+    const spec = STORAGE_PRESETS[draft.preset];
+    const candidates = storageTemplateCandidates(draft.preset, get().storageCatalog.seedKeys);
+    let best: { plan: StoragePlan | StoragePlanRefusal; filled: number } | null = null;
+    for (const templates of candidates) {
+      const plan = planStorage(
+        e.room,
+        e.scene,
+        e.templates,
+        { preset: spec.preset, templates, picks: draft.picks, ...(draft.height !== undefined ? { height: draft.height } : {}), ...(draft.look ? { look: draft.look } : {}) },
+        { dims: e.dims, ...(newId ? { newId } : {}), maxRuns: KITCHEN_RUN_LIMIT, maxMembers: KITCHEN_MEMBER_LIMIT },
+      );
+      const filled = 'refused' in plan ? -1 : plan.members.filter((m) => m.role === 'main').reduce((sum, m) => sum + m.config.width, 0);
+      if (!best || filled > best.filled) best = { plan, filled };
+    }
+    return best?.plan ?? { refused: 'unavailable' };
+  };
+
   return {
     kitchenCatalog: { status: 'idle', lineId: null },
+    storageCatalog: { status: 'idle', lineId: null, seedKeys: {} },
     runDrag: null,
     runSteps: null,
     runNotice: null,
@@ -700,18 +764,8 @@ export function createKitchenSlice(set: SetState, get: () => EditorState, deps: 
     },
     runEditingEnabled: enabled,
 
-    loadKitchenCatalog: () => {
-      if (!enabled()) return Promise.resolve(false);
-      // mn7: one read at a time; a design loaded meanwhile (`load` replaces `kitchenCatalog`) drops the answer.
-      if (get().kitchenCatalog.status === 'loading' && catalogRead) return catalogRead;
-      const loading = { status: 'loading' as const, lineId: get().kitchenCatalog.lineId };
-      set({ kitchenCatalog: loading });
-      const current = () => get().kitchenCatalog === loading;
-      catalogRead = readCatalog(current).finally(() => {
-        catalogRead = null;
-      });
-      return catalogRead;
-    },
+    loadKitchenCatalog: () => loadLineCatalog(KITCHEN_LINE_SLUG),
+    loadLineCatalog,
     previewKitchen: (request) => {
       const e = env();
       const req = createRequest(request);
@@ -720,6 +774,37 @@ export function createKitchenSlice(set: SetState, get: () => EditorState, deps: 
     },
 
     commitRun,
+
+    previewStorage: (draft) => {
+      const e = env();
+      return e ? planStorageDraft(e, draft) : { refused: 'unavailable' };
+    },
+
+    createStorage: (draft, limit) => {
+      const e = env();
+      if (!storageEnabled() || !e) return fail(RUN_LOCKED);
+      const plan = planStorageDraft(e, draft, idGen());
+      if ('refused' in plan) return failWith(planRefusal(plan));
+      const r = commitRun(
+        (scene) => addMembers(e, { ...scene, kitchenRuns: [...(scene.kitchenRuns ?? []), ...plan.runs] }, plan.runs, plan.members),
+        { limit },
+      );
+      return r.ok ? { ...r, ids: plan.runs.map((x) => x.id) } : r;
+    },
+
+    setStorageRun: (runId, patch, options = {}) => {
+      const e = env();
+      if (!storageEnabled() || !e) return fail(RUN_LOCKED);
+      let skipped = 0;
+      const mutate = (scene: SceneDocument): SceneDocument | RunRefusal => {
+        const applied = applyStorageRun(scene, e.room, e.templates, runId, patch);
+        if (isRefusal(applied)) return applied;
+        skipped = applied.skipped;
+        return applied.scene;
+      };
+      const r = options.preview ? dryRun(mutate) : commitRun(mutate);
+      return r.ok ? { ...r, lookSkipped: skipped } : r;
+    },
 
     createKitchen: (request, limit) => {
       const e = env();

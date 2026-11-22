@@ -1,0 +1,268 @@
+/**
+ * CV3-09 §7.2 (09h) — the pure half of the storage tool: the presets and how they find their templates, the draft of the setup
+ * step, the run-wide reducer (height, "Tavana kadar", depth and declared options for every member of a storage run), and the
+ * declared choices of a run's templates (front style, metal, glass tint, top box, panel count, decor). The store actions
+ * (`createStorage`, `setStorageRun`) live in `kitchen.store.ts` beside the kitchen's, the tool state in `storage.store.ts`.
+ */
+import {
+  fitInterior,
+  fitToCeiling,
+  isStorageModuleType,
+  storageClearOf,
+  storageHeadroom,
+  type StoragePreset,
+  type StorageTemplates,
+  type TemplateCatalog,
+  type TemplateCatalogEntry,
+} from '@keyif/scene-engine';
+import type { KitchenRunWallRef, PlacedItem, PlacedItemConfig, SceneDocument, StorageInterior } from '@keyif/scene-schema';
+import type { RoomDocument } from '@keyif/scene-schema';
+import { isRefusal, membersOfRun, reconfigure } from './kitchenLook';
+import type { RunRefusal } from './kitchen';
+
+/** CV3-09 §7.2 step 1 (and the hub cards): the presets of the tool. */
+export const STORAGE_PRESET_KEYS = ['wardrobe-hinged', 'wardrobe-sliding', 'wardrobe-open', 'bookcase', 'tv', 'vestiyer'] as const;
+export type StoragePresetKey = (typeof STORAGE_PRESET_KEYS)[number];
+export type StorageFamily = 'wardrobe' | 'bookcase' | 'tv' | 'vestiyer';
+
+export interface StoragePresetSpec {
+  family: StorageFamily;
+  /** The engine preset (`planStorage`). */
+  preset: StoragePreset;
+  /** Seed keys of the renoda-dolap line: the main template, a wider one tried for long walls, the filler and the L corner. */
+  main: string;
+  wide?: string;
+  filler?: string;
+  corner?: string;
+}
+
+export const STORAGE_PRESETS: Readonly<Record<StoragePresetKey, StoragePresetSpec>> = {
+  'wardrobe-hinged': { family: 'wardrobe', preset: 'HINGED', main: 'gardirop-kapakli', filler: 'dolap-dolgu', corner: 'gardirop-kose' },
+  'wardrobe-sliding': { family: 'wardrobe', preset: 'SLIDING', main: 'gardirop-surgulu', wide: 'gardirop-surgulu-genis' },
+  'wardrobe-open': { family: 'wardrobe', preset: 'HINGED', main: 'gardirop-acik', filler: 'dolap-dolgu' },
+  bookcase: { family: 'bookcase', preset: 'HINGED', main: 'kitaplik', filler: 'dolap-dolgu' },
+  tv: { family: 'tv', preset: 'TV', main: 'tv-unitesi' },
+  vestiyer: { family: 'vestiyer', preset: 'HINGED', main: 'vestiyer', filler: 'dolap-dolgu' },
+};
+
+/** The wardrobe family's three types, in the order the setup step offers them. */
+export const WARDROBE_PRESETS: readonly StoragePresetKey[] = ['wardrobe-hinged', 'wardrobe-sliding', 'wardrobe-open'];
+export const presetsOfFamily = (family: StorageFamily): StoragePresetKey[] => STORAGE_PRESET_KEYS.filter((k) => STORAGE_PRESETS[k].family === family);
+
+/** The look kinds the storage tool sets (a storage run has no worktop). */
+export const STORAGE_LOOK_KINDS = ['frontFinish', 'handle', 'carcass'] as const;
+export type StorageLookKind = (typeof STORAGE_LOOK_KINDS)[number];
+
+/** The setup step's choices (the 3D ghost previews it). `height`: metres, `'ceiling'` ("Tavana kadar"), absent = the template minimum. */
+export interface StorageDraft {
+  preset: StoragePresetKey;
+  picks: KitchenRunWallRef[];
+  height?: number | 'ceiling';
+  look?: Partial<Record<StorageLookKind, string>>;
+}
+
+/** Template candidates of a preset by the line's seed keys (`seedKeys`: product id -> seed key): the long-wall template second. */
+export function storageTemplateCandidates(key: StoragePresetKey, seedKeys: Readonly<Record<string, string>>): StorageTemplates[] {
+  const spec = STORAGE_PRESETS[key];
+  const idOf = (seed: string | undefined) => (seed ? Object.entries(seedKeys).find(([, s]) => s === seed)?.[0] : undefined);
+  const filler = idOf(spec.filler);
+  const corner = idOf(spec.corner);
+  return [spec.main, spec.wide].flatMap((seed) => {
+    const main = idOf(seed);
+    return main ? [{ main, ...(filler ? { filler } : {}), ...(corner ? { corner } : {}) }] : [];
+  });
+}
+
+/** The presets whose main template the loaded line has (a card of a missing one is "yakında"). */
+export const availablePresets = (seedKeys: Readonly<Record<string, string>>): StoragePresetKey[] =>
+  STORAGE_PRESET_KEYS.filter((k) => storageTemplateCandidates(k, seedKeys).length > 0);
+
+/** The preset a run was made from, read off its first main member's seed key (a wardrobe: the hinged type unless it is sliding or open). */
+export function presetOfRun(memberProductIds: readonly string[], seedKeys: Readonly<Record<string, string>>): StoragePresetKey | null {
+  for (const id of memberProductIds) {
+    const seed = seedKeys[id];
+    const key = STORAGE_PRESET_KEYS.find((k) => STORAGE_PRESETS[k].main === seed || STORAGE_PRESETS[k].wide === seed);
+    if (key) return key;
+  }
+  return null;
+}
+
+// ───────────────────────────── run-wide changes ─────────────────────────────
+
+/** What the run sheet changes for every member of a storage run at once. */
+export interface StorageRunPatch {
+  /** Metres, or `'ceiling'` ("Tavana kadar", `fitToCeiling` per module). */
+  height?: number | 'ceiling';
+  depth?: number;
+  /** Declared options (`frontStyle`, `metal`, `glassTint`, `topBox`, `panels`, `decor`); a member whose template does not declare the key or the value is skipped for it. */
+  options?: Record<string, string | number | boolean>;
+}
+
+const EPS = 1e-6;
+const within = (v: number, r: { min: number; max: number }) => v >= r.min - EPS && v <= r.max + EPS;
+
+type Entry = Pick<TemplateCatalogEntry, 'moduleType' | 'revisions' | 'lineCarcass' | 'lineOptions' | 'currentRev'>;
+
+/** The option values a member's template declares for `key` (`undefined`: it does not declare it). */
+function declaredValues(entry: Entry, rev: number, key: string): readonly (string | number | boolean)[] | undefined {
+  const decl = entry.revisions.get(rev)?.options[key];
+  return decl && 'values' in decl ? (decl.values as (string | number | boolean)[]) : undefined;
+}
+
+/** `config` with `patch` applied and its interior fitted to the new clear size, or null when this member cannot take it. */
+function retarget(
+  room: RoomDocument,
+  item: PlacedItem,
+  entry: TemplateCatalogEntry,
+  patch: StorageRunPatch,
+): PlacedItemConfig | null {
+  const config = item.config!;
+  const payload = entry.revisions.get(config.templateRev);
+  if (!payload) return null;
+  let next: PlacedItemConfig = config;
+  if (patch.options) {
+    const options = { ...config.options };
+    let touched = false;
+    for (const [key, value] of Object.entries(patch.options)) {
+      const values = declaredValues(entry, config.templateRev, key);
+      if (!values?.includes(value) || options[key] === value) continue;
+      options[key] = value;
+      touched = true;
+    }
+    if (touched) next = { ...next, options };
+  }
+  if (typeof patch.depth === 'number' && within(patch.depth, payload.params.depth) && Math.abs(patch.depth - next.depth) > EPS) next = { ...next, depth: patch.depth };
+  if (typeof patch.height === 'number' && within(patch.height, payload.params.height) && Math.abs(patch.height - next.height) > EPS) next = { ...next, height: patch.height };
+  if (patch.height === 'ceiling') {
+    const headroom = storageHeadroom(room, { position: item.position, rotationY: item.rotationY }, { width: next.width, depth: next.depth });
+    const fitted = fitToCeiling(entry, next, headroom);
+    if ('refusal' in fitted) return null;
+    next = fitted.config;
+  } else if (next !== config) {
+    // A top box or height change moves the clear height: the interior follows (fixed zone heights scale, the rest absorb).
+    const declared = 'interior' in payload ? payload.interior : undefined;
+    const carries = declared !== undefined && entry.moduleType !== 'STORAGE_FILLER' && entry.moduleType !== 'STORAGE_END_PANEL';
+    if (carries) {
+      const box = (c: PlacedItemConfig) => (typeof c.options.topBox === 'number' ? c.options.topBox : 0);
+      const from = storageClearOf(config, entry.lineCarcass, box(config));
+      const to = storageClearOf(next, entry.lineCarcass, box(next));
+      const interior: StorageInterior = fitInterior(config.interior ?? declared.default, { clearW: from.clearW, clearH: from.clearH }, { clearW: to.clearW, clearH: to.clearH }, declared);
+      next = { ...next, interior };
+    }
+  }
+  return next;
+}
+
+/**
+ * `setStorageRun` without the commit: the scene with `patch` applied to every storage member of the run that can take it. A member
+ * `resolveConfig` refuses (a ceiling too low for its template, a value its revision does not declare) is left as it is and counted.
+ */
+export function applyStorageRun(
+  scene: SceneDocument,
+  room: RoomDocument,
+  templates: TemplateCatalog,
+  runId: string,
+  patch: StorageRunPatch,
+): { scene: SceneDocument; skipped: number } | RunRefusal {
+  if (!scene.kitchenRuns?.some((r) => r.id === runId)) return { key: 'editor.kitchen.refuse.detached' };
+  let skipped = 0;
+  const items = scene.items.map((item) => {
+    if (item.runId !== runId || item.slot !== undefined || !item.config) return item;
+    const entry = templates.get(item.productId);
+    if (!entry || !isStorageModuleType(entry.moduleType)) return item;
+    const next = retarget(room, item, entry, patch);
+    if (!next) {
+      skipped++;
+      return item;
+    }
+    if (next === item.config) return item;
+    const config = reconfigure(templates, item, next);
+    if (isRefusal(config)) {
+      skipped++;
+      return item;
+    }
+    return { ...item, config };
+  });
+  const same = items.every((i, k) => i === scene.items[k]);
+  return { scene: same ? scene : { ...scene, items }, skipped };
+}
+
+// ───────────────────────────── what a run offers ─────────────────────────────
+
+export interface StorageRunChoices {
+  /** Declared option values by key, over every storage member of the run (the union, in declaration order). */
+  options: Record<string, (string | number | boolean)[]>;
+  /** Height range and standard heights of the run's main template, and its depth ones. */
+  height: { min: number; max: number; standard: number[] } | null;
+  depth: { min: number; max: number; standard: number[] } | null;
+  /** The most common value per option (`mode`) and the height of the run (the tallest member, a filler excluded). */
+  current: Record<string, string | number | boolean | undefined>;
+  heightNow: number | null;
+  depthNow: number | null;
+  members: number;
+}
+
+const modeOf = <T,>(values: readonly (T | undefined)[]): T | undefined => {
+  const counts = new Map<T, number>();
+  let best: T | undefined;
+  for (const v of values) {
+    if (v === undefined) continue;
+    const n = (counts.get(v) ?? 0) + 1;
+    counts.set(v, n);
+    if (best === undefined || n > counts.get(best)!) best = v;
+  }
+  return best;
+};
+
+/** The declared choices of a storage run (what the run sheet's rows offer) and the values it has now. */
+export function storageRunChoices(scene: SceneDocument, templates: TemplateCatalog, runId: string): StorageRunChoices {
+  const members = membersOfRun(scene, runId).filter((i) => {
+    const t = templates.get(i.productId)?.moduleType;
+    return !!t && isStorageModuleType(t) && t !== 'STORAGE_FILLER' && t !== 'STORAGE_END_PANEL';
+  });
+  const options: StorageRunChoices['options'] = {};
+  let height: StorageRunChoices['height'] = null;
+  let depth: StorageRunChoices['depth'] = null;
+  for (const item of members) {
+    const entry = templates.get(item.productId)!;
+    const payload = entry.revisions.get(item.config!.templateRev);
+    if (!payload) continue;
+    for (const key of Object.keys(payload.options)) {
+      const values = declaredValues(entry, item.config!.templateRev, key);
+      if (!values) continue;
+      const list = (options[key] ??= []);
+      for (const v of values) if (!list.includes(v)) list.push(v);
+    }
+    const h = payload.params.height;
+    const d = payload.params.depth;
+    // The intersection of the members' ranges: a value the first member takes but another refuses is not offered.
+    height = height ? { min: Math.max(height.min, h.min), max: Math.min(height.max, h.max), standard: height.standard.filter((v) => within(v, h)) } : { min: h.min, max: h.max, standard: [...(h.standard ?? [])] };
+    depth = depth ? { min: Math.max(depth.min, d.min), max: Math.min(depth.max, d.max), standard: depth.standard.filter((v) => within(v, d)) } : { min: d.min, max: d.max, standard: [...(d.standard ?? [])] };
+  }
+  const current: StorageRunChoices['current'] = {};
+  for (const key of Object.keys(options)) current[key] = modeOf(members.map((i) => i.config!.options[key] as string | number | boolean | undefined));
+  return {
+    options,
+    height: height && height.min <= height.max ? height : null,
+    depth: depth && depth.min <= depth.max ? depth : null,
+    current,
+    heightNow: members.length ? Math.max(...members.map((i) => i.config!.height)) : null,
+    depthNow: modeOf(members.map((i) => i.config!.depth)) ?? null,
+    members: members.length,
+  };
+}
+
+/** Whether every member of the run sits at the lowest ceiling over its footprint (the "Tavana kadar" chip is on). */
+export function runFitsCeiling(scene: SceneDocument, room: RoomDocument, templates: TemplateCatalog, runId: string): boolean {
+  const members = membersOfRun(scene, runId).filter((i) => {
+    const t = templates.get(i.productId)?.moduleType;
+    return !!t && isStorageModuleType(t);
+  });
+  if (!members.length) return false;
+  return members.every((i) => {
+    const entry = templates.get(i.productId);
+    if (!entry) return false;
+    const fitted = fitToCeiling(entry, i.config!, storageHeadroom(room, { position: i.position, rotationY: i.rotationY }, { width: i.config!.width, depth: i.config!.depth }));
+    return 'config' in fitted && Math.abs(fitted.config.height - i.config!.height) < EPS && fitted.config.options.topBox === i.config!.options.topBox;
+  });
+}

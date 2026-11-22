@@ -1,0 +1,40 @@
+/**
+ * CV3-09 §7.2 (09h) — the storage tool's own state, a thin slice of the editor store: which preset is being set up, its draft (the
+ * picked walls, height and look the ghost previews) and the run the sheet is editing. Nothing here is design content: every scene
+ * write goes through the kitchen run-action channel (`createStorage`, `setStorageRun`, `insertModule`, `setLook`, ...).
+ *
+ * The tool shares the kitchen shell: its sheet is `sheet === 'kitchen'` with `storageTool` set (the member toolbar, the stacked pickers,
+ * the camera and the ghost all follow that sheet), and leaving the sheet clears both (`openSheet`).
+ */
+import type { EditorState } from './editor.store';
+import type { StorageDraft, StoragePresetKey } from './storage';
+
+export interface StorageToolState {
+  preset: StoragePresetKey;
+  /** The run the sheet edits once it exists (created by the tool or picked from the hub's list); null while setting up. */
+  runId: string | null;
+}
+
+export interface StorageSlice {
+  storageTool: StorageToolState | null;
+  storageDraft: StorageDraft | null;
+  /** The hub's card / the catalogue's "Dolap tasarla": open the tool on a preset (set up a new run) or on an existing run. */
+  openStorageTool: (preset: StoragePresetKey, runId?: string | null) => void;
+  setStorageDraft: (draft: StorageDraft | null) => void;
+  setStorageRunId: (runId: string | null) => void;
+}
+
+type SetState = (partial: Partial<EditorState> | ((s: EditorState) => Partial<EditorState>)) => void;
+
+export function createStorageSlice(set: SetState, get: () => EditorState): StorageSlice {
+  return {
+    storageTool: null,
+    storageDraft: null,
+    openStorageTool: (preset, runId = null) => {
+      set({ storageTool: { preset, runId }, storageDraft: runId ? null : { preset, picks: [] } });
+      get().openSheet('kitchen');
+    },
+    setStorageDraft: (storageDraft) => set({ storageDraft }),
+    setStorageRunId: (runId) => set((s) => (s.storageTool ? { storageTool: { ...s.storageTool, runId } } : {})),
+  };
+}
