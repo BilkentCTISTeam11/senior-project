@@ -2568,7 +2568,11 @@
       },
       "rev": "Rev {{rev}}",
       "coveragePresets": "Bozulacak hazır düzenler: {{presets}}",
-      "kinds": { "SOFA": "Kanepe", "STORAGE": "Raf / depolama", "WARDROBE": "Gardırop" },
+      "kinds": {
+        "SOFA": "Kanepe",
+        "STORAGE": "Raf / depolama",
+        "WARDROBE": "Gardırop"
+      },
       "moduleTypes": {
         "ARM_LEFT": "Sol kollu",
         "ARM_RIGHT": "Sağ kollu",
@@ -7859,6 +7863,7 @@
     "merge": {
       "action": "Tek oda yap",
       "nested": "{{b}} odası {{a}} odasının içinde taranmış. Tek oda yapıp “{{b}}” bölgesini tutalım mı?",
+      "partial": "{{b}} odası {{a}} odasıyla kısmen örtüşüyor. İkisini tek oda yapalım mı?",
       "title": "Tek oda yapılsın mı?",
       "confirm": "Tek oda yap",
       "rechecked": "Ev bu arada değişti; özet yeniden hazırlandı. Lütfen yeniden kontrol et.",
@@ -7894,6 +7899,15 @@
         "connectionsRemoved_other": "{{count}} bağlantı silinir.",
         "connectionsRepointed_one": "{{count}} bağlantı {{a}} odasına bağlanır.",
         "connectionsRepointed_other": "{{count}} bağlantı {{a}} odasına bağlanır.",
+        "union": "İki oda birleşip tek oda olur; yeni alan {{area}} m².",
+        "unionEdges_one": "{{count}} duvar değişir",
+        "unionEdges_other": "{{count}} duvar değişir",
+        "unionReattached_one": "{{count}} kapı/pencere yeni duvara taşınır",
+        "unionReattached_other": "{{count}} kapı/pencere yeni duvara taşınır",
+        "unionDropped_one": "{{count}} kapı/pencere kaldırılır",
+        "unionDropped_other": "{{count}} kapı/pencere kaldırılır",
+        "unionColours_one": "{{count}} duvar rengi kaybolur",
+        "unionColours_other": "{{count}} duvar rengi kaybolur",
         "irreversible": "Bu işlem geri alınamaz."
       },
       "refusal": {
@@ -7902,8 +7916,9 @@
         "MERGE_HAS_AREAS": "Silinecek odada yükseltilmiş zemin ya da tavan alanı var; bunlar taşınamadığı için birleştirilemez.",
         "MERGE_NOT_NESTED": "Bu iki oda artık iç içe görünmüyor; ev değişmiş olabilir.",
         "MERGE_TOO_LARGE": "Birleşik oda çok büyük olurdu (en çok 150 nesne ve 20 yapı).",
+        "MERGE_TOO_LARGE_CORNERS": "Birleşik oda çok karmaşık oluyor (40 köşeden fazla); birleştirilemez.",
         "MERGE_KIND_MISMATCH": "Dış mekân ile iç mekân odası birleştirilemez.",
-        "MERGE_NOT_ONE_PIECE": "Birleşik zemin tek parça olmadı; birleştirilemez.",
+        "MERGE_NOT_ONE_PIECE": "Birleşince ortada boşluk kalıyor ya da iki parça oluyor; bu odalar birleştirilemez.",
         "MERGE_INVALID": "Birleşik oda geçerli olmadığı için birleştirilemedi; hiçbir şey değişmedi.",
         "STAIR_ROOM_NOT_ELIGIBLE": "Bu odadan bir merdiven başlıyor; önce büyük odayı merdiven odası yap.",
         "OPENING_ABOVE_CEILING": "Taşınacak bir kapı ya da pencere büyük odanın tavanından yüksek; birleştirilemez.",
@@ -7946,6 +7961,49 @@
     "renameLevel": "Katı yeniden adlandır",
     "renameLevelNamed": "Katı yeniden adlandır: {{name}}",
     "renameRoom": "Yeniden adlandır",
+    "zones": {
+      "title": "Bölgeler",
+      "hint": "Açık planlı odayı bölgelere ayır: mutfak, yemek köşesi gibi.",
+      "cut": "Çizgiyle böl",
+      "area": "Alan çiz",
+      "planOnly": "Bölge çizmek için Plan görünümüne geç.",
+      "unavailable": "Yerleştirilmemiş veya geçersiz odada bölge çizilemez.",
+      "none": "Bu odada bölge yok.",
+      "cutFirst": "Çizginin ilk noktasına dokun. Duvarlara ve köşelere yapışır.",
+      "cutSecond": "İkinci noktaya dokun.",
+      "areaPoints": "Köşelere dokun ({{count}} nokta). İlk noktaya dokunarak ya da “Alanı kapat” ile bitir.",
+      "closeArea": "Alanı kapat",
+      "escape": "Esc ile vazgeçersin.",
+      "cancel": "Vazgeç",
+      "save": "Kaydet",
+      "sideN": "{{n}}. bölge",
+      "sideName": "{{n}}. bölgenin adı",
+      "sideType": "{{n}}. bölgenin türü",
+      "sideBlank": "Adı boş bıraktığın taraf odanın kendisi olarak kalır.",
+      "newZone": "Yeni bölge",
+      "name": "Bölge adı",
+      "type": "Tür",
+      "typeNone": "Tür yok",
+      "typeOf": "{{name}} türü",
+      "rename": "{{name}} adını değiştir",
+      "delete": "{{name}} bölgesini sil",
+      "confirmDelete": "“{{name}}” bölgesi silinsin mi?",
+      "mergedNote": "Birleştirilen odadan geldi; silersen oda geri gelmez.",
+      "deleteYes": "Sil",
+      "error": {
+        "limit": "En fazla 8 bölge olabilir.",
+        "tooSmall": "Bölgenin odanın içinde kalan kısmı en az 2 m² ve 1,2 m genişlikte olmalı.",
+        "tooNarrow": "Bölge en az 1,2 m genişlikte olmalı.",
+        "overlap": "Bölgeler üst üste binemez.",
+        "outside": "Bölge odanın dışına taşıyor.",
+        "shape": "Şekil geçersiz: kenarlar birbirini kesmemeli.",
+        "name": "Bölge adı 1 ile 40 karakter arasında olmalı.",
+        "noCut": "Bu çizgi odayı iki parçaya bölmüyor.",
+        "invalid": "Bölge geçerli değil.",
+        "changed": "Oda başka yerde değişti, yeniden yüklendi. Tekrar dene.",
+        "save": "Bölgeler kaydedilemedi. Tekrar dene."
+      }
+    },
     "openInEditor": "Editörde aç",
     "doorLinks_one": "{{count}} kapı bağlantısı",
     "doorLinks_other": "{{count}} kapı bağlantısı",
@@ -9310,6 +9368,63 @@
     "errors": {
       "QUOTA_EXCEEDED": "Tasarım hakkın dolmuş. Yeni bir ev tasarımı için planını yükselt ya da eski bir tasarımı sil.",
       "HOME_LIMIT": "Bir evde en fazla 5 ev tasarımı olabilir. Yenisi için birini sil."
+    },
+    "bulk": {
+      "title": "Toplu kaplama",
+      "hint": "Seçili kapsamdaki {{count}} odaya aynı kaplamayı bir kerede uygula. Önce odaları göreceksin, sonra onaylarsın.",
+      "opLabel": "Neye uygulanacak",
+      "ops": {
+        "SET_FLOOR": "Zemin",
+        "SET_DEFAULT_WALL": "Duvarlar",
+        "SET_CEILING": "Tavan",
+        "SET_BASEBOARD": "Süpürgelik"
+      },
+      "search": "Kaplama ara",
+      "empty": "Bu kaplama türü için ürün bulunamadı.",
+      "more": "Daha fazla",
+      "chosen": "Seçilen: {{name}}",
+      "review": "Odaları gözden geçir",
+      "dialogTitle": "{{count}} odaya uygulanacak",
+      "summary": {
+        "SET_FLOOR": "Zemin kaplaması “{{material}}” olacak.",
+        "SET_DEFAULT_WALL": "Duvarlar “{{material}}” olacak.",
+        "SET_CEILING": "Tavan “{{material}}” olacak.",
+        "SET_BASEBOARD": "Süpürgelik “{{material}}” olacak."
+      },
+      "newDesign": "Bu odanın henüz tasarımı yok; uygulayınca bir tasarım oluşturulur.",
+      "zonesNote": {
+        "SET_FLOOR": "Odalardaki bölge zeminleri (varsa) kendi kaplamasını korur; yalnız odanın ana zemini değişir.",
+        "SET_CEILING": "Odalardaki tavan bölgeleri (varsa) kendi kaplamasını korur; yalnız odanın ana tavanı değişir."
+      },
+      "undoNote": "Uyguladıktan sonra “Geri al” ile tek adımda eski haline dönebilirsin; odalar bu arada başka yerde değişirse geri alma kapanır.",
+      "confirm": "Uygula",
+      "applied": "Toplu kaplama uygulandı",
+      "undo": "Geri al",
+      "undone": "Toplu kaplama geri alındı",
+      "dismiss": "Kapat",
+      "undoBlocked": "Odalar sonradan değişti, geri alma kapandı.",
+      "zonesKept": "Kendi kaplamasını koruyanlar: {{parts}}.",
+      "blockedRoom": "{{name}}: {{reason}}",
+      "blockedReason": "Bu odada uygulanamadı.",
+      "errors": {
+        "VERSION_CONFLICT": "Bazı odalar başka yerde değişti, sayfa yenilendi. Tekrar dene.",
+        "PLACEMENT_BLOCKED": "Hiçbir odaya uygulanmadı; şu odalarda sorun var:",
+        "FEATURE_DISABLED": "Serbest renk bu ortamda henüz açık değil; bir katalog ürünü seç."
+      },
+      "nothingChanged": "Odalar zaten bu kaplamadaydı; değişen bir şey yok.",
+      "keptParts": {
+        "walls": "{{count}} duvar",
+        "zones": "{{count}} bölge",
+        "structures": "{{count}} kolon / iç duvar",
+        "baseboardOverrides": "{{count}} süpürgelik farkı"
+      },
+      "preview": {
+        "loading": "Odalar denetleniyor…",
+        "changes": "Değişir",
+        "same": "Zaten aynı",
+        "kept": "Kendi kaplamasını korur ({{parts}})",
+        "blocked": "Engelli: {{reason}}"
+      }
     }
   }
 }
