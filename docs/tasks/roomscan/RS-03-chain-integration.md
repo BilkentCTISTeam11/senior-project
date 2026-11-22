@@ -20,10 +20,10 @@ The M9 tool then calls this chain, or ports it. The M9 work that has to follow i
 
 ### View choice and number of calls
 
-- **Ranking.** GEN views are ranked by score × sharpness × visibility, as `fullplan.py:47-50` already does. Only `kind: 'GEN'` crops are eligible. This fixes M9 bug 4: a stale MATCH `input.jpg` can no longer become the input.
+- **Ranking.** GEN views are ranked by score × sharpness × visibility, as `fullplan.py:47-50` already does. A missing factor counts as 1, so a capture without these fields still gets a view; an explicit 0 drops the view. Only `kind: 'GEN'` crops are eligible. This fixes M9 bug 4: a stale MATCH `input.jpg` can no longer become the input.
 - **Number of calls.** The best N views are sent to the generator.
 - **Where "best of 4" comes from.** The bench's 2.9 cm is *not* "pick the best view and send it". Sending the best view is what the M9 tool already does, and with the corrected yaw it gives 3.1 cm. The 2.9 cm comes from calling SAM 3D on **all 4** GEN views and keeping the result with the lowest residual to the measured points (`rsb.py stage_sam3d_place`). That costs 4 calls, $0.08 per object instead of $0.02.
-- **Cost decision.** The replay of the recorded outputs (table below) shows that best of 4 helps only when the measured points include LiDAR. With the hull alone, 4 views give the same result as 1 view (3.31 cm). So `ROOMSCAN_GEN_VIEWS=auto` (the default) sends 4 views when depth is part of the measured points and 1 otherwise. Production has no `sceneDepth` today (#186), so **auto costs $0.02 per object, as today**. Values 1–4 force a count.
+- **Cost decision.** The replay of the recorded outputs (table below) shows that best of 4 helps only when the measured points include LiDAR. With the hull alone, 4 views give the same result as 1 view (3.31 cm). So `ROOMSCAN_GEN_VIEWS=auto` (the default) sends 4 views when depth is part of the measured points and 1 otherwise. Production has no `sceneDepth` today (#186), so **auto costs $0.02 per object, as today**. Values 1–4 force a count. Depth counts only when at least one valid depth pixel was actually compared, so an empty depth map does not trigger 4 calls. Without any measured points (no masks), one call is made whatever the setting, because there is nothing to choose by.
 
 ### Alignment (`measured`, the default)
 
@@ -48,13 +48,21 @@ SAM 3D was benchmarked without this step: its canonical output is already uprigh
 ### QA and fallback order
 
 1. A placed mesh whose mean residual is above `ROOMSCAN_GEN_QA_MAX_RESIDUAL_M` (default 0.10 m, **provisional**) is rejected. In the replay this rejects only the one outlier view of a lamp (11 cm residual, 7.3 cm Chamfer).
+   - Known limit: the residual is measured from the mesh to the measured points. When the points are LiDAR-only (source `depth`, i.e. the carving failed), the unseen far side counts against the mesh. The review measured a correct bed at 0.09 m (4 views of depth) and 0.17–0.18 m (one view). A trimmed or symmetric distance for that source is a follow-up.
+   - An alignment error counts as a failed attempt, never as an abort.
 2. Among the accepted meshes, the lowest residual wins.
 3. If none is accepted: visual hull (section 3).
 4. Otherwise: box/template, the editor's existing fallback.
 
 ### Rollback
 
-`ROOMSCAN_GEN_ALIGN=legacy` restores today's whole path: 1 view, bin-centre yaw, min-area snap, footprint quarter turn, BOX fit, no QA, no hull. The legacy path keeps one change, the M9 bug 3 fix: a missing `azimuthDeg` comes from the pose (`azimuthFromPose`, atan2(x, z) in the saved box frame) instead of silently becoming bin 0.
+`ROOMSCAN_GEN_ALIGN=legacy` restores today's whole path: 1 view, bin-centre yaw, min-area snap, footprint quarter turn, BOX fit, no QA, no hull. It is read first, so a bad value in another switch cannot block the rollback.
+
+The legacy path keeps two M9 bug fixes:
+- Bug 3: a missing `azimuthDeg` comes from the pose (`azimuthFromPose`, atan2(x, z) in the saved box frame) instead of silently becoming bin 0.
+- Bug 4: only GEN crops are eligible.
+
+The legacy port is pinned by the 20-object replay (4.32 cm against the bench's own 4.31 cm for today's chain), not by a unit test against fit.py, because fit.py is not in this repository.
 
 ## 2. Catalogue matching: ask only (`similarity.ts`, `match-choice.ts`, web `RetrievalOfferList`)
 
@@ -90,6 +98,7 @@ It also includes LiDAR fusion (`depthPoints`) and `measuredPoints`. Depth is opt
 
 `hullQa` decides when the hull may replace the box, and rejects it when:
 - the carving is empty (< 200 points);
+- nothing was really carved: fewer than 2 views carved, or more than 80 % of the padded grid is still occupied (for example a failed all-object mask);
 - the result is thin (an axis below 50 % of the box);
 - the category is unsafe. With SAM 2.1 masks, the bench's hull lost to the box for lamps (8.6 vs 5.2 cm) and decor (6.0 vs 2.3 cm).
 

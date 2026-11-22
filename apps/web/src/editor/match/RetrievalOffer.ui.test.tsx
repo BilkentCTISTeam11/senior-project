@@ -41,6 +41,7 @@ describe('RS-03 retrieval offer (no auto-accept)', () => {
     const o = parseRetrievalOffer({ ...raw, candidates: [raw.candidates[1], raw.candidates[0], { productId: 'bad', rank: 3, score: 2 }, raw.candidates[0]] })!;
     expect(o.candidates.map((c) => c.productId)).toEqual(['p1', 'p2']);
     expect(parseRetrievalOffer({ ...raw, candidates: [...raw.candidates, row('p6', 5, 0.6)] })!.candidates).toHaveLength(5);
+    expect(parseRetrievalOffer({ ...raw, candidates: [raw.candidates[0], { ...raw.candidates[1], rank: 1 }] })!.candidates.map((c) => c.productId)).toEqual(['p1']);
     expect(parseRetrievalOffer({ kind: 'accept', productId: 'p1', score: 1 })).toBeNull();
     expect(parseRetrievalOffer({ ...raw, none: undefined })).toBeNull();
     expect(parseRetrievalOffer(null)).toBeNull();
@@ -65,6 +66,15 @@ describe('RS-03 retrieval offer (no auto-accept)', () => {
     expect(none.textContent).toBe('Hiçbiri — oluşturulan model kalsın');
     act(() => none.click());
     expect(onChoose).toHaveBeenLastCalledWith({ kind: 'none' });
+  });
+
+  it('English copy puts the percent sign after the number', async () => {
+    i18n = await testI18n('en');
+    render(parseRetrievalOffer(raw)!);
+    const first = host.querySelector('[data-testid="retrieval-breakdown"]')!.textContent!;
+    expect(first).toContain('Similarity 97%');
+    expect(first).toContain('Image 90%');
+    expect(first).toContain('Size 80%');
   });
 
   it('without loaded products only "none" remains, with the empty copy', () => {

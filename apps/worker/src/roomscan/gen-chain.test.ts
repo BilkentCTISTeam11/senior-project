@@ -26,6 +26,8 @@ describe('RS-03 generation chain (recorded SAM 3D outputs)', () => {
     expect(genChainConfig({ ROOMSCAN_GEN_VIEWS: '2', ROOMSCAN_HULL_FALLBACK: 'always' })).toMatchObject({ views: 2, hullFallback: 'always' });
     expect(() => genChainConfig({ ROOMSCAN_GEN_VIEWS: '9' })).toThrow();
     expect(() => genChainConfig({ ROOMSCAN_GEN_ALIGN: 'new' })).toThrow();
+    // The rollback still works when another switch carries a bad value.
+    expect(genChainConfig({ ROOMSCAN_GEN_ALIGN: 'legacy', ROOMSCAN_GEN_VIEWS: '9' })).toEqual(LEGACY_CHAIN);
     expect(matchPolicy({})).toBe('ask');
     expect(matchPolicy({ ROOMSCAN_MATCH_POLICY: 'threshold' })).toBe('threshold');
   });
@@ -41,6 +43,9 @@ describe('RS-03 generation chain (recorded SAM 3D outputs)', () => {
     ];
     expect(viewValue(views[0]!.meta)).toBe(0.25);
     expect(rankGenViews(views).map((v) => v.index)).toEqual([2, 0, 4]);
+    // Missing factors count as 1 (the M9 tool would still pick such a view); an explicit 0 drops it.
+    expect(viewValue({ ...meta })).toBe(1);
+    expect(rankGenViews([{ index: 7, kind: 'GEN', meta }]).map((v) => v.index)).toEqual([7]);
   });
 
   it('with depth (auto = best of 4): four calls, the lowest residual wins and is never worse than the single best view', async () => {
@@ -111,8 +116,9 @@ describe('RS-03 generation chain (recorded SAM 3D outputs)', () => {
   it('views without masks: no measured points, so the measured mode places with the legacy rule and says so', async () => {
     const o = byCls(loadBench(), 'chair');
     const bare = o.views.map(({ mask: _m, ...v }) => v);
-    const r = await runGenChain({ category: 'chair', box: o.box, views: bare }, recorded(o, 'today'), DEFAULTS, CELLS);
-    expect(r).toMatchObject({ kind: 'generated', alignFallback: true, measuredSource: null });
+    const r = await runGenChain({ category: 'chair', box: o.box, views: bare }, recorded(o, 'today'), { ...DEFAULTS, views: 4 }, CELLS);
+    // Nothing to choose by: one paid call even when 4 are configured.
+    expect(r).toMatchObject({ kind: 'generated', alignFallback: true, measuredSource: null, calls: 1 });
     if (r.kind === 'generated') expect(r.align.mode).toBe('legacy');
   });
 });

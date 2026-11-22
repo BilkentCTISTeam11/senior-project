@@ -193,13 +193,14 @@ export function alignMeasured(input: AlignInput): AlignResult {
   const snap = minAreaYaw(p0);
   const base = rotateY(p0, snap);
   const residuals: number[] = [];
-  let best = { r: Infinity, k: 0, loc: base };
+  let best: { r: number; k: number; loc: Points } | null = null;
   for (let k = 0; k < 4; k++) {
     const loc = boxFitLocal(rotateY(base, (k * Math.PI) / 2), box.size);
     const r = meanDistance(loc, mloc);
     residuals.push(r);
-    if (r < best.r) best = { r, k, loc };
+    if (!best || r < best.r || (!Number.isFinite(best.r) && Number.isFinite(r))) best = { r, k, loc };
   }
+  if (!best || !Number.isFinite(best.r)) throw new Error('alignment residual is not finite');
   return {
     mode: 'measured', bakeYaw: snap + (best.k * Math.PI) / 2, turn: best.k, residuals, residual: best.r,
     world: transformPoints(box.boxToWorld, best.loc),

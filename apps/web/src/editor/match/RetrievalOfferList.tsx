@@ -18,7 +18,7 @@ export function RetrievalOfferList({ offer, products, onChoose, disabled }: {
 }) {
   const { t } = useTranslation();
   const rows = offer.candidates.filter((c) => products[c.productId]);
-  const part = (label: string, v: number | null) => `${label} ${v === null ? t('editor.match.offer.noValue') : `%${pct(v)}`}`;
+  const part = (label: string, v: number | null) => t('editor.match.offer.part', { label, value: v === null ? t('editor.match.offer.noValue') : t('editor.match.offer.percent', { n: pct(v) }) });
   return (
     <section data-testid="retrieval-offer" aria-label={t('editor.match.offer.title')} className="flex flex-col gap-2">
       <h3 className="text-sm font-semibold text-ink-950">{t('editor.match.offer.title')}</h3>

@@ -5863,7 +5863,9 @@
         "noValue": "n/a",
         "choose": "This one",
         "none": "None of these — keep the generated model",
-        "empty": "No similar product in the catalogue; the generated model stays."
+        "empty": "No similar product in the catalogue; the generated model stays.",
+        "part": "{{label}} {{value}}",
+        "percent": "{{n}}%"
       }
     },
     "guests": {

@@ -38,6 +38,10 @@ describe('RS-03 metric alignment to the ARKit box', () => {
     back.forEach((v, i) => expect(v).toBeCloseTo(p[i]!, 9));
     rotateY(p, 0.4).forEach((v, i) => expect(v).toBeCloseTo(rotateAbout(p, [0, 1, 0], 0.4)[i]!, 9));
     expect(() => transformPoints([1, 2, 3], p)).toThrow();
+    // A general rigid pose (pitched and rolled camera), not only yaw.
+    const r = rotateAbout(Float64Array.from([1, 0, 0, 0, 1, 0, 0, 0, 1]), [0.3, 0.8, -0.5], 1.1);
+    const g = [r[0]!, r[1]!, r[2]!, 0, r[3]!, r[4]!, r[5]!, 0, r[6]!, r[7]!, r[8]!, 0, -1, 0.5, 2, 1];
+    transformPoints(invertRigid(g), transformPoints(g, p)).forEach((v, i) => expect(v).toBeCloseTo(p[i]!, 9));
   });
 
   it('azimuth from the pose is atan2(x, z) in the SAVED box frame (M9 bugs 1 and 3)', () => {

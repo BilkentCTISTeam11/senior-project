@@ -35,10 +35,12 @@ function parseCandidate(v: unknown): RetrievalOfferCandidate | null {
 export function parseRetrievalOffer(raw: unknown): RetrievalOffer | null {
   if (!isRecord(raw) || raw.kind !== 'ask' || raw.none !== 'generated' || !Array.isArray(raw.candidates)) return null;
   const seen = new Set<string>();
+  const ranks = new Set<number>();
   const candidates = raw.candidates.slice(0, OFFER_MAX).flatMap((c) => {
     const p = parseCandidate(c);
-    if (!p || seen.has(p.productId)) return [];
+    if (!p || seen.has(p.productId) || ranks.has(p.rank)) return [];
     seen.add(p.productId);
+    ranks.add(p.rank);
     return [p];
   });
   candidates.sort((a, b) => a.rank - b.rank);

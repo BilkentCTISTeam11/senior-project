@@ -81,6 +81,14 @@ describe('RS-03 visual hull + LiDAR free-space', () => {
     const good = carveHull(obj, views(true), { cells: 48 });
     expect(hullQa(obj, good, 'chair')).toEqual({ ok: true });
     expect(hullQa(obj, good, 'lighting.floor_lamp')).toEqual({ ok: false, reason: 'HULL_UNSAFE_CATEGORY' });
+    // A failed segmentation (all-object mask) or a single view leaves the padded block: never a hull fallback.
+    const full = views(false).map((v) => ({ ...v, mask: { ...v.mask, data: new Uint8Array(v.mask.data.length).fill(1) } }));
+    expect(hullQa(obj, carveHull(obj, full, { cells: 32 }), 'chair')).toEqual({ ok: false, reason: 'HULL_UNCARVED' });
+    expect(hullQa(obj, carveHull(obj, views(true).slice(0, 1), { cells: 32 }), 'chair', { minPoints: 10 })).toEqual({ ok: false, reason: 'HULL_UNCARVED' });
+    // A depth map without one valid pixel is not "used": the source stays `hull` (no 4-view spend, no depth-gated fallback).
+    const blank = views(true).map((v) => ({ ...v, depth: { ...v.depth!, depth: new Float32Array(v.depth!.depth.length) } }));
+    expect(carveHull(obj, blank, { cells: 32 }).usedDepth).toBe(false);
+    expect(measuredPoints(obj, blank, { cells: 32 })!.source).toBe('hull');
     const big: MeasuredBox = { size: [0.6, 2.4, 0.5], boxToWorld: obj.boxToWorld };
     expect(hullQa(big, good, 'chair', { minPoints: 10 })).toEqual({ ok: false, reason: 'HULL_THIN' });
   });

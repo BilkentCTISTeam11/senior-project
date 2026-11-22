@@ -5856,7 +5856,9 @@
         "noValue": "yok",
         "choose": "Bu",
         "none": "Hiçbiri — oluşturulan model kalsın",
-        "empty": "Katalogda benzer ürün bulunamadı; oluşturulan model kalır."
+        "empty": "Katalogda benzer ürün bulunamadı; oluşturulan model kalır.",
+        "part": "{{label}} {{value}}",
+        "percent": "%{{n}}"
       }
     },
     "guests": {

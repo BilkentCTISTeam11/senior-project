@@ -56,6 +56,10 @@ export interface HullResult {
   occupied: number;
   voxel: number;
   usedDepth: boolean;
+  /** Views whose crop saw at least one voxel (only they carve). */
+  carvingViews: number;
+  /** Occupied voxels / grid voxels: near 1 means nothing was carved (a failed or all-object mask). */
+  fill: number;
 }
 
 function project(m: Mat4, x: number, y: number, z: number): [number, number, number] {
@@ -80,32 +84,39 @@ export function carveHull(box: MeasuredBox, views: readonly PosedView[], opts: H
     occ[idx] = ly >= floor ? 1 : 0;
   }
   let usedDepth = false;
+  let carvingViews = 0;
   for (const v of views) {
     const w2c = invertRigid(v.cameraToWorld);
     const K = v.intrinsics, m = v.mask;
     const mx = m.width / K.width, my = m.height / K.height;
     const d = v.depth;
-    if (d) usedDepth = true;
-    const ds = d ? d.width / d.intrinsics.width : 0;
+    const dsx = d ? d.width / d.intrinsics.width : 0, dsy = d ? d.height / d.intrinsics.height : 0;
+    let inCrop = false;
     for (let t = 0; t < total; t++) {
       if (!occ[t]) continue;
       const [x, y, z] = project(w2c, world[t * 3]!, world[t * 3 + 1]!, world[t * 3 + 2]!);
       const zf = -z;
       if (zf <= 0) continue;
       const u = K.cx + (K.fx * x) / zf, vv = K.cy - (K.fy * y) / zf;
-      if (u >= 0 && u < K.width - 1 && vv >= 0 && vv < K.height - 1) {
+      if (u >= 0 && u < K.width && vv >= 0 && vv < K.height) {
+        inCrop = true;
         const mu = Math.min(m.width - 1, Math.floor(u * mx)), mv = Math.min(m.height - 1, Math.floor(vv * my));
         if (!m.data[mv * m.width + mu]) { occ[t] = 0; continue; }
       }
       if (d) {
-        const fu = (d.intrinsics.cx + (d.intrinsics.fx * x) / zf) * ds, fv = (d.intrinsics.cy - (d.intrinsics.fy * y) / zf) * ds;
+        const fu = (d.intrinsics.cx + (d.intrinsics.fx * x) / zf) * dsx, fv = (d.intrinsics.cy - (d.intrinsics.fy * y) / zf) * dsy;
         if (fu >= 0 && fu < d.width && fv >= 0 && fv < d.height) {
           const p = Math.floor(fv) * d.width + Math.floor(fu);
           const dz = d.depth[p]!;
-          if (dz > 0 && (d.confidence ? d.confidence[p]! >= minConf : true) && zf < dz - margin) occ[t] = 0;
+          if (dz > 0 && (d.confidence ? d.confidence[p]! >= minConf : true)) {
+            // Depth counts as used only when a valid pixel was actually compared (an empty map must not pass as "hull+depth").
+            usedDepth = true;
+            if (zf < dz - margin) occ[t] = 0;
+          }
         }
       }
     }
+    if (inCrop) carvingViews++;
   }
   const at = (i: number, j: number, k: number) => (i < 0 || j < 0 || k < 0 || i >= n[0] || j >= n[1] || k >= n[2] ? 0 : occ[(i * n[1] + j) * n[2] + k]!);
   const out: number[] = [];
@@ -118,7 +129,7 @@ export function carveHull(box: MeasuredBox, views: readonly PosedView[], opts: H
     for (let a = -1; a <= 1 && !surface; a++) for (let b = -1; b <= 1 && !surface; b++) for (let c = -1; c <= 1 && !surface; c++) if (!at(i + a, j + b, k + c)) surface = true;
     if (surface) out.push(world[t * 3]!, world[t * 3 + 1]!, world[t * 3 + 2]!);
   }
-  return { points: Float64Array.from(out), occupied, voxel, usedDepth };
+  return { points: Float64Array.from(out), occupied, voxel, usedDepth, carvingViews, fill: occupied / total };
 }
 
 /** LiDAR fusion: high-confidence depth pixels back-projected to world, kept inside the box (+5 cm) and above its floor (+1.5 cm). */
@@ -128,12 +139,12 @@ export function depthPoints(box: MeasuredBox, views: readonly PosedView[], minCo
   for (const v of views) {
     const d = v.depth;
     if (!d) continue;
-    const s = d.width / d.intrinsics.width, K = d.intrinsics;
+    const sx = d.width / d.intrinsics.width, sy = d.height / d.intrinsics.height, K = d.intrinsics;
     for (let j = 0; j < d.height; j++) for (let i = 0; i < d.width; i++) {
       const p = j * d.width + i;
       const z = d.depth[p]!;
       if (!(z > 0) || (d.confidence && d.confidence[p]! < minConfidence)) continue;
-      const x = (((i + 0.5) / s - K.cx) / K.fx) * z, y = -(((j + 0.5) / s - K.cy) / K.fy) * z;
+      const x = (((i + 0.5) / sx - K.cx) / K.fx) * z, y = -(((j + 0.5) / sy - K.cy) / K.fy) * z;
       const [wx, wy, wz] = project(v.cameraToWorld, x, y, -z);
       const [lx, ly, lz] = transformPoints(inv, new Float64Array([wx, wy, wz]));
       if (Math.abs(lx!) <= box.size[0] / 2 + 0.05 && Math.abs(ly!) <= box.size[1] / 2 + 0.05 && Math.abs(lz!) <= box.size[2] / 2 + 0.05 && ly! > -box.size[1] / 2 + 0.015) out.push(wx, wy, wz);
@@ -161,15 +172,21 @@ export interface HullQaOptions {
   minExtentRatio?: number;
   /** Categories where the bench's hull lost to the plain box (thin lamps, decor). */
   unsafeCategory?: (category: string) => boolean;
+  /** At least this many views must have carved (default 2). */
+  minViews?: number;
+  /** More than this share of the padded grid still occupied: nothing was really carved (default 0.8). Provisional. */
+  maxFill?: number;
 }
 
 export const HULL_UNSAFE = /lamp|lighting|decor|vase|plant|sculpture|candle/i;
 
 /** Whether the hull may replace the box for this object; the reason when not. Thresholds are provisional (synthetic bench only). */
-export function hullQa(box: MeasuredBox, hull: HullResult, category: string, opts: HullQaOptions = {}): { ok: true } | { ok: false; reason: 'HULL_EMPTY' | 'HULL_THIN' | 'HULL_UNSAFE_CATEGORY' } {
+export function hullQa(box: MeasuredBox, hull: HullResult, category: string, opts: HullQaOptions = {}): { ok: true } | { ok: false; reason: 'HULL_EMPTY' | 'HULL_THIN' | 'HULL_UNCARVED' | 'HULL_UNSAFE_CATEGORY' } {
   const unsafe = opts.unsafeCategory ?? ((c: string) => HULL_UNSAFE.test(c));
   if (unsafe(category)) return { ok: false, reason: 'HULL_UNSAFE_CATEGORY' };
   if (hull.points.length / 3 < (opts.minPoints ?? 200)) return { ok: false, reason: 'HULL_EMPTY' };
+  // A failed segmentation (all-object mask) or too few views leaves the padded block: that is the box, only bigger.
+  if (hull.carvingViews < (opts.minViews ?? 2) || hull.fill > (opts.maxFill ?? 0.8)) return { ok: false, reason: 'HULL_UNCARVED' };
   const local = transformPoints(invertRigid(box.boxToWorld), hull.points);
   const b = bounds(local);
   const ratio = opts.minExtentRatio ?? 0.5;

@@ -23,6 +23,11 @@ describe('RS-03 match choice record (calibration input)', () => {
     expect(Object.keys(r).sort()).toEqual(['at', 'choice', 'model', 'objectKey', 'offered', 'policy', 'v', 'weights']);
     expect(recordChoice(offer(), { kind: 'none' }, ctx).choice).toEqual({ kind: 'none', fallback: 'generated' });
     expect(() => recordChoice(offer(), { kind: 'product', productId: 'zzz' }, ctx)).toThrow();
+    // `ask` above 5 is capped, so a record can always be made.
+    const many = decideMatch(rankCandidates(query, Array.from({ length: 8 }, (_, i) => cand(`p${i}`, 0.8 - i * 0.02)), { compat }), { ask: 8 });
+    if (many.kind !== 'ask') throw new Error('ask expected');
+    expect(many.candidates).toHaveLength(5);
+    expect(recordChoice(many, { kind: 'product', productId: 'p4' }, ctx).choice).toMatchObject({ rank: 5 });
   });
 
   it('the schema refuses a pick that was not offered at that rank, extra fields and more than 5 rows', () => {

@@ -181,10 +181,11 @@ export interface DecideOptions {
 
 export const OFFER_SIZE = 5;
 
+/** At most `OFFER_SIZE` (the sheet and the choice record hold 5). */
 export function offerCandidates(ranked: readonly SimilarityResult[], n = OFFER_SIZE): MatchOfferCandidate[] {
-  return ranked.slice(0, n).map((r, i) => ({
+  return ranked.slice(0, Math.max(0, Math.min(n, OFFER_SIZE))).map((r, i) => ({
     productId: r.productId, rank: i + 1, score: r.score,
-    breakdown: { image: r.components.appearance, dimensions: r.components.dimension, dimensionErr: r.components.dimensionErr, category: r.components.category,
+    breakdown: { image: r.components.appearance, dimensions: r.components.dimension, dimensionErr: r.components.dimensionErr, category: Math.min(1, r.components.category),
       colour: r.components.colour, colourDE: r.components.colourDE },
   }));
 }

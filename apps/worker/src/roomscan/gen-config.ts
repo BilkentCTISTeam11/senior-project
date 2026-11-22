@@ -35,6 +35,8 @@ export interface GenChainConfig {
 }
 
 export function genChainConfig(env: Record<string, string | undefined>): GenChainConfig {
+  // The rollback must work even when another switch carries a bad value.
+  if (roomscanEnvSchema.shape.ROOMSCAN_GEN_ALIGN.parse(env.ROOMSCAN_GEN_ALIGN || undefined) === 'legacy') return LEGACY_CHAIN;
   const e = roomscanEnvSchema.parse({
     ROOMSCAN_GEN_ALIGN: env.ROOMSCAN_GEN_ALIGN || undefined,
     ROOMSCAN_GEN_VIEWS: env.ROOMSCAN_GEN_VIEWS || undefined,
@@ -42,11 +44,13 @@ export function genChainConfig(env: Record<string, string | undefined>): GenChai
     ROOMSCAN_HULL_FALLBACK: env.ROOMSCAN_HULL_FALLBACK || undefined,
     ROOMSCAN_MATCH_POLICY: env.ROOMSCAN_MATCH_POLICY || undefined,
   });
-  if (e.ROOMSCAN_GEN_ALIGN === 'legacy') return LEGACY_CHAIN;
   return { align: 'measured', views: e.ROOMSCAN_GEN_VIEWS, qaMaxResidual: e.ROOMSCAN_GEN_QA_MAX_RESIDUAL_M, hullFallback: e.ROOMSCAN_HULL_FALLBACK };
 }
 
-/** Today's behaviour, exactly (except M9 bug 3: a missing azimuth comes from the pose instead of bin 0). */
+/**
+ * Today's placement and fallback: one best view, bin-centre yaw, no QA, no hull. Two M9 bug fixes stay on in legacy too: a missing azimuth
+ * comes from the pose instead of bin 0 (bug 3), and only GEN crops are eligible (bug 4).
+ */
 export const LEGACY_CHAIN: Readonly<GenChainConfig> = Object.freeze({ align: 'legacy', views: 1, qaMaxResidual: null, hullFallback: 'off' });
 
 export function matchPolicy(env: Record<string, string | undefined>): 'ask' | 'threshold' {
