@@ -8,13 +8,14 @@ import { Chip } from '../../components/ui/Chip';
 import { Field, TextArea } from '../../components/ui/Field';
 import { cn } from '../../lib/cn';
 import { BRIEF_MAX, formProblems, PIN_MAX, submitBlockers } from '../ai/ai.api';
-import { type AiMode } from '../ai/ai.types';
+import { type AiMode, type BriefImage } from '../ai/ai.types';
 import { useAiStore } from '../ai/ai.store';
 import { guessRoomType } from '../ai/roomTypeGuess';
 import { useRoom } from '../editor.api';
 import { useEditorStore } from '../editor.store';
 import { useCostSummary } from './CostSheet';
 import { AiUpsell, useAiAllowance } from './AiUpsell';
+import { BriefPhotosField } from './BriefPhotosField';
 
 const BAND_CHIPS = [25_000, 50_000, 100_000, 250_000];
 const MODES: { mode: AiMode; key: string }[] = [
@@ -74,12 +75,15 @@ export function AiForm() {
   const cost = useCostSummary();
   const allowance = useAiAllowance();
   const [tried, setTried] = useState(false);
+  const [photos, setPhotos] = useState<BriefImage[]>([]);
+  const [photoConsent, setPhotoConsent] = useState(false);
+  const [preparingPhotos, setPreparingPhotos] = useState(false);
   const [confirmingConsent, setConfirmingConsent] = useState(false);
   const examples = useExamples();
 
   const blockers = submitBlockers(form, { itemCount, hasDrafts });
   const problems = formProblems(form);
-  const hardBlocked = blockers.some((b) => !(problems as string[]).includes(b));
+  const hardBlocked = preparingPhotos || blockers.some((b) => !(problems as string[]).includes(b));
   const showResume = resume !== null && (allowance.userId === undefined || allowance.userId === resume.userId);
   const language = i18n.resolvedLanguage === 'en' ? 'en' : 'tr';
 
@@ -88,6 +92,7 @@ export function AiForm() {
   const resumeAlert = showResume && (
     <Alert tone={resumeBlocked ? 'warning' : 'info'}>
       <p>{t('editor.ai.resume.banner')}</p>
+      {resume?.receiptOnly && <p className="mt-1">{t('editor.ai.photos.resumeHint')}</p>}
       {resumeBlocked && <p className="mt-1 font-medium" data-testid="ai-resume-blocked">{t('editor.ai.resume.blocked')}</p>}
       <div className="mt-2 flex flex-wrap gap-2">
         <Button type="button" size="sm" className="min-h-11" onClick={fetchResume} data-testid="ai-resume">
@@ -118,7 +123,10 @@ export function AiForm() {
       onSubmit={(event) => {
         event.preventDefault();
         setTried(true);
-        if (problems.length === 0) submit();
+        if (problems.length === 0 && !preparingPhotos && submit(photoConsent && form.mode !== 'PLACE_ONLY' ? photos : undefined)) {
+          setPhotos([]);
+          setPhotoConsent(false);
+        }
       }}
       noValidate
     >
@@ -153,6 +161,8 @@ export function AiForm() {
           ))}
         </div>
       </div>
+
+      {form.mode !== 'PLACE_ONLY' && <BriefPhotosField key={form.mode} photos={photos} consent={photoConsent} onPhotos={setPhotos} onConsent={setPhotoConsent} onBusy={setPreparingPhotos} />}
 
       <fieldset className="space-y-2">
         <legend className="text-sm font-medium text-ink-700">{t('editor.ai.band.title')}</legend>
@@ -210,6 +220,9 @@ export function AiForm() {
               checked={form.mode === mode}
               onChange={() => {
                 setForm({ mode });
+                setPhotos([]);
+                setPhotoConsent(false);
+                setPreparingPhotos(false);
                 setConfirmingConsent(false);
               }}
             />

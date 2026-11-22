@@ -26,7 +26,7 @@ export interface PlanOverview {
   plans: PlanCard[];
 }
 
-const planKey = ['vendor', 'plan'] as const;
+export const planKey = ['vendor', 'plan'] as const;
 
 export const useVendorPlan = () =>
   useQuery({ queryKey: planKey, queryFn: () => api<PlanOverview>('/vendor/plan') });

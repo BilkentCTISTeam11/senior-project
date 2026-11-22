@@ -538,6 +538,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/costs/ai": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Monthly AI ledger usage, feature and daily costs, top accounts and recent failures (last 12 UTC months) */
+        get: operations["AdminCostsController_ai_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/costs/assets/{id}/retry": {
         parameters: {
             query?: never;
@@ -3101,6 +3118,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/designs/{id}/ai/proposals/{requestKey}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read an owned proposal receipt without resending private photos or starting generation; AI_BUSY while not ready */
+        get: operations["AiProposeController_proposalReceipt_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/designs/{id}/ai/propose": {
         parameters: {
             query?: never;
@@ -5195,6 +5229,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/vendor/products/{id}/ai/listing-draft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Draft a Turkish listing description and tags; nothing is saved to the product */
+        post: operations["ListingDraftController_draft_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/vendor/products/{id}/deactivate": {
         parameters: {
             query?: never;
@@ -5823,6 +5874,67 @@ export interface components {
             /** @description Members that customers can see; a family needs two to be shown as one. */
             visibleCount: number;
         };
+        AiCostTotalsDto: {
+            /** @description Current configured monthly budget; historical budget snapshots are not stored. */
+            budgetMicroUsd: string;
+            cacheReadTokens: number;
+            cacheWriteTokens: number;
+            calls: number;
+            /** @description Micro-USD integer, including conservative estimates for unknown billed usage. */
+            costMicroUsd: string;
+            inputTokens: number;
+            outputTokens: number;
+            successfulCalls: number;
+            usedPercent: number | null;
+        };
+        AiCostsResponseDto: {
+            byDay: components["schemas"]["AiDailyCostDto"][];
+            byFeature: components["schemas"]["AiFeatureCostDto"][];
+            month: string;
+            recentFailures: components["schemas"]["AiFailureDto"][];
+            /** @enum {string} */
+            threshold: "ok" | "warning" | "exceeded";
+            topUsers: components["schemas"]["AiSubjectCostDto"][];
+            topVendors: components["schemas"]["AiSubjectCostDto"][];
+            totals: components["schemas"]["AiCostTotalsDto"];
+        };
+        AiDailyCostDto: {
+            calls: number;
+            costMicroUsd: string;
+            /** @example 2026-11-09 */
+            date: string;
+        };
+        AiFailureDto: {
+            /** Format: date-time */
+            createdAt: string;
+            durationMs: number;
+            feature: string;
+            outcome: string;
+            stopReason: string | null;
+        };
+        AiFeatureCostDto: {
+            avgDurationMs: number;
+            calls: number;
+            costMicroUsd: string;
+            feature: string;
+            inputTokens: number;
+            outcomes: components["schemas"]["AiOutcomeCountsDto"];
+            outputTokens: number;
+        };
+        AiOutcomeCountsDto: {
+            aborted: number;
+            invalid_output: number;
+            provider_error: number;
+            refusal: number;
+            success: number;
+            truncated: number;
+        };
+        AiSubjectCostDto: {
+            calls: number;
+            costMicroUsd: string;
+            id: string;
+            name: string;
+        };
         AlternativesDto: {
             /** @description Product ids already shown; never returned again. */
             exclude?: string[];
@@ -5989,6 +6101,12 @@ export interface components {
             /** @description True when an earlier, never completed binding was replaced. */
             rebind: boolean;
             vendorId: string;
+        };
+        BriefImageDto: {
+            /** @description Base64 image bytes only (no data URL); at most 4 MB decoded input. */
+            data: string;
+            /** @enum {string} */
+            mediaType: "image/jpeg" | "image/png" | "image/webp";
         };
         BuildingDetailResponse: {
             building: components["schemas"]["BuildingResponse"];
@@ -8860,6 +8978,19 @@ export interface components {
         };
         LiftDto: {
             note: string;
+        };
+        ListingDraftDto: Record<string, never>;
+        ListingDraftResponseDto: {
+            categoryNote?: string;
+            colours: string[];
+            description: string;
+            materials: string[];
+            styleTags: string[];
+            usage: components["schemas"]["ListingDraftUsageDto"];
+        };
+        ListingDraftUsageDto: {
+            limit: number;
+            used: number;
         };
         LoginDto: {
             email: string;
@@ -12662,6 +12793,28 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    AdminCostsController_ai_v1: {
+        parameters: {
+            query?: {
+                /** @description UTC month; current month or one of the previous 11. Defaults to current. */
+                month?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiCostsResponseDto"];
+                };
             };
         };
     };
@@ -17062,6 +17215,27 @@ export interface operations {
             };
         };
     };
+    AiProposeController_proposalReceipt_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                requestKey: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description ProposalResponse (see AI-04) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     AiProposeController_propose_v1: {
         parameters: {
             query?: never;
@@ -21224,6 +21398,31 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    ListingDraftController_draft_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ListingDraftDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListingDraftResponseDto"];
+                };
             };
         };
     };
