@@ -364,7 +364,7 @@ export function kitchenChain(
   return { walls, corners, shape: corners.length === 0 ? 'straight' : corners.length === 1 ? 'L' : 'U' };
 }
 
-function subtract(pieces: [number, number][], spans: readonly (readonly [number, number])[]): [number, number][] {
+export function subtract(pieces: [number, number][], spans: readonly (readonly [number, number])[]): [number, number][] {
   let out = pieces.map((p) => [...p] as [number, number]);
   for (const [s0, s1] of spans) {
     const next: [number, number][] = [];
@@ -502,7 +502,7 @@ export interface KitchenPlanOptions {
 type EndKind = 'wall' | 'open' | 'corner';
 type Side = 'lo' | 'hi';
 
-interface Span { u0: number; u1: number; kind: RunObstacleKind | 'run' | 'fridge' | 'step'; id: string; blocks: boolean; tallOnly?: boolean }
+export interface Span { u0: number; u1: number; kind: RunObstacleKind | 'run' | 'fridge' | 'step'; id: string; blocks: boolean; tallOnly?: boolean }
 
 interface PlanWall {
   i: number;
@@ -615,7 +615,7 @@ const overlaps = (a0: number, a1: number, b0: number, b1: number, eps = 1e-6) =>
 
 // ───────────────────────────── per-wall obstacles ─────────────────────────────
 
-function wallEndKind(room: PlanRoom, cw: KitchenChainWall, side: Side): 'wall' | 'open' {
+export function wallEndKind(room: PlanRoom, cw: KitchenChainWall, side: Side): 'wall' | 'open' {
   if (cw.roomWallIndex !== null) {
     const n = room.floorPolygon.length;
     const vertex = side === 'lo' ? cw.roomWallIndex : (cw.roomWallIndex + 1) % n;
@@ -702,8 +702,7 @@ function planWalls(ctx: Ctx, chain: KitchenChain): PlanWall[] {
  * a 1 mm split point at each of its along-wall edges (a run may cross the step between modules, CV3-04 banding); one
  * that covers the band only partly blocks its whole extent (a module there would stand on both levels).
  */
-function stepSpans(room: PlanRoom, wall: WallSegment, L: number): Span[] {
-  const depth = 0.6 + WORKTOP_FRONT_OVERHANG;
+export function stepSpans(room: PlanRoom, wall: WallSegment, L: number, depth = 0.6 + WORKTOP_FRONT_OVERHANG): Span[] {
   const out: Span[] = [];
   for (const area of room.raisedAreas ?? []) {
     const poly = raisedAreaCorners(area);
@@ -926,7 +925,7 @@ function intervalsFeasible(ctx: Ctx, r: PRun, mods: readonly PMod[]): boolean {
 
 // ───────────────────────────── the planner (§4.3, §4.4) ─────────────────────────────
 
-const defaultIds = (scene: SceneDocument) => {
+export const defaultIds = (scene: SceneDocument) => {
   const used = new Set([...scene.items.map((i) => i.id), ...(scene.kitchenRuns ?? []).map((r) => r.id)]);
   const counters = { run: 0, item: 0 };
   return (kind: 'run' | 'item') => {
@@ -2096,7 +2095,7 @@ export function runMemberRotation(room: Pick<RoomDocument, 'floorPolygon' | 'wal
  * A planned member as a placed item with a provisional position (`applyRunPoses` writes the real pose) and the run's
  * facing (`runMemberRotation`). The store's `buildRunMember` (05a1b) adds the product's asset version.
  */
-export function plannedItem(m: PlannedMember, rotationY = 0): PlacedItem {
+export function plannedItem(m: Omit<PlannedMember, 'role'> & { role?: KitchenRole }, rotationY = 0): PlacedItem {
   return {
     id: m.id, productId: m.productId, variantId: null, assetVersion: 1, position: { x: 0, y: 0, z: 0 }, rotationY,
     anchor: m.anchor, origin: 'MANUAL', runId: m.runId, runOffset: m.runOffset, config: m.config,
@@ -2108,7 +2107,7 @@ export function sceneWithPlan(
   room: PlanRoom,
   scene: SceneDocument,
   runs: readonly KitchenRun[],
-  members: readonly PlannedMember[],
+  members: readonly (Omit<PlannedMember, 'role'> & { role?: KitchenRole })[],
   templates: TemplateCatalog,
   dims?: ReadonlyMap<string, ProductDims> | null,
 ): SceneDocument {
