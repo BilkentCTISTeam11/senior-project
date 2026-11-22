@@ -139,6 +139,22 @@ describe('slidingPose', () => {
     expect(Object.values(slidingPose(groups, 9)).every((v) => v === 0)).toBe(true);
   });
 
+  it('the pose and the bay assignment read structured data: no zone-key naming and no `side-l` part name (09c review MINOR)', () => {
+    const { layout, input } = slidingOf(3, 3.0);
+    const reference = storageMotion(layout, input.interior).filter((g) => g.kind === 'SLIDE');
+    // Rename every part (the sides included) and every zone key: the groups and the poses must not change.
+    const rename = (key: string) => `x-${key}`;
+    const renamed = {
+      parts: layout.parts.map((p) => ({ ...p, key: p.role === 'SIDE' ? rename(p.key) : p.key, ...(p.zone ? { zone: `zone-${p.zone}` } : {}) })),
+    };
+    const interior = { ...input.interior!, bays: input.interior!.bays.map((bay) => ({ ...bay, zones: bay.zones.map((z) => ({ ...z, key: `zone-${z.key}` })) })) };
+    const groups = storageMotion(renamed, interior).filter((g) => g.kind === 'SLIDE');
+    expect(groups.map((g) => g.bays)).toEqual(reference.map((g) => g.bays));
+    expect(reference.flatMap((g) => g.bays!).sort()).toEqual([1, 2, 3]);
+    for (const bay of [null, 1, 2, 3]) expect(slidingPose(groups, bay)).toEqual(slidingPose(reference, bay));
+    expect(slidingPose(groups, 1)['panel-1']).not.toBe(0);
+  });
+
   it('every pose stays inside the group ranges (the travel never pulls a panel out of the carcass), for every bay and panel count', () => {
     for (const [n, width] of [[2, 1.2], [3, 3.0], [4, 3.6]] as const) {
       const { groups } = slidingOf(n, width);

@@ -41,6 +41,8 @@ export interface MotionGroup {
   travel?: number;
   /** SLIDE: the track (0 = front, 1 = rear), the allowed offsets along X (`min <= 0 <= max`) and the distances to the left and right neighbour's position (null at the ends). */
   track?: 0 | 1;
+  /** SLIDE: the 1-based bays whose centre this panel is the front-most panel over (empty without the resolved interior). */
+  bays?: number[];
   range?: [number, number];
   strideLeft?: number | null;
   strideRight?: number | null;
@@ -75,10 +77,12 @@ export function storageMotion(layout: Pick<CarcassLayout, 'parts'>, interior?: R
       const [z0, z1] = hull(doors, 2);
       // A leaf on a Z plane hinges at its left or right end; a leaf on an X plane (the second leg of a corner) at its front (L) or back (R) end.
       const pivot: [number, number] = xPlane ? [x0, motion.side === 'L' ? z1 : z0] : [motion.side === 'L' ? x0 : x1, z0];
-      const set = interior ? interior.bays.flatMap(frontSetsOf).find((s) => s.zones[0] === parts[0]?.zone && s.zones.length > 0) : undefined;
-      groups.push({ ...base, zones: set && !key.startsWith('top-') ? set.zones : base.zones, kind: 'HINGE', pivot, sign: motion.side === 'L' ? -1 : 1, maxAngle: HINGE_MAX_ANGLE });
+      // The top box's doors cover the `top` zone; a door set of the zones below covers every zone of its front set.
+      const topBox = parts.some((p) => p.zone === 'top');
+      const set = interior && !topBox ? interior.bays.flatMap(frontSetsOf).find((s) => s.zones[0] === parts[0]?.zone && s.zones.length > 0) : undefined;
+      groups.push({ ...base, zones: set ? set.zones : base.zones, kind: 'HINGE', pivot, sign: motion.side === 'L' ? -1 : 1, maxAngle: HINGE_MAX_ANGLE });
     } else {
-      const group: MotionGroup = { ...base, kind: 'SLIDE', track: motion.track, range: [motion.min, motion.max] };
+      const group: MotionGroup = { ...base, kind: 'SLIDE', track: motion.track, bays: [], range: [motion.min, motion.max] };
       groups.push(group);
       panels.push({ group, x: hull(parts.filter((p) => PANEL_ROLES.has(p.role)), 0) });
     }
@@ -88,14 +92,19 @@ export function storageMotion(layout: Pick<CarcassLayout, 'parts'>, interior?: R
     p.group.strideLeft = i > 0 ? p.x[0] - panels[i - 1]!.x[0] : null;
     p.group.strideRight = i < panels.length - 1 ? panels[i + 1]!.x[0] - p.x[0] : null;
   });
-  // The zones a sliding panel uncovers: the bays whose centre it is in front of (the front-most panel over that x).
-  const side = layout.parts.find((p) => p.key === 'side-l');
-  if (interior && side && panels.length) {
-    const ox = extentOf(side)[0]![1];
+  // The bays a sliding panel uncovers: those whose centre it is in front of (the front-most panel over that x). The interior's x is
+  // relative to the inner face of the left side, the SIDE part with the lowest x (read by role, not by name).
+  const sides = layout.parts.filter((p) => p.role === 'SIDE');
+  if (interior && sides.length && panels.length) {
+    const left = sides.reduce((a, b) => (extentOf(b)[0]![0] < extentOf(a)[0]![0] ? b : a));
+    const ox = extentOf(left)[0]![1];
     for (const bay of interior.bays) {
       const centre = ox + (bay.x0 + bay.x1) / 2;
       const covering = panels.filter((p) => p.x[0] <= centre && centre <= p.x[1]).sort((a, b) => (a.group.track ?? 0) - (b.group.track ?? 0));
-      covering[0]?.group.zones.push(...bay.zones.map((z) => z.key));
+      if (covering[0]) {
+        covering[0].group.bays!.push(bay.index);
+        covering[0].group.zones.push(...bay.zones.map((z) => z.key));
+      }
     }
   }
   return groups;
@@ -110,7 +119,7 @@ export function storageMotion(layout: Pick<CarcassLayout, 'parts'>, interior?: R
 export function slidingPose(groups: readonly MotionGroup[], exposedBay: number | null): Record<string, number> {
   const pose: Record<string, number> = Object.fromEntries(groups.filter((g) => g.kind === 'SLIDE').map((g) => [g.key, 0]));
   if (exposedBay === null) return pose;
-  const front = groups.find((g) => g.kind === 'SLIDE' && g.zones.includes(`b${exposedBay}z1`));
+  const front = groups.find((g) => g.kind === 'SLIDE' && g.bays?.includes(exposedBay));
   if (!front) return pose;
   const [min, max] = front.range ?? [0, 0];
   if (front.strideRight != null && max > 0) pose[front.key] = Math.min(front.strideRight, max);
