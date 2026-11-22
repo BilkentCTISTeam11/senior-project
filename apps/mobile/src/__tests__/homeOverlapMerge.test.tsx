@@ -33,6 +33,8 @@ const make = (spaces: unknown[], connections: unknown[] = []) =>
 const nested = (connections: unknown[] = []) => make([space('s-a', 'Koridor', rect(6, 4)), space('s-b', 'Merdiven', rect(3, 4), 1)], connections);
 const nestedSmallFirst = () => make([space('s-a', 'Merdiven', rect(3, 4), 1), space('s-z', 'Koridor', rect(6, 4))]);
 const partial = () => make([space('s-a', 'Koridor', rect(6, 4)), space('s-b', 'Salon', rect(4, 4), 4)]);
+const apart = () => make([space('s-a', 'Koridor', rect(6, 4)), space('s-b', 'Salon', rect(4, 4), 20)]);
+const duplicate = () => make([space('s-a', 'Koridor', rect(6, 4)), space('s-b', 'Koridor 2', rect(6, 4))]);
 const stair = (a: string, b: string) => ({ id: 'c1', kind: 'STAIR', spaceAId: a, spaceBId: b, openingAId: null, openingBId: null, params: null, source: 'USER', stale: false });
 
 const summary = {
@@ -65,8 +67,16 @@ describe('the action', () => {
     expect(screen.getByTestId(`home-overlap-delete-${KEY}`)).toBeTruthy();
     expect(screen.getByTestId(`home-overlap-keep-${KEY}`)).toBeTruthy();
   });
-  it('is not offered for a PARTIAL pair', async () => {
+  it('is offered for a PARTIAL pair too (UNION), with its own sentence; the smaller room is merged in', async () => {
     const screen = await render(<HomeOverlapCard home={partial()} />, { wrapper });
+    expect(await screen.findByTestId(`home-overlap-merge-${KEY}`)).toHaveTextContent('Tek oda yap');
+    expect(screen.getByText('Salon odası Koridor odasıyla kısmen örtüşüyor. İkisini tek oda yapalım mı?')).toBeTruthy();
+    await press(screen.getByTestId(`home-overlap-merge-${KEY}`));
+    await screen.findByTestId('merge-dialog');
+    expect(mergeCalls()[0]![1]).toEqual({ params: { path: { id: 'h1', spaceId: 's-b' } }, body: { intoSpaceId: 's-a', dryRun: true } });
+  });
+  it('is not offered for a DUPLICATE pair', async () => {
+    const screen = await render(<HomeOverlapCard home={duplicate()} />, { wrapper });
     await screen.findByTestId(`home-overlap-text-${KEY}`);
     expect(screen.queryByTestId(`home-overlap-merge-${KEY}`)).toBeNull();
     expect(screen.getByTestId(`home-overlap-delete-${KEY}`)).toBeTruthy();
@@ -148,6 +158,34 @@ describe('the dry run and its confirmation', () => {
   });
 });
 
+describe('UNION dry run', () => {
+  const union = { ...summary, mode: 'UNION', newArea: 33.5, edgesChanged: 3, openingsReattached: 2, openingsDropped: 1, coloursLost: 4, clippedArea: 0 };
+  it('lists the union lines that are non-zero, then the irreversible line', async () => {
+    post.mockResolvedValue(ok({ merge: union }));
+    const screen = await render(<HomeOverlapCard home={partial()} />, { wrapper });
+    await press(await screen.findByTestId(`home-overlap-merge-${KEY}`));
+    await screen.findByTestId('merge-dialog');
+    for (const line of [
+      'İki oda birleşip tek oda olur; yeni alan 33,50 m².',
+      '3 duvar değişir',
+      '2 kapı/pencere yeni duvara taşınır',
+      '1 kapı/pencere kaldırılır',
+      '4 duvar rengi kaybolur',
+      'Bu işlem geri alınamaz.',
+    ]) expect(screen.getByText(line)).toBeTruthy();
+    expect(screen.queryByText(/bölgesi olur/)).toBeNull();
+  });
+  it('leaves out zero union counts', async () => {
+    post.mockResolvedValue(ok({ merge: { ...union, edgesChanged: 0, openingsReattached: 0, openingsDropped: 0, coloursLost: 0 } }));
+    const screen = await render(<HomeOverlapCard home={partial()} />, { wrapper });
+    await press(await screen.findByTestId(`home-overlap-merge-${KEY}`));
+    await screen.findByTestId('merge-dialog');
+    expect(screen.getByText('İki oda birleşip tek oda olur; yeni alan 33,50 m².')).toBeTruthy();
+    expect(screen.queryByText(/duvar değişir|duvar rengi/)).toBeNull();
+    expect(screen.queryByText(/kapı\/pencere/)).toBeNull();
+  });
+});
+
 describe('refusals (no confirm button)', () => {
   const codes: [number, string, unknown?, string?][] = [
     [409, 'ROOM_HAS_DESIGN', { roomId: 'r-s-b', name: 'Merdiven Odası', count: 2 }, 'Merdiven Odası odasında tasarım var. Önce eşyaları kaldır ya da tasarımı sil.'],
@@ -155,6 +193,9 @@ describe('refusals (no confirm button)', () => {
     [422, 'MERGE_HAS_AREAS', undefined, 'Silinecek odada yükseltilmiş zemin ya da tavan alanı var; bunlar taşınamadığı için birleştirilemez.'],
     [422, 'MERGE_NOT_NESTED', undefined, 'Bu iki oda artık iç içe görünmüyor; ev değişmiş olabilir.'],
     [422, 'MERGE_TOO_LARGE', undefined, 'Birleşik oda çok büyük olurdu (en çok 150 nesne ve 20 yapı).'],
+    [422, 'MERGE_TOO_LARGE', { objects: 160, maxObjects: 150, structures: 2, maxStructures: 20 }, 'Birleşik oda çok büyük olurdu (en çok 150 nesne ve 20 yapı).'],
+    [422, 'MERGE_TOO_LARGE', { vertices: 42, maxVertices: 40 }, 'Birleşik oda çok karmaşık oluyor (40 köşeden fazla); birleştirilemez.'],
+    [422, 'MERGE_NOT_ONE_PIECE', undefined, 'Birleşince ortada boşluk kalıyor ya da iki parça oluyor; bu odalar birleştirilemez.'],
     [422, 'MERGE_KIND_MISMATCH', undefined, 'Dış mekân ile iç mekân odası birleştirilemez.'],
     [422, 'MERGE_INVALID', { code: 'X' }, 'Birleşik oda geçerli olmadığı için birleştirilemedi; hiçbir şey değişmedi.'],
     [422, 'STAIR_ROOM_NOT_ELIGIBLE', { spaceId: 's-a' }, 'Bu odadan bir merdiven başlıyor; önce büyük odayı merdiven odası yap.'],
@@ -279,7 +320,7 @@ describe('confirm', () => {
   });
   it('P1: HOME_CHANGED whose fresh home no longer has the pair closes the dialog with the old "home changed" text', async () => {
     post.mockResolvedValueOnce(ok({ merge: summary })).mockResolvedValueOnce(fail(409, 'HOME_CHANGED'));
-    (client.GET as unknown as jest.Mock).mockResolvedValue(ok({ ...partial(), updatedAt: '2026-11-15T10:09:00.000Z' }));
+    (client.GET as unknown as jest.Mock).mockResolvedValue(ok({ ...apart(), updatedAt: '2026-11-15T10:09:00.000Z' }));
     const screen = await open(nested());
     expect(await screen.findByText('Ev değişti, yeniden deneyin')).toBeTruthy();
     expect(mergeCalls()).toHaveLength(2);

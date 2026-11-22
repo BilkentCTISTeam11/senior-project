@@ -1,3 +1,6 @@
+import sharp from 'sharp';
+import { prepareBriefImages } from './brief-images';
+import type { PipelineInput } from './pipeline';
 import { emptyScene } from '@keyif/scene-schema';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { QuotaExceededException } from '../../entitlements/entitlements.service';
@@ -40,7 +43,7 @@ function make(opts: { placementLimit?: number | null; plan?: PlanLimits; planInL
   };
   const receipts: unknown[] = [];
   const entitlements = {
-    aiProposalReceipt: vi.fn(async () => { order.push('receipt'); return opts.receipt?.() ?? receipts[0] ?? null; }),
+    aiProposalReceipt: vi.fn(async (_userId: string, _identity: unknown) => { order.push('receipt'); return opts.receipt?.() ?? receipts[0] ?? null; }),
     assertUser: vi.fn(async (_u: string, action: string) => { order.push(`assert:${action}`); }),
     // The in-lease check on the in-lease forUser result (mirrors the real one).
     assertAiPropose: vi.fn((ent: { aiAllowanceRemaining: number }) => {
@@ -59,7 +62,7 @@ function make(opts: { placementLimit?: number | null; plan?: PlanLimits; planInL
     assertUserMonthlyBudget: vi.fn(async () => { order.push('monthly'); opts.limits?.monthly?.(); }),
   };
   const candidates = { pinnedFor: vi.fn(async () => { order.push('pinned'); return opts.pinned ?? []; }) };
-  const pipeline = { run: vi.fn(async () => { order.push('run'); return (opts.run ?? (async () => core()))(); }) };
+  const pipeline = { run: vi.fn(async (_input: PipelineInput) => { order.push('run'); return (opts.run ?? (async () => core()))(); }) };
   const prisma = { aiProposalReceipt: { findUnique: vi.fn() }, interactionEvent: { create: vi.fn() } };
   const service = new AiProposeService(
     designs as never, entitlements as never, candidates as never, leases as never, usage as never, limits as never,
@@ -537,5 +540,67 @@ describe('chat rearrangement at the placement quota', () => {
     const h = atQuota();
     await expect(h.service.propose('u1', designId, dto({ mode: 'PLACE_ONLY', allowMoveManual: true, scene: filled, pinnedProductIds: [uuid(9)] }))).rejects.toBeInstanceOf(QuotaExceededException);
     expect(h.pipeline.run).not.toHaveBeenCalled();
+  });
+});
+
+describe('AI-24 request-memory photos and receipt-only recovery', () => {
+  const photo = async () => ({ mediaType: 'image/png' as const, data: (await sharp({ create: { width: 12, height: 10, channels: 3, background: 'red' } }).png().toBuffer()).toString('base64') });
+
+  it('passes only re-encoded photos to the pipeline, hashes only their digests and stores a photo-free receipt once', async () => {
+    const image = await photo();
+    const prepared = await prepareBriefImages([image], true, 'FULL_ROOM');
+    const h = make();
+    const out = await h.service.propose('u1', designId, dto({ images: [image], imageConsent: true }));
+    expect(h.pipeline.run.mock.calls[0]![0].images).toEqual(prepared.images);
+    const identity = h.entitlements.aiProposalReceipt.mock.calls[0]![1] as unknown;
+    const charged = h.entitlements.consumeAiProposal.mock.calls[0]![1];
+    const expectedHash = proposalInputHash({ designId, baseVersion: 3, scene: null, brief: 'Sakin bir salon', priceBand: { min: 0, max: 100 }, mode: 'FULL_ROOM', allowMoveManual: false, pinned: [], locale: 'tr', imageDigests: prepared.digests });
+    expect(charged).toEqual({ requestKey: 'key-1', inputHash: expectedHash });
+    expect(identity).toEqual(charged);
+    const persisted = JSON.stringify(h.receipts);
+    for (const bytes of [image.data, prepared.images[0]!.source.data]) {
+      expect(persisted).not.toContain(bytes);
+      expect(JSON.stringify(out)).not.toContain(bytes);
+      expect(JSON.stringify(h.usage.operationUsage.mock.calls)).not.toContain(bytes);
+    }
+    expect(persisted).not.toContain('imageDigests');
+    expect(h.entitlements.consumeAiProposal).toHaveBeenCalledTimes(1);
+    expect(h.limits.assertDailyOperations).toHaveBeenCalledTimes(1);
+    expect(h.limits.assertUserMonthlyBudget).toHaveBeenCalledWith('u1', 30_000, 500_000n);
+  });
+
+  it('rejects an accidental photo-bearing pipeline output before writing the receipt', async () => {
+    const image = await photo();
+    const h = make({ run: async () => ({ ...core(), images: [image] }) as ProposalCore });
+    await expect(h.service.propose('u1', designId, dto({ images: [image], imageConsent: true }))).rejects.toMatchObject({ reason: 'SAVE_RULES' });
+    expect(h.entitlements.consumeAiProposal).not.toHaveBeenCalled();
+  });
+
+  it('reads an owned stored receipt without a POST body, generation, lease, limit check or debit', async () => {
+    const h = make();
+    await h.service.propose('u1', designId, dto());
+    h.prisma.aiProposalReceipt.findUnique.mockResolvedValue(h.receipts[0]);
+    h.pipeline.run.mockClear(); h.leases.acquire.mockClear(); h.entitlements.consumeAiProposal.mockClear();
+    h.limits.assertDailyOperations.mockClear(); h.limits.assertUserMonthlyBudget.mockClear();
+    const out = await h.service.proposalReceipt('u1', designId, 'key-1');
+    expect(out).toMatchObject({ replayed: true, designId, usage: { replayed: true } });
+    expect(h.prisma.aiProposalReceipt.findUnique).toHaveBeenCalledWith({ where: { userId_requestKey: { userId: 'u1', requestKey: 'key-1' } }, select: { id: true, proposalJson: true } });
+    expect(h.pipeline.run).not.toHaveBeenCalled(); expect(h.leases.acquire).not.toHaveBeenCalled();
+    expect(h.entitlements.consumeAiProposal).not.toHaveBeenCalled(); expect(h.limits.assertDailyOperations).not.toHaveBeenCalled();
+    expect(h.limits.assertUserMonthlyBudget).not.toHaveBeenCalled();
+  });
+
+  it('never starts a replacement when the receipt is not ready, and refuses another design or unowned design', async () => {
+    const h = make();
+    h.prisma.aiProposalReceipt.findUnique.mockResolvedValue(null);
+    await expect(h.service.proposalReceipt('u1', designId, 'key-1')).rejects.toMatchObject({ code: 'AI_BUSY' });
+    expect(h.pipeline.run).not.toHaveBeenCalled(); expect(h.leases.acquire).not.toHaveBeenCalled();
+    await h.service.propose('u1', designId, dto());
+    h.prisma.aiProposalReceipt.findUnique.mockResolvedValue(h.receipts[0]);
+    await expect(h.service.proposalReceipt('u1', uuid(999), 'key-1')).rejects.toMatchObject({ status: 404 });
+    h.designs.owned.mockRejectedValueOnce(new Error('not owned'));
+    h.prisma.aiProposalReceipt.findUnique.mockClear();
+    await expect(h.service.proposalReceipt('other', designId, 'key-1')).rejects.toThrow('not owned');
+    expect(h.prisma.aiProposalReceipt.findUnique).not.toHaveBeenCalled();
   });
 });

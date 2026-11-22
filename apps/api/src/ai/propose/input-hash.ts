@@ -14,6 +14,8 @@ export function canonicalJson(value: unknown): string {
 }
 
 export interface ProposalHashInput {
+  /** AI-24: ordered SHA-256 digests of re-encoded images; never image bytes/base64. */
+  imageDigests?: readonly string[];
   designId: string;
   baseVersion: number;
   /** The scene the client sent, or null when the request means "the saved scene". */
@@ -41,8 +43,10 @@ export interface ProposalHashInput {
  * not an input (every save, autosave included, increments it), so a lost-response retry after an autosave still replays.
  */
 export function proposalInputHash(input: ProposalHashInput): string {
+  if (input.imageDigests?.some((digest) => !/^[a-f0-9]{64}$/.test(digest))) throw new Error('Invalid image digest');
   const body = {
     v: 2,
+    ...(input.imageDigests?.length ? { imageDigests: [...input.imageDigests] } : {}),
     designId: input.designId,
     baseVersion: input.baseVersion,
     scene: input.scene ?? null,

@@ -172,3 +172,104 @@ export const useHomeDesignCost = (setId: string | undefined, roomIds: string[] |
     enabled: Boolean(setId) && enabled && (roomIds === null || roomIds.length > 0),
     staleTime: 0,
   });
+
+/**
+ * P3-7 S6: `POST /home-designs/:id/apply` (bulk finish on several rooms, all or nothing, with an inverse). Hidden behind its own key,
+ * published by apps/api/src/health/capabilities.ts (`HOME_DESIGN_APPLY_CAPABILITY_PUBLISHED`).
+ */
+export const HOME_DESIGN_APPLY_CAPABILITY = 'home-design-apply@1';
+export const useHomeDesignApplySupported = (): { supported: boolean; pending: boolean } => useServerCapability(HOME_DESIGN_APPLY_CAPABILITY);
+
+export type HomeDesignApplyOp = 'SET_FLOOR' | 'SET_DEFAULT_WALL' | 'SET_CEILING' | 'SET_BASEBOARD';
+export interface BulkMaterialRef {
+  key: string;
+  productId?: string;
+  variantId?: string;
+}
+export interface HomeDesignApplyBody {
+  op: HomeDesignApplyOp;
+  /** Exactly one of `value` and `restore`. */
+  value?: BulkMaterialRef;
+  restore?: Record<string, unknown>;
+  target: { levelId: string } | { roomIds: string[] };
+  baseVersions: Record<string, number>;
+  /** true: validate only, answer `preview`, write nothing. */
+  dryRun?: boolean;
+}
+/** What an op leaves untouched in a room because it has its own finish. */
+export interface HomeDesignKept {
+  zones: number;
+  walls: number;
+  structures: number;
+  baseboardOverrides: number;
+}
+export interface HomeDesignApplyPreviewRoom {
+  roomId: string;
+  designId: string | null;
+  /** false: the room already holds this value, nothing would be written. */
+  changed: boolean;
+  /** A member design would be created. */
+  created: boolean;
+  kept: HomeDesignKept;
+  /** Why the room cannot take the finish; null when it can. */
+  block: { code: string; message: string } | null;
+}
+export interface HomeDesignApplyRoom {
+  roomId: string;
+  designId: string;
+  /** The design's NEW version. */
+  version: number;
+  created: boolean;
+  previous: Record<string, unknown> | null;
+  zonesKept: number;
+  kept: HomeDesignKept;
+}
+export interface HomeDesignApplyResult {
+  homeDesignId: string;
+  op: HomeDesignApplyOp;
+  /** The rooms that were written (a dry run: none). */
+  rooms: HomeDesignApplyRoom[];
+  zonesKept: number;
+  /** Target rooms whose value did not change: not written, no version bump. */
+  unchanged?: string[];
+  dryRun?: boolean;
+  preview?: HomeDesignApplyPreviewRoom[];
+}
+
+/**
+ * The dry run of an apply, fetched when the review dialog opens (`enabled`): always fresh (no cache), never retried (a 409 means the page's
+ * versions are stale and the page refetches), keyed by the whole body so another material or scope asks again.
+ */
+export const useApplyPreview = (setId: string, body: HomeDesignApplyBody | null) => {
+  const queryClient = useQueryClient();
+  return useQuery({
+    queryKey: ['home-design-apply-preview', setId, body],
+    queryFn: async () => {
+      try {
+        return await api<HomeDesignApplyResult>(`/home-designs/${setId}/apply`, { method: 'POST', body: { ...body!, dryRun: true } });
+      } catch (error) {
+        // A stale base version: the page's own set is stale too, refetch it (the dialog says so and stays closed to "Uygula").
+        if (isApiError(error) && error.statusCode === 409) void queryClient.invalidateQueries({ queryKey: ['home-designs'] });
+        throw error;
+      }
+    },
+    enabled: body !== null,
+    retry: false,
+    gcTime: 0,
+    staleTime: 0,
+    refetchOnWindowFocus: false,
+  });
+};
+
+/** An apply (or its undo) moves the set (versions, members), the cost, the contents and the standalone designs: refetch them all, on success and on a 409. */
+export const useApplyHomeDesign = (setId: string) => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: HomeDesignApplyBody) => api<HomeDesignApplyResult>(`/home-designs/${setId}/apply`, { method: 'POST', body }),
+    onSettled: () => Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['home-designs'] }),
+      queryClient.invalidateQueries({ queryKey: ['homes'] }),
+      queryClient.invalidateQueries({ queryKey: ['designs'] }),
+    ]),
+  });
+};

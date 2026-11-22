@@ -10,6 +10,7 @@ export const AI_TOKEN_CAPS = {
   // AI-17 h4 brief with the 50-item ceiling wrote 3,318 tokens and paid a retry); the cap is the retry and stays above the first.
   brief: 6144,
   room: 4096,
+  listing: 900,
   // AI-17 (rev 2 item 5): up to 30 slots; the first attempt scales with the slot count (`selectionTokens`), the retry is the cap.
   selection: 8192,
   relations: 6144,
@@ -90,9 +91,15 @@ export type AiSpendScope = { features: readonly AiFeature[] };
  * The client neither resizes nor strips metadata: what is sent is what the caller prepared (OC-05).
  */
 export type AiImageBlock = { type: 'image'; mediaType: 'image/jpeg' | 'image/png'; data: string; cache?: true };
+/**
+ * AI-22/AI-24: a server-re-encoded photo for the `listing` (up to 4) and `brief` (up to 10) features only. The caller (the listing
+ * and brief services) has already decoded, resized, stripped metadata from and re-encoded it; the client only bounds it, and its
+ * request schema admits only `image/jpeg`, `image/png` and `image/webp` here.
+ */
+export type AiSourceImageBlock = { type: 'image'; source: { type: 'base64'; mediaType: string; data: string } };
 export type AiInputMessage = {
   role: 'user' | 'assistant';
-  content: readonly ({ type: 'text'; text: string } | AiImageBlock)[];
+  content: readonly ({ type: 'text'; text: string } | AiImageBlock | AiSourceImageBlock)[];
 };
 
 export interface AiRequest<T> {

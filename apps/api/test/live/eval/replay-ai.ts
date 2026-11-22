@@ -58,6 +58,8 @@ export interface BriefKeyParts {
  * provider schema, the style list, the model, effort and token caps, the band, `maxNewItems` and the rendered messages.
  */
 export function briefCacheKey(parts: BriefKeyParts, request: Pick<AiRequest<unknown>, 'systemPrefix' | 'schema' | 'messages' | 'effort' | 'maxTokens'>): string {
+  if (request.messages.some((message) => message.content.some((block) => block.type === 'image')))
+    throw new Error('Photo briefs cannot be cached');
   return hashOf({
     briefId: parts.briefId, templateKey: parts.templateKey, repeat: parts.repeat,
     prefix: sha256(request.systemPrefix), schema: hashOf(request.schema), styles: sha256(parts.styles.join('\u0000')),
@@ -98,6 +100,16 @@ export class ReplayAi implements AiPort {
     this.seen[request.feature] ??= { effort: request.effort, maxTokens: request.maxTokens };
     if (request.feature === 'selection' && this.options.stopAtSelection) throw new EvalStop();
     if (request.feature !== 'brief') return this.live(request);
+
+    // AI-24: never hash image-bearing messages, create a cache key or write an image brief to disk.
+    if (request.messages.some((message) => message.content.some((block) => block.type === 'image'))) {
+      const result = await this.live(request);
+      if ((result.data as unknown) !== OFF_TOPIC) {
+        this.brief = result.data as unknown as Brief;
+        this.briefSource = 'live';
+      }
+      return result;
+    }
 
     // A truncation retry is a different request; the key stays the one of the first attempt.
     this.key ??= briefCacheKey(this.options.keyParts, request);

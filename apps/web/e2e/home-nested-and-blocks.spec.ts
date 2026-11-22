@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test';
-import { premiumCustomer, readHome, seedNestedPair, seedPendingBlock, signIn } from './homeSeed';
+import { captureRoom, premiumCustomer, readHome, rectPolygon, seedNestedPair, seedPendingBlock, signIn } from './homeSeed';
+
+const SHOTS = '/private/tmp/claude-501/-Users-ulasctmac-projects-renoda-roomplan/20edcab4-09fa-464e-a7fc-011b4a810820/scratchpad/zone-shots';
 
 /**
  * Two home flows that need a seeded home (docs/tasks/mobile/P3-gates.md). WRITTEN, NOT RUN.
@@ -34,6 +36,32 @@ test.describe('nested rooms: Tek oda yap', () => {
 
     const after = await readHome(request, customer, home.homeId);
     expect(after.spaces.map((s) => s.id)).toEqual([home.bigId]);
+  });
+});
+
+test.describe('partly overlapping rooms: Tek oda yap (UNION)', () => {
+  test('two rooms overlapping by 2 m become one room with a zone', async ({ page, request }, info) => {
+    const customer = await premiumCustomer(request, 'e2e-home-union');
+    const a = await captureRoom(request, customer, { name: 'Sol Oda', polygon: rectPolygon(0, 0, 5, 4), homeName: 'E2E Kısmi Ev' });
+    await captureRoom(request, customer, { name: 'Sağ Oda', polygon: rectPolygon(3, 0, 5, 4), roomType: 'KITCHEN', homeId: a.homeId });
+    await signIn(page, customer);
+    await page.goto(`/homes/${a.homeId}`);
+
+    const card = page.getByTestId('home-overlap-card');
+    await expect(card).toBeVisible();
+    await expect(card.getByTestId('home-overlap-row')).toHaveCount(1);
+    await card.getByTestId('home-overlap-merge').click();
+    const dialog = page.getByTestId('merge-dialog');
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByTestId('merge-line').first()).toContainText('İki oda birleşip tek oda olur');
+    if (process.env.SHOTS) await page.screenshot({ path: `${SHOTS}/union-dialog-${info.project.name}.png` });
+
+    await dialog.getByTestId('merge-confirm').click();
+    await expect(dialog).toBeHidden();
+    await expect(page.getByTestId('home-overlap-card')).toHaveCount(0);
+    const after = (await readHome(request, customer, a.homeId)) as unknown as { spaces: { id: string; room: { zones?: unknown[] } }[] };
+    expect(after.spaces).toHaveLength(1);
+    expect(after.spaces[0]!.room.zones?.length ?? 0).toBeGreaterThanOrEqual(1);
   });
 });
 
