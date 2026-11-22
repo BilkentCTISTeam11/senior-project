@@ -50,6 +50,11 @@ export interface RunObstacle {
   blocks: boolean;
   id: string;
   tallOnly?: boolean;
+  /**
+   * CV3-09 §4.6 (storage runs): the span blocks only members whose top is higher than this (a window sill: a low storage
+   * module may stand under it, a taller one covers the glass). Replaces `tallOnly` for such spans; it never explains a gap.
+   */
+  blocksAbove?: number;
 }
 
 export interface RunObstacleOptions {
@@ -268,7 +273,10 @@ export function runObstaclesIn(layout: RunLayout, index: RunObstacleIndex, opts:
       continue;
     }
     const pad = planning ? PLANNING_WINDOW_MARGIN : 0;
-    if (isBase) {
+    if (isBase && layout.lineKind === 'STORAGE' && baseTop === undefined) {
+      // A storage run has no worktop: each member is judged by its own top against the sill (`RUN_OPENING_CONFLICT`).
+      out.push({ t0: o.t0 - pad, t1: o.t1 + pad, kind: 'window', blocks: true, id: o.openingId, blocksAbove: o.sill });
+    } else if (isBase) {
       if (baseTop !== undefined && o.sill < baseTop + WINDOW_WORKTOP_CLEARANCE)
         out.push({ t0: o.t0, t1: o.t1, kind: 'window', blocks: true, id: o.openingId });
       else out.push({ t0: o.t0 - pad, t1: o.t1 + pad, kind: 'window', blocks: true, id: o.openingId, tallOnly: true });
@@ -299,17 +307,20 @@ export function runObstaclesIn(layout: RunLayout, index: RunObstacleIndex, opts:
   for (const m of layout.members) if (isTallMember(m)) tallTop = Math.max(tallTop, memberBottom(m) + m.height);
   const own = (x: { wallIndex?: number; structureId?: string }) =>
     (x.wallIndex !== undefined && x.wallIndex === frame.roomWallIndex) || (x.structureId !== undefined && x.structureId === frame.structureId);
-  const push = (poly: readonly Vec2[], kind: RunObstacleKind, id: string, tallOnly = false) => {
+  const push = (poly: readonly Vec2[], kind: RunObstacleKind, id: string, tallOnly = false, blocksAbove?: number) => {
     const e = bandExtent(poly, wall, depth);
     if (!e || e[1] < 0 || e[0] > frame.wallLength) return;
     const [t0, t1] = toT(e[0], e[1]);
-    out.push({ t0, t1, kind, blocks: true, id, ...(tallOnly ? { tallOnly: true } : {}) });
+    out.push({ t0, t1, kind, blocks: true, id, ...(tallOnly ? { tallOnly: true } : {}), ...(blocksAbove !== undefined ? { blocksAbove } : {}) });
   };
+  // CV3-09 §4.6: a storage run has no worktop, so a frame or sill ledge blocks the members that reach up to it.
+  const byTop = layout.lineKind === 'STORAGE' && baseTop === undefined;
   // Door swings (`DOOR_SWING`): floor members only; the run's own doors are spans already.
   if (isBase) for (const a of index.arcs) if (!own(a)) push(a.poly, 'door', a.id);
   // Opening frames and sill ledges (`OPENING_FRAME_COLLISION`) of any wall or face reaching the band, by height.
   for (const f of index.frames) {
-    if (isBase) {
+    if (isBase && byTop) push(f.poly, f.kind, f.id, false, f.y0);
+    else if (isBase) {
       if (meets(0, topBase, f.y0, f.y1, 1e-4)) push(f.poly, f.kind, f.id);
       else if (meets(0, tallTop, f.y0, f.y1, 1e-4)) push(f.poly, f.kind, f.id, true);
     } else if (band && meets(band[0], band[1], f.y0, f.y1, 1e-4)) push(f.poly, f.kind, f.id);
@@ -356,7 +367,7 @@ export function gapExplained(g0: number, g1: number, obstacles: readonly RunObst
   let cursor = g0;
   let covered = false;
   for (const o of obstacles) {
-    if (o.tallOnly) continue;
+    if (o.tallOnly || o.blocksAbove !== undefined) continue;
     const a = o.t0 - pad;
     const b = o.t1 + pad;
     if (b <= cursor) continue;
@@ -371,7 +382,7 @@ export function gapExplained(g0: number, g1: number, obstacles: readonly RunObst
   // Every obstacle-free part of the gap is shorter than the narrowest module.
   let free = g0;
   for (const o of obstacles) {
-    if (o.tallOnly || o.t1 <= free || o.t0 >= g1) continue;
+    if (o.tallOnly || o.blocksAbove !== undefined || o.t1 <= free || o.t0 >= g1) continue;
     if (o.t0 - free >= RUN_GAP_OBSTACLE_SLACK - 1e-9) return false;
     free = Math.max(free, o.t1);
   }

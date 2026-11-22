@@ -3,6 +3,7 @@
  * offset (`moveInRun`, refuse mode), no hard obstacle of the member's family may meet it (`runObstacles`), and a
  * corner or blind module must stay its run's corner-side end member (`cornerModuleMisplaced`). No `validateScene`.
  */
+import { RUN_EPS } from './constants';
 import { moveInRun, type RunEditResult } from './ops';
 import { isTallMember, type RunObstacle } from './obstacles';
 import { cornerModuleMisplaced } from './structural';
@@ -19,7 +20,13 @@ export function runObstacleHit(
   t1: number,
 ): RunObstacle | undefined {
   const tall = isTallMember(member);
-  return obstacles.find((o) => o.blocks && (tall || !o.tallOnly) && Math.min(t1, o.t1) - Math.max(t0, o.t0) > 1e-6);
+  return obstacles.find(
+    (o) =>
+      o.blocks &&
+      // A storage window span (`blocksAbove`) is judged by the member's own top (floor-standing: its height), not by "tall".
+      (o.blocksAbove !== undefined ? member.height > o.blocksAbove + RUN_EPS : tall || !o.tallOnly) &&
+      Math.min(t1, o.t1) - Math.max(t0, o.t0) > 1e-6,
+  );
 }
 
 /**
