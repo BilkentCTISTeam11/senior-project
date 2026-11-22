@@ -33,6 +33,7 @@ import { CatalogSheet } from './sheets/CatalogSheet';
 import { KitchenSheet } from './KitchenSheet';
 import { KitchenModuleSheet } from './KitchenModuleSheet';
 import { KitchenAnnouncer } from './KitchenAnnouncer';
+import { StorageLifecycle } from './StorageLifecycle';
 import { PickerBoundary } from './PickerBoundary';
 import type { EquivalentReference } from './equivalents';
 import { useStructureMovePersister } from './useStructureMovePersister';
@@ -401,6 +402,7 @@ export function EditorShell({
         </PickerBoundary>
       )}
       {!readOnly && <KitchenAnnouncer />}
+      <StorageLifecycle />
       {store.sheet === 'cost' && <CostSheet onClose={closeSheet} />}
       {!readOnly && !walking && store.sheet === 'issues' && <IssuesSheet onClose={closeSheet} />}
       {!readOnly && !walking && store.sheet === 'guests' && <GuestListSheet onClose={closeSheet} />}

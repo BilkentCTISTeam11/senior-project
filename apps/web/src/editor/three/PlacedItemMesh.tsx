@@ -44,6 +44,7 @@ import {
 } from '@keyif/scene-engine';
 import { FloatingSelectionToolbar } from '../FloatingSelectionToolbar';
 import { KitchenMemberToolbar } from '../KitchenMemberToolbar';
+import { StorageOpenButton } from '../StorageOpenButton';
 import { DeselectButton } from '../DeselectButton';
 import { ToolbarButton } from '../ToolbarButton';
 import { availableVariants, hasFamily } from '../variants';
@@ -488,6 +489,8 @@ function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
       >
         <Repeat2 className="size-4" />
       </ToolbarButton>
+      {/* CV3-09 §7.4: the open/close toggle is available wherever a selection toolbar is (a locked storage member included; it renders only for items with motion groups). */}
+      <StorageOpenButton itemId={item.id} />
       <ToolbarButton label={t('editor.delete')} onClick={() => removeItem(item.id)} danger>
         <Trash2 className="size-4" />
       </ToolbarButton>

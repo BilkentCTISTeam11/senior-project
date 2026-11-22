@@ -1,0 +1,29 @@
+/**
+ * CV3-09 §7.4 — keeps the storage open state (view state) in step with the editor: everything closes when the design is switched
+ * or the custom-design tool is left, auto-opened items (the interior editor's) close with the module sheet, and an entry whose item
+ * is gone from the scene is dropped (I2; a mesh that never mounted again cannot do it). Renders nothing.
+ */
+import { useEffect } from 'react';
+import { useEditorStore } from './editor.store';
+import { useStorageView } from './storageView.store';
+
+export function StorageLifecycle() {
+  useEffect(() => {
+    let prev = useEditorStore.getState();
+    return useEditorStore.subscribe((s) => {
+      const view = useStorageView.getState();
+      if (s.designId !== prev.designId) view.closeAll();
+      else if (prev.sheet === 'kitchen' && s.sheet !== 'kitchen') view.closeAll();
+      if (prev.kitchenModule && !s.kitchenModule) view.closeAuto();
+      if (s.scene !== prev.scene) {
+        const ids = Object.keys(view.motion);
+        if (ids.length) {
+          const present = new Set(s.scene?.items.map((i) => i.id));
+          for (const id of ids) if (!present.has(id)) view.forget(id);
+        }
+      }
+      prev = s;
+    });
+  }, []);
+  return null;
+}
