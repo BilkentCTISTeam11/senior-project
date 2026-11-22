@@ -217,8 +217,11 @@ const LEG_B_KEYS = new Set(['worktop-b', 'plinth-b']);
 function zoneCells(c: Ctx, m: RunMember, parts: readonly Part[]): Cell[] {
   const cells: Cell[] = [];
   const y = m.pose!.position.y;
+  // CV3-09 R10: a storage run (its line's kind) never draws a worktop, whatever the members' parts or the run's fields say.
+  const storage = c.layout.lineKind === 'STORAGE';
   for (const p of parts) {
     if (p.role !== 'PLINTH' && p.role !== 'WORKTOP_STUB') continue;
+    if (storage && p.role === 'WORKTOP_STUB') continue;
     const { min, max } = partBox(p);
     const legB = LEG_B_KEYS.has(p.key);
     if (p.role === 'WORKTOP_STUB') {
@@ -539,7 +542,7 @@ function classify(s: Strip, side: Side, room: PartsRoom, corners: readonly Corne
   // Review MJ1: the run's own END_PANEL caps this end (its worktop stub merged into the piece).
   if (s.axis === 'u') {
     const id = endCell(s, side).memberId;
-    if (c.members.some(({ m }) => m.item.id === id && m.moduleType === 'END_PANEL')) return 'panel';
+    if (c.members.some(({ m }) => m.item.id === id && (m.moduleType === 'END_PANEL' || m.moduleType === 'STORAGE_END_PANEL'))) return 'panel';
   }
   return 'open';
 }
@@ -633,7 +636,7 @@ export function runParts(
         const own = zoneCells(c, m, layoutOf.parts);
         if (own.length) result.inRun.add(m.item.id);
         cells.push(...own);
-      } else if (l.run.cornice && (m.moduleType === 'WALL' || m.moduleType === 'WALL_CORNER')) {
+      } else if (l.run.cornice && l.lineKind !== 'STORAGE' && (m.moduleType === 'WALL' || m.moduleType === 'WALL_CORNER')) {
         cells.push(...corniceCells(c, room, m, input.line, l.run.cornice.height));
       }
     }
