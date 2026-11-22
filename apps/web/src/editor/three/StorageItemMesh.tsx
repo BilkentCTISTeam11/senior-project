@@ -47,7 +47,15 @@ export function StorageItemMesh({ item, plan, cutouts, fallback }: { item: Place
   useEffect(() => {
     useStorageView.getState().register(item.id, motion);
   }, [item.id, motion]);
-  useEffect(() => () => useStorageView.getState().forget(item.id), [item.id]);
+  // I2: the entry goes with the item, not with the mesh: a transient null plan (a refused preview, a template swap in flight) unmounts
+  // this component while the item still exists, and an open item stays open when its mesh comes back.
+  useEffect(
+    () => () => {
+      const scene = useEditorStore.getState().scene;
+      if (!scene?.items.some((i) => i.id === item.id)) useStorageView.getState().forget(item.id);
+    },
+    [item.id],
+  );
 
   // A rebuilt item (resize, remount) starts at its targets: an open module stays open without replaying the swing.
   // eslint-disable-next-line react-hooks/exhaustive-deps -- rebuilt with the motion groups only; targets are applied by the effect below

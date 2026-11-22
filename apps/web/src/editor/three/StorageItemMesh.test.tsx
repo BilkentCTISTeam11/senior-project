@@ -561,4 +561,27 @@ describe('one frame for the closed mesh, the open groups and the fill (review 09
     });
     expect(view().open.w1!.groups[pick.groupOf.get(range.key)!]).toBe(true);
   });
+
+  it('a transient null plan keeps the item open (the entry goes with the item, not with the mesh)', async () => {
+    const catalog = storageCatalog();
+    await mountScene(storageScene(wardrobe));
+    await act(async () => view().toggleItem('w1'));
+    await settle();
+    expect(view().open.w1).toBeDefined();
+    await act(async () => useEditorStore.setState({ templates: new Map() }));
+    expect(named(itemGroup('w1'), 'storage-item')).toBeUndefined();
+    expect(view().open.w1).toBeDefined();
+    await act(async () => useEditorStore.setState({ templates: catalog }));
+    await settle();
+    expect(named(itemGroup('w1'), 'storage-item')).toBeDefined();
+    expect(view().open.w1).toBeDefined();
+  });
+
+  it('an item removed from the scene while its mesh is mounted drops its entry', async () => {
+    await mountScene(storageScene(wardrobe));
+    await act(async () => view().toggleItem('w1'));
+    await act(async () => useEditorStore.setState((s) => ({ scene: { ...s.scene!, items: [] } })));
+    expect(view().open.w1).toBeUndefined();
+    expect(view().motion.w1).toBeUndefined();
+  });
 });
