@@ -34,6 +34,13 @@ export const envSchema = z.object({
   RATE_LIMIT_ENABLED: bool.default(true),
   /** SEO-01: false until launch → robots.txt disallows everything and the sitemap is empty. */
   SEO_INDEXING: bool.default(false),
+  /**
+   * SEO-02: with SEO_INDEXING on, robots.txt still disallows the model-training crawlers (GPTBot, ClaudeBot, Google-Extended, …)
+   * unless this is true. AI search/retrieval agents (OAI-SearchBot, Claude-SearchBot, PerplexityBot, …) are allowed either way.
+   */
+  SEO_AI_TRAINING: bool.default(false),
+  /** SEO-02: the SPA shell the server-rendered /p/:slug and /v/:slug pages are built from (the `web` Caddy container). */
+  SEO_SPA_INDEX_URL: z.string().url().default('http://web/index.html'),
   /** CV2-09 activation gate: while false every product/design read resolves recess depth 0 (inert); turn on per environment only after the editor and renderer shipped. */
   RECESS_ENABLED: bool.default(false),
   /** CV3 custom furniture: while false, new or changed CV3 scene content is refused (422 FEATURE_DISABLED); unchanged stored content stays saveable. */
