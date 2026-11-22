@@ -170,6 +170,9 @@ export function StorageItemMesh({ item, plan, cutouts, fallback }: { item: Place
     wasSelected.current = useEditorStore.getState().selectedId === item.id;
   };
   const onClick = (event: ThreeEvent<MouseEvent>) => {
+    // R3F calls this once per intersection, nearest first: the in-run pick box (the module's envelope, flush with the fronts)
+    // names no part, so it must not use up the tap; the front behind it comes next.
+    if (event.object.userData.pickBox) return;
     const armed = wasSelected.current;
     wasSelected.current = false;
     if (!armed || event.delta > TAP_SLOP_PX) return;

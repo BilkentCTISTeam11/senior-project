@@ -545,4 +545,20 @@ describe('one frame for the closed mesh, the open groups and the fill (review 09
     expect(checked).toBeGreaterThan(0);
   });
 
+  it('a tap whose first hit is the in-run pick box still reaches the front behind it', async () => {
+    await mountScene(storageScene(wardrobe));
+    const props = (named(itemGroup('w1'), 'storage-item') as unknown as { __r3f: { props: Record<string, (e: unknown) => void> } }).__r3f.props;
+    const mesh = slotMeshes(itemGroup('w1')).find((m) => m.userData.cabinetSlot === 'front')!;
+    const pick = mesh.userData.storagePick as { ranges: { key: string; start: number }[]; groupOf: Map<string, string | undefined> };
+    const range = pick.ranges.find((r) => pick.groupOf.get(r.key)?.startsWith('door-'))!;
+    const pickBox = new THREE.Mesh();
+    pickBox.userData.pickBox = true;
+    useEditorStore.setState({ selectedId: 'w1' });
+    await act(async () => {
+      props.onPointerDown!({});
+      props.onClick!({ object: pickBox, faceIndex: 0, delta: 0 });
+      props.onClick!({ object: mesh, faceIndex: range.start + 1, delta: 0 });
+    });
+    expect(view().open.w1!.groups[pick.groupOf.get(range.key)!]).toBe(true);
+  });
 });
