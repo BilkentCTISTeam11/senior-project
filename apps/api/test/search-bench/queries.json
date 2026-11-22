@@ -1,0 +1,935 @@
+[
+  {
+    "id": "q001",
+    "class": "category",
+    "text": "kanepe bakıyorum",
+    "input": {
+      "query": "kanepe",
+      "category": "kanepe",
+      "limit": 10
+    },
+    "rewrite": "sofa couch",
+    "notes": "sofas / loveseats; any seating sofa acceptable, sofa-beds ok"
+  },
+  {
+    "id": "q002",
+    "class": "category",
+    "text": "yemek masası",
+    "input": {
+      "query": "yemek masası",
+      "category": "yemek-masasi",
+      "limit": 10
+    },
+    "rewrite": "dining table",
+    "notes": "dining tables; coffee/side tables are wrong"
+  },
+  {
+    "id": "q003",
+    "class": "category",
+    "text": "komodin lazım",
+    "input": {
+      "query": "komodin",
+      "category": "komodin",
+      "limit": 10
+    },
+    "rewrite": "nightstand bedside table",
+    "notes": "bedside tables / nightstands"
+  },
+  {
+    "id": "q004",
+    "class": "category",
+    "text": "çalışma masası arıyorum",
+    "input": {
+      "query": "çalışma masası",
+      "category": "calisma-masasi",
+      "limit": 10
+    },
+    "rewrite": "desk computer desk",
+    "notes": "desks / computer desks; dining tables wrong"
+  },
+  {
+    "id": "q005",
+    "class": "category",
+    "text": "halı",
+    "input": {
+      "query": "halı",
+      "category": "hali",
+      "limit": 10
+    },
+    "rewrite": "area rug",
+    "notes": "rugs; cushions or wall art wrong"
+  },
+  {
+    "id": "q006",
+    "class": "category",
+    "text": "tv ünitesi",
+    "input": {
+      "query": "tv ünitesi",
+      "category": "tv-unitesi",
+      "limit": 10
+    },
+    "rewrite": "tv stand media console",
+    "notes": "TV stands / media consoles; console tables acceptable"
+  },
+  {
+    "id": "q007",
+    "class": "category",
+    "text": "lambader",
+    "input": {
+      "query": "lambader",
+      "category": "lambader",
+      "limit": 10
+    },
+    "rewrite": "floor lamp",
+    "notes": "floor lamps; table lamps acceptable only as weak match"
+  },
+  {
+    "id": "q008",
+    "class": "category",
+    "text": "antre için ayakkabılık",
+    "input": {
+      "query": "ayakkabılık",
+      "category": "ayakkabilik-portmanto",
+      "limit": 10
+    },
+    "rewrite": "shoe cabinet shoe rack",
+    "notes": "shoe cabinets / racks / hall units"
+  },
+  {
+    "id": "q009",
+    "class": "category",
+    "text": "hamak arıyorum",
+    "input": {
+      "query": "hamak",
+      "limit": 10
+    },
+    "notes": "catalogue has no hammocks: honest empty result expected",
+    "expectEmpty": true
+  },
+  {
+    "id": "q010",
+    "class": "category",
+    "text": "koşu bandı var mı",
+    "input": {
+      "query": "koşu bandı",
+      "limit": 10
+    },
+    "notes": "catalogue has no fitness equipment: honest empty result expected",
+    "expectEmpty": true
+  },
+  {
+    "id": "q011",
+    "class": "colour+category",
+    "text": "bej bir berjer arıyorum",
+    "input": {
+      "query": "bej berjer",
+      "category": "berjer",
+      "colours": [
+        "bej"
+      ],
+      "limit": 10
+    },
+    "rewrite": "beige accent chair armchair",
+    "notes": "beige/cream/ecru accent chairs; armchairs acceptable"
+  },
+  {
+    "id": "q012",
+    "class": "colour+category",
+    "text": "gri kanepe",
+    "input": {
+      "query": "gri kanepe",
+      "category": "kanepe",
+      "colours": [
+        "gri"
+      ],
+      "limit": 10
+    },
+    "rewrite": "grey sofa couch",
+    "notes": "grey/charcoal sofas (names say Grey / Dark Grey / Gris)"
+  },
+  {
+    "id": "q013",
+    "class": "colour+category",
+    "text": "siyah orta sehpa",
+    "input": {
+      "query": "siyah orta sehpa",
+      "category": "sehpa",
+      "colours": [
+        "siyah"
+      ],
+      "limit": 10
+    },
+    "rewrite": "black coffee table",
+    "notes": "black coffee tables; black side tables acceptable"
+  },
+  {
+    "id": "q014",
+    "class": "colour+category",
+    "text": "beyaz çalışma masası",
+    "input": {
+      "query": "beyaz çalışma masası",
+      "category": "calisma-masasi",
+      "colours": [
+        "beyaz"
+      ],
+      "limit": 10
+    },
+    "rewrite": "white desk",
+    "notes": "white desks"
+  },
+  {
+    "id": "q015",
+    "class": "colour+category",
+    "text": "yeşil kadife kanepe",
+    "input": {
+      "query": "yeşil kadife kanepe",
+      "category": "kanepe",
+      "colours": [
+        "yeşil"
+      ],
+      "limit": 10
+    },
+    "rewrite": "green velvet sofa",
+    "notes": "green velvet sofas (only ~5 green sofas in stock); any green sofa good, velvet bonus"
+  },
+  {
+    "id": "q016",
+    "class": "colour+category",
+    "text": "kahverengi deri koltuk",
+    "input": {
+      "query": "kahverengi deri koltuk",
+      "category": "koltuk",
+      "colours": [
+        "kahverengi"
+      ],
+      "limit": 10
+    },
+    "rewrite": "brown leather armchair",
+    "notes": "brown leather armchairs/sofas"
+  },
+  {
+    "id": "q017",
+    "class": "colour+category",
+    "text": "ceviz renkli sehpa",
+    "input": {
+      "query": "ceviz sehpa",
+      "category": "sehpa",
+      "colours": [
+        "ceviz"
+      ],
+      "limit": 10
+    },
+    "rewrite": "walnut coffee table",
+    "notes": "walnut-finish coffee/side tables"
+  },
+  {
+    "id": "q018",
+    "class": "colour+category",
+    "text": "mavi kirlent",
+    "input": {
+      "query": "mavi kirlent",
+      "category": "kirlent",
+      "colours": [
+        "mavi"
+      ],
+      "limit": 10
+    },
+    "rewrite": "blue throw pillow",
+    "notes": "blue throw pillows / cushions"
+  },
+  {
+    "id": "q019",
+    "class": "colour+category",
+    "text": "bej halı",
+    "input": {
+      "query": "bej halı",
+      "category": "hali",
+      "colours": [
+        "bej"
+      ],
+      "limit": 10
+    },
+    "rewrite": "beige area rug",
+    "notes": "beige / cream / ivory rugs"
+  },
+  {
+    "id": "q020",
+    "class": "colour+category",
+    "text": "siyah lambader",
+    "input": {
+      "query": "siyah lambader",
+      "category": "lambader",
+      "colours": [
+        "siyah"
+      ],
+      "limit": 10
+    },
+    "rewrite": "black floor lamp",
+    "notes": "black floor lamps"
+  },
+  {
+    "id": "q021",
+    "class": "style",
+    "text": "skandinav tarzı bir salon yapmak istiyorum",
+    "input": {
+      "query": "skandinav",
+      "styles": [
+        "skandinav"
+      ],
+      "limit": 10
+    },
+    "rewrite": "scandinavian nordic light wood",
+    "notes": "Scandinavian / Nordic look furniture, light wood, simple lines; any living-room piece"
+  },
+  {
+    "id": "q022",
+    "class": "style",
+    "text": "endüstriyel görünümlü kitaplık",
+    "input": {
+      "query": "endüstriyel kitaplık",
+      "category": "kitaplik",
+      "styles": [
+        "endüstriyel"
+      ],
+      "limit": 10
+    },
+    "rewrite": "industrial bookcase bookshelf",
+    "notes": "industrial metal+wood bookcases"
+  },
+  {
+    "id": "q023",
+    "class": "style",
+    "text": "rustik bir yemek masası olsun",
+    "input": {
+      "query": "rustik yemek masası",
+      "category": "yemek-masasi",
+      "styles": [
+        "rustik"
+      ],
+      "limit": 10
+    },
+    "rewrite": "rustic farmhouse dining table",
+    "notes": "rustic / farmhouse solid-wood dining tables"
+  },
+  {
+    "id": "q024",
+    "class": "style",
+    "text": "bohem halı",
+    "input": {
+      "query": "bohem halı",
+      "category": "hali",
+      "styles": [
+        "bohem"
+      ],
+      "limit": 10
+    },
+    "rewrite": "boho bohemian rug",
+    "notes": "boho / moroccan / kilim-style rugs"
+  },
+  {
+    "id": "q025",
+    "class": "style",
+    "text": "modern minimalist yatak odası",
+    "input": {
+      "query": "modern minimalist yatak",
+      "styles": [
+        "modern",
+        "minimalist"
+      ],
+      "limit": 10
+    },
+    "rewrite": "modern minimalist bed",
+    "notes": "clean-lined modern beds / bedroom pieces; only 9 products carry style tags"
+  },
+  {
+    "id": "q026",
+    "class": "style",
+    "text": "retro tarzı ahşap sehpa",
+    "input": {
+      "query": "retro ahşap sehpa",
+      "category": "sehpa",
+      "styles": [
+        "retro"
+      ],
+      "limit": 10
+    },
+    "rewrite": "mid-century wood coffee table",
+    "notes": "mid-century / retro wooden coffee tables"
+  },
+  {
+    "id": "q027",
+    "class": "style",
+    "text": "klasik bir avize",
+    "input": {
+      "query": "klasik avize",
+      "category": "avize-sarkit",
+      "styles": [
+        "klasik"
+      ],
+      "limit": 10
+    },
+    "rewrite": "classic chandelier pendant",
+    "notes": "classic chandeliers (crystal-free catalogue; traditional shapes ok)"
+  },
+  {
+    "id": "q028",
+    "class": "style",
+    "text": "rattan sandalye, doğal hava",
+    "input": {
+      "query": "rattan sandalye",
+      "styles": [
+        "doğal"
+      ],
+      "limit": 10
+    },
+    "rewrite": "rattan wicker chair",
+    "notes": "rattan / wicker / natural chairs (few in stock)"
+  },
+  {
+    "id": "q029",
+    "class": "vague",
+    "text": "salonuma bir şeyler lazım ama ne bilmiyorum",
+    "input": {
+      "query": "salon mobilya",
+      "limit": 10
+    },
+    "rewrite": "living room sofa coffee table",
+    "notes": "sensible living-room furniture mix (sofa, coffee table, rug...)"
+  },
+  {
+    "id": "q030",
+    "class": "vague",
+    "text": "evim çok boş duruyor, dekorasyon fikri",
+    "input": {
+      "query": "dekorasyon",
+      "limit": 10
+    },
+    "rewrite": "wall art decor vase",
+    "notes": "decor items: wall art, vases, plants, cushions, mirrors"
+  },
+  {
+    "id": "q031",
+    "class": "vague",
+    "text": "misafir odası için bir şeyler bakıyorum",
+    "input": {
+      "query": "misafir odası",
+      "limit": 10
+    },
+    "rewrite": "sofa bed guest",
+    "notes": "guest-room pieces: sofa bed, bed, nightstand; reasonable mix"
+  },
+  {
+    "id": "q032",
+    "class": "vague",
+    "text": "rahat oturabileceğim bir yer",
+    "input": {
+      "query": "rahat oturma",
+      "limit": 10
+    },
+    "rewrite": "comfortable armchair recliner",
+    "notes": "comfortable seating: armchairs, recliners, sofas, poufs"
+  },
+  {
+    "id": "q033",
+    "class": "vague",
+    "text": "çocuğum için oda eşyası lazım",
+    "input": {
+      "query": "çocuk odası",
+      "limit": 10
+    },
+    "rewrite": "kids chair table bunk bed",
+    "notes": "kids furniture: kid chairs/tables, bunk/loft beds (only ~16 items)"
+  },
+  {
+    "id": "q034",
+    "class": "vague",
+    "text": "banyoyu yenileyeceğim",
+    "input": {
+      "query": "banyo",
+      "limit": 10
+    },
+    "rewrite": "bathroom vanity cabinet",
+    "notes": "bathroom items: vanity units, bathroom cabinets, toilet, shower, bathtub, taps"
+  },
+  {
+    "id": "q035",
+    "class": "vague",
+    "text": "evden çalışıyorum, ofis kuruyorum",
+    "input": {
+      "query": "ev ofisi çalışma",
+      "limit": 10
+    },
+    "rewrite": "home office desk chair",
+    "notes": "desks, office chairs, bookcases, desk lamps"
+  },
+  {
+    "id": "q036",
+    "class": "vague",
+    "text": "oda çok karanlık, ışık lazım",
+    "input": {
+      "query": "aydınlatma",
+      "limit": 10
+    },
+    "rewrite": "lamp pendant sconce light",
+    "notes": "lighting: lamps, pendants, sconces, ceiling lights"
+  },
+  {
+    "id": "q037",
+    "class": "dimension",
+    "text": "60 cm den dar bir orta sehpa",
+    "input": {
+      "query": "orta sehpa",
+      "category": "sehpa",
+      "maxWidthCm": 60,
+      "limit": 10
+    },
+    "rewrite": "narrow coffee table side table",
+    "notes": "coffee/side tables with width <= 60 cm"
+  },
+  {
+    "id": "q038",
+    "class": "dimension",
+    "text": "küçük odam var, 180 cm den uzun olmasın kanepe",
+    "input": {
+      "query": "kanepe",
+      "category": "kanepe",
+      "maxWidthCm": 180,
+      "limit": 10
+    },
+    "rewrite": "compact loveseat sofa",
+    "notes": "sofas/loveseats with width <= 180 cm"
+  },
+  {
+    "id": "q039",
+    "class": "dimension",
+    "text": "120x60 masaya sığacak çalışma masası",
+    "input": {
+      "query": "çalışma masası",
+      "category": "calisma-masasi",
+      "maxWidthCm": 120,
+      "maxDepthCm": 60,
+      "limit": 10
+    },
+    "rewrite": "small compact desk",
+    "notes": "desks within 120x60 cm"
+  },
+  {
+    "id": "q040",
+    "class": "dimension",
+    "text": "tavan alçak, 180 cm yi geçmeyen kitaplık",
+    "input": {
+      "query": "kitaplık",
+      "category": "kitaplik",
+      "maxHeightCm": 180,
+      "limit": 10
+    },
+    "rewrite": "low bookcase bookshelf",
+    "notes": "bookcases up to 180 cm tall"
+  },
+  {
+    "id": "q041",
+    "class": "dimension",
+    "text": "dar koridora 30 cm derinliğinde ayakkabılık",
+    "input": {
+      "query": "ayakkabılık",
+      "category": "ayakkabilik-portmanto",
+      "maxDepthCm": 30,
+      "limit": 10
+    },
+    "rewrite": "slim shoe cabinet",
+    "notes": "shoe cabinets with depth <= 30 cm"
+  },
+  {
+    "id": "q042",
+    "class": "dimension",
+    "text": "yatağın yanına 55 cm den alçak komodin",
+    "input": {
+      "query": "komodin",
+      "category": "komodin",
+      "maxHeightCm": 55,
+      "limit": 10
+    },
+    "rewrite": "low nightstand bedside table",
+    "notes": "nightstands up to 55 cm tall"
+  },
+  {
+    "id": "q043",
+    "class": "price",
+    "text": "3000 TL altı yemek sandalyesi",
+    "input": {
+      "query": "yemek sandalyesi",
+      "category": "sandalye",
+      "priceMax": 3000,
+      "limit": 10
+    },
+    "rewrite": "dining chair",
+    "notes": "dining chairs priced <= 3000 TRY"
+  },
+  {
+    "id": "q044",
+    "class": "price",
+    "text": "ucuz bir halı, 5000 lirayı geçmesin",
+    "input": {
+      "query": "halı",
+      "category": "hali",
+      "priceMax": 5000,
+      "limit": 10
+    },
+    "rewrite": "area rug",
+    "notes": "rugs <= 5000 TRY (~30 in stock)"
+  },
+  {
+    "id": "q045",
+    "class": "price",
+    "text": "20 ile 30 bin arası koltuk",
+    "input": {
+      "query": "koltuk",
+      "category": "koltuk",
+      "priceMin": 20000,
+      "priceMax": 30000,
+      "limit": 10
+    },
+    "rewrite": "armchair recliner",
+    "notes": "armchairs/sofas between 20k and 30k TRY"
+  },
+  {
+    "id": "q046",
+    "class": "price",
+    "text": "bütçem 8000 TL, çalışma masası",
+    "input": {
+      "query": "çalışma masası",
+      "category": "calisma-masasi",
+      "priceMax": 8000,
+      "limit": 10
+    },
+    "rewrite": "desk computer desk",
+    "notes": "desks <= 8000 TRY"
+  },
+  {
+    "id": "q047",
+    "class": "price",
+    "text": "2000 TL ye masa lambası",
+    "input": {
+      "query": "masa lambası",
+      "category": "masa-lambasi",
+      "priceMax": 2000,
+      "limit": 10
+    },
+    "rewrite": "table lamp",
+    "notes": "table lamps <= 2000 TRY"
+  },
+  {
+    "id": "q048",
+    "class": "price",
+    "text": "35 bin üstü lüks bir yatak",
+    "input": {
+      "query": "yatak",
+      "category": "yatak",
+      "priceMin": 35000,
+      "limit": 10
+    },
+    "rewrite": "bed frame king queen",
+    "notes": "beds >= 35000 TRY; note yatak category also holds nightstands, those are wrong"
+  },
+  {
+    "id": "q049",
+    "class": "english",
+    "text": "I need a coffee table",
+    "input": {
+      "query": "coffee table",
+      "category": "sehpa",
+      "limit": 10
+    },
+    "rewrite": "coffee table",
+    "notes": "coffee tables"
+  },
+  {
+    "id": "q050",
+    "class": "english",
+    "text": "grey sofa",
+    "input": {
+      "query": "grey sofa",
+      "category": "kanepe",
+      "colours": [
+        "grey"
+      ],
+      "limit": 10
+    },
+    "rewrite": "grey sofa",
+    "notes": "grey sofas"
+  },
+  {
+    "id": "q051",
+    "class": "english",
+    "text": "black bar stool",
+    "input": {
+      "query": "black bar stool",
+      "category": "tabure",
+      "colours": [
+        "black"
+      ],
+      "limit": 10
+    },
+    "rewrite": "black bar stool",
+    "notes": "black bar stools"
+  },
+  {
+    "id": "q052",
+    "class": "english",
+    "text": "baby crib",
+    "input": {
+      "query": "baby crib",
+      "limit": 10
+    },
+    "notes": "no cribs in catalogue: honest empty result expected",
+    "expectEmpty": true
+  },
+  {
+    "id": "q053",
+    "class": "english",
+    "text": "floor lamp for a reading corner",
+    "input": {
+      "query": "floor lamp",
+      "category": "lambader",
+      "limit": 10
+    },
+    "rewrite": "floor lamp arc reading",
+    "notes": "floor lamps, arc or reading lamps best"
+  },
+  {
+    "id": "q054",
+    "class": "typo",
+    "text": "kanepee",
+    "input": {
+      "query": "kanepee",
+      "category": "kanepe",
+      "limit": 10
+    },
+    "rewrite": "sofa couch",
+    "notes": "sofas despite typo"
+  },
+  {
+    "id": "q055",
+    "class": "typo",
+    "text": "yemek maasası",
+    "input": {
+      "query": "yemek maasası",
+      "category": "yemek-masasi",
+      "limit": 10
+    },
+    "rewrite": "dining table",
+    "notes": "dining tables despite typo"
+  },
+  {
+    "id": "q056",
+    "class": "typo",
+    "text": "gardrop",
+    "input": {
+      "query": "gardrop",
+      "category": "gardirop",
+      "limit": 10
+    },
+    "rewrite": "wardrobe armoire",
+    "notes": "wardrobes despite typo"
+  },
+  {
+    "id": "q057",
+    "class": "typo",
+    "text": "komudin",
+    "input": {
+      "query": "komudin",
+      "category": "komodin",
+      "limit": 10
+    },
+    "rewrite": "nightstand bedside table",
+    "notes": "nightstands despite typo"
+  },
+  {
+    "id": "q058",
+    "class": "typo",
+    "text": "lambadr siyah",
+    "input": {
+      "query": "lambadr siyah",
+      "category": "lambader",
+      "colours": [
+        "siyah"
+      ],
+      "limit": 10
+    },
+    "rewrite": "black floor lamp",
+    "notes": "black floor lamps despite typo"
+  },
+  {
+    "id": "q059",
+    "class": "synonym",
+    "text": "tekli koltuk",
+    "input": {
+      "query": "tekli koltuk",
+      "category": "berjer",
+      "limit": 10
+    },
+    "rewrite": "accent chair armchair",
+    "notes": "single armchairs / accent chairs"
+  },
+  {
+    "id": "q060",
+    "class": "synonym",
+    "text": "kitap rafı",
+    "input": {
+      "query": "kitap rafı",
+      "category": "kitaplik",
+      "limit": 10
+    },
+    "rewrite": "bookcase bookshelf",
+    "notes": "bookcases / bookshelves"
+  },
+  {
+    "id": "q061",
+    "class": "synonym",
+    "text": "çekmeceli dolap yatak odası için",
+    "input": {
+      "query": "çekmeceli dolap",
+      "category": "sifonyer",
+      "limit": 10
+    },
+    "rewrite": "dresser chest of drawers",
+    "notes": "dressers / chests of drawers"
+  },
+  {
+    "id": "q062",
+    "class": "synonym",
+    "text": "tv sehpası",
+    "input": {
+      "query": "tv sehpası",
+      "category": "tv-unitesi",
+      "limit": 10
+    },
+    "rewrite": "tv stand media console",
+    "notes": "TV stands (not coffee tables)"
+  },
+  {
+    "id": "q063",
+    "class": "synonym",
+    "text": "ayak dayama",
+    "input": {
+      "query": "ayak dayama",
+      "category": "puf",
+      "limit": 10
+    },
+    "rewrite": "footstool ottoman pouf",
+    "notes": "footstools / poufs / ottomans"
+  },
+  {
+    "id": "q064",
+    "class": "synonym",
+    "text": "bar sandalyesi",
+    "input": {
+      "query": "bar sandalyesi",
+      "category": "tabure",
+      "limit": 10
+    },
+    "rewrite": "bar stool counter stool",
+    "notes": "bar stools / counter stools"
+  },
+  {
+    "id": "q065",
+    "class": "multi-constraint",
+    "text": "gri kanepe, 25 bini geçmesin, 200 cm den geniş olmasın",
+    "input": {
+      "query": "gri kanepe",
+      "category": "kanepe",
+      "colours": [
+        "gri"
+      ],
+      "priceMax": 25000,
+      "maxWidthCm": 200,
+      "limit": 10
+    },
+    "rewrite": "grey sofa couch",
+    "notes": "grey sofas <= 25000 TRY and <= 200 cm wide"
+  },
+  {
+    "id": "q066",
+    "class": "multi-constraint",
+    "text": "beyaz komodin, 4000 TL altı, 60 cm yüksekliğe kadar",
+    "input": {
+      "query": "beyaz komodin",
+      "category": "komodin",
+      "colours": [
+        "beyaz"
+      ],
+      "priceMax": 4000,
+      "maxHeightCm": 60,
+      "limit": 10
+    },
+    "rewrite": "white nightstand",
+    "notes": "white nightstands, <= 4000 TRY, <= 60 cm tall (~5 in stock)"
+  },
+  {
+    "id": "q067",
+    "class": "multi-constraint",
+    "text": "yuvarlak mermer sehpa, 6000 TL altı, 80 cm den küçük",
+    "input": {
+      "query": "yuvarlak mermer sehpa",
+      "category": "sehpa",
+      "priceMax": 6000,
+      "maxWidthCm": 80,
+      "limit": 10
+    },
+    "rewrite": "round marble side table",
+    "notes": "round marble tables <= 6000 TRY, <= 80 cm; only ~1 exact match, round side tables acceptable"
+  },
+  {
+    "id": "q068",
+    "class": "multi-constraint",
+    "text": "beyaz çalışma masası, 120 cm e kadar, 5000 TL altı",
+    "input": {
+      "query": "beyaz çalışma masası",
+      "category": "calisma-masasi",
+      "colours": [
+        "beyaz"
+      ],
+      "priceMax": 5000,
+      "maxWidthCm": 120,
+      "limit": 10
+    },
+    "rewrite": "white desk",
+    "notes": "white desks <= 120 cm and <= 5000 TRY (~3 in stock)"
+  },
+  {
+    "id": "q069",
+    "class": "multi-constraint",
+    "text": "modern gri halı, 10000 TL altı",
+    "input": {
+      "query": "modern gri halı",
+      "category": "hali",
+      "colours": [
+        "gri"
+      ],
+      "styles": [
+        "modern"
+      ],
+      "priceMax": 10000,
+      "limit": 10
+    },
+    "rewrite": "modern grey area rug",
+    "notes": "grey rugs <= 10000 TRY, modern look"
+  },
+  {
+    "id": "q070",
+    "class": "multi-constraint",
+    "text": "siyah lambader, 4000 e kadar, 160 cm den kısa",
+    "input": {
+      "query": "siyah lambader",
+      "category": "lambader",
+      "colours": [
+        "siyah"
+      ],
+      "priceMax": 4000,
+      "maxHeightCm": 160,
+      "limit": 10
+    },
+    "rewrite": "black floor lamp",
+    "notes": "black floor lamps <= 4000 TRY and <= 160 cm tall (~7 in stock)"
+  }
+]

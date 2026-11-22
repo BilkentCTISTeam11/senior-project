@@ -6,6 +6,7 @@ import { RateLimitModule } from '../rate-limit/rate-limit.module';
 import { DesignsService } from '../rooms/designs.service';
 import { RoomsModule } from '../rooms/rooms.module';
 import { AiClient } from './ai.client';
+import { AI_BUDGET_STORE, AiBudgetReservations, RedisBudgetStore } from './ai-budget-reservations';
 import { AI_LEASE_STORE, AiLeaseService, RedisLeaseStore } from './ai-lease.service';
 import { AiUserThrottlerGuard } from './ai-throttle.guard';
 import { AiUsageService } from './ai-usage.service';
@@ -27,9 +28,10 @@ import { RoomDraftService } from './room-draft/room-draft.service';
   imports: [CatalogModule, RoomsModule, RateLimitModule],
   controllers: [AiProposeController, RoomDraftController, ListingDraftController],
   providers: [
-    AiClient, AiUsageService, AiLeaseService, CandidateQueryService, AiUserLimitsService, AiUserThrottlerGuard,
+    AiClient, AiUsageService, AiLeaseService, AiBudgetReservations, CandidateQueryService, AiUserLimitsService, AiUserThrottlerGuard,
     StyleVocabularyService, AiProposeService, AiAlternativesService, RoomDraftService, ListingDraftService,
     { provide: AI_LEASE_STORE, inject: [AppConfigService], useFactory: (config: AppConfigService) => new RedisLeaseStore(config.redisUrl) },
+    { provide: AI_BUDGET_STORE, inject: [AppConfigService], useFactory: (config: AppConfigService) => new RedisBudgetStore(config.redisUrl) },
     // The layout solver runs on a small worker-thread pool (env AI_SOLVER_WORKERS, 0 = inline); destroyed with the module.
     { provide: PooledLayoutRunner, inject: [AppConfigService], useFactory: (config: AppConfigService) => new PooledLayoutRunner(config.aiSolver) },
     {

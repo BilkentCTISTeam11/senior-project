@@ -3,6 +3,8 @@ import { z } from 'zod';
 import type { AppConfigService } from '../config/app-config.service';
 import { AiClient } from './ai.client';
 import type { AiRequest } from './ai.types';
+import { MemoryBudgetStore } from './ai-budget-memory-store';
+import { AiBudgetReservations } from './ai-budget-reservations';
 import type { AiLeaseService } from './ai-lease.service';
 import type { AiUsageService } from './ai-usage.service';
 
@@ -63,7 +65,7 @@ describe('AiClient wire snapshots of the existing features (OC-04 04a)', () => {
     spend = vi.fn().mockResolvedValue(0n);
     const lease = { subject: '', renew: vi.fn().mockResolvedValue(undefined), release: vi.fn().mockResolvedValue(undefined) };
     client = new AiClient(config as AppConfigService, { record: vi.fn().mockResolvedValue('call1'), monthlySpendMicroUsd: spend } as unknown as AiUsageService,
-      { acquire: vi.fn(async (subject: string) => ({ ...lease, subject })) } as unknown as AiLeaseService);
+      { acquire: vi.fn(async (subject: string) => ({ ...lease, subject })) } as unknown as AiLeaseService, new AiBudgetReservations(new MemoryBudgetStore()));
   });
 
   const wire = async (feature: string, variant: Variant) => {

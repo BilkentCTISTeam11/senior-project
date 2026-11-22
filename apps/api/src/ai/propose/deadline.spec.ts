@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import type { AppConfigService } from '../../config/app-config.service';
 import { AiClient } from '../ai.client';
+import { MemoryBudgetStore } from '../ai-budget-memory-store';
+import { AiBudgetReservations } from '../ai-budget-reservations';
 import type { AiLeaseService } from '../ai-lease.service';
 import type { AiUsageService } from '../ai-usage.service';
 import { FakeAi, FakeUsage, World, uuid, type Responder } from './__fixtures__/world';
@@ -46,7 +48,7 @@ describe('one proposal never exceeds its deadline by more than the grace', () =>
     };
     const runner = (startedAt: number, deadlineMs = DEFAULT_OPTIONS.deadlineMs) => {
       const config = { ai: { key: 'test-only-never-network', model: 'claude-haiku-5-5', baseUrl: 'https://api.anthropic.com', monthlyBudgetMicroUsd: 20_000_000n } };
-      const client = new AiClient(config as AppConfigService, { record, monthlySpendMicroUsd: vi.fn().mockResolvedValue(0n) } as unknown as AiUsageService, {} as AiLeaseService);
+      const client = new AiClient(config as AppConfigService, { record, monthlySpendMicroUsd: vi.fn().mockResolvedValue(0n) } as unknown as AiUsageService, {} as AiLeaseService, new AiBudgetReservations(new MemoryBudgetStore()));
       const usage = { operationUsage: async () => ({ costMicroUsd: 0n }) as never };
       return new StageRunner({ ai: client, usage, model: 'claude-haiku-5-5' }, { userId: 'u1', operationId: 'prop-1', lease, startedAt }, { ...DEFAULT_OPTIONS, deadlineMs }, timerClock);
     };
