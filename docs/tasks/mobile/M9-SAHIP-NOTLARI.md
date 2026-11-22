@@ -61,6 +61,11 @@ Kod bunları beklemeden ilerliyor. Gerçek müşteriye, canlı açılışa ve ya
 
 ## Günlük
 
+- **2026-11-22 (N5 a+b spec, `M9-N5ab-home-colours-summary-spec.md` rev 2):** Ev odalarına renk (her odada tek odadaki
+  renk örnekleyici; yalnız test hesapları, başlangıçta "Renkler kaydedilsin" açık) ve "Masa/raf üstü" satırları. Ev
+  odaları incelemeden önce yüklendiği için satırlar sonradan yeni bir API ucuyla (PUT) gidecek; bu uç için güvenlik
+  incelemesi gerekecek. Mimar incelemesi "değişikliklerle hazır"; bulguların hepsi işlendi. Kod N1'den sonra.
+
 - **2026-11-22 (N6, `M9-N6-photo-calibration-readiness-2026-11-22.md`):** Katalog vektörleri hazır (18.049 görselin
   17.760'ı; eksikler neredeyse hep boya/parke/fayans). 3 fotoğraflı eşleştirme var (iki salon, ulas oda 1). Kalibrasyon
   sayfası demoda kapalıydı; yalnız senin admin ve test hesabın için açtım (`apps/api/.env`, yedek
