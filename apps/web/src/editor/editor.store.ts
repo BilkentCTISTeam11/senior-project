@@ -958,7 +958,11 @@ export interface EditorState extends KitchenSlice {
    * `savedScene` is the scene the server stored; it becomes the validation baseline. `sent` is what the request carried:
    * an edit made while the save was in flight leaves the editor dirty (B7), instead of being marked saved unsaved.
    */
-  markSaved: (version: number, savedScene?: SceneDocument, sent?: { scene: SceneDocument; name: string }) => void;
+  /**
+   * Task 68: `forDesignId` is the design the save was started for; when the store holds another design by now (the route
+   * switched and `load()` ran) the result belongs to the old design and nothing changes. Omitted: always applied.
+   */
+  markSaved: (version: number, savedScene?: SceneDocument, sent?: { scene: SceneDocument; name: string }, forDesignId?: string) => void;
   /**
    * CV2-16d0b: the room PATCH rewrote this design on the server (rails and curtains followed a moved window). The editor keeps its own
    * scene (already reconciled by `setRoom`, with any edit made meanwhile) and takes only the new version, so the next autosave does
@@ -4484,6 +4488,8 @@ const state: EditorState = {
       readOnly,
       publicCost: readOnly ? publicCost ?? null : null,
       ...(readOnly ? { sheet: null, cameraMode: 'ORBIT' as const, ...planZoomState(1) } : {}),
+      // Task 68 (G4): a sheet of the previous design does not stay open on another one (first load and a reload of the same design unchanged).
+      ...(get().designId !== null && get().designId !== designId ? { sheet: null } : {}),
       designId,
       roomId,
       name,
@@ -6962,8 +6968,9 @@ const state: EditorState = {
       validation: validateEditorScene(room, next, products, get().validationBaseline, get().surfaceValidationBaseline, get().customFurnitureBaseline),
     });
   },
-  markSaved: (version, savedScene, sent) =>
+  markSaved: (version, savedScene, sent, forDesignId) =>
     set((s) => {
+      if (forDesignId !== undefined && s.designId !== forDesignId) return s;
       // The server compares the next save with what it stored now, so the editor does too.
       const validationBaseline = previousAnchorsOf(savedScene ?? s.scene ?? { items: [] });
       const surfaceValidationBaseline = savedScene ? previousSurfaceBindingsOf(savedScene) : s.surfaceValidationBaseline;

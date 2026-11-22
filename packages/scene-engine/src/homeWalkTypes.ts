@@ -119,6 +119,11 @@ export interface WalkPortal {
   /** Equal to `spaceAId` for a gap in an interior wall of one room. */
   spaceBId: string;
   levelIds: string[];
+  /**
+   * What the aperture is: a DOOR (closed until opened: it shows the far room only when in view or near) or an OPENING (a cased opening, always
+   * open: it shows the far room and chains). Absent on a hand-built portal: the culling then falls back to the width.
+   */
+  kind?: 'DOOR' | 'OPENING';
   /** The corridor: a convex counter-clockwise quad over the full aperture, reaching into both rooms. */
   quad: Vec2[];
   box: Box;

@@ -550,7 +550,25 @@
       "previewHint": "How the product will look to customers."
     },
     "ai": {
-      "soon": "The AI assistant arrives in a later step."
+      "generate": "Suggest with AI",
+      "loading": "Preparing suggestions…",
+      "usage": "AI usage this month: {{used}} / {{limit}}",
+      "usageLoading": "Loading AI usage…",
+      "usageUnavailable": "AI usage could not be loaded.",
+      "saveFirst": "Save the product before requesting AI suggestions.",
+      "saveHint": "Suggestions use the saved product details and photos. After applying them, save the product with the normal Save button.",
+      "description": "Suggested description",
+      "applyDescription": "Apply description",
+      "applyTags": "Apply tags",
+      "appliedDescription": "The description was copied to the Basic tab. Save the product to keep it.",
+      "appliedTags": "The tags were copied to the Basic tab. Save the product to keep them.",
+      "errors": {
+        "quota": "You have reached your AI usage limit for this month.",
+        "off": "Your plan does not include the AI assistant.",
+        "notConfigured": "The AI assistant is currently unavailable. Please try again later.",
+        "invalidOutput": "The AI suggestion could not be used. Please try again.",
+        "network": "Suggestions could not be loaded. Check your connection and try again."
+      }
     },
     "preview": {
       "untitled": "Untitled product",
@@ -2413,7 +2431,47 @@
       "noReason": "No failure reason recorded.",
       "retry": "Retry",
       "inspect": "Inspect",
-      "retried": "The job was queued again."
+      "retried": "The job was queued again.",
+      "aiUsage": {
+        "title": "AI usage",
+        "subtitle": "Measured provider costs in USD for the selected UTC month.",
+        "calls": "Calls",
+        "successRate": "Success rate",
+        "cost": "Cost (USD)",
+        "budget": "Monthly budget",
+        "noBudget": "Budget is zero",
+        "budgetUsed": "{{percent}} of the monthly budget used",
+        "inputTokens": "Input tokens",
+        "outputTokens": "Output tokens",
+        "cacheReadTokens": "Cache-read tokens",
+        "cacheWriteTokens": "Cache-write tokens",
+        "daily": "Daily cost",
+        "utc": "Dates and times are UTC.",
+        "features": "Usage by feature",
+        "feature": "Feature",
+        "duration": "Duration (ms)",
+        "milliseconds": "{{count}} ms",
+        "topUsers": "Top 10 users by cost",
+        "topVendors": "Top 10 vendors by cost",
+        "name": "Name",
+        "failures": "Recent failures (last 20)",
+        "date": "Date",
+        "outcome": "Outcome",
+        "stopReason": "Stop reason",
+        "empty": "No AI calls in this month.",
+        "noFailures": "No failed AI calls in this month.",
+        "noSubjects": "No attributed calls in this month.",
+        "warning": "AI spending has reached 80% of the monthly budget.",
+        "exceeded": "AI requests have stopped because the budget is exhausted.",
+        "outcomes": {
+          "success": "Success",
+          "refusal": "Refusal",
+          "truncated": "Truncated",
+          "invalid_output": "Invalid output",
+          "provider_error": "Provider error",
+          "aborted": "Aborted"
+        }
+      }
     },
     "family": {
       "title": "Product family",
@@ -3627,6 +3685,10 @@
     "unsaved": "Unsaved changes",
     "saved": "Saved · v{{v}}",
     "conflict": "This design was changed elsewhere.",
+    "switch": {
+      "notReady": "The design is not loaded yet",
+      "unsaved": "There are unsaved changes"
+    },
     "reload": "Reload",
     "blockedSave": "Could not save: {{reason}}",
     "rotateLeft": "Rotate left",
@@ -5014,7 +5076,11 @@
         "AI_UNAVAILABLE": "The AI is not responding. Try again later.",
         "AI_NOT_CONFIGURED": "The AI is not responding. Try again later.",
         "AI_BUDGET_EXCEEDED": "The AI assistant is paused for this month.",
-        "AI_INTERNAL": "Something went wrong. Try again later."
+        "AI_INTERNAL": "Something went wrong. Try again later.",
+        "IMAGE_CONSENT_REQUIRED": "Confirm your explicit consent before sending photos.",
+        "IMAGES_NOT_ALLOWED": "Photos cannot be used in placement-only mode.",
+        "IMAGE_INVALID": "The photos could not be decoded. Choose JPEG, PNG or WebP photos.",
+        "IMAGE_TOO_LARGE": "Each photo must be no larger than 4 MB."
       },
       "quota": {
         "ai_propose": "You have used this month's proposals.",
@@ -5035,6 +5101,23 @@
         "WALL_TIME": "The proposal took too long. You were not charged; try again.",
         "OFF_TOPIC": "I can only help with designing your room. Describe the room you want. Your proposal allowance was not used, but this counts as one of today's tries.",
         "generic": "The proposal could not be prepared. You were not charged; try again."
+      },
+      "photos": {
+        "title": "Add photos (optional)",
+        "consent": "I explicitly consent to sending my photos to the AI provider only for this proposal; the photos are not stored.",
+        "privacy": "Privacy notice",
+        "pick": "Choose photos",
+        "hint": "{{count}} / {{max}} photos. JPEG, PNG, WebP or supported HEIC; photos are used only for style, colour and material.",
+        "preparing": "Preparing photos…",
+        "thumbnail": "Photo {{count}}",
+        "remove": "Remove photo {{count}}",
+        "errors": {
+          "limit": "You can add up to 10 photos.",
+          "type": "Choose JPEG, PNG, WebP or HEIC photos. Video is not supported.",
+          "size": "Each photo must be no larger than 4 MB.",
+          "decode": "This photo could not be opened. If HEIC is unsupported, export it as JPEG."
+        },
+        "resumeHint": "Photos are not sent again. You can fetch a completed proposal; attach photos again for a new proposal."
       }
     },
     "family": {
