@@ -63,6 +63,12 @@ Kod bunları beklemeden ilerliyor. Gerçek müşteriye, canlı açılışa ve ya
 
 ## Günlük
 
+- **2026-11-22 (N8 spec, `M9-N8-complete-spots-spec.md` rev 2):** Taramalarında spot yoktu çünkü tek oda incelemesinde
+  dedektör önerileri tek tek onaylanmadan kaydedilmiyor. Plan: incelemede "Tavan spotları: N bulundu — ekle" düğmesi ve
+  editörde "Spotları tamamla" (bulunan spotlardan ızgara; yetmezse otomatik yerleşim önerisi; tasarım katmanında, tek
+  dokunuşla geri alınır). Mimar incelemesi işlendi. **Senden (test turunda):** 24 spotlu salonu bir kez daha tara,
+  spotları ekle, tamamlanmış görünümün ekran görüntüsü.
+
 - **2026-11-22 (N7 ön çalışma, `M9-N7-kitchen-from-scan-spike.md` rev 2):** Mutfağı modüle çeviren kod hazır ama
   bağlı değil. Senin mutfakta çevrimdışı: Salon 1 7/18, salon 2 8/18 dolap modüle döner; evye duvarı iyi, fırın duvarı
   ve buzdolabı küçük düzeltme istiyor; ada v1'de kutu kalır. Mimar incelemesi işlendi (şema değişikliği yok; palete
