@@ -189,6 +189,8 @@ const ALLOWED: [string, string, string, number?][] = [
   ["apps/web/src/editor/editor.store.ts", "const product = products[entry.productId];", "pending-placements tray (M9-1f): catalogue facts for the placement decision; size comes from addItem's reviewed path"],
   ["apps/web/src/editor/PendingPlacementsTray.tsx", "const name = products[entry.productId]?.name ?? t('editor.pending.unknown');", "tray chip label only (M9-1f)"],
   ["apps/web/src/editor/PendingPlacementsTray.tsx", "if (!useEditorStore.getState().products[entry.productId]) {", "tray: fetch a missing product before placing (M9-1f)"],
+  ["apps/web/src/editor/StorageInteriorEditor.tsx", "const entry = item ? templates.get(item.productId) : undefined;", "interior editor: the template catalogue entry of the edited module (CV3-09i), no size read"],
+  ["apps/web/src/editor/StorageModuleSheet.tsx", "const entry = item ? s.templates.get(item.productId) : undefined;", "module sheet picker: is this member a storage template (CV3-09i), no size read"],
   ["apps/web/src/editor/roomChangeImpact.ts", "const size = geometricSize(product);", "effective product (61 impact preview)"],
   ["apps/web/src/editor/match/matchPlacement.ts", "const size = geometricSize(product);", "catalogue product placed over a scan (M9-4 P1c; never a configured module: refused upstream)"],
   ["apps/web/src/editor/match/matchPlan.ts", "const product = products[productId];", "the catalogue product a matcher candidate names (M9-4 P1c)"],
