@@ -32,6 +32,8 @@ export const envSchema = z.object({
   CORS_ORIGINS: z.string().default('http://localhost:5173'),
   /** Set to false only on a developer machine to run browser E2E suites; ignored in production. */
   RATE_LIMIT_ENABLED: bool.default(true),
+  /** SEO-01: false until launch → robots.txt disallows everything and the sitemap is empty. */
+  SEO_INDEXING: bool.default(false),
   /** CV2-09 activation gate: while false every product/design read resolves recess depth 0 (inert); turn on per environment only after the editor and renderer shipped. */
   RECESS_ENABLED: bool.default(false),
   /** CV3 custom furniture: while false, new or changed CV3 scene content is refused (422 FEATURE_DISABLED); unchanged stored content stays saveable. */

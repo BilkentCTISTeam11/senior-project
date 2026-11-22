@@ -40,6 +40,29 @@
 		}
 	}
 
+	# SEO-01: the mobile hostname is never indexed (same content as PUBLIC_HOST); on PUBLIC_HOST the API
+	# decides from SEO_INDEXING (off until launch: Disallow everything, empty sitemap).
+	handle /robots.txt {
+		@mobile host {$MOBILE_HOST}
+		respond @mobile `User-agent: *
+Disallow: /
+` 200
+		rewrite * /api/v1/seo/robots.txt
+		reverse_proxy api:3000 {
+			header_up X-Forwarded-For {client_ip}
+			header_up X-Forwarded-Proto https
+		}
+	}
+	handle /sitemap.xml {
+		@mobile host {$MOBILE_HOST}
+		respond @mobile 404
+		rewrite * /api/v1/seo/sitemap.xml
+		reverse_proxy api:3000 {
+			header_up X-Forwarded-For {client_ip}
+			header_up X-Forwarded-Proto https
+		}
+	}
+
 	# Everything else is the SPA; unknown paths fall back to index.html for the client router.
 	handle {
 		root * /srv/web
@@ -54,6 +77,7 @@
 		X-Content-Type-Options nosniff
 		Referrer-Policy strict-origin-when-cross-origin
 		X-Frame-Options SAMEORIGIN
+		# SEO-01: remove at launch together with SEO_INDEXING=true (otherwise Google still drops every page).
 		X-Robots-Tag "noindex, nofollow"
 	}
 }

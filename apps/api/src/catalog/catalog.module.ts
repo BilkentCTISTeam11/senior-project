@@ -12,6 +12,7 @@ import { ProductsService } from './products.service';
 import { VendorSurfaceTexturesController } from './vendor-surface-textures.controller';
 import { VendorProductsController } from './vendor-products.controller';
 import { VendorsPublicController } from './vendors-public.controller';
+import { SeoController } from './seo.controller';
 
 @Module({
   controllers: [
@@ -24,6 +25,7 @@ import { VendorsPublicController } from './vendors-public.controller';
     VendorSurfaceTexturesController,
     FavoritesController,
     HomeController,
+    SeoController,
   ],
   providers: [ProductsService, CreditsService, FavoritesService, HomeService],
   exports: [ProductsService, HomeService],

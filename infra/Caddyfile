@@ -12,6 +12,16 @@
 		reverse_proxy api:3000
 	}
 
+	# SEO-01: crawl policy and sitemap come from the API (SEO_INDEXING decides; off until launch).
+	handle /robots.txt {
+		rewrite * /api/v1/seo/robots.txt
+		reverse_proxy api:3000
+	}
+	handle /sitemap.xml {
+		rewrite * /api/v1/seo/sitemap.xml
+		reverse_proxy api:3000
+	}
+
 	# Everything else is the SPA; unknown paths fall back to index.html for the client router.
 	handle {
 		root * /srv/web
