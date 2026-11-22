@@ -193,7 +193,7 @@ async function runnerWorkspace(input: Buffer, from: string, python: string, outp
   const stderr = run.stderrTail ? `\n${run.stderrTail}` : '';
   if (run.timedOut) throw new Error(`Command failed: blender timed out after ${timeoutSeconds} s${stderr}`);
   if (run.exitCode !== 0 || run.signal) throw new Error(`Command failed: blender exited with ${run.signal ?? `code ${run.exitCode}`}${stderr}`);
-  for (const line of run.lines) if (line.startsWith('KEYIF_USDZ_SOURCE ')) console.info(line);
+  for (const line of run.lines) if (line.startsWith('KEYIF_USDZ_SOURCE ') || line.startsWith('KEYIF_BLENDER_DEVICE ')) console.info(line);
   const result: Partial<Record<BlenderOutput,Buffer>> = {};
   for (const name of outputs) {
     const bytes = run.outputs.get(name);
@@ -228,7 +228,7 @@ export async function blenderWorkspace(input: Buffer, from: string, python: stri
       const { stdout } = config.BLENDER_MODE === 'local'
         ? await execFileAsync('blender', args, options)
         : await execFileAsync('docker', ['run','--rm','--name',containerName,'--network','none','-v', `${dir}:/work`,config.BLENDER_DOCKER_IMAGE,'blender','--background','--python-exit-code','1','--python','/work/convert.py','--',`/work/model.${from}`,`/work/${destination}`,...extraArgs], options);
-      for (const line of (stdout ?? '').split('\n')) if (line.startsWith('KEYIF_USDZ_SOURCE ')) console.info(line);
+      for (const line of (stdout ?? '').split('\n')) if (line.startsWith('KEYIF_USDZ_SOURCE ') || line.startsWith('KEYIF_BLENDER_DEVICE ')) console.info(line);
       const stats = await Promise.all(outputs.map(n => lstat(join(dir,n))));
       if (stats.reduce((sum,s) => sum + s.size,0) > 70 * 1024 * 1024) throw new Error('Blender outputs exceed total byte cap');
       for (let i=0;i<outputs.length;i++) {
