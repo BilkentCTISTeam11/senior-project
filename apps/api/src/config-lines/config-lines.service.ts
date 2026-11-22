@@ -174,7 +174,7 @@ export class ConfigLinesService {
         templates: {
           orderBy: [{ createdAt: 'asc' }, { productId: 'asc' }],
           select: {
-            productId: true, moduleType: true, currentRev: true,
+            productId: true, moduleType: true, currentRev: true, seedKey: true,
             product: {
               select: {
                 name: true, slug: true, anchorType: true, width: true, height: true, depth: true,
@@ -202,6 +202,8 @@ export class ConfigLinesService {
           name: t.product.name,
           slug: t.product.slug,
           moduleType: t.moduleType,
+          /** CV3-09h: the seed's stable key (null for a template an admin authored): the storage tool maps its presets to templates by it. */
+          seedKey: t.seedKey,
           anchorType: t.product.anchorType,
           width: t.product.width,
           height: t.product.height,

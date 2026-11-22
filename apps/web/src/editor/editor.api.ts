@@ -227,7 +227,7 @@ interface KitchenPaletteRow {
   id: string;
   carcassDefaults?: unknown;
   options: unknown;
-  templates: { productId: string; currentRev: number; payloadVersion: number; payload: unknown }[];
+  templates: { productId: string; currentRev: number; payloadVersion: number; payload: unknown; seedKey?: string | null }[];
 }
 
 /**
@@ -235,7 +235,9 @@ interface KitchenPaletteRow {
  * option catalogue (`/config-lines/:id/options`, hidden entries included), as a catalogue built with the engine's
  * `templateCatalogOf` (the current revisions), plus the products. Any failed read rejects.
  */
-export async function fetchKitchenCatalog(slug: string): Promise<{ lineId: string; products: EditorProduct[]; templates: TemplateCatalog }> {
+export async function fetchKitchenCatalog(
+  slug: string,
+): Promise<{ lineId: string; products: EditorProduct[]; templates: TemplateCatalog; seedKeys: Record<string, string> }> {
   const palette = await api<KitchenPaletteRow>(`/config-lines/${encodeURIComponent(slug)}`);
   const [products, line] = await Promise.all([
     fetchProductsBatch(palette.templates.map((t) => t.productId)),
@@ -246,7 +248,9 @@ export async function fetchKitchenCatalog(slug: string): Promise<{ lineId: strin
     revisions: palette.templates.map((t) => ({ productId: t.productId, rev: t.currentRev, payloadVersion: t.payloadVersion, payload: t.payload })),
     lines: [{ id: palette.id, options: line.options, carcassDefaults: line.carcassDefaults ?? palette.carcassDefaults }],
   });
-  return { lineId: palette.id, products, templates };
+  // CV3-09h: the storage tool maps its presets to templates by the seed's stable key (an older API sends none: no presets).
+  const seedKeys = Object.fromEntries(palette.templates.flatMap((t) => (t.seedKey ? [[t.productId, t.seedKey] as const] : [])));
+  return { lineId: palette.id, products, templates, seedKeys };
 }
 
 /**
