@@ -24,7 +24,7 @@ export const escHtml = (s: string): string =>
  * escapes, so no value (a product named `</script><script>…`) can close the element. The result is still the same JSON.
  */
 export const jsonLdScript = (data: unknown): string =>
-  `<script type="application/ld+json">${JSON.stringify(data)
+  `<script type="application/ld+json" data-seo>${JSON.stringify(data)
     .replace(/</g, '\\u003c')
     .replace(/>/g, '\\u003e')
     .replace(/&/g, '\\u0026')

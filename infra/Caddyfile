@@ -39,6 +39,10 @@
 	handle @seoPage {
 		rewrite * /api/v1/seo/pages{path}
 		reverse_proxy api:3000 {
+			# A hung API must not hang the page: after 5 s the error route below serves the SPA.
+			transport http {
+				response_header_timeout 5s
+			}
 			@seoServerError status 5xx
 			handle_response @seoServerError {
 				import spa_shell

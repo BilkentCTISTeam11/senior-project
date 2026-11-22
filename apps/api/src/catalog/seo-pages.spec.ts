@@ -63,7 +63,7 @@ const product = (over: Partial<SeoProductPage> = {}): SeoProductPage => ({
 
 /** All JSON-LD blocks of a page, parsed (the \u escapes are valid JSON). */
 const jsonLd = (html: string): Record<string, unknown>[] =>
-  [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].flatMap(
+  [...html.matchAll(/<script type="application\/ld\+json" data-seo>([\s\S]*?)<\/script>/g)].flatMap(
     (m) => (JSON.parse(m[1]!) as { '@graph': Record<string, unknown>[] })['@graph'],
   );
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- parsed JSON-LD, navigated freely in assertions
@@ -76,7 +76,7 @@ describe('SEO-02 escaping', () => {
     const tag = jsonLdScript({ name });
     expect(tag.match(/<\/script>/g)).toHaveLength(1);
     expect(tag).not.toContain('<script>alert');
-    const json = tag.slice('<script type="application/ld+json">'.length, -'</script>'.length);
+    const json = tag.slice('<script type="application/ld+json" data-seo>'.length, -'</script>'.length);
     expect(JSON.parse(json)).toEqual({ name });
   });
 
