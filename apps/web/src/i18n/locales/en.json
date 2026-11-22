@@ -5170,6 +5170,7 @@
       "interior": {
         "title": "Interior",
         "elevation": "Front view",
+        "zoneTitle": "Bay {{bay}}, zone {{zone}}",
         "selectHint": "Pick a zone to edit it.",
         "remainder": "rest",
         "zoneLabel": "Bay {{bay}}, zone {{zone}}: {{kind}}, {{front}}, {{cm}} cm",

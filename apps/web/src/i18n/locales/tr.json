@@ -5163,6 +5163,7 @@
       "interior": {
         "title": "Raflar ve bölümler",
         "elevation": "Ön görünüş",
+        "zoneTitle": "{{bay}}. bölme, {{zone}}. alan",
         "selectHint": "Düzenlemek için bir bölüm seçin.",
         "remainder": "kalan",
         "zoneLabel": "{{bay}}. bölme, {{zone}}. alan: {{kind}}, {{front}}, {{cm}} cm",
