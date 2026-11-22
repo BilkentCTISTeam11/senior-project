@@ -21,7 +21,7 @@ const mocks = vi.hoisted(() => ({
   fetchProducts: vi.fn(),
   shell: { props: null as null | Record<string, unknown> },
 }));
-vi.mock('react-router', () => ({ useParams: () => ({ designId: mocks.route.id }), useNavigate: () => vi.fn() }));
+vi.mock('react-router', () => ({ useParams: () => ({ designId: mocks.route.id }), useLocation: () => ({ key: 'test', state: null }), useNavigate: () => vi.fn() }));
 vi.mock('react-i18next', async (importOriginal) => ({
   ...(await importOriginal<typeof ReactI18next>()),
   useTranslation: () => ({ t: (key: string) => key }),
