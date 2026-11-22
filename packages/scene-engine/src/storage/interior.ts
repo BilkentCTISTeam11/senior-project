@@ -207,7 +207,7 @@ export interface FitSize {
 
 /**
  * The interior a width or height change turns into: fixed `w` and `h` values scale by the change of the clear size,
- * round to whole millimetres and stay inside the declared and schema bounds; bays and zones without a size (the
+ * round to whole millimetres and stay inside the declared and schema bounds (a drawer zone also inside its count's bounds); bays and zones without a size (the
  * remainder) absorb the rest. Nothing is dropped or added. The result may still fail `resolveInterior` (a zone no
  * longer has room); the editor then refuses the resize with that issue. Never returns a size outside the declared
  * bounds.
@@ -224,7 +224,14 @@ export function fitInterior(interior: StorageInterior, from: FitSize, to: FitSiz
         ...(w === undefined ? {} : { w: clamp(Math.round(w * rw), Math.max(declared.bayWidth.min, STORAGE_BAY_W_MM.min), Math.min(declared.bayWidth.max, STORAGE_BAY_W_MM.max)) }),
         zones: zones.map((zone) => {
           const { h, ...zrest } = zone;
-          return { ...zrest, ...(h === undefined ? {} : { h: clamp(Math.round(h * rh), STORAGE_ZONE_H_MM.min, STORAGE_ZONE_H_MM.max) }) };
+          if (h === undefined) return zrest;
+          // A drawer zone is also bounded by its count (`n × 0.12 m` to `n × 0.32 m`): scaling past it would leave the interior
+          // infeasible for a reason the user never touched (the vestiyer's one-drawer zone at any height above its default).
+          const kindMin = zone.kind === 'DRAWERS' ? zoneMinUnits('DRAWERS', zone.n ?? 0, 0) / UNITS_PER_MM : STORAGE_ZONE_H_MM.min;
+          const kindMax = zone.kind === 'DRAWERS' ? (zoneMaxUnits('DRAWERS', zone.n ?? 0) ?? Infinity) / UNITS_PER_MM : STORAGE_ZONE_H_MM.max;
+          const lo = Math.max(STORAGE_ZONE_H_MM.min, kindMin);
+          const hi = Math.max(lo, Math.min(STORAGE_ZONE_H_MM.max, kindMax));
+          return { ...zrest, h: clamp(Math.round(h * rh), lo, hi) };
         }),
       };
     }),

@@ -217,8 +217,17 @@ describe('fitInterior', () => {
     expect(squeezed.bays[0]!.w).toBe(300);
     const stretched = fitInterior(interior, from, { clearW: 90_000, clearH: 500_000 }, declared);
     expect(stretched.bays[0]!.w).toBe(1500);
-    expect(stretched.bays[0]!.zones[0]!.h).toBe(3000);
-    expect(fitInterior(interior, from, { clearW: 1, clearH: 1 }, declared).bays[0]!.zones[0]!.h).toBe(100);
+    // A three-drawer zone stops at 3 × 320 mm (its count's maximum), a shelf zone at the schema maximum.
+    expect(stretched.bays[0]!.zones[0]!.h).toBe(960);
+    expect(stretched.bays[1]!.zones[0]!.h).toBe(3000);
+    expect(fitInterior(interior, from, { clearW: 1, clearH: 1 }, declared).bays[0]!.zones[0]!.h).toBe(360);
+  });
+
+  it('keeps a drawer zone within its count bounds, so a taller module stays resolvable (the vestiyer one-drawer zone)', () => {
+    const one: StorageInterior = { bays: [{ zones: [drawers(1, { h: 300 }), hang(), shelves(1, { h: 400 })] }] };
+    const fitted = fitInterior(one, { clearW: 8_640, clearH: 21_640 }, { clearW: 8_640, clearH: 25_640 }, declared);
+    expect(fitted.bays[0]!.zones[0]!.h).toBe(320);
+    expect(fitted.bays[0]!.zones[2]!.h).toBe(474);
   });
 
   it('does not touch the input', () => {
