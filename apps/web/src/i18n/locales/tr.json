@@ -4334,6 +4334,7 @@
       "RUN_PART_INVALID": "Bu mutfak dizisi parçası (baza, tezgâh, korniş ya da rengi) burada kullanılamaz.",
       "WORKTOP_CUTOUT_UNCUT": "Tezgâh bu gömme eşya için burada kesilemiyor.",
       "WORKTOP_CORNER_OPEN": "Tezgâh bu mutfak köşesini kapatamıyor.",
+      "STORAGE_FRONT_BLOCKED": "Bu dolap modülünün bir kapağı veya çekmecesi burada açılamıyor: önünde bir engel var.",
       "COMPOSITION_UNKNOWN": "Bu modül, var olmayan bir modüler gruba bağlı.",
       "COMPOSITION_DUPLICATE_ID": "İki modüler grubun kimliği aynı.",
       "COMPOSITION_MEMBER_MISMATCH": "Grubun modülleri eşyalarla eşleşmiyor.",

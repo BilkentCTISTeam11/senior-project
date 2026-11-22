@@ -4336,6 +4336,7 @@
       "RUN_PART_INVALID": "This kitchen run part (plinth, worktop or cornice, or its finish) is not possible here.",
       "WORKTOP_CUTOUT_UNCUT": "The worktop cannot be cut for this built-in item here.",
       "WORKTOP_CORNER_OPEN": "The worktop cannot close this kitchen corner.",
+      "STORAGE_FRONT_BLOCKED": "A door or drawer of this storage module cannot open here: something stands in its way.",
       "COMPOSITION_UNKNOWN": "This module belongs to a modular group that does not exist.",
       "COMPOSITION_DUPLICATE_ID": "Two modular groups have the same id.",
       "COMPOSITION_MEMBER_MISMATCH": "The modules of this group do not match its items.",
