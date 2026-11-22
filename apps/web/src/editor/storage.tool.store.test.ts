@@ -203,3 +203,21 @@ describe('the sliding wardrobe', () => {
     expect(mains().every((i) => [2, 3, 4].includes(i.config!.options.panels as number))).toBe(true);
   });
 });
+
+describe('read-only and AI-lock guards (review)', () => {
+  it('answers a refusal, never undefined, in a read-only editor and during an AI phase', () => {
+    for (const patch of [{ readOnly: true }, { aiPhase: 'pending' as const }]) {
+      load();
+      useEditorStore.setState(patch);
+      expect(s().previewStorage(draft('bookcase'))).toEqual({ refused: 'unavailable' });
+      expect(s().createStorage(draft('bookcase'))).toEqual({ ok: false, refusal: { key: expect.any(String) } });
+      expect(s().setStorageRun('r', { height: 2 })).toEqual({ ok: false, refusal: { key: expect.any(String) } });
+      expect(s().scene!.items).toEqual([]);
+    }
+  });
+
+  it('loadLineCatalog answers false in a read-only editor', async () => {
+    useEditorStore.setState({ readOnly: true });
+    await expect(s().loadLineCatalog(STORAGE_LINE_SLUG)).resolves.toBe(false);
+  });
+});

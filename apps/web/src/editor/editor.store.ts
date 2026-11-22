@@ -3774,9 +3774,9 @@ function readOnlyFallback(name: string): unknown {
   if (name === 'duplicateItem' || MODULAR_RESULT_ACTIONS.has(name)) return { ok: false, reason: 'READ_ONLY' };
   if (name === 'openModularSheet' || name === 'enterInspect') return false;
   if (name === 'applyAiProposal') return { ok: false, reason: 'editor.ai.blocked' };
-  if (name === 'loadKitchenCatalog') return Promise.resolve(false);
+  if (name === 'loadKitchenCatalog' || name === 'loadLineCatalog') return Promise.resolve(false);
   if (name === 'runEditingEnabled') return false;
-  if (name === 'previewKitchen') return { refused: 'unavailable' };
+  if (name === 'previewKitchen' || name === 'previewStorage') return { refused: 'unavailable' };
   if (name === 'cancelRunDrag') return undefined;
   if (RUN_ACTION_NAMES.has(name)) return RUN_ACTIONS_READ_ONLY;
   return undefined;
@@ -3785,6 +3785,8 @@ const RUN_ACTION_NAMES = new Set([
   'commitRun', 'createKitchen', 'insertModule', 'moveModule', 'swapModule', 'resizeModule', 'setModuleConfig', 'changeModuleTemplate',
   'removeModule', 'setLook', 'setRunParts', 'setCorner', 'fillRun', 'addEndPanels', 'addWallRun', 'reattachRun', 'removeRun',
   'startRunDrag', 'endRunDrag', 'flushRunSteps',
+  // CV3-09h: the storage tool's writes on the same channel.
+  'createStorage', 'setStorageRun',
 ]);
 
 function guardEditing(action: (...args: never[]) => unknown, readOnly: () => boolean, fallback: unknown) {
