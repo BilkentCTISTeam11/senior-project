@@ -893,6 +893,16 @@ local commit.
 - **Depends on:** 09b2 (09c for sliding/corner fixtures).
 - **Done when:** determinism, containment and cap tests pass; a snapshot of the fill of the bookcase default.
 
+- **As built (09e):** `storage/fill.ts`, `storage/fillMesh.ts`. `storageFill(layout, interior, seed, { decor, caps })` (the resolved interior is
+  needed for zone kinds and heights; `decor: 'none'` gives `[]`). Instances are 0.1 mm integers, centres and even sizes, with `rotYDeg`
+  (90 on a corner's second leg, which runs along Z) and `rotZDeg` (only the leaning last book); `fillExtent` is the world size.
+  Zone clear boxes are read off the Part list (sides, bottom, back, dividers, shelves, rails), 10 mm of air to every panel, so fill never
+  intersects a Part. Shelves: cells between shelves, each seeded per `seed|zone|cell` (about 1 in 5 empty; 
+  clear depth <= 340 mm prefers books, deeper prefers stacks and boxes). `HANG`: 60 % of the rail, pitch 55-90 mm, 0.6-1.1 m long.
+  **`DRAWERS` zones get no fill** (a deviation from the one-stack-per-drawer line above; it needs the pulled-out pose, so 09g). Caps are
+  per kind (160 BOX, 24 GARMENT), zones top first. `fillGroups` gives at most two draws (BOX, GARMENT) as column-major metre matrices
+  plus tints; `FILL_BOX_MESH` (12 triangles) and `FILL_GARMENT_MESH` (24) are unit-cube mesh data. Goldens: `__golden__/fill-{wardrobe,bookcase}.txt`.
+
 ### 09f — API and seed
 - **Build:** §6 (category leaf + trigger migration, reserved-category helpers, admin v2 write path, flag
   gating); §8 data file, seed CLI `--line`, material keys; storage rate-card price-shape check if the card
