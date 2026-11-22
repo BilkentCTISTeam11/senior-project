@@ -51,7 +51,7 @@ export const preregistrationSchema = z.object({
   secondaryMetrics: z.array(z.string()).default([]),
   /** ISO date the pre-registration was frozen. */
   registeredAt: z.string().min(10),
-});
+}).strict(); // an unknown key is an error, never silently dropped from the hash
 export type Preregistration = z.infer<typeof preregistrationSchema>;
 
 export const evalManifestSchema = z.object({

@@ -52,6 +52,10 @@ describe('RS-01 three-part similarity', () => {
     expect(decideMatch(ranked, 0.9)).toEqual({ kind: 'accept', productId: 'same', score: 1 });
     expect(decideMatch(ranked, 1.01, 2)).toEqual({ kind: 'ask', candidates: ['same', 'grey'], topScore: 1 });
     expect(decideMatch([], 0.5)).toEqual({ kind: 'ask', candidates: [], topScore: null });
+    // No visual evidence: size + category alone renormalise to 1, but nothing is accepted automatically.
+    const blind = rankCandidates({ ...query, embeddings: [], colourLab: null }, [cand('same')], { compat });
+    expect(blind[0]!.score).toBe(1);
+    expect(decideMatch(blind, 0.75)).toEqual({ kind: 'ask', candidates: ['same'], topScore: 1 });
   });
 
   it('retrieval metrics: top-1/top-5 over catalogue objects, false matches over accepted ones, out-of-catalogue accept rate', () => {

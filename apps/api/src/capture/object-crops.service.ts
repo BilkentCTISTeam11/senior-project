@@ -190,7 +190,7 @@ export class ObjectCropsService implements OnApplicationBootstrap, OnApplication
       const stored = new Map<string, StoredCrop>(rows.map((r) => [`${r.objectRef.toLowerCase()}/${r.index}`, { width: r.width, height: r.height, bytes: r.bytes }]));
       this.log.log({ event: 'object_crops.gen_meta_observed', mode: 'observe', ...observeGenManifest(dto.objects, stored) });
     } catch (error) {
-      this.log.warn({ event: 'object_crops.gen_meta_observe_failed', err: redact((error as Error).message) });
+      this.log.warn({ event: 'object_crops.gen_meta_observe_failed', err: redact(String((error as Error | undefined)?.message ?? error)) });
     }
   }
 

@@ -111,6 +111,12 @@ export function rectIou(a: readonly number[], b: readonly number[]): number {
   return union > 0 ? inter / union : 0;
 }
 
+/** The phone rounds azimuthDeg to 0.1 deg after choosing the quadrant: allow that rounding at the quadrant edges (89.96 -> 90.0, 359.96 -> 360). */
+function azimuthInQuadrant(azimuth: number, quadrant: number): boolean {
+  const a = ((azimuth % 360) + 360) % 360;
+  return [a, a - 0.05, a + 0.05].some((x) => Math.floor((((x % 360) + 360) % 360) / 90) === quadrant);
+}
+
 /** Per-crop rules (DQ-05 needs the object's other crops: see `observeGenManifest`). Never throws. */
 export function checkGenMeta(meta: unknown, stored?: StoredCrop): GenMetaCheck {
   const rules = new Set<GenDqRule>();
@@ -122,13 +128,14 @@ export function checkGenMeta(meta: unknown, stored?: StoredCrop): GenMetaCheck {
   if (!c2w || !b2w || !size || !rect || !intrinsics || !isNum(m.quadrant) || !isNum(m.azimuthDeg)) rules.add('DQ01_missing');
   if (m.matrixOrder !== 'column-major' || (c2w && !rigidOk(c2w)) || (b2w && !rigidOk(b2w))) rules.add('DQ02_matrix');
   if (intrinsics) {
-    const { fx, fy, cx, cy, width, height } = intrinsics;
-    if (!(fx > 0 && fy > 0 && cx >= 0 && cx <= width && cy >= 0 && cy <= height && width > 0 && height > 0 && Math.max(width, height) <= GEN_LONG_SIDE)) rules.add('DQ03_intrinsics');
+    const { fx, fy, width, height } = intrinsics;
+    // The principal point may lie outside the crop (cx = (cx_full - region.x) * sx for an off-centre object): no cx/cy bounds.
+    if (!(fx > 0 && fy > 0 && width > 0 && height > 0 && Math.max(width, height) <= GEN_LONG_SIDE)) rules.add('DQ03_intrinsics');
     if (stored && (stored.width !== width || stored.height !== height)) rules.add('DQ03b_intrinsics_size');
   }
   if (size && !size.every((v) => v > 0)) rules.add('DQ03_intrinsics');
   if (rect && !(rect[0]! >= -1e-4 && rect[1]! >= -1e-4 && rect[2]! > 0 && rect[3]! > 0 && rect[0]! + rect[2]! <= 1 + 1e-4 && rect[1]! + rect[3]! <= 1 + 1e-4)) rules.add('DQ04_object_rect');
-  if (isNum(m.azimuthDeg) && isNum(m.quadrant) && Math.floor((((m.azimuthDeg % 360) + 360) % 360) / 90) !== m.quadrant) rules.add('DQ06_azimuth_quadrant');
+  if (isNum(m.azimuthDeg) && isNum(m.quadrant) && !azimuthInQuadrant(m.azimuthDeg, m.quadrant)) rules.add('DQ06_azimuth_quadrant');
   if (c2w && b2w && size && rect && intrinsics && !rules.has('DQ02_matrix') && !rules.has('DQ03_intrinsics')) {
     const projected = projectBoxRect(c2w, b2w, size, intrinsics);
     if (!projected) rules.add('DQ07_behind_camera');
@@ -143,7 +150,10 @@ export function checkGenMeta(meta: unknown, stored?: StoredCrop): GenMetaCheck {
 }
 
 export interface GenObservation {
+  /** GEN entries with a stored row (the ones setManifest updates). */
   crops: number;
+  /** GEN entries of the manifest without a stored row (skipped by setManifest, not checked); only counted when `stored` is given. */
+  unstored: number;
   clean: number;
   rules: Partial<Record<GenDqRule, number>>;
   /** DQ-07 IoU distribution (null when no crop could be projected). */
@@ -152,23 +162,27 @@ export interface GenObservation {
 }
 
 /**
- * Observation over one manifest: counts per rule. `stored` maps `${objectRef}/${index}` (lower-case ref) to the stored JPEG's size.
+ * Observation over one manifest: counts per rule. `stored` maps `${objectRef}/${index}` (lower-case ref) to the stored JPEG's size; when it
+ * is given, entries without a stored row are counted as `unstored` and not checked (setManifest skips them too).
  * DQ-05: a quadrant used by two GEN views of one object (a borrowed runner-up shows up like this; legitimate, but counted).
  */
 export function observeGenManifest(
   objects: ReadonlyArray<{ objectRef: string; crops: ReadonlyArray<{ kind?: string; index: number; meta: unknown }> }>,
-  stored: ReadonlyMap<string, StoredCrop> = new Map(),
+  stored?: ReadonlyMap<string, StoredCrop>,
 ): GenObservation {
   const counts: Partial<Record<GenDqRule, number>> = {};
   const ious: number[] = [];
   let crops = 0;
   let clean = 0;
+  let unstored = 0;
   for (const o of objects) {
     const quadrants = new Map<number, number>();
     const perCrop: GenDqRule[][] = [];
     const gens = o.crops.filter((c) => c.kind === 'GEN');
     for (const c of gens) {
-      const r = checkGenMeta(c.meta, stored.get(`${o.objectRef.toLowerCase()}/${c.index}`));
+      const row = stored?.get(`${o.objectRef.toLowerCase()}/${c.index}`);
+      if (stored && !row) { unstored++; continue; }
+      const r = checkGenMeta(c.meta, row);
       if (r.iou !== null) ious.push(r.iou);
       perCrop.push(r.rules);
       const q = (c.meta as { quadrant?: unknown } | null)?.quadrant;
@@ -184,5 +198,5 @@ export function observeGenManifest(
   }
   ious.sort((a, b) => a - b);
   const r3 = (x: number) => Math.round(x * 1000) / 1000;
-  return { crops, clean, rules: counts, iouMin: ious.length ? r3(ious[0]!) : null, iouP50: ious.length ? r3(ious[Math.floor((ious.length - 1) / 2)]!) : null };
+  return { crops, unstored, clean, rules: counts, iouMin: ious.length ? r3(ious[0]!) : null, iouP50: ious.length ? r3(ious[Math.floor((ious.length - 1) / 2)]!) : null };
 }

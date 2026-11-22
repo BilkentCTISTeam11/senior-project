@@ -45,7 +45,10 @@ evaluation frames; a borrowed runner-up GEN view repeats its own quadrant (no bo
    `findMany` on the room's GEN rows) and logs `object_crops.gen_meta_observed` with counts per rule and the DQ-07 IoU min/median. No ids, no
    values, never throws (failures log `object_crops.gen_meta_observe_failed`), never rejects, response unchanged. DQ-07 re-projects the box
    through the metadata's own pose and crop intrinsics onto `objectRectInCrop` (H3 guard; threshold 0.9 provisional — consistent metadata
-   gives ≥ 0.98, a missing offset or resize scale 0.36–0.77 in the tests). DQ-03b: intrinsics width/height = stored JPEG size.
+   gives ≥ 0.98, a missing offset or resize scale 0.36–0.77 in the tests). DQ-03b: intrinsics width/height = stored JPEG size. DQ-03 does
+   not bound cx/cy (the principal point lies outside the crop for off-centre objects). Manifest entries without a stored row are counted as
+   `unstored` and not checked. Synthetic check: the benchmark's 32 GEN-like frames (with 1 cm / 0.5° pose noise) are all clean, IoU
+   min 0.90 / median 0.96.
 2. `apps/worker/src/roomscan/eval-manifest.ts` — the 20-object evaluation manifest (zod): per-frame `role` (condition/selection/evaluation),
    `posed`, source (GEN/MATCH/INTERNAL/SYNTHETIC), tape-measured size, catalogue truth; checks (≥ 20 objects, ≥ 8 catalogue objects, one role per
    frame, evaluation frames posed and never MATCH, at least one condition and one evaluation frame); `leaveOneOutFolds`; `preregistrationHash`
@@ -55,7 +58,7 @@ evaluation frames; a borrowed runner-up GEN view repeats its own quadrant (no bo
    `dimensionError` in the object frame against the tape size.
 4. `apps/worker/src/roomscan/similarity.ts` — the three-part score as a pure library (embeddings injected, no model download): appearance
    (best-photo cosine mapped with the matcher's SigLIP 2 range), dimension agreement at scale 1 (`sizeEval` raw), category compatibility,
-   colour (ΔE2000); `rankCandidates`, `decideMatch` (accept ≥ threshold, else ask with the top 5), `retrievalMetrics` (top-1/top-5, false-match
+   colour (ΔE2000); `rankCandidates`, `decideMatch` (accept ≥ threshold and with visual evidence, else ask with the top 5), `retrievalMetrics` (top-1/top-5, false-match
    rate over accepted, out-of-catalogue accept rate) and `calibrateThreshold`. Weights/threshold provisional. Nothing in production calls it yet;
    the existing matcher (`room-match/core/score.ts`) is unchanged.
 
@@ -81,6 +84,8 @@ depth for GEN frames only; privacy notice and KVKK text updated by the CLO. Meas
 
 ## Checks
 
-- `apps/api`: `vitest run src/capture/gen-meta-observe.spec.ts src/capture/object-crops.service.spec.ts` (52 passed).
+- `apps/api`: `vitest run src/capture/gen-meta-observe.spec.ts src/capture/object-crops.service.spec.ts` (55 passed).
+- Independent code review (2026-11-22): 6 findings (DQ-03 false positives off-centre, blind auto-accept, strict pre-registration hash,
+  unstored entries, DQ-06 rounding at quadrant edges, catch block robustness), all fixed with tests.
 - `apps/worker`: `vitest run src/roomscan` (15 passed); `tsc --noEmit` clean for api and worker; eslint clean on the changed files.
 - Mobile host test `crop` (H3 evidence): PASS.

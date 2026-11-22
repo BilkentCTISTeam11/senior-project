@@ -66,6 +66,9 @@ describe('RS-01 evaluation manifest', () => {
     expect(preregistrationHash(reordered)).toBe(h);
     expect(preregistrationHash({ ...manifest().preregistration, minObjectsBetter: 14 })).not.toBe(h);
     expect(h).toMatch(/^[0-9a-f]{64}$/);
+    // A rule in a field the schema does not know is refused, never silently dropped from the hash.
+    expect(() => preregistrationHash({ ...manifest().preregistration, exclusion: 'drop lamps' } as never)).toThrow();
+    expect(checkEvalManifest({ ...manifest(), preregistration: { ...prereg, exclusion: 'x' } }).issues[0]!.code).toBe('schema');
   });
 
   it('leave-one-out: each posed GEN frame is held out once; MATCH frames keep their role', () => {

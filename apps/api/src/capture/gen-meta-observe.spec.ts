@@ -24,9 +24,9 @@ function yawBox(yaw: number, centre: V3): number[] {
  * (+8 % padding, +30 % on the upright top, clamped, even), the resize to <= 1536 px, and the crop intrinsics (cx - x0) * s, fx * s.
  * `bug` re-creates the H3 failure modes the server-side check must catch.
  */
-function genMeta(bug: 'none' | 'no-offset' | 'no-scale' = 'none', camera: V3 = [0.6, 1.4, 2.6]) {
+function genMeta(bug: 'none' | 'no-offset' | 'no-scale' = 'none', camera: V3 = [0.6, 1.4, 2.6], aim: V3 = [0, 0.45, 0]) {
   const K = { fx: 1450, fy: 1450, cx: 960, cy: 720, width: 1920, height: 1440 };
-  const cameraToWorld = lookAt(camera, [0, 0.45, 0]);
+  const cameraToWorld = lookAt(camera, aim);
   const boxToWorld = yawBox(0.4, [0, 0.45, 0]);
   const boxSize = [1.6, 0.9, 0.8];
   const full = projectBoxRect(cameraToWorld, boxToWorld, boxSize, K)!;
@@ -56,6 +56,21 @@ describe('GEN metadata observation (RS-01)', () => {
     const r = checkGenMeta(meta, stored);
     expect(r.rules).toEqual([]);
     expect(r.iou).toBeGreaterThan(0.98);
+  });
+
+  it('an off-centre object (principal point outside the crop) is clean and DQ-07 still runs', () => {
+    const { meta, stored } = genMeta('none', [0.6, 1.4, 3.6], [1.3, 0.6, 0]); // the box sits in the left part of the frame
+    expect(meta.intrinsics.cx < 0 || meta.intrinsics.cx > meta.intrinsics.width || meta.intrinsics.cy < 0 || meta.intrinsics.cy > meta.intrinsics.height).toBe(true);
+    const r = checkGenMeta(meta, stored);
+    expect(r.rules).toEqual([]);
+    expect(r.iou).toBeGreaterThan(0.98);
+  });
+
+  it('DQ-06 allows the phone rounding azimuthDeg to 0.1 deg at a quadrant edge', () => {
+    const { meta } = genMeta();
+    expect(checkGenMeta({ ...meta, quadrant: 0, azimuthDeg: 90.0 }).rules).toEqual([]);
+    expect(checkGenMeta({ ...meta, quadrant: 3, azimuthDeg: 360.0 }).rules).toEqual([]);
+    expect(checkGenMeta({ ...meta, quadrant: 0, azimuthDeg: 90.2 }).rules).toEqual(['DQ06_azimuth_quadrant']);
   });
 
   it('H3 negative tests: intrinsics not shifted by the crop offset or not scaled by the resize are caught by DQ-07', () => {
@@ -109,14 +124,21 @@ describe('GEN metadata observation (RS-01)', () => {
         { objectRef: ref, crops: [{ kind: 'GEN', index: 0, meta: a.meta }, { kind: 'GEN', index: 1, meta: { ...b.meta, quadrant: 3, azimuthDeg: 300 } }, { index: 0, meta: { score: 1 } }] },
         { objectRef: 'other', crops: [{ kind: 'GEN', index: 0, meta: c.meta }, { kind: 'GEN', index: 1, meta: { ...a.meta, quadrant: 0 } }] },
       ],
-      new Map([[`${ref.toLowerCase()}/0`, a.stored]]),
+      new Map([[`${ref.toLowerCase()}/0`, a.stored], [`${ref.toLowerCase()}/1`, b.stored], ['other/0', c.stored], ['other/1', a.stored]]),
     );
     expect(obs.crops).toBe(4);
+    expect(obs.unstored).toBe(0);
     expect(obs.clean).toBe(2);
     expect(obs.rules).toEqual({ DQ07_reprojection: 1, DQ05_quadrant_repeat: 2 });
     expect(obs.iouMin).toBeLessThan(0.9);
     expect(obs.iouP50).toBeGreaterThan(0.9);
     expect(Object.keys(obs.rules).every((k) => (GEN_DQ_RULES as readonly string[]).includes(k))).toBe(true);
+  });
+
+  it('manifest entries without a stored row are counted as unstored and not checked', () => {
+    const a = genMeta();
+    const obs = observeGenManifest([{ objectRef: 'x', crops: [{ kind: 'GEN', index: 0, meta: a.meta }, { kind: 'GEN', index: 2, meta: {} }] }], new Map([['x/0', a.stored]]));
+    expect(obs).toMatchObject({ crops: 1, unstored: 1, clean: 1, rules: {} });
   });
 
   it('rectIou basics', () => {

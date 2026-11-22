@@ -146,10 +146,14 @@ export function rankCandidates(query: QueryFeatures, candidates: readonly Candid
 
 export type MatchDecision = { kind: 'accept'; productId: string; score: number } | { kind: 'ask'; candidates: string[]; topScore: number | null };
 
-/** Founder rule: at or above the threshold the top candidate is taken; below it the user chooses among the top `ask` candidates (none: generate). */
+/**
+ * Founder rule: at or above the threshold the top candidate is taken; below it the user chooses among the top `ask` candidates (none: generate).
+ * Without visual evidence (no embedding on either side) nothing is accepted automatically: size and category alone renormalise to a high
+ * score for any same-size product of the category.
+ */
 export function decideMatch(ranked: readonly SimilarityResult[], threshold = DEFAULT_ACCEPT_THRESHOLD, ask = 5): MatchDecision {
   const top = ranked[0];
-  if (top && top.score >= threshold) return { kind: 'accept', productId: top.productId, score: top.score };
+  if (top && top.score >= threshold && top.components.appearance !== null) return { kind: 'accept', productId: top.productId, score: top.score };
   return { kind: 'ask', candidates: ranked.slice(0, ask).map((r) => r.productId), topScore: top ? top.score : null };
 }
 
