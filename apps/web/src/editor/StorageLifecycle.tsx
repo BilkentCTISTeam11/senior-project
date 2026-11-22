@@ -25,5 +25,19 @@ export function StorageLifecycle() {
       prev = s;
     });
   }, []);
+  // Desktop: `O` opens or closes the selected storage item (free in `editorShortcuts`; the guard keeps the view store out of it).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() !== 'o' || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+      const target = e.target instanceof HTMLElement ? e.target : null;
+      if (target && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))) return;
+      const id = useEditorStore.getState().selectedId;
+      if (!id || !useStorageView.getState().motion[id]?.length) return;
+      e.preventDefault();
+      useStorageView.getState().toggleItem(id);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
   return null;
 }

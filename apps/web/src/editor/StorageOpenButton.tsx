@@ -21,6 +21,7 @@ export function StorageOpenButton({ itemId }: { itemId: string }) {
     <button
       type="button"
       aria-pressed={open}
+      aria-keyshortcuts="O"
       aria-label={t(open ? `editor.storage.closeLabel.${noun}` : `editor.storage.openLabel.${noun}`)}
       title={open ? t('editor.storage.close') : t('editor.storage.open')}
       data-testid="storage-open-toggle"

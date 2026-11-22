@@ -65,4 +65,25 @@ describe('StorageLifecycle', () => {
     expect(useStorageView.getState().motion.i1).toBeUndefined();
     expect(useStorageView.getState().order).toEqual([]);
   });
+
+  it('O toggles the selected storage item, not while typing, not with a modifier', async () => {
+    seed();
+    useStorageView.getState().closeAll();
+    useEditorStore.setState({ selectedId: 'i1' });
+    const press = (init: KeyboardEventInit, target: EventTarget = window) => act(async () => void target.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init })));
+    await press({ key: 'o' });
+    expect(useStorageView.getState().order).toEqual(['i1']);
+    await press({ key: 'O' });
+    expect(useStorageView.getState().order).toEqual([]);
+    await press({ key: 'o', ctrlKey: true });
+    expect(useStorageView.getState().order).toEqual([]);
+    const input = document.createElement('input');
+    document.body.append(input);
+    await press({ key: 'o' }, input);
+    expect(useStorageView.getState().order).toEqual([]);
+    input.remove();
+    useEditorStore.setState({ selectedId: 'other' });
+    await press({ key: 'o' });
+    expect(useStorageView.getState().order).toEqual([]);
+  });
 });
