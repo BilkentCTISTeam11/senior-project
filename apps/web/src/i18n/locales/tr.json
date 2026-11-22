@@ -5115,7 +5115,162 @@
       "deleteRun": "Bu, mutfak dizisinin son modülü: dizi de silinecek.",
       "useKitchen": "Mutfak modülleri Mutfak aracından düzenlenir: modülü seçip araç çubuğunu ya da Mutfak panelini kullan."
     },
+    "customDesign": {
+      "title": "Özel tasarım",
+      "intro": "Ölçüne göre tasarlanan işler. Bir tür seç, duvarı göster; gerisini birlikte ayarlarız.",
+      "group": {
+        "kitchen": "Mutfak",
+        "storage": "Dolap ve depolama",
+        "wall": "Duvar tasarımı"
+      },
+      "card": {
+        "kitchen": {
+          "title": "Mutfak",
+          "body": "Duvarları seç; dolaplar, evye ve tezgâh otomatik yerleşsin."
+        },
+        "wardrobe": {
+          "title": "Gardırop",
+          "body": "Kapaklı, sürgülü veya açık; tavana kadar, iç düzeniyle."
+        },
+        "bookcase": {
+          "title": "Kitaplık",
+          "body": "Duvara ölçülü kitaplık; açık raflı ya da camlı."
+        },
+        "tv": {
+          "title": "TV ünitesi",
+          "body": "Alçak, çekmeceli veya açık bölmeli TV ünitesi."
+        },
+        "vestiyer": {
+          "title": "Vestiyer",
+          "body": "Girişe ince, askılı ve çekmeceli vestiyer."
+        },
+        "wallPanel": {
+          "title": "Duvar paneli",
+          "body": "Çıtalı duvar panelleri."
+        },
+        "wainscot": {
+          "title": "Lambri",
+          "body": "Duvar lambrisi ve boiserie."
+        }
+      },
+      "soon": "Yakında",
+      "estimateHint": "Tahmini aralık gösterilir",
+      "mine": "Tasarımımdaki özel işler",
+      "storageRun": "Dolap",
+      "runModules": "{{count}} modül"
+    },
     "storage": {
+      "title": "Dolap",
+      "shape": {
+        "straight": "Düz hat",
+        "L": "L hat",
+        "U": "U hat"
+      },
+      "unavailable": "Dolap aracı şu an kullanılamıyor.",
+      "card": {
+        "title": "Dolap tasarla",
+        "body": "Duvarı seç; gardırop, kitaplık, TV ünitesi ya da vestiyer ölçüne göre yerleşsin."
+      },
+      "step": {
+        "pick": "Duvarı seç",
+        "setup": {
+          "wardrobe": "Gardırobu ayarla",
+          "bookcase": "Kitaplığı ayarla",
+          "tv": "TV ünitesini ayarla",
+          "vestiyer": "Vestiyeri ayarla"
+        }
+      },
+      "run": {
+        "wardrobe": "Gardırop",
+        "bookcase": "Kitaplık",
+        "tv": "TV ünitesi",
+        "vestiyer": "Vestiyer"
+      },
+      "pick": {
+        "hint": {
+          "wardrobe": "Bir duvar seç; L veya U için bitişik iki ya da üç duvar seçebilirsin.",
+          "bookcase": "Bir duvar seç; L veya U için bitişik iki ya da üç duvar seçebilirsin.",
+          "tv": "TV ünitesi için bir duvar seç.",
+          "vestiyer": "Vestiyer için bir duvar seç."
+        }
+      },
+      "row": {
+        "type": "Tür",
+        "height": "Yükseklik",
+        "depth": "Derinlik",
+        "frontStyle": "Kapak stili",
+        "topBox": "Üst kutu",
+        "panels": "Sürgü paneli sayısı",
+        "metal": "Metal rengi",
+        "glassTint": "Cam rengi",
+        "decor": "İç dekoru göster"
+      },
+      "ceiling": "Tavana kadar",
+      "heightNow": "Şu an {{cm}} cm",
+      "skipped": "{{count}} modül bu değeri almadı; ölçü aralığının dışında.",
+      "type": {
+        "wardrobe-hinged": "Kapaklı",
+        "wardrobe-sliding": "Sürgülü",
+        "wardrobe-open": "Açık"
+      },
+      "option": {
+        "frontStyle": {
+          "flat": "Düz",
+          "shaker": "Şeker",
+          "fluted": "Çizgili",
+          "cane": "Hasır"
+        },
+        "metal": {
+          "chrome": "Krom",
+          "black": "Siyah",
+          "bronze": "Bronz"
+        },
+        "glassTint": {
+          "clear": "Şeffaf",
+          "bronze": "Bronz",
+          "fume": "Füme"
+        },
+        "topBox": {
+          "none": "Yok",
+          "cm": "{{cm}} cm"
+        },
+        "panels": {
+          "n": "{{count}} panel"
+        }
+      },
+      "warning": {
+        "ceilingLow": "Tavan alçak: bu duvarda yükseklik tavana göre kısaltıldı.",
+        "cornerPlain": "Köşe, köşe modülü olmadan düz birleşecek.",
+        "nothingFits": "Bu duvarda modül sığacak yer kalmadı."
+      },
+      "summary": {
+        "counts": "{{runs}} dizi, {{modules}} modül"
+      },
+      "closeAll": "Hepsini kapat",
+      "newRun": "Yeni dolap",
+      "runLabel": "Dolap {{n}}",
+      "palette": {
+        "group": {
+          "storage": "Dolap",
+          "storageCorner": "Köşe",
+          "storageFiller": "Dolgu ve panel"
+        }
+      },
+      "picker": {
+        "title": {
+          "frontFinish": "Kapak",
+          "handle": "Kulp",
+          "carcass": "Gövde"
+        },
+        "scope": {
+          "run": "Bu dolap",
+          "module": "Bu modül"
+        },
+        "total": {
+          "run": "Dolap toplamı",
+          "module": "Modül toplamı"
+        }
+      },
       "open": "Aç",
       "close": "Kapat",
       "openLabel": {
@@ -5142,7 +5297,7 @@
         "tooMany": "En fazla üç duvar seçebilirsin.",
         "notAdjacent": "Seçilen duvarlar birbirine bitişik olmalı.",
         "faceMixed": "Bölme duvarı tek başına seçilmeli; oda duvarlarıyla birlikte seçilemez.",
-        "hasRun": "Bu duvarda zaten mutfak dizisi var.",
+        "hasRun": "Bu duvarda zaten bir özel tasarım dizisi var.",
         "unknownWall": "Bu duvar bulunamadı; odayı yeniden açmayı dene."
       },
       "aisle": {
@@ -5150,8 +5305,8 @@
         "narrow": "Dolapların önünde yalnızca {{cm}} cm geçiş kalıyor; en az 100 cm önerilir."
       },
       "limit": {
-        "runs": "Bir tasarımda en fazla {{limit}} mutfak dizisi olabilir.",
-        "modules": "Bir tasarımda en fazla {{limit}} mutfak modülü olabilir."
+        "runs": "Bir tasarımda en fazla {{limit}} özel tasarım dizisi olabilir.",
+        "modules": "Bir tasarımda en fazla {{limit}} özel tasarım modülü olabilir."
       },
       "refuse": {
         "config": "Bu modül bu ölçü ya da seçenekle yapılamıyor.",

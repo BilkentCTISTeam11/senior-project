@@ -5122,7 +5122,162 @@
       "deleteRun": "This is the last module of its kitchen run: the run is deleted too.",
       "useKitchen": "Kitchen modules are edited with the Kitchen tool: select the module and use its toolbar or the Kitchen panel."
     },
+    "customDesign": {
+      "title": "Custom design",
+      "intro": "Made-to-measure pieces. Pick a type, point at a wall, and we set the rest up together.",
+      "group": {
+        "kitchen": "Kitchen",
+        "storage": "Storage",
+        "wall": "Wall design"
+      },
+      "card": {
+        "kitchen": {
+          "title": "Kitchen",
+          "body": "Pick the walls; cabinets, sink and worktop are placed for you."
+        },
+        "wardrobe": {
+          "title": "Wardrobe",
+          "body": "Hinged, sliding or open; up to the ceiling, with its interior."
+        },
+        "bookcase": {
+          "title": "Bookcase",
+          "body": "A bookcase made to the wall; open shelves or glazed."
+        },
+        "tv": {
+          "title": "TV unit",
+          "body": "A low TV unit with drawers or open compartments."
+        },
+        "vestiyer": {
+          "title": "Hall unit",
+          "body": "A shallow hall unit with hanging space and drawers."
+        },
+        "wallPanel": {
+          "title": "Wall panel",
+          "body": "Slatted wall panels."
+        },
+        "wainscot": {
+          "title": "Wainscot",
+          "body": "Wall wainscot and boiserie."
+        }
+      },
+      "soon": "Coming soon",
+      "estimateHint": "An estimated range is shown",
+      "mine": "Custom work in my design",
+      "storageRun": "Storage",
+      "runModules": "{{count}} modules"
+    },
     "storage": {
+      "title": "Storage",
+      "shape": {
+        "straight": "Straight run",
+        "L": "L-shaped run",
+        "U": "U-shaped run"
+      },
+      "unavailable": "The storage tool is unavailable right now.",
+      "card": {
+        "title": "Design storage",
+        "body": "Pick the wall; a wardrobe, bookcase, TV unit or hall unit is made to measure."
+      },
+      "step": {
+        "pick": "Pick the wall",
+        "setup": {
+          "wardrobe": "Set up the wardrobe",
+          "bookcase": "Set up the bookcase",
+          "tv": "Set up the TV unit",
+          "vestiyer": "Set up the hall unit"
+        }
+      },
+      "run": {
+        "wardrobe": "Wardrobe",
+        "bookcase": "Bookcase",
+        "tv": "TV unit",
+        "vestiyer": "Hall unit"
+      },
+      "pick": {
+        "hint": {
+          "wardrobe": "Pick a wall; for an L or U, pick two or three adjacent walls.",
+          "bookcase": "Pick a wall; for an L or U, pick two or three adjacent walls.",
+          "tv": "Pick a wall for the TV unit.",
+          "vestiyer": "Pick a wall for the hall unit."
+        }
+      },
+      "row": {
+        "type": "Type",
+        "height": "Height",
+        "depth": "Depth",
+        "frontStyle": "Front style",
+        "topBox": "Top box",
+        "panels": "Sliding panels",
+        "metal": "Metal colour",
+        "glassTint": "Glass colour",
+        "decor": "Show interior decor"
+      },
+      "ceiling": "Up to the ceiling",
+      "heightNow": "Now {{cm}} cm",
+      "skipped": "{{count}} module(s) did not take this value; it is outside their size range.",
+      "type": {
+        "wardrobe-hinged": "Hinged",
+        "wardrobe-sliding": "Sliding",
+        "wardrobe-open": "Open"
+      },
+      "option": {
+        "frontStyle": {
+          "flat": "Flat",
+          "shaker": "Shaker",
+          "fluted": "Fluted",
+          "cane": "Cane"
+        },
+        "metal": {
+          "chrome": "Chrome",
+          "black": "Black",
+          "bronze": "Bronze"
+        },
+        "glassTint": {
+          "clear": "Clear",
+          "bronze": "Bronze",
+          "fume": "Smoked"
+        },
+        "topBox": {
+          "none": "None",
+          "cm": "{{cm}} cm"
+        },
+        "panels": {
+          "n": "{{count}} panels"
+        }
+      },
+      "warning": {
+        "ceilingLow": "The ceiling is low: the height was shortened to fit it on this wall.",
+        "cornerPlain": "The corner is a plain joint, without a corner module.",
+        "nothingFits": "No room is left for a module on this wall."
+      },
+      "summary": {
+        "counts": "{{runs}} run(s), {{modules}} module(s)"
+      },
+      "closeAll": "Close all",
+      "newRun": "New storage",
+      "runLabel": "Storage {{n}}",
+      "palette": {
+        "group": {
+          "storage": "Storage",
+          "storageCorner": "Corner",
+          "storageFiller": "Fillers and panels"
+        }
+      },
+      "picker": {
+        "title": {
+          "frontFinish": "Front",
+          "handle": "Handle",
+          "carcass": "Carcass"
+        },
+        "scope": {
+          "run": "This storage",
+          "module": "This module"
+        },
+        "total": {
+          "run": "Storage total",
+          "module": "Module total"
+        }
+      },
       "open": "Open",
       "close": "Close",
       "openLabel": {
@@ -5149,7 +5304,7 @@
         "tooMany": "You can pick at most three walls.",
         "notAdjacent": "The picked walls must be next to each other.",
         "faceMixed": "A partition face must be picked on its own, not together with room walls.",
-        "hasRun": "This wall already has a kitchen run.",
+        "hasRun": "This wall already has a custom-design run.",
         "unknownWall": "This wall was not found; try reopening the room."
       },
       "aisle": {
@@ -5157,8 +5312,8 @@
         "narrow": "Only {{cm}} cm of walkway is left in front of the units; at least 100 cm is recommended."
       },
       "limit": {
-        "runs": "A design can hold at most {{limit}} kitchen runs.",
-        "modules": "A design can hold at most {{limit}} kitchen modules."
+        "runs": "A design can hold at most {{limit}} custom-design runs.",
+        "modules": "A design can hold at most {{limit}} custom-design modules."
       },
       "refuse": {
         "config": "This module cannot be made with this size or option.",
