@@ -1,4 +1,4 @@
-import { Body, Controller, HttpCode, Param, ParseUUIDPipe, Post, Res, UseFilters, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Res, UseFilters, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import type { Response } from 'express';
@@ -35,6 +35,15 @@ export class AiProposeController {
     const close = new AbortController();
     res.on('close', () => { if (!res.writableFinished) close.abort(); });
     return this.service.propose(user.id, id, dto, close.signal);
+  }
+
+  @Get(':id/ai/proposals/:requestKey')
+  @UseGuards(AiUserThrottlerGuard)
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @ApiOperation({ summary: 'Read an owned proposal receipt without resending private photos or starting generation; AI_BUSY while not ready' })
+  @ApiOkResponse({ description: 'ProposalResponse (see AI-04)' })
+  proposalReceipt(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Param('requestKey') requestKey: string) {
+    return this.service.proposalReceipt(user.id, id, requestKey);
   }
 
   @Post(':id/ai/accept')

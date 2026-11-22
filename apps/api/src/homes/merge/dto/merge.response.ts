@@ -53,6 +53,12 @@ export class MergeSummaryResponse implements MergeSummaryView {
   @ApiProperty({ description: 'Pairs of captured boxes (one per room) that look like the same object scanned twice; kept, the capture check asks' }) duplicates!: number;
   @ApiProperty({ type: MergeBZonesResponse, description: 'The removed room\'s own zones' }) bZones!: MergeBZonesResponse;
   @ApiProperty({ description: 'A visible captured stair is in the merged room (a stair from the removed room needs a stair room)' }) mergedHasCapturedStair!: boolean;
+  @ApiProperty({ enum: ['CLIP', 'UNION'], description: 'CLIP: the removed room lies inside A, A\'s floor is unchanged. UNION: the rooms overlap partly, A\'s floor becomes the union of both' }) mode!: 'CLIP' | 'UNION';
+  @ApiProperty({ description: 'm²: A\'s floor area after the merge (CLIP: unchanged)' }) newArea!: number;
+  @ApiProperty({ description: 'UNION: A\'s walls that no longer exist as they were (an end moved, cut or swallowed); 0 for CLIP' }) edgesChanged!: number;
+  @ApiProperty({ description: 'UNION: A\'s own doors and windows that follow a cut wall onto the new edge that still carries them; 0 for CLIP' }) openingsReattached!: number;
+  @ApiProperty({ description: 'UNION: A\'s own doors and windows that lost their wall and are removed; 0 for CLIP' }) openingsDropped!: number;
+  @ApiProperty({ description: 'UNION: A\'s wall colours on a changed wall, gone; 0 for CLIP' }) coloursLost!: number;
   @ApiProperty({ type: MergeConnectionsResponse }) connections!: MergeConnectionsResponse;
 }
 

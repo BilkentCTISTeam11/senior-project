@@ -287,3 +287,7 @@ export const alternativesRequest = (
 
 export const acceptRequest = (designId: string, body: AcceptRequest): Promise<unknown> =>
   api<unknown>(`/designs/${designId}/ai/accept`, { method: 'POST', body });
+
+/** AI-24: image-backed jobs resume by receipt only. This GET cannot create or charge a proposal. */
+export const proposalReceiptRequest = (designId: string, requestKey: string, signal?: AbortSignal): Promise<unknown> =>
+  api<unknown>(`/designs/${designId}/ai/proposals/${encodeURIComponent(requestKey)}`, { signal });

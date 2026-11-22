@@ -549,7 +549,25 @@
       "previewHint": "Ürünün müşterilere nasıl görüneceği."
     },
     "ai": {
-      "soon": "AI yardımcısı bir sonraki adımda eklenecek."
+      "generate": "AI ile öner",
+      "loading": "Öneri hazırlanıyor…",
+      "usage": "Bu ay AI kullanımı: {{used}} / {{limit}}",
+      "usageLoading": "AI kullanım bilgisi yükleniyor…",
+      "usageUnavailable": "AI kullanım bilgisi alınamadı.",
+      "saveFirst": "AI önerisi almak için önce ürünü kaydedin.",
+      "saveHint": "Öneri, kayıtlı ürün bilgileri ve fotoğraflardan hazırlanır. Uyguladıktan sonra ürünü normal Kaydet düğmesiyle kaydedin.",
+      "description": "Açıklama önerisi",
+      "applyDescription": "Açıklamaya uygula",
+      "applyTags": "Etiketlere uygula",
+      "appliedDescription": "Açıklama Temel Bilgiler sekmesine aktarıldı. Kalıcı olması için ürünü Kaydet ile kaydedin.",
+      "appliedTags": "Etiketler Temel Bilgiler sekmesine aktarıldı. Kalıcı olması için ürünü Kaydet ile kaydedin.",
+      "errors": {
+        "quota": "Bu ayki AI kullanım limitinize ulaştınız.",
+        "off": "Planınızda AI yardımcısı etkin değil.",
+        "notConfigured": "AI yardımcısı şu anda kullanılamıyor. Lütfen daha sonra tekrar deneyin.",
+        "invalidOutput": "AI önerisi kullanılamadı. Lütfen yeniden deneyin.",
+        "network": "Öneri alınamadı. Bağlantınızı kontrol edip yeniden deneyin."
+      }
     },
     "preview": {
       "untitled": "Adsız ürün",
@@ -2421,7 +2439,47 @@
       "noReason": "Hata nedeni kaydedilmemiş.",
       "retry": "Yeniden dene",
       "inspect": "İncele",
-      "retried": "İş yeniden kuyruğa alındı."
+      "retried": "İş yeniden kuyruğa alındı.",
+      "aiUsage": {
+        "title": "Yapay zekâ kullanımı",
+        "subtitle": "Seçilen UTC ayı için USD cinsinden ölçülen sağlayıcı maliyetleri.",
+        "calls": "Çağrı",
+        "successRate": "Başarı oranı",
+        "cost": "Maliyet (USD)",
+        "budget": "Aylık bütçe",
+        "noBudget": "Bütçe sıfır",
+        "budgetUsed": "Aylık bütçenin {{percent}} kadarı kullanıldı",
+        "inputTokens": "Girdi tokenları",
+        "outputTokens": "Çıktı tokenları",
+        "cacheReadTokens": "Önbellek okuma tokenları",
+        "cacheWriteTokens": "Önbellek yazma tokenları",
+        "daily": "Günlük maliyet",
+        "utc": "Tarih ve saatler UTC olarak gösterilir.",
+        "features": "Özelliğe göre kullanım",
+        "feature": "Özellik",
+        "duration": "Süre (ms)",
+        "milliseconds": "{{count}} ms",
+        "topUsers": "Maliyete göre ilk 10 kullanıcı",
+        "topVendors": "Maliyete göre ilk 10 satıcı",
+        "name": "Ad",
+        "failures": "Son hatalar (son 20)",
+        "date": "Tarih",
+        "outcome": "Sonuç",
+        "stopReason": "Durma nedeni",
+        "empty": "Bu ay yapay zekâ çağrısı yok.",
+        "noFailures": "Bu ay başarısız yapay zekâ çağrısı yok.",
+        "noSubjects": "Bu ay hesapla ilişkilendirilmiş çağrı yok.",
+        "warning": "Yapay zekâ harcaması aylık bütçenin %80’ine ulaştı.",
+        "exceeded": "AI istekleri bütçe dolduğu için durdu.",
+        "outcomes": {
+          "success": "Başarılı",
+          "refusal": "Ret",
+          "truncated": "Kesildi",
+          "invalid_output": "Geçersiz çıktı",
+          "provider_error": "Sağlayıcı hatası",
+          "aborted": "İptal edildi"
+        }
+      }
     },
     "family": {
       "title": "Ürün ailesi",
@@ -3639,6 +3697,10 @@
     "unsaved": "Kaydedilmemiş değişiklikler",
     "saved": "Kaydedildi · v{{v}}",
     "conflict": "Bu tasarım başka bir yerde değiştirildi.",
+    "switch": {
+      "notReady": "Tasarım henüz yüklenmedi",
+      "unsaved": "Kaydedilmemiş değişiklikler var"
+    },
     "reload": "Yeniden yükle",
     "blockedSave": "Kaydedilemedi: {{reason}}",
     "rotateLeft": "Sola döndür",
@@ -5016,7 +5078,11 @@
         "AI_UNAVAILABLE": "Yapay zekâ şu anda yanıt vermiyor. Biraz sonra tekrar dene.",
         "AI_NOT_CONFIGURED": "Yapay zekâ şu anda yanıt vermiyor. Biraz sonra tekrar dene.",
         "AI_BUDGET_EXCEEDED": "Yapay zekâ bu ay için geçici olarak kapalı.",
-        "AI_INTERNAL": "Beklenmeyen bir hata oluştu. Biraz sonra tekrar dene."
+        "AI_INTERNAL": "Beklenmeyen bir hata oluştu. Biraz sonra tekrar dene.",
+        "IMAGE_CONSENT_REQUIRED": "Fotoğrafları göndermek için açık rızanızı onaylayın.",
+        "IMAGES_NOT_ALLOWED": "Yalnızca yerleştirme modunda fotoğraf kullanılamaz.",
+        "IMAGE_INVALID": "Fotoğraflar açılamadı. JPEG, PNG veya WebP fotoğraf seçin.",
+        "IMAGE_TOO_LARGE": "Her fotoğraf en fazla 4 MB olabilir."
       },
       "quota": {
         "ai_propose": "Bu ayki öneri hakkın bitti.",
@@ -5037,6 +5103,23 @@
         "WALL_TIME": "Öneri çok uzun sürdü. Hakkın harcanmadı; tekrar dene.",
         "OFF_TOPIC": "Yalnızca odanı tasarlamaya yardım edebilirim. İstediğin odayı anlat. Öneri hakkından düşülmedi ama bugünkü denemelerinden biri sayıldı.",
         "generic": "Öneri hazırlanamadı. Hakkın harcanmadı; tekrar dene."
+      },
+      "photos": {
+        "title": "Fotoğraf ekle (isteğe bağlı)",
+        "consent": "Fotoğraflarımın yalnızca bu öneri için yapay zekâ sağlayıcısına gönderilmesine açık rıza veriyorum; fotoğraflar saklanmaz.",
+        "privacy": "Gizlilik bildirimi",
+        "pick": "Fotoğraf seç",
+        "hint": "{{count}} / {{max}} fotoğraf. JPEG, PNG, WebP veya desteklenen HEIC; fotoğraflar yalnızca stil, renk ve malzeme için kullanılır.",
+        "preparing": "Fotoğraflar hazırlanıyor…",
+        "thumbnail": "Fotoğraf {{count}}",
+        "remove": "Fotoğraf {{count}} kaldır",
+        "errors": {
+          "limit": "En fazla 10 fotoğraf ekleyebilirsiniz.",
+          "type": "JPEG, PNG, WebP veya HEIC fotoğraf seçin. Video desteklenmez.",
+          "size": "Her fotoğraf en fazla 4 MB olabilir.",
+          "decode": "Bu fotoğraf açılamadı. HEIC desteklenmiyorsa JPEG olarak dışa aktarın."
+        },
+        "resumeHint": "Fotoğraflar yeniden gönderilmez. Tamamlanmış öneriyi getirebilirsiniz; yeni öneri için fotoğrafları yeniden ekleyin."
       }
     },
     "family": {
@@ -7818,6 +7901,7 @@
     "merge": {
       "action": "Tek oda yap",
       "nested": "{{b}} odası {{a}} odasının içinde taranmış. Tek oda yapıp “{{b}}” bölgesini tutalım mı?",
+      "partial": "{{b}} odası {{a}} odasıyla kısmen örtüşüyor. İkisini tek oda yapalım mı?",
       "title": "Tek oda yapılsın mı?",
       "confirm": "Tek oda yap",
       "rechecked": "Ev bu arada değişti; özet yeniden hazırlandı. Lütfen yeniden kontrol et.",
@@ -7853,6 +7937,15 @@
         "connectionsRemoved_other": "{{count}} bağlantı silinir.",
         "connectionsRepointed_one": "{{count}} bağlantı {{a}} odasına bağlanır.",
         "connectionsRepointed_other": "{{count}} bağlantı {{a}} odasına bağlanır.",
+        "union": "İki oda birleşip tek oda olur; yeni alan {{area}} m².",
+        "unionEdges_one": "{{count}} duvar değişir",
+        "unionEdges_other": "{{count}} duvar değişir",
+        "unionReattached_one": "{{count}} kapı/pencere yeni duvara taşınır",
+        "unionReattached_other": "{{count}} kapı/pencere yeni duvara taşınır",
+        "unionDropped_one": "{{count}} kapı/pencere kaldırılır",
+        "unionDropped_other": "{{count}} kapı/pencere kaldırılır",
+        "unionColours_one": "{{count}} duvar rengi kaybolur",
+        "unionColours_other": "{{count}} duvar rengi kaybolur",
         "irreversible": "Bu işlem geri alınamaz."
       },
       "refusal": {
@@ -7861,8 +7954,9 @@
         "MERGE_HAS_AREAS": "Silinecek odada yükseltilmiş zemin ya da tavan alanı var; bunlar taşınamadığı için birleştirilemez.",
         "MERGE_NOT_NESTED": "Bu iki oda artık iç içe görünmüyor; ev değişmiş olabilir.",
         "MERGE_TOO_LARGE": "Birleşik oda çok büyük olurdu (en çok 150 nesne ve 20 yapı).",
+        "MERGE_TOO_LARGE_CORNERS": "Birleşik oda çok karmaşık oluyor (40 köşeden fazla); birleştirilemez.",
         "MERGE_KIND_MISMATCH": "Dış mekân ile iç mekân odası birleştirilemez.",
-        "MERGE_NOT_ONE_PIECE": "Birleşik zemin tek parça olmadı; birleştirilemez.",
+        "MERGE_NOT_ONE_PIECE": "Birleşince ortada boşluk kalıyor ya da iki parça oluyor; bu odalar birleştirilemez.",
         "MERGE_INVALID": "Birleşik oda geçerli olmadığı için birleştirilemedi; hiçbir şey değişmedi.",
         "STAIR_ROOM_NOT_ELIGIBLE": "Bu odadan bir merdiven başlıyor; önce büyük odayı merdiven odası yap.",
         "OPENING_ABOVE_CEILING": "Taşınacak bir kapı ya da pencere büyük odanın tavanından yüksek; birleştirilemez.",
@@ -7905,6 +7999,49 @@
     "renameLevel": "Katı yeniden adlandır",
     "renameLevelNamed": "Katı yeniden adlandır: {{name}}",
     "renameRoom": "Yeniden adlandır",
+    "zones": {
+      "title": "Bölgeler",
+      "hint": "Açık planlı odayı bölgelere ayır: mutfak, yemek köşesi gibi.",
+      "cut": "Çizgiyle böl",
+      "area": "Alan çiz",
+      "planOnly": "Bölge çizmek için Plan görünümüne geç.",
+      "unavailable": "Yerleştirilmemiş veya geçersiz odada bölge çizilemez.",
+      "none": "Bu odada bölge yok.",
+      "cutFirst": "Çizginin ilk noktasına dokun. Duvarlara ve köşelere yapışır.",
+      "cutSecond": "İkinci noktaya dokun.",
+      "areaPoints": "Köşelere dokun ({{count}} nokta). İlk noktaya dokunarak ya da “Alanı kapat” ile bitir.",
+      "closeArea": "Alanı kapat",
+      "escape": "Esc ile vazgeçersin.",
+      "cancel": "Vazgeç",
+      "save": "Kaydet",
+      "sideN": "{{n}}. bölge",
+      "sideName": "{{n}}. bölgenin adı",
+      "sideType": "{{n}}. bölgenin türü",
+      "sideBlank": "Adı boş bıraktığın taraf odanın kendisi olarak kalır.",
+      "newZone": "Yeni bölge",
+      "name": "Bölge adı",
+      "type": "Tür",
+      "typeNone": "Tür yok",
+      "typeOf": "{{name}} türü",
+      "rename": "{{name}} adını değiştir",
+      "delete": "{{name}} bölgesini sil",
+      "confirmDelete": "“{{name}}” bölgesi silinsin mi?",
+      "mergedNote": "Birleştirilen odadan geldi; silersen oda geri gelmez.",
+      "deleteYes": "Sil",
+      "error": {
+        "limit": "En fazla 8 bölge olabilir.",
+        "tooSmall": "Bölgenin odanın içinde kalan kısmı en az 2 m² ve 1,2 m genişlikte olmalı.",
+        "tooNarrow": "Bölge en az 1,2 m genişlikte olmalı.",
+        "overlap": "Bölgeler üst üste binemez.",
+        "outside": "Bölge odanın dışına taşıyor.",
+        "shape": "Şekil geçersiz: kenarlar birbirini kesmemeli.",
+        "name": "Bölge adı 1 ile 40 karakter arasında olmalı.",
+        "noCut": "Bu çizgi odayı iki parçaya bölmüyor.",
+        "invalid": "Bölge geçerli değil.",
+        "changed": "Oda başka yerde değişti, yeniden yüklendi. Tekrar dene.",
+        "save": "Bölgeler kaydedilemedi. Tekrar dene."
+      }
+    },
     "openInEditor": "Editörde aç",
     "doorLinks_one": "{{count}} kapı bağlantısı",
     "doorLinks_other": "{{count}} kapı bağlantısı",
@@ -9269,6 +9406,63 @@
     "errors": {
       "QUOTA_EXCEEDED": "Tasarım hakkın dolmuş. Yeni bir ev tasarımı için planını yükselt ya da eski bir tasarımı sil.",
       "HOME_LIMIT": "Bir evde en fazla 5 ev tasarımı olabilir. Yenisi için birini sil."
+    },
+    "bulk": {
+      "title": "Toplu kaplama",
+      "hint": "Seçili kapsamdaki {{count}} odaya aynı kaplamayı bir kerede uygula. Önce odaları göreceksin, sonra onaylarsın.",
+      "opLabel": "Neye uygulanacak",
+      "ops": {
+        "SET_FLOOR": "Zemin",
+        "SET_DEFAULT_WALL": "Duvarlar",
+        "SET_CEILING": "Tavan",
+        "SET_BASEBOARD": "Süpürgelik"
+      },
+      "search": "Kaplama ara",
+      "empty": "Bu kaplama türü için ürün bulunamadı.",
+      "more": "Daha fazla",
+      "chosen": "Seçilen: {{name}}",
+      "review": "Odaları gözden geçir",
+      "dialogTitle": "{{count}} odaya uygulanacak",
+      "summary": {
+        "SET_FLOOR": "Zemin kaplaması “{{material}}” olacak.",
+        "SET_DEFAULT_WALL": "Duvarlar “{{material}}” olacak.",
+        "SET_CEILING": "Tavan “{{material}}” olacak.",
+        "SET_BASEBOARD": "Süpürgelik “{{material}}” olacak."
+      },
+      "newDesign": "Bu odanın henüz tasarımı yok; uygulayınca bir tasarım oluşturulur.",
+      "zonesNote": {
+        "SET_FLOOR": "Odalardaki bölge zeminleri (varsa) kendi kaplamasını korur; yalnız odanın ana zemini değişir.",
+        "SET_CEILING": "Odalardaki tavan bölgeleri (varsa) kendi kaplamasını korur; yalnız odanın ana tavanı değişir."
+      },
+      "undoNote": "Uyguladıktan sonra “Geri al” ile tek adımda eski haline dönebilirsin; odalar bu arada başka yerde değişirse geri alma kapanır.",
+      "confirm": "Uygula",
+      "applied": "Toplu kaplama uygulandı",
+      "undo": "Geri al",
+      "undone": "Toplu kaplama geri alındı",
+      "dismiss": "Kapat",
+      "undoBlocked": "Odalar sonradan değişti, geri alma kapandı.",
+      "zonesKept": "Kendi kaplamasını koruyanlar: {{parts}}.",
+      "blockedRoom": "{{name}}: {{reason}}",
+      "blockedReason": "Bu odada uygulanamadı.",
+      "errors": {
+        "VERSION_CONFLICT": "Bazı odalar başka yerde değişti, sayfa yenilendi. Tekrar dene.",
+        "PLACEMENT_BLOCKED": "Hiçbir odaya uygulanmadı; şu odalarda sorun var:",
+        "FEATURE_DISABLED": "Serbest renk bu ortamda henüz açık değil; bir katalog ürünü seç."
+      },
+      "nothingChanged": "Odalar zaten bu kaplamadaydı; değişen bir şey yok.",
+      "keptParts": {
+        "walls": "{{count}} duvar",
+        "zones": "{{count}} bölge",
+        "structures": "{{count}} kolon / iç duvar",
+        "baseboardOverrides": "{{count}} süpürgelik farkı"
+      },
+      "preview": {
+        "loading": "Odalar denetleniyor…",
+        "changes": "Değişir",
+        "same": "Zaten aynı",
+        "kept": "Kendi kaplamasını korur ({{parts}})",
+        "blocked": "Engelli: {{reason}}"
+      }
     }
   },
   "assistant": {

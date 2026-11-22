@@ -2,6 +2,8 @@ import { Body, Controller, Delete, Get, Headers, HttpCode, Param, ParseUUIDPipe,
 import {
   ApiBadRequestResponse,
   ApiBearerAuth,
+  ApiConflictResponse,
+  ApiHeader,
   ApiCreatedResponse,
   ApiForbiddenResponse,
   ApiNoContentResponse,
@@ -13,6 +15,7 @@ import {
   ApiUnprocessableEntityResponse,
 } from '@nestjs/swagger';
 import type { Response } from 'express';
+import { parseSceneCapabilities, SCENE_CAPABILITIES_HEADER } from '@keyif/scene-schema';
 import { type AuthUser } from '../auth/auth.types';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { CustomerOnly } from '../common/decorators/roles.decorator';
@@ -20,8 +23,8 @@ import { ErrorResponse } from '../common/error.response';
 import { ContentsQuery } from '../homes/dto/home.dto';
 import { HomeContentsResponse } from '../homes/dto/home.response';
 import { BadRequestException } from '@nestjs/common';
-import { CreateHomeDesignDto, HomeDesignCostQuery, RenameHomeDesignDto } from './dto/home-design.dto';
-import { HomeDesignCostResponse, HomeDesignMemberResponse, HomeDesignResponse } from './dto/home-design.response';
+import { ApplyHomeDesignDto, CreateHomeDesignDto, HomeDesignCostQuery, RenameHomeDesignDto } from './dto/home-design.dto';
+import { HomeDesignApplyResponse, HomeDesignCostResponse, HomeDesignMemberResponse, HomeDesignResponse } from './dto/home-design.response';
 import { HomeDesignsService } from './home-designs.service';
 
 /**
@@ -124,6 +127,34 @@ export class HomeDesignsController {
       return undefined;
     }
     return result.body;
+  }
+
+  @Post('home-designs/:id/apply')
+  @HttpCode(200)
+  @ApiHeader({
+    name: SCENE_CAPABILITIES_HEADER,
+    required: false,
+    description: 'The scene capabilities the client can save without loss, as on `PUT /designs/:id` (each target design is saved through the same rules).',
+  })
+  @ApiOperation({
+    summary: 'Bulk finish: one floor, wall, ceiling or baseboard on several rooms at once, all or nothing',
+    description:
+      'The body is an operation, never a scene: `op` (SET_FLOOR, SET_DEFAULT_WALL, SET_CEILING, SET_BASEBOARD), `value` (a MaterialRef) xor `restore` (the inverse: `{roomId: previous value | null}`), ' +
+      '`target` (`{levelId}` or `{roomIds}`, at most 64 rooms) and `baseVersions` (`{designId: version}` of every existing member design of the target). Zone floors (`designZones`) keep their own finish (`zonesKept`). ' +
+      'A target room without a member gets one (no quota unit). Every design runs the full save path. One transaction: a stale or missing base version is 409 VERSION_CONFLICT `details.designIds`, a BLOCK in any room is 400 PLACEMENT_BLOCKED ' +
+      '`details.perRoom`, and nothing is written. The answer carries the new versions and, per room, the previous value of the touched field: undo is this call again with `restore` and those versions (409 after any further edit). Owner only.',
+  })
+  @ApiOkResponse({ type: HomeDesignApplyResponse })
+  @ApiBadRequestResponse({ type: ErrorResponse, description: 'VALIDATION_FAILED, PLACEMENT_BLOCKED (details.perRoom), NO_TARGET_ROOMS, ROOM_NOT_DESIGNABLE' })
+  @ApiConflictResponse({ type: ErrorResponse, description: 'VERSION_CONFLICT (details.designIds), SCENE_CAPABILITY_REQUIRED' })
+  @ApiNotFoundResponse({ type: ErrorResponse })
+  apply(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ApplyHomeDesignDto,
+    @Headers(SCENE_CAPABILITIES_HEADER.toLowerCase()) capabilities?: string,
+  ) {
+    return this.sets.apply(user.id, id, dto, parseSceneCapabilities(capabilities));
   }
 
   @Get('home-designs/:id/cost')

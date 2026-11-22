@@ -139,6 +139,8 @@ export interface DensityStats { before: number; after: number; cap: number; drop
 export interface CandidatePhaseStats { phaseMs: number; slots: { slotId: string; queries: number; ms: number }[]; unfinished: number }
 
 export interface PipelineInput {
+  /** AI-24: ephemeral re-encoded photos; read only by A1, never spread into output or observers. */
+  images?: readonly import('./brief-images').BriefImageBlock[];
   roomId: string;
   userId: string;
   designId: string;
@@ -519,10 +521,11 @@ export class ProposalPipeline {
       const parsed = await runner.run({
         // AI-07 E8: long slot lists truncated at 2048 in ~7% of hard prompts; AI-18 3.4: 3072 truncated an AI-17 h4 brief (3,318
         // tokens), so the first attempt is 4096. The retry stays at the 'brief' cap.
-        feature: 'brief', effort: 'low', firstMaxTokens: 4096, retryMaxTokens: AI_TOKEN_CAPS.brief, typicalInputTokens: 2800,
+        feature: 'brief', effort: 'low', firstMaxTokens: 4096, retryMaxTokens: AI_TOKEN_CAPS.brief, typicalInputTokens: 2800 + (input.images?.length ?? 0) * 1600,
         systemPrefix: briefPrefix(), schema: stage.provider.schema as Record<string, unknown>,
         messages: briefMessage({
           mode, priceBand: input.priceBand, maxNewItems: input.maxNewItems, room: roomSummary(room), brief: input.brief,
+          ...(input.images?.length ? { images: input.images } : {}),
           // Review F5 (orchestrator): the guide is a layout signal; PICK_ONLY places nothing, so its block 1 has no capacity.
           ...(mode === 'FULL_ROOM' && capacity ? { capacity: { band: capacity.band, usableFloorM2: capacity.usableFloorM2, floorItems: capacity.floorItems } } : {}),
           existing: existing.map((e) => existingItemRow(e, baseCatalog.dims)),
@@ -1050,7 +1053,7 @@ export class ProposalPipeline {
     return runner.run({
       feature: 'selection', effort: 'low', ...selectionTokens(slots.length),
       systemPrefix: selectionPrefix, schema: selectionProvider.schema as Record<string, unknown>,
-      messages: selectionMessage({ style: brief.style, palette: brief.palette, slots }),
+      messages: selectionMessage({ style: brief.style, palette: brief.palette, slots, ...(brief.materials?.length ? { materials: brief.materials } : {}) }),
       parse: selectionParser(aliases),
     });
   }
