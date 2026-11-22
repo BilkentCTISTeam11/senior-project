@@ -63,10 +63,45 @@ env:
     WORKER_TMP_DIR=./tmp
 
 jobs:
+  # Decides which of the jobs below a change needs (see docs/ci-cost.md). Any doubt (push, manual run, diff failure,
+  # shared package/lockfile/root config/workflow change) runs everything. Plain git, no third-party actions.
+  changes:
+    name: Select jobs
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '["self-hosted","macOS","keyif-ci"]') }}
+    timeout-minutes: 5
+    outputs:
+      run_verify: ${{ steps.classify.outputs.run_verify }}
+      run_api_e2e: ${{ steps.classify.outputs.run_api_e2e }}
+      run_mobile: ${{ steps.classify.outputs.run_mobile }}
+      docs_only: ${{ steps.classify.outputs.docs_only }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Classify changed files
+        id: classify
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          # Fail safe: if the script itself breaks, run everything rather than nothing.
+          if out=$(bash .github/scripts/classify-changes.sh); then
+            :
+          else
+            out=$(printf 'run_verify=true\nrun_api_e2e=true\nrun_mobile=true\ndocs_only=false\n')
+          fi
+          printf '%s\n' "$out" | tee -a "$GITHUB_OUTPUT"
+
   # README "Verification" row 1: whole-repo lint, typecheck and unit tests. No live
   # services needed — nothing under src/**/*.spec.ts talks to Postgres/Redis/S3.
   verify:
     name: Lint, typecheck, unit tests
+    needs: changes
+    # Run when the classifier says so, or when it failed (never skip on doubt). !cancelled() instead of always() so a
+    # cancelled run (concurrency) stops. A skipped job shows as skipped, not failed.
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.run_verify == 'true') }}
     runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '["self-hosted","macOS","keyif-ci"]') }}
     timeout-minutes: ${{ fromJSON(vars.CI_VERIFY_TIMEOUT_MIN || '20') }}
     # The self-hosted runner is a shared Mac (load average often 30-60): timing budgets and timeouts in tests are multiplied by this
@@ -131,6 +166,10 @@ jobs:
   # README lists them as separate, non-per-push checks.
   api-e2e:
     name: API integration tests (live stack)
+    needs: changes
+    # Run when the classifier says so, or when it failed (never skip on doubt). !cancelled() instead of always() so a
+    # cancelled run (concurrency) stops. A skipped job shows as skipped, not failed.
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.run_api_e2e == 'true') }}
     runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '["self-hosted","macOS","keyif-ci"]') }}
     timeout-minutes: ${{ fromJSON(vars.CI_API_TIMEOUT_MIN || '30') }}
     env:
@@ -243,6 +282,10 @@ jobs:
   # heavier checks and are not run per push.
   mobile-export:
     name: Mobile bundle (iOS, Android, web)
+    needs: changes
+    # Run when the classifier says so, or when it failed (never skip on doubt). !cancelled() instead of always() so a
+    # cancelled run (concurrency) stops. A skipped job shows as skipped, not failed.
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.run_mobile == 'true') }}
     runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '["self-hosted","macOS","keyif-ci"]') }}
     timeout-minutes: ${{ fromJSON(vars.CI_MOBILE_TIMEOUT_MIN || '20') }}
     steps:
