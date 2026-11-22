@@ -606,6 +606,10 @@ export interface CabinetMaterialDef {
   grain?: { tile: number };
   /** See-through (glass); such a slot casts no shadow. */
   opacity?: number;
+  /** CV3-09 §7.3: a tiling normal map of vertical flutes, one per `pitch` metres across the door (generated once per pitch, shared). */
+  fluted?: { pitch: number };
+  /** CV3-09 §7.3: the woven cane map on the recessed panel (`Part.inset`), shared. */
+  cane?: true;
 }
 
 const WOOD_TILE = 0.8;
@@ -711,3 +715,32 @@ export function cabinetLookOf(slot: CabinetLookSlot, option?: { materialKey?: st
   if (option?.colourHex) return { key: null, def: { ...CABINET_MATERIALS[fallback], color: option.colourHex } };
   return { key: fallback, def: CABINET_MATERIALS[fallback] };
 }
+
+// ───────────────────────── storage looks (CV3-09 §7.3) ─────────────────────────
+
+/** Flute pitch of the `fluted` front style, metres. */
+export const FLUTE_PITCH = 0.03;
+
+/**
+ * The storage-only looks that are not catalogue keys: the glass tints (`glassTint` option values map to `glass.<value>`), the
+ * mirror and the cane inset. Flat colours or generated maps; no textures from outside, no licences.
+ */
+const STORAGE_LOOKS = {
+  'glass.bronze': { color: '#b08a63', roughness: 0.05, opacity: 0.4 },
+  'glass.fume': { color: '#4a5056', roughness: 0.05, opacity: 0.45 },
+  'glass.mirror': { color: '#c9d3d8', roughness: 0.04 },
+  'front.cane': { color: '#d4b988', roughness: 0.8, cane: true as const },
+} as const satisfies Record<string, CabinetMaterialDef>;
+
+/** The look of tinted glass: `clear` is the catalogue's `glass.clear`. */
+export function glassTintLook(tint: string | undefined): CabinetLook {
+  if (tint === 'bronze' || tint === 'fume') return { key: null, def: STORAGE_LOOKS[`glass.${tint}`] };
+  return cabinetLookOf('glass');
+}
+export const mirrorLook = (): CabinetLook => ({ key: null, def: STORAGE_LOOKS['glass.mirror'] });
+/** The cane inset takes the front's own colour behind the weave. */
+export const caneLook = (): CabinetLook => ({ key: null, def: STORAGE_LOOKS['front.cane'] });
+/** A front look with the flute relief (the colour and grain stay). */
+export const flutedLook = (look: CabinetLook): CabinetLook => ({ key: look.key, def: { ...look.def, fluted: { pitch: FLUTE_PITCH } } });
+/** The metal look of a `metal` option value (`chrome`, `black`, `bronze`); anything else is the default. */
+export const metalLookOf = (value: string | undefined): CabinetLook => cabinetLookOf('metal', value ? { materialKey: `metal.${value}` } : undefined);

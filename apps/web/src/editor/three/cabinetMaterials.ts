@@ -65,14 +65,68 @@ export function cabinetGrainMap(key: string, def: CabinetMaterialDef): Texture |
   return map;
 }
 
+/** CV3-09 §7.3: one period of vertical flutes as a normal map; V runs across the door (flat fronts have U along their height). Shared per pitch. */
+export function flutedNormalMap(pitch: number): Texture | null {
+  const id = `fluted:${pitch}`;
+  const cached = grains.get(id);
+  if (cached) return cached;
+  const canvas = document.createElement('canvas');
+  canvas.width = 4;
+  canvas.height = 64;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  for (let y = 0; y < 64; y++) {
+    // A half-round rib: the normal leans with the slope of sin(phase) across the pitch.
+    const slope = Math.cos((y / 64) * Math.PI * 2);
+    ctx.fillStyle = `rgb(128, ${Math.round(128 + slope * 90)}, 235)`;
+    ctx.fillRect(0, y, 4, 1);
+  }
+  const map = new CanvasTexture(canvas);
+  map.wrapS = map.wrapT = RepeatWrapping;
+  map.repeat.set(1, 1 / pitch);
+  grains.set(id, map);
+  return map;
+}
+
+/** CV3-09 §7.3: a woven cane lattice (diagonal strands over a dark ground), one repeat per 60 mm. Shared. */
+export function caneMap(def: CabinetMaterialDef): Texture | null {
+  const cached = grains.get('cane');
+  if (cached) return cached;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 64;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  ctx.fillStyle = shade(def.color, -0.35);
+  ctx.fillRect(0, 0, 64, 64);
+  ctx.strokeStyle = def.color;
+  ctx.lineWidth = 7;
+  for (const offset of [-64, 0, 64]) {
+    ctx.beginPath();
+    ctx.moveTo(offset, 0);
+    ctx.lineTo(offset + 64, 64);
+    ctx.moveTo(offset + 64, 0);
+    ctx.lineTo(offset, 64);
+    ctx.stroke();
+  }
+  const map = new CanvasTexture(canvas);
+  map.colorSpace = SRGBColorSpace;
+  map.wrapS = map.wrapT = RepeatWrapping;
+  map.repeat.set(1 / 0.06, 1 / 0.06);
+  grains.set('cane', map);
+  return map;
+}
+
 /** A new material for one module's slot; the caller owns and disposes it (never the shared grain map). */
 export function createCabinetMaterial(look: CabinetLook): MeshStandardMaterial {
-  const map = look.key ? cabinetGrainMap(look.key, look.def) : null;
+  const cane = look.def.cane ? caneMap(look.def) : null;
+  const map = cane ?? (look.key ? cabinetGrainMap(look.key, look.def) : null);
+  const normalMap = look.def.fluted ? flutedNormalMap(look.def.fluted.pitch) : null;
   const seeThrough = look.def.opacity !== undefined;
   return new MeshStandardMaterial({
     // The grain map carries the colour; a flat key is its colour alone.
     color: map ? '#ffffff' : look.def.color,
     map,
+    ...(normalMap ? { normalMap } : {}),
     roughness: look.def.roughness,
     metalness: look.def.metalness ?? 0,
     transparent: seeThrough,

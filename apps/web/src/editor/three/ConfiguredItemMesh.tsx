@@ -1,6 +1,5 @@
-import { renderTag } from '../render/renderTags';
-import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
-import { BoxGeometry, type BufferGeometry, Group, Mesh, MeshBasicMaterial, type MeshStandardMaterial } from 'three';
+import { type ReactNode, useEffect, useMemo } from 'react';
+import { type BufferGeometry, Group, Mesh, type MeshBasicMaterial, type MeshStandardMaterial } from 'three';
 import { type ConfigFinishKind, type PlacedItem, type PlacedItemConfig } from '@keyif/scene-schema';
 import {
   carcassLayout,
@@ -13,13 +12,13 @@ import {
   type RecessCutout,
   type TemplateCatalogEntry,
 } from '@keyif/scene-engine';
-import { cabinetLookOf, type CabinetLook } from '../materials';
+import { cabinetLookOf, caneLook, flutedLook, glassTintLook, metalLookOf, mirrorLook, type CabinetLook } from '../materials';
 import { selectRunParts, useEditorStore } from '../editor.store';
 import { createCabinetMaterial } from './cabinetMaterials';
 import { requestLampShadowRefresh } from './lampShadows';
 import { toGeometry } from './meshData';
-import { filterRecessRaycast } from './recessMaterials';
 import { useRecessMasks } from './useRecessMasks';
+import { useInRunPickBox } from './configuredPickBox';
 
 /** What a configured module is drawn from, and the keys that decide when its geometry and its materials are rebuilt. */
 export interface ConfiguredModulePlan {
@@ -30,7 +29,11 @@ export interface ConfiguredModulePlan {
   /** The resolved looks (key and definition per slot): everything the materials read. */
   finishKey: string;
   looks: Readonly<Record<MaterialSlot, CabinetLook>>;
+  /** CV3-09 §7.3: the looks that split a slot (the cane inset of a front, a mirror among the glass); storage modules only. */
+  extraLooks?: { inset: CabinetLook; mirror: CabinetLook };
 }
+
+const optionString = (value: unknown) => (typeof value === 'string' ? value : undefined);
 
 const sortedEntries = (options: Readonly<Record<string, unknown>>) =>
   Object.keys(options)
@@ -60,15 +63,18 @@ export function configuredModulePlan(
   const handle = option('handle');
   // CV3-04 §4.8 (M2): in a run whose parts draw its plinth and worktop zone (`runPartsFor(...).inRun`), it leaves them out.
   const input: CarcassInput = { ...plan.input, inRun };
+  const storage = input.interior !== undefined;
+  const frontLook = cabinetLookOf('front', option('frontFinish'));
   const looks: ConfiguredModulePlan['looks'] = {
     carcass: cabinetLookOf('carcass', option('carcass')),
-    front: cabinetLookOf('front', option('frontFinish')),
+    front: storage && input.options.frontStyle === 'fluted' ? flutedLook(frontLook) : frontLook,
     handle: cabinetLookOf('handle', handle),
-    // Glass is chosen by the `glass` option, never a finish (CV3-02 §7).
-    glass: cabinetLookOf('glass'),
-    // CV3-09b1 (R21): storage rails and frames; its material is created only when a part uses the slot (`slotMaterials`).
-    metal: cabinetLookOf('metal'),
+    // Glass is chosen by the `glass` option, never a finish (CV3-02 §7); a storage module's tint is its `glassTint` option (§3.3).
+    glass: storage ? glassTintLook(optionString(input.options.glassTint)) : cabinetLookOf('glass'),
+    // CV3-09b1 (R21): storage rails and frames (the `metal` option, §3.3); its material is created only when a part uses the slot.
+    metal: storage ? metalLookOf(optionString(input.options.metal)) : cabinetLookOf('metal'),
   };
+  const extraLooks = storage ? { inset: caneLook(), mirror: mirrorLook() } : undefined;
   return {
     input,
     geometryKey: JSON.stringify([
@@ -87,8 +93,9 @@ export function configuredModulePlan(
       input.interior ?? null,
     ]),
     // The looks, not only the finish ids: a reloaded catalogue entry with another colour rebuilds too (review 5).
-    finishKey: JSON.stringify(looks),
+    finishKey: JSON.stringify(extraLooks ? [looks, extraLooks] : looks),
     looks,
+    ...(extraLooks ? { extraLooks } : {}),
   };
 }
 
@@ -193,41 +200,4 @@ function ConfiguredModule({
     [pickBox],
   );
   return geometries ? <primitive object={group} /> : <>{fallback}</>;
-}
-
-/**
- * CV3-04c review 1: a module in a run hands its worktop zone to the run, whose parts take no pointer (m11). Without a
- * stand-in, a click on the worktop over a module whose carcass has no top there (the dishwasher door's only carcass
- * parts were its zones) would fall through to the floor on desktop. An invisible box over the module's envelope picks
- * it, filtered in a recess opening like the module's own triangles ('above', as the touch hit box).
- */
-function useInRunPickBox(group: Group, input: CarcassInput, cutouts: readonly RecessCutout[]): Mesh | null {
-  const { inRun, width, height, depth } = input;
-  const box = useMemo(() => {
-    if (!inRun) return null;
-    // Never drawn (no draw call); its own material, since the item fade writes opacity on every material it finds.
-    const mesh = new Mesh(new BoxGeometry(width, height, depth), new MeshBasicMaterial({ visible: false }));
-    mesh.name = 'cabinet-pick';
-    mesh.userData.pickBox = true;
-    Object.assign(mesh.userData, renderTag('exclude', {}, 'pick-box')); // LV-8i
-    mesh.position.set(0, height / 2, 0);
-    return mesh;
-  }, [inRun, width, height, depth]);
-  useLayoutEffect(() => {
-    if (!box) return;
-    group.add(box);
-    return () => {
-      group.remove(box);
-    };
-  }, [group, box]);
-  const cutoutsRef = useRef(cutouts);
-  useLayoutEffect(() => {
-    cutoutsRef.current = cutouts;
-  }, [cutouts]);
-  const hasCutouts = cutouts.length > 0;
-  useLayoutEffect(() => {
-    if (!box || !hasCutouts) return;
-    return filterRecessRaycast(box, () => cutoutsRef.current, 'above');
-  }, [box, hasCutouts]);
-  return box;
 }
