@@ -461,3 +461,88 @@ describe('§10 per-item budgets and materials', () => {
     expect(flutedFront).toBeDefined();
   });
 });
+
+describe('one frame for the closed mesh, the open groups and the fill (review 09g)', () => {
+  const worldBox = (objects: THREE.Object3D[]) => {
+    const box = new THREE.Box3();
+    for (const o of objects) box.union(new THREE.Box3().setFromObject(o, true));
+    return box;
+  };
+  const near = (a: THREE.Vector3, b: THREE.Vector3) => expect(a.distanceTo(b)).toBeLessThan(1e-4);
+
+  for (const [seed, at, rotationY] of [
+    ['gardirop-kapakli', { x: 1.5, z: 1.2 }, 0],
+    ['gardirop-kose', { x: 2, z: 2 }, Math.PI / 2],
+    ['gardirop-surgulu', { x: 2, z: 1.5 }, Math.PI],
+  ] as const) {
+    it(`${seed}: at rest every open group lands where the closed mesh drew it (no jump at the swap)`, async () => {
+      const item = { ...storageItem(seed, 'r1', at), rotationY };
+      await mountScene(storageScene(item));
+      itemGroup('r1').updateWorldMatrix(true, true);
+      const closedRoot = named(itemGroup('r1'), 'storage-closed')!;
+      const closedAll = worldBox(slotMeshes(closedRoot));
+      // Open the representation with every group still at rest (reduced motion off, no frame yet).
+      const groups = view().motion.r1!;
+      expect(groups.length).toBeGreaterThan(0);
+      await act(async () => view().toggleItem('r1'));
+      const openRoot = named(itemGroup('r1'), 'storage-open')!;
+      expect(openRoot).toBeDefined();
+      itemGroup('r1').updateWorldMatrix(true, true);
+      const holders = groups.map((g) => named(openRoot, `storage-group-${g.key}`)!);
+      for (const h of holders) expect(h.rotation.y === 0 && h.position.y === 0).toBe(true);
+      // The whole open representation at rest covers exactly the closed module (interior and hidden drawer boxes sit inside it).
+      const openAll = worldBox(slotMeshes(openRoot));
+      near(openAll.min, closedAll.min);
+      near(openAll.max, closedAll.max);
+      // Each group alone stays inside the closed module.
+      for (const h of holders) {
+        const b = worldBox(slotMeshes(h));
+        expect(closedAll.clone().expandByScalar(1e-4).containsBox(b)).toBe(true);
+      }
+    });
+  }
+
+  it('a fully opened corner leaf swings out in front of its leg, never into the carcass', async () => {
+    await mountScene(storageScene({ ...storageItem('gardirop-kose', 'c1', { x: 2, z: 2 }) }));
+    const hinges = view().motion.c1!.filter((g) => g.kind === 'HINGE');
+    expect(hinges.length).toBeGreaterThan(0);
+    const closedAll = worldBox(slotMeshes(named(itemGroup('c1'), 'storage-closed')!));
+    await act(async () => view().toggleItem('c1'));
+    await frame(0);
+    await frame(800);
+    itemGroup('c1').updateWorldMatrix(true, true);
+    const openRoot = named(itemGroup('c1'), 'storage-open')!;
+    for (const g of hinges) {
+      const holder = named(openRoot, `storage-group-${g.key}`)!;
+      expect(Math.abs(holder.rotation.y)).toBeCloseTo(g.maxAngle!, 6);
+      const doors = slotMeshes(holder).filter((m) => m.userData.cabinetSlot === 'front');
+      const b = worldBox(doors);
+      const centre = b.getCenter(new THREE.Vector3());
+      // The swung leaf's centre lies outside the closed carcass box (it went out to the front, not into the module).
+      expect(closedAll.containsPoint(centre)).toBe(false);
+    }
+  });
+
+  it('every fill instance lies inside its item (engine 0.1 mm -> metres, item transform)', async () => {
+    const item = { ...storageItem('kitaplik', 'f1', { x: 1.7, z: 1.1 }), rotationY: Math.PI / 2 };
+    await mountScene(storageScene(item));
+    itemGroup('f1').updateWorldMatrix(true, true);
+    const itemBox = worldBox(slotMeshes(named(itemGroup('f1'), 'storage-closed')!)).expandByScalar(1e-3);
+    const fills = instancedOf(itemGroup('f1'));
+    expect(fills.length).toBeGreaterThan(0);
+    const unit = new THREE.Box3();
+    const m = new THREE.Matrix4();
+    let checked = 0;
+    for (const mesh of fills) {
+      mesh.geometry.computeBoundingBox();
+      for (let i = 0; i < mesh.count; i++) {
+        mesh.getMatrixAt(i, m);
+        unit.copy(mesh.geometry.boundingBox!).applyMatrix4(m).applyMatrix4(mesh.matrixWorld);
+        expect(itemBox.containsBox(unit)).toBe(true);
+        checked++;
+      }
+    }
+    expect(checked).toBeGreaterThan(0);
+  });
+
+});
