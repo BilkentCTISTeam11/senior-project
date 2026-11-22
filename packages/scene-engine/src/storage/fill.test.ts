@@ -205,6 +205,35 @@ describe('storageFill: structure, not part keys', () => {
       expect(storageFill(renamed, interior, 'keys'), c.name).toEqual(fill);
     }
   });
+
+  it('every corner of every matrix-placed instance, leaning and quarter-turned ones included, stays in its world box and leg', () => {
+    for (const c of PRESET_CASES) {
+      const { layout, fill } = fillOf(c, 'corners');
+      const legB = layout.parts.find((p) => p.role === 'BOTTOM' && p.zone === undefined && p.thicknessAxis === 'y' && c.name.startsWith('corner') && extent(p)[2]![0] > extent(layout.parts.find((q) => q.role === 'BACK' && q.thicknessAxis === 'z')!)[2]![1]);
+      for (const g of fillGroups(fill)) {
+        const list = fill.filter((i) => i.kind === g.kind);
+        list.forEach((i, n) => {
+          const m = g.matrices.subarray(n * 16, n * 16 + 16);
+          const box = boxOf(i);
+          for (const sx of [-0.5, 0.5]) for (const sy of [-0.5, 0.5]) for (const sz of [-0.5, 0.5]) {
+            const w = [0, 1, 2].map((a) => (m[a]! * sx + m[4 + a]! * sy + m[8 + a]! * sz + m[12 + a]!) * 10_000);
+            w.forEach((v, a) => {
+              expect(v, `${c.name} ${i.zone} axis ${a}`).toBeGreaterThanOrEqual(box[a]![0] - 1);
+              expect(v, `${c.name} ${i.zone} axis ${a}`).toBeLessThanOrEqual(box[a]![1] + 1);
+            });
+            if (legB && i.zone.startsWith('b2')) {
+              const lb = extent(legB);
+              expect(w[0]!).toBeGreaterThanOrEqual(lb[0]![0] - 1);
+              expect(w[0]!).toBeLessThanOrEqual(lb[0]![1] + 1);
+              expect(w[2]!).toBeGreaterThanOrEqual(lb[2]![0] - 1);
+              expect(w[2]!).toBeLessThanOrEqual(lb[2]![1] + 1);
+            }
+          }
+        });
+      }
+      if (c.name.startsWith('corner')) expect(fill.some((i) => i.zone.startsWith('b2') && i.rotYDeg === 90), c.name).toBe(true);
+    }
+  });
 });
 
 describe('golden fills', () => {
