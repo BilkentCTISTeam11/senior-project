@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { carcassLayout, storageMotion } from '@keyif/scene-engine';
 import { StorageAnnouncer } from './StorageAnnouncer';
@@ -15,30 +16,43 @@ const item = storageItem('gardirop-kapakli', 'w1');
 const plan = configuredModulePlan(storageCatalog().get(item.productId), item.productId, item.config!)!;
 const groups = storageMotion(carcassLayout(plan.input), plan.input.interior);
 
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+let root: Root;
+let container: HTMLDivElement;
+const mount = async (node: React.ReactNode) => {
+  container = document.createElement('div');
+  document.body.append(container);
+  root = createRoot(container);
+  await act(async () => root.render(node));
+};
+const toggle = () => container.querySelector<HTMLButtonElement>('[data-testid="storage-open-toggle"]');
+
 beforeEach(() => useStorageView.setState({ open: {}, order: [], motion: {}, announcement: null }));
-afterEach(cleanup);
+afterEach(async () => {
+  await act(async () => root.unmount());
+  container.remove();
+});
 
 describe('StorageOpenButton', () => {
-  it('is absent for an item without motion groups', () => {
-    render(<StorageOpenButton itemId="w1" />);
-    expect(screen.queryByTestId('storage-open-toggle')).toBeNull();
+  it('is absent for an item without motion groups', async () => {
+    await mount(<StorageOpenButton itemId="w1" />);
+    expect(toggle()).toBeNull();
   });
 
   it('toggles the item with aria-pressed and the announcer speaks it', async () => {
     useStorageView.getState().register('w1', groups);
-    render(
+    await mount(
       <>
         <StorageOpenButton itemId="w1" />
         <StorageAnnouncer />
       </>,
     );
-    const button = screen.getByTestId('storage-open-toggle');
-    expect(button.getAttribute('aria-pressed')).toBe('false');
-    fireEvent.click(button);
-    expect(button.getAttribute('aria-pressed')).toBe('true');
+    expect(toggle()!.getAttribute('aria-pressed')).toBe('false');
+    await act(async () => toggle()!.click());
+    expect(toggle()!.getAttribute('aria-pressed')).toBe('true');
     await act(async () => void (await new Promise((r) => setTimeout(r, 120))));
-    expect(screen.getByTestId('storage-notice').textContent).toBe('editor.storage.announce.doorsOpened');
-    fireEvent.click(button);
-    expect(button.getAttribute('aria-pressed')).toBe('false');
+    expect(container.querySelector('[data-testid="storage-notice"]')!.textContent).toBe('editor.storage.announce.doorsOpened');
+    await act(async () => toggle()!.click());
+    expect(toggle()!.getAttribute('aria-pressed')).toBe('false');
   });
 });
