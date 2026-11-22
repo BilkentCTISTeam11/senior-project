@@ -189,7 +189,7 @@ describe('CV3-09f storage line: leaf, admin v2 write path, seed', () => {
       // The declaration contradicts itself: min > max bays, a default outside the declared fronts and kinds, zones over the maximum.
       expect(issues(await create(lineId, { payload: wardrobePayload((p) => { p.interior.bays = { min: 2, max: 1 }; }) }).expect(422))).toEqual(expect.arrayContaining([{ path: 'interior.bays', code: 'range-inverted' }]));
       expect(issues(await create(lineId, { payload: wardrobePayload((p) => { p.interior.fronts = ['OPEN']; }) }).expect(422))).toEqual(
-        expect.arrayContaining([{ path: 'interior.default.bays[0]!.zones[0]!', code: 'default-invalid' }]),
+        expect.arrayContaining([{ path: 'interior.default.bays[0].zones[0]', code: 'default-invalid' }]),
       );
       expect(issues(await create(lineId, { payload: wardrobePayload((p) => { p.interior.zonesMax = 2; }) }).expect(422))).toEqual(expect.arrayContaining([{ path: 'interior.default.bays[0].zones', code: 'default-invalid' }]));
       // The shape: an unknown interior key and a zone without its front default are schema errors.
