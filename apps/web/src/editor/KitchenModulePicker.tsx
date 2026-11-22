@@ -20,7 +20,8 @@ import { focusEditorMenu } from './capturedAccessibility';
 import { useEditorStore } from './editor.store';
 import { PRESS } from './KitchenControls';
 import { KitchenModuleGlyph } from './KitchenModuleGlyph';
-import { MODULE_GROUPS, moduleCards, type ModuleCardData } from './kitchenModuleCards';
+import { MODULE_GROUPS, STORAGE_MODULE_GROUPS, moduleCards, type ModuleCardData } from './kitchenModuleCards';
+import { STORAGE_LINE_SLUG } from './kitchen';
 import { ANNOUNCE_DEBOUNCE_MS, columnsFor } from './KitchenOptionPicker';
 import { TOTAL_STEP_TRY, displayTry, spokenNumber } from './kitchenPrice';
 import { chooseModule, selectedInsertPoint } from './kitchenTargetUi';
@@ -44,18 +45,22 @@ export function KitchenModulePicker() {
   const scene = useFrozenDuringRunDrag((s) => s.scene);
   const templates = useEditorStore((s) => s.templates);
   const products = useEditorStore((s) => s.products);
-  const catalogLineId = useEditorStore((s) => s.kitchenCatalog.lineId);
-  const catalogStatus = useEditorStore((s) => s.kitchenCatalog.status);
   const replaceId = useEditorStore((s) => s.kitchenModuleReplaceId);
   const member = useEditorStore((s) => (replaceId ? s.scene?.items.find((i) => i.id === replaceId) : undefined));
   const replacing = replaceId !== null;
+  // CV3-09h: the picker lists the line of the tool it was opened from (a storage member being replaced: the storage line).
+  const memberType = member ? templates.get(member.productId)?.moduleType : undefined;
+  const storage = useEditorStore((s) => (replacing ? !!memberType?.startsWith('STORAGE') : s.storageTool !== null));
+  const catalogLineId = useEditorStore((s) => (storage ? s.storageCatalog.lineId : s.kitchenCatalog.lineId));
+  const catalogStatus = useEditorStore((s) => (storage ? s.storageCatalog.status : s.kitchenCatalog.status));
+  const groups = storage ? STORAGE_MODULE_GROUPS : MODULE_GROUPS;
   // Replace mode takes its line from the member's own template. The palette (the cards) still comes from the catalogue load, so
   // the real status counts: on a freshly opened design it is idle until this picker (or the kitchen sheet) loads it (review B1).
   const lineId = replacing ? (member ? (templates.get(member.productId)?.lineId ?? null) : null) : catalogLineId;
   const status = catalogStatus;
   useEffect(() => {
-    if (replacing && catalogStatus === 'idle') void useEditorStore.getState().loadKitchenCatalog();
-  }, [replacing, catalogStatus]);
+    if (replacing && catalogStatus === 'idle') void (storage ? useEditorStore.getState().loadLineCatalog(STORAGE_LINE_SLUG) : useEditorStore.getState().loadKitchenCatalog());
+  }, [replacing, catalogStatus, storage]);
   const selectedRun = useEditorStore((s) => s.scene?.items.find((i) => i.id === (replaceId ?? s.selectedId) && i.runId !== undefined)?.runId);
   const selectedId = useEditorStore((s) => s.selectedId);
   const room = useEditorStore((s) => s.room);
@@ -77,7 +82,7 @@ export function KitchenModulePicker() {
   // A selected member is a known insert point: modules its run takes are priced as inserted there (the neighbour's look and height).
   // Replace mode prices with the run's mode look (no insert point): an estimate, not the exact post-replace price.
   const point = useMemo(() => (replacing ? null : selectedInsertPoint({ selectedId, scene, room, products, templates })), [replacing, selectedId, scene, room, products, templates]);
-  const data = useMemo(() => moduleCards(templates, products, lineId, scene, selectedRun, undefined, point), [templates, products, lineId, scene, selectedRun, point]);
+  const data = useMemo(() => moduleCards(templates, products, lineId, scene, selectedRun, undefined, point, groups), [templates, products, lineId, scene, selectedRun, point, groups]);
   const currentId = replacing ? member?.productId : undefined;
   // In replace mode the static reason ("any run takes it") is ignored: only the reducer's preview speaks.
   const base = useMemo<ModuleCardData[]>(() => (replacing ? data.map((c) => (c.reason === null ? c : { ...c, reason: null })) : data), [replacing, data]);
@@ -97,19 +102,19 @@ export function KitchenModulePicker() {
   }, [scene, replaceId, base, currentId, member, t]);
   const tabs = useMemo(
     () =>
-      MODULE_GROUPS.map((g) => g.key).filter((key) => {
+      groups.map((g) => g.key).filter((key) => {
         const inGroup = base.filter((c) => c.group === key);
         if (inGroup.length === 0) return false;
         // Replace mode keeps the member's own tab and every tab with a card the kind rule lets through.
         return !replacing || inGroup.some((c) => c.id === currentId || !previews.get(c.id)?.kind);
       }),
-    [base, replacing, currentId, previews],
+    [groups, base, replacing, currentId, previews],
   );
   // The selected tab lives in the store while the kitchen sheet is open (a new session opens on the first tab).
   const chosenTab = useEditorStore((s) => s.kitchenModuleTab);
   const setChosenTab = (key: string) => useEditorStore.getState().setKitchenModuleTab(key);
   const memberGroup = currentId ? base.find((c) => c.id === currentId)?.group : undefined;
-  const tab = chosenTab && tabs.includes(chosenTab) ? chosenTab : memberGroup && tabs.includes(memberGroup) ? memberGroup : (tabs[0] ?? 'base');
+  const tab = chosenTab && tabs.includes(chosenTab) ? chosenTab : memberGroup && tabs.includes(memberGroup) ? memberGroup : (tabs[0] ?? groups[0]!.key);
   const cards = useMemo<ModuleCardData[]>(
     () =>
       base.map((c) => {
@@ -281,7 +286,7 @@ export function KitchenModulePicker() {
                     PRESS,
                   )}
                 >
-                  {t(`editor.kitchen.palette.group.${key}`)}
+                  {t(`editor.${storage ? 'storage' : 'kitchen'}.palette.group.${key}`)}
                 </button>
               ))}
             </div>

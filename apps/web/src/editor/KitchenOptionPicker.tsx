@@ -66,8 +66,11 @@ export function KitchenOptionPicker({ target }: { target: KitchenPickerTarget })
   const room = useEditorStore((s) => s.room);
   const products = useEditorStore((s) => s.products);
   const customFurnitureBaseline = useEditorStore((s) => s.customFurnitureBaseline);
-  const lineId = useEditorStore((s) => s.kitchenCatalog.lineId);
-  const draft = useEditorStore((s) => s.kitchenDraft);
+  const storage = target.tool === 'storage';
+  const lineId = useEditorStore((s) => (storage ? s.storageCatalog.lineId : s.kitchenCatalog.lineId));
+  const draft = useEditorStore((s) => (storage ? s.storageDraft : s.kitchenDraft));
+  /** CV3-09h: a storage picker reads its own texts first (title, scope names, totals) and the kitchen's for the rest. */
+  const pk = (key: string) => (storage ? t([`editor.storage.picker.${key}`, `editor.kitchen.picker.${key}`]) : t(`editor.kitchen.picker.${key}`));
   // Web review M1: the picker belongs to the module sheet / run it was opened from. When the module sheet retargets to
   // another module, closes (the selection cleared), the module is gone or the run no longer exists, it closes with them.
   const stale = useEditorStore(
@@ -83,9 +86,10 @@ export function KitchenOptionPicker({ target }: { target: KitchenPickerTarget })
   const scopes = useMemo(() => scopesOf(target), [target]);
   const [chosenScope, setChosenScope] = useState<PickerScope>(target.scope);
   const scope = useMemo<PickerScope>(() => (scopes.includes(chosenScope) ? chosenScope : (scopes[0] ?? 'kitchen')), [scopes, chosenScope]);
-  const priced = !target.draft && !!scene;
+  // The storage estimate (reference rates for storage lines) is CV3-09j: until then a storage picker shows no prices.
+  const priced = !target.draft && !!scene && !storage;
   const kind = target.kind;
-  const kindName = t(`editor.kitchen.picker.title.${kind}`);
+  const kindName = pk(`title.${kind}`);
   const options = useMemo(() => lineOptionsFor(templates, scene, target, lineId), [templates, scene, target, lineId]);
   const visible = useMemo(() => (options?.[kind] ?? []).filter((o) => !o.hidden), [options, kind]);
   const label = (o: { labelTr: string; labelEn: string }) => (i18n.language.startsWith('tr') ? o.labelTr : o.labelEn);
@@ -205,10 +209,18 @@ export function KitchenOptionPicker({ target }: { target: KitchenPickerTarget })
     const st = useEditorStore.getState();
     let r: RunActionResult = { ok: true, changed: false };
     if (target.draft) {
-      const current = st.kitchenDraft;
-      if (current && current.look?.[kind] !== card.id) {
-        st.setKitchenDraft({ ...current, look: { ...current.look, [kind]: card.id } as NonNullable<typeof current.look> });
-        r = { ok: true, changed: true };
+      if (storage) {
+        const current = st.storageDraft;
+        if (current && current.look?.[kind as 'frontFinish'] !== card.id) {
+          st.setStorageDraft({ ...current, look: { ...current.look, [kind]: card.id } });
+          r = { ok: true, changed: true };
+        }
+      } else {
+        const current = st.kitchenDraft;
+        if (current && current.look?.[kind] !== card.id) {
+          st.setKitchenDraft({ ...current, look: { ...current.look, [kind]: card.id } as NonNullable<typeof current.look> });
+          r = { ok: true, changed: true };
+        }
       }
     } else if (kind === 'worktop') r = st.setRunParts(runScopeOf(scope, target.runId), { worktop: card.id });
     else if (scope === 'module') r = st.setModuleConfig(target.moduleId!, { [kind]: card.id });
@@ -230,7 +242,7 @@ export function KitchenOptionPicker({ target }: { target: KitchenPickerTarget })
     const base = card.delta === undefined || card.delta === null || target.draft
       ? t('editor.kitchen.picker.applied', params)
       : t('editor.kitchen.picker.appliedDelta', { ...params, delta: deltaSpoken(t, card.delta, i18n.language) });
-    const where = target.draft ? '' : t(`editor.kitchen.picker.scope.${scope}`);
+    const where = target.draft ? '' : pk(`scope.${scope}`);
     setPending([where && `${where},`, base, skipped].filter(Boolean).join(' '));
   };
 
@@ -242,7 +254,7 @@ export function KitchenOptionPicker({ target }: { target: KitchenPickerTarget })
     if (!total) return;
     const range = t('editor.kitchen.picker.range', { low: formatPrice(displayTry(total.low, TOTAL_STEP_TRY)), high: formatPrice(displayTry(total.high, TOTAL_STEP_TRY)) });
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setPending(t('editor.kitchen.picker.scopeTotal', { scope: t(`editor.kitchen.picker.total.${scope}`), total: `${range} ${t('editor.kitchen.picker.vat')}` }));
+    setPending(t('editor.kitchen.picker.scopeTotal', { scope: pk(`total.${scope}`), total: `${range} ${t('editor.kitchen.picker.vat')}` }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scope, total]);
 
@@ -275,7 +287,7 @@ export function KitchenOptionPicker({ target }: { target: KitchenPickerTarget })
                 labelledBy={`${ids}-scope`}
                 value={scope}
                 onChange={setChosenScope}
-                options={scopes.map((x) => ({ value: x, label: t(`editor.kitchen.picker.scope.${x}`) }))}
+                options={scopes.map((x) => ({ value: x, label: pk(`scope.${x}`) }))}
               />
             </div>
           )}
@@ -292,7 +304,7 @@ export function KitchenOptionPicker({ target }: { target: KitchenPickerTarget })
             )}
             {total && (
               <p className="mt-0.5 font-medium text-ink-950" data-testid="kitchen-picker-total">
-                {t(`editor.kitchen.picker.total.${scope}`)}{' '}
+                {pk(`total.${scope}`)}{' '}
                 {t('editor.kitchen.picker.range', { low: formatPrice(displayTry(total.low, TOTAL_STEP_TRY)), high: formatPrice(displayTry(total.high, TOTAL_STEP_TRY)) })}
                 <IndicativeBadge />
                 <span className="ml-1.5 text-xs font-normal text-ink-700">{t('editor.kitchen.picker.vat')}</span>
