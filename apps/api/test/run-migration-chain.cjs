@@ -33,6 +33,8 @@
  *     other seeding migrations would otherwise leave fresh and upgraded databases with different rules. It also proves that the
  *     alignment migration 20261029100000_capture_rules_align_v2 moves only rows that still hold the exact M8-20 values.
  *
+ *     CV3-09f: the second reserved leaf `dolap-modulu` and the line-kind aware template category rule (s3StorageLeaf).
+ *
  *     CV2-24 4c: the drape/fold columns and CHECKs of 20261114120000 (s3AssetDrape).
  *  S7 P3-0 homes backfill: migrations before 20261111090000_homes, then rooms/designs/a template/an orphan, then the homes
  *     migration; checks the one-room homes (ids reuse rooms.id), design home_id, skipped template/orphan and the user
@@ -269,7 +271,9 @@ async function s2(base) {
     // CV2-22 M2/M3 (W0b), base + delta: when the base does not carry them yet, +28 categories, +20 rules, +2 roots, +4 children under dekorasyon.
     const baseHasCv222 = existsSync(join(baseMigrations, '20261110120100_catalog_cv222_tree'));
     const headCounts = await catalogueCounts(after);
-    const delta = baseHasCv222 ? [0, 0, 0, 0] : [28, 20, 2, 4];
+    const baseHasStorageLeaf = existsSync(join(baseMigrations, '20261123120000_cv3_storage_module_leaf'));
+    // CV3-09f: the `dolap-modulu` leaf and its placement rule: +1 category and +1 rule when the base does not carry the migration.
+    const delta = (baseHasCv222 ? [0, 0, 0, 0] : [28, 20, 2, 4]).map((n, i) => n + (baseHasStorageLeaf || i > 1 ? 0 : 1));
     const gotDelta = [headCounts.categories - baseCounts.categories, headCounts.rules - baseCounts.rules, headCounts.roots - baseCounts.roots, headCounts.dekorasyonChildren - baseCounts.dekorasyonChildren];
     if (JSON.stringify(gotDelta) !== JSON.stringify(delta)) throw new Error(`categories / rules / roots / dekorasyon children changed by ${gotDelta.join('/')} across the base -> head deploy, expected ${delta.join('/')}`);
     await assertCv222Shape(after, 'S2');
@@ -518,6 +522,7 @@ async function s3(name) {
     }
     count += await s3CurtainSpecs(client, refused, accepted);
     count += await s3ConfigTemplates(client, refused, accepted);
+    count += await s3StorageLeaf(client, refused, accepted);
     count += await s3ModularSystems(client, refused, accepted);
     count += await s3AssetDrape(client);
     count += await s3StorageModuleTypes(client);
@@ -736,6 +741,56 @@ async function s3ConfigTemplates(client, refused, accepted) {
       "UPDATE product_config_templates SET seed_key = NULL WHERE product_id = 'chain-tpl'",
     ]);
   }
+  return count;
+}
+
+/**
+ * CV3-09f (20261123120000_cv3_storage_module_leaf, §16 R4): the second reserved leaf `dolap-modulu` under `depolama` (HIDDEN, childless, with
+ * its placement rule) and the two functions now keyed on both leaves. A template's category is the leaf of its line's kind (both
+ * directions refused), each leaf holds template products only, and the guard fixes the identity of both leaves.
+ */
+async function s3StorageLeaf(client, refused, accepted) {
+  if (!(await client.query("SELECT 1 FROM categories WHERE slug = 'dolap-modulu'")).rowCount) throw new Error('s3StorageLeaf: dolap-modulu is missing after the head migration');
+  const shape = (await client.query("SELECT c.status::text AS status, p.slug AS parent, (SELECT count(*) FROM categories k WHERE k.parent_id = c.id) AS kids, (SELECT count(*) FROM category_placement_rules r WHERE r.category_id = c.id AND r.default_anchor = 'FLOOR' AND r.carries_items AND r.accepts_recessed AND cardinality(r.allowed_anchors) = 0) AS rules FROM categories c JOIN categories p ON p.id = c.parent_id WHERE c.slug = 'dolap-modulu'")).rows[0];
+  if (!shape || shape.status !== 'HIDDEN' || shape.parent !== 'depolama' || Number(shape.kids) !== 0 || Number(shape.rules) !== 1)
+    throw new Error(`s3StorageLeaf: the dolap-modulu leaf has the wrong shape ${JSON.stringify(shape)}`);
+  let count = 1;
+  const kitchenLeaf = "(SELECT id FROM categories WHERE slug = 'mutfak-modulu')";
+  const storageLeaf = "(SELECT id FROM categories WHERE slug = 'dolap-modulu')";
+  const payload = '{"params": {"width": {"min": 0.4, "max": 1.2}, "height": {"min": 2, "max": 2.8}, "depth": {"min": 0.5, "max": 0.65}}, "options": {}, "finishKinds": []}';
+  const line = "INSERT INTO config_lines (id, slug, owner_vendor_id, owner_kind, name, kind, carcass_defaults, options, updated_at) VALUES ('chain-line-s', 'chain-line-s', 'chain-platform', 'PLATFORM', 'S', 'STORAGE', '{}', '{}', now())";
+  const product = (id, category, vendor = 'chain-platform', price = 0) =>
+    `INSERT INTO products (id, vendor_id, category_id, name, slug, price, width, depth, height, kind, updated_at) VALUES ('${id}', '${vendor}', ${category}, '${id}', '${id}', ${price}, 0.6, 0.58, 2.2, 'OBJECT', now())`;
+  const rev = (id) => `INSERT INTO product_config_template_revs (product_id, rev, payload_version, payload, created_by_id) VALUES ('${id}', 1, 1, '${payload}'::jsonb, 'chain-user-u')`;
+  const tpl = (id, lineId, type) => `INSERT INTO product_config_templates (product_id, line_id, module_type, current_rev, updated_at) VALUES ('${id}', '${lineId}', '${type}', 1, now())`;
+  const r = async (...args) => { await refused(...args); count++; };
+  const a = async (...args) => { await accepted(...args); count++; };
+  await a('a STORAGE line', [line]);
+  await a('a storage template in dolap-modulu', [product('chain-st-1', storageLeaf), rev('chain-st-1'), tpl('chain-st-1', 'chain-line-s', 'STORAGE')]);
+  await a('a storage filler template in dolap-modulu', [product('chain-st-2', storageLeaf), rev('chain-st-2'), tpl('chain-st-2', 'chain-line-s', 'STORAGE_FILLER')]);
+  await r('a storage template in mutfak-modulu', [product('chain-st-x', kitchenLeaf), rev('chain-st-x'), tpl('chain-st-x', 'chain-line-s', 'STORAGE')], 'config_template_category');
+  await r('a kitchen template in dolap-modulu', [product('chain-st-y', storageLeaf), rev('chain-st-y'), tpl('chain-st-y', 'chain-line', 'BASE')], 'config_template_category');
+  await r('a storage template in an ordinary category', [product('chain-st-z', "'chain-cat'"), rev('chain-st-z'), tpl('chain-st-z', 'chain-line-s', 'STORAGE')], 'config_template_category');
+  await r('a storage template product of another vendor', [product('chain-st-v', storageLeaf, 'chain-vendor'), rev('chain-st-v'), tpl('chain-st-v', 'chain-line-s', 'STORAGE')], 'config_template_vendor_match');
+  await r('a storage template product with a price', ["UPDATE products SET price = 5 WHERE id = 'chain-st-1'"], 'config_template_product_shape');
+  await r('a storage template product leaves its leaf', ["UPDATE products SET category_id = 'chain-cat' WHERE id = 'chain-st-1'"], 'config_template_category');
+  await r('a storage template product moved to the kitchen leaf', [`UPDATE products SET category_id = ${kitchenLeaf} WHERE id = 'chain-st-1'`], 'config_template_category');
+  await r('an ordinary product in dolap-modulu', [product('chain-st-o', storageLeaf, 'chain-vendor', 10)], 'config_module_category_exclusive');
+  await r('an ordinary product moved into dolap-modulu', [`UPDATE products SET category_id = ${storageLeaf} WHERE id = 'chain-obj'`], 'config_module_category_exclusive');
+  await r('an ordinary product still refused in mutfak-modulu', [product('chain-st-k', kitchenLeaf, 'chain-vendor', 10)], 'config_module_category_exclusive');
+  const guard = 'config_module_category_reserved';
+  await r('storage leaf slug rename', ["UPDATE categories SET slug = 'dolap-modulu-x' WHERE slug = 'dolap-modulu'"], guard);
+  await r('storage leaf moved', ["UPDATE categories SET parent_id = 'chain-cat' WHERE slug = 'dolap-modulu'"], guard);
+  await r('storage leaf shown', ["UPDATE categories SET status = 'ACTIVE' WHERE slug = 'dolap-modulu'"], guard);
+  await r('storage leaf deleted', ["DELETE FROM categories WHERE slug = 'dolap-modulu'"], guard);
+  await r('a child under the storage leaf', [`INSERT INTO categories (id, parent_id, name, slug, depth) VALUES ('chain-st-child', ${storageLeaf}, 'X', 'chain-st-child', 2)`], guard);
+  await r('a category moved under the storage leaf', [`UPDATE categories SET parent_id = ${storageLeaf} WHERE id = 'chain-cat'`], guard);
+  await r('another category takes the storage slug', ["UPDATE categories SET slug = 'dolap-modulu' WHERE id = 'chain-cat'"], guard);
+  await r('a new category inserted with the storage slug', ["INSERT INTO categories (id, name, slug, depth) VALUES ('chain-st-dup', 'X', 'dolap-modulu', 0)"], guard);
+  await r('storage leaf rule changed', [`UPDATE category_placement_rules SET allowed_anchors = ARRAY['FLOOR','WALL']::"AnchorType"[] WHERE category_id = ${storageLeaf}`], guard);
+  await r('storage leaf rule deleted', [`DELETE FROM category_placement_rules WHERE category_id = ${storageLeaf}`], guard);
+  await r('the kitchen leaf is still fixed', ["UPDATE categories SET status = 'ACTIVE' WHERE slug = 'mutfak-modulu'"], guard);
+  await a('storage templates go with their products', ["DELETE FROM products WHERE id IN ('chain-st-1', 'chain-st-2')", "DELETE FROM config_lines WHERE id = 'chain-line-s'"]);
   return count;
 }
 
