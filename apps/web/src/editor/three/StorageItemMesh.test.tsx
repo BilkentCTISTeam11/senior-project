@@ -414,3 +414,50 @@ describe('disposal and fade', () => {
     expect(JSON.stringify(Object.keys(useEditorStore.getState()).filter((k) => /undo|past|history/i.test(k)).map((k) => (useEditorStore.getState() as never)[k]))).toBe(history);
   });
 });
+
+describe('§10 per-item budgets and materials', () => {
+  const draws = (id: string) => meshesOf(itemGroup(id)).length + instancedOf(itemGroup(id)).length;
+  const triangles = (id: string) => meshesOf(itemGroup(id)).reduce((n, m) => n + tris(m), 0);
+
+  it('closed presets: at most 5 storage draws (plus at most 2 fill draws) and the closed triangle budget', async () => {
+    const items = [
+      storageItem('gardirop-kapakli', 'a', { x: 0.5, z: 0.4 }),
+      storageItem('kitaplik', 'b', { x: 1.5, z: 0.4 }),
+      storageItem('tv-unitesi', 'c', { x: 2.5, z: 0.4 }),
+      storageItem('gardirop-surgulu', 'd', { x: 4, z: 0.4 }),
+    ];
+    await mountScene(storageScene(...items));
+    for (const item of items) {
+      expect(meshesOf(itemGroup(item.id)).length).toBeLessThanOrEqual(5);
+      expect(instancedOf(itemGroup(item.id)).length).toBeLessThanOrEqual(2);
+      expect(triangles(item.id)).toBeLessThanOrEqual(item.id === 'd' ? 700 : 600);
+    }
+    expect(draws('a')).toBeLessThanOrEqual(7);
+  });
+
+  it('open: at most 12 motion groups, each at most 3 draws, static + groups within the open budget', async () => {
+    await mountScene(storageScene(wardrobe));
+    await act(async () => view().toggleItem('w1'));
+    const open = named(itemGroup('w1'), 'storage-open')!;
+    const groups = open.children.filter((c) => c.userData.motionKey);
+    expect(groups.length).toBeLessThanOrEqual(12);
+    for (const g of groups) expect(meshesOf(g).length).toBeLessThanOrEqual(3);
+    expect(triangles('w1')).toBeLessThanOrEqual(1400 + 400);
+  });
+
+  it('a cane front gets its own inset mesh and material; a fluted front keeps its front mesh', async () => {
+    const cane = storageItem('gardirop-kapakli', 'cane', { x: 1, z: 0.4 }, { options: { frontStyle: 'cane' } });
+    await mountScene(storageScene(cane));
+    const inset = meshesOf(itemGroup('cane')).find((m) => m.name === 'cabinet-inset')!;
+    const front = meshesOf(itemGroup('cane')).find((m) => m.name === 'cabinet-front')!;
+    expect(inset).toBeDefined();
+    expect(inset.material).not.toBe(front.material);
+    expect(meshesOf(itemGroup('cane')).length).toBeLessThanOrEqual(6);
+    const fluted = storageItem('gardirop-kapakli', 'fl', { x: 4, z: 0.4 }, { options: { frontStyle: 'fluted' } });
+    await act(async () => root!.unmount());
+    root = undefined;
+    await mountScene(storageScene(fluted));
+    const flutedFront = meshesOf(itemGroup('fl')).find((m) => m.name === 'cabinet-front')!;
+    expect(flutedFront).toBeDefined();
+  });
+});
