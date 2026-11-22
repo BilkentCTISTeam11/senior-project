@@ -94,7 +94,8 @@ export function storageMotion(layout: Pick<CarcassLayout, 'parts'>, interior?: R
   });
   // The bays a sliding panel uncovers: those whose centre it is in front of (the front-most panel over that x). The interior's x is
   // relative to the inner face of the left side, the SIDE part with the lowest x (read by role, not by name).
-  const sides = layout.parts.filter((p) => p.role === 'SIDE');
+  // Shell parts are the ones with no zone and no group (as the fill reads them): drawer boxes carry SIDE parts too.
+  const sides = layout.parts.filter((p) => p.role === 'SIDE' && p.zone === undefined && p.group === undefined);
   if (interior && sides.length && panels.length) {
     const left = sides.reduce((a, b) => (extentOf(b)[0]![0] < extentOf(a)[0]![0] ? b : a));
     const ox = extentOf(left)[0]![1];
