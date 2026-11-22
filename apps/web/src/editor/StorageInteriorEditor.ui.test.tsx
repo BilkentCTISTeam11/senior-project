@@ -219,6 +219,8 @@ describe('StorageModuleSheet and the interior editor (desktop)', () => {
     const divider = by('storage-divider-h-b1-1');
     const before = interior().bays[0]!.zones[0]!.h!;
     fire(divider, 'pointerdown', { clientX: 10, clientY: 300, button: 0 });
+    // The handle takes focus on pointerdown, so a real Escape keydown lands on it.
+    expect(document.activeElement).toBe(divider);
     fire(divider, 'pointermove', { clientX: 10, clientY: 250 });
     key(divider, 'Escape');
     fire(divider, 'pointerup', { clientX: 10, clientY: 250 });

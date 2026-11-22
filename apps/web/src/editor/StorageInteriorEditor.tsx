@@ -233,6 +233,8 @@ export function StorageInteriorEditor({ id }: { id: string }) {
   const begin = (kind: 'h' | 'v', bay: number, k: number) => (e: React.PointerEvent) => {
     if (phone || e.button > 0) return;
     e.preventDefault();
+    // preventDefault keeps the browser from focusing the handle; focus it so Escape during the drag reaches `cancel`, not the sheet.
+    (e.currentTarget as HTMLElement).focus({ preventScroll: true });
     (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
     dragRef.current = { kind, bay, k, start: { x: e.clientX, y: e.clientY }, from: view, last: null };
   };
