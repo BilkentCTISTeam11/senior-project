@@ -3,7 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { emptyScene } from '@keyif/scene-schema';
-import { useEditorStore } from './editor.store';
+import { useEditorStore, type EditorState } from './editor.store';
 import { StorageLifecycle } from './StorageLifecycle';
 import { useStorageView } from './storageView.store';
 
@@ -19,7 +19,7 @@ const seed = (scene = emptyScene('r')) => {
   useStorageView.getState().register('i1', group);
   useStorageView.getState().toggleItem('i1');
 };
-const settle = (patch: Parameters<typeof useEditorStore.setState>[0]) => act(async () => useEditorStore.setState(patch));
+const settle = (patch: Partial<EditorState>) => act(async () => useEditorStore.setState(patch));
 
 beforeEach(async () => {
   container = document.createElement('div');
