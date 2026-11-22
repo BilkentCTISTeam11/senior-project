@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { STORAGE_ZONES_TOTAL_MAX, type StorageInterior } from '@keyif/scene-schema';
-import { resolveStorageInteriorOf } from '@keyif/scene-engine';
 import {
   addBay, addZoneAbove, applyPreset, canAddZone, copyBayToAll, defaultInterior, equalizeBays, hitBox, interiorViewOf, moveBayDivider, moveSelection,
   moveZoneDivider, removeBay, removeZone, setCount, setFront, setKind, setZoneHeight, splitBay, stepBayWidth, stepZoneHeight, type InteriorEdit,
