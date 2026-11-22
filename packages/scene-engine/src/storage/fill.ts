@@ -124,27 +124,34 @@ const GAP = 100;
 const SHELF_SETBACK_U = evenUnits(SHELF_SETBACK);
 const TRACK_ZONE_U = evenUnits(SLIDING_TRACK_ZONE);
 
-/** The run of every bay, read off the Part list; `null` when the layout carries no storage shell (filler, end panel). */
+/**
+ * The run of every bay, read off the Part list by role and geometry (never by part key, so a key rename cannot silently empty
+ * the fill); `null` when the layout carries no storage shell (filler, end panel). The shell's `BOTTOM` and `BACK` panels carry
+ * no `zone` (the top box floor is `zone: 'top'`); a corner has two of each, its legs told apart by the back's thickness axis.
+ */
 function runsOf(parts: Part[], interior: ResolvedInterior): { runs: Map<number, Run>; oy: number } | null {
-  const byKey = new Map(parts.map((p) => [p.key, p]));
+  const shell = (role: Part['role']) => parts.filter((p) => p.role === role && p.zone === undefined);
+  const bottoms = shell('BOTTOM');
+  const backs = shell('BACK');
   const runs = new Map<number, Run>();
-  const bottomA = byKey.get('bottom-a');
-  if (bottomA) {
-    // Corner: leg A runs along X under the back panel of leg B's end, leg B along Z.
-    const backA = byKey.get('back-a');
-    const bottomB = byKey.get('bottom-b');
-    const divider = byKey.get('divider-v-1');
-    if (!backA || !bottomB || !divider || interior.bays.length !== 2) return null;
+  if (bottoms.length === 2) {
+    // Corner: leg A runs along X (back thickness along Z), leg B along Z (back thickness along X); the vertical divider between
+    // the legs is the shell divider whose thickness is along Z and that spans the zone-free height.
+    const backA = backs.find((p) => p.thicknessAxis === 'z');
+    const backB = backs.find((p) => p.thicknessAxis === 'x');
+    const [bottomA, bottomB] = [...bottoms].sort((p, q) => partBox(p)[2]![0] - partBox(q)[2]![0]);
+    const divider = shell('DIVIDER').find((p) => p.thicknessAxis === 'z');
+    if (!backA || !backB || !bottomA || !bottomB || !divider || interior.bays.length !== 2) return null;
     const a = partBox(bottomA);
     const b = partBox(bottomB);
     const d = partBox(divider);
     runs.set(1, { axis: 'z', u0: a[0]![0], u1: a[0]![1], w0: partBox(backA)[2]![1], w1: d[2]![0] - SHELF_SETBACK_U });
-    runs.set(2, { axis: 'x', u0: -b[2]![1], u1: -d[2]![1], w0: partBox(byKey.get('back-b')!)[0]![1], w1: b[0]![1] - SHELF_SETBACK_U });
+    runs.set(2, { axis: 'x', u0: -b[2]![1], u1: -d[2]![1], w0: partBox(backB)[0]![1], w1: b[0]![1] - SHELF_SETBACK_U });
     return { runs, oy: a[1]![1] };
   }
-  const bottom = byKey.get('bottom');
-  const back = byKey.get('back');
-  if (!bottom || !back) return null;
+  const [bottom] = bottoms;
+  const [back] = backs;
+  if (bottoms.length !== 1 || backs.length !== 1 || !bottom || !back) return null;
   const bb = partBox(bottom);
   const ox = bb[0]![0];
   const zFront = bb[2]![1] - (parts.some((p) => p.role === 'SLIDING_PANEL') ? TRACK_ZONE_U : 0);

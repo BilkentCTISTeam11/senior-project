@@ -197,6 +197,16 @@ describe('storageFill: draw groups and budgets', () => {
   });
 });
 
+describe('storageFill: structure, not part keys', () => {
+  it('renaming every part key leaves the fill unchanged (the runs come from roles, zones and geometry)', () => {
+    for (const c of PRESET_CASES) {
+      const { layout, interior, fill } = fillOf(c, 'keys');
+      const renamed = { ...layout, parts: layout.parts.map((p, n) => ({ ...p, key: `renamed-${n}` })) };
+      expect(storageFill(renamed, interior, 'keys'), c.name).toEqual(fill);
+    }
+  });
+});
+
 describe('golden fills', () => {
   const line = (i: FillInstance) => [i.kind, i.zone, i.sizeMm.join('x'), `@${i.positionMm.join(',')}`, `t${i.tint}`, ...(i.rotYDeg ? [`ry${i.rotYDeg}`] : []), ...(i.rotZDeg ? [`rz${i.rotZDeg}`] : [])].join(' ');
   for (const name of ['wardrobe', 'bookcase'] as const)
