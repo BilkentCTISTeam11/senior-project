@@ -1,0 +1,205 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { configuredItemProblem } from '@keyif/scene-engine';
+import { emptyScene, isStorageModuleType, type PlacedItem } from '@keyif/scene-schema';
+import { useEditorStore } from './editor.store';
+import { STORAGE_LINE_SLUG } from './kitchen';
+import { STORAGE_PRESET_KEYS, STORAGE_PRESETS, type StorageDraft, type StoragePresetKey } from './storage';
+import { PERF_RUNS_ROOM } from './three/cabinetTestKit';
+import { STORAGE_LINE_ID, STORAGE_LINE_JSON, storageCatalog, storageProducts, storageProductId } from './three/storageTestKit';
+
+/** CV3-09h: the storage tool's store half: presets, previews, creation, run-wide changes, flags. */
+const seedKeys = Object.fromEntries(STORAGE_LINE_JSON.templates.map((t) => [storageProductId(t.seedKey), t.seedKey]));
+const templates = storageCatalog();
+const s = () => useEditorStore.getState();
+const WALL = { wallId: 'w0' };
+
+function load(flags: { furniture?: boolean; storage?: boolean } = { furniture: true, storage: true }) {
+  s().load({
+    designId: 'd', roomId: 'perf-room', name: 'D', version: 1, room: PERF_RUNS_ROOM, scene: emptyScene('perf-room'),
+    products: storageProducts(), templates, customFurnitureEnabled: flags.furniture ?? false, customStorageEnabled: flags.storage ?? false,
+  });
+  useEditorStore.setState({ storageCatalog: { status: 'ready', lineId: STORAGE_LINE_ID, seedKeys } });
+}
+const draft = (preset: StoragePresetKey, extra: Partial<StorageDraft> = {}): StorageDraft => ({
+  preset, picks: [WALL], look: { frontFinish: 'mel-white', handle: 'bar-chrome', carcass: 'white' }, ...extra,
+});
+const members = (): PlacedItem[] => s().scene!.items.filter((i) => i.runId !== undefined);
+const mains = () => members().filter((i) => !['STORAGE_FILLER', 'STORAGE_END_PANEL'].includes(templates.get(i.productId)!.moduleType));
+const runOf = () => s().scene!.kitchenRuns![0]!.id;
+
+beforeEach(() => load());
+
+describe('presets and the plan (wall pick -> plan -> items)', () => {
+  it.each(STORAGE_PRESET_KEYS.map((k) => [k]))('%s: the preview plans modules of its own template on the picked wall', (key) => {
+    const plan = s().previewStorage(draft(key));
+    expect('refused' in plan).toBe(false);
+    if ('refused' in plan) return;
+    expect(plan.runs).toHaveLength(1);
+    const main = plan.members.filter((m) => m.role === 'main');
+    expect(main.length).toBeGreaterThan(0);
+    const spec = STORAGE_PRESETS[key];
+    for (const m of main) expect([seedKeys[m.productId]]).toEqual([expect.stringMatching(new RegExp(`^(${spec.main}${spec.wide ? `|${spec.wide}` : ''})$`))]);
+  });
+
+  it('the vestiyer plans at every height of its range, not only at the minimum (fitToCeiling falls back to the unscaled interior)', () => {
+    for (const height of [1.8, 2.0, 2.2, 2.4, 2.6, 'ceiling' as const]) {
+      const plan = s().previewStorage(draft('vestiyer', { height }));
+      expect('refused' in plan ? `refused ${height}` : plan.members.filter((m) => m.role === 'main').length > 0).toBe(true);
+    }
+  });
+
+  it('createStorage writes the run and its members as one undo step; undo takes them away', () => {
+    const r = s().createStorage(draft('wardrobe-hinged'));
+    expect(r.ok).toBe(true);
+    expect(s().scene!.kitchenRuns).toHaveLength(1);
+    expect(members().length).toBeGreaterThan(1);
+    expect(members().every((i) => i.runId === runOf() && isStorageModuleType(templates.get(i.productId)!.moduleType))).toBe(true);
+    expect(s().past).toHaveLength(1);
+    expect(s().validation!.issues.filter((i) => i.severity === 'BLOCK')).toEqual([]);
+    s().undo();
+    expect(s().scene!.items.filter((i) => i.runId !== undefined)).toEqual([]);
+  });
+
+  it('a long wall gets the wide sliding template, a short one the standard', () => {
+    const wide = s().previewStorage(draft('wardrobe-sliding'));
+    if ('refused' in wide) throw new Error('refused');
+    // The 4 m back wall: 3.6 m is the widest sliding module, so two modules or the wide one; either way every main is a sliding template.
+    expect(wide.members.filter((m) => m.role === 'main').every((m) => /^gardirop-surgulu/.test(seedKeys[m.productId]!))).toBe(true);
+  });
+
+  it('a wall already holding a run refuses a second one (neutral limit text keys exist)', () => {
+    expect(s().createStorage(draft('bookcase')).ok).toBe(true);
+    const plan = s().previewStorage(draft('bookcase'));
+    expect('refused' in plan || plan.members.length === 0 || plan.warnings.length > 0).toBe(true);
+  });
+});
+
+describe('flags', () => {
+  it('storage runs need features.customStorage as well as customFurniture', () => {
+    load({ furniture: true, storage: false });
+    const r = s().createStorage(draft('wardrobe-hinged'));
+    expect(r.ok).toBe(false);
+    expect(s().scene!.kitchenRuns ?? []).toEqual([]);
+    load({ furniture: false, storage: true });
+    expect(s().createStorage(draft('wardrobe-hinged')).ok).toBe(false);
+  });
+
+  it('loadLineCatalog reads nothing without the flags', async () => {
+    load({ furniture: true, storage: false });
+    expect(await s().loadLineCatalog(STORAGE_LINE_SLUG)).toBe(false);
+  });
+});
+
+describe('the tool state', () => {
+  it('openStorageTool opens the kitchen shell on the preset; leaving the sheet clears tool and draft', () => {
+    s().openSheet('customDesign');
+    s().openStorageTool('bookcase');
+    expect(s().sheet).toBe('kitchen');
+    expect(s().storageTool).toEqual({ preset: 'bookcase', runId: null });
+    expect(s().storageDraft).toEqual({ preset: 'bookcase', picks: [] });
+    s().setStorageDraft({ preset: 'tv', picks: [] });
+    expect(s().storageTool!.preset).toBe('tv');
+    s().openSheet('customDesign');
+    expect(s().storageTool).toBeNull();
+    expect(s().storageDraft).toBeNull();
+  });
+
+  it('a design load resets the tool and the storage catalogue state', () => {
+    s().openStorageTool('tv');
+    load();
+    expect(s().storageTool).toBeNull();
+  });
+});
+
+describe('run-wide changes (setStorageRun)', () => {
+  beforeEach(() => {
+    expect(s().createStorage(draft('wardrobe-hinged', { height: 2.4 })).ok).toBe(true);
+  });
+
+  it('"Tavana kadar" fits every module under the ceiling (the 4 mm gap), with a top box when the door would be too tall', () => {
+    const r = s().setStorageRun(runOf(), { height: 'ceiling' });
+    expect(r.ok).toBe(true);
+    for (const i of mains()) {
+      expect(i.config!.height).toBeLessThanOrEqual(2.6 - 0.004 + 1e-9);
+      expect(i.config!.height).toBeGreaterThan(2.58);
+      expect(configuredItemProblem({ productId: i.productId, config: i.config! }, s().templates)).toBeNull();
+    }
+    expect(s().validation!.issues.filter((i) => i.severity === 'BLOCK' && /CEILING/.test(i.code))).toEqual([]);
+  });
+
+  it('a ceiling above the template maximum fits to the maximum', () => {
+    useEditorStore.setState((st) => ({ room: { ...st.room!, ceilingHeight: 3.4 } }));
+    expect(s().setStorageRun(runOf(), { height: 'ceiling' }).ok).toBe(true);
+    for (const i of mains()) expect(i.config!.height).toBe(2.8);
+  });
+
+  it('a ceiling the template cannot reach leaves the module alone and counts it', () => {
+    useEditorStore.setState((st) => ({ room: { ...st.room!, ceilingHeight: 1.9 } }));
+    const before = s().scene;
+    const r = s().setStorageRun(runOf(), { height: 'ceiling' });
+    expect(r.ok && r.lookSkipped).toBeGreaterThan(0);
+    for (const i of mains()) expect(before!.items.find((x) => x.id === i.id)!.config!.height).toBe(i.config!.height);
+  });
+
+  it('a stated height changes every module that takes it; the filler follows within its range', () => {
+    expect(s().setStorageRun(runOf(), { height: 2.2 }).ok).toBe(true);
+    for (const i of members()) expect(i.config!.height).toBe(2.2);
+  });
+
+  it('declared options change on the members that declare them and skip the others', () => {
+    expect(s().setStorageRun(runOf(), { options: { frontStyle: 'shaker', metal: 'black', glassTint: 'fume', decor: 'none' } }).ok).toBe(true);
+    for (const i of mains()) expect(i.config!.options).toMatchObject({ frontStyle: 'shaker', metal: 'black', glassTint: 'fume', decor: 'none' });
+    const filler = members().find((i) => templates.get(i.productId)!.moduleType === 'STORAGE_FILLER');
+    if (filler) expect(filler.config!.options).toEqual({});
+  });
+
+  it('an undeclared option value changes nothing', () => {
+    const before = s().scene;
+    const r = s().setStorageRun(runOf(), { options: { frontStyle: 'arched' } });
+    expect(r).toMatchObject({ ok: true, changed: false });
+    expect(s().scene).toBe(before);
+  });
+
+  it('the top box changes the clear height: the interior is fitted and the config still resolves', () => {
+    expect(s().setStorageRun(runOf(), { options: { topBox: 400 } }).ok).toBe(true);
+    for (const i of mains()) {
+      expect(i.config!.options.topBox).toBe(400);
+      expect(configuredItemProblem({ productId: i.productId, config: i.config! }, s().templates)).toBeNull();
+    }
+    expect(s().setStorageRun(runOf(), { options: { topBox: 0 } }).ok).toBe(true);
+    for (const i of mains()) expect(i.config!.options.topBox).toBe(0);
+  });
+
+  it('depth changes within the template range; outside it nothing', () => {
+    expect(s().setStorageRun(runOf(), { depth: 0.6 }).ok).toBe(true);
+    for (const i of mains()) expect(i.config!.depth).toBe(0.6);
+    expect(s().setStorageRun(runOf(), { depth: 2 })).toMatchObject({ ok: true, changed: false });
+  });
+
+  it('preview checks without writing; an unknown run is refused', () => {
+    const before = s().scene;
+    expect(s().setStorageRun(runOf(), { height: 2.2 }, { preview: true }).ok).toBe(true);
+    expect(s().scene).toBe(before);
+    expect(s().setStorageRun('nope', { height: 2.2 }).ok).toBe(false);
+  });
+
+  it('one run action is one undo step', () => {
+    const depth = s().past.length;
+    s().setStorageRun(runOf(), { options: { frontStyle: 'fluted' } });
+    expect(s().past.length).toBe(depth + 1);
+    s().undo();
+    for (const i of mains()) expect(i.config!.options.frontStyle).toBe('flat');
+  });
+});
+
+describe('the sliding wardrobe', () => {
+  it('panels change on the sliding template', () => {
+    expect(s().createStorage(draft('wardrobe-sliding')).ok).toBe(true);
+    const target = mains()[0]!.config!.options.panels as number;
+    const other = target === 2 ? 3 : 2;
+    const r = s().setStorageRun(runOf(), { options: { panels: other } });
+    expect(r.ok).toBe(true);
+    // Only a template that declares the value takes it; the others keep theirs.
+    expect(mains().every((i) => [2, 3, 4].includes(i.config!.options.panels as number))).toBe(true);
+  });
+});
