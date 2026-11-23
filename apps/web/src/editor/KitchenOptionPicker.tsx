@@ -9,7 +9,7 @@
 import { Ban, Check } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { RENODA_REFERENCE_CARD_V1 } from '@keyif/scene-schema';
+import { RENODA_REFERENCE_CARD_V1, RENODA_STORAGE_REFERENCE_CARD_V1 } from '@keyif/scene-schema';
 import { formatPrice } from '../catalog/catalog.api';
 import { IndicativeBadge } from '../components/catalog/IndicativeBadge';
 import { cn } from '../lib/cn';
@@ -86,8 +86,8 @@ export function KitchenOptionPicker({ target }: { target: KitchenPickerTarget })
   const scopes = useMemo(() => scopesOf(target), [target]);
   const [chosenScope, setChosenScope] = useState<PickerScope>(target.scope);
   const scope = useMemo<PickerScope>(() => (scopes.includes(chosenScope) ? chosenScope : (scopes[0] ?? 'kitchen')), [scopes, chosenScope]);
-  // The storage estimate (reference rates for storage lines) is CV3-09j: until then a storage picker shows no prices.
-  const priced = !target.draft && !!scene && !storage;
+  // CV3-09j: a storage picker prices with the storage card (its draft step has no scene yet, so no prices, like the kitchen's).
+  const priced = !target.draft && !!scene;
   const kind = target.kind;
   const kindName = pk(`title.${kind}`);
   const options = useMemo(() => lineOptionsFor(templates, scene, target, lineId), [templates, scene, target, lineId]);
@@ -110,8 +110,14 @@ export function KitchenOptionPicker({ target }: { target: KitchenPickerTarget })
   const total = useMemo(() => {
     if (!priced) return null;
     const price = countedPrice(priceState, scene!, RENODA_REFERENCE_CARD_V1);
-    return scopedTotal(price, scene!, scope === 'module' ? { moduleId: target.moduleId } : scope === 'run' ? { runId: target.runId } : {}, RENODA_REFERENCE_CARD_V1.spreadBp);
-  }, [priced, priceState, scene, scope, target]);
+    return scopedTotal(
+      price,
+      scene!,
+      scope === 'module' ? { moduleId: target.moduleId } : scope === 'run' ? { runId: target.runId } : {},
+      storage ? RENODA_STORAGE_REFERENCE_CARD_V1.spreadBp : RENODA_REFERENCE_CARD_V1.spreadBp,
+      storage ? 'storage' : 'kitchen',
+    );
+  }, [priced, priceState, scene, scope, target, storage]);
 
   const cards: Card[] = useMemo(() => {
     const out: Card[] = visible.map((o) => ({
