@@ -8,6 +8,7 @@ import { createWalkwayGrid } from '../walkway';
 import { detectGroups } from './groups';
 import { LayoutRelationsSchema } from './relations';
 import { structureCorners } from '../structures';
+import { screenGlare, GLARE_COST_PER_FRACTION, type GlareWindow } from './rules/tv';
 import type { LayoutInput } from './types';
 
 /*
@@ -40,6 +41,8 @@ import type { LayoutInput } from './types';
  *   windowBlock window front (+0.1 m margin, 0.5 m deep) covered by items taller than the sill - 10 cm: <= 15% up to 1 point, beyond 3-6 points
  *   windowBlock window front (+0.1 m margin, 0.5 m deep) covered by items taller than the sill - 10 cm: <= 15% up to 1 point, beyond 3-6 points
  *   path        (0.9 - walkway width) * 10 from the real walkway raster; 0.6 m is the hard minimum
+ *   tvGlare     AI-31 T4, ONLY with `options.designRules.screenGlare`: 2.5 x the share of window light that mirrors off the screen into the
+ *               main seat's eyes (rules/tv.ts `screenGlare`; windows on the TV wall excluded, `focalWall` covers them). Absent = no key.
  * Keeping the TV wall is LEXICOGRAPHIC, not a cost: candidates on the TV's current wall (it may slide along it) are generated and ranked
  * first; other walls are only tried when none is feasible there, and are then marked `moved` with reason TV_WALL_MOVED.
  *
@@ -72,6 +75,8 @@ export interface SeatingOptions {
   requireFocal?: boolean;
   /** How many distinct candidates to return (default 16). */
   limit?: number;
+  /** AI-31 T4: opt-in design-rule cost terms. Absent (or every flag false) = byte-identical to the generator without it. */
+  designRules?: { screenGlare: boolean };
 }
 export type SeatingReason =
   | 'INVALID_RELATIONS' | 'INVALID_ROOM' | 'INVALID_INPUT' | 'NO_SEATING' | 'LOCKED_OR_UNSUPPORTED' | 'TOO_MANY_SEATS'
@@ -337,6 +342,8 @@ interface Ctx {
   intent: 'tv' | 'conversation'; preferredFar?: Member; minDim: number;
   shapeOf: (item: PlacedItem) => Vec2[]; fits: (items: PlacedItem[]) => boolean; isSolid: (item: PlacedItem) => boolean;
   stationary: Vec2[][]; grids: ReturnType<typeof createWalkwayGrid>[]; widths: number[]; doorArcs: Vec2[][]; sliding: Set<string>;
+  /** AI-31 T4: the room's windows as plan segments with their wall index; only built when `options.designRules.screenGlare`. */
+  glareWindows?: (GlareWindow & { wallIndex: number })[];
 }
 interface Scored { costs: Record<string, number>; metrics: Record<string, number> }
 
@@ -409,6 +416,10 @@ function prepare(input: LayoutInput, options: SeatingOptions): { ctx?: Ctx; reas
     minDim: Math.min(roomBox.maxX - roomBox.minX, roomBox.maxZ - roomBox.minZ),
     shapeOf, fits, isSolid, stationary, widths, doorArcs, sliding,
     grids: widths.map((width) => createWalkwayGrid(polygon, input.room.openings, width)),
+    ...(options.designRules?.screenGlare ? { glareWindows: input.room.openings.flatMap((o) => {
+      const wall = walls[o.wallIndex];
+      return o.type === 'WINDOW' && wall ? [{ a: at(wall, o.offset, 0), b: at(wall, o.offset + o.width, 0), width: o.width, wallIndex: o.wallIndex }] : [];
+    }) } : {}),
   } };
 }
 
@@ -631,6 +642,16 @@ function scoreGroup(ctx: Ctx, F: Focal, g: Geom, existing = false): Scored | str
   // ---- focal wall: glare on a window wall; an entrance on the focal wall
   const opens = ctx.input.room.openings.filter((o) => o.wallIndex === F.wall.index);
   costs.focalWall = F.isTv ? (opens.some((o) => o.type === 'WINDOW') ? 1.5 : 0) + (opens.some((o) => o.type === 'DOOR') ? 0.8 : 0) : 0;
+  // ---- AI-31 T4 (flag-gated, no key without it): reflection of window light off the screen toward the main seat's eyes
+  if (ctx.glareWindows && F.isTv && F.diag) {
+    const glare = screenGlare({
+      screenCentre: world(0, F.front), wallNormal: nrm, wallDir: dirW, halfWidth: F.diag * 0.87 / 2,
+      eye: world(ms.u + ms.fu * ms.d / 2, ms.v + ms.fv * ms.d / 2),
+      windows: ctx.glareWindows.filter((w) => w.wallIndex !== F.wall.index),
+    });
+    costs.tvGlare = GLARE_COST_PER_FRACTION * glare.hitFraction;
+    metrics.tvGlareFraction = glare.hitFraction;
+  }
   // ---- formation taste: the seat that faces the focal wall, plus archetype/hint nudges
   const far = seats.find((s) => s.fv < 0);
   costs.formation = (far && far.id !== ctx.preferredFar?.id ? 0.5 : 0) + (g.archetype === 'facing' ? 0.1 : 0) + (ctx.options.hint && ctx.options.hint !== g.archetype ? 0.05 : 0);

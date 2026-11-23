@@ -26,7 +26,8 @@ describe('AI-31 design rules in the observation and the bench row', () => {
     (REGISTRY as RuleSpec[]).push({ ...rule, measure: (ctx) => { measured++; return rule.measure(ctx); } });
     try {
       const r = await runScene(scene());
-      expect(r.rules).toEqual([{ id: 'test.itemCount', mode: 'shadow', status: 'pass', cost: 0, metrics: { items: r.finalScene.items.length } }]);
+      // The production rules (TV) report too; this test pins only the fake one appended last.
+      expect(r.rules!.at(-1)).toEqual({ id: 'test.itemCount', mode: 'shadow', status: 'pass', cost: 0, metrics: { items: r.finalScene.items.length } });
       expect(hardCheck(r).rules).toEqual(r.rules);
       expect(measured).toBe(1);
       const plain = await runScene(scene(), false);
