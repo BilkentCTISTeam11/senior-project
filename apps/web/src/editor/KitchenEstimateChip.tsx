@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { formatPrice } from '../catalog/catalog.api';
 import { cn } from '../lib/cn';
 import { FLOAT_SHADOW } from './chrome/Fab';
-import { TOTAL_STEP_TRY, displayTry, spokenNumber } from './kitchenPrice';
+import { TOTAL_STEP_TRY, displayTry, familyBand, inFamily, spokenNumber, type EstimateFamily } from './kitchenPrice';
 import { useEditorStore } from './editor.store';
 import { useCostSummary } from './sheets/CostSheet';
 
@@ -11,24 +11,31 @@ import { useCostSummary } from './sheets/CostSheet';
  * CV3-05a5d: the indicative kitchen estimate ("+ Mutfak ~₺62.000–72.000 tahmini", "KDV dahil") beside the vendor running
  * total, never added to it (spec §5.3). It appears only when the scene has kitchen modules. It reads the cost summary,
  * whose scene and run lines are frozen during a run drag, so a drag evaluates and renders nothing here.
+ *
+ * CV3-09j: the same chip for the storage family ("+ Dolap ~₺X–Y tahmini", `family="storage"`), from the storage band of the
+ * estimate and its own texts (`editor.storage.estimate.*`, the kitchen's for what they share). In a scene with both, each chip shows
+ * its own family's band; neither is added to the vendor total.
  */
-export function KitchenEstimateChip() {
+export function KitchenEstimateChip({ family = 'kitchen' }: { family?: EstimateFamily } = {}) {
   const { t, i18n } = useTranslation();
   const cost = useCostSummary();
   const openSheet = useEditorStore((s) => s.openSheet);
   const range = useMemo(() => {
     const e = cost?.estimate;
-    return e && e.lines.some((l) => l.kind === 'module')
-      ? { low: displayTry(e.low, TOTAL_STEP_TRY), high: displayTry(e.high, TOTAL_STEP_TRY) }
-      : null;
-  }, [cost]);
+    if (!e || !e.lines.some((l) => l.kind === 'module' && inFamily(l, family))) return null;
+    const band = familyBand(e, family);
+    return { low: displayTry(band.low, TOTAL_STEP_TRY), high: displayTry(band.high, TOTAL_STEP_TRY) };
+  }, [cost, family]);
   if (!range) return null;
+  const text = (name: string, options?: Record<string, string>) =>
+    family === 'storage' ? t([`editor.storage.estimate.${name}`, `editor.kitchen.estimate.${name}`], options) : t(`editor.kitchen.estimate.${name}`, options);
   return (
     <button
       type="button"
       onClick={() => openSheet('cost')}
-      data-testid="running-total-kitchen"
-      aria-label={t('editor.kitchen.estimate.chipSr', {
+      data-testid={family === 'storage' ? 'running-total-storage' : 'running-total-kitchen'}
+      title={family === 'storage' ? t('editor.storage.estimate.label') : undefined}
+      aria-label={text('chipSr', {
         low: spokenNumber(i18n.language, range.low),
         high: spokenNumber(i18n.language, range.high),
       })}
@@ -38,7 +45,7 @@ export function KitchenEstimateChip() {
       )}
     >
       <span aria-hidden="true">
-        {t('editor.kitchen.estimate.chip', {
+        {text('chip', {
           low: formatPrice(range.low),
           high: new Intl.NumberFormat('tr-TR').format(range.high),
         })}

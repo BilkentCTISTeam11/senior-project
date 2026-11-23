@@ -284,6 +284,8 @@ export function EditorShell({
           </button>
         </div>
         <KitchenEstimateChip />
+        {/* CV3-09j: the storage family's own chip, same rules, beside the kitchen one. */}
+        <KitchenEstimateChip family="storage" />
       </div>
 
       {/* Notices: save errors, validation badges (FR-DSN-26), elevation wall switcher (FR-DSN-25). */}

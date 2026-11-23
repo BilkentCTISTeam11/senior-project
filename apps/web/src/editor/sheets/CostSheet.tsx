@@ -1,13 +1,13 @@
 import { createContext, useContext, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router';
-import { type CostSummary, type ReferencePrice, type RunCostLine } from '@keyif/scene-engine';
-import { RENODA_REFERENCE_CARD_V1 } from '@keyif/scene-schema';
+import { isStorageEntry, type CostSummary, type ReferencePrice, type RunCostLine } from '@keyif/scene-engine';
+import { RENODA_REFERENCE_CARD_V1, RENODA_STORAGE_REFERENCE_CARD_V1 } from '@keyif/scene-schema';
 import { formatPrice } from '../../catalog/catalog.api';
 import { IndicativeBadge } from '../../components/catalog/IndicativeBadge';
 import { Button } from '../../components/ui/Button';
 import { costOf } from '../costOf';
-import { TOTAL_STEP_TRY, displayTry, spokenNumber } from '../kitchenPrice';
+import { TOTAL_STEP_TRY, displayTry, familyBand, inFamily, spokenNumber, type EstimateFamily } from '../kitchenPrice';
 import { selectRunParts, useEditorStore } from '../editor.store';
 import { useFrozenDuringRunDrag } from '../useFrozenDuringRunDrag';
 import { SurfaceCostLines } from './SurfaceCostLines';
@@ -31,7 +31,8 @@ function useComputedCost(enabled: boolean): CostSummary | null {
     // CV3-05a5d (web review M1): the indicative estimate is the owner-editor's own. A shared or read-only view never computes
     // it, whether or not the share carried a cost (spec §5.3, Q6).
     const card = customFurniture && !readOnly ? RENODA_REFERENCE_CARD_V1 : undefined;
-    return costOf(scene, products, room, templates, runLines, card);
+    // CV3-09j: the storage card rides with the kitchen card (same opt-in, same owner-editor-only rule).
+    return costOf(scene, products, room, templates, runLines, card, card ? RENODA_STORAGE_REFERENCE_CARD_V1 : undefined);
   }, [enabled, scene, products, room, publicCost, readOnly, templates, runLines, customFurniture]);
 }
 
@@ -61,7 +62,9 @@ export function CostSheet({ onClose }: { onClose: () => void }) {
   const configured = customFurniture ? (cost.configuredLines ?? []) : [];
   // CV3-04 §8.9 (m2): run quantities, read as optional (an older API, a stored share cost) and flag-gated like the above.
   const runLines = customFurniture ? (cost.runLines ?? []) : [];
-  const showEstimate = customFurniture && !readOnly && !!cost.estimate && cost.estimate.lines.length > 0;
+  const showKitchen = customFurniture && !readOnly && !!cost.estimate && cost.estimate.lines.some((l) => inFamily(l, 'kitchen'));
+  const showStorage = customFurniture && !readOnly && !!cost.estimate && cost.estimate.lines.some((l) => inFamily(l, 'storage'));
+  const showEstimate = showKitchen || showStorage;
   return (
     <Sheet title={t('editor.costTitle')} onClose={onClose}>
       {/* Review C1: a kitchen-only design is not "no products placed". */}
@@ -135,14 +138,22 @@ export function CostSheet({ onClose }: { onClose: () => void }) {
         </section>
       )}
       {/* The estimate group carries the same worktop/plinth/cornice measures with their prices, so it replaces the quote-only rows. */}
-      {showEstimate ? <KitchenEstimateGroup estimate={cost.estimate!} runLines={runLines} /> : runLines.length > 0 && <RunCostRows lines={runLines} />}
+      {showEstimate ? (
+        <>
+          {showKitchen && <KitchenEstimateGroup estimate={cost.estimate!} runLines={runLines} />}
+          {showStorage && <KitchenEstimateGroup estimate={cost.estimate!} runLines={runLines} family="storage" />}
+        </>
+      ) : (
+        runLines.length > 0 && <RunCostRows lines={runLines} />
+      )}
       <div className="mt-4 flex items-baseline gap-2 border-t border-ink-200 pt-3">
         <p className="flex-1 text-[15px] font-semibold">{t('editor.grandTotal')}</p>
         <p className="text-base font-semibold text-emerald-600">
           {formatPrice(cost.total, cost.currency)}
         </p>
       </div>
-      {showEstimate && <p className="mt-1 text-xs text-ink-700" data-testid="cost-estimate-excluded">{t('editor.kitchen.estimate.excluded')}</p>}
+      {showKitchen && <p className="mt-1 text-xs text-ink-700" data-testid="cost-estimate-excluded">{t('editor.kitchen.estimate.excluded')}</p>}
+      {showStorage && <p className="mt-1 text-xs text-ink-700" data-testid="cost-estimate-excluded-storage">{t('editor.storage.estimate.excluded')}</p>}
       {cost.unpriced.length > 0 && (
         <p className="mt-1 text-xs text-warning-600">
           {t('editor.unpriced', { count: cost.unpriced.length })}
@@ -229,34 +240,50 @@ function RunCostRows({ lines }: { lines: readonly RunCostLine[] }) {
  * stored, shared or sent (the server recomputes any estimate it needs from the saved design). It is a separate group:
  * it does not enter the vendor total above (spec §5.3). Visible figures keep the tr-TR lira format; each carries a
  * screen-reader twin with spoken numbers and no dash (ranges read "X ile Y arası").
+ *
+ * CV3-09j: the same group for the storage family ("Dolap (tahmini)", `family="storage"`): the storage modules and storage run
+ * plinths, the storage band (±20 %) and its own texts (`editor.storage.estimate.*`, the kitchen's for what they share). In a scene
+ * with both, each group lists its own lines and runs are numbered within their family.
  */
-export function KitchenEstimateGroup({ estimate, runLines }: { estimate: ReferencePrice; runLines: readonly RunCostLine[] }) {
+export function KitchenEstimateGroup({ estimate, runLines, family = 'kitchen' }: { estimate: ReferencePrice; runLines: readonly RunCostLine[]; family?: EstimateFamily }) {
   const { t, i18n } = useTranslation();
   const scene = useFrozenDuringRunDrag((s) => s.scene);
   const products = useEditorStore((s) => s.products);
+  const templates = useEditorStore((s) => s.templates);
   const lira = (kurus: number) => displayTry(kurus, TOTAL_STEP_TRY);
+  const text = (name: string, options?: Record<string, string>) =>
+    family === 'storage' ? t([`editor.storage.estimate.${name}`, `editor.kitchen.estimate.${name}`], options) : t(`editor.kitchen.estimate.${name}`, options);
   const measures = new Map(useRunPartTexts(runLines).map((row) => [row.key, row.text]));
-  const rows = estimate.lines.map((line) => {
+  // A run is a storage run when its line's templates are storage (the same test the engine prices it by).
+  const storageLineIds = new Set([...templates.values()].filter((entry) => isStorageEntry(entry)).map((entry) => entry.lineId));
+  const familyRuns = runLines.filter((r) => storageLineIds.has(r.lineId) === (family === 'storage'));
+  const rows = estimate.lines.filter((line) => inFamily(line, family)).map((line) => {
     let label: string;
     if (line.kind === 'module') {
       const item = scene?.items.find((i) => i.id === line.itemId);
       const name = item ? products[item.productId]?.name : undefined;
       // A line whose item is gone (scene and estimate disagree) names the module generically and shows no width.
-      label = name && item?.config ? t('editor.kitchen.estimate.module', { name, cm: Math.round(item.config.width * 100) }) : (name ?? t('editor.kitchen.estimate.moduleFallback'));
+      label = name && item?.config ? t('editor.kitchen.estimate.module', { name, cm: String(Math.round(item.config.width * 100)) }) : (name ?? text('moduleFallback'));
     } else {
-      const index = runLines.findIndex((r) => r.runId === line.runId);
-      const run = index < 0 ? '' : t('editor.kitchen.module.runLabel', { n: index + 1, kind: t(`editor.kitchen.module.kind.${runLines[index]!.kind}`) });
+      const index = familyRuns.findIndex((r) => r.runId === line.runId);
+      const run =
+        index < 0
+          ? ''
+          : family === 'storage'
+            ? t('editor.storage.runLabel', { n: index + 1 })
+            : t('editor.kitchen.module.runLabel', { n: index + 1, kind: t(`editor.kitchen.module.kind.${familyRuns[index]!.kind}`) });
       // The measures ("Tezgâh · Meşe laminat · 4,12 m · 1 ek") come from the quantity rows this group replaces.
       label = [measures.get(`${line.runId}:${line.kind}`) ?? t(`editor.costRuns.${line.kind}`), run].filter(Boolean).join(' · ');
     }
     return { key: `${line.kind}:${line.itemId ?? line.runId}`, label, amount: lira(line.kurus) };
   });
-  const low = lira(estimate.low);
-  const high = lira(estimate.high);
+  const band = familyBand(estimate, family);
+  const low = lira(band.low);
+  const high = lira(band.high);
   return (
-    <section className="mt-3 rounded-xl bg-white p-3.5 ring-1 ring-ink-200" aria-labelledby="cost-estimate" data-testid="cost-estimate">
+    <section className="mt-3 rounded-xl bg-white p-3.5 ring-1 ring-ink-200" aria-labelledby={`cost-estimate${family === 'storage' ? '-storage' : ''}`} data-testid={family === 'storage' ? 'cost-estimate-storage' : 'cost-estimate'}>
       <h3 className="mb-2 text-sm font-semibold">
-        <span id="cost-estimate">{t('editor.kitchen.estimate.title')}</span>
+        <span id={`cost-estimate${family === 'storage' ? '-storage' : ''}`}>{text('title')}</span>
         <IndicativeBadge />
       </h3>
       <ul className="space-y-1.5">
@@ -281,8 +308,8 @@ export function KitchenEstimateGroup({ estimate, runLines }: { estimate: Referen
       </ul>
       <p className="mt-2 flex items-baseline gap-2 border-t border-ink-100 pt-2 text-sm font-semibold" data-testid="cost-estimate-range">
         <span className="flex-1">
-          <span aria-hidden="true">{t('editor.kitchen.estimate.total')}</span>
-          <span className="sr-only">{t('editor.kitchen.estimate.totalSr', { low: spokenNumber(i18n.language, low), high: spokenNumber(i18n.language, high) })}</span>
+          <span aria-hidden="true">{text('total')}</span>
+          <span className="sr-only">{text('totalSr', { low: spokenNumber(i18n.language, low), high: spokenNumber(i18n.language, high) })}</span>
         </span>
         <span className="shrink-0 tabular-nums" aria-hidden="true">
           {t('editor.kitchen.picker.range', { low: formatPrice(low), high: formatPrice(high) })}

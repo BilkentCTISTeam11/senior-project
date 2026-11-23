@@ -5377,6 +5377,15 @@
         "doorsClosed": "Kapaklar kapandı",
         "drawerOpened": "Çekmece açıldı",
         "drawerClosed": "Çekmece kapandı"
+      },
+      "estimate": {
+        "title": "Dolap (tahmini)",
+        "label": "Renoda tahmini, bağlayıcı değildir",
+        "chip": "+ Dolap ~{{low}}–{{high}} tahmini",
+        "chipSr": "Dolap tahmini, KDV dahil, yaklaşık {{low}} ile {{high}} lira arası. Maliyet özetini aç.",
+        "excluded": "Genel toplam dolap tahminini içermez.",
+        "total": "Dolap toplamı",
+        "totalSr": "Dolap toplamı yaklaşık {{low}} ile {{high}} lira arası, KDV dahil, tahmini"
       }
     },
     "kitchen": {

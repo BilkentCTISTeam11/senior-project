@@ -1,5 +1,5 @@
 import { type CostSummary, type PricedProduct, type RunCostLine, type TemplateCatalog, summarizeCost } from '@keyif/scene-engine';
-import { isConfigModuleCategorySlug, type RateCardV1, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
+import { isConfigModuleCategorySlug, type RateCardV1, type RoomDocument, type SceneDocument, type StorageRateCardV1 } from '@keyif/scene-schema';
 import { type EditorProduct } from './editor.api';
 import { pricedEditorSurface } from './surfaceProducts';
 
@@ -15,6 +15,8 @@ export function costOf(
   runLines?: RunCostLine[],
   /** CV3-05a5d: only the editor passes the Renoda reference card (opt-in); the summary then carries an indicative `estimate`. */
   estimate?: RateCardV1,
+  /** CV3-09j: with `estimate`, the storage card, so the estimate also prices the storage modules and storage plinths. */
+  estimateStorage?: StorageRateCardV1,
 ): CostSummary {
   const priced = new Map<string, PricedProduct>();
   for (const p of Object.values(products)) {
@@ -44,5 +46,5 @@ export function costOf(
   }
   // CV3-04 §8.2: the run lines come from the one `runPartsFor` selector, never a second run of the engine.
   if (estimate) costStats.estimates++;
-  return summarizeCost(scene, priced, room ?? undefined, templates, undefined, { runLines, ...(estimate ? { estimate } : {}) });
+  return summarizeCost(scene, priced, room ?? undefined, templates, undefined, { runLines, ...(estimate ? { estimate, ...(estimateStorage ? { estimateStorage } : {}) } : {}) });
 }
