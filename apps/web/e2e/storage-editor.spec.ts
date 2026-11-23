@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { keepModuleEntries } from './moduleEntries';
-import { openEditor, openItemIds, setup, startStorage, leafPoint, storageItems, waitForR3f, store, tapItem, tapLeafUntil, viewStore, viewOffset } from './storageEditor';
+import { openEditor, openHub, openItemIds, setup, startStorage, leafPoint, storageItems, waitForR3f, store, tapItem, tapLeafUntil, viewStore, viewOffset } from './storageEditor';
 
 test.beforeEach(keepModuleEntries);
 
@@ -353,4 +353,29 @@ test('with storage off the Özel tasarım entry opens the kitchen sheet and offe
   await expect(page.getByTestId('kitchen-sheet')).toBeVisible();
   await expect(page.getByTestId('custom-design-hub')).toHaveCount(0);
   await expect(page.getByTestId('hub-card-wardrobe')).toHaveCount(0);
+});
+
+test('kitchen smoke through the hub: the Mutfak card opens the kitchen sheet, an L is created and saved, unchanged by storage', async ({ page }) => {
+  test.setTimeout(120_000);
+  const { designId } = await setup(page, { width: 4, depth: 3.2 });
+  await openEditor(page, designId);
+  const hub = await openHub(page);
+  await hub.getByTestId('hub-card-kitchen').click();
+  const sheet = page.getByTestId('kitchen-sheet');
+  await expect(sheet).toBeVisible();
+  await sheet.getByRole('button', { name: /^Duvar 1,/ }).click();
+  await sheet.getByRole('button', { name: /^Duvar 4,/ }).click();
+  await expect(sheet.getByTestId('kitchen-shape')).toHaveText('L mutfak');
+  await sheet.getByRole('button', { name: 'Devam' }).click();
+  await sheet.getByTestId('kitchen-create').click();
+  await expect(sheet.getByTestId('kitchen-done')).toBeVisible();
+  expect(await storageItems(page)).toEqual([]);
+  expect(await blocksOf(page)).toEqual([]);
+  expect(await store<number>(page, "return s.getState().scene.kitchenRuns.length")).toBe(4);
+  await sheet.getByRole('button', { name: 'Kapat', exact: true }).first().click();
+  const requested = page.waitForRequest((r) => r.method() === 'PUT' && r.url().includes(`/api/v1/designs/${designId}`));
+  await page.keyboard.press('Control+s');
+  const caps = (await requested).headers()['x-scene-capabilities'] ?? '';
+  expect(caps).toContain('custom-furniture-v1');
+  expect(caps).toContain('custom-furniture-v2');
 });
