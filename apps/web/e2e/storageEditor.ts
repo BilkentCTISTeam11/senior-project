@@ -143,35 +143,42 @@ async function press(page: Page, p: { x: number; y: number }, touch: boolean) {
   } else await page.mouse.click(p.x, p.y);
 }
 
-/** The screen point of the centre of the item's first front leaf (an open leaf has swung away from the closed front plane). */
-export const leafPoint = (page: Page, id: string) =>
+/** The screen points of the centres of the item's front leaves (an open leaf has swung away from the closed front plane). */
+export const leafPoints = (page: Page, id: string) =>
   page.evaluate(async (id) => {
     const resources = performance.getEntriesByType('resource').map((e) => e.name);
     const { _roots } = await import(/* @vite-ignore */ resources.find((n) => n.includes('/@react-three_fiber.js'))!);
     const canvas = document.querySelector('canvas')!;
     const { camera, scene } = _roots.get(canvas).store.getState();
     const rect = canvas.getBoundingClientRect();
-    let best: { x: number; y: number } | null = null;
+    const points: { x: number; y: number }[] = [];
     scene.getObjectByName(`placed-item-${id}`)?.traverse((o: { name: string; isMesh?: boolean; geometry?: { boundingBox: unknown; computeBoundingBox(): void }; matrixWorld: unknown }) => {
-      if (best || !o.isMesh || o.name !== 'cabinet-front' || !o.geometry) return;
+      if (!o.isMesh || o.name !== 'cabinet-front' || !o.geometry) return;
       if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
       const box = (o.geometry.boundingBox as { clone(): { applyMatrix4(m: unknown): { getCenter(v: unknown): unknown } } }).clone().applyMatrix4(o.matrixWorld);
       const c = box.getCenter(new camera.position.constructor()) as { project(c: unknown): { x: number; y: number } };
       const v = c.project(camera);
-      best = { x: rect.left + ((v.x + 1) / 2) * rect.width, y: rect.top + ((1 - v.y) / 2) * rect.height };
+      points.push({ x: rect.left + ((v.x + 1) / 2) * rect.width, y: rect.top + ((1 - v.y) / 2) * rect.height });
     });
-    return best;
+    return points;
   }, id);
 
-/** Taps the item's front leaf (found in the scene, so it works open or closed) until `done()` holds. */
+/** The first leaf's point (null when the item draws none). */
+export const leafPoint = async (page: Page, id: string) => (await leafPoints(page, id))[0] ?? null;
+
+/** Taps the item's front leaves, one after the other, until `done()` holds (found in the scene, so it works open or closed). */
 export async function tapLeafUntil(page: Page, id: string, touch: boolean, done: () => Promise<boolean>) {
   await expect.poll(() => viewOffset(page)).toBe(0);
-  for (let k = 0; k < 3; k++) {
-    const p = await leafPoint(page, id);
-    if (!p) return false;
-    await press(page, p, touch);
-    await page.waitForTimeout(200);
-    if (await done()) return true;
+  for (let pass = 0; pass < 2; pass++) {
+    const points = await leafPoints(page, id);
+    if (!points.length) return false;
+    for (const p of points) {
+      // A tap that misses the item (a swung leaf is thin) deselects it, and only a selected item toggles: select it again first.
+      await store(page, 's.getState().select(arg)', id);
+      await press(page, p, touch);
+      await page.waitForTimeout(200);
+      if (await done()) return true;
+    }
   }
   return false;
 }

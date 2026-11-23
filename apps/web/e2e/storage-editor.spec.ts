@@ -44,7 +44,14 @@ test('hub → hinged wardrobe on a wall → created closed; open and close by bu
   await tapItem(page, first, touch);
   await expect.poll(() => openItemIds(page), { timeout: 5_000 }).toEqual([first]);
   await page.waitForTimeout(900); // the swing is 350-600 ms
-  expect(await tapLeafUntil(page, first, touch, async () => (await openItemIds(page)).length === 0)).toBe(true);
+  // A tap toggles the group under the finger (the doors of a bay, or one drawer behind a swung door). The group the first tap
+  // opened closes on a tap that lands on it; a tap that lands on a drawer behind opens that drawer, so tap again.
+  const openGroups = () => viewStore<string[]>(page, 'return Object.entries(v.getState().open[arg]?.groups ?? {}).filter(([, on]) => on).map(([k]) => k)', first);
+  const byTap = await openGroups();
+  expect(byTap.length).toBeGreaterThan(0);
+  expect(await tapLeafUntil(page, first, touch, async () => !(await openGroups()).some((k) => byTap.includes(k)))).toBe(true);
+  await viewStore(page, 'v.getState().closeAll()');
+  await expect.poll(() => openItemIds(page)).toEqual([]);
   // O (desktop keyboards).
   if (info.project.name !== 'mobile') {
     await page.keyboard.press('o');
