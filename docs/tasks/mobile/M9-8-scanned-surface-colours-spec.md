@@ -1,277 +1,206 @@
 # M9-8 Scanned surface colours in the editor (plan package N3)
 
-Status: draft rev 1 (2026-11-21), architect review pending. Plan: `M9-NEXT-plan-2026-11-21.md` N3. Owner question 2 in
-`M9-SAHIP-NOTLARI.md` sets the default (auto vs suggestion card).
+Status: rev 2 (2026-11-23). Rev 2 applies the architect review (verdict "not ready as written": H1–H2, M1–M6, L1–L3) and
+narrows the package. Plan: `M9-NEXT-plan-2026-11-21.md` N3. Owner questions in `M9-SAHIP-NOTLARI.md` (2, 10, 11, and
+the new 13 (scope)).
 
 **Summary.** The phone already samples a floor, a ceiling and a per-wall colour. The API stores them as `room.surfaceColors`,
-and nothing in the editor reads them. This spec adds a pure scene-engine helper that corrects those samples and classifies
-them. A web mapper turns the result into `MaterialRef`s for a fresh scanned design, in the existing new-room-defaults
-commit, with one undo and a "Tarama renkleri" chip in the finish sheet.
+and nothing in the editor reads them. Rev 2 splits the work:
+- **M9-8a (build now, owner-free):** a pure scene-engine helper that corrects and classifies the samples, with the spike
+  rooms as fixtures. The N4 replay uses it to report colour coverage.
+- **M9-8b (slim, later):** walls only, applied inside the existing CV2-19 first-open commit, undone by the editor's undo,
+  behind its own flag, no chip. Built when a test room with a coloured or accent wall exists (owner question 13).
+- **Dropped from N3:** the floor (owned by M9-9 "Zemin ne?"), the ceiling, the "Tarama renkleri" chip and its on/off
+  state, and changes to existing designs. A one-way "Uygula" for existing designs is a later M9-8c, after the colour
+  reference scan (O3).
 
-**The spike (section 9) changes the expected outcome.** The stored samples are about 25–35 L* darker than the walls really
-are, and they carry a green-yellow cast. Corrected for exposure, every wall and ceiling in the 7 stored scans (6 on the owner's test account, 1 on his own) is a
-near-neutral white. Every floor comes out as a grey-beige that matches no real floor (parquet reads as "concrete"). Under
-this spec's rules, N3 therefore makes **no visible change on the owner's flat**. It only changes surfaces whose colour is
-clearly not white (coloured paint, accent walls). The floor is excluded in v1. Section 12 lists what would actually move
-"Bu benim odam mı?".
+**Expected outcome (section 9, review M1).** Every stored wall and ceiling is a near-neutral white after correction, and
+the CV2-19 default is already white. With rev 2 rules a room changes only when it has an accent wall or every wall is
+clearly coloured. A cream or off-white room is indistinguishable from a white room with a camera cast without a reference,
+so it stays white in v1. N3 makes **no visible change on the owner's flat**.
 
-## 1. Verified facts (code, 2026-11-21, branch `feature/m9-2-home-detector` 758cc666)
+## 1. Verified facts (code at 3f25e582; rev 1 was written against 758cc666 and corrected by the review)
 
 | Fact | Where |
 |---|---|
-| The phone samples per raw wall, floor and ceiling. A value exists only with ≥ 24 accepted samples over ≥ 3 frames. The 15 % brightest and 15 % darkest are dropped and the mean is taken in linear RGB. Luma is gated to 16–245 and the view angle to ≤ 70°. There is no white balance or exposure compensation: the colour is the camera's auto-exposed and auto-white-balanced YCbCr frame. | `apps/mobile/modules/capabilities/ios/RoomColorMath.swift` (`RoomColorAccumulator.hex`, `roomColorReadPatch`) |
-| **Sample counts are not persisted.** `RoomColorValue` holds `accepted`/`frames`, but `applyRoomColors` writes the hex only. `capture_report` holds only `items, version, checkedAt, rulesVersion`. | `RoomColorMath.swift:262-280`, DB spike |
-| Raw walls map to simplified polygon edges by projected overlap (≤ 10° direction, ≤ 0.3 m offset). An edge with a conflicting second wall (overlap ≥ 25 % of the edge, ΔE76 > 10) gets no colour. | `apps/mobile/src/capture/colors.ts` `wallEdgeColors`; `normalizeCapture.ts:732-736` |
-| The user can turn colours off before saving (`saveColors`, the "Renkleri kaydet" switch). Home capture always sends `saveColors: false`. | `RoomColorsCard.tsx`, `flow.ts:122`, `homeUploader.ts:706` |
-| Schema: `SurfaceColorsSchema {floor?, ceiling?, walls?: {wallIndex, colorHex}[] ≤ 40}`. `superRefine`: wall indices are unique and `< floorPolygon.length`. | `packages/scene-schema/src/index.ts:174-178, 521, 536-543` |
-| The API accepts colours only with CAPTURE consent ≥ v3. A `floorPolygon` PATCH **drops the wall colours** and keeps floor and ceiling, so stored wall indices always name the current polygon's edges. Withdrawing CAPTURE consent purges crops and generated models, not room colours. | `rooms.service.ts:347-349, 620-624`, `users/consents.service.ts:118-123, 180-194` (`purgeObjects` → `objectCrops.purgeUserBestEffort` only) |
-| Scene defaults: `floor {key:'floor/oak-light'}`, `defaultWall {key:'wall/paint-white'}`, `walls: []`, and no `ceiling` (the editor draws `DEFAULT_CEILING_KEY = 'ceiling/paint-warm-white'`). `defaultWall` also paints interior walls and columns that have no `structureFinishes` entry. | `index.ts:1253-1258`; `apps/web/src/editor/materials.ts:466` |
-| `MaterialRef.colorHex` (`material-color-v1`, LV-8 ADR-1) cannot be combined with `productId`/`variantId`. It renders as a flat colour with no texture, winning over the key and any product. While `MATERIAL_COLOR_ENABLED` is off, the API refuses a new or changed `colorHex` with 422 `FEATURE_DISABLED`. The web learns the flag from `features.materialColor`. | `index.ts:676-690`; `designs.service.ts:1070-1084`; `RoomShell.tsx:112`; `editor.store.ts:439` |
-| **CV2-19 new-room defaults already own the first open.** On `?newRoom=1`, version 1, no items and source TEMPLATE / CONFIGURATOR / **CAPTURE**, `applyNewRoomDefaults` replaces the untouched built-ins with the default paint product and the default floor product in **one commit**, then adds doors. All 6 stored designs of the test account show `{key:'wall/paint-white', productId: c51ed28f…}` and `{key:'floor/oak-light', productId: cf98bd48…}` at version 2. | `newRoomDefaults.ts:40-55`, `usePlaceProduct.ts:108-160`, `editor.store.ts:6703-6724`, DB spike |
-| Match AUTO apply: runs only when the editor is quiet and saved. It claims on the server, then makes its own commit and save, and has its own "Geri al". `isFreshDesign` ignores surfaces, so a surface change made earlier does not block AUTO. | `match/useMatchProposal.ts:33-97`, `match/matchPlan.ts:39-44`, `room-match.service.ts:107` |
-| Colour maths already in scene-engine: `hexToLab`, `ciede2000`, `deltaE2000`, `nearestPaintProduct` (paint suggestion tiers EXACT ≤ 1 / CLOSE ≤ 5 / FAR ≤ 12). `nearestBuiltinKey(hex, target)` (CIEDE2000 over the built-in library) lives in **apps/web** `materials.ts:571`. | `packages/scene-engine/src/paintMatch.ts`; `materials.ts` |
-| `desaturateCapturedColour` lerps 20 % toward sRGB mid-grey #808080. This darkens whites (#ffffff → #e6e6e6). | `apps/web/src/editor/three/capturedProxyModel.ts:33` |
-| Nothing in `apps/web/src` or `packages/scene-engine/src` reads `surfaceColors`. The only references are a roomMerge test and the CV2-20 baseline e2e. The worker's `colour.ts` has Lab/ΔE only and no normalisation. | `git grep surfaceColors` |
-| Scene wall finishes carry `wallIndex` and no wall id. `changedMaterialColor` keys walls by index. | `materialColor.ts:23-36` |
+| The phone samples per raw wall, floor and ceiling. A value exists only with ≥ 24 accepted samples over ≥ 3 frames; 15 % brightest and darkest dropped; mean in linear RGB; luma 16–245; view angle ≤ 70°. No white balance or exposure compensation: the camera's auto-exposed, auto-white-balanced frame. | `apps/mobile/modules/capabilities/ios/RoomColorMath.swift` |
+| Sample counts are not persisted (`applyRoomColors` writes the hex only). | `RoomColorMath.swift:262-280`, DB spike |
+| Raw walls map to polygon edges by projected overlap (≤ 10°, ≤ 0.3 m); an edge with a conflicting second wall (overlap ≥ 25 %, ΔE76 > 10) gets no colour. | `apps/mobile/src/capture/colors.ts` `wallEdgeColors`; `normalizeCapture.ts:732-736` |
+| The user can turn colours off before saving (`saveColors`). Home capture sends `saveColors: false` (N5a changes that). | `RoomColorsCard.tsx`, `flow.ts:122`, `homeUploader.ts:706` |
+| Schema `SurfaceColorsSchema {floor?, ceiling?, walls?: {wallIndex, colorHex}[] ≤ 40}`, wall indices unique and `< floorPolygon.length`. | `packages/scene-schema/src/index.ts:174-178, 521, 536-543` |
+| API: colours need CAPTURE consent ≥ v3; a `floorPolygon` PATCH drops wall colours and keeps floor and ceiling. | `rooms.service.ts:347-349, 620-624` |
+| Scene defaults: `floor {key:'floor/oak-light'}`, `defaultWall {key:'wall/paint-white'}` (`BUILTIN_WALL_KEY`), `walls: []`, no `ceiling`. `defaultWall` also paints interior walls and columns without a `structureFinishes` entry. | `index.ts:1253-1258`; `scene-engine/src/newRoomDefaults.ts:37` |
+| `MaterialRef.colorHex` (`material-color-v1`) cannot be combined with `productId`/`variantId`; renders flat. With `MATERIAL_COLOR_ENABLED` off the API refuses a new or changed `colorHex` (422 `FEATURE_DISABLED`). The web reads `features.materialColor` into `materialColorEnabled`. | `index.ts:676-690`; `apps/api/src/rooms/designs.service.ts:1073-1078`; `editor.store.ts:446-447` |
+| CV2-19 first open: `usePlaceProduct.ts` computes `gate = defaults && newRoomDefaultsEligible(...)` and calls `applyNewRoomDefaults` **only when** `wall || floor || spotProduct` (`:150`). The store returns early when it has no wall ref, floor ref or spot item (`editor.store.ts:6732`), else makes **one commit** (`:6721-6742`). The `catch` at `usePlaceProduct.ts:168` swallows every error in the `try`, including ones thrown after the store call. | `usePlaceProduct.ts:146-170`, `editor.store.ts:6721-6742` |
+| `restoreBuiltinSurfaces(target, zoneId?)` now also repairs zone finishes and floor-answer members. | `editor.store.ts:6743-6775` |
+| **The floor belongs to M9-9.** scene-engine `floorIsDefaultLike` / `floorSlotWritable` (`floorQuestion.ts:59-74`) decide whether "Zemin ne?" may write the floor; a key-only floor other than the built-in counts as the user's pick. The floor tab starts with `FloorQuestionRow` (`StyleSheets.tsx:231`). 9d writes a `floorq-kitchen` floor zone and uses `amendLast` (`editor.store.ts:5178`). `floorQuestion.ts:6` cites this spec's spike. | `packages/scene-engine/src/floorQuestion.ts` |
+| Home rooms open `/editor/:id` **without** `newRoom=1`, so CV2-19 and any N3 first-open step never run for them. | `apps/mobile/src/homeDesigns/HomeDesignsCard.tsx:66-69` |
+| `VITE_ROOM_MATCH` is a production build argument, not a test-only switch. | `infra/docker/web.Dockerfile:22-23` |
+| Match AUTO: `isFreshDesign` reads items, lighting and capturedEdits only; `runAutoApply` re-checks the scene after the fetch and after the claim, so a surface commit landing mid-run only makes AUTO skip that round. | `match/matchPlan.ts:39-44`, `match/useMatchProposal.ts:51,63` |
+| Colour maths in scene-engine: `hexToLab`, `ciede2000`, `deltaE2000`, `nearestPaintProduct`. `nearestBuiltinKey(hex, target)` lives in apps/web `materials.ts:571`. Built-in wall paints: white, cream, beige, sand, greige, light-grey, … 22 keys. | `packages/scene-engine/src/paintMatch.ts`; `materials.ts` |
+| Nothing in `apps/web/src` or `packages/scene-engine/src` reads `surfaceColors`. | `git grep surfaceColors` |
+| Playwright: `playwright.match.config.ts` `testMatch` holds review and phone only; `playwright.floor.config.ts` also uses port 5674. | `apps/web/playwright.*.config.ts` |
 
 ## 2. Data path
 
 ```
 room.surfaceColors (raw sRGB hex, per polygon edge / floor / ceiling)
-  └─ scene-engine  scanSurfaceColours(room, rules = SCAN_COLOUR_RULES)   (pure, no web imports)
-       → ScanSurfaceResult { rulesVersion, gain, walls: {wallIndex, hex, lab, cls}[], dominantWall?, floor?, ceiling?, skipped: reason[] }
-  └─ apps/web  scanSurfacePlan(result, scene, { materialColor })            (maps classes to MaterialRefs; uses nearestBuiltinKey)
-       → ScanSurfacePlan { floor?: MaterialRef, defaultWall?: MaterialRef, walls: WallFinish[], ceiling?: MaterialRef, changes: number }
-  └─ editor.store  applyNewRoomDefaults({ …, scan })                        (one commit; or applyScanColours for the chip)
+  └─ scene-engine  scanSurfaceColours(room, rules = SCAN_COLOUR_RULES)          M9-8a, pure
+       → ScanSurfaceResult { rulesVersion, gain, wbStrength, walls: {wallIndex, hex, lab, cls, lengthM}[],
+                             dominant?: {hex, cls}, accents: wallIndex[], floor?, ceiling?, skipped: reason[] }
+  └─ scene-engine  wallIsDefaultLike(ref)                                        M9-8a, pure
+  └─ apps/web      scanWallTargets(result, { materialColor })                    M9-8b, scene-free
+       → { defaultWall?: MaterialRef, walls: WallFinish[] }
+  └─ editor.store  applyNewRoomDefaults({ …, scan })                             M9-8b, the CV2-19 commit
 ```
 
-The dependency direction is deliberate. The helper returns corrected colours and a class per surface; it never names a
-library key. Keys, the library and the flag are web concerns. The worker (`tools/m9-replay`, N4) can reuse the same helper
-to score colour coverage.
+The helper returns corrected colours and classes, never a library key. `floor` and `ceiling` are still classified and
+reported (for N4 coverage and for M9-9), but no N3 part writes them. The mapper is scene-free (review H1): which slots
+may be written is a separate predicate, so the result does not change after it is applied.
 
 ### 2.1 Validation inside the helper
 
-- Skip the whole result (`skipped: ['geometry']`) when `room.walls` exists and `room.walls.length !== floorPolygon.length`.
-  The schema refuses this; the helper re-checks because it is pure.
-- Ignore an entry with a duplicate or out-of-range `wallIndex` (`skipped: ['wallIndex']`). The API guarantees uniqueness,
-  but old rows and the merge path are not trusted.
-- Wall ids. Scene finishes have no ids, and the room side already drops wall colours when the polygon changes. The plan
-  is computed and applied against the **same** `room` the editor has loaded, so no id mapping is needed. If the editor's
-  room has changed since load (a room save is in flight, `roomSavePending`), the step is skipped. A wall added by the
-  design layer (`designZones` new wall) is not a polygon edge and gets nothing.
-- Interior walls and columns (`structures`) are not sampled. They follow `defaultWall` (section 4.2).
+- `skipped: ['geometry']` when `room.walls` exists and `room.walls.length !== floorPolygon.length`.
+- Ignore duplicate or out-of-range `wallIndex` entries (`skipped: ['wallIndex']`).
+- The plan is computed and applied against the room the editor has loaded; no id mapping. If `roomSavePending`, the step
+  is skipped. Design-layer walls and interior structures are not sampled and follow `defaultWall`.
 
-## 3. Colour correction (rules v1, constants in `SCAN_COLOUR_RULES`, versioned)
+## 3. Colour correction (rules v2, constants in `SCAN_COLOUR_RULES`, `rulesVersion = 2`)
 
-The spike (section 9) shows that the raw values cannot be shown as they are. White walls read L* 53–80, which would paint
-every room mid-grey. The correction runs in linear RGB, which is what the sampler averaged in.
+Runs in linear RGB, which is what the sampler averaged in.
 
-1. **Exposure anchor.** Among the coloured walls, take those with raw C*ab < 10. If there are none, take all walls. The
-   anchor is the one with the highest luminance Y.
-   `gain = clamp(Y_target / Y_anchor, 1, GAIN_MAX)`, with `Y_target = 0.80` (L* ≈ 92) and `GAIN_MAX = 2.5`. The spike
-   needs 1.41–2.25. The same gain applies to every surface of the room.
-   This assumes the brightest near-neutral wall is a white or off-white paint, which holds for the typical Turkish flat
-   and for every stored scan. In a room whose walls are all coloured, no wall passes C* < 10, the anchor is the brightest
-   coloured wall, and the gain lifts it to L* 92. That would wash out a dark accent room, so `gain` is capped at 1.3 when
-   the anchor itself has C* ≥ 10. With no wall colours at all, gain is 1 and floor and ceiling are classified raw (which
-   in practice means skipped, section 3.4).
-2. **White balance (partial, neutral anchor only).** Channel gains `k_c = (Y_anchor / anchor_c)^WB_STRENGTH`, with
-   `WB_STRENGTH = 0.7`. This removes 70 % of the anchor's cast. The spike's cast is a hue of 90–115° (green-yellow) at
-   C* 2–9. A full grey-world correction would also turn a real cream wall white; 0.7 is a compromise with no ground truth
-   behind it (open question O3).
-   **When the anchor is not neutral (raw C* ≥ 10, so every wall is coloured), white balance is skipped (`k_c = 1`).**
-   Balancing against a coloured wall removes the room's own colour. Simulated with an all-sage room (#7d8a6e on every
-   wall), balancing gives L62 C4.9 (`tinted`, a grey key); without it the room gives L62 C15.6 (`colour`). The camera's
-   cast then stays in a coloured room. That is accepted until O3 gives a reference.
-3. **Desaturate and clamp.** In CIELAB, `C* ×= 0.85` with L* and hue kept, then L* is clamped to [20, 95]. This is
-   **not** `desaturateCapturedColour`: that one lerps toward #808080, which darkens a white wall by about 10 L*. It suits
-   proxy boxes; it does not suit walls.
-4. **Classes after correction, by chroma only:**
-   - `white`: C* < 6.
-   - `tinted`: 6 ≤ C* < 12 (off-white, cream, greige).
-   - `colour`: C* ≥ 12.
-   Lightness is deliberately not a criterion. A dim white room whose anchor reads raw L* ≈ 47 stays under L* 80 even at
-   the 2.5 gain cap (simulated: L65–70, C0.8–3.1). An L* rule would make it `tinted` and paint it grey. A dark neutral
-   paint (charcoal) is therefore not recognised in v1. Light cannot be separated from paint without a reference (O3).
-   - `unreliable`: the floor and ceiling rules below.
-5. **Floor rule (v1).** The floor is `unreliable` unless the corrected floor has C* ≥ 15 and a hue in 40–90° (wood) **and**
-   the room has ≥ 2 coloured walls (so the gain is grounded). The spike's floors have C* 2.2–7.9 after correction, so all are unreliable.
-6. **Ceiling rule.** A ceiling is lit from below and reads darker than the walls in 5 of 6 scans. It is `unreliable`
-   unless its class is `colour`. A white or tinted ceiling keeps the default.
+1. **Anchor.** The neutrality test uses raw chromaticity, not raw C* (review M1: raw C* scales with exposure, so one
+   paint could flip between rule branches from scan to scan). Let `n = C*ab / L*` of each raw wall colour. The anchor is
+   the wall with the highest luminance Y among walls with `n < N_NEUTRAL = 0.15`; if none, among all walls. The spike's
+   walls have n ≤ 0.14.
+2. **Neutral weight.** `w = clamp((N_COLOUR − n_anchor) / (N_COLOUR − N_NEUTRAL), 0, 1)` with `N_COLOUR = 0.25`. `w` = 1
+   for a clearly neutral anchor, 0 for a clearly coloured one, linear between. This replaces rev 1's hard switch at C* 10
+   for both the gain cap and the white balance.
+3. **Exposure gain.** `gain = clamp(Y_target / Y_anchor, 1, gainMax)`, `Y_target = 0.80` (L* ≈ 92),
+   `gainMax = 1.3 + w × (2.5 − 1.3)`. Same gain for every surface of the room.
+4. **White balance.** `k_c = (Y_anchor / anchor_c)^(0.7 × w)`. A neutral anchor loses 70 % of its cast; a coloured
+   anchor keeps its colour (all-sage simulation: no balance, `colour`).
+5. **Desaturate and clamp.** In CIELAB, `C* ×= 0.85`, L* and hue kept, L* clamped to [20, 95]. Not
+   `desaturateCapturedColour` (that lerps to #808080 and darkens whites).
+6. **Classes by corrected chroma:** `white` C* < 6, `tinted` 6 ≤ C* < 12, `colour` C* ≥ 12. Lightness is not a criterion
+   (a dim white room stays white; a charcoal paint is not recognised in v1).
+7. **Floor and ceiling** are classified with the same gain and balance and reported only.
 
-`rulesVersion` (= 1) is part of the result. Changing any constant bumps it (section 5.3).
+Every constant change bumps `rulesVersion`. The spike table (section 9) holds rev 1 numbers; 8a recomputes the fixtures
+under rev 2 and records the new values in the test file. Required outcome on all 7 spike rooms: dominant `white`, no
+accent, no wall target (a scaling estimate: raw C* ≤ 8.6 becomes ≤ ~10 after gain and ×0.85, below `colour`).
 
-## 4. Material keys per surface (decision)
+## 4. What v1 writes (walls only)
 
-| Surface | Class | Result | Why |
-|---|---|---|---|
-| Walls, dominant | `white` | **no change** (the CV2-19 default paint product or `wall/paint-white` stays) | The default is already white. Swapping in a free colour would only drop the priced product. |
-| Walls, dominant | `tinted` | `{ key: nearestBuiltinKey(hex′,'WALL') }`, **no `colorHex`**; `hex′` is the corrected colour with L* raised to ≥ 85 (off-whites are light; the anchor's L* is exposure, not paint) | The built-in paints (cream, beige, greige, light grey, sand …) cover the off-white band within ΔE00 ≈ 5. This needs no flag, and old clients render it. |
-| Walls, dominant | `colour` | flag on: `{ key: nearestBuiltinKey(hex,'WALL'), colorHex: hex }`; flag off: `{ key: nearestBuiltinKey }` | A real colour is the case the feature exists for. The key stays the fallback an older client reads (ADR-1 §4.1). |
-| Wall `i`, accent | `colour`, ΔE00 > 10 from the dominant, edge ≥ 1.0 m | `walls[] {wallIndex: i, material}` as above | One painted wall is common. Lighting differences between neutral walls are not accents (the spike's neutral walls span L* 66–92 within one room after correction), so only `colour` walls qualify. |
-| Floor | v1: always `unreliable` in practice | **no change** (the CV2-19 default floor product stays) | Section 9: a single colour cannot tell oak from cream ceramic, and an open-plan salon+kitchen mixes both. A flat `colorHex` floor also loses the plank texture. Nearest family by colour sends both salons to `floor/carpet-beige` (ΔE00 3.9–5.2). That is wrong both times. |
-| Floor | `wood` (rule 3.5 met) | `{ key: nearest of oak-light / herringbone-oak / oak-dark / walnut by L* }` (texture kept, no `colorHex`) | Kept for future scans; the spike never reaches it. |
-| Ceiling | `colour` only | as for walls (key, and `colorHex` when the flag is on) | |
+| Case | Result |
+|---|---|
+| Dominant `white` | no change |
+| Dominant `tinted` | **no change in v1** (review M2: at L* 85–90 cool and pink tints land on `wall/paint-light-grey` at ΔE00 6–13, a white room painted grey; near L* 90 the nearest is often `paint-white`, which only drops the priced product). Reported in the result for N4 and O3. |
+| Dominant `colour` (every coloured wall is `colour`, so the anchor itself is coloured) | `defaultWall` = flag on: `{key: nearestBuiltinKey(hex,'WALL'), colorHex: hex}`; flag off: `{key}` only, and only when the nearest key is within ΔE00 ≤ 8 and is not `BUILTIN_WALL_KEY` |
+| Accent wall `i`: `colour`, ΔE00 > 10 from the dominant, edge ≥ 1.0 m | `walls[] {wallIndex: i, material}` as above |
+| Floor, ceiling | never (floor: M9-9; ceiling: lit from below, no reliable signal) |
 
-**The dominant wall is the corrected exposure anchor** (the brightest near-neutral wall, section 3.1), not a median. The
-neutral walls of one room read L* 66–92 after correction. That spread comes from lighting (a wall facing the window is
-lit, the one beside it is not), not from paint.
-- A median sends the bedroom and the owner's 07.11 room to L* 76. That is `tinted`, and the nearest key would be
-  `wall/paint-light-grey`: a white room painted grey.
-- The anchor is L* ≈ 92 by construction, so a neutral room comes out `white`, and only a real cast or a real colour
-  survives.
+- **The dominant wall is the anchor** (brightest near-neutral wall), not a median: neutral walls of one room spread L*
+  66–92 after correction from lighting alone, and a median turns two of the spike rooms `tinted`/light grey.
+- The dominant wall is applied only when coloured edges cover ≥ 50 % of the perimeter length (`skipped: ['wallCoverage']`).
+  Accents need no coverage threshold.
+- **Mixed rooms (review L3):** three sage walls and one white wall give a white `defaultWall` with three sage accents;
+  interior walls and columns stay white. Accepted for v1.
+- **Trade-off:** a changed wall loses the CV2-19 paint product (no price, no "buy"). `FreeColorField` "Yakın boya: …"
+  (`nearestPaintProduct`) offers the nearest catalogue paint.
 
-The dominant wall is applied only when the coloured edges cover ≥ 50 % of the perimeter length. Otherwise walls are
-skipped (`skipped: ['wallCoverage']`). In the spike, coverage is 2/4 to 6/8 edges.
+## 5. When it applies (M9-8b)
 
-Applying a dominant wall writes `defaultWall` and keeps `walls: []` apart from accents. Interior walls and columns
-follow it. That matches a painted flat.
+### 5.1 Seam: the CV2-19 first-open commit (review H2)
 
-**Trade-off named.** Whenever a wall or ceiling does change, the CV2-19 vendor paint product is replaced by a key or a
-free colour. That surface then has no price and no "buy". The existing `FreeColorField` "Yakın boya: …" line
-(`nearestPaintProduct`) offers the nearest catalogue paint, so the commercial path is one tap away. Floors are untouched
-in v1, so the floor product is never lost.
+- Compute `scan = scanWallTargets(scanSurfaceColours(room), {materialColor})` once, inside the CV2-19 block, from the
+  store's room, only when `gate` passes and `VITE_SCAN_COLOURS=1`.
+- Call condition: `gate && (wall || floor || spotProduct || scanHasTargets)`. The store's early return
+  (`editor.store.ts:6732`) also passes when scan targets exist, so colours do not depend on the default products being
+  usable.
+- Inside the one existing commit: a wall slot with a scan target takes it **instead of** the default product; every other
+  slot takes the default product as today. One undo step reverts defaults and colours together.
+- **Fetch failure:** the `catch` calls the step with `{wall: null, floor: null, spots: null, scan}` only when no
+  `applyNewRoomDefaults` call has happened yet in this run (a local `applied` flag) **and** `live() &&
+  newRoomDefaultsEligible(store, designId)` still hold. This prevents a double apply when an error is thrown after the
+  store call.
+- **Never overwrite:** a slot is written only when `wallIsDefaultLike(ref)` (new scene-engine predicate next to
+  `floorIsDefaultLike`, review M6): `colorHex` and `variantId` undefined, key `BUILTIN_WALL_KEY`, `productId` undefined
+  or `DEFAULT_WALL_SURFACE_PRODUCT_ID`; for an accent additionally no existing `walls[]` entry for that index. A design
+  zone or structure finish is never touched.
+- Idempotence: the CV2-19 gate (version 1) stops a second run; a reload before the first save re-runs the same
+  deterministic plan.
+- **Why not match AUTO:** it arrives late, needs crops and a READY run, never comes for many rooms, and its "Geri al"
+  would mix two decisions. No conflict either way (section 1, last match row).
+- What the user sees: the room opens with the scanned wall colours. No chip, no banner, no toast in v1 (owner questions
+  2 and 11 are answered by this scope unless the owner says otherwise). Undo is the editor's undo.
 
-## 5. When it applies
+### 5.2 9d kitchen stepper (review L2, existing race made worse)
 
-### 5.1 Fresh scanned design (the automatic path)
+The CV2-19 commit is async and can land between a kitchen floor answer and its stepper step; the step's `amendLast`
+would then join the defaults+scan commit, and one "Geri al" would revert the colours with the step. 8b ends the kitchen
+result line (so the next step cannot amend) on any commit that is not part of the kitchen answer, with a store test.
 
-- **Seam: the CV2-19 step.** `applyNewRoomDefaults` takes an optional `scan` plan. The CV2-19 gate already passes
-  (`?newRoom=1`, version 1, no items, `room.source === 'CAPTURE'`, not read-only).
-  - Inside the one existing commit, a surface with a `scan` entry takes it **instead of** the default product. Every other
-    surface takes the default product as today.
-  - **One undo step** reverts defaults and colours together.
-  - The scan plan is computed from the store's room at that moment. The step also runs when the product fetch fails: the
-    `catch` branch calls `applyNewRoomDefaults({ wall: null, floor: null, spots: null, scan })`, so colours never depend on
-    the catalogue.
-- **Why not the match AUTO commit** (the plan's other option):
-  - The proposal arrives up to minutes after the first open, and only with `VITE_ROOM_MATCH`, crops and a READY run.
-  - A home room or a design with no crops never gets one.
-  - The match "Geri al" would also take the walls back, which mixes two decisions.
-  - Surfaces do not affect `isFreshDesign`, so applying them first never blocks AUTO.
-  - Order on screen: first open shows the room with its scanned finishes at once. Match AUTO later places products in its
-    own commit with its own "Geri al".
-- **What the user sees:** the finish sheet's chip state (section 6). In v1 there is no banner of its own. The match banner
-  stays the single banner. An "Odanın renkleri taramadan alındı · Geri al" toast is open question O2.
+### 5.3 Not in v1
 
-### 5.2 Never overwrite
+- Existing designs (version ≥ 2), duplicates and share copies: no change. M9-8c (later) may add a one-way "Uygula" with
+  undo; no on/off toggle (review H1, M5: a derived "Açık" state hides itself once applied, and turning off could add a
+  product the design never had).
+- Home rooms: never opened with `newRoom=1`, so no automatic path. They gain colours in the editor only with 8c.
+  N5a still stores colours for them (useful for N4 and 8c).
+- Template and configurator rooms: no `surfaceColors`, nothing happens.
+- Share view renders stored refs as they are; a `colorHex` design cannot be share-copied while `MATERIAL_COLOR_ENABLED`
+  is off (`sharing.service.ts:262`, existing behaviour).
 
-The plan writes to a slot only when it is **default-like**:
-- the built-in key with no `productId`, no `colorHex`, no per-wall entries (for walls); for the ceiling, an absent
-  `scene.ceiling` (the editor's default) or `{key: DEFAULT_CEILING_KEY}`, and toggle-off removes `ceiling` again; or
-- a ref whose `productId` is one of `NEW_ROOM_SURFACE_PRODUCT_IDS` with the built-in key and no `colorHex`.
+## 6. Gating (review M4)
 
-Anything else (a user pick, a template finish, a copied design's finish, a product, a colour, a per-wall override) is left
-alone. A design-zone finish (`designZones`) is never touched.
+- Own web build flag `VITE_SCAN_COLOURS` (default off, absent from production build args), not `VITE_ROOM_MATCH`, which
+  is a production build argument.
+- `colorHex` only while `features.materialColor` is true (an old server without the field counts as off); otherwise
+  key-only under the ΔE00 ≤ 8 rule of section 4, so the save never meets a 422.
+- API, mobile and schema: no change.
 
-### 5.3 Idempotence, reload and the toggle state
+## 7. Tests
 
-- There is no schema field. The CV2-19 gate (version 1) stops a second automatic run: the first autosave makes it
-  version ≥ 2. A reload before the first save re-runs the same deterministic plan and gets the same result. The plan does
-  nothing on a slot that already equals it.
-- **"Açık" is derived.** The chip is on when every slot the current plan would write already equals the plan's ref (key
-  and `colorHex`, compared exactly).
-  - After a rules bump the stored refs may differ from the new plan, and the chip reads "Kapalı". Tapping it applies the
-    new plan, so nothing changes on its own.
-  - The alternative is a `scene.scanColours = { rulesVersion, applied }` marker. It is more robust but needs a scene-schema
-    field, and the API, validator and capability have to agree on it. It is left to the schema owner (O4).
-- When the plan has no changes at all (the common case, section 9), there is no chip state to show (section 6).
+- **8a, `packages/scene-engine/src/scanSurfaceColours.test.ts`:**
+  - the 7 spike rooms: dominant `white`, no accent, no target, floor/ceiling reported; gain and `w` recorded;
+  - all-sage (#7d8a6e ×4): `w` = 0, gain ≤ 1.3, no balance, dominant `colour`;
+  - dim white (#68685f–#707069): `w` = 1, gain 2.5, dominant `white`;
+  - cream (#a59878–#aa9c80): recorded class, and a note that v1 does not write `tinted`;
+  - a raw cream that reads neutral (n < 0.15): comes out `white`, documenting the v1 limit;
+  - **continuity:** one paint at three exposures (gain 1.0 / 1.6 / 2.5 equivalents) gives the same class (review M1);
+  - accent `colour` wall over neutral walls; an accent under 1.0 m is ignored;
+  - coverage < 50 %; duplicate/out-of-range `wallIndex`; walls/polygon mismatch; no `surfaceColors`; determinism; clamps;
+  - `wallIsDefaultLike`: built-in, CV2-19 product, `variantId`, `colorHex`, other key, other product.
+- **8b, web:** `scanWallTargets` per class × flag (incl. the ΔE00 ≤ 8 key-only rule and never `BUILTIN_WALL_KEY`);
+  store: one commit with defaults + scan, one undo reverts all; scan-only when the default products are unusable;
+  fetch failure applies once, and not at all after the gate is gone or the editor is not live; an error after the store
+  call does not apply twice; never on a user/template/product/colour/per-wall/zone slot; `roomSavePending` skips;
+  kitchen stepper does not amend into the defaults commit; `VITE_SCAN_COLOURS` off → nothing.
+- **8b, Playwright:** own `apps/web/playwright.scan.config.ts` on 5674 with mocked routes (serial with the floor and
+  match configs, same port), desktop and phone: a fresh design of an accent room shows the accent and undo restores it;
+  a spike-like white room shows the default products; flag off → nothing.
+- Checks: `pnpm -C packages/scene-engine test`, `pnpm -C apps/web test`, typecheck, lint, the Playwright run. No DB
+  writes.
 
-### 5.4 Existing designs, copies, templates, shares
+## 8. Implementation parts
 
-- **Existing scanned designs** (version ≥ 2, e.g. the 6 stored ones): no automatic change. The chip offers "Uygula". It
-  writes only default-like slots (5.2), in one commit with one undo.
-- **Duplicated designs** (`POST designs/:id/duplicate`) and **share copies**: opened without `?newRoom=1`, so nothing is
-  automatic. The chip is available, because the room and its colours are the same.
-- **Template and configurator rooms:** no `surfaceColors`, so there is no plan and no chip.
-- **Share view** (read-only): renders the stored refs as they are. `colorHex` should already render through the shared shell; this was inferred from
-  `RoomShell` and not checked in `SharePage`, and a Playwright test confirms it (section 8). It shows no chip and does
-  no work. If a design carries a `colorHex`, a share **copy** is refused while `MATERIAL_COLOR_ENABLED` is off
-  (`sharing.service.ts:262`). That is existing behaviour; it only matters for `colour`-class designs.
+1. **M9-8a (now).** `scanSurfaceColours`, `SCAN_COLOUR_RULES`, `wallIsDefaultLike`, fixtures, exported from scene-engine.
+   N4's replay may call it for coverage. Reviewers: code.
+2. **M9-8b (after a coloured/accent test room exists, owner question 13).** `scanWallTargets`, the CV2-19 seam and
+   catch fix, the 9d amend fix, `VITE_SCAN_COLOURS`, tests. Reviewers: code, web/editor, interior architect (key choice),
+   privacy (one line: derived colours copy consented capture data into a design; a room delete cascades to its designs).
+3. **M9-8c (after the colour reference scan, O3).** One-way "Uygula" for existing designs and home rooms; revisit
+   `tinted`.
 
-## 6. UI: "Tarama renkleri" in the finish sheet
+## 9. Spike (local `keyif_m9`, read-only SELECT, 2026-11-21; rev 1 rules)
 
-- Location: the top of the floor / wall / ceiling finish sheet (`SurfaceCatalog` host), above the catalogue, as one chip
-  row. It shows only when the room has `surfaceColors` **and** the plan has ≥ 1 change for that sheet's surface.
-  Otherwise it stays hidden. "Tarama renkleri: değişiklik yok" is noise for white rooms.
-- Wording follows the editor's *siz* register (e.g. "taramanıza göre yerleştirildi").
-  - Chip: **"Tarama renkleri"**, with state text "Açık" / "Kapalı".
-  - Helper line, on: "Duvar rengi taramanızdan alındı."
-  - Helper line, off: "Taramanızdaki renkleri uygulamak için dokunun."
-  - Floor, when unreliable: no line (the chip is not shown for the floor in v1).
-  - When a chip application leaves user finishes alone: "Kendi seçtiğiniz kaplamalar değişmedi."
-- **Turning it off** restores, in one commit, each slot that still equals the plan's ref to what the CV2-19 step would
-  have put there: the default product when it is in `products`, else the built-in key. A slot the user changed since then
-  is left alone. One undo step.
-- **Turning it on** applies the plan to default-like slots (5.2), in one commit.
-- a11y: the chip is a `button` with `aria-pressed`, and the state goes to the sheet's existing live region.
+Population: every capture room with colours, excluding 4 test fixtures: 6 single-room scans of 2026-11-16 on the test
+account "M9 Detector Test" and 1 scan of 2026-11-07 on the owner's account. No kitchen-only scan ("Salon 1"/"salon 2" hold
+the open-plan kitchen). The three "Taranan oda" rooms (ceilings 4.65 / 5.35 / 3.48 m, stairs) are most likely stairwells
+(inferred). Sample counts are not stored.
 
-## 7. Gating and compatibility
-
-- **Web:** the whole feature runs only with `VITE_ROOM_MATCH=1`, so it stays on test builds. `colour`-class refs get a
-  `colorHex` only while `features.materialColor` is true. Otherwise they degrade to the nearest key with no colour, and
-  the save path never sees a 422.
-  - An old server that has no `features.materialColor` counts as off.
-  - The web already declares `material-color-v1`, so a stored colour never trips `SCENE_CAPABILITY_REQUIRED`.
-- **API:** no change. **Mobile:** no change. **Schema:** no change (unless O4 is taken).
-- **Home rooms** (`homeUploader` sends no colours; 0 of 9 multi-room home rooms in the DB have `surfaceColors`): no
-  plan, no chip, no error. N5(a) only needs to start sending colours.
-
-## 8. Tests
-
-- **Unit, `packages/scene-engine/src/scanSurfaceColours.test.ts`:**
-  - the 7 spike rooms as fixtures (section 9): the dominant wall `white`, the ceiling `unreliable` (no change), the floor
-    `unreliable`, gain values within ±0.02, and an **empty plan** for every one of them;
-  - an all-sage room (#7d8a6e ×4): no white balance, gain 1.3, `colour` (L62 C15.6);
-  - a dim white room (#68685f–#707069): gain 2.5, dominant `white`, empty plan;
-  - a cream room (#a59878–#aa9c80, raw C* ≥ 10): no white balance, `colour` (L70–72 C15–17).
-    Note: the gain cap of 1.3 leaves it darker than a real cream; this is in O3;
-  - an accent wall over neutral walls (#7a5040 with three spike-like neutrals): accent `colour` L55 C24.3, dominant
-    `white`;
-  - one accent wall over neutral walls;
-  - coverage < 50 %;
-  - a duplicate or out-of-range `wallIndex`, and walls/polygon length mismatch;
-  - no `surfaceColors`;
-  - determinism (same input, same output);
-  - L*/C* clamps.
-- **Web mapper, `scanSurfacePlan.test.ts`:**
-  - each class × flag on/off;
-  - `nearestBuiltinKey` fallback;
-  - default-like detection, including `NEW_ROOM_SURFACE_PRODUCT_IDS`;
-  - never on a user/template/product/colour/per-wall/design-zone slot.
-- **Store, `editor.store` tests:**
-  - `applyNewRoomDefaults` with `scan`: one commit, one undo reverts all;
-  - scan-only when the product fetch fails;
-  - no write at version ≥ 2;
-  - chip on/off round trip with undo;
-  - toggle-off leaves a user-changed slot;
-  - `roomSavePending` skips;
-  - `changedMaterialColor` stays false when the flag is off.
-- **Playwright** (`apps/web/playwright.match.config.ts`, port 5674; add `scan-colours.spec.ts` to `testMatch`; mocked
-  routes as in `match-surface.spec.ts`), desktop and phone:
-  - a fresh scanned design with a `colour` room shows the wall in the scanned colour, the chip "Açık", and "Geri al"
-    restoring white;
-  - a `white` spike room shows no chip and the default products;
-  - an existing design (version 2): chip "Kapalı" → tap → applied;
-  - flag off: key-only;
-  - share view renders the colour without a chip.
-- Checks: `pnpm -C packages/scene-engine test`, `pnpm -C apps/web test`, `typecheck`, `lint`, then the Playwright run
-  above. No DB writes. E2E only on 5674 with mocked routes.
-
-## 9. Spike (local `keyif_m9`, read-only SELECT, 2026-11-21)
-
-**Population.** Every capture room with colours, excluding 4 test fixtures (`#aabbcc`, `#1122aa`):
-- 6 scans of 2026-11-16 on the test account "M9 Detector Test". Each is a single-room scan; every home has 1 space.
-- 1 scan of 2026-11-07 on the owner's account.
-
-There is **no kitchen-only scan**. "Salon 1" and "salon 2" hold the hob, oven, dishwasher, refrigerator and 6 wall
-cabinets, so the kitchen lies inside the salon scans (open plan). The three "Taranan oda" rooms have ceilings of
-4.65 / 5.35 / 3.48 m and stairs, so they are most likely stairwells (inferred).
-
-**Sample counts.** None are stored (section 1). The native rule guarantees ≥ 24 samples over ≥ 3 frames for any value
-that exists.
-
-Raw values, then the same values after the section 3 exposure + 0.7 white-balance correction (L* / C*ab, D65):
+Raw values, then the values after the rev 1 correction (exposure + 0.7 white balance, L* / C*ab, D65):
 
 | Room | Edges / walls coloured | Floor raw → corrected | Ceiling raw → corrected | Walls raw | Walls corrected | Gain |
 |---|---|---|---|---|---|---|
@@ -283,85 +212,37 @@ Raw values, then the same values after the section 3 exposure + 0.7 white-balanc
 | Taranan oda, stairwell (16.11) | 4 / 2 | none | none | L57–69 C4.4–5.3 h96–110 | L76–92 C1.4–3.0 | 2.03 |
 | Scanned room (owner, 07.11) | 8 / 6 | #8a8784 L56 C2.1 → L72 C2.2 | #a8a8a1 L69 C3.8 → L87 C0.2 | L54–72 C5.0–6.0 h92–110 | L69–92 C1.3–2.6 | 1.81 |
 
-Corrected values above use exactly the section 3 rules: gain, white balance at 0.7, C* × 0.85, and the L* clamp.
+Reference: `floor/oak-light` #d9b98a is L77 C28.5 h80; `floor/white-tile` #e9e6e0 L91 C3.3; a white wall L ≈ 92–100.
 
-The median of the corrected walls would be L* 76 in the bedroom and the owner's room, and 80–88 elsewhere. That is why
-the dominant wall is the anchor and not the median (section 4).
+- **Walls:** raw L 53–80, near-neutral, one consistent green-yellow cast (h 79–115, C ≤ 8.6): white or off-white walls
+  under auto-exposure. Corrected, every dominant wall is `white`; no wall reaches `colour`.
+- **Ceilings:** darker than the walls in 5 of 6; corrected L68–89, C ≤ 2.5.
+- **Floors:** salon C 7.7–7.9 corrected against 28.5 for oak; nearest built-ins `carpet-beige` / `concrete`. The owner's
+  truth is parquet in the salon and cream ceramic in the kitchen. Not usable; M9-9 asks the user instead.
+- **Coverage** (plan measure 4): floor 5/7 rooms, ceiling 6/7, walls 31/46 edges (67 %), wall coverage ≥ 50 % of edges
+  in 7/7 rooms (edge counts; the helper weights by length).
+- No ΔE check against the owner's photos (no reference colours; images out of scope). See O3.
+- **The correction is an unvalidated heuristic** (review M1): a neutral anchor is corrected to white by construction, so
+  a cream room cannot be told from a white room with a cast. v1 only acts on accents and all-coloured rooms.
 
-Reference values for comparison: `floor/oak-light` #d9b98a is L77 C28.5 h80, `floor/white-tile` #e9e6e0 is L91 C3.3, and
-a white wall is L ≈ 92–100.
+## 10. Open questions for the owner
 
-**Plausibility.**
-- **Walls:** the raw values are not near white (L 53–80). All are near-neutral with one consistent green-yellow cast
-  (h 79–115, C ≤ 8.6). This is consistent with white or off-white walls under auto-exposure. Corrected, the dominant (anchor) wall of every
-  room is `white`, and no wall reaches `colour` (C* ≤ 7.0). **Plausible as "white walls", not usable raw.**
-- **Ceilings:** darker than the walls in 5 of 6 rooms. Corrected L68–89, C ≤ 2.5. Plausible as white; it confirms the
-  ceiling rule.
-- **Floors:** salon floors are C 9–10 raw and 7.7–7.9 corrected, against 28.5 for oak. Nearest built-in after correction:
-  - salon 1: `carpet-beige` (ΔE00 5.2);
-  - salon 2: `carpet-beige` (3.9);
-  - bedroom: `concrete` (4.0);
-  - owner 07.11: `concrete` (5.7).
-  The owner's truth is parquet in the salon and cream ceramic in the kitchen. **Not plausible.** The salon value is a
-  blend of both floors and is too grey for either. The cause is a mix of exposure, the cast and the open plan.
-- **Coverage** against plan measure 4 ("100 % of single-room scans"):
-  - floor: 5/7 rooms;
-  - ceiling: 6/7;
-  - walls: 31/46 edges (67 %);
-  - wall coverage ≥ 50 % of edges: 7/7 rooms. These are edge counts; the helper weights by length.
-- The plan's ΔE2000-against-the-owner's-photos check (N3 "spike first") is **not done**: there are no reference
-  colours, and images are out of scope here. See O3.
+- **13 (new). Scope.** (a) Build only 8a now; build 8b when a room with a coloured or accent wall has been scanned.
+  (b) Build 8a and the slim 8b now (no visible effect on the owner's flat, tested on synthetic rooms only).
+  **Recommended: (a).**
+- **2 / 11.** Rev 2 answers them by scope: automatic in the first-open commit with editor undo, no chip, no toast. The
+  owner may still overrule.
+- **O3 / 10. Reference.** One scan with a white A4 sheet on a wall marked with the colour mark, plus the paint code of
+  one wall. Unblocks `tinted` and 8c.
+- **O4 (schema owner).** Moot in v1: there is no chip state to store.
+- **O5 / 9. Floor.** Moved to M9-9 ("Zemin ne?").
 
-**The correction is an unvalidated heuristic.** It assumes the brightest neutral wall is white, and nothing in this data
-can confirm the absolute colours.
+## 11. What contradicts or reshapes the plan
 
-## 10. Implementation parts (one reviewable commit each)
-
-1. **M9-8a.** `scanSurfaceColours` + `SCAN_COLOUR_RULES` in scene-engine, with the spike fixtures (pure; unit tests).
-2. **M9-8b.** Web: the `scanSurfacePlan` mapper, `applyNewRoomDefaults({scan})`, the fetch-failure path, and
-   `applyScanColours` / `clearScanColours` (store tests).
-3. **M9-8c.** The finish-sheet chip and copy (tr/en), plus Playwright on 5674.
-
-Reviewers: code, web/editor, interior architect (the key choice), privacy (one line: derived keys and colours copy
-consented capture data into a design; a room delete cascades to its designs, and nothing new is retained).
-
-## 11. Open questions for the owner
-
-- **O1 (owner question 2): default.** (a) Automatic, with one "Geri al". (b) A suggestion card, applied on tap.
-  **Recommended: (a).** The rules change only surfaces that are clearly not white, never a user's finish and never the
-  floor, so an automatic write is low-risk and is undone in one step. On the owner's flat it changes nothing (section 9).
-- **O2.** Should a fresh design that did change say so ("Odanın renkleri taramadan alındı · Geri al", a toast), or is the
-  finish-sheet chip enough? Recommended: the chip only, until a coloured room is tested.
-- **O3. Reference for accuracy.** Without a reference the absolute colours cannot be judged. Options:
-  - (a) one test scan with a white A4 sheet taped to a wall, marked with the existing colour mark (native marks already
-    sample a disc around the mark), to calibrate gain and white balance;
-  - (b) the paint code or colour name of one wall and the floor product of the salon and the kitchen;
-  - (c) skip it and accept the heuristic.
-  Recommended: (a) + (b) in the next scan session.
-- **O4 (schema owner, kot-plan/LV).** Is a derived "Açık" state enough, or do we want a `scene.scanColours` marker (rules
-  version + applied) under a capability?
-- **O5. Floor.** Accept "the floor stays the default in v1", and move floor fidelity to section 12?
-
-## 12. What contradicts or reshapes the plan
-
-1. **N3 alone will not move "Bu benim odam mı?" on the owner's flat.** Every stored wall and ceiling is white after
-   correction, and the CV2-19 default is already white. The visible gain is limited to coloured rooms, which the spike
-   contains none of.
-2. **The floor is the real fidelity gap, and the current sampler cannot close it.**
-   - It produces one floor colour, and an open-plan salon+kitchen has two floors.
-   - Exposure and the cast push wood and ceramic into the same grey-beige.
-   - Candidates (none of them in N3):
-     - per-zone floor sampling (native; ties into P3-4 `zones`);
-     - storing `accepted`/`frames` and ARKit `lightEstimate` (`ambientIntensity`, `ambientColorTemperature`, already read
-       in `RoomFrameTap`) next to each colour, for a real exposure and white-balance correction. That is a mobile change
-       plus a schema change;
-     - a floor-material class from the detector or the crops (parquet / tile / carpet). That would pick the floor family
-       from appearance rather than mean colour.
-3. **Measure of done 4** ("scanned surface colours in 100 % of single-room scans") cannot be met as written. Coverage is
-   5/7 floors, 6/7 ceilings and 67 % of wall edges, and colours that are present are mostly correctly not applied.
-   Suggested rewording: "every single-room scan with colours gets a correction result and the chip where it changes
-   something; 0 user finishes overwritten".
-4. **The seam differs from the plan text.** Colours are applied in the CV2-19 first-open commit, not in the match AUTO
-   commit (section 5.1).
-5. **Gating.** `material-color-v1` is needed only for `colour`-class surfaces. `white`/`tinted` results use plain library
-   keys and work with `MATERIAL_COLOR_ENABLED` off.
+1. N3 alone will not move "Bu benim odam mı?" on the owner's flat; only accent and fully coloured rooms change.
+2. The floor gap is handled by M9-9 (ask the user), not by colour. Longer-term candidates stay: per-zone floor sampling,
+   storing `accepted`/`frames` and ARKit `lightEstimate` next to each colour, a floor-material class from the detector.
+3. Measure of done 4 ("scanned surface colours in 100 % of single-room scans") cannot be met as written. Suggested:
+   "every single-room scan with colours gets a correction result (8a, N4 replay); 0 user finishes overwritten (8b)".
+4. The seam is the CV2-19 first-open commit, not the match AUTO commit.
+5. Gating is its own flag `VITE_SCAN_COLOURS`; `material-color-v1` is needed only for `colour` surfaces.

@@ -51,8 +51,12 @@ Kod bunları beklemeden ilerliyor. Gerçek müşteriye, canlı açılışa ve ya
 10. Renk referansı (bir tarama için): duvara beyaz A4, renk işaretiyle işaretlenir; boya kodu ve salon/mutfak zemin
     ürünleri bilinirse renkleri mutlak olarak doğrulayabilirim. (a) Doğrulama taramasında yap. (b) Gerek yok.
 11. Yeni tasarımda renkler değişince bildirim: (a) yalnız "Tarama renkleri" çipi. (b) ayrıca kısa bir bildirim.
+    (2026-11-23: N3 rev 2'de çip yok; 2 ve 11 kapsamla cevaplandı: otomatik, editörün geri alması, bildirim yok. Değiştirmek istersen söyle.)
 12. Dedektör modeli era8b'ye geçsin mi (M9-1g): (a) bu test turu era7 ile biter, E02 ev incelemesi ve küpeşte eşiği
     ayarlandıktan sonra geçilir. (b) Hemen geçilir.
+13. Tarama renkleri (N3, mimar incelemesinden sonra daraltıldı): senin beyaz evinde görünür fark yok; yalnız renkli
+    duvar veya vurgu duvarı olan odada işe yarar. (a) Şimdi yalnız çevrimdışı renk hesaplayıcısı; editöre giden kısım
+    renkli/vurgu duvarlı bir oda taranınca. (b) Editör kısmı da şimdi (yalnız yapay odalarla test edilir).
 
 ## Dosyalarda yapacağım değişiklikler
 
@@ -62,6 +66,12 @@ Kod bunları beklemeden ilerliyor. Gerçek müşteriye, canlı açılışa ve ya
 - Testten sonra: `M9-2-phase1-results.md`, M9-7b eşik notu (§14.6 M3).
 
 ## Günlük
+
+- **2026-11-23 (N3 spec rev 2, `M9-8-scanned-surface-colours-spec.md`):** Mimar incelemesi "bu haliyle hazır değil"
+  dedi; işlendi. Değişen: zemin artık "Zemin ne?" sorusunun (M9-9) işi, tavana dokunulmuyor, "Tarama renkleri" çipi
+  kalktı (açık/kapalı durumu kendini gizliyordu), krem/kirli beyaz v1'de yazılmıyor (referanssız beyazdan ayrılamıyor,
+  açık griye boyama riski), kendi bayrağı `VITE_SCAN_COLOURS` (`VITE_ROOM_MATCH` canlı yapıda da var). Yalnız vurgu
+  duvarı ve tamamen renkli oda değişir, ilk açılışta tek geri alma ile. **Senden:** soru 13.
 
 - **2026-11-22 (N8 spec, `M9-N8-complete-spots-spec.md` rev 2):** Taramalarında spot yoktu çünkü tek oda incelemesinde
   dedektör önerileri tek tek onaylanmadan kaydedilmiyor. Plan: incelemede "Tavan spotları: N bulundu — ekle" düğmesi ve
