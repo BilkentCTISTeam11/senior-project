@@ -52,7 +52,12 @@ class FakeBackend:
         self.evictions = 0  # the service must never ask anybody to free memory
 
     def free_vram_mb(self):
+        self.gate_checks = getattr(self, 'gate_checks', 0) + 1
         return self.free
+
+    def prepare(self, req):
+        if req.image.startswith(b'BAD'):
+            raise core.invalid('image is not a readable JPEG/PNG')
 
     def status(self):
         return {'repo': core.MODEL_REPO, 'revision': core.MODEL_REVISION, 'loaded': self.calls > 0, 'on_gpu': False}
@@ -62,7 +67,7 @@ class FakeBackend:
         if self.delay:
             time.sleep(self.delay)
         if self.fail == 'oom':
-            raise server.OutOfMemory()
+            raise core.OutOfMemory()
         if self.fail == 'boom':
             raise RuntimeError('secret detail /models/hf/token')
         pts = [[0, 0, 0], [1, 0, 0], [0, 2, 0], [0, 0, 3]] * 16
@@ -258,6 +263,23 @@ class ServerTest(unittest.TestCase):
             self.assertEqual((status, out), (500, {'error_type': 'internal', 'detail': 'internal error'}))
         finally:
             srv.close()
+
+    def test_a_bad_image_is_refused_before_the_vram_gate(self):
+        backend = FakeBackend()
+        srv = Running(backend)
+        try:
+            status, out = srv.post(body(image_b64=base64.b64encode(b'BAD').decode()))
+            self.assertEqual((status, out['error_type']), (422, 'invalid_input'))
+            self.assertEqual((getattr(backend, 'gate_checks', 0), backend.calls), (0, 0))
+        finally:
+            srv.close()
+
+    def test_oom_class_is_shared_when_the_server_runs_as_main(self):
+        # `python -m sf3d_service.server` makes server.py `__main__`: the class must live in core, and backend.py must not import server.
+        self.assertIs(server.OutOfMemory, core.OutOfMemory)
+        src = open(os.path.join(os.path.dirname(HERE), 'sf3d_service', 'backend.py')).read()
+        self.assertNotIn('from .server', src)
+        self.assertNotIn('import server', src)
 
     def test_bad_input_and_unknown_paths(self):
         srv = Running(FakeBackend())

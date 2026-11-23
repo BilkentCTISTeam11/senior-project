@@ -23,7 +23,6 @@ import threading
 import time
 
 from . import core
-from .server import OutOfMemory, encode_points
 
 log = logging.getLogger('gpu-sf3d')
 
@@ -49,6 +48,7 @@ class Sf3dBackend:
         self.on_gpu = False
         self.load_s = None
         self.last_job = 0.0
+        self.load_failed_at = None  # a failed cold load is not retried on every request (SF3D_LOAD_RETRY_S)
         self._lock = threading.RLock()
         threading.Thread(target=self._idle_loop, daemon=True).start()
 
@@ -93,20 +93,50 @@ class Sf3dBackend:
             raise core.busy('model_unavailable', f'SF3D weights not in the cache ({type(err).__name__}); run fetch_weights first') from None
 
     def _ensure_loaded(self):
+        """Load once into CPU RAM. SF3D's constructor also loads its two sub-models (facebook/dinov2-large through transformers and
+        laion/CLIP-ViT-B-32-laion2B-s34B-b79K through open_clip) from the same offline cache, so fetch_weights downloads all three.
+        Any failure answers 503 model_unavailable, and the load is not retried for SF3D_LOAD_RETRY_S (no cold load per request)."""
         if self.model is not None:
             return
-        import torch
-        from sf3d.system import SF3D
+        if self.load_failed_at is not None and time.monotonic() - self.load_failed_at < core.LOAD_RETRY_S:
+            raise core.busy('model_unavailable', 'the SF3D model failed to load recently; not retrying yet')
         t0 = time.perf_counter()
-        d = self._model_dir()
-        if not os.path.isfile(os.path.join(d, 'model.safetensors')):
-            raise core.busy('model_unavailable', 'SF3D weights not in the cache; run fetch_weights first')
-        model = SF3D.from_pretrained(d, config_name='config.yaml', weight_name='model.safetensors')
-        model.eval()
-        torch.set_grad_enabled(False)
+        try:
+            import torch
+            from sf3d.system import SF3D
+            d = self._model_dir()
+            if not os.path.isfile(os.path.join(d, 'model.safetensors')):
+                raise core.busy('model_unavailable', 'SF3D weights not in the cache; run fetch_weights first')
+            model = SF3D.from_pretrained(d, config_name='config.yaml', weight_name='model.safetensors')
+            model.eval()
+            torch.set_grad_enabled(False)
+        except core.ServiceError:
+            self.load_failed_at = time.monotonic()
+            raise
+        except Exception as err:
+            self.load_failed_at = time.monotonic()
+            log.error('SF3D load failed: %s', type(err).__name__)
+            raise core.busy('model_unavailable', f'the SF3D model could not be loaded ({type(err).__name__}); run fetch_weights') from None
         self.model = model
+        self.load_failed_at = None
         self.load_s = round(time.perf_counter() - t0, 1)
         log.info('SF3D loaded in %.1f s (CPU RAM; moved to the GPU per job)', self.load_s)
+
+    def prepare(self, req: core.Request) -> None:
+        """Before the VRAM gate (server.job): the cold load happens here, on the CPU, and a bad image is refused (422) without
+        touching the GPU. The decoded image is kept on the request for `_infer`."""
+        from PIL import Image
+        try:
+            img = Image.open(io.BytesIO(req.image))
+            if img.width * img.height > core.MAX_IMAGE_PIXELS:
+                raise core.invalid('image too large')
+            req.decoded = img.convert('RGB')
+        except core.ServiceError:
+            raise
+        except Exception:
+            raise core.invalid('image is not a readable JPEG/PNG') from None
+        with self._lock:
+            self._ensure_loaded()
 
     # --- job ----------------------------------------------------------------------------------------------------------------------
     def reconstruct(self, req: core.Request) -> dict:
@@ -128,7 +158,10 @@ class Sf3dBackend:
                 peak = int(torch.cuda.max_memory_reserved() // (1024 * 1024))
             except torch.cuda.OutOfMemoryError:
                 self._to_cpu()
-                raise OutOfMemory() from None
+                raise core.OutOfMemory() from None
+            except BaseException:
+                self._to_cpu()  # never strand half-moved weights on the GPU
+                raise
             finally:
                 self.last_job = time.monotonic()
                 if self.cfg.idle_unload_s == 0 and self.on_gpu:
@@ -141,7 +174,7 @@ class Sf3dBackend:
         pts = _surface_points(np, vp, fi, req.points)
         return {
             'glb_b64': __import__('base64').b64encode(core.glb_bytes(vp.astype(np.float32).ravel().tolist(), fi.astype(np.int64).ravel().tolist())).decode(),
-            'points_b64': encode_points(pts.astype(np.float32).tolist()),
+            'points_b64': core.encode_points(pts.astype(np.float32).tolist()),
             'points': int(len(pts)),
             'levelled': req.camera_to_world is not None,
             'pitch_deg': round(float(np.degrees(core.camera_pitch(req.camera_to_world))), 3) if req.camera_to_world is not None else None,
@@ -159,7 +192,7 @@ class Sf3dBackend:
         from PIL import Image
         from sf3d.utils import create_intrinsic_from_fov_deg, default_cond_c2w, resize_foreground
 
-        img = Image.open(io.BytesIO(req.image)).convert('RGB')
+        img = req.decoded if req.decoded is not None else Image.open(io.BytesIO(req.image)).convert('RGB')
         m = (np.frombuffer(req.mask.data, dtype=np.uint8).reshape(req.mask.height, req.mask.width) > 0).astype(np.uint8) * 255
         mask = Image.fromarray(m, 'L')
         if mask.size != img.size:

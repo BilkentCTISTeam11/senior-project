@@ -49,6 +49,8 @@ services:
     image: renoda-staging/gpu-sf3d:${SF3D_IMAGE_TAG:?}
     pull_policy: never
     command: ["python", "-m", "sf3d_service.fetch_weights"]
+    # Runs as the owner of the cache directory (the image's own user is 10003): SF3D_FETCH_USER=$(id -u):$(id -g).
+    user: ${SF3D_FETCH_USER:-10003}
     environment:
       HF_TOKEN: ${HF_TOKEN:?the gated model needs the founder's Hugging Face token}
       HF_HUB_OFFLINE: "0"

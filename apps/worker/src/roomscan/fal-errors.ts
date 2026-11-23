@@ -68,51 +68,66 @@ export function classifyFalFailure(err: unknown): FalFailure {
   return { kind: 'other' };
 }
 
+/** A permission to make one paid call; `probe` marks the single call allowed through an open breaker after its cooldown. */
+export interface BreakerTicket {
+  probe: boolean;
+}
+
 /**
  * Process-wide latch for paid fal calls, shared by every room session of a worker. After a billing failure it stays OPEN for
- * `cooldownMs` (no paid call at all); then it lets exactly ONE probe call through (half-open). A success closes it; another billing
- * failure re-opens it for a new cooldown. So a locked account costs at most one call per cooldown, never a loop.
- * Each session additionally latches itself after its first billing failure (room-session.ts): no further paid call in that room.
+ * `cooldownMs` (no paid call at all); then it lets exactly ONE probe call through (half-open). Only the probe's own result moves it:
+ *  - success (fal answered 2xx, even with an unusable model) closes it;
+ *  - another billing failure re-opens it for a new cooldown;
+ *  - an inconclusive probe (5xx, network) also starts a new cooldown, so a flaky fal never turns into one probe after another.
+ * Results of calls that started while it was closed and finish after a trip are ignored (they cannot close it or free the probe).
+ * A probe that never settles expires after `cooldownMs` (a hung call cannot block paid calls forever).
+ * So a locked account costs at most one call per cooldown, never a loop. Each session also latches itself (room-session.ts).
  */
 export class FalBillingBreaker {
   private openedAt: number | null = null;
-  private probing = false;
+  private probeAt: number | null = null;
   reason: FalBillingReason | null = null;
   trips = 0;
 
   constructor(readonly cooldownMs = 30 * 60_000, private readonly now: () => number = Date.now) {}
 
-  /** May a paid call start now? Reserves the probe when half-open. */
-  allow(): boolean {
-    if (this.openedAt === null) return true;
-    if (this.probing || this.now() - this.openedAt < this.cooldownMs) return false;
-    this.probing = true;
-    return true;
+  /** May a paid call start now? Returns its ticket, or null. */
+  allow(): BreakerTicket | null {
+    if (this.openedAt === null) return { probe: false };
+    const t = this.now();
+    if (this.probeAt !== null && t - this.probeAt < this.cooldownMs) return null;
+    if (t - this.openedAt < this.cooldownMs) return null;
+    this.probeAt = t;
+    return { probe: true };
   }
 
   get open(): boolean {
     return this.openedAt !== null;
   }
 
-  success() {
+  /** fal answered (2xx). Closes the breaker only for the probe; a closed-era call finishing late changes nothing. */
+  success(ticket: BreakerTicket) {
+    if (!ticket.probe || this.probeAt === null) return;
     this.openedAt = null;
-    this.probing = false;
+    this.probeAt = null;
     this.reason = null;
   }
 
-  /** A call failed without a billing reason (e.g. 5xx): releases a held probe without closing. */
-  settled() {
-    this.probing = false;
+  /** A call failed without a billing reason. For the probe: inconclusive, so a new cooldown starts. */
+  settled(ticket: BreakerTicket) {
+    if (!ticket.probe || this.probeAt === null) return;
+    this.openedAt = this.now();
+    this.probeAt = null;
   }
 
-  /** Returns true when this trip opened a closed breaker (the moment to alert). */
+  /** A billing failure (any call): opens, or re-opens for a new cooldown. Returns true when it was closed before. */
   trip(reason: FalBillingReason): boolean {
-    const wasOpen = this.openedAt !== null && !this.probing;
+    const wasClosed = this.openedAt === null;
     this.openedAt = this.now();
-    this.probing = false;
+    this.probeAt = null;
     this.reason = reason;
     this.trips++;
-    return !wasOpen;
+    return wasClosed;
   }
 }
 

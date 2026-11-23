@@ -93,6 +93,8 @@ export class RoomGenSession {
   private sf3dSkipped = { busy: 0, unavailable: 0, failed: 0 };
   private fallbackCounts = { objects: 0, toSf3d: 0, toHull: 0, toBox: 0, reasons: { FAL_PAYMENT: 0, FAL_QUOTA: 0, FAL_AUTH: 0, GENERATOR_FAILED: 0, QA_REJECTED: 0 } };
   private backgroundRun: Promise<void> | null = null;
+  /** One SF3D job per object at a time: the background pass and a fallback share it (no second GPU job for the same object). */
+  private readonly sf3dInFlight = new Map<string, Promise<Preview>>();
   private stopped = false;
 
   private constructor(
@@ -165,7 +167,7 @@ export class RoomGenSession {
       if (!this.untouched(id, before)) continue;
       let p: Preview;
       try {
-        p = await adapter.preview(this.objects.get(id)!);
+        p = await this.sf3dJob(adapter, id);
       } catch (err) {
         const reason = this.countSkip(err);
         if (reason === 'GPU_BUSY' || reason === 'MODEL_UNAVAILABLE' || reason === 'NO_CLIENT') return;
@@ -232,7 +234,8 @@ export class RoomGenSession {
     const st: { billing: FalBillingReason | null } = { billing: null };
     const gen: Generator = async (v) => {
       // The latch: after a balance/quota/access failure no paid call starts (this room: never again; the worker: until the cooldown).
-      if (this.billingStop || !this.breaker.allow()) {
+      const ticket = this.billingStop ? null : this.breaker.allow();
+      if (!ticket) {
         st.billing ??= this.billingStop ?? this.breaker.reason ?? 'FAL_PAYMENT';
         this.falBlockedCalls++;
         return null;
@@ -246,13 +249,12 @@ export class RoomGenSession {
         if (f.kind === 'billing') {
           st.billing = f.reason;
           this.latchBilling(f.reason);
-        } else this.breaker.settled();
+        } else this.breaker.settled(ticket);
         throw err;
       }
-      if (p) {
-        this.breaker.success();
-        raws.set(v.index, p);
-      } else this.breaker.settled();
+      // fal answered: the account is not locked (an unusable mesh is the generator's problem, not billing).
+      this.breaker.success(ticket);
+      if (p) raws.set(v.index, p);
       return p;
     };
     let res: ChainResult;
@@ -277,7 +279,8 @@ export class RoomGenSession {
         else detached.push(m);
       }
     } else {
-      const fallback: FallbackReason | null = st.billing ?? (this.room.sf3dFallback === 'any' ? res.reason as FallbackReason : null);
+      const other: FallbackReason | null = this.room.sf3dFallback === 'any' && res.reason !== 'NO_GEN_VIEW' ? res.reason : null;
+      const fallback: FallbackReason | null = st.billing ?? other;
       if (fallback) await this.fallBack(r, rep.id, res, fallback);
       else {
         this.outcomes.set(rep.id, res.kind === 'hull' ? { status: 'hull', hull: res.hull } : { status: 'box', reason: res.reason });
@@ -289,6 +292,15 @@ export class RoomGenSession {
       this.detachedByQa++;
       await this.detach(m);
     }
+  }
+
+  private sf3dJob(adapter: PreviewAdapter, id: string): Promise<Preview> {
+    let job = this.sf3dInFlight.get(id);
+    if (!job) {
+      job = adapter.preview(this.objects.get(id)!).finally(() => this.sf3dInFlight.delete(id));
+      this.sf3dInFlight.set(id, job);
+    }
+    return job;
   }
 
   private latchBilling(reason: FalBillingReason) {
@@ -306,7 +318,7 @@ export class RoomGenSession {
    * The reason is recorded on every object and counted; it is a fixed enum, never fal's text.
    */
   private async fallBack(r: ClusterRun, repId: string, res: Exclude<ChainResult, { kind: 'generated' }>, reason: FallbackReason) {
-    const useSf3d = this.room.sf3dFallback !== 'off' && this.sf3d;
+    let useSf3d = this.room.sf3dFallback !== 'off' && !!this.sf3d;
     for (const id of r.cluster.memberIds) {
       let out: ObjectOutcome | null = null;
       if (useSf3d) {
@@ -314,10 +326,12 @@ export class RoomGenSession {
         let mesh: MeshPreview | null = cur?.status === 'preview' && cur.preview.kind === 'mesh' ? cur.preview : null;
         if (!mesh) {
           try {
-            const p = await this.sf3d!.preview(this.objects.get(id)!);
+            const p = await this.sf3dJob(this.sf3d!, id);
             mesh = p.kind === 'mesh' ? p : null;
           } catch (err) {
-            this.countSkip(err);
+            const why = this.countSkip(err);
+            // A busy GPU or a missing model will not change for the next member: the rest go straight to hull/box.
+            if (why === 'GPU_BUSY' || why === 'MODEL_UNAVAILABLE' || why === 'NO_CLIENT') useSf3d = false;
           }
         }
         const qaOk = !mesh || this.chain.qaMaxResidual === null || mesh.residual === null || mesh.residual <= this.chain.qaMaxResidual;

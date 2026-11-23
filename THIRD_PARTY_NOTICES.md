@@ -50,6 +50,9 @@ production stack. Neither the weights nor any token are in the repository or the
   USD 1M annual revenue with registration at https://stability.ai/community-license; enterprise licence above). Used unmodified; Renoda's code crops the
   input to the object mask and rotates the exported mesh to undo the camera pitch (`apps/gpu-sf3d/NOTICE`). Before production use the licence requires
   the licence copy and notice with any distribution and **"Powered by Stability AI"** on a related website, UI or documentation page.
+- Sub-models that SF3D loads by name, downloaded into the same cache and used unmodified: **DINOv2 large** (`facebook/dinov2-large`, revision
+  `47b73eefe95e8d44ec3623f8890bd894b6ea2d6c`, Apache License 2.0) and the **OpenCLIP ViT-B-32 LAION-2B** weights
+  (`laion/CLIP-ViT-B-32-laion2B-s34B-b79K`, revision `1a25a446712ba5ee05982a381eed697ef9b435cf`, MIT License).
 - Python dependencies of the image (installed at build time, not vendored): PyTorch (BSD-3-Clause), transformers, huggingface_hub, safetensors,
-  tokenizers (Apache-2.0), trimesh, rembg, onnxruntime, open_clip_torch, einops, jaxtyping, gpytoolbox (MIT), pynanoinstantmeshes, omegaconf
+  tokenizers, timm, ftfy (Apache-2.0), trimesh, rembg, onnxruntime, open_clip_torch, einops, jaxtyping, gpytoolbox (MIT), pynanoinstantmeshes, omegaconf
   (BSD), numpy, Pillow (BSD-style/HPND).

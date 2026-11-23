@@ -45,25 +45,62 @@ describe('RS-05 FalBillingBreaker', () => {
   it('closed until a trip; open for the cooldown; then exactly one probe; success closes, a failed probe re-opens', () => {
     let now = 0;
     const b = new FalBillingBreaker(1000, () => now);
-    expect(b.allow()).toBe(true);
+    expect(b.allow()).toEqual({ probe: false });
     expect(b.trip('FAL_PAYMENT')).toBe(true);
-    expect(b.allow()).toBe(false);
+    expect(b.allow()).toBeNull();
     now = 999;
-    expect(b.allow()).toBe(false);
+    expect(b.allow()).toBeNull();
     now = 1000;
-    expect(b.allow()).toBe(true);
-    expect(b.allow()).toBe(false); // the probe is held
-    expect(b.trip('FAL_PAYMENT')).toBe(true);
+    const probe = b.allow();
+    expect(probe).toEqual({ probe: true });
+    expect(b.allow()).toBeNull(); // the probe is held
+    expect(b.trip('FAL_PAYMENT')).toBe(false); // the probe failed again: still open, new cooldown
     now = 1500;
-    expect(b.allow()).toBe(false);
+    expect(b.allow()).toBeNull();
     now = 2000;
-    expect(b.allow()).toBe(true);
-    b.settled(); // a non-billing failure releases the probe but keeps it open
-    expect(b.open).toBe(true);
-    expect(b.allow()).toBe(true);
-    b.success();
+    const p2 = b.allow()!;
+    b.success(p2);
     expect(b.open).toBe(false);
     expect(b.reason).toBeNull();
     expect(b.trips).toBe(2);
+  });
+
+  it('an inconclusive probe (5xx) starts a new cooldown instead of a stream of probes', () => {
+    let now = 0;
+    const b = new FalBillingBreaker(1000, () => now);
+    b.trip('FAL_QUOTA');
+    now = 1000;
+    b.settled(b.allow()!);
+    expect(b.open).toBe(true);
+    expect(b.allow()).toBeNull();
+    now = 1999;
+    expect(b.allow()).toBeNull();
+    now = 2000;
+    expect(b.allow()).toEqual({ probe: true });
+  });
+
+  it('a call that started while closed and finishes after a trip cannot close the breaker or free the probe', () => {
+    let now = 0;
+    const b = new FalBillingBreaker(1000, () => now);
+    const early = b.allow()!;
+    b.trip('FAL_PAYMENT');
+    b.success(early);
+    expect(b.open).toBe(true);
+    now = 1000;
+    expect(b.allow()).toEqual({ probe: true });
+    b.settled(early);
+    expect(b.allow()).toBeNull(); // the real probe is still held
+  });
+
+  it('a probe that never settles expires after the cooldown', () => {
+    let now = 0;
+    const b = new FalBillingBreaker(1000, () => now);
+    b.trip('FAL_AUTH');
+    now = 1000;
+    expect(b.allow()).toEqual({ probe: true });
+    now = 1999;
+    expect(b.allow()).toBeNull();
+    now = 2000;
+    expect(b.allow()).toEqual({ probe: true });
   });
 });

@@ -23,7 +23,9 @@ separate compose project on the staging network. No production compose file, ima
 - **Same integration as the bench** (`harness/sf3d_arm.py`, image `roomscan-bench:0.3`), so its numbers carry over:
   - input: the best GEN crop, cut to the mask's rectangle + 3 %, with the mask as alpha, then `resize_foreground(0.85)` and SF3D's default camera;
   - output: the mesh straight from the triplane (no texture bake: **geometry only**), SF3D's own glTF export rotation, then the gravity correction.
-  - Model `stabilityai/stable-fast-3d` at revision `f0c9a8ff…`, code `Stability-AI/stable-fast-3d@ff21fc49`, the bench's Python pins.
+  - Model `stabilityai/stable-fast-3d` at revision `f0c9a8ff…`, code `Stability-AI/stable-fast-3d@ff21fc49`, and the Python versions of the bench image (`pip freeze` of `roomscan-bench:0.3`).
+  - SF3D's constructor also loads two sub-models by name: `facebook/dinov2-large` (Apache-2.0) and the open_clip weights `laion/CLIP-ViT-B-32-laion2B-s34B-b79K` (MIT). `fetch_weights` caches them too, and fails if their `main` is no longer the commit the bench ran.
+  - The build imports SF3D and its compiled extensions, so a broken dependency fails the build instead of the first job.
 - **Gravity correction, one owner.** The service undoes the phone's pitch (ARKit `cameraToWorld`): a rotation by −pitch about the export frame's −X.
   - This was checked against the bench's own corrected samples on **all 40 bench objects**: max difference 1.5e-8 (`tests/fixtures/gravity-parity.json` holds 3 of them).
   - The answer says `levelled: true`, and the worker adapter then skips its own `undoCameraPitch`. A client that answers raw samples still gets the correction in the worker. A TS test shows a levelled answer is not corrected twice.
@@ -33,6 +35,11 @@ separate compose project on the staging network. No production compose file, ima
   - It does **not** use the GPU-lease broker prototype, because that broker stops Ollama when VRAM is short.
   - A CUDA out-of-memory during a job (VRAM taken meanwhile) frees our memory and answers 503 `gpu_busy`.
   - One job at a time; at most `SF3D_MAX_PENDING` (8) waiting, more are refused at once.
+- **The cold load and the image check come before the VRAM gate.**
+  - The first job loads the model on the CPU (~77 s in the bench), and a bad image gets a 422; neither touches the GPU.
+  - Free VRAM is therefore measured right before the model moves to the GPU.
+  - A failed load answers 503 `model_unavailable` and is not retried for 5 minutes.
+  - Known cost: the CUDA context, a few hundred MB, stays allocated while the process runs.
 - **The model is not resident on the GPU.** It loads once into CPU RAM, moves to the GPU for a job, and moves back after `SF3D_IDLE_UNLOAD_S` (30 s) without a job. Ollama therefore gets its memory back between rooms.
 - **Weights and tokens are never in the image.**
   - The one-shot `fetch-weights` service (compose profile `fetch`) reads `HF_TOKEN` from the environment and downloads the pinned revision into the mounted cache.
@@ -68,17 +75,22 @@ Because fal's shapes are partly undocumented, the billing side is deliberately b
 **No paid call is retried after a billing failure.**
 - **Room latch.** The session's generator wrapper stops all further paid calls in that room. The PR-2 chain's best-of-4 would otherwise try the next view: with depth that is up to 4 calls per object.
 - **Worker latch.** The shared `FalBillingBreaker` stops paid calls in the whole worker for `ROOMSCAN_FAL_BREAKER_COOLDOWN_S` (1800 s). After that it lets exactly **one** probe through: a success reopens it, another failure closes it again.
+  - Only the probe's own result moves it. An inconclusive probe (5xx, network) starts a new cooldown, so a flaky fal never turns into a stream of probes. A call that started before a trip cannot close the breaker. A hung probe expires after one cooldown.
 - So a locked account costs at most one call per room and one per cooldown.
+- The latch needs one thing from the future fal generator: it must throw an error with a numeric `status` (`FalCallError`, or the SDK's `ApiError`). A wrapper that returns null on HTTP errors would silently disable it; the wiring PR must test this.
 - **Alert**: one `roomscan.fal_billing_alert` event per room latch (`{reason, breakerTrips}`), through the injected `onEvent` log sink.
 
 **Fallback order, per object of the cluster** (members too, each in its own box):
-1. SF3D. A background mesh already shown is reused, so there is no second GPU job. It must pass the same QA as a SAM 3D model.
+1. SF3D. It must pass the same QA as a SAM 3D model.
+   - A background mesh already shown is reused, and a background job still running for the object is shared: never a second GPU job.
+   - A busy GPU or a missing model stops SF3D for the rest of the cluster.
 2. Else the chain's own fallback: the representative's hull when the chain produced one, otherwise the box.
 
 The reason is recorded on the object (`fallbackReason`, or the box `reason`) and counted. Reasons are a fixed enum; fal's text never reaches a log, a metric or a room.
 
 **Other switch values and limits:**
-- `any` also sends other generator failures (5xx, empty, QA) to SF3D.
+- `any` also sends other generator failures (5xx, empty, QA) to SF3D. An object without a GEN view keeps PR-3's box: SF3D needs one too.
+- Under the legacy rollback the latch still works and the billing reason is recorded on every object of the cluster (members included), but SF3D is never used.
 - `off` is PR-3 behaviour: hull/box, with the billing reason still recorded and the latch still on.
 - SF3D results are **never** approved into the cross-user cache (`approve()` refuses `source: 'sf3d'`).
 
@@ -125,6 +137,11 @@ The PR-3 invariant (`baselineCalls` = the four exclusive buckets) still holds an
 
 ## Staging check (ai-server, 2026-11-23)
 See the PR description for the live numbers: build, health, VRAM gate, one bench object compared with the bench's own SF3D output.
+
+## Known limits (review, accepted)
+- A split or a detach re-previews the objects it moves with the box. Their background SF3D mesh is not recomputed until the next session.
+- The worker-wide breaker is worker-wide only if the wiring passes one shared `FalBillingBreaker`. Without it, each session has its own, and `ROOMSCAN_FAL_BREAKER_COOLDOWN_S` applies only to that default.
+- A queued job still runs after its client has timed out. The queue is bounded at 8, and the client never retries.
 
 ## Wiring (follow-up, not in this PR)
 - The worker job that runs `RoomGenSession` needs four things:

@@ -175,6 +175,33 @@ describe('RS-05 fal billing fallback', () => {
     }
   });
 
+  it("under ROOMSCAN_SF3D_FALLBACK=any an object without a GEN view keeps PR-3's box (no SF3D, no bogus reason)", async () => {
+    const objs = [syntheticObject({ id: 'lamp-1', category: 'lamp', size: [0.3, 1.5, 0.3], at: [0, 0], yaw: 0, embeddings: [embedding(5)], noGen: true })];
+    const s = await RoomGenSession.start(objs, { generate: falGen(objs, []), preview: sf3dLocalPreview(sf3dClient(objs), { hullCells: HULL }), hullCells: HULL }, { ...EAGER, sf3dFallback: 'any' }, CHAIN);
+    expect(s.state('lamp-1').outcome).toEqual({ status: 'box', reason: 'NO_GEN_VIEW' });
+    expect(Object.values(s.metrics().fallbacks.reasons).every((n) => Number.isFinite(n))).toBe(true);
+    expect(s.metrics().fallbacks.objects).toBe(0);
+  });
+
+  it('a busy GPU during a fallback is asked once, not once per member', async () => {
+    const objs = room();
+    const log: GenView[] = [];
+    const s = await RoomGenSession.start(objs, { generate: falGen(objs, [], () => LOCKED()), preview: sf3dLocalPreview(sf3dClient(objs, { log, busy: true }), { hullCells: HULL }), hullCells: HULL }, EAGER, CHAIN);
+    expect(log).toHaveLength(2); // one per cluster: the chairs, the table
+    expect(s.states().every((x) => x.outcome.status === 'box')).toBe(true);
+    expect(s.metrics().fallbacks).toMatchObject({ objects: 5, toBox: 5 });
+  });
+
+  it('a fallback while the background job for the same object is in flight shares that job', async () => {
+    const objs = room().slice(4);
+    const log: GenView[] = [];
+    const s = await RoomGenSession.start(objs, { generate: falGen(objs, [], () => LOCKED()), preview: sf3dLocalPreview(sf3dClient(objs, { log, delayMs: 40 }), { hullCells: HULL }), hullCells: HULL }, BG, CHAIN);
+    await s.onUserAction('table-1', 'edit');
+    await s.idle();
+    expect(log).toHaveLength(1);
+    expect(s.state('table-1').outcome).toMatchObject({ source: 'sf3d', fallbackReason: 'FAL_PAYMENT' });
+  });
+
   it('an SF3D fallback model is never contributed to the cross-user cache', async () => {
     const objs = room().slice(0, 1);
     const store = new InMemoryModelCache();

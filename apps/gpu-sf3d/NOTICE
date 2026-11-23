@@ -7,3 +7,6 @@ rotates the exported mesh to undo the phone camera's pitch; it exports geometry 
 Licence: https://huggingface.co/stabilityai/stable-fast-3d/blob/main/LICENSE.md - free for commercial use under USD 1M annual
 revenue with registration at https://stability.ai/community-license.
 Before production use, the licence requires the "Powered by Stability AI" notice on a related website, UI or documentation page.
+
+Sub-models loaded by SF3D (downloaded into the same cache, unmodified): facebook/dinov2-large (Apache License 2.0) and
+laion/CLIP-ViT-B-32-laion2B-s34B-b79K open_clip weights (MIT License).

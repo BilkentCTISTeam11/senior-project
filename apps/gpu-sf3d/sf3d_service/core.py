@@ -30,6 +30,16 @@ CODE_COMMIT = 'ff21fc491b4dc5314bf6734c7c0dabd86b5f5bb2'
 MAX_IMAGE_BYTES = 8 * 1024 * 1024
 MAX_MASK_PIXELS = 4096 * 4096
 MAX_POINTS = 20000
+MAX_IMAGE_PIXELS = 40_000_000
+LOAD_RETRY_S = 300
+
+# SF3D's constructor loads two sub-models from the Hugging Face hub by name (sf3d/models/tokenizers/image.py: Dinov2Model
+# "facebook/dinov2-large"; ClipBasedHeadEstimator: open_clip "ViT-B-32"/"laion2b_s34b_b79k"). They resolve "main" from the cache, so
+# fetch_weights downloads "main" and checks it is still the commit the bench ran.
+SUB_MODELS = (
+    ('facebook/dinov2-large', '47b73eefe95e8d44ec3623f8890bd894b6ea2d6c', ['config.json', 'model.safetensors']),  # Apache-2.0
+    ('laion/CLIP-ViT-B-32-laion2B-s34B-b79K', '1a25a446712ba5ee05982a381eed697ef9b435cf', ['open_clip_pytorch_model.bin']),  # MIT
+)
 
 
 class ServiceError(Exception):
@@ -39,6 +49,18 @@ class ServiceError(Exception):
         super().__init__(message)
         self.error_type = error_type
         self.status = status
+
+
+class OutOfMemory(Exception):
+    """Raised by a backend when CUDA ran out of memory mid-job (another process took VRAM after the gate). Defined here, not in
+    server.py: the service runs as `python -m sf3d_service.server`, so server.py is `__main__` and a class defined there would not
+    be the one the backend raises."""
+
+
+def encode_points(points) -> str:
+    """float32 little-endian xyz, base64 (what the worker's client decodes)."""
+    flat = [c for p in points for c in p]
+    return base64.b64encode(struct.pack(f'<{len(flat)}f', *flat)).decode()
 
 
 def busy(error_type: str, message: str) -> ServiceError:
@@ -118,6 +140,7 @@ class Request:
     mask: Mask
     camera_to_world: Optional[list]  # 16 floats, column-major (ARKit), or None = no gravity correction
     points: int
+    decoded: object = None  # the decoded image (backend.prepare)
 
 
 def _b64(value, what: str, limit: int) -> bytes:
@@ -269,7 +292,8 @@ class JobQueue:
 
 
 class Counters:
-    KEYS = ('requests', 'completed', 'invalid_input', 'insufficient_vram', 'gpu_busy', 'gpu_oom', 'model_unavailable', 'internal', 'unauthorized')
+    KEYS = ('requests', 'completed', 'invalid_input', 'too_large', 'empty_mesh', 'insufficient_vram', 'gpu_busy', 'gpu_unavailable', 'gpu_oom',
+            'model_unavailable', 'internal', 'unauthorized')
 
     def __init__(self):
         self._lock = threading.Lock()

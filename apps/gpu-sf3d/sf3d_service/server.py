@@ -12,7 +12,6 @@ Staging only (compose.staging.yml). Run: `python -m sf3d_service.server` (reads 
 """
 from __future__ import annotations
 
-import base64
 import json
 import logging
 import sys
@@ -29,24 +28,29 @@ MAX_BODY = core.MAX_IMAGE_BYTES * 2 + core.MAX_MASK_PIXELS * 2
 class Backend(Protocol):
     def free_vram_mb(self) -> int | None: ...
 
+    def prepare(self, req: core.Request) -> None:
+        """Before the VRAM gate: load the model into CPU RAM (the ~77 s cold start) and decode/check the image (422 on a bad one),
+        so the gate measures free VRAM right before the model moves to the GPU."""
+
     def reconstruct(self, req: core.Request) -> dict: ...
 
     def status(self) -> dict: ...
 
 
-class OutOfMemory(Exception):
-    """Raised by a backend when CUDA ran out of memory mid-job (another process took VRAM after the gate)."""
+OutOfMemory = core.OutOfMemory
+encode_points = core.encode_points
 
 
 def make_handler(cfg: core.Config, backend: Backend, queue: core.JobQueue, counters: core.Counters):
     gate = core.VramGate(backend.free_vram_mb, cfg.required_free_mb, cfg.max_wait_s, cfg.poll_s)
 
     def job(req: core.Request) -> dict:
+        backend.prepare(req)
         free = gate.wait()
         t0 = time.perf_counter()
         try:
             out = backend.reconstruct(req)
-        except OutOfMemory:
+        except core.OutOfMemory:
             counters.inc('gpu_oom')
             raise core.busy('gpu_busy', 'CUDA ran out of memory during the job (VRAM was taken meanwhile); not retried')
         out.setdefault('timings', {})['job_s'] = round(time.perf_counter() - t0, 3)
@@ -55,6 +59,7 @@ def make_handler(cfg: core.Config, backend: Backend, queue: core.JobQueue, count
 
     class Handler(BaseHTTPRequestHandler):
         server_version = 'renoda-gpu-sf3d'
+        timeout = 60  # a client that stops sending its body does not hold a thread forever
         sys_version = ''
 
         def log_message(self, fmt, *args):  # no request lines with headers or bodies in the log
@@ -115,13 +120,6 @@ def serve(cfg: core.Config, backend: Backend, host: str = '0.0.0.0') -> Threadin
     httpd = ThreadingHTTPServer((host, cfg.port), handler)
     httpd.daemon_threads = True
     return httpd
-
-
-def encode_points(points) -> str:
-    """float32 little-endian xyz, base64 (what the worker's client decodes)."""
-    import struct
-    flat = [c for p in points for c in p]
-    return base64.b64encode(struct.pack(f'<{len(flat)}f', *flat)).decode()
 
 
 def main() -> int:
