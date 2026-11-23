@@ -1,5 +1,6 @@
 import { Logger, Module } from '@nestjs/common';
 import { CatalogModule } from '../catalog/catalog.module';
+import { HomesModule } from '../homes/homes.module';
 import { ProductsService } from '../catalog/products.service';
 import { AppConfigService } from '../config/app-config.service';
 import { RateLimitModule } from '../rate-limit/rate-limit.module';
@@ -24,7 +25,7 @@ import { RoomDraftController } from './room-draft/room-draft.controller';
 import { RoomDraftService } from './room-draft/room-draft.service';
 
 @Module({
-  imports: [CatalogModule, RoomsModule, RateLimitModule],
+  imports: [CatalogModule, RoomsModule, RateLimitModule, HomesModule],
   controllers: [AiProposeController, RoomDraftController, ListingDraftController],
   providers: [
     AiClient, AiUsageService, AiLeaseService, CandidateQueryService, AiUserLimitsService, AiUserThrottlerGuard,

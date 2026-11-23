@@ -1,10 +1,11 @@
-import { effectiveRoom, itemDims, layoutUnreachableOpenings, withSnappedLayer } from '@keyif/scene-engine';
+import { designRulesMode, effectiveRoom, itemDims, layoutUnreachableOpenings, withSnappedLayer, type LayoutContext } from '@keyif/scene-engine';
 import { SceneDocumentSchema, type SceneDocument } from '@keyif/scene-schema';
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { EntitlementsService } from '../../entitlements/entitlements.service';
 import { InteractionType, type Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AppConfigService } from '../../config/app-config.service';
+import { HomesService } from '../../homes/homes.service';
 import { DesignsService } from '../../rooms/designs.service';
 import { AiLeaseService } from '../ai-lease.service';
 import { AiUsageService } from '../ai-usage.service';
@@ -13,6 +14,7 @@ import { AiError } from '../ai.errors';
 import { CandidateQueryService, displayText } from '../candidate-query.service';
 import { prepareBriefImages } from './brief-images';
 import { proposalInputHash } from './input-hash';
+import { buildLayoutContext } from './room-context';
 import { ProposalPipeline, type PipelineInput } from './pipeline';
 import { resolvePinned } from './pinned';
 import type { ProposeDto } from './propose.dto';
@@ -44,6 +46,7 @@ export function normaliseBrief(raw: string): string {
  */
 @Injectable()
 export class AiProposeService {
+  private readonly logger = new Logger(AiProposeService.name);
   constructor(
     private readonly designs: DesignsService,
     private readonly entitlements: EntitlementsService,
@@ -55,6 +58,7 @@ export class AiProposeService {
     private readonly pipeline: ProposalPipeline,
     private readonly prisma: PrismaService,
     private readonly config: AppConfigService,
+    private readonly homes: HomesService,
   ) {}
 
   async propose(userId: string, designId: string, dto: ProposeDto, closeSignal?: AbortSignal): Promise<ProposalResponse> {
@@ -184,11 +188,12 @@ export class AiProposeService {
       // From here on a client disconnect changes nothing: the proposal completes, is stored and charged, and the same
       // requestKey replays it.
       const operationId = newOperationId();
+      const roomContext = await this.roomContext(design.roomId, room);
       const input: PipelineInput = {
         roomId: design.roomId, userId, designId, baseVersion: dto.baseVersion, operationId, lease, startedAt,
         mode: dto.mode, brief, priceBand, allowMoveManual, pinned,
         ...(photos.images.length ? { images: photos.images } : {}),
-        room, working, stored, maxNewItems, styles: await this.styles.styles(), locale, catalogueCategories: await this.styles.categories(),
+        room, ...(roomContext ? { roomContext } : {}), working, stored, maxNewItems, styles: await this.styles.styles(), locale, catalogueCategories: await this.styles.categories(),
         existingSuggestions: dto.existingSuggestions !== false,
         ...(seatingGroupsEnabled() && dto.seatingIntent ? { seatingIntent: dto.seatingIntent } : {}),
         ...(moveItemIds ? { moveItemIds } : {}),
@@ -203,6 +208,20 @@ export class AiProposeService {
       return await this.finalize(userId, identity, operationId, core);
     } finally {
       await lease.release();
+    }
+  }
+
+  /**
+   * AI-31: the room's home context for the layout engine. With `AI_DESIGN_RULES=off` there is no read at all; a failed read never
+   * fails a proposal (the context is advisory), it only means none. The brief's room type is filled in by the pipeline.
+   */
+  private async roomContext(roomId: string, room: Parameters<typeof buildLayoutContext>[0]): Promise<LayoutContext | undefined> {
+    if (designRulesMode() === 'off') return undefined;
+    try {
+      return buildLayoutContext(room, await this.homes.contextForRoom(roomId));
+    } catch (error) {
+      this.logger.warn(`AI-31 room context unavailable for room ${roomId}: ${error instanceof Error ? error.message : String(error)}`);
+      return undefined;
     }
   }
 

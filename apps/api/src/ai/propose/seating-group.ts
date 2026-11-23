@@ -1,4 +1,4 @@
-import { BEDROOM_BED, BEDROOM_NIGHTSTAND, BEDROOM_WARDROBE, diningArchetypesWithReasons, evaluateBedroomLayout, evaluateDiningLayout, hasBedroomBed, evaluateSeatingLayout, seatingArchetypesWithReasons, type LayoutInput, type LayoutRequest, type ProductDims, type SeatingCandidate, type AccentTrace } from '@keyif/scene-engine';
+import { BEDROOM_BED, BEDROOM_NIGHTSTAND, BEDROOM_WARDROBE, diningArchetypesWithReasons, evaluateBedroomLayout, evaluateDiningLayout, hasBedroomBed, evaluateSeatingLayout, seatingArchetypesWithReasons, type LayoutContext, type LayoutInput, type LayoutRequest, type ProductDims, type SeatingCandidate, type AccentTrace } from '@keyif/scene-engine';
 import type { PlacedItem, RoomDocument, SceneDocument } from '@keyif/scene-schema';
 
 /**
@@ -112,6 +112,8 @@ export interface SeatingPlanArgs {
   generator: boolean;
   /** Take only the best N candidates into the trace. */
   traceTop?: number;
+  /** AI-31: the room context handed to the generators' `LayoutInput`. */
+  context?: LayoutContext;
 }
 
 const round = (n: number) => Math.round(n * 1000) / 1000;
@@ -133,6 +135,7 @@ export function planSeatingGroup(args: SeatingPlanArgs): SeatingPlan {
   const input: LayoutInput = {
     room: args.room, scene: args.working, products: args.products, fixtures: args.fixtures, requests: args.requests,
     relations: { zones: [], items: [] }, allowMoveManual: args.allowMoveManual ?? true, deviceTier: 'touch',
+    ...(args.context ? { context: args.context } : {}),
   };
   let generation: ReturnType<typeof seatingArchetypesWithReasons>;
   try { generation = seatingArchetypesWithReasons(input, { intent: args.requested }); } catch { return fallback('GENERATOR_ERROR'); }
@@ -216,6 +219,7 @@ function planDiningGroup(args: SeatingPlanArgs, base: { flag: true; requested: S
   const input: LayoutInput = {
     room: args.room, scene: args.working, products: args.products, fixtures: args.fixtures, requests: args.requests,
     relations: { zones: [], items: [] }, allowMoveManual: args.allowMoveManual ?? true, deviceTier: 'touch',
+    ...(args.context ? { context: args.context } : {}),
   };
   let generation: ReturnType<typeof diningArchetypesWithReasons>;
   try { generation = diningArchetypesWithReasons(input); } catch { return fallback('GENERATOR_ERROR', { group: 'dining' }); }

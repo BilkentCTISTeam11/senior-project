@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import type { LayoutContext } from '@keyif/scene-engine';
 import { RoomDocumentSchema, type RoomDocument, type SceneDocument, type PlacedItem, emptyScene } from '@keyif/scene-schema';
 import type { AiRequest } from '../../src/ai/ai.types';
 import { World, uuid, type WorldProduct } from '../../src/ai/propose/__fixtures__/world';
@@ -15,6 +16,8 @@ export interface BenchScene {
   id: string; flow: 'A' | 'B'; roomType: Brief['roomType']; room: RoomDocument; items: BenchItem[]; fixed: BenchItem[]; pins: string[];
   balconyOpeningIds: string[]; expectedReference: { source: string; poses: Record<string, [number, number, number]> } | null;
   script: string; expectedFailure: boolean; scriptedReplies?: Record<string, unknown[]>;
+  /** AI-31: the room context the API would resolve from the home (kitchen door, hallway link...). Absent = none. */
+  context?: LayoutContext;
 }
 export function loadScenes(): BenchScene[] {
   const scenes = JSON.parse(readFileSync(resolve(__dirname, 'fixtures/scenes.json'), 'utf8')) as BenchScene[];

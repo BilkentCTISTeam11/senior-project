@@ -26,6 +26,7 @@ export async function runScene(scene: BenchScene, traceEnabled = true, relationR
     pinned: scene.pins.map((key) => ({ id: key, categorySlug: catalogue[key]!.category, candidate: toCandidate(world.byId.get(key)!) })),
     lease: { subject: 'bench', renew: async () => undefined, release: async () => undefined }, maxNewItems: null, styles: ['modern'], existingSuggestions: false,
     ...(seatingIntent ? { seatingIntent } : {}),
+    ...(scene.context ? { roomContext: scene.context } : {}),
   };
   const started = performance.now();
   let core: Awaited<ReturnType<ProposalPipeline['run']>> | undefined, failure: string | null = null;

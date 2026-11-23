@@ -187,6 +187,21 @@ export interface HomeDetailView {
   updatedAt: string;
 }
 
+/** AI-31 section 3: what the layout engine needs to know about a room's place in its home (one read, see `contextForRoom`). */
+export interface RoomHomeContext {
+  roomType: RoomType | null;
+  spaceId: string;
+  connections: {
+    kind: ConnectionKind;
+    /** The opening id in OUR room's document (`openingAId` if our space is side A, `openingBId` if B); null when the link has none. */
+    ourOpeningId: string | null;
+    otherRoomType: RoomType | null;
+    /** `spaceBId = null`: the connection leads outside (entrance, balcony). */
+    outside: boolean;
+    stale: boolean;
+  }[];
+}
+
 /** What a room-side hook needs about the room's space, taken under the home lock (§5.3). */
 export interface LockedSpace {
   id: string;
@@ -477,6 +492,36 @@ export class HomesService {
   }
 
   // ───────────────────────── read (§5.4) ─────────────────────────
+
+  /**
+   * AI-31 section 3: the room's function and its connections, seen from this room. A constant number of queries (Prisma resolves the nested selects per
+   * relation level), the neighbours' room types come with it (no per-connection read). Null when the room has no HomeSpace (a standalone room). Interpreting the rows (door vs
+   * stair, stale, which openings are in the document) is `room-context.ts`'s job; this only reads.
+   */
+  async contextForRoom(roomId: string): Promise<RoomHomeContext | null> {
+    const space = await this.prisma.homeSpace.findUnique({
+      where: { roomId },
+      select: {
+        id: true,
+        roomType: true,
+        connectionsA: { orderBy: { id: 'asc' }, select: { kind: true, stale: true, openingAId: true, spaceBId: true, spaceB: { select: { roomType: true } } } },
+        connectionsB: { orderBy: { id: 'asc' }, select: { kind: true, stale: true, openingBId: true, spaceA: { select: { roomType: true } } } },
+      },
+    });
+    if (!space) return null;
+    return {
+      roomType: space.roomType,
+      spaceId: space.id,
+      connections: [
+        ...space.connectionsA.map((c) => ({
+          kind: c.kind, ourOpeningId: c.openingAId, otherRoomType: c.spaceB?.roomType ?? null, outside: c.spaceBId === null, stale: c.stale,
+        })),
+        ...space.connectionsB.map((c) => ({
+          kind: c.kind, ourOpeningId: c.openingBId, otherRoomType: c.spaceA.roomType, outside: false, stale: c.stale,
+        })),
+      ],
+    };
+  }
 
   async list(userId: string): Promise<HomeSummaryView[]> {
     await this.sweepUser(userId);

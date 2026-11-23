@@ -701,3 +701,40 @@ describe('isVilla (P3-7 S11a predicate)', () => {
     expect(isVilla(home({ buildingUnit: null }))).toBe(true);
   });
 });
+
+describe('HomesService.contextForRoom (AI-31)', () => {
+  const make = (space: unknown) => {
+    const prisma = { homeSpace: { findUnique: vi.fn(async () => space) } };
+    return { service: new HomesService(prisma as unknown as PrismaService), prisma };
+  };
+
+  it('null when the room has no HomeSpace', async () => {
+    const { service, prisma } = make(null);
+    await expect(service.contextForRoom('r1')).resolves.toBeNull();
+    expect(prisma.homeSpace.findUnique).toHaveBeenCalledTimes(1);
+  });
+
+  it('one query for the whole context; our opening id is openingAId on side A and openingBId on side B; spaceB null is outside', async () => {
+    const { service, prisma } = make({
+      id: 's1', roomType: 'DINING',
+      connectionsA: [
+        { kind: 'DOOR', stale: false, openingAId: 'a-kitchen', spaceBId: 'sk', spaceB: { roomType: 'KITCHEN' } },
+        { kind: 'DOOR', stale: false, openingAId: 'a-balcony', spaceBId: null, spaceB: null },
+        { kind: 'OPENING', stale: true, openingAId: null, spaceBId: 'sh', spaceB: { roomType: null } },
+      ],
+      connectionsB: [{ kind: 'STAIR', stale: false, openingBId: 'b-stair', spaceA: { roomType: 'HALLWAY' } }],
+    });
+    const out = await service.contextForRoom('r1');
+    expect(prisma.homeSpace.findUnique).toHaveBeenCalledTimes(1);
+    expect(prisma.homeSpace.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { roomId: 'r1' } }));
+    expect(out).toEqual({
+      roomType: 'DINING', spaceId: 's1',
+      connections: [
+        { kind: 'DOOR', ourOpeningId: 'a-kitchen', otherRoomType: 'KITCHEN', outside: false, stale: false },
+        { kind: 'DOOR', ourOpeningId: 'a-balcony', otherRoomType: null, outside: true, stale: false },
+        { kind: 'OPENING', ourOpeningId: null, otherRoomType: null, outside: false, stale: true },
+        { kind: 'STAIR', ourOpeningId: 'b-stair', otherRoomType: 'HALLWAY', outside: false, stale: false },
+      ],
+    });
+  });
+});

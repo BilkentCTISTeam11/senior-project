@@ -32,7 +32,7 @@ type PlanLimits = { aiDailyAttempts: number; aiMonthlyCostCapCents: number };
 const FREE: PlanLimits = { aiDailyAttempts: 10, aiMonthlyCostCapCents: 50 };
 const PREMIUM: PlanLimits = { aiDailyAttempts: 30, aiMonthlyCostCapCents: 200 };
 
-function make(opts: { placementLimit?: number | null; plan?: PlanLimits; planInLease?: PlanLimits; receipt?: () => unknown; run?: () => Promise<ProposalCore>; limits?: { daily?: () => void; monthly?: () => void }; design?: { version: number }; blocks?: boolean; pinned?: unknown[]; room?: unknown; evaluate?: () => unknown } = {}) {
+function make(opts: { placementLimit?: number | null; plan?: PlanLimits; planInLease?: PlanLimits; receipt?: () => unknown; run?: () => Promise<ProposalCore>; limits?: { daily?: () => void; monthly?: () => void }; design?: { version: number }; blocks?: boolean; pinned?: unknown[]; room?: unknown; evaluate?: () => unknown; homeCtx?: unknown } = {}) {
   const order: string[] = [];
   const design = { id: designId, roomId, version: opts.design?.version ?? 3, scene };
   const designs = {
@@ -64,12 +64,13 @@ function make(opts: { placementLimit?: number | null; plan?: PlanLimits; planInL
   const candidates = { pinnedFor: vi.fn(async () => { order.push('pinned'); return opts.pinned ?? []; }) };
   const pipeline = { run: vi.fn(async (_input: PipelineInput) => { order.push('run'); return (opts.run ?? (async () => core()))(); }) };
   const prisma = { aiProposalReceipt: { findUnique: vi.fn() }, interactionEvent: { create: vi.fn() } };
+  const homes = { contextForRoom: vi.fn(async (_roomId: string) => opts.homeCtx ?? null) };
   const service = new AiProposeService(
     designs as never, entitlements as never, candidates as never, leases as never, usage as never, limits as never,
     { styles: async () => ['modern'], categories: async () => ['lambader'] } as never, pipeline as never, prisma as never,
-    { get: () => false } as never,
+    { get: () => false } as never, homes as never,
   );
-  return { service, order, designs, entitlements, leases, lease, limits, pipeline, prisma, usage, receipts };
+  return { service, order, homes, designs, entitlements, leases, lease, limits, pipeline, prisma, usage, receipts };
 }
 
 describe('AiProposeService.propose', () => {
@@ -602,5 +603,48 @@ describe('AI-24 request-memory photos and receipt-only recovery', () => {
     h.prisma.aiProposalReceipt.findUnique.mockClear();
     await expect(h.service.proposalReceipt('other', designId, 'key-1')).rejects.toThrow('not owned');
     expect(h.prisma.aiProposalReceipt.findUnique).not.toHaveBeenCalled();
+  });
+});
+
+describe('AI-31: the room context', () => {
+  const before = process.env.AI_DESIGN_RULES;
+  afterEach(() => { if (before === undefined) delete process.env.AI_DESIGN_RULES; else process.env.AI_DESIGN_RULES = before; });
+  const homeCtx = { roomType: 'DINING', spaceId: 's1', connections: [{ kind: 'DOOR', ourOpeningId: 'door', otherRoomType: 'KITCHEN', outside: false, stale: false }] };
+
+  it('AI_DESIGN_RULES off (or unset): contextForRoom is never called and the pipeline gets no roomContext', async () => {
+    for (const value of [undefined, 'off']) {
+      if (value === undefined) delete process.env.AI_DESIGN_RULES; else process.env.AI_DESIGN_RULES = value;
+      const h = make({ homeCtx });
+      await h.service.propose('u1', designId, dto());
+      expect(h.homes.contextForRoom).not.toHaveBeenCalled();
+      expect(h.pipeline.run.mock.calls[0]![0]).not.toHaveProperty('roomContext');
+    }
+  });
+
+  it('shadow or active: one read for the design room, the context reaches the pipeline', async () => {
+    for (const value of ['shadow', 'active']) {
+      process.env.AI_DESIGN_RULES = value;
+      const h = make({ homeCtx });
+      await h.service.propose('u1', designId, dto());
+      expect(h.homes.contextForRoom).toHaveBeenCalledTimes(1);
+      expect(h.homes.contextForRoom).toHaveBeenCalledWith(roomId);
+      const ctx = h.pipeline.run.mock.calls[0]![0].roomContext!;
+      expect(ctx.roomType).toBe('DINING');
+      expect(ctx.openings.map((o) => o.id)).toEqual(world.room.openings.map((o) => o.id).sort());
+    }
+  });
+
+  it('a standalone room (no home) gives an all-unknown context; a failing read gives none and does not fail the proposal', async () => {
+    process.env.AI_DESIGN_RULES = 'shadow';
+    const standalone = make();
+    await standalone.service.propose('u1', designId, dto());
+    const ctx = standalone.pipeline.run.mock.calls[0]![0].roomContext!;
+    expect(ctx.roomType).toBeUndefined();
+    expect(ctx.openings.every((o) => o.leadsTo === 'unknown')).toBe(true);
+    expect(ctx.servingSources).toEqual([]);
+    const failing = make();
+    failing.homes.contextForRoom.mockRejectedValue(new Error('db down'));
+    await expect(failing.service.propose('u1', designId, dto())).resolves.toBeDefined();
+    expect(failing.pipeline.run.mock.calls[0]![0]).not.toHaveProperty('roomContext');
   });
 });

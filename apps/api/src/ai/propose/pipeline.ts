@@ -4,7 +4,7 @@ import {
   BAR_STOOLS, CURTAIN_CATEGORIES, hasImportance, importanceOf, keepWithImportance, LAYOUT_KIND_SLUGS, layoutUnreachableOpenings, LayoutRelationsSchema,
   createRuleCaches, designRulesMode, evaluateRules, ruleModes,
   footprintCorners, footprintOf, itemDims, openingHoleOf, placeAccents, roomOpenings, solveLayout,
-  type CostSummary, type LayoutInput, type LayoutRequest, type LayoutResult, type ProductDims, type ValidationResult,
+  type CostSummary, type LayoutContext, type LayoutInput, type LayoutRequest, type LayoutResult, type ProductDims, type ValidationResult,
 } from '@keyif/scene-engine';
 import { Logger } from '@nestjs/common';
 import { explainFit, explainNoSpace, fitArgument, type FitCode, type FitExplanation } from './fit-argument';
@@ -158,6 +158,11 @@ export interface PipelineInput {
   allowMoveManual: boolean;
   pinned: readonly PinnedProduct[];
   room: RoomDocument;
+  /**
+   * AI-31: the room's context (home function, door targets, serving sources). Resolved by the service only when `AI_DESIGN_RULES` is
+   * not `off`; absent means no context. The brief's room type fills `roomType` when it is undefined (`layoutContextOf`).
+   */
+  roomContext?: LayoutContext;
   /** What the editor shows now (the proposal is computed from it). */
   working: SceneDocument;
   /** The saved scene: the compatibility baseline for validation. */
@@ -212,6 +217,22 @@ function targetOf(slot: PlanSlot): { target?: SlotTarget } {
   };
   return Object.keys(target).length > 0 ? { target } : {};
 }
+
+/**
+ * AI-31: the `LayoutContext` every `LayoutInput` of this run carries. The room type is known to the service only from the home; the
+ * brief's (inside the pipeline) fills it when the home has none. Absent `roomContext` (flag `off`) stays absent.
+ */
+export function layoutContextOf(input: { roomContext?: LayoutContext }, brief: { roomType: Brief['roomType'] } | null): LayoutContext | undefined {
+  const context = input.roomContext;
+  if (!context || context.roomType || !brief) return context;
+  return { ...context, roomType: brief.roomType };
+}
+
+/** `{ context }` for a `LayoutInput` spread, or nothing (so a run without context builds byte-identical inputs). */
+const contextField = (input: { roomContext?: LayoutContext }, brief: { roomType: Brief['roomType'] } | null): { context?: LayoutContext } => {
+  const context = layoutContextOf(input, brief);
+  return context ? { context } : {};
+};
 
 /**
  * The strict price window of one slot (AI-07 seam S1, behaviour-neutral for callers). Objects: 0.3x to 1.25x the unit budget.
@@ -736,8 +757,9 @@ export class ProposalPipeline {
     const unpricedMine = evaluated.cost.unpriced.filter((id) => mine.has(id) || [...mine].some((m) => id.startsWith(m)));
     // AI-31: design rules on the final layout, for an observer only (dev/test/bench); `off` or no observer computes nothing. The
     // results never reach the response, a score or a candidate order, and `evaluateRules` cannot throw.
+    const roomContext = layoutContextOf(input, brief);
     const rules = this.ports.observe?.proposal && designRulesMode() !== 'off'
-      ? evaluateRules({ input: { room, scene, products: evaluated.dims, fixtures: new Map(), requests: [], relations: keptRelations ?? { items: [] } }, items: scene.items, caches: createRuleCaches() }, ruleModes())
+      ? evaluateRules({ input: { room, scene, products: evaluated.dims, fixtures: new Map(), requests: [], relations: keptRelations ?? { items: [] }, ...(roomContext ? { context: roomContext } : {}) }, items: scene.items, caches: createRuleCaches() }, ruleModes())
       : undefined;
     notifyTrace(this.ports.observe?.proposal, { operationId: input.operationId, phase: 'hard-check', finalScene: scene,
       hardCheck: { passed: blocks.length === 0 && unreachable.length === 0 && unpricedMine.length === 0,
@@ -827,7 +849,7 @@ export class ProposalPipeline {
       const { suggestions, stats } = await buildSuggestions({
         mode: input.mode, room: input.room, scene, dims: evaluated.dims, fixtures: snapshot.fixtures, existing: present, eligible,
         costLines: new Map(evaluated.cost.lines.map((l) => [l.itemId, l.unitPrice])), addedTotal, bandMax,
-        style: brief?.style ?? [], ...(brief?.roomType ? { roomType: brief.roomType } : {}), timeLeftMs: () => runner.timeLeftMs(),
+        style: brief?.style ?? [], ...(brief?.roomType ? { roomType: brief.roomType } : {}), ...contextField(input, brief), timeLeftMs: () => runner.timeLeftMs(),
       }, parsed.intents, {
         solve: (layoutInput) => this.ports.layout.run(layoutInput),
         candidatesFor: (slot, ctx) => this.ports.candidates.candidatesFor(slot, ctx),
@@ -1226,6 +1248,7 @@ export class ProposalPipeline {
       room: input.room, working: input.working, products: catalog.dims, fixtures: catalog.fixtures,
       requests: movedInstances.map((i) => ({ itemId: i.requestId, productId: i.productId, variantId: i.variantId, assetVersion: i.assetVersion, anchor: i.moved!.anchor, ...importanceOfInstance(i) })),
       requested: input.seatingIntent ?? 'auto', rearrangeOnly: instances.every((i) => i.moved), generator: seatingGeneratorEnabled(),
+      ...contextField(input, brief),
     });
     // Arm B (flag on, generator off): the ghost fix alone.
     if (plan.record.outcome === 'GENERATOR_OFF') return { ...(await this.arrangeAndSolveCore(runner, input, instances, fixed, catalog, brief, preSolveUnplaced, { ghostFixOnly: true })), seating: plan.record };
@@ -1345,6 +1368,7 @@ export class ProposalPipeline {
       room: input.room, working: withVirtual(input.working, virtual), products: catalog.dims, fixtures: catalog.fixtures,
       requests: members.filter((i) => virtualIds.has(i.requestId)).map((i) => ({ itemId: i.requestId, productId: i.productId, variantId: i.variantId, assetVersion: i.assetVersion, anchor: i.primaryAnchor, ...importanceOfInstance(i) })),
       requested, rearrangeOnly: true, allowMoveManual: false, generator: true,
+      ...contextField(input, brief),
     });
     if (!plan.committed) { preSolveUnplaced.push(...todayPre); return { ...today, seating: plan.record }; }
     const known = new Set([...input.working.items.map((i) => i.id), ...virtualIds]);
@@ -1536,6 +1560,7 @@ export class ProposalPipeline {
         room, scene: seating?.baseScene ?? input.working, products: catalog.dims, fixtures: catalog.fixtures, requests: built.requests,
         relations: built.relations, allowMoveManual: input.mode === 'PLACE_ONLY' && input.allowMoveManual, deviceTier: 'touch',
         ...(seating ? { dropMovedGhosts: true } : {}),
+        ...contextField(input, brief),
       };
       const timed = async (layoutInput: LayoutInput) => {
         const started = this.clock.now();

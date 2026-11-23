@@ -1,6 +1,6 @@
 import {
   detectGroups, itemDims, itemReferences, layoutUnreachableOpenings, LayoutRelationsSchema, productKind, validateScene,
-  type FixtureDims, type LayoutInput, type LayoutResult, type PlacementIssue, type ProductDims,
+  type FixtureDims, type LayoutContext, type LayoutInput, type LayoutResult, type PlacementIssue, type ProductDims,
 } from '@keyif/scene-engine';
 import type { PlacedItem, RoomDocument, SceneDocument, Vec3 } from '@keyif/scene-schema';
 import type { CandidateContext, CandidateResult, CandidateSlot, CompactCandidate } from '../candidate-query.types';
@@ -105,6 +105,8 @@ export interface SuggestionPorts {
 export interface SuggestionContext {
   mode: ProposeMode;
   room: RoomDocument;
+  /** AI-31: the room context, passed on to each single-item solve. */
+  context?: LayoutContext;
   /** The finished proposal scene (validated, no BLOCK issue). */
   scene: SceneDocument;
   dims: ReadonlyMap<string, ProductDims>;
@@ -225,7 +227,7 @@ export async function buildSuggestions(ctx: SuggestionContext, intents: readonly
           room: ctx.room, scene: union, products: dims, fixtures,
           requests: [{ itemId: item.id, productId: item.productId, variantId: item.variantId, assetVersion: item.assetVersion, anchor: item.anchor, priority: 5, essential: true }],
           relations: { zones: zone ? [{ id: zone.id, polygon: zone.polygon }] : [], items: [relation] },
-          allowMoveManual: true, deviceTier: 'touch',
+          allowMoveManual: true, deviceTier: 'touch', ...(ctx.context ? { context: ctx.context } : {}),
         });
       } catch { drop('SOLVE_ERROR'); continue; }
       const placed = result.placed.find((p) => p.id === item.id);
