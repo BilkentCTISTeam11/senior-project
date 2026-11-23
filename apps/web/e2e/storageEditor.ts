@@ -1,0 +1,192 @@
+import { expect, type Page } from '@playwright/test';
+
+/**
+ * CV3-09k shared helpers for the storage specs (`storage-editor.spec.ts`, `storage-perf.spec.ts`): a fresh user, room and design
+ * on the real API, store/R3F access through the page's own modules (as the kitchen specs do), the hub and wall-pick flow, and
+ * the screen point of a storage item for taps and drags. The stack must have both flags on and the `renoda-dolap` line seeded.
+ */
+export const stamp = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+
+export interface RoomSpec {
+  width?: number;
+  depth?: number;
+  ceilingHeight?: number;
+  name?: string;
+}
+
+export async function setup(page: Page, room: RoomSpec = {}) {
+  const registration = await page.request.post('/api/v1/auth/register', {
+    data: { name: 'Storage editor', email: `storage-editor-${stamp()}@test.local`, password: 'password123', privacyConsent: true },
+  });
+  expect(registration.ok()).toBeTruthy();
+  const { accessToken } = (await registration.json()) as { accessToken: string };
+  const headers = { Authorization: `Bearer ${accessToken}` };
+  const created = await page.request.post('/api/v1/rooms/rect', {
+    headers,
+    data: { name: room.name ?? 'Yatak odası', ceilingHeight: room.ceilingHeight ?? 2.6, width: room.width ?? 4, depth: room.depth ?? 3.5 },
+  });
+  expect(created.ok()).toBeTruthy();
+  const { id: roomId } = (await created.json()) as { id: string };
+  const design = await page.request.post('/api/v1/designs', { headers, data: { roomId, name: 'Dolap tasarımı' } });
+  const { id: designId } = (await design.json()) as { id: string };
+  await page.context().addInitScript((token) => {
+    if (!localStorage.getItem('keyif.auth')) localStorage.setItem('keyif.auth', JSON.stringify({ state: { accessToken: token }, version: 0 }));
+  }, accessToken);
+  return { designId, roomId, headers };
+}
+
+export async function openEditor(page: Page, designId: string, query = '') {
+  await page.goto(`/editor/${designId}${query}`);
+  await expect(page.getByTestId('editor')).toBeVisible();
+  await waitForR3f(page);
+}
+
+async function r3fReady(page: Page) {
+  return page.evaluate(async () => {
+    const resources = performance.getEntriesByType('resource').map((e) => e.name);
+    const url = resources.find((n) => n.includes('/@react-three_fiber.js'));
+    if (!url) return false;
+    const { _roots } = await import(/* @vite-ignore */ url);
+    return !!_roots.get(document.querySelector('canvas'))?.store.getState().scene;
+  });
+}
+
+export const waitForR3f = (page: Page) => expect.poll(() => r3fReady(page), { timeout: 30_000 }).toBe(true);
+
+/** Runs `fn` (a function body over `s`, the editor store) in the page. */
+export async function store<T>(page: Page, fn: string, arg?: unknown): Promise<T> {
+  return page.evaluate(
+    async ({ fn, arg }) => {
+      const resources = performance.getEntriesByType('resource').map((e) => e.name);
+      const { useEditorStore } = await import(/* @vite-ignore */ resources.find((n) => n.includes('/src/editor/editor.store.ts'))!);
+      return new Function('s', 'arg', fn)(useEditorStore, arg);
+    },
+    { fn, arg },
+  ) as Promise<T>;
+}
+
+/** The storage view store (open doors, drawers, sliding panels; view state, never the scene). */
+export async function viewStore<T>(page: Page, fn: string, arg?: unknown): Promise<T> {
+  return page.evaluate(
+    async ({ fn, arg }) => {
+      const resources = performance.getEntriesByType('resource').map((e) => e.name);
+      const { useStorageView } = await import(/* @vite-ignore */ resources.find((n) => n.includes('/src/editor/storageView.store.ts'))!);
+      return new Function('v', 'arg', fn)(useStorageView, arg);
+    },
+    { fn, arg },
+  ) as Promise<T>;
+}
+
+export const openItemIds = (page: Page) => viewStore<string[]>(page, 'return [...v.getState().order]');
+
+/** The storage runs of the scene: id, preset-bearing template types, member ids, member configs. */
+export const storageItems = (page: Page) =>
+  store<{ id: string; type: string; seedKey: string | null; runId: string | null; width: number; height: number; depth: number; options: Record<string, unknown>; interior: unknown }[]>(
+    page,
+    `const st = s.getState();
+     return st.scene.items.filter((i) => i.runId && String(st.templates.get(i.productId)?.moduleType ?? '').startsWith('STORAGE')).map((i) => ({
+       id: i.id, type: st.templates.get(i.productId).moduleType, seedKey: st.templates.get(i.productId).seedKey ?? null, runId: i.runId,
+       width: i.config.width, height: i.config.height, depth: i.config.depth, options: i.config.options ?? {}, interior: i.config.interior ?? null }));`,
+  );
+
+/** Hub → card → wall(s) → Devam → (setup edits by the caller) → Oluştur. Returns the sheet locator. */
+export async function openHub(page: Page) {
+  await page.getByRole('button', { name: 'Özelleştir' }).click();
+  await page.getByRole('menuitem', { name: 'Özel tasarım', exact: true }).click();
+  const hub = page.getByTestId('custom-design-hub');
+  await expect(hub).toBeVisible();
+  return hub;
+}
+
+export async function startStorage(page: Page, card: 'wardrobe' | 'bookcase' | 'tv' | 'vestiyer', wall: number) {
+  const hub = await openHub(page);
+  await hub.getByTestId(`hub-card-${card}`).click();
+  const sheet = page.getByTestId('storage-sheet');
+  await expect(sheet).toBeVisible();
+  await sheet.getByRole('button', { name: new RegExp(`^Duvar ${wall},`) }).click();
+  await sheet.getByTestId('storage-next').click();
+  return sheet;
+}
+
+/** The screen point of an item's front centre in CSS px. */
+export const screenOf = (page: Page, id: string) =>
+  page.evaluate(async (id) => {
+    const resources = performance.getEntriesByType('resource').map((e) => e.name);
+    const { _roots } = await import(/* @vite-ignore */ resources.find((n) => n.includes('/@react-three_fiber.js'))!);
+    const { useEditorStore } = await import(/* @vite-ignore */ resources.find((n) => n.includes('/src/editor/editor.store.ts'))!);
+    const canvas = document.querySelector('canvas')!;
+    const { camera } = _roots.get(canvas).store.getState();
+    const item = useEditorStore.getState().scene.items.find((i: { id: string }) => i.id === id);
+    const rect = canvas.getBoundingClientRect();
+    const V = camera.position.constructor;
+    const fx = Math.sin(item.rotationY), fz = Math.cos(item.rotationY);
+    const v = new V(item.position.x + (fx * item.config.depth) / 2, item.position.y + item.config.height / 2, item.position.z + (fz * item.config.depth) / 2).project(camera);
+    return { x: rect.left + ((v.x + 1) / 2) * rect.width, y: rect.top + ((1 - v.y) / 2) * rect.height };
+  }, id);
+
+/** The camera projection offset a phone sheet adds (0 once the sheet is closed). */
+export const viewOffset = (page: Page) =>
+  page.evaluate(async () => {
+    const resources = performance.getEntriesByType('resource').map((e) => e.name);
+    const { _roots } = await import(/* @vite-ignore */ resources.find((n) => n.includes('/@react-three_fiber.js'))!);
+    const camera = _roots.get(document.querySelector('canvas'))?.store.getState().camera;
+    return camera?.view?.enabled ? camera.view.offsetY : 0;
+  });
+
+async function press(page: Page, p: { x: number; y: number }, touch: boolean) {
+  if (touch) {
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: p.x, y: p.y, id: 1 }] });
+    await page.waitForTimeout(60);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await cdp.detach();
+  } else await page.mouse.click(p.x, p.y);
+}
+
+/** The screen point of the centre of the item's first front leaf (an open leaf has swung away from the closed front plane). */
+const leafPoint = (page: Page, id: string) =>
+  page.evaluate(async (id) => {
+    const resources = performance.getEntriesByType('resource').map((e) => e.name);
+    const { _roots } = await import(/* @vite-ignore */ resources.find((n) => n.includes('/@react-three_fiber.js'))!);
+    const canvas = document.querySelector('canvas')!;
+    const { camera, scene } = _roots.get(canvas).store.getState();
+    const rect = canvas.getBoundingClientRect();
+    let best: { x: number; y: number } | null = null;
+    scene.getObjectByName(`placed-item-${id}`)?.traverse((o: { name: string; isMesh?: boolean; geometry?: { boundingBox: unknown; computeBoundingBox(): void }; matrixWorld: unknown }) => {
+      if (best || !o.isMesh || o.name !== 'cabinet-front' || !o.geometry) return;
+      if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+      const box = (o.geometry.boundingBox as { clone(): { applyMatrix4(m: unknown): { getCenter(v: unknown): unknown } } }).clone().applyMatrix4(o.matrixWorld);
+      const c = box.getCenter(new camera.position.constructor()) as { project(c: unknown): { x: number; y: number } };
+      const v = c.project(camera);
+      best = { x: rect.left + ((v.x + 1) / 2) * rect.width, y: rect.top + ((1 - v.y) / 2) * rect.height };
+    });
+    return best;
+  }, id);
+
+/** Taps the item's front leaf (found in the scene, so it works open or closed) until `done()` holds. */
+export async function tapLeafUntil(page: Page, id: string, touch: boolean, done: () => Promise<boolean>) {
+  await expect.poll(() => viewOffset(page)).toBe(0);
+  for (let k = 0; k < 3; k++) {
+    const p = await leafPoint(page, id);
+    if (!p) return false;
+    await press(page, p, touch);
+    await page.waitForTimeout(200);
+    if (await done()) return true;
+  }
+  return false;
+}
+
+/** A tap (touch) or click (mouse) at the item's front centre, measured when the camera is at rest. */
+export async function tapItem(page: Page, id: string, touch: boolean) {
+  await expect.poll(() => viewOffset(page)).toBe(0);
+  let p = await screenOf(page, id);
+  await expect
+    .poll(async () => {
+      const q = await screenOf(page, id);
+      const moved = Math.hypot(q.x - p.x, q.y - p.y);
+      p = q;
+      return moved;
+    })
+    .toBeLessThan(0.5);
+  await press(page, p, touch);
+}
