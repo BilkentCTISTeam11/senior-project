@@ -164,12 +164,13 @@ The on-demand column **assumes** which objects the user edits or places (2 per r
   - the canonical frame;
   - a second account with a perturbed embedding and ±3 % size is asked, never accepted (also at score 1);
   - the 5-row cap;
-  - consent, duplicates becoming confirmations, own re-confirmation;
+  - consent; no automatic confirmation, even by a look-alike; own re-confirmation ignored;
   - purge rules and idempotence;
   - retention;
   - the content key.
 - `room-session.test.ts`:
-  - config defaults and rollback;
+  - config defaults and rollback; the preview switch;
+  - the race fixes: a cache choice during a call; a late preview after a split; a cache-QA detach of the representative; a model that fits nobody is not confirmed; a malformed contribution;
   - 4 chairs → 1 call, with copies checked against each box's true surface;
   - depth: 4 calls instead of 16, and dedupe off;
   - QA detach (wrong RoomPlan box), a member without GEN photos, the failed-representative rule, a user split;

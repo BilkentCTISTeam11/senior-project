@@ -314,6 +314,22 @@ describe('RS-04 room session: cross-user cache (ask only)', () => {
     invariant(s.metrics());
   });
 
+  it('a cached model that fits none of the objects is not confirmed; a malformed contribution is refused before anything changes', async () => {
+    const store = new InMemoryModelCache();
+    const models = await aliceContributes(store);
+    const wrong = syntheticObject({ id: 'b-chair-0', category: 'chair', size: chairSize, at: [5, 0], yaw: 0.3, embeddings: chairEmb(0), colourLab: [40, 5, 10], solid: [0.5, 0.35, 0.55] });
+    const s = await RoomGenSession.start([wrong], { generate: synthGen([wrong]), cache: { store, loadModel: async (e) => models.get(e.model.assetKey) ?? null }, hullCells: HULL }, CACHE_ON, CHAIN);
+    await expect(s.chooseCache('b-chair-0', { kind: 'entry', entryId }, { contributor: 'not-a-ref', consented: true, at: new Date() })).rejects.toThrow();
+    expect(s.state('b-chair-0').cacheOffer).not.toBeNull();
+    await s.chooseCache('b-chair-0', { kind: 'entry', entryId }, { contributor: bob, consented: true, at: new Date('2026-11-24T10:00:00Z') });
+    expect(store.contributions(entryId).map((c) => c.kind)).toEqual(['origin']);
+    expect(s.state('b-chair-0').outcome.status).toBe('preview');
+    expect(s.metrics()).toMatchObject({ cacheAccepted: 0, detachedByQa: 1, sam3dCalls: 0 });
+    await s.onUserAction('b-chair-0', 'edit');
+    expect(s.metrics().sam3dCalls).toBe(1);
+    invariant(s.metrics());
+  });
+
   it('approve stores nothing for a copy whose turn was not measured (no GEN photo)', async () => {
     const store = new InMemoryModelCache();
     const objs = room({ chairs: 1 });
