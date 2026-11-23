@@ -354,6 +354,8 @@ describe('§7.7 sanity examples (derived from the rates; review R16: about 26-27
     expect((p.mid * 1.2) / 100).toBeGreaterThan(31_000);
     expect((p.mid * 1.2) / 100).toBeLessThan(33_500);
     expect(p.high - p.low).toBe(2 * Math.round(p.mid * 0.2));
+    // The figure quoted in the spec (§7.7, 09j as-built); the line checks above are what derive it.
+    expect(p.mid).toBe(2_684_486); // 26.844,86 TL ≈ 26.845
   });
   it('sliding wardrobe, 2 panels, 1.80 x 2.50 x 0.65 m: about 33-35 k TL excl. KDV (about 41 k incl.)', () => {
     const interior: StorageInterior = {
@@ -375,6 +377,8 @@ describe('§7.7 sanity examples (derived from the rates; review R16: about 26-27
     // The sliding system costs more than the hinged one of the same width by the panel and track lines and the dearer carcass.
     const hingedMid = price(hinged, [plinth]).mid;
     expect(p.mid).toBeGreaterThan(hingedMid);
+    // The figure quoted in the spec (§7.7, 09j as-built).
+    expect(p.mid).toBe(3_493_603); // 34.936,03 TL ≈ 34.936
   });
 });
 
