@@ -25,7 +25,7 @@ const products = () => [...lineProducts(), ...storageProducts()];
 
 /** A storage run on wall 3 with a wardrobe and a bookcase: plinth, two modules. */
 function storageScene(withKitchen: boolean): SceneDocument {
-  const run: KitchenRun = { id: 'sr', kind: 'BASE', wall: { wallId: 'w3' }, fixedEnd: 'START', inset: 0, corners: {}, plinth: { height: 0.1, recess: 0.05 } };
+  const run: KitchenRun = { id: 'sr', kind: 'BASE', wall: { wallId: 'w3' }, fixedEnd: 'START', inset: 0, corners: {}, plinth: { height: 0.1, recess: 0.05, finish: 'mel-anthracite' } };
   const members = [
     { ...storageItem('gardirop-kapakli', 'sw', { x: 0.3, z: 0.4 }), runId: 'sr', runOffset: 0 },
     { ...storageItem('kitaplik', 'sb', { x: 0.3, z: 1.2 }), runId: 'sr', runOffset: 0.8 },

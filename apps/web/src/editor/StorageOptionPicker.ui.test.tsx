@@ -37,7 +37,7 @@ const target = (extra: Partial<KitchenPickerTarget> = {}): KitchenPickerTarget =
 beforeEach(async () => {
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
   i18n = await testI18n('tr');
-  const run: KitchenRun = { id: 'sr', kind: 'BASE', wall: { wallId: 'w3' }, fixedEnd: 'START', inset: 0, corners: {}, plinth: { height: 0.1, recess: 0.05 } };
+  const run: KitchenRun = { id: 'sr', kind: 'BASE', wall: { wallId: 'w3' }, fixedEnd: 'START', inset: 0, corners: {}, plinth: { height: 0.1, recess: 0.05, finish: 'mel-anthracite' } };
   const items = [
     { ...storageItem('gardirop-kapakli', 'sw', { x: 0.3, z: 0.4 }), runId: 'sr', runOffset: 0 },
     { ...storageItem('kitaplik', 'sb', { x: 0.3, z: 1.2 }), runId: 'sr', runOffset: 0.8 },
