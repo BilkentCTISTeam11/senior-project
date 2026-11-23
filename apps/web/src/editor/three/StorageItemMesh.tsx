@@ -173,10 +173,17 @@ export function StorageItemMesh({ item, plan, cutouts, fallback }: { item: Place
 
   // Tap on a front of the item that was already selected when the pointer went down toggles that group; the first tap on an
   // unselected item only selects it, and a drag still moves the module.
+  // The press is read on the canvas element in the capture phase, not from an R3F `onPointerDown`: a finger lands on the item's
+  // enlarged touch hit box first, which takes the press (and stops it) before this group sees it.
   const wasSelected = useRef(false);
-  const onPointerDown = () => {
-    wasSelected.current = useEditorStore.getState().selectedId === item.id;
-  };
+  useEffect(() => {
+    const dom = gl.domElement;
+    const down = () => {
+      wasSelected.current = useEditorStore.getState().selectedId === item.id;
+    };
+    dom.addEventListener('pointerdown', down, true);
+    return () => dom.removeEventListener('pointerdown', down, true);
+  }, [gl, item.id]);
   const onClick = (event: ThreeEvent<MouseEvent>) => {
     // R3F calls this once per intersection, nearest first: the in-run pick box (the module's envelope, flush with the fronts)
     // names no part, so it must not use up the tap; the front behind it comes next.
@@ -192,7 +199,7 @@ export function StorageItemMesh({ item, plan, cutouts, fallback }: { item: Place
 
   if (!active) return <>{fallback}</>;
   return (
-    <group name="storage-item" onPointerDown={onPointerDown} onClick={onClick}>
+    <group name="storage-item" onClick={onClick}>
       <primitive object={active.root} />
       {fill && <StorageFillLayer fill={fill} />}
     </group>

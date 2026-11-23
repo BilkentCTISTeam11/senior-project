@@ -276,12 +276,12 @@ describe('tap on a front', () => {
     expect(groupAtHit(carcass, 0, partAtFace)).toBeUndefined();
   });
 
-  it('toggles that group when the item was already selected at pointer down', async () => {
+  it('toggles that group when the item was already selected at pointer down (read on the canvas: a finger lands on the touch hit box first)', async () => {
     await mountScene(storageScene(wardrobe));
     const { mesh, faceIndex, group } = doorHit();
     useEditorStore.setState({ selectedId: 'w1' });
     await act(async () => {
-      handlers('w1').onPointerDown!({});
+      canvas.dispatchEvent(new Event('pointerdown'));
       handlers('w1').onClick!({ object: mesh, faceIndex, delta: 0 });
     });
     expect(view().open.w1!.groups[group]).toBe(true);
@@ -291,13 +291,13 @@ describe('tap on a front', () => {
     await mountScene(storageScene(wardrobe));
     const { mesh, faceIndex } = doorHit();
     await act(async () => {
-      handlers('w1').onPointerDown!({});
+      canvas.dispatchEvent(new Event('pointerdown'));
       useEditorStore.setState({ selectedId: 'w1' });
       handlers('w1').onClick!({ object: mesh, faceIndex, delta: 0 });
     });
     expect(view().open.w1).toBeUndefined();
     await act(async () => {
-      handlers('w1').onPointerDown!({});
+      canvas.dispatchEvent(new Event('pointerdown'));
       handlers('w1').onClick!({ object: mesh, faceIndex, delta: 30 });
     });
     expect(view().open.w1).toBeUndefined();
@@ -555,7 +555,7 @@ describe('one frame for the closed mesh, the open groups and the fill (review 09
     pickBox.userData.pickBox = true;
     useEditorStore.setState({ selectedId: 'w1' });
     await act(async () => {
-      props.onPointerDown!({});
+      canvas.dispatchEvent(new Event('pointerdown'));
       props.onClick!({ object: pickBox, faceIndex: 0, delta: 0 });
       props.onClick!({ object: mesh, faceIndex: range.start + 1, delta: 0 });
     });
