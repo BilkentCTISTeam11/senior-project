@@ -6,9 +6,12 @@ import { DoorClosed, DoorOpen } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { isEntryOpen, useStorageView } from './storageView.store';
 
-/** What the item opens: drawers only, sliding panels only, or doors (any hinged leaf, mixed included). */
+/**
+ * What the item opens: drawers only; sliding panels (a sliding wardrobe, its inner drawer bays included: the button slides a
+ * panel); or doors (any hinged leaf, mixed included).
+ */
 const nounOf = (kinds: readonly string[]): 'doors' | 'drawers' | 'panels' =>
-  kinds.every((k) => k === 'PULL') ? 'drawers' : kinds.every((k) => k === 'SLIDE') ? 'panels' : 'doors';
+  kinds.every((k) => k === 'PULL') ? 'drawers' : kinds.includes('SLIDE') && !kinds.includes('HINGE') ? 'panels' : 'doors';
 
 export function StorageOpenButton({ itemId }: { itemId: string }) {
   const { t } = useTranslation();

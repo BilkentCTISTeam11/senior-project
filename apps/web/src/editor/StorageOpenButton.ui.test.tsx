@@ -68,4 +68,16 @@ describe('StorageOpenButton', () => {
     useStorageView.getState().register('n1', g('HINGE'));
     await mount(<StorageOpenButton itemId="n1" />);
   });
+
+  it('a sliding wardrobe with drawer bays still opens panels; a hinged leaf with drawers opens doors', async () => {
+    const mixed = (...kinds: ('HINGE' | 'PULL' | 'SLIDE')[]) => kinds.map((kind, i) => ({ key: `g${i}`, kind, partKeys: [], zones: [] }));
+    for (const [kinds, noun] of [[['SLIDE', 'PULL', 'SLIDE'], 'panels'], [['HINGE', 'PULL'], 'doors']] as const) {
+      useStorageView.getState().register('n2', mixed(...kinds));
+      await mount(<StorageOpenButton itemId="n2" />);
+      expect(toggle()!.getAttribute('aria-label')).toBe(`editor.storage.openLabel.${noun}`);
+      await act(async () => root.unmount());
+      container.remove();
+    }
+    await mount(<StorageOpenButton itemId="n2" />);
+  });
 });
