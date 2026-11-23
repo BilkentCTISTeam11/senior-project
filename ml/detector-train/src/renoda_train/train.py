@@ -841,8 +841,9 @@ def _val_dhashes(private, annotation, images):
 
 
 def shared_compare(private, run_id, baseline_id, classes=None, *, device=None, experiment_factory=build_experiment,
-                   predictor=predict_dataset, draws=1000, min_images=sh.MIN_SHARED_IMAGES,
-                   min_fraction=sh.MIN_SHARED_FRACTION):
+                   predictor=predict_dataset, draws=1000, min_images=None,
+                   min_fraction=sh.MIN_SHARED_FRACTION, near_dup_limit=None, val_from=None, val_from_classes=None,
+                   class_floor=False):
     """Read-only like-for-like comparison of two runs on the val images both exports share (counts only).
 
     The class contract is relaxed only to "the first N classes agree"; both models are scored on N classes
@@ -850,7 +851,21 @@ def shared_compare(private, run_id, baseline_id, classes=None, *, device=None, e
     ground truth differs or they sit within dHash distance 10 of the other export's train images; a shared
     image present in either train.json, too many mismatches, too small a shared set or too many near
     duplicates stop the run. Writes only runs/<run>/shared-<baseline>.json (plus the train dHash cache).
+
+    `near_dup_limit` (fraction of the scored set, default `sh.MAX_NEAR_DUP_FRACTION`) is validated.
+    `val_from=<export>` (era9 C3) scores both models on that export's val.json instead of the vals'
+    intersection: eligible = public images carrying one of `val_from_classes` (names within the first N
+    classes, required; box or exhaustive id) plus every owner frame, scored on that export's own ground truth; a key in either run's train.json refuses the
+    run and dHash near duplicates of EACH run's train are dropped and counted. Output goes to
+    shared-<baseline>-valfrom.json. `class_floor=True` adds the per-class AP50 floor (`sh.class_floor`).
     """
+    if val_from is not None and (not val_from_classes or isinstance(val_from_classes, str)):
+        raise ValueError('InvalidEvaluationConfig')  # --val-from needs an explicit target class list
+    if val_from is None and val_from_classes:
+        raise ValueError('InvalidEvaluationConfig')
+    if min_images is None:  # the 1000-image floor is for the vals' intersection; val-from relies on `insufficient`
+        min_images = sh.MIN_SHARED_IMAGES if val_from is None else 1
+    limit = sh.MAX_NEAR_DUP_FRACTION if near_dup_limit is None else sh.check_near_dup_limit(near_dup_limit)
     private.startup()
     with offline():
         device = device or 'cuda'
@@ -859,11 +874,26 @@ def shared_compare(private, run_id, baseline_id, classes=None, *, device=None, e
         run, base = (_load_side(private, name) for name in (run_id, baseline_id))
         coco_a, coco_b = private.read_json(run['annotation']), private.read_json(base['annotation'])
         classes = classes if classes is not None else min(len(run['categories']), len(base['categories']))
-        first = sh.check_class_prefix(run['categories'], base['categories'], coco_a['categories'],
-                                      coco_b['categories'], classes)
+        if val_from is None:
+            first = sh.check_class_prefix(run['categories'], base['categories'], coco_a['categories'],
+                                          coco_b['categories'], classes)
+        else:
+            annotation_v = private.path('exports', safe_name(val_from), 'val.json')
+            coco_v = private.read_json(annotation_v)
+            first = sh.check_class_prefix(run['categories'], base['categories'], coco_v['categories'],
+                                          coco_v['categories'], classes)
         ids = {c['id'] for c in first}
-        by_a, by_b, shared, matching, mismatching = sh.select_shared(coco_a, coco_b, ids)
-        smaller = min(len(coco_a['images']), len(coco_b['images']))
+        if val_from is None:
+            by_a, by_b, shared, matching, mismatching = sh.select_shared(coco_a, coco_b, ids)
+            smaller = min(len(coco_a['images']), len(coco_b['images']))
+        else:
+            by_name = {c['name']: c['id'] for c in first}
+            if any(name not in by_name for name in val_from_classes):
+                raise ValueError('UnknownTargetClass')
+            eligible = sh.select_val_from(coco_v, {by_name[name] for name in val_from_classes})
+            shared = matching = [sh.image_key(image) for image in eligible]
+            mismatching, smaller = [], len(eligible)
+            by_v = dict(zip(shared, eligible))
         if not shared or sh.too_small(len(shared), smaller, min_images=min_images, min_fraction=min_fraction):
             raise ValueError('SharedSetTooSmall')
         leak = set(shared)
@@ -875,28 +905,52 @@ def shared_compare(private, run_id, baseline_id, classes=None, *, device=None, e
             raise ValueError('SharedGroundTruthMismatch')
         # Cross-export near duplicates: this export's val against the OTHER export's train images.
         duplicate = np.zeros(len(matching), dtype=bool)
-        for side, by_side, other in ((run, by_a, base), (base, by_b, run)):
-            other_train = _train_dhashes(private, run['root'], other['row']['export'])
-            for values in _val_dhashes(private, side['annotation'], [by_side[key] for key in matching]):
-                duplicate |= sh.near_duplicate_mask(values, other_train)
+        per_train = {}
+        if val_from is None:
+            for side, by_side, other in ((run, by_a, base), (base, by_b, run)):
+                other_train = _train_dhashes(private, run['root'], other['row']['export'])
+                for values in _val_dhashes(private, side['annotation'], [by_side[key] for key in matching]):
+                    duplicate |= sh.near_duplicate_mask(values, other_train)
+        else:  # one val for both: compare it with EACH run's own train and count both sides
+            hashed = _val_dhashes(private, annotation_v, [by_v[key] for key in matching])
+            for label, side in (('run_train', run), ('baseline_train', base)):
+                train_hashes = _train_dhashes(private, run['root'], side['row']['export'])
+                mask = np.zeros(len(matching), dtype=bool)
+                for values in hashed:
+                    mask |= sh.near_duplicate_mask(values, train_hashes)
+                per_train[label] = int(mask.sum())
+                duplicate |= mask
         kept = [key for key, drop in zip(matching, duplicate) if not drop]
-        images = dict(run_val=len(coco_a['images']), baseline_val=len(coco_b['images']), shared=len(shared),
-                      gt_mismatch=len(mismatching), near_dup_dropped=int(duplicate.sum()), scored=len(kept))
+        if val_from is None:
+            images = dict(run_val=len(coco_a['images']), baseline_val=len(coco_b['images']), shared=len(shared),
+                          gt_mismatch=len(mismatching), near_dup_dropped=int(duplicate.sum()), scored=len(kept))
+            report = private.path(run['root'] / f'shared-{safe_name(baseline_id)}.json')
+        else:
+            images = dict(val_from=len(coco_v['images']), eligible=len(eligible),
+                          owner=sum(image['source'] == 'owner' for image in eligible),
+                          near_dup_dropped=int(duplicate.sum()),
+                          near_dup_run_train=per_train['run_train'], near_dup_baseline_train=per_train['baseline_train'],
+                          scored=len(kept))
+            report = private.path(run['root'] / f'shared-{safe_name(baseline_id)}-valfrom.json')
         result = dict(run=run_id, baseline=baseline_id, classes=classes, images=images, status='stopped',
                       stop_reason=None)
-        report = private.path(run['root'] / f'shared-{safe_name(baseline_id)}.json')
-        if images['near_dup_dropped'] > sh.MAX_NEAR_DUP_FRACTION * len(shared):
+        if images['near_dup_dropped'] > limit * len(shared):
             result['stop_reason'] = 'near_duplicates_over_limit'
         elif sh.too_small(len(kept), smaller, min_images=min_images, min_fraction=min_fraction):
             raise ValueError('SharedSetTooSmall')
         else:
-            payload = sh.build_payload([by_a[key] for key in kept], sh.group_annotations(coco_a), first)
+            if val_from is None:
+                payload = sh.build_payload([by_a[key] for key in kept], sh.group_annotations(coco_a), first)
+                annotations = [run['annotation'], base['annotation']]
+            else:
+                payload = sh.build_payload([by_v[key] for key in kept], sh.group_annotations(coco_v), first)
+                annotations = [annotation_v, annotation_v]  # both models read the val-from export's images
             images['no_eligible_class'] = sum(not im['exhaustive_category_ids'] for im in payload['images'])
             predicted = []
-            for side in (run, base):
+            for side, annotation in zip((run, base), annotations):
                 with quiet_libraries():
                     model = _side_model(side, experiment_factory, device)
-                    predicted.append(predictor(private, model, side['annotation'], device=device,
+                    predicted.append(predictor(private, model, annotation, device=device,
                         input_size=tuple(side['contract']['input_size']), seed=side['row']['seed'],
                         payload=payload, restrict_classes=classes)[1])
                     del model
@@ -912,11 +966,27 @@ def shared_compare(private, run_id, baseline_id, classes=None, *, device=None, e
             paired = paired_image_compare(payload, None, None, seed=run['row']['seed'], draws=draws,
                                           max_undefined_fraction=MAX_UNDEFINED_DRAW_FRACTION, progress=progress,
                                           arrays=(arrays[0][chosen[0]], arrays[1][chosen[1]]))
+            per_class = paired.pop('per_class')
             result.update(status='scored', stop_reason=None, score_definition=dict(run=chosen[0], baseline=chosen[1]),
                           mean_ap50_by_score={score: dict(
                               run=mean_ap50_images(payload, None, arrays[0][score]),
                               baseline=mean_ap50_images(payload, None, arrays[1][score])) for score in SCORE_DEFINITIONS},
-                          per_class=paired.pop('per_class'), paired=paired)
+                          per_class=per_class, paired=paired)
+            if val_from is not None or class_floor:
+                sh.add_deltas(per_class)
+            if class_floor:
+                result['class_floor'] = sh.class_floor(per_class)
+            if val_from is not None:  # owner domain: the same images/GT, owner frames only, per-class AP50
+                owner_ids = {im['id'] for im in payload['images'] if im['source'] == 'owner'}
+                owner = dict(payload, images=[im for im in payload['images'] if im['id'] in owner_ids],
+                             annotations=[a for a in payload['annotations'] if a['image_id'] in owner_ids])
+                owner_paired = paired_image_compare(owner, None, None, seed=run['row']['seed'], draws=1,
+                    arrays=tuple(image_class_arrays(owner, predicted[i][chosen[i]]) for i in (0, 1)))
+                owner_class = owner_paired.pop('per_class')
+                sh.add_deltas(owner_class)
+                result['owner'] = dict(images=owner_paired['images'], classes_with_gt=owner_paired['classes_with_gt'],
+                                       ap50_run=owner_paired['ap50_run'], ap50_baseline=owner_paired['ap50_baseline'],
+                                       delta=owner_paired['delta'], per_class=owner_class)
         private.write_json(report, result)
         return result
 

@@ -3,6 +3,7 @@
 Everything here works on in-memory COCO dicts. Nothing is written to `exports/` or `eval/`.
 """
 
+import math
 from collections import defaultdict
 
 import numpy as np
@@ -12,6 +13,8 @@ MIN_SHARED_IMAGES = 1000
 MAX_MISMATCH_FRACTION = .02   # GT mismatches over the shared set
 MAX_NEAR_DUP_FRACTION = .05   # cross-export near duplicates over the shared set
 NEAR_DUP_DISTANCE = 10
+CLASS_FLOOR_MIN_BOXES = 50    # era9 C3: per-class collapse floor (shared val boxes)
+CLASS_FLOOR_MAX_DROP = .10    # AP50 drop vs the baseline that stops and needs an explanation
 
 
 def image_key(image):
@@ -111,3 +114,47 @@ def build_payload(images, grouped, categories):
             if annotation['category_id'] in ids:
                 annotations.append(dict(annotation, id=len(annotations) + 1, image_id=index))
     return dict(categories=[dict(c) for c in categories], images=payload_images, annotations=annotations)
+
+
+def check_near_dup_limit(value):
+    """A fraction in (0, 1]; bool, NaN and out-of-range values are refused."""
+    if (isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value)
+            or not 0 < value <= 1):
+        raise ValueError('InvalidEvaluationConfig')
+    return float(value)
+
+
+def select_val_from(coco, ids):
+    """Images of a val.json for `--val-from`: every owner frame, and each other image carrying a box or an
+    exhaustive id of one of the target classes (`ids`, category ids). Key order is the file's; duplicate keys are refused."""
+    grouped = group_annotations(coco)
+    chosen, seen = [], set()
+    for image in coco['images']:
+        key = image_key(image)
+        if key in seen:
+            raise ValueError('DuplicateSharedImage')
+        seen.add(key)
+        if (image['source'] == 'owner' or any(a['category_id'] in ids for a in grouped.get(image['id'], []))
+                or any(c in ids for c in image.get('exhaustive_category_ids', []))):
+            chosen.append(image)
+    return chosen
+
+
+def add_deltas(per_class):
+    """Adds `delta` (run minus baseline AP50) to each per-class row in place; None when either side is undefined."""
+    for row in per_class:
+        a, b = row['ap50_run'], row['ap50_baseline']
+        row['delta'] = None if a is None or b is None else a - b
+    return per_class
+
+
+def class_floor(per_class, *, min_boxes=CLASS_FLOOR_MIN_BOXES, max_drop=CLASS_FLOOR_MAX_DROP):
+    """Per-class collapse check: classes with >= `min_boxes` boxes whose AP50 fell by more than `max_drop`
+    against the baseline. Ids and numbers only; a breach is stop-and-explain, not an automatic verdict."""
+    breaches = []
+    for row in per_class:
+        a, b = row['ap50_run'], row['ap50_baseline']
+        if row['boxes'] >= min_boxes and a is not None and b is not None and round(b - a, 9) > max_drop:
+            breaches.append(dict(category_id=row['category_id'], boxes=row['boxes'], ap50_run=a,
+                                 ap50_baseline=b, drop=b - a))
+    return dict(min_boxes=min_boxes, max_drop=max_drop, breaches=breaches)

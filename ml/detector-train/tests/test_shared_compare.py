@@ -597,3 +597,242 @@ def test_ab_compare_still_refuses_different_exports_and_ab_side_is_unchanged(pri
                          experiment_factory=factory,
                          predictor=lambda private, model, annotation, **kw: (
                              world.val_new, {s: {} for s in SCORE_DEFINITIONS}, 0, [], 0))
+
+
+# -- era9 C3: --near-dup-limit ------------------------------------------------------------------
+
+def seven_percent_world(private):
+    world = World(private, count=100)
+    for index in range(7):  # 7 of 100 is 7 %: above the .05 default, under .08
+        plant(world, 'old' if index % 2 else 'new', index, f'dup{index}')
+    return world.build()
+
+
+def test_near_dup_limit_default_refuses_seven_percent_and_option_accepts_it(private_export):  # noqa: F811
+    world = seven_percent_world(private_export)
+    result, predictor = compare(world)
+    assert result['status'] == 'stopped' and result['stop_reason'] == 'near_duplicates_over_limit'
+    assert predictor.calls == []
+    result, predictor = compare(world, near_dup_limit=.08)
+    assert result['status'] == 'scored' and result['images']['near_dup_dropped'] == 7
+    # An explicit limit equal to the default behaves like the default.
+    assert compare(world, near_dup_limit=.05)[0]['status'] == 'stopped'
+
+
+def test_default_limit_still_reads_the_module_constant(private_export, monkeypatch):  # noqa: F811
+    world = seven_percent_world(private_export)
+    monkeypatch.setattr(shared_compare, 'MAX_NEAR_DUP_FRACTION', .08)
+    assert compare(world)[0]['status'] == 'scored'
+
+
+@pytest.mark.parametrize('value', [0, -.1, 1.5, float('nan'), float('inf'), True, '0.05', None.__class__])
+def test_near_dup_limit_is_validated(value):
+    with pytest.raises(ValueError, match='^InvalidEvaluationConfig$'):
+        shared_compare.check_near_dup_limit(value)
+    assert shared_compare.check_near_dup_limit(1) == 1.0
+
+
+def test_cli_wires_near_dup_limit_and_validates(monkeypatch, capsys):
+    seen = {}
+
+    class Private:
+        def startup(self):
+            pass
+
+    monkeypatch.setattr(cli, 'PrivateRoot', Private)
+    monkeypatch.setattr(train, 'shared_compare', lambda p, r, b, c, **o: seen.update(o, classes=c) or dict(status='scored'))
+    base = ['shared-compare', '--run', 'a', '--baseline', 'b']
+    assert cli.main(base) == 0 and seen == dict(classes=None)  # default: nothing extra is passed
+    assert cli.main(base + ['--near-dup-limit', '.08', '--val-from', 'exp', '--val-from-classes', 'a,b',
+                            '--class-floor']) == 0
+    assert seen == dict(classes=None, near_dup_limit=.08, val_from='exp', val_from_classes=['a', 'b'],
+                        class_floor=True)
+    assert cli.main(base + ['--val-from', 'exp']) == 1  # classes are required with --val-from
+    assert cli.main(base + ['--val-from-classes', 'a']) == 1
+    assert cli.main(base + ['--near-dup-limit', '2']) == 1
+    with pytest.raises(SystemExit):
+        cli.main(base + ['--near-dup-limit', 'x'])
+    capsys.readouterr()
+
+
+# -- era9 C3: --val-from ------------------------------------------------------------------------
+
+@pytest.fixture
+def home(tmp_path, monkeypatch):
+    monkeypatch.setenv('HOME', str(tmp_path / 'home'))
+    return tmp_path / 'home'
+
+
+class ValFrom:
+    """A 'new' run (6 classes) and 'old' run (5) plus an era9-style val export with public and owner frames."""
+
+    def __init__(self, private, home, public=60, owner=5):
+        self.private = private
+        self.world = World(private)
+        cats = self.world.cats_new
+        folder = home / 'renoda' / 'data' / 'public' / 'images'
+        folder.mkdir(parents=True, exist_ok=True)
+        self.paths = []
+        for i in range(public + owner):  # public frames live under the (HOME-relative) public root
+            if i < public:
+                pixels = np.random.default_rng(300 + i).integers(0, 255, (SIZE, SIZE, 3), dtype=np.uint8)
+                assert cv2.imwrite(str(folder / f'vf{i}.jpg'), pixels)
+                self.paths.append(str(folder / f'vf{i}.jpg'))
+            else:
+                self.paths.append(image_file(private, f'vf{i}', 300 + i))
+        images = [record(p, 700 + i, cats) for i, p in enumerate(self.paths)]
+        for i, image in enumerate(images):
+            image['source'] = 'owner' if i >= public else 'openimages'
+        # public image 3 carries no class of the first 5 at all (only class 6): not eligible; owner frames always are
+        images[3]['exhaustive_category_ids'] = [6]
+        annotations = [dict(id=i * 3 + k + 1, image_id=im['id'], category_id=c, bbox=[4, 4, 8, 8])
+                       for i, im in enumerate(images) for k, c in enumerate((1, 2)) if i != 3]
+        self.val = dict(categories=cats, images=images, annotations=annotations)
+
+    def build(self):
+        w = self.world
+        w.build()
+        folder = self.private.mkdir('exports', 'export-vf')
+        self.private.write_json(folder / 'val.json', self.val)
+        return self
+
+
+def compare_vf(vf, predictor=None, **options):
+    options.setdefault('val_from_classes', ['c0', 'c1'])
+    return compare(vf.world, predictor, val_from='export-vf', **options)
+
+
+def test_val_from_scores_eligible_and_owner_images_on_one_renumbered_payload(private_export, home):  # noqa: F811
+    vf = ValFrom(private_export, home).build()
+    result, predictor = compare_vf(vf, min_images=10)
+    assert result['status'] == 'scored' and result['classes'] == 5
+    assert result['images'] == dict(val_from=65, eligible=64, owner=5, near_dup_dropped=0, near_dup_run_train=0,
+                                    near_dup_baseline_train=0, scored=64, no_eligible_class=0)
+    new_call, old_call = predictor.calls
+    assert new_call['payload'] is old_call['payload']
+    assert [im['id'] for im in new_call['payload']['images']] == list(range(1, 65))
+    assert new_call['annotation'] == old_call['annotation']  # both models read the val-from export
+    assert vf.paths[3] not in [im['file_name'] for im in new_call['payload']['images']]
+    assert all(r['insufficient'] is (r['boxes'] < 20) and 'delta' in r for r in result['per_class'])
+    assert result['per_class'][0]['delta'] == result['per_class'][0]['ap50_run'] - result['per_class'][0]['ap50_baseline']
+    # Owner domain: the owner frames only, per class.
+    assert result['owner']['images'] == 5
+    assert result['owner']['per_class'][0]['boxes'] == 5 and result['owner']['per_class'][0]['insufficient']
+    assert 'delta_ci95' not in result['owner']
+    json.dumps(result, allow_nan=False)
+    assert private_export.read_json('runs', 'new', 'shared-old-valfrom.json') == result
+    assert not private_export.path('runs', 'new', 'shared-old.json').exists()
+
+
+@pytest.mark.parametrize('side', ['new', 'old'])
+def test_val_from_leaked_key_in_either_train_is_refused(private_export, home, side):  # noqa: F811
+    vf = ValFrom(private_export, home)
+    target = vf.world.train_new if side == 'new' else vf.world.train_old
+    target['images'][0]['file_name'] = vf.paths[10]
+    target['images'][0]['source'] = 'openimages'
+    vf.build()
+    with pytest.raises(ValueError, match='^SharedValLeak$'):
+        compare_vf(vf, min_images=10)
+
+
+@pytest.mark.parametrize('side,field', [('new', 'near_dup_run_train'), ('old', 'near_dup_baseline_train')])
+def test_val_from_near_duplicates_are_dropped_and_counted_per_side(private_export, home, side, field):  # noqa: F811
+    vf = ValFrom(private_export, home)
+    copy_path = private_export.path('vfdup.jpg')
+    shutil.copy(vf.paths[7], copy_path)
+    target = vf.world.train_new if side == 'new' else vf.world.train_old
+    target['images'].append(record(str(copy_path), 995, vf.world.cats_new if side == 'new' else vf.world.cats_old))
+    vf.build()
+    result, predictor = compare_vf(vf, min_images=10)
+    assert result['images'][field] == 1 and result['images']['near_dup_dropped'] == 1
+    assert result['images']['scored'] == 63
+    assert vf.paths[7] not in [im['file_name'] for im in predictor.calls[0]['payload']['images']]
+
+
+def test_val_from_respects_the_near_dup_limit(private_export, home):  # noqa: F811
+    vf = ValFrom(private_export, home)
+    for index in range(10):  # 10 of 64 eligible is over .05
+        copy_path = private_export.path(f'vfd{index}.jpg')
+        shutil.copy(vf.paths[10 + index], copy_path)
+        vf.world.train_old['images'].append(record(str(copy_path), 900 + index, vf.world.cats_old))
+    vf.build()
+    result, predictor = compare_vf(vf, min_images=10)
+    assert result['status'] == 'stopped' and predictor.calls == []
+    assert compare_vf(vf, min_images=10, near_dup_limit=.2)[0]['status'] == 'scored'
+
+
+def test_val_from_class_contract_and_size_checks(private_export, home):  # noqa: F811
+    vf = ValFrom(private_export, home)
+    vf.val['categories'] = copy.deepcopy(vf.val['categories'])
+    vf.val['categories'][1]['name'] = 'other'
+    vf.build()
+    with pytest.raises(ValueError, match='^SharedClassPrefixMismatch$'):
+        compare_vf(vf, min_images=10)
+    with pytest.raises(ValueError, match='^SharedSetTooSmall$'):
+        compare_vf(ValFrom(private_export, home).build(), min_images=100)
+
+
+# -- era9 C3: per-class AP50 floor --------------------------------------------------------------
+
+def test_class_floor_function_boundaries():
+    rows = [dict(category_id=1, boxes=50, ap50_run=.5, ap50_baseline=.61),   # drop .11 with 50 boxes: breach
+            dict(category_id=2, boxes=49, ap50_run=.0, ap50_baseline=.9),    # too few boxes
+            dict(category_id=3, boxes=80, ap50_run=.5, ap50_baseline=.6),    # exactly .10: not a breach
+            dict(category_id=4, boxes=80, ap50_run=None, ap50_baseline=None),
+            dict(category_id=5, boxes=80, ap50_run=.7, ap50_baseline=.1)]
+    floor = shared_compare.class_floor(rows)
+    assert [b['category_id'] for b in floor['breaches']] == [1]
+    assert (floor['min_boxes'], floor['max_drop']) == (50, .10)
+
+
+def test_class_floor_is_opt_in_and_reported(private_export):  # noqa: F811
+    world = World(private_export).build()
+    assert 'class_floor' not in compare(world)[0] and 'delta' not in compare(world)[0]['per_class'][0]
+    # new hits every box, old every other image: old AP50 below new, no drop of the run vs baseline
+    result, _ = compare(world, class_floor=True)
+    assert result['class_floor']['breaches'] == [] and 'delta' in result['per_class'][0]
+    # Run misses every box while the baseline hits them all: both classes with 60 boxes breach.
+    class RunMisses(Predictor):
+        def __call__(self, private, model, annotation, **kwargs):
+            self.calls.append(None)
+            payload = kwargs['payload']
+            hit = len(self.calls) == 2  # run (first call) misses, baseline hits
+            prepared = {im['id']: [(.9 if hit else .1, c['id'], (4., 4., 12., 12.) if hit else (9., 9., 15., 15.))
+                                   for c in payload['categories'][:2]] for im in payload['images']}
+            return payload, {score: prepared for score in SCORE_DEFINITIONS}, 0, [], len(payload['images'])
+
+    result, _ = compare(world, RunMisses(), class_floor=True)
+    assert [b['category_id'] for b in result['class_floor']['breaches']] == [1, 2]
+
+
+def test_val_from_needs_known_target_classes(private_export, home):  # noqa: F811
+    vf = ValFrom(private_export, home).build()
+    for bad in ([], ['nope'], ['c0', 'c5']):  # empty, unknown, outside the first 5 classes
+        with pytest.raises(ValueError, match='^(InvalidEvaluationConfig|UnknownTargetClass)$'):
+            compare_vf(vf, min_images=10, val_from_classes=bad)
+    with pytest.raises(ValueError, match='^InvalidEvaluationConfig$'):
+        compare(vf.world, val_from_classes=['c0'])  # classes without --val-from
+
+
+def test_val_from_excludes_a_public_image_with_only_non_target_classes(private_export, home):  # noqa: F811
+    vf = ValFrom(private_export, home)
+    image = vf.val['images'][5]
+    image['exhaustive_category_ids'] = [3]  # class c2 only
+    vf.val['annotations'] = [a for a in vf.val['annotations'] if a['image_id'] != image['id']]
+    vf.val['annotations'].append(dict(id=9999, image_id=image['id'], category_id=3, bbox=[4, 4, 8, 8]))
+    vf.build()
+    result, predictor = compare_vf(vf, min_images=10)
+    assert result['images']['eligible'] == 63
+    assert vf.paths[5] not in [im['file_name'] for im in predictor.calls[0]['payload']['images']]
+    wide, _ = compare_vf(vf, min_images=10, val_from_classes=['c0', 'c2'])
+    assert wide['images']['eligible'] == 64  # naming c2 brings it back
+
+
+def test_val_from_has_no_absolute_image_floor_by_default(private_export, home):  # noqa: F811
+    ValFrom(private_export, home).build()
+    result = train.shared_compare(private_export, 'new', 'old', None, device='cpu', experiment_factory=factory,
+                                  predictor=Predictor(), draws=20, val_from='export-vf', val_from_classes=['c0'])
+    assert result['status'] == 'scored'  # 64 images, far below the 1000 floor of the intersection mode
+    with pytest.raises(ValueError, match='^SharedSetTooSmall$'):
+        train.shared_compare(private_export, 'new', 'old', None, device='cpu', experiment_factory=factory,
+                             predictor=Predictor(), draws=20)  # the default mode keeps its floor

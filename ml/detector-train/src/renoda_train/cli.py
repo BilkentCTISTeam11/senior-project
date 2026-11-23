@@ -38,6 +38,10 @@ def parser():
     shared.add_argument('--run', required=True)
     shared.add_argument('--baseline', required=True)
     shared.add_argument('--classes', type=int, help='compare on the first N classes (default: the shorter model)')
+    shared.add_argument('--near-dup-limit', type=float, help='stop above this fraction of near duplicates (default .05)')
+    shared.add_argument('--val-from', help='score on this export\'s val.json (target-class public rows + owner frames)')
+    shared.add_argument('--val-from-classes', help='comma-separated target class names (required with --val-from)')
+    shared.add_argument('--class-floor', action='store_true', help='report per-class AP50 collapses (>= 50 boxes, drop > .10)')
     report = commands.add_parser('folds-report', allow_abbrev=False)
     report.add_argument('--runs', required=True, help='comma-separated fold run ids')
     report.add_argument('--out', required=True)
@@ -54,6 +58,11 @@ def main(argv=None):
         if getattr(args, 'classes_subset', None) is not None and args.classes_subset < 1:
             raise ValueError('InvalidEvaluationConfig')
         if getattr(args, 'classes', None) is not None and args.classes < 1:
+            raise ValueError('InvalidEvaluationConfig')
+        if args.command == 'shared-compare' and args.near_dup_limit is not None:
+            from .shared_compare import check_near_dup_limit
+            check_near_dup_limit(args.near_dup_limit)
+        if args.command == 'shared-compare' and bool(args.val_from) != bool(args.val_from_classes):
             raise ValueError('InvalidEvaluationConfig')
         with offline():
             private = PrivateRoot()
@@ -73,7 +82,15 @@ def main(argv=None):
                 result = train.ab_compare(private, args.run, args.baseline, args.split,
                                           classes_subset=args.classes_subset)
             elif args.command == 'shared-compare':
-                result = train.shared_compare(private, args.run, args.baseline, args.classes)
+                options = {}
+                if args.near_dup_limit is not None:
+                    options['near_dup_limit'] = args.near_dup_limit
+                if args.val_from:
+                    options['val_from'] = args.val_from
+                    options['val_from_classes'] = args.val_from_classes.split(',')
+                if args.class_floor:
+                    options['class_floor'] = True
+                result = train.shared_compare(private, args.run, args.baseline, args.classes, **options)
             elif args.command == 'folds-report':
                 from . import folds_report
                 result = folds_report.write_report(private, args.runs.split(','), args.out, partial=args.partial,
@@ -82,6 +99,8 @@ def main(argv=None):
                 result = train.status(private)
         print(json.dumps(result, allow_nan=False, separators=(',', ':')), flush=True)
         if args.command == 'shared-compare' and result.get('status') == 'stopped':
+            return 1
+        if args.command == 'shared-compare' and result.get('class_floor', {}).get('breaches'):
             return 1
         return 1 if result.get('stopped', 0) and args.command == 'fit' else 0
     except KeyboardInterrupt:

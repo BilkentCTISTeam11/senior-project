@@ -1,0 +1,159 @@
+{
+  "status": "era9a: new file for public.related; packaged related-classes.json is unchanged",
+  "classes": {
+    "sofa": [
+      "loveseat",
+      "sofa_bed",
+      "futon"
+    ],
+    "armchair": [
+      "recliner",
+      "rocking_chair"
+    ],
+    "chair": [
+      "recliner",
+      "rocking_chair",
+      "folding_chair",
+      "highchair",
+      "stool",
+      "bench"
+    ],
+    "wardrobe": [
+      "armoire"
+    ],
+    "bed": [
+      "bunk_bed",
+      "futon",
+      "sofa_bed"
+    ],
+    "table": [
+      "desk",
+      "coffee_table"
+    ],
+    "cabinet": [
+      "armoire",
+      "cupboard",
+      "dresser",
+      "file_cabinet"
+    ],
+    "television": [
+      "monitor_(computer_equipment) computer_monitor"
+    ],
+    "radiator": [
+      "towel_rack",
+      "heater",
+      "towel_radiator"
+    ],
+    "decoration": [
+      "vase",
+      "figurine"
+    ],
+    "small_appliance": [
+      "printer",
+      "speaker_(stero_equipment)"
+    ],
+    "desk": [
+      "table"
+    ],
+    "side_table": [
+      "table",
+      "coffee_table"
+    ],
+    "nightstand": [
+      "table",
+      "cabinet"
+    ],
+    "filing_cabinet": [
+      "cabinet",
+      "cupboard"
+    ],
+    "sideboard": [
+      "cabinet",
+      "cupboard",
+      "armoire",
+      "dresser"
+    ],
+    "office_chair": [
+      "chair",
+      "armchair"
+    ],
+    "monitor": [
+      "television_set"
+    ],
+    "towel_radiator": [
+      "radiator",
+      "heater",
+      "towel_rack"
+    ],
+    "vase": [
+      "figurine"
+    ],
+    "roller_blind": [
+      "curtain",
+      "shower_curtain"
+    ],
+    "printer": [
+      "blender",
+      "toaster",
+      "kettle",
+      "coffee_maker"
+    ],
+    "speaker": [
+      "blender",
+      "toaster",
+      "kettle",
+      "coffee_maker"
+    ],
+    "heater": [
+      "radiator",
+      "towel_rack",
+      "fireplace",
+      "stove",
+      "towel_radiator"
+    ],
+    "fan": [
+      "ceiling_fan"
+    ],
+    "ceiling_fan": [
+      "fan"
+    ],
+    "stool": [
+      "ottoman",
+      "footstool",
+      "chair",
+      "bench"
+    ],
+    "trash_can": [
+      "dumpster",
+      "bucket",
+      "laundry_basket",
+      "clothes_hamper",
+      "basket"
+    ],
+    "ottoman": [
+      "stool"
+    ],
+    "footstool": [
+      "stool"
+    ],
+    "bench": [
+      "stool",
+      "chair"
+    ],
+    "dumpster": [
+      "trash_can"
+    ],
+    "bucket": [
+      "trash_can"
+    ],
+    "laundry_basket": [
+      "trash_can"
+    ],
+    "clothes_hamper": [
+      "trash_can"
+    ],
+    "basket": [
+      "trash_can"
+    ]
+  }
+}
