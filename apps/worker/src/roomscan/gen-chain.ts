@@ -69,7 +69,8 @@ export interface ChainOptions {
   hullCells?: number;
 }
 
-function posed(views: readonly GenView[]): PosedView[] {
+/** The GEN views that carry a mask, as posed views (the input of the measured points). */
+export function posed(views: readonly GenView[]): PosedView[] {
   return views.flatMap((v) => (v.mask ? [{ cameraToWorld: v.meta.cameraToWorld, intrinsics: v.meta.intrinsics, mask: v.mask, ...(v.depth ? { depth: v.depth } : {}) }] : []));
 }
 
