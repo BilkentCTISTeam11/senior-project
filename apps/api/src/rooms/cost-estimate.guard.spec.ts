@@ -6,7 +6,8 @@ import { describe, expect, it } from 'vitest';
 /**
  * CV3-05a5a / 05a5d (spec §5.3, §5.5, §6; reviews M5, security M1-M4, m8): the reference-price estimate is opt-in
  * (`summarizeCost(..., { estimate: card })`) and the API never opts in: save and read responses, public shares and inquiry
- * snapshots carry no `estimate`. This is the source pin; the payload tests live in `kitchen-runs.e2e.ts` (HTTP),
+ * snapshots carry no `estimate`. CV3-09j: the same holds for the storage estimate (`estimateStorage`, the storage card, the
+ * storage price lines): the options argument stays `{ runLines }` only and the storage engine surface is unnamed in the API. This is the source pin; the payload tests live in `kitchen-runs.e2e.ts` (HTTP),
  * `sharing.views.spec.ts` and `budget.spec.ts`.
  *
  * It reads the code with the TypeScript compiler API (not regexes), so comments, string literals, aliased imports,
@@ -28,7 +29,7 @@ const files = (dir: string): string[] =>
 const ESTIMATE_LIKE = /estimate|cardversion|ratecard/i;
 /** The reference-price engine surface; the API may use none of it, except the explicit allow-list below. */
 const PRICE_ENGINE =
-  /^(referencePrice|ReferencePrice|ReferencePriceLine|ReferencePriceDelta|RateCardV1|RateCardV1Schema|RENODA_REFERENCE_CARD_V1|tierRate)$/;
+  /^(referencePrice|ReferencePrice|ReferencePriceLine|ReferencePriceBand|ReferencePriceDelta|RateCardV1|RateCardV1Schema|RENODA_REFERENCE_CARD_V1|tierRate|StorageRateCardV1|StorageRateCardV1Schema|StorageRateModuleTypeSchema|StorageFrontStyleSchema|RENODA_STORAGE_REFERENCE_CARD_V1|isDraftStorageCard|storageModuleLine|storagePlinthKurus)$/;
 /** CV3-05a5a: admin write-time validation of config-line option tiers. The only API use of the reference card. */
 const PRICE_ENGINE_ALLOWED: Record<string, readonly string[]> = {
   'config-lines/config-lines.service.ts': ['RENODA_REFERENCE_CARD_V1', 'lineOptionsPriceIssues'],
@@ -244,6 +245,32 @@ describe('API cost summaries stay estimate-free', () => {
       expect(optionsAreRunLinesOnly(s.calls[0]!.options)).toBe(false);
       expect(optionsAreRunLinesOnly(s.calls[1]!.options)).toBe(true);
       expect(s.calls[2]!.spread).toBe(true);
+    });
+    it('flags the storage estimate: the `estimateStorage` option, the storage card and the storage price helpers (CV3-09j)', () => {
+      const withStorage = run(
+        `import { summarizeCost } from 'x'; summarizeCost(s, p, r, t, d, { runLines, estimateStorage: card });`,
+      );
+      expect(optionsAreRunLinesOnly(withStorage.calls[0]!.options)).toBe(false);
+      expect(withStorage.estimateNames).toEqual(['estimateStorage']);
+      const both = run(
+        `import { summarizeCost } from 'x'; summarizeCost(s, p, r, t, d, { runLines, estimate: kitchen, estimateStorage: card });`,
+      );
+      expect(optionsAreRunLinesOnly(both.calls[0]!.options)).toBe(false);
+      expect(
+        run(
+          `import { RENODA_STORAGE_REFERENCE_CARD_V1, type StorageRateCardV1, isDraftStorageCard, StorageRateCardV1Schema } from 'x';`,
+        ).priceEngine,
+      ).toEqual([
+        'RENODA_STORAGE_REFERENCE_CARD_V1',
+        'StorageRateCardV1',
+        'isDraftStorageCard',
+        'StorageRateCardV1Schema',
+      ]);
+      // A storage band or card version carried into a payload is an estimate-like name too.
+      expect(
+        run(`const body = { storageEstimate: 1, storageRateCard: 2, estimate: { storage: { cardVersion: 'x' } } };`)
+          .estimateNames.sort(),
+      ).toEqual(['cardVersion', 'estimate', 'storageEstimate', 'storageRateCard']);
     });
     it('flags the price engine surface', () => {
       expect(run(`import { referencePrice, type RateCardV1 } from 'x';`).priceEngine).toEqual([
