@@ -6,6 +6,8 @@ import { CATALOG, LINE, lineMember } from './parts.testkit';
 import { rectRoom, sceneOf } from './runs.testkit';
 import { frontHeightMm, optionTier, priceDelta, referencePrice, tierRate, toMm } from './referencePrice';
 import type { RunCostLine } from './runCost';
+import { referencePrice as referencePricePre09j } from './referencePrice.pre09j.testkit';
+import { RENODA_STORAGE_REFERENCE_CARD_V1 as STORAGE_CARD } from '@keyif/scene-schema';
 
 interface Look { front?: string; handle?: string; carcass?: string }
 /** A run member of `product` at `width` with the given finish ids. */
@@ -333,5 +335,34 @@ describe('summarizeCost estimate', () => {
   });
   it('without templates the estimate is empty (nothing to tier or size)', () => {
     expect(summarizeCost(sc, products, room, undefined, undefined, { estimate: CARD }).estimate).toMatchObject({ mid: 0, lines: [] });
+  });
+});
+
+// ───────────────────────────── CV3-09j: kitchen output unchanged (differential against the pre-09j function) ─────────────────────────────
+
+describe('kitchen-only scenes price byte-identically to the pre-09j referencePrice', () => {
+  const golden: [string, PlacedItem[], RunCostLine[]][] = [
+    ['A', row([['base', 0.4], ['drawer', 0.6], ['sink', 0.8], ['base', 0.6], ['wall', 0.6]], { front: 'white-matt', handle: 'bar-steel', carcass: 'white' }),
+      [worktopLine(3, 'white-stone', { plinth: { finish: null, lengthM: 3, returns: 0 } })]],
+    ['B', row([['cornerL', 0.9], ['drawer', 0.6], ['filler', 0.1], ['wallCorner', 0.6], ['fridge', 0.6]], { front: 'oak-light', handle: 'bar-black', carcass: 'anthracite' }),
+      [worktopLine(4.2, 'black-compact', { plinth: { finish: null, lengthM: 4.2, returns: 0 } }), { runId: 'w', kind: 'WALL', lineId: 'renoda', cornice: { finish: null, lengthM: 4.2, heightM: 0.06 } }]],
+    ['C', row([['cornerL', 0.9], ['drawer', 0.8], ['sink', 0.8], ['tallOven', 0.6], ['fridge', 0.6], ['wall', 0.6]], { front: 'lake-green-deep', handle: 'gola', carcass: 'black-matt' }),
+      [worktopLine(5.4, 'porcelain-marble', { plinth: { finish: null, lengthM: 5.4, returns: 0 } }), { runId: 'w', kind: 'WALL', lineId: 'renoda', cornice: { finish: null, lengthM: 5.4, heightM: 0.06 } }]],
+    ['odd widths, unknown finishes', [mod('x', 'base', 0.457, { front: 'nope', handle: 'nope' }), mod('y', 'drawer', 0.333)], [worktopLine(0.79, null)]],
+    ['empty', [], []],
+  ];
+  for (const [name, items, runLines] of golden) {
+    it(`${name}: identical with the kitchen card alone and with the storage card too`, () => {
+      const before = JSON.stringify(referencePricePre09j(scene(items), CATALOG, runLines, CARD));
+      expect(JSON.stringify(referencePrice(scene(items), CATALOG, runLines, CARD))).toBe(before);
+      expect(JSON.stringify(referencePrice(scene(items), CATALOG, runLines, CARD, STORAGE_CARD))).toBe(before);
+    });
+  }
+  it('summarizeCost: the kitchen-only estimate is identical with and without the storage card', () => {
+    const sc = sceneOf(golden[0]![1], []);
+    const a = summarizeCost(sc, new Map(), rectRoom(4, 3), CATALOG, undefined, { estimate: CARD });
+    const b = summarizeCost(sc, new Map(), rectRoom(4, 3), CATALOG, undefined, { estimate: CARD, estimateStorage: STORAGE_CARD });
+    expect(JSON.stringify(b)).toBe(JSON.stringify(a));
+    expect(JSON.stringify(a.estimate)).toBe(JSON.stringify(referencePricePre09j(sc, CATALOG, a.runLines ?? [], CARD)));
   });
 });
