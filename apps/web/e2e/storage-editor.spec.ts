@@ -336,3 +336,21 @@ test('save and reload: the storage run is back, closed and editable; opening it 
   await expect(group.getByTestId('cost-estimate-disclaimer')).toContainText('bağlayıcı değildir');
   await expect(group.getByTestId('cost-estimate-range')).toContainText('₺');
 });
+
+test('with storage off the Özel tasarım entry opens the kitchen sheet and offers no storage cards', async ({ page }) => {
+  test.setTimeout(100_000);
+  const { designId } = await setup(page);
+  await page.route(`**/api/v1/designs/${designId}`, async (route) => {
+    if (route.request().method() !== 'GET') return route.continue();
+    const response = await route.fetch();
+    const body = (await response.json()) as { features?: Record<string, boolean> };
+    await route.fulfill({ response, json: { ...body, features: { ...body.features, customStorage: false } } });
+  });
+  await openEditor(page, designId);
+  await page.getByRole('button', { name: 'Özelleştir' }).click();
+  await page.getByRole('menuitem', { name: 'Özel tasarım', exact: true }).click();
+  // The kitchen sheet opens as before (not the hub): no storage cards.
+  await expect(page.getByTestId('kitchen-sheet')).toBeVisible();
+  await expect(page.getByTestId('custom-design-hub')).toHaveCount(0);
+  await expect(page.getByTestId('hub-card-wardrobe')).toHaveCount(0);
+});
