@@ -144,7 +144,7 @@ async function press(page: Page, p: { x: number; y: number }, touch: boolean) {
 }
 
 /** The screen point of the centre of the item's first front leaf (an open leaf has swung away from the closed front plane). */
-const leafPoint = (page: Page, id: string) =>
+export const leafPoint = (page: Page, id: string) =>
   page.evaluate(async (id) => {
     const resources = performance.getEntriesByType('resource').map((e) => e.name);
     const { _roots } = await import(/* @vite-ignore */ resources.find((n) => n.includes('/@react-three_fiber.js'))!);

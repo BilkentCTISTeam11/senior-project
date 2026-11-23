@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { keepModuleEntries } from './moduleEntries';
-import { openEditor, openItemIds, setup, startStorage, storageItems, store, tapItem, tapLeafUntil, viewStore } from './storageEditor';
+import { openEditor, openItemIds, setup, startStorage, leafPoint, storageItems, store, tapItem, tapLeafUntil, viewStore, viewOffset } from './storageEditor';
 
 test.beforeEach(keepModuleEntries);
 
@@ -234,3 +234,61 @@ for (const ceilingHeight of [2.4, 2.6]) {
     expect(Math.max(...Object.values(heights))).toBeLessThan(ceilingHeight);
   });
 }
+
+const transitionFrames = (page: Page) =>
+  page.evaluate(() => (window as unknown as { __storagePerf?: { transitions: { count: number } } }).__storagePerf?.transitions.count ?? 0);
+const near = (a: { x: number; y: number } | null, b: { x: number; y: number } | null) => !!a && !!b && Math.hypot(a.x - b.x, a.y - b.y) < 0.5;
+
+test('reduced motion: an open or close is reached at once (no animated frames); without it the transition runs for several frames', async ({ page }) => {
+  test.setTimeout(150_000);
+  const { designId } = await setup(page);
+  await openEditor(page, designId, '?perf=1');
+  const [first] = await createWardrobe(page);
+  await expect.poll(() => viewOffset(page)).toBe(0);
+  const toggle = () => viewStore(page, 'v.getState().toggleItem(arg)', first!.id);
+  // Normal motion: a 350 ms swing is drawn over several frames and ends at a different place than it started.
+  const closedAt = await leafPoint(page, first!.id);
+  let before = await transitionFrames(page);
+  await toggle();
+  await page.waitForTimeout(1500);
+  const animated = (await transitionFrames(page)) - before;
+  expect(animated).toBeGreaterThanOrEqual(2);
+  expect(near(closedAt, await leafPoint(page, first!.id))).toBe(false);
+  await toggle();
+  await page.waitForTimeout(1500);
+  // Reduced motion: no duration, so no animated frames are sampled, and the leaf has not moved from where it ends.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  before = await transitionFrames(page);
+  await toggle();
+  await page.waitForTimeout(300);
+  const instantOpen = await leafPoint(page, first!.id);
+  await page.waitForTimeout(1200);
+  expect(near(instantOpen, await leafPoint(page, first!.id)), 'open at once').toBe(true);
+  await toggle();
+  await page.waitForTimeout(300);
+  const instantClosed = await leafPoint(page, first!.id);
+  await page.waitForTimeout(1200);
+  expect(near(instantClosed, await leafPoint(page, first!.id)), 'closed at once').toBe(true);
+  expect((await transitionFrames(page)) - before).toBeLessThanOrEqual(2);
+  expect(await openItemIds(page)).toEqual([]);
+});
+
+test('open items are capped (phone 2, desktop 6): opening one more closes the oldest', async ({ page }, info) => {
+  test.setTimeout(150_000);
+  const phone = info.project.name === 'mobile';
+  const { designId } = await setup(page, { width: 6 });
+  await openEditor(page, designId);
+  await createWardrobe(page, 1);
+  const ids = (await storageItems(page)).map((i) => i.id);
+  expect(ids.length).toBeGreaterThanOrEqual(5);
+  for (const id of ids.slice(0, 3)) await viewStore(page, 'v.getState().toggleItem(arg)', id);
+  const cap = phone ? 2 : 6;
+  await expect.poll(() => openItemIds(page)).toEqual(ids.slice(0, 3).slice(-cap));
+  if (!phone) {
+    for (const id of ids.slice(3, 6)) await viewStore(page, 'v.getState().toggleItem(arg)', id);
+    await expect.poll(async () => (await openItemIds(page)).length).toBe(Math.min(6, ids.length));
+  }
+  // "Hepsini kapat" is not needed to recover: toggling an open item closes it.
+  await viewStore(page, 'v.getState().closeAll()');
+  await expect.poll(() => openItemIds(page)).toEqual([]);
+});
