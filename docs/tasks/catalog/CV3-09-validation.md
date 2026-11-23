@@ -31,11 +31,11 @@ not touched.
 | scene-schema unit | 518 passed |
 | scene-engine unit | 8 189 passed |
 | api unit | 3 970 passed |
-| web unit (vitest, e2e excluded) | 6 746 passed, 3 skipped |
+| web unit (vitest, e2e excluded) | 6 747 passed, 3 skipped (review: +1 open-button label test) |
 | API e2e `apps/api/test/storage-scene.e2e.ts` (new, 6 tests) | 6 passed on `keyif_cv3_09k_api_e2e` |
-| Playwright `e2e/storage-editor.spec.ts` (new, 11 tests x 2 projects, one worker, final run) | 22 passed (mobile 11, desktop 11) |
+| Playwright `e2e/storage-editor.spec.ts` (new, 12 tests x 2 projects after review, one worker, final run) | 23 passed, 1 skipped (its own project skip) |
 | Playwright `e2e/storage-perf.spec.ts` (new, 1 test x 2 projects) | 2 passed (the numbers are in section 3) |
-| Existing `kitchen-editor.spec.ts` + `kitchen-runs.spec.ts` (unchanged), storage flag off | 22 passed, 2 skipped (their own skips) on both projects |
+| Existing `kitchen-editor.spec.ts` + `kitchen-runs.spec.ts`, storage flag off; after review also with both flags on (the kitchen specs go through the hub when it shows) | 22 passed, 2 skipped (their own skips) on both stacks |
 
 `config-lines-storage.e2e.ts` (09f) is pinned to the database name `keyif_cv3_e2e` by `cv3E2eDatabase()` and was not run here (it passed in 09f);
 the new suite uses `assertE2eDatabase()` (any `*_e2e` name) so it runs on its own database.
@@ -61,7 +61,10 @@ Both projects (desktop Chrome, Pixel 7 emulation), one worker, real API, real se
 7. the open-item cap: 2 on the phone project, 6 on desktop, the oldest closes;
 8. save (Ctrl+S: `custom-furniture-v3` declared, no estimate in the request or response) and reload: the same four modules, nothing open, editable; the chip "+ Dolap ~₺…" and, in the cost sheet, "Dolap (tahmini)" with the disclaimer;
 9. storage flag off: "Özel tasarım" opens the kitchen sheet and offers no storage cards;
-10. kitchen smoke through the hub (Mutfak card, an L, saved).
+10. kitchen smoke through the hub (Mutfak card, an L, saved);
+11. L wardrobe (review): walls 1 and 4 give one `STORAGE_CORNER` module, two runs, closed, no blocks; its two leaves (`door-b1-1`, `door-b2-1`) open from the toolbar.
+
+A stale-capability save (v2-only client) is covered by the API e2e (409), not in the browser.
 
 ## 3. Performance gate (§10), measured
 
@@ -98,16 +101,14 @@ The same software renderer draws the empty room at a comparable rate (the `?perf
 opened), so these numbers are the renderer's, not the storage's. The CPU-side cost of storage is small: a few dozen draws and a few thousand
 triangles over the room.
 
-Flakiness note: closing a swung door by tapping it was flaky on the mobile project while the machine was loaded (load average about 10);
-the helper now waits for the swing to settle, re-selects the item (a tap that misses deselects it) and tries several points on each leaf. It
-then passed in every later run (three consecutive single runs, then the full run above).
+Flakiness note (review): the tap-to-close step tapped bounding-box points of each leaf until one closed it, which timed out on the mobile project under load. It now taps a point where the editor's own ray finds the opened leaf as the nearest part, once the swing has settled, and expects exactly that group closed.
 
 ## 4. Findings of this part
 
 * **Fixed (commit `fix(web): tap-to-toggle storage doors on touch`)**: on a phone, tapping a selected storage item never opened it. `StorageItemMesh` read "was selected" in an R3F `onPointerDown`, but a finger lands first on the item's enlarged touch hit box, which takes and stops the press, so the storage group never saw it. The press is now read on the canvas element in the capture phase. Found by the mobile Playwright run; the unit test dispatches the same DOM event.
-* **Behaviour, not changed**: a tap toggles the group under the finger. With a door swung open a tap can land on a drawer front behind it and open that drawer instead of closing the door, and a swung leaf is a thin target on a phone. The toolbar button ("Kapat") always closes everything. Worth a look in the owner's phone round.
-* **Behaviour, not changed**: the toolbar button of a sliding wardrobe whose bays contain drawers says "Kapakları aç" (the noun follows the mix of motion kinds: slide plus pull is "doors").
-* The kitchen Playwright specs (05a/03c) assume the storage flag is off: with both flags on, "Özel tasarım" opens the hub, not the kitchen sheet (as built in 09h). They pass unchanged on a storage-off stack; the kitchen path through the hub is covered by the new smoke test.
+* **Checked in review, not a bug**: a tap toggles the group of the nearest part under the finger. A probe compared the nearest storage hit with the group each tap toggled (desktop, a hinged wardrobe with drawers): they matched every time; a tap on a swung leaf closes it, a drawer behind a swung door opens only when the finger is on that drawer (the leaf is out of the way there). A drawer behind a closed door cannot be hit. A swung leaf is still a thin target on a phone: for the owner's phone round.
+* **Fixed in review**: the toolbar button of a sliding wardrobe whose bays contain drawers said "Kapakları aç"; any sliding panel without a hinged leaf now names panels ("Panelleri aç").
+* **Fixed in review**: the kitchen Playwright specs assumed the storage flag off ("Özel tasarım" opens the hub with it on). `kitchen-editor.spec.ts` now clicks the hub's Mutfak card when the hub shows, so the specs pass with either flag. Web Playwright is not part of CI (`ci.yml`), so CI needs no storage stack.
 * In the interior editor a 2-drawer or 1-shelf zone of 36 cm cannot be split (a drawer is at least 12 cm, a shelf pitch at least 12 cm), so "add a zone" works on the hanging zone, not on the short zones; the notice says why.
 
 ## 5. What remains for the owner on a real iPhone (and a desktop Chrome with a GPU)
