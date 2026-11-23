@@ -346,6 +346,8 @@ A candidate enters the registry in `shadow`. It becomes `active` only after a be
 | T4 | `tv.screenGlare` (active path behind flags), `tv.centreHeight`, `tv.unitWidth` | `layout/rules/tv.ts`, `seatingArchetypes.ts` adapter | Codex |
 | T3b | Dining wiring: lower bound, flood refinement, gate parity, time budget | `diningArchetypes.ts`, `seating-group.ts` | Codex (after the D1 sweep) |
 
+**T6 (after D6).** Engine work in `seatingArchetypes.ts`, behind `designRules.screenGlare`. When the best candidate on the current TV wall has glare >= 0.4, also generate candidates on other TV-eligible walls, as for a room without a TV wall. These candidates are ranked with `tvGlare` plus a wall-change cost of 1.5 points, so the TV moves only when that clearly pays off. The keep-input gate scores the same way.
+
 **Order.** T1 and T0 in parallel, then T2, then T5 alongside T3a and T4, then the sweep and the owner's D1, then T3b, then the bench and owner rating.
 
 **Rules for agents.** Codex and the subagents run only the test files they touch. The orchestrator runs the full suites and an independent code review before each commit.
@@ -358,6 +360,11 @@ A candidate enters the registry in `shadow`. It becomes `active` only after a be
 - **D4.** The flag-off TV band of 1.5-3.5 m: keep it or align it? Also confirm the real production value of `AI_SEATING_GROUPS`. The example env file says true.
 - **D5.** An interior-architecture reviewer.
 - **D6.** May screen glare override keeping the TV on its current wall?
+
+### Decided 2026-11-23 (owner)
+- D1: keep the section 5 cost as proposed: free up to 1.5 m, `min(6, (d - 1.5) * 2)`, crossings 1.5 (TV zone 2), weight 1. Treat the rule as a guard; do not force a pull toward the kitchen (sweep: `AI-31-T3a-sweep.md`).
+- D2: as proposed. Production `off`, local `shadow`.
+- D6: yes. Screen glare may override keeping the TV on its current wall (T6, below).
 
 ## 12. Changes from v1 (architect review)
 
