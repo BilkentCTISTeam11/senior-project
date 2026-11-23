@@ -3,7 +3,7 @@
  * grand total. Captured objects are never priced (FR-SCAN-10). Pure function; the server
  * computes the authoritative figures from the catalog at save/inquiry time.
  */
-import { type ParamPriceUnit, type RateCardV1, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
+import { type ParamPriceUnit, type RateCardV1, type StorageRateCardV1, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { openingProductRefs, roomOpenings } from './openingProducts';
 import { effectiveRoom } from './effectiveRoom';
 import { ceilingArea, floorArea, structureArea, surfaceReferences, wallArea, wallZoneCoverage, zoneCoverage } from './surfaces';
@@ -162,6 +162,8 @@ export function summarizeCost(
      * has no worktop, plinth or cornice lines.
      */
     estimate?: RateCardV1;
+    /** CV3-09j: the storage card, with `estimate`; without it the estimate has no storage lines. The API passes neither. */
+    estimateStorage?: StorageRateCardV1;
   } = {},
 ): CostSummary {
   // LV-8 ADR-1 §3.4: the surface areas are those of the room as designed (a new wall or lining takes floor and ceiling area). With no
@@ -328,7 +330,7 @@ export function summarizeCost(
     lines,
     configuredLines,
     runLines,
-    ...(options.estimate ? { estimate: referencePrice(scene, templates ?? new Map(), runLines, options.estimate) } : {}),
+    ...(options.estimate ? { estimate: referencePrice(scene, templates ?? new Map(), runLines, options.estimate, options.estimateStorage) } : {}),
     vendors,
     total: round2(vendors.reduce((s, v) => s + v.subtotal, 0)),
     itemCount: lines.length,
