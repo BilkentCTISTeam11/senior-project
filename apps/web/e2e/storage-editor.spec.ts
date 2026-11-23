@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { keepModuleEntries } from './moduleEntries';
-import { openEditor, openHub, openItemIds, setup, startStorage, leafPoint, storageItems, waitForR3f, store, tapItem, tapLeafUntil, viewStore, viewOffset } from './storageEditor';
+import { openEditor, openHub, openItemIds, setup, startStorage, leafPoint, storageItems, waitForR3f, store, tapItem, tapGroup, viewStore, viewOffset } from './storageEditor';
 
 test.beforeEach(keepModuleEntries);
 
@@ -43,13 +43,13 @@ test('hub → hinged wardrobe on a wall → created closed; open and close by bu
   const touch = info.project.name === 'mobile';
   await tapItem(page, first, touch);
   await expect.poll(() => openItemIds(page), { timeout: 5_000 }).toEqual([first]);
-  await page.waitForTimeout(900); // the swing is 350-600 ms
-  // A tap toggles the group under the finger (the doors of a bay, or one drawer behind a swung door). The group the first tap
-  // opened closes on a tap that lands on it; a tap that lands on a drawer behind opens that drawer, so tap again.
-  const openGroups = () => viewStore<string[]>(page, 'return Object.entries(v.getState().open[arg]?.groups ?? {}).filter(([, on]) => on).map(([k]) => k)', first);
+  // A tap toggles the group under the finger (the nearest part: a swung leaf, or a drawer front behind a swung door). A tap on
+  // a point where the leaf the first tap opened is the nearest part closes exactly that group and nothing else.
+  const openGroups = () => viewStore<string[]>(page, 'return Object.entries(v.getState().open[arg]?.groups ?? {}).filter(([, on]) => on).map(([k]) => k).sort()', first);
   const byTap = await openGroups();
   expect(byTap.length).toBeGreaterThan(0);
-  expect(await tapLeafUntil(page, first, touch, async () => !(await openGroups()).some((k) => byTap.includes(k)))).toBe(true);
+  expect(await tapGroup(page, first, touch, byTap)).toBe(true);
+  await expect.poll(openGroups, { timeout: 5_000 }).toEqual([]);
   await viewStore(page, 'v.getState().closeAll()');
   await expect.poll(() => openItemIds(page)).toEqual([]);
   // O (desktop keyboards).

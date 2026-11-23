@@ -173,24 +173,46 @@ export const leafPoints = (page: Page, id: string) =>
 /** The first leaf's point (null when the item draws none). */
 export const leafPoint = async (page: Page, id: string) => (await leafPoints(page, id))[0] ?? null;
 
-/** Taps the item's front leaves, one after the other, until `done()` holds (found in the scene, so it works open or closed). */
-export async function tapLeafUntil(page: Page, id: string, touch: boolean, done: () => Promise<boolean>) {
+/**
+ * The screen points (sampled on the item's front leaves) where the nearest storage part under the pointer belongs to one of
+ * `groups`: the same ray the editor's tap uses (R3F picks the nearest hit; `faceIndex` into the mesh's part ranges).
+ */
+export const pointsOnGroups = (page: Page, id: string, groups: string[]) =>
+  leafPoints(page, id).then((points) =>
+    page.evaluate(
+      async ({ points, groups }) => {
+        const resources = performance.getEntriesByType('resource').map((e) => e.name);
+        const { _roots } = await import(/* @vite-ignore */ resources.find((n) => n.includes('/@react-three_fiber.js'))!);
+        const canvas = document.querySelector('canvas')!;
+        const st = _roots.get(canvas).store.getState();
+        const r = canvas.getBoundingClientRect();
+        return points.filter(({ x, y }) => {
+          st.raycaster.setFromCamera({ x: ((x - r.left) / r.width) * 2 - 1, y: -((y - r.top) / r.height) * 2 + 1 }, st.camera);
+          type Pick = { ranges: { key: string; start: number; count: number }[]; groupOf: Map<string, string> };
+          const hit = st.raycaster.intersectObjects(st.scene.children, true).find((h: { object: { userData: { storagePick?: Pick } } }) => h.object.userData.storagePick);
+          if (!hit) return false;
+          const pick = hit.object.userData.storagePick as Pick;
+          const range = pick.ranges.find((q) => hit.faceIndex >= q.start && hit.faceIndex < q.start + q.count);
+          return !!range && groups.includes(pick.groupOf.get(range.key) ?? '');
+        });
+      },
+      { points, groups },
+    ),
+  );
+
+/**
+ * Taps the item where the nearest part belongs to one of `groups` (an open door: the tap lands on the leaf, not on a drawer
+ * behind it), once the swing has settled and the phone sheet is closed. False when no sampled point lands on those groups.
+ */
+export async function tapGroup(page: Page, id: string, touch: boolean, groups: string[]) {
   await expect.poll(() => viewOffset(page)).toBe(0);
-  // Let a swing in progress finish: the leaf points stop moving.
   let last = JSON.stringify(await leafPoints(page, id));
   await expect.poll(async () => { const now = JSON.stringify(await leafPoints(page, id)); const same = now === last; last = now; return same; }, { timeout: 10_000 }).toBe(true);
-  for (let pass = 0; pass < 2; pass++) {
-    const points = await leafPoints(page, id);
-    if (!points.length) return false;
-    for (const p of points) {
-      // A tap that misses the item (a swung leaf is thin) deselects it, and only a selected item toggles: select it again first.
-      await store(page, 's.getState().select(arg)', id);
-      await press(page, p, touch);
-      await page.waitForTimeout(200);
-      if (await done()) return true;
-    }
-  }
-  return false;
+  const [p] = await pointsOnGroups(page, id, groups);
+  if (!p) return false;
+  await store(page, 's.getState().select(arg)', id);
+  await press(page, p, touch);
+  return true;
 }
 
 /** A tap (touch) or click (mouse) at the item's front centre, measured when the camera is at rest. */
