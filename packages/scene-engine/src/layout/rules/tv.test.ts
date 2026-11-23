@@ -202,3 +202,109 @@ describe('seating generator: designRules.screenGlare', () => {
     expect(Math.abs(r!.cost - on.costs.tvGlare!)).toBeLessThanOrEqual(0.5);
   });
 });
+
+// ---- AI-31 T6: glare may move the TV wall ---------------------------------------------------------------------------------------------
+/** Living 4.8 x 5.6, TV unit on wall 0 (z = 0), a 4 m window on the opposite wall 2 ('opposite'), or on the east side wall 1 ('side'). */
+function glareRoom(windows: 'opposite' | 'side'): LayoutInput {
+  const input = seatingInput('side');
+  const door = input.room.openings.find((o) => o.type === 'DOOR')!;
+  const window = input.room.openings.find((o) => o.type === 'WINDOW')!;
+  const placed = windows === 'opposite' ? { ...window, wallIndex: 2, offset: 0.4, width: 4 } : { ...window, wallIndex: 1, offset: 0.8, width: 4 };
+  return { ...input, room: { ...input.room, openings: [door, placed] } };
+}
+
+describe('seating generator: T6 glare may move the TV wall', () => {
+  const on = { designRules: { screenGlare: true } };
+  /** Gate parity ignores `rugRule`: an existing layout's rug is judged with the stricter, documented gate signal (scoreGroup `existing`). */
+  const comparable = (costs: Record<string, number>) => Object.entries(costs).filter(([k]) => k !== 'rugRule').reduce((a, [, v]) => a + v, 0);
+  it('(a) option absent vs false is byte-identical and keeps the TV on its wall', () => {
+    for (const input of [glareRoom('opposite'), glareRoom('side')]) {
+      const plain = seatingArchetypesWithReasons(input);
+      expect(JSON.stringify(seatingArchetypesWithReasons(input, { designRules: { screenGlare: false } }))).toBe(JSON.stringify(plain));
+      expect(plain.candidates.every((c) => c.wallIndex === 0 && !c.moved && !('tvWallChange' in c.costs) && !('tvWallMoved' in (c.metrics ?? {})))).toBe(true);
+    }
+  });
+  it('(b) window opposite the TV wall, free side walls: the winner moves the TV to a side wall, glare ~0, the trace marks it', () => {
+    const input = glareRoom('opposite');
+    const plain = seatingArchetypesWithReasons(input).candidates[0]!;
+    expect(plain.wallIndex).toBe(0);
+    expect(evaluateSeatingLayout(input, plain.items, on)!.metrics.tvGlareFraction!).toBeGreaterThanOrEqual(0.4 - 1e-9);
+    const r = seatingArchetypesWithReasons(input, on);
+    const win = r.candidates[0]!;
+    expect(win.moved).toBe(true);
+    expect([1, 3]).toContain(win.wallIndex);
+    expect(win.metrics!.tvWallMoved).toBe(1);
+    expect(win.costs.tvWallChange).toBe(1.5);
+    expect(win.costs.tvGlare!).toBeLessThan(0.1);
+    expect(win.metrics!.tvGlareFraction!).toBeLessThan(0.05);
+    expect(r.reasons).toContain('TV_WALL_MOVED');
+    expect(Object.values(win.costs).reduce((a, b) => a + b, 0)).toBeCloseTo(win.score, 9);
+    // the TV unit itself stands on that side wall, facing into the room
+    const unit = win.items.find((i) => i.id === 'tvstand')!;
+    expect(win.wallIndex === 1 ? unit.position.x > 4.4 : unit.position.x < 0.4).toBe(true);
+    // ranking is by total cost: every moved candidate pays the wall change, every kept one does not, and the list is sorted
+    expect(r.candidates.every((c) => (c.moved ? c.costs.tvWallChange === 1.5 && c.metrics!.tvWallMoved === 1 : !('tvWallChange' in c.costs)))).toBe(true);
+    expect(r.candidates.every((c, i) => i === 0 || r.candidates[i - 1]!.score <= c.score + 1e-9)).toBe(true);
+    // the win is real: it beats the best candidate that keeps the wall
+    const kept = r.candidates.find((c) => !c.moved);
+    if (kept) expect(win.score).toBeLessThan(kept.score);
+  });
+  it('(c) window on a side wall: the TV stays, the other walls are not even generated', () => {
+    const input = glareRoom('side');
+    const r = seatingArchetypesWithReasons(input, on);
+    expect(r.candidates.length).toBeGreaterThan(3);
+    expect(r.candidates.every((c) => c.wallIndex === 0 && !c.moved && !('tvWallChange' in c.costs) && c.metrics!.tvWallMoved === undefined)).toBe(true);
+    expect(r.candidates[0]!.metrics!.tvGlareFraction!).toBeLessThan(0.4);
+    expect(r.reasons).not.toContain('TV_WALL_MOVED');
+    // same enumeration as a run whose glare is low everywhere: proposals equal the plain count (no second pass)
+    expect(r.proposals).toBe(seatingArchetypesWithReasons(input).proposals);
+  });
+  it('(d) a fixed or saved-and-not-requested TV unit stays on its wall even with glare', () => {
+    const fixed = glareRoom('opposite');
+    fixed.requests = fixed.requests.filter((r) => r.itemId !== 'tvstand' && r.itemId !== 'tv');
+    const saved = glareRoom('opposite');
+    saved.allowMoveManual = false;
+    for (const i of saved.scene.items) if (i.id === 'tvstand' || i.id === 'tv') i.origin = 'MANUAL';
+    saved.requests = saved.requests.filter((r) => r.itemId !== 'tvstand' && r.itemId !== 'tv');
+    for (const input of [fixed, saved]) {
+      const r = seatingArchetypesWithReasons(input, on);
+      expect(r.candidates.length).toBeGreaterThan(0);
+      expect(r.candidates.every((c) => c.wallIndex === 0 && !c.moved && !('tvWallChange' in c.costs))).toBe(true);
+      expect(r.candidates[0]!.metrics!.tvGlareFraction!).toBeGreaterThanOrEqual(0.4 - 1e-9);
+      expect(r.reasons).not.toContain('TV_WALL_MOVED');
+    }
+  });
+  it('(e) gate parity: evaluateSeatingLayout reproduces each candidate\'s score and wall-change term; the family contains moved winners', () => {
+    const input = glareRoom('opposite');
+    const list = seatingArchetypesWithReasons(input, on).candidates;
+    expect(list[0]!.moved).toBe(true);
+    for (const c of list.slice(0, 8)) {
+      const ev = evaluateSeatingLayout(input, c.items, on, list)!;
+      expect(ev.valid).toBe(true);
+      expect(comparable(ev.costs)).toBeCloseTo(comparable(c.costs), 6);
+      expect(ev.costs.tvWallChange).toBe(c.costs.tvWallChange);
+      expect(ev.metrics.tvWallMoved).toBe(c.metrics!.tvWallMoved);
+      expect(seatingFamilyContains(input, c.items, on)).toBe(true);
+    }
+    // a moved candidate whose rug passes the gate signal reproduces its score exactly, and ranks where the list puts it
+    const pairs = list.filter((c) => c.moved).map((c) => ({ c, ev: evaluateSeatingLayout(input, c.items, on, list)! })).filter((p) => p.ev.costs.rugRule === 0);
+    expect(pairs.length).toBeGreaterThan(0);
+    for (const { c, ev } of pairs) {
+      expect(ev.score).toBeCloseTo(c.score, 6);
+      expect(ev.rank).toBe(list.filter((o) => o.score < c.score - 1e-9).length + 1);
+    }
+    const w = list[0]!;
+    // a kept-wall candidate pays no wall change; without the option the term does not exist
+    const kept = list.find((c) => !c.moved);
+    if (kept) expect('tvWallChange' in evaluateSeatingLayout(input, kept.items, on, list)!.costs).toBe(false);
+    expect('tvWallChange' in evaluateSeatingLayout(input, w.items, {}, list)!.costs).toBe(false);
+  });
+  it('glare below the threshold costs nothing extra: no moved candidate and the same proposal count as without the option', () => {
+    for (const w of ['none', 'side'] as const) {
+      const input = seatingInput(w);
+      const r = seatingArchetypesWithReasons(input, on);
+      expect(r.candidates.every((c) => !c.moved)).toBe(true);
+      expect(r.proposals).toBe(seatingArchetypesWithReasons(input).proposals);
+    }
+  });
+});

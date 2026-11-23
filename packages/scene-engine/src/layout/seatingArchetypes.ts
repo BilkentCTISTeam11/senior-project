@@ -43,8 +43,13 @@ import type { LayoutInput } from './types';
  *   path        (0.9 - walkway width) * 10 from the real walkway raster; 0.6 m is the hard minimum
  *   tvGlare     AI-31 T4, ONLY with `options.designRules.screenGlare`: 2.5 x the share of window light that mirrors off the screen into the
  *               main seat's eyes (rules/tv.ts `screenGlare`; windows on the TV wall excluded, `focalWall` covers them). Absent = no key.
+ *   tvWallChange AI-31 T6, ONLY with `options.designRules.screenGlare` and only on candidates whose TV left its current wall: 1.5 points.
  * Keeping the TV wall is LEXICOGRAPHIC, not a cost: candidates on the TV's current wall (it may slide along it) are generated and ranked
  * first; other walls are only tried when none is feasible there, and are then marked `moved` with reason TV_WALL_MOVED.
+ * Exception (AI-31 T6, owner D6, ONLY with `designRules.screenGlare`): when the best candidate on the current wall has a glare share
+ * >= GLARE_MOVE_THRESHOLD (0.4), the other walls are generated too and everything is ranked together by total cost, the moved ones
+ * carrying `tvWallChange` and `metrics.tvWallMoved = 1`. The TV only moves when the glare saved (2.5 x share) plus the other terms
+ * beat 1.5. Below the threshold nothing extra is generated, so the common case costs nothing.
  *
  * NEEDS_SECOND_ZONE: reported (instead of stretching) when the best candidate leaves more than 4.5 m of free width beside the
  * group or more than 4.5 m of free depth behind it (one whole conversation diameter of 3.6 m plus a 0.9 m path would fit).
@@ -113,6 +118,11 @@ interface Focal {
   /** TV diagonal (m) when the focal is a TV. */
   diag?: number; isTv: boolean; halfWidth?: number;
 }
+
+/** AI-31 T6: glare share of the best current-wall candidate from which the other TV walls are also generated. */
+export const GLARE_MOVE_THRESHOLD = 0.4;
+/** AI-31 T6: points a candidate pays when its TV unit leaves the current wall (only with `designRules.screenGlare`). */
+export const TV_WALL_CHANGE_COST = 1.5;
 
 const SEAT_SLUGS = ['kanepe', 'moduler-kanepe', 'koltuk', 'berjer', 'puf', 'armut-koltuk'];
 const SOFA_SLUGS = ['kanepe', 'moduler-kanepe'];
@@ -871,9 +881,18 @@ export function seatingArchetypesWithReasons(input: LayoutInput, options: Seatin
     }
     return accepted.sort((a, b) => a.score - b.score || (a.movementTie ?? 0) - (b.movementTie ?? 0));
   };
+  // AI-31 T6: with the option, a candidate that moves the TV wall pays `tvWallChange` and is traced (`metrics.tvWallMoved`).
+  const glareOn = !!ctx.glareWindows;
+  const markMoved = (c: SeatingCandidate): SeatingCandidate => glareOn
+    ? { ...c, costs: { ...c.costs, tvWallChange: TV_WALL_CHANGE_COST }, score: c.score + TV_WALL_CHANGE_COST, metrics: { ...c.metrics, tvWallMoved: 1 } } : c;
+  const hasOtherWall = ctx.focals.some((F) => !F.current);
   let accepted = pass(true);
-  let moved = false;
-  if (!accepted.length && ctx.focals.some((F) => !F.current)) { accepted = pass(false); moved = accepted.length > 0; }
+  if (!accepted.length && hasOtherWall) accepted = pass(false).map(markMoved);
+  else if (glareOn && hasOtherWall && (accepted[0]?.metrics?.tvGlareFraction ?? 0) >= GLARE_MOVE_THRESHOLD - 1e-9) {
+    accepted = [...accepted, ...pass(false).map(markMoved)]
+      .sort((a, b) => a.score - b.score || (a.movementTie ?? 0) - (b.movementTie ?? 0)).slice(0, limit);
+  }
+  const moved = !!accepted[0]?.moved;
   if (!accepted.length) return { candidates: [], reasons: ['NO_FEASIBLE_CANDIDATE'], rejected, proposals };
   const m = accepted[0]!.metrics ?? {};
   const second = Math.max(m.unusedWidthM ?? 0, m.unusedDepthM ?? 0) > SECOND_ZONE_UNUSED_M;
@@ -952,14 +971,23 @@ export function evaluateSeatingLayout(input: LayoutInput, items: PlacedItem[], o
   const world = worldCosts(ctx, moving);
   const width = pathWidth(ctx, moving, ctx.grids.map(() => new Map()));
   const path = width === undefined ? 9 : (0.9 - width) * 10;
-  const costs = { ...best.scored.costs, ...world, path };
+  const costs: Record<string, number> = { ...best.scored.costs, ...world, path };
+  const metrics = { ...best.scored.metrics };
+  // AI-31 T6 gate parity: the TV unit of the judged layout left the wall the input had it on, so it pays what the generator charges.
+  if (ctx.glareWindows && best.F.isTv) {
+    const home = prepare(input, options).ctx?.focals.filter((F) => F.isTv && F.current);
+    if (home?.length && !home.some((F) => F.wall.index === best!.F.wall.index)) {
+      costs.tvWallChange = TV_WALL_CHANGE_COST;
+      metrics.tvWallMoved = 1;
+    }
+  }
   const score = Object.values(costs).reduce((a, b) => a + b, 0);
   const scene = { ...input.scene, items: [...ctx.fixed, ...moving] };
   const list = candidates ?? seatingArchetypesWithReasons(input, options).candidates;
   const better = list.filter((c) => c.score < score - 1e-9).length;
   return {
     valid: width !== undefined && validateScene(input.room, scene, input.products, { skipWalkway: true }).ok,
-    score, costs, metrics: best.scored.metrics, archetype: best.g.archetype, walkwayWidthM: width ?? 0,
+    score, costs, metrics, archetype: best.g.archetype, walkwayWidthM: width ?? 0,
     rank: better < list.length ? better + 1 : null, distinctCandidates: list.length,
   };
 }
