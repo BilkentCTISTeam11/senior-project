@@ -3,6 +3,7 @@ import type { PlacedItem } from '@keyif/scene-schema';
 import type { LayoutContext, LayoutInput } from '../types';
 import { evaluateRules } from './evaluate';
 import { LEGACY_RULE_IDS, REGISTRY } from './registry';
+import { ctxOf as geometryCtx, item as placed } from './servingTestKit';
 import { createRuleCaches, type RuleContext, type RuleSpec } from './types';
 
 const fake = (id: string, over: Partial<RuleSpec> = {}): RuleSpec => ({
@@ -54,6 +55,12 @@ describe('evaluateRules', () => {
       [item('tvu'), item('tab')], [['tvu', { categorySlug: 'tv-unitesi' }], ['tab', { categorySlug: 'yemek-masasi' }]]);
     expect(evaluateRules(ctx, { 'n.all': 'shadow' }, [rule])[0]!.status).toBe('pass');
     expect(evaluateRules(ctxOf(context({ roomType: 'LIVING' })), { 'n.all': 'shadow' }, [rule])[0]!.missing).toEqual(['servingSource', 'tv', 'diningTable']);
+  });
+  it('a servingSource need is also met by a kitchen run found in the layout, and a missing one is named', () => {
+    const rule = fake('n.serve', { needs: ['servingSource'] });
+    const run = [placed('c1', 'cab', 0.3, 0.3), placed('c2', 'cab', 0.9, 0.3)];
+    expect(evaluateRules(geometryCtx(run), { 'n.serve': 'shadow' }, [rule])[0]!.status).toBe('pass');
+    expect(evaluateRules(geometryCtx([placed('i', 'cab', 2, 2)]), { 'n.serve': 'shadow' }, [rule])[0]).toMatchObject({ status: 'skipped', missing: ['servingSource'] });
   });
   it('measure null is n/a', () => {
     expect(evaluateRules(ctxOf(), { 'n.a': 'shadow' }, [fake('n.a', { measure: () => null })])[0]).toMatchObject({ status: 'n/a', cost: 0 });

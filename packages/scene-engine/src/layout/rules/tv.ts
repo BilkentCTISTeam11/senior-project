@@ -110,7 +110,9 @@ export interface TvScreen {
 export function tvScreenOf(ctx: RuleContext): TvScreen | null {
   return ctx.caches.get('tv.screen', () => {
     const all = sizedItems(ctx);
-    const tv = all.find((s) => s.slug === TV_SLUG) ?? all.find((s) => s.slug === UNIT_SLUG);
+    // Several screens: the lowest id wins, so the result never depends on scene item order.
+    const byId = (slug: string) => all.filter((s) => s.slug === slug).sort((a, b) => (a.item.id < b.item.id ? -1 : a.item.id > b.item.id ? 1 : 0))[0];
+    const tv = byId(TV_SLUG) ?? byId(UNIT_SLUG);
     if (!tv) return null;
     const rot = placedItemRotationY(tv.item, ctx.input.room.floorPolygon);
     const normal: Vec2 = [Math.sin(rot), Math.cos(rot)];

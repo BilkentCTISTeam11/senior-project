@@ -192,3 +192,24 @@ describe('walkway flood strict diagonal clearance', () => {
     expect(result!.distM).toBeGreaterThan(Math.SQRT2 * CELL + 0.01);
   });
 });
+
+describe('walkway centreCells', () => {
+  it('lists the walkable cells whose centre is inside the zone, ignoring the clearance disc', () => {
+    const grid = createWalkwayGrid(rectangle(0, 0, 4, 4), [], 0.6);
+    const cells = grid.centreCells(rectangle(1, 1, 2, 2));
+    // 1 m x 1 m at 10 cm: ten by ten centres, all walkable (the room is open).
+    expect(cells.length).toBe(100);
+    const mask = grid.freeMask();
+    for (const k of cells) expect(mask[k]).toBe(1);
+    expect(cells[0]).toBe(10 * 40 + 10);
+  });
+
+  it('drops cells that are not walkable (inside the wall clearance) and is deterministic', () => {
+    const grid = createWalkwayGrid(rectangle(0, 0, 4, 4), [], 0.6);
+    const zone = rectangle(-1, -1, 0.5, 0.5);
+    const cells = grid.centreCells(zone);
+    // Walkable centres need >= 0.3 m from the walls, so only 0.3..0.5 survives on each axis: two by two.
+    expect(cells.length).toBe(4);
+    expect(Array.from(grid.centreCells(zone))).toEqual(Array.from(cells));
+  });
+});

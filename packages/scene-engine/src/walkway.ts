@@ -48,6 +48,8 @@ export interface WalkwayGrid {
   freeMask(): Uint8Array;
   /** Indices of the walkable cells that one convex obstacle footprint makes unwalkable. */
   obstacleCells(corners: readonly Vec2[]): Int32Array;
+  /** Indices of the walkable cells whose centre lies inside one polygon (a zone to walk through, not an obstacle: no clearance disc). */
+  centreCells(polygon: readonly Vec2[]): Int32Array;
   /** Ids of the openings not reachable from the entrance over `mask` (see `walkwayClearance`). */
   unreachable(mask: Uint8Array): string[];
   /** 8-connected Dijkstra from the nearest walkable source cell, even when trivial. Diagonals require both flanks clear. */
@@ -112,6 +114,23 @@ export function createWalkwayGrid(
           [cx - r, cz + r],
         ];
         if (convexPolygonsOverlap(disc, corners)) cells.push(k);
+      }
+    }
+    return Int32Array.from(cells);
+  };
+
+  const centreCells = (zone: readonly Vec2[]): Int32Array => {
+    base ??= buildBase();
+    const zb = aabbOf(zone);
+    const i0 = Math.max(0, Math.floor((zb.minX - bb.minX) / CELL) - 1);
+    const i1 = Math.min(cols - 1, Math.ceil((zb.maxX - bb.minX) / CELL) + 1);
+    const j0 = Math.max(0, Math.floor((zb.minZ - bb.minZ) / CELL) - 1);
+    const j1 = Math.min(rows - 1, Math.ceil((zb.maxZ - bb.minZ) / CELL) + 1);
+    const cells: number[] = [];
+    for (let j = j0; j <= j1; j++) {
+      for (let i = i0; i <= i1; i++) {
+        const k = j * cols + i;
+        if (base[k] && pointInPolygon([bb.minX + (i + 0.5) * CELL, bb.minZ + (j + 0.5) * CELL], zone)) cells.push(k);
       }
     }
     return Int32Array.from(cells);
@@ -279,6 +298,7 @@ export function createWalkwayGrid(
       return base.slice();
     },
     obstacleCells,
+    centreCells,
     unreachable,
     flood,
   };

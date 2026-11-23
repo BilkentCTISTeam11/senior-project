@@ -72,6 +72,12 @@ describe('TV rules', () => {
     expect(screen.halfWidth).toBeCloseTo(0.453, 9);
     expect(glareWindowsOf(ctx, screen)).toHaveLength(1);
   });
+  it('with two TVs the lowest id is the screen, whatever the scene order', () => {
+    const second = item('a-tv', 'tv', 4.0, 0.21, 0);
+    const forward = tvScreenOf(ctxOf([...onUnit, second]))!, reversed = tvScreenOf(ctxOf([second, ...[...onUnit].reverse()]))!;
+    expect(reversed).toEqual(forward);
+    expect(forward.centre[0]).toBeCloseTo(4.0, 9);
+  });
   it('TV on a unit, window opposite: glare penalty near 2.5, centre height penalty, unit width passes', () => {
     const out = evaluateRules(ctxOf(onUnit), modes, TV_RULES);
     const by = Object.fromEntries(out.map((r) => [r.id, r]));

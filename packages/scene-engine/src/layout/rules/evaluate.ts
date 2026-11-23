@@ -1,4 +1,5 @@
 import { REGISTRY } from './registry';
+import { servingSourcesOf } from './servingSources';
 import type { ContextNeed, RuleContext, RuleMode, RuleResult, RuleSpec } from './types';
 
 const TV_SLUGS = new Set(['tv-unitesi', 'televizyon']);
@@ -10,7 +11,7 @@ function has(need: ContextNeed, ctx: RuleContext): boolean {
   const slugOf = (productId: string) => ctx.input.products.get(productId)?.categorySlug ?? '';
   switch (need) {
     case 'roomType': return context?.roomType != null;
-    case 'servingSource': return (context?.servingSources.length ?? 0) > 0;
+    case 'servingSource': return servingSourcesOf(ctx).length > 0;
     case 'tv': return ctx.items.some((i) => TV_SLUGS.has(slugOf(i.productId)));
     case 'diningTable': return ctx.items.some((i) => slugOf(i.productId) === DINING_TABLE_SLUG);
   }
