@@ -323,7 +323,8 @@ class NoSecretsInTheImageTest(unittest.TestCase):
         self.assertNotIn('ports:', compose)
         self.assertNotIn('keyif-prod', compose.replace('never keyif-prod', ''))
         self.assertIn(':/models/hf:ro', compose)
-        self.assertIn('HF_TOKEN: ${HF_TOKEN:?', compose)  # the one-shot fetch only, from the environment
+        self.assertIn('HF_TOKEN: ${HF_TOKEN:-}', compose)  # the one-shot fetch only, from the environment
+        self.assertEqual(compose.count('      HF_TOKEN:'), 1)  # only the fetch service gets it
 
 
 if __name__ == '__main__':

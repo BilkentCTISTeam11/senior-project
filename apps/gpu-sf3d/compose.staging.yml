@@ -30,7 +30,7 @@ services:
     memswap_limit: 10g
     cpus: 4
     environment:
-      SF3D_SERVICE_KEY: ${SF3D_SERVICE_KEY:?}
+      SF3D_SERVICE_KEY: ${SF3D_SERVICE_KEY:-}   # the service refuses to start without a key of >= 24 characters
       SF3D_NEED_MB: ${SF3D_NEED_MB:-6656}
       SF3D_RESERVE_MB: ${SF3D_RESERVE_MB:-1536}
       SF3D_MAX_WAIT_S: ${SF3D_MAX_WAIT_S:-20}
@@ -52,7 +52,8 @@ services:
     # Runs as the owner of the cache directory (the image's own user is 10003): SF3D_FETCH_USER=$(id -u):$(id -g).
     user: ${SF3D_FETCH_USER:-10003}
     environment:
-      HF_TOKEN: ${HF_TOKEN:?the gated model needs the founder's Hugging Face token}
+      # Not `:?` here: compose interpolates every service, even ones outside the active profile. fetch_weights exits 2 without it.
+      HF_TOKEN: ${HF_TOKEN:-}
       HF_HUB_OFFLINE: "0"
       HOME: /tmp
     volumes:
