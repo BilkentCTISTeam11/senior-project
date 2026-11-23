@@ -18,14 +18,26 @@ export interface BenchScene {
   script: string; expectedFailure: boolean; scriptedReplies?: Record<string, unknown[]>;
   /** AI-31: the room context the API would resolve from the home (kitchen door, hallway link...). Absent = none. */
   context?: LayoutContext;
+  /** AI-31: set by the loader on scenes from `fixtures/scenes-heldout.json`; they are reported separately and never used for tuning. */
+  heldout?: true;
 }
-export function loadScenes(): BenchScene[] {
-  const scenes = JSON.parse(readFileSync(resolve(__dirname, 'fixtures/scenes.json'), 'utf8')) as BenchScene[];
+function readScenes(file: string, heldout: boolean): BenchScene[] {
+  const scenes = JSON.parse(readFileSync(resolve(__dirname, file), 'utf8')) as BenchScene[];
   for (const scene of scenes) {
     scene.room = RoomDocumentSchema.parse(scene.room);
     for (const item of [...scene.items, ...scene.fixed]) if (!catalogue[item.productKey]) throw new Error(`Unknown fixture product: ${item.productKey}`);
+    if (heldout) scene.heldout = true;
   }
   return scenes;
+}
+/** True when the held-out scenes are wanted: `BENCH_HELDOUT=1` (the runner's `--heldout` flag sets it). */
+export const heldoutRequested = (env: NodeJS.ProcessEnv = process.env) => env.BENCH_HELDOUT === '1';
+/** The held-out set (AI-31 section 8), always loaded from its own fixture file. */
+export function loadHeldoutScenes(): BenchScene[] { return readScenes('fixtures/scenes-heldout.json', true); }
+/** The benchmark scenes. Held-out scenes are appended only with `{ heldout: true }` or env `BENCH_HELDOUT=1`; default excludes them. */
+export function loadScenes(options: { heldout?: boolean } = {}): BenchScene[] {
+  const scenes = readScenes('fixtures/scenes.json', false);
+  return (options.heldout ?? heldoutRequested()) ? [...scenes, ...loadHeldoutScenes()] : scenes;
 }
 
 export function worldFor(scene: BenchScene) {

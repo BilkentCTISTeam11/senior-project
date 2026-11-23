@@ -254,5 +254,54 @@
     ],
     "carriesItems": false,
     "fixtureType": "NONE"
+  },
+  "dining-table-160": {
+    "source": "bench-synthetic (AI-31 T5; typical retail dimensions, no DB)",
+    "category": "yemek-masasi",
+    "name": "dining-table-160",
+    "price": 10000,
+    "priceSynthetic": true,
+    "width": 1.6,
+    "depth": 0.9,
+    "height": 0.76,
+    "anchor": "FLOOR",
+    "allowed": [
+      "FLOOR"
+    ],
+    "carriesItems": false,
+    "fixtureType": "NONE"
+  },
+  "mutfak-dolabi-60": {
+    "source": "bench-synthetic (AI-31 T5; typical retail dimensions, no DB)",
+    "category": "mutfak-dolabi",
+    "name": "mutfak-dolabi-60",
+    "price": 10000,
+    "priceSynthetic": true,
+    "width": 0.6,
+    "depth": 0.6,
+    "height": 0.85,
+    "anchor": "FLOOR",
+    "allowed": [
+      "FLOOR"
+    ],
+    "carriesItems": false,
+    "fixtureType": "NONE"
+  },
+  "tv-65": {
+    "source": "bench-synthetic (AI-31 T5; typical retail dimensions, no DB)",
+    "category": "televizyon",
+    "name": "tv-65",
+    "price": 10000,
+    "priceSynthetic": true,
+    "width": 1.43,
+    "depth": 0.24,
+    "height": 0.84,
+    "anchor": "SURFACE",
+    "allowed": [
+      "SURFACE",
+      "FLOOR"
+    ],
+    "carriesItems": false,
+    "fixtureType": "NONE"
   }
 }

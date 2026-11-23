@@ -51,7 +51,7 @@ export async function runScene(scene: BenchScene, traceEnabled = true, relationR
   const seating = events.find((e) => e.phase === 'seating')?.seating;
   // AI-31: design rules of the final layout (observer event of the hard-check); [] when AI_DESIGN_RULES is off or no rule is registered.
   const rules = events.find((e) => e.phase === 'hard-check')?.rules ?? [];
-  return { ...(seating ? { seating } : {}), id: scene.id, flow: scene.flow, roomType: scene.roomType, script: scene.script, expectedFailure: scene.expectedFailure,
+  return { ...(seating ? { seating } : {}), ...(scene.heldout ? { heldout: true as const } : {}), id: scene.id, flow: scene.flow, roomType: scene.roomType, script: scene.script, expectedFailure: scene.expectedFailure,
     room: scene.room, products: [...catalog.dims], inputScene: working, finalScene: after, reference,
     failure, unplaced, completed: !!core, measurements, rules, elapsedMs: Math.round(performance.now() - started),
     trace: { stages, events, solverInput: layout ? serialiseLayoutInput(layout.input) : null,
