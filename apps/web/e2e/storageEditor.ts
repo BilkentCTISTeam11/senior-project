@@ -155,10 +155,17 @@ export const leafPoints = (page: Page, id: string) =>
     scene.getObjectByName(`placed-item-${id}`)?.traverse((o: { name: string; isMesh?: boolean; geometry?: { boundingBox: unknown; computeBoundingBox(): void }; matrixWorld: unknown }) => {
       if (!o.isMesh || o.name !== 'cabinet-front' || !o.geometry) return;
       if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
-      const box = (o.geometry.boundingBox as { clone(): { applyMatrix4(m: unknown): { getCenter(v: unknown): unknown } } }).clone().applyMatrix4(o.matrixWorld);
-      const c = box.getCenter(new camera.position.constructor()) as { project(c: unknown): { x: number; y: number } };
-      const v = c.project(camera);
-      points.push({ x: rect.left + ((v.x + 1) / 2) * rect.width, y: rect.top + ((1 - v.y) / 2) * rect.height });
+      const box = (o.geometry.boundingBox as { clone(): { applyMatrix4(m: unknown): { min: { x: number; y: number; z: number }; max: { x: number; y: number; z: number }; getCenter(v: unknown): unknown } } }).clone().applyMatrix4(o.matrixWorld);
+      // The leaf's world box centre, plus points a third of the way from it toward each corner (a swung leaf is thin on screen).
+      const V = camera.position.constructor;
+      const centre = box.getCenter(new V()) as { x: number; y: number; z: number };
+      const shot = (x: number, y: number, z: number) => {
+        const v = new V(x, y, z).project(camera);
+        return { x: rect.left + ((v.x + 1) / 2) * rect.width, y: rect.top + ((1 - v.y) / 2) * rect.height };
+      };
+      points.push(shot(centre.x, centre.y, centre.z));
+      for (const sx of [-1, 1]) for (const sy of [-1, 1]) for (const sz of [-1, 1])
+        points.push(shot(centre.x + (sx * (box.max.x - box.min.x)) / 6, centre.y + (sy * (box.max.y - box.min.y)) / 6, centre.z + (sz * (box.max.z - box.min.z)) / 6));
     });
     return points;
   }, id);
@@ -169,6 +176,9 @@ export const leafPoint = async (page: Page, id: string) => (await leafPoints(pag
 /** Taps the item's front leaves, one after the other, until `done()` holds (found in the scene, so it works open or closed). */
 export async function tapLeafUntil(page: Page, id: string, touch: boolean, done: () => Promise<boolean>) {
   await expect.poll(() => viewOffset(page)).toBe(0);
+  // Let a swing in progress finish: the leaf points stop moving.
+  let last = JSON.stringify(await leafPoints(page, id));
+  await expect.poll(async () => { const now = JSON.stringify(await leafPoints(page, id)); const same = now === last; last = now; return same; }, { timeout: 10_000 }).toBe(true);
   for (let pass = 0; pass < 2; pass++) {
     const points = await leafPoints(page, id);
     if (!points.length) return false;
