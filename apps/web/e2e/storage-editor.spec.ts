@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { keepModuleEntries } from './moduleEntries';
-import { openEditor, openItemIds, setup, startStorage, leafPoint, storageItems, store, tapItem, tapLeafUntil, viewStore, viewOffset } from './storageEditor';
+import { openEditor, openItemIds, setup, startStorage, leafPoint, storageItems, waitForR3f, store, tapItem, tapLeafUntil, viewStore, viewOffset } from './storageEditor';
 
 test.beforeEach(keepModuleEntries);
 
@@ -291,4 +291,48 @@ test('open items are capped (phone 2, desktop 6): opening one more closes the ol
   // "Hepsini kapat" is not needed to recover: toggling an open item closes it.
   await viewStore(page, 'v.getState().closeAll()');
   await expect.poll(() => openItemIds(page)).toEqual([]);
+});
+
+test('save and reload: the storage run is back, closed and editable; opening it never dirties the design; the estimate stays on screen and off the wire', async ({ page }) => {
+  test.setTimeout(150_000);
+  const { designId } = await setup(page);
+  await openEditor(page, designId);
+  const items = await createWardrobe(page);
+  const first = items[0]!;
+  const shape = (list: typeof items) => list.map((i) => [i.id, i.width, i.height, i.depth, i.options, i.interior]);
+  const before = shape(items);
+  // Ctrl+S: the write declares custom-furniture-v3 and carries no estimate.
+  const requested = page.waitForRequest((r) => r.method() === 'PUT' && r.url().includes(`/api/v1/designs/${designId}`));
+  const answered = page.waitForResponse((r) => r.request().method() === 'PUT' && r.url().includes(`/api/v1/designs/${designId}`));
+  await page.keyboard.press('Control+s');
+  const request = await requested;
+  expect(request.headers()['x-scene-capabilities'] ?? '').toContain('custom-furniture-v3');
+  expect(request.postData() ?? '').not.toMatch(/estimate|cardVersion|rateCard|referencePrice/i);
+  const response = await answered;
+  expect(response.ok()).toBeTruthy();
+  expect(await response.text()).not.toMatch(/estimate|cardVersion|rateCard|referencePrice/i);
+  await expect.poll(() => store<boolean>(page, 'return s.getState().dirty')).toBe(false);
+  // Opening and closing is view state: not dirty, nothing added to undo.
+  await store(page, 's.getState().select(arg)', first.id);
+  await toolbarOpen(page).click();
+  await expect.poll(() => openItemIds(page)).toEqual([first.id]);
+  expect(await store<boolean>(page, 'return s.getState().dirty')).toBe(false);
+  // Reload: same items, nothing open, and the editor is not read-only (the member toolbar offers editing).
+  await page.reload();
+  await expect(page.getByTestId('editor')).toBeVisible();
+  await waitForR3f(page);
+  await expect.poll(async () => shape(await storageItems(page)), { timeout: 20_000 }).toEqual(before); // the server stores keys sorted
+  expect(await openItemIds(page)).toEqual([]);
+  await store(page, 's.getState().select(arg)', first.id);
+  await expect(page.getByTestId('kitchen-member-toolbar').getByRole('button', { name: 'Ayarla' })).toBeVisible();
+  await expect(toolbarOpen(page)).toHaveAttribute('aria-pressed', 'false');
+  // The estimate: chip "+ Dolap ~₺…" and, in the cost sheet, "Dolap (tahmini)" with the disclaimer.
+  await store(page, 's.getState().select(null)');
+  await expect(page.getByTestId('running-total-storage')).toContainText('Dolap');
+  await page.getByRole('button', { name: /^Özet/ }).click();
+  const group = page.getByTestId('cost-estimate-storage');
+  await group.scrollIntoViewIfNeeded();
+  await expect(group).toContainText('Dolap (tahmini)');
+  await expect(group.getByTestId('cost-estimate-disclaimer')).toContainText('bağlayıcı değildir');
+  await expect(group.getByTestId('cost-estimate-range')).toContainText('₺');
 });
