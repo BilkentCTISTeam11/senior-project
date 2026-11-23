@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { keepModuleEntries } from './moduleEntries';
-import { openEditor, openItemIds, setup, startStorage, storageItems, store, tapItem, tapLeafUntil } from './storageEditor';
+import { openEditor, openItemIds, setup, startStorage, storageItems, store, tapItem, tapLeafUntil, viewStore } from './storageEditor';
 
 test.beforeEach(keepModuleEntries);
 
@@ -158,3 +158,79 @@ test('interior editor: zone select, height stepper, add a zone (phone steppers a
   await expect(module).toBeHidden();
   await expect.poll(() => openItemIds(page)).toEqual([]);
 });
+
+const blocksOf = (page: Page) => store<string[]>(page, "return s.getState().validation.issues.filter((i) => i.severity === 'BLOCK').map((i) => i.code)");
+const exposedOf = (page: Page, id: string) => viewStore<{ groups: Record<string, boolean>; exposedBay: number | null } | null>(page, 'return v.getState().open[arg] ?? null', id);
+
+test('sliding wardrobe: Sürgülü type on a wall, created closed, the button exposes one bay at a time and closes', async ({ page }) => {
+  test.setTimeout(150_000);
+  const { designId } = await setup(page);
+  await openEditor(page, designId);
+  const items = await createWardrobe(page, 1, async (sheet) => {
+    await sheet.getByTestId('storage-type').getByRole('radio', { name: 'Sürgülü' }).click();
+  });
+  expect(items.length).toBeGreaterThan(0);
+  expect(items.every((i) => i.type === 'STORAGE_SLIDING')).toBe(true);
+  expect(await blocksOf(page)).toEqual([]);
+  const first = items[0]!;
+  await store(page, 's.getState().select(arg)', first.id);
+  const button = toolbarOpen(page);
+  await button.click();
+  await expect.poll(async () => (await exposedOf(page, first.id))?.exposedBay ?? null).not.toBeNull();
+  // A second press exposes the next bay (when there is one) and the last press closes the item.
+  for (let k = 0; k < 6 && (await openItemIds(page)).length; k++) await button.click();
+  await expect.poll(() => openItemIds(page)).toEqual([]);
+});
+
+test('"Tavana kadar" and the top box: a 2 m hinged wardrobe offers a 40 cm top box; the ceiling chip fits to the room height', async ({ page }) => {
+  test.setTimeout(150_000);
+  const { designId } = await setup(page, { ceilingHeight: 2.6 });
+  await openEditor(page, designId);
+  const sheet = await startStorage(page, 'wardrobe', 1);
+  await sheet.getByTestId('storage-height').getByRole('radio', { name: '200 cm' }).click();
+  await sheet.getByTestId('storage-create').click();
+  await expect(sheet.getByTestId('storage-run')).toBeVisible();
+  expect((await storageItems(page)).every((i) => i.height === 2)).toBe(true);
+  // Top box: offered on a 2.0 m wardrobe (09i review: the 40 cm box was wrongly refused there).
+  const topBox = sheet.getByRole('radio', { name: '40 cm', exact: true }).last();
+  await topBox.scrollIntoViewIfNeeded();
+  await topBox.click();
+  await expect.poll(async () => (await storageItems(page)).map((i) => i.options.topBox)).toEqual([400, 400, 400, 400]);
+  expect(await blocksOf(page)).toEqual([]);
+  expect(await store<string>(page, 'return s.getState().validation.issues.filter((i) => /^STORAGE_|RUN_/.test(i.code) && i.severity === "BLOCK").map((i) => i.code).join()')).toBe('');
+  // "Tavana kadar" in the run sheet: every module is as tall as the room (2.6 m).
+  const ceiling = sheet.getByTestId('storage-height').getByRole('radio', { name: 'Tavana kadar' });
+  await ceiling.scrollIntoViewIfNeeded();
+  await ceiling.click();
+  await expect.poll(async () => (await storageItems(page)).map((i) => i.height)).toEqual([2.59, 2.59, 2.59, 2.59]); // the ceiling less the 4 mm gap, on the 1 cm step
+  expect(await blocksOf(page)).toEqual([]);
+});
+
+for (const ceilingHeight of [2.4, 2.6]) {
+  test(`bookcase, TV unit and vestiyer on a ${ceilingHeight} m ceiling: created without blockers, tall ones fit to the ceiling`, async ({ page }) => {
+    test.setTimeout(180_000);
+    const { designId } = await setup(page, { ceilingHeight });
+    await openEditor(page, designId);
+    const cards = [
+      { card: 'bookcase', wall: 1, ceiling: true },
+      { card: 'tv', wall: 2, ceiling: false },
+      { card: 'vestiyer', wall: 3, ceiling: true },
+    ] as const;
+    for (const { card, wall, ceiling } of cards) {
+      const sheet = await startStorage(page, card, wall);
+      if (ceiling) await sheet.getByTestId('storage-height').getByRole('radio', { name: 'Tavana kadar' }).click();
+      await sheet.getByTestId('storage-create').click();
+      await expect(sheet.getByTestId('storage-run')).toBeVisible();
+      await closeSheet(page);
+    }
+    const items = await storageItems(page);
+    const runs = new Set(items.map((i) => i.runId));
+    expect(runs.size).toBe(3);
+    expect(await blocksOf(page)).toEqual([]);
+    const heights = Object.fromEntries([...runs].map((r) => [r, Math.max(...items.filter((i) => i.runId === r).map((i) => i.height))]));
+    // Fit to ceiling is the ceiling less a 4 mm gap, on the template's 1 cm step.
+    const tall = Object.values(heights).filter((h) => h > ceilingHeight - 0.015);
+    expect(tall).toHaveLength(2); // bookcase and vestiyer reach the ceiling; the TV unit stays low
+    expect(Math.max(...Object.values(heights))).toBeLessThan(ceilingHeight);
+  });
+}
