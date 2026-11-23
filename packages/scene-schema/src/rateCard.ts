@@ -53,7 +53,7 @@ export const RateCardV1Schema = z
     source: z.enum(['renoda', 'vendor-median', 'vendor']),
     /** Half-width of the displayed band in basis points (1500 = ±15 %). */
     spreadBp: z.number().int().min(0).max(10_000),
-    /** CV3-09a R1: keyed by the kitchen subset; the storage types get their own card shape in 09j. */
+    /** CV3-09a R1: keyed by the kitchen subset; the storage types have their own card, `StorageRateCardV1` (CV3-09j, below). */
     modules: z.record(KitchenModuleTypeSchema, RateModuleSchema),
     tiers: z
       .object({
