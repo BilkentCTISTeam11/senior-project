@@ -33,8 +33,8 @@ not touched.
 | api unit | 3 970 passed |
 | web unit (vitest, e2e excluded) | 6 746 passed, 3 skipped |
 | API e2e `apps/api/test/storage-scene.e2e.ts` (new, 6 tests) | 6 passed on `keyif_cv3_09k_api_e2e` |
-| Playwright `e2e/storage-editor.spec.ts` (new, 11 tests x 2 projects) | see section 2.1 |
-| Playwright `e2e/storage-perf.spec.ts` (new, 1 test x 2 projects) | see section 3 |
+| Playwright `e2e/storage-editor.spec.ts` (new, 11 tests x 2 projects, one worker, final run) | 22 passed (mobile 11, desktop 11) |
+| Playwright `e2e/storage-perf.spec.ts` (new, 1 test x 2 projects) | 2 passed (the numbers are in section 3) |
 | Existing `kitchen-editor.spec.ts` + `kitchen-runs.spec.ts` (unchanged), storage flag off | 22 passed, 2 skipped (their own skips) on both projects |
 
 `config-lines-storage.e2e.ts` (09f) is pinned to the database name `keyif_cv3_e2e` by `cv3E2eDatabase()` and was not run here (it passed in 09f);
@@ -97,6 +97,10 @@ Frame times, measured in headless Chromium **without a GPU** (software WebGL; re
 The same software renderer draws the empty room at a comparable rate (the `?perf=1` overlay showed 22 fps with 95 draws before any state was
 opened), so these numbers are the renderer's, not the storage's. The CPU-side cost of storage is small: a few dozen draws and a few thousand
 triangles over the room.
+
+Flakiness note: closing a swung door by tapping it was flaky on the mobile project while the machine was loaded (load average about 10);
+the helper now waits for the swing to settle, re-selects the item (a tap that misses deselects it) and tries several points on each leaf. It
+then passed in every later run (three consecutive single runs, then the full run above).
 
 ## 4. Findings of this part
 

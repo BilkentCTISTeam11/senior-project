@@ -1016,6 +1016,8 @@ local commit.
 - **Done when:** Playwright passes on desktop and mobile projects; the automated budgets pass; the owner's
   phone round meets the §10 frame-rate gate or a listed fallback is applied and re-measured.
 
+- **As built (09k):** `docs/tasks/catalog/CV3-09-validation.md` holds the numbers. Files: `apps/api/test/storage-scene.e2e.ts` (the HTTP storage scene e2e that 09j deferred), `apps/web/e2e/{storageEditor,storagePerfFixture}.ts`, `storage-editor.spec.ts`, `storage-perf.spec.ts`. Deviations: (1) the §9 spec name is `e2e/storage-editor.spec.ts` as written; its tests are the §9 list plus reduced motion, the open-item cap, the flag off and a kitchen smoke through the hub; the "L wardrobe with a corner" and "a stale-capability save is refused" items are covered elsewhere (09c/09d unit tests; the API e2e for the 409), not by Playwright. (2) The `storage-perf` fixture is built in the test through the real tool flow, not seeded on the owner's local perf design (so nothing of the owner's is re-seeded); storage draws are the frame minus the same view with storage hidden, worst of five camera views. (3) The new API suite runs on any `*_e2e` database (`assertE2eDatabase`), not only `keyif_cv3_e2e`. (4) One bug fixed: tap-to-toggle on touch (the press is read on the canvas, the finger lands on the touch hit box first). (5) The fps gate is left to the owner's real-iPhone round (no GPU in the test browser); the draw and triangle budgets pass with no fallback.
+
 ### 09l — Optional: arched fronts
 - **Build:** an arch profile for `frontStyle: 'arched'` (a raised frame whose top rail is a 12-segment arc; one
   new optional `Part.profile`), mesh support, golden, price factor already present; un-hide the option in the
