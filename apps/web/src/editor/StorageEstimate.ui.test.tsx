@@ -129,6 +129,8 @@ describe('CostSheet "Dolap (tahmini)" group', () => {
     const g = group()!;
     expect(g.querySelector('h3')!.textContent).toContain('Dolap (tahmini)');
     expect(g.querySelector('[data-testid="price-indicative"]')).not.toBeNull();
+    // Visible text, not only a tooltip (touch users never see a title).
+    expect(g.querySelector('[data-testid="cost-estimate-storage-label"]')!.textContent).toBe('Renoda tahmini, bağlayıcı değildir');
     const lines = [...g.querySelectorAll('[data-testid="cost-estimate-line"]')].map((li) => li.firstElementChild!.textContent!);
     expect(lines).toHaveLength(3);
     expect(lines.filter((l) => /cm$/.test(l))).toHaveLength(2);

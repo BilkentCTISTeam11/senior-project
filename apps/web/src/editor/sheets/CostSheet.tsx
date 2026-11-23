@@ -286,6 +286,12 @@ export function KitchenEstimateGroup({ estimate, runLines, family = 'kitchen' }:
         <span id={`cost-estimate${family === 'storage' ? '-storage' : ''}`}>{text('title')}</span>
         <IndicativeBadge />
       </h3>
+      {/* CV3-09j review: the "Renoda tahmini, bağlayıcı değildir" label is visible text, not only the chip's tooltip (touch has no hover). */}
+      {family === 'storage' && (
+        <p className="-mt-1 mb-2 text-xs text-ink-700" data-testid="cost-estimate-storage-label">
+          {t('editor.storage.estimate.label')}
+        </p>
+      )}
       <ul className="space-y-1.5">
         {rows.map((row) => (
           <li key={row.key} className="flex items-baseline gap-3 text-[13px] text-ink-700" data-testid="cost-estimate-line">
