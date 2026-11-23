@@ -33,6 +33,21 @@ describe('AI-29 flags survive env validation', () => {
   });
 });
 
+describe('AI-31 flags', () => {
+  it('AI_DESIGN_RULES defaults to off and accepts off|shadow|active only', () => {
+    expect(validateEnv({ ...BASE }).AI_DESIGN_RULES).toBe('off');
+    for (const mode of ['off', 'shadow', 'active'] as const) expect(validateEnv({ ...BASE, AI_DESIGN_RULES: mode }).AI_DESIGN_RULES).toBe(mode);
+    expect(() => validateEnv({ ...BASE, AI_DESIGN_RULES: 'on' })).toThrow();
+    // An empty or differently cased value must not stop the API from booting (same tolerance as the runtime parser).
+    expect(validateEnv({ ...BASE, AI_DESIGN_RULES: '' }).AI_DESIGN_RULES).toBe('off');
+    expect(validateEnv({ ...BASE, AI_DESIGN_RULES: ' Shadow ' }).AI_DESIGN_RULES).toBe('shadow');
+  });
+  it('AI_DESIGN_RULES_OVERRIDES is an optional plain string that survives validation', () => {
+    expect('AI_DESIGN_RULES_OVERRIDES' in validateEnv({ ...BASE })).toBe(false);
+    expect(validateEnv({ ...BASE, AI_DESIGN_RULES_OVERRIDES: 'dining.servingPath:active' }).AI_DESIGN_RULES_OVERRIDES).toBe('dining.servingPath:active');
+  });
+});
+
 describe('AI-30 flags', () => {
   it('AI_TARGETED_MOVE survives env validation (same plain-string style as AI_SEATING_GROUPS), default off, independent of the seating flag', () => {
     expect('AI_TARGETED_MOVE' in validateEnv({ ...BASE })).toBe(false);

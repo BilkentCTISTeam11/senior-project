@@ -224,6 +224,13 @@ export const envSchema = z.object({
    * Independent of AI_SEATING_GROUPS, which gates only the seating generator/archetypes.
    */
   AI_TARGETED_MOVE: z.string().optional(),
+  /**
+   * AI-31 design rules: `off` (default; no resolver call, no evaluation), `shadow` (measured and reported to an observer only) or
+   * `active` (a rule may steer a generator, and only with AI_SEATING_GROUPS on). Read by `designRulesMode` from process.env.
+   * AI_DESIGN_RULES_OVERRIDES ("id:mode,id:mode") is bench/local only.
+   */
+  AI_DESIGN_RULES: z.preprocess((v) => (typeof v === 'string' ? v.trim().toLowerCase() || undefined : v), z.enum(['off', 'shadow', 'active']).default('off')),
+  AI_DESIGN_RULES_OVERRIDES: z.string().optional(),
 
   /**
    * Worker threads that run the AI layout solver off the API event loop. Unset or empty = max(1, min(2, CPUs - 1)) (computed by

@@ -1,13 +1,41 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { describe, expect, it } from 'vitest';
-import { validateScene, layoutUnreachableOpenings } from '@keyif/scene-engine';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { validateScene, layoutUnreachableOpenings, REGISTRY, type RuleSpec } from '@keyif/scene-engine';
 import { RoomDocumentSchema } from '@keyif/scene-schema';
 import { loadScenes, catalogue, REPO, worldFor } from './scenes';
 import { runScene } from './run';
 import { livePlan, summarize } from './runner';
 import { renderSheet } from './render';
 import { measure } from './metrics';
+
+afterEach(() => vi.unstubAllEnvs());
+describe('AI-31 design rules in the observation and the bench row', () => {
+  const scene = () => loadScenes().find((s) => s.id === 'b-outward-door')!;
+  const hardCheck = (r: Awaited<ReturnType<typeof runScene>>) => r.trace.events.find((e) => e.phase === 'hard-check')!;
+  it('off computes nothing: no rules on the event, an empty row field', async () => {
+    vi.stubEnv('AI_DESIGN_RULES', 'off');
+    const r = await runScene(scene());
+    expect('rules' in hardCheck(r)).toBe(false);
+    expect(r.rules).toEqual([]);
+  });
+  it('shadow with an observer reports the registry results on the event and the row; without an observer nothing is computed', async () => {
+    vi.stubEnv('AI_DESIGN_RULES', 'shadow');
+    const rule: RuleSpec = { id: 'test.itemCount', rooms: ['ANY'], needs: [], measure: (ctx) => ({ items: ctx.items.length }), cost: () => 0, weight: 1, defaultMode: 'shadow', source: 'test' };
+    let measured = 0;
+    (REGISTRY as RuleSpec[]).push({ ...rule, measure: (ctx) => { measured++; return rule.measure(ctx); } });
+    try {
+      const r = await runScene(scene());
+      expect(r.rules).toEqual([{ id: 'test.itemCount', mode: 'shadow', status: 'pass', cost: 0, metrics: { items: r.finalScene.items.length } }]);
+      expect(hardCheck(r).rules).toEqual(r.rules);
+      expect(measured).toBe(1);
+      const plain = await runScene(scene(), false);
+      expect(plain.rules).toEqual([]);
+      expect(measured).toBe(1);
+      expect(plain.finalScene).toEqual(r.finalScene);
+    } finally { (REGISTRY as RuleSpec[]).pop(); }
+  });
+});
 
 describe('AI-28 F0 placement benchmark', () => {
   it('covers 12 scenes per flow with real copied dimensions, golden reference and hard cases', () => {

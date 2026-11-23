@@ -1,3 +1,4 @@
+import type { RuleResult } from '@keyif/scene-engine';
 import type { SceneDocument } from '@keyif/scene-schema';
 import type { RelationsParse } from './stages/relations';
 import type { AiFeature, AiRequest, AiResult } from '../ai.types';
@@ -20,6 +21,8 @@ export interface ProposalTrace {
   failure?: string;
   /** AI-29 (env `AI_SEATING_GROUPS`): the seating-group decision, its fallback reason and the generator's candidate costs. */
   seating?: unknown;
+  /** AI-31 (env `AI_DESIGN_RULES` not off, observer only): the design rules evaluated on the final layout; set on the 'hard-check' event. */
+  rules?: RuleResult[];
 }
 
 /** Capture geometry/structured answers, never request messages, reference photos, credentials or display prose.

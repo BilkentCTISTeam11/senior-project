@@ -1,7 +1,8 @@
-import type { AnchorType, PlacedItem, RoomDocument, SceneDocument } from '@keyif/scene-schema';
+import type { AnchorType, PlacedItem, RoomDocument, RoomType, SceneDocument, Vec2 } from '@keyif/scene-schema';
 import type { DeviceTier, FixtureDims } from '../lighting';
 import type { ProductDims, ValidationResult } from '../validation';
 import type { LayoutRelationError } from './relations';
+
 
 export interface LayoutRequest {
   itemId: string;
@@ -18,6 +19,18 @@ export interface LayoutRequest {
   essential?: boolean;
 }
 
+/**
+ * AI-31 section 3: what the API knows about the room beyond its geometry (resolved in `apps/api`, never guessed here). `openings` is
+ * sorted by id and `servingSources` by kind then id, so the same room always gives the same context.
+ */
+export interface LayoutContext {
+  roomType?: RoomType;
+  /** From `room.zones` (living + dining in one room). */
+  zoneTypes?: { zoneId: string; roomType: RoomType | null }[];
+  openings: { id: string; leadsTo: 'room' | 'outside' | 'unknown'; roomType?: RoomType }[];
+  servingSources: { kind: 'kitchenDoor' | 'kitchenRun'; point: Vec2; openingId?: string }[];
+}
+
 export interface LayoutInput {
   room: RoomDocument;
   scene: SceneDocument;
@@ -29,6 +42,8 @@ export interface LayoutInput {
   deviceTier?: DeviceTier;
   /** AI-29: rearrange without ghost obstacles (moved items still to be placed are no obstacle at their old pose). Off = HEAD. */
   dropMovedGhosts?: boolean;
+  /** AI-31: room type, zones, opening targets, serving sources. Absent = today's behaviour; not part of the input hash. */
+  context?: LayoutContext;
 }
 
 export type UnplacedReason =

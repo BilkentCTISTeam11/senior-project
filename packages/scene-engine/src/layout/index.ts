@@ -9,6 +9,7 @@ export {
 } from './solve';
 export { hasImportance, importanceOf, counts, better, type RequestImportance } from './importance';
 export * from './kinds';
+export * from './rules';
 export * from './quality';
 export * from './groups';
 export * from './density';

@@ -2,6 +2,7 @@ import { notifyTrace, tracedAi, type StageTrace, type ProposalTrace } from './pr
 import { spreadByPrice } from '../price-spread';
 import {
   BAR_STOOLS, CURTAIN_CATEGORIES, hasImportance, importanceOf, keepWithImportance, LAYOUT_KIND_SLUGS, layoutUnreachableOpenings, LayoutRelationsSchema,
+  createRuleCaches, designRulesMode, evaluateRules, ruleModes,
   footprintCorners, footprintOf, itemDims, openingHoleOf, placeAccents, roomOpenings, solveLayout,
   type CostSummary, type LayoutInput, type LayoutRequest, type LayoutResult, type ProductDims, type ValidationResult,
 } from '@keyif/scene-engine';
@@ -733,9 +734,15 @@ export class ProposalPipeline {
     const unreachable = layoutUnreachableOpenings({ room, products: evaluated.dims }, scene);
     const mine = new Set([...placedIds, ...surfaceAndOpening.map((p) => (p.slot.openingId ? `opening:${p.slot.openingId}` : `surface:${p.slot.surfaceTarget}`))]);
     const unpricedMine = evaluated.cost.unpriced.filter((id) => mine.has(id) || [...mine].some((m) => id.startsWith(m)));
+    // AI-31: design rules on the final layout, for an observer only (dev/test/bench); `off` or no observer computes nothing. The
+    // results never reach the response, a score or a candidate order, and `evaluateRules` cannot throw.
+    const rules = this.ports.observe?.proposal && designRulesMode() !== 'off'
+      ? evaluateRules({ input: { room, scene, products: evaluated.dims, fixtures: new Map(), requests: [], relations: keptRelations ?? { items: [] } }, items: scene.items, caches: createRuleCaches() }, ruleModes())
+      : undefined;
     notifyTrace(this.ports.observe?.proposal, { operationId: input.operationId, phase: 'hard-check', finalScene: scene,
       hardCheck: { passed: blocks.length === 0 && unreachable.length === 0 && unpricedMine.length === 0,
-        validation: evaluated.validation, unreachableOpeningIds: unreachable, unpricedItemIds: unpricedMine } });
+        validation: evaluated.validation, unreachableOpeningIds: unreachable, unpricedItemIds: unpricedMine },
+      ...(rules ? { rules } : {}) });
     if (blocks.length > 0 || unreachable.length > 0 || unpricedMine.length > 0) {
       throw new AiProposalFailedException('SAVE_RULES', { stage: 'VALIDATION', issueCodes: [...new Set(blocks.map((b) => b.code))].slice(0, 10), unreachable: unreachable.length });
     }
