@@ -1,4 +1,4 @@
-import { BEDROOM_BED, BEDROOM_NIGHTSTAND, BEDROOM_WARDROBE, diningArchetypesWithReasons, evaluateBedroomLayout, evaluateDiningLayout, hasBedroomBed, evaluateSeatingLayout, seatingArchetypesWithReasons, type LayoutContext, type LayoutInput, type LayoutRequest, type ProductDims, type SeatingCandidate, type AccentTrace } from '@keyif/scene-engine';
+import { BEDROOM_BED, BEDROOM_NIGHTSTAND, BEDROOM_WARDROBE, designRulesMode, diningArchetypesWithReasons, evaluateBedroomLayout, evaluateDiningLayout, hasBedroomBed, evaluateSeatingLayout, ruleModes, seatingArchetypesWithReasons, type DiningOptions, type LayoutContext, type LayoutInput, type LayoutRequest, type ProductDims, type SeatingCandidate, type SeatingOptions, type AccentTrace } from '@keyif/scene-engine';
 import type { PlacedItem, RoomDocument, SceneDocument } from '@keyif/scene-schema';
 
 /**
@@ -116,6 +116,36 @@ export interface SeatingPlanArgs {
   context?: LayoutContext;
 }
 
+/**
+ * AI-31 T3b: the design-rule options of the generators. Only with `AI_DESIGN_RULES=active` (this runs only with `AI_SEATING_GROUPS`, the
+ * caller's gate): a rule steers its generator when its own mode is `active` (`dining.servingPath` and `tv.screenGlare` default to active, the
+ * global `shadow` caps them, an override can lower or raise one). Anything else returns `{}`, so a shadow/off run is the old call.
+ */
+export function designRuleOptions(env: NodeJS.ProcessEnv = process.env): { seating: Pick<SeatingOptions, 'designRules'>; dining: Pick<DiningOptions, 'designRules'> } {
+  if (designRulesMode(env) !== 'active') return { seating: {}, dining: {} };
+  const modes = ruleModes(env);
+  return {
+    seating: { designRules: { screenGlare: modes['tv.screenGlare'] === 'active' } },
+    dining: { designRules: { servingPath: modes['dining.servingPath'] === 'active' } },
+  };
+}
+
+/** The reason `planSeatingGroup` records when it commits a glare-driven TV wall move (AI-31 T6, owner D6). */
+export const TV_WALL_MOVED_GLARE = 'TV_WALL_MOVED_GLARE';
+
+/**
+ * The record fields that depend on WHICH candidate was committed. `planSeatingGroup` writes them for rank 1; when the pipeline commits
+ * another candidate (rank 2/3 after a failed rest-solve) or keeps the input layout (rank 0) they must follow that candidate, not rank 1.
+ */
+export function committedCandidateFields(record: SeatingRecord, rank: number, itemIds: Iterable<string>): Pick<SeatingRecord, 'tvWallKept' | 'reasons' | 'committedIds'> {
+  const reasons = record.reasons.filter((r) => r !== TV_WALL_MOVED_GLARE);
+  const committedIds = [...itemIds].sort();
+  if (rank === 0) return { tvWallKept: true, reasons, committedIds };
+  const candidate = record.candidates?.[rank - 1];
+  if (!candidate) return { tvWallKept: record.tvWallKept, reasons: record.reasons, committedIds };
+  return { tvWallKept: !candidate.moved, reasons: candidate.metrics.tvWallMoved === 1 ? [...reasons, TV_WALL_MOVED_GLARE] : reasons, committedIds };
+}
+
 const round = (n: number) => Math.round(n * 1000) / 1000;
 const roundAll = (r: Record<string, number> | undefined) => Object.fromEntries(Object.entries(r ?? {}).map(([k, v]) => [k, round(v)]));
 
@@ -137,8 +167,9 @@ export function planSeatingGroup(args: SeatingPlanArgs): SeatingPlan {
     relations: { zones: [], items: [] }, allowMoveManual: args.allowMoveManual ?? true, deviceTier: 'touch',
     ...(args.context ? { context: args.context } : {}),
   };
+  const seatingOptions: SeatingOptions = { intent: args.requested, ...designRuleOptions().seating };
   let generation: ReturnType<typeof seatingArchetypesWithReasons>;
-  try { generation = seatingArchetypesWithReasons(input, { intent: args.requested }); } catch { return fallback('GENERATOR_ERROR'); }
+  try { generation = seatingArchetypesWithReasons(input, seatingOptions); } catch { return fallback('GENERATOR_ERROR'); }
   const top = args.traceTop ?? 5;
   const trace = (c: SeatingCandidate, i: number): SeatingCandidateTrace => ({
     rank: i + 1, archetype: c.archetype, wallIndex: c.wallIndex, score: round(c.score), walkwayWidthM: c.walkwayWidthM, moved: !!c.moved,
@@ -150,8 +181,12 @@ export function planSeatingGroup(args: SeatingPlanArgs): SeatingPlan {
     const bedroom = planBedroomGate(args, input);
     return bedroom ? { ...none, bedroom } : none;
   }
-  // Any generator reason code (TV_WALL_MOVED, NEEDS_SECOND_ZONE, ...) is a fallback: today's path, the reason recorded.
-  if (generation.reasons.length) return fallback(generation.reasons[0]!, { reasons: generation.reasons, ...detail });
+  // AI-31 T6 (owner D6): with `designRules.screenGlare` a TV wall move the generator itself ranked first and priced (`tvWallChange`, marked
+  // `metrics.tvWallMoved`) is a decision, not a fallback. Only when TV_WALL_MOVED is the sole reason; the option off is the old rule.
+  const glareMove = !!seatingOptions.designRules?.screenGlare && generation.reasons.length > 0
+    && generation.reasons.every((r) => r === 'TV_WALL_MOVED') && generation.candidates[0]!.metrics?.tvWallMoved === 1;
+  // Any other generator reason code (TV_WALL_MOVED without the marker, NEEDS_SECOND_ZONE, ...) is a fallback: today's path, the reason recorded.
+  if (generation.reasons.length && !glareMove) return fallback(generation.reasons[0]!, { reasons: generation.reasons, ...detail });
   const best = generation.candidates[0]!;
   const ids = new Set(best.items.map((i) => i.id));
   if (best.items.some((i) => !args.working.items.some((w) => w.id === i.id))) return fallback('UNKNOWN_MEMBER', detail);
@@ -160,7 +195,7 @@ export function planSeatingGroup(args: SeatingPlanArgs): SeatingPlan {
     for (const { label, items, extra } of layouts) {
       try {
         const judged = extra?.length ? { ...input, scene: { ...input.scene, items: [...input.scene.items, ...extra] } } : input;
-        const ev = evaluateSeatingLayout(judged, items, { intent: args.requested }, generation.candidates);
+        const ev = evaluateSeatingLayout(judged, items, seatingOptions, generation.candidates);
         if (ev) evaluations.push({ label, valid: ev.valid, score: round(ev.score), diff: round(ev.score - best.score), costs: roundAll(ev.costs) });
       } catch { /* an unscorable layout is simply not "already good" */ }
     }
@@ -180,7 +215,7 @@ export function planSeatingGroup(args: SeatingPlanArgs): SeatingPlan {
     gate,
     committed: best.items,
     ...(alternatives.length ? { alternatives } : {}),
-    record: { ...base, outcome: 'COMMITTED', reasons: [], tvWallKept: !best.moved, committedIds: [...ids].sort(), ...detail },
+    record: { ...base, outcome: 'COMMITTED', reasons: glareMove ? [TV_WALL_MOVED_GLARE] : [], tvWallKept: !best.moved, committedIds: [...ids].sort(), ...detail },
   };
 }
 
@@ -221,8 +256,9 @@ function planDiningGroup(args: SeatingPlanArgs, base: { flag: true; requested: S
     relations: { zones: [], items: [] }, allowMoveManual: args.allowMoveManual ?? true, deviceTier: 'touch',
     ...(args.context ? { context: args.context } : {}),
   };
+  const diningOptions: DiningOptions = designRuleOptions().dining;
   let generation: ReturnType<typeof diningArchetypesWithReasons>;
-  try { generation = diningArchetypesWithReasons(input); } catch { return fallback('GENERATOR_ERROR', { group: 'dining' }); }
+  try { generation = diningArchetypesWithReasons(input, diningOptions); } catch { return fallback('GENERATOR_ERROR', { group: 'dining' }); }
   const top = args.traceTop ?? 5;
   const detail = {
     group: 'dining' as const, proposals: generation.proposals, rejected: generation.rejected,
@@ -242,7 +278,7 @@ function planDiningGroup(args: SeatingPlanArgs, base: { flag: true; requested: S
     for (const { label, items, extra } of layouts) {
       try {
         const judged = extra?.length ? { ...input, scene: { ...input.scene, items: [...input.scene.items, ...extra] } } : input;
-        const ev = evaluateDiningLayout(judged, items, generation.candidates);
+        const ev = evaluateDiningLayout(judged, items, generation.candidates, diningOptions);
         if (ev) evaluations.push({ label, valid: ev.valid, score: round(ev.score), diff: round(ev.score - best.score), costs: roundAll(ev.costs) });
       } catch { /* an unscorable layout is simply not "already good" */ }
     }

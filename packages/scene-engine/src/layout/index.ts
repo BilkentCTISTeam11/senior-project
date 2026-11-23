@@ -72,6 +72,7 @@ export {
   type DiningCandidate,
   type DiningGeneration,
   type DiningLayoutEvaluation,
+  type DiningOptions,
   type DiningReason,
 } from './diningArchetypes';
 export {

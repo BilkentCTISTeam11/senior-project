@@ -881,15 +881,18 @@ export function seatingArchetypesWithReasons(input: LayoutInput, options: Seatin
     }
     return accepted.sort((a, b) => a.score - b.score || (a.movementTie ?? 0) - (b.movementTie ?? 0));
   };
-  // AI-31 T6: with the option, a candidate that moves the TV wall pays `tvWallChange` and is traced (`metrics.tvWallMoved`).
+  // AI-31 T6: with the option, a candidate that moves the TV wall pays `tvWallChange` (forced or glare-driven alike).
   const glareOn = !!ctx.glareWindows;
-  const markMoved = (c: SeatingCandidate): SeatingCandidate => glareOn
-    ? { ...c, costs: { ...c.costs, tvWallChange: TV_WALL_CHANGE_COST }, score: c.score + TV_WALL_CHANGE_COST, metrics: { ...c.metrics, tvWallMoved: 1 } } : c;
+  const charge = (c: SeatingCandidate): SeatingCandidate => glareOn
+    ? { ...c, costs: { ...c.costs, tvWallChange: TV_WALL_CHANGE_COST }, score: c.score + TV_WALL_CHANGE_COST } : c;
+  // `metrics.tvWallMoved` marks ONLY a glare-driven move (the current wall was feasible but glared); a forced move (no feasible candidate on
+  // the current wall) stays a TV_WALL_MOVED fallback for the planner.
+  const markGlare = (c: SeatingCandidate): SeatingCandidate => ({ ...c, metrics: { ...c.metrics, tvWallMoved: 1 } });
   const hasOtherWall = ctx.focals.some((F) => !F.current);
   let accepted = pass(true);
-  if (!accepted.length && hasOtherWall) accepted = pass(false).map(markMoved);
+  if (!accepted.length && hasOtherWall) accepted = pass(false).map(charge);
   else if (glareOn && hasOtherWall && (accepted[0]?.metrics?.tvGlareFraction ?? 0) >= GLARE_MOVE_THRESHOLD - 1e-9) {
-    accepted = [...accepted, ...pass(false).map(markMoved)]
+    accepted = [...accepted, ...pass(false).map(charge).map(markGlare)]
       .sort((a, b) => a.score - b.score || (a.movementTie ?? 0) - (b.movementTie ?? 0)).slice(0, limit);
   }
   const moved = !!accepted[0]?.moved;

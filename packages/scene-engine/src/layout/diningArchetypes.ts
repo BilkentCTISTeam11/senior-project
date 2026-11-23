@@ -6,6 +6,10 @@ import { structureCorners } from '../structures';
 import { footprintOf, isCapturedFloorObstacle, slidingDoorIds, validateScene, type ProductDims } from '../validation';
 import { createWalkwayGrid } from '../walkway';
 import { pathWidth, windowBlockCost } from './seatingArchetypes';
+import { evaluateRules } from './rules/evaluate';
+import { servingLowerBoundCost, servingPathRule, sourceSnapSlack } from './rules/servingPath';
+import { servingSourcesOf } from './rules/servingSources';
+import { createRuleCaches, type RuleCaches } from './rules/types';
 import type { LayoutInput } from './types';
 
 /*
@@ -34,6 +38,8 @@ import type { LayoutInput } from './types';
  *   windowBlock window front covered by items taller than the sill - 10 cm (shared with the seating generator)
  *   doorSwing  a solid item in an enlarged door swing (4)
  *   path       (0.9 - walkway width) * 10 from the real walkway raster
+ *   servingLb / servingPath   AI-31 T3b, ONLY with `options.designRules.servingPath`: `servingLb` is the Euclidean lower bound of the
+ *              `dining.servingPath` cost (pool order); accepted candidates swap it for `servingPath`, the real rule cost (weight 1)
  */
 
 export type DiningReason = 'INVALID_ROOM' | 'INVALID_INPUT' | 'NO_DINING' | 'LOCKED_OR_UNSUPPORTED' | 'CHAIR_COUNT' | 'NO_FEASIBLE_CANDIDATE';
@@ -49,6 +55,11 @@ export interface DiningCandidate {
   notes: string[];
   /** Distance of the table from where it stands now; ties only, never part of the cost. */
   movementTie: number;
+}
+export interface DiningOptions {
+  limit?: number;
+  /** AI-31 T3b: opt-in design-rule cost terms. Absent (or every flag false) = byte-identical to the generator without it. */
+  designRules?: { servingPath: boolean };
 }
 export interface DiningGeneration { candidates: DiningCandidate[]; reasons: DiningReason[]; rejected: Record<string, number>; proposals: number }
 export interface DiningLayoutEvaluation {
@@ -66,6 +77,14 @@ interface Ctx {
   table: Member; chairs: Member[]; rug?: Member; box: ReturnType<typeof aabbOf>; zone: Vec2;
   shapeOf: (item: PlacedItem) => Vec2[]; isSolid: (item: PlacedItem) => boolean; fits: (items: PlacedItem[]) => boolean;
   widths: number[]; grids: ReturnType<typeof createWalkwayGrid>[]; doorArcs: Vec2[][];
+  /** AI-31 T3b: present only with `designRules.servingPath` AND at least one serving source in a room the rule applies to. */
+  serving?: Serving;
+}
+interface Serving {
+  /** Serving sources of the fixed layout and the room context (the moving group never makes one), with their snap slack for the lower bound. */
+  points: { point: Vec2; slack: number }[];
+  /** Real `dining.servingPath` cost (weight applied) of a whole layout: fixed items plus the moving group. */
+  cost(items: PlacedItem[]): number;
 }
 const lexical = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -92,7 +111,7 @@ function membersOf(input: LayoutInput): Member[] {
   return [...map.values()].flatMap((item) => { const dims = input.products.get(item.productId); return dims ? [{ id: item.id, item, dims }] : []; }).sort((a, b) => lexical(a.id, b.id));
 }
 
-function prepare(input: LayoutInput): { ctx?: Ctx; reasons: DiningReason[] } {
+function prepare(input: LayoutInput, options: DiningOptions = {}): { ctx?: Ctx; reasons: DiningReason[] } {
   const polygon = input.room.floorPolygon as Vec2[];
   if (polygon.length > 64 || validatePolygon(polygon).length || signedArea(polygon) <= 0) return { reasons: ['INVALID_ROOM'] };
   if (input.requests.length > 64 || new Set(input.requests.map((r) => r.itemId)).size !== input.requests.length) return { reasons: ['INVALID_INPUT'] };
@@ -144,8 +163,31 @@ function prepare(input: LayoutInput): { ctx?: Ctx; reasons: DiningReason[] } {
   }
   const zone: Vec2 = n ? [sx / n, sz / n] : [(box.minX + box.maxX) / 2, (box.minZ + box.maxZ) / 2];
   const widths = [0.9, 0.8, 0.7, 0.6];
+  const serving = options.designRules?.servingPath ? servingOf(input, fixed, stationary) : undefined;
   return { reasons: [], ctx: { input, polygon, walls: wallsOf(polygon), fixed, stationary, table, chairs, rug, box, zone, shapeOf, isSolid, fits, widths, doorArcs,
-    grids: widths.map((width) => createWalkwayGrid(polygon, input.room.openings, width)) } };
+    grids: widths.map((width) => createWalkwayGrid(polygon, input.room.openings, width)), ...(serving ? { serving } : {}) } };
+}
+
+/**
+ * AI-31 T3b: the serving-path rule as a cost. Undefined (no terms at all, so costs are byte-identical) when the room has no serving source
+ * or is a type the rule does not apply to. The walkway grids depend on the room only, so they are shared by every candidate; the masks,
+ * floods and zones are per layout.
+ */
+function servingOf(input: LayoutInput, fixed: PlacedItem[], solids: Vec2[][]): Serving | undefined {
+  const type = input.context?.roomType;
+  if (type != null && !servingPathRule.rooms.includes('ANY') && !servingPathRule.rooms.includes(type)) return undefined;
+  const points = servingSourcesOf({ input, items: fixed, caches: createRuleCaches() }).map((s) => ({ point: s.point, slack: sourceSnapSlack(s.point, solids) }));
+  if (points.length === 0) return undefined;
+  const shared = createRuleCaches();
+  return {
+    points,
+    cost: (items) => {
+      const local = createRuleCaches();
+      const caches: RuleCaches = { get: (key, build) => (key.startsWith('serving.grid.') ? shared : local).get(key, build) };
+      const [result] = evaluateRules({ input, items, caches }, { [servingPathRule.id]: 'active' }, [servingPathRule]);
+      return result && (result.status === 'pass' || result.status === 'penalty') ? result.cost * servingPathRule.weight : 0;
+    },
+  };
 }
 
 /** Clear length behind a chair (back edge, away from the table): the longest of 0.9 .. 0.6 m (5 cm steps) whose strip is clear, else 0.55 (blocked). */
@@ -240,8 +282,10 @@ function scoreDining(ctx: Ctx, table: PlacedItem, chairs: PlacedItem[], rug: Pla
   const solids = [...ctx.fixed, ...all].filter((i) => ctx.isSolid(i));
   const doorSwing = solids.some((item) => ctx.doorArcs.some((arc) => convexPolygonsOverlap(ctx.shapeOf(item), arc))) ? 4 : 0;
   const windowBlock = windowBlockCost({ input, walls: ctx.walls, isSolid: ctx.isSolid, shapeOf: ctx.shapeOf }, all);
+  const lb = ctx.serving ? servingLowerBoundCost(ctx.serving.points, [tableShape, ...chairs.map(ctx.shapeOf).filter((shape) => polygonDistance(shape, tableShape) <= 0.3)]) : undefined;
   return {
-    costs: { symmetry, endChairs: (sides.EA.length + sides.EB.length) * 0.4, crowd, facing, overlap, frontGap, pullout, centring, axis, rug: rugCost, windowBlock, doorSwing, path: 0 },
+    costs: { symmetry, endChairs: (sides.EA.length + sides.EB.length) * 0.4, crowd, facing, overlap, frontGap, pullout, centring, axis, rug: rugCost, windowBlock, doorSwing, path: 0,
+      ...(lb !== undefined ? { servingLb: lb } : {}) },
     metrics: { chairs: chairs.length, sideA: sides.A.length, sideB: sides.B.length, endA: sides.EA.length, endB: sides.EB.length, minPulloutM: minPullout,
       centreOffsetM: Math.hypot(c[0] - ctx.zone[0], c[1] - ctx.zone[1]), rugShortfallM: rugShortfall },
     notes,
@@ -295,8 +339,8 @@ function materialise(ctx: Ctx, c: Vec2, theta: number, pattern: readonly [number
 
 interface Pooled { score: number; tie: number; table: PlacedItem; chairs: PlacedItem[]; rug?: PlacedItem; scored: Scored }
 
-export function diningArchetypesWithReasons(input: LayoutInput, options: { limit?: number } = {}): DiningGeneration {
-  const prepared = prepare(input);
+export function diningArchetypesWithReasons(input: LayoutInput, options: DiningOptions = {}): DiningGeneration {
+  const prepared = prepare(input, options);
   const rejected: Record<string, number> = {};
   const count = (reason: string) => { rejected[reason] = (rejected[reason] ?? 0) + 1; };
   if (!prepared.ctx) return { candidates: [], reasons: prepared.reasons, rejected, proposals: 0 };
@@ -346,7 +390,13 @@ export function diningArchetypesWithReasons(input: LayoutInput, options: { limit
     if (width === undefined) { count('walkway'); continue; }
     if (!validateScene(input.room, { ...input.scene, items: [...ctx.fixed, ...items] }, input.products, { skipWalkway: true }).ok) { count('validateScene'); continue; }
     const path = (0.9 - width) * 10;
-    const costs = { ...entry.scored.costs, path };
+    const { servingLb, ...base } = entry.scored.costs;
+    const costs: Record<string, number> = { ...base, path };
+    let metrics = entry.scored.metrics;
+    if (ctx.serving) {
+      costs.servingPath = ctx.serving.cost([...ctx.fixed, ...items]);
+      metrics = { ...metrics, servingLowerBound: servingLb ?? 0 };
+    }
     let wall = 0, best = Infinity;
     ctx.walls.forEach((w, index) => {
       const t = Math.max(0, Math.min(w.length, (entry.table.position.x - w.start[0]) * w.dir[0] + (entry.table.position.z - w.start[1]) * w.dir[1]));
@@ -354,7 +404,7 @@ export function diningArchetypesWithReasons(input: LayoutInput, options: { limit
       if (d < best) { best = d; wall = index; }
     });
     accepted.push({ archetype: entry.scored.notes.includes('TABLE_AGAINST_WALL') ? 'against-wall' : 'centred', items, wallIndex: wall, walkwayWidthM: width, costs, score: sum(costs),
-      metrics: entry.scored.metrics, notes: entry.scored.notes, movementTie: entry.tie });
+      metrics, notes: entry.scored.notes, movementTie: entry.tie });
   }
   accepted.sort((p, q) => p.score - q.score || p.movementTie - q.movementTie);
   if (!accepted.length) return { candidates: [], reasons: ['NO_FEASIBLE_CANDIDATE'], rejected, proposals };
@@ -362,10 +412,10 @@ export function diningArchetypesWithReasons(input: LayoutInput, options: { limit
 }
 
 /** Score an arbitrary layout (the existing one) with the same cost, walkway raster and validator; reports its rank among `candidates`. */
-export function evaluateDiningLayout(input: LayoutInput, items: PlacedItem[], candidates?: DiningCandidate[]): DiningLayoutEvaluation | null {
+export function evaluateDiningLayout(input: LayoutInput, items: PlacedItem[], candidates?: DiningCandidate[], options: DiningOptions = {}): DiningLayoutEvaluation | null {
   const byId = new Map(items.map((i) => [i.id, i]));
   const judged: LayoutInput = { ...input, scene: { ...input.scene, items: input.scene.items.map((i) => byId.get(i.id) ?? i) } };
-  const prepared = prepare(judged);
+  const prepared = prepare(judged, options);
   if (!prepared.ctx) return null;
   const ctx = prepared.ctx;
   const table = byId.get(ctx.table.id), chairs = ctx.chairs.map((m) => byId.get(m.id));
@@ -376,8 +426,12 @@ export function evaluateDiningLayout(input: LayoutInput, items: PlacedItem[], ca
   const width = pathWidth(ctx, moving, ctx.grids.map(() => new Map()));
   const blocked = typeof scored === 'string';
   const costs: Record<string, number> = blocked ? { pullout: 9 } : { ...scored.costs, path: width === undefined ? 9 : (0.9 - width) * 10 };
+  if (!blocked && ctx.serving) {
+    delete costs.servingLb;
+    costs.servingPath = ctx.serving.cost([...ctx.fixed, ...moving]);
+  }
   const score = sum(costs);
-  const list = candidates ?? diningArchetypesWithReasons(input).candidates;
+  const list = candidates ?? diningArchetypesWithReasons(input, options).candidates;
   const better = list.filter((c) => c.score < score - 1e-9).length;
   return {
     valid: !blocked && width !== undefined && validateScene(input.room, { ...input.scene, items: [...ctx.fixed, ...moving] }, input.products, { skipWalkway: true }).ok,

@@ -34,7 +34,7 @@ import {
 import { existingAliases, existingItemRow, openingAliases, roomSummary, serverZones } from './room-summary';
 import { promptText, safeNote, unmetOf } from './sanitize';
 import { retargetSeats } from './seat-retarget';
-import { ALREADY_GOOD_MARGIN, BEDROOM_INPUT_MARGIN, MAX_SEATING_ATTEMPTS, planSeatingGroup, resolveIntent, seatingGeneratorEnabled, seatingGroupsEnabled, virtualSeatingItems, withCommitted, withVirtual, type SeatingIntent, type SeatingPlan, type SeatingRecord } from './seating-group';
+import { ALREADY_GOOD_MARGIN, BEDROOM_INPUT_MARGIN, MAX_SEATING_ATTEMPTS, committedCandidateFields, planSeatingGroup, resolveIntent, TV_WALL_MOVED_GLARE, seatingGeneratorEnabled, seatingGroupsEnabled, virtualSeatingItems, withCommitted, withVirtual, type SeatingIntent, type SeatingPlan, type SeatingRecord } from './seating-group';
 import { planSlots, type DroppedSlot, type PlanSlot, type SlotPlan } from './slots';
 import { briefMessage, briefParser, briefPrefix, briefStage, OFF_TOPIC, trimBrief, type Brief, type BriefTrimStats } from './stages/brief';
 import {
@@ -1268,7 +1268,7 @@ export class ProposalPipeline {
     const keepInput = !!verdict?.good && verdict.label === 'input' && !!plan.inputGroup?.length;
     if (verdict?.good && !keepInput) {
       preSolveUnplaced.push(...todayPre);
-      return { ...today, seating: { ...plan.record, outcome: 'ALREADY_GOOD', reasons: ['ALREADY_GOOD'], fallbackReason: 'ALREADY_GOOD',
+      return { ...today, seating: { ...plan.record, outcome: 'ALREADY_GOOD', reasons: ['ALREADY_GOOD'], fallbackReason: 'ALREADY_GOOD', ...(plan.record.reasons.includes(TV_WALL_MOVED_GLARE) ? { tvWallKept: undefined } : {}),
         gate: { ...verdict, margin: ALREADY_GOOD_MARGIN, bestScore: plan.record.candidates?.[0]?.score ?? 0 } } };
     }
     const gateRecord = verdict ? { ...verdict, margin: ALREADY_GOOD_MARGIN, bestScore: plan.record.candidates?.[0]?.score ?? 0 } : undefined;
@@ -1296,7 +1296,7 @@ export class ProposalPipeline {
       if (!lost) {
         attempts.push({ rank });
         preSolveUnplaced.push(...pre);
-        return { ...solved, committedIds: [...committedIds], seating: { ...plan.record, committedRank: rank, attempts, ...(keepInput ? { notes: [...(plan.record.notes ?? []), 'INPUT_KEPT'] } : {}) } };
+        return { ...solved, committedIds: [...committedIds], seating: { ...plan.record, ...committedCandidateFields(plan.record, rank, committedIds), committedRank: rank, attempts, ...(keepInput ? { notes: [...(plan.record.notes ?? []), 'INPUT_KEPT'] } : {}) } };
       }
       attempts.push({ rank, reason: solved.result.status === 'BASELINE_BLOCKED' || solved.result.status === 'INVALID_INPUT' ? `REST_SOLVE_${solved.result.status}` : 'REST_ITEM_UNPLACED' });
     }
@@ -1375,7 +1375,7 @@ export class ProposalPipeline {
     const verdict = plan.gate?.([{ label: 'solver', items: today.result.scene.items, extra: today.result.scene.items.filter((i) => !known.has(i.id)) }]);
     if (verdict?.good) {
       preSolveUnplaced.push(...todayPre);
-      return { ...today, seating: { ...plan.record, outcome: 'ALREADY_GOOD', reasons: ['ALREADY_GOOD'], fallbackReason: 'ALREADY_GOOD',
+      return { ...today, seating: { ...plan.record, outcome: 'ALREADY_GOOD', reasons: ['ALREADY_GOOD'], fallbackReason: 'ALREADY_GOOD', ...(plan.record.reasons.includes(TV_WALL_MOVED_GLARE) ? { tvWallKept: undefined } : {}),
         gate: { ...verdict, margin: ALREADY_GOOD_MARGIN, bestScore: plan.record.candidates?.[0]?.score ?? 0 } } };
     }
     plan.record.gate = verdict ? { ...verdict, margin: ALREADY_GOOD_MARGIN, bestScore: plan.record.candidates?.[0]?.score ?? 0 } : undefined;
@@ -1393,7 +1393,7 @@ export class ProposalPipeline {
       if (!(solved.result.status === 'BASELINE_BLOCKED' || solved.result.status === 'INVALID_INPUT' || lostItem)) {
         attempts.push({ rank });
         preSolveUnplaced.push(...pre);
-        return { ...solved, committedIds: [...committedIds], seating: { ...plan.record, committedRank: rank, attempts } };
+        return { ...solved, committedIds: [...committedIds], seating: { ...plan.record, ...committedCandidateFields(plan.record, rank, committedIds), committedRank: rank, attempts } };
       }
       attempts.push({ rank, reason: solved.result.status === 'BASELINE_BLOCKED' || solved.result.status === 'INVALID_INPUT' ? `REST_SOLVE_${solved.result.status}` : 'REST_ITEM_UNPLACED' });
     }

@@ -1,6 +1,6 @@
 import type { PlacedItem, Vec2 } from '@keyif/scene-schema';
 import { effectiveCapturedObjects } from '../../capturedEdits';
-import { footprintCorners, polygonDistance } from '../../geometry';
+import { distancePointToSegment, footprintCorners, polygonDistance } from '../../geometry';
 import { itemDims } from '../../itemDims';
 import { structureCorners } from '../../structures';
 import { footprintOf, isCapturedFloorObstacle, productKind } from '../../validation';
@@ -209,6 +209,47 @@ function crossingsOf(ctx: RuleContext, table: PlacedItem, points: readonly Vec2[
   return zones.reduce((sum, z) => sum + z.zone.weight, 0);
 }
 
+/**
+ * A path to a service point ends this far (m) short of the point it serves: the walker's clearance band (0.3 + 0.15), the grid's cell
+ * rounding, and 0.1 m for a source that was snapped to a walkable cell (it lies on the wall line or inside an obstacle).
+ */
+const LOWER_BOUND_REACH_M = 0.7 + 0.1;
+
+/** Distance from a point to a convex polygon (0 inside). */
+function distanceToConvex(p: Vec2, shape: readonly Vec2[]): number {
+  let best = Infinity, positive = 0;
+  for (let i = 0; i < shape.length; i++) {
+    const a = shape[i]!, b = shape[(i + 1) % shape.length]!;
+    if ((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]) >= 0) positive++;
+    best = Math.min(best, distancePointToSegment(p, a, b));
+  }
+  return positive === shape.length || positive === 0 ? 0 : best;
+}
+
+/**
+ * How far (m) the flood's start may lie from a source point: a source inside or within the walker's clearance (0.3 m) of a solid snaps to the
+ * nearest walkable cell, which can be most of a clearance disc plus a cell away. Sources in the open start on the point (the 0.1 m of
+ * `LOWER_BOUND_REACH_M` covers the cell). Used only by the lower bound.
+ */
+export const SOURCE_SNAP_SLACK_M = 0.8;
+export function sourceSnapSlack(point: Vec2, solids: readonly (readonly Vec2[])[]): number {
+  return solids.some((shape) => distanceToConvex(point, shape) <= 0.3 + 1e-9) ? SOURCE_SNAP_SLACK_M : 0;
+}
+
+/**
+ * T3b: a cheap lower bound of the distance term of `cost` for a dining group, with no flood and no crossings: the Euclidean distance from
+ * the nearest source (less its snap slack) to the nearest of `shapes`, less the walker's reach. `shapes` are the table and the chairs within
+ * 0.3 m of it: a table ringed by chairs is served from behind the chairs (fallback service points), which lie nearer the source than the
+ * table itself. The route can only be longer than a straight line, so this stays below the real distance cost; the dining generator adds
+ * it to the pool order and swaps it for the real cost on accepted candidates.
+ */
+export function servingLowerBoundCost(sources: readonly { point: Vec2; slack?: number }[], shapes: readonly (readonly Vec2[])[]): number {
+  if (sources.length === 0 || shapes.length === 0) return 0;
+  let best = Infinity;
+  for (const { point, slack = 0 } of sources) for (const shape of shapes) best = Math.min(best, distanceToConvex(point, shape) - slack);
+  return Math.min(SERVING_DISTANCE_CAP, Math.max(0, best - LOWER_BOUND_REACH_M - SERVING_DISTANCE_FREE_M) * 2);
+}
+
 const fmt = (x: number) => (Math.round(x * 10) / 10).toFixed(1);
 
 export const servingPathRule: RuleSpec<ServingMetrics> = {
@@ -233,7 +274,8 @@ export const servingPathRule: RuleSpec<ServingMetrics> = {
   cost: (m) => m.servingReachable === 0 ? SERVING_NO_ROUTE_COST
     : Math.min(SERVING_DISTANCE_CAP, Math.max(0, m.servingDistanceM - SERVING_DISTANCE_FREE_M) * 2) + m.servingCrossings * SERVING_CROSSING_COST,
   weight: 1,
-  defaultMode: 'shadow',
+  // AI-31 D1 (owner, 2026-11-23): the cost of section 5 as a guard, weight 1. Active under `AI_DESIGN_RULES=active`; the global `shadow` still caps it.
+  defaultMode: 'active',
   source: 'AI-31 s5; AI-27 3.8',
   explain: (m, locale) => {
     if (m.servingReachable === 0) return locale === 'tr' ? 'Mutfaktan masaya ulaşılabilir bir servis yolu yok; yol mobilyalarla kapalı.' : 'No reachable serving route from the kitchen to the table: furniture blocks the way.';

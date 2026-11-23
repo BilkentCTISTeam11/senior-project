@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Vec2 } from '@keyif/scene-schema';
 import { evaluateRules } from './evaluate';
+import { ruleModes } from './modes';
 import { SERVING_NO_ROUTE_COST, servicePointsOf, servingPathRule } from './servingPath';
 import { ctxOf, diningSet, door, item, type KitOptions } from './servingTestKit';
 
@@ -12,7 +13,12 @@ const measure = (items: ReturnType<typeof diningSet>, opts: KitOptions = open())
 
 describe('dining.servingPath: spec', () => {
   it('has the documented identity', () => {
-    expect(servingPathRule).toMatchObject({ id: 'dining.servingPath', rooms: ['DINING', 'LIVING', 'KITCHEN'], needs: ['diningTable', 'servingSource'], weight: 1, defaultMode: 'shadow', source: 'AI-31 s5; AI-27 3.8' });
+    expect(servingPathRule).toMatchObject({ id: 'dining.servingPath', rooms: ['DINING', 'LIVING', 'KITCHEN'], needs: ['diningTable', 'servingSource'], weight: 1, defaultMode: 'active', source: 'AI-31 s5; AI-27 3.8' });
+  });
+  it('is active by default (D1) but the global shadow flag caps it and off turns it off', () => {
+    expect(ruleModes({ AI_DESIGN_RULES: 'active' })['dining.servingPath']).toBe('active');
+    expect(ruleModes({ AI_DESIGN_RULES: 'shadow' })['dining.servingPath']).toBe('shadow');
+    expect(ruleModes({ AI_DESIGN_RULES: 'off' })['dining.servingPath']).toBe('off');
   });
 });
 

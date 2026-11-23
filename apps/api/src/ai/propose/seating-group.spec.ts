@@ -3,7 +3,7 @@ import { emptyScene } from '@keyif/scene-schema';
 import { relationsPrefix, relationsPrefixFor } from './stages/relations';
 import type { ProductDims } from '@keyif/scene-engine';
 import { RoomDocumentSchema } from '@keyif/scene-schema';
-import { planSeatingGroup, resolveIntent, seatingGeneratorEnabled, seatingGroupsEnabled, virtualSeatingItems, withVirtual, type VirtualInstance } from './seating-group';
+import { designRuleOptions, planSeatingGroup, resolveIntent, seatingGeneratorEnabled, seatingGroupsEnabled, virtualSeatingItems, withVirtual, type VirtualInstance } from './seating-group';
 
 describe('AI-29 seating group flag and helpers', () => {
   it('is off by default and only on for 1/true/on', () => {
@@ -103,5 +103,18 @@ describe('AI-29 step 2: virtual members for FULL_ROOM', () => {
     const plan = planSeatingGroup({ room, working: withVirtual(emptyScene('00000000-0000-4000-8000-000000000001'), virtual), products, fixtures: new Map(), requests, requested: 'auto', rearrangeOnly: true, generator: true });
     expect(plan.record).toMatchObject({ outcome: 'FALLBACK', fallbackReason: 'NO_SEATING' });
     expect(plan.committed).toBeUndefined();
+  });
+});
+
+describe('AI-31 T3b design-rule options of the generators', () => {
+  it('are empty unless AI_DESIGN_RULES is active (off, shadow, unset, typos)', () => {
+    for (const AI_DESIGN_RULES of [undefined, '', 'off', 'shadow', 'actvie']) expect(designRuleOptions({ AI_DESIGN_RULES })).toEqual({ seating: {}, dining: {} });
+  });
+  it('active turns both guards on (D1: dining.servingPath defaults to active, tv.screenGlare too)', () => {
+    expect(designRuleOptions({ AI_DESIGN_RULES: 'active' })).toEqual({ seating: { designRules: { screenGlare: true } }, dining: { designRules: { servingPath: true } } });
+  });
+  it('a per-rule override switches one guard off', () => {
+    expect(designRuleOptions({ AI_DESIGN_RULES: 'active', AI_DESIGN_RULES_OVERRIDES: 'dining.servingPath:shadow,tv.screenGlare:off' }))
+      .toEqual({ seating: { designRules: { screenGlare: false } }, dining: { designRules: { servingPath: false } } });
   });
 });
