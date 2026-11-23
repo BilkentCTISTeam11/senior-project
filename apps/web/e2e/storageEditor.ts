@@ -98,12 +98,12 @@ export async function openHub(page: Page) {
   return hub;
 }
 
-export async function startStorage(page: Page, card: 'wardrobe' | 'bookcase' | 'tv' | 'vestiyer', wall: number) {
+export async function startStorage(page: Page, card: 'wardrobe' | 'bookcase' | 'tv' | 'vestiyer', wall: number | number[]) {
   const hub = await openHub(page);
   await hub.getByTestId(`hub-card-${card}`).click();
   const sheet = page.getByTestId('storage-sheet');
   await expect(sheet).toBeVisible();
-  await sheet.getByRole('button', { name: new RegExp(`^Duvar ${wall},`) }).click();
+  for (const w of [wall].flat()) await sheet.getByRole('button', { name: new RegExp(`^Duvar ${w},`) }).click();
   await sheet.getByTestId('storage-next').click();
   return sheet;
 }

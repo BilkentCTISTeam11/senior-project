@@ -64,7 +64,7 @@ test('hub → hinged wardrobe on a wall → created closed; open and close by bu
 });
 
 /** Hub → wardrobe on wall 1 → Oluştur → sheet closed; returns the created items. */
-async function createWardrobe(page: Page, wall = 1, setup?: (sheet: Locator) => Promise<void>) {
+async function createWardrobe(page: Page, wall: number | number[] = 1, setup?: (sheet: Locator) => Promise<void>) {
   const sheet = await startStorage(page, 'wardrobe', wall);
   await setup?.(sheet);
   await sheet.getByTestId('storage-create').click();
@@ -186,6 +186,26 @@ test('sliding wardrobe: Sürgülü type on a wall, created closed, the button ex
   await expect.poll(async () => (await exposedOf(page, first.id))?.exposedBay ?? null).not.toBeNull();
   // A second press exposes the next bay (when there is one) and the last press closes the item.
   for (let k = 0; k < 6 && (await openItemIds(page)).length; k++) await button.click();
+  await expect.poll(() => openItemIds(page)).toEqual([]);
+});
+
+test('L wardrobe: two adjacent walls give a corner module at the run start, closed, without blocks; its two leaves open from the toolbar', async ({ page }) => {
+  test.setTimeout(120_000);
+  const { designId } = await setup(page, { width: 4, depth: 3.2 });
+  await openEditor(page, designId);
+  const items = await createWardrobe(page, [1, 4]);
+  const corners = items.filter((i) => i.type === 'STORAGE_CORNER');
+  expect(corners).toHaveLength(1);
+  expect(new Set(items.map((i) => i.runId)).size).toBe(2);
+  expect(await openItemIds(page)).toEqual([]);
+  await expect.poll(() => blocksOf(page)).toEqual([]);
+  const corner = corners[0]!.id;
+  await store(page, 's.getState().select(arg)', corner);
+  await toolbarOpen(page).click();
+  await expect.poll(() => openItemIds(page)).toEqual([corner]);
+  const groups = await viewStore<string[]>(page, 'return Object.entries(v.getState().open[arg]?.groups ?? {}).filter(([, on]) => on).map(([k]) => k).sort()', corner);
+  expect(groups).toEqual(expect.arrayContaining(['door-b1-1', 'door-b2-1']));
+  await toolbarOpen(page).click();
   await expect.poll(() => openItemIds(page)).toEqual([]);
 });
 
