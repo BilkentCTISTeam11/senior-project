@@ -1,5 +1,6 @@
 import { type GenView, rankGenViews } from './gen-chain.js';
 import type { GenChainConfig } from './gen-config.js';
+import type { FalBillingReason } from './fal-errors.js';
 
 /**
  * RS-04 (PR-3): per-room cost metrics, in the observation style of PR-1 (`object_crops.gen_meta_observed`): counts only, no ids, no values
@@ -48,7 +49,16 @@ export interface RoomScanMetrics {
   /** Previews shown, by kind; re-previews after a detach or a split count again, so the sum can exceed `objects`. */
   previews: { box: number; mesh: number };
   previewFallbacks: number;
-  outcomes: { preview: number; sam3d: number; copy: number; cache: number; hull: number; box: number };
+  outcomes: { preview: number; sam3d: number; copy: number; cache: number; sf3d: number; hull: number; box: number };
+  /**
+   * RS-05 (PR-4). `models`: objects showing an SF3D model now (background/initial previews + fallbacks): the per-room SF3D count.
+   * `background`: previews upgraded from the box in the background. `skipped`: SF3D attempts that kept the box, by reason.
+   */
+  sf3d: { models: number; background: number; skipped: { busy: number; unavailable: number; failed: number } };
+  /** RS-05: objects whose SAM 3D generation failed and fell back (to SF3D, else hull/box), by reason; counts only. */
+  fallbacks: { objects: number; toSf3d: number; toHull: number; toBox: number; reasons: Record<FalBillingReason | 'GENERATOR_FAILED' | 'QA_REJECTED', number> };
+  /** RS-05: fal calls that failed for balance/quota/access; calls NOT made because the latch was shut; the latch's reason (alert). */
+  fal: { failedCalls: number; blockedCalls: number; billingReason: FalBillingReason | null };
   costUsd: number;
   baselineCostUsd: number;
   savedUsd: number;

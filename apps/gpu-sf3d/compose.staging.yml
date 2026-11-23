@@ -1,0 +1,62 @@
+# Renoda STAGING only (ai-server): the SF3D preview service on renoda-staging-net. No published port, no production network.
+# Own project name, never keyif-prod. Production compose files are not changed by RS-05.
+#
+#   export SF3D_IMAGE_TAG=<git sha> SF3D_HF_CACHE=/srv/agentic-os/data/gpu-models/hf
+#   docker build -t renoda-staging/gpu-sf3d:$SF3D_IMAGE_TAG apps/gpu-sf3d
+#   # once, with the founder's token (gated model):
+#   HF_TOKEN=... docker compose -p renoda-staging-sf3d -f apps/gpu-sf3d/compose.staging.yml --profile fetch run --rm fetch-weights
+#   SF3D_SERVICE_KEY=... docker compose -p renoda-staging-sf3d -f apps/gpu-sf3d/compose.staging.yml up -d sf3d
+#   # the staging worker then uses ROOMSCAN_SF3D_URL=http://gpu-sf3d:8000 and ROOMSCAN_SF3D_KEY=<the same key>
+# Rollback: `docker compose -p renoda-staging-sf3d -f apps/gpu-sf3d/compose.staging.yml down` (the worker falls back to the box).
+name: renoda-staging-sf3d
+
+x-hardening: &hardening
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  tmpfs: ["/tmp:size=1g"]
+
+services:
+  sf3d:
+    <<: *hardening
+    image: renoda-staging/gpu-sf3d:${SF3D_IMAGE_TAG:?}
+    pull_policy: never
+    container_name: renoda-staging-sf3d
+    restart: unless-stopped
+    # docs/LOCAL_GPU.md: the GPU through CDI. Shared with Ollama and Blender; the service only starts a job when
+    # SF3D_NEED_MB + SF3D_RESERVE_MB are free and never stops anything else.
+    devices: ["nvidia.com/gpu=all"]
+    mem_limit: 10g
+    memswap_limit: 10g
+    cpus: 4
+    environment:
+      SF3D_SERVICE_KEY: ${SF3D_SERVICE_KEY:?}
+      SF3D_NEED_MB: ${SF3D_NEED_MB:-6656}
+      SF3D_RESERVE_MB: ${SF3D_RESERVE_MB:-1536}
+      SF3D_MAX_WAIT_S: ${SF3D_MAX_WAIT_S:-20}
+      SF3D_IDLE_UNLOAD_S: ${SF3D_IDLE_UNLOAD_S:-30}
+      HF_HUB_OFFLINE: "1"
+      HOME: /tmp
+    volumes:
+      - ${SF3D_HF_CACHE:?}:/models/hf:ro
+    networks:
+      default:
+        aliases: [gpu-sf3d]
+
+  fetch-weights:
+    <<: *hardening
+    profiles: [fetch]
+    image: renoda-staging/gpu-sf3d:${SF3D_IMAGE_TAG:?}
+    pull_policy: never
+    command: ["python", "-m", "sf3d_service.fetch_weights"]
+    environment:
+      HF_TOKEN: ${HF_TOKEN:?the gated model needs the founder's Hugging Face token}
+      HF_HUB_OFFLINE: "0"
+      HOME: /tmp
+    volumes:
+      - ${SF3D_HF_CACHE:?}:/models/hf
+
+networks:
+  default:
+    name: renoda-staging-net
+    external: true

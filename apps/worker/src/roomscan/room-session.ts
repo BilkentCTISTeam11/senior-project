@@ -4,7 +4,8 @@ import { type ChainResult, type Generator, type GenView, posed, rankGenViews, ru
 import type { GenChainConfig } from './gen-config.js';
 import { type Cluster, clusterRoom, makeCluster, pickRepresentative, type RoomObject } from './dedupe.js';
 import { type CacheEntry, cacheOffer, type CacheOffer, canonicalModel, contributeModel, contributionSchema, type ModelCacheStore, placeCanonical } from './model-cache.js';
-import { boxPreview, type Preview, type PreviewAdapter, sf3dLocalPreview } from './preview.js';
+import { classifyFalFailure, FalBillingBreaker, falBillingAlertEvent, type FalBillingReason } from './fal-errors.js';
+import { boxPreview, type Preview, type PreviewAdapter, PreviewUnavailable, sf3dLocalPreview } from './preview.js';
 import type { RoomConfig } from './room-config.js';
 import { expectedCalls, type RoomScanMetrics, usd } from './room-metrics.js';
 import { type HullResult, measuredPoints } from './visual-hull.js';
@@ -16,13 +17,22 @@ import { type HullResult, measuredPoints } from './visual-hull.js';
  *   own box and measured points -> per-member QA (a failing copy leaves the cluster and gets its own call) -> metrics.
  * Pure orchestration: the generator, the preview adapter and the cache store are injected; nothing here calls a paid or external
  * service. NOT wired into production (the M9 tool and the editor do not call it yet; see the RS-04 spec).
+ * RS-05 (PR-4) adds, with the SF3D adapter (`deps.preview`, the staging GPU service):
+ *  - background SF3D previews (ROOMSCAN_SF3D_PREVIEW=1, on demand only): untouched objects go box -> SF3D mesh, never over a result;
+ *  - the billing fallback: a SAM 3D call that fails for balance/quota/access (fal-errors.ts) latches the session (no further paid call
+ *    in this room) and the shared breaker (no paid call in the worker for the cooldown), logs ONE alert event, and the cluster's objects
+ *    fall back to SF3D, then to the chain's own fallback (hull/box), each with the reason recorded.
  */
+type MeshPreview = Extract<Preview, { kind: 'mesh' }>;
+type FallbackReason = FalBillingReason | 'GENERATOR_FAILED' | 'QA_REJECTED';
 export type Trigger = 'edit' | 'place' | 'request';
 
 export type ObjectOutcome =
   | { status: 'preview'; preview: Preview }
   | { status: 'generated'; source: 'sam3d' | 'copy' | 'cache'; world: Points; align: AlignResult | null; residual: number | null; alignFallback: boolean; cacheEntryId?: string }
-  | { status: 'hull'; hull: HullResult }
+  /** RS-05: the SF3D model taken when SAM 3D failed (`fallbackReason`); `sf3d` carries its bakeYaw and GLB. Never cached or approved. */
+  | { status: 'generated'; source: 'sf3d'; world: Points; align: null; residual: number | null; alignFallback: boolean; fallbackReason: FallbackReason; sf3d: MeshPreview }
+  | { status: 'hull'; hull: HullResult; fallbackReason?: FallbackReason }
   | { status: 'box'; reason: string };
 
 export interface ObjectState {
@@ -39,6 +49,10 @@ export interface SessionDeps {
   preview?: PreviewAdapter;
   cache?: { store: ModelCacheStore; loadModel(entry: CacheEntry): Promise<Points | null>; embeddingModel?: string };
   hullCells?: number;
+  /** RS-05: the worker-wide fal latch, shared by every session of the process (default: one for this session only). */
+  falBreaker?: FalBillingBreaker;
+  /** RS-05: log sink for alert events (`roomscan.fal_billing_alert`). Never throws into the session. */
+  onEvent?: (event: Record<string, unknown>) => void;
 }
 
 interface ClusterRun {
@@ -70,6 +84,16 @@ export class RoomGenSession {
   private previews = { box: 0, mesh: 0 };
   private previewFallbacks = 0;
   private cacheOffersShown = 0;
+  private readonly breaker: FalBillingBreaker;
+  /** Set by the first balance/quota/access failure in this room: no further paid call in this session. */
+  private billingStop: FalBillingReason | null = null;
+  private falFailedCalls = 0;
+  private falBlockedCalls = 0;
+  private sf3dBackground = 0;
+  private sf3dSkipped = { busy: 0, unavailable: 0, failed: 0 };
+  private fallbackCounts = { objects: 0, toSf3d: 0, toHull: 0, toBox: 0, reasons: { FAL_PAYMENT: 0, FAL_QUOTA: 0, FAL_AUTH: 0, GENERATOR_FAILED: 0, QA_REJECTED: 0 } };
+  private backgroundRun: Promise<void> | null = null;
+  private stopped = false;
 
   private constructor(
     objects: readonly RoomObject[],
@@ -81,6 +105,7 @@ export class RoomGenSession {
       this.objects.set(o.id, o);
       this.baseline.set(o.id, expectedCalls(o.views, chain));
     }
+    this.breaker = deps.falBreaker ?? new FalBillingBreaker(room.falBreakerCooldownMs);
   }
 
   static async start(objects: readonly RoomObject[], deps: SessionDeps, room: RoomConfig, chain: GenChainConfig): Promise<RoomGenSession> {
@@ -88,7 +113,69 @@ export class RoomGenSession {
     for (const o of objects) s.outcomes.set(o.id, await s.preview(o));
     for (const c of clusterRoom(objects, room.dedupe)) s.addCluster(c, s.offerFor(c));
     if (!room.onDemand) await s.generatePending();
+    else if (room.sf3dPreview && s.sf3d) s.backgroundRun = s.runBackground().catch(() => undefined);
     return s;
+  }
+
+  /** The SF3D adapter, when one is injected and the switches allow SF3D at all (the legacy rollback never does). */
+  private get sf3d(): PreviewAdapter | null {
+    return this.deps.preview?.id === 'sf3d-local' ? this.deps.preview : null;
+  }
+
+  /** Resolves when the background SF3D pass has finished (or immediately when none runs). */
+  async idle(): Promise<void> {
+    await this.backgroundRun;
+  }
+
+  /** Stops the background SF3D pass after its current object (room closed). */
+  stopBackground() {
+    this.stopped = true;
+  }
+
+  private emit(event: Record<string, unknown>) {
+    try {
+      this.deps.onEvent?.(event);
+    } catch { /* a broken log sink never fails the room */ }
+  }
+
+  private countSkip(err: unknown) {
+    const r = err instanceof PreviewUnavailable ? err.reason : 'CLIENT_FAILED';
+    if (r === 'GPU_BUSY') this.sf3dSkipped.busy++;
+    else if (r === 'MODEL_UNAVAILABLE' || r === 'NO_CLIENT') this.sf3dSkipped.unavailable++;
+    else this.sf3dSkipped.failed++;
+    return r;
+  }
+
+  /** An object is "untouched" while it shows the box preview and its cluster has neither run nor started. */
+  private untouched(id: string, current: ObjectOutcome | undefined): boolean {
+    const r = this.runs.get(this.clusterOf.get(id)!);
+    return !!r && !r.done && !r.running && current?.status === 'preview' && current.preview.kind === 'box';
+  }
+
+  /**
+   * Background SF3D previews (ROOMSCAN_SF3D_PREVIEW=1): one object at a time, in id order. A result is written only if the object is
+   * still the SAME untouched box preview after the await (an edit, a split or a detach in the meantime wins). A busy GPU or missing
+   * weights end the pass: the rest keep the box (no retry loop; the next room session tries again).
+   */
+  private async runBackground() {
+    const adapter = this.sf3d!;
+    for (const id of [...this.objects.keys()].sort()) {
+      if (this.stopped) return;
+      const before = this.outcomes.get(id);
+      if (!this.untouched(id, before)) continue;
+      let p: Preview;
+      try {
+        p = await adapter.preview(this.objects.get(id)!);
+      } catch (err) {
+        const reason = this.countSkip(err);
+        if (reason === 'GPU_BUSY' || reason === 'MODEL_UNAVAILABLE' || reason === 'NO_CLIENT') return;
+        continue;
+      }
+      if (this.outcomes.get(id) !== before || !this.untouched(id, before)) continue;
+      this.outcomes.set(id, { status: 'preview', preview: p });
+      this.previews[p.kind]++;
+      this.sf3dBackground++;
+    }
   }
 
   private addCluster(c: Cluster, offer: CacheOffer | null) {
@@ -113,8 +200,11 @@ export class RoomGenSession {
     let p: Preview;
     try {
       p = await adapter.preview(o);
-    } catch {
-      if (adapter.id !== 'box') this.previewFallbacks++;
+    } catch (err) {
+      if (adapter.id !== 'box') {
+        this.previewFallbacks++;
+        this.countSkip(err);
+      }
       p = await boxPreview.preview(o);
     }
     this.previews[p.kind]++;
@@ -139,10 +229,30 @@ export class RoomGenSession {
   private async runCluster(r: ClusterRun) {
     const rep = this.objects.get(r.cluster.representativeId)!;
     const raws = new Map<number, Points>();
+    const st: { billing: FalBillingReason | null } = { billing: null };
     const gen: Generator = async (v) => {
+      // The latch: after a balance/quota/access failure no paid call starts (this room: never again; the worker: until the cooldown).
+      if (this.billingStop || !this.breaker.allow()) {
+        st.billing ??= this.billingStop ?? this.breaker.reason ?? 'FAL_PAYMENT';
+        this.falBlockedCalls++;
+        return null;
+      }
       this.calls++;
-      const p = await this.deps.generate(v);
-      if (p) raws.set(v.index, p);
+      let p: Points | null;
+      try {
+        p = await this.deps.generate(v);
+      } catch (err) {
+        const f = classifyFalFailure(err);
+        if (f.kind === 'billing') {
+          st.billing = f.reason;
+          this.latchBilling(f.reason);
+        } else this.breaker.settled();
+        throw err;
+      }
+      if (p) {
+        this.breaker.success();
+        raws.set(v.index, p);
+      } else this.breaker.settled();
       return p;
     };
     let res: ChainResult;
@@ -167,13 +277,59 @@ export class RoomGenSession {
         else detached.push(m);
       }
     } else {
-      this.outcomes.set(rep.id, res.kind === 'hull' ? { status: 'hull', hull: res.hull } : { status: 'box', reason: res.reason });
-      // A hull is the representative's own measured shape: never copied. Members keep the box; a user split gives them their own call.
-      for (const id of r.cluster.memberIds) if (id !== rep.id) this.outcomes.set(id, { status: 'box', reason: `REPRESENTATIVE_${res.reason}` });
+      const fallback: FallbackReason | null = st.billing ?? (this.room.sf3dFallback === 'any' ? res.reason as FallbackReason : null);
+      if (fallback) await this.fallBack(r, rep.id, res, fallback);
+      else {
+        this.outcomes.set(rep.id, res.kind === 'hull' ? { status: 'hull', hull: res.hull } : { status: 'box', reason: res.reason });
+        // A hull is the representative's own measured shape: never copied. Members keep the box; a user split gives them their own call.
+        for (const id of r.cluster.memberIds) if (id !== rep.id) this.outcomes.set(id, { status: 'box', reason: `REPRESENTATIVE_${res.reason}` });
+      }
     }
     for (const m of detached) {
       this.detachedByQa++;
       await this.detach(m);
+    }
+  }
+
+  private latchBilling(reason: FalBillingReason) {
+    this.falFailedCalls++;
+    this.breaker.trip(reason);
+    if (this.billingStop) return;
+    this.billingStop = reason;
+    this.emit(falBillingAlertEvent(reason, this.breaker.trips));
+  }
+
+  /**
+   * SAM 3D failed for `reason`: every object of the cluster (members too, each in its own box) gets SF3D when the switch allows it and
+   * the GPU service answers (a background SF3D preview already shown is reused: no second GPU job), and SF3D's placement passes the same
+   * QA as a SAM 3D model; else the chain's own fallback: the representative's hull when the chain produced one, otherwise the box.
+   * The reason is recorded on every object and counted; it is a fixed enum, never fal's text.
+   */
+  private async fallBack(r: ClusterRun, repId: string, res: Exclude<ChainResult, { kind: 'generated' }>, reason: FallbackReason) {
+    const useSf3d = this.room.sf3dFallback !== 'off' && this.sf3d;
+    for (const id of r.cluster.memberIds) {
+      let out: ObjectOutcome | null = null;
+      if (useSf3d) {
+        const cur = this.outcomes.get(id);
+        let mesh: MeshPreview | null = cur?.status === 'preview' && cur.preview.kind === 'mesh' ? cur.preview : null;
+        if (!mesh) {
+          try {
+            const p = await this.sf3d!.preview(this.objects.get(id)!);
+            mesh = p.kind === 'mesh' ? p : null;
+          } catch (err) {
+            this.countSkip(err);
+          }
+        }
+        const qaOk = !mesh || this.chain.qaMaxResidual === null || mesh.residual === null || mesh.residual <= this.chain.qaMaxResidual;
+        if (mesh && qaOk) out = { status: 'generated', source: 'sf3d', world: mesh.world, align: null, residual: mesh.residual, alignFallback: mesh.alignMode !== 'measured', fallbackReason: reason, sf3d: mesh };
+      }
+      if (!out) out = id === repId && res.kind === 'hull' ? { status: 'hull', hull: res.hull, fallbackReason: reason } : { status: 'box', reason };
+      this.outcomes.set(id, out);
+      this.fallbackCounts.objects++;
+      this.fallbackCounts.reasons[reason]++;
+      if (out.status === 'generated') this.fallbackCounts.toSf3d++;
+      else if (out.status === 'hull') this.fallbackCounts.toHull++;
+      else this.fallbackCounts.toBox++;
     }
   }
 
@@ -325,7 +481,7 @@ export class RoomGenSession {
   approve(objectId: string, ctx: ContributionContext & { entryId: string; assetKey: string }): { entryId: string; created: boolean; canonical: Points } | null {
     const o = this.requireObject(objectId);
     const out = this.outcomes.get(objectId)!;
-    if (!this.room.cache || !this.deps.cache || out.status !== 'generated' || out.source === 'cache' || out.alignFallback) return null;
+    if (!this.room.cache || !this.deps.cache || out.status !== 'generated' || out.source === 'cache' || out.source === 'sf3d' || out.alignFallback) return null;
     const res = contributeModel(this.deps.cache.store, {
       entryId: ctx.entryId, assetKey: ctx.assetKey, category: o.category, dims: o.box.size, embeddings: o.embeddings,
       embeddingModel: this.deps.cache.embeddingModel, colourLab: o.colourLab, contributor: ctx.contributor, consented: ctx.consented, at: ctx.at,
@@ -358,7 +514,8 @@ export class RoomGenSession {
 
   metrics(): RoomScanMetrics {
     let called = 0, dedupe = 0, cache = 0, deferred = 0, dedupedObjects = 0;
-    const outcomes = { preview: 0, sam3d: 0, copy: 0, cache: 0, hull: 0, box: 0 };
+    const outcomes = { preview: 0, sam3d: 0, copy: 0, cache: 0, sf3d: 0, hull: 0, box: 0 };
+    let sf3dModels = 0;
     for (const r of this.runs.values()) {
       if (r.cluster.memberIds.length > 1) dedupedObjects += r.cluster.memberIds.length;
       for (const id of r.cluster.memberIds) {
@@ -372,6 +529,7 @@ export class RoomGenSession {
     for (const o of this.outcomes.values()) {
       if (o.status === 'generated') outcomes[o.source]++;
       else outcomes[o.status]++;
+      if ((o.status === 'generated' && o.source === 'sf3d') || (o.status === 'preview' && o.preview.kind === 'mesh')) sf3dModels++;
     }
     const baselineCalls = called + dedupe + cache + deferred;
     const runs = [...this.runs.values()];
@@ -393,6 +551,9 @@ export class RoomGenSession {
       previews: { ...this.previews },
       previewFallbacks: this.previewFallbacks,
       outcomes,
+      sf3d: { models: sf3dModels, background: this.sf3dBackground, skipped: { ...this.sf3dSkipped } },
+      fallbacks: { ...this.fallbackCounts, reasons: { ...this.fallbackCounts.reasons } },
+      fal: { failedCalls: this.falFailedCalls, blockedCalls: this.falBlockedCalls, billingReason: this.billingStop },
       costUsd: usd(this.calls),
       baselineCostUsd: usd(baselineCalls),
       savedUsd: usd(baselineCalls - this.calls),

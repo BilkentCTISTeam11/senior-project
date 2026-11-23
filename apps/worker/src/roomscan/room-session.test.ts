@@ -52,8 +52,11 @@ function invariant(m: RoomScanMetrics) {
 
 describe('RS-04 room config', () => {
   it('defaults: dedupe and on-demand ON, cache OFF (CLO), box preview; each switch has its off; legacy turns all of PR-3 off', () => {
-    expect(ON).toEqual({ dedupe: { minCos: 0.9, maxDimErr: 0.08, maxColourDE: 10 }, onDemand: true, preview: 'box', cache: false });
-    expect(roomConfig({ ROOMSCAN_DEDUPE: '0', ROOMSCAN_ON_DEMAND: '0' })).toEqual(LEGACY_ROOM);
+    expect(ON).toEqual({
+      dedupe: { minCos: 0.9, maxDimErr: 0.08, maxColourDE: 10 }, onDemand: true, preview: 'box', cache: false,
+      sf3dPreview: false, sf3dFallback: 'billing', falBreakerCooldownMs: 1_800_000, // RS-05 (PR-4)
+    });
+    expect(roomConfig({ ROOMSCAN_DEDUPE: '0', ROOMSCAN_ON_DEMAND: '0', ROOMSCAN_SF3D_FALLBACK: 'off' })).toEqual(LEGACY_ROOM);
     expect(roomConfig({ ROOMSCAN_MODEL_CACHE: 'offer' }).cache).toEqual({ minScore: 0.85 });
     expect(roomConfig({ ROOMSCAN_PREVIEW: 'sf3d' }).preview).toBe('sf3d');
     expect(() => roomConfig({ ROOMSCAN_ON_DEMAND: 'yes' })).toThrow();

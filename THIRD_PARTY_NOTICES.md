@@ -39,3 +39,17 @@ tower of SigLIP 2 base and compares them. The weights are not in the repository 
   (https://github.com/microsoft/onnxruntime). Its install script (which only fetches optional CUDA libraries) is disabled in `pnpm-workspace.yaml`.
 - Not covered here: whether catalogue product photos (ABO, vendor photos) may be used as embedding inputs is a separate per-source licence question
   (spec `docs/tasks/mobile/M9-4-scan-to-editor-matcher-worker.md` section 6), answered with catalog-v2 before the vectors are written on live.
+
+## Room-scan SF3D preview service (RS-05, staging only)
+
+The staging GPU service `apps/gpu-sf3d` runs Stable Fast 3D to give scanned objects a free local preview or fallback model. It is not part of the
+production stack. Neither the weights nor any token are in the repository or the image: a one-shot job downloads the gated weights into a mounted cache.
+
+- **Stable Fast 3D** (model `stabilityai/stable-fast-3d`, revision `f0c9a8ffd62cb1bbc8a7a53c9f87a0be1b6be778`; code `Stability-AI/stable-fast-3d`
+  at `ff21fc491b4dc5314bf6734c7c0dabd86b5f5bb2`): Stability AI, licensed under the **Stability AI Community License** (free for commercial use under
+  USD 1M annual revenue with registration at https://stability.ai/community-license; enterprise licence above). Used unmodified; Renoda's code crops the
+  input to the object mask and rotates the exported mesh to undo the camera pitch (`apps/gpu-sf3d/NOTICE`). Before production use the licence requires
+  the licence copy and notice with any distribution and **"Powered by Stability AI"** on a related website, UI or documentation page.
+- Python dependencies of the image (installed at build time, not vendored): PyTorch (BSD-3-Clause), transformers, huggingface_hub, safetensors,
+  tokenizers (Apache-2.0), trimesh, rembg, onnxruntime, open_clip_torch, einops, jaxtyping, gpytoolbox (MIT), pynanoinstantmeshes, omegaconf
+  (BSD), numpy, Pillow (BSD-style/HPND).
