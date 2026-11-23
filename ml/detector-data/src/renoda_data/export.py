@@ -105,6 +105,21 @@ def licence_kind(value):
     raise DisallowedLicence('DisallowedLicence')
 
 
+def rights_basis(value):
+    """Rights statement behind an accepted public licence string: cc-by, cc-by-sa, pd-declared,
+    no-known-restrictions, usgov. `provenance_unverified` is set only for no-known-restrictions (the Flickr
+    Commons / "no known copyright restrictions" statement); pd-declared and cc rows stay unflagged."""
+    kind = licence_kind(value)
+    if kind != 'pd':
+        return kind
+    text = ' '.join(value.strip().split())
+    if text == 'http://www.usa.gov/copyright.shtml':
+        return 'usgov'
+    if text == 'http://flickr.com/commons/usage/' or text.lower() == 'no restrictions':
+        return 'no-known-restrictions'
+    return 'pd-declared'
+
+
 class BackupHeader:
     """Stream one selected backup; retain headers/reviewed flags, never box arrays."""
 
@@ -1181,7 +1196,7 @@ def canonical_order(record):
     return (source != 'owner', record['split'], source, *map(str, key))
 
 
-def write_outputs(private, stage, records, classes, splits=('train', 'val')):
+def write_outputs(private, stage, records, classes, splits=('train', 'val'), extended=False):
     # Fail before any file is written: every public row needs an allowed image licence.
     for record in records:
         if record['image']['source'] != 'owner':
@@ -1190,6 +1205,7 @@ def write_outputs(private, stage, records, classes, splits=('train', 'val')):
     categories = [dict(id=i+1, name=name) for i, name in enumerate(classes)]
     coco = {split: dict(images=[], annotations=[], categories=categories) for split in splits}
     attribution, box_counts = [], {split: {} for split in coco}
+    basis_counts = {}
     image_id, annotation_id = 0, 0
     for record in records:
         split = record['split']
@@ -1203,20 +1219,32 @@ def write_outputs(private, stage, records, classes, splits=('train', 'val')):
             counts = box_counts[split].setdefault(source, Counter())
             counts[classes[box['category_id'] - 1]] += 1
         if image['source'] != 'owner':
-            attribution.append(dict(image_id=image_id, source=image['source'], split=split, **record['attribution']))
+            row = dict(image_id=image_id, source=image['source'], split=split, **record['attribution'])
+            if extended:
+                # era9 configs only (public.attribution_extended): counsel sees one shape per config.
+                row['rights_basis'] = rights_basis(row['licence'])
+                row['provenance_unverified'] = 'true' if row['rights_basis'] == 'no-known-restrictions' else ''
+                basis = basis_counts.setdefault(image['source'], Counter())
+                basis[row['rights_basis']] += 1
+            attribution.append(row)
     for split in coco:
         private.write_json(stage / f'{split}.json', coco[split])
     with private.atomic_file(stage / 'ATTRIBUTION.csv') as file:
-        writer = csv.DictWriter(file, fieldnames=['image_id', 'source', 'split', 'licence', 'author', 'author_url', 'original_url', 'title'])
+        writer = csv.DictWriter(file, fieldnames=['image_id', 'source', 'split', 'licence', 'author', 'author_url', 'original_url', 'title']
+                                + (['rights_basis', 'provenance_unverified'] if extended else []))
         writer.writeheader()
         writer.writerows(attribution)
     notice = 'Open Images and LVIS annotations are CC BY 4.0.\nImages retain their own licences; see ATTRIBUTION.csv.\n'
     if any(r['image']['source'] == 'commons-train' for r in records):
         notice += COMMONS_TRAIN_NOTICE
     private.write_text(stage / 'NOTICE.txt', notice)
-    return dict(images={s: len(coco[s]['images']) for s in coco},
-                boxes={s: len(coco[s]['annotations']) for s in coco},
-                class_box_counts=box_counts)
+    result = dict(images={s: len(coco[s]['images']) for s in coco},
+                  boxes={s: len(coco[s]['annotations']) for s in coco},
+                  class_box_counts=box_counts)
+    if extended:
+        result['rights_basis_counts'] = {s: dict(sorted(c.items())) for s, c in sorted(basis_counts.items())}
+        result['provenance_unverified'] = sum(per.get('no-known-restrictions', 0) for per in basis_counts.values())
+    return result
 
 
 def new_class_positives(counts, classes, all_classes, extra_sources=()):
@@ -1310,7 +1338,8 @@ def export_dataset(private, name, config_path, test=False):
             if not test:
                 public_meta.assert_oi_mapping(cache, records)
             counts = write_outputs(private, stage, records, config['classes'],
-                                   ('train', 'val', 'test') if fold else ('train', 'val'))
+                                   ('train', 'val', 'test') if fold else ('train', 'val'),
+                                   extended=config['public'].get('attribution_extended', False))
             dropped = dict(cache.get('dropped', {}))
             dropped.update(holdout_dropped)
             dropped['near_duplicates'] = dropped.get('near_duplicates', 0) + near

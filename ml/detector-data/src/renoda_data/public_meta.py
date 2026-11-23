@@ -31,6 +31,12 @@ PUBLIC_DOWNLOADS = {
         'https://storage.googleapis.com/openimages/2018_04/bbox_labels_600_hierarchy.json',
 }
 CACHE_VERSION = 2
+ERA9_KEYS = ('related', 'class_map', 'pin_selection', 'new_rows', 'train_new_cap', 'attribution_extended')
+
+
+def _cache_version(config):
+    """Legacy configs keep version 2 (their caches stay valid); era9 configs use 3 because `_build` changed."""
+    return 3 if any(key in config['public'] for key in ERA9_KEYS) else CACHE_VERSION
 
 
 class PublicMetadataError(ValueError):
@@ -130,7 +136,21 @@ def load_export_config(path):
         if not isinstance(public['manifest'], str) or not public['manifest']:
             raise ValueError
         if set(public) - {'manifest', 'train_total_cap', 'train_per_class_cap', 'seed', 'holdout_dhashes',
-                              'commons_train'}:
+                              'commons_train', 'related', 'class_map', 'pin_selection', 'new_rows',
+                              'train_new_cap', 'attribution_extended'}:
+            raise ValueError
+        # era9 keys: all optional, defaults are the legacy paths/behaviour (era7/era8/era8b stay byte-identical).
+        for key in ('related', 'class_map', 'pin_selection', 'new_rows'):
+            if key in public:
+                _config_path(public[key])
+        if 'related' in public and '/' not in public['related'] and not public['related'].endswith('.json'):
+            raise ValueError
+        pin = [key in public for key in ('pin_selection', 'new_rows', 'train_new_cap')]
+        if any(pin) and not all(pin):
+            raise ValueError  # pin mode needs all three keys together
+        if 'train_new_cap' in public and (type(public['train_new_cap']) is not int or public['train_new_cap'] <= 0):
+            raise ValueError
+        if 'attribution_extended' in public and type(public['attribution_extended']) is not bool:
             raise ValueError
         if 'holdout_dhashes' in public and (not isinstance(public['holdout_dhashes'], str)
                                             or not public['holdout_dhashes']):
@@ -172,6 +192,13 @@ def load_export_config(path):
         raise PublicMetadataError('InvalidExportConfig') from None
 
 
+def _config_path(value):
+    # A relative path inside the public root (or, for `related`, a bare package file name); never absolute, no `..`.
+    if (not isinstance(value, str) or not value or value.startswith(('/', '~')) or '\\' in value
+            or any(part in ('', '.', '..') for part in value.split('/'))):
+        raise ValueError
+
+
 def public_root(config):
     return Path(config['public']['manifest']).expanduser().absolute().parent
 
@@ -183,15 +210,17 @@ def public_image_path(config, path):
     return path
 
 
-def header_info(path):
+def header_info(path, formats=None):
     """Stored pixel dimensions and EXIF orientation, without decoding/rotating pixels."""
-    with Image.open(path) as image:
+    with Image.open(path, formats=formats) as image:
         return image.width, image.height, image.getexif().get(274, 1)
 
 
-def dhash(path, transpose=False):
-    """64-bit dHash of stored pixels, deliberately without EXIF transpose (only holdout checks opt in)."""
-    with Image.open(path) as image:
+def dhash(path, transpose=False, formats=None):
+    """64-bit dHash of stored pixels, deliberately without EXIF transpose (only holdout checks opt in).
+
+    `path` may be a file object; `formats` (e.g. ['JPEG']) restricts the decoders (era9 code on downloaded files)."""
+    with Image.open(path, formats=formats) as image:
         if transpose:
             image = ImageOps.exif_transpose(image)
         pixels = image.convert('L').resize((9, 8), Image.Resampling.LANCZOS).tobytes()
@@ -534,6 +563,12 @@ def _flickr(value):
     return 'flickr:' + match.group(1) if match else None
 
 
+def _flickr_user(value):
+    """Flickr user path component from a photo (`/photos/<user>/`) or profile (`/people/<user>/`) URL."""
+    match = re.search(r'flickr\.com/(?:photos|people)/([^/?#\s]+)', str(value or ''))
+    return match.group(1).lower() if match else None
+
+
 def _load_lvis(path):
     if path.suffix != '.zip':
         return _json(path)
@@ -683,11 +718,10 @@ def _drop_flickr(records):
     return kept, len(records) - len(kept)
 
 
-def _select(records, config):
-    cap = config['public']['train_total_cap']
-    per_class = config['public']['train_per_class_cap']
-    train = sorted((r for r in records if r['split'] == 'train'), key=lambda r: r['key'])
-    random.Random(config['public']['seed']).shuffle(train)
+def _select_pass(train, cap, per_class, seed):
+    """The era8b rarest-first selection over `train` with its own counts; returns (selected, counts)."""
+    train = sorted(train, key=lambda r: r['key'])
+    random.Random(seed).shuffle(train)
     availability = Counter(a['category_id'] for r in train for a in r['annotations'])
     counts, selected = Counter(), {}
     for category in sorted(availability, key=lambda c: (availability[c], c)):
@@ -704,14 +738,34 @@ def _select(records, config):
                 continue
             selected[record['key']] = record
             counts.update(boxes)
-    return sorted([r for r in records if r['split'] == 'val'] + list(selected.values()),
-                  key=lambda r: (r['split'], r['key']))
+    return selected, counts
+
+
+def _select(records, config, pin=None):
+    """Train selection. `pin` (era9 pin mode) = {'keys': era8b-selected train keys, 'new': new-row keys}:
+    pass 1 keeps exactly the pinned keys still present (no shuffle dependence); pass 2 runs the same algorithm
+    over the NEW records only, with its own counts and `train_new_cap`. Val rows are never capped."""
+    cap = config['public']['train_total_cap']
+    per_class = config['public']['train_per_class_cap']
+    seed = config['public']['seed']
+    val = [r for r in records if r['split'] == 'val']
+    train = [r for r in records if r['split'] == 'train']
+    if pin is None:
+        selected, _ = _select_pass(train, cap, per_class, seed)
+        chosen = list(selected.values())
+    else:
+        kept = [r for r in train if r['key'] in pin['keys']]
+        fresh = [r for r in train if r['key'] in pin['new'] and r['key'] not in pin['keys']]
+        selected, _ = _select_pass(fresh, config['public']['train_new_cap'], per_class, seed)
+        chosen = kept + list(selected.values())
+    return sorted(val + chosen, key=lambda r: (r['split'], r['key']))
 
 
 def _inputs(config):
     root = public_root(config)
-    manifest = _safe(Path(config['public']['manifest']).expanduser(), root, exists=True)
-    mapping = _safe(root / 'meta/results/class-map.json', root, exists=True)
+    public = config['public']
+    manifest = _safe(Path(public['manifest']).expanduser(), root, exists=True)
+    mapping = _safe(root / public.get('class_map', 'meta/results/class-map.json'), root, exists=True)
     rows = []
     keys = set()
     with manifest.open() as stream:
@@ -728,7 +782,17 @@ def _inputs(config):
                 raise PublicMetadataError('DuplicatePublicImage')
             keys.add(key)
             rows.append((key, source, row))
-    paths = {'manifest': manifest, 'class-map': mapping, 'related': RELATED_FILE}
+    related = public.get('related')
+    if related and '/' not in related:
+        related = Path(__file__).with_name(related)  # a bare name is a packaged file (related-classes.era9.json)
+        if not related.is_file():
+            raise PublicMetadataError('MissingRelatedFile')
+    elif related:
+        related = _safe(root / related, root, exists=True)
+    paths = {'manifest': manifest, 'class-map': mapping, 'related': related or RELATED_FILE}
+    if 'pin_selection' in public:  # hashed into the cache key like every other input
+        paths['pin-selection'] = _safe(root / public['pin_selection'], root, exists=True)
+        paths['new-rows'] = _safe(root / public['new_rows'], root, exists=True)
     oi_classes = _safe(root / 'meta/downloads/oi-classes.csv', root)
     if oi_classes.is_file():
         paths['oi-classes'] = oi_classes
@@ -755,7 +819,7 @@ def _inputs(config):
 def _build(config, root, rows, paths):
     classes = config['classes']
     mapped, proxies = _mapping(paths['class-map'], classes, paths.get('oi-classes'))
-    related = _json(RELATED_FILE)
+    related = _json(paths['related'])
     hierarchy = _hierarchy(paths['hierarchy']) if 'hierarchy' in paths else {}
     dropped = {'rotation': 0, 'exif': 0, 'flickr_groups': 0, 'selection': 0}
     oi_manifest_categories = set()
@@ -810,14 +874,155 @@ def _build(config, root, rows, paths):
             _lvis(records, paths[f'lvis-{split}'], mapped, proxies, classes, related,
                   config['min_box_px'])
     records, dropped['flickr_groups'] = _drop_flickr([r for g in groups.values() for r in g.values()])
-    selected = _select(records, config)
+    pin = _pin(paths, classes, mapped) if 'pin-selection' in paths else None
+    same_user = None
+    if pin:
+        before = len(records)
+        records, per_class, without = _drop_same_user(records, pin, classes)
+        dropped['same_user'] = before - len(records)
+        same_user = {'by_fed_class': per_class, 'rows_without_user_key': without}
+    selected = _select(records, config, pin)
     dropped['selection'] = len(records) - len(selected)
     for record in selected:
         record['dhash'] = dhash(record['image']['file_name'])
     return {'records': selected, 'dropped': dropped, 'related': related,
+            'classes': list(classes),
+            'selection_report': _selection_report(records, selected, classes, config, pin, related, same_user),
             'oi_mapping': {'mapped_categories': [i for i, name in enumerate(classes, 1)
                                                if mapped[name]['openimages']],
                            'manifest_categories': sorted(oi_manifest_categories)}}
+
+
+def _row_key(row):
+    split = row['split']
+    return f'{_source(row["source"])}:{split}:{row["id"]}'
+
+
+def _pin(paths, classes, mapped):
+    """Pin mode inputs: era8b-selected train keys (its prepared.json), the era9 new-row keys, and the FED classes
+    (categories the new rows were fetched for, mapped through the class map; not every box on those images)."""
+    prepared = _json(paths['pin-selection'])
+    if not isinstance(prepared, dict) or not isinstance(prepared.get('records'), list):
+        raise PublicMetadataError('InvalidPinSelection')
+    if 'classes' in prepared and prepared['classes'] != classes:
+        raise PublicMetadataError('PinClassListMismatch')
+    old = [r for r in prepared['records'] if r['split'] == 'train' and r['image']['source'] != 'owner']
+    # Older prepared files carry no class list: at least every category id must exist in this config.
+    if any(not 1 <= a['category_id'] <= len(classes) for r in old for a in r['annotations']):
+        raise PublicMetadataError('PinClassListMismatch')
+    new, fed = set(), set()
+    with paths['new-rows'].open() as stream:
+        for line in stream:
+            if not line.strip():
+                continue
+            row = json.loads(line)
+            new.add(_row_key(row))
+            source = _source(row['source'])
+            for category, name in enumerate(classes, 1):
+                ids = {str(v) for v in mapped[name][source]} | set(mapped[name].get('openimages_names', []))
+                if any(str(v) in ids or v == name for v in row.get('classes', [])):
+                    fed.add(category)
+    boxes = Counter(classes[a['category_id'] - 1] for r in old for a in r['annotations'])
+    return {'keys': {r['key'] for r in old}, 'new': new, 'old_boxes': boxes, 'fed': fed}
+
+
+def _drop_same_user(records, pin, classes):
+    """Pin mode: a NEW train row of a fed class whose Flickr user also owns a val row of that same FED class is
+    dropped (Flickr series by one user would otherwise make the fed-class val slice optimistic). Other classes on
+    those images (a chair box) never trigger a drop. Old rows are never dropped here (pin mode keeps the era8b
+    selection). The user key exists for Open Images rows only (LVIS flickr_url carries no user); new rows without
+    one are counted. Returns (kept, {fed class: dropped rows}, rows without user key)."""
+    fed = pin['fed']
+
+    def user(record):
+        attribution = record['attribution']
+        return _flickr_user(attribution.get('author_url')) or _flickr_user(attribution.get('original_url'))
+
+    def fed_cats(record):
+        return {a['category_id'] for a in record['annotations']} & fed
+
+    val_users = defaultdict(set)
+    for record in records:
+        if record['split'] == 'val' and (name := user(record)):
+            val_users[name] |= fed_cats(record)
+    kept, per_class, without = [], Counter(), 0
+    for record in records:
+        if record['split'] == 'train' and record['key'] in pin['new']:
+            name = user(record)
+            without += name is None
+            shared = val_users[name] & fed_cats(record) if name else set()
+            if shared:
+                per_class.update(classes[c - 1] for c in shared)
+                continue
+        kept.append(record)
+    return kept, dict(sorted(per_class.items())), without
+
+
+def _double_labels(records, classes, related):
+    """Look-alike gate counts: per related class pair, images where class A and class B both have a positive box
+    with IoU > 0.7 (one physical object labelled twice). Pairs come from the related file (both names are classes)."""
+    pairs = {tuple(sorted((a, b))) for a, others in ((related or {}).get('classes') or {}).items()
+             for b in others if a in classes and b in classes and a != b}
+
+    def iou(p, q):
+        x1, y1 = max(p[0], q[0]), max(p[1], q[1])
+        x2, y2 = min(p[0] + p[2], q[0] + q[2]), min(p[1] + p[3], q[1] + q[3])
+        inter = max(0, x2 - x1) * max(0, y2 - y1)
+        union = p[2] * p[3] + q[2] * q[3] - inter
+        return inter / union if union else 0
+    out = {}
+    for a, b in sorted(pairs):
+        ids = (classes.index(a) + 1, classes.index(b) + 1)
+        count = 0
+        for record in records:
+            first = [x['bbox'] for x in record['annotations'] if x['category_id'] == ids[0]]
+            second = [x['bbox'] for x in record['annotations'] if x['category_id'] == ids[1]]
+            count += any(iou(p, q) > 0.7 for p in first for q in second)
+        out[f'{a}|{b}'] = count
+    return out
+
+
+def _selection_report(records, selected, classes, config, pin, related=None, same_user=None):
+    """Counts only: per class available / selected / evicted images and boxes, by source; pin-mode retention."""
+    def tally(rows):
+        images, boxes, by_source = Counter(), Counter(), defaultdict(Counter)
+        for record in rows:
+            for category, count in Counter(a['category_id'] for a in record['annotations']).items():
+                name = classes[category - 1]
+                images[name] += 1
+                boxes[name] += count
+                by_source[name][record['image']['source']] += count
+        return images, boxes, by_source
+    train = [r for r in records if r['split'] == 'train']
+    chosen = [r for r in selected if r['split'] == 'train']
+    a_images, a_boxes, _ = tally(train)
+    s_images, s_boxes, s_source = tally(chosen)
+    old_boxes = tally([r for r in chosen if r['key'] in pin['keys']])[1] if pin else None
+    report, failures, below_cap = {}, [], []
+    cap = config['public']['train_per_class_cap']
+    for name in classes:
+        row = {'available_images': a_images[name], 'available_boxes': a_boxes[name],
+               'selected_images': s_images[name], 'selected_boxes': s_boxes[name],
+               'evicted_images': a_images[name] - s_images[name],
+               'by_source': dict(sorted(s_source[name].items()))}
+        if pin:
+            before, now = pin['old_boxes'][name], old_boxes[name]
+            row.update(old_boxes_era8b=before, old_boxes_era9=now, new_boxes=s_boxes[name] - now,
+                       growth=round((s_boxes[name] - before) / before, 4) if before else None)
+            if before and now < 0.95 * before:
+                failures.append(name)
+            if before and before < cap and now < before:
+                below_cap.append(name)
+        report[name] = row
+    result = {'classes': report, 'train_images_available': len(train), 'train_images_selected': len(chosen),
+              'pin_mode': bool(pin), 'double_label_pairs': _double_labels(selected, classes, related)}
+    if pin:
+        kept = sum(r['key'] in pin['keys'] for r in chosen)
+        result.update(same_user=same_user, old_keys_pinned=len(pin['keys']), old_keys_retained=kept, retention_failures=failures,
+                      below_cap_losses=below_cap, retention_ok=not failures,
+                      old_class_growth_over_25_percent=[n for n, r in report.items()
+                                                        if r.get('growth') and r['growth'] > 0.25])
+    return result
 
 
 def assert_oi_mapping(cache, records):
@@ -843,7 +1048,7 @@ def _image_states(config, records):
     return states
 
 
-def cached_public(config_path):
+def cached_public(config_path, need_report=False):
     """Return a complete cache, rebuilding stale input metadata without private IO or network."""
     try:
         config = load_export_config(config_path)
@@ -853,17 +1058,22 @@ def cached_public(config_path):
         cache = _safe(root / 'cache' / digest / 'prepared.json', root)
         if cache.exists():
             value = _json(cache)
-            if (value.get('version') == CACHE_VERSION and 'oi_mapping' in value and
+            if (value.get('version') == _cache_version(config) and 'oi_mapping' in value and
+                    (not need_report or 'selection_report' in value) and
                     value.get('provenance', {}).get('input_hashes') == hashes and
                     value['provenance'].get('config_sha256') == digest):
                 # Revalidate paths and stored-pixel state before reusing dimensions and dHash.
                 if value['provenance'].get('image_states') == _image_states(config, value['records']):
                     return value
         value = _build(config, root, rows, paths)
-        value.update({'version': CACHE_VERSION,
+        value.update({'version': _cache_version(config),
                       'provenance': {'config_sha256': digest, 'input_hashes': hashes,
                                      'image_states': _image_states(config, value['records'])}})
-        _atomic_json(cache, value)
+        # Never rewrite a cache file that a report run merely lacked a report in, nor a file a pin points at
+        # (pin_selection should be a frozen copy such as pin/era8b-prepared.json).
+        pinned = {paths[k].resolve() for k in ('pin-selection', 'new-rows') if k in paths}
+        if not (need_report and cache.exists()) and cache.resolve() not in pinned:
+            _atomic_json(cache, value)
         return value
     except PublicMetadataError:
         raise
@@ -871,8 +1081,21 @@ def cached_public(config_path):
         raise PublicMetadataError('InvalidPublicMetadata') from None
 
 
-def prepare(config_path):
-    value = cached_public(config_path)
-    return {'images': len(value['records']),
-            'annotations': sum(len(row['annotations']) for row in value['records']),
-            **{f'dropped_{key}': count for key, count in value['dropped'].items()}}
+def prepare(config_path, report=False):
+    value = cached_public(config_path, need_report=report)
+    result = {'images': len(value['records']),
+              'annotations': sum(len(row['annotations']) for row in value['records']),
+              **{f'dropped_{key}': count for key, count in value['dropped'].items()}}
+    if report:
+        result['report'] = value['selection_report']
+    return result
+
+
+def build_manifest_rows(*args, **kwargs):
+    from . import era9
+    return era9.build_manifest_rows(*args, **kwargs)
+
+
+def verify_fetched(*args, **kwargs):
+    from . import era9
+    return era9.verify_fetched(*args, **kwargs)

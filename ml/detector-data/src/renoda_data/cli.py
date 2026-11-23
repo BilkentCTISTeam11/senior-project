@@ -46,7 +46,10 @@ def parser():
     review.add_argument('--port', type=int, default=8765)
     public = commands.add_parser('public').add_subparsers(dest='public_command', required=True)
     public.add_parser('fetch-meta')
-    public.add_parser('prepare').add_argument('config')
+    prepare = public.add_parser('prepare')
+    prepare.add_argument('config')
+    prepare.add_argument('--report', action='store_true',
+                         help='print per-class available/selected/evicted counts (and pin-mode retention)')
     holdout = public.add_parser('commons-holdout-list')
     holdout.add_argument('--manifest', required=True)
     holdout.add_argument('--out', required=True)
@@ -83,6 +86,27 @@ def parser():
     manifest.add_argument('--dry-run', action='store_true')
     manifest.add_argument('--skip-missing', action='store_true',
                           help='drop stairs rows whose image is not on disk yet instead of refusing')
+    era9 = public.add_parser('build-era9-manifest')
+    era9.add_argument('--root', help='public pool root (default: ~/renoda/data/public)')
+    era9.add_argument('--source', help='existing manifest (default: <public root>/manifest-era8.jsonl)')
+    era9.add_argument('--labels', help='(all input files must live under the public root) JSON list of {class, source, label, splits}; empty/absent = no new rows')
+    era9.add_argument('--class-map', help='class map (default: <public root>/meta/results/class-map.json)')
+    era9.add_argument('--out', help='NEW full manifest to write (default name: manifest-era9.jsonl)')
+    era9.add_argument('--rows-out', help='write ONLY the new rows (fetch manifest), no on-disk image check')
+    era9.add_argument('--dry-run', action='store_true')
+    era9.add_argument('--skip-missing', action='store_true')
+    era9.add_argument('--verified', help='verify-fetched sidecar: keep only verified rows and dedupe; requires '
+                      '--prepared and --holdout-list (or --no-holdout-check)')
+    era9.add_argument('--rows', help='new-rows file the sidecar was made from (default: '
+                      '<public root>/manifest-era9-new-rows.jsonl; its sha256 must match the sidecar)')
+    era9.add_argument('--prepared', help='FROZEN copy of the era8b prepared.json (dedupe reference set)')
+    era9.add_argument('--holdout-list', help='holdout list JSON (commons-holdout-list format, optional title keys); '
+                      'copy it from the private root into the public root: it holds only public paths and ids')
+    era9.add_argument('--no-holdout-check', action='store_true', help='explicitly skip the holdout leakage filter')
+    verify = public.add_parser('verify-fetched')
+    verify.add_argument('--root')
+    verify.add_argument('--rows', help='new-rows manifest (default: <public root>/manifest-era9-new-rows.jsonl)')
+    verify.add_argument('--sidecar', help='NEW sha sidecar (default: <public root>/manifest-era9-shas.jsonl)')
     for command in ('export', 'export-test'):
         export = commands.add_parser(command)
         export.add_argument('name')
@@ -120,6 +144,18 @@ def execute(args):
             return build_stairs_manifest(root=args.root, source=args.source, out=args.out,
                                          rows_out=args.rows_out, dry_run=args.dry_run,
                                          skip_missing=args.skip_missing)
+    if args.command == 'public' and args.public_command == 'build-era9-manifest':
+        from .public_meta import build_manifest_rows
+        with offline():
+            return build_manifest_rows(root=args.root, source=args.source, labels=args.labels,
+                                       class_map=args.class_map, out=args.out, rows_out=args.rows_out,
+                                       dry_run=args.dry_run, skip_missing=args.skip_missing,
+                                       verified=args.verified, prepared=args.prepared, holdout=args.holdout_list,
+                                       no_holdout_check=args.no_holdout_check, rows=args.rows)
+    if args.command == 'public' and args.public_command == 'verify-fetched':
+        from .public_meta import verify_fetched
+        with offline():
+            return verify_fetched(root=args.root, rows=args.rows, sidecar=args.sidecar)
     if args.command == 'models':
         from .models import fetch
         return fetch()
@@ -136,7 +172,7 @@ def execute(args):
             return commons_holdout.cli(private, args)
         if args.command == 'public':
             from .public_meta import prepare
-            return prepare(args.config)
+            return prepare(args.config, report=True) if args.report else prepare(args.config)
         if args.command in ('export', 'export-test'):
             from .export import export_dataset
             return export_dataset(private, args.name, args.config, test=args.command == 'export-test')
