@@ -37,7 +37,11 @@ no web change. The M9 tool and the editor have to call it in a follow-up (see "W
 - Every object records `clusterId` and `role` (`representative` / `member`).
 
 ### 2. Cross-user model cache (`model-cache.ts`), **default OFF** (`ROOMSCAN_MODEL_CACHE=off`) until the CLO review
-- **When it stores**: only when a user **approves** a SAM 3D model (`approve`: own call or a copy; never a hull, a box or a cached model), and only with `consented: true`.
+- **When it stores**: only when a user **approves** a SAM 3D model, and only with `consented: true`.
+  - `approve` accepts an own call or a copy whose turn was measured. It never accepts an `alignFallback` copy, a hull, a box or a cached model.
+  - The embedding stored is the approving object's own crops.
+  - `canonical` is returned only when an entry was created, so the caller never uploads an unreferenced GLB.
+- **No automatic confirmation.** Every approval is a new entry. A confirmation comes only from an explicit user choice of a cached candidate. An automatic "same as an existing entry" rule would rest on the composite score, which cannot tell a look-alike, and would keep another account's entry alive past its origin's withdrawal and past retention. Near-duplicate entries can therefore accumulate; merging them is a follow-up that needs explicit evidence.
 - **What the shared entry holds** (`cacheEntrySchema`, strict):
   - category;
   - the approving object's measured size;
@@ -50,8 +54,10 @@ no web change. The M9 tool and the editor have to call it in a follow-up (see "W
 - **Content key** (`contentKey`) = category : swap-invariant 10 % size bucket : 16-bit sign hash of the embedding. It is a coarse bucket for indexing and logs. **Lookup is by similarity, never by key equality**: two users' photos never hash equal. The test uses a second account with a perturbed embedding and ±3 % size.
 - **Ask only**: `cacheOffer` returns at most 5 candidates scoring ≥ `ROOMSCAN_CACHE_MIN_SCORE` (0.85), with appearance evidence and the PR-2 breakdown. "None" means generate. There is **no accept path**: even at score 1.0 the user is asked. The offer is made once per cluster.
   - Eager mode: a cluster with an open offer waits for the answer.
-  - On demand: an edit/place before the answer generates and closes the offer.
-  - Choosing an entry places the canonical model in every member's box (measured turn + QA). The choosing account adds a confirmation when it consented.
+  - On demand: an edit/place before the answer **closes the offer when the call starts**. A choice made during the call, or one that races it while the cached model loads, is refused.
+  - Choosing an entry places the canonical model in every member's box (measured turn + QA).
+  - A member that fails QA, the representative included, leaves the cluster; the best remaining member becomes the representative.
+  - The choosing account adds a confirmation when it consented, and only if the model fit at least one of its objects. The contribution is validated before anything changes.
 - **Deletion hooks** (`InMemoryModelCache`; a production store keeps the same contract):
   - `purgeContributor(ref)` runs on consent withdrawal and on account deletion. It removes every contribution of that account. An entry is **deleted unless a different account still stands behind it**: another account's origin, or a confirmation by someone else.
     - An own re-confirmation is ignored (`confirm` returns false).
@@ -60,10 +66,11 @@ no web change. The M9 tool and the editor have to call it in a follow-up (see "W
   - `sweepRetention(now)`: an entry that no other account confirmed expires after `DEFAULT_UNCONFIRMED_DAYS` (180, **provisional**, for the CLO to set).
 
 ### 3. On-demand generation (`ROOMSCAN_ON_DEMAND=1`, default ON; `0` = eager, PR-2 behaviour)
-- `start()` shows a **preview** for every object and makes **no call**. `onUserAction(objectId, 'edit'|'place'|'request')` generates the object's cluster once and copies the model to all its members.
+- `start()` shows a **preview** for every object and makes **no call**. Previews are computed before a new or re-formed cluster is published, so a late preview can never overwrite a finished result. `onUserAction(objectId, 'edit'|'place'|'request')` generates the object's cluster once and copies the model to all its members.
   - Two concurrent edits on two members share **one** in-flight call.
   - A failed generation is not retried on every edit.
 - **Preview adapter** (`ROOMSCAN_PREVIEW=box|sf3d`, default `box`): `box` is the measured box, the editor's existing proxy. `sf3d` is an **interface only** (`Sf3dLocalClient`).
+  - The switch decides: an injected SF3D adapter is ignored under `box` and under the legacy rollback.
   - Without a client it throws `PreviewUnavailable('NO_CLIENT')`; the session falls back to the box and counts `previewFallbacks`.
   - The adapter undoes the phone's camera pitch (`undoCameraPitch`). Without that step SF3D scored 7.5–8.8 cm in the bench; with it, 3.7 cm.
   - Adding a client needs the founder's licence decision (Stability AI Community License) and the GPU lease.
@@ -116,6 +123,7 @@ The on-demand column **assumes** which objects the user edits or places (2 per r
   - Contribution needs a consent flag. **Which consent** is open for the CLO: OBJECT_PHOTOS_GEN, CAPTURE, or a new, separate "share my generated models" consent. A separate opt-in is the recommendation, because the purpose is different.
   - A model generated from user A's photo stays shared after A withdraws if B confirmed it (the issue's rule "purged unless later confirmed by others"). The CLO has to confirm this rule.
   - Retention: 180 days for unconfirmed entries is provisional.
+  - When an entry survives its origin's withdrawal, it still holds the origin's crop embedding. Should it be replaced by the confirmer's? CLO decision.
 - **Integration points for the purge (not wired)**:
   - `apps/api/src/capture/generated-models-purge.ts` (`GeneratedModelsPurge`, `withdrawnConsent(type)`): call `purgeContributor(contributorRef(userId, secret))` on the chosen consent's withdrawal sweep, then delete the returned `gen-cache/` keys.
   - `apps/api/src/scripts/purge-user.ts` (account deletion): the same.
@@ -139,6 +147,11 @@ The on-demand column **assumes** which objects the user edits or places (2 per r
 4. SF3D client (licence, GPU lease).
 
 ## Tests (CI-safe: no model, no network, no FAL_KEY)
+- Independent code review (2026-11-23): 2 blocking, 5 medium and 6 low findings.
+  - **Blocking, both fixed with tests**: a cache choice racing a running call; an automatic confirmation by look-alike.
+  - **Medium, all fixed with tests**: a stale preview overwriting a result; a cache-QA detach of the representative; a confirmation without a fitting member or with an unvalidated context; `canonical` returned without an entry; the preview switch not being read.
+  - **Low**: the embedding scope and fallback copies (fixed), the `entriesKept` and preview-count docs (fixed), collision checks (fixed). Cluster ids are kept from formation after a detach (documented).
+  - Also added: tests for the representative split, the confirmer withdrawing while the origin stays, and the sweep after the origin's withdrawal.
 - `dedupe.test.ts`:
   - 4 chairs make 1 cluster;
   - the look-alike negative (cos 0.85 with a composite > 0.95);

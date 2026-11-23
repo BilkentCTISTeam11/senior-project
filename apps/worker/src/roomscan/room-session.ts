@@ -2,9 +2,9 @@ import type { Points } from './geometry-metrics.js';
 import { alignLegacy, alignMeasured, type AlignResult, legacyAzimuth, type MeasuredBox } from './gen-align.js';
 import { type ChainResult, type Generator, type GenView, posed, rankGenViews, runGenChain } from './gen-chain.js';
 import type { GenChainConfig } from './gen-config.js';
-import { type Cluster, clusterRoom, makeCluster, type RoomObject } from './dedupe.js';
-import { type CacheEntry, cacheOffer, type CacheOffer, canonicalModel, contributeModel, type ModelCacheStore, placeCanonical } from './model-cache.js';
-import { boxPreview, type Preview, type PreviewAdapter } from './preview.js';
+import { type Cluster, clusterRoom, makeCluster, pickRepresentative, type RoomObject } from './dedupe.js';
+import { type CacheEntry, cacheOffer, type CacheOffer, canonicalModel, contributeModel, contributionSchema, type ModelCacheStore, placeCanonical } from './model-cache.js';
+import { boxPreview, type Preview, type PreviewAdapter, sf3dLocalPreview } from './preview.js';
 import type { RoomConfig } from './room-config.js';
 import { expectedCalls, type RoomScanMetrics, usd } from './room-metrics.js';
 import { type HullResult, measuredPoints } from './visual-hull.js';
@@ -44,8 +44,6 @@ export interface SessionDeps {
 interface ClusterRun {
   cluster: Cluster;
   offer: CacheOffer | null;
-  /** A cache offer was shown for this cluster (kept after the answer, for the metrics). */
-  offered: boolean;
   offerAnswered: boolean;
   ran: boolean;
   resolvedByCache: boolean;
@@ -71,6 +69,7 @@ export class RoomGenSession {
   private splitByUser = 0;
   private previews = { box: 0, mesh: 0 };
   private previewFallbacks = 0;
+  private cacheOffersShown = 0;
 
   private constructor(
     objects: readonly RoomObject[],
@@ -86,14 +85,16 @@ export class RoomGenSession {
 
   static async start(objects: readonly RoomObject[], deps: SessionDeps, room: RoomConfig, chain: GenChainConfig): Promise<RoomGenSession> {
     const s = new RoomGenSession(objects, deps, room, chain);
-    for (const c of clusterRoom(objects, room.dedupe)) s.addCluster(c, s.offerFor(c));
     for (const o of objects) s.outcomes.set(o.id, await s.preview(o));
+    for (const c of clusterRoom(objects, room.dedupe)) s.addCluster(c, s.offerFor(c));
     if (!room.onDemand) await s.generatePending();
     return s;
   }
 
   private addCluster(c: Cluster, offer: CacheOffer | null) {
-    this.runs.set(c.id, { cluster: c, offer, offered: offer !== null, offerAnswered: offer === null, ran: false, resolvedByCache: false, running: null, done: false });
+    if (this.runs.has(c.id)) throw new Error('cluster id collision');
+    if (offer) this.cacheOffersShown++;
+    this.runs.set(c.id, { cluster: c, offer, offerAnswered: offer === null, ran: false, resolvedByCache: false, running: null, done: false });
     for (const id of c.memberIds) this.clusterOf.set(id, c.id);
   }
 
@@ -107,7 +108,8 @@ export class RoomGenSession {
   }
 
   private async preview(o: RoomObject): Promise<ObjectOutcome> {
-    const adapter = this.deps.preview ?? boxPreview;
+    // The switch decides (ROOMSCAN_PREVIEW, and the legacy rollback forces box); an injected adapter is used only when it matches.
+    const adapter = this.room.preview === 'sf3d' ? (this.deps.preview?.id === 'sf3d-local' ? this.deps.preview : sf3dLocalPreview()) : boxPreview;
     let p: Preview;
     try {
       p = await adapter.preview(o);
@@ -126,6 +128,9 @@ export class RoomGenSession {
 
   private generate(r: ClusterRun): Promise<void> {
     if (r.done) return Promise.resolve();
+    // Generating answers the cache offer ("generate"): it closes now, so a cache choice can never race the running call.
+    r.offerAnswered = true;
+    r.offer = null;
     // Two edits of two members at once share ONE in-flight call.
     r.running ??= this.runCluster(r).finally(() => { r.running = null; });
     return r.running;
@@ -197,16 +202,19 @@ export class RoomGenSession {
 
   /** Moves a member into its own cluster (pending: a preview until triggered; eager mode generates it now). */
   private async detach(m: RoomObject) {
+    // The preview is computed BEFORE the new cluster exists, so a trigger cannot finish first and be overwritten by a stale preview.
+    const preview = await this.preview(m);
     const old = this.runs.get(this.clusterOf.get(m.id)!)!;
     const rest = old.cluster.memberIds.filter((id) => id !== m.id);
     if (rest.length) {
-      // The remaining cluster keeps its run state and representative (the representative is never the detached one).
-      old.cluster = { ...old.cluster, memberIds: rest };
+      // The remaining cluster keeps its run state and its id (assigned at formation). If the representative left (a cached model that
+      // failed QA in its own box), the best remaining member becomes the representative.
+      const representativeId = old.cluster.representativeId === m.id ? pickRepresentative(rest.map((id) => this.objects.get(id)!)).id : old.cluster.representativeId;
+      old.cluster = { ...old.cluster, representativeId, memberIds: rest };
     } else this.runs.delete(old.cluster.id);
     const solo = makeCluster([m]);
-    if (this.runs.has(solo.id)) throw new Error('cluster id collision');
+    this.outcomes.set(m.id, preview);
     this.addCluster(solo, null);
-    this.outcomes.set(m.id, await this.preview(m));
     if (!this.room.onDemand) await this.generate(this.runs.get(solo.id)!);
   }
 
@@ -231,7 +239,8 @@ export class RoomGenSession {
   async chooseCache(objectId: string, choice: { kind: 'entry'; entryId: string } | { kind: 'none' }, ctx?: ContributionContext): Promise<ObjectState> {
     this.requireObject(objectId);
     const r = this.runs.get(this.clusterOf.get(objectId)!)!;
-    if (!r.offer || r.offerAnswered) throw new Error('no open cache offer for this object');
+    if (!r.offer || r.offerAnswered || r.running || r.done) throw new Error('no open cache offer for this object');
+    const confirmation = ctx?.consented ? contributionSchema.parse({ contributor: ctx.contributor, kind: 'confirmation', at: ctx.at.toISOString() }) : null;
     if (choice.kind === 'none') {
       r.offerAnswered = true;
       r.offer = null;
@@ -243,6 +252,8 @@ export class RoomGenSession {
     const entry = cache.store.get(choice.entryId);
     const canonical = entry ? await cache.loadModel(entry).catch(() => null) : null;
     if (!entry || !canonical || canonical.length < 9) throw new Error('cached model unavailable');
+    // Re-check after the await: an edit may have started a call, or a split may have replaced the cluster, in the meantime.
+    if (this.runs.get(r.cluster.id) !== r || r.offerAnswered || r.running || r.done) throw new Error('the cache offer was closed meanwhile');
     r.offerAnswered = true;
     r.offer = null;
     r.done = true;
@@ -254,7 +265,8 @@ export class RoomGenSession {
       if (placed) this.outcomes.set(id, placed);
       else detached.push(m);
     }
-    if (ctx?.consented) cache.store.confirm(entry.id, { contributor: ctx.contributor, kind: 'confirmation', at: ctx.at.toISOString() });
+    // Confirm only a model that fit at least one of this account's objects.
+    if (confirmation && detached.length < r.cluster.memberIds.length) cache.store.confirm(entry.id, confirmation);
     for (const m of detached) {
       this.detachedByQa++;
       await this.detach(m);
@@ -286,13 +298,16 @@ export class RoomGenSession {
     if (r.cluster.representativeId === objectId) {
       // The representative leaves: the rest is re-formed around a new representative; done work of the old one stays with it.
       const rest = r.cluster.memberIds.filter((id) => id !== objectId).map((id) => this.objects.get(id)!);
+      const previews = new Map<string, ObjectOutcome>();
+      for (const m of rest) previews.set(m.id, await this.preview(m));
+      if (this.runs.get(r.cluster.id) !== r || r.running) throw new Error('the cluster changed during the split');
       this.runs.delete(r.cluster.id);
       const solo = makeCluster([this.objects.get(objectId)!]);
       this.addCluster(solo, null);
-      Object.assign(this.runs.get(solo.id)!, { ran: r.ran, done: r.done, resolvedByCache: r.resolvedByCache });
+      Object.assign(this.runs.get(solo.id)!, { ran: r.ran, done: r.done, resolvedByCache: r.resolvedByCache, offerAnswered: true });
       const regrouped = makeCluster(rest);
+      for (const [id, p] of previews) this.outcomes.set(id, p);
       this.addCluster(regrouped, null);
-      for (const m of rest) this.outcomes.set(m.id, await this.preview(m));
       if (!this.room.onDemand) await this.generate(this.runs.get(regrouped.id)!);
     } else {
       await this.detach(this.objects.get(objectId)!);
@@ -303,19 +318,19 @@ export class RoomGenSession {
 
   /**
    * The user approved the object's generated model (kept it after seeing it): contributes it to the cross-user cache when the cache is on
-   * and the account consented. Only SAM 3D models (own or copied); cached models were already confirmed on choice, hulls/boxes never.
-   * Returns the canonical geometry the caller copies into the cache prefix (as `assetKey`), or null when nothing is stored.
+   * and the account consented. Only SAM 3D models (own or copied) whose turn was measured (`alignFallback` copies never: their orientation
+   * is a guess); cached models are confirmed on choice; hulls/boxes never. The embedding is the approving object's own crops.
+   * Returns the canonical geometry the caller uploads as `assetKey` ONLY when a new entry was created; null when nothing is stored.
    */
   approve(objectId: string, ctx: ContributionContext & { entryId: string; assetKey: string }): { entryId: string; created: boolean; canonical: Points } | null {
     const o = this.requireObject(objectId);
     const out = this.outcomes.get(objectId)!;
-    if (!this.room.cache || !this.deps.cache || out.status !== 'generated' || out.source === 'cache') return null;
-    const members = this.runs.get(this.clusterOf.get(objectId)!)!.cluster.memberIds.map((id) => this.objects.get(id)!);
+    if (!this.room.cache || !this.deps.cache || out.status !== 'generated' || out.source === 'cache' || out.alignFallback) return null;
     const res = contributeModel(this.deps.cache.store, {
-      entryId: ctx.entryId, assetKey: ctx.assetKey, category: o.category, dims: o.box.size, embeddings: members.flatMap((m) => m.embeddings),
+      entryId: ctx.entryId, assetKey: ctx.assetKey, category: o.category, dims: o.box.size, embeddings: o.embeddings,
       embeddingModel: this.deps.cache.embeddingModel, colourLab: o.colourLab, contributor: ctx.contributor, consented: ctx.consented, at: ctx.at,
     });
-    return res ? { ...res, canonical: canonicalModel(out.world, o.box) } : null;
+    return res?.created ? { ...res, canonical: canonicalModel(out.world, o.box) } : null;
   }
 
   private requireObject(id: string): RoomObject {
@@ -372,7 +387,7 @@ export class RoomGenSession {
       dedupeSavedCalls: dedupe,
       cacheSavedCalls: cache,
       deferredCalls: deferred,
-      cacheOffers: runs.filter((r) => r.offered).length,
+      cacheOffers: this.cacheOffersShown,
       cacheAccepted: runs.filter((r) => r.resolvedByCache).length,
       onDemandTriggers: this.triggers,
       previews: { ...this.previews },

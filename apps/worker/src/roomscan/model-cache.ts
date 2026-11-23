@@ -23,7 +23,8 @@ import { type MatchOfferCandidate, offerCandidates, OFFER_SIZE, rankCandidates, 
  *    confirmed by another account expire (`sweepRetention`, provisional 180 days).
  * Storage is an interface with an in-memory implementation. NOT wired: no table, no migration, no bucket prefix in this PR (see RS-04 spec).
  * Open for the CLO: which consent covers contributing to a shared cache; whether a crop-derived embedding and a pseudonymous reference
- * may be kept (both are still personal data under KVKK/GDPR); the retention period.
+ * may be kept (both are still personal data under KVKK/GDPR); the retention period; whether an entry kept after its origin withdrew (because
+ * another account confirmed it) must have its embedding replaced by the confirmer's (today the origin's crop embedding stays).
  */
 export const CACHE_EMBEDDING_MAX = 2048;
 export const CACHE_ASSET_KEY = /^gen-cache\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.glb$/;
@@ -170,7 +171,7 @@ export interface ModelCacheStore {
 export interface PurgeResult {
   entriesDeleted: number;
   contributionsRemoved: number;
-  /** Entries kept because another account confirmed them. */
+  /** Entries the purged account had contributed to that stay, because another account still stands behind them (its origin or a confirmation). */
   entriesKept: number;
   /** Cache GLBs the caller must delete from the asset bucket (cache prefix only; no user or room id in them). */
   assetKeys: string[];
@@ -303,20 +304,17 @@ export interface ContributeInput {
 }
 
 /**
- * Stores an approved model. A near-identical entry already there (score >= `duplicateScore` with appearance) gets a confirmation from
- * this contributor instead of a second entry. Returns the entry id used, or null when nothing was stored (no consent / no embedding).
+ * Stores an approved model as a NEW entry with its origin contribution. There is deliberately no automatic "this is the same as an
+ * existing entry" confirmation: the composite score cannot tell a look-alike from the same product (PR-2 bench), and an automatic
+ * confirmation would keep another account's entry alive past its origin's withdrawal and past retention. A confirmation only comes
+ * from an explicit user choice of a cached candidate (`RoomGenSession.chooseCache`). Near-duplicate entries may therefore accumulate;
+ * merging them needs the same explicit evidence (follow-up). Returns null when nothing was stored (no consent / no embedding).
  */
-export function contributeModel(store: ModelCacheStore, input: ContributeInput, duplicateScore = 0.95): { entryId: string; created: boolean } | null {
+export function contributeModel(store: ModelCacheStore, input: ContributeInput): { entryId: string; created: true } | null {
   if (!input.consented || !input.embeddings.length) return null;
   const at = input.at.toISOString();
   const model = input.embeddingModel ?? 'siglip2';
   const emb = meanEmbedding(input.embeddings);
-  const offer = cacheOffer(store, { embeddings: [emb], dims: input.dims, category: input.category, colourLab: input.colourLab }, { minScore: duplicateScore, model, tolerance: 0.1 });
-  const dup = offer?.candidates[0];
-  if (dup) {
-    store.confirm(dup.entryId, { contributor: input.contributor, kind: 'confirmation', at });
-    return { entryId: dup.entryId, created: false };
-  }
   store.insert({
     v: 1, id: input.entryId, contentKey: contentKey(emb, input.dims, input.category), category: input.category, dims: [...input.dims] as [number, number, number],
     embedding: Array.from(emb), embeddingModel: model, colourLab: input.colourLab ? [...input.colourLab] as [number, number, number] : null,

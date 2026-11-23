@@ -45,6 +45,7 @@ export interface RoomScanMetrics {
   cacheOffers: number;
   cacheAccepted: number;
   onDemandTriggers: number;
+  /** Previews shown, by kind; re-previews after a detach or a split count again, so the sum can exceed `objects`. */
   previews: { box: number; mesh: number };
   previewFallbacks: number;
   outcomes: { preview: number; sam3d: number; copy: number; cache: number; hull: number; box: number };

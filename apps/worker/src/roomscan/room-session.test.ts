@@ -120,7 +120,7 @@ describe('RS-04 room session: dedupe', () => {
     expect(s.state('chair-3').outcome).toMatchObject({ status: 'generated', source: 'copy', alignFallback: true, residual: null });
     invariant(s.metrics());
     const deep = room({ chairs: 2, depth: true });
-    const failing = await RoomGenSession.start(deep, { generate: synthGen(deep, [], true), hullCells: HULL }, { ...EAGER, dedupe: ON.dedupe }, { ...CHAIN, hullFallback: 'always' });
+    const failing = await RoomGenSession.start(deep, { generate: synthGen(deep, [], true), hullCells: HULL }, EAGER, { ...CHAIN, hullFallback: 'always' });
     const rep = failing.states().find((x) => x.objectId.startsWith('chair') && x.role === 'representative')!;
     const member = failing.states().find((x) => x.objectId.startsWith('chair') && x.role === 'member')!;
     expect(rep.outcome.status).toBe('hull');
@@ -138,6 +138,46 @@ describe('RS-04 room session: dedupe', () => {
     await s.onUserAction('chair-3', 'place');
     expect(s.metrics()).toMatchObject({ sam3dCalls: 2, splitByUser: 1 });
     invariant(s.metrics());
+  });
+});
+
+describe('RS-04 room session: split and races', () => {
+  it('splitting the representative re-forms the rest around a new representative; the old work stays with the one that left', async () => {
+    const objs = room({ chairs: 3 });
+    const s = await RoomGenSession.start(objs, { generate: synthGen(objs), hullCells: HULL }, ON, CHAIN);
+    await s.onUserAction('chair-2', 'edit');
+    const repId = s.states().find((x) => x.objectId.startsWith('chair') && x.role === 'representative')!.objectId;
+    const left = await s.split(repId);
+    expect(left).toMatchObject({ role: 'representative', outcome: { status: 'generated', source: 'sam3d' } });
+    const rest = s.states().filter((x) => x.objectId.startsWith('chair') && x.objectId !== repId);
+    expect(new Set(rest.map((x) => x.clusterId)).size).toBe(1);
+    expect(rest.filter((x) => x.role === 'representative')).toHaveLength(1);
+    expect(rest.every((x) => x.outcome.status === 'preview')).toBe(true);
+    await s.onUserAction(rest[0]!.objectId, 'edit');
+    expect(s.metrics()).toMatchObject({ sam3dCalls: 2, splitByUser: 1 });
+    invariant(s.metrics());
+  });
+
+  it('a late preview never overwrites a finished result (split, then an immediate edit with a slow preview and a failing generator)', async () => {
+    const objs = room({ chairs: 2 });
+    const slow = sf3dLocalPreview({ reconstruct: () => new Promise((r) => setTimeout(() => r({ points: boxSurface([0.4, 0.7, 0.4]), tiltAxis: [1, 0, 0] }), 30)) });
+    const s = await RoomGenSession.start(objs, { generate: synthGen(objs, [], true), preview: slow, hullCells: HULL }, { ...ON, preview: 'sf3d' }, CHAIN);
+    const member = s.states().find((x) => x.objectId.startsWith('chair') && x.role === 'member')!.objectId;
+    const split = s.split(member);
+    const edit = s.onUserAction(member, 'edit');
+    await Promise.all([split, edit]);
+    await s.onUserAction(member, 'edit');
+    expect(s.state(member).outcome.status).toBe('box');
+    invariant(s.metrics());
+  });
+
+  it('the preview switch decides: an injected SF3D adapter is ignored when ROOMSCAN_PREVIEW=box (and under the legacy rollback)', async () => {
+    const objs = room({ chairs: 1 });
+    const client = { reconstruct: async () => ({ points: boxSurface([0.4, 0.7, 0.4]), tiltAxis: [1, 0, 0] as Vec3 }) };
+    for (const cfg of [ON, LEGACY_ROOM]) {
+      const s = await RoomGenSession.start(objs, { generate: synthGen(objs), preview: sf3dLocalPreview(client), hullCells: HULL }, cfg, CHAIN);
+      expect(s.metrics().previews).toEqual({ box: 2, mesh: 0 });
+    }
   });
 });
 
@@ -237,6 +277,52 @@ describe('RS-04 room session: cross-user cache (ask only)', () => {
     const m = s.metrics();
     expect(m).toMatchObject({ sam3dCalls: 1, cacheOffers: 1, cacheAccepted: 0, cacheSavedCalls: 0 });
     invariant(m);
+  });
+
+  it('a cache choice cannot race a running call: the edit closes the offer, the choice is refused, nothing is confirmed', async () => {
+    const store = new InMemoryModelCache();
+    const models = await aliceContributes(store);
+    const objs = room().map((o) => ({ ...o, id: `b-${o.id}` }));
+    const s = await RoomGenSession.start(objs, { generate: synthGen(objs), cache: { store, loadModel: async (e) => models.get(e.model.assetKey) ?? null }, hullCells: HULL }, CACHE_ON, CHAIN);
+    expect(s.state('b-chair-2').cacheOffer).not.toBeNull();
+    const edit = s.onUserAction('b-chair-1', 'edit');
+    expect(s.state('b-chair-2').cacheOffer).toBeNull();
+    await expect(s.chooseCache('b-chair-2', { kind: 'entry', entryId }, { contributor: bob, consented: true, at: new Date('2026-11-24T10:00:00Z') })).rejects.toThrow();
+    await edit;
+    expect(s.states().filter((x) => x.objectId.includes('chair')).map((x) => x.outcome.status === 'generated' && x.outcome.source).sort()).toEqual(['copy', 'copy', 'copy', 'sam3d']);
+    expect(store.contributions(entryId).map((c) => c.kind)).toEqual(['origin']);
+    expect(s.metrics()).toMatchObject({ cacheAccepted: 0, cacheOffers: 1, sam3dCalls: 1 });
+    invariant(s.metrics());
+  });
+
+  it('a cached model that fails QA in the box of the representative: the representative leaves, the rest keeps one representative', async () => {
+    const store = new InMemoryModelCache();
+    const models = await aliceContributes(store);
+    const objs = room({ chairs: 3 }).map((o) => ({ ...o, id: `b-${o.id}` }));
+    const wrong = syntheticObject({ id: 'b-chair-0', category: 'chair', size: chairSize, at: [5, 0], yaw: 0.3, embeddings: chairEmb(0), colourLab: [40, 5, 10], solid: [0.5, 0.35, 0.55] });
+    // Make the wrong one the representative: the best GEN input.
+    const all = [wrong, ...objs.map((o) => ({ ...o, views: o.views.map((v) => ({ ...v, meta: { ...v.meta, sharpness: (v.meta.sharpness ?? 1) * 0.5 } })) }))];
+    const s = await RoomGenSession.start(all, { generate: synthGen(all), cache: { store, loadModel: async (e) => models.get(e.model.assetKey) ?? null }, hullCells: HULL }, CACHE_ON, CHAIN);
+    expect(s.state('b-chair-0').role).toBe('representative');
+    await s.chooseCache('b-chair-1', { kind: 'entry', entryId }, { contributor: bob, consented: true, at: new Date('2026-11-24T10:00:00Z') });
+    expect(s.state('b-chair-0').outcome.status).toBe('preview');
+    const reps = s.clusters().map((c) => c.representativeId);
+    expect(new Set(reps).size).toBe(reps.length);
+    for (const c of s.clusters()) expect(c.memberIds).toContain(c.representativeId);
+    expect(['b-chair-1', 'b-chair-2', 'b-chair-3'].map((id) => s.state(id).outcome.status === 'generated' && s.state(id).outcome)).not.toContain(false);
+    expect(s.metrics()).toMatchObject({ detachedByQa: 1, cacheAccepted: 1 });
+    invariant(s.metrics());
+  });
+
+  it('approve stores nothing for a copy whose turn was not measured (no GEN photo)', async () => {
+    const store = new InMemoryModelCache();
+    const objs = room({ chairs: 1 });
+    const bare = syntheticObject({ id: 'chair-3', category: 'chair', size: chairSize, at: [3, 0], yaw: 0, embeddings: chairEmb(3), colourLab: [40, 5, 10], noGen: true });
+    const all = [...objs, bare];
+    const s = await RoomGenSession.start(all, { generate: synthGen(all), cache: { store, loadModel: async () => null }, hullCells: HULL }, { ...CACHE_ON, onDemand: false }, CHAIN);
+    expect(s.state('chair-3').outcome).toMatchObject({ source: 'copy', alignFallback: true });
+    expect(s.approve('chair-3', { contributor: alice, consented: true, entryId, assetKey: `gen-cache/${entryId}.glb`, at: new Date() })).toBeNull();
+    expect(store.query('chair', chairSize, 0.25)).toEqual([]);
   });
 
   it('the metrics event is counts only: no object, cluster, room or cache ids', async () => {

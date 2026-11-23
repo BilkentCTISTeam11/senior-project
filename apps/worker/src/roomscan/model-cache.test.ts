@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { bounds } from './geometry-metrics';
 import {
-  type CacheEntry, cacheEntrySchema, cacheOffer, canonicalModel, contentKey, contributeModel, contributorRef, InMemoryModelCache, placeCanonical, purgeLog,
+  cacheEntrySchema, cacheOffer, canonicalModel, contentKey, contributeModel, contributorRef, InMemoryModelCache, placeCanonical, purgeLog,
 } from './model-cache';
 import { boxSurface, embedding, pose } from './__fixtures__/synthetic-room';
 
@@ -77,25 +77,28 @@ describe('RS-04 cross-user model cache', () => {
   it('at most 5 candidates, ranked', () => {
     const store = new InMemoryModelCache();
     for (let i = 1; i <= 7; i++) contribute(store, i, alice, { embeddings: [embedding(0, i, 0.05 * i)], dims: [0.5 + i * 0.001, 0.9, 0.55] });
-    // contributeModel folds near-identical entries into confirmations, so insert the rest directly.
-    expect(store.query('chair', chairDims, 0.25).length).toBeGreaterThanOrEqual(1);
-    const base = store.get(uuid(1))!;
-    for (let i = 8; i <= 14; i++) store.insert({ ...base, id: uuid(i), model: { ...base.model, assetKey: `gen-cache/${uuid(i)}.glb` }, embedding: Array.from(embedding(0, i, 0.02 * (i - 7))) } as CacheEntry, { contributor: alice, kind: 'origin', at: at.toISOString() });
+    expect(store.query('chair', chairDims, 0.25)).toHaveLength(7);
     const offer = cacheOffer(store, { embeddings: [embedding(0)], dims: chairDims, category: 'chair', colourLab: [40, 5, 10] }, { minScore: 0.5 })!;
     expect(offer.candidates).toHaveLength(5);
     expect(offer.candidates.map((c) => c.rank)).toEqual([1, 2, 3, 4, 5]);
     for (let i = 1; i < 5; i++) expect(offer.candidates[i - 1]!.score).toBeGreaterThanOrEqual(offer.candidates[i]!.score);
   });
 
-  it('contribution needs consent; a near-identical model becomes a confirmation, and an own re-confirmation is ignored', () => {
+  it('contribution needs consent; another account approving a similar model (even a look-alike) never confirms an entry automatically', () => {
     const store = new InMemoryModelCache();
     expect(contribute(store, 1, alice, { consented: false })).toBeNull();
     expect(store.query('chair', chairDims, 0.25)).toEqual([]);
     expect(contribute(store, 1, alice)).toEqual({ entryId: uuid(1), created: true });
-    expect(contribute(store, 2, bob, { embeddings: [embedding(1, 2, 0.05)] })).toEqual({ entryId: uuid(1), created: false });
-    expect(store.contributions(uuid(1)).map((c) => [c.contributor, c.kind])).toEqual([[alice, 'origin'], [bob, 'confirmation']]);
-    expect(store.confirm(uuid(1), { contributor: alice, kind: 'confirmation', at: at.toISOString() })).toBe(false);
-    expect(store.confirm(uuid(1), { contributor: bob, kind: 'confirmation', at: at.toISOString() })).toBe(false);
+    // Same embedding, or a same-size look-alike at cos 0.85: a separate entry, Alice's entry keeps only her origin.
+    expect(contribute(store, 2, bob, { embeddings: [embedding(1, 2, 0.05)] })).toEqual({ entryId: uuid(2), created: true });
+    const lookAlike = new Float32Array(32); lookAlike[1] = 0.85; lookAlike[7] = Math.sqrt(1 - 0.85 ** 2);
+    expect(contribute(store, 3, bob, { embeddings: [lookAlike] })).toEqual({ entryId: uuid(3), created: true });
+    expect(store.contributions(uuid(1)).map((c) => [c.contributor, c.kind])).toEqual([[alice, 'origin']]);
+    expect(store.purgeContributor(alice)).toMatchObject({ entriesDeleted: 1, entriesKept: 0 });
+    // Confirmations come only from an explicit choice; an own re-confirmation is ignored.
+    expect(store.confirm(uuid(2), { contributor: bob, kind: 'confirmation', at: at.toISOString() })).toBe(false);
+    expect(store.confirm(uuid(2), { contributor: carol, kind: 'confirmation', at: at.toISOString() })).toBe(true);
+    expect(store.confirm(uuid(2), { contributor: carol, kind: 'confirmation', at: at.toISOString() })).toBe(false);
   });
 
   it('consent withdrawal: purged unless confirmed by another account; idempotent; counts only in the log', () => {
@@ -113,6 +116,10 @@ describe('RS-04 cross-user model cache', () => {
     // The confirmer withdraws later: nobody stands behind the entry any more.
     expect(store.purgeContributor(bob)).toMatchObject({ entriesDeleted: 1, assetKeys: [`gen-cache/${uuid(1)}.glb`] });
     expect(store.get(uuid(5))).not.toBeNull();
+    // A confirmer withdrawing while the origin remains: the entry stays with its origin only.
+    store.confirm(uuid(5), { contributor: bob, kind: 'confirmation', at: at.toISOString() });
+    expect(store.purgeContributor(bob)).toEqual({ entriesDeleted: 0, contributionsRemoved: 1, entriesKept: 1, assetKeys: [] });
+    expect(store.contributions(uuid(5)).map((c) => c.contributor)).toEqual([carol]);
     expect(Object.keys(purgeLog(r)).sort()).toEqual(['contributionsRemoved', 'entriesDeleted', 'entriesKept', 'event']);
   });
 
@@ -125,6 +132,10 @@ describe('RS-04 cross-user model cache', () => {
     const r = store.sweepRetention(new Date('2027-06-01T00:00:00Z'));
     expect(r).toMatchObject({ entriesDeleted: 1, assetKeys: [`gen-cache/${uuid(1)}.glb`] });
     expect(store.get(uuid(3))).not.toBeNull();
+    // After the origin withdrew, the entry another account confirmed is still not swept (it has a confirmation).
+    store.purgeContributor(alice);
+    expect(store.sweepRetention(new Date('2028-01-01T00:00:00Z')).entriesDeleted).toBe(0);
+    expect(store.contributions(uuid(3)).map((c) => c.kind)).toEqual(['confirmation']);
   });
 
   it('content key: category, swap-invariant size bucket and a 16-bit embedding hash', () => {
