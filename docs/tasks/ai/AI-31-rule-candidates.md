@@ -21,17 +21,16 @@ The two scenes the new rules changed most were both rated direct-use:
 
 ## Defect outside the rules (priority)
 
-**P1. Open-plan rooms with both a dining group and a seating group (h31-4, unusable).**
-- What the record shows:
-  - The seating plan falls back with `MIXED_GROUPS`, so today's solver places everything.
+**P1. Open-plan rooms with both a dining group and a seating group (h31-4, was unusable). IMPLEMENTED (T7, owner option a, inside AI-31).**
+- What the record showed before:
+  - The seating plan fell back with `MIXED_GROUPS`, so today's solver placed everything.
   - It moved the TV to the north-west corner at (0.21, 0.70), facing east.
   - The sofa ended up at the south end at (1.5, 6.53), about 6 m away, viewing the screen at about 77°.
   - The input was coherent: the TV at the south end faced the sofa.
-- This is not caused by an AI-31 rule. Shadow and active give the same result. It is the AI-29 gap already noted ("the dining generator falls back with MIXED_GROUPS when sofas are also requested").
-- Candidate fixes:
-  - (a) Under `MIXED_GROUPS`, apply the keep-input gate to each group separately.
-  - (b) Generate the two zones in sequence: seating with its TV first, then dining in the remaining zone.
-- Owner decision needed: which one, and whether it belongs in AI-31 or in a separate task.
+- This was not caused by an AI-31 rule. It was the AI-29 gap ("the dining generator falls back with MIXED_GROUPS when sofas are also requested").
+- Fix: (a), the keep-input gate per group, plus committing the best candidate of a group whose input does not qualify (`mixedGroupsGate`, see T7 in `AI-31-design-rules-spec.md`). Two supporting changes were needed: a seat 0.25-0.30 m from the coffee table is now a soft cost (`seatTableTight`) for an existing layout instead of making it unscorable (the h31-4 input has 0.289 m), and the seating plan ignores `NEEDS_SECOND_ZONE` in a mixed room.
+- Result on h31-4: shadow keeps the seating and dining input (TV at the south end facing the sofa). Active keeps the dining input and commits the seating group as a glare move (TV on the east wall, facing the sofa, under 3.5 m). No other bench scene changed. Rating of the new layout: to be re-rated by the owner.
+- (b), generating the two zones in sequence, was not needed.
 
 ## New rule candidates
 

@@ -19,6 +19,16 @@ export interface SeatingCandidateTrace {
   rank: number; archetype: string; wallIndex: number; score: number; walkwayWidthM: number; moved: boolean;
   costs: Record<string, number>; metrics: Record<string, number>;
 }
+/**
+ * AI-31 T7: one group's part of a MIXED_GROUPS decision. `INPUT_KEPT`: its input poses were committed; `GENERATED`: its candidate `rank`
+ * was committed; `SOLVER_LEFT`: the gate approved today's solver layout and the group stayed with the solver; `NOT_APPLICABLE`: no group of
+ * this kind (NO_SEATING, NO_DINING); `FALLBACK`: its own plan fell back, or the whole mixed decision did (ghost-fix result).
+ */
+export interface GroupRecord {
+  outcome: 'INPUT_KEPT' | 'GENERATED' | 'SOLVER_LEFT' | 'NOT_APPLICABLE' | 'FALLBACK';
+  rank?: number; reasons: string[]; fallbackReason?: string;
+  gate?: GateVerdict & { margin: number; bestScore: number };
+}
 export interface SeatingRecord {
   flag: true;
   requested: SeatingIntent;
@@ -37,10 +47,12 @@ export interface SeatingRecord {
   /** AI-29 r7: candidate rank (1-based) whose group was committed, and the rest-solve outcome of every candidate tried (skipped ones carry the fallback reason). */
   committedRank?: number;
   /** AI-29 step 3a: which generator ran ('seating' when absent). */
-  group?: 'seating' | 'dining';
+  group?: 'seating' | 'dining' | 'mixed';
   /** Informational codes of the committed dining candidate (TABLE_AGAINST_WALL, PULLOUT_TIGHT, ...); never a fallback. */
   notes?: string[];
   attempts?: { rank: number; reason?: string }[];
+  /** AI-31 T7 (MIXED_GROUPS): what each group's own plan and keep-input gate decided (also recorded when no group is kept). */
+  groups?: { dining?: GroupRecord; seating?: GroupRecord };
   /** AI-29 step 3c: the bedroom input-vs-result gate (per-term costs of the input and today's result, margin, who was committed). */
   bedroom?: GateVerdict & { margin: number; committed: 'input' | 'solver' };
   /** AI-29 step 5: floor-lamp corner rule and spot/lamp input-pose decisions (per-term costs), set only when an accent item exists. */
@@ -115,6 +127,8 @@ export interface SeatingPlanArgs {
   rearrangeOnly: boolean;
   /** Existing MANUAL items may be moved (rearrange); false for FULL_ROOM, where only the virtual members move. Default true. */
   allowMoveManual?: boolean;
+  /** AI-31 T7: this plan is one half of a MIXED_GROUPS room; NEEDS_SECOND_ZONE is expected (the other group is the second zone) and ignored. */
+  mixed?: boolean;
   /** Skip the generator (arm B). */
   generator: boolean;
   /** Take only the best N candidates into the trace. */
@@ -190,10 +204,11 @@ export function planSeatingGroup(args: SeatingPlanArgs): SeatingPlan {
   }
   // AI-31 T6 (owner D6): with `designRules.screenGlare` a TV wall move the generator itself ranked first and priced (`tvWallChange`, marked
   // `metrics.tvWallMoved`) is a decision, not a fallback. Only when TV_WALL_MOVED is the sole reason; the option off is the old rule.
-  const glareMove = !!seatingOptions.designRules?.screenGlare && generation.reasons.length > 0
-    && generation.reasons.every((r) => r === 'TV_WALL_MOVED') && generation.candidates[0]!.metrics?.tvWallMoved === 1;
+  const reasons = args.mixed ? generation.reasons.filter((r) => r !== 'NEEDS_SECOND_ZONE') : generation.reasons;
+  const glareMove = !!seatingOptions.designRules?.screenGlare && reasons.length > 0
+    && reasons.every((r) => r === 'TV_WALL_MOVED') && generation.candidates[0]!.metrics?.tvWallMoved === 1;
   // Any other generator reason code (TV_WALL_MOVED without the marker, NEEDS_SECOND_ZONE, ...) is a fallback: today's path, the reason recorded.
-  if (generation.reasons.length && !glareMove) return fallback(generation.reasons[0]!, { reasons: generation.reasons, ...detail });
+  if (reasons.length && !glareMove) return fallback(reasons[0]!, { reasons, ...detail });
   const best = generation.candidates[0]!;
   const ids = new Set(best.items.map((i) => i.id));
   if (best.items.some((i) => !args.working.items.some((w) => w.id === i.id))) return fallback('UNKNOWN_MEMBER', detail);

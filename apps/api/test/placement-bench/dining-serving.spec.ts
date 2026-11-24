@@ -101,4 +101,48 @@ describe('AI-31 T3b dining servingPath on the bench', () => {
     for (const i of r.finalScene.items) if (input.has(i.id)) { expect(i.position.x).toBeCloseTo(input.get(i.id)!.x, 2); expect(i.position.z).toBeCloseTo(input.get(i.id)!.z, 2); }
     expect(r.measurements.passed).toBe(true);
   });
+  /** Final pose of each item by category slug (first match), and the facts the T7 mixed-room tests check. */
+  const slugPoses = (r: Row) => {
+    const products = new Map(r.products);
+    return (slug: string) => r.finalScene.items.filter((i) => products.get(i.productId)?.categorySlug === slug);
+  };
+  const atInput = (r: Row, ids: string[]) => {
+    const input = new Map(r.inputScene.items.map((i) => [i.id, i]));
+    for (const id of ids) {
+      const now = r.finalScene.items.find((i) => i.id === id)!, was = input.get(id)!;
+      expect(now.position.x, id).toBeCloseTo(was.position.x, 2);
+      expect(now.position.z, id).toBeCloseTo(was.position.z, 2);
+    }
+  };
+  const tvFacesSofa = (r: Row) => {
+    const by = slugPoses(r), tv = by('televizyon')[0]!, sofa = by('kanepe')[0]!;
+    const dx = sofa.position.x - tv.position.x, dz = sofa.position.z - tv.position.z, dist = Math.hypot(dx, dz);
+    const cos = (Math.sin(tv.rotationY) * dx + Math.cos(tv.rotationY) * dz) / dist;
+    return { dist, angleDeg: Math.acos(Math.max(-1, Math.min(1, cos))) * 180 / Math.PI };
+  };
+  type Mixed = { outcome: string; group?: string; notes?: string[]; reasons: string[]; tvWallKept?: boolean };
+
+  it('T7 mixed groups, shadow (owner 2026-11-24): h31-4 keeps the seating and the dining input', async () => {
+    const r = await arm('h31-4', SHADOW), seating = r.seating as Mixed;
+    expect(seating).toMatchObject({ outcome: 'COMMITTED', group: 'mixed', tvWallKept: true });
+    expect(seating.notes).toEqual(expect.arrayContaining(['INPUT_KEPT:seating', 'INPUT_KEPT:dining']));
+    atInput(r, ['tv', 'tvstand', 'sofa', 'table', 'chair-1', 'chair-2', 'chair-3', 'chair-4']);
+    expect(r.measurements.passed).toBe(true);
+  });
+  it('T7 mixed groups, active: h31-4 keeps the dining input and commits the seating glare move (rank 1); the TV faces the sofa from under 3.5 m', async () => {
+    const r = await arm('h31-4', ACTIVE), seating = r.seating as Mixed & { groups?: Record<string, { outcome: string; rank?: number }> };
+    expect(seating).toMatchObject({ outcome: 'COMMITTED', group: 'mixed', reasons: ['TV_WALL_MOVED_GLARE'], tvWallKept: false, committedRank: 1 });
+    expect(seating.notes).toEqual(expect.arrayContaining(['INPUT_KEPT:dining', 'COMMITTED:seating:rank1']));
+    expect(seating.groups).toMatchObject({ dining: { outcome: 'INPUT_KEPT' }, seating: { outcome: 'GENERATED', rank: 1 } });
+    atInput(r, ['table', 'chair-1', 'chair-2', 'chair-3', 'chair-4']);
+    const { dist, angleDeg } = tvFacesSofa(r);
+    expect(dist).toBeLessThan(3.5);
+    expect(angleDeg).toBeLessThanOrEqual(30);
+    expect(r.measurements.passed).toBe(true);
+  });
+  it('T7 flag off: h31-4 is byte-identical with and without AI_DESIGN_RULES and has no seating record', async () => {
+    const a = await arm('h31-4', {}), b = await arm('h31-4', { AI_DESIGN_RULES: 'active' });
+    expect(poses(b)).toBe(poses(a));
+    expect(a.seating).toBeUndefined();
+  });
 });

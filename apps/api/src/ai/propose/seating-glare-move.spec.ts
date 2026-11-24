@@ -26,12 +26,12 @@ const generation = (over: Partial<SeatingGeneration> = {}, metrics: Record<strin
   candidates: [{ archetype: 'wall', wallIndex: 1, items: [sofa], score: 3, walkwayWidthM: 0.9, costs: { tvWallChange: 1.5 }, moved: true, metrics } as never],
   reasons: ['TV_WALL_MOVED'], rejected: {}, proposals: 5, ...over,
 });
-const plan = (env: Record<string, string>, gen: SeatingGeneration) => {
+const plan = (env: Record<string, string>, gen: SeatingGeneration, extra: Partial<SeatingPlanArgs> = {}) => {
   vi.stubEnv('AI_DESIGN_RULES', ''); vi.stubEnv('AI_DESIGN_RULES_OVERRIDES', '');
   for (const [k, v] of Object.entries(env)) vi.stubEnv(k, v);
   const seen: unknown[] = [];
   stub = (options) => { seen.push(options); return gen; };
-  return { result: planSeatingGroup(args()), seen };
+  return { result: planSeatingGroup({ ...args(), ...extra }), seen };
 };
 
 describe('AI-31 T6: planSeatingGroup and a glare-driven TV wall move', () => {
@@ -71,6 +71,22 @@ describe('AI-31 T6: planSeatingGroup and a glare-driven TV wall move', () => {
       const { result } = plan(env, generation({ reasons: [] }, {}));
       expect(result.record).toMatchObject({ outcome: 'COMMITTED', reasons: [] });
     }
+  });
+});
+
+describe('AI-31 T7: a mixed room (the dining group is the second zone)', () => {
+  const both = generation({ reasons: ['TV_WALL_MOVED', 'NEEDS_SECOND_ZONE'] });
+  it('mixed ignores NEEDS_SECOND_ZONE: the glare move beside it commits', () => {
+    const { result } = plan({ AI_DESIGN_RULES: 'active' }, both, { mixed: true });
+    expect(result.record).toMatchObject({ outcome: 'COMMITTED', reasons: ['TV_WALL_MOVED_GLARE'], tvWallKept: false });
+  });
+  it('mixed without the glare marker still falls back with TV_WALL_MOVED, and NEEDS_SECOND_ZONE alone commits', () => {
+    expect(plan({ AI_DESIGN_RULES: 'active' }, generation({ reasons: ['TV_WALL_MOVED', 'NEEDS_SECOND_ZONE'] }, {}), { mixed: true }).result.record)
+      .toMatchObject({ outcome: 'FALLBACK', fallbackReason: 'TV_WALL_MOVED', reasons: ['TV_WALL_MOVED'] });
+    expect(plan({}, generation({ reasons: ['NEEDS_SECOND_ZONE'] }, {}), { mixed: true }).result.record).toMatchObject({ outcome: 'COMMITTED', reasons: [] });
+  });
+  it('without the flag NEEDS_SECOND_ZONE stays a fallback (single-group behaviour unchanged)', () => {
+    expect(plan({}, generation({ reasons: ['NEEDS_SECOND_ZONE'] }, {})).result.record).toMatchObject({ outcome: 'FALLBACK', fallbackReason: 'NEEDS_SECOND_ZONE' });
   });
 });
 

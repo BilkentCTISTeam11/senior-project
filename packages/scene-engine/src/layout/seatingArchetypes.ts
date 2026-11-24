@@ -340,6 +340,8 @@ const TV_MID = 2.0, TV_MID_SLOPE = 1.5;
 /** Depth centring applies in rooms whose free depth behind the TV wall is below this (m): a huge room keeps the group tight. */
 /** Points for an existing seat that faces neither the table nor the focal (same size as a seat with its back to the TV). */
 const FACES_AWAY = 2.5;
+/** Hard seat-to-table gap of a GENERATED group, and the lower bound for an existing layout (below it: `seatTableTight`, 1 + 10/m points). */
+const SEAT_TABLE_MIN_M = 0.3, SEAT_TABLE_EXISTING_MIN_M = 0.25;
 /** Points for an existing rug that is larger than the group + 0.3 m or lies on a seat body beyond its front legs. */
 const RUG_RULE = 3;
 const CENTRE_MAX_DEPTH_M = 6.5, CENTRE_SLOPE = 0.8;
@@ -502,7 +504,8 @@ function scoreGroup(ctx: Ctx, F: Focal, g: Geom, existing = false): Scored | str
   const { seats, table } = g, T = table;
   const conversation = ctx.intent === 'conversation';
   for (let i = 0; i < seats.length; i++) for (let j = i + 1; j < seats.length; j++) if (overlapRect(seats[i]!, seats[j]!, 0.03)) return 'seatOverlap';
-  if (T) for (const s of seats) if (gapRects(s, T) < 0.3 || overlapRect(s, T, 0)) return 'seatTooCloseToTable';
+  // Generation keeps 0.30 m; an EXISTING layout is judged down to 0.25 m (a tight gap there costs `seatTableTight`, see below).
+  if (T) for (const s of seats) if (gapRects(s, T) < (existing ? SEAT_TABLE_EXISTING_MIN_M : SEAT_TABLE_MIN_M) || overlapRect(s, T, 0)) return 'seatTooCloseToTable';
   // Every seat must face the table or the focal: a seat turned away from both is never a designed group.
   const toFocal = (s: SeatRect) => Math.acos(Math.max(-1, Math.min(1, (s.fu * (0 - s.u) + s.fv * (F.front - s.v)) / (Math.hypot(s.u, F.front - s.v) || 1))));
   const toTable = (s: SeatRect) => T ? Math.acos(Math.max(-1, Math.min(1, (s.fu * (T.u - s.u) + s.fv * (T.v - s.v)) / (Math.hypot(T.u - s.u, T.v - s.v) || 1)))) : Infinity;
@@ -596,6 +599,12 @@ function scoreGroup(ctx: Ctx, F: Focal, g: Geom, existing = false): Scored | str
       if (toTable(s) > Math.PI / 3) continue;
       const gap = gapRects(s, T); gaps.push(gap);
       costs.coffee += gap < 0.35 - 1e-6 ? (0.35 - gap) * 8 : gap <= 0.5 ? 0 : wide ? (gap <= 0.9 ? (gap - 0.5) : 0.4 + (gap - 0.9) * 6) : (gap - 0.5) * 2.5 + (gap > 0.9 ? (gap - 0.9) * 3 : 0);
+    }
+    // AI-31 T7 (owner 2026-11-24): an existing layout with a seat 0.25..0.30 m from the table (a generated one never has it) is not
+    // rejected but pays 1 point plus 10 per metre under 0.30 m, per seat: 0.289 m = 1.1 points, well inside the ALREADY_GOOD margin.
+    if (existing) for (const s of seats) {
+      const gap = gapRects(s, T);
+      if (gap < SEAT_TABLE_MIN_M - 1e-9) costs.seatTableTight = (costs.seatTableTight ?? 0) + 1 + (SEAT_TABLE_MIN_M - gap) * 10;
     }
     metrics.coffeeGapMinM = gaps.length ? Math.min(...gaps) : 0; metrics.coffeeGapMaxM = gaps.length ? Math.max(...gaps) : 0;
     const axisWeight = F.edgeShift && freeD < 3 && groupD / freeD > 0.8 ? 0.25 : 1;

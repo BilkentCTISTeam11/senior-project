@@ -292,3 +292,41 @@ describe('AI-27b deterministic seating archetypes', () => {
     expect(seatingArchetypes(barrier)).toEqual([]);
   });
 });
+
+describe('AI-31 T7: seat-to-table gap of an existing layout', () => {
+  const ids = ['sofa', 'coffee', 'tvstand', 'tv'];
+  const gapOf = (input: LayoutInput, items: SeatingCandidate['items']) => {
+    const dims = (i: SeatingCandidate['items'][number]) => footprintCorners(footprintOf(i, input.products.get(i.productId)!, input.room.floorPolygon));
+    return polygonDistance(dims(items.find((i) => i.id === 'sofa')!), dims(items.find((i) => i.id === 'coffee')!));
+  };
+  /** The best candidate with the coffee table slid along the sofa axis until the seat-to-table gap is `target`. */
+  const withGap = (input: LayoutInput, best: SeatingCandidate, target: number) => {
+    const sofa = best.items.find((i) => i.id === 'sofa')!, coffee = best.items.find((i) => i.id === 'coffee')!;
+    const dx = coffee.position.x - sofa.position.x, dz = coffee.position.z - sofa.position.z;
+    const horizontal = Math.abs(dx) > Math.abs(dz), sign = Math.sign(horizontal ? dx : dz);
+    const shift = (target - gapOf(input, best.items)) * sign;
+    return best.items.map((i) => i.id === 'coffee' ? { ...i, position: { ...i.position, x: i.position.x + (horizontal ? shift : 0), z: i.position.z + (horizontal ? 0 : shift) } } : i);
+  };
+
+  it('0.289 m is valid with a soft seatTableTight cost, 0.24 m is not scorable, 0.30 m has no such cost', () => {
+    const input = inputOf(ids), best = seatingArchetypes(input)[0]!;
+    const at = (gap: number) => { const items = withGap(input, best, gap); return { items, ev: evaluateSeatingLayout(input, items, {}, []), gap: gapOf(input, items) }; };
+    const tight = at(0.289);
+    expect(tight.gap).toBeCloseTo(0.289, 3);
+    expect(tight.ev).not.toBeNull();
+    expect(tight.ev!.costs.seatTableTight).toBeGreaterThanOrEqual(1);
+    expect(tight.ev!.costs.seatTableTight).toBeLessThanOrEqual(2);
+    expect(tight.ev!.valid).toBe(true);
+    expect(at(0.24).ev).toBeNull();
+    expect(at(0.31).ev!.costs.seatTableTight).toBeUndefined();
+  });
+
+  it('generator output is unchanged: no candidate has a seat closer than 0.30 m to the table or a seatTableTight cost', () => {
+    const generation = seatingArchetypesWithReasons(inputOf(ids));
+    expect(generation.candidates.length).toBeGreaterThan(0);
+    for (const c of generation.candidates) {
+      expect(c.metrics.coffeeGapMinM).toBeGreaterThanOrEqual(0.3 - 1e-9);
+      expect(c.costs.seatTableTight).toBeUndefined();
+    }
+  });
+});

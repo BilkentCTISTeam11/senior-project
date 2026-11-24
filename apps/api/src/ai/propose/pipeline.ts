@@ -1,9 +1,9 @@
 import { notifyTrace, tracedAi, type StageTrace, type ProposalTrace } from './proposal-trace';
 import { spreadByPrice } from '../price-spread';
 import {
-  BAR_STOOLS, CURTAIN_CATEGORIES, hasImportance, importanceOf, keepWithImportance, LAYOUT_KIND_SLUGS, layoutUnreachableOpenings, LayoutRelationsSchema,
+  BAR_STOOLS, CURTAIN_CATEGORIES, DINING_CHAIR, DINING_TABLE, hasImportance, importanceOf, keepWithImportance, LAYOUT_KIND_SLUGS, layoutUnreachableOpenings, LayoutRelationsSchema,
   createRuleCaches, designRulesMode, evaluateRules, ruleModes,
-  footprintCorners, footprintOf, itemDims, openingHoleOf, placeAccents, roomOpenings, solveLayout,
+  convexPolygonsOverlap, footprintCorners, footprintOf, itemDims, openingHoleOf, placeAccents, roomOpenings, solveLayout,
   type CostSummary, type LayoutContext, type LayoutInput, type LayoutRequest, type LayoutResult, type ProductDims, type ValidationResult,
 } from '@keyif/scene-engine';
 import { Logger } from '@nestjs/common';
@@ -34,7 +34,7 @@ import {
 import { existingAliases, existingItemRow, openingAliases, roomSummary, serverZones } from './room-summary';
 import { promptText, safeNote, unmetOf } from './sanitize';
 import { retargetSeats } from './seat-retarget';
-import { ALREADY_GOOD_MARGIN, BEDROOM_INPUT_MARGIN, MAX_SEATING_ATTEMPTS, committedCandidateFields, planSeatingGroup, resolveIntent, TV_WALL_MOVED_GLARE, seatingGeneratorEnabled, seatingGroupsEnabled, virtualSeatingItems, withCommitted, withVirtual, type SeatingIntent, type SeatingPlan, type SeatingRecord } from './seating-group';
+import { ALREADY_GOOD_MARGIN, BEDROOM_INPUT_MARGIN, MAX_SEATING_ATTEMPTS, committedCandidateFields, planSeatingGroup, resolveIntent, TV_WALL_MOVED_GLARE, seatingGeneratorEnabled, seatingGroupsEnabled, virtualSeatingItems, withCommitted, withVirtual, type SeatingIntent, type SeatingPlan, type SeatingPlanArgs, type SeatingRecord } from './seating-group';
 import { planSlots, type DroppedSlot, type PlanSlot, type SlotPlan } from './slots';
 import { briefMessage, briefParser, briefPrefix, briefStage, OFF_TOPIC, trimBrief, type Brief, type BriefTrimStats } from './stages/brief';
 import {
@@ -1244,12 +1244,15 @@ export class ProposalPipeline {
     if (input.mode === 'FULL_ROOM') return this.arrangeFullRoom(runner, input, instances, fixed, catalog, brief, preSolveUnplaced);
     if (input.mode !== 'PLACE_ONLY' || !input.allowMoveManual) return plain();
     const movedInstances = instances.filter((i) => i.moved);
-    const plan = planSeatingGroup({
+    const planArgs: Omit<SeatingPlanArgs, 'requests'> = {
       room: input.room, working: input.working, products: catalog.dims, fixtures: catalog.fixtures,
-      requests: movedInstances.map((i) => ({ itemId: i.requestId, productId: i.productId, variantId: i.variantId, assetVersion: i.assetVersion, anchor: i.moved!.anchor, ...importanceOfInstance(i) })),
       requested: input.seatingIntent ?? 'auto', rearrangeOnly: instances.every((i) => i.moved), generator: seatingGeneratorEnabled(),
       ...contextField(input, brief),
-    });
+    };
+    const planRequests = movedInstances.map((i) => ({ itemId: i.requestId, productId: i.productId, variantId: i.variantId, assetVersion: i.assetVersion, anchor: i.moved!.anchor, ...importanceOfInstance(i) }));
+    const plan = planSeatingGroup({ ...planArgs, requests: planRequests });
+    // AI-31 T7 (owner 2026-11-24, option a): a living + dining request has no single generator; each group gets the keep-input gate on its own.
+    if (plan.record.fallbackReason === 'MIXED_GROUPS') return this.mixedGroupsGate(runner, input, instances, fixed, catalog, brief, preSolveUnplaced, planArgs, planRequests, plan.record);
     // Arm B (flag on, generator off): the ghost fix alone.
     if (plan.record.outcome === 'GENERATOR_OFF') return { ...(await this.arrangeAndSolveCore(runner, input, instances, fixed, catalog, brief, preSolveUnplaced, { ghostFixOnly: true })), seating: plan.record };
     // AI-29 step 3a: every other no-group outcome (NO_SEATING for a bedroom or office, a generator reason code, an error) keeps the ghost
@@ -1306,6 +1309,127 @@ export class ProposalPipeline {
     const reason = attempts[0]!.reason!;
     preSolveUnplaced.push(...todayPre);
     return { ...today, seating: { ...plan.record, outcome: 'FALLBACK', fallbackReason: reason, reasons: [reason], tvWallKept: undefined, committedIds: undefined, attempts } };
+  }
+
+  /**
+   * AI-31 T7 (owner decision 2026-11-24, option a): a rearrange that moves living seating and a dining table together. The moved requests
+   * split into the dining set (table, chairs) and the seating set (everything else); each set is planned alone (`mixed`: the seating plan
+   * ignores NEEDS_SECOND_ZONE, the dining group is its second zone), the other group's items stay in the scene as fixed obstacles. Today's
+   * solver result is computed once and each group's input layout is gated against it.
+   * - A group whose keeper is the INPUT is committed at its input poses.
+   * - A group whose keeper is today's solver stays with the solver; it is gated again on the rest-solve result it will really ship with.
+   * - Any other group with a feasible candidate commits it (rank 1, then its alternatives), like the single-group path.
+   * Every gated group approved on today's solver: today's result (ALREADY_GOOD). Otherwise attempt i commits every kept input plus option i
+   * of each generated group; a lost rest-solve, a failed re-gate, or generated groups that overlap, tries the next one. Nothing to commit,
+   * or every attempt failed: the ghost-fix result with the MIXED_GROUPS record (the old behaviour; after attempts, with the last reason).
+   */
+  private async mixedGroupsGate(
+    runner: StageRunner, input: PipelineInput, instances: Instance[], fixed: ReturnType<typeof existingAliases>, catalog: CatalogSnapshot,
+    brief: Brief | null, preSolveUnplaced: PreUnplaced[], args: Omit<SeatingPlanArgs, 'requests'>, requests: LayoutRequest[], record: SeatingRecord,
+  ): Promise<SolvedArrangement> {
+    type Group = 'dining' | 'seating';
+    const isDining = (r: LayoutRequest) => [DINING_TABLE, DINING_CHAIR].includes(catalog.dims.get(r.productId)?.categorySlug ?? '');
+    const subs: { group: Group; plan: SeatingPlan }[] = [
+      { group: 'dining', plan: planSeatingGroup({ ...args, mixed: true, requests: requests.filter(isDining) }) },
+      { group: 'seating', plan: planSeatingGroup({ ...args, mixed: true, requests: requests.filter((r) => !isDining(r)) }) },
+    ];
+    const groups: NonNullable<SeatingRecord['groups']> = {};
+    for (const { group, plan } of subs) {
+      const reason = plan.record.fallbackReason;
+      groups[group] = { outcome: ['NO_SEATING', 'NO_DINING'].includes(reason ?? '') ? 'NOT_APPLICABLE' : 'FALLBACK', reasons: plan.record.reasons, ...(reason ? { fallbackReason: reason } : {}) };
+    }
+    const ghostFix = async (extra: Partial<SeatingRecord> = {}): Promise<SolvedArrangement> => {
+      for (const g of Object.values(groups)) g.outcome = 'FALLBACK';
+      return { ...(await this.arrangeAndSolveCore(runner, input, instances, fixed, catalog, brief, preSolveUnplaced, { ghostFixOnly: true })), seating: { ...record, groups, ...extra } };
+    };
+    const gated = subs.filter((s) => s.plan.committed && s.plan.gate);
+    if (!gated.length) return ghostFix();
+    const todayPre: typeof preSolveUnplaced = [];
+    const today = await this.arrangeAndSolveCore(runner, input, instances, fixed, catalog, brief, todayPre);
+    const kept: { group: Group; plan: SeatingPlan; items: PlacedItem[] }[] = [];
+    const generated: { group: Group; plan: SeatingPlan; options: { rank: number; items: PlacedItem[] }[] }[] = [];
+    const solverLeft: { group: Group; plan: SeatingPlan }[] = [];
+    for (const { group, plan } of gated) {
+      const verdict = plan.gate!([
+        { label: 'input', items: input.working.items },
+        ...(today.result.status === 'COMPLETE' || today.result.status === 'PARTIAL' ? [{ label: 'solver', items: today.result.scene.items }] : []),
+      ]);
+      const gate = { ...verdict, margin: ALREADY_GOOD_MARGIN, bestScore: plan.record.candidates?.[0]?.score ?? 0 };
+      if (verdict.good && verdict.label === 'input' && plan.inputGroup?.length) {
+        groups[group] = { outcome: 'INPUT_KEPT', reasons: [], gate };
+        kept.push({ group, plan, items: plan.inputGroup });
+      } else if (verdict.good && verdict.label === 'solver') {
+        groups[group] = { outcome: 'SOLVER_LEFT', reasons: [], gate };
+        solverLeft.push({ group, plan });
+      } else {
+        groups[group] = { outcome: 'FALLBACK', reasons: [], gate };
+        generated.push({ group, plan, options: [{ rank: 1, items: plan.committed! }, ...(plan.alternatives ?? [])].slice(0, MAX_SEATING_ATTEMPTS) });
+      }
+    }
+    // Every gated group approved today's solver layout (the single-group ALREADY_GOOD path): today's result, nothing committed.
+    if (!kept.length && !generated.length) {
+      preSolveUnplaced.push(...todayPre);
+      return { ...today, seating: { ...record, outcome: 'ALREADY_GOOD', reasons: ['ALREADY_GOOD'], fallbackReason: 'ALREADY_GOOD', group: 'mixed', groups } };
+    }
+    const polygon = input.room.floorPolygon as [number, number][];
+    // Footprint of a floor item, 5 cm larger on every side; `rug` marks a rug (it lies under items, so it only meets another group's items).
+    const shapeOf = (item: PlacedItem) => {
+      const d = catalog.dims.get(item.productId);
+      if (!d || item.anchor !== 'FLOOR' || item.parentItemId) return null;
+      const f = footprintOf(item, d, polygon);
+      return { rug: d.categorySlug === 'hali', corners: footprintCorners({ ...f, width: f.width + 0.1, depth: f.depth + 0.1 }) };
+    };
+    const overlapping = (a: PlacedItem[], b: PlacedItem[]) => a.some((x) => { const sx = shapeOf(x); return !!sx && b.some((y) => { const sy = shapeOf(y); return !!sy && convexPolygonsOverlap(sx.corners, sy.corners); }); });
+    const attempts: { rank: number; reason?: string }[] = [];
+    const rounds = Math.max(1, ...generated.map((g) => g.options.length));
+    for (let i = 0; i < rounds; i++) {
+      const picks = [
+        ...kept.map((k) => ({ group: k.group, plan: k.plan, items: k.items, rank: 0 })),
+        ...generated.map((g) => { const o = g.options[Math.min(i, g.options.length - 1)]!; return { group: g.group, plan: g.plan, items: o.items, rank: o.rank }; }),
+      ].sort((x, y) => (x.group < y.group ? -1 : 1));
+      const rank = Math.max(...picks.map((x) => x.rank));
+      // Two kept inputs are the owner's own layout and never compared; a generated group must clear every other committed group.
+      if (picks.some((x, n) => picks.slice(n + 1).some((y) => (x.rank > 0 || y.rank > 0) && overlapping(x.items, y.items)))) { attempts.push({ rank, reason: 'GROUP_OVERLAP' }); continue; }
+      const items = picks.flatMap((x) => x.items);
+      const committedIds = new Set(items.map((x) => x.id));
+      const baseScene = withCommitted(input.working, items);
+      const committedRows = baseScene.items.filter((x) => committedIds.has(x.id)).map((item, n) => ({ alias: `e${fixed.length + n + 1}`, item }));
+      const pre: typeof preSolveUnplaced = [];
+      const rest = instances.filter((x) => !committedIds.has(x.requestId));
+      let solved = await this.arrangeAndSolveCore(runner, input, rest, [...fixed, ...committedRows], catalog, brief, pre, { baseScene, intent: record.intent });
+      if (solved.result.status === 'BASELINE_BLOCKED') {
+        // As for one group: the other moved items still stand at their OLD poses in the base scene; solve again with them absent.
+        const away = new Set(rest.filter((x) => x.moved).map((x) => x.requestId));
+        pre.length = 0;
+        solved = await this.arrangeAndSolveCore(runner, input, rest, [...fixed, ...committedRows], catalog, brief, pre,
+          { baseScene: { ...baseScene, items: baseScene.items.filter((x) => !away.has(x.id)) }, intent: record.intent });
+      }
+      const lost = solved.result.status === 'BASELINE_BLOCKED' || solved.result.status === 'INVALID_INPUT'
+        || solved.result.unplaced.some((u) => instances.some((x) => x.requestId === u.itemId && x.moved)) || pre.some((u) => instances.some((x) => x.requestId === u.itemId && x.moved));
+      if (lost) {
+        attempts.push({ rank, reason: solved.result.status === 'BASELINE_BLOCKED' || solved.result.status === 'INVALID_INPUT' ? `REST_SOLVE_${solved.result.status}` : 'REST_ITEM_UNPLACED' });
+        continue;
+      }
+      // A group left to the solver was approved on today's layout; it ships with THIS solve, so it must still qualify there.
+      const scored = solved.result.status === 'COMPLETE' || solved.result.status === 'PARTIAL' ? solved.result.scene.items : [];
+      if (solverLeft.some((l) => { const v = l.plan.gate!([{ label: 'solver', items: scored }]); return !(v.good && v.label === 'solver'); })) {
+        attempts.push({ rank, reason: 'SOLVER_GROUP_REGATE' });
+        continue;
+      }
+      attempts.push({ rank });
+      preSolveUnplaced.push(...pre);
+      for (const x of picks) groups[x.group] = { ...groups[x.group]!, outcome: x.rank === 0 ? 'INPUT_KEPT' : 'GENERATED', ...(x.rank ? { rank: x.rank } : {}) };
+      const seatingPick = picks.find((x) => x.group === 'seating');
+      const seatingFields = seatingPick ? committedCandidateFields(seatingPick.plan.record, seatingPick.rank, seatingPick.items.map((x) => x.id)) : undefined;
+      const diningPick = picks.find((x) => x.group === 'dining');
+      return { ...solved, committedIds: [...committedIds], seating: {
+        flag: true, requested: record.requested, intent: record.intent, outcome: 'COMMITTED', group: 'mixed',
+        reasons: seatingFields?.reasons ?? [], ...(seatingFields ? { tvWallKept: seatingFields.tvWallKept } : {}),
+        committedIds: [...committedIds].sort(), committedRank: rank, attempts,
+        notes: [...picks.map((x) => (x.rank === 0 ? `INPUT_KEPT:${x.group}` : `COMMITTED:${x.group}:rank${x.rank}`)), ...(diningPick?.plan.record.notes ?? [])], groups } };
+    }
+    const reason = attempts[attempts.length - 1]!.reason!;
+    return ghostFix({ attempts, outcome: 'FALLBACK', fallbackReason: reason, reasons: [reason] });
   }
 
   /**
