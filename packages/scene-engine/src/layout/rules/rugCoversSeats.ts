@@ -1,0 +1,155 @@
+import type { PlacedItem, Vec2 } from '@keyif/scene-schema';
+import { footprintCorners, placedItemRotationY, polygonDistance } from '../../geometry';
+import { itemDims } from '../../itemDims';
+import type { RuleContext, RuleSpec } from './types';
+
+/*
+ * AI-31 C2b (spec docs/tasks/ai/AI-31-C-rules-spec.md): `seating.rugCoversSeats`, a report-only rule. It looks at the FINAL scene, independent
+ * of the generator: does the rug under a seating group carry the front legs of every seat? The cost is never fed back into placement
+ * (the generator's own rug terms are untouched; C2a is a separate, flagged change).
+ */
+
+/** Same list as the seating generator's seat detection (seatingArchetypes.ts, tv.ts keep their own copies so the rule files do not import the generator). */
+const SEAT_SLUGS = ['kanepe', 'moduler-kanepe', 'koltuk', 'berjer', 'puf', 'armut-koltuk'];
+const RUG_SLUG = 'hali';
+const COFFEE_SLUG = 'sehpa';
+/** A rug belongs to the group when its footprint is within this distance of the seats' footprint union. */
+export const RUG_NEAR_M = 0.5;
+/** The generator's front-leg points (seatingArchetypes `scoreGroup`): lateral +-0.35 w, d/2 - 0.1 forward. */
+export const FRONT_LEG_LATERAL = 0.35;
+export const FRONT_LEG_INSET_M = 0.1;
+/** Margin around the leg bounding box in the advised size, and the size grid. */
+export const ADVISED_MARGIN_M = 0.3;
+const SIZE_STEP_M = 0.1;
+/** Cost per uncovered front leg (the generator's own `rug` term). */
+export const UNCOVERED_LEG_COST = 0.35;
+/** The generator's oversize rule: a rug is never larger than the group footprint + this. */
+const OVERSIZE_M = 0.3;
+const EPS = 1e-6;
+
+export interface RugCoversSeatsMetrics extends Record<string, number> {
+  seatCount: number;
+  legCount: number;
+  uncoveredLegs: number;
+  /** Smallest shortfall of the rug against the leg bounding box over its two turns; 0 when the rug is large enough. */
+  rugUndersizeM: number;
+  rugLongM: number;
+  rugShortM: number;
+  /** Advised rug size, long side first (0 when no advice is needed). */
+  advisedLongM: number;
+  advisedShortM: number;
+}
+
+interface Sized { item: PlacedItem; width: number; depth: number; slug: string }
+
+const sizedOf = (ctx: RuleContext): Sized[] => ctx.caches.get('rugCoversSeats.sized', () => ctx.items.flatMap((item) => {
+  const d = itemDims(item, ctx.input.products);
+  return d ? [{ item, width: d.width, depth: d.depth, slug: d.categorySlug ?? '' }] : [];
+}));
+
+const cornersOf = (s: Sized, ctx: RuleContext): Vec2[] => footprintCorners({
+  cx: s.item.position.x, cz: s.item.position.z, width: s.width, depth: s.depth, rotationY: placedItemRotationY(s.item, ctx.input.room.floorPolygon),
+});
+
+const nearestDistance = (corners: readonly Vec2[], others: readonly (readonly Vec2[])[]) => Math.min(...others.map((o) => polygonDistance(corners, o)));
+const ceilToStep = (v: number) => Math.ceil(v / SIZE_STEP_M - 1e-9) * SIZE_STEP_M;
+const round3 = (v: number) => Math.round(v * 1000) / 1000;
+
+/**
+ * The seats of a rug's group: the seats within `RUG_NEAR_M` of the rug, plus (transitively) every seat within that distance of a seat
+ * already in the group. A seat elsewhere in the room (another seating area) is not part of it.
+ */
+function groupSeatsOf(rugShape: readonly Vec2[], seats: readonly Sized[], shapes: readonly (readonly Vec2[])[]): Sized[] {
+  const inGroup = new Set<number>();
+  seats.forEach((_, i) => { if (polygonDistance(rugShape, shapes[i]!) <= RUG_NEAR_M + EPS) inGroup.add(i); });
+  for (let grew = inGroup.size > 0; grew;) {
+    grew = false;
+    seats.forEach((_, i) => {
+      if (inGroup.has(i)) return;
+      for (const j of inGroup) if (polygonDistance(shapes[i]!, shapes[j]!) <= RUG_NEAR_M + EPS) { inGroup.add(i); grew = true; break; }
+    });
+  }
+  return seats.filter((_, i) => inGroup.has(i));
+}
+
+/**
+ * The rug measure for a final layout; `null` when there is no seat or no rug next to a seat. With several rugs near seats the one whose
+ * group holds the most seats is judged (ties: the lowest rug id).
+ */
+export function measureRugCoversSeats(ctx: RuleContext): RugCoversSeatsMetrics | null {
+  const all = sizedOf(ctx);
+  const allSeats = all.filter((s) => s.item.anchor === 'FLOOR' && SEAT_SLUGS.includes(s.slug));
+  if (allSeats.length === 0) return null;
+  const allShapes = allSeats.map((s) => cornersOf(s, ctx));
+  const candidates = all.filter((s) => s.slug === RUG_SLUG)
+    .map((rug) => ({ rug, seats: groupSeatsOf(cornersOf(rug, ctx), allSeats, allShapes) }))
+    .filter((c) => c.seats.length > 0)
+    .sort((a, b) => b.seats.length - a.seats.length || (a.rug.item.id < b.rug.item.id ? -1 : a.rug.item.id > b.rug.item.id ? 1 : 0));
+  const pick = candidates[0];
+  if (!pick) return null;
+  const { rug, seats } = pick;
+  const seatShapes = seats.map((s) => cornersOf(s, ctx));
+  const poly = ctx.input.room.floorPolygon;
+  const rr = placedItemRotationY(rug.item, poly), rc = Math.cos(rr), rs = Math.sin(rr);
+  // World point -> rug frame (local x along the rug width, local z along its depth, as `footprintCorners`).
+  const toRug = (p: Vec2): Vec2 => { const dx = p[0] - rug.item.position.x, dz = p[1] - rug.item.position.z; return [dx * rc - dz * rs, dx * rs + dz * rc]; };
+
+  const legs: Vec2[] = [];
+  for (const s of seats) {
+    const rot = placedItemRotationY(s.item, poly), fx = Math.sin(rot), fz = Math.cos(rot);
+    const along = s.depth / 2 - FRONT_LEG_INSET_M;
+    for (const arm of [-FRONT_LEG_LATERAL, FRONT_LEG_LATERAL]) {
+      const side = arm * s.width;
+      legs.push(toRug([s.item.position.x + fx * along - fz * side, s.item.position.z + fz * along + fx * side]));
+    }
+  }
+  const hx = rug.width / 2, hz = rug.depth / 2;
+  const uncoveredLegs = legs.filter(([x, z]) => Math.abs(x) > hx + 1e-9 || Math.abs(z) > hz + 1e-9).length;
+
+  // Leg bounding box in the rug's own frame; the rug may be turned a quarter, so the better of the two fits counts.
+  const xs = legs.map((l) => l[0]), zs = legs.map((l) => l[1]);
+  const Lx = Math.max(...xs) - Math.min(...xs), Lz = Math.max(...zs) - Math.min(...zs);
+  const shortfall = (rx: number, rz: number) => Math.max(0, Lx - rx, Lz - rz);
+  const asIs = shortfall(rug.width, rug.depth), turned = shortfall(rug.depth, rug.width);
+  const undersize = Math.min(asIs, turned);
+
+  let advisedLongM = 0, advisedShortM = 0;
+  if (undersize > EPS) {
+    // The group footprint (the group's seats and the coffee table next to them) in the rug frame, for the generator's oversize cap (<= footprint + 0.3).
+    const group = [...seatShapes, ...all.filter((s) => s.slug === COFFEE_SLUG).map((s) => cornersOf(s, ctx)).filter((c) => nearestDistance(c, seatShapes) <= RUG_NEAR_M + EPS)]
+      .flatMap((c) => c.map(toRug));
+    const span = (axis: 0 | 1) => Math.max(...group.map((p) => p[axis])) - Math.min(...group.map((p) => p[axis]));
+    // Only the axis that falls short grows (to the leg box + margin on the 0.1 m grid, capped by the group footprint + 0.3); the axis that fits keeps the rug's size.
+    const [rx, rz] = turned < asIs ? [rug.depth, rug.width] : [rug.width, rug.depth];
+    const advise = (current: number, len: number, groupSpan: number) =>
+      len <= current + EPS ? current : Math.max(current, Math.min(ceilToStep(len + ADVISED_MARGIN_M), ceilToStep(groupSpan + OVERSIZE_M)));
+    const ax = advise(rx, Lx, span(0)), az = advise(rz, Lz, span(1));
+    advisedLongM = round3(Math.max(ax, az)); advisedShortM = round3(Math.min(ax, az));
+  }
+  return {
+    seatCount: seats.length, legCount: legs.length, uncoveredLegs, rugUndersizeM: round3(undersize),
+    rugLongM: round3(Math.max(rug.width, rug.depth)), rugShortM: round3(Math.min(rug.width, rug.depth)), advisedLongM, advisedShortM,
+  };
+}
+
+const fmt = (v: number) => (Math.round(v * 10) / 10).toFixed(1);
+
+export const rugCoversSeatsRule: RuleSpec<RugCoversSeatsMetrics> = {
+  id: 'seating.rugCoversSeats',
+  rooms: ['ANY'],
+  needs: [],
+  measure: measureRugCoversSeats,
+  cost: (m) => UNCOVERED_LEG_COST * m.uncoveredLegs,
+  weight: 1,
+  defaultMode: 'shadow',
+  source: 'AI-31 C2b (rug carries the front legs of every seat; owner rating round 2026-11-24)',
+  explain: (m, locale) => {
+    if (m.uncoveredLegs > 0 && m.rugUndersizeM > EPS) {
+      return locale === 'tr'
+        ? `Halı bu grup için küçük; yaklaşık ${fmt(m.advisedLongM)} x ${fmt(m.advisedShortM)} m bir halı tüm ön ayakları taşırdı.`
+        : `The rug is small for this group; a rug of about ${fmt(m.advisedLongM)} x ${fmt(m.advisedShortM)} m would carry all front legs.`;
+    }
+    if (m.uncoveredLegs > 0) return locale === 'tr' ? 'Halı tüm ön ayakları taşıyacak şekilde kaydırılabilir.' : 'The rug could be moved to carry all front legs.';
+    return locale === 'tr' ? 'Halı tüm ön ayakları taşıyor.' : 'The rug carries all front legs.';
+  },
+};

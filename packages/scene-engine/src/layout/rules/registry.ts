@@ -1,3 +1,5 @@
+import { orphanCoffeeRule } from './orphanCoffee';
+import { rugCoversSeatsRule } from './rugCoversSeats';
 import { servingPathRule } from './servingPath';
 import { TV_RULES } from './tv';
 import type { RuleSpec } from './types';
@@ -6,7 +8,7 @@ import type { RuleSpec } from './types';
  * AI-31: the production rules, in evaluation (and report) order. Adding one is an append
  * here plus its file. Order is part of the contract: reports and the bench diff read results in this order.
  */
-export const REGISTRY: readonly RuleSpec[] = [servingPathRule, ...TV_RULES];
+export const REGISTRY: readonly RuleSpec[] = [servingPathRule, ...TV_RULES, rugCoversSeatsRule, orphanCoffeeRule];
 
 /**
  * The cost terms the generators already compute (seatingArchetypes.ts, diningArchetypes.ts headers), named with dot ids so ratings and

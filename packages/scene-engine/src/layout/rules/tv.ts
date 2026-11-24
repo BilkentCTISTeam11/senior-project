@@ -20,6 +20,8 @@ const GLARE_MIN_FRONT_M = 0.05;
 const GLARE_EDGE_MARGIN_M = 0.1;
 /** Cost per full glare fraction: 2.5 points when every window sample mirrors into the viewer's eyes. */
 export const GLARE_COST_PER_FRACTION = 2.5;
+/** From this rounded percentage the explain text also advises a blind or curtain. */
+const GLARE_ADVICE_PCT = 20;
 
 export interface GlareWindow { a: Vec2; b: Vec2; width: number }
 export interface GlareInput {
@@ -189,11 +191,15 @@ export const TV_SCREEN_GLARE: RuleSpec<GlareMetrics> = {
   weight: 1,
   defaultMode: 'active',
   source: 'AI-31 section 6.1 (reflection geometry; owner request)',
-  explain: (m, locale) => m.hitFraction <= 0
-    ? (locale === 'tr' ? 'Ekran, oturma yerinden bakınca pencere yansıması almıyor.' : 'No window reflects off the screen toward the main seat.')
-    : locale === 'tr'
-    ? `Pencere ışığı ${Math.round(m.hitFraction * 100)}% oranında ekrandan oturan kişinin gözüne yansıyor.`
-    : `Window light reflects off the screen toward the main seat for ${Math.round(m.hitFraction * 100)}% of the window width.`,
+  explain: (m, locale) => {
+    if (m.hitFraction <= 0) return locale === 'tr' ? 'Ekran, oturma yerinden bakınca pencere yansıması almıyor.' : 'No window reflects off the screen toward the main seat.';
+    const pct = Math.round(m.hitFraction * 100);
+    const base = locale === 'tr'
+      ? `Pencere ışığı ${pct}% oranında ekrandan oturan kişinin gözüne yansıyor.`
+      : `Window light reflects off the screen toward the main seat for ${pct}% of the window width.`;
+    // C6: from 20 % (rounded, so 0.19999999999999998 counts) the layout cannot fix the glare; the advice is a curtain.
+    return pct >= GLARE_ADVICE_PCT ? `${base} ${locale === 'tr' ? 'Pencereye stor veya perde önerilir.' : 'A blind or curtain on the window is advised.'}` : base;
+  },
 };
 
 /** TV item standing on a `tv-unitesi` parent, else null (a wall TV or a free TV has no unit to measure against). */

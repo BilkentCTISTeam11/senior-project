@@ -59,6 +59,23 @@ function ctxOf(items: PlacedItem[], openings: unknown[] = [WINDOW_OPPOSITE], pro
 const onUnit = [item('unit', 'unit', 2.4, 0.21, 0), item('tv', 'tv', 2.4, 0.21, 0, { parentItemId: 'unit', anchor: 'SURFACE' } as Partial<PlacedItem>), item('sofa', 'sofa', 2.4, 3.2, Math.PI)];
 const modes = { 'tv.screenGlare': 'active', 'tv.centreHeight': 'shadow', 'tv.unitWidth': 'shadow' } as const;
 
+describe('C6: screenGlare explain advises a blind or curtain from 20 %', () => {
+  const EN_ADVICE = 'A blind or curtain on the window is advised.', TR_ADVICE = 'Pencereye stor veya perde önerilir.';
+  const metrics = (hitFraction: number) => ({ hitFraction, windowsSeen: 1 });
+  it.each([[0, false], [0.19, false], [0.19999999999999998, true], [0.2, true], [0.54, true]] as const)('hitFraction %s: advice %s in both locales', (f, advised) => {
+    const en = TV_SCREEN_GLARE.explain!(metrics(f), 'en'), tr = TV_SCREEN_GLARE.explain!(metrics(f), 'tr');
+    expect(en.includes(EN_ADVICE)).toBe(advised);
+    expect(tr.includes(TR_ADVICE)).toBe(advised);
+    if (advised) { expect(en.endsWith(EN_ADVICE)).toBe(true); expect(tr.endsWith(TR_ADVICE)).toBe(true); }
+  });
+  it('the percentage in the text is unchanged and evaluateRules threads the locale (default en)', () => {
+    expect(TV_SCREEN_GLARE.explain!(metrics(0.54), 'en')).toBe('Window light reflects off the screen toward the main seat for 54% of the window width. ' + EN_ADVICE);
+    const ctx = ctxOf(onUnit);
+    expect(evaluateRules(ctx, modes, [TV_SCREEN_GLARE])[0]!.explain).toMatch(/^Window light reflects.*advised\.$/);
+    expect(evaluateRules(ctxOf(onUnit), modes, [TV_SCREEN_GLARE], 'tr')[0]!.explain).toMatch(/Pencereye stor veya perde önerilir\.$/);
+  });
+});
+
 describe('TV rules', () => {
   it('the three specs have the documented ids, default modes and fit the registry type', () => {
     const list: readonly RuleSpec[] = TV_RULES;

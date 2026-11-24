@@ -87,3 +87,4 @@ export {
   type LampCost,
   type LampDecision,
 } from './accentPlacement';
+export { orphanRoomTypeOk, placeOrphanCoffee, ORPHAN_NO_SPOT, ORPHAN_NOT_APPLICABLE, type OrphanCoffeeInput, type OrphanCoffeeResult } from './orphanCoffee';

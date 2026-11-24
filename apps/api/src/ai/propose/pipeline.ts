@@ -3,7 +3,7 @@ import { spreadByPrice } from '../price-spread';
 import {
   BAR_STOOLS, CURTAIN_CATEGORIES, DINING_CHAIR, DINING_TABLE, hasImportance, importanceOf, keepWithImportance, LAYOUT_KIND_SLUGS, layoutUnreachableOpenings, LayoutRelationsSchema,
   createRuleCaches, designRulesMode, evaluateRules, ruleModes,
-  convexPolygonsOverlap, footprintCorners, footprintOf, itemDims, openingHoleOf, placeAccents, roomOpenings, solveLayout,
+  convexPolygonsOverlap, footprintCorners, footprintOf, itemDims, openingHoleOf, orphanRoomTypeOk, placeAccents, placeOrphanCoffee, previousAnchorsOf, previousSurfaceBindingsOf, roomOpenings, solveLayout, validateScene,
   type CostSummary, type LayoutContext, type LayoutInput, type LayoutRequest, type LayoutResult, type ProductDims, type ValidationResult,
 } from '@keyif/scene-engine';
 import { Logger } from '@nestjs/common';
@@ -61,6 +61,8 @@ type PreUnplaced = { slotId: string; itemId: string | null; category: string; re
 interface SolvedArrangement {
   result: LayoutResult; repairSkipped: boolean; relationLog: RelationLog; tvRetargeted: string[]; relations: unknown;
   seating?: SeatingRecord; committedIds?: string[];
+  /** AI-31 C1: what the orphan coffee table pass did (set only when the rule was active and the pass had something to say). */
+  orphanCoffee?: { moved: boolean; itemId?: string; reason?: string };
 }
 
 /** Seam over the pure solver; inline in v1, a worker thread later (the worst case bounds the event loop near 3 s). */
@@ -233,6 +235,17 @@ const contextField = (input: { roomContext?: LayoutContext }, brief: { roomType:
   const context = layoutContextOf(input, brief);
   return context ? { context } : {};
 };
+
+/**
+ * AI-31 C1: when the orphan coffee table pass stays out of a request. A targeted move names the items that may move (the pass is not one of
+ * them); the pass belongs to a living room, an open-plan room (type LIVING) or a room of unknown type, never a bedroom or an office.
+ */
+export function orphanCoffeeSkip(
+  input: { mode: PipelineInput['mode']; allowMoveManual: boolean; working: SceneDocument; moveItemIds?: readonly string[] }, roomType: LayoutContext['roomType'],
+): 'TARGETED_MOVE' | 'ROOM_TYPE' | null {
+  if (input.mode === 'PLACE_ONLY' && input.allowMoveManual && targetedMoveIds(input.working.items, input.moveItemIds)) return 'TARGETED_MOVE';
+  return orphanRoomTypeOk(roomType) ? null : 'ROOM_TYPE';
+}
 
 /**
  * The strict price window of one slot (AI-07 seam S1, behaviour-neutral for callers). Objects: 0.3x to 1.25x the unit budget.
@@ -711,7 +724,9 @@ export class ProposalPipeline {
       for (const inst of instances) instanceOf.set(inst.alias, inst);
       if (instances.length > 0) {
         const solved = await this.arrangeAndSolve(runner, input, instances, existing.filter((e) => !movedIds.has(e.item.id)), catalog, brief, preSolveUnplaced);
-        if (solved.seating) notifyTrace(this.ports.observe?.proposal, { operationId: input.operationId, phase: 'seating', seating: solved.seating });
+        // The orphan coffee outcome rides on the seating trace; a run without a seating record gets a minimal one so the outcome is never lost.
+        const seatingTrace = solved.seating ? (solved.orphanCoffee ? { ...solved.seating, orphanCoffee: solved.orphanCoffee } : solved.seating) : solved.orphanCoffee ? { flag: true, orphanCoffee: solved.orphanCoffee } : undefined;
+        if (seatingTrace) notifyTrace(this.ports.observe?.proposal, { operationId: input.operationId, phase: 'seating', seating: seatingTrace });
         result = solved.result;
         repairSkipped = solved.repairSkipped;
         relationLog = solved.relationLog;
@@ -1198,7 +1213,38 @@ export class ProposalPipeline {
   ): Promise<SolvedArrangement> {
     const solved = await this.arrangeAndSolveGroups(runner, input, instances, fixed, catalog, brief, preSolveUnplaced);
     if (!seatingGroupsEnabled()) return solved;
-    return this.accentPass(input, instances, catalog, solved);
+    return this.accentPass(input, instances, catalog, this.orphanCoffeePass(input, instances, catalog, solved, brief));
+  }
+
+  /**
+   * AI-31 C1 (flag on and rule `seating.orphanCoffee` active only; in shadow the rule just reports): a coffee table in a room with a TV
+   * but no seat goes onto the TV axis, between the screen and the dining group. A pure post-pass over the final scene (`placeOrphanCoffee`),
+   * on every return path of the group logic (commit, ALREADY_GOOD, fallbacks, FULL_ROOM); the scene is unchanged when no spot is found.
+   */
+  private orphanCoffeePass(input: PipelineInput, instances: Instance[], catalog: CatalogSnapshot, solved: SolvedArrangement, brief: Brief | null): SolvedArrangement {
+    if (ruleModes()['seating.orphanCoffee'] !== 'active') return solved;
+    const r = solved.result;
+    if (r.status !== 'COMPLETE' && r.status !== 'PARTIAL') return solved;
+    const roomType = layoutContextOf(input, brief)?.roomType;
+    if (orphanCoffeeSkip(input, roomType)) return solved;
+    // Only what this request placed or moved may move; an existing item the request left fixed never does, whatever its origin.
+    const ids = [...new Set([...r.placed.map((p) => p.id), ...instances.filter((i) => i.moved).map((i) => i.requestId)])];
+    const out = placeOrphanCoffee({
+      room: input.room, scene: r.scene, products: catalog.dims, fixtures: catalog.fixtures, ids,
+      allowMoveManual: input.mode === 'PLACE_ONLY' && input.allowMoveManual, ...(roomType ? { roomType } : {}),
+    });
+    if (!('item' in out)) return out.reason === 'ORPHAN_COFFEE_NOT_APPLICABLE' ? solved : { ...solved, orphanCoffee: { moved: false, reason: out.reason } };
+    const placed = out.item;
+    const scene: SceneDocument = { ...r.scene, items: r.scene.items.map((i) => (i.id === placed.id ? placed : i)) };
+    // The solver's validation and walkway result described the scene before the move; accentPass takes its baseline from them, so refresh both.
+    const validation = validateScene(input.room, scene, catalog.dims, {
+      previousAnchors: previousAnchorsOf(input.working), previousSurfaceBindings: previousSurfaceBindingsOf(input.working), walkwayWidth: 0.6,
+    });
+    const result: LayoutResult = {
+      ...r, scene, placed: r.placed.map((p) => (p.id === placed.id ? placed : p)), validation,
+      unreachableOpeningIds: layoutUnreachableOpenings({ room: input.room, products: catalog.dims }, scene),
+    };
+    return { ...solved, result, orphanCoffee: { moved: true, itemId: placed.id } };
   }
 
   /**

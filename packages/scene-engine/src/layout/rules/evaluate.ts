@@ -26,9 +26,9 @@ function appliesToRoom(rule: RuleSpec, ctx: RuleContext): boolean {
 /**
  * Evaluates the rules in registry order and returns one result per rule that applies and is not `off` (a rule missing from `modes`
  * is `off`). Never throws: a rule that throws is an `error` result and the next rule still runs. Pure: nothing here changes the
- * layout, a score or a candidate order; results travel in their own `rules` field.
+ * layout, a score or a candidate order; results travel in their own `rules` field. `locale` picks the language of every `explain`.
  */
-export function evaluateRules(ctx: RuleContext, modes: Readonly<Record<string, RuleMode>>, rules: readonly RuleSpec[] = REGISTRY): RuleResult[] {
+export function evaluateRules(ctx: RuleContext, modes: Readonly<Record<string, RuleMode>>, rules: readonly RuleSpec[] = REGISTRY, locale: 'en' | 'tr' = 'en'): RuleResult[] {
   const out: RuleResult[] = [];
   for (const rule of rules) {
     const mode = modes[rule.id] ?? 'off';
@@ -42,7 +42,7 @@ export function evaluateRules(ctx: RuleContext, modes: Readonly<Record<string, R
       const cost = rule.cost(m);
       if (!Number.isFinite(cost) || cost < 0) throw new Error(`rule ${rule.id}: invalid cost ${cost}`);
       const result: RuleResult = { id: rule.id, mode, status: cost > 0 ? 'penalty' : 'pass', cost, metrics: { ...m } };
-      if (rule.explain) result.explain = rule.explain(m, 'en');
+      if (rule.explain) result.explain = rule.explain(m, locale);
       out.push(result);
     } catch {
       out.push({ id: rule.id, mode, status: 'error', cost: 0, metrics: {} });
