@@ -1,4 +1,4 @@
-import { BEDROOM_BED, BEDROOM_NIGHTSTAND, BEDROOM_WARDROBE, designRulesMode, diningArchetypesWithReasons, evaluateBedroomLayout, evaluateDiningLayout, hasBedroomBed, evaluateSeatingLayout, ruleModes, seatingArchetypesWithReasons, type DiningOptions, type LayoutContext, type LayoutInput, type LayoutRequest, type ProductDims, type SeatingCandidate, type SeatingOptions, type AccentTrace } from '@keyif/scene-engine';
+import { BEDROOM_BED, BEDROOM_NIGHTSTAND, BEDROOM_WARDROBE, designRulesMode, diningArchetypesWithReasons, evaluateBedroomLayout, evaluateDiningLayout, hasBedroomBed, evaluateSeatingLayout, GLARE_COST_PER_FRACTION, ruleModes, seatingArchetypesWithReasons, type DiningOptions, type LayoutContext, type LayoutInput, type LayoutRequest, type ProductDims, type SeatingCandidate, type SeatingOptions, type AccentTrace } from '@keyif/scene-engine';
 import type { PlacedItem, RoomDocument, SceneDocument } from '@keyif/scene-schema';
 
 /**
@@ -81,6 +81,13 @@ export const BEDROOM_INPUT_MARGIN = 1;
 export const ALREADY_GOOD_MARGIN = 5;
 /** windowBlock cost from which a layout counts as blocking a window (more than 15% of the window width). */
 const WINDOW_BLOCK_SERIOUS = 3;
+/**
+ * AI-31 D6 gate (owner decision 2026-11-24, option b): a layout whose TV screen mirrors at least half of the window light is not
+ * "already good" while the best candidate glares less. Without this the 5-point margin swallows the largest glare cost (2.5) and a
+ * glare-driven wall move could never replace a valid input. tvGlare is only present when the screenGlare rule is active.
+ */
+export const SERIOUS_GLARE_FRACTION = 0.5;
+const GLARE_SERIOUS = GLARE_COST_PER_FRACTION * SERIOUS_GLARE_FRACTION;
 
 export interface GateVerdict {
   good: boolean;
@@ -205,7 +212,9 @@ export function planSeatingGroup(args: SeatingPlanArgs): SeatingPlan {
     // An oversized/misplaced rug remains a soft cost, but cannot qualify a layout as already good.
     const good = evaluations.find((e) => e.valid && e.diff <= ALREADY_GOOD_MARGIN
       && (e.costs.rugRule ?? 0) === 0
-      && (bestBlocks || (e.costs.windowBlock ?? 0) < WINDOW_BLOCK_SERIOUS));
+      && (bestBlocks || (e.costs.windowBlock ?? 0) < WINDOW_BLOCK_SERIOUS)
+      // e.costs are rounded (roundAll), so the best candidate's glare is rounded the same way before the tie comparison.
+      && ((e.costs.tvGlare ?? 0) < GLARE_SERIOUS - 1e-9 || (e.costs.tvGlare ?? 0) <= round(best.costs.tvGlare ?? 0) + 1e-9));
     return { good: !!good, label: good?.label ?? null, evaluations };
   };
   const alternatives = generation.candidates.slice(1, MAX_SEATING_ATTEMPTS)

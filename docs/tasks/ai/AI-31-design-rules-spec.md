@@ -365,6 +365,7 @@ A candidate enters the registry in `shadow`. It becomes `active` only after a be
 - D1: keep the section 5 cost as proposed: free up to 1.5 m, `min(6, (d - 1.5) * 2)`, crossings 1.5 (TV zone 2), weight 1. Treat the rule as a guard; do not force a pull toward the kitchen (sweep: `AI-31-T3a-sweep.md`).
 - D2: as proposed. Production `off`, local `shadow`.
 - D6: yes. Screen glare may override keeping the TV on its current wall (T6, below).
+- D6 gate (2026-11-24, option b, applied as recommended after the owner said to continue): the 5-point ALREADY_GOOD margin swallowed the largest glare cost (2.5), so T6 never replaced a valid input. A seating layout with `tvGlare` >= 2.5 x 0.5 (half the window light mirrored to the main seat) is now not already good while the best candidate glares less (`SERIOUS_GLARE_FRACTION`, `seating-group.ts`). Effect on the bench (active): s31-5 and a-capture-8 move the TV. Open: for seating the gate returns today's solver result whichever label qualified (`pipeline.ts`, `keepInput` is dining-only), so a qualifying input can approve an unchecked solver layout (h31-3). Owner decision pending.
 
 ## 12. Changes from v1 (architect review)
 

@@ -81,14 +81,15 @@ describe('AI-31 T3b dining servingPath on the bench', () => {
     }
   });
 
-  it('T6 glare move: s31-5 under active no longer falls back on TV_WALL_MOVED (the move is traced); shadow keeps the TV on its wall', async () => {
-    type Seating = { outcome: string; fallbackReason?: string; tvWallKept?: boolean; candidates?: { metrics: Record<string, number> }[] };
+  it('T6 glare move: s31-5 under active commits the glare move (D6 gate, option b: 60% glare is not already good); shadow keeps the TV on its wall', async () => {
+    type Seating = { outcome: string; reasons: string[]; fallbackReason?: string; tvWallKept?: boolean; candidates?: { metrics: Record<string, number> }[] };
     const shadow = (await arm('s31-5', SHADOW)).seating as Seating, active = (await arm('s31-5', ACTIVE)).seating as Seating;
     expect(shadow.tvWallKept).toBe(true);
     expect(active.fallbackReason).not.toBe('TV_WALL_MOVED');
     expect(active.outcome).not.toBe('FALLBACK');
-    expect(active.outcome).toBe('ALREADY_GOOD');
-    expect(active.tvWallKept ?? null).toBeNull(); // the glare move was not committed: today's layout was kept
+    expect(active.outcome).toBe('COMMITTED');
+    expect(active.reasons).toEqual(['TV_WALL_MOVED_GLARE']);
+    expect(active.tvWallKept).toBe(false);
     expect(active.candidates?.[0]?.metrics.tvWallMoved).toBe(1);
   });
 });
