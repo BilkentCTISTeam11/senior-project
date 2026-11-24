@@ -146,7 +146,8 @@ export function designRuleOptions(env: NodeJS.ProcessEnv = process.env): { seati
   if (designRulesMode(env) !== 'active') return { seating: {}, dining: {} };
   const modes = ruleModes(env);
   return {
-    seating: { designRules: { screenGlare: modes['tv.screenGlare'] === 'active' } },
+    // AI-31 C2a: `rugNoTable` is present ONLY when its rule is active, so shadow and off build exactly the options they built before.
+    seating: { designRules: { screenGlare: modes['tv.screenGlare'] === 'active', ...(modes['seating.rugCoversSeats'] === 'active' ? { rugNoTable: true } : {}) } },
     dining: { designRules: { servingPath: modes['dining.servingPath'] === 'active' } },
   };
 }

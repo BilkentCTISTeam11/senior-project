@@ -6,7 +6,7 @@ import type { RuleContext, RuleSpec } from './types';
 /*
  * AI-31 C2b (spec docs/tasks/ai/AI-31-C-rules-spec.md): `seating.rugCoversSeats`, a report-only rule. It looks at the FINAL scene, independent
  * of the generator: does the rug under a seating group carry the front legs of every seat? The cost is never fed back into placement
- * (the generator's own rug terms are untouched; C2a is a separate, flagged change).
+ * (the generator's own rug terms are untouched; C2a is a separate, flagged change). C2a added `rugOversizeM` (the generator's oversize rule, reported only).
  */
 
 /** Same list as the seating generator's seat detection (seatingArchetypes.ts, tv.ts keep their own copies so the rule files do not import the generator). */
@@ -33,6 +33,17 @@ export interface RugCoversSeatsMetrics extends Record<string, number> {
   uncoveredLegs: number;
   /** Smallest shortfall of the rug against the leg bounding box over its two turns; 0 when the rug is large enough. */
   rugUndersizeM: number;
+  /**
+   * AI-31 C2a: how far the rug exceeds the group footprint + 0.3 m (the generator's oversize rule); per turn the larger overshoot of the two axes,
+   * the smaller of the two turns; 0 when the rug fits.
+   */
+  rugOversizeM: number;
+  /** The rug size that fits the group (footprint + 0.3 m rounded down to 0.1 m), long side first. */
+  fitLongM: number;
+  fitShortM: number;
+  /** Rug size that fits the group AND carries the legs, long side first; only when the rug is oversize on one axis and undersize on the other (else 0). */
+  carryLongM: number;
+  carryShortM: number;
   rugLongM: number;
   rugShortM: number;
   /** Advised rug size, long side first (0 when no advice is needed). */
@@ -53,6 +64,7 @@ const cornersOf = (s: Sized, ctx: RuleContext): Vec2[] => footprintCorners({
 
 const nearestDistance = (corners: readonly Vec2[], others: readonly (readonly Vec2[])[]) => Math.min(...others.map((o) => polygonDistance(corners, o)));
 const ceilToStep = (v: number) => Math.ceil(v / SIZE_STEP_M - 1e-9) * SIZE_STEP_M;
+const floorToStep = (v: number) => Math.floor(v / SIZE_STEP_M + 1e-9) * SIZE_STEP_M;
 const round3 = (v: number) => Math.round(v * 1000) / 1000;
 
 /**
@@ -113,21 +125,37 @@ export function measureRugCoversSeats(ctx: RuleContext): RugCoversSeatsMetrics |
   const asIs = shortfall(rug.width, rug.depth), turned = shortfall(rug.depth, rug.width);
   const undersize = Math.min(asIs, turned);
 
+  // The group footprint (the group's seats and the coffee table next to them) in the rug frame, for the generator's oversize cap (<= footprint + 0.3).
+  const group = [...seatShapes, ...all.filter((s) => s.slug === COFFEE_SLUG).map((s) => cornersOf(s, ctx)).filter((c) => nearestDistance(c, seatShapes) <= RUG_NEAR_M + EPS)]
+    .flatMap((c) => c.map(toRug));
+  const span = (axis: 0 | 1) => Math.max(...group.map((p) => p[axis])) - Math.min(...group.map((p) => p[axis]));
+  // C2a: the oversize overshoot per turn (the rug may be turned a quarter, as for the undersize), the smaller one counts.
+  const overshoot = (rx: number, rz: number) => Math.max(0, rx - (span(0) + OVERSIZE_M), rz - (span(1) + OVERSIZE_M));
+  const oversize = Math.min(overshoot(rug.width, rug.depth), overshoot(rug.depth, rug.width));
+  // The advised fit only shrinks the axis that overshoots; an axis that already fits keeps the rug's size (never advise a longer rug).
+  const [ox, oz] = overshoot(rug.depth, rug.width) < overshoot(rug.width, rug.depth) ? [rug.depth, rug.width] : [rug.width, rug.depth];
+  const fits = (r: number, groupSpan: number) => r <= groupSpan + OVERSIZE_M + EPS;
+  const fitOf = (r: number, groupSpan: number) => fits(r, groupSpan) ? r : Math.min(r, floorToStep(groupSpan + OVERSIZE_M));
+  const fitX = fitOf(ox, span(0)), fitZ = fitOf(oz, span(1));
+  // Only the axis that falls short grows (to the leg box + margin on the 0.1 m grid, capped by the group footprint + 0.3); the axis that fits keeps the rug's size.
+  const advise = (current: number, len: number, groupSpan: number) =>
+    len <= current + EPS ? current : Math.max(current, Math.min(ceilToStep(len + ADVISED_MARGIN_M), ceilToStep(groupSpan + OVERSIZE_M)));
+  // Oversize on one axis and undersize on the other: one size that fixes both (the overshooting axis shrinks, the short one grows).
+  let carryLongM = 0, carryShortM = 0;
+  if (oversize > EPS && undersize > EPS) {
+    const cx = fits(ox, span(0)) ? advise(ox, Lx, span(0)) : fitX, cz = fits(oz, span(1)) ? advise(oz, Lz, span(1)) : fitZ;
+    carryLongM = round3(Math.max(cx, cz)); carryShortM = round3(Math.min(cx, cz));
+  }
+
   let advisedLongM = 0, advisedShortM = 0;
   if (undersize > EPS) {
-    // The group footprint (the group's seats and the coffee table next to them) in the rug frame, for the generator's oversize cap (<= footprint + 0.3).
-    const group = [...seatShapes, ...all.filter((s) => s.slug === COFFEE_SLUG).map((s) => cornersOf(s, ctx)).filter((c) => nearestDistance(c, seatShapes) <= RUG_NEAR_M + EPS)]
-      .flatMap((c) => c.map(toRug));
-    const span = (axis: 0 | 1) => Math.max(...group.map((p) => p[axis])) - Math.min(...group.map((p) => p[axis]));
-    // Only the axis that falls short grows (to the leg box + margin on the 0.1 m grid, capped by the group footprint + 0.3); the axis that fits keeps the rug's size.
     const [rx, rz] = turned < asIs ? [rug.depth, rug.width] : [rug.width, rug.depth];
-    const advise = (current: number, len: number, groupSpan: number) =>
-      len <= current + EPS ? current : Math.max(current, Math.min(ceilToStep(len + ADVISED_MARGIN_M), ceilToStep(groupSpan + OVERSIZE_M)));
     const ax = advise(rx, Lx, span(0)), az = advise(rz, Lz, span(1));
     advisedLongM = round3(Math.max(ax, az)); advisedShortM = round3(Math.min(ax, az));
   }
   return {
-    seatCount: seats.length, legCount: legs.length, uncoveredLegs, rugUndersizeM: round3(undersize),
+    seatCount: seats.length, legCount: legs.length, uncoveredLegs, rugUndersizeM: round3(undersize), rugOversizeM: round3(oversize),
+    fitLongM: round3(Math.max(fitX, fitZ)), fitShortM: round3(Math.min(fitX, fitZ)), carryLongM, carryShortM,
     rugLongM: round3(Math.max(rug.width, rug.depth)), rugShortM: round3(Math.min(rug.width, rug.depth)), advisedLongM, advisedShortM,
   };
 }
@@ -144,6 +172,16 @@ export const rugCoversSeatsRule: RuleSpec<RugCoversSeatsMetrics> = {
   defaultMode: 'shadow',
   source: 'AI-31 C2b (rug carries the front legs of every seat; owner rating round 2026-11-24)',
   explain: (m, locale) => {
+    if (m.rugOversizeM > EPS && m.rugUndersizeM > EPS && m.carryLongM > 0) {
+      return locale === 'tr'
+        ? `Halı bu grup için bir yönde büyük, diğer yönde küçük; yaklaşık ${fmt(m.carryLongM)} x ${fmt(m.carryShortM)} m bir halı hem gruba uyar hem tüm ön ayakları taşır.`
+        : `The rug is larger than this group on one side and too small on the other; a rug of about ${fmt(m.carryLongM)} x ${fmt(m.carryShortM)} m fits the group and carries all front legs.`;
+    }
+    if (m.rugOversizeM > EPS) {
+      return locale === 'tr'
+        ? `Halı bu grup için büyük; yaklaşık ${fmt(m.fitLongM)} x ${fmt(m.fitShortM)} m bir halı uygun.`
+        : `The rug is larger than this group; a rug of about ${fmt(m.fitLongM)} x ${fmt(m.fitShortM)} m fits it.`;
+    }
     if (m.uncoveredLegs > 0 && m.rugUndersizeM > EPS) {
       return locale === 'tr'
         ? `Halı bu grup için küçük; yaklaşık ${fmt(m.advisedLongM)} x ${fmt(m.advisedShortM)} m bir halı tüm ön ayakları taşırdı.`

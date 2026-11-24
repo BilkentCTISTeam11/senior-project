@@ -32,6 +32,8 @@ import type { LayoutInput } from './types';
  *   axis        table off the focal axis beyond 5 cm
  *   balance     visual-weight centroid off the focal axis beyond 10 cm
  *   rug         uncovered front legs of seats, table not on the rug, excess overhang/deep overlap
+ *   rug (no table) AI-31 C2a, ONLY with `options.designRules.rugNoTable` and a rug but no coffee table: generation costs 0 (the rug is emitted only when one pose covers every
+ *               front leg within the hard limits, else it is left out as before); an existing rug pays 0.35 per uncovered leg only when the best generated candidate carries a rug (no `rugRule`).
  *   rugRule     existing rug > group footprint + 0.3 m, or body overlap without covering both front legs (3 points)
  *   placement   float-vs-wall: a sofa floating 0.2-0.9 m off a wall, or floating in a room under 3.6 m
  *   focalWall   TV on a window wall (glare) or on the door wall
@@ -81,7 +83,7 @@ export interface SeatingOptions {
   /** How many distinct candidates to return (default 16). */
   limit?: number;
   /** AI-31 T4: opt-in design-rule cost terms. Absent (or every flag false) = byte-identical to the generator without it. */
-  designRules?: { screenGlare: boolean };
+  designRules?: { screenGlare: boolean; rugNoTable?: boolean };
 }
 export type SeatingReason =
   | 'INVALID_RELATIONS' | 'INVALID_ROOM' | 'INVALID_INPUT' | 'NO_SEATING' | 'LOCKED_OR_UNSUPPORTED' | 'TOO_MANY_SEATS'
@@ -322,7 +324,11 @@ function rayDistance(poly: readonly Vec2[], o: Vec2, d: Vec2): number {
 interface Rect { u: number; v: number; hu: number; hv: number }
 interface SeatRect extends Rect { id: string; fu: number; fv: number; w: number; d: number; sofa: boolean; area: number; weight: number; rot: number }
 interface TableRect extends Rect { turn: 0 | 1 }
-interface Geom { seats: SeatRect[]; table?: TableRect; existingRug?: Rect; rugTurn: 0 | 1; archetype: SeatingArchetype }
+interface Geom {
+  seats: SeatRect[]; table?: TableRect; existingRug?: Rect; rugTurn: 0 | 1; archetype: SeatingArchetype;
+  /** AI-31 C2a: the rug a GENERATED group without a coffee table carries (only with `designRules.rugNoTable`; covers every front leg); absent = the rug is left out. */
+  noTableRug?: { rect: Rect; turn: 0 | 1 };
+}
 
 const overlapRect = (a: Rect, b: Rect, margin: number) => Math.abs(a.u - b.u) < a.hu + b.hu + margin && Math.abs(a.v - b.v) < a.hv + b.hv + margin;
 const gapRects = (a: Rect, b: Rect) => Math.hypot(Math.max(0, Math.abs(a.u - b.u) - a.hu - b.hu), Math.max(0, Math.abs(a.v - b.v) - a.hv - b.hv));
@@ -356,6 +362,8 @@ interface Ctx {
   stationary: Vec2[][]; grids: ReturnType<typeof createWalkwayGrid>[]; widths: number[]; doorArcs: Vec2[][]; sliding: Set<string>;
   /** AI-31 T4: the room's windows as plan segments with their wall index; only built when `options.designRules.screenGlare`. */
   glareWindows?: (GlareWindow & { wallIndex: number })[];
+  /** AI-31 C2a, existing-layout path only: the best generated candidate carries the rug, so an existing no-table rug is charged for uncovered legs. */
+  chargeNoTableRug?: boolean;
 }
 interface Scored { costs: Record<string, number>; metrics: Record<string, number> }
 
@@ -497,6 +505,82 @@ function rugDepthOnSeat(rug: Rect, s: SeatRect): number {
   const front = s.fu * s.u + s.fv * s.v + s.d / 2;
   const sMin = Math.min(s.fu * u0 + s.fv * v0, s.fu * u0 + s.fv * v1, s.fu * u1 + s.fv * v0, s.fu * u1 + s.fv * v1);
   return Math.max(0, front - sMin);
+}
+
+/** AI-31 C2a: the rug search grid and reach around the leg bounding-box centre, the pull toward that centre (pose tie-break only) and the cost per uncovered leg of an existing rug. */
+const RUG_GRID_M = 0.05, RUG_SEARCH_M = 0.6, RUG_LEG_COST = 0.35;
+const RUG_STEPS = Math.round(RUG_SEARCH_M / RUG_GRID_M);
+const RUG_OVERHANG_M = 0.45;
+
+/**
+ * AI-31 C2a: the hard limits a no-table rug has to meet, in generation and for an existing rug alike: not larger than the group footprint (seats)
+ * + 0.3 m, at most 0.45 m past the group on a side, at most `RUG_ON_SEAT_M` onto a seat body, and inside the room.
+ */
+function rugWithinLimits(ctx: Ctx, F: Focal, seats: SeatRect[], b: { minU: number; maxU: number; minV: number; maxV: number }, rect: Rect): boolean {
+  if (rect.hu * 2 > b.maxU - b.minU + 0.3 + 1e-6 || rect.hv * 2 > b.maxV - b.minV + 0.3 + 1e-6) return false;
+  const overhang = Math.max(b.minU - (rect.u - rect.hu), rect.u + rect.hu - b.maxU, b.minV - (rect.v - rect.hv), rect.v + rect.hv - b.maxV);
+  if (overhang > RUG_OVERHANG_M + 1e-6 || seats.some((s) => rugDepthOnSeat(rect, s) > RUG_ON_SEAT_M + 1e-6)) return false;
+  const world = [[-1, -1], [-1, 1], [1, 1], [1, -1]].map(([x, z]): Vec2 => at(F.wall, F.u0 + rect.u + x! * rect.hu, rect.v + z! * rect.hv));
+  return footprintInsidePolygon(world, ctx.polygon);
+}
+
+/**
+ * AI-31 C2a: the rug term of a group WITHOUT a coffee table (only with `designRules.rugNoTable`). Front legs as in the table case
+ * (+-0.35 w lateral, d/2 - 0.1 forward).
+ *
+ * Generation (returns 0 always): searches both turns (a square rug has one) on a 0.05 m grid within +-0.6 m of the leg bounding-box centre for
+ * the pose that covers EVERY front leg, meets `rugWithinLimits` and lies nearest that centre (ties: first in row-major order). It goes to
+ * `g.noTableRug`. Anything else (oversized, a leg left uncovered, on a seat body, outside the room) leaves the rug out, which is today's
+ * behaviour, so a candidate is never worse than without the option and never rejected for the rug.
+ *
+ * Existing layout (gate parity): the input's rug is charged 0.35 per uncovered front leg only when `ctx.chargeNoTableRug` (the best generated
+ * candidate carries a rug); otherwise a kept input would not keep that rug either and it costs 0. An existing rug that breaks `rugWithinLimits`
+ * counts as left out (cost 0). There is no `rugRule` signal either way.
+ */
+function scoreNoTableRug(ctx: Ctx, F: Focal, g: Geom, existing: boolean, b: { minU: number; maxU: number; minV: number; maxV: number }): number {
+  const rugDims = ctx.rug!.dims;
+  if (existing) {
+    const r = g.existingRug;
+    if (!r || !ctx.chargeNoTableRug || !rugWithinLimits(ctx, F, g.seats, b, r)) return 0;
+    let uncovered = 0;
+    for (const s of g.seats) for (const arm of [-0.35, 0.35]) {
+      const side = arm * s.w, along = s.d / 2 - 0.1;
+      if (!inRect(r, s.u + s.fu * along - s.fv * side, s.v + s.fv * along + s.fu * side)) uncovered++;
+    }
+    return RUG_LEG_COST * uncovered;
+  }
+  // The cheap oversize test comes first: no turn that can fit means no legs or grid to build.
+  const groupW = b.maxU - b.minU, groupH = b.maxV - b.minV;
+  const square = Math.abs(rugDims.width - rugDims.depth) < 1e-9;
+  const turns = ([0, 1] as const).filter((turn) => {
+    if (turn === 1 && square) return false;
+    const hu = (turn ? rugDims.depth : rugDims.width) / 2, hv = (turn ? rugDims.width : rugDims.depth) / 2;
+    return hu * 2 <= groupW + 0.3 + 1e-6 && hv * 2 <= groupH + 0.3 + 1e-6;
+  });
+  if (!turns.length) return 0;
+  let minLu = Infinity, maxLu = -Infinity, minLv = Infinity, maxLv = -Infinity;
+  for (const s of g.seats) for (const arm of [-0.35, 0.35]) {
+    const side = arm * s.w, along = s.d / 2 - 0.1, lu = s.u + s.fu * along - s.fv * side, lv = s.v + s.fv * along + s.fu * side;
+    minLu = Math.min(minLu, lu); maxLu = Math.max(maxLu, lu); minLv = Math.min(minLv, lv); maxLv = Math.max(maxLv, lv);
+  }
+  const cu = (minLu + maxLu) / 2, cv = (minLv + maxLv) / 2;
+  let best = Infinity;
+  let pick: Geom['noTableRug'];
+  for (const turn of turns) {
+    const hu = (turn ? rugDims.depth : rugDims.width) / 2, hv = (turn ? rugDims.width : rugDims.depth) / 2;
+    // A rug covers every front leg exactly when it covers the leg bounding box, which bounds each axis of the centre to an interval of grid steps.
+    const kuLo = Math.max(-RUG_STEPS, Math.ceil((maxLu - hu - cu - 1e-9) / RUG_GRID_M - 1e-9)), kuHi = Math.min(RUG_STEPS, Math.floor((minLu + hu - cu + 1e-9) / RUG_GRID_M + 1e-9));
+    const kvLo = Math.max(-RUG_STEPS, Math.ceil((maxLv - hv - cv - 1e-9) / RUG_GRID_M - 1e-9)), kvHi = Math.min(RUG_STEPS, Math.floor((minLv + hv - cv + 1e-9) / RUG_GRID_M + 1e-9));
+    for (let ku = kuLo; ku <= kuHi; ku++) for (let kv = kvLo; kv <= kvHi; kv++) {
+      const pull = Math.hypot(ku, kv);
+      if (pull >= best - 1e-9) continue;
+      const rect: Rect = { u: cu + ku * RUG_GRID_M, v: cv + kv * RUG_GRID_M, hu, hv };
+      if (!rugWithinLimits(ctx, F, g.seats, b, rect)) continue;
+      best = pull; pick = { rect, turn };
+    }
+  }
+  g.noTableRug = pick;
+  return 0;
 }
 
 /** Closed-form guideline cost of one group; a string is a hard rejection reason. */
@@ -641,6 +725,10 @@ function scoreGroup(ctx: Ctx, F: Focal, g: Geom, existing = false): Scored | str
       costs.rug = best - bestRule; costs.rugRule = bestRule; g.rugTurn = bestTurn;
     }
   }
+  // AI-31 C2a: a rug without a coffee table (flag-gated; absent = the rug is not part of the group, as before).
+  else if (ctx.rug && ctx.options.designRules?.rugNoTable) {
+    costs.rug = scoreNoTableRug(ctx, F, g, existing, { minU, maxU, minV, maxV });
+  }
   // ---- balance about the focal axis (visual weight = area * (0.6 + H/2))
   const wTotal = seats.reduce((s, r) => s + r.weight, 0) + (T ? T.hu * T.hv * 4 : 0), wU = seats.reduce((s, r) => s + r.weight * r.u, 0) + (T ? T.hu * T.hv * 4 * T.u : 0);
   // In a shallow end-shifted group, balance around the group centre rather than requiring the TV to bisect it.
@@ -685,6 +773,8 @@ function materialise(ctx: Ctx, F: Focal, g: Geom): PlacedItem[] {
   if (g.table && ctx.table) {
     items.push(pose(ctx.table, w(g.table), F.angle + (g.table.turn ? Math.PI / 2 : 0)));
     if (ctx.rug) items.push(pose(ctx.rug, w(g.table), F.angle + (g.rugTurn ? Math.PI / 2 : 0)));
+  } else if (g.noTableRug && ctx.rug) {
+    items.push(pose(ctx.rug, w(g.noTableRug.rect), F.angle + (g.noTableRug.turn ? Math.PI / 2 : 0)));
   }
   return items;
 }
@@ -741,9 +831,13 @@ function enumerate(ctx: Ctx, visit: (F: Focal, g: Geom, param: Param) => void, s
   }));
 }
 
-const similarItems = (a: PlacedItem[], b: PlacedItem[], symmetric: (id: string) => boolean, tolerance = 0.3) => a.length === b.length && a.every((x) => {
+/**
+ * Same layout: every item of `a` is within `tolerance` / 15 deg of its twin in `b`. Equal lengths need the same ids. With different lengths only the ids
+ * present in both are compared (AI-31 C2a: a candidate that carries the no-table rug merges with its rug-less near-twin).
+ */
+const similarItems = (a: PlacedItem[], b: PlacedItem[], symmetric: (id: string) => boolean, tolerance = 0.3) => a.every((x) => {
   const y = b.find((i) => i.id === x.id);
-  if (!y) return false;
+  if (!y) return a.length !== b.length;
   const turn = Math.abs(wrap(x.rotationY - y.rotationY));
   return Math.hypot(x.position.x - y.position.x, x.position.z - y.position.z) <= tolerance + 1e-6
     && (turn <= 15 * Math.PI / 180 + 1e-6 || (symmetric(x.id) && Math.abs(turn - Math.PI) <= 15 * Math.PI / 180 + 1e-6));
@@ -863,7 +957,9 @@ export function seatingArchetypesWithReasons(input: LayoutInput, options: Seatin
     // Stage B: world geometry, fixed obstacles, soft door/window terms. Then the real walkway raster and the real validator.
     const staged: SeatingCandidate[] = [];
     for (const entry of pool) {
-      const grown = materialise(ctx, entry.F, entry.g);
+      let grown = materialise(ctx, entry.F, entry.g);
+      // AI-31 C2a: a candidate is never lost for the no-table rug; if the group does not fit with it, the same candidate stands without it.
+      if (entry.g.noTableRug && !ctx.fits(grown)) grown = grown.filter((i) => i.id !== ctx.rug!.id);
       if (!ctx.fits(grown)) { count('outsideOrBlocked'); continue; }
       const items = withSideTables(ctx, grown);
       if (!items) { count('sideTable'); continue; }
@@ -873,7 +969,7 @@ export function seatingArchetypesWithReasons(input: LayoutInput, options: Seatin
       staged.push({ archetype: entry.g.archetype, items, focal: entry.F.point, wallIndex: entry.F.wall.index, walkwayWidthM: 0, costs,
         score: Object.values(costs).reduce((a, b) => a + b, 0), movementTie: entry.tie, metrics: entry.scored.metrics, ...(current ? {} : { moved: true }) });
     }
-    staged.sort((a, b) => a.score - b.score || (a.movementTie ?? 0) - (b.movementTie ?? 0));
+    staged.sort((a, b) => a.score - b.score || (a.movementTie ?? 0) - (b.movementTie ?? 0) || b.items.length - a.items.length);
     const accepted: SeatingCandidate[] = [];
     let validations = 0;
     for (const candidate of staged) {
@@ -888,7 +984,7 @@ export function seatingArchetypesWithReasons(input: LayoutInput, options: Seatin
       if (!validateScene(input.room, scene, input.products, { skipWalkway: true }).ok) { count('validateScene'); continue; }
       accepted.push(scored);
     }
-    return accepted.sort((a, b) => a.score - b.score || (a.movementTie ?? 0) - (b.movementTie ?? 0));
+    return accepted.sort((a, b) => a.score - b.score || (a.movementTie ?? 0) - (b.movementTie ?? 0) || b.items.length - a.items.length);
   };
   // AI-31 T6: with the option, a candidate that moves the TV wall pays `tvWallChange` (forced or glare-driven alike).
   const glareOn = !!ctx.glareWindows;
@@ -902,7 +998,7 @@ export function seatingArchetypesWithReasons(input: LayoutInput, options: Seatin
   if (!accepted.length && hasOtherWall) accepted = pass(false).map(charge);
   else if (glareOn && hasOtherWall && (accepted[0]?.metrics?.tvGlareFraction ?? 0) >= GLARE_MOVE_THRESHOLD - 1e-9) {
     accepted = [...accepted, ...pass(false).map(charge).map(markGlare)]
-      .sort((a, b) => a.score - b.score || (a.movementTie ?? 0) - (b.movementTie ?? 0)).slice(0, limit);
+      .sort((a, b) => a.score - b.score || (a.movementTie ?? 0) - (b.movementTie ?? 0) || b.items.length - a.items.length).slice(0, limit);
   }
   const moved = !!accepted[0]?.moved;
   if (!accepted.length) return { candidates: [], reasons: ['NO_FEASIBLE_CANDIDATE'], rejected, proposals };
@@ -967,6 +1063,12 @@ export function evaluateSeatingLayout(input: LayoutInput, items: PlacedItem[], o
   const prepared = prepare(judged, options);
   if (!prepared.ctx) return null;
   const ctx = prepared.ctx;
+  // AI-31 C2a gate parity: an existing no-table rug is charged only when the best generated candidate carries one (a kept input would not keep it otherwise).
+  let generated = candidates;
+  if (ctx.options.designRules?.rugNoTable && ctx.rug && !ctx.table) {
+    generated ??= seatingArchetypesWithReasons(input, options).candidates;
+    ctx.chargeNoTableRug = !!generated[0]?.items.some((i) => i.id === ctx.rug!.id);
+  }
   let best: { F: Focal; g: Geom; scored: Scored } | undefined;
   for (const F of ctx.focals) {
     const focalItems = F.items.map((f) => items.find((i) => i.id === f.id));
@@ -995,7 +1097,7 @@ export function evaluateSeatingLayout(input: LayoutInput, items: PlacedItem[], o
   }
   const score = Object.values(costs).reduce((a, b) => a + b, 0);
   const scene = { ...input.scene, items: [...ctx.fixed, ...moving] };
-  const list = candidates ?? seatingArchetypesWithReasons(input, options).candidates;
+  const list = generated ?? seatingArchetypesWithReasons(input, options).candidates;
   const better = list.filter((c) => c.score < score - 1e-9).length;
   return {
     valid: width !== undefined && validateScene(input.room, scene, input.products, { skipWalkway: true }).ok,
