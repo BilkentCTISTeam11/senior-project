@@ -1264,7 +1264,8 @@ export class ProposalPipeline {
       { label: 'input', items: input.working.items },
       ...(today.result.status === 'COMPLETE' || today.result.status === 'PARTIAL' ? [{ label: 'solver', items: today.result.scene.items }] : []),
     ]);
-    // AI-29 step 3a (dining): the gate kept the INPUT layout, so its group poses are committed as they are (the solver result is worse).
+    // AI-29 step 3a (dining; seating since AI-31, owner 2026-11-24): the gate kept the INPUT layout, so its group poses are committed as
+    // they are. Only a qualifying `solver` label returns today's result.
     const keepInput = !!verdict?.good && verdict.label === 'input' && !!plan.inputGroup?.length;
     if (verdict?.good && !keepInput) {
       preSolveUnplaced.push(...todayPre);
@@ -1275,7 +1276,9 @@ export class ProposalPipeline {
     plan.record.gate = gateRecord;
     // AI-29 r7: try the best candidate, then (rank order, same reason codes) up to MAX_SEATING_ATTEMPTS in total when its rest-solve fails.
     const attempts: { rank: number; reason?: string }[] = [];
-    const tries = keepInput ? [{ rank: 0, items: plan.inputGroup! }] : [{ rank: 1, items: plan.committed }, ...(plan.alternatives ?? [])].slice(0, MAX_SEATING_ATTEMPTS);
+    // A kept input whose rest-solve fails falls through to the generated candidates: today's result did not qualify, so it is not shipped.
+    const generated = [{ rank: 1, items: plan.committed }, ...(plan.alternatives ?? [])].slice(0, MAX_SEATING_ATTEMPTS);
+    const tries = keepInput ? [{ rank: 0, items: plan.inputGroup! }, ...generated] : generated;
     for (const { rank, items } of tries) {
       const committedIds = new Set(items.map((i) => i.id));
       const baseScene = withCommitted(input.working, items);
@@ -1296,7 +1299,7 @@ export class ProposalPipeline {
       if (!lost) {
         attempts.push({ rank });
         preSolveUnplaced.push(...pre);
-        return { ...solved, committedIds: [...committedIds], seating: { ...plan.record, ...committedCandidateFields(plan.record, rank, committedIds), committedRank: rank, attempts, ...(keepInput ? { notes: [...(plan.record.notes ?? []), 'INPUT_KEPT'] } : {}) } };
+        return { ...solved, committedIds: [...committedIds], seating: { ...plan.record, ...committedCandidateFields(plan.record, rank, committedIds), committedRank: rank, attempts, ...(rank === 0 ? { notes: [...(plan.record.notes ?? []), 'INPUT_KEPT'] } : {}) } };
       }
       attempts.push({ rank, reason: solved.result.status === 'BASELINE_BLOCKED' || solved.result.status === 'INVALID_INPUT' ? `REST_SOLVE_${solved.result.status}` : 'REST_ITEM_UNPLACED' });
     }

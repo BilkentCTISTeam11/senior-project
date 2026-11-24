@@ -61,7 +61,7 @@ export interface SeatingPlan {
   alternatives?: { rank: number; items: PlacedItem[] }[];
   /** ALREADY_GOOD gate: score existing layouts (the input scene, today's solver result) with the generator's cost and hard gates. */
   gate?: (layouts: GateLayout[]) => GateVerdict;
-  /** Dining only: the group members at their INPUT poses, committed when the gate keeps the input layout. */
+  /** Dining and seating (rearrange): the group members at their INPUT poses, committed when the gate keeps the input layout. */
   inputGroup?: PlacedItem[];
   /** AI-29 step 3c (bedroom, rearrange only): no generator, only the input-vs-result gate with the bedroom scoring. */
   bedroom?: { gate: (layouts: GateLayout[]) => GateVerdict; inputGroup: PlacedItem[] };
@@ -210,11 +210,13 @@ export function planSeatingGroup(args: SeatingPlanArgs): SeatingPlan {
     // candidate blocks the window the term only ranks, the gate decides by cost as before.
     const bestBlocks = (best.costs.windowBlock ?? 0) >= WINDOW_BLOCK_SERIOUS;
     // An oversized/misplaced rug remains a soft cost, but cannot qualify a layout as already good.
-    const good = evaluations.find((e) => e.valid && e.diff <= ALREADY_GOOD_MARGIN
+    // Keeper (as for dining): the cheapest qualifying layout, ties to the input ("keep what is ok").
+    const good = evaluations.filter((e) => e.valid && e.diff <= ALREADY_GOOD_MARGIN
       && (e.costs.rugRule ?? 0) === 0
       && (bestBlocks || (e.costs.windowBlock ?? 0) < WINDOW_BLOCK_SERIOUS)
       // e.costs are rounded (roundAll), so the best candidate's glare is rounded the same way before the tie comparison.
-      && ((e.costs.tvGlare ?? 0) < GLARE_SERIOUS - 1e-9 || (e.costs.tvGlare ?? 0) <= round(best.costs.tvGlare ?? 0) + 1e-9));
+      && ((e.costs.tvGlare ?? 0) < GLARE_SERIOUS - 1e-9 || (e.costs.tvGlare ?? 0) <= round(best.costs.tvGlare ?? 0) + 1e-9))
+      .sort((x, y) => x.score - y.score || (x.label === 'input' ? -1 : y.label === 'input' ? 1 : 0))[0];
     return { good: !!good, label: good?.label ?? null, evaluations };
   };
   const alternatives = generation.candidates.slice(1, MAX_SEATING_ATTEMPTS)
@@ -222,6 +224,9 @@ export function planSeatingGroup(args: SeatingPlanArgs): SeatingPlan {
     .filter((a) => a.items.every((i) => args.working.items.some((w) => w.id === i.id)));
   return {
     gate,
+    // Owner decision 2026-11-24: when the gate qualifies the INPUT layout, its group poses are kept (as for dining), never today's
+    // solver result, which the gate may not have approved.
+    inputGroup: args.working.items.filter((i) => ids.has(i.id)),
     committed: best.items,
     ...(alternatives.length ? { alternatives } : {}),
     record: { ...base, outcome: 'COMMITTED', reasons: glareMove ? [TV_WALL_MOVED_GLARE] : [], tvWallKept: !best.moved, committedIds: [...ids].sort(), ...detail },

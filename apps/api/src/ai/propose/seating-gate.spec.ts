@@ -4,14 +4,14 @@ import type { ProductDims } from '@keyif/scene-engine';
 import { planSeatingGroup } from './seating-group';
 
 /** AI-29 r2 gate rule (windowBlock >= 3 is not ALREADY_GOOD while the best candidate has less), judged on injected generator costs. */
-const state = vi.hoisted(() => ({ bestWindowBlock: 0, layoutWindowBlock: 0, layoutScore: 10, layoutRugRule: 0, bestGlare: 0, layoutGlare: 0 }));
+const state = vi.hoisted(() => ({ bestWindowBlock: 0, layoutWindowBlock: 0, layoutScore: 10, layoutRugRule: 0, bestGlare: 0, layoutGlare: 0, scoreOf: null as null | ((items: PlacedItem[]) => number) }));
 vi.mock('@keyif/scene-engine', async (importOriginal) => {
   const real = await importOriginal<typeof import('@keyif/scene-engine')>();
   const candidate = (item: PlacedItem) => ({ archetype: 'L', wallIndex: 0, score: 10, walkwayWidthM: 1, moved: false, items: [item], costs: { windowBlock: state.bestWindowBlock, tvGlare: state.bestGlare }, metrics: {} });
   return {
     ...real,
     seatingArchetypesWithReasons: (input: { scene: { items: PlacedItem[] } }) => ({ candidates: [candidate(input.scene.items[0]!)], reasons: [], proposals: 1, rejected: {} }),
-    evaluateSeatingLayout: () => ({ valid: true, score: state.layoutScore, costs: { windowBlock: state.layoutWindowBlock, rugRule: state.layoutRugRule, tvGlare: state.layoutGlare } }),
+    evaluateSeatingLayout: (_i: unknown, items: PlacedItem[]) => ({ valid: true, score: state.scoreOf?.(items) ?? state.layoutScore, costs: { windowBlock: state.layoutWindowBlock, rugRule: state.layoutRugRule, tvGlare: state.layoutGlare } }),
   };
 });
 
@@ -57,5 +57,24 @@ describe('AI-31 D6 gate: serious screen glare', () => {
     expect(verdict(0, 0, 16, 0, [2.5, 2.5]).good).toBe(false);
     // equal raw glare that rounds up (2.5 x 9/13 = 1.73077 -> 1.731) is still a tie
     expect(verdict(0, 0, 10, 0, [2.5 * 9 / 13, 2.5 * 9 / 13]).good).toBe(true);
+  });
+});
+
+describe('AI-31 seating keeper (owner 2026-11-24): cheapest qualifying layout, ties to the input', () => {
+  const moved = { ...sofa, position: { ...sofa.position, x: 2 } };
+  const pick = (input: number, solver: number) => {
+    verdict(0, 0);
+    state.scoreOf = (items) => (items[0]!.position.x === 1 ? input : solver);
+    try {
+      const working = { ...emptyScene('00000000-0000-4000-8000-000000000001'), items: [sofa] };
+      const plan = planSeatingGroup({ room, working, products, fixtures: new Map(), requests: [{ itemId: 's', productId: 'sofa', variantId: null, assetVersion: 1, anchor: 'FLOOR', priority: 5, essential: true }], requested: 'auto', rearrangeOnly: true, generator: true });
+      expect(plan.inputGroup).toEqual([sofa]);
+      return plan.gate!([{ label: 'input', items: [sofa] }, { label: 'solver', items: [moved] }]).label;
+    } finally { state.scoreOf = null; }
+  };
+  it('the cheaper solver result wins, a cheaper or equal input is kept', () => {
+    expect(pick(12, 11)).toBe('solver');
+    expect(pick(11, 11)).toBe('input');
+    expect(pick(11, 13)).toBe('input');
   });
 });

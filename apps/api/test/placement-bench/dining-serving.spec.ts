@@ -92,4 +92,13 @@ describe('AI-31 T3b dining servingPath on the bench', () => {
     expect(active.tvWallKept).toBe(false);
     expect(active.candidates?.[0]?.metrics.tvWallMoved).toBe(1);
   });
+  it('seating keep-input (owner 2026-11-24): h31-3 keeps its input group instead of shipping an unapproved solver layout', async () => {
+    type Seating = { outcome: string; notes?: string[]; committedRank?: number };
+    const r = await arm('h31-3', ACTIVE), seating = r.seating as Seating;
+    expect(seating).toMatchObject({ outcome: 'COMMITTED', committedRank: 0 });
+    expect(seating.notes).toContain('INPUT_KEPT');
+    const input = new Map(r.inputScene.items.map((i) => [i.id, i.position]));
+    for (const i of r.finalScene.items) if (input.has(i.id)) { expect(i.position.x).toBeCloseTo(input.get(i.id)!.x, 2); expect(i.position.z).toBeCloseTo(input.get(i.id)!.z, 2); }
+    expect(r.measurements.passed).toBe(true);
+  });
 });
