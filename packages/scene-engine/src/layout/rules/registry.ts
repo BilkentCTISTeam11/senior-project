@@ -1,14 +1,16 @@
+import { allSeatsViewRule } from './allSeatsView';
 import { orphanCoffeeRule } from './orphanCoffee';
 import { rugCoversSeatsRule } from './rugCoversSeats';
 import { servingPathRule } from './servingPath';
 import { TV_RULES } from './tv';
+import { tableClearanceRule } from './tableClearance';
 import type { RuleSpec } from './types';
 
 /**
  * AI-31: the production rules, in evaluation (and report) order. Adding one is an append
  * here plus its file. Order is part of the contract: reports and the bench diff read results in this order.
  */
-export const REGISTRY: readonly RuleSpec[] = [servingPathRule, ...TV_RULES, rugCoversSeatsRule, orphanCoffeeRule];
+export const REGISTRY: readonly RuleSpec[] = [servingPathRule, ...TV_RULES, rugCoversSeatsRule, orphanCoffeeRule, tableClearanceRule, allSeatsViewRule];
 
 /**
  * The cost terms the generators already compute (seatingArchetypes.ts, diningArchetypes.ts headers), named with dot ids so ratings and
@@ -34,6 +36,7 @@ export const LEGACY_RULE_IDS: Readonly<Record<string, string>> = {
   'seating.window': 'window',
   'seating.windowBlock': 'windowBlock',
   'seating.path': 'path',
+  'seating.seatView': 'seatView',
   // diningArchetypes.ts
   'dining.symmetry': 'symmetry',
   'dining.endChairs': 'endChairs',
@@ -46,4 +49,5 @@ export const LEGACY_RULE_IDS: Readonly<Record<string, string>> = {
   'dining.windowBlock': 'windowBlock',
   'dining.doorSwing': 'doorSwing',
   'dining.path': 'path',
+  'dining.clearance': 'clearance',
 };

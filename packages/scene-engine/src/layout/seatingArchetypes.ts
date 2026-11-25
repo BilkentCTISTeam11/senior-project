@@ -8,6 +8,7 @@ import { createWalkwayGrid } from '../walkway';
 import { detectGroups } from './groups';
 import { LayoutRelationsSchema } from './relations';
 import { structureCorners } from '../structures';
+import { seatViewCost } from './rules/allSeatsView';
 import { screenGlare, GLARE_COST_PER_FRACTION, type GlareWindow } from './rules/tv';
 import type { LayoutInput } from './types';
 
@@ -45,6 +46,8 @@ import type { LayoutInput } from './types';
  *   path        (0.9 - walkway width) * 10 from the real walkway raster; 0.6 m is the hard minimum
  *   tvGlare     AI-31 T4, ONLY with `options.designRules.screenGlare`: 2.5 x the share of window light that mirrors off the screen into the
  *               main seat's eyes (rules/tv.ts `screenGlare`; windows on the TV wall excluded, `focalWall` covers them). Absent = no key.
+ *   seatView    AI-31 C5, ONLY with `options.designRules.allSeatsView` and a TV focal with intent tv: wTv x 0.03 x (angle error of every seat, capped at 60,
+ *               beyond 30 deg), the `errs[]` angle (rules/allSeatsView.ts `seatViewCost`, shared with the `seating.allSeatsView` report). Absent = no key.
  *   tvWallChange AI-31 T6, ONLY with `options.designRules.screenGlare` and only on candidates whose TV left its current wall: 1.5 points.
  * Keeping the TV wall is LEXICOGRAPHIC, not a cost: candidates on the TV's current wall (it may slide along it) are generated and ranked
  * first; other walls are only tried when none is feasible there, and are then marked `moved` with reason TV_WALL_MOVED.
@@ -83,7 +86,7 @@ export interface SeatingOptions {
   /** How many distinct candidates to return (default 16). */
   limit?: number;
   /** AI-31 T4: opt-in design-rule cost terms. Absent (or every flag false) = byte-identical to the generator without it. */
-  designRules?: { screenGlare: boolean; rugNoTable?: boolean };
+  designRules?: { screenGlare: boolean; rugNoTable?: boolean; allSeatsView?: boolean };
 }
 export type SeatingReason =
   | 'INVALID_RELATIONS' | 'INVALID_ROOM' | 'INVALID_INPUT' | 'NO_SEATING' | 'LOCKED_OR_UNSUPPORTED' | 'TOO_MANY_SEATS'
@@ -630,6 +633,8 @@ function scoreGroup(ctx: Ctx, F: Focal, g: Geom, existing = false): Scored | str
   costs.tvAngle = F.isTv ? wTv * (0.08 * Math.max(0, deg(errs[bestIdx]!) - 10)
     + (viewerErr <= 15 ? 0 : viewerErr <= 45 ? (viewerErr - 15) * 0.05 : 1.5 + (viewerErr - 45) * 0.1)
     + seats.reduce((sum, s, i) => sum + (deg(errs[i]!) > 100 ? 2.5 : deg(errs[i]!) > 60 ? 0.4 : 0), 0)) : 0;
+  // AI-31 C5 (option-gated, no key without it): every seat sees the screen within about 30 degrees, not only the best seat and the viewer.
+  if (F.isTv && !conversation && ctx.options.designRules?.allSeatsView) costs.seatView = wTv * seats.reduce((sum, _s, i) => sum + seatViewCost(deg(errs[i]!)), 0);
   // ---- seat-to-seat (conversation) distance
   let facing = 0, diameter = 0, maxFacing = 0;
   for (let i = 0; i < seats.length; i++) for (let j = i + 1; j < seats.length; j++) {

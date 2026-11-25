@@ -772,7 +772,9 @@ export class ProposalPipeline {
     const unpricedMine = evaluated.cost.unpriced.filter((id) => mine.has(id) || [...mine].some((m) => id.startsWith(m)));
     // AI-31: design rules on the final layout, for an observer only (dev/test/bench); `off` or no observer computes nothing. The
     // results never reach the response, a score or a candidate order, and `evaluateRules` cannot throw.
-    const roomContext = layoutContextOf(input, brief);
+    const baseContext = layoutContextOf(input, brief);
+    // AI-31 C5: `seating.allSeatsView` is n/a for an explicit conversation intent (the final scene does not carry it); the key is added only then.
+    const roomContext = baseContext && input.seatingIntent === 'conversation' ? { ...baseContext, seatingIntent: 'conversation' as const } : baseContext;
     const rules = this.ports.observe?.proposal && designRulesMode() !== 'off'
       ? evaluateRules({ input: { room, scene, products: evaluated.dims, fixtures: new Map(), requests: [], relations: keptRelations ?? { items: [] }, ...(roomContext ? { context: roomContext } : {}) }, items: scene.items, caches: createRuleCaches() }, ruleModes())
       : undefined;

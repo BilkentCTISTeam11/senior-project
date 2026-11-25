@@ -125,3 +125,49 @@ describe('AI-29 step 3a dining group generator', () => {
     expect(best.metrics.rugShortfallM).toBeLessThan(0.05);
   }, 5000);
 });
+
+describe('AI-31 C4: designRules.tableClearance (h31-2, the L-shaped room)', () => {
+  const L_ROOM = { ...fixture.room, floorPolygon: [[0, 0], [4.8, 0], [4.8, 2.4], [2.8, 2.4], [2.8, 4.8], [0, 4.8]], openings: [] };
+  const table160: ProductDims = { productId: 'dining-table-160', width: 1.6, depth: 0.9, height: 0.76, anchorType: 'FLOOR', allowedAnchors: ['FLOOR'], categorySlug: 'yemek-masasi' };
+  const chair: ProductDims = { productId: 'chair-s', width: 0.45, depth: 0.5, height: 0.9, anchorType: 'FLOOR', allowedAnchors: ['FLOOR'], categorySlug: 'sandalye' };
+  const items = [item('t', 'dining-table-160', 2.0, 2.25), item('c1', 'chair-s', 1.6, 1.49), item('c2', 'chair-s', 2.4, 1.49), item('c3', 'chair-s', 1.6, 3.01, Math.PI), item('c4', 'chair-s', 2.4, 3.01, Math.PI)];
+  const input: LayoutInput = {
+    room: RoomDocumentSchema.parse(L_ROOM), scene: { ...emptyScene('00000000-0000-4000-8000-000000000001'), items },
+    products: new Map([['dining-table-160', table160], ['chair-s', chair]]), fixtures: new Map(),
+    requests: items.map((i) => ({ itemId: i.id, productId: i.productId, variantId: null, assetVersion: 1, anchor: i.anchor })),
+    relations: { zones: [], items: [] }, allowMoveManual: true,
+  };
+  const on = { designRules: { servingPath: false, tableClearance: true } };
+
+  it('with the option no candidate leaves a pinched end, and the input table is charged for it', () => {
+    const g = diningArchetypesWithReasons(input, on);
+    expect(g.candidates.length).toBeGreaterThan(0);
+    for (const c of g.candidates.slice(0, 5)) {
+      expect(c.metrics.pinchedSides).toBe(0);
+      expect(c.costs.clearance).toBe(0);
+    }
+    const best = g.candidates[0]!, table = best.items.find((i) => i.id === 't')!;
+    // the old spot (east end at the inner corner) is not the answer any more: the table moved or turned
+    expect(Math.hypot(table.position.x - 2.0, table.position.z - 2.25) > 0.1 || Math.abs(Math.sin(table.rotationY)) > 0.5).toBe(true);
+    const now = evaluateDiningLayout(input, items, g.candidates, on)!;
+    expect(now.metrics.pinchedSides).toBe(1);
+    expect(now.costs.clearance).toBeCloseTo(2.2, 6);
+    expect(now.score).toBeGreaterThan(best.score + 2);
+  }, 30_000);
+
+  it('without the option nothing changes: no clearance key, no pinched metric, the same notes, and an explicit false option is the same', () => {
+    const plain = diningArchetypesWithReasons(input);
+    const off = diningArchetypesWithReasons(input, { designRules: { servingPath: false } });
+    expect(JSON.stringify(off.candidates)).toBe(JSON.stringify(plain.candidates));
+    expect(JSON.stringify(diningArchetypesWithReasons(input, { designRules: { servingPath: false, tableClearance: false } }).candidates)).toBe(JSON.stringify(plain.candidates));
+    for (const c of plain.candidates) {
+      expect(Object.keys(c.costs)).not.toContain('clearance');
+      expect(Object.keys(c.metrics)).not.toContain('pinchedSides');
+    }
+    const now = evaluateDiningLayout(input, items, plain.candidates)!;
+    expect(Object.keys(now.costs)).not.toContain('clearance');
+    // the old `against` test exempts the end that touches the inner corner
+    expect(now.notes).toContain('TABLE_AGAINST_WALL');
+    expect(now.costs.symmetry).toBeCloseTo(0, 6);
+  }, 30_000);
+});

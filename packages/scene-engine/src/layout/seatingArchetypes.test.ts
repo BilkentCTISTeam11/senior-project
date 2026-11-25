@@ -562,3 +562,38 @@ describe('AI-31 C2a: rug position without a coffee table (designRules.rugNoTable
     });
   });
 });
+
+describe('AI-31 C5: designRules.allSeatsView', () => {
+  const on = { designRules: { screenGlare: false, allSeatsView: true } };
+  const sum = (c: Record<string, number>) => Object.values(c).reduce((a, b) => a + b, 0);
+
+  it('costs.seatView exists only with the option, and nothing else changes without it', () => {
+    const input = inputOf();
+    const plain = seatingArchetypesWithReasons(input).candidates;
+    const off = seatingArchetypesWithReasons(input, { designRules: { screenGlare: false, allSeatsView: false } }).candidates;
+    expect(JSON.stringify(off)).toBe(JSON.stringify(plain));
+    for (const c of plain) expect(Object.keys(c.costs)).not.toContain('seatView');
+    const withView = seatingArchetypesWithReasons(input, on).candidates;
+    expect(withView.length).toBeGreaterThan(0);
+    for (const c of withView) {
+      expect(c.costs.seatView).toBeGreaterThanOrEqual(0);
+      expect(sum(c.costs)).toBeCloseTo(c.score, 8);
+    }
+    expect(withView.some((c) => c.costs.seatView! > 0)).toBe(true);
+  }, 30_000);
+
+  it('the existing layout is scored with the same term, and only with the option', () => {
+    const input = inputOf(), items = seatingArchetypesWithReasons(input).candidates[0]!.items;
+    const plain = evaluateSeatingLayout(input, items, {}, []);
+    const view = evaluateSeatingLayout(input, items, on, []);
+    expect(plain).not.toBeNull();
+    expect(Object.keys(plain!.costs)).not.toContain('seatView');
+    expect(view!.costs.seatView).toBeGreaterThanOrEqual(0);
+    expect(view!.score - plain!.score).toBeCloseTo(view!.costs.seatView!, 8);
+  }, 30_000);
+
+  it('is not charged for the conversation intent', () => {
+    const candidates = seatingArchetypesWithReasons(inputOf(), { ...on, intent: 'conversation' }).candidates;
+    for (const c of candidates) expect(Object.keys(c.costs)).not.toContain('seatView');
+  }, 30_000);
+});

@@ -1,16 +1,21 @@
 import { describe, expect, it, vi } from 'vitest';
 import { emptyScene, RoomDocumentSchema, type PlacedItem } from '@keyif/scene-schema';
 import type { ProductDims } from '@keyif/scene-engine';
-import { planSeatingGroup } from './seating-group';
+import { designRuleOptions, planSeatingGroup } from './seating-group';
 
 /** AI-29 r2 gate rule (windowBlock >= 3 is not ALREADY_GOOD while the best candidate has less), judged on injected generator costs. */
-const state = vi.hoisted(() => ({ bestWindowBlock: 0, layoutWindowBlock: 0, layoutScore: 10, layoutRugRule: 0, bestGlare: 0, layoutGlare: 0, scoreOf: null as null | ((items: PlacedItem[]) => number) }));
+const state = vi.hoisted(() => ({ bestWindowBlock: 0, layoutWindowBlock: 0, layoutScore: 10, layoutRugRule: 0, bestGlare: 0, layoutGlare: 0, scoreOf: null as null | ((items: PlacedItem[]) => number), bestClearance: 0, layoutClearance: 0 }));
 vi.mock('@keyif/scene-engine', async (importOriginal) => {
   const real = await importOriginal<typeof import('@keyif/scene-engine')>();
   const candidate = (item: PlacedItem) => ({ archetype: 'L', wallIndex: 0, score: 10, walkwayWidthM: 1, moved: false, items: [item], costs: { windowBlock: state.bestWindowBlock, tvGlare: state.bestGlare }, metrics: {} });
   return {
     ...real,
     seatingArchetypesWithReasons: (input: { scene: { items: PlacedItem[] } }) => ({ candidates: [candidate(input.scene.items[0]!)], reasons: [], proposals: 1, rejected: {} }),
+    diningArchetypesWithReasons: (input: { scene: { items: PlacedItem[] } }) => ({
+      candidates: [{ archetype: 'centred', wallIndex: 0, score: 10, walkwayWidthM: 1, items: [input.scene.items[0]!], costs: { clearance: state.bestClearance }, metrics: {}, notes: [], movementTie: 0 }],
+      reasons: [], proposals: 1, rejected: {},
+    }),
+    evaluateDiningLayout: () => ({ valid: true, score: state.layoutScore, costs: { clearance: state.layoutClearance } }),
     evaluateSeatingLayout: (_i: unknown, items: PlacedItem[]) => ({ valid: true, score: state.scoreOf?.(items) ?? state.layoutScore, costs: { windowBlock: state.layoutWindowBlock, rugRule: state.layoutRugRule, tvGlare: state.layoutGlare } }),
   };
 });
@@ -76,5 +81,39 @@ describe('AI-31 seating keeper (owner 2026-11-24): cheapest qualifying layout, t
     expect(pick(12, 11)).toBe('solver');
     expect(pick(11, 11)).toBe('input');
     expect(pick(11, 13)).toBe('input');
+  });
+});
+
+describe('AI-31 C4 gate: a pinched table is not ALREADY_GOOD', () => {
+  const table: PlacedItem = { ...sofa, id: 't', productId: 'table' };
+  const dining = new Map<string, ProductDims>([['table', { productId: 'table', width: 1.6, depth: 0.9, height: 0.75, categorySlug: 'yemek-masasi', anchorType: 'FLOOR', allowedAnchors: ['FLOOR'] } as ProductDims]]);
+  const diningVerdict = (best: number, layout: number, score = 10) => {
+    Object.assign(state, { bestClearance: best, layoutClearance: layout, layoutScore: score, layoutWindowBlock: 0, bestWindowBlock: 0 });
+    const working = { ...emptyScene('00000000-0000-4000-8000-000000000001'), items: [table] };
+    const plan = planSeatingGroup({ room, working, products: dining, fixtures: new Map(), requests: [{ itemId: 't', productId: 'table', variantId: null, assetVersion: 1, anchor: 'FLOOR', priority: 5, essential: true }], requested: 'auto', rearrangeOnly: true, generator: true });
+    return plan.gate!([{ label: 'input', items: [table] }]);
+  };
+  it('a pinched input is replaced (GENERATED) while the best candidate is not pinched, though its cost is inside the margin', () => {
+    expect(diningVerdict(0, 2.2, 12).good).toBe(false);
+  });
+  it('a pinched input stays ALREADY_GOOD when the best candidate is pinched too, and an unpinched input is judged by cost as before', () => {
+    expect(diningVerdict(1.4, 2.2, 12).good).toBe(true);
+    expect(diningVerdict(0, 0, 12).good).toBe(true);
+    expect(diningVerdict(0, 0, 20).good).toBe(false);
+  });
+});
+
+describe('AI-31 C4/C5 options: conditional keys of designRuleOptions', () => {
+  const env = (overrides: string, mode = 'active') => ({ AI_DESIGN_RULES: mode, AI_DESIGN_RULES_OVERRIDES: overrides });
+  it('tableClearance and allSeatsView appear only when their rule is active', () => {
+    // global shadow (or off) builds no options at all, an override cannot raise a rule there
+    expect(designRuleOptions(env('dining.tableClearance:active,seating.allSeatsView:active', 'shadow'))).toEqual({ seating: {}, dining: {} });
+    const base = designRuleOptions(env(''));
+    expect(base.dining.designRules).toEqual({ servingPath: true });
+    expect(base.seating.designRules).toEqual({ screenGlare: true });
+    const on = designRuleOptions(env('dining.tableClearance:active,seating.allSeatsView:active'));
+    expect(on.dining.designRules).toEqual({ servingPath: true, tableClearance: true });
+    expect(on.seating.designRules).toEqual({ screenGlare: true, allSeatsView: true });
+    expect(designRuleOptions(env('dining.tableClearance:shadow,seating.allSeatsView:off')).dining.designRules).toEqual({ servingPath: true });
   });
 });

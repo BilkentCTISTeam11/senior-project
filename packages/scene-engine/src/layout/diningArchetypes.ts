@@ -9,6 +9,7 @@ import { pathWidth, windowBlockCost } from './seatingArchetypes';
 import { evaluateRules } from './rules/evaluate';
 import { servingLowerBoundCost, servingPathRule, sourceSnapSlack } from './rules/servingPath';
 import { servingSourcesOf } from './rules/servingSources';
+import { pinchCost, sideClearance } from './rules/tableClearance';
 import { createRuleCaches, type RuleCaches } from './rules/types';
 import type { LayoutInput } from './types';
 
@@ -38,6 +39,9 @@ import type { LayoutInput } from './types';
  *   windowBlock window front covered by items taller than the sill - 10 cm (shared with the seating generator)
  *   doorSwing  a solid item in an enlarged door swing (4)
  *   path       (0.9 - walkway width) * 10 from the real walkway raster
+ *   clearance  AI-31 C4, ONLY with `options.designRules.tableClearance`: an EMPTY side whose 0.6 m lane is blocked and that is not flush against the
+ *              wall / furniture (rules/tableClearance.ts `sideClearance`) is "pinched": 1 + 2 x (0.6 - lane) points each. With the option a pinched
+ *              side is no longer wall-exempt for symmetry; only a flush one is. Absent = no key, the old `against` test.
  *   servingLb / servingPath   AI-31 T3b, ONLY with `options.designRules.servingPath`: `servingLb` is the Euclidean lower bound of the
  *              `dining.servingPath` cost (pool order); accepted candidates swap it for `servingPath`, the real rule cost (weight 1)
  */
@@ -59,7 +63,7 @@ export interface DiningCandidate {
 export interface DiningOptions {
   limit?: number;
   /** AI-31 T3b: opt-in design-rule cost terms. Absent (or every flag false) = byte-identical to the generator without it. */
-  designRules?: { servingPath: boolean };
+  designRules?: { servingPath: boolean; tableClearance?: boolean };
 }
 export interface DiningGeneration { candidates: DiningCandidate[]; reasons: DiningReason[]; rejected: Record<string, number>; proposals: number }
 export interface DiningLayoutEvaluation {
@@ -79,6 +83,8 @@ interface Ctx {
   widths: number[]; grids: ReturnType<typeof createWalkwayGrid>[]; doorArcs: Vec2[][];
   /** AI-31 T3b: present only with `designRules.servingPath` AND at least one serving source in a room the rule applies to. */
   serving?: Serving;
+  /** AI-31 C4: set only with `designRules.tableClearance`. */
+  tableClearance?: true;
 }
 interface Serving {
   /** Serving sources of the fixed layout and the room context (the moving group never makes one), with their snap slack for the lower bound. */
@@ -165,7 +171,7 @@ function prepare(input: LayoutInput, options: DiningOptions = {}): { ctx?: Ctx; 
   const widths = [0.9, 0.8, 0.7, 0.6];
   const serving = options.designRules?.servingPath ? servingOf(input, fixed, stationary) : undefined;
   return { reasons: [], ctx: { input, polygon, walls: wallsOf(polygon), fixed, stationary, table, chairs, rug, box, zone, shapeOf, isSolid, fits, widths, doorArcs,
-    grids: widths.map((width) => createWalkwayGrid(polygon, input.room.openings, width)), ...(serving ? { serving } : {}) } };
+    grids: widths.map((width) => createWalkwayGrid(polygon, input.room.openings, width)), ...(serving ? { serving } : {}), ...(options.designRules?.tableClearance ? { tableClearance: true as const } : {}) } };
 }
 
 /**
@@ -246,13 +252,24 @@ function scoreDining(ctx: Ctx, table: PlacedItem, chairs: PlacedItem[], rug: Pla
     const strip: Vec2[] = [[-span, -0.3], [span, -0.3], [span, 0.3], [-span, 0.3]].map(([p, q]) => toWorld(mid, theta, horizontal ? p! : q!, horizontal ? q! : p!));
     return !footprintInsidePolygon(strip, ctx.polygon) || ctx.stationary.some((s) => convexPolygonsOverlap(strip, s));
   };
+  // AI-31 C4: with the option an empty side is exempt only when it is flush; a pinched one is charged `clearance` (chaired sides are `pulloutOf`'s).
+  const flush = new Set<string>();
+  let clearance = 0, pinchedSides = 0, minLane = 0.6;
+  if (ctx.tableClearance) {
+    const empty = (['A', 'B', 'EA', 'EB'] as const).filter((key) => !sides[key].length);
+    for (const side of sideClearance({ centre: c, theta, halfW: a, halfD: b }, ctx.polygon, ctx.stationary, undefined, empty)) {
+      if (side.cls === 'flush') { flush.add(side.side); continue; }
+      minLane = Math.min(minLane, side.laneM);
+      if (side.cls === 'pinched') { clearance += pinchCost(side.laneM); pinchedSides++; }
+    }
+  }
   let symmetry = 0;
   for (const key of ['A', 'B'] as const) {
     const list = sides[key];
     if (list.length) symmetry += Math.max(0, Math.abs(list.reduce((s, x) => s + x, 0) / list.length) - 0.06) * 8;
   }
   const wallSides: string[] = [];
-  for (const key of ['A', 'B', 'EA', 'EB'] as const) if (!sides[key].length && against(key)) wallSides.push(key);
+  for (const key of ['A', 'B', 'EA', 'EB'] as const) if (!sides[key].length && (ctx.tableClearance ? flush.has(key) : against(key))) wallSides.push(key);
   if (sides.A.length !== sides.B.length) {
     const emptySide = sides.A.length ? 'B' : 'A';
     if (!(Math.min(sides.A.length, sides.B.length) === 0 && wallSides.includes(emptySide))) symmetry += Math.abs(sides.A.length - sides.B.length);
@@ -285,9 +302,10 @@ function scoreDining(ctx: Ctx, table: PlacedItem, chairs: PlacedItem[], rug: Pla
   const lb = ctx.serving ? servingLowerBoundCost(ctx.serving.points, [tableShape, ...chairs.map(ctx.shapeOf).filter((shape) => polygonDistance(shape, tableShape) <= 0.3)]) : undefined;
   return {
     costs: { symmetry, endChairs: (sides.EA.length + sides.EB.length) * 0.4, crowd, facing, overlap, frontGap, pullout, centring, axis, rug: rugCost, windowBlock, doorSwing, path: 0,
-      ...(lb !== undefined ? { servingLb: lb } : {}) },
+      ...(lb !== undefined ? { servingLb: lb } : {}), ...(ctx.tableClearance ? { clearance } : {}) },
     metrics: { chairs: chairs.length, sideA: sides.A.length, sideB: sides.B.length, endA: sides.EA.length, endB: sides.EB.length, minPulloutM: minPullout,
-      centreOffsetM: Math.hypot(c[0] - ctx.zone[0], c[1] - ctx.zone[1]), rugShortfallM: rugShortfall },
+      centreOffsetM: Math.hypot(c[0] - ctx.zone[0], c[1] - ctx.zone[1]), rugShortfallM: rugShortfall,
+      ...(ctx.tableClearance ? { pinchedSides, minEmptyLaneM: minLane } : {}) },
     notes,
   };
 }

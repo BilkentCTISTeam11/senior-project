@@ -147,8 +147,11 @@ export function designRuleOptions(env: NodeJS.ProcessEnv = process.env): { seati
   const modes = ruleModes(env);
   return {
     // AI-31 C2a: `rugNoTable` is present ONLY when its rule is active, so shadow and off build exactly the options they built before.
-    seating: { designRules: { screenGlare: modes['tv.screenGlare'] === 'active', ...(modes['seating.rugCoversSeats'] === 'active' ? { rugNoTable: true } : {}) } },
-    dining: { designRules: { servingPath: modes['dining.servingPath'] === 'active' } },
+    // AI-31 C5: `allSeatsView` likewise only when `seating.allSeatsView` is active.
+    seating: { designRules: { screenGlare: modes['tv.screenGlare'] === 'active', ...(modes['seating.rugCoversSeats'] === 'active' ? { rugNoTable: true } : {}),
+      ...(modes['seating.allSeatsView'] === 'active' ? { allSeatsView: true } : {}) } },
+    // AI-31 C4: `tableClearance` only when `dining.tableClearance` is active.
+    dining: { designRules: { servingPath: modes['dining.servingPath'] === 'active', ...(modes['dining.tableClearance'] === 'active' ? { tableClearance: true } : {}) } },
   };
 }
 
@@ -313,7 +316,11 @@ function planDiningGroup(args: SeatingPlanArgs, base: { flag: true; requested: S
       } catch { /* an unscorable layout is simply not "already good" */ }
     }
     const bestBlocks = (best.costs.windowBlock ?? 0) >= WINDOW_BLOCK_SERIOUS;
-    const ok = evaluations.filter((e) => e.valid && e.diff <= ALREADY_GOOD_MARGIN && (bestBlocks || (e.costs.windowBlock ?? 0) < WINDOW_BLOCK_SERIOUS));
+    // AI-31 C4: a table with a pinched empty side (`clearance` is present only with `designRules.tableClearance`) is not "already good" unless the best
+    // candidate is pinched too; the cost alone (1 to 2.2 per side) would sit under the margin and the rule could never replace an existing layout.
+    const bestPinched = (best.costs.clearance ?? 0) > 0;
+    const ok = evaluations.filter((e) => e.valid && e.diff <= ALREADY_GOOD_MARGIN && (bestBlocks || (e.costs.windowBlock ?? 0) < WINDOW_BLOCK_SERIOUS)
+      && (bestPinched || (e.costs.clearance ?? 0) === 0));
     const keeper = ok.sort((x, y) => x.score - y.score || (x.label === 'input' ? -1 : y.label === 'input' ? 1 : 0))[0];
     return { good: !!keeper, label: keeper?.label ?? null, evaluations };
   };

@@ -29,6 +29,8 @@ export interface LayoutContext {
   zoneTypes?: { zoneId: string; roomType: RoomType | null }[];
   openings: { id: string; leadsTo: 'room' | 'outside' | 'unknown'; roomType?: RoomType }[];
   servingSources: { kind: 'kitchenDoor' | 'kitchenRun'; point: Vec2; openingId?: string }[];
+  /** AI-31 C5: set to 'conversation' only when the request asked for a conversation seating intent (`seating.allSeatsView` is then n/a). Absent = tv or auto. */
+  seatingIntent?: 'conversation';
 }
 
 export interface LayoutInput {
