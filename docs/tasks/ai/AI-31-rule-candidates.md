@@ -58,3 +58,15 @@ Each candidate is listed with its existing coverage in the inventory (`AI-31-rul
 3. C6: text only, cheap.
 4. C4 and C5.
 5. C3: needs lighting categories in the solver.
+
+## Round 2 (2026-11-25, after C1-C6)
+
+Owner question on h31-2: should the table stand by the window rather than near the kitchen? Both are sound designs (daylight and view against a short serving route), so this is a preference, not a rule violation.
+
+| # | Candidate | Evidence | Proposed form |
+|---|---|---|---|
+| C7 | A dining table near a window gets daylight. | h31-2: the input had the table by the west window; the generator moves it toward the kitchen (servingPath, owner D1) and the free-floor centre (`centring`). | `dining.daylight`: small cost for the distance from the table to the nearest window. Probe 2026-11-25 (real scorer, 5 cm grid): no valid layout with the table against the window (x <= 1.3: pull-out blocked by the south wall at z 4.8 or walkway < 0.6 m). Window-latitude layouts are valid only with the table end 0.55-1.2 m from the window wall, at +0.6 to +4.8 points; the cheapest, (2.0, 2.85) at +0.62, is the flush-end layout the owner rated worse. A daylight term would therefore bring back a rejected or a cramped layout in h31-2. Parked until a scene with a roomy window spot supports it. |
+| C8 | When two good layouts differ in kind (for example "by the window" against "near the kitchen") and score close, show both to the user instead of picking one. | Owner on h31-2: "kararsız kalıyorum" ("I can't decide"). An interior designer would ask how the household lives. | Assistant/UI work: the proposal card offers two named alternatives. Needs a check of what `DesignCards` / `ApplyFooter` support today. Not a scene-engine rule. |
+| C9 | `tv.screenGlare` judges every seat of the group, not only the main seat. | a-capture-8 (C5 round): the TV faces the east window and an armchair with its back to the window may see glare, but the rule passes. | Extend the glare measure to every seat facing the screen (worst seat or weighted sum). |
+
+Probe side finding (to check): with `dining.tableClearance` active, some poses that `evaluateDiningLayout` scores valid are never emitted by `diningArchetypesWithReasons` (h31-2: (2.0, 2.85) and (2.0, 2.25), both present when only `servingPath` is on). Possibly a pool or dedupe quirk.
