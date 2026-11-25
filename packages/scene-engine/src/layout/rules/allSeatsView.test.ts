@@ -42,9 +42,9 @@ describe('seat view cost', () => {
 });
 
 describe('seating.allSeatsView (AI-31 C5)', () => {
-  it('is a registered shadow rule that needs a TV', () => {
+  it('is a registered rule, active by default (owner rating 2026-11-25), that needs a TV', () => {
     expect(REGISTRY.map((r) => r.id)).toContain('seating.allSeatsView');
-    expect(allSeatsViewRule).toMatchObject({ defaultMode: 'shadow', needs: ['tv'], rooms: ['ANY'] });
+    expect(allSeatsViewRule).toMatchObject({ defaultMode: 'active', needs: ['tv'], rooms: ['ANY'] });
   });
 
   it('U with armchairs at 26 and 45 degrees: cost 0.45 (the 26 degree seat is free), worst seat 45', () => {

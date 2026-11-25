@@ -37,7 +37,7 @@ const plan = (env: Record<string, string>, gen: SeatingGeneration, extra: Partia
 describe('AI-31 T6: planSeatingGroup and a glare-driven TV wall move', () => {
   it('with screenGlare active and the T6 marker, TV_WALL_MOVED commits the winner and records the reason', () => {
     const { result, seen } = plan({ AI_DESIGN_RULES: 'active' }, generation());
-    expect((seen[0] as { designRules?: unknown }).designRules).toEqual({ screenGlare: true });
+    expect((seen[0] as { designRules?: unknown }).designRules).toMatchObject({ screenGlare: true });
     expect(result.committed?.map((i) => i.id)).toEqual(['sofa']);
     expect(result.record).toMatchObject({ outcome: 'COMMITTED', reasons: ['TV_WALL_MOVED_GLARE'], tvWallKept: false, committedIds: ['sofa'] });
     expect(result.record.fallbackReason).toBeUndefined();
@@ -62,7 +62,7 @@ describe('AI-31 T6: planSeatingGroup and a glare-driven TV wall move', () => {
       const { result, seen } = plan(env, generation());
       expect(result.committed, JSON.stringify(env)).toBeUndefined();
       expect(result.record, JSON.stringify(env)).toMatchObject({ outcome: 'FALLBACK', fallbackReason: 'TV_WALL_MOVED', reasons: ['TV_WALL_MOVED'] });
-      expect(JSON.stringify((seen[0] as { designRules?: unknown }).designRules ?? { screenGlare: false })).toBe('{"screenGlare":false}');
+      expect((seen[0] as { designRules?: { screenGlare?: boolean } }).designRules?.screenGlare ?? false).toBe(false);
     }
   });
 

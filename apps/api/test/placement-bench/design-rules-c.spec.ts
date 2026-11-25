@@ -38,9 +38,12 @@ describe('AI-31 C1 orphan coffee table on s31-3', () => {
     expect(rule(r, 'seating.orphanCoffee')).toMatchObject({ mode: 'active', status: 'pass', cost: 0 });
     expect((r.seating as { orphanCoffee?: unknown }).orphanCoffee).toMatchObject({ moved: true });
   });
-  it('shadow (and active without the override): the placement is the flag-only run and the rule reports a penalty', async () => {
+  it('active by default (owner rating 2026-11-25): the global active flag alone moves the coffee table like the override', async () => {
+    expect(poses(await arm('s31-3', ACTIVE))).toBe(poses(await arm('s31-3', COFFEE_ON)));
+  });
+  it('shadow (global shadow, or the rule overridden to shadow): the placement is the flag-only run and the rule reports a penalty', async () => {
     const plain = await arm('s31-3', { AI_SEATING_GROUPS: '1' });
-    for (const env of [SHADOW, ACTIVE, { ...SHADOW, AI_DESIGN_RULES_OVERRIDES: 'seating.orphanCoffee:shadow' }]) {
+    for (const env of [SHADOW, { ...ACTIVE, AI_DESIGN_RULES_OVERRIDES: 'seating.orphanCoffee:shadow' }, { ...SHADOW, AI_DESIGN_RULES_OVERRIDES: 'seating.orphanCoffee:shadow' }]) {
       const r = await arm('s31-3', env);
       expect(poses(r)).toBe(poses(plain));
       expect(rule(r, 'seating.orphanCoffee')).toMatchObject({ mode: 'shadow', status: 'penalty' });
@@ -49,7 +52,7 @@ describe('AI-31 C1 orphan coffee table on s31-3', () => {
   });
   it('a bedroom or office context keeps the pass out even when the rule is active', async () => {
     const scene = scenes().find((s) => s.id === 's31-3')!;
-    const plain = await arm('s31-3', { AI_SEATING_GROUPS: '1', AI_DESIGN_RULES: 'active' });
+    const plain = await arm('s31-3', { AI_SEATING_GROUPS: '1', AI_DESIGN_RULES: 'active', AI_DESIGN_RULES_OVERRIDES: 'seating.orphanCoffee:off' });
     for (const roomType of ['BEDROOM', 'OFFICE'] as const) {
       vi.unstubAllEnvs();
       for (const [k, v] of Object.entries(COFFEE_ON)) vi.stubEnv(k, v);

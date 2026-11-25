@@ -95,7 +95,7 @@ The architect reviewed v1 on 2026-11-24, and v2 applies every required change. v
 - For s31-3: interval z ≈ 1.02..1.89 (table depth 0.62, near edge ≥ 0.42 + 0.6, far edge ≤ 2.8 − 0.1 − 0.6 = 2.1), so the centre is near z 1.45.
 
 **Rule `seating.orphanCoffee`.**
-- `defaultMode: 'shadow'`.
+- `defaultMode: 'shadow'` (changed to `active` on 2026-11-25 after the owner rated s31-3 "better"; see `AI-31-C4-C5-spec.md`).
 - `measure` returns null when a seat exists, and otherwise gives `{ axisOffsetM, betweenTvAndForeign: 0 | 1 }`.
 - `cost = axisOffsetM <= 0.3 && between ? 0 : 1 + axisOffsetM`.
 - Explain: "The coffee table stands in front of the TV, between the screen and the dining group." on a pass. On a penalty, the text names the offset.

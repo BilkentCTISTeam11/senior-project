@@ -29,6 +29,12 @@ const EPS = 1e-6;
 /** Cost of a pinched side: 1 point (the jump is deliberate) plus 2 points per metre the lane falls short of 0.6 m. */
 export const PINCH_BASE_COST = 1;
 export const PINCH_COST_PER_M = 2;
+/** A flush EMPTY end (short side) against a wall: allowed but not free, so a table with both ends open wins where the room has one
+ *  (owner rating h31-2, 2026-11-25: an end flush on the inner wall was "worse"). A long side flush along a wall stays free (DR-B/DR-C). */
+export const FLUSH_END_COST = 1;
+/** Whether a side is a short END of the table: the sides across its longer axis; a square table has none (rotation-independent). */
+export const isTableEnd = (side: string, halfW: number, halfD: number): boolean =>
+  halfW > halfD + 1e-6 ? side === 'EA' || side === 'EB' : halfD > halfW + 1e-6 ? side === 'A' || side === 'B' : false;
 export const pinchCost = (laneM: number): number => PINCH_BASE_COST + Math.max(0, TABLE_LANE_M - laneM) * PINCH_COST_PER_M;
 
 export type TableSide = 'A' | 'B' | 'EA' | 'EB';
@@ -120,6 +126,8 @@ export interface TableClearanceMetrics extends Record<string, number> {
   /** The pinched side with the shortest lane: its lane (m) and whether it is a short end of the table (1) or a long side (0); both 0 when nothing is pinched. */
   worstLaneM: number;
   worstIsEnd: 0 | 1;
+  /** Empty short ends flush against a wall or solid (each costs FLUSH_END_COST). */
+  flushEnds: number;
 }
 
 interface Sized { item: PlacedItem; width: number; depth: number; slug: string }
@@ -165,6 +173,7 @@ export function measureTableClearance(ctx: RuleContext): TableClearanceMetrics |
     laneDeficitM: Math.round(pinched.reduce((sum, x) => sum + (TABLE_LANE_M - x.laneM), 0) * 1000) / 1000,
     worstLaneM: pinched[0]?.laneM ?? 0,
     worstIsEnd: pinched[0] && (pinched[0].side === 'EA' || pinched[0].side === 'EB') ? 1 : 0,
+    flushEnds: sides.filter((x) => x.cls === 'flush' && isTableEnd(x.side, frame.halfW, frame.halfD)).length,
   };
 }
 
@@ -175,11 +184,14 @@ export const tableClearanceRule: RuleSpec<TableClearanceMetrics> = {
   rooms: ['ANY'],
   needs: ['diningTable'],
   measure: measureTableClearance,
-  cost: (m) => m.pinchedSides * PINCH_BASE_COST + m.laneDeficitM * PINCH_COST_PER_M,
+  cost: (m) => m.pinchedSides * PINCH_BASE_COST + m.laneDeficitM * PINCH_COST_PER_M + m.flushEnds * FLUSH_END_COST,
   weight: 1,
   defaultMode: 'shadow',
   source: 'AI-31 C4 (dining table clear of walls: 60 cm lane round it; owner rating h31-2, rulebook circulation)',
   explain: (m, locale) => {
+    if (m.pinchedSides === 0 && m.flushEnds > 0) return locale === 'tr'
+      ? 'Masanın ucu duvara dayalı; orada 60 cm boşluk bırakılırsa etrafından dolaşılabilir.'
+      : "The table's end stands against the wall; 60 cm free there would let people walk round it.";
     if (m.pinchedSides === 0) return locale === 'tr' ? 'Masanın etrafından geçmek için yeterli boşluk var.' : 'There is enough room to walk round the table.';
     const lane = cm(m.worstLaneM);
     if (locale === 'tr') return `Masanın ${m.worstIsEnd ? 'uç' : 'yan'} tarafında duvara ${lane} cm kalıyor; etrafından geçmek için 60 cm gerekir.`;

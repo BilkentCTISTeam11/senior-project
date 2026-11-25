@@ -4,7 +4,7 @@ import type { ProductDims } from '../../validation';
 import { evaluateRules } from './evaluate';
 import { REGISTRY } from './registry';
 import { ctxOf as kitCtx, diningSet, item, PRODUCTS } from './servingTestKit';
-import { pinchCost, sideClearance, tableClearanceRule } from './tableClearance';
+import { FLUSH_END_COST, isTableEnd, pinchCost, sideClearance, tableClearanceRule } from './tableClearance';
 
 const products = new Map(PRODUCTS);
 products.set('board', { productId: 'board', categorySlug: 'tv-unitesi', width: 0.4, depth: 1.2, height: 0.8, anchorType: 'FLOOR', allowedAnchors: ['FLOOR'] } as unknown as ProductDims);
@@ -70,6 +70,25 @@ describe('dining.tableClearance (AI-31 C4)', () => {
     expect(side).toMatchObject({ laneM: 0, cls: 'pinched' });
   });
 
+  it('a flush empty end costs FLUSH_END_COST and explains it; a flush long side is free', () => {
+    const end = run([item('table', 'table', 0.8, 1.5, 0)], rect(4, 3), 'en');
+    expect(end.metrics).toMatchObject({ pinchedSides: 0, flushEnds: 1 });
+    expect(end.cost).toBeCloseTo(FLUSH_END_COST, 9);
+    expect(end.explain).toBe("The table's end stands against the wall; 60 cm free there would let people walk round it.");
+    expect(run([item('table', 'table', 0.8, 1.5, 0)], rect(4, 3), 'tr').explain).toBe('Masanın ucu duvara dayalı; orada 60 cm boşluk bırakılırsa etrafından dolaşılabilir.');
+    const side = run([item('table', 'table', 2, 0.45, 0)], rect(4, 3));
+    expect(side.metrics).toMatchObject({ pinchedSides: 0, flushEnds: 0 });
+    expect(side.cost).toBe(0);
+  });
+
+  it('ends follow the longer axis: a table turned 90 deg or with width < depth has its ends on A/B; a square one has none', () => {
+    expect(isTableEnd('EA', 0.8, 0.45)).toBe(true);
+    expect(isTableEnd('A', 0.8, 0.45)).toBe(false);
+    expect(isTableEnd('A', 0.45, 0.8)).toBe(true);
+    expect(isTableEnd('EB', 0.45, 0.8)).toBe(false);
+    expect(['A', 'B', 'EA', 'EB'].some((x) => isTableEnd(x, 0.5, 0.5))).toBe(false);
+  });
+
   it('a table end against a sideboard stays flush (a stationary solid counts as contact)', () => {
     const room = rect(6, 4);
     const r = run([item('table', 'table', 2, 2, 0), item('board', 'board', 3.0, 2, 0), item('c1', 'chair', 1.6, 1.24, 0), item('c3', 'chair', 1.6, 2.76, Math.PI)], room);
@@ -133,9 +152,9 @@ describe('dining.tableClearance (AI-31 C4)', () => {
     const en = run(h312(2.0), L_ROOM, 'en'), tr = run(h312(2.0), L_ROOM, 'tr');
     expect(en.explain).toBe("The table's end leaves 0 cm to the wall; 60 cm is needed to walk round it.");
     expect(tr.explain).toBe('Masanın uç tarafında duvara 0 cm kalıyor; etrafından geçmek için 60 cm gerekir.');
-    const side = tableClearanceRule.explain!({ pinchedSides: 1, minLaneM: 0.35, laneDeficitM: 0.25, worstLaneM: 0.35, worstIsEnd: 0 }, 'en');
+    const side = tableClearanceRule.explain!({ pinchedSides: 1, minLaneM: 0.35, laneDeficitM: 0.25, worstLaneM: 0.35, worstIsEnd: 0, flushEnds: 0 }, 'en');
     expect(side).toBe("The table's side leaves 35 cm to the wall; 60 cm is needed to walk round it.");
-    expect(tableClearanceRule.explain!({ pinchedSides: 1, minLaneM: 0.35, laneDeficitM: 0.25, worstLaneM: 0.35, worstIsEnd: 0 }, 'tr')).toBe('Masanın yan tarafında duvara 35 cm kalıyor; etrafından geçmek için 60 cm gerekir.');
+    expect(tableClearanceRule.explain!({ pinchedSides: 1, minLaneM: 0.35, laneDeficitM: 0.25, worstLaneM: 0.35, worstIsEnd: 0, flushEnds: 0 }, 'tr')).toBe('Masanın yan tarafında duvara 35 cm kalıyor; etrafından geçmek için 60 cm gerekir.');
   });
 
   it('is skipped without a dining table', () => {

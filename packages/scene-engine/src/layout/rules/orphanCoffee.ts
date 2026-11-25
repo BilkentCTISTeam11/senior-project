@@ -52,7 +52,7 @@ export const orphanCoffeeRule: RuleSpec<OrphanCoffeeMetrics> = {
   measure: measureOrphanCoffee,
   cost: (m) => (m.axisOffsetM <= ORPHAN_AXIS_PASS_M + 1e-9 && m.betweenTvAndForeign === 1 ? 0 : 1 + m.axisOffsetM),
   weight: 1,
-  defaultMode: 'shadow',
+  defaultMode: 'active',
   source: 'AI-31 C1 (coffee table between the TV and the dining group; owner rating round 2026-11-24, s31-3)',
   explain: (m, locale) => {
     const off = m.axisOffsetM.toFixed(2), between = m.betweenTvAndForeign === 1;

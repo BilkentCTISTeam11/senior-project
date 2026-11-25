@@ -164,9 +164,9 @@ describe('seating.orphanCoffee rule', () => {
     const input = { room: r, scene: sceneOf(items), products, fixtures: new Map(), requests: [], relations: { items: [] }, ...(roomType ? { context: { roomType, openings: [], servingSources: [] } } : {}) } as unknown as LayoutInput;
     return evaluateRules({ input, items, caches: createRuleCaches() }, { 'seating.orphanCoffee': 'shadow' }, [orphanCoffeeRule])[0]!;
   };
-  it('is a registered shadow rule', () => {
+  it('is a registered rule, active by default (owner rating 2026-11-25)', () => {
     expect(REGISTRY.map((r) => r.id)).toContain('seating.orphanCoffee');
-    expect(orphanCoffeeRule.defaultMode).toBe('shadow');
+    expect(orphanCoffeeRule.defaultMode).toBe('active');
   });
   it('the solver pose is a penalty that names the offset; the post-pass pose passes', () => {
     const before = evalAt(baseItems());

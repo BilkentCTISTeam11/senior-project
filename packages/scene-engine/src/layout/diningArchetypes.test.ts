@@ -145,6 +145,7 @@ describe('AI-31 C4: designRules.tableClearance (h31-2, the L-shaped room)', () =
     for (const c of g.candidates.slice(0, 5)) {
       expect(c.metrics.pinchedSides).toBe(0);
       expect(c.costs.clearance).toBe(0);
+      expect(c.costs).toHaveProperty('flushEnd');
     }
     const best = g.candidates[0]!, table = best.items.find((i) => i.id === 't')!;
     // the old spot (east end at the inner corner) is not the answer any more: the table moved or turned
@@ -162,10 +163,12 @@ describe('AI-31 C4: designRules.tableClearance (h31-2, the L-shaped room)', () =
     expect(JSON.stringify(diningArchetypesWithReasons(input, { designRules: { servingPath: false, tableClearance: false } }).candidates)).toBe(JSON.stringify(plain.candidates));
     for (const c of plain.candidates) {
       expect(Object.keys(c.costs)).not.toContain('clearance');
+      expect(Object.keys(c.costs)).not.toContain('flushEnd');
       expect(Object.keys(c.metrics)).not.toContain('pinchedSides');
     }
     const now = evaluateDiningLayout(input, items, plain.candidates)!;
     expect(Object.keys(now.costs)).not.toContain('clearance');
+    expect(Object.keys(now.costs)).not.toContain('flushEnd');
     // the old `against` test exempts the end that touches the inner corner
     expect(now.notes).toContain('TABLE_AGAINST_WALL');
     expect(now.costs.symmetry).toBeCloseTo(0, 6);

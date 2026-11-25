@@ -71,7 +71,7 @@ export const allSeatsViewRule: RuleSpec<AllSeatsViewMetrics> = {
   measure: measureAllSeatsView,
   cost: (m) => SEAT_VIEW_COST_PER_DEG * m.excessDeg,
   weight: 1,
-  defaultMode: 'shadow',
+  defaultMode: 'active',
   source: 'AI-31 C5 (every seat sees the TV within 30 deg; owner rating a-capture-8)',
   explain: (m, locale) => {
     const deg = Math.round(m.worstSeatDeg);
