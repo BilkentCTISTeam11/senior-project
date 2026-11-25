@@ -111,7 +111,7 @@ describe('AI-31 T3b design-rule options of the generators', () => {
     for (const AI_DESIGN_RULES of [undefined, '', 'off', 'shadow', 'actvie']) expect(designRuleOptions({ AI_DESIGN_RULES })).toEqual({ seating: {}, dining: {} });
   });
   it('active turns the default guards on (D1: dining.servingPath, tv.screenGlare; seating.allSeatsView since the 2026-11-25 rating)', () => {
-    expect(designRuleOptions({ AI_DESIGN_RULES: 'active' })).toEqual({ seating: { designRules: { screenGlare: true, allSeatsView: true } }, dining: { designRules: { servingPath: true } } });
+    expect(designRuleOptions({ AI_DESIGN_RULES: 'active' })).toEqual({ seating: { designRules: { screenGlare: true, allSeatsView: true } }, dining: { designRules: { servingPath: true, tableClearance: true } } });
   });
   it('AI-31 C2a: rugNoTable is present only when seating.rugCoversSeats is active', () => {
     expect(designRuleOptions({ AI_DESIGN_RULES: 'active', AI_DESIGN_RULES_OVERRIDES: 'seating.rugCoversSeats:active' }).seating)
@@ -122,6 +122,6 @@ describe('AI-31 T3b design-rule options of the generators', () => {
   });
   it('a per-rule override switches one guard off', () => {
     expect(designRuleOptions({ AI_DESIGN_RULES: 'active', AI_DESIGN_RULES_OVERRIDES: 'dining.servingPath:shadow,tv.screenGlare:off' }))
-      .toEqual({ seating: { designRules: { screenGlare: false, allSeatsView: true } }, dining: { designRules: { servingPath: false } } });
+      .toEqual({ seating: { designRules: { screenGlare: false, allSeatsView: true } }, dining: { designRules: { servingPath: false, tableClearance: true } } });
   });
 });

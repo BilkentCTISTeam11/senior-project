@@ -139,7 +139,7 @@ export interface SeatingPlanArgs {
 
 /**
  * AI-31 T3b: the design-rule options of the generators. Only with `AI_DESIGN_RULES=active` (this runs only with `AI_SEATING_GROUPS`, the
- * caller's gate): a rule steers its generator when its own mode is `active` (`dining.servingPath`, `tv.screenGlare` and, since the owner rating of 2026-11-25, `seating.allSeatsView` default to active, the
+ * caller's gate): a rule steers its generator when its own mode is `active` (`dining.servingPath`, `tv.screenGlare` and, since the owner ratings of 2026-11-25, `seating.allSeatsView` and `dining.tableClearance` default to active, the
  * global `shadow` caps them, an override can lower or raise one). Anything else returns `{}`, so a shadow/off run is the old call.
  */
 export function designRuleOptions(env: NodeJS.ProcessEnv = process.env): { seating: Pick<SeatingOptions, 'designRules'>; dining: Pick<DiningOptions, 'designRules'> } {

@@ -186,7 +186,7 @@ export const tableClearanceRule: RuleSpec<TableClearanceMetrics> = {
   measure: measureTableClearance,
   cost: (m) => m.pinchedSides * PINCH_BASE_COST + m.laneDeficitM * PINCH_COST_PER_M + m.flushEnds * FLUSH_END_COST,
   weight: 1,
-  defaultMode: 'shadow',
+  defaultMode: 'active',
   source: 'AI-31 C4 (dining table clear of walls: 60 cm lane round it; owner rating h31-2, rulebook circulation)',
   explain: (m, locale) => {
     if (m.pinchedSides === 0 && m.flushEnds > 0) return locale === 'tr'

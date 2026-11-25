@@ -30,7 +30,7 @@ const h312 = (x: number): PlacedItem[] => [
 describe('dining.tableClearance (AI-31 C4)', () => {
   it('is registered as a shadow rule that needs a dining table', () => {
     expect(REGISTRY.map((r) => r.id)).toContain('dining.tableClearance');
-    expect(tableClearanceRule).toMatchObject({ defaultMode: 'shadow', needs: ['diningTable'], rooms: ['ANY'] });
+    expect(tableClearanceRule).toMatchObject({ defaultMode: 'active', needs: ['diningTable'], rooms: ['ANY'] });
   });
 
   it('h31-2: the east end against the inner corner is pinched with lane 0 and contact about a third', () => {

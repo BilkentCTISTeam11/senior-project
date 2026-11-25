@@ -109,7 +109,7 @@ describe('AI-31 C4/C5 options: conditional keys of designRuleOptions', () => {
     // global shadow (or off) builds no options at all, an override cannot raise a rule there
     expect(designRuleOptions(env('dining.tableClearance:active,seating.allSeatsView:active', 'shadow'))).toEqual({ seating: {}, dining: {} });
     const base = designRuleOptions(env(''));
-    expect(base.dining.designRules).toEqual({ servingPath: true });
+    expect(base.dining.designRules).toEqual({ servingPath: true, tableClearance: true });
     // seating.allSeatsView is active by default since the owner rating of 2026-11-25
     expect(base.seating.designRules).toEqual({ screenGlare: true, allSeatsView: true });
     expect(designRuleOptions(env('seating.allSeatsView:shadow')).seating.designRules).toEqual({ screenGlare: true });
