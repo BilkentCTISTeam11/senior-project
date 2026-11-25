@@ -38,7 +38,7 @@ describe('dining.tableClearance (AI-31 C4)', () => {
     expect(r.status).toBe('penalty');
     expect(r.metrics).toMatchObject({ pinchedSides: 1, minLaneM: 0, worstLaneM: 0, worstIsEnd: 1 });
     expect(r.cost).toBeCloseTo(pinchCost(0), 9);
-    expect(r.cost).toBeCloseTo(2.2, 9);
+    expect(r.cost).toBeCloseTo(3.2, 9);
     const side = by(sideClearance({ centre: [2, 2.25], theta: 0, ...FRAME }, L_ROOM, []), 'EB');
     expect(side).toMatchObject({ laneM: 0, cls: 'pinched' });
     expect(side.contact).toBeGreaterThan(0.3);

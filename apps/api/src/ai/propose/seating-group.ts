@@ -317,7 +317,7 @@ function planDiningGroup(args: SeatingPlanArgs, base: { flag: true; requested: S
     }
     const bestBlocks = (best.costs.windowBlock ?? 0) >= WINDOW_BLOCK_SERIOUS;
     // AI-31 C4: a table with a pinched empty side (`clearance` is present only with `designRules.tableClearance`) is not "already good" unless the best
-    // candidate is pinched too; the cost alone (1 to 2.2 per side) would sit under the margin and the rule could never replace an existing layout.
+    // candidate is pinched too; the cost alone (2 to 3.2 per side) would sit under the margin and the rule could never replace an existing layout.
     const bestPinched = (best.costs.clearance ?? 0) > 0;
     const ok = evaluations.filter((e) => e.valid && e.diff <= ALREADY_GOOD_MARGIN && (bestBlocks || (e.costs.windowBlock ?? 0) < WINDOW_BLOCK_SERIOUS)
       && (bestPinched || (e.costs.clearance ?? 0) === 0));

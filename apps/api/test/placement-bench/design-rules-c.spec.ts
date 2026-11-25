@@ -42,8 +42,9 @@ describe('AI-31 C1 orphan coffee table on s31-3', () => {
     expect(poses(await arm('s31-3', ACTIVE))).toBe(poses(await arm('s31-3', COFFEE_ON)));
   });
   it('shadow (global shadow, or the rule overridden to shadow): the placement is the flag-only run and the rule reports a penalty', async () => {
-    const plain = await arm('s31-3', { AI_SEATING_GROUPS: '1' });
-    for (const env of [SHADOW, { ...ACTIVE, AI_DESIGN_RULES_OVERRIDES: 'seating.orphanCoffee:shadow' }, { ...SHADOW, AI_DESIGN_RULES_OVERRIDES: 'seating.orphanCoffee:shadow' }]) {
+    // the baseline keeps the same dining rules (servingPath moves the table under ACTIVE), only the coffee pass is off
+    const flagOnly = await arm('s31-3', { AI_SEATING_GROUPS: '1' }), activeNoCoffee = await arm('s31-3', { ...ACTIVE, AI_DESIGN_RULES_OVERRIDES: 'seating.orphanCoffee:off' });
+    for (const [env, plain] of [[SHADOW, flagOnly], [{ ...ACTIVE, AI_DESIGN_RULES_OVERRIDES: 'seating.orphanCoffee:shadow' }, activeNoCoffee], [{ ...SHADOW, AI_DESIGN_RULES_OVERRIDES: 'seating.orphanCoffee:shadow' }, flagOnly]] as const) {
       const r = await arm('s31-3', env);
       expect(poses(r)).toBe(poses(plain));
       expect(rule(r, 'seating.orphanCoffee')).toMatchObject({ mode: 'shadow', status: 'penalty' });
@@ -52,8 +53,11 @@ describe('AI-31 C1 orphan coffee table on s31-3', () => {
   });
   it('a bedroom or office context keeps the pass out even when the rule is active', async () => {
     const scene = scenes().find((s) => s.id === 's31-3')!;
-    const plain = await arm('s31-3', { AI_SEATING_GROUPS: '1', AI_DESIGN_RULES: 'active', AI_DESIGN_RULES_OVERRIDES: 'seating.orphanCoffee:off' });
     for (const roomType of ['BEDROOM', 'OFFICE'] as const) {
+      // the baseline is the same room type with the pass off: the dining rules depend on the room type too
+      vi.unstubAllEnvs();
+      for (const [k, v] of Object.entries({ ...ACTIVE, AI_DESIGN_RULES_OVERRIDES: 'seating.orphanCoffee:off' })) vi.stubEnv(k, v);
+      const plain = await runScene({ ...scene, context: { ...scene.context!, roomType } }, true);
       vi.unstubAllEnvs();
       for (const [k, v] of Object.entries(COFFEE_ON)) vi.stubEnv(k, v);
       const r = await runScene({ ...scene, context: { ...scene.context!, roomType } }, true);

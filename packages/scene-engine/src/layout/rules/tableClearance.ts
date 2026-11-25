@@ -26,8 +26,8 @@ export const FLUSH_CONTACT = 0.95;
 const CONTACT_SAMPLES = 20;
 /** The probe strip is inset by this much (m), so a strip that only touches a wall or a neighbour is not blocked by float noise. */
 const EPS = 1e-6;
-/** Cost of a pinched side: 1 point (the jump is deliberate) plus 2 points per metre the lane falls short of 0.6 m. */
-export const PINCH_BASE_COST = 1;
+/** Cost of a pinched side: 2 points (the jump is deliberate; raised from 1 after the owner rated a pinched table worse than a 0.7 m walkway, 2026-11-25) plus 2 points per metre the lane falls short of 0.6 m. */
+export const PINCH_BASE_COST = 2;
 export const PINCH_COST_PER_M = 2;
 /** A flush EMPTY end (short side) against a wall: allowed but not free, so a table with both ends open wins where the room has one
  *  (owner rating h31-2, 2026-11-25: an end flush on the inner wall was "worse"). A long side flush along a wall stays free (DR-B/DR-C). */

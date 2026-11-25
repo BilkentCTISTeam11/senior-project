@@ -40,7 +40,7 @@ import type { LayoutInput } from './types';
  *   doorSwing  a solid item in an enlarged door swing (4)
  *   path       (0.9 - walkway width) * 10 from the real walkway raster
  *   clearance  AI-31 C4, ONLY with `options.designRules.tableClearance`: an EMPTY side whose 0.6 m lane is blocked and that is not flush against the
- *              wall / furniture (rules/tableClearance.ts `sideClearance`) is "pinched": 1 + 2 x (0.6 - lane) points each. With the option a pinched
+ *              wall / furniture (rules/tableClearance.ts `sideClearance`) is "pinched": 2 + 2 x (0.6 - lane) points each. With the option a pinched
  *              side is no longer wall-exempt for symmetry; only a flush one is. Absent = no key, the old `against` test.
  *   flushEnd   AI-31 C4 (same option): an empty short END flush against a wall / solid costs 1 (owner rating h31-2); a flush long side is free.
  *   servingLb / servingPath   AI-31 T3b, ONLY with `options.designRules.servingPath`: `servingLb` is the Euclidean lower bound of the
@@ -394,7 +394,7 @@ export function diningArchetypesWithReasons(input: LayoutInput, options: DiningO
   pool.sort((p, q) => p.score - q.score || p.tie - q.tie);
   const caches = ctx.grids.map(() => new Map<Vec2[], Int32Array>());
   const accepted: DiningCandidate[] = [];
-  let validations = 0;
+  let validations = 0, challenges = 0;
   const near = (p: Pooled, q: DiningCandidate) => {
     const t = q.items.find((i) => i.id === ctx.table.id)!;
     return Math.hypot(p.table.position.x - t.position.x, p.table.position.z - t.position.z) <= 0.6 && Math.abs(Math.sin(p.table.rotationY - t.rotationY)) < 0.1
@@ -402,8 +402,13 @@ export function diningArchetypesWithReasons(input: LayoutInput, options: DiningO
   };
   for (const entry of pool) {
     if (accepted.length === limit || validations > 12 * limit) break;
-    if (accepted.some((q) => near(entry, q))) continue;
-    validations++;
+    // Diversity: one candidate per 0.6 m cluster. The pool score is a lower bound of the final score (path >= 0, servingPath >= servingLb),
+    // so an entry is skipped only when a nearby accepted candidate already scores no worse than that bound; otherwise it is validated and,
+    // if it ends better, replaces its neighbours (AI-31: a narrow-walkway neighbour used to hide a better pose of the same cluster).
+    const nearBy = accepted.filter((q) => near(entry, q));
+    if (nearBy.some((q) => q.score <= entry.score + 1e-9)) continue;
+    // A cluster challenger has its own budget, so one cluster cannot starve the search for other clusters.
+    if (nearBy.length) { if (challenges >= 4 * limit) continue; challenges++; } else validations++;
     const items = [entry.table, ...entry.chairs, ...(entry.rug ? [entry.rug] : [])];
     const width = pathWidth(ctx, items, caches);
     if (width === undefined) { count('walkway'); continue; }
@@ -422,7 +427,10 @@ export function diningArchetypesWithReasons(input: LayoutInput, options: DiningO
       const d = Math.hypot(entry.table.position.x - (w.start[0] + w.dir[0] * t), entry.table.position.z - (w.start[1] + w.dir[1] * t));
       if (d < best) { best = d; wall = index; }
     });
-    accepted.push({ archetype: entry.scored.notes.includes('TABLE_AGAINST_WALL') ? 'against-wall' : 'centred', items, wallIndex: wall, walkwayWidthM: width, costs, score: sum(costs),
+    const score = sum(costs);
+    if (nearBy.some((q) => q.score <= score + 1e-9)) continue;
+    for (const q of nearBy) accepted.splice(accepted.indexOf(q), 1);
+    accepted.push({ archetype: entry.scored.notes.includes('TABLE_AGAINST_WALL') ? 'against-wall' : 'centred', items, wallIndex: wall, walkwayWidthM: width, costs, score,
       metrics, notes: entry.scored.notes, movementTie: entry.tie });
   }
   accepted.sort((p, q) => p.score - q.score || p.movementTie - q.movementTie);

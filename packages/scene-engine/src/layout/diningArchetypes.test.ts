@@ -152,8 +152,25 @@ describe('AI-31 C4: designRules.tableClearance (h31-2, the L-shaped room)', () =
     expect(Math.hypot(table.position.x - 2.0, table.position.z - 2.25) > 0.1 || Math.abs(Math.sin(table.rotationY)) > 0.5).toBe(true);
     const now = evaluateDiningLayout(input, items, g.candidates, on)!;
     expect(now.metrics.pinchedSides).toBe(1);
-    expect(now.costs.clearance).toBeCloseTo(2.2, 6);
+    expect(now.costs.clearance).toBeCloseTo(3.2, 6);
     expect(now.score).toBeGreaterThan(best.score + 2);
+  }, 30_000);
+
+  it('cluster dedupe: no two candidates are within 0.6 m of each other, and no valid shifted pose near the best one scores lower', () => {
+    const g = diningArchetypesWithReasons(input, on);
+    const tableOf = (c: (typeof g.candidates)[number]) => c.items.find((i) => i.id === 't')!;
+    for (let i = 0; i < g.candidates.length; i++) for (let j = i + 1; j < g.candidates.length; j++) {
+      const a = g.candidates[i]!, b = g.candidates[j]!, ta = tableOf(a), tb = tableOf(b);
+      const sameTurn = Math.abs(Math.sin(ta.rotationY - tb.rotationY)) < 0.1;
+      const close = a.items.every((x) => { const y = b.items.find((k) => k.id === x.id); return !!y && Math.hypot(x.position.x - y.position.x, x.position.z - y.position.z) <= 0.6; });
+      expect(sameTurn && close, `${i}/${j}`).toBe(false);
+    }
+    const best = g.candidates[0]!;
+    for (const [dx, dz] of [[0.2, 0], [-0.2, 0], [0, 0.2], [0, -0.2], [0.4, 0], [-0.4, 0], [0, 0.4], [0, -0.4]]) {
+      const moved = best.items.map((i) => ({ ...i, position: { ...i.position, x: i.position.x + dx, z: i.position.z + dz } }));
+      const ev = evaluateDiningLayout(input, moved, g.candidates, on);
+      if (ev?.valid) expect(ev.score, `${dx},${dz}`).toBeGreaterThanOrEqual(best.score - 1e-9);
+    }
   }, 30_000);
 
   it('without the option nothing changes: no clearance key, no pinched metric, the same notes, and an explicit false option is the same', () => {
