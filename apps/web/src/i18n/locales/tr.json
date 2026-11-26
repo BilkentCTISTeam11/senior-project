@@ -5585,7 +5585,7 @@
         "widthsHidden": "Bazı genişlikler bu bölüme uymuyor",
         "widthsWhy": "Nedenleri göster",
         "summary": "{{m}} m · {{cm}} cm · {{count}} bölüm",
-        "estimateLine": "Tahmini {{low}}–{{high}}",
+        "estimateLine": "Tahmini\n{{low}}–{{high}}",
         "noInterior": "Bu bölümün içi yok; boyutunu Ölçüler sekmesinden değiştirebilirsin.",
         "addSection": "Bölüm ekle",
         "removeSection": "Bu bölümü sil",

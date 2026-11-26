@@ -5592,7 +5592,7 @@
         "widthsHidden": "Some widths don't fit this section",
         "widthsWhy": "Show the reasons",
         "summary": "{{m}} m · {{cm}} cm · {{count}} section(s)",
-        "estimateLine": "Estimate {{low}}–{{high}}",
+        "estimateLine": "Estimate\n{{low}}–{{high}}",
         "noInterior": "This section has no interior; change its size on the Size tab.",
         "addSection": "Add section",
         "removeSection": "Delete this section",
