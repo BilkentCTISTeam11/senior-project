@@ -4,19 +4,22 @@ import CoreImage
 import ImageIO
 import SceneKit
 import UIKit
+import Vision
 
-// OC-12 S4 (docs/tasks/capture/OC-12-measured-skeleton.md, plan rule 39 d): a test-stack-only screen that records, for a
-// product standing in place, keyframes the server fit (S5) measures from. Each keyframe is taken on a tap and stores:
-// - NNN.jpg: `ARFrame.capturedImage` as JPEG in the sensor's own (landscape) orientation, never rotated and with no EXIF
-//   orientation, long edge <= 1920, quality 0.85;
-// - NNN.depth / NNN.conf: the raw LiDAR `sceneDepth` map (Float32 metres, little-endian, row-major) and its confidence
-//   (UInt8 0-2), copied with RoomDepthMap.copy. Raw, not `smoothedSceneDepth`: the smoothed map blends earlier frames
-//   and blurs thin parts' edges, which the fit measures; the server can still filter by the confidence;
-// - in manifest.json: intrinsics [fx, fy, cx, cy] in the written JPEG's pixels, `ARFrame.camera.transform`
-//   (camera-to-world, ARKit camera axes: +x right, +y up, -z forward in the sensor image), the image and depth sizes,
-//   and `ARFrame.timestamp` (seconds of device uptime).
-// A keyframe is accepted only while tracking is normal and a depth map is present. JS shows the entry only with
-// EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE=1. Nothing about the frames is logged; no upload here (S5).
+// OC-12 S4R-2 (docs/tasks/capture/OC-12-measured-skeleton.md §12.1, plan rule 39 d): the test-stack guided product
+// capture on a LiDAR iPhone. Its own ARKit camera (no Apple Object Capture model):
+// - The floor comes from ARKit's horizontal plane detection (a `.floor` plane when classified, else the lowest one).
+// - A tap raycasts to the product; Vision's `VNGenerateForegroundInstanceMaskRequest` (iOS 17) cuts the instance under the
+//   product's projected centre from a preview frame about twice a second.
+// - The mask's high-confidence LiDAR points above the floor give the product's box (ProductCaptureMath.swift); with weak
+//   depth and a typed size, the declared box stands at the tapped point.
+// - About five times a second the session sends signals to JS (`onProductCaptureSignals`): tracking, angular rate,
+//   light and exposure, the box, the camera relative to it, the mask's place in the frame and the sharpness. JS's rule
+//   engine (objectCapture/guidance.ts) answers with the guidance line and asks for a still.
+// - A still is `ARSession.captureHighResolutionFrame` (one at a time), or the preview frame when that fails
+//   (`image.source: preview`). Its depth is the still's own `sceneDepth` or, when the still has none, the current
+//   preview frame's with that frame's own pose. The still's mask and Laplacian sharpness are computed on the writer queue.
+// Files go only through ProductDepthCaptureStore (manifest v2). Nothing about the frames is logged; no upload here.
 
 enum ProductDepthOutcome {
   case finished([String: Any])
@@ -46,26 +49,168 @@ func productDepthColumnMajor(_ m: simd_float4x4) -> [Double] {
   [m.columns.0, m.columns.1, m.columns.2, m.columns.3].flatMap { [Double($0.x), Double($0.y), Double($0.z), Double($0.w)] }
 }
 
-/// One tapped frame's inputs for the writer queue: the retained camera image (not the ARFrame) and plain numbers.
-private final class ProductDepthKeyframe: @unchecked Sendable {
-  let index: Int
+enum ProductCaptureCadence {
+  /// Signals to JS at most this often (s).
+  static let signalInterval: TimeInterval = 0.2
+  /// A Vision pass on a preview frame at most this often (s); Apple calls the request resource-intensive.
+  static let visionInterval: TimeInterval = 0.5
+  static let sharpnessEdge = 320
+  /// The instance under the product's projected centre, or the nearest one within this share of the mask's long side.
+  static let labelRadiusShare = 0.04
+}
+
+/// A label map of the foreground instances of one image (sensor orientation), row-major, 0 = background.
+struct ProductCaptureInstances {
+  let labels: [UInt8]
+  let width: Int
+  let height: Int
+}
+
+/// Vision's foreground instances of a camera image; nil before iOS 17 or when Vision finds none.
+func productCaptureInstances(_ buffer: CVPixelBuffer) -> ProductCaptureInstances? {
+  guard #available(iOS 17.0, *) else { return nil }
+  let request = VNGenerateForegroundInstanceMaskRequest()
+  let handler = VNImageRequestHandler(cvPixelBuffer: buffer, orientation: .up, options: [:])
+  guard (try? handler.perform([request])) != nil, let observation = request.results?.first else { return nil }
+  let mask = observation.instanceMask
+  guard CVPixelBufferLockBaseAddress(mask, .readOnly) == kCVReturnSuccess else { return nil }
+  defer { CVPixelBufferUnlockBaseAddress(mask, .readOnly) }
+  let width = CVPixelBufferGetWidth(mask), height = CVPixelBufferGetHeight(mask), row = CVPixelBufferGetBytesPerRow(mask)
+  guard CVPixelBufferGetPixelFormatType(mask) == kCVPixelFormatType_OneComponent8, width > 0, height > 0,
+    let base = CVPixelBufferGetBaseAddress(mask)?.assumingMemoryBound(to: UInt8.self) else { return nil }
+  var labels = [UInt8](repeating: 0, count: width * height)
+  for y in 0..<height { for x in 0..<width { labels[y * width + x] = base[y * row + x] } }
+  return ProductCaptureInstances(labels: labels, width: width, height: height)
+}
+
+/// The instance's label under an image point given in the camera image's pixels (`imageSize`), 0 when none.
+func productCaptureLabel(_ instances: ProductCaptureInstances, at point: (u: Double, v: Double), imageSize: CGSize) -> UInt8 {
+  guard imageSize.width > 0, imageSize.height > 0 else { return 0 }
+  let x = point.u / Double(imageSize.width) * Double(instances.width), y = point.v / Double(imageSize.height) * Double(instances.height)
+  let radius = Int((ProductCaptureCadence.labelRadiusShare * Double(max(instances.width, instances.height))).rounded())
+  return productCaptureLabel(at: (x, y), labels: instances.labels, width: instances.width, height: instances.height, radius: radius)
+}
+
+/// The Laplacian sharpness of a camera image's luma plane (bi-planar YCbCr, as ARKit gives); nil for another format.
+func productCaptureSharpness(_ buffer: CVPixelBuffer) -> Double? {
+  let format = CVPixelBufferGetPixelFormatType(buffer)
+  guard format == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange || format == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+    CVPixelBufferLockBaseAddress(buffer, .readOnly) == kCVReturnSuccess else { return nil }
+  defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+  let width = CVPixelBufferGetWidthOfPlane(buffer, 0), height = CVPixelBufferGetHeightOfPlane(buffer, 0)
+  let row = CVPixelBufferGetBytesPerRowOfPlane(buffer, 0)
+  guard let base = CVPixelBufferGetBaseAddressOfPlane(buffer, 0)?.assumingMemoryBound(to: UInt8.self), height > 0 else { return nil }
+  let plane = UnsafeBufferPointer(start: base, count: row * (height - 1) + width)
+  guard let grey = productCaptureGrey(plane, width: width, height: height, bytesPerRow: row, maxEdge: ProductCaptureCadence.sharpnessEdge)
+  else { return nil }
+  return laplacianVariance(grey.grey, width: grey.width, height: grey.height)
+}
+
+/// The depth points of the instance `label` (the label map scaled over the depth map: both cover the whole image).
+func productCaptureInstancePoints(_ depth: RoomDepthMap, instances: ProductCaptureInstances, label: UInt8, intrinsics: [Double],
+                                  transform: [Double]) -> [SIMD3<Double>] {
+  productCapturePoints(depth: depth.depth, confidence: depth.confidence, width: depth.width, height: depth.height, intrinsics: intrinsics,
+                       transform: transform) { u, v in
+    let x = min(instances.width - 1, (u * instances.width) / depth.width), y = min(instances.height - 1, (v * instances.height) / depth.height)
+    return instances.labels[y * instances.width + x] == label
+  }
+}
+
+private func productCaptureVector(_ m: simd_float4x4) -> SIMD3<Double> {
+  SIMD3(Double(m.columns.3.x), Double(m.columns.3.y), Double(m.columns.3.z))
+}
+
+private func productCaptureBoxCentre(_ box: ProductCaptureBox) -> SIMD3<Double> { SIMD3(box.centre[0], box.centre[1], box.centre[2]) }
+
+private func productCaptureTracking(_ state: ARCamera.TrackingState) -> (state: String, reason: String?) {
+  switch state {
+  case .normal: return ("normal", nil)
+  case .notAvailable: return ("not_available", nil)
+  case .limited(let reason):
+    switch reason {
+    case .initializing: return ("limited", "initializing")
+    case .relocalizing: return ("limited", "relocalizing")
+    case .excessiveMotion: return ("limited", "excessive_motion")
+    case .insufficientFeatures: return ("limited", "insufficient_features")
+    @unknown default: return ("limited", nil)
+    }
+  }
+}
+
+/// One preview frame's numbers for a Vision pass: the retained camera image (not the ARFrame) and a depth copy.
+private final class ProductCaptureVisionInput: @unchecked Sendable {
   let image: CVPixelBuffer
-  let imageResolution: CGSize
-  let depth: RoomDepthMap
+  let imageSize: CGSize
+  let intrinsics: [Double]
+  let depth: RoomDepthMap?
+  let depthIntrinsics: [Double]
+  let transform: [Double]
+  let camera: SIMD3<Double>
+  let target: SIMD3<Double>?
+  let floorY: Double?
+  let previousYaw: Double?
+
+  init(image: CVPixelBuffer, imageSize: CGSize, intrinsics: [Double], depth: RoomDepthMap?, depthIntrinsics: [Double], transform: [Double],
+       camera: SIMD3<Double>, target: SIMD3<Double>?, floorY: Double?, previousYaw: Double?) {
+    self.image = image; self.imageSize = imageSize; self.intrinsics = intrinsics; self.depth = depth; self.depthIntrinsics = depthIntrinsics
+    self.transform = transform; self.camera = camera; self.target = target; self.floorY = floorY; self.previousYaw = previousYaw
+  }
+}
+
+private struct ProductCaptureVisionResult {
+  let box: ProductCaptureBox?
+  let placement: (coverage: Double, margin: Double)?
+  let sharpness: Double?
+}
+
+/// What a requested still is: its target, role and part, and whether the auto-shutter asked for it.
+struct ProductCaptureStillRequest {
+  let target: String
+  let role: String
+  let part: String?
+  let auto: Bool
+
+  init?(_ value: [String: Any]) {
+    guard let target = value["target"] as? String, let role = value["role"] as? String, let auto = value["auto"] as? Bool else { return nil }
+    let part = value["part"] as? String
+    guard (target == "manual" && (role == "view" || role == "closeup"))
+      || (role == "view" && ProductCaptureVocabulary.viewTargets.contains(target))
+      || (role == "closeup" && ProductCaptureVocabulary.closeupTargets.contains(target)),
+      part.map(ProductCaptureVocabulary.isPart) ?? true else { return nil }
+    self.target = target; self.role = role; self.part = part; self.auto = auto
+  }
+}
+
+/// One still's inputs for the writer queue: the retained image and plain numbers.
+private final class ProductCaptureStill: @unchecked Sendable {
+  let index: Int
+  let segment: Int
+  let request: ProductCaptureStillRequest
+  let image: CVPixelBuffer
+  let highResolution: Bool
+  let imageSize: CGSize
   let intrinsics: simd_float3x3
-  let transform: simd_float4x4
-  let timestamp: TimeInterval
+  let transform: [Double]
+  let timestamp: Double
+  let depth: RoomDepthMap?
+  let depthIntrinsics: [Double]
+  let depthTransform: [Double]
+  let depthTimestamp: Double
   let light: (ambientIntensity: Double, colorTemperature: Double)?
   let exposure: (durationS: Double, offsetEV: Double)?
+  let boxCentre: SIMD3<Double>?
 
-  init(index: Int, image: CVPixelBuffer, imageResolution: CGSize, depth: RoomDepthMap, intrinsics: simd_float3x3,
-       transform: simd_float4x4, timestamp: TimeInterval, light: (ambientIntensity: Double, colorTemperature: Double)?,
-       exposure: (durationS: Double, offsetEV: Double)?) {
-    self.index = index; self.image = image; self.imageResolution = imageResolution; self.depth = depth
-    self.intrinsics = intrinsics; self.transform = transform; self.timestamp = timestamp; self.light = light; self.exposure = exposure
+  init(index: Int, segment: Int, request: ProductCaptureStillRequest, image: CVPixelBuffer, highResolution: Bool, imageSize: CGSize,
+       intrinsics: simd_float3x3, transform: [Double], timestamp: Double, depth: RoomDepthMap?, depthIntrinsics: [Double],
+       depthTransform: [Double], depthTimestamp: Double, light: (ambientIntensity: Double, colorTemperature: Double)?,
+       exposure: (durationS: Double, offsetEV: Double)?, boxCentre: SIMD3<Double>?) {
+    self.index = index; self.segment = segment; self.request = request; self.image = image; self.highResolution = highResolution
+    self.imageSize = imageSize; self.intrinsics = intrinsics; self.transform = transform; self.timestamp = timestamp; self.depth = depth
+    self.depthIntrinsics = depthIntrinsics; self.depthTransform = depthTransform; self.depthTimestamp = depthTimestamp
+    self.light = light; self.exposure = exposure; self.boxCentre = boxCentre
   }
 
-  /// Encodes and writes the three files; nil when anything fails.
+  /// Encodes and writes the still's files; nil when anything fails.
   func write(to folder: URL, context: CIContext) -> ProductCaptureFrameRecord? {
     let sourceWidth = CVPixelBufferGetWidth(image), sourceHeight = CVPixelBufferGetHeight(image)
     let size = productDepthImageSize(width: sourceWidth, height: sourceHeight)
@@ -79,19 +224,30 @@ private final class ProductDepthKeyframe: @unchecked Sendable {
     let quality = CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String)
     guard let jpeg = context.jpegRepresentation(of: picture, colorSpace: space, options: [quality: ProductDepthLimits.jpegQuality])
     else { return nil }
-    // The intrinsics refer to the camera image; ARKit reports its resolution, which equals the buffer's size.
-    let source = imageResolution.width > 0 ? imageResolution : CGSize(width: sourceWidth, height: sourceHeight)
-    let pose = productDepthColumnMajor(transform)
-    let depthRecord = ProductCaptureDepthRecord(width: depth.width, height: depth.height,
-      intrinsics: productDepthIntrinsics(intrinsics, from: source, to: depth.width, depth.height), transform: pose,
-      timestamp: timestamp, hasConfidence: depth.confidence != nil)
-    let record = ProductCaptureFrameRecord(index: index, segment: 0, role: "view", target: "manual", part: nil,
-      imageWidth: size.width, imageHeight: size.height, highResolution: false, depth: depthRecord, maskWidth: nil, maskHeight: nil,
-      intrinsics: productDepthIntrinsics(intrinsics, from: source, to: size.width, size.height), transform: pose,
-      light: light, exposure: exposure, sharpness: 0, timestamp: timestamp, auto: false)
+    let source = imageSize.width > 0 ? imageSize : CGSize(width: sourceWidth, height: sourceHeight)
+    let intrinsicsWritten = productDepthIntrinsics(intrinsics, from: source, to: size.width, size.height)
+    // The mask: Vision on the still, the instance under the box centre projected with the still's own camera.
+    var mask: (mask: [UInt8], width: Int, height: Int)?
+    if let centre = boxCentre, let instances = productCaptureInstances(image),
+      let point = productCaptureProject(centre, transform: transform, intrinsics: productDepthIntrinsics(intrinsics, from: source,
+                                                                                                       to: Int(source.width), Int(source.height))) {
+      let label = productCaptureLabel(instances, at: point, imageSize: source)
+      if label != 0 {
+        mask = productCaptureMask(labels: instances.labels, width: instances.width, height: instances.height, label: label,
+                                  maxEdge: ProductDepthLimits.maxMaskEdge)
+      }
+    }
+    let depthRecord = depth.map {
+      ProductCaptureDepthRecord(width: $0.width, height: $0.height, intrinsics: depthIntrinsics, transform: depthTransform,
+                                timestamp: depthTimestamp, hasConfidence: $0.confidence != nil)
+    }
+    let record = ProductCaptureFrameRecord(index: index, segment: segment, role: request.role, target: request.target, part: request.part,
+      imageWidth: size.width, imageHeight: size.height, highResolution: highResolution, depth: depthRecord, maskWidth: mask?.width,
+      maskHeight: mask?.height, intrinsics: intrinsicsWritten, transform: transform, light: light, exposure: exposure,
+      sharpness: productCaptureSharpness(image) ?? 0, timestamp: timestamp, auto: request.auto)
     guard record.isValid,
-      (try? ProductDepthCaptureStore.writeFrame(in: folder, index: index, jpeg: jpeg, depth: depth.depth,
-                                                confidence: depth.confidence, mask: nil)) != nil else { return nil }
+      (try? ProductDepthCaptureStore.writeFrame(in: folder, index: index, jpeg: jpeg, depth: depth?.depth, confidence: depth?.confidence,
+                                                mask: mask?.mask)) != nil else { return nil }
     return record
   }
 }
@@ -108,29 +264,33 @@ private enum ProductDepthEnd {
   }
 }
 
-/// The capture screen: the camera preview, a counter, "Kare al", "Bitir" and "Vazgeç". The ending is always settled
-/// on the main thread behind the last write: "Vazgeç" removes the folder and resolves `{status: "cancelled"}`; "Bitir"
-/// and an interruption (background, session interruption or failure, module teardown) keep the frames written so far
-/// behind a manifest and resolve `{status: "finished", captureId, frameCount, endReason}`; an ending with no frame
-/// removes the folder and rejects (INTERRUPTED, or STORAGE_FAILED when a write failed). No folder outlives the host
-/// without a manifest except after a killed app, which the store's prune removes.
+/// The capture screen: the camera preview, the guidance line and the plan's progress (both set by JS), and the
+/// buttons "Deklanşör" (manual still), "Çekilmedi" (this target is not shot), "Bitir" and "Vazgeç". A tap on the
+/// preview picks the product. The ending is settled on the main thread behind the last write: "Vazgeç" removes the
+/// folder and resolves `{status: "cancelled"}`; "Bitir" and an interruption keep the frames behind a manifest and resolve
+/// `{status: "finished", captureId, frameCount, endReason}`; an ending with no frame removes the folder and rejects.
 @MainActor
 final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate {
   private let labels: [String: String]
-  private let header: ProductCaptureHeader
+  private var header: ProductCaptureHeader
   private let store: ProductDepthCaptureStore
   private let folder: URL
+  private let segment: Int
+  private let onEvent: (String, [String: Any]) -> Void
   private var captureId: String { header.captureId }
   private var completion: ((ProductDepthOutcome) -> Void)?
   private let queue = DispatchQueue(label: "com.keyif.product-depth", qos: .userInitiated)
+  private let visionQueue = DispatchQueue(label: "com.keyif.product-depth.vision", qos: .utility)
   private let context = CIContext()
   private let sceneView = ARSCNView()
-  private let counter = UILabel()
-  private let takeButton = UIButton(type: .system)
+  private let guidance = UILabel()
+  private let progress = UILabel()
+  private let shutterButton = UIButton(type: .system)
+  private let notShotButton = UIButton(type: .system)
   private let finishButton = UIButton(type: .system)
   private let cancelButton = UIButton(type: .system)
-  private var frames: [ProductCaptureFrameRecord] = []
-  private var writing = false
+  private var frames: [[String: Any]]
+  private var capturing = false
   private var trackingNormal = false
   private var started = false
   private var ended = false
@@ -138,9 +298,27 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate {
   private var sceneObserver: NSObjectProtocol?
   private var previousIdleTimerDisabled: Bool?
 
-  init(labels: [String: String], header: ProductCaptureHeader, store: ProductDepthCaptureStore, folder: URL,
+  // The session's findings.
+  private var floorY: Double?
+  private var floorClassified = false
+  private var seed: SIMD3<Double>?
+  private var box: ProductCaptureBox?
+  private var boxSource: String?
+  private var placement: (coverage: Double, margin: Double)?
+  private var placementAt: TimeInterval?
+  private var sharpness: Double?
+  private var visionBusy = false
+  /// Vision passes since the pick that found no depth box; after three, a typed size stands in (§12.1.3).
+  private var visionMisses = 0
+  private var lastVisionAt: TimeInterval = 0
+  private var lastSignalAt: TimeInterval = 0
+  private var lastPose: (transform: [Double], timestamp: TimeInterval)?
+
+  init(labels: [String: String], header: ProductCaptureHeader, store: ProductDepthCaptureStore, folder: URL, segment: Int = 0,
+       frames: [[String: Any]] = [], onEvent: @escaping (String, [String: Any]) -> Void,
        completion: @escaping (ProductDepthOutcome) -> Void) {
-    self.labels = labels; self.header = header; self.store = store; self.folder = folder; self.completion = completion
+    self.labels = labels; self.header = header; self.store = store; self.folder = folder; self.segment = segment
+    self.frames = frames; self.onEvent = onEvent; self.completion = completion
     super.init(nibName: nil, bundle: nil)
   }
 
@@ -152,20 +330,28 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate {
     view.backgroundColor = .black
     sceneView.translatesAutoresizingMaskIntoConstraints = false
     sceneView.automaticallyUpdatesLighting = false
-    sceneView.isAccessibilityElement = false
+    sceneView.isAccessibilityElement = true
+    sceneView.accessibilityLabel = captureLabel(labels, "pickProduct")
+    sceneView.accessibilityTraits = .allowsDirectInteraction
+    sceneView.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(previewTapped(_:))))
     view.addSubview(sceneView)
 
-    counter.translatesAutoresizingMaskIntoConstraints = false
-    counter.textColor = .white
-    counter.font = .preferredFont(forTextStyle: .headline)
-    counter.adjustsFontForContentSizeCategory = true
-    counter.textAlignment = .center
-    counter.backgroundColor = UIColor.black.withAlphaComponent(0.55)
-    counter.layer.cornerRadius = 8
-    counter.layer.masksToBounds = true
-    counter.accessibilityTraits = .updatesFrequently
+    for (label, style) in [(guidance, UIFont.TextStyle.title3), (progress, UIFont.TextStyle.subheadline)] {
+      label.translatesAutoresizingMaskIntoConstraints = false
+      label.textColor = .white
+      label.font = .preferredFont(forTextStyle: style)
+      label.adjustsFontForContentSizeCategory = true
+      label.numberOfLines = 0
+      label.textAlignment = .center
+      label.backgroundColor = UIColor.black.withAlphaComponent(0.55)
+      label.layer.cornerRadius = 8
+      label.layer.masksToBounds = true
+    }
+    guidance.accessibilityTraits = .updatesFrequently
+    guidance.text = captureLabel(labels, "pickProduct")
 
-    for (button, key, prominent) in [(cancelButton, "cancel", false), (takeButton, "takeFrame", true), (finishButton, "finish", false)] {
+    for (button, key, prominent) in [(cancelButton, "cancel", false), (notShotButton, "notShot", false),
+                                     (shutterButton, "shutter", true), (finishButton, "finish", false)] {
       var configuration: UIButton.Configuration = prominent ? .borderedProminent() : .bordered()
       configuration.title = captureLabel(labels, key)
       configuration.buttonSize = .large
@@ -175,28 +361,35 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate {
       button.titleLabel?.adjustsFontForContentSizeCategory = true
     }
     cancelButton.addTarget(self, action: #selector(cancelTapped), for: .touchUpInside)
-    takeButton.addTarget(self, action: #selector(takeTapped), for: .touchUpInside)
+    notShotButton.addTarget(self, action: #selector(notShotTapped), for: .touchUpInside)
+    shutterButton.addTarget(self, action: #selector(shutterTapped), for: .touchUpInside)
     finishButton.addTarget(self, action: #selector(finishTapped), for: .touchUpInside)
 
-    let buttons = UIStackView(arrangedSubviews: [cancelButton, takeButton, finishButton])
+    let top = UIStackView(arrangedSubviews: [guidance, progress])
+    top.axis = .vertical
+    top.spacing = 8
+    top.translatesAutoresizingMaskIntoConstraints = false
+    let buttons = UIStackView(arrangedSubviews: [cancelButton, notShotButton, shutterButton, finishButton])
     buttons.axis = .horizontal
     buttons.distribution = .fillEqually
-    buttons.spacing = 12
-    let controls = UIStackView(arrangedSubviews: [counter, buttons])
-    controls.axis = .vertical
-    controls.spacing = 12
-    controls.translatesAutoresizingMaskIntoConstraints = false
-    view.addSubview(controls)
+    buttons.spacing = 8
+    buttons.translatesAutoresizingMaskIntoConstraints = false
+    view.addSubview(top)
+    view.addSubview(buttons)
     let guide = view.safeAreaLayoutGuide
     NSLayoutConstraint.activate([
       sceneView.topAnchor.constraint(equalTo: view.topAnchor),
       sceneView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
       sceneView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
       sceneView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-      controls.leadingAnchor.constraint(equalTo: guide.leadingAnchor, constant: 16),
-      controls.trailingAnchor.constraint(equalTo: guide.trailingAnchor, constant: -16),
-      controls.bottomAnchor.constraint(equalTo: guide.bottomAnchor, constant: -16),
-      counter.heightAnchor.constraint(greaterThanOrEqualToConstant: 36),
+      top.leadingAnchor.constraint(equalTo: guide.leadingAnchor, constant: 16),
+      top.trailingAnchor.constraint(equalTo: guide.trailingAnchor, constant: -16),
+      top.topAnchor.constraint(equalTo: guide.topAnchor, constant: 12),
+      guidance.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
+      buttons.leadingAnchor.constraint(equalTo: guide.leadingAnchor, constant: 12),
+      buttons.trailingAnchor.constraint(equalTo: guide.trailingAnchor, constant: -12),
+      buttons.bottomAnchor.constraint(equalTo: guide.bottomAnchor, constant: -12),
+      buttons.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
     ])
     updateControls()
   }
@@ -215,6 +408,11 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate {
     UIApplication.shared.isIdleTimerDisabled = true
     let configuration = ARWorldTrackingConfiguration()
     configuration.frameSemantics = [.sceneDepth]
+    configuration.planeDetection = [.horizontal]
+    // The video format whose stills captureHighResolutionFrame can take at full resolution (iOS 16+).
+    if let format = ARWorldTrackingConfiguration.recommendedVideoFormatForHighResolutionFrameCapturing {
+      configuration.videoFormat = format
+    }
     sceneView.session.delegate = self
     sceneView.session.run(configuration, options: [.resetTracking, .removeExistingAnchors])
   }
@@ -224,46 +422,104 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate {
     if !ended && (isBeingDismissed || presentingViewController == nil) { interrupt() }
   }
 
-  // MARK: - Controls
+  // MARK: - JS
 
-  private func updateControls() {
-    let count = frames.count
-    counter.text = " " + captureLabel(labels, "frames").replacingOccurrences(of: "{n}", with: "\(count)/\(ProductDepthLimits.maxFrames)") + " "
-    takeButton.isEnabled = !ended && started && trackingNormal && !writing && count < ProductDepthLimits.maxFrames
-    finishButton.isEnabled = !ended && !writing && count > 0
-    cancelButton.isEnabled = !ended
+  /// The line and the plan's progress from JS's rule engine (`setProductCaptureGuidance`); a changed line is announced.
+  func setGuidance(_ state: [String: Any]) {
+    guard !ended else { return }
+    if let line = state["line"] as? String, line != guidance.text {
+      guidance.text = line
+      UIAccessibility.post(notification: .announcement, argument: line)
+    }
+    if let text = state["progress"] as? String { progress.text = text }
+    if let enabled = state["notShotEnabled"] as? Bool { notShotButton.isEnabled = enabled && !ended }
   }
 
-  @objc private func takeTapped() {
-    guard !ended, !writing, frames.count < ProductDepthLimits.maxFrames, let frame = sceneView.session.currentFrame,
-      case .normal = frame.camera.trackingState, let sceneDepth = frame.sceneDepth,
-      let depth = RoomDepthMap.copy(depth: sceneDepth.depthMap, confidence: sceneDepth.confidenceMap) else { return }
-    let keyframe = ProductDepthKeyframe(index: frames.count, image: frame.capturedImage,
-      imageResolution: frame.camera.imageResolution, depth: depth, intrinsics: frame.camera.intrinsics,
-      transform: frame.camera.transform, timestamp: frame.timestamp,
-      light: frame.lightEstimate.map { (Double($0.ambientIntensity), Double($0.ambientColorTemperature)) },
-      exposure: (Double(frame.camera.exposureDuration), Double(frame.camera.exposureOffset)))
-    writing = true
+  /// The not-shot targets so far (JS keeps the plan); the manifest carries them.
+  func setNotShot(_ targets: [String]) -> Bool {
+    var next = header
+    next.notShot = targets
+    guard next.isValid else { return false }
+    header = next
+    return true
+  }
+
+  /// One still, one at a time: rejects BUSY while one is in flight, NOT_READY without normal tracking, FULL at 40.
+  func captureStill(_ request: ProductCaptureStillRequest, completion: @escaping (Result<[String: Any], ProductCaptureStillError>) -> Void) {
+    guard !ended else { completion(.failure(.notReady)); return }
+    guard !capturing else { completion(.failure(.busy)); return }
+    guard frames.count < ProductDepthLimits.maxFrames else { completion(.failure(.full)); return }
+    guard trackingNormal, sceneView.session.currentFrame != nil else { completion(.failure(.notReady)); return }
+    capturing = true
     updateControls()
-    let folder = self.folder, context = self.context
-    queue.async {
-      let record = autoreleasepool { keyframe.write(to: folder, context: context) }
+    sceneView.session.captureHighResolutionFrame { [weak self] still, _ in
       DispatchQueue.main.async {
-        MainActor.assumeIsolated { self.frameWritten(record) }
+        MainActor.assumeIsolated { self?.stillArrived(still, request: request, completion: completion) }
       }
     }
   }
 
-  private func frameWritten(_ record: ProductCaptureFrameRecord?) {
-    writing = false
-    if let record { frames.append(record) }
-    if ended { return }
-    if record == nil { end(.storage); return }
-    updateControls()
-    UIAccessibility.post(notification: .announcement, argument: counter.text)
+  private func stillArrived(_ still: ARFrame?, request: ProductCaptureStillRequest,
+                            completion: @escaping (Result<[String: Any], ProductCaptureStillError>) -> Void) {
+    guard !ended, let preview = sceneView.session.currentFrame else {
+      capturing = false; completion(.failure(.notReady)); return
+    }
+    let frame = still ?? preview
+    // The still's own depth when it has one, else the preview frame's with that frame's own pose.
+    let depthFrame = frame.sceneDepth != nil ? frame : preview
+    let depth = depthFrame.sceneDepth.flatMap { RoomDepthMap.copy(depth: $0.depthMap, confidence: $0.confidenceMap) }
+    let depthIntrinsics = depth.map { productDepthIntrinsics(depthFrame.camera.intrinsics, from: depthFrame.camera.imageResolution, to: $0.width, $0.height) } ?? []
+    let input = ProductCaptureStill(index: frames.count, segment: segment, request: request, image: frame.capturedImage,
+      highResolution: still != nil, imageSize: frame.camera.imageResolution, intrinsics: frame.camera.intrinsics,
+      transform: productDepthColumnMajor(frame.camera.transform), timestamp: frame.timestamp, depth: depth, depthIntrinsics: depthIntrinsics,
+      depthTransform: productDepthColumnMajor(depthFrame.camera.transform), depthTimestamp: depthFrame.timestamp,
+      light: frame.lightEstimate.map { (Double($0.ambientIntensity), Double($0.ambientColorTemperature)) },
+      exposure: (Double(frame.camera.exposureDuration), Double(frame.camera.exposureOffset)), boxCentre: box.map(productCaptureBoxCentre))
+    let folder = self.folder, context = self.context
+    queue.async {
+      let record = autoreleasepool { input.write(to: folder, context: context) }
+      DispatchQueue.main.async {
+        MainActor.assumeIsolated { self.stillWritten(record, completion: completion) }
+      }
+    }
   }
 
-  @objc private func finishTapped() { if !frames.isEmpty { end(.finished) } }
+  private func stillWritten(_ record: ProductCaptureFrameRecord?, completion: (Result<[String: Any], ProductCaptureStillError>) -> Void) {
+    capturing = false
+    guard let record else {
+      completion(.failure(.storage))
+      if !ended { end(.storage) }
+      return
+    }
+    frames.append(record.json)
+    updateControls()
+    completion(.success(["index": record.index, "target": record.target, "role": record.role, "highResolution": record.highResolution,
+                         "depth": record.depth != nil, "mask": record.maskWidth != nil, "sharpness": record.sharpness,
+                         "frameCount": frames.count]))
+  }
+
+  // MARK: - Controls
+
+  private func updateControls() {
+    shutterButton.isEnabled = !ended && started && trackingNormal && !capturing && frames.count < ProductDepthLimits.maxFrames
+    finishButton.isEnabled = !ended && !capturing && !frames.isEmpty
+    cancelButton.isEnabled = !ended
+  }
+
+  @objc private func previewTapped(_ gesture: UITapGestureRecognizer) {
+    guard !ended else { return }
+    let point = gesture.location(in: sceneView)
+    guard let query = sceneView.raycastQuery(from: point, allowing: .estimatedPlane, alignment: .any),
+      let hit = sceneView.session.raycast(query).first else { return }
+    seed = productCaptureVector(hit.worldTransform)
+    // A new product: its box is found again, with its front towards the camera.
+    box = nil; boxSource = nil; placement = nil; placementAt = nil; visionMisses = 0
+    onEvent("onProductCaptureAction", ["action": "productPicked"])
+  }
+
+  @objc private func shutterTapped() { if !ended { onEvent("onProductCaptureAction", ["action": "shutter"]) } }
+  @objc private func notShotTapped() { if !ended { onEvent("onProductCaptureAction", ["action": "notShot"]) } }
+  @objc private func finishTapped() { if !frames.isEmpty && !capturing { end(.finished) } }
   @objc private func cancelTapped() { end(.cancelled) }
 
   /// Background, a session interruption or failure, module teardown or an unexpected dismissal.
@@ -296,7 +552,9 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate {
       complete(.failure(kind == .storage ? "STORAGE_FAILED" : "INTERRUPTED"))
       return
     }
-    guard let manifest = productCaptureManifest(header, frames: frames.map { $0.json }),
+    var finished = header
+    finished.box = box
+    guard let manifest = productCaptureManifest(finished, frames: frames),
       (try? ProductDepthCaptureStore.writeManifest(in: folder, manifest)) != nil else {
       release(discard: true)
       complete(.failure("STORAGE_FAILED"))
@@ -331,18 +589,128 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate {
     release(discard: true)
   }
 
-  // MARK: - ARSessionDelegate (main queue by default; hop explicitly anyway)
+  // MARK: - The live session
 
-  nonisolated func session(_ session: ARSession, cameraDidChangeTrackingState camera: ARCamera) {
-    let normal: Bool
-    if case .normal = camera.trackingState { normal = true } else { normal = false }
-    DispatchQueue.main.async { [weak self] in
-      MainActor.assumeIsolated {
-        guard let self, !self.ended else { return }
-        self.trackingNormal = normal
-        self.updateControls()
+  private func planesChanged(_ anchors: [ARAnchor]) {
+    for case let plane as ARPlaneAnchor in anchors where plane.alignment == .horizontal {
+      let y = Double(plane.transform.columns.3.y) + Double(plane.center.y)
+      let isFloor = ARPlaneAnchor.isClassificationSupported && plane.classification == .floor
+      // A classified floor wins; otherwise the lowest horizontal plane (a table top is higher).
+      if isFloor && (!floorClassified || y < (floorY ?? .infinity)) { floorY = y; floorClassified = true }
+      else if !floorClassified && y < (floorY ?? .infinity) { floorY = y }
+    }
+  }
+
+  private func frameUpdated(_ frame: ARFrame) {
+    guard !ended else { return }
+    let now = frame.timestamp
+    if now - lastVisionAt >= ProductCaptureCadence.visionInterval && !visionBusy && (seed != nil || box != nil) {
+      startVision(frame)
+    }
+    guard now - lastSignalAt >= ProductCaptureCadence.signalInterval else { return }
+    let transform = productDepthColumnMajor(frame.camera.transform)
+    let rate = lastPose.flatMap { productCaptureAngularRate($0.transform, transform, dt: now - $0.timestamp) }
+    lastPose = (transform, now)
+    lastSignalAt = now
+    let tracking = productCaptureTracking(frame.camera.trackingState)
+    let camera = productCaptureVector(frame.camera.transform)
+    let forward = SIMD3(-Double(frame.camera.transform.columns.2.x), -Double(frame.camera.transform.columns.2.y),
+                        -Double(frame.camera.transform.columns.2.z))
+    if box == nil, visionMisses >= 3, let seed, let floorY, let declared = header.declared {
+      box = productCaptureDeclaredBox(seed: seed, floorY: floorY, declared: declared, viewer: camera)
+      boxSource = box == nil ? nil : "declared"
+    }
+    var signals: [String: Any] = [
+      "tracking": tracking.state, "trackingReason": tracking.reason.map { $0 as Any } ?? NSNull(),
+      "angularRate": rate.map { $0 as Any } ?? NSNull(),
+      "ambientIntensity": frame.lightEstimate.map { Double($0.ambientIntensity) as Any } ?? NSNull(),
+      "colorTemperature": frame.lightEstimate.map { Double($0.ambientColorTemperature) as Any } ?? NSNull(),
+      "exposureDurationS": Double(frame.camera.exposureDuration), "exposureOffsetEV": Double(frame.camera.exposureOffset),
+      "floorFound": floorY != nil, "productPicked": seed != nil, "capturing": capturing, "frameCount": frames.count,
+      "maskCoverage": placement.map { $0.coverage as Any } ?? NSNull(), "maskMargin": placement.map { $0.margin as Any } ?? NSNull(),
+      "maskAgeS": placementAt.map { (now - $0) as Any } ?? NSNull(), "sharpness": sharpness.map { $0 as Any } ?? NSNull(),
+      "timestamp": now, "box": NSNull(), "pose": NSNull(), "aim": NSNull(), "declaredDifference": NSNull(),
+    ]
+    if let box {
+      var json = box.json
+      json["source"] = boxSource ?? "depth"
+      signals["box"] = json
+      if let pose = productCapturePose(camera: camera, box: box) {
+        signals["pose"] = ["azimuth": pose.azimuth, "elevation": pose.elevation, "distance": pose.distance]
+      }
+      if let aim = productCaptureAim(camera: camera, forward: forward, target: productCaptureBoxCentre(box)) {
+        signals["aim"] = ["pitch": aim.pitch, "yaw": aim.yaw]
+      }
+      if let declared = header.declared, boxSource == "depth" {
+        let d = productCaptureDeclaredDifference(measured: box.size, declared: declared)
+        signals["declaredDifference"] = ["width": d.width, "depth": d.depth, "height": d.height, "disagrees": d.disagrees]
       }
     }
+    if trackingNormal != (tracking.state == "normal") {
+      trackingNormal = tracking.state == "normal"
+      updateControls()
+    }
+    onEvent("onProductCaptureSignals", signals)
+  }
+
+  private func startVision(_ frame: ARFrame) {
+    lastVisionAt = frame.timestamp
+    let imageSize = frame.camera.imageResolution
+    let depth = frame.sceneDepth.flatMap { RoomDepthMap.copy(depth: $0.depthMap, confidence: $0.confidenceMap) }
+    let input = ProductCaptureVisionInput(image: frame.capturedImage, imageSize: imageSize,
+      intrinsics: productDepthIntrinsics(frame.camera.intrinsics, from: imageSize, to: Int(imageSize.width), Int(imageSize.height)),
+      depth: depth, depthIntrinsics: depth.map { productDepthIntrinsics(frame.camera.intrinsics, from: imageSize, to: $0.width, $0.height) } ?? [],
+      transform: productDepthColumnMajor(frame.camera.transform), camera: productCaptureVector(frame.camera.transform),
+      target: box.map(productCaptureBoxCentre) ?? seed, floorY: floorY, previousYaw: box?.yaw)
+    visionBusy = true
+    let timestamp = frame.timestamp
+    visionQueue.async {
+      let result = autoreleasepool { () -> ProductCaptureVisionResult in
+        let sharpness = productCaptureSharpness(input.image)
+        guard let target = input.target, let instances = productCaptureInstances(input.image),
+          let point = productCaptureProject(target, transform: input.transform, intrinsics: input.intrinsics) else {
+          return ProductCaptureVisionResult(box: nil, placement: nil, sharpness: sharpness)
+        }
+        let label = productCaptureLabel(instances, at: point, imageSize: input.imageSize)
+        guard label != 0 else { return ProductCaptureVisionResult(box: nil, placement: nil, sharpness: sharpness) }
+        let binary = instances.labels.map { $0 == label ? UInt8(255) : 0 }
+        let placement = productCaptureMaskPlacement(binary, width: instances.width, height: instances.height)
+        var box: ProductCaptureBox?
+        if let depth = input.depth, let floorY = input.floorY {
+          let points = productCaptureInstancePoints(depth, instances: instances, label: label, intrinsics: input.depthIntrinsics,
+                                                    transform: input.transform)
+          box = productCaptureBox(points: points, floorY: floorY, viewer: input.camera, previousYaw: input.previousYaw)
+        }
+        return ProductCaptureVisionResult(box: box, placement: placement, sharpness: sharpness)
+      }
+      DispatchQueue.main.async {
+        MainActor.assumeIsolated { self.visionFinished(result, at: timestamp) }
+      }
+    }
+  }
+
+  private func visionFinished(_ result: ProductCaptureVisionResult, at timestamp: TimeInterval) {
+    visionBusy = false
+    guard !ended else { return }
+    sharpness = result.sharpness
+    placement = result.placement
+    placementAt = result.placement == nil ? nil : timestamp
+    if let found = result.box { box = found; boxSource = "depth"; visionMisses = 0 } else if box == nil { visionMisses += 1 }
+  }
+
+  // MARK: - ARSessionDelegate (main queue by default)
+
+  nonisolated func session(_ session: ARSession, didUpdate frame: ARFrame) {
+    // Called on the main queue (no delegateQueue is set). The frame is read here and never kept.
+    MainActor.assumeIsolated { self.frameUpdated(frame) }
+  }
+
+  nonisolated func session(_ session: ARSession, didAdd anchors: [ARAnchor]) {
+    MainActor.assumeIsolated { self.planesChanged(anchors) }
+  }
+
+  nonisolated func session(_ session: ARSession, didUpdate anchors: [ARAnchor]) {
+    MainActor.assumeIsolated { self.planesChanged(anchors) }
   }
 
   nonisolated func sessionWasInterrupted(_ session: ARSession) {
@@ -354,8 +722,22 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate {
   }
 }
 
+enum ProductCaptureStillError: Error {
+  case busy, notReady, full, storage, invalidArgument
+  var code: String {
+    switch self {
+    case .busy: return "BUSY"
+    case .notReady: return "NOT_READY"
+    case .full: return "FULL"
+    case .storage: return "STORAGE_FAILED"
+    case .invalidArgument: return "INVALID_ARGUMENT"
+    }
+  }
+}
+
 /// Bridge lifecycle for startProductDepthCapture, as HomeCapturePresenter: camera authorisation, scene activation,
-/// the capture folder, full-screen presentation and a 2 s settle safety net.
+/// the capture folder, full-screen presentation and a 2 s settle safety net. While the host is up, JS reaches it through
+/// `setGuidance`, `setNotShot` and `captureStill`.
 @MainActor
 final class ProductDepthCapturePresenter {
   private var host: ProductDepthCaptureHost?
@@ -368,12 +750,12 @@ final class ProductDepthCapturePresenter {
   init(presenter: @escaping () -> UIViewController?) { self.presenter = presenter }
 
   func start(labels: [String: String], options: [String: Any], ownerKey: String, store: ProductDepthCaptureStore,
-             completion: @escaping (ProductDepthOutcome) -> Void) {
+             onEvent: @escaping (String, [String: Any]) -> Void, completion: @escaping (ProductDepthOutcome) -> Void) {
     self.completion = completion
     guard isProductDepthCaptureSupported() else { finish(.failure("UNSUPPORTED")); return }
     let authorization = AVCaptureDevice.authorizationStatus(for: .video)
     guard authorization != .denied && authorization != .restricted else { finish(.failure("CAMERA_DENIED")); return }
-    let present = { [weak self] in self?.present(labels: labels, options: options, ownerKey: ownerKey, store: store) }
+    let present = { [weak self] in self?.present(labels: labels, options: options, ownerKey: ownerKey, store: store, onEvent: onEvent) }
     if authorization == .notDetermined {
       AVCaptureDevice.requestAccess(for: .video) { [weak self] granted in
         DispatchQueue.main.async {
@@ -388,7 +770,15 @@ final class ProductDepthCapturePresenter {
     }
   }
 
-  private func present(labels: [String: String], options: [String: Any], ownerKey: String, store: ProductDepthCaptureStore) {
+  func setGuidance(_ state: [String: Any]) { host?.setGuidance(state) }
+  func setNotShot(_ targets: [String]) -> Bool { host?.setNotShot(targets) ?? false }
+  func captureStill(_ request: ProductCaptureStillRequest, completion: @escaping (Result<[String: Any], ProductCaptureStillError>) -> Void) {
+    guard let host else { completion(.failure(.notReady)); return }
+    host.captureStill(request, completion: completion)
+  }
+
+  private func present(labels: [String: String], options: [String: Any], ownerKey: String, store: ProductDepthCaptureStore,
+                       onEvent: @escaping (String, [String: Any]) -> Void) {
     guard let presenter = presenter(), let scene = presenter.viewIfLoaded?.window?.windowScene, !finishing,
       !presenter.isBeingDismissed, !presenter.isBeingPresented else { finish(.failure("INTERRUPTED")); return }
     sceneActivation.wait(for: scene) { [weak self, weak presenter] foreground in
@@ -402,7 +792,7 @@ final class ProductDepthCapturePresenter {
           self.finish(.failure("INVALID_ARGUMENT")); return
         }
         guard let folder = try? store.create(ownerKey, captureId: captureId) else { self.finish(.failure("STORAGE_FAILED")); return }
-        let host = ProductDepthCaptureHost(labels: labels, header: header, store: store, folder: folder) { [weak self] outcome in
+        let host = ProductDepthCaptureHost(labels: labels, header: header, store: store, folder: folder, onEvent: onEvent) { [weak self] outcome in
           self?.finish(outcome)
         }
         self.host = host

@@ -1,0 +1,248 @@
+import Foundation
+import simd
+
+// OC-12 S4R-2 (docs/tasks/capture/OC-12-measured-skeleton.md §12.1.3-12.1.6): the guided product capture's pure
+// arithmetic, no camera, no file and no UI, so tests/ProductCaptureMathTests.swift runs it on the host.
+// World metres, ARKit axes (y up). The product frame: front +z, right +x, up +y; `yaw` turns product +z to world
+// (sin yaw, 0, cos yaw), so product +x is world (cos yaw, 0, -sin yaw).
+
+enum ProductCaptureMathLimits {
+  /// Points this close above the floor are the floor (as `FLOOR_CLEARANCE` in packages/photo-model/src/fit/depth.ts).
+  static let floorClearance = 0.01
+  /// Depth used for the box: 0.2-4 m, high confidence only (as depth.ts).
+  static let minDepth: Float = 0.2
+  static let maxDepth: Float = 4
+  static let minConfidence: UInt8 = 2
+  /// Fewer points than this make no box (*assumption*, D6).
+  static let minBoxPoints = 40
+  /// The box's extents are the 2nd-98th percentiles of the points, so a few stray pixels do not grow it.
+  static let lowPercentile = 0.02
+  static let highPercentile = 0.98
+  /// A measured size more than this share off the declared one is asked about at once (§12.1.3).
+  static let declaredTolerance = 0.03
+}
+
+/// The angle (radians) in [-pi, pi).
+func productCaptureWrap(_ angle: Double) -> Double {
+  var a = angle.truncatingRemainder(dividingBy: 2 * .pi)
+  if a >= .pi { a -= 2 * .pi }
+  if a < -.pi { a += 2 * .pi }
+  return a
+}
+
+/// The value at share `p` (0-1) of the sorted list (nearest rank); nil when empty.
+func productCapturePercentile(_ sorted: [Double], _ p: Double) -> Double? {
+  guard !sorted.isEmpty else { return nil }
+  let rank = Int((p * Double(sorted.count - 1)).rounded())
+  return sorted[min(max(rank, 0), sorted.count - 1)]
+}
+
+/// Product-frame coordinates (x right, z front) of a world offset from the box centre.
+func productCaptureLocal(_ offset: SIMD3<Double>, yaw: Double) -> (x: Double, y: Double, z: Double) {
+  (offset.x * cos(yaw) - offset.z * sin(yaw), offset.y, offset.x * sin(yaw) + offset.z * cos(yaw))
+}
+
+/// Of the four yaws that describe the same rectangle (yaw + k * 90°), the one whose front points most towards `viewer`
+/// (the camera when the product was tapped); with `previous`, the one nearest it instead, so the front never flips
+/// while the box is re-found. Returns the yaw and whether width and depth swap against the rectangle's first axis.
+func productCaptureFrontYaw(_ yaw: Double, centre: SIMD3<Double>, viewer: SIMD3<Double>?, previous: Double?) -> (yaw: Double, swapped: Bool) {
+  let candidates = (0..<4).map { k in (yaw: productCaptureWrap(yaw + Double(k) * .pi / 2), swapped: k % 2 == 1) }
+  if let previous {
+    return candidates.min { abs(productCaptureWrap($0.yaw - previous)) < abs(productCaptureWrap($1.yaw - previous)) }!
+  }
+  guard let viewer else { return candidates[0] }
+  let toViewer = SIMD2(viewer.x - centre.x, viewer.z - centre.z)
+  return candidates.max { simd_dot(SIMD2(sin($0.yaw), cos($0.yaw)), toViewer) < simd_dot(SIMD2(sin($1.yaw), cos($1.yaw)), toViewer) }!
+}
+
+/// The product's box from its points: those more than `floorClearance` above `floorY`; the footprint is the
+/// least-area rectangle seen from above (1° steps over 90°, percentile extents), the height runs from the floor to the
+/// points' 98th percentile. The front faces `viewer` on the first estimate and stays nearest `previousYaw` after. Nil
+/// with too few points.
+func productCaptureBox(points: [SIMD3<Double>], floorY: Double, viewer: SIMD3<Double>?, previousYaw: Double?) -> ProductCaptureBox? {
+  let above = points.filter { $0.x.isFinite && $0.y.isFinite && $0.z.isFinite && $0.y > floorY + ProductCaptureMathLimits.floorClearance }
+  guard above.count >= ProductCaptureMathLimits.minBoxPoints else { return nil }
+  let lo = ProductCaptureMathLimits.lowPercentile, hi = ProductCaptureMathLimits.highPercentile
+  var best: (area: Double, angle: Double, a: (Double, Double), b: (Double, Double))?
+  for step in 0..<90 {
+    let angle = Double(step) * .pi / 180
+    // The rectangle's first axis is world (cos angle, 0, -sin angle) and its second (sin angle, 0, cos angle).
+    let us = above.map { $0.x * cos(angle) - $0.z * sin(angle) }.sorted()
+    let vs = above.map { $0.x * sin(angle) + $0.z * cos(angle) }.sorted()
+    guard let u0 = productCapturePercentile(us, lo), let u1 = productCapturePercentile(us, hi),
+      let v0 = productCapturePercentile(vs, lo), let v1 = productCapturePercentile(vs, hi) else { return nil }
+    let area = (u1 - u0) * (v1 - v0)
+    if best == nil || area < best!.area - 1e-12 { best = (area, angle, (u0, u1), (v0, v1)) }
+  }
+  guard let rect = best else { return nil }
+  let ys = above.map { $0.y }.sorted()
+  guard let top = productCapturePercentile(ys, hi) else { return nil }
+  let height = top - floorY
+  let u = (rect.a.0 + rect.a.1) / 2, v = (rect.b.0 + rect.b.1) / 2
+  // Back from the rectangle's frame to world: x = u cos + v sin, z = -u sin + v cos.
+  let centre = SIMD3(u * cos(rect.angle) + v * sin(rect.angle), floorY + height / 2, -u * sin(rect.angle) + v * cos(rect.angle))
+  let front = productCaptureFrontYaw(rect.angle, centre: centre, viewer: viewer, previous: previousYaw)
+  let first = rect.a.1 - rect.a.0, second = rect.b.1 - rect.b.0
+  // With yaw = angle the product's x (width) is the rectangle's first axis and z (depth) its second.
+  let size = ProductCaptureSize(width: front.swapped ? second : first, depth: front.swapped ? first : second, height: height)
+  let box = ProductCaptureBox(centre: [centre.x, centre.y, centre.z], size: size, yaw: front.yaw, floorY: floorY)
+  return box.isValid ? box : nil
+}
+
+/// A box of the declared size standing on the floor at `seed` (the tapped point), its front towards `viewer`: the box
+/// when the product's depth is too weak (chrome, glass, black) but its size was typed.
+func productCaptureDeclaredBox(seed: SIMD3<Double>, floorY: Double, declared: ProductCaptureSize, viewer: SIMD3<Double>) -> ProductCaptureBox? {
+  let yaw = atan2(viewer.x - seed.x, viewer.z - seed.z)
+  let box = ProductCaptureBox(centre: [seed.x, floorY + declared.height / 2, seed.z], size: declared, yaw: yaw, floorY: floorY)
+  return box.isValid ? box : nil
+}
+
+/// The camera relative to the product (§12.1.5): azimuth from the front axis (0 front, +90 the product's right side,
+/// -90 its left, ±180 the back), elevation above the box centre and the distance to it. Degrees and metres.
+struct ProductCapturePose: Equatable {
+  let azimuth: Double
+  let elevation: Double
+  let distance: Double
+}
+
+func productCapturePose(camera: SIMD3<Double>, box: ProductCaptureBox) -> ProductCapturePose? {
+  guard box.isValid, camera.x.isFinite, camera.y.isFinite, camera.z.isFinite else { return nil }
+  let centre = SIMD3(box.centre[0], box.centre[1], box.centre[2])
+  let local = productCaptureLocal(camera - centre, yaw: box.yaw)
+  let horizontal = (local.x * local.x + local.z * local.z).squareRoot()
+  let distance = simd_length(camera - centre)
+  guard distance > 1e-6 else { return nil }
+  return ProductCapturePose(azimuth: atan2(local.x, local.z) * 180 / .pi, elevation: atan2(local.y, horizontal) * 180 / .pi,
+                            distance: distance)
+}
+
+/// How far the camera must turn to look at the box centre, in degrees: `pitch` > 0 when the centre is above the view's
+/// middle (tilt up), `yaw` > 0 when it is to the right. `forward` is the camera's viewing direction (its -z).
+func productCaptureAim(camera: SIMD3<Double>, forward: SIMD3<Double>, target: SIMD3<Double>) -> (pitch: Double, yaw: Double)? {
+  let to = target - camera
+  guard simd_length(to) > 1e-6, simd_length(forward) > 1e-6 else { return nil }
+  let pitchOf = { (v: SIMD3<Double>) in atan2(v.y, (v.x * v.x + v.z * v.z).squareRoot()) }
+  let headingOf = { (v: SIMD3<Double>) in atan2(v.x, -v.z) }
+  return ((pitchOf(to) - pitchOf(forward)) * 180 / .pi, productCaptureWrap(headingOf(to) - headingOf(forward)) * 180 / .pi)
+}
+
+/// The rotation between two camera-to-world matrices (column-major 16 numbers) per second, in degrees; nil when `dt`
+/// is not positive or a matrix is malformed.
+func productCaptureAngularRate(_ previous: [Double], _ current: [Double], dt: Double) -> Double? {
+  guard previous.count == 16, current.count == 16, dt > 0, dt.isFinite else { return nil }
+  let r = { (m: [Double]) in simd_double3x3(SIMD3(m[0], m[1], m[2]), SIMD3(m[4], m[5], m[6]), SIMD3(m[8], m[9], m[10])) }
+  let delta = r(current) * r(previous).transpose
+  let trace = delta[0][0] + delta[1][1] + delta[2][2]
+  let angle = acos(min(1, max(-1, (trace - 1) / 2)))
+  return angle * 180 / .pi / dt
+}
+
+/// A world point seen by a camera: pixel coordinates in an image of `width` x `height` with intrinsics [fx, fy, cx, cy]
+/// in that image's pixels; nil behind the camera.
+func productCaptureProject(_ point: SIMD3<Double>, transform: [Double], intrinsics: [Double]) -> (u: Double, v: Double)? {
+  guard transform.count == 16, intrinsics.count == 4 else { return nil }
+  let m = simd_double4x4(SIMD4(transform[0], transform[1], transform[2], transform[3]), SIMD4(transform[4], transform[5], transform[6], transform[7]),
+                         SIMD4(transform[8], transform[9], transform[10], transform[11]), SIMD4(transform[12], transform[13], transform[14], transform[15]))
+  let c = m.inverse * SIMD4(point.x, point.y, point.z, 1)
+  guard c.z < -1e-6 else { return nil }
+  return (intrinsics[0] * c.x / -c.z + intrinsics[2], intrinsics[1] * -c.y / -c.z + intrinsics[3])
+}
+
+/// The world points of a depth map (row-major metres, `width` x `height`) whose pixel `keep` accepts: high confidence,
+/// 0.2-4 m. `intrinsics` are in depth pixels, `transform` camera-to-world column-major; every `step`-th pixel.
+func productCapturePoints(depth: [Float], confidence: [UInt8]?, width: Int, height: Int, intrinsics: [Double], transform: [Double],
+                          step: Int = 1, keep: (Int, Int) -> Bool) -> [SIMD3<Double>] {
+  guard width > 0, height > 0, depth.count == width * height, confidence.map({ $0.count == width * height }) ?? true,
+    intrinsics.count == 4, intrinsics[0] > 0, intrinsics[1] > 0, transform.count == 16, step > 0 else { return [] }
+  let m = transform
+  var out: [SIMD3<Double>] = []
+  for v in stride(from: 0, to: height, by: step) {
+    for u in stride(from: 0, to: width, by: step) {
+      let i = v * width + u
+      let d = depth[i]
+      guard d >= ProductCaptureMathLimits.minDepth, d <= ProductCaptureMathLimits.maxDepth else { continue }
+      if let confidence, confidence[i] < ProductCaptureMathLimits.minConfidence { continue }
+      guard keep(u, v) else { continue }
+      let z = Double(d)
+      let x = (Double(u) + 0.5 - intrinsics[2]) / intrinsics[0] * z
+      let y = -(Double(v) + 0.5 - intrinsics[3]) / intrinsics[1] * z
+      out.append(SIMD3(m[0] * x + m[4] * y + m[8] * -z + m[12], m[1] * x + m[5] * y + m[9] * -z + m[13], m[2] * x + m[6] * y + m[10] * -z + m[14]))
+    }
+  }
+  return out
+}
+
+/// Where a binary mask (row-major, nonzero = product) lies in its frame: the share of pixels set, and the margin, the
+/// smallest gap between the mask's bounding box and a frame edge as a share of that side (0 when it touches an edge).
+/// Nil when no pixel is set.
+func productCaptureMaskPlacement(_ mask: [UInt8], width: Int, height: Int) -> (coverage: Double, margin: Double)? {
+  guard width > 0, height > 0, mask.count == width * height else { return nil }
+  var minX = width, minY = height, maxX = -1, maxY = -1, count = 0
+  for y in 0..<height {
+    for x in 0..<width where mask[y * width + x] != 0 {
+      count += 1
+      minX = min(minX, x); maxX = max(maxX, x); minY = min(minY, y); maxY = max(maxY, y)
+    }
+  }
+  guard count > 0 else { return nil }
+  let margins = [Double(minX) / Double(width), Double(width - 1 - maxX) / Double(width),
+                 Double(minY) / Double(height), Double(height - 1 - maxY) / Double(height)]
+  return (Double(count) / Double(width * height), margins.min()!)
+}
+
+/// A label map (row-major, `width` x `height`) reduced to a 0/255 mask of `label` with its long edge at most `maxEdge`
+/// (nearest neighbour). Nil for a malformed map.
+func productCaptureMask(labels: [UInt8], width: Int, height: Int, label: UInt8, maxEdge: Int) -> (mask: [UInt8], width: Int, height: Int)? {
+  guard width > 0, height > 0, labels.count == width * height, maxEdge > 0, label != 0 else { return nil }
+  let scale = min(1, Double(maxEdge) / Double(max(width, height)))
+  let w = max(1, Int((Double(width) * scale).rounded())), h = max(1, Int((Double(height) * scale).rounded()))
+  var out = [UInt8](repeating: 0, count: w * h)
+  for y in 0..<h {
+    let sy = min(height - 1, Int((Double(y) + 0.5) * Double(height) / Double(h)))
+    for x in 0..<w {
+      let sx = min(width - 1, Int((Double(x) + 0.5) * Double(width) / Double(w)))
+      if labels[sy * width + sx] == label { out[y * w + x] = 255 }
+    }
+  }
+  return (out, w, h)
+}
+
+/// The instance label at a pixel of a label map, or the label nearest to it within `radius` pixels; 0 when none.
+func productCaptureLabel(at point: (x: Double, y: Double), labels: [UInt8], width: Int, height: Int, radius: Int) -> UInt8 {
+  guard width > 0, height > 0, labels.count == width * height, point.x.isFinite, point.y.isFinite else { return 0 }
+  let px = Int(point.x.rounded(.down)), py = Int(point.y.rounded(.down))
+  let x0 = max(0, px - radius), x1 = min(width - 1, px + radius), y0 = max(0, py - radius), y1 = min(height - 1, py + radius)
+  guard radius >= 0, x0 <= x1, y0 <= y1 else { return 0 }
+  var best: (distance: Int, label: UInt8)?
+  for y in y0...y1 {
+    for x in x0...x1 {
+      let label = labels[y * width + x]
+      guard label != 0 else { continue }
+      let d = (x - px) * (x - px) + (y - py) * (y - py)
+      if d <= radius * radius && (best == nil || d < best!.distance) { best = (d, label) }
+    }
+  }
+  return best?.label ?? 0
+}
+
+/// Per axis, the measured size's share off the declared one (|measured - declared| / declared), and whether any axis is
+/// more than 3 % off (§12.1.3).
+func productCaptureDeclaredDifference(measured: ProductCaptureSize, declared: ProductCaptureSize) -> (width: Double, depth: Double, height: Double, disagrees: Bool) {
+  let share = { (m: Double, d: Double) in abs(m - d) / d }
+  let w = share(measured.width, declared.width), d = share(measured.depth, declared.depth), h = share(measured.height, declared.height)
+  return (w, d, h, [w, d, h].contains { $0 > ProductCaptureMathLimits.declaredTolerance })
+}
+
+/// A grey copy of a luma plane (one byte a pixel, `bytesPerRow` a row) at most `maxEdge` on its long side, for the
+/// Laplacian sharpness (`laplacianVariance`, CaptureUtilities.swift). Nearest neighbour; nil for a malformed plane.
+func productCaptureGrey(_ plane: UnsafeBufferPointer<UInt8>, width: Int, height: Int, bytesPerRow: Int, maxEdge: Int) -> (grey: [UInt8], width: Int, height: Int)? {
+  guard width > 0, height > 0, bytesPerRow >= width, plane.count >= bytesPerRow * (height - 1) + width, maxEdge > 0 else { return nil }
+  let scale = min(1, Double(maxEdge) / Double(max(width, height)))
+  let w = max(3, Int((Double(width) * scale).rounded())), h = max(3, Int((Double(height) * scale).rounded()))
+  var out = [UInt8](repeating: 0, count: w * h)
+  for y in 0..<h {
+    let row = min(height - 1, y * height / h) * bytesPerRow
+    for x in 0..<w { out[y * w + x] = plane[row + min(width - 1, x * width / w)] }
+  }
+  return (out, w, h)
+}

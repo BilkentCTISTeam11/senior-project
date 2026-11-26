@@ -183,7 +183,7 @@ struct ProductCaptureFrameRecord {
       part.map(ProductCaptureVocabulary.isPart) ?? true,
       (1...8192).contains(imageWidth), (1...8192).contains(imageHeight),
       depth?.isValid ?? true,
-      (maskWidth == nil) == (maskHeight == nil), maskWidth.map { (1...8192).contains($0) } ?? true, maskHeight.map { (1...8192).contains($0) } ?? true,
+      (maskWidth == nil) == (maskHeight == nil), maskWidth.map({ (1...8192).contains($0) }) ?? true, maskHeight.map({ (1...8192).contains($0) }) ?? true,
       intrinsics.count == 4, transform.count == 16, (intrinsics + transform).allSatisfy({ $0.isFinite }), intrinsics[0] > 0, intrinsics[1] > 0,
       sharpness.isFinite, sharpness >= 0, timestamp.isFinite, timestamp >= 0 else { return false }
     if let light, !(light.ambientIntensity.isFinite && light.ambientIntensity >= 0 && light.colorTemperature.isFinite && light.colorTemperature > 0) { return false }

@@ -37,7 +37,7 @@ public class CapabilitiesModule: Module {
       #endif
     }
     Function("isARSupported") { () -> Bool in ARWorldTrackingConfiguration.isSupported }
-    Events("onObjectReconstructionProgress", "onHomeCaptureRoom", "onHomeCaptureLayout")
+    Events("onObjectReconstructionProgress", "onHomeCaptureRoom", "onHomeCaptureLayout", "onProductCaptureSignals", "onProductCaptureAction")
     AsyncFunction("cancelARQuickLook") { (promise: Promise) in
       guard permitsCapabilityEntry(self.activeOperation, cancelling: .ar) else {
         promise.reject("BUSY", "BUSY"); return
@@ -120,6 +120,30 @@ public class CapabilitiesModule: Module {
     Function("isProductDepthCaptureSupported") { () -> Bool in isProductDepthCaptureSupported() }
     AsyncFunction("startProductDepthCapture") { (ownerKey: String, labels: [String: String], options: [String: Any], promise: Promise) in
       MainActor.assumeIsolated { self.startProductDepthCapture(ownerKey: ownerKey, labels: labels, options: options, promise: promise) }
+    }.runOnQueue(.main)
+    // OC-12 S4R-2: while the capture is up, JS's rule engine sets the line, keeps the not-shot targets and asks for stills
+    // (one at a time; BUSY, NOT_READY, FULL, STORAGE_FAILED or INVALID_ARGUMENT otherwise).
+    AsyncFunction("setProductCaptureGuidance") { (state: [String: Any], promise: Promise) in
+      MainActor.assumeIsolated { self.productDepthCapture?.setGuidance(state) }
+      promise.resolve()
+    }.runOnQueue(.main)
+    AsyncFunction("setProductCaptureNotShot") { (targets: [String], promise: Promise) in
+      MainActor.assumeIsolated {
+        guard let capture = self.productDepthCapture else { promise.reject("NOT_READY", "NOT_READY"); return }
+        if capture.setNotShot(targets) { promise.resolve() } else { promise.reject("INVALID_ARGUMENT", "INVALID_ARGUMENT") }
+      }
+    }.runOnQueue(.main)
+    AsyncFunction("captureProductStill") { (request: [String: Any], promise: Promise) in
+      MainActor.assumeIsolated {
+        guard let still = ProductCaptureStillRequest(request) else { promise.reject("INVALID_ARGUMENT", "INVALID_ARGUMENT"); return }
+        guard let capture = self.productDepthCapture else { promise.reject("NOT_READY", "NOT_READY"); return }
+        capture.captureStill(still) { result in
+          switch result {
+          case .success(let frame): promise.resolve(frame)
+          case .failure(let error): promise.reject(error.code, error.code)
+          }
+        }
+      }
     }.runOnQueue(.main)
     AsyncFunction("listProductDepthCaptures") { (ownerKey: String, promise: Promise) in
       productDepthFileWork(promise) { try $0.list(ownerKey) }
@@ -409,7 +433,8 @@ public class CapabilitiesModule: Module {
     activeOperation = .productDepth
     let operation = ProductDepthCapturePresenter(presenter: { [weak self] in self?.appContext?.utilities?.currentViewController() })
     productDepthCapture = operation
-    operation.start(labels: labels, options: options, ownerKey: ownerKey, store: store) { [weak self, weak operation] outcome in
+    operation.start(labels: labels, options: options, ownerKey: ownerKey, store: store,
+                    onEvent: { [weak self] name, body in self?.sendEvent(name, body) }) { [weak self, weak operation] outcome in
       if let self, self.productDepthCapture === operation { self.productDepthCapture = nil; self.activeOperation = nil }
       switch outcome {
       case .finished(let result): promise.resolve(result)

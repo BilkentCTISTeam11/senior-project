@@ -1,0 +1,203 @@
+import Foundation
+import simd
+
+// OC-12 S4R-2: host checks of ProductCaptureMath.swift (and the manifest v2 records of ProductDepthCaptureStore.swift).
+// Synthetic data only; no files. Built by tests/run-host-tests.sh productcapture together with CaptureUtilities.swift,
+// HomeCaptureStore.swift (homeCaptureISO), RoomScanStore.swift, the store and the maths.
+
+func check(_ condition: Bool, _ message: String, line: Int = #line) {
+  if !condition { fatalError("FAIL line \(line): \(message)") }
+}
+func near(_ a: Double, _ b: Double, _ tolerance: Double = 1e-6) -> Bool { abs(a - b) <= tolerance }
+
+/// A product's surface points: a box of `size` turned by `yaw` about its centre, standing on a floor at `floorY`, plus
+/// floor points around it.
+func boxPoints(centre: SIMD2<Double>, size: ProductCaptureSize, yaw: Double, floorY: Double) -> [SIMD3<Double>] {
+  var out: [SIMD3<Double>] = []
+  let n = 14
+  for i in 0...n {
+    for j in 0...n {
+      let a = Double(i) / Double(n) - 0.5, b = Double(j) / Double(n) - 0.5
+      // Local (x right, z front) on the four sides and the top; the turn by yaw as in the maths' convention.
+      let locals: [(Double, Double, Double)] = [
+        (a * size.width, floorY + (b + 0.5) * size.height, size.depth / 2), (a * size.width, floorY + (b + 0.5) * size.height, -size.depth / 2),
+        (size.width / 2, floorY + (b + 0.5) * size.height, a * size.depth), (-size.width / 2, floorY + (b + 0.5) * size.height, a * size.depth),
+        (a * size.width, floorY + size.height, b * size.depth),
+      ]
+      for (x, y, z) in locals {
+        out.append(SIMD3(centre.x + x * cos(yaw) + z * sin(yaw), y, centre.y - x * sin(yaw) + z * cos(yaw)))
+      }
+    }
+  }
+  for i in 0..<200 { out.append(SIMD3(centre.x + Double(i % 20) * 0.1 - 1, floorY + 0.002, centre.y + Double(i / 20) * 0.1 - 1)) }
+  return out
+}
+
+@main
+struct ProductCaptureMathTests {
+  static func main() {
+// MARK: - Box
+
+do {
+  let size = ProductCaptureSize(width: 0.8, depth: 0.4, height: 0.9)
+  let yaw = 30 * Double.pi / 180
+  let points = boxPoints(centre: SIMD2(1, -2), size: size, yaw: yaw, floorY: -1.4)
+  // The camera stands in front of the product (along its front axis).
+  let viewer = SIMD3(1 + 2 * sin(yaw), -0.2, -2 + 2 * cos(yaw))
+  guard let box = productCaptureBox(points: points, floorY: -1.4, viewer: viewer, previousYaw: nil) else { fatalError("FAIL: no box") }
+  check(near(box.size.width, 0.8, 0.02) && near(box.size.depth, 0.4, 0.02) && near(box.size.height, 0.9, 0.02), "size \(box.size)")
+  check(near(box.yaw, yaw, 1.5 * .pi / 180), "yaw \(box.yaw * 180 / .pi)")
+  check(near(box.centre[0], 1, 0.01) && near(box.centre[2], -2, 0.01) && near(box.centre[1], -1.4 + 0.45, 0.01), "centre \(box.centre)")
+  check(box.floorY == -1.4, "floor")
+
+  // Seen from the product's right side first, the front is that side: width and depth swap and yaw turns by 90°.
+  let side = SIMD3(1 + 2 * cos(yaw), -0.2, -2 - 2 * sin(yaw))
+  guard let turned = productCaptureBox(points: points, floorY: -1.4, viewer: side, previousYaw: nil) else { fatalError("FAIL: no box") }
+  check(near(productCaptureWrap(turned.yaw - yaw), .pi / 2, 1.5 * .pi / 180), "turned yaw \(turned.yaw * 180 / .pi)")
+  check(near(turned.size.width, 0.4, 0.02) && near(turned.size.depth, 0.8, 0.02), "turned size \(turned.size)")
+
+  // Re-found from the side with the previous yaw, the front stays.
+  guard let kept = productCaptureBox(points: points, floorY: -1.4, viewer: side, previousYaw: box.yaw) else { fatalError("FAIL: no box") }
+  check(near(kept.yaw, box.yaw, 1.5 * .pi / 180) && near(kept.size.width, 0.8, 0.02), "kept \(kept.yaw)")
+
+  // Floor points alone, or too few points, make no box.
+  check(productCaptureBox(points: points.filter { $0.y < -1.39 }, floorY: -1.4, viewer: viewer, previousYaw: nil) == nil, "floor only")
+  check(productCaptureBox(points: Array(points.prefix(10)), floorY: -1.4, viewer: viewer, previousYaw: nil) == nil, "too few")
+
+  // A declared box faces the viewer.
+  guard let declared = productCaptureDeclaredBox(seed: SIMD3(0, -1, -2), floorY: -1.4, declared: size, viewer: SIMD3(0, 0, 0)) else {
+    fatalError("FAIL: no declared box")
+  }
+  check(near(declared.yaw, 0) && near(declared.centre[1], -1.4 + 0.45), "declared \(declared)")
+}
+
+// MARK: - Pose, aim, rate
+
+do {
+  let box = ProductCaptureBox(centre: [0, 0.5, 0], size: ProductCaptureSize(width: 0.5, depth: 0.5, height: 1), yaw: .pi / 2, floorY: 0)
+  // yaw 90°: the front looks along world +x, the product's right side along world -z.
+  let front = productCapturePose(camera: SIMD3(2, 0.5, 0), box: box)!
+  check(near(front.azimuth, 0) && near(front.elevation, 0) && near(front.distance, 2), "front \(front)")
+  let right = productCapturePose(camera: SIMD3(0, 0.5, -2), box: box)!
+  check(near(right.azimuth, 90), "right \(right)")
+  let left = productCapturePose(camera: SIMD3(0, 0.5, 2), box: box)!
+  check(near(left.azimuth, -90), "left \(left)")
+  let back = productCapturePose(camera: SIMD3(-2, 0.5, 0), box: box)!
+  check(near(abs(back.azimuth), 180), "back \(back)")
+  let above = productCapturePose(camera: SIMD3(1, 1.5, 0), box: box)!
+  check(near(above.elevation, 45) && near(above.distance, 2.squareRoot()), "above \(above)")
+  check(productCapturePose(camera: SIMD3(0, 0.5, 0), box: box) == nil, "at the centre")
+
+  let ahead = productCaptureAim(camera: SIMD3(0, 0, 0), forward: SIMD3(0, 0, -1), target: SIMD3(0, 0, -2))!
+  check(near(ahead.pitch, 0) && near(ahead.yaw, 0), "ahead")
+  let up = productCaptureAim(camera: SIMD3(0, 0, 0), forward: SIMD3(0, 0, -1), target: SIMD3(0, 2, -2))!
+  check(near(up.pitch, 45) && near(up.yaw, 0), "up \(up)")
+  let toRight = productCaptureAim(camera: SIMD3(0, 0, 0), forward: SIMD3(0, 0, -1), target: SIMD3(2, 0, -2))!
+  check(near(toRight.yaw, 45), "right \(toRight)")
+
+  let identity: [Double] = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+  let a = 10 * Double.pi / 180
+  let turned: [Double] = [cos(a), 0, -sin(a), 0, 0, 1, 0, 0, sin(a), 0, cos(a), 0, 0.3, 0, 0, 1]
+  check(near(productCaptureAngularRate(identity, turned, dt: 0.5)!, 20, 1e-6), "rate")
+  check(productCaptureAngularRate(identity, turned, dt: 0) == nil, "dt 0")
+  check(near(productCaptureAngularRate(identity, identity, dt: 0.1)!, 0), "still")
+
+  // Projection: a point 2 m ahead lands on the principal point; one 1 m right on +fx/2.
+  let k: [Double] = [1000, 1000, 960, 720]
+  let centre = productCaptureProject(SIMD3(0, 0, -2), transform: identity, intrinsics: k)!
+  check(near(centre.u, 960) && near(centre.v, 720), "project centre")
+  let rightPoint = productCaptureProject(SIMD3(1, 1, -2), transform: identity, intrinsics: k)!
+  check(near(rightPoint.u, 1460) && near(rightPoint.v, 220), "project right/up \(rightPoint)")
+  check(productCaptureProject(SIMD3(0, 0, 2), transform: identity, intrinsics: k) == nil, "behind")
+}
+
+// MARK: - Depth points, masks, labels, sizes, grey
+
+do {
+  let identity: [Double] = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+  let depth: [Float] = [1, 1, 0.1, 5, 1, 1]
+  let confidence: [UInt8] = [2, 1, 2, 2, 2, 2]
+  let points = productCapturePoints(depth: depth, confidence: confidence, width: 3, height: 2, intrinsics: [2, 2, 1.5, 1],
+                                    transform: identity) { u, _ in u != 2 }
+  // Pixel 0 kept; 1 low confidence; 2 too near; 3 too far; 4 kept; 5 refused by `keep`.
+  check(points.count == 2, "points \(points.count)")
+  check(near(points[0].x, -0.5) && near(points[0].y, 0.25) && near(points[0].z, -1), "point 0 \(points[0])")
+  check(productCapturePoints(depth: depth, confidence: [2], width: 3, height: 2, intrinsics: [2, 2, 1.5, 1], transform: identity) { _, _ in true }.isEmpty,
+        "malformed confidence")
+
+  var mask = [UInt8](repeating: 0, count: 10 * 10)
+  for y in 2...6 { for x in 3...7 { mask[y * 10 + x] = 255 } }
+  let placement = productCaptureMaskPlacement(mask, width: 10, height: 10)!
+  check(near(placement.coverage, 0.25) && near(placement.margin, 0.2), "placement \(placement)")
+  mask[0] = 255
+  check(productCaptureMaskPlacement(mask, width: 10, height: 10)!.margin == 0, "touches the edge")
+  check(productCaptureMaskPlacement([UInt8](repeating: 0, count: 4), width: 2, height: 2) == nil, "empty mask")
+
+  var labels = [UInt8](repeating: 0, count: 8 * 4)
+  for y in 0..<4 { for x in 4..<8 { labels[y * 8 + x] = 2 } }
+  labels[0] = 1
+  let reduced = productCaptureMask(labels: labels, width: 8, height: 4, label: 2, maxEdge: 4)!
+  check(reduced.width == 4 && reduced.height == 2 && reduced.mask == [0, 0, 255, 255, 0, 0, 255, 255], "reduced \(reduced)")
+  check(productCaptureMask(labels: labels, width: 8, height: 4, label: 0, maxEdge: 4) == nil, "label 0")
+  check(productCaptureLabel(at: (5, 1), labels: labels, width: 8, height: 4, radius: 0) == 2, "label at")
+  check(productCaptureLabel(at: (2.5, 1), labels: labels, width: 8, height: 4, radius: 2) == 2, "nearest label")
+  check(productCaptureLabel(at: (2, 3), labels: labels, width: 8, height: 4, radius: 1) == 0, "no label near")
+  check(productCaptureLabel(at: (-50, -50), labels: labels, width: 8, height: 4, radius: 2) == 0, "outside")
+
+  let declared = ProductCaptureSize(width: 0.5, depth: 0.5, height: 0.8)
+  let close = productCaptureDeclaredDifference(measured: ProductCaptureSize(width: 0.51, depth: 0.49, height: 0.8), declared: declared)
+  check(!close.disagrees && near(close.width, 0.02), "2 % agrees")
+  check(productCaptureDeclaredDifference(measured: ProductCaptureSize(width: 0.5, depth: 0.5, height: 0.83), declared: declared).disagrees, "3.75 % disagrees")
+
+  let plane: [UInt8] = (0..<(8 * 6)).map { UInt8($0 % 8 * 30) }
+  let grey = plane.withUnsafeBufferPointer { productCaptureGrey($0, width: 6, height: 6, bytesPerRow: 8, maxEdge: 3) }!
+  check(grey.width == 3 && grey.height == 3 && grey.grey[0] == 0 && grey.grey[1] == 60, "grey \(grey)")
+  check(plane.withUnsafeBufferPointer { productCaptureGrey($0, width: 9, height: 6, bytesPerRow: 8, maxEdge: 3) } == nil, "short rows")
+}
+
+// MARK: - Manifest v2 records (the readers' fixture shape)
+
+do {
+  let id = "0b5c7a2e-3f41-4d6b-9a8e-1c2d3e4f5a6b"
+  let options: [String: Any] = ["templateId": "cantilever_chair", "againstWall": false, "bottomVisible": true,
+    "declared": ["width": 0.52, "depth": 0.58, "height": 0.82], "materialHints": ["seat": "black leather"], "declaredUnseen": ["back"]]
+  guard var header = ProductCaptureHeader.fromOptions(options, captureId: id, createdAt: Date(timeIntervalSince1970: 0), deviceModel: "iPhone15,3") else {
+    fatalError("FAIL: header")
+  }
+  check(header.declared == ProductCaptureSize(width: 0.52, depth: 0.58, height: 0.82), "declared")
+  for bad: [String: Any] in [
+    options.merging(["templateId": "sofa"]) { $1 }, options.merging(["declared": ["width": 0, "depth": 1, "height": 1]]) { $1 },
+    options.merging(["declaredUnseen": ["back", "back"]]) { $1 }, options.merging(["materialHints": ["../seat": "oak"]]) { $1 },
+    options.merging(["declared": "big"]) { $1 }, options.filter { $0.key != "againstWall" },
+  ] {
+    check(ProductCaptureHeader.fromOptions(bad, captureId: id, createdAt: Date(), deviceModel: "iPhone15,3") == nil, "bad options \(bad)")
+  }
+  check(ProductCaptureHeader.fromOptions(options.merging(["declared": NSNull()]) { $1 }, captureId: id, createdAt: Date(), deviceModel: "x")?.declared == nil,
+        "null declared")
+  header.notShot = ["closeup_foot"]
+  let pose: [Double] = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0.1, -0.2, -0.4, 1]
+  let frame = ProductCaptureFrameRecord(index: 0, segment: 0, role: "view", target: "front", part: nil, imageWidth: 4032, imageHeight: 3024,
+    highResolution: true, depth: ProductCaptureDepthRecord(width: 256, height: 192, intrinsics: [212.9, 212.9, 127.6, 95.8], transform: pose,
+    timestamp: 81234.5, hasConfidence: true), maskWidth: 512, maskHeight: 384, intrinsics: [3352.6, 3352.6, 2011.4, 1508.7], transform: pose,
+    light: (940.5, 4810.2), exposure: (0.0166, -0.25), sharpness: 412.7, timestamp: 81234.52, auto: true)
+  check(frame.isValid, "frame valid")
+  let json = frame.json
+  check((json["image"] as? [String: Any])?["source"] as? String == "high_resolution", "source")
+  check((json["confidence"] as? [String: Any])?["file"] as? String == "000.conf" && (json["mask"] as? [String: Any])?["file"] as? String == "000.mask", "files")
+  check((json["part"] is NSNull) && (json["depth"] as? [String: Any])?["timestamp"] as? Double == 81234.5, "part null, depth pose")
+  let closeupAsView = ProductCaptureFrameRecord(index: 1, segment: 0, role: "view", target: "closeup_detail", part: "seat", imageWidth: 10,
+    imageHeight: 10, highResolution: false, depth: nil, maskWidth: nil, maskHeight: nil, intrinsics: [1, 1, 0, 0], transform: pose, light: nil,
+    exposure: nil, sharpness: 0, timestamp: 0, auto: false)
+  check(!closeupAsView.isValid, "close-up target needs the close-up role")
+  guard let manifest = productCaptureManifest(header, frames: [json]) else { fatalError("FAIL: manifest") }
+  check(manifest["schemaVersion"] as? Int == 2 && (manifest["notShot"] as? [String]) == ["closeup_foot"] && manifest["box"] is NSNull, "manifest")
+  check(productCaptureManifest(header, frames: []) == nil, "no frames")
+  var wrongIndex = json; wrongIndex["index"] = 3
+  check(productCaptureManifest(header, frames: [wrongIndex]) == nil, "index order")
+  header.notShot = ["manual"]
+  check(productCaptureManifest(header, frames: [json]) == nil, "manual is never not-shot")
+}
+
+print("ProductCaptureMathTests: OK")
+  }
+}

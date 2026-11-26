@@ -156,6 +156,16 @@ class RoomCropGuardTests(unittest.TestCase):
             self.assertNotIn(token, product, token)
         store_users = sorted(p.name for p in IOS.glob('*.swift') if 'ProductDepthCaptureStore' in p.read_text(encoding='utf-8'))
         self.assertEqual(store_users, ['CapabilitiesModule.swift', 'ProductDepthCapture.swift', 'ProductDepthCaptureStore.swift'])
+        # OC-12 S4R-2: the guided capture's maths stays pure (host-tested, no camera, file or UI framework); Vision's
+        # foreground mask and the high-resolution still are used by the guided capture alone, one still at a time.
+        maths = (IOS / 'ProductCaptureMath.swift').read_text(encoding='utf-8')
+        for token in ('import ARKit', 'import UIKit', 'import Vision', 'FileManager', 'sceneDepth', 'print(', 'NSLog', 'Logger'):
+            self.assertNotIn(token, maths, token)
+        swift = {p.name: p.read_text(encoding='utf-8') for p in IOS.glob('*.swift')}
+        self.assertEqual(sorted(n for n, t in swift.items() if 'VNGenerateForegroundInstanceMaskRequest' in t), ['ProductDepthCapture.swift'])
+        self.assertEqual(sorted(n for n, t in swift.items() if 'captureHighResolutionFrame' in t), ['ProductDepthCapture.swift'])
+        self.assertEqual(product.count('session.captureHighResolutionFrame'), 1)
+        self.assertIn('guard !capturing else', product)
         level = (IOS / 'LevelProbeMath.swift').read_text(encoding='utf-8').strip()
         self.assertTrue(level.startswith('#if DEBUG') and level.endswith('#endif'), 'LevelProbeMath.swift must be wrapped in #if DEBUG')
         tap = (IOS / 'RoomFrameTap.swift').read_text(encoding='utf-8')

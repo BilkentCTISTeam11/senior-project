@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Host-compiled Swift tests for the capabilities module (no simulator, no device, no camera).
-# Usage: tests/run-host-tests.sh [name ...]   names: detector vote depth depthopt c4 lane laneopt crop surface color util scanstore evidence  (default: all)
+# Usage: tests/run-host-tests.sh [name ...]   names: detector vote depth depthopt c4 lane laneopt crop surface color util scanstore evidence productcapture  (default: all)
 # `depthopt` is the depth test built with -O (KEYIF_HOST_OPTIMISED=1): the C4 evidence cost limit of 1 ms per frame is checked there.
 # `lane` is the M9-1f surface lane test; `laneopt` is the same built with -O, where the lane cost budget (p95 <= 1.5 ms per inferred frame) is checked.
 # `assert` needs a non-optimised build, hence -Onone. RoomDetectorTests takes an optional model path as its first argument
@@ -13,7 +13,7 @@ build() { # name, sources...
   xcrun swiftc ${OPT:--Onone} -D DEBUG -swift-version 5 -warnings-as-errors -module-cache-path "$cache" "$@" -o "$out/$name"
   "$out/$name"
 }
-want=("$@"); [[ ${#want[@]} -eq 0 ]] && want=(detector vote depth depthopt c4 lane laneopt crop color util scanstore evidence)  # `surface` needs the M8-19 fold fixture in /tmp, so it is opt-in
+want=("$@"); [[ ${#want[@]} -eq 0 ]] && want=(detector vote depth depthopt c4 lane laneopt crop color util scanstore evidence productcapture)  # `surface` needs the M8-19 fold fixture in /tmp, so it is opt-in
 for t in "${want[@]}"; do
   case $t in
     detector)
@@ -52,6 +52,10 @@ for t in "${want[@]}"; do
     evidence)  # OC-06 06c-1: frame selection and the encoder on real files (ImageIO on the host)
       build ObjectCaptureEvidenceTests "$ios/CaptureUtilities.swift" "$ios/SurfacePlacement.swift" "$ios/RoomColorMath.swift" "$ios/RoomDetectorMath.swift" \
         "$ios/RoomCropSelection.swift" "$ios/ObjectCaptureEvidence.swift" "$here/ObjectCaptureEvidenceTests.swift" ;;
+    productcapture)  # OC-12 S4R-2: the guided product capture's maths and manifest v2 records
+      build ProductCaptureMathTests "$ios/CaptureUtilities.swift" "$ios/SurfacePlacement.swift" "$ios/RoomColorMath.swift" "$ios/RoomDetectorMath.swift" \
+        "$ios/RoomCropSelection.swift" "$ios/RoomCropGen.swift" "$ios/RoomScanStore.swift" "$ios/RoomCropStore.swift" "$ios/HomeCaptureMath.swift" \
+        "$ios/HomeCaptureStore.swift" "$ios/ProductDepthCaptureStore.swift" "$ios/ProductCaptureMath.swift" "$here/ProductCaptureMathTests.swift" ;;
     *) echo "unknown test $t"; exit 2 ;;
   esac
 done
