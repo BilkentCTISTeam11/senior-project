@@ -31,7 +31,9 @@ export function KitchenEstimateChip({ family = 'kitchen' }: { family?: EstimateF
   const { t, i18n } = useTranslation();
   const openSheet = useEditorStore((s) => s.openSheet);
   const range = useFamilyRange(family);
-  if (!range) return null;
+  // The wardrobe editor's footer shows the same band; on a phone the sheet would cover half of the chip, so the storage chip steps aside while it is open.
+  const editorOpen = useEditorStore((s) => s.sheet === 'kitchen' && !!s.storageTool?.runId);
+  if (!range || (family === 'storage' && editorOpen)) return null;
   const text = (name: string, options?: Record<string, string>) =>
     family === 'storage' ? t([`editor.storage.estimate.${name}`, `editor.kitchen.estimate.${name}`], options) : t(`editor.kitchen.estimate.${name}`, options);
   return (
