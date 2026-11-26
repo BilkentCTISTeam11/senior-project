@@ -194,6 +194,24 @@ do {
   check(productCaptureManifest(header, frames: []) == nil, "no frames")
   var wrongIndex = json; wrongIndex["index"] = 3
   check(productCaptureManifest(header, frames: [wrongIndex]) == nil, "index order")
+  // A draft round-trips to its header, frames and session count; it never keeps the box.
+  header.box = ProductCaptureBox(centre: [0, 0, 0], size: ProductCaptureSize(width: 1, depth: 1, height: 1), yaw: 0, floorY: 0)
+  guard let draft = productCaptureDraft(header, frames: [json], segments: 2),
+    let data = try? JSONSerialization.data(withJSONObject: draft),
+    let reread = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+    let resumed = productCaptureResume(reread) else { fatalError("FAIL: draft round trip") }
+  check(draft["box"] is NSNull && draft["status"] as? String == "draft", "draft shape")
+  check(resumed.segments == 2 && resumed.frames.count == 1 && resumed.header.notShot == ["closeup_foot"], "resumed")
+  check(resumed.header.captureId == id && resumed.header.templateId == "cantilever_chair" && resumed.header.box == nil, "resumed header")
+  check(resumed.header.declared == ProductCaptureSize(width: 0.52, depth: 0.58, height: 0.82), "resumed declared")
+  check(productCaptureDraft(header, frames: [], segments: 1) != nil, "an empty draft")
+  check(productCaptureDraft(header, frames: [json], segments: 0) == nil, "no session")
+  var wrongStatus = reread; wrongStatus["status"] = "finished"
+  check(productCaptureResume(wrongStatus) == nil, "only drafts resume")
+  var badShot = reread; badShot["notShot"] = ["rear"]
+  check(productCaptureResume(badShot) == nil, "bad not-shot")
+  var nullDeclared = reread; nullDeclared["declared"] = NSNull()
+  check(productCaptureResume(nullDeclared)?.header.declared == nil, "null declared resumes")
   header.notShot = ["manual"]
   check(productCaptureManifest(header, frames: [json]) == nil, "manual is never not-shot")
 }

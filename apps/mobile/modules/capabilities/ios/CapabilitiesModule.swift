@@ -114,9 +114,10 @@ public class CapabilitiesModule: Module {
       }
     }.runOnQueue(.main)
     // OC-12 S4 test-stack depth capture (ProductDepthCapture.swift); JS shows it only with
-    // EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE=1. Start rejects INVALID_ARGUMENT, BUSY, UNSUPPORTED, STORAGE_FULL, STORAGE_FAILED,
-    // CAMERA_DENIED or INTERRUPTED, else resolves {status: "finished", captureId, frameCount, endReason} or
-    // {status: "cancelled"}. The file functions run on Expo's queue and validate the owner key and capture id.
+    // EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE=1. Start (options: the form's answers, or `resumeCaptureId` for a paused capture)
+    // rejects INVALID_ARGUMENT, BUSY, NOT_FOUND, UNSUPPORTED, STORAGE_FULL, STORAGE_FAILED, CAMERA_DENIED or INTERRUPTED,
+    // else resolves {status: "finished" | "paused", captureId, frameCount, endReason} or {status: "cancelled"}. The file
+    // functions run on Expo's queue and validate the owner key and capture id.
     Function("isProductDepthCaptureSupported") { () -> Bool in isProductDepthCaptureSupported() }
     AsyncFunction("startProductDepthCapture") { (ownerKey: String, labels: [String: String], options: [String: Any], promise: Promise) in
       MainActor.assumeIsolated { self.startProductDepthCapture(ownerKey: ownerKey, labels: labels, options: options, promise: promise) }
@@ -150,6 +151,9 @@ public class CapabilitiesModule: Module {
     }
     AsyncFunction("readProductDepthCaptureManifest") { (ownerKey: String, captureId: String, promise: Promise) in
       productDepthFileWork(promise) { try $0.readManifest(ownerKey, captureId: captureId) }
+    }
+    AsyncFunction("readProductDepthCaptureDraft") { (ownerKey: String, captureId: String, promise: Promise) in
+      productDepthFileWork(promise) { try $0.readManifest(ownerKey, captureId: captureId, draft: true) }
     }
     AsyncFunction("deleteProductDepthCapture") { (ownerKey: String, captureId: String, promise: Promise) in
       productDepthFileWork(promise) { try $0.delete(ownerKey, captureId: captureId); return nil }

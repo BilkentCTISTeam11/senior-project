@@ -4,7 +4,9 @@ import Foundation
 // OC-12 S4R (docs/tasks/capture/OC-12-measured-skeleton.md §12, plan rule 39 d): the test-stack guided product capture's
 // files. Documents/ProductDepth/<sha256(ownerKey)>/<captureId>/ holds NNN.jpg, NNN.depth, NNN.conf, NNN.mask (NNN = the
 // zero-based frame index, three digits) and manifest.json (manifest v2, §12.3), which is written last and atomically: a
-// folder without it is not a finished capture and is never read as one; prune removes it once no host writes it.
+// folder without it is not a finished capture and is never read as one. A paused capture keeps draft.json (rewritten
+// after every still) and world.map (ARKit's world map) instead, and is resumable; prune removes a folder with neither
+// once no host writes it.
 // Excluded from backup; 14-day retention like the other capture stores. Nothing here is logged.
 
 enum ProductDepthStoreError: Error, Equatable {
@@ -230,6 +232,48 @@ func productCaptureManifest(_ header: ProductCaptureHeader, frames: [[String: An
   return JSONSerialization.isValidJSONObject(manifest) ? manifest : nil
 }
 
+// MARK: - Drafts (S4R-5): a capture the vendor paused (or the app left) is resumable
+
+/// The draft: the manifest's shape with `status: "draft"`, 0-40 frames and the number of ARKit sessions so far
+/// (`segments`). It is rewritten atomically after every stored still and every not-shot change, and removed when the
+/// manifest is written. It never leaves the phone.
+func productCaptureDraft(_ header: ProductCaptureHeader, frames: [[String: Any]], segments: Int) -> [String: Any]? {
+  guard header.isValid, frames.count <= ProductDepthLimits.maxFrames, segments >= 1,
+    frames.enumerated().allSatisfy({ ($0.element["index"] as? Int) == $0.offset }) else { return nil }
+  // The box is found again live after a resume; it is not kept across ARKit sessions.
+  let draft: [String: Any] = [
+    "schemaVersion": 2, "status": "draft", "segments": segments, "captureId": header.captureId,
+    "createdAt": homeCaptureISO(header.createdAt), "templateId": header.templateId, "device": ["model": header.deviceModel],
+    "declared": header.declared.map { $0.json as Any } ?? NSNull(),
+    "againstWall": header.againstWall, "bottomVisible": header.bottomVisible, "materialHints": header.materialHints,
+    "declaredUnseen": header.declaredUnseen, "notShot": header.notShot, "box": NSNull(), "frames": frames,
+  ]
+  return JSONSerialization.isValidJSONObject(draft) ? draft : nil
+}
+
+private func productCaptureParseISO(_ value: String) -> Date? {
+  let formatter = ISO8601DateFormatter()
+  formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+  if let date = formatter.date(from: value) { return date }
+  formatter.formatOptions = [.withInternetDateTime]
+  return formatter.date(from: value)
+}
+
+/// A stored draft back to its header, frames and segment count; nil when anything is malformed. The frames keep their
+/// JSON as written (each was valid when stored).
+func productCaptureResume(_ draft: [String: Any]) -> (header: ProductCaptureHeader, frames: [[String: Any]], segments: Int)? {
+  guard draft["schemaVersion"] as? Int == 2, draft["status"] as? String == "draft", let segments = draft["segments"] as? Int,
+    let captureId = draft["captureId"] as? String, let created = (draft["createdAt"] as? String).flatMap(productCaptureParseISO),
+    let model = (draft["device"] as? [String: Any])?["model"] as? String, let frames = draft["frames"] as? [[String: Any]] else { return nil }
+  var options = draft
+  if draft["declared"] is NSNull { options["declared"] = nil }
+  guard var header = ProductCaptureHeader.fromOptions(options, captureId: captureId, createdAt: created, deviceModel: model),
+    let notShot = draft["notShot"] as? [String] else { return nil }
+  header.notShot = notShot
+  guard header.isValid, productCaptureDraft(header, frames: frames, segments: segments) != nil else { return nil }
+  return (header, frames, segments)
+}
+
 struct ProductDepthCaptureStore {
   private static let lock = NSRecursiveLock()
   /// Capture folders a host is writing: never pruned, listed as incomplete or deleted from the bridge.
@@ -319,6 +363,41 @@ struct ProductDepthCaptureStore {
     }
   }
 
+  static func writeDraft(in folder: URL, _ draft: [String: Any]) throws {
+    guard JSONSerialization.isValidJSONObject(draft),
+      let data = try? JSONSerialization.data(withJSONObject: draft, options: [.sortedKeys]) else { throw ProductDepthStoreError.invalidArgument }
+    do { try data.write(to: folder.appendingPathComponent("draft.json"), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]) }
+    catch { throw ProductDepthStoreError.storage }
+  }
+
+  /// ARKit's world map of a paused capture (NSKeyedArchiver data): a resume relocalises to it so the new frames share the
+  /// old ones' world frame.
+  static func writeWorldMap(in folder: URL, _ data: Data) throws {
+    do { try data.write(to: folder.appendingPathComponent("world.map"), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]) }
+    catch { throw ProductDepthStoreError.storage }
+  }
+
+  static func readWorldMap(in folder: URL) -> Data? { try? Data(contentsOf: folder.appendingPathComponent("world.map")) }
+
+  /// After the manifest: the draft and the world map go.
+  static func removeDraft(in folder: URL) {
+    try? FileManager.default.removeItem(at: folder.appendingPathComponent("draft.json"))
+    try? FileManager.default.removeItem(at: folder.appendingPathComponent("world.map"))
+  }
+
+  /// A draft's folder, active again for the resuming host, and the draft's JSON. NOT_FOUND without a draft or once the
+  /// manifest exists; BUSY while another host writes it.
+  func reopen(_ ownerKey: String, captureId: String) throws -> (folder: URL, draft: [String: Any]) {
+    Self.lock.lock(); defer { Self.lock.unlock() }
+    let folder = try captureFolder(ownerKey, captureId: captureId)
+    guard !Self.active.contains(Self.key(folder)) else { throw ProductDepthStoreError.busy }
+    guard !FileManager.default.fileExists(atPath: folder.appendingPathComponent("manifest.json").path),
+      let data = try? Data(contentsOf: folder.appendingPathComponent("draft.json")),
+      let draft = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { throw ProductDepthStoreError.notFound }
+    Self.active.insert(Self.key(folder))
+    return (folder, draft)
+  }
+
   static func writeManifest(in folder: URL, _ manifest: [String: Any]) throws {
     guard JSONSerialization.isValidJSONObject(manifest),
       let data = try? JSONSerialization.data(withJSONObject: manifest, options: [.sortedKeys]) else {
@@ -346,21 +425,22 @@ struct ProductDepthCaptureStore {
       options: .skipsHiddenFiles) else { return [] }
     let entries: [[String: Any]] = folders.compactMap { folder in
       guard let id = productDepthCaptureId(folder.lastPathComponent), id == folder.lastPathComponent,
-        isCapturePathContained(folder, in: owner), !Self.active.contains(Self.key(folder)),
-        let data = try? Data(contentsOf: folder.appendingPathComponent("manifest.json")),
+        isCapturePathContained(folder, in: owner), !Self.active.contains(Self.key(folder)) else { return nil }
+      let finished = (try? Data(contentsOf: folder.appendingPathComponent("manifest.json"))).map { ($0, "finished") }
+      guard let (data, status) = finished ?? (try? Data(contentsOf: folder.appendingPathComponent("draft.json"))).map({ ($0, "draft") }),
         let manifest = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
-      return ["captureId": id, "createdAt": manifest["createdAt"] as? String ?? "",
-              "frameCount": (manifest["frames"] as? [Any])?.count ?? 0]
+      return ["captureId": id, "createdAt": manifest["createdAt"] as? String ?? "", "status": status,
+              "templateId": manifest["templateId"] as? String ?? "", "frameCount": (manifest["frames"] as? [Any])?.count ?? 0]
     }
     return entries.sorted { ($0["createdAt"] as? String ?? "") > ($1["createdAt"] as? String ?? "") }
   }
 
-  /// The manifest's JSON text.
-  func readManifest(_ ownerKey: String, captureId: String) throws -> String {
+  /// The manifest's JSON text (`draft: true`: the draft's).
+  func readManifest(_ ownerKey: String, captureId: String, draft: Bool = false) throws -> String {
     Self.lock.lock(); defer { Self.lock.unlock() }
     let folder = try captureFolder(ownerKey, captureId: captureId)
     guard !Self.active.contains(Self.key(folder)) else { throw ProductDepthStoreError.busy }
-    let url = folder.appendingPathComponent("manifest.json")
+    let url = folder.appendingPathComponent(draft ? "draft.json" : "manifest.json")
     guard (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else { throw ProductDepthStoreError.notFound }
     guard let data = try? Data(contentsOf: url), let text = String(data: data, encoding: .utf8) else {
       throw ProductDepthStoreError.storage
@@ -382,7 +462,8 @@ struct ProductDepthCaptureStore {
     pruneLocked(now: now)
   }
 
-  /// Device-wide: a folder no host writes goes when it has no manifest or was made more than 14 days ago.
+  /// Device-wide: a folder no host writes goes when it has neither a manifest nor a draft, or was made more than 14 days
+  /// ago (a draft too).
   private func pruneLocked(now: Date) {
     let nowMillis = Int64(now.timeIntervalSince1970 * 1000)
     guard let owners = try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil,
@@ -394,6 +475,7 @@ struct ProductDepthCaptureStore {
       for folder in folders where productDepthCaptureId(folder.lastPathComponent) == folder.lastPathComponent
         && isCapturePathContained(folder, in: owner) && !Self.active.contains(Self.key(folder)) {
         let hasManifest = FileManager.default.fileExists(atPath: folder.appendingPathComponent("manifest.json").path)
+          || FileManager.default.fileExists(atPath: folder.appendingPathComponent("draft.json").path)
         let created = (try? folder.resourceValues(forKeys: [.creationDateKey]).creationDate).map { Int64($0.timeIntervalSince1970 * 1000) }
         let expired = created.map { $0 < nowMillis - ProductDepthLimits.retentionMillis } ?? false
         if !hasManifest || expired { try? FileManager.default.removeItem(at: folder) }
