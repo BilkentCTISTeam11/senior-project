@@ -17,7 +17,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import sharp from 'sharp';
-import { BudgetError, checkReserve, readLedger, record, writeLedger } from './budget.js';
+import { BudgetError, ledgerPath as defaultLedger, reserve, withLedgerLock } from './budget.js';
 import type { Fetch } from './d4b-structure.js';
 
 export const D5_ENDPOINT = 'fal-ai/sam-3/3d-objects';
@@ -26,14 +26,21 @@ export const D5_BOUND_USD = 2 * D5_LISTED_USD;
 export const D5_MAX_IMAGES = 10;
 const QUEUE = 'https://queue.fal.run';
 
-export async function runD5(options: { images: string[]; prompt: string; out: string; dryRun: boolean; ownPhotos?: boolean; key?: string; fetch?: Fetch; pollMs?: number; log?: (line: string) => void }): Promise<{ image: string; response: unknown; usd: number }[]> {
+type D5Options = { images: string[]; prompt: string; out: string; dryRun: boolean; ownPhotos?: boolean; key?: string; fetch?: Fetch; pollMs?: number; log?: (line: string) => void; ledger?: string };
+
+export async function runD5(options: D5Options): Promise<{ image: string; response: unknown; usd: number }[]> {
+  if (options.dryRun) return runD5Inner(options);
+  return withLedgerLock(options.ledger ?? defaultLedger(), () => runD5Inner(options));
+}
+
+async function runD5Inner(options: D5Options): Promise<{ image: string; response: unknown; usd: number }[]> {
   const log = options.log ?? ((line: string) => console.info(line));
   const doFetch: Fetch = options.fetch ?? ((url, init) => fetch(url, init));
   if (options.images.length > D5_MAX_IMAGES) throw new BudgetError(`At most ${D5_MAX_IMAGES} images per run`);
   if (!options.dryRun && !options.ownPhotos) throw new BudgetError('--own-photos is required: only the owner\'s or the team\'s own photos (CLO); nothing was sent');
   if (!options.dryRun && !options.key) throw new BudgetError('FAL_KEY is not set; nothing was sent');
   if (!/^[\p{L}\p{N} -]{1,40}$/u.test(options.prompt)) throw new Error('--prompt must be a short object label');
-  const ledgerPath = join(options.out, 'ledger.json');
+  const ledgerPath = options.ledger ?? defaultLedger();
   const results: { image: string; response: unknown; usd: number }[] = [];
   mkdirSync(join(options.out, 'D5'), { recursive: true });
   for (const image of options.images) {
@@ -45,11 +52,10 @@ export async function runD5(options: { images: string[]; prompt: string; out: st
       response = { dryRun: true, endpoint: D5_ENDPOINT, inputBytes: jpeg.byteLength };
       log(`[D5] dry run ${basename(image)}: nothing sent, 0 USD`);
     } else {
-      log(checkReserve(readLedger(ledgerPath), 'D5', D5_BOUND_USD));
+      // The bound is written as spent before the call and kept (fal reports no price per call; reconcile with the invoice).
+      log(reserve(ledgerPath, 'D5', D5_BOUND_USD, `${basename(image)}: queued`).line);
       const headers = { 'content-type': 'application/json', authorization: `Key ${options.key!}` };
       const queued = await doFetch(`${QUEUE}/${D5_ENDPOINT}`, { method: 'POST', headers, body: JSON.stringify(input) });
-      // From here the generation may be billed: the bound is recorded at once and kept (fal reports no price per call).
-      writeLedger(ledgerPath, record(readLedger(ledgerPath), 'D5', D5_BOUND_USD, `${basename(image)}: queued (bound recorded)`));
       usd = D5_BOUND_USD;
       if (!queued.ok) throw new Error(`fal answered ${queued.status}`);
       const { status_url: statusUrl, response_url: responseUrl } = await queued.json() as { status_url: string; response_url: string };

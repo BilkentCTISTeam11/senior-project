@@ -5,8 +5,8 @@
  * cost replaces the bound. The ledger is a JSON file in the output folder (default `oc12-experiments-out/`, git-ignored).
  * It holds no key, no image and no personal data: experiment, USD, time, a short note.
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 
 export const OC12_TOTAL_CAP_USD = 12;
 export const OC12_EXPERIMENT_CAP_USD = { D4b: 4, D2: 6, D5: 2 } as const;
@@ -50,4 +50,42 @@ export function checkReserve(ledger: Ledger, experiment: Oc12Experiment, boundUs
 
 export function record(ledger: Ledger, experiment: Oc12Experiment, usd: number, note: string, now = new Date()): Ledger {
   return { entries: [...ledger.entries, { experiment, usd, at: now.toISOString(), note: note.slice(0, 200) }] };
+}
+
+/**
+ * Margin's conditions (2026-11-26): ONE ledger for every run, whatever `--out` says: `oc12-experiments-out/ledger.json` at
+ * the repo root (or OC12_LEDGER for the dry tests). Outputs may go elsewhere; the spend never does.
+ */
+export function ledgerPath(env: NodeJS.ProcessEnv = process.env): string {
+  return env.OC12_LEDGER ? resolve(env.OC12_LEDGER) : resolve(import.meta.dirname, '../../../../oc12-experiments-out/ledger.json');
+}
+
+/** Runs one after another: a lock file beside the ledger, taken exclusively; a second run is refused, not queued. */
+export function withLedgerLock<T>(path: string, run: () => Promise<T>): Promise<T> {
+  mkdirSync(dirname(path), { recursive: true });
+  const lock = join(dirname(path), 'ledger.lock');
+  let fd: number;
+  try { fd = openSync(lock, 'wx'); } catch { throw new BudgetError(`Another OC-12 run holds ${lock}; runs go one after another (remove the file only if no run is going)`); }
+  closeSync(fd);
+  return run().finally(() => rmSync(lock, { force: true }));
+}
+
+/**
+ * Before a paid call: the bound is written as spent (so a crash between the call and its record cannot hide it).
+ * After it: `settle` puts the actual cost in place of the bound. Returns the entry's index.
+ */
+export function reserve(path: string, experiment: Oc12Experiment, boundUsd: number, note: string): { line: string; index: number } {
+  const ledger = readLedger(path);
+  const line = checkReserve(ledger, experiment, boundUsd);
+  const next = record(ledger, experiment, boundUsd, `${note} (bound, unsettled)`);
+  writeLedger(path, next);
+  return { line, index: next.entries.length - 1 };
+}
+
+export function settle(path: string, index: number, usd: number, note: string): void {
+  const ledger = readLedger(path);
+  const entry = ledger.entries[index];
+  if (!entry || !(Number.isFinite(usd) && usd >= 0)) throw new BudgetError('Cannot settle the ledger entry');
+  ledger.entries[index] = { ...entry, usd, note: note.slice(0, 200) };
+  writeLedger(path, ledger);
 }

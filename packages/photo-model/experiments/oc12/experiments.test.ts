@@ -2,7 +2,8 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { join, resolve } from 'node:path';
 import sharp from 'sharp';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { BudgetError, checkReserve, OC12_EXPERIMENT_CAP_USD, OC12_TOTAL_CAP_USD, readLedger, record, spentUsd, writeLedger, type Ledger } from './budget';
+import { BudgetError, checkReserve, OC12_EXPERIMENT_CAP_USD, OC12_TOTAL_CAP_USD, readLedger, record, spentUsd, withLedgerLock, writeLedger, type Ledger } from './budget';
+import { runD2 } from './d2-route';
 import { D4B_MAX_TOKENS, d4bFrames, maskCrop, runD4b, usdOf, type Fetch } from './d4b-structure';
 import { D5_BOUND_USD, runD5 } from './d5-sam3d';
 import { parseCaptureManifest } from '../../src/fit/capture';
@@ -79,7 +80,7 @@ describe('OC-12 D4b (S5b-2 structure choice), dry and with a fake API', () => {
       return url.endsWith('/count_tokens') ? answer(200, { input_tokens: 9000 }) : answer(200, RECORDED);
     };
     const lines: string[] = [];
-    const [result] = await runD4b({ captures: [capture], out, dryRun: false, ownCaptures: true, key: KEY, fetch, log: (l) => lines.push(l) });
+    const [result] = await runD4b({ captures: [capture], out, dryRun: false, ownCaptures: true, key: KEY, ledger: join(out, 'ledger.json'), fetch, log: (l) => lines.push(l) });
     expect(calls.map((c) => c.url)).toEqual(['https://api.anthropic.com/v1/messages/count_tokens', 'https://api.anthropic.com/v1/messages']);
     expect(calls[1]!.headers['x-api-key']).toBe(KEY);
     const sent = JSON.parse(calls[1]!.body) as { model: string; max_tokens: number; messages: { content: { type: string }[] }[] };
@@ -94,11 +95,11 @@ describe('OC-12 D4b (S5b-2 structure choice), dry and with a fake API', () => {
   it('a call that would pass the D4b cap is not made; without a key nothing is sent', async () => {
     writeLedger(join(out, 'ledger.json'), record({ entries: [] }, 'D4b', 3.99, 'earlier'));
     const fetch = vi.fn(async (url: string) => (url.endsWith('/count_tokens') ? answer(200, { input_tokens: 9000 }) : answer(200, RECORDED)));
-    await expect(runD4b({ captures: [capture], out, dryRun: false, ownCaptures: true, key: KEY, fetch: fetch as never, log: () => undefined })).rejects.toThrow(BudgetError);
+    await expect(runD4b({ captures: [capture], out, dryRun: false, ownCaptures: true, key: KEY, ledger: join(out, 'ledger.json'), fetch: fetch as never, log: () => undefined })).rejects.toThrow(BudgetError);
     expect(fetch.mock.calls.map((c) => c[0])).toEqual(['https://api.anthropic.com/v1/messages/count_tokens']);
     const none = vi.fn();
-    await expect(runD4b({ captures: [capture], out, dryRun: false, ownCaptures: true, fetch: none as never, log: () => undefined })).rejects.toThrow(/ANTHROPIC_API_KEY/);
-    await expect(runD4b({ captures: [capture], out, dryRun: false, key: KEY, fetch: none as never, log: () => undefined })).rejects.toThrow(/--own-captures/);
+    await expect(runD4b({ captures: [capture], out, dryRun: false, ownCaptures: true, ledger: join(out, 'ledger.json'), fetch: none as never, log: () => undefined })).rejects.toThrow(/ANTHROPIC_API_KEY/);
+    await expect(runD4b({ captures: [capture], out, dryRun: false, key: KEY, ledger: join(out, 'ledger.json'), fetch: none as never, log: () => undefined })).rejects.toThrow(/--own-captures/);
     expect(none).not.toHaveBeenCalled();
   });
 });
@@ -121,7 +122,7 @@ describe('OC-12 D5 (SAM 3D comparison), dry and with a fake API', () => {
       if (url.endsWith('/s/1')) return answer(200, { status: 'COMPLETED' });
       return answer(200, { model_mesh: { url: 'https://fal.example/m.glb' } });
     };
-    const [result] = await runD5({ images: [join(capture, '000.jpg')], prompt: 'chair', out, dryRun: false, ownPhotos: true, key: KEY, fetch, pollMs: 1, log: () => undefined });
+    const [result] = await runD5({ images: [join(capture, '000.jpg')], prompt: 'chair', out, dryRun: false, ownPhotos: true, key: KEY, ledger: join(out, 'ledger.json'), fetch, pollMs: 1, log: () => undefined });
     expect(urls).toEqual(['https://queue.fal.run/fal-ai/sam-3/3d-objects', 'https://queue.fal.run/s/1', 'https://queue.fal.run/r/1']);
     expect(auth).toBe(`Key ${KEY}`);
     expect(result!.usd).toBe(D5_BOUND_USD);
@@ -135,8 +136,74 @@ describe('OC-12 D5 (SAM 3D comparison), dry and with a fake API', () => {
     writeLedger(join(out, 'ledger.json'), record(record({ entries: [] }, 'D2', 6, 'x'), 'D4b', 4, 'x'));
     writeLedger(join(out, 'ledger.json'), record(readLedger(join(out, 'ledger.json')), 'D5', 1.99, 'x'));
     const fetch = vi.fn();
-    await expect(runD5({ images: [join(capture, '000.jpg')], prompt: 'chair', out, dryRun: false, ownPhotos: true, key: KEY, fetch: fetch as never, log: () => undefined })).rejects.toThrow(BudgetError);
-    await expect(runD5({ images: [join(capture, '000.jpg')], prompt: 'chair', out, dryRun: false, key: KEY, fetch: fetch as never, log: () => undefined })).rejects.toThrow(/--own-photos/);
+    await expect(runD5({ images: [join(capture, '000.jpg')], prompt: 'chair', out, dryRun: false, ownPhotos: true, key: KEY, ledger: join(out, 'ledger.json'), fetch: fetch as never, log: () => undefined })).rejects.toThrow(BudgetError);
+    await expect(runD5({ images: [join(capture, '000.jpg')], prompt: 'chair', out, dryRun: false, key: KEY, ledger: join(out, 'ledger.json'), fetch: fetch as never, log: () => undefined })).rejects.toThrow(/--own-photos/);
     expect(fetch).not.toHaveBeenCalled();
+  });
+});
+
+describe('OC-12 D2 (today\'s route baseline), dry and with a fake test stack', () => {
+  const PRODUCT = '0b5c7a2e-3f41-4d6b-9a8e-1c2d3e4f5a6b';
+  const usdz = () => { const path = join(dir, 'scan.usdz'); writeFileSync(path, Buffer.from('PK fake usdz')); return path; };
+  const api = 'http://127.0.0.1:3100/api/v1';
+
+  it('--dry-run: nothing is sent, no token needed, 0 USD, no ledger', async () => {
+    const fetch = vi.fn();
+    const lines: string[] = [];
+    const results = await runD2({ api, product: PRODUCT, usdz: usdz(), runs: 2, out, dryRun: true, fetch: fetch as never, log: (l) => lines.push(l), ledger: join(out, 'ledger.json') });
+    expect(fetch).not.toHaveBeenCalled();
+    expect(results.map((r) => [r.status, r.usd])).toEqual([['DRY_RUN', 0], ['DRY_RUN', 0]]);
+    expect(lines[0]).toMatch(/^\[D2\] dry run 1\/2: would upload scan\.usdz \(12 bytes\) to http:\/\/127\.0\.0\.1:3100\/api\/v1\/vendor\/products\/0b5c7a2e-3f41-4d6b-9a8e-1c2d3e4f5a6b\/assets\/upload; nothing sent, 0 USD/);
+    expect(readdirSync(out)).not.toContain('ledger.json');
+  });
+
+  it('never the live API; at most 4 runs; --own-scan and the token are required for a paid run', async () => {
+    for (const bad of ['https://m.renoda.app/api/v1', 'https://renoda.app/api/v1', 'not a url']) {
+      await expect(runD2({ api: bad, product: PRODUCT, usdz: usdz(), runs: 1, out, dryRun: true })).rejects.toThrow(BudgetError);
+    }
+    await expect(runD2({ api, product: PRODUCT, usdz: usdz(), runs: 5, out, dryRun: true })).rejects.toThrow(/1–4/);
+    await expect(runD2({ api, product: PRODUCT, usdz: usdz(), runs: 1, out, dryRun: false, token: 't', ledger: join(out, 'ledger.json') })).rejects.toThrow(/--own-scan/);
+    await expect(runD2({ api, product: PRODUCT, usdz: usdz(), runs: 1, out, dryRun: false, ownScan: true, ledger: join(out, 'ledger.json') })).rejects.toThrow(/VENDOR_TOKEN/);
+  });
+
+  it('paid path (fake stack): the bound is in the ledger BEFORE the upload; polls to a final status; the token only in the header', async () => {
+    const ledger = join(out, 'ledger.json');
+    const seen: { url: string; auth: string; ledgerBefore: number }[] = [];
+    let polls = 0;
+    const fetch = (async (url: string, init: { headers: Record<string, string> }) => {
+      seen.push({ url, auth: init.headers.authorization ?? '', ledgerBefore: spentUsd(readLedger(ledger)) });
+      if (url.endsWith('/assets/upload')) return answer(201, { id: 'a1' });
+      polls += 1;
+      return answer(200, [{ id: 'a1', status: polls < 2 ? 'CONVERTING' : 'ADMIN_REVIEW' }]);
+    }) as never;
+    const [result] = await runD2({ api, product: PRODUCT, usdz: usdz(), runs: 1, out, dryRun: false, ownScan: true, token: KEY, fetch, pollMs: 1, log: () => undefined, ledger });
+    expect(seen[0]).toEqual({ url: `${api}/vendor/products/${PRODUCT}/assets/upload`, auth: `Bearer ${KEY}`, ledgerBefore: 1.5 });
+    expect(result).toEqual({ run: 1, assetId: 'a1', status: 'ADMIN_REVIEW', usd: 1.5 });
+    expect(spentUsd(readLedger(ledger), 'D2')).toBe(1.5);
+    expect(readFileSync(join(out, 'D2', 'run-1.json'), 'utf8')).not.toContain(KEY);
+    expect(readFileSync(ledger, 'utf8')).not.toContain(KEY);
+  });
+
+  it('the cap stops it: 4 runs fit (6 USD), the run that would pass the total is refused before any upload', async () => {
+    const ledger = join(out, 'ledger.json');
+    writeLedger(ledger, record(record({ entries: [] }, 'D4b', 4, 'x'), 'D5', 1.9, 'x'));
+    const fetch = vi.fn(async () => answer(201, { id: 'a1' }));
+    await expect(runD2({ api, product: PRODUCT, usdz: usdz(), runs: 1, out, dryRun: false, ownScan: true, token: KEY, fetch: fetch as never, pollMs: 1, maxPolls: 1, log: () => undefined, ledger }))
+      .resolves.toHaveLength(1);
+    // 4 + 1.9 + 1.5 = 7.4 spent; D2 has 4.5 left of its 6, the total 4.6 of 12: three more runs fit, the fourth would pass D2's cap.
+    await expect(runD2({ api, product: PRODUCT, usdz: usdz(), runs: 4, out, dryRun: false, ownScan: true, token: KEY, fetch: fetch as never, pollMs: 1, maxPolls: 1, log: () => undefined, ledger }))
+      .rejects.toThrow(BudgetError);
+    expect(spentUsd(readLedger(ledger), 'D2')).toBe(6);
+    // Uploads only (each run also polls once): 1 + 3 runs uploaded, the 4th of the second command was refused before its upload.
+    expect((fetch.mock.calls as unknown as [string][]).filter(([url]) => url.endsWith('/assets/upload'))).toHaveLength(4);
+  });
+
+  it('runs go one after another: a second run while the lock is held is refused (Margin)', async () => {
+    const ledger = join(out, 'ledger.json');
+    let release!: () => void;
+    const first = withLedgerLock(ledger, () => new Promise<void>((done) => { release = done; }));
+    await expect(runD2({ api, product: PRODUCT, usdz: usdz(), runs: 1, out, dryRun: false, ownScan: true, token: KEY, fetch: vi.fn() as never, ledger })).rejects.toThrow(/one after another/);
+    release();
+    await first;
   });
 });

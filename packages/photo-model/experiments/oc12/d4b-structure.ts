@@ -22,7 +22,7 @@ import { pathToFileURL } from 'node:url';
 import sharp from 'sharp';
 import { parseCaptureManifest, type CaptureManifest } from '../../src/fit/capture.js';
 import { parseStructureChoice, STRUCTURE_SYSTEM, structureJsonOf, structureUserText, type StructureChoice } from '../../src/fit/structure.js';
-import { BudgetError, checkReserve, readLedger, record, writeLedger } from './budget.js';
+import { BudgetError, ledgerPath as defaultLedger, reserve, settle, withLedgerLock } from './budget.js';
 
 export const D4B_MODEL = 'claude-opus-5-5';
 /** USD per million tokens (the repo's price table `apps/api/src/ai/ai-pricing.ts`, 2026-11-03). */
@@ -74,12 +74,17 @@ async function imageBlock(path: string, mask: { path: string; width: number; hei
   return { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: data.toString('base64') } };
 }
 
-export async function runD4b(options: { captures: string[]; out: string; dryRun: boolean; ownCaptures?: boolean; key?: string; fetch?: Fetch; log?: (line: string) => void }): Promise<D4bResult[]> {
+export async function runD4b(options: { captures: string[]; out: string; dryRun: boolean; ownCaptures?: boolean; key?: string; fetch?: Fetch; log?: (line: string) => void; ledger?: string }): Promise<D4bResult[]> {
+  if (options.dryRun) return runD4bInner(options);
+  return withLedgerLock(options.ledger ?? defaultLedger(), () => runD4bInner(options));
+}
+
+async function runD4bInner(options: { captures: string[]; out: string; dryRun: boolean; ownCaptures?: boolean; key?: string; fetch?: Fetch; log?: (line: string) => void; ledger?: string }): Promise<D4bResult[]> {
   const log = options.log ?? ((line: string) => console.info(line));
   const doFetch: Fetch = options.fetch ?? ((url, init) => fetch(url, init));
   if (!options.dryRun && !options.ownCaptures) throw new BudgetError('--own-captures is required: only the owner\'s or the team\'s own captures, with no people (CLO); nothing was sent');
   if (!options.dryRun && !options.key) throw new BudgetError('ANTHROPIC_API_KEY is not set; nothing was sent');
-  const ledgerPath = join(options.out, 'ledger.json');
+  const ledgerPath = options.ledger ?? defaultLedger();
   const results: D4bResult[] = [];
   for (const dir of options.captures) {
     const manifest = parseCaptureManifest(readFileSync(join(dir, 'manifest.json'), 'utf8'));
@@ -101,18 +106,16 @@ export async function runD4b(options: { captures: string[]; out: string; dryRun:
       if (!counted.ok) throw new Error(`count_tokens answered ${counted.status}; nothing was billed`);
       const inputTokens = (await counted.json() as { input_tokens: number }).input_tokens;
       const bound = usdOf({ input_tokens: inputTokens, output_tokens: D4B_MAX_TOKENS });
-      log(checkReserve(readLedger(ledgerPath), 'D4b', bound));
+      // The bound is written as spent BEFORE the call (Margin: a crash cannot hide a cost) and settled after it.
+      const reserved = reserve(ledgerPath, 'D4b', bound, `${manifest.captureId}: ${files.length} images`);
+      log(reserved.line);
       const answer = await doFetch(`${API}/messages`, { method: 'POST', headers, body: JSON.stringify(body) });
       const json = await answer.json() as { content?: { type: string; text?: string }[]; usage?: { input_tokens: number; output_tokens: number } };
-      if (!answer.ok || !json.usage) {
-        // A refused request may still have been billed for nothing; the bound is recorded to stay on the safe side.
-        writeLedger(ledgerPath, record(readLedger(ledgerPath), 'D4b', bound, `${manifest.captureId}: failed ${answer.status} (bound recorded)`));
-        throw new Error(`messages answered ${answer.status}`);
-      }
+      if (!answer.ok || !json.usage) throw new Error(`messages answered ${answer.status} (the bound stays in the ledger)`);
       usage = { input_tokens: json.usage.input_tokens, output_tokens: json.usage.output_tokens };
       usd = usdOf(usage);
       text = (json.content ?? []).filter((block) => block.type === 'text').map((block) => block.text ?? '').join('');
-      writeLedger(ledgerPath, record(readLedger(ledgerPath), 'D4b', usd, `${manifest.captureId}: ${files.length} images`));
+      settle(ledgerPath, reserved.index, usd, `${manifest.captureId}: ${files.length} images, settled`);
       log(`[D4b] ${manifest.captureId}: ${usage.input_tokens} in / ${usage.output_tokens} out = ${usd.toFixed(4)} USD`);
     }
     const result: D4bResult = { captureId: manifest.captureId, dryRun: options.dryRun, model: D4B_MODEL, images: files.length, choice: parseStructureChoice(structureJsonOf(text)), text, usage, usd };
