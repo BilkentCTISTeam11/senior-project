@@ -1,0 +1,120 @@
+import { requireOptionalNativeModule } from 'expo';
+import { Platform } from 'react-native';
+import i18n from '../i18n';
+import { unsupportedError, type ProductCaptureSide, type ProductCaptureSize, type ProductCaptureTemplateId } from './depthCapture';
+
+/**
+ * OC-12 S4R-5: the live guided capture's bridge (ProductDepthCapture.swift). The native host is full screen; while it is
+ * up the RN screen beneath stays mounted and drives it: it listens to `onProductCaptureSignals` and
+ * `onProductCaptureAction`, runs the rule engine (guidance.ts) and answers with `setProductCaptureGuidance`,
+ * `setProductCaptureNotShot` and `captureProductStill`. Test stack only (`EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE=1`).
+ */
+
+/** The form's answers (§12.1.1): sizes in metres; `declaredUnseen` from "against a wall" (the back). */
+export type GuidedCaptureForm = {
+  templateId: ProductCaptureTemplateId;
+  declared: ProductCaptureSize | null;
+  againstWall: boolean;
+  bottomVisible: boolean;
+  materialHints: Record<string, string>;
+  declaredUnseen: ProductCaptureSide[];
+};
+
+export type GuidedCaptureResult =
+  | { status: 'finished' | 'paused'; captureId: string; frameCount: number; endReason: string }
+  | { status: 'cancelled' };
+
+export type GuidedStill = {
+  index: number; target: string; role: 'view' | 'closeup'; highResolution: boolean; depth: boolean; mask: boolean;
+  sharpness: number; frameCount: number;
+};
+
+export type GuidedAction = 'shutter' | 'notShot' | 'productPicked';
+
+type GuidedModule = {
+  startProductDepthCapture(ownerKey: string, labels: Record<string, string>, options: Record<string, unknown>): Promise<unknown>;
+  setProductCaptureGuidance(state: { line: string; progress: string; notShotEnabled: boolean }): Promise<void>;
+  setProductCaptureNotShot(targets: string[]): Promise<void>;
+  captureProductStill(request: { target: string; role: string; part: string | null; auto: boolean }): Promise<unknown>;
+  addListener(event: 'onProductCaptureSignals' | 'onProductCaptureAction', listener: (body: unknown) => void): { remove(): void };
+};
+const FUNCTIONS = ['startProductDepthCapture', 'setProductCaptureGuidance', 'setProductCaptureNotShot', 'captureProductStill', 'addListener'] as const;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+function native(): GuidedModule | null {
+  if (Platform.OS !== 'ios') return null;
+  const mod = requireOptionalNativeModule<Partial<GuidedModule>>('KeyifCapabilities');
+  return mod && FUNCTIONS.every((name) => typeof mod[name] === 'function') ? (mod as GuidedModule) : null;
+}
+
+export function guidedCaptureAvailable(): boolean { return native() !== null; }
+
+/** The native host's button labels and its first line (before JS's engine speaks). */
+export function guidedCaptureLabels(): Record<string, string> {
+  return Object.fromEntries((['shutter', 'notShot', 'pause', 'finish', 'cancel', 'pickProduct'] as const)
+    .map((key) => [key, i18n.t(`objectCapture.guided.native.${key}`)]));
+}
+
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+function resultOf(value: unknown): GuidedCaptureResult {
+  if (isRecord(value) && value.status === 'cancelled') return { status: 'cancelled' };
+  if (isRecord(value) && (value.status === 'finished' || value.status === 'paused') && typeof value.captureId === 'string'
+    && UUID.test(value.captureId) && Number.isInteger(value.frameCount) && (value.frameCount as number) >= 0 && typeof value.endReason === 'string') {
+    return { status: value.status, captureId: value.captureId, frameCount: value.frameCount as number, endReason: value.endReason };
+  }
+  throw Object.assign(new Error('CAPTURE_FAILED'), { code: 'CAPTURE_FAILED' });
+}
+
+/** Starts a new capture; resolves when the vendor finishes, pauses or cancels. Rejects with the native code. */
+export async function startGuidedCapture(ownerKey: string, form: GuidedCaptureForm): Promise<GuidedCaptureResult> {
+  const mod = native();
+  if (!mod) throw unsupportedError();
+  return resultOf(await mod.startProductDepthCapture(ownerKey, guidedCaptureLabels(), { ...form }));
+}
+
+/** Resumes a paused capture from its draft (its form answers are in the draft). */
+export async function resumeGuidedCapture(ownerKey: string, captureId: string): Promise<GuidedCaptureResult> {
+  const mod = native();
+  if (!mod) throw unsupportedError();
+  return resultOf(await mod.startProductDepthCapture(ownerKey, guidedCaptureLabels(), { resumeCaptureId: captureId }));
+}
+
+export async function setGuidedLine(line: string, progress: string, notShotEnabled: boolean): Promise<void> {
+  await native()?.setProductCaptureGuidance({ line, progress, notShotEnabled });
+}
+
+export async function setGuidedNotShot(targets: string[]): Promise<void> {
+  const mod = native();
+  if (!mod) throw unsupportedError();
+  await mod.setProductCaptureNotShot(targets);
+}
+
+/** One still; rejects BUSY, NOT_READY, FULL, STORAGE_FAILED or INVALID_ARGUMENT. */
+export async function captureGuidedStill(request: { target: string; role: 'view' | 'closeup'; part: string | null; auto: boolean }): Promise<GuidedStill> {
+  const mod = native();
+  if (!mod) throw unsupportedError();
+  const value = await mod.captureProductStill(request);
+  if (!isRecord(value) || !Number.isInteger(value.index) || typeof value.target !== 'string' || (value.role !== 'view' && value.role !== 'closeup')) {
+    throw Object.assign(new Error('CAPTURE_FAILED'), { code: 'CAPTURE_FAILED' });
+  }
+  return {
+    index: value.index as number, target: value.target, role: value.role, highResolution: value.highResolution === true,
+    depth: value.depth === true, mask: value.mask === true, sharpness: typeof value.sharpness === 'number' ? value.sharpness : 0,
+    frameCount: Number.isInteger(value.frameCount) ? value.frameCount as number : 0,
+  };
+}
+
+/** Subscribes to the live session; returns the unsubscribe. */
+export function subscribeGuidedCapture(onSignals: (body: unknown) => void, onAction: (action: GuidedAction) => void): () => void {
+  const mod = native();
+  if (!mod) return () => {};
+  const subscriptions = [
+    mod.addListener('onProductCaptureSignals', onSignals),
+    mod.addListener('onProductCaptureAction', (body) => {
+      const action = isRecord(body) ? body.action : null;
+      if (action === 'shutter' || action === 'notShot' || action === 'productPicked') onAction(action);
+    }),
+  ];
+  return () => { for (const s of subscriptions) s.remove(); };
+}

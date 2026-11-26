@@ -39,11 +39,13 @@ const setFlag = (value: string | undefined) => {
 const fullModule = () => ({
   isProductDepthCaptureSupported: jest.fn(() => true),
   listProductDepthCaptures: jest.fn(async () => [
-    { captureId: CAPTURE_ID, createdAt: '2026-11-26T12:00:00.123Z', frameCount: 12, status: 'finished' },
-    { captureId: CAPTURE_ID, createdAt: '2026-11-26T11:00:00.123Z', frameCount: 0, status: 'draft' },
-    { captureId: '../x' }, { captureId: CAPTURE_ID, createdAt: 'x', frameCount: 1, status: 'open' },
+    { captureId: CAPTURE_ID, createdAt: '2026-11-26T12:00:00.123Z', frameCount: 12, status: 'finished', templateId: 'box_cabinet' },
+    { captureId: CAPTURE_ID, createdAt: '2026-11-26T11:00:00.123Z', frameCount: 0, status: 'draft', templateId: 'four_leg_chair' },
+    { captureId: '../x' }, { captureId: CAPTURE_ID, createdAt: 'x', frameCount: 1, status: 'open', templateId: 'box_cabinet' },
+    { captureId: CAPTURE_ID, createdAt: 'x', frameCount: 1, status: 'draft', templateId: 'sofa' },
   ]),
   readProductDepthCaptureManifest: jest.fn(async () => VALID_TEXT),
+  readProductDepthCaptureDraft: jest.fn(async () => VALID_TEXT),
   deleteProductDepthCapture: jest.fn(async () => undefined),
 });
 
@@ -113,8 +115,8 @@ describe('the stored captures bridge', () => {
     jest.mocked(requireOptionalNativeModule).mockReturnValue(native);
     expect(isProductDepthCaptureSupported()).toBe(true);
     await expect(listProductDepthCaptures('vendor-user-1')).resolves.toEqual([
-      { captureId: CAPTURE_ID, createdAt: '2026-11-26T12:00:00.123Z', frameCount: 12, status: 'finished' },
-      { captureId: CAPTURE_ID, createdAt: '2026-11-26T11:00:00.123Z', frameCount: 0, status: 'draft' },
+      { captureId: CAPTURE_ID, createdAt: '2026-11-26T12:00:00.123Z', frameCount: 12, status: 'finished', templateId: 'box_cabinet' },
+      { captureId: CAPTURE_ID, createdAt: '2026-11-26T11:00:00.123Z', frameCount: 0, status: 'draft', templateId: 'four_leg_chair' },
     ]);
     await expect(readProductDepthManifest('vendor-user-1', CAPTURE_ID)).resolves.toEqual(valid());
     native.readProductDepthCaptureManifest.mockResolvedValueOnce('{"schemaVersion":1}');

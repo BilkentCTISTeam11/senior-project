@@ -21,9 +21,10 @@ export const CAPTURE_HOLD_SENTENCES_RELEASED = true;
 export const CAPTURE_REFINE_SENTENCES_RELEASED = true;
 
 /**
- * OC-12 S4 (plan rule 39 d), the test-stack depth capture's sentences: `objectCapture.depthCapture.start`, `.takeFrame`,
- * `.finish`, `.cancel` and `.frames`. Not yet read by the owner. They render only in a build with
- * `EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE=1` (test stack only), so that flag is the hold and no vendor sees them; this constant
- * records the state and must turn true (after the owner reads them) before the screen leaves the test stack.
+ * OC-12 S4R (plan rule 39 d), the test-stack guided capture's sentences: every key under `objectCapture.guided` (the
+ * form, the guidance prompts, the plan steps, the material close-up line, the results and the native host's buttons).
+ * Not yet read by the owner. They render only in a build with `EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE=1` (test stack only),
+ * so that flag is the hold and no vendor sees them; this constant records the state and must turn true (after the owner
+ * reads them) before the screen leaves the test stack.
  */
 export const PRODUCT_DEPTH_CAPTURE_SENTENCES_RELEASED = false;

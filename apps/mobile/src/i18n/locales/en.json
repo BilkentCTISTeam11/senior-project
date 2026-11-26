@@ -2645,12 +2645,87 @@
     }
   },
   "objectCapture": {
-    "depthCapture": {
-      "start": "Depth capture (test)",
-      "takeFrame": "Take frame",
-      "finish": "Finish",
-      "cancel": "Cancel",
-      "frames": "Frames: {{count}}"
+    "guided": {
+      "title": "Measured capture (test)",
+      "entryHint": "Guided product capture with LiDAR. Test stack only.",
+      "template": "Product type",
+      "templates": {
+        "cantilever_chair": "Cantilever chair",
+        "four_leg_chair": "Four-leg chair",
+        "box_cabinet": "Cabinet / box"
+      },
+      "size": "Size (cm, if known)",
+      "width": "Width",
+      "depth": "Depth",
+      "height": "Height",
+      "sizeInvalid": "Enter all three sizes between 1 and 1000 cm, or leave them all empty.",
+      "againstWall": "Against a wall (the back cannot be shot)",
+      "bottomVisible": "Bottom visible",
+      "hints": "Material hint (per part)",
+      "start": "Start capture",
+      "resume": "Resume",
+      "delete": "Delete",
+      "drafts": "Paused captures",
+      "draftRow": "{{template}}: {{frames}} frames",
+      "result": {
+        "finished": "Capture finished: {{count}} frames stored.",
+        "paused": "Paused: {{count}} frames. You can resume where you left off.",
+        "cancelled": "Capture cancelled."
+      },
+      "progress": "{{done}}/{{total}} shot, {{notShot}} not shot",
+      "material": "Close to the {{part}} material ({{hint}})",
+      "noHint": "no hint",
+      "parts": {
+        "frame": "Frame",
+        "seat": "Seat",
+        "back": "Back",
+        "body": "Body",
+        "door": "Door",
+        "plinth": "Plinth"
+      },
+      "steps": {
+        "front": "From the front",
+        "side": "From the right side",
+        "three_quarter": "From the front left",
+        "seat_top": "Seat from above",
+        "top": "From above",
+        "closeup_joint": "Close to a tube joint",
+        "closeup_foot": "Close to a foot or runner",
+        "closeup_detail": "Close to a detail"
+      },
+      "prompts": {
+        "tracking": "move the phone slowly",
+        "slow_down": "slower",
+        "more_light": "not enough light",
+        "find_floor": "show the floor",
+        "pick_product": "tap the product",
+        "find_product": "bring the product into view",
+        "size_check": "size differs from what you typed; if right, press Shutter",
+        "back": "step back a little",
+        "closer": "come a little closer",
+        "right": "walk to the right",
+        "left": "walk to the left",
+        "higher": "raise the phone",
+        "lower": "lower the phone",
+        "tilt_up": "tilt the phone up",
+        "tilt_down": "tilt the phone down",
+        "pan_left": "turn the phone left",
+        "pan_right": "turn the phone right",
+        "reframe": "keep the product in view",
+        "steady": "hold steady",
+        "hold": "hold still",
+        "capturing": "capturing",
+        "stored": "stored",
+        "complete": "Plan done: press Finish or take extra frames"
+      },
+      "native": {
+        "shutter": "Shutter",
+        "notShot": "Not shot",
+        "pause": "Pause",
+        "finish": "Finish",
+        "cancel": "Cancel",
+        "pickProduct": "Tap the product"
+      }
     },
     "native": {
       "cancel": "Cancel",

@@ -2637,12 +2637,87 @@
     }
   },
   "objectCapture": {
-    "depthCapture": {
-      "start": "Derinlikli çekim (test)",
-      "takeFrame": "Kare al",
-      "finish": "Bitir",
-      "cancel": "Vazgeç",
-      "frames": "{{count}} kare"
+    "guided": {
+      "title": "Ölçülü çekim (test)",
+      "entryHint": "LiDAR ile yönlendirmeli ürün çekimi. Yalnızca test ortamında.",
+      "template": "Ürün tipi",
+      "templates": {
+        "cantilever_chair": "Kızaklı (konsol) sandalye",
+        "four_leg_chair": "Dört ayaklı sandalye",
+        "box_cabinet": "Dolap / kutu"
+      },
+      "size": "Ölçü (cm, biliniyorsa)",
+      "width": "Genişlik",
+      "depth": "Derinlik",
+      "height": "Yükseklik",
+      "sizeInvalid": "Üç ölçüyü de 1 ile 1000 cm arasında yaz ya da hepsini boş bırak.",
+      "againstWall": "Duvara dayalı (arkası çekilemez)",
+      "bottomVisible": "Altı görünüyor",
+      "hints": "Malzeme ipucu (parça başına)",
+      "start": "Çekime başla",
+      "resume": "Devam et",
+      "delete": "Sil",
+      "drafts": "Ara verilen çekimler",
+      "draftRow": "{{template}}: {{frames}} kare",
+      "result": {
+        "finished": "Çekim bitti: {{count}} kare kaydedildi.",
+        "paused": "Ara verildi: {{count}} kare. Kaldığın yerden devam edebilirsin.",
+        "cancelled": "Çekim iptal edildi."
+      },
+      "progress": "{{done}}/{{total}} çekildi, {{notShot}} çekilmedi",
+      "material": "{{part}} malzemesine yakından ({{hint}})",
+      "noHint": "ipucu yok",
+      "parts": {
+        "frame": "İskelet",
+        "seat": "Oturak",
+        "back": "Sırtlık",
+        "body": "Gövde",
+        "door": "Kapak",
+        "plinth": "Baza"
+      },
+      "steps": {
+        "front": "Önden",
+        "side": "Sağ yandan",
+        "three_quarter": "Sol ön çaprazdan",
+        "seat_top": "Oturağa yukarıdan",
+        "top": "Yukarıdan",
+        "closeup_joint": "Boru birleşimine yakından",
+        "closeup_foot": "Ayağa ya da kızağa yakından",
+        "closeup_detail": "Ayrıntıya yakından"
+      },
+      "prompts": {
+        "tracking": "telefonu yavaşça gezdir",
+        "slow_down": "daha yavaş",
+        "more_light": "ışık yetersiz",
+        "find_floor": "zemini göster",
+        "pick_product": "ürüne dokun",
+        "find_product": "ürünü kadraja al",
+        "size_check": "ölçü yazdığından farklı; doğruysa Deklanşör'e bas",
+        "back": "biraz geri",
+        "closer": "biraz yaklaş",
+        "right": "sağa doğru yürü",
+        "left": "sola doğru yürü",
+        "higher": "telefonu yükselt",
+        "lower": "telefonu alçalt",
+        "tilt_up": "telefonu yukarı eğ",
+        "tilt_down": "telefonu aşağı eğ",
+        "pan_left": "telefonu sola çevir",
+        "pan_right": "telefonu sağa çevir",
+        "reframe": "ürünü kadrajda tut",
+        "steady": "sabit tut",
+        "hold": "kıpırdama",
+        "capturing": "çekiliyor",
+        "stored": "kaydedildi",
+        "complete": "Plan tamam: Bitir'e bas ya da ek kare çek"
+      },
+      "native": {
+        "shutter": "Deklanşör",
+        "notShot": "Çekilmedi",
+        "pause": "Ara ver",
+        "finish": "Bitir",
+        "cancel": "Vazgeç",
+        "pickProduct": "Ürüne dokun"
+      }
     },
     "native": {
       "cancel": "Vazgeç",

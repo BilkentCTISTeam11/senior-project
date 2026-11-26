@@ -1,0 +1,304 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { requireOptionalNativeModule } from 'expo';
+import { fireEvent, render, waitFor } from '@testing-library/react-native';
+import { Redirect } from 'expo-router';
+import { Platform } from 'react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+import i18n from '../i18n';
+import { parseProductCaptureDraft } from '../objectCapture/depthCapture';
+import { guidedFormOf, GuidedCaptureScreen } from '../objectCapture/GuidedCaptureScreen';
+import {
+  captureGuidedStill, guidedCaptureLabels, resumeGuidedCapture, startGuidedCapture, subscribeGuidedCapture,
+} from '../objectCapture/guidedCapture';
+import { GuidedController, type GuidedControllerDeps } from '../objectCapture/guidedController';
+import { currentStep, markDone, markNotShot, NO_PROGRESS, notShotTargets, progressCounts, progressFromDraft } from '../objectCapture/guidedPlan';
+import { HOLD_MS, STORED_PAUSE_MS, type CaptureSignals } from '../objectCapture/guidance';
+import { shotPlan } from '../objectCapture/shotPlan';
+
+jest.mock('expo', () => ({ requireOptionalNativeModule: jest.fn() }));
+jest.mock('expo-router', () => ({ router: { push: jest.fn(), replace: jest.fn(), back: jest.fn() }, Redirect: jest.fn(() => null) }));
+let mockConsent: { state: string; userId: string | undefined; text: unknown } = { state: 'granted', userId: 'vendor-user-1', text: null };
+jest.mock('../objectCapture/consent', () => ({
+  useObjectCaptureConsent: () => ({ ...mockConsent, grant: 'unknown', request: null, give: jest.fn(), decline: jest.fn() }),
+}));
+
+const FIXTURE = readFileSync(resolve(__dirname, '../../../../packages/photo-model/src/fit/__fixtures__/capture-manifest-v2.json'), 'utf8');
+const CAPTURE_ID = '0b5c7a2e-3f41-4d6b-9a8e-1c2d3e4f5a6b';
+const chair = shotPlan('cantilever_chair');
+const step = (id: string) => chair.find((s) => s.id === id)!;
+
+const flag = process.env.EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE;
+const nativeModule = () => {
+  const listeners: Record<string, (body: unknown) => void> = {};
+  return {
+    listeners,
+    isProductDepthCaptureSupported: jest.fn(() => true),
+    listProductDepthCaptures: jest.fn(async () => [
+      { captureId: CAPTURE_ID, createdAt: '2026-11-26T12:00:00.123Z', frameCount: 3, status: 'draft', templateId: 'cantilever_chair' },
+      { captureId: '1b5c7a2e-3f41-4d6b-9a8e-1c2d3e4f5a6b', createdAt: '2026-11-26T12:00:00.123Z', frameCount: 9, status: 'finished', templateId: 'box_cabinet' },
+    ]),
+    readProductDepthCaptureManifest: jest.fn(async () => FIXTURE),
+    readProductDepthCaptureDraft: jest.fn(async () => JSON.stringify({ ...JSON.parse(FIXTURE), status: 'draft', segments: 2 })),
+    deleteProductDepthCapture: jest.fn(async () => undefined),
+    startProductDepthCapture: jest.fn(async () => ({ status: 'paused', captureId: CAPTURE_ID, frameCount: 4, endReason: 'paused' })),
+    setProductCaptureGuidance: jest.fn(async () => undefined),
+    setProductCaptureNotShot: jest.fn(async () => undefined),
+    captureProductStill: jest.fn(async () => ({ index: 0, target: 'front', role: 'view', highResolution: true, depth: true, mask: true, sharpness: 300, frameCount: 1 })),
+    addListener: jest.fn((event: string, listener: (body: unknown) => void) => { listeners[event] = listener; return { remove: jest.fn(() => { delete listeners[event]; }) }; }),
+  };
+};
+
+beforeEach(async () => {
+  jest.replaceProperty(Platform, 'OS', 'ios');
+  jest.mocked(requireOptionalNativeModule).mockReset();
+  mockConsent = { state: 'granted', userId: 'vendor-user-1', text: null };
+  await i18n.changeLanguage('tr');
+});
+afterEach(() => {
+  if (flag === undefined) delete process.env.EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE; else process.env.EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE = flag;
+  jest.restoreAllMocks();
+});
+
+describe('the plan progress', () => {
+  it('walks the plan, skips not-shot steps and lists their targets for the manifest', () => {
+    let progress = NO_PROGRESS;
+    expect(currentStep(chair, progress)?.id).toBe('front');
+    progress = markDone(progress, step('front'));
+    expect(currentStep(chair, progress)?.id).toBe('side');
+    progress = markNotShot(progress, step('side'));
+    expect(currentStep(chair, progress)?.id).toBe('three_quarter');
+    expect(markNotShot(progress, step('front'))).toBe(progress);
+    expect(markDone(progress, step('front'))).toBe(progress);
+    progress = markNotShot(progress, step('closeup_detail:frame'));
+    expect(notShotTargets(chair, progress)).toEqual(['side', 'closeup_detail']);
+    // A stored detail close-up of another part covers the target.
+    expect(notShotTargets(chair, markDone(progress, step('closeup_detail:seat')))).toEqual(['side']);
+    expect(progressCounts(chair, progress)).toEqual({ done: 1, notShot: 2, total: 9 });
+    expect(markDone(progress, step('side')).notShot).not.toContain('side');
+  });
+  it('is through when every step is done or skipped', () => {
+    let progress = NO_PROGRESS;
+    for (const s of chair) progress = s.id === 'top' ? progress : markDone(progress, s);
+    expect(currentStep(chair, progress)).toBeNull();
+  });
+  it('rebuilds a resumed capture from its draft frames and not-shot targets', () => {
+    const progress = progressFromDraft(chair, [{ target: 'front', part: null }, { target: 'closeup_detail', part: 'seat' }, { target: 'manual', part: null }], ['side']);
+    expect(progress).toEqual({ done: ['front', 'closeup_detail:seat'], notShot: ['side'] });
+  });
+});
+
+describe('parseProductCaptureDraft', () => {
+  const draft = { ...JSON.parse(FIXTURE), status: 'draft', segments: 2 };
+  it('accepts a draft, also with no frame yet', () => {
+    expect(parseProductCaptureDraft(JSON.stringify(draft))).toMatchObject({ status: 'draft', segments: 2, templateId: 'cantilever_chair' });
+    expect(parseProductCaptureDraft(JSON.stringify({ ...draft, frames: [] }))?.frames).toEqual([]);
+  });
+  it.each<[string, Record<string, unknown>]>([
+    ['a finished manifest', { status: undefined }], ['no session count', { segments: 0 }], ['a bad template', { templateId: 'sofa' }],
+    ['a bad frame', { frames: [{ index: 3 }] }],
+  ])('refuses %s', (_name, patch) => {
+    expect(parseProductCaptureDraft(JSON.stringify({ ...draft, ...patch }))).toBeNull();
+  });
+});
+
+describe('guidedFormOf', () => {
+  const base = { templateId: 'cantilever_chair' as const, width: '', depth: '', height: '', againstWall: false, bottomVisible: true, hints: {} };
+  it('turns cm into metres, keeps the template parts\' hints and declares the back unseen against a wall', () => {
+    expect(guidedFormOf({ ...base, width: '52', depth: '58,5', height: '82', againstWall: true, hints: { seat: ' black leather ', back: '', door: 'oak' } }))
+      .toEqual({ templateId: 'cantilever_chair', declared: { width: 0.52, depth: 0.585, height: 0.82 }, againstWall: true, bottomVisible: true,
+        materialHints: { seat: 'black leather' }, declaredUnseen: ['back'] });
+    expect(guidedFormOf(base)).toMatchObject({ declared: null, declaredUnseen: [] });
+  });
+  it.each([['partly filled', { width: '52' }], ['zero', { width: '0', depth: '1', height: '1' }], ['text', { width: 'a', depth: '1', height: '1' }],
+    ['over 10 m', { width: '1001', depth: '1', height: '1' }]])('refuses sizes %s', (_name, patch) => {
+    expect(guidedFormOf({ ...base, ...patch })).toBeNull();
+  });
+});
+
+describe('GuidedController', () => {
+  const SIZE = { width: 0.5, depth: 0.6, height: 0.8 };
+  const ready = (patch: Partial<CaptureSignals> = {}) => ({
+    tracking: 'normal', trackingReason: null, angularRate: 5, ambientIntensity: 900, colorTemperature: 5000, exposureDurationS: 0.01,
+    exposureOffsetEV: 0, floorFound: true, productPicked: true, capturing: false, frameCount: 0,
+    box: { centre: [0, 0.4, -1], size: SIZE, yaw: 0, floorY: 0, source: 'depth' }, pose: { azimuth: 0, elevation: 15, distance: 1.12 },
+    aim: { pitch: 0, yaw: 0 }, maskCoverage: 0.3, maskMargin: 0.1, maskAgeS: 0.2, sharpness: 400, declaredDifference: null, timestamp: 1, ...patch,
+  });
+  const setup = (capture: GuidedControllerDeps['capture'] = jest.fn(async () => ({}))) => {
+    let now = 0;
+    const deps = {
+      t: (key: string, options?: Record<string, unknown>) => i18n.t(key, options), setLine: jest.fn(), setNotShot: jest.fn(async () => undefined),
+      capture, onProgress: jest.fn(), now: () => now, hints: { seat: 'siyah deri' },
+    };
+    const controller = new GuidedController(chair, NO_PROGRESS, deps);
+    return { controller, deps, tick: (ms: number) => { now += ms; } };
+  };
+  const flush = () => new Promise((r) => setImmediate(r));
+
+  it('holds, fires one auto still for the current step after HOLD_MS, marks it done and moves to the next', async () => {
+    const { controller, deps, tick } = setup();
+    controller.onSignals(ready());
+    expect(deps.setLine).toHaveBeenLastCalledWith('Önden: kıpırdama', '0/9 çekildi, 0 çekilmedi', true);
+    tick(HOLD_MS); controller.onSignals(ready());
+    expect(deps.capture).toHaveBeenCalledTimes(1);
+    expect(deps.capture).toHaveBeenCalledWith({ target: 'front', role: 'view', part: null, auto: true });
+    tick(100); controller.onSignals(ready());
+    expect(deps.capture).toHaveBeenCalledTimes(1);
+    await flush();
+    expect(controller.progress.done).toEqual(['front']);
+    expect(deps.onProgress).toHaveBeenCalledWith({ done: ['front'], notShot: [] });
+    controller.onSignals(ready());
+    expect(deps.setLine).toHaveBeenLastCalledWith('Sağ yandan: kaydedildi', '1/9 çekildi, 0 çekilmedi', true);
+    tick(STORED_PAUSE_MS); controller.onSignals(ready());
+    expect(deps.setLine).toHaveBeenLastCalledWith('Sağ yandan: sağa doğru yürü', '1/9 çekildi, 0 çekilmedi', true);
+  });
+
+  it('a failed still goes back to waiting without marking the step', async () => {
+    const { controller, deps, tick } = setup(jest.fn(async () => { throw Object.assign(new Error('BUSY'), { code: 'BUSY' }); }));
+    controller.onSignals(ready()); tick(HOLD_MS); controller.onSignals(ready());
+    await flush();
+    expect(controller.progress.done).toEqual([]);
+    expect(controller.shutterState.phase).toBe('ready');
+    expect(deps.onProgress).not.toHaveBeenCalled();
+  });
+
+  it('"Çekilmedi" skips the current step and sends the not-shot targets', () => {
+    const { controller, deps } = setup();
+    controller.onSignals(ready());
+    controller.onAction('notShot');
+    expect(controller.progress.notShot).toEqual(['front']);
+    expect(deps.setNotShot).toHaveBeenCalledWith(['front']);
+    expect(deps.setLine).toHaveBeenLastCalledWith('Sağ yandan: kıpırdama', '0/9 çekildi, 1 çekilmedi', true);
+  });
+
+  it('the manual shutter takes the current step at once; the size question is answered by it instead', async () => {
+    const { controller, deps } = setup();
+    controller.onSignals(ready({ declaredDifference: { width: 0.05, depth: 0, height: 0, disagrees: true } }));
+    expect(deps.setLine).toHaveBeenLastCalledWith(expect.stringContaining('ölçü yazdığından farklı'), expect.any(String), true);
+    controller.onAction('shutter');
+    expect(deps.capture).not.toHaveBeenCalled();
+    controller.onSignals(ready({ declaredDifference: { width: 0.05, depth: 0, height: 0, disagrees: true } }));
+    expect(deps.setLine).toHaveBeenLastCalledWith('Önden: kıpırdama', expect.any(String), true);
+    controller.onAction('shutter');
+    expect(deps.capture).toHaveBeenCalledWith({ target: 'front', role: 'view', part: null, auto: false });
+    await flush();
+    expect(controller.progress.done).toEqual(['front']);
+  });
+
+  it('names the material and the vendor\'s hint on a material close-up, and says when the plan is through', () => {
+    const progress = { done: chair.filter((s) => s.id !== 'closeup_detail:seat').map((s) => s.id), notShot: [] };
+    const deps = { t: (key: string, options?: Record<string, unknown>) => i18n.t(key, options), setLine: jest.fn(), setNotShot: jest.fn(async () => undefined),
+      capture: jest.fn(async () => ({})), onProgress: jest.fn(), now: () => 0, hints: { seat: 'siyah deri' } };
+    const controller = new GuidedController(chair, progress, deps);
+    controller.onSignals(ready({ pose: { azimuth: 0, elevation: 0, distance: 0.55 } }));
+    expect(deps.setLine).toHaveBeenLastCalledWith('Oturak malzemesine yakından (siyah deri): kıpırdama', '8/9 çekildi, 0 çekilmedi', true);
+    const through = new GuidedController(chair, { done: chair.map((s) => s.id), notShot: [] }, deps);
+    through.onSignals(ready());
+    expect(deps.setLine).toHaveBeenLastCalledWith("Plan tamam: Bitir'e bas ya da ek kare çek", '9/9 çekildi, 0 çekilmedi', false);
+    through.onAction('shutter');
+    expect(deps.capture).toHaveBeenCalledWith({ target: 'manual', role: 'view', part: null, auto: false });
+  });
+
+  it('ignores malformed signals', () => {
+    const { controller, deps } = setup();
+    controller.onSignals({ tracking: 'x' });
+    expect(deps.setLine).not.toHaveBeenCalled();
+  });
+});
+
+describe('the live bridge', () => {
+  it('passes the form or the resume id with the Turkish native labels, and checks the results', async () => {
+    const native = nativeModule();
+    jest.mocked(requireOptionalNativeModule).mockReturnValue(native);
+    const form = guidedFormOf({ templateId: 'box_cabinet', width: '', depth: '', height: '', againstWall: false, bottomVisible: true, hints: {} })!;
+    await expect(startGuidedCapture('vendor-user-1', form)).resolves.toEqual({ status: 'paused', captureId: CAPTURE_ID, frameCount: 4, endReason: 'paused' });
+    expect(native.startProductDepthCapture).toHaveBeenCalledWith('vendor-user-1', guidedCaptureLabels(), form);
+    expect(guidedCaptureLabels()).toEqual({ shutter: 'Deklanşör', notShot: 'Çekilmedi', pause: 'Ara ver', finish: 'Bitir', cancel: 'Vazgeç', pickProduct: 'Ürüne dokun' });
+    await resumeGuidedCapture('vendor-user-1', CAPTURE_ID);
+    expect(native.startProductDepthCapture).toHaveBeenLastCalledWith('vendor-user-1', expect.any(Object), { resumeCaptureId: CAPTURE_ID });
+    native.startProductDepthCapture.mockResolvedValueOnce({ status: 'odd' } as never);
+    await expect(startGuidedCapture('vendor-user-1', form)).rejects.toMatchObject({ code: 'CAPTURE_FAILED' });
+    await expect(captureGuidedStill({ target: 'front', role: 'view', part: null, auto: true })).resolves.toMatchObject({ index: 0, highResolution: true });
+    native.captureProductStill.mockResolvedValueOnce({ index: 'x' } as never);
+    await expect(captureGuidedStill({ target: 'front', role: 'view', part: null, auto: true })).rejects.toMatchObject({ code: 'CAPTURE_FAILED' });
+  });
+  it('subscribes to signals and known actions, and unsubscribes', () => {
+    const native = nativeModule();
+    jest.mocked(requireOptionalNativeModule).mockReturnValue(native);
+    const onSignals = jest.fn(), onAction = jest.fn();
+    const stop = subscribeGuidedCapture(onSignals, onAction);
+    native.listeners.onProductCaptureSignals!({ a: 1 });
+    native.listeners.onProductCaptureAction!({ action: 'notShot' });
+    native.listeners.onProductCaptureAction!({ action: 'explode' });
+    expect(onSignals).toHaveBeenCalledWith({ a: 1 });
+    expect(onAction).toHaveBeenCalledTimes(1);
+    stop();
+    expect(native.listeners).toEqual({});
+  });
+  it('is unavailable off iOS or without the functions', async () => {
+    jest.mocked(requireOptionalNativeModule).mockReturnValue({ ...nativeModule(), captureProductStill: undefined });
+    await expect(startGuidedCapture('u', guidedFormOf({ templateId: 'box_cabinet', width: '', depth: '', height: '', againstWall: false, bottomVisible: true, hints: {} })!))
+      .rejects.toMatchObject({ code: 'UNSUPPORTED' });
+    expect(subscribeGuidedCapture(jest.fn(), jest.fn())).toEqual(expect.any(Function));
+  });
+});
+
+describe('GuidedCaptureScreen (own route, test stack only)', () => {
+  const wrap = () => render(<SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, bottom: 0, left: 0, right: 0 } }}>
+    <GuidedCaptureScreen /></SafeAreaProvider>);
+
+  it.each([['the flag is off', undefined, true], ['the phone has no depth', '1', false]])('redirects when %s', async (_name, value, supported) => {
+    if (value === undefined) delete process.env.EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE; else process.env.EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE = value;
+    const native = { ...nativeModule(), isProductDepthCaptureSupported: jest.fn(() => supported) };
+    jest.mocked(requireOptionalNativeModule).mockReturnValue(native);
+    const screen = await wrap();
+    expect(screen.queryByTestId('guided-capture')).toBeNull();
+    expect(Redirect).toHaveBeenCalled();
+    expect(native.startProductDepthCapture).not.toHaveBeenCalled();
+  });
+
+  it('with the flag on: the form starts a capture with its answers and shows the result; drafts can be resumed', async () => {
+    process.env.EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE = '1';
+    const native = nativeModule();
+    jest.mocked(requireOptionalNativeModule).mockReturnValue(native);
+    const screen = await wrap();
+    await waitFor(() => expect(screen.getByTestId('guided-drafts')).toBeTruthy());
+    expect(screen.getByText('Kızaklı (konsol) sandalye: 3 kare')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('guided-template-box_cabinet'));
+    await fireEvent.changeText(screen.getByTestId('guided-size-width'), '80');
+    expect(screen.getByTestId('guided-size-error')).toBeTruthy();
+    await fireEvent.changeText(screen.getByTestId('guided-size-depth'), '40');
+    await fireEvent.changeText(screen.getByTestId('guided-size-height'), '90');
+    await fireEvent.changeText(screen.getByTestId('guided-hint-door'), 'meşe');
+    await fireEvent.press(screen.getByTestId('guided-against-wall'));
+    await fireEvent.press(screen.getByTestId('guided-start'));
+    await waitFor(() => expect(screen.getByTestId('guided-result').props.children).toBe('Ara verildi: 4 kare. Kaldığın yerden devam edebilirsin.'));
+    expect(native.startProductDepthCapture).toHaveBeenCalledWith('vendor-user-1', expect.any(Object), {
+      templateId: 'box_cabinet', declared: { width: 0.8, depth: 0.4, height: 0.9 }, againstWall: true, bottomVisible: true,
+      materialHints: { door: 'meşe' }, declaredUnseen: ['back'] });
+    // The listeners were attached for the session and removed after it.
+    expect(native.addListener).toHaveBeenCalledWith('onProductCaptureSignals', expect.any(Function));
+    expect(native.listeners).toEqual({});
+    await fireEvent.press(screen.getByTestId(`guided-resume-${CAPTURE_ID}`));
+    await waitFor(() => expect(native.startProductDepthCapture).toHaveBeenLastCalledWith('vendor-user-1', expect.any(Object), { resumeCaptureId: CAPTURE_ID }));
+  });
+
+  it('shows nothing to start until the OBJECT_CAPTURE consent is granted', async () => {
+    process.env.EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE = '1';
+    mockConsent = { state: 'declined', userId: 'vendor-user-1', text: null };
+    jest.mocked(requireOptionalNativeModule).mockReturnValue(nativeModule());
+    const screen = await wrap();
+    expect(screen.getByTestId('guided-capture')).toBeTruthy();
+    expect(screen.queryByTestId('guided-start')).toBeNull();
+  });
+
+  it('shows the shared error sentence when the start fails', async () => {
+    process.env.EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE = '1';
+    const native = nativeModule();
+    native.startProductDepthCapture.mockRejectedValueOnce({ code: 'STORAGE_FULL' });
+    jest.mocked(requireOptionalNativeModule).mockReturnValue(native);
+    const screen = await wrap();
+    await fireEvent.press(screen.getByTestId('guided-start'));
+    await waitFor(() => expect(screen.getByTestId('guided-error').props.children).toBe(i18n.t('objectCapture.errors.storageFull')));
+  });
+});

@@ -8,6 +8,7 @@ import { AppBar, Button, Card, ListGroup, ListRow, Screen, Spinner } from '../ui
 import { useVendorMe } from './vendor.api';
 import { getObjectCaptureSupport } from '../objectCapture/objectCapture';
 import { canScanVendorProduct } from '../objectCapture/model';
+import { isProductDepthCaptureSupported, productDepthCaptureEnabled } from '../objectCapture/depthCapture';
 
 export function VendorOverview() {
   const { t, i18n } = useTranslation();
@@ -36,6 +37,12 @@ export function VendorOverview() {
           <Text accessibilityRole="header" maxFontSizeMultiplier={1.6} style={{ fontWeight: typography.weights.semibold }}>{t('objectCapture.flow.title')}</Text>
           <Text maxFontSizeMultiplier={1.6} style={{ color: colors.ink[700] }}>{t('objectCapture.flow.entryHint')}</Text>
           <Button accessibilityLabel={t('objectCapture.flow.title')} testID="scan-product-entry" onPress={() => router.push('/vendor-scan')}>{t('objectCapture.flow.title')}</Button>
+        </Card>}
+        {/* OC-12 S4R-5: the guided capture's own entry, test stack only (the flag holds its unread sentences). */}
+        {productDepthCaptureEnabled() && isProductDepthCaptureSupported() && <Card style={{ gap: spacing[3] }}>
+          <Text maxFontSizeMultiplier={1.6} style={{ color: colors.ink[700] }}>{t('objectCapture.guided.entryHint')}</Text>
+          <Button variant="secondary" testID="guided-capture-entry" accessibilityLabel={t('objectCapture.guided.title')}
+            onPress={() => router.push('/vendor-scan/guided')}>{t('objectCapture.guided.title')}</Button>
         </Card>}
         <Card style={{ gap: spacing[3] }}>
           <Text maxFontSizeMultiplier={1.6} style={{ color: colors.ink[700] }}>{t('vendorOverview.home.activeListings')}</Text>

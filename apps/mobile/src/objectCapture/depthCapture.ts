@@ -200,8 +200,19 @@ export function parseProductCaptureManifest(json: string): ProductCaptureManifes
 }
 
 export function productCaptureManifestOf(value: unknown): ProductCaptureManifest | null {
+  const header = headerOf(value);
+  if (!header || !isRecord(value)) return null;
+  const { frames } = value;
+  if (!Array.isArray(frames) || frames.length < 1 || frames.length > PRODUCT_CAPTURE_MAX_FRAMES) return null;
+  const parsed = frames.map(frameOf);
+  if (parsed.some((frame) => frame === null)) return null;
+  return { ...header, frames: parsed as ProductCaptureFrame[] };
+}
+
+/** Everything in the manifest but the frames, by the same rules; null when anything fails. */
+function headerOf(value: unknown): Omit<ProductCaptureManifest, 'frames'> | null {
   if (!isRecord(value) || value.schemaVersion !== PRODUCT_CAPTURE_SCHEMA_VERSION) return null;
-  const { captureId, createdAt, templateId, device, againstWall, bottomVisible, frames } = value;
+  const { captureId, createdAt, templateId, device, againstWall, bottomVisible } = value;
   if (typeof captureId !== 'string' || !UUID.test(captureId)) return null;
   if (typeof createdAt !== 'string' || !/^\d{4}-\d{2}-\d{2}T/.test(createdAt) || !Number.isFinite(Date.parse(createdAt))) return null;
   if (!oneOf(PRODUCT_CAPTURE_TEMPLATES, templateId)) return null;
@@ -215,27 +226,43 @@ export function productCaptureManifestOf(value: unknown): ProductCaptureManifest
   if (!materialHints || !declaredUnseen || !notShot) return null;
   const box = nullable(value, 'box', boxOf);
   if (box === undefined) return null;
-  if (!Array.isArray(frames) || frames.length < 1 || frames.length > PRODUCT_CAPTURE_MAX_FRAMES) return null;
-  const parsed = frames.map(frameOf);
-  if (parsed.some((frame) => frame === null)) return null;
   return {
     schemaVersion: 2, captureId, createdAt, templateId, device: { model: device.model }, declared, againstWall, bottomVisible,
-    materialHints, declaredUnseen, notShot, box, frames: parsed as ProductCaptureFrame[],
+    materialHints, declaredUnseen, notShot, box,
   };
 }
 
-// MARK: - The native bridge (the stored captures; the guided session's functions are in guidedCapture.ts)
+/** A paused capture's draft (draft.json, phone only): the manifest's rules with `status: "draft"`, 0-40 frames and its
+ * ARKit session count. */
+export type ProductCaptureDraft = Omit<ProductCaptureManifest, 'frames'> & { status: 'draft'; segments: number; frames: ProductCaptureFrame[] };
 
-export type ProductCaptureEntry = { captureId: string; createdAt: string; frameCount: number; status: 'finished' | 'draft' };
+export function parseProductCaptureDraft(json: string): ProductCaptureDraft | null {
+  let value: unknown;
+  try { value = JSON.parse(json); } catch { return null; }
+  const header = headerOf(value);
+  if (!header || !isRecord(value) || value.status !== 'draft' || !Number.isInteger(value.segments) || (value.segments as number) < 1) return null;
+  const { frames } = value;
+  if (!Array.isArray(frames) || frames.length > PRODUCT_CAPTURE_MAX_FRAMES) return null;
+  const parsed = frames.map(frameOf);
+  if (parsed.some((frame) => frame === null)) return null;
+  return { ...header, status: 'draft', segments: value.segments as number, frames: parsed as ProductCaptureFrame[] };
+}
+
+// MARK: - The native bridge (the stored captures; the live session's functions are in guidedCapture.ts)
+
+export type ProductCaptureEntry = {
+  captureId: string; createdAt: string; frameCount: number; status: 'finished' | 'draft'; templateId: ProductCaptureTemplateId;
+};
 
 type ProductDepthModule = {
   isProductDepthCaptureSupported(): boolean;
   listProductDepthCaptures(ownerKey: string): Promise<unknown>;
   readProductDepthCaptureManifest(ownerKey: string, captureId: string): Promise<string>;
+  readProductDepthCaptureDraft(ownerKey: string, captureId: string): Promise<string>;
   deleteProductDepthCapture(ownerKey: string, captureId: string): Promise<void>;
 };
 const FUNCTIONS = ['isProductDepthCaptureSupported', 'listProductDepthCaptures', 'readProductDepthCaptureManifest',
-  'deleteProductDepthCapture'] as const;
+  'readProductDepthCaptureDraft', 'deleteProductDepthCapture'] as const;
 
 /** The module only on iOS with every function present: an older dev client without them has no entry. */
 function native(): ProductDepthModule | null {
@@ -260,8 +287,8 @@ export async function listProductDepthCaptures(ownerKey: string): Promise<Produc
   if (!Array.isArray(rows)) return [];
   return rows.flatMap((row: unknown) => isRecord(row) && typeof row.captureId === 'string' && UUID.test(row.captureId)
     && typeof row.createdAt === 'string' && Number.isInteger(row.frameCount) && (row.frameCount as number) >= 0
-    && (row.status === 'finished' || row.status === 'draft')
-    ? [{ captureId: row.captureId, createdAt: row.createdAt, frameCount: row.frameCount as number, status: row.status }] : []);
+    && (row.status === 'finished' || row.status === 'draft') && oneOf(PRODUCT_CAPTURE_TEMPLATES, row.templateId)
+    ? [{ captureId: row.captureId, createdAt: row.createdAt, frameCount: row.frameCount as number, status: row.status, templateId: row.templateId }] : []);
 }
 
 /** The parsed manifest; null when it does not pass the parser. */
@@ -269,6 +296,13 @@ export async function readProductDepthManifest(ownerKey: string, captureId: stri
   const mod = native();
   if (!mod) throw unsupportedError();
   return parseProductCaptureManifest(await mod.readProductDepthCaptureManifest(ownerKey, captureId));
+}
+
+/** A paused capture's draft; null when it does not pass the parser. */
+export async function readProductCaptureDraft(ownerKey: string, captureId: string): Promise<ProductCaptureDraft | null> {
+  const mod = native();
+  if (!mod) throw unsupportedError();
+  return parseProductCaptureDraft(await mod.readProductDepthCaptureDraft(ownerKey, captureId));
 }
 
 export async function deleteProductDepthCapture(ownerKey: string, captureId: string): Promise<void> {
