@@ -14,7 +14,7 @@ import {
   resumeGuidedCapture, setGuidedLine, setGuidedTemplate, setGuidedUnseen, startGuidedCapture, subscribeGuidedCapture,
 } from '../objectCapture/guidedCapture';
 import {
-  GUIDE_WAIT_MS, GuidedController, MAX_GUIDE_FAILURES, sizeCheckNumbers, STILL_FAILED_LINE_MS, type GuidedControllerDeps, type GuidedStart,
+  BLURRED_LINE_MS, GUIDE_WAIT_MS, GuidedController, MAX_GUIDE_FAILURES, sizeCheckNumbers, STILL_FAILED_LINE_MS, type GuidedControllerDeps, type GuidedStart,
 } from '../objectCapture/guidedController';
 import { currentStep, markDone, markNotShot, NO_PROGRESS, notShotTargets, progressCounts, progressFromDraft } from '../objectCapture/guidedPlan';
 import { HOLD_MS, PROMPT_KEYS, STORED_PAUSE_MS, type CaptureSignals } from '../objectCapture/guidance';
@@ -238,7 +238,7 @@ describe('GuidedController (§20: the adaptive loop)', () => {
     expect(controller.phase).toBe('shooting');
   });
 
-  it('template "none": at once the measured route cannot model it, no more stills, and the photo route ends the capture', async () => {
+  it('template "none": at once the measured route cannot model it, no more stills, and the photo route pauses the capture (its draft kept)', async () => {
     const recognise = jest.fn(async () => ({ ...RECOGNISED, answer: { ...RECOGNISED.answer, product: 'Üçlü kanepe', template: 'none' as const } }));
     const { controller, deps, tick, shoot, lastLine } = setup({}, { recognise });
     await shoot(POSES.front); await shoot(POSES.threeQuarter); await flush();
@@ -251,7 +251,10 @@ describe('GuidedController (§20: the adaptive loop)', () => {
     controller.onAction('shutter');
     expect(deps.capture).toHaveBeenCalledTimes(captures);
     controller.onAction('choice', { id: 'photo' });
-    expect(deps.end).toHaveBeenCalledWith('cancelled');
+    // §20 review: paused, not cancelled: the stills so far (and a resumed draft's earlier ones) stay as a draft, and the line says so.
+    expect(deps.end).toHaveBeenCalledWith('paused');
+    expect(deps.end).not.toHaveBeenCalledWith('cancelled');
+    expect(lastLine()[0]).toBe('Fotoğraflı yola geçiliyor; bu çekim taslak olarak saklandı');
     expect(controller.photoRouteChosen).toBe(true);
     expect(deps.setTemplate).not.toHaveBeenCalled();
   });
@@ -357,6 +360,163 @@ describe('GuidedController (§20: the adaptive loop)', () => {
     // Offline, the parts count by their sides: all seen once the front, the sides and the top are.
     expect(controller.coverage.missingParts).toEqual([]);
     expect(deps.end).toHaveBeenCalledWith('finished');
+  });
+
+  describe('§20 review: the stop rule waits for the closing still\'s guide answer', () => {
+    const ALL = guided({ partsSeen: ['leg', 'seat', 'cushion', 'back', 'arm'] });
+    /** The right and the back are answered at once (every part seen); the top's answer is held until `answer`. */
+    const closing = async () => {
+      let answer: (value: ReturnType<typeof guided>) => void = () => undefined;
+      let calls = 0;
+      const guideAi = jest.fn(() => (++calls === 3 ? new Promise<ReturnType<typeof guided>>((resolve) => { answer = resolve; }) : Promise.resolve(ALL)));
+      const t = await confirmed({ guideAi });
+      await t.shoot(POSES.right); await t.shoot(POSES.back); await t.shoot(POSES.top);
+      // Every side is seen, but the top's answer is out: no end yet, and its still is no offline evidence meanwhile.
+      expect(t.deps.end).not.toHaveBeenCalled();
+      expect(t.controller.phase).toBe('shooting');
+      return { ...t, guideAi, answer: (value: ReturnType<typeof guided>) => answer(value) };
+    };
+    it('answered blurred: no end, the same view is asked again; the next sharp one finishes', async () => {
+      const { controller, deps, tick, shoot, answer, lastLine } = await closing();
+      answer(guided({ blurred: true }));
+      await flush();
+      expect(deps.end).not.toHaveBeenCalled();
+      expect(controller.currentRequest).toEqual({ side: 'top' });
+      tick(1); controller.onSignals(POSES.top);
+      expect(lastLine()[0]).toBe('Yukarıdan: bulanık çıktı; biraz daha sabit tut');
+      tick(BLURRED_LINE_MS);
+      await shoot(POSES.top);
+      expect(deps.end).toHaveBeenCalledWith('finished');
+    });
+    it('answered sharp in time: it finishes', async () => {
+      const { deps, answer } = await closing();
+      answer(ALL);
+      await flush();
+      expect(deps.end).toHaveBeenCalledWith('finished');
+    });
+    it('no answer within 4 s: the rules decide (and finish), the late answer changes nothing', async () => {
+      const { controller, deps, tick, answer } = await closing();
+      tick(GUIDE_WAIT_MS); controller.onSignals(POSES.top);
+      expect(deps.end).toHaveBeenCalledWith('finished');
+      answer(guided({ blurred: true }));
+      await flush();
+      expect(deps.end).toHaveBeenCalledTimes(1);
+      expect(controller.phase).toBe('finishing');
+    });
+    it('a manual press while the answer is out: that still goes by the rules, the closing answer still decides', async () => {
+      const { controller, deps, tick, guideAi, answer } = await closing();
+      // The press is at the front (no new view of the top): if the top is judged blurred, the top is still missing.
+      tick(STORED_PAUSE_MS); controller.onSignals(POSES.front); controller.onAction('shutter');
+      await flush();
+      expect(controller.coverage.stills).toBe(6);
+      expect(guideAi).toHaveBeenCalledTimes(3);
+      expect(deps.end).not.toHaveBeenCalled();
+      answer(guided({ blurred: true }));
+      await flush();
+      expect(deps.end).not.toHaveBeenCalled();
+      expect(controller.currentRequest).toEqual({ side: 'top' });
+    });
+    it('the call failing: the rules decide at once', async () => {
+      let calls = 0;
+      const guideAi = jest.fn(() => (++calls === 3 ? Promise.reject(new CaptureAiError('NETWORK', 0)) : Promise.resolve(ALL)));
+      const { deps, shoot } = await confirmed({ guideAi });
+      await shoot(POSES.right); await shoot(POSES.back); await shoot(POSES.top);
+      expect(deps.end).toHaveBeenCalledWith('finished');
+    });
+  });
+
+  it('§20 review (CLO c): only stills with a product mask go to the AI; with none the chips, NO_MASK logged', async () => {
+    let i = 0;
+    const capture = jest.fn(async (): Promise<unknown> => ({ index: i++, sharpness: 300, mask: false, maskMargin: null, transform: null, measuredSize: SIZE }));
+    const { controller, deps, shoot, lastLine } = setup({}, { capture });
+    await shoot(POSES.front); await shoot(POSES.threeQuarter); await flush();
+    expect(deps.aiImage).not.toHaveBeenCalled();
+    expect(deps.recognise).not.toHaveBeenCalled();
+    expect(controller.phase).toBe('choosing');
+    expect(lastLine()[0]).toBe('Ürün tipini seç');
+    expect(deps.log).toHaveBeenCalledWith({ event: 'ai', kind: 'recognise', ok: false, ms: 0, code: 'NO_MASK' });
+    // One masked view of the two: only its crop is sent.
+    let j = 0;
+    const one = setup({}, { capture: jest.fn(async (): Promise<unknown> => ({ index: j, sharpness: 300, mask: j++ === 1, maskMargin: null, transform: null, measuredSize: SIZE })) });
+    await one.shoot(POSES.front); await one.shoot(POSES.threeQuarter); await flush();
+    expect(one.deps.aiImage.mock.calls.map(([n]) => n)).toEqual([1]);
+    expect(one.deps.recognise).toHaveBeenCalledWith([{ uri: 'file:///c/001.ai.jpg' }], { product: 'kahve kumaş' }, null);
+  });
+
+  it('§20 review (CLO c): a later still without a mask gets no guide call (NO_MASK, not a failure); nor does a native NO_MASK refusal count', async () => {
+    let i = 0, masked = true;
+    const capture = jest.fn(async (): Promise<unknown> => ({ index: i++, sharpness: 300, mask: masked, maskMargin: 0.1, transform: null, measuredSize: SIZE }));
+    const aiImage = jest.fn(async (n: number) => {
+      if (n === 3 || n === 4) throw Object.assign(new Error('NO_MASK'), { code: 'NO_MASK' });
+      return { uri: `file:///c/${String(n).padStart(3, '0')}.ai.jpg` };
+    });
+    // The bottom visible: the capture needs a view from below after the top.
+    const { deps, shoot } = await confirmed({ capture, aiImage }, { bottomVisible: true });
+    masked = false;
+    await shoot(POSES.right);
+    expect(deps.guideAi).not.toHaveBeenCalled();
+    expect(deps.log).toHaveBeenCalledWith({ event: 'ai', kind: 'guide', ok: false, ms: 0, code: 'NO_MASK' });
+    masked = true;
+    await shoot(POSES.back); await shoot(POSES.top);
+    expect(aiImage.mock.calls.map(([n]) => n)).toEqual([0, 1, 3, 4]);
+    expect(deps.guideAi).not.toHaveBeenCalled();
+    // Two native refusals in a row are not two failures: the AI is still called for the next still.
+    await shoot(at(0, -25));
+    expect(deps.guideAi).toHaveBeenCalledTimes(1);
+  });
+
+  it('§20 review: once the AI turns off mid-capture, the sides of stills it judged count for the parts offline', async () => {
+    let calls = 0;
+    const guideAi = jest.fn(() => (++calls === 1 ? Promise.resolve(guided()) : Promise.reject(new CaptureAiError('AI_NOT_OPEN', 403))));
+    const { controller, deps, shoot } = await confirmed({ guideAi });
+    await shoot(POSES.right);
+    await shoot(POSES.back);
+    await shoot(POSES.top);
+    expect(guideAi).toHaveBeenCalledTimes(2);
+    expect(controller.coverage.missingParts).toEqual([]);
+    expect(deps.end).toHaveBeenCalledWith('finished');
+  });
+
+  it('§20 review: after "Tekrar dene" (a new ARKit session) the old box and the size window go', async () => {
+    // A camera behind the product in the old world's box frame (the back, not seen yet).
+    const camera = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0.4, -2.12, 1];
+    let i = 0, transform: number[] | null = null;
+    const capture = jest.fn(async (): Promise<unknown> => ({ index: i++, sharpness: 300, mask: true, maskMargin: 0.1, transform, measuredSize: SIZE }));
+    const { controller, shoot, tick } = await confirmed({ capture, guideAi: jest.fn(async () => { throw new CaptureAiError('NETWORK', 0); }) });
+    controller.onSignals({ ...POSES.right, segment: 0 });
+    await shoot({ ...POSES.right, segment: 0 });
+    expect(controller.coverage.sizeConsistent).toBe(true);
+    // The retry: the host's session number goes up and the box is gone until it is found again.
+    const retried = signal({ segment: 1, box: null, pose: null, aim: null, productPicked: false });
+    controller.onSignals(retried);
+    expect(controller.coverage.sizeConsistent).toBe(false);
+    // A still taken before the box is found again is not posed against the old world's box.
+    transform = camera;
+    const seen = controller.coverage.sidesSeen;
+    tick(STORED_PAUSE_MS); controller.onSignals(retried); controller.onAction('shutter');
+    await flush();
+    expect(controller.coverage.stills).toBe(4);
+    expect(controller.coverage.sidesSeen).toEqual(seen);
+    // A box reported null (a tap, "Yeniden ölç") clears the box too, even without a session change.
+    const fresh = setup({}, { capture: jest.fn(async (): Promise<unknown> => ({ index: 0, sharpness: 300, mask: true, maskMargin: 0.1, transform: camera, measuredSize: SIZE })) });
+    fresh.controller.onSignals(POSES.front);
+    fresh.controller.onSignals(signal({ box: null, pose: null, aim: null }));
+    fresh.controller.onAction('shutter');
+    await flush();
+    expect(fresh.controller.coverage.sidesSeen).toEqual([]);
+  });
+
+  it('§20 review: the 24-still cap holds before the template is confirmed too', async () => {
+    const blurred = (n: number) => Array.from({ length: n }, (_, i) => ({ index: i, role: 'view' as const, sharpness: 5, mask: true, transform: null }));
+    const a = setup({ stills: blurred(23) });
+    await a.shoot(POSES.front);
+    expect(a.deps.end).toHaveBeenCalledWith('finished');
+    expect(a.controller.phase).toBe('finishing');
+    // The 24th still completes the opening: the cap still ends it, no name call.
+    const b = setup({ stills: [...blurred(22), { index: 22, role: 'view' as const, sharpness: 300, mask: true, transform: null }] });
+    await b.shoot(POSES.threeQuarter);
+    expect(b.deps.recognise).not.toHaveBeenCalled();
+    expect(b.deps.end).toHaveBeenCalledWith('finished');
   });
 
   it('"Çekilmedi" skips the requested side: it is no longer required, and the manifest labels it', async () => {
@@ -475,6 +635,13 @@ describe('GuidedController (§20: the adaptive loop)', () => {
     expect([...list('jsEvents')].sort()).toEqual(['ai', 'prompt', 'stillFailed']);
   });
 
+  it('§20 review: the host sends its ARKit session number and ends a capture as paused (the photo route), ProductDepthCapture.swift', () => {
+    const swift = readFileSync(resolve(__dirname, '../../modules/capabilities/ios/ProductDepthCapture.swift'), 'utf8');
+    expect(swift).toMatch(/"segment": segment,/);
+    expect(swift).toMatch(/case "paused":\s*guard !capturing else \{ return false \}\s*end\(\.paused\)/);
+    expect(swift).toMatch(/guard let mask = frame\["mask"\] as\? \[String: Any\] else \{ completion\(\.failure\(\.noMask\)\); return \}/);
+  });
+
   it('ignores malformed signals', () => {
     const { controller, deps } = setup();
     controller.onSignals({ tracking: 'x' });
@@ -537,6 +704,8 @@ describe('the live bridge', () => {
     await expect(setGuidedUnseen(['back'])).resolves.toBe(true);
     await expect(endGuidedCapture('finished')).resolves.toBe(true);
     expect(native.endProductCapture).toHaveBeenCalledWith('finished');
+    await expect(endGuidedCapture('paused')).resolves.toBe(true);
+    expect(native.endProductCapture).toHaveBeenLastCalledWith('paused');
     await expect(prepareGuidedAiImage(0)).resolves.toEqual({ uri: 'file:///c/000.ai.jpg', width: 768, height: 576 });
     native.prepareProductCaptureAiImage.mockResolvedValueOnce({ uri: 'https://elsewhere/x.jpg', width: 1, height: 1 });
     await expect(prepareGuidedAiImage(0)).rejects.toMatchObject({ code: 'CAPTURE_FAILED' });
@@ -670,9 +839,9 @@ describe('GuidedCaptureScreen (own route, test stack only)', () => {
       line: i18n.t('objectCapture.guided.noTemplate'), choices: [{ id: 'photo', label: 'Fotoğrafla tara' }, { id: 'change', label: 'Değiştir' }] })));
     const stills = native.captureProductStill.mock.calls.length;
     native.listeners.onProductCaptureAction!({ action: 'choice', id: 'photo' });
-    await waitFor(() => expect(native.endProductCapture).toHaveBeenCalledWith('cancelled'));
+    await waitFor(() => expect(native.endProductCapture).toHaveBeenCalledWith('paused'));
     expect(native.captureProductStill).toHaveBeenCalledTimes(stills);
-    finish({ status: 'cancelled' });
+    finish({ status: 'paused', captureId: CAPTURE_ID, frameCount: 2, endReason: 'paused' });
     await waitFor(() => expect(screen.getByTestId('guided-other-note').props.children).toBe(i18n.t('objectCapture.guided.otherProductNote')));
     expect(screen.getByTestId('guided-other-note').props.children).toContain('Ürününü 3D tara');
     expect(router.push).not.toHaveBeenCalled();

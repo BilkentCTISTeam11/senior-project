@@ -59,6 +59,13 @@ export type CoverageOptions = {
   /** Sides and parts the vendor marked "Çekilmedi": no longer required. */
   skippedSides?: readonly ProductCaptureSide[];
   skippedParts?: readonly string[];
+  /**
+   * The AI is off for the rest of the capture: the sides of stills it judged (and did not judge blurred) count as offline
+   * evidence too, so the part rule does not wait for answers that will not come.
+   */
+  aiOff?: boolean;
+  /** The index of the still whose guidance answer is still out: never offline evidence while it may be judged blurred. */
+  aiPending?: number | null;
 };
 
 export type Coverage = {
@@ -137,13 +144,15 @@ function partSides(part: string, templateId: ProductCaptureTemplateId | null): r
 export function coverage(stills: readonly CoverageStill[], options: CoverageOptions): Coverage {
   const required = requiredSides(options);
   const seen = new Set<ProductCaptureSide>();
-  // Sides seen in stills the AI did not judge: the offline part rule's evidence.
+  // Sides seen in stills the AI did not judge (or in any counting still once the AI is off), never in one whose answer is
+  // out: the offline part rule's evidence.
   const seenOffline = new Set<ProductCaptureSide>();
   const partsByAi = new Set<string>();
+  const pending = options.aiPending ?? null;
   for (const still of stills) {
     const sides = sidesOfStill(still, options.bottomVisible);
     for (const side of sides) seen.add(side);
-    if (!still.ai) for (const side of sides) seenOffline.add(side);
+    if ((!still.ai || options.aiOff === true) && still.index !== pending) for (const side of sides) seenOffline.add(side);
     if (still.ai && stillCounts(still)) for (const part of still.ai.partsSeen) partsByAi.add(part);
   }
   const sidesSeen = SIDE_ORDER.filter((side) => seen.has(side));
@@ -151,7 +160,7 @@ export function coverage(stills: readonly CoverageStill[], options: CoverageOpti
   const consistent = sizeConsistent(stills);
   const skippedParts = options.skippedParts ?? [];
   const wanted = options.parts.filter((part, i, all) => all.indexOf(part) === i && !skippedParts.includes(part));
-  // Offline, a part is seen when every one of its sides the capture requires was seen (in stills the AI did not judge).
+  // Offline, a part is seen when every one of its sides the capture requires was seen (in the offline evidence above).
   const offlineSeen = (part: string) => {
     const sides = partSides(part, options.templateId);
     if (!sides) return false;

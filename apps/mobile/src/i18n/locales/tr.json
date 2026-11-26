@@ -2807,7 +2807,7 @@
       "aiUnreachable": "Yapay zekâya ulaşılamadı; ürün tipini sen seç",
       "noTemplate": "Bu ürün ölçülü yoldan henüz modellenemiyor; başka kare gerekmez. Fotoğraflı yoldan (“Ürününü 3D tara”) ekleyebilirsin.",
       "finishing": "Çekim tamam; kaydediliyor",
-      "photoRouteEnding": "Fotoğraflı yola geçiliyor",
+      "photoRouteEnding": "Fotoğraflı yola geçiliyor; bu çekim taslak olarak saklandı",
       "choices": {
         "confirm": "Onayla",
         "change": "Değiştir",

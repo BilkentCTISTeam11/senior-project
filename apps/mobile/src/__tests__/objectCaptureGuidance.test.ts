@@ -172,7 +172,7 @@ describe('parseSignals', () => {
   it('keeps a well-formed signal and drops unknown keys', () => {
     const parsed = parseSignals(native);
     // OC-12 §20: a host without the measure lines sends neither their state nor the raw depth size (both null).
-    expect(parsed).toEqual({ ...good(), measure: null, measuredSize: null });
+    expect(parsed).toEqual({ ...good(), measure: null, measuredSize: null, segment: null });
     expect(parsed).not.toHaveProperty('extra');
   });
   it.each<[string, Record<string, unknown>]>([
@@ -188,6 +188,10 @@ describe('parseSignals', () => {
     expect(parsed).toMatchObject({ angularRate: null, box: null, pose: null, aim: null, sharpness: null });
     expect(parseSignals(null)).toBeNull();
     expect(parseSignals([])).toBeNull();
+  });
+  it('§20 review: reads the ARKit session number (a retry starts the next), null when absent or not a whole number', () => {
+    expect(parseSignals({ ...native, segment: 2 })!.segment).toBe(2);
+    for (const segment of [-1, 1.5, '2', undefined]) expect(parseSignals({ ...native, segment })!.segment).toBeNull();
   });
   it('reads a declared box', () => {
     expect(parseSignals({ ...native, box: { ...native.box, source: 'declared' } })!.box!.source).toBe('declared');

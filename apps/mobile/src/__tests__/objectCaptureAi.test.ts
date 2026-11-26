@@ -49,6 +49,13 @@ describe('parseRecogniseResponse', () => {
   ])('refuses %s', (_name, value) => {
     expect(parseRecogniseResponse(value)).toBeNull();
   });
+
+  // OC-12 §20 review: the name is shown on the line, so a bidi control (an embedding, override or isolate) is refused too.
+  it.each(['202A', '202B', '202C', '202D', '202E', '2066', '2067', '2068', '2069'])('refuses a product name with the bidi control U+%s', (hex) => {
+    const control = String.fromCharCode(parseInt(hex, 16));
+    expect(parseRecogniseResponse(envelope('recognise', { ...RECOGNISE.answers[0], product: `Ber${control}jer` }))).toBeNull();
+    expect(parseGuideResponse(envelope('guide', { blurred: false, partsSeen: [], next: { side: 'top', reason: `üst${control}ten` } }))).toBeNull();
+  });
 });
 
 describe('parseGuideResponse', () => {

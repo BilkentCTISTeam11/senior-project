@@ -162,8 +162,11 @@ export async function setGuidedTemplate(templateId: ProductCaptureTemplateId): P
   return (await mod.setProductCaptureTemplate(templateId)) === true;
 }
 
-/** OC-12 §20.2: ends the live capture as "Bitir" (`finished`) or "Vazgeç" (`cancelled`) would; false without the function or when refused. */
-export async function endGuidedCapture(kind: 'finished' | 'cancelled'): Promise<boolean> {
+/**
+ * OC-12 §20.2: ends the live capture as "Bitir" (`finished`), "Ara ver" (`paused`: the draft stays, as for the photo
+ * route) or "Vazgeç" (`cancelled`) would; false without the function or when refused.
+ */
+export async function endGuidedCapture(kind: 'finished' | 'cancelled' | 'paused'): Promise<boolean> {
   const mod = flow();
   if (typeof mod?.endProductCapture !== 'function') return false;
   return (await mod.endProductCapture(kind)) === true;
@@ -177,9 +180,9 @@ export async function setGuidedUnseen(sides: readonly ProductCaptureSide[]): Pro
 }
 
 /**
- * OC-12 §20.3: a stored still as the AI's input: the JPEG cropped to its product mask's box plus 10 % (the whole frame
- * without a mask), turned upright and 768 px on its long side, in the capture's folder until the capture ends. Rejects
- * UNSUPPORTED without the function, else with the host's code.
+ * OC-12 §20.3: a stored still as the AI's input: the JPEG cropped to its product mask's box plus 10 %, turned upright and
+ * 768 px on its long side, in the capture's folder until the capture ends. CLO row (c): a still without a (non-empty) mask
+ * is refused with NO_MASK, never sent whole. Rejects UNSUPPORTED without the function, else with the host's code.
  */
 export async function prepareGuidedAiImage(index: number): Promise<{ uri: string; width: number; height: number }> {
   const mod = flow();

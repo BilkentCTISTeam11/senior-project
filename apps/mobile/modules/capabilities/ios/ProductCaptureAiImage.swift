@@ -3,9 +3,9 @@ import ImageIO
 import Foundation
 
 // OC-12 §20.3 (capture flow v2): a stored still as the AI calls' input. The still's JPEG (the camera sensor's landscape,
-// never rotated) is cropped to its product mask's bounding box plus 10 % of its size on every side (the whole frame when
-// the still has no mask or an empty one), turned upright from the still's own pose and scaled to 768 px on its long side
-// (never enlarged), as a JPEG. The maths is pure and host-tested (tests/ProductCaptureMathTests.swift), the encode runs on
+// never rotated) is cropped to its product mask's bounding box plus 10 % of its size on every side, turned upright from
+// the still's own pose and scaled to 768 px on its long side (never enlarged), as a JPEG. CLO row (c) (OC-12-clo-opinion.md)
+// allows only images cropped to the product: a still with no mask or an empty one is REFUSED (NO_MASK), never sent whole. The maths is pure and host-tested (tests/ProductCaptureMathTests.swift), the encode runs on
 // the host too (CoreImage). No camera, no file and no UI here: the capture host reads the still and writes the crop through
 // its store, and the crop is removed when the capture ends.
 
@@ -14,6 +14,25 @@ enum ProductCaptureAiImageLimits {
   /// The margin around the mask's box, a share of the box's width and height on each side.
   static let margin = 0.10
   static let jpegQuality: CGFloat = 0.85
+}
+
+/// Why a still's AI crop could not be made (the bridge rejects with `code`).
+enum ProductCaptureAiImageError: Error, Equatable {
+  case notFound, noMask, failed, storage
+  var code: String {
+    switch self {
+    case .notFound: return "NOT_FOUND"
+    case .noMask: return "NO_MASK"
+    case .failed: return "AI_IMAGE_FAILED"
+    case .storage: return "STORAGE_FAILED"
+    }
+  }
+}
+
+/// The AI's JPEG of a still and its size.
+struct ProductCaptureAiJpeg {
+  let data: Data
+  let width: Int, height: Int
 }
 
 /// A rectangle in an image's pixels, top-left origin.
@@ -35,18 +54,16 @@ func productCaptureMaskBounds(_ mask: [UInt8], width: Int, height: Int) -> Produ
 }
 
 /// The crop in the image's pixels: the mask box (in mask pixels; the mask covers the whole image) scaled to the image,
-/// grown by `margin` of its size on every side and kept inside the image. The whole image without a box.
+/// grown by `margin` of its size on every side and kept inside the image. Nil without a box (never the whole image).
 func productCaptureAiCropRect(maskBounds: ProductCapturePixelRect?, maskWidth: Int, maskHeight: Int, imageWidth: Int, imageHeight: Int,
                               margin: Double = ProductCaptureAiImageLimits.margin) -> ProductCapturePixelRect? {
-  guard imageWidth > 0, imageHeight > 0 else { return nil }
-  let whole = ProductCapturePixelRect(x: 0, y: 0, width: imageWidth, height: imageHeight)
-  guard let box = maskBounds, maskWidth > 0, maskHeight > 0 else { return whole }
+  guard imageWidth > 0, imageHeight > 0, let box = maskBounds, box.width > 0, box.height > 0, maskWidth > 0, maskHeight > 0 else { return nil }
   let sx = Double(imageWidth) / Double(maskWidth), sy = Double(imageHeight) / Double(maskHeight)
   let w = Double(box.width) * sx, h = Double(box.height) * sy
   let x0 = max(0, (Double(box.x) * sx - margin * w).rounded(.down)), y0 = max(0, (Double(box.y) * sy - margin * h).rounded(.down))
   let x1 = min(Double(imageWidth), (Double(box.x) * sx + w + margin * w).rounded(.up))
   let y1 = min(Double(imageHeight), (Double(box.y) * sy + h + margin * h).rounded(.up))
-  guard x1 > x0, y1 > y0 else { return whole }
+  guard x1 > x0, y1 > y0 else { return nil }
   return ProductCapturePixelRect(x: Int(x0), y: Int(y0), width: Int(x1 - x0), height: Int(y1 - y0))
 }
 
@@ -70,22 +87,21 @@ func productCaptureAiOutputSize(crop: ProductCapturePixelRect, turns: Int, longE
   return (max(1, Int((Double(w) * scale).rounded())), max(1, Int((Double(h) * scale).rounded())))
 }
 
-/// The AI's JPEG of a stored still: decoded, cropped, turned upright and scaled; nil when the JPEG does not decode or
-/// encode, or the mask's size does not match its bytes.
+/// The AI's JPEG of a stored still: decoded, cropped to its mask, turned upright and scaled. Refuses NO_MASK without a
+/// mask or with an empty one (CLO row (c)); AI_IMAGE_FAILED when the JPEG does not decode or encode, or the mask's size
+/// does not match its bytes.
 func productCaptureAiImage(jpeg: Data, mask: Data?, maskWidth: Int?, maskHeight: Int?, transform: [Double],
-                           context: CIContext) -> (data: Data, width: Int, height: Int)? {
-  guard let image = CIImage(data: jpeg) else { return nil }
+                           context: CIContext) -> Result<ProductCaptureAiJpeg, ProductCaptureAiImageError> {
+  guard let mask, let mw = maskWidth, let mh = maskHeight else { return .failure(.noMask) }
+  guard mw > 0, mh > 0, mask.count == mw * mh else { return .failure(.failed) }
+  guard let bounds = productCaptureMaskBounds([UInt8](mask), width: mw, height: mh) else { return .failure(.noMask) }
+  guard let image = CIImage(data: jpeg) else { return .failure(.failed) }
   let imageWidth = Int(image.extent.width.rounded()), imageHeight = Int(image.extent.height.rounded())
-  var bounds: ProductCapturePixelRect?
-  if let mask, let mw = maskWidth, let mh = maskHeight {
-    guard mask.count == mw * mh else { return nil }
-    bounds = productCaptureMaskBounds([UInt8](mask), width: mw, height: mh)
-  }
-  guard let crop = productCaptureAiCropRect(maskBounds: bounds, maskWidth: maskWidth ?? 0, maskHeight: maskHeight ?? 0,
-                                            imageWidth: imageWidth, imageHeight: imageHeight) else { return nil }
+  guard let crop = productCaptureAiCropRect(maskBounds: bounds, maskWidth: mw, maskHeight: mh, imageWidth: imageWidth, imageHeight: imageHeight)
+  else { return .failure(.failed) }
   let turns = productCaptureUprightTurns(transform)
   let size = productCaptureAiOutputSize(crop: crop, turns: turns)
-  guard size.width > 0, size.height > 0, let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+  guard size.width > 0, size.height > 0, let space = CGColorSpace(name: CGColorSpace.sRGB) else { return .failure(.failed) }
   // CoreImage is y-up: the top-left crop's rows count from the bottom.
   let rect = CGRect(x: crop.x, y: imageHeight - crop.y - crop.height, width: crop.width, height: crop.height)
   var picture = image.cropped(to: rect).transformed(by: CGAffineTransform(translationX: -rect.minX, y: -rect.minY))
@@ -97,6 +113,7 @@ func productCaptureAiImage(jpeg: Data, mask: Data?, maskWidth: Int?, maskHeight:
   picture = picture.transformed(by: CGAffineTransform(scaleX: scaleX, y: scaleY))
     .cropped(to: CGRect(x: 0, y: 0, width: size.width, height: size.height))
   let quality = CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String)
-  guard let data = context.jpegRepresentation(of: picture, colorSpace: space, options: [quality: ProductCaptureAiImageLimits.jpegQuality]) else { return nil }
-  return (data, size.width, size.height)
+  guard let data = context.jpegRepresentation(of: picture, colorSpace: space, options: [quality: ProductCaptureAiImageLimits.jpegQuality])
+  else { return .failure(.failed) }
+  return .success(ProductCaptureAiJpeg(data: data, width: size.width, height: size.height))
 }

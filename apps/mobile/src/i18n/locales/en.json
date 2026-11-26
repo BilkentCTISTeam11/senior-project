@@ -2815,7 +2815,7 @@
       "aiUnreachable": "The AI could not be reached; choose the product type",
       "noTemplate": "The measured route cannot model this product yet; no more shots are needed. Add it through the photo route (“Scan a product in 3D”).",
       "finishing": "Capture complete; saving",
-      "photoRouteEnding": "Switching to the photo route",
+      "photoRouteEnding": "Switching to the photo route; this capture is kept as a draft",
       "choices": {
         "confirm": "Confirm",
         "change": "Change",

@@ -779,13 +779,17 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
     return true
   }
 
-  /// JS's own end (its stop rule or the cap, or the photo route): as "Bitir" or "Vazgeç"; false when it cannot end now.
+  /// JS's own end (its stop rule or the cap; the photo route pauses, so the stills stay as a draft): as "Bitir", "Ara ver"
+  /// or "Vazgeç"; false when it cannot end now.
   func endCapture(_ kind: String) -> Bool {
     guard !ended else { return false }
     switch kind {
     case "finished":
       guard !frames.isEmpty, !capturing else { return false }
       end(.finished)
+    case "paused":
+      guard !capturing else { return false }
+      end(.paused)
     case "cancelled":
       end(.cancelled)
     default:
@@ -795,20 +799,24 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
   }
 
   /// A stored still's crop for the AI (ProductCaptureAiImage.swift), written beside it until the capture ends; resolves
-  /// `{uri, width, height}`. Rejects NOT_FOUND for an index not stored, AI_IMAGE_FAILED when it cannot be made.
+  /// `{uri, width, height}`. Rejects NOT_FOUND for an index not stored, NO_MASK for a still without a product mask or
+  /// with an empty one (CLO row (c): only crops of the product, never the whole frame), AI_IMAGE_FAILED when it cannot
+  /// be made.
   func prepareAiImage(_ index: Int, completion: @escaping (Result<[String: Any], ProductCaptureAiImageError>) -> Void) {
     guard !ended, frames.indices.contains(index) else { completion(.failure(.notFound)); return }
     let frame = frames[index]
-    let mask = frame["mask"] as? [String: Any]
-    let maskWidth = mask?["width"] as? Int, maskHeight = mask?["height"] as? Int
+    guard let mask = frame["mask"] as? [String: Any] else { completion(.failure(.noMask)); return }
+    let maskWidth = mask["width"] as? Int, maskHeight = mask["height"] as? Int
     let transform = frame["transform"] as? [Double] ?? []
     let folder = self.folder, context = self.context
     queue.async {
       let result: Result<[String: Any], ProductCaptureAiImageError> = autoreleasepool {
-        guard let stored = try? ProductDepthCaptureStore.readFrameImage(in: folder, index: index, mask: mask != nil) else { return .failure(.notFound) }
-        guard let image = productCaptureAiImage(jpeg: stored.jpeg, mask: stored.mask, maskWidth: stored.mask == nil ? nil : maskWidth,
-                                                maskHeight: stored.mask == nil ? nil : maskHeight, transform: transform, context: context) else {
-          return .failure(.failed)
+        guard let stored = try? ProductDepthCaptureStore.readFrameImage(in: folder, index: index, mask: true) else { return .failure(.notFound) }
+        let image: ProductCaptureAiJpeg
+        switch productCaptureAiImage(jpeg: stored.jpeg, mask: stored.mask, maskWidth: maskWidth, maskHeight: maskHeight, transform: transform,
+                                     context: context) {
+        case .success(let made): image = made
+        case .failure(let error): return .failure(error)
         }
         guard let url = try? ProductDepthCaptureStore.writeAiImage(in: folder, index: index, image.data) else { return .failure(.storage) }
         return .success(["uri": url.absoluteString, "width": image.width, "height": image.height])
@@ -1240,6 +1248,9 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
       // §20.1: the measure lines' state and the raw depth box's size (the consistency rule).
       "measure": header.sizeConfirmed ? "confirmed" : measuring ? "measuring" : "none",
       "measuredSize": lastDepthSize.map { $0.json as Any } ?? NSNull(),
+      // §20 review: this ARKit session's number; "Tekrar dene" starts the next (a new world frame: JS drops the old box
+      // and its size window).
+      "segment": segment,
     ]
     if let box = usedBox {
       var json = box.json
@@ -1400,17 +1411,6 @@ enum ProductCaptureStillError: Error {
   var check: String? { if case .invalid(let reason) = self { return reason } else { return nil } }
 }
 
-/// OC-12 §20.3: why a still's AI crop could not be made.
-enum ProductCaptureAiImageError: Error {
-  case notFound, failed, storage
-  var code: String {
-    switch self {
-    case .notFound: return "NOT_FOUND"
-    case .failed: return "AI_IMAGE_FAILED"
-    case .storage: return "STORAGE_FAILED"
-    }
-  }
-}
 
 /// OC-12 §20.1: the measure lines drawn over the camera: a line per axis (projected by the host every frame), its cm label
 /// at the middle and a round handle at its end (44 pt). It takes no touches itself; the host's drag finds the handle.

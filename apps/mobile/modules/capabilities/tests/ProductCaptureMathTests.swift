@@ -584,8 +584,11 @@ do {
   let edge = productCaptureAiCropRect(maskBounds: ProductCapturePixelRect(x: 0, y: 0, width: 100, height: 50), maskWidth: 100, maskHeight: 50,
                                       imageWidth: 1000, imageHeight: 500)
   check(edge == ProductCapturePixelRect(x: 0, y: 0, width: 1000, height: 500), "a mask at the edges stays inside the image")
-  check(productCaptureAiCropRect(maskBounds: nil, maskWidth: 0, maskHeight: 0, imageWidth: 640, imageHeight: 480)
-        == ProductCapturePixelRect(x: 0, y: 0, width: 640, height: 480), "no mask: the whole frame")
+  // CLO row (c): only crops of the product. No mask box: no crop at all (never the whole frame).
+  check(productCaptureAiCropRect(maskBounds: nil, maskWidth: 0, maskHeight: 0, imageWidth: 640, imageHeight: 480) == nil, "no mask: refused")
+  check(productCaptureAiCropRect(maskBounds: nil, maskWidth: 100, maskHeight: 50, imageWidth: 640, imageHeight: 480) == nil, "no mask box: refused")
+  check(productCaptureAiCropRect(maskBounds: ProductCapturePixelRect(x: 0, y: 0, width: 0, height: 0), maskWidth: 100, maskHeight: 50,
+                                 imageWidth: 640, imageHeight: 480) == nil, "an empty box: refused")
   // Upright: the world's up seen in the camera. Landscape (camera +y is up): no turn; the phone held upright in portrait
   // (camera +x is up): one counter-clockwise turn; upside down: two; the other portrait: three.
   func pose(cameraUp: SIMD3<Double>) -> [Double] {
@@ -618,15 +621,27 @@ do {
   else { fatalError("FAIL: test jpeg") }
   var still = [UInt8](repeating: 0, count: 40 * 20)
   for y in 5..<15 { for x in 25..<35 { still[y * 40 + x] = 255 } }
-  guard let ai = productCaptureAiImage(jpeg: jpeg, mask: Data(still), maskWidth: 40, maskHeight: 20, transform: pose(cameraUp: SIMD3(1, 0, 0)), context: context),
+  guard case .success(let ai) = productCaptureAiImage(jpeg: jpeg, mask: Data(still), maskWidth: 40, maskHeight: 20, transform: pose(cameraUp: SIMD3(1, 0, 0)),
+                                                       context: context),
     let decoded = CIImage(data: ai.data) else { fatalError("FAIL: AI crop") }
   // The crop is 100 x 100 plus 10 % a side = 120 x 120, turned (square): 120 x 120, never enlarged.
   check(ai.width == 120 && ai.height == 120 && Int(decoded.extent.width) == 120 && Int(decoded.extent.height) == 120, "crop size \(ai.width)x\(ai.height)")
-  guard let whole = productCaptureAiImage(jpeg: jpeg, mask: nil, maskWidth: nil, maskHeight: nil, transform: pose(cameraUp: SIMD3(1, 0, 0)), context: context)
-  else { fatalError("FAIL: whole frame") }
-  check(whole.width == 200 && whole.height == 400, "no mask: the whole frame, turned to portrait \(whole.width)x\(whole.height)")
-  check(productCaptureAiImage(jpeg: Data([1, 2, 3]), mask: nil, maskWidth: nil, maskHeight: nil, transform: [], context: context) == nil, "not a JPEG")
-  check(productCaptureAiImage(jpeg: jpeg, mask: Data([1]), maskWidth: 40, maskHeight: 20, transform: [], context: context) == nil, "a mask of the wrong size")
+  // CLO row (c): a still without a mask, or with an empty one, is refused NO_MASK: the whole frame never goes to the AI.
+  func failure(_ result: Result<ProductCaptureAiJpeg, ProductCaptureAiImageError>) -> ProductCaptureAiImageError? {
+    if case .failure(let error) = result { return error } else { return nil }
+  }
+  let noMask = failure(productCaptureAiImage(jpeg: jpeg, mask: nil, maskWidth: nil, maskHeight: nil, transform: pose(cameraUp: SIMD3(1, 0, 0)), context: context))
+  check(noMask == .noMask && noMask?.code == "NO_MASK", "no mask: refused NO_MASK, not the whole frame")
+  check(failure(productCaptureAiImage(jpeg: jpeg, mask: Data(still), maskWidth: nil, maskHeight: nil, transform: [], context: context)) == .noMask,
+        "a mask without its size: refused NO_MASK")
+  check(failure(productCaptureAiImage(jpeg: jpeg, mask: Data(repeating: 0, count: 40 * 20), maskWidth: 40, maskHeight: 20, transform: [], context: context))
+        == .noMask, "an empty mask: refused NO_MASK")
+  check(failure(productCaptureAiImage(jpeg: Data([1, 2, 3]), mask: Data(still), maskWidth: 40, maskHeight: 20, transform: [], context: context)) == .failed,
+        "not a JPEG")
+  check(failure(productCaptureAiImage(jpeg: jpeg, mask: Data([1]), maskWidth: 40, maskHeight: 20, transform: [], context: context)) == .failed,
+        "a mask of the wrong size")
+  check(ProductCaptureAiImageError.failed.code == "AI_IMAGE_FAILED" && ProductCaptureAiImageError.notFound.code == "NOT_FOUND"
+        && ProductCaptureAiImageError.storage.code == "STORAGE_FAILED", "error codes")
   // The crop file name and its removal at the end.
   check(ProductDepthCaptureStore.aiImageName(3) == "003.ai.jpg" && ProductDepthCaptureStore.aiImageName(40) == nil, "crop names")
   check(!isProductDepthUploadFile("003.ai.jpg"), "a crop never goes with the skeleton route's files")

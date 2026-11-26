@@ -105,6 +105,17 @@ describe('the stop rule', () => {
     // A part the vendor skipped is no longer required.
     expect(coverage(judged.slice(1), { ...ARMCHAIR, skippedParts: ['leg', 'cushion', 'arm'] }).missingParts).toEqual([]);
   });
+  it('§20 review: once the AI is off, the sides of stills it judged sharp count as offline evidence too (a blurred one never)', () => {
+    const judged = AROUND().map((s) => ({ ...s, ai: { blurred: false, partsSeen: ['seat', 'back'] } }));
+    expect(coverage(judged, { ...ARMCHAIR, aiOff: true })).toMatchObject({ missingParts: [], done: true });
+    const blurredTop = judged.map((s, i) => (i === 4 ? { ...s, ai: { blurred: true, partsSeen: [] } } : s));
+    expect(coverage(blurredTop, { ...ARMCHAIR, aiOff: true }).missingParts).toEqual(['cushion', 'arm']);
+  });
+  it('§20 review: a still whose guide answer is out is not offline evidence', () => {
+    const around = AROUND();
+    expect(coverage(around, { ...ARMCHAIR, aiPending: around[4]!.index }).missingParts).toEqual(['seat', 'cushion', 'back', 'arm']);
+    expect(coverage(around, ARMCHAIR).missingParts).toEqual([]);
+  });
   it('the cap: 24 stills, blurred ones too', () => {
     const many = Array.from({ length: MAX_STILLS }, () => still(0, 15, { sharpness: 1 }));
     expect(coverage(many, ARMCHAIR)).toMatchObject({ capped: true, done: false });

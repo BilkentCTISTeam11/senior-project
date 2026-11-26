@@ -16,8 +16,11 @@ import { templateRoles, type ShotStep } from './shotPlan';
  *    (`recognise`): one line with "Onayla" and "Değiştir" (the template chips); `none` stops the stills at once and offers
  *    the photo route; no answer in 5 s or any error shows the chips with a line that the AI could not be reached.
  * 3. After each later still the guidance call (`guide`, 4 s) may judge it blurred, name the parts it shows and the next
- *    view or part; without its answer the rules choose. The shutter waits while the call is out.
+ *    view or part; without its answer the rules choose. The shutter waits while the call is out, and so does the end:
+ *    the stop rule and the cap are checked again when the answer comes, the call fails or its 4 s run out.
  * 4. The capture ends by itself when the stop rule holds (or at the cap, the missing sides labelled not shot).
+ * 5. CLO (c): only stills with a product mask go to the AI (cropped to the product by the host); without one the call is
+ *    not made (`code: NO_MASK` in the diagnostics) and the rules or the chips decide.
  * Its effects are injected, so it is tested without the native host or the network.
  */
 export type GuidedControllerDeps = {
@@ -43,7 +46,7 @@ export type GuidedControllerDeps = {
   /** §20: the native header's template, the manifest's unseen sides and the host's own end. */
   setTemplate?(templateId: ProductCaptureTemplateId): Promise<boolean>;
   setUnseen?(sides: ProductCaptureSide[]): Promise<boolean>;
-  end?(kind: 'finished' | 'cancelled'): Promise<boolean>;
+  end?(kind: 'finished' | 'cancelled' | 'paused'): Promise<boolean>;
   /** §20.3: a stored still's crop for the AI, and the two calls. Absent: the rules and the chips only. */
   aiImage?(index: number): Promise<AiImage>;
   recognise?(images: AiImage[], hints: Record<string, string>, confirmedSize: ProductCaptureSize | null): Promise<CaptureAiReply<RecogniseAnswer>>;
@@ -85,6 +88,12 @@ export function guidedErrorCode(error: unknown, fallback = 'UNKNOWN'): string {
   return typeof code === 'string' && CODE.test(code) ? code : fallback;
 }
 
+/** An AI error's code for the diagnostics: the call's own, else the host's (`NO_MASK`, `NOT_FOUND`, ...), else `UNKNOWN`. */
+function aiErrorCode(error: unknown): string {
+  const code = captureAiErrorCode(error);
+  return code === 'UNKNOWN' ? guidedErrorCode(error) : code;
+}
+
 /** OC-12 §19: a failed still's line (with its code) stays this long before the guidance speaks again (ms). */
 export const STILL_FAILED_LINE_MS = 4000;
 /** OC-12 §20.2: after a blurred still, "biraz daha sabit" stays this long (ms). */
@@ -96,7 +105,8 @@ export const MAX_GUIDE_FAILURES = 2;
 
 const OPENING: readonly CoverageRequest[] = [{ side: 'front' }, { opening: 'three_quarter' }];
 
-type Still = CoverageStill & { transform: number[] | null };
+/** `hasMask`: the host stored a product mask with the still (its AI crop can be made; CLO row (c)). */
+type Still = CoverageStill & { transform: number[] | null; hasMask: boolean };
 
 export class GuidedController {
   private state: ShutterState = SHUTTER_START;
@@ -114,7 +124,9 @@ export class GuidedController {
   private aiUnreachable = false;
   private aiOff = false;
   private guideFailures = 0;
-  private pendingGuide: { index: number; until: number } | null = null;
+  private pendingGuide: { still: Still; until: number } | null = null;
+  /** The host's ARKit session number last seen in the signals (null before one, or from an older host). */
+  private segment: number | null = null;
   private blurredUntil = 0;
   private readonly stills: Still[];
   private storedThisRun = 0;
@@ -133,7 +145,7 @@ export class GuidedController {
     this.templateConfirmed = start.templateConfirmed;
     this.sizeConfirmed = start.sizeConfirmed === true;
     this.stills = (start.stills ?? []).map((s) => ({ index: s.index, role: s.role, sharpness: s.sharpness, maskInside: s.mask, pose: null,
-      measuredSize: null, transform: s.transform }));
+      measuredSize: null, transform: s.transform, hasMask: s.mask }));
     // A resumed capture past its opening goes on from its coverage.
     const views = this.stills.filter((s) => s.role === 'view' && stillCounts(s)).length;
     this.openingDone = Math.min(OPENING.length, views);
@@ -152,7 +164,7 @@ export class GuidedController {
   get coverage(): Coverage {
     return coverage(this.stills, { againstWall: this.start.againstWall, bottomVisible: this.start.bottomVisible, sizeConfirmed: this.sizeConfirmed,
       templateId: this.templateConfirmed ? this.templateId : null, parts: this.templateConfirmed ? this.parts : [], skippedSides: this.skippedSides,
-      skippedParts: this.skippedParts });
+      skippedParts: this.skippedParts, aiOff: this.aiOff, aiPending: this.pendingGuide?.still.index ?? null });
   }
 
   // MARK: - Lines
@@ -236,10 +248,15 @@ export class GuidedController {
     const signals = parseSignals(body);
     if (!signals) return;
     this.signals = signals;
-    if (signals.box) {
-      this.box = signals.box;
-      this.fillPoses();
+    // "Tekrar dene" after an ARKit failure starts a new session in a new world frame.
+    if (typeof signals.segment === 'number') {
+      if (this.segment !== null && signals.segment !== this.segment) this.newWorld();
+      this.segment = signals.segment;
     }
+    // The box is the host's: none while it is not found (after a retry, a tap or "Yeniden ölç"), so no still is posed
+    // against an old one.
+    this.box = signals.box;
+    if (this.box) this.fillPoses();
     if (signals.box?.source === 'confirmed' || signals.measure === 'confirmed') {
       this.sizeConfirmed = true;
       if (signals.box?.source === 'confirmed') this.confirmedSize = { ...signals.box.size };
@@ -248,6 +265,8 @@ export class GuidedController {
     if (this.phaseValue === 'shooting' && !this.templateConfirmed && this.openingDone >= OPENING.length && this.countingViews() >= 2) {
       this.startRecognise();
     }
+    // A guidance answer not in within its time: the rules decide (and may end the capture).
+    this.expireGuide();
     if (this.phaseValue !== 'shooting') { this.showPhase(); return; }
     const step = requestStep(this.request);
     const guidance = guide(step, signals, this.sizeAccepted);
@@ -280,6 +299,18 @@ export class GuidedController {
     if (!this.box) return;
     for (const still of this.stills) {
       if (still.pose === null && still.transform) still.pose = poseFromTransform(still.transform, this.box);
+    }
+  }
+
+  /**
+   * A new ARKit session: the old world's box goes, the stills so far leave the size window (their depth boxes were
+   * measured in the old world) and a still not posed yet is never posed against the new world's box.
+   */
+  private newWorld(): void {
+    this.box = null;
+    for (const still of this.stills) {
+      still.measuredSize = null;
+      if (still.pose === null) still.transform = null;
     }
   }
 
@@ -345,12 +376,12 @@ export class GuidedController {
         this.confirmTemplate(chosen as ProductCaptureTemplateId, parts);
       }
     } else if (id === 'photo' && this.phaseValue === 'noTemplate') {
-      // The measured route cannot model it: the capture is cancelled (its stills are of no use) and the screen points
-      // to the photo route.
+      // The measured route cannot model it: the capture is paused, so its stills (a resumed draft's earlier ones too)
+      // stay as a draft the vendor can resume or delete, and the screen points to the photo route.
       this.photoRoute = true;
       this.phaseValue = 'ended';
       this.showPhase();
-      void (this.deps.end?.('cancelled') ?? Promise.resolve(false)).catch(() => false);
+      void (this.deps.end?.('paused') ?? Promise.resolve(false)).catch(() => false);
     }
   }
 
@@ -400,7 +431,7 @@ export class GuidedController {
       role: step.role,
       sharpness: typeof result.sharpness === 'number' ? result.sharpness : (this.signals?.sharpness ?? 0),
       maskInside: margin !== null ? margin > 0 : result.mask === true,
-      pose, measuredSize: result.measuredSize ?? this.signals?.measuredSize ?? null, transform,
+      pose, measuredSize: result.measuredSize ?? this.signals?.measuredSize ?? null, transform, hasMask: result.mask === true,
     };
     this.stills.push(still);
     this.storedThisRun += 1;
@@ -409,11 +440,20 @@ export class GuidedController {
     // The opening's request is done with a still that counts.
     if (this.openingDone < OPENING.length && counts && JSON.stringify(request) === JSON.stringify(OPENING[this.openingDone])) this.openingDone += 1;
     if (!this.templateConfirmed) {
-      if (this.openingDone >= OPENING.length && this.countingViews() >= 2) { this.startRecognise(); return; }
+      // The cap holds before the template is confirmed too (advance ends the capture there).
+      if (!this.coverage.capped && this.openingDone >= OPENING.length && this.countingViews() >= 2) { this.startRecognise(); return; }
       this.advance(still);
       return;
     }
-    if (counts && this.deps.guideAi && this.deps.aiImage && !this.aiOff) { this.startGuide(still, request); return; }
+    // A call still out for an earlier still (a manual press while it waits): this one goes by the rules, and the earlier
+    // answer still decides (it may judge that still blurred). A call past its time no longer counts.
+    const out = this.pendingGuide !== null && this.deps.now() <= this.pendingGuide.until;
+    if (!out) this.pendingGuide = null;
+    if (counts && this.deps.guideAi && this.deps.aiImage && !this.aiOff && !out) {
+      if (still.hasMask) { this.startGuide(still, request); return; }
+      // CLO (c): no product mask, no crop of the product: no call, the rules choose.
+      this.deps.log?.({ event: 'ai', kind: 'guide', ok: false, ms: 0, code: 'NO_MASK' });
+    }
     this.advance(still);
   }
 
@@ -428,13 +468,17 @@ export class GuidedController {
     return nextRequest(this.coverage, { azimuth: this.signals?.pose?.azimuth ?? null, last, lastRequest: this.request }) ?? { side: 'front' };
   }
 
-  /** After a still or a skip: the cap, the stop rule, else the next request. */
+  /**
+   * After a still, a skip or a guidance answer: the cap (also before the template is confirmed), the stop rule, else the
+   * next request. While a guidance answer is out neither ends the capture: it may judge the still blurred.
+   */
   private advance(last: Still | null = null, next: CoverageRequest | null = null): void {
     const cov = this.coverage;
     this.deps.onProgress?.(cov);
-    if (this.templateConfirmed && cov.capped) { this.finish(cov, true); return; }
+    const waiting = this.pendingGuide !== null;
+    if (!waiting && cov.capped) { this.finish(cov, true); return; }
     // An appended capture (one more still) never ends before a new still is stored.
-    if (this.templateConfirmed && cov.done && this.storedThisRun > 0) { this.finish(cov, false); return; }
+    if (!waiting && this.templateConfirmed && cov.done && this.storedThisRun > 0) { this.finish(cov, false); return; }
     this.request = next ?? this.ruleNext(last);
   }
 
@@ -462,14 +506,22 @@ export class GuidedController {
       const fields: Record<string, DiagnosticsValue> = { event: 'ai', kind, ok: true, ms, usd: reply.usd };
       if ('template' in reply.answer) fields.template = reply.answer.template as AiTemplate;
       this.deps.log?.(fields);
-    } else this.deps.log?.({ event: 'ai', kind, ok: false, ms, code: captureAiErrorCode(error) });
+    } else this.deps.log?.({ event: 'ai', kind, ok: false, ms, code: aiErrorCode(error) });
   }
 
   private startRecognise(): void {
-    const views = this.stills.filter((s) => s.role === 'view' && stillCounts(s)).slice(0, 2);
+    // CLO (c): only views with a product mask (the host crops them to the product); the server takes one or two.
+    const views = this.stills.filter((s) => s.role === 'view' && stillCounts(s) && s.hasMask).slice(0, 2);
     const { aiImage, recognise } = this.deps;
     if (!aiImage || !recognise || this.aiOff) {
       this.aiUnreachable = true;
+      this.phaseValue = 'choosing';
+      this.showPhase();
+      return;
+    }
+    if (views.length === 0) {
+      // No crop of the product to send: no call, the vendor picks the template from the chips.
+      this.deps.log?.({ event: 'ai', kind: 'recognise', ok: false, ms: 0, code: 'NO_MASK' });
       this.phaseValue = 'choosing';
       this.showPhase();
       return;
@@ -498,8 +550,9 @@ export class GuidedController {
   private startGuide(still: Still, request: CoverageRequest): void {
     const { aiImage, guideAi } = this.deps;
     const started = this.deps.now();
-    this.pendingGuide = { index: still.index, until: started + GUIDE_WAIT_MS };
-    // The rules' next request stands until the AI answers in time.
+    const pending = { still, until: started + GUIDE_WAIT_MS };
+    this.pendingGuide = pending;
+    // The rules' next request stands until the AI answers in time; the end waits for the answer (advance).
     this.advance(still);
     const cov = this.coverage;
     void aiImage!(still.index)
@@ -507,18 +560,32 @@ export class GuidedController {
       .then((reply) => {
         this.logAi('guide', started, reply);
         this.guideFailures = 0;
-        const fresh = this.pendingGuide?.index === still.index && this.deps.now() <= this.pendingGuide.until;
-        if (this.pendingGuide?.index === still.index) this.pendingGuide = null;
-        if (!fresh || this.phaseValue !== 'shooting') return;
+        // Its time ran out already (the rules decided then) or a later still's call is out: the answer is dropped.
+        if (this.pendingGuide !== pending) return;
+        this.pendingGuide = null;
+        if (this.phaseValue !== 'shooting') return;
+        if (this.deps.now() > pending.until) { this.advance(still); return; }
         still.ai = { blurred: reply.answer.blurred, partsSeen: reply.answer.partsSeen };
         if (reply.answer.blurred) this.blurredUntil = this.deps.now() + BLURRED_LINE_MS;
         this.advance(still, reply.answer.blurred ? request : this.aiNext(reply.answer));
       }, (error: unknown) => {
         this.logAi('guide', started, null, error);
-        if (this.pendingGuide?.index === still.index) this.pendingGuide = null;
-        this.guideFailures += 1;
+        // The host refusing a still without a mask (NO_MASK) is no failure of the AI.
+        if (aiErrorCode(error) !== 'NO_MASK') this.guideFailures += 1;
         if (aiTurnedOff(error) || this.guideFailures >= MAX_GUIDE_FAILURES) this.aiOff = true;
+        if (this.pendingGuide !== pending) return;
+        this.pendingGuide = null;
+        // No answer: the rules decide now (and may end the capture).
+        if (this.phaseValue === 'shooting') this.advance(still);
       });
+  }
+
+  /** The guidance answer's time ran out: it no longer holds the shutter or the end, and the rules decide. */
+  private expireGuide(): void {
+    const pending = this.pendingGuide;
+    if (!pending || this.deps.now() <= pending.until) return;
+    this.pendingGuide = null;
+    if (this.phaseValue === 'shooting') this.advance(pending.still);
   }
 
   /** The AI's next request when it is one the capture still needs (a required side not seen, a named part not seen); else null (the rules'). */

@@ -66,8 +66,12 @@ diagnostics line keeps the differences.
 - **The crop.** The native `prepareProductCaptureAiImage(index)` runs on the writer queue (`ProductCaptureAiImage.swift`,
   host-tested including a real CoreImage encode).
   - It takes the stored still and its mask.
-  - It crops to the mask's bounding box plus 10 % of the box per side (the whole frame when there is no mask or it is
-    empty).
+  - It crops to the mask's bounding box plus 10 % of the box per side. CLO row (c) allows only images cropped to the
+    product, so a still with no mask or an empty one is **refused** with `NO_MASK` (never the whole frame; review fix).
+  - JS sends only stills whose `captureProductStill` result says `mask: true`. `recognise` takes the masked counting
+    views (one or two; the server takes 1–2). With none, or for a later still without a mask, no call is made: the
+    diagnostics log `code: NO_MASK`, the chips (plain "Ürün tipini seç") or the rules decide, and it is not a guide
+    failure. A native `NO_MASK` refusal is not a failure either.
   - It turns the image upright from the still's pose: the world's up in the camera, in quarter turns.
   - It scales to 768 px on the long side (never enlarged), as a JPEG.
   - The file is `NNN.ai.jpg` in the capture folder. It is removed when the host releases the folder, and it is never listed
@@ -83,8 +87,10 @@ diagnostics line keeps the differences.
 - **`none`.**
   - At once the line says the measured route cannot model it. No more stills are taken: the controller leaves its
     shooting phase.
-  - It offers "Fotoğrafla tara" and "Değiştir". "Fotoğrafla tara" ends the capture as cancelled through the new
-    `endProductCapture`, and the screen shows §19's "another product" note pointing to "Ürününü 3D tara".
+  - It offers "Fotoğrafla tara" and "Değiştir". "Fotoğrafla tara" ends the capture as **paused** through the new
+    `endProductCapture('paused')` (review fix), so its stills, and a resumed draft's earlier ones, stay as a draft the
+    vendor can resume or delete. The line says "Fotoğraflı yola geçiliyor; bu çekim taslak olarak saklandı", and the
+    screen shows §19's "another product" note pointing to "Ürününü 3D tara".
 - **Errors.** Any error, timeout or missing native function shows the chips with "Yapay zekâya ulaşılamadı; ürün tipini
   sen seç". A 401, 403 or 404, or `AI_BUDGET`, also turns the AI off for the rest of the capture.
 - **Not measured.** A capture whose manifest says `templateConfirmed: false` is not measured (no skeleton request), and a
@@ -106,15 +112,22 @@ diagnostics line keeps the differences.
 **Size consistency.** The last 3 counting stills' raw depth boxes are within 3 % per axis. `measuredSize` is returned with
 each still and is never the confirmed size. With a confirmed size, consistency is only reported.
 
+**A new world frame (review fix).** The signals carry the host's ARKit session number (`segment`). When it changes
+("Tekrar dene" after a failure), JS drops the old box, takes the earlier stills out of the size window and never poses a
+still not yet posed against the new box. JS's box is always the host's: a signal without a box (a retry, a tap,
+"Yeniden ölç") clears it, so a still taken then is not posed against an old box.
+
 **Parts.**
 - A part counts as seen when the AI saw it in a counting still.
 - Offline, a part counts when every one of its template sides that the capture requires is seen in stills the AI did not
-  judge.
+  judge. Once the AI is off for the capture, the sides of stills it judged sharp count too (review fix). A still whose
+  guide answer is still out is never offline evidence.
 - The parts are the AI's named parts, or the template's after a chip.
 
 **The stop rule.**
 - Stop when every required side is seen, the size is ready, every part is seen, and at least 4 view stills count.
-- The cap is 24 stills, blurred ones included. At the cap the missing sides are labelled.
+- The cap is 24 stills, blurred ones included, also before the template is confirmed (review fix). At the cap the
+  missing sides are labelled.
 - An appended or resumed capture never ends before one new still.
 
 **The next request.**
@@ -128,6 +141,9 @@ each still and is never the confirmed size. With a confirmed size, consistency i
 - The auto-shutter waits for the answer, at most 4 s. The rules' next request stands meanwhile.
 - An answer in time applies its blur and parts judgement and its `next`, but only if `next` names a missing required side
   or a missing part. A late or stale answer is dropped.
+- While the answer is out the capture never ends, neither by the stop rule nor by the cap (review fix). The stop rule is
+  checked again when the answer comes (a still judged blurred asks for the same view again), when the call fails, or when
+  its 4 s run out (checked on the next signal; the rules then decide).
 - After 2 failures in a row the capture stops calling `guide`.
 
 **"Çekilmedi"** skips the current side or part. The side is no longer required and is labelled through the existing
@@ -170,7 +186,8 @@ phone too.
 - `next` is null, `{side, reason}` or `{part, reason}`, with the reason 1–120 characters. It becomes the answer's `reason`.
 - The recognise product and reason are one-line, non-empty strings.
 
-**Errors.** Every error status turns into its code and the chips or the rules.
+**Errors.** Every error status turns into its code and the chips or the rules. The phone's one-line reader also refuses
+the bidi controls U+202A–202E and U+2066–2069 (review fix, as the server's).
 - 401, 403 (`AI_NOT_OPEN`, or the consent), 404 and `AI_BUDGET` stop the AI for the rest of the capture.
 - 400, 413, 429, 502, 503 `AI_UNAVAILABLE` and 504 do not.
 
@@ -188,7 +205,13 @@ reader keeps the two flags when they are booleans.
   handle.
 - After "Doğru" the box in use is the live box re-sized about its own footprint centre, not about the lines' corner.
 - A resumed capture's per-still AI judgements are not stored, so its earlier stills count by the offline part rule only.
-- Choosing "Fotoğrafla tara" discards the capture's stills: it is the same path as "Vazgeç".
+- A draft left by "Fotoğrafla tara" stays in the list until the vendor deletes it; resuming it asks for the template again.
+- A capture capped before its template was confirmed is not measured (its manifest says `templateConfirmed: false`).
+  A 24th still that completes the opening ends the capture at the cap without the name call (a choice: the cap wins).
+- A manual press while a guide answer is out stores a still that gets no guide call of its own (the rules judge it);
+  the answer that is out still decides the earlier still.
+- The host's `segment` in the signals, `endProductCapture('paused')` and the `NO_MASK` refusal are compile-checked
+  (device build) and source-checked in jest only; the host test covers the crop's refusal.
 
 ## 7. The next device test should look at
 
@@ -196,3 +219,6 @@ reader keeps the two flags when they are booleans.
 2. The `ai` lines: `ms` and `usd` per call, and how often `guide` answers within 4 s.
 3. Whether the stop rule ends a real armchair capture before the cap, and which side stays missing.
 4. Whether the 768 px crops are upright and hold the whole product. They are in the capture folder only while it runs.
+   How often a still has no mask (`code: NO_MASK` lines) and so goes without the AI.
+5. "Tekrar dene" mid-capture: the box is found again and the size window starts again (no finish on old-world boxes).
+6. "Fotoğrafla tara" leaves a paused draft in the list, with its stills.

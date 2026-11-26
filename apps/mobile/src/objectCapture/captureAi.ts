@@ -82,9 +82,10 @@ const isRecord = (value: unknown): value is Json => typeof value === 'object' &&
 const oneOf = <T extends string>(list: readonly T[], value: unknown): value is T => typeof value === 'string' && (list as readonly string[]).includes(value);
 const isFiniteNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
 const CODE = /^[A-Z][A-Z0-9_]{0,31}$/;
-// The product name is shown on the line: one line, no control characters (as the server's reader).
+// The product name is shown on the line: one line, no control characters and no bidi embedding, override or isolate
+// controls (U+202A-202E, U+2066-2069), as the server's reader.
 // eslint-disable-next-line no-control-regex
-const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/u;
+const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/u;
 
 /** Distinct roles of the closed list; null otherwise. */
 function rolesOf(value: unknown): AiRole[] | null {

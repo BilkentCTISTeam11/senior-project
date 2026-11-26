@@ -52,6 +52,11 @@ export type CaptureSignals = {
   measure?: 'none' | 'measuring' | 'confirmed' | null;
   /** The raw depth box's size (never the confirmed one), for the size consistency rule (coverage.ts); null without one. */
   measuredSize?: ProductCaptureSize | null;
+  /**
+   * OC-12 §20 review: the host's ARKit session number ("Tekrar dene" after a failure starts the next, in a new world
+   * frame); null from an older host.
+   */
+  segment?: number | null;
   pose: { azimuth: number; elevation: number; distance: number } | null;
   aim: { pitch: number; yaw: number } | null;
   maskCoverage: number | null;
@@ -232,5 +237,6 @@ export function parseSignals(value: unknown): CaptureSignals | null {
     box, pose: box ? pose : null, aim: box ? aim : null,
     maskCoverage: num(v.maskCoverage), maskMargin: num(v.maskMargin), maskAgeS: num(v.maskAgeS), sharpness: num(v.sharpness),
     declaredDifference, measure, measuredSize, timestamp: v.timestamp,
+    segment: Number.isInteger(v.segment) && (v.segment as number) >= 0 ? v.segment as number : null,
   };
 }
