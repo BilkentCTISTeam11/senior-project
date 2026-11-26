@@ -14,3 +14,5 @@ export * from './run-in-thread.js';
 export * from './sheet.js';
 export * from './swatch.js';
 export * from './views.js';
+export * from './fit/index.js';
+export * from './economics/cost.js';

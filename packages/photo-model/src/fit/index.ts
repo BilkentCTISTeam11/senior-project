@@ -3,3 +3,4 @@ export * from './fit.js';
 export * from './materials.js';
 export * from './primitives.js';
 export * from './templates.js';
+export * from './blueprint.js';

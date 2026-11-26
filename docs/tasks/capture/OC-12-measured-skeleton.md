@@ -89,3 +89,24 @@ Measured results (synthetic, ±3 mm):
 | (e) every axis +2 %, front-left arc only | ≤ 1.76 mm, all three templates (was 7.7–17.2 mm) | ≤ 0.56 mm (was 2.6 mm) | `right` always listed |
 | (f) back 30 % never seen | depth stays declared, `unseenEnds: ['back']` | — | `back` |
 | (a)–(d) | ≤ 0.77 mm; the +20 % declared depth is followed within 0.72 mm | — | — |
+
+## 8. As built: S3 (2026-11-26)
+
+`fit/blueprint.ts` turns the fitted parts into the existing blueprint, then into the existing builder and GLB writer
+(`fitToBlueprint`, `fitToGlb`):
+- **Parts:** a box is a blueprint box. A tube is one round cylinder per path segment; its two outer ends are pushed out by
+  the radius, the fitted tube's round caps, so a leg stands on the floor.
+- **Materials:** the material comes from the part's preset; the colour is measured when given (S5), else the preset's
+  plain colour.
+- **Unseen faces:** they become the blueprint's `uncertain` line "Not shot: …".
+- **Exports:** the fit and the cost model are now exported from the `@keyif/photo-model` index.
+
+What the tests prove, for all three templates:
+- `packages/photo-model` `blueprint.test.ts`: the blueprint is schema-valid; no part is clamped, dropped, off the floor or
+  off centre; the build reaches the fitted size within 1 mm; triangles ≤ 50k; the GLB is under 5 MB. A chrome hint gives
+  exactly one metallic material, and a measured colour replaces the preset colour.
+- `apps/worker` `src/photo-model/fit-glb.test.ts`: the GLB passes the worker's `readGlb`, `normalizeGlb`, `inspectGlb` and
+  `validateGlb` against its declared size with no issue.
+
+Not here, for S5: the six Blender review renders and the judge. They need the Blender worker and a call, and are run on a
+recorded input there.
