@@ -36,7 +36,7 @@ const RULES: readonly { words: readonly string[]; preset: MaterialPreset }[] = [
 ];
 
 /** The frame of a chair (its tubes and legs) and everything else: a neutral default for each when there is no hint. */
-const FRAME_ROLES: ReadonlySet<FitPartRole> = new Set(['runner', 'bend', 'upright', 'leg']);
+const FRAME_ROLES: ReadonlySet<FitPartRole> = new Set(['runner', 'bend', 'upright', 'arm', 'leg']);
 const FRAME_DEFAULT: MaterialPreset = 'metal_painted';
 const NEUTRAL_DEFAULT: MaterialPreset = 'lacquer_matte';
 

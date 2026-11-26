@@ -24,7 +24,18 @@ export interface FitTube {
   radius: number;
 }
 
-export type FitGeometry = { kind: 'box'; box: FitBox } | { kind: 'tube'; tube: FitTube };
+/**
+ * A box turned in space (S5c, a tilted chair back): its centre, three orthonormal axes and the half size along each.
+ * The fitter's templates turn it about x only (`axes[0]` is +x), which the blueprint can draw exactly as a row of square
+ * bars (`fitToBlueprint`).
+ */
+export interface FitSlab {
+  centre: FitVec3;
+  axes: readonly [FitVec3, FitVec3, FitVec3];
+  half: readonly [number, number, number];
+}
+
+export type FitGeometry = { kind: 'box'; box: FitBox } | { kind: 'tube'; tube: FitTube } | { kind: 'slab'; slab: FitSlab };
 
 export const fitVec3 =(x: number, y: number, z: number): FitVec3 => ({ x, y, z });
 
@@ -75,8 +86,41 @@ export function tubeSignedDistance(tube: FitTube, p: FitVec3): number {
   return length(sub(p, closestOnPath(tube, p))) - tube.radius;
 }
 
+/** A point in the slab's own frame (along its three axes, from its centre). */
+function slabLocal(slab: FitSlab, p: FitVec3): FitVec3 {
+  const d = sub(p, slab.centre);
+  return fitVec3(dot(d, slab.axes[0]), dot(d, slab.axes[1]), dot(d, slab.axes[2]));
+}
+
+/** The slab as an axis-aligned box in its own frame. */
+const slabLocalBox = (slab: FitSlab): FitBox => ({
+  min: fitVec3(-slab.half[0], -slab.half[1], -slab.half[2]),
+  max: fitVec3(slab.half[0], slab.half[1], slab.half[2]),
+});
+
+/** Signed distance to a turned box: the box distance in its own frame (the turn keeps lengths). */
+export function slabSignedDistance(slab: FitSlab, p: FitVec3): number {
+  return boxSignedDistance(slabLocalBox(slab), slabLocal(slab, p));
+}
+
+/**
+ * A slab turned about x by `tilt` (radians; positive leans its top towards −z, the back): width along x, `height`
+ * along its leaning up axis, `thickness` along its normal. `rearBottom` is the middle of its lower rear edge.
+ */
+export function tiltedSlab(rearBottom: FitVec3, width: number, height: number, thickness: number, tilt: number): FitSlab {
+  const up = fitVec3(0, Math.cos(tilt), -Math.sin(tilt));
+  const normal = fitVec3(0, Math.sin(tilt), Math.cos(tilt));
+  return {
+    centre: fitVec3(rearBottom.x, rearBottom.y + up.y * (height / 2) + normal.y * (thickness / 2), rearBottom.z + up.z * (height / 2) + normal.z * (thickness / 2)),
+    axes: [fitVec3(1, 0, 0), up, normal],
+    half: [width / 2, height / 2, thickness / 2],
+  };
+}
+
 export function signedDistance(geometry: FitGeometry, p: FitVec3): number {
-  return geometry.kind === 'box' ? boxSignedDistance(geometry.box, p) : tubeSignedDistance(geometry.tube, p);
+  if (geometry.kind === 'box') return boxSignedDistance(geometry.box, p);
+  if (geometry.kind === 'tube') return tubeSignedDistance(geometry.tube, p);
+  return slabSignedDistance(geometry.slab, p);
 }
 
 /** Distance to the part's surface (from inside or outside). */
@@ -96,7 +140,20 @@ export function outwardNormal(geometry: FitGeometry, p: FitVec3): FitVec3 {
     const l = length(d);
     return l === 0 ? fitVec3(0, 1, 0) : fitVec3(d.x / l, d.y / l, d.z / l);
   }
-  const { min, max } = geometry.box;
+  if (geometry.kind === 'slab') {
+    const { axes } = geometry.slab;
+    const n = boxOutwardNormal(slabLocalBox(geometry.slab), slabLocal(geometry.slab, p));
+    return fitVec3(
+      n.x * axes[0].x + n.y * axes[1].x + n.z * axes[2].x,
+      n.x * axes[0].y + n.y * axes[1].y + n.z * axes[2].y,
+      n.x * axes[0].z + n.y * axes[1].z + n.z * axes[2].z,
+    );
+  }
+  return boxOutwardNormal(geometry.box, p);
+}
+
+function boxOutwardNormal(box: FitBox, p: FitVec3): FitVec3 {
+  const { min, max } = box;
   const qx = Math.max(min.x - p.x, p.x - max.x);
   const qy = Math.max(min.y - p.y, p.y - max.y);
   const qz = Math.max(min.z - p.z, p.z - max.z);
@@ -118,6 +175,11 @@ export function outwardNormal(geometry: FitGeometry, p: FitVec3): FitVec3 {
 /** The part's axis-aligned bounds (a tube's include its radius and its round end caps). */
 export function geometryBounds(geometry: FitGeometry): FitBox {
   if (geometry.kind === 'box') return { min: { ...geometry.box.min }, max: { ...geometry.box.max } };
+  if (geometry.kind === 'slab') {
+    const { centre, axes, half } = geometry.slab;
+    const reach = (k: 'x' | 'y' | 'z') => Math.abs(axes[0][k]) * half[0] + Math.abs(axes[1][k]) * half[1] + Math.abs(axes[2][k]) * half[2];
+    return { min: fitVec3(centre.x - reach('x'), centre.y - reach('y'), centre.z - reach('z')), max: fitVec3(centre.x + reach('x'), centre.y + reach('y'), centre.z + reach('z')) };
+  }
   const { path, radius } = geometry.tube;
   const min = fitVec3(Infinity, Infinity, Infinity);
   const max = fitVec3(-Infinity, -Infinity, -Infinity);

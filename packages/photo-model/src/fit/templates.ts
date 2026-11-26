@@ -7,16 +7,16 @@
  * left as seen from the front, the blueprint's face order). Every template is built so its parts' union bounds are
  * exactly width × height × depth: tube ends are round caps, so tube paths are inset by the radius.
  */
-import { fitVec3, type FitGeometry } from './primitives.js';
+import { fitVec3, tiltedSlab, type FitGeometry } from './primitives.js';
 
-export const FIT_TEMPLATE_IDS = ['cantilever_chair', 'four_leg_chair', 'box_cabinet'] as const;
+export const FIT_TEMPLATE_IDS = ['cantilever_chair', 'cantilever_chair_v2', 'four_leg_chair', 'box_cabinet'] as const;
 export type FitTemplateId = (typeof FIT_TEMPLATE_IDS)[number];
 
 /** The six faces of a product: front +z, back −z, left −x, right +x, top +y, bottom −y. */
 export const FIT_SIDES = ['front', 'back', 'left', 'right', 'top', 'bottom'] as const;
 export type FitSide = (typeof FIT_SIDES)[number];
 
-export const FIT_PART_ROLES = ['runner', 'bend', 'upright', 'seat', 'back', 'leg', 'body', 'plinth', 'door'] as const;
+export const FIT_PART_ROLES = ['runner', 'bend', 'upright', 'arm', 'seat', 'back', 'leg', 'body', 'plinth', 'door'] as const;
 export type FitPartRole = (typeof FIT_PART_ROLES)[number];
 
 export interface FitPart {
@@ -48,6 +48,13 @@ export type FitParams = Readonly<Record<string, number>>;
 export interface FitTemplateOptions {
   /** box_cabinet only: the number of equal doors across the front (fixed, not fitted). 0 by default. */
   doors?: number;
+  /** cantilever_chair_v2 only: arm rests at the seat's sides (fixed, not fitted). True by default. */
+  arms?: boolean;
+  /**
+   * cantilever_chair_v2 only: where the runners are joined by a floor bar: across the rear ends (a closed sled, the
+   * default) or across the uprights' feet (the S1 template's front bend).
+   */
+  crossBar?: 'rear' | 'front';
 }
 
 export interface FitTemplate {
@@ -62,6 +69,10 @@ export interface FitTemplate {
    * it in `boundSaturated` too (OC-12 §12.4).
    */
   clamped(params: FitParams, options?: FitTemplateOptions): string[];
+  /** The tube radius parameters and the part roles each one sizes (S5c measures them from photo boundaries). */
+  radii?: Readonly<Record<string, readonly FitPartRole[]>>;
+  /** This template's evaluation budget when the caller gives none (a richer template needs more). */
+  maxEvaluations?: number;
 }
 
 /** A value held by a constraint: it differs from what `parts` uses by more than this (m or rad). */
@@ -123,6 +134,7 @@ const CANTILEVER_PARAMS: readonly FitParamSpec[] = [
 export const CANTILEVER_CHAIR: FitTemplate = {
   id: 'cantilever_chair',
   params: CANTILEVER_PARAMS,
+  radii: { tubeRadius: ['runner', 'bend', 'upright'] },
   clamped: (p) => {
     const get = (n: string) => read(CANTILEVER_PARAMS, p, n);
     const out: string[] = [];
@@ -165,6 +177,189 @@ export const CANTILEVER_CHAIR: FitTemplate = {
   },
 };
 
+/**
+ * OC-12 S5c: the rich cantilever chair. Its parameters and their bounds; a bound wider than the S1 template's is
+ * marked and its physical reason given.
+ */
+const CANTILEVER_V2_PARAMS: readonly FitParamSpec[] = [
+  ...sizeParams([0.3, 1.0], [0.3, 1.0], [0.5, 1.3]),
+  /** The seat's top. */
+  { name: 'seatHeight', min: 0.25, max: 0.7, step: 0.02, minStep: 0.0002 },
+  /** Wider than S1 (0.10): an upholstered seat cushion is up to 15 cm thick. */
+  { name: 'seatThickness', min: 0.01, max: 0.15, step: 0.01, minStep: 0.0002 },
+  /** The seat's own width and depth, not the overall ones (frame tubes and arms stand outside it). */
+  { name: 'seatWidth', min: 0.25, max: 1.0, step: 0.02, minStep: 0.0002 },
+  { name: 'seatDepth', min: 0.25, max: 1.0, step: 0.02, minStep: 0.0002 },
+  /** The frame tube (runners, cross bar, uprights); as S1: 12–40 mm across covers steel-tube chairs. */
+  { name: 'tubeRadius', min: 0.006, max: 0.02, step: 0.002, minStep: 0.00005 },
+  /**
+   * The runner's path through measured joints: how far its middle and its rear end stand inside the foot (negative:
+   * outside), and how far the rear bar's middle bows behind its ends (negative: in front). Each straight shape (0) lies
+   * inside the bounds, so a straight runner is not on a bound.
+   */
+  { name: 'runnerMidInset', min: -0.1, max: 0.15, step: 0.01, minStep: 0.0002 },
+  { name: 'runnerRearInset', min: -0.1, max: 0.15, step: 0.01, minStep: 0.0002 },
+  { name: 'rearBow', min: -0.1, max: 0.2, step: 0.01, minStep: 0.0002 },
+  /** The uprights' foot and top as distances behind the front (the measured joints). */
+  { name: 'footSetback', min: 0, max: 0.5, step: 0.02, minStep: 0.0002 },
+  { name: 'uprightTopSetback', min: 0, max: 0.5, step: 0.02, minStep: 0.0002 },
+  /** The back's own width, its thickness (wider than S1's 0.08: an upholstered back is up to 12 cm), its lean. */
+  { name: 'backWidth', min: 0.25, max: 1.0, step: 0.02, minStep: 0.0002 },
+  { name: 'backThickness', min: 0.01, max: 0.12, step: 0.01, minStep: 0.0002 },
+  /** Radians from upright, the top leaning back; 0–0.5 (0–29°) covers dining to lounge chairs. */
+  { name: 'backTilt', min: 0, max: 0.5, step: 0.04, minStep: 0.0002 },
+  /** The height of the back's lower rear edge. */
+  { name: 'backBottom', min: 0.1, max: 1.0, step: 0.02, minStep: 0.0002 },
+  /** How far the back's top rear edge stands in front of the chair's rear (the runners' rear ends). */
+  { name: 'backRearGap', min: 0, max: 0.3, step: 0.01, minStep: 0.0002 },
+  /** Arm rests: the height of the arm's centre line, its front end behind the front, its length, its inset. */
+  { name: 'armHeight', min: 0.3, max: 1.1, step: 0.02, minStep: 0.0002 },
+  { name: 'armFrontSetback', min: 0, max: 0.5, step: 0.02, minStep: 0.0002 },
+  { name: 'armLength', min: 0.1, max: 0.8, step: 0.02, minStep: 0.0002 },
+  { name: 'armInset', min: 0, max: 0.2, step: 0.01, minStep: 0.0002 },
+  /** A tube or a padded arm: up to 6 cm across. */
+  { name: 'armRadius', min: 0.006, max: 0.03, step: 0.002, minStep: 0.00005 },
+];
+
+/** Segments of a bent tube drawn as a sampled parabola (even, so its middle is a sample). */
+const BEND_SEGMENTS = 6;
+const bendSamples = (): number[] => Array.from({ length: BEND_SEGMENTS + 1 }, (_, i) => i / BEND_SEGMENTS);
+
+/** The numbers `CANTILEVER_CHAIR_V2.parts` uses, after the constraints between parameters; `held` names those it moved. */
+function cantileverV2Layout(p: FitParams, options?: FitTemplateOptions) {
+  const get = (n: string) => read(CANTILEVER_V2_PARAMS, p, n);
+  const held: string[] = [];
+  const hold = (name: string, value: number, lo: number, hi: number): number => {
+    const used = clamp(value, lo, Math.max(lo, hi));
+    if (Math.abs(used - value) > CLAMP_EPS) held.push(name);
+    return used;
+  };
+  const w = get('width');
+  const d = get('depth');
+  const h = get('height');
+  const r = get('tubeRadius');
+  // The runner: its foot, middle and rear end; the outermost of the three is the frame's side (x = w/2 − r).
+  // A bent tube is smooth: the runner's side offset is the parabola through its rear end, middle and foot, sampled at
+  // BEND_SEGMENTS + 1 points from the rear (t = 0) to the foot (t = 1).
+  const midInset = get('runnerMidInset');
+  const rearInset = get('runnerRearInset');
+  const offsets = bendSamples().map((t) => -rearInset * 2 * (t - 0.5) * (t - 1) + midInset * 4 * t * (t - 1));
+  const xs = w / 2 - r - Math.max(...offsets);
+  const runnerX = offsets.map((o) => xs + o);
+  const xRear = runnerX[0] as number;
+  // The rear bar: a parabola across x whose middle bows `rearBow` behind its ends; its rearmost sample (the middle, or
+  // the ends for a negative bow) is the chair's rear (z = −d/2 + r).
+  const bow = get('rearBow');
+  const zRearEnd = -d / 2 + r + Math.max(0, bow);
+  const rearBarZ = bendSamples().map((t) => zRearEnd - bow * (1 - (2 * t - 1) ** 2));
+  const ts = get('seatThickness');
+  const hs = hold('seatHeight', get('seatHeight'), 2 * r + ts + 0.01, h - 0.05);
+  const seatWidth = hold('seatWidth', get('seatWidth'), 0, w);
+  const seatDepth = hold('seatDepth', get('seatDepth'), 0, d);
+  const zFoot = d / 2 - hold('footSetback', get('footSetback'), 0, d / 2 - zRearEnd - 0.01);
+  const runnerZ = bendSamples().map((t) => zRearEnd + t * (zFoot - zRearEnd));
+  const zTop = d / 2 - hold('uprightTopSetback', get('uprightTopSetback'), 0, d - 2 * r);
+  const backWidth = hold('backWidth', get('backWidth'), 0, w);
+  const tilt = get('backTilt');
+  const tb = get('backThickness');
+  const backBottom = hold('backBottom', get('backBottom'), 0, h - tb * Math.sin(tilt) - 0.05);
+  const backLength = (h - backBottom - tb * Math.sin(tilt)) / Math.cos(tilt);
+  // The back's front lower edge stays inside the front.
+  const gap = hold('backRearGap', get('backRearGap'), 0, d - backLength * Math.sin(tilt) - tb * Math.cos(tilt));
+  // The rear-bottom edge sits forward of the top-rear edge by the lean.
+  const zBackRearBottom = -d / 2 + gap + backLength * Math.sin(tilt);
+  const arms = options?.arms ?? true;
+  const ar = get('armRadius');
+  const xa = w / 2 - ar - hold('armInset', get('armInset'), 0, w / 2 - ar);
+  const ya = hold('armHeight', get('armHeight'), hs + ar, h - ar);
+  const zArmFront = d / 2 - ar - hold('armFrontSetback', get('armFrontSetback'), 0, d - 2 * ar);
+  const zArmBack = zArmFront - hold('armLength', get('armLength'), 0, zArmFront - (-d / 2 + ar));
+  return { w, d, h, r, xs, runnerX, runnerZ, xRear, rearBarZ, ts, hs, seatWidth, seatDepth, zFoot, zTop, backWidth, tilt, tb, backBottom, backLength, zBackRearBottom,
+    arms, ar, xa, ya, zArmFront, zArmBack, held: arms ? held : held.filter((n) => !n.startsWith('arm')) };
+}
+
+/**
+ * A rich cantilever chair (OC-12 S5c, from the recorded 2026-11-16 chair): two runners on the floor, each a path from
+ * its rear end through its middle to its foot, joined by a cross bar (across their rear ends by default, bowed at its
+ * middle); two uprights rising from the runners at a measured foot to a measured top under
+ * the seat; a seat with its own width and depth, its front the chair's front; a back with its own width, thickness and
+ * lean, from a measured lower edge to the full height; optional arm rests, each a tube rising from the seat at the
+ * arm's rear end, running forward at the arm's height and dropping back to the seat at its front end.
+ *
+ * Its union bounds are the overall size: the runners' outer sides and rear ends set the width and the rear, the seat's
+ * front the front, the back's top the height. Arms with `arms: false` are not parts and their numbers have no pull.
+ */
+export const CANTILEVER_CHAIR_V2: FitTemplate = {
+  id: 'cantilever_chair_v2',
+  params: CANTILEVER_V2_PARAMS,
+  radii: { tubeRadius: ['runner', 'bend', 'upright'], armRadius: ['arm'] },
+  maxEvaluations: 12_000,
+  initial: (d) => {
+    const seatHeight = SEAT_SHARE * d.height;
+    return initialFrom(CANTILEVER_V2_PARAMS, {
+      width: d.width,
+      depth: d.depth,
+      height: d.height,
+      seatHeight,
+      seatThickness: 0.05,
+      seatWidth: 0.85 * d.width,
+      seatDepth: 0.85 * d.depth,
+      tubeRadius: 0.0125,
+      runnerMidInset: 0,
+      runnerRearInset: 0,
+      rearBow: 0,
+      footSetback: 0.15 * d.depth,
+      uprightTopSetback: 0.15 * d.depth,
+      backWidth: 0.85 * d.width,
+      backThickness: 0.04,
+      backTilt: 0.17,
+      backBottom: seatHeight - 0.05,
+      backRearGap: 0.02,
+      armHeight: seatHeight + 0.2,
+      armFrontSetback: 0.1 * d.depth,
+      armLength: 0.5 * d.depth,
+      armInset: 0.02,
+      armRadius: 0.015,
+    });
+  },
+  clamped: (p, options) => cantileverV2Layout(p, options).held,
+  parts: (p, options) => {
+    const L = cantileverV2Layout(p, options);
+    const { r, xs, hs, ts } = L;
+    const seatFront = L.d / 2;
+    const rearBar = (options?.crossBar ?? 'rear') === 'rear';
+    const runner = (sx: number): [number, number, number][] => L.runnerX.map((x, i) => [sx * x, r, L.runnerZ[i] as number]);
+    const rearBarPath = bendSamples().map((t, i): [number, number, number] => [(2 * t - 1) * L.xRear, r, L.rearBarZ[i] as number]);
+    const parts: FitPart[] = [
+      { id: 'runner_left', role: 'runner', geometry: tube(r, ...runner(-1)), sides: ['left', 'bottom'] },
+      { id: 'runner_right', role: 'runner', geometry: tube(r, ...runner(1)), sides: ['right', 'bottom'] },
+      rearBar
+        ? { id: 'rear_bar', role: 'bend', geometry: tube(r, ...rearBarPath), sides: ['back', 'bottom'] }
+        : { id: 'front_bend', role: 'bend', geometry: tube(r, [-xs, r, L.zFoot], [xs, r, L.zFoot]), sides: ['front', 'bottom'] },
+      { id: 'upright_left', role: 'upright', geometry: tube(r, [-xs, r, L.zFoot], [-xs, hs - ts, L.zTop]), sides: ['front', 'left'] },
+      { id: 'upright_right', role: 'upright', geometry: tube(r, [xs, r, L.zFoot], [xs, hs - ts, L.zTop]), sides: ['front', 'right'] },
+      { id: 'seat', role: 'seat', geometry: box(-L.seatWidth / 2, hs - ts, seatFront - L.seatDepth, L.seatWidth / 2, hs, seatFront), sides: ['top', 'front', 'left', 'right'] },
+      {
+        id: 'back',
+        role: 'back',
+        geometry: { kind: 'slab', slab: tiltedSlab(fitVec3(0, L.backBottom, L.zBackRearBottom), L.backWidth, L.backLength, L.tb, L.tilt) },
+        sides: ['back', 'top', 'left', 'right'],
+      },
+    ];
+    if (L.arms) {
+      for (const [id, sx, side] of [['arm_left', -1, 'left'], ['arm_right', 1, 'right']] as const) {
+        parts.push({
+          id,
+          role: 'arm',
+          geometry: tube(L.ar, [sx * L.xa, hs, L.zArmBack], [sx * L.xa, L.ya, L.zArmBack], [sx * L.xa, L.ya, L.zArmFront], [sx * L.xa, hs, L.zArmFront]),
+          sides: [side, 'top'],
+        });
+      }
+    }
+    return parts;
+  },
+};
+
 const FOUR_LEG_PARAMS: readonly FitParamSpec[] = [
   ...sizeParams([0.3, 1.0], [0.3, 1.0], [0.5, 1.3]),
   { name: 'seatHeight', min: 0.25, max: 0.7, step: 0.02, minStep: 0.0002 },
@@ -177,6 +372,7 @@ const FOUR_LEG_PARAMS: readonly FitParamSpec[] = [
 export const FOUR_LEG_CHAIR: FitTemplate = {
   id: 'four_leg_chair',
   params: FOUR_LEG_PARAMS,
+  radii: { legRadius: ['leg'] },
   clamped: (p) => {
     const get = (n: string) => read(FOUR_LEG_PARAMS, p, n);
     const out: string[] = [];
@@ -279,6 +475,7 @@ export const BOX_CABINET: FitTemplate = {
 
 export const FIT_TEMPLATES: Readonly<Record<FitTemplateId, FitTemplate>> = {
   cantilever_chair: CANTILEVER_CHAIR,
+  cantilever_chair_v2: CANTILEVER_CHAIR_V2,
   four_leg_chair: FOUR_LEG_CHAIR,
   box_cabinet: BOX_CABINET,
 };

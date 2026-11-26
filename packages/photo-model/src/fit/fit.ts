@@ -95,7 +95,7 @@ const AXIS_SIDES: Readonly<Record<FitAxis, readonly [FitSide, FitSide]>> = {
 };
 
 export interface FitOptions {
-  /** The evaluation budget over every pass (default 4000). */
+  /** The evaluation budget over every pass (default: the template's own, else 4000). */
   maxEvaluations?: number;
   maxSearchPoints?: number;
   /** Material hints by part id or by part role (an id wins). */
@@ -165,6 +165,8 @@ export interface FitReport {
   parts: FitReportPart[];
   evaluations: number;
   maxEvaluations: number;
+  /** True when a search pass stopped because the budget ran out rather than because every step got small enough. */
+  budgetExhausted: boolean;
 }
 
 export function fitHuber(d: number, delta = FIT_HUBER_DELTA): number {
@@ -239,6 +241,8 @@ interface SearchResult {
   cost: number;
   dataCost: number;
   evaluations: number;
+  /** The budget ran out before every step got below its floor. */
+  exhausted: boolean;
 }
 
 function toParams(template: FitTemplate, values: readonly number[]): Record<string, number> {
@@ -270,17 +274,19 @@ function search(
   weights: Readonly<Record<FitAxis, number>>,
   options: FitTemplateOptions | undefined,
   budget: number,
+  frozen: ReadonlySet<string> = new Set(),
 ): SearchResult {
   const specs = template.params;
   const clampTo = (i: number, v: number) => Math.max((specs[i] as (typeof specs)[number]).min, Math.min((specs[i] as (typeof specs)[number]).max, v));
   const values = specs.map((s, i) => clampTo(i, start[s.name] ?? (s.min + s.max) / 2));
-  const steps = specs.map((s) => s.step);
+  // A frozen number keeps its start (S5c: a radius measured from photo boundaries).
+  const steps = specs.map((s) => (frozen.has(s.name) ? 0 : s.step));
   const evaluate = (v: readonly number[]) => costParts(template.parts(toParams(template, v), options), points, declared, weights);
   let best = evaluate(values);
   let evaluations = 1;
   // Without points the size term alone decides, and the start is already its minimum for the overall size; the other
   // numbers have no pull either way, so the search would only spend evaluations.
-  if (points.length === 0) return { values, cost: best.cost, dataCost: best.data, evaluations };
+  if (points.length === 0) return { values, cost: best.cost, dataCost: best.data, evaluations, exhausted: false };
   outer: while (evaluations < budget) {
     let active = false;
     for (let i = 0; i < specs.length; i++) {
@@ -307,9 +313,9 @@ function search(
       }
       if (!moved) steps[i] = step / 2;
     }
-    if (!active) break;
+    if (!active) return { values, cost: best.cost, dataCost: best.data, evaluations, exhausted: false };
   }
-  return { values, cost: best.cost, dataCost: best.data, evaluations };
+  return { values, cost: best.cost, dataCost: best.data, evaluations, exhausted: true };
 }
 
 /** Fits a template to a declared size and (optionally) a metric point cloud in the product's frame. */
@@ -325,16 +331,18 @@ export function fit(templateId: FitTemplateId, input: FitInput): FitReport {
     throw new Error('Every point must have finite coordinates');
   }
   const opts = input.opts ?? {};
-  const maxEvaluations = Math.max(1, Math.floor(opts.maxEvaluations ?? FIT_DEFAULT_MAX_EVALUATIONS));
+  const maxEvaluations = Math.max(1, Math.floor(opts.maxEvaluations ?? template.maxEvaluations ?? FIT_DEFAULT_MAX_EVALUATIONS));
   const searchPoints = thin(allPoints, Math.max(1, Math.floor(opts.maxSearchPoints ?? FIT_DEFAULT_MAX_SEARCH_POINTS)));
   const templateOptions = opts.template;
 
   const fullWeights: Record<FitAxis, number> = { width: FIT_SIZE_WEIGHT, height: FIT_SIZE_WEIGHT, depth: FIT_SIZE_WEIGHT };
   const initial = template.initial(declared);
   let evaluations = 0;
-  const run = (start: FitParams, weights: Record<FitAxis, number>) => {
-    const result = search(template, start, searchPoints, declared, weights, templateOptions, maxEvaluations - evaluations);
+  let budgetExhausted = false;
+  const run = (start: FitParams, weights: Record<FitAxis, number>, frozen?: ReadonlySet<string>) => {
+    const result = search(template, start, searchPoints, declared, weights, templateOptions, maxEvaluations - evaluations, frozen);
     evaluations += result.evaluations;
+    budgetExhausted ||= result.exhausted;
     return result;
   };
 
@@ -451,5 +459,6 @@ export function fit(templateId: FitTemplateId, input: FitInput): FitReport {
     parts: reportParts,
     evaluations,
     maxEvaluations,
+    budgetExhausted,
   };
 }

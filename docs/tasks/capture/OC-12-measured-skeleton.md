@@ -382,3 +382,90 @@ command and commit are used for before and after.
   - (c) the error against the tape is not available yet (D1).
 - **Not tested on this fixture:** S5c, thickness from photo boundaries, needs photos with camera poses. This mesh has
   none, so S5c is tested on synthetic masks only.
+
+### 13.2 The rich chair template `cantilever_chair_v2`
+
+A new template id. `cantilever_chair` and its tests are unchanged.
+
+**What the cloud showed.** Before the template was written, the recorded cloud was viewed from the side, the front and
+above. These parts did not fit S1:
+- The runners are joined by a floor bar at the **rear**, bowed backwards by about 7 cm, not by a front bend.
+- The runners bow inwards by about 3 cm between foot and rear.
+- The uprights rise about 7 cm behind the seat's front.
+- The arms are at about 0.61 m and run from about z = −0.12 to +0.22 m. Each drops to the seat at both ends.
+- The seat is about 0.49 m wide, narrower than the 0.60 m frame.
+- The back leans back by about 15°.
+
+**Parts** (`templates.ts`):
+- Two runners, each a smooth bent tube (a sampled parabola) from its rear end through its middle to the upright's foot.
+- A cross bar across the runners' rear ends, bowed at its middle, or optionally across the feet (`crossBar: 'front'`).
+- Two uprights from a measured foot to a measured top under the seat.
+- A seat with its own width and depth, its front the chair's front.
+- A back slab with its own width, thickness and lean. It runs from a measured lower edge to the full height.
+- Optional arm rests (`arms`, default on). Each is a tube with its own height, front, length, inset and radius.
+
+**New primitive.** `slab` is a box turned about x, with exact distance, normal and bounds. The blueprint draws it as a
+row of square bars whose flats face ±x and the slab's normal, so it is exact without any scene-engine change.
+
+**Constraints.** Values held by a constraint between parameters are reported through `clamped` and so appear in
+`boundSaturated`. Examples are a seat wider than the frame or an arm above the top.
+
+**Bounds widened over S1, each for a physical reason:**
+- `seatThickness` 0.10 → 0.15 m: an upholstered cushion.
+- `backThickness` 0.08 → 0.12 m: an upholstered back.
+
+**New bounds:**
+- `backTilt` 0–0.5 rad (dining to lounge).
+- `armRadius` up to 0.03 m (padded arms).
+- The runner insets and the rear bow may be negative, so a straight tube (0) is not on a bound.
+
+`tubeRadius` keeps the S1 bound of 0.02 m.
+
+**Budget.** The template's own cap is 12,000 evaluations (S1: 4,000), and the report now says whether a pass ran out
+(`budgetExhausted`).
+
+**This template was designed on this same chair**, so the recorded result below is in-sample. It is not evidence that
+the template fits other cantilever chairs.
+
+**Synthetic tests** (`fit.test.ts`; truth numbers all different from the starting values, ±3 mm noise):
+- The S1 acceptance cases (a) full view and (b) front-left arc pass. In case (a): size error ≤ 0.76 mm, radius error
+  0.13 mm, RMS 1.69 mm, median 1.37 mm, `boundSaturated` empty, 814 evaluations.
+- Recovery from the starting values: every parameter is within 1.3 mm or 1.3 mrad of the truth, with one exception.
+  `backBottom` cannot be observed when the back's lower edge is hidden inside the seat: no point sees it, so it ends
+  anywhere inside the seat, or up to 1 cm below it.
+- The `arms: false` and `crossBar: 'front'` variants fit within 1 cm, with RMS under 4 mm.
+
+**Recorded input, before and after** (same fixture, command and commit, cut 0.03 m, 13,563 points):
+
+| Metric | `cantilever_chair` (before) | `cantilever_chair_v2` (after) | Target |
+| --- | --- | --- | --- |
+| (a) RMS | 69.4 mm | **10.7 mm** | ≤ 20 mm: met |
+| (a) median | 22.2 mm | **6.7 mm** | ≤ 10 mm: met |
+| `boundSaturated` | `tubeRadius`, `backThickness` | **none** | empty: met |
+| (b) width − declared | −31.2 mm (−5.2 %) | +3.1 mm (+0.5 %) | — |
+| (b) depth − declared | −0.6 mm (declared kept, back unseen) | −78.0 mm (−10.4 %, follows the points: 672.0 vs extent 673.0) | — |
+| (b) height − declared | +0.1 mm | −16.5 mm (−1.9 %) | — |
+| (c) vs tape | not available (D1) | not available (D1) | — |
+| Evaluations, time | 225 / 4,000, 0.12 s | 1,474 / 12,000, 1.6 s | — |
+
+The fitted v2 values:
+- tube radius 12.4 mm;
+- seat top 0.419 m, 0.487 m wide, 77 mm thick;
+- back tilt 0.271 rad (15.5°), 55 mm thick;
+- arms at 0.609 m, 343 mm long.
+
+**Reading the numbers.**
+- **Depth:** the fitted depth matches the points (672 vs 673 mm), 10.4 % below the declared 0.75 m, so
+  `declaredDisagrees` is set. Either the listing or the scan is wrong; only D1's tape can tell.
+- **Height:** −16.5 mm, of which about 6.6 mm comes from the 3 cm cut being above the fused slab's 23.4 mm top. The frame
+  then sits 6.6 mm too low.
+- **Where the residual is:** the largest per-part residual is on the back, whose real front face is curved (lumbar),
+  while the template's slab is flat. In a diagnostic run of the straight-runner draft its RMS was 12.9 mm, over 4,656
+  points.
+
+**Open issues.**
+- The coordinate search is path-dependent. In a diagnostic run with the straight-runner draft, moving the tube bound
+  from 0.02 to 0.03 changed the result by 0.4 mm RMS.
+- Unobservable numbers have no pull. Examples are a back edge inside the seat, or arms on a chair without arms but
+  fitted with `arms: true`. They stay near their start and are never checked against data.
+- The vendor gate needs "template does not match" for such parts (S5b-2: Claude picks the options).

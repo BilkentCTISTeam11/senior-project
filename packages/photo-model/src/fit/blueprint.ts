@@ -8,7 +8,7 @@ import { blueprintSchema, buildBlueprint, type Blueprint, type BlueprintBuild, t
 import { blueprintGlb } from '../glb.js';
 import type { FitReport, FitReportPart } from './fit.js';
 import type { FitPartRole, FitTemplateId } from './templates.js';
-import type { FitVec3 } from './primitives.js';
+import type { FitSlab, FitVec3 } from './primitives.js';
 
 /** A plain colour per preset (sRGB), used when no colour was measured for a part. */
 export const FIT_PRESET_COLOURS: Readonly<Record<MaterialPreset, string>> = {
@@ -19,9 +19,11 @@ export const FIT_PRESET_COLOURS: Readonly<Record<MaterialPreset, string>> = {
 };
 
 const ROLE: Readonly<Record<FitPartRole, BlueprintRole>> = {
-  runner: 'leg', upright: 'frame', bend: 'frame', leg: 'leg', seat: 'cushion', back: 'panel', body: 'body', plinth: 'plinth', door: 'door',
+  runner: 'leg', upright: 'frame', bend: 'frame', arm: 'frame', leg: 'leg', seat: 'cushion', back: 'panel', body: 'body', plinth: 'plinth', door: 'door',
 };
-const SHAPE: Readonly<Record<FitTemplateId, ShapeClass>> = { cantilever_chair: 'seating', four_leg_chair: 'seating', box_cabinet: 'case_goods' };
+const SHAPE: Readonly<Record<FitTemplateId, ShapeClass>> = {
+  cantilever_chair: 'seating', cantilever_chair_v2: 'seating', four_leg_chair: 'seating', box_cabinet: 'case_goods',
+};
 
 const v = (p: FitVec3): [number, number, number] => [p.x, p.y, p.z];
 const roleOf = (part: FitReportPart): BlueprintRole => ROLE[part.role];
@@ -29,6 +31,34 @@ const roleOf = (part: FitReportPart): BlueprintRole => ROLE[part.role];
 export interface FitBlueprintOptions {
   /** sRGB `#rrggbb` per part id, when a colour was measured; else the preset's colour. */
   colours?: Readonly<Record<string, string>>;
+}
+
+/**
+ * A slab turned about x (a tilted back) as a row of square bars along its leaning axis, side by side across x. A
+ * square bar's flats face ±x and its normal when it lies in a y–z plane (the builder's `squareBarMesh`), its side is the
+ * slab's thickness, and its flat ends are the slab's top and bottom; so the row fills the slab exactly, the outer bars
+ * flush with its sides and the inner ones overlapping where the width is no whole number of thicknesses. One repeated
+ * bar per run of at most 32 (the blueprint's repeat limit).
+ */
+function slabBars(id: string, role: BlueprintRole, material: string, slab: FitSlab): Blueprint['cylinders'] {
+  const [ax, up] = slab.axes;
+  if (Math.abs(ax.x - 1) > 1e-9 || Math.abs(ax.y) > 1e-9 || Math.abs(ax.z) > 1e-9) throw new Error(`Slab ${id} must be turned about x only`);
+  const [hw, hh, ht] = slab.half;
+  const count = Math.max(1, Math.ceil((2 * hw) / (2 * ht)));
+  const step = count > 1 ? (2 * hw - 2 * ht) / (count - 1) : 0;
+  const x0 = count > 1 ? slab.centre.x - hw + ht : slab.centre.x;
+  const half = count > 1 ? ht : Math.min(ht, hw);
+  const bars: Blueprint['cylinders'] = [];
+  for (let first = 0, run = 0; first < count; first += 32, run++) {
+    const n = Math.min(32, count - first);
+    const x = x0 + first * step;
+    bars.push({
+      id: `${id}-r${run}`, role, section: 'square',
+      from: [x, slab.centre.y - up.y * hh, slab.centre.z - up.z * hh], to: [x, slab.centre.y + up.y * hh, slab.centre.z + up.z * hh],
+      radiusFrom: half, radiusTo: half, material, mirror: 'none', repeat: { count: n, step: [step, 0, 0] },
+    });
+  }
+  return bars;
 }
 
 /** The fitted parts as a blueprint (schema-valid; throws if not). */
@@ -53,6 +83,10 @@ export function fitToBlueprint(report: FitReport, options: FitBlueprintOptions =
     if (part.geometry.kind === 'box') {
       boxes.push({ id: part.id, role, min: v(part.geometry.box.min), max: v(part.geometry.box.max), material, bevel: 0, mirror: 'none',
         repeat: { count: 1, step: [0, 0, 0] }, photo: false });
+      continue;
+    }
+    if (part.geometry.kind === 'slab') {
+      cylinders.push(...slabBars(part.id, role, material, part.geometry.slab));
       continue;
     }
     const { path, radius } = part.geometry.tube;

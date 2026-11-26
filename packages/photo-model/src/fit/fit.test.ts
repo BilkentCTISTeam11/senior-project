@@ -20,6 +20,8 @@ import {
   partsBounds,
   signedDistance,
   tubeSignedDistance,
+  tiltedSlab,
+  type FitTemplateOptions,
   type FitGeometry,
   type FitParams,
   type FitPart,
@@ -49,7 +51,19 @@ interface Sample {
 
 const NOISE = 0.003;
 
+/** A slab as an axis-aligned box in its own frame, and back. */
+const slabAsLocalBox = (g: Extract<FitGeometry, { kind: 'slab' }>): FitGeometry => ({
+  kind: 'box',
+  box: { min: fitVec3(-g.slab.half[0], -g.slab.half[1], -g.slab.half[2]), max: fitVec3(g.slab.half[0], g.slab.half[1], g.slab.half[2]) },
+});
+const slabToWorld = (g: Extract<FitGeometry, { kind: 'slab' }>, q: FitVec3, origin: boolean): FitVec3 => {
+  const [a, b, c] = g.slab.axes;
+  const o = origin ? g.slab.centre : fitVec3(0, 0, 0);
+  return fitVec3(o.x + q.x * a.x + q.y * b.x + q.z * c.x, o.y + q.x * a.y + q.y * b.y + q.z * c.y, o.z + q.x * a.z + q.y * b.z + q.z * c.z);
+};
+
 function area(g: FitGeometry): number {
+  if (g.kind === 'slab') return area(slabAsLocalBox(g));
   if (g.kind === 'box') {
     const { min, max } = g.box;
     const dx = max.x - min.x;
@@ -67,6 +81,10 @@ function area(g: FitGeometry): number {
 }
 
 function sampleSurface(g: FitGeometry, rand: () => number): Sample {
+  if (g.kind === 'slab') {
+    const local = sampleSurface(slabAsLocalBox(g), rand);
+    return { point: slabToWorld(g, local.point, true), normal: slabToWorld(g, local.normal, false) };
+  }
   if (g.kind === 'box') {
     const { min, max } = g.box;
     const d = { x: max.x - min.x, y: max.y - min.y, z: max.z - min.z };
@@ -169,10 +187,17 @@ const sizeOf = (parts: readonly FitPart[]): FitSize => {
 
 const TRUTH: Record<FitTemplateId, FitParams> = {
   cantilever_chair: { width: 0.48, depth: 0.56, height: 0.82, seatHeight: 0.47, tubeRadius: 0.0095, seatThickness: 0.045, backThickness: 0.035 },
+  // Not the template's starting numbers: every one differs, so the fit must find them.
+  cantilever_chair_v2: {
+    width: 0.56, depth: 0.62, height: 0.84, seatHeight: 0.45, seatThickness: 0.07, seatWidth: 0.46, seatDepth: 0.5, tubeRadius: 0.011,
+    runnerMidInset: 0.025, runnerRearInset: 0.015, rearBow: 0.04,
+    footSetback: 0.09, uprightTopSetback: 0.12, backWidth: 0.44, backThickness: 0.05, backTilt: 0.25, backBottom: 0.42, backRearGap: 0.03,
+    armHeight: 0.62, armFrontSetback: 0.08, armLength: 0.3, armInset: 0.02, armRadius: 0.013,
+  },
   four_leg_chair: { width: 0.44, depth: 0.5, height: 0.86, seatHeight: 0.46, legRadius: 0.014, seatThickness: 0.04, backThickness: 0.03 },
   box_cabinet: { width: 0.8, depth: 0.4, height: 0.9, plinthHeight: 0.08 },
 };
-const RADIUS: Partial<Record<FitTemplateId, string>> = { cantilever_chair: 'tubeRadius', four_leg_chair: 'legRadius' };
+const RADIUS: Partial<Record<FitTemplateId, string>> = { cantilever_chair: 'tubeRadius', cantilever_chair_v2: 'tubeRadius', four_leg_chair: 'legRadius' };
 
 interface Measured {
   case: string;
@@ -253,6 +278,82 @@ describe('primitives', () => {
     expect(fitHuber(0.03)).toBeCloseTo(0.01 * (0.03 - 0.005), 15);
     expect(FIT_SIZE_WEIGHT * 0.01 ** 2).toBeCloseTo(fitHuber(0.01), 15);
     expect(FIT_FOLLOW_POINTS_FACTOR).toBeLessThan(1e-2);
+  });
+});
+
+describe('cantilever_chair_v2 (OC-12 S5c)', () => {
+  it('a turned slab: exact distance, outward normal and bounds', () => {
+    const slab = tiltedSlab(fitVec3(0, 0.4, -0.2), 0.5, 0.45, 0.05, 0.3);
+    const g: FitGeometry = { kind: 'slab', slab };
+    const [, up, n] = slab.axes;
+    // 1 cm in front of the middle of its front face, and 2 cm inside it.
+    const front = fitVec3(slab.centre.x + n.x * 0.035, slab.centre.y + n.y * 0.035, slab.centre.z + n.z * 0.035);
+    expect(signedDistance(g, front)).toBeCloseTo(0.01, 12);
+    expect(signedDistance(g, slab.centre)).toBeCloseTo(-0.025, 12);
+    const normal = outwardNormal(g, front);
+    expect(normal.y).toBeCloseTo(Math.sin(0.3), 12);
+    expect(normal.z).toBeCloseTo(Math.cos(0.3), 12);
+    // Above the top: the distance along the leaning axis.
+    const top = fitVec3(0, slab.centre.y + up.y * 0.245, slab.centre.z + up.z * 0.245);
+    expect(signedDistance(g, top)).toBeCloseTo(0.02, 12);
+    // Bounds: its eight corners.
+    const corners: FitVec3[] = [];
+    for (const a of [-1, 1]) for (const b of [-1, 1]) for (const c of [-1, 1]) {
+      const q = [a * slab.half[0], b * slab.half[1], c * slab.half[2]] as const;
+      corners.push(fitVec3(
+        slab.centre.x + q[0] * slab.axes[0].x + q[1] * up.x + q[2] * n.x,
+        slab.centre.y + q[0] * slab.axes[0].y + q[1] * up.y + q[2] * n.y,
+        slab.centre.z + q[0] * slab.axes[0].z + q[1] * up.z + q[2] * n.z,
+      ));
+    }
+    const b = geometryBounds(g);
+    expect(b.min.y).toBeCloseTo(Math.min(...corners.map((p) => p.y)), 12);
+    expect(b.max.y).toBeCloseTo(Math.max(...corners.map((p) => p.y)), 12);
+    expect(b.min.z).toBeCloseTo(Math.min(...corners.map((p) => p.z)), 12);
+    expect(b.max.z).toBeCloseTo(Math.max(...corners.map((p) => p.z)), 12);
+    // Its lower rear edge is where it was put.
+    expect(b.min.y).toBeCloseTo(0.4, 12);
+  });
+
+  it('recovers its numbers from its starting values (full view, ±3 mm noise), within the stated limits', () => {
+    const t = FIT_TEMPLATES.cantilever_chair_v2;
+    const truth = TRUTH.cantilever_chair_v2;
+    const truthParts = t.parts(truth);
+    const report = fit('cantilever_chair_v2', { declared: sizeOf(truthParts), points: samplePoints(truthParts, 3000, 31).map((s) => s.point) });
+    const err = (n: string) => Math.abs((report.params[n] as number) - (truth[n] as number));
+    console.log(`[fit-v2] recovery: ${t.params.map((s) => `${s.name}=${(1000 * ((report.params[s.name] as number) - (truth[s.name] as number))).toFixed(1)}`).join(' ')} (mm or mrad)` +
+      ` evals=${report.evaluations}/${report.maxEvaluations} exhausted=${report.budgetExhausted}`);
+    for (const n of ['seatHeight', 'armHeight']) expect(err(n)).toBeLessThan(0.005);
+    // The back's lower edge is inside the seat in this truth, so no point sees it: anywhere inside the seat fits as well,
+    // and a little below it too (the cost measures points to the model, not the model to the points: a part may reach
+    // where no point is). So only "about inside the seat" is asserted.
+    const seatUnder = (report.params.seatHeight as number) - (report.params.seatThickness as number);
+    expect(report.params.backBottom as number).toBeGreaterThanOrEqual(seatUnder - 0.01);
+    expect(report.params.backBottom as number).toBeLessThanOrEqual((report.params.seatHeight as number) + 0.005);
+    for (const n of ['seatWidth', 'seatDepth', 'backWidth', 'footSetback', 'uprightTopSetback', 'armFrontSetback', 'armLength', 'backRearGap']) expect(err(n)).toBeLessThan(0.01);
+    for (const n of ['tubeRadius', 'armRadius']) expect(err(n)).toBeLessThan(0.001);
+    for (const n of ['seatThickness', 'backThickness', 'runnerMidInset', 'runnerRearInset', 'rearBow', 'armInset']) expect(err(n)).toBeLessThan(0.005);
+    expect(err('backTilt')).toBeLessThan(0.02);
+    expect(report.boundSaturated).toEqual([]);
+    expect(report.budgetExhausted).toBe(false);
+  });
+
+  it('options: no arms, and the cross bar across the feet', () => {
+    const t = FIT_TEMPLATES.cantilever_chair_v2;
+    const start = t.initial({ width: 0.56, depth: 0.62, height: 0.84 });
+    const ids = (o: FitTemplateOptions) => t.parts(start, o).map((p) => p.id);
+    expect(ids({})).toContain('arm_left');
+    expect(ids({})).toContain('rear_bar');
+    expect(ids({ arms: false })).not.toContain('arm_left');
+    expect(ids({ crossBar: 'front' })).toContain('front_bend');
+    expect(ids({ crossBar: 'front' })).not.toContain('rear_bar');
+    for (const o of [{ arms: false }, { crossBar: 'front' as const }]) {
+      const truthParts = t.parts(TRUTH.cantilever_chair_v2, o);
+      const truth = sizeOf(truthParts);
+      const report = fit('cantilever_chair_v2', { declared: truth, points: samplePoints(truthParts, 2000, 32).map((s) => s.point), opts: { template: o } });
+      expectSizeWithin(report, truth, 0.01);
+      expect(report.residualRms as number).toBeLessThan(0.004);
+    }
   });
 });
 

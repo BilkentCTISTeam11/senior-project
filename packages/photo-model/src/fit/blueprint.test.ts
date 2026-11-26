@@ -3,7 +3,7 @@ import { fitToBlueprint, fitToGlb } from './blueprint';
 import { fit } from './fit';
 import { FIT_TEMPLATES, type FitTemplateId } from './templates';
 
-const declared = { cantilever_chair: { width: 0.48, depth: 0.56, height: 0.82 }, four_leg_chair: { width: 0.44, depth: 0.5, height: 0.86 },
+const declared = { cantilever_chair: { width: 0.48, depth: 0.56, height: 0.82 }, cantilever_chair_v2: { width: 0.6, depth: 0.67, height: 0.85 }, four_leg_chair: { width: 0.44, depth: 0.5, height: 0.86 },
   box_cabinet: { width: 0.8, depth: 0.4, height: 0.9 } } as const;
 
 /** The GLB's JSON chunk. */
