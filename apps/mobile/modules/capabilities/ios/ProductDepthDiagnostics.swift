@@ -29,10 +29,11 @@ enum ProductDiagnosticsKind {
 enum ProductDiagnosticsVocabulary {
   static let events: Set<String> = ["start", "floor", "tap", "vision", "box", "prompt", "shutter", "still", "stillFailed",
                                     "interruption", "interruptionEnded", "failure", "retry", "end"]
-  /// The prompt keys of apps/mobile/src/objectCapture/guidance.ts (`PROMPT_KEYS`), the plan's end and the failed still.
+  /// The prompt keys of apps/mobile/src/objectCapture/guidance.ts (`PROMPT_KEYS`) and guidedController.ts's own (the
+  /// plan's end, the failed still, the shutter asked for after it). A key not listed here drops the JS line.
   static let prompts: Set<String> = ["tracking", "slow_down", "more_light", "find_floor", "pick_product", "find_product", "size_check",
                                      "back", "closer", "right", "left", "higher", "lower", "tilt_up", "tilt_down", "pan_left", "pan_right",
-                                     "reframe", "steady", "hold", "capturing", "stored", "complete", "still_failed"]
+                                     "reframe", "steady", "hold", "capturing", "stored", "complete", "still_failed", "press_shutter"]
   static let shutterPhases: Set<String> = ["ready", "holding", "capturing", "stored"]
   static let recordChecks: Set<String> = ["index", "segment", "target", "part", "imageSize", "depth", "mask", "intrinsics", "transform",
                                           "sharpness", "timestamp", "light", "exposure"]

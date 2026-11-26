@@ -226,7 +226,7 @@ describe('OC-12 S7 E6: the card on the guided screen', () => {
     await waitFor(() => expect(screen.getByTestId('skeleton-request-action')).toBeTruthy());
     native.startProductDepthCapture.mockResolvedValueOnce({ status: 'paused', captureId: CAPTURE_ID, frameCount: 4, endReason: 'paused' } as never);
     await fireEvent.press(screen.getByTestId('skeleton-request-action'));
-    await waitFor(() => expect(native.startProductDepthCapture).toHaveBeenLastCalledWith('vendor-user-1', expect.any(Object), { resumeCaptureId: CAPTURE_ID }));
+    await waitFor(() => expect(native.startProductDepthCapture).toHaveBeenLastCalledWith('vendor-user-1', expect.any(Object), { resumeCaptureId: CAPTURE_ID, diagnostics: true }));
     expect(native.prepareProductDepthAppend).toHaveBeenCalledWith('vendor-user-1', CAPTURE_ID);
   });
 

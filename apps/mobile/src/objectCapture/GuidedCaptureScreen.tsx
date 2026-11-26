@@ -15,7 +15,7 @@ import {
   type ProductCaptureTemplateId,
 } from './depthCapture';
 import {
-  captureGuidedStill, guidedCaptureAvailable, guidedCaptureErrorMessage, resumeGuidedCapture, setGuidedLine, setGuidedNotShot,
+  appendGuidedDiagnostics, captureGuidedStill, guidedCaptureAvailable, guidedCaptureErrorMessage, resumeGuidedCapture, setGuidedLine, setGuidedNotShot,
   startGuidedCapture, subscribeGuidedCapture, type GuidedCaptureForm, type GuidedCaptureResult,
 } from './guidedCapture';
 import { GuidedController } from './guidedController';
@@ -139,6 +139,7 @@ export function GuidedCaptureScreen() {
       t: (key, options) => t(key, options), hints: running.hints, declared: running.declared, now: () => Date.now(),
       setLine: (line, progress, notShotEnabled) => { void setGuidedLine(line, progress, notShotEnabled).catch(() => undefined); },
       setNotShot: (targets) => setGuidedNotShot(targets), capture: (request) => captureGuidedStill(request), onProgress: () => undefined,
+      log: (fields) => appendGuidedDiagnostics(fields),
     });
     const unsubscribe = subscribeGuidedCapture((body) => controller.onSignals(body), (action) => controller.onAction(action));
     try {

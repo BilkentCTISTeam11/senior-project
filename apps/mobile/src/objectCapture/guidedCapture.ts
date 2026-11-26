@@ -1,7 +1,7 @@
 import { requireOptionalNativeModule } from 'expo';
 import { Platform } from 'react-native';
 import i18n from '../i18n';
-import { unsupportedError, type ProductCaptureSide, type ProductCaptureSize, type ProductCaptureTemplateId } from './depthCapture';
+import { productDepthCaptureEnabled, unsupportedError, type ProductCaptureSide, type ProductCaptureSize, type ProductCaptureTemplateId } from './depthCapture';
 import { guidedErrorCode } from './guidedController';
 
 /**
@@ -40,6 +40,8 @@ type GuidedModule = {
   addListener(event: 'onProductCaptureSignals' | 'onProductCaptureAction', listener: (body: unknown) => void): { remove(): void };
 };
 const FUNCTIONS = ['startProductDepthCapture', 'setProductCaptureGuidance', 'setProductCaptureNotShot', 'captureProductStill', 'addListener'] as const;
+/** OC-12 §19: optional (never in FUNCTIONS), so a client without it keeps the capture. */
+type DiagnosticsModule = { appendProductCaptureDiagnostics?(fields: Record<string, string>): Promise<unknown> };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 function native(): GuidedModule | null {
@@ -84,18 +86,35 @@ function resultOf(value: unknown): GuidedCaptureResult {
   throw Object.assign(new Error('CAPTURE_FAILED'), { code: 'CAPTURE_FAILED' });
 }
 
+/**
+ * OC-12 §19: with the test-stack flag on, the host keeps its diagnostics file (ProductDepthDiagnostics.swift,
+ * Documents/ProductDepthDiagnostics/<yyyy-MM-dd>.jsonl); without the flag the option is not sent.
+ */
+const diagnosticsOption = (): { diagnostics?: true } => (productDepthCaptureEnabled() ? { diagnostics: true } : {});
+
 /** Starts a new capture; resolves when the vendor finishes, pauses or cancels. Rejects with the native code. */
 export async function startGuidedCapture(ownerKey: string, form: GuidedCaptureForm): Promise<GuidedCaptureResult> {
   const mod = native();
   if (!mod) throw unsupportedError();
-  return resultOf(await mod.startProductDepthCapture(ownerKey, guidedCaptureLabels(), { ...form }));
+  return resultOf(await mod.startProductDepthCapture(ownerKey, guidedCaptureLabels(), { ...form, ...diagnosticsOption() }));
 }
 
 /** Resumes a paused capture from its draft (its form answers are in the draft). */
 export async function resumeGuidedCapture(ownerKey: string, captureId: string): Promise<GuidedCaptureResult> {
   const mod = native();
   if (!mod) throw unsupportedError();
-  return resultOf(await mod.startProductDepthCapture(ownerKey, guidedCaptureLabels(), { resumeCaptureId: captureId }));
+  return resultOf(await mod.startProductDepthCapture(ownerKey, guidedCaptureLabels(), { resumeCaptureId: captureId, ...diagnosticsOption() }));
+}
+
+/**
+ * OC-12 §19: JS's own decision line for the diagnostics file (the prompt key, the shutter state, the step id, a still's
+ * code; never the line or a hint). Only with the test-stack flag and a client that has the function; never fails.
+ */
+export function appendGuidedDiagnostics(fields: Record<string, string>): void {
+  if (!productDepthCaptureEnabled() || !native()) return;
+  const mod = requireOptionalNativeModule<DiagnosticsModule>('KeyifCapabilities');
+  if (typeof mod?.appendProductCaptureDiagnostics !== 'function') return;
+  void mod.appendProductCaptureDiagnostics(fields).catch(() => undefined);
 }
 
 export async function setGuidedLine(line: string, progress: string, notShotEnabled: boolean): Promise<void> {

@@ -21,6 +21,12 @@ export type GuidedControllerDeps = {
   hints: Readonly<Record<string, string>>;
   /** The typed size (metres), for the size question's numbers (§19); null or absent when none was typed. */
   declared?: ProductCaptureSize | null;
+  /**
+   * OC-12 §19, the test build's diagnostics: one line per change of the prompt key or the shutter phase
+   * (`{event: 'prompt', prompt, shutter, step}`) and per failed still (`{event: 'stillFailed', code, step}`). Keys and
+   * plan ids only: never the line or the vendor's hint.
+   */
+  log?(fields: Record<string, string>): void;
 };
 
 /**
@@ -53,6 +59,7 @@ export class GuidedController {
    */
   private failure: { code: string; until: number } | null = null;
   private autoDisarmed = false;
+  private lastLogged = '';
   private sizeAccepted = false;
   private lastPrompt: PromptKey | null = null;
   private lastSent = '';
@@ -78,6 +85,14 @@ export class GuidedController {
       : t(`objectCapture.guided.steps.${step.target}`);
   }
 
+  /** The diagnostics line for the key shown (only on a change of the key, the shutter phase or the step). */
+  private logPrompt(step: ShotStep | null, prompt: string): void {
+    const key = `${prompt}|${this.state.phase}|${step?.id ?? ''}`;
+    if (key === this.lastLogged) return;
+    this.lastLogged = key;
+    this.deps.log?.({ event: 'prompt', prompt, shutter: this.state.phase, ...(step ? { step: step.id } : {}) });
+  }
+
   /** A new step (stored or not shot): the auto-shutter is armed again. */
   private stepChanged(): void { this.autoDisarmed = false; this.failure = null; }
 
@@ -95,7 +110,7 @@ export class GuidedController {
     const signals = parseSignals(body);
     if (!signals) return;
     const step = currentStep(this.plan, this.progressValue);
-    if (!step) { this.lastPrompt = null; this.send(this.line(null, 'complete')); return; }
+    if (!step) { this.lastPrompt = null; this.logPrompt(null, 'complete'); this.send(this.line(null, 'complete')); return; }
     const guidance = guide(step, signals, this.sizeAccepted);
     const now = this.deps.now();
     // With the auto-shutter off after a failed still, every gate passing never starts the hold.
@@ -104,16 +119,19 @@ export class GuidedController {
     if (next.fire) this.fire(step, next.fire.auto);
     this.lastPrompt = guidance.prompt;
     if (this.failure && now < this.failure.until && this.state.phase !== 'capturing') {
+      this.logPrompt(step, 'still_failed');
       this.send(this.line(step, 'still_failed', this.failure.code));
       return;
     }
     const prompt = promptFor(guidance, this.state);
+    const shown = this.autoDisarmed && prompt === 'hold' && guidance.ready ? 'press_shutter' : prompt;
+    this.logPrompt(step, shown);
     if (prompt === 'size_check' && signals.box && this.deps.declared) {
       // §19: the question shows both sizes and the difference, so the vendor can tell a wrong box from a wrong size.
       this.send(`${this.what(step)}: ${this.deps.t('objectCapture.guided.prompts.size_check_numbers', sizeCheckNumbers(signals.box.size, this.deps.declared))}`);
       return;
     }
-    this.send(this.line(step, this.autoDisarmed && prompt === 'hold' && guidance.ready ? 'press_shutter' : prompt));
+    this.send(this.line(step, shown));
   }
 
   onAction(action: GuidedAction): void {
@@ -158,7 +176,9 @@ export class GuidedController {
       const code = guidedErrorCode(error, 'CAPTURE_FAILED');
       this.failure = { code, until: now + STILL_FAILED_LINE_MS };
       this.autoDisarmed = true;
-      this.send(this.line(currentStep(this.plan, this.progressValue), 'still_failed', code));
+      const current = currentStep(this.plan, this.progressValue);
+      this.deps.log?.({ event: 'stillFailed', code, ...(current ? { step: current.id } : {}) });
+      this.send(this.line(current, 'still_failed', code));
     });
   }
 }

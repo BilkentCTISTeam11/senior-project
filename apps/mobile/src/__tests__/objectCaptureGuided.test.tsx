@@ -9,12 +9,12 @@ import i18n from '../i18n';
 import { parseProductCaptureDraft } from '../objectCapture/depthCapture';
 import { guidedFormOf, GuidedCaptureScreen } from '../objectCapture/GuidedCaptureScreen';
 import {
-  captureGuidedStill, GUIDED_ERROR_CODES, guidedCaptureErrorMessage, guidedCaptureLabels, resumeGuidedCapture, startGuidedCapture,
+  appendGuidedDiagnostics, captureGuidedStill, GUIDED_ERROR_CODES, guidedCaptureErrorMessage, guidedCaptureLabels, resumeGuidedCapture, startGuidedCapture,
   subscribeGuidedCapture,
 } from '../objectCapture/guidedCapture';
 import { GuidedController, sizeCheckNumbers, STILL_FAILED_LINE_MS, type GuidedControllerDeps } from '../objectCapture/guidedController';
 import { currentStep, markDone, markNotShot, NO_PROGRESS, notShotTargets, progressCounts, progressFromDraft } from '../objectCapture/guidedPlan';
-import { HOLD_MS, STORED_PAUSE_MS, type CaptureSignals } from '../objectCapture/guidance';
+import { HOLD_MS, PROMPT_KEYS, STORED_PAUSE_MS, type CaptureSignals } from '../objectCapture/guidance';
 import { shotPlan } from '../objectCapture/shotPlan';
 
 jest.mock('expo', () => ({ requireOptionalNativeModule: jest.fn() }));
@@ -24,6 +24,7 @@ jest.mock('../objectCapture/consent', () => ({
   useObjectCaptureConsent: () => ({ ...mockConsent, grant: 'unknown', request: null, give: jest.fn(), decline: jest.fn() }),
 }));
 
+const flushPromises = () => new Promise((r) => setImmediate(r));
 const FIXTURE = readFileSync(resolve(__dirname, '../../../../packages/photo-model/src/fit/__fixtures__/capture-manifest-v2.json'), 'utf8');
 const CAPTURE_ID = '0b5c7a2e-3f41-4d6b-9a8e-1c2d3e4f5a6b';
 const chair = shotPlan('cantilever_chair');
@@ -262,6 +263,42 @@ describe('GuidedController', () => {
     expect(deps.capture).toHaveBeenCalledWith({ target: 'manual', role: 'view', part: null, auto: false });
   });
 
+  it('§19 diagnostics: one line per change of the prompt key or shutter phase, keys and plan ids only, never the line or a hint', async () => {
+    const log = jest.fn();
+    const capture = jest.fn(async (): Promise<unknown> => { throw { code: 'STILL_INVALID' }; });
+    const deps = { t: (key: string, options?: Record<string, unknown>) => i18n.t(key, options), setLine: jest.fn(), setNotShot: jest.fn(async () => undefined),
+      capture, onProgress: jest.fn(), now: () => now, hints: { seat: 'siyah deri' }, log };
+    let now = 0;
+    const controller = new GuidedController(chair, NO_PROGRESS, deps);
+    controller.onSignals(ready({ floorFound: false }));
+    controller.onSignals(ready({ floorFound: false }));
+    controller.onSignals(ready());
+    now += HOLD_MS; controller.onSignals(ready());
+    await flush();
+    controller.onSignals(ready());
+    expect(log.mock.calls.map(([fields]) => fields)).toEqual([
+      { event: 'prompt', prompt: 'find_floor', shutter: 'ready', step: 'front' },
+      { event: 'prompt', prompt: 'hold', shutter: 'holding', step: 'front' },
+      { event: 'prompt', prompt: 'capturing', shutter: 'capturing', step: 'front' },
+      { event: 'stillFailed', code: 'STILL_INVALID', step: 'front' },
+      { event: 'prompt', prompt: 'still_failed', shutter: 'ready', step: 'front' },
+    ]);
+    const material = new GuidedController(chair, { done: chair.filter((s) => s.id !== 'closeup_detail:seat').map((s) => s.id), notShot: [] }, deps);
+    material.onSignals(ready({ pose: { azimuth: 0, elevation: 0, distance: 0.55 } }));
+    expect(log).toHaveBeenLastCalledWith({ event: 'prompt', prompt: 'hold', shutter: 'holding', step: 'closeup_detail:seat' });
+    expect(JSON.stringify(log.mock.calls)).not.toMatch(/siyah|Önden|kıpırdama/);
+    for (const [fields] of log.mock.calls) expect(Object.keys(fields).every((k) => ['event', 'prompt', 'shutter', 'step', 'code'].includes(k))).toBe(true);
+  });
+
+  it('§19 diagnostics: every key JS can log is in the native whitelist (ProductDepthDiagnostics.swift)', () => {
+    const swift = readFileSync(resolve(__dirname, '../../modules/capabilities/ios/ProductDepthDiagnostics.swift'), 'utf8');
+    const block = /static let prompts: Set<String> = \[([^\]]*)\]/.exec(swift)![1]!;
+    const native = new Set([...block.matchAll(/"([a-z_]+)"/g)].map((m) => m[1]));
+    for (const key of [...PROMPT_KEYS, 'complete', 'still_failed', 'press_shutter']) expect(native.has(key)).toBe(true);
+    const jsKeys = /static let jsKeys: Set<String> = \[([^\]]*)\]/.exec(swift)![1]!;
+    expect([...jsKeys.matchAll(/"([a-zA-Z]+)"/g)].map((m) => m[1]).sort()).toEqual(['code', 'prompt', 'shutter', 'step']);
+  });
+
   it('ignores malformed signals', () => {
     const { controller, deps } = setup();
     controller.onSignals({ tracking: 'x' });
@@ -300,6 +337,31 @@ describe('the live bridge', () => {
     stop();
     expect(native.listeners).toEqual({});
   });
+  it('§19: asks for the diagnostics file only with the test-stack flag, and appends JS lines only then', async () => {
+    const native = { ...nativeModule(), appendProductCaptureDiagnostics: jest.fn(async () => true) };
+    jest.mocked(requireOptionalNativeModule).mockReturnValue(native);
+    const form = guidedFormOf({ templateId: 'box_cabinet', width: '', depth: '', height: '', againstWall: false, bottomVisible: true, hints: {} })!;
+    delete process.env.EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE;
+    await startGuidedCapture('vendor-user-1', form);
+    expect(native.startProductDepthCapture).toHaveBeenLastCalledWith('vendor-user-1', expect.any(Object), form);
+    appendGuidedDiagnostics({ event: 'prompt', prompt: 'hold' });
+    expect(native.appendProductCaptureDiagnostics).not.toHaveBeenCalled();
+    process.env.EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE = '1';
+    await startGuidedCapture('vendor-user-1', form);
+    expect(native.startProductDepthCapture).toHaveBeenLastCalledWith('vendor-user-1', expect.any(Object), { ...form, diagnostics: true });
+    await resumeGuidedCapture('vendor-user-1', CAPTURE_ID);
+    expect(native.startProductDepthCapture).toHaveBeenLastCalledWith('vendor-user-1', expect.any(Object), { resumeCaptureId: CAPTURE_ID, diagnostics: true });
+    appendGuidedDiagnostics({ event: 'prompt', prompt: 'hold' });
+    expect(native.appendProductCaptureDiagnostics).toHaveBeenCalledWith({ event: 'prompt', prompt: 'hold' });
+    // A client without the function, or one that refuses, changes nothing.
+    jest.mocked(requireOptionalNativeModule).mockReturnValue(nativeModule());
+    expect(() => appendGuidedDiagnostics({ event: 'prompt', prompt: 'hold' })).not.toThrow();
+    native.appendProductCaptureDiagnostics.mockRejectedValueOnce(new Error('x'));
+    jest.mocked(requireOptionalNativeModule).mockReturnValue(native);
+    expect(() => appendGuidedDiagnostics({ event: 'prompt', prompt: 'hold' })).not.toThrow();
+    await flushPromises();
+  });
+
   it('is unavailable off iOS or without the functions', async () => {
     jest.mocked(requireOptionalNativeModule).mockReturnValue({ ...nativeModule(), captureProductStill: undefined });
     await expect(startGuidedCapture('u', guidedFormOf({ templateId: 'box_cabinet', width: '', depth: '', height: '', againstWall: false, bottomVisible: true, hints: {} })!))
@@ -340,12 +402,12 @@ describe('GuidedCaptureScreen (own route, test stack only)', () => {
     await waitFor(() => expect(screen.getByTestId('guided-result').props.children).toBe('Ara verildi: 4 kare. Kaldığın yerden devam edebilirsin.'));
     expect(native.startProductDepthCapture).toHaveBeenCalledWith('vendor-user-1', expect.any(Object), {
       templateId: 'box_cabinet', declared: { width: 0.8, depth: 0.4, height: 0.9 }, againstWall: true, bottomVisible: true,
-      materialHints: { door: 'meşe' }, declaredUnseen: ['back'] });
+      materialHints: { door: 'meşe' }, declaredUnseen: ['back'], diagnostics: true });
     // The listeners were attached for the session and removed after it.
     expect(native.addListener).toHaveBeenCalledWith('onProductCaptureSignals', expect.any(Function));
     expect(native.listeners).toEqual({});
     await fireEvent.press(screen.getByTestId(`guided-resume-${CAPTURE_ID}`));
-    await waitFor(() => expect(native.startProductDepthCapture).toHaveBeenLastCalledWith('vendor-user-1', expect.any(Object), { resumeCaptureId: CAPTURE_ID }));
+    await waitFor(() => expect(native.startProductDepthCapture).toHaveBeenLastCalledWith('vendor-user-1', expect.any(Object), { resumeCaptureId: CAPTURE_ID, diagnostics: true }));
   });
 
   it('§19: the screen gives the controller the typed size, so the live size question carries the numbers', async () => {
