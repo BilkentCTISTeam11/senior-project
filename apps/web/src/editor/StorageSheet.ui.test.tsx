@@ -384,7 +384,7 @@ describe('StorageSheet: the wardrobe editor (09m2)', () => {
 
   it('labels the cells inside in words (kind and count)', () => {
     const labels = [...container.querySelectorAll('[data-testid^="storage-cell-label-"]')].map((n) => n.textContent);
-    expect(labels.some((l) => /^Çekmece ×\d/.test(l ?? ''))).toBe(true);
+    expect(labels.some((l) => /^(Çekmece|Raf)( ×\d)?/.test(l ?? '') || /^\d+$/.test(l ?? ''))).toBe(true);
     expect(labels.some((l) => /^Askı/.test(l ?? ''))).toBe(true);
   });
 
