@@ -532,3 +532,28 @@ Further cases:
 
 **Targets (§13.1): met on the recorded fixture by `cantilever_chair_v2`:** RMS 10.7 mm (≤ 20), median 6.7 mm (≤ 10),
 `boundSaturated` empty. This result is in-sample, as §13.2 says.
+
+## 14. As built: S4R-6, the compile check (2026-11-26)
+
+- **First build failed:** exit 65, 58 error lines, every one `cannot find 'ProductDepthCaptureStore' /
+  'ProductDepthCapturePresenter' in scope` (`CapabilitiesModule.swift:28, 427, 637`). The Pods project's
+  `KeyifCapabilities` target had been generated before the new Swift files existed, so its compile list did not include
+  them. The podspec's `source_files = '**/*.{h,m,swift}'` picks them up once the project is regenerated.
+- **Fix:** `cd apps/mobile/ios && pod install --no-repo-update`. It changes only ignored files (`ios/` is gitignored); no
+  tracked file changed.
+- **Second build:** `xcodebuild -workspace Renoda.xcworkspace -scheme Renoda -configuration Debug -sdk iphoneos
+  -derivedDataPath build-oc12 CODE_SIGNING_ALLOWED=NO build` gives `** BUILD SUCCEEDED **`, 0 errors and no warning in
+  the Product* files.
+- **Anyone building the test stack** (`wt-oc-test`) after moving to this branch must run `pod install` before
+  `xcodebuild` (or `npx expo prebuild`); otherwise the build fails exactly as above.
+- **The same session's other checks:**
+
+| Check | Result |
+| --- | --- |
+| jest `objectCaptureDepth`, `objectCaptureGuidance`, `objectCaptureGuided`, `objectCaptureShotPlan` | 4 suites, 187/187 passed |
+| Python guard tests (5 files) | OK |
+| host Swift tests (`run-host-tests.sh productcapture util`, with `TMPDIR` inside the ignored `ios/build-oc12`) | `ProductCaptureMathTests: OK` and the utilities PASS |
+| mobile `tsc --noEmit` | clean |
+
+- **Not verifiable without the device** (in the owner's final list): ARKit tracking, the Vision mask,
+  `captureHighResolutionFrame`, the auto-shutter thresholds, the guidance prompts, resume with the world map.
