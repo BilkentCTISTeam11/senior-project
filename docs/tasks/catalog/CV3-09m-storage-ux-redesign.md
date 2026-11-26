@@ -502,3 +502,39 @@ Open questions of rev 2 are closed; the text above is adjusted accordingly.
   specs keep their geometry; the new spec covers the default. (7) Steps 2-4 "Özet" box is replaced by the fit line (step 2) and the summary line (step 4).
 - **Tests:** unit tests in `storageInterior.test.ts`, `storage.tool.store.test.ts`, `StorageSheet.ui.test.tsx`; Playwright `storage-editor.spec.ts`
   26/26 on desktop and mobile. After-screenshots: `CV3-09m-after/` (desktop 1280x800, phone 390x844, steps 1-4).
+
+## 14. As built (09m2)
+
+- **Files:** new `StorageEditor.tsx` (the run step: sticky strip + tabs + pinned elevation, tab panels, sticky footer), `StorageModuleStrip.tsx`
+  (radio group over the scene selection), `StorageEditorPresets.tsx` (ready layouts as picture cards in a sideways-scrolling row),
+  `StorageZoneGlyph.tsx` (`ZoneGlyph` moved out of the editor, re-exported). `StorageInteriorEditor.tsx`: `scope` (`one` | `all`), cell labels in words,
+  the hint "Değiştirmek istediğin alana dokun", the elevation / hint / notice portalled into the editor's sticky block (`pinTo`), phone elevation about
+  34 % of the screen height (the 40 % cap stays). `StorageZonePanel.tsx` is the compact toolbar ([Raf][Askı][Çekmece], count and height steppers,
+  Yatay böl / Dikey böl / Sil, the rest under "Daha fazla": front, height in cm, sütun width, add / delete / equalise / copy, hinge, "Bu sütuna hazır düzen").
+  `KitchenModuleSheet.tsx` exports `useModuleData`, `ModuleWidthSection` (with `compactRefusals`), `ModulePositionSection`, `ModuleTypeSection`; the kitchen
+  renders them as before. `KitchenControls.tsx`: `Tabs` (+ `hideReasons` on `ChipRadios`, default off). `kitchen.store.ts`: `setRunInterior`
+  (pure half `applyRunInterior` in `storage.ts`; `RUN_ACTION_NAMES`, so read-only and AI phases refuse). `storage.store.ts`: `tab`, `setStorageTab`,
+  `openStorageEditor`. `KitchenEstimateChip.tsx`: `useFamilyRange` (the footer reads the same band as the chip). `StorageSheet.tsx` shrinks to the shell.
+- **Scope = scene selection (deviation from §5.5 / §7 `storageTool.moduleId`).** The editor is scoped to the selected member of its run and is "Tümü" when
+  none is, so a tap in 3D, the strip and "Ayarla" cannot disagree. Consequences: the hub opens a storage run on "Tümü" (it no longer selects the first
+  module); `ModuleSheet` for a storage member only forwards to `openStorageEditor` (the old stacked module sheet is gone for storage; 09m4 deletes the wrapper).
+- **"Tümü" semantics.** `setRunInterior(runId, edit, { reference })`: `edit` is a function of each module's `InteriorView` (a superset of the spec's `(interior, ctx)`,
+  zone edits need the resolved layout). Only modules of the reference's shape (bay count, zone count per bay) take a zone edit; the others, and any the edit or
+  `resolveConfig` refuses, are skipped and counted ("N bölümde uygulanamadı", also a polite live announcement). Presets and "Varsayılana dön" go to every module
+  (no reference). A divider drag needs all compatible modules to be alike (same interior and size); else no handles and "Sürüklemek için bir bölüm seç".
+  A coalesced stepper chain is one undo entry. A ready-layout card is shown only when the engine accepts the whole module with it (a long hang at "Tavana kadar"
+  needs a top box the editor does not add silently; lower the height or pick the layout in creation).
+- **Görünüm / Ölçüler.** Look rows (picker without its own scope switch: `scopesOf` for a storage target is `['run']` or `['module']`), front style, metal colour
+  (only with a sliding type, a hanging zone or glass), glass colour (only with a glass front or `alt-glass` panels), decor under "Daha fazla seçenek". Size, "Tümü":
+  height with "Tavana kadar" first (the "Şu an" line names an added top box), depth, top box and panel count under "Daha fazla seçenek". Size, one bölüm: width chips
+  with the refusals said once behind "Nedenleri göster", position and type under "Daha fazla seçenek". "Bölüm ekle", "Bu bölümü sil" (the toolbar's confirm path),
+  "Yeni dolap" at the bottom.
+- **Not done here (later parts):** `ChipRadios` has no `icon` prop (the kind buttons put the icon in the label); the floating estimate chip is unchanged and the footer repeats the band (09m4
+  moves it); "Üst kutu" / "Kapaksız" / "Yatay böl" key renames stay with 09m4 (the toolbar uses the new `interior.splitH` / `splitV` keys); picture chips for front style are 09m3.
+  Toolbar text labels (Aç / Düzenle / Sil) show from 768 px for storage members only.
+- **09m1 review leftovers:** interior refusal and reason strings say "bölüm", not "modül"; the step 4 summary says "Tavana kadar için N cm üst kutu eklendi." when a top
+  box was added; the code comment quoting "Üstüne bölme ekle" is updated.
+- **Tests:** unit tests for `compatibleMembers` / `allAlike` / names, `setRunInterior` (all compatible change, skipped counted, one undo step, coalesce, preview, guards), tab and
+  `openStorageEditor` state, `Tabs`, the editor (default tab, strip scope, arrow keys, Tümü apply and skip count, pinned elevation at 390 px, labels, toolbar, tabs content,
+  footer); Playwright `storage-editor.spec.ts` updated (Ayarla opens the wardrobe editor) plus a "Tümü" case. After-screenshots: `CV3-09m-after/edit-{desktop,phone}-*.png`
+  (interior Tümü, zone selected, one bölüm, Görünüm, Ölçüler Tümü, Ölçüler one bölüm).

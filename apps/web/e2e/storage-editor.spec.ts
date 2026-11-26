@@ -128,8 +128,13 @@ test('interior editor: zone select, height stepper, add a zone (phone steppers a
   const [first] = await createWardrobe(page);
   await store(page, 's.getState().select(arg)', first!.id);
   await page.getByTestId('kitchen-member-toolbar').getByRole('button', { name: 'Ayarla' }).click();
-  const module = page.getByTestId('kitchen-module-sheet');
+  // 09m2: "Ayarla" opens the wardrobe editor (storage-sheet, İç düzen) scoped to that bölüm, not the kitchen module sheet.
+  const module = page.getByTestId('storage-sheet');
   await expect(module).toBeVisible();
+  await expect(module.getByTestId('storage-run')).toHaveAttribute('data-scope', 'one');
+  await expect(module.getByTestId('storage-tab-interior')).toHaveAttribute('aria-selected', 'true');
+  await expect(module.getByTestId('storage-module-strip')).toBeVisible();
+  await expect(page.getByTestId('kitchen-module-sheet')).toHaveCount(0);
   const editor = module.getByTestId('storage-interior-editor');
   await editor.scrollIntoViewIfNeeded();
   await expect(editor).toHaveAttribute('data-phone', phone ? 'true' : 'false');
@@ -203,15 +208,57 @@ test('interior editor: zone select, height stepper, add a zone (phone steppers a
     expect(JSON.stringify(await interiorOf(page, first!.id))).toBe(dragged);
     expect(await store<number>(page, 'return s.getState().past.length')).toBe(steps + 1);
   }
-  // Closing the sheet closes what the editor opened.
-  await page.keyboard.press('Escape');
-  if (await module.isVisible()) await module.getByRole('button', { name: 'Kapat', exact: true }).first().click();
+  // Closing the sheet ("Bitti") closes what the editor opened.
+  await module.getByTestId('storage-done').click();
   await expect(module).toBeHidden();
   await expect.poll(() => openItemIds(page)).toEqual([]);
 });
 
 const blocksOf = (page: Page) => store<string[]>(page, "return s.getState().validation.issues.filter((i) => i.severity === 'BLOCK').map((i) => i.code)");
 const exposedOf = (page: Page, id: string) => viewStore<{ groups: Record<string, boolean>; exposedBay: number | null } | null>(page, 'return v.getState().open[arg] ?? null', id);
+
+test('09m2 "Tümü": Raf on zone b1z1 changes all four bölüm in one undo step; a strip chip scopes to one bölüm; the elevation stays pinned', async ({ page }, info) => {
+  test.setTimeout(150_000);
+  const phone = info.project.name === 'mobile';
+  const { designId } = await setup(page);
+  await openEditor(page, designId);
+  const items = await createWardrobe(page);
+  const mains = items.filter((i) => i.type === 'STORAGE');
+  expect(mains.length).toBe(4);
+  await store(page, 's.getState().select(arg)', items[0]!.id);
+  await page.getByTestId('kitchen-member-toolbar').getByRole('button', { name: 'Ayarla' }).click();
+  const sheet = page.getByTestId('storage-sheet');
+  await sheet.getByTestId('storage-strip-all').click();
+  await expect(sheet.getByTestId('storage-run')).toHaveAttribute('data-scope', 'all');
+  await expect(sheet.getByTestId('storage-scope-hint')).toHaveText('Tüm bölümlere uygulanır');
+  const kinds = async () => (await storageItems(page)).filter((i) => i.type === 'STORAGE').map((i) => (i.interior as { bays: { zones: { kind: string }[] }[] }).bays[0]!.zones[0]!.kind);
+  expect(new Set(await kinds())).toEqual(new Set(['DRAWERS']));
+  const past = await store<number>(page, 'return s.getState().past.length');
+  await sheet.getByTestId('storage-zone-b1z1').click();
+  await sheet.getByTestId('storage-kind').getByRole('radio', { name: 'Raf' }).click();
+  await expect.poll(async () => (await kinds()).join()).toBe('SHELVES,SHELVES,SHELVES,SHELVES');
+  expect(await store<number>(page, 'return s.getState().past.length')).toBe(past + 1);
+  // The elevation stays in view (pinned) while the toolbar is used; on a phone it is at most 40 % of the screen.
+  const elevation = sheet.getByTestId('storage-elevation');
+  await expect(elevation).toBeInViewport();
+  if (phone) expect((await elevation.boundingBox())!.height).toBeLessThanOrEqual(page.viewportSize()!.height * 0.4 + 2);
+  await sheet.getByTestId('storage-add-zone').scrollIntoViewIfNeeded();
+  await expect(elevation).toBeInViewport();
+  // One bölüm: only it changes.
+  await sheet.getByTestId(`storage-strip-${mains[1]!.id}`).click();
+  await expect(sheet.getByTestId('storage-scope-hint')).toHaveText('Sadece 2. bölüm');
+  await sheet.getByTestId('storage-zone-b1z1').click();
+  await sheet.getByTestId('storage-kind').getByRole('radio', { name: 'Çekmece' }).click();
+  await expect.poll(async () => (await kinds()).join()).toBe('SHELVES,DRAWERS,SHELVES,SHELVES');
+  // The tabs: Görünüm and Ölçüler hold the run-level controls (no glass colour without a glass front).
+  await sheet.getByTestId('storage-strip-all').click();
+  await sheet.getByTestId('storage-tab-look').click();
+  await expect(sheet.getByTestId('storage-glass')).toHaveCount(0);
+  await sheet.getByTestId('storage-tab-size').click();
+  await expect(sheet.getByTestId('storage-height')).toBeVisible();
+  await sheet.getByTestId('storage-done').click();
+  await expect(sheet).toBeHidden();
+});
 
 test('sliding wardrobe: Sürgülü type on a wall, created closed, the button exposes one bay at a time and closes', async ({ page }) => {
   test.setTimeout(150_000);
