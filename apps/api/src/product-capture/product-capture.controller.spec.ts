@@ -8,6 +8,8 @@ import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SkeletonRunError, skeletonResultValue, type SkeletonRunner } from '@keyif/photo-model';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { realConsentCheck, type FixtureConsentRow } from '../capture-evidence/__fixtures__/consent-check';
+import { CaptureEvidenceService } from '../capture-evidence/capture-evidence.service';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { ROLES_KEY } from '../common/decorators/roles.decorator';
 import { HttpExceptionFilter } from '../common/http-exception.filter';
@@ -39,7 +41,14 @@ describe('OC-12 S7a E5: POST vendor/product-captures/skeleton, through the real 
   const real = defaultSkeletonRunner();
   let fake: SkeletonRunner | null = null;
   const runner: SkeletonRunner = { get running() { return (fake ?? real).running; }, run: (m, f) => (fake ?? real).run(m, f) };
-  const token = (role = 'VENDOR_USER') => jwt.sign({ sub: 'u', email: 'v@example.test', role, typ: 'access' }, { secret: SECRET });
+  const token = (role = 'VENDOR_USER', sub = 'u') => jwt.sign({ sub, email: 'v@example.test', role, typ: 'access' }, { secret: SECRET });
+  // The REAL central OBJECT_CAPTURE check over in-memory grants: 'u' granted the shipped text v1; 'none' nothing;
+  // 'old' a grant whose text hash does not match (an outdated wording); 'gone' a withdrawn grant.
+  const consents: Record<string, FixtureConsentRow[]> = {
+    u: [{ textVersion: 1 }], none: [], old: [{ textVersion: 1, textSha256: 'f'.repeat(64) }], gone: [{ textVersion: 1, withdrawnAt: new Date() }],
+  };
+  const consent = realConsentCheck(consents);
+  const assertConsent = vi.fn(consent.assertObjectCaptureConsent);
 
   @Global()
   @Module({
@@ -48,8 +57,9 @@ describe('OC-12 S7a E5: POST vendor/product-captures/skeleton, through the real 
       { provide: PrismaService, useValue: { user: { findUnique: findUser }, vendorMember: { findUnique: findMember } } },
       { provide: JwtService, useValue: jwt },
       { provide: PerUserRateCounter, useValue: new PerUserRateCounter(() => clock) },
+      { provide: CaptureEvidenceService, useValue: { assertObjectCaptureConsent: assertConsent } },
     ],
-    exports: [AppConfigService, PrismaService, JwtService, PerUserRateCounter],
+    exports: [AppConfigService, PrismaService, JwtService, PerUserRateCounter, CaptureEvidenceService],
   })
   class TestInfra {}
 
@@ -63,7 +73,7 @@ describe('OC-12 S7a E5: POST vendor/product-captures/skeleton, through the real 
     await app.listen(0, '127.0.0.1');
   });
   afterAll(async () => { await app.close(); });
-  beforeEach(() => { Object.assign(state, { enabled: true, vendorStatus: 'APPROVED', member: true }); fake = null; clock += 61_000; findUser.mockClear(); findMember.mockClear(); });
+  beforeEach(() => { Object.assign(state, { enabled: true, vendorStatus: 'APPROVED', member: true }); fake = null; clock += 61_000; findUser.mockClear(); findMember.mockClear(); assertConsent.mockClear(); });
 
   const post = (manifest: string | null, files: [string, Buffer][] = [['000.depth', depth()], ['000.conf', conf()], ['002.depth', depth()]], auth: string | null = token()) => {
     let r = request(app.getHttpServer()).post(ROUTE);
@@ -121,6 +131,34 @@ describe('OC-12 S7a E5: POST vendor/product-captures/skeleton, through the real 
     const removed = await post(MANIFEST, []);
     expect(removed.status).toBe(403);
     expect(removed.body.code).toBe('VENDOR_MEMBERSHIP_ENDED');
+  });
+
+  it('OBJECT_CAPTURE consent: a granted current text passes (SCAN_FRAMES, the phone\'s standing), checked once per request', async () => {
+    const res = await post(null, []);
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe('MANIFEST_INVALID');
+    expect(assertConsent).toHaveBeenCalledTimes(1);
+    expect(assertConsent).toHaveBeenCalledWith('u', 'SCAN_FRAMES');
+  });
+
+  it.each([
+    ['no grant', 'none', 'OBJECT_CAPTURE_CONSENT_REQUIRED'],
+    ['a withdrawn grant', 'gone', 'OBJECT_CAPTURE_CONSENT_REQUIRED'],
+    ['a grant of an outdated wording', 'old', 'OBJECT_CAPTURE_CONSENT_OUTDATED'],
+  ])('OBJECT_CAPTURE consent: 400 for %s, before the body is read and before any run', async (_name, sub, code) => {
+    fake = { running: false, run: vi.fn(async () => { throw new Error('a run started without consent'); }) };
+    const res = await post(MANIFEST, [], token('VENDOR_USER', sub));
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe(code);
+    expect(fake.run).not.toHaveBeenCalled();
+  });
+
+  it('OBJECT_CAPTURE consent is not asked of a caller the guards refuse (no token, wrong role), nor while the switch is off', async () => {
+    expect((await post(MANIFEST, [], null)).status).toBe(401);
+    expect((await post(MANIFEST, [], token('END_USER'))).status).toBe(403);
+    state.enabled = false;
+    expect((await post(MANIFEST, [])).status).toBe(404);
+    expect(assertConsent).not.toHaveBeenCalled();
   });
 
   it.each([

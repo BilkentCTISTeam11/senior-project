@@ -19,6 +19,7 @@ import { CAPTURE_MAX_FRAMES } from '@keyif/photo-model';
 import { type Request, type Response } from 'express';
 import multer from 'multer';
 import { type Observable } from 'rxjs';
+import { CaptureEvidenceService } from '../capture-evidence/capture-evidence.service';
 import { Roles } from '../common/decorators/roles.decorator';
 import { Role } from '../generated/prisma/client';
 import { ThrottlePerUser } from '../rate-limit/per-user-throttle';
@@ -77,6 +78,22 @@ export class ProductCaptureOffMiddleware implements NestMiddleware {
   }
 }
 
+/**
+ * OC-12 S7 (the item left open in §13.1): the caller's OBJECT_CAPTURE consent, checked by the one central check
+ * (`CaptureEvidenceService.assertObjectCaptureConsent`, purpose SCAN_FRAMES: the standing the phone's guided screen asks
+ * for). After the guards (it needs `req.user`) and before the body is read: 400 OBJECT_CAPTURE_CONSENT_REQUIRED / OUTDATED.
+ */
+@Injectable()
+export class ProductCaptureConsentInterceptor implements NestInterceptor {
+  constructor(private readonly evidence: CaptureEvidenceService) {}
+
+  async intercept(context: ExecutionContext, next: CallHandler): Promise<Observable<unknown>> {
+    const user = context.switchToHttp().getRequest<{ user?: { id?: unknown } }>().user;
+    await this.evidence.assertObjectCaptureConsent(typeof user?.id === 'string' ? user.id : '', 'SCAN_FRAMES');
+    return next.handle();
+  }
+}
+
 const parseCapture = multer({ storage: multer.memoryStorage(), limits: CAPTURE_MULTIPART_LIMITS }).array('files', CAPTURE_MAX_FILES);
 
 /** The bounded multipart body: the `manifest` text field and up to 80 files in `files`, in memory. */
@@ -109,7 +126,7 @@ export class VendorProductCaptureController {
   @HttpCode(200)
   @Throttle({ default: { limit: 2 * SKELETON_PER_MINUTE, ttl: 60_000 } })
   @ThrottlePerUser(SKELETON_PER_MINUTE, 60_000)
-  @UseInterceptors(ProductCaptureFilesInterceptor)
+  @UseInterceptors(ProductCaptureConsentInterceptor, ProductCaptureFilesInterceptor)
   @ApiConsumes('multipart/form-data')
   @ApiBody({
     schema: {
@@ -126,6 +143,7 @@ export class VendorProductCaptureController {
       'OC-12 S7a, test stack only: a guided capture\'s depth → the measured-skeleton result (stage, fitted and declared sizes in metres, unseen sides, ' +
       'declared-size disagreement, template match). Run in a thread of its own, one at a time, 20 s at most; stores nothing; calls no model. ' +
       '404 NOT_FOUND for every caller while PRODUCT_DEPTH_CAPTURE_API_ENABLED is false (before authentication); ' +
+      'needs the caller\'s OBJECT_CAPTURE consent (400 OBJECT_CAPTURE_CONSENT_REQUIRED / OUTDATED, before the body is read); ' +
       '400 MANIFEST_INVALID, CAPTURE_FILE_UNEXPECTED, DEPTH_INVALID, DEPTH_TOO_LARGE (a depth map over 256 × 192), MULTIPART_LIMIT, MULTIPART_INVALID; ' +
       '413 PAYLOAD_TOO_LARGE (a file over 1 MB); 503 SKELETON_BUSY (another run is going), SKELETON_TIMEOUT; ' +
       `429 above ${SKELETON_PER_MINUTE} a minute per account.`,

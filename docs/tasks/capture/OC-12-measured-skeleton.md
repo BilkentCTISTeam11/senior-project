@@ -846,6 +846,23 @@ undoing the fix: the stale-reply test and the 404 test both fail.
   was left there by a deliberately failed run.
 - **Upload from a device is still unproven.** It needs the owner's device test.
 
+**Server-side OBJECT_CAPTURE consent (the item S7 left open).**
+- **What runs.** `ProductCaptureConsentInterceptor` calls the central `CaptureEvidenceService.assertObjectCaptureConsent`
+  with purpose `SCAN_FRAMES`, the standing the phone's guided screen asks for.
+- **Where it runs.** After the guards and before the body is read or any run starts.
+- **Answers.** 400 `OBJECT_CAPTURE_CONSENT_REQUIRED` for no grant or a withdrawn one; 400 `OBJECT_CAPTURE_CONSENT_OUTDATED`
+  for a grant of another wording.
+- **Who is not asked.** A caller the guards refuse, and any caller while the switch is off.
+- **Tests.** 5 new, over the real central check with in-memory grants. Without the interceptor 4 of them fail.
+- **Open.** Which consent text should cover processing depth maps without storing them is a product and legal decision;
+  `SCAN_FRAMES` (version 1) is the interim choice.
+
+**Independent review of S7b (0148da16).** Nothing important. Minor items, open:
+- A folder can be pruned or deleted while its upload reads it; the upload then fails as NETWORK.
+- The store check is skipped, still printing OK, when TMPDIR is unset.
+- There is no symlink case in the test. `canonicalCapturePath` resolves links, so the guard holds.
+- Nit: the regex `$` also matches before a final newline; JS rejects such a name anyway.
+
 **Also open:**
 - `packages/api-client/openapi.json` was not regenerated: the export script loads the root `.env`, which this run does not
   read.

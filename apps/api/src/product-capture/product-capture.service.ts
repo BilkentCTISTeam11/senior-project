@@ -17,7 +17,8 @@ export const defaultSkeletonRunner = (): SkeletonRunner => skeletonRunner({ time
 
 /**
  * OC-12 S7a (docs/tasks/capture/OC-12-measured-skeleton.md §13.1, S7): a guided capture's manifest v2 and its depth files →
- * the vendor's `SkeletonResult`. It stores nothing, reads no table and calls no model. Review finding 1: the core runs in a
+ * the vendor's `SkeletonResult`. It stores nothing and calls no model; the only table read is the caller's OBJECT_CAPTURE
+ * consent (`ProductCaptureConsentInterceptor`, the central check). Review finding 1: the core runs in a
  * `worker_threads` thread of its own (`skeletonRunner` of `@keyif/photo-model`), one run at a time, 20 s at most; the
  * event loop only waits. Test stack only (`PRODUCT_DEPTH_CAPTURE_API_ENABLED`).
  */
