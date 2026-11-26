@@ -5122,6 +5122,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/vendor/product-captures/submit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** OC-12, TEST STACK ONLY: store a guided capture for review ("Onaya gönder"). 404 while PRODUCT_DEPTH_CAPTURE_API_ENABLED or PRODUCT_CAPTURE_SUBMIT_TEST_ENABLED is off (never on in production); 403 SUBMIT_NOT_OPEN off the test list; the skeleton route's 400s; 409 SUBMIT_NOT_READY unless the result is done and its template matches. Kept 30 days; deleted on consent withdrawal. */
+        post: operations["VendorProductCaptureController_submit_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/vendor/products": {
         parameters: {
             query?: never;
@@ -20508,6 +20525,23 @@ export interface operations {
         responses: {
             /** @description The SkeletonResult (packages/photo-model/src/fit/skeleton.ts) */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    VendorProductCaptureController_submit_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
                 headers: {
                     [name: string]: unknown;
                 };

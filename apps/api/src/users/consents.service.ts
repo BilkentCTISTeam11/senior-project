@@ -1,4 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, Logger } from '@nestjs/common';
+import { CAPTURE_SUBMISSION_PURGE, type CaptureSubmissionPurge } from '../product-capture/capture-submission.service';
 import { CaptureEvidenceService } from '../capture-evidence/capture-evidence.service';
 import { DetectorAccountGate } from '../capture/detector-account-gate';
 import { AppConfigService } from '../config/app-config.service';
@@ -81,6 +82,9 @@ export class ConsentsService {
     @Inject(CONSENT_POLICY) private readonly policy: ConsentPolicy,
     @Inject(CONSENT_TEXTS) private readonly texts: ConsentTexts,
     private readonly captureEvidence: CaptureEvidenceService,
+    // OC-12 "Onaya gönder" (test only): its stored captures go with the OBJECT_CAPTURE consent (required, by token, so an
+    // import cycle cannot leave it silently undefined; users.controller.spec.ts pins it).
+    @Inject(CAPTURE_SUBMISSION_PURGE) private readonly submissions: CaptureSubmissionPurge,
   ) {}
 
   /**
@@ -171,7 +175,7 @@ export class ConsentsService {
    * changes nothing and records nothing (the expiry is idempotent and still runs, for sets stored before this route existed).
    */
   async withdrawObjectCapture(userId: string): Promise<ObjectCaptureWithdrawal> {
-    return this.prisma.$transaction(async (tx) => {
+    const outcome = await this.prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${consentLockKey(userId)}, 0))`;
       const active = await tx.userConsent.findMany({ where: { userId, type: ConsentType.OBJECT_CAPTURE, withdrawnAt: null }, orderBy: { grantedAt: 'asc' } });
       if (active.length) {
@@ -183,6 +187,10 @@ export class ConsentsService {
       const expiredSets = await this.captureEvidence.expireLiveSetsOfUser(tx, userId);
       return { withdrawn: active.length > 0, expiredSets };
     });
+    // After the transaction (it talks to the disk): the user's test submissions go at once. A failure is logged and the
+    // sweep removes them at their expiry at the latest; it never fails the withdrawal.
+    await this.submissions.purgeUser(userId).catch((error: unknown) => this.log.warn(`test submissions were not removed: ${String(error)}`));
+    return outcome;
   }
 
   /**

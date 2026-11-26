@@ -34682,6 +34682,26 @@
         ]
       }
     },
+    "/api/v1/vendor/product-captures/submit": {
+      "post": {
+        "operationId": "VendorProductCaptureController_submit_v1",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "OC-12, TEST STACK ONLY: store a guided capture for review (\"Onaya gönder\"). 404 while PRODUCT_DEPTH_CAPTURE_API_ENABLED or PRODUCT_CAPTURE_SUBMIT_TEST_ENABLED is off (never on in production); 403 SUBMIT_NOT_OPEN off the test list; the skeleton route's 400s; 409 SUBMIT_NOT_READY unless the result is done and its template matches. Kept 30 days; deleted on consent withdrawal.",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
     "/api/v1/vendor/products": {
       "get": {
         "operationId": "VendorProductsController_list_v1",

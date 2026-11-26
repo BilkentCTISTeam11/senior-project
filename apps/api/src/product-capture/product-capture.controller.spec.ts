@@ -2,8 +2,8 @@ import { Global, type INestApplication, Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import { Test } from '@nestjs/testing';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SkeletonRunError, skeletonResultValue, type SkeletonRunner } from '@keyif/photo-model';
@@ -20,6 +20,7 @@ import { TenantGuard, VENDOR_SCOPED_KEY } from '../tenancy/tenant.guard';
 import { CAPTURE_MAX_FILE_BYTES, SKELETON_PER_MINUTE, VendorProductCaptureController } from './product-capture.controller';
 import { ProductCaptureModule } from './product-capture.module';
 import { defaultSkeletonRunner, ProductCaptureService, SKELETON_RUNNER } from './product-capture.service';
+import { CAPTURE_SUBMISSION_PURGE, CaptureSubmissionService, SUBMISSION_RETENTION_MS, type CaptureSubmissionPurge } from './capture-submission.service';
 
 /** The shared manifest v2 fixture: frames 0 (depth + confidence, 256 × 192) and 2 (depth only), frame 1 a close-up without depth. */
 const MANIFEST = readFileSync(resolve(__dirname, '../../../../packages/photo-model/src/fit/__fixtures__/capture-manifest-v2.json'), 'utf8');
@@ -33,6 +34,9 @@ const ROUTE = '/vendor/product-captures/skeleton';
 describe('OC-12 S7a E5: POST vendor/product-captures/skeleton, through the real JWT, role and tenant guards', () => {
   let app: INestApplication;
   const state = { enabled: true, vendorStatus: 'APPROVED' as string, member: true };
+  // "Onaya gönder" (test only): its switch, allow-list and folder (inside this package; removed after the run).
+  const SUBMITTER = '7a1e5c3a-2b4f-4e6a-8c9d-0a1b2c3d4e5f';
+  const submit = { enabled: false, userIds: [] as string[], dir: '' };
   let clock = 0;
   const jwt = new JwtService();
   const findUser = vi.fn(async () => ({ deletedAt: null, status: 'ACTIVE', suspendedUntil: null }));
@@ -45,7 +49,7 @@ describe('OC-12 S7a E5: POST vendor/product-captures/skeleton, through the real 
   // The REAL central OBJECT_CAPTURE check over in-memory grants: 'u' granted the shipped text v1; 'none' nothing;
   // 'old' a grant whose text hash does not match (an outdated wording); 'gone' a withdrawn grant.
   const consents: Record<string, FixtureConsentRow[]> = {
-    u: [{ textVersion: 1 }], none: [], old: [{ textVersion: 1, textSha256: 'f'.repeat(64) }], gone: [{ textVersion: 1, withdrawnAt: new Date() }],
+    u: [{ textVersion: 1 }], [SUBMITTER]: [{ textVersion: 1 }], none: [], old: [{ textVersion: 1, textSha256: 'f'.repeat(64) }], gone: [{ textVersion: 1, withdrawnAt: new Date() }],
   };
   const consent = realConsentCheck(consents);
   const assertConsent = vi.fn(consent.assertObjectCaptureConsent);
@@ -53,7 +57,7 @@ describe('OC-12 S7a E5: POST vendor/product-captures/skeleton, through the real 
   @Global()
   @Module({
     providers: [
-      { provide: AppConfigService, useValue: { get productDepthCaptureApiEnabled() { return state.enabled; }, isProduction: false, jwt: { accessSecret: SECRET }, get: (key: string) => key === 'RATE_LIMIT_ENABLED' } },
+      { provide: AppConfigService, useValue: { get productDepthCaptureApiEnabled() { return state.enabled; }, get productCaptureSubmitTest() { return { ...submit }; }, isProduction: false, jwt: { accessSecret: SECRET }, get: (key: string) => key === 'RATE_LIMIT_ENABLED' } },
       { provide: PrismaService, useValue: { user: { findUnique: findUser }, vendorMember: { findUnique: findMember } } },
       { provide: JwtService, useValue: jwt },
       { provide: PerUserRateCounter, useValue: new PerUserRateCounter(() => clock) },
@@ -63,17 +67,22 @@ describe('OC-12 S7a E5: POST vendor/product-captures/skeleton, through the real 
   })
   class TestInfra {}
 
+  let purge: CaptureSubmissionPurge;
+  let store: CaptureSubmissionService;
   beforeAll(async () => {
+    submit.dir = mkdtempSync(join(__dirname, '.tmp-submit-'));
     const moduleRef = await Test.createTestingModule({
       imports: [TestInfra, ProductCaptureModule],
       providers: [{ provide: APP_GUARD, useClass: JwtAuthGuard }, { provide: APP_GUARD, useClass: RolesGuard }, { provide: APP_GUARD, useClass: TenantGuard }],
     }).overrideProvider(SKELETON_RUNNER).useValue(runner).compile();
+    purge = moduleRef.get(CAPTURE_SUBMISSION_PURGE);
+    store = moduleRef.get(CaptureSubmissionService);
     app = moduleRef.createNestApplication({ logger: false });
     app.useGlobalFilters(new HttpExceptionFilter());
     await app.listen(0, '127.0.0.1');
   });
-  afterAll(async () => { await app.close(); });
-  beforeEach(() => { Object.assign(state, { enabled: true, vendorStatus: 'APPROVED', member: true }); fake = null; clock += 61_000; findUser.mockClear(); findMember.mockClear(); assertConsent.mockClear(); });
+  afterAll(async () => { await app.close(); rmSync(submit.dir, { recursive: true, force: true }); });
+  beforeEach(() => { Object.assign(state, { enabled: true, vendorStatus: 'APPROVED', member: true }); Object.assign(submit, { enabled: false, userIds: [] }); fake = null; clock += 61_000; findUser.mockClear(); findMember.mockClear(); assertConsent.mockClear(); });
 
   const post = (manifest: string | null, files: [string, Buffer][] = [['000.depth', depth()], ['000.conf', conf()], ['002.depth', depth()]], auth: string | null = token()) => {
     let r = request(app.getHttpServer()).post(ROUTE);
@@ -87,7 +96,7 @@ describe('OC-12 S7a E5: POST vendor/product-captures/skeleton, through the real 
     expect(Reflect.getMetadata(ROLES_KEY, VendorProductCaptureController)).toEqual(['VENDOR_USER']);
     expect(Reflect.getMetadata(VENDOR_SCOPED_KEY, VendorProductCaptureController)).toEqual({ access: 'approved' });
     const providers = Reflect.getMetadata('providers', ProductCaptureModule) as { provide?: unknown }[];
-    expect(providers.map((p) => (typeof p === 'function' ? p : p.provide))).toEqual([ProductCaptureService, SKELETON_RUNNER]);
+    expect(providers.map((p) => (typeof p === 'function' ? p : p.provide))).toEqual([ProductCaptureService, SKELETON_RUNNER, CaptureSubmissionService, CAPTURE_SUBMISSION_PURGE]);
     expect(Reflect.getMetadata('imports', ProductCaptureModule) ?? []).toEqual([]);
   });
 
@@ -240,6 +249,77 @@ describe('OC-12 S7a E5: POST vendor/product-captures/skeleton, through the real 
     expect(res.body.templateMatch).toBe(false);
     expect(res.body).not.toHaveProperty('model');
   }, 30_000);
+
+  describe('"Onaya gönder", test only (owner 2026-11-26; CLO NO-GO for real vendors)', () => {
+    const DONE = { stage: 'done' as const, fitted: { width: 0.8, depth: 0.4, height: 0.9 }, declared: null, unseen: [], declaredUnseen: [], bottomVisible: false, declaredDisagrees: false, templateMatch: true };
+    const send = (sub = SUBMITTER) => {
+      let r = request(app.getHttpServer()).post('/vendor/product-captures/submit').set('Authorization', `Bearer ${token('VENDOR_USER', sub)}`).field('manifest', MANIFEST);
+      for (const [name, bytes] of [['000.depth', depth()], ['000.conf', conf()], ['002.depth', depth()]] as const) r = r.attach('files', bytes, name);
+      return r;
+    };
+    const stored = () => (existsSync(submit.dir) ? readdirSync(submit.dir).flatMap((user) => readdirSync(join(submit.dir, user)).map((id) => `${user}/${id}`)) : []);
+    beforeEach(() => { rmSync(submit.dir, { recursive: true, force: true }); fake = { running: false, run: async () => ({ result: DONE, glb: null }) }; });
+
+    it('switch off (the default): 404 for everyone, nothing written', async () => {
+      submit.userIds = [SUBMITTER];
+      const res = await send();
+      expect(res.status).toBe(404);
+      expect(stored()).toEqual([]);
+    });
+
+    it('switch on, an account off the test list: 403 SUBMIT_NOT_OPEN before the body, nothing written', async () => {
+      Object.assign(submit, { enabled: true, userIds: ['00000000-0000-4000-8000-000000000000'] });
+      const run = vi.fn();
+      fake = { running: false, run: run as never };
+      const res = await request(app.getHttpServer()).post('/vendor/product-captures/submit').set('Authorization', `Bearer ${token('VENDOR_USER', SUBMITTER)}`).field('manifest', MANIFEST);
+      expect(res.status).toBe(403);
+      expect(res.body.code).toBe('SUBMIT_NOT_OPEN');
+      expect(run).not.toHaveBeenCalled();
+      expect(stored()).toEqual([]);
+    });
+
+    it('the skeleton switch off: 404 before any guard, even for a listed account', async () => {
+      Object.assign(submit, { enabled: true, userIds: [SUBMITTER] });
+      state.enabled = false;
+      expect((await request(app.getHttpServer()).post('/vendor/product-captures/submit')).status).toBe(404);
+      expect(stored()).toEqual([]);
+    });
+
+    it('a result that is not done or does not match: 409 SUBMIT_NOT_READY, nothing written', async () => {
+      Object.assign(submit, { enabled: true, userIds: [SUBMITTER] });
+      fake = { running: false, run: async () => ({ result: { ...DONE, templateMatch: false, fitted: null }, glb: null }) };
+      const res = await send();
+      expect(res.status).toBe(409);
+      expect(res.body.code).toBe('SUBMIT_NOT_READY');
+      expect(stored()).toEqual([]);
+    });
+
+    it('end to end: stored for 30 days (manifest, depth, confidence, result, meta; nothing else) → consent withdrawn → nothing left', async () => {
+      Object.assign(submit, { enabled: true, userIds: [SUBMITTER] });
+      const res = await send();
+      expect(res.status).toBe(201);
+      expect(Date.parse(res.body.expiresAt) - Date.now()).toBeGreaterThan(SUBMISSION_RETENTION_MS - 60_000);
+      expect(Date.parse(res.body.expiresAt) - Date.now()).toBeLessThanOrEqual(SUBMISSION_RETENTION_MS);
+      const [entry] = stored();
+      expect(entry).toBe(`${SUBMITTER}/${res.body.id}`);
+      expect(readdirSync(join(submit.dir, entry!)).sort()).toEqual(['000.conf', '000.depth', '002.depth', 'manifest.json', 'meta.json', 'result.json']);
+      expect(JSON.parse(readFileSync(join(submit.dir, entry!, 'result.json'), 'utf8'))).toEqual(DONE);
+      // The withdrawal path: ConsentsService.withdrawObjectCapture calls exactly this (consents.service.spec.ts pins the call).
+      expect(await purge.purgeUser(SUBMITTER)).toBe(1);
+      expect(stored()).toEqual([]);
+      expect(existsSync(join(submit.dir, SUBMITTER))).toBe(false);
+    });
+
+    it('the sweep removes a submission once 30 days have passed, and only that one', async () => {
+      Object.assign(submit, { enabled: true, userIds: [SUBMITTER] });
+      const base = { userId: SUBMITTER, vendorId: 'v', manifestText: MANIFEST, files: [], result: DONE };
+      const old = await store.store(base, new Date(Date.now() - SUBMISSION_RETENTION_MS - 1000));
+      const fresh = await store.store(base);
+      expect(await store.sweep()).toBe(1);
+      expect(stored()).toEqual([`${SUBMITTER}/${fresh.id}`]);
+      expect(stored()).not.toContain(`${SUBMITTER}/${old.id}`);
+    });
+  });
 
   it('413 PAYLOAD_TOO_LARGE for a file over 1 MB', async () => {
     const res = await post(MANIFEST, [['000.depth', Buffer.alloc(CAPTURE_MAX_FILE_BYTES + 1)]]);

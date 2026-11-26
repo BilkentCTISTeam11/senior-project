@@ -4,7 +4,7 @@ import { ConfigService } from '@nestjs/config';
 import { judgeBandLimitsOf, type JudgeBandLimits } from '../capture-ai/judge-band';
 import type { RefineSettings } from '../capture-ai/refine-plan';
 import type { ReviewGateSettings } from '../capture-ai/review-gate';
-import { type Env, photoModelVendorIdsOf } from './env.schema';
+import { type Env, photoModelVendorIdsOf, submitTestUserIdsOf } from './env.schema';
 import { evidenceProbeUrlBases } from './evidence-storage';
 import { privateBucketCredentials, type PrivateS3Options } from './private-storage.config';
 
@@ -94,6 +94,15 @@ export class AppConfigService {
   /** OC-08d: whether the leave-check route may call the model (`CAPTURE_LEAVE_CHECK_ENABLED`, default false). */
   get captureLeaveCheckEnabled(): boolean {
     return this.get('CAPTURE_LEAVE_CHECK_ENABLED');
+  }
+
+  /** OC-12 "Onaya gönder" (test only): the switch, the allow-list and the folder. Never on in production (env.schema refuses it). */
+  get productCaptureSubmitTest(): { enabled: boolean; userIds: readonly string[]; dir: string | undefined } {
+    return {
+      enabled: this.get('PRODUCT_CAPTURE_SUBMIT_TEST_ENABLED') && !this.isProduction,
+      userIds: submitTestUserIdsOf(this.get('PRODUCT_CAPTURE_SUBMIT_TEST_USER_IDS')) ?? [],
+      dir: this.get('PRODUCT_CAPTURE_SUBMIT_TEST_DIR'),
+    };
   }
 
   /** OC-12 S7a: whether the test-stack skeleton route answers (`PRODUCT_DEPTH_CAPTURE_API_ENABLED`, default false). */

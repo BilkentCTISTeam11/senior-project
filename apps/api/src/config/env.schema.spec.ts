@@ -196,3 +196,21 @@ describe('M9-4 P1d calibration flags', () => {
     expect(env.ROOM_MATCH_CALIBRATION_USER_IDS).toBeUndefined();
   });
 });
+
+describe('OC-12 "Onaya gönder" test switch (owner 2026-11-26: test stack only; CLO NO-GO for real vendors)', () => {
+  const prod = { ...base, NODE_ENV: 'production', CONSENT_EVIDENCE_HMAC_KEY: 'c'.repeat(32) };
+  it('is off by default with an empty allow-list', () => {
+    const env = validateEnv(base);
+    expect(env.PRODUCT_CAPTURE_SUBMIT_TEST_ENABLED).toBe(false);
+    expect(env.PRODUCT_CAPTURE_SUBMIT_TEST_USER_IDS).toBe('');
+  });
+  it('the API refuses to start with it on in production; outside production it may be on', () => {
+    expect(() => validateEnv({ ...prod, PRODUCT_CAPTURE_SUBMIT_TEST_ENABLED: 'true' })).toThrow(/PRODUCT_CAPTURE_SUBMIT_TEST_ENABLED/);
+    expect(validateEnv({ ...prod, PRODUCT_CAPTURE_SUBMIT_TEST_ENABLED: 'false' }).PRODUCT_CAPTURE_SUBMIT_TEST_ENABLED).toBe(false);
+    expect(validateEnv({ ...base, NODE_ENV: 'development', PRODUCT_CAPTURE_SUBMIT_TEST_ENABLED: 'true' }).PRODUCT_CAPTURE_SUBMIT_TEST_ENABLED).toBe(true);
+  });
+  it('the allow-list takes user UUIDs only', () => {
+    expect(() => validateEnv({ ...base, PRODUCT_CAPTURE_SUBMIT_TEST_USER_IDS: 'someone@example.test' })).toThrow(/PRODUCT_CAPTURE_SUBMIT_TEST_USER_IDS/);
+    expect(validateEnv({ ...base, PRODUCT_CAPTURE_SUBMIT_TEST_USER_IDS: '7A1E5C3A-2B4F-4E6A-8C9D-0A1B2C3D4E5F' }).PRODUCT_CAPTURE_SUBMIT_TEST_USER_IDS).toBe('7A1E5C3A-2B4F-4E6A-8C9D-0A1B2C3D4E5F');
+  });
+});

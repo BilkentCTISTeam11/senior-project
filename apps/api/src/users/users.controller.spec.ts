@@ -1,4 +1,5 @@
 import { OPTIONAL_DEPS_METADATA, PARAMTYPES_METADATA } from '@nestjs/common/constants';
+import { CAPTURE_SUBMISSION_PURGE } from '../product-capture/capture-submission.service';
 import { describe, expect, it, vi } from 'vitest';
 import { CaptureEvidenceService } from '../capture-evidence/capture-evidence.service';
 import type { AuthUser } from '../auth/auth.types';
@@ -60,6 +61,10 @@ describe('OC-08 part 4 wiring: the new dependencies resolve by class (an import 
   it('ConsentsService takes CaptureEvidenceService and UsersController takes ConsentsService, both required', () => {
     const consents = Reflect.getMetadata(PARAMTYPES_METADATA, ConsentsService) as unknown[];
     expect(consents[9]).toBe(CaptureEvidenceService);
+    // OC-12: the test submissions' purge, injected by token (a defined symbol, never optional).
+    const tokens = (Reflect.getMetadata('self:paramtypes', ConsentsService) as { index: number; param: unknown }[] | undefined) ?? [];
+    expect(CAPTURE_SUBMISSION_PURGE).toBeDefined();
+    expect(tokens.find((t) => t.index === 10)?.param).toBe(CAPTURE_SUBMISSION_PURGE);
     const users = Reflect.getMetadata(PARAMTYPES_METADATA, UsersController) as unknown[];
     expect(users[5]).toBe(ConsentsService);
     for (const target of [ConsentsService, UsersController]) {

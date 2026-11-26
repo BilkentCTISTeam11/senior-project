@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   Body,
+  ConflictException,
   type CallHandler,
   Controller,
   type ExecutionContext,
@@ -11,6 +12,7 @@ import {
   PayloadTooLargeException,
   Post,
   Query,
+  Req,
   UploadedFiles,
   UseInterceptors,
 } from '@nestjs/common';
@@ -25,6 +27,7 @@ import { Roles } from '../common/decorators/roles.decorator';
 import { Role } from '../generated/prisma/client';
 import { ThrottlePerUser } from '../rate-limit/per-user-throttle';
 import { VendorScoped } from '../tenancy/tenant.guard';
+import { CaptureSubmissionService } from './capture-submission.service';
 import { CAPTURE_DISABLED, type CaptureUpload, ProductCaptureService } from './product-capture.service';
 
 /** A depth map of 256 × 192 Float32 is 192 KiB; 1 MiB leaves room for a larger sensor. */
@@ -79,6 +82,18 @@ export class ProductCaptureOffMiddleware implements NestMiddleware {
   }
 }
 
+/** "Onaya gönder" (test only): 404 while its switch is off, 403 SUBMIT_NOT_OPEN off the test list; before the body. */
+@Injectable()
+export class SubmitGateInterceptor implements NestInterceptor {
+  constructor(private readonly submissions: CaptureSubmissionService) {}
+
+  intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {
+    const user = context.switchToHttp().getRequest<{ user?: { id?: unknown } }>().user;
+    this.submissions.assertOpen(typeof user?.id === 'string' ? user.id : '');
+    return next.handle();
+  }
+}
+
 /**
  * OC-12 S7 (the item left open in §13.1): the caller's OBJECT_CAPTURE consent, checked by the one central check
  * (`CaptureEvidenceService.assertObjectCaptureConsent`, purpose SCAN_FRAMES: the standing the phone's guided screen asks
@@ -121,7 +136,34 @@ export class ProductCaptureFilesInterceptor implements NestInterceptor {
 @VendorScoped({ access: 'approved' })
 @Controller('vendor/product-captures')
 export class VendorProductCaptureController {
-  constructor(private readonly captures: ProductCaptureService) {}
+  constructor(private readonly captures: ProductCaptureService, private readonly submissions: CaptureSubmissionService) {}
+
+  /**
+   * "Onaya gönder", TEST ONLY (owner 2026-11-26; the CLO's NO-GO for real vendors stands). The same body as `skeleton`;
+   * a done, matching result is stored for review for 30 days (deleted when the consent is withdrawn).
+   */
+  @Post('submit')
+  @HttpCode(201)
+  @Throttle({ default: { limit: 2 * SKELETON_PER_MINUTE, ttl: 60_000 } })
+  @ThrottlePerUser(SKELETON_PER_MINUTE, 60_000)
+  @UseInterceptors(SubmitGateInterceptor, ProductCaptureConsentInterceptor, ProductCaptureFilesInterceptor)
+  @ApiConsumes('multipart/form-data')
+  @ApiOperation({
+    summary:
+      'OC-12, TEST STACK ONLY: store a guided capture for review ("Onaya gönder"). 404 while PRODUCT_DEPTH_CAPTURE_API_ENABLED or ' +
+      'PRODUCT_CAPTURE_SUBMIT_TEST_ENABLED is off (never on in production); 403 SUBMIT_NOT_OPEN off the test list; the skeleton ' +
+      'route\'s 400s; 409 SUBMIT_NOT_READY unless the result is done and its template matches. Kept 30 days; deleted on consent withdrawal.',
+  })
+  async submit(@Body() body: Record<string, unknown> | undefined, @UploadedFiles() files: CaptureUpload[] | undefined, @Req() req: Request) {
+    const user = (req as Request & { user?: { id: string } }).user!;
+    const vendorId = (req as Request & { vendorId?: string }).vendorId ?? null;
+    const result = await this.captures.skeleton(body?.manifest, files ?? []);
+    if (result.stage !== 'done' || !result.templateMatch) throw new ConflictException({ code: 'SUBMIT_NOT_READY', message: 'Only a finished measurement whose template matches can be submitted.' });
+    const { model: _model, ...plain } = result;
+    void _model;
+    const stored = await this.submissions.store({ userId: user.id, vendorId, manifestText: body!.manifest as string, files: files ?? [], result: plain });
+    return { ...stored, result: plain };
+  }
 
   @Post('skeleton')
   @HttpCode(200)

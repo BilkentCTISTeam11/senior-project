@@ -26,6 +26,12 @@ const CAPTURE_MODEL_SETTINGS = ['AI_CAPTURE_PRECHECK_MODEL', 'AI_CAPTURE_BUILD_M
 
 const VENDOR_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 /** OC-10a part 7: `PHOTO_MODEL_VENDOR_IDS` as a list (lower case, no repeats); null when an entry is not a UUID. Empty = nobody. */
+/** OC-12: the test submit allow-list, or null when it is not a list of UUIDs (lower-cased, de-duplicated). */
+export function submitTestUserIdsOf(value: string): string[] | null {
+  const ids = value.split(',').map((id) => id.trim().toLowerCase()).filter(Boolean);
+  return ids.every((id) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id)) ? [...new Set(ids)] : null;
+}
+
 export function photoModelVendorIdsOf(value: string | undefined): string[] | null {
   const ids = (value ?? '').split(',').map((id) => id.trim().toLowerCase()).filter((id) => id.length > 0);
   return ids.every((id) => VENDOR_ID.test(id)) ? [...new Set(ids)] : null;
@@ -232,6 +238,17 @@ export const envSchema = z.object({
    */
   PRODUCT_DEPTH_CAPTURE_API_ENABLED: bool.default(false),
   /**
+   * OC-12 "Onaya gönder", TEST ONLY (owner 2026-11-26; CLO NO-GO for real vendors stays: docs/tasks/capture/OC-12-clo-opinion.md):
+   * stores a guided capture for review, for the accounts in PRODUCT_CAPTURE_SUBMIT_TEST_USER_IDS only, on the API machine's
+   * disk (PRODUCT_CAPTURE_SUBMIT_TEST_DIR), 30 days at most, deleted when the OBJECT_CAPTURE consent is withdrawn. False by
+   * default; the API refuses to start with it on when NODE_ENV=production.
+   */
+  PRODUCT_CAPTURE_SUBMIT_TEST_ENABLED: bool.default(false),
+  /** The user ids (UUIDs, comma-separated) that may submit while the test switch is on. Empty (the default) = nobody. */
+  PRODUCT_CAPTURE_SUBMIT_TEST_USER_IDS: z.string().optional().default('').refine((value) => submitTestUserIdsOf(value) !== null, { message: 'a comma-separated list of user ids (UUIDs)' }),
+  /** Where test submissions are kept (default `.capture-submissions-test` beside the API's working directory; git-ignored). */
+  PRODUCT_CAPTURE_SUBMIT_TEST_DIR: z.string().optional(),
+  /**
    * OC-10a (spec D11): the photo model job (`PhotoModelRunner`, the photo-set routes and the "build my model" routes). While
    * false (the default) nothing is enrolled or claimed and rows wait. It also needs AI_CAPTURE_BUILD_MONTHLY_BUDGET_USD and both
    * capture ceilings above 0, S3_REVIEW_BUCKET, the evidence storage, and the OBJECT_CAPTURE text version 2 grantable here.
@@ -326,6 +343,9 @@ export const envSchema = z.object({
   ADMIN_PASSWORD: z.string().min(8).default('admin12345'),
 }).superRefine((env, ctx) => {
   for (const problem of privateStorageProblems(env)) ctx.addIssue({ code: 'custom', path: [problem.path], message: problem.message });
+  if (env.NODE_ENV === 'production' && env.PRODUCT_CAPTURE_SUBMIT_TEST_ENABLED) {
+    ctx.addIssue({ code: 'custom', path: ['PRODUCT_CAPTURE_SUBMIT_TEST_ENABLED'], message: 'is a test-stack switch and cannot be on when NODE_ENV=production (CLO NO-GO for real vendors)' });
+  }
   if (env.NODE_ENV === 'production' && !env.CONSENT_EVIDENCE_HMAC_KEY) {
     ctx.addIssue({ code: 'custom', path: ['CONSENT_EVIDENCE_HMAC_KEY'], message: 'is required in production (>= 32 characters, kept for as long as consent evidence is kept)' });
   }

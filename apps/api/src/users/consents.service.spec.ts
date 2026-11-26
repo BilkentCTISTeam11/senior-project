@@ -22,6 +22,7 @@ const OC_SHA = { tr: DEFAULT_TEXTS[`OBJECT_CAPTURE:${OC_LATEST}:tr`]!, en: DEFAU
 function harness(over: {
   flagged?: boolean; production?: boolean; approved?: boolean | ((type: string, version: number, locale: string) => boolean); policy?: ConsentPolicy;
   texts?: Record<string, string>; purge?: 'done' | 'pending' | 'throw'; hook?: 'done' | 'pending' | 'throw'; evidenceEnabled?: boolean;
+  submissions?: { purgeUser(userId: string): Promise<number> };
 } = {}) {
   const rows: Row[] = [];
   let n = 0;
@@ -85,7 +86,7 @@ function harness(over: {
       return hit.length;
     }),
   };
-  const service = new ConsentsService(db as never, gate as never, state as never, evidence as never, crops as never, training, config as never, policy, texts, captureEvidence as never);
+  const service = new ConsentsService(db as never, gate as never, state as never, evidence as never, crops as never, training, config as never, policy, texts, captureEvidence as never, over.submissions ?? { purgeUser: async () => 0 });
   // The text a client shows is the policy's latest (OBJECT_CAPTURE: 2 since OC-10a part 2c; the detector types: 1).
   const latestOf = (type: string) => policy.latest[type as GrantableConsentType] ?? 1;
   const body = (type: string, v = latestOf(type), locale: 'tr' | 'en' = 'tr', sha?: string) =>
@@ -420,6 +421,29 @@ describe('OC-08 part 4: ConsentsService.grant for OBJECT_CAPTURE', () => {
     await expect(h.grant('OBJECT_CAPTURE')).resolves.toMatchObject({ created: true });
     h = harness({ production: true, approved: true });
     await expect(h.grant('OBJECT_CAPTURE')).resolves.toMatchObject({ created: true });
+  });
+});
+
+describe('OC-12 "Onaya gönder" (test only): the OBJECT_CAPTURE withdrawal removes the user\'s test submissions', () => {
+  it('purgeUser(user) runs after the withdrawal transaction; its failure never fails the withdrawal', async () => {
+    const order: string[] = [];
+    const purgeUser = vi.fn(async (userId: string) => { order.push(`purge:${userId}`); return 2; });
+    const h = harness({ submissions: { purgeUser } });
+    await h.grant('OBJECT_CAPTURE');
+    (h.db.$transaction as unknown as { mockClear(): void }).mockClear();
+    const original = h.db.$transaction as unknown as (fn: unknown) => Promise<unknown>;
+    expect(await h.service.withdrawObjectCapture(USER)).toEqual({ withdrawn: true, expiredSets: 0 });
+    expect(purgeUser).toHaveBeenCalledWith(USER);
+    expect(order).toEqual([`purge:${USER}`]);
+    void original;
+    const failing = harness({ submissions: { purgeUser: vi.fn(async () => { throw new Error('disk'); }) } });
+    await failing.grant('OBJECT_CAPTURE');
+    await expect(failing.service.withdrawObjectCapture(USER)).resolves.toEqual({ withdrawn: true, expiredSets: 0 });
+  });
+  it('with an empty store (the switch off: nothing was ever stored) the withdrawal works as before', async () => {
+    const h = harness();
+    await h.grant('OBJECT_CAPTURE');
+    await expect(h.service.withdrawObjectCapture(USER)).resolves.toEqual({ withdrawn: true, expiredSets: 0 });
   });
 });
 
