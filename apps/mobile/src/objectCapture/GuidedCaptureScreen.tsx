@@ -151,8 +151,10 @@ export function GuidedCaptureScreen() {
     try {
       const outcome = await launch();
       if (!mounted.current) return;
+      // §19: a capture kept as paused because its manifest or draft could not be written says so, with the code.
+      const storage = outcome.status === 'paused' && outcome.endReason === 'storage';
       setResult(outcome.status === 'cancelled' ? t('objectCapture.guided.result.cancelled')
-        : t(`objectCapture.guided.result.${outcome.status}`, { count: outcome.frameCount }));
+        : t(`objectCapture.guided.result.${storage ? 'pausedStorage' : outcome.status}`, { count: outcome.frameCount }));
       if (outcome.status === 'finished') void measure(outcome.captureId);
     } catch (failure) {
       if (mounted.current) { setError(guidedCaptureErrorMessage(failure)); setCanRetry(true); }

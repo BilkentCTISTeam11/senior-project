@@ -2696,6 +2696,7 @@
       "result": {
         "finished": "Capture finished: {{count}} frames stored.",
         "paused": "Paused: {{count}} frames. You can resume where you left off.",
+        "pausedStorage": "The capture could not be finished or fully saved (STORAGE_FAILED); {{count}} frames are kept. Resume it from the paused captures.",
         "cancelled": "Capture cancelled."
       },
       "progress": "{{done}}/{{total}} shot, {{notShot}} not shot",

@@ -295,6 +295,11 @@ describe('GuidedController', () => {
     const block = /static let prompts: Set<String> = \[([^\]]*)\]/.exec(swift)![1]!;
     const native = new Set([...block.matchAll(/"([a-z_]+)"/g)].map((m) => m[1]));
     for (const key of [...PROMPT_KEYS, 'complete', 'still_failed', 'press_shutter']) expect(native.has(key)).toBe(true);
+    const parts = /static let partIds: Set<String> = \[([^\]]*)\]/.exec(swift)![1]!;
+    const nativeParts = new Set([...parts.matchAll(/"([a-z_]+)"/g)].map((m) => m[1]));
+    for (const template of ['cantilever_chair', 'four_leg_chair', 'box_cabinet'] as const) {
+      for (const step of shotPlan(template)) if (step.part) expect(nativeParts.has(step.part)).toBe(true);
+    }
     const jsKeys = /static let jsKeys: Set<String> = \[([^\]]*)\]/.exec(swift)![1]!;
     expect([...jsKeys.matchAll(/"([a-zA-Z]+)"/g)].map((m) => m[1]).sort()).toEqual(['code', 'prompt', 'shutter', 'step']);
   });
@@ -467,6 +472,17 @@ describe('GuidedCaptureScreen (own route, test stack only)', () => {
         expect(i18n.t(`objectCapture.guided.native.${key}`, { lng: language }).length).toBeLessThanOrEqual(10);
       }
     }
+  });
+
+  it('§19: a "Bitir" kept as paused because it could not be written says so, with the code', async () => {
+    process.env.EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE = '1';
+    const native = nativeModule();
+    native.startProductDepthCapture.mockResolvedValueOnce({ status: 'paused', captureId: CAPTURE_ID, frameCount: 6, endReason: 'storage' });
+    jest.mocked(requireOptionalNativeModule).mockReturnValue(native);
+    const screen = await wrap();
+    await fireEvent.press(screen.getByTestId('guided-start'));
+    await waitFor(() => expect(screen.getByTestId('guided-result').props.children)
+      .toBe('Çekim bitirilemedi ya da tam kaydedilemedi (STORAGE_FAILED); 6 kare duruyor. Ara verilen çekimlerden devam et.'));
   });
 
   it('shows nothing to start until the OBJECT_CAPTURE consent is granted', async () => {

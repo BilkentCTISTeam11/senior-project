@@ -2688,6 +2688,7 @@
       "result": {
         "finished": "Çekim bitti: {{count}} kare kaydedildi.",
         "paused": "Ara verildi: {{count}} kare. Kaldığın yerden devam edebilirsin.",
+        "pausedStorage": "Çekim bitirilemedi ya da tam kaydedilemedi (STORAGE_FAILED); {{count}} kare duruyor. Ara verilen çekimlerden devam et.",
         "cancelled": "Çekim iptal edildi."
       },
       "progress": "{{done}}/{{total}} çekildi, {{notShot}} çekilmedi",

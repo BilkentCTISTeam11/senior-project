@@ -977,9 +977,9 @@ Line numbers are at c53b5f92.
      "Tarama kesildi") cannot be ruled out.
 3. **The bottom labels broke by syllable.** The five buttons sat in one equal row (`ProductDepthCapture.swift:388`).
 4. **No template fits an armchair.** Only `cantilever_chair`, `four_leg_chair` and `box_cabinet` exist.
-5. **A possible extra cause, open.** Without a classified floor, the floor is the lowest horizontal plane
-   (`ProductDepthCapture.swift:658-665`). With a step down in the room, a product on the upper level gains the step's
-   height. The diagnostics file now logs `floorY` and `floorClassified`.
+5. **A possible extra cause, open.** The floor is the lowest horizontal plane: the lowest of the classified floors, or
+   of all horizontal planes when none is classified (`ProductDepthCapture.swift:658-665`). With a step down in the room,
+   a product on the upper level gains the step's height. The diagnostics file now logs `floorY` and `floorClassified`.
 
 ### 19.2 What changed
 
@@ -1003,6 +1003,8 @@ Line numbers are at c53b5f92.
   step and the wall strip.
   - The merged box is 1.78 × 2.35 m, off even at 10 %.
   - The filtered box is 0.80 × 0.89 × 1.00 m for a front tap and for a seat tap, within 10 %.
+  - The synthetic boxes have all four sides and the top, which a front-view LiDAR never sees. The test proves the
+    filter's geometry, not its behaviour on the device.
 
 **The size question.**
 - The live question uses `liveDeclaredTolerance = 0.10`, a D6 *assumption*. The 3 % rule stays the default and is the
@@ -1029,9 +1031,15 @@ Line numbers are at c53b5f92.
 - `didFailWithError` shows `ARKIT_<code>` and "Tekrar dene". Retrying runs the configuration again:
   - the floor, seed and box are found again;
   - with frames stored, later stills are the next `segment`.
+  - **Known gap:** a resumed capture relocalises to its saved map, but a new capture has none. Its stills before and
+    after the retry are then not in one world frame. The server only parses `segment` and does not align segments.
+- When the app is about to leave the foreground (`willDeactivate`) with frames stored, the world map is saved beside
+  the draft, best effort. If iOS ends the app in the background, a resume still relocalises.
 - Only endings forced from outside still end the host: teardown, the presenter and dismissal.
 - A capture with frames is never discarded. A manifest or draft that cannot be written resolves `paused`
   (`endReason: storage`) while a draft stands on disk.
+- The screen then says so, with the code: "Çekim bitirilemedi ya da tam kaydedilemedi (STORAGE_FAILED); N kare
+  duruyor…". When only an older draft stands, N is the count in memory and the draft may hold fewer frames.
 
 **The guided screen (f5304301).**
 - Its own sentence per start/resume code (`objectCapture.guided.errors.*`), with the code in it, and "Tekrar dene"
@@ -1063,13 +1071,21 @@ template yet, use "Ürününü 3D tara". The camera does not open.
 - JS's `prompt` lines, marked `"by":"js"`: the prompt key, the shutter phase and the step id;
 - `stillFailed` lines from JS, with the code.
 
-**What it never holds.** Keys and values are whitelisted in `ProductDepthDiagnostics.swift`: numbers, flags, or words
-from closed lists. No images, no depth, no owner key or user id, and no free text (the line and the hints are never
-logged).
+**What it never holds.** Keys and values are whitelisted in `ProductDepthDiagnostics.swift`. A value is one of:
+- a number;
+- a flag;
+- a word from a closed list;
+- a plan step id (a target and a template part id);
+- a code (an upper-case word of at most 32 characters).
+
+No images, no depth, no owner key or user id, and no free text: the line and the hints are never logged. A release
+guard (`RoomCropGuardTests.py`) checks that the file imports no camera framework and that only the guided capture
+writes it.
 
 ### 19.4 What the next device test should look at
 
-1. **The box.** Tap the armchair again in the same room. Read the `box` lines:
+1. **The box.** Tap the armchair again in the same room. Read the `vision` and `box` lines (the seed filter's numbers
+   are on every `vision` line, and a missed tap logs `seedSet: false`):
    - `pointsBefore` → `pointsAfter`;
    - `radius` and `centreX`/`centreZ`;
    - `boxWidth`/`boxDepth`/`boxHeight` against `declared*`, and `diffWidth`/`diffDepth`/`diffHeight`.
@@ -1083,5 +1099,8 @@ logged).
 4. **Interruptions.** Send the app to the background, and take a call, during a capture. The `interruption` and
    `interruptionEnded` lines should follow, and the capture should go on without ending. Check whether stills taken
    after a relocalisation line up with earlier ones.
+   - Note the behaviour change: backgrounding no longer ends the host.
+   - After a `failure` and `retry` on a new capture, the stills of the two segments are not aligned (the known gap
+     above).
 5. **Buttons.** At the default text size and at the largest accessibility size: no syllable breaks, Deklanşör wide.
 6. **The error path.** With storage nearly full, a failed still should keep the host open with its code.
