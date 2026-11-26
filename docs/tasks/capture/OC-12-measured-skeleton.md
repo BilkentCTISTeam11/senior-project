@@ -1104,3 +1104,131 @@ writes it.
      above).
 5. **Buttons.** At the default text size and at the largest accessibility size: no syllable breaks, Deklanşör wide.
 6. **The error path.** With storage nearly full, a failed still should keep the host open with its code.
+
+## 20. Capture flow v2 (owner 2026-11-26): measure with AR lines, the AI names the product, adaptive shots
+
+**The owner's first test input.**
+- Template: four_leg_chair. Hint: "nebran deri". Size: 50×60×101 cm. Bottom visible.
+- The product was a fabric bergère at home, which no template fits.
+
+**Scope.** The device-test fixes of §19 stay. The CLO limits hold (docs/tasks/capture/OC-12-clo-opinion.md):
+- test stack only;
+- the owner's (and team's) own captures;
+- closed for real vendors.
+
+Written before any code. Thresholds marked *assumption* are set by the device tests.
+
+### 20.1 Flow
+
+1. **Tap.** The vendor taps the product; Vision cuts it from the background; LiDAR measures its box (§19's seed filter).
+2. **Measure in AR.**
+   - Three measure lines are drawn on the box in AR, each with its value in cm:
+     - width along the bottom front edge;
+     - depth along the bottom side edge;
+     - height up the front corner.
+   - Each line has a draggable end handle. Dragging moves that end along its own axis, 1 mm resolution, from 5 cm up to
+     3× the measured length. Each label updates live.
+   - "Doğru" accepts: the lines disappear and the capture starts with the confirmed size. The box gets `source:
+     "confirmed"`, and the confirmed size becomes the manifest's `declared`.
+   - "Yeniden ölç" re-runs the measurement.
+   - The form's size fields become optional. A typed size is only the starting value and is never asked about in the
+     live size question while AR lines are available.
+3. **The AI names the product.**
+   - The form has no template choice any more.
+   - After the first 2 view stills (front, then three-quarter), the phone asks the server to name the product with one
+     low-cost call (below). The answer is shown as one line, e.g. "Berjer: ayak, oturak, sırt, minder, kolçak". The
+     suggested template comes with one "Onayla" tap, or "Değiştir" opens the template chips.
+   - **No template fits** (`template: "none"`): at once, before any more shooting, the screen says the measured-skeleton
+     route cannot model it yet and offers the photo route.
+   - **No network, a timeout (5 s) or a refusal:** the phone falls back to the template chips (its own rule), and the
+     line says the AI could not be reached.
+4. **Adaptive shots.** There is no fixed plan of 9.
+   - After each still, the phone's own rules update the coverage (20.2). When online, one guidance call names the next
+     view or part and says whether the last still was blurred or missed a part.
+   - The next request is the AI's when it answers within 4 s, else the rules'.
+   - The capture ends by itself when 20.2's stop rule holds, or at the cap.
+
+### 20.2 Coverage, consistency and stop thresholds (*assumptions*, D6)
+
+- **A side counts as seen** when a still meets all of:
+  - sharpness ≥ `MIN_SHARPNESS` (100, guidance.ts);
+  - the product mask fully inside the frame;
+  - the angle between the camera's view direction and the side's outward normal is at most 50°;
+  - the distance to the box centre is between 0.5 and 2.5 m.
+- **The sides required:**
+  - front, left, right and top;
+  - back unless "against a wall" (then it is declared unseen);
+  - the bottom only when "bottom visible" is set, seen from an elevation of at least 15° below the box centre's height.
+- **Size consistency:** the last 3 depth box measurements agree within 3 % per axis (max − min ≤ 3 % of the mean). With
+  a confirmed AR size this is only reported, not required.
+- **Part visibility:** each part the AI named has been seen in at least one sharp still, by the AI's per-still judgement.
+  Offline, a part counts as seen when the sides it lies on (the template's part sides) are seen.
+- **Stop when** all required sides are seen, the size is consistent (or confirmed), and every named part is seen, with at
+  least 4 view stills.
+- **Cap:** 24 stills; then the capture ends with whatever is missing labelled "not shot".
+- **Blur:** a still under the sharpness threshold is kept but counts for nothing, and the next request is the same view
+  ("biraz daha sabit").
+
+### 20.3 The AI calls (test stack only; the owner's captures)
+
+**Route.** `POST /api/v1/vendor/product-captures/ai`. It has two kinds, `recognise` and `guide`.
+- Gates:
+  - the skeleton middleware (404 while off);
+  - `PRODUCT_CAPTURE_AI_TEST_ENABLED` (default false; the API refuses to start with it on in production);
+  - the allow-list `PRODUCT_CAPTURE_SUBMIT_TEST_USER_IDS`;
+  - the OBJECT_CAPTURE consent.
+
+**Model and effort.** `claude-haiku-5-5`, no extended thinking, `max_tokens` 300.
+- Price per the repo's table: 0.10 USD/M input, 0.50 USD/M output (apps/api/src/ai/ai-pricing.ts:15-16).
+
+**Input.**
+- `recognise`: up to 2 stills cropped to the product mask (box + 10 %), longest side 768 px, plus the confirmed size and
+  the hints.
+- `guide`: the latest still (cropped, 768 px), the coverage state (sides seen, parts seen) and the named parts.
+- No world map, no depth, no user id.
+
+**Output (strict JSON, parsed like S5b-2).**
+- `recognise` → `{ product: string ≤ 40, parts: role[] (closed list), template: CAPTURE_TEMPLATES | "armchair" | "none",
+  confidence 0–1, reason ≤ 200 }`.
+- `guide` → `{ blurred: bool, partsSeen: role[], next: { side | part, reason ≤ 120 } | null }`.
+
+**Cost and latency.** Measured per call; the response carries `usd` and `ms`.
+- Estimate: one 768 px image is about 800 tokens, so a guide call ≈ 1.2k in / 120 out ≈ 0.0002 USD. 24 calls a capture
+  ≈ 0.005 USD; recognise ≈ 0.0003 USD.
+
+**Budget and ledger.**
+- Every call reserves its bound in the ONE experiment ledger (`OC12_LEDGER`: the same file and format as
+  `packages/photo-model/experiments/oc12/budget.ts`; experiment `D4b`, since it is the structure choice's sibling) before
+  the call, and settles it after.
+- It is refused when the 12 USD total or the experiment cap would pass.
+- Reconcile with the invoice after the tests.
+
+**Fallback.** On any failure the phone uses its rules; the AI is never required to finish a capture.
+
+### 20.4 The armchair template
+
+`armchair` (fit template; capture template id `armchair`): a bergère or club chair.
+- **Parts:** four short legs (`leg`), a seat base (`seat`), one or more loose seat cushions (`cushion`), the back
+  (`back`), two arms (`arm`).
+- **Parameters, fitted to the points and the confirmed size:** leg height, seat height, seat thickness, cushion
+  thickness, back height and thickness, back tilt, arm height, width and depth. Bounds follow typical bergères (seat
+  height 0.38–0.50 m, arm height 0.55–0.75 m, leg height 0.05–0.25 m).
+- **Materials by role:** the hint presets of `materials.ts` ("fabric", "leather", "wood" legs).
+- **Tests:**
+  - a synthetic bergère fitted within 1 cm, with no parameter saturated;
+  - a four-leg chair fitted as an armchair saturates (template mismatch, as in §12.4).
+
+### 20.5 Order of work and tests
+
+- **(1) Server and AI** (AI Engineer):
+  - the armchair template;
+  - the recognise/guide prompts, schemas and strict parsers with recorded-format fixtures;
+  - the coverage/stop rules as a pure TS module shared with the phone, tested on synthetic poses;
+  - the route with gates, ledger and measured cost/latency (fake API in tests; no paid call in tests).
+- **(2) Phone** (Mobile App Builder):
+  - the AR measure lines with draggable ends and "Doğru" (Swift; pure maths host-tested);
+  - the form without a template choice and with optional sizes;
+  - the recognise line with "Onayla" / "Değiştir" and the no-template message;
+  - the adaptive loop with rule fallback and auto-stop;
+  - new held sentences tr/en.
+- **Device:** the owner's next test (§20 checklist in the hand-off).
