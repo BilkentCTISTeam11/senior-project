@@ -38,11 +38,14 @@ function defaultEntry(): string {
 }
 
 /** One run in a thread of its own. The files are copied and the copies handed over; the promise settles after the thread ended. */
-export function runSkeletonInThread(manifest: CaptureManifest, files: ReadonlyMap<string, Uint8Array>, limits: SkeletonThreadLimits = {}): Promise<SkeletonResult> {
+/** A run's answer: the vendor's result and, when asked for and the fit is done and matches, the model as GLB bytes. */
+export interface SkeletonRunOutput { result: SkeletonResult; glb: Uint8Array | null }
+
+export function runSkeletonInThread(manifest: CaptureManifest, files: ReadonlyMap<string, Uint8Array>, limits: SkeletonThreadLimits = {}, withGlb = false): Promise<SkeletonRunOutput> {
   const timeoutMs = limits.timeoutMs ?? 20_000;
   const entry = limits.entry ?? defaultEntry();
   const execArgv = limits.execArgv ?? (entry.endsWith('.ts') ? ['--import', 'tsx'] : []);
-  return new Promise<SkeletonResult>((resolve, reject) => {
+  return new Promise<SkeletonRunOutput>((resolve, reject) => {
     let worker: Worker;
     try {
       worker = new Worker(entry, { execArgv: [...execArgv], resourceLimits: { maxOldGenerationSizeMb: limits.maxHeapMb ?? 512 }, stdout: false, stderr: false });
@@ -51,7 +54,7 @@ export function runSkeletonInThread(manifest: CaptureManifest, files: ReadonlyMa
       return;
     }
     let settled = false;
-    const finish = (error: SkeletonRunError | null, result?: SkeletonResult) => {
+    const finish = (error: SkeletonRunError | null, result?: SkeletonRunOutput) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
@@ -60,7 +63,7 @@ export function runSkeletonInThread(manifest: CaptureManifest, files: ReadonlyMa
     };
     const timer = setTimeout(() => finish(new SkeletonRunError('TIMEOUT', `The skeleton run did not finish within ${timeoutMs} ms`)), timeoutMs);
     worker.once('message', (reply: SkeletonThreadReply) => {
-      if (reply.ok) finish(null, reply.result);
+      if (reply.ok) finish(null, { result: reply.result, glb: reply.glb });
       else finish(new SkeletonRunError(reply.code, reply.message));
     });
     worker.once('error', (error: Error & { code?: string }) => {
@@ -69,7 +72,7 @@ export function runSkeletonInThread(manifest: CaptureManifest, files: ReadonlyMa
     worker.once('exit', (code) => finish(new SkeletonRunError('FAILED', `The skeleton thread ended without an answer (exit ${code})`)));
     try {
       const copies: [string, Uint8Array][] = [...files].map(([name, bytes]) => [name, new Uint8Array(bytes)]);
-      worker.postMessage({ manifest, files: copies } satisfies SkeletonThreadInput, copies.map(([, bytes]) => bytes.buffer as ArrayBuffer));
+      worker.postMessage({ manifest, files: copies, withGlb } satisfies SkeletonThreadInput, copies.map(([, bytes]) => bytes.buffer as ArrayBuffer));
     } catch (error) {
       finish(new SkeletonRunError('FAILED', `The capture could not be handed to its thread: ${error instanceof Error ? error.message : String(error)}`, { cause: error }));
     }
@@ -78,7 +81,7 @@ export function runSkeletonInThread(manifest: CaptureManifest, files: ReadonlyMa
 
 export interface SkeletonRunner {
   /** Rejects at once with `BUSY` while another run is going. */
-  run(manifest: CaptureManifest, files: ReadonlyMap<string, Uint8Array>): Promise<SkeletonResult>;
+  run(manifest: CaptureManifest, files: ReadonlyMap<string, Uint8Array>, options?: { withGlb?: boolean }): Promise<SkeletonRunOutput>;
   readonly running: boolean;
 }
 
@@ -87,10 +90,10 @@ export function skeletonRunner(limits: SkeletonThreadLimits = {}): SkeletonRunne
   let running = false;
   return {
     get running() { return running; },
-    run(manifest, files) {
+    run(manifest, files, options) {
       if (running) return Promise.reject(new SkeletonRunError('BUSY', 'A skeleton run is already going'));
       running = true;
-      return runSkeletonInThread(manifest, files, limits).finally(() => { running = false; });
+      return runSkeletonInThread(manifest, files, limits, options?.withGlb ?? false).finally(() => { running = false; });
     },
   };
 }

@@ -44,7 +44,7 @@ export class ProductCaptureService {
    * DEPTH_INVALID: a file whose length does not match its size; 400 DEPTH_TOO_LARGE: a depth map over 256 × 192. 503
    * SKELETON_BUSY: another run is going; 503 SKELETON_TIMEOUT: the run took over 20 s or ran out of memory.
    */
-  async skeleton(manifestText: unknown, files: readonly CaptureUpload[]): Promise<SkeletonResult> {
+  async skeleton(manifestText: unknown, files: readonly CaptureUpload[], options: { withGlb?: boolean } = {}): Promise<SkeletonResult & { model?: { format: 'glb'; base64: string; bytes: number } }> {
     const manifest = typeof manifestText === 'string' ? parseCaptureManifest(manifestText) : null;
     if (!manifest) throw new BadRequestException({ code: 'MANIFEST_INVALID', message: 'The capture manifest is missing or invalid.' });
     const named = new Set(manifest.frames.flatMap((frame) => [frame.depth?.file, frame.confidence?.file].filter((file): file is string => !!file)));
@@ -56,7 +56,9 @@ export class ProductCaptureService {
       bytes.set(file.originalname, new Uint8Array(file.buffer.buffer, file.buffer.byteOffset, file.buffer.byteLength));
     }
     try {
-      return await this.runner.run(manifest, bytes);
+      const { result, glb } = await this.runner.run(manifest, bytes, { withGlb: options.withGlb === true });
+      // The preview's model (owner 2026-11-26): only when asked for and only of a done, matching fit (none otherwise).
+      return glb ? { ...result, model: { format: 'glb', base64: Buffer.from(glb).toString('base64'), bytes: glb.byteLength } } : result;
     } catch (error) {
       if (!(error instanceof SkeletonRunError)) throw error;
       switch (error.code) {

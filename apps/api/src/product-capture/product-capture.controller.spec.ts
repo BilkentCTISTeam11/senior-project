@@ -40,7 +40,7 @@ describe('OC-12 S7a E5: POST vendor/product-captures/skeleton, through the real 
   // The real runner (a real thread from the built package) unless a test sets `fake`.
   const real = defaultSkeletonRunner();
   let fake: SkeletonRunner | null = null;
-  const runner: SkeletonRunner = { get running() { return (fake ?? real).running; }, run: (m, f) => (fake ?? real).run(m, f) };
+  const runner: SkeletonRunner = { get running() { return (fake ?? real).running; }, run: (m, f, o) => (fake ?? real).run(m, f, o) };
   const token = (role = 'VENDOR_USER', sub = 'u') => jwt.sign({ sub, email: 'v@example.test', role, typ: 'access' }, { secret: SECRET });
   // The REAL central OBJECT_CAPTURE check over in-memory grants: 'u' granted the shipped text v1; 'none' nothing;
   // 'old' a grant whose text hash does not match (an outdated wording); 'gone' a withdrawn grant.
@@ -208,7 +208,7 @@ describe('OC-12 S7a E5: POST vendor/product-captures/skeleton, through the real 
 
   it('review 1: the route waits for the thread; the event loop is not blocked (a second, unrelated request is answered meanwhile)', async () => {
     let release!: () => void;
-    fake = { running: true, run: () => new Promise((done) => { release = () => done({ stage: 'failed', failedAt: 'measured', fitted: null, declared: null, unseen: [], declaredUnseen: [], bottomVisible: false, declaredDisagrees: false, templateMatch: true }); }) };
+    fake = { running: true, run: () => new Promise((done) => { release = () => done({ result: { stage: 'failed', failedAt: 'measured', fitted: null, declared: null, unseen: [], declaredUnseen: [], bottomVisible: false, declaredDisagrees: false, templateMatch: true }, glb: null }); }) };
     const slow = post(MANIFEST);
     const slowDone = slow.then((res) => res);
     // While the first waits for its run, an unauthenticated call is answered at once.
@@ -217,6 +217,29 @@ describe('OC-12 S7a E5: POST vendor/product-captures/skeleton, through the real 
     release();
     expect((await slowDone).status).toBe(200);
   });
+
+  it('preview: ?model=glb adds the model only when the run has one; without it there is no model key', async () => {
+    const done = { stage: 'done' as const, fitted: { width: 0.8, depth: 0.4, height: 0.9 }, declared: null, unseen: [], declaredUnseen: [], bottomVisible: false, declaredDisagrees: false, templateMatch: true };
+    const glb = new Uint8Array([0x67, 0x6c, 0x54, 0x46, 2, 0, 0, 0]);
+    const run = vi.fn(async (_m: unknown, _f: unknown, o?: { withGlb?: boolean }) => ({ result: done, glb: o?.withGlb ? glb : null }));
+    fake = { running: false, run: run as never };
+    const withModel = await request(app.getHttpServer()).post(`${ROUTE}?model=glb`).set('Authorization', `Bearer ${token()}`).field('manifest', MANIFEST);
+    expect(withModel.status).toBe(200);
+    expect(withModel.body.model).toEqual({ format: 'glb', base64: Buffer.from(glb).toString('base64'), bytes: 8 });
+    expect(skeletonResultValue(withModel.body)).toEqual(done);
+    const plain = await post(MANIFEST, []);
+    expect(plain.status).toBe(200);
+    expect(plain.body).not.toHaveProperty('model');
+    expect(run.mock.calls.map((c) => c[2])).toEqual([{ withGlb: true }, { withGlb: false }]);
+  });
+
+  it('preview from the real thread: the flat wall does not match, so ?model=glb carries no model (§12.4)', async () => {
+    const res = await request(app.getHttpServer()).post(`${ROUTE}?model=glb`).set('Authorization', `Bearer ${token()}`).field('manifest', MANIFEST)
+      .attach('files', depth(), '000.depth').attach('files', conf(), '000.conf').attach('files', depth(), '002.depth');
+    expect(res.status).toBe(200);
+    expect(res.body.templateMatch).toBe(false);
+    expect(res.body).not.toHaveProperty('model');
+  }, 30_000);
 
   it('413 PAYLOAD_TOO_LARGE for a file over 1 MB', async () => {
     const res = await post(MANIFEST, [['000.depth', Buffer.alloc(CAPTURE_MAX_FILE_BYTES + 1)]]);

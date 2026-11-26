@@ -10,6 +10,7 @@ import {
   type NestMiddleware,
   PayloadTooLargeException,
   Post,
+  Query,
   UploadedFiles,
   UseInterceptors,
 } from '@nestjs/common';
@@ -146,10 +147,11 @@ export class VendorProductCaptureController {
       'needs the caller\'s OBJECT_CAPTURE consent (400 OBJECT_CAPTURE_CONSENT_REQUIRED / OUTDATED, before the body is read); ' +
       '400 MANIFEST_INVALID, CAPTURE_FILE_UNEXPECTED, DEPTH_INVALID, DEPTH_TOO_LARGE (a depth map over 256 × 192), MULTIPART_LIMIT, MULTIPART_INVALID; ' +
       '413 PAYLOAD_TOO_LARGE (a file over 1 MB); 503 SKELETON_BUSY (another run is going), SKELETON_TIMEOUT; ' +
-      `429 above ${SKELETON_PER_MINUTE} a minute per account.`,
+      `429 above ${SKELETON_PER_MINUTE} a minute per account. With ?model=glb a done, matching fit also carries its model for the preview ` +
+      '(`model: { format: "glb", base64, bytes }`); otherwise there is no `model` key.',
   })
   @ApiOkResponse({ description: 'The SkeletonResult (packages/photo-model/src/fit/skeleton.ts)' })
-  skeleton(@Body() body: Record<string, unknown> | undefined, @UploadedFiles() files: CaptureUpload[] | undefined) {
-    return this.captures.skeleton(body?.manifest, files ?? []);
+  skeleton(@Body() body: Record<string, unknown> | undefined, @UploadedFiles() files: CaptureUpload[] | undefined, @Query('model') model?: string) {
+    return this.captures.skeleton(body?.manifest, files ?? [], { withGlb: model === 'glb' });
   }
 }

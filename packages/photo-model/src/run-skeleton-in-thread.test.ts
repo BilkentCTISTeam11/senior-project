@@ -12,7 +12,7 @@ const capture = syntheticCapture({
 describe('OC-12 S7 review finding 1: the skeleton run off the event loop', () => {
   it('answers in its own thread exactly what the core answers in process', async () => {
     const inProcess = skeletonResultOf(capture.manifest, (name) => capture.files.get(name)).result;
-    await expect(runSkeletonInThread(capture.manifest, capture.files)).resolves.toEqual(inProcess);
+    await expect(runSkeletonInThread(capture.manifest, capture.files)).resolves.toEqual({ result: inProcess, glb: null });
   }, 30_000);
 
   it('the event loop keeps turning while the thread runs', async () => {
@@ -32,6 +32,15 @@ describe('OC-12 S7 review finding 1: the skeleton run off the event loop', () =>
     await expect(runSkeletonInThread(big, capture.files)).rejects.toEqual(expect.objectContaining({ code: 'DEPTH_TOO_LARGE' }));
   }, 30_000);
 
+  it('preview: with withGlb a done, matching fit comes back with its model as GLB bytes; a failed run has none', async () => {
+    const { result, glb } = await runSkeletonInThread(capture.manifest, capture.files, {}, true);
+    expect(result.stage).toBe('done');
+    expect(glb).not.toBeNull();
+    expect(Buffer.from(glb!.subarray(0, 4)).toString('latin1')).toBe('glTF');
+    const failed = await runSkeletonInThread({ ...capture.manifest, frames: [] }, capture.files, {}, true);
+    expect(failed).toMatchObject({ result: { stage: 'failed' }, glb: null });
+  }, 30_000);
+
   it('a run over its time limit is ended (TIMEOUT)', async () => {
     await expect(runSkeletonInThread(capture.manifest, capture.files, { timeoutMs: 1 })).rejects.toEqual(new SkeletonRunError('TIMEOUT', 'The skeleton run did not finish within 1 ms'));
   }, 30_000);
@@ -43,6 +52,6 @@ describe('OC-12 S7 review finding 1: the skeleton run off the event loop', () =>
     await expect(runner.run(capture.manifest, capture.files)).rejects.toEqual(expect.objectContaining({ code: 'BUSY' }));
     await first;
     expect(runner.running).toBe(false);
-    await expect(runner.run(capture.manifest, capture.files)).resolves.toMatchObject({ stage: 'done' });
+    await expect(runner.run(capture.manifest, capture.files)).resolves.toMatchObject({ result: { stage: 'done' } });
   }, 30_000);
 });

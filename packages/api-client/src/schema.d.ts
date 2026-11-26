@@ -5114,7 +5114,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** OC-12 S7a, test stack only: a guided capture's depth → the measured-skeleton result (stage, fitted and declared sizes in metres, unseen sides, declared-size disagreement, template match). Run in a thread of its own, one at a time, 20 s at most; stores nothing; calls no model. 404 NOT_FOUND for every caller while PRODUCT_DEPTH_CAPTURE_API_ENABLED is false (before authentication); needs the caller's OBJECT_CAPTURE consent (400 OBJECT_CAPTURE_CONSENT_REQUIRED / OUTDATED, before the body is read); 400 MANIFEST_INVALID, CAPTURE_FILE_UNEXPECTED, DEPTH_INVALID, DEPTH_TOO_LARGE (a depth map over 256 × 192), MULTIPART_LIMIT, MULTIPART_INVALID; 413 PAYLOAD_TOO_LARGE (a file over 1 MB); 503 SKELETON_BUSY (another run is going), SKELETON_TIMEOUT; 429 above 10 a minute per account. */
+        /** OC-12 S7a, test stack only: a guided capture's depth → the measured-skeleton result (stage, fitted and declared sizes in metres, unseen sides, declared-size disagreement, template match). Run in a thread of its own, one at a time, 20 s at most; stores nothing; calls no model. 404 NOT_FOUND for every caller while PRODUCT_DEPTH_CAPTURE_API_ENABLED is false (before authentication); needs the caller's OBJECT_CAPTURE consent (400 OBJECT_CAPTURE_CONSENT_REQUIRED / OUTDATED, before the body is read); 400 MANIFEST_INVALID, CAPTURE_FILE_UNEXPECTED, DEPTH_INVALID, DEPTH_TOO_LARGE (a depth map over 256 × 192), MULTIPART_LIMIT, MULTIPART_INVALID; 413 PAYLOAD_TOO_LARGE (a file over 1 MB); 503 SKELETON_BUSY (another run is going), SKELETON_TIMEOUT; 429 above 10 a minute per account. With ?model=glb a done, matching fit also carries its model for the preview (`model: { format: "glb", base64, bytes }`); otherwise there is no `model` key. */
         post: operations["VendorProductCaptureController_skeleton_v1"];
         delete?: never;
         options?: never;
@@ -20488,7 +20488,9 @@ export interface operations {
     };
     VendorProductCaptureController_skeleton_v1: {
         parameters: {
-            query?: never;
+            query: {
+                model: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
