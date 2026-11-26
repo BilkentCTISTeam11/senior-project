@@ -305,7 +305,7 @@ describe('the interior editor at 390 px', () => {
 describe('the pinned elevation (09m2)', () => {
   it('at 390 px the elevation sits in the sticky block, at most 40 % of the screen, and is still there after a zone is selected and the toolbar is used', async () => {
     await mount(true);
-    const sticky = by('storage-sticky');
+    const sticky = by('storage-pin-slot');
     expect(sticky.contains(by('storage-elevation'))).toBe(true);
     await click(by('storage-zone-b1z2'));
     expect(by('storage-zone-panel')).not.toBeNull();

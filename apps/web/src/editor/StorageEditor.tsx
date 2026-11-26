@@ -10,10 +10,11 @@
  * to it, nothing selected is "Tümü" (an edit goes to every bölüm that takes it, the others are skipped and counted). Every scene write is
  * a run action of the kitchen channel (`setStorageRun`, `setRunInterior`, `setModuleConfig`, `setLook`, ...): nothing is written here.
  */
-import { useCallback, useEffect, useId, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { layoutRuns } from '@keyif/scene-engine';
 import { cn } from '../lib/cn';
+import { useMediaQuery } from '../lib/useMediaQuery';
 import { formatPrice } from '../catalog/catalog.api';
 import { glassTintLook, metalLookOf } from './materials';
 import { dimsOf, useEditorStore } from './editor.store';
@@ -69,6 +70,37 @@ export function StorageEditor({ runId, lineOptions, onClose, onNewRun, setNote, 
   const products = useEditorStore((s) => s.products);
   const selectedId = useEditorStore((s) => s.selectedId);
   const [slot, setSlot] = useState<HTMLElement | null>(null);
+  const root = useRef<HTMLDivElement>(null);
+  const [headH, setHeadH] = useState(0);
+  // A phone: the pinned picture, the strip, the tabs and the footer need the tall sheet; the editor opens it (and again when a zone is selected).
+  const phone = useMediaQuery('(max-width: 767px)');
+  const hasSelection = useEditorStore((s) => s.storageSelection !== null);
+  useEffect(() => {
+    if (phone) useEditorStore.getState().setSheetSnap('full');
+  }, [phone, hasSelection]);
+  // The sticky parts and the footer must not cover what is focused or scrolled to (§7.1): the sheet's scroller keeps their heights as scroll padding.
+  // The strip and tabs stick everywhere; the picture only on a phone (a desktop sheet is too short to keep a 360 px picture and a toolbar both in view).
+  useEffect(() => {
+    const scroller = root.current?.closest<HTMLElement>('[data-sheet-content]')?.parentElement;
+    const head = root.current?.querySelector<HTMLElement>('[data-testid="storage-sticky"]');
+    const pin = root.current?.querySelector<HTMLElement>('[data-testid="storage-pin-slot"]');
+    const bottom = root.current?.querySelector<HTMLElement>('[data-testid="storage-footer"]');
+    if (!scroller || !head || !pin || !bottom) return;
+    const apply = () => {
+      setHeadH(head.offsetHeight);
+      scroller.style.scrollPaddingTop = `${head.offsetHeight + (phone ? pin.offsetHeight : 0)}px`;
+      scroller.style.scrollPaddingBottom = `${bottom.offsetHeight + 8}px`;
+    };
+    apply();
+    if (typeof ResizeObserver === 'undefined') return () => undefined;
+    const ro = new ResizeObserver(apply);
+    for (const el of [head, pin, bottom]) ro.observe(el);
+    return () => {
+      ro.disconnect();
+      scroller.style.scrollPaddingTop = '';
+      scroller.style.scrollPaddingBottom = '';
+    };
+  }, [phone]);
   const idBase = useId();
   const tab: StorageTab = tool?.tab ?? 'interior';
   const spec = STORAGE_PRESETS[tool?.preset ?? 'wardrobe-hinged'];
@@ -262,13 +294,13 @@ export function StorageEditor({ runId, lineOptions, onClose, onNewRun, setNote, 
   };
 
   return (
-    <div data-testid="storage-run" data-scope={moduleId ? 'one' : 'all'}>
+    <div ref={root} data-testid="storage-run" data-scope={moduleId ? 'one' : 'all'}>
       <div data-testid="storage-editor" className="contents" />
       <h3 ref={headingRef} tabIndex={-1} className="mb-2 text-[13px] font-medium text-ink-700 outline-none" data-testid="storage-summary-heading">
         {t(`editor.storage.run.${spec.family}`)} · {heightCm !== null ? t('editor.storage.editor.summary', { m: fmtM(wallM), cm: heightCm, count: runChoices?.members ?? members.length }) : ''}
       </h3>
       {/* The sticky block: strip, tabs and (İç düzen) the pinned elevation, which the interior editor portals into `slot`. */}
-      <div className="sticky top-[-0.25rem] z-20 -mx-5 border-b border-ink-200 bg-ink-50 px-5 pb-2 pt-1" data-testid="storage-sticky">
+      <div className="sticky top-[-0.25rem] z-30 -mx-5 bg-ink-50 px-5 pb-2 pt-1" data-testid="storage-sticky">
         <StorageModuleStrip members={strip} value={moduleId} onChange={choose} />
         <div className="mt-1.5">
           <Tabs<StorageTab>
@@ -280,8 +312,14 @@ export function StorageEditor({ runId, lineOptions, onClose, onNewRun, setNote, 
             options={STORAGE_TABS.map((v) => ({ value: v, label: t(`editor.storage.editor.tab.${v}`), testId: `storage-tab-${v}` }))}
           />
         </div>
-        <div ref={setSlot} className={cn('mt-2', tab !== 'interior' && 'hidden')} data-testid="storage-pin-slot" />
       </div>
+      {/* The picture's slot: the interior editor portals its elevation, hint and notice here; pinned under the tabs on a phone only. */}
+      <div
+        ref={setSlot}
+        style={phone ? { top: headH - 4 } : undefined}
+        className={cn('z-20 -mx-5 border-b border-ink-200 bg-ink-50 px-5 pb-2 pt-1 max-md:sticky', tab !== 'interior' && 'hidden')}
+        data-testid="storage-pin-slot"
+      />
       {panel('interior', interiorBody)}
       {panel('look', lookBody)}
       {panel('size', sizeBody)}

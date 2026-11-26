@@ -377,7 +377,7 @@ describe('StorageSheet: the wardrobe editor (09m2)', () => {
     expect(byId('storage-scope-hint').textContent).toBe('Tüm bölümlere uygulanır');
     expect(byId('storage-select-hint').textContent).toBe('Değiştirmek istediğin alana dokun');
     // The elevation lives in the sticky block (it does not scroll away), the sticky footer has the three controls.
-    expect(byId('storage-sticky').contains(byId('storage-elevation'))).toBe(true);
+    expect(byId('storage-pin-slot').contains(byId('storage-elevation'))).toBe(true);
     expect(byId('storage-footer').textContent).toContain('Bitti');
     expect(byId('storage-summary-heading').textContent).toMatch(/Gardırop · [\d.,]+ m · \d+ cm · \d+ bölüm/);
   });
@@ -425,7 +425,7 @@ describe('StorageSheet: the wardrobe editor (09m2)', () => {
     const past = s().past.length;
     await click(zone('b1z1'));
     expect(byId('storage-zone-panel')).not.toBeNull();
-    expect(byId('storage-sticky').contains(byId('storage-elevation'))).toBe(true);
+    expect(byId('storage-pin-slot').contains(byId('storage-elevation'))).toBe(true);
     const n0 = interiorOf(mains()[0]!)!.bays[0]!.zones[0]!.n;
     await click(byId('storage-count-plus'));
     for (const i of mains()) expect(interiorOf(i)!.bays[0]!.zones[0]!.n).toBe(n0! + 1);

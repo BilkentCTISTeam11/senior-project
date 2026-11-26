@@ -254,8 +254,8 @@ export function StorageInteriorEditor({ id, scope = 'one', runId, sectionNo = 1,
   const panelMm = view.ctx.panelMm;
   const envW = config.width * 1000;
   const envH = config.height * 1000;
-  // A phone: the picture stays pinned above the toolbar, so it takes about a third of the screen (never more than 40 %, §5.2).
-  const maxH = phone && typeof window !== 'undefined' ? Math.round(window.innerHeight * 0.34) : MAX_H_DESKTOP;
+  // A phone: the picture stays pinned above the toolbar, so it takes about 30 % of the screen (never more than 40 %, §5.2).
+  const maxH = phone && typeof window !== 'undefined' ? Math.round(window.innerHeight * 0.3) : MAX_H_DESKTOP;
   const fit = Math.min(frameW / envW, maxH / envH);
   const bays = shown.resolved?.bays ?? [];
   const minBayMm = Math.min(...bays.map((b) => (b.x1 - b.x0) / 10), Infinity);

@@ -140,25 +140,25 @@ test('interior editor: zone select, height stepper, add a zone (phone steppers a
   await expect(editor).toHaveAttribute('data-phone', phone ? 'true' : 'false');
   if (phone) {
     // The elevation takes at most 40 % of the viewport height.
-    const frame = await editor.getByTestId('storage-elevation').boundingBox();
+    const frame = await module.getByTestId('storage-elevation').boundingBox();
     expect(frame!.height).toBeLessThanOrEqual(page.viewportSize()!.height * 0.4 + 2);
   }
   const base = await interiorOf(page, first!.id);
   const past = await store<number>(page, 'return s.getState().past.length');
   // Selecting a zone opens what uncovers it (view state) and shows the zone panel.
-  await editor.getByTestId('storage-zone-b1z1').click();
+  await module.getByTestId('storage-zone-b1z1').click();
   const panel = module.getByTestId('storage-zone-panel');
   await expect(panel).toBeVisible();
   await expect.poll(() => openItemIds(page)).toEqual([first!.id]);
   // Add a zone: drop the top shelf zone, then split the hanging zone (its new neighbour above is a shelf zone).
   const zones = async () => (await interiorOf(page, first!.id)).bays[0]!.zones;
-  await editor.getByTestId('storage-zone-b1z3').click();
+  await module.getByTestId('storage-zone-b1z3').click();
   await panel.getByTestId('storage-remove-zone').click();
   await expect.poll(async () => (await zones()).length).toBe(2);
-  await editor.getByTestId('storage-zone-b1z2').click();
+  await module.getByTestId('storage-zone-b1z2').click();
   await panel.getByTestId('storage-add-zone').click();
   await expect.poll(async () => (await zones()).map((z) => z.kind)).toEqual(['DRAWERS', 'HANG', 'SHELVES']);
-  await editor.getByTestId('storage-zone-b1z1').click();
+  await module.getByTestId('storage-zone-b1z1').click();
   // Height stepper: one press changes the zone height by a step; every control is a 44 px target on a phone.
   const plus = panel.getByTestId('storage-height-stepper-plus');
   await plus.scrollIntoViewIfNeeded();
@@ -185,7 +185,7 @@ test('interior editor: zone select, height stepper, add a zone (phone steppers a
     // Desktop: drag the divider above the first zone; the release is one undo step; Escape in a second drag cancels it only.
     const before = await interiorOf(page, first!.id);
     const steps = await store<number>(page, 'return s.getState().past.length');
-    const divider = editor.getByTestId('storage-divider-h-b1-1');
+    const divider = module.getByTestId('storage-divider-h-b1-1');
     await divider.scrollIntoViewIfNeeded();
     const box = (await divider.boundingBox())!;
     const x = box.x + box.width / 2;
@@ -242,8 +242,9 @@ test('09m2 "Tümü": Raf on zone b1z1 changes all four bölüm in one undo step;
   const elevation = sheet.getByTestId('storage-elevation');
   await expect(elevation).toBeInViewport();
   if (phone) expect((await elevation.boundingBox())!.height).toBeLessThanOrEqual(page.viewportSize()!.height * 0.4 + 2);
+  // Pinned on a phone only: scrolling the toolbar into reach never takes the picture away.
   await sheet.getByTestId('storage-add-zone').scrollIntoViewIfNeeded();
-  await expect(elevation).toBeInViewport();
+  if (phone) await expect(elevation).toBeInViewport();
   // One bölüm: only it changes.
   await sheet.getByTestId(`storage-strip-${mains[1]!.id}`).click();
   await expect(sheet.getByTestId('storage-scope-hint')).toHaveText('Sadece 2. bölüm');
@@ -306,7 +307,9 @@ test('"Tavana kadar" and the top box: a 2 m hinged wardrobe offers a 40 cm top b
   await sheet.getByTestId('storage-create').click();
   await expect(sheet.getByTestId('storage-run')).toBeVisible();
   expect((await storageItems(page)).every((i) => i.height === 2)).toBe(true);
-  // Top box: offered on a 2.0 m wardrobe (09i review: the 40 cm box was wrongly refused there).
+  // Top box: offered on a 2.0 m wardrobe (09i review: the 40 cm box was wrongly refused there); 09m2: on the Ölçüler tab, under "Daha fazla seçenek".
+  await sheet.getByTestId('storage-tab-size').click();
+  await sheet.getByTestId('storage-size-more').getByRole('button', { name: 'Daha fazla seçenek' }).click();
   const topBox = sheet.getByRole('radio', { name: '40 cm', exact: true }).last();
   await topBox.scrollIntoViewIfNeeded();
   await topBox.click();
