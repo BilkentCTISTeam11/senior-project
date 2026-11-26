@@ -132,7 +132,7 @@ step bold, done steps tappable (back-navigation), future steps disabled. Sticky 
   - Bookcase: **"Kitaplık"**, **"Alt kapaklı kitaplık"**.
   - Card = a `BAY_PRESETS` key applied to *every bay of every module* (or "Standart" = revision default). Only presets
     for which `presetZones(p, ctx)` is non-null for the main template are shown.
-- Below the grid, muted: "Sonra her bölmeyi tek tek değiştirebilirsin." (You can change each section later.)
+- Below the grid, muted: "Sonra her sütunu tek tek değiştirebilirsin." (You can change each section later.)
 - The ghost shows the chosen preset in 3D with doors drawn open (view state only, `useStorageView` on the ghost is out of
   scope → we show the 2D card only; see §11 R3).
 
@@ -350,7 +350,7 @@ Add (`editor.storage.*`):
 | `flow.stepsLabel` | Adımlar | Steps |
 | `flow.wallTitle` | Dolabın duracağı duvarı seç | Pick the wall for the wardrobe |
 | `flow.interiorTitle` | İçini nasıl kullanacaksın? | How will you use the inside? |
-| `flow.interiorLater` | Sonra her bölmeyi tek tek değiştirebilirsin. | You can change each section later. |
+| `flow.interiorLater` | Sonra her sütunu tek tek değiştirebilirsin. | You can change each section later. |
 | `flow.fit` | {{m}} m duvara {{count}} bölüm | {{count}} sections on a {{m}} m wall |
 | `flow.ready` | Dolabın hazır. İç düzeni buradan değiştirebilirsin. | Your wardrobe is ready. Change the interior here. |
 | `flow.presetSkipped` | {{count}} bölümde bu düzen olmadı; standart bırakıldı. | {{count}} section(s) could not take this layout; left standard. |
@@ -498,7 +498,7 @@ Open questions of rev 2 are closed; the text above is adjusted accordingly.
   "Tavana kadar") gets the smallest declared top box; a card is shown only when at least one module takes the preset (the spec said
   `presetZones` non-null). (3) "Tavana kadar" resolves to 2.59 m on a 2.6 m ceiling (the 4 mm gap, 1 cm step), so the line reads "Yükseklik: 259 cm".
   (4) Standard card name: "Askı + çekmece" for wardrobes, "Standart" otherwise; a TV unit shows only that card plus a note. (5) Step labels
-  truncate on 390 px ("Tür ve…"); the accessible names are complete. (6) The Playwright helper picks "240 cm" for wardrobes by default so older
+  wrap to two lines on a phone ("Tür ve / ölçü"; review: no truncation); the accessible names are complete. (6) The Playwright helper picks "240 cm" for wardrobes by default so older
   specs keep their geometry; the new spec covers the default. (7) Steps 2-4 "Özet" box is replaced by the fit line (step 2) and the summary line (step 4).
 - **Tests:** unit tests in `storageInterior.test.ts`, `storage.tool.store.test.ts`, `StorageSheet.ui.test.tsx`; Playwright `storage-editor.spec.ts`
   26/26 on desktop and mobile. After-screenshots: `CV3-09m-after/` (desktop 1280x800, phone 390x844, steps 1-4).
