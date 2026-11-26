@@ -232,6 +232,18 @@ product's door frames, routed band, grips and real handles "much better". From t
     tube's sound part, never from a twin or a guess. He also asked for part replacement to be switched on in the
     local test stack once the independent review's findings are fixed (0.46 to 0.75 USD a scan from the 10 USD of
     rule 33d).
+39. **The measured-skeleton route, 2026-11-26** (after his partial scan of the same chair, judged 38, nothing applied; the
+    research and options are in `OC-12-measured-skeleton.md`). The owner accepted the new direction and four decisions:
+    (a) **rule 32 and rule 35 change**: a scan and the photos become *measurements*; the model is built from a category
+    template whose parts are fitted to the declared size, the phone's depth and the photos' shapes. "Never rebuild a scan
+    from zero" (32) and "the photo route does not use the scan" (35) no longer bind this route; the refinement layer, the
+    judge, the gate and admin review stay. Rule 19 still holds: nothing visible is invented; an unseen side is closed by the
+    template and labelled "not shot". (b) **Rule 1 exception for experiment D5 only**: one hosted multi-view image-to-3D
+    model may be run on our own chair as a comparison; its output never reaches a vendor, the catalogue or a listing.
+    (c) **8 to 12 USD for experiments D1 to D7**, spend written before each one, stop near 12 USD. (d) **An ARKit depth and
+    camera-pose capture screen on the test stack only.** The owner's hand tests (tape measurements, a scan with the new
+    screen, other people trying it) come last, in one list. The Pro price (999 TL) is not final: costs treat the price as
+    a variable.
 16. **The flow:** add the product, take or upload its photos, the system sorts them and names what is missing, enter
     the measured size, then the model: scan with the phone (matte, organic products) or build from the photos (boxy,
     glossy, mirrored products), with the pre-check proposing which; the model goes to review.
