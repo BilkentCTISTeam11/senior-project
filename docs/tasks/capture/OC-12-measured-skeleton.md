@@ -135,3 +135,112 @@ Synthetic test (`depth.test.ts`): a floor, a cabinet turned 30° and a second bo
 **Open:** with an unseen back the cloud's centre lies nearer the front than the true centre; the fit keeps the declared
 depth there and labels it. Still to come: the template and material choice by Claude, reading the S4 manifest, the
 review renders and the judge (S5b).
+
+## 10. The owner's flow for S4 and S5 (2026-11-26), with the "turn the product" addendum
+
+The owner's flow has five steps (before, during, finish, server, what the vendor sees) and an addendum: the coverage ring
+belongs to the product, and the vendor may turn the product in place. For each item: **now** (S4/S5 in this branch,
+free), **later** (a named stage), or **not as asked** (and why). "Assumption" marks a platform claim not verified here.
+
+### 10.1 Before the shot (phone)
+
+| Item | When | Note |
+| --- | --- | --- |
+| Product and category chosen; the category picks the template and the needed views | now: the data contract carries `templateId` and `requiredViews`; later (S6): the UI | Templates today: `cantilever_chair`, `four_leg_chair`, `box_cabinet`. Any other category goes to the photo route until it has a template. |
+| Device check: LiDAR iPhone, or ARCore Android; otherwise photos + size | now: iOS `isProductDepthCaptureSupported` (S4); later: Android | Android ARCore depth has no published metric accuracy (research 2026-11-26). Android gets photos + the measured size, with no depth fit, until an experiment (D3b) shows its error. |
+| Consent check | now | The existing OBJECT_CAPTURE consent (v2, still a lawyer's draft). Production cannot grant it, so this runs on the test stack only. |
+| Short form: W×D×H if known, against a wall, bottom visible, material hint | now: in the contract; later (S6): the form screen | "Against a wall" closes the back flat (rule 34). "Bottom visible" decides whether the turn mode is offered. The material hint feeds `materialFor`. |
+
+### 10.2 During the shot (phone, live)
+
+| Item | When | Note |
+| --- | --- | --- |
+| Every keyframe stores the photo, LiDAR depth, camera pose and ARKit light estimate | now (S4 contract; `lightEstimate` added) | ARKit `ARFrame.lightEstimate` gives ambient intensity and colour temperature. |
+| Live coverage ring in the **product's** frame (front, left diagonal, side, top, close-up ring) | later (S6), after D4 | It needs the per-frame segmentation and registration of §10.6 running live. The plan is to compute it per keyframe on the phone, not per video frame. |
+| "This side is enough, mark the back not shot" | now (contract field `declaredUnseen`); later: the button | The fit already labels unmeasured ends (`unseenEnds`). |
+| A rough size from depth shown live; asked at once if it differs from the declared size by more than 3 % | later (S6) | The server-side check exists now (`declaredDisagrees`). Live, it needs the segmentation of §10.6 on the phone. |
+| 1–2 close-ups of a thin part, a joint and a material surface | now: contract `role: 'closeup'`; later: the prompt | Close-ups also measure thin parts' thickness from the photo boundary (S5c). |
+| A blurred, dark, glare or reflection frame retaken at once | later (S6) | Uses the existing sharpness score (`ObjectCaptureEvidence.swift`) and the light estimate. Glare detection is an assumption to test (D6). |
+| Optional Haiku missing-view check at the end, after consent | later | The existing leave check (`capture-leave-check.service.ts`) can take the keyframes. |
+
+### 10.3 Finish (phone)
+
+| Item | When | Note |
+| --- | --- | --- |
+| The best 10–20 keyframes chosen; small previews | now (contract: ≤ 40 keyframes stored; selection later) | The existing Laplacian selection can rank them. |
+| Resumable upload; the vendor may leave the screen | later (S6) | The existing evidence outbox (`useEvidenceOutbox.ts`) is the pattern. |
+
+### 10.4 Server
+
+| Item | When | Note |
+| --- | --- | --- |
+| Metric point cloud from depth and poses; floor found and removed; size cross-checked | **now: done in TS** (`fit/depth.ts`, S5a) | The owner named Open3D, which is not needed for this. TypeScript does the back-projection, the floor and the voxel join in milliseconds, with no Python dependency on the server. Open3D (MIT) stays an option for meshing (D6). |
+| Structure choice by Opus, medium effort (template, parts, material per part) | later (S5b; paid: D4) | The prompt and schema are to be written; it reuses the refine call's frames budget. |
+| Fit: part sizes to points and photo boundaries; thin-part thickness from the photo boundary | points: **now** (S1/S1b); photo boundary: later (S5c) | LiDAR is too sparse for 1–2 cm tubes beyond about 1 m (research: about 8 cm dot spacing at 2.5 m). Thickness must come from the image silhouette. |
+| PBR per part from the material list, plus real photo texture on seen faces | presets: **now** (S3); photo texture: later (S5d) | The texture is projected from keyframes chosen for similar light (§10.6.5). |
+| Unseen side: a flat panel if against a wall; else template + "not shot" label | label: **now**; wall panel: later (S5b) | — |
+| Checks: size error, photo-boundary agreement, judge score; below the threshold, the vendor is told why | size: now; boundary and judge: later (paid, D4/D5) | The judge and gate are unchanged (OC-08, OC-11). |
+| Admin review and publishing | unchanged | — |
+
+### 10.5 What the vendor sees
+
+The progress line ("Ölçüldü → Parçalar çıkarıldı → Malzeme → Kontrol"), the result card (model, found sizes, labels like
+"arkası çekilmedi"), one concrete request instead of a full re-shoot ("sağ yandan bir fotoğraf daha"), "Gerçek ölçekte
+önizle" and "Onaya gönder": all **later (S6)**. Every new sentence is held until the owner reads it (rule 29).
+
+**Time and cost targets.** 3–5 min on the phone and 2–5 min on the server are achievable: the fit runs in ≤ 0.3 s
+(measured) and the cloud in milliseconds; the Opus calls set the wait. 0.7–1.6 USD per model matches the S2 model
+(0.67 typical / 1.82 worst).
+
+### 10.6 Addendum: turning the product in place
+
+1. **The ring belongs to the product.** Each keyframe's product is cut from its background: the depth above the floor,
+   joined to the product (`isolateProduct`, S5a), so floor, wall and nearby furniture drop out. Each new view is then
+   registered to the earlier keyframes' product. Which face was seen is then computed in the product's own frame.
+   - **Now:** the per-keyframe cut and the product frame (`toProductFrame`).
+   - **Later (S5e):** registration of passes by point-to-plane ICP on the cut clouds, started from the footprint's
+     least-area rectangle. It is written in TS, with no new dependency.
+2. **The "I turned the product" mode.** The vendor taps, or the app detects it, and a new pass starts.
+   - Passes are joined by at least 25–30 % overlap. If registration fails, the app asks for one bridging keyframe, not a
+     re-shoot.
+   - **Why we must do this ourselves:** ARKit tracks the *world*. When the product turns, the camera poses stay in room
+     coordinates, so each pass needs its own product-to-room transform, found by registration. ARKit's object tracking
+     (`ARReferenceObject`) detects a pre-scanned object and does not help here (assumption: not tested).
+   - **Apple Object Capture** supports flipping between passes (WWDC23 session 10191). Our capture switched it off on
+     purpose (fixed-product mode, `ObjectCaptureModel.swift:169`). Its flip registration is Apple's and not exposed, so it
+     cannot feed our product frame.
+   - **When:** later (S5e registration, then S6 UI), after D4 shows registration works on our chair.
+3. **A laid-down product's bottom fills the unseen side.** Once registered, the bottom points enter the same product-frame
+   cloud. The fit then measures `bottom` and drops its "not shot" label. **Later**, with 2.
+4. **Size stays metric from each keyframe's depth.** Registration is rigid (rotation and translation only, no scale), so
+   turning cannot move the size. A test will assert it: a synthetic cabinet turned 90° between two passes must give the
+   same size within 2 mm. **Later**, with 2.
+5. **Light changes when the product turns.** Texture is taken from keyframes of similar light: ARKit ambient intensity
+   within ±20 % and colour temperature within ±500 K of the pass that shows the face (thresholds to be measured in D6).
+   The geometry uses all keyframes. **Later (S5d).**
+   - A heavy or fixed product keeps the walk-around mode, which is today's world-pose path and needs no registration.
+   - A plain surface without pattern registers by depth shape and boundary (ICP), not by image features.
+   - **Risk:** a symmetric plain box can register 180° wrong. Image features or the declared orientation break the tie,
+     and a failed check asks for the bridging keyframe.
+
+### 10.7 Risks and the experiments that settle them (budget 8–12 USD; spent so far 0 USD)
+
+| Risk | Experiment | Measured | Pass | Cost |
+| --- | --- | --- | --- | --- |
+| iPhone LiDAR size error on our products | D3 (S4 screen, the owner's chair and cabinet) | size from depth vs tape (D1) | ≤ 1 cm or ≤ 2 % per axis | 0 USD |
+| Android depth | D3b (an ARCore phone, if available) | same | same; else Android stays photos + size | 0 USD |
+| Registration of turned passes (plain surfaces, symmetry) | D4 (two passes, product turned 90°) | rotation error, size change between passes | ≤ 3°, ≤ 2 mm | 0 USD |
+| Template and material choice by Opus | D4b (S5b on D3's keyframes) | the right template and parts; materials vs the owner's list | right on 6/6 products | ≈2–4 USD |
+| Thin-part thickness from photo boundaries | D5c (close-ups of the chair's tubes) | radius vs caliper | ≤ 2 mm | 0 USD |
+| Light and glare for texture | D6 (keyframes across turns) | texture seams, colour difference between passes | ΔE ≤ 5 between accepted frames | 0 USD |
+| Generative comparison only (rule 39b) | D5 | same metrics | comparison only; never shipped | ≈1–2 USD |
+| Today's route baseline | D2 | size error, judge, refine applied | baseline | ≈2–6 USD |
+
+Running total, written before each paid experiment: **0 USD spent of 8–12 USD**. Cumulative spend outside these
+experiments is listed in the session report; the 58.07 USD subscription estimate is not spend and is not counted.
+
+### 10.8 Order
+
+S5b (recorded input: the stored 2026-11-16 chair mesh as a point cloud, fitted; Blender renders of the fitted GLB) →
+S4 finished on the test stack (the screen; its contract here) → S5c photo boundaries → S5e registration → S6 vendor UI →
+D2–D6 → the owner's hand tests in one list (D1 tape, the new screen, other people trying it, D7).
