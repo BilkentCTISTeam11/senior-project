@@ -7,6 +7,7 @@ import {
   HttpCode,
   Injectable,
   type NestInterceptor,
+  type NestMiddleware,
   PayloadTooLargeException,
   Post,
   UploadedFiles,
@@ -22,7 +23,7 @@ import { Roles } from '../common/decorators/roles.decorator';
 import { Role } from '../generated/prisma/client';
 import { ThrottlePerUser } from '../rate-limit/per-user-throttle';
 import { VendorScoped } from '../tenancy/tenant.guard';
-import { type CaptureUpload, ProductCaptureService } from './product-capture.service';
+import { CAPTURE_DISABLED, type CaptureUpload, ProductCaptureService } from './product-capture.service';
 
 /** A depth map of 256 × 192 Float32 is 192 KiB; 1 MiB leaves room for a larger sensor. */
 export const CAPTURE_MAX_FILE_BYTES = 1024 * 1024;
@@ -61,14 +62,18 @@ export function captureMulterError(error: unknown): Error {
   }
 }
 
-/** 404 while `PRODUCT_DEPTH_CAPTURE_API_ENABLED` is false, before the body is read. */
+/**
+ * Review finding 3: 404 NOT_FOUND while `PRODUCT_DEPTH_CAPTURE_API_ENABLED` is false, for every caller. A middleware, so it
+ * runs before every guard (token, role, the tenant guard's database read, both throttles) and before the body is read:
+ * with the switch off nobody can tell the route from one that does not exist, and a call costs nothing.
+ */
 @Injectable()
-export class ProductCaptureGateInterceptor implements NestInterceptor {
+export class ProductCaptureOffMiddleware implements NestMiddleware {
   constructor(private readonly captures: ProductCaptureService) {}
 
-  intercept(_context: ExecutionContext, next: CallHandler): Observable<unknown> {
-    this.captures.assertEnabled();
-    return next.handle();
+  use(_req: Request, res: Response, next: () => void): void {
+    if (this.captures.enabled) return next();
+    res.status(404).json({ statusCode: 404, ...CAPTURE_DISABLED });
   }
 }
 
@@ -104,7 +109,7 @@ export class VendorProductCaptureController {
   @HttpCode(200)
   @Throttle({ default: { limit: 2 * SKELETON_PER_MINUTE, ttl: 60_000 } })
   @ThrottlePerUser(SKELETON_PER_MINUTE, 60_000)
-  @UseInterceptors(ProductCaptureGateInterceptor, ProductCaptureFilesInterceptor)
+  @UseInterceptors(ProductCaptureFilesInterceptor)
   @ApiConsumes('multipart/form-data')
   @ApiBody({
     schema: {
@@ -119,8 +124,10 @@ export class VendorProductCaptureController {
   @ApiOperation({
     summary:
       'OC-12 S7a, test stack only: a guided capture\'s depth → the measured-skeleton result (stage, fitted and declared sizes in metres, unseen sides, ' +
-      'declared-size disagreement, template match). Synchronous; stores nothing; calls no model. 404 while PRODUCT_DEPTH_CAPTURE_API_ENABLED is false; ' +
-      '400 MANIFEST_INVALID, CAPTURE_FILE_UNEXPECTED, DEPTH_INVALID, MULTIPART_LIMIT, MULTIPART_INVALID; 413 PAYLOAD_TOO_LARGE (a file over 1 MB); ' +
+      'declared-size disagreement, template match). Run in a thread of its own, one at a time, 20 s at most; stores nothing; calls no model. ' +
+      '404 NOT_FOUND for every caller while PRODUCT_DEPTH_CAPTURE_API_ENABLED is false (before authentication); ' +
+      '400 MANIFEST_INVALID, CAPTURE_FILE_UNEXPECTED, DEPTH_INVALID, DEPTH_TOO_LARGE (a depth map over 256 × 192), MULTIPART_LIMIT, MULTIPART_INVALID; ' +
+      '413 PAYLOAD_TOO_LARGE (a file over 1 MB); 503 SKELETON_BUSY (another run is going), SKELETON_TIMEOUT; ' +
       `429 above ${SKELETON_PER_MINUTE} a minute per account.`,
   })
   @ApiOkResponse({ description: 'The SkeletonResult (packages/photo-model/src/fit/skeleton.ts)' })

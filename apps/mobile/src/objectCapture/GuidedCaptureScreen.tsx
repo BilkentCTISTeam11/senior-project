@@ -82,6 +82,9 @@ export function GuidedCaptureScreen() {
   const [consentBusy, setConsentBusy] = useState(false);
   const [skeleton, setSkeleton] = useState<SkeletonResult | null>(null);
   const [skeletonError, setSkeletonError] = useState<string | null>(null);
+  // Review finding 2: the measurement of the latest capture only. A new capture or a newer measurement makes an older
+  // reply stale, and a stale reply is dropped (it never shows under another capture).
+  const measurement = useRef(0);
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const enabled = productDepthCaptureEnabled() && isProductDepthCaptureSupported() && guidedCaptureAvailable();
@@ -98,20 +101,23 @@ export function GuidedCaptureScreen() {
   const measure = async (captureId: string) => {
     const source = productCaptureFileSource();
     if (!ownerKey || !source) return;
+    const id = ++measurement.current;
+    const current = () => mounted.current && measurement.current === id;
     setSkeleton(runningSkeleton()); setSkeletonError(null);
     try {
       const manifest = await readProductDepthManifest(ownerKey, captureId);
       if (!manifest) throw new Error('MANIFEST_INVALID');
       const answer = await requestSkeletonResult(manifest, await source(ownerKey, captureId));
-      if (mounted.current) setSkeleton(answer);
+      if (current()) setSkeleton(answer);
     } catch {
-      if (mounted.current) { setSkeleton(runningSkeleton('failed')); setSkeletonError(t('objectCapture.skeleton.requestFailed')); }
+      if (current()) { setSkeleton(runningSkeleton('failed')); setSkeletonError(t('objectCapture.skeleton.requestFailed')); }
     }
   };
 
   const run = async (running: Running, launch: () => Promise<GuidedCaptureResult>) => {
     if (busy) return;
     setBusy(true); setError(null); setResult(null); setSkeleton(null); setSkeletonError(null);
+    measurement.current += 1;
     const controller = new GuidedController(shotPlan(running.templateId), running.progress, {
       t: (key, options) => t(key, options), hints: running.hints, now: () => Date.now(),
       setLine: (line, progress, notShotEnabled) => { void setGuidedLine(line, progress, notShotEnabled).catch(() => undefined); },

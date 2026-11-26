@@ -11,6 +11,7 @@ export * from './looks.js';
 export * from './photos.js';
 export * from './rectify.js';
 export * from './run-in-thread.js';
+export * from './run-skeleton-in-thread.js';
 export * from './sheet.js';
 export * from './swatch.js';
 export * from './views.js';

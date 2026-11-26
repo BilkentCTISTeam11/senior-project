@@ -140,6 +140,12 @@ describe('OC-12 S7 E1: the server contract, on the shared fixture (packages/phot
   it.each(invalid.map((c) => [c.name, c] as const))('refuses: %s', (_name, c) => {
     expect(parseSkeletonResult(mutated(c))).toBeNull();
   });
+  it('review 5: the core\'s own output for the synthetic cabinet (skeleton-result.synthetic.json, pinned by the core test) passes and asks for right', () => {
+    const synthetic = JSON.parse(readFileSync(resolve(FIXTURES, 'skeleton-result.synthetic.json'), 'utf8')) as unknown;
+    expect(parseSkeletonResult(synthetic)).toEqual(synthetic);
+    expect(singleRequest(parseSkeletonResult(synthetic)!)).toEqual({ kind: 'photo', side: 'right' });
+  });
+
   it('the shared fixture asks for one right photo (E3 on the phone side) and the running cards pass the reader', () => {
     expect(singleRequest(parseSkeletonResult(valid)!)).toEqual({ kind: 'photo', side: 'right' });
     expect(parseSkeletonResult(runningSkeleton())).toEqual(runningSkeleton());

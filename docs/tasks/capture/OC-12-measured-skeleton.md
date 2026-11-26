@@ -799,6 +799,37 @@ device is unproven.
    - The server does not check its own answer against the contract; an extent over 10 m would make the phone refuse a 200.
    - `templateMatch: true` on failed results means nothing.
 
+**Review fixes (one commit after 31b56e54).** Each fix has a test that fails without it. Two of them were checked by
+undoing the fix: the stale-reply test and the 404 test both fail.
+1. **The core runs off the event loop.**
+   - `run-skeleton-in-thread.ts` runs it in a `worker_threads` thread (`skeleton-thread.ts`), one run at a time.
+     The next run is refused with 503 `SKELETON_BUSY`. A run over 20 s, or out of memory, gets 503 `SKELETON_TIMEOUT`.
+   - A depth map over 256 × 192 is refused before any pixel is read, with 400 `DEPTH_TOO_LARGE`.
+   - At most 12 such frames (0.59 M pixels) make the cloud.
+   - Thinning the pixels instead was tried first and dropped: at step 2 a 30-frame capture kept 144 product points, so
+     the 2 cm voxels lost their neighbours.
+   - Tests:
+     - the thread answers exactly what the core answers in process;
+     - the event loop keeps turning while it runs, and a second request is answered meanwhile;
+     - BUSY, TIMEOUT, DEPTH_INVALID and DEPTH_TOO_LARGE are each covered;
+     - 60 frames → 48 used, still fitted within 1 cm.
+   - Review suspicion S1: the core checks its own answer against the contract and answers `failed`/`measured` when it
+     does not pass.
+2. **The screen drops a stale reply.** A request id: a new capture or a newer measurement makes an older reply stale.
+   Test: a reply that comes after a second capture started is not shown.
+3. **The 404 gate is a middleware.** While the switch is off it answers 404 for every caller (no token, wrong role, any
+   vendor) before any guard runs and before the database is read. Decision: with the switch off, the route must look
+   absent.
+4. **Test gaps filled.**
+   - E4: a fit that throws → `failed` at `parts` (seam `deps.fit`); a product with 0 < points < 200.
+   - E1: the core's synthetic output is pinned in `skeleton-result.synthetic.json` and parsed by the phone.
+   - E5:
+     - 401 `AUTH_REQUIRED` and `TOKEN_INVALID`;
+     - 403 `ROLE_FORBIDDEN`, `VENDOR_NOT_APPROVED` and `VENDOR_MEMBERSHIP_ENDED`, through the real JWT, role and tenant
+       guards;
+     - the FormData's parts and their order;
+     - the phone's deadline now also covers reading the body.
+
 **Also open:**
 - `packages/api-client/openapi.json` was not regenerated: the export script loads the root `.env`, which this run does not
   read.

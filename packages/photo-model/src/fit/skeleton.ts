@@ -49,10 +49,40 @@ export const SKELETON_TEMPLATE: Readonly<Record<CaptureTemplateId, FitTemplateId
 
 /** Fewer product points than this is "not measured". */
 export const SKELETON_MIN_POINTS = 200;
+/**
+ * Review finding 1 (S7a): the largest depth map one frame may have, ARKit's `sceneDepth` (256 × 192). A larger one is
+ * refused before any pixel is read (`DEPTH_TOO_LARGE`): a 1 MB file of 512 × 512 Float32 was measured at 24 s for 40 frames.
+ */
+export const SKELETON_MAX_FRAME_DEPTH_PIXELS = 256 * 192;
+/**
+ * At most this many depth pixels are back-projected: the view frames with depth are taken in capture order (the planned
+ * views come first) until the next would pass it; the rest are not used. 40 frames of 256 × 192 (1.97 M pixels) were
+ * measured at 4.1 s and 1.18 GB; 12 such frames is 0.59 M. Every pixel of a used frame is kept: thinning the pixels
+ * instead (every 2nd or 3rd) broke the product's isolation (2 cm voxels lose their neighbours; measured in the S7 tests).
+ */
+export const SKELETON_MAX_PROJECTED_PIXELS = 12 * 256 * 192;
 
-/** A depth or confidence file whose length does not match the size the manifest gives it (the route answers 400). */
+/**
+ * A depth or confidence file whose length does not match the size the manifest gives it (`DEPTH_INVALID`), or a depth
+ * map larger than `SKELETON_MAX_FRAME_DEPTH_PIXELS` (`DEPTH_TOO_LARGE`). The route answers 400 with the code.
+ */
 export class CaptureDepthError extends Error {
-  readonly code = 'DEPTH_INVALID';
+  constructor(message: string, readonly code: 'DEPTH_INVALID' | 'DEPTH_TOO_LARGE' = 'DEPTH_INVALID') {
+    super(message);
+    this.name = 'CaptureDepthError';
+  }
+}
+
+/** How many of these frames (pixels each, in order) are used: as many as fit under the cap, at least one. */
+export function skeletonFramesWithin(pixels: readonly number[], cap = SKELETON_MAX_PROJECTED_PIXELS): number {
+  let total = 0;
+  let count = 0;
+  for (const p of pixels) {
+    if (count > 0 && total + p > cap) break;
+    total += p;
+    count += 1;
+  }
+  return count;
 }
 
 export interface SkeletonRun {
@@ -61,6 +91,13 @@ export interface SkeletonRun {
   report: FitReport | null;
   /** The product points the fit was given. */
   pointCount: number;
+  /** The depth frames the cloud was made from (`skeletonFramesWithin`). */
+  framesUsed: number;
+}
+
+/** Test seam: the fit to run (default `fit`). */
+export interface SkeletonDeps {
+  fit?: typeof fit;
 }
 
 const SIDES: readonly CaptureSide[] = ['front', 'back', 'left', 'right', 'top', 'bottom'];
@@ -78,22 +115,27 @@ function extent(cloud: ProductCloud): SkeletonSize | null {
  * The result of a capture. Throws `CaptureDepthError` when a depth or confidence file has the wrong length; every other
  * problem is a `failed` result. Only view frames (planned or manual) make the cloud: a close-up's depth is of a detail.
  */
-export function skeletonResultOf(manifest: CaptureManifest, bytes: CaptureFileBytes): SkeletonRun {
+export function skeletonResultOf(manifest: CaptureManifest, bytes: CaptureFileBytes, deps: SkeletonDeps = {}): SkeletonRun {
   const base = {
     fitted: null, declared: manifest.declared, unseen: [], declaredUnseen: [...manifest.declaredUnseen],
     bottomVisible: manifest.bottomVisible, declaredDisagrees: false, templateMatch: true,
   };
+  let framesUsed = 0;
   const failed = (failedAt: SkeletonStep, pointCount = 0, report: FitReport | null = null): SkeletonRun =>
-    ({ result: { stage: 'failed', failedAt, ...base }, report, pointCount });
+    ({ result: { stage: 'failed', failedAt, ...base }, report, pointCount, framesUsed });
 
+  const views = { ...manifest, frames: manifest.frames.filter((frame) => frame.role === 'view') };
+  const large = views.frames.find((frame) => frame.depth && frame.depth.width * frame.depth.height > SKELETON_MAX_FRAME_DEPTH_PIXELS);
+  if (large) throw new CaptureDepthError(`${large.depth!.file} is larger than ${SKELETON_MAX_FRAME_DEPTH_PIXELS} pixels`, 'DEPTH_TOO_LARGE');
   let frames: DepthFrame[];
   try {
-    const views = { ...manifest, frames: manifest.frames.filter((frame) => frame.role === 'view') };
     frames = captureDepthFrames(views, bytes).map((entry) => entry.frame);
   } catch (error) {
     throw new CaptureDepthError(error instanceof Error ? error.message : 'A depth file is invalid');
   }
   if (frames.length === 0) return failed('measured');
+  framesUsed = skeletonFramesWithin(frames.map((frame) => frame.depthWidth * frame.depthHeight));
+  frames = frames.slice(0, framesUsed);
 
   let cloud: ProductCloud;
   try {
@@ -107,23 +149,23 @@ export function skeletonResultOf(manifest: CaptureManifest, bytes: CaptureFileBy
 
   let report: FitReport;
   try {
-    report = fit(SKELETON_TEMPLATE[manifest.templateId], { declared, points: cloud.points, opts: { materialHints: manifest.materialHints } });
+    report = (deps.fit ?? fit)(SKELETON_TEMPLATE[manifest.templateId], { declared, points: cloud.points, opts: { materialHints: manifest.materialHints } });
   } catch {
     return failed('parts', cloud.points.length);
   }
   const templateMatch = report.boundSaturated.length === 0;
-  return {
-    result: {
+  const done: SkeletonResult = {
       ...base,
-      stage: 'done',
+      stage: 'done' as const,
       fitted: templateMatch ? { width: report.size.width.fitted, depth: report.size.depth.fitted, height: report.size.height.fitted } : null,
       unseen: SIDES.filter((side) => side !== 'bottom' && report.unseen.includes(side)),
       declaredDisagrees: manifest.declared !== null && report.declaredDisagrees,
       templateMatch,
-    },
-    report,
-    pointCount: cloud.points.length,
   };
+  // Review suspicion S1: the answer is checked against the contract the phone reads (a size over 10 m, say a wall taken
+  // for the product, would be refused there); an answer outside it is "not measured".
+  if (!skeletonResultValue(done)) return failed('measured', cloud.points.length, report);
+  return { result: done, report, pointCount: cloud.points.length, framesUsed };
 }
 
 // MARK: - The contract's reader (the phone's rules; tested on the shared fixture)

@@ -63,6 +63,7 @@ describe('OC-12 S7 E1/E5: the phone client of the skeleton route', () => {
 
   it('posts the manifest and the files with the token and returns the parsed result', async () => {
     const fetch = jest.fn(async () => answer(200, RESULT));
+    const append = jest.spyOn(FormData.prototype, 'append');
     const result = await requestSkeletonResult(manifest, FILES.slice(0, 3), { fetch, token: async () => 'test-token' });
     expect(result).toEqual(RESULT);
     const [url, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
@@ -70,6 +71,21 @@ describe('OC-12 S7 E1/E5: the phone client of the skeleton route', () => {
     expect(init.method).toBe('POST');
     expect(init.headers).toEqual({ Authorization: 'Bearer test-token' });
     expect(init.body).toBeInstanceOf(FormData);
+    // Review nit 7: the manifest first, then exactly the three files the source has for view frames.
+    // (React Native's FormData takes `{ uri, name, type }`; the test environment's does not, so the calls are read.)
+    const calls = append.mock.calls as unknown as [string, unknown][];
+    expect(calls.map(([field]) => field)).toEqual(['manifest', 'files', 'files', 'files']);
+    expect(JSON.parse(calls[0]![1] as string)).toEqual(manifest);
+    expect(calls.slice(1).map(([, file]) => file)).toEqual(FILES.slice(0, 3).map((f) => ({ uri: f.uri, name: f.name, type: 'application/octet-stream' })));
+  });
+
+  it('review nit 8: the deadline covers reading the body too', async () => {
+    const fetch = jest.fn(async (_url: string, init: RequestInit) => ({
+      ok: true, status: 200,
+      json: () => new Promise((_resolve, reject) => { init.signal!.addEventListener('abort', () => reject(new Error('aborted'))); }),
+    }) as unknown as Response);
+    await expect(requestSkeletonResult(manifest, [], { fetch: fetch as never, token: async () => 't', timeoutMs: 5 }))
+      .rejects.toEqual(new SkeletonRequestError('TIMEOUT', 0));
   });
 
   it.each([
@@ -141,6 +157,25 @@ describe('OC-12 S7 E6: the card on the guided screen', () => {
     await waitFor(() => expect(screen.getByTestId('guided-result')).toBeTruthy());
     expect(fetch).not.toHaveBeenCalled();
     expect(screen.queryByTestId('skeleton-result')).toBeNull();
+  });
+
+  it('review finding 2: a reply that comes after a new capture started is dropped (never shown under the new one)', async () => {
+    const native = nativeModule();
+    jest.mocked(requireOptionalNativeModule).mockReturnValue(native);
+    let reply!: (value: Response) => void;
+    jest.spyOn(globalThis, 'fetch').mockImplementation(() => new Promise<Response>((done) => { reply = done; }));
+    const screen = await wrap();
+    await fireEvent.press(screen.getByTestId('guided-start'));
+    await waitFor(() => expect(screen.getByTestId('skeleton-step-measured').props.children).toBe('Ölçüldü (sürüyor)'));
+    // The first capture's measurement is still waiting; a second capture starts and is paused.
+    native.startProductDepthCapture.mockResolvedValueOnce({ status: 'paused', captureId: CAPTURE_ID, frameCount: 2, endReason: 'paused' } as never);
+    await fireEvent.press(screen.getByTestId('guided-start'));
+    await waitFor(() => expect(screen.getByTestId('guided-result').props.children).toBe('Ara verildi: 2 kare. Kaldığın yerden devam edebilirsin.'));
+    expect(screen.queryByTestId('skeleton-result')).toBeNull();
+    reply(answer(200, RESULT));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByTestId('skeleton-result')).toBeNull();
+    expect(screen.queryByTestId('skeleton-title')).toBeNull();
   });
 
   it('a paused capture is not measured', async () => {

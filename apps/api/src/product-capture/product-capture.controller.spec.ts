@@ -1,126 +1,183 @@
-import { type INestApplication } from '@nestjs/common';
+import { Global, type INestApplication, Module } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
+import { JwtService } from '@nestjs/jwt';
 import { Test } from '@nestjs/testing';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { PassThrough } from 'node:stream';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { skeletonResultValue } from '@keyif/photo-model';
+import { SkeletonRunError, skeletonResultValue, type SkeletonRunner } from '@keyif/photo-model';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { RolesGuard } from '../auth/guards/roles.guard';
 import { ROLES_KEY } from '../common/decorators/roles.decorator';
 import { HttpExceptionFilter } from '../common/http-exception.filter';
 import { AppConfigService } from '../config/app-config.service';
+import { PrismaService } from '../prisma/prisma.service';
 import { PerUserRateCounter } from '../rate-limit/per-user-throttle';
-import { VENDOR_SCOPED_KEY } from '../tenancy/tenant.guard';
-import {
-  CAPTURE_MAX_FILE_BYTES, ProductCaptureGateInterceptor, SKELETON_PER_MINUTE, VendorProductCaptureController,
-} from './product-capture.controller';
-import { ProductCaptureService } from './product-capture.service';
+import { TenantGuard, VENDOR_SCOPED_KEY } from '../tenancy/tenant.guard';
+import { CAPTURE_MAX_FILE_BYTES, SKELETON_PER_MINUTE, VendorProductCaptureController } from './product-capture.controller';
 import { ProductCaptureModule } from './product-capture.module';
+import { defaultSkeletonRunner, ProductCaptureService, SKELETON_RUNNER } from './product-capture.service';
 
 /** The shared manifest v2 fixture: frames 0 (depth + confidence, 256 × 192) and 2 (depth only), frame 1 a close-up without depth. */
 const MANIFEST = readFileSync(resolve(__dirname, '../../../../packages/photo-model/src/fit/__fixtures__/capture-manifest-v2.json'), 'utf8');
 const W = 256, H = 192;
 /** A flat wall 1 m in front of the camera: depth everywhere. The wall is taken for the product and fits no chair (§12.4). */
-const depth = () => { const b = Buffer.alloc(W * H * 4); for (let i = 0; i < W * H; i++) b.writeFloatLE(1, i * 4); return b; };
-const conf = () => Buffer.alloc(W * H, 2);
+const depth = (w = W, h = H) => { const b = Buffer.alloc(w * h * 4); for (let i = 0; i < w * h; i++) b.writeFloatLE(1, i * 4); return b; };
+const conf = (w = W, h = H) => Buffer.alloc(w * h, 2);
+const SECRET = 'test-access-secret-at-least-32-characters-long';
+const ROUTE = '/vendor/product-captures/skeleton';
 
-describe('OC-12 S7a E5: POST vendor/product-captures/skeleton', () => {
+describe('OC-12 S7a E5: POST vendor/product-captures/skeleton, through the real JWT, role and tenant guards', () => {
   let app: INestApplication;
-  const state = { enabled: true };
+  const state = { enabled: true, vendorStatus: 'APPROVED' as string, member: true };
   let clock = 0;
-  let captures: ProductCaptureService;
+  const jwt = new JwtService();
+  const findUser = vi.fn(async () => ({ deletedAt: null, status: 'ACTIVE', suspendedUntil: null }));
+  const findMember = vi.fn(async () => (state.member ? { vendorId: 'v', role: 'MEMBER', vendor: { status: state.vendorStatus } } : null));
+  // The real runner (a real thread from the built package) unless a test sets `fake`.
+  const real = defaultSkeletonRunner();
+  let fake: SkeletonRunner | null = null;
+  const runner: SkeletonRunner = { get running() { return (fake ?? real).running; }, run: (m, f) => (fake ?? real).run(m, f) };
+  const token = (role = 'VENDOR_USER') => jwt.sign({ sub: 'u', email: 'v@example.test', role, typ: 'access' }, { secret: SECRET });
+
+  @Global()
+  @Module({
+    providers: [
+      { provide: AppConfigService, useValue: { get productDepthCaptureApiEnabled() { return state.enabled; }, isProduction: false, jwt: { accessSecret: SECRET }, get: (key: string) => key === 'RATE_LIMIT_ENABLED' } },
+      { provide: PrismaService, useValue: { user: { findUnique: findUser }, vendorMember: { findUnique: findMember } } },
+      { provide: JwtService, useValue: jwt },
+      { provide: PerUserRateCounter, useValue: new PerUserRateCounter(() => clock) },
+    ],
+    exports: [AppConfigService, PrismaService, JwtService, PerUserRateCounter],
+  })
+  class TestInfra {}
 
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({
-      controllers: [VendorProductCaptureController],
-      providers: [
-        ProductCaptureService,
-        {
-          provide: AppConfigService,
-          useValue: { get productDepthCaptureApiEnabled() { return state.enabled; }, isProduction: false, get: (key: string) => key === 'RATE_LIMIT_ENABLED' },
-        },
-        { provide: PerUserRateCounter, useValue: new PerUserRateCounter(() => clock) },
-      ],
-    }).compile();
-    captures = moduleRef.get(ProductCaptureService);
+      imports: [TestInfra, ProductCaptureModule],
+      providers: [{ provide: APP_GUARD, useClass: JwtAuthGuard }, { provide: APP_GUARD, useClass: RolesGuard }, { provide: APP_GUARD, useClass: TenantGuard }],
+    }).overrideProvider(SKELETON_RUNNER).useValue(runner).compile();
     app = moduleRef.createNestApplication({ logger: false });
     app.useGlobalFilters(new HttpExceptionFilter());
-    app.use((req: { user?: unknown; vendorId?: string }, _res: unknown, next: () => void) => { req.user = { id: 'u', role: 'VENDOR_USER' }; req.vendorId = 'v'; next(); });
     await app.listen(0, '127.0.0.1');
   });
   afterAll(async () => { await app.close(); });
-  beforeEach(() => { state.enabled = true; clock += 61_000; vi.restoreAllMocks(); });
+  beforeEach(() => { Object.assign(state, { enabled: true, vendorStatus: 'APPROVED', member: true }); fake = null; clock += 61_000; findUser.mockClear(); findMember.mockClear(); });
 
-  const post = (manifest: string | null, files: [string, Buffer][] = [['000.depth', depth()], ['000.conf', conf()], ['002.depth', depth()]], field = 'files') => {
-    let r = request(app.getHttpServer()).post('/vendor/product-captures/skeleton');
+  const post = (manifest: string | null, files: [string, Buffer][] = [['000.depth', depth()], ['000.conf', conf()], ['002.depth', depth()]], auth: string | null = token()) => {
+    let r = request(app.getHttpServer()).post(ROUTE);
+    if (auth) r = r.set('Authorization', `Bearer ${auth}`);
     if (manifest !== null) r = r.field('manifest', manifest);
-    for (const [name, bytes] of files) r = r.attach(field, bytes, name);
+    for (const [name, bytes] of files) r = r.attach('files', bytes, name);
     return r;
   };
 
-  it('is authorised for vendor users of an approved vendor', () => {
+  it('is declared for vendor users of an approved vendor; the module provides no storage, database or AI service', () => {
     expect(Reflect.getMetadata(ROLES_KEY, VendorProductCaptureController)).toEqual(['VENDOR_USER']);
     expect(Reflect.getMetadata(VENDOR_SCOPED_KEY, VendorProductCaptureController)).toEqual({ access: 'approved' });
+    const providers = Reflect.getMetadata('providers', ProductCaptureModule) as { provide?: unknown }[];
+    expect(providers.map((p) => (typeof p === 'function' ? p : p.provide))).toEqual([ProductCaptureService, SKELETON_RUNNER]);
+    expect(Reflect.getMetadata('imports', ProductCaptureModule) ?? []).toEqual([]);
   });
 
-  it('the module provides no storage, database or AI service', () => {
-    const providers = (Reflect.getMetadata('providers', ProductCaptureModule) as unknown[]) ?? [];
-    const imports = (Reflect.getMetadata('imports', ProductCaptureModule) as unknown[]) ?? [];
-    expect(providers).toEqual([ProductCaptureService]);
-    expect(imports).toEqual([]);
-  });
-
-  it('200: a valid capture answers the SkeletonResult contract (a flat wall: done, template does not match, no sizes sent)', async () => {
+  it('200 from the real thread: the SkeletonResult contract (a flat wall: done, template does not match, no sizes sent)', async () => {
     const res = await post(MANIFEST);
     expect(res.status).toBe(200);
     expect(skeletonResultValue(res.body)).toEqual(res.body);
     expect(res.body).toMatchObject({ stage: 'done', templateMatch: false, fitted: null, declared: { width: 0.52, depth: 0.58, height: 0.82 }, declaredUnseen: ['back'] });
+  }, 30_000);
+
+  it('review 3: while the switch is off, 404 NOT_FOUND for every caller (no token, wrong role, any vendor) before any guard reads the database', async () => {
+    state.enabled = false;
+    // Small bodies: the answer comes before the body is read, and a large one would end in EPIPE on the client.
+    for (const res of [await post(MANIFEST, [], null), await post(MANIFEST, [], token('END_USER')), await post(MANIFEST, [])]) {
+      expect(res.status).toBe(404);
+      expect(res.body.code).toBe('NOT_FOUND');
+    }
+    expect(findUser).not.toHaveBeenCalled();
+    expect(findMember).not.toHaveBeenCalled();
   });
 
-  it('404 NOT_FOUND while the switch is off, and the gate does not touch the body', async () => {
-    state.enabled = false;
-    const spy = vi.spyOn(captures, 'skeleton');
-    // A small body: the route answers before reading it and closes, so a large one would end in EPIPE on the client.
-    const res = await post(MANIFEST, []);
-    expect(res.status).toBe(404);
-    expect(res.body.code).toBe('NOT_FOUND');
-    expect(spy).not.toHaveBeenCalled();
-    const body = new PassThrough();
-    const spies = [vi.spyOn(body, 'read'), vi.spyOn(body, 'on'), vi.spyOn(body, 'pipe')];
-    const next = { handle: vi.fn() };
-    expect(() => new ProductCaptureGateInterceptor(captures).intercept({ switchToHttp: () => ({ getRequest: () => body }) } as never, next))
-      .toThrow(expect.objectContaining({ status: 404 }));
-    for (const s of spies) expect(s).not.toHaveBeenCalled();
-    expect(next.handle).not.toHaveBeenCalled();
+  it('review 6: 401 AUTH_REQUIRED without a token, 401 TOKEN_INVALID with a bad one, before the body is read', async () => {
+    const none = await post(MANIFEST, [], null);
+    expect(none.status).toBe(401);
+    expect(none.body.code).toBe('AUTH_REQUIRED');
+    const bad = await post(MANIFEST, [], 'not-a-token');
+    expect(bad.status).toBe(401);
+    expect(bad.body.code).toBe('TOKEN_INVALID');
+    expect(findMember).not.toHaveBeenCalled();
+  });
+
+  it('review 6: 403 for a non-vendor, a vendor not approved, a removed member', async () => {
+    const endUser = await post(MANIFEST, [], token('END_USER'));
+    expect(endUser.status).toBe(403);
+    expect(endUser.body.code).toBe('ROLE_FORBIDDEN');
+    state.vendorStatus = 'PENDING';
+    const pending = await post(MANIFEST, []);
+    expect(pending.status).toBe(403);
+    expect(pending.body.code).toBe('VENDOR_NOT_APPROVED');
+    state.member = false;
+    const removed = await post(MANIFEST, []);
+    expect(removed.status).toBe(403);
+    expect(removed.body.code).toBe('VENDOR_MEMBERSHIP_ENDED');
   });
 
   it.each([
-    ['no manifest field', null, 'MANIFEST_INVALID'],
-    ['a manifest that is not JSON', '{', 'MANIFEST_INVALID'],
-    ['a manifest of the wrong schema version', MANIFEST.replace('"schemaVersion": 2', '"schemaVersion": 1'), 'MANIFEST_INVALID'],
-  ])('400 %s', async (_name, manifest, code) => {
+    ['no manifest field', null],
+    ['a manifest that is not JSON', '{'],
+    ['a manifest of the wrong schema version', MANIFEST.replace('"schemaVersion": 2', '"schemaVersion": 1')],
+  ])('400 MANIFEST_INVALID: %s', async (_name, manifest) => {
     const res = await post(manifest);
     expect(res.status).toBe(400);
-    expect(res.body.code).toBe(code);
+    expect(res.body.code).toBe('MANIFEST_INVALID');
   });
 
   it('400 CAPTURE_FILE_UNEXPECTED: a file the manifest does not name, a file sent twice, a file in another field', async () => {
-    for (const res of [
-      await post(MANIFEST, [['000.jpg', depth()]]),
-      await post(MANIFEST, [['000.depth', depth()], ['000.depth', depth()]]),
-      await post(MANIFEST, [['000.depth', depth()]], 'photos'),
-    ]) {
+    const other = await request(app.getHttpServer()).post(ROUTE).set('Authorization', `Bearer ${token()}`).field('manifest', MANIFEST).attach('photos', depth(), '000.depth');
+    for (const res of [await post(MANIFEST, [['000.jpg', depth()]]), await post(MANIFEST, [['000.depth', depth()], ['000.depth', depth()]]), other]) {
       expect(res.status).toBe(400);
       expect(res.body.code).toBe('CAPTURE_FILE_UNEXPECTED');
     }
   });
 
-  it('400 DEPTH_INVALID: a depth or confidence file of the wrong length (never a 500)', async () => {
+  it('400 DEPTH_INVALID: a depth or confidence file of the wrong length (from the thread, never a 500)', async () => {
     for (const files of [[['000.depth', Buffer.alloc(100)]], [['000.depth', depth()], ['000.conf', Buffer.alloc(7)]]] as [string, Buffer][][]) {
       const res = await post(MANIFEST, files);
       expect(res.status).toBe(400);
       expect(res.body.code).toBe('DEPTH_INVALID');
     }
+  }, 30_000);
+
+  it('review 1: 400 DEPTH_TOO_LARGE for a depth map over 256 × 192, even when its file is under 1 MB', async () => {
+    const manifest = JSON.parse(MANIFEST) as { frames: { depth: { width: number; height: number } | null }[] };
+    manifest.frames[0]!.depth = { ...manifest.frames[0]!.depth!, width: 300, height: 300 };
+    const res = await post(JSON.stringify(manifest), [['000.depth', depth(300, 300)], ['000.conf', conf(300, 300)]]);
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe('DEPTH_TOO_LARGE');
+  }, 30_000);
+
+  it('review 1: 503 SKELETON_BUSY while another run is going; 503 SKELETON_TIMEOUT for a run over its limit', async () => {
+    fake = { running: true, run: async () => { throw new SkeletonRunError('BUSY', 'busy'); } };
+    const busy = await post(MANIFEST);
+    expect(busy.status).toBe(503);
+    expect(busy.body.code).toBe('SKELETON_BUSY');
+    fake = { running: false, run: async () => { throw new SkeletonRunError('TIMEOUT', 'late'); } };
+    const late = await post(MANIFEST);
+    expect(late.status).toBe(503);
+    expect(late.body.code).toBe('SKELETON_TIMEOUT');
+  });
+
+  it('review 1: the route waits for the thread; the event loop is not blocked (a second, unrelated request is answered meanwhile)', async () => {
+    let release!: () => void;
+    fake = { running: true, run: () => new Promise((done) => { release = () => done({ stage: 'failed', failedAt: 'measured', fitted: null, declared: null, unseen: [], declaredUnseen: [], bottomVisible: false, declaredDisagrees: false, templateMatch: true }); }) };
+    const slow = post(MANIFEST);
+    const slowDone = slow.then((res) => res);
+    // While the first waits for its run, an unauthenticated call is answered at once.
+    await new Promise((r) => setTimeout(r, 50));
+    expect((await post(MANIFEST, [], null)).status).toBe(401);
+    release();
+    expect((await slowDone).status).toBe(200);
   });
 
   it('413 PAYLOAD_TOO_LARGE for a file over 1 MB', async () => {
@@ -130,10 +187,10 @@ describe('OC-12 S7a E5: POST vendor/product-captures/skeleton', () => {
   });
 
   it('400 MULTIPART_LIMIT for a second text field; 400 MULTIPART_INVALID for a malformed body', async () => {
-    const extra = await request(app.getHttpServer()).post('/vendor/product-captures/skeleton').field('manifest', MANIFEST).field('other', 'x');
+    const extra = await request(app.getHttpServer()).post(ROUTE).set('Authorization', `Bearer ${token()}`).field('manifest', MANIFEST).field('other', 'x');
     expect(extra.status).toBe(400);
     expect(extra.body.code).toBe('MULTIPART_LIMIT');
-    const broken = await request(app.getHttpServer()).post('/vendor/product-captures/skeleton')
+    const broken = await request(app.getHttpServer()).post(ROUTE).set('Authorization', `Bearer ${token()}`)
       .set('Content-Type', 'multipart/form-data; boundary=xyz').send('--xyz\r\nContent-Disposition: form-data; name="manifest"\r\n\r\n{');
     expect(broken.status).toBe(400);
     expect(broken.body.code).toBe('MULTIPART_INVALID');

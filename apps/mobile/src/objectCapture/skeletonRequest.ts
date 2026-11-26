@@ -55,12 +55,14 @@ export async function requestSkeletonResult(manifest: ProductCaptureManifest, fi
       method: 'POST', headers: { Authorization: `Bearer ${token}` }, body, signal: controller.signal,
     });
   } catch {
-    throw new SkeletonRequestError(controller.signal.aborted ? 'TIMEOUT' : 'NETWORK', 0);
-  } finally {
     clearTimeout(timer);
+    throw new SkeletonRequestError(controller.signal.aborted ? 'TIMEOUT' : 'NETWORK', 0);
   }
+  // Review nit 8: the deadline covers reading the body too.
   let json: unknown = null;
-  try { json = await response.json(); } catch { /* an error can be plain text */ }
+  try { json = await response.json(); } catch { /* an error can be plain text, or the read was aborted */ }
+  clearTimeout(timer);
+  if (controller.signal.aborted) throw new SkeletonRequestError('TIMEOUT', 0);
   if (!response.ok) {
     const code = json && typeof json === 'object' && 'code' in json && typeof json.code === 'string' ? json.code : 'HTTP_ERROR';
     throw new SkeletonRequestError(code, response.status);

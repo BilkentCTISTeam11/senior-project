@@ -1,5 +1,5 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import { CaptureDepthError, parseCaptureManifest, skeletonResultOf, type SkeletonResult } from '@keyif/photo-model';
+import { BadRequestException, Inject, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import { parseCaptureManifest, SkeletonRunError, skeletonRunner, type SkeletonResult, type SkeletonRunner } from '@keyif/photo-model';
 import { AppConfigService } from '../config/app-config.service';
 
 /** One uploaded file as multer's memory storage gives it (only the parts used here). */
@@ -10,20 +10,29 @@ export interface CaptureUpload {
 
 export const CAPTURE_DISABLED = { code: 'NOT_FOUND', message: 'Not found.' } as const;
 
+/** The runner of the skeleton thread (one run at a time); a token so the route spec can give its own. */
+export const SKELETON_RUNNER = Symbol('SKELETON_RUNNER');
+export const SKELETON_TIMEOUT_MS = 20_000;
+export const defaultSkeletonRunner = (): SkeletonRunner => skeletonRunner({ timeoutMs: SKELETON_TIMEOUT_MS });
+
 /**
  * OC-12 S7a (docs/tasks/capture/OC-12-measured-skeleton.md §13.1, S7): a guided capture's manifest v2 and its depth files →
- * the vendor's `SkeletonResult`, synchronously. It stores nothing, reads no table and calls no model: the core is the pure
- * `skeletonResultOf` of `@keyif/photo-model`. Test stack only (`PRODUCT_DEPTH_CAPTURE_API_ENABLED`).
+ * the vendor's `SkeletonResult`. It stores nothing, reads no table and calls no model. Review finding 1: the core runs in a
+ * `worker_threads` thread of its own (`skeletonRunner` of `@keyif/photo-model`), one run at a time, 20 s at most; the
+ * event loop only waits. Test stack only (`PRODUCT_DEPTH_CAPTURE_API_ENABLED`).
  */
 @Injectable()
 export class ProductCaptureService {
-  constructor(private readonly config: AppConfigService) {}
+  constructor(
+    private readonly config: AppConfigService,
+    @Inject(SKELETON_RUNNER) private readonly runner: SkeletonRunner,
+  ) {}
 
   get enabled(): boolean {
     return this.config.productDepthCaptureApiEnabled;
   }
 
-  /** 404 while the route is off (called before the body is read). */
+  /** 404 while the route is off. */
   assertEnabled(): void {
     if (!this.enabled) throw new NotFoundException(CAPTURE_DISABLED);
   }
@@ -31,9 +40,10 @@ export class ProductCaptureService {
   /**
    * 400 MANIFEST_INVALID: the `manifest` field is missing or does not pass the manifest v2 reader. 400
    * CAPTURE_FILE_UNEXPECTED: a file the manifest does not name as a depth or confidence file, or one sent twice. 400
-   * DEPTH_INVALID: a file whose length does not match its size.
+   * DEPTH_INVALID: a file whose length does not match its size; 400 DEPTH_TOO_LARGE: a depth map over 256 × 192. 503
+   * SKELETON_BUSY: another run is going; 503 SKELETON_TIMEOUT: the run took over 20 s or ran out of memory.
    */
-  skeleton(manifestText: unknown, files: readonly CaptureUpload[]): SkeletonResult {
+  async skeleton(manifestText: unknown, files: readonly CaptureUpload[]): Promise<SkeletonResult> {
     const manifest = typeof manifestText === 'string' ? parseCaptureManifest(manifestText) : null;
     if (!manifest) throw new BadRequestException({ code: 'MANIFEST_INVALID', message: 'The capture manifest is missing or invalid.' });
     const named = new Set(manifest.frames.flatMap((frame) => [frame.depth?.file, frame.confidence?.file].filter((file): file is string => !!file)));
@@ -45,12 +55,22 @@ export class ProductCaptureService {
       bytes.set(file.originalname, new Uint8Array(file.buffer.buffer, file.buffer.byteOffset, file.buffer.byteLength));
     }
     try {
-      return skeletonResultOf(manifest, (name) => bytes.get(name)).result;
+      return await this.runner.run(manifest, bytes);
     } catch (error) {
-      if (error instanceof CaptureDepthError) {
-        throw new BadRequestException({ code: 'DEPTH_INVALID', message: 'A depth or confidence file does not match its size.' });
+      if (!(error instanceof SkeletonRunError)) throw error;
+      switch (error.code) {
+        case 'DEPTH_INVALID':
+          throw new BadRequestException({ code: 'DEPTH_INVALID', message: 'A depth or confidence file does not match its size.' });
+        case 'DEPTH_TOO_LARGE':
+          throw new BadRequestException({ code: 'DEPTH_TOO_LARGE', message: 'A depth map is larger than 256 × 192.' });
+        case 'BUSY':
+          throw new ServiceUnavailableException({ code: 'SKELETON_BUSY', message: 'Another measurement is running. Try again in a moment.' });
+        case 'TIMEOUT':
+        case 'MEMORY':
+          throw new ServiceUnavailableException({ code: 'SKELETON_TIMEOUT', message: 'The measurement took too long.' });
+        default:
+          throw error;
       }
-      throw error;
     }
   }
 }

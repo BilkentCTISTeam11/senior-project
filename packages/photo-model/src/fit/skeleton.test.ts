@@ -3,7 +3,10 @@ import validJson from './__fixtures__/skeleton-result.json';
 import invalidJson from './__fixtures__/skeleton-result.invalid.json';
 import { captureManifestOf } from './capture';
 import { syntheticCapture, type SceneBox } from './__fixtures__/synthetic-capture';
-import { CaptureDepthError, SKELETON_TEMPLATE, skeletonResultOf, skeletonResultValue } from './skeleton';
+import {
+  CaptureDepthError, SKELETON_MIN_POINTS, SKELETON_TEMPLATE, skeletonFramesWithin, skeletonResultOf, skeletonResultValue,
+} from './skeleton';
+import synthetic from './__fixtures__/skeleton-result.synthetic.json';
 
 const VALID = validJson as Record<string, unknown>;
 type Case = { name: string; patch?: Record<string, unknown>; remove?: string; value?: unknown };
@@ -131,5 +134,55 @@ describe('OC-12 S7 E4: failures', () => {
     const files = new Map(capture.files);
     files.set('000.depth', new Uint8Array(10));
     expect(() => skeletonResultOf(capture.manifest, bytesOf(files))).toThrow(CaptureDepthError);
+  });
+});
+
+describe('OC-12 S7 review fixes in the core', () => {
+  it('finding 1: a depth map larger than 256 × 192 is refused before any pixel is read (DEPTH_TOO_LARGE)', () => {
+    const capture = syntheticCapture({ boxes: [CABINET], eyes: [FRONT], target: TARGET, declared: DECLARED });
+    const frame = capture.manifest.frames[0]!;
+    const big = { ...capture.manifest, frames: [{ ...frame, depth: { ...frame.depth!, width: 512, height: 512 } }] };
+    let read = false;
+    const error = (() => { try { skeletonResultOf(big, () => { read = true; return new Uint8Array(512 * 512 * 4); }); return null; } catch (e) { return e; } })();
+    expect(error).toBeInstanceOf(CaptureDepthError);
+    expect((error as CaptureDepthError).code).toBe('DEPTH_TOO_LARGE');
+    expect(read).toBe(false);
+  });
+
+  it('finding 1: at most 12 ARKit depth frames (0.59 M pixels) make the cloud; every pixel of those is kept', () => {
+    expect(skeletonFramesWithin(Array(40).fill(256 * 192))).toBe(12);
+    expect(skeletonFramesWithin(Array(5).fill(256 * 192))).toBe(5);
+    expect(skeletonFramesWithin([10 ** 9])).toBe(1);
+    // 60 synthetic frames of 128 × 96: 48 fit under the cap. The fit is still right with them.
+    const eyes = Array.from({ length: 60 }, (_, i) => [FRONT, LEFT, RIGHT, BACK, ABOVE][i % 5]!);
+    const capture = syntheticCapture({ boxes: [CABINET], eyes, target: TARGET, declared: DECLARED });
+    const run = skeletonResultOf(capture.manifest, bytesOf(capture.files));
+    expect(run.framesUsed).toBe(48);
+    expect(run.result.stage).toBe('done');
+    expect(Math.abs(run.result.fitted!.height - 0.9)).toBeLessThan(0.01);
+  });
+
+  it('review 4: the fit throws → failed at parts', () => {
+    const capture = syntheticCapture({ boxes: [CABINET], eyes: [FRONT, LEFT], target: TARGET, declared: DECLARED });
+    const run = skeletonResultOf(capture.manifest, bytesOf(capture.files), { fit: () => { throw new Error('boom'); } });
+    expect(run.result).toMatchObject({ stage: 'failed', failedAt: 'parts', fitted: null });
+    expect(run.pointCount).toBeGreaterThan(SKELETON_MIN_POINTS);
+  });
+
+  it('review 4: a product of some points but fewer than 200 → failed at measured (not 0 points)', () => {
+    const pebble: SceneBox = { centre: { x: 0, y: 0.04, z: -2 }, size: { w: 0.08, h: 0.08, d: 0.08 }, yaw: 0 };
+    const capture = syntheticCapture({ boxes: [pebble], eyes: [{ x: 0, y: 0.6, z: -1.2 }, { x: -0.8, y: 0.6, z: -2 }], target: pebble.centre, declared: null });
+    const run = skeletonResultOf(capture.manifest, bytesOf(capture.files));
+    console.info(`[skeleton] pebble: points=${run.pointCount}`);
+    expect(run.pointCount).toBeGreaterThan(0);
+    expect(run.pointCount).toBeLessThan(SKELETON_MIN_POINTS);
+    expect(run.result).toMatchObject({ stage: 'failed', failedAt: 'measured' });
+  });
+
+  it('review 5: the core output equals the committed fixture the phone parses (skeleton-result.synthetic.json)', () => {
+    const capture = syntheticCapture({ boxes: [CABINET], eyes: [FRONT, LEFT, BACK, ABOVE], target: TARGET, declared: DECLARED });
+    const result = skeletonResultOf(capture.manifest, bytesOf(capture.files)).result;
+    const round = (value: unknown): unknown => JSON.parse(JSON.stringify(value, (_k, v: unknown) => (typeof v === 'number' ? Math.round(v * 1e6) / 1e6 : v)));
+    expect(round(result)).toEqual(synthetic);
   });
 });
