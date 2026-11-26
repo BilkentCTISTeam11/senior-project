@@ -226,6 +226,12 @@ export const envSchema = z.object({
    */
   CAPTURE_LEAVE_CHECK_ENABLED: bool.default(false),
   /**
+   * OC-12 S7a: the test-stack route `POST vendor/product-captures/skeleton` (a guided capture's depth → the measured-skeleton
+   * result; it stores nothing and calls no model). While false (the default) it answers 404 before reading its body. Not to
+   * be turned on outside the test stack before a server-side OBJECT_CAPTURE consent check is added (OC-12 §13.1, S7).
+   */
+  PRODUCT_DEPTH_CAPTURE_API_ENABLED: bool.default(false),
+  /**
    * OC-10a (spec D11): the photo model job (`PhotoModelRunner`, the photo-set routes and the "build my model" routes). While
    * false (the default) nothing is enrolled or claimed and rows wait. It also needs AI_CAPTURE_BUILD_MONTHLY_BUDGET_USD and both
    * capture ceilings above 0, S3_REVIEW_BUCKET, the evidence storage, and the OBJECT_CAPTURE text version 2 grantable here.

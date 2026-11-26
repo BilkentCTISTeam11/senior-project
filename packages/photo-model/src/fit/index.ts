@@ -5,5 +5,7 @@ export * from './primitives.js';
 export * from './templates.js';
 export * from './blueprint.js';
 export * from './depth.js';
+export * from './capture.js';
 export * from './silhouette.js';
 export * from './texture.js';
+export * from './skeleton.js';

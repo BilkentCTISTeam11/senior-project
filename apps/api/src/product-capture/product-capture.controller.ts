@@ -1,0 +1,130 @@
+import {
+  BadRequestException,
+  Body,
+  type CallHandler,
+  Controller,
+  type ExecutionContext,
+  HttpCode,
+  Injectable,
+  type NestInterceptor,
+  PayloadTooLargeException,
+  Post,
+  UploadedFiles,
+  UseInterceptors,
+} from '@nestjs/common';
+import { ApiBearerAuth, ApiBody, ApiConsumes, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
+import { CAPTURE_MAX_FRAMES } from '@keyif/photo-model';
+import { type Request, type Response } from 'express';
+import multer from 'multer';
+import { type Observable } from 'rxjs';
+import { Roles } from '../common/decorators/roles.decorator';
+import { Role } from '../generated/prisma/client';
+import { ThrottlePerUser } from '../rate-limit/per-user-throttle';
+import { VendorScoped } from '../tenancy/tenant.guard';
+import { type CaptureUpload, ProductCaptureService } from './product-capture.service';
+
+/** A depth map of 256 × 192 Float32 is 192 KiB; 1 MiB leaves room for a larger sensor. */
+export const CAPTURE_MAX_FILE_BYTES = 1024 * 1024;
+/** A depth and a confidence file per frame. */
+export const CAPTURE_MAX_FILES = 2 * CAPTURE_MAX_FRAMES;
+/** The manifest of 40 frames is about 50 kB. */
+export const CAPTURE_MAX_MANIFEST_BYTES = 256 * 1024;
+export const SKELETON_PER_MINUTE = 10;
+
+export const CAPTURE_MULTIPART_LIMITS = {
+  files: CAPTURE_MAX_FILES,
+  fileSize: CAPTURE_MAX_FILE_BYTES,
+  fields: 1,
+  fieldSize: CAPTURE_MAX_MANIFEST_BYTES,
+  fieldNameSize: 64,
+  parts: CAPTURE_MAX_FILES + 1,
+  headerPairs: 64,
+} as const;
+
+/** Multer error → a stable code: 413 PAYLOAD_TOO_LARGE, 400 CAPTURE_FILE_UNEXPECTED, 400 MULTIPART_LIMIT, 400 MULTIPART_INVALID. */
+export function captureMulterError(error: unknown): Error {
+  switch ((error as { code?: string } | null)?.code) {
+    case 'LIMIT_FILE_SIZE':
+      return new PayloadTooLargeException({ code: 'PAYLOAD_TOO_LARGE', message: `Each file must be at most ${CAPTURE_MAX_FILE_BYTES / 1024 / 1024} MB.` });
+    case 'LIMIT_UNEXPECTED_FILE':
+      return new BadRequestException({ code: 'CAPTURE_FILE_UNEXPECTED', message: 'Send the depth and confidence files in the "files" field.' });
+    case 'LIMIT_FILE_COUNT':
+    case 'LIMIT_PART_COUNT':
+    case 'LIMIT_FIELD_COUNT':
+    case 'LIMIT_FIELD_KEY':
+    case 'LIMIT_FIELD_VALUE':
+    case 'MISSING_FIELD_NAME':
+      return new BadRequestException({ code: 'MULTIPART_LIMIT', message: 'The upload has too many or too large parts.' });
+    default:
+      return new BadRequestException({ code: 'MULTIPART_INVALID', message: 'The upload is not a valid multipart form.' });
+  }
+}
+
+/** 404 while `PRODUCT_DEPTH_CAPTURE_API_ENABLED` is false, before the body is read. */
+@Injectable()
+export class ProductCaptureGateInterceptor implements NestInterceptor {
+  constructor(private readonly captures: ProductCaptureService) {}
+
+  intercept(_context: ExecutionContext, next: CallHandler): Observable<unknown> {
+    this.captures.assertEnabled();
+    return next.handle();
+  }
+}
+
+const parseCapture = multer({ storage: multer.memoryStorage(), limits: CAPTURE_MULTIPART_LIMITS }).array('files', CAPTURE_MAX_FILES);
+
+/** The bounded multipart body: the `manifest` text field and up to 80 files in `files`, in memory. */
+@Injectable()
+export class ProductCaptureFilesInterceptor implements NestInterceptor {
+  async intercept(context: ExecutionContext, next: CallHandler): Promise<Observable<unknown>> {
+    const http = context.switchToHttp();
+    const req = http.getRequest<Request>();
+    const res = http.getResponse<Response>();
+    await new Promise<void>((resolve, reject) => {
+      parseCapture(req, res, (error: unknown) => (error ? reject(captureMulterError(error)) : resolve()));
+    });
+    return next.handle();
+  }
+}
+
+/**
+ * OC-12 S7a: the test-stack measured-skeleton route. An approved vendor's member sends a guided capture's manifest v2 and its
+ * depth files; the answer is the result card's contract. Nothing is stored and no model is called.
+ */
+@ApiTags('vendor')
+@ApiBearerAuth()
+@Roles(Role.VENDOR_USER)
+@VendorScoped({ access: 'approved' })
+@Controller('vendor/product-captures')
+export class VendorProductCaptureController {
+  constructor(private readonly captures: ProductCaptureService) {}
+
+  @Post('skeleton')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 2 * SKELETON_PER_MINUTE, ttl: 60_000 } })
+  @ThrottlePerUser(SKELETON_PER_MINUTE, 60_000)
+  @UseInterceptors(ProductCaptureGateInterceptor, ProductCaptureFilesInterceptor)
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['manifest'],
+      properties: {
+        manifest: { type: 'string', description: 'The capture manifest v2 as JSON text (OC-12 §12.3)' },
+        files: { type: 'array', maxItems: CAPTURE_MAX_FILES, items: { type: 'string', format: 'binary' }, description: 'The NNN.depth and NNN.conf files the manifest names, each once, file name as named' },
+      },
+    },
+  })
+  @ApiOperation({
+    summary:
+      'OC-12 S7a, test stack only: a guided capture\'s depth → the measured-skeleton result (stage, fitted and declared sizes in metres, unseen sides, ' +
+      'declared-size disagreement, template match). Synchronous; stores nothing; calls no model. 404 while PRODUCT_DEPTH_CAPTURE_API_ENABLED is false; ' +
+      '400 MANIFEST_INVALID, CAPTURE_FILE_UNEXPECTED, DEPTH_INVALID, MULTIPART_LIMIT, MULTIPART_INVALID; 413 PAYLOAD_TOO_LARGE (a file over 1 MB); ' +
+      `429 above ${SKELETON_PER_MINUTE} a minute per account.`,
+  })
+  @ApiOkResponse({ description: 'The SkeletonResult (packages/photo-model/src/fit/skeleton.ts)' })
+  skeleton(@Body() body: Record<string, unknown> | undefined, @UploadedFiles() files: CaptureUpload[] | undefined) {
+    return this.captures.skeleton(body?.manifest, files ?? []);
+  }
+}

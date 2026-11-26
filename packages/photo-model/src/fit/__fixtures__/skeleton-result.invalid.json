@@ -1,0 +1,15 @@
+[
+  { "name": "unknown stage", "patch": { "stage": "running" } },
+  { "name": "failed without failedAt", "patch": { "stage": "failed", "fitted": null } },
+  { "name": "failedAt on a done run", "patch": { "failedAt": "parts" } },
+  { "name": "unknown failedAt", "patch": { "stage": "failed", "failedAt": "done", "fitted": null } },
+  { "name": "fitted sizes with templateMatch false", "patch": { "templateMatch": false } },
+  { "name": "fitted sizes on a failed run", "patch": { "stage": "failed", "failedAt": "parts" } },
+  { "name": "negative width", "patch": { "fitted": { "width": -0.6, "depth": 0.67, "height": 0.85 } } },
+  { "name": "size over 10 m", "patch": { "declared": { "width": 11, "depth": 0.75, "height": 0.87 } } },
+  { "name": "unknown side", "patch": { "unseen": ["inside"] } },
+  { "name": "duplicate side", "patch": { "declaredUnseen": ["back", "back"] } },
+  { "name": "missing key", "remove": "templateMatch" },
+  { "name": "non-boolean flag", "patch": { "bottomVisible": "no" } },
+  { "name": "not an object", "value": [] }
+]

@@ -123,6 +123,14 @@ describe('OC-08d leave-check switch', () => {
   });
 });
 
+describe('OC-12 S7a product-depth-capture route switch', () => {
+  it('is off by default and reads the usual booleans', () => {
+    expect(validateEnv(base).PRODUCT_DEPTH_CAPTURE_API_ENABLED).toBe(false);
+    expect(validateEnv({ ...base, PRODUCT_DEPTH_CAPTURE_API_ENABLED: 'true' }).PRODUCT_DEPTH_CAPTURE_API_ENABLED).toBe(true);
+    expect(validateEnv({ ...base, PRODUCT_DEPTH_CAPTURE_API_ENABLED: 'false' }).PRODUCT_DEPTH_CAPTURE_API_ENABLED).toBe(false);
+  });
+});
+
 describe('OC-10a part 5: the photo model settings', () => {
   it('everything is off by default: the switch false, the build ceiling 0; the caps are 6 rounds and 6 USD per product', () => {
     expect(validateEnv(base)).toMatchObject({

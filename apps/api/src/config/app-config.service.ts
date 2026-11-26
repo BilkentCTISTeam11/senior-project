@@ -96,6 +96,11 @@ export class AppConfigService {
     return this.get('CAPTURE_LEAVE_CHECK_ENABLED');
   }
 
+  /** OC-12 S7a: whether the test-stack skeleton route answers (`PRODUCT_DEPTH_CAPTURE_API_ENABLED`, default false). */
+  get productDepthCaptureApiEnabled(): boolean {
+    return this.get('PRODUCT_DEPTH_CAPTURE_API_ENABLED');
+  }
+
   /** OC-08 08b-2: the limits of the vendor's three-step band (`CAPTURE_JUDGE_BAND_LIMITS`); null (the default) means no band. */
   get captureJudgeBandLimits(): JudgeBandLimits | null {
     const limits = judgeBandLimitsOf(this.get('CAPTURE_JUDGE_BAND_LIMITS'));
