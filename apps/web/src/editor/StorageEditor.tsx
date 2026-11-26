@@ -78,6 +78,13 @@ export function StorageEditor({ runId, lineOptions, onClose, onNewRun, setNote, 
   useEffect(() => {
     if (phone) useEditorStore.getState().setSheetSnap('full');
   }, [phone, hasSelection]);
+  // Desktop: the picture scrolls with the toolbar, so a tap on an alan would leave its toolbar below the fold; bring the toolbar into view.
+  const selectionKey = useEditorStore((s) => (s.storageSelection ? JSON.stringify(s.storageSelection) : null));
+  useEffect(() => {
+    if (phone || !selectionKey) return;
+    const zonePanel = root.current?.querySelector<HTMLElement>('[data-testid="storage-zone-panel"]');
+    zonePanel?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+  }, [phone, selectionKey]);
   // The sticky parts and the footer must not cover what is focused or scrolled to (§7.1): the sheet's scroller keeps their heights as scroll padding.
   // The strip and tabs stick everywhere; the picture only on a phone (a desktop sheet is too short to keep a 360 px picture and a toolbar both in view).
   useEffect(() => {
