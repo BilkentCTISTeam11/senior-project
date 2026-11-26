@@ -918,3 +918,29 @@ them, so no paid call can be started from here. Reading their presence only: `AN
   - the native "append one still" to a finished capture;
   - the D2 command, since no single-command re-run of today's route exists.
 - **Spent: 0 USD.**
+
+### 18.2 Free work done (2026-11-26); the owner's hand tests are next
+
+**Commits.**
+- 9fa0f486, 8928f0a9: the one request (append one still to a finished capture, in the same world frame).
+- 615bf186: the GLB preview.
+- 35941c9e, a6fe8a73: "Onaya gönder", TEST STACK ONLY.
+  - It needs `PRODUCT_CAPTURE_SUBMIT_TEST_ENABLED` and an allow-list; the API refuses to start with it on in production.
+  - Submissions are kept 30 days and removed on consent withdrawal.
+  - The CLO's NO-GO for real vendors stands.
+- e77ab3a7: the D2 command, and Margin's conditions on the one ledger (runs one at a time, the bound written before each
+  call, then settled).
+
+**Tests.**
+- api 5092/5092
+- photo-model 306/306
+- mobile 195 suites, 3831 passed and 1 todo
+- api-client check passed
+
+**Spent:** 0 USD.
+
+**What comes next.**
+- The owner's list: D1 tape, D3 guided scans with upload, preview, request and submit, then D7 other people.
+- After D3: D4b on its captures.
+- D2 and D5 can run at any time.
+- After the runs: reconcile the ledger with the provider invoices.
