@@ -6,6 +6,7 @@
  */
 import {
   CEILING_FIT_GAP,
+  configuredItemProblem,
   fitInterior,
   fitToCeiling,
   resolveStorageInteriorOf,
@@ -82,27 +83,48 @@ interface PlannedLike {
 }
 
 /**
+ * `config` with `preset` in every bay, or null when the module cannot take it. A tall module whose preset needs one door set taller than
+ * the engine allows (a long hang at "Tavana kadar") gets the smallest declared top box that makes it fit (the engine's own fix,
+ * `STORAGE_DOOR_MAX_H`); anything else that does not resolve (`configuredItemProblem`) is refused.
+ */
+function withPreset(templates: TemplateCatalog, productId: string, config: PlacedItemConfig, preset: BayPreset): PlacedItemConfig | null {
+  const entry = templates.get(productId);
+  if (!entry) return null;
+  const boxes = declaredValues(entry, config.templateRev, 'topBox')?.filter((v): v is number => typeof v === 'number' && v > 0).sort((a, b) => a - b) ?? [];
+  for (const topBox of [undefined, ...boxes]) {
+    const base = topBox === undefined ? config : { ...config, options: { ...config.options, topBox } };
+    const view = interiorViewOf(base, entry);
+    if (!view) return null;
+    const edit = applyPresetToAll(view.interior, preset, view.ctx);
+    if (!edit.ok) return null;
+    const next = { ...base, interior: edit.interior };
+    if (!interiorViewOf(next, entry)?.resolved || configuredItemProblem({ productId, config: next }, templates)) continue;
+    return next;
+  }
+  return null;
+}
+
+/**
  * The plan's members with `preset` in every bay of every module that carries an interior (`createStorage` and the ghost both go through
- * this, so the preview is what gets built). A member that refuses the preset (the template's kinds, a zone cap, an interior that does not
- * resolve at its size) keeps its own interior and is counted. `'standard'` changes nothing.
+ * this, so the preview is what gets built). A member that refuses the preset (the template's kinds, a zone cap, a configuration that does
+ * not resolve) keeps its own interior and is counted. `'standard'` changes nothing.
  */
 export function applyCreationPreset<M extends PlannedLike>(
   members: readonly M[],
-  entryOf: (productId: string) => TemplateCatalogEntry | undefined,
+  templates: TemplateCatalog,
   preset: CreationPreset | undefined,
 ): { members: M[]; skipped: number } {
   if (!preset || preset === 'standard') return { members: [...members], skipped: 0 };
   let skipped = 0;
   const next = members.map((m) => {
-    const entry = entryOf(m.productId);
-    const view = entry ? interiorViewOf(m.config, entry) : null;
-    if (!entry || !view) return m;
-    const edit = applyPresetToAll(view.interior, preset, view.ctx);
-    if (!edit.ok || !interiorViewOf(m.config, entry, edit.interior)?.resolved) {
+    const entry = templates.get(m.productId);
+    if (!entry || !interiorViewOf(m.config, entry)) return m;
+    const config = withPreset(templates, m.productId, m.config, preset);
+    if (!config) {
       skipped++;
       return m;
     }
-    return { ...m, config: { ...m.config, interior: edit.interior } };
+    return { ...m, config };
   });
   return { members: next, skipped };
 }
@@ -341,14 +363,10 @@ export function runFitsCeiling(scene: SceneDocument, room: RoomDocument, templat
  * The cards of step 3: "standard" first, then the family's presets that at least one planned module takes (the template's kinds, the zone
  * limit and the module's size decide: a preset every module refuses is not shown, so no card leads to "left standard").
  */
-export function creationPresetsFor<M extends PlannedLike>(
-  family: StorageFamily,
-  members: readonly M[],
-  entryOf: (productId: string) => TemplateCatalogEntry | undefined,
-): CreationPreset[] {
+export function creationPresetsFor<M extends PlannedLike>(family: StorageFamily, members: readonly M[], templates: TemplateCatalog): CreationPreset[] {
   const withInterior = members.filter((m) => {
-    const entry = entryOf(m.productId);
+    const entry = templates.get(m.productId);
     return !!entry && !!interiorViewOf(m.config, entry);
   });
-  return ['standard', ...CREATION_PRESETS[family].filter((p) => withInterior.length > 0 && applyCreationPreset(withInterior, entryOf, p).skipped < withInterior.length)];
+  return ['standard', ...CREATION_PRESETS[family].filter((p) => withInterior.length > 0 && applyCreationPreset(withInterior, templates, p).skipped < withInterior.length)];
 }

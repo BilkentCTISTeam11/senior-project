@@ -99,6 +99,20 @@ describe('the creation flow\'s interior preset (09m1)', () => {
     expect(s().scene!.kitchenRuns ?? []).toEqual([]);
   });
 
+  it('a long hang at "Tavana kadar" on a tall wardrobe gets the smallest top box that makes its one tall door legal', () => {
+    const r = s().createStorage(draft('wardrobe-hinged', { height: 'ceiling', interiorPreset: 'longHang' }));
+    expect(r.ok && r.presetSkipped).toBeFalsy();
+    expect(mains().length).toBeGreaterThan(1);
+    for (const i of mains()) {
+      expect(i.config!.interior!.bays.every((b) => b.zones.length === 1 && b.zones[0]!.kind === 'HANG')).toBe(true);
+      expect(i.config!.options.topBox).toBeGreaterThan(0); // the smallest declared box that is legal (300 is too little here)
+      expect([300, 400]).toContain(i.config!.options.topBox);
+      expect(configuredItemProblem({ productId: i.productId, config: i.config! }, s().templates)).toBeNull();
+    }
+    expect(s().validation!.issues.filter((i) => i.severity === 'BLOCK')).toEqual([]);
+    expect(s().past).toHaveLength(1);
+  });
+
   it('the ghost previews the same interior that gets built', () => {
     const plan = s().previewStorage(draft('wardrobe-hinged', { interiorPreset: 'doubleHang' }));
     if ('refused' in plan) throw new Error('refused');
@@ -129,7 +143,7 @@ describe('the creation flow\'s interior preset (09m1)', () => {
     const cards = (key: StoragePresetKey) => {
       const plan = s().previewStorage(draft(key));
       if ('refused' in plan) throw new Error('refused');
-      return creationPresetsFor(STORAGE_PRESETS[key].family, plan.members, (id) => templates.get(id));
+      return creationPresetsFor(STORAGE_PRESETS[key].family, plan.members, templates);
     };
     expect(cards('wardrobe-hinged')).toEqual(['standard', 'longHang', 'doubleHang', 'drawersHang', 'shelves']);
     expect(cards('bookcase')).toEqual(['standard', 'bookcase']);

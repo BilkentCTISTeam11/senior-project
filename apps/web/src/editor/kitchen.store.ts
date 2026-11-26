@@ -724,7 +724,7 @@ export function createKitchenSlice(set: SetState, get: () => EditorState, deps: 
     }
     if (!best) return { refused: 'unavailable' };
     if ('refused' in best.plan) return best.plan;
-    const withPreset = applyCreationPreset(best.plan.members, (id) => e.templates.get(id), draft.interiorPreset);
+    const withPreset = applyCreationPreset(best.plan.members, e.templates, draft.interiorPreset);
     if (skipped) skipped.count = withPreset.skipped;
     return { ...best.plan, members: withPreset.members };
   };
