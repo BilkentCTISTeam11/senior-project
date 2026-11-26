@@ -28,7 +28,9 @@ test('hub → hinged wardrobe on a wall → created closed; open and close by bu
   expect(await openItemIds(page)).toEqual([]);
   await closeSheet(page);
 
-  const first = items[0]!.id;
+  // A middle module of the run: on the end module beside the side wall, the corner leaf swings into that wall (its face is nearer
+  // than the open leaf), so whether the second tap can reach the leaf depended on which leaf the first tap opened.
+  const first = items[1]!.id;
   await store(page, 's.getState().select(arg)', first);
   const button = toolbarOpen(page);
   await expect(button).toBeVisible();

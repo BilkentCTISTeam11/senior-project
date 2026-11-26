@@ -189,8 +189,11 @@ export const pointsOnGroups = (page: Page, id: string, groups: string[]) =>
         return points.filter(({ x, y }) => {
           st.raycaster.setFromCamera({ x: ((x - r.left) / r.width) * 2 - 1, y: -((y - r.top) / r.height) * 2 + 1 }, st.camera);
           type Pick = { ranges: { key: string; start: number; count: number }[]; groupOf: Map<string, string> };
-          const hit = st.raycaster.intersectObjects(st.scene.children, true).find((h: { object: { userData: { storagePick?: Pick } } }) => h.object.userData.storagePick);
-          if (!hit) return false;
+          // R3F hands the tap to the nearest object with pointer handlers (its own `interaction` list), so a point counts only when
+          // that is a storage part: a leaf swung into a side wall sits behind the wall's face and is not tappable there.
+          type Hit = { distance: number; faceIndex: number; object: { userData: { storagePick?: Pick } } };
+          const hit = (st.internal.interaction as unknown[]).flatMap((o) => st.raycaster.intersectObject(o, true) as Hit[]).sort((a, b) => a.distance - b.distance)[0];
+          if (!hit?.object.userData.storagePick) return false;
           const pick = hit.object.userData.storagePick as Pick;
           const range = pick.ranges.find((q) => hit.faceIndex >= q.start && hit.faceIndex < q.start + q.count);
           return !!range && groups.includes(pick.groupOf.get(range.key) ?? '');
