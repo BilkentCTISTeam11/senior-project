@@ -1,0 +1,222 @@
+import type { ProductCaptureSize } from './depthCapture';
+import { angleDelta, CLOSEUP_DISTANCE_M, closeupDistance, stepDistance, VIEW_ANGLE_TOLERANCE_DEG, VIEW_DISTANCE_TOLERANCE_M, type ShotStep } from './shotPlan';
+
+/**
+ * OC-12 S4R-4 (docs/tasks/capture/OC-12-measured-skeleton.md §12.1.5-12.1.6): the guided capture's rule engine and its
+ * auto-shutter. Pure: the native session (ProductDepthCapture.swift) sends signals about five times a second; this
+ * decides the one prompt to show and whether to take a still. Guidance compares the camera to the product (azimuth,
+ * elevation, distance from the re-found box), never the absolute pose (ARKit drift, §12.1.5).
+ *
+ * Every threshold here is an *assumption* to be set in D6 on the phone.
+ */
+
+/** Faster turning than this blurs a still and loosens tracking (deg/s). *Assumption* (D6). */
+export const MAX_ANGULAR_RATE_DEG_S = 20;
+/** ARKit's ambient intensity (lumens; 1000 is neutral) below which the room is too dark. *Assumption* (D6). */
+export const MIN_AMBIENT_INTENSITY = 250;
+/** An exposure longer than this blurs a hand-held still (s). *Assumption* (D6). */
+export const MAX_EXPOSURE_DURATION_S = 1 / 30;
+/** The product's mask must stay this share of the frame away from every edge. *Assumption* (D6). */
+export const MIN_MASK_MARGIN = 0.03;
+/** A mask older than this (s) says nothing about the current framing. *Assumption* (D6). */
+export const MAX_MASK_AGE_S = 1.5;
+/** The Laplacian variance (grey copy, 320 px) below which a frame is blurred. *Assumption* (D6). */
+export const MIN_SHARPNESS = 100;
+/** The camera must point within this many degrees of the box centre. *Assumption* (D6). */
+export const AIM_TOLERANCE_DEG = 12;
+/** Every gate held this long before the auto-shutter fires (ms). *Assumption* (D6). */
+export const HOLD_MS = 600;
+/** After a stored still, the line says so this long before the next target (ms). *Assumption* (D6). */
+export const STORED_PAUSE_MS = 800;
+
+export type TrackingState = 'normal' | 'limited' | 'not_available';
+
+export type CaptureSignals = {
+  tracking: TrackingState;
+  trackingReason: string | null;
+  angularRate: number | null;
+  ambientIntensity: number | null;
+  colorTemperature: number | null;
+  exposureDurationS: number | null;
+  exposureOffsetEV: number | null;
+  floorFound: boolean;
+  productPicked: boolean;
+  capturing: boolean;
+  frameCount: number;
+  box: { centre: [number, number, number]; size: ProductCaptureSize; yaw: number; floorY: number; source: 'depth' | 'declared' } | null;
+  pose: { azimuth: number; elevation: number; distance: number } | null;
+  aim: { pitch: number; yaw: number } | null;
+  maskCoverage: number | null;
+  maskMargin: number | null;
+  maskAgeS: number | null;
+  sharpness: number | null;
+  declaredDifference: { width: number; depth: number; height: number; disagrees: boolean } | null;
+  timestamp: number;
+};
+
+/**
+ * The prompt keys, in the order the engine checks them. The movement keys are the §12.1.5 ones: `back` / `closer`
+ * (distance), `left` / `right` (walk around the product), `lower` / `higher` (the phone's height), `tilt_up` /
+ * `tilt_down` (point the phone); `pan_left` / `pan_right` turn the phone towards the product. The others are the
+ * preconditions the session needs first.
+ */
+export const PROMPT_KEYS = ['tracking', 'slow_down', 'more_light', 'find_floor', 'pick_product', 'find_product', 'size_check',
+  'back', 'closer', 'right', 'left', 'higher', 'lower', 'tilt_up', 'tilt_down', 'pan_left', 'pan_right', 'reframe', 'steady',
+  'hold', 'capturing', 'stored'] as const;
+export type PromptKey = (typeof PROMPT_KEYS)[number];
+
+export type Gates = {
+  tracking: boolean; motion: boolean; light: boolean; box: boolean; distance: boolean; azimuth: boolean; elevation: boolean;
+  aim: boolean; framing: boolean; sharpness: boolean;
+};
+
+export type Guidance = { prompt: PromptKey; gates: Gates; ready: boolean };
+
+const isFiniteNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+
+/**
+ * The prompt and the gates for one plan step. The first failing check gives the prompt; with every gate passed it is
+ * `hold`. `acceptedSizeCheck` is true once the vendor answered the size question (a box more than 3 % off the typed size
+ * is asked about at once, §12.1.3).
+ */
+export function guide(step: ShotStep, s: CaptureSignals, acceptedSizeCheck = false): Guidance {
+  const tracking = s.tracking === 'normal';
+  const motion = isFiniteNumber(s.angularRate) && s.angularRate <= MAX_ANGULAR_RATE_DEG_S;
+  const light = (s.ambientIntensity === null || s.ambientIntensity >= MIN_AMBIENT_INTENSITY)
+    && (s.exposureDurationS === null || s.exposureDurationS <= MAX_EXPOSURE_DURATION_S);
+  const box = s.box !== null && s.pose !== null;
+  let distance = false, azimuth = false, elevation = false;
+  let distanceError = 0, azimuthError = 0, elevationError = 0;
+  if (s.box && s.pose) {
+    if (step.role === 'view') {
+      const target = stepDistance(step, s.box.size)!;
+      distanceError = s.pose.distance - target;
+      distance = Math.abs(distanceError) <= VIEW_DISTANCE_TOLERANCE_M;
+      azimuthError = angleDelta(step.azimuth!, s.pose.azimuth);
+      azimuth = Math.abs(azimuthError) <= VIEW_ANGLE_TOLERANCE_DEG;
+      elevationError = step.elevation! - s.pose.elevation;
+      elevation = Math.abs(elevationError) <= VIEW_ANGLE_TOLERANCE_DEG;
+    } else {
+      const near = closeupDistance(s.pose.distance, s.box.size);
+      distanceError = near > CLOSEUP_DISTANCE_M[1] ? near - CLOSEUP_DISTANCE_M[1] : near < CLOSEUP_DISTANCE_M[0] ? near - CLOSEUP_DISTANCE_M[0] : 0;
+      distance = distanceError === 0;
+      azimuth = true;
+      elevation = true;
+    }
+  }
+  // A close-up looks at a part, not at the box centre, and fills the frame: no aim or framing gate.
+  const aim = step.role === 'closeup' || (s.aim !== null && Math.abs(s.aim.pitch) <= AIM_TOLERANCE_DEG && Math.abs(s.aim.yaw) <= AIM_TOLERANCE_DEG);
+  const freshMask = isFiniteNumber(s.maskAgeS) && s.maskAgeS <= MAX_MASK_AGE_S && isFiniteNumber(s.maskMargin);
+  const framing = step.role === 'closeup' || (freshMask && (s.maskMargin as number) >= MIN_MASK_MARGIN);
+  const sharpness = isFiniteNumber(s.sharpness) && s.sharpness >= MIN_SHARPNESS;
+  const gates: Gates = { tracking, motion, light, box, distance, azimuth, elevation, aim, framing, sharpness };
+  const sizeQuestion = s.declaredDifference?.disagrees === true && !acceptedSizeCheck;
+
+  let prompt: PromptKey;
+  if (s.capturing) prompt = 'capturing';
+  else if (!tracking) prompt = s.trackingReason === 'excessive_motion' ? 'slow_down' : 'tracking';
+  else if (!light) prompt = 'more_light';
+  else if (!s.floorFound) prompt = 'find_floor';
+  else if (!s.productPicked) prompt = 'pick_product';
+  else if (!box) prompt = 'find_product';
+  else if (sizeQuestion) prompt = 'size_check';
+  else if (!distance) prompt = distanceError > 0 ? 'closer' : 'back';
+  else if (!azimuth) prompt = azimuthError > 0 ? 'right' : 'left';
+  else if (!elevation) prompt = elevationError > 0 ? 'higher' : 'lower';
+  else if (!aim && s.aim && Math.abs(s.aim.pitch) > AIM_TOLERANCE_DEG) prompt = s.aim.pitch > 0 ? 'tilt_up' : 'tilt_down';
+  else if (!aim && s.aim && Math.abs(s.aim.yaw) > AIM_TOLERANCE_DEG) prompt = s.aim.yaw > 0 ? 'pan_right' : 'pan_left';
+  else if (!aim) prompt = 'find_product';
+  else if (!framing) prompt = freshMask ? 'back' : 'reframe';
+  else if (!motion || !sharpness) prompt = 'steady';
+  else prompt = 'hold';
+  // Ready exactly when nothing is left to say: every gate, the floor, the pick, the size answer and no still in flight.
+  const ready = prompt === 'hold' && Object.values(gates).every(Boolean);
+  return { prompt, gates, ready };
+}
+
+// MARK: - The auto-shutter (§12.1.6): ready → all gates held for HOLD_MS → capturing → stored → next target
+
+export type ShutterPhase = 'ready' | 'holding' | 'capturing' | 'stored';
+export type ShutterState = { phase: ShutterPhase; since: number; auto: boolean };
+export type ShutterEvent =
+  | { type: 'signals'; ready: boolean; now: number }
+  | { type: 'manual'; now: number }
+  | { type: 'stored'; now: number }
+  | { type: 'failed'; now: number };
+/** `fire` asks for one still (`auto` false for the manual shutter); `advance` moves the plan to its next target. */
+export type ShutterStep = { state: ShutterState; fire: null | { auto: boolean }; advance: boolean };
+
+export const SHUTTER_START: ShutterState = { phase: 'ready', since: 0, auto: false };
+
+/**
+ * One step of the auto-shutter. A new still never starts while one is in flight (`capturing`); the manual shutter skips
+ * the hold but not that rule. A failed still goes back to `ready`; a stored one pauses for STORED_PAUSE_MS, then
+ * advances the plan.
+ */
+export function shutter(state: ShutterState, event: ShutterEvent): ShutterStep {
+  const stay = (next: ShutterState = state): ShutterStep => ({ state: next, fire: null, advance: false });
+  switch (event.type) {
+    case 'manual':
+      if (state.phase === 'capturing') return stay();
+      return { state: { phase: 'capturing', since: event.now, auto: false }, fire: { auto: false }, advance: false };
+    case 'stored':
+      return state.phase === 'capturing' ? stay({ phase: 'stored', since: event.now, auto: state.auto }) : stay();
+    case 'failed':
+      return state.phase === 'capturing' ? stay({ phase: 'ready', since: event.now, auto: false }) : stay();
+    case 'signals':
+      switch (state.phase) {
+        case 'capturing':
+          return stay();
+        case 'stored':
+          return event.now - state.since >= STORED_PAUSE_MS
+            ? { state: { phase: 'ready', since: event.now, auto: false }, fire: null, advance: true } : stay();
+        case 'ready':
+          return event.ready ? stay({ phase: 'holding', since: event.now, auto: false }) : stay();
+        case 'holding':
+          if (!event.ready) return stay({ phase: 'ready', since: event.now, auto: false });
+          return event.now - state.since >= HOLD_MS
+            ? { state: { phase: 'capturing', since: event.now, auto: true }, fire: { auto: true }, advance: false } : stay();
+      }
+  }
+}
+
+/** The line's key while the shutter is busy: `capturing` and `stored` override the engine's prompt. */
+export function promptFor(guidance: Guidance, state: ShutterState): PromptKey {
+  if (state.phase === 'capturing') return 'capturing';
+  if (state.phase === 'stored') return 'stored';
+  return guidance.prompt;
+}
+
+// MARK: - Signals from native
+
+const num = (v: unknown): number | null => (isFiniteNumber(v) ? v : null);
+const rec = (v: unknown): Record<string, unknown> | null => (typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
+
+/** The native signals, checked; null when the shape is wrong (an older client). Unknown keys are dropped. */
+export function parseSignals(value: unknown): CaptureSignals | null {
+  const v = rec(value);
+  if (!v || (v.tracking !== 'normal' && v.tracking !== 'limited' && v.tracking !== 'not_available') || !isFiniteNumber(v.timestamp)) return null;
+  if (typeof v.floorFound !== 'boolean' || typeof v.productPicked !== 'boolean' || typeof v.capturing !== 'boolean') return null;
+  const boxValue = rec(v.box), size = rec(boxValue?.size), poseValue = rec(v.pose), aimValue = rec(v.aim), diff = rec(v.declaredDifference);
+  const centre = Array.isArray(boxValue?.centre) && boxValue.centre.length === 3 && boxValue.centre.every(isFiniteNumber)
+    ? boxValue.centre as [number, number, number] : null;
+  const box = boxValue && centre && size && [size.width, size.depth, size.height, boxValue.yaw, boxValue.floorY].every(isFiniteNumber)
+    ? { centre: [...centre] as [number, number, number], size: { width: size.width as number, depth: size.depth as number, height: size.height as number },
+      yaw: boxValue.yaw as number, floorY: boxValue.floorY as number, source: boxValue.source === 'declared' ? 'declared' as const : 'depth' as const }
+    : null;
+  const pose = poseValue && [poseValue.azimuth, poseValue.elevation, poseValue.distance].every(isFiniteNumber)
+    ? { azimuth: poseValue.azimuth as number, elevation: poseValue.elevation as number, distance: poseValue.distance as number } : null;
+  const aim = aimValue && isFiniteNumber(aimValue.pitch) && isFiniteNumber(aimValue.yaw) ? { pitch: aimValue.pitch, yaw: aimValue.yaw } : null;
+  const declaredDifference = diff && [diff.width, diff.depth, diff.height].every(isFiniteNumber) && typeof diff.disagrees === 'boolean'
+    ? { width: diff.width as number, depth: diff.depth as number, height: diff.height as number, disagrees: diff.disagrees } : null;
+  return {
+    tracking: v.tracking, trackingReason: typeof v.trackingReason === 'string' ? v.trackingReason : null,
+    angularRate: num(v.angularRate), ambientIntensity: num(v.ambientIntensity), colorTemperature: num(v.colorTemperature),
+    exposureDurationS: num(v.exposureDurationS), exposureOffsetEV: num(v.exposureOffsetEV),
+    floorFound: v.floorFound, productPicked: v.productPicked, capturing: v.capturing,
+    frameCount: Number.isInteger(v.frameCount) ? v.frameCount as number : 0,
+    box, pose: box ? pose : null, aim: box ? aim : null,
+    maskCoverage: num(v.maskCoverage), maskMargin: num(v.maskMargin), maskAgeS: num(v.maskAgeS), sharpness: num(v.sharpness),
+    declaredDifference, timestamp: v.timestamp,
+  };
+}
