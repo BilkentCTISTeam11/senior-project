@@ -748,3 +748,59 @@ the test-stack flag. The card is not yet on a screen, because the server endpoin
   5 suites, 205/205 passed.
 - `pnpm test -- objectCapture`: 19 suites, 623/623 passed.
 - Mobile `tsc --noEmit` exit 0; eslint exit 0.
+
+## 17. As built: S7a, the skeleton route and the card on the guided screen (2026-11-26)
+
+Commits:
+- 8c3adc05: the targets (§13.1).
+- 62e236f6: the server, i.e. `packages/photo-model/src/fit/skeleton.ts` and `apps/api/src/product-capture/`.
+- 091e094f: the phone, i.e. `skeletonResult.ts` `parseSkeletonResult`, `skeletonRequest.ts`, `productCaptureFileSource`,
+  and `GuidedCaptureScreen`.
+
+The native file source (Swift `listProductDepthCaptureFiles`) and its compile check are S7b. Until then, upload from a
+device is unproven.
+
+| Target | Result | Test | Met |
+| --- | --- | --- | --- |
+| E1 contract | Both readers accept the shared fixture and refuse its 13 invalid cases. The core's synthetic output passes the server reader. | `skeleton.test.ts` "E1"; `objectCaptureSkeletonResult.test.tsx` "S7 E1" | yes on both sides. The phone reader is tested on the fixture, not on the core's own output (review 5). |
+| E2 mapping | Template map; no declared size → `declared: null`; a saturated chair fit → `templateMatch: false`, `fitted: null`; bottom never listed; `declaredUnseen` passed through | `skeleton.test.ts` "E2/E3" | yes |
+| E3 side naming | Right not shot → `unseen` = [right]; the mirror case → [left]. Cabinet fitted within 0.1 mm. The fixture asks for one right photo. | `skeleton.test.ts`; `objectCaptureSkeletonResult.test.tsx` | yes |
+| E4 failures | No depth, only close-ups, and a floor-only view → `failed` at `measured`. A wrong file length → `CaptureDepthError`. | `skeleton.test.ts` "E4" | partly: "fit throws → parts" is not tested, and the < 200 case has 0 points (review 4) |
+| E5 route | 200 contract; 404 off (gate untouched body); 400 MANIFEST_INVALID ×3, CAPTURE_FILE_UNEXPECTED ×3, DEPTH_INVALID ×2, MULTIPART_LIMIT, MULTIPART_INVALID; 413; 429; module has no storage/DB/AI provider | `product-capture.controller.spec.ts` (12), stable 10/10 runs | yes, except 401/403, which are checked as metadata only (review 6) |
+| E6 screen | `measured` current while the request runs, then the card with one request; a failed request → failed card + error line; no file source → no request, no card; paused → not measured | `objectCaptureSkeletonScreen.test.tsx` (4) | yes |
+| E7 regressions | photo-model 15 files 261/261; api product-capture + env 46/46; mobile objectCapture 20 suites 651/651; tsc photo-model/api/mobile exit 0; eslint on changed files exit 0 | — | yes |
+
+**Predictions:**
+- (p3) held: E3 passed on the first run.
+- (p4) held: the route's first run failed 7 cases.
+  - The cause was not the codes. The package did not export `capture.ts`, so `CAPTURE_MAX_FRAMES` was undefined in the API and multer refused every file.
+  - Then a wrong test assumption: a flat wall is "template does not match", not "too few points".
+  - Then EPIPE on the early answers (404/429 are answered before the body; the tests now send small bodies there).
+
+**Independent review (Code Reviewer, 2026-11-26).** Open, not yet fixed:
+1. **Important: the synchronous fit blocks the API.**
+   - Measured by the reviewer: 40 frames of 256×192 take 4.1 s and 1.18 GB RSS; 40 frames of 512×512 (each within the
+     1 MB file limit) take 24 s.
+   - With 10 a minute per account allowed, this can stall the single replica.
+   - Before the flag is turned on anywhere shared: cap the depth pixels per frame and in total, thin early, and run the
+     core in a worker thread with a concurrency cap and a timeout.
+2. **Important: the screen races a second capture.**
+   - `busy` ends before the request does. A stale answer can show under a new capture.
+   - Fix: a request id or AbortController, or count the request as busy.
+3. **Minor: guards run before the 404 gate.** With the flag off, an unauthenticated call gets 401 and each call costs the
+   tenant query.
+4. **Minor: E4 test gaps** (see the table).
+5. **Minor: E1 gap on the phone side** (see the table).
+6. **Minor: 401/403 not exercised** through the real guards.
+7. **Nits.**
+   - The client test does not inspect the FormData.
+   - The phone's timeout does not cover reading the body.
+8. **Suspicions.**
+   - The server does not check its own answer against the contract; an extent over 10 m would make the phone refuse a 200.
+   - `templateMatch: true` on failed results means nothing.
+
+**Also open:**
+- `packages/api-client/openapi.json` was not regenerated: the export script loads the root `.env`, which this run does not
+  read.
+- A server-side OBJECT_CAPTURE consent check.
+- The preview, submit and request actions on the card.
