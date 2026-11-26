@@ -363,3 +363,22 @@ The same JSON is checked by `apps/mobile/src/objectCapture/depthCapture.ts` on t
 - The recorded-input result is reported with three metrics on the same fixture and commit, before and after a change:
   (a) point-to-surface RMS and median (mm); (b) the per-axis difference from the declared size; and, once D1's tape
   measurements exist, (c) the per-axis error against the tape.
+
+## 13. As built: S5c and the rich chair template (2026-11-26)
+
+### 13.1 Targets, written before measuring
+
+The fixture is the recorded 2026-11-16 chair mesh (the owner's stored `model.glb`, read-only, outside the repo). It is
+sampled to points as in §11, with the floor cut at 0.03 m and the declared size 0.60 × 0.75 × 0.87 m. The same fixture,
+command and commit are used for before and after.
+
+- **Today** (`cantilever_chair`, §11): RMS 69.4 mm; `tubeRadius` and `backThickness` sit on their bounds.
+- **Targets:**
+  - point-to-surface RMS ≤ 20 mm and median ≤ 10 mm;
+  - no parameter on its bound (`boundSaturated` empty: no parameter within 0.5 % of its bound range from its min or max).
+- **Reported (§12.4):**
+  - (a) RMS and median (mm);
+  - (b) the per-axis difference from the declared size;
+  - (c) the error against the tape is not available yet (D1).
+- **Not tested on this fixture:** S5c, thickness from photo boundaries, needs photos with camera poses. This mesh has
+  none, so S5c is tested on synthetic masks only.

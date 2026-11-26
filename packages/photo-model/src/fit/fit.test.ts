@@ -1,6 +1,9 @@
 import { MATERIAL_LOOKS, MATERIAL_PRESETS } from '@keyif/scene-engine/blueprint';
 import { describe, expect, it } from 'vitest';
 import {
+  FIT_BOUND_SHARE,
+  boundSaturated,
+  median,
   FIT_DEFAULT_MAX_EVALUATIONS,
   FIT_FOLLOW_POINTS_FACTOR,
   FIT_SIDES,
@@ -177,6 +180,8 @@ interface Measured {
   sizeError: Record<keyof FitSize, number>;
   radiusError: number | null;
   rms: number | null;
+  median: number | null;
+  boundSaturated: string[];
   evaluations: number;
   ms: number;
   unseen: FitSide[];
@@ -199,6 +204,8 @@ function run(templateId: FitTemplateId, caseName: string, declared: FitSize, poi
     },
     radiusError: radiusName ? (report.params[radiusName] as number) - (TRUTH[templateId][radiusName] as number) : null,
     rms: report.residualRms,
+    median: report.residualMedian,
+    boundSaturated: report.boundSaturated,
     evaluations: report.evaluations,
     ms: Math.round(ms),
     unseen: report.unseen,
@@ -249,6 +256,47 @@ describe('primitives', () => {
   });
 });
 
+describe('report quality fields (OC-12 §12.4)', () => {
+  it('median: odd and even counts, unsorted input, empty', () => {
+    expect(median([3, 1, 2])).toBe(2);
+    expect(median([4, 1, 3, 2])).toBe(2.5);
+    expect(median([])).toBeNull();
+  });
+
+  it('boundSaturated: a parameter within 0.5 % of its bound range of a bound is listed, one just beyond is not', () => {
+    const t = FIT_TEMPLATES.cantilever_chair;
+    const start = t.initial({ width: 0.48, depth: 0.56, height: 0.82 });
+    expect(boundSaturated(t, start)).toEqual([]);
+    const spec = t.params.find((s) => s.name === 'tubeRadius')!;
+    const range = spec.max - spec.min;
+    expect(boundSaturated(t, { ...start, tubeRadius: spec.max })).toEqual(['tubeRadius']);
+    expect(boundSaturated(t, { ...start, tubeRadius: spec.min + 0.99 * FIT_BOUND_SHARE * range })).toEqual(['tubeRadius']);
+    expect(boundSaturated(t, { ...start, tubeRadius: spec.max - 1.01 * FIT_BOUND_SHARE * range })).toEqual([]);
+    expect(boundSaturated(t, { ...start, tubeRadius: spec.max, backThickness: 0.01 })).toEqual(['tubeRadius', 'backThickness']);
+  });
+
+  it('boundSaturated: a value a constraint between parameters holds is listed although it is inside its own bounds', () => {
+    const t = FIT_TEMPLATES.cantilever_chair;
+    const start = t.initial({ width: 0.48, depth: 0.56, height: 0.6 });
+    // seatHeight 0.58 is inside [0.25, 0.7] but above height − 5 cm: the template uses 0.55.
+    expect(t.clamped({ ...start, seatHeight: 0.58 })).toEqual(['seatHeight']);
+    expect(boundSaturated(t, { ...start, seatHeight: 0.58 })).toEqual(['seatHeight']);
+    const cabinet = FIT_TEMPLATES.box_cabinet;
+    expect(boundSaturated(cabinet, { width: 0.8, depth: 0.4, height: 0.3, plinthHeight: 0.18 })).toEqual(['plinthHeight']);
+  });
+
+  it('the recorded case of §11 in miniature: tube radius and back thickness on their maxima are both reported', () => {
+    const t = FIT_TEMPLATES.cantilever_chair;
+    const params = { ...t.initial({ width: 0.6, depth: 0.75, height: 0.87 }), tubeRadius: 0.02, backThickness: 0.08 };
+    const points = samplePoints(t.parts(params), 1500, 21).map((s) => s.point);
+    // Points of a thicker tube and back than the template allows: the fit runs into both maxima.
+    const fat = t.parts({ ...params, tubeRadius: 0.03 }).filter((p) => p.geometry.kind === 'tube');
+    const extra = samplePoints(fat, 600, 22).map((s) => s.point);
+    const report = fit('cantilever_chair', { declared: { width: 0.6, depth: 0.75, height: 0.87 }, points: [...points, ...extra] });
+    expect(report.boundSaturated).toContain('tubeRadius');
+  });
+});
+
 describe('templates', () => {
   for (const id of Object.keys(FIT_TEMPLATES) as FitTemplateId[]) {
     it(`${id}: its parts stay within the declared size and fill it`, () => {
@@ -292,6 +340,9 @@ describe('fit (OC-12 S1 acceptance, synthetic)', () => {
       if (m.radiusError !== null) expect(Math.abs(m.radiusError)).toBeLessThan(0.002);
       expect(report.residualRms).not.toBeNull();
       expect(report.residualRms as number).toBeLessThan(0.004);
+      expect(report.residualMedian as number).toBeGreaterThan(0);
+      expect(report.residualMedian as number).toBeLessThanOrEqual(report.residualRms as number);
+      expect(report.boundSaturated).toEqual([]);
       expect(report.evaluations).toBeLessThanOrEqual(FIT_DEFAULT_MAX_EVALUATIONS);
       expect(report.declaredDisagrees).toBe(false);
     });
@@ -324,6 +375,8 @@ describe('fit (OC-12 S1 acceptance, synthetic)', () => {
     expect(report.params).toEqual(FIT_TEMPLATES.cantilever_chair.initial(declared));
     expect([...report.unseen].sort()).toEqual([...FIT_SIDES].sort());
     expect(report.residualRms).toBeNull();
+    expect(report.residualMedian).toBeNull();
+    expect(report.boundSaturated).toEqual([]);
     expect(report.pointCount).toBe(0);
     expect(report.declaredDisagrees).toBe(false);
     expect(report.evaluations).toBe(1);
@@ -387,6 +440,7 @@ describe('fit (OC-12 S1 acceptance, synthetic)', () => {
       console.log(
         `[fit] ${m.template} ${m.case}: size err mm w=${mm(m.sizeError.width)} d=${mm(m.sizeError.depth)} h=${mm(m.sizeError.height)}` +
           ` radius err mm=${m.radiusError === null ? '-' : mm(m.radiusError)} rms mm=${m.rms === null ? '-' : mm(m.rms)}` +
+          ` median mm=${m.median === null ? '-' : mm(m.median)} boundSaturated=[${m.boundSaturated.join(',')}]` +
           ` evals=${m.evaluations} ms=${m.ms} unseen=[${m.unseen.join(',')}] disagrees=${m.declaredDisagrees}`,
       );
     }

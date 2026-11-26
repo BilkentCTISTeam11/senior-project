@@ -56,7 +56,17 @@ export interface FitTemplate {
   /** The starting numbers for a declared size: the size itself and typical values for the rest, inside the bounds. */
   initial(declared: FitSize): FitParams;
   parts(params: FitParams, options?: FitTemplateOptions): FitPart[];
+  /**
+   * The parameters `parts` does not use as given because a constraint between parameters holds them (a seat height
+   * kept below the overall height, say). Such a value is pinned as surely as one on its bound, so the fit report lists
+   * it in `boundSaturated` too (OC-12 §12.4).
+   */
+  clamped(params: FitParams, options?: FitTemplateOptions): string[];
 }
+
+/** A value held by a constraint: it differs from what `parts` uses by more than this (m or rad). */
+const CLAMP_EPS = 1e-9;
+const heldBy = (value: number, lo: number, hi: number): boolean => value < lo - CLAMP_EPS || value > hi + CLAMP_EPS;
 
 /** Which number of every template is the overall size on each axis. */
 export const FIT_SIZE_PARAMS: Readonly<Record<keyof FitSize, string>> = { width: 'width', depth: 'depth', height: 'height' };
@@ -113,6 +123,13 @@ const CANTILEVER_PARAMS: readonly FitParamSpec[] = [
 export const CANTILEVER_CHAIR: FitTemplate = {
   id: 'cantilever_chair',
   params: CANTILEVER_PARAMS,
+  clamped: (p) => {
+    const get = (n: string) => read(CANTILEVER_PARAMS, p, n);
+    const out: string[] = [];
+    if (heldBy(get('seatHeight'), 2 * get('tubeRadius') + get('seatThickness') + 0.01, get('height') - 0.05)) out.push('seatHeight');
+    if (heldBy(get('backThickness'), 0, get('depth') / 2)) out.push('backThickness');
+    return out;
+  },
   initial: (d) =>
     initialFrom(CANTILEVER_PARAMS, {
       width: d.width,
@@ -160,6 +177,15 @@ const FOUR_LEG_PARAMS: readonly FitParamSpec[] = [
 export const FOUR_LEG_CHAIR: FitTemplate = {
   id: 'four_leg_chair',
   params: FOUR_LEG_PARAMS,
+  clamped: (p) => {
+    const get = (n: string) => read(FOUR_LEG_PARAMS, p, n);
+    const out: string[] = [];
+    const r = Math.min(get('legRadius'), get('width') / 4, get('depth') / 4);
+    if (r < get('legRadius') - CLAMP_EPS) out.push('legRadius');
+    if (heldBy(get('seatHeight'), 2 * r + get('seatThickness') + 0.01, get('height') - 0.05)) out.push('seatHeight');
+    if (heldBy(get('backThickness'), 0, get('depth') / 2)) out.push('backThickness');
+    return out;
+  },
   initial: (d) =>
     initialFrom(FOUR_LEG_PARAMS, {
       width: d.width,
@@ -214,6 +240,7 @@ const DOOR_GAP = 0.003;
 export const BOX_CABINET: FitTemplate = {
   id: 'box_cabinet',
   params: CABINET_PARAMS,
+  clamped: (p) => (heldBy(read(CABINET_PARAMS, p, 'plinthHeight'), 0, read(CABINET_PARAMS, p, 'height') / 2) ? ['plinthHeight'] : []),
   initial: (d) => initialFrom(CABINET_PARAMS, { width: d.width, depth: d.depth, height: d.height, plinthHeight: 0.06 }),
   parts: (p, options) => {
     const get = (n: string) => read(CABINET_PARAMS, p, n);

@@ -58,6 +58,32 @@ export const FIT_FACE_DISTANCE = 0.02;
 export const FIT_DEFAULT_MAX_EVALUATIONS = 4000;
 /** More points than this are thinned (every k-th point, in order) for the search; RMS and coverage use all. */
 export const FIT_DEFAULT_MAX_SEARCH_POINTS = 3000;
+/** A parameter this share of its bound range (max − min) from its min or max is on its bound (OC-12 §12.4). */
+export const FIT_BOUND_SHARE = 0.005;
+
+/**
+ * The parameters of `template` that lie on their bounds, or that a constraint between parameters holds inside `parts`
+ * (`FitTemplate.clamped`), in the template's order (see `FitReport.boundSaturated`).
+ */
+export function boundSaturated(template: FitTemplate, params: FitParams, options?: FitTemplateOptions): string[] {
+  const held = new Set(template.clamped(params, options));
+  return template.params
+    .filter((s) => {
+      const v = params[s.name];
+      if (v === undefined || !Number.isFinite(v)) return false;
+      const margin = FIT_BOUND_SHARE * (s.max - s.min);
+      return v - s.min <= margin || s.max - v <= margin || held.has(s.name);
+    })
+    .map((s) => s.name);
+}
+
+/** The median of a list of numbers (the mean of the two middle ones for an even count); null when empty. */
+export function median(values: readonly number[]): number | null {
+  if (values.length === 0) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = sorted.length >> 1;
+  return sorted.length % 2 ? (sorted[mid] as number) : ((sorted[mid - 1] as number) + (sorted[mid] as number)) / 2;
+}
 
 export type FitAxis = keyof FitSize;
 const AXES: readonly FitAxis[] = ['width', 'height', 'depth'];
@@ -123,6 +149,14 @@ export interface FitReport {
   pointCount: number;
   /** Root mean square of the point distances to the nearest part surface (m); null without points. */
   residualRms: number | null;
+  /** The median of the same distances (m); null without points. */
+  residualMedian: number | null;
+  /**
+   * The parameters whose fitted value lies within 0.5 % of their bound range (max − min) of their min or max, in the
+   * template's order. OC-12 §12.4: a non-empty list means "the template does not match"; such a fit is never shown to a
+   * vendor. Without points the parameters are the template's starting values and are still checked.
+   */
+  boundSaturated: string[];
   declaredDisagrees: boolean;
   /** Share of the points on each face (see `faceCoverage`). */
   coverage: Record<FitSide, number>;
@@ -357,9 +391,11 @@ export function fit(templateId: FitTemplateId, input: FitInput): FitReport {
   const unmeasuredEnds = new Set(AXES.flatMap((axis) => unseenEnds(axis)));
   const unseen = FIT_SIDES.filter((s) => allPoints.length === 0 || coverage[s] < FIT_UNSEEN_SHARE || unmeasuredEnds.has(s));
 
+  const distances = allPoints.map((p) => nearest(parts, p).distance);
   let sq = 0;
-  for (const p of allPoints) sq += nearest(parts, p).distance ** 2;
+  for (const d of distances) sq += d * d;
   const residualRms = allPoints.length ? Math.sqrt(sq / allPoints.length) : null;
+  const residualMedian = median(distances);
 
   const size = {} as Record<FitAxis, FitAxisReport>;
   let declaredDisagrees = false;
@@ -407,6 +443,8 @@ export function fit(templateId: FitTemplateId, input: FitInput): FitReport {
     bounds,
     pointCount: allPoints.length,
     residualRms,
+    residualMedian,
+    boundSaturated: boundSaturated(template, params, templateOptions),
     declaredDisagrees,
     coverage,
     unseen,
