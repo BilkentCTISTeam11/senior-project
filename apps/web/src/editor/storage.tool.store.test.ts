@@ -183,7 +183,7 @@ describe('the tool state', () => {
     s().openSheet('customDesign');
     s().openStorageTool('bookcase');
     expect(s().sheet).toBe('kitchen');
-    expect(s().storageTool).toEqual({ preset: 'bookcase', step: 1, runId: null });
+    expect(s().storageTool).toEqual({ preset: 'bookcase', step: 1, tab: 'interior', runId: null });
     expect(s().storageDraft).toEqual({ preset: 'bookcase', picks: [] });
     s().setStorageDraft({ preset: 'tv', picks: [] });
     expect(s().storageTool!.preset).toBe('tv');
@@ -370,6 +370,34 @@ describe('setRunInterior: one interior edit on every module of the run (09m2, "T
   });
 });
 
+describe('the wardrobe editor\'s tab and entry (09m2)', () => {
+  it('opens the tool on İç düzen; the tab is view state: no scene write, no undo entry', () => {
+    s().openStorageTool('wardrobe-hinged');
+    expect(s().storageTool).toMatchObject({ tab: 'interior' });
+    const scene = s().scene;
+    s().setStorageTab('size');
+    expect(s().storageTool!.tab).toBe('size');
+    expect(s().scene).toBe(scene);
+    expect(s().past).toHaveLength(0);
+  });
+
+  it('openStorageEditor: the run of a module, that module selected, the tab back on İç düzen; a member of the open run keeps the tool', () => {
+    expect(s().createStorage(draft('wardrobe-hinged')).ok).toBe(true);
+    const [a, b] = mains();
+    useEditorStore.setState({ sheet: null, storageTool: null });
+    s().openStorageEditor(a!.id);
+    expect(s().storageTool).toMatchObject({ preset: 'wardrobe-hinged', runId: runOf(), tab: 'interior' });
+    expect(s().sheet).toBe('kitchen');
+    expect(s().selectedId).toBe(a!.id);
+    s().setStorageTab('look');
+    s().openStorageEditor(b!.id);
+    expect(s().selectedId).toBe(b!.id);
+    expect(s().storageTool!.tab).toBe('interior');
+    s().openStorageEditor('nope');
+    expect(s().selectedId).toBe(b!.id);
+  });
+});
+
 describe('read-only and AI-lock guards (review)', () => {
   it('answers a refusal, never undefined, in a read-only editor and during an AI phase', () => {
     for (const patch of [{ readOnly: true }, { aiPhase: 'pending' as const }]) {
@@ -379,6 +407,9 @@ describe('read-only and AI-lock guards (review)', () => {
       expect(s().createStorage(draft('bookcase'))).toEqual({ ok: false, refusal: { key: expect.any(String) } });
       expect(s().setStorageRun('r', { height: 2 })).toEqual({ ok: false, refusal: { key: expect.any(String) } });
       expect(s().setRunInterior('r', () => ({ ok: false, refusal: 'nothing' }))).toEqual({ ok: false, refusal: { key: expect.any(String) } });
+      s().openStorageTool('wardrobe-hinged');
+      s().setStorageTab('size');
+      expect(s().storageTool?.tab).not.toBe('size');
       expect(s().scene!.items).toEqual([]);
     }
   });

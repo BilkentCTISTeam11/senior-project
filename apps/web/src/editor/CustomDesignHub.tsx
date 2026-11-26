@@ -69,7 +69,8 @@ export function CustomDesignHub({ onClose }: { onClose: () => void }) {
     else if (type.tool === 'storage' && type.preset) openStorageTool(type.preset);
   };
   const openRun = (r: (typeof runs)[number]) => {
-    useEditorStore.getState().select(r.l.members[0]!.item.id);
+    // The wardrobe editor opens on "Tümü" (no bölüm selected); a kitchen run selects its first module as before.
+    useEditorStore.getState().select(r.storage ? null : r.l.members[0]!.item.id);
     if (r.storage) openStorageTool(r.preset ?? 'wardrobe-hinged', r.l.run.id);
     else openSheet('kitchen');
   };

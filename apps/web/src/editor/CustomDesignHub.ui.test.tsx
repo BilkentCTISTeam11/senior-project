@@ -103,7 +103,7 @@ describe('CustomDesignHub', () => {
     await render(<CustomDesignHub onClose={() => undefined} />);
     await click(card('bookcase')!);
     expect(s().sheet).toBe('kitchen');
-    expect(s().storageTool).toEqual({ preset: 'bookcase', step: 1, runId: null });
+    expect(s().storageTool).toEqual({ preset: 'bookcase', step: 1, tab: 'interior', runId: null });
     s().openSheet('customDesign');
     expect(s().storageTool).toBeNull();
     await click(card('kitchen')!);
@@ -131,7 +131,7 @@ describe('CustomDesignHub', () => {
     expect(card('kitchen')!.getAttribute('aria-disabled')).toBeNull();
   });
 
-  it('"Tasarımımdaki özel işler" lists the runs; a tap selects the run and opens its tool', async () => {
+  it('"Tasarımımdaki özel işler" lists the runs; a tap opens its tool (a storage run on "Tümü": nothing selected)', async () => {
     load({ furniture: true, storage: true });
     expect(s().createStorage({ preset: 'tv', picks: [{ wallId: 'w0' }], look: { frontFinish: 'mel-white', handle: 'bar-chrome', carcass: 'white' } }).ok).toBe(true);
     useEditorStore.setState({ sheet: 'customDesign', storageTool: null });
@@ -142,7 +142,7 @@ describe('CustomDesignHub', () => {
     await click(row);
     expect(s().storageTool).toMatchObject({ preset: 'tv', runId: s().scene!.kitchenRuns![0]!.id });
     expect(s().sheet).toBe('kitchen');
-    expect(s().selectedId).toBe(s().scene!.items.find((i) => i.runId)!.id);
+    expect(s().selectedId).toBeNull();
   });
 
   it('no runs: no list', async () => {

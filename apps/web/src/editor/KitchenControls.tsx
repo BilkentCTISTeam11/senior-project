@@ -90,6 +90,70 @@ export function Toggle({ label, checked, onChange, testId }: { label: string; ch
 }
 
 
+/** The element ids a `Tabs` group and its panels share: the tab button of `value` and the panel it controls. */
+export const tabIds = (idBase: string, value: string) => ({ tab: `${idBase}-tab-${value}`, panel: `${idBase}-panel-${value}` });
+
+/**
+ * 09m2: a segmented control of tabs (WAI-ARIA tabs, automatic activation): one Tab stop (the selected tab), Left / Right / Home / End move
+ * and select, every tab is a 44 px target. The caller renders the `role="tabpanel"` with `tabIds(idBase, value).panel` and labels it by the tab.
+ */
+export function Tabs<T extends string>({
+  label,
+  idBase,
+  value,
+  options,
+  onChange,
+  testId,
+}: {
+  label: string;
+  idBase: string;
+  value: T;
+  options: { value: T; label: ReactNode; testId?: string }[];
+  onChange: (value: T) => void;
+  testId?: string;
+}) {
+  const buttons = useRef<(HTMLButtonElement | null)[]>([]);
+  const onKey = (event: KeyboardEvent, index: number) => {
+    const last = options.length - 1;
+    const next = event.key === 'ArrowRight' ? (index === last ? 0 : index + 1) : event.key === 'ArrowLeft' ? (index === 0 ? last : index - 1) : event.key === 'Home' ? 0 : event.key === 'End' ? last : null;
+    if (next === null) return;
+    event.preventDefault();
+    event.stopPropagation();
+    buttons.current[next]?.focus();
+    onChange(options[next]!.value);
+  };
+  return (
+    <div role="tablist" aria-label={label} data-testid={testId} className="flex rounded-full bg-ink-100 p-1">
+      {options.map((o, index) => {
+        const on = o.value === value;
+        return (
+          <button
+            key={o.value}
+            ref={(el) => {
+              buttons.current[index] = el;
+            }}
+            type="button"
+            role="tab"
+            id={tabIds(idBase, o.value).tab}
+            aria-selected={on}
+            aria-controls={tabIds(idBase, o.value).panel}
+            tabIndex={on ? 0 : -1}
+            data-testid={o.testId}
+            onClick={() => onChange(o.value)}
+            onKeyDown={(e) => onKey(e, index)}
+            className={cn(
+              'h-11 min-w-0 flex-1 rounded-full px-2 text-[13px] font-semibold transition-colors',
+              on ? cn('bg-white text-ink-950 shadow-sm', PRESS) : cn('text-ink-700 hover:bg-ink-50', PRESS),
+            )}
+          >
+            {o.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 /**
  * A disclosure section (WAI-ARIA disclosure pattern): a button with `aria-expanded` / `aria-controls` and a chevron that
  * turns with the state. The body stays mounted (`hidden`) so live regions and ids inside it keep working.
