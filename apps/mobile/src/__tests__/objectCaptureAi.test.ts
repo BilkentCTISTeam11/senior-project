@@ -4,6 +4,8 @@ import {
   aiTurnedOff, CaptureAiError, captureAiErrorCode, GUIDE_TIMEOUT_MS, parseGuideResponse, parseRecogniseResponse, RECOGNISE_TIMEOUT_MS, requestGuide,
   requestRecognise,
 } from '../objectCapture/captureAi';
+import { diagnosticsDetail, failureFacts, MAX_DETAIL_LENGTH } from '../objectCapture/xhrPost';
+import { fakeXhr, type FakeXhrRegistry } from '../test-utils/fakeXhr';
 
 jest.mock('../auth/session', () => ({ useSession: { getState: () => ({ getValidAccessToken: async () => 'test-token' }) } }));
 
@@ -17,7 +19,6 @@ const RECOGNISE = fixture('capture-ai-recognise.json') as { answers: Record<stri
 const GUIDE = fixture('capture-ai-guide.json') as { answers: Record<string, unknown>[]; response: Record<string, unknown> };
 const INVALID = fixture('capture-ai.invalid.json') as Record<'recognise' | 'guide', { name: string; patch?: Record<string, unknown>; remove?: string; value?: unknown }[]>;
 
-const answer = (status: number, body: unknown) => ({ ok: status >= 200 && status < 300, status, json: async () => body }) as unknown as Response;
 const envelope = (kind: 'recognise' | 'guide', value: unknown) => ({ kind, answer: value, usd: 0.0003, ms: 1200 });
 
 describe('parseRecogniseResponse', () => {
@@ -92,52 +93,63 @@ describe('parseGuideResponse', () => {
 });
 
 describe('requestRecognise and requestGuide', () => {
-  it('posts the request field first, then the images, with the token; leaves an unconfirmed size out', async () => {
-    const fetch = jest.fn(async () => answer(200, RECOGNISE.response));
-    const append = jest.spyOn(FormData.prototype, 'append');
+  let xhr: FakeXhrRegistry;
+  afterEach(() => xhr?.restore());
+  const ok = (body: unknown) => () => ({ status: 200, body });
+
+  it('posts through XMLHttpRequest: the request field first, then the images as {uri,name,type}, with the token; leaves an unconfirmed size out', async () => {
+    xhr = fakeXhr(ok(RECOGNISE.response));
     const reply = await requestRecognise([{ uri: 'file:///c/000.ai.jpg' }, { uri: 'file:///c/001.ai.jpg' }, { uri: 'file:///c/002.ai.jpg' }],
-      { product: 'nebran deri' }, null, 'tr', { fetch, token: async () => 'test-token' });
+      { product: 'nebran deri' }, null, 'tr', { xhr: xhr.create, token: async () => 'test-token' });
     expect(reply.answer.template).toBe('armchair');
-    const [url, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
-    expect(url).toMatch(/\/vendor\/product-captures\/ai$/);
-    expect(init).toMatchObject({ method: 'POST', headers: { Authorization: 'Bearer test-token' } });
-    const calls = append.mock.calls as unknown as [string, unknown][];
+    const request = xhr.requests[0]!;
+    expect(request.method).toBe('POST');
+    expect(request.url).toMatch(/\/vendor\/product-captures\/ai$/);
+    // The token, and no Content-Type by hand (React Native supplies the multipart boundary).
+    expect(request.headers).toEqual({ Authorization: 'Bearer test-token' });
+    expect(request.timeout).toBe(RECOGNISE_TIMEOUT_MS);
     // At most two stills; the server's reader refuses `confirmedSize: null`, so it is absent.
-    expect(calls.map(([field]) => field)).toEqual(['request', 'images', 'images']);
-    expect(JSON.parse(calls[0]![1] as string)).toEqual({ kind: 'recognise', locale: 'tr', hints: { product: 'nebran deri' } });
-    expect(calls[1]![1]).toEqual({ uri: 'file:///c/000.ai.jpg', name: 'image-0.jpg', type: 'image/jpeg' });
-    append.mockClear();
-    await requestRecognise([{ uri: 'file:///a.jpg' }], {}, { width: 0.74, depth: 0.78, height: 0.96 }, 'en', { fetch, token: async () => 't' });
-    expect(JSON.parse((append.mock.calls[0] as unknown as [string, string])[1])).toEqual({ kind: 'recognise', locale: 'en', hints: {},
+    expect(request.parts.map(([field]) => field)).toEqual(['request', 'images', 'images']);
+    expect(JSON.parse(request.parts[0]![1] as string)).toEqual({ kind: 'recognise', locale: 'tr', hints: { product: 'nebran deri' } });
+    expect(request.parts.slice(1).map(([, part]) => part)).toEqual([{ uri: 'file:///c/000.ai.jpg', name: 'image-0.jpg', type: 'image/jpeg' },
+      { uri: 'file:///c/001.ai.jpg', name: 'image-1.jpg', type: 'image/jpeg' }]);
+    await requestRecognise([{ uri: 'file:///a.jpg' }], {}, { width: 0.74, depth: 0.78, height: 0.96 }, 'en', { xhr: xhr.create, token: async () => 't' });
+    expect(JSON.parse(xhr.requests[1]!.parts[0]![1] as string)).toEqual({ kind: 'recognise', locale: 'en', hints: {},
       confirmedSize: { width: 0.74, depth: 0.78, height: 0.96 } });
-    append.mockRestore();
+  });
+
+  it('device test 2: never uses the global fetch (expo/fetch refuses {uri} parts)', async () => {
+    xhr = fakeXhr(ok(GUIDE.response));
+    const fetchSpy = jest.spyOn(globalThis, 'fetch' as never);
+    await requestGuide({ uri: 'file:///c/003.ai.jpg' }, { sidesSeen: [], partsSeen: [] }, [], null, 'tr', { xhr: xhr.create, token: async () => 't' });
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(xhr.requests).toHaveLength(1);
+    fetchSpy.mockRestore();
   });
 
   it('sends only hints the server takes (lower-case keys, one-line values, at most 8) and a confirmed size in its range', async () => {
-    const fetch = jest.fn(async () => answer(200, RECOGNISE.response));
-    const append = jest.spyOn(FormData.prototype, 'append');
+    xhr = fakeXhr(ok(RECOGNISE.response));
     const many = Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`part_${'abcdefghij'[i]}`, 'oak']));
     await requestRecognise([], { product: '  nebran deri ', Seat: 'x', leg2: 'y', back: '   ', arm: 'a\nb', ...many }, { width: 6, depth: 1, height: 1 }, 'tr',
-      { fetch, token: async () => 't' });
-    const sent = JSON.parse((append.mock.calls[0] as unknown as [string, string])[1]) as { hints: Record<string, string>; confirmedSize?: unknown };
+      { xhr: xhr.create, token: async () => 't' });
+    const sent = JSON.parse(xhr.requests[0]!.parts[0]![1] as string) as { hints: Record<string, string>; confirmedSize?: unknown };
     expect(sent.hints.product).toBe('nebran deri');
     expect(Object.keys(sent.hints)).toHaveLength(8);
     expect(Object.keys(sent.hints).every((k) => /^[a-z][a-z_]{0,31}$/.test(k))).toBe(true);
     expect(sent).not.toHaveProperty('confirmedSize');
-    append.mockRestore();
   });
 
   it('sends one image with the coverage, the parts and the product\'s name for a guide', async () => {
-    const fetch = jest.fn(async () => answer(200, GUIDE.response));
-    const append = jest.spyOn(FormData.prototype, 'append');
+    xhr = fakeXhr(ok(GUIDE.response));
     const reply = await requestGuide({ uri: 'file:///c/003.ai.jpg' }, { sidesSeen: ['front'], partsSeen: ['seat'] }, ['leg', 'seat', 'arm'], 'Berjer', 'tr',
-      { fetch, token: async () => 't' });
+      { xhr: xhr.create, token: async () => 't' });
     expect(reply.answer.next).toEqual({ side: 'left' });
-    const calls = append.mock.calls as unknown as [string, unknown][];
-    expect(calls.map(([field]) => field)).toEqual(['request', 'images']);
-    expect(JSON.parse(calls[0]![1] as string)).toEqual({ kind: 'guide', locale: 'tr', coverage: { sidesSeen: ['front'], partsSeen: ['seat'] },
+    const request = xhr.requests[0]!;
+    expect(request.timeout).toBe(GUIDE_TIMEOUT_MS);
+    expect(request.parts.map(([field]) => field)).toEqual(['request', 'images']);
+    expect(JSON.parse(request.parts[0]![1] as string)).toEqual({ kind: 'guide', locale: 'tr', coverage: { sidesSeen: ['front'], partsSeen: ['seat'] },
       parts: ['leg', 'seat', 'arm'], product: 'Berjer' });
-    append.mockRestore();
+    expect(request.parts[1]![1]).toEqual({ uri: 'file:///c/003.ai.jpg', name: 'image-0.jpg', type: 'image/jpeg' });
   });
 
   it.each([
@@ -151,25 +163,73 @@ describe('requestRecognise and requestGuide', () => {
     ['a plain-text error', 500, 'oops', 'HTTP_ERROR', false],
     ['an answer outside the contract', 200, { kind: 'recognise', answer: {}, usd: 0, ms: 0 }, 'INVALID_RESPONSE', false],
   ])('throws the code on %s (and whether the capture stops calling)', async (_name, status, body, code, off) => {
-    const error = await requestRecognise([{ uri: 'file:///a.jpg' }], {}, null, 'tr', { fetch: jest.fn(async () => answer(status, body)), token: async () => 't' })
-      .catch((e: unknown) => e);
+    xhr = fakeXhr(() => ({ status, body }));
+    const error = await requestRecognise([{ uri: 'file:///a.jpg' }], {}, null, 'tr', { xhr: xhr.create, token: async () => 't' }).catch((e: unknown) => e);
     expect(error).toEqual(new CaptureAiError(code, status));
     expect(aiTurnedOff(error)).toBe(off);
     expect(captureAiErrorCode(error)).toBe(code);
+    // The diagnostics reason: the status, never the body.
+    if (status !== 200) expect((error as CaptureAiError).detail).toBe(`HTTP ${status}`);
   });
 
-  it('has no network, a deadline (5 s and 4 s) that covers the body, and no token', async () => {
-    await expect(requestGuide({ uri: 'file:///a.jpg' }, { sidesSeen: [], partsSeen: [] }, [], null, 'tr',
-      { fetch: jest.fn(async () => { throw new TypeError('Network request failed'); }), token: async () => 't' })).rejects.toEqual(new CaptureAiError('NETWORK', 0));
-    const hanging = jest.fn(async (_url: string, init: RequestInit) => ({
-      ok: true, status: 200,
-      json: () => new Promise((_r, reject) => { init.signal!.addEventListener('abort', () => reject(new Error('aborted'))); }),
-    }) as unknown as Response);
-    await expect(requestRecognise([], {}, null, 'tr', { fetch: hanging as never, token: async () => 't', timeoutMs: 5 })).rejects.toEqual(new CaptureAiError('TIMEOUT', 0));
-    const none = jest.fn();
-    await expect(requestRecognise([], {}, null, 'tr', { fetch: none as never, token: async () => null })).rejects.toEqual(new CaptureAiError('UNAUTHORIZED', 401));
-    expect(none).not.toHaveBeenCalled();
+  it('a network error: NETWORK with the native error text as the reason (no URL, no token)', async () => {
+    xhr = fakeXhr(() => ({ error: 'Could not connect to the server. https://api.renoda.app/vendor/product-captures/ai?x=1 Bearer abc.def' }));
+    const error = await requestGuide({ uri: 'file:///a.jpg' }, { sidesSeen: [], partsSeen: [] }, [], null, 'tr', { xhr: xhr.create, token: async () => 't' })
+      .catch((e: unknown) => e) as CaptureAiError;
+    expect(error).toEqual(new CaptureAiError('NETWORK', 0));
+    expect(error.detail).toBe('Could not connect to the server. <url> Bearer <token>');
+    expect(error.detail).not.toMatch(/renoda|abc\.def|\?x=1/);
+  });
+
+  it('the XHR timeout and our own deadline are TIMEOUT; the deadline aborts the request; an abort from elsewhere is NETWORK', async () => {
+    xhr = fakeXhr(() => 'timeout');
+    await expect(requestGuide({ uri: 'file:///a.jpg' }, { sidesSeen: [], partsSeen: [] }, [], null, 'tr', { xhr: xhr.create, token: async () => 't' }))
+      .rejects.toEqual(new CaptureAiError('TIMEOUT', 0));
+    xhr.restore();
+    // The server never answers: our 5 ms deadline settles TIMEOUT and aborts.
+    xhr = fakeXhr(null);
+    const hanging = await requestRecognise([], {}, null, 'tr', { xhr: xhr.create, token: async () => 't', timeoutMs: 5 }).catch((e: unknown) => e) as CaptureAiError;
+    expect(hanging).toEqual(new CaptureAiError('TIMEOUT', 0));
+    expect(hanging.detail).toBe('deadline 5 ms');
+    expect(xhr.requests[0]!.aborted).toBe(true);
+    // An abort that is not our deadline (the OS cancelled the request).
+    const aborted = requestRecognise([], {}, null, 'tr', { xhr: xhr.create, token: async () => 't' }).catch((e: unknown) => e);
+    await new Promise((r) => setTimeout(r, 0));
+    xhr.requests[1]!.abort();
+    const error = await aborted as CaptureAiError;
+    expect(error).toEqual(new CaptureAiError('NETWORK', 0));
+    expect(error.detail).toBe('aborted');
+  });
+
+  it('no token: UNAUTHORIZED and no request', async () => {
+    xhr = fakeXhr(ok(RECOGNISE.response));
+    await expect(requestRecognise([], {}, null, 'tr', { xhr: xhr.create, token: async () => null })).rejects.toEqual(new CaptureAiError('UNAUTHORIZED', 401));
+    expect(xhr.requests).toHaveLength(0);
     expect([RECOGNISE_TIMEOUT_MS, GUIDE_TIMEOUT_MS]).toEqual([5000, 4000]);
     expect(captureAiErrorCode(new Error('x'))).toBe('UNKNOWN');
+  });
+});
+
+describe('device test 2: why the calls never reached the server', () => {
+  // The app's global fetch is expo/fetch (expo/src/winter/runtime.native.ts); its FormData conversion refuses React
+  // Native's `{uri}` file parts, so the old fetch-based calls rejected at once (NETWORK after 18-35 ms on the phone).
+  it('expo/fetch\'s FormData conversion throws on a {uri} part', async () => {
+    // The installed expo package's own source (not type-checked here: it is the package's).
+    const { convertFormDataAsync } = jest.requireActual<{ convertFormDataAsync(form: FormData): Promise<unknown> }>('expo/src/winter/fetch/convertFormData');
+    const form = { entries: () => [['request', '{}'], ['images', { uri: 'file:///c/000.ai.jpg', name: 'image-0.jpg', type: 'image/jpeg' }]] } as unknown as FormData;
+    await expect(convertFormDataAsync(form)).rejects.toThrow('Unsupported FormDataPart implementation');
+  });
+});
+
+describe('device test 2: the diagnostics reason', () => {
+  it('is one line of at most 120 characters, without URLs, tokens or control characters', () => {
+    expect(diagnosticsDetail('a\n\tb‮c  ')).toBe('a b c');
+    expect(diagnosticsDetail('x'.repeat(300))).toHaveLength(MAX_DETAIL_LENGTH);
+    expect(diagnosticsDetail('see file:///var/mobile/x.jpg?token=1')).toBe('see <url>');
+    expect(diagnosticsDetail(42)).toBe('');
+    expect(failureFacts(new CaptureAiError('AI_BUDGET', 503, 'HTTP 503'))).toEqual({ status: 503, detail: 'HTTP 503' });
+    expect(failureFacts(new CaptureAiError('NETWORK', 0, 'The network connection was lost.'))).toEqual({ detail: 'The network connection was lost.' });
+    expect(failureFacts(Object.assign(new Error('NO_MASK'), { code: 'NO_MASK' }))).toEqual({});
+    expect(failureFacts(new TypeError('Unsupported FormDataPart implementation'))).toEqual({ detail: 'Unsupported FormDataPart implementation' });
   });
 });

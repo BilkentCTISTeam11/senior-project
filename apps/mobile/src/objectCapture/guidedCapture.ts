@@ -84,7 +84,7 @@ export function guidedCaptureAvailable(): boolean { return native() !== null; }
  */
 export function guidedCaptureLabels(): Record<string, string> {
   return Object.fromEntries((['shutter', 'notShot', 'pause', 'finish', 'cancel', 'pickProduct', 'retry', 'interrupted', 'resumed', 'failed',
-    'measureConfirm', 'measureAgain', 'measureWidth', 'measureDepth', 'measureHeight', 'decimal'] as const)
+    'measureConfirm', 'measureAgain', 'measureWidth', 'measureDepth', 'measureHeight', 'measureTyped', 'decimal'] as const)
     .map((key) => [key, i18n.t(`objectCapture.guided.native.${key}`, key === 'failed' ? { code: '{code}' }
       : key.startsWith('measure') && key !== 'measureConfirm' && key !== 'measureAgain' ? { value: '{value}' } : undefined)]));
 }

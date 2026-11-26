@@ -21,11 +21,12 @@ import {
   setGuidedLine, setGuidedNotShot, setGuidedTemplate, setGuidedUnseen, startGuidedCapture, subscribeGuidedCapture, type GuidedCaptureForm,
   type GuidedCaptureResult,
 } from './guidedCapture';
-import { GuidedController, type GuidedStart } from './guidedController';
+import { GuidedController, guidedErrorCode, type GuidedStart } from './guidedController';
 import { SkeletonResultCard } from './SkeletonResultCard';
 import { GlbPreview } from './GlbPreview';
 import { requestSkeleton, SkeletonRequestError, submitCapture } from './skeletonRequest';
 import { runningSkeleton, singleRequest, type SkeletonResult } from './skeletonResult';
+import { failureFacts } from './xhrPost';
 
 /**
  * OC-12 S4R-5: the test-stack guided capture's own route (`/vendor-scan/guided`, not inside the Apple Object Capture
@@ -83,6 +84,23 @@ export function guidedFormOf(input: GuidedFormInput): GuidedCaptureForm | null {
   const hint = input.hint.trim().slice(0, 200);
   return { templateId: PROVISIONAL_TEMPLATE_ID, declared, againstWall: input.againstWall, bottomVisible: input.bottomVisible,
     materialHints: hint ? { [GENERAL_HINT_KEY]: hint } : {}, declaredUnseen: input.againstWall ? ['back'] : [] };
+}
+
+/**
+ * Device test 2: the skeleton and submit requests' diagnostics line (the test build's file): the outcome, the time and on a
+ * failure its code, HTTP status and short reason (never a URL, a token or a body).
+ */
+async function timed<T>(kind: 'skeleton' | 'submit', run: () => Promise<T>): Promise<T> {
+  const started = Date.now();
+  const ms = () => Math.max(0, Math.round(Date.now() - started));
+  try {
+    const value = await run();
+    appendGuidedDiagnostics({ event: 'request', kind, ok: true, ms: ms() });
+    return value;
+  } catch (error) {
+    appendGuidedDiagnostics({ event: 'request', kind, ok: false, ms: ms(), code: guidedErrorCode(error, 'UNKNOWN'), ...failureFacts(error) });
+    throw error;
+  }
 }
 
 /** The AI answers in the app's language (its product name is shown on the line). */
@@ -157,7 +175,7 @@ export function GuidedCaptureScreen() {
         if (current()) { setSkeleton(null); setSkeletonError(t('objectCapture.guided.result.notMeasured')); }
         return;
       }
-      const answer = await requestSkeleton(manifest, await source(ownerKey, captureId));
+      const answer = await timed('skeleton', async () => requestSkeleton(manifest, await source(ownerKey, captureId)));
       if (current()) { setSkeleton(answer.result); setModel(answer.model); }
     } catch {
       if (current()) { setSkeleton(runningSkeleton('failed')); setSkeletonError(t('objectCapture.skeleton.requestFailed')); }
@@ -234,7 +252,7 @@ export function GuidedCaptureScreen() {
     try {
       const manifest = await readProductDepthManifest(ownerKey, measured);
       if (!manifest) throw new SkeletonRequestError('MANIFEST_INVALID', 0);
-      const stored = await submitCapture(manifest, await source(ownerKey, measured));
+      const stored = await timed('submit', async () => submitCapture(manifest, await source(ownerKey, measured)));
       if (mounted.current) setSubmitLine(t('objectCapture.skeleton.submitted', { date: stored.expiresAt.slice(0, 10) }));
     } catch (error) {
       const code = error instanceof SkeletonRequestError ? error.code : '';

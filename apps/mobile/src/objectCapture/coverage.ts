@@ -184,7 +184,14 @@ export function coverage(stills: readonly CoverageStill[], options: CoverageOpti
 export type CoverageRequest = { side: ProductCaptureSide } | { part: string } | { opening: 'three_quarter' };
 
 /** Where the loop stands for its next request: the camera's azimuth now, and whether the last still counted. */
-export type NextContext = { azimuth: number | null; last: CoverageStill | null; lastRequest: CoverageRequest | null };
+export type NextContext = {
+  azimuth: number | null; last: CoverageStill | null; lastRequest: CoverageRequest | null;
+  /**
+   * Device test 2: requests already shot "from here" after the 20 s fallback and still missing. They come after the
+   * others (each is asked again only when every other missing one was tried too), so the loop moves on; the cap ends it.
+   */
+  tried?: readonly CoverageRequest[];
+};
 
 /**
  * The rules' next request (§20.2): the same one after a blurred still ("biraz daha sabit"); else the missing horizontal
@@ -194,6 +201,13 @@ export type NextContext = { azimuth: number | null; last: CoverageStill | null; 
 export function nextRequest(cov: Coverage, context: NextContext): CoverageRequest | null {
   if (context.last && !stillCounts(context.last) && context.lastRequest) return context.lastRequest;
   if (cov.done) return null;
+  const tried = context.tried ?? [];
+  const untried = <T>(list: readonly T[], request: (item: T) => CoverageRequest): T[] => {
+    const fresh = list.filter((item) => !tried.some((t) => sameRequest(t, request(item))));
+    return fresh.length > 0 ? fresh : [...list];
+  };
+  const missingSides = untried(cov.missingSides, (side) => ({ side }));
+  const missingParts = untried(cov.missingParts, (part) => ({ part }));
   const nearest = (sides: readonly ProductCaptureSide[]): ProductCaptureSide | null => {
     const horizontal = HORIZONTAL_SIDES.filter((side) => sides.includes(side));
     if (horizontal.length === 0) return null;
@@ -201,9 +215,16 @@ export function nextRequest(cov: Coverage, context: NextContext): CoverageReques
     const azimuth = context.azimuth;
     return [...horizontal].sort((a, b) => Math.abs(angleDelta(SIDE_AZIMUTH[a], azimuth)) - Math.abs(angleDelta(SIDE_AZIMUTH[b], azimuth)))[0]!;
   };
-  const side = nearest(cov.missingSides) ?? cov.missingSides[0] ?? null;
+  // Every missing side tried "from here" already while a part was never asked: the part first.
+  const sidesTried = missingSides.every((side) => tried.some((t) => sameRequest(t, { side })));
+  const partsFresh = missingParts.some((part) => !tried.some((t) => sameRequest(t, { part })));
+  if (!(sidesTried && partsFresh && missingSides.length > 0)) {
+    const side = nearest(missingSides) ?? missingSides[0] ?? null;
+    if (side) return { side };
+  }
+  if (missingParts.length > 0) return { part: missingParts[0]! };
+  const side = nearest(missingSides) ?? missingSides[0] ?? null;
   if (side) return { side };
-  if (cov.missingParts.length > 0) return { part: cov.missingParts[0]! };
   // Sides and parts are seen, but the size is not consistent yet or too few views count: one more view, close by.
   const again = nearest(cov.requiredSides) ?? cov.requiredSides[0] ?? 'front';
   return { side: again };
@@ -271,7 +292,13 @@ export function sameRequest(a: CoverageRequest | null, b: CoverageRequest | null
  */
 export function poseFromTransform(transform: readonly number[], box: { centre: readonly [number, number, number]; yaw: number }): CoveragePose | null {
   if (transform.length !== 16 || !transform.every(Number.isFinite)) return null;
-  const dx = transform[12]! - box.centre[0], dy = transform[13]! - box.centre[1], dz = transform[14]! - box.centre[2];
+  return poseFromPosition([transform[12]!, transform[13]!, transform[14]!], box);
+}
+
+/** The camera relative to a box from its world position (as `productCapturePose`); null at the centre or for a bad position. */
+export function poseFromPosition(camera: readonly number[], box: { centre: readonly [number, number, number]; yaw: number }): CoveragePose | null {
+  if (camera.length !== 3 || !camera.every(Number.isFinite)) return null;
+  const dx = camera[0]! - box.centre[0], dy = camera[1]! - box.centre[1], dz = camera[2]! - box.centre[2];
   const x = dx * Math.cos(box.yaw) - dz * Math.sin(box.yaw);
   const z = dx * Math.sin(box.yaw) + dz * Math.cos(box.yaw);
   const distance = Math.hypot(dx, dy, dz);

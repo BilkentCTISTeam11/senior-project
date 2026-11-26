@@ -2743,7 +2743,8 @@
         "still_failed": "kare kaydedilemedi ({{code}}); Deklanşör'e basıp tekrar dene",
         "press_shutter": "hazır; Deklanşör'e bas",
         "measure": "Çizgileri ürünün kenarlarıyla karşılaştır; gerekirse uçlarını sürükle, doğruysa Doğru'ya bas",
-        "blurred": "bulanık çıktı; biraz daha sabit tut"
+        "blurred": "bulanık çıktı; biraz daha sabit tut",
+        "shoot_here": "buradan çek"
       },
       "native": {
         "shutter": "Deklanşör",
@@ -2761,7 +2762,8 @@
         "measureWidth": "G {{value}} cm",
         "measureDepth": "D {{value}} cm",
         "measureHeight": "Y {{value}} cm",
-        "decimal": ","
+        "decimal": ",",
+        "measureTyped": "(formda {{value}})"
       },
       "retry": "Tekrar dene",
       "errors": {
@@ -2801,6 +2803,21 @@
         "cushion": "minder"
       },
       "partRequest": "Yakından: {{part}}",
+      "why": {
+        "locale": "tr",
+        "retake": "Son kare sayılmadı",
+        "more": "Ölçü için bir görünüm daha",
+        "part": "{{part}} yakın plan eksik",
+        "opening": { "front": "Önden başlıyoruz", "three_quarter": "Sol ön çapraz henüz yok" },
+        "missing": {
+          "front": "Ön henüz yok",
+          "right": "Sağ yan henüz yok",
+          "back": "Arka görünmedi",
+          "left": "Sol yan henüz yok",
+          "top": "Üst görünmedi",
+          "bottom": "Alt görünmedi"
+        }
+      },
       "recognising": "Ürün tanınıyor…",
       "recognised": "{{product}}: {{parts}}",
       "chooseTemplate": "Ürün tipini seç",

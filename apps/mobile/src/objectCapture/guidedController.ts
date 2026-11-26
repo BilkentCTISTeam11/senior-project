@@ -1,9 +1,14 @@
 import { aiTurnedOff, captureAiErrorCode, type AiImage, type AiTemplate, type CaptureAiReply, type GuideAnswer, type RecogniseAnswer } from './captureAi';
 import {
-  coverage, nextRequest, notShotTargetsOf, poseFromTransform, requestStep, stillCounts, type Coverage, type CoverageRequest, type CoverageStill,
+  coverage, nextRequest, notShotTargetsOf, poseFromPosition, poseFromTransform, requestStep, sameRequest, stillCounts, type Coverage, type CoverageRequest,
+  type CoverageStill,
 } from './coverage';
 import { PRODUCT_CAPTURE_TEMPLATES, type ProductCaptureSide, type ProductCaptureSize, type ProductCaptureTemplateId } from './depthCapture';
-import { guide, parseSignals, promptFor, shutter, SHUTTER_START, type CaptureSignals, type PromptKey, type ShutterState } from './guidance';
+import {
+  DIRECTION_PROMPTS, guide, latchOf, NO_LATCH, NO_PROMPT, parseSignals, promptFor, shutter, SHUTTER_START, steadyPrompt, TARGET_FALLBACK_MS,
+  type CaptureSignals, type Guidance, type PoseLatch, type PromptKey, type ShownPrompt, type ShutterState, type SignalBox,
+} from './guidance';
+import { failureFacts } from './xhrPost';
 import type { DiagnosticsValue, GuidedAction, GuidedActionDetail, GuidedChoice, GuidedStill } from './guidedCapture';
 import { templateRoles, type ShotStep } from './shotPlan';
 
@@ -94,6 +99,17 @@ function aiErrorCode(error: unknown): string {
   return code === 'UNKNOWN' ? guidedErrorCode(error) : code;
 }
 
+/**
+ * Device test 2: why the current request is asked, for its line and the diagnostics: the opening's two views, a side not
+ * seen yet, a part's close-up not seen yet, one more view (the size or the view count is short), the last still did not
+ * count, or the AI chose it (a missing side or part too; its line says which).
+ */
+export type RequestWhy = 'opening' | 'missing_side' | 'missing_part' | 'more_views' | 'retake' | 'ai';
+
+/** A signal gap longer than this (ms) counts as this much towards the 20 s fallback (the session was stopped). */
+const MAX_TICK_MS = 1000;
+const round = (value: number, digits: number) => Math.round(value * 10 ** digits) / 10 ** digits;
+
 /** OC-12 §19: a failed still's line (with its code) stays this long before the guidance speaks again (ms). */
 export const STILL_FAILED_LINE_MS = 4000;
 /** OC-12 §20.2: after a blurred still, "biraz daha sabit" stays this long (ms). */
@@ -106,7 +122,7 @@ export const MAX_GUIDE_FAILURES = 2;
 const OPENING: readonly CoverageRequest[] = [{ side: 'front' }, { opening: 'three_quarter' }];
 
 /** `hasMask`: the host stored a product mask with the still (its AI crop can be made; CLO row (c)). */
-type Still = CoverageStill & { transform: number[] | null; hasMask: boolean };
+type Still = CoverageStill & { transform: number[] | null; hasMask: boolean; request?: CoverageRequest | null };
 
 export class GuidedController {
   private state: ShutterState = SHUTTER_START;
@@ -135,6 +151,21 @@ export class GuidedController {
   private skippedSides: ProductCaptureSide[] = [];
   private skippedParts: string[] = [];
   private box: CaptureSignals['box'] = null;
+  /**
+   * Device test 2: the box frozen at "Doğru" (or, with a size confirmed earlier, the first box after a resume, a retry or
+   * a new tap): guidance, poses and coverage use it, never the live box after it.
+   */
+  private lockedBox: SignalBox | null = null;
+  /** Device test 2: the pose gates that passed last, the prompt shown and since when, the time spent directed to the target. */
+  private latch: PoseLatch = NO_LATCH;
+  private shown: ShownPrompt = NO_PROMPT;
+  private latchKey = '';
+  private directedMs = 0;
+  private lastTick: number | null = null;
+  private fallbackShot = false;
+  private tried: CoverageRequest[] = [];
+  private retake = false;
+  private fromAi = false;
   private signals: CaptureSignals | null = null;
   private confirmedSize: ProductCaptureSize | null = null;
   private sizeConfirmed: boolean;
@@ -169,21 +200,35 @@ export class GuidedController {
 
   // MARK: - Lines
 
-  /** What a step shoots: the side, the three-quarter view or a part. */
-  private what(step: ShotStep): string {
+  /**
+   * Device test 2: why the step is asked, as the line's first clause ("Sağ yan henüz yok", "Arka görünmedi", "Kolçak
+   * yakın plan eksik") and as the diagnostics' word.
+   */
+  why(step: ShotStep): { code: RequestWhy; line: string } {
     const { t } = this.deps;
-    if (step.part) return t('objectCapture.guided.partRequest', { part: t(`objectCapture.guided.roles.${step.part}`) });
-    if (step.id === 'three_quarter') return t('objectCapture.guided.steps.three_quarter');
-    return t(`objectCapture.guided.sides.${step.id}`);
+    const cov = this.coverage;
+    const side = 'side' in this.request ? this.request.side : null;
+    const code: RequestWhy = this.retake ? 'retake' : this.fromAi ? 'ai'
+      : !this.templateConfirmed && this.openingDone < OPENING.length ? 'opening'
+        : step.part ? 'missing_part' : side && cov.missingSides.includes(side) ? 'missing_side' : 'more_views';
+    if (code === 'retake') return { code, line: t('objectCapture.guided.why.retake') };
+    if (code === 'opening') return { code, line: t(`objectCapture.guided.why.opening.${step.id === 'three_quarter' ? 'three_quarter' : 'front'}`) };
+    if (step.part) {
+      const part = t(`objectCapture.guided.roles.${step.part}`);
+      const locale = t('objectCapture.guided.why.locale');
+      return { code, line: t('objectCapture.guided.why.part', { part: part.charAt(0).toLocaleUpperCase(locale) + part.slice(1) }) };
+    }
+    if (side && cov.missingSides.includes(side)) return { code, line: t(`objectCapture.guided.why.missing.${side}`) };
+    return { code: code === 'ai' ? 'ai' : 'more_views', line: t('objectCapture.guided.why.more') };
   }
 
-  /** The line for a step and prompt: what to shoot, then what to do. */
-  line(step: ShotStep | null, prompt: PromptKey | 'complete' | 'still_failed' | 'press_shutter' | 'blurred', code = ''): string {
+  /** The line for a step and prompt: why the step is asked, then what to do. */
+  line(step: ShotStep | null, prompt: PromptKey | 'complete' | 'still_failed' | 'press_shutter' | 'blurred' | 'shoot_here', code = ''): string {
     const { t } = this.deps;
     if (!step && prompt === 'still_failed') return t('objectCapture.guided.prompts.still_failed', { code });
     if (!step || prompt === 'complete') return t('objectCapture.guided.prompts.complete');
     if (prompt === 'measure') return t('objectCapture.guided.prompts.measure');
-    return `${this.what(step)}: ${t(`objectCapture.guided.prompts.${prompt}`, { code })}`;
+    return `${this.why(step).line}: ${t(`objectCapture.guided.prompts.${prompt}`, { code })}`;
   }
 
   private progressLine(): string {
@@ -218,12 +263,27 @@ export class GuidedController {
     }
   }
 
-  /** The diagnostics line for the key shown (only on a change of the key, the shutter phase or the step). */
-  private logPrompt(stepId: string | null, prompt: string): void {
+  /**
+   * The diagnostics line for the key shown (only on a change of the key, the shutter phase or the step). Device test 2:
+   * with the camera's azimuth, elevation and distance to the (locked) box, the step's target and why it is asked.
+   */
+  private logPrompt(stepId: string | null, prompt: string, guidance?: Guidance): void {
     const key = `${prompt}|${this.state.phase}|${stepId ?? ''}`;
     if (key === this.lastLogged) return;
     this.lastLogged = key;
-    this.deps.log?.({ event: 'prompt', prompt, shutter: this.state.phase, ...(stepId ? { step: stepId } : {}) });
+    const fields: Record<string, DiagnosticsValue> = { event: 'prompt', prompt, shutter: this.state.phase, ...(stepId ? { step: stepId } : {}) };
+    if (guidance?.pose) {
+      fields.azimuth = round(guidance.pose.azimuth, 1);
+      fields.elevation = round(guidance.pose.elevation, 1);
+      fields.distance = round(guidance.pose.distance, 2);
+    }
+    if (guidance?.target) {
+      if (guidance.target.azimuth !== null) fields.targetAzimuth = guidance.target.azimuth;
+      if (guidance.target.elevation !== null) fields.targetElevation = guidance.target.elevation;
+      if (guidance.target.distance !== null) fields.targetDistance = round(guidance.target.distance, 2);
+    }
+    if (stepId) fields.why = this.why(requestStep(this.request)).code;
+    this.deps.log?.(fields);
   }
 
   private send(line: string, choices: GuidedChoice[] = []): void {
@@ -245,53 +305,95 @@ export class GuidedController {
   // MARK: - Signals
 
   onSignals(body: unknown): void {
-    const signals = parseSignals(body);
-    if (!signals) return;
-    this.signals = signals;
+    const raw = parseSignals(body);
+    if (!raw) return;
     // "Tekrar dene" after an ARKit failure starts a new session in a new world frame.
-    if (typeof signals.segment === 'number') {
-      if (this.segment !== null && signals.segment !== this.segment) this.newWorld();
-      this.segment = signals.segment;
+    if (typeof raw.segment === 'number') {
+      if (this.segment !== null && raw.segment !== this.segment) this.newWorld();
+      this.segment = raw.segment;
     }
+    if (raw.box?.source === 'confirmed' || raw.measure === 'confirmed') {
+      this.sizeConfirmed = true;
+      if (raw.box?.source === 'confirmed') this.confirmedSize = { ...raw.box.size };
+    }
+    // Device test 2: from "Doğru" on the box is locked; the live one may jump (0.38×0.51 → 0.10×0.34 → 0.81×0.30 m on the
+    // phone) and is used only by the host for framing.
+    // No box from the host (a new tap, a retry, "Yeniden ölç") ends the lock; the next box is locked again.
+    if (!raw.box) this.lockedBox = null;
+    if (this.sizeConfirmed && !this.lockedBox && raw.box) this.lockedBox = { ...raw.box, centre: [...raw.box.centre] as [number, number, number] };
+    const signals = this.lockedBox ? this.withLockedBox(raw, this.lockedBox) : raw;
+    this.signals = signals;
     // The box is the host's: none while it is not found (after a retry, a tap or "Yeniden ölç"), so no still is posed
     // against an old one.
     this.box = signals.box;
     if (this.box) this.fillPoses();
-    if (signals.box?.source === 'confirmed' || signals.measure === 'confirmed') {
-      this.sizeConfirmed = true;
-      if (signals.box?.source === 'confirmed') this.confirmedSize = { ...signals.box.size };
-    }
     // A resumed draft past its opening without a confirmed template is named as soon as the capture runs.
     if (this.phaseValue === 'shooting' && !this.templateConfirmed && this.openingDone >= OPENING.length && this.countingViews() >= 2) {
       this.startRecognise();
     }
     // A guidance answer not in within its time: the rules decide (and may end the capture).
     this.expireGuide();
-    if (this.phaseValue !== 'shooting') { this.showPhase(); return; }
-    const step = requestStep(this.request);
-    const guidance = guide(step, signals, this.sizeAccepted);
     const now = this.deps.now();
+    if (this.phaseValue !== 'shooting') { this.lastTick = null; this.showPhase(); return; }
+    const step = requestStep(this.request);
+    const key = JSON.stringify(this.request);
+    if (key !== this.latchKey) this.resetDirection(key);
+    let guidance = guide(step, signals, this.sizeAccepted, { latch: this.latch });
     // The shutter waits while the guidance call is out (its answer may change the next view), and after a failed still.
     const waiting = this.pendingGuide !== null && now < this.pendingGuide.until;
+    // The 20 s count runs only while the vendor is being directed to this target (tracking, light, a box, no measure
+    // lines, no question, no still in flight).
+    const directed = guidance.gates.box && guidance.gates.tracking && guidance.gates.light && signals.measure !== 'measuring'
+      && guidance.prompt !== 'size_check' && (this.state.phase === 'ready' || this.state.phase === 'holding') && !waiting;
+    if (directed && this.lastTick !== null) this.directedMs += Math.min(MAX_TICK_MS, Math.max(0, now - this.lastTick));
+    this.lastTick = now;
+    const fallback = this.directedMs >= TARGET_FALLBACK_MS;
+    if (fallback) guidance = guide(step, signals, this.sizeAccepted, { latch: this.latch, waivePose: true });
+    this.latch = latchOf(guidance, step);
     const next = shutter(this.state, { type: 'signals', ready: guidance.ready && !this.autoDisarmed && !waiting, now });
     this.state = next.state;
-    if (next.fire) this.fire(step, next.fire.auto);
+    if (next.fire) { this.fallbackShot = fallback; this.fire(step, next.fire.auto); }
     this.lastPrompt = guidance.prompt;
     if (this.failure && now < this.failure.until && this.state.phase !== 'capturing') {
-      this.logPrompt(step.id, 'still_failed');
+      this.logPrompt(step.id, 'still_failed', guidance);
       this.send(this.line(step, 'still_failed', this.failure.code));
       return;
     }
     const prompt = promptFor(guidance, this.state);
-    let shown: PromptKey | 'press_shutter' | 'blurred' = this.autoDisarmed && prompt === 'hold' && guidance.ready ? 'press_shutter' : prompt;
+    let shown: PromptKey | 'press_shutter' | 'blurred' | 'shoot_here' = this.autoDisarmed && prompt === 'hold' && guidance.ready ? 'press_shutter' : prompt;
+    // Device test 2: past 20 s the target is shot from where the camera is.
+    if (fallback && (shown === 'hold' || shown === 'press_shutter')) shown = 'shoot_here';
     if (now < this.blurredUntil && this.state.phase !== 'capturing' && this.state.phase !== 'stored' && prompt !== 'measure') shown = 'blurred';
-    this.logPrompt(step.id, shown);
+    // Device test 2: a direction stays at least 1.5 s before another direction replaces it.
+    if (DIRECTION_PROMPTS.has(shown as PromptKey) || (this.shown.prompt !== null && DIRECTION_PROMPTS.has(this.shown.prompt))) {
+      this.shown = steadyPrompt(this.shown, shown as PromptKey, now);
+      if (DIRECTION_PROMPTS.has(this.shown.prompt!)) shown = this.shown.prompt!;
+    } else this.shown = NO_PROMPT;
+    this.logPrompt(step.id, shown, guidance);
     if (prompt === 'size_check' && signals.box && this.deps.declared) {
       // §19: the question shows both sizes and the difference, so the vendor can tell a wrong box from a wrong size.
-      this.send(`${this.what(step)}: ${this.deps.t('objectCapture.guided.prompts.size_check_numbers', sizeCheckNumbers(signals.box.size, this.deps.declared))}`);
+      this.send(`${this.why(step).line}: ${this.deps.t('objectCapture.guided.prompts.size_check_numbers', sizeCheckNumbers(signals.box.size, this.deps.declared))}`);
       return;
     }
     this.send(this.line(step, shown));
+  }
+
+  /**
+   * The signals against the locked box: its centre, size and turn; the camera's pose from its world position when the host
+   * sends it (else the host's, which a current host computes against the same locked box); the live box kept as `liveBox`.
+   */
+  private withLockedBox(raw: CaptureSignals, locked: SignalBox): CaptureSignals {
+    const pose = raw.camera ? poseFromPosition(raw.camera, locked) : raw.pose;
+    return { ...raw, box: locked, liveBox: raw.liveBox ?? (raw.box && raw.box !== locked ? raw.box : null), pose: pose ?? null, aim: raw.aim };
+  }
+
+  /** A new request: the latches, the shown direction and the 20 s count start afresh. */
+  private resetDirection(key: string): void {
+    this.latchKey = key;
+    this.latch = NO_LATCH;
+    this.shown = NO_PROMPT;
+    this.directedMs = 0;
+    this.lastTick = null;
   }
 
   /** Resumed stills get their pose once the box is known again (the world frame is the draft's after relocalisation). */
@@ -308,6 +410,8 @@ export class GuidedController {
    */
   private newWorld(): void {
     this.box = null;
+    this.lockedBox = null;
+    this.resetDirection('');
     for (const still of this.stills) {
       still.measuredSize = null;
       if (still.pose === null) still.transform = null;
@@ -321,7 +425,8 @@ export class GuidedController {
   // MARK: - Actions
 
   onAction(action: GuidedAction, detail?: GuidedActionDetail): void {
-    if (action === 'productPicked') { this.sizeAccepted = false; return; }
+    // A new tap: the host finds the box again (and locks it again with a confirmed size); so does JS.
+    if (action === 'productPicked') { this.sizeAccepted = false; this.lockedBox = null; this.resetDirection(''); return; }
     if (action === 'sizeConfirmed') {
       if (detail?.size) { this.confirmedSize = { ...detail.size }; this.sizeConfirmed = true; }
       return;
@@ -343,6 +448,7 @@ export class GuidedController {
       // The vendor's own press answers the failed still: its line goes and the auto-shutter is armed again.
       this.failure = null;
       this.autoDisarmed = false;
+      this.fallbackShot = this.directedMs >= TARGET_FALLBACK_MS;
       this.fire(requestStep(this.request), false);
     }
   }
@@ -431,10 +537,15 @@ export class GuidedController {
       role: step.role,
       sharpness: typeof result.sharpness === 'number' ? result.sharpness : (this.signals?.sharpness ?? 0),
       maskInside: margin !== null ? margin > 0 : result.mask === true,
-      pose, measuredSize: result.measuredSize ?? this.signals?.measuredSize ?? null, transform, hasMask: result.mask === true,
+      pose, measuredSize: result.measuredSize ?? this.signals?.measuredSize ?? null, transform, hasMask: result.mask === true, request,
     };
     this.stills.push(still);
     this.storedThisRun += 1;
+    // Device test 2: a still shot "from here" after the 20 s: its request goes after the others while still missing.
+    if (this.fallbackShot && !this.tried.some((t) => sameRequest(t, request))) this.tried = [...this.tried, request];
+    this.fallbackShot = false;
+    // The next target (or this one again after a still that did not count) is directed afresh.
+    this.resetDirection('');
     const counts = stillCounts(still);
     if (!counts) this.blurredUntil = this.deps.now() + BLURRED_LINE_MS;
     // The opening's request is done with a still that counts.
@@ -465,7 +576,7 @@ export class GuidedController {
       if ('side' in next && this.skippedSides.includes(next.side)) return OPENING[1]!;
       return next;
     }
-    return nextRequest(this.coverage, { azimuth: this.signals?.pose?.azimuth ?? null, last, lastRequest: this.request }) ?? { side: 'front' };
+    return nextRequest(this.coverage, { azimuth: this.signals?.pose?.azimuth ?? null, last, lastRequest: this.request, tried: this.tried }) ?? { side: 'front' };
   }
 
   /**
@@ -480,6 +591,9 @@ export class GuidedController {
     // An appended capture (one more still) never ends before a new still is stored.
     if (!waiting && this.templateConfirmed && cov.done && this.storedThisRun > 0) { this.finish(cov, false); return; }
     this.request = next ?? this.ruleNext(last);
+    this.fromAi = next !== null;
+    // The last still did not count and its own request is asked again.
+    this.retake = last !== null && !stillCounts(last) && !!last.request && sameRequest(last.request, this.request);
   }
 
   private finish(cov: Coverage, capped: boolean): void {
@@ -506,7 +620,7 @@ export class GuidedController {
       const fields: Record<string, DiagnosticsValue> = { event: 'ai', kind, ok: true, ms, usd: reply.usd };
       if ('template' in reply.answer) fields.template = reply.answer.template as AiTemplate;
       this.deps.log?.(fields);
-    } else this.deps.log?.({ event: 'ai', kind, ok: false, ms, code: aiErrorCode(error) });
+    } else this.deps.log?.({ event: 'ai', kind, ok: false, ms, code: aiErrorCode(error), ...failureFacts(error) });
   }
 
   private startRecognise(): void {

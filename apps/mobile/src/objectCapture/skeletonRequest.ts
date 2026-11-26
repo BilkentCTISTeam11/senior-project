@@ -3,6 +3,7 @@ import { API_URL } from '../config';
 import type { ProductCaptureFile, ProductCaptureManifest } from './depthCapture';
 import { base64Bytes } from './glbMesh';
 import { parseSkeletonResult, type SkeletonResult } from './skeletonResult';
+import { diagnosticsDetail, serverCode, xhrPost, XhrPostError, type XhrPart, type XhrReply } from './xhrPost';
 
 /**
  * OC-12 S7a: a finished guided capture → `POST vendor/product-captures/skeleton` → the result card's contract. Only the
@@ -11,21 +12,22 @@ import { parseSkeletonResult, type SkeletonResult } from './skeletonResult';
  */
 export const SKELETON_REQUEST_TIMEOUT_MS = 60_000;
 
+/** `detail` (device test 2): the diagnostics line's short reason (xhrPost.ts); never a URL, a token or a body. */
 export class SkeletonRequestError extends Error {
-  constructor(readonly code: string, readonly status: number) {
+  constructor(readonly code: string, readonly status: number, readonly detail = '') {
     super(code);
   }
 }
 
 export type SkeletonRequestDeps = {
-  fetch: typeof fetch;
+  /** The request object (tests pass a fake); `new XMLHttpRequest()` by default. */
+  xhr?: () => XMLHttpRequest;
   /** Null or a failure: not signed in (401 UNAUTHORIZED, no request). */
   token(): Promise<string | null>;
   timeoutMs?: number;
 };
 
 const defaultDeps = (): SkeletonRequestDeps => ({
-  fetch: (...args) => fetch(...args),
   token: () => useSession.getState().getValidAccessToken(),
 });
 
@@ -52,29 +54,37 @@ function modelOf(json: unknown): Uint8Array | null {
  */
 export async function submitCapture(manifest: ProductCaptureManifest, files: readonly ProductCaptureFile[],
   deps: SkeletonRequestDeps = defaultDeps()): Promise<{ id: string; expiresAt: string }> {
+  const { status, json } = await post('submit', manifest, files, deps);
+  const value = json as { id?: unknown; expiresAt?: unknown } | null;
+  if (!value || typeof value.id !== 'string' || typeof value.expiresAt !== 'string') throw new SkeletonRequestError('INVALID_RESPONSE', status, 'invalid answer');
+  return { id: value.id, expiresAt: value.expiresAt };
+}
+
+/**
+ * Device test 2: one multipart POST through XMLHttpRequest (xhrPost.ts): the manifest field first, then the view frames'
+ * depth and confidence files as React Native `{uri}` parts. Resolves a 2xx answer's status and JSON (null when it is not
+ * JSON); throws `SkeletonRequestError` with the server's code (or HTTP_ERROR), NETWORK or TIMEOUT.
+ */
+async function post(path: string, manifest: ProductCaptureManifest, files: readonly ProductCaptureFile[],
+  deps: SkeletonRequestDeps): Promise<{ status: number; json: unknown }> {
   const token = await deps.token().catch(() => null);
   if (!token) throw new SkeletonRequestError('UNAUTHORIZED', 401);
-  const body = new FormData();
-  body.append('manifest', JSON.stringify(manifest));
-  for (const file of skeletonFiles(manifest, files)) body.append('files', { uri: file.uri, name: file.name, type: 'application/octet-stream' } as unknown as Blob);
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), deps.timeoutMs ?? SKELETON_REQUEST_TIMEOUT_MS);
+  const parts: [string, XhrPart][] = [['manifest', JSON.stringify(manifest)],
+    ...skeletonFiles(manifest, files).map((file): [string, XhrPart] => ['files', { uri: file.uri, name: file.name, type: 'application/octet-stream' }])];
+  let reply: XhrReply;
   try {
-    const response = await deps.fetch(`${API_URL.replace(/\/$/, '')}/vendor/product-captures/submit`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body, signal: controller.signal });
-    const json: unknown = await response.json().catch(() => null);
-    if (!response.ok) {
-      const code = json && typeof json === 'object' && 'code' in json && typeof json.code === 'string' ? json.code : 'HTTP_ERROR';
-      throw new SkeletonRequestError(code, response.status);
-    }
-    const value = json as { id?: unknown; expiresAt?: unknown } | null;
-    if (!value || typeof value.id !== 'string' || typeof value.expiresAt !== 'string') throw new SkeletonRequestError('INVALID_RESPONSE', response.status);
-    return { id: value.id, expiresAt: value.expiresAt };
+    reply = await xhrPost(`${API_URL.replace(/\/$/, '')}/vendor/product-captures/${path}`, token, parts, deps.timeoutMs ?? SKELETON_REQUEST_TIMEOUT_MS, deps.xhr);
   } catch (error) {
-    if (error instanceof SkeletonRequestError) throw error;
-    throw new SkeletonRequestError(controller.signal.aborted ? 'TIMEOUT' : 'NETWORK', 0);
-  } finally {
-    clearTimeout(timer);
+    const failure = error instanceof XhrPostError ? error : new XhrPostError('NETWORK', diagnosticsDetail(String(error)));
+    throw new SkeletonRequestError(failure.code === 'TIMEOUT' ? 'TIMEOUT' : 'NETWORK', 0, failure.detail);
   }
+  if (reply.status < 200 || reply.status >= 300) {
+    // The server's code as it is (any string, as before); HTTP_ERROR without one.
+    throw new SkeletonRequestError(serverCode(reply.text, /^[\s\S]*$/u) ?? 'HTTP_ERROR', reply.status, `HTTP ${reply.status}`);
+  }
+  let json: unknown = null;
+  try { json = JSON.parse(reply.text); } catch { /* not JSON: the caller's reader refuses it */ }
+  return { status: reply.status, json };
 }
 
 /** The result only (no model). */
@@ -90,35 +100,8 @@ export async function requestSkeletonResult(manifest: ProductCaptureManifest, fi
  */
 export async function requestSkeleton(manifest: ProductCaptureManifest, files: readonly ProductCaptureFile[],
   deps: SkeletonRequestDeps = defaultDeps(), withModel = true): Promise<{ result: SkeletonResult; model: Uint8Array | null }> {
-  const token = await deps.token().catch(() => null);
-  if (!token) throw new SkeletonRequestError('UNAUTHORIZED', 401);
-  // React Native supplies the boundary: no Content-Type by hand. The text field goes before the files.
-  const body = new FormData();
-  body.append('manifest', JSON.stringify(manifest));
-  for (const file of skeletonFiles(manifest, files)) {
-    body.append('files', { uri: file.uri, name: file.name, type: 'application/octet-stream' } as unknown as Blob);
-  }
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), deps.timeoutMs ?? SKELETON_REQUEST_TIMEOUT_MS);
-  let response: Response;
-  try {
-    response = await deps.fetch(`${API_URL.replace(/\/$/, '')}/vendor/product-captures/skeleton${withModel ? '?model=glb' : ''}`, {
-      method: 'POST', headers: { Authorization: `Bearer ${token}` }, body, signal: controller.signal,
-    });
-  } catch {
-    clearTimeout(timer);
-    throw new SkeletonRequestError(controller.signal.aborted ? 'TIMEOUT' : 'NETWORK', 0);
-  }
-  // Review nit 8: the deadline covers reading the body too.
-  let json: unknown = null;
-  try { json = await response.json(); } catch { /* an error can be plain text, or the read was aborted */ }
-  clearTimeout(timer);
-  if (controller.signal.aborted) throw new SkeletonRequestError('TIMEOUT', 0);
-  if (!response.ok) {
-    const code = json && typeof json === 'object' && 'code' in json && typeof json.code === 'string' ? json.code : 'HTTP_ERROR';
-    throw new SkeletonRequestError(code, response.status);
-  }
+  const { status, json } = await post(`skeleton${withModel ? '?model=glb' : ''}`, manifest, files, deps);
   const result = parseSkeletonResult(json);
-  if (!result) throw new SkeletonRequestError('INVALID_RESPONSE', response.status);
+  if (!result) throw new SkeletonRequestError('INVALID_RESPONSE', status, 'invalid answer');
   return { result, model: withModel ? modelOf(json) : null };
 }

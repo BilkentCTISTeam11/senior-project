@@ -17,6 +17,7 @@ import {
   BLURRED_LINE_MS, GUIDE_WAIT_MS, GuidedController, MAX_GUIDE_FAILURES, sizeCheckNumbers, STILL_FAILED_LINE_MS, type GuidedControllerDeps, type GuidedStart,
 } from '../objectCapture/guidedController';
 import { currentStep, markDone, markNotShot, NO_PROGRESS, notShotTargets, progressCounts, progressFromDraft } from '../objectCapture/guidedPlan';
+import { fakeXhr, type FakeXhrRegistry } from '../test-utils/fakeXhr';
 import { HOLD_MS, PROMPT_KEYS, STORED_PAUSE_MS, type CaptureSignals } from '../objectCapture/guidance';
 import { materialParts, shotPlan } from '../objectCapture/shotPlan';
 
@@ -61,9 +62,9 @@ beforeEach(async () => {
   mockConsent = { state: 'granted', userId: 'vendor-user-1', text: null };
   await i18n.changeLanguage('tr');
 });
-const originalFetch = global.fetch;
+const xhrRegistries: FakeXhrRegistry[] = [];
 afterEach(() => {
-  global.fetch = originalFetch;
+  while (xhrRegistries.length > 0) xhrRegistries.pop()!.restore();
   if (flag === undefined) delete process.env.EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE; else process.env.EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE = flag;
   jest.restoreAllMocks();
 });
@@ -174,14 +175,14 @@ describe('GuidedController (§20: the adaptive loop)', () => {
   it('opens with the front, then the front-left three-quarter, each fired by the auto-shutter', async () => {
     const { controller, deps, tick, shoot, lastLine } = setup();
     controller.onSignals(POSES.front);
-    expect(lastLine()).toEqual(['Önden: kıpırdama', '0/24 kare, 0/5 yüz görüldü', true, []]);
+    expect(lastLine()).toEqual(['Önden başlıyoruz: kıpırdama', '0/24 kare, 0/5 yüz görüldü', true, []]);
     tick(HOLD_MS); controller.onSignals(POSES.front);
     expect(deps.capture).toHaveBeenCalledWith({ target: 'front', role: 'view', part: null, auto: true });
     await flush();
     controller.onSignals(POSES.front);
-    expect(lastLine()).toEqual(['Sol ön çaprazdan: kaydedildi', '1/24 kare, 1/5 yüz görüldü', true, []]);
+    expect(lastLine()).toEqual(['Sol ön çapraz henüz yok: kaydedildi', '1/24 kare, 1/5 yüz görüldü', true, []]);
     tick(STORED_PAUSE_MS); controller.onSignals(POSES.front);
-    expect(lastLine()[0]).toBe('Sol ön çaprazdan: sola doğru yürü');
+    expect(lastLine()[0]).toBe('Sol ön çapraz henüz yok: sola doğru yürü');
     await shoot(POSES.threeQuarter);
     expect(deps.capture).toHaveBeenLastCalledWith({ target: 'three_quarter', role: 'view', part: null, auto: true });
   });
@@ -222,7 +223,7 @@ describe('GuidedController (§20: the adaptive loop)', () => {
     expect(controller.parts).toEqual(['leg', 'seat', 'cushion', 'back', 'arm']);
     expect(controller.currentRequest).toEqual({ side: 'right' });
     controller.onSignals(POSES.right);
-    expect(lastLine()[0]).toBe('Sağ yandan: kıpırdama');
+    expect(lastLine()[0]).toBe('Sağ yan henüz yok: kıpırdama');
     expect(deps.log).toHaveBeenCalledWith({ event: 'ai', kind: 'recognise', ok: true, ms: 0, usd: 0.0003, template: 'armchair' });
   });
 
@@ -268,7 +269,8 @@ describe('GuidedController (§20: the adaptive loop)', () => {
     expect(controller.phase).toBe('choosing');
     expect(lastLine()[0]).toBe('Yapay zekâya ulaşılamadı; ürün tipini sen seç');
     expect(lastLine()[3]).toHaveLength(5);
-    expect(deps.log).toHaveBeenCalledWith({ event: 'ai', kind: 'recognise', ok: false, ms: 0, code: error.code });
+    // Device test 2: with the HTTP status when there was an answer (and the reason when the error has one).
+    expect(deps.log).toHaveBeenCalledWith({ event: 'ai', kind: 'recognise', ok: false, ms: 0, code: error.code, ...(error.status > 0 ? { status: error.status } : {}) });
   });
 
   it('without the AI functions (an older client): the chips at once', async () => {
@@ -302,7 +304,7 @@ describe('GuidedController (§20: the adaptive loop)', () => {
     await flush();
     expect(controller.currentRequest).toEqual({ side: 'top' });
     controller.onSignals(POSES.top);
-    expect(lastLine()[0]).toBe('Yukarıdan: kıpırdama');
+    expect(lastLine()[0]).toBe('Üst görünmedi: kıpırdama');
     expect(controller.coverage.partsSeen).toEqual(['seat', 'arm']);
   });
 
@@ -330,7 +332,7 @@ describe('GuidedController (§20: the adaptive loop)', () => {
     expect(controller.currentRequest).toEqual({ side: 'right' });
     expect(controller.coverage.sidesSeen).toEqual(['front', 'left']);
     tick(STORED_PAUSE_MS); controller.onSignals(POSES.right);
-    expect(lastLine()[0]).toBe('Sağ yandan: bulanık çıktı; biraz daha sabit tut');
+    expect(lastLine()[0]).toBe('Son kare sayılmadı: bulanık çıktı; biraz daha sabit tut');
   });
 
   it('auto-finishes when the stop rule holds, and logs each AI call (numbers and closed words only)', async () => {
@@ -383,7 +385,7 @@ describe('GuidedController (§20: the adaptive loop)', () => {
       expect(deps.end).not.toHaveBeenCalled();
       expect(controller.currentRequest).toEqual({ side: 'top' });
       tick(1); controller.onSignals(POSES.top);
-      expect(lastLine()[0]).toBe('Yukarıdan: bulanık çıktı; biraz daha sabit tut');
+      expect(lastLine()[0]).toBe('Son kare sayılmadı: bulanık çıktı; biraz daha sabit tut');
       tick(BLURRED_LINE_MS);
       await shoot(POSES.top);
       expect(deps.end).toHaveBeenCalledWith('finished');
@@ -573,13 +575,13 @@ describe('GuidedController (§20: the adaptive loop)', () => {
     const { controller, deps, tick, lastLine } = setup({}, { capture });
     controller.onSignals(POSES.front); tick(HOLD_MS); controller.onSignals(POSES.front);
     await flush();
-    const failed = "Önden: kare kaydedilemedi (STILL_WRITE_FAILED); Deklanşör'e basıp tekrar dene";
+    const failed = "Önden başlıyoruz: kare kaydedilemedi (STILL_WRITE_FAILED); Deklanşör'e basıp tekrar dene";
     expect(lastLine()[0]).toBe(failed);
     for (let i = 0; i < 10; i += 1) { tick(200); controller.onSignals(POSES.front); }
     expect(capture).toHaveBeenCalledTimes(1);
     expect(lastLine()[0]).toBe(failed);
     tick(STILL_FAILED_LINE_MS); controller.onSignals(POSES.front); tick(HOLD_MS * 3); controller.onSignals(POSES.front);
-    expect(lastLine()[0]).toBe("Önden: hazır; Deklanşör'e bas");
+    expect(lastLine()[0]).toBe("Önden başlıyoruz: hazır; Deklanşör'e bas");
     expect(capture).toHaveBeenCalledTimes(1);
     capture.mockImplementationOnce(async () => ({ index: 0, sharpness: 300, mask: true, maskMargin: 0.1 }));
     controller.onAction('shutter');
@@ -594,11 +596,11 @@ describe('GuidedController (§20: the adaptive loop)', () => {
     const box = { ...BOX, size: { width: 0.9612, depth: 0.8791, height: 1.0084 } };
     const asked = signal({ box, measure: null, declaredDifference: { width: 0.2, depth: 0.03, height: 0.01, disagrees: true } });
     controller.onSignals(asked);
-    expect(lastLine()[0]).toBe("Önden: ölçülen 96×88×101 cm · yazdığın 80×85×100 cm (fark +16/+3/+1 cm); doğruysa Deklanşör'e bas");
+    expect(lastLine()[0]).toBe("Önden başlıyoruz: ölçülen 96×88×101 cm · yazdığın 80×85×100 cm (fark +16/+3/+1 cm); doğruysa Deklanşör'e bas");
     controller.onAction('shutter');
     expect(deps.capture).not.toHaveBeenCalled();
     controller.onSignals(asked);
-    expect(lastLine()[0]).toBe('Önden: biraz geri');
+    expect(lastLine()[0]).toBe('Önden başlıyoruz: biraz geri');
     expect(sizeCheckNumbers({ width: 0.704, depth: 0.85, height: 0.995 }, { width: 0.8, depth: 0.85, height: 1 }))
       .toEqual({ measured: '70×85×100', declared: '80×85×100', difference: '-10/0/0' });
   });
@@ -609,13 +611,17 @@ describe('GuidedController (§20: the adaptive loop)', () => {
     controller.onSignals(POSES.front); tick(HOLD_MS); controller.onSignals(POSES.front);
     await flush();
     controller.onSignals(POSES.front);
+    // Device test 2: each prompt line has the camera's pose to the box, the step's target and why it is asked.
+    const at = { azimuth: 0, elevation: 15, distance: 1.12, targetAzimuth: 0, targetElevation: 15, targetDistance: 1.12, why: 'opening' };
     expect(deps.log.mock.calls.map(([fields]) => fields)).toEqual([
-      { event: 'prompt', prompt: 'find_floor', shutter: 'ready', step: 'front' },
-      { event: 'prompt', prompt: 'hold', shutter: 'holding', step: 'front' },
-      { event: 'prompt', prompt: 'capturing', shutter: 'capturing', step: 'front' },
+      { event: 'prompt', prompt: 'find_floor', shutter: 'ready', step: 'front', ...at },
+      { event: 'prompt', prompt: 'hold', shutter: 'holding', step: 'front', ...at },
+      { event: 'prompt', prompt: 'capturing', shutter: 'capturing', step: 'front', ...at },
       { event: 'stillFailed', code: 'STILL_INVALID', step: 'front' },
-      { event: 'prompt', prompt: 'still_failed', shutter: 'ready', step: 'front' },
+      { event: 'prompt', prompt: 'still_failed', shutter: 'ready', step: 'front', ...at },
     ]);
+    // At most the native limit of fields beside `event` (ProductDepthDiagnostics.swift `maxJSFields`).
+    for (const [fields] of deps.log.mock.calls) expect(Object.keys(fields).length - 1).toBeLessThanOrEqual(12);
     expect(JSON.stringify(deps.log.mock.calls)).not.toMatch(/kahve|Önden|kıpırdama/);
   });
 
@@ -625,14 +631,18 @@ describe('GuidedController (§20: the adaptive loop)', () => {
       .map((m) => m[1]!));
     const prompts = list('prompts');
     for (const key of [...PROMPT_KEYS, 'complete', 'still_failed', 'press_shutter', 'blurred', 'recognising', 'proposal', 'choose_template', 'no_template',
-      'finishing']) expect(prompts.has(key)).toBe(true);
+      'finishing', 'shoot_here']) expect(prompts.has(key)).toBe(true);
+    // Device test 2: the reasons a prompt line may name.
+    const why = new Set([.../"why": \.word\(\[([^\]]*)\]\)/.exec(swift)![1]!.matchAll(/"([a-z_]+)"/g)].map((m) => m[1]!));
+    expect([...why].sort()).toEqual(['ai', 'missing_part', 'missing_side', 'more_views', 'opening', 'retake']);
     const parts = list('partIds');
     for (const role of AI_ROLES) expect(parts.has(role)).toBe(true);
     for (const template of PRODUCT_CAPTURE_TEMPLATES) for (const part of materialParts(template)) expect(parts.has(part)).toBe(true);
     const sides = list('sides');
     for (const side of ['front', 'back', 'left', 'right', 'top', 'bottom']) expect(sides.has(side)).toBe(true);
-    expect([...list('jsKeys')].sort()).toEqual(['code', 'kind', 'ms', 'ok', 'prompt', 'shutter', 'step', 'template', 'usd']);
-    expect([...list('jsEvents')].sort()).toEqual(['ai', 'prompt', 'stillFailed']);
+    expect([...list('jsKeys')].sort()).toEqual(['azimuth', 'code', 'detail', 'distance', 'elevation', 'kind', 'ms', 'ok', 'prompt', 'shutter', 'status', 'step',
+      'targetAzimuth', 'targetDistance', 'targetElevation', 'template', 'usd', 'why']);
+    expect([...list('jsEvents')].sort()).toEqual(['ai', 'prompt', 'request', 'stillFailed']);
   });
 
   it('§20 review: the host sends its ARKit session number and ends a capture as paused (the photo route), ProductDepthCapture.swift', () => {
@@ -659,7 +669,7 @@ describe('the live bridge', () => {
     expect(guidedCaptureLabels()).toEqual({ shutter: 'Deklanşör', notShot: 'Çekilmedi', pause: 'Ara ver', finish: 'Bitir', cancel: 'Vazgeç', pickProduct: 'Ürüne dokun',
       retry: 'Tekrar dene', interrupted: 'Kamera durdu; geri gelince kaldığın yerden devam eder',
       resumed: 'Kamera döndü; ürüne yeniden dokunman gerekebilir', failed: "Kamera hata verdi ({code}); Tekrar dene'ye bas",
-      measureConfirm: 'Doğru', measureAgain: 'Yeniden ölç', measureWidth: 'G {value} cm', measureDepth: 'D {value} cm', measureHeight: 'Y {value} cm', decimal: ',' });
+      measureConfirm: 'Doğru', measureAgain: 'Yeniden ölç', measureWidth: 'G {value} cm', measureDepth: 'D {value} cm', measureHeight: 'Y {value} cm', measureTyped: '(formda {value})', decimal: ',' });
     await resumeGuidedCapture('vendor-user-1', CAPTURE_ID);
     expect(native.startProductDepthCapture).toHaveBeenLastCalledWith('vendor-user-1', expect.any(Object), { resumeCaptureId: CAPTURE_ID });
     native.startProductDepthCapture.mockResolvedValueOnce({ status: 'odd' } as never);
@@ -803,8 +813,9 @@ describe('GuidedCaptureScreen (own route, test stack only)', () => {
     let finish: (value: unknown) => void = () => undefined;
     native.startProductDepthCapture.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }) as never);
     jest.mocked(requireOptionalNativeModule).mockReturnValue(native);
-    const fetch = jest.fn(async () => ({ ok: aiStatus === 200, status: aiStatus, json: async () => aiBody }) as unknown as Response);
-    global.fetch = fetch as never;
+    // Device test 2: the AI call goes through the global XMLHttpRequest (xhrPost.ts), never fetch.
+    const requests = fakeXhr(() => ({ status: aiStatus, body: aiBody }), { global: true });
+    xhrRegistries.push(requests);
     const screen = await wrap();
     await fireEvent.press(screen.getByTestId('guided-start'));
     await waitFor(() => expect(native.listeners.onProductCaptureSignals).toBeDefined());
@@ -812,15 +823,16 @@ describe('GuidedCaptureScreen (own route, test stack only)', () => {
       native.listeners.onProductCaptureSignals!(s); now += HOLD_MS; native.listeners.onProductCaptureSignals!(s);
       await flush(); now += STORED_PAUSE_MS; native.listeners.onProductCaptureSignals!(s);
     };
-    return { screen, native, fetch, shoot, finish: (value: unknown) => finish(value) };
+    return { screen, native, requests, shoot, finish: (value: unknown) => finish(value) };
   };
 
   it('§20: after two stills the AI names the product; "Onayla" in the host sets the template natively', async () => {
-    const { screen, native, fetch, shoot, finish } = await live({ kind: 'recognise', answer: RECOGNISED.answer, usd: 0.0003, ms: 1200 });
+    const { screen, native, requests, shoot, finish } = await live({ kind: 'recognise', answer: RECOGNISED.answer, usd: 0.0003, ms: 1200 });
     await shoot(POSES.front);
     await shoot(POSES.threeQuarter);
-    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
-    expect((fetch.mock.calls[0] as unknown as [string])[0]).toMatch(/\/vendor\/product-captures\/ai$/);
+    await waitFor(() => expect(requests.requests).toHaveLength(1));
+    expect(requests.requests[0]!.url).toMatch(/\/vendor\/product-captures\/ai$/);
+    expect(requests.requests[0]!.parts.map(([field]) => field)).toEqual(['request', 'images', 'images']);
     expect(native.prepareProductCaptureAiImage.mock.calls.map(([i]) => i)).toEqual([0, 1]);
     await waitFor(() => expect(native.setProductCaptureGuidance).toHaveBeenLastCalledWith(expect.objectContaining({
       line: 'Berjer: ayak, oturak, minder, sırt, kolçak', choices: [{ id: 'confirm', label: 'Onayla' }, { id: 'change', label: 'Değiştir' }] })));
@@ -848,7 +860,7 @@ describe('GuidedCaptureScreen (own route, test stack only)', () => {
   });
 
   it('§20: the AI off (404): the chips in the host; a capture finished before a template was confirmed is not measured', async () => {
-    const { screen, native, shoot, finish } = await live({ code: 'NOT_FOUND' }, 404);
+    const { screen, native, requests, shoot, finish } = await live({ code: 'NOT_FOUND' }, 404);
     // The manifest the host wrote says the template was not confirmed; the files are there, but no skeleton request goes.
     Object.assign(native, { listProductDepthCaptureFiles: jest.fn(async () => [{ name: '000.depth', uri: 'file:///c/000.depth' }]) });
     native.readProductDepthCaptureManifest.mockResolvedValue(JSON.stringify({ ...JSON.parse(FIXTURE), templateId: 'armchair', templateConfirmed: false }));
@@ -859,7 +871,7 @@ describe('GuidedCaptureScreen (own route, test stack only)', () => {
     finish({ status: 'finished', captureId: CAPTURE_ID, frameCount: 2, endReason: 'finished' });
     await waitFor(() => expect(screen.getByTestId('skeleton-error').props.children).toBe(i18n.t('objectCapture.guided.result.notMeasured')));
     expect(native.setProductCaptureTemplate).not.toHaveBeenCalled();
-    expect((global.fetch as jest.Mock).mock.calls.filter(([url]) => String(url).includes('/skeleton'))).toEqual([]);
+    expect(requests.requests.filter((r) => r.url.includes('/skeleton'))).toEqual([]);
   });
 
   it('§19: the native buttons\' labels are at most 10 characters (ProductCaptureControls.swift keeps 17 pt at 320 pt with them)', () => {

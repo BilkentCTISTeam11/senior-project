@@ -1,5 +1,6 @@
 import { useSession } from '../auth/session';
 import { API_URL } from '../config';
+import { diagnosticsDetail, serverCode, xhrPost, XhrPostError, type XhrPart, type XhrReply } from './xhrPost';
 import { PRODUCT_CAPTURE_SIDES, PRODUCT_CAPTURE_TEMPLATES, type ProductCaptureSide, type ProductCaptureSize } from './depthCapture';
 
 /**
@@ -48,9 +49,13 @@ export type GuideRequest = {
   kind: 'guide'; locale: AiLocale; coverage: { sidesSeen: ProductCaptureSide[]; partsSeen: string[] }; parts: string[]; product?: string;
 };
 
-/** `code` is the server's (`AI_NOT_OPEN`, `AI_BUDGET`, ...), `NETWORK`, `TIMEOUT` (our deadline), `HTTP_ERROR` or `INVALID_RESPONSE`. */
+/**
+ * `code` is the server's (`AI_NOT_OPEN`, `AI_BUDGET`, ...), `NETWORK`, `TIMEOUT` (our deadline), `HTTP_ERROR` or
+ * `INVALID_RESPONSE`. `detail` (device test 2) is the diagnostics line's short reason: the native error text, the
+ * deadline or `HTTP <status>`; never a URL, a token or a body (xhrPost.ts `diagnosticsDetail`).
+ */
 export class CaptureAiError extends Error {
-  constructor(readonly code: string, readonly status: number) {
+  constructor(readonly code: string, readonly status: number, readonly detail = '') {
     super(code);
   }
 }
@@ -66,14 +71,14 @@ export function aiTurnedOff(error: unknown): boolean {
 }
 
 export type CaptureAiDeps = {
-  fetch: typeof fetch;
+  /** The request object (tests pass a fake); `new XMLHttpRequest()` by default. */
+  xhr?: () => XMLHttpRequest;
   /** Null or a failure: not signed in (UNAUTHORIZED, no request). */
   token(): Promise<string | null>;
   timeoutMs?: number;
 };
 
 const defaultDeps = (): CaptureAiDeps => ({
-  fetch: (...args) => fetch(...args),
   token: () => useSession.getState().getValidAccessToken(),
 });
 
@@ -169,31 +174,20 @@ export type AiImage = { uri: string };
 async function post(request: RecogniseRequest | GuideRequest, images: readonly AiImage[], timeoutMs: number, deps: CaptureAiDeps): Promise<unknown> {
   const token = await deps.token().catch(() => null);
   if (!token) throw new CaptureAiError('UNAUTHORIZED', 401);
-  // React Native supplies the boundary: no Content-Type by hand. The text field goes before the files.
-  const body = new FormData();
-  body.append('request', JSON.stringify(request));
-  images.forEach((image, i) => body.append('images', { uri: image.uri, name: `image-${i}.jpg`, type: 'image/jpeg' } as unknown as Blob));
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), deps.timeoutMs ?? timeoutMs);
-  let response: Response;
+  // Device test 2: XMLHttpRequest with React Native's `{uri}` file parts (xhrPost.ts); the text field goes before the files.
+  const parts: [string, XhrPart][] = [['request', JSON.stringify(request)],
+    ...images.map((image, i): [string, XhrPart] => ['images', { uri: image.uri, name: `image-${i}.jpg`, type: 'image/jpeg' }])];
+  let reply: XhrReply;
   try {
-    response = await deps.fetch(`${API_URL.replace(/\/$/, '')}/vendor/product-captures/ai`, {
-      method: 'POST', headers: { Authorization: `Bearer ${token}` }, body, signal: controller.signal,
-    });
-  } catch {
-    clearTimeout(timer);
-    throw new CaptureAiError(controller.signal.aborted ? 'TIMEOUT' : 'NETWORK', 0);
+    reply = await xhrPost(`${API_URL.replace(/\/$/, '')}/vendor/product-captures/ai`, token, parts, deps.timeoutMs ?? timeoutMs, deps.xhr);
+  } catch (error) {
+    const failure = error instanceof XhrPostError ? error : new XhrPostError('NETWORK', diagnosticsDetail(String(error)));
+    throw new CaptureAiError(failure.code === 'TIMEOUT' ? 'TIMEOUT' : 'NETWORK', 0, failure.detail);
   }
-  // The deadline covers reading the body too.
-  let json: unknown = null;
-  try { json = await response.json(); } catch { /* an error can be plain text, or the read was aborted */ }
-  clearTimeout(timer);
-  if (controller.signal.aborted) throw new CaptureAiError('TIMEOUT', 0);
-  if (!response.ok) {
-    const code = isRecord(json) && typeof json.code === 'string' && CODE.test(json.code) ? json.code : 'HTTP_ERROR';
-    throw new CaptureAiError(code, response.status);
+  if (reply.status < 200 || reply.status >= 300) {
+    throw new CaptureAiError(serverCode(reply.text, CODE) ?? 'HTTP_ERROR', reply.status, `HTTP ${reply.status}`);
   }
-  return json;
+  try { return JSON.parse(reply.text) as unknown; } catch { return null; }
 }
 
 /** The name call with the first two view stills' crops, the vendor's hints and the size confirmed in AR (or null). */

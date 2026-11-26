@@ -2751,7 +2751,8 @@
         "still_failed": "frame not stored ({{code}}); press Shutter to try again",
         "press_shutter": "ready; press Shutter",
         "measure": "Compare the lines with the product's edges; drag their ends if needed, then press Correct",
-        "blurred": "blurred; hold a little steadier"
+        "blurred": "blurred; hold a little steadier",
+        "shoot_here": "shoot from here"
       },
       "native": {
         "shutter": "Shutter",
@@ -2769,7 +2770,8 @@
         "measureWidth": "W {{value}} cm",
         "measureDepth": "D {{value}} cm",
         "measureHeight": "H {{value}} cm",
-        "decimal": "."
+        "decimal": ".",
+        "measureTyped": "(form {{value}})"
       },
       "retry": "Try again",
       "errors": {
@@ -2809,6 +2811,21 @@
         "cushion": "cushion"
       },
       "partRequest": "Close up: {{part}}",
+      "why": {
+        "locale": "en",
+        "retake": "The last shot did not count",
+        "more": "One more view for the size",
+        "part": "{{part}} close-up missing",
+        "opening": { "front": "Starting with the front", "three_quarter": "No front-left view yet" },
+        "missing": {
+          "front": "No front yet",
+          "right": "No right side yet",
+          "back": "The back was not seen",
+          "left": "No left side yet",
+          "top": "The top was not seen",
+          "bottom": "The bottom was not seen"
+        }
+      },
       "recognising": "Recognising the product…",
       "recognised": "{{product}}: {{parts}}",
       "chooseTemplate": "Choose the product type",

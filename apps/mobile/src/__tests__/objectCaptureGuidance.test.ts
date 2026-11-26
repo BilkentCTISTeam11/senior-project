@@ -172,7 +172,8 @@ describe('parseSignals', () => {
   it('keeps a well-formed signal and drops unknown keys', () => {
     const parsed = parseSignals(native);
     // OC-12 §20: a host without the measure lines sends neither their state nor the raw depth size (both null).
-    expect(parsed).toEqual({ ...good(), measure: null, measuredSize: null, segment: null });
+    // Device test 2: a host without the lock sends neither the live box nor the camera (both null).
+    expect(parsed).toEqual({ ...good(), measure: null, measuredSize: null, segment: null, liveBox: null, camera: null });
     expect(parsed).not.toHaveProperty('extra');
   });
   it.each<[string, Record<string, unknown>]>([

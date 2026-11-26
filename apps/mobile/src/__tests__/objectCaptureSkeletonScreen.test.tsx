@@ -7,7 +7,8 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import i18n from '../i18n';
 import { parseProductCaptureManifest, productCaptureFileSource } from '../objectCapture/depthCapture';
 import { GuidedCaptureScreen } from '../objectCapture/GuidedCaptureScreen';
-import { requestSkeleton, requestSkeletonResult, skeletonFiles, SkeletonRequestError } from '../objectCapture/skeletonRequest';
+import { requestSkeleton, requestSkeletonResult, skeletonFiles, SkeletonRequestError, submitCapture } from '../objectCapture/skeletonRequest';
+import { fakeXhr, type FakeAnswer, type FakeXhr, type FakeXhrRegistry } from '../test-utils/fakeXhr';
 
 jest.mock('expo', () => ({ requireOptionalNativeModule: jest.fn() }));
 jest.mock('expo-router', () => ({ router: { push: jest.fn(), replace: jest.fn(), back: jest.fn() }, Redirect: jest.fn(() => null) }));
@@ -44,7 +45,10 @@ const nativeModule = (withFiles = true, withAppend = false) => ({
   addListener: jest.fn(() => ({ remove: jest.fn() })),
   ...(withFiles ? { listProductDepthCaptureFiles: jest.fn(async () => FILES) } : {}),
 });
-const answer = (status: number, body: unknown) => ({ ok: status >= 200 && status < 300, status, json: async () => body }) as unknown as Response;
+const answer = (status: number, body: unknown): FakeAnswer => ({ status, body });
+let xhr: FakeXhrRegistry | null = null;
+/** Device test 2: the screen's requests go through the global XMLHttpRequest; this fake answers them. */
+const serve = (responder: ((request: FakeXhr) => FakeAnswer | undefined) | null) => { xhr = fakeXhr(responder, { global: true }); return xhr; };
 
 beforeEach(async () => {
   jest.replaceProperty(Platform, 'OS', 'ios');
@@ -53,6 +57,7 @@ beforeEach(async () => {
   await i18n.changeLanguage('tr');
 });
 afterEach(() => {
+  xhr?.restore(); xhr = null;
   if (flag === undefined) delete process.env.EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE; else process.env.EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE = flag;
   jest.restoreAllMocks();
 });
@@ -64,55 +69,68 @@ describe('OC-12 S7 E1/E5: the phone client of the skeleton route', () => {
     expect(skeletonFiles(manifest, [...FILES, FILES[0]!]).map((f) => f.name)).toEqual(['000.depth', '000.conf', '002.depth']);
   });
 
-  it('posts the manifest and the files with the token and returns the parsed result', async () => {
-    const fetch = jest.fn(async () => answer(200, RESULT));
-    const append = jest.spyOn(FormData.prototype, 'append');
-    const result = await requestSkeletonResult(manifest, FILES.slice(0, 3), { fetch, token: async () => 'test-token' });
+  it('posts the manifest and the files as {uri,name,type} through XMLHttpRequest with the token and returns the parsed result', async () => {
+    const registry = serve(() => answer(200, RESULT));
+    const result = await requestSkeletonResult(manifest, FILES.slice(0, 3), { xhr: registry.create, token: async () => 'test-token' });
     expect(result).toEqual(RESULT);
-    const [url, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
-    expect(url).toMatch(/\/vendor\/product-captures\/skeleton$/);
-    expect(init.method).toBe('POST');
-    expect(init.headers).toEqual({ Authorization: 'Bearer test-token' });
-    expect(init.body).toBeInstanceOf(FormData);
+    const request = registry.requests[0]!;
+    expect(request.url).toMatch(/\/vendor\/product-captures\/skeleton$/);
+    expect(request.method).toBe('POST');
+    // The token only: no Content-Type by hand (React Native supplies the boundary).
+    expect(request.headers).toEqual({ Authorization: 'Bearer test-token' });
     // Review nit 7: the manifest first, then exactly the three files the source has for view frames.
-    // (React Native's FormData takes `{ uri, name, type }`; the test environment's does not, so the calls are read.)
-    const calls = append.mock.calls as unknown as [string, unknown][];
-    expect(calls.map(([field]) => field)).toEqual(['manifest', 'files', 'files', 'files']);
-    expect(JSON.parse(calls[0]![1] as string)).toEqual(manifest);
-    expect(calls.slice(1).map(([, file]) => file)).toEqual(FILES.slice(0, 3).map((f) => ({ uri: f.uri, name: f.name, type: 'application/octet-stream' })));
+    expect(request.parts.map(([field]) => field)).toEqual(['manifest', 'files', 'files', 'files']);
+    expect(JSON.parse(request.parts[0]![1] as string)).toEqual(manifest);
+    expect(request.parts.slice(1).map(([, file]) => file)).toEqual(FILES.slice(0, 3).map((f) => ({ uri: f.uri, name: f.name, type: 'application/octet-stream' })));
   });
 
-  it('review nit 8: the deadline covers reading the body too', async () => {
-    const fetch = jest.fn(async (_url: string, init: RequestInit) => ({
-      ok: true, status: 200,
-      json: () => new Promise((_resolve, reject) => { init.signal!.addEventListener('abort', () => reject(new Error('aborted'))); }),
-    }) as unknown as Response);
-    await expect(requestSkeletonResult(manifest, [], { fetch: fetch as never, token: async () => 't', timeoutMs: 5 }))
-      .rejects.toEqual(new SkeletonRequestError('TIMEOUT', 0));
+  it('device test 2: the default request is the global XMLHttpRequest, never fetch', async () => {
+    const registry = serve(() => answer(200, RESULT));
+    const fetchSpy = jest.spyOn(globalThis, 'fetch' as never);
+    await requestSkeletonResult(manifest, [], { token: async () => 't' });
+    expect(registry.requests).toHaveLength(1);
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 
   it.each([
-    ['a server error code', async () => answer(400, { code: 'DEPTH_INVALID' }), 'DEPTH_INVALID'],
-    ['a 404 while the route is off', async () => answer(404, { code: 'NOT_FOUND' }), 'NOT_FOUND'],
-    ['an answer outside the contract', async () => answer(200, { ...RESULT, templateMatch: false }), 'INVALID_RESPONSE'],
-    ['no network', async () => { throw new TypeError('Network request failed'); }, 'NETWORK'],
-  ])('throws SkeletonRequestError on %s', async (_name, impl, code) => {
-    await expect(requestSkeletonResult(manifest, [], { fetch: jest.fn(impl) as never, token: async () => 't' }))
-      .rejects.toEqual(expect.objectContaining({ code }));
+    ['a server error code', answer(400, { code: 'DEPTH_INVALID' }), 'DEPTH_INVALID', 400, 'HTTP 400'],
+    ['a 404 while the route is off', answer(404, { code: 'NOT_FOUND' }), 'NOT_FOUND', 404, 'HTTP 404'],
+    ['a plain-text error', answer(502, 'Bad gateway'), 'HTTP_ERROR', 502, 'HTTP 502'],
+    ['an answer outside the contract', answer(200, { ...RESULT, templateMatch: false }), 'INVALID_RESPONSE', 200, 'invalid answer'],
+    ['no network', { error: 'The Internet connection appears to be offline.' }, 'NETWORK', 0, 'The Internet connection appears to be offline.'],
+    ['the XHR timeout', 'timeout' as const, 'TIMEOUT', 0, 'deadline 60000 ms'],
+  ])('throws SkeletonRequestError on %s, with its reason for the diagnostics', async (_name, reply, code, status, detail) => {
+    const registry = serve(() => reply);
+    const error = await requestSkeletonResult(manifest, [], { xhr: registry.create, token: async () => 't' }).catch((e: unknown) => e) as SkeletonRequestError;
+    expect(error).toEqual(new SkeletonRequestError(code, status));
+    expect(error.detail).toBe(detail);
   });
 
   it('not signed in: UNAUTHORIZED and no request', async () => {
-    const fetch = jest.fn();
-    await expect(requestSkeletonResult(manifest, [], { fetch: fetch as never, token: async () => null })).rejects.toEqual(new SkeletonRequestError('UNAUTHORIZED', 401));
-    expect(fetch).not.toHaveBeenCalled();
+    const registry = serve(() => answer(200, RESULT));
+    await expect(requestSkeletonResult(manifest, [], { xhr: registry.create, token: async () => null })).rejects.toEqual(new SkeletonRequestError('UNAUTHORIZED', 401));
+    expect(registry.requests).toHaveLength(0);
   });
 
-  it('a timeout aborts the request', async () => {
-    const fetch = jest.fn((_url: string, init: RequestInit) => new Promise<Response>((_resolve, reject) => {
-      init.signal!.addEventListener('abort', () => reject(new Error('aborted')));
-    }));
-    await expect(requestSkeletonResult(manifest, [], { fetch: fetch as never, token: async () => 't', timeoutMs: 5 }))
+  it('review nit 8: our deadline covers the whole request and aborts it; an abort from elsewhere is NETWORK', async () => {
+    const registry = serve(null);
+    await expect(requestSkeletonResult(manifest, [], { xhr: registry.create, token: async () => 't', timeoutMs: 5 }))
       .rejects.toEqual(new SkeletonRequestError('TIMEOUT', 0));
+    expect(registry.requests[0]!.aborted).toBe(true);
+    const pending = submitCapture(manifest, [], { xhr: registry.create, token: async () => 't' }).catch((e: unknown) => e);
+    await new Promise((r) => setTimeout(r, 0));
+    registry.requests[1]!.abort();
+    expect(await pending).toEqual(new SkeletonRequestError('NETWORK', 0));
+  });
+
+  it('submit: the same body to the submit route; its id and expiry, or the server\'s code', async () => {
+    const registry = serve((request) => (request.url.endsWith('/submit') ? answer(201, { id: 's1', expiresAt: '2026-12-26T10:00:00.000Z' }) : undefined));
+    expect(await submitCapture(manifest, FILES.slice(0, 3), { xhr: registry.create, token: async () => 't' })).toEqual({ id: 's1', expiresAt: '2026-12-26T10:00:00.000Z' });
+    expect(registry.requests[0]!.parts.map(([field]) => field)).toEqual(['manifest', 'files', 'files', 'files']);
+    registry.responder = () => answer(403, { code: 'SUBMIT_NOT_OPEN' });
+    await expect(submitCapture(manifest, [], { xhr: registry.create, token: async () => 't' })).rejects.toEqual(new SkeletonRequestError('SUBMIT_NOT_OPEN', 403));
+    registry.responder = () => answer(201, { id: 's1' });
+    await expect(submitCapture(manifest, [], { xhr: registry.create, token: async () => 't' })).rejects.toEqual(new SkeletonRequestError('INVALID_RESPONSE', 201));
   });
 
   it('the native file source is optional and keeps only depth/confidence rows with file URIs', async () => {
@@ -126,12 +144,13 @@ describe('OC-12 S7 E1/E5: the phone client of the skeleton route', () => {
 describe('OC-12 preview and one request: the client', () => {
   const manifest = parseProductCaptureManifest(MANIFEST)!;
   it('requestSkeleton asks ?model=glb and returns the model bytes; a malformed model is dropped, not an error', async () => {
-    const fetch = jest.fn(async () => answer(200, WITH_MODEL));
-    const { result, model } = await requestSkeleton(manifest, [], { fetch, token: async () => 't' });
-    expect((fetch.mock.calls[0] as unknown as [string])[0]).toMatch(/\/vendor\/product-captures\/skeleton\?model=glb$/);
+    const registry = serve(() => answer(200, WITH_MODEL));
+    const { result, model } = await requestSkeleton(manifest, [], { xhr: registry.create, token: async () => 't' });
+    expect(registry.requests[0]!.url).toMatch(/\/vendor\/product-captures\/skeleton\?model=glb$/);
     expect(result).toEqual(RESULT);
     expect(Buffer.from(model!).equals(CABINET_GLB)).toBe(true);
-    const bad = await requestSkeleton(manifest, [], { fetch: jest.fn(async () => answer(200, { ...RESULT, model: { format: 'glb', base64: '%%%' } })), token: async () => 't' });
+    registry.responder = () => answer(200, { ...RESULT, model: { format: 'glb', base64: '%%%' } });
+    const bad = await requestSkeleton(manifest, [], { xhr: registry.create, token: async () => 't' });
     expect(bad.model).toBeNull();
   });
 });
@@ -142,14 +161,13 @@ describe('OC-12 S7 E6: the card on the guided screen', () => {
 
   it('after a finished capture: measured is current while the request runs, then the result card with one request', async () => {
     jest.mocked(requireOptionalNativeModule).mockReturnValue(nativeModule());
-    let reply!: (value: Response) => void;
-    const fetch = jest.spyOn(globalThis, 'fetch').mockImplementation(() => new Promise<Response>((done) => { reply = done; }));
+    const registry = serve(null);
     const screen = await wrap();
     await fireEvent.press(screen.getByTestId('guided-start'));
     await waitFor(() => expect(screen.getByTestId('skeleton-step-measured').props.children).toBe('Ölçüldü (sürüyor)'));
     expect(screen.queryByTestId('skeleton-title')).toBeNull();
-    expect(fetch).toHaveBeenCalledTimes(1);
-    reply(answer(200, RESULT));
+    await waitFor(() => expect(registry.requests).toHaveLength(1));
+    registry.requests[0]!.respond(200, RESULT);
     await waitFor(() => expect(screen.getByTestId('skeleton-title')).toBeTruthy());
     expect(screen.getByTestId('skeleton-request').props.children).toBe('Sağ yandan bir fotoğraf daha çek');
     expect(screen.getByTestId('skeleton-step-check').props.children).toBe('→ Kontrol (tamam)');
@@ -158,28 +176,45 @@ describe('OC-12 S7 E6: the card on the guided screen', () => {
 
   it('a failed request: the card failed at measured and the error line', async () => {
     jest.mocked(requireOptionalNativeModule).mockReturnValue(nativeModule());
-    jest.spyOn(globalThis, 'fetch').mockResolvedValue(answer(400, { code: 'DEPTH_INVALID' }));
+    serve(() => answer(400, { code: 'DEPTH_INVALID' }));
     const screen = await wrap();
     await fireEvent.press(screen.getByTestId('guided-start'));
     await waitFor(() => expect(screen.getByTestId('skeleton-error').props.children).toBe(i18n.t('objectCapture.skeleton.requestFailed')));
     expect(screen.getByTestId('skeleton-step-measured').props.children).toBe('Ölçüldü (olmadı)');
   });
 
+  it('device test 2: a failed request writes its code and reason to the diagnostics (no URL, no token, no body)', async () => {
+    const native = { ...nativeModule(), appendProductCaptureDiagnostics: jest.fn(async () => true) };
+    jest.mocked(requireOptionalNativeModule).mockReturnValue(native);
+    serve(() => ({ error: 'Could not connect to the server. https://api.example/vendor/product-captures/skeleton?model=glb' }));
+    const screen = await wrap();
+    await fireEvent.press(screen.getByTestId('guided-start'));
+    await waitFor(() => expect(screen.getByTestId('skeleton-error')).toBeTruthy());
+    expect(native.appendProductCaptureDiagnostics).toHaveBeenCalledWith({ event: 'request', kind: 'skeleton', ok: false, ms: expect.any(Number),
+      code: 'NETWORK', detail: 'Could not connect to the server. <url>' });
+    xhr!.restore();
+    serve(() => answer(400, { code: 'DEPTH_INVALID', message: 'body text never logged' }));
+    native.appendProductCaptureDiagnostics.mockClear();
+    await fireEvent.press(screen.getByTestId('guided-start'));
+    await waitFor(() => expect(native.appendProductCaptureDiagnostics).toHaveBeenCalledWith({ event: 'request', kind: 'skeleton', ok: false,
+      ms: expect.any(Number), code: 'DEPTH_INVALID', status: 400, detail: 'HTTP 400' }));
+    expect(JSON.stringify(native.appendProductCaptureDiagnostics.mock.calls)).not.toMatch(/body text|test-token/);
+  });
+
   it('without the native file source (no S7b yet): no request and no card', async () => {
     jest.mocked(requireOptionalNativeModule).mockReturnValue(nativeModule(false));
-    const fetch = jest.spyOn(globalThis, 'fetch');
+    const registry = serve(() => answer(200, RESULT));
     const screen = await wrap();
     await fireEvent.press(screen.getByTestId('guided-start'));
     await waitFor(() => expect(screen.getByTestId('guided-result')).toBeTruthy());
-    expect(fetch).not.toHaveBeenCalled();
+    expect(registry.requests).toHaveLength(0);
     expect(screen.queryByTestId('skeleton-result')).toBeNull();
   });
 
   it('review finding 2: a reply that comes after a new capture started is dropped (never shown under the new one)', async () => {
     const native = nativeModule();
     jest.mocked(requireOptionalNativeModule).mockReturnValue(native);
-    let reply!: (value: Response) => void;
-    jest.spyOn(globalThis, 'fetch').mockImplementation(() => new Promise<Response>((done) => { reply = done; }));
+    const registry = serve(null);
     const screen = await wrap();
     await fireEvent.press(screen.getByTestId('guided-start'));
     await waitFor(() => expect(screen.getByTestId('skeleton-step-measured').props.children).toBe('Ölçüldü (sürüyor)'));
@@ -188,7 +223,7 @@ describe('OC-12 S7 E6: the card on the guided screen', () => {
     await fireEvent.press(screen.getByTestId('guided-start'));
     await waitFor(() => expect(screen.getByTestId('guided-result').props.children).toBe('Ara verildi: 2 kare. Kaldığın yerden devam edebilirsin.'));
     expect(screen.queryByTestId('skeleton-result')).toBeNull();
-    reply(answer(200, RESULT));
+    registry.requests[0]!.respond(200, RESULT);
     await new Promise((r) => setTimeout(r, 20));
     expect(screen.queryByTestId('skeleton-result')).toBeNull();
     expect(screen.queryByTestId('skeleton-title')).toBeNull();
@@ -196,7 +231,7 @@ describe('OC-12 S7 E6: the card on the guided screen', () => {
 
   it('preview: with a model the card offers "Gerçek ölçekte önizle", which opens the GLB view; close hides it', async () => {
     jest.mocked(requireOptionalNativeModule).mockReturnValue(nativeModule());
-    jest.spyOn(globalThis, 'fetch').mockResolvedValue(answer(200, WITH_MODEL));
+    serve(() => answer(200, WITH_MODEL));
     const screen = await wrap();
     await fireEvent.press(screen.getByTestId('guided-start'));
     await waitFor(() => expect(screen.getByTestId('skeleton-preview')).toBeTruthy());
@@ -209,7 +244,7 @@ describe('OC-12 S7 E6: the card on the guided screen', () => {
 
   it('no model (a non-matching or failed fit): no preview button', async () => {
     jest.mocked(requireOptionalNativeModule).mockReturnValue(nativeModule());
-    jest.spyOn(globalThis, 'fetch').mockResolvedValue(answer(200, RESULT));
+    serve(() => answer(200, RESULT));
     const screen = await wrap();
     await fireEvent.press(screen.getByTestId('guided-start'));
     await waitFor(() => expect(screen.getByTestId('skeleton-title')).toBeTruthy());
@@ -220,7 +255,7 @@ describe('OC-12 S7 E6: the card on the guided screen', () => {
     const native = nativeModule(true, true);
     native.readProductDepthCaptureDraft.mockResolvedValue(JSON.stringify({ ...JSON.parse(MANIFEST), status: 'draft', segments: 1 }));
     jest.mocked(requireOptionalNativeModule).mockReturnValue(native);
-    jest.spyOn(globalThis, 'fetch').mockResolvedValue(answer(200, RESULT));
+    serve(() => answer(200, RESULT));
     const screen = await wrap();
     await fireEvent.press(screen.getByTestId('guided-start'));
     await waitFor(() => expect(screen.getByTestId('skeleton-request-action')).toBeTruthy());
@@ -232,7 +267,7 @@ describe('OC-12 S7 E6: the card on the guided screen', () => {
 
   it('one request: without the native append there is no action button', async () => {
     jest.mocked(requireOptionalNativeModule).mockReturnValue(nativeModule());
-    jest.spyOn(globalThis, 'fetch').mockResolvedValue(answer(200, RESULT));
+    serve(() => answer(200, RESULT));
     const screen = await wrap();
     await fireEvent.press(screen.getByTestId('guided-start'));
     await waitFor(() => expect(screen.getByTestId('skeleton-title')).toBeTruthy());
@@ -243,7 +278,7 @@ describe('OC-12 S7 E6: the card on the guided screen', () => {
     const native = nativeModule(true, true);
     native.prepareProductDepthAppend!.mockRejectedValueOnce({ code: 'NOT_FOUND' });
     jest.mocked(requireOptionalNativeModule).mockReturnValue(native);
-    jest.spyOn(globalThis, 'fetch').mockResolvedValue(answer(200, RESULT));
+    serve(() => answer(200, RESULT));
     const screen = await wrap();
     await fireEvent.press(screen.getByTestId('guided-start'));
     await waitFor(() => expect(screen.getByTestId('skeleton-request-action')).toBeTruthy());
@@ -255,22 +290,22 @@ describe('OC-12 S7 E6: the card on the guided screen', () => {
 
   it('"Onaya gönder" (test stack): posts to the submit route and shows the expiry; off the test list it says so', async () => {
     jest.mocked(requireOptionalNativeModule).mockReturnValue(nativeModule());
-    const fetch = jest.spyOn(globalThis, 'fetch').mockImplementation(async (url) => (String(url).includes('/submit')
+    const registry = serve((request) => (request.url.includes('/submit')
       ? answer(201, { id: 's1', expiresAt: '2026-12-26T10:00:00.000Z', result: RESULT }) : answer(200, RESULT)));
     const screen = await wrap();
     await fireEvent.press(screen.getByTestId('guided-start'));
     await waitFor(() => expect(screen.getByTestId('skeleton-submit')).toBeTruthy());
     await fireEvent.press(screen.getByTestId('skeleton-submit'));
     await waitFor(() => expect(screen.getByTestId('skeleton-submit-line').props.children).toBe('Onaya gönderildi. Test kaydı en geç 2026-12-26 tarihinde silinir.'));
-    expect(fetch.mock.calls.map((c) => String(c[0])).filter((u) => u.endsWith('/vendor/product-captures/submit'))).toHaveLength(1);
-    fetch.mockImplementation(async (url) => (String(url).includes('/submit') ? answer(403, { code: 'SUBMIT_NOT_OPEN' }) : answer(200, RESULT)));
+    expect(registry.requests.map((r) => r.url).filter((u) => u.endsWith('/vendor/product-captures/submit'))).toHaveLength(1);
+    registry.responder = (request) => (request.url.includes('/submit') ? answer(403, { code: 'SUBMIT_NOT_OPEN' }) : answer(200, RESULT));
     await fireEvent.press(screen.getByTestId('skeleton-submit'));
     await waitFor(() => expect(screen.getByTestId('skeleton-submit-line').props.children).toBe('Onaya gönderme şimdilik yalnız test hesaplarına açık.'));
   });
 
   it('"Onaya gönder" is not offered when the template does not match (§12.4)', async () => {
     jest.mocked(requireOptionalNativeModule).mockReturnValue(nativeModule());
-    jest.spyOn(globalThis, 'fetch').mockResolvedValue(answer(200, { ...RESULT, templateMatch: false, fitted: null }));
+    serve(() => answer(200, { ...RESULT, templateMatch: false, fitted: null }));
     const screen = await wrap();
     await fireEvent.press(screen.getByTestId('guided-start'));
     await waitFor(() => expect(screen.getByTestId('skeleton-title')).toBeTruthy());
@@ -281,11 +316,11 @@ describe('OC-12 S7 E6: the card on the guided screen', () => {
     const native = nativeModule();
     native.startProductDepthCapture.mockResolvedValueOnce({ status: 'paused', captureId: CAPTURE_ID, frameCount: 2, endReason: 'paused' } as never);
     jest.mocked(requireOptionalNativeModule).mockReturnValue(native);
-    const fetch = jest.spyOn(globalThis, 'fetch');
+    const registry = serve(() => answer(200, RESULT));
     const screen = await wrap();
     await fireEvent.press(screen.getByTestId('guided-start'));
     await waitFor(() => expect(screen.getByTestId('guided-result')).toBeTruthy());
-    expect(fetch).not.toHaveBeenCalled();
+    expect(registry.requests).toHaveLength(0);
     expect(screen.queryByTestId('skeleton-result')).toBeNull();
   });
 });

@@ -30,6 +30,7 @@ export const HOLD_MS = 600;
 export const STORED_PAUSE_MS = 800;
 
 export type TrackingState = 'normal' | 'limited' | 'not_available';
+export type SignalBox = { centre: [number, number, number]; size: ProductCaptureSize; yaw: number; floorY: number; source: 'depth' | 'declared' | 'confirmed' };
 
 export type CaptureSignals = {
   tracking: TrackingState;
@@ -43,8 +44,16 @@ export type CaptureSignals = {
   productPicked: boolean;
   capturing: boolean;
   frameCount: number;
-  /** `confirmed` (OC-12 §20.1): the size the vendor confirmed with the AR measure lines' "Doğru". */
-  box: { centre: [number, number, number]; size: ProductCaptureSize; yaw: number; floorY: number; source: 'depth' | 'declared' | 'confirmed' } | null;
+  /**
+   * `confirmed` (OC-12 §20.1): the size the vendor confirmed with the AR measure lines' "Doğru". Device test 2: from
+   * "Doğru" on this is the box locked in the world frame (its centre, size, turn and floor as confirmed); the live one
+   * is `liveBox`.
+   */
+  box: SignalBox | null;
+  /** Device test 2: the live Vision/LiDAR box (framing only, never guidance); null without one or from an older host. */
+  liveBox?: SignalBox | null;
+  /** Device test 2: the camera's world position (m); null from an older host. */
+  camera?: [number, number, number] | null;
   /**
    * OC-12 §20.1: the AR measure lines. `measuring` while they are up (no still is taken until "Doğru"), `confirmed` after
    * it, `none` before a box is found; null from an older host without them.
@@ -83,7 +92,40 @@ export type Gates = {
   aim: boolean; framing: boolean; sharpness: boolean;
 };
 
-export type Guidance = { prompt: PromptKey; gates: Gates; ready: boolean };
+/**
+ * `target`: where the step wants the camera (azimuth, elevation, distance from the box centre; null for a close-up's angles),
+ * `pose` the camera now; both for the diagnostics line (device test 2).
+ */
+export type Guidance = {
+  prompt: PromptKey; gates: Gates; ready: boolean;
+  target: { azimuth: number | null; elevation: number | null; distance: number | null } | null;
+  pose: { azimuth: number; elevation: number; distance: number } | null;
+};
+
+// MARK: - Device test 2: hysteresis (docs/tasks/capture/OC-12-flow-v2-phone.md "Device test 2")
+
+/** A pose gate passed on the last signals enters at its tolerance and leaves only past it plus a margin. *Assumption* (D6). */
+export const AZIMUTH_LEAVE_DEG = VIEW_ANGLE_TOLERANCE_DEG + 5;
+export const ELEVATION_LEAVE_DEG = VIEW_ANGLE_TOLERANCE_DEG + 5;
+/** The distance gate: enters within VIEW_DISTANCE_TOLERANCE_M (±10 cm), leaves past it plus this (±20 cm). */
+export const DISTANCE_LEAVE_MARGIN_M = 0.1;
+/** A close-up's distance band widens by this on each side once inside it. */
+export const CLOSEUP_LEAVE_MARGIN_M = 0.05;
+/** A direction prompt is shown at least this long before another direction replaces it (ms). *Assumption* (D6). */
+export const PROMPT_MIN_HOLD_MS = 1500;
+/** A target not reached in this time (while the vendor is being directed) is shot from where the camera is (ms). */
+export const TARGET_FALLBACK_MS = 20_000;
+
+/** Which pose gates passed on the last signals (they then use the wider leave tolerance). */
+export type PoseLatch = { distance: boolean; azimuth: boolean; elevation: boolean };
+export const NO_LATCH: PoseLatch = { distance: false, azimuth: false, elevation: false };
+
+/**
+ * `latch`: the pose gates that passed last time (device test 2: they hold until the error is past the tolerance plus a
+ * margin, so a pose at the edge does not flip the prompt and reset the hold). `waivePose`: the 20 s fallback, the pose
+ * gates pass wherever the camera is (the still is shot "from here"); tracking, light, aim, framing and sharpness stay.
+ */
+export type GuideOptions = { latch?: PoseLatch; waivePose?: boolean };
 
 const isFiniteNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
@@ -92,7 +134,8 @@ const isFiniteNumber = (v: unknown): v is number => typeof v === 'number' && Num
  * `hold`. `acceptedSizeCheck` is true once the vendor answered the size question (a box more than 3 % off the typed size
  * is asked about at once, §12.1.3).
  */
-export function guide(step: ShotStep, s: CaptureSignals, acceptedSizeCheck = false): Guidance {
+export function guide(step: ShotStep, s: CaptureSignals, acceptedSizeCheck = false, options: GuideOptions = {}): Guidance {
+  const latch = options.latch ?? NO_LATCH;
   const tracking = s.tracking === 'normal';
   const motion = isFiniteNumber(s.angularRate) && s.angularRate <= MAX_ANGULAR_RATE_DEG_S;
   const light = (s.ambientIntensity === null || s.ambientIntensity >= MIN_AMBIENT_INTENSITY)
@@ -100,22 +143,28 @@ export function guide(step: ShotStep, s: CaptureSignals, acceptedSizeCheck = fal
   const box = s.box !== null && s.pose !== null;
   let distance = false, azimuth = false, elevation = false;
   let distanceError = 0, azimuthError = 0, elevationError = 0;
+  let target: Guidance['target'] = null;
   if (s.box && s.pose) {
     if (step.role === 'view') {
-      const target = stepDistance(step, s.box.size)!;
-      distanceError = s.pose.distance - target;
-      distance = Math.abs(distanceError) <= VIEW_DISTANCE_TOLERANCE_M;
+      const targetDistance = stepDistance(step, s.box.size)!;
+      target = { azimuth: step.azimuth!, elevation: step.elevation!, distance: targetDistance };
+      distanceError = s.pose.distance - targetDistance;
+      distance = Math.abs(distanceError) <= VIEW_DISTANCE_TOLERANCE_M + (latch.distance ? DISTANCE_LEAVE_MARGIN_M : 0);
       azimuthError = angleDelta(step.azimuth!, s.pose.azimuth);
-      azimuth = Math.abs(azimuthError) <= VIEW_ANGLE_TOLERANCE_DEG;
+      azimuth = Math.abs(azimuthError) <= (latch.azimuth ? AZIMUTH_LEAVE_DEG : VIEW_ANGLE_TOLERANCE_DEG);
       elevationError = step.elevation! - s.pose.elevation;
-      elevation = Math.abs(elevationError) <= VIEW_ANGLE_TOLERANCE_DEG;
+      elevation = Math.abs(elevationError) <= (latch.elevation ? ELEVATION_LEAVE_DEG : VIEW_ANGLE_TOLERANCE_DEG);
     } else {
       const near = closeupDistance(s.pose.distance, s.box.size);
-      distanceError = near > CLOSEUP_DISTANCE_M[1] ? near - CLOSEUP_DISTANCE_M[1] : near < CLOSEUP_DISTANCE_M[0] ? near - CLOSEUP_DISTANCE_M[0] : 0;
+      const widen = latch.distance ? CLOSEUP_LEAVE_MARGIN_M : 0;
+      const [low, high] = [CLOSEUP_DISTANCE_M[0] - widen, CLOSEUP_DISTANCE_M[1] + widen];
+      target = { azimuth: null, elevation: null, distance: (CLOSEUP_DISTANCE_M[0] + CLOSEUP_DISTANCE_M[1]) / 2 };
+      distanceError = near > high ? near - high : near < low ? near - low : 0;
       distance = distanceError === 0;
       azimuth = true;
       elevation = true;
     }
+    if (options.waivePose) { distance = true; azimuth = true; elevation = true; }
   }
   // A close-up looks at a part, not at the box centre, and fills the frame: no aim or framing gate.
   const aim = step.role === 'closeup' || (s.aim !== null && Math.abs(s.aim.pitch) <= AIM_TOLERANCE_DEG && Math.abs(s.aim.yaw) <= AIM_TOLERANCE_DEG);
@@ -145,7 +194,32 @@ export function guide(step: ShotStep, s: CaptureSignals, acceptedSizeCheck = fal
   else prompt = 'hold';
   // Ready exactly when nothing is left to say: every gate, the floor, the pick, the size answer and no still in flight.
   const ready = prompt === 'hold' && Object.values(gates).every(Boolean);
-  return { prompt, gates, ready };
+  return { prompt, gates, ready, target, pose: s.box ? s.pose : null };
+}
+
+/** The prompts that send the vendor somewhere (a direction): only these are held against each other. */
+export const DIRECTION_PROMPTS: ReadonlySet<PromptKey> = new Set<PromptKey>(['back', 'closer', 'right', 'left', 'higher', 'lower',
+  'tilt_up', 'tilt_down', 'pan_left', 'pan_right']);
+
+export type ShownPrompt = { prompt: PromptKey | null; since: number };
+export const NO_PROMPT: ShownPrompt = { prompt: null, since: 0 };
+
+/**
+ * Device test 2: the prompt shown. A direction prompt stays at least PROMPT_MIN_HOLD_MS before another direction replaces
+ * it; anything else (a precondition, `hold`, the shutter's own keys) is shown at once, and a direction after it too.
+ */
+export function steadyPrompt(shown: ShownPrompt, next: PromptKey, now: number): ShownPrompt {
+  if (shown.prompt === next) return shown;
+  if (shown.prompt !== null && DIRECTION_PROMPTS.has(shown.prompt) && DIRECTION_PROMPTS.has(next) && now - shown.since < PROMPT_MIN_HOLD_MS) return shown;
+  return { prompt: next, since: now };
+}
+
+/** The pose gates to latch after a guidance: a view's three, a close-up's distance (the others are not checked there). */
+export function latchOf(guidance: Guidance, step: ShotStep): PoseLatch {
+  if (!guidance.gates.box) return NO_LATCH;
+  return step.role === 'view'
+    ? { distance: guidance.gates.distance, azimuth: guidance.gates.azimuth, elevation: guidance.gates.elevation }
+    : { distance: guidance.gates.distance, azimuth: false, elevation: false };
 }
 
 // MARK: - The auto-shutter (§12.1.6): ready → all gates held for HOLD_MS → capturing → stored → next target
@@ -207,18 +281,22 @@ const num = (v: unknown): number | null => (isFiniteNumber(v) ? v : null);
 const rec = (v: unknown): Record<string, unknown> | null => (typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
 
 /** The native signals, checked; null when the shape is wrong (an older client). Unknown keys are dropped. */
+function boxOf(value: unknown): SignalBox | null {
+  const boxValue = rec(value), size = rec(boxValue?.size);
+  const centre = Array.isArray(boxValue?.centre) && boxValue.centre.length === 3 && boxValue.centre.every(isFiniteNumber)
+    ? boxValue.centre as [number, number, number] : null;
+  if (!boxValue || !centre || !size || ![size.width, size.depth, size.height, boxValue.yaw, boxValue.floorY].every(isFiniteNumber)) return null;
+  return { centre: [...centre] as [number, number, number], size: { width: size.width as number, depth: size.depth as number, height: size.height as number },
+    yaw: boxValue.yaw as number, floorY: boxValue.floorY as number,
+    source: boxValue.source === 'declared' || boxValue.source === 'confirmed' ? boxValue.source as 'declared' | 'confirmed' : 'depth' as const };
+}
+
 export function parseSignals(value: unknown): CaptureSignals | null {
   const v = rec(value);
   if (!v || (v.tracking !== 'normal' && v.tracking !== 'limited' && v.tracking !== 'not_available') || !isFiniteNumber(v.timestamp)) return null;
   if (typeof v.floorFound !== 'boolean' || typeof v.productPicked !== 'boolean' || typeof v.capturing !== 'boolean') return null;
-  const boxValue = rec(v.box), size = rec(boxValue?.size), poseValue = rec(v.pose), aimValue = rec(v.aim), diff = rec(v.declaredDifference);
-  const centre = Array.isArray(boxValue?.centre) && boxValue.centre.length === 3 && boxValue.centre.every(isFiniteNumber)
-    ? boxValue.centre as [number, number, number] : null;
-  const box = boxValue && centre && size && [size.width, size.depth, size.height, boxValue.yaw, boxValue.floorY].every(isFiniteNumber)
-    ? { centre: [...centre] as [number, number, number], size: { width: size.width as number, depth: size.depth as number, height: size.height as number },
-      yaw: boxValue.yaw as number, floorY: boxValue.floorY as number,
-      source: boxValue.source === 'declared' || boxValue.source === 'confirmed' ? boxValue.source as 'declared' | 'confirmed' : 'depth' as const }
-    : null;
+  const poseValue = rec(v.pose), aimValue = rec(v.aim), diff = rec(v.declaredDifference);
+  const box = boxOf(v.box);
   const measured = rec(v.measuredSize);
   const measuredSize = measured && [measured.width, measured.depth, measured.height].every((n) => isFiniteNumber(n) && n > 0)
     ? { width: measured.width as number, depth: measured.depth as number, height: measured.height as number } : null;
@@ -228,13 +306,14 @@ export function parseSignals(value: unknown): CaptureSignals | null {
   const aim = aimValue && isFiniteNumber(aimValue.pitch) && isFiniteNumber(aimValue.yaw) ? { pitch: aimValue.pitch, yaw: aimValue.yaw } : null;
   const declaredDifference = diff && [diff.width, diff.depth, diff.height].every(isFiniteNumber) && typeof diff.disagrees === 'boolean'
     ? { width: diff.width as number, depth: diff.depth as number, height: diff.height as number, disagrees: diff.disagrees } : null;
+  const camera = Array.isArray(v.camera) && v.camera.length === 3 && v.camera.every(isFiniteNumber) ? [...v.camera] as [number, number, number] : null;
   return {
     tracking: v.tracking, trackingReason: typeof v.trackingReason === 'string' ? v.trackingReason : null,
     angularRate: num(v.angularRate), ambientIntensity: num(v.ambientIntensity), colorTemperature: num(v.colorTemperature),
     exposureDurationS: num(v.exposureDurationS), exposureOffsetEV: num(v.exposureOffsetEV),
     floorFound: v.floorFound, productPicked: v.productPicked, capturing: v.capturing,
     frameCount: Number.isInteger(v.frameCount) ? v.frameCount as number : 0,
-    box, pose: box ? pose : null, aim: box ? aim : null,
+    box, liveBox: boxOf(v.liveBox), camera, pose: box ? pose : null, aim: box ? aim : null,
     maskCoverage: num(v.maskCoverage), maskMargin: num(v.maskMargin), maskAgeS: num(v.maskAgeS), sharpness: num(v.sharpness),
     declaredDifference, measure, measuredSize, timestamp: v.timestamp,
     segment: Number.isInteger(v.segment) && (v.segment as number) >= 0 ? v.segment as number : null,
