@@ -425,6 +425,97 @@ unseen, declared-size disagreement, template match). The server end comes in S7;
 - (p1) the first run fails at least one Q1 case, which then needs one change in the priority or the bottom rule;
 - (p2) P1 and R1 pass on the first run.
 
+**S7 targets (the server end of `SkeletonResult` and the card on the guided screen), written 2026-11-26 before any
+code or measurement.**
+
+Scope and decisions:
+- **S7a, this commit series.**
+  - A pure core: `skeletonResultOf(manifest, bytes)` in `packages/photo-model/src/fit/skeleton.ts`.
+  - A stateless API route over it.
+  - The phone's client and parser.
+  - The card on `GuidedCaptureScreen`, with the phone's file source injected.
+- **S7b, the next part.** The phone's native file source, a Swift function that names a finished capture's files, plus
+  the S4R-6 compile check. Until S7b, upload from a device is unproven.
+- **Template map.**
+  - Manifest `cantilever_chair` → fit `cantilever_chair_v2`: v1 saturated on the only real chair (§13.2).
+  - `four_leg_chair` → `four_leg_chair`.
+  - `box_cabinet` → `box_cabinet`.
+- **No declared size.**
+  - The cloud's own extent is fed to the fit as the declared size (the fit needs one).
+  - The result has `declared: null` and `declaredDisagrees: false`.
+- **§12.4.**
+  - A fit with `boundSaturated` gives `templateMatch: false` and `fitted: null`: the sizes of a non-matching template are
+    never sent.
+  - The screen passes no preview or submit action in S7. There is no GLB on the phone yet.
+- **The bottom.** It is never in `unseen` in v1:
+  - all three templates stand on the floor;
+  - the shot plan has no bottom view (§12.1.4);
+  - the template closes the bottom.
+  - The card's bottom-request path is therefore unused in v1.
+- **Side names.**
+  - Sides are named as by a person facing the product's front: right is +x of the fit frame.
+  - `declaredUnseen` is passed through from the manifest.
+- **Stages.**
+  - The route is synchronous: it answers `done` or `failed`, never an intermediate stage. The phone shows `measured` as
+    current while the request runs.
+  - No AI material choice runs: S5b-2 is not approved, and the materials are the hint presets.
+- **Out of S7.**
+  - A server-side OBJECT_CAPTURE consent check: the phone asks it first, and the route is test-stack only. It must be
+    added before the route leaves the test stack.
+  - Storage of anything.
+  - The judge.
+  - Any paid call.
+
+Targets:
+- **E1, contract.**
+  - The core's output for a synthetic capture passes the phone's `parseSkeletonResult`.
+  - One shared fixture `packages/photo-model/src/fit/__fixtures__/skeleton-result.json` is accepted by both sides; its
+    invalid cases are refused by both.
+- **E2, mapping.** Each of the following is asserted:
+  - the template map;
+  - no declared size → `declared: null` and no disagreement;
+  - a saturated fit → `templateMatch: false` and `fitted: null`;
+  - the bottom never listed;
+  - `declaredUnseen` passed through.
+- **E3, side naming.** A synthetic cabinet is shot from the front, the left, the back and above, with the right not shot.
+  - `unseen` contains `right` and not `left`.
+  - The phone's `singleRequest` asks for a right photo.
+  - The mirror case (left not shot) asks for left.
+- **E4, failures in the result.**
+  - No usable depth frame → `stage: failed`, `failedAt: measured`.
+  - Fewer than 200 product points → `failed`, `measured`.
+  - The fit throws → `failed`, `parts`.
+- **E5, the route.**
+  - `POST /api/v1/vendor/product-captures/skeleton`, multipart:
+    - a `manifest` text field;
+    - files in `files`, named after the manifest's `NNN.depth` / `NNN.conf`, only those;
+    - each file ≤ 1 MB, at most 80 files.
+  - Answers:
+    - 200 with the result;
+    - 404 `NOT_FOUND` while `PRODUCT_DEPTH_CAPTURE_API_ENABLED` is false (the default), before the body is read;
+    - 401 without a token; 403 for a non-vendor;
+    - 400 `MANIFEST_INVALID`; 400 `DEPTH_INVALID` (a file's length does not match its size, never a 500); 400
+      `CAPTURE_FILE_UNEXPECTED` (a file the manifest does not name); 400 `MULTIPART_INVALID` / `MULTIPART_LIMIT`;
+    - 413 `PAYLOAD_TOO_LARGE`;
+    - 429 above 10 a minute per account.
+  - It stores nothing, reads no database table and imports no AI module.
+- **E6, the screen.**
+  - After a capture ends `complete`, the card shows the progress line with `measured` current, then the result.
+  - A failed request shows the card failed at `measured` and the error line.
+  - Without the native file source (no S7b yet), no request is made and no card is shown.
+  - The card is not shown without the test-stack flag.
+- **E7, regressions.** All of these pass:
+  - the S6 tests;
+  - every mobile `objectCapture` suite;
+  - the photo-model package tests;
+  - the API tests of the new module;
+  - the typecheck of api, mobile and photo-model;
+  - lint on the changed files.
+
+**Predictions, recorded before running:**
+- (p3) E3 passes on the first run: the front comes from the cameras' mean, so no left/right flip.
+- (p4) The first run of the route tests fails at least one error-code case of E5.
+
 **Limitation, stated before measuring:** the synthetic light model (a black-body white point and a linear intensity
 gain) is also the correction's model. Real camera white balance and tone curves differ, and D6 measures that on the
 device.
