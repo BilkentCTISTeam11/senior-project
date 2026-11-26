@@ -902,3 +902,19 @@ The model keys are in the root `.env` and in `~/.config/renoda/`. The Company OS
 them, so no paid call can be started from here. Reading their presence only: `ANTHROPIC_API_KEY` is not in the shell.
 
 **Consent text for depth processing: CLO consultation, no code.** `SCAN_FRAMES` (version 1) stays the interim check.
+
+### 18.1 Progress, same day (the owner's second decision: paid prep by script, "Onaya gönder" after the CLO)
+
+- **768f1d08.**
+  - S5b-2's free part (`fit/structure.ts`), dry-tested on a hand-written answer in the API's format. It is not a real
+    model output.
+  - The D4b and D5 scripts with one ledger: D4b ≤ 4, D5 ≤ 2, total ≤ 12 USD. A paid run needs `--own-captures` /
+    `--own-photos`, as the CLO asked, and D4b crops each still to its product mask.
+  - `OC-12-clo-opinion.md`: the opinion, and the "Onaya gönder" schema draft and deletion flow. NO-GO for storage until
+    the legal texts are released.
+- **cfdaee43.** The preview's server side: `?model=glb` returns the fitted GLB of a done, matching fit.
+- **Open (free):**
+  - the phone's GLB viewer;
+  - the native "append one still" to a finished capture;
+  - the D2 command, since no single-command re-run of today's route exists.
+- **Spent: 0 USD.**
