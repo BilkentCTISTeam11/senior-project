@@ -252,7 +252,7 @@ describe('StorageModuleSheet and the interior editor (desktop)', () => {
         validation: { ok: true, issues: [{ code: 'STORAGE_FRONT_BLOCKED', severity: 'WARNING', itemIds: [id], message: 'x', details: { runId: 'r', zone: 'b1z2', group: 'g' } }] } as never,
       }),
     );
-    expect(by('storage-front-blocked').textContent).toContain('1. bölme, 2. alan');
+    expect(by('storage-front-blocked').textContent).toContain('1. sütun, 2. alan');
   });
 
   it('is axe-clean', async () => {

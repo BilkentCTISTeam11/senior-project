@@ -16,3 +16,18 @@ describe.each(['tr', 'en'] as const)('interior texts (%s)', (lang) => {
     }
   });
 });
+
+/** CV3-09m: a module is a "bölüm", a bay a "sütun"; "bölme" (same root as "bölüm") is no longer used in storage copy. */
+describe('storage vocabulary (tr)', () => {
+  it('has no "bölme" in editor.storage.*', async () => {
+    const tr = (await import('../i18n/locales/tr.json')).default as { editor: { storage: unknown } };
+    const hits: string[] = [];
+    const walk = (o: unknown, path: string) => {
+      if (typeof o === 'string') {
+        if (/bölme/i.test(o)) hits.push(`${path}: ${o}`);
+      } else if (o && typeof o === 'object') for (const [k, v] of Object.entries(o)) walk(v, `${path}.${k}`);
+    };
+    walk(tr.editor.storage, 'editor.storage');
+    expect(hits).toEqual([]);
+  });
+});

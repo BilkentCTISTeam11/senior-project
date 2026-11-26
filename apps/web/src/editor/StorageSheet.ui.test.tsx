@@ -157,7 +157,7 @@ describe('StorageSheet: the creation flow (09m1)', () => {
     expect(cardNames()).toEqual(['Askı + çekmece', 'Uzun askı', 'Çift askı', 'Çekmeceli', 'Raflı']);
     expect(checked('storage-presets')).toContain('Askı + çekmece');
     for (const r of radios('storage-presets')) expect(r.querySelector('[data-testid="storage-elevation-thumb"]')).not.toBeNull();
-    expect(byId('storage-interior-later').textContent).toBe('Sonra her bölmeyi tek tek değiştirebilirsin.');
+    expect(byId('storage-interior-later').textContent).toBe('Sonra her sütunu tek tek değiştirebilirsin.');
     expect(container.textContent).not.toMatch(/Atla|Sonra karar/);
     expect(s().storageDraft!.interiorPreset).toBeUndefined();
     await click(chip('storage-presets', /^Uzun askı/));

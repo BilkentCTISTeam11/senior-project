@@ -89,7 +89,7 @@ interior (shelf 36 / hanging 152 / drawers 36) is not named ("Çekmece + askı")
 5. **Whole wardrobe by default, single module on request.** Edits apply to *all modules of the wardrobe* unless the user
    explicitly picks one module in the module strip.
 6. **Plain Turkish.** Name things by what they are: "Raf", "Askı", "Çekmece", "Kapak", "Bölme" only for a vertical
-   section. No "dizi" or "modül": a module is a "bölüm", a vertical section a "bölme", a zone an "alan" (see §8, Vocabulary).
+   section. No "dizi" or "modül": a module is a "bölüm", a vertical section a "sütun", a zone an "alan" (see §8, Vocabulary).
 7. **Never break what works.** Every existing store action, refusal text and a11y behaviour (44 px, keyboard, live
    regions, one undo step per edit) is kept; this is a re-composition of existing parts.
 
@@ -389,8 +389,8 @@ Rename (value change, key kept unless noted):
 | `kitchen.moduleList.listTitle` | Dizideki modüller | **unchanged** (kitchen); storage no longer renders the list |
 
 **Vocabulary (owner decision 1, 2026-11-26).** A module (one vertical unit of a run) is a **"bölüm"** in storage copy
-("kanat" was dropped: it also means a door leaf). Inside one bölüm, a vertical section is a **"bölme"** (bay) and a
-horizontal sub-area is an **"alan"** (zone); "bölme" is never used for a zone, and the horizontal/vertical splits are the
+("kanat" was dropped: it also means a door leaf). Inside one bölüm, a vertical section is a **"sütun"** (bay; was "bölme", replaced in the 09m1 review) and a
+horizontal sub-area is an **"alan"** (zone); "bölme" is not used at all, and the horizontal/vertical splits are the
 verbs "Yatay böl" / "Dikey böl". Visible zone names say what is in it (Raf, Askı, Çekmece); "alan" is kept for the rare
 sentence that must name the zone itself (labels read by screen readers, refusals). "dizi" and "modül" no longer appear in
 storage copy. `storage.interior.i18n.test.ts` gets a check that no storage string uses "bölme" for a zone and that
@@ -475,8 +475,10 @@ Playwright), full `storage-editor.spec.ts` + kitchen specs green on desktop and 
 
 Open questions of rev 2 are closed; the text above is adjusted accordingly.
 
-1. **Module = "bölüm"** (not "kanat"). The zone is a plain "alan", the bay stays "bölme" and is no longer used for zones
-   (see §8, Vocabulary).
+1. **Module = "bölüm"** (not "kanat"). The zone is a plain "alan". The bay is a **"sütun"** (the §8 fallback, applied in
+   review: "bölüm" and "bölme" share a root and read almost alike, the very confusion the redesign removes); "bölme" no
+   longer appears in `editor.storage.*` (guarded in `storage.interior.i18n.test.ts`; "bölme duvarı" for a partition wall
+   lives outside storage copy and is unchanged). See §8, Vocabulary.
 2. **"Tavana kadar" is the default height when it fits**: the draft starts on "Tavana kadar" if the ceiling is within the
    main template's height range and the plan has no `ceilingLow` warning; otherwise on the template's standard height.
 3. **No explicit skip** on the interior step ("Sonra karar veririm" is not added): a default preset card is preselected
