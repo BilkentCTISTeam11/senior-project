@@ -43,7 +43,8 @@ func productDepthCaptureId(_ value: String) -> String? {
 
 /// OC-12 S7b: a depth or confidence file's name ("000.depth" ... "039.conf"), the only files the skeleton route takes.
 func isProductDepthUploadFile(_ name: String) -> Bool {
-  guard name.range(of: "^[0-9]{3}\\.(depth|conf)$", options: .regularExpression) != nil, let index = Int(name.prefix(3)) else { return false }
+  // `\z`, not `$`: `$` also matches before a final line break (S7b review nit).
+  guard name.range(of: "^[0-9]{3}\\.(depth|conf)\\z", options: .regularExpression) != nil, let index = Int(name.prefix(3)) else { return false }
   return productDepthStem(index) != nil
 }
 

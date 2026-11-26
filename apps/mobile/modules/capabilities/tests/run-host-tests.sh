@@ -7,6 +7,9 @@
 # (see docs/tasks/mobile/M8-01b-verification.md); it is skipped here.
 set -e
 here="$(cd "$(dirname "$0")" && pwd)"; ios="$here/../ios"; out="${TMPDIR:-/tmp}/keyif-host-tests"; mkdir -p "$out"
+# OC-12 S7b review: the test binaries get the same TMPDIR the script writes under (Swift's FileManager.temporaryDirectory
+# ignores TMPDIR on macOS, so the store checks read it themselves and fail without it).
+export TMPDIR="${TMPDIR:-/tmp}"
 cache="$out/module-cache"
 build() { # name, sources...
   local name="$1"; shift

@@ -223,8 +223,10 @@ do {
     check(!isProductDepthUploadFile(name), "not an upload file \(name)")
   }
   // The run's own TMPDIR (run-host-tests.sh is run with it inside the ignored ios/build-oc12): FileManager's
-  // temporaryDirectory ignores TMPDIR on macOS and would write outside the checkout. Without TMPDIR the check is skipped.
-  guard let tmp = ProcessInfo.processInfo.environment["TMPDIR"], !tmp.isEmpty else { throw ProductDepthStoreError.invalidArgument }
+  // temporaryDirectory ignores TMPDIR on macOS and would write outside the checkout. Without TMPDIR the run FAILS (S7b
+  // review: a skip printed OK and proved nothing); run-host-tests.sh always exports it.
+  let tmp = ProcessInfo.processInfo.environment["TMPDIR"] ?? ""
+  check(!tmp.isEmpty, "TMPDIR is required for the S7b store check (run it through run-host-tests.sh)")
   let root = URL(fileURLWithPath: tmp, isDirectory: true).appendingPathComponent("product-depth-\(UUID().uuidString)", isDirectory: true)
   defer { try? FileManager.default.removeItem(at: root) }
   let store = ProductDepthCaptureStore(root: root)
@@ -234,6 +236,13 @@ do {
   for name in ["000.jpg", "000.depth", "000.conf", "000.mask", "002.jpg", "002.depth", "draft.json", "world.map"] {
     try Data([1, 2, 3]).write(to: folder.appendingPathComponent(name))
   }
+  // S7b review: a depth file that is a symbolic link to a file outside the capture is never listed, nor one inside
+  // a subfolder, nor a name with a trailing newline.
+  let outside = root.appendingPathComponent("outside.depth")
+  try Data([9]).write(to: outside)
+  try FileManager.default.createSymbolicLink(at: folder.appendingPathComponent("001.depth"), withDestinationURL: outside)
+  try FileManager.default.createDirectory(at: folder.appendingPathComponent("003.depth"), withIntermediateDirectories: false)
+  check(!isProductDepthUploadFile("000.depth\n"), "a trailing newline is not a file name")
   do { _ = try store.listFiles(owner, captureId: id); check(false, "listed while the host writes") }
   catch { check((error as? ProductDepthStoreError) == .busy, "busy while active: \(error)") }
   try ProductDepthCaptureStore.writeManifest(in: folder, ["schemaVersion": 2])
@@ -252,8 +261,6 @@ do {
   catch { check((error as? ProductDepthStoreError) == .invalidArgument, "bad id: \(error)") }
   do { _ = try store.listFiles("other-owner", captureId: id); check(false, "another owner's capture was listed") }
   catch { check((error as? ProductDepthStoreError) == .notFound, "other owner: \(error)") }
-} catch ProductDepthStoreError.invalidArgument where (ProcessInfo.processInfo.environment["TMPDIR"] ?? "").isEmpty {
-  print("ProductCaptureMathTests: the S7b store check needs TMPDIR (skipped)")
 } catch {
   check(false, "store test threw \(error)")
 }
