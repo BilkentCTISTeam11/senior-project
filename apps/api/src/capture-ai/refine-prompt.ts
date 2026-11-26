@@ -9,12 +9,17 @@ import { REFINE_MAX_FINDINGS, REFINE_MAX_FRAMES, REFINE_MAX_REGIONS } from './re
  * judge's prompt: `JUDGE_PROMPT_VERSION` is unchanged (a judge bump would re-judge every scan in review, R8).
  *
  * Slice 3: two variants. With only T1 on, the call is exactly slice 2a's (`refine-inspect-v1`, no material, no part
- * replacement), so T1-only runs are unchanged. With T3 on (`refine-inspect-v2`): REPLACE_PART is available, every finding and
+ * replacement), so T1-only runs are unchanged. With T3 on (`refine-inspect-v2`, now v3): REPLACE_PART is available, every finding and
  * every verdict on a replaced part names the material the photos show.
  */
 export const REFINE_PROMPT_VERSION_T1 = 'refine-inspect-v1';
-/** v2 (slice 3): REPLACE_PART is available for round tubes (two views), every finding names its material. */
-export const REFINE_PROMPT_VERSION = 'refine-inspect-v2';
+/**
+ * v2 (slice 3): REPLACE_PART is available for round tubes (two views), every finding names its material.
+ * v3 (2026-11-26): a part is replaced on a HIGH or a MEDIUM finding, as `refinePlan` has taken it since f756744f (a LOW one is
+ * not acted on); v2 said "only on HIGH", which kept the model from naming a MEDIUM replacement the planner would take. The
+ * answer's schema is unchanged (`REFINE_SCHEMA_VERSION` stays refine-inspect-v2).
+ */
+export const REFINE_PROMPT_VERSION = 'refine-inspect-v3';
 
 const MATERIAL_LINE = `- material: what the cited photos show the part is made of: CHROME (a mirror-like metal), BRUSHED_METAL, PAINTED_METAL, WOOD, PLASTIC, FABRIC, LEATHER, or UNKNOWN when no photo shows it clearly. Judge it from the photos, never from the model's colours.
 `;
@@ -24,7 +29,7 @@ const ACTIONS_T3 = `  - REPLACE_PART: replace one damaged round tube, rod, leg o
   - SMOOTH, FLATTEN, REMOVE_MEMBRANE: corrections that are not available yet; still choose the right one, so the fault is recorded.
 `;
 const CONFIDENCE_T1 = 'Only HIGH and MEDIUM findings are acted on.';
-const CONFIDENCE_T3 = 'Only HIGH and MEDIUM findings are acted on, and a part is replaced only on HIGH.';
+const CONFIDENCE_T3 = 'Only HIGH and MEDIUM findings are acted on, a part replacement included; a LOW finding is recorded but never acted on.';
 const PREVIOUS_T3 = ' Each verdict also has a material: for an operation that replaced a part, the material the photos show that part is made of, from the same list as a finding\'s material; UNKNOWN for any other operation.';
 
 function refineSystem(t3: boolean): string {
