@@ -2664,22 +2664,21 @@
     "guided": {
       "title": "Ölçülü çekim (test)",
       "entryHint": "LiDAR ile yönlendirmeli ürün çekimi. Yalnızca test ortamında.",
-      "template": "Ürün tipi",
       "templates": {
         "cantilever_chair": "Kızaklı (konsol) sandalye",
         "four_leg_chair": "Dört ayaklı sandalye",
-        "box_cabinet": "Dolap / kutu"
+        "box_cabinet": "Dolap / kutu",
+        "armchair": "Koltuk / berjer"
       },
-      "otherProduct": "Başka bir ürün (koltuk, kanepe, masa…)",
-      "otherProductNote": "Ölçülü çekimin bu tür ürünler için henüz bir şablonu yok, bu yüzden kamera açılmaz. Koltuk, kanepe, masa gibi ürünleri şimdilik fotoğraflı yoldan, “Ürününü 3D tara” ile ekle.",
-      "size": "Ölçü (cm, biliniyorsa)",
+      "otherProduct": "Başka bir ürün (kanepe, masa…)",
+      "otherProductNote": "Ölçülü çekimin bu ürün için henüz bir şablonu yok. Bu ürünü şimdilik fotoğraflı yoldan, “Ürününü 3D tara” ile ekle.",
+      "size": "Ölçü (cm, isteğe bağlı: AR çizgilerinin başlangıcı)",
       "width": "Genişlik",
       "depth": "Derinlik",
       "height": "Yükseklik",
       "sizeInvalid": "Üç ölçüyü de 1 ile 1000 cm arasında yaz ya da hepsini boş bırak.",
       "againstWall": "Duvara dayalı (arkası çekilemez)",
       "bottomVisible": "Altı görünüyor",
-      "hints": "Malzeme ipucu (parça başına)",
       "start": "Çekime başla",
       "resume": "Devam et",
       "delete": "Sil",
@@ -2689,7 +2688,8 @@
         "finished": "Çekim bitti: {{count}} kare kaydedildi.",
         "paused": "Ara verildi: {{count}} kare. Kaldığın yerden devam edebilirsin.",
         "pausedStorage": "Çekim bitirilemedi ya da tam kaydedilemedi (STORAGE_FAILED); {{count}} kare duruyor. Ara verilen çekimlerden devam et.",
-        "cancelled": "Çekim iptal edildi."
+        "cancelled": "Çekim iptal edildi.",
+        "notMeasured": "Ürün tipi onaylanmadan bitti; ölçüm yapılmadı. Ara verip devam edebilir ya da yeni çekime başlayabilirsin."
       },
       "progress": "{{done}}/{{total}} çekildi, {{notShot}} çekilmedi",
       "material": "{{part}} malzemesine yakından ({{hint}})",
@@ -2700,7 +2700,10 @@
         "back": "Sırtlık",
         "body": "Gövde",
         "door": "Kapak",
-        "plinth": "Baza"
+        "plinth": "Baza",
+        "leg": "Ayak",
+        "cushion": "Minder",
+        "arm": "Kolçak"
       },
       "steps": {
         "front": "Önden",
@@ -2738,7 +2741,9 @@
         "stored": "kaydedildi",
         "complete": "Plan tamam: Bitir'e bas ya da ek kare çek",
         "still_failed": "kare kaydedilemedi ({{code}}); Deklanşör'e basıp tekrar dene",
-        "press_shutter": "hazır; Deklanşör'e bas"
+        "press_shutter": "hazır; Deklanşör'e bas",
+        "measure": "Çizgileri ürünün kenarlarıyla karşılaştır; gerekirse uçlarını sürükle, doğruysa Doğru'ya bas",
+        "blurred": "bulanık çıktı; biraz daha sabit tut"
       },
       "native": {
         "shutter": "Deklanşör",
@@ -2750,7 +2755,13 @@
         "retry": "Tekrar dene",
         "interrupted": "Kamera durdu; geri gelince kaldığın yerden devam eder",
         "resumed": "Kamera döndü; ürüne yeniden dokunman gerekebilir",
-        "failed": "Kamera hata verdi ({{code}}); Tekrar dene'ye bas"
+        "failed": "Kamera hata verdi ({{code}}); Tekrar dene'ye bas",
+        "measureConfirm": "Doğru",
+        "measureAgain": "Yeniden ölç",
+        "measureWidth": "G {{value}} cm",
+        "measureDepth": "D {{value}} cm",
+        "measureHeight": "Y {{value}} cm",
+        "decimal": ","
       },
       "retry": "Tekrar dene",
       "errors": {
@@ -2765,7 +2776,44 @@
         "INVALID_ARGUMENT": "Çekim bilgileri okunamadı ({{code}}). Formu kontrol et, sonra Tekrar dene'ye bas.",
         "CAPTURE_FAILED": "Çekim açılamadı ({{code}}). Tekrar dene'ye bas.",
         "UNKNOWN": "Çekim açılamadı ({{code}}). Tekrar dene'ye bas."
-      }
+      },
+      "formNote": "Ürün tipini sormuyoruz: çekimin başında ölçüyü AR çizgileriyle onaylarsın, ilk iki kareden sonra yapay zekâ ürünü adlandırır.",
+      "hint": "Malzeme ipucu (isteğe bağlı, ör. kahve kumaş, ahşap ayak)",
+      "sides": {
+        "front": "Önden",
+        "right": "Sağ yandan",
+        "back": "Arkadan",
+        "left": "Sol yandan",
+        "top": "Yukarıdan",
+        "bottom": "Alttan (telefonu alçalt)"
+      },
+      "roles": {
+        "runner": "kızak",
+        "bend": "büküm",
+        "upright": "dikme",
+        "arm": "kolçak",
+        "seat": "oturak",
+        "back": "sırt",
+        "leg": "ayak",
+        "body": "gövde",
+        "plinth": "baza",
+        "door": "kapak",
+        "cushion": "minder"
+      },
+      "partRequest": "Yakından: {{part}}",
+      "recognising": "Ürün tanınıyor…",
+      "recognised": "{{product}}: {{parts}}",
+      "chooseTemplate": "Ürün tipini seç",
+      "aiUnreachable": "Yapay zekâya ulaşılamadı; ürün tipini sen seç",
+      "noTemplate": "Bu ürün ölçülü yoldan henüz modellenemiyor; başka kare gerekmez. Fotoğraflı yoldan (“Ürününü 3D tara”) ekleyebilirsin.",
+      "finishing": "Çekim tamam; kaydediliyor",
+      "photoRouteEnding": "Fotoğraflı yola geçiliyor",
+      "choices": {
+        "confirm": "Onayla",
+        "change": "Değiştir",
+        "photo": "Fotoğrafla tara"
+      },
+      "coverageProgress": "{{count}}/{{max}} kare, {{seen}}/{{required}} yüz görüldü"
     },
     "native": {
       "cancel": "Vazgeç",

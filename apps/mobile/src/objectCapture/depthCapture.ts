@@ -24,7 +24,8 @@ import { Platform } from 'react-native';
 
 export const PRODUCT_CAPTURE_SCHEMA_VERSION = 2;
 export const PRODUCT_CAPTURE_MAX_FRAMES = 40;
-export const PRODUCT_CAPTURE_TEMPLATES = ['cantilever_chair', 'four_leg_chair', 'box_cabinet'] as const;
+/** OC-12 §20.4: `armchair` (a bergère or club chair) joins the three earlier templates. */
+export const PRODUCT_CAPTURE_TEMPLATES = ['cantilever_chair', 'four_leg_chair', 'box_cabinet', 'armchair'] as const;
 export const PRODUCT_CAPTURE_SIDES = ['front', 'back', 'left', 'right', 'top', 'bottom'] as const;
 export const PRODUCT_CAPTURE_VIEW_TARGETS = ['front', 'side', 'three_quarter', 'seat_top', 'top'] as const;
 export const PRODUCT_CAPTURE_CLOSEUP_TARGETS = ['closeup_joint', 'closeup_foot', 'closeup_detail'] as const;
@@ -73,6 +74,12 @@ export type ProductCaptureManifest = {
   notShot: ProductCapturePlannedTarget[];
   box: ProductCaptureBox | null;
   frames: ProductCaptureFrame[];
+  /**
+   * OC-12 §20 (capture flow v2): whether the vendor confirmed the template (the AI's line or a chip) and the size (the AR
+   * measure lines' "Doğru"). Absent in a manifest written before §20 (its template was the form's own choice).
+   */
+  templateConfirmed?: boolean;
+  sizeConfirmed?: boolean;
 };
 
 /** The build flag (never `__DEV__`: the owner's own device build is a Debug build). Off unless set to `1`. */
@@ -226,15 +233,24 @@ function headerOf(value: unknown): Omit<ProductCaptureManifest, 'frames'> | null
   if (!materialHints || !declaredUnseen || !notShot) return null;
   const box = nullable(value, 'box', boxOf);
   if (box === undefined) return null;
+  const confirmations = {
+    ...(typeof value.templateConfirmed === 'boolean' ? { templateConfirmed: value.templateConfirmed } : {}),
+    ...(typeof value.sizeConfirmed === 'boolean' ? { sizeConfirmed: value.sizeConfirmed } : {}),
+  };
   return {
     schemaVersion: 2, captureId, createdAt, templateId, device: { model: device.model }, declared, againstWall, bottomVisible,
-    materialHints, declaredUnseen, notShot, box,
+    materialHints, declaredUnseen, notShot, box, ...confirmations,
   };
 }
 
-/** A paused capture's draft (draft.json, phone only): the manifest's rules with `status: "draft"`, 0-40 frames and its
- * ARKit session count. */
-export type ProductCaptureDraft = Omit<ProductCaptureManifest, 'frames'> & { status: 'draft'; segments: number; frames: ProductCaptureFrame[] };
+/**
+ * A paused capture's draft (draft.json, phone only): the manifest's rules with `status: "draft"`, 0-40 frames and its
+ * ARKit session count. OC-12 §20: `templateConfirmed` (the vendor confirmed the product type, by the AI's line or a chip)
+ * and `sizeConfirmed` (the AR measure lines' "Doğru"); both false when absent (a draft written before §20).
+ */
+export type ProductCaptureDraft = Omit<ProductCaptureManifest, 'frames' | 'templateConfirmed' | 'sizeConfirmed'> & {
+  status: 'draft'; segments: number; frames: ProductCaptureFrame[]; templateConfirmed: boolean; sizeConfirmed: boolean;
+};
 
 export function parseProductCaptureDraft(json: string): ProductCaptureDraft | null {
   let value: unknown;
@@ -245,7 +261,8 @@ export function parseProductCaptureDraft(json: string): ProductCaptureDraft | nu
   if (!Array.isArray(frames) || frames.length > PRODUCT_CAPTURE_MAX_FRAMES) return null;
   const parsed = frames.map(frameOf);
   if (parsed.some((frame) => frame === null)) return null;
-  return { ...header, status: 'draft', segments: value.segments as number, frames: parsed as ProductCaptureFrame[] };
+  return { ...header, status: 'draft', segments: value.segments as number, frames: parsed as ProductCaptureFrame[],
+    templateConfirmed: value.templateConfirmed === true, sizeConfirmed: value.sizeConfirmed === true };
 }
 
 // MARK: - The native bridge (the stored captures; the live session's functions are in guidedCapture.ts)

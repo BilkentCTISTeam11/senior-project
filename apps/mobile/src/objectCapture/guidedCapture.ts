@@ -28,20 +28,46 @@ export type GuidedCaptureResult =
 export type GuidedStill = {
   index: number; target: string; role: 'view' | 'closeup'; highResolution: boolean; depth: boolean; mask: boolean;
   sharpness: number; frameCount: number;
+  /**
+   * OC-12 §20.2, for the coverage rules: the still's camera-to-world transform (16 numbers, column-major), its own mask's
+   * margin to the frame's edges (a share of the side; 0 when it touches one) and the raw depth box measured with it.
+   * Null when the host did not send them.
+   */
+  transform: number[] | null; maskMargin: number | null; measuredSize: ProductCaptureSize | null;
 };
 
-export type GuidedAction = 'shutter' | 'notShot' | 'productPicked';
+/**
+ * The host's actions: its buttons, a tap on the product, a choice button JS put up (`choice`, with its id) and the AR
+ * measure lines' "Doğru" (`sizeConfirmed`, with the confirmed size in metres).
+ */
+export type GuidedAction = 'shutter' | 'notShot' | 'productPicked' | 'choice' | 'sizeConfirmed';
+export type GuidedActionDetail = { id?: string; size?: ProductCaptureSize };
+/** OC-12 §20.1: a button JS shows under the line (the AI's "Onayla" / "Değiştir", the template chips, the photo route). */
+export type GuidedChoice = { id: string; label: string };
+export const GUIDED_CHOICE_ID = /^[a-z][a-z0-9_:]{0,40}$/;
+export const MAX_GUIDED_CHOICES = 8;
 
 type GuidedModule = {
   startProductDepthCapture(ownerKey: string, labels: Record<string, string>, options: Record<string, unknown>): Promise<unknown>;
-  setProductCaptureGuidance(state: { line: string; progress: string; notShotEnabled: boolean }): Promise<void>;
+  setProductCaptureGuidance(state: { line: string; progress: string; notShotEnabled: boolean; choices?: GuidedChoice[] }): Promise<void>;
   setProductCaptureNotShot(targets: string[]): Promise<void>;
   captureProductStill(request: { target: string; role: string; part: string | null; auto: boolean }): Promise<unknown>;
   addListener(event: 'onProductCaptureSignals' | 'onProductCaptureAction', listener: (body: unknown) => void): { remove(): void };
 };
 const FUNCTIONS = ['startProductDepthCapture', 'setProductCaptureGuidance', 'setProductCaptureNotShot', 'captureProductStill', 'addListener'] as const;
 /** OC-12 §19: optional (never in FUNCTIONS), so a client without it keeps the capture. */
-type DiagnosticsModule = { appendProductCaptureDiagnostics?(fields: Record<string, string>): Promise<unknown> };
+type DiagnosticsModule = { appendProductCaptureDiagnostics?(fields: Record<string, DiagnosticsValue>): Promise<unknown> };
+export type DiagnosticsValue = string | number | boolean;
+/**
+ * OC-12 §20: the flow v2 functions, optional too (outside FUNCTIONS): a client without them keeps the capture, with the
+ * template left as started, no automatic end and no AI crops (the AI calls then fall back to the rules).
+ */
+type FlowModule = {
+  setProductCaptureTemplate?(templateId: string): Promise<unknown>;
+  endProductCapture?(kind: string): Promise<unknown>;
+  prepareProductCaptureAiImage?(index: number): Promise<unknown>;
+  setProductCaptureUnseen?(sides: string[]): Promise<unknown>;
+};
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 function native(): GuidedModule | null {
@@ -57,8 +83,10 @@ export function guidedCaptureAvailable(): boolean { return native() !== null; }
  * (OC-12 §19): `failed` keeps a `{code}` the host fills with ARKit's code.
  */
 export function guidedCaptureLabels(): Record<string, string> {
-  return Object.fromEntries((['shutter', 'notShot', 'pause', 'finish', 'cancel', 'pickProduct', 'retry', 'interrupted', 'resumed', 'failed'] as const)
-    .map((key) => [key, i18n.t(`objectCapture.guided.native.${key}`, key === 'failed' ? { code: '{code}' } : undefined)]));
+  return Object.fromEntries((['shutter', 'notShot', 'pause', 'finish', 'cancel', 'pickProduct', 'retry', 'interrupted', 'resumed', 'failed',
+    'measureConfirm', 'measureAgain', 'measureWidth', 'measureDepth', 'measureHeight', 'decimal'] as const)
+    .map((key) => [key, i18n.t(`objectCapture.guided.native.${key}`, key === 'failed' ? { code: '{code}' }
+      : key.startsWith('measure') && key !== 'measureConfirm' && key !== 'measureAgain' ? { value: '{value}' } : undefined)]));
 }
 
 /** The codes the native start/resume rejects with (CapabilitiesModule.swift), and the bridge's own. */
@@ -110,15 +138,57 @@ export async function resumeGuidedCapture(ownerKey: string, captureId: string): 
  * OC-12 §19: JS's own decision line for the diagnostics file (the prompt key, the shutter state, the step id, a still's
  * code; never the line or a hint). Only with the test-stack flag and a client that has the function; never fails.
  */
-export function appendGuidedDiagnostics(fields: Record<string, string>): void {
+export function appendGuidedDiagnostics(fields: Record<string, DiagnosticsValue>): void {
   if (!productDepthCaptureEnabled() || !native()) return;
   const mod = requireOptionalNativeModule<DiagnosticsModule>('KeyifCapabilities');
   if (typeof mod?.appendProductCaptureDiagnostics !== 'function') return;
   void mod.appendProductCaptureDiagnostics(fields).catch(() => undefined);
 }
 
-export async function setGuidedLine(line: string, progress: string, notShotEnabled: boolean): Promise<void> {
-  await native()?.setProductCaptureGuidance({ line, progress, notShotEnabled });
+/** The line, the progress, whether "Çekilmedi" works and the choice buttons (none: an empty list clears them). */
+export async function setGuidedLine(line: string, progress: string, notShotEnabled: boolean, choices: readonly GuidedChoice[] = []): Promise<void> {
+  const shown = choices.filter((c) => GUIDED_CHOICE_ID.test(c.id) && c.label.trim() !== '').slice(0, MAX_GUIDED_CHOICES);
+  await native()?.setProductCaptureGuidance({ line, progress, notShotEnabled, choices: shown.map((c) => ({ id: c.id, label: c.label })) });
+}
+
+function flow(): FlowModule | null {
+  return native() ? requireOptionalNativeModule<FlowModule>('KeyifCapabilities') : null;
+}
+
+/** OC-12 §20.1: the confirmed template into the capture's header (manifest `templateId`); false without the function or when refused. */
+export async function setGuidedTemplate(templateId: ProductCaptureTemplateId): Promise<boolean> {
+  const mod = flow();
+  if (typeof mod?.setProductCaptureTemplate !== 'function') return false;
+  return (await mod.setProductCaptureTemplate(templateId)) === true;
+}
+
+/** OC-12 §20.2: ends the live capture as "Bitir" (`finished`) or "Vazgeç" (`cancelled`) would; false without the function or when refused. */
+export async function endGuidedCapture(kind: 'finished' | 'cancelled'): Promise<boolean> {
+  const mod = flow();
+  if (typeof mod?.endProductCapture !== 'function') return false;
+  return (await mod.endProductCapture(kind)) === true;
+}
+
+/** OC-12 §20.2: the sides labelled unseen in the manifest (`declaredUnseen`, with the form's own); false without the function. */
+export async function setGuidedUnseen(sides: readonly ProductCaptureSide[]): Promise<boolean> {
+  const mod = flow();
+  if (typeof mod?.setProductCaptureUnseen !== 'function') return false;
+  return (await mod.setProductCaptureUnseen([...sides])) === true;
+}
+
+/**
+ * OC-12 §20.3: a stored still as the AI's input: the JPEG cropped to its product mask's box plus 10 % (the whole frame
+ * without a mask), turned upright and 768 px on its long side, in the capture's folder until the capture ends. Rejects
+ * UNSUPPORTED without the function, else with the host's code.
+ */
+export async function prepareGuidedAiImage(index: number): Promise<{ uri: string; width: number; height: number }> {
+  const mod = flow();
+  if (typeof mod?.prepareProductCaptureAiImage !== 'function') throw unsupportedError();
+  const value = await mod.prepareProductCaptureAiImage(index);
+  if (!isRecord(value) || typeof value.uri !== 'string' || !value.uri.startsWith('file://') || !Number.isInteger(value.width) || !Number.isInteger(value.height)) {
+    throw Object.assign(new Error('CAPTURE_FAILED'), { code: 'CAPTURE_FAILED' });
+  }
+  return { uri: value.uri, width: value.width as number, height: value.height as number };
 }
 
 export async function setGuidedNotShot(targets: string[]): Promise<void> {
@@ -135,15 +205,24 @@ export async function captureGuidedStill(request: { target: string; role: 'view'
   if (!isRecord(value) || !Number.isInteger(value.index) || typeof value.target !== 'string' || (value.role !== 'view' && value.role !== 'closeup')) {
     throw Object.assign(new Error('CAPTURE_FAILED'), { code: 'CAPTURE_FAILED' });
   }
+  const transform = Array.isArray(value.transform) && value.transform.length === 16 && value.transform.every((n) => typeof n === 'number' && Number.isFinite(n))
+    ? [...(value.transform as number[])] : null;
   return {
     index: value.index as number, target: value.target, role: value.role, highResolution: value.highResolution === true,
     depth: value.depth === true, mask: value.mask === true, sharpness: typeof value.sharpness === 'number' ? value.sharpness : 0,
     frameCount: Number.isInteger(value.frameCount) ? value.frameCount as number : 0,
+    transform, maskMargin: typeof value.maskMargin === 'number' && Number.isFinite(value.maskMargin) ? value.maskMargin : null,
+    measuredSize: sizeOf(value.measuredSize),
   };
 }
 
-/** Subscribes to the live session; returns the unsubscribe. */
-export function subscribeGuidedCapture(onSignals: (body: unknown) => void, onAction: (action: GuidedAction) => void): () => void {
+function sizeOf(value: unknown): ProductCaptureSize | null {
+  return isRecord(value) && [value.width, value.depth, value.height].every((n) => typeof n === 'number' && Number.isFinite(n) && n > 0)
+    ? { width: value.width as number, depth: value.depth as number, height: value.height as number } : null;
+}
+
+/** Subscribes to the live session; returns the unsubscribe. A choice without a valid id, or a size without one, is dropped. */
+export function subscribeGuidedCapture(onSignals: (body: unknown) => void, onAction: (action: GuidedAction, detail?: GuidedActionDetail) => void): () => void {
   const mod = native();
   if (!mod) return () => {};
   const subscriptions = [
@@ -151,6 +230,11 @@ export function subscribeGuidedCapture(onSignals: (body: unknown) => void, onAct
     mod.addListener('onProductCaptureAction', (body) => {
       const action = isRecord(body) ? body.action : null;
       if (action === 'shutter' || action === 'notShot' || action === 'productPicked') onAction(action);
+      else if (action === 'choice' && isRecord(body) && typeof body.id === 'string' && GUIDED_CHOICE_ID.test(body.id)) onAction('choice', { id: body.id });
+      else if (action === 'sizeConfirmed' && isRecord(body)) {
+        const size = sizeOf(body.size);
+        if (size) onAction('sizeConfirmed', { size });
+      }
     }),
   ];
   return () => { for (const s of subscriptions) s.remove(); };

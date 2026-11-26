@@ -43,7 +43,15 @@ export type CaptureSignals = {
   productPicked: boolean;
   capturing: boolean;
   frameCount: number;
-  box: { centre: [number, number, number]; size: ProductCaptureSize; yaw: number; floorY: number; source: 'depth' | 'declared' } | null;
+  /** `confirmed` (OC-12 §20.1): the size the vendor confirmed with the AR measure lines' "Doğru". */
+  box: { centre: [number, number, number]; size: ProductCaptureSize; yaw: number; floorY: number; source: 'depth' | 'declared' | 'confirmed' } | null;
+  /**
+   * OC-12 §20.1: the AR measure lines. `measuring` while they are up (no still is taken until "Doğru"), `confirmed` after
+   * it, `none` before a box is found; null from an older host without them.
+   */
+  measure?: 'none' | 'measuring' | 'confirmed' | null;
+  /** The raw depth box's size (never the confirmed one), for the size consistency rule (coverage.ts); null without one. */
+  measuredSize?: ProductCaptureSize | null;
   pose: { azimuth: number; elevation: number; distance: number } | null;
   aim: { pitch: number; yaw: number } | null;
   maskCoverage: number | null;
@@ -60,7 +68,7 @@ export type CaptureSignals = {
  * `tilt_down` (point the phone); `pan_left` / `pan_right` turn the phone towards the product. The others are the
  * preconditions the session needs first.
  */
-export const PROMPT_KEYS = ['tracking', 'slow_down', 'more_light', 'find_floor', 'pick_product', 'find_product', 'size_check',
+export const PROMPT_KEYS = ['tracking', 'slow_down', 'more_light', 'find_floor', 'pick_product', 'find_product', 'measure', 'size_check',
   'back', 'closer', 'right', 'left', 'higher', 'lower', 'tilt_up', 'tilt_down', 'pan_left', 'pan_right', 'reframe', 'steady',
   'hold', 'capturing', 'stored'] as const;
 export type PromptKey = (typeof PROMPT_KEYS)[number];
@@ -119,6 +127,7 @@ export function guide(step: ShotStep, s: CaptureSignals, acceptedSizeCheck = fal
   else if (!s.floorFound) prompt = 'find_floor';
   else if (!s.productPicked) prompt = 'pick_product';
   else if (!box) prompt = 'find_product';
+  else if (s.measure === 'measuring') prompt = 'measure';
   else if (sizeQuestion) prompt = 'size_check';
   else if (!distance) prompt = distanceError > 0 ? 'closer' : 'back';
   else if (!azimuth) prompt = azimuthError > 0 ? 'right' : 'left';
@@ -202,8 +211,13 @@ export function parseSignals(value: unknown): CaptureSignals | null {
     ? boxValue.centre as [number, number, number] : null;
   const box = boxValue && centre && size && [size.width, size.depth, size.height, boxValue.yaw, boxValue.floorY].every(isFiniteNumber)
     ? { centre: [...centre] as [number, number, number], size: { width: size.width as number, depth: size.depth as number, height: size.height as number },
-      yaw: boxValue.yaw as number, floorY: boxValue.floorY as number, source: boxValue.source === 'declared' ? 'declared' as const : 'depth' as const }
+      yaw: boxValue.yaw as number, floorY: boxValue.floorY as number,
+      source: boxValue.source === 'declared' || boxValue.source === 'confirmed' ? boxValue.source as 'declared' | 'confirmed' : 'depth' as const }
     : null;
+  const measured = rec(v.measuredSize);
+  const measuredSize = measured && [measured.width, measured.depth, measured.height].every((n) => isFiniteNumber(n) && n > 0)
+    ? { width: measured.width as number, depth: measured.depth as number, height: measured.height as number } : null;
+  const measure = v.measure === 'none' || v.measure === 'measuring' || v.measure === 'confirmed' ? v.measure : null;
   const pose = poseValue && [poseValue.azimuth, poseValue.elevation, poseValue.distance].every(isFiniteNumber)
     ? { azimuth: poseValue.azimuth as number, elevation: poseValue.elevation as number, distance: poseValue.distance as number } : null;
   const aim = aimValue && isFiniteNumber(aimValue.pitch) && isFiniteNumber(aimValue.yaw) ? { pitch: aimValue.pitch, yaw: aimValue.yaw } : null;
@@ -217,6 +231,6 @@ export function parseSignals(value: unknown): CaptureSignals | null {
     frameCount: Number.isInteger(v.frameCount) ? v.frameCount as number : 0,
     box, pose: box ? pose : null, aim: box ? aim : null,
     maskCoverage: num(v.maskCoverage), maskMargin: num(v.maskMargin), maskAgeS: num(v.maskAgeS), sharpness: num(v.sharpness),
-    declaredDifference, timestamp: v.timestamp,
+    declaredDifference, measure, measuredSize, timestamp: v.timestamp,
   };
 }

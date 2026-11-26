@@ -2672,22 +2672,21 @@
     "guided": {
       "title": "Measured capture (test)",
       "entryHint": "Guided product capture with LiDAR. Test stack only.",
-      "template": "Product type",
       "templates": {
         "cantilever_chair": "Cantilever chair",
         "four_leg_chair": "Four-leg chair",
-        "box_cabinet": "Cabinet / box"
+        "box_cabinet": "Cabinet / box",
+        "armchair": "Armchair / bergère"
       },
-      "otherProduct": "Another product (armchair, sofa, table…)",
-      "otherProductNote": "The measured capture has no template for this kind of product yet, so the camera does not open. Add armchairs, sofas, tables and the like through the photo route, “Scan a product in 3D”, for now.",
-      "size": "Size (cm, if known)",
+      "otherProduct": "Another product (sofa, table…)",
+      "otherProductNote": "The measured capture has no template for this product yet. Add it through the photo route, “Scan a product in 3D”, for now.",
+      "size": "Size (cm, optional: where the AR lines start)",
       "width": "Width",
       "depth": "Depth",
       "height": "Height",
       "sizeInvalid": "Enter all three sizes between 1 and 1000 cm, or leave them all empty.",
       "againstWall": "Against a wall (the back cannot be shot)",
       "bottomVisible": "Bottom visible",
-      "hints": "Material hint (per part)",
       "start": "Start capture",
       "resume": "Resume",
       "delete": "Delete",
@@ -2697,7 +2696,8 @@
         "finished": "Capture finished: {{count}} frames stored.",
         "paused": "Paused: {{count}} frames. You can resume where you left off.",
         "pausedStorage": "The capture could not be finished or fully saved (STORAGE_FAILED); {{count}} frames are kept. Resume it from the paused captures.",
-        "cancelled": "Capture cancelled."
+        "cancelled": "Capture cancelled.",
+        "notMeasured": "Ended before the product type was confirmed; nothing was measured. Pause and resume, or start a new capture."
       },
       "progress": "{{done}}/{{total}} shot, {{notShot}} not shot",
       "material": "Close to the {{part}} material ({{hint}})",
@@ -2708,7 +2708,10 @@
         "back": "Back",
         "body": "Body",
         "door": "Door",
-        "plinth": "Plinth"
+        "plinth": "Plinth",
+        "leg": "Leg",
+        "cushion": "Cushion",
+        "arm": "Arm"
       },
       "steps": {
         "front": "From the front",
@@ -2746,7 +2749,9 @@
         "stored": "stored",
         "complete": "Plan done: press Finish or take extra frames",
         "still_failed": "frame not stored ({{code}}); press Shutter to try again",
-        "press_shutter": "ready; press Shutter"
+        "press_shutter": "ready; press Shutter",
+        "measure": "Compare the lines with the product's edges; drag their ends if needed, then press Correct",
+        "blurred": "blurred; hold a little steadier"
       },
       "native": {
         "shutter": "Shutter",
@@ -2758,7 +2763,13 @@
         "retry": "Try again",
         "interrupted": "Camera stopped; it goes on where you left off when it is back",
         "resumed": "Camera back; you may need to tap the product again",
-        "failed": "Camera error ({{code}}); press Try again"
+        "failed": "Camera error ({{code}}); press Try again",
+        "measureConfirm": "Correct",
+        "measureAgain": "Measure again",
+        "measureWidth": "W {{value}} cm",
+        "measureDepth": "D {{value}} cm",
+        "measureHeight": "H {{value}} cm",
+        "decimal": "."
       },
       "retry": "Try again",
       "errors": {
@@ -2773,7 +2784,44 @@
         "INVALID_ARGUMENT": "The capture's details could not be read ({{code}}). Check the form, then press Try again.",
         "CAPTURE_FAILED": "The capture could not be opened ({{code}}). Press Try again.",
         "UNKNOWN": "The capture could not be opened ({{code}}). Press Try again."
-      }
+      },
+      "formNote": "No product type is asked: at the start you confirm the size with AR lines, and after the first two shots the AI names the product.",
+      "hint": "Material hint (optional, e.g. brown fabric, wooden legs)",
+      "sides": {
+        "front": "From the front",
+        "right": "From the right side",
+        "back": "From the back",
+        "left": "From the left side",
+        "top": "From above",
+        "bottom": "From below (lower the phone)"
+      },
+      "roles": {
+        "runner": "runner",
+        "bend": "bend",
+        "upright": "upright",
+        "arm": "arm",
+        "seat": "seat",
+        "back": "back",
+        "leg": "leg",
+        "body": "body",
+        "plinth": "plinth",
+        "door": "door",
+        "cushion": "cushion"
+      },
+      "partRequest": "Close up: {{part}}",
+      "recognising": "Recognising the product…",
+      "recognised": "{{product}}: {{parts}}",
+      "chooseTemplate": "Choose the product type",
+      "aiUnreachable": "The AI could not be reached; choose the product type",
+      "noTemplate": "The measured route cannot model this product yet; no more shots are needed. Add it through the photo route (“Scan a product in 3D”).",
+      "finishing": "Capture complete; saving",
+      "photoRouteEnding": "Switching to the photo route",
+      "choices": {
+        "confirm": "Confirm",
+        "change": "Change",
+        "photo": "Photo scan"
+      },
+      "coverageProgress": "{{count}}/{{max}} shots, {{seen}}/{{required}} sides seen"
     },
     "native": {
       "cancel": "Cancel",

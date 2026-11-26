@@ -171,7 +171,8 @@ describe('parseSignals', () => {
   const native = { ...good(), trackingReason: null, box: { ...good().box!, source: 'depth' }, extra: 1 };
   it('keeps a well-formed signal and drops unknown keys', () => {
     const parsed = parseSignals(native);
-    expect(parsed).toEqual(good());
+    // OC-12 §20: a host without the measure lines sends neither their state nor the raw depth size (both null).
+    expect(parsed).toEqual({ ...good(), measure: null, measuredSize: null });
     expect(parsed).not.toHaveProperty('extra');
   });
   it.each<[string, Record<string, unknown>]>([
@@ -190,5 +191,17 @@ describe('parseSignals', () => {
   });
   it('reads a declared box', () => {
     expect(parseSignals({ ...native, box: { ...native.box, source: 'declared' } })!.box!.source).toBe('declared');
+  });
+  it('§20: reads a confirmed box, the measure lines\' state and the raw depth size; anything else is null', () => {
+    const parsed = parseSignals({ ...native, box: { ...native.box, source: 'confirmed' }, measure: 'measuring', measuredSize: { width: 0.9, depth: 0.8, height: 1 } })!;
+    expect(parsed).toMatchObject({ box: { source: 'confirmed' }, measure: 'measuring', measuredSize: { width: 0.9, depth: 0.8, height: 1 } });
+    expect(parseSignals({ ...native, box: { ...native.box, source: 'guess' }, measure: 'maybe', measuredSize: { width: -1, depth: 1, height: 1 } }))
+      .toMatchObject({ box: { source: 'depth' }, measure: null, measuredSize: null });
+  });
+  it('§20: while the measure lines are up the engine asks for "Doğru" and is never ready', () => {
+    const step = shotPlan('armchair')[0]!;
+    const guidance = guide(step, { ...good(), measure: 'measuring' });
+    expect(guidance).toMatchObject({ prompt: 'measure', ready: false });
+    expect(guide(step, { ...good(), measure: 'confirmed' }).prompt).not.toBe('measure');
   });
 });

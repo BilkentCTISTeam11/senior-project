@@ -6,19 +6,23 @@ import { Redirect, router } from 'expo-router';
 import { Platform } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import i18n from '../i18n';
-import { parseProductCaptureDraft } from '../objectCapture/depthCapture';
-import { guidedFormOf, GuidedCaptureScreen } from '../objectCapture/GuidedCaptureScreen';
+import { AI_ROLES, CaptureAiError, type AiRole, type GuideAnswer } from '../objectCapture/captureAi';
+import { parseProductCaptureDraft, PRODUCT_CAPTURE_TEMPLATES } from '../objectCapture/depthCapture';
+import { guidedFormOf, GuidedCaptureScreen, PROVISIONAL_TEMPLATE_ID } from '../objectCapture/GuidedCaptureScreen';
 import {
-  appendGuidedDiagnostics, captureGuidedStill, GUIDED_ERROR_CODES, guidedCaptureErrorMessage, guidedCaptureLabels, resumeGuidedCapture, startGuidedCapture,
-  subscribeGuidedCapture,
+  appendGuidedDiagnostics, captureGuidedStill, endGuidedCapture, GUIDED_ERROR_CODES, guidedCaptureErrorMessage, guidedCaptureLabels, prepareGuidedAiImage,
+  resumeGuidedCapture, setGuidedLine, setGuidedTemplate, setGuidedUnseen, startGuidedCapture, subscribeGuidedCapture,
 } from '../objectCapture/guidedCapture';
-import { GuidedController, sizeCheckNumbers, STILL_FAILED_LINE_MS, type GuidedControllerDeps } from '../objectCapture/guidedController';
+import {
+  GUIDE_WAIT_MS, GuidedController, MAX_GUIDE_FAILURES, sizeCheckNumbers, STILL_FAILED_LINE_MS, type GuidedControllerDeps, type GuidedStart,
+} from '../objectCapture/guidedController';
 import { currentStep, markDone, markNotShot, NO_PROGRESS, notShotTargets, progressCounts, progressFromDraft } from '../objectCapture/guidedPlan';
 import { HOLD_MS, PROMPT_KEYS, STORED_PAUSE_MS, type CaptureSignals } from '../objectCapture/guidance';
-import { shotPlan } from '../objectCapture/shotPlan';
+import { materialParts, shotPlan } from '../objectCapture/shotPlan';
 
 jest.mock('expo', () => ({ requireOptionalNativeModule: jest.fn() }));
 jest.mock('expo-router', () => ({ router: { push: jest.fn(), replace: jest.fn(), back: jest.fn() }, Redirect: jest.fn(() => null) }));
+jest.mock('../auth/session', () => ({ useSession: { getState: () => ({ getValidAccessToken: async () => 'test-token' }) } }));
 let mockConsent: { state: string; userId: string | undefined; text: unknown } = { state: 'granted', userId: 'vendor-user-1', text: null };
 jest.mock('../objectCapture/consent', () => ({
   useObjectCaptureConsent: () => ({ ...mockConsent, grant: 'unknown', request: null, give: jest.fn(), decline: jest.fn() }),
@@ -57,7 +61,9 @@ beforeEach(async () => {
   mockConsent = { state: 'granted', userId: 'vendor-user-1', text: null };
   await i18n.changeLanguage('tr');
 });
+const originalFetch = global.fetch;
 afterEach(() => {
+  global.fetch = originalFetch;
   if (flag === undefined) delete process.env.EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE; else process.env.EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE = flag;
   jest.restoreAllMocks();
 });
@@ -96,6 +102,12 @@ describe('parseProductCaptureDraft', () => {
     expect(parseProductCaptureDraft(JSON.stringify(draft))).toMatchObject({ status: 'draft', segments: 2, templateId: 'cantilever_chair' });
     expect(parseProductCaptureDraft(JSON.stringify({ ...draft, frames: [] }))?.frames).toEqual([]);
   });
+  it('§20: reads the template and size confirmations, false when absent (a draft from before), and takes the armchair', () => {
+    expect(parseProductCaptureDraft(JSON.stringify(draft))).toMatchObject({ templateConfirmed: false, sizeConfirmed: false });
+    expect(parseProductCaptureDraft(JSON.stringify({ ...draft, templateId: 'armchair', templateConfirmed: true, sizeConfirmed: true })))
+      .toMatchObject({ templateId: 'armchair', templateConfirmed: true, sizeConfirmed: true });
+    expect(parseProductCaptureDraft(JSON.stringify({ ...draft, templateConfirmed: 'yes' }))?.templateConfirmed).toBe(false);
+  });
   it.each<[string, Record<string, unknown>]>([
     ['a finished manifest', { status: undefined }], ['no session count', { segments: 0 }], ['a bad template', { templateId: 'sofa' }],
     ['a bad frame', { frames: [{ index: 3 }] }],
@@ -104,13 +116,13 @@ describe('parseProductCaptureDraft', () => {
   });
 });
 
-describe('guidedFormOf', () => {
-  const base = { templateId: 'cantilever_chair' as const, width: '', depth: '', height: '', againstWall: false, bottomVisible: true, hints: {} };
-  it('turns cm into metres, keeps the template parts\' hints and declares the back unseen against a wall', () => {
-    expect(guidedFormOf({ ...base, width: '52', depth: '58,5', height: '82', againstWall: true, hints: { seat: ' black leather ', back: '', door: 'oak' } }))
-      .toEqual({ templateId: 'cantilever_chair', declared: { width: 0.52, depth: 0.585, height: 0.82 }, againstWall: true, bottomVisible: true,
-        materialHints: { seat: 'black leather' }, declaredUnseen: ['back'] });
-    expect(guidedFormOf(base)).toMatchObject({ declared: null, declaredUnseen: [] });
+describe('guidedFormOf (§20: no template asked, sizes optional, one hint)', () => {
+  const base = { width: '', depth: '', height: '', againstWall: false, bottomVisible: false, hint: '' };
+  it('turns cm into metres, keeps the one hint and declares the back unseen against a wall; the template is a placeholder', () => {
+    expect(guidedFormOf({ ...base, width: '52', depth: '58,5', height: '82', againstWall: true, hint: ' kahve kumaş, ahşap ayak ' }))
+      .toEqual({ templateId: PROVISIONAL_TEMPLATE_ID, declared: { width: 0.52, depth: 0.585, height: 0.82 }, againstWall: true, bottomVisible: false,
+        materialHints: { product: 'kahve kumaş, ahşap ayak' }, declaredUnseen: ['back'] });
+    expect(guidedFormOf(base)).toEqual({ templateId: 'armchair', declared: null, againstWall: false, bottomVisible: false, materialHints: {}, declaredUnseen: [] });
   });
   it.each([['partly filled', { width: '52' }], ['zero', { width: '0', depth: '1', height: '1' }], ['text', { width: 'a', depth: '1', height: '1' }],
     ['over 10 m', { width: '1001', depth: '1', height: '1' }]])('refuses sizes %s', (_name, patch) => {
@@ -118,190 +130,349 @@ describe('guidedFormOf', () => {
   });
 });
 
-describe('GuidedController', () => {
-  const SIZE = { width: 0.5, depth: 0.6, height: 0.8 };
-  const ready = (patch: Partial<CaptureSignals> = {}) => ({
-    tracking: 'normal', trackingReason: null, angularRate: 5, ambientIntensity: 900, colorTemperature: 5000, exposureDurationS: 0.01,
-    exposureOffsetEV: 0, floorFound: true, productPicked: true, capturing: false, frameCount: 0,
-    box: { centre: [0, 0.4, -1], size: SIZE, yaw: 0, floorY: 0, source: 'depth' }, pose: { azimuth: 0, elevation: 15, distance: 1.12 },
-    aim: { pitch: 0, yaw: 0 }, maskCoverage: 0.3, maskMargin: 0.1, maskAgeS: 0.2, sharpness: 400, declaredDifference: null, timestamp: 1, ...patch,
-  });
-  const setup = (capture: GuidedControllerDeps['capture'] = jest.fn(async () => ({}))) => {
-    let now = 0;
-    const deps = {
+const SIZE = { width: 0.5, depth: 0.6, height: 0.8 };
+const BOX = { centre: [0, 0.4, -1] as [number, number, number], size: SIZE, yaw: 0, floorY: 0, source: 'depth' as const };
+/** Signals with every gate open at a pose (azimuth, elevation; the view's distance for this box by default). */
+const signal = (patch: Partial<CaptureSignals> = {}): CaptureSignals => ({
+  tracking: 'normal', trackingReason: null, angularRate: 5, ambientIntensity: 900, colorTemperature: 5000, exposureDurationS: 0.01,
+  exposureOffsetEV: 0, floorFound: true, productPicked: true, capturing: false, frameCount: 0, box: BOX, pose: { azimuth: 0, elevation: 15, distance: 1.12 },
+  aim: { pitch: 0, yaw: 0 }, maskCoverage: 0.3, maskMargin: 0.1, maskAgeS: 0.2, sharpness: 400, declaredDifference: null, measure: 'confirmed',
+  measuredSize: SIZE, timestamp: 1, ...patch,
+});
+const at = (azimuth: number, elevation: number, distance = 1.12) => signal({ pose: { azimuth, elevation, distance } });
+const POSES = { front: at(0, 15), threeQuarter: at(-45, 20), right: at(90, 10), back: at(180, 15), left: at(-90, 10), top: at(0, 55, 0.96) };
+const flush = async () => { for (let i = 0; i < 4; i += 1) await new Promise((r) => setImmediate(r)); };
+const RECOGNISED = { answer: { product: 'Berjer', parts: ['leg', 'seat', 'cushion', 'back', 'arm'] as AiRole[], template: 'armchair' as const, confidence: 0.82, reason: 'x' },
+  usd: 0.0003, ms: 1200 };
+const guided = (patch: Partial<GuideAnswer> = {}) => ({ answer: { blurred: false, partsSeen: [] as AiRole[], next: null, reason: null, ...patch }, usd: 0.0002, ms: 900 });
+
+describe('GuidedController (§20: the adaptive loop)', () => {
+  const setup = (start: Partial<GuidedStart> = {}, patch: Partial<GuidedControllerDeps> = {}) => {
+    let now = 0, index = start.stills?.length ?? 0;
+    const base = {
       t: (key: string, options?: Record<string, unknown>) => i18n.t(key, options), setLine: jest.fn(), setNotShot: jest.fn(async () => undefined),
-      capture, onProgress: jest.fn(), now: () => now, hints: { seat: 'siyah deri' },
+      capture: jest.fn(async (): Promise<unknown> => ({ index: index++, sharpness: 300, mask: true, maskMargin: 0.1, transform: null, measuredSize: SIZE })),
+      now: () => now, hints: { product: 'kahve kumaş' }, log: jest.fn(),
+      setTemplate: jest.fn(async () => true), setUnseen: jest.fn(async () => true), end: jest.fn(async () => true),
+      aiImage: jest.fn(async (i: number) => ({ uri: `file:///c/${String(i).padStart(3, '0')}.ai.jpg` })),
+      recognise: jest.fn(async () => RECOGNISED), guideAi: jest.fn(async () => guided()),
     };
-    const controller = new GuidedController(chair, NO_PROGRESS, deps);
-    return { controller, deps, tick: (ms: number) => { now += ms; } };
+    // A patched function is a jest.fn too (or absent, for an older client).
+    const deps = { ...base, ...patch } as typeof base;
+    const controller = new GuidedController({ templateId: 'armchair', templateConfirmed: false, againstWall: false, bottomVisible: false, ...start }, deps);
+    const tick = (ms: number) => { now += ms; };
+    /** Holds a pose until the auto-shutter fires, lets the still store, then waits out the stored pause. */
+    const shoot = async (s: CaptureSignals) => {
+      controller.onSignals(s); tick(HOLD_MS); controller.onSignals(s);
+      await flush();
+      tick(STORED_PAUSE_MS); controller.onSignals(s);
+    };
+    const lastLine = () => deps.setLine.mock.calls.at(-1) as [string, string, boolean, { id: string; label: string }[]];
+    return { controller, deps, tick, shoot, lastLine };
   };
-  const flush = () => new Promise((r) => setImmediate(r));
 
-  it('holds, fires one auto still for the current step after HOLD_MS, marks it done and moves to the next', async () => {
-    const { controller, deps, tick } = setup();
-    controller.onSignals(ready());
-    expect(deps.setLine).toHaveBeenLastCalledWith('Önden: kıpırdama', '0/9 çekildi, 0 çekilmedi', true);
-    tick(HOLD_MS); controller.onSignals(ready());
-    expect(deps.capture).toHaveBeenCalledTimes(1);
+  it('opens with the front, then the front-left three-quarter, each fired by the auto-shutter', async () => {
+    const { controller, deps, tick, shoot, lastLine } = setup();
+    controller.onSignals(POSES.front);
+    expect(lastLine()).toEqual(['Önden: kıpırdama', '0/24 kare, 0/5 yüz görüldü', true, []]);
+    tick(HOLD_MS); controller.onSignals(POSES.front);
     expect(deps.capture).toHaveBeenCalledWith({ target: 'front', role: 'view', part: null, auto: true });
-    tick(100); controller.onSignals(ready());
+    await flush();
+    controller.onSignals(POSES.front);
+    expect(lastLine()).toEqual(['Sol ön çaprazdan: kaydedildi', '1/24 kare, 1/5 yüz görüldü', true, []]);
+    tick(STORED_PAUSE_MS); controller.onSignals(POSES.front);
+    expect(lastLine()[0]).toBe('Sol ön çaprazdan: sola doğru yürü');
+    await shoot(POSES.threeQuarter);
+    expect(deps.capture).toHaveBeenLastCalledWith({ target: 'three_quarter', role: 'view', part: null, auto: true });
+  });
+
+  it('no still while the AR measure lines are up: the line asks for "Doğru", the shutter does nothing', async () => {
+    const { controller, deps, tick, lastLine } = setup();
+    const measuring = signal({ measure: 'measuring' });
+    controller.onSignals(measuring); tick(HOLD_MS * 3); controller.onSignals(measuring);
+    controller.onAction('shutter');
+    expect(deps.capture).not.toHaveBeenCalled();
+    expect(lastLine()[0]).toBe(i18n.t('objectCapture.guided.prompts.measure'));
+    expect(lastLine()[0]).toContain("Doğru'ya bas");
+    // After "Doğru" the box carries the confirmed size, sent with the name call.
+    controller.onAction('sizeConfirmed', { size: { width: 0.74, depth: 0.78, height: 0.96 } });
+    controller.onSignals(POSES.front); tick(HOLD_MS); controller.onSignals(POSES.front);
     expect(deps.capture).toHaveBeenCalledTimes(1);
-    await flush();
-    expect(controller.progress.done).toEqual(['front']);
-    expect(deps.onProgress).toHaveBeenCalledWith({ done: ['front'], notShot: [] });
-    controller.onSignals(ready());
-    expect(deps.setLine).toHaveBeenLastCalledWith('Sağ yandan: kaydedildi', '1/9 çekildi, 0 çekilmedi', true);
-    tick(STORED_PAUSE_MS); controller.onSignals(ready());
-    expect(deps.setLine).toHaveBeenLastCalledWith('Sağ yandan: sağa doğru yürü', '1/9 çekildi, 0 çekilmedi', true);
   });
 
-  it('a failed still goes back to waiting without marking the step', async () => {
-    const { controller, deps, tick } = setup(jest.fn(async () => { throw Object.assign(new Error('BUSY'), { code: 'BUSY' }); }));
-    controller.onSignals(ready()); tick(HOLD_MS); controller.onSignals(ready());
+  it('recognise → one line with "Onayla" / "Değiştir"; "Onayla" sets the template natively and the loop goes on', async () => {
+    const { controller, deps, shoot, lastLine } = setup();
+    controller.onAction('sizeConfirmed', { size: { width: 0.74, depth: 0.78, height: 0.96 } });
+    await shoot(POSES.front);
+    await shoot(POSES.threeQuarter);
+    expect(deps.aiImage.mock.calls.map(([i]) => i)).toEqual([0, 1]);
+    expect(deps.recognise).toHaveBeenCalledWith([{ uri: 'file:///c/000.ai.jpg' }, { uri: 'file:///c/001.ai.jpg' }], { product: 'kahve kumaş' },
+      { width: 0.74, depth: 0.78, height: 0.96 });
     await flush();
-    expect(controller.progress.done).toEqual([]);
-    expect(controller.shutterState.phase).toBe('ready');
-    expect(deps.onProgress).not.toHaveBeenCalled();
+    expect(controller.phase).toBe('proposal');
+    expect(lastLine()).toEqual(['Berjer: ayak, oturak, minder, sırt, kolçak', '2/24 kare, 2/5 yüz görüldü', false,
+      [{ id: 'confirm', label: 'Onayla' }, { id: 'change', label: 'Değiştir' }]]);
+    // No still while the vendor decides.
+    const captures = deps.capture.mock.calls.length;
+    controller.onSignals(POSES.right); controller.onAction('shutter');
+    expect(deps.capture).toHaveBeenCalledTimes(captures);
+    controller.onAction('choice', { id: 'confirm' });
+    expect(deps.setTemplate).toHaveBeenCalledWith('armchair');
+    expect(controller.template).toEqual({ id: 'armchair', confirmed: true });
+    expect(controller.parts).toEqual(['leg', 'seat', 'cushion', 'back', 'arm']);
+    expect(controller.currentRequest).toEqual({ side: 'right' });
+    controller.onSignals(POSES.right);
+    expect(lastLine()[0]).toBe('Sağ yandan: kıpırdama');
+    expect(deps.log).toHaveBeenCalledWith({ event: 'ai', kind: 'recognise', ok: true, ms: 0, usd: 0.0003, template: 'armchair' });
   });
 
-  it('§19: a failed still shows its code, keeps the line over the next signals and never re-fires by itself', async () => {
+  it('"Değiştir" opens the template chips; a chip sets that template and its own parts', async () => {
+    const { controller, deps, shoot, lastLine } = setup();
+    await shoot(POSES.front); await shoot(POSES.threeQuarter); await flush();
+    controller.onAction('choice', { id: 'change' });
+    expect(lastLine()[0]).toBe('Ürün tipini seç');
+    expect(lastLine()[3].map((c) => c.id)).toEqual(['template:cantilever_chair', 'template:four_leg_chair', 'template:box_cabinet', 'template:armchair', 'template:none']);
+    controller.onAction('choice', { id: 'template:four_leg_chair' });
+    expect(deps.setTemplate).toHaveBeenCalledWith('four_leg_chair');
+    expect(controller.parts).toEqual(['leg', 'seat', 'back']);
+    expect(controller.phase).toBe('shooting');
+  });
+
+  it('template "none": at once the measured route cannot model it, no more stills, and the photo route ends the capture', async () => {
+    const recognise = jest.fn(async () => ({ ...RECOGNISED, answer: { ...RECOGNISED.answer, product: 'Üçlü kanepe', template: 'none' as const } }));
+    const { controller, deps, tick, shoot, lastLine } = setup({}, { recognise });
+    await shoot(POSES.front); await shoot(POSES.threeQuarter); await flush();
+    expect(controller.phase).toBe('noTemplate');
+    expect(lastLine()[0]).toBe(i18n.t('objectCapture.guided.noTemplate'));
+    expect(lastLine()[0]).toContain('Ürününü 3D tara');
+    expect(lastLine()[3]).toEqual([{ id: 'photo', label: 'Fotoğrafla tara' }, { id: 'change', label: 'Değiştir' }]);
+    const captures = deps.capture.mock.calls.length;
+    for (const s of [POSES.right, POSES.back, POSES.right]) { controller.onSignals(s); tick(HOLD_MS); controller.onSignals(s); }
+    controller.onAction('shutter');
+    expect(deps.capture).toHaveBeenCalledTimes(captures);
+    controller.onAction('choice', { id: 'photo' });
+    expect(deps.end).toHaveBeenCalledWith('cancelled');
+    expect(controller.photoRouteChosen).toBe(true);
+    expect(deps.setTemplate).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['the AI is off (404)', new CaptureAiError('NOT_FOUND', 404)], ['a timeout', new CaptureAiError('TIMEOUT', 0)],
+    ['no network', new CaptureAiError('NETWORK', 0)], ['an invalid answer', new CaptureAiError('AI_INVALID_ANSWER', 502)],
+  ])('recognise failing on %s: the chips, with a line that the AI could not be reached', async (_name, error) => {
+    const { controller, deps, shoot, lastLine } = setup({}, { recognise: jest.fn(async () => { throw error; }) });
+    await shoot(POSES.front); await shoot(POSES.threeQuarter); await flush();
+    expect(controller.phase).toBe('choosing');
+    expect(lastLine()[0]).toBe('Yapay zekâya ulaşılamadı; ürün tipini sen seç');
+    expect(lastLine()[3]).toHaveLength(5);
+    expect(deps.log).toHaveBeenCalledWith({ event: 'ai', kind: 'recognise', ok: false, ms: 0, code: error.code });
+  });
+
+  it('without the AI functions (an older client): the chips at once', async () => {
+    const { controller, shoot, lastLine } = setup({}, { recognise: undefined, aiImage: undefined, guideAi: undefined });
+    await shoot(POSES.front); await shoot(POSES.threeQuarter);
+    expect(controller.phase).toBe('choosing');
+    expect(lastLine()[0]).toBe('Yapay zekâya ulaşılamadı; ürün tipini sen seç');
+  });
+
+  const confirmed = async (patch: Partial<GuidedControllerDeps> = {}, start: Partial<GuidedStart> = {}) => {
+    const t = setup(start, patch);
+    await t.shoot(POSES.front); await t.shoot(POSES.threeQuarter); await flush();
+    t.controller.onAction('choice', { id: 'confirm' });
+    return t;
+  };
+
+  it('guide: the AI\'s next request is taken when it answers within 4 s (and the shutter waits for it)', async () => {
+    let answer: (value: ReturnType<typeof guided>) => void = () => undefined;
+    const guideAi = jest.fn(() => new Promise<ReturnType<typeof guided>>((resolve) => { answer = resolve; }));
+    const { controller, deps, tick, lastLine } = await confirmed({ guideAi });
+    controller.onSignals(POSES.right); tick(HOLD_MS); controller.onSignals(POSES.right);
+    await flush();
+    expect(guideAi).toHaveBeenCalledWith({ uri: 'file:///c/002.ai.jpg' }, { sidesSeen: ['front', 'right', 'left'], partsSeen: [] },
+      ['leg', 'seat', 'cushion', 'back', 'arm'], 'Berjer');
+    // The rules' next (the back, nearest from the right) stands meanwhile; the shutter does not fire while the call is out.
+    expect(controller.currentRequest).toEqual({ side: 'back' });
+    const captures = deps.capture.mock.calls.length;
+    tick(STORED_PAUSE_MS); controller.onSignals(POSES.back); tick(HOLD_MS); controller.onSignals(POSES.back); tick(HOLD_MS); controller.onSignals(POSES.back);
+    expect(deps.capture).toHaveBeenCalledTimes(captures);
+    answer(guided({ partsSeen: ['arm', 'seat'], next: { side: 'top' } }));
+    await flush();
+    expect(controller.currentRequest).toEqual({ side: 'top' });
+    controller.onSignals(POSES.top);
+    expect(lastLine()[0]).toBe('Yukarıdan: kıpırdama');
+    expect(controller.coverage.partsSeen).toEqual(['seat', 'arm']);
+  });
+
+  it('guide: no answer within 4 s → the rules\' next, and a late answer changes nothing', async () => {
+    const answers: ((value: ReturnType<typeof guided>) => void)[] = [];
+    const guideAi = jest.fn(() => new Promise<ReturnType<typeof guided>>((resolve) => { answers.push(resolve); }));
+    const { controller, deps, tick } = await confirmed({ guideAi });
+    controller.onSignals(POSES.right); tick(HOLD_MS); controller.onSignals(POSES.right);
+    await flush();
+    tick(GUIDE_WAIT_MS + 1);
+    controller.onSignals(POSES.back); controller.onSignals(POSES.back); tick(HOLD_MS); controller.onSignals(POSES.back);
+    expect(deps.capture).toHaveBeenLastCalledWith({ target: 'manual', role: 'view', part: null, auto: true });
+    // The right still's answer comes after its 4 s: its judgement and its next are dropped.
+    // (The legs count already by the offline rule: their sides are seen in stills the AI did not judge; the cushion's top is not.)
+    answers[0]!(guided({ next: { side: 'top' }, partsSeen: ['cushion'] }));
+    await flush();
+    expect(controller.coverage.partsSeen).not.toContain('cushion');
+  });
+
+  it('guide: a still judged blurred counts for nothing and the same view is asked again ("biraz daha sabit")', async () => {
+    const guideAi = jest.fn(async () => guided({ blurred: true, next: { side: 'front' } }));
+    const { controller, tick, lastLine } = await confirmed({ guideAi });
+    controller.onSignals(POSES.right); tick(HOLD_MS); controller.onSignals(POSES.right);
+    await flush();
+    expect(controller.currentRequest).toEqual({ side: 'right' });
+    expect(controller.coverage.sidesSeen).toEqual(['front', 'left']);
+    tick(STORED_PAUSE_MS); controller.onSignals(POSES.right);
+    expect(lastLine()[0]).toBe('Sağ yandan: bulanık çıktı; biraz daha sabit tut');
+  });
+
+  it('auto-finishes when the stop rule holds, and logs each AI call (numbers and closed words only)', async () => {
+    const guideAi = jest.fn(async () => guided({ partsSeen: ['leg', 'seat', 'cushion', 'back', 'arm'] }));
+    const { controller, deps, shoot, lastLine } = await confirmed({ guideAi });
+    await shoot(POSES.right);
+    await shoot(POSES.back);
+    expect(deps.end).not.toHaveBeenCalled();
+    await shoot(POSES.top);
+    expect(controller.coverage).toMatchObject({ missingSides: [], missingParts: [], done: true });
+    expect(deps.end).toHaveBeenCalledWith('finished');
+    expect(controller.phase).toBe('finishing');
+    expect(lastLine()[0]).toBe('Çekim tamam; kaydediliyor');
+    const ai = deps.log.mock.calls.map(([f]) => f).filter((f) => f.event === 'ai');
+    expect(ai.map((f) => f.kind)).toEqual(['recognise', 'guide', 'guide', 'guide']);
+    for (const fields of ai) expect(Object.keys(fields).every((k) => ['event', 'kind', 'ok', 'ms', 'usd', 'code', 'template'].includes(k))).toBe(true);
+    expect(JSON.stringify(deps.log.mock.calls)).not.toMatch(/Berjer|kahve|file:|x"/);
+  });
+
+  it('after two guide failures in a row the capture stops calling; the rules alone then finish it', async () => {
+    const guideAi = jest.fn(async () => { throw new CaptureAiError('NETWORK', 0); });
+    const { controller, deps, shoot } = await confirmed({ guideAi }, { againstWall: true });
+    await shoot(POSES.right);
+    await shoot(POSES.top);
+    await shoot(POSES.front);
+    expect(guideAi).toHaveBeenCalledTimes(MAX_GUIDE_FAILURES);
+    // Offline, the parts count by their sides: all seen once the front, the sides and the top are.
+    expect(controller.coverage.missingParts).toEqual([]);
+    expect(deps.end).toHaveBeenCalledWith('finished');
+  });
+
+  it('"Çekilmedi" skips the requested side: it is no longer required, and the manifest labels it', async () => {
+    const { controller, deps } = await confirmed();
+    expect(controller.currentRequest).toEqual({ side: 'right' });
+    controller.onAction('notShot');
+    expect(deps.setNotShot).toHaveBeenLastCalledWith(['side']);
+    expect(deps.setUnseen).toHaveBeenLastCalledWith(['right']);
+    expect(controller.coverage.requiredSides).not.toContain('right');
+    controller.onAction('notShot');
+    expect(deps.setUnseen).toHaveBeenLastCalledWith(['right', 'back']);
+    expect(deps.setNotShot).toHaveBeenLastCalledWith(['side']);
+  });
+
+  it('the cap: at 24 stills it ends, the missing sides labelled not shot', async () => {
+    const blurred = Array.from({ length: 23 }, (_, i) => ({ index: i, role: 'view' as const, sharpness: 5, mask: true, transform: null }));
+    const { deps, shoot } = setup({ templateConfirmed: true, stills: blurred });
+    await shoot(POSES.front);
+    expect(deps.setUnseen).toHaveBeenCalledWith(['right', 'back', 'left', 'top']);
+    expect(deps.setNotShot).toHaveBeenCalledWith(['side', 'top']);
+    expect(deps.end).toHaveBeenCalledWith('finished');
+  });
+
+  it('a resumed draft: its stills get their poses once the box is known; an appended capture never ends before a new still', async () => {
+    const camera = (azimuth: number, elevation: number, d: number) => {
+      const a = (azimuth * Math.PI) / 180, e = (elevation * Math.PI) / 180;
+      return [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, d * Math.sin(a) * Math.cos(e), 0.4 + d * Math.sin(e), -1 + d * Math.cos(a) * Math.cos(e), 1];
+    };
+    const stills = [[0, 15], [90, 10], [180, 15], [-90, 10], [0, 55]].map(([az, el], i) => ({ index: i, role: 'view' as const, sharpness: 300, mask: true,
+      transform: camera(az!, el!, 1.2) }));
+    const { controller, deps, shoot } = setup({ templateConfirmed: true, sizeConfirmed: true, stills });
+    expect(controller.coverage.sidesSeen).toEqual([]);
+    controller.onSignals(POSES.front);
+    expect(controller.coverage.sidesSeen).toEqual(['front', 'right', 'back', 'left', 'top']);
+    expect(controller.coverage.done).toBe(true);
+    expect(deps.end).not.toHaveBeenCalled();
+    await shoot(POSES.front);
+    expect(deps.end).toHaveBeenCalledWith('finished');
+    expect(deps.recognise).not.toHaveBeenCalled();
+  });
+
+  it('a resumed draft past its opening without a confirmed template is named as soon as it runs', async () => {
+    const stills = [0, 1].map((i) => ({ index: i, role: 'view' as const, sharpness: 300, mask: true, transform: null }));
+    const { controller, deps } = setup({ stills });
+    controller.onSignals(POSES.front);
+    expect(controller.phase).toBe('recognising');
+    await flush();
+    expect(deps.aiImage.mock.calls.map(([i]) => i)).toEqual([0, 1]);
+    expect(controller.phase).toBe('proposal');
+  });
+
+  it('§19: a failed still shows its code, keeps the line and never re-fires by itself; the press takes it again', async () => {
     const capture = jest.fn(async (): Promise<unknown> => { throw Object.assign(new Error('STILL_WRITE_FAILED'), { code: 'STILL_WRITE_FAILED' }); });
-    const { controller, deps, tick } = setup(capture);
-    controller.onSignals(ready()); tick(HOLD_MS); controller.onSignals(ready());
-    expect(capture).toHaveBeenCalledTimes(1);
+    const { controller, deps, tick, lastLine } = setup({}, { capture });
+    controller.onSignals(POSES.front); tick(HOLD_MS); controller.onSignals(POSES.front);
     await flush();
     const failed = "Önden: kare kaydedilemedi (STILL_WRITE_FAILED); Deklanşör'e basıp tekrar dene";
-    expect(deps.setLine).toHaveBeenLastCalledWith(failed, '0/9 çekildi, 0 çekilmedi', true);
-    // The next signals (5 a second) do not overwrite it, and every gate held for longer than HOLD_MS fires nothing.
-    for (let i = 0; i < 10; i += 1) { tick(200); controller.onSignals(ready()); }
+    expect(lastLine()[0]).toBe(failed);
+    for (let i = 0; i < 10; i += 1) { tick(200); controller.onSignals(POSES.front); }
     expect(capture).toHaveBeenCalledTimes(1);
-    expect(deps.setLine).toHaveBeenLastCalledWith(failed, expect.any(String), true);
-    // After the line's time the guidance speaks again and asks for the shutter (the auto-shutter stays off).
-    tick(STILL_FAILED_LINE_MS); controller.onSignals(ready()); tick(HOLD_MS * 3); controller.onSignals(ready());
-    expect(deps.setLine).toHaveBeenLastCalledWith("Önden: hazır; Deklanşör'e bas", expect.any(String), true);
+    expect(lastLine()[0]).toBe(failed);
+    tick(STILL_FAILED_LINE_MS); controller.onSignals(POSES.front); tick(HOLD_MS * 3); controller.onSignals(POSES.front);
+    expect(lastLine()[0]).toBe("Önden: hazır; Deklanşör'e bas");
     expect(capture).toHaveBeenCalledTimes(1);
-    // The vendor's press takes it again; a stored still moves on and the auto-shutter is armed for the next step.
-    capture.mockImplementationOnce(async () => ({}));
+    capture.mockImplementationOnce(async () => ({ index: 0, sharpness: 300, mask: true, maskMargin: 0.1 }));
     controller.onAction('shutter');
     expect(capture).toHaveBeenCalledTimes(2);
     await flush();
-    expect(controller.progress.done).toEqual(['front']);
-    const side = ready({ pose: { azimuth: 90, elevation: 10, distance: 1.12 } });
-    tick(STORED_PAUSE_MS); controller.onSignals(side); controller.onSignals(side); tick(HOLD_MS); controller.onSignals(side);
-    expect(capture).toHaveBeenLastCalledWith({ target: 'side', role: 'view', part: null, auto: true });
+    expect(controller.coverage.sidesSeen).toEqual(['front']);
+    expect(deps.log).toHaveBeenCalledWith({ event: 'stillFailed', code: 'STILL_WRITE_FAILED', step: 'front' });
   });
 
-  it('§19: "Çekilmedi" after a failed still arms the auto-shutter for the next step', async () => {
-    const capture = jest.fn(async () => { throw { code: 'NOT_READY' }; });
-    const { controller, deps, tick } = setup(capture);
-    controller.onSignals(ready()); tick(HOLD_MS); controller.onSignals(ready());
-    await flush();
-    expect(deps.setLine).toHaveBeenLastCalledWith(expect.stringContaining('(NOT_READY)'), expect.any(String), true);
-    controller.onAction('notShot');
-    expect(deps.setLine).toHaveBeenLastCalledWith('Sağ yandan: kıpırdama', expect.any(String), true);
-    const side = { pose: { azimuth: 90, elevation: 10, distance: 1.12 } };
-    controller.onSignals(ready(side)); tick(HOLD_MS); controller.onSignals(ready(side));
-    expect(capture).toHaveBeenCalledTimes(2);
-  });
-
-  it('"Çekilmedi" skips the current step and sends the not-shot targets', () => {
-    const { controller, deps } = setup();
-    controller.onSignals(ready());
-    controller.onAction('notShot');
-    expect(controller.progress.notShot).toEqual(['front']);
-    expect(deps.setNotShot).toHaveBeenCalledWith(['front']);
-    expect(deps.setLine).toHaveBeenLastCalledWith('Sağ yandan: kıpırdama', '0/9 çekildi, 1 çekilmedi', true);
-  });
-
-  it('the manual shutter takes the current step at once; the size question is answered by it instead', async () => {
-    const { controller, deps } = setup();
-    controller.onSignals(ready({ declaredDifference: { width: 0.05, depth: 0, height: 0, disagrees: true } }));
-    expect(deps.setLine).toHaveBeenLastCalledWith(expect.stringContaining('ölçü yazdığından farklı'), expect.any(String), true);
+  it('§19: the size question (an older host that still sends it) shows both sizes and is answered by the shutter', () => {
+    const { controller, deps, lastLine } = setup({}, { declared: { width: 0.8, depth: 0.85, height: 1.0 } });
+    const box = { ...BOX, size: { width: 0.9612, depth: 0.8791, height: 1.0084 } };
+    const asked = signal({ box, measure: null, declaredDifference: { width: 0.2, depth: 0.03, height: 0.01, disagrees: true } });
+    controller.onSignals(asked);
+    expect(lastLine()[0]).toBe("Önden: ölçülen 96×88×101 cm · yazdığın 80×85×100 cm (fark +16/+3/+1 cm); doğruysa Deklanşör'e bas");
     controller.onAction('shutter');
     expect(deps.capture).not.toHaveBeenCalled();
-    controller.onSignals(ready({ declaredDifference: { width: 0.05, depth: 0, height: 0, disagrees: true } }));
-    expect(deps.setLine).toHaveBeenLastCalledWith('Önden: kıpırdama', expect.any(String), true);
-    controller.onAction('shutter');
-    expect(deps.capture).toHaveBeenCalledWith({ target: 'front', role: 'view', part: null, auto: false });
-    await flush();
-    expect(controller.progress.done).toEqual(['front']);
-  });
-
-  it('§19: the size question shows the measured and typed sizes side by side in cm, with the difference', () => {
-    const deps = { t: (key: string, options?: Record<string, unknown>) => i18n.t(key, options), setLine: jest.fn(), setNotShot: jest.fn(async () => undefined),
-      capture: jest.fn(async () => ({})), onProgress: jest.fn(), now: () => 0, hints: {}, declared: { width: 0.8, depth: 0.85, height: 1.0 } };
-    const controller = new GuidedController(chair, NO_PROGRESS, deps);
-    const box = { centre: [0, 0.5, -1] as [number, number, number], size: { width: 0.9612, depth: 0.8791, height: 1.0084 }, yaw: 0, floorY: 0, source: 'depth' as const };
-    controller.onSignals(ready({ box, declaredDifference: { width: 0.2, depth: 0.03, height: 0.01, disagrees: true } }));
-    expect(deps.setLine).toHaveBeenLastCalledWith(
-      "Önden: ölçülen 96×88×101 cm · yazdığın 80×85×100 cm (fark +16/+3/+1 cm); doğruysa Deklanşör'e bas", '0/9 çekildi, 0 çekilmedi', true);
-    // The shutter still answers it.
-    controller.onAction('shutter');
-    expect(deps.capture).not.toHaveBeenCalled();
-    controller.onSignals(ready({ box, declaredDifference: { width: 0.2, depth: 0.03, height: 0.01, disagrees: true } }));
-    expect(deps.setLine).toHaveBeenLastCalledWith('Önden: biraz geri', expect.any(String), true);
+    controller.onSignals(asked);
+    expect(lastLine()[0]).toBe('Önden: biraz geri');
     expect(sizeCheckNumbers({ width: 0.704, depth: 0.85, height: 0.995 }, { width: 0.8, depth: 0.85, height: 1 }))
       .toEqual({ measured: '70×85×100', declared: '80×85×100', difference: '-10/0/0' });
-    void i18n.changeLanguage('en');
-    controller.onAction('productPicked');
-    controller.onSignals(ready({ box, declaredDifference: { width: 0.2, depth: 0.03, height: 0.01, disagrees: true } }));
-    expect(deps.setLine).toHaveBeenLastCalledWith(
-      'From the front: measured 96×88×101 cm · typed 80×85×100 cm (difference +16/+3/+1 cm); if right, press Shutter', expect.any(String), true);
   });
 
-  it('names the material and the vendor\'s hint on a material close-up, and says when the plan is through', () => {
-    const progress = { done: chair.filter((s) => s.id !== 'closeup_detail:seat').map((s) => s.id), notShot: [] };
-    const deps = { t: (key: string, options?: Record<string, unknown>) => i18n.t(key, options), setLine: jest.fn(), setNotShot: jest.fn(async () => undefined),
-      capture: jest.fn(async () => ({})), onProgress: jest.fn(), now: () => 0, hints: { seat: 'siyah deri' } };
-    const controller = new GuidedController(chair, progress, deps);
-    controller.onSignals(ready({ pose: { azimuth: 0, elevation: 0, distance: 0.55 } }));
-    expect(deps.setLine).toHaveBeenLastCalledWith('Oturak malzemesine yakından (siyah deri): kıpırdama', '8/9 çekildi, 0 çekilmedi', true);
-    const through = new GuidedController(chair, { done: chair.map((s) => s.id), notShot: [] }, deps);
-    through.onSignals(ready());
-    expect(deps.setLine).toHaveBeenLastCalledWith("Plan tamam: Bitir'e bas ya da ek kare çek", '9/9 çekildi, 0 çekilmedi', false);
-    through.onAction('shutter');
-    expect(deps.capture).toHaveBeenCalledWith({ target: 'manual', role: 'view', part: null, auto: false });
-  });
-
-  it('§19 diagnostics: one line per change of the prompt key or shutter phase, keys and plan ids only, never the line or a hint', async () => {
-    const log = jest.fn();
-    const capture = jest.fn(async (): Promise<unknown> => { throw { code: 'STILL_INVALID' }; });
-    const deps = { t: (key: string, options?: Record<string, unknown>) => i18n.t(key, options), setLine: jest.fn(), setNotShot: jest.fn(async () => undefined),
-      capture, onProgress: jest.fn(), now: () => now, hints: { seat: 'siyah deri' }, log };
-    let now = 0;
-    const controller = new GuidedController(chair, NO_PROGRESS, deps);
-    controller.onSignals(ready({ floorFound: false }));
-    controller.onSignals(ready({ floorFound: false }));
-    controller.onSignals(ready());
-    now += HOLD_MS; controller.onSignals(ready());
+  it('§19 diagnostics: one line per change of the prompt key, shutter phase or step; ids only, never a line or a hint', async () => {
+    const { controller, deps, tick } = setup({}, { capture: jest.fn(async (): Promise<unknown> => { throw { code: 'STILL_INVALID' }; }) });
+    controller.onSignals(signal({ floorFound: false })); controller.onSignals(signal({ floorFound: false }));
+    controller.onSignals(POSES.front); tick(HOLD_MS); controller.onSignals(POSES.front);
     await flush();
-    controller.onSignals(ready());
-    expect(log.mock.calls.map(([fields]) => fields)).toEqual([
+    controller.onSignals(POSES.front);
+    expect(deps.log.mock.calls.map(([fields]) => fields)).toEqual([
       { event: 'prompt', prompt: 'find_floor', shutter: 'ready', step: 'front' },
       { event: 'prompt', prompt: 'hold', shutter: 'holding', step: 'front' },
       { event: 'prompt', prompt: 'capturing', shutter: 'capturing', step: 'front' },
       { event: 'stillFailed', code: 'STILL_INVALID', step: 'front' },
       { event: 'prompt', prompt: 'still_failed', shutter: 'ready', step: 'front' },
     ]);
-    const material = new GuidedController(chair, { done: chair.filter((s) => s.id !== 'closeup_detail:seat').map((s) => s.id), notShot: [] }, deps);
-    material.onSignals(ready({ pose: { azimuth: 0, elevation: 0, distance: 0.55 } }));
-    expect(log).toHaveBeenLastCalledWith({ event: 'prompt', prompt: 'hold', shutter: 'holding', step: 'closeup_detail:seat' });
-    expect(JSON.stringify(log.mock.calls)).not.toMatch(/siyah|Önden|kıpırdama/);
-    for (const [fields] of log.mock.calls) expect(Object.keys(fields).every((k) => ['event', 'prompt', 'shutter', 'step', 'code'].includes(k))).toBe(true);
+    expect(JSON.stringify(deps.log.mock.calls)).not.toMatch(/kahve|Önden|kıpırdama/);
   });
 
-  it('§19 diagnostics: every key JS can log is in the native whitelist (ProductDepthDiagnostics.swift)', () => {
+  it('§19/§20 diagnostics: every key, prompt, step id and part JS can log is in the native whitelist (ProductDepthDiagnostics.swift)', () => {
     const swift = readFileSync(resolve(__dirname, '../../modules/capabilities/ios/ProductDepthDiagnostics.swift'), 'utf8');
-    const block = /static let prompts: Set<String> = \[([^\]]*)\]/.exec(swift)![1]!;
-    const native = new Set([...block.matchAll(/"([a-z_]+)"/g)].map((m) => m[1]));
-    for (const key of [...PROMPT_KEYS, 'complete', 'still_failed', 'press_shutter']) expect(native.has(key)).toBe(true);
-    const parts = /static let partIds: Set<String> = \[([^\]]*)\]/.exec(swift)![1]!;
-    const nativeParts = new Set([...parts.matchAll(/"([a-z_]+)"/g)].map((m) => m[1]));
-    for (const template of ['cantilever_chair', 'four_leg_chair', 'box_cabinet'] as const) {
-      for (const step of shotPlan(template)) if (step.part) expect(nativeParts.has(step.part)).toBe(true);
-    }
-    const jsKeys = /static let jsKeys: Set<String> = \[([^\]]*)\]/.exec(swift)![1]!;
-    expect([...jsKeys.matchAll(/"([a-zA-Z]+)"/g)].map((m) => m[1]).sort()).toEqual(['code', 'prompt', 'shutter', 'step']);
+    const list = (name: string) => new Set([...new RegExp(`static let ${name}: Set<String> = \\[([^\\]]*)\\]`).exec(swift)![1]!.matchAll(/"([a-zA-Z_]+)"/g)]
+      .map((m) => m[1]!));
+    const prompts = list('prompts');
+    for (const key of [...PROMPT_KEYS, 'complete', 'still_failed', 'press_shutter', 'blurred', 'recognising', 'proposal', 'choose_template', 'no_template',
+      'finishing']) expect(prompts.has(key)).toBe(true);
+    const parts = list('partIds');
+    for (const role of AI_ROLES) expect(parts.has(role)).toBe(true);
+    for (const template of PRODUCT_CAPTURE_TEMPLATES) for (const part of materialParts(template)) expect(parts.has(part)).toBe(true);
+    const sides = list('sides');
+    for (const side of ['front', 'back', 'left', 'right', 'top', 'bottom']) expect(sides.has(side)).toBe(true);
+    expect([...list('jsKeys')].sort()).toEqual(['code', 'kind', 'ms', 'ok', 'prompt', 'shutter', 'step', 'template', 'usd']);
+    expect([...list('jsEvents')].sort()).toEqual(['ai', 'prompt', 'stillFailed']);
   });
 
   it('ignores malformed signals', () => {
@@ -315,21 +486,27 @@ describe('the live bridge', () => {
   it('passes the form or the resume id with the Turkish native labels, and checks the results', async () => {
     const native = nativeModule();
     jest.mocked(requireOptionalNativeModule).mockReturnValue(native);
-    const form = guidedFormOf({ templateId: 'box_cabinet', width: '', depth: '', height: '', againstWall: false, bottomVisible: true, hints: {} })!;
+    const form = guidedFormOf({ width: '', depth: '', height: '', againstWall: false, bottomVisible: false, hint: '' })!;
     await expect(startGuidedCapture('vendor-user-1', form)).resolves.toEqual({ status: 'paused', captureId: CAPTURE_ID, frameCount: 4, endReason: 'paused' });
     expect(native.startProductDepthCapture).toHaveBeenCalledWith('vendor-user-1', guidedCaptureLabels(), form);
     expect(guidedCaptureLabels()).toEqual({ shutter: 'Deklanşör', notShot: 'Çekilmedi', pause: 'Ara ver', finish: 'Bitir', cancel: 'Vazgeç', pickProduct: 'Ürüne dokun',
       retry: 'Tekrar dene', interrupted: 'Kamera durdu; geri gelince kaldığın yerden devam eder',
-      resumed: 'Kamera döndü; ürüne yeniden dokunman gerekebilir', failed: "Kamera hata verdi ({code}); Tekrar dene'ye bas" });
+      resumed: 'Kamera döndü; ürüne yeniden dokunman gerekebilir', failed: "Kamera hata verdi ({code}); Tekrar dene'ye bas",
+      measureConfirm: 'Doğru', measureAgain: 'Yeniden ölç', measureWidth: 'G {value} cm', measureDepth: 'D {value} cm', measureHeight: 'Y {value} cm', decimal: ',' });
     await resumeGuidedCapture('vendor-user-1', CAPTURE_ID);
     expect(native.startProductDepthCapture).toHaveBeenLastCalledWith('vendor-user-1', expect.any(Object), { resumeCaptureId: CAPTURE_ID });
     native.startProductDepthCapture.mockResolvedValueOnce({ status: 'odd' } as never);
     await expect(startGuidedCapture('vendor-user-1', form)).rejects.toMatchObject({ code: 'CAPTURE_FAILED' });
-    await expect(captureGuidedStill({ target: 'front', role: 'view', part: null, auto: true })).resolves.toMatchObject({ index: 0, highResolution: true });
+    await expect(captureGuidedStill({ target: 'front', role: 'view', part: null, auto: true })).resolves.toMatchObject({ index: 0, highResolution: true,
+      transform: null, maskMargin: null, measuredSize: null });
+    native.captureProductStill.mockResolvedValueOnce({ index: 1, target: 'side', role: 'view', sharpness: 200, transform: Array.from({ length: 16 }, (_, i) => i),
+      maskMargin: 0.08, measuredSize: { width: 0.8, depth: 0.85, height: 1 } } as never);
+    await expect(captureGuidedStill({ target: 'side', role: 'view', part: null, auto: true })).resolves.toMatchObject({ maskMargin: 0.08,
+      measuredSize: { width: 0.8, depth: 0.85, height: 1 }, transform: expect.arrayContaining([15]) });
     native.captureProductStill.mockResolvedValueOnce({ index: 'x' } as never);
     await expect(captureGuidedStill({ target: 'front', role: 'view', part: null, auto: true })).rejects.toMatchObject({ code: 'CAPTURE_FAILED' });
   });
-  it('subscribes to signals and known actions, and unsubscribes', () => {
+  it('subscribes to signals and known actions (a choice with its id, the confirmed size), and unsubscribes', () => {
     const native = nativeModule();
     jest.mocked(requireOptionalNativeModule).mockReturnValue(native);
     const onSignals = jest.fn(), onAction = jest.fn();
@@ -337,15 +514,42 @@ describe('the live bridge', () => {
     native.listeners.onProductCaptureSignals!({ a: 1 });
     native.listeners.onProductCaptureAction!({ action: 'notShot' });
     native.listeners.onProductCaptureAction!({ action: 'explode' });
+    native.listeners.onProductCaptureAction!({ action: 'choice', id: 'template:armchair' });
+    native.listeners.onProductCaptureAction!({ action: 'choice', id: 'Drop table' });
+    native.listeners.onProductCaptureAction!({ action: 'sizeConfirmed', size: { width: 0.74, depth: 0.78, height: 0.96 } });
+    native.listeners.onProductCaptureAction!({ action: 'sizeConfirmed', size: { width: -1 } });
     expect(onSignals).toHaveBeenCalledWith({ a: 1 });
-    expect(onAction).toHaveBeenCalledTimes(1);
+    expect(onAction.mock.calls).toEqual([['notShot'], ['choice', { id: 'template:armchair' }], ['sizeConfirmed', { size: { width: 0.74, depth: 0.78, height: 0.96 } }]]);
     stop();
     expect(native.listeners).toEqual({});
+  });
+  it('§20: the line with its choices, the template, the unseen sides, the end and the AI crop; each degrades without its function', async () => {
+    const native = { ...nativeModule(), setProductCaptureTemplate: jest.fn(async () => true), setProductCaptureUnseen: jest.fn(async () => true),
+      endProductCapture: jest.fn(async () => true), prepareProductCaptureAiImage: jest.fn(async () => ({ uri: 'file:///c/000.ai.jpg', width: 768, height: 576 })) };
+    jest.mocked(requireOptionalNativeModule).mockReturnValue(native);
+    await setGuidedLine('Berjer: ayak', '2/24', false, [{ id: 'confirm', label: 'Onayla' }, { id: 'Bad id', label: 'x' }, { id: 'change', label: ' ' }]);
+    expect(native.setProductCaptureGuidance).toHaveBeenLastCalledWith({ line: 'Berjer: ayak', progress: '2/24', notShotEnabled: false,
+      choices: [{ id: 'confirm', label: 'Onayla' }] });
+    await setGuidedLine('x', 'y', true);
+    expect(native.setProductCaptureGuidance).toHaveBeenLastCalledWith({ line: 'x', progress: 'y', notShotEnabled: true, choices: [] });
+    await expect(setGuidedTemplate('armchair')).resolves.toBe(true);
+    expect(native.setProductCaptureTemplate).toHaveBeenCalledWith('armchair');
+    await expect(setGuidedUnseen(['back'])).resolves.toBe(true);
+    await expect(endGuidedCapture('finished')).resolves.toBe(true);
+    expect(native.endProductCapture).toHaveBeenCalledWith('finished');
+    await expect(prepareGuidedAiImage(0)).resolves.toEqual({ uri: 'file:///c/000.ai.jpg', width: 768, height: 576 });
+    native.prepareProductCaptureAiImage.mockResolvedValueOnce({ uri: 'https://elsewhere/x.jpg', width: 1, height: 1 });
+    await expect(prepareGuidedAiImage(0)).rejects.toMatchObject({ code: 'CAPTURE_FAILED' });
+    jest.mocked(requireOptionalNativeModule).mockReturnValue(nativeModule());
+    await expect(setGuidedTemplate('armchair')).resolves.toBe(false);
+    await expect(setGuidedUnseen(['back'])).resolves.toBe(false);
+    await expect(endGuidedCapture('cancelled')).resolves.toBe(false);
+    await expect(prepareGuidedAiImage(0)).rejects.toMatchObject({ code: 'UNSUPPORTED' });
   });
   it('§19: asks for the diagnostics file only with the test-stack flag, and appends JS lines only then', async () => {
     const native = { ...nativeModule(), appendProductCaptureDiagnostics: jest.fn(async () => true) };
     jest.mocked(requireOptionalNativeModule).mockReturnValue(native);
-    const form = guidedFormOf({ templateId: 'box_cabinet', width: '', depth: '', height: '', againstWall: false, bottomVisible: true, hints: {} })!;
+    const form = guidedFormOf({ width: '', depth: '', height: '', againstWall: false, bottomVisible: false, hint: '' })!;
     delete process.env.EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE;
     await startGuidedCapture('vendor-user-1', form);
     expect(native.startProductDepthCapture).toHaveBeenLastCalledWith('vendor-user-1', expect.any(Object), form);
@@ -356,9 +560,8 @@ describe('the live bridge', () => {
     expect(native.startProductDepthCapture).toHaveBeenLastCalledWith('vendor-user-1', expect.any(Object), { ...form, diagnostics: true });
     await resumeGuidedCapture('vendor-user-1', CAPTURE_ID);
     expect(native.startProductDepthCapture).toHaveBeenLastCalledWith('vendor-user-1', expect.any(Object), { resumeCaptureId: CAPTURE_ID, diagnostics: true });
-    appendGuidedDiagnostics({ event: 'prompt', prompt: 'hold' });
-    expect(native.appendProductCaptureDiagnostics).toHaveBeenCalledWith({ event: 'prompt', prompt: 'hold' });
-    // A client without the function, or one that refuses, changes nothing.
+    appendGuidedDiagnostics({ event: 'ai', kind: 'guide', ok: true, ms: 900, usd: 0.0002 });
+    expect(native.appendProductCaptureDiagnostics).toHaveBeenCalledWith({ event: 'ai', kind: 'guide', ok: true, ms: 900, usd: 0.0002 });
     jest.mocked(requireOptionalNativeModule).mockReturnValue(nativeModule());
     expect(() => appendGuidedDiagnostics({ event: 'prompt', prompt: 'hold' })).not.toThrow();
     native.appendProductCaptureDiagnostics.mockRejectedValueOnce(new Error('x'));
@@ -369,7 +572,7 @@ describe('the live bridge', () => {
 
   it('is unavailable off iOS or without the functions', async () => {
     jest.mocked(requireOptionalNativeModule).mockReturnValue({ ...nativeModule(), captureProductStill: undefined });
-    await expect(startGuidedCapture('u', guidedFormOf({ templateId: 'box_cabinet', width: '', depth: '', height: '', againstWall: false, bottomVisible: true, hints: {} })!))
+    await expect(startGuidedCapture('u', guidedFormOf({ width: '', depth: '', height: '', againstWall: false, bottomVisible: false, hint: '' })!))
       .rejects.toMatchObject({ code: 'UNSUPPORTED' });
     expect(subscribeGuidedCapture(jest.fn(), jest.fn())).toEqual(expect.any(Function));
   });
@@ -389,81 +592,105 @@ describe('GuidedCaptureScreen (own route, test stack only)', () => {
     expect(native.startProductDepthCapture).not.toHaveBeenCalled();
   });
 
-  it('with the flag on: the form starts a capture with its answers and shows the result; drafts can be resumed', async () => {
+  it('§20: the form asks no template (no chips) and starts with its optional sizes, the one hint and the placeholder template; drafts resume', async () => {
     process.env.EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE = '1';
     const native = nativeModule();
     jest.mocked(requireOptionalNativeModule).mockReturnValue(native);
     const screen = await wrap();
     await waitFor(() => expect(screen.getByTestId('guided-drafts')).toBeTruthy());
     expect(screen.getByText('Kızaklı (konsol) sandalye: 3 kare')).toBeTruthy();
-    await fireEvent.press(screen.getByTestId('guided-template-box_cabinet'));
+    for (const id of [...PRODUCT_CAPTURE_TEMPLATES, 'other']) expect(screen.queryByTestId(`guided-template-${id}`)).toBeNull();
+    expect(screen.queryByText('Başka bir ürün (kanepe, masa…)')).toBeNull();
+    expect(screen.getByTestId('guided-form-note')).toBeTruthy();
+    // Without sizes the capture starts (they are only the AR lines' start); partly filled sizes refuse it.
     await fireEvent.changeText(screen.getByTestId('guided-size-width'), '80');
     expect(screen.getByTestId('guided-size-error')).toBeTruthy();
     await fireEvent.changeText(screen.getByTestId('guided-size-depth'), '40');
     await fireEvent.changeText(screen.getByTestId('guided-size-height'), '90');
-    await fireEvent.changeText(screen.getByTestId('guided-hint-door'), 'meşe');
+    await fireEvent.changeText(screen.getByTestId('guided-hint'), 'meşe');
     await fireEvent.press(screen.getByTestId('guided-against-wall'));
     await fireEvent.press(screen.getByTestId('guided-start'));
     await waitFor(() => expect(screen.getByTestId('guided-result').props.children).toBe('Ara verildi: 4 kare. Kaldığın yerden devam edebilirsin.'));
     expect(native.startProductDepthCapture).toHaveBeenCalledWith('vendor-user-1', expect.any(Object), {
-      templateId: 'box_cabinet', declared: { width: 0.8, depth: 0.4, height: 0.9 }, againstWall: true, bottomVisible: true,
-      materialHints: { door: 'meşe' }, declaredUnseen: ['back'], diagnostics: true });
-    // The listeners were attached for the session and removed after it.
+      templateId: 'armchair', declared: { width: 0.8, depth: 0.4, height: 0.9 }, againstWall: true, bottomVisible: false,
+      materialHints: { product: 'meşe' }, declaredUnseen: ['back'], diagnostics: true });
     expect(native.addListener).toHaveBeenCalledWith('onProductCaptureSignals', expect.any(Function));
     expect(native.listeners).toEqual({});
     await fireEvent.press(screen.getByTestId(`guided-resume-${CAPTURE_ID}`));
     await waitFor(() => expect(native.startProductDepthCapture).toHaveBeenLastCalledWith('vendor-user-1', expect.any(Object), { resumeCaptureId: CAPTURE_ID, diagnostics: true }));
   });
 
-  it('§19: the screen gives the controller the typed size, so the live size question carries the numbers', async () => {
+  /** A live capture driven through the native listeners, with the clock and the network faked. */
+  const live = async (aiBody: unknown, aiStatus = 200) => {
     process.env.EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE = '1';
-    const native = nativeModule();
+    let now = 1_000_000;
+    jest.spyOn(Date, 'now').mockImplementation(() => now);
+    let index = 0;
+    const native = { ...nativeModule(), setProductCaptureTemplate: jest.fn(async () => true), setProductCaptureUnseen: jest.fn(async () => true),
+      endProductCapture: jest.fn(async () => true),
+      prepareProductCaptureAiImage: jest.fn(async (i: number) => ({ uri: `file:///c/${String(i).padStart(3, '0')}.ai.jpg`, width: 768, height: 576 })) };
+    native.captureProductStill.mockImplementation(async () => ({ index: index, target: 'front', role: 'view', highResolution: true, depth: true, mask: true,
+      sharpness: 300, frameCount: ++index, maskMargin: 0.1, measuredSize: SIZE }));
     let finish: (value: unknown) => void = () => undefined;
     native.startProductDepthCapture.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }) as never);
     jest.mocked(requireOptionalNativeModule).mockReturnValue(native);
+    const fetch = jest.fn(async () => ({ ok: aiStatus === 200, status: aiStatus, json: async () => aiBody }) as unknown as Response);
+    global.fetch = fetch as never;
     const screen = await wrap();
-    await fireEvent.press(screen.getByTestId('guided-template-four_leg_chair'));
-    await fireEvent.changeText(screen.getByTestId('guided-size-width'), '80');
-    await fireEvent.changeText(screen.getByTestId('guided-size-depth'), '85');
-    await fireEvent.changeText(screen.getByTestId('guided-size-height'), '100');
     await fireEvent.press(screen.getByTestId('guided-start'));
     await waitFor(() => expect(native.listeners.onProductCaptureSignals).toBeDefined());
-    native.listeners.onProductCaptureSignals!({
-      tracking: 'normal', trackingReason: null, angularRate: 5, ambientIntensity: 900, colorTemperature: 5000, exposureDurationS: 0.01,
-      exposureOffsetEV: 0, floorFound: true, productPicked: true, capturing: false, frameCount: 0,
-      box: { centre: [0, 0.5, -1], size: { width: 0.96, depth: 0.88, height: 1.01 }, yaw: 0, floorY: 0, source: 'depth' },
-      pose: { azimuth: 0, elevation: 15, distance: 1.5 }, aim: { pitch: 0, yaw: 0 }, maskCoverage: 0.3, maskMargin: 0.1, maskAgeS: 0.2,
-      sharpness: 400, declaredDifference: { width: 0.2, depth: 0.035, height: 0.01, disagrees: true, tolerance: 0.1 }, timestamp: 1,
-    });
-    expect(native.setProductCaptureGuidance).toHaveBeenLastCalledWith(expect.objectContaining({
-      line: "Önden: ölçülen 96×88×101 cm · yazdığın 80×85×100 cm (fark +16/+3/+1 cm); doğruysa Deklanşör'e bas" }));
-    finish({ status: 'cancelled' });
-    await waitFor(() => expect(screen.getByTestId('guided-result')).toBeTruthy());
+    const shoot = async (s: CaptureSignals) => {
+      native.listeners.onProductCaptureSignals!(s); now += HOLD_MS; native.listeners.onProductCaptureSignals!(s);
+      await flush(); now += STORED_PAUSE_MS; native.listeners.onProductCaptureSignals!(s);
+    };
+    return { screen, native, fetch, shoot, finish: (value: unknown) => finish(value) };
+  };
+
+  it('§20: after two stills the AI names the product; "Onayla" in the host sets the template natively', async () => {
+    const { screen, native, fetch, shoot, finish } = await live({ kind: 'recognise', answer: RECOGNISED.answer, usd: 0.0003, ms: 1200 });
+    await shoot(POSES.front);
+    await shoot(POSES.threeQuarter);
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+    expect((fetch.mock.calls[0] as unknown as [string])[0]).toMatch(/\/vendor\/product-captures\/ai$/);
+    expect(native.prepareProductCaptureAiImage.mock.calls.map(([i]) => i)).toEqual([0, 1]);
+    await waitFor(() => expect(native.setProductCaptureGuidance).toHaveBeenLastCalledWith(expect.objectContaining({
+      line: 'Berjer: ayak, oturak, minder, sırt, kolçak', choices: [{ id: 'confirm', label: 'Onayla' }, { id: 'change', label: 'Değiştir' }] })));
+    native.listeners.onProductCaptureAction!({ action: 'choice', id: 'confirm' });
+    expect(native.setProductCaptureTemplate).toHaveBeenCalledWith('armchair');
+    finish({ status: 'finished', captureId: CAPTURE_ID, frameCount: 2, endReason: 'finished' });
+    await waitFor(() => expect(screen.getByTestId('guided-result').props.children).toBe('Çekim bitti: 2 kare kaydedildi.'));
+    expect(screen.queryByTestId('skeleton-error')).toBeNull();
   });
 
-  it('§19: "Başka bir ürün" says at the start that there is no template yet, points to the photo route and never opens the camera', async () => {
-    process.env.EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE = '1';
-    const native = nativeModule();
-    jest.mocked(requireOptionalNativeModule).mockReturnValue(native);
-    const screen = await wrap();
-    expect(screen.queryByTestId('guided-other-note')).toBeNull();
-    expect(screen.getByTestId('guided-template-other')).toBeTruthy();
-    expect(screen.getByText('Başka bir ürün (koltuk, kanepe, masa…)')).toBeTruthy();
-    await fireEvent.press(screen.getByTestId('guided-template-other'));
-    expect(screen.getByTestId('guided-other-note').props.children).toBe(i18n.t('objectCapture.guided.otherProductNote'));
+  it('§20: no template fits: the host offers the photo route, which ends the capture and points to it on the screen', async () => {
+    const { screen, native, shoot, finish } = await live({ kind: 'recognise', answer: { ...RECOGNISED.answer, product: 'Kanepe', template: 'none' }, usd: 0.0003, ms: 900 });
+    await shoot(POSES.front);
+    await shoot(POSES.threeQuarter);
+    await waitFor(() => expect(native.setProductCaptureGuidance).toHaveBeenLastCalledWith(expect.objectContaining({
+      line: i18n.t('objectCapture.guided.noTemplate'), choices: [{ id: 'photo', label: 'Fotoğrafla tara' }, { id: 'change', label: 'Değiştir' }] })));
+    const stills = native.captureProductStill.mock.calls.length;
+    native.listeners.onProductCaptureAction!({ action: 'choice', id: 'photo' });
+    await waitFor(() => expect(native.endProductCapture).toHaveBeenCalledWith('cancelled'));
+    expect(native.captureProductStill).toHaveBeenCalledTimes(stills);
+    finish({ status: 'cancelled' });
+    await waitFor(() => expect(screen.getByTestId('guided-other-note').props.children).toBe(i18n.t('objectCapture.guided.otherProductNote')));
     expect(screen.getByTestId('guided-other-note').props.children).toContain('Ürününü 3D tara');
-    // No size, hint or wall questions for it, no size error, and the start does nothing.
-    expect(screen.queryByTestId('guided-size-width')).toBeNull();
-    expect(screen.queryByTestId('guided-size-error')).toBeNull();
-    await fireEvent.press(screen.getByTestId('guided-start'));
-    expect(native.startProductDepthCapture).not.toHaveBeenCalled();
-    expect(native.addListener).not.toHaveBeenCalled();
-    // Back to a template: the form returns and starts.
-    await fireEvent.press(screen.getByTestId('guided-template-box_cabinet'));
-    expect(screen.queryByTestId('guided-other-note')).toBeNull();
-    await fireEvent.press(screen.getByTestId('guided-start'));
-    await waitFor(() => expect(native.startProductDepthCapture).toHaveBeenCalledTimes(1));
-    expect(guidedFormOf({ templateId: 'other', width: '80', depth: '85', height: '100', againstWall: false, bottomVisible: true, hints: {} })).toBeNull();
+    expect(router.push).not.toHaveBeenCalled();
+  });
+
+  it('§20: the AI off (404): the chips in the host; a capture finished before a template was confirmed is not measured', async () => {
+    const { screen, native, shoot, finish } = await live({ code: 'NOT_FOUND' }, 404);
+    // The manifest the host wrote says the template was not confirmed; the files are there, but no skeleton request goes.
+    Object.assign(native, { listProductDepthCaptureFiles: jest.fn(async () => [{ name: '000.depth', uri: 'file:///c/000.depth' }]) });
+    native.readProductDepthCaptureManifest.mockResolvedValue(JSON.stringify({ ...JSON.parse(FIXTURE), templateId: 'armchair', templateConfirmed: false }));
+    await shoot(POSES.front);
+    await shoot(POSES.threeQuarter);
+    await waitFor(() => expect(native.setProductCaptureGuidance).toHaveBeenLastCalledWith(expect.objectContaining({
+      line: 'Yapay zekâya ulaşılamadı; ürün tipini sen seç' })));
+    finish({ status: 'finished', captureId: CAPTURE_ID, frameCount: 2, endReason: 'finished' });
+    await waitFor(() => expect(screen.getByTestId('skeleton-error').props.children).toBe(i18n.t('objectCapture.guided.result.notMeasured')));
+    expect(native.setProductCaptureTemplate).not.toHaveBeenCalled();
+    expect((global.fetch as jest.Mock).mock.calls.filter(([url]) => String(url).includes('/skeleton'))).toEqual([]);
   });
 
   it('§19: the native buttons\' labels are at most 10 characters (ProductCaptureControls.swift keeps 17 pt at 320 pt with them)', () => {

@@ -1,4 +1,4 @@
-import type { ProductCapturePlannedTarget, ProductCaptureSize, ProductCaptureTemplateId } from './depthCapture';
+import type { ProductCapturePlannedTarget, ProductCaptureSide, ProductCaptureSize, ProductCaptureTemplateId } from './depthCapture';
 
 /**
  * OC-12 S4R-3 (docs/tasks/capture/OC-12-measured-skeleton.md §12.1.4): the shot plan per template, in the product's own
@@ -39,6 +39,11 @@ export type ShotStep = {
   elevation: number | null;
   /** A view's distance as a share of the box's largest side (see `stepDistance`); null for a close-up. */
   distanceFactor: number | null;
+  /**
+   * OC-12 §20.2: a view the adaptive loop asks for never asks to stand farther than this (m), so the view it asks for
+   * lies inside the distance a side counts as seen at (coverage.ts). Absent: VIEW_DISTANCE_MAX_M.
+   */
+  maxDistance?: number;
 };
 
 /** The material parts the vendor gives a hint for, per template: one close-up each (§12.1.8). */
@@ -47,7 +52,36 @@ const MATERIAL_PARTS: Readonly<Record<ProductCaptureTemplateId, readonly string[
   cantilever_chair: ['frame', 'seat', 'back'],
   four_leg_chair: ['frame', 'seat', 'back'],
   box_cabinet: ['body', 'door', 'plinth'],
+  // OC-12 §20.4: the bergère's legs, seat base, loose cushion, back and arms.
+  armchair: ['leg', 'seat', 'cushion', 'back', 'arm'],
 };
+
+/**
+ * OC-12 §20.2: the parts of each template by role and the product sides each lies on (as the fit templates' `sides` in
+ * packages/photo-model/src/fit/templates.ts; a role with parts on both sides, as the arms, has both). Offline, a part counts
+ * as seen when every one of its sides that the capture requires is seen.
+ */
+export const TEMPLATE_PARTS: Readonly<Record<ProductCaptureTemplateId, Readonly<Record<string, readonly ProductCaptureSide[]>>>> = {
+  cantilever_chair: {
+    runner: ['left', 'right', 'bottom'], bend: ['front', 'bottom'], upright: ['front', 'left', 'right'], arm: ['left', 'right', 'top'],
+    seat: ['top', 'front', 'left', 'right'], back: ['back', 'top', 'left', 'right'],
+  },
+  four_leg_chair: {
+    leg: ['front', 'back', 'left', 'right', 'bottom'], seat: ['top', 'front', 'left', 'right'], back: ['back', 'top', 'left', 'right'],
+  },
+  box_cabinet: {
+    body: ['front', 'back', 'left', 'right', 'top', 'bottom'], plinth: ['front', 'back', 'left', 'right', 'bottom'], door: ['front'],
+  },
+  armchair: {
+    leg: ['front', 'back', 'left', 'right', 'bottom'], seat: ['top', 'front', 'left', 'right'], cushion: ['top', 'front'],
+    back: ['back', 'top', 'left', 'right'], arm: ['left', 'right', 'top'],
+  },
+};
+
+/** The roles of a template's parts, in the order above. */
+export function templateRoles(templateId: ProductCaptureTemplateId): string[] {
+  return Object.keys(TEMPLATE_PARTS[templateId]);
+}
 
 const view = (target: ProductCapturePlannedTarget, azimuth: number, elevation: number, distanceFactor = VIEW_DISTANCE_FACTOR): ShotStep => (
   { id: target, target, role: 'view', part: null, azimuth, elevation, distanceFactor });
@@ -63,6 +97,8 @@ const VIEWS: Readonly<Record<ProductCaptureTemplateId, readonly ShotStep[]>> = {
     closeup('closeup_joint'), closeup('closeup_foot')],
   // Front, side and top; the door or handle close-up is the door's material close-up.
   box_cabinet: [view('front', 0, 10), view('side', 90, 10), view('top', 0, 65, 1.2)],
+  // As the chairs: the legs' feet stand in for the joint.
+  armchair: [view('front', 0, 15), view('side', 90, 10), view('three_quarter', -45, 20), view('seat_top', 0, 60, 1.2), closeup('closeup_foot')],
 };
 
 export function materialParts(templateId: ProductCaptureTemplateId): readonly string[] {
@@ -79,7 +115,7 @@ export function shotPlan(templateId: ProductCaptureTemplateId): ShotStep[] {
 export function stepDistance(step: ShotStep, size: ProductCaptureSize): number | null {
   if (step.distanceFactor === null) return null;
   const largest = Math.max(size.width, size.depth, size.height);
-  return Math.min(VIEW_DISTANCE_MAX_M, Math.max(VIEW_DISTANCE_MIN_M, step.distanceFactor * largest));
+  return Math.min(step.maxDistance ?? VIEW_DISTANCE_MAX_M, Math.max(VIEW_DISTANCE_MIN_M, step.distanceFactor * largest));
 }
 
 /** The camera's approximate distance to the product's surface for a close-up (m), never below 0. */

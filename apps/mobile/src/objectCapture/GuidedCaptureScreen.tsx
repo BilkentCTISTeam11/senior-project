@@ -2,25 +2,26 @@ import { Redirect } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
+import i18n from '../i18n';
 import { ConsentCard } from '../legal/ConsentCard';
 import { colors, spacing, typography } from '../theme';
-import { AppBar, Button, Card, Checkbox, Chip, Field, Screen, Spinner } from '../ui';
+import { AppBar, Button, Card, Checkbox, Field, Screen, Spinner } from '../ui';
 import { ErrorText } from '../ui/ErrorText';
 import { MAX_FONT_SCALE } from '../ui/fontScale';
 import { useObjectCaptureConsent } from './consent';
 import {
   deleteProductDepthCapture, isProductDepthCaptureSupported, listProductDepthCaptures, productCaptureAppendSource, productCaptureFileSource,
   productDepthCaptureEnabled,
-  readProductCaptureDraft, readProductDepthManifest, PRODUCT_CAPTURE_TEMPLATES, type ProductCaptureEntry, type ProductCaptureSize,
+  readProductCaptureDraft, readProductDepthManifest, type ProductCaptureDraft, type ProductCaptureEntry, type ProductCaptureSize,
   type ProductCaptureTemplateId,
 } from './depthCapture';
+import { requestGuide, requestRecognise } from './captureAi';
 import {
-  appendGuidedDiagnostics, captureGuidedStill, guidedCaptureAvailable, guidedCaptureErrorMessage, resumeGuidedCapture, setGuidedLine, setGuidedNotShot,
-  startGuidedCapture, subscribeGuidedCapture, type GuidedCaptureForm, type GuidedCaptureResult,
+  appendGuidedDiagnostics, captureGuidedStill, endGuidedCapture, guidedCaptureAvailable, guidedCaptureErrorMessage, prepareGuidedAiImage, resumeGuidedCapture,
+  setGuidedLine, setGuidedNotShot, setGuidedTemplate, setGuidedUnseen, startGuidedCapture, subscribeGuidedCapture, type GuidedCaptureForm,
+  type GuidedCaptureResult,
 } from './guidedCapture';
-import { GuidedController } from './guidedController';
-import { NO_PROGRESS, progressFromDraft, type PlanProgress } from './guidedPlan';
-import { materialParts, shotPlan } from './shotPlan';
+import { GuidedController, type GuidedStart } from './guidedController';
 import { SkeletonResultCard } from './SkeletonResultCard';
 import { GlbPreview } from './GlbPreview';
 import { requestSkeleton, SkeletonRequestError, submitCapture } from './skeletonRequest';
@@ -39,19 +40,28 @@ import { runningSkeleton, singleRequest, type SkeletonResult } from './skeletonR
  * still to the measured capture (`prepareProductDepthAppend`, then a resume) and measures again. No submit yet (the CLO's
  * NO-GO on storage: docs/tasks/capture/OC-12-clo-opinion.md).
  *
- * OC-12 §19 (device test 1): the form's fourth choice, "another product" (an armchair, a sofa, a table...), has no template:
- * it says so at the start, points to the photo scan and never starts the camera. No error takes the vendor off this screen. A failed start or resume shows its own sentence
+ * OC-12 §19 (device test 1): no error takes the vendor off this screen. A failed start or resume shows its own sentence
  * with the native code and "Tekrar dene", which launches the same capture again (the same form, or the same draft).
+ *
+ * OC-12 §20 (capture flow v2): the form asks no template and its sizes are optional; the AI names the product during the
+ * capture (GuidedController). The "another product" note of §19 is now the fallback when no template fits and the vendor
+ * picks the photo route in the host.
  */
 
-/** The form's choice: a template, or another product that has none yet (screen-local, never a template id). */
-export type GuidedFormChoice = ProductCaptureTemplateId | 'other';
+/**
+ * OC-12 §20.1 (capture flow v2): the form asks no template. The capture starts with this one as a placeholder in its
+ * header (the manifest needs a known template), marked unconfirmed; the AI's line ("Onayla") or a chip ("Değiştir")
+ * sets the real one during the capture (`setProductCaptureTemplate`). A capture finished before that is not measured.
+ */
+export const PROVISIONAL_TEMPLATE_ID: ProductCaptureTemplateId = 'armchair';
+/** The form's one material hint (any part): its key in the manifest's `materialHints`. */
+export const GENERAL_HINT_KEY = 'product';
 
 export type GuidedFormInput = {
-  templateId: GuidedFormChoice;
   width: string; depth: string; height: string;
   againstWall: boolean; bottomVisible: boolean;
-  hints: Record<string, string>;
+  /** One free material hint (e.g. "kahve kumaş, ahşap ayak"); optional. */
+  hint: string;
 };
 
 const cm = (text: string): number | null => {
@@ -59,11 +69,10 @@ const cm = (text: string): number | null => {
   return text.trim() !== '' && Number.isFinite(value) && value >= 1 && value <= 1000 ? value : null;
 };
 
-/** The bridge's form from the inputs: all three sizes (cm → m) or none; hints trimmed, empty ones dropped; a product
- * against a wall declares its back unseen. Null when the sizes are partly filled or out of range, or for another product
- * (no template). */
+/** The bridge's form from the inputs: all three sizes (cm → m) or none (sizes are optional, only the AR lines' start);
+ * the hint trimmed (dropped when empty); a product against a wall declares its back unseen. Null when the sizes are
+ * partly filled or out of range. */
 export function guidedFormOf(input: GuidedFormInput): GuidedCaptureForm | null {
-  if (input.templateId === 'other') return null;
   const texts = [input.width, input.depth, input.height];
   let declared: ProductCaptureSize | null = null;
   if (texts.some((text) => text.trim() !== '')) {
@@ -71,22 +80,33 @@ export function guidedFormOf(input: GuidedFormInput): GuidedCaptureForm | null {
     if (w == null || d == null || h == null) return null;
     declared = { width: w / 100, depth: d / 100, height: h / 100 };
   }
-  const parts = materialParts(input.templateId);
-  const materialHints = Object.fromEntries(Object.entries(input.hints)
-    .map(([part, hint]) => [part, hint.trim().slice(0, 200)] as const)
-    .filter(([part, hint]) => parts.includes(part) && hint !== ''));
-  return { templateId: input.templateId, declared, againstWall: input.againstWall, bottomVisible: input.bottomVisible, materialHints,
-    declaredUnseen: input.againstWall ? ['back'] : [] };
+  const hint = input.hint.trim().slice(0, 200);
+  return { templateId: PROVISIONAL_TEMPLATE_ID, declared, againstWall: input.againstWall, bottomVisible: input.bottomVisible,
+    materialHints: hint ? { [GENERAL_HINT_KEY]: hint } : {}, declaredUnseen: input.againstWall ? ['back'] : [] };
 }
 
-type Running = { templateId: ProductCaptureTemplateId; progress: PlanProgress; hints: Record<string, string>; declared: ProductCaptureSize | null };
+/** The AI answers in the app's language (its product name is shown on the line). */
+const aiLocale = (): 'tr' | 'en' => (i18n.language?.startsWith('en') ? 'en' : 'tr');
+
+type Running = { start: GuidedStart; hints: Record<string, string>; declared: ProductCaptureSize | null };
+
+/** A resumed or appended draft's start: its template (confirmed or not), its form answers and its stored stills. */
+function draftRunning(draft: ProductCaptureDraft): Running {
+  return {
+    start: { templateId: draft.templateId, templateConfirmed: draft.templateConfirmed, againstWall: draft.againstWall, bottomVisible: draft.bottomVisible,
+      sizeConfirmed: draft.sizeConfirmed,
+      stills: draft.frames.map((f) => ({ index: f.index, role: f.role, sharpness: f.sharpness, mask: f.mask !== null, transform: f.transform })) },
+    hints: draft.materialHints, declared: draft.declared,
+  };
+}
 
 export function GuidedCaptureScreen() {
   const { t } = useTranslation();
   const consent = useObjectCaptureConsent();
   const ownerKey = consent.userId;
-  const [input, setInput] = useState<GuidedFormInput>({ templateId: 'cantilever_chair', width: '', depth: '', height: '',
-    againstWall: false, bottomVisible: true, hints: {} });
+  // §20.2: "bottom visible" is off by default: the bottom is then not a required side (seeing it needs the phone held
+  // low, from 15° below the box centre).
+  const [input, setInput] = useState<GuidedFormInput>({ width: '', depth: '', height: '', againstWall: false, bottomVisible: false, hint: '' });
   const [drafts, setDrafts] = useState<ProductCaptureEntry[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -105,6 +125,8 @@ export function GuidedCaptureScreen() {
   // The last launch, for "Tekrar dene" after a failure (§19).
   const lastRun = useRef<{ running: Running; launch: () => Promise<GuidedCaptureResult> } | null>(null);
   const [canRetry, setCanRetry] = useState(false);
+  // §20.1: the vendor chose the photo route for a product no template fits.
+  const [photoRoute, setPhotoRoute] = useState(false);
   const [submitLine, setSubmitLine] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const mounted = useRef(true);
@@ -129,6 +151,12 @@ export function GuidedCaptureScreen() {
     try {
       const manifest = await readProductDepthManifest(ownerKey, captureId);
       if (!manifest) throw new Error('MANIFEST_INVALID');
+      // §20.1: a capture finished before its template was confirmed (the placeholder still in its manifest) is not
+      // measured: the fit needs the product's template. A manifest from before §20 has no flag and is measured.
+      if (manifest.templateConfirmed === false) {
+        if (current()) { setSkeleton(null); setSkeletonError(t('objectCapture.guided.result.notMeasured')); }
+        return;
+      }
       const answer = await requestSkeleton(manifest, await source(ownerKey, captureId));
       if (current()) { setSkeleton(answer.result); setModel(answer.model); }
     } catch {
@@ -141,16 +169,23 @@ export function GuidedCaptureScreen() {
     lastRun.current = { running, launch };
     setBusy(true); setError(null); setCanRetry(false); setResult(null); setSkeleton(null); setSkeletonError(null); setMeasured(null); setModel(null); setPreviewOpen(false);
     measurement.current += 1;
-    const controller = new GuidedController(shotPlan(running.templateId), running.progress, {
+    setPhotoRoute(false);
+    const controller = new GuidedController(running.start, {
       t: (key, options) => t(key, options), hints: running.hints, declared: running.declared, now: () => Date.now(),
-      setLine: (line, progress, notShotEnabled) => { void setGuidedLine(line, progress, notShotEnabled).catch(() => undefined); },
-      setNotShot: (targets) => setGuidedNotShot(targets), capture: (request) => captureGuidedStill(request), onProgress: () => undefined,
+      setLine: (line, progress, notShotEnabled, choices) => { void setGuidedLine(line, progress, notShotEnabled, choices).catch(() => undefined); },
+      setNotShot: (targets) => setGuidedNotShot(targets), capture: (request) => captureGuidedStill(request),
       log: (fields) => appendGuidedDiagnostics(fields),
+      setTemplate: (id) => setGuidedTemplate(id), setUnseen: (sides) => setGuidedUnseen(sides), end: (kind) => endGuidedCapture(kind),
+      aiImage: (index) => prepareGuidedAiImage(index),
+      recognise: (images, hints, confirmedSize) => requestRecognise(images, hints, confirmedSize, aiLocale()),
+      guideAi: (image, coverage, parts, product) => requestGuide(image, coverage, parts, product, aiLocale()),
     });
-    const unsubscribe = subscribeGuidedCapture((body) => controller.onSignals(body), (action) => controller.onAction(action));
+    const unsubscribe = subscribeGuidedCapture((body) => controller.onSignals(body), (action, detail) => controller.onAction(action, detail));
     try {
       const outcome = await launch();
       if (!mounted.current) return;
+      // §20.1: no template fits and the vendor chose the photo route: the screen points to it.
+      if (controller.photoRouteChosen) { setPhotoRoute(true); setResult(null); return; }
       // §19: a capture kept as paused because its manifest or draft could not be written says so, with the code.
       const storage = outcome.status === 'paused' && outcome.endReason === 'storage';
       setResult(outcome.status === 'cancelled' ? t('objectCapture.guided.result.cancelled')
@@ -165,10 +200,10 @@ export function GuidedCaptureScreen() {
   };
 
   const form = guidedFormOf(input);
-  const other = input.templateId === 'other';
   const start = () => {
-    if (!ownerKey || !form || other) return;
-    void run({ templateId: form.templateId, progress: NO_PROGRESS, hints: form.materialHints, declared: form.declared }, () => startGuidedCapture(ownerKey, form));
+    if (!ownerKey || !form) return;
+    void run({ start: { templateId: form.templateId, templateConfirmed: false, againstWall: form.againstWall, bottomVisible: form.bottomVisible },
+      hints: form.materialHints, declared: form.declared }, () => startGuidedCapture(ownerKey, form));
   };
   // The card's one request for a photo: the measured (finished) capture takes one more still in its own world frame,
   // then is measured again (the run's `finished` outcome). Earlier frames stay as they are.
@@ -182,9 +217,7 @@ export function GuidedCaptureScreen() {
       await appendSource(ownerKey, captureId);
       const draft = await readProductCaptureDraft(ownerKey, captureId);
       if (!draft) throw new Error('NOT_FOUND');
-      const plan = shotPlan(draft.templateId);
-      void run({ templateId: draft.templateId, progress: progressFromDraft(plan, draft.frames, draft.notShot), hints: draft.materialHints,
-        declared: draft.declared }, () => resumeGuidedCapture(ownerKey, captureId));
+      void run(draftRunning(draft), () => resumeGuidedCapture(ownerKey, captureId));
     } catch {
       if (mounted.current) setSkeletonError(t('objectCapture.skeleton.appendFailed'));
     } finally {
@@ -215,9 +248,7 @@ export function GuidedCaptureScreen() {
     if (!ownerKey) return;
     const draft = await readProductCaptureDraft(ownerKey, entry.captureId).catch(() => null);
     if (!draft) { setError(t('objectCapture.errors.notFound')); return; }
-    const plan = shotPlan(draft.templateId);
-    void run({ templateId: draft.templateId, progress: progressFromDraft(plan, draft.frames, draft.notShot), hints: draft.materialHints,
-      declared: draft.declared }, () => resumeGuidedCapture(ownerKey, entry.captureId));
+    void run(draftRunning(draft), () => resumeGuidedCapture(ownerKey, entry.captureId));
   };
   const retry = () => {
     const last = lastRun.current;
@@ -245,16 +276,7 @@ export function GuidedCaptureScreen() {
         onGrant={() => { void answerConsent(true); }} onDecline={() => { void answerConsent(false); }} />}
       {consent.state === 'granted' && <>
         <Card style={{ gap: spacing[3] }}>
-          {label('objectCapture.guided.template')}
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing[2] }}>
-            {PRODUCT_CAPTURE_TEMPLATES.map((id) => <Chip key={id} testID={`guided-template-${id}`} active={input.templateId === id}
-              onPress={() => setInput({ ...input, templateId: id, hints: {} })}>{t(`objectCapture.guided.templates.${id}`)}</Chip>)}
-            <Chip testID="guided-template-other" active={other} onPress={() => setInput({ ...input, templateId: 'other', hints: {} })}>
-              {t('objectCapture.guided.otherProduct')}</Chip>
-          </View>
-          {other && <Text testID="guided-other-note" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>
-            {t('objectCapture.guided.otherProductNote')}</Text>}
-          {!other && <>
+          <Text testID="guided-form-note" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{t('objectCapture.guided.formNote')}</Text>
           {label('objectCapture.guided.size')}
           {(['width', 'depth', 'height'] as const).map((key) => <Field key={key} testID={`guided-size-${key}`} label={t(`objectCapture.guided.${key}`)}
             keyboardType="decimal-pad" value={input[key]} onChangeText={(text) => setInput({ ...input, [key]: text })} />)}
@@ -263,11 +285,9 @@ export function GuidedCaptureScreen() {
             onChange={(againstWall) => setInput({ ...input, againstWall })} />
           <Checkbox testID="guided-bottom-visible" label={t('objectCapture.guided.bottomVisible')} checked={input.bottomVisible}
             onChange={(bottomVisible) => setInput({ ...input, bottomVisible })} />
-          {label('objectCapture.guided.hints')}
-          {(input.templateId === 'other' ? [] : materialParts(input.templateId)).map((part) => <Field key={part} testID={`guided-hint-${part}`} label={t(`objectCapture.guided.parts.${part}`)}
-            value={input.hints[part] ?? ''} maxLength={200} onChangeText={(text) => setInput({ ...input, hints: { ...input.hints, [part]: text } })} />)}
-          </>}
-          <Button testID="guided-start" accessibilityLabel={t('objectCapture.guided.start')} loading={busy} disabled={!form || other || busy}
+          <Field testID="guided-hint" label={t('objectCapture.guided.hint')} value={input.hint} maxLength={200}
+            onChangeText={(hint) => setInput({ ...input, hint })} />
+          <Button testID="guided-start" accessibilityLabel={t('objectCapture.guided.start')} loading={busy} disabled={!form || busy}
             onPress={start}>{t('objectCapture.guided.start')}</Button>
         </Card>
         {drafts.length > 0 && <Card testID="guided-drafts" style={{ gap: spacing[3] }}>
@@ -282,6 +302,8 @@ export function GuidedCaptureScreen() {
         </Card>}
       </>}
       {result && <Text testID="guided-result" maxFontSizeMultiplier={MAX_FONT_SCALE}>{result}</Text>}
+      {photoRoute && <Text testID="guided-other-note" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>
+        {t('objectCapture.guided.otherProductNote')}</Text>}
       {skeleton && <SkeletonResultCard result={skeleton}
         onPreview={model ? () => setPreviewOpen(true) : undefined}
         onSubmit={skeleton.stage === 'done' && skeleton.templateMatch && measured && !submitting ? () => { void submitMeasured(); } : undefined}
