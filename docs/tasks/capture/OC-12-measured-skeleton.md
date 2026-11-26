@@ -944,3 +944,144 @@ them, so no paid call can be started from here. Reading their presence only: `AN
 - After D3: D4b on its captures.
 - D2 and D5 can run at any time.
 - After the runs: reconcile the ledger with the provider invoices.
+
+## 19. Device test 1 (2026-11-26)
+
+The owner's first device test ran on an iPhone 17 Pro, Release build, with `EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE=1`. The
+product was a brown fabric armchair (bergère) with a loose cushion. The room was narrow and crowded: neighbouring chairs,
+a rug and a step.
+
+### 19.1 What was seen, and the causes
+
+Line numbers are at c53b5f92.
+
+1. **`size_check` came right after the tap.** *Confirmed in the code; the device numbers are not known.*
+   - The box took every LiDAR point of Vision's instance under the tap, with no limit around the tapped product
+     (`ProductDepthCapture.swift:744-746`). A merged instance (a neighbour chair, the cushion, the step) and the
+     mask's edge pixels, which take the wall behind, grew W and D.
+   - The live question used the 3 % rule (`ProductCaptureMath.swift:22`, `:230-233`, signalled at
+     `ProductDepthCapture.swift:708-711`). That is 2.4 cm on 80 cm, below LiDAR and mask noise for soft furniture.
+   - By arithmetic alone (not measured on the device), the 2nd–98th percentile extents
+     (`ProductCaptureMath.swift:19`) take about 4 % off a side whose points spread evenly. That alone trips 3 %.
+2. **"Nesne taranamadı" after the first automatic still, and back to the form; no `/product-captures/skeleton` call.**
+   - *Chain confirmed in the code:*
+     1. `stillWritten` got a nil record and called `end(.storage)` (`ProductDepthCapture.swift:514-519`).
+     2. With no frame and no draft yet, `settle` discarded the folder and rejected `STORAGE_FAILED` (`:564-565`,
+        `:599-602`).
+     3. `objectCaptureErrorMessage` has no `STORAGE_FAILED` (`objectCapture.ts:64-73`), so it showed the generic
+        `captureFailed`.
+   - *Why the record was nil is not confirmed.* The most likely cause is `ProductCaptureFrameRecord.isValid` refusing a
+     high-resolution still's optional metadata: `exposure.durationS > 0` or `light.colorTemperature > 0` at
+     `ProductDepthCaptureStore.swift:198-199`. The other candidates are the JPEG encode and the frame write.
+   - The owner said "a message *like*". A session failure ending as `INTERRUPTED` (`ProductDepthCapture.swift:780-786`,
+     "Tarama kesildi") cannot be ruled out.
+3. **The bottom labels broke by syllable.** The five buttons sat in one equal row (`ProductDepthCapture.swift:388`).
+4. **No template fits an armchair.** Only `cantilever_chair`, `four_leg_chair` and `box_cabinet` exist.
+5. **A possible extra cause, open.** Without a classified floor, the floor is the lowest horizontal plane
+   (`ProductDepthCapture.swift:658-665`). With a step down in the room, a product on the upper level gains the step's
+   height. The diagnostics file now logs `floorY` and `floorClassified`.
+
+### 19.2 What changed
+
+| Commit | Change |
+| --- | --- |
+| 329d2eed | Native root causes and the pure, host-tested parts |
+| 52366c16 | Native host |
+| f5304301 | Guided screen: errors and retry |
+| b0396447 | The size line |
+| fffcca75 | Diagnostics from JS |
+| 67aca63d | The "other product" choice |
+
+**The box (329d2eed).**
+- `productCaptureNearSeed` keeps the instance's points (above the floor clearance) within a horizontal radius of the
+  product's centre:
+  - with a typed size, 0.6 × the longer typed side + 0.15 m;
+  - without one, 1.2 m.
+- The centre starts at the tapped point. It moves in three steps, each to the middle of the 2nd–98th percentile x/z
+  extents within the radius. It is clamped to half the longer typed side from the tap.
+- A host test builds the crowded room: the armchair, a neighbour 0.5 m away, the cushion 4 cm proud, a 0.8 cm rug, a
+  step and the wall strip.
+  - The merged box is 1.78 × 2.35 m, off even at 10 %.
+  - The filtered box is 0.80 × 0.89 × 1.00 m for a front tap and for a seat tap, within 10 %.
+
+**The size question.**
+- The live question uses `liveDeclaredTolerance = 0.10`, a D6 *assumption*. The 3 % rule stays the default and is the
+  server card's rule.
+- The question now shows both sizes (b0396447): "ölçülen 96×88×101 cm · yazdığın 80×85×100 cm (fark +16/+3/+1 cm);
+  doğruysa Deklanşör'e bas". The numbers are whole cm and the difference is taken from the rounded numbers.
+
+**Stills (329d2eed, 52366c16).**
+- A light estimate or exposure that says nothing (0) becomes null; it no longer fails the frame. Both manifest readers
+  already accept null.
+- A JPEG that fails at 4096 px is tried once at 3024 px.
+- A failed still rejects with a code and the host stays open:
+  - `STILL_ENCODE_FAILED`;
+  - `STILL_INVALID`, with `invalidReason` naming the failed check in the diagnostics;
+  - `STILL_WRITE_FAILED`.
+- JS holds the line "kare kaydedilemedi (CODE); Deklanşör'e basıp tekrar dene" for 4 s (f5304301).
+- After a failed still the auto-shutter stays off until the shutter is pressed or the step changes, so a failure does
+  not loop. The line then says "hazır; Deklanşör'e bas".
+
+**The session (52366c16).** No error ejects the vendor.
+- An ARKit interruption pauses with a line, and so does the app going to the background, which no longer ends the
+  capture.
+- The session goes on at `sessionInterruptionEnded`, or at the next frame, with relocalisation on.
+- `didFailWithError` shows `ARKIT_<code>` and "Tekrar dene". Retrying runs the configuration again:
+  - the floor, seed and box are found again;
+  - with frames stored, later stills are the next `segment`.
+- Only endings forced from outside still end the host: teardown, the presenter and dismissal.
+- A capture with frames is never discarded. A manifest or draft that cannot be written resolves `paused`
+  (`endReason: storage`) while a draft stands on disk.
+
+**The guided screen (f5304301).**
+- Its own sentence per start/resume code (`objectCapture.guided.errors.*`), with the code in it, and "Tekrar dene"
+  with the same form or draft. The released `objectCapture.errors.*` are not touched.
+- Jest covers every code for start and for resume: no `Redirect`, no navigation.
+
+**Buttons (52366c16, 329d2eed).**
+- Two rows: Çekilmedi · Ara ver · Vazgeç on top, a wide Deklanşör (twice Bitir) and Bitir below.
+- Each title is one line and shrinks to 0.7 at most. The title size comes from `productCaptureButtonLayout`.
+- The layout is host-tested at 320 pt and at AX5 (53 pt). Labels are at most 10 characters, which keeps 17 pt at 320 pt.
+- UIKit's rendering is compile-checked only. No snapshot test runs on the host.
+
+**Another product (67aca63d).** "Başka bir ürün (koltuk, kanepe, masa…)" shows a held sentence at the start: no
+template yet, use "Ürününü 3D tara". The camera does not open.
+
+**Sentences.** All new sentences are under `objectCapture.guided.*`, in tr and en. They are held by the test-stack flag.
+
+### 19.3 The diagnostics file (test build only)
+
+**Where it is.**
+- On the device: `Documents/ProductDepthDiagnostics/<yyyy-MM-dd>.jsonl`. The date is UTC.
+- Get it with Xcode → Devices and Simulators → the app → Download Container.
+- It is written only when JS passes `diagnostics: true`, which it does only with `EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE=1`.
+- It is kept 7 days, pruned when a capture starts, and excluded from backup.
+
+**Format.** One JSON line per event:
+- `start`, `floor`, `tap`, `vision`, `box`, `shutter`, `still`, `stillFailed`, `interruption`, `interruptionEnded`,
+  `failure`, `retry` and `end`;
+- JS's `prompt` lines, marked `"by":"js"`: the prompt key, the shutter phase and the step id;
+- `stillFailed` lines from JS, with the code.
+
+**What it never holds.** Keys and values are whitelisted in `ProductDepthDiagnostics.swift`: numbers, flags, or words
+from closed lists. No images, no depth, no owner key or user id, and no free text (the line and the hints are never
+logged).
+
+### 19.4 What the next device test should look at
+
+1. **The box.** Tap the armchair again in the same room. Read the `box` lines:
+   - `pointsBefore` → `pointsAfter`;
+   - `radius` and `centreX`/`centreZ`;
+   - `boxWidth`/`boxDepth`/`boxHeight` against `declared*`, and `diffWidth`/`diffDepth`/`diffHeight`.
+   Does the question still come, and are the differences under 10 %? Set D6 from this.
+2. **The floor.** Read `floor` and `floorY` near the step. Is `floorClassified` true, and does `floorY` jump to the
+   step's level?
+3. **Stills.**
+   - In `still` lines: `jpegEdge` (4096 or 3024), `lightNil`, `exposureNil` and `highResolution`. These settle cause B:
+     if `exposureNil` or `lightNil` is true on high-resolution stills, the old check was the cause.
+   - If a still still fails, the `stillFailed` line carries the `code` and the `check`.
+4. **Interruptions.** Send the app to the background, and take a call, during a capture. The `interruption` and
+   `interruptionEnded` lines should follow, and the capture should go on without ending. Check whether stills taken
+   after a relocalisation line up with earlier ones.
+5. **Buttons.** At the default text size and at the largest accessibility size: no syllable breaks, Deklanşör wide.
+6. **The error path.** With storage nearly full, a failed still should keep the host open with its code.
