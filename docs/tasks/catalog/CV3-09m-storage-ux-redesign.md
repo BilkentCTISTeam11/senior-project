@@ -534,6 +534,9 @@ Open questions of rev 2 are closed; the text above is adjusted accordingly.
   Toolbar text labels (Aç / Düzenle / Sil) show from 768 px for storage members only.
 - **09m1 review leftovers:** interior refusal and reason strings say "bölüm", not "modül"; the step 4 summary says "Tavana kadar için N cm üst kutu eklendi." when a top
   box was added; the code comment quoting "Üstüne bölme ekle" is updated.
+- **Phone / desktop layout:** the strip and tabs stick on every size; the elevation is pinned only on a phone (the sheet opens at the tall detent when the editor opens or a zone is selected, the
+  picture is about 30 % of the screen); on desktop the picture is at most 36 % of the window height and scrolls with the toolbar (a 600 px sheet cannot keep both in view). The sheet's scroller gets
+  scroll padding for the sticky parts. `itemDims.guard.test.ts` allow-list gained the new template reads.
 - **Tests:** unit tests for `compatibleMembers` / `allAlike` / names, `setRunInterior` (all compatible change, skipped counted, one undo step, coalesce, preview, guards), tab and
   `openStorageEditor` state, `Tabs`, the editor (default tab, strip scope, arrow keys, Tümü apply and skip count, pinned elevation at 390 px, labels, toolbar, tabs content,
   footer); Playwright `storage-editor.spec.ts` updated (Ayarla opens the wardrobe editor) plus a "Tümü" case. After-screenshots: `CV3-09m-after/edit-{desktop,phone}-*.png`
