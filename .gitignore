@@ -48,3 +48,7 @@ tools/p3/**/*.json
 !tools/p3/fixtures/**
 __pycache__/
 *.pyc
+
+# OC-12 paid experiments: outputs and the ledger (no key, no image), and the dry tests' scratch folders
+/oc12-experiments-out/
+packages/photo-model/experiments/oc12/.tmp-*/

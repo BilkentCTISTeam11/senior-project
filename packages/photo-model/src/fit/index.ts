@@ -9,3 +9,4 @@ export * from './capture.js';
 export * from './silhouette.js';
 export * from './texture.js';
 export * from './skeleton.js';
+export * from './structure.js';
