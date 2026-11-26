@@ -143,9 +143,13 @@ const signal = (patch: Partial<CaptureSignals> = {}): CaptureSignals => ({
 const at = (azimuth: number, elevation: number, distance = 1.12) => signal({ pose: { azimuth, elevation, distance } });
 const POSES = { front: at(0, 15), threeQuarter: at(-45, 20), right: at(90, 10), back: at(180, 15), left: at(-90, 10), top: at(0, 55, 0.96) };
 const flush = async () => { for (let i = 0; i < 4; i += 1) await new Promise((r) => setImmediate(r)); };
-const RECOGNISED = { answer: { product: 'Berjer', parts: ['leg', 'seat', 'cushion', 'back', 'arm'] as AiRole[], template: 'armchair' as const, confidence: 0.82, reason: 'x' },
-  usd: 0.0003, ms: 1200 };
-const guided = (patch: Partial<GuideAnswer> = {}) => ({ answer: { blurred: false, partsSeen: [] as AiRole[], next: null, reason: null, ...patch }, usd: 0.0002, ms: 900 });
+// OC-12 §21.2: the answers carry faces; these say nothing (unknown, confidence 0), so the §20 tests keep counting by the
+// poses (objectCaptureFaces.test.ts covers the labels).
+const NO_FACE = { face: 'unknown' as const, faceYawDeg: 0, faceConfidence: 0 };
+const RECOGNISED = { answer: { product: 'Berjer', parts: ['leg', 'seat', 'cushion', 'back', 'arm'] as AiRole[], template: 'armchair' as const, confidence: 0.82, reason: 'x',
+  faces: [NO_FACE, NO_FACE] }, usd: 0.0003, ms: 1200 };
+const guided = (patch: Partial<GuideAnswer> = {}): { answer: GuideAnswer; usd: number; ms: number } => (
+  { answer: { blurred: false, partsSeen: [] as AiRole[], next: null, reason: null, ...NO_FACE, ...patch }, usd: 0.0002, ms: 900 });
 
 describe('GuidedController (§20: the adaptive loop)', () => {
   const setup = (start: Partial<GuidedStart> = {}, patch: Partial<GuidedControllerDeps> = {}) => {
@@ -168,7 +172,8 @@ describe('GuidedController (§20: the adaptive loop)', () => {
       await flush();
       tick(STORED_PAUSE_MS); controller.onSignals(s);
     };
-    const lastLine = () => deps.setLine.mock.calls.at(-1) as [string, string, boolean, { id: string; label: string }[]];
+    // OC-12 §21.3: the fifth argument is the dial (objectCaptureFaces.test.ts checks it).
+    const lastLine = () => deps.setLine.mock.calls.at(-1)!.slice(0, 4) as [string, string, boolean, { id: string; label: string }[]];
     return { controller, deps, tick, shoot, lastLine };
   };
 
@@ -224,7 +229,9 @@ describe('GuidedController (§20: the adaptive loop)', () => {
     expect(controller.currentRequest).toEqual({ side: 'right' });
     controller.onSignals(POSES.right);
     expect(lastLine()[0]).toBe('Sağ yan henüz yok: kıpırdama');
-    expect(deps.log).toHaveBeenCalledWith({ event: 'ai', kind: 'recognise', ok: true, ms: 0, usd: 0.0003, template: 'armchair' });
+    // OC-12 §21.6: with the answer's parts, confidence, faces and reason (the model's text; 'x' here).
+    expect(deps.log).toHaveBeenCalledWith({ event: 'ai', kind: 'recognise', ok: true, ms: 0, usd: 0.0003, template: 'armchair',
+      parts: 'leg,seat,cushion,back,arm', confidence: 0.82, faces: 'unknown,unknown', faceConfidences: '0,0', aiReason: 'x' });
   });
 
   it('"Değiştir" opens the template chips; a chip sets that template and its own parts', async () => {
@@ -316,7 +323,8 @@ describe('GuidedController (§20: the adaptive loop)', () => {
     await flush();
     tick(GUIDE_WAIT_MS + 1);
     controller.onSignals(POSES.back); controller.onSignals(POSES.back); tick(HOLD_MS); controller.onSignals(POSES.back);
-    expect(deps.capture).toHaveBeenLastCalledWith({ target: 'manual', role: 'view', part: null, auto: true });
+    // OC-12 §21.2: the back keeps a planned target (`side`; the vocabulary has no back), never `manual`.
+    expect(deps.capture).toHaveBeenLastCalledWith({ target: 'side', role: 'view', part: null, auto: true });
     // The right still's answer comes after its 4 s: its judgement and its next are dropped.
     // (The legs count already by the offline rule: their sides are seen in stills the AI did not judge; the cushion's top is not.)
     answers[0]!(guided({ next: { side: 'top' }, partsSeen: ['cushion'] }));
@@ -348,8 +356,13 @@ describe('GuidedController (§20: the adaptive loop)', () => {
     expect(lastLine()[0]).toBe('Çekim tamam; kaydediliyor');
     const ai = deps.log.mock.calls.map(([f]) => f).filter((f) => f.event === 'ai');
     expect(ai.map((f) => f.kind)).toEqual(['recognise', 'guide', 'guide', 'guide']);
-    for (const fields of ai) expect(Object.keys(fields).every((k) => ['event', 'kind', 'ok', 'ms', 'usd', 'code', 'template'].includes(k))).toBe(true);
-    expect(JSON.stringify(deps.log.mock.calls)).not.toMatch(/Berjer|kahve|file:|x"/);
+    // OC-12 §21.6: the answer's template, parts, confidence, faces and its reason (model text) join the line.
+    for (const fields of ai) {
+      expect(Object.keys(fields).every((k) => ['event', 'kind', 'ok', 'ms', 'usd', 'code', 'template', 'parts', 'confidence', 'faces', 'faceConfidences',
+        'face', 'faceYaw', 'faceConfidence', 'aiReason'].includes(k))).toBe(true);
+    }
+    // Never the product's name (the AI's), the vendor's hint or a file.
+    expect(JSON.stringify(deps.log.mock.calls)).not.toMatch(/Berjer|kahve|file:/);
   });
 
   it('after two guide failures in a row the capture stops calling; the rules alone then finish it', async () => {
@@ -640,9 +653,11 @@ describe('GuidedController (§20: the adaptive loop)', () => {
     for (const template of PRODUCT_CAPTURE_TEMPLATES) for (const part of materialParts(template)) expect(parts.has(part)).toBe(true);
     const sides = list('sides');
     for (const side of ['front', 'back', 'left', 'right', 'top', 'bottom']) expect(sides.has(side)).toBe(true);
-    expect([...list('jsKeys')].sort()).toEqual(['azimuth', 'code', 'detail', 'distance', 'elevation', 'kind', 'ms', 'ok', 'prompt', 'shutter', 'status', 'step',
+    // OC-12 §21.6: the AI line's answer fields and the label line.
+    expect([...list('jsKeys')].sort()).toEqual(['aiReason', 'azimuth', 'code', 'confidence', 'detail', 'distance', 'elevation', 'face', 'faceConfidence',
+      'faceConfidences', 'faceYaw', 'faces', 'frame', 'kind', 'labelSource', 'ms', 'ok', 'parts', 'prompt', 'shutter', 'status', 'step',
       'targetAzimuth', 'targetDistance', 'targetElevation', 'template', 'usd', 'why']);
-    expect([...list('jsEvents')].sort()).toEqual(['ai', 'prompt', 'request', 'stillFailed']);
+    expect([...list('jsEvents')].sort()).toEqual(['ai', 'label', 'prompt', 'request', 'stillFailed']);
   });
 
   it('§20 review: the host sends its ARKit session number and ends a capture as paused (the photo route), ProductDepthCapture.swift', () => {

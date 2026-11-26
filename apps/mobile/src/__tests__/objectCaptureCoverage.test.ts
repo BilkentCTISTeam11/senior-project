@@ -151,9 +151,11 @@ describe('the next request', () => {
     expect(requestStep({ part: 'arm' })).toMatchObject({ id: 'closeup_detail:arm', role: 'closeup', target: 'closeup_detail', part: 'arm' });
     expect(requestStep({ opening: 'three_quarter' })).toMatchObject({ id: 'three_quarter', azimuth: -45 });
   });
+  // OC-12 §21.2: no view still is `manual`; the back and the bottom (no target of their own) are `side`, their face says which.
   it('labels a still with the shared target vocabulary; the back and the bottom have no not-shot target', () => {
     expect((['front', 'left', 'right', 'top', 'back', 'bottom'] as const).map((side) => requestTarget({ side })))
-      .toEqual(['front', 'side', 'side', 'top', 'manual', 'manual']);
+      .toEqual(['front', 'side', 'side', 'top', 'side', 'side']);
+    expect(notShotTargetsOf(['back', 'bottom'])).toEqual([]);
     expect(notShotTargetsOf(['left', 'right', 'back', 'top'])).toEqual(['side', 'top']);
   });
 });

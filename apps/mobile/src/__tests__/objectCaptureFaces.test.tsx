@@ -1,0 +1,394 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { requireOptionalNativeModule } from 'expo';
+import { render } from '@testing-library/react-native';
+import { Platform } from 'react-native';
+import en from '../i18n/locales/en.json';
+import tr from '../i18n/locales/tr.json';
+import i18n from '../i18n';
+import type { AiFace, CaptureAiReply, GuideAnswer, RecogniseAnswer } from '../objectCapture/captureAi';
+import {
+  AI_FACE_MIN_CONFIDENCE, AI_FACE_SURE_CONFIDENCE, phoneFace, poseFromPosition, requestStep, sidesOfStill, stillLabel, type CoverageStill,
+} from '../objectCapture/coverage';
+import { productCaptureManifestOf } from '../objectCapture/depthCapture';
+import { HOLD_MS, STORED_PAUSE_MS, type CaptureSignals, type SignalBox, type TurnMode } from '../objectCapture/guidance';
+import { GuidedController, turnedBox, type GuidedControllerDeps, type GuidedStart } from '../objectCapture/guidedController';
+import { captureGuidedStill, setGuidedFrameLabel, setGuidedLine, setGuidedTurnMode, type DialState } from '../objectCapture/guidedCapture';
+import { stepDistance } from '../objectCapture/shotPlan';
+import { parseSkeletonResult, previewState, sideLabels, singleRequest, type SkeletonResult } from '../objectCapture/skeletonResult';
+import { SkeletonResultCard } from '../objectCapture/SkeletonResultCard';
+
+/**
+ * OC-12 §21 (capture flow v3, docs/tasks/capture/OC-12-measured-skeleton.md §21.2, 21.3, 21.5; the phone's part in
+ * docs/tasks/capture/OC-12-flow-v2-phone.md "Flow v3"): the faces label the stills, the vendor may turn the product, the
+ * dial, and the card that says what was made.
+ */
+const CONFIRMED = { width: 0.74, depth: 0.78, height: 0.96 };
+/** The box as locked at "Doğru" (yaw 0: its front towards world +z, where the phone stays). */
+const LOCK: SignalBox = { centre: [0.2, 0.48, -1.3], size: CONFIRMED, yaw: 0, floorY: 0, source: 'confirmed' };
+
+/** The camera at a product-frame azimuth, elevation and distance from a box (the inverse of poseFromPosition). */
+function cameraAt(box: SignalBox, azimuth: number, elevation: number, distance: number): [number, number, number] {
+  const az = (azimuth * Math.PI) / 180, el = (elevation * Math.PI) / 180;
+  const x = distance * Math.cos(el) * Math.sin(az), y = distance * Math.sin(el), z = distance * Math.cos(el) * Math.cos(az);
+  const wx = x * Math.cos(box.yaw) + z * Math.sin(box.yaw), wz = -x * Math.sin(box.yaw) + z * Math.cos(box.yaw);
+  return [box.centre[0] + wx, box.centre[1] + y, box.centre[2] + wz];
+}
+const transformAt = (camera: [number, number, number]) => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, ...camera, 1];
+const rad = (deg: number) => (deg * Math.PI) / 180;
+
+/** A v3 host's signals: the box it sends is the lock turned by the product's tracked turn (`yaw`, radians). */
+function hostSignals(yaw: number, camera: [number, number, number], mode: TurnMode | null = 'both', patch: Partial<CaptureSignals> = {}): CaptureSignals {
+  const box = turnedBox(LOCK, { yaw, shiftX: 0, shiftZ: 0 });
+  return {
+    tracking: 'normal', trackingReason: null, angularRate: 5, ambientIntensity: 900, colorTemperature: 5000, exposureDurationS: 0.01, exposureOffsetEV: 0,
+    floorFound: true, productPicked: true, capturing: false, frameCount: 0, box, camera, pose: poseFromPosition(camera, box), aim: { pitch: 0, yaw: 0 },
+    maskCoverage: 0.3, maskMargin: 0.1, maskAgeS: 0.2, sharpness: 400, declaredDifference: null, measure: 'confirmed', measuredSize: null, timestamp: 1,
+    segment: 0, turnMode: mode, turn: mode && mode !== 'walk' ? { yaw, shiftX: 0, shiftZ: 0, lost: false, reference: true } : null, ...patch,
+  };
+}
+const flush = async () => { for (let i = 0; i < 6; i += 1) await new Promise((r) => setImmediate(r)); };
+
+function setup(start: Partial<GuidedStart> = {}, patch: Partial<GuidedControllerDeps> = {}) {
+  let now = 0;
+  /** The next still's own turn (the host's alignment): its yaw (radians) and whether it was accepted; null: none. */
+  let nextTurn: { yaw: number; accepted: boolean } | null = { yaw: 0, accepted: true };
+  let lastCamera: [number, number, number] = cameraAt(LOCK, 0, 15, 1.3);
+  let index = start.stills?.length ?? 0;
+  const base = {
+    t: (key: string, options?: Record<string, unknown>) => i18n.t(key, options), setLine: jest.fn(), setNotShot: jest.fn(async () => undefined),
+    capture: jest.fn(async () => ({ index: index++, sharpness: 300, mask: true, maskMargin: 0.1, transform: transformAt(lastCamera), measuredSize: null,
+      turn: nextTurn ? { ...nextTurn, shiftX: 0, shiftZ: 0, rms: 0.008, inliers: 0.95, iterations: 12 } : null })),
+    now: () => now, hints: {}, log: jest.fn(), setTemplate: jest.fn(async () => true), setUnseen: jest.fn(async () => true), end: jest.fn(async () => true),
+    setFrameLabel: jest.fn(async () => true), setTurnMode: jest.fn(async () => true),
+  };
+  // A patched function is a jest.fn too.
+  const deps = { ...base, ...patch } as typeof base;
+  const controller = new GuidedController({ templateId: 'armchair', templateConfirmed: true, againstWall: false, bottomVisible: false, sizeConfirmed: true,
+    ...start }, deps as GuidedControllerDeps);
+  const tick = (ms: number) => { now += ms; };
+  /** Holds a v3 host's pose until the auto-shutter fires, lets the still store, then waits out the stored pause. */
+  const shoot = async (s: CaptureSignals) => {
+    lastCamera = s.camera!;
+    controller.onSignals(s); tick(HOLD_MS); controller.onSignals(s);
+    await flush();
+    tick(STORED_PAUSE_MS); controller.onSignals(s);
+  };
+  const lines = () => deps.setLine.mock.calls.map((call) => call[0] as string);
+  const lastCall = () => deps.setLine.mock.calls.at(-1) as [string, string, boolean, { id: string; label: string }[], DialState];
+  return { controller, deps, tick, shoot, lines, lastCall, setTurn: (t: typeof nextTurn) => { nextTurn = t; } };
+}
+
+jest.mock('expo', () => ({ requireOptionalNativeModule: jest.fn() }));
+jest.mock('expo-router', () => ({ router: { push: jest.fn(), replace: jest.fn(), back: jest.fn() }, Redirect: jest.fn(() => null) }));
+
+beforeEach(async () => { await i18n.changeLanguage('tr'); });
+
+const SIDE_VIEW: Record<string, { azimuth: number; elevation: number }> = {
+  front: { azimuth: 0, elevation: 15 }, right: { azimuth: 90, elevation: 10 }, back: { azimuth: 180, elevation: 15 }, left: { azimuth: -90, elevation: 10 },
+  top: { azimuth: 0, elevation: 55 },
+};
+
+describe('§21.3 turn mode: a product turned in front of a phone that stays', () => {
+  it('every side is labelled from the product-frame azimuth and the stop rule ends the capture', async () => {
+    const { controller, deps, shoot, setTurn } = setup();
+    controller.onSignals(hostSignals(0, cameraAt(LOCK, 0, 15, 1.3), 'turn'));
+    controller.onAction('choice', { id: 'mode:turn' });
+    expect(deps.setTurnMode).toHaveBeenCalledWith('turn');
+    for (let i = 0; i < 10 && deps.end.mock.calls.length === 0; i += 1) {
+      const request = controller.currentRequest;
+      const side = 'side' in request ? request.side : 'front';
+      const view = SIDE_VIEW[side]!;
+      // The vendor turns the product until the requested side faces the phone (for the top, its front again, and the
+      // phone goes up).
+      const yaw = rad(-view.azimuth);
+      setTurn({ yaw, accepted: true });
+      const turned = turnedBox(LOCK, { yaw, shiftX: 0, shiftZ: 0 });
+      const step = requestStep(request);
+      const camera = cameraAt(turned, view.azimuth, view.elevation, stepDistance(step, CONFIRMED)!);
+      // The phone's horizontal direction never changes: world +z of the box as locked (azimuth 0).
+      expect(Math.abs(poseFromPosition(camera, LOCK)!.azimuth)).toBeLessThan(1e-6);
+      await shoot(hostSignals(yaw, camera, 'turn'));
+    }
+    expect(deps.end).toHaveBeenCalledWith('finished');
+    expect(controller.coverage.done).toBe(true);
+    expect(controller.coverage.sidesSeen).toEqual(['front', 'right', 'back', 'left', 'top']);
+    // Each still's label is the phone's, from the product-frame azimuth; it went to its manifest frame.
+    const faces = controller.labels.map((l) => l.label.face);
+    expect(new Set(faces)).toEqual(new Set(['front', 'right', 'back', 'left', 'top']));
+    expect(controller.labels.every((l) => l.label.source === 'phone')).toBe(true);
+    for (const { index, label } of controller.labels) expect(deps.setFrameLabel).toHaveBeenCalledWith(index, label.face, null);
+    // No still is `manual`; the back's target is `side` (the vocabulary has no back).
+    expect((deps.capture.mock.calls as unknown as [{ target: string }][]).map(([r]) => r.target)).not.toContain('manual');
+  });
+
+  it('a host that does not track the turn: the same stills from a fixed phone see only the front (what device test 3 did)', async () => {
+    const { controller, shoot, setTurn } = setup();
+    setTurn(null);
+    for (const azimuth of [90, 180, -90]) {
+      // The product turned, but the host sends neither the turn nor the mode: the box stays as locked.
+      const camera = cameraAt(LOCK, 0, 12, 1.3);
+      await shoot(hostSignals(rad(-azimuth), camera, null, { box: LOCK, pose: poseFromPosition(camera, LOCK), turn: null }));
+    }
+    expect(controller.coverage.sidesSeen).toEqual(['front']);
+    expect(controller.labels.every((l) => l.label.face === 'front')).toBe(true);
+  });
+
+  it('a still whose alignment was refused is unknown until the AI names its face; a sure AI face counts without the geometry', async () => {
+    let answer: (reply: CaptureAiReply<GuideAnswer>) => void = () => undefined;
+    const guideAi = jest.fn(() => new Promise<CaptureAiReply<GuideAnswer>>((r) => { answer = r; }));
+    const { controller, deps, shoot, setTurn } = setup({}, { aiImage: async () => ({ uri: 'file:///a.jpg' }), guideAi } as Partial<GuidedControllerDeps>);
+    controller.onAction('choice', { id: 'mode:turn' });
+    setTurn({ yaw: rad(-90), accepted: false });
+    const camera = cameraAt(LOCK, 0, 15, 1.3);
+    await shoot(hostSignals(0, camera, 'turn'));
+    expect(controller.labels[0]!.label).toEqual({ face: 'unknown', confidence: null, source: 'unknown' });
+    expect(deps.setFrameLabel).toHaveBeenLastCalledWith(0, 'unknown', null);
+    expect(controller.coverage.sidesSeen).toEqual([]);
+    answer({ answer: { blurred: false, partsSeen: [], next: null, reason: null, face: 'right', faceYawDeg: 88, faceConfidence: 0.7 }, usd: 0.0002, ms: 900 });
+    await flush();
+    expect(controller.labels[0]!.label).toEqual({ face: 'right', confidence: 0.7, source: 'ai' });
+    expect(deps.setFrameLabel).toHaveBeenLastCalledWith(0, 'right', 0.7);
+    expect(controller.coverage.sidesSeen).toEqual(['right']);
+    // The label line in the diagnostics: the frame, the face, where it came from, the AI's confidence.
+    expect(deps.log).toHaveBeenCalledWith({ event: 'label', frame: 0, face: 'right', labelSource: 'ai', faceConfidence: 0.7 });
+  });
+});
+
+describe('§21.2 the first still counts', () => {
+  const RECOGNISED: CaptureAiReply<RecogniseAnswer> = { answer: { product: 'Berjer', parts: ['leg', 'seat', 'cushion', 'back', 'arm'], template: 'armchair',
+    confidence: 0.82, reason: 'Upholstered bergère with padded arms.', faces: [{ face: 'front', faceYawDeg: 2, faceConfidence: 0.92 },
+      { face: 'left', faceYawDeg: -47, faceConfidence: 0.7 }] }, usd: 0.0003, ms: 1200 };
+
+  it('the front still is labelled and counted at once (the turn reference, yaw 0), and the name call\'s faces label both opening stills', async () => {
+    const recognise = jest.fn(async () => RECOGNISED);
+    const guideAi = jest.fn();
+    const { controller, deps, shoot } = setup({ templateConfirmed: false }, { aiImage: async (i: number) => ({ uri: `file:///${i}.jpg` }), recognise, guideAi } as never);
+    const front = cameraAt(LOCK, 0, 15, stepDistance(requestStep({ side: 'front' }), CONFIRMED)!);
+    await shoot(hostSignals(0, front, 'both'));
+    // Device test 3: the front still is counted by the phone at once (the turn's reference still is yaw 0, accepted).
+    expect(deps.capture).toHaveBeenCalledWith({ target: 'front', role: 'view', part: null, auto: true });
+    expect(controller.coverage.sidesSeen).toContain('front');
+    expect(controller.labels[0]!.label).toEqual({ face: 'front', confidence: null, source: 'phone' });
+    expect(deps.setFrameLabel).toHaveBeenCalledWith(0, 'front', null);
+    await shoot(hostSignals(0, cameraAt(LOCK, -45, 20, stepDistance(requestStep({ opening: 'three_quarter' }), CONFIRMED)!), 'both'));
+    await flush();
+    expect(recognise).toHaveBeenCalledTimes(1);
+    // The opening's stills never get a guide call: their faces come from the name call, one per image in order.
+    expect(guideAi).not.toHaveBeenCalled();
+    expect(controller.labels.map((l) => l.label)).toEqual([{ face: 'front', confidence: 0.92, source: 'ai' }, { face: 'left', confidence: 0.7, source: 'ai' }]);
+    expect(deps.setFrameLabel).toHaveBeenCalledWith(0, 'front', 0.92);
+    expect(deps.setFrameLabel).toHaveBeenCalledWith(1, 'left', 0.7);
+    expect(controller.coverage.sidesSeen).toEqual(['front', 'left']);
+    // §21.6: the recognise line carries the template, parts, confidence, faces and the reason (model text).
+    expect(deps.log).toHaveBeenCalledWith({ event: 'ai', kind: 'recognise', ok: true, ms: 0, usd: 0.0003, template: 'armchair', parts: 'leg,seat,cushion,back,arm',
+      confidence: 0.82, faces: 'front,left', faceConfidences: '0.92,0.7', aiReason: 'Upholstered bergère with padded arms.' });
+  });
+});
+
+describe('§21.2 labels: the AI\'s face, else the phone\'s estimate, else unknown; the geometry as a second signal', () => {
+  const still = (azimuth: number, ai: { face: AiFace; confidence: number } | null, patch: Partial<CoverageStill> = {}): CoverageStill => ({
+    index: 0, role: 'view', sharpness: 300, maskInside: true, pose: { azimuth, elevation: 15, distance: 1.3 }, measuredSize: null, aiFace: ai, ...patch,
+  });
+
+  it('chooses the label', () => {
+    expect(stillLabel(still(0, { face: 'right', confidence: AI_FACE_MIN_CONFIDENCE }))).toEqual({ face: 'right', confidence: 0.6, source: 'ai' });
+    expect(stillLabel(still(0, { face: 'right', confidence: 0.59 }))).toEqual({ face: 'front', confidence: null, source: 'phone' });
+    expect(stillLabel(still(100, { face: 'unknown', confidence: 0.95 }))).toEqual({ face: 'right', confidence: null, source: 'phone' });
+    expect(stillLabel(still(0, null, { azimuthKnown: false }))).toEqual({ face: 'unknown', confidence: null, source: 'unknown' });
+    expect(stillLabel(still(0, null, { pose: null }))).toEqual({ face: 'unknown', confidence: null, source: 'unknown' });
+    expect([0, 44, 46, 134, 136, -100, -180].map((a) => phoneFace(still(a, null)))).toEqual(['front', 'front', 'right', 'right', 'back', 'left', 'back']);
+    expect(phoneFace(still(0, null, { pose: { azimuth: 0, elevation: 55, distance: 1.2 } }))).toBe('top');
+  });
+
+  it('counts sides by the label; a less sure AI label the geometry disagrees with counts for neither', () => {
+    // Agreeing: the cone's sides (a three-quarter still shows two).
+    expect(sidesOfStill(still(-45, { face: 'left', confidence: 0.7 }), false)).toEqual(['front', 'left']);
+    // Disagreeing under 0.8: nothing; from 0.8 the AI's face alone.
+    expect(sidesOfStill(still(0, { face: 'back', confidence: 0.79 }), false)).toEqual([]);
+    expect(sidesOfStill(still(0, { face: 'back', confidence: AI_FACE_SURE_CONFIDENCE }), false)).toEqual(['back']);
+    // The azimuth unknown (a refused alignment): no geometry to disagree; the AI's face counts, nothing without one.
+    expect(sidesOfStill(still(0, { face: 'back', confidence: 0.65 }, { azimuthKnown: false }), false)).toEqual(['back']);
+    expect(sidesOfStill(still(0, null, { azimuthKnown: false }), false)).toEqual([]);
+    // The phone's own label: the cone's sides. A blurred or cut-off still never counts.
+    expect(sidesOfStill(still(90, null), false)).toEqual(['right']);
+    expect(sidesOfStill(still(0, { face: 'front', confidence: 0.9 }, { sharpness: 20 }), false)).toEqual([]);
+    expect(sidesOfStill(still(0, { face: 'front', confidence: 0.9 }, { maskInside: false }), false)).toEqual([]);
+  });
+});
+
+describe('§21.3 the start choice and the prompts per mode', () => {
+  const rightStep = requestStep({ side: 'right' });
+  const camera = cameraAt(LOCK, 0, 10, stepDistance(rightStep, CONFIRMED)!);
+
+  it('after "Doğru" a v3 host offers "İkisi" (the default), "Etrafında dolaşacağım" and "Ürünü çevireceğim"; a tap sets the host\'s mode', () => {
+    const { controller, deps, lastCall } = setup({ templateConfirmed: false, sizeConfirmed: false });
+    controller.onSignals(hostSignals(0, camera, 'both', { measure: 'measuring', box: { ...LOCK, source: 'depth' } }));
+    expect(lastCall()[3]).toEqual([]);
+    controller.onAction('sizeConfirmed', { size: CONFIRMED });
+    controller.onSignals(hostSignals(0, camera, 'both'));
+    expect(lastCall()[3]).toEqual([{ id: 'mode:both', label: 'İkisi' }, { id: 'mode:walk', label: 'Etrafında dolaşacağım' },
+      { id: 'mode:turn', label: 'Ürünü çevireceğim' }]);
+    controller.onAction('choice', { id: 'mode:walk' });
+    controller.onSignals(hostSignals(0, camera, 'walk'));
+    expect(deps.setTurnMode).toHaveBeenCalledWith('walk');
+    expect(controller.turnMode).toBe('walk');
+    expect(lastCall()[3]).toEqual([]);
+  });
+
+  it.each<[TurnMode, string, string]>([
+    ['turn', 'Ürünü sola çevir: sağ yanı henüz yok', 'Turn the product to the left: its right side is not in yet'],
+    ['both', 'Sağ yanı henüz yok: etrafından dolaş ya da ürünü sola çevir', 'Right side not in yet: walk around it or turn the product to the left'],
+    ['walk', 'Sağ yan henüz yok: sağa doğru yürü', 'No right side yet: walk to the right'],
+  ])('%s: the right side asked from the front', async (mode, line, english) => {
+    for (const [language, expected] of [['tr', line], ['en', english]] as const) {
+      await i18n.changeLanguage(language);
+      const { controller, lines } = setup();
+      controller.onAction('choice', { id: `mode:${mode}` });
+      // "Çekilmedi" for the front: the right side is asked next, from where the phone stands (the front).
+      controller.onSignals(hostSignals(0, camera, mode));
+      controller.onAction('notShot');
+      controller.onSignals(hostSignals(0, camera, mode));
+      expect(controller.currentRequest).toEqual({ side: 'right' });
+      expect(lines().at(-1)).toBe(expected);
+    }
+  });
+
+  it('turn mode: the back by what faces the phone; a camera past the right side turns the product the other way', () => {
+    const { controller, lines } = setup({ againstWall: false });
+    controller.onAction('choice', { id: 'mode:turn' });
+    for (const side of ['front', 'right', 'left'] as const) {
+      controller.onSignals(hostSignals(0, camera, 'turn'));
+      if ('side' in controller.currentRequest && controller.currentRequest.side === side) controller.onAction('notShot');
+    }
+    // The left side was skipped last? Walk the request to the back by skipping what comes before it.
+    while (!('side' in controller.currentRequest && controller.currentRequest.side === 'back')) { controller.onAction('notShot'); controller.onSignals(hostSignals(0, camera, 'turn')); }
+    controller.onSignals(hostSignals(0, cameraAt(LOCK, 0, 15, 1.3), 'turn'));
+    expect(lines().at(-1)).toBe('Ürünü bize arkasını dönecek kadar çevir: arkası henüz yok');
+  });
+
+  it('every new sentence is in both languages', () => {
+    const keys = (o: object, prefix = ''): string[] => Object.entries(o).flatMap(([k, v]) => (typeof v === 'object' ? keys(v as object, `${prefix}${k}.`) : [`${prefix}${k}`]));
+    type Guided = { objectCapture: { guided: { turn: object; dial: object } } };
+    for (const part of ['turn', 'dial'] as const) {
+      expect(keys((tr as unknown as Guided).objectCapture.guided[part]).sort()).toEqual(keys((en as unknown as Guided).objectCapture.guided[part]).sort());
+    }
+  });
+});
+
+describe('§21.3 the dial of the five sides', () => {
+  it('goes with every line: a seen side filled, a missing one outlined, one not required off', async () => {
+    const { deps, shoot, lastCall } = setup({ againstWall: true });
+    await shoot(hostSignals(0, cameraAt(LOCK, 0, 15, stepDistance(requestStep({ side: 'front' }), CONFIRMED)!), 'both'));
+    expect(lastCall()[4]).toEqual({ front: 'seen', right: 'missing', back: 'off', left: 'missing', top: 'missing',
+      label: 'Görülen yanlar: ön. Eksik: sağ, sol, üst.' });
+    // Before any still: all missing (the back off against a wall).
+    expect((deps.setLine.mock.calls[0]![4] as DialState).front).toBe('missing');
+  });
+});
+
+describe('§21.5 the card says what was made', () => {
+  const flag = process.env.EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE;
+  afterEach(() => { process.env.EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE = flag; });
+  const done: SkeletonResult = { stage: 'done', fitted: null, declared: CONFIRMED, unseen: ['right'], declaredUnseen: [], bottomVisible: false,
+    declaredDisagrees: false, templateMatch: false, alignedFrames: 8, droppedFrames: 1, estimatedSides: ['front'] };
+
+  it('the title, the template and still count, the line on what was made, "tahmini" sides and the disabled preview with its reason', async () => {
+    process.env.EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE = '1';
+    const onPreview = jest.fn();
+    const screen = await render(<SkeletonResultCard result={done} templateId="armchair" frameCount={9} hasModel={false} onPreview={onPreview} />);
+    expect(screen.getByTestId('skeleton-title').props.children).toBe('Ölçülerinden şablon modeli kuruldu');
+    expect(screen.getByTestId('skeleton-subtitle').props.children).toBe('Koltuk / berjer şablonu, 9 kare');
+    expect(screen.getByTestId('skeleton-what').props.children).toBe(
+      'Ürünü yapay zekâ adlandırdı ve çekimi yönlendirdi. Şekil, ölçülen boyuta uydurulan şablondur; üretilmiş bir 3D model değildir.');
+    expect(screen.getByTestId('skeleton-label-front').props.children).toBe('Önü görüldü, geometrisi tahmini');
+    expect(screen.getByTestId('skeleton-label-right').props.children).toBe('Sağ yanı çekilmedi');
+    const button = screen.getByTestId('skeleton-preview');
+    expect(button.props.accessibilityState.disabled).toBe(true);
+    expect(screen.getByTestId('skeleton-preview-why').props.children).toBe('Şablon bu ölçülere uymadı: ekibimiz bakacak');
+    expect(JSON.stringify(screen.toJSON())).not.toMatch(/Modelin hazır/);
+  });
+
+  it('the preview state: enabled with a model; else the mismatch or the alignment reason; none before done', () => {
+    expect(previewState({ stage: 'done', templateMatch: true }, true)).toEqual({ enabled: true });
+    expect(previewState({ stage: 'done', templateMatch: false }, false)).toEqual({ enabled: false, reasonKey: 'objectCapture.skeleton.previewWhy.mismatch' });
+    expect(previewState({ stage: 'done', templateMatch: true }, false)).toEqual({ enabled: false, reasonKey: 'objectCapture.skeleton.previewWhy.notAligned' });
+    expect(previewState({ stage: 'failed', templateMatch: true }, false)).toBeNull();
+    expect(i18n.t('objectCapture.skeleton.previewWhy.notAligned')).toBe('Önizleme için yeterli kare hizalanamadı');
+    // An estimated side is no photo request.
+    expect(sideLabels(done).map((l) => [l.side, l.kind])).toEqual([['front', 'estimated'], ['right', 'notShot']]);
+    expect(singleRequest({ ...done, unseen: [] })).toEqual({ kind: 'teamReview' });
+  });
+});
+
+describe('§21.2-21.4 parser parity with the shared fixtures (packages/photo-model/src/fit/__fixtures__)', () => {
+  const FIXTURES = resolve(__dirname, '../../../../packages/photo-model/src/fit/__fixtures__');
+  const read = (name: string) => JSON.parse(readFileSync(resolve(FIXTURES, name), 'utf8')) as Record<string, unknown>;
+
+  it('a manifest frame keeps its face, its confidence and its turn-mode yaw', () => {
+    const manifest = productCaptureManifestOf(read('capture-manifest-v2.json'))!;
+    const labelled = manifest.frames.filter((f) => f.face !== undefined);
+    expect(labelled.length).toBeGreaterThan(0);
+    for (const frame of labelled) {
+      expect(['front', 'back', 'left', 'right', 'top', 'unknown']).toContain(frame.face);
+      if (frame.faceConfidence !== undefined) expect(frame.faceConfidence).toBeGreaterThanOrEqual(0);
+    }
+    expect(manifest.frames.some((f) => typeof f.productYaw === 'number')).toBe(true);
+  });
+
+  it('the result\'s alignedFrames, droppedFrames and estimatedSides', () => {
+    // The shared fixture carries them (the reader's invalid list is objectCaptureSkeletonResult.test.tsx's); without them it
+    // is an older server's answer.
+    const fixture = read('skeleton-result.json');
+    expect(parseSkeletonResult(fixture)).toMatchObject({ alignedFrames: 6, droppedFrames: 1, estimatedSides: ['top'] });
+    const { alignedFrames: _a, droppedFrames: _d, estimatedSides: _e, ...base } = fixture;
+    const v3 = { ...base, alignedFrames: 7, droppedFrames: 2, estimatedSides: ['top'] };
+    expect(parseSkeletonResult(v3)).toMatchObject({ alignedFrames: 7, droppedFrames: 2, estimatedSides: ['top'] });
+    expect(parseSkeletonResult(base)).not.toHaveProperty('estimatedSides');
+    for (const bad of [{ alignedFrames: -1 }, { droppedFrames: 1.5 }, { alignedFrames: null }, { estimatedSides: ['bottom'] },
+      { estimatedSides: [...(base.unseen as string[]).slice(0, 1)] }, { estimatedSides: ['top', 'top'] }, { estimatedSides: 'top' }]) {
+      if ('estimatedSides' in bad && Array.isArray(bad.estimatedSides) && bad.estimatedSides.length === 0) continue;
+      expect(parseSkeletonResult({ ...base, ...bad })).toBeNull();
+    }
+    // The server's own output for its synthetic turned capture, once it is pinned (an empty placeholder is skipped).
+    const turned = read('skeleton-result.synthetic-turned.json');
+    if ('stage' in turned) expect(parseSkeletonResult(turned)).toEqual(turned);
+  });
+});
+
+describe('§21 the bridge: the dial, the label, the mode and a still\'s turn reach the host', () => {
+  const host = () => ({
+    isProductDepthCaptureSupported: jest.fn(() => true), startProductDepthCapture: jest.fn(), setProductCaptureGuidance: jest.fn(async () => undefined),
+    setProductCaptureNotShot: jest.fn(async () => undefined), addListener: jest.fn(),
+    captureProductStill: jest.fn(async () => ({ index: 2, target: 'side', role: 'view', highResolution: true, depth: true, mask: true, sharpness: 300, frameCount: 3,
+      turn: { yaw: -1.5708, shiftX: 0.01, shiftZ: 0, rms: 0.008, inliers: 0.93, iterations: 14, accepted: true } })),
+    setProductCaptureFrameLabel: jest.fn(async () => true), setProductCaptureTurnMode: jest.fn(async () => true),
+  });
+  beforeEach(() => { jest.replaceProperty(Platform, 'OS', 'ios'); });
+
+  it('passes them through, and degrades without the functions', async () => {
+    const native = host();
+    jest.mocked(requireOptionalNativeModule).mockReturnValue(native);
+    const dial: DialState = { front: 'seen', right: 'missing', back: 'off', left: 'missing', top: 'missing', label: 'Görülen yanlar: ön.' };
+    await setGuidedLine('x', 'y', true, [], dial);
+    expect(native.setProductCaptureGuidance).toHaveBeenLastCalledWith({ line: 'x', progress: 'y', notShotEnabled: true, choices: [], dial });
+    await setGuidedLine('x', 'y', true);
+    expect(native.setProductCaptureGuidance).toHaveBeenLastCalledWith({ line: 'x', progress: 'y', notShotEnabled: true, choices: [] });
+    await expect(setGuidedFrameLabel(0, 'front', null)).resolves.toBe(true);
+    expect(native.setProductCaptureFrameLabel).toHaveBeenLastCalledWith(0, 'front', null);
+    await setGuidedFrameLabel(1, 'left', 0.7);
+    expect(native.setProductCaptureFrameLabel).toHaveBeenLastCalledWith(1, 'left', 0.7);
+    await expect(setGuidedTurnMode('turn')).resolves.toBe(true);
+    expect(native.setProductCaptureTurnMode).toHaveBeenCalledWith('turn');
+    const still = await captureGuidedStill({ target: 'side', role: 'view', part: null, auto: true });
+    expect(still.turn).toEqual({ yaw: -1.5708, shiftX: 0.01, shiftZ: 0, rms: 0.008, inliers: 0.93, iterations: 14, accepted: true });
+    // An older client: no label, no mode, a still without a turn.
+    const { setProductCaptureFrameLabel: _l, setProductCaptureTurnMode: _m, ...rest } = native;
+    const older = { ...rest, captureProductStill: jest.fn(async () => ({ index: 0, target: 'front', role: 'view', highResolution: true, depth: true, mask: true,
+      sharpness: 300, frameCount: 1 })) };
+    jest.mocked(requireOptionalNativeModule).mockReturnValue(older);
+    await expect(setGuidedFrameLabel(0, 'front', null)).resolves.toBe(false);
+    await expect(setGuidedTurnMode('walk')).resolves.toBe(false);
+    expect((await captureGuidedStill({ target: 'front', role: 'view', part: null, auto: true })).turn).toBeNull();
+  });
+});

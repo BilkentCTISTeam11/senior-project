@@ -30,6 +30,14 @@ export const HOLD_MS = 600;
 export const STORED_PAUSE_MS = 800;
 
 export type TrackingState = 'normal' | 'limited' | 'not_available';
+/** OC-12 §21.3: the start choice after "Doğru": walk around the product, turn it, or either ("İkisi", the default). */
+export type TurnMode = 'walk' | 'turn' | 'both';
+export const TURN_MODES: readonly TurnMode[] = ['walk', 'turn', 'both'];
+/**
+ * OC-12 §21.3: the product's tracked turn since the reference still: its yaw (radians, about +y through the locked box
+ * centre, world frame) and its shift on the floor (m); `lost` when the last alignment failed (the yaw is the last accepted).
+ */
+export type SignalTurn = { yaw: number; shiftX: number; shiftZ: number; lost: boolean; reference: boolean };
 export type SignalBox = { centre: [number, number, number]; size: ProductCaptureSize; yaw: number; floorY: number; source: 'depth' | 'declared' | 'confirmed' };
 
 export type CaptureSignals = {
@@ -66,6 +74,9 @@ export type CaptureSignals = {
    * frame); null from an older host.
    */
   segment?: number | null;
+  /** §21.3: the host's mode and the product's tracked turn (null while it is not tracked); absent from an older host. */
+  turnMode?: TurnMode | null;
+  turn?: SignalTurn | null;
   pose: { azimuth: number; elevation: number; distance: number } | null;
   aim: { pitch: number; yaw: number } | null;
   maskCoverage: number | null;
@@ -307,6 +318,11 @@ export function parseSignals(value: unknown): CaptureSignals | null {
   const declaredDifference = diff && [diff.width, diff.depth, diff.height].every(isFiniteNumber) && typeof diff.disagrees === 'boolean'
     ? { width: diff.width as number, depth: diff.depth as number, height: diff.height as number, disagrees: diff.disagrees } : null;
   const camera = Array.isArray(v.camera) && v.camera.length === 3 && v.camera.every(isFiniteNumber) ? [...v.camera] as [number, number, number] : null;
+  const turnValue = rec(v.turn);
+  const turn = turnValue && [turnValue.yaw, turnValue.shiftX, turnValue.shiftZ].every(isFiniteNumber) && typeof turnValue.lost === 'boolean'
+    ? { yaw: turnValue.yaw as number, shiftX: turnValue.shiftX as number, shiftZ: turnValue.shiftZ as number, lost: turnValue.lost,
+      reference: turnValue.reference === true } : null;
+  const turnMode = (TURN_MODES as readonly unknown[]).includes(v.turnMode) ? v.turnMode as TurnMode : null;
   return {
     tracking: v.tracking, trackingReason: typeof v.trackingReason === 'string' ? v.trackingReason : null,
     angularRate: num(v.angularRate), ambientIntensity: num(v.ambientIntensity), colorTemperature: num(v.colorTemperature),
@@ -317,5 +333,6 @@ export function parseSignals(value: unknown): CaptureSignals | null {
     maskCoverage: num(v.maskCoverage), maskMargin: num(v.maskMargin), maskAgeS: num(v.maskAgeS), sharpness: num(v.sharpness),
     declaredDifference, measure, measuredSize, timestamp: v.timestamp,
     segment: Number.isInteger(v.segment) && (v.segment as number) >= 0 ? v.segment as number : null,
+    turnMode, turn,
   };
 }

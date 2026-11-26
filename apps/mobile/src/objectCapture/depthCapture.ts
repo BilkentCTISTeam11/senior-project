@@ -30,6 +30,9 @@ export const PRODUCT_CAPTURE_SIDES = ['front', 'back', 'left', 'right', 'top', '
 export const PRODUCT_CAPTURE_VIEW_TARGETS = ['front', 'side', 'three_quarter', 'seat_top', 'top'] as const;
 export const PRODUCT_CAPTURE_CLOSEUP_TARGETS = ['closeup_joint', 'closeup_foot', 'closeup_detail'] as const;
 export const PRODUCT_CAPTURE_TARGETS = [...PRODUCT_CAPTURE_VIEW_TARGETS, ...PRODUCT_CAPTURE_CLOSEUP_TARGETS, 'manual'] as const;
+/** OC-12 §21.2: a frame's optional label (packages/photo-model/src/fit/capture.ts `CAPTURE_FACES`). */
+export const PRODUCT_CAPTURE_FACES = ['front', 'back', 'left', 'right', 'top', 'unknown'] as const;
+export type ProductCaptureFace = (typeof PRODUCT_CAPTURE_FACES)[number];
 
 export type ProductCaptureTemplateId = (typeof PRODUCT_CAPTURE_TEMPLATES)[number];
 export type ProductCaptureSide = (typeof PRODUCT_CAPTURE_SIDES)[number];
@@ -58,6 +61,13 @@ export type ProductCaptureFrame = {
   sharpness: number;
   timestamp: number;
   auto: boolean;
+  /**
+   * OC-12 §21.2-21.4, optional (absent in older manifests): the still's label, the AI's confidence of it (only with a
+   * face, absent for the phone's own label) and the turn mode's product yaw (radians, about +y through the box centre).
+   */
+  face?: ProductCaptureFace;
+  faceConfidence?: number;
+  productYaw?: number;
 };
 export type ProductCaptureBox = { centre: [number, number, number]; size: ProductCaptureSize; yaw: number; floorY: number };
 export type ProductCaptureManifest = {
@@ -187,10 +197,18 @@ function frameOf(value: unknown, position: number): ProductCaptureFrame | null {
     ? { durationS: e.durationS, offsetEV: e.offsetEV } : null));
   if (exposure === undefined) return null;
   if (!isFiniteNumber(sharpness) || sharpness < 0 || !isFiniteNumber(timestamp) || timestamp < 0 || typeof auto !== 'boolean') return null;
+  // §21.2/§21.4: the optional label and turn-mode yaw. Absent keys stay absent; a present key must be valid (no null), and
+  // a confidence needs a face (as capture.ts).
+  if (has(value, 'face') && !oneOf(PRODUCT_CAPTURE_FACES, value.face)) return null;
+  if (has(value, 'faceConfidence') && (!has(value, 'face') || !isFiniteNumber(value.faceConfidence) || value.faceConfidence < 0 || value.faceConfidence > 1)) return null;
+  if (has(value, 'productYaw') && !isFiniteNumber(value.productYaw)) return null;
   return {
     index: position, segment: segment as number, role, target, part,
     image: { file: image.file, width: image.width, height: image.height, source: image.source },
     depth, confidence, mask, intrinsics: k, transform: m, light, exposure, sharpness, timestamp, auto,
+    ...(has(value, 'face') ? { face: value.face as ProductCaptureFace } : {}),
+    ...(has(value, 'faceConfidence') ? { faceConfidence: value.faceConfidence as number } : {}),
+    ...(has(value, 'productYaw') ? { productYaw: value.productYaw as number } : {}),
   };
 }
 

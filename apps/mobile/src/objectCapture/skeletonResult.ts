@@ -28,6 +28,14 @@ export interface SkeletonResult {
   declaredDisagrees: boolean;
   /** False when the fit reports a parameter on its bound or the judge's check failed (OC-12 §12.4). */
   templateMatch: boolean;
+  /**
+   * OC-12 §21.4, only after the server's fusion (a v3 phone's manifest): the view frames that aligned and that were left
+   * out, and the sides the cloud is too thin on that a sharp still's AI face shows ("seen, geometry estimated"; never the
+   * bottom, never also in `unseen`).
+   */
+  alignedFrames?: number;
+  droppedFrames?: number;
+  estimatedSides?: SkeletonSide[];
 }
 
 export type StepState = 'done' | 'current' | 'waiting' | 'failed';
@@ -59,12 +67,27 @@ export function sizeRows(result: Pick<SkeletonResult, 'fitted' | 'declared'>): S
   });
 }
 
-export type SideLabel = { side: SkeletonSide; kind: 'notShot' | 'againstWall' };
+export type SideLabel = { side: SkeletonSide; kind: 'notShot' | 'againstWall' | 'estimated' };
 
-/** R1: one label per side nobody shot; a side declared unseen against a wall says it was closed flat. */
-export function sideLabels(result: Pick<SkeletonResult, 'unseen' | 'declaredUnseen'>): SideLabel[] {
-  const sides = SKELETON_SIDES.filter((side) => result.unseen.includes(side) || result.declaredUnseen.includes(side));
-  return sides.map((side) => ({ side, kind: result.declaredUnseen.includes(side) ? 'againstWall' : 'notShot' }));
+/**
+ * R1: one label per side nobody shot; a side declared unseen against a wall says it was closed flat. OC-12 §21.5: a side
+ * whose geometry is estimated from a labelled still (`estimatedSides`) says "tahmini", never "çekilmedi".
+ */
+export function sideLabels(result: Pick<SkeletonResult, 'unseen' | 'declaredUnseen' | 'estimatedSides'>): SideLabel[] {
+  const estimated = result.estimatedSides ?? [];
+  const sides = SKELETON_SIDES.filter((side) => result.unseen.includes(side) || result.declaredUnseen.includes(side) || estimated.includes(side));
+  return sides.map((side) => ({ side, kind: result.declaredUnseen.includes(side) ? 'againstWall' : estimated.includes(side) && !result.unseen.includes(side) ? 'estimated' : 'notShot' }));
+}
+
+/**
+ * OC-12 §21.5: the preview button after a done result: always shown; enabled with the fitted model, else disabled with its
+ * reason: the template did not fit the sizes (our team looks), or too few stills aligned for a model.
+ */
+export type PreviewState = { enabled: true } | { enabled: false; reasonKey: string };
+export function previewState(result: Pick<SkeletonResult, 'stage' | 'templateMatch'>, hasModel: boolean): PreviewState | null {
+  if (result.stage !== 'done') return null;
+  if (hasModel) return { enabled: true };
+  return { enabled: false, reasonKey: result.templateMatch ? 'objectCapture.skeleton.previewWhy.notAligned' : 'objectCapture.skeleton.previewWhy.mismatch' };
 }
 
 /** The order an unseen side is asked for (Q1). */
@@ -119,9 +142,23 @@ export function parseSkeletonResult(value: unknown): SkeletonResult | null {
   if (typeof value.bottomVisible !== 'boolean' || typeof value.declaredDisagrees !== 'boolean' || typeof value.templateMatch !== 'boolean') return null;
   // §12.4: the sizes of a non-matching template are never sent; a run that is not done has none.
   if (fitted !== null && (!value.templateMatch || value.stage !== 'done')) return null;
+  // §21.4, optional: absent keys stay absent; a present key must be valid (null refused), as the server's reader.
+  const has = (key: string) => Object.prototype.hasOwnProperty.call(value, key);
+  const count = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0;
+  if (has('alignedFrames') && !count(value.alignedFrames)) return null;
+  if (has('droppedFrames') && !count(value.droppedFrames)) return null;
+  let estimatedSides: SkeletonSide[] | undefined;
+  if (has('estimatedSides')) {
+    const list = sides(value.estimatedSides);
+    if (!list || list.includes('bottom') || list.some((side) => unseen.includes(side))) return null;
+    estimatedSides = list;
+  }
   return {
     stage: value.stage, ...(value.stage === 'failed' ? { failedAt: value.failedAt as SkeletonStep } : {}), fitted, declared, unseen, declaredUnseen,
     bottomVisible: value.bottomVisible, declaredDisagrees: value.declaredDisagrees, templateMatch: value.templateMatch,
+    ...(has('alignedFrames') ? { alignedFrames: value.alignedFrames as number } : {}),
+    ...(has('droppedFrames') ? { droppedFrames: value.droppedFrames as number } : {}),
+    ...(estimatedSides ? { estimatedSides } : {}),
   };
 }
 

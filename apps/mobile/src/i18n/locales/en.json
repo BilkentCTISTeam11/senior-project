@@ -2648,7 +2648,11 @@
     "skeleton": {
       "steps": { "measured": "Measured", "parts": "Parts found", "material": "Materials", "check": "Check" },
       "stepState": { "done": "done", "current": "in progress", "waiting": "waiting", "failed": "failed" },
-      "resultTitle": "Your model is ready",
+      "resultTitle": "Template model built from its measurements",
+      "resultSubtitle": "{{template}} template, {{count}} stills",
+      "whatWasMade": "The AI named the product and guided the shots. The shape is the template fitted to the measured size, not a generated 3D model.",
+      "estimated": { "front": "Front seen, geometry estimated", "back": "Back seen, geometry estimated", "left": "Left side seen, geometry estimated", "right": "Right side seen, geometry estimated", "top": "Top seen, geometry estimated", "bottom": "Bottom seen, geometry estimated" },
+      "previewWhy": { "mismatch": "The template did not fit these sizes: our team will look", "notAligned": "Not enough stills could be aligned for a preview" },
       "sizeRow": "{{axis}}: {{fitted}} cm (you entered {{declared}} cm)",
       "sizeRowNoDeclared": "{{axis}}: {{fitted}} cm",
       "sizeOff": "Differs from the size you entered",
@@ -2679,6 +2683,20 @@
         "armchair": "Armchair / bergère"
       },
       "otherProduct": "Another product (sofa, table…)",
+      "turn": {
+        "modes": { "both": "Both", "walk": "I'll walk around it", "turn": "I'll turn the product" },
+        "actions": { "turn_left": "Turn the product to the left", "turn_right": "Turn the product to the right", "show_back": "Turn the product until its back faces us", "show_front": "Turn the product until its front faces us" },
+        "lower": { "turn_left": "turn the product to the left", "turn_right": "turn the product to the right", "show_back": "turn the product until its back faces us", "show_front": "turn the product until its front faces us" },
+        "missing": { "front": "its front is not in yet", "right": "its right side is not in yet", "back": "its back is not in yet", "left": "its left side is not in yet" },
+        "missingStart": { "front": "Front not in yet", "right": "Right side not in yet", "back": "Back not in yet", "left": "Left side not in yet" },
+        "turnLine": "{{action}}: {{reason}}",
+        "bothLine": "{{reason}}: walk around it or {{action}}"
+      },
+      "dial": {
+        "label": "Sides seen: {{seen}}. Missing: {{missing}}.",
+        "none": "none",
+        "sides": { "front": "front", "right": "right", "back": "back", "left": "left", "top": "top" }
+      },
       "otherProductNote": "The measured capture has no template for this product yet. Add it through the photo route, “Scan a product in 3D”, for now.",
       "size": "Size (cm, optional: where the AR lines start)",
       "width": "Width",

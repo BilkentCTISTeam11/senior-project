@@ -18,7 +18,8 @@ import {
 import { requestGuide, requestRecognise } from './captureAi';
 import {
   appendGuidedDiagnostics, captureGuidedStill, endGuidedCapture, guidedCaptureAvailable, guidedCaptureErrorMessage, prepareGuidedAiImage, resumeGuidedCapture,
-  setGuidedLine, setGuidedNotShot, setGuidedTemplate, setGuidedUnseen, startGuidedCapture, subscribeGuidedCapture, type GuidedCaptureForm,
+  setGuidedFrameLabel, setGuidedLine, setGuidedNotShot, setGuidedTemplate, setGuidedTurnMode, setGuidedUnseen, startGuidedCapture, subscribeGuidedCapture,
+  type GuidedCaptureForm,
   type GuidedCaptureResult,
 } from './guidedCapture';
 import { GuidedController, guidedErrorCode, type GuidedStart } from './guidedController';
@@ -113,7 +114,9 @@ function draftRunning(draft: ProductCaptureDraft): Running {
   return {
     start: { templateId: draft.templateId, templateConfirmed: draft.templateConfirmed, againstWall: draft.againstWall, bottomVisible: draft.bottomVisible,
       sizeConfirmed: draft.sizeConfirmed,
-      stills: draft.frames.map((f) => ({ index: f.index, role: f.role, sharpness: f.sharpness, mask: f.mask !== null, transform: f.transform })) },
+      // §21.2/§21.3: a stored still keeps its label and its turn-mode yaw.
+      stills: draft.frames.map((f) => ({ index: f.index, role: f.role, sharpness: f.sharpness, mask: f.mask !== null, transform: f.transform,
+        face: f.face ?? null, faceConfidence: f.faceConfidence ?? null, productYaw: f.productYaw ?? null })) },
     hints: draft.materialHints, declared: draft.declared,
   };
 }
@@ -137,6 +140,8 @@ export function GuidedCaptureScreen() {
   const measurement = useRef(0);
   // The measured capture, its preview model and whether the preview is open (the card's actions).
   const [measured, setMeasured] = useState<string | null>(null);
+  // §21.5: the measured capture's template and still count (the card's title).
+  const [measuredFacts, setMeasuredFacts] = useState<{ templateId: ProductCaptureTemplateId; frameCount: number } | null>(null);
   const [model, setModel] = useState<Uint8Array | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
   const appending = useRef(false);
@@ -166,9 +171,11 @@ export function GuidedCaptureScreen() {
     const id = ++measurement.current;
     const current = () => mounted.current && measurement.current === id;
     setSkeleton(runningSkeleton()); setSkeletonError(null); setMeasured(captureId); setModel(null); setPreviewOpen(false); setSubmitLine(null);
+    setMeasuredFacts(null);
     try {
       const manifest = await readProductDepthManifest(ownerKey, captureId);
       if (!manifest) throw new Error('MANIFEST_INVALID');
+      if (current()) setMeasuredFacts({ templateId: manifest.templateId, frameCount: manifest.frames.length });
       // §20.1: a capture finished before its template was confirmed (the placeholder still in its manifest) is not
       // measured: the fit needs the product's template. A manifest from before §20 has no flag and is measured.
       if (manifest.templateConfirmed === false) {
@@ -190,11 +197,12 @@ export function GuidedCaptureScreen() {
     setPhotoRoute(false);
     const controller = new GuidedController(running.start, {
       t: (key, options) => t(key, options), hints: running.hints, declared: running.declared, now: () => Date.now(),
-      setLine: (line, progress, notShotEnabled, choices) => { void setGuidedLine(line, progress, notShotEnabled, choices).catch(() => undefined); },
+      setLine: (line, progress, notShotEnabled, choices, dial) => { void setGuidedLine(line, progress, notShotEnabled, choices, dial ?? null).catch(() => undefined); },
       setNotShot: (targets) => setGuidedNotShot(targets), capture: (request) => captureGuidedStill(request),
       log: (fields) => appendGuidedDiagnostics(fields),
       setTemplate: (id) => setGuidedTemplate(id), setUnseen: (sides) => setGuidedUnseen(sides), end: (kind) => endGuidedCapture(kind),
       aiImage: (index) => prepareGuidedAiImage(index),
+      setTurnMode: (mode) => setGuidedTurnMode(mode), setFrameLabel: (index, face, confidence) => setGuidedFrameLabel(index, face, confidence),
       recognise: (images, hints, confirmedSize) => requestRecognise(images, hints, confirmedSize, aiLocale()),
       guideAi: (image, coverage, parts, product) => requestGuide(image, coverage, parts, product, aiLocale()),
     });
@@ -322,8 +330,8 @@ export function GuidedCaptureScreen() {
       {result && <Text testID="guided-result" maxFontSizeMultiplier={MAX_FONT_SCALE}>{result}</Text>}
       {photoRoute && <Text testID="guided-other-note" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>
         {t('objectCapture.guided.otherProductNote')}</Text>}
-      {skeleton && <SkeletonResultCard result={skeleton}
-        onPreview={model ? () => setPreviewOpen(true) : undefined}
+      {skeleton && <SkeletonResultCard result={skeleton} templateId={measuredFacts?.templateId ?? null} frameCount={measuredFacts?.frameCount ?? null}
+        hasModel={model !== null} onPreview={model ? () => setPreviewOpen(true) : undefined}
         onSubmit={skeleton.stage === 'done' && skeleton.templateMatch && measured && !submitting ? () => { void submitMeasured(); } : undefined}
         onRequest={appendSource && measured && singleRequest(skeleton)?.kind === 'photo' ? () => { void requestPhoto(); } : undefined} />}
       {previewOpen && model && <Card testID="skeleton-preview-view" style={{ gap: spacing[3], alignItems: 'center' }}>

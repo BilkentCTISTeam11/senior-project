@@ -242,13 +242,20 @@ describe('OC-12 S7 E6: the card on the guided screen', () => {
     expect(screen.queryByTestId('glb-preview')).toBeNull();
   });
 
-  it('no model (a non-matching or failed fit): no preview button', async () => {
+  // OC-12 §21.5: the button is always shown after a done result; without a model it is disabled, with its reason.
+  it('no model: the preview button is shown disabled with the reason, and a press opens nothing', async () => {
     jest.mocked(requireOptionalNativeModule).mockReturnValue(nativeModule());
     serve(() => answer(200, RESULT));
     const screen = await wrap();
     await fireEvent.press(screen.getByTestId('guided-start'));
     await waitFor(() => expect(screen.getByTestId('skeleton-title')).toBeTruthy());
-    expect(screen.queryByTestId('skeleton-preview')).toBeNull();
+    expect(screen.getByTestId('skeleton-preview').props.accessibilityState.disabled).toBe(true);
+    expect(screen.getByTestId('skeleton-preview-why').props.children).toBe('Önizleme için yeterli kare hizalanamadı');
+    await fireEvent.press(screen.getByTestId('skeleton-preview'));
+    expect(screen.queryByTestId('glb-preview')).toBeNull();
+    // The title says what was made, with the manifest's template and still count.
+    expect(screen.getByTestId('skeleton-title').props.children).toBe('Ölçülerinden şablon modeli kuruldu');
+    expect(screen.getByTestId('skeleton-subtitle').props.children).toMatch(/şablonu, \d+ kare$/);
   });
 
   it('one request: "Sağ yandan bir fotoğraf daha çek" appends to the measured capture and resumes it', async () => {

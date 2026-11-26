@@ -1,3 +1,4 @@
+import type { AiFace } from './captureAi';
 import type { ProductCaptureSide, ProductCaptureSize, ProductCaptureTemplateId } from './depthCapture';
 import { MIN_SHARPNESS } from './guidance';
 import { angleDelta, TEMPLATE_PARTS, VIEW_DISTANCE_FACTOR, type ShotStep } from './shotPlan';
@@ -10,6 +11,11 @@ import { angleDelta, TEMPLATE_PARTS, VIEW_DISTANCE_FACTOR, type ShotStep } from 
  *
  * Product frame (as ProductCaptureMath.swift): azimuth from the front axis (0 front, +90 the product's right, ±180 the
  * back), elevation above the box centre. A side's outward normal: front +z, back -z, right +x, left -x, top +y.
+ *
+ * OC-12 §21.2 (capture flow v3): a still's label (its manifest `face`) is the AI's face when its confidence is at least
+ * AI_FACE_MIN_CONFIDENCE, else the phone's own estimate (`phoneFace`: in turn mode the product-frame azimuth, in walk mode
+ * the world azimuth to the locked box), else `unknown`. The sides count by these labels; the geometric cone test is a
+ * second signal: when it disagrees with an AI label under AI_FACE_SURE_CONFIDENCE, the still counts for neither.
  */
 
 /** A side counts as seen when the direction from the box centre to the camera is within this angle of its outward normal. */
@@ -45,7 +51,24 @@ export type CoverageStill = {
   measuredSize: ProductCaptureSize | null;
   /** The guidance call's judgement of this still; null or absent when it did not answer. */
   ai?: { blurred: boolean; partsSeen: readonly string[] } | null;
+  /**
+   * §21.3: false when the product's turn at this still is not known (turn tracking on and the still did not align): its
+   * azimuth then says nothing (its distance and elevation still do). Absent: known.
+   */
+  azimuthKnown?: boolean;
+  /** §21.2: the AI's face for this still (from `recognise` or `guide`); null or absent without one. */
+  aiFace?: { face: AiFace; confidence: number } | null;
 };
+
+/** §21.2: an AI face counts as the still's label from this confidence, and against the geometry from AI_FACE_SURE_CONFIDENCE. */
+export const AI_FACE_MIN_CONFIDENCE = 0.6;
+export const AI_FACE_SURE_CONFIDENCE = 0.8;
+/** The phone's estimate names the top from this elevation (the top is then more of the still than any side). */
+export const TOP_FACE_ELEVATION_DEG = 50;
+
+export type LabelSource = 'ai' | 'phone' | 'unknown';
+/** A still's label: its face, the AI's confidence when the face is the AI's, and where it came from. */
+export type StillLabel = { face: AiFace; confidence: number | null; source: LabelSource };
 
 export type CoverageOptions = {
   againstWall: boolean;
@@ -97,12 +120,31 @@ export function stillCounts(still: CoverageStill): boolean {
   return Number.isFinite(still.sharpness) && still.sharpness >= MIN_SHARPNESS && still.ai?.blurred !== true;
 }
 
-/** The sides one still sees (§20.2): it counts, its mask is inside the frame and it stands 0.5-2.5 m from the box centre. */
-export function sidesOfStill(still: CoverageStill, bottomVisible: boolean): ProductCaptureSide[] {
+/**
+ * §21.2: the phone's own face for a still: the top from TOP_FACE_ELEVATION_DEG up, else the side whose quarter of the
+ * azimuth the camera stands in (front within ±45°, right 45-135°, ...). Null without a pose or with its azimuth unknown.
+ */
+export function phoneFace(still: Pick<CoverageStill, 'pose' | 'azimuthKnown'>): Exclude<AiFace, 'unknown'> | null {
   const pose = still.pose;
-  if (!stillCounts(still) || !still.maskInside || !pose) return [];
-  if (![pose.azimuth, pose.elevation, pose.distance].every(Number.isFinite)) return [];
-  if (pose.distance < SIDE_DISTANCE_M[0] || pose.distance > SIDE_DISTANCE_M[1]) return [];
+  if (!pose || still.azimuthKnown === false || ![pose.azimuth, pose.elevation].every(Number.isFinite)) return null;
+  if (pose.elevation >= TOP_FACE_ELEVATION_DEG) return 'top';
+  const a = angleDelta(pose.azimuth, 0);
+  if (Math.abs(a) <= 45) return 'front';
+  if (Math.abs(a) >= 135) return 'back';
+  return a > 0 ? 'right' : 'left';
+}
+
+/** §21.2: the AI's face when it is sure enough (and names a side), else the phone's estimate, else unknown. */
+export function stillLabel(still: Pick<CoverageStill, 'pose' | 'azimuthKnown' | 'aiFace'>): StillLabel {
+  const ai = still.aiFace;
+  if (ai && ai.face !== 'unknown' && ai.confidence >= AI_FACE_MIN_CONFIDENCE) return { face: ai.face, confidence: ai.confidence, source: 'ai' };
+  const phone = phoneFace(still);
+  return phone ? { face: phone, confidence: null, source: 'phone' } : { face: 'unknown', confidence: null, source: 'unknown' };
+}
+
+/** The cone test alone (§20.2): the sides within SIDE_MAX_ANGLE_DEG of the camera; null when the azimuth is not known. */
+function geometricSides(pose: CoveragePose, azimuthKnown: boolean, bottomVisible: boolean): ProductCaptureSide[] | null {
+  if (!azimuthKnown) return null;
   // The direction from the box centre to the camera (the side faces the camera), product frame.
   const az = rad(pose.azimuth), el = rad(pose.elevation);
   const toCamera = [Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)] as const;
@@ -115,6 +157,26 @@ export function sidesOfStill(still: CoverageStill, bottomVisible: boolean): Prod
   // The bottom has its own rule: from below the box centre by BOTTOM_MAX_ELEVATION_DEG, and only when it is visible.
   if (bottomVisible && pose.elevation <= BOTTOM_MAX_ELEVATION_DEG) sides.push('bottom');
   return sides;
+}
+
+/**
+ * The sides one still sees. It must count (sharp, not judged blurred), its mask must lie inside the frame and, with a
+ * pose, it must stand 0.5-2.5 m from the box centre (§20.2). Then (§21.2):
+ * - without an AI label (the phone's estimate is the cone test's own side): the cone test's sides;
+ * - with an AI label: the cone test's sides when they include it (a three-quarter still shows two), the label alone when
+ *   the azimuth is not known or the AI is sure (AI_FACE_SURE_CONFIDENCE), and nothing when a less sure label disagrees.
+ */
+export function sidesOfStill(still: CoverageStill, bottomVisible: boolean): ProductCaptureSide[] {
+  const pose = still.pose;
+  if (!stillCounts(still) || !still.maskInside) return [];
+  const label = stillLabel(still);
+  const ai = label.source === 'ai' ? (label.face as Exclude<AiFace, 'unknown'>) : null;
+  if (!pose || ![pose.elevation, pose.distance].every(Number.isFinite)) return ai ? [ai] : [];
+  if (pose.distance < SIDE_DISTANCE_M[0] || pose.distance > SIDE_DISTANCE_M[1]) return [];
+  const geometry = Number.isFinite(pose.azimuth) ? geometricSides(pose, still.azimuthKnown !== false, bottomVisible) : null;
+  if (!ai) return geometry ?? [];
+  if (geometry === null || geometry.includes(ai)) return geometry ?? [ai];
+  return (label.confidence ?? 0) >= AI_FACE_SURE_CONFIDENCE ? [ai] : [];
 }
 
 /** The sides the stop rule requires: front, left, right, top; the back unless against a wall; the bottom only when visible. */
@@ -239,26 +301,32 @@ const SIDE_VIEWS: Readonly<Record<ProductCaptureSide, { azimuth: number; elevati
 };
 
 /**
- * The manifest target a request's still is labelled with (the shared closed vocabulary, §12.3): front, side (left or
- * right), top; the back and the bottom have no target and are `manual`; a part is its detail close-up.
+ * The manifest target a request's still is labelled with (the shared closed vocabulary, §12.3): front, side, top, the
+ * opening's three-quarter, a part's detail close-up. §21.2: no view still is `manual` any more (the 20 s fallback and a
+ * manual press keep the request's target); the back and the bottom, which the vocabulary has no target for, are `side`
+ * (the server reads a target only against the role; the frame's `face` says which side it shows).
  */
-export function requestTarget(request: CoverageRequest): ShotStep['target'] | 'manual' {
+export function requestTarget(request: CoverageRequest): ShotStep['target'] {
   if ('opening' in request) return 'three_quarter';
   if ('part' in request) return 'closeup_detail';
   switch (request.side) {
     case 'front': return 'front';
-    case 'left': case 'right': return 'side';
     case 'top': return 'top';
-    default: return 'manual';
+    default: return 'side';
   }
 }
 
-/** The not-shot targets for sides that were skipped or never seen (the back and the bottom have none; see `requestTarget`). */
+/**
+ * The not-shot targets for sides that were skipped or never seen: front, side (left or right) and top. The back and the
+ * bottom have none of their own (`side` would say the left or right is missing), so they are labelled only through
+ * `declaredUnseen`.
+ */
 export function notShotTargetsOf(sides: readonly ProductCaptureSide[]): ShotStep['target'][] {
   const targets: ShotStep['target'][] = [];
   for (const side of sides) {
+    if (side === 'back' || side === 'bottom') continue;
     const target = requestTarget({ side });
-    if (target !== 'manual' && !targets.includes(target)) targets.push(target);
+    if (!targets.includes(target)) targets.push(target);
   }
   return targets;
 }
@@ -277,7 +345,7 @@ export function requestStep(request: CoverageRequest): ShotStep {
       distanceFactor: null };
   }
   const view = SIDE_VIEWS[request.side];
-  return { id: request.side, target: requestTarget(request) as ShotStep['target'], role: 'view', part: null, azimuth: view.azimuth,
+  return { id: request.side, target: requestTarget(request), role: 'view', part: null, azimuth: view.azimuth,
     elevation: view.elevation, distanceFactor: request.side === 'top' ? 1.2 : VIEW_DISTANCE_FACTOR, maxDistance: REQUEST_MAX_DISTANCE_M };
 }
 

@@ -2,6 +2,8 @@ import { requireOptionalNativeModule } from 'expo';
 import { Platform } from 'react-native';
 import i18n from '../i18n';
 import { productDepthCaptureEnabled, unsupportedError, type ProductCaptureSide, type ProductCaptureSize, type ProductCaptureTemplateId } from './depthCapture';
+import type { AiFace } from './captureAi';
+import type { TurnMode } from './guidance';
 import { guidedErrorCode } from './guidedController';
 
 /**
@@ -34,7 +36,17 @@ export type GuidedStill = {
    * Null when the host did not send them.
    */
   transform: number[] | null; maskMargin: number | null; measuredSize: ProductCaptureSize | null;
+  /**
+   * OC-12 §21.3: with the turn tracked, the still's own alignment to the reference (its yaw in radians, shift in m, RMS,
+   * inlier share, iterations, accepted); null without tracking or enough product points.
+   */
+  turn?: StillTurn | null;
 };
+export type StillTurn = { yaw: number; shiftX: number; shiftZ: number; rms: number | null; inliers: number; iterations: number; accepted: boolean };
+
+/** OC-12 §21.3: the dial of the five sides (front, right, back, left, top): seen (filled), missing (outlined), off (not required). */
+export type DialSide = 'front' | 'right' | 'back' | 'left' | 'top';
+export type DialState = Record<DialSide, 'seen' | 'missing' | 'off'> & { label: string };
 
 /**
  * The host's actions: its buttons, a tap on the product, a choice button JS put up (`choice`, with its id) and the AR
@@ -64,6 +76,9 @@ export type DiagnosticsValue = string | number | boolean;
  */
 type FlowModule = {
   setProductCaptureTemplate?(templateId: string): Promise<unknown>;
+  /** OC-12 §21: the start choice and a stored still's face label. */
+  setProductCaptureTurnMode?(mode: string): Promise<unknown>;
+  setProductCaptureFrameLabel?(index: number, face: string, confidence: number | null): Promise<unknown>;
   endProductCapture?(kind: string): Promise<unknown>;
   prepareProductCaptureAiImage?(index: number): Promise<unknown>;
   setProductCaptureUnseen?(sides: string[]): Promise<unknown>;
@@ -145,10 +160,29 @@ export function appendGuidedDiagnostics(fields: Record<string, DiagnosticsValue>
   void mod.appendProductCaptureDiagnostics(fields).catch(() => undefined);
 }
 
-/** The line, the progress, whether "Çekilmedi" works and the choice buttons (none: an empty list clears them). */
-export async function setGuidedLine(line: string, progress: string, notShotEnabled: boolean, choices: readonly GuidedChoice[] = []): Promise<void> {
+/**
+ * The line, the progress, whether "Çekilmedi" works, the choice buttons (none: an empty list clears them) and (§21.3) the
+ * dial of the five sides.
+ */
+export async function setGuidedLine(line: string, progress: string, notShotEnabled: boolean, choices: readonly GuidedChoice[] = [],
+  dial: DialState | null = null): Promise<void> {
   const shown = choices.filter((c) => GUIDED_CHOICE_ID.test(c.id) && c.label.trim() !== '').slice(0, MAX_GUIDED_CHOICES);
-  await native()?.setProductCaptureGuidance({ line, progress, notShotEnabled, choices: shown.map((c) => ({ id: c.id, label: c.label })) });
+  await native()?.setProductCaptureGuidance({ line, progress, notShotEnabled, choices: shown.map((c) => ({ id: c.id, label: c.label })),
+    ...(dial ? { dial: { ...dial } } : {}) });
+}
+
+/** OC-12 §21.3: the start choice into the host (it tracks the product's turn unless walking); false without the function. */
+export async function setGuidedTurnMode(mode: TurnMode): Promise<boolean> {
+  const mod = flow();
+  if (typeof mod?.setProductCaptureTurnMode !== 'function') return false;
+  return (await mod.setProductCaptureTurnMode(mode)) === true;
+}
+
+/** OC-12 §21.2: a stored still's label into its manifest frame (`face`, and `faceConfidence` for the AI's); false without the function. */
+export async function setGuidedFrameLabel(index: number, face: AiFace, confidence: number | null): Promise<boolean> {
+  const mod = flow();
+  if (typeof mod?.setProductCaptureFrameLabel !== 'function') return false;
+  return (await mod.setProductCaptureFrameLabel(index, face, confidence)) === true;
 }
 
 function flow(): FlowModule | null {
@@ -215,8 +249,16 @@ export async function captureGuidedStill(request: { target: string; role: 'view'
     depth: value.depth === true, mask: value.mask === true, sharpness: typeof value.sharpness === 'number' ? value.sharpness : 0,
     frameCount: Number.isInteger(value.frameCount) ? value.frameCount as number : 0,
     transform, maskMargin: typeof value.maskMargin === 'number' && Number.isFinite(value.maskMargin) ? value.maskMargin : null,
-    measuredSize: sizeOf(value.measuredSize),
+    measuredSize: sizeOf(value.measuredSize), turn: turnOf(value.turn),
   };
+}
+
+const finite = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n);
+function turnOf(value: unknown): StillTurn | null {
+  if (!isRecord(value) || ![value.yaw, value.shiftX, value.shiftZ, value.inliers].every(finite) || typeof value.accepted !== 'boolean'
+    || !Number.isInteger(value.iterations)) return null;
+  return { yaw: value.yaw as number, shiftX: value.shiftX as number, shiftZ: value.shiftZ as number, rms: finite(value.rms) ? value.rms : null,
+    inliers: value.inliers as number, iterations: value.iterations as number, accepted: value.accepted };
 }
 
 function sizeOf(value: unknown): ProductCaptureSize | null {

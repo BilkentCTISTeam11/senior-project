@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
-  aiTurnedOff, CaptureAiError, captureAiErrorCode, GUIDE_TIMEOUT_MS, parseGuideResponse, parseRecogniseResponse, RECOGNISE_TIMEOUT_MS, requestGuide,
-  requestRecognise,
+  aiReasonForLog, aiTurnedOff, CaptureAiError, captureAiErrorCode, GUIDE_TIMEOUT_MS, parseGuideResponse, parseRecogniseResponse, RECOGNISE_TIMEOUT_MS,
+  requestGuide, requestRecognise,
 } from '../objectCapture/captureAi';
 import { diagnosticsDetail, failureFacts, MAX_DETAIL_LENGTH } from '../objectCapture/xhrPost';
 import { fakeXhr, type FakeXhrRegistry } from '../test-utils/fakeXhr';
@@ -17,17 +17,20 @@ const FIXTURES = resolve(__dirname, '../../../../packages/photo-model/src/fit/__
 const fixture = (name: string) => JSON.parse(readFileSync(resolve(FIXTURES, name), 'utf8')) as Record<string, unknown>;
 const RECOGNISE = fixture('capture-ai-recognise.json') as { answers: Record<string, unknown>[]; response: Record<string, unknown> };
 const GUIDE = fixture('capture-ai-guide.json') as { answers: Record<string, unknown>[]; response: Record<string, unknown> };
-const INVALID = fixture('capture-ai.invalid.json') as Record<'recognise' | 'guide', { name: string; patch?: Record<string, unknown>; remove?: string; value?: unknown }[]>;
+const INVALID = fixture('capture-ai.invalid.json') as Record<'recognise' | 'guide', { name: string; patch?: Record<string, unknown>; remove?: string; value?: unknown; imageCount?: number }[]>;
 
 const envelope = (kind: 'recognise' | 'guide', value: unknown) => ({ kind, answer: value, usd: 0.0003, ms: 1200 });
 
 describe('parseRecogniseResponse', () => {
   it('reads the server\'s response and every fixture answer', () => {
+    // OC-12 §21.2: with one face per image sent (the server's response is for two images).
     expect(parseRecogniseResponse(RECOGNISE.response)).toEqual({
       answer: { product: 'Berjer', parts: ['leg', 'seat', 'cushion', 'back', 'arm'], template: 'armchair', confidence: 0.82,
-        reason: 'Upholstered bergère on four short wooden legs with a loose seat cushion and padded arms.' },
+        reason: 'Upholstered bergère on four short wooden legs with a loose seat cushion and padded arms.',
+        faces: [{ face: 'front', faceYawDeg: 0, faceConfidence: 0.92 }, { face: 'right', faceYawDeg: 42, faceConfidence: 0.71 }] },
       usd: 0.000318, ms: 1430,
     });
+    expect(parseRecogniseResponse(RECOGNISE.response, 2)?.answer.faces).toHaveLength(2);
     for (const value of RECOGNISE.answers) expect(parseRecogniseResponse(envelope('recognise', value))?.answer).toEqual(value);
     expect(parseRecogniseResponse(envelope('recognise', RECOGNISE.answers[2]))?.answer.template).toBe('none');
   });
@@ -37,7 +40,8 @@ describe('parseRecogniseResponse', () => {
     const base = { ...RECOGNISE.answers[0]! };
     if (c.remove) delete base[c.remove];
     const value = 'value' in c ? c.value : { ...base, ...c.patch };
-    expect(parseRecogniseResponse(envelope('recognise', value))).toBeNull();
+    // §21.2: a case with `imageCount` is read with that many images sent.
+    expect(parseRecogniseResponse(envelope('recognise', value), c.imageCount)).toBeNull();
   });
 
   it.each<[string, unknown]>([
@@ -55,23 +59,27 @@ describe('parseRecogniseResponse', () => {
   it.each(['202A', '202B', '202C', '202D', '202E', '2066', '2067', '2068', '2069'])('refuses a product name with the bidi control U+%s', (hex) => {
     const control = String.fromCharCode(parseInt(hex, 16));
     expect(parseRecogniseResponse(envelope('recognise', { ...RECOGNISE.answers[0], product: `Ber${control}jer` }))).toBeNull();
-    expect(parseGuideResponse(envelope('guide', { blurred: false, partsSeen: [], next: { side: 'top', reason: `üst${control}ten` } }))).toBeNull();
+    expect(parseGuideResponse(envelope('guide', { blurred: false, partsSeen: [], next: { side: 'top', reason: `üst${control}ten` }, face: 'top', faceYawDeg: 0,
+      faceConfidence: 0.9 }))).toBeNull();
   });
 });
 
 describe('parseGuideResponse', () => {
   it('reads the server\'s response and every fixture answer (the reason in `next`)', () => {
     expect(parseGuideResponse(GUIDE.response)).toEqual({ answer: { blurred: false, partsSeen: ['seat', 'cushion', 'arm', 'back'], next: { side: 'left' },
-      reason: 'The left side has not been seen yet.' },
+      reason: 'The left side has not been seen yet.', face: 'front', faceYawDeg: 3, faceConfidence: 0.9 },
       usd: 0.000196, ms: 980 });
+    // §21.2: every fixture answer's face is kept.
+    expect(GUIDE.answers.map((value) => parseGuideResponse(envelope('guide', value))?.answer.face)).toEqual(['front', 'back', 'unknown', 'left']);
     expect(GUIDE.answers.map((value) => parseGuideResponse(envelope('guide', value))?.answer.next))
       .toEqual([{ side: 'left' }, { part: 'leg' }, { side: 'front' }, null]);
     expect(parseGuideResponse(envelope('guide', GUIDE.answers[2]))?.answer.blurred).toBe(true);
   });
 
   it('keeps the reason of `next` and has none with no next', () => {
-    expect(parseGuideResponse(envelope('guide', { blurred: false, partsSeen: [], next: { part: 'arm', reason: 'Kolçak görünmedi.' } }))?.answer)
-      .toEqual({ blurred: false, partsSeen: [], next: { part: 'arm' }, reason: 'Kolçak görünmedi.' });
+    const face = { face: 'right', faceYawDeg: 85, faceConfidence: 0.7 } as const;
+    expect(parseGuideResponse(envelope('guide', { blurred: false, partsSeen: [], next: { part: 'arm', reason: 'Kolçak görünmedi.' }, ...face }))?.answer)
+      .toEqual({ blurred: false, partsSeen: [], next: { part: 'arm' }, reason: 'Kolçak görünmedi.', ...face });
     expect(parseGuideResponse(envelope('guide', GUIDE.answers[3]))?.answer.reason).toBeNull();
   });
 
@@ -83,9 +91,10 @@ describe('parseGuideResponse', () => {
   });
 
   it.each<[string, unknown]>([
-    ['a reason at the top (not the server\'s shape)', envelope('guide', { blurred: false, partsSeen: [], next: null, reason: 'x' })],
-    ['a duplicate part', envelope('guide', { blurred: false, partsSeen: ['arm', 'arm'], next: null })],
-    ['an unknown part to see next', envelope('guide', { blurred: false, partsSeen: [], next: { part: 'wheel', reason: 'x' } })],
+    ['a reason at the top (not the server\'s shape)', envelope('guide', { ...GUIDE.answers[3], reason: 'x' })],
+    ['a duplicate part', envelope('guide', { ...GUIDE.answers[3], partsSeen: ['arm', 'arm'] })],
+    ['an unknown part to see next', envelope('guide', { ...GUIDE.answers[3], next: { part: 'wheel', reason: 'x' } })],
+    ['a v2 answer without a face (§21.2: required)', envelope('guide', { blurred: false, partsSeen: [], next: null })],
     ['another kind', { ...GUIDE.response, kind: 'recognise' }],
   ])('refuses %s', (_name, value) => {
     expect(parseGuideResponse(value)).toBeNull();
@@ -96,6 +105,8 @@ describe('requestRecognise and requestGuide', () => {
   let xhr: FakeXhrRegistry;
   afterEach(() => xhr?.restore());
   const ok = (body: unknown) => () => ({ status: 200, body });
+  /** §21.2: a recognise answer with one face (one image sent). */
+  const ONE_FACE = envelope('recognise', RECOGNISE.answers[1]);
 
   it('posts through XMLHttpRequest: the request field first, then the images as {uri,name,type}, with the token; leaves an unconfirmed size out', async () => {
     xhr = fakeXhr(ok(RECOGNISE.response));
@@ -113,9 +124,20 @@ describe('requestRecognise and requestGuide', () => {
     expect(JSON.parse(request.parts[0]![1] as string)).toEqual({ kind: 'recognise', locale: 'tr', hints: { product: 'nebran deri' } });
     expect(request.parts.slice(1).map(([, part]) => part)).toEqual([{ uri: 'file:///c/000.ai.jpg', name: 'image-0.jpg', type: 'image/jpeg' },
       { uri: 'file:///c/001.ai.jpg', name: 'image-1.jpg', type: 'image/jpeg' }]);
+    xhr.restore();
+    xhr = fakeXhr(ok(ONE_FACE));
     await requestRecognise([{ uri: 'file:///a.jpg' }], {}, { width: 0.74, depth: 0.78, height: 0.96 }, 'en', { xhr: xhr.create, token: async () => 't' });
-    expect(JSON.parse(xhr.requests[1]!.parts[0]![1] as string)).toEqual({ kind: 'recognise', locale: 'en', hints: {},
+    expect(JSON.parse(xhr.requests[0]!.parts[0]![1] as string)).toEqual({ kind: 'recognise', locale: 'en', hints: {},
       confirmedSize: { width: 0.74, depth: 0.78, height: 0.96 } });
+  });
+
+  // OC-12 §21.2: one face per image sent, in their order; the server's two-face answer to one image is refused.
+  it('refuses an answer whose faces do not match the images sent', async () => {
+    xhr = fakeXhr(ok(RECOGNISE.response));
+    await expect(requestRecognise([{ uri: 'file:///a.jpg' }], {}, null, 'tr', { xhr: xhr.create, token: async () => 't' }))
+      .rejects.toEqual(new CaptureAiError('INVALID_RESPONSE', 200));
+    const two = await requestRecognise([{ uri: 'file:///a.jpg' }, { uri: 'file:///b.jpg' }], {}, null, 'tr', { xhr: xhr.create, token: async () => 't' });
+    expect(two.answer.faces.map((f) => f.face)).toEqual(['front', 'right']);
   });
 
   it('device test 2: never uses the global fetch (expo/fetch refuses {uri} parts)', async () => {
@@ -128,9 +150,9 @@ describe('requestRecognise and requestGuide', () => {
   });
 
   it('sends only hints the server takes (lower-case keys, one-line values, at most 8) and a confirmed size in its range', async () => {
-    xhr = fakeXhr(ok(RECOGNISE.response));
+    xhr = fakeXhr(ok(ONE_FACE));
     const many = Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`part_${'abcdefghij'[i]}`, 'oak']));
-    await requestRecognise([], { product: '  nebran deri ', Seat: 'x', leg2: 'y', back: '   ', arm: 'a\nb', ...many }, { width: 6, depth: 1, height: 1 }, 'tr',
+    await requestRecognise([{ uri: 'file:///a.jpg' }], { product: '  nebran deri ', Seat: 'x', leg2: 'y', back: '   ', arm: 'a\nb', ...many }, { width: 6, depth: 1, height: 1 }, 'tr',
       { xhr: xhr.create, token: async () => 't' });
     const sent = JSON.parse(xhr.requests[0]!.parts[0]![1] as string) as { hints: Record<string, string>; confirmedSize?: unknown };
     expect(sent.hints.product).toBe('nebran deri');
@@ -218,6 +240,17 @@ describe('device test 2: why the calls never reached the server', () => {
     const { convertFormDataAsync } = jest.requireActual<{ convertFormDataAsync(form: FormData): Promise<unknown> }>('expo/src/winter/fetch/convertFormData');
     const form = { entries: () => [['request', '{}'], ['images', { uri: 'file:///c/000.ai.jpg', name: 'image-0.jpg', type: 'image/jpeg' }]] } as unknown as FormData;
     await expect(convertFormDataAsync(form)).rejects.toThrow('Unsupported FormDataPart implementation');
+  });
+});
+
+describe('OC-12 §21.6: the answer\'s reason in the diagnostics', () => {
+  it('is its first 120 characters, trimmed; nothing when the native line would refuse it', () => {
+    expect(aiReasonForLog('Upholstered bergère on four short wooden legs.')).toBe('Upholstered bergère on four short wooden legs.');
+    expect(aiReasonForLog(`${'x'.repeat(119)} tail`)).toBe('x'.repeat(119));
+    expect(Array.from(aiReasonForLog('ğ'.repeat(200))!)).toHaveLength(120);
+    expect(aiReasonForLog(null)).toBeNull();
+    expect(aiReasonForLog('see https://example.com')).toBeNull();
+    expect(aiReasonForLog('Bearer abc')).toBeNull();
   });
 });
 

@@ -174,8 +174,8 @@ describe('device test 2: the 20 s fallback ("Buradan çek")', () => {
     tick(200); controller.onSignals(far);
     expect(lines().at(-1)).toBe('Ön henüz yok: buradan çek');
     tick(HOLD_MS); controller.onSignals(far);
-    // A view shot from here does not show its target: it is labelled `manual`.
-    expect(deps.capture).toHaveBeenCalledWith({ target: 'manual', role: 'view', part: null, auto: true });
+    // OC-12 §21.2: a view shot from here keeps its request's target (no `manual`); its face label says what it shows.
+    expect(deps.capture).toHaveBeenCalledWith({ target: 'front', role: 'view', part: null, auto: true });
     for (let i = 0; i < 4; i += 1) await new Promise((r) => setImmediate(r));
     // The front is still missing (the pose does not show it) but was tried: another side is asked first.
     expect(controller.coverage.missingSides).toContain('front');

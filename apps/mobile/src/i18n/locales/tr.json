@@ -2640,7 +2640,11 @@
     "skeleton": {
       "steps": { "measured": "Ölçüldü", "parts": "Parçalar çıkarıldı", "material": "Malzeme", "check": "Kontrol" },
       "stepState": { "done": "tamam", "current": "sürüyor", "waiting": "bekliyor", "failed": "olmadı" },
-      "resultTitle": "Modelin hazır",
+      "resultTitle": "Ölçülerinden şablon modeli kuruldu",
+      "resultSubtitle": "{{template}} şablonu, {{count}} kare",
+      "whatWasMade": "Ürünü yapay zekâ adlandırdı ve çekimi yönlendirdi. Şekil, ölçülen boyuta uydurulan şablondur; üretilmiş bir 3D model değildir.",
+      "estimated": { "front": "Önü görüldü, geometrisi tahmini", "back": "Arkası görüldü, geometrisi tahmini", "left": "Sol yanı görüldü, geometrisi tahmini", "right": "Sağ yanı görüldü, geometrisi tahmini", "top": "Üstü görüldü, geometrisi tahmini", "bottom": "Altı görüldü, geometrisi tahmini" },
+      "previewWhy": { "mismatch": "Şablon bu ölçülere uymadı: ekibimiz bakacak", "notAligned": "Önizleme için yeterli kare hizalanamadı" },
       "sizeRow": "{{axis}}: {{fitted}} cm (girdiğin: {{declared}} cm)",
       "sizeRowNoDeclared": "{{axis}}: {{fitted}} cm",
       "sizeOff": "Girdiğin ölçüden farklı",
@@ -2671,6 +2675,20 @@
         "armchair": "Koltuk / berjer"
       },
       "otherProduct": "Başka bir ürün (kanepe, masa…)",
+      "turn": {
+        "modes": { "both": "İkisi", "walk": "Etrafında dolaşacağım", "turn": "Ürünü çevireceğim" },
+        "actions": { "turn_left": "Ürünü sola çevir", "turn_right": "Ürünü sağa çevir", "show_back": "Ürünü bize arkasını dönecek kadar çevir", "show_front": "Ürünü önü bize bakacak kadar çevir" },
+        "lower": { "turn_left": "ürünü sola çevir", "turn_right": "ürünü sağa çevir", "show_back": "ürünü bize arkasını dönecek kadar çevir", "show_front": "ürünü önü bize bakacak kadar çevir" },
+        "missing": { "front": "önü henüz yok", "right": "sağ yanı henüz yok", "back": "arkası henüz yok", "left": "sol yanı henüz yok" },
+        "missingStart": { "front": "Önü henüz yok", "right": "Sağ yanı henüz yok", "back": "Arkası henüz yok", "left": "Sol yanı henüz yok" },
+        "turnLine": "{{action}}: {{reason}}",
+        "bothLine": "{{reason}}: etrafından dolaş ya da {{action}}"
+      },
+      "dial": {
+        "label": "Görülen yanlar: {{seen}}. Eksik: {{missing}}.",
+        "none": "yok",
+        "sides": { "front": "ön", "right": "sağ", "back": "arka", "left": "sol", "top": "üst" }
+      },
       "otherProductNote": "Ölçülü çekimin bu ürün için henüz bir şablonu yok. Bu ürünü şimdilik fotoğraflı yoldan, “Ürününü 3D tara” ile ekle.",
       "size": "Ölçü (cm, isteğe bağlı: AR çizgilerinin başlangıcı)",
       "width": "Genişlik",

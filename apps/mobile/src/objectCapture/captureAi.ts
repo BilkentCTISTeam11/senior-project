@@ -10,8 +10,13 @@ import { PRODUCT_CAPTURE_SIDES, PRODUCT_CAPTURE_TEMPLATES, type ProductCaptureSi
  * - `recognise`, after the first two view stills: the product's name, its parts and the template that models it.
  * - `guide`, after each later still: whether it was blurred, the parts it shows and the next view or part.
  * The answers are parsed strictly; anything else is an error, and on any error the phone uses its own rules (the AI is
- * never required to finish a capture). No image, answer or reason is ever logged (the diagnostics take the kind, the
- * outcome code, the time and the cost only).
+ * never required to finish a capture). No image is ever logged. OC-12 §21.6: the diagnostics line takes an answer's
+ * template, parts, confidence, faces and the first 120 characters of its reason (the model's text only, never the
+ * vendor's hint or product name).
+ *
+ * OC-12 §21.2 (capture flow v3): every answer names the product's face each still mostly shows (`face`: front, back,
+ * left, right, top or unknown, as a person facing the product's front names it), the camera's angle round the product from
+ * its front (`faceYawDeg`, -180…180) and its confidence (0-1): `guide` for its one still, `recognise` one per image sent.
  */
 
 /** The closed list of part roles an answer may name (the fit templates' roles and the armchair's cushion). */
@@ -19,6 +24,11 @@ export const AI_ROLES = ['runner', 'bend', 'upright', 'arm', 'seat', 'back', 'le
 export type AiRole = (typeof AI_ROLES)[number];
 export const AI_TEMPLATES = [...PRODUCT_CAPTURE_TEMPLATES, 'none'] as const;
 export type AiTemplate = (typeof AI_TEMPLATES)[number];
+/** §21.2: the faces an answer may name (no bottom: a person facing the front names what a still mostly shows). */
+export const AI_FACES = ['front', 'back', 'left', 'right', 'top', 'unknown'] as const;
+export type AiFace = (typeof AI_FACES)[number];
+/** One still's face: the side it mostly shows, the camera's angle round the product from its front (degrees) and the confidence. */
+export type AiFaceReading = { face: AiFace; faceYawDeg: number; faceConfidence: number };
 
 /** §20.1: the name call's deadline; §20.1.4: the guidance call's (after it, the phone's rules choose). */
 export const RECOGNISE_TIMEOUT_MS = 5000;
@@ -32,9 +42,10 @@ export const MAX_GUIDE_REASON = 120;
 export const AI_IMAGE_MAX_BYTES = 1024 * 1024;
 export const AI_IMAGE_MAX_EDGE = 1024;
 
-export type RecogniseAnswer = { product: string; parts: AiRole[]; template: AiTemplate; confidence: number; reason: string };
+/** `faces`: one per image sent, in the order sent. */
+export type RecogniseAnswer = { product: string; parts: AiRole[]; template: AiTemplate; confidence: number; reason: string; faces: AiFaceReading[] };
 export type GuideNext = { side: ProductCaptureSide } | { part: AiRole };
-export type GuideAnswer = { blurred: boolean; partsSeen: AiRole[]; next: GuideNext | null; reason: string | null };
+export type GuideAnswer = { blurred: boolean; partsSeen: AiRole[]; next: GuideNext | null; reason: string | null } & AiFaceReading;
 /** An answer with the server's measured cost (USD) and time (ms). */
 export type CaptureAiReply<T> = { answer: T; usd: number; ms: number };
 
@@ -106,6 +117,16 @@ function textOf(value: unknown, max: number): string | null {
   const trimmed = value.trim();
   return trimmed === '' ? null : trimmed;
 }
+/** §21.2: `{face, faceYawDeg, faceConfidence}` read from `value` (exactly those keys when `exact`); null otherwise. */
+function faceOf(value: Json, exact: boolean): AiFaceReading | null {
+  if (exact && !hasExactly(value, ['face', 'faceYawDeg', 'faceConfidence'])) return null;
+  const { face, faceYawDeg, faceConfidence } = value;
+  if (!oneOf(AI_FACES, face) || !isFiniteNumber(faceYawDeg) || faceYawDeg < -180 || faceYawDeg > 180) return null;
+  if (!isFiniteNumber(faceConfidence) || faceConfidence < 0 || faceConfidence > 1) return null;
+  return { face, faceYawDeg, faceConfidence };
+}
+/** The most images a recognise call sends (and so the most faces its answer has). */
+export const MAX_RECOGNISE_IMAGES = 2;
 function costOf(value: Json): { usd: number; ms: number } | null {
   return isFiniteNumber(value.usd) && value.usd >= 0 && isFiniteNumber(value.ms) && value.ms >= 0 ? { usd: value.usd, ms: value.ms } : null;
 }
@@ -113,37 +134,44 @@ function costOf(value: Json): { usd: number; ms: number } | null {
 /**
  * The 200 body of a `recognise` call: `{ kind: "recognise", answer, usd, ms }`. The answer is read by the same rules as
  * the server's `parseRecognition` (packages/photo-model/src/fit/capture-ai.ts): exactly `product` (1-40 characters, one
- * line), `parts` (distinct roles of the closed list), `template` (a capture template or "none"), `confidence` (0-1) and
- * `reason` (1-200 characters); anything else is null.
+ * line), `parts` (distinct roles of the closed list), `template` (a capture template or "none"), `confidence` (0-1),
+ * `reason` (1-200 characters) and `faces` (§21.2: 1-2 of exactly `{face, faceYawDeg, faceConfidence}`; with `imageCount`,
+ * the images sent, exactly that many, as the server's `parseRecognition(value, imageCount)`); anything else is null.
  */
-export function parseRecogniseResponse(value: unknown): CaptureAiReply<RecogniseAnswer> | null {
+export function parseRecogniseResponse(value: unknown, imageCount?: number): CaptureAiReply<RecogniseAnswer> | null {
   if (!isRecord(value) || value.kind !== 'recognise' || !isRecord(value.answer)) return null;
   const cost = costOf(value);
   const answer = value.answer;
-  if (!cost || !hasExactly(answer, ['product', 'parts', 'template', 'confidence', 'reason'])) return null;
+  if (!cost || !hasExactly(answer, ['product', 'parts', 'template', 'confidence', 'reason', 'faces'])) return null;
   const product = textOf(answer.product, MAX_PRODUCT_LENGTH);
   const reason = textOf(answer.reason, MAX_RECOGNISE_REASON);
   const roles = rolesOf(answer.parts);
   const { template, confidence } = answer;
   if (product === null || reason === null || !roles || !oneOf(AI_TEMPLATES, template)) return null;
   if (!isFiniteNumber(confidence) || confidence < 0 || confidence > 1) return null;
-  return { answer: { product, parts: roles, template, confidence, reason }, ...cost };
+  if (!Array.isArray(answer.faces) || answer.faces.length < 1 || answer.faces.length > MAX_RECOGNISE_IMAGES
+    || (imageCount !== undefined && answer.faces.length !== imageCount)) return null;
+  const faces = answer.faces.map((face) => (isRecord(face) ? faceOf(face, true) : null));
+  if (faces.some((face) => face === null)) return null;
+  return { answer: { product, parts: roles, template, confidence, reason, faces: faces as AiFaceReading[] }, ...cost };
 }
 
 /**
  * The 200 body of a `guide` call: `{ kind: "guide", answer, usd, ms }`, the answer read as the server's `parseGuidance`:
- * exactly `blurred`, `partsSeen` (distinct roles) and `next`, which is null or exactly `{side, reason}` or
- * `{part, reason}` (the reason 1-120 characters, kept as the answer's `reason`); anything else is null.
+ * exactly `blurred`, `partsSeen` (distinct roles), `next`, which is null or exactly `{side, reason}` or `{part, reason}`
+ * (the reason 1-120 characters, kept as the answer's `reason`), and §21.2's `face`, `faceYawDeg` and `faceConfidence`;
+ * anything else is null.
  */
 export function parseGuideResponse(value: unknown): CaptureAiReply<GuideAnswer> | null {
   if (!isRecord(value) || value.kind !== 'guide' || !isRecord(value.answer)) return null;
   const cost = costOf(value);
   const answer = value.answer;
-  if (!cost || !hasExactly(answer, ['blurred', 'partsSeen', 'next']) || typeof answer.blurred !== 'boolean') return null;
+  if (!cost || !hasExactly(answer, ['blurred', 'partsSeen', 'next', 'face', 'faceYawDeg', 'faceConfidence']) || typeof answer.blurred !== 'boolean') return null;
   const roles = rolesOf(answer.partsSeen);
-  if (!roles) return null;
+  const face = faceOf(answer, false);
+  if (!roles || !face) return null;
   const raw = answer.next;
-  if (raw === null) return { answer: { blurred: answer.blurred, partsSeen: roles, next: null, reason: null }, ...cost };
+  if (raw === null) return { answer: { blurred: answer.blurred, partsSeen: roles, next: null, reason: null, ...face }, ...cost };
   if (!isRecord(raw)) return null;
   const reason = textOf(raw.reason, MAX_GUIDE_REASON);
   if (reason === null) return null;
@@ -151,7 +179,7 @@ export function parseGuideResponse(value: unknown): CaptureAiReply<GuideAnswer> 
   if (hasExactly(raw, ['side', 'reason']) && oneOf(PRODUCT_CAPTURE_SIDES, raw.side)) next = { side: raw.side };
   else if (hasExactly(raw, ['part', 'reason']) && oneOf(AI_ROLES, raw.part)) next = { part: raw.part };
   if (!next) return null;
-  return { answer: { blurred: answer.blurred, partsSeen: roles, next, reason }, ...cost };
+  return { answer: { blurred: answer.blurred, partsSeen: roles, next, reason, ...face }, ...cost };
 }
 
 /** The server's range for a confirmed size, per axis (m); a size outside it is not sent. */
@@ -195,7 +223,9 @@ export async function requestRecognise(images: readonly AiImage[], hints: Record
   locale: AiLocale = 'tr', deps: CaptureAiDeps = defaultDeps()): Promise<CaptureAiReply<RecogniseAnswer>> {
   const request: RecogniseRequest = { kind: 'recognise', locale, hints: aiHints(hints),
     ...(confirmedSize && sizeFits(confirmedSize) ? { confirmedSize: { width: confirmedSize.width, depth: confirmedSize.depth, height: confirmedSize.height } } : {}) };
-  const reply = parseRecogniseResponse(await post(request, images.slice(0, 2), RECOGNISE_TIMEOUT_MS, deps));
+  const sent = images.slice(0, MAX_RECOGNISE_IMAGES);
+  // §21.2: one face per image sent, in their order.
+  const reply = parseRecogniseResponse(await post(request, sent, RECOGNISE_TIMEOUT_MS, deps), sent.length);
   if (!reply) throw new CaptureAiError('INVALID_RESPONSE', 200);
   return reply;
 }
@@ -208,6 +238,18 @@ export async function requestGuide(image: AiImage, coverage: GuideRequest['cover
   const reply = parseGuideResponse(await post(request, [image], GUIDE_TIMEOUT_MS, deps));
   if (!reply) throw new CaptureAiError('INVALID_RESPONSE', 200);
   return reply;
+}
+
+/**
+ * OC-12 §21.6: an answer's reason for the diagnostics line: its first 120 characters, trimmed (the native line refuses
+ * trailing white space), or null when nothing is left or when the native `detail` rule would refuse the whole line (a URL
+ * or a bearer token; control characters never pass the answer's reader).
+ */
+export const AI_REASON_LOG_LENGTH = 120;
+export function aiReasonForLog(reason: string | null): string | null {
+  if (!reason) return null;
+  const cut = Array.from(reason).slice(0, AI_REASON_LOG_LENGTH).join('').trim();
+  return cut === '' || cut.includes('://') || /bearer\s+\S/i.test(cut) ? null : cut;
 }
 
 /** An error's code for the line and the diagnostics (an upper-case word), else `UNKNOWN`. */
