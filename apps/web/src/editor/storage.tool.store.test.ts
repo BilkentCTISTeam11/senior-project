@@ -3,7 +3,7 @@ import { configuredItemProblem } from '@keyif/scene-engine';
 import { emptyScene, isStorageModuleType, type PlacedItem } from '@keyif/scene-schema';
 import { useEditorStore } from './editor.store';
 import { STORAGE_LINE_SLUG } from './kitchen';
-import { STORAGE_PRESET_KEYS, STORAGE_PRESETS, type StorageDraft, type StoragePresetKey } from './storage';
+import { creationPresetsFor, STORAGE_PRESET_KEYS, STORAGE_PRESETS, type StorageDraft, type StoragePresetKey } from './storage';
 import { PERF_RUNS_ROOM } from './three/cabinetTestKit';
 import { STORAGE_LINE_ID, STORAGE_LINE_JSON, storageCatalog, storageProducts, storageProductId } from './three/storageTestKit';
 
@@ -71,6 +71,79 @@ describe('presets and the plan (wall pick -> plan -> items)', () => {
     expect(s().createStorage(draft('bookcase')).ok).toBe(true);
     const plan = s().previewStorage(draft('bookcase'));
     expect('refused' in plan || plan.members.length === 0 || plan.warnings.length > 0).toBe(true);
+  });
+});
+
+describe('the creation flow\'s interior preset (09m1)', () => {
+  const kinds = (i: PlacedItem) => i.config!.interior?.bays.flatMap((b) => b.zones.map((z) => z.kind));
+
+  it('"standard" and an absent preset leave the template interior alone', () => {
+    const base = s().previewStorage(draft('wardrobe-hinged'));
+    const std = s().previewStorage(draft('wardrobe-hinged', { interiorPreset: 'standard' }));
+    expect(std).toEqual(base);
+  });
+
+  it('createStorage puts the preset in every bay of every module (a long hang: HANG-only), in one undo step', () => {
+    const r = s().createStorage(draft('wardrobe-hinged', { interiorPreset: 'longHang' }));
+    expect(r.ok && r.presetSkipped).toBeFalsy();
+    expect(mains().length).toBeGreaterThan(1);
+    for (const i of mains()) {
+      expect(kinds(i)!.length).toBeGreaterThan(0);
+      expect(kinds(i)!.every((k) => k === 'HANG')).toBe(true);
+      expect(configuredItemProblem({ productId: i.productId, config: i.config! }, s().templates)).toBeNull();
+    }
+    expect(s().past).toHaveLength(1);
+    expect(s().validation!.issues.filter((i) => i.severity === 'BLOCK')).toEqual([]);
+    s().undo();
+    expect(members()).toEqual([]);
+    expect(s().scene!.kitchenRuns ?? []).toEqual([]);
+  });
+
+  it('the ghost previews the same interior that gets built', () => {
+    const plan = s().previewStorage(draft('wardrobe-hinged', { interiorPreset: 'doubleHang' }));
+    if ('refused' in plan) throw new Error('refused');
+    const previewed = plan.members.filter((m) => m.role === 'main').map((m) => m.config.interior);
+    expect(previewed.every((i) => i?.bays.every((b) => b.zones.length === 2 && b.zones.every((z) => z.kind === 'HANG')))).toBe(true);
+    s().createStorage(draft('wardrobe-hinged', { interiorPreset: 'doubleHang' }));
+    expect(mains().map((i) => i.config!.interior)).toEqual(previewed);
+  });
+
+  it('a module that refuses the preset keeps its own interior and is counted', () => {
+    // A bookcase offers no hanging zone: every main refuses "longHang".
+    const r = s().createStorage(draft('bookcase', { interiorPreset: 'longHang' }));
+    expect(r.ok).toBe(true);
+    expect(r.ok && r.presetSkipped).toBe(mains().length);
+    for (const i of mains()) expect(kinds(i)).not.toContain('HANG');
+    expect(s().past).toHaveLength(1);
+  });
+
+  it('a bookcase takes its own preset (shelves refitted to the clear height) and counts nothing skipped', () => {
+    const before = s().previewStorage(draft('bookcase'));
+    if ('refused' in before) throw new Error('refused');
+    const r = s().createStorage(draft('bookcase', { interiorPreset: 'bookcase' }));
+    expect(r.ok && r.presetSkipped).toBeFalsy();
+    for (const i of mains()) expect(i.config!.interior!.bays.every((b) => b.zones.length === 1 && b.zones[0]!.kind === 'SHELVES' && b.zones[0]!.front === 'OPEN')).toBe(true);
+  });
+
+  it('step 3 offers "standard" and the presets a planned module takes (a bookcase refuses the doors preset on this line)', () => {
+    const cards = (key: StoragePresetKey) => {
+      const plan = s().previewStorage(draft(key));
+      if ('refused' in plan) throw new Error('refused');
+      return creationPresetsFor(STORAGE_PRESETS[key].family, plan.members, (id) => templates.get(id));
+    };
+    expect(cards('wardrobe-hinged')).toEqual(['standard', 'longHang', 'doubleHang', 'drawersHang', 'shelves']);
+    expect(cards('bookcase')).toEqual(['standard', 'bookcase']);
+    expect(cards('tv')).toEqual(['standard']);
+  });
+
+  it('the guards stand: a read-only design and a missing storage flag refuse, writing nothing', () => {
+    useEditorStore.setState({ readOnly: true });
+    expect(s().createStorage(draft('wardrobe-hinged', { interiorPreset: 'longHang' })).ok).toBe(false);
+    useEditorStore.setState({ readOnly: false });
+    load({ furniture: true, storage: false });
+    expect(s().createStorage(draft('wardrobe-hinged', { interiorPreset: 'longHang' })).ok).toBe(false);
+    expect(s().scene!.kitchenRuns ?? []).toEqual([]);
+    expect(s().past).toHaveLength(0);
   });
 });
 

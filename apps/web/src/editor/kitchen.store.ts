@@ -50,7 +50,7 @@ import type { KitchenPickerTarget } from './kitchenPickerData';
 import { applyLook, applyRunParts, isRefusal, lookOfItems, membersOfRun, neighbourFor, neighbourHeight, reconfigure, round4, runIdsOf } from './kitchenLook';
 import type { EditorProduct } from './editor.api';
 import type { EditorState } from './editor.store';
-import { applyStorageRun, availablePresets, fitInteriorOf, STORAGE_PRESETS, storageTemplateCandidates, type StorageDraft, type StorageRunPatch } from './storage';
+import { applyCreationPreset, applyStorageRun, availablePresets, fitInteriorOf, STORAGE_PRESETS, storageTemplateCandidates, type StorageDraft, type StorageRunPatch } from './storage';
 import {
   KITCHEN_LINE_SLUG,
   STORAGE_LINE_SLUG,
@@ -706,7 +706,8 @@ export function createKitchenSlice(set: SetState, get: () => EditorState, deps: 
   };
 
   /** CV3-09h: the plan of a storage draft. A wall too long for the main template tries the wide one; the plan that fills most wins. */
-  const planStorageDraft = (e: Env, draft: StorageDraft, newId?: (kind: 'run' | 'item') => string): StoragePlan | StoragePlanRefusal => {
+  /** `skipped` (09m1): how many modules could not take `draft.interiorPreset` and kept their own interior. */
+  const planStorageDraft = (e: Env, draft: StorageDraft, newId?: (kind: 'run' | 'item') => string, skipped?: { count: number }): StoragePlan | StoragePlanRefusal => {
     const spec = STORAGE_PRESETS[draft.preset];
     const candidates = storageTemplateCandidates(draft.preset, get().storageCatalog.seedKeys);
     let best: { plan: StoragePlan | StoragePlanRefusal; filled: number } | null = null;
@@ -721,7 +722,11 @@ export function createKitchenSlice(set: SetState, get: () => EditorState, deps: 
       const filled = 'refused' in plan ? -1 : plan.members.filter((m) => m.role === 'main').reduce((sum, m) => sum + m.config.width, 0);
       if (!best || filled > best.filled) best = { plan, filled };
     }
-    return best?.plan ?? { refused: 'unavailable' };
+    if (!best) return { refused: 'unavailable' };
+    if ('refused' in best.plan) return best.plan;
+    const withPreset = applyCreationPreset(best.plan.members, (id) => e.templates.get(id), draft.interiorPreset);
+    if (skipped) skipped.count = withPreset.skipped;
+    return { ...best.plan, members: withPreset.members };
   };
 
   return {
@@ -783,13 +788,15 @@ export function createKitchenSlice(set: SetState, get: () => EditorState, deps: 
     createStorage: (draft, limit) => {
       const e = env();
       if (!storageEnabled() || !e) return fail(RUN_LOCKED);
-      const plan = planStorageDraft(e, draft, idGen());
+      const skipped = { count: 0 };
+      const plan = planStorageDraft(e, draft, idGen(), skipped);
       if ('refused' in plan) return failWith(planRefusal(plan));
+      // One commit for the run, its modules and the chosen interior: one undo step.
       const r = commitRun(
         (scene) => addMembers(e, { ...scene, kitchenRuns: [...(scene.kitchenRuns ?? []), ...plan.runs] }, plan.runs, plan.members),
         { limit },
       );
-      return r.ok ? { ...r, ids: plan.runs.map((x) => x.id) } : r;
+      return r.ok ? { ...r, ids: plan.runs.map((x) => x.id), ...(skipped.count ? { presetSkipped: skipped.count } : {}) } : r;
     },
 
     setStorageRun: (runId, patch, options = {}) => {

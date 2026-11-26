@@ -49,6 +49,8 @@ export type RunActionResult =
       warnings?: KitchenPlanWarning[];
       /** `setLook`: members left unchanged because the finish does not resolve for them (`resolveConfig`). */
       lookSkipped?: number;
+      /** `createStorage` (09m1): modules that could not take the chosen interior preset and kept the template's own. */
+      presetSkipped?: number;
       /** `fillRun`: stretches nothing fits in (run `t`). */
       free?: { t0: number; t1: number }[];
       /** Items the action removes beyond its own target (guests, a partner's corner module), for a confirm. */

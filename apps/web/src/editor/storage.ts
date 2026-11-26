@@ -20,6 +20,7 @@ import { isStorageModuleType, type KitchenRunWallRef, type PlacedItem, type Plac
 import type { RoomDocument } from '@keyif/scene-schema';
 import { isRefusal, membersOfRun, reconfigure } from './kitchenLook';
 import type { RunRefusal } from './kitchen';
+import { applyPresetToAll, interiorViewOf, type BayPreset } from './storageInterior';
 
 /** CV3-09 §7.2 step 1 (and the hub cards): the presets of the tool. */
 export const STORAGE_PRESET_KEYS = ['wardrobe-hinged', 'wardrobe-sliding', 'wardrobe-open', 'bookcase', 'tv', 'vestiyer'] as const;
@@ -60,6 +61,50 @@ export interface StorageDraft {
   picks: KitchenRunWallRef[];
   height?: number | 'ceiling';
   look?: Partial<Record<StorageLookKind, string>>;
+  /** 09m1 (web only, never persisted): the interior the creation flow's step 3 chose, put in every bay of every module; absent = `'standard'` (the template's own). */
+  interiorPreset?: CreationPreset;
+}
+
+/** An interior card of the creation flow: the template's own interior, or a bay preset. */
+export type CreationPreset = BayPreset | 'standard';
+
+/** The bay presets each family's step 3 offers after "standard" (a card shows only when the main template accepts it, see `creationPresetsFor`). */
+export const CREATION_PRESETS: Readonly<Record<StorageFamily, readonly BayPreset[]>> = {
+  wardrobe: ['longHang', 'doubleHang', 'drawersHang', 'shelves'],
+  bookcase: ['bookcase', 'bookcaseDoors'],
+  vestiyer: ['longHang', 'doubleHang', 'shelves'],
+  tv: [],
+};
+
+interface PlannedLike {
+  productId: string;
+  config: PlacedItemConfig;
+}
+
+/**
+ * The plan's members with `preset` in every bay of every module that carries an interior (`createStorage` and the ghost both go through
+ * this, so the preview is what gets built). A member that refuses the preset (the template's kinds, a zone cap, an interior that does not
+ * resolve at its size) keeps its own interior and is counted. `'standard'` changes nothing.
+ */
+export function applyCreationPreset<M extends PlannedLike>(
+  members: readonly M[],
+  entryOf: (productId: string) => TemplateCatalogEntry | undefined,
+  preset: CreationPreset | undefined,
+): { members: M[]; skipped: number } {
+  if (!preset || preset === 'standard') return { members: [...members], skipped: 0 };
+  let skipped = 0;
+  const next = members.map((m) => {
+    const entry = entryOf(m.productId);
+    const view = entry ? interiorViewOf(m.config, entry) : null;
+    if (!entry || !view) return m;
+    const edit = applyPresetToAll(view.interior, preset, view.ctx);
+    if (!edit.ok || !interiorViewOf(m.config, entry, edit.interior)?.resolved) {
+      skipped++;
+      return m;
+    }
+    return { ...m, config: { ...m.config, interior: edit.interior } };
+  });
+  return { members: next, skipped };
 }
 
 /** Template candidates of a preset by the line's seed keys (`seedKeys`: product id -> seed key): the long-wall template second. */
@@ -290,4 +335,20 @@ export function runFitsCeiling(scene: SceneDocument, room: RoomDocument, templat
     const fitted = fitToCeiling(entry, i.config!, headroomFor(payload, headroom));
     return 'config' in fitted && Math.abs(fitted.config.height - i.config!.height) < EPS && fitted.config.options.topBox === i.config!.options.topBox;
   });
+}
+
+/**
+ * The cards of step 3: "standard" first, then the family's presets that at least one planned module takes (the template's kinds, the zone
+ * limit and the module's size decide: a preset every module refuses is not shown, so no card leads to "left standard").
+ */
+export function creationPresetsFor<M extends PlannedLike>(
+  family: StorageFamily,
+  members: readonly M[],
+  entryOf: (productId: string) => TemplateCatalogEntry | undefined,
+): CreationPreset[] {
+  const withInterior = members.filter((m) => {
+    const entry = entryOf(m.productId);
+    return !!entry && !!interiorViewOf(m.config, entry);
+  });
+  return ['standard', ...CREATION_PRESETS[family].filter((p) => withInterior.length > 0 && applyCreationPreset(withInterior, entryOf, p).skipped < withInterior.length)];
 }
