@@ -14,10 +14,20 @@
  * - A fit with a parameter on its bound (`boundSaturated`, §12.4) is "template does not match": `fitted: null`.
  * - The bottom is never in `unseen` in v1 (the templates stand on the floor and the plan has no bottom view).
  * - Synchronous: `done`, or `failed` at the step it failed at.
+ * - §21.4 (flow v3): a manifest with `face` or `productYaw` on a view frame is a v3 phone's. When a view frame carries
+ *   a `productYaw` (the phone tracked a turned product), the view frames are fused first (`fusion.ts`: each aligned to
+ *   the first by a floor-plane ICP, the others left out). Without any `productYaw` (a walk around the product) the
+ *   frames keep the phone's world poses, as before, and all count as aligned: a walk's views from opposite sides share
+ *   too little of the footprint to be aligned to each other (measured: 0 % overlap between the front and back stills of
+ *   the synthetic cabinet), while ARKit already placed them. Fewer than `SKELETON_MIN_ALIGNED_FRAMES` aligned is
+ *   `failed` at `measured`. A v3 result carries `alignedFrames`, `droppedFrames` and (when done) `estimatedSides`. A
+ *   manifest without those fields (older phones) is read exactly as before and its result has none of the three keys.
  */
-import { captureDepthFrames, type CaptureFileBytes, type CaptureManifest, type CaptureSide, type CaptureTemplateId } from './capture.js';
-import { productCloud, type DepthFrame, type ProductCloud } from './depth.js';
+import { captureDepthFrames, type CaptureFace, type CaptureFileBytes, type CaptureFrame, type CaptureManifest, type CaptureSide, type CaptureTemplateId } from './capture.js';
+import { cameraPose, isolateProduct, productCloud, toProductFrame, type DepthFrame, type ProductCloud } from './depth.js';
 import { fit, type FitReport } from './fit.js';
+import { fuseFrames, type Fusion } from './fusion.js';
+import type { FitVec3 } from './primitives.js';
 import type { FitTemplateId } from './templates.js';
 
 export const SKELETON_STAGES = ['measured', 'parts', 'material', 'check', 'done', 'failed'] as const;
@@ -39,6 +49,14 @@ export interface SkeletonResult {
   bottomVisible: boolean;
   declaredDisagrees: boolean;
   templateMatch: boolean;
+  /** §21.4, only after a fusion: the view frames with depth that aligned (the first included) and that were left out. */
+  alignedFrames?: number;
+  droppedFrames?: number;
+  /**
+   * §21.4, only on a done fused run: sides the cloud is too thin on (so not in `unseen`) but a sharp still labels with
+   * the AI's face at confidence ≥ 0.6: seen, geometry estimated. Never `bottom`, never also in `unseen`.
+   */
+  estimatedSides?: CaptureSide[];
 }
 
 export const SKELETON_TEMPLATE: Readonly<Record<CaptureTemplateId, FitTemplateId>> = {
@@ -62,6 +80,11 @@ export const SKELETON_MAX_FRAME_DEPTH_PIXELS = 256 * 192;
  * instead (every 2nd or 3rd) broke the product's isolation (2 cm voxels lose their neighbours; measured in the S7 tests).
  */
 export const SKELETON_MAX_PROJECTED_PIXELS = 12 * 256 * 192;
+/** §21.4: a fused capture needs this many aligned view frames (the first included). */
+export const SKELETON_MIN_ALIGNED_FRAMES = 3;
+/** §21.2/§21.4: an AI face label counts from this confidence, on a still at least this sharp (the phone's MIN_SHARPNESS). */
+export const SKELETON_MIN_FACE_CONFIDENCE = 0.6;
+export const SKELETON_MIN_SHARPNESS = 100;
 
 /**
  * A depth or confidence file whose length does not match the size the manifest gives it (`DEPTH_INVALID`), or a depth
@@ -94,6 +117,10 @@ export interface SkeletonRun {
   pointCount: number;
   /** The depth frames the cloud was made from (`skeletonFramesWithin`). */
   framesUsed: number;
+  /** §21.4: the fusion, when it ran (poses and alignments, for logs and tests). */
+  fusion?: Fusion;
+  /** Why a run failed, for the log (never sent to the vendor). */
+  reason?: string;
 }
 
 /** Test seam: the fit to run (default `fit`). */
@@ -102,6 +129,35 @@ export interface SkeletonDeps {
 }
 
 const SIDES: readonly CaptureSide[] = ['front', 'back', 'left', 'right', 'top', 'bottom'];
+/** §21.2: a horizontal face's camera angle around the product from its front (degrees, +90 the product's right). */
+const FACE_YAW_DEG: Readonly<Partial<Record<CaptureFace, number>>> = { front: 0, right: 90, back: 180, left: -90 };
+const labelled = (frame: CaptureFrame) => frame.face !== undefined && frame.face !== 'unknown'
+  && (frame.faceConfidence ?? 0) >= SKELETON_MIN_FACE_CONFIDENCE && frame.sharpness >= SKELETON_MIN_SHARPNESS;
+
+/**
+ * §21.4: the fused product's front, as a world direction (x, z): from the aligned frames the AI labelled front, right,
+ * back or left (each camera's direction turned back by its face's angle), else the first view frame's camera (the plan
+ * starts at the front). The cameras' summed directions of `toProductFrame` would point beside a product turned in front
+ * of a phone that stayed.
+ */
+function fusedFront(fusion: Fusion, frameAt: (position: number) => CaptureFrame, mean: { x: number; z: number }): { x: number; z: number } {
+  const towards = (camera: FitVec3) => {
+    const dx = camera.x - mean.x, dz = camera.z - mean.z, l = Math.hypot(dx, dz) || 1;
+    return { x: dx / l, z: dz / l };
+  };
+  let x = 0, z = 0;
+  for (const aligned of fusion.aligned) {
+    const frame = frameAt(aligned.position);
+    const angle = frame.face === undefined ? undefined : FACE_YAW_DEG[frame.face];
+    if (angle === undefined || !labelled(frame)) continue;
+    // The camera sits at the face's angle from the front: turn its direction back by that angle (R_y(−angle)).
+    const d = towards(aligned.camera), a = (-angle * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a);
+    x += d.x * c + d.z * s;
+    z += -d.x * s + d.z * c;
+  }
+  if (Math.hypot(x, z) > 1e-6) return { x, z };
+  return towards(fusion.aligned[0]!.camera);
+}
 
 function extent(cloud: ProductCloud): SkeletonSize | null {
   let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity, maxY = -Infinity;
@@ -122,51 +178,89 @@ export function skeletonResultOf(manifest: CaptureManifest, bytes: CaptureFileBy
     bottomVisible: manifest.bottomVisible, declaredDisagrees: false, templateMatch: true,
   };
   let framesUsed = 0;
-  const failed = (failedAt: SkeletonStep, pointCount = 0, report: FitReport | null = null): SkeletonRun =>
-    ({ result: { stage: 'failed', failedAt, ...base }, report, pointCount, framesUsed });
+  let fusion: Fusion | undefined;
+  let counted: { alignedFrames: number; droppedFrames: number } | undefined;
+  const counts = () => counted ?? {};
+  const failed = (failedAt: SkeletonStep, pointCount = 0, report: FitReport | null = null, reason?: string): SkeletonRun =>
+    ({ result: { stage: 'failed', failedAt, ...base, ...counts() }, report, pointCount, framesUsed, ...(fusion ? { fusion } : {}), ...(reason ? { reason } : {}) });
 
   const views = { ...manifest, frames: manifest.frames.filter((frame) => frame.role === 'view') };
   const large = views.frames.find((frame) => frame.depth && frame.depth.width * frame.depth.height > SKELETON_MAX_FRAME_DEPTH_PIXELS);
   if (large) throw new CaptureDepthError(`${large.depth!.file} is larger than ${SKELETON_MAX_FRAME_DEPTH_PIXELS} pixels`, 'DEPTH_TOO_LARGE');
-  let frames: DepthFrame[];
+  let entries: { index: number; frame: DepthFrame }[];
   try {
-    frames = captureDepthFrames(views, bytes).map((entry) => entry.frame);
+    entries = captureDepthFrames(views, bytes);
   } catch (error) {
     throw new CaptureDepthError(error instanceof Error ? error.message : 'A depth file is invalid');
   }
-  if (frames.length === 0) return failed('measured');
-  framesUsed = skeletonFramesWithin(frames.map((frame) => frame.depthWidth * frame.depthHeight));
-  frames = frames.slice(0, framesUsed);
+  if (entries.length === 0) return failed('measured', 0, null, 'no view frame with depth');
+  framesUsed = skeletonFramesWithin(entries.map((entry) => entry.frame.depthWidth * entry.frame.depthHeight));
+  entries = entries.slice(0, framesUsed);
+  const frames = entries.map((entry) => entry.frame);
+  const declaredFootprint = manifest.declared ? { width: manifest.declared.width, depth: manifest.declared.depth } : undefined;
+  // §21.4: a v3 phone's manifest (a face label or a turn-mode yaw on a view frame); fused when a yaw was tracked.
+  const v3 = views.frames.some((frame) => frame.face !== undefined || frame.productYaw !== undefined);
+  const tracked = views.frames.some((frame) => frame.productYaw !== undefined);
+  const byIndex = new Map(manifest.frames.map((frame) => [frame.index, frame]));
+  const frameAt = (position: number) => byIndex.get(entries[position]!.index)!;
 
   let cloud: ProductCloud;
   try {
-    cloud = productCloud(frames, 1, manifest.declared ? { width: manifest.declared.width, depth: manifest.declared.depth } : undefined);
+    if (v3 && !tracked) {
+      counted = { alignedFrames: frames.length, droppedFrames: 0 };
+      if (frames.length < SKELETON_MIN_ALIGNED_FRAMES) return failed('measured', 0, null, `${frames.length} view frames with depth, ${SKELETON_MIN_ALIGNED_FRAMES} needed`);
+    }
+    if (tracked) {
+      fusion = fuseFrames(entries.map((entry) => ({ frame: entry.frame, productYaw: byIndex.get(entry.index)!.productYaw })),
+        manifest.box ? { x: manifest.box.centre[0], z: manifest.box.centre[2] } : null);
+      counted = { alignedFrames: fusion.aligned.length, droppedFrames: fusion.dropped.length };
+      if (fusion.aligned.length < SKELETON_MIN_ALIGNED_FRAMES) {
+        return failed('measured', 0, null, `${fusion.aligned.length} view frames aligned, ${SKELETON_MIN_ALIGNED_FRAMES} needed (${fusion.dropped.length} left out)`);
+      }
+      const first = fusion.aligned[0]!;
+      const product = isolateProduct(fusion.aligned.flatMap((f) => f.points), fusion.floor, { position: first.camera, forward: cameraPose(frames[first.position]!.transform).forward });
+      let mx = 0, mz = 0;
+      for (const p of product) { mx += p.x; mz += p.z; }
+      const mean = { x: mx / (product.length || 1), z: mz / (product.length || 1) };
+      const front = fusedFront(fusion, frameAt, mean);
+      cloud = toProductFrame(product, fusion.floor, [{ x: mean.x + front.x, y: 0, z: mean.z + front.z }], declaredFootprint);
+    } else {
+      cloud = productCloud(frames, 1, declaredFootprint);
+    }
   } catch {
-    return failed('measured');
+    return failed('measured', 0, null, 'the cloud could not be made');
   }
-  if (cloud.points.length < SKELETON_MIN_POINTS) return failed('measured', cloud.points.length);
+  if (cloud.points.length < SKELETON_MIN_POINTS) return failed('measured', cloud.points.length, null, `${cloud.points.length} product points`);
   const declared = manifest.declared ?? extent(cloud);
-  if (!declared) return failed('measured', cloud.points.length);
+  if (!declared) return failed('measured', cloud.points.length, null, 'the cloud has no extent');
 
   let report: FitReport;
   try {
     report = (deps.fit ?? fit)(SKELETON_TEMPLATE[manifest.templateId], { declared, points: cloud.points, opts: { materialHints: manifest.materialHints } });
   } catch {
-    return failed('parts', cloud.points.length);
+    return failed('parts', cloud.points.length, null, 'the fit threw');
   }
   const templateMatch = report.boundSaturated.length === 0;
+  const thin = SIDES.filter((side) => side !== 'bottom' && report.unseen.includes(side));
+  // §21.4: a side the cloud is thin on but a sharp still of a frame that was not left out labels (AI face, ≥ 0.6) is
+  // seen, geometry estimated. View frames without depth count too (their photo shows the side).
+  const droppedIndex = new Set((fusion?.dropped ?? []).map((d) => entries[d.position]!.index));
+  const labels = new Set(views.frames.filter((frame) => labelled(frame) && !droppedIndex.has(frame.index)).map((frame) => frame.face));
+  const estimated = v3 ? thin.filter((side) => labels.has(side as CaptureFace)) : [];
   const done: SkeletonResult = {
       ...base,
       stage: 'done' as const,
       fitted: templateMatch ? { width: report.size.width.fitted, depth: report.size.depth.fitted, height: report.size.height.fitted } : null,
-      unseen: SIDES.filter((side) => side !== 'bottom' && report.unseen.includes(side)),
+      unseen: thin.filter((side) => !estimated.includes(side)),
       declaredDisagrees: manifest.declared !== null && report.declaredDisagrees,
       templateMatch,
+      ...counts(),
+      ...(v3 ? { estimatedSides: estimated } : {}),
   };
   // Review suspicion S1: the answer is checked against the contract the phone reads (a size over 10 m, say a wall taken
   // for the product, would be refused there); an answer outside it is "not measured".
-  if (!skeletonResultValue(done)) return failed('measured', cloud.points.length, report);
-  return { result: done, report, pointCount: cloud.points.length, framesUsed };
+  if (!skeletonResultValue(done)) return failed('measured', cloud.points.length, report, 'the result is outside the contract');
+  return { result: done, report, pointCount: cloud.points.length, framesUsed, ...(fusion ? { fusion } : {}) };
 }
 
 // MARK: - The contract's reader (the phone's rules; tested on the shared fixture)
@@ -186,6 +280,7 @@ function sidesOf(value: unknown): CaptureSide[] | null {
   if (!Array.isArray(value) || !value.every((side) => oneOf(SIDES, side)) || new Set(value).size !== value.length) return null;
   return [...(value as CaptureSide[])];
 }
+const count = (value: unknown): value is number => Number.isInteger(value) && (value as number) >= 0;
 
 /** A `SkeletonResult` from a parsed JSON value, strictly; null when it does not pass. Unknown keys are dropped. */
 export function skeletonResultValue(value: unknown): SkeletonResult | null {
@@ -201,8 +296,21 @@ export function skeletonResultValue(value: unknown): SkeletonResult | null {
   if (typeof value.bottomVisible !== 'boolean' || typeof value.declaredDisagrees !== 'boolean' || typeof value.templateMatch !== 'boolean') return null;
   // §12.4: the sizes of a non-matching template are never sent; a run that is not done has none.
   if (fitted !== null && (!value.templateMatch || value.stage !== 'done')) return null;
+  // §21.4, optional: absent keys stay absent; a present key must be valid (null refused).
+  const has = (key: string) => Object.prototype.hasOwnProperty.call(value, key);
+  if (has('alignedFrames') && !count(value.alignedFrames)) return null;
+  if (has('droppedFrames') && !count(value.droppedFrames)) return null;
+  let estimatedSides: CaptureSide[] | undefined;
+  if (has('estimatedSides')) {
+    const sides = sidesOf(value.estimatedSides);
+    if (!sides || sides.includes('bottom') || sides.some((side) => unseen.includes(side))) return null;
+    estimatedSides = sides;
+  }
   return {
     stage: value.stage, ...(value.stage === 'failed' ? { failedAt: failedAt as SkeletonStep } : {}), fitted, declared, unseen, declaredUnseen,
     bottomVisible: value.bottomVisible, declaredDisagrees: value.declaredDisagrees, templateMatch: value.templateMatch,
+    ...(has('alignedFrames') ? { alignedFrames: value.alignedFrames as number } : {}),
+    ...(has('droppedFrames') ? { droppedFrames: value.droppedFrames as number } : {}),
+    ...(estimatedSides ? { estimatedSides } : {}),
   };
 }

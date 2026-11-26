@@ -11,5 +11,14 @@
   { "name": "duplicate side", "patch": { "declaredUnseen": ["back", "back"] } },
   { "name": "missing key", "remove": "templateMatch" },
   { "name": "non-boolean flag", "patch": { "bottomVisible": "no" } },
-  { "name": "not an object", "value": [] }
+  { "name": "not an object", "value": [] },
+  { "name": "negative alignedFrames", "patch": { "alignedFrames": -1 } },
+  { "name": "fractional droppedFrames", "patch": { "droppedFrames": 0.5 } },
+  { "name": "alignedFrames as string", "patch": { "alignedFrames": "6" } },
+  { "name": "null droppedFrames", "patch": { "droppedFrames": null } },
+  { "name": "estimatedSides with an unknown side", "patch": { "estimatedSides": ["inside"] } },
+  { "name": "estimatedSides with bottom", "patch": { "estimatedSides": ["bottom"] } },
+  { "name": "a side both unseen and estimated", "patch": { "estimatedSides": ["right"] } },
+  { "name": "duplicate estimated side", "patch": { "estimatedSides": ["top", "top"] } },
+  { "name": "estimatedSides not a list", "patch": { "estimatedSides": "top" } }
 ]

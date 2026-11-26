@@ -13,7 +13,7 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiBody, ApiConsumes, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
-import { CAPTURE_AI_LIMITS, CAPTURE_SIDES, CAPTURE_TEMPLATES, FIT_PART_ROLES } from '@keyif/photo-model';
+import { CAPTURE_AI_LIMITS, CAPTURE_FACES, CAPTURE_SIDES, CAPTURE_TEMPLATES, FIT_PART_ROLES } from '@keyif/photo-model';
 import { type Request, type Response } from 'express';
 import multer from 'multer';
 import { type Observable } from 'rxjs';
@@ -75,6 +75,12 @@ export class ProductCaptureAiFilesInterceptor implements NestInterceptor {
 
 const role = { type: 'string', enum: [...FIT_PART_ROLES] };
 const side = { type: 'string', enum: [...CAPTURE_SIDES] };
+/** §21.2: the still's face, as by a person facing the product's front; the camera's angle from the front (+90 its right). */
+const faceProperties = {
+  face: { type: 'string', enum: [...CAPTURE_FACES] },
+  faceYawDeg: { type: 'number', minimum: -180, maximum: 180 },
+  faceConfidence: { type: 'number', minimum: 0, maximum: 1 },
+};
 
 /**
  * OC-12 §20.3, TEST STACK ONLY: the capture flow v2's AI calls. Its own controller (and module) so the skeleton module stays
@@ -117,8 +123,9 @@ export class VendorProductCaptureAiController {
   })
   @ApiOperation({
     summary:
-      'OC-12 §20.3, TEST STACK ONLY: the capture flow v2\'s AI calls on claude-haiku-5-5 (no extended thinking, 300 tokens out, 8 s): recognise ' +
-      '(the product, its parts and the template) and guide (blurred?, the parts the still shows, the next side or part). Stores nothing; ' +
+      'OC-12 §20.3, TEST STACK ONLY: the capture flow\'s AI calls on claude-haiku-5-5 (no extended thinking, 300 tokens out, 8 s): recognise ' +
+      '(the product, its parts, the template and one face per still) and guide (blurred?, the parts the still shows, the next side or part, ' +
+      'the still\'s face, §21.2). Stores nothing; ' +
       'sends no user id, depth or world map. 404 NOT_FOUND while PRODUCT_DEPTH_CAPTURE_API_ENABLED (before authentication) or ' +
       'PRODUCT_CAPTURE_AI_TEST_ENABLED (after it) is off, never on in production; 403 AI_NOT_OPEN off PRODUCT_CAPTURE_SUBMIT_TEST_USER_IDS; ' +
       '400 OBJECT_CAPTURE_CONSENT_REQUIRED / OUTDATED (before the body is read); 400 AI_REQUEST_INVALID, AI_IMAGE_COUNT, AI_IMAGE_INVALID ' +
@@ -136,16 +143,21 @@ export class VendorProductCaptureAiController {
         answer: {
           oneOf: [
             {
-              type: 'object', title: 'CaptureRecognition', required: ['product', 'parts', 'template', 'confidence', 'reason'],
+              type: 'object', title: 'CaptureRecognition', required: ['product', 'parts', 'template', 'confidence', 'reason', 'faces'],
               properties: {
                 product: { type: 'string', maxLength: CAPTURE_AI_LIMITS.product }, parts: { type: 'array', items: role },
                 template: { type: 'string', enum: [...CAPTURE_TEMPLATES, 'none'] }, confidence: { type: 'number', minimum: 0, maximum: 1 },
                 reason: { type: 'string', maxLength: CAPTURE_AI_LIMITS.reason },
+                faces: {
+                  type: 'array', minItems: 1, maxItems: 2, description: '§21.2: one per still sent, in their order',
+                  items: { type: 'object', title: 'CaptureAiFace', required: ['face', 'faceYawDeg', 'faceConfidence'], properties: faceProperties },
+                },
               },
             },
             {
-              type: 'object', title: 'CaptureGuidance', required: ['blurred', 'partsSeen', 'next'],
+              type: 'object', title: 'CaptureGuidance', required: ['blurred', 'partsSeen', 'next', 'face', 'faceYawDeg', 'faceConfidence'],
               properties: {
+                ...faceProperties,
                 blurred: { type: 'boolean' }, partsSeen: { type: 'array', items: role },
                 next: {
                   nullable: true,

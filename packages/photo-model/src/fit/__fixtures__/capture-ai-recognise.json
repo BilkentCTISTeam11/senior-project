@@ -1,15 +1,15 @@
 {
-  "_note": "Hand-written for the OC-12 §20.3 contract (capture flow v2); NOT real model output: no paid call was made. The phone and the server read these with the same rules (parseCaptureAiRequest, parseRecognition).",
+  "_note": "Hand-written for the OC-12 §20.3 contract (capture flow v2) with §21.2's faces (one per image sent, in order; flow v3); NOT real model output: no paid call was made. The phone and the server read these with the same rules (parseCaptureAiRequest, parseRecognition).",
   "requests": [
     { "kind": "recognise", "locale": "tr", "hints": { "product": "nebran deri" }, "confirmedSize": { "width": 0.74, "depth": 0.78, "height": 0.96 } },
     { "kind": "recognise" },
     { "kind": "recognise", "locale": "en", "hints": { "seat": "grey fabric", "leg": "oak" } }
   ],
   "answers": [
-    { "product": "Berjer", "parts": ["leg", "seat", "cushion", "back", "arm"], "template": "armchair", "confidence": 0.82, "reason": "Upholstered bergère on four short wooden legs with a loose seat cushion and padded arms." },
-    { "product": "Sandalye", "parts": ["leg", "seat", "back"], "template": "four_leg_chair", "confidence": 0.9, "reason": "A wooden dining chair on four legs, no arms." },
-    { "product": "Üçlü kanepe", "parts": ["leg", "seat", "cushion", "back", "arm"], "template": "none", "confidence": 0.7, "reason": "A three-seat sofa; no template fits a sofa yet." },
-    { "product": "Cantilever chair", "parts": ["runner", "bend", "upright", "seat", "back"], "template": "cantilever_chair", "confidence": 0.88, "reason": "Chrome sled frame, no separate legs." }
+    { "product": "Berjer", "parts": ["leg", "seat", "cushion", "back", "arm"], "template": "armchair", "confidence": 0.82, "reason": "Upholstered bergère on four short wooden legs with a loose seat cushion and padded arms.", "faces": [{ "face": "front", "faceYawDeg": 0, "faceConfidence": 0.92 }, { "face": "right", "faceYawDeg": 42, "faceConfidence": 0.71 }] },
+    { "product": "Sandalye", "parts": ["leg", "seat", "back"], "template": "four_leg_chair", "confidence": 0.9, "reason": "A wooden dining chair on four legs, no arms.", "faces": [{ "face": "front", "faceYawDeg": -8, "faceConfidence": 0.88 }] },
+    { "product": "Üçlü kanepe", "parts": ["leg", "seat", "cushion", "back", "arm"], "template": "none", "confidence": 0.7, "reason": "A three-seat sofa; no template fits a sofa yet.", "faces": [{ "face": "front", "faceYawDeg": 5, "faceConfidence": 0.8 }, { "face": "left", "faceYawDeg": -50, "faceConfidence": 0.55 }] },
+    { "product": "Cantilever chair", "parts": ["runner", "bend", "upright", "seat", "back"], "template": "cantilever_chair", "confidence": 0.88, "reason": "Chrome sled frame, no separate legs.", "faces": [{ "face": "unknown", "faceYawDeg": 0, "faceConfidence": 0.2 }] }
   ],
-  "response": { "kind": "recognise", "answer": { "product": "Berjer", "parts": ["leg", "seat", "cushion", "back", "arm"], "template": "armchair", "confidence": 0.82, "reason": "Upholstered bergère on four short wooden legs with a loose seat cushion and padded arms." }, "usd": 0.000318, "ms": 1430 }
+  "response": { "kind": "recognise", "answer": { "product": "Berjer", "parts": ["leg", "seat", "cushion", "back", "arm"], "template": "armchair", "confidence": 0.82, "reason": "Upholstered bergère on four short wooden legs with a loose seat cushion and padded arms.", "faces": [{ "face": "front", "faceYawDeg": 0, "faceConfidence": 0.92 }, { "face": "right", "faceYawDeg": 42, "faceConfidence": 0.71 }] }, "usd": 0.000318, "ms": 1430 }
 }

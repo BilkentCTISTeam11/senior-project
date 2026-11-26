@@ -2,7 +2,7 @@
  * OC-12 S7a test helper: a synthetic guided capture (manifest v2 plus its depth files) of boxes standing on a floor at
  * y = 0, rendered by ray casting as the depth test does (`depth.test.ts`). Test-only; nothing here ships.
  */
-import type { CaptureManifest, CaptureSize, CaptureTemplateId } from '../capture.js';
+import type { CaptureBox, CaptureFrame, CaptureManifest, CaptureSize, CaptureTemplateId } from '../capture.js';
 import type { FitVec3 } from '../primitives.js';
 
 export interface SceneBox { centre: FitVec3; size: { w: number; h: number; d: number }; yaw: number }
@@ -40,14 +40,19 @@ export const DEPTH_H = 96;
 const IMAGE_K = [1500, 1500, 960, 720] as const;
 const DEPTH_K = [100, 100, 64, 48] as const;
 
-/** One depth map (little-endian Float32 metres) of `boxes` and the floor from `eye`. */
-export function renderDepth(boxes: readonly SceneBox[], eye: FitVec3, target: FitVec3): { bytes: Uint8Array; transform: number[] } {
+/**
+ * One depth map (little-endian Float32 metres) of `boxes` and the floor from `eye`; `scale` 2 renders ARKit's own
+ * 256 × 192 (the same field of view).
+ */
+export function renderDepth(boxes: readonly SceneBox[], eye: FitVec3, target: FitVec3, scale = 1): { bytes: Uint8Array; transform: number[] } {
   const transform = lookAt(eye, target);
-  const bytes = new Uint8Array(DEPTH_W * DEPTH_H * 4);
+  const w = DEPTH_W * scale, h = DEPTH_H * scale;
+  const k = DEPTH_K.map((value) => value * scale);
+  const bytes = new Uint8Array(w * h * 4);
   const view = new DataView(bytes.buffer);
-  for (let v = 0; v < DEPTH_H; v++) {
-    for (let u = 0; u < DEPTH_W; u++) {
-      const cam = { x: (u + 0.5 - DEPTH_K[2]) / DEPTH_K[0], y: -((v + 0.5 - DEPTH_K[3]) / DEPTH_K[1]), z: -1 };
+  for (let v = 0; v < h; v++) {
+    for (let u = 0; u < w; u++) {
+      const cam = { x: (u + 0.5 - k[2]!) / k[0]!, y: -((v + 0.5 - k[3]!) / k[1]!), z: -1 };
       const dir = {
         x: transform[0]! * cam.x + transform[4]! * cam.y + transform[8]! * cam.z,
         y: transform[1]! * cam.x + transform[5]! * cam.y + transform[9]! * cam.z,
@@ -55,13 +60,25 @@ export function renderDepth(boxes: readonly SceneBox[], eye: FitVec3, target: Fi
       };
       let t = Math.min(...boxes.map((box) => hitBox(eye, dir, box)));
       if (dir.y < 0) t = Math.min(t, -eye.y / dir.y);
-      view.setFloat32((v * DEPTH_W + u) * 4, Number.isFinite(t) ? t : 0, true);
+      view.setFloat32((v * w + u) * 4, Number.isFinite(t) ? t : 0, true);
     }
   }
   return { bytes, transform };
 }
 
 export interface SyntheticCapture { manifest: CaptureManifest; files: Map<string, Uint8Array> }
+
+/** §21.3: `boxes` turned together by `angle` (radians, right-handed about +y, as `SceneBox.yaw`) about `pivot` (x, z). */
+export function turnBoxes(boxes: readonly SceneBox[], angle: number, pivot: { x: number; z: number }): SceneBox[] {
+  const c = Math.cos(angle), s = Math.sin(angle);
+  return boxes.map((box) => {
+    const dx = box.centre.x - pivot.x, dz = box.centre.z - pivot.z;
+    return { ...box, centre: { x: pivot.x + dx * c + dz * s, y: box.centre.y, z: pivot.z - dx * s + dz * c }, yaw: box.yaw + angle };
+  });
+}
+
+/** The optional v3 fields of one frame (§21.2–21.4). */
+export type FrameFields = Pick<CaptureFrame, 'face' | 'faceConfidence' | 'productYaw'>;
 
 /** A manifest v2 with one view frame per eye (all looking at `target`), and its depth files. */
 export function syntheticCapture(options: {
@@ -72,25 +89,36 @@ export function syntheticCapture(options: {
   declared: CaptureSize | null;
   declaredUnseen?: CaptureManifest['declaredUnseen'];
   bottomVisible?: boolean;
+  /** §21.3: the scene of each eye (a product turned between stills); `boxes` for the eyes it does not cover. */
+  scenes?: readonly (readonly SceneBox[] | undefined)[];
+  /** §21.3: what each eye looks at; `target` for the eyes it does not cover. */
+  targets?: readonly (FitVec3 | undefined)[];
+  /** §21.2–21.4: the optional v3 fields of each frame. */
+  fields?: readonly (FrameFields | undefined)[];
+  box?: CaptureBox | null;
+  /** 2: ARKit's 256 × 192 depth instead of 128 × 96. */
+  depthScale?: number;
 }): SyntheticCapture {
+  const scale = options.depthScale ?? 1;
   const files = new Map<string, Uint8Array>();
   const frames = options.eyes.map((eye, index) => {
     const name = String(index).padStart(3, '0');
-    const { bytes, transform } = renderDepth(options.boxes, eye, options.target);
+    const { bytes, transform } = renderDepth(options.scenes?.[index] ?? options.boxes, eye, options.targets?.[index] ?? options.target, scale);
     files.set(`${name}.depth`, bytes);
     return {
       index, segment: 0, role: 'view' as const, target: 'manual' as const, part: null,
       image: { file: `${name}.jpg`, width: 1920, height: 1440, source: 'high_resolution' as const },
-      depth: { file: `${name}.depth`, width: DEPTH_W, height: DEPTH_H, intrinsics: [...DEPTH_K] as [number, number, number, number], transform, timestamp: index },
+      depth: { file: `${name}.depth`, width: DEPTH_W * scale, height: DEPTH_H * scale, intrinsics: DEPTH_K.map((value) => value * scale) as [number, number, number, number], transform, timestamp: index },
       confidence: null, mask: null, intrinsics: [...IMAGE_K] as [number, number, number, number], transform,
       light: null, exposure: null, sharpness: 100, timestamp: index, auto: true,
+      ...(options.fields?.[index] ?? {}),
     };
   });
   const manifest: CaptureManifest = {
     schemaVersion: 2, captureId: '7d1e5c3a-2b4f-4e6a-8c9d-0a1b2c3d4e5f', createdAt: '2026-11-26T12:00:00.000Z',
     templateId: options.templateId ?? 'box_cabinet', device: { model: 'iPhone15,3' }, declared: options.declared,
     againstWall: false, bottomVisible: options.bottomVisible ?? false, materialHints: {}, declaredUnseen: options.declaredUnseen ?? [],
-    notShot: [], box: null, frames,
+    notShot: [], box: options.box ?? null, frames,
   };
   return { manifest, files };
 }

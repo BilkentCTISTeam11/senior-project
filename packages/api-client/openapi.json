@@ -34674,6 +34674,44 @@
                               "minimum": 0,
                               "type": "number"
                             },
+                            "faces": {
+                              "description": "§21.2: one per still sent, in their order",
+                              "items": {
+                                "properties": {
+                                  "face": {
+                                    "enum": [
+                                      "front",
+                                      "back",
+                                      "left",
+                                      "right",
+                                      "top",
+                                      "unknown"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  "faceConfidence": {
+                                    "maximum": 1,
+                                    "minimum": 0,
+                                    "type": "number"
+                                  },
+                                  "faceYawDeg": {
+                                    "maximum": 180,
+                                    "minimum": -180,
+                                    "type": "number"
+                                  }
+                                },
+                                "required": [
+                                  "face",
+                                  "faceYawDeg",
+                                  "faceConfidence"
+                                ],
+                                "title": "CaptureAiFace",
+                                "type": "object"
+                              },
+                              "maxItems": 2,
+                              "minItems": 1,
+                              "type": "array"
+                            },
                             "parts": {
                               "items": {
                                 "enum": [
@@ -34717,7 +34755,8 @@
                             "parts",
                             "template",
                             "confidence",
-                            "reason"
+                            "reason",
+                            "faces"
                           ],
                           "title": "CaptureRecognition",
                           "type": "object"
@@ -34726,6 +34765,27 @@
                           "properties": {
                             "blurred": {
                               "type": "boolean"
+                            },
+                            "face": {
+                              "enum": [
+                                "front",
+                                "back",
+                                "left",
+                                "right",
+                                "top",
+                                "unknown"
+                              ],
+                              "type": "string"
+                            },
+                            "faceConfidence": {
+                              "maximum": 1,
+                              "minimum": 0,
+                              "type": "number"
+                            },
+                            "faceYawDeg": {
+                              "maximum": 180,
+                              "minimum": -180,
+                              "type": "number"
                             },
                             "next": {
                               "anyOf": [
@@ -34814,7 +34874,10 @@
                           "required": [
                             "blurred",
                             "partsSeen",
-                            "next"
+                            "next",
+                            "face",
+                            "faceYawDeg",
+                            "faceConfidence"
                           ],
                           "title": "CaptureGuidance",
                           "type": "object"
@@ -34855,7 +34918,7 @@
             "bearer": []
           }
         ],
-        "summary": "OC-12 §20.3, TEST STACK ONLY: the capture flow v2's AI calls on claude-haiku-5-5 (no extended thinking, 300 tokens out, 8 s): recognise (the product, its parts and the template) and guide (blurred?, the parts the still shows, the next side or part). Stores nothing; sends no user id, depth or world map. 404 NOT_FOUND while PRODUCT_DEPTH_CAPTURE_API_ENABLED (before authentication) or PRODUCT_CAPTURE_AI_TEST_ENABLED (after it) is off, never on in production; 403 AI_NOT_OPEN off PRODUCT_CAPTURE_SUBMIT_TEST_USER_IDS; 400 OBJECT_CAPTURE_CONSENT_REQUIRED / OUTDATED (before the body is read); 400 AI_REQUEST_INVALID, AI_IMAGE_COUNT, AI_IMAGE_INVALID (not a JPEG), AI_IMAGE_TOO_LARGE (long side over 1024 px), MULTIPART_LIMIT, MULTIPART_INVALID; 413 PAYLOAD_TOO_LARGE (a still over 1 MB); 502 AI_INVALID_ANSWER; 503 AI_BUDGET (the OC-12 ledger refuses: D4b 4 USD or 12 USD total), AI_UNAVAILABLE; 504 AI_TIMEOUT; 429 above 30 a minute per account. Every call reserves its bound in the ledger before it and settles after.",
+        "summary": "OC-12 §20.3, TEST STACK ONLY: the capture flow's AI calls on claude-haiku-5-5 (no extended thinking, 300 tokens out, 8 s): recognise (the product, its parts, the template and one face per still) and guide (blurred?, the parts the still shows, the next side or part, the still's face, §21.2). Stores nothing; sends no user id, depth or world map. 404 NOT_FOUND while PRODUCT_DEPTH_CAPTURE_API_ENABLED (before authentication) or PRODUCT_CAPTURE_AI_TEST_ENABLED (after it) is off, never on in production; 403 AI_NOT_OPEN off PRODUCT_CAPTURE_SUBMIT_TEST_USER_IDS; 400 OBJECT_CAPTURE_CONSENT_REQUIRED / OUTDATED (before the body is read); 400 AI_REQUEST_INVALID, AI_IMAGE_COUNT, AI_IMAGE_INVALID (not a JPEG), AI_IMAGE_TOO_LARGE (long side over 1024 px), MULTIPART_LIMIT, MULTIPART_INVALID; 413 PAYLOAD_TOO_LARGE (a still over 1 MB); 502 AI_INVALID_ANSWER; 503 AI_BUDGET (the OC-12 ledger refuses: D4b 4 USD or 12 USD total), AI_UNAVAILABLE; 504 AI_TIMEOUT; 429 above 30 a minute per account. Every call reserves its bound in the ledger before it and settles after.",
         "tags": [
           "vendor"
         ]

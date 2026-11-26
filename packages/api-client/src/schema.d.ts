@@ -5114,7 +5114,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** OC-12 §20.3, TEST STACK ONLY: the capture flow v2's AI calls on claude-haiku-5-5 (no extended thinking, 300 tokens out, 8 s): recognise (the product, its parts and the template) and guide (blurred?, the parts the still shows, the next side or part). Stores nothing; sends no user id, depth or world map. 404 NOT_FOUND while PRODUCT_DEPTH_CAPTURE_API_ENABLED (before authentication) or PRODUCT_CAPTURE_AI_TEST_ENABLED (after it) is off, never on in production; 403 AI_NOT_OPEN off PRODUCT_CAPTURE_SUBMIT_TEST_USER_IDS; 400 OBJECT_CAPTURE_CONSENT_REQUIRED / OUTDATED (before the body is read); 400 AI_REQUEST_INVALID, AI_IMAGE_COUNT, AI_IMAGE_INVALID (not a JPEG), AI_IMAGE_TOO_LARGE (long side over 1024 px), MULTIPART_LIMIT, MULTIPART_INVALID; 413 PAYLOAD_TOO_LARGE (a still over 1 MB); 502 AI_INVALID_ANSWER; 503 AI_BUDGET (the OC-12 ledger refuses: D4b 4 USD or 12 USD total), AI_UNAVAILABLE; 504 AI_TIMEOUT; 429 above 30 a minute per account. Every call reserves its bound in the ledger before it and settles after. */
+        /** OC-12 §20.3, TEST STACK ONLY: the capture flow's AI calls on claude-haiku-5-5 (no extended thinking, 300 tokens out, 8 s): recognise (the product, its parts, the template and one face per still) and guide (blurred?, the parts the still shows, the next side or part, the still's face, §21.2). Stores nothing; sends no user id, depth or world map. 404 NOT_FOUND while PRODUCT_DEPTH_CAPTURE_API_ENABLED (before authentication) or PRODUCT_CAPTURE_AI_TEST_ENABLED (after it) is off, never on in production; 403 AI_NOT_OPEN off PRODUCT_CAPTURE_SUBMIT_TEST_USER_IDS; 400 OBJECT_CAPTURE_CONSENT_REQUIRED / OUTDATED (before the body is read); 400 AI_REQUEST_INVALID, AI_IMAGE_COUNT, AI_IMAGE_INVALID (not a JPEG), AI_IMAGE_TOO_LARGE (long side over 1024 px), MULTIPART_LIMIT, MULTIPART_INVALID; 413 PAYLOAD_TOO_LARGE (a still over 1 MB); 502 AI_INVALID_ANSWER; 503 AI_BUDGET (the OC-12 ledger refuses: D4b 4 USD or 12 USD total), AI_UNAVAILABLE; 504 AI_TIMEOUT; 429 above 30 a minute per account. Every call reserves its bound in the ledger before it and settles after. */
         post: operations["VendorProductCaptureAiController_ai_v1"];
         delete?: never;
         options?: never;
@@ -20547,6 +20547,13 @@ export interface operations {
                     "application/json": {
                         answer: {
                             confidence: number;
+                            /** @description §21.2: one per still sent, in their order */
+                            faces: {
+                                /** @enum {string} */
+                                face: "front" | "back" | "left" | "right" | "top" | "unknown";
+                                faceConfidence: number;
+                                faceYawDeg: number;
+                            }[];
                             parts: ("runner" | "bend" | "upright" | "arm" | "seat" | "back" | "leg" | "body" | "plinth" | "door" | "cushion")[];
                             product: string;
                             reason: string;
@@ -20554,6 +20561,10 @@ export interface operations {
                             template: "cantilever_chair" | "four_leg_chair" | "box_cabinet" | "armchair" | "none";
                         } | {
                             blurred: boolean;
+                            /** @enum {string} */
+                            face: "front" | "back" | "left" | "right" | "top" | "unknown";
+                            faceConfidence: number;
+                            faceYawDeg: number;
                             next: ({
                                 reason: string;
                                 /** @enum {string} */

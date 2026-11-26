@@ -78,7 +78,10 @@
       "exposure": { "durationS": 0.02, "offsetEV": 0 },
       "sharpness": 0,
       "timestamp": 81290.03,
-      "auto": false
+      "auto": false,
+      "face": "left",
+      "faceConfidence": 0.74,
+      "productYaw": 0.42
     }
   ]
 }

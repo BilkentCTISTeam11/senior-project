@@ -22,12 +22,18 @@ export const CAPTURE_SCHEMA_VERSION = 2;
 export const CAPTURE_MAX_FRAMES = 40;
 export const CAPTURE_TEMPLATES = ['cantilever_chair', 'four_leg_chair', 'box_cabinet', 'armchair'] as const;
 export const CAPTURE_SIDES = ['front', 'back', 'left', 'right', 'top', 'bottom'] as const;
+/**
+ * OC-12 §21.2: the side of the product a still mostly shows, named as by a person facing the product's front (left and
+ * right are that person's), or `unknown`. The AI's labels (`capture-ai.ts`) and a frame's optional `face` use this list.
+ */
+export const CAPTURE_FACES = ['front', 'back', 'left', 'right', 'top', 'unknown'] as const;
 export const CAPTURE_VIEW_TARGETS = ['front', 'side', 'three_quarter', 'seat_top', 'top'] as const;
 export const CAPTURE_CLOSEUP_TARGETS = ['closeup_joint', 'closeup_foot', 'closeup_detail'] as const;
 export const CAPTURE_TARGETS = [...CAPTURE_VIEW_TARGETS, ...CAPTURE_CLOSEUP_TARGETS, 'manual'] as const;
 
 export type CaptureTemplateId = (typeof CAPTURE_TEMPLATES)[number];
 export type CaptureSide = (typeof CAPTURE_SIDES)[number];
+export type CaptureFace = (typeof CAPTURE_FACES)[number];
 export type CaptureTarget = (typeof CAPTURE_TARGETS)[number];
 export type CapturePlannedTarget = Exclude<CaptureTarget, 'manual'>;
 export interface CaptureSize { width: number; depth: number; height: number }
@@ -59,6 +65,19 @@ export interface CaptureFrame {
   sharpness: number;
   timestamp: number;
   auto: boolean;
+  /**
+   * §21.2, optional (absent in older manifests, and then omitted here): the still's label. A key that is present must be
+   * valid; null is refused.
+   */
+  face?: CaptureFace;
+  /** §21.2, optional: the AI's confidence of `face`, 0–1; only with `face` (absent when the label is the phone's own). */
+  faceConfidence?: number;
+  /**
+   * §21.3/§21.4, optional: the phone's turn-mode estimate of the product's yaw at this still (radians, finite), in the
+   * world frame, right-handed about +y through the locked box centre (the same sense as `box.yaw`): a product point p of
+   * the first still is at R_y(productYaw − productYaw₀)·(p − c) + c in this one.
+   */
+  productYaw?: number;
 }
 
 export interface CaptureBox { centre: [number, number, number]; size: CaptureSize; yaw: number; floorY: number }
@@ -175,10 +194,17 @@ function frameOf(value: unknown, position: number): CaptureFrame | null {
     ? { durationS: e.durationS, offsetEV: e.offsetEV } : null));
   if (exposure === undefined) return null;
   if (!isFiniteNumber(sharpness) || sharpness < 0 || !isFiniteNumber(timestamp) || timestamp < 0 || typeof auto !== 'boolean') return null;
+  // §21.2/§21.4: the optional label and the turn-mode yaw. Absent keys stay absent; a present key must be valid (no null).
+  if (has(value, 'face') && !oneOf(CAPTURE_FACES, value.face)) return null;
+  if (has(value, 'faceConfidence') && (!has(value, 'face') || !isFiniteNumber(value.faceConfidence) || value.faceConfidence < 0 || value.faceConfidence > 1)) return null;
+  if (has(value, 'productYaw') && !isFiniteNumber(value.productYaw)) return null;
   return {
     index: position, segment: segment as number, role, target, part,
     image: { file: image.file, width: image.width, height: image.height, source: image.source },
     depth, confidence, mask, intrinsics: k, transform: m, light, exposure, sharpness, timestamp, auto,
+    ...(has(value, 'face') ? { face: value.face as CaptureFace } : {}),
+    ...(has(value, 'faceConfidence') ? { faceConfidence: value.faceConfidence as number } : {}),
+    ...(has(value, 'productYaw') ? { productYaw: value.productYaw as number } : {}),
   };
 }
 

@@ -27,8 +27,11 @@ import { CAPTURE_DISABLED, type CaptureUpload } from './product-capture.service'
 
 /** §20.3's bound per still: a 768 px still is about 800 tokens; twice that covers a 1024 px one. */
 export const CAPTURE_AI_IMAGE_TOKEN_BOUND = 1_600;
-/** The system and user text of either call (measured well under it: `capture-ai.test.ts` in @keyif/photo-model). */
-export const CAPTURE_AI_TEXT_TOKEN_BOUND = 1_500;
+/**
+ * The system and user text of either call (measured under it: `capture-ai.test.ts` in @keyif/photo-model). §21.8: raised
+ * from 1500 for §21's face convention and armchair rule (the longest recognise text is about 5300 characters).
+ */
+export const CAPTURE_AI_TEXT_TOKEN_BOUND = 2_000;
 /** The phone resizes to 768 px on the long side; anything over this is refused before any spend. */
 export const CAPTURE_AI_MAX_IMAGE_SIDE = 1_024;
 export const CAPTURE_AI_MAX_REQUEST_BYTES = 8 * 1024;
@@ -51,10 +54,30 @@ export function captureAiBoundUsd(images: number): number {
 
 const JPEG_MAGIC = Buffer.from([0xff, 0xd8, 0xff]);
 
+/** §21.6: the reason's head that is logged (model text only). */
+export const CAPTURE_AI_LOG_REASON = 120;
+
+/**
+ * §21.6: what the structured log keeps of an answer: the model's own output, never the seller's hints, the product name
+ * or a still. Recognise: the template, the parts, the confidence, the faces and the first 120 characters of the reason;
+ * guide: blurred, the parts seen, the face and the side or part it names next (not its reason).
+ */
+export function captureAiLogOf(answer: CaptureAiAnswer): Record<string, unknown> {
+  if ('template' in answer) {
+    return {
+      template: answer.template, parts: answer.parts, confidence: answer.confidence, reason: answer.reason.slice(0, CAPTURE_AI_LOG_REASON),
+      faces: answer.faces.map((f) => `${f.face}/${f.faceYawDeg}/${f.faceConfidence}`),
+    };
+  }
+  const next = answer.next === null ? null : 'side' in answer.next ? `side:${answer.next.side}` : `part:${answer.next.part}`;
+  return { blurred: answer.blurred, partsSeen: answer.partsSeen, face: answer.face, faceYawDeg: answer.faceYawDeg, faceConfidence: answer.faceConfidence, next };
+}
+
 /**
  * OC-12 §20.3, TEST ONLY (CLO NO-GO for real vendors stays: docs/tasks/capture/OC-12-clo-opinion.md): the capture flow's two
  * low-cost calls. Nothing is stored; the stills are sent to the model and dropped. No user id, world map or depth goes to the
- * model; nothing of a still, a hint or an answer is logged (only the kind, the outcome, the time and the cost).
+ * model. The log has the kind, the outcome, the time, the cost and (§21.6, superseding §20.6) the model's own answer fields
+ * (`captureAiLogOf`); never a still, a hint, the product name or a user id.
  */
 @Injectable()
 export class ProductCaptureAiService {
@@ -110,9 +133,13 @@ export class ProductCaptureAiService {
     } catch {
       // Usage the price table cannot read: keep the bound.
     }
-    const answer = result.text === null ? null : parseCaptureAiAnswer(request.kind, result.text);
+    // §21.2: a recognise answer has one face per still sent.
+    const answer = result.text === null ? null : parseCaptureAiAnswer(request.kind, result.text, files.length);
     await this.settle(ledger, token, usd, `${request.kind} ${answer ? 'ok' : 'invalid answer'} ${result.ms} ms`);
-    this.log.log(`capture-ai ${request.kind}: ${answer ? 'ok' : `invalid answer (stop ${result.stopReason ?? 'none'})`} ${result.ms} ms ${usd.toFixed(6)} USD`);
+    this.log.log({
+      event: 'capture_ai.answer', kind: request.kind, outcome: answer ? 'ok' : 'invalid_answer', ms: result.ms, usd: Number(usd.toFixed(6)),
+      ...(answer ? captureAiLogOf(answer) : { stop: result.stopReason ?? 'none' }),
+    });
     if (!answer) throw new BadGatewayException({ code: 'AI_INVALID_ANSWER', message: 'The capture AI gave no usable answer.' });
     return { kind: request.kind, answer, usd, ms: result.ms };
   }

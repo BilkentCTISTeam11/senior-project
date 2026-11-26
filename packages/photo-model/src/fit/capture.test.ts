@@ -47,6 +47,20 @@ describe('parseCaptureManifest (manifest v2, §12.3)', () => {
     expect(captureManifestOf({ ...base, frames: tooMany })).toBeNull();
   });
 
+  it('§21.2/§21.4: face, faceConfidence and productYaw are optional; an older manifest without them reads unchanged', () => {
+    const older = clone(valid) as unknown as { frames: Record<string, unknown>[] };
+    for (const frame of older.frames) { delete frame.face; delete frame.faceConfidence; delete frame.productYaw; }
+    const parsed = captureManifestOf(older);
+    expect(parsed).toEqual(older);
+    for (const frame of parsed!.frames) for (const key of ['face', 'faceConfidence', 'productYaw']) expect(frame).not.toHaveProperty(key);
+    // A label without the AI's confidence (the phone's own estimate), unknown, and any finite yaw are read.
+    const own = clone(valid) as unknown as { frames: Record<string, unknown>[] };
+    Object.assign(own.frames[0]!, { face: 'unknown', productYaw: -7.5 });
+    delete own.frames[2]!.faceConfidence;
+    expect(captureManifestOf(own)?.frames[0]).toMatchObject({ face: 'unknown', productYaw: -7.5 });
+    expect(captureManifestOf(own)?.frames[2]).not.toHaveProperty('faceConfidence');
+  });
+
   it.each((invalid as Case[]).map((c) => [c.name, c] as const))('rejects %s', (_name, c) => {
     expect(parseCaptureManifest(mutated(c))).toBeNull();
   });

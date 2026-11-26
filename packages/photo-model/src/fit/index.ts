@@ -11,3 +11,4 @@ export * from './texture.js';
 export * from './skeleton.js';
 export * from './structure.js';
 export * from './capture-ai.js';
+export * from './fusion.js';

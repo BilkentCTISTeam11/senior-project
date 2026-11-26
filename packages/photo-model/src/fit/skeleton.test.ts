@@ -33,6 +33,12 @@ describe('OC-12 S7 E1: the SkeletonResult contract', () => {
   it('accepts the shared fixture unchanged', () => {
     expect(skeletonResultValue(VALID)).toEqual(VALID);
   });
+  it('§21.4: alignedFrames, droppedFrames and estimatedSides are optional; absent stays absent, zero and empty are kept', () => {
+    const { alignedFrames: _a, droppedFrames: _d, estimatedSides: _e, ...older } = VALID;
+    expect(skeletonResultValue(older)).toEqual(older);
+    expect(skeletonResultValue(older)).not.toHaveProperty('alignedFrames');
+    expect(skeletonResultValue({ ...older, alignedFrames: 0, droppedFrames: 0, estimatedSides: [] })).toEqual({ ...older, alignedFrames: 0, droppedFrames: 0, estimatedSides: [] });
+  });
   it.each(INVALID.map((c) => [c.name, c] as const))('refuses: %s', (_name, c) => {
     expect(skeletonResultValue(mutated(c))).toBeNull();
   });
@@ -105,6 +111,46 @@ describe('OC-12 S7 E2/E3: mapping and side names', () => {
 
   it('maps the manifest templates to the fit templates', () => {
     expect(SKELETON_TEMPLATE).toEqual({ cantilever_chair: 'cantilever_chair_v2', four_leg_chair: 'four_leg_chair', box_cabinet: 'box_cabinet', armchair: 'armchair' });
+  });
+});
+
+describe('OC-12 §21.4: a v3 manifest (face labels) on a walk around the product, and the older manifest', () => {
+  const walk = (fields?: Parameters<typeof syntheticCapture>[0]['fields']) =>
+    syntheticCapture({ boxes: [CABINET], eyes: [FRONT, LEFT, BACK, ABOVE], target: TARGET, declared: DECLARED, depthScale: 2, ...(fields ? { fields } : {}) });
+  const labels = [{ face: 'front', faceConfidence: 0.9 }, { face: 'left', faceConfidence: 0.85 }, { face: 'back', faceConfidence: 0.8 }, { face: 'top', faceConfidence: 0.7 }] as const;
+
+  it('an older manifest (no face, faceConfidence or productYaw) is read as before: no fusion, none of the new keys', () => {
+    const run = skeletonResultOf(walk().manifest, bytesOf(walk().files));
+    expect(run.fusion).toBeUndefined();
+    for (const key of ['alignedFrames', 'droppedFrames', 'estimatedSides']) expect(run.result).not.toHaveProperty(key);
+  });
+
+  it('the same walk with face labels and no productYaw: the phone\'s poses kept, all 4 counted aligned, the same fitted size', () => {
+    const before = skeletonResultOf(walk().manifest, bytesOf(walk().files)).result;
+    const capture = walk(labels.map((l) => ({ ...l })));
+    const run = skeletonResultOf(capture.manifest, bytesOf(capture.files));
+    expect(run.fusion).toBeUndefined();
+    expect(run.result).toMatchObject({ stage: 'done', alignedFrames: 4, droppedFrames: 0, estimatedSides: [] });
+    expect(run.result.fitted).toEqual(before.fitted);
+    expect(run.result.unseen).toContain('right');
+  });
+
+  it('estimatedSides: right not in the cloud but a sharp still labelled right at ≥ 0.6 → seen, geometry estimated', () => {
+    const capture = walk([...labels.map((l) => ({ ...l })), { face: 'right', faceConfidence: 0.8 }]);
+    const add = (confidence: number, sharpness = 150) => {
+      const right = { ...capture.manifest.frames[0]!, index: 4, image: { ...capture.manifest.frames[0]!.image, file: '004.jpg' }, depth: null, confidence: null, face: 'right' as const, faceConfidence: confidence, sharpness };
+      return { ...capture.manifest, frames: [...capture.manifest.frames.slice(0, 4), right] };
+    };
+    const seen = skeletonResultOf(add(0.8), bytesOf(capture.files)).result;
+    expect(seen.unseen).not.toContain('right');
+    expect(seen.estimatedSides).toEqual(['right']);
+    expect(skeletonResultValue(seen)).toEqual(seen);
+    // Under 0.6, or a blurred still (sharpness under 100): still not shot.
+    for (const manifest of [add(0.59), add(0.9, 60)]) {
+      const result = skeletonResultOf(manifest, bytesOf(capture.files)).result;
+      expect(result.unseen).toContain('right');
+      expect(result.estimatedSides).toEqual([]);
+    }
   });
 });
 

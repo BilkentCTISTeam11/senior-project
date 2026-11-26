@@ -24,6 +24,11 @@ import { CAPTURE_SUBMISSION_PURGE, CaptureSubmissionService, SUBMISSION_RETENTIO
 
 /** The shared manifest v2 fixture: frames 0 (depth + confidence, 256 × 192) and 2 (depth only), frame 1 a close-up without depth. */
 const MANIFEST = readFileSync(resolve(__dirname, '../../../../packages/photo-model/src/fit/__fixtures__/capture-manifest-v2.json'), 'utf8');
+/** §21.4: the same manifest as an older phone writes it (no face, faceConfidence or productYaw on any frame). */
+const MANIFEST_OLDER = JSON.stringify({
+  ...(JSON.parse(MANIFEST) as Record<string, unknown>),
+  frames: (JSON.parse(MANIFEST) as { frames: Record<string, unknown>[] }).frames.map(({ face: _f, faceConfidence: _c, productYaw: _y, ...frame }) => frame),
+});
 const W = 256, H = 192;
 /** A flat wall 1 m in front of the camera: depth everywhere. The wall is taken for the product and fits no chair (§12.4). */
 const depth = (w = W, h = H) => { const b = Buffer.alloc(w * h * 4); for (let i = 0; i < w * h; i++) b.writeFloatLE(1, i * 4); return b; };
@@ -101,10 +106,20 @@ describe('OC-12 S7a E5: POST vendor/product-captures/skeleton, through the real 
   });
 
   it('200 from the real thread: the SkeletonResult contract (a flat wall: done, template does not match, no sizes sent)', async () => {
-    const res = await post(MANIFEST);
+    const res = await post(MANIFEST_OLDER);
     expect(res.status).toBe(200);
     expect(skeletonResultValue(res.body)).toEqual(res.body);
     expect(res.body).toMatchObject({ stage: 'done', templateMatch: false, fitted: null, declared: { width: 0.52, depth: 0.58, height: 0.82 }, declaredUnseen: ['back'] });
+    expect(res.body).not.toHaveProperty('alignedFrames');
+  }, 30_000);
+
+  it('§21.4 from the real thread: the shared v3 manifest (a productYaw on frame 2) has 2 view frames with depth: failed at measured, with the counts', async () => {
+    const res = await post(MANIFEST);
+    expect(res.status).toBe(200);
+    expect(skeletonResultValue(res.body)).toEqual(res.body);
+    expect(res.body).toMatchObject({ stage: 'failed', failedAt: 'measured', fitted: null });
+    expect(res.body.alignedFrames).toBeLessThan(3);
+    expect(res.body.alignedFrames + res.body.droppedFrames).toBe(2);
   }, 30_000);
 
   it('review 3: while the switch is off, 404 NOT_FOUND for every caller (no token, wrong role, any vendor) before any guard reads the database', async () => {
@@ -243,7 +258,7 @@ describe('OC-12 S7a E5: POST vendor/product-captures/skeleton, through the real 
   });
 
   it('preview from the real thread: the flat wall does not match, so ?model=glb carries no model (§12.4)', async () => {
-    const res = await request(app.getHttpServer()).post(`${ROUTE}?model=glb`).set('Authorization', `Bearer ${token()}`).field('manifest', MANIFEST)
+    const res = await request(app.getHttpServer()).post(`${ROUTE}?model=glb`).set('Authorization', `Bearer ${token()}`).field('manifest', MANIFEST_OLDER)
       .attach('files', depth(), '000.depth').attach('files', conf(), '000.conf').attach('files', depth(), '002.depth');
     expect(res.status).toBe(200);
     expect(res.body.templateMatch).toBe(false);

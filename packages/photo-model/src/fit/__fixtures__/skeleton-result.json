@@ -6,5 +6,8 @@
   "declaredUnseen": ["back"],
   "bottomVisible": false,
   "declaredDisagrees": true,
-  "templateMatch": true
+  "templateMatch": true,
+  "alignedFrames": 6,
+  "droppedFrames": 1,
+  "estimatedSides": ["top"]
 }

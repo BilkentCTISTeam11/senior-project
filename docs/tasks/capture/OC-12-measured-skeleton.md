@@ -1440,3 +1440,109 @@ that case the side is "seen, geometry estimated", not "not shot".
   - diagnostics;
   - tests: a turning sequence where every side is labelled and the stop rule holds; the front still counted.
 - **Then** Code Reviewer, then the owner's test 4.
+
+### 21.8 As built: server and AI (2026-11-27)
+
+Nothing paid was run: every test uses a fake model transport or synthetic depth. The numbers below are synthetic.
+
+**The AI contract** (`packages/photo-model/src/fit/capture-ai.ts`; shared fixtures `capture-ai-recognise.json`,
+`capture-ai-guide.json`, `capture-ai.invalid.json`, hand-written).
+- `CAPTURE_FACES` (`capture.ts`) = `front | back | left | right | top | unknown`.
+- `guide` answer: `face`, `faceYawDeg` and `faceConfidence` are required. The angle is a number from −180 to 180,
+  inclusive, in the phone's azimuth sense: 0 front, +90 the product's right, −90 its left, ±180 the back. The confidence
+  is 0–1.
+- `recognise` answer: `faces` is required, with 1–2 entries, one per still in their order. Each entry has exactly
+  `{face, faceYawDeg, faceConfidence}`, with the same rules as the guide's.
+  - `parseRecognition(value, imageCount?)` and `parseCaptureAiAnswer(kind, text, imageCount?)` take the number of stills
+    sent. The route passes it, so a wrong count is a 502 `AI_INVALID_ANSWER`.
+  - A fixture case with `imageCount` is read with that count.
+- The readers check types and ranges only. A face that disagrees with its angle is still read; the phone weighs it.
+- Both system texts state the face convention in the same words: "named as by a person standing in front of the product
+  and facing it ... 0 front, 90 right, -90 left, 180 back".
+- The recognise text states §21.6's decision rule before the template list:
+  - padded arms → `armchair`;
+  - `four_leg_chair` only for a chair without upholstered arms;
+  - the size is a hint; a bergère is 45–90 cm wide.
+- The user text asks for "N faces entries".
+- `CAPTURE_AI_TEXT_TOKEN_BOUND` is raised from 1500 to 2000. The longest recognise text is 5310 characters; the test
+  bound is 6000. The reserved bound per call is now 0.00051 USD for a guide (was 0.00046) and 0.00067 USD for a
+  two-still recognise (was 0.00062).
+
+**Logging (§21.6; supersedes §20.6's "kind, outcome, ms, USD only").** Every answer gives one structured line,
+`{event: 'capture_ai.answer', kind, outcome, ms, usd, ...}`, from `captureAiLogOf`.
+- Recognise adds `template`, `parts`, `confidence`, `faces` (`face/yaw/confidence`) and the first 120 characters of
+  `reason`.
+- Guide adds `blurred`, `partsSeen`, `face`, `faceYawDeg`, `faceConfidence` and `next` (`side:x` or `part:x`). The guide
+  reason is not logged.
+- An invalid answer adds its `stop` reason.
+- Never logged: a still, a hint, the product name or a user id. `reason` is model text, but the model may echo a hint.
+- The phone already gets the whole parsed answer.
+
+**Manifest v2 frames, optional** (`capture.ts`; fixture: frame 2 carries all three; 9 new invalid cases).
+- An absent key stays absent in the parsed output. A key that is present must be valid; `null` is refused.
+- `face`: one of `CAPTURE_FACES`. `bottom` is refused.
+- `faceConfidence`: a finite number from 0 to 1, only with `face`. It is the AI's confidence; it is absent when the
+  label is the phone's own.
+- `productYaw`: any finite number, in radians, right-handed about +y like `box.yaw`. A product point p of the first still
+  is at R_y(productYaw − productYaw₀)·(p − c) + c, where c is the box centre.
+- The keys are allowed on any frame. The server uses only view frames.
+
+**The fusion** (`fusion.ts`, `skeleton.ts`).
+- A manifest is a v3 one when a view frame has `face` or `productYaw`. It is fused only when some view frame has a
+  `productYaw`.
+- A v3 walk (labels but no `productYaw`) keeps ARKit's world poses, and all of its frames count as aligned.
+  - Measured: the synthetic cabinet's front and back stills share 0 % of the footprint. No ICP can align them, while
+    ARKit already placed them.
+  - Older manifests take the unchanged path and get none of the new keys. `skeleton-result.synthetic.json` is unchanged.
+- The ICP follows §21.3 with these deviations:
+  - **Outline cells only.** It pairs only the outline cells of the 2 cm floor cells (cells with an empty 4-neighbour),
+    and the 60 % inliers (within 4 cm) and the RMS ≤ 2 cm are measured on those.
+    - On all cells a footprint 29° off still had 78–84 % inliers and a 9 mm RMS, the same as at the true pose. On the
+      outline it had 38–40 %. At 10° off the outline had 75 % inliers but a 22 mm RMS.
+  - **Growing reference.** The reference is the first frame plus each frame already aligned.
+  - **Guess without `productYaw`.** Such a frame starts from the previous aligned pose, not from 0.
+  - Kept as specified: at most 30 iterations, the radius shrinking from 16 cm to 4 cm, the step ≤ 120° from the previous
+    aligned yaw, and at least 20 cells.
+  - **Phone pose kept.** A result within 1° and 1 cm of an accepted guess keeps the guess.
+- The front of a fused cloud comes from the AI labels (front, right, back or left at ≥ 0.6 on a sharp still; each camera
+  turned back by its face's angle). Without labels it comes from the first still's camera. The cameras' summed
+  direction would point beside a product turned 0/70/150/230° in front of a phone that stayed.
+- Fewer than 3 aligned frames fails at `measured`. `SkeletonRun.reason` says why (for example "2 view frames aligned, 3
+  needed (2 left out)"), for the log only.
+
+**The result.** It gains optional `alignedFrames` and `droppedFrames` (integers ≥ 0, on every v3 result) and
+`estimatedSides` (on a done v3 result).
+- A side goes to `estimatedSides` instead of `unseen` when the fit finds it thin and a view frame that was not left out
+  has `face` = that side, `faceConfidence` ≥ 0.6 and `sharpness` ≥ 100. A frame without depth counts.
+- `skeletonResultValue`: `estimatedSides` must be distinct sides, never `bottom`, and never also in `unseen`.
+- Fixtures: `skeleton-result.json` gains the three keys; `skeleton-result.invalid.json` has 9 more cases; the new
+  `skeleton-result.synthetic-turned.json` is the core output for the turned cabinet.
+
+**Tests.** The synthetic setup: 256 × 192 depth, the phone fixed 1.5 m high and 1.1 m in front, the product turned
+0/70/150/230° about its centre, the yaw guess off by 0/+8/−8/+8° and the box centre 3 cm off.
+
+| Case | Yaw error | Worst footprint corner | Fitted size |
+|---|---|---|---|
+| Cabinet | 0.42 / 0.19 / 0.47° | 10.0 / 13.8 / 13.8 mm | 0.7965 × 0.3911 × 0.9000 m |
+| Bergère (armchair template, no parameter on a bound) | 0.12 / 0.73 / 0.62° | 5.7 / 12.3 / 12.5 mm | 0.7552 × 0.7768 × 0.9500 m |
+
+- With the exact yaw the guess is kept, and the bergère's fit residual is under 0.1 mm.
+- A bench put where the product stood: 23 % inliers, left out.
+- A still of a bed elsewhere: left out.
+- Two such stills out of four: failed at measured (2/2).
+- 10° turns without `productYaw` align; 70° turns do not.
+- Test changes:
+  - `capture-ai.test.ts`: the user text and the 2000-token bound.
+  - The AI route spec: a one-face answer for one-still calls, and the log test rewritten for §21.6.
+  - The skeleton route spec: the flat-wall tests use the manifest without the v3 keys, plus a new test where the v3
+    manifest fails at measured.
+
+**Not met / not done.**
+- **Alignment is not within 1 cm.** It is within 15 mm, and that is the asserted bound. Started at the exact pose, the
+  ICP settles 9–13 mm off because the far edge of the top is seen at a grazing angle and stops up to one depth row
+  short. The yaw error stays under 1°.
+- **Symmetric footprints.** Without a `productYaw`, a symmetric footprint (a rectangle under 180°) can lock onto the
+  flipped pose.
+- **No turn detection.** A turned product with no `productYaw` at all is read as a walk and smears, as in test 3.
+  Detecting that from labels that contradict the cameras is not built.
+- **No real data yet.** No real capture or paid call has been run. The phone's parsers must follow the rules above.

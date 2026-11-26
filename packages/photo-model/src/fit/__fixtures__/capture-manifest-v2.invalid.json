@@ -79,5 +79,14 @@
   { "name": "a null sharpness", "path": ["frames", 0, "sharpness"], "value": null },
   { "name": "a negative timestamp", "path": ["frames", 0, "timestamp"], "value": -1 },
   { "name": "auto as string", "path": ["frames", 0, "auto"], "value": "true" },
-  { "name": "a missing auto", "path": ["frames", 0, "auto"], "delete": true }
+  { "name": "a missing auto", "path": ["frames", 0, "auto"], "delete": true },
+  { "name": "an unknown face", "path": ["frames", 2, "face"], "value": "inside" },
+  { "name": "bottom as a face", "path": ["frames", 2, "face"], "value": "bottom" },
+  { "name": "a null face", "path": ["frames", 2, "face"], "value": null },
+  { "name": "a faceConfidence over 1", "path": ["frames", 2, "faceConfidence"], "value": 1.2 },
+  { "name": "a negative faceConfidence", "path": ["frames", 2, "faceConfidence"], "value": -0.1 },
+  { "name": "a faceConfidence as string", "path": ["frames", 2, "faceConfidence"], "value": "0.7" },
+  { "name": "a faceConfidence without a face", "path": ["frames", 2, "face"], "delete": true },
+  { "name": "a non-finite productYaw", "path": ["frames", 2, "productYaw"], "value": null },
+  { "name": "a productYaw as string", "path": ["frames", 2, "productYaw"], "value": "0.42" }
 ]

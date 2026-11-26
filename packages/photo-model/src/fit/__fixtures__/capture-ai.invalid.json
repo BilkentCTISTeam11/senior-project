@@ -1,5 +1,5 @@
 {
-  "_note": "Cases each reader refuses (OC-12 §20.3). A case patches the first valid fixture of its kind, removes a key, or replaces the whole value.",
+  "_note": "Cases each reader refuses (OC-12 §20.3, §21.2). A case patches the first valid fixture of its kind, removes a key, or replaces the whole value; a recognise case with imageCount is read with that many images sent (parseRecognition(value, imageCount)).",
   "recognise": [
     { "name": "unknown key", "patch": { "materials": {} } },
     { "name": "missing key", "remove": "confidence" },
@@ -13,7 +13,18 @@
     { "name": "confidence as text", "patch": { "confidence": "0.8" } },
     { "name": "reason over 200 characters", "patch": { "reason": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" } },
     { "name": "empty reason", "patch": { "reason": "" } },
-    { "name": "not an object", "value": ["armchair"] }
+    { "name": "not an object", "value": ["armchair"] },
+    { "name": "missing faces", "remove": "faces" },
+    { "name": "faces not an array", "patch": { "faces": { "face": "front", "faceYawDeg": 0, "faceConfidence": 0.9 } } },
+    { "name": "no faces", "patch": { "faces": [] } },
+    { "name": "three faces", "patch": { "faces": [{ "face": "front", "faceYawDeg": 0, "faceConfidence": 0.9 }, { "face": "right", "faceYawDeg": 40, "faceConfidence": 0.7 }, { "face": "back", "faceYawDeg": 180, "faceConfidence": 0.7 }] } },
+    { "name": "two faces for one image sent", "imageCount": 1 },
+    { "name": "a face of bottom", "patch": { "faces": [{ "face": "bottom", "faceYawDeg": 0, "faceConfidence": 0.9 }, { "face": "right", "faceYawDeg": 42, "faceConfidence": 0.71 }] } },
+    { "name": "a faceYawDeg over 180", "patch": { "faces": [{ "face": "front", "faceYawDeg": 181, "faceConfidence": 0.9 }, { "face": "right", "faceYawDeg": 42, "faceConfidence": 0.71 }] } },
+    { "name": "a faceConfidence over 1", "patch": { "faces": [{ "face": "front", "faceYawDeg": 0, "faceConfidence": 1.5 }, { "face": "right", "faceYawDeg": 42, "faceConfidence": 0.71 }] } },
+    { "name": "a face entry without faceYawDeg", "patch": { "faces": [{ "face": "front", "faceConfidence": 0.9 }, { "face": "right", "faceYawDeg": 42, "faceConfidence": 0.71 }] } },
+    { "name": "a face entry with an extra key", "patch": { "faces": [{ "face": "front", "faceYawDeg": 0, "faceConfidence": 0.9, "part": "seat" }, { "face": "right", "faceYawDeg": 42, "faceConfidence": 0.71 }] } },
+    { "name": "a face entry that is not an object", "patch": { "faces": ["front", { "face": "right", "faceYawDeg": 42, "faceConfidence": 0.71 }] } }
   ],
   "guide": [
     { "name": "unknown key", "patch": { "sharpness": 120 } },
@@ -26,7 +37,16 @@
     { "name": "next without a reason", "patch": { "next": { "side": "left" } } },
     { "name": "next reason over 120 characters", "patch": { "next": { "side": "left", "reason": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" } } },
     { "name": "next with an extra key", "patch": { "next": { "side": "left", "reason": "Left.", "priority": 1 } } },
-    { "name": "not an object", "value": null }
+    { "name": "not an object", "value": null },
+    { "name": "missing face", "remove": "face" },
+    { "name": "missing faceYawDeg", "remove": "faceYawDeg" },
+    { "name": "missing faceConfidence", "remove": "faceConfidence" },
+    { "name": "a face of bottom", "patch": { "face": "bottom" } },
+    { "name": "an unknown face", "patch": { "face": "inside" } },
+    { "name": "a faceYawDeg under -180", "patch": { "faceYawDeg": -181 } },
+    { "name": "a faceYawDeg as text", "patch": { "faceYawDeg": "90" } },
+    { "name": "a faceConfidence over 1", "patch": { "faceConfidence": 1.01 } },
+    { "name": "a negative faceConfidence", "patch": { "faceConfidence": -0.2 } }
   ],
   "request": [
     { "name": "unknown kind", "value": { "kind": "build" } },

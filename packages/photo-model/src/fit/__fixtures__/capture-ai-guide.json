@@ -1,14 +1,14 @@
 {
-  "_note": "Hand-written for the OC-12 §20.3 contract (capture flow v2); NOT real model output: no paid call was made. The phone and the server read these with the same rules (parseCaptureAiRequest, parseGuidance).",
+  "_note": "Hand-written for the OC-12 §20.3 contract (capture flow v2) with §21.2's face, faceYawDeg and faceConfidence (required; flow v3); NOT real model output: no paid call was made. The phone and the server read these with the same rules (parseCaptureAiRequest, parseGuidance).",
   "requests": [
     { "kind": "guide", "locale": "tr", "product": "Berjer", "parts": ["leg", "seat", "cushion", "back", "arm"], "coverage": { "sidesSeen": ["front"], "partsSeen": ["seat", "cushion", "arm"] }, "confirmedSize": { "width": 0.74, "depth": 0.78, "height": 0.96 } },
     { "kind": "guide", "parts": [], "coverage": { "sidesSeen": [], "partsSeen": [] } }
   ],
   "answers": [
-    { "blurred": false, "partsSeen": ["seat", "cushion", "arm", "back"], "next": { "side": "left", "reason": "The left side has not been seen yet." } },
-    { "blurred": false, "partsSeen": ["back"], "next": { "part": "leg", "reason": "The legs are hidden under the seat skirt; shoot them lower." } },
-    { "blurred": true, "partsSeen": [], "next": { "side": "front", "reason": "Blurred; take the same view again, steadier." } },
-    { "blurred": false, "partsSeen": ["leg", "seat", "cushion", "back", "arm"], "next": null }
+    { "blurred": false, "partsSeen": ["seat", "cushion", "arm", "back"], "next": { "side": "left", "reason": "The left side has not been seen yet." }, "face": "front", "faceYawDeg": 3, "faceConfidence": 0.9 },
+    { "blurred": false, "partsSeen": ["back"], "next": { "part": "leg", "reason": "The legs are hidden under the seat skirt; shoot them lower." }, "face": "back", "faceYawDeg": 176, "faceConfidence": 0.81 },
+    { "blurred": true, "partsSeen": [], "next": { "side": "front", "reason": "Blurred; take the same view again, steadier." }, "face": "unknown", "faceYawDeg": 0, "faceConfidence": 0.1 },
+    { "blurred": false, "partsSeen": ["leg", "seat", "cushion", "back", "arm"], "next": null, "face": "left", "faceYawDeg": -95, "faceConfidence": 0.66 }
   ],
-  "response": { "kind": "guide", "answer": { "blurred": false, "partsSeen": ["seat", "cushion", "arm", "back"], "next": { "side": "left", "reason": "The left side has not been seen yet." } }, "usd": 0.000196, "ms": 980 }
+  "response": { "kind": "guide", "answer": { "blurred": false, "partsSeen": ["seat", "cushion", "arm", "back"], "next": { "side": "left", "reason": "The left side has not been seen yet." }, "face": "front", "faceYawDeg": 3, "faceConfidence": 0.9 }, "usd": 0.000196, "ms": 980 }
 }

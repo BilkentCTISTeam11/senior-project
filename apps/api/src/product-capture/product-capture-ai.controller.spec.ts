@@ -9,7 +9,7 @@ import { join, resolve } from 'node:path';
 import sharp from 'sharp';
 import request from 'supertest';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { parseGuidance, parseRecognition, type SkeletonRunner } from '@keyif/photo-model';
+import { parseGuidance, parseRecognition, type CaptureRecognition, type SkeletonRunner } from '@keyif/photo-model';
 import { aiCostMicroUsd } from '../ai/ai-pricing';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
@@ -103,7 +103,7 @@ describe('OC-12 §20.3: POST vendor/product-captures/ai, through the real JWT, r
   beforeEach(() => {
     Object.assign(state, { skeleton: true, ai: true, userIds: [TESTER], member: true });
     transport.configured = true;
-    reply = async () => message(JSON.stringify(recogniseFixture.answers[0]));
+    reply = async () => message(JSON.stringify(ONE_STILL));
     clock += 61_000;
     for (const fn of [findUser, findMember, assertConsent, transport.create]) fn.mockClear();
     rmSync(ledgerPath, { force: true });
@@ -119,6 +119,9 @@ describe('OC-12 §20.3: POST vendor/product-captures/ai, through the real JWT, r
     return r;
   };
   const RECOGNISE = recogniseFixture.requests[0];
+  // §21.2: one face per still sent; most calls here send one still (the fixture's first answer has two faces).
+  const FIRST = recogniseFixture.answers[0]! as unknown as CaptureRecognition;
+  const ONE_STILL: CaptureRecognition = { ...FIRST, faces: [FIRST.faces[0]!] };
   const GUIDE = guideFixture.requests[0];
   const ledger = (): Ledger => JSON.parse(readFileSync(ledgerPath, 'utf8')) as Ledger;
 
@@ -231,20 +234,42 @@ describe('OC-12 §20.3: POST vendor/product-captures/ai, through the real JWT, r
     expect(Buffer.from(sent.data, 'base64').includes(Buffer.from('TestPhone'))).toBe(false);
   });
 
-  it('logs nothing of the stills, hints or answers', async () => {
+  it('§21.6: logs the model\'s answer fields (template, parts, confidence, 120 characters of the reason); never a still, a hint or the product name', async () => {
     const lines: string[] = [];
+    const logged: unknown[] = [];
     for (const level of ['log', 'warn', 'error', 'debug', 'verbose'] as const) {
-      vi.spyOn(Logger.prototype, level).mockImplementation((...args: unknown[]) => { lines.push(args.map(String).join(' ')); });
+      vi.spyOn(Logger.prototype, level).mockImplementation((...args: unknown[]) => { logged.push(...args); lines.push(args.map((a) => (typeof a === 'string' ? a : JSON.stringify(a))).join(' ')); });
     }
-    await post(RECOGNISE);
+    const long = { ...ONE_STILL, reason: `${'Padded arms and a loose cushion, so an armchair. '.repeat(3)}`.slice(0, 190) };
+    reply = async () => message(JSON.stringify(long));
+    expect((await post(RECOGNISE)).status).toBe(200);
+    reply = async () => message(JSON.stringify(guideFixture.answers[1]));
+    expect((await post(GUIDE)).status).toBe(200);
     reply = async () => message('{"product": 3}');
     await post(RECOGNISE);
-    expect(lines.length).toBeGreaterThan(0);
-    for (const line of lines) expect(line).not.toMatch(/Berjer|nebran|product|base64|\/9j/);
+    const answers = logged.filter((entry): entry is Record<string, unknown> => typeof entry === 'object' && entry !== null && (entry as { event?: unknown }).event === 'capture_ai.answer');
+    expect(answers).toHaveLength(3);
+    expect(answers[0]).toEqual({
+      event: 'capture_ai.answer', kind: 'recognise', outcome: 'ok', ms: expect.any(Number), usd: expect.any(Number),
+      template: 'armchair', parts: long.parts, confidence: long.confidence, reason: long.reason.slice(0, 120), faces: ['front/0/0.92'],
+    });
+    expect((answers[0]!.reason as string).length).toBe(120);
+    expect(answers[1]).toMatchObject({ kind: 'guide', outcome: 'ok', blurred: false, partsSeen: ['back'], face: 'back', faceYawDeg: 176, faceConfidence: 0.81, next: 'part:leg' });
+    expect(answers[1]).not.toHaveProperty('reason');
+    expect(answers[2]).toMatchObject({ kind: 'recognise', outcome: 'invalid_answer', stop: expect.any(String) });
+    // The hint ("nebran deri"), the product name ("Berjer"), the guide's own reason text and any image data stay out.
+    for (const line of lines) expect(line).not.toMatch(/Berjer|nebran|hidden under the seat|base64|\/9j/);
+  });
+
+  it('§21.2: a recognise answer with a face count other than the stills sent is 502 AI_INVALID_ANSWER', async () => {
+    reply = async () => message(JSON.stringify(recogniseFixture.answers[0]));
+    const res = await post(RECOGNISE);
+    expect(res.status).toBe(502);
+    expect(res.body.code).toBe('AI_INVALID_ANSWER');
   });
 
   it.each([
-    ['an answer outside the contract', () => message(JSON.stringify({ ...recogniseFixture.answers[0], template: 'sofa' }))],
+    ['an answer outside the contract', () => message(JSON.stringify({ ...ONE_STILL, template: 'sofa' }))],
     ['no JSON at all', () => message('I cannot tell what this is.')],
     ['a refusal', () => message('', 'refusal')],
     ['a cut-off answer', () => message('{"product": "Ber', 'max_tokens')],
