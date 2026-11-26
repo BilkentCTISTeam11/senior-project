@@ -78,7 +78,7 @@ describe.skipIf(!path)('OC-12 S5b: the fit on a recorded scan mesh', () => {
     const mm = (v: number) => (v * 1000).toFixed(1);
     const axes = ['width', 'depth', 'height'] as const;
     console.info(`[fit-recorded] ${template} points=${cloud.points.length} cut=${cut} declared=${JSON.stringify(declared)}`);
-    console.info(`[fit-recorded] (a) rms=${mm(report.residualRms ?? 0)} mm; median=${mm(report.residualMedian ?? 0)} mm; ` +
+    console.info(`[fit-recorded] (a) rms=${mm(report.residualRms ?? 0)} mm; median=${mm(report.residualMedian ?? 0)} mm; mean=${mm(report.residualMean ?? 0)} mm; ` +
       `boundSaturated=[${report.boundSaturated.join(',')}]`);
     console.info(`[fit-recorded] (b) fitted − declared: ${axes.map((a) => `${a[0]}=${mm(report.size[a].difference)} mm (${(100 * report.size[a].relative).toFixed(1)} %)`).join(' ')}; ` +
       `fitted w=${mm(report.size.width.fitted)} d=${mm(report.size.depth.fitted)} h=${mm(report.size.height.fitted)} mm; ` +

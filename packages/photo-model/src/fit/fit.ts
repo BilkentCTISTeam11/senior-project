@@ -28,6 +28,7 @@
  */
 import { MATERIAL_LOOKS } from '@keyif/scene-engine/blueprint';
 import { materialFor, type FitMaterial } from './materials.js';
+import { checkSilhouetteView, measureTubeRadius, type SilhouetteRadius, type SilhouetteView } from './silhouette.js';
 import { geometryBounds, outwardNormal, signedDistance, unionBounds, type FitBox, type FitGeometry, type FitVec3 } from './primitives.js';
 import {
   FIT_SIDES,
@@ -106,7 +107,21 @@ export interface FitOptions {
 export interface FitInput {
   declared: FitSize;
   points?: readonly FitVec3[];
+  /**
+   * S5c: product masks with poses in the fit's frame. When present, each tube radius the template has (`radii`) is
+   * measured on them along the fitted tubes, replaces the point-fitted value, and the rest is fitted again with it fixed.
+   */
+  silhouettes?: readonly SilhouetteView[];
   opts?: FitOptions;
+}
+
+export interface FitRadiusReport {
+  param: string;
+  value: number;
+  /** 'silhouette': measured on the masks; 'points': fitted to the points; 'declared': the template's start (no data). */
+  source: 'silhouette' | 'points' | 'declared';
+  /** The mask measurement, when there was one (also when it was outside the bounds and clamped into them). */
+  silhouette: SilhouetteRadius | null;
 }
 
 export interface FitAxisReport {
@@ -151,6 +166,8 @@ export interface FitReport {
   residualRms: number | null;
   /** The median of the same distances (m); null without points. */
   residualMedian: number | null;
+  /** The mean of the same (absolute) distances (m); null without points. */
+  residualMean: number | null;
   /**
    * The parameters whose fitted value lies within 0.5 % of their bound range (max − min) of their min or max, in the
    * template's order. OC-12 §12.4: a non-empty list means "the template does not match"; such a fit is never shown to a
@@ -167,6 +184,8 @@ export interface FitReport {
   maxEvaluations: number;
   /** True when a search pass stopped because the budget ran out rather than because every step got small enough. */
   budgetExhausted: boolean;
+  /** Each tube radius of the template and where it came from (S5c). */
+  radii: FitRadiusReport[];
 }
 
 export function fitHuber(d: number, delta = FIT_HUBER_DELTA): number {
@@ -390,6 +409,30 @@ export function fit(templateId: FitTemplateId, input: FitInput): FitReport {
     }
   }
 
+  // S5c: tube radii from the masks, then the rest fitted again around them.
+  const radiusParams = Object.entries(template.radii ?? {});
+  const measured = new Map<string, SilhouetteRadius>();
+  if (input.silhouettes && input.silhouettes.length > 0) {
+    for (const view of input.silhouettes) checkSilhouetteView(view);
+    const current = template.parts(toParams(template, chosen.values), templateOptions);
+    for (const [param, roles] of radiusParams) {
+      const paths = current.filter((p) => roles.includes(p.role) && p.geometry.kind === 'tube').map((p) => (p.geometry.kind === 'tube' ? p.geometry.tube.path : []));
+      const spec = template.params.find((s) => s.name === param);
+      const result = paths.length && spec ? measureTubeRadius(paths, input.silhouettes, 2 * spec.max) : null;
+      if (result) measured.set(param, result);
+    }
+    if (measured.size > 0) {
+      const start: Record<string, number> = { ...toParams(template, chosen.values) };
+      for (const [param, result] of measured) start[param] = result.radius;
+      if (allPoints.length > 0 && evaluations < maxEvaluations) {
+        chosen = run(start, weights, new Set(measured.keys()));
+      } else {
+        const specs = template.params;
+        chosen = { ...chosen, values: specs.map((s) => Math.max(s.min, Math.min(s.max, start[s.name] as number))) };
+      }
+    }
+  }
+
   const params = toParams(template, chosen.values);
   const parts = template.parts(params, templateOptions);
   const bounds = partsBounds(parts);
@@ -404,6 +447,7 @@ export function fit(templateId: FitTemplateId, input: FitInput): FitReport {
   for (const d of distances) sq += d * d;
   const residualRms = allPoints.length ? Math.sqrt(sq / allPoints.length) : null;
   const residualMedian = median(distances);
+  const residualMean = allPoints.length ? distances.reduce((s, d) => s + d, 0) / allPoints.length : null;
 
   const size = {} as Record<FitAxis, FitAxisReport>;
   let declaredDisagrees = false;
@@ -452,6 +496,7 @@ export function fit(templateId: FitTemplateId, input: FitInput): FitReport {
     pointCount: allPoints.length,
     residualRms,
     residualMedian,
+    residualMean,
     boundSaturated: boundSaturated(template, params, templateOptions),
     declaredDisagrees,
     coverage,
@@ -460,5 +505,11 @@ export function fit(templateId: FitTemplateId, input: FitInput): FitReport {
     evaluations,
     maxEvaluations,
     budgetExhausted,
+    radii: radiusParams.map(([param]) => ({
+      param,
+      value: params[param] as number,
+      source: measured.has(param) ? 'silhouette' : allPoints.length > 0 ? 'points' : 'declared',
+      silhouette: measured.get(param) ?? null,
+    })),
   };
 }

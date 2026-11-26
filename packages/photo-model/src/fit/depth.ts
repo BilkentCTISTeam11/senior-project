@@ -122,6 +122,36 @@ export interface ProductCloud {
   yaw: number;
   floor: number;
   centre: { x: number; z: number };
+  /** The world point (x, z) the yaw turns about (the product points' mean). */
+  pivot: { x: number; z: number };
+}
+
+/**
+ * World → the product frame of `cloud`, for a point: turned by `yaw` about `pivot`, the floor to y = 0, less `centre`.
+ * The same map `toProductFrame` applies to the points.
+ */
+export function worldToProduct(cloud: Pick<ProductCloud, 'yaw' | 'floor' | 'centre' | 'pivot'>, p: FitVec3): FitVec3 {
+  const cos = Math.cos(cloud.yaw), sin = Math.sin(cloud.yaw);
+  const dx = p.x - cloud.pivot.x, dz = p.z - cloud.pivot.z;
+  return { x: dx * cos - dz * sin - cloud.centre.x, y: p.y - cloud.floor, z: dx * sin + dz * cos - cloud.centre.z };
+}
+
+/**
+ * A camera-to-world transform (16 numbers, column-major) as camera-to-product-frame: its axes turned by the yaw, its
+ * position mapped by `worldToProduct`. S5c needs the photos' poses in the fit's frame.
+ */
+export function productFrameTransform(cloud: Pick<ProductCloud, 'yaw' | 'floor' | 'centre' | 'pivot'>, transform: readonly number[]): number[] {
+  if (transform.length !== 16 || transform.some((v) => !Number.isFinite(v))) throw new Error('The transform must be 16 finite numbers');
+  const cos = Math.cos(cloud.yaw), sin = Math.sin(cloud.yaw);
+  const turn = (x: number, y: number, z: number): [number, number, number] => [x * cos - z * sin, y, x * sin + z * cos];
+  const out = [...transform];
+  for (const c of [0, 4, 8]) {
+    const [x, y, z] = turn(transform[c]!, transform[c + 1]!, transform[c + 2]!);
+    out[c] = x; out[c + 1] = y; out[c + 2] = z;
+  }
+  const p = worldToProduct(cloud, { x: transform[12]!, y: transform[13]!, z: transform[14]! });
+  out[12] = p.x; out[13] = p.y; out[14] = p.z;
+  return out;
 }
 
 /**
@@ -132,7 +162,7 @@ export interface ProductCloud {
  * on an unmeasured axis and reports it; S5 open point).
  */
 export function toProductFrame(product: readonly FitVec3[], floor: number, cameras: readonly FitVec3[], declared?: { width: number; depth: number }): ProductCloud {
-  if (product.length === 0) return { points: [], yaw: 0, floor, centre: { x: 0, z: 0 } };
+  if (product.length === 0) return { points: [], yaw: 0, floor, centre: { x: 0, z: 0 }, pivot: { x: 0, z: 0 } };
   let mx = 0, mz = 0;
   for (const p of product) { mx += p.x; mz += p.z; }
   mx /= product.length; mz /= product.length;
@@ -172,7 +202,7 @@ export function toProductFrame(product: readonly FitVec3[], floor: number, camer
   let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
   for (const p of turned) { minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x); minZ = Math.min(minZ, p.z); maxZ = Math.max(maxZ, p.z); }
   const cxm = (minX + maxX) / 2, czm = (minZ + maxZ) / 2;
-  return { points: turned.map((p) => ({ x: p.x - cxm, y: p.y, z: p.z - czm })), yaw, floor, centre: { x: cxm, z: czm } };
+  return { points: turned.map((p) => ({ x: p.x - cxm, y: p.y, z: p.z - czm })), yaw, floor, centre: { x: cxm, z: czm }, pivot: { x: mx, z: mz } };
 }
 
 /** Frames → the product's cloud in the fit's frame. */

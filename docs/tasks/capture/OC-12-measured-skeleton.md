@@ -469,3 +469,66 @@ The fitted v2 values:
 - Unobservable numbers have no pull. Examples are a back edge inside the seat, or arms on a chair without arms but
   fitted with `arms: true`. They stay near their start and are never checked against data.
 - The vendor gate needs "template does not match" for such parts (S5b-2: Claude picks the options).
+
+### 13.3 S5c: tube thickness from photo boundaries
+
+**`fit/silhouette.ts`, `measureTubeRadius(paths, views)`.** Each view is a binary product mask with:
+- its own size;
+- the colour image's size and intrinsics `[fx, fy, cx, cy]` in image pixels (scaled to the mask, as `depth.ts` does);
+- a camera-to-product-frame transform (ARKit convention, column-major).
+
+The measurement:
+1. Along the fitted tube's axis, it takes 15 points on the middle 70 % of each segment.
+2. It projects each point and walks a scanline square to the projected axis, both ways, to the mask edge. An edge is
+   the start of a run of 2 px outside the mask, in 0.1 px steps.
+3. Each edge pixel's ray is a tangent of the tube, so its distance to the axis line is the radius. This is the exact form
+   of the spec's "pixel width at the axis depth", which reads high by 1/cos θ off the principal point.
+4. Each sample averages the two edges. This cancels an axis fitted to one side.
+
+Samples are dropped when:
+- the tube is seen within 30° of its own axis;
+- the scan runs past `2 × the bound` without an edge;
+- the two edges differ by more than half their sum (the scan merged with another part).
+
+The result is the median and its median absolute deviation (MAD). Fewer than 6 samples give no measurement. A malformed
+view is refused (sizes, mask length, intrinsics, transform).
+
+**`depth.ts`.**
+- `ProductCloud` now returns the yaw's `pivot`.
+- `worldToProduct` and `productFrameTransform` turn ARKit world poses into the fit's frame. A round-trip test checks
+  them.
+
+**In the fit.** `fit(..., { silhouettes })` measures each radius the template lists (`radii`: `tubeRadius` on runners,
+bend and uprights; `armRadius` on the arms of v2). It sets each measured radius, then refits the rest with it fixed.
+The report's `radii[]` gives the value and its source: `silhouette`, `points`, or `declared` (the template's start, no
+data). A measured value outside the bounds is clamped, and `boundSaturated` then shows it.
+
+**Synthetic tests** (`silhouette.test.ts`):
+- The scene is an upright leaning back and a runner. A test rasteriser draws capsules and boxes.
+- There are three views at 1–2 m, aimed off the tubes, so the views are oblique and off-centre.
+- The masks are 480 × 360 for a 1920 × 1440 image with f = 2900 px, so 2.8 mm per mask pixel at 2 m.
+- "±1 px mask noise" moves the edge of every pixel by a uniform random amount in [−1, 1] px.
+
+| r | no noise | ±1 px noise |
+| --- | --- | --- |
+| 8.0 mm | −0.088 mm | −0.056 mm |
+| 12.5 mm | −0.061 mm | +0.097 mm |
+| 15.0 mm | +0.064 mm | +0.217 mm |
+
+Each case used 85–87 samples from 3 views; the MAD was 0.30–0.67 mm. Every case is within the 1 mm limit.
+
+Further cases:
+- An axis 3 mm off to one side is still within 1 mm.
+- The test rasteriser agrees pixel for pixel with `backProject`.
+- **In the fit,** points of a chrome scan with swollen 16 mm tubes give `tubeRadius` 16.00 mm (`points`). With masks of
+  the real 9.5 mm tubes it gives 9.72 mm (`silhouette`, 72 samples, 3 views). The seat and back are in the masks too, so
+  the merged scanlines are dropped.
+
+**Not on the recorded fixture:** the 2026-11-16 mesh has no photos or poses, so S5c could not be applied to it. D5c
+(close-ups of the chair's tubes against a caliper) is the real test.
+
+**Also added:** `residualMean`, the mean absolute point-to-surface distance. On the recorded fixture it is 46.5 mm for
+`cantilever_chair` and 8.3 mm for `cantilever_chair_v2`; the other numbers are unchanged from §13.2.
+
+**Targets (§13.1): met on the recorded fixture by `cantilever_chair_v2`:** RMS 10.7 mm (≤ 20), median 6.7 mm (≤ 10),
+`boundSaturated` empty. This result is in-sample, as §13.2 says.

@@ -443,6 +443,9 @@ describe('fit (OC-12 S1 acceptance, synthetic)', () => {
       expect(report.residualRms as number).toBeLessThan(0.004);
       expect(report.residualMedian as number).toBeGreaterThan(0);
       expect(report.residualMedian as number).toBeLessThanOrEqual(report.residualRms as number);
+      // Mean ≤ RMS always; both from the same distances.
+      expect(report.residualMean as number).toBeGreaterThan(0);
+      expect(report.residualMean as number).toBeLessThanOrEqual(report.residualRms as number);
       expect(report.boundSaturated).toEqual([]);
       expect(report.evaluations).toBeLessThanOrEqual(FIT_DEFAULT_MAX_EVALUATIONS);
       expect(report.declaredDisagrees).toBe(false);
@@ -477,6 +480,7 @@ describe('fit (OC-12 S1 acceptance, synthetic)', () => {
     expect([...report.unseen].sort()).toEqual([...FIT_SIDES].sort());
     expect(report.residualRms).toBeNull();
     expect(report.residualMedian).toBeNull();
+    expect(report.residualMean).toBeNull();
     expect(report.boundSaturated).toEqual([]);
     expect(report.pointCount).toBe(0);
     expect(report.declaredDisagrees).toBe(false);
