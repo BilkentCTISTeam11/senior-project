@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { STORAGE_ZONES_TOTAL_MAX, type StorageInterior } from '@keyif/scene-schema';
 import {
-  addBay, addZoneAbove, applyPreset, applyPresetToAll, canAddZone, copyBayToAll, defaultInterior, equalizeBays, hitBox, interiorViewOf, moveBayDivider, moveSelection,
+  addBay, addZoneAbove, allAlike, applyPreset, bayName, compatibleMembers, interiorShapeOf, sameShape, zoneTitle, applyPresetToAll, canAddZone, copyBayToAll, defaultInterior, equalizeBays, hitBox, interiorViewOf, moveBayDivider, moveSelection,
   moveZoneDivider, removeBay, zoneFrameOf, removeZone, setCount, setFront, setKind, setZoneHeight, splitBay, stepBayWidth, stepZoneHeight, type InteriorEdit,
 } from './storageInterior';
 import { storageCatalog, storageItem, storageProductId } from './three/storageTestKit';
@@ -179,5 +179,38 @@ describe('storageInterior edits', () => {
     expect(turned.normal[0]).toBeCloseTo(1, 6);
     expect(turned.target[0]).toBeCloseTo(1 + item.config!.depth / 2, 6);
     expect(zoneFrameOf(item, item.config!, v, { bay: 3, zone: 0 })).toBeNull();
+  });
+});
+
+describe('several modules at once (09m2)', () => {
+  const wardrobe = (id: string, width?: number) => storageItem('gardirop-kapakli', id, undefined, width === undefined ? undefined : { width });
+  it('compatibleMembers: the shape of the reference decides; a filler or a bookcase-less member is in neither list', () => {
+    const v = view('gardirop-kapakli');
+    const split = must(splitBay(v.interior, 0, v.ctx));
+    const a = wardrobe('a');
+    const b = { ...wardrobe('b'), config: { ...wardrobe('b').config!, interior: split } };
+    const c = wardrobe('c');
+    const r = compatibleMembers([a, b, c], catalog, 'a');
+    expect(r).toEqual({ compatible: ['a', 'c'], skipped: ['b'] });
+    expect(compatibleMembers([a, b, c], catalog, 'b')).toEqual({ compatible: ['b'], skipped: ['a', 'c'] });
+    expect(sameShape(split, v.interior)).toBe(false);
+    expect(interiorShapeOf(v.interior)).toEqual([v.interior.bays.length, ...v.interior.bays.map((x) => x.zones.length)]);
+  });
+
+  it('allAlike: the same interior and size', () => {
+    const v = view('gardirop-kapakli');
+    const base = { interior: v.interior, width: 1, height: 2.4 };
+    expect(allAlike([base, { ...base }])).toBe(true);
+    expect(allAlike([base, { ...base, width: 0.8 }])).toBe(false);
+    expect(allAlike([base, { ...base, interior: must(splitBay(v.interior, 0, v.ctx)) }])).toBe(false);
+  });
+
+  it('zoneTitle and bayName speak in words', () => {
+    const t = (key: string, o?: Record<string, unknown>) => `${key}${o ? JSON.stringify(o) : ''}`;
+    expect(zoneTitle(t, 'HANG', 152)).toContain('zoneTitleWords');
+    expect(bayName(t, 0, 3)).toContain('bayPos.left');
+    expect(bayName(t, 1, 3)).toContain('bayPos.middle');
+    expect(bayName(t, 1, 2)).toContain('bayPos.right');
+    expect(bayName(t, 1, 5)).toContain('bayNumber');
   });
 });

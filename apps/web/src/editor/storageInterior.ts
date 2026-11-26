@@ -482,6 +482,49 @@ export function applyPresetToAll(interior: StorageInterior, preset: BayPreset, c
   return ok(next);
 }
 
+// ───────────────────────────── several modules at once (09m2, "Tümü") ─────────────────────────────
+
+/** The shape of an interior: its bay count and the zone count of each bay. Two interiors of one shape take the same zone and bay edits. */
+export const interiorShapeOf = (interior: StorageInterior): number[] => [interior.bays.length, ...interior.bays.map((b) => b.zones.length)];
+export const sameShape = (a: StorageInterior, b: StorageInterior): boolean => {
+  const [x, y] = [interiorShapeOf(a), interiorShapeOf(b)];
+  return x.length === y.length && x.every((n, i) => n === y[i]);
+};
+
+/**
+ * The modules of a run that carry an interior, in the order given, split by whether they take the edits made on `reference` ("Tümü",
+ * §5.5): the shape-compatible ones (the reference itself first-class) and the rest. A filler, an end panel or a member without a
+ * resolvable interior is in neither list. `members` are the run's placed items; the reference is one of them.
+ */
+export function compatibleMembers(
+  members: readonly Pick<PlacedItem, 'id' | 'productId' | 'config'>[],
+  templates: { get(id: string): TemplateCatalogEntry | undefined },
+  referenceId: string,
+): { compatible: string[]; skipped: string[] } {
+  const views = members.flatMap((m) => {
+    const entry = templates.get(m.productId);
+    const view = m.config && entry ? interiorViewOf(m.config, entry) : null;
+    return view ? [{ id: m.id, view }] : [];
+  });
+  const ref = views.find((v) => v.id === referenceId)?.view;
+  const compatible: string[] = [];
+  const skipped: string[] = [];
+  for (const v of views) (ref && sameShape(v.view.interior, ref.interior) ? compatible : skipped).push(v.id);
+  return { compatible, skipped };
+}
+
+/** Whether every module in `views` has the very same interior and size (then one drag of a divider is the same move for all of them). */
+export const allAlike = (views: readonly { interior: StorageInterior; width: number; height: number }[]): boolean =>
+  views.every((v) => v.width === views[0]!.width && v.height === views[0]!.height && JSON.stringify(v.interior) === JSON.stringify(views[0]!.interior));
+
+/** A zone named by what is in it: "Askı · 152 cm" (the `kind` and the clear height in cm). */
+export const zoneTitle = (t: (key: string, options?: Record<string, unknown>) => string, kind: StorageZoneKind, cm: number): string =>
+  t('editor.storage.interior.zoneTitleWords', { kind: t(`editor.storage.interior.kind.${kind}`), cm });
+
+/** A bay by its place: "Sol" / "Orta" / "Sağ" when the module has at most three, else its 1-based number ("2. sütun"). */
+export const bayName = (t: (key: string, options?: Record<string, unknown>) => string, bay: number, count: number): string =>
+  count <= 3 && count > 1 ? t(`editor.storage.interior.bayPos.${count === 2 ? ['left', 'right'][bay] : ['left', 'middle', 'right'][bay]}`) : t('editor.storage.interior.bayNumber', { n: bay + 1 });
+
 /** The template's own interior, materialised ("Varsayılana dön"). */
 export const defaultInterior = (ctx: InteriorContext): StorageInterior => clone(ctx.declared.default);
 
