@@ -89,7 +89,7 @@ interior (shelf 36 / hanging 152 / drawers 36) is not named ("Çekmece + askı")
 5. **Whole wardrobe by default, single module on request.** Edits apply to *all modules of the wardrobe* unless the user
    explicitly picks one module in the module strip.
 6. **Plain Turkish.** Name things by what they are: "Raf", "Askı", "Çekmece", "Kapak", "Bölme" only for a vertical
-   section. No "dizi", "alan", "modül" where a simpler word works ("parça" / "dolap kanadı" — see §8).
+   section. No "dizi" or "modül": a module is a "bölüm", a vertical section a "bölme", a zone an "alan" (see §8, Vocabulary).
 7. **Never break what works.** Every existing store action, refusal text and a11y behaviour (44 px, keyboard, live
    regions, one undo step per edit) is kept; this is a re-composition of existing parts.
 
@@ -110,10 +110,11 @@ step bold, done steps tappable (back-navigation), future steps disabled. Sticky 
 ### 4.2 Step 2 — Tür ve ölçü (Type and size)
 - **Type cards** (wardrobe family only): three picture cards with a mini front drawing: "Kapaklı" (hinged doors),
   "Sürgülü" (sliding doors), "Açık" (open, no doors). Unavailable presets show "Yakında" as today.
-- **Height**: the chips stay but "Tavana kadar" becomes the first chip and is **preselected when the ceiling ≤ 2.80 m and
-  the plan has no `ceilingLow` warning** (the most common Turkish request); the cm chips follow. A one-line result under
+- **Height**: the chips stay but "Tavana kadar" becomes the first chip and is **the default when it fits** (owner
+  decision 2: the ceiling is within the main template's height range and the plan has no `ceilingLow` warning; otherwise
+  the template's standard height is preselected); the cm chips follow. A one-line result under
   it: "Yükseklik: 260 cm" (resolved).
-- A read-only line: "4,00 m duvara 4 kanat" (4 sections on a 4.00 m wall) — the plan's member count in plain words
+- A read-only line: "4,00 m duvara 4 bölüm" (4 sections on a 4.00 m wall) — the plan's member count in plain words
   (replaces "1 dizi, 4 modül").
 - Warnings of the plan stay, under the line.
 - **Daha fazla seçenek** (collapsed): Derinlik (depth) chips — needs the main template's depth range, available from
@@ -150,7 +151,7 @@ step bold, done steps tappable (back-navigation), future steps disabled. Sticky 
 - `StorageDraft` gains `interiorPreset?: BayPreset | 'standard'` (web type in `storage.ts`, not persisted).
 - `createStorage` (`kitchen.store.ts`) maps `plan.members`: for each storage member with an interior context,
   `config.interior = applyPresetToAll(defaultInterior(ctx), preset, ctx)`; a member that refuses the preset keeps its
-  default and the result carries `presetSkipped: n` (shown as a note "2 kanatta bu düzen olmadı; standart bırakıldı").
+  default and the result carries `presetSkipped: n` (shown as a note "2 bölümde bu düzen olmadı; standart bırakıldı").
   Still **one** `commitRun` → one undo step.
 - `applyPresetToAll(interior, preset, ctx)` is a new pure helper in `storageInterior.ts` (loops `applyPreset` per bay).
 - `storagePreview.ts` passes the preset into the previewed members so the ghost/summary match.
@@ -161,8 +162,8 @@ One sheet, `StorageSheet` run step, rebuilt as **the wardrobe editor**. The sepa
 modules and as a deep link, but storage members open the wardrobe editor focused on that module.
 
 ### 5.1 Layout (top to bottom)
-1. **Header**: "Gardırop" + a small summary "4,00 m · 260 cm · 4 kanat" + close ×.
-2. **Kanat şeridi (module strip)**: a horizontal strip of mini fronts, one per module, plus a first chip **"Tümü"**
+1. **Header**: "Gardırop" + a small summary "4,00 m · 260 cm · 4 bölüm" + close ×.
+2. **Bölüm şeridi (module strip)**: a horizontal strip of mini fronts, one per module, plus a first chip **"Tümü"**
    (All, default). Tapping a module selects it in the scene (existing `select`) and scopes the editor below to that
    module; tapping "Tümü" goes back. Same strip on phone (horizontal scroll, 44 px tall chips). Selecting a member in 3D
    or via the toolbar's "Ayarla" opens this sheet with that module selected.
@@ -175,9 +176,9 @@ modules and as a deep link, but storage members open the wardrobe editor focused
 ### 5.2 Tab "İç düzen" (interior) — the main canvas
 - **Elevation first**, as large as allowed (desktop: full sheet width up to 360 px tall; phone: ≤ 40 % viewport height,
   as today) — `StorageInteriorEditor`'s elevation, unchanged rendering.
-  - "Tümü" selected: the elevation shows the **first module** with a label "Tüm kanatlara uygulanır" (Applied to all
+  - "Tümü" selected: the elevation shows the **first module** with a label "Tüm bölümlere uygulanır" (Applied to all
     sections) and every edit is written to all modules whose interior context accepts it (§5.5).
-  - A module selected: that module, label "Sadece 2. kanat".
+  - A module selected: that module, label "Sadece 2. bölüm".
 - Each zone cell gets a **text label inside** when tall enough (≥ 28 px): "Raf ×3", "Askı", "Çekmece ×2", plus the cm.
   Doors drawn as now (hatch). Tap a cell → selected (as now; doors open in 3D as now).
 - **Empty state** (nothing selected), above the elevation, a one-line instruction with an icon: "Değiştirmek istediğin
@@ -208,20 +209,20 @@ modules and as a deep link, but storage members open the wardrobe editor focused
 ### 5.4 Tab "Ölçüler" (size)
 - "Tümü": Yükseklik (Tavana kadar first), Derinlik, then "Daha fazla seçenek": Üst kutu ("Üst dolap" — top cupboard,
   §8), Sürgü paneli sayısı.
-- One module: Genişlik chips (enabled ones only; one shared line "Bazı genişlikler bu kanada uymuyor" with (i) listing
+- One module: Genişlik chips (enabled ones only; one shared line "Bazı genişlikler bu bölüme uymuyor" with (i) listing
   the reasons once, instead of a sentence per chip), custom width, then "Daha fazla seçenek": Konum, Türünü değiştir
   (existing groups of `KitchenModuleSheet`).
-- Bottom of the tab: "Kanat ekle" (was "Modül ekle", now secondary) and "Bu kanadı sil" (one module only), and
+- Bottom of the tab: "Bölüm ekle" (was "Modül ekle", now secondary) and "Bu bölümü sil" (one module only), and
   "Yeni dolap" (start another).
 
 ### 5.5 "Tümü" semantics (web only)
 - Interior edit with "Tümü": the edit function (`setZoneKind`, `setCount`, `addZoneAbove`, `applyPreset`…) is applied to each
   storage member of the run whose interior is shape-compatible (same bay count and zone count in that bay); members it
-  refuses are skipped and counted (note "1 kanatta uygulanamadı"). All writes in one `commitRun` → one undo step.
+  refuses are skipped and counted (note "1 bölümde uygulanamadı"). All writes in one `commitRun` → one undo step.
   New store action `setRunInterior(runId, edit: (interior, ctx) => InteriorEdit)` in `kitchen.store.ts` built from the
   existing `setModuleConfig` path (`fitInterior` + `resolveConfig`).
 - Divider drags with "Tümü": allowed only when all compatible members have the same widths; else the elevation shows the
-  first module with drags disabled and the hint "Sürüklemek için bir kanat seç".
+  first module with drags disabled and the hint "Sürüklemek için bir bölüm seç".
 - Look with "Tümü" = run scope (exists). Size with "Tümü" = `setStorageRun` (exists).
 
 ### 5.6 Toolbar
@@ -255,10 +256,10 @@ modules and as a deep link, but storage members open the wardrobe editor focused
 ### 6.2 Desktop — edit screen, "İç düzen" tab, a zone selected
 
 ```
-┌─ Gardırop · 4,00 m · 260 cm · 4 kanat ─────────── × ┐
+┌─ Gardırop · 4,00 m · 260 cm · 4 bölüm ─────────── × ┐
 │ [Tümü] [▯1] [▯2] [▯3] [▯4]                          │  module strip
 │ ( İç düzen | Görünüm | Ölçüler )                    │  tabs, sticky
-│ Tüm kanatlara uygulanır                             │
+│ Tüm bölümlere uygulanır                             │
 │        ┌──────────┬──────────┐                      │
 │        │ Raf  36  │ Raf  36  │                      │
 │        ├══════════┼──────────┤                      │
@@ -282,7 +283,7 @@ modules and as a deep link, but storage members open the wardrobe editor focused
 ┌──────────── 3D (top ~30 %) ────────────┐
 │        estimate moved to footer        │
 ├────────────────────────────────────────┤
-│ ▁▁▁  Gardırop · 4 kanat            ×   │
+│ ▁▁▁  Gardırop · 4 bölüm            ×   │
 │ [Tümü][▯1][▯2][▯3][▯4] →               │ 44 px
 │ ( İç düzen | Görünüm | Ölçüler )        │ 44 px
 │   ┌──────┬──────┐                      │
@@ -337,7 +338,7 @@ must stay green unchanged — that is the guard.
 - Tabs: `role="tablist"`/`tab`/`tabpanel`, arrow keys.
 - Elevation cell names change from "1. bölme, 2. alan: Askı, Kapaklı, 152 cm" to
   "Sol bölme, askı, kapaklı, 152 cm" (bay named by position when ≤ 3 bays: Sol / Orta / Sağ; else "2. bölme").
-- Live region announces scope ("Tüm kanatlara uygulandı" / "2. kanada uygulandı") and preset skips.
+- Live region announces scope ("Tüm bölümlere uygulandı" / "2. bölüme uygulandı") and preset skips.
 - Sticky footer must not cover the focused element (scroll-padding-bottom on the sheet scroller).
 
 ## 8. i18n — keys to add / rename (tr; en gloss)
@@ -350,20 +351,20 @@ Add (`editor.storage.*`):
 | `flow.wallTitle` | Dolabın duracağı duvarı seç | Pick the wall for the wardrobe |
 | `flow.interiorTitle` | İçini nasıl kullanacaksın? | How will you use the inside? |
 | `flow.interiorLater` | Sonra her bölmeyi tek tek değiştirebilirsin. | You can change each section later. |
-| `flow.fit` | {{m}} m duvara {{count}} kanat | {{count}} sections on a {{m}} m wall |
+| `flow.fit` | {{m}} m duvara {{count}} bölüm | {{count}} sections on a {{m}} m wall |
 | `flow.ready` | Dolabın hazır. İç düzeni buradan değiştirebilirsin. | Your wardrobe is ready. Change the interior here. |
-| `flow.presetSkipped` | {{count}} kanatta bu düzen olmadı; standart bırakıldı. | {{count}} section(s) could not take this layout; left standard. |
+| `flow.presetSkipped` | {{count}} bölümde bu düzen olmadı; standart bırakıldı. | {{count}} section(s) could not take this layout; left standard. |
 | `preset.standard` (+ `.use`) | Askı + çekmece · Günlük kullanım | Hanging + drawers · Everyday |
 | `preset.<key>.use` for each `BAY_PRESETS` | Uzun askı · Mont, elbise; Çift askı · Gömlek, pantolon; Çekmeceli · Katlanan giysi ve iç çamaşırı; Raflı · Katlanan giysi; Kitaplık · Kitap ve obje; Alt kapaklı kitaplık · Altta kapalı dolap | uses |
 | `editor.all` | Tümü | All |
-| `editor.allHint` / `editor.oneHint` | Tüm kanatlara uygulanır / Sadece {{n}}. kanat | Applies to all sections / Only section {{n}} |
+| `editor.allHint` / `editor.oneHint` | Tüm bölümlere uygulanır / Sadece {{n}}. bölüm | Applies to all sections / Only section {{n}} |
 | `editor.tab.interior` / `.look` / `.size` | İç düzen / Görünüm / Ölçüler | Interior / Look / Size |
 | `editor.tapHint` | Değiştirmek istediğin bölüme dokun | Tap the part you want to change |
 | `editor.done` | Bitti | Done |
 | `editor.more` | Daha fazla seçenek | More options |
-| `editor.skipped` | {{count}} kanatta uygulanamadı | Could not apply to {{count}} section(s) |
-| `editor.dragNeedsOne` | Sürüklemek için bir kanat seç | Pick one section to drag |
-| `editor.widthsHidden` | Bazı genişlikler bu kanada uymuyor | Some widths don't fit this section |
+| `editor.skipped` | {{count}} bölümde uygulanamadı | Could not apply to {{count}} section(s) |
+| `editor.dragNeedsOne` | Sürüklemek için bir bölüm seç | Pick one section to drag |
+| `editor.widthsHidden` | Bazı genişlikler bu bölüme uymuyor | Some widths don't fit this section |
 | `interior.splitH` / `.splitV` | Yatay böl / Dikey böl | Split across / Split down |
 | `interior.zoneTitleWords` | {{kind}} · {{cm}} cm | {{kind}} · {{cm}} cm |
 | `interior.bayPos.left/middle/right` | Sol / Orta / Sağ | Left / Middle / Right |
@@ -387,9 +388,14 @@ Rename (value change, key kept unless noted):
 | `newRun` | Yeni dolap | Yeni dolap ekle |
 | `kitchen.moduleList.listTitle` | Dizideki modüller | **unchanged** (kitchen); storage no longer renders the list |
 
-The word **"kanat"** (wing/section) is used for a module in storage copy (a carpenter's word users know for wardrobe
-sections); "bölme" only for a vertical section inside one kanat. `storage.interior.i18n.test.ts` gets a check that no
-storage string uses "bölme" for a zone and that "dizi"/"modül" no longer appear in `editor.storage.*` values.
+**Vocabulary (owner decision 1, 2026-11-26).** A module (one vertical unit of a run) is a **"bölüm"** in storage copy
+("kanat" was dropped: it also means a door leaf). Inside one bölüm, a vertical section is a **"bölme"** (bay) and a
+horizontal sub-area is an **"alan"** (zone); "bölme" is never used for a zone, and the horizontal/vertical splits are the
+verbs "Yatay böl" / "Dikey böl". Visible zone names say what is in it (Raf, Askı, Çekmece); "alan" is kept for the rare
+sentence that must name the zone itself (labels read by screen readers, refusals). "dizi" and "modül" no longer appear in
+storage copy. `storage.interior.i18n.test.ts` gets a check that no storage string uses "bölme" for a zone and that
+"dizi"/"modül"/"kanat" no longer appear in `editor.storage.*` values. Risk to watch in the owner round: "bölüm" and
+"bölme" share a root; if users mix them up, the fallback is "sütun" for a bay (a key-value change only).
 
 ## 9. Non-goals and engine/API impact
 
@@ -439,14 +445,14 @@ Files: `tr.json`, `en.json` (§8 renames, removal of `summary.counts`), `storage
 `KitchenEstimateChip.tsx` (storage in footer, phone truncation), toast "Dolabın hazır…", toolbar text labels, removal of
 the now-unused `StorageModuleSheet` wrapper and the run-sheet module list for storage, docs: As-built note in this file
 and in `CV3-09-storage-systems.md` §7.
-Done when: i18n parity test green (tr/en same keys), no "dizi"/"modül"/"alan" in storage values, Playwright selectors use
+Done when: i18n parity test green (tr/en same keys), no "dizi"/"modül"/"kanat" in storage values, Playwright selectors use
 the new names (`Yatay böl`, `Dikey böl`, `Kapaksız`), the 390 px estimate no longer overlaps the FABs (bounding-box check in
 Playwright), full `storage-editor.spec.ts` + kitchen specs green on desktop and mobile projects; final screenshot set at
 1280 and 390 replaces `CV3-09m-after/`.
 
 ## 11. Self-review (rev 1 → rev 2)
 
-- **R1 — "Tümü" can silently do the wrong thing.** Modules differ (corner kanat, different widths, sliding panels): rev 1
+- **R1 — "Tümü" can silently do the wrong thing.** Modules differ (corner bölüm, different widths, sliding panels): rev 1
   applied every edit to all modules. Rev 2: only shape-compatible members, skipped ones counted and announced; divider
   drags need one module. Corner modules (`fixed-bays`) are always skipped for bay-width edits.
 - **R2 — Creation scope creep.** Rev 1 put depth and front style in creation steps; neither is in `StorageDraft` nor read
@@ -457,15 +463,21 @@ Playwright), full `storage-editor.spec.ts` + kitchen specs green on desktop and 
   identical render and requires the kitchen UI and Playwright tests to pass unchanged in every part.
 - **R5 — Too many steps for a power user?** Four steps with good defaults: a user can press Devam three times and Oluştur;
   the stepper makes it skippable backward. Kept.
-- **R6 — "kanat" vs "modül".** "Kanat" can also mean a door leaf. In context (a strip of mini fronts) it reads as
-  "section"; if the owner prefers, the fallback is "Bölüm 1…4" — a single key change (`editor.all` neighbours). Flagged
-  as an owner question.
+- **R6 — "kanat" vs "modül".** "Kanat" can also mean a door leaf. Resolved by owner decision 1: the module is a "bölüm"
+  (see §8), and "bölme" stays the vertical section inside it.
 - **R7 — Test churn.** Keeping existing test ids (`storage-zone-*`, `storage-add-zone`, `storage-create`, `storage-next`,
   `storage-run` → now on the editor root) limits Playwright edits to the helpers and the Ayarla route.
 - **R8 — Phone sticky elements.** Strip + tabs + footer + pinned toolbar could eat the 390 px sheet. Rev 2: at the tall
   detent the 3D keeps ~30 %; strip and tabs collapse into one row ("Tümü ▾" dropdown + tabs) below 400 px if the measured
   sheet content height is < 360 px.
 
-Open owner questions: (1) "kanat" or "bölüm" for a module; (2) "Tavana kadar" as the default height; (3) should
-creation's interior step be skippable ("Sonra karar veririm")? — current answer: the default card is preselected, so Devam
-already skips.
+## 12. Decisions (owner, 2026-11-26)
+
+Open questions of rev 2 are closed; the text above is adjusted accordingly.
+
+1. **Module = "bölüm"** (not "kanat"). The zone is a plain "alan", the bay stays "bölme" and is no longer used for zones
+   (see §8, Vocabulary).
+2. **"Tavana kadar" is the default height when it fits**: the draft starts on "Tavana kadar" if the ceiling is within the
+   main template's height range and the plan has no `ceilingLow` warning; otherwise on the template's standard height.
+3. **No explicit skip** on the interior step ("Sonra karar veririm" is not added): a default preset card is preselected
+   and "Devam" moves on.
