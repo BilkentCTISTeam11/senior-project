@@ -387,9 +387,11 @@ struct ProductDepthCaptureStore {
   static func readWorldMap(in folder: URL) -> Data? { try? Data(contentsOf: folder.appendingPathComponent("world.map")) }
 
   /// After the manifest: the draft and the world map go.
+  /// At the finish: the draft goes. OC-12 S7 (the one request): the world map stays, on the phone only and for the
+  /// capture's own life (deleted with it, at the latest by the 14-day prune), so one more still can be taken later in the
+  /// same world frame (`prepareAppend`). It never leaves the phone (`listFiles` never lists it).
   static func removeDraft(in folder: URL) {
     try? FileManager.default.removeItem(at: folder.appendingPathComponent("draft.json"))
-    try? FileManager.default.removeItem(at: folder.appendingPathComponent("world.map"))
   }
 
   /// A draft's folder, active again for the resuming host, and the draft's JSON. NOT_FOUND without a draft or once the
@@ -398,9 +400,11 @@ struct ProductDepthCaptureStore {
     Self.lock.lock(); defer { Self.lock.unlock() }
     let folder = try captureFolder(ownerKey, captureId: captureId)
     guard !Self.active.contains(Self.key(folder)) else { throw ProductDepthStoreError.busy }
-    guard !FileManager.default.fileExists(atPath: folder.appendingPathComponent("manifest.json").path),
-      let data = try? Data(contentsOf: folder.appendingPathComponent("draft.json")),
-      let draft = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { throw ProductDepthStoreError.notFound }
+    let finished = FileManager.default.fileExists(atPath: folder.appendingPathComponent("manifest.json").path)
+    guard let data = try? Data(contentsOf: folder.appendingPathComponent("draft.json")),
+      let draft = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+      // A finished capture reopens only through `prepareAppend` (its draft says `append`).
+      !finished || draft["append"] as? Bool == true else { throw ProductDepthStoreError.notFound }
     Self.active.insert(Self.key(folder))
     return (folder, draft)
   }
@@ -453,6 +457,32 @@ struct ProductDepthCaptureStore {
       throw ProductDepthStoreError.storage
     }
     return text
+  }
+
+  /// OC-12 S7 (the card's one request, "one more photo from the right"): a FINISHED capture made resumable for more stills
+  /// in the same world frame. Its manifest's frames become a draft (`append: true`, the next session number, no box);
+  /// the manifest itself and every frame's files are left as they are, so a cancelled append changes nothing that is
+  /// read (the manifest still wins in `list`), and a finished one rewrites the manifest with the old frames first and the
+  /// new ones after. NOT_FOUND without a manifest or without the kept world map; BUSY while a host writes it;
+  /// INVALID_ARGUMENT when the manifest does not read back or already holds the most frames.
+  func prepareAppend(_ ownerKey: String, captureId: String) throws -> [String: Any] {
+    Self.lock.lock(); defer { Self.lock.unlock() }
+    let folder = try captureFolder(ownerKey, captureId: captureId)
+    guard !Self.active.contains(Self.key(folder)) else { throw ProductDepthStoreError.busy }
+    let manifestURL = folder.appendingPathComponent("manifest.json")
+    guard (try? manifestURL.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true,
+      (try? folder.appendingPathComponent("world.map").resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else {
+      throw ProductDepthStoreError.notFound
+    }
+    guard let data = try? Data(contentsOf: manifestURL), var draft = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+      let frames = draft["frames"] as? [[String: Any]], frames.count < ProductDepthLimits.maxFrames else { throw ProductDepthStoreError.invalidArgument }
+    draft["status"] = "draft"
+    draft["segments"] = (frames.compactMap { $0["segment"] as? Int }.max() ?? 0) + 1
+    draft["box"] = NSNull()
+    draft["append"] = true
+    guard productCaptureResume(draft) != nil else { throw ProductDepthStoreError.invalidArgument }
+    try Self.writeDraft(in: folder, draft)
+    return draft
   }
 
   /// OC-12 S7b: a finished capture's depth and confidence files, `{name, uri}` with a `file://` URI, in name order. Only a

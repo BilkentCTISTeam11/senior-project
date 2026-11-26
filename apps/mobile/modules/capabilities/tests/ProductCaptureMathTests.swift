@@ -265,6 +265,69 @@ do {
   check(false, "store test threw \(error)")
 }
 
+// OC-12 S7 (the one request): one more still appended to a FINISHED capture keeps every earlier frame, file and order.
+do {
+  let tmp = ProcessInfo.processInfo.environment["TMPDIR"] ?? ""
+  check(!tmp.isEmpty, "TMPDIR is required for the append check (run it through run-host-tests.sh)")
+  let root = URL(fileURLWithPath: tmp, isDirectory: true).appendingPathComponent("product-append-\(UUID().uuidString)", isDirectory: true)
+  defer { try? FileManager.default.removeItem(at: root) }
+  let store = ProductDepthCaptureStore(root: root)
+  let owner = "vendor-user-1", id = "2b5c7a2e-3f41-4d6b-9a8e-1c2d3e4f5a6b"
+  let options: [String: Any] = ["templateId": "box_cabinet", "againstWall": false, "bottomVisible": false, "declared": NSNull(), "materialHints": [String: String](), "declaredUnseen": [String]()]
+  guard let header = ProductCaptureHeader.fromOptions(options, captureId: id, createdAt: Date(timeIntervalSince1970: 0), deviceModel: "iPhone15,3") else { fatalError("FAIL: append header") }
+  let pose: [Double] = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+  func record(_ index: Int, _ segment: Int, _ target: String) -> [String: Any] {
+    ProductCaptureFrameRecord(index: index, segment: segment, role: "view", target: target, part: nil, imageWidth: 8, imageHeight: 6, highResolution: true,
+      depth: ProductCaptureDepthRecord(width: 2, height: 2, intrinsics: [1, 1, 1, 1], transform: pose, timestamp: Double(index), hasConfidence: false),
+      maskWidth: nil, maskHeight: nil, intrinsics: [1, 1, 1, 1], transform: pose, light: nil, exposure: nil, sharpness: 1, timestamp: Double(index), auto: true).json
+  }
+  // The first session: two frames, finished (manifest written, the world map kept, the draft removed).
+  let folder = try store.create(owner, captureId: id)
+  try ProductDepthCaptureStore.writeFrame(in: folder, index: 0, jpeg: Data([1]), depth: [1, 1, 1, 1], confidence: nil, mask: nil)
+  try ProductDepthCaptureStore.writeFrame(in: folder, index: 1, jpeg: Data([2]), depth: [2, 2, 2, 2], confidence: nil, mask: nil)
+  try ProductDepthCaptureStore.writeWorldMap(in: folder, Data([7, 7]))
+  guard let first = productCaptureManifest(header, frames: [record(0, 0, "front"), record(1, 0, "side")]) else { fatalError("FAIL: append manifest") }
+  try ProductDepthCaptureStore.writeManifest(in: folder, first)
+  ProductDepthCaptureStore.removeDraft(in: folder)
+  store.release(folder, discard: false)
+  check(ProductDepthCaptureStore.readWorldMap(in: folder) == Data([7, 7]), "the world map is kept at the finish")
+  let before = try ["000.jpg", "000.depth", "001.jpg", "001.depth", "manifest.json"].map { try Data(contentsOf: folder.appendingPathComponent($0)) }
+  // A finished capture does not reopen without prepareAppend.
+  do { _ = try store.reopen(owner, captureId: id); check(false, "a finished capture reopened") }
+  catch { check((error as? ProductDepthStoreError) == .notFound, "reopen of a finished capture: \(error)") }
+  let draft = try store.prepareAppend(owner, captureId: id)
+  check(draft["status"] as? String == "draft" && draft["append"] as? Bool == true && draft["segments"] as? Int == 1, "append draft \(draft["segments"] ?? "nil")")
+  check((draft["frames"] as? [[String: Any]])?.map { $0["index"] as? Int } == [0, 1], "the draft keeps the frames in order")
+  let after = try ["000.jpg", "000.depth", "001.jpg", "001.depth", "manifest.json"].map { try Data(contentsOf: folder.appendingPathComponent($0)) }
+  check(before == after, "preparing an append changes no earlier file")
+  check(try store.list(owner).first?["status"] as? String == "finished", "still listed as finished while the append is prepared")
+  // The second session (what the host does on resume): reopen, one more still, the manifest rewritten with all frames.
+  let reopened = try store.reopen(owner, captureId: id)
+  guard let resumed = productCaptureResume(reopened.draft) else { fatalError("FAIL: append resume") }
+  check(resumed.frames.count == 2 && resumed.segments == 1, "resumed with 2 frames in session 1")
+  do { _ = try store.prepareAppend(owner, captureId: id); check(false, "prepared while a host writes") }
+  catch { check((error as? ProductDepthStoreError) == .busy, "busy while active: \(error)") }
+  try ProductDepthCaptureStore.writeFrame(in: reopened.folder, index: 2, jpeg: Data([3]), depth: [3, 3, 3, 3], confidence: nil, mask: nil)
+  guard let second = productCaptureManifest(header, frames: resumed.frames + [record(2, resumed.segments, "manual")]) else { fatalError("FAIL: second manifest") }
+  try ProductDepthCaptureStore.writeManifest(in: reopened.folder, second)
+  ProductDepthCaptureStore.removeDraft(in: reopened.folder)
+  store.release(reopened.folder, discard: false)
+  guard let text = try? store.readManifest(owner, captureId: id), let reread = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any],
+    let frames = reread["frames"] as? [[String: Any]] else { fatalError("FAIL: reread") }
+  check(frames.map { $0["index"] as? Int } == [0, 1, 2] && frames.map { $0["segment"] as? Int } == [0, 0, 1], "3 frames in order, the new one in session 1")
+  check(try ["000.jpg", "000.depth", "001.jpg", "001.depth"].map { try Data(contentsOf: folder.appendingPathComponent($0)) } == Array(before.prefix(4)), "earlier files untouched")
+  check(try store.listFiles(owner, captureId: id).map { $0["name"]! } == ["000.depth", "001.depth", "002.depth"], "the new depth is listed")
+  // No world map (a capture finished before this change): no append.
+  let old = "3b5c7a2e-3f41-4d6b-9a8e-1c2d3e4f5a6b"
+  let oldFolder = try store.create(owner, captureId: old)
+  try ProductDepthCaptureStore.writeManifest(in: oldFolder, first.merging(["captureId": old]) { $1 })
+  store.release(oldFolder, discard: false)
+  do { _ = try store.prepareAppend(owner, captureId: old); check(false, "appended without a world map") }
+  catch { check((error as? ProductDepthStoreError) == .notFound, "no world map: \(error)") }
+} catch {
+  check(false, "append test threw \(error)")
+}
+
 print("ProductCaptureMathTests: OK")
   }
 }
