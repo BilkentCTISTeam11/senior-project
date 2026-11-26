@@ -330,24 +330,39 @@ describe('fit (OC-12 S1 acceptance, synthetic)', () => {
   });
 
   // Harder than (a)/(b), where the declared size is the truth: every axis declared 2 % too large (below the 3 % flag), only
-  // the front-left arc seen. KNOWN LIMITATION (2026-11-26): the 1 cm target is NOT met here. Measured errors: width
-  // 8.8-15.4 mm, depth 7.7-11.2 mm, height 16.4-17.2 mm, RMS 3.3-9.0 mm. Even the height, whose floor and top are both
-  // seen, stays near the declared size: the fit weighs a 1 % size miss like a 1 cm residual and lowers that weight only
-  // when the declared size disagrees by more than 3 %. A weaker size weight (x0.01) still misses on the four-leg chair.
-  // Next (S1b): follow the points on an axis whose two ends are both seen. Until then this guards at 2 cm.
+  // the front-left arc seen. S1b (2026-11-26): the seen edges span every axis here (a front face shows the whole width, a
+  // side the whole depth), and the points agree with the listing within 3 %, so every axis follows the points: within
+  // 1 cm of the truth. The faces nobody saw are still listed unseen and labelled.
   for (const id of ['cantilever_chair', 'four_leg_chair', 'box_cabinet'] as FitTemplateId[]) {
-    it(`${id} (e) declared 2 % too large on every axis, front-left arc only: within 2 cm (1 cm not yet met)`, () => {
+    it(`${id} (e) declared 2 % too large on every axis, front-left arc only: within 1 cm, unseen faces labelled`, () => {
       const truthParts = FIT_TEMPLATES[id].parts(TRUTH[id]);
       const truth = sizeOf(truthParts);
       const declared = { width: truth.width * 1.02, depth: truth.depth * 1.02, height: truth.height * 1.02 };
       const points = frontLeftArc(samplePoints(truthParts, 2000, 14)).map((s) => s.point);
       const { report, m } = run(id, 'e declared +2 %, arc only', declared, points, truth);
-      expectSizeWithin(report, truth, 0.02);
-      // Also KNOWN (2026-11-26), printed, not asserted: here the four-leg chair's leg radius misses by 2.6 mm (limit 2 mm)
-      // and the cantilever chair reports no unseen face (its back slab's front is seen). Open issues of S1, for S5.
+      expectSizeWithin(report, truth, 0.01);
+      for (const axis of ['width', 'depth', 'height'] as const) expect(report.size[axis].source).toBe('points');
+      if (m.radiusError !== null) expect(Math.abs(m.radiusError)).toBeLessThan(0.002);
+      expect(report.unseen).toContain('right');
+      expect(report.unseen).not.toContain('front');
+      expect(report.unseen).not.toContain('left');
       expect(m.evaluations).toBeLessThanOrEqual(FIT_DEFAULT_MAX_EVALUATIONS);
     });
   }
+
+  // A partial scan whose back part was never seen: the points stop 30 % short of the declared depth and no point lies on
+  // the back. The depth is not measured there: it keeps the declared size and reports its unseen back end.
+  it('cantilever_chair (f) the back part never seen: the depth stays declared, its back end reported unseen', () => {
+    const truthParts = FIT_TEMPLATES.cantilever_chair.parts(TRUTH.cantilever_chair);
+    const truth = sizeOf(truthParts);
+    const cut = truth.depth / 2 - 0.3 * truth.depth;
+    const points = samplePoints(truthParts, 2000, 15).map((s) => s.point).filter((p) => p.z > cut);
+    const { report } = run('cantilever_chair', 'f back part unseen', truth, points, truth);
+    expect(report.size.depth.source).toBe('declared');
+    expect(report.size.depth.unseenEnds).toEqual(['back']);
+    expect(Math.abs(report.size.depth.fitted - truth.depth)).toBeLessThan(0.001);
+    expect(report.unseen).toContain('back');
+  });
 
   for (const id of ['cantilever_chair', 'four_leg_chair', 'box_cabinet'] as FitTemplateId[]) {
     it(`${id} (d) declared 20 % too deep, full points: the depth follows the points and the declared size is flagged`, () => {
@@ -359,7 +374,7 @@ describe('fit (OC-12 S1 acceptance, synthetic)', () => {
       expectSizeWithin(report, truth, 0.01);
       expect(report.declaredDisagrees).toBe(true);
       expect(report.size.depth.followsPoints).toBe(true);
-      expect(report.size.width.followsPoints).toBe(false);
+      expect(Math.abs(report.size.width.relative)).toBeLessThan(0.01);
       expect(report.size.depth.pointsRelative as number).toBeLessThan(-0.03);
       expect(report.residualRms as number).toBeLessThan(0.004);
       expect(report.evaluations).toBeLessThanOrEqual(FIT_DEFAULT_MAX_EVALUATIONS);

@@ -69,3 +69,23 @@ errors width 8.8-15.4, depth 7.7-11.2, height 16.4-17.2 mm (target 1 cm not met;
 chair's leg radius misses by 2.6 mm; the cantilever chair reports no unseen face there. Cause: the size weight (1 % ≈ 1 cm)
 holds the fit at the declared size below the 3 % flag, even on an axis whose two ends are seen. Fix next: follow the points
 on an axis whose two ends are both covered, and measure the unseen report against the fitted parts' own faces.
+
+## 7. As built: S1b (2026-11-26)
+
+The rule for an axis's size (`fit.ts`, pass 2):
+- An axis follows the points when the points' own extent agrees with the declared size within 3 %. A seen edge refines a
+  slightly wrong listing: a front face shows the whole width, a side the whole depth, and the height's extent is the
+  points' top because the floor is y = 0.
+- An axis that disagrees by more than 3 % follows the points only when both of its end faces are seen on a model built
+  at the points' extent.
+- Otherwise the axis keeps the declared size and reports `source: 'declared'` with its `unseenEnds`.
+- Every unmeasured end is added to `unseen`, so its face carries the "not shot" label. The old "must halve the residual"
+  gain test is gone.
+
+Measured results (synthetic, ±3 mm):
+
+| Case | Size error | Radius error | Unseen faces |
+| --- | --- | --- | --- |
+| (e) every axis +2 %, front-left arc only | ≤ 1.76 mm, all three templates (was 7.7–17.2 mm) | ≤ 0.56 mm (was 2.6 mm) | `right` always listed |
+| (f) back 30 % never seen | depth stays declared, `unseenEnds: ['back']` | — | `back` |
+| (a)–(d) | ≤ 0.77 mm; the +20 % declared depth is followed within 0.72 mm | — | — |

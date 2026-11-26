@@ -55,8 +55,6 @@ export const FIT_DISAGREE_SHARE = 0.03;
 export const FIT_UNSEEN_SHARE = 0.02;
 /** A point lies on a face when it is within this of a part's surface whose outward direction there faces that way. */
 export const FIT_FACE_DISTANCE = 0.02;
-/** The second fit must at least halve the point term for an axis to follow the points. */
-export const FIT_FOLLOW_GAIN = 0.5;
 export const FIT_DEFAULT_MAX_EVALUATIONS = 4000;
 /** More points than this are thinned (every k-th point, in order) for the search; RMS and coverage use all. */
 export const FIT_DEFAULT_MAX_SEARCH_POINTS = 3000;
@@ -98,6 +96,10 @@ export interface FitAxisReport {
   pointsRelative: number | null;
   /** True when this axis followed the points rather than the declared size. */
   followsPoints: boolean;
+  /** Where this axis's size comes from: the points (both ends seen) or the declared size (an end unseen, or no points). */
+  source: 'points' | 'declared';
+  /** The ends of this axis no point was seen on (the height's lower end is the floor and is never listed). */
+  unseenEnds: FitSide[];
   /** The λ this axis was fitted with. */
   weight: number;
 }
@@ -308,35 +310,41 @@ export function fit(templateId: FitTemplateId, input: FitInput): FitReport {
 
   const ptsBounds = allPoints.length ? pointsBounds(allPoints) : null;
   const pointsExtent = (axis: FitAxis) => (ptsBounds ? extentOf(ptsBounds, axis) : null);
-  const candidates = ptsBounds
-    ? AXES.filter((axis) => Math.abs((extentOf(ptsBounds, axis) - declared[axis]) / declared[axis]) > FIT_DISAGREE_SHARE)
-    : [];
 
-  if (candidates.length > 0 && evaluations < maxEvaluations) {
-    // Pass 2: the disagreeing axes follow the points, starting from the points' extent.
+  // Pass 2 (S1b, 2026-11-26). An axis follows the points when (a) the points' own extent agrees with the declared size
+  // within 3 % (a seen edge refines a slightly wrong listing: a box's front face shows its whole width, its side its whole
+  // depth), or (b) it disagrees by more and both of its end faces are seen on a model built at the points' extent (the
+  // points then span the product on that axis). Otherwise the axis keeps the declared size and reports its unseen ends:
+  // a partial scan whose back is missing is short on that axis and is not measured there. The height's extent is the
+  // points' top (the floor is y = 0 by contract) and its lower end is never listed.
+  const pointsRel = (axis: FitAxis): number | null => {
+    if (!ptsBounds) return null;
+    const extent = axis === 'height' ? ptsBounds.max.y : extentOf(ptsBounds, axis);
+    return (extent - declared[axis]) / declared[axis];
+  };
+  const axisEnds = (axis: FitAxis): readonly FitSide[] => (axis === 'height' ? ['top'] : AXIS_SIDES[axis]);
+  const atPoints: Record<string, number> = { ...toParams(template, chosen.values) };
+  if (ptsBounds) for (const axis of AXES) atPoints[FIT_SIZE_PARAMS[axis]] = axis === 'height' ? ptsBounds.max.y : (pointsExtent(axis) as number);
+  const spanCoverage = ptsBounds ? faceCoverage(template.parts(atPoints, templateOptions), allPoints) : null;
+  const endsUnseenAtPoints = (axis: FitAxis): FitSide[] => axisEnds(axis).filter((side) => !spanCoverage || spanCoverage[side] < FIT_UNSEEN_SHARE);
+  const followed = AXES.filter((axis) => {
+    const rel = pointsRel(axis);
+    if (rel === null) return false;
+    return Math.abs(rel) <= FIT_DISAGREE_SHARE || endsUnseenAtPoints(axis).length === 0;
+  });
+  const unseenEnds = (axis: FitAxis): FitSide[] => (followed.includes(axis) ? [] : ptsBounds ? endsUnseenAtPoints(axis) : [...axisEnds(axis)]);
+  if (followed.length > 0 && evaluations < maxEvaluations) {
     const followWeights = { ...fullWeights };
-    const start: Record<string, number> = { ...initial };
-    for (const axis of candidates) {
+    const start: Record<string, number> = { ...toParams(template, chosen.values) };
+    for (const axis of followed) {
       followWeights[axis] = FIT_SIZE_WEIGHT * FIT_FOLLOW_POINTS_FACTOR;
-      start[FIT_SIZE_PARAMS[axis]] = pointsExtent(axis) as number;
+      start[FIT_SIZE_PARAMS[axis]] = atPoints[FIT_SIZE_PARAMS[axis]] as number;
     }
     const follow = run(start, followWeights);
-    const coverage = faceCoverage(template.parts(toParams(template, follow.values), templateOptions), allPoints);
-    const covered = candidates.filter((axis) => AXIS_SIDES[axis].every((side) => coverage[side] >= FIT_UNSEEN_SHARE));
-    const better = follow.dataCost <= FIT_FOLLOW_GAIN * chosen.dataCost;
-    if (better && covered.length > 0) {
-      if (covered.length === candidates.length) {
-        chosen = follow;
-        weights = followWeights;
-      } else if (evaluations < maxEvaluations) {
-        // Only some axes qualify: refit with just those following the points.
-        const partial = { ...fullWeights };
-        for (const axis of covered) partial[axis] = FIT_SIZE_WEIGHT * FIT_FOLLOW_POINTS_FACTOR;
-        const startPartial: Record<string, number> = { ...toParams(template, follow.values) };
-        for (const axis of AXES) if (!covered.includes(axis)) startPartial[FIT_SIZE_PARAMS[axis]] = declared[axis];
-        chosen = run(startPartial, partial);
-        weights = partial;
-      }
+    // Kept unless it fits the points worse than pass 1.
+    if (follow.dataCost <= chosen.dataCost) {
+      chosen = follow;
+      weights = followWeights;
     }
   }
 
@@ -344,7 +352,10 @@ export function fit(templateId: FitTemplateId, input: FitInput): FitReport {
   const parts = template.parts(params, templateOptions);
   const bounds = partsBounds(parts);
   const coverage = faceCoverage(parts, allPoints);
-  const unseen = FIT_SIDES.filter((s) => allPoints.length === 0 || coverage[s] < FIT_UNSEEN_SHARE);
+  // A face is unseen when few points lie on it, or when it is the unmeasured end of an axis (S1b: a back part that was
+  // never shot leaves back-facing surfaces of the front parts seen, yet the back of the product was not).
+  const unmeasuredEnds = new Set(AXES.flatMap((axis) => unseenEnds(axis)));
+  const unseen = FIT_SIDES.filter((s) => allPoints.length === 0 || coverage[s] < FIT_UNSEEN_SHARE || unmeasuredEnds.has(s));
 
   let sq = 0;
   for (const p of allPoints) sq += nearest(parts, p).distance ** 2;
@@ -357,15 +368,19 @@ export function fit(templateId: FitTemplateId, input: FitInput): FitReport {
     const pts = pointsExtent(axis);
     const pointsRelative = pts === null ? null : (pts - declared[axis]) / declared[axis];
     const followsPoints = weights[axis] < FIT_SIZE_WEIGHT;
-    if (followsPoints || (pointsRelative !== null && pointsRelative > FIT_DISAGREE_SHARE)) declaredDisagrees = true;
+    const relative = (fitted - declared[axis]) / declared[axis];
+    // The declared size disagrees with what was measured: a followed axis more than 3 % off it, or points beyond it.
+    if ((followsPoints && Math.abs(relative) > FIT_DISAGREE_SHARE) || (pointsRelative !== null && pointsRelative > FIT_DISAGREE_SHARE)) declaredDisagrees = true;
     size[axis] = {
       declared: declared[axis],
       fitted,
       difference: fitted - declared[axis],
-      relative: (fitted - declared[axis]) / declared[axis],
+      relative,
       points: pts,
       pointsRelative,
       followsPoints,
+      source: followsPoints ? 'points' : 'declared',
+      unseenEnds: unseenEnds(axis),
       weight: weights[axis],
     };
   }
