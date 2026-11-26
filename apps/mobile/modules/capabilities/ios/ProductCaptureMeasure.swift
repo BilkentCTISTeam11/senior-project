@@ -1,0 +1,130 @@
+import Foundation
+import simd
+
+// OC-12 §20.1 (capture flow v2, docs/tasks/capture/OC-12-measured-skeleton.md): the AR measure lines' pure maths, no
+// camera, no file and no UI, so tests/ProductCaptureMathTests.swift runs it on the host. Once the box is found after the
+// tap, three lines stand on it from its front-left bottom corner: the width along the bottom front edge (product +x), the
+// depth along the bottom left edge (product -z, to the back) and the height up the front-left corner (+y). Each has a
+// draggable end: a drag moves that end along its own line only, to the point of the line nearest the finger's ray, in
+// 1 mm steps, from 5 cm to 3x the measured length. "Doğru" makes the lengths the confirmed size. World metres, ARKit axes
+// (y up); the product frame as ProductCaptureMath.swift (front +z, right +x; product +x is world (cos yaw, 0, -sin yaw)).
+
+enum ProductCaptureMeasureLimits {
+  /// A line is never shorter than this (m).
+  static let minLength = 0.05
+  /// ...nor longer than this many times its measured length.
+  static let maxFactor = 3.0
+  /// The lengths' resolution (m): 1 mm.
+  static let step = 0.001
+  /// A finger this near an end handle (pt) drags it: the 44 pt touch target's half-diagonal.
+  static let handleRadius = 32.0
+  /// A ray this close to parallel with a line (|sin| of the angle between them) moves nothing.
+  static let parallelLimit = 1e-6
+}
+
+enum ProductCaptureMeasureAxis: String, CaseIterable {
+  case width, depth, height
+}
+
+/// The three lines: their common start (the box's front-left bottom corner) and each one's unit direction.
+struct ProductCaptureMeasureFrame: Equatable {
+  let origin: SIMD3<Double>
+  let width: SIMD3<Double>
+  let depth: SIMD3<Double>
+  let height: SIMD3<Double>
+
+  func direction(_ axis: ProductCaptureMeasureAxis) -> SIMD3<Double> {
+    switch axis {
+    case .width: return width
+    case .depth: return depth
+    case .height: return height
+    }
+  }
+
+  /// A line's end for a length along its axis.
+  func end(_ axis: ProductCaptureMeasureAxis, length: Double) -> SIMD3<Double> { origin + direction(axis) * length }
+}
+
+/// The lines' frame on a box: the corner at the product's front (+z), left (-x) and bottom (the floor).
+func productCaptureMeasureFrame(_ box: ProductCaptureBox) -> ProductCaptureMeasureFrame? {
+  guard box.isValid else { return nil }
+  let right = SIMD3(cos(box.yaw), 0, -sin(box.yaw))
+  let front = SIMD3(sin(box.yaw), 0, cos(box.yaw))
+  let centre = SIMD3(box.centre[0], box.centre[1], box.centre[2])
+  let origin = centre - right * (box.size.width / 2) + front * (box.size.depth / 2) - SIMD3(0, box.size.height / 2, 0)
+  return ProductCaptureMeasureFrame(origin: origin, width: right, depth: -front, height: SIMD3(0, 1, 0))
+}
+
+/// The distance along a line (`origin` + t `direction`, `direction` a unit vector) of its point nearest a ray from
+/// `rayOrigin` along `rayDirection`: the closest points of two lines. Nil when the ray is (nearly) parallel to the line or
+/// the nearest point is behind the ray's origin.
+func productCaptureAxisDrag(rayOrigin: SIMD3<Double>, rayDirection: SIMD3<Double>, origin: SIMD3<Double>, direction: SIMD3<Double>) -> Double? {
+  let ray = simd_length(rayDirection) > 0 ? simd_normalize(rayDirection) : rayDirection
+  let line = simd_length(direction) > 0 ? simd_normalize(direction) : direction
+  guard simd_length(ray) > 0, simd_length(line) > 0 else { return nil }
+  let w = origin - rayOrigin
+  let b = simd_dot(line, ray)
+  let denominator = 1 - b * b
+  guard denominator > ProductCaptureMeasureLimits.parallelLimit else { return nil }
+  let d = simd_dot(line, w), e = simd_dot(ray, w)
+  // Minimising |origin + t line - (rayOrigin + s ray)|: t = (b e - d) / (1 - b^2), s = (e - b d) / (1 - b^2).
+  let t = (b * e - d) / denominator
+  let s = (e - b * d) / denominator
+  guard s > 0, t.isFinite else { return nil }
+  return t
+}
+
+/// A dragged length kept between 5 cm and 3x the measured length and rounded to 1 mm.
+func productCaptureMeasureLength(_ value: Double, measured: Double) -> Double {
+  let l = ProductCaptureMeasureLimits.self
+  let upper = max(l.minLength, l.maxFactor * (measured.isFinite && measured > 0 ? measured : l.minLength))
+  let clamped = min(upper, max(l.minLength, value.isFinite ? value : l.minLength))
+  return (clamped / l.step).rounded() * l.step
+}
+
+/// The lines' starting lengths: a typed size when there is one (only the starting value, never a question), else the
+/// measured box, each kept in its own range.
+func productCaptureMeasureStart(measured: ProductCaptureSize, typed: ProductCaptureSize?) -> ProductCaptureSize {
+  let from = typed?.isValid == true ? typed! : measured
+  return ProductCaptureSize(width: productCaptureMeasureLength(from.width, measured: measured.width),
+                            depth: productCaptureMeasureLength(from.depth, measured: measured.depth),
+                            height: productCaptureMeasureLength(from.height, measured: measured.height))
+}
+
+/// A size with one axis replaced.
+func productCaptureMeasureSize(_ size: ProductCaptureSize, _ axis: ProductCaptureMeasureAxis, _ length: Double) -> ProductCaptureSize {
+  switch axis {
+  case .width: return ProductCaptureSize(width: length, depth: size.depth, height: size.height)
+  case .depth: return ProductCaptureSize(width: size.width, depth: length, height: size.height)
+  case .height: return ProductCaptureSize(width: size.width, depth: size.depth, height: length)
+  }
+}
+
+func productCaptureMeasureValue(_ size: ProductCaptureSize, _ axis: ProductCaptureMeasureAxis) -> Double {
+  switch axis {
+  case .width: return size.width
+  case .depth: return size.depth
+  case .height: return size.height
+  }
+}
+
+/// A box re-sized to the confirmed size about its own footprint centre, standing on its floor: after "Doğru" the live
+/// (re-found) box keeps its place and turn, and takes the confirmed size.
+func productCaptureResizedBox(_ box: ProductCaptureBox, size: ProductCaptureSize) -> ProductCaptureBox {
+  ProductCaptureBox(centre: [box.centre[0], box.floorY + size.height / 2, box.centre[2]], size: size, yaw: box.yaw, floorY: box.floorY)
+}
+
+/// The handle nearest a touch within `handleRadius` (screen points); nil when none is that near.
+func productCaptureNearestHandle(_ touch: SIMD2<Double>, handles: [(axis: ProductCaptureMeasureAxis, point: SIMD2<Double>)],
+                                 radius: Double = ProductCaptureMeasureLimits.handleRadius) -> ProductCaptureMeasureAxis? {
+  let near = handles.map { ($0.axis, simd_length($0.point - touch)) }.filter { $0.1 <= radius && $0.1.isFinite }
+  return near.min { $0.1 < $1.1 }?.0
+}
+
+/// A length in centimetres with one decimal (1 mm) and the locale's decimal separator: 0.5234 m, "," -> "52,3".
+func productCaptureCentimetres(_ metres: Double, decimal: String) -> String {
+  let tenths = Int((metres * 1000).rounded())
+  let sign = tenths < 0 ? "-" : ""
+  let value = abs(tenths)
+  return "\(sign)\(value / 10)\(decimal.isEmpty ? "." : decimal)\(value % 10)"
+}

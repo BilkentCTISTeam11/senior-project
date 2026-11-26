@@ -23,22 +23,31 @@ enum ProductDiagnosticsLimits {
 
 /// What a value of a key may be.
 enum ProductDiagnosticsKind {
-  case number, flag, code, step
+  /// `fine`: a number rounded to 7 decimals (an AI call's cost in USD, about 0.0002 a call).
+  case number, fine, flag, code, step
   case word(Set<String>)
 }
 
 enum ProductDiagnosticsVocabulary {
   static let events: Set<String> = ["start", "floor", "tap", "vision", "box", "prompt", "shutter", "still", "stillFailed",
-                                    "interruption", "interruptionEnded", "failure", "retry", "end"]
+                                    "interruption", "interruptionEnded", "failure", "retry", "end",
+                                    // OC-12 §20: the AR measure lines (native) and each AI call (JS).
+                                    "measure", "ai", "template"]
   /// The prompt keys of apps/mobile/src/objectCapture/guidance.ts (`PROMPT_KEYS`) and guidedController.ts's own (the
   /// plan's end, the failed still, the shutter asked for after it). A key not listed here drops the JS line.
   static let prompts: Set<String> = ["tracking", "slow_down", "more_light", "find_floor", "pick_product", "find_product", "size_check",
                                      "back", "closer", "right", "left", "higher", "lower", "tilt_up", "tilt_down", "pan_left", "pan_right",
-                                     "reframe", "steady", "hold", "capturing", "stored", "complete", "still_failed", "press_shutter"]
+                                     "reframe", "steady", "hold", "capturing", "stored", "complete", "still_failed", "press_shutter",
+                                     // OC-12 §20: the measure lines, a blurred still and the controller's phases.
+                                     "measure", "blurred", "recognising", "proposal", "choose_template", "no_template", "finishing"]
   static let shutterPhases: Set<String> = ["ready", "holding", "capturing", "stored"]
-  /// The templates' material part ids (apps/mobile/src/objectCapture/shotPlan.ts `MATERIAL_PARTS`), the only parts a
-  /// step id may name.
-  static let partIds: Set<String> = ["frame", "seat", "back", "body", "door", "plinth"]
+  /// The templates' material part ids (apps/mobile/src/objectCapture/shotPlan.ts `MATERIAL_PARTS`) and the AI's closed
+  /// part roles (captureAi.ts `AI_ROLES`), the only parts a step id may name.
+  static let partIds: Set<String> = ["frame", "seat", "back", "body", "door", "plinth", "leg", "cushion", "arm", "runner", "bend", "upright"]
+  /// OC-12 §20.2: the adaptive loop's step ids name a product side too.
+  static let sides: Set<String> = ["front", "back", "left", "right", "top", "bottom"]
+  /// The AI's templates (captureAi.ts `AI_TEMPLATES`).
+  static let aiTemplates: Set<String> = ProductCaptureVocabulary.templates.union(["none"])
   static let recordChecks: Set<String> = ["index", "segment", "target", "part", "imageSize", "depth", "mask", "intrinsics", "transform",
                                           "sharpness", "timestamp", "light", "exposure"]
   static let schema: [String: ProductDiagnosticsKind] = [
@@ -51,7 +60,7 @@ enum ProductDiagnosticsVocabulary {
     // Vision and the box.
     "instanceCount": .number, "label": .number, "maskCoverage": .number, "maskMargin": .number, "pointsBefore": .number,
     "pointsAfter": .number, "radius": .number, "centreX": .number, "centreZ": .number, "boxWidth": .number, "boxDepth": .number,
-    "boxHeight": .number, "boxSource": .word(["depth", "declared"]), "declaredWidth": .number, "declaredDepth": .number,
+    "boxHeight": .number, "boxSource": .word(["depth", "declared", "confirmed"]), "declaredWidth": .number, "declaredDepth": .number,
     "declaredHeight": .number, "diffWidth": .number, "diffDepth": .number, "diffHeight": .number, "liveTolerance": .number,
     "resultTolerance": .number, "disagrees": .flag, "visionMisses": .number,
     // Tracking.
@@ -65,9 +74,14 @@ enum ProductDiagnosticsVocabulary {
     "exposureNil": .flag,
     // Interruptions and the end.
     "reason": .word(["background", "session"]), "endKind": .word(["finished", "paused", "interrupted", "cancelled"]),
+    // OC-12 §20: the measure lines ("Doğru" / "Yeniden ölç"), the template set from JS and each AI call (its kind, the
+    // outcome, the time and the cost; never an image, an answer or its reason).
+    "measureAction": .word(["start", "drag", "confirm", "again"]), "axis": .word(["width", "depth", "height"]),
+    "confirmedWidth": .number, "confirmedDepth": .number, "confirmedHeight": .number,
+    "kind": .word(["recognise", "guide"]), "ok": .flag, "ms": .number, "usd": .fine, "template": .word(aiTemplates),
   ]
-  static let jsEvents: Set<String> = ["prompt", "stillFailed"]
-  static let jsKeys: Set<String> = ["prompt", "shutter", "step", "code"]
+  static let jsEvents: Set<String> = ["prompt", "stillFailed", "ai"]
+  static let jsKeys: Set<String> = ["prompt", "shutter", "step", "code", "kind", "ok", "ms", "usd", "template"]
 }
 
 /// A value as a line keeps it, nil when the kind refuses it. Numbers are rounded to 4 decimals.
@@ -76,6 +90,9 @@ func productDiagnosticsValue(_ value: Any, kind: ProductDiagnosticsKind) -> Any?
   case .number:
     guard let n = value as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID(), n.doubleValue.isFinite else { return nil }
     return (n.doubleValue * 10000).rounded() / 10000
+  case .fine:
+    guard let n = value as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID(), n.doubleValue.isFinite else { return nil }
+    return (n.doubleValue * 10_000_000).rounded() / 10_000_000
   case .flag:
     guard let n = value as? NSNumber, CFGetTypeID(n) == CFBooleanGetTypeID() else { return nil }
     return n.boolValue
@@ -86,7 +103,9 @@ func productDiagnosticsValue(_ value: Any, kind: ProductDiagnosticsKind) -> Any?
     // A plan step's id: a target, or a material close-up's `target:part` (a template part id, never the hint).
     guard let s = value as? String else { return nil }
     let pieces = s.split(separator: ":", omittingEmptySubsequences: false).map(String.init)
-    guard (1...2).contains(pieces.count), pieces[0] == "manual" || ProductCaptureVocabulary.plannedTargets.contains(pieces[0]),
+    guard (1...2).contains(pieces.count),
+      pieces[0] == "manual" || ProductCaptureVocabulary.plannedTargets.contains(pieces[0])
+        || (pieces.count == 1 && ProductDiagnosticsVocabulary.sides.contains(pieces[0])),
       pieces.count == 1 || ProductDiagnosticsVocabulary.partIds.contains(pieces[1]) else { return nil }
     return s
   case .word(let words):

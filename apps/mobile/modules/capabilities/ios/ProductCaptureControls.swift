@@ -58,3 +58,25 @@ func productCaptureButtonFits(_ label: String, slot: ProductCaptureButtonSlot, f
   let l = ProductCaptureControlLimits.self
   return Double(label.count) * l.glyphWidthShare * fontSize * l.minimumScale <= slot.width - 2 * l.titleInset + 1e-9
 }
+
+/// OC-12 §20.1: a row of equal buttons across the safe area (the measure lines' "Yeniden ölç" · "Doğru"), as the host
+/// lays it out above the two rows; its labels may be longer than `maxLabelLength` because each button is half the width.
+func productCaptureEqualRow(width: Double, keys: [String]) -> [ProductCaptureButtonSlot] {
+  let l = ProductCaptureControlLimits.self
+  guard !keys.isEmpty else { return [] }
+  let inner = max(0, width - 2 * l.sideMargin)
+  let each = max(0, (inner - Double(keys.count - 1) * l.spacing) / Double(keys.count))
+  return keys.map { ProductCaptureButtonSlot(key: $0, width: each) }
+}
+
+/// The title size for such a row: the two rows' size, lowered until each label fits its slot at `minimumScale` (never
+/// below `minFontSize`).
+func productCaptureRowFontSize(_ slots: [ProductCaptureButtonSlot], labels: [String: String], fontSize: Double) -> Double {
+  let l = ProductCaptureControlLimits.self
+  var size = fontSize
+  for slot in slots {
+    let characters = Double(max(1, (labels[slot.key] ?? "").count))
+    size = min(size, max(0, slot.width - 2 * l.titleInset) / (l.minimumScale * l.glyphWidthShare * characters))
+  }
+  return max(l.minFontSize, size)
+}

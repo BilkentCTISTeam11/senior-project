@@ -139,6 +139,29 @@ public class CapabilitiesModule: Module {
         if capture.setNotShot(targets) { promise.resolve() } else { promise.reject("INVALID_ARGUMENT", "INVALID_ARGUMENT") }
       }
     }.runOnQueue(.main)
+    // OC-12 §20 (capture flow v2): the confirmed template, the sides JS's coverage marked unseen, JS's own end (its stop
+    // rule, the cap, the photo route) and a stored still's crop for the AI call. Each resolves false / rejects NOT_READY
+    // while no capture is up.
+    AsyncFunction("setProductCaptureTemplate") { (templateId: String, promise: Promise) in
+      MainActor.assumeIsolated { promise.resolve(self.productDepthCapture?.setTemplate(templateId) ?? false) }
+    }.runOnQueue(.main)
+    AsyncFunction("setProductCaptureUnseen") { (sides: [String], promise: Promise) in
+      MainActor.assumeIsolated { promise.resolve(self.productDepthCapture?.setUnseen(sides) ?? false) }
+    }.runOnQueue(.main)
+    AsyncFunction("endProductCapture") { (kind: String, promise: Promise) in
+      MainActor.assumeIsolated { promise.resolve(self.productDepthCapture?.endCapture(kind) ?? false) }
+    }.runOnQueue(.main)
+    AsyncFunction("prepareProductCaptureAiImage") { (index: Int, promise: Promise) in
+      MainActor.assumeIsolated {
+        guard let capture = self.productDepthCapture else { promise.reject("NOT_READY", "NOT_READY"); return }
+        capture.prepareAiImage(index) { result in
+          switch result {
+          case .success(let image): promise.resolve(image)
+          case .failure(let error): promise.reject(error.code, error.code)
+          }
+        }
+      }
+    }.runOnQueue(.main)
     AsyncFunction("captureProductStill") { (request: [String: Any], promise: Promise) in
       MainActor.assumeIsolated {
         guard let still = ProductCaptureStillRequest(request) else { promise.reject("INVALID_ARGUMENT", "INVALID_ARGUMENT"); return }

@@ -276,14 +276,17 @@ private final class ProductCaptureStill: @unchecked Sendable {
       try ProductDepthCaptureStore.writeFrame(in: folder, index: index, jpeg: encoded.data, depth: depth?.depth, confidence: depth?.confidence,
                                               mask: mask?.mask)
     } catch { return .failure(.write) }
-    return .success(ProductCaptureStillWritten(record: record, jpegEdge: max(encoded.width, encoded.height)))
+    // OC-12 §20.2: the still's own mask margin (the coverage rules count a side only with the product wholly in frame).
+    let margin = mask.flatMap { productCaptureMaskPlacement($0.mask, width: $0.width, height: $0.height)?.margin }
+    return .success(ProductCaptureStillWritten(record: record, jpegEdge: max(encoded.width, encoded.height), maskMargin: margin))
   }
 }
 
-/// A stored still: its record and the long edge its JPEG was written at.
+/// A stored still: its record, the long edge its JPEG was written at and its mask's margin to the frame (nil without one).
 struct ProductCaptureStillWritten {
   let record: ProductCaptureFrameRecord
   let jpegEdge: Int
+  var maskMargin: Double?
 }
 
 private enum ProductDepthEnd {
@@ -310,8 +313,13 @@ private enum ProductDepthEnd {
 ///   `storage`) while an earlier draft stands, else rejects STORAGE_FAILED and leaves the folder;
 /// - an ending with nothing stored removes the folder and resolves cancelled (Bitir/Ara ver) or rejects INTERRUPTED.
 /// A failed still, an ARKit interruption and an ARKit failure do not end the capture (§19).
+/// OC-12 §20 (capture flow v2): once the box is found after the tap, three AR measure lines stand on it (width, depth,
+/// height, each with a draggable end and a live cm label; ProductCaptureMeasure.swift); "Doğru" confirms the size (the
+/// manifest's `declared`, the box's `source: "confirmed"`) and "Yeniden ölç" measures again. No still is taken while they
+/// are up. JS puts choice buttons under the line (the AI's "Onayla" / "Değiştir", the template chips), sets the confirmed
+/// template, the skipped sides and ends the capture by itself when its coverage rules say so.
 @MainActor
-final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate {
+final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGestureRecognizerDelegate {
   private let labels: [String: String]
   private var header: ProductCaptureHeader
   private let store: ProductDepthCaptureStore
@@ -334,6 +342,13 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate {
   private let pauseButton = UIButton(type: .system)
   private let cancelButton = UIButton(type: .system)
   private let retryButton = UIButton(type: .system)
+  // OC-12 §20.1: the measure lines' buttons and overlay, and JS's choice buttons.
+  private let measureConfirmButton = UIButton(type: .system)
+  private let measureAgainButton = UIButton(type: .system)
+  private let measureRow = UIStackView()
+  private let measureOverlay = ProductCaptureMeasureOverlay()
+  private let choiceStack = UIStackView()
+  private var choices: [(id: String, label: String)] = []
   private var appliedButtonLayout: ProductCaptureButtonLayout?
   private var contentSizeObserver: NSObjectProtocol?
   private var deactivateObserver: NSObjectProtocol?
@@ -359,6 +374,20 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate {
   private var placementAt: TimeInterval?
   private var sharpness: Double?
   private var visionBusy = false
+  /// OC-12 §20.1: the measure lines while they are up: the frame they stand in, the box size they started from (the 3x
+  /// limit), their lengths now, whether the vendor dragged one (then they no longer follow the live box) and the handle
+  /// being dragged. `measuring` is false before a box and after "Doğru" (`header.sizeConfirmed`).
+  private var measuring = false
+  private var measureFrame: ProductCaptureMeasureFrame?
+  private var measureBase: ProductCaptureSize?
+  private var measureLengths: ProductCaptureSize?
+  private var measureEdited = false
+  private var dragging: ProductCaptureMeasureAxis?
+  private var handlePoints: [(axis: ProductCaptureMeasureAxis, point: SIMD2<Double>)] = []
+  /// The last raw depth box's size (for JS's size consistency rule; never the confirmed size).
+  private var lastDepthSize: ProductCaptureSize?
+  /// The form's unseen sides (the back against a wall); JS's skipped sides are added to them.
+  private let formUnseen: [String]
   /// Vision passes since the pick that found no depth box; after three, a typed size stands in (§12.1.3).
   private var visionMisses = 0
   private var lastVisionAt: TimeInterval = 0
@@ -379,7 +408,7 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate {
        onEvent: @escaping (String, [String: Any]) -> Void, completion: @escaping (ProductDepthOutcome) -> Void) {
     self.labels = labels; self.header = header; self.store = store; self.folder = folder; self.segment = segment
     self.frames = frames; self.worldMap = worldMap; self.hasDraft = segment > 0; self.diagnostics = diagnostics; self.onEvent = onEvent
-    self.completion = completion
+    self.completion = completion; self.formUnseen = header.declaredUnseen
     super.init(nibName: nil, bundle: nil)
   }
 
@@ -401,7 +430,16 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate {
     sceneView.accessibilityLabel = captureLabel(labels, "pickProduct")
     sceneView.accessibilityTraits = .allowsDirectInteraction
     sceneView.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(previewTapped(_:))))
+    // §20.1: a drag that starts on a measure line's end handle moves that end (gestureRecognizerShouldBegin decides).
+    let drag = UIPanGestureRecognizer(target: self, action: #selector(measureDragged(_:)))
+    drag.maximumNumberOfTouches = 1
+    drag.delegate = self
+    sceneView.addGestureRecognizer(drag)
     view.addSubview(sceneView)
+    measureOverlay.translatesAutoresizingMaskIntoConstraints = false
+    measureOverlay.isUserInteractionEnabled = false
+    measureOverlay.isHidden = true
+    view.addSubview(measureOverlay)
 
     for (label, style) in [(guidance, UIFont.TextStyle.title3), (progress, UIFont.TextStyle.subheadline)] {
       label.translatesAutoresizingMaskIntoConstraints = false
@@ -419,7 +457,8 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate {
 
     // §19: two rows, one line per title (ProductCaptureControls.swift sets the size for the width and text size).
     for (button, key, prominent) in [(cancelButton, "cancel", false), (notShotButton, "notShot", false), (shutterButton, "shutter", true),
-                                     (pauseButton, "pause", false), (finishButton, "finish", false), (retryButton, "retry", true)] {
+                                     (pauseButton, "pause", false), (finishButton, "finish", false), (retryButton, "retry", true),
+                                     (measureAgainButton, "measureAgain", false), (measureConfirmButton, "measureConfirm", true)] {
       var configuration: UIButton.Configuration = prominent ? .borderedProminent() : .bordered()
       configuration.title = captureLabel(labels, key)
       configuration.baseForegroundColor = prominent ? .white : .label
@@ -443,8 +482,17 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate {
     pauseButton.addTarget(self, action: #selector(pauseTapped), for: .touchUpInside)
     retryButton.addTarget(self, action: #selector(retryTapped), for: .touchUpInside)
     retryButton.isHidden = true
+    measureConfirmButton.addTarget(self, action: #selector(measureConfirmTapped), for: .touchUpInside)
+    measureAgainButton.addTarget(self, action: #selector(measureAgainTapped), for: .touchUpInside)
+    for button in [measureAgainButton, measureConfirmButton] { measureRow.addArrangedSubview(button) }
+    measureRow.axis = .horizontal
+    measureRow.distribution = .fillEqually
+    measureRow.isHidden = true
+    choiceStack.axis = .vertical
+    choiceStack.spacing = CGFloat(ProductCaptureControlLimits.spacing)
+    choiceStack.isHidden = true
 
-    let top = UIStackView(arrangedSubviews: [guidance, retryButton, progress])
+    let top = UIStackView(arrangedSubviews: [guidance, choiceStack, retryButton, progress])
     top.axis = .vertical
     top.spacing = 8
     top.translatesAutoresizingMaskIntoConstraints = false
@@ -454,9 +502,9 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate {
     let lower = UIStackView(arrangedSubviews: [shutterButton, finishButton])
     lower.axis = .horizontal
     lower.distribution = .fill
-    let buttons = UIStackView(arrangedSubviews: [upper, lower])
+    let buttons = UIStackView(arrangedSubviews: [measureRow, upper, lower])
     buttons.axis = .vertical
-    for stack in [upper, lower, buttons] { stack.spacing = CGFloat(ProductCaptureControlLimits.spacing) }
+    for stack in [measureRow, upper, lower, buttons] { stack.spacing = CGFloat(ProductCaptureControlLimits.spacing) }
     buttons.translatesAutoresizingMaskIntoConstraints = false
     view.addSubview(top)
     view.addSubview(buttons)
@@ -467,6 +515,11 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate {
       sceneView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
       sceneView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
       sceneView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+      measureOverlay.topAnchor.constraint(equalTo: sceneView.topAnchor),
+      measureOverlay.bottomAnchor.constraint(equalTo: sceneView.bottomAnchor),
+      measureOverlay.leadingAnchor.constraint(equalTo: sceneView.leadingAnchor),
+      measureOverlay.trailingAnchor.constraint(equalTo: sceneView.trailingAnchor),
+      measureRow.heightAnchor.constraint(greaterThanOrEqualToConstant: 48),
       top.leadingAnchor.constraint(equalTo: guide.leadingAnchor, constant: 16),
       top.trailingAnchor.constraint(equalTo: guide.trailingAnchor, constant: -16),
       top.topAnchor.constraint(equalTo: guide.topAnchor, constant: 12),
@@ -503,10 +556,18 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate {
     guard layout != appliedButtonLayout else { return }
     appliedButtonLayout = layout
     let font = UIFont.systemFont(ofSize: CGFloat(layout.fontSize), weight: .semibold)
-    for button in [notShotButton, pauseButton, cancelButton, shutterButton, finishButton, retryButton] {
+    // §20.1: the measure row's two buttons have half the width each; its size is the two rows' one, lowered only when its
+    // longer labels need it (productCaptureRowFontSize, host-tested). The choice buttons take the rows' size on up to two lines.
+    let measureKeys = ["measureAgain", "measureConfirm"]
+    let measureSize = productCaptureRowFontSize(productCaptureEqualRow(width: width, keys: measureKeys),
+      labels: Dictionary(uniqueKeysWithValues: measureKeys.map { ($0, captureLabel(labels, $0)) }), fontSize: layout.fontSize)
+    let measureFont = UIFont.systemFont(ofSize: CGFloat(measureSize), weight: .semibold)
+    let choiceButtons = choiceStack.arrangedSubviews.flatMap { ($0 as? UIStackView)?.arrangedSubviews ?? [] }.compactMap { $0 as? UIButton }
+    for button in [notShotButton, pauseButton, cancelButton, shutterButton, finishButton, retryButton, measureAgainButton, measureConfirmButton] + choiceButtons {
+      let chosen = button === measureAgainButton || button === measureConfirmButton ? measureFont : font
       button.configuration?.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
         var outgoing = incoming
-        outgoing.font = font
+        outgoing.font = chosen
         return outgoing
       }
       button.setNeedsUpdateConfiguration()
@@ -612,7 +673,9 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate {
     // and after the retry are NOT in one world frame (§19.2; the server only reads `segment`, it does not align them).
     if !frames.isEmpty { segment += 1 }
     floorY = nil; floorClassified = false; seed = nil; box = nil; boxSource = nil; placement = nil; placementAt = nil; sharpness = nil
-    visionMisses = 0; lastPose = nil; lastSignalAt = 0; lastVisionAt = 0
+    visionMisses = 0; lastPose = nil; lastSignalAt = 0; lastVisionAt = 0; lastDepthSize = nil
+    // §20.1: lines not yet confirmed are measured again in the new world frame; a confirmed size stays.
+    stopMeasuring()
     log("retry", ["segment": segment, "frameCount": frames.count])
     showLine(captureLabel(labels, "pickProduct"))
     persistDraftIfStored()
@@ -640,6 +703,118 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate {
     if let line = state["line"] as? String, !interrupted, failedCode == nil { showLine(line) }
     if let text = state["progress"] as? String { progress.text = text }
     if let enabled = state["notShotEnabled"] as? Bool { notShotButton.isEnabled = enabled && !ended }
+    if let list = state["choices"] as? [[String: Any]] { setChoices(list) }
+  }
+
+  // MARK: - OC-12 §20: JS's choice buttons, the template, the skipped sides, the end and the AI crops
+
+  /// The buttons under the line (at most eight, two to a row); each answers `{action: "choice", id}`. An id must be a
+  /// lower-case word (`template:armchair`), a label 1-60 characters; anything else is left out. The same list changes nothing.
+  private func setChoices(_ list: [[String: Any]]) {
+    let next = list.prefix(8).compactMap { item -> (id: String, label: String)? in
+      guard let id = item["id"] as? String, id.range(of: "^[a-z][a-z0-9_:]{0,40}\\z", options: .regularExpression) != nil,
+        let label = item["label"] as? String, !label.trimmingCharacters(in: .whitespaces).isEmpty, label.count <= 60 else { return nil }
+      return (id, label)
+    }
+    guard next.map({ "\($0.id)\u{1F}\($0.label)" }) != choices.map({ "\($0.id)\u{1F}\($0.label)" }) else { return }
+    choices = next
+    for row in choiceStack.arrangedSubviews { choiceStack.removeArrangedSubview(row); row.removeFromSuperview() }
+    for start in stride(from: 0, to: next.count, by: 2) {
+      let row = UIStackView()
+      row.axis = .horizontal
+      row.distribution = .fillEqually
+      row.spacing = CGFloat(ProductCaptureControlLimits.spacing)
+      for (offset, choice) in next[start..<min(start + 2, next.count)].enumerated() {
+        var configuration: UIButton.Configuration = start + offset == 0 ? .borderedProminent() : .bordered()
+        configuration.title = choice.label
+        configuration.baseForegroundColor = start + offset == 0 ? .white : .label
+        if start + offset != 0 { configuration.baseBackgroundColor = .systemBackground }
+        let inset = CGFloat(ProductCaptureControlLimits.titleInset)
+        configuration.contentInsets = NSDirectionalEdgeInsets(top: 10, leading: inset, bottom: 10, trailing: inset)
+        let button = UIButton(configuration: configuration)
+        button.configurationUpdateHandler = { button in
+          button.titleLabel?.numberOfLines = 2
+          button.titleLabel?.adjustsFontSizeToFitWidth = true
+          button.titleLabel?.minimumScaleFactor = CGFloat(ProductCaptureControlLimits.minimumScale)
+          button.titleLabel?.textAlignment = .center
+        }
+        button.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+        let id = choice.id
+        button.addAction(UIAction { [weak self] _ in
+          MainActor.assumeIsolated {
+            guard let self, !self.ended else { return }
+            self.onEvent("onProductCaptureAction", ["action": "choice", "id": id])
+          }
+        }, for: .touchUpInside)
+        row.addArrangedSubview(button)
+      }
+      choiceStack.addArrangedSubview(row)
+    }
+    choiceStack.isHidden = next.isEmpty
+    appliedButtonLayout = nil
+    view.setNeedsLayout()
+  }
+
+  /// The confirmed template into the header (the manifest's `templateId`, `templateConfirmed`); false for an unknown one.
+  func setTemplate(_ templateId: String) -> Bool {
+    guard !ended, ProductCaptureVocabulary.templates.contains(templateId) else { return false }
+    var next = header
+    next.templateId = templateId
+    next.templateConfirmed = true
+    guard next.isValid else { return false }
+    header = next
+    log("template", ["template": templateId, "frameCount": frames.count])
+    persistDraftIfStored()
+    return true
+  }
+
+  /// The sides JS's coverage marked not shot, with the form's own (the manifest's `declaredUnseen`); false when invalid.
+  func setUnseen(_ sides: [String]) -> Bool {
+    guard !ended else { return false }
+    var next = header
+    next.declaredUnseen = formUnseen + sides.filter { !formUnseen.contains($0) }.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
+    guard next.isValid else { return false }
+    header = next
+    persistDraftIfStored()
+    return true
+  }
+
+  /// JS's own end (its stop rule or the cap, or the photo route): as "Bitir" or "Vazgeç"; false when it cannot end now.
+  func endCapture(_ kind: String) -> Bool {
+    guard !ended else { return false }
+    switch kind {
+    case "finished":
+      guard !frames.isEmpty, !capturing else { return false }
+      end(.finished)
+    case "cancelled":
+      end(.cancelled)
+    default:
+      return false
+    }
+    return true
+  }
+
+  /// A stored still's crop for the AI (ProductCaptureAiImage.swift), written beside it until the capture ends; resolves
+  /// `{uri, width, height}`. Rejects NOT_FOUND for an index not stored, AI_IMAGE_FAILED when it cannot be made.
+  func prepareAiImage(_ index: Int, completion: @escaping (Result<[String: Any], ProductCaptureAiImageError>) -> Void) {
+    guard !ended, frames.indices.contains(index) else { completion(.failure(.notFound)); return }
+    let frame = frames[index]
+    let mask = frame["mask"] as? [String: Any]
+    let maskWidth = mask?["width"] as? Int, maskHeight = mask?["height"] as? Int
+    let transform = frame["transform"] as? [Double] ?? []
+    let folder = self.folder, context = self.context
+    queue.async {
+      let result: Result<[String: Any], ProductCaptureAiImageError> = autoreleasepool {
+        guard let stored = try? ProductDepthCaptureStore.readFrameImage(in: folder, index: index, mask: mask != nil) else { return .failure(.notFound) }
+        guard let image = productCaptureAiImage(jpeg: stored.jpeg, mask: stored.mask, maskWidth: stored.mask == nil ? nil : maskWidth,
+                                                maskHeight: stored.mask == nil ? nil : maskHeight, transform: transform, context: context) else {
+          return .failure(.failed)
+        }
+        guard let url = try? ProductDepthCaptureStore.writeAiImage(in: folder, index: index, image.data) else { return .failure(.storage) }
+        return .success(["uri": url.absoluteString, "width": image.width, "height": image.height])
+      }
+      DispatchQueue.main.async { MainActor.assumeIsolated { completion(result) } }
+    }
   }
 
   /// The not-shot targets so far (JS keeps the plan); the manifest carries them.
@@ -669,6 +844,8 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate {
     guard !capturing else { completion(.failure(.busy)); return }
     guard frames.count < ProductDepthLimits.maxFrames else { completion(.failure(.full)); return }
     guard trackingNormal, !interrupted, failedCode == nil, sceneView.session.currentFrame != nil else { completion(.failure(.notReady)); return }
+    // §20.1: no still while the measure lines wait for "Doğru".
+    guard !measuring else { completion(.failure(.notReady)); return }
     capturing = true
     updateControls()
     sceneView.session.captureHighResolutionFrame { [weak self] still, _ in
@@ -697,22 +874,24 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate {
       // §19: a light estimate or exposure that says nothing (0 on a high-resolution still) is kept as null, never a failed frame.
       light: frame.lightEstimate.flatMap { productCaptureLightRecord(ambientIntensity: Double($0.ambientIntensity), colorTemperature: Double($0.ambientColorTemperature)) },
       exposure: productCaptureExposureRecord(durationS: Double(frame.camera.exposureDuration), offsetEV: Double(frame.camera.exposureOffset)),
-      boxCentre: box.map(productCaptureBoxCentre))
+      boxCentre: usedBox.map(productCaptureBoxCentre))
     let folder = self.folder, context = self.context
+    let measuredSize = lastDepthSize
     queue.async {
       let written = autoreleasepool { input.write(to: folder, context: context) }
       DispatchQueue.main.async {
-        MainActor.assumeIsolated { self.stillWritten(written, completion: completion) }
+        MainActor.assumeIsolated { self.stillWritten(written, measuredSize: measuredSize, completion: completion) }
       }
     }
   }
 
   /// A failed still (any reason) never ends the capture (§19): the session stays, nothing stored is discarded, the
   /// shutter is usable again and JS shows the reason's code on the line.
-  private func stillWritten(_ written: Result<ProductCaptureStillWritten, ProductCaptureStillError>,
+  private func stillWritten(_ written: Result<ProductCaptureStillWritten, ProductCaptureStillError>, measuredSize: ProductCaptureSize?,
                             completion: (Result<[String: Any], ProductCaptureStillError>) -> Void) {
     capturing = false
     let record: ProductCaptureFrameRecord
+    var maskMargin: Double?
     switch written {
     case .failure(let error):
       var fields: [String: Any] = ["outcome": "failed", "code": error.code, "frameCount": frames.count]
@@ -723,6 +902,7 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate {
       return
     case .success(let stored):
       record = stored.record
+      maskMargin = stored.maskMargin
       log("still", ["outcome": "stored", "target": record.target, "role": record.role, "auto": record.auto, "highResolution": record.highResolution,
                     "depth": record.depth != nil, "mask": record.maskWidth != nil, "jpegEdge": stored.jpegEdge, "imageWidth": record.imageWidth,
                     "imageHeight": record.imageHeight, "sharpness": record.sharpness, "lightNil": record.light == nil,
@@ -731,16 +911,20 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate {
     frames.append(record.json)
     persistDraft()
     updateControls()
+    // §20.2: the still's pose (its transform), its mask's margin and the raw depth box with it, for JS's coverage rules.
     completion(.success(["index": record.index, "target": record.target, "role": record.role, "highResolution": record.highResolution,
                          "depth": record.depth != nil, "mask": record.maskWidth != nil, "sharpness": record.sharpness,
-                         "frameCount": frames.count]))
+                         "frameCount": frames.count, "transform": record.transform, "maskMargin": maskMargin.map { $0 as Any } ?? NSNull(),
+                         "measuredSize": measuredSize.map { $0.json as Any } ?? NSNull()]))
   }
 
   // MARK: - Controls
 
   private func updateControls() {
     shutterButton.isEnabled = !ended && started && trackingNormal && !interrupted && failedCode == nil && !capturing
-      && frames.count < ProductDepthLimits.maxFrames
+      && frames.count < ProductDepthLimits.maxFrames && !measuring
+    measureConfirmButton.isEnabled = !ended && measuring && measureLengths != nil && dragging == nil
+    measureAgainButton.isEnabled = !ended && measuring
     finishButton.isEnabled = !ended && !capturing && !frames.isEmpty
     pauseButton.isEnabled = !ended && !capturing
     cancelButton.isEnabled = !ended
@@ -755,8 +939,10 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate {
       return
     }
     seed = productCaptureVector(hit.worldTransform)
-    // A new product: its box is found again, with its front towards the camera.
-    box = nil; boxSource = nil; placement = nil; placementAt = nil; visionMisses = 0
+    // A new product: its box is found again, with its front towards the camera. §20.1: lines not yet confirmed are
+    // measured again; a confirmed size stays (a tap after an interruption finds the same product).
+    box = nil; boxSource = nil; placement = nil; placementAt = nil; visionMisses = 0; lastDepthSize = nil
+    stopMeasuring()
     if let seed { log("tap", ["seedSet": true, "seedX": seed.x, "seedY": seed.y, "seedZ": seed.z, "floorFound": floorY != nil, "floorY": floorY as Any]) }
     onEvent("onProductCaptureAction", ["action": "productPicked"])
   }
@@ -767,6 +953,125 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate {
     onEvent("onProductCaptureAction", ["action": "shutter"])
   }
   @objc private func notShotTapped() { if !ended { onEvent("onProductCaptureAction", ["action": "notShot"]) } }
+
+  // MARK: - OC-12 §20.1: the AR measure lines
+
+  /// The box in use: after "Doğru" the live box re-sized to the confirmed size about its own footprint centre.
+  private var usedBox: ProductCaptureBox? {
+    guard let box else { return nil }
+    if header.sizeConfirmed, let size = header.declared { return productCaptureResizedBox(box, size: size) }
+    return box
+  }
+
+  private func startMeasuring(_ found: ProductCaptureBox) {
+    guard !header.sizeConfirmed, let frame = productCaptureMeasureFrame(found) else { return }
+    measuring = true
+    measureFrame = frame
+    measureBase = found.size
+    measureLengths = productCaptureMeasureStart(measured: found.size, typed: header.declared)
+    measureEdited = false
+    measureOverlay.isHidden = false
+    measureRow.isHidden = false
+    log("measure", ["measureAction": "start", "boxWidth": found.size.width, "boxDepth": found.size.depth, "boxHeight": found.size.height,
+                    "boxSource": boxSource ?? "depth"])
+    updateControls()
+  }
+
+  /// Until the vendor drags an end, the lines follow the re-found box (a typed size keeps its lengths).
+  private func followBox(_ found: ProductCaptureBox) {
+    guard measuring, !measureEdited, dragging == nil, let frame = productCaptureMeasureFrame(found) else { return }
+    measureFrame = frame
+    measureBase = found.size
+    measureLengths = productCaptureMeasureStart(measured: found.size, typed: header.declared)
+  }
+
+  private func stopMeasuring() {
+    measuring = false; measureFrame = nil; measureBase = nil; measureLengths = nil; measureEdited = false; dragging = nil; handlePoints = []
+    measureOverlay.isHidden = true
+    measureRow.isHidden = true
+    updateControls()
+  }
+
+  @objc private func measureConfirmTapped() {
+    guard !ended, measuring, let lengths = measureLengths, lengths.isValid else { return }
+    var next = header
+    next.declared = lengths
+    next.sizeConfirmed = true
+    guard next.isValid else { return }
+    header = next
+    stopMeasuring()
+    log("measure", ["measureAction": "confirm", "confirmedWidth": lengths.width, "confirmedDepth": lengths.depth, "confirmedHeight": lengths.height])
+    persistDraftIfStored()
+    onEvent("onProductCaptureAction", ["action": "sizeConfirmed", "size": lengths.json])
+  }
+
+  @objc private func measureAgainTapped() {
+    guard !ended, measuring else { return }
+    log("measure", ["measureAction": "again"])
+    stopMeasuring()
+    box = nil; boxSource = nil; placement = nil; placementAt = nil; visionMisses = 0; lastDepthSize = nil
+  }
+
+  nonisolated func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+    MainActor.assumeIsolated {
+      guard gestureRecognizer is UIPanGestureRecognizer else { return true }
+      guard measuring, !ended else { return false }
+      let point = gestureRecognizer.location(in: sceneView)
+      return productCaptureNearestHandle(SIMD2(Double(point.x), Double(point.y)), handles: handlePoints) != nil
+    }
+  }
+
+  @objc private func measureDragged(_ gesture: UIPanGestureRecognizer) {
+    guard measuring, !ended, let frame = measureFrame, let base = measureBase, let lengths = measureLengths else { return }
+    let point = gesture.location(in: sceneView)
+    switch gesture.state {
+    case .began:
+      dragging = productCaptureNearestHandle(SIMD2(Double(point.x), Double(point.y)), handles: handlePoints)
+      if dragging != nil { measureEdited = true }
+      updateControls()
+    case .changed:
+      guard let axis = dragging else { return }
+      // The finger's ray: the unprojected points on the near and far planes.
+      let near = sceneView.unprojectPoint(SCNVector3(Float(point.x), Float(point.y), 0))
+      let far = sceneView.unprojectPoint(SCNVector3(Float(point.x), Float(point.y), 1))
+      let origin = SIMD3(Double(near.x), Double(near.y), Double(near.z))
+      let direction = SIMD3(Double(far.x), Double(far.y), Double(far.z)) - origin
+      guard let t = productCaptureAxisDrag(rayOrigin: origin, rayDirection: direction, origin: frame.origin, direction: frame.direction(axis)) else { return }
+      let length = productCaptureMeasureLength(t, measured: productCaptureMeasureValue(base, axis))
+      measureLengths = productCaptureMeasureSize(lengths, axis, length)
+      drawMeasure()
+    default:
+      if let axis = dragging { log("measure", ["measureAction": "drag", "axis": axis.rawValue]) }
+      dragging = nil
+      updateControls()
+    }
+  }
+
+  /// The three lines, their labels and end handles, projected to the screen (every frame while the lines are up).
+  private func drawMeasure() {
+    guard measuring, let frame = measureFrame, let lengths = measureLengths else { measureOverlay.isHidden = true; return }
+    let decimal = captureLabel(labels, "decimal")
+    var lines: [ProductCaptureMeasureOverlay.Line] = []
+    var handles: [(axis: ProductCaptureMeasureAxis, point: SIMD2<Double>)] = []
+    let project = { (p: SIMD3<Double>) -> CGPoint? in
+      let v = self.sceneView.projectPoint(SCNVector3(Float(p.x), Float(p.y), Float(p.z)))
+      // z outside 0-1 is behind the camera or past the far plane.
+      guard v.z > 0, v.z < 1, v.x.isFinite, v.y.isFinite else { return nil }
+      return CGPoint(x: CGFloat(v.x), y: CGFloat(v.y))
+    }
+    guard let start = project(frame.origin) else { measureOverlay.update(lines: []); handlePoints = []; return }
+    for axis in ProductCaptureMeasureAxis.allCases {
+      let length = productCaptureMeasureValue(lengths, axis)
+      guard let end = project(frame.end(axis, length: length)) else { continue }
+      let key = axis == .width ? "measureWidth" : axis == .depth ? "measureDepth" : "measureHeight"
+      let text = captureLabel(labels, key).replacingOccurrences(of: "{value}", with: productCaptureCentimetres(length, decimal: decimal))
+      lines.append(.init(axis: axis, start: start, end: end, label: text, active: dragging == axis))
+      handles.append((axis, SIMD2(Double(end.x), Double(end.y))))
+    }
+    handlePoints = handles
+    measureOverlay.isHidden = false
+    measureOverlay.update(lines: lines)
+  }
   @objc private func finishTapped() { if !frames.isEmpty && !capturing { end(.finished) } }
   @objc private func pauseTapped() { if !capturing { end(.paused) } }
   @objc private func cancelTapped() { end(.cancelled) }
@@ -825,7 +1130,8 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate {
     }
     if kind != .finished || frames.isEmpty { keepPaused(kind.reason); return }
     var finished = header
-    finished.box = box
+    finished.box = usedBox
+    finished.boxSource = usedBox == nil ? nil : header.sizeConfirmed ? "confirmed" : boxSource ?? "depth"
     guard let manifest = productCaptureManifest(finished, frames: frames),
       (try? ProductDepthCaptureStore.writeManifest(in: folder, manifest)) != nil else {
       // §19: a capture with frames is never discarded; without its manifest it stays a resumable draft.
@@ -918,6 +1224,9 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate {
       box = productCaptureDeclaredBox(seed: seed, floorY: floorY, declared: declared, viewer: camera)
       boxSource = box == nil ? nil : "declared"
     }
+    // §20.1: the first box after the tap puts the measure lines up (unless the size is confirmed already).
+    if let found = box, !measuring, !header.sizeConfirmed, seed != nil { startMeasuring(found) }
+    if measuring { drawMeasure() }
     var signals: [String: Any] = [
       "tracking": tracking.state, "trackingReason": tracking.reason.map { $0 as Any } ?? NSNull(),
       "angularRate": rate.map { $0 as Any } ?? NSNull(),
@@ -928,10 +1237,13 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate {
       "maskCoverage": placement.map { $0.coverage as Any } ?? NSNull(), "maskMargin": placement.map { $0.margin as Any } ?? NSNull(),
       "maskAgeS": placementAt.map { (now - $0) as Any } ?? NSNull(), "sharpness": sharpness.map { $0 as Any } ?? NSNull(),
       "timestamp": now, "box": NSNull(), "pose": NSNull(), "aim": NSNull(), "declaredDifference": NSNull(),
+      // §20.1: the measure lines' state and the raw depth box's size (the consistency rule).
+      "measure": header.sizeConfirmed ? "confirmed" : measuring ? "measuring" : "none",
+      "measuredSize": lastDepthSize.map { $0.json as Any } ?? NSNull(),
     ]
-    if let box {
+    if let box = usedBox {
       var json = box.json
-      json["source"] = boxSource ?? "depth"
+      json["source"] = header.sizeConfirmed ? "confirmed" : boxSource ?? "depth"
       signals["box"] = json
       if let pose = productCapturePose(camera: camera, box: box) {
         signals["pose"] = ["azimuth": pose.azimuth, "elevation": pose.elevation, "distance": pose.distance]
@@ -939,13 +1251,8 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate {
       if let aim = productCaptureAim(camera: camera, forward: forward, target: productCaptureBoxCentre(box)) {
         signals["aim"] = ["pitch": aim.pitch, "yaw": aim.yaw]
       }
-      if let declared = header.declared, boxSource == "depth" {
-        // The live question's own tolerance (§19); the server card keeps the 3 % rule.
-        let tolerance = ProductCaptureMathLimits.liveDeclaredTolerance
-        let d = productCaptureDeclaredDifference(measured: box.size, declared: declared, tolerance: tolerance)
-        signals["declaredDifference"] = ["width": d.width, "depth": d.depth, "height": d.height, "disagrees": d.disagrees,
-                                         "tolerance": tolerance, "declared": declared.json]
-      }
+      // §20.1: with the AR measure lines a typed size is only their starting value and is never asked about, so no
+      // `declaredDifference` goes to JS (the `box` diagnostics line keeps the difference).
     }
     lastTracking = tracking
     if trackingNormal != (tracking.state == "normal") && !interrupted && failedCode == nil {
@@ -1013,7 +1320,10 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate {
     sharpness = result.sharpness
     placement = result.placement
     placementAt = result.placement == nil ? nil : timestamp
-    if let found = result.box { box = found; boxSource = "depth"; visionMisses = 0 } else if box == nil { visionMisses += 1 }
+    if let found = result.box {
+      box = found; boxSource = "depth"; visionMisses = 0; lastDepthSize = found.size
+      followBox(found)
+    } else if box == nil { visionMisses += 1 }
     guard diagnostics != nil else { return }
     var vision: [String: Any] = ["label": result.label, "tracking": lastTracking.state, "visionMisses": visionMisses, "seedSet": seed != nil,
                                  "floorFound": floorY != nil, "floorClassified": floorClassified]
@@ -1090,6 +1400,96 @@ enum ProductCaptureStillError: Error {
   var check: String? { if case .invalid(let reason) = self { return reason } else { return nil } }
 }
 
+/// OC-12 §20.3: why a still's AI crop could not be made.
+enum ProductCaptureAiImageError: Error {
+  case notFound, failed, storage
+  var code: String {
+    switch self {
+    case .notFound: return "NOT_FOUND"
+    case .failed: return "AI_IMAGE_FAILED"
+    case .storage: return "STORAGE_FAILED"
+    }
+  }
+}
+
+/// OC-12 §20.1: the measure lines drawn over the camera: a line per axis (projected by the host every frame), its cm label
+/// at the middle and a round handle at its end (44 pt). It takes no touches itself; the host's drag finds the handle.
+final class ProductCaptureMeasureOverlay: UIView {
+  struct Line {
+    let axis: ProductCaptureMeasureAxis
+    let start: CGPoint
+    let end: CGPoint
+    let label: String
+    let active: Bool
+  }
+
+  private var shapes: [ProductCaptureMeasureAxis: CAShapeLayer] = [:]
+  private var labels: [ProductCaptureMeasureAxis: UILabel] = [:]
+  private var handles: [ProductCaptureMeasureAxis: UIView] = [:]
+
+  private static func colour(_ axis: ProductCaptureMeasureAxis) -> UIColor {
+    switch axis {
+    case .width: return .systemYellow
+    case .depth: return .systemTeal
+    case .height: return .systemPink
+    }
+  }
+
+  private func parts(_ axis: ProductCaptureMeasureAxis) -> (CAShapeLayer, UILabel, UIView) {
+    if let shape = shapes[axis], let label = labels[axis], let handle = handles[axis] { return (shape, label, handle) }
+    let shape = CAShapeLayer()
+    shape.strokeColor = Self.colour(axis).cgColor
+    shape.lineWidth = 4
+    shape.lineCap = .round
+    shape.fillColor = nil
+    layer.addSublayer(shape)
+    let label = UILabel()
+    label.font = .monospacedDigitSystemFont(ofSize: UIFont.preferredFont(forTextStyle: .headline).pointSize, weight: .semibold)
+    label.adjustsFontForContentSizeCategory = true
+    label.textColor = .black
+    label.backgroundColor = Self.colour(axis)
+    label.textAlignment = .center
+    label.layer.cornerRadius = 6
+    label.layer.masksToBounds = true
+    addSubview(label)
+    let handle = UIView(frame: CGRect(x: 0, y: 0, width: 44, height: 44))
+    handle.layer.cornerRadius = 22
+    handle.layer.borderWidth = 4
+    handle.layer.borderColor = Self.colour(axis).cgColor
+    handle.backgroundColor = UIColor.white.withAlphaComponent(0.35)
+    addSubview(handle)
+    shapes[axis] = shape; labels[axis] = label; handles[axis] = handle
+    return (shape, label, handle)
+  }
+
+  func update(lines: [Line]) {
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    let shown = Set(lines.map(\.axis))
+    for axis in ProductCaptureMeasureAxis.allCases where !shown.contains(axis) {
+      shapes[axis]?.isHidden = true; labels[axis]?.isHidden = true; handles[axis]?.isHidden = true
+    }
+    for line in lines {
+      let (shape, label, handle) = parts(line.axis)
+      let path = UIBezierPath()
+      path.move(to: line.start)
+      path.addLine(to: line.end)
+      shape.path = path.cgPath
+      shape.lineWidth = line.active ? 6 : 4
+      shape.isHidden = false
+      label.text = " \(line.label) "
+      label.sizeToFit()
+      label.center = CGPoint(x: (line.start.x + line.end.x) / 2, y: (line.start.y + line.end.y) / 2 - label.bounds.height)
+      label.isHidden = false
+      label.accessibilityLabel = line.label
+      handle.center = line.end
+      handle.transform = line.active ? CGAffineTransform(scaleX: 1.2, y: 1.2) : .identity
+      handle.isHidden = false
+    }
+    CATransaction.commit()
+  }
+}
+
 /// Bridge lifecycle for startProductDepthCapture, as HomeCapturePresenter: camera authorisation, scene activation,
 /// the capture folder, full-screen presentation and a 2 s settle safety net. While the host is up, JS reaches it through
 /// `setGuidance`, `setNotShot` and `captureStill`.
@@ -1129,6 +1529,14 @@ final class ProductDepthCapturePresenter {
   /// JS's diagnostics line while a host with diagnostics is up; false otherwise.
   func appendDiagnostics(_ fields: [String: Any]) -> Bool { host?.appendDiagnostics(fields) ?? false }
   func setNotShot(_ targets: [String]) -> Bool { host?.setNotShot(targets) ?? false }
+  // OC-12 §20: the confirmed template, the skipped sides, JS's own end and a still's AI crop.
+  func setTemplate(_ templateId: String) -> Bool { host?.setTemplate(templateId) ?? false }
+  func setUnseen(_ sides: [String]) -> Bool { host?.setUnseen(sides) ?? false }
+  func endCapture(_ kind: String) -> Bool { host?.endCapture(kind) ?? false }
+  func prepareAiImage(_ index: Int, completion: @escaping (Result<[String: Any], ProductCaptureAiImageError>) -> Void) {
+    guard let host else { completion(.failure(.notFound)); return }
+    host.prepareAiImage(index, completion: completion)
+  }
   func captureStill(_ request: ProductCaptureStillRequest, completion: @escaping (Result<[String: Any], ProductCaptureStillError>) -> Void) {
     guard let host else { completion(.failure(.notReady)); return }
     host.captureStill(request, completion: completion)

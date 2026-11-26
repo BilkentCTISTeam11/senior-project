@@ -1,0 +1,102 @@
+import CoreImage
+import ImageIO
+import Foundation
+
+// OC-12 §20.3 (capture flow v2): a stored still as the AI calls' input. The still's JPEG (the camera sensor's landscape,
+// never rotated) is cropped to its product mask's bounding box plus 10 % of its size on every side (the whole frame when
+// the still has no mask or an empty one), turned upright from the still's own pose and scaled to 768 px on its long side
+// (never enlarged), as a JPEG. The maths is pure and host-tested (tests/ProductCaptureMathTests.swift), the encode runs on
+// the host too (CoreImage). No camera, no file and no UI here: the capture host reads the still and writes the crop through
+// its store, and the crop is removed when the capture ends.
+
+enum ProductCaptureAiImageLimits {
+  static let longEdge = 768
+  /// The margin around the mask's box, a share of the box's width and height on each side.
+  static let margin = 0.10
+  static let jpegQuality: CGFloat = 0.85
+}
+
+/// A rectangle in an image's pixels, top-left origin.
+struct ProductCapturePixelRect: Equatable {
+  let x: Int, y: Int, width: Int, height: Int
+}
+
+/// The set pixels' bounding box of a mask (row-major, nonzero = product); nil when none is set or the mask is malformed.
+func productCaptureMaskBounds(_ mask: [UInt8], width: Int, height: Int) -> ProductCapturePixelRect? {
+  guard width > 0, height > 0, mask.count == width * height else { return nil }
+  var minX = width, minY = height, maxX = -1, maxY = -1
+  for y in 0..<height {
+    for x in 0..<width where mask[y * width + x] != 0 {
+      minX = min(minX, x); maxX = max(maxX, x); minY = min(minY, y); maxY = max(maxY, y)
+    }
+  }
+  guard maxX >= 0 else { return nil }
+  return ProductCapturePixelRect(x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1)
+}
+
+/// The crop in the image's pixels: the mask box (in mask pixels; the mask covers the whole image) scaled to the image,
+/// grown by `margin` of its size on every side and kept inside the image. The whole image without a box.
+func productCaptureAiCropRect(maskBounds: ProductCapturePixelRect?, maskWidth: Int, maskHeight: Int, imageWidth: Int, imageHeight: Int,
+                              margin: Double = ProductCaptureAiImageLimits.margin) -> ProductCapturePixelRect? {
+  guard imageWidth > 0, imageHeight > 0 else { return nil }
+  let whole = ProductCapturePixelRect(x: 0, y: 0, width: imageWidth, height: imageHeight)
+  guard let box = maskBounds, maskWidth > 0, maskHeight > 0 else { return whole }
+  let sx = Double(imageWidth) / Double(maskWidth), sy = Double(imageHeight) / Double(maskHeight)
+  let w = Double(box.width) * sx, h = Double(box.height) * sy
+  let x0 = max(0, (Double(box.x) * sx - margin * w).rounded(.down)), y0 = max(0, (Double(box.y) * sy - margin * h).rounded(.down))
+  let x1 = min(Double(imageWidth), (Double(box.x) * sx + w + margin * w).rounded(.up))
+  let y1 = min(Double(imageHeight), (Double(box.y) * sy + h + margin * h).rounded(.up))
+  guard x1 > x0, y1 > y0 else { return whole }
+  return ProductCapturePixelRect(x: Int(x0), y: Int(y0), width: Int(x1 - x0), height: Int(y1 - y0))
+}
+
+/// Counter-clockwise quarter turns (0-3, in a y-up image frame) that make a still upright: the world's up seen in the
+/// camera (ARKit camera axes: +x the image's right, +y its top) is turned to the image's top. A camera looking straight
+/// up or down (no up in the image) is left as it is. `transform` is the still's camera-to-world matrix, column-major.
+func productCaptureUprightTurns(_ transform: [Double]) -> Int {
+  guard transform.count == 16, transform.allSatisfy({ $0.isFinite }) else { return 0 }
+  // World +y in camera coordinates is the second row of the rotation: (m[1], m[5], m[9]); its image part is (x, y).
+  let x = transform[1], y = transform[5]
+  guard (x * x + y * y).squareRoot() > 0.2 else { return 0 }
+  let turns = Int(((Double.pi / 2 - atan2(y, x)) / (Double.pi / 2)).rounded())
+  return ((turns % 4) + 4) % 4
+}
+
+/// The output size for a crop turned `turns` quarter turns: the long side at most `longEdge`, never enlarged.
+func productCaptureAiOutputSize(crop: ProductCapturePixelRect, turns: Int, longEdge: Int = ProductCaptureAiImageLimits.longEdge) -> (width: Int, height: Int) {
+  let (w, h) = turns % 2 == 0 ? (crop.width, crop.height) : (crop.height, crop.width)
+  guard w > 0, h > 0 else { return (0, 0) }
+  let scale = min(1, Double(longEdge) / Double(max(w, h)))
+  return (max(1, Int((Double(w) * scale).rounded())), max(1, Int((Double(h) * scale).rounded())))
+}
+
+/// The AI's JPEG of a stored still: decoded, cropped, turned upright and scaled; nil when the JPEG does not decode or
+/// encode, or the mask's size does not match its bytes.
+func productCaptureAiImage(jpeg: Data, mask: Data?, maskWidth: Int?, maskHeight: Int?, transform: [Double],
+                           context: CIContext) -> (data: Data, width: Int, height: Int)? {
+  guard let image = CIImage(data: jpeg) else { return nil }
+  let imageWidth = Int(image.extent.width.rounded()), imageHeight = Int(image.extent.height.rounded())
+  var bounds: ProductCapturePixelRect?
+  if let mask, let mw = maskWidth, let mh = maskHeight {
+    guard mask.count == mw * mh else { return nil }
+    bounds = productCaptureMaskBounds([UInt8](mask), width: mw, height: mh)
+  }
+  guard let crop = productCaptureAiCropRect(maskBounds: bounds, maskWidth: maskWidth ?? 0, maskHeight: maskHeight ?? 0,
+                                            imageWidth: imageWidth, imageHeight: imageHeight) else { return nil }
+  let turns = productCaptureUprightTurns(transform)
+  let size = productCaptureAiOutputSize(crop: crop, turns: turns)
+  guard size.width > 0, size.height > 0, let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+  // CoreImage is y-up: the top-left crop's rows count from the bottom.
+  let rect = CGRect(x: crop.x, y: imageHeight - crop.y - crop.height, width: crop.width, height: crop.height)
+  var picture = image.cropped(to: rect).transformed(by: CGAffineTransform(translationX: -rect.minX, y: -rect.minY))
+  if turns != 0 {
+    picture = picture.transformed(by: CGAffineTransform(rotationAngle: CGFloat(turns) * .pi / 2))
+    picture = picture.transformed(by: CGAffineTransform(translationX: -picture.extent.minX, y: -picture.extent.minY))
+  }
+  let scaleX = CGFloat(size.width) / picture.extent.width, scaleY = CGFloat(size.height) / picture.extent.height
+  picture = picture.transformed(by: CGAffineTransform(scaleX: scaleX, y: scaleY))
+    .cropped(to: CGRect(x: 0, y: 0, width: size.width, height: size.height))
+  let quality = CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String)
+  guard let data = context.jpegRepresentation(of: picture, colorSpace: space, options: [quality: ProductCaptureAiImageLimits.jpegQuality]) else { return nil }
+  return (data, size.width, size.height)
+}

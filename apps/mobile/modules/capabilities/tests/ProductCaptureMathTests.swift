@@ -1,3 +1,4 @@
+import CoreImage
 import Foundation
 import simd
 
@@ -507,6 +508,238 @@ do {
   check(productCaptureButtonLayout(width: 320, preferredFontSize: 17, labels: ten).fontSize == 17, "10 characters keep 17 pt")
   check(productCaptureButtonLayout(width: 320, preferredFontSize: 17, labels: tr.merging(["notShot": "Çekilmedi diye"]) { $1 }).fontSize < 17,
         "14 characters shrink")
+}
+
+// MARK: - OC-12 §20.1 the AR measure lines
+
+do {
+  let l = ProductCaptureMeasureLimits.self
+  // The lines' frame: the front-left bottom corner, width along +x, depth to the back (-z), height up.
+  let box = ProductCaptureBox(centre: [1, 0.5, -2], size: ProductCaptureSize(width: 0.8, depth: 0.9, height: 1.0), yaw: 0, floorY: 0)
+  guard let frame = productCaptureMeasureFrame(box) else { fatalError("FAIL: measure frame") }
+  check(near(frame.origin.x, 0.6) && near(frame.origin.y, 0) && near(frame.origin.z, -1.55), "corner \(frame.origin)")
+  check(simd_length(frame.width - SIMD3(1, 0, 0)) < 1e-9 && simd_length(frame.depth - SIMD3(0, 0, -1)) < 1e-9 && frame.height == SIMD3(0, 1, 0), "axes")
+  check(simd_length(frame.end(.width, length: 0.8) - SIMD3(1.4, 0, -1.55)) < 1e-9, "width end on the front-right bottom corner")
+  check(simd_length(frame.end(.depth, length: 0.9) - SIMD3(0.6, 0, -2.45)) < 1e-9, "depth end on the back-left bottom corner")
+  // A turned box keeps the corner at its front-left: yaw 90° turns the front to world +x.
+  let turned = ProductCaptureBox(centre: [0, 0.5, 0], size: ProductCaptureSize(width: 0.8, depth: 0.6, height: 1.0), yaw: .pi / 2, floorY: 0)
+  guard let tf = productCaptureMeasureFrame(turned) else { fatalError("FAIL: turned frame") }
+  check(simd_length(tf.origin - SIMD3(0.3, 0, 0.4)) < 1e-9 && simd_length(tf.width - SIMD3(0, 0, -1)) < 1e-9 && simd_length(tf.depth - SIMD3(-1, 0, 0)) < 1e-9,
+        "turned corner \(tf.origin) width \(tf.width) depth \(tf.depth)")
+  check(productCaptureMeasureFrame(ProductCaptureBox(centre: [0, 0, 0], size: ProductCaptureSize(width: 0, depth: 1, height: 1), yaw: 0, floorY: 0)) == nil,
+        "no frame for an invalid box")
+
+  // Axis-constrained drag: the ray from a camera through a point 0.95 m along the width line hits t = 0.95.
+  let camera = SIMD3(1.0, 1.4, 0.0)
+  let target = frame.end(.width, length: 0.95)
+  guard let t = productCaptureAxisDrag(rayOrigin: camera, rayDirection: target - camera, origin: frame.origin, direction: frame.width) else { fatalError("FAIL: drag") }
+  check(near(t, 0.95, 1e-9), "drag along the width \(t)")
+  // A ray passing beside the line (5 cm above it) still moves the end to the nearest point along the line.
+  let beside = frame.end(.height, length: 0.5) + SIMD3(0, 0.05, 0)
+  guard let th = productCaptureAxisDrag(rayOrigin: camera, rayDirection: beside - SIMD3(camera.x, camera.y, camera.z), origin: frame.origin, direction: frame.height)
+  else { fatalError("FAIL: height drag") }
+  check(th > 0.5 && th < 0.6, "height drag near 0.55 \(th)")
+  // Parallel to the line, or the nearest point behind the camera: nothing moves.
+  check(productCaptureAxisDrag(rayOrigin: SIMD3(0, 0, 0), rayDirection: SIMD3(1, 0, 0), origin: SIMD3(0, 1, 0), direction: SIMD3(1, 0, 0)) == nil, "parallel")
+  check(productCaptureAxisDrag(rayOrigin: camera, rayDirection: camera - target, origin: frame.origin, direction: frame.width) == nil, "behind the camera")
+
+  // Clamping (5 cm to 3x the measured) and 1 mm steps.
+  check(near(productCaptureMeasureLength(0.52349, measured: 0.5), 0.523), "rounded to 1 mm")
+  check(near(productCaptureMeasureLength(0.5236, measured: 0.5), 0.524), "rounded up to 1 mm")
+  check(near(productCaptureMeasureLength(0.01, measured: 0.5), l.minLength), "never below 5 cm")
+  check(near(productCaptureMeasureLength(-3, measured: 0.5), l.minLength), "a negative drag stays at 5 cm")
+  check(near(productCaptureMeasureLength(2.0, measured: 0.5), 1.5), "never above 3x measured")
+  check(near(productCaptureMeasureLength(.nan, measured: 0.5), l.minLength), "NaN")
+  // The start: a typed size (clamped to its range) or the measured one.
+  let measured = ProductCaptureSize(width: 0.9612, depth: 0.88, height: 1.0084)
+  let start = productCaptureMeasureStart(measured: measured, typed: nil)
+  check(near(start.width, 0.961) && near(start.depth, 0.88) && near(start.height, 1.008), "measured start \(start)")
+  let typed = productCaptureMeasureStart(measured: measured, typed: ProductCaptureSize(width: 0.5, depth: 0.6, height: 9))
+  check(near(typed.width, 0.5) && near(typed.depth, 0.6) && near(typed.height, 3.025), "typed start, height clamped to 3x \(typed)")
+  check(productCaptureMeasureSize(start, .depth, 0.7) == ProductCaptureSize(width: start.width, depth: 0.7, height: start.height), "one axis replaced")
+  check(productCaptureMeasureValue(start, .height) == start.height, "value of an axis")
+  // After "Doğru": the live box keeps its footprint centre, turn and floor and takes the confirmed size.
+  let resized = productCaptureResizedBox(box, size: ProductCaptureSize(width: 0.5, depth: 0.6, height: 1.01))
+  check(resized.centre == [1, 0.505, -2] && resized.yaw == 0 && resized.floorY == 0 && resized.size.height == 1.01, "resized \(resized)")
+  // The handle under a finger (44 pt target), the nearest of two.
+  let handles: [(axis: ProductCaptureMeasureAxis, point: SIMD2<Double>)] = [(.width, SIMD2(100, 100)), (.height, SIMD2(120, 100))]
+  check(productCaptureNearestHandle(SIMD2(112, 104), handles: handles) == .height, "nearest handle")
+  check(productCaptureNearestHandle(SIMD2(100, 140), handles: handles) == nil, "no handle 40 pt away")
+  // Labels: one decimal (1 mm), the locale's separator.
+  check(productCaptureCentimetres(0.5234, decimal: ",") == "52,3" && productCaptureCentimetres(1.0, decimal: ".") == "100.0"
+        && productCaptureCentimetres(0.0555, decimal: ",") == "5,6", "cm labels")
+}
+
+// MARK: - OC-12 §20.3 the AI crops
+
+do {
+  // The mask box (mask pixels, the mask covers the image) to image pixels with 10 % on every side, kept in the image.
+  var mask = [UInt8](repeating: 0, count: 100 * 50)
+  for y in 10..<30 { for x in 40..<60 { mask[y * 100 + x] = 255 } }
+  guard let bounds = productCaptureMaskBounds(mask, width: 100, height: 50) else { fatalError("FAIL: mask bounds") }
+  check(bounds == ProductCapturePixelRect(x: 40, y: 10, width: 20, height: 20), "bounds \(bounds)")
+  check(productCaptureMaskBounds([UInt8](repeating: 0, count: 4), width: 2, height: 2) == nil && productCaptureMaskBounds([1], width: 2, height: 2) == nil, "empty, malformed")
+  let crop = productCaptureAiCropRect(maskBounds: bounds, maskWidth: 100, maskHeight: 50, imageWidth: 1000, imageHeight: 500)
+  check(crop == ProductCapturePixelRect(x: 380, y: 80, width: 240, height: 240), "crop \(String(describing: crop))")
+  let edge = productCaptureAiCropRect(maskBounds: ProductCapturePixelRect(x: 0, y: 0, width: 100, height: 50), maskWidth: 100, maskHeight: 50,
+                                      imageWidth: 1000, imageHeight: 500)
+  check(edge == ProductCapturePixelRect(x: 0, y: 0, width: 1000, height: 500), "a mask at the edges stays inside the image")
+  check(productCaptureAiCropRect(maskBounds: nil, maskWidth: 0, maskHeight: 0, imageWidth: 640, imageHeight: 480)
+        == ProductCapturePixelRect(x: 0, y: 0, width: 640, height: 480), "no mask: the whole frame")
+  // Upright: the world's up seen in the camera. Landscape (camera +y is up): no turn; the phone held upright in portrait
+  // (camera +x is up): one counter-clockwise turn; upside down: two; the other portrait: three.
+  func pose(cameraUp: SIMD3<Double>) -> [Double] {
+    // Camera axes in world: x, y, z columns; world up (0,1,0) seen in the camera is the matrix's second row.
+    let x: SIMD3<Double>, y: SIMD3<Double>
+    switch cameraUp {
+    case SIMD3(0, 1, 0): x = SIMD3(1, 0, 0); y = SIMD3(0, 1, 0)
+    case SIMD3(1, 0, 0): x = SIMD3(0, 1, 0); y = SIMD3(-1, 0, 0)
+    case SIMD3(0, -1, 0): x = SIMD3(-1, 0, 0); y = SIMD3(0, -1, 0)
+    default: x = SIMD3(0, -1, 0); y = SIMD3(1, 0, 0)
+    }
+    let z = simd_cross(x, y)
+    return [x.x, x.y, x.z, 0, y.x, y.y, y.z, 0, z.x, z.y, z.z, 0, 0, 1.2, 0, 1]
+  }
+  check(productCaptureUprightTurns(pose(cameraUp: SIMD3(0, 1, 0))) == 0, "landscape upright")
+  check(productCaptureUprightTurns(pose(cameraUp: SIMD3(1, 0, 0))) == 1, "portrait: one turn")
+  check(productCaptureUprightTurns(pose(cameraUp: SIMD3(0, -1, 0))) == 2, "upside down: two")
+  check(productCaptureUprightTurns(pose(cameraUp: SIMD3(-1, 0, 0))) == 3, "the other portrait: three")
+  check(productCaptureUprightTurns([1, 0, 0, 0, 0, 0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1]) == 0, "looking straight down: no turn")
+  check(productCaptureUprightTurns([1, 2]) == 0, "malformed transform")
+  let size = productCaptureAiOutputSize(crop: ProductCapturePixelRect(x: 0, y: 0, width: 3000, height: 2000), turns: 1)
+  check(size.width == 512 && size.height == 768, "768 px on the long side, turned \(size)")
+  let small = productCaptureAiOutputSize(crop: ProductCapturePixelRect(x: 0, y: 0, width: 300, height: 200), turns: 0)
+  check(small.width == 300 && small.height == 200, "never enlarged \(small)")
+
+  // The real encode on the host: a 400 x 200 JPEG with the product in its right half, a mask for it, a portrait pose.
+  let context = CIContext()
+  let picture = CIImage(color: CIColor(red: 0.2, green: 0.4, blue: 0.6)).cropped(to: CGRect(x: 0, y: 0, width: 400, height: 200))
+  guard let space = CGColorSpace(name: CGColorSpace.sRGB), let jpeg = context.jpegRepresentation(of: picture, colorSpace: space, options: [:])
+  else { fatalError("FAIL: test jpeg") }
+  var still = [UInt8](repeating: 0, count: 40 * 20)
+  for y in 5..<15 { for x in 25..<35 { still[y * 40 + x] = 255 } }
+  guard let ai = productCaptureAiImage(jpeg: jpeg, mask: Data(still), maskWidth: 40, maskHeight: 20, transform: pose(cameraUp: SIMD3(1, 0, 0)), context: context),
+    let decoded = CIImage(data: ai.data) else { fatalError("FAIL: AI crop") }
+  // The crop is 100 x 100 plus 10 % a side = 120 x 120, turned (square): 120 x 120, never enlarged.
+  check(ai.width == 120 && ai.height == 120 && Int(decoded.extent.width) == 120 && Int(decoded.extent.height) == 120, "crop size \(ai.width)x\(ai.height)")
+  guard let whole = productCaptureAiImage(jpeg: jpeg, mask: nil, maskWidth: nil, maskHeight: nil, transform: pose(cameraUp: SIMD3(1, 0, 0)), context: context)
+  else { fatalError("FAIL: whole frame") }
+  check(whole.width == 200 && whole.height == 400, "no mask: the whole frame, turned to portrait \(whole.width)x\(whole.height)")
+  check(productCaptureAiImage(jpeg: Data([1, 2, 3]), mask: nil, maskWidth: nil, maskHeight: nil, transform: [], context: context) == nil, "not a JPEG")
+  check(productCaptureAiImage(jpeg: jpeg, mask: Data([1]), maskWidth: 40, maskHeight: 20, transform: [], context: context) == nil, "a mask of the wrong size")
+  // The crop file name and its removal at the end.
+  check(ProductDepthCaptureStore.aiImageName(3) == "003.ai.jpg" && ProductDepthCaptureStore.aiImageName(40) == nil, "crop names")
+  check(!isProductDepthUploadFile("003.ai.jpg"), "a crop never goes with the skeleton route's files")
+  let tmp = ProcessInfo.processInfo.environment["TMPDIR"] ?? ""
+  check(!tmp.isEmpty, "TMPDIR is required for the crop store check")
+  let folder = URL(fileURLWithPath: tmp, isDirectory: true).appendingPathComponent("product-ai-\(UUID().uuidString)", isDirectory: true)
+  try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+  defer { try? FileManager.default.removeItem(at: folder) }
+  do {
+    try ProductDepthCaptureStore.writeFrame(in: folder, index: 0, jpeg: jpeg, depth: nil, confidence: nil, mask: still)
+    let read = try ProductDepthCaptureStore.readFrameImage(in: folder, index: 0, mask: true)
+    check(read.jpeg == jpeg && read.mask == Data(still), "the still and its mask read back")
+    let url = try ProductDepthCaptureStore.writeAiImage(in: folder, index: 0, ai.data)
+    check(url.lastPathComponent == "000.ai.jpg" && FileManager.default.fileExists(atPath: url.path), "crop written")
+    ProductDepthCaptureStore.removeAiImages(in: folder)
+    check(!FileManager.default.fileExists(atPath: url.path) && FileManager.default.fileExists(atPath: folder.appendingPathComponent("000.jpg").path),
+          "the crop goes at the end, the still stays")
+  } catch { check(false, "crop store threw \(error)") }
+}
+
+// MARK: - OC-12 §20 the header: armchair, the confirmations, the box source and the skipped sides
+
+do {
+  let options: [String: Any] = ["templateId": "armchair", "againstWall": true, "bottomVisible": false, "declared": NSNull(),
+                                "materialHints": ["general": "kahve kumaş"], "declaredUnseen": ["back"]]
+  guard var header = ProductCaptureHeader.fromOptions(options, captureId: "4b5c7a2e-3f41-4d6b-9a8e-1c2d3e4f5a6b", createdAt: Date(timeIntervalSince1970: 0),
+                                                      deviceModel: "iPhone18,1") else { fatalError("FAIL: armchair header") }
+  check(!header.templateConfirmed && !header.sizeConfirmed, "a new capture confirms nothing yet")
+  header.templateId = "four_leg_chair"; header.templateConfirmed = true
+  header.declared = ProductCaptureSize(width: 0.8, depth: 0.85, height: 1.0); header.sizeConfirmed = true
+  header.declaredUnseen = ["back", "bottom"]
+  header.box = ProductCaptureBox(centre: [0, 0.5, -1], size: ProductCaptureSize(width: 0.8, depth: 0.85, height: 1.0), yaw: 0, floorY: 0)
+  header.boxSource = "confirmed"
+  check(header.isValid, "a valid confirmed header")
+  let pose: [Double] = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+  let frame = ProductCaptureFrameRecord(index: 0, segment: 0, role: "view", target: "front", part: nil, imageWidth: 8, imageHeight: 6, highResolution: true,
+    depth: nil, maskWidth: nil, maskHeight: nil, intrinsics: [1, 1, 1, 1], transform: pose, light: nil, exposure: nil, sharpness: 1, timestamp: 0, auto: true).json
+  guard let manifest = productCaptureManifest(header, frames: [frame]) else { fatalError("FAIL: manifest") }
+  check(manifest["templateId"] as? String == "four_leg_chair" && manifest["templateConfirmed"] as? Bool == true && manifest["sizeConfirmed"] as? Bool == true,
+        "manifest confirmations")
+  check((manifest["box"] as? [String: Any])?["source"] as? String == "confirmed", "the box's source")
+  check((manifest["declared"] as? [String: Any])?["width"] as? Double == 0.8 && manifest["declaredUnseen"] as? [String] == ["back", "bottom"], "declared and unseen")
+  // The draft keeps both flags and a resume reads them back.
+  guard let draft = productCaptureDraft(header, frames: [frame], segments: 1), let resumed = productCaptureResume(draft) else { fatalError("FAIL: draft") }
+  check(resumed.header.templateConfirmed && resumed.header.sizeConfirmed && resumed.header.templateId == "four_leg_chair"
+        && resumed.header.declaredUnseen == ["back", "bottom"], "resumed confirmations")
+  // A draft from before §20 (no flags) resumes unconfirmed; an unknown box source is never written.
+  var old = draft; old.removeValue(forKey: "templateConfirmed"); old.removeValue(forKey: "sizeConfirmed")
+  check(productCaptureResume(old).map { !$0.header.templateConfirmed && !$0.header.sizeConfirmed } == true, "old draft")
+  header.boxSource = "guess"
+  check((productCaptureManifest(header, frames: [frame])?["box"] as? [String: Any])?["source"] == nil, "an unknown source is left out")
+  header.templateId = "sofa"
+  check(!header.isValid, "an unknown template")
+}
+
+// MARK: - OC-12 §20 the diagnostics: the AI line, side step ids, the measure lines
+
+do {
+  let at = Date(timeIntervalSince1970: 1_795_000_000)
+  let parse = { (line: String?) -> [String: Any] in
+    guard let line, let object = (try? JSONSerialization.jsonObject(with: Data(line.utf8))) as? [String: Any] else { return [:] }
+    return object
+  }
+  let ai = parse(productDiagnosticsJSLine(["event": "ai", "kind": "recognise", "ok": true, "ms": 1203.4, "usd": 0.00031, "template": "armchair"], at: at))
+  check(ai["kind"] as? String == "recognise" && ai["ok"] as? Bool == true && ai["ms"] as? Double == 1203.4 && near(ai["usd"] as? Double ?? 0, 0.00031, 1e-9)
+        && ai["template"] as? String == "armchair", "ai line \(ai)")
+  check(productDiagnosticsJSLine(["event": "ai", "kind": "guide", "ok": false, "ms": 4000, "code": "TIMEOUT"], at: at) != nil, "a failed call")
+  for refused: [String: Any] in [
+    ["event": "ai", "kind": "recognise", "ok": true, "product": "Berjer"], ["event": "ai", "kind": "recognise", "template": "sofa"],
+    ["event": "ai", "kind": "describe"], ["event": "ai", "kind": "guide", "ok": "true"], ["event": "ai", "kind": "guide", "reason": "the arm"],
+    ["event": "ai", "kind": "guide", "ok": true, "ms": 1, "usd": 0, "template": "none", "code": "X"],
+  ] {
+    check(productDiagnosticsJSLine(refused, at: at) == nil, "refused \(refused)")
+  }
+  // The adaptive loop's step ids: a side, the three-quarter view, a part's close-up; never a free word.
+  for step in ["left", "back", "bottom", "three_quarter", "closeup_detail:arm", "closeup_detail:cushion"] {
+    check(parse(productDiagnosticsJSLine(["event": "prompt", "prompt": "hold", "step": step], at: at))["step"] as? String == step, "step \(step)")
+  }
+  for step in ["left:arm", "behind", "closeup_detail:sofa"] {
+    check(productDiagnosticsJSLine(["event": "prompt", "prompt": "hold", "step": step], at: at) == nil, "refused step \(step)")
+  }
+  for prompt in ["measure", "blurred", "recognising", "proposal", "choose_template", "no_template", "finishing"] {
+    check(productDiagnosticsJSLine(["event": "prompt", "prompt": prompt], at: at) != nil, "prompt \(prompt)")
+  }
+  let measure = parse(productDiagnosticsLine(event: "measure", fields: ["measureAction": "confirm", "confirmedWidth": 0.8, "axis": "width",
+                                                                         "boxSource": "confirmed", "label": "52,3 cm"], at: at))
+  check(measure["measureAction"] as? String == "confirm" && measure["confirmedWidth"] as? Double == 0.8 && measure["boxSource"] as? String == "confirmed"
+        && measure["label"] == nil, "measure line \(measure)")
+  check(parse(productDiagnosticsLine(event: "template", fields: ["template": "armchair"], at: at))["template"] as? String == "armchair", "template line")
+}
+
+// MARK: - OC-12 §20.1 the measure row fits its labels at the two rows' title size
+
+do {
+  let rows: [[String: String]] = [
+    ["notShot": "Çekilmedi", "pause": "Ara ver", "cancel": "Vazgeç", "shutter": "Deklanşör", "finish": "Bitir", "measureAgain": "Yeniden ölç", "measureConfirm": "Doğru"],
+    ["notShot": "Not shot", "pause": "Pause", "cancel": "Cancel", "shutter": "Shutter", "finish": "Finish", "measureAgain": "Measure again", "measureConfirm": "Correct"],
+  ]
+  for labels in rows {
+    for (width, preferred) in [(320.0, 53.0), (320.0, 17.0), (393.0, 53.0)] {
+      let layout = productCaptureButtonLayout(width: width, preferredFontSize: preferred, labels: labels)
+      let slots = productCaptureEqualRow(width: width, keys: ["measureAgain", "measureConfirm"])
+      check(slots.count == 2 && near(slots[0].width * 2 + ProductCaptureControlLimits.spacing, width - 2 * ProductCaptureControlLimits.sideMargin), "row widths")
+      let size = productCaptureRowFontSize(slots, labels: labels, fontSize: layout.fontSize)
+      check(size <= layout.fontSize && size >= ProductCaptureControlLimits.minFontSize, "row size \(size)")
+      // At the default text size the row keeps the two rows' size.
+      if preferred == 17 { check(size == layout.fontSize, "17 pt kept in the measure row at \(width) pt") }
+      for slot in slots {
+        check(productCaptureButtonFits(labels[slot.key]!, slot: slot, fontSize: size), "\(labels[slot.key]!) fits at \(width) pt, \(preferred) pt")
+      }
+    }
+  }
+  check(productCaptureEqualRow(width: 320, keys: []).isEmpty, "no keys")
 }
 
 print("ProductCaptureMathTests: OK")

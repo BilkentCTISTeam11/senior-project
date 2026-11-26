@@ -69,7 +69,8 @@ func productDepthDeviceModel() -> String {
 // depthCapture.ts and packages/photo-model/src/fit/capture.ts, both tested on one shared fixture)
 
 enum ProductCaptureVocabulary {
-  static let templates: Set<String> = ["cantilever_chair", "four_leg_chair", "box_cabinet"]
+  /// OC-12 §20.4: `armchair` (a bergère or club chair) joins the three earlier templates.
+  static let templates: Set<String> = ["cantilever_chair", "four_leg_chair", "box_cabinet", "armchair"]
   static let sides: [String] = ["front", "back", "left", "right", "top", "bottom"]
   static let viewTargets: Set<String> = ["front", "side", "three_quarter", "seat_top", "top"]
   static let closeupTargets: Set<String> = ["closeup_joint", "closeup_foot", "closeup_detail"]
@@ -102,18 +103,26 @@ struct ProductCaptureBox: Equatable {
 }
 
 /// The capture's form answers and the session's findings, everything in the manifest but the frames.
+/// OC-12 §20 (capture flow v2): the form no longer asks the template, so the capture starts with a placeholder one
+/// (`templateConfirmed` false) that JS sets once the vendor confirms the AI's name or picks a chip
+/// (`setProductCaptureTemplate`); the AR measure lines' "Doğru" makes the confirmed size the `declared` one
+/// (`sizeConfirmed`, the box's `source: "confirmed"`); the sides the vendor skipped join `declaredUnseen`.
 struct ProductCaptureHeader {
   let captureId: String
   let createdAt: Date
   let deviceModel: String
-  let templateId: String
-  let declared: ProductCaptureSize?
+  var templateId: String
+  var declared: ProductCaptureSize?
   let againstWall: Bool
   let bottomVisible: Bool
   let materialHints: [String: String]
-  let declaredUnseen: [String]
+  var declaredUnseen: [String]
   var notShot: [String]
   var box: ProductCaptureBox?
+  var templateConfirmed = false
+  var sizeConfirmed = false
+  /// The manifest box's source: "depth", "declared" or "confirmed"; nil before a box.
+  var boxSource: String?
 
   var isValid: Bool {
     productDepthCaptureId(captureId) == captureId && ProductCaptureVocabulary.templates.contains(templateId)
@@ -139,9 +148,11 @@ struct ProductCaptureHeader {
     } else if options["declared"] != nil && !(options["declared"] is NSNull) { return nil }
     guard let hints = (options["materialHints"] ?? [String: String]()) as? [String: String],
       let unseen = (options["declaredUnseen"] ?? [String]()) as? [String] else { return nil }
+    // §20: a draft carries whether the template and the size were confirmed (absent: not).
     let header = ProductCaptureHeader(captureId: captureId, createdAt: createdAt, deviceModel: deviceModel, templateId: templateId,
       declared: declared, againstWall: againstWall, bottomVisible: bottomVisible, materialHints: hints, declaredUnseen: unseen,
-      notShot: [], box: nil)
+      notShot: [], box: nil, templateConfirmed: (options["templateConfirmed"] as? Bool) == true,
+      sizeConfirmed: (options["sizeConfirmed"] as? Bool) == true && declared != nil)
     return header.isValid ? header : nil
   }
 }
@@ -256,7 +267,13 @@ func productCaptureManifest(_ header: ProductCaptureHeader, frames: [[String: An
     "declared": header.declared.map { $0.json as Any } ?? NSNull(),
     "againstWall": header.againstWall, "bottomVisible": header.bottomVisible, "materialHints": header.materialHints,
     "declaredUnseen": header.declaredUnseen, "notShot": header.notShot,
-    "box": header.box.map { $0.json as Any } ?? NSNull(), "frames": frames,
+    "box": header.box.map { box -> Any in
+      var json = box.json
+      if let source = header.boxSource, ["depth", "declared", "confirmed"].contains(source) { json["source"] = source }
+      return json
+    } ?? NSNull(), "frames": frames,
+    // §20 (phone and server readers drop keys they do not know).
+    "templateConfirmed": header.templateConfirmed, "sizeConfirmed": header.sizeConfirmed,
   ]
   // A NaN or infinity would raise an Objective-C exception in JSONSerialization, not a Swift error.
   return JSONSerialization.isValidJSONObject(manifest) ? manifest : nil
@@ -277,6 +294,7 @@ func productCaptureDraft(_ header: ProductCaptureHeader, frames: [[String: Any]]
     "declared": header.declared.map { $0.json as Any } ?? NSNull(),
     "againstWall": header.againstWall, "bottomVisible": header.bottomVisible, "materialHints": header.materialHints,
     "declaredUnseen": header.declaredUnseen, "notShot": header.notShot, "box": NSNull(), "frames": frames,
+    "templateConfirmed": header.templateConfirmed, "sizeConfirmed": header.sizeConfirmed,
   ]
   return JSONSerialization.isValidJSONObject(draft) ? draft : nil
 }
@@ -300,6 +318,7 @@ func productCaptureResume(_ draft: [String: Any]) -> (header: ProductCaptureHead
   guard var header = ProductCaptureHeader.fromOptions(options, captureId: captureId, createdAt: created, deviceModel: model),
     let notShot = draft["notShot"] as? [String] else { return nil }
   header.notShot = notShot
+  // `fromOptions` already read the confirmation flags and the unseen sides the draft holds.
   guard header.isValid, productCaptureDraft(header, frames: frames, segments: segments) != nil else { return nil }
   return (header, frames, segments)
 }
@@ -447,11 +466,42 @@ struct ProductDepthCaptureStore {
     catch { throw ProductDepthStoreError.storage }
   }
 
-  /// Releases the host's hold; `discard` removes the folder (cancel, or an end with no frame).
+  /// Releases the host's hold; `discard` removes the folder (cancel, or an end with no frame). The AI crops go either
+  /// way: they live only while the capture runs.
   func release(_ folder: URL, discard: Bool) {
     Self.lock.lock(); defer { Self.lock.unlock() }
     Self.active.remove(Self.key(folder))
-    if discard { try? FileManager.default.removeItem(at: folder) }
+    if discard { try? FileManager.default.removeItem(at: folder) } else { Self.removeAiImages(in: folder) }
+  }
+
+  // MARK: OC-12 §20.3: the AI's crops (host side, while the capture is active)
+
+  /// "000.ai.jpg": a stored still's crop for the AI call.
+  static func aiImageName(_ index: Int) -> String? { productDepthStem(index).map { "\($0).ai.jpg" } }
+
+  /// A stored still's JPEG and its mask (nil when the still has none), read back for its AI crop.
+  static func readFrameImage(in folder: URL, index: Int, mask: Bool) throws -> (jpeg: Data, mask: Data?) {
+    guard let stem = productDepthStem(index) else { throw ProductDepthStoreError.invalidArgument }
+    guard let jpeg = try? Data(contentsOf: folder.appendingPathComponent("\(stem).jpg")) else { throw ProductDepthStoreError.notFound }
+    let maskData = mask ? try? Data(contentsOf: folder.appendingPathComponent("\(stem).mask")) : nil
+    return (jpeg, maskData)
+  }
+
+  /// Writes a crop beside the still (protected like the frames) and returns its file URL.
+  static func writeAiImage(in folder: URL, index: Int, _ data: Data) throws -> URL {
+    guard let name = aiImageName(index) else { throw ProductDepthStoreError.invalidArgument }
+    let url = folder.appendingPathComponent(name, isDirectory: false)
+    guard isCapturePathContained(url, in: folder) else { throw ProductDepthStoreError.invalidArgument }
+    do { try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]) } catch { throw ProductDepthStoreError.storage }
+    return url
+  }
+
+  /// Removes every AI crop of a capture folder (at its end).
+  static func removeAiImages(in folder: URL) {
+    guard let names = try? FileManager.default.contentsOfDirectory(atPath: folder.path) else { return }
+    for name in names where name.range(of: "^[0-9]{3}\\.ai\\.jpg\\z", options: .regularExpression) != nil {
+      try? FileManager.default.removeItem(at: folder.appendingPathComponent(name, isDirectory: false))
+    }
   }
 
   // MARK: Bridge side
