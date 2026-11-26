@@ -471,6 +471,17 @@ export function applyPreset(interior: StorageInterior, bay: number, preset: BayP
   return sized(next);
 }
 
+/** The preset in every bay of the module (09m1: the creation flow's "İç düzen" step); the first bay that refuses refuses the whole edit. */
+export function applyPresetToAll(interior: StorageInterior, preset: BayPreset, ctx: InteriorContext): InteriorEdit {
+  let next = interior;
+  for (let bay = 0; bay < interior.bays.length; bay++) {
+    const edit = applyPreset(next, bay, preset, ctx);
+    if (!edit.ok) return edit;
+    next = edit.interior;
+  }
+  return ok(next);
+}
+
 /** The template's own interior, materialised ("Varsayılana dön"). */
 export const defaultInterior = (ctx: InteriorContext): StorageInterior => clone(ctx.declared.default);
 

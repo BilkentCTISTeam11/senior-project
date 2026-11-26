@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { STORAGE_ZONES_TOTAL_MAX, type StorageInterior } from '@keyif/scene-schema';
 import {
-  addBay, addZoneAbove, applyPreset, canAddZone, copyBayToAll, defaultInterior, equalizeBays, hitBox, interiorViewOf, moveBayDivider, moveSelection,
+  addBay, addZoneAbove, applyPreset, applyPresetToAll, canAddZone, copyBayToAll, defaultInterior, equalizeBays, hitBox, interiorViewOf, moveBayDivider, moveSelection,
   moveZoneDivider, removeBay, zoneFrameOf, removeZone, setCount, setFront, setKind, setZoneHeight, splitBay, stepBayWidth, stepZoneHeight, type InteriorEdit,
 } from './storageInterior';
 import { storageCatalog, storageItem, storageProductId } from './three/storageTestKit';
@@ -139,6 +139,19 @@ describe('storageInterior edits', () => {
     const sl = view('gardirop-surgulu');
     expect(must(applyPreset(sl.interior, 0, 'shelves', sl.ctx)).bays[0]!.zones[0]!.front).toBe('OPEN');
     expect(defaultInterior(v.ctx)).toEqual(v.ctx.declared.default);
+  });
+
+  it('applyPresetToAll puts the preset in every bay; a bay that refuses refuses the whole edit (09m1)', () => {
+    const v = view('gardirop-kapakli');
+    const two = must(splitBay(v.interior, 0, v.ctx));
+    const bays = two.bays.length;
+    expect(bays).toBe(2);
+    const all = must(applyPresetToAll(two, 'longHang', v.ctx));
+    expect(all.bays).toHaveLength(bays);
+    expect(all.bays.every((b) => b.zones.length === 1 && b.zones[0]!.kind === 'HANG')).toBe(true);
+    const kit = view('kitaplik');
+    expect(applyPresetToAll(kit.interior, 'longHang', kit.ctx)).toEqual({ ok: false, refusal: 'kind-unavailable' });
+    expect(two.bays[0]!.zones.length).toBeGreaterThan(1); // the input is not mutated
   });
 
   it('hitBox enlarges a small zone to 44 px and keeps it inside the frame; selection moves by arrows', () => {
