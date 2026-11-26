@@ -50,7 +50,8 @@ import type { KitchenPickerTarget } from './kitchenPickerData';
 import { applyLook, applyRunParts, isRefusal, lookOfItems, membersOfRun, neighbourFor, neighbourHeight, reconfigure, round4, runIdsOf } from './kitchenLook';
 import type { EditorProduct } from './editor.api';
 import type { EditorState } from './editor.store';
-import { applyCreationPreset, applyStorageRun, availablePresets, fitInteriorOf, STORAGE_PRESETS, storageTemplateCandidates, type StorageDraft, type StorageRunPatch } from './storage';
+import type { InteriorEdit, InteriorView } from './storageInterior';
+import { applyCreationPreset, applyRunInterior, applyStorageRun, availablePresets, fitInteriorOf, STORAGE_PRESETS, storageTemplateCandidates, type StorageDraft, type StorageRunPatch } from './storage';
 import {
   KITCHEN_LINE_SLUG,
   STORAGE_LINE_SLUG,
@@ -142,6 +143,12 @@ export interface KitchenSlice {
   createStorage: (draft: StorageDraft, limit?: number | null) => RunActionResult;
   /** One run-wide change of a storage run (height, "Tavana kadar", depth, declared options); `preview` checks only. */
   setStorageRun: (runId: string, patch: StorageRunPatch, options?: { preview?: boolean }) => RunActionResult;
+  /**
+   * 09m2 "Tümü": one interior edit (`edit` gets each module's view and returns its next interior) applied to every storage module of the
+   * run that takes it, in one undo step. `reference` limits it to the modules of that module's shape; the others, and any module that
+   * refuses, are skipped and counted (`interiorApplied`, `interiorSkipped`). `coalesce` chains stepper presses; `preview` checks only.
+   */
+  setRunInterior: (runId: string, edit: (view: InteriorView) => InteriorEdit, options?: { reference?: string; coalesce?: boolean; preview?: boolean }) => RunActionResult;
   /** The setup summary: the plan of `request` without writing it. */
   previewKitchen: (request: KitchenCreateRequest) => KitchenPlan | KitchenPlanRefusal;
   commitRun: (mutate: (scene: SceneDocument) => SceneDocument | RunRefusal, options?: { transient?: boolean; limit?: number | null; runDrag?: RunDrag }) => RunActionResult;
@@ -811,6 +818,20 @@ export function createKitchenSlice(set: SetState, get: () => EditorState, deps: 
       };
       const r = options.preview ? dryRun(mutate) : commitRun(mutate);
       return r.ok ? { ...r, lookSkipped: skipped } : r;
+    },
+
+    setRunInterior: (runId, edit, options = {}) => {
+      const e = env();
+      if (!storageEnabled() || !e) return fail(RUN_LOCKED);
+      let counts = { applied: 0, skipped: 0 };
+      const mutate = (scene: SceneDocument): SceneDocument | RunRefusal => {
+        const done = applyRunInterior(scene, e.templates, runId, edit, options.reference);
+        if (isRefusal(done)) return done;
+        counts = done;
+        return done.scene;
+      };
+      const r = options.preview ? dryRun(mutate) : options.coalesce ? step(mutate) : commitRun(mutate);
+      return r.ok ? { ...r, interiorApplied: counts.applied, interiorSkipped: counts.skipped } : r;
     },
 
     createKitchen: (request, limit) => {

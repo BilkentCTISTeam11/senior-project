@@ -3,6 +3,7 @@ import { configuredItemProblem } from '@keyif/scene-engine';
 import { emptyScene, isStorageModuleType, type PlacedItem } from '@keyif/scene-schema';
 import { useEditorStore } from './editor.store';
 import { STORAGE_LINE_SLUG } from './kitchen';
+import { applyPreset, interiorViewOf, removeZone, setCount, setKind, type InteriorEdit } from './storageInterior';
 import { creationPresetsFor, STORAGE_PRESET_KEYS, STORAGE_PRESETS, type StorageDraft, type StoragePresetKey } from './storage';
 import { PERF_RUNS_ROOM } from './three/cabinetTestKit';
 import { STORAGE_LINE_ID, STORAGE_LINE_JSON, storageCatalog, storageProducts, storageProductId } from './three/storageTestKit';
@@ -304,6 +305,71 @@ describe('the sliding wardrobe', () => {
   });
 });
 
+describe('setRunInterior: one interior edit on every module of the run (09m2, "Tümü")', () => {
+  const view = (i: PlacedItem) => interiorViewOf(i.config!, templates.get(i.productId)!)!;
+  const kindsOf = (i: PlacedItem, bay = 0) => i.config!.interior!.bays[bay]!.zones.map((z) => z.kind);
+  const moreDrawers = (v: ReturnType<typeof view>): InteriorEdit => setCount(v.interior, { bay: 0, zone: 0 }, 3, v.ctx);
+
+  it('changes every compatible module in ONE undo step, and undo restores them all', () => {
+    expect(s().createStorage(draft('wardrobe-hinged')).ok).toBe(true);
+    const before = mains().map((i) => JSON.stringify(i.config!.interior ?? null));
+    useEditorStore.setState({ past: [], future: [] });
+    expect(mains().length).toBeGreaterThan(1);
+    const r = s().setRunInterior(runOf(), moreDrawers, { reference: mains()[0]!.id });
+    expect(r).toMatchObject({ ok: true, changed: true, interiorApplied: mains().length, interiorSkipped: 0 });
+    expect(mains().every((i) => i.config!.interior!.bays[0]!.zones[0]!.n === 3)).toBe(true);
+    expect(s().past).toHaveLength(1);
+    expect(s().validation!.issues.filter((i) => i.severity === 'BLOCK')).toEqual([]);
+    s().undo();
+    expect(mains().map((i) => JSON.stringify(i.config!.interior ?? null))).toEqual(before);
+  });
+
+  it('skips a module of another shape (counted), and one the edit refuses', () => {
+    expect(s().createStorage(draft('wardrobe-hinged')).ok).toBe(true);
+    const [first, second, ...rest] = mains();
+    // Give the second module another shape: one zone less.
+    const v2 = view(second!);
+    const fewer = removeZone(v2.interior, { bay: 0, zone: 2 });
+    if (!fewer.ok) throw new Error(fewer.refusal);
+    expect(s().setModuleConfig(second!.id, { interior: fewer.interior }).ok).toBe(true);
+    useEditorStore.setState({ past: [], future: [] });
+    const r = s().setRunInterior(runOf(), (v) => setCount(v.interior, { bay: 0, zone: 0 }, 3, v.ctx), { reference: first!.id });
+    expect(r).toMatchObject({ ok: true, interiorApplied: 1 + rest.length, interiorSkipped: 1 });
+    expect(mains().find((i) => i.id === second!.id)!.config!.interior!.bays[0]!.zones[0]!.n).not.toBe(3);
+    expect(s().past).toHaveLength(1);
+    // The edit itself refusing a module (here: every module) is a skip, never a clamp.
+    const refused = s().setRunInterior(runOf(), () => ({ ok: false, refusal: 'bounds' }), { reference: first!.id });
+    expect(refused).toMatchObject({ ok: true, changed: false, interiorApplied: 0 });
+  });
+
+  it('without a reference every module takes a preset regardless of its shape', () => {
+    expect(s().createStorage(draft('wardrobe-hinged')).ok).toBe(true);
+    const r = s().setRunInterior(runOf(), (v) => applyPreset(v.interior, 0, 'longHang', v.ctx));
+    expect(r.ok).toBe(true);
+    expect(mains().every((i) => kindsOf(i).includes('HANG'))).toBe(true);
+  });
+
+  it('a stepper chain with coalesce is one undo entry; a preview writes nothing', () => {
+    expect(s().createStorage(draft('wardrobe-hinged')).ok).toBe(true);
+    const ref = mains()[0]!.id;
+    useEditorStore.setState({ past: [], future: [] });
+    const scene0 = s().scene;
+    expect(s().setRunInterior(runOf(), moreDrawers, { reference: ref, preview: true })).toMatchObject({ ok: true });
+    expect(s().scene).toBe(scene0);
+    s().setRunInterior(runOf(), moreDrawers, { reference: ref, coalesce: true });
+    s().setRunInterior(runOf(), (v) => setKind(v.interior, { bay: 0, zone: 0 }, 'SHELVES', v.ctx), { reference: ref, coalesce: true });
+    s().flushRunSteps();
+    expect(s().past).toHaveLength(1);
+  });
+
+  it('refuses an unknown run and a reference that is not in it', () => {
+    expect(s().createStorage(draft('wardrobe-hinged')).ok).toBe(true);
+    expect(s().setRunInterior('nope', moreDrawers)).toMatchObject({ ok: false });
+    expect(s().setRunInterior(runOf(), moreDrawers, { reference: 'nope' })).toMatchObject({ ok: false });
+    expect(s().past).toHaveLength(1);
+  });
+});
+
 describe('read-only and AI-lock guards (review)', () => {
   it('answers a refusal, never undefined, in a read-only editor and during an AI phase', () => {
     for (const patch of [{ readOnly: true }, { aiPhase: 'pending' as const }]) {
@@ -312,6 +378,7 @@ describe('read-only and AI-lock guards (review)', () => {
       expect(s().previewStorage(draft('bookcase'))).toEqual({ refused: 'unavailable' });
       expect(s().createStorage(draft('bookcase'))).toEqual({ ok: false, refusal: { key: expect.any(String) } });
       expect(s().setStorageRun('r', { height: 2 })).toEqual({ ok: false, refusal: { key: expect.any(String) } });
+      expect(s().setRunInterior('r', () => ({ ok: false, refusal: 'nothing' }))).toEqual({ ok: false, refusal: { key: expect.any(String) } });
       expect(s().scene!.items).toEqual([]);
     }
   });

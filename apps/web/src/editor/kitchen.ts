@@ -51,6 +51,9 @@ export type RunActionResult =
       lookSkipped?: number;
       /** `createStorage` (09m1): modules that could not take the chosen interior preset and kept the template's own. */
       presetSkipped?: number;
+      /** `setRunInterior` (09m2): modules that took the interior edit, and modules skipped (another shape, or the edit or the engine refused them). */
+      interiorApplied?: number;
+      interiorSkipped?: number;
       /** `fillRun`: stretches nothing fits in (run `t`). */
       free?: { t0: number; t1: number }[];
       /** Items the action removes beyond its own target (guests, a partner's corner module), for a confirm. */

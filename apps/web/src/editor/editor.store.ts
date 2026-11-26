@@ -3798,6 +3798,8 @@ const RUN_ACTION_NAMES = new Set([
   'startRunDrag', 'endRunDrag', 'flushRunSteps',
   // CV3-09h: the storage tool's writes on the same channel.
   'createStorage', 'setStorageRun',
+  // CV3-09m (09m2): "Tümü" interior edits.
+  'setRunInterior',
 ]);
 
 function guardEditing(action: (...args: never[]) => unknown, readOnly: () => boolean, fallback: unknown) {

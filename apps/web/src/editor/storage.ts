@@ -21,7 +21,7 @@ import { isStorageModuleType, type KitchenRunWallRef, type PlacedItem, type Plac
 import type { RoomDocument } from '@keyif/scene-schema';
 import { isRefusal, membersOfRun, reconfigure } from './kitchenLook';
 import type { RunRefusal } from './kitchen';
-import { applyPresetToAll, interiorViewOf, type BayPreset } from './storageInterior';
+import { applyPresetToAll, interiorViewOf, sameShape, type BayPreset, type InteriorEdit, type InteriorView } from './storageInterior';
 
 /** CV3-09 §7.2 step 1 (and the hub cards): the presets of the tool. */
 export const STORAGE_PRESET_KEYS = ['wardrobe-hinged', 'wardrobe-sliding', 'wardrobe-open', 'bookcase', 'tv', 'vestiyer'] as const;
@@ -268,6 +268,69 @@ export function applyStorageRun(
   });
   const same = items.every((i, k) => i === scene.items[k]);
   return { scene: same ? scene : { ...scene, items }, skipped };
+}
+
+/** What `applyRunInterior` did: the modules that took the edit and the ones skipped (counted for the note "N bölümde uygulanamadı"). */
+export interface RunInteriorResult {
+  scene: SceneDocument;
+  applied: number;
+  skipped: number;
+}
+
+/**
+ * 09m2 "Tümü" (§5.5): `edit` applied to every storage module of the run that carries an interior; `reference` (a module id) limits it to the
+ * modules of the same shape (bay count and zone count per bay), the others are skipped, as is a module `edit` or `resolveConfig` refuses.
+ * Nothing is clamped: a refused module keeps its own interior. When no module took it and one was refused by `resolveConfig`, that refusal is
+ * returned (a scene-level reason the editor shows as it does for one module).
+ */
+export function applyRunInterior(
+  scene: SceneDocument,
+  templates: TemplateCatalog,
+  runId: string,
+  edit: (view: InteriorView) => InteriorEdit,
+  reference?: string,
+): RunInteriorResult | RunRefusal {
+  if (!scene.kitchenRuns?.some((r) => r.id === runId)) return { key: 'editor.kitchen.refuse.detached' };
+  const members = membersOfRun(scene, runId);
+  const viewOf = (item: PlacedItem) => {
+    const entry = templates.get(item.productId);
+    return item.config && entry ? interiorViewOf(item.config, entry) : null;
+  };
+  const ref = reference ? members.find((m) => m.id === reference) : undefined;
+  const refView = ref ? viewOf(ref) : null;
+  if (reference && !refView) return { key: 'editor.kitchen.refuse.detached' };
+  let applied = 0;
+  let skipped = 0;
+  let first: RunRefusal | null = null;
+  const items = scene.items.map((item) => {
+    if (item.runId !== runId || item.slot !== undefined || !item.config) return item;
+    const view = viewOf(item);
+    if (!view) return item;
+    if (refView && !sameShape(view.interior, refView.interior)) {
+      skipped++;
+      return item;
+    }
+    const edited = edit(view);
+    if (!edited.ok) {
+      skipped++;
+      return item;
+    }
+    if (edited.interior === view.interior) {
+      applied++;
+      return item;
+    }
+    const config = reconfigure(templates, item, { ...item.config, interior: edited.interior });
+    if (isRefusal(config)) {
+      skipped++;
+      first ??= config;
+      return item;
+    }
+    applied++;
+    return { ...item, config };
+  });
+  if (applied === 0 && first) return first;
+  const same = items.every((i, k) => i === scene.items[k]);
+  return { scene: same ? scene : { ...scene, items }, applied, skipped };
 }
 
 /** The sizes a chip row offers for a range: its standard values and both ends, sorted (a template with one standard size still offers its limits). */
