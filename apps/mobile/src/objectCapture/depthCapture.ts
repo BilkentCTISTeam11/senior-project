@@ -310,3 +310,24 @@ export async function deleteProductDepthCapture(ownerKey: string, captureId: str
   if (!mod) throw unsupportedError();
   await mod.deleteProductDepthCapture(ownerKey, captureId);
 }
+
+/** One stored file of a finished capture: its name (`000.depth`, `000.conf`) and a local `file://` URI. */
+export type ProductCaptureFile = { name: string; uri: string };
+const CAPTURE_FILE = /^\d{3}\.(depth|conf)$/;
+
+/**
+ * OC-12 S7a: the native source of a finished capture's depth and confidence files (`listProductDepthCaptureFiles`, added in
+ * S7b). Optional and outside the `FUNCTIONS` gate, so an older dev client keeps the screen: without it this is null and
+ * the skeleton request is not made. Rows that are not a depth or confidence file with a `file://` URI are left out.
+ */
+export function productCaptureFileSource(): ((ownerKey: string, captureId: string) => Promise<ProductCaptureFile[]>) | null {
+  const mod = native();
+  const list = (mod as { listProductDepthCaptureFiles?: (ownerKey: string, captureId: string) => Promise<unknown> } | null)?.listProductDepthCaptureFiles;
+  if (!mod || typeof list !== 'function') return null;
+  return async (ownerKey, captureId) => {
+    const rows = await list.call(mod, ownerKey, captureId);
+    if (!Array.isArray(rows)) return [];
+    return rows.flatMap((row: unknown) => isRecord(row) && typeof row.name === 'string' && CAPTURE_FILE.test(row.name)
+      && typeof row.uri === 'string' && row.uri.startsWith('file://') ? [{ name: row.name, uri: row.uri }] : []);
+  };
+}

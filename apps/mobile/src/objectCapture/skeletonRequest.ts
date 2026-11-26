@@ -1,0 +1,71 @@
+import { useSession } from '../auth/session';
+import { API_URL } from '../config';
+import type { ProductCaptureFile, ProductCaptureManifest } from './depthCapture';
+import { parseSkeletonResult, type SkeletonResult } from './skeletonResult';
+
+/**
+ * OC-12 S7a: a finished guided capture → `POST vendor/product-captures/skeleton` → the result card's contract. Only the
+ * depth and confidence files of view frames are sent (the server makes the cloud from those alone); the stills never
+ * leave the phone. Test stack only: the screen calls this only behind the flag.
+ */
+export const SKELETON_REQUEST_TIMEOUT_MS = 60_000;
+
+export class SkeletonRequestError extends Error {
+  constructor(readonly code: string, readonly status: number) {
+    super(code);
+  }
+}
+
+export type SkeletonRequestDeps = {
+  fetch: typeof fetch;
+  /** Null or a failure: not signed in (401 UNAUTHORIZED, no request). */
+  token(): Promise<string | null>;
+  timeoutMs?: number;
+};
+
+const defaultDeps = (): SkeletonRequestDeps => ({
+  fetch: (...args) => fetch(...args),
+  token: () => useSession.getState().getValidAccessToken(),
+});
+
+/** The files the request sends: the view frames' depth and confidence files that the source has. */
+export function skeletonFiles(manifest: ProductCaptureManifest, files: readonly ProductCaptureFile[]): ProductCaptureFile[] {
+  const wanted = new Set(manifest.frames.filter((frame) => frame.role === 'view')
+    .flatMap((frame) => [frame.depth?.file, frame.confidence?.file].filter((file): file is string => !!file)));
+  const seen = new Set<string>();
+  return files.filter((file) => wanted.has(file.name) && !seen.has(file.name) && seen.add(file.name));
+}
+
+/** Throws `SkeletonRequestError` (code `NETWORK`, `TIMEOUT`, the server's code, or `INVALID_RESPONSE`). */
+export async function requestSkeletonResult(manifest: ProductCaptureManifest, files: readonly ProductCaptureFile[],
+  deps: SkeletonRequestDeps = defaultDeps()): Promise<SkeletonResult> {
+  const token = await deps.token().catch(() => null);
+  if (!token) throw new SkeletonRequestError('UNAUTHORIZED', 401);
+  // React Native supplies the boundary: no Content-Type by hand. The text field goes before the files.
+  const body = new FormData();
+  body.append('manifest', JSON.stringify(manifest));
+  for (const file of skeletonFiles(manifest, files)) {
+    body.append('files', { uri: file.uri, name: file.name, type: 'application/octet-stream' } as unknown as Blob);
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), deps.timeoutMs ?? SKELETON_REQUEST_TIMEOUT_MS);
+  let response: Response;
+  try {
+    response = await deps.fetch(`${API_URL.replace(/\/$/, '')}/vendor/product-captures/skeleton`, {
+      method: 'POST', headers: { Authorization: `Bearer ${token}` }, body, signal: controller.signal,
+    });
+  } catch {
+    throw new SkeletonRequestError(controller.signal.aborted ? 'TIMEOUT' : 'NETWORK', 0);
+  } finally {
+    clearTimeout(timer);
+  }
+  let json: unknown = null;
+  try { json = await response.json(); } catch { /* an error can be plain text */ }
+  if (!response.ok) {
+    const code = json && typeof json === 'object' && 'code' in json && typeof json.code === 'string' ? json.code : 'HTTP_ERROR';
+    throw new SkeletonRequestError(code, response.status);
+  }
+  const result = parseSkeletonResult(json);
+  if (!result) throw new SkeletonRequestError('INVALID_RESPONSE', response.status);
+  return result;
+}

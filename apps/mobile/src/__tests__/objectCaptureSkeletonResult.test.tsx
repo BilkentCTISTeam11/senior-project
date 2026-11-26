@@ -1,8 +1,10 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { render } from '@testing-library/react-native';
 import i18n from '../i18n';
 import { SkeletonResultCard } from '../objectCapture/SkeletonResultCard';
 import {
-  progressLine, requestKey, sideLabels, singleRequest, sizeRows, SKELETON_STAGES, type SkeletonResult,
+  parseSkeletonResult, progressLine, requestKey, runningSkeleton, sideLabels, singleRequest, sizeRows, SKELETON_STAGES, type SkeletonResult,
 } from '../objectCapture/skeletonResult';
 import { SKELETON_RESULT_SENTENCES_RELEASED } from '../objectCapture/unreadSentences';
 import tr from '../i18n/locales/tr.json';
@@ -116,5 +118,31 @@ describe('OC-12 S6 A1: the card, held and accessible', () => {
     const keys = (o: object, prefix = ''): string[] => Object.entries(o).flatMap(([k, v]) => (typeof v === 'object' ? keys(v as object, `${prefix}${k}.`) : [`${prefix}${k}`]));
     expect(keys((tr as { objectCapture: { skeleton: object } }).objectCapture.skeleton).sort())
       .toEqual(keys((en as { objectCapture: { skeleton: object } }).objectCapture.skeleton).sort());
+  });
+});
+
+describe('OC-12 S7 E1: the server contract, on the shared fixture (packages/photo-model/src/fit/__fixtures__)', () => {
+  const FIXTURES = resolve(__dirname, '../../../../packages/photo-model/src/fit/__fixtures__');
+  const valid = JSON.parse(readFileSync(resolve(FIXTURES, 'skeleton-result.json'), 'utf8')) as Record<string, unknown>;
+  type Case = { name: string; patch?: Record<string, unknown>; remove?: string; value?: unknown };
+  const invalid = JSON.parse(readFileSync(resolve(FIXTURES, 'skeleton-result.invalid.json'), 'utf8')) as Case[];
+  const mutated = (c: Case): unknown => {
+    if ('value' in c) return c.value;
+    const out: Record<string, unknown> = { ...valid, ...(c.patch ?? {}) };
+    if (c.remove) delete out[c.remove];
+    return out;
+  };
+
+  it('accepts the shared fixture unchanged and drops unknown keys', () => {
+    expect(parseSkeletonResult(valid)).toEqual(valid);
+    expect(parseSkeletonResult({ ...valid, extra: 1 })).toEqual(valid);
+  });
+  it.each(invalid.map((c) => [c.name, c] as const))('refuses: %s', (_name, c) => {
+    expect(parseSkeletonResult(mutated(c))).toBeNull();
+  });
+  it('the shared fixture asks for one right photo (E3 on the phone side) and the running cards pass the reader', () => {
+    expect(singleRequest(parseSkeletonResult(valid)!)).toEqual({ kind: 'photo', side: 'right' });
+    expect(parseSkeletonResult(runningSkeleton())).toEqual(runningSkeleton());
+    expect(parseSkeletonResult(runningSkeleton('failed'))).toEqual(runningSkeleton('failed'));
   });
 });

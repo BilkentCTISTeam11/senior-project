@@ -9,8 +9,9 @@ import { ErrorText } from '../ui/ErrorText';
 import { MAX_FONT_SCALE } from '../ui/fontScale';
 import { useObjectCaptureConsent } from './consent';
 import {
-  deleteProductDepthCapture, isProductDepthCaptureSupported, listProductDepthCaptures, productDepthCaptureEnabled, readProductCaptureDraft,
-  PRODUCT_CAPTURE_TEMPLATES, type ProductCaptureEntry, type ProductCaptureSize, type ProductCaptureTemplateId,
+  deleteProductDepthCapture, isProductDepthCaptureSupported, listProductDepthCaptures, productCaptureFileSource, productDepthCaptureEnabled,
+  readProductCaptureDraft, readProductDepthManifest, PRODUCT_CAPTURE_TEMPLATES, type ProductCaptureEntry, type ProductCaptureSize,
+  type ProductCaptureTemplateId,
 } from './depthCapture';
 import {
   captureGuidedStill, guidedCaptureAvailable, resumeGuidedCapture, setGuidedLine, setGuidedNotShot, startGuidedCapture,
@@ -20,12 +21,20 @@ import { GuidedController } from './guidedController';
 import { NO_PROGRESS, progressFromDraft, type PlanProgress } from './guidedPlan';
 import { objectCaptureErrorMessage } from './objectCapture';
 import { materialParts, shotPlan } from './shotPlan';
+import { SkeletonResultCard } from './SkeletonResultCard';
+import { requestSkeletonResult } from './skeletonRequest';
+import { runningSkeleton, type SkeletonResult } from './skeletonResult';
 
 /**
  * OC-12 S4R-5: the test-stack guided capture's own route (`/vendor-scan/guided`, not inside the Apple Object Capture
  * flow). Only with `EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE=1` on a LiDAR iPhone whose client has the bridge, and after the
  * OBJECT_CAPTURE consent. The form (§12.1.1), then the native ARKit host; this screen stays mounted beneath it and drives
  * it through GuidedController. Its sentences are held (`PRODUCT_DEPTH_CAPTURE_SENTENCES_RELEASED`): the flag is the hold.
+ *
+ * OC-12 S7a: after a capture ends `finished`, its view frames' depth goes to the skeleton route and the result card shows
+ * the progress line (`measured` current while the request runs), then the server's answer; a failed request shows the card
+ * failed at `measured` and one error line. Without the native file source (S7b) no request is made and no card is shown.
+ * The card has no preview, submit or request action yet (no GLB on the phone; a finished capture cannot be resumed).
  */
 
 export type GuidedFormInput = {
@@ -71,6 +80,8 @@ export function GuidedCaptureScreen() {
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<string | null>(null);
   const [consentBusy, setConsentBusy] = useState(false);
+  const [skeleton, setSkeleton] = useState<SkeletonResult | null>(null);
+  const [skeletonError, setSkeletonError] = useState<string | null>(null);
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const enabled = productDepthCaptureEnabled() && isProductDepthCaptureSupported() && guidedCaptureAvailable();
@@ -84,9 +95,23 @@ export function GuidedCaptureScreen() {
 
   if (!enabled) return <Redirect href="/" />;
 
+  const measure = async (captureId: string) => {
+    const source = productCaptureFileSource();
+    if (!ownerKey || !source) return;
+    setSkeleton(runningSkeleton()); setSkeletonError(null);
+    try {
+      const manifest = await readProductDepthManifest(ownerKey, captureId);
+      if (!manifest) throw new Error('MANIFEST_INVALID');
+      const answer = await requestSkeletonResult(manifest, await source(ownerKey, captureId));
+      if (mounted.current) setSkeleton(answer);
+    } catch {
+      if (mounted.current) { setSkeleton(runningSkeleton('failed')); setSkeletonError(t('objectCapture.skeleton.requestFailed')); }
+    }
+  };
+
   const run = async (running: Running, launch: () => Promise<GuidedCaptureResult>) => {
     if (busy) return;
-    setBusy(true); setError(null); setResult(null);
+    setBusy(true); setError(null); setResult(null); setSkeleton(null); setSkeletonError(null);
     const controller = new GuidedController(shotPlan(running.templateId), running.progress, {
       t: (key, options) => t(key, options), hints: running.hints, now: () => Date.now(),
       setLine: (line, progress, notShotEnabled) => { void setGuidedLine(line, progress, notShotEnabled).catch(() => undefined); },
@@ -98,6 +123,7 @@ export function GuidedCaptureScreen() {
       if (!mounted.current) return;
       setResult(outcome.status === 'cancelled' ? t('objectCapture.guided.result.cancelled')
         : t(`objectCapture.guided.result.${outcome.status}`, { count: outcome.frameCount }));
+      if (outcome.status === 'finished') void measure(outcome.captureId);
     } catch (failure) {
       if (mounted.current) setError(objectCaptureErrorMessage(failure));
     } finally {
@@ -172,6 +198,8 @@ export function GuidedCaptureScreen() {
         </Card>}
       </>}
       {result && <Text testID="guided-result" maxFontSizeMultiplier={MAX_FONT_SCALE}>{result}</Text>}
+      {skeleton && <SkeletonResultCard result={skeleton} />}
+      {skeletonError && <ErrorText testID="skeleton-error" style={{ color: colors.danger }}>{skeletonError}</ErrorText>}
       <ErrorText testID="guided-error" style={{ color: colors.danger }}>{error}</ErrorText>
     </View>
   </Screen>;

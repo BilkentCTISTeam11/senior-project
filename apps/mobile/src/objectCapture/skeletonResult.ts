@@ -92,6 +92,47 @@ export function singleRequest(result: Pick<SkeletonResult, 'unseen' | 'declaredU
   return null;
 }
 
+/**
+ * OC-12 S7a: the server's answer, strictly (the rules of `skeletonResultValue` in
+ * packages/photo-model/src/fit/skeleton.ts; both are tested against `__fixtures__/skeleton-result.json` and its invalid
+ * list; a change here is made there too). Null when it does not pass. Unknown keys are dropped.
+ */
+export function parseSkeletonResult(value: unknown): SkeletonResult | null {
+  const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+  const oneOf = <T extends string>(list: readonly T[], v: unknown): v is T => typeof v === 'string' && (list as readonly string[]).includes(v);
+  const keys = ['stage', 'fitted', 'declared', 'unseen', 'declaredUnseen', 'bottomVisible', 'declaredDisagrees', 'templateMatch'];
+  if (!isRecord(value) || !keys.every((key) => Object.prototype.hasOwnProperty.call(value, key))) return null;
+  if (!oneOf(SKELETON_STAGES, value.stage)) return null;
+  if (value.stage === 'failed' ? !oneOf(SKELETON_STEPS, value.failedAt) : value.failedAt !== undefined) return null;
+  const size = (v: unknown): SkeletonSize | null | undefined => {
+    if (v === null) return null;
+    const ok = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n > 0 && n <= 10;
+    return isRecord(v) && ok(v.width) && ok(v.depth) && ok(v.height) ? { width: v.width, depth: v.depth, height: v.height } : undefined;
+  };
+  const sides = (v: unknown): SkeletonSide[] | null =>
+    Array.isArray(v) && v.every((side) => oneOf(SKELETON_SIDES, side)) && new Set(v).size === v.length ? [...(v as SkeletonSide[])] : null;
+  const fitted = size(value.fitted);
+  const declared = size(value.declared);
+  const unseen = sides(value.unseen);
+  const declaredUnseen = sides(value.declaredUnseen);
+  if (fitted === undefined || declared === undefined || !unseen || !declaredUnseen) return null;
+  if (typeof value.bottomVisible !== 'boolean' || typeof value.declaredDisagrees !== 'boolean' || typeof value.templateMatch !== 'boolean') return null;
+  // §12.4: the sizes of a non-matching template are never sent; a run that is not done has none.
+  if (fitted !== null && (!value.templateMatch || value.stage !== 'done')) return null;
+  return {
+    stage: value.stage, ...(value.stage === 'failed' ? { failedAt: value.failedAt as SkeletonStep } : {}), fitted, declared, unseen, declaredUnseen,
+    bottomVisible: value.bottomVisible, declaredDisagrees: value.declaredDisagrees, templateMatch: value.templateMatch,
+  };
+}
+
+/** The card while the request runs (the route is synchronous: it answers done or failed). */
+export function runningSkeleton(stage: 'measured' | 'failed' = 'measured'): SkeletonResult {
+  return {
+    stage, ...(stage === 'failed' ? { failedAt: 'measured' as const } : {}), fitted: null, declared: null, unseen: [], declaredUnseen: [],
+    bottomVisible: false, declaredDisagrees: false, templateMatch: true,
+  };
+}
+
 /** The sentence key of a request (null: no line). */
 export function requestKey(request: SkeletonRequest): string | null {
   if (!request) return null;

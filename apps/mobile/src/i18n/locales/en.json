@@ -2661,7 +2661,8 @@
         "teamReview": "Our team will review this product"
       },
       "preview": "Preview at true scale",
-      "submit": "Send for approval"
+      "submit": "Send for approval",
+      "requestFailed": "The measurement could not be sent. Check your connection and try again."
     },
     "guided": {
       "title": "Measured capture (test)",
