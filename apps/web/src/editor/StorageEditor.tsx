@@ -1,0 +1,343 @@
+/**
+ * CV3-09m (09m2) — the wardrobe editor: the run step of the storage sheet, rebuilt with the interior first.
+ *   top (sticky)  the bölüm strip ("Tümü" and a mini front per bölüm), the tabs İç düzen · Görünüm · Ölçüler, and, on İç düzen, the pinned
+ *                 elevation (the interior editor portals its picture into the slot below the tabs, so it never scrolls away while the
+ *                 toolbar under it is used);
+ *   tabs          İç düzen: elevation, zone toolbar, ready layouts · Görünüm: finishes, front style, metal and glass colour (only when
+ *                 there are such parts), decor · Ölçüler: height and depth for "Tümü", the width of one bölüm, and the rarer options;
+ *   footer (sticky) "Kapakları aç", the estimate line, and "Bitti".
+ * The scope is the scene's selection: a bölüm of the run selected (by the strip, a tap in 3D or the toolbar's "Ayarla") scopes the editor
+ * to it, nothing selected is "Tümü" (an edit goes to every bölüm that takes it, the others are skipped and counted). Every scene write is
+ * a run action of the kitchen channel (`setStorageRun`, `setRunInterior`, `setModuleConfig`, `setLook`, ...): nothing is written here.
+ */
+import { useCallback, useEffect, useId, useMemo, useState, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
+import { layoutRuns } from '@keyif/scene-engine';
+import { cn } from '../lib/cn';
+import { formatPrice } from '../catalog/catalog.api';
+import { glassTintLook, metalLookOf } from './materials';
+import { dimsOf, useEditorStore } from './editor.store';
+import { kitchenRefusalText } from './kitchen';
+import { ChipRadios, Disclosure, PRESS, PRESS_DARK, Tabs, tabIds, Toggle } from './KitchenControls';
+import { useFamilyRange } from './KitchenEstimateChip';
+import { KitchenLookRow } from './KitchenLookRow';
+import { moduleTypesOf, ModulePositionSection, ModuleTypeSection, ModuleWidthSection, useModuleData } from './KitchenModuleSheet';
+import { KitchenTargetList } from './KitchenTargetList';
+import { selectSteadyScene } from './kitchenPreview';
+import { nounOf } from './StorageOpenButton';
+import { StorageInteriorEditor } from './StorageInteriorEditor';
+import { StorageModuleStrip, type StripMember } from './StorageModuleStrip';
+import { runFitsCeiling, sizeChoices, STORAGE_LOOK_KINDS, STORAGE_PRESETS, storageRunChoices, visibleParts, type StorageRunPatch } from './storage';
+import { interiorViewOf } from './storageInterior';
+import { STORAGE_TABS, type StorageTab } from './storage.store';
+import { isEntryOpen, useStorageView } from './storageView.store';
+
+const sectionClass = 'mt-4 first:mt-0';
+const legendClass = 'mb-1.5 text-[13px] font-semibold text-ink-950';
+const SECONDARY = 'flex h-11 w-full items-center justify-center rounded-full border border-ink-200 text-sm font-medium';
+const cmOf = (m: number) => Math.round(m * 100);
+const CEILING = 'ceiling';
+
+/** A colour dot before a chip's text (metal, glass tint): the registry's own colour of the option. */
+function Dot({ hex }: { hex: string }) {
+  return <span aria-hidden className="mr-2 inline-block size-3.5 rounded-full ring-1 ring-ink-500" style={{ backgroundColor: hex }} />;
+}
+
+export interface StorageEditorProps {
+  runId: string;
+  /** The look rows' options (the line's finishes) of the run's main template, from the sheet. */
+  lineOptions: Record<(typeof STORAGE_LOOK_KINDS)[number], { hidden?: boolean }[]> | undefined;
+  /** "Bitti" and the sheet's own close. */
+  onClose: () => void;
+  /** "Yeni dolap": leave this run and start a new one. */
+  onNewRun: () => void;
+  /** The sheet's visible note line (a refusal, "N bölüm bu değeri almadı"). */
+  setNote: (text: string) => void;
+  /** The sheet's polite live region. */
+  onLive: (text: string) => void;
+  /** The heading the sheet focuses when the step changes. */
+  headingRef?: React.RefObject<HTMLHeadingElement>;
+}
+
+export function StorageEditor({ runId, lineOptions, onClose, onNewRun, setNote, onLive, headingRef }: StorageEditorProps) {
+  const { t, i18n } = useTranslation();
+  const tool = useEditorStore((s) => s.storageTool);
+  const setTab = useEditorStore((s) => s.setStorageTab);
+  const room = useEditorStore((s) => s.room);
+  const scene = useEditorStore(selectSteadyScene);
+  const templates = useEditorStore((s) => s.templates);
+  const products = useEditorStore((s) => s.products);
+  const selectedId = useEditorStore((s) => s.selectedId);
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
+  const idBase = useId();
+  const tab: StorageTab = tool?.tab ?? 'interior';
+  const spec = STORAGE_PRESETS[tool?.preset ?? 'wardrobe-hinged'];
+
+  // The run's bölüm in run order, with their interiors for the strip's mini fronts.
+  const members = useMemo(() => {
+    if (!room || !scene) return [];
+    const l = layoutRuns(room, scene, dimsOf(products), templates).runs.get(runId);
+    return (l?.members ?? []).map((m) => {
+      const entry = templates.get(m.item.productId);
+      return { item: m.item, view: m.item.config && entry ? interiorViewOf(m.item.config, entry) : null };
+    });
+  }, [room, scene, products, templates, runId]);
+  const strip: StripMember[] = members.map((m) => ({ id: m.item.id, width: m.item.config?.width ?? 1, height: m.item.config?.height ?? 2, view: m.view }));
+  const moduleIndex = members.findIndex((m) => m.item.id === selectedId);
+  const moduleId = moduleIndex >= 0 ? members[moduleIndex]!.item.id : null;
+  const selected = moduleIndex >= 0 ? members[moduleIndex]! : null;
+  // "Tümü" draws the first bölüm that carries an interior.
+  const reference = selected ?? members.find((m) => m.view) ?? null;
+
+  const choices = useMemo(() => (scene ? storageRunChoices(scene, templates, runId, moduleId ?? undefined) : null), [scene, templates, runId, moduleId]);
+  const runChoices = useMemo(() => (scene ? storageRunChoices(scene, templates, runId) : null), [scene, templates, runId]);
+  const fitsCeiling = useMemo(() => (scene && room ? runFitsCeiling(scene, room, templates, runId) : false), [scene, room, templates, runId]);
+  const parts = useMemo(() => visibleParts(members.filter((m) => !moduleId || m.item.id === moduleId).map((m) => m.item), templates), [members, moduleId, templates]);
+
+  const apply = (patch: StorageRunPatch) => {
+    const r = useEditorStore.getState().setStorageRun(runId, patch);
+    if (!r.ok) setNote(kitchenRefusalText(t, r.refusal));
+    else setNote(r.lookSkipped ? t('editor.storage.skipped', { count: r.lookSkipped }) : '');
+  };
+  /** A declared option of the run ("Tümü") or of the selected bölüm. */
+  const setOption = (key: string, value: string | number | boolean) => {
+    if (!moduleId) return apply({ options: { [key]: value } });
+    const r = useEditorStore.getState().setModuleConfig(moduleId, { options: { [key]: value } });
+    setNote(r.ok ? '' : kitchenRefusalText(t, r.refusal));
+  };
+
+  const optionLabel = (key: string, value: string | number | boolean): ReactNode => {
+    if (key === 'topBox') return value === 0 ? t('editor.storage.option.topBox.none') : t('editor.storage.option.topBox.cm', { cm: Math.round(Number(value) / 10) });
+    if (key === 'panels') return t('editor.storage.option.panels.n', { count: Number(value) });
+    const text = t(`editor.storage.option.${key}.${String(value)}`, { defaultValue: String(value) });
+    if (key === 'metal') return <><Dot hex={metalLookOf(String(value)).def.color} />{text}</>;
+    if (key === 'glassTint') return <><Dot hex={glassTintLook(String(value)).def.color} />{text}</>;
+    return text;
+  };
+  const optionRow = (key: string, testId: string) => {
+    const values = choices?.options[key];
+    if (!values || values.length < 2) return null;
+    const current = choices!.current[key];
+    return (
+      <fieldset className={sectionClass} data-testid={testId}>
+        <legend className={legendClass}>{t(`editor.storage.row.${key}`)}</legend>
+        <ChipRadios<string>
+          value={current === undefined ? null : String(current)}
+          onChange={(v) => setOption(key, values.find((x) => String(x) === v)!)}
+          options={values.map((v) => ({ value: String(v), label: optionLabel(key, v) }))}
+        />
+      </fieldset>
+    );
+  };
+
+  // ── the summary line under the sheet title: "4,00 m · 260 cm · 4 bölüm" ──
+  const wallM = members.reduce((sum, m) => sum + (m.item.config?.width ?? 0), 0);
+  const heightCm = runChoices?.heightNow != null ? cmOf(runChoices.heightNow) : null;
+  const fmtM = (m: number) => m.toLocaleString(i18n.language.startsWith('tr') ? 'tr-TR' : 'en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+  // ── scope: select in the scene (the toolbar and the 3D view follow) ──
+  const choose = useCallback((id: string | null) => useEditorStore.getState().select(id), []);
+
+  // The tab panel is labelled by its tab; focus stays on the tab (automatic activation).
+  const panel = (value: StorageTab, children: ReactNode) => (
+    <div role="tabpanel" id={tabIds(idBase, value).panel} aria-labelledby={tabIds(idBase, value).tab} tabIndex={0} hidden={tab !== value} data-testid={`storage-panel-${value}`} className="mt-3 outline-none">
+      {tab === value ? children : null}
+    </div>
+  );
+
+  const interiorBody = reference?.view ? (
+    <StorageInteriorEditor
+      id={reference.item.id}
+      scope={moduleId ? 'one' : 'all'}
+      runId={runId}
+      sectionNo={(moduleIndex >= 0 ? moduleIndex : members.indexOf(reference)) + 1}
+      pinTo={slot}
+      onAnnounce={onLive}
+    />
+  ) : (
+    <p className="text-[13px] text-ink-700" data-testid="storage-no-interior">{t('editor.storage.editor.noInterior')}</p>
+  );
+
+  // ── Görünüm ──
+  const lookBody = (
+    <div data-testid="storage-look">
+      {lineOptions && (
+        <fieldset className={sectionClass} data-testid="storage-look-rows">
+          <legend className={legendClass}>{t('editor.storage.flow.lookTitle')}</legend>
+          <div className="space-y-2">
+            {STORAGE_LOOK_KINDS.filter((kind) => lineOptions[kind]?.some((o) => !o.hidden)).map((kind) => (
+              <KitchenLookRow key={kind} target={moduleId ? { kind, scope: 'module', runId, moduleId, tool: 'storage' } : { kind, scope: 'run', runId, tool: 'storage' }} />
+            ))}
+          </div>
+        </fieldset>
+      )}
+      {optionRow('frontStyle', 'storage-front-style')}
+      {parts.metal && optionRow('metal', 'storage-metal')}
+      {parts.glass && optionRow('glassTint', 'storage-glass')}
+      {choices?.options.decor?.includes('none') && (
+        <Disclosure title={t('editor.storage.editor.more')} testId="storage-look-more">
+          <Toggle label={t('editor.storage.row.decor')} checked={choices.current.decor !== 'none'} onChange={(v) => setOption('decor', v ? 'auto' : 'none')} testId="storage-decor" />
+        </Disclosure>
+      )}
+    </div>
+  );
+
+  // ── Ölçüler ──
+  const heights = runChoices?.height ? sizeChoices(runChoices.height) : [];
+  const heightValue = fitsCeiling ? CEILING : runChoices?.heightNow != null && heights.some((h) => Math.abs(h - runChoices.heightNow!) < 1e-6) ? String(runChoices.heightNow) : null;
+  const depths = runChoices?.depth ? sizeChoices(runChoices.depth) : [];
+  const box = typeof runChoices?.current.topBox === 'number' ? runChoices.current.topBox : 0;
+  const sizeBody = (
+    <div data-testid="storage-size">
+      {moduleId ? (
+        <StorageSizeOne id={moduleId} setNote={(n) => setNote(n ?? '')} />
+      ) : (
+        <>
+          {runChoices?.height && (
+            <fieldset className={sectionClass} data-testid="storage-height">
+              <legend className={legendClass}>{t('editor.storage.row.height')}</legend>
+              <ChipRadios<string>
+                value={heightValue}
+                onChange={(v) => apply({ height: v === CEILING ? CEILING : Number(v) })}
+                options={[{ value: CEILING, label: t('editor.storage.ceiling') }, ...heights.map((h) => ({ value: String(h), label: `${cmOf(h)} cm` }))]}
+              />
+              {runChoices.heightNow != null && (
+                <p className="mt-1 text-xs text-ink-700">
+                  {box > 0 ? t('editor.storage.editor.heightNowBox', { cm: cmOf(runChoices.heightNow), box: Math.round(box / 10) }) : t('editor.storage.heightNow', { cm: cmOf(runChoices.heightNow) })}
+                </p>
+              )}
+            </fieldset>
+          )}
+          {depths.length > 1 && (
+            <fieldset className={sectionClass} data-testid="storage-depth">
+              <legend className={legendClass}>{t('editor.storage.row.depth')}</legend>
+              <ChipRadios<string>
+                value={runChoices?.depthNow != null && depths.some((d) => Math.abs(d - runChoices.depthNow!) < 1e-6) ? String(runChoices.depthNow) : null}
+                onChange={(v) => apply({ depth: Number(v) })}
+                options={depths.map((d) => ({ value: String(d), label: `${cmOf(d)} cm` }))}
+              />
+            </fieldset>
+          )}
+          {(optionRow('topBox', 'storage-top-box') || optionRow('panels', 'storage-panels')) && (
+            <Disclosure title={t('editor.storage.editor.more')} testId="storage-size-more">
+              {optionRow('topBox', 'storage-top-box')}
+              {optionRow('panels', 'storage-panels')}
+            </Disclosure>
+          )}
+          <p className="mt-3 text-xs text-ink-700">{t('editor.storage.editor.sizeAllHint')}</p>
+        </>
+      )}
+      <div className="mt-4 space-y-2">
+        <KitchenTargetList />
+        <button
+          type="button"
+          data-testid="kitchen-add-module"
+          onClick={() => useEditorStore.getState().openKitchenModulePicker(true)}
+          className={cn(SECONDARY, PRESS)}
+        >
+          {t('editor.storage.editor.addSection')}
+        </button>
+        {moduleId && (
+          <button type="button" data-testid="storage-remove-section" onClick={() => useEditorStore.getState().requestRemoveItem(moduleId)} className={cn(SECONDARY, 'text-danger-600', PRESS)}>
+            {t('editor.storage.editor.removeSection')}
+          </button>
+        )}
+        <button type="button" data-testid="storage-new-run" onClick={onNewRun} className={cn(SECONDARY, PRESS)}>
+          {t('editor.storage.newRun')}
+        </button>
+      </div>
+    </div>
+  );
+
+  // ── the footer: doors, estimate, done ──
+  const targets = moduleId ? [moduleId] : members.map((m) => m.item.id);
+  const hasMotion = useStorageView((s) => targets.some((id) => (s.motion[id]?.length ?? 0) > 0));
+  const anyOpen = useStorageView((s) => targets.some((id) => isEntryOpen(s.open[id])));
+  const noun = useStorageView((s) => nounOf(targets.flatMap((id) => (s.motion[id] ?? []).map((g) => g.kind))));
+  const range = useFamilyRange('storage');
+  const toggleDoors = () => {
+    const view = useStorageView.getState();
+    if (anyOpen) view.closeAll();
+    else for (const id of targets) view.toggleItem(id);
+  };
+
+  return (
+    <div data-testid="storage-run" data-scope={moduleId ? 'one' : 'all'}>
+      <div data-testid="storage-editor" className="contents" />
+      <h3 ref={headingRef} tabIndex={-1} className="mb-2 text-[13px] font-medium text-ink-700 outline-none" data-testid="storage-summary-heading">
+        {t(`editor.storage.run.${spec.family}`)} · {heightCm !== null ? t('editor.storage.editor.summary', { m: fmtM(wallM), cm: heightCm, count: runChoices?.members ?? members.length }) : ''}
+      </h3>
+      {/* The sticky block: strip, tabs and (İç düzen) the pinned elevation, which the interior editor portals into `slot`. */}
+      <div className="sticky top-[-0.25rem] z-20 -mx-5 border-b border-ink-200 bg-ink-50 px-5 pb-2 pt-1" data-testid="storage-sticky">
+        <StorageModuleStrip members={strip} value={moduleId} onChange={choose} />
+        <div className="mt-1.5">
+          <Tabs<StorageTab>
+            label={t('editor.storage.editor.tabsLabel')}
+            idBase={idBase}
+            value={tab}
+            onChange={setTab}
+            testId="storage-tabs"
+            options={STORAGE_TABS.map((v) => ({ value: v, label: t(`editor.storage.editor.tab.${v}`), testId: `storage-tab-${v}` }))}
+          />
+        </div>
+        <div ref={setSlot} className={cn('mt-2', tab !== 'interior' && 'hidden')} data-testid="storage-pin-slot" />
+      </div>
+      {panel('interior', interiorBody)}
+      {panel('look', lookBody)}
+      {panel('size', sizeBody)}
+      <div
+        className="sticky bottom-[calc(-1.25rem-env(safe-area-inset-bottom))] z-20 -mx-5 -mb-[calc(1.25rem+env(safe-area-inset-bottom))] mt-4 flex items-center gap-2 border-t border-ink-200 bg-ink-50 px-5 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-3 md:-bottom-5 md:-mb-5 md:pb-5"
+        data-testid="storage-footer"
+      >
+        {hasMotion && (
+          <button type="button" data-testid="storage-doors" aria-pressed={anyOpen} onClick={toggleDoors} className={cn('h-11 shrink-0 rounded-full border border-ink-200 px-3 text-[13px] font-medium', PRESS)}>
+            {t(anyOpen ? `editor.storage.closeLabel.${noun}` : `editor.storage.openLabel.${noun}`)}
+          </button>
+        )}
+        {range ? (
+          <button
+            type="button"
+            data-testid="storage-estimate-line"
+            onClick={() => useEditorStore.getState().openSheet('cost')}
+            title={t('editor.storage.estimate.label')}
+            className={cn('min-h-11 min-w-0 flex-1 rounded-lg px-1 text-left text-xs leading-tight text-ink-700', PRESS)}
+          >
+            {t('editor.storage.editor.estimateLine', { low: formatPrice(range.low), high: new Intl.NumberFormat('tr-TR').format(range.high) })}
+          </button>
+        ) : (
+          <span className="flex-1" />
+        )}
+        <button type="button" data-testid="storage-done" onClick={onClose} className={cn('h-11 shrink-0 rounded-full bg-ink-950 px-5 text-sm font-semibold text-ink-50', PRESS_DARK)}>
+          {t('editor.storage.editor.done')}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** The Ölçüler tab of one bölüm: its width (the enabled ones, the reasons said once), then position and type under "Daha fazla seçenek". */
+function StorageSizeOne({ id, setNote }: { id: string; setNote: (notice: string | null) => void }) {
+  const { t } = useTranslation();
+  const data = useModuleData(id);
+  const [notice, setNoticeState] = useState<string | null>(null);
+  const report = (n: string | null) => {
+    setNoticeState(n);
+    setNote(n);
+  };
+  // A refusal is shown here once; the sheet's note line is the one `StorageEditor` clears on the next action.
+  useEffect(() => () => setNote(null), []); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!data.config || !data.payload) return null;
+  const more = data.member || moduleTypesOf(data).length > 0;
+  return (
+    <div className="space-y-3" data-testid="storage-size-one">
+      <ModuleWidthSection id={id} data={data} onResult={report} compactRefusals />
+      <p className="min-h-5 text-[13px] text-warning-700" data-testid="storage-size-notice">{notice}</p>
+      {more && (
+        <Disclosure title={t('editor.storage.editor.more')} testId="storage-size-one-more">
+          <ModulePositionSection id={id} data={data} onResult={report} />
+          <ModuleTypeSection id={id} data={data} onResult={report} />
+        </Disclosure>
+      )}
+    </div>
+  );
+}

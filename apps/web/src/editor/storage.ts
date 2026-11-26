@@ -333,6 +333,24 @@ export function applyRunInterior(
   return { scene: same ? scene : { ...scene, items }, applied, skipped };
 }
 
+/**
+ * 09m2: which option rows the wardrobe editor's "Görünüm" tab shows for these modules: the glass colour only when a zone front is glass or
+ * the sliding panels are mixed with glass (`panelMix` `alt-glass`), the metal colour only when there are metal parts (a sliding frame and
+ * track, a hanging rail, a glass pane's frame), so a plain hinged wardrobe is not asked about either.
+ */
+export function visibleParts(items: readonly Pick<PlacedItem, 'productId' | 'config'>[], templates: TemplateCatalog): { glass: boolean; metal: boolean } {
+  let glass = false;
+  let metal = false;
+  for (const item of items) {
+    const entry = templates.get(item.productId);
+    if (!item.config || !entry || !isStorageModuleType(entry.moduleType)) continue;
+    const zones = interiorViewOf(item.config, entry)?.interior.bays.flatMap((b) => b.zones) ?? [];
+    if (item.config.options.panelMix === 'alt-glass' || zones.some((z) => z.front === 'GLASS')) glass = true;
+    if (entry.moduleType === 'STORAGE_SLIDING' || zones.some((z) => z.kind === 'HANG')) metal = true;
+  }
+  return { glass, metal: metal || glass };
+}
+
 /** The sizes a chip row offers for a range: its standard values and both ends, sorted (a template with one standard size still offers its limits). */
 export function sizeChoices(range: { min: number; max: number; standard?: readonly number[] }): number[] {
   const all = [...(range.standard ?? []), range.min, range.max].map((v) => Math.round(v * 1000) / 1000);
@@ -366,9 +384,10 @@ const modeOf = <T,>(values: readonly (T | undefined)[]): T | undefined => {
   return best;
 };
 
-/** The declared choices of a storage run (what the run sheet's rows offer) and the values it has now. */
-export function storageRunChoices(scene: SceneDocument, templates: TemplateCatalog, runId: string): StorageRunChoices {
+/** The declared choices of a storage run (what the run sheet's rows offer) and the values it has now; `onlyId`: those of that one bölüm. */
+export function storageRunChoices(scene: SceneDocument, templates: TemplateCatalog, runId: string, onlyId?: string): StorageRunChoices {
   const members = membersOfRun(scene, runId).filter((i) => {
+    if (onlyId !== undefined && i.id !== onlyId) return false;
     const t = templates.get(i.productId)?.moduleType;
     return !!t && isStorageModuleType(t) && t !== 'STORAGE_FILLER' && t !== 'STORAGE_END_PANEL';
   });

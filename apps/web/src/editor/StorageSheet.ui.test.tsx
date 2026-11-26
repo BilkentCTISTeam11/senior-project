@@ -338,46 +338,121 @@ describe('StorageSheet: the creation flow (09m1)', () => {
   });
 });
 
-describe('StorageSheet: the run sheet controls', () => {
+describe('StorageSheet: the wardrobe editor (09m2)', () => {
+  const key = (el: Element, k: string) => act(() => void el.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true })));
+  const tab = (name: string) => byId(`storage-tab-${name}`);
+  const zone = (k: string) => byId(`storage-zone-${k}`);
+  const notice = () => byId('storage-interior-notice').textContent;
+  const interiorOf = (i: PlacedItem) => i.config!.interior ?? null;
+
   beforeEach(async () => {
     load();
     await render();
     await createOnWall();
   });
 
-  it('height chips and "Tavana kadar" set the run; the chip follows the scene', async () => {
-    expect(checked('storage-height')).toBe('Tavana kadar');
-    await click(chip('storage-height', '220 cm'));
-    for (const i of mains()) expect(i.config!.height).toBe(2.2);
-    expect(checked('storage-height')).toBe('220 cm');
-    await click(chip('storage-height', 'Tavana kadar'));
-    for (const i of mains()) expect(i.config!.height).toBeCloseTo(2.59, 6);
-    expect(checked('storage-height')).toBe('Tavana kadar');
-    expect(byId('storage-run').textContent).toContain('Şu an 259 cm');
-    // The ceiling is the ceiling of the room: no BLOCK.
-    expect(s().validation!.issues.filter((i) => i.severity === 'BLOCK')).toEqual([]);
+  it('opens on İç düzen with "Tümü": the strip, the tabs, the pinned elevation and the hint', () => {
+    expect(byId('storage-run').getAttribute('data-scope')).toBe('all');
+    expect(tab('interior').getAttribute('aria-selected')).toBe('true');
+    expect(byId('storage-tabs').getAttribute('role')).toBe('tablist');
+    const strip = [...byId('storage-module-strip').querySelectorAll('[role="radio"]')];
+    expect(strip).toHaveLength(1 + members().length);
+    expect(strip[0]!.getAttribute('aria-checked')).toBe('true');
+    expect(strip[0]!.textContent).toContain('Tümü');
+    expect(byId('storage-scope-hint').textContent).toBe('Tüm bölümlere uygulanır');
+    expect(byId('storage-select-hint').textContent).toBe('Değiştirmek istediğin alana dokun');
+    // The elevation lives in the sticky block (it does not scroll away), the sticky footer has the three controls.
+    expect(byId('storage-sticky').contains(byId('storage-elevation'))).toBe(true);
+    expect(byId('storage-footer').textContent).toContain('Bitti');
+    expect(byId('storage-summary-heading').textContent).toMatch(/Gardırop · [\d.,]+ m · \d+ cm · \d+ bölüm/);
   });
 
-  it('depth, front style, top box, metal, glass tint and decor each change the config of the run', async () => {
-    await click(chip('storage-depth', '65 cm'));
-    for (const i of mains()) expect(i.config!.depth).toBe(0.65);
-    await click(chip('storage-front-style', 'Şeker'));
-    for (const i of mains()) expect(i.config!.options.frontStyle).toBe('shaker');
-    await click(chip('storage-top-box', '40 cm'));
-    for (const i of mains()) expect(i.config!.options.topBox).toBe(400);
-    await click(chip('storage-metal', 'Bronz'));
-    for (const i of mains()) expect(i.config!.options.metal).toBe('bronze');
-    await click(chip('storage-glass', 'Füme'));
-    for (const i of mains()) expect(i.config!.options.glassTint).toBe('fume');
-    const decor = byId('storage-decor') as HTMLInputElement;
-    expect(decor.checked).toBe(true);
-    await click(decor);
-    for (const i of mains()) expect(i.config!.options.decor).toBe('none');
-    expect(checked('storage-front-style')).toBe('Şeker');
-    expect(checked('storage-top-box')).toBe('40 cm');
+  it('labels the cells inside in words (kind and count)', () => {
+    const labels = [...container.querySelectorAll('[data-testid^="storage-cell-label-"]')].map((n) => n.textContent);
+    expect(labels.some((l) => /^Çekmece ×\d/.test(l ?? ''))).toBe(true);
+    expect(labels.some((l) => /^Askı/.test(l ?? ''))).toBe(true);
   });
 
-  it('the finish rows open the shared picker with the storage texts and write the run look', async () => {
+  it('a strip chip selects the bölüm in the scene and scopes the editor ("Sadece 2. bölüm"); Tümü goes back', async () => {
+    const second = members()[1]!;
+    await click(byId(`storage-strip-${second.id}`));
+    expect(s().selectedId).toBe(second.id);
+    expect(byId('storage-run').getAttribute('data-scope')).toBe('one');
+    expect(byId('storage-scope-hint').textContent).toBe('Sadece 2. bölüm');
+    await click(byId('storage-strip-all'));
+    expect(s().selectedId).toBeNull();
+    expect(byId('storage-scope-hint').textContent).toBe('Tüm bölümlere uygulanır');
+  });
+
+  it('the strip is one radio group with arrow keys that choose', async () => {
+    const all = byId('storage-strip-all');
+    key(all, 'ArrowRight');
+    expect(s().selectedId).toBe(members()[0]!.id);
+    key(byId(`storage-strip-${members()[0]!.id}`), 'ArrowLeft');
+    expect(s().selectedId).toBeNull();
+  });
+
+  it('the tabs switch panels with the arrow keys; the tab is view state (nothing written, no undo)', async () => {
+    const before = s().scene;
+    const past = s().past.length;
+    key(tab('interior'), 'ArrowRight');
+    expect(s().storageTool!.tab).toBe('look');
+    expect(byId('storage-panel-look').hidden).toBe(false);
+    expect(byId('storage-panel-interior').hidden).toBe(true);
+    expect(container.querySelector('[data-testid="storage-elevation"]')).toBeNull();
+    key(tab('look'), 'ArrowRight');
+    expect(byId('storage-size')).not.toBeNull();
+    expect(s().scene).toBe(before);
+    expect(s().past).toHaveLength(past);
+  });
+
+  it('"Tümü": a change on a zone goes to every module in ONE undo step; the elevation stays after selecting', async () => {
+    const past = s().past.length;
+    await click(zone('b1z1'));
+    expect(byId('storage-zone-panel')).not.toBeNull();
+    expect(byId('storage-sticky').contains(byId('storage-elevation'))).toBe(true);
+    const n0 = interiorOf(mains()[0]!)!.bays[0]!.zones[0]!.n;
+    await click(byId('storage-count-plus'));
+    for (const i of mains()) expect(interiorOf(i)!.bays[0]!.zones[0]!.n).toBe(n0! + 1);
+    expect(s().past).toHaveLength(past); // a stepper chain is one entry once it settles
+    expect(byId('storage-live').textContent).toBe('Tüm bölümlere uygulandı');
+  });
+
+  it('"Tümü": a module of another shape is skipped, counted and announced', async () => {
+    const [, second] = mains();
+    const v = second!.config!.interior!;
+    await act(async () => {
+      s().setModuleConfig(second!.id, { interior: { ...v, bays: v.bays.map((b, k) => (k === 0 ? { ...b, zones: b.zones.slice(0, -1).map((z, zi, all) => (zi === all.length - 1 ? { ...z, h: undefined } : z)) } : b)) } });
+    });
+    await act(async () => s().flushRunSteps());
+    const shape = interiorOf(mains()[1]!)!.bays[0]!.zones.length;
+    if (shape === interiorOf(mains()[0]!)!.bays[0]!.zones.length) return; // the template refused the reshape: nothing to skip
+    await click(zone('b1z1'));
+    await click(byId('storage-count-plus'));
+    expect(notice()).toBe('1 bölümde uygulanamadı');
+    expect(byId('storage-live').textContent).toMatch(/uygulandı, 1 bölümde uygulanamadı/);
+  });
+
+  it('a read-only design writes nothing from the editor', async () => {
+    await click(zone('b1z1'));
+    const before = s().scene;
+    await act(async () => useEditorStore.setState({ readOnly: true }));
+    await click(byId('storage-count-plus'));
+    expect(s().scene).toBe(before);
+    await act(async () => useEditorStore.setState({ readOnly: false }));
+  });
+
+  it('the ready layouts apply to every bölüm with Tümü', async () => {
+    // At "Tavana kadar" a long hang would need a taller door set than the engine allows: that card is not offered.
+    expect(container.querySelector('[data-testid="storage-editor-preset-longHang"]')).toBeNull();
+    await act(async () => void s().setStorageRun(s().storageTool!.runId!, { height: 2.2 }));
+    await click(byId('storage-editor-preset-longHang'));
+    for (const i of mains()) expect(interiorOf(i)!.bays.every((b) => b.zones.every((z) => z.kind === 'HANG'))).toBe(true);
+    expect(s().past).toHaveLength(3); // create, height, the layout: one step each
+  });
+
+  it('Görünüm: the finish rows open the picker (no scope switch: the strip decides) and write the run look', async () => {
+    await click(tab('look'));
     await click(container.querySelector('[data-testid="picker-row-carcass"]')!);
     expect(s().kitchenPicker).toMatchObject({ kind: 'carcass', scope: 'run', tool: 'storage', runId: s().storageTool!.runId });
     const r = s().setLook({ runId: s().storageTool!.runId! }, { carcass: 'oak-light' });
@@ -385,40 +460,101 @@ describe('StorageSheet: the run sheet controls', () => {
     for (const i of mains()) expect(i.config!.carcass).toBe('oak-light');
   });
 
-  it('a sheet control that a module cannot take says so', async () => {
-    useEditorStore.setState((st) => ({ room: { ...st.room!, ceilingHeight: 1.9 } }));
-    await click(chip('storage-height', 'Tavana kadar'));
-    expect(byId('storage-note').textContent).toMatch(/modül bu değeri almadı/);
+  it('Görünüm: front style and metal change the run; the glass colour shows only with a glass front; decor sits under "Daha fazla seçenek"', async () => {
+    await click(tab('look'));
+    expect(container.querySelector('[data-testid="storage-glass"]')).toBeNull();
+    await click(chip('storage-front-style', 'Şeker'));
+    for (const i of mains()) expect(i.config!.options.frontStyle).toBe('shaker');
+    await click(chip('storage-metal', 'Bronz'));
+    for (const i of mains()) expect(i.config!.options.metal).toBe('bronze');
+    const decor = byId('storage-decor') as HTMLInputElement;
+    await click(decor);
+    for (const i of mains()) expect(i.config!.options.decor).toBe('none');
+    // A glass front somewhere brings the glass colour.
+    await act(async () => {
+      const first = mains()[0]!;
+      s().setModuleConfig(first.id, { interior: { ...first.config!.interior!, bays: first.config!.interior!.bays.map((b, k) => (k === 0 ? { ...b, zones: b.zones.map((z, zi) => (zi === 0 ? { ...z, front: 'GLASS' as const } : z)) } : b)) } });
+    });
+    if (mains()[0]!.config!.interior!.bays[0]!.zones[0]!.front === 'GLASS') {
+      expect(byId('storage-glass')).not.toBeNull();
+      await click(chip('storage-glass', 'Füme'));
+      expect(mains()[0]!.config!.options.glassTint).toBe('fume');
+    }
   });
 
-  it('"Hepsini kapat" shows only while something is open and closes it', async () => {
-    expect(container.querySelector('[data-testid="storage-close-all"]')).toBeNull();
+  it('Ölçüler with Tümü: height chips ("Tavana kadar" first), depth; a change reaches every module; the note counts skipped ones', async () => {
+    await click(tab('size'));
+    expect(radios('storage-height')[0]!.textContent).toBe('Tavana kadar');
+    expect(checked('storage-height')).toBe('Tavana kadar');
+    await click(chip('storage-height', '220 cm'));
+    for (const i of mains()) expect(i.config!.height).toBe(2.2);
+    await click(chip('storage-height', 'Tavana kadar'));
+    for (const i of mains()) expect(i.config!.height).toBeCloseTo(2.59, 6);
+    await click(chip('storage-depth', '65 cm'));
+    for (const i of mains()) expect(i.config!.depth).toBe(0.65);
+    expect(s().validation!.issues.filter((i) => i.severity === 'BLOCK')).toEqual([]);
+    // Rarer options are behind "Daha fazla seçenek".
+    await click(chip('storage-top-box', '40 cm'));
+    for (const i of mains()) expect(i.config!.options.topBox).toBe(400);
+    expect(byId('storage-size-more')).not.toBeNull();
+  });
+
+  it('Ölçüler: a ceiling a module cannot take says so', async () => {
+    await click(tab('size'));
+    useEditorStore.setState((st) => ({ room: { ...st.room!, ceilingHeight: 1.9 } }));
+    await click(chip('storage-height', 'Tavana kadar'));
+    expect(byId('storage-note').textContent).toMatch(/bölüm bu değeri almadı/);
+  });
+
+  it('Ölçüler with one bölüm: its width chips, the refusals said once; position and type under "Daha fazla seçenek"', async () => {
+    await click(byId(`storage-strip-${members()[0]!.id}`));
+    await click(tab('size'));
+    expect(byId('storage-size-one')).not.toBeNull();
+    expect(container.querySelector('[data-testid="storage-height"]')).toBeNull();
+    expect(byId('kitchen-width-stepper')).not.toBeNull();
+    // No sentence under a disabled chip; at most one shared line.
+    expect(container.querySelectorAll('[data-testid="storage-size-one"] [role="radiogroup"] + span').length).toBe(0);
+    expect(byId('storage-size-one-more')).not.toBeNull();
+    expect(byId('storage-remove-section')).not.toBeNull();
+  });
+
+  it('"Kapakları aç" opens, then reads "Kapakları kapat" and closes', async () => {
     const id = mains()[0]!.id;
     await act(async () => {
-      useStorageView.getState().register(id, [{ key: 'door-1', kind: 'HINGE', partKeys: [], zones: [] }]);
-      useStorageView.getState().toggleItem(id);
+      for (const m of mains()) useStorageView.getState().register(m.id, [{ key: `door-${m.id}`, kind: 'HINGE', partKeys: [], zones: [] }]);
     });
-    await click(byId('storage-close-all'));
+    expect(byId('storage-doors').textContent).toBe('Kapakları aç');
+    await click(byId('storage-doors'));
+    expect(useStorageView.getState().order).toContain(id);
+    expect(byId('storage-doors').textContent).toBe('Kapakları kapat');
+    await click(byId('storage-doors'));
     expect(useStorageView.getState().order).toEqual([]);
   });
 
-  it('lists the run\'s modules and "Modül ekle" opens the module picker for the storage line', async () => {
-    expect(container.querySelector('[data-testid="kitchen-module-list"]')!.textContent).toContain('Dolap 1');
+  it('"Bölüm ekle" opens the module picker for the storage line', async () => {
+    await click(tab('size'));
     await click(byId('kitchen-add-module'));
     expect(s().kitchenModulePicker).toBe(true);
     expect(s().storageTool).not.toBeNull();
   });
 
-  it('"Yeni dolap" goes back to the walls', async () => {
-    await click(button('Yeni dolap'));
+  it('"Bitti" closes the sheet; "Yeni dolap" goes back to the walls', async () => {
+    await click(tab('size'));
+    await click(byId('storage-new-run'));
     expect(s().storageTool!.runId).toBeNull();
     expect(container.textContent).toContain('Dolabın duracağı duvarı seç');
   });
 
-  it('44 px targets: chips are h-11, the sheet buttons h-11', () => {
-    for (const r of radios('storage-height')) expect(r.className).toContain('h-11');
-    expect(button('Yeni dolap').className).toContain('h-11');
-    expect(button('Kapat').className).toContain('h-11');
+  it('"Bitti" calls the sheet close', async () => {
+    await click(byId('storage-done'));
+    expect(s().sheet).toBeNull();
+  });
+
+  it('44 px targets: tabs, chips and footer buttons are h-11', async () => {
+    await act(async () => useStorageView.getState().register(mains()[0]!.id, [{ key: 'd', kind: 'HINGE', partKeys: [], zones: [] }]));
+    for (const r of container.querySelectorAll('[role="tab"], [data-testid^="storage-strip-"]')) expect(r.className).toContain('h-11');
+    expect(byId('storage-done').className).toContain('h-11');
+    expect(byId('storage-doors').className).toContain('h-11');
   });
 });
 

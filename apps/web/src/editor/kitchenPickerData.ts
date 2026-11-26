@@ -30,7 +30,8 @@ export const PICKER_KINDS: readonly PickerKind[] = ['frontFinish', 'handle', 'ca
 /** The scopes a picker offers for `target` (module only from a module; worktop is per run, never per module). */
 export function scopesOf(target: KitchenPickerTarget): PickerScope[] {
   if (target.draft) return [];
-  if (target.tool === 'storage') return target.moduleId ? ['run', 'module'] : ['run'];
+  // 09m2: the wardrobe editor's strip decides the scope (a bölüm or the whole run), so the picker has no scope switch of its own.
+  if (target.tool === 'storage') return target.moduleId ? ['module'] : ['run'];
   const out: PickerScope[] = ['kitchen'];
   if (target.runId) out.push('run');
   if (target.moduleId && target.kind !== 'worktop') out.push('module');

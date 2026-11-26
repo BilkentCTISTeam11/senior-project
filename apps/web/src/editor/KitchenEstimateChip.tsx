@@ -16,16 +16,21 @@ import { useCostSummary } from './sheets/CostSheet';
  * estimate and its own texts (`editor.storage.estimate.*`, the kitchen's for what they share). In a scene with both, each chip shows
  * its own family's band; neither is added to the vendor total.
  */
-export function KitchenEstimateChip({ family = 'kitchen' }: { family?: EstimateFamily } = {}) {
-  const { t, i18n } = useTranslation();
+/** The family's estimate band in whole lira steps (null while the scene has no module of it): what the chip and the storage editor's footer show. */
+export function useFamilyRange(family: EstimateFamily): { low: number; high: number } | null {
   const cost = useCostSummary();
-  const openSheet = useEditorStore((s) => s.openSheet);
-  const range = useMemo(() => {
+  return useMemo(() => {
     const e = cost?.estimate;
     if (!e || !e.lines.some((l) => l.kind === 'module' && inFamily(l, family))) return null;
     const band = familyBand(e, family);
     return { low: displayTry(band.low, TOTAL_STEP_TRY), high: displayTry(band.high, TOTAL_STEP_TRY) };
   }, [cost, family]);
+}
+
+export function KitchenEstimateChip({ family = 'kitchen' }: { family?: EstimateFamily } = {}) {
+  const { t, i18n } = useTranslation();
+  const openSheet = useEditorStore((s) => s.openSheet);
+  const range = useFamilyRange(family);
   if (!range) return null;
   const text = (name: string, options?: Record<string, string>) =>
     family === 'storage' ? t([`editor.storage.estimate.${name}`, `editor.kitchen.estimate.${name}`], options) : t(`editor.kitchen.estimate.${name}`, options);
