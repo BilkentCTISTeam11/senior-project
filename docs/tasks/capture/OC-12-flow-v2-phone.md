@@ -342,3 +342,134 @@ Source: the owner's diagnostics file `2026-11-26.jsonl`, 1119 lines, no images. 
    confirmed size.
 6. The live box's yaw is not logged (the replay's turns are an *assumption*). If the lock looks wrong, add it to the `box`
    line.
+
+## Flow v3 (OC-12 §21, 2026-11-27): faces from the photo, turning the product, the dial, the card
+
+The phone's part of `OC-12-measured-skeleton.md` §21.2, §21.3 and §21.5, on top of device test 3 (0e297abc). The server part
+(the AI contract with faces, the manifest's optional fields, the fusion ICP, `estimatedSides`) was built at the same time in
+`packages/` and `apps/api/`; the phone reads the same shared fixtures. Test stack only, sentences held as before.
+
+### Device test 3: "the front still was not counted"
+
+- The phone did count it. Evidence (`diag-0046/2026-11-26.jsonl`, 21:40:55): the front still was stored with `mask: true`,
+  sharpness 1975, at azimuth 1.8°, elevation 24°, 1.45 m from the locked box. The opening then moved on to `three_quarter`, and
+  for the rest of the session no prompt asked for `front` again (the rules ask for the missing side nearest the camera, and the
+  camera stayed between −16° and +36°).
+- "Önü çekilmedi" on the card came from the server's `unseen`, a fit of a world-frame cloud smeared by the turning product
+  (§21.1).
+- What v3 could still lose, and its tests now guard (`objectCaptureFaces.test.tsx`, "the first still counts"):
+  - the first still is the turn's reference (yaw 0, accepted), not "no alignment";
+  - it is labelled at once (the phone's estimate), and the label reaches its manifest frame;
+  - the opening's two stills get their faces from the name call's `faces` (no guide call is ever made for them).
+
+### Labels (§21.2)
+
+- `coverage.ts` `stillLabel`: the AI's face when its confidence is at least 0.6 (and it is not `unknown`); else the phone's
+  estimate; else `unknown`.
+  - `phoneFace` gives the top from 50° elevation, else the quarter of the azimuth: front within ±45°, right 45–135°, and so on.
+  - In turn mode the azimuth is the product frame's; in walk mode it is the world azimuth to the locked box.
+- The label is written to the manifest frame by the new native `setProductCaptureFrameLabel(index, face, confidence | null)`.
+  - It is written at once, then again when the AI's face replaces it.
+  - The AI's label carries `faceConfidence`; the phone's has none (capture.ts: a confidence only with a face).
+  - A resumed draft keeps the AI's labels.
+- `sidesOfStill` counts by the label. A still must count (sharp, not blurred), its mask must be inside the frame and, with a
+  pose, it must stand 0.5–2.5 m away. Then:
+  - no AI label: the cone test's sides (the phone's estimate is the cone's own side);
+  - an AI label: the cone's sides when they include it (a three-quarter still shows two); the label alone when the azimuth is
+    unknown or the AI is sure (≥ 0.8); nothing when a less sure label disagrees.
+- `manual` is gone for view stills. The 20 s fallback and a manual press keep the request's target. The back and the bottom,
+  which the shared vocabulary has no target for, are `side` (a decision). The server reads a target only against the role;
+  `face` says which side the still shows. Their "not shot" stays `declaredUnseen` only.
+
+### Walk or turn (§21.3)
+
+- **The choice.** After "Doğru", a v3 host (its signals carry `turnMode`) gets three choice buttons under the line:
+  "İkisi" (the default, first), "Etrafında dolaşacağım" and "Ürünü çevireceğim".
+  - They stay until a tap or the end of the opening.
+  - The shutter does not wait for them.
+  - A tap calls the new native `setProductCaptureTurnMode`. Walking stops the tracking. Only a change to or from walking
+    starts it again; "İkisi" → "Ürünü çevireceğim" after the first still keeps the reference.
+- **The ICP** (`ProductCaptureTurn.swift`, pure, host-tested).
+  - The product's masked LiDAR points, above the floor and within the seed radius of the turned box, are thinned to one point
+    per 2 cm cell. Each point keeps its cell's highest point.
+  - A 2D rigid ICP over yaw and shift aligns them to the reference, about the locked box centre.
+  - The starts are the previous yaw, then every 5° within ±120° of it, scored on 200 points. The best 3 are refined, at most
+    30 iterations each, with pairs within 4 cm.
+  - Accepted when the RMS is ≤ 2 cm, at least 60 % of points are inliers (≤ 3 cm) and the step is ≤ 120°.
+- **Deviations, both needed by the synthetic test.**
+  - **Heights.** A pair needs heights within 8 cm. A filled, near-square footprint repeats every 90°, so the back's top must
+    never pair with the seat.
+  - **The reference.** It is the first still's points plus those of each accepted still, moved into its frame. From a fixed
+    phone the stills at 150° and 230° see almost nothing of the first still's surfaces.
+- **Live tracking** (otherwise every turned still would be a 20 s fallback).
+  - Each Vision pass (every 0.5 s) aligns too. An accepted turn moves the box in use: same size and floor, its yaw and centre
+    follow the product. So the auto-shutter's azimuth gate passes when the vendor has turned the product far enough.
+  - The still's own alignment is the recorded one: frame `productYaw` (radians, accepted only), `captureProductStill`'s `turn`,
+    and the `still` line's `turnYaw`, `turnRms`, `turnInliers`, `turnIterations` and `turnAccepted`.
+  - The manifest's `box` is the box as locked, never the turned one.
+- **JS.**
+  - The signals carry `turn {yaw, shiftX, shiftZ, lost, reference}`. JS turns its own copy of the lock with it.
+  - A still is posed against the lock turned by its own accepted alignment.
+  - A refused alignment leaves its azimuth unknown; the AI's face decides. Turn tracking never falls back to the world azimuth.
+- **Prompts.** With a v3 host and a direction round the product:
+  - turn: "Ürünü sola çevir: sağ yanı henüz yok", "Ürünü bize arkasını dönecek kadar çevir: arkası henüz yok";
+  - İkisi: "Sağ yanı henüz yok: etrafından dolaş ya da ürünü sola çevir".
+  - The direction comes from the azimuth error: the camera should go right means the product turns left.
+  - Walk mode, an older host, distance and height prompts, the hysteresis and the 20 s "Buradan çek" are unchanged.
+  - tr/en under `objectCapture.guided.turn.*`.
+- **The dial.** `ProductCaptureDialView`: four wedges round the top's disc, the front at the bottom.
+  - JS sends `dial {front…top: seen | missing | off, label}` with every line: filled, outlined, faint dashed.
+  - One accessibility element; JS writes its label ("Görülen yanlar: ön. Eksik: sağ, sol, üst.").
+
+### The card (§21.5)
+
+- Title "Ölçülerinden şablon modeli kuruldu", then "<template> şablonu, N kare" (the manifest's template and frame count).
+- Then the line "Ürünü yapay zekâ adlandırdı ve çekimi yönlendirdi. Şekil, ölçülen boyuta uydurulan şablondur; üretilmiş bir
+  3D model değildir."
+- "Gerçek ölçekte önizle" is always shown after a done result.
+  - Enabled with a model.
+  - Disabled without one, its reason below it and as the hint: "Şablon bu ölçülere uymadı: ekibimiz bakacak" (template
+    mismatch) or "Önizleme için yeterli kare hizalanamadı".
+- `estimatedSides` read "Önü görüldü, geometrisi tahmini". They are never a photo request.
+- The parser keeps `alignedFrames`, `droppedFrames` and `estimatedSides` by the server's rules: a present key must be valid;
+  no bottom; no side in both lists.
+
+### Diagnostics (§21.6)
+
+- The `ai` lines add the answer's data. Never the product name or the hint.
+  - recognise: `template`, `parts` (joined), `confidence`, `faces`, `faceConfidences`;
+  - guide: `parts` (seen), `face`, `faceYaw`, `faceConfidence`;
+  - both: `aiReason`, the first 120 characters of the model's reason, trimmed, left out if it holds a URL or a bearer token.
+- A new JS `label` line: `frame`, `face`, `labelSource`, `faceConfidence`.
+- Native: `turnMode` lines and the still's turn fields.
+- The native whitelist adds the kinds `list` and `numbers` and these keys. JS lines may have 16 fields.
+
+### Tests changed (intended)
+
+- `objectCaptureDeviceTest2` (fallback target `front`, not `manual`);
+- `objectCaptureCoverage` (back/bottom target `side`);
+- `objectCaptureGuidance` (signals carry `turnMode`/`turn`);
+- `objectCaptureGuided`: the fakes carry neutral faces; `lastLine` drops the dial; the AI-line keys, the whitelist lists, the
+  back's target;
+- `objectCaptureAi` (faces, `imageCount`, one-face fakes);
+- `objectCaptureSkeletonScreen` (the disabled preview with its reason);
+- the Swift JS-line field limit case.
+
+### Known gaps
+
+- Compile-checked only (device build): the host's wiring of the ICP (Vision pass, still, signals), the dial view, the two new
+  native functions and the label writes into the draft.
+- Only the ICP maths, the floor points, the record's `productYaw`, the label record and the diagnostics lines run on the host.
+- The synthetic turning armchair ignores Vision's mask errors and LiDAR's edge noise. Whether 60 % inliers hold on a real
+  bergère turned by hand is for device test 4: read the `still` lines' `turnInliers` and `turnRms`.
+- The live alignment costs a few ms per Vision pass on the host build; it is not measured on the phone.
+- After a resume, a retry or a new tap the turn starts again from a new reference. Earlier frames' `productYaw` refer to the
+  old lock; the server's fusion only uses it as a start.
+- The top view still asks for azimuth 0. In turn mode the vendor turns the front back to the phone for it.
+- A recognise answer's faces apply to the masked counting views it was sent, in order. A still without a mask gets no AI face.
+- "Önizleme için yeterli kare hizalanamadı" cannot show today: a done, matching result always carries a model, and too few
+  aligned frames is `failed` at `measured`, where the card shows no button. The owner decides whether a failed fusion should
+  show it.
+- A back asked straight after the front needs a 180° turn. If the live alignment drops mid-turn (hands in the mask), the 120°
+  step limit refuses every later alignment until the product is back within range; the still then goes by the 20 s fallback
+  and the AI's face. Device test 4 should read the `still` lines' `turnAccepted` for that.
