@@ -1,0 +1,99 @@
+/**
+ * OC-12 S6: what the vendor sees of a measured-skeleton model (§10.5, §13.1 S6 targets): the progress line, the result
+ * card and at most one concrete request. Pure logic over the server's `SkeletonResult` contract (its endpoint comes in
+ * S7); the component is `SkeletonResultCard.tsx`. Its sentences are held: `SKELETON_RESULT_SENTENCES_RELEASED`.
+ */
+
+export const SKELETON_STAGES = ['measured', 'parts', 'material', 'check', 'done', 'failed'] as const;
+export type SkeletonStage = (typeof SKELETON_STAGES)[number];
+export const SKELETON_STEPS = ['measured', 'parts', 'material', 'check'] as const;
+export type SkeletonStep = (typeof SKELETON_STEPS)[number];
+export const SKELETON_SIDES = ['front', 'back', 'left', 'right', 'top', 'bottom'] as const;
+export type SkeletonSide = (typeof SKELETON_SIDES)[number];
+export type SkeletonSize = { width: number; depth: number; height: number };
+
+/** The server's answer (S7). Sizes in metres. */
+export interface SkeletonResult {
+  stage: SkeletonStage;
+  /** The step the run was on when it failed (with `stage: 'failed'`). */
+  failedAt?: SkeletonStep;
+  fitted: SkeletonSize | null;
+  declared: SkeletonSize | null;
+  /** Sides no point was seen on (the fit's `unseen`). */
+  unseen: SkeletonSide[];
+  /** Sides the vendor declared unseen (against a wall: the back). */
+  declaredUnseen: SkeletonSide[];
+  /** The vendor said the bottom can be seen (it is then requestable). */
+  bottomVisible: boolean;
+  declaredDisagrees: boolean;
+  /** False when the fit reports a parameter on its bound or the judge's check failed (OC-12 §12.4). */
+  templateMatch: boolean;
+}
+
+export type StepState = 'done' | 'current' | 'waiting' | 'failed';
+
+/** P1: the four steps in order, each done / current / waiting, or failed where the run failed. */
+export function progressLine(result: Pick<SkeletonResult, 'stage' | 'failedAt'>): { step: SkeletonStep; state: StepState }[] {
+  const at = result.stage === 'done' ? SKELETON_STEPS.length : result.stage === 'failed'
+    ? SKELETON_STEPS.indexOf(result.failedAt ?? 'measured') : SKELETON_STEPS.indexOf(result.stage);
+  return SKELETON_STEPS.map((step, i) => ({
+    step,
+    state: i < at ? 'done' : i === at ? (result.stage === 'failed' ? 'failed' : 'current') : 'waiting',
+  }));
+}
+
+/** A size is "off" when it differs from the declared one by more than this share. */
+export const SIZE_OFF_SHARE = 0.03;
+export type SizeRow = { axis: keyof SkeletonSize; fittedCm: string; declaredCm: string | null; off: boolean };
+
+const cm = (metres: number) => (Math.round(metres * 1000) / 10).toFixed(1);
+
+/** R1: the three sizes in cm (one decimal), each with the declared value and flagged beyond 3 %. */
+export function sizeRows(result: Pick<SkeletonResult, 'fitted' | 'declared'>): SizeRow[] {
+  if (!result.fitted) return [];
+  return (['width', 'depth', 'height'] as const).map((axis) => {
+    const fitted = result.fitted![axis];
+    const declared = result.declared?.[axis] ?? null;
+    return { axis, fittedCm: cm(fitted), declaredCm: declared === null ? null : cm(declared),
+      off: declared !== null && declared > 0 && Math.abs(fitted - declared) / declared > SIZE_OFF_SHARE };
+  });
+}
+
+export type SideLabel = { side: SkeletonSide; kind: 'notShot' | 'againstWall' };
+
+/** R1: one label per side nobody shot; a side declared unseen against a wall says it was closed flat. */
+export function sideLabels(result: Pick<SkeletonResult, 'unseen' | 'declaredUnseen'>): SideLabel[] {
+  const sides = SKELETON_SIDES.filter((side) => result.unseen.includes(side) || result.declaredUnseen.includes(side));
+  return sides.map((side) => ({ side, kind: result.declaredUnseen.includes(side) ? 'againstWall' : 'notShot' }));
+}
+
+/** The order an unseen side is asked for (Q1). */
+export const REQUEST_ORDER: readonly SkeletonSide[] = ['right', 'left', 'back', 'top', 'front', 'bottom'];
+
+export type SkeletonRequest =
+  | { kind: 'photo'; side: SkeletonSide }
+  | { kind: 'checkSize' }
+  | { kind: 'teamReview' }
+  | null;
+
+/**
+ * Q1: at most one request.
+ * - Priority 1: the first unseen side (right, left, back, top, front; the bottom only when the vendor said it is
+ *   visible) that was not declared unseen: one more photo from it.
+ * - Priority 2: else, a size disagreement: check the size.
+ * - Priority 3: else, a template mismatch: our team reviews it (no request to the vendor).
+ * - Otherwise nothing.
+ */
+export function singleRequest(result: Pick<SkeletonResult, 'unseen' | 'declaredUnseen' | 'bottomVisible' | 'declaredDisagrees' | 'templateMatch'>): SkeletonRequest {
+  const side = REQUEST_ORDER.find((s) => result.unseen.includes(s) && !result.declaredUnseen.includes(s) && (s !== 'bottom' || result.bottomVisible));
+  if (side) return { kind: 'photo', side };
+  if (result.declaredDisagrees) return { kind: 'checkSize' };
+  if (!result.templateMatch) return { kind: 'teamReview' };
+  return null;
+}
+
+/** The sentence key of a request (null: no line). */
+export function requestKey(request: SkeletonRequest): string | null {
+  if (!request) return null;
+  return request.kind === 'photo' ? `objectCapture.skeleton.request.photo.${request.side}` : `objectCapture.skeleton.request.${request.kind}`;
+}

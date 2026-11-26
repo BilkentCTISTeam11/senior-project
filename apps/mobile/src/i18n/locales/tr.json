@@ -2637,6 +2637,24 @@
     }
   },
   "objectCapture": {
+    "skeleton": {
+      "steps": { "measured": "Ölçüldü", "parts": "Parçalar çıkarıldı", "material": "Malzeme", "check": "Kontrol" },
+      "stepState": { "done": "tamam", "current": "sürüyor", "waiting": "bekliyor", "failed": "olmadı" },
+      "resultTitle": "Modelin hazır",
+      "sizeRow": "{{axis}}: {{fitted}} cm (girdiğin: {{declared}} cm)",
+      "sizeRowNoDeclared": "{{axis}}: {{fitted}} cm",
+      "sizeOff": "Girdiğin ölçüden farklı",
+      "axes": { "width": "Genişlik", "depth": "Derinlik", "height": "Yükseklik" },
+      "notShot": { "front": "Önü çekilmedi", "back": "Arkası çekilmedi", "left": "Sol yanı çekilmedi", "right": "Sağ yanı çekilmedi", "top": "Üstü çekilmedi", "bottom": "Altı çekilmedi" },
+      "againstWall": "Arkası duvara dayalı, düz kapatıldı",
+      "request": {
+        "photo": { "front": "Önden bir fotoğraf daha çek", "back": "Arkadan bir fotoğraf daha çek", "left": "Sol yandan bir fotoğraf daha çek", "right": "Sağ yandan bir fotoğraf daha çek", "top": "Üstten bir fotoğraf daha çek", "bottom": "Alttan bir fotoğraf daha çek" },
+        "checkSize": "Ölçülen boyut girdiğin ölçüden farklı; ölçüyü kontrol et",
+        "teamReview": "Bu ürünü ekibimiz inceleyecek"
+      },
+      "preview": "Gerçek ölçekte önizle",
+      "submit": "Onaya gönder"
+    },
     "guided": {
       "title": "Ölçülü çekim (test)",
       "entryHint": "LiDAR ile yönlendirmeli ürün çekimi. Yalnızca test ortamında.",

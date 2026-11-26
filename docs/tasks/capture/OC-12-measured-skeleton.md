@@ -399,6 +399,32 @@ The targets:
 - **(iv)** The un-normalised colour error is reported next to it, to show the step does something. It is expected to be
   well above 3.
 
+**S6 targets (the vendor's progress line, result card and one request), written 2026-11-26 before any measurement.**
+
+The input is the server's `SkeletonResult` contract (stage, fitted size, declared size, unseen sides, sides declared
+unseen, declared-size disagreement, template match). The server end comes in S7; S6 tests the phone side against fixtures.
+- **P1, progress line.** Exactly four steps in this order: "Ölçüldü → Parçalar çıkarıldı → Malzeme → Kontrol". Each step
+  is done, current or waiting according to the stage; a failed stage marks its step failed. All six stages are rendered
+  in tests.
+- **R1, result card.**
+  - The three fitted sizes are shown in cm to one decimal, each with the declared value, and flagged when off by more
+    than 3 %.
+  - Every side nobody shot gets one label.
+  - A side declared unseen because the product stands against a wall says "closed flat, against the wall"; it is never a
+    request.
+- **Q1, one request at most.**
+  - Priority: (1) the first unseen side not declared unseen, in the order right, left, back, top, front (never the bottom
+    unless the vendor said it is visible): "one more photo from that side"; (2) else, a size disagreement: "check the
+    size"; (3) else, a template mismatch: no request, only "our team will review it"; (4) else, nothing.
+  - A table of at least 8 cases; no case returns more than one request.
+- **A1.**
+  - Every text has `maxFontSizeMultiplier`.
+  - The new sentences are held (`SKELETON_RESULT_SENTENCES_RELEASED = false`) and render only behind the test-stack flag.
+
+**Predictions, recorded before running:**
+- (p1) the first run fails at least one Q1 case, which then needs one change in the priority or the bottom rule;
+- (p2) P1 and R1 pass on the first run.
+
 **Limitation, stated before measuring:** the synthetic light model (a black-body white point and a linear intensity
 gain) is also the correction's model. Real camera white balance and tone curves differ, and D6 measures that on the
 device.
@@ -604,3 +630,30 @@ Results against the §13.1 S5d targets (`texture.test.ts`, 8 keyframes in two pa
 - **Limitation (unchanged):** the synthetic light model is the correction's own model. Real camera white balance and tone
   curves differ, so D6 measures this on the device. Projecting a part's surface into the frames, to get its samples,
   comes with the device data (S4R manifests); the test feeds samples directly.
+
+## 16. As built: S6, what the vendor sees (2026-11-26)
+
+`apps/mobile/src/objectCapture/skeletonResult.ts` is the pure logic over the `SkeletonResult` contract:
+`progressLine`, `sizeRows`, `sideLabels`, `singleRequest` and `requestKey`. `SkeletonResultCard.tsx` is the component:
+the progress line, the result card, one request, then "Gerçek ölçekte önizle" and "Onaya gönder". The sentences are under
+`objectCapture.skeleton.*` in tr/en and held: `SKELETON_RESULT_SENTENCES_RELEASED = false`, so the card renders only behind
+the test-stack flag. The card is not yet on a screen, because the server endpoint that returns `SkeletonResult` is S7.
+
+| Target (§13.1) | Result | Met |
+| --- | --- | --- |
+| P1: four steps in order, state per stage, failed marked | all 6 stages and the failure case asserted | yes |
+| R1: sizes in cm to 1 decimal against the declared ones, > 3 % flagged; one label per unshot side; against the wall "closed flat", never asked | asserted, e.g. depth 67.2 vs 75.0 cm flagged, width 60.3 vs 60.0 not | yes |
+| Q1: at most one request, in the stated priority (right, left, back, top, front; bottom only if visible; then size; then team review) | 11 cases pass | yes |
+| A1: scale-limited texts; held sentences; nothing without the flag; tr/en keys equal | asserted | yes |
+
+**Predictions.**
+- (p1) was wrong: all 11 Q1 cases passed on the first run.
+- (p2) held: P1 and R1 passed on the first run.
+- The first run's three failures were in the test harness, not the logic: `render` is async in this version, and
+  `UNSAFE_getAllByType` is not available.
+
+**Tests.**
+- `pnpm test -- objectCaptureSkeletonResult objectCaptureDepth objectCaptureGuidance objectCaptureGuided objectCaptureShotPlan`:
+  5 suites, 205/205 passed.
+- `pnpm test -- objectCapture`: 19 suites, 623/623 passed.
+- Mobile `tsc --noEmit` exit 0; eslint exit 0.

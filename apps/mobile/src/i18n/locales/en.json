@@ -2645,6 +2645,24 @@
     }
   },
   "objectCapture": {
+    "skeleton": {
+      "steps": { "measured": "Measured", "parts": "Parts found", "material": "Materials", "check": "Check" },
+      "stepState": { "done": "done", "current": "in progress", "waiting": "waiting", "failed": "failed" },
+      "resultTitle": "Your model is ready",
+      "sizeRow": "{{axis}}: {{fitted}} cm (you entered {{declared}} cm)",
+      "sizeRowNoDeclared": "{{axis}}: {{fitted}} cm",
+      "sizeOff": "Differs from the size you entered",
+      "axes": { "width": "Width", "depth": "Depth", "height": "Height" },
+      "notShot": { "front": "Front not shot", "back": "Back not shot", "left": "Left side not shot", "right": "Right side not shot", "top": "Top not shot", "bottom": "Bottom not shot" },
+      "againstWall": "Back against the wall, closed flat",
+      "request": {
+        "photo": { "front": "Take one more photo from the front", "back": "Take one more photo from the back", "left": "Take one more photo from the left", "right": "Take one more photo from the right", "top": "Take one more photo from the top", "bottom": "Take one more photo from below" },
+        "checkSize": "The measured size differs from the size you entered; please check it",
+        "teamReview": "Our team will review this product"
+      },
+      "preview": "Preview at true scale",
+      "submit": "Send for approval"
+    },
     "guided": {
       "title": "Measured capture (test)",
       "entryHint": "Guided product capture with LiDAR. Test stack only.",

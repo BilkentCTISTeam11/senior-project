@@ -28,3 +28,10 @@ export const CAPTURE_REFINE_SENTENCES_RELEASED = true;
  * reads them) before the screen leaves the test stack.
  */
 export const PRODUCT_DEPTH_CAPTURE_SENTENCES_RELEASED = false;
+
+/**
+ * OC-12 S6, the measured-skeleton result's sentences: every key under `objectCapture.skeleton` (the progress steps, the
+ * result card, the "not shot" labels and the one request). Not yet read by the owner. `SkeletonResultCard` renders only
+ * when this is true or the test-stack flag `EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE=1` is on.
+ */
+export const SKELETON_RESULT_SENTENCES_RELEASED = false;
