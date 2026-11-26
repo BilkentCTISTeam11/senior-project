@@ -624,3 +624,39 @@ it('preserves separate outward balcony and inward normal door swings when applyi
   const body = JSON.parse(String(calls('POST /rooms/rect')[0]![1]!.body));
   expect(body.openings.map((o: { swing: string }) => o.swing)).toEqual(['OUTWARD_LEFT', 'INWARD_LEFT']);
 });
+
+it('freeform drawing shows each finished wall length, a live line with its length, and a close hint', async () => {
+  await mount();
+  await click([...container.querySelectorAll('[role="tab"]')].find((x) => x.textContent?.includes('Serbest çizim'))!);
+  const svg = container.querySelector<SVGSVGElement>('[data-testid="freeform-grid"]')!;
+  // 600x480 box: one client pixel is one grid unit, 50 units are one metre.
+  svg.getBoundingClientRect = () => ({ left: 0, top: 0, width: 600, height: 480, right: 600, bottom: 480, x: 0, y: 0, toJSON: () => ({}) });
+  const at = async (type: string, x: number, y: number) => {
+    await act(async () => {
+      svg.dispatchEvent(new MouseEvent(type, { bubbles: true, clientX: x, clientY: y }));
+    });
+  };
+  const tapAt = async (x: number, y: number) => {
+    await at('pointermove', x, y);
+    await at('click', x, y);
+  };
+
+  expect(container.querySelector('[data-testid="freeform-live-line"]')).toBeNull();
+  await tapAt(100, 100);
+  // One corner: nothing to measure yet, but the live line already follows the pointer.
+  await at('pointermove', 300, 100);
+  expect(container.querySelector('[data-testid="freeform-live-line"]')).not.toBeNull();
+  expect(container.querySelector('[data-testid="freeform-live-length"]')!.textContent).toContain('4.00');
+
+  await tapAt(300, 100);
+  expect(container.querySelectorAll('[data-testid="freeform-edge-length"]')).toHaveLength(1);
+  expect(container.querySelector('[data-testid="freeform-edge-length"]')!.textContent).toContain('4.00');
+
+  await tapAt(300, 300);
+  await at('pointermove', 105, 105);
+  // Close to the first corner: the live line snaps to it and the close ring shows.
+  expect(container.querySelector('[data-testid="freeform-close-hint"]')).not.toBeNull();
+
+  await at('pointerout', 0, 0);
+  expect(container.querySelector('[data-testid="freeform-live-line"]')).toBeNull();
+});
