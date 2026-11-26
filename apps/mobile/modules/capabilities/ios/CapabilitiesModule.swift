@@ -128,6 +128,11 @@ public class CapabilitiesModule: Module {
       MainActor.assumeIsolated { self.productDepthCapture?.setGuidance(state) }
       promise.resolve()
     }.runOnQueue(.main)
+    // OC-12 §19: JS's own diagnostics line (the prompt key, the shutter state), only while a host with the test flag's
+    // diagnostics is up; resolves false when there is none or the line is refused (ProductDepthDiagnostics.swift).
+    AsyncFunction("appendProductCaptureDiagnostics") { (fields: [String: Any], promise: Promise) in
+      MainActor.assumeIsolated { promise.resolve(self.productDepthCapture?.appendDiagnostics(fields) ?? false) }
+    }.runOnQueue(.main)
     AsyncFunction("setProductCaptureNotShot") { (targets: [String], promise: Promise) in
       MainActor.assumeIsolated {
         guard let capture = self.productDepthCapture else { promise.reject("NOT_READY", "NOT_READY"); return }

@@ -20,6 +20,10 @@ import Vision
 //   (`image.source: preview`). Its depth is the still's own `sceneDepth` or, when the still has none, the current
 //   preview frame's with that frame's own pose. The still's mask and Laplacian sharpness are computed on the writer queue.
 // Files go only through ProductDepthCaptureStore (manifest v2). Nothing about the frames is logged; no upload here.
+// OC-12 §19 (device test 1): no error ejects the vendor. A failed still keeps the host open (JS shows its code); an ARKit
+// interruption (or the app in the background) pauses with a line and goes on at `sessionInterruptionEnded`; an ARKit
+// failure shows its code and "Tekrar dene", which runs the configuration again as a new session number. With the test
+// flag (`diagnostics: true`) the host appends numbers-only lines to ProductDepthDiagnostics.swift's day file.
 
 enum ProductDepthOutcome {
   case finished([String: Any])
@@ -64,6 +68,8 @@ struct ProductCaptureInstances {
   let labels: [UInt8]
   let width: Int
   let height: Int
+  /// How many foreground instances Vision found (for the diagnostics line).
+  var count = 0
 }
 
 /// Vision's foreground instances of a camera image; nil before iOS 17 or when Vision finds none.
@@ -80,7 +86,7 @@ func productCaptureInstances(_ buffer: CVPixelBuffer) -> ProductCaptureInstances
     let base = CVPixelBufferGetBaseAddress(mask)?.assumingMemoryBound(to: UInt8.self) else { return nil }
   var labels = [UInt8](repeating: 0, count: width * height)
   for y in 0..<height { for x in 0..<width { labels[y * width + x] = base[y * row + x] } }
-  return ProductCaptureInstances(labels: labels, width: width, height: height)
+  return ProductCaptureInstances(labels: labels, width: width, height: height, count: observation.allInstances.count)
 }
 
 /// The instance's label under an image point given in the camera image's pixels (`imageSize`), 0 when none.
@@ -165,6 +171,13 @@ private struct ProductCaptureVisionResult {
   let box: ProductCaptureBox?
   let placement: (coverage: Double, margin: Double)?
   let sharpness: Double?
+  // For the diagnostics line (§19): Vision's instances, the chosen label, the points before and after the seed filter.
+  var instanceCount: Int?
+  var label: Int = 0
+  var pointsBefore = 0
+  var pointsAfter = 0
+  var radius: Double?
+  var centre: SIMD2<Double>?
 }
 
 /// What a requested still is: its target, role and part, and whether the auto-shutter asked for it.
@@ -274,13 +287,12 @@ struct ProductCaptureStillWritten {
 }
 
 private enum ProductDepthEnd {
-  case finished, paused, interrupted, storage, cancelled
+  case finished, paused, interrupted, cancelled
   var reason: String {
     switch self {
     case .finished: return "finished"
     case .paused: return "paused"
     case .interrupted: return "interrupted"
-    case .storage: return "storage"
     case .cancelled: return "cancelled"
     }
   }
@@ -291,19 +303,23 @@ private enum ProductDepthEnd {
 /// the preview picks the product. The ending is settled on the main thread behind the last write:
 /// - "Vazgeç" removes the folder (a resumed capture's earlier frames too) and resolves `{status: "cancelled"}`;
 /// - "Bitir" writes the manifest, removes the draft and resolves `{status: "finished", captureId, frameCount, endReason}`;
-/// - "Ara ver", an interruption (background, session interruption or failure, teardown) or a failed write keep the
-///   draft (rewritten after every still) and ARKit's world map when it can be had, and resolve
+/// - "Ara ver" or an ending forced from outside (module teardown, the presenter giving up, an unexpected dismissal) keep
+///   the draft (rewritten after every still) and ARKit's world map when it can be had, and resolve
 ///   `{status: "paused", captureId, frameCount, endReason}`: the capture is resumable;
-/// - an ending with nothing stored removes the folder and resolves cancelled (Bitir/Ara ver) or rejects (INTERRUPTED,
-///   STORAGE_FAILED).
+/// - a capture with frames is never discarded: a manifest or draft that cannot be written resolves paused (endReason
+///   `storage`) while an earlier draft stands, else rejects STORAGE_FAILED and leaves the folder;
+/// - an ending with nothing stored removes the folder and resolves cancelled (Bitir/Ara ver) or rejects INTERRUPTED.
+/// A failed still, an ARKit interruption and an ARKit failure do not end the capture (§19).
 @MainActor
 final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate {
   private let labels: [String: String]
   private var header: ProductCaptureHeader
   private let store: ProductDepthCaptureStore
   private let folder: URL
-  private let segment: Int
+  /// This ARKit session's number; a retry after an ARKit failure starts the next one (§19).
+  private var segment: Int
   private let onEvent: (String, [String: Any]) -> Void
+  private let diagnostics: ProductDepthDiagnostics?
   private var captureId: String { header.captureId }
   private var completion: ((ProductDepthOutcome) -> Void)?
   private let queue = DispatchQueue(label: "com.keyif.product-depth", qos: .userInitiated)
@@ -317,6 +333,12 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate {
   private let finishButton = UIButton(type: .system)
   private let pauseButton = UIButton(type: .system)
   private let cancelButton = UIButton(type: .system)
+  private let retryButton = UIButton(type: .system)
+  private var appliedButtonLayout: ProductCaptureButtonLayout?
+  private var contentSizeObserver: NSObjectProtocol?
+  /// ARKit stopped the session (an interruption, or the app in the background) or failed: JS's lines wait until it is back.
+  private var interrupted = false
+  private var failedCode: String?
   private var frames: [[String: Any]]
   private var capturing = false
   private var trackingNormal = false
@@ -341,6 +363,7 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate {
   private var lastVisionAt: TimeInterval = 0
   private var lastSignalAt: TimeInterval = 0
   private var lastPose: (transform: [Double], timestamp: TimeInterval)?
+  private var lastTracking: (state: String, reason: String?) = ("not_available", nil)
 
   private let worldMap: ARWorldMap?
   /// The folder holds a draft (resumed, or one was written): an unsettled teardown keeps it for a resume.
@@ -351,12 +374,19 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate {
   /// `segment` is this ARKit session's number (0 for a new capture, the draft's session count on a resume); `frames`
   /// and `worldMap` come from the draft.
   init(labels: [String: String], header: ProductCaptureHeader, store: ProductDepthCaptureStore, folder: URL, segment: Int = 0,
-       frames: [[String: Any]] = [], worldMap: ARWorldMap? = nil, onEvent: @escaping (String, [String: Any]) -> Void,
-       completion: @escaping (ProductDepthOutcome) -> Void) {
+       frames: [[String: Any]] = [], worldMap: ARWorldMap? = nil, diagnostics: ProductDepthDiagnostics? = nil,
+       onEvent: @escaping (String, [String: Any]) -> Void, completion: @escaping (ProductDepthOutcome) -> Void) {
     self.labels = labels; self.header = header; self.store = store; self.folder = folder; self.segment = segment
-    self.frames = frames; self.worldMap = worldMap; self.hasDraft = segment > 0; self.onEvent = onEvent; self.completion = completion
+    self.frames = frames; self.worldMap = worldMap; self.hasDraft = segment > 0; self.diagnostics = diagnostics; self.onEvent = onEvent
+    self.completion = completion
     super.init(nibName: nil, bundle: nil)
   }
+
+  /// One diagnostics line (only with the test flag; ProductDepthDiagnostics.swift decides what a line may hold).
+  private func log(_ event: String, _ fields: [String: Any] = [:]) { diagnostics?.append(event, fields) }
+
+  /// JS's own decision line (`appendProductCaptureDiagnostics`); false without diagnostics or when refused.
+  func appendDiagnostics(_ fields: [String: Any]) -> Bool { diagnostics?.appendJS(fields) ?? false }
 
   @available(*, unavailable)
   required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
@@ -386,34 +416,51 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate {
     guidance.accessibilityTraits = .updatesFrequently
     guidance.text = captureLabel(labels, "pickProduct")
 
-    for (button, key, prominent) in [(cancelButton, "cancel", false), (notShotButton, "notShot", false),
-                                     (shutterButton, "shutter", true), (pauseButton, "pause", false), (finishButton, "finish", false)] {
+    // §19: two rows, one line per title (ProductCaptureControls.swift sets the size for the width and text size).
+    for (button, key, prominent) in [(cancelButton, "cancel", false), (notShotButton, "notShot", false), (shutterButton, "shutter", true),
+                                     (pauseButton, "pause", false), (finishButton, "finish", false), (retryButton, "retry", true)] {
       var configuration: UIButton.Configuration = prominent ? .borderedProminent() : .bordered()
       configuration.title = captureLabel(labels, key)
-      configuration.buttonSize = .large
       configuration.baseForegroundColor = prominent ? .white : .label
       if !prominent { configuration.baseBackgroundColor = .systemBackground }
+      let inset = CGFloat(ProductCaptureControlLimits.titleInset)
+      configuration.contentInsets = NSDirectionalEdgeInsets(top: 10, leading: inset, bottom: 10, trailing: inset)
+      configuration.titleLineBreakMode = .byClipping
       button.configuration = configuration
-      button.titleLabel?.adjustsFontForContentSizeCategory = true
+      // The configuration rebuilds its title label: these are set again on every update.
+      button.configurationUpdateHandler = { button in
+        button.titleLabel?.numberOfLines = 1
+        button.titleLabel?.adjustsFontSizeToFitWidth = true
+        button.titleLabel?.minimumScaleFactor = CGFloat(ProductCaptureControlLimits.minimumScale)
+        button.titleLabel?.lineBreakMode = .byClipping
+      }
     }
     cancelButton.addTarget(self, action: #selector(cancelTapped), for: .touchUpInside)
     notShotButton.addTarget(self, action: #selector(notShotTapped), for: .touchUpInside)
     shutterButton.addTarget(self, action: #selector(shutterTapped), for: .touchUpInside)
     finishButton.addTarget(self, action: #selector(finishTapped), for: .touchUpInside)
     pauseButton.addTarget(self, action: #selector(pauseTapped), for: .touchUpInside)
+    retryButton.addTarget(self, action: #selector(retryTapped), for: .touchUpInside)
+    retryButton.isHidden = true
 
-    let top = UIStackView(arrangedSubviews: [guidance, progress])
+    let top = UIStackView(arrangedSubviews: [guidance, retryButton, progress])
     top.axis = .vertical
     top.spacing = 8
     top.translatesAutoresizingMaskIntoConstraints = false
-    let buttons = UIStackView(arrangedSubviews: [cancelButton, notShotButton, shutterButton, pauseButton, finishButton])
-    buttons.axis = .horizontal
-    buttons.distribution = .fillEqually
-    buttons.spacing = 8
+    let upper = UIStackView(arrangedSubviews: [notShotButton, pauseButton, cancelButton])
+    upper.axis = .horizontal
+    upper.distribution = .fillEqually
+    let lower = UIStackView(arrangedSubviews: [shutterButton, finishButton])
+    lower.axis = .horizontal
+    lower.distribution = .fill
+    let buttons = UIStackView(arrangedSubviews: [upper, lower])
+    buttons.axis = .vertical
+    for stack in [upper, lower, buttons] { stack.spacing = CGFloat(ProductCaptureControlLimits.spacing) }
     buttons.translatesAutoresizingMaskIntoConstraints = false
     view.addSubview(top)
     view.addSubview(buttons)
     let guide = view.safeAreaLayoutGuide
+    let margin = CGFloat(ProductCaptureControlLimits.sideMargin)
     NSLayoutConstraint.activate([
       sceneView.topAnchor.constraint(equalTo: view.topAnchor),
       sceneView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
@@ -423,12 +470,46 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate {
       top.trailingAnchor.constraint(equalTo: guide.trailingAnchor, constant: -16),
       top.topAnchor.constraint(equalTo: guide.topAnchor, constant: 12),
       guidance.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
-      buttons.leadingAnchor.constraint(equalTo: guide.leadingAnchor, constant: 12),
-      buttons.trailingAnchor.constraint(equalTo: guide.trailingAnchor, constant: -12),
+      buttons.leadingAnchor.constraint(equalTo: guide.leadingAnchor, constant: margin),
+      buttons.trailingAnchor.constraint(equalTo: guide.trailingAnchor, constant: -margin),
       buttons.bottomAnchor.constraint(equalTo: guide.bottomAnchor, constant: -12),
-      buttons.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
+      upper.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
+      lower.heightAnchor.constraint(greaterThanOrEqualToConstant: 48),
+      // The shutter is twice "Bitir", as `productCaptureButtonLayout` lays it out.
+      shutterButton.widthAnchor.constraint(equalTo: finishButton.widthAnchor, multiplier: 2),
     ])
+    contentSizeObserver = NotificationCenter.default.addObserver(
+      forName: UIContentSizeCategory.didChangeNotification, object: nil, queue: .main
+    ) { [weak self] _ in
+      MainActor.assumeIsolated { self?.view.setNeedsLayout() }
+    }
     updateControls()
+  }
+
+  override func viewDidLayoutSubviews() {
+    super.viewDidLayoutSubviews()
+    applyButtonLayout()
+  }
+
+  /// The title size from `productCaptureButtonLayout` for the safe area's width and the user's text size.
+  private func applyButtonLayout() {
+    let width = Double(view.safeAreaLayoutGuide.layoutFrame.width)
+    guard width > 0 else { return }
+    let preferred = Double(UIFont.preferredFont(forTextStyle: .body, compatibleWith: traitCollection).pointSize)
+    let titles = Dictionary(uniqueKeysWithValues: (ProductCaptureControlLimits.topRow + ProductCaptureControlLimits.bottomRow)
+      .map { ($0, captureLabel(labels, $0)) })
+    let layout = productCaptureButtonLayout(width: width, preferredFontSize: preferred, labels: titles)
+    guard layout != appliedButtonLayout else { return }
+    appliedButtonLayout = layout
+    let font = UIFont.systemFont(ofSize: CGFloat(layout.fontSize), weight: .semibold)
+    for button in [notShotButton, pauseButton, cancelButton, shutterButton, finishButton, retryButton] {
+      button.configuration?.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
+        var outgoing = incoming
+        outgoing.font = font
+        return outgoing
+      }
+      button.setNeedsUpdateConfiguration()
+    }
   }
 
   override func viewDidAppear(_ animated: Bool) {
@@ -436,13 +517,21 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate {
     guard !started, !ended else { return }
     started = true
     guard let scene = view.window?.windowScene else { end(.interrupted); return }
+    // §19: the background pauses (ARKit interrupts the session too) and the capture goes on when the app is back.
     sceneObserver = NotificationCenter.default.addObserver(
       forName: UIScene.didEnterBackgroundNotification, object: scene, queue: .main
     ) { [weak self] _ in
-      MainActor.assumeIsolated { self?.interrupt() }
+      MainActor.assumeIsolated { self?.sessionPaused(reason: "background") }
     }
     previousIdleTimerDisabled = UIApplication.shared.isIdleTimerDisabled
     UIApplication.shared.isIdleTimerDisabled = true
+    log("start", ["resumed": segment > 0, "segment": segment, "frameCount": frames.count, "declaredSet": header.declared != nil])
+    runSession()
+  }
+
+  /// Runs the world-tracking configuration: the first run resets; a retry after a failure runs it again (a new session
+  /// number). A resumed capture relocalises to its paused session's map either way.
+  private func runSession() {
     let configuration = ARWorldTrackingConfiguration()
     configuration.frameSemantics = [.sceneDepth]
     configuration.planeDetection = [.horizontal]
@@ -456,6 +545,61 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate {
     sceneView.session.run(configuration, options: [.resetTracking, .removeExistingAnchors])
   }
 
+  // MARK: - Interruptions and failures (§19): pause with a line, never end
+
+  /// An ARKit interruption or the app in the background: the line says so; JS's lines wait (no signals arrive).
+  private func sessionPaused(reason: String) {
+    guard !ended, failedCode == nil else { return }
+    if !interrupted { log("interruption", ["reason": reason, "frameCount": frames.count]) }
+    interrupted = true
+    trackingNormal = false
+    showLine(captureLabel(labels, "interrupted"))
+    updateControls()
+  }
+
+  private func sessionResumed() {
+    guard !ended, interrupted else { return }
+    interrupted = false
+    log("interruptionEnded", ["frameCount": frames.count])
+    if failedCode == nil { showLine(captureLabel(labels, "resumed")) }
+    updateControls()
+  }
+
+  /// ARKit failed: the line shows its code (`ARKIT_<code>`) and "Tekrar dene" runs the configuration again.
+  private func sessionFailed(_ error: Error) {
+    guard !ended else { return }
+    let code = "ARKIT_\((error as NSError).code)"
+    failedCode = code
+    trackingNormal = false
+    log("failure", ["code": code, "frameCount": frames.count])
+    showLine(captureLabel(labels, "failed").replacingOccurrences(of: "{code}", with: code))
+    retryButton.isHidden = false
+    updateControls()
+  }
+
+  @objc private func retryTapped() {
+    guard !ended, failedCode != nil, !settling else { return }
+    failedCode = nil
+    interrupted = false
+    retryButton.isHidden = true
+    // The world frame starts again: what was found in it goes, and later stills are the next session number (the
+    // draft's `segments`), as after a resume.
+    if !frames.isEmpty { segment += 1 }
+    floorY = nil; floorClassified = false; seed = nil; box = nil; boxSource = nil; placement = nil; placementAt = nil; sharpness = nil
+    visionMisses = 0; lastPose = nil; lastSignalAt = 0; lastVisionAt = 0
+    log("retry", ["segment": segment, "frameCount": frames.count])
+    showLine(captureLabel(labels, "pickProduct"))
+    persistDraftIfStored()
+    runSession()
+    updateControls()
+  }
+
+  private func showLine(_ line: String) {
+    guard !line.isEmpty, line != guidance.text else { return }
+    guidance.text = line
+    UIAccessibility.post(notification: .announcement, argument: line)
+  }
+
   override func viewDidDisappear(_ animated: Bool) {
     super.viewDidDisappear(animated)
     if !ended && (isBeingDismissed || presentingViewController == nil) { interrupt() }
@@ -466,10 +610,8 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate {
   /// The line and the plan's progress from JS's rule engine (`setProductCaptureGuidance`); a changed line is announced.
   func setGuidance(_ state: [String: Any]) {
     guard !ended else { return }
-    if let line = state["line"] as? String, line != guidance.text {
-      guidance.text = line
-      UIAccessibility.post(notification: .announcement, argument: line)
-    }
+    // While ARKit is stopped or failed, the host's own line (and its code) stays.
+    if let line = state["line"] as? String, !interrupted, failedCode == nil { showLine(line) }
     if let text = state["progress"] as? String { progress.text = text }
     if let enabled = state["notShotEnabled"] as? Bool { notShotButton.isEnabled = enabled && !ended }
   }
@@ -492,12 +634,15 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate {
     queue.async { try? ProductDepthCaptureStore.writeDraft(in: folder, draft) }
   }
 
+  /// After a retry the draft carries the new session count, once a still is stored.
+  private func persistDraftIfStored() { if !frames.isEmpty { persistDraft() } }
+
   /// One still, one at a time: rejects BUSY while one is in flight, NOT_READY without normal tracking, FULL at 40.
   func captureStill(_ request: ProductCaptureStillRequest, completion: @escaping (Result<[String: Any], ProductCaptureStillError>) -> Void) {
     guard !ended else { completion(.failure(.notReady)); return }
     guard !capturing else { completion(.failure(.busy)); return }
     guard frames.count < ProductDepthLimits.maxFrames else { completion(.failure(.full)); return }
-    guard trackingNormal, sceneView.session.currentFrame != nil else { completion(.failure(.notReady)); return }
+    guard trackingNormal, !interrupted, failedCode == nil, sceneView.session.currentFrame != nil else { completion(.failure(.notReady)); return }
     capturing = true
     updateControls()
     sceneView.session.captureHighResolutionFrame { [weak self] still, _ in
@@ -510,7 +655,9 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate {
   private func stillArrived(_ still: ARFrame?, request: ProductCaptureStillRequest,
                             completion: @escaping (Result<[String: Any], ProductCaptureStillError>) -> Void) {
     guard !ended, let preview = sceneView.session.currentFrame else {
-      capturing = false; completion(.failure(.notReady)); return
+      capturing = false; updateControls()
+      log("stillFailed", ["outcome": "failed", "code": ProductCaptureStillError.notReady.code, "frameCount": frames.count])
+      completion(.failure(.notReady)); return
     }
     let frame = still ?? preview
     // The still's own depth when it has one, else the preview frame's with that frame's own pose.
@@ -542,11 +689,18 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate {
     let record: ProductCaptureFrameRecord
     switch written {
     case .failure(let error):
+      var fields: [String: Any] = ["outcome": "failed", "code": error.code, "frameCount": frames.count]
+      if let check = error.check { fields["check"] = check }
+      log("stillFailed", fields)
       updateControls()
       completion(.failure(error))
       return
     case .success(let stored):
       record = stored.record
+      log("still", ["outcome": "stored", "target": record.target, "role": record.role, "auto": record.auto, "highResolution": record.highResolution,
+                    "depth": record.depth != nil, "mask": record.maskWidth != nil, "jpegEdge": stored.jpegEdge, "imageWidth": record.imageWidth,
+                    "imageHeight": record.imageHeight, "sharpness": record.sharpness, "lightNil": record.light == nil,
+                    "exposureNil": record.exposure == nil, "segment": record.segment, "frameCount": frames.count + 1])
     }
     frames.append(record.json)
     persistDraft()
@@ -559,7 +713,8 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate {
   // MARK: - Controls
 
   private func updateControls() {
-    shutterButton.isEnabled = !ended && started && trackingNormal && !capturing && frames.count < ProductDepthLimits.maxFrames
+    shutterButton.isEnabled = !ended && started && trackingNormal && !interrupted && failedCode == nil && !capturing
+      && frames.count < ProductDepthLimits.maxFrames
     finishButton.isEnabled = !ended && !capturing && !frames.isEmpty
     pauseButton.isEnabled = !ended && !capturing
     cancelButton.isEnabled = !ended
@@ -573,16 +728,22 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate {
     seed = productCaptureVector(hit.worldTransform)
     // A new product: its box is found again, with its front towards the camera.
     box = nil; boxSource = nil; placement = nil; placementAt = nil; visionMisses = 0
+    if let seed { log("tap", ["seedSet": true, "seedX": seed.x, "seedY": seed.y, "seedZ": seed.z, "floorFound": floorY != nil, "floorY": floorY as Any]) }
     onEvent("onProductCaptureAction", ["action": "productPicked"])
   }
 
-  @objc private func shutterTapped() { if !ended { onEvent("onProductCaptureAction", ["action": "shutter"]) } }
+  @objc private func shutterTapped() {
+    guard !ended else { return }
+    log("shutter", ["frameCount": frames.count])
+    onEvent("onProductCaptureAction", ["action": "shutter"])
+  }
   @objc private func notShotTapped() { if !ended { onEvent("onProductCaptureAction", ["action": "notShot"]) } }
   @objc private func finishTapped() { if !frames.isEmpty && !capturing { end(.finished) } }
   @objc private func pauseTapped() { if !capturing { end(.paused) } }
   @objc private func cancelTapped() { end(.cancelled) }
 
-  /// Background, a session interruption or failure, module teardown or an unexpected dismissal.
+  /// An ending forced from outside: module teardown, the presenter giving up or an unexpected dismissal. (ARKit's own
+  /// interruptions and failures pause instead, §19.)
   func interrupt() { end(.interrupted) }
 
   // MARK: - Ending
@@ -591,7 +752,8 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate {
     guard !ended, completion != nil else { return }
     ended = true
     updateControls()
-    let keeps = kind == .paused || kind == .interrupted || kind == .storage
+    log("end", ["endKind": kind.reason, "frameCount": frames.count])
+    let keeps = kind == .paused || kind == .interrupted
     guard keeps, !frames.isEmpty || hasDraft else { pauseAndSettle(kind); return }
     // The world map before the session pauses; at most 1.5 s, then without it.
     sceneView.session.getCurrentWorldMap { [weak self] map, _ in
@@ -627,34 +789,36 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate {
       return
     }
     guard stored else {
+      // Nothing was captured: there is nothing to keep.
       release(discard: true)
-      complete(.failure(kind == .storage ? "STORAGE_FAILED" : "INTERRUPTED"))
+      complete(.failure("INTERRUPTED"))
       return
     }
-    if kind != .finished || frames.isEmpty {
-      // Paused: the draft (and the world map) stay for a resume.
-      if let data = worldMapData { try? ProductDepthCaptureStore.writeWorldMap(in: folder, data) }
-      guard let draft = productCaptureDraft(header, frames: frames, segments: segment + 1),
-        (try? ProductDepthCaptureStore.writeDraft(in: folder, draft)) != nil else {
-        release(discard: !hasDraft)
-        complete(.failure("STORAGE_FAILED"))
-        return
-      }
-      release(discard: false)
-      complete(.finished(["status": "paused", "captureId": captureId, "frameCount": frames.count, "endReason": kind.reason]))
-      return
-    }
+    if kind != .finished || frames.isEmpty { keepPaused(kind.reason); return }
     var finished = header
     finished.box = box
     guard let manifest = productCaptureManifest(finished, frames: frames),
       (try? ProductDepthCaptureStore.writeManifest(in: folder, manifest)) != nil else {
-      release(discard: !hasDraft)
-      complete(.failure("STORAGE_FAILED"))
+      // §19: a capture with frames is never discarded; without its manifest it stays a resumable draft.
+      keepPaused("storage")
       return
     }
     ProductDepthCaptureStore.removeDraft(in: folder)
     release(discard: false)
     complete(.finished(["status": "finished", "captureId": captureId, "frameCount": frames.count, "endReason": kind.reason]))
+  }
+
+  /// Paused: the draft (and the world map) stay for a resume. A draft that cannot be rewritten leaves the last one written
+  /// (after the last stored still), and the capture still resolves paused (endReason `storage`); with no draft on disk it
+  /// rejects STORAGE_FAILED, and the folder is left as it is either way.
+  private func keepPaused(_ reason: String) {
+    if let data = worldMapData { try? ProductDepthCaptureStore.writeWorldMap(in: folder, data) }
+    let written = productCaptureDraft(header, frames: frames, segments: segment + 1)
+      .map { (try? ProductDepthCaptureStore.writeDraft(in: folder, $0)) != nil } ?? false
+    let onDisk = written || FileManager.default.fileExists(atPath: folder.appendingPathComponent("draft.json").path)
+    release(discard: false)
+    guard onDisk else { complete(.failure("STORAGE_FAILED")); return }
+    complete(.finished(["status": "paused", "captureId": captureId, "frameCount": frames.count, "endReason": written ? reason : "storage"]))
   }
 
   private func release(discard: Bool) {
@@ -678,6 +842,8 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate {
     sceneView.session.delegate = nil
     if let observer = sceneObserver { NotificationCenter.default.removeObserver(observer) }
     sceneObserver = nil
+    if let observer = contentSizeObserver { NotificationCenter.default.removeObserver(observer) }
+    contentSizeObserver = nil
     if let previous = previousIdleTimerDisabled { UIApplication.shared.isIdleTimerDisabled = previous }
     previousIdleTimerDisabled = nil
     release(discard: !hasDraft)
@@ -686,6 +852,7 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate {
   // MARK: - The live session
 
   private func planesChanged(_ anchors: [ARAnchor]) {
+    let before = (floorY, floorClassified)
     for case let plane as ARPlaneAnchor in anchors where plane.alignment == .horizontal {
       let y = Double(plane.transform.columns.3.y) + Double(plane.center.y)
       let isFloor = ARPlaneAnchor.isClassificationSupported && plane.classification == .floor
@@ -693,10 +860,16 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate {
       if isFloor && (!floorClassified || y < (floorY ?? .infinity)) { floorY = y; floorClassified = true }
       else if !floorClassified && y < (floorY ?? .infinity) { floorY = y }
     }
+    // §19: each change of the floor (a step can be the lower level), at most once per centimetre.
+    if let y = floorY, before.0.map({ abs($0 - y) >= 0.01 }) ?? true || before.1 != floorClassified {
+      log("floor", ["floorFound": true, "floorClassified": floorClassified, "floorY": y])
+    }
   }
 
   private func frameUpdated(_ frame: ARFrame) {
-    guard !ended else { return }
+    guard !ended, failedCode == nil else { return }
+    // A frame means the session runs again (back from the background without an interruption-ended call).
+    if interrupted { sessionResumed() }
     let now = frame.timestamp
     if now - lastVisionAt >= ProductCaptureCadence.visionInterval && !visionBusy && (seed != nil || box != nil) {
       startVision(frame)
@@ -743,7 +916,8 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate {
                                          "tolerance": tolerance, "declared": declared.json]
       }
     }
-    if trackingNormal != (tracking.state == "normal") {
+    lastTracking = tracking
+    if trackingNormal != (tracking.state == "normal") && !interrupted && failedCode == nil {
       trackingNormal = tracking.state == "normal"
       updateControls()
     }
@@ -769,18 +943,32 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate {
           return ProductCaptureVisionResult(box: nil, placement: nil, sharpness: sharpness)
         }
         let label = productCaptureLabel(instances, at: point, imageSize: input.imageSize)
-        guard label != 0 else { return ProductCaptureVisionResult(box: nil, placement: nil, sharpness: sharpness) }
+        guard label != 0 else {
+          var none = ProductCaptureVisionResult(box: nil, placement: nil, sharpness: sharpness)
+          none.instanceCount = instances.count
+          return none
+        }
         let binary = instances.labels.map { $0 == label ? UInt8(255) : 0 }
         let placement = productCaptureMaskPlacement(binary, width: instances.width, height: instances.height)
-        var box: ProductCaptureBox?
+        var result = ProductCaptureVisionResult(box: nil, placement: placement, sharpness: sharpness)
+        result.instanceCount = instances.count
+        result.label = Int(label)
         if let depth = input.depth, let floorY = input.floorY {
           let points = productCaptureInstancePoints(depth, instances: instances, label: label, intrinsics: input.depthIntrinsics,
                                                     transform: input.transform)
           // §19: only the points near the tapped product (a merged neighbour, a step or the wall behind grew the box).
-          let near = input.seed.map { productCaptureNearSeed(points, seed: $0, floorY: floorY, declared: input.declared).points } ?? points
-          box = productCaptureBox(points: near, floorY: floorY, viewer: input.camera, previousYaw: input.previousYaw)
+          var near = points
+          if let seed = input.seed {
+            let kept = productCaptureNearSeed(points, seed: seed, floorY: floorY, declared: input.declared)
+            near = kept.points; result.radius = kept.radius; result.centre = kept.centre
+          }
+          result.pointsBefore = points.count
+          result.pointsAfter = near.count
+          let box = productCaptureBox(points: near, floorY: floorY, viewer: input.camera, previousYaw: input.previousYaw)
+          return ProductCaptureVisionResult(box: box, placement: placement, sharpness: sharpness, instanceCount: result.instanceCount,
+            label: result.label, pointsBefore: result.pointsBefore, pointsAfter: result.pointsAfter, radius: result.radius, centre: result.centre)
         }
-        return ProductCaptureVisionResult(box: box, placement: placement, sharpness: sharpness)
+        return result
       }
       DispatchQueue.main.async {
         MainActor.assumeIsolated { self.visionFinished(result, at: timestamp) }
@@ -795,6 +983,26 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate {
     placement = result.placement
     placementAt = result.placement == nil ? nil : timestamp
     if let found = result.box { box = found; boxSource = "depth"; visionMisses = 0 } else if box == nil { visionMisses += 1 }
+    guard diagnostics != nil else { return }
+    var vision: [String: Any] = ["label": result.label, "tracking": lastTracking.state, "visionMisses": visionMisses, "seedSet": seed != nil,
+                                 "floorFound": floorY != nil, "floorClassified": floorClassified]
+    if let count = result.instanceCount { vision["instanceCount"] = count }
+    if let reason = lastTracking.reason { vision["trackingReason"] = reason }
+    if let placement = result.placement { vision["maskCoverage"] = placement.coverage; vision["maskMargin"] = placement.margin }
+    log("vision", vision)
+    guard let found = result.box else { return }
+    var fields: [String: Any] = ["pointsBefore": result.pointsBefore, "pointsAfter": result.pointsAfter, "boxWidth": found.size.width,
+                                 "boxDepth": found.size.depth, "boxHeight": found.size.height, "boxSource": "depth", "floorY": found.floorY,
+                                 "liveTolerance": ProductCaptureMathLimits.liveDeclaredTolerance,
+                                 "resultTolerance": ProductCaptureMathLimits.declaredTolerance]
+    if let radius = result.radius { fields["radius"] = radius }
+    if let centre = result.centre { fields["centreX"] = centre.x; fields["centreZ"] = centre.y }
+    if let declared = header.declared {
+      let d = productCaptureDeclaredDifference(measured: found.size, declared: declared, tolerance: ProductCaptureMathLimits.liveDeclaredTolerance)
+      fields.merge(["declaredWidth": declared.width, "declaredDepth": declared.depth, "declaredHeight": declared.height,
+                    "diffWidth": d.width, "diffDepth": d.depth, "diffHeight": d.height, "disagrees": d.disagrees]) { $1 }
+    }
+    log("box", fields)
   }
 
   // MARK: - ARSessionDelegate (main queue by default)
@@ -812,12 +1020,20 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate {
     MainActor.assumeIsolated { self.planesChanged(anchors) }
   }
 
+  // §19: an interruption pauses and the session goes on at its end (relocalising, so earlier stills keep their world
+  // frame); a failure shows its code and the retry. Neither ends the capture.
   nonisolated func sessionWasInterrupted(_ session: ARSession) {
-    DispatchQueue.main.async { [weak self] in MainActor.assumeIsolated { self?.interrupt() } }
+    DispatchQueue.main.async { [weak self] in MainActor.assumeIsolated { self?.sessionPaused(reason: "session") } }
   }
 
+  nonisolated func sessionInterruptionEnded(_ session: ARSession) {
+    DispatchQueue.main.async { [weak self] in MainActor.assumeIsolated { self?.sessionResumed() } }
+  }
+
+  nonisolated func sessionShouldAttemptRelocalization(_ session: ARSession) -> Bool { true }
+
   nonisolated func session(_ session: ARSession, didFailWithError error: Error) {
-    DispatchQueue.main.async { [weak self] in MainActor.assumeIsolated { self?.interrupt() } }
+    DispatchQueue.main.async { [weak self] in MainActor.assumeIsolated { self?.sessionFailed(error) } }
   }
 }
 
@@ -876,6 +1092,8 @@ final class ProductDepthCapturePresenter {
   }
 
   func setGuidance(_ state: [String: Any]) { host?.setGuidance(state) }
+  /// JS's diagnostics line while a host with diagnostics is up; false otherwise.
+  func appendDiagnostics(_ fields: [String: Any]) -> Bool { host?.appendDiagnostics(fields) ?? false }
   func setNotShot(_ targets: [String]) -> Bool { host?.setNotShot(targets) ?? false }
   func captureStill(_ request: ProductCaptureStillRequest, completion: @escaping (Result<[String: Any], ProductCaptureStillError>) -> Void) {
     guard let host else { completion(.failure(.notReady)); return }
@@ -893,6 +1111,9 @@ final class ProductDepthCapturePresenter {
           !presenter.isBeingDismissed, !presenter.isBeingPresented else { self.finish(.failure("INTERRUPTED")); return }
         let host: ProductDepthCaptureHost
         let settle: (ProductDepthOutcome) -> Void = { [weak self] outcome in self?.finish(outcome) }
+        // §19: the test build's diagnostics file, only when JS asks for it (the test-stack flag); pruned to 7 days here.
+        let diagnostics = (options["diagnostics"] as? Bool) == true ? ProductDepthDiagnostics.standard() : nil
+        diagnostics?.prune()
         if let resumeId = options["resumeCaptureId"] as? String {
           // A paused capture: its draft's header and frames, the next session number and the saved world map.
           let opened: (folder: URL, draft: [String: Any])
@@ -905,7 +1126,7 @@ final class ProductDepthCapturePresenter {
           let map = ProductDepthCaptureStore.readWorldMap(in: opened.folder)
             .flatMap { try? NSKeyedUnarchiver.unarchivedObject(ofClass: ARWorldMap.self, from: $0) }
           host = ProductDepthCaptureHost(labels: labels, header: resumed.header, store: store, folder: opened.folder, segment: resumed.segments,
-                                         frames: resumed.frames, worldMap: map, onEvent: onEvent, completion: settle)
+                                         frames: resumed.frames, worldMap: map, diagnostics: diagnostics, onEvent: onEvent, completion: settle)
         } else {
           let captureId = UUID().uuidString.lowercased()
           guard let header = ProductCaptureHeader.fromOptions(options, captureId: captureId, createdAt: Date(),
@@ -913,7 +1134,8 @@ final class ProductDepthCapturePresenter {
             self.finish(.failure("INVALID_ARGUMENT")); return
           }
           guard let folder = try? store.create(ownerKey, captureId: captureId) else { self.finish(.failure("STORAGE_FAILED")); return }
-          host = ProductDepthCaptureHost(labels: labels, header: header, store: store, folder: folder, onEvent: onEvent, completion: settle)
+          host = ProductDepthCaptureHost(labels: labels, header: header, store: store, folder: folder, diagnostics: diagnostics, onEvent: onEvent,
+                                         completion: settle)
         }
         self.host = host
         host.modalPresentationStyle = .fullScreen
