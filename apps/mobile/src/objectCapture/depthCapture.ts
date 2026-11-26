@@ -311,6 +311,17 @@ export async function deleteProductDepthCapture(ownerKey: string, captureId: str
   await mod.deleteProductDepthCapture(ownerKey, captureId);
 }
 
+/**
+ * OC-12 S7 (the card's one request): the native `prepareProductDepthAppend`, which makes a FINISHED capture resumable for
+ * one more still (its earlier frames untouched). Optional and outside the `FUNCTIONS` gate, like the file source.
+ */
+export function productCaptureAppendSource(): ((ownerKey: string, captureId: string) => Promise<void>) | null {
+  const mod = native();
+  const prepare = (mod as { prepareProductDepthAppend?: (ownerKey: string, captureId: string) => Promise<unknown> } | null)?.prepareProductDepthAppend;
+  if (!mod || typeof prepare !== 'function') return null;
+  return async (ownerKey, captureId) => { await prepare.call(mod, ownerKey, captureId); };
+}
+
 /** One stored file of a finished capture: its name (`000.depth`, `000.conf`) and a local `file://` URI. */
 export type ProductCaptureFile = { name: string; uri: string };
 const CAPTURE_FILE = /^\d{3}\.(depth|conf)$/;

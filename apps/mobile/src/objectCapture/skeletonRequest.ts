@@ -1,6 +1,7 @@
 import { useSession } from '../auth/session';
 import { API_URL } from '../config';
 import type { ProductCaptureFile, ProductCaptureManifest } from './depthCapture';
+import { base64Bytes } from './glbMesh';
 import { parseSkeletonResult, type SkeletonResult } from './skeletonResult';
 
 /**
@@ -36,9 +37,27 @@ export function skeletonFiles(manifest: ProductCaptureManifest, files: readonly 
   return files.filter((file) => wanted.has(file.name) && !seen.has(file.name) && seen.add(file.name));
 }
 
-/** Throws `SkeletonRequestError` (code `NETWORK`, `TIMEOUT`, the server's code, or `INVALID_RESPONSE`). */
+function modelOf(json: unknown): Uint8Array | null {
+  const model = json && typeof json === 'object' && 'model' in json ? (json as { model: unknown }).model : null;
+  if (!model || typeof model !== 'object' || (model as { format?: unknown }).format !== 'glb') return null;
+  const base64 = (model as { base64?: unknown }).base64;
+  if (typeof base64 !== 'string' || base64.length === 0) return null;
+  try { return base64Bytes(base64); } catch { return null; }
+}
+
+/** The result only (no model). */
 export async function requestSkeletonResult(manifest: ProductCaptureManifest, files: readonly ProductCaptureFile[],
   deps: SkeletonRequestDeps = defaultDeps()): Promise<SkeletonResult> {
+  return (await requestSkeleton(manifest, files, deps, false)).result;
+}
+
+/**
+ * The result and, with `withModel`, the preview's model (`?model=glb`): the GLB bytes of a done, matching fit, else null.
+ * A model that is not valid base64 is dropped (the card then has no preview), never an error.
+ * Throws `SkeletonRequestError` (code `NETWORK`, `TIMEOUT`, the server's code, or `INVALID_RESPONSE`).
+ */
+export async function requestSkeleton(manifest: ProductCaptureManifest, files: readonly ProductCaptureFile[],
+  deps: SkeletonRequestDeps = defaultDeps(), withModel = true): Promise<{ result: SkeletonResult; model: Uint8Array | null }> {
   const token = await deps.token().catch(() => null);
   if (!token) throw new SkeletonRequestError('UNAUTHORIZED', 401);
   // React Native supplies the boundary: no Content-Type by hand. The text field goes before the files.
@@ -51,7 +70,7 @@ export async function requestSkeletonResult(manifest: ProductCaptureManifest, fi
   const timer = setTimeout(() => controller.abort(), deps.timeoutMs ?? SKELETON_REQUEST_TIMEOUT_MS);
   let response: Response;
   try {
-    response = await deps.fetch(`${API_URL.replace(/\/$/, '')}/vendor/product-captures/skeleton`, {
+    response = await deps.fetch(`${API_URL.replace(/\/$/, '')}/vendor/product-captures/skeleton${withModel ? '?model=glb' : ''}`, {
       method: 'POST', headers: { Authorization: `Bearer ${token}` }, body, signal: controller.signal,
     });
   } catch {
@@ -69,5 +88,5 @@ export async function requestSkeletonResult(manifest: ProductCaptureManifest, fi
   }
   const result = parseSkeletonResult(json);
   if (!result) throw new SkeletonRequestError('INVALID_RESPONSE', response.status);
-  return result;
+  return { result, model: withModel ? modelOf(json) : null };
 }

@@ -9,7 +9,8 @@ import { ErrorText } from '../ui/ErrorText';
 import { MAX_FONT_SCALE } from '../ui/fontScale';
 import { useObjectCaptureConsent } from './consent';
 import {
-  deleteProductDepthCapture, isProductDepthCaptureSupported, listProductDepthCaptures, productCaptureFileSource, productDepthCaptureEnabled,
+  deleteProductDepthCapture, isProductDepthCaptureSupported, listProductDepthCaptures, productCaptureAppendSource, productCaptureFileSource,
+  productDepthCaptureEnabled,
   readProductCaptureDraft, readProductDepthManifest, PRODUCT_CAPTURE_TEMPLATES, type ProductCaptureEntry, type ProductCaptureSize,
   type ProductCaptureTemplateId,
 } from './depthCapture';
@@ -22,8 +23,9 @@ import { NO_PROGRESS, progressFromDraft, type PlanProgress } from './guidedPlan'
 import { objectCaptureErrorMessage } from './objectCapture';
 import { materialParts, shotPlan } from './shotPlan';
 import { SkeletonResultCard } from './SkeletonResultCard';
-import { requestSkeletonResult } from './skeletonRequest';
-import { runningSkeleton, type SkeletonResult } from './skeletonResult';
+import { GlbPreview } from './GlbPreview';
+import { requestSkeleton } from './skeletonRequest';
+import { runningSkeleton, singleRequest, type SkeletonResult } from './skeletonResult';
 
 /**
  * OC-12 S4R-5: the test-stack guided capture's own route (`/vendor-scan/guided`, not inside the Apple Object Capture
@@ -34,7 +36,9 @@ import { runningSkeleton, type SkeletonResult } from './skeletonResult';
  * OC-12 S7a: after a capture ends `finished`, its view frames' depth goes to the skeleton route and the result card shows
  * the progress line (`measured` current while the request runs), then the server's answer; a failed request shows the card
  * failed at `measured` and one error line. Without the native file source (S7b) no request is made and no card is shown.
- * The card has no preview, submit or request action yet (no GLB on the phone; a finished capture cannot be resumed).
+ * The card's preview opens the fitted model (`GlbPreview`, from `?model=glb`); its one photo request appends one more
+ * still to the measured capture (`prepareProductDepthAppend`, then a resume) and measures again. No submit yet (the CLO's
+ * NO-GO on storage: docs/tasks/capture/OC-12-clo-opinion.md).
  */
 
 export type GuidedFormInput = {
@@ -85,6 +89,11 @@ export function GuidedCaptureScreen() {
   // Review finding 2: the measurement of the latest capture only. A new capture or a newer measurement makes an older
   // reply stale, and a stale reply is dropped (it never shows under another capture).
   const measurement = useRef(0);
+  // The measured capture, its preview model and whether the preview is open (the card's actions).
+  const [measured, setMeasured] = useState<string | null>(null);
+  const [model, setModel] = useState<Uint8Array | null>(null);
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const appending = useRef(false);
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const enabled = productDepthCaptureEnabled() && isProductDepthCaptureSupported() && guidedCaptureAvailable();
@@ -103,12 +112,12 @@ export function GuidedCaptureScreen() {
     if (!ownerKey || !source) return;
     const id = ++measurement.current;
     const current = () => mounted.current && measurement.current === id;
-    setSkeleton(runningSkeleton()); setSkeletonError(null);
+    setSkeleton(runningSkeleton()); setSkeletonError(null); setMeasured(captureId); setModel(null); setPreviewOpen(false);
     try {
       const manifest = await readProductDepthManifest(ownerKey, captureId);
       if (!manifest) throw new Error('MANIFEST_INVALID');
-      const answer = await requestSkeletonResult(manifest, await source(ownerKey, captureId));
-      if (current()) setSkeleton(answer);
+      const answer = await requestSkeleton(manifest, await source(ownerKey, captureId));
+      if (current()) { setSkeleton(answer.result); setModel(answer.model); }
     } catch {
       if (current()) { setSkeleton(runningSkeleton('failed')); setSkeletonError(t('objectCapture.skeleton.requestFailed')); }
     }
@@ -116,7 +125,7 @@ export function GuidedCaptureScreen() {
 
   const run = async (running: Running, launch: () => Promise<GuidedCaptureResult>) => {
     if (busy) return;
-    setBusy(true); setError(null); setResult(null); setSkeleton(null); setSkeletonError(null);
+    setBusy(true); setError(null); setResult(null); setSkeleton(null); setSkeletonError(null); setMeasured(null); setModel(null); setPreviewOpen(false);
     measurement.current += 1;
     const controller = new GuidedController(shotPlan(running.templateId), running.progress, {
       t: (key, options) => t(key, options), hints: running.hints, now: () => Date.now(),
@@ -143,6 +152,28 @@ export function GuidedCaptureScreen() {
     if (!ownerKey || !form) return;
     void run({ templateId: form.templateId, progress: NO_PROGRESS, hints: form.materialHints }, () => startGuidedCapture(ownerKey, form));
   };
+  // The card's one request for a photo: the measured (finished) capture takes one more still in its own world frame,
+  // then is measured again (the run's `finished` outcome). Earlier frames stay as they are.
+  const appendSource = productCaptureAppendSource();
+  const requestPhoto = async () => {
+    // One append at a time: a second tap while one is being prepared does nothing (it would clear the first's outcome).
+    if (!ownerKey || !measured || !appendSource || appending.current || busy) return;
+    appending.current = true;
+    const captureId = measured;
+    try {
+      await appendSource(ownerKey, captureId);
+      const draft = await readProductCaptureDraft(ownerKey, captureId);
+      if (!draft) throw new Error('NOT_FOUND');
+      const plan = shotPlan(draft.templateId);
+      void run({ templateId: draft.templateId, progress: progressFromDraft(plan, draft.frames, draft.notShot), hints: draft.materialHints },
+        () => resumeGuidedCapture(ownerKey, captureId));
+    } catch {
+      if (mounted.current) setSkeletonError(t('objectCapture.skeleton.appendFailed'));
+    } finally {
+      appending.current = false;
+    }
+  };
+
   const resume = async (entry: ProductCaptureEntry) => {
     if (!ownerKey) return;
     const draft = await readProductCaptureDraft(ownerKey, entry.captureId).catch(() => null);
@@ -204,7 +235,13 @@ export function GuidedCaptureScreen() {
         </Card>}
       </>}
       {result && <Text testID="guided-result" maxFontSizeMultiplier={MAX_FONT_SCALE}>{result}</Text>}
-      {skeleton && <SkeletonResultCard result={skeleton} />}
+      {skeleton && <SkeletonResultCard result={skeleton}
+        onPreview={model ? () => setPreviewOpen(true) : undefined}
+        onRequest={appendSource && measured && singleRequest(skeleton)?.kind === 'photo' ? () => { void requestPhoto(); } : undefined} />}
+      {previewOpen && model && <Card testID="skeleton-preview-view" style={{ gap: spacing[3], alignItems: 'center' }}>
+        <GlbPreview glb={model} />
+        <Button testID="skeleton-preview-close" size="sm" variant="secondary" onPress={() => setPreviewOpen(false)}>{t('objectCapture.skeleton.previewView.close')}</Button>
+      </Card>}
       {skeletonError && <ErrorText testID="skeleton-error" style={{ color: colors.danger }}>{skeletonError}</ErrorText>}
       <ErrorText testID="guided-error" style={{ color: colors.danger }}>{error}</ErrorText>
     </View>

@@ -7,7 +7,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import i18n from '../i18n';
 import { parseProductCaptureManifest, productCaptureFileSource } from '../objectCapture/depthCapture';
 import { GuidedCaptureScreen } from '../objectCapture/GuidedCaptureScreen';
-import { requestSkeletonResult, skeletonFiles, SkeletonRequestError } from '../objectCapture/skeletonRequest';
+import { requestSkeleton, requestSkeletonResult, skeletonFiles, SkeletonRequestError } from '../objectCapture/skeletonRequest';
 
 jest.mock('expo', () => ({ requireOptionalNativeModule: jest.fn() }));
 jest.mock('expo-router', () => ({ router: { push: jest.fn(), replace: jest.fn(), back: jest.fn() }, Redirect: jest.fn(() => null) }));
@@ -27,8 +27,11 @@ const FILES = [
   { name: '001.depth', uri: 'https://elsewhere/001.depth' },
 ];
 
+const CABINET_GLB = readFileSync(resolve(__dirname, '__fixtures__/skeleton-cabinet.glb'));
+const WITH_MODEL = { ...RESULT, model: { format: 'glb', base64: CABINET_GLB.toString('base64'), bytes: CABINET_GLB.length } };
 const flag = process.env.EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE;
-const nativeModule = (withFiles = true) => ({
+const nativeModule = (withFiles = true, withAppend = false) => ({
+  ...(withAppend ? { prepareProductDepthAppend: jest.fn(async () => undefined) } : {}),
   isProductDepthCaptureSupported: jest.fn(() => true),
   listProductDepthCaptures: jest.fn(async () => []),
   readProductDepthCaptureManifest: jest.fn(async () => MANIFEST),
@@ -120,6 +123,19 @@ describe('OC-12 S7 E1/E5: the phone client of the skeleton route', () => {
   });
 });
 
+describe('OC-12 preview and one request: the client', () => {
+  const manifest = parseProductCaptureManifest(MANIFEST)!;
+  it('requestSkeleton asks ?model=glb and returns the model bytes; a malformed model is dropped, not an error', async () => {
+    const fetch = jest.fn(async () => answer(200, WITH_MODEL));
+    const { result, model } = await requestSkeleton(manifest, [], { fetch, token: async () => 't' });
+    expect((fetch.mock.calls[0] as unknown as [string])[0]).toMatch(/\/vendor\/product-captures\/skeleton\?model=glb$/);
+    expect(result).toEqual(RESULT);
+    expect(Buffer.from(model!).equals(CABINET_GLB)).toBe(true);
+    const bad = await requestSkeleton(manifest, [], { fetch: jest.fn(async () => answer(200, { ...RESULT, model: { format: 'glb', base64: '%%%' } })), token: async () => 't' });
+    expect(bad.model).toBeNull();
+  });
+});
+
 describe('OC-12 S7 E6: the card on the guided screen', () => {
   const wrap = () => render(<SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, bottom: 0, left: 0, right: 0 } }}>
     <GuidedCaptureScreen /></SafeAreaProvider>);
@@ -176,6 +192,65 @@ describe('OC-12 S7 E6: the card on the guided screen', () => {
     await new Promise((r) => setTimeout(r, 20));
     expect(screen.queryByTestId('skeleton-result')).toBeNull();
     expect(screen.queryByTestId('skeleton-title')).toBeNull();
+  });
+
+  it('preview: with a model the card offers "Gerçek ölçekte önizle", which opens the GLB view; close hides it', async () => {
+    jest.mocked(requireOptionalNativeModule).mockReturnValue(nativeModule());
+    jest.spyOn(globalThis, 'fetch').mockResolvedValue(answer(200, WITH_MODEL));
+    const screen = await wrap();
+    await fireEvent.press(screen.getByTestId('guided-start'));
+    await waitFor(() => expect(screen.getByTestId('skeleton-preview')).toBeTruthy());
+    expect(screen.queryByTestId('glb-preview')).toBeNull();
+    await fireEvent.press(screen.getByTestId('skeleton-preview'));
+    expect(screen.getByTestId('glb-preview-size').props.children).toMatch(/^Genişlik 80\.\d cm/);
+    await fireEvent.press(screen.getByTestId('skeleton-preview-close'));
+    expect(screen.queryByTestId('glb-preview')).toBeNull();
+  });
+
+  it('no model (a non-matching or failed fit): no preview button', async () => {
+    jest.mocked(requireOptionalNativeModule).mockReturnValue(nativeModule());
+    jest.spyOn(globalThis, 'fetch').mockResolvedValue(answer(200, RESULT));
+    const screen = await wrap();
+    await fireEvent.press(screen.getByTestId('guided-start'));
+    await waitFor(() => expect(screen.getByTestId('skeleton-title')).toBeTruthy());
+    expect(screen.queryByTestId('skeleton-preview')).toBeNull();
+  });
+
+  it('one request: "Sağ yandan bir fotoğraf daha çek" appends to the measured capture and resumes it', async () => {
+    const native = nativeModule(true, true);
+    native.readProductDepthCaptureDraft.mockResolvedValue(JSON.stringify({ ...JSON.parse(MANIFEST), status: 'draft', segments: 1 }));
+    jest.mocked(requireOptionalNativeModule).mockReturnValue(native);
+    jest.spyOn(globalThis, 'fetch').mockResolvedValue(answer(200, RESULT));
+    const screen = await wrap();
+    await fireEvent.press(screen.getByTestId('guided-start'));
+    await waitFor(() => expect(screen.getByTestId('skeleton-request-action')).toBeTruthy());
+    native.startProductDepthCapture.mockResolvedValueOnce({ status: 'paused', captureId: CAPTURE_ID, frameCount: 4, endReason: 'paused' } as never);
+    await fireEvent.press(screen.getByTestId('skeleton-request-action'));
+    await waitFor(() => expect(native.startProductDepthCapture).toHaveBeenLastCalledWith('vendor-user-1', expect.any(Object), { resumeCaptureId: CAPTURE_ID }));
+    expect(native.prepareProductDepthAppend).toHaveBeenCalledWith('vendor-user-1', CAPTURE_ID);
+  });
+
+  it('one request: without the native append there is no action button', async () => {
+    jest.mocked(requireOptionalNativeModule).mockReturnValue(nativeModule());
+    jest.spyOn(globalThis, 'fetch').mockResolvedValue(answer(200, RESULT));
+    const screen = await wrap();
+    await fireEvent.press(screen.getByTestId('guided-start'));
+    await waitFor(() => expect(screen.getByTestId('skeleton-title')).toBeTruthy());
+    expect(screen.queryByTestId('skeleton-request-action')).toBeNull();
+  });
+
+  it('one request: a failed append shows its line and starts nothing', async () => {
+    const native = nativeModule(true, true);
+    native.prepareProductDepthAppend!.mockRejectedValueOnce({ code: 'NOT_FOUND' });
+    jest.mocked(requireOptionalNativeModule).mockReturnValue(native);
+    jest.spyOn(globalThis, 'fetch').mockResolvedValue(answer(200, RESULT));
+    const screen = await wrap();
+    await fireEvent.press(screen.getByTestId('guided-start'));
+    await waitFor(() => expect(screen.getByTestId('skeleton-request-action')).toBeTruthy());
+    const starts = native.startProductDepthCapture.mock.calls.length;
+    await fireEvent.press(screen.getByTestId('skeleton-request-action'));
+    await waitFor(() => expect(screen.getByTestId('skeleton-error').props.children).toBe(i18n.t('objectCapture.skeleton.appendFailed')));
+    expect(native.startProductDepthCapture.mock.calls.length).toBe(starts);
   });
 
   it('a paused capture is not measured', async () => {
