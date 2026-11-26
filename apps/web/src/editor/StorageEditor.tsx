@@ -345,7 +345,7 @@ export function StorageEditor({ runId, lineOptions, onClose, onNewRun, setNote, 
             data-testid="storage-estimate-line"
             onClick={() => useEditorStore.getState().openSheet('cost')}
             title={t('editor.storage.estimate.label')}
-            className={cn('min-h-11 min-w-0 flex-1 rounded-lg px-1 text-left text-xs leading-tight text-ink-700', PRESS)}
+            className={cn('min-h-11 min-w-0 flex-1 truncate whitespace-nowrap rounded-lg px-1 text-left text-xs leading-tight text-ink-700', PRESS)}
           >
             {t('editor.storage.editor.estimateLine', { low: formatPrice(range.low), high: new Intl.NumberFormat('tr-TR').format(range.high) })}
           </button>
