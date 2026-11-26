@@ -116,3 +116,13 @@ describe('OC-12 §20.3: the capture AI contract (pure)', () => {
     }
   });
 });
+
+describe('OC-12 review 8: bidi controls are refused in a model answer', () => {
+  const answer = recognise.response.answer;
+  it('control: the same answer without a bidi control is read', () => {
+    expect(parseRecognition({ ...answer, product: 'Berjer' })).toEqual({ ...answer, product: 'Berjer' });
+  });
+  it.each(['\u202a', '\u202e', '\u2066', '\u2069'])('product with U+%s is refused', (char) => {
+    expect(parseRecognition({ ...answer, product: `Ber${char}jer` })).toBeNull();
+  });
+});

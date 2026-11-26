@@ -234,8 +234,9 @@ const isRecord = (value: unknown): value is Json => typeof value === 'object' &&
 const oneOf = <T extends string>(list: readonly T[], value: unknown): value is T => typeof value === 'string' && (list as readonly string[]).includes(value);
 const hasExactly = (value: Json, required: readonly string[], optional: readonly string[] = []) =>
   required.every((key) => Object.prototype.hasOwnProperty.call(value, key)) && Object.keys(value).every((key) => required.includes(key) || optional.includes(key));
+// Review 8: bidi controls (U+202A–202E, U+2066–2069) too, so a name cannot reorder the line shown to the vendor.
 // eslint-disable-next-line no-control-regex
-const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/u;
+const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/u;
 /** A non-empty one-line string of at most `max` characters, trimmed; undefined when it is not one. */
 function text(value: unknown, max: number): string | undefined {
   if (typeof value !== 'string' || value.length > max || CONTROL.test(value)) return undefined;

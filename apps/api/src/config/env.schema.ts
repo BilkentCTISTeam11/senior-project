@@ -366,6 +366,11 @@ export const envSchema = z.object({
   if (env.PRODUCT_CAPTURE_AI_TEST_ENABLED && !env.OC12_LEDGER?.trim()) {
     ctx.addIssue({ code: 'custom', path: ['OC12_LEDGER'], message: 'is required while PRODUCT_CAPTURE_AI_TEST_ENABLED is on (the one OC-12 experiment ledger)' });
   }
+  // Review 5: one ledger, never a second one by accident: an absolute path ending in ledger.json (the scripts' file,
+  // <repo>/oc12-experiments-out/ledger.json, is the one to give).
+  if (env.OC12_LEDGER?.trim() && !(env.OC12_LEDGER.startsWith('/') && env.OC12_LEDGER.endsWith('/ledger.json'))) {
+    ctx.addIssue({ code: 'custom', path: ['OC12_LEDGER'], message: 'must be an absolute path to the one ledger.json (<repo>/oc12-experiments-out/ledger.json)' });
+  }
   if (env.NODE_ENV === 'production' && !env.CONSENT_EVIDENCE_HMAC_KEY) {
     ctx.addIssue({ code: 'custom', path: ['CONSENT_EVIDENCE_HMAC_KEY'], message: 'is required in production (>= 32 characters, kept for as long as consent evidence is kept)' });
   }

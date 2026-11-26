@@ -234,3 +234,11 @@ describe('OC-12 §20.3 capture AI test switch (test stack only; CLO NO-GO for re
     expect(env.OC12_LEDGER).toBe('/srv/oc12/ledger.json');
   });
 });
+
+describe('OC-12 review 5: OC12_LEDGER is the one absolute ledger.json', () => {
+  it('refuses a relative path or another file name; takes an absolute ledger.json', () => {
+    expect(() => validateEnv({ ...base, OC12_LEDGER: 'oc12-experiments-out/ledger.json' })).toThrow(/OC12_LEDGER/);
+    expect(() => validateEnv({ ...base, OC12_LEDGER: '/repo/oc12-experiments-out/other.json' })).toThrow(/OC12_LEDGER/);
+    expect(validateEnv({ ...base, OC12_LEDGER: '/repo/oc12-experiments-out/ledger.json' }).OC12_LEDGER).toBe('/repo/oc12-experiments-out/ledger.json');
+  });
+});
