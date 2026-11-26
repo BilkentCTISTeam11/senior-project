@@ -16,10 +16,9 @@ export interface PerfFixture {
   tv: string[];
 }
 
-async function create(page: Page, card: 'wardrobe' | 'bookcase' | 'tv', wall: number, pick?: (sheet: ReturnType<Page['getByTestId']>) => Promise<void>) {
+async function create(page: Page, card: 'wardrobe' | 'bookcase' | 'tv', wall: number, type?: string) {
   const before = new Set((await storageItems(page)).map((i) => i.id));
-  const sheet = await startStorage(page, card, wall);
-  await pick?.(sheet);
+  const sheet = await startStorage(page, card, wall, { type });
   await sheet.getByTestId('storage-create').click();
   await expect(sheet.getByTestId('storage-run')).toBeVisible();
   await sheet.getByRole('button', { name: 'Kapat', exact: true }).first().click();
@@ -34,7 +33,7 @@ const call = async (page: Page, expression: string, arg?: unknown) => {
 
 export async function buildStoragePerfScene(page: Page): Promise<PerfFixture> {
   // Wall 1: the sliding wardrobe, narrowed to 3.4 m with three panels.
-  const sliding = await create(page, 'wardrobe', 1, (sheet) => sheet.getByTestId('storage-type').getByRole('radio', { name: 'Sürgülü' }).click());
+  const sliding = await create(page, 'wardrobe', 1, 'Sürgülü');
   while (sliding.length > 1) await call(page, 's.getState().removeModule(arg)', sliding.pop());
   // The 3.4 m width needs the wide sliding template (2.3-3.6 m, 3 or 4 panels): switch the module to it first.
   await call(

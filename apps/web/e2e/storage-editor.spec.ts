@@ -65,10 +65,52 @@ test('hub → hinged wardrobe on a wall → created closed; open and close by bu
   expect(await store<number>(page, 'return s.getState().past.length')).toBe(1);
 });
 
+test('09m1 creation flow: four steps, "Tavana kadar" default, a "Uzun askı" wardrobe has HANG-only bays, one undo step; the stepper goes back', async ({ page }) => {
+  test.setTimeout(150_000);
+  const { designId } = await setup(page);
+  await openEditor(page, designId);
+  const hub = await openHub(page);
+  await hub.getByTestId('hub-card-wardrobe').click();
+  const sheet = page.getByTestId('storage-sheet');
+  const flow = sheet.getByTestId('storage-flow');
+  await expect(flow).toHaveAttribute('data-step', '1');
+  await sheet.getByRole('button', { name: /^Duvar 1 ·/ }).click();
+  await sheet.getByTestId('storage-next').click();
+  // Step 2: "Tavana kadar" is the default (the 2.6 m ceiling fits) and the line says how tall that is.
+  await expect(flow).toHaveAttribute('data-step', '2');
+  await expect(sheet.getByTestId('storage-height').getByRole('radio', { name: 'Tavana kadar' })).toBeChecked();
+  await expect(sheet.getByTestId('storage-height-now')).toHaveText('Yükseklik: 259 cm');
+  await sheet.getByTestId('storage-next').click();
+  // Step 3: the default card is preselected; "Uzun askı".
+  await expect(flow).toHaveAttribute('data-step', '3');
+  await expect(sheet.getByTestId('storage-presets').getByRole('radio', { name: /^Askı \+ çekmece/ })).toBeChecked();
+  await sheet.getByTestId('storage-presets').getByRole('radio', { name: /^Uzun askı/ }).click();
+  await sheet.getByTestId('storage-next').click();
+  // Step 4: the one primary button is in view without scrolling the sheet.
+  await expect(flow).toHaveAttribute('data-step', '4');
+  await expect(sheet.getByTestId('storage-create')).toBeInViewport();
+  // The stepper goes back; the choices survive.
+  await sheet.getByTestId('storage-stepper').getByRole('button', { name: 'İç düzen adımına dön' }).click();
+  await expect(flow).toHaveAttribute('data-step', '3');
+  await expect(sheet.getByTestId('storage-presets').getByRole('radio', { name: /^Uzun askı/ })).toBeChecked();
+  await sheet.getByTestId('storage-next').click();
+  await sheet.getByTestId('storage-create').click();
+  await expect(sheet.getByTestId('storage-run')).toBeVisible();
+  const items = (await storageItems(page)).filter((i) => i.type === 'STORAGE');
+  expect(items).toHaveLength(4);
+  for (const i of items) {
+    const interior = i.interior as { bays: { zones: { kind: string }[] }[] };
+    expect(interior.bays.every((b) => b.zones.every((z) => z.kind === 'HANG'))).toBe(true);
+  }
+  expect(await store<number>(page, 'return s.getState().past.length')).toBe(1);
+  await store(page, 's.getState().undo()');
+  expect(await storageItems(page)).toEqual([]);
+  await expect(sheet.getByTestId('storage-flow')).toHaveAttribute('data-step', '1');
+});
+
 /** Hub → wardrobe on wall 1 → Oluştur → sheet closed; returns the created items. */
-async function createWardrobe(page: Page, wall: number | number[] = 1, setup?: (sheet: Locator) => Promise<void>) {
-  const sheet = await startStorage(page, 'wardrobe', wall);
-  await setup?.(sheet);
+async function createWardrobe(page: Page, wall: number | number[] = 1, setup?: (sheet: Locator) => Promise<void>, type?: string) {
+  const sheet = await startStorage(page, 'wardrobe', wall, { setup, type });
   await sheet.getByTestId('storage-create').click();
   await expect(sheet.getByTestId('storage-run')).toBeVisible();
   const items = await storageItems(page);
@@ -175,9 +217,7 @@ test('sliding wardrobe: Sürgülü type on a wall, created closed, the button ex
   test.setTimeout(150_000);
   const { designId } = await setup(page);
   await openEditor(page, designId);
-  const items = await createWardrobe(page, 1, async (sheet) => {
-    await sheet.getByTestId('storage-type').getByRole('radio', { name: 'Sürgülü' }).click();
-  });
+  const items = await createWardrobe(page, 1, undefined, 'Sürgülü');
   expect(items.length).toBeGreaterThan(0);
   expect(items.every((i) => i.type === 'STORAGE_SLIDING')).toBe(true);
   expect(await blocksOf(page)).toEqual([]);
@@ -215,8 +255,7 @@ test('"Tavana kadar" and the top box: a 2 m hinged wardrobe offers a 40 cm top b
   test.setTimeout(150_000);
   const { designId } = await setup(page, { ceilingHeight: 2.6 });
   await openEditor(page, designId);
-  const sheet = await startStorage(page, 'wardrobe', 1);
-  await sheet.getByTestId('storage-height').getByRole('radio', { name: '200 cm' }).click();
+  const sheet = await startStorage(page, 'wardrobe', 1, { height: '200 cm' });
   await sheet.getByTestId('storage-create').click();
   await expect(sheet.getByTestId('storage-run')).toBeVisible();
   expect((await storageItems(page)).every((i) => i.height === 2)).toBe(true);
@@ -246,8 +285,7 @@ for (const ceilingHeight of [2.4, 2.6]) {
       { card: 'vestiyer', wall: 3, ceiling: true },
     ] as const;
     for (const { card, wall, ceiling } of cards) {
-      const sheet = await startStorage(page, card, wall);
-      if (ceiling) await sheet.getByTestId('storage-height').getByRole('radio', { name: 'Tavana kadar' }).click();
+      const sheet = await startStorage(page, card, wall, { height: ceiling ? 'Tavana kadar' : null });
       await sheet.getByTestId('storage-create').click();
       await expect(sheet.getByTestId('storage-run')).toBeVisible();
       await closeSheet(page);

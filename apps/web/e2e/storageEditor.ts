@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 
 /**
  * CV3-09k shared helpers for the storage specs (`storage-editor.spec.ts`, `storage-perf.spec.ts`): a fresh user, room and design
@@ -89,7 +89,7 @@ export const storageItems = (page: Page) =>
        width: i.config.width, height: i.config.height, depth: i.config.depth, options: i.config.options ?? {}, interior: i.config.interior ?? null }));`,
   );
 
-/** Hub → card → wall(s) → Devam → (setup edits by the caller) → Oluştur. Returns the sheet locator. */
+/** Opens the hub from the editor menu. */
 export async function openHub(page: Page) {
   await page.getByRole('button', { name: 'Özelleştir' }).click();
   await page.getByRole('menuitem', { name: 'Özel tasarım', exact: true }).click();
@@ -98,13 +98,40 @@ export async function openHub(page: Page) {
   return hub;
 }
 
-export async function startStorage(page: Page, card: 'wardrobe' | 'bookcase' | 'tv' | 'vestiyer', wall: number | number[]) {
+export interface StorageFlowOptions {
+  /** Wardrobe type card at step 2 ("Kapaklı", "Sürgülü", "Açık"); clicked before the height (a type change clears it). */
+  type?: string;
+  /** Height chip at step 2: its name, `null` to keep the flow's own default ("Tavana kadar" when it fits). Default for a wardrobe: "240 cm", the geometry the specs were written on. */
+  height?: string | null;
+  /** More edits at step 2. */
+  setup?: (sheet: Locator) => Promise<void>;
+  /** Interior card at step 3 by name ("Uzun askı"); absent keeps the preselected default. */
+  interior?: string;
+}
+
+/**
+ * Hub → card → wall(s) → Devam (step 2: `type`, `height`, `setup`) → Devam (step 3: `interior`) → Devam. Returns the sheet on step 4
+ * (Görünüm), ready for `storage-create` (the caller clicks it, or edits the look first).
+ */
+export async function startStorage(page: Page, card: 'wardrobe' | 'bookcase' | 'tv' | 'vestiyer', wall: number | number[], options: StorageFlowOptions = {}) {
   const hub = await openHub(page);
   await hub.getByTestId(`hub-card-${card}`).click();
   const sheet = page.getByTestId('storage-sheet');
   await expect(sheet).toBeVisible();
-  for (const w of [wall].flat()) await sheet.getByRole('button', { name: new RegExp(`^Duvar ${w},`) }).click();
+  const stepIs = (n: number) => expect(sheet.getByTestId('storage-flow')).toHaveAttribute('data-step', String(n));
+  await stepIs(1);
+  for (const w of [wall].flat()) await sheet.getByRole('button', { name: new RegExp(`^Duvar ${w} ·`) }).click();
   await sheet.getByTestId('storage-next').click();
+  await stepIs(2);
+  if (options.type) await sheet.getByTestId('storage-type').getByRole('radio', { name: options.type }).click();
+  const height = options.height === undefined ? (card === 'wardrobe' ? '240 cm' : null) : options.height;
+  if (height) await sheet.getByTestId('storage-height').getByRole('radio', { name: height }).click();
+  await options.setup?.(sheet);
+  await sheet.getByTestId('storage-next').click();
+  await stepIs(3);
+  if (options.interior) await sheet.getByTestId('storage-presets').getByRole('radio', { name: new RegExp(`^${options.interior}`) }).click();
+  await sheet.getByTestId('storage-next').click();
+  await stepIs(4);
   return sheet;
 }
 
