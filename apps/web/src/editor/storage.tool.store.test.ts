@@ -168,13 +168,26 @@ describe('the tool state', () => {
     s().openSheet('customDesign');
     s().openStorageTool('bookcase');
     expect(s().sheet).toBe('kitchen');
-    expect(s().storageTool).toEqual({ preset: 'bookcase', runId: null });
+    expect(s().storageTool).toEqual({ preset: 'bookcase', step: 1, runId: null });
     expect(s().storageDraft).toEqual({ preset: 'bookcase', picks: [] });
     s().setStorageDraft({ preset: 'tv', picks: [] });
     expect(s().storageTool!.preset).toBe('tv');
     s().openSheet('customDesign');
     expect(s().storageTool).toBeNull();
     expect(s().storageDraft).toBeNull();
+  });
+
+  it('the creation step lives in the tool state: it starts at 1, moves, and is gone with the tool (09m1)', () => {
+    s().setStorageStep(3);
+    expect(s().storageTool).toBeNull(); // no tool, nothing to move
+    s().openStorageTool('wardrobe-hinged');
+    expect(s().storageTool!.step).toBe(1);
+    s().setStorageStep(3);
+    expect(s().storageTool!.step).toBe(3);
+    s().openSheet(null);
+    expect(s().storageTool).toBeNull();
+    s().openStorageTool('wardrobe-hinged');
+    expect(s().storageTool!.step).toBe(1);
   });
 
   it('a design load resets the tool and the storage catalogue state', () => {

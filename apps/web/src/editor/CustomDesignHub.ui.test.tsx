@@ -103,7 +103,7 @@ describe('CustomDesignHub', () => {
     await render(<CustomDesignHub onClose={() => undefined} />);
     await click(card('bookcase')!);
     expect(s().sheet).toBe('kitchen');
-    expect(s().storageTool).toEqual({ preset: 'bookcase', runId: null });
+    expect(s().storageTool).toEqual({ preset: 'bookcase', step: 1, runId: null });
     s().openSheet('customDesign');
     expect(s().storageTool).toBeNull();
     await click(card('kitchen')!);
