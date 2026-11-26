@@ -2662,7 +2662,9 @@
       },
       "preview": "Preview at true scale",
       "submit": "Send for approval",
-      "requestFailed": "The measurement could not be sent. Check your connection and try again."
+      "requestFailed": "The measurement could not be sent. Check your connection and try again.",
+      "previewView": {"turn": "Drag with your finger to turn the model", "size": "Width {{width}} cm · Depth {{depth}} cm · Height {{height}} cm", "close": "Close the preview", "error": {"INVALID": "The model could not be opened.", "EMPTY": "The model has no parts to show.", "TOO_LARGE": "The model is too large to preview."}},
+      "appendFailed": "A new still could not be added to this capture. You can start a new capture."
     },
     "guided": {
       "title": "Measured capture (test)",
