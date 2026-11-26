@@ -383,6 +383,26 @@ command and commit are used for before and after.
 - **Not tested on this fixture:** S5c, thickness from photo boundaries, needs photos with camera poses. This mesh has
   none, so S5c is tested on synthetic masks only.
 
+**S5d targets (light-aware texture colour), written 2026-11-26 before any measurement.**
+
+The synthetic case:
+- One part with a known albedo, seen in 8 keyframes.
+- Ambient light varies 400–2000 lm and colour temperature 3000–6500 K across two passes.
+- ±2 % sensor noise.
+- Two frames carry a specular highlight on 30 % of their samples.
+
+The targets:
+- **(i)** The part's normalised colour is within CIE76 ΔE ≤ 3 of the albedo.
+- **(ii)** The texture frames chosen for a face have ambient intensity within ±20 % and colour temperature within ±500 K of
+  the reference keyframe, the one that best shows the face.
+- **(iii)** The highlight samples are rejected, so the colour error with them present still meets (i).
+- **(iv)** The un-normalised colour error is reported next to it, to show the step does something. It is expected to be
+  well above 3.
+
+**Limitation, stated before measuring:** the synthetic light model (a black-body white point and a linear intensity
+gain) is also the correction's model. Real camera white balance and tone curves differ, and D6 measures that on the
+device.
+
 ### 13.2 The rich chair template `cantilever_chair_v2`
 
 A new template id. `cantilever_chair` and its tests are unchanged.
@@ -557,3 +577,30 @@ Further cases:
 
 - **Not verifiable without the device** (in the owner's final list): ARKit tracking, the Vision mask,
   `captureHighResolutionFrame`, the auto-shutter thresholds, the guidance prompts, resume with the world map.
+
+## 15. As built: S5d, light-aware texture colour (2026-11-26)
+
+`packages/photo-model/src/fit/texture.ts` (exported):
+- `whitePoint(kelvin)`: a black-body white point, 6500 K = 1.
+- `normaliseColour(rgb, light)`: the frame's white point and intensity gain divided out, to 1000 lm / 6500 K.
+- `chooseTextureFrames(views)`: the face's best-covering frame is the reference; the frames within ±20 % intensity and
+  ±500 K of it are kept.
+- `partColour(samples)`: the light is normalised, samples brighter than 1.5 × the median luminance are dropped, and the
+  per-channel median is taken.
+- `linearToHex`, for the blueprint's `colours` (S3), and `deltaE76`.
+
+Results against the §13.1 S5d targets (`texture.test.ts`, 8 keyframes in two passes, 400–2000 lm, 3000–6500 K, ±2 % noise):
+
+| Target | Result | Met |
+| --- | --- | --- |
+| (i) normalised colour ΔE ≤ 3 | ΔE 0.03 | yes |
+| (ii) texture frames within ±20 % / ±500 K of the reference | frames 0–3 kept, reference 0 | yes |
+| (iii) highlights rejected, ΔE still ≤ 3 | all 24 highlight samples dropped, ΔE 0.02 | yes |
+| (iv) the un-normalised error, reported | mixed set 1.85; pass 2 alone 19.02 raw vs 0.11 normalised | reported |
+
+- **(iv) was predicted wrong.** §13.1 said the un-normalised error would be "well above 3"; on the mixed set it is 1.85,
+  because the raw median falls on the pass-1 frames, half of which are near the reference light.
+- The step's effect shows on the light-shifted pass alone, which the test now asserts (raw > 3, normalised ≤ 3).
+- **Limitation (unchanged):** the synthetic light model is the correction's own model. Real camera white balance and tone
+  curves differ, so D6 measures this on the device. Projecting a part's surface into the frames, to get its samples,
+  comes with the device data (S4R manifests); the test feeds samples directly.
