@@ -868,3 +868,37 @@ undoing the fix: the stale-reply test and the 404 test both fail.
   read.
 - A server-side OBJECT_CAPTURE consent check.
 - The preview, submit and request actions on the card.
+
+## 18. Status after the owner's decisions of 2026-11-26 (openapi option b; paid experiments approved)
+
+Done:
+- `KEYIF_NO_DOTENV=1` and `openapi.json` regenerated with it (61efad3c). Only the skeleton route was added.
+- The server-side OBJECT_CAPTURE check (a210aa28).
+- The S7b review minors (48b6baf1).
+
+**Card actions: not started.** Each needs something that does not exist yet.
+- **Gerçek ölçekte önizle.**
+  - Needs the model on the phone. The route returns only `SkeletonResult`. `fit/blueprint.ts` can already make the GLB.
+  - Proposal: the same stateless route also returns the GLB (or a second stateless route returns it).
+  - The phone needs a GLB viewer: AR Quick Look takes USDZ. This is a mobile design item.
+- **Onaya gönder.**
+  - Needs a stored record that admin review can read. The route stores nothing, by decision.
+  - Storing depth-derived models, and for how long, is a product and privacy decision (CLO). It ties in with the open
+    question of which consent text covers depth processing.
+- **The one request.** "One more photo from the right" needs a finished capture to take one more still. The store refuses to
+  reopen a capture once its manifest exists.
+  - Proposal: a native "append" that reopens a finished capture for exactly the requested view.
+  - "Check the size" can focus the form's size fields.
+
+**Paid experiments (approved 8–12 USD; spent so far 0 USD). Estimates before any run:**
+
+| Experiment | Estimate | Prerequisites |
+| --- | --- | --- |
+| D4b | ≈2–4 USD | S5b-2's prompt, schema and parser (free, can be written now); D3's keyframes of 6 products (the owner's device captures, not taken yet) |
+| D2 | ≈2–6 USD | today's route on a stored scan, run by the worker with the model key |
+| D5 | ≈1–2 USD | fal-ai/sam-3/3d-objects on product photos, comparison only, never shipped |
+
+The model keys are in the root `.env` and in `~/.config/renoda/`. The Company OS runner forbids this session to read
+them, so no paid call can be started from here. Reading their presence only: `ANTHROPIC_API_KEY` is not in the shell.
+
+**Consent text for depth processing: CLO consultation, no code.** `SCAN_FRAMES` (version 1) stays the interim check.
