@@ -4,6 +4,7 @@
  * conditioner) in grey with their names, walls that already hold a run dimmed and picked walls numbered in chain order.
  * Screen readers get the same choice as a button list ("Duvar 2 · 3,00 m").
  */
+import { Info } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -74,13 +75,19 @@ function distanceToSegment(x: number, z: number, seg: WallSegment): number {
 
 const metres = (m: number, lng: string) => `${m.toLocaleString(lng.startsWith('tr') ? 'tr-TR' : 'en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} m`;
 
-export function KitchenPlanPicker({ picks, onToggle }: { picks: KitchenRunWallRef[]; onToggle: (ref: KitchenRunWallRef) => void }) {
+/**
+ * `compact` (CV3-09m 09m1, the storage tool): the legend is one line with an (i) toggle for the full one, and a wall chip reads
+ * "Duvar 1 · 4,00 m" (no chain order: one wardrobe has no sequence to read). Off (the kitchen), nothing changes.
+ */
+export function KitchenPlanPicker({ picks, onToggle, compact = false }: { picks: KitchenRunWallRef[]; onToggle: (ref: KitchenRunWallRef) => void; compact?: boolean }) {
   const { t, i18n } = useTranslation();
   const room = useEditorStore((s) => s.room);
   const scene = useEditorStore(selectSteadyScene);
   const products = useEditorStore((s) => s.products);
   const choices = useWallChoices();
   const hasRunId = useId();
+  const legendId = useId();
+  const [legendOpen, setLegendOpen] = useState(false);
   // Review m1/m2: the SVG's own scale (px per metre), so bands and labels are sized in screen pixels.
   const svg = useRef<SVGSVGElement>(null);
   const [box, setBox] = useState({ width: 0, height: 0 });
@@ -197,12 +204,30 @@ export function KitchenPlanPicker({ picks, onToggle }: { picks: KitchenRunWallRe
         })}
       </svg>
       {/* Review a11y m7: a legend (colour is never the only cue: windows are dashed). */}
-      <ul className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-xs text-ink-700" data-testid="kitchen-plan-legend">
-        <li><span aria-hidden className="mr-1 inline-block h-1 w-4 bg-[#dc2626] align-middle" />{t('editor.kitchen.pick.feature.DOOR')}</li>
-        <li><span aria-hidden className="mr-1 inline-block h-1 w-4 border-t-4 border-dashed border-[#2563eb] align-middle" />{t('editor.kitchen.pick.feature.WINDOW')}</li>
-        <li><span aria-hidden className="mr-1 inline-block size-2.5 bg-[#a8a29e] align-middle" />{t('editor.kitchen.pick.feature.noGo')}</li>
-        <li><span aria-hidden className="mr-1 inline-block h-0 w-4 border-t-[3px] border-dashed border-ink-950 align-middle" />{t('editor.kitchen.pick.feature.hasRun')}</li>
-      </ul>
+      {compact && (
+        <div className="mt-1.5 flex items-center gap-1 text-xs text-ink-700">
+          <span>{t('editor.storage.flow.legendShort')}</span>
+          <button
+            type="button"
+            aria-expanded={legendOpen}
+            aria-controls={legendOpen ? legendId : undefined}
+            aria-label={t('editor.storage.flow.legendToggle')}
+            data-testid="storage-legend-toggle"
+            onClick={() => setLegendOpen((v) => !v)}
+            className="inline-flex size-11 items-center justify-center rounded-full text-ink-700 hover:bg-ink-100"
+          >
+            <Info className="size-4" aria-hidden />
+          </button>
+        </div>
+      )}
+      {(!compact || legendOpen) && (
+        <ul id={legendId} className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-xs text-ink-700" data-testid="kitchen-plan-legend">
+          <li><span aria-hidden className="mr-1 inline-block h-1 w-4 bg-[#dc2626] align-middle" />{t('editor.kitchen.pick.feature.DOOR')}</li>
+          <li><span aria-hidden className="mr-1 inline-block h-1 w-4 border-t-4 border-dashed border-[#2563eb] align-middle" />{t('editor.kitchen.pick.feature.WINDOW')}</li>
+          <li><span aria-hidden className="mr-1 inline-block size-2.5 bg-[#a8a29e] align-middle" />{t('editor.kitchen.pick.feature.noGo')}</li>
+          <li><span aria-hidden className="mr-1 inline-block h-0 w-4 border-t-[3px] border-dashed border-ink-950 align-middle" />{t('editor.kitchen.pick.feature.hasRun')}</li>
+        </ul>
+      )}
       <span id={hasRunId} hidden>
         {t('editor.kitchen.chain.hasRun')}
       </span>
@@ -222,10 +247,12 @@ export function KitchenPlanPicker({ picks, onToggle }: { picks: KitchenRunWallRe
                   c.hasRun && 'border-dashed border-ink-700',
                 )}
               >
-                {c.label}, {metres(c.segment.length, i18n.language)}
+                {c.label}
+                {compact ? ' · ' : ', '}
+                {metres(c.segment.length, i18n.language)}
                 {featuresOf(c).length ? `, ${featuresOf(c).join(', ')}` : ''}
                 {c.hasRun ? `, ${t('editor.kitchen.pick.hasRun')}` : ''}
-                {index >= 0 ? `, ${t('editor.kitchen.pick.order', { n: index + 1 })}` : ''}
+                {index >= 0 && !compact ? `, ${t('editor.kitchen.pick.order', { n: index + 1 })}` : ''}
               </button>
             </li>
           );
