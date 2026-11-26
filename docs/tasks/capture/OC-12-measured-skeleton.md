@@ -56,3 +56,16 @@ tube measurement stay.
 
 Silhouette fitting from photos (S5), Android depth, soft shapes (sofas), the GLB and the vendor UI (S3, later), any
 change on the live server.
+
+## 6. As built: S1 (2026-11-26)
+
+`packages/photo-model/src/fit/` (templates, primitives, fitter, materials; not yet exported from the package index, S3 will). The spec's four
+acceptance cases pass for all three templates (synthetic, ±3 mm noise): with the declared size equal to the truth, size
+error 0 mm, radius error ≤ 0.13 mm, RMS 1.7 mm, 58-116 evaluations, ≤ 140 ms; the declared depth 20 % too large is followed
+back to the points within 0.83 mm and flagged; no points gives the template at the declared size, every face unseen.
+
+**Open (S1b), found by a harder added case (e)**: every axis declared 2 % too large, only the front-left arc seen. Size
+errors width 8.8-15.4, depth 7.7-11.2, height 16.4-17.2 mm (target 1 cm not met; the test guards at 2 cm); the four-leg
+chair's leg radius misses by 2.6 mm; the cantilever chair reports no unseen face there. Cause: the size weight (1 % ≈ 1 cm)
+holds the fit at the declared size below the 3 % flag, even on an axis whose two ends are seen. Fix next: follow the points
+on an axis whose two ends are both covered, and measure the unseen report against the fitted parts' own faces.

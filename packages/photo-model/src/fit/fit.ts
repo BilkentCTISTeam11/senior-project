@@ -1,0 +1,402 @@
+/**
+ * OC-12 S1 — the fitter: a category template's numbers fitted to a declared size and a metric point cloud.
+ *
+ * Cost of a set of numbers (lower is better):
+ *
+ *   E = (1/N) Σ_points fitHuber(distance to the nearest part surface)  +  Σ_axis λ_axis · ((model_axis − declared_axis) / declared_axis)²
+ *
+ * - `fitHuber(d)` is ½d² for d ≤ δ and δ(d − ½δ) beyond, δ = 1 cm, so a stray point pulls no harder than a 1 cm one.
+ * - λ = fitHuber(1 cm) / (1 %)² = 0.5: a model 1 % off the declared size on one axis costs as much as every point lying
+ *   1 cm off its surface.
+ * - The search is a deterministic coordinate search: each number in turn is stepped up, then down, inside its bounds;
+ *   a step that lowers E is kept, a number whose two steps both fail has its step halved, and the search ends when
+ *   every step is below its floor or the evaluation budget is spent. No randomness.
+ *
+ * Following the points instead of the declared size (rule, per axis width/height/depth):
+ *   1. The points' own extent on the axis differs from the declared size by more than 3 %, and
+ *   2. a second fit, with λ on those axes lowered to λ · 1e-4 and started from the points' extent, puts at least 2 % of
+ *      the points on each of the axis's two opposite faces (see `faceCoverage`), and
+ *   3. that second fit explains the points clearly better: its point term is at most half the declared-size fit's.
+ *   Then the axis keeps the lowered λ. λ/100 is not enough: at a 20 % miss the size term's pull (≈ 2λ·0.2/declared)
+ *   still beats the pull of the ~30 % of points on the moved faces (whose Huber slope is capped at δ), and the fit stops
+ *   several centimetres short of the points; at λ · 1e-4 the leftover offset is well under a millimetre.
+ *   Condition 3 is what tells a wrong declared size from a partial view: a 90° arc that sees only the front face of a
+ *   chair's back slab also has a smaller extent than declared, but there the declared size fits the points as well.
+ *
+ * `declaredDisagrees` is set when an axis follows the points, or when the points reach further than the declared size
+ * on an axis by more than 3 % (seen from one side only, a bigger extent is still a contradiction; a smaller one is not).
+ */
+import { MATERIAL_LOOKS } from '@keyif/scene-engine/blueprint';
+import { materialFor, type FitMaterial } from './materials.js';
+import { geometryBounds, outwardNormal, signedDistance, unionBounds, type FitBox, type FitGeometry, type FitVec3 } from './primitives.js';
+import {
+  FIT_SIDES,
+  FIT_SIZE_PARAMS,
+  FIT_TEMPLATES,
+  type FitParams,
+  type FitPart,
+  type FitPartRole,
+  type FitSide,
+  type FitSize,
+  type FitTemplate,
+  type FitTemplateId,
+  type FitTemplateOptions,
+} from './templates.js';
+
+/** The Huber threshold (m). */
+export const FIT_HUBER_DELTA = 0.01;
+/** The size weight: fitHuber(1 cm) / (1 %)² — a 1 % size miss on one axis costs as much as a 1 cm residual on every point. */
+export const FIT_SIZE_WEIGHT = (0.5 * FIT_HUBER_DELTA * FIT_HUBER_DELTA) / (0.01 * 0.01);
+/** The factor λ is lowered by on an axis that follows the points (see the rule above). */
+export const FIT_FOLLOW_POINTS_FACTOR = 1e-4;
+/** The share of disagreement between the points' extent (or the model) and the declared size that counts. */
+export const FIT_DISAGREE_SHARE = 0.03;
+/** A face is unseen when fewer than this share of the points lie on it. */
+export const FIT_UNSEEN_SHARE = 0.02;
+/** A point lies on a face when it is within this of a part's surface whose outward direction there faces that way. */
+export const FIT_FACE_DISTANCE = 0.02;
+/** The second fit must at least halve the point term for an axis to follow the points. */
+export const FIT_FOLLOW_GAIN = 0.5;
+export const FIT_DEFAULT_MAX_EVALUATIONS = 4000;
+/** More points than this are thinned (every k-th point, in order) for the search; RMS and coverage use all. */
+export const FIT_DEFAULT_MAX_SEARCH_POINTS = 3000;
+
+export type FitAxis = keyof FitSize;
+const AXES: readonly FitAxis[] = ['width', 'height', 'depth'];
+const AXIS_COORD: Readonly<Record<FitAxis, 'x' | 'y' | 'z'>> = { width: 'x', height: 'y', depth: 'z' };
+const AXIS_SIDES: Readonly<Record<FitAxis, readonly [FitSide, FitSide]>> = {
+  width: ['left', 'right'],
+  height: ['bottom', 'top'],
+  depth: ['back', 'front'],
+};
+
+export interface FitOptions {
+  /** The evaluation budget over every pass (default 4000). */
+  maxEvaluations?: number;
+  maxSearchPoints?: number;
+  /** Material hints by part id or by part role (an id wins). */
+  materialHints?: Readonly<Record<string, string>>;
+  template?: FitTemplateOptions;
+}
+
+export interface FitInput {
+  declared: FitSize;
+  points?: readonly FitVec3[];
+  opts?: FitOptions;
+}
+
+export interface FitAxisReport {
+  declared: number;
+  fitted: number;
+  /** fitted − declared (m). */
+  difference: number;
+  /** (fitted − declared) / declared. */
+  relative: number;
+  /** The points' own extent on this axis (m), when there are points. */
+  points: number | null;
+  /** (points − declared) / declared, when there are points. */
+  pointsRelative: number | null;
+  /** True when this axis followed the points rather than the declared size. */
+  followsPoints: boolean;
+  /** The λ this axis was fitted with. */
+  weight: number;
+}
+
+export interface FitReportPart {
+  id: string;
+  role: FitPartRole;
+  kind: FitGeometry['kind'];
+  geometry: FitGeometry;
+  sides: readonly FitSide[];
+  /** The part's faces that are in `unseen`: what the template filled in and the label covers. */
+  unseenSides: FitSide[];
+  material: FitMaterial;
+}
+
+export interface FitReport {
+  template: FitTemplateId;
+  params: Record<string, number>;
+  size: Record<FitAxis, FitAxisReport>;
+  bounds: FitBox;
+  pointCount: number;
+  /** Root mean square of the point distances to the nearest part surface (m); null without points. */
+  residualRms: number | null;
+  declaredDisagrees: boolean;
+  /** Share of the points on each face (see `faceCoverage`). */
+  coverage: Record<FitSide, number>;
+  /** Faces with fewer than 2 % of the points on them; with no points, all six. */
+  unseen: FitSide[];
+  parts: FitReportPart[];
+  evaluations: number;
+  maxEvaluations: number;
+}
+
+export function fitHuber(d: number, delta = FIT_HUBER_DELTA): number {
+  const a = Math.abs(d);
+  return a <= delta ? 0.5 * a * a : delta * (a - 0.5 * delta);
+}
+
+/** The index of the nearest part's surface and the distance to it. */
+function nearest(parts: readonly FitPart[], p: FitVec3): { index: number; distance: number } {
+  let index = -1;
+  let distance = Infinity;
+  for (let i = 0; i < parts.length; i++) {
+    const d = Math.abs(signedDistance((parts[i] as FitPart).geometry, p));
+    if (d < distance) {
+      distance = d;
+      index = i;
+    }
+  }
+  return { index, distance };
+}
+
+export function partsBounds(parts: readonly FitPart[]): FitBox {
+  return unionBounds(parts.map((p) => geometryBounds(p.geometry)));
+}
+
+const extentOf = (b: FitBox, axis: FitAxis): number => b.max[AXIS_COORD[axis]] - b.min[AXIS_COORD[axis]];
+
+/** The face a unit direction mostly points to (its largest component; ties go x, then y, then z). */
+export function dominantSide(n: FitVec3): FitSide {
+  const ax = Math.abs(n.x);
+  const ay = Math.abs(n.y);
+  const az = Math.abs(n.z);
+  if (ax >= ay && ax >= az) return n.x < 0 ? 'left' : 'right';
+  if (ay >= az) return n.y < 0 ? 'bottom' : 'top';
+  return n.z < 0 ? 'back' : 'front';
+}
+
+/**
+ * The share of the points on each face of the model. A point is on face F when it lies within 2 cm of its nearest
+ * part's surface and that part's outward direction at the nearest surface point mostly points to F (`dominantSide`):
+ * a box's face normal, or a tube's direction from its centre line to the point. So a chair's back face is the rear of
+ * its back slab, the rear halves of its tubes and so on, not everything within 2 cm of the rear bounding plane (the
+ * front of a thin back slab is there too, and is seen from the front).
+ */
+export function faceCoverage(parts: readonly FitPart[], points: readonly FitVec3[]): Record<FitSide, number> {
+  const counts: Record<FitSide, number> = { front: 0, back: 0, left: 0, right: 0, top: 0, bottom: 0 };
+  for (const p of points) {
+    const { index, distance } = nearest(parts, p);
+    if (index < 0 || distance > FIT_FACE_DISTANCE) continue;
+    counts[dominantSide(outwardNormal((parts[index] as FitPart).geometry, p))] += 1;
+  }
+  const n = points.length;
+  const out = { ...counts };
+  for (const s of FIT_SIDES) out[s] = n === 0 ? 0 : counts[s] / n;
+  return out;
+}
+
+function pointsBounds(points: readonly FitVec3[]): FitBox {
+  return unionBounds(points.map((p) => ({ min: p, max: p })));
+}
+
+function thin(points: readonly FitVec3[], max: number): readonly FitVec3[] {
+  if (points.length <= max) return points;
+  const stride = points.length / max;
+  const out: FitVec3[] = [];
+  for (let i = 0; i < max; i++) out.push(points[Math.floor(i * stride)] as FitVec3);
+  return out;
+}
+
+interface SearchResult {
+  values: number[];
+  cost: number;
+  dataCost: number;
+  evaluations: number;
+}
+
+function toParams(template: FitTemplate, values: readonly number[]): Record<string, number> {
+  const out: Record<string, number> = {};
+  template.params.forEach((s, i) => (out[s.name] = values[i] as number));
+  return out;
+}
+
+function costParts(
+  parts: readonly FitPart[],
+  points: readonly FitVec3[],
+  declared: FitSize,
+  weights: Readonly<Record<FitAxis, number>>,
+): { cost: number; data: number } {
+  let data = 0;
+  for (const p of points) data += fitHuber(nearest(parts, p).distance);
+  data = points.length ? data / points.length : 0;
+  const b = partsBounds(parts);
+  let size = 0;
+  for (const axis of AXES) size += weights[axis] * ((extentOf(b, axis) - declared[axis]) / declared[axis]) ** 2;
+  return { cost: data + size, data };
+}
+
+function search(
+  template: FitTemplate,
+  start: FitParams,
+  points: readonly FitVec3[],
+  declared: FitSize,
+  weights: Readonly<Record<FitAxis, number>>,
+  options: FitTemplateOptions | undefined,
+  budget: number,
+): SearchResult {
+  const specs = template.params;
+  const clampTo = (i: number, v: number) => Math.max((specs[i] as (typeof specs)[number]).min, Math.min((specs[i] as (typeof specs)[number]).max, v));
+  const values = specs.map((s, i) => clampTo(i, start[s.name] ?? (s.min + s.max) / 2));
+  const steps = specs.map((s) => s.step);
+  const evaluate = (v: readonly number[]) => costParts(template.parts(toParams(template, v), options), points, declared, weights);
+  let best = evaluate(values);
+  let evaluations = 1;
+  // Without points the size term alone decides, and the start is already its minimum for the overall size; the other
+  // numbers have no pull either way, so the search would only spend evaluations.
+  if (points.length === 0) return { values, cost: best.cost, dataCost: best.data, evaluations };
+  outer: while (evaluations < budget) {
+    let active = false;
+    for (let i = 0; i < specs.length; i++) {
+      const spec = specs[i] as (typeof specs)[number];
+      const step = steps[i] as number;
+      if (step < spec.minStep) continue;
+      active = true;
+      let moved = false;
+      for (const dir of [1, -1]) {
+        const current = values[i] as number;
+        const candidate = clampTo(i, current + dir * step);
+        if (candidate === current) continue;
+        if (evaluations >= budget) break outer;
+        const trial = values.slice();
+        trial[i] = candidate;
+        const result = evaluate(trial);
+        evaluations += 1;
+        if (result.cost < best.cost) {
+          best = result;
+          values[i] = candidate;
+          moved = true;
+          break;
+        }
+      }
+      if (!moved) steps[i] = step / 2;
+    }
+    if (!active) break;
+  }
+  return { values, cost: best.cost, dataCost: best.data, evaluations };
+}
+
+/** Fits a template to a declared size and (optionally) a metric point cloud in the product's frame. */
+export function fit(templateId: FitTemplateId, input: FitInput): FitReport {
+  const template = FIT_TEMPLATES[templateId];
+  if (!template) throw new Error(`Unknown template ${String(templateId)}`);
+  const { declared } = input;
+  for (const axis of AXES) {
+    if (!(Number.isFinite(declared[axis]) && declared[axis] > 0)) throw new Error(`The declared ${axis} must be a positive number`);
+  }
+  const allPoints = input.points ?? [];
+  if (allPoints.some((p) => !Number.isFinite(p.x) || !Number.isFinite(p.y) || !Number.isFinite(p.z))) {
+    throw new Error('Every point must have finite coordinates');
+  }
+  const opts = input.opts ?? {};
+  const maxEvaluations = Math.max(1, Math.floor(opts.maxEvaluations ?? FIT_DEFAULT_MAX_EVALUATIONS));
+  const searchPoints = thin(allPoints, Math.max(1, Math.floor(opts.maxSearchPoints ?? FIT_DEFAULT_MAX_SEARCH_POINTS)));
+  const templateOptions = opts.template;
+
+  const fullWeights: Record<FitAxis, number> = { width: FIT_SIZE_WEIGHT, height: FIT_SIZE_WEIGHT, depth: FIT_SIZE_WEIGHT };
+  const initial = template.initial(declared);
+  let evaluations = 0;
+  const run = (start: FitParams, weights: Record<FitAxis, number>) => {
+    const result = search(template, start, searchPoints, declared, weights, templateOptions, maxEvaluations - evaluations);
+    evaluations += result.evaluations;
+    return result;
+  };
+
+  // Pass 1: the declared size at full weight.
+  let chosen = run(initial, fullWeights);
+  let weights = fullWeights;
+
+  const ptsBounds = allPoints.length ? pointsBounds(allPoints) : null;
+  const pointsExtent = (axis: FitAxis) => (ptsBounds ? extentOf(ptsBounds, axis) : null);
+  const candidates = ptsBounds
+    ? AXES.filter((axis) => Math.abs((extentOf(ptsBounds, axis) - declared[axis]) / declared[axis]) > FIT_DISAGREE_SHARE)
+    : [];
+
+  if (candidates.length > 0 && evaluations < maxEvaluations) {
+    // Pass 2: the disagreeing axes follow the points, starting from the points' extent.
+    const followWeights = { ...fullWeights };
+    const start: Record<string, number> = { ...initial };
+    for (const axis of candidates) {
+      followWeights[axis] = FIT_SIZE_WEIGHT * FIT_FOLLOW_POINTS_FACTOR;
+      start[FIT_SIZE_PARAMS[axis]] = pointsExtent(axis) as number;
+    }
+    const follow = run(start, followWeights);
+    const coverage = faceCoverage(template.parts(toParams(template, follow.values), templateOptions), allPoints);
+    const covered = candidates.filter((axis) => AXIS_SIDES[axis].every((side) => coverage[side] >= FIT_UNSEEN_SHARE));
+    const better = follow.dataCost <= FIT_FOLLOW_GAIN * chosen.dataCost;
+    if (better && covered.length > 0) {
+      if (covered.length === candidates.length) {
+        chosen = follow;
+        weights = followWeights;
+      } else if (evaluations < maxEvaluations) {
+        // Only some axes qualify: refit with just those following the points.
+        const partial = { ...fullWeights };
+        for (const axis of covered) partial[axis] = FIT_SIZE_WEIGHT * FIT_FOLLOW_POINTS_FACTOR;
+        const startPartial: Record<string, number> = { ...toParams(template, follow.values) };
+        for (const axis of AXES) if (!covered.includes(axis)) startPartial[FIT_SIZE_PARAMS[axis]] = declared[axis];
+        chosen = run(startPartial, partial);
+        weights = partial;
+      }
+    }
+  }
+
+  const params = toParams(template, chosen.values);
+  const parts = template.parts(params, templateOptions);
+  const bounds = partsBounds(parts);
+  const coverage = faceCoverage(parts, allPoints);
+  const unseen = FIT_SIDES.filter((s) => allPoints.length === 0 || coverage[s] < FIT_UNSEEN_SHARE);
+
+  let sq = 0;
+  for (const p of allPoints) sq += nearest(parts, p).distance ** 2;
+  const residualRms = allPoints.length ? Math.sqrt(sq / allPoints.length) : null;
+
+  const size = {} as Record<FitAxis, FitAxisReport>;
+  let declaredDisagrees = false;
+  for (const axis of AXES) {
+    const fitted = extentOf(bounds, axis);
+    const pts = pointsExtent(axis);
+    const pointsRelative = pts === null ? null : (pts - declared[axis]) / declared[axis];
+    const followsPoints = weights[axis] < FIT_SIZE_WEIGHT;
+    if (followsPoints || (pointsRelative !== null && pointsRelative > FIT_DISAGREE_SHARE)) declaredDisagrees = true;
+    size[axis] = {
+      declared: declared[axis],
+      fitted,
+      difference: fitted - declared[axis],
+      relative: (fitted - declared[axis]) / declared[axis],
+      points: pts,
+      pointsRelative,
+      followsPoints,
+      weight: weights[axis],
+    };
+  }
+
+  const hints = opts.materialHints ?? {};
+  const reportParts: FitReportPart[] = parts.map((part) => {
+    const material = materialFor(part.role, hints[part.id] ?? hints[part.role]);
+    if (!(material.preset in MATERIAL_LOOKS)) throw new Error(`Material ${material.preset} is not in the material list`);
+    return {
+      id: part.id,
+      role: part.role,
+      kind: part.geometry.kind,
+      geometry: part.geometry,
+      sides: part.sides,
+      unseenSides: part.sides.filter((s) => unseen.includes(s)),
+      material,
+    };
+  });
+
+  return {
+    template: template.id,
+    params,
+    size,
+    bounds,
+    pointCount: allPoints.length,
+    residualRms,
+    declaredDisagrees,
+    coverage,
+    unseen,
+    parts: reportParts,
+    evaluations,
+    maxEvaluations,
+  };
+}
