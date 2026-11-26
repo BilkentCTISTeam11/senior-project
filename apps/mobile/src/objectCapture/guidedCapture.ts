@@ -2,6 +2,7 @@ import { requireOptionalNativeModule } from 'expo';
 import { Platform } from 'react-native';
 import i18n from '../i18n';
 import { unsupportedError, type ProductCaptureSide, type ProductCaptureSize, type ProductCaptureTemplateId } from './depthCapture';
+import { guidedErrorCode } from './guidedController';
 
 /**
  * OC-12 S4R-5: the live guided capture's bridge (ProductDepthCapture.swift). The native host is full screen; while it is
@@ -49,10 +50,27 @@ function native(): GuidedModule | null {
 
 export function guidedCaptureAvailable(): boolean { return native() !== null; }
 
-/** The native host's button labels and its first line (before JS's engine speaks). */
+/**
+ * The native host's button labels, its first line (before JS's engine speaks) and its own lines while ARKit is stopped
+ * (OC-12 §19): `failed` keeps a `{code}` the host fills with ARKit's code.
+ */
 export function guidedCaptureLabels(): Record<string, string> {
-  return Object.fromEntries((['shutter', 'notShot', 'pause', 'finish', 'cancel', 'pickProduct'] as const)
-    .map((key) => [key, i18n.t(`objectCapture.guided.native.${key}`)]));
+  return Object.fromEntries((['shutter', 'notShot', 'pause', 'finish', 'cancel', 'pickProduct', 'retry', 'interrupted', 'resumed', 'failed'] as const)
+    .map((key) => [key, i18n.t(`objectCapture.guided.native.${key}`, key === 'failed' ? { code: '{code}' } : undefined)]));
+}
+
+/** The codes the native start/resume rejects with (CapabilitiesModule.swift), and the bridge's own. */
+export const GUIDED_ERROR_CODES = ['STORAGE_FAILED', 'STORAGE_FULL', 'INTERRUPTED', 'NOT_READY', 'BUSY', 'CAMERA_DENIED', 'UNSUPPORTED',
+  'NOT_FOUND', 'INVALID_ARGUMENT', 'CAPTURE_FAILED'] as const;
+
+/**
+ * OC-12 §19: the guided screen's own sentence for a failed start or resume, with the code in it (the shared
+ * `objectCapture.errors.*` are the released vendor flow's and are not used here). An unknown code reads as `UNKNOWN`'s.
+ */
+export function guidedCaptureErrorMessage(error: unknown): string {
+  const code = guidedErrorCode(error);
+  const key = (GUIDED_ERROR_CODES as readonly string[]).includes(code) ? code : 'UNKNOWN';
+  return i18n.t(`objectCapture.guided.errors.${key}`, { code });
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -90,7 +108,7 @@ export async function setGuidedNotShot(targets: string[]): Promise<void> {
   await mod.setProductCaptureNotShot(targets);
 }
 
-/** One still; rejects BUSY, NOT_READY, FULL, STORAGE_FAILED or INVALID_ARGUMENT. */
+/** One still; rejects BUSY, NOT_READY, FULL, INVALID_ARGUMENT, STILL_ENCODE_FAILED, STILL_INVALID or STILL_WRITE_FAILED. */
 export async function captureGuidedStill(request: { target: string; role: 'view' | 'closeup'; part: string | null; auto: boolean }): Promise<GuidedStill> {
   const mod = native();
   if (!mod) throw unsupportedError();

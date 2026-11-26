@@ -2740,7 +2740,9 @@
         "hold": "hold still",
         "capturing": "capturing",
         "stored": "stored",
-        "complete": "Plan done: press Finish or take extra frames"
+        "complete": "Plan done: press Finish or take extra frames",
+        "still_failed": "frame not stored ({{code}}); press Shutter to try again",
+        "press_shutter": "ready; press Shutter"
       },
       "native": {
         "shutter": "Shutter",
@@ -2748,7 +2750,25 @@
         "pause": "Pause",
         "finish": "Finish",
         "cancel": "Cancel",
-        "pickProduct": "Tap the product"
+        "pickProduct": "Tap the product",
+        "retry": "Try again",
+        "interrupted": "Camera stopped; it goes on where you left off when it is back",
+        "resumed": "Camera back; you may need to tap the product again",
+        "failed": "Camera error ({{code}}); press Try again"
+      },
+      "retry": "Try again",
+      "errors": {
+        "STORAGE_FAILED": "The capture could not be saved ({{code}}). Make sure the phone has space, then press Try again.",
+        "STORAGE_FULL": "Not enough space on the phone ({{code}}). Free at least 500 MB, then press Try again.",
+        "INTERRUPTED": "The capture was interrupted ({{code}}). Any stored frames are kept; press Try again.",
+        "NOT_READY": "The camera is not ready ({{code}}). Press Try again.",
+        "BUSY": "Another capture or scan is open ({{code}}). Close it, then press Try again.",
+        "CAMERA_DENIED": "No camera permission ({{code}}). Allow it in Settings, then press Try again.",
+        "UNSUPPORTED": "This phone does not support the measured capture ({{code}}).",
+        "NOT_FOUND": "The paused capture was not found ({{code}}). You can start a new one.",
+        "INVALID_ARGUMENT": "The capture's details could not be read ({{code}}). Check the form, then press Try again.",
+        "CAPTURE_FAILED": "The capture could not be opened ({{code}}). Press Try again.",
+        "UNKNOWN": "The capture could not be opened ({{code}}). Press Try again."
       }
     },
     "native": {

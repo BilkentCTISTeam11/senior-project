@@ -2,16 +2,17 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { requireOptionalNativeModule } from 'expo';
 import { fireEvent, render, waitFor } from '@testing-library/react-native';
-import { Redirect } from 'expo-router';
+import { Redirect, router } from 'expo-router';
 import { Platform } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import i18n from '../i18n';
 import { parseProductCaptureDraft } from '../objectCapture/depthCapture';
 import { guidedFormOf, GuidedCaptureScreen } from '../objectCapture/GuidedCaptureScreen';
 import {
-  captureGuidedStill, guidedCaptureLabels, resumeGuidedCapture, startGuidedCapture, subscribeGuidedCapture,
+  captureGuidedStill, GUIDED_ERROR_CODES, guidedCaptureErrorMessage, guidedCaptureLabels, resumeGuidedCapture, startGuidedCapture,
+  subscribeGuidedCapture,
 } from '../objectCapture/guidedCapture';
-import { GuidedController, type GuidedControllerDeps } from '../objectCapture/guidedController';
+import { GuidedController, STILL_FAILED_LINE_MS, type GuidedControllerDeps } from '../objectCapture/guidedController';
 import { currentStep, markDone, markNotShot, NO_PROGRESS, notShotTargets, progressCounts, progressFromDraft } from '../objectCapture/guidedPlan';
 import { HOLD_MS, STORED_PAUSE_MS, type CaptureSignals } from '../objectCapture/guidance';
 import { shotPlan } from '../objectCapture/shotPlan';
@@ -162,6 +163,46 @@ describe('GuidedController', () => {
     expect(deps.onProgress).not.toHaveBeenCalled();
   });
 
+  it('§19: a failed still shows its code, keeps the line over the next signals and never re-fires by itself', async () => {
+    const capture = jest.fn(async (): Promise<unknown> => { throw Object.assign(new Error('STILL_WRITE_FAILED'), { code: 'STILL_WRITE_FAILED' }); });
+    const { controller, deps, tick } = setup(capture);
+    controller.onSignals(ready()); tick(HOLD_MS); controller.onSignals(ready());
+    expect(capture).toHaveBeenCalledTimes(1);
+    await flush();
+    const failed = "Önden: kare kaydedilemedi (STILL_WRITE_FAILED); Deklanşör'e basıp tekrar dene";
+    expect(deps.setLine).toHaveBeenLastCalledWith(failed, '0/9 çekildi, 0 çekilmedi', true);
+    // The next signals (5 a second) do not overwrite it, and every gate held for longer than HOLD_MS fires nothing.
+    for (let i = 0; i < 10; i += 1) { tick(200); controller.onSignals(ready()); }
+    expect(capture).toHaveBeenCalledTimes(1);
+    expect(deps.setLine).toHaveBeenLastCalledWith(failed, expect.any(String), true);
+    // After the line's time the guidance speaks again and asks for the shutter (the auto-shutter stays off).
+    tick(STILL_FAILED_LINE_MS); controller.onSignals(ready()); tick(HOLD_MS * 3); controller.onSignals(ready());
+    expect(deps.setLine).toHaveBeenLastCalledWith("Önden: hazır; Deklanşör'e bas", expect.any(String), true);
+    expect(capture).toHaveBeenCalledTimes(1);
+    // The vendor's press takes it again; a stored still moves on and the auto-shutter is armed for the next step.
+    capture.mockImplementationOnce(async () => ({}));
+    controller.onAction('shutter');
+    expect(capture).toHaveBeenCalledTimes(2);
+    await flush();
+    expect(controller.progress.done).toEqual(['front']);
+    const side = ready({ pose: { azimuth: 90, elevation: 10, distance: 1.12 } });
+    tick(STORED_PAUSE_MS); controller.onSignals(side); controller.onSignals(side); tick(HOLD_MS); controller.onSignals(side);
+    expect(capture).toHaveBeenLastCalledWith({ target: 'side', role: 'view', part: null, auto: true });
+  });
+
+  it('§19: "Çekilmedi" after a failed still arms the auto-shutter for the next step', async () => {
+    const capture = jest.fn(async () => { throw { code: 'NOT_READY' }; });
+    const { controller, deps, tick } = setup(capture);
+    controller.onSignals(ready()); tick(HOLD_MS); controller.onSignals(ready());
+    await flush();
+    expect(deps.setLine).toHaveBeenLastCalledWith(expect.stringContaining('(NOT_READY)'), expect.any(String), true);
+    controller.onAction('notShot');
+    expect(deps.setLine).toHaveBeenLastCalledWith('Sağ yandan: kıpırdama', expect.any(String), true);
+    const side = { pose: { azimuth: 90, elevation: 10, distance: 1.12 } };
+    controller.onSignals(ready(side)); tick(HOLD_MS); controller.onSignals(ready(side));
+    expect(capture).toHaveBeenCalledTimes(2);
+  });
+
   it('"Çekilmedi" skips the current step and sends the not-shot targets', () => {
     const { controller, deps } = setup();
     controller.onSignals(ready());
@@ -213,7 +254,9 @@ describe('the live bridge', () => {
     const form = guidedFormOf({ templateId: 'box_cabinet', width: '', depth: '', height: '', againstWall: false, bottomVisible: true, hints: {} })!;
     await expect(startGuidedCapture('vendor-user-1', form)).resolves.toEqual({ status: 'paused', captureId: CAPTURE_ID, frameCount: 4, endReason: 'paused' });
     expect(native.startProductDepthCapture).toHaveBeenCalledWith('vendor-user-1', guidedCaptureLabels(), form);
-    expect(guidedCaptureLabels()).toEqual({ shutter: 'Deklanşör', notShot: 'Çekilmedi', pause: 'Ara ver', finish: 'Bitir', cancel: 'Vazgeç', pickProduct: 'Ürüne dokun' });
+    expect(guidedCaptureLabels()).toEqual({ shutter: 'Deklanşör', notShot: 'Çekilmedi', pause: 'Ara ver', finish: 'Bitir', cancel: 'Vazgeç', pickProduct: 'Ürüne dokun',
+      retry: 'Tekrar dene', interrupted: 'Kamera durdu; geri gelince kaldığın yerden devam eder',
+      resumed: 'Kamera döndü; ürüne yeniden dokunman gerekebilir', failed: "Kamera hata verdi ({code}); Tekrar dene'ye bas" });
     await resumeGuidedCapture('vendor-user-1', CAPTURE_ID);
     expect(native.startProductDepthCapture).toHaveBeenLastCalledWith('vendor-user-1', expect.any(Object), { resumeCaptureId: CAPTURE_ID });
     native.startProductDepthCapture.mockResolvedValueOnce({ status: 'odd' } as never);
@@ -292,13 +335,67 @@ describe('GuidedCaptureScreen (own route, test stack only)', () => {
     expect(screen.queryByTestId('guided-start')).toBeNull();
   });
 
-  it('shows the shared error sentence when the start fails', async () => {
+  it('shows the guided screen\'s own sentence with the code when the start fails (§19)', async () => {
     process.env.EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE = '1';
     const native = nativeModule();
     native.startProductDepthCapture.mockRejectedValueOnce({ code: 'STORAGE_FULL' });
     jest.mocked(requireOptionalNativeModule).mockReturnValue(native);
     const screen = await wrap();
     await fireEvent.press(screen.getByTestId('guided-start'));
-    await waitFor(() => expect(screen.getByTestId('guided-error').props.children).toBe(i18n.t('objectCapture.errors.storageFull')));
+    await waitFor(() => expect(screen.getByTestId('guided-error').props.children)
+      .toBe("Telefonda yer yetmiyor (STORAGE_FULL). En az 500 MB yer aç, sonra Tekrar dene'ye bas."));
+  });
+
+  describe('§19: no error from the native start or resume takes the vendor off the screen', () => {
+    const codes = [...GUIDED_ERROR_CODES, 'STILL_WRITE_FAILED', 'SOMETHING_NEW'];
+    it.each(codes)('start rejecting %s: the code on screen, "Tekrar dene" starts the same form again', async (code) => {
+      process.env.EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE = '1';
+      const native = nativeModule();
+      native.startProductDepthCapture.mockRejectedValueOnce({ code });
+      jest.mocked(requireOptionalNativeModule).mockReturnValue(native);
+      const screen = await wrap();
+      await waitFor(() => expect(screen.getByTestId('guided-drafts')).toBeTruthy());
+      jest.mocked(Redirect).mockClear();
+      await fireEvent.changeText(screen.getByTestId('guided-size-width'), '80');
+      await fireEvent.changeText(screen.getByTestId('guided-size-depth'), '85');
+      await fireEvent.changeText(screen.getByTestId('guided-size-height'), '100');
+      await fireEvent.press(screen.getByTestId('guided-start'));
+      await waitFor(() => expect(screen.getByTestId('guided-retry')).toBeTruthy());
+      const shown = code === 'SOMETHING_NEW' || code === 'STILL_WRITE_FAILED' ? 'UNKNOWN' : code;
+      expect(screen.getByTestId('guided-error').props.children).toBe(i18n.t(`objectCapture.guided.errors.${shown}`, { code }));
+      expect(screen.getByTestId('guided-error').props.children).toContain(`(${code})`);
+      expect(screen.getByTestId('guided-capture')).toBeTruthy();
+      expect(Redirect).not.toHaveBeenCalled();
+      expect(router.push).not.toHaveBeenCalled(); expect(router.replace).not.toHaveBeenCalled(); expect(router.back).not.toHaveBeenCalled();
+      const first = native.startProductDepthCapture.mock.calls[0];
+      await fireEvent.press(screen.getByTestId('guided-retry'));
+      await waitFor(() => expect(native.startProductDepthCapture).toHaveBeenCalledTimes(2));
+      expect(native.startProductDepthCapture.mock.calls[1]).toEqual(first);
+      await waitFor(() => expect(screen.getByTestId('guided-result')).toBeTruthy());
+      expect(screen.queryByTestId('guided-retry')).toBeNull();
+    });
+    it.each(codes)('resume rejecting %s: the code on screen, "Tekrar dene" resumes the same draft', async (code) => {
+      process.env.EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE = '1';
+      const native = nativeModule();
+      native.startProductDepthCapture.mockRejectedValueOnce({ code });
+      jest.mocked(requireOptionalNativeModule).mockReturnValue(native);
+      const screen = await wrap();
+      await waitFor(() => expect(screen.getByTestId('guided-drafts')).toBeTruthy());
+      jest.mocked(Redirect).mockClear();
+      await fireEvent.press(screen.getByTestId(`guided-resume-${CAPTURE_ID}`));
+      await waitFor(() => expect(screen.getByTestId('guided-retry')).toBeTruthy());
+      expect(screen.getByTestId('guided-error').props.children).toContain(`(${code})`);
+      expect(Redirect).not.toHaveBeenCalled();
+      expect(router.push).not.toHaveBeenCalled(); expect(router.replace).not.toHaveBeenCalled(); expect(router.back).not.toHaveBeenCalled();
+      await fireEvent.press(screen.getByTestId('guided-retry'));
+      await waitFor(() => expect(native.startProductDepthCapture).toHaveBeenCalledTimes(2));
+      expect(native.startProductDepthCapture).toHaveBeenLastCalledWith('vendor-user-1', expect.any(Object), expect.objectContaining({ resumeCaptureId: CAPTURE_ID }));
+    });
+    it('has a sentence with the code for every native code, and an unknown one', () => {
+      for (const code of GUIDED_ERROR_CODES) expect(guidedCaptureErrorMessage({ code })).toContain(`(${code})`);
+      expect(guidedCaptureErrorMessage({ code: 'NEW_CODE' })).toBe("Çekim açılamadı (NEW_CODE). Tekrar dene'ye bas.");
+      expect(guidedCaptureErrorMessage(new Error('x'))).toBe("Çekim açılamadı (UNKNOWN). Tekrar dene'ye bas.");
+      expect(guidedCaptureErrorMessage({ code: 'lower case words' })).toContain('(UNKNOWN)');
+    });
   });
 });

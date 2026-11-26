@@ -15,12 +15,11 @@ import {
   type ProductCaptureTemplateId,
 } from './depthCapture';
 import {
-  captureGuidedStill, guidedCaptureAvailable, resumeGuidedCapture, setGuidedLine, setGuidedNotShot, startGuidedCapture,
-  subscribeGuidedCapture, type GuidedCaptureForm, type GuidedCaptureResult,
+  captureGuidedStill, guidedCaptureAvailable, guidedCaptureErrorMessage, resumeGuidedCapture, setGuidedLine, setGuidedNotShot,
+  startGuidedCapture, subscribeGuidedCapture, type GuidedCaptureForm, type GuidedCaptureResult,
 } from './guidedCapture';
 import { GuidedController } from './guidedController';
 import { NO_PROGRESS, progressFromDraft, type PlanProgress } from './guidedPlan';
-import { objectCaptureErrorMessage } from './objectCapture';
 import { materialParts, shotPlan } from './shotPlan';
 import { SkeletonResultCard } from './SkeletonResultCard';
 import { GlbPreview } from './GlbPreview';
@@ -39,6 +38,9 @@ import { runningSkeleton, singleRequest, type SkeletonResult } from './skeletonR
  * The card's preview opens the fitted model (`GlbPreview`, from `?model=glb`); its one photo request appends one more
  * still to the measured capture (`prepareProductDepthAppend`, then a resume) and measures again. No submit yet (the CLO's
  * NO-GO on storage: docs/tasks/capture/OC-12-clo-opinion.md).
+ *
+ * OC-12 §19 (device test 1): no error takes the vendor off this screen. A failed start or resume shows its own sentence
+ * with the native code and "Tekrar dene", which launches the same capture again (the same form, or the same draft).
  */
 
 export type GuidedFormInput = {
@@ -94,6 +96,9 @@ export function GuidedCaptureScreen() {
   const [model, setModel] = useState<Uint8Array | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
   const appending = useRef(false);
+  // The last launch, for "Tekrar dene" after a failure (§19).
+  const lastRun = useRef<{ running: Running; launch: () => Promise<GuidedCaptureResult> } | null>(null);
+  const [canRetry, setCanRetry] = useState(false);
   const [submitLine, setSubmitLine] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const mounted = useRef(true);
@@ -127,7 +132,8 @@ export function GuidedCaptureScreen() {
 
   const run = async (running: Running, launch: () => Promise<GuidedCaptureResult>) => {
     if (busy) return;
-    setBusy(true); setError(null); setResult(null); setSkeleton(null); setSkeletonError(null); setMeasured(null); setModel(null); setPreviewOpen(false);
+    lastRun.current = { running, launch };
+    setBusy(true); setError(null); setCanRetry(false); setResult(null); setSkeleton(null); setSkeletonError(null); setMeasured(null); setModel(null); setPreviewOpen(false);
     measurement.current += 1;
     const controller = new GuidedController(shotPlan(running.templateId), running.progress, {
       t: (key, options) => t(key, options), hints: running.hints, now: () => Date.now(),
@@ -142,7 +148,7 @@ export function GuidedCaptureScreen() {
         : t(`objectCapture.guided.result.${outcome.status}`, { count: outcome.frameCount }));
       if (outcome.status === 'finished') void measure(outcome.captureId);
     } catch (failure) {
-      if (mounted.current) setError(objectCaptureErrorMessage(failure));
+      if (mounted.current) { setError(guidedCaptureErrorMessage(failure)); setCanRetry(true); }
     } finally {
       unsubscribe();
       if (mounted.current) { setBusy(false); void refresh(); }
@@ -202,6 +208,10 @@ export function GuidedCaptureScreen() {
     const plan = shotPlan(draft.templateId);
     void run({ templateId: draft.templateId, progress: progressFromDraft(plan, draft.frames, draft.notShot), hints: draft.materialHints },
       () => resumeGuidedCapture(ownerKey, entry.captureId));
+  };
+  const retry = () => {
+    const last = lastRun.current;
+    if (last) void run(last.running, last.launch);
   };
   const remove = async (entry: ProductCaptureEntry) => {
     if (!ownerKey) return;
@@ -267,6 +277,7 @@ export function GuidedCaptureScreen() {
       {skeletonError && <ErrorText testID="skeleton-error" style={{ color: colors.danger }}>{skeletonError}</ErrorText>}
       {submitLine && <Text testID="skeleton-submit-line" maxFontSizeMultiplier={MAX_FONT_SCALE}>{submitLine}</Text>}
       <ErrorText testID="guided-error" style={{ color: colors.danger }}>{error}</ErrorText>
+      {error && canRetry && <Button testID="guided-retry" variant="secondary" disabled={busy} onPress={retry}>{t('objectCapture.guided.retry')}</Button>}
     </View>
   </Screen>;
 }

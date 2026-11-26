@@ -2732,7 +2732,9 @@
         "hold": "kıpırdama",
         "capturing": "çekiliyor",
         "stored": "kaydedildi",
-        "complete": "Plan tamam: Bitir'e bas ya da ek kare çek"
+        "complete": "Plan tamam: Bitir'e bas ya da ek kare çek",
+        "still_failed": "kare kaydedilemedi ({{code}}); Deklanşör'e basıp tekrar dene",
+        "press_shutter": "hazır; Deklanşör'e bas"
       },
       "native": {
         "shutter": "Deklanşör",
@@ -2740,7 +2742,25 @@
         "pause": "Ara ver",
         "finish": "Bitir",
         "cancel": "Vazgeç",
-        "pickProduct": "Ürüne dokun"
+        "pickProduct": "Ürüne dokun",
+        "retry": "Tekrar dene",
+        "interrupted": "Kamera durdu; geri gelince kaldığın yerden devam eder",
+        "resumed": "Kamera döndü; ürüne yeniden dokunman gerekebilir",
+        "failed": "Kamera hata verdi ({{code}}); Tekrar dene'ye bas"
+      },
+      "retry": "Tekrar dene",
+      "errors": {
+        "STORAGE_FAILED": "Çekim kaydedilemedi ({{code}}). Telefonda yer olduğundan emin ol, sonra Tekrar dene'ye bas.",
+        "STORAGE_FULL": "Telefonda yer yetmiyor ({{code}}). En az 500 MB yer aç, sonra Tekrar dene'ye bas.",
+        "INTERRUPTED": "Çekim kesildi ({{code}}). Kaydedilen kare varsa duruyor; Tekrar dene'ye bas.",
+        "NOT_READY": "Kamera hazır değil ({{code}}). Tekrar dene'ye bas.",
+        "BUSY": "Başka bir çekim ya da tarama açık ({{code}}). Onu kapat, sonra Tekrar dene'ye bas.",
+        "CAMERA_DENIED": "Kamera izni yok ({{code}}). Ayarlar'dan izin ver, sonra Tekrar dene'ye bas.",
+        "UNSUPPORTED": "Bu telefon ölçülü çekimi desteklemiyor ({{code}}).",
+        "NOT_FOUND": "Ara verilen çekim bulunamadı ({{code}}). Yeni bir çekime başlayabilirsin.",
+        "INVALID_ARGUMENT": "Çekim bilgileri okunamadı ({{code}}). Formu kontrol et, sonra Tekrar dene'ye bas.",
+        "CAPTURE_FAILED": "Çekim açılamadı ({{code}}). Tekrar dene'ye bas.",
+        "UNKNOWN": "Çekim açılamadı ({{code}}). Tekrar dene'ye bas."
       }
     },
     "native": {

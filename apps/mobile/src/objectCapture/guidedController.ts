@@ -20,8 +20,25 @@ export type GuidedControllerDeps = {
   hints: Readonly<Record<string, string>>;
 };
 
+const CODE = /^[A-Z][A-Z0-9_]{0,31}$/;
+
+/** A rejection's code: its `code` when it is one (an upper-case word), else `fallback`. */
+export function guidedErrorCode(error: unknown, fallback = 'UNKNOWN'): string {
+  const code = typeof error === 'object' && error !== null && 'code' in error ? (error as { code: unknown }).code : null;
+  return typeof code === 'string' && CODE.test(code) ? code : fallback;
+}
+
+/** OC-12 §19: a failed still's line (with its code) stays this long before the guidance speaks again (ms). */
+export const STILL_FAILED_LINE_MS = 4000;
+
 export class GuidedController {
   private state: ShutterState = SHUTTER_START;
+  /**
+   * OC-12 §19: the last failed still. Its line stays for STILL_FAILED_LINE_MS; the auto-shutter stays off until the
+   * vendor presses the shutter or the step changes, so a failing still is never retried in a loop.
+   */
+  private failure: { code: string; until: number } | null = null;
+  private autoDisarmed = false;
   private sizeAccepted = false;
   private lastPrompt: PromptKey | null = null;
   private lastSent = '';
@@ -32,14 +49,18 @@ export class GuidedController {
   get shutterState(): ShutterState { return this.state; }
 
   /** The line for a step and prompt: what to shoot, then what to do. */
-  line(step: ShotStep | null, prompt: PromptKey | 'complete'): string {
+  line(step: ShotStep | null, prompt: PromptKey | 'complete' | 'still_failed' | 'press_shutter', code = ''): string {
     const { t } = this.deps;
+    if (!step && prompt === 'still_failed') return t('objectCapture.guided.prompts.still_failed', { code });
     if (!step || prompt === 'complete') return t('objectCapture.guided.prompts.complete');
     const what = step.part
       ? t('objectCapture.guided.material', { part: t(`objectCapture.guided.parts.${step.part}`), hint: this.deps.hints[step.part] ?? t('objectCapture.guided.noHint') })
       : t(`objectCapture.guided.steps.${step.target}`);
-    return `${what}: ${t(`objectCapture.guided.prompts.${prompt}`)}`;
+    return `${what}: ${t(`objectCapture.guided.prompts.${prompt}`, { code })}`;
   }
+
+  /** A new step (stored or not shot): the auto-shutter is armed again. */
+  private stepChanged(): void { this.autoDisarmed = false; this.failure = null; }
 
   private send(line: string): void {
     const counts = progressCounts(this.plan, this.progressValue);
@@ -57,11 +78,18 @@ export class GuidedController {
     const step = currentStep(this.plan, this.progressValue);
     if (!step) { this.lastPrompt = null; this.send(this.line(null, 'complete')); return; }
     const guidance = guide(step, signals, this.sizeAccepted);
-    const next = shutter(this.state, { type: 'signals', ready: guidance.ready, now: this.deps.now() });
+    const now = this.deps.now();
+    // With the auto-shutter off after a failed still, every gate passing never starts the hold.
+    const next = shutter(this.state, { type: 'signals', ready: guidance.ready && !this.autoDisarmed, now });
     this.state = next.state;
     if (next.fire) this.fire(step, next.fire.auto);
     this.lastPrompt = guidance.prompt;
-    this.send(this.line(step, promptFor(guidance, this.state)));
+    if (this.failure && now < this.failure.until && this.state.phase !== 'capturing') {
+      this.send(this.line(step, 'still_failed', this.failure.code));
+      return;
+    }
+    const prompt = promptFor(guidance, this.state);
+    this.send(this.line(step, this.autoDisarmed && prompt === 'hold' && guidance.ready ? 'press_shutter' : prompt));
   }
 
   onAction(action: GuidedAction): void {
@@ -71,6 +99,7 @@ export class GuidedController {
       if (!step || this.state.phase === 'capturing') return;
       this.progressValue = markNotShot(this.progressValue, step);
       this.state = SHUTTER_START;
+      this.stepChanged();
       this.deps.onProgress(this.progressValue);
       void this.deps.setNotShot(notShotTargets(this.plan, this.progressValue)).catch(() => undefined);
       this.send(this.line(currentStep(this.plan, this.progressValue), 'hold'));
@@ -80,7 +109,12 @@ export class GuidedController {
     if (this.lastPrompt === 'size_check') { this.sizeAccepted = true; return; }
     const next = shutter(this.state, { type: 'manual', now: this.deps.now() });
     this.state = next.state;
-    if (next.fire) this.fire(step, false);
+    if (next.fire) {
+      // The vendor's own press answers the failed still: its line goes and the auto-shutter is armed again.
+      this.failure = null;
+      this.autoDisarmed = false;
+      this.fire(step, false);
+    }
   }
 
   /** One still; a plan step is done when it is stored. Without a step (plan through) it is a `manual` view. */
@@ -88,12 +122,19 @@ export class GuidedController {
     const request = step ? { target: step.target, role: step.role, part: step.part, auto } : { target: 'manual', role: 'view' as const, part: null, auto };
     this.deps.capture(request).then(() => {
       this.state = shutter(this.state, { type: 'stored', now: this.deps.now() }).state;
+      this.stepChanged();
       if (step) {
         this.progressValue = markDone(this.progressValue, step);
         this.deps.onProgress(this.progressValue);
       }
-    }, () => {
-      this.state = shutter(this.state, { type: 'failed', now: this.deps.now() }).state;
+    }, (error: unknown) => {
+      // OC-12 §19: the capture goes on; the line shows the reason's code and the auto-shutter waits for the vendor.
+      const now = this.deps.now();
+      this.state = shutter(this.state, { type: 'failed', now }).state;
+      const code = guidedErrorCode(error, 'CAPTURE_FAILED');
+      this.failure = { code, until: now + STILL_FAILED_LINE_MS };
+      this.autoDisarmed = true;
+      this.send(this.line(currentStep(this.plan, this.progressValue), 'still_failed', code));
     });
   }
 }
