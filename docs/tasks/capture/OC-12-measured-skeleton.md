@@ -277,3 +277,89 @@ back shapes, and the scan's swollen chrome.
 - The fit must start from the structure Claude picks (S5b-2, paid in D4b), and the thickness must come from photo
   boundaries (S5c).
 - No vendor-facing step uses the fit until a recorded chair fits under 5 mm RMS.
+
+## 12. Capture design v1 (owner 2026-11-26, supersedes the capture parts of §10 where they differ)
+
+Apple Object Capture's model is no longer used. The product model is built only from photos, sizes and materials (the
+OC-12 engine). The capture is our own guided camera on iOS (ARKit); Android comes later. Evidence is in the session
+report of 2026-11-26 (mobile research, sources there). Unsourced numbers are marked *assumption*.
+
+### 12.1 Flow (iOS v1)
+
+1. **Product and category.**
+   - The category comes from the product's catalogue record, and the vendor confirms it with one tap. No on-device
+     classifier: neither Apple's nor Google's taxonomy has our furniture classes.
+   - The category picks the template and the shot plan.
+   - The form asks: W×D×H if known, against a wall, bottom visible, a material hint per part.
+2. **Device and consent.**
+   - A LiDAR iPhone uses depth. Without LiDAR, ARKit's world tracking is still metric, but the typed size becomes
+     mandatory.
+   - No card or A4 reference: it scales only its own plane.
+   - The OBJECT_CAPTURE consent comes first (a draft text; test stack only).
+3. **The product box.**
+   - The floor plane comes from ARKit plane detection, and a raycast from the vendor's tap finds the product.
+   - Apple Vision's `VNGenerateForegroundInstanceMaskRequest` (iOS 17) gives the product mask on stills or about 2 Hz
+     preview frames.
+   - The mask's high-confidence LiDAR points above the floor give the 3D box and its size. A size more than 3 % off the
+     declared size is asked about at once.
+   - Thin parts (15–25 mm) are not measured by LiDAR; their thickness comes from the photos (S5c).
+4. **Shot plan per category, in the product's frame.** The target views are relative to the box: azimuth from the
+   product's front axis, elevation and distance.
+   - `cantilever_chair` / `four_leg_chair`: front, side profile, front-left three-quarter, seat top, plus close-ups of a
+     tube joint and a runner or leg foot.
+   - `box_cabinet`: front, side, top, plus a close-up of a door or handle.
+   - Not 360°: only the views the engine needs.
+5. **Guidance.**
+   - Each step re-finds the box centre from the current frame (the floor, the LiDAR cluster, the mask centre). Guidance
+     compares azimuth, elevation and distance to the product, not the absolute pose.
+   - This change came from the mobile engineering review. ARKit drift is about 2 cm for a 45° move but 12.8–15.4 cm when
+     the phone is lowered while the view changes (arXiv 2109.14757), larger than the ±10 cm target.
+   - Prompts: "biraz geri", "sağa", "telefonu alçalt", "eğ".
+6. **Auto-shutter.** A state machine: `ready → all gates held for N ms → capturing → stored → next target`. A new capture
+   never starts before the previous one ends.
+   - The gates: tracking `normal`; angular rate below a limit; exposure and ARKit light within range; the mask wholly
+     inside the frame with a margin; Laplacian sharpness above a threshold; the view within the target's azimuth,
+     elevation and distance tolerances. All thresholds are *assumptions* to be set in D6.
+   - Stills come from `ARSession.captureHighResolutionFrame` (iOS 16+, about 12 MP, one at a time; the pose comes with the
+     frame). A manual shutter is also there.
+7. **"Not shot".** An unreachable view (tight space, against a wall) is marked and skipped. The engine closes that side
+   with the template and labels it (`unseenEnds`).
+8. **Materials.** One close-up per part plus the vendor's hint. The AI picks from the material list (the call comes in S5b-2).
+9. **Turning the product by hand** waits for version 2.
+
+### 12.2 Feasibility
+
+| Item | iOS v1 | Android | Limitation |
+| --- | --- | --- | --- |
+| Segmentation | Vision foreground mask (iOS 17+) | ML Kit subject segmentation is beta, stills only, about 200 ms | Apple calls the mask resource-intensive |
+| Size | LiDAR about ±1 cm on sides > 10 cm (Luetzenburg 2021) | Depth API on > 85 % of active devices, mostly depth from motion | Detection limit about 5 cm; thin parts come from photos |
+| Guidance precision | relative to the product (12.1.5) | same | No published ±10°/±10 cm figure; D4-pose measures it |
+| High-res stills in AR | `captureHighResolutionFrame` | high-end devices only (shared camera, 640×480 default) | One capture in flight; forum reports of an error when depth is requested and a shutter sound |
+| Chrome, glass, black, thin | weak depth | weak | The engine uses photos and the template; D3c measures the share of good depth |
+| Integration | our Swift ARKit view in the Expo module | Kotlin ARCore view, later | A second AVCaptureSession takes the camera from ARKit |
+
+### 12.3 Manifest v2 (the written contract between the Swift writer and the TS reader)
+
+The same JSON is checked by `apps/mobile/src/objectCapture/depthCapture.ts` on the phone and by
+`packages/photo-model/src/fit/capture.ts` (S4R-1) on the server, both against one shared fixture.
+- `schemaVersion: 2`, `captureId`, `createdAt`, `templateId`.
+- `declared {width, depth, height} | null`, `againstWall`, `bottomVisible`, `materialHints {part: hint}`.
+- `declaredUnseen: side[]`.
+- `box {centre, size, yaw, floorY} | null`.
+- `frames[]`, each with:
+  - `index`, `role` (`view` | `closeup`), and `target` (`front` | `side` | `three_quarter` | `seat_top` | `top` |
+    `closeup_joint` | `closeup_foot` | `closeup_detail` | `manual`);
+  - `image {file, width, height}` (the high-res still);
+  - `depth {file, width, height} | null` and `confidence {file} | null`;
+  - `mask {file, width, height} | null`;
+  - `intrinsics [fx, fy, cx, cy]` in the image's pixels, `transform` (16 numbers, column-major camera to world);
+  - `light {ambientIntensity, colorTemperature} | null`, `exposure {durationS, offsetEV} | null`, `sharpness`,
+    `timestamp`, `auto` (true when taken by the auto-shutter).
+
+### 12.4 The quality rule added from the data-quality review
+
+- A fit whose parameter sits on its bound (`boundSaturated` in the report) is "template does not match", and it is never
+  shown to a vendor.
+- The recorded-input result is reported with three metrics on the same fixture and commit, before and after a change:
+  (a) point-to-surface RMS and median (mm); (b) the per-axis difference from the declared size; and, once D1's tape
+  measurements exist, (c) the per-axis error against the tape.
