@@ -22,10 +22,13 @@ export function ChipRadios<T extends string>({
   value,
   options,
   onChange,
+  hideReasons = false,
 }: {
   /** The group's own name; omit it when a visible text names it (`labelledBy`) or a fieldset's legend does (review m5). */
   label?: string;
   labelledBy?: string;
+  /** 09m2: a disabled chip stays disabled but its reason is not written under it (the caller says it once, for all of them). */
+  hideReasons?: boolean;
   value: T | null;
   options: { value: T; label: ReactNode; disabled?: string | null }[];
   onChange: (value: T) => void;
@@ -59,7 +62,7 @@ export function ChipRadios<T extends string>({
             aria-checked={value === o.value}
             disabled={!!o.disabled}
             tabIndex={index === stop ? 0 : -1}
-            aria-describedby={o.disabled ? `${id}-${o.value}` : undefined}
+            aria-describedby={o.disabled && !hideReasons ? `${id}-${o.value}` : undefined}
             onClick={() => onChange(o.value)}
             onKeyDown={(e) => onKey(e, index)}
             className={cn(
@@ -69,7 +72,7 @@ export function ChipRadios<T extends string>({
           >
             {o.label}
           </button>
-          {o.disabled && (
+          {o.disabled && !hideReasons && (
             <span id={`${id}-${o.value}`} className="w-full text-xs text-ink-700">
               {o.disabled}
             </span>
