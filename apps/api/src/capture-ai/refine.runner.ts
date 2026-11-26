@@ -14,7 +14,7 @@ import { CaptureJudgeService, JUDGE_REVIEW_READER, type JudgeReviewReader } from
 import { judgeCallTimeoutMs, judgeEvidence, judgeFailureOf, judgeGate, sizeMm } from './judge-rules';
 import {
   finalShaOf, judgeReserveMicroUsd, judgeWorstCaseMicroUsd, needsTwoVotes, pendingSecondVote, REFINE_PLAN_VERSION, refineCap, refinePlan, refineWorstCaseMicroUsd,
-  replacedParts, runModeOf, stepVerdict, t3StepAffordable, triedKeys,
+  planningOf, replacedParts, runModeOf, stepVerdict, t3StepAffordable, triedKeys,
   type RefineEndReason, type RefinePlan,
   type RefineSettings,
 } from './refine-plan';
@@ -309,7 +309,9 @@ export class CaptureRefineRunner implements OnApplicationBootstrap, OnModuleDest
     if (run.applySteps >= settings.maxSteps) return this.finish(run, 'MAX_STEPS');
     const tried = triedKeys(steps);
     const prepare = steps.find((s) => s.kind === 'PREPARE')?.result as { closedSide?: string | null } | undefined;
-    const { plan } = refinePlan(source.answer as RefineAnswer, { tiers: settings.tiers, tried, closedSide: prepare?.closedSide ?? null, replaced: replacedParts(steps) });
+    const { plan, refused } = refinePlan(source.answer as RefineAnswer, { tiers: settings.tiers, tried, closedSide: prepare?.closedSide ?? null, replaced: replacedParts(steps) });
+    // E: what this look's findings became, kept on the look (FINALISE tells "found, none fixable" from "nothing found" by it).
+    if (!(await this.store.recordPlanning(run, source.n, planningOf(plan, refused)))) return 'lost';
     if (!plan) return this.finish(run, 'NOTHING_TO_FIX');
     if (plan.tier === 'T3') {
       // Both looks of a T3 step and the judgement's reserve must fit under the scan's cap before it is planned.

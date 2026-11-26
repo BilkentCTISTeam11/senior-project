@@ -23,7 +23,7 @@ vi.mock('./convert.js', () => ({
   ConversionError: class extends Error { code: string; constructor(message: string, code = 'CONVERSION_FAILED') { super(message); this.code = code; } },
   glbToUsdz: mocks.glbToUsdz, fullGlbObjectKey: (id: string) => `full/${id}`, mobileGlbObjectKey: (id: string) => `mobile/${id}`, usdzObjectKey: (id: string) => `usdz/${id}`,
 }));
-import { handleRefineJob, refineRawCode } from './refine-jobs.js';
+import { handleRefineJob, refineRawCode, unfixedFindings } from './refine-jobs.js';
 
 const RUN = '11111111-2222-4333-8444-555555555555';
 const NONCE = '11111111-2222-4333-8444-666666666666';
@@ -134,6 +134,25 @@ describe('refine-finalise', () => {
     expect(update).toMatchObject({ status: 'REJECTED', rejectionReason: expect.stringContaining('REFINE_AI_OFF') });
     expect(metadata).toMatchObject({ state: 'REJECTED', rejectionCode: 'REFINE_AI_OFF', refine: { state: 'RAW', reason: 'AI_OFF', ops: [] } });
     expect(mocks.putObject).not.toHaveBeenCalled();
+  });
+  it('E (2026-11-26): the faults the last look named that nothing fixed are kept with the raw state (codes only)', async () => {
+    const planning = { version: 'planning-v1', tier: null, planned: [], refused: [{ findingId: 'f1', reason: 'ALREADY_TRIED' }, { findingId: 'f2', reason: 'LOW_CONFIDENCE' }] };
+    mocks.refineWork.mockResolvedValue(work({ worker_kind: 'FINALISE', final_sha256: sha256(root), end_reason: 'NOTHING_TO_FIX' }, [
+      { n: 1, kind: 'INSPECT', in_sha256: sha256(c0), out_sha256: null, plan: planning, verdict: 'NONE' },
+      { n: 2, kind: 'APPLY', in_sha256: sha256(c0), out_sha256: null, plan, verdict: 'REJECTED' },
+    ]));
+    await handleRefineJob({ type: 'refine-finalise', runId: RUN, nonce: NONCE }, log as never);
+    expect(mocks.finishRefine.mock.calls[0]![3]).toMatchObject({ refine: { state: 'RAW', reason: 'NOTHING_TO_FIX',
+      unfixed: [{ findingId: 'f1', reason: 'ALREADY_TRIED' }, { findingId: 'f2', reason: 'LOW_CONFIDENCE' }] } });
+  });
+  it('unfixedFindings reads only the look at the accepted candidate, and only a planning-v1 record', () => {
+    const look = (n: number, sha: string, refused: unknown) => ({ n, kind: 'INSPECT', in_sha256: sha, plan: { version: 'planning-v1', refused } });
+    const run = { accepted_sha256: 'c1' };
+    expect(unfixedFindings(run, [look(1, 'c0', [{ findingId: 'f1', reason: 'X' }]), look(3, 'c1', [{ findingId: 'f2', reason: 'NO_OP_FOR_FINDING' }])]))
+      .toEqual([{ findingId: 'f2', reason: 'NO_OP_FOR_FINDING' }]);
+    expect(unfixedFindings(run, [{ n: 3, kind: 'INSPECT', in_sha256: 'c1', plan: null }])).toEqual([]);
+    expect(unfixedFindings(run, [{ n: 3, kind: 'INSPECT', in_sha256: 'c1', plan: { version: 'plan-v2', refused: [{ findingId: 'f1', reason: 'X' }] } }])).toEqual([]);
+    expect(unfixedFindings(run, [look(3, 'c1', [{ findingId: 7, reason: 'X' }, { findingId: 'f3', reason: 'TIER_OFF' }])])).toEqual([{ findingId: 'f3', reason: 'TIER_OFF' }]);
   });
   it('a changed model: the child in review with its files and the summary of what was fixed', async () => {
     mocks.refineWork.mockResolvedValue(work({ worker_kind: 'FINALISE', final_sha256: sha256(c1), accepted_sha256: sha256(c1) }));

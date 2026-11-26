@@ -55,6 +55,20 @@ export interface PlannedOp {
   material?: 'metal_chrome' | 'scan';
 }
 export interface RefinePlan { version: typeof REFINE_PLAN_VERSION; tier: RefineTier; ops: PlannedOp[] }
+/**
+ * E (2026-11-26, the owner's partial scan): what the planner made of one INSPECT's findings, kept on that INSPECT step (its
+ * `plan` column, which a look does not use otherwise). Written each time the run plans from that look (the last one stays);
+ * the worker's FINALISE reads it to tell "nothing found" from "found, but none could be fixed", the admin sees the reasons.
+ */
+export const REFINE_PLANNING_VERSION = 'planning-v1';
+export interface RefinePlanning {
+  version: typeof REFINE_PLANNING_VERSION;
+  tier: RefineTier | null;
+  planned: string[];
+  refused: { findingId: string; reason: PlanRefusal }[];
+}
+export const planningOf = (plan: RefinePlan | null, refused: RefinePlanning['refused']): RefinePlanning =>
+  ({ version: REFINE_PLANNING_VERSION, tier: plan?.tier ?? null, planned: plan ? plan.ops.map((op) => op.findingId) : [], refused: [...refused] });
 
 /** Why a finding became no operation (recorded with the step, for the admin). */
 export type PlanRefusal = 'NO_OP_FOR_FINDING' | 'NO_FRAME' | 'LOW_CONFIDENCE' | 'TIER_OFF' | 'ON_SUSPECT_SIDE' | 'ALREADY_TRIED' | 'STEP_FULL' | 'NOT_A_SIDE'
@@ -126,8 +140,9 @@ export const regionsPinBox = (regions: readonly { view: JudgeView }[]): boolean 
  * planned. A T1 finding becomes an operation when its (code, part, action) is a T1 row, its confidence is HIGH or MEDIUM, it
  * cites a frame (except the floor), it was not already tried, and none of its regions is on the suspected closed side (07e;
  * `TURNED`: the side is unknown in this frame, so every regioned op is refused); a floor or wall slab goes alone in its step.
- * A T3 finding (`replace_tube`) needs, in addition, the tier switched on, HIGH confidence, a T3 product kind and part, a round
- * tube, regions in two views along different axes, and fewer than 6 parts replaced in the run so far (`replaced`). At most 4
+ * A T3 finding (`replace_tube`) needs, in addition, the tier switched on, HIGH or MEDIUM confidence (2026-11-26, owner: on
+ * his partial scan the chrome tubes came MEDIUM and were never tried; a LOW one is still refused, and the two votes of R6.3 and
+ * tube.py's own checks of the swelling and the sound part guard a MEDIUM one), a T3 product kind and part, a round tube, regions in two views along different axes, and fewer than 6 parts replaced in the run so far (`replaced`). At most 4
  * operations, in the answer's order (most serious first).
  */
 export function refinePlan(answer: RefineAnswer, input: {
@@ -149,7 +164,7 @@ export function refinePlan(answer: RefineAnswer, input: {
     if (!row && !isT3) { refuse('NO_OP_FOR_FINDING'); continue; }
     if (isT3) {
       if (!input.tiers.includes('T3')) { refuse('TIER_OFF'); continue; }
-      if (finding.confidence !== 'HIGH') { refuse('LOW_CONFIDENCE'); continue; }
+      if (finding.confidence === 'LOW') { refuse('LOW_CONFIDENCE'); continue; }
       if (finding.frames.length === 0) { refuse('NO_FRAME'); continue; }
       if (!T3_PRODUCT_KINDS.includes(answer.productKind) || !T3_PARTS.includes(finding.part)) { refuse('NOT_T3_CLASS'); continue; }
       if (finding.shape !== 'ROUND_TUBE') { refuse('NOT_ROUND'); continue; }

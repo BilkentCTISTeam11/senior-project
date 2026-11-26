@@ -1,7 +1,7 @@
 /** OC-11 floor removal with real Blender (docs/tasks/capture/OC-11-floor-removal.md). Opt-in, no DB/storage:
  *   RUN_BLENDER_REPAIR_INTEGRATION=1 BLENDER_MODE=local pnpm --filter @keyif/worker test src/repair/floor.integration.test.ts
  *
- * 1. Synthetic (always, when enabled): fixtures/generate_floor_fixtures.py builds five small GLBs; the production chain runs
+ * 1. Synthetic (always, when enabled): fixtures/generate_floor_fixtures.py builds seven small GLBs; the production chain runs
  *    on each: normalise -> analyse v2 with the floor measured -> select -> repair -> normalise -> validate -> re-analyse ->
  *    gate -> the six review renders.
  * 2. A real scan (optional, never committed): FLOOR_REMOVAL_SCAN=/absolute/model.glb (a fused floor expected) and/or
@@ -76,7 +76,7 @@ describe.skipIf(!enabled)('OC-11 floor removal on synthetic meshes (Blender)', (
     const { stdout } = await execFileAsync('blender', ['--background', '--python-exit-code', '1', '--python', here('fixtures/generate_floor_fixtures.py'), '--', dir],
       { timeout: 240_000, maxBuffer: 32 * 1024 * 1024 });
     for (const [, name] of stdout.matchAll(/KEYIF_FLOOR_FIXTURE (\S+) \d+/g)) files.set(name!, await readFile(join(dir, `${name}.glb`)));
-    expect([...files.keys()]).toEqual(['sled_on_slab', 'sled', 'plinth_cabinet', 'rug', 'base_plate_table']);
+    expect([...files.keys()]).toEqual(['sled_on_slab', 'sled_on_open_slab', 'sled_on_open_slab_seat_hole', 'sled', 'plinth_cabinet', 'rug', 'base_plate_table']);
     console.info('Floor removal evidence directory:', evidence);
   }, 300_000);
 
@@ -95,6 +95,25 @@ describe.skipIf(!enabled)('OC-11 floor removal on synthetic meshes (Blender)', (
     expect(before.bounds.height - after!.bounds.height).toBeCloseTo(0.010, 2);
     expect(after!.fusedFloor!.flatBottom!.width).toBeLessThan(0.006);
     expect(detectFusedFloor(after!).detected).toBe(false);
+  }, 600_000);
+
+  it('2026-11-26: a slab cut open at its front edge (all open edges below the cut) is measured, removed, and the child is closed', async () => {
+    const declared = { width: 0.5, depth: 0.55, height: 0.85 };
+    const { before, after, metrics } = await run('sled_on_open_slab', files.get('sled_on_open_slab')!, declared, evidence);
+    expect(before.boundaryEdgeCount).toBeGreaterThan(0);
+    expect(before.fusedFloor!.openTop!).toBeLessThan(before.fusedFloor!.layer!.cut);
+    expect(before.strategy.strategy).toBe('remove_floor');
+    expect(after!.boundaryEdgeCount).toBe(0);
+    expect(metrics).toMatchObject({ floor: { roundLoops: 3 } });
+    expect(detectFusedFloor(after!).detected).toBe(false);
+  }, 600_000);
+
+  it('an open edge far above the floor band (a hole in the seat): the floor is not measured, nothing changes', async () => {
+    const declared = { width: 0.5, depth: 0.55, height: 0.85 };
+    const { before } = await run('sled_on_open_slab_seat_hole', files.get('sled_on_open_slab_seat_hole')!, declared, evidence);
+    expect(before.fusedFloor).toMatchObject({ measured: false, reason: 'FLOOR_OPEN_MESH' });
+    expect(before.fusedFloor!.openTop!).toBeGreaterThan(0.4);
+    expect(before.operations).not.toContain('remove_floor');
   }, 600_000);
 
   it.each([

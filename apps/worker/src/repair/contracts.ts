@@ -72,6 +72,11 @@ export const fusedFloorSchema = z.object({
   measured: z.boolean(),
   reason: z.enum(['FLOOR_OPEN_MESH', 'FLOOR_NO_LAYER']).nullable(),
   cell: nonnegative, lowest: finite, footprintArea: nonnegative,
+  /**
+   * 2026-11-26: the model's open edges, and the highest of their vertices above the lowest point (null when closed or not
+   * reached). Absent in reports made before; an open model is measured only when this is within the floor band.
+   */
+  openEdges: count.optional(), openTop: finite.nullable().optional(),
   layer: z.object({
     top: finite, cut: finite, cells: count, area: nonnegative, coreArea: nonnegative,
     topSpread: nonnegative, tilt: nonnegative.nullable(),

@@ -154,6 +154,31 @@ describe('OC-11 slice 3 refinePlan: T3 part replacement (plan-v2)', () => {
     expect(refinePlan(answer([old], chair), t3).plan!.ops[0]!.material).toBe('scan');
   });
 
+  it('the owner\'s partial scan of 2026-11-26: the MEDIUM chrome tubes become replace_tube once the floor is tried', () => {
+    // The INSPECT answer of run 9d47ef80 (regions and frames as stored): the floor first (T1), the tubes waiting; after the
+    // floor's rejected try both tubes are planned (they were refused LOW_CONFIDENCE before); the seat and arm have no op yet (T2).
+    const scan = answer([
+      finding({ code: 'SURROUNDINGS_FUSED', part: 'FLOOR', shape: 'FLAT', action: 'REMOVE_SURROUNDINGS', frames: [1, 8, 9], regions: [
+        { view: 'left', x0: 0.06, x1: 0.95, y0: 0.82, y1: 0.89 }, { view: 'top', x0: 0.28, x1: 0.68, y0: 0.06, y1: 0.94 }, { view: 'bottom', x0: 0.25, x1: 0.76, y0: 0.06, y1: 0.94 }] }),
+      tube({ part: 'CANTILEVER_TUBE', confidence: 'MEDIUM', frames: [2, 9], regions: [
+        { view: 'left', x0: 0.6, x1: 0.76, y0: 0.52, y1: 0.86 }, { view: 'back', x0: 0.25, x1: 0.34, y0: 0.52, y1: 0.88 }] }),
+      tube({ part: 'CANTILEVER_TUBE', confidence: 'MEDIUM', frames: [4, 6], regions: [
+        { view: 'right', x0: 0.25, x1: 0.36, y0: 0.54, y1: 0.86 }, { view: 'back', x0: 0.66, x1: 0.75, y0: 0.52, y1: 0.88 }] }),
+      finding({ code: 'MELTED_SURFACE', part: 'SEAT', shape: 'SOFT', material: 'FABRIC', action: 'SMOOTH', confidence: 'MEDIUM', frames: [1, 4] }),
+      finding({ code: 'MELTED_SURFACE', part: 'ARM', shape: 'FLAT', material: 'BRUSHED_METAL', action: 'SMOOTH', confidence: 'MEDIUM', frames: [5, 6] }),
+    ], chair);
+    const first = refinePlan(scan, t3);
+    expect(first.plan).toMatchObject({ tier: 'T1', ops: [{ op: 'remove_floor', findingId: 'f1' }] });
+    expect(first.refused).toEqual(expect.arrayContaining([{ findingId: 'f2', reason: 'LATER_TIER' }, { findingId: 'f3', reason: 'LATER_TIER' },
+      { findingId: 'f4', reason: 'NO_OP_FOR_FINDING' }, { findingId: 'f5', reason: 'NO_OP_FOR_FINDING' }]));
+    const tried = triedKeys([{ kind: 'APPLY', verdict: 'REJECTED', plan: first.plan }]);
+    const second = refinePlan(scan, { ...t3, tried });
+    expect(second.plan).toMatchObject({ tier: 'T3', ops: [
+      { op: 'replace_tube', findingId: 'f2', part: 'CANTILEVER_TUBE', material: 'metal_chrome' },
+      { op: 'replace_tube', findingId: 'f3', part: 'CANTILEVER_TUBE', material: 'metal_chrome' }] });
+    expect(second.refused).toEqual(expect.arrayContaining([{ findingId: 'f1', reason: 'ALREADY_TRIED' }]));
+  });
+
   it('T1 first: a replacement waits while a clean-up is planned (one tier per step)', () => {
     const { plan, refused } = refinePlan(answer([tube(), finding()], chair), t3);
     expect(plan).toMatchObject({ tier: 'T1', ops: [{ op: 'close_hole', findingId: 'f2' }] });
@@ -161,7 +186,7 @@ describe('OC-11 slice 3 refinePlan: T3 part replacement (plan-v2)', () => {
   });
 
   it.each([
-    ['MEDIUM confidence', tube({ confidence: 'MEDIUM' }), chair, 'LOW_CONFIDENCE'],
+    ['LOW confidence', tube({ confidence: 'LOW' }), chair, 'LOW_CONFIDENCE'],
     ['no frame', tube({ frames: [] }), chair, 'NO_FRAME'],
     ['a sofa (not a T3 product)', tube(), { productKind: 'OTHER' as const }, 'NOT_T3_CLASS'],
     ['a seat (not a tubular part)', tube({ part: 'SEAT' }), chair, 'NOT_T3_CLASS'],

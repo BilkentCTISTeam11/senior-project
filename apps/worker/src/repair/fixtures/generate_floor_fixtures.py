@@ -90,8 +90,9 @@ def tube(name, mat, start, end, radius, segments=24, ring_step=0.01):
     return link(name, bm, mat)
 
 
-def slab(name, mat, x0, x1, z0, z1, top, bottom, steps=24):
-    """A closed slab on a grid: a flat top at glTF y = top, an underside at y = bottom(x, z)."""
+def slab(name, mat, x0, x1, z0, z1, top, bottom, steps=24, open_front=0):
+    """A slab on a grid: a flat top at glTF y = top, an underside at y = bottom(x, z). Closed, or with `open_front` rim
+    faces left out in the middle of its z1 edge (the slit the capture box cut in the owner's floor of 2026-11-26)."""
     bm = bmesh.new()
     upper = {}
     lower = {}
@@ -107,8 +108,11 @@ def slab(name, mat, x0, x1, z0, z1, top, bottom, steps=24):
             bm.faces.new([upper[c] for c in q])
             bm.faces.new([lower[c] for c in reversed(q)])
     rim = [(i, 0) for i in range(steps)] + [(steps, k) for k in range(steps)] + [(i, steps) for i in range(steps, 0, -1)] + [(0, k) for k in range(steps, 0, -1)]
+    gap = set(range((steps - open_front) // 2, (steps - open_front) // 2 + open_front))
     for n, c in enumerate(rim):
         d = rim[(n + 1) % len(rim)]
+        if c[1] == steps and d[1] == steps and min(c[0], d[0]) in gap:
+            continue
         bm.faces.new([upper[c], upper[d], lower[d], lower[c]])
     bmesh.ops.recalc_face_normals(bm, faces=list(bm.faces))
     return link(name, bm, mat)
@@ -140,6 +144,24 @@ floor = material('Floor', (0.75, 0.72, 0.68))
 # the crossbar from inside (their outer halves stand clear of it, as the owner's chair's runners did).
 slab('Floor', floor, -0.213, 0.213, -0.263, 0.22, 0.025, lambda x, z: 0.007 + 0.007 * math.sin(9 * x) * math.cos(11 * z))
 export('sled_on_slab')
+
+# 2026-11-26: the same floor cut open at its front edge (8 of 24 rim faces missing, all below the cut): measured and removed.
+reset()
+sled_chair()
+floor = material('Floor', (0.75, 0.72, 0.68))
+slab('Floor', floor, -0.213, 0.213, -0.263, 0.22, 0.025, lambda x, z: 0.007 + 0.007 * math.sin(9 * x) * math.cos(11 * z), open_front=8)
+export('sled_on_open_slab')
+
+# ... and with a hole in the seat as well (an open edge far above the floor band): not measured.
+reset()
+sled_chair()
+seat = [o for o in bpy.context.scene.objects if o.name.startswith('Seat')][0]
+bm = bmesh.new(); bm.from_mesh(seat.data)
+bmesh.ops.delete(bm, geom=[max(bm.faces, key=lambda f: f.calc_center_median().z)], context='FACES_ONLY')
+bm.to_mesh(seat.data); bm.free()
+floor = material('Floor', (0.75, 0.72, 0.68))
+slab('Floor', floor, -0.213, 0.213, -0.263, 0.22, 0.025, lambda x, z: 0.007 + 0.007 * math.sin(9 * x) * math.cos(11 * z), open_front=8)
+export('sled_on_open_slab_seat_hole')
 
 reset()
 sled_chair()

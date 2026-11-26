@@ -151,6 +151,7 @@ describe('the model page with a refine run (rule 32 c)', () => {
     [false, 'NOTHING_TO_FIX', null],
     [true, 'NOTHING_TO_FIX', en.vendorModel.refine.nothing],
     [true, 'DEADLINE', en.vendorModel.refine.raw],
+    [true, 'NOT_FIXED', en.vendorModel.refine.raw],
   ])('RAW (released: %s, %s): no rejected version; the uploaded scan is shown, with its line once released', async (released, reason, line) => {
     mocks.released = released;
     await render([rawChild(reason), root()]);
@@ -160,6 +161,13 @@ describe('the model page with a refine run (rule 32 c)', () => {
     expect(history()[0]).toContain(en.vendorModel.version.ADMIN_REVIEW);
     expect(canvas()).toBe(rootGlb);
     expect(note()).toBe(line);
+  });
+
+  it('2026-11-26: a held scan carries no refinement line beside the hold (it read as the opposite)', async () => {
+    mocks.released = true;
+    await render([rawChild('NOTHING_TO_FIX'), root({ aiReview: { status: 'DONE', advice: [], band: null, hold: { reason: 'LOW_SCORE' } } })]);
+    expect(canvas()).toBe(rootGlb);
+    expect(note()).toBeNull();
   });
 
   it('flags off (no refinement on any version): the page as before, a repair child included', async () => {

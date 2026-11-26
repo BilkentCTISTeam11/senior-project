@@ -84,6 +84,7 @@ describe('the refinement state, read through its parser', () => {
     [{ state: 'RAW', reason: 'NOTHING_TO_FIX' }, 'objectCapture.refine.nothing'],
     [{ state: 'RAW', reason: 'MAX_STEPS' }, 'objectCapture.refine.raw'],
     [{ state: 'RAW', reason: 'WATCH' }, 'objectCapture.refine.raw'],
+    [{ state: 'RAW', reason: 'NOT_FIXED' }, 'objectCapture.refine.raw'],
     [{ state: 'RAW', reason: 'CALL_FAILED' }, 'objectCapture.refine.raw'],
     [{ state: 'RAW', reason: 'ADMIN_DECIDED' }, null],
   ] as const)('%j -> %s', (value, key) => expect(refinementNoteKey(refinementOf(value))).toBe(key));
@@ -210,6 +211,21 @@ describe('the status screen while a scan is refined (rule 32 c)', () => {
     expect(screen.queryByTestId('object-capture-refine')?.props.children ?? null).toBe(note);
     await fireEvent.press(previewButton(screen)!);
     expect(viewInAR).toHaveBeenCalledWith({ name: 'Chair', asset: { usdzUrl: rootUsdz } });
+  });
+
+  it('2026-11-26: a held scan shows the hold card alone, never "no fault that could be fixed was found" beside it', async () => {
+    mockRefineReleased = true;
+    const held = { status: 'DONE', advice: [], band: null, hold: { reason: 'LOW_SCORE' } };
+    let n = 0;
+    jest.mocked(loadScanAsset).mockImplementation(async (_product, id) => (id === childId
+      ? (++n < 2 ? child() : child({ status: 'REJECTED', rejectionReason: rawReason('REFINE_NOTHING_TO_FIX'), refinement: { state: 'RAW', reason: 'NOTHING_TO_FIX' } }))
+      : root({ aiReview: held as never })));
+    const screen = await render(wrap(<ObjectCaptureStatusScreen />));
+    await tick(0);
+    await tick(3000);
+    await tick(3000);
+    expect(screen.getByTestId('object-capture-hold')).toBeTruthy();
+    expect(screen.queryByTestId('object-capture-refine')?.props.children ?? null).toBeNull();
   });
 
   it('a refined child an admin turned down: the root is shown again without a refinement line', async () => {

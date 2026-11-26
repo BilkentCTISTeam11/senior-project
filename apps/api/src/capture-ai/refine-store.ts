@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import type { RefineEndReason, RefinePlan } from './refine-plan';
+import type { RefineEndReason, RefinePlan, RefinePlanning } from './refine-plan';
 import type { RefineAnswer } from './refine-schema';
 import { refineTablesPresent } from './refine-tables';
 
@@ -270,6 +270,16 @@ export class CaptureRefineStore {
         WHERE run_id = ${run.id} AND n = ${n}::int AND kind = 'APPLY'`;
       return true;
     });
+  }
+
+  /** E: the planner's outcome on the INSPECT step `n` (its `plan` column), while the API holds the run's lease. */
+  async recordPlanning(run: ClaimedRefineRun, n: number, planning: RefinePlanning): Promise<boolean> {
+    const count = await this.prisma.$executeRaw`
+      UPDATE capture_refine_steps AS s SET plan = ${JSON.stringify(planning)}::jsonb
+      FROM capture_refine_runs AS r
+      WHERE s.run_id = ${run.id} AND s.n = ${n}::int AND s.kind = 'INSPECT'
+        AND r.id = s.run_id AND r.lease_token = ${run.leaseToken} AND r.status = 'API'`;
+    return count === 1;
   }
 
   /**

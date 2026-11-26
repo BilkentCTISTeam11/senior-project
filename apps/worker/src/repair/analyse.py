@@ -716,15 +716,26 @@ def mean_colour(bm, indices):
     return sum(sampled, Vector((0.0, 0.0, 0.0))) / len(sampled) if sampled else None
 
 def fused_floor(bm, report):
-    """Evidence of a thin, flat layer at the bottom of a closed model with air above it (OC-11 floor removal)."""
+    """Evidence of a thin, flat layer at the bottom of a model with air above it (OC-11 floor removal). The model is closed,
+    or (2026-11-26, the owner's partial scan: the capture box cut the floor at its edge, leaving a slit 1 cm up) its only
+    open edges lie in the floor band, at most FLOOR_MAX_TOP above the lowest point: a vertical ray's entries and exits stay
+    paired there, and the cut, above them, removes them (`detectFusedFloor` asks for them below the cut; `floor_caps`
+    refuses any loop off the cut plane)."""
     bounds = report['bounds']
     lo, hi = bounds['min'], bounds['max']
     lowest = lo[1]
     evidence = dict(measured=False, reason=None, cell=FLOOR_CELL, lowest=lowest,
-                    footprintArea=bounds['width'] * bounds['depth'], layer=None, above=None, profile=None, flatBottom=None)
-    if report['boundaryEdgeCount'] or report['nonManifoldEdgeCount'] or report['safetyLimitsHit'] or not bm.faces:
+                    footprintArea=bounds['width'] * bounds['depth'], layer=None, above=None, profile=None, flatBottom=None,
+                    openEdges=report['boundaryEdgeCount'], openTop=None)
+    if report['nonManifoldEdgeCount'] or report['safetyLimitsHit'] or not bm.faces:
         evidence['reason'] = 'FLOOR_OPEN_MESH'
         return evidence
+    if report['boundaryEdgeCount']:
+        heights = [v.co.y for e in bm.edges if len(e.link_faces) == 1 for v in e.verts]
+        evidence['openTop'] = (max(heights) - lowest) if heights else None
+        if not heights or evidence['openTop'] > FLOOR_MAX_TOP:
+            evidence['reason'] = 'FLOOR_OPEN_MESH'
+            return evidence
     bm.faces.ensure_lookup_table()
     tree = BVHTree.FromBMesh(bm, epsilon=0.0)
     evidence['profile'] = projection_profile(tree, lo, hi)

@@ -181,7 +181,9 @@ export function detectFusedFloor(r: Pick<AnalysisReportV2, 'fusedFloor' | 'bound
   if (!layer || !floor.above) return { detected: false, reasons: [floor.reason ?? 'FLOOR_NO_LAYER'] };
   const L = FLOOR_LIMITS;
   const reasons: string[] = [];
-  if (r.boundaryEdgeCount || r.nonManifoldEdgeCount) reasons.push('FLOOR_OPEN_MESH');
+  // 2026-11-26: an open model is allowed only when every open edge lies below the cut (the capture box's slit in the floor):
+  // the cut removes them, so the child must come out closed (`assertFloorRemoval`).
+  if (r.nonManifoldEdgeCount || (r.boundaryEdgeCount && !(typeof floor.openTop === 'number' && floor.openTop < layer.cut))) reasons.push('FLOOR_OPEN_MESH');
   if (layer.area < Math.max(L.minArea, L.minFootprintShare * floor.footprintArea)) reasons.push('FLOOR_SMALL');
   if (layer.coreArea < L.minCoreArea) reasons.push('FLOOR_NOT_A_SHEET');
   if (layer.top > L.maxTop || layer.top > L.maxTopShare * r.bounds.height) reasons.push('FLOOR_NOT_LOW');
@@ -231,6 +233,8 @@ export function assertFloorRemoval(before: AnalysisReportV2, after: AnalysisRepo
   const flat = after.fusedFloor?.flatBottom;
   if (!after.fusedFloor?.measured || !profile || !flat) throw new RepairQualityError('FLOOR_NOT_REMOVED', 'the repaired model was not measured for a floor');
   if (detectFusedFloor(after).detected) throw new RepairQualityError('FLOOR_NOT_REMOVED', 'a fused floor is still found in the repaired model');
+  // The root's open edges all lay below the cut (detectFusedFloor): the cut took them, so none may be left.
+  if (before.boundaryEdgeCount > 0 && after.boundaryEdgeCount > 0) throw new RepairQualityError('FLOOR_NOT_REMOVED', 'the open edges below the cut are still open');
   if (after.safetyLimitsHit || after.omittedLoopCount > 0 || after.nonManifoldEdgeCount > before.nonManifoldEdgeCount ||
       after.boundaryEdgeCount > before.boundaryEdgeCount || after.branchedBoundaryCount > before.branchedBoundaryCount ||
       after.componentCount > before.componentCount) {

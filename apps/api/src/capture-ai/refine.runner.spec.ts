@@ -82,6 +82,12 @@ class FakeStore {
     this.run.spentMicroUsd = inspect.spentMicroUsd;
     return true;
   }
+  async recordPlanning(_run: ClaimedRefineRun, n: number, planning: unknown) {
+    const look = this.steps.find((x) => x.n === n && x.kind === 'INSPECT');
+    if (!look) return false;
+    look.plan = planning;
+    return true;
+  }
   async rejectUnapplied(_run: ClaimedRefineRun, n: number, code: string) {
     const s = this.steps.find((x) => x.n === n)!;
     s.verdict = 'REJECTED'; s.rejectCode = code;
@@ -156,7 +162,7 @@ function harness(options: {
   const queue: RefineJobs = options.queue ?? { enqueue: async (job) => { jobs.push(job); } };
   const storeApi = {
     claim: () => store.claim(), steps: () => store.stepsOf(), facts: async () => store.facts, setMode: store.setMode.bind(store), release: store.release.bind(store),
-    renew: store.renew.bind(store), recordInspect: store.recordInspect.bind(store), rejectUnapplied: store.rejectUnapplied.bind(store),
+    renew: store.renew.bind(store), recordInspect: store.recordInspect.bind(store), rejectUnapplied: store.rejectUnapplied.bind(store), recordPlanning: store.recordPlanning.bind(store),
     startApply: store.startApply.bind(store), startFinalise: store.startFinalise.bind(store), endWithoutChild: store.endWithoutChild.bind(store),
     lostWorkerJobs: store.lostWorkerJobs.bind(store), vendorRunsToday: store.vendorRunsToday.bind(store), markEnqueued: store.markEnqueued.bind(store),
     deadlinePassed: async () => store.deadlineNow,
@@ -223,6 +229,8 @@ describe('OC-11 slice 2a: the refine runner', () => {
     expect(calls).toHaveLength(1);
     expect(store.steps[2]).toMatchObject({ verdict: 'REJECTED', rejectCode: 'NOTHING_APPLIED' });
     expect(store.run.endReason).toBe('NOTHING_TO_FIX');
+    // E: the look keeps what its findings became: first planned, then refused as tried (FINALISE reads it: found, none fixed).
+    expect(store.steps[1]!.plan).toEqual({ version: 'planning-v1', tier: null, planned: [], refused: [{ findingId: 'f1', reason: 'ALREADY_TRIED' }] });
   });
 
   it('stops at the step cap (MAX_STEPS)', async () => {

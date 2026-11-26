@@ -221,7 +221,9 @@ function ScanStatus({ productId, assetId, productName, cleanupFailed }: {
     ? CAPTURE_HOLD_SENTENCES_RELEASED ? t('objectCapture.hold.title') : ''
     : refining && CAPTURE_REFINE_SENTENCES_RELEASED ? t('objectCapture.flow.refining')
       : t(`objectCapture.flow.status.${completing ? 'VALIDATING' : asset?.status ?? 'PENDING'}`);
-  const refineNoteKey = !processing && CAPTURE_REFINE_SENTENCES_RELEASED ? refinementNoteKey(refinement) : null;
+  // 2026-11-26 (the owner's partial scan): a held scan's card says it resembled the product too little; a refinement line
+  // beside it ("no fault that could be fixed was found") read as the opposite, so a held scan shows the hold card alone.
+  const refineNoteKey = !processing && !held && CAPTURE_REFINE_SENTENCES_RELEASED ? refinementNoteKey(refinement) : null;
   // Only the model's own processing can time out visibly; tips still pending at the deadline say "not ready yet" instead.
   const modelTimedOut = timedOut && processing;
   // `pollTimeout` names 10 minutes: after the longer wait of a refine run its own sentence, or, until that is read, the

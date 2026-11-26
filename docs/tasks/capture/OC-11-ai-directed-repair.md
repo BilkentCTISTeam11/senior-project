@@ -1771,3 +1771,53 @@ reversed frames and view order, `MATERIAL_NOT_CONFIRMED`, the deadline re-read (
 Worker: the sound-part, joins, details, prism and per-scan checks. Blender: noisy and rough chrome, the lug, a sled runner swollen
 up to its bend (sound-part fit, radius 11.97 mm from the upright beyond the region, centreline within 3 mm), a swollen tube with
 no sound part (refused), crossing tubes.
+
+### 12.4 As built: the owner's partial scan of 2026-11-26 (A + B + E and the sentence fix; not yet run on the test stack)
+
+**The scan.** The owner scanned the red cantilever chair in place, about 90 degrees round (`oc_test_1115`: root
+`01a21768…`, refined child `f741679f…`, run `9d47ef80…`). Judge 38 (layout 40, detail 32, materials 55), held. INSPECT found
+five faults: f1 floor fused (HIGH); f2 and f3 chrome cantilever tube melted (`REPLACE_PART`, MEDIUM); f4 seat and f5 arm
+(`SMOOTH`). Nothing was applied, and the run ended `NOTHING_TO_FIX` for 0.2536 USD in all (precheck 0.0023, refine 0.1349,
+judge 0.1164). The capture box had cut the floor at its front edge: two open loops at z = +0.4848 m, about 1 cm up, 30 open
+edges. Depth came out 0.970 m against the declared 0.75 m. Camera poses came from the device: `framePosesStatus` OK, 10 frames.
+
+**Why nothing was applied.**
+1. `fused_floor` refused every open model (`FLOOR_OPEN_MESH`), so neither PREPARE nor the APPLY step could measure the floor.
+2. `refinePlan` took a T3 finding only at HIGH confidence, so f2 and f3 were refused (`LOW_CONFIDENCE`). The re-plan after the
+   floor's rejected try came out empty: `NOTHING_TO_FIX`.
+3. No T1 row exists for `SMOOTH`; it belongs to T2 (slice 4).
+4. The vendor saw "no fault that could be fixed was found" beside the hold card's "resembled your product too little".
+
+**What changed (owner's go, 2026-11-26).**
+- **A (`analyse.py fused_floor`, `heuristic.ts detectFusedFloor`, contract fields `openEdges`, `openTop`).**
+  - An open model is measured when it is not non-manifold and its open edges all lie within `FLOOR_MAX_TOP` (5 cm) of the
+    lowest point. It is detected only when they also lie below the cut.
+  - `floor_caps` still refuses any loop off the cut plane, and `assertFloorRemoval` now requires such a child to come out
+    closed.
+  - Reports made before these fields existed stay refused as before.
+- **B (`refinePlan`).** A T3 finding needs HIGH or MEDIUM confidence; LOW is still refused. The two votes (R6.3) and tube.py's
+  own checks are the guard. The plan version stays `plan-v2`, because the worker reads the same shape.
+- **E (`recordPlanning`, `unfixedFindings`).**
+  - Each time the API plans from a look, it writes `planning-v1` {tier, planned, refused[]} into that INSPECT step's `plan`
+    column, which a look does not otherwise use. No migration.
+  - FINALISE copies the last look's refused findings into `repair_metadata.refine.unfixed`.
+- **The sentence.**
+  - The vendor projection reports `RAW` `NOT_FIXED` when an enforced run ended `NOTHING_TO_FIX` with unfixed findings. The phone
+    and the web then show the already-approved "could not be corrected automatically" line; no new sentence.
+  - A refined child with no accepted step and unfixed findings is `by: CLEANUP`, so it gets no "fixed" line.
+  - The end reason in the database is unchanged, because of its CHECK constraint.
+  - A held scan shows the hold card without a refinement line, on the phone and the web.
+
+**Tests.**
+- Planner: the owner's stored answer gives the floor first, then both tubes as `replace_tube` with chrome.
+- Runner: the planning is recorded.
+- Projection cases: `NOT_FIXED`, empty `unfixed`, and `CLEANUP`.
+- Worker: `unfixed` in the summary, and the parser.
+- Floor decision: open below the cut is taken; open above it, at it, or from an old report is refused; non-manifold is refused.
+- Gate: an open root's child must be closed.
+- Blender fixtures:
+  - `sled_on_open_slab`: removed, the child closed, three round loops.
+  - `sled_on_open_slab_seat_hole`: not measured.
+- Phone and web: a held scan has no refinement line. Both tests fail without the change.
+
+**Not yet shown on the real scan.** It needs the test stack moved to this commit and the paid re-run (0.6 to 1.0 USD estimated).

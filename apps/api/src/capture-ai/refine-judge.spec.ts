@@ -65,6 +65,14 @@ describe('OC-11 slice 2a: the vendor\'s refinement state (codes only)', () => {
     ['nothing changed', { status: 'REJECTED', repairAlgorithmVersion: 'refine-v1', repairMetadata: { refine: { state: 'RAW', reason: 'NOTHING_TO_FIX' } } }, { state: 'RAW', reason: 'NOTHING_TO_FIX' }],
     ['nothing changed in watch mode: not "nothing to fix" (the AI\'s steps were not shown)', { status: 'REJECTED', repairAlgorithmVersion: 'refine-v1', repairMetadata: { refine: { state: 'RAW', mode: 'WATCH', reason: 'NOTHING_TO_FIX' } } }, { state: 'RAW', reason: 'WATCH' }],
     ['every step turned down', { status: 'REJECTED', repairAlgorithmVersion: 'refine-v1', repairMetadata: { refine: { state: 'RAW', mode: 'ENFORCED', reason: 'MAX_STEPS' } } }, { state: 'RAW', reason: 'MAX_STEPS' }],
+    // E (2026-11-26, the owner's partial scan, run 9d47ef80): five faults named, none fixable; not "no fault was found".
+    ['found faults, none fixable: NOT_FIXED', { status: 'REJECTED', repairAlgorithmVersion: 'refine-v1', repairMetadata: { refine: { state: 'RAW', mode: 'ENFORCED', reason: 'NOTHING_TO_FIX',
+      unfixed: [{ findingId: 'f1', reason: 'ALREADY_TRIED' }, { findingId: 'f2', reason: 'LOW_CONFIDENCE' }] } } }, { state: 'RAW', reason: 'NOT_FIXED' }],
+    ['found nothing (empty unfixed): still NOTHING_TO_FIX', { status: 'REJECTED', repairAlgorithmVersion: 'refine-v1', repairMetadata: { refine: { state: 'RAW', mode: 'ENFORCED', reason: 'NOTHING_TO_FIX', unfixed: [] } } }, { state: 'RAW', reason: 'NOTHING_TO_FIX' }],
+    ['refined by the clean-up only, the AI\'s faults unfixed: CLEANUP (no "fixed" sentence)', { status: 'ADMIN_REVIEW', repairAlgorithmVersion: 'refine-v1', repairMetadata: { refine: { state: 'REFINED', mode: 'ENFORCED', reason: 'NOTHING_TO_FIX', stepsApplied: 0,
+      unfixed: [{ findingId: 'f2', reason: 'NO_OP_FOR_FINDING' }] } } }, { state: 'REFINED', by: 'CLEANUP' }],
+    ['refined by an accepted step, other faults unfixed: AI', { status: 'ADMIN_REVIEW', repairAlgorithmVersion: 'refine-v1', repairMetadata: { refine: { state: 'REFINED', mode: 'ENFORCED', reason: 'NOTHING_TO_FIX', stepsApplied: 1,
+      unfixed: [{ findingId: 'f4', reason: 'NO_OP_FOR_FINDING' }] } } }, { state: 'REFINED', by: 'AI' }],
     ['failed, reason unknown', { status: 'FAILED', repairAlgorithmVersion: 'refine-v1', repairMetadata: { refine: { reason: 'free text' } } }, { state: 'RAW', reason: 'WORKER_FAILED' }],
   ])('%s', (_name, asset, expected) => {
     expect(vendorRefinement(asset)).toEqual(expected);

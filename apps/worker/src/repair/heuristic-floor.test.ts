@@ -49,6 +49,20 @@ describe('OC-11 fused floor decision', () => {
   it('takes the owner\'s chair layer for a fused floor', () => {
     expect(detectFusedFloor(root())).toEqual({ detected: true, reasons: [] });
   });
+  // 2026-11-26, the owner's partial scan: the capture box cut the floor at its front edge, two loops 1 cm up, 30 open edges.
+  it('takes an open model whose open edges all lie below the cut (the capture box\'s slit in the floor)', () => {
+    expect(detectFusedFloor(root(chairFloor({}, { openEdges: 30, openTop: 0.011 }), { boundaryEdgeCount: 30 }))).toEqual({ detected: true, reasons: [] });
+  });
+  it.each([
+    ['an open edge above the cut', chairFloor({}, { openEdges: 30, openTop: 0.04 })],
+    ['an open edge at the cut', chairFloor({}, { openEdges: 30, openTop: 0.0258 })],
+    ['a report made before the open edges were measured', chairFloor({})],
+  ])('keeps an open model with %s', (_name, floor) => {
+    expect(detectFusedFloor(root(floor, { boundaryEdgeCount: 30 })).reasons).toContain('FLOOR_OPEN_MESH');
+  });
+  it('never takes a non-manifold model', () => {
+    expect(detectFusedFloor(root(chairFloor({}, { openEdges: 0, openTop: null }), { nonManifoldEdgeCount: 2 })).reasons).toContain('FLOOR_OPEN_MESH');
+  });
   it.each([
     ['nothing measured (flag off)', root(null), 'FLOOR_NOT_MEASURED'],
     ['an open mesh', root(chairFloor(null, { measured: false, reason: 'FLOOR_OPEN_MESH', profile: null, flatBottom: null })), 'FLOOR_OPEN_MESH'],
@@ -125,6 +139,12 @@ describe('OC-11 gate of a remove_floor child', () => {
   });
   it('no floor may be found in the child', () => rejects(child({}, { layer: chairLayer() }), 'FLOOR_NOT_REMOVED'));
   it('watertight if the root was', () => rejects(child({ boundaryEdgeCount: 12 }), 'REPAIR_TOPOLOGY_WORSENED'));
+  it('an open root whose open edges lay below the cut: the child is closed, or rejected', () => {
+    const open = { ...selectStrategyV2(root(chairFloor({}, { openEdges: 30, openTop: 0.011 }), { boundaryEdgeCount: 30 })) };
+    expect(open.operations).toEqual(['remove_floor']);
+    expect(() => assertFloorRemoval(open, child())).not.toThrow();
+    rejects(child({ boundaryEdgeCount: 6 }), 'FLOOR_NOT_REMOVED', open);
+  });
   it('no new non-manifold edge', () => rejects(child({ nonManifoldEdgeCount: 1 }), 'REPAIR_TOPOLOGY_WORSENED'));
   it('no more pieces', () => rejects(child({ componentCount: 2 }), 'REPAIR_TOPOLOGY_WORSENED'));
   it('nothing added', () => rejects(child({ surfaceArea: 1.95 }), 'REPAIR_SOURCE_CHANGED'));

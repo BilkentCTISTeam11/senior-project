@@ -313,7 +313,8 @@ export function VendorModelPage() {
                   </p>
                 )}
               </div>
-              {CAPTURE_REFINE_SENTENCES_RELEASED && refine?.noteKey && (
+              {/* 2026-11-26: a held scan shows the hold's card alone (a refinement line beside it read as the opposite). */}
+              {CAPTURE_REFINE_SENTENCES_RELEASED && refine?.noteKey && !aiReviewHeld(selected.aiReview) && (
                 <p data-testid="refine-note" className="mt-3 text-[13px] text-ink-700">{t(refine.noteKey)}</p>
               )}
               <RepairRendersSection key={`renders:${selected.id}`} identity={`${selected.id}:${selected.updatedAt}`} repairReview={selected.repairReview} fetchedAt={assets.dataUpdatedAt} onRetry={() => void assets.refetch()} />

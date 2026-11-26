@@ -28,10 +28,16 @@ const jsonObject = (value: unknown): Record<string, unknown> | undefined =>
   value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
 const PROCESSING = ['PENDING', 'CONVERTING', 'VALIDATING'];
 
+/** E (2026-11-26): findings the run's last look named that no operation could fix (the worker's `unfixed`). */
+const unfixedCount = (refine: Record<string, unknown> | undefined): number => Array.isArray(refine?.unfixed) ? refine!.unfixed.length : 0;
+
 function refinedBy(refine: Record<string, unknown>): RefinedBy {
   if (refine.mode !== 'ENFORCED') return 'CLEANUP';
   const steps = typeof refine.stepsApplied === 'number' ? refine.stepsApplied : 0;
-  return steps > 0 || refine.reason === 'NOTHING_TO_FIX' || refine.reason === 'MAX_STEPS' ? 'AI' : 'CLEANUP';
+  if (steps > 0) return 'AI';
+  // E: the AI looked, but every fault it named stayed unfixed: "the faults that could be fixed were fixed" would mislead.
+  if (unfixedCount(refine) > 0) return 'CLEANUP';
+  return refine.reason === 'NOTHING_TO_FIX' || refine.reason === 'MAX_STEPS' ? 'AI' : 'CLEANUP';
 }
 
 export function vendorRefinement(asset: { status: string; repairAlgorithmVersion?: string | null; repairMetadata?: unknown }): VendorRefinement | null {
@@ -45,7 +51,11 @@ export function vendorRefinement(asset: { status: string; repairAlgorithmVersion
     const reason = typeof refine?.reason === 'string' && (REFINE_END_REASONS as readonly string[]).includes(refine.reason) ? refine.reason : 'WORKER_FAILED';
     // 2b: in watch mode the AI's steps are never shown, so a run that ended NOTHING_TO_FIX may still have found and fixed
     // faults; the vendor's "nothing to fix" sentence is chosen only for an enforced run (`WATCH` is this projection's code).
-    return { state: 'RAW', reason: reason === 'NOTHING_TO_FIX' && refine?.mode === 'WATCH' ? 'WATCH' : reason };
+    if (reason === 'NOTHING_TO_FIX' && refine?.mode === 'WATCH') return { state: 'RAW', reason: 'WATCH' };
+    // E (2026-11-26, the owner's partial scan): the AI named faults but none could be fixed. Not "no fault was found"
+    // (`NOT_FIXED` is this projection's code; the phone and web show their "could not be corrected" sentence for it).
+    if (reason === 'NOTHING_TO_FIX' && unfixedCount(refine) > 0) return { state: 'RAW', reason: 'NOT_FIXED' };
+    return { state: 'RAW', reason };
   }
   return null;
 }

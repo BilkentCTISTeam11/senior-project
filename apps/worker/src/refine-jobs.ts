@@ -298,8 +298,24 @@ async function reviewManifest(assetId: string, phase: 'before' | 'after', bytes:
   return renderManifestSchema.parse({ schemaVersion: 1, assetId, inputHash: sha256(bytes), phase, cameraRevision: 'gltf-six-v1', bounds: frame, entries });
 }
 
+/**
+ * E (2026-11-26): the findings of the run's last look at its accepted candidate that no operation fixed, with the planner's
+ * reason (codes only), from the planning the API keeps on that INSPECT step. Empty when the look found nothing, or for a
+ * run planned before the planning was recorded.
+ */
+export function unfixedFindings(run: { accepted_sha256: string | null }, steps: readonly Pick<RefineStepRow, 'kind' | 'in_sha256' | 'plan' | 'n'>[]): { findingId: string; reason: string }[] {
+  const look = [...steps].sort((a, b) => b.n - a.n).find((s) => s.kind === 'INSPECT' && s.in_sha256 === run.accepted_sha256);
+  const planning = look?.plan as { version?: unknown; refused?: unknown } | null | undefined;
+  if (!planning || planning.version !== 'planning-v1' || !Array.isArray(planning.refused)) return [];
+  return planning.refused.flatMap((r: unknown) => {
+    const { findingId, reason } = (r ?? {}) as { findingId?: unknown; reason?: unknown };
+    return typeof findingId === 'string' && typeof reason === 'string' ? [{ findingId, reason }] : [];
+  });
+}
+
 /** What the projections read of a finished run (`repair_metadata.refine`): codes only. */
-function refineSummary(run: { id: string; mode: string | null; end_reason: string | null }, state: 'REFINED' | 'RAW', prepare: unknown, accepted: readonly RefineStepRow[]) {
+function refineSummary(run: { id: string; mode: string | null; end_reason: string | null }, state: 'REFINED' | 'RAW', prepare: unknown, accepted: readonly RefineStepRow[],
+  unfixed: readonly { findingId: string; reason: string }[] = []) {
   const ops = accepted.flatMap((step) => {
     const plan = refinePlanSchema.safeParse(step.plan);
     if (!plan.success) return [];
@@ -308,7 +324,7 @@ function refineSummary(run: { id: string; mode: string | null; end_reason: strin
       .map((op) => ({ step: step.n, op: op.op, tier: plan.data.tier, findingId: op.findingId, code: op.code, part: op.part, frames: op.frames,
         ...(op.material ? { material: op.material } : {}) }));
   });
-  return { state, runId: run.id, mode: run.mode, reason: run.end_reason, stepsApplied: accepted.length, ops,
+  return { state, runId: run.id, mode: run.mode, reason: run.end_reason, stepsApplied: accepted.length, ops, unfixed: [...unfixed],
     prepare: (prepare as { operations?: unknown } | null)?.operations ?? [] };
 }
 
@@ -319,6 +335,7 @@ async function finaliseStep(job: RefineJob, log: pino.Logger, signal: AbortSigna
   const { run, steps } = work;
   const endReason = run.end_reason ?? 'NOTHING_TO_FIX';
   const prepare = steps.find((s) => s.kind === 'PREPARE')?.result ?? null;
+  const unfixed = unfixedFindings(run, steps);
   const metadata = run.child_metadata ?? {};
   const finalSha = run.final_sha256 ?? run.base_sha256;
   // ENFORCED: the accepted APPLY steps are what the vendor sees; WATCH (and OFF): only c0, the AI's steps are the admin's record.
@@ -328,7 +345,7 @@ async function finaliseStep(job: RefineJob, log: pino.Logger, signal: AbortSigna
     const done = await finishRefine(run.id, job.nonce, {
       status: 'REJECTED', rejectionReason: issueReason([{ code, message: 'The scan was not changed by the refinement; the uploaded scan is shown.' }]),
       processingMs: Date.now() - started,
-    }, { state: 'REJECTED', rejectionCode: code, refine: refineSummary(run, 'RAW', prepare, []) }, endReason);
+    }, { state: 'REJECTED', rejectionCode: code, refine: refineSummary(run, 'RAW', prepare, [], unfixed) }, endReason);
     log.info({ runId: run.id, code, done }, 'refine-finalise: ended with the uploaded scan');
   };
   if (finalSha === run.root_sha256) { await raw(); return; }
@@ -381,7 +398,7 @@ async function finaliseStep(job: RefineJob, log: pino.Logger, signal: AbortSigna
     status: 'ADMIN_REVIEW', rejectionReason: null, glbObjectKey: key, glbUrl: url, mobileGlbUrl, usdzUrl,
     triangleCount: report.triangleCount, fileSize: glb.length, bounds: report.size, heightMap, processingMs: Date.now() - started,
   }, { state: 'COMPLETED', afterAnalysis, warnings, before: beforeManifest, ...(afterManifest ? { after: afterManifest } : {}),
-    refine: refineSummary(run, 'REFINED', prepare, accepted) }, endReason);
+    refine: refineSummary(run, 'REFINED', prepare, accepted, unfixed) }, endReason);
   log.info({ runId: run.id, done, warnings }, 'refine-finalise: refined child in review');
 }
 
