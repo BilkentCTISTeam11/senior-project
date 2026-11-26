@@ -3,7 +3,10 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { NestFactory } from '@nestjs/core';
 import { config as loadEnv } from 'dotenv';
+// Before AppModule (side effect under KEYIF_NO_DOTENV=1 only; see the file).
+import { applyOpenApiPlaceholders } from './openapi-export-env';
 import { AppModule } from './app.module';
+import { dotenvDisabled } from './config/env-file';
 import { buildOpenApiDocument, configureRouting } from './openapi';
 
 if (process.env.NODE_ENV === 'production') {
@@ -11,18 +14,9 @@ if (process.env.NODE_ENV === 'production') {
 }
 
 const root = resolve(__dirname, '../../..');
-if (existsSync(resolve(root, '.env'))) loadEnv({ path: resolve(root, '.env') });
-const defaults: Record<string, string> = {
-  DATABASE_URL: 'postgresql://placeholder:placeholder@localhost:5432/keyif',
-  JWT_ACCESS_SECRET: 'placeholder-access-secret-at-least-32-characters',
-  JWT_REFRESH_SECRET: 'placeholder-refresh-secret-at-least-32-characters',
-  S3_ENDPOINT: 'http://localhost:9000',
-  S3_BUCKET: 'placeholder',
-  S3_ACCESS_KEY_ID: 'placeholder',
-  S3_SECRET_ACCESS_KEY: 'placeholder',
-  ASSET_PUBLIC_URL: 'http://localhost:9000/placeholder',
-};
-for (const [key, value] of Object.entries(defaults)) process.env[key] ??= value;
+// KEYIF_NO_DOTENV=1 (env-file.ts) leaves the root .env unread; the document is then built from the placeholders below.
+if (!dotenvDisabled() && existsSync(resolve(root, '.env'))) loadEnv({ path: resolve(root, '.env') });
+applyOpenApiPlaceholders();
 
 function stable(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(stable);

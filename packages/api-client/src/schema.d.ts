@@ -5105,6 +5105,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/vendor/product-captures/skeleton": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** OC-12 S7a, test stack only: a guided capture's depth → the measured-skeleton result (stage, fitted and declared sizes in metres, unseen sides, declared-size disagreement, template match). Run in a thread of its own, one at a time, 20 s at most; stores nothing; calls no model. 404 NOT_FOUND for every caller while PRODUCT_DEPTH_CAPTURE_API_ENABLED is false (before authentication); needs the caller's OBJECT_CAPTURE consent (400 OBJECT_CAPTURE_CONSENT_REQUIRED / OUTDATED, before the body is read); 400 MANIFEST_INVALID, CAPTURE_FILE_UNEXPECTED, DEPTH_INVALID, DEPTH_TOO_LARGE (a depth map over 256 × 192), MULTIPART_LIMIT, MULTIPART_INVALID; 413 PAYLOAD_TOO_LARGE (a file over 1 MB); 503 SKELETON_BUSY (another run is going), SKELETON_TIMEOUT; 429 above 10 a minute per account. */
+        post: operations["VendorProductCaptureController_skeleton_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/vendor/products": {
         parameters: {
             query?: never;
@@ -20461,6 +20478,33 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    VendorProductCaptureController_skeleton_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** @description The NNN.depth and NNN.conf files the manifest names, each once, file name as named */
+                    files?: string[];
+                    /** @description The capture manifest v2 as JSON text (OC-12 §12.3) */
+                    manifest: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The SkeletonResult (packages/photo-model/src/fit/skeleton.ts) */
             200: {
                 headers: {
                     [name: string]: unknown;
