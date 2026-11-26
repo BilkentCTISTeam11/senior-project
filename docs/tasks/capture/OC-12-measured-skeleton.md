@@ -110,3 +110,28 @@ What the tests prove, for all three templates:
 
 Not here, for S5: the six Blender review renders and the judge. They need the Blender worker and a call, and are run on a
 recorded input there.
+
+## 9. As built: S5a, depth frames to the product cloud (2026-11-26)
+
+`fit/depth.ts` turns keyframes into the product's point cloud:
+- **Back-projection:** each keyframe (LiDAR depth, ARKit intrinsics scaled to the depth size, camera-to-world pose) becomes
+  world points. Only high-confidence pixels between 0.2 and 4 m are used.
+- **Floor:** the most populated 5 mm band of the lowest 30 % of the points.
+- **Product:** the points above the floor, joined through 2 cm voxels to the point nearest the first camera's line of
+  sight. Furniture not touching it is left out.
+- **Orientation:**
+  - The footprint's sides come from the least-area bounding rectangle seen from above (0.5° steps).
+  - The front's axis comes from the declared width when width and depth differ by more than 10 %; otherwise from the side
+    the cameras look at most. The cameras then say which way it faces.
+  - The floor goes to y = 0, and the cloud is centred on the middle of the seen extent.
+
+Synthetic test (`depth.test.ts`): a floor, a cabinet turned 30° and a second box 0.5 m away; two 128 × 96 frames with
+±3 mm noise; the declared size 2 % too large on every axis.
+- The other box is excluded.
+- The fit gives width 798.1 mm (truth 800), depth 398.3 mm (truth 400) and height 900.1 mm (truth 900), with RMS 1.1 mm.
+  Back and right are reported unseen.
+- Shot mostly from the side, the declared width keeps width and depth from being swapped.
+
+**Open:** with an unseen back the cloud's centre lies nearer the front than the true centre; the fit keeps the declared
+depth there and labels it. Still to come: the template and material choice by Claude, reading the S4 manifest, the
+review renders and the judge (S5b).

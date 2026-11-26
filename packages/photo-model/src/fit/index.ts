@@ -4,3 +4,4 @@ export * from './materials.js';
 export * from './primitives.js';
 export * from './templates.js';
 export * from './blueprint.js';
+export * from './depth.js';
