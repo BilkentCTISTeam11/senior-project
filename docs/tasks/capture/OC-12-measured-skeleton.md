@@ -830,6 +830,22 @@ undoing the fix: the stale-reply test and the 404 test both fail.
      - the FormData's parts and their order;
      - the phone's deadline now also covers reading the body.
 
+**S7b, the native file source.**
+- **The store.** `ProductDepthCaptureStore.listFiles` and `isProductDepthUploadFile`:
+  - lists a finished capture's `NNN.depth` / `NNN.conf` files only, as `{name, uri}` with a `file://` URI, in name order;
+  - a draft (no `manifest.json`) answers NOT_FOUND; a capture a host is writing answers BUSY;
+  - never lists another owner's capture, a path, a still, a mask, the draft or the world map.
+- **The module.** `CapabilitiesModule` exposes it as `listProductDepthCaptureFiles`. It is the optional function
+  `productCaptureFileSource` reads.
+- **Checks.**
+  - Host test `run-host-tests.sh productcapture util` passes. With the filter undone it fails (FAIL line 242).
+  - `xcodebuild … -derivedDataPath build-oc12 CODE_SIGNING_ALLOWED=NO build`: `** BUILD SUCCEEDED **`, with no error
+    and no warning in the changed files.
+- **The host test's temporary root is `$TMPDIR` itself.** `FileManager.temporaryDirectory` ignores `TMPDIR` on macOS.
+  A first run of the new check wrote under `/var/folders/.../T/`, outside the checkout; one folder of dummy 3-byte files
+  was left there by a deliberately failed run.
+- **Upload from a device is still unproven.** It needs the owner's device test.
+
 **Also open:**
 - `packages/api-client/openapi.json` was not regenerated: the export script loads the root `.env`, which this run does not
   read.

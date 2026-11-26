@@ -155,6 +155,10 @@ public class CapabilitiesModule: Module {
     AsyncFunction("readProductDepthCaptureDraft") { (ownerKey: String, captureId: String, promise: Promise) in
       productDepthFileWork(promise) { try $0.readManifest(ownerKey, captureId: captureId, draft: true) }
     }
+    // OC-12 S7b: the files the skeleton route takes (JS `productCaptureFileSource`; optional there, so an older client lacks it).
+    AsyncFunction("listProductDepthCaptureFiles") { (ownerKey: String, captureId: String, promise: Promise) in
+      productDepthFileWork(promise) { try $0.listFiles(ownerKey, captureId: captureId) }
+    }
     AsyncFunction("deleteProductDepthCapture") { (ownerKey: String, captureId: String, promise: Promise) in
       productDepthFileWork(promise) { try $0.delete(ownerKey, captureId: captureId); return nil }
     }

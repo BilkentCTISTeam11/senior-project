@@ -216,6 +216,48 @@ do {
   check(productCaptureManifest(header, frames: [json]) == nil, "manual is never not-shot")
 }
 
+// OC-12 S7b: the files the skeleton route takes, from a finished capture only.
+do {
+  for name in ["000.depth", "000.conf", "039.depth", "039.conf"] { check(isProductDepthUploadFile(name), "upload file \(name)") }
+  for name in ["040.depth", "000.jpg", "000.mask", "a00.depth", "000.depth.bak", "00.depth", "../000.depth", "manifest.json", "world.map"] {
+    check(!isProductDepthUploadFile(name), "not an upload file \(name)")
+  }
+  // The run's own TMPDIR (run-host-tests.sh is run with it inside the ignored ios/build-oc12): FileManager's
+  // temporaryDirectory ignores TMPDIR on macOS and would write outside the checkout. Without TMPDIR the check is skipped.
+  guard let tmp = ProcessInfo.processInfo.environment["TMPDIR"], !tmp.isEmpty else { throw ProductDepthStoreError.invalidArgument }
+  let root = URL(fileURLWithPath: tmp, isDirectory: true).appendingPathComponent("product-depth-\(UUID().uuidString)", isDirectory: true)
+  defer { try? FileManager.default.removeItem(at: root) }
+  let store = ProductDepthCaptureStore(root: root)
+  let owner = "vendor-user-1"
+  let id = "0b5c7a2e-3f41-4d6b-9a8e-1c2d3e4f5a6b"
+  let folder = try store.create(owner, captureId: id)
+  for name in ["000.jpg", "000.depth", "000.conf", "000.mask", "002.jpg", "002.depth", "draft.json", "world.map"] {
+    try Data([1, 2, 3]).write(to: folder.appendingPathComponent(name))
+  }
+  do { _ = try store.listFiles(owner, captureId: id); check(false, "listed while the host writes") }
+  catch { check((error as? ProductDepthStoreError) == .busy, "busy while active: \(error)") }
+  try ProductDepthCaptureStore.writeManifest(in: folder, ["schemaVersion": 2])
+  store.release(folder, discard: false)
+  let files = try store.listFiles(owner, captureId: id)
+  check(files.map { $0["name"]! } == ["000.conf", "000.depth", "002.depth"], "listed \(files)")
+  check(files.allSatisfy { $0["uri"]!.hasPrefix("file://") && $0["uri"]!.hasSuffix($0["name"]!) }, "file URIs \(files)")
+  // A draft (no manifest yet) is not listed.
+  let draftId = "1b5c7a2e-3f41-4d6b-9a8e-1c2d3e4f5a6b"
+  let draftFolder = try store.create(owner, captureId: draftId)
+  try Data([1]).write(to: draftFolder.appendingPathComponent("000.depth"))
+  store.release(draftFolder, discard: false)
+  do { _ = try store.listFiles(owner, captureId: draftId); check(false, "a draft was listed") }
+  catch { check((error as? ProductDepthStoreError) == .notFound, "draft: \(error)") }
+  do { _ = try store.listFiles(owner, captureId: "../\(id)"); check(false, "a path was accepted") }
+  catch { check((error as? ProductDepthStoreError) == .invalidArgument, "bad id: \(error)") }
+  do { _ = try store.listFiles("other-owner", captureId: id); check(false, "another owner's capture was listed") }
+  catch { check((error as? ProductDepthStoreError) == .notFound, "other owner: \(error)") }
+} catch ProductDepthStoreError.invalidArgument where (ProcessInfo.processInfo.environment["TMPDIR"] ?? "").isEmpty {
+  print("ProductCaptureMathTests: the S7b store check needs TMPDIR (skipped)")
+} catch {
+  check(false, "store test threw \(error)")
+}
+
 print("ProductCaptureMathTests: OK")
   }
 }

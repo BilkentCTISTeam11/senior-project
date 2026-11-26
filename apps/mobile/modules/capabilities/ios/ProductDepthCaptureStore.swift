@@ -41,6 +41,12 @@ func productDepthCaptureId(_ value: String) -> String? {
   return value.lowercased()
 }
 
+/// OC-12 S7b: a depth or confidence file's name ("000.depth" ... "039.conf"), the only files the skeleton route takes.
+func isProductDepthUploadFile(_ name: String) -> Bool {
+  guard name.range(of: "^[0-9]{3}\\.(depth|conf)$", options: .regularExpression) != nil, let index = Int(name.prefix(3)) else { return false }
+  return productDepthStem(index) != nil
+}
+
 /// "000"..."039": the frame's file stem.
 func productDepthStem(_ index: Int) -> String? {
   (0..<ProductDepthLimits.maxFrames).contains(index) ? String(format: "%03d", index) : nil
@@ -446,6 +452,23 @@ struct ProductDepthCaptureStore {
       throw ProductDepthStoreError.storage
     }
     return text
+  }
+
+  /// OC-12 S7b: a finished capture's depth and confidence files, `{name, uri}` with a `file://` URI, in name order. Only a
+  /// finished capture (one with `manifest.json`; a draft is NOT_FOUND), never while a host writes it (BUSY). The stills,
+  /// masks, draft and world map are never listed: only these files leave the phone (to the skeleton route).
+  func listFiles(_ ownerKey: String, captureId: String) throws -> [[String: String]] {
+    Self.lock.lock(); defer { Self.lock.unlock() }
+    let folder = try captureFolder(ownerKey, captureId: captureId)
+    guard !Self.active.contains(Self.key(folder)) else { throw ProductDepthStoreError.busy }
+    let manifest = folder.appendingPathComponent("manifest.json")
+    guard (try? manifest.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else { throw ProductDepthStoreError.notFound }
+    guard let names = try? FileManager.default.contentsOfDirectory(atPath: folder.path) else { throw ProductDepthStoreError.storage }
+    return names.filter(isProductDepthUploadFile).sorted().compactMap { name in
+      let url = folder.appendingPathComponent(name, isDirectory: false)
+      guard (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true, isCapturePathContained(url, in: folder) else { return nil }
+      return ["name": name, "uri": url.absoluteString]
+    }
   }
 
   func delete(_ ownerKey: String, captureId: String) throws {
