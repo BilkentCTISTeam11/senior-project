@@ -5511,6 +5511,7 @@
         "lookTitle": "Door, handle and body",
         "summary": "{{type}} · {{m}} m × {{cm}} cm · {{interior}}",
         "presetSkipped": "{{count}} section(s) could not take this layout; left standard.",
+        "presetSkippedAhead": "{{count}} section(s) cannot take this layout (too small); they keep the standard layout.",
         "preset": {
           "standard": {
             "wardrobe": {

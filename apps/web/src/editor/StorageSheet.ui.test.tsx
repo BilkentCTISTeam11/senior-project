@@ -163,6 +163,8 @@ describe('StorageSheet: the creation flow (09m1)', () => {
     await click(chip('storage-presets', /^Uzun askı/));
     expect(s().storageDraft!.interiorPreset).toBe('longHang');
     expect(checked('storage-presets')).toContain('Uzun askı');
+    // Every bölüm takes it: no "standart düzende kalır" note before Oluştur.
+    expect(container.querySelector('[data-testid="storage-preset-skipped"]')).toBeNull();
     // The ghost's plan carries it.
     const plan = s().previewStorage(s().storageDraft!);
     if ('refused' in plan) throw new Error('refused');
@@ -290,7 +292,7 @@ describe('StorageSheet: the creation flow (09m1)', () => {
     await act(async () => s().setStorageDraft({ ...s().storageDraft!, interiorPreset: 'longHang' }));
     await click(byId('storage-create'));
     expect(s().scene!.kitchenRuns).toHaveLength(1);
-    expect(byId('storage-note').textContent).toMatch(/^\d+ bölümde bu düzen olmadı; standart bırakıldı\.$/);
+    expect(byId('storage-note').textContent).toMatch(/^\d+ bölüm bu düzene uymadı; standart düzende bırakıldı\.$/);
     expect(s().past).toHaveLength(1);
   });
 

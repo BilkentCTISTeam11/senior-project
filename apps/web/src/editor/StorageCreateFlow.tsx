@@ -146,6 +146,8 @@ export function StorageCreateFlow({ limit, onSave, onLive, onCreated }: { limit:
     const list = creationPresetsFor(spec.family, bare.members, templates);
     const sample = bare.members.find((m) => m.role === 'main' && entryOf(m.productId) && interiorViewOf(m.config, entryOf(m.productId)!));
     const pictures: Record<string, PresetPicture> = {};
+    const skipped: Record<string, number> = {};
+    for (const p of list) skipped[p] = applyCreationPreset(bare.members, templates, p).skipped;
     if (sample) {
       const entry = entryOf(sample.productId)!;
       for (const p of list) {
@@ -153,7 +155,7 @@ export function StorageCreateFlow({ limit, onSave, onLive, onCreated }: { limit:
         pictures[p] = { view: built.skipped ? null : interiorViewOf(built.members[0]!.config, entry), width: sample.config.width, height: sample.config.height };
       }
     }
-    return { list, pictures };
+    return { list, pictures, skipped };
   }, [step, stored, previewStorage, templates, spec.family]);
   const interiorName = (p: CreationPreset) => t(`editor.storage.flow.preset.${p === 'standard' ? `standard.${spec.family === 'wardrobe' ? 'wardrobe' : 'other'}` : p}.name`);
 
@@ -241,6 +243,11 @@ export function StorageCreateFlow({ limit, onSave, onLive, onCreated }: { limit:
               <div className="mt-2">
                 <StoragePresetCards family={spec.family} value={chosen} presets={cards.list} pictures={cards.pictures} onChange={(p) => update({ interiorPreset: p })} />
               </div>
+              {!!cards.skipped[chosen] && (
+                <p className="mt-2 text-[13px] text-warning-700" data-testid="storage-preset-skipped">
+                  {t('editor.storage.flow.presetSkippedAhead', { count: cards.skipped[chosen] })}
+                </p>
+              )}
               {cards.list.length === 1 && <p className="mt-2 text-[13px] text-ink-700">{t('editor.storage.flow.interiorFixed')}</p>}
             </>
           ) : (

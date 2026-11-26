@@ -5503,7 +5503,8 @@
         "heightResolved": "Yükseklik: {{cm}} cm",
         "lookTitle": "Kapak, kulp ve gövde",
         "summary": "{{type}} · {{m}} m × {{cm}} cm · {{interior}}",
-        "presetSkipped": "{{count}} bölümde bu düzen olmadı; standart bırakıldı.",
+        "presetSkipped": "{{count}} bölüm bu düzene uymadı; standart düzende bırakıldı.",
+        "presetSkippedAhead": "{{count}} bölüm bu düzene uymuyor (ölçüsü yetmiyor); o bölümler standart düzende kalır.",
         "preset": {
           "standard": {
             "wardrobe": {
