@@ -73,7 +73,7 @@ export function guidedFormOf(input: GuidedFormInput): GuidedCaptureForm | null {
     declaredUnseen: input.againstWall ? ['back'] : [] };
 }
 
-type Running = { templateId: ProductCaptureTemplateId; progress: PlanProgress; hints: Record<string, string> };
+type Running = { templateId: ProductCaptureTemplateId; progress: PlanProgress; hints: Record<string, string>; declared: ProductCaptureSize | null };
 
 export function GuidedCaptureScreen() {
   const { t } = useTranslation();
@@ -136,7 +136,7 @@ export function GuidedCaptureScreen() {
     setBusy(true); setError(null); setCanRetry(false); setResult(null); setSkeleton(null); setSkeletonError(null); setMeasured(null); setModel(null); setPreviewOpen(false);
     measurement.current += 1;
     const controller = new GuidedController(shotPlan(running.templateId), running.progress, {
-      t: (key, options) => t(key, options), hints: running.hints, now: () => Date.now(),
+      t: (key, options) => t(key, options), hints: running.hints, declared: running.declared, now: () => Date.now(),
       setLine: (line, progress, notShotEnabled) => { void setGuidedLine(line, progress, notShotEnabled).catch(() => undefined); },
       setNotShot: (targets) => setGuidedNotShot(targets), capture: (request) => captureGuidedStill(request), onProgress: () => undefined,
     });
@@ -158,7 +158,7 @@ export function GuidedCaptureScreen() {
   const form = guidedFormOf(input);
   const start = () => {
     if (!ownerKey || !form) return;
-    void run({ templateId: form.templateId, progress: NO_PROGRESS, hints: form.materialHints }, () => startGuidedCapture(ownerKey, form));
+    void run({ templateId: form.templateId, progress: NO_PROGRESS, hints: form.materialHints, declared: form.declared }, () => startGuidedCapture(ownerKey, form));
   };
   // The card's one request for a photo: the measured (finished) capture takes one more still in its own world frame,
   // then is measured again (the run's `finished` outcome). Earlier frames stay as they are.
@@ -173,8 +173,8 @@ export function GuidedCaptureScreen() {
       const draft = await readProductCaptureDraft(ownerKey, captureId);
       if (!draft) throw new Error('NOT_FOUND');
       const plan = shotPlan(draft.templateId);
-      void run({ templateId: draft.templateId, progress: progressFromDraft(plan, draft.frames, draft.notShot), hints: draft.materialHints },
-        () => resumeGuidedCapture(ownerKey, captureId));
+      void run({ templateId: draft.templateId, progress: progressFromDraft(plan, draft.frames, draft.notShot), hints: draft.materialHints,
+        declared: draft.declared }, () => resumeGuidedCapture(ownerKey, captureId));
     } catch {
       if (mounted.current) setSkeletonError(t('objectCapture.skeleton.appendFailed'));
     } finally {
@@ -206,8 +206,8 @@ export function GuidedCaptureScreen() {
     const draft = await readProductCaptureDraft(ownerKey, entry.captureId).catch(() => null);
     if (!draft) { setError(t('objectCapture.errors.notFound')); return; }
     const plan = shotPlan(draft.templateId);
-    void run({ templateId: draft.templateId, progress: progressFromDraft(plan, draft.frames, draft.notShot), hints: draft.materialHints },
-      () => resumeGuidedCapture(ownerKey, entry.captureId));
+    void run({ templateId: draft.templateId, progress: progressFromDraft(plan, draft.frames, draft.notShot), hints: draft.materialHints,
+      declared: draft.declared }, () => resumeGuidedCapture(ownerKey, entry.captureId));
   };
   const retry = () => {
     const last = lastRun.current;

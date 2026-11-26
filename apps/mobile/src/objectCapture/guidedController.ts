@@ -1,5 +1,6 @@
 import { guide, parseSignals, promptFor, shutter, SHUTTER_START, type PromptKey, type ShutterState } from './guidance';
 import { currentStep, markDone, markNotShot, notShotTargets, progressCounts, type PlanProgress } from './guidedPlan';
+import type { ProductCaptureSize } from './depthCapture';
 import type { GuidedAction } from './guidedCapture';
 import type { ShotStep } from './shotPlan';
 
@@ -18,7 +19,20 @@ export type GuidedControllerDeps = {
   now(): number;
   /** The vendor's hint per material part (for the close-up line). */
   hints: Readonly<Record<string, string>>;
+  /** The typed size (metres), for the size question's numbers (§19); null or absent when none was typed. */
+  declared?: ProductCaptureSize | null;
 };
+
+/**
+ * OC-12 §19: the size question's numbers, W×D×H in whole centimetres, and the difference per side computed from those
+ * rounded numbers (so the line adds up): `{ measured: '96×88×101', declared: '80×85×100', difference: '+16/+3/+1' }`.
+ */
+export function sizeCheckNumbers(measured: ProductCaptureSize, declared: ProductCaptureSize): { measured: string; declared: string; difference: string } {
+  const cm = (size: ProductCaptureSize) => [size.width, size.depth, size.height].map((m) => Math.round(m * 100));
+  const m = cm(measured), d = cm(declared);
+  const signed = (n: number) => (n > 0 ? `+${n}` : `${n}`);
+  return { measured: m.join('×'), declared: d.join('×'), difference: m.map((value, i) => signed(value - d[i]!)).join('/') };
+}
 
 const CODE = /^[A-Z][A-Z0-9_]{0,31}$/;
 
@@ -53,10 +67,15 @@ export class GuidedController {
     const { t } = this.deps;
     if (!step && prompt === 'still_failed') return t('objectCapture.guided.prompts.still_failed', { code });
     if (!step || prompt === 'complete') return t('objectCapture.guided.prompts.complete');
-    const what = step.part
+    return `${this.what(step)}: ${t(`objectCapture.guided.prompts.${prompt}`, { code })}`;
+  }
+
+  /** What the step shoots: the target, or the material close-up with the vendor's hint. */
+  private what(step: ShotStep): string {
+    const { t } = this.deps;
+    return step.part
       ? t('objectCapture.guided.material', { part: t(`objectCapture.guided.parts.${step.part}`), hint: this.deps.hints[step.part] ?? t('objectCapture.guided.noHint') })
       : t(`objectCapture.guided.steps.${step.target}`);
-    return `${what}: ${t(`objectCapture.guided.prompts.${prompt}`, { code })}`;
   }
 
   /** A new step (stored or not shot): the auto-shutter is armed again. */
@@ -89,6 +108,11 @@ export class GuidedController {
       return;
     }
     const prompt = promptFor(guidance, this.state);
+    if (prompt === 'size_check' && signals.box && this.deps.declared) {
+      // §19: the question shows both sizes and the difference, so the vendor can tell a wrong box from a wrong size.
+      this.send(`${this.what(step)}: ${this.deps.t('objectCapture.guided.prompts.size_check_numbers', sizeCheckNumbers(signals.box.size, this.deps.declared))}`);
+      return;
+    }
     this.send(this.line(step, this.autoDisarmed && prompt === 'hold' && guidance.ready ? 'press_shutter' : prompt));
   }
 

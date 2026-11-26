@@ -2725,6 +2725,7 @@
         "pick_product": "tap the product",
         "find_product": "bring the product into view",
         "size_check": "size differs from what you typed; if right, press Shutter",
+        "size_check_numbers": "measured {{measured}} cm · typed {{declared}} cm (difference {{difference}} cm); if right, press Shutter",
         "back": "step back a little",
         "closer": "come a little closer",
         "right": "walk to the right",

@@ -12,7 +12,7 @@ import {
   captureGuidedStill, GUIDED_ERROR_CODES, guidedCaptureErrorMessage, guidedCaptureLabels, resumeGuidedCapture, startGuidedCapture,
   subscribeGuidedCapture,
 } from '../objectCapture/guidedCapture';
-import { GuidedController, STILL_FAILED_LINE_MS, type GuidedControllerDeps } from '../objectCapture/guidedController';
+import { GuidedController, sizeCheckNumbers, STILL_FAILED_LINE_MS, type GuidedControllerDeps } from '../objectCapture/guidedController';
 import { currentStep, markDone, markNotShot, NO_PROGRESS, notShotTargets, progressCounts, progressFromDraft } from '../objectCapture/guidedPlan';
 import { HOLD_MS, STORED_PAUSE_MS, type CaptureSignals } from '../objectCapture/guidance';
 import { shotPlan } from '../objectCapture/shotPlan';
@@ -226,6 +226,28 @@ describe('GuidedController', () => {
     expect(controller.progress.done).toEqual(['front']);
   });
 
+  it('§19: the size question shows the measured and typed sizes side by side in cm, with the difference', () => {
+    const deps = { t: (key: string, options?: Record<string, unknown>) => i18n.t(key, options), setLine: jest.fn(), setNotShot: jest.fn(async () => undefined),
+      capture: jest.fn(async () => ({})), onProgress: jest.fn(), now: () => 0, hints: {}, declared: { width: 0.8, depth: 0.85, height: 1.0 } };
+    const controller = new GuidedController(chair, NO_PROGRESS, deps);
+    const box = { centre: [0, 0.5, -1] as [number, number, number], size: { width: 0.9612, depth: 0.8791, height: 1.0084 }, yaw: 0, floorY: 0, source: 'depth' as const };
+    controller.onSignals(ready({ box, declaredDifference: { width: 0.2, depth: 0.03, height: 0.01, disagrees: true } }));
+    expect(deps.setLine).toHaveBeenLastCalledWith(
+      "Önden: ölçülen 96×88×101 cm · yazdığın 80×85×100 cm (fark +16/+3/+1 cm); doğruysa Deklanşör'e bas", '0/9 çekildi, 0 çekilmedi', true);
+    // The shutter still answers it.
+    controller.onAction('shutter');
+    expect(deps.capture).not.toHaveBeenCalled();
+    controller.onSignals(ready({ box, declaredDifference: { width: 0.2, depth: 0.03, height: 0.01, disagrees: true } }));
+    expect(deps.setLine).toHaveBeenLastCalledWith('Önden: biraz geri', expect.any(String), true);
+    expect(sizeCheckNumbers({ width: 0.704, depth: 0.85, height: 0.995 }, { width: 0.8, depth: 0.85, height: 1 }))
+      .toEqual({ measured: '70×85×100', declared: '80×85×100', difference: '-10/0/0' });
+    void i18n.changeLanguage('en');
+    controller.onAction('productPicked');
+    controller.onSignals(ready({ box, declaredDifference: { width: 0.2, depth: 0.03, height: 0.01, disagrees: true } }));
+    expect(deps.setLine).toHaveBeenLastCalledWith(
+      'From the front: measured 96×88×101 cm · typed 80×85×100 cm (difference +16/+3/+1 cm); if right, press Shutter', expect.any(String), true);
+  });
+
   it('names the material and the vendor\'s hint on a material close-up, and says when the plan is through', () => {
     const progress = { done: chair.filter((s) => s.id !== 'closeup_detail:seat').map((s) => s.id), notShot: [] };
     const deps = { t: (key: string, options?: Record<string, unknown>) => i18n.t(key, options), setLine: jest.fn(), setNotShot: jest.fn(async () => undefined),
@@ -324,6 +346,32 @@ describe('GuidedCaptureScreen (own route, test stack only)', () => {
     expect(native.listeners).toEqual({});
     await fireEvent.press(screen.getByTestId(`guided-resume-${CAPTURE_ID}`));
     await waitFor(() => expect(native.startProductDepthCapture).toHaveBeenLastCalledWith('vendor-user-1', expect.any(Object), { resumeCaptureId: CAPTURE_ID }));
+  });
+
+  it('§19: the screen gives the controller the typed size, so the live size question carries the numbers', async () => {
+    process.env.EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE = '1';
+    const native = nativeModule();
+    let finish: (value: unknown) => void = () => undefined;
+    native.startProductDepthCapture.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }) as never);
+    jest.mocked(requireOptionalNativeModule).mockReturnValue(native);
+    const screen = await wrap();
+    await fireEvent.press(screen.getByTestId('guided-template-four_leg_chair'));
+    await fireEvent.changeText(screen.getByTestId('guided-size-width'), '80');
+    await fireEvent.changeText(screen.getByTestId('guided-size-depth'), '85');
+    await fireEvent.changeText(screen.getByTestId('guided-size-height'), '100');
+    await fireEvent.press(screen.getByTestId('guided-start'));
+    await waitFor(() => expect(native.listeners.onProductCaptureSignals).toBeDefined());
+    native.listeners.onProductCaptureSignals!({
+      tracking: 'normal', trackingReason: null, angularRate: 5, ambientIntensity: 900, colorTemperature: 5000, exposureDurationS: 0.01,
+      exposureOffsetEV: 0, floorFound: true, productPicked: true, capturing: false, frameCount: 0,
+      box: { centre: [0, 0.5, -1], size: { width: 0.96, depth: 0.88, height: 1.01 }, yaw: 0, floorY: 0, source: 'depth' },
+      pose: { azimuth: 0, elevation: 15, distance: 1.5 }, aim: { pitch: 0, yaw: 0 }, maskCoverage: 0.3, maskMargin: 0.1, maskAgeS: 0.2,
+      sharpness: 400, declaredDifference: { width: 0.2, depth: 0.035, height: 0.01, disagrees: true, tolerance: 0.1 }, timestamp: 1,
+    });
+    expect(native.setProductCaptureGuidance).toHaveBeenLastCalledWith(expect.objectContaining({
+      line: "Önden: ölçülen 96×88×101 cm · yazdığın 80×85×100 cm (fark +16/+3/+1 cm); doğruysa Deklanşör'e bas" }));
+    finish({ status: 'cancelled' });
+    await waitFor(() => expect(screen.getByTestId('guided-result')).toBeTruthy());
   });
 
   it('shows nothing to start until the OBJECT_CAPTURE consent is granted', async () => {

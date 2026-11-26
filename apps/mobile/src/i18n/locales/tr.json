@@ -2717,6 +2717,7 @@
         "pick_product": "ürüne dokun",
         "find_product": "ürünü kadraja al",
         "size_check": "ölçü yazdığından farklı; doğruysa Deklanşör'e bas",
+        "size_check_numbers": "ölçülen {{measured}} cm · yazdığın {{declared}} cm (fark {{difference}} cm); doğruysa Deklanşör'e bas",
         "back": "biraz geri",
         "closer": "biraz yaklaş",
         "right": "sağa doğru yürü",
