@@ -148,7 +148,14 @@ class RoomCropGuardTests(unittest.TestCase):
         users = sorted(p.name for p in IOS.glob('*.swift') if 'sceneDepth' in p.read_text(encoding='utf-8') or 'smoothedSceneDepth' in p.read_text(encoding='utf-8'))
         # The DEBUG probe only reads availability booleans. Merge with P3/LV: LevelProbeMath.swift (the LV level probe, owner-approved
         # depth channel B) names sceneDepth too; it must stay DEBUG-only as a whole file.
-        self.assertEqual(users, ['LevelProbeMath.swift', 'RoomFrameProbe.swift', 'RoomFrameTap.swift'])
+        # OC-12 S4 (plan rule 39 d, owner-approved 2026-11-26): the test-stack product depth capture stores raw depth maps for the
+        # server fit. It is the one writer: its files go only through ProductDepthCaptureStore, which only the capture and the bridge use.
+        self.assertEqual(users, ['LevelProbeMath.swift', 'ProductDepthCapture.swift', 'RoomFrameProbe.swift', 'RoomFrameTap.swift'])
+        product = (IOS / 'ProductDepthCapture.swift').read_text(encoding='utf-8')
+        for token in ('FileManager', 'NSLog', 'print(', 'os_log', 'Logger'):
+            self.assertNotIn(token, product, token)
+        store_users = sorted(p.name for p in IOS.glob('*.swift') if 'ProductDepthCaptureStore' in p.read_text(encoding='utf-8'))
+        self.assertEqual(store_users, ['CapabilitiesModule.swift', 'ProductDepthCapture.swift', 'ProductDepthCaptureStore.swift'])
         level = (IOS / 'LevelProbeMath.swift').read_text(encoding='utf-8').strip()
         self.assertTrue(level.startswith('#if DEBUG') and level.endswith('#endif'), 'LevelProbeMath.swift must be wrapped in #if DEBUG')
         tap = (IOS / 'RoomFrameTap.swift').read_text(encoding='utf-8')

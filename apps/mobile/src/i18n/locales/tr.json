@@ -2637,6 +2637,13 @@
     }
   },
   "objectCapture": {
+    "depthCapture": {
+      "start": "Derinlikli çekim (test)",
+      "takeFrame": "Kare al",
+      "finish": "Bitir",
+      "cancel": "Vazgeç",
+      "frames": "{{count}} kare"
+    },
     "native": {
       "cancel": "Vazgeç",
       "detect": "Nesneyi algıla",

@@ -2645,6 +2645,13 @@
     }
   },
   "objectCapture": {
+    "depthCapture": {
+      "start": "Depth capture (test)",
+      "takeFrame": "Take frame",
+      "finish": "Finish",
+      "cancel": "Cancel",
+      "frames": "Frames: {{count}}"
+    },
     "native": {
       "cancel": "Cancel",
       "detect": "Detect object",

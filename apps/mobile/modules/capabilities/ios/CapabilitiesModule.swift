@@ -24,7 +24,9 @@ public class CapabilitiesModule: Module {
   public func definition() -> ModuleDefinition {
     Name("KeyifCapabilities")
     OnCreate {
-      DispatchQueue.global(qos: .utility).async { RoomScanStore.prune(); (try? HomeCaptureStore.standard())?.prune() }
+      DispatchQueue.global(qos: .utility).async {
+        RoomScanStore.prune(); (try? HomeCaptureStore.standard())?.prune(); (try? ProductDepthCaptureStore.standard())?.prune()
+      }
       #if !targetEnvironment(simulator)
       let cache = self.objectCaptureSupportCache
       let initialize = {
@@ -111,6 +113,23 @@ public class CapabilitiesModule: Module {
         homeCaptureFileWork(promise) { try $0.deleteAll(ownerKey, beforeEpochMs: beforeEpochMs); return nil }
       }
     }.runOnQueue(.main)
+    // OC-12 S4 test-stack depth capture (ProductDepthCapture.swift); JS shows it only with
+    // EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE=1. Start rejects INVALID_ARGUMENT, BUSY, UNSUPPORTED, STORAGE_FULL, STORAGE_FAILED,
+    // CAMERA_DENIED or INTERRUPTED, else resolves {status: "finished", captureId, frameCount, endReason} or
+    // {status: "cancelled"}. The file functions run on Expo's queue and validate the owner key and capture id.
+    Function("isProductDepthCaptureSupported") { () -> Bool in isProductDepthCaptureSupported() }
+    AsyncFunction("startProductDepthCapture") { (ownerKey: String, labels: [String: String], options: [String: Any], promise: Promise) in
+      MainActor.assumeIsolated { self.startProductDepthCapture(ownerKey: ownerKey, labels: labels, options: options, promise: promise) }
+    }.runOnQueue(.main)
+    AsyncFunction("listProductDepthCaptures") { (ownerKey: String, promise: Promise) in
+      productDepthFileWork(promise) { try $0.list(ownerKey) }
+    }
+    AsyncFunction("readProductDepthCaptureManifest") { (ownerKey: String, captureId: String, promise: Promise) in
+      productDepthFileWork(promise) { try $0.readManifest(ownerKey, captureId: captureId) }
+    }
+    AsyncFunction("deleteProductDepthCapture") { (ownerKey: String, captureId: String, promise: Promise) in
+      productDepthFileWork(promise) { try $0.delete(ownerKey, captureId: captureId); return nil }
+    }
     // The detector model store is a single-flight actor; these never block or fail a capture. The request carries a
     // presigned link: it is validated natively and never logged or echoed back.
     AsyncFunction("ensureDetectorModel") { (request: [String: Any]) async -> [String: Any] in
@@ -304,6 +323,7 @@ public class CapabilitiesModule: Module {
         self.arPreview?.finish(code: "INTERRUPTED")
         MainActor.assumeIsolated {
           self.homeCapture?.interrupt()
+          self.productDepthCapture?.interrupt()
           #if DEBUG
           self.multiRoomProbe?.interrupt()
           #endif
@@ -369,6 +389,28 @@ public class CapabilitiesModule: Module {
     operation.start(labels: labels, ownerKey: ownerKey, sessionId: sessionId, homeName: homeName, store: store,
                     onEvent: { [weak self] name, body in self?.sendEvent(name, body) }) { [weak self, weak operation] outcome in
       if let self, self.homeCapture === operation { self.homeCapture = nil; self.activeOperation = nil }
+      switch outcome {
+      case .finished(let result): promise.resolve(result)
+      case .failure(let code): promise.reject(code, code)
+      }
+    }
+  }
+
+  private var productDepthCapture: ProductDepthCapturePresenter?
+
+  @MainActor private func startProductDepthCapture(ownerKey: String, labels: [String: String], options: [String: Any], promise: Promise) {
+    guard (try? RoomScanStore.validateOwner(ownerKey)) != nil else { promise.reject("INVALID_ARGUMENT", "INVALID_ARGUMENT"); return }
+    guard permitsCapabilityEntry(activeOperation) else { promise.reject("BUSY", "BUSY"); return }
+    guard isProductDepthCaptureSupported() else { promise.reject("UNSUPPORTED", "UNSUPPORTED"); return }
+    guard let store = try? ProductDepthCaptureStore.standard() else { promise.reject("STORAGE_FAILED", "STORAGE_FAILED"); return }
+    guard (ProductDepthCaptureStore.freeBytes() ?? 0) >= ProductDepthLimits.minFreeBytes else {
+      promise.reject("STORAGE_FULL", "STORAGE_FULL"); return
+    }
+    activeOperation = .productDepth
+    let operation = ProductDepthCapturePresenter(presenter: { [weak self] in self?.appContext?.utilities?.currentViewController() })
+    productDepthCapture = operation
+    operation.start(labels: labels, options: options, ownerKey: ownerKey, store: store) { [weak self, weak operation] outcome in
+      if let self, self.productDepthCapture === operation { self.productDepthCapture = nil; self.activeOperation = nil }
       switch outcome {
       case .finished(let result): promise.resolve(result)
       case .failure(let code): promise.reject(code, code)
@@ -560,6 +602,14 @@ public class CapabilitiesModule: Module {
     } else {
       dismiss()
     }
+  }
+}
+
+private func productDepthFileWork(_ promise: Promise, _ work: (ProductDepthCaptureStore) throws -> Any?) {
+  do { promise.resolve(try work(ProductDepthCaptureStore.standard())) }
+  catch {
+    let code = (error as? ProductDepthStoreError)?.code ?? "STORAGE_FAILED"
+    promise.reject(code, code)
   }
 }
 

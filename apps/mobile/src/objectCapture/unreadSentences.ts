@@ -19,3 +19,11 @@ export const CAPTURE_HOLD_SENTENCES_RELEASED = true;
  * scan while it is refined, the longer wait) does not wait for this.
  */
 export const CAPTURE_REFINE_SENTENCES_RELEASED = true;
+
+/**
+ * OC-12 S4 (plan rule 39 d), the test-stack depth capture's sentences: `objectCapture.depthCapture.start`, `.takeFrame`,
+ * `.finish`, `.cancel` and `.frames`. Not yet read by the owner. They render only in a build with
+ * `EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE=1` (test stack only), so that flag is the hold and no vendor sees them; this constant
+ * records the state and must turn true (after the owner reads them) before the screen leaves the test stack.
+ */
+export const PRODUCT_DEPTH_CAPTURE_SENTENCES_RELEASED = false;

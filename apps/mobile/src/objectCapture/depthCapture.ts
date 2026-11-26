@@ -1,0 +1,278 @@
+import { requireOptionalNativeModule } from 'expo';
+import { Platform } from 'react-native';
+
+/**
+ * OC-12 S4R (docs/tasks/capture/OC-12-measured-skeleton.md §12, plan rule 39 d): the test-stack guided product capture
+ * on a LiDAR iPhone (ARKit). Its stills, LiDAR depth, confidence and product masks stay on the phone
+ * (Documents/ProductDepth/<sha256(owner)>/<captureId>/) behind `manifest.json`, manifest v2 (§12.3). The server reads the
+ * same JSON with `packages/photo-model/src/fit/capture.ts`; both readers are tested against the one shared fixture
+ * `packages/photo-model/src/fit/__fixtures__/capture-manifest-v2.json` and its invalid cases.
+ *
+ * Conventions of the stored files (ProductDepthCaptureStore.swift):
+ * - `NNN` is the zero-based frame index in three digits (`000.jpg` is frame 0).
+ * - The JPEG is in the camera sensor's own landscape orientation, never rotated; `image.source` is `high_resolution`
+ *   (`ARSession.captureHighResolutionFrame`) or `preview` (the fallback: `ARFrame.capturedImage`).
+ * - `intrinsics` are `[fx, fy, cx, cy]` in the JPEG's pixels; `transform` is the still's camera-to-world matrix (ARKit
+ *   camera axes: +x right, +y up, -z forward), column-major.
+ * - `.depth` is little-endian Float32 metres, row-major, `depth.width` x `depth.height`; it carries its own
+ *   `intrinsics` (in depth pixels), `transform` and `timestamp`, because the depth may come from the preview frame just
+ *   before the still. `.conf` is UInt8 (0 low, 1 medium, 2 high) of the same size; `.mask` is UInt8 (0 background,
+ *   255 product) at `mask.width` x `mask.height`, covering the whole image.
+ * - `segment` counts ARKit sessions: a resumed capture relocalises to the saved world map and continues in segment + 1.
+ * - World metres, y up; `box.yaw` is the angle about +y from world +z to the product's front axis.
+ */
+
+export const PRODUCT_CAPTURE_SCHEMA_VERSION = 2;
+export const PRODUCT_CAPTURE_MAX_FRAMES = 40;
+export const PRODUCT_CAPTURE_TEMPLATES = ['cantilever_chair', 'four_leg_chair', 'box_cabinet'] as const;
+export const PRODUCT_CAPTURE_SIDES = ['front', 'back', 'left', 'right', 'top', 'bottom'] as const;
+export const PRODUCT_CAPTURE_VIEW_TARGETS = ['front', 'side', 'three_quarter', 'seat_top', 'top'] as const;
+export const PRODUCT_CAPTURE_CLOSEUP_TARGETS = ['closeup_joint', 'closeup_foot', 'closeup_detail'] as const;
+export const PRODUCT_CAPTURE_TARGETS = [...PRODUCT_CAPTURE_VIEW_TARGETS, ...PRODUCT_CAPTURE_CLOSEUP_TARGETS, 'manual'] as const;
+
+export type ProductCaptureTemplateId = (typeof PRODUCT_CAPTURE_TEMPLATES)[number];
+export type ProductCaptureSide = (typeof PRODUCT_CAPTURE_SIDES)[number];
+export type ProductCaptureTarget = (typeof PRODUCT_CAPTURE_TARGETS)[number];
+/** A target a plan can ask for (every target but `manual`). */
+export type ProductCapturePlannedTarget = Exclude<ProductCaptureTarget, 'manual'>;
+export type ProductCaptureSize = { width: number; depth: number; height: number };
+
+export type ProductCaptureFrame = {
+  index: number;
+  segment: number;
+  role: 'view' | 'closeup';
+  target: ProductCaptureTarget;
+  part: string | null;
+  image: { file: string; width: number; height: number; source: 'high_resolution' | 'preview' };
+  depth: {
+    file: string; width: number; height: number;
+    intrinsics: [number, number, number, number]; transform: number[]; timestamp: number;
+  } | null;
+  confidence: { file: string } | null;
+  mask: { file: string; width: number; height: number } | null;
+  intrinsics: [number, number, number, number];
+  transform: number[];
+  light: { ambientIntensity: number; colorTemperature: number } | null;
+  exposure: { durationS: number; offsetEV: number } | null;
+  sharpness: number;
+  timestamp: number;
+  auto: boolean;
+};
+export type ProductCaptureBox = { centre: [number, number, number]; size: ProductCaptureSize; yaw: number; floorY: number };
+export type ProductCaptureManifest = {
+  schemaVersion: 2;
+  captureId: string;
+  createdAt: string;
+  templateId: ProductCaptureTemplateId;
+  device: { model: string };
+  declared: ProductCaptureSize | null;
+  againstWall: boolean;
+  bottomVisible: boolean;
+  materialHints: Record<string, string>;
+  declaredUnseen: ProductCaptureSide[];
+  notShot: ProductCapturePlannedTarget[];
+  box: ProductCaptureBox | null;
+  frames: ProductCaptureFrame[];
+};
+
+/** The build flag (never `__DEV__`: the owner's own device build is a Debug build). Off unless set to `1`. */
+export function productDepthCaptureEnabled(): boolean {
+  return process.env.EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE === '1';
+}
+
+// MARK: - The manifest (the same rules as packages/photo-model/src/fit/capture.ts)
+
+/** The native module's limit for a depth map's side (RoomDepthMap); a still is at most 8192 px on a side. */
+const MAX_DEPTH_EDGE = 4096;
+const MAX_IMAGE_EDGE = 8192;
+/** A declared or measured size above this (m) is not a piece of furniture. */
+const MAX_SIZE_M = 10;
+const MAX_HINTS = 16;
+const MAX_HINT_LENGTH = 200;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const PART = /^[a-z][a-z0-9_]{0,31}$/;
+
+type Json = Record<string, unknown>;
+const isRecord = (value: unknown): value is Json => typeof value === 'object' && value !== null && !Array.isArray(value);
+const isFiniteNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
+const isEdge = (value: unknown, max: number): value is number => Number.isInteger(value) && (value as number) > 0 && (value as number) <= max;
+const isLength = (value: unknown): value is number => isFiniteNumber(value) && value > 0 && value <= MAX_SIZE_M;
+const has = (value: Json, key: string) => Object.prototype.hasOwnProperty.call(value, key);
+const oneOf = <T extends string>(list: readonly T[], value: unknown): value is T => typeof value === 'string' && (list as readonly string[]).includes(value);
+const stem = (index: number) => String(index).padStart(3, '0');
+
+function numbers(value: unknown, count: number): number[] | null {
+  return Array.isArray(value) && value.length === count && value.every(isFiniteNumber) ? [...(value as number[])] : null;
+}
+function intrinsicsOf(value: unknown): [number, number, number, number] | null {
+  const k = numbers(value, 4);
+  return k && k[0]! > 0 && k[1]! > 0 ? [k[0]!, k[1]!, k[2]!, k[3]!] : null;
+}
+function sizeOf(value: unknown): ProductCaptureSize | null {
+  return isRecord(value) && isLength(value.width) && isLength(value.depth) && isLength(value.height)
+    ? { width: value.width, depth: value.depth, height: value.height } : null;
+}
+/** A list of distinct members of `list`; null otherwise. */
+function distinct<T extends string>(list: readonly T[], value: unknown): T[] | null {
+  if (!Array.isArray(value) || !value.every((item) => oneOf(list, item)) || new Set(value).size !== value.length) return null;
+  return [...(value as T[])];
+}
+/** A required key whose value is null or passes `parse`; undefined marks a failure. */
+function nullable<T>(record: Json, key: string, parse: (value: unknown) => T | null): T | null | undefined {
+  if (!has(record, key)) return undefined;
+  if (record[key] === null) return null;
+  return parse(record[key]) ?? undefined;
+}
+
+function boxOf(value: unknown): ProductCaptureBox | null {
+  if (!isRecord(value)) return null;
+  const centre = numbers(value.centre, 3);
+  const size = sizeOf(value.size);
+  if (!centre || !size || !isFiniteNumber(value.yaw) || !isFiniteNumber(value.floorY)) return null;
+  return { centre: [centre[0]!, centre[1]!, centre[2]!], size, yaw: value.yaw, floorY: value.floorY };
+}
+
+function hintsOf(value: unknown): Record<string, string> | null {
+  if (!isRecord(value)) return null;
+  const entries = Object.entries(value);
+  if (entries.length > MAX_HINTS) return null;
+  const hints: Record<string, string> = {};
+  for (const [part, hint] of entries) {
+    if (!PART.test(part) || typeof hint !== 'string' || hint.trim().length === 0 || hint.length > MAX_HINT_LENGTH) return null;
+    hints[part] = hint;
+  }
+  return hints;
+}
+
+function frameOf(value: unknown, position: number): ProductCaptureFrame | null {
+  if (!isRecord(value) || value.index !== position) return null;
+  const name = stem(position);
+  const { segment, role, target, image, intrinsics, transform, sharpness, timestamp, auto } = value;
+  if (!Number.isInteger(segment) || (segment as number) < 0) return null;
+  if (role !== 'view' && role !== 'closeup') return null;
+  if (!oneOf(PRODUCT_CAPTURE_TARGETS, target)) return null;
+  if (oneOf(PRODUCT_CAPTURE_CLOSEUP_TARGETS, target) && role !== 'closeup') return null;
+  if (oneOf(PRODUCT_CAPTURE_VIEW_TARGETS, target) && role !== 'view') return null;
+  const part = nullable(value, 'part', (p) => (typeof p === 'string' && PART.test(p) ? p : null));
+  if (part === undefined) return null;
+  if (!isRecord(image) || image.file !== `${name}.jpg` || !isEdge(image.width, MAX_IMAGE_EDGE) || !isEdge(image.height, MAX_IMAGE_EDGE)
+    || (image.source !== 'high_resolution' && image.source !== 'preview')) return null;
+  const depth = nullable(value, 'depth', (d) => {
+    if (!isRecord(d) || d.file !== `${name}.depth` || !isEdge(d.width, MAX_DEPTH_EDGE) || !isEdge(d.height, MAX_DEPTH_EDGE)) return null;
+    const k = intrinsicsOf(d.intrinsics);
+    const m = numbers(d.transform, 16);
+    if (!k || !m || !isFiniteNumber(d.timestamp) || d.timestamp < 0) return null;
+    return { file: d.file, width: d.width, height: d.height, intrinsics: k, transform: m, timestamp: d.timestamp };
+  });
+  if (depth === undefined) return null;
+  const confidence = nullable(value, 'confidence', (c) => (depth && isRecord(c) && c.file === `${name}.conf` ? { file: c.file } : null));
+  if (confidence === undefined) return null;
+  const mask = nullable(value, 'mask', (m) => (isRecord(m) && m.file === `${name}.mask` && isEdge(m.width, MAX_IMAGE_EDGE) && isEdge(m.height, MAX_IMAGE_EDGE)
+    ? { file: m.file, width: m.width, height: m.height } : null));
+  if (mask === undefined) return null;
+  const k = intrinsicsOf(intrinsics);
+  const m = numbers(transform, 16);
+  if (!k || !m) return null;
+  const light = nullable(value, 'light', (l) => (isRecord(l) && isFiniteNumber(l.ambientIntensity) && l.ambientIntensity >= 0
+    && isFiniteNumber(l.colorTemperature) && l.colorTemperature > 0 ? { ambientIntensity: l.ambientIntensity, colorTemperature: l.colorTemperature } : null));
+  if (light === undefined) return null;
+  const exposure = nullable(value, 'exposure', (e) => (isRecord(e) && isFiniteNumber(e.durationS) && e.durationS > 0 && isFiniteNumber(e.offsetEV)
+    ? { durationS: e.durationS, offsetEV: e.offsetEV } : null));
+  if (exposure === undefined) return null;
+  if (!isFiniteNumber(sharpness) || sharpness < 0 || !isFiniteNumber(timestamp) || timestamp < 0 || typeof auto !== 'boolean') return null;
+  return {
+    index: position, segment: segment as number, role, target, part,
+    image: { file: image.file, width: image.width, height: image.height, source: image.source },
+    depth, confidence, mask, intrinsics: k, transform: m, light, exposure, sharpness, timestamp, auto,
+  };
+}
+
+/**
+ * The stored manifest v2, strictly (§12.3): schemaVersion 2, a lowercase UUID, an ISO date, a known template, a device
+ * model, the form's answers, distinct unseen sides and not-shot targets, a box or null, and 1-40 frames in index order
+ * whose files are named after their index. Every nullable key must be present. Unknown keys are dropped. Anything else
+ * is null.
+ */
+export function parseProductCaptureManifest(json: string): ProductCaptureManifest | null {
+  let value: unknown;
+  try { value = JSON.parse(json); } catch { return null; }
+  return productCaptureManifestOf(value);
+}
+
+export function productCaptureManifestOf(value: unknown): ProductCaptureManifest | null {
+  if (!isRecord(value) || value.schemaVersion !== PRODUCT_CAPTURE_SCHEMA_VERSION) return null;
+  const { captureId, createdAt, templateId, device, againstWall, bottomVisible, frames } = value;
+  if (typeof captureId !== 'string' || !UUID.test(captureId)) return null;
+  if (typeof createdAt !== 'string' || !/^\d{4}-\d{2}-\d{2}T/.test(createdAt) || !Number.isFinite(Date.parse(createdAt))) return null;
+  if (!oneOf(PRODUCT_CAPTURE_TEMPLATES, templateId)) return null;
+  if (!isRecord(device) || typeof device.model !== 'string' || !/^[\x21-\x7e]{1,64}$/.test(device.model)) return null;
+  const declared = nullable(value, 'declared', sizeOf);
+  if (declared === undefined) return null;
+  if (typeof againstWall !== 'boolean' || typeof bottomVisible !== 'boolean') return null;
+  const materialHints = hintsOf(value.materialHints);
+  const declaredUnseen = distinct(PRODUCT_CAPTURE_SIDES, value.declaredUnseen);
+  const notShot = distinct(PRODUCT_CAPTURE_TARGETS.filter((t): t is ProductCapturePlannedTarget => t !== 'manual'), value.notShot);
+  if (!materialHints || !declaredUnseen || !notShot) return null;
+  const box = nullable(value, 'box', boxOf);
+  if (box === undefined) return null;
+  if (!Array.isArray(frames) || frames.length < 1 || frames.length > PRODUCT_CAPTURE_MAX_FRAMES) return null;
+  const parsed = frames.map(frameOf);
+  if (parsed.some((frame) => frame === null)) return null;
+  return {
+    schemaVersion: 2, captureId, createdAt, templateId, device: { model: device.model }, declared, againstWall, bottomVisible,
+    materialHints, declaredUnseen, notShot, box, frames: parsed as ProductCaptureFrame[],
+  };
+}
+
+// MARK: - The native bridge (the stored captures; the guided session's functions are in guidedCapture.ts)
+
+export type ProductCaptureEntry = { captureId: string; createdAt: string; frameCount: number; status: 'finished' | 'draft' };
+
+type ProductDepthModule = {
+  isProductDepthCaptureSupported(): boolean;
+  listProductDepthCaptures(ownerKey: string): Promise<unknown>;
+  readProductDepthCaptureManifest(ownerKey: string, captureId: string): Promise<string>;
+  deleteProductDepthCapture(ownerKey: string, captureId: string): Promise<void>;
+};
+const FUNCTIONS = ['isProductDepthCaptureSupported', 'listProductDepthCaptures', 'readProductDepthCaptureManifest',
+  'deleteProductDepthCapture'] as const;
+
+/** The module only on iOS with every function present: an older dev client without them has no entry. */
+function native(): ProductDepthModule | null {
+  if (Platform.OS !== 'ios') return null;
+  const mod = requireOptionalNativeModule<Partial<ProductDepthModule>>('KeyifCapabilities');
+  return mod && FUNCTIONS.every((name) => typeof mod[name] === 'function') ? (mod as ProductDepthModule) : null;
+}
+
+export function unsupportedError(): Error {
+  return Object.assign(new Error('UNSUPPORTED'), { code: 'UNSUPPORTED' });
+}
+
+export function isProductDepthCaptureSupported(): boolean {
+  try { return native()?.isProductDepthCaptureSupported() === true; } catch { return false; }
+}
+
+/** The owner's captures, newest first: finished ones and resumable drafts; none without the bridge. Malformed rows are left out. */
+export async function listProductDepthCaptures(ownerKey: string): Promise<ProductCaptureEntry[]> {
+  const mod = native();
+  if (!mod) return [];
+  const rows = await mod.listProductDepthCaptures(ownerKey);
+  if (!Array.isArray(rows)) return [];
+  return rows.flatMap((row: unknown) => isRecord(row) && typeof row.captureId === 'string' && UUID.test(row.captureId)
+    && typeof row.createdAt === 'string' && Number.isInteger(row.frameCount) && (row.frameCount as number) >= 0
+    && (row.status === 'finished' || row.status === 'draft')
+    ? [{ captureId: row.captureId, createdAt: row.createdAt, frameCount: row.frameCount as number, status: row.status }] : []);
+}
+
+/** The parsed manifest; null when it does not pass the parser. */
+export async function readProductDepthManifest(ownerKey: string, captureId: string): Promise<ProductCaptureManifest | null> {
+  const mod = native();
+  if (!mod) throw unsupportedError();
+  return parseProductCaptureManifest(await mod.readProductDepthCaptureManifest(ownerKey, captureId));
+}
+
+export async function deleteProductDepthCapture(ownerKey: string, captureId: string): Promise<void> {
+  const mod = native();
+  if (!mod) throw unsupportedError();
+  await mod.deleteProductDepthCapture(ownerKey, captureId);
+}

@@ -1,0 +1,403 @@
+import CryptoKit
+import Foundation
+
+// OC-12 S4R (docs/tasks/capture/OC-12-measured-skeleton.md §12, plan rule 39 d): the test-stack guided product capture's
+// files. Documents/ProductDepth/<sha256(ownerKey)>/<captureId>/ holds NNN.jpg, NNN.depth, NNN.conf, NNN.mask (NNN = the
+// zero-based frame index, three digits) and manifest.json (manifest v2, §12.3), which is written last and atomically: a
+// folder without it is not a finished capture and is never read as one; prune removes it once no host writes it.
+// Excluded from backup; 14-day retention like the other capture stores. Nothing here is logged.
+
+enum ProductDepthStoreError: Error, Equatable {
+  case invalidArgument, notFound, busy, storage, storageFull
+  var code: String {
+    switch self {
+    case .invalidArgument: return "INVALID_ARGUMENT"
+    case .notFound: return "NOT_FOUND"
+    case .busy: return "BUSY"
+    case .storage: return "STORAGE_FAILED"
+    case .storageFull: return "STORAGE_FULL"
+    }
+  }
+}
+
+enum ProductDepthLimits {
+  static let maxFrames = 40
+  /// The capture refuses to start below this much free space (40 high-resolution stills take roughly 150 MB).
+  static let minFreeBytes: Int64 = 500 * 1024 * 1024
+  /// A 12 MP still (4032 x 3024) is kept whole: thin parts' thickness comes from its silhouette (S5c).
+  static let maxImageEdge: CGFloat = 4096
+  static let jpegQuality: CGFloat = 0.9
+  /// The stored product mask's long edge (UInt8, 0 or 255), aligned with the whole image.
+  static let maxMaskEdge = 512
+  static let retentionMillis: Int64 = 14 * 24 * 60 * 60 * 1000
+}
+
+/// A canonical UUID, lowercased (the folder name).
+func productDepthCaptureId(_ value: String) -> String? {
+  guard value.range(of: "^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$",
+    options: .regularExpression) != nil, UUID(uuidString: value) != nil else { return nil }
+  return value.lowercased()
+}
+
+/// "000"..."039": the frame's file stem.
+func productDepthStem(_ index: Int) -> String? {
+  (0..<ProductDepthLimits.maxFrames).contains(index) ? String(format: "%03d", index) : nil
+}
+
+/// The machine identifier ("iPhone15,3"): the hardware model, never the user-given device name.
+func productDepthDeviceModel() -> String {
+  var info = utsname()
+  uname(&info)
+  let machine = withUnsafeBytes(of: &info.machine) { raw in
+    String(decoding: raw.prefix { $0 != 0 }, as: UTF8.self)
+  }
+  return machine.isEmpty ? "unknown" : machine
+}
+
+// MARK: - Manifest v2 (docs/tasks/capture/OC-12-measured-skeleton.md §12.3; readers: apps/mobile/src/objectCapture/
+// depthCapture.ts and packages/photo-model/src/fit/capture.ts, both tested on one shared fixture)
+
+enum ProductCaptureVocabulary {
+  static let templates: Set<String> = ["cantilever_chair", "four_leg_chair", "box_cabinet"]
+  static let sides: [String] = ["front", "back", "left", "right", "top", "bottom"]
+  static let viewTargets: Set<String> = ["front", "side", "three_quarter", "seat_top", "top"]
+  static let closeupTargets: Set<String> = ["closeup_joint", "closeup_foot", "closeup_detail"]
+  /// Every target a plan can ask for (not `manual`).
+  static var plannedTargets: Set<String> { viewTargets.union(closeupTargets) }
+  static let maxHints = 16
+  static let maxHintLength = 200
+  static let maxSizeMetres = 10.0
+
+  static func isPart(_ value: String) -> Bool {
+    value.range(of: "^[a-z][a-z0-9_]{0,31}$", options: .regularExpression) != nil
+  }
+  static func isLength(_ value: Double) -> Bool { value.isFinite && value > 0 && value <= maxSizeMetres }
+}
+
+struct ProductCaptureSize: Equatable {
+  let width: Double, depth: Double, height: Double
+  var isValid: Bool { [width, depth, height].allSatisfy(ProductCaptureVocabulary.isLength) }
+  var json: [String: Any] { ["width": width, "depth": depth, "height": height] }
+}
+
+/// The product's box in world metres: `yaw` is the angle about +y from world +z to the product's front axis.
+struct ProductCaptureBox: Equatable {
+  let centre: [Double]
+  let size: ProductCaptureSize
+  let yaw: Double
+  let floorY: Double
+  var isValid: Bool { centre.count == 3 && centre.allSatisfy { $0.isFinite } && size.isValid && yaw.isFinite && floorY.isFinite }
+  var json: [String: Any] { ["centre": centre, "size": size.json, "yaw": yaw, "floorY": floorY] }
+}
+
+/// The capture's form answers and the session's findings, everything in the manifest but the frames.
+struct ProductCaptureHeader {
+  let captureId: String
+  let createdAt: Date
+  let deviceModel: String
+  let templateId: String
+  let declared: ProductCaptureSize?
+  let againstWall: Bool
+  let bottomVisible: Bool
+  let materialHints: [String: String]
+  let declaredUnseen: [String]
+  var notShot: [String]
+  var box: ProductCaptureBox?
+
+  var isValid: Bool {
+    productDepthCaptureId(captureId) == captureId && ProductCaptureVocabulary.templates.contains(templateId)
+      && deviceModel.range(of: "^[\\x21-\\x7e]{1,64}$", options: .regularExpression) != nil
+      && (declared?.isValid ?? true) && (box?.isValid ?? true)
+      && materialHints.count <= ProductCaptureVocabulary.maxHints
+      && materialHints.allSatisfy { ProductCaptureVocabulary.isPart($0.key) && !$0.value.trimmingCharacters(in: .whitespaces).isEmpty
+        && $0.value.count <= ProductCaptureVocabulary.maxHintLength }
+      && Set(declaredUnseen).count == declaredUnseen.count && declaredUnseen.allSatisfy { ProductCaptureVocabulary.sides.contains($0) }
+      && Set(notShot).count == notShot.count && notShot.allSatisfy { ProductCaptureVocabulary.plannedTargets.contains($0) }
+  }
+
+  /// The form's answers from the bridge's options (JS `startGuidedProductCapture`); nil when any of them is malformed.
+  /// `declared` is `{width, depth, height}` in metres or absent; the lists are strings.
+  static func fromOptions(_ options: [String: Any], captureId: String, createdAt: Date, deviceModel: String) -> ProductCaptureHeader? {
+    guard let templateId = options["templateId"] as? String, let againstWall = options["againstWall"] as? Bool,
+      let bottomVisible = options["bottomVisible"] as? Bool else { return nil }
+    var declared: ProductCaptureSize?
+    if let size = options["declared"] as? [String: Any] {
+      guard let w = (size["width"] as? NSNumber)?.doubleValue, let d = (size["depth"] as? NSNumber)?.doubleValue,
+        let h = (size["height"] as? NSNumber)?.doubleValue else { return nil }
+      declared = ProductCaptureSize(width: w, depth: d, height: h)
+    } else if options["declared"] != nil && !(options["declared"] is NSNull) { return nil }
+    guard let hints = (options["materialHints"] ?? [String: String]()) as? [String: String],
+      let unseen = (options["declaredUnseen"] ?? [String]()) as? [String] else { return nil }
+    let header = ProductCaptureHeader(captureId: captureId, createdAt: createdAt, deviceModel: deviceModel, templateId: templateId,
+      declared: declared, againstWall: againstWall, bottomVisible: bottomVisible, materialHints: hints, declaredUnseen: unseen,
+      notShot: [], box: nil)
+    return header.isValid ? header : nil
+  }
+}
+
+/// A frame's depth with its own pose: the still's, or the preview frame's just before it when the still has none.
+/// `intrinsics` are in depth-map pixels.
+struct ProductCaptureDepthRecord {
+  let width: Int
+  let height: Int
+  let intrinsics: [Double]
+  let transform: [Double]
+  let timestamp: Double
+  let hasConfidence: Bool
+
+  var isValid: Bool {
+    (1...4096).contains(width) && (1...4096).contains(height) && intrinsics.count == 4 && transform.count == 16
+      && (intrinsics + transform).allSatisfy { $0.isFinite } && intrinsics[0] > 0 && intrinsics[1] > 0 && timestamp.isFinite && timestamp >= 0
+  }
+}
+
+/// One stored frame, numbers only. `intrinsics` are in the written JPEG's pixels; `transform` is the still's
+/// camera-to-world matrix (`ARFrame.camera.transform`), column-major.
+struct ProductCaptureFrameRecord {
+  let index: Int
+  let segment: Int
+  let role: String
+  let target: String
+  let part: String?
+  let imageWidth: Int
+  let imageHeight: Int
+  /// False when the still fell back to the preview frame (`capturedImage`).
+  let highResolution: Bool
+  let depth: ProductCaptureDepthRecord?
+  let maskWidth: Int?
+  let maskHeight: Int?
+  let intrinsics: [Double]
+  let transform: [Double]
+  /// ARKit `lightEstimate`: ambient intensity (lumens, 1000 neutral) and colour temperature (K).
+  let light: (ambientIntensity: Double, colorTemperature: Double)?
+  /// `ARCamera.exposureDuration` (s) and `exposureOffset` (EV).
+  let exposure: (durationS: Double, offsetEV: Double)?
+  let sharpness: Double
+  let timestamp: Double
+  let auto: Bool
+
+  var isValid: Bool {
+    guard productDepthStem(index) != nil, segment >= 0, role == "view" || role == "closeup",
+      target == "manual" || (role == "view" && ProductCaptureVocabulary.viewTargets.contains(target))
+        || (role == "closeup" && ProductCaptureVocabulary.closeupTargets.contains(target)),
+      part.map(ProductCaptureVocabulary.isPart) ?? true,
+      (1...8192).contains(imageWidth), (1...8192).contains(imageHeight),
+      depth?.isValid ?? true,
+      (maskWidth == nil) == (maskHeight == nil), maskWidth.map { (1...8192).contains($0) } ?? true, maskHeight.map { (1...8192).contains($0) } ?? true,
+      intrinsics.count == 4, transform.count == 16, (intrinsics + transform).allSatisfy({ $0.isFinite }), intrinsics[0] > 0, intrinsics[1] > 0,
+      sharpness.isFinite, sharpness >= 0, timestamp.isFinite, timestamp >= 0 else { return false }
+    if let light, !(light.ambientIntensity.isFinite && light.ambientIntensity >= 0 && light.colorTemperature.isFinite && light.colorTemperature > 0) { return false }
+    if let exposure, !(exposure.durationS.isFinite && exposure.durationS > 0 && exposure.offsetEV.isFinite) { return false }
+    return true
+  }
+
+  var json: [String: Any] {
+    let stem = productDepthStem(index) ?? ""
+    var depthJSON: Any = NSNull(), confidenceJSON: Any = NSNull(), maskJSON: Any = NSNull()
+    if let depth {
+      depthJSON = ["file": "\(stem).depth", "width": depth.width, "height": depth.height, "intrinsics": depth.intrinsics,
+                   "transform": depth.transform, "timestamp": depth.timestamp] as [String: Any]
+      if depth.hasConfidence { confidenceJSON = ["file": "\(stem).conf"] }
+    }
+    if let maskWidth, let maskHeight { maskJSON = ["file": "\(stem).mask", "width": maskWidth, "height": maskHeight] as [String: Any] }
+    return [
+      "index": index, "segment": segment, "role": role, "target": target, "part": part.map { $0 as Any } ?? NSNull(),
+      "image": ["file": "\(stem).jpg", "width": imageWidth, "height": imageHeight,
+                "source": highResolution ? "high_resolution" : "preview"] as [String: Any],
+      "depth": depthJSON, "confidence": confidenceJSON, "mask": maskJSON,
+      "intrinsics": intrinsics, "transform": transform,
+      "light": light.map { ["ambientIntensity": $0.ambientIntensity, "colorTemperature": $0.colorTemperature] as Any } ?? NSNull(),
+      "exposure": exposure.map { ["durationS": $0.durationS, "offsetEV": $0.offsetEV] as Any } ?? NSNull(),
+      "sharpness": sharpness, "timestamp": timestamp, "auto": auto,
+    ]
+  }
+}
+
+/// Manifest v2: nil unless the header and every frame are valid, the frames are 1-40 in index order, and the result is
+/// valid JSON.
+func productCaptureManifest(_ header: ProductCaptureHeader, frames: [[String: Any]]) -> [String: Any]? {
+  guard header.isValid, (1...ProductDepthLimits.maxFrames).contains(frames.count),
+    frames.enumerated().allSatisfy({ ($0.element["index"] as? Int) == $0.offset }) else { return nil }
+  let manifest: [String: Any] = [
+    "schemaVersion": 2, "captureId": header.captureId, "createdAt": homeCaptureISO(header.createdAt),
+    "templateId": header.templateId, "device": ["model": header.deviceModel],
+    "declared": header.declared.map { $0.json as Any } ?? NSNull(),
+    "againstWall": header.againstWall, "bottomVisible": header.bottomVisible, "materialHints": header.materialHints,
+    "declaredUnseen": header.declaredUnseen, "notShot": header.notShot,
+    "box": header.box.map { $0.json as Any } ?? NSNull(), "frames": frames,
+  ]
+  // A NaN or infinity would raise an Objective-C exception in JSONSerialization, not a Swift error.
+  return JSONSerialization.isValidJSONObject(manifest) ? manifest : nil
+}
+
+struct ProductDepthCaptureStore {
+  private static let lock = NSRecursiveLock()
+  /// Capture folders a host is writing: never pruned, listed as incomplete or deleted from the bridge.
+  private static var active = Set<String>()
+
+  let root: URL
+
+  init(root: URL) { self.root = root }
+
+  static func standard() throws -> ProductDepthCaptureStore {
+    let documents = try FileManager.default.url(for: .documentDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+    let root = documents.appendingPathComponent("ProductDepth", isDirectory: true)
+    guard isCapturePathContained(root, in: documents) else { throw ProductDepthStoreError.storage }
+    return ProductDepthCaptureStore(root: root)
+  }
+
+  /// Free space for the documents volume ("important usage", what iOS would free for the app); nil when unknown.
+  static func freeBytes() -> Int64? {
+    guard let documents = try? FileManager.default.url(for: .documentDirectory, in: .userDomainMask, appropriateFor: nil, create: true),
+      let values = try? documents.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]) else { return nil }
+    return values.volumeAvailableCapacityForImportantUsage
+  }
+
+  private static func key(_ folder: URL) -> String {
+    folder.deletingLastPathComponent().lastPathComponent + "/" + folder.lastPathComponent
+  }
+
+  private static func prepare(_ folder: URL) throws {
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true,
+      attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
+    var values = URLResourceValues()
+    values.isExcludedFromBackup = true
+    var mutable = folder
+    try mutable.setResourceValues(values)
+  }
+
+  private func ownerFolder(_ ownerKey: String, create: Bool) throws -> URL {
+    do { try RoomScanStore.validateOwner(ownerKey) } catch { throw ProductDepthStoreError.invalidArgument }
+    let hash = SHA256.hash(data: Data(ownerKey.utf8)).map { String(format: "%02x", $0) }.joined()
+    let folder = root.appendingPathComponent(hash, isDirectory: true)
+    if create {
+      do { try Self.prepare(root); try Self.prepare(folder) } catch { throw ProductDepthStoreError.storage }
+    }
+    guard isCapturePathContained(folder, in: root) else { throw ProductDepthStoreError.invalidArgument }
+    return folder
+  }
+
+  private func captureFolder(_ ownerKey: String, captureId: String) throws -> URL {
+    guard let id = productDepthCaptureId(captureId) else { throw ProductDepthStoreError.invalidArgument }
+    let owner = try ownerFolder(ownerKey, create: false)
+    let folder = owner.appendingPathComponent(id, isDirectory: true)
+    guard (try? folder.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true else { throw ProductDepthStoreError.notFound }
+    guard isCapturePathContained(folder, in: owner) else { throw ProductDepthStoreError.invalidArgument }
+    return folder
+  }
+
+  // MARK: Host side
+
+  /// A new, active capture folder.
+  func create(_ ownerKey: String, captureId: String) throws -> URL {
+    Self.lock.lock(); defer { Self.lock.unlock() }
+    guard let id = productDepthCaptureId(captureId) else { throw ProductDepthStoreError.invalidArgument }
+    let owner = try ownerFolder(ownerKey, create: true)
+    let folder = owner.appendingPathComponent(id, isDirectory: true)
+    guard isCapturePathContained(folder, in: owner), !FileManager.default.fileExists(atPath: folder.path) else {
+      throw ProductDepthStoreError.invalidArgument
+    }
+    do { try Self.prepare(folder) } catch { throw ProductDepthStoreError.storage }
+    Self.active.insert(Self.key(folder))
+    return folder
+  }
+
+  /// Writes one frame's files (no lock: only the host's serial queue writes into its own active folder).
+  static func writeFrame(in folder: URL, index: Int, jpeg: Data, depth: [Float]?, confidence: [UInt8]?, mask: [UInt8]?) throws {
+    guard let stem = productDepthStem(index) else { throw ProductDepthStoreError.invalidArgument }
+    let options: Data.WritingOptions = [.atomic, .completeFileProtectionUntilFirstUserAuthentication]
+    do {
+      try jpeg.write(to: folder.appendingPathComponent("\(stem).jpg"), options: options)
+      // iOS is little-endian: the Float32 values are written as they are in memory.
+      if let depth {
+        try depth.withUnsafeBufferPointer { try Data(buffer: $0).write(to: folder.appendingPathComponent("\(stem).depth"), options: options) }
+        if let confidence { try Data(confidence).write(to: folder.appendingPathComponent("\(stem).conf"), options: options) }
+      }
+      if let mask { try Data(mask).write(to: folder.appendingPathComponent("\(stem).mask"), options: options) }
+    } catch {
+      throw ProductDepthStoreError.storage
+    }
+  }
+
+  static func writeManifest(in folder: URL, _ manifest: [String: Any]) throws {
+    guard JSONSerialization.isValidJSONObject(manifest),
+      let data = try? JSONSerialization.data(withJSONObject: manifest, options: [.sortedKeys]) else {
+      throw ProductDepthStoreError.invalidArgument
+    }
+    do { try data.write(to: folder.appendingPathComponent("manifest.json"), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]) }
+    catch { throw ProductDepthStoreError.storage }
+  }
+
+  /// Releases the host's hold; `discard` removes the folder (cancel, or an end with no frame).
+  func release(_ folder: URL, discard: Bool) {
+    Self.lock.lock(); defer { Self.lock.unlock() }
+    Self.active.remove(Self.key(folder))
+    if discard { try? FileManager.default.removeItem(at: folder) }
+  }
+
+  // MARK: Bridge side
+
+  /// The owner's finished captures, newest first: `{captureId, createdAt, frameCount}` from each manifest.
+  func list(_ ownerKey: String, now: Date = Date()) throws -> [[String: Any]] {
+    Self.lock.lock(); defer { Self.lock.unlock() }
+    pruneLocked(now: now)
+    let owner = try ownerFolder(ownerKey, create: false)
+    guard let folders = try? FileManager.default.contentsOfDirectory(at: owner, includingPropertiesForKeys: nil,
+      options: .skipsHiddenFiles) else { return [] }
+    let entries: [[String: Any]] = folders.compactMap { folder in
+      guard let id = productDepthCaptureId(folder.lastPathComponent), id == folder.lastPathComponent,
+        isCapturePathContained(folder, in: owner), !Self.active.contains(Self.key(folder)),
+        let data = try? Data(contentsOf: folder.appendingPathComponent("manifest.json")),
+        let manifest = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
+      return ["captureId": id, "createdAt": manifest["createdAt"] as? String ?? "",
+              "frameCount": (manifest["frames"] as? [Any])?.count ?? 0]
+    }
+    return entries.sorted { ($0["createdAt"] as? String ?? "") > ($1["createdAt"] as? String ?? "") }
+  }
+
+  /// The manifest's JSON text.
+  func readManifest(_ ownerKey: String, captureId: String) throws -> String {
+    Self.lock.lock(); defer { Self.lock.unlock() }
+    let folder = try captureFolder(ownerKey, captureId: captureId)
+    guard !Self.active.contains(Self.key(folder)) else { throw ProductDepthStoreError.busy }
+    let url = folder.appendingPathComponent("manifest.json")
+    guard (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else { throw ProductDepthStoreError.notFound }
+    guard let data = try? Data(contentsOf: url), let text = String(data: data, encoding: .utf8) else {
+      throw ProductDepthStoreError.storage
+    }
+    return text
+  }
+
+  func delete(_ ownerKey: String, captureId: String) throws {
+    Self.lock.lock(); defer { Self.lock.unlock() }
+    let folder = try captureFolder(ownerKey, captureId: captureId)
+    guard !Self.active.contains(Self.key(folder)) else { throw ProductDepthStoreError.busy }
+    do { try FileManager.default.removeItem(at: folder) } catch { throw ProductDepthStoreError.storage }
+  }
+
+  // MARK: Retention
+
+  func prune(now: Date = Date()) {
+    Self.lock.lock(); defer { Self.lock.unlock() }
+    pruneLocked(now: now)
+  }
+
+  /// Device-wide: a folder no host writes goes when it has no manifest or was made more than 14 days ago.
+  private func pruneLocked(now: Date) {
+    let nowMillis = Int64(now.timeIntervalSince1970 * 1000)
+    guard let owners = try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil,
+      options: .skipsHiddenFiles) else { return }
+    for owner in owners where owner.lastPathComponent.range(of: "^[a-f0-9]{64}$", options: .regularExpression) != nil
+      && isCapturePathContained(owner, in: root) {
+      guard let folders = try? FileManager.default.contentsOfDirectory(at: owner, includingPropertiesForKeys: [.creationDateKey],
+        options: .skipsHiddenFiles) else { continue }
+      for folder in folders where productDepthCaptureId(folder.lastPathComponent) == folder.lastPathComponent
+        && isCapturePathContained(folder, in: owner) && !Self.active.contains(Self.key(folder)) {
+        let hasManifest = FileManager.default.fileExists(atPath: folder.appendingPathComponent("manifest.json").path)
+        let created = (try? folder.resourceValues(forKeys: [.creationDateKey]).creationDate).map { Int64($0.timeIntervalSince1970 * 1000) }
+        let expired = created.map { $0 < nowMillis - ProductDepthLimits.retentionMillis } ?? false
+        if !hasManifest || expired { try? FileManager.default.removeItem(at: folder) }
+      }
+    }
+  }
+}

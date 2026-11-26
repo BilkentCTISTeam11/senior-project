@@ -5,7 +5,7 @@ import RoomPlan
 
 // Shared with Quick Look; no ObjectCapture SDK symbols are referenced on the simulator.
 enum CapabilityOperation {
-  case room, ar, objectCapture, reconstruction, homeCapture
+  case room, ar, objectCapture, reconstruction, homeCapture, productDepth
   #if DEBUG
   case multiRoomProbe
   #endif
