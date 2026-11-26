@@ -5260,10 +5260,10 @@
         "title": "Raflar ve bölümler",
         "elevation": "Ön görünüş",
         "zoneTitle": "{{bay}}. sütun, {{zone}}. alan",
-        "selectHint": "Düzenlemek için bir bölüm seçin.",
+        "selectHint": "Değiştirmek istediğin alana dokun",
         "remainder": "kalan",
-        "zoneLabel": "{{bay}}. sütun, {{zone}}. alan: {{kind}}, {{front}}, {{cm}} cm",
-        "zoneLabelRest": "{{bay}}. sütun, {{zone}}. alan: {{kind}}, {{front}}, kalan alan ({{cm}} cm)",
+        "zoneLabel": "{{bay}}, {{kind}}, {{front}}, {{cm}} cm",
+        "zoneLabelRest": "{{bay}}, {{kind}}, {{front}}, kalan alan ({{cm}} cm)",
         "kind": {
           "SHELVES": "Raf",
           "HANG": "Askı",
@@ -5308,32 +5308,34 @@
           "shelves": "Raflı",
           "drawersHang": "Çekmece + askı",
           "bookcase": "Kitaplık",
-          "bookcaseDoors": "Alt kapaklı kitaplık"
+          "bookcaseDoors": "Alt kapaklı kitaplık",
+          "hintAll": "Seçtiğin düzen her bölümün her sütununa uygulanır.",
+          "hintOne": "Seçtiğin düzen bu bölümün her sütununa uygulanır."
         },
         "reset": "Varsayılana dön",
-        "stale": "Bu iç düzen modülün şu anki ölçüsüne uymuyor. Varsayılana dönebilirsiniz.",
+        "stale": "Bu iç düzen bölümün şu anki ölçüsüne uymuyor. Varsayılana dönebilirsiniz.",
         "dividerH": "{{bay}}. sütunda {{zone}}. ve {{next}}. alanın sınırı",
         "dividerV": "{{bay}}. ve {{next}}. sütunun sınırı",
         "dividerHint": "Sürükleyin veya Alt + ok tuşlarıyla 1 cm kaydırın",
         "blocked": "{{bay}}. sütun, {{zone}}. alan: kapak veya çekmece burada açılamıyor, önünde bir engel var.",
         "refuse": {
-          "zones-cap": "Bir modülde en fazla 24 alan olabilir.",
+          "zones-cap": "Bir bölümde en fazla 24 alan olabilir.",
           "size-cap": "İç düzen çok ayrıntılı; biraz sadeleştirin.",
-          "bays-cap": "Bu modül daha fazla sütun almıyor.",
-          "bay-zones-cap": "Bir sütunda bu modül için en fazla {{max}} alan olabilir.",
-          "last-bay": "Bu modülün en az sütun sayısına ulaşıldı.",
+          "bays-cap": "Bu bölüm daha fazla sütun almıyor.",
+          "bay-zones-cap": "Bir sütunda bu bölüm için en fazla {{max}} alan olabilir.",
+          "last-bay": "Bu bölümün en az sütun sayısına ulaşıldı.",
           "last-zone": "Bir sütunda en az bir alan kalmalı.",
-          "fixed-bays": "Köşe modülünde sütun genişlikleri köşenin ayaklarından gelir; değiştirilemez.",
-          "kind-unavailable": "Bu modülde bu alan türü yok.",
-          "front-unavailable": "Bu modülde bu ön yüz yok.",
+          "fixed-bays": "Köşe bölümünde sütun genişlikleri köşenin ayaklarından gelir; değiştirilemez.",
+          "kind-unavailable": "Bu bölümde bu alan türü yok.",
+          "front-unavailable": "Bu bölümde bu ön yüz yok.",
           "count-range": "Raf sayısı 0-8, çekmece sayısı 1-5 olabilir.",
           "bounds": "Bu ölçü izin verilen aralığın dışında.",
           "nothing": "Bu değişiklik yapılamıyor."
         },
         "reason": {
-          "interior-shape": "Sütun sayısı, sütun genişliği veya alan sayısı bu modül için uygun değil.",
-          "zone-kind": "Bu modülde bu alan türü kullanılamaz.",
-          "zone-front": "Bu ön yüz bu alan veya modül için kullanılamaz (sürgülüde hepsi açık, köşede hepsi aynı).",
+          "interior-shape": "Sütun sayısı, sütun genişliği veya alan sayısı bu bölüm için uygun değil.",
+          "zone-kind": "Bu bölümde bu alan türü kullanılamaz.",
+          "zone-front": "Bu ön yüz bu alan veya bölüm için kullanılamaz (sürgülüde hepsi açık, köşede hepsi aynı).",
           "zone-height": "Bir alanın yüksekliği uygun değil: raf aralığı en az 12 cm, askı en az 80 cm, çekmece başına 12-32 cm.",
           "zone-count": "Raf ya da çekmece sayısı bu alan için uygun değil.",
           "door-width": "Bir kapak çok geniş; sütunu daraltın veya ikiye bölün.",
@@ -5342,7 +5344,22 @@
           "shelf-pitch": "Raflar arası en az 12 cm kalmalı.",
           "top-box": "Üst kutunun altında en az 1,20 m boşluk kalmalı.",
           "panel-width": "Sürgülü kapak genişliği 55-125 cm arasında olmalı.",
-          "envelope": "Bu ölçü modüle uymuyor."
+          "envelope": "Bu ölçü bölüme uymuyor."
+        },
+        "splitH": "Yatay böl",
+        "splitV": "Dikey böl",
+        "delete": "Sil",
+        "more": "Daha fazla",
+        "zoneTitleWords": "{{kind}} · {{cm}} cm",
+        "bayPos": {
+          "left": "Sol",
+          "middle": "Orta",
+          "right": "Sağ"
+        },
+        "bayNumber": "{{n}}. sütun",
+        "applyToBay": "Bu sütuna hazır düzen",
+        "cell": {
+          "count": "{{kind}} ×{{n}}"
         }
       },
       "title": "Dolap",
@@ -5392,7 +5409,7 @@
       },
       "ceiling": "Tavana kadar",
       "heightNow": "Şu an {{cm}} cm",
-      "skipped": "{{count}} modül bu değeri almadı; ölçü aralığının dışında.",
+      "skipped": "{{count}} bölüm bu değeri almadı; ölçü aralığının dışında.",
       "type": {
         "wardrobe-hinged": "Kapaklı",
         "wardrobe-sliding": "Sürgülü",
@@ -5540,7 +5557,39 @@
             "name": "Alt kapaklı kitaplık",
             "use": "Altta kapalı dolap"
           }
-        }
+        },
+        "topBoxAdded": "Tavana kadar için {{cm}} cm üst kutu eklendi."
+      },
+      "editor": {
+        "all": "Tümü",
+        "stripLabel": "Bölümler",
+        "stripAll": "Tümü: tüm bölümler",
+        "stripOne": "{{n}}. bölüm, {{cm}} cm",
+        "allHint": "Tüm bölümlere uygulanır",
+        "oneHint": "Sadece {{n}}. bölüm",
+        "tabsLabel": "Düzenleme sekmeleri",
+        "tab": {
+          "interior": "İç düzen",
+          "look": "Görünüm",
+          "size": "Ölçüler"
+        },
+        "tapHint": "Değiştirmek istediğin alana dokun",
+        "done": "Bitti",
+        "more": "Daha fazla seçenek",
+        "skipped": "{{count}} bölümde uygulanamadı",
+        "appliedAll": "Tüm bölümlere uygulandı",
+        "appliedOne": "{{n}}. bölüme uygulandı",
+        "appliedSkipped": "{{applied}} bölüme uygulandı, {{skipped}} bölümde uygulanamadı",
+        "dragNeedsOne": "Sürüklemek için bir bölüm seç",
+        "widthsHidden": "Bazı genişlikler bu bölüme uymuyor",
+        "widthsWhy": "Nedenleri göster",
+        "summary": "{{m}} m · {{cm}} cm · {{count}} bölüm",
+        "estimateLine": "Tahmini {{low}}–{{high}}",
+        "noInterior": "Bu bölümün içi yok; boyutunu Ölçüler sekmesinden değiştirebilirsin.",
+        "addSection": "Bölüm ekle",
+        "removeSection": "Bu bölümü sil",
+        "heightNowBox": "Şu an {{cm}} cm, üstte {{box}} cm üst kutu",
+        "scopeLook": "Kapak, kulp ve gövde"
       }
     },
     "kitchen": {

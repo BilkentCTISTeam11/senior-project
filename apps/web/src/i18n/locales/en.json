@@ -5267,10 +5267,10 @@
         "title": "Interior",
         "elevation": "Front view",
         "zoneTitle": "Bay {{bay}}, zone {{zone}}",
-        "selectHint": "Pick a zone to edit it.",
+        "selectHint": "Tap the area you want to change",
         "remainder": "rest",
-        "zoneLabel": "Bay {{bay}}, zone {{zone}}: {{kind}}, {{front}}, {{cm}} cm",
-        "zoneLabelRest": "Bay {{bay}}, zone {{zone}}: {{kind}}, {{front}}, takes the rest ({{cm}} cm)",
+        "zoneLabel": "{{bay}}, {{kind}}, {{front}}, {{cm}} cm",
+        "zoneLabelRest": "{{bay}}, {{kind}}, {{front}}, remaining area ({{cm}} cm)",
         "kind": {
           "SHELVES": "Shelves",
           "HANG": "Hanging",
@@ -5315,7 +5315,9 @@
           "shelves": "Shelves",
           "drawersHang": "Drawers + hanging",
           "bookcase": "Bookcase",
-          "bookcaseDoors": "Bookcase with lower doors"
+          "bookcaseDoors": "Bookcase with lower doors",
+          "hintAll": "The layout you pick goes into every column of every section.",
+          "hintOne": "The layout you pick goes into every column of this section."
         },
         "reset": "Reset to default",
         "stale": "This interior does not fit the module's present size. You can reset it to the default.",
@@ -5350,6 +5352,21 @@
           "top-box": "At least 1.20 m must stay clear below the top box.",
           "panel-width": "A sliding panel must be 55-125 cm wide.",
           "envelope": "This size does not suit the module."
+        },
+        "splitH": "Split across",
+        "splitV": "Split down",
+        "delete": "Delete",
+        "more": "More",
+        "zoneTitleWords": "{{kind}} · {{cm}} cm",
+        "bayPos": {
+          "left": "Left",
+          "middle": "Middle",
+          "right": "Right"
+        },
+        "bayNumber": "Column {{n}}",
+        "applyToBay": "Ready layout for this column",
+        "cell": {
+          "count": "{{kind}} ×{{n}}"
         }
       },
       "title": "Storage",
@@ -5547,7 +5564,39 @@
             "name": "Bookcase with lower doors",
             "use": "Closed storage below"
           }
-        }
+        },
+        "topBoxAdded": "A {{cm}} cm top box was added to reach the ceiling."
+      },
+      "editor": {
+        "all": "All",
+        "stripLabel": "Sections",
+        "stripAll": "All sections",
+        "stripOne": "Section {{n}}, {{cm}} cm",
+        "allHint": "Applies to every section",
+        "oneHint": "Only section {{n}}",
+        "tabsLabel": "Editing tabs",
+        "tab": {
+          "interior": "Interior",
+          "look": "Look",
+          "size": "Size"
+        },
+        "tapHint": "Tap the area you want to change",
+        "done": "Done",
+        "more": "More options",
+        "skipped": "Could not apply to {{count}} section(s)",
+        "appliedAll": "Applied to every section",
+        "appliedOne": "Applied to section {{n}}",
+        "appliedSkipped": "Applied to {{applied}} section(s); could not apply to {{skipped}}",
+        "dragNeedsOne": "Pick one section to drag",
+        "widthsHidden": "Some widths don't fit this section",
+        "widthsWhy": "Show the reasons",
+        "summary": "{{m}} m · {{cm}} cm · {{count}} section(s)",
+        "estimateLine": "Estimate {{low}}–{{high}}",
+        "noInterior": "This section has no interior; change its size on the Size tab.",
+        "addSection": "Add section",
+        "removeSection": "Delete this section",
+        "heightNowBox": "Now {{cm}} cm, with a {{box}} cm top box above",
+        "scopeLook": "Door, handle and body"
       }
     },
     "kitchen": {
