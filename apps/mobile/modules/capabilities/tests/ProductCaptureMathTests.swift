@@ -34,6 +34,68 @@ func boxPoints(centre: SIMD2<Double>, size: ProductCaptureSize, yaw: Double, flo
   return out
 }
 
+
+/// OC-12 §21.3: an armchair (seat, two arms, a back at its rear; product frame x right, z front, y up, floor 0) seen by a
+/// fixed camera `toCamera` (a horizontal unit vector in the product frame) from 25° above: the surface points on a 1 cm grid
+/// that face the camera and that no part hides (a parallel ray towards the camera), with ±3 mm noise. Returned in the world
+/// frame of a product turned by `yaw` about `centre` and then shifted by `shift` (x, z).
+func turnedArmchairPoints(yaw: Double, shift: SIMD2<Double>, centre: SIMD2<Double>, seed: UInt64) -> [SIMD3<Double>] {
+  typealias Part = (lo: SIMD3<Double>, hi: SIMD3<Double>)
+  let parts: [Part] = [
+    (SIMD3(-0.3, 0.1, -0.25), SIMD3(0.3, 0.45, 0.4)), (SIMD3(-0.4, 0.1, -0.4), SIMD3(-0.3, 0.65, 0.4)),
+    (SIMD3(0.3, 0.1, -0.4), SIMD3(0.4, 0.65, 0.4)), (SIMD3(-0.4, 0.1, -0.4), SIMD3(0.4, 0.95, -0.25)),
+  ]
+  // The camera stays at world +z of the centre: in the product frame it is turned back by the product's yaw.
+  let horizontal = productCaptureTurnRotate(SIMD2(0, 1), -yaw)
+  let elevation = 25 * Double.pi / 180
+  let toCamera = SIMD3(horizontal.x * cos(elevation), sin(elevation), horizontal.y * cos(elevation))
+  let hidden = { (p: SIMD3<Double>) -> Bool in
+    parts.contains { part in
+      var t0 = 1e-4, t1 = Double.infinity
+      for axis in 0..<3 {
+        let o = p[axis], d = toCamera[axis]
+        if abs(d) < 1e-12 { if o <= part.lo[axis] || o >= part.hi[axis] { return false }; continue }
+        var a = (part.lo[axis] - o) / d, b = (part.hi[axis] - o) / d
+        if a > b { swap(&a, &b) }
+        t0 = max(t0, a); t1 = min(t1, b)
+        if t0 >= t1 { return false }
+      }
+      return true
+    }
+  }
+  var state = seed
+  let noise = { () -> Double in
+    state = state &* 6364136223846793005 &+ 1442695040888963407
+    return (Double(state >> 11) / Double(1 << 53) - 0.5) * 0.006
+  }
+  var out: [SIMD3<Double>] = []
+  let step = 0.01
+  for part in parts {
+    // The five faces (no bottom): outward normal and the two axes the face spans.
+    let faces: [(normal: SIMD3<Double>, fixed: Int, value: Double, u: Int, v: Int)] = [
+      (SIMD3(0, 1, 0), 1, part.hi.y, 0, 2), (SIMD3(1, 0, 0), 0, part.hi.x, 1, 2), (SIMD3(-1, 0, 0), 0, part.lo.x, 1, 2),
+      (SIMD3(0, 0, 1), 2, part.hi.z, 0, 1), (SIMD3(0, 0, -1), 2, part.lo.z, 0, 1),
+    ]
+    for face in faces where simd_dot(face.normal, toCamera) > 0.05 {
+      var a = part.lo[face.u]
+      while a <= part.hi[face.u] + 1e-9 {
+        var b = part.lo[face.v]
+        while b <= part.hi[face.v] + 1e-9 {
+          var local = SIMD3<Double>(0, 0, 0)
+          local[face.fixed] = face.value; local[face.u] = a; local[face.v] = b
+          if !hidden(local + face.normal * 1e-6) {
+            let flat = productCaptureTurnRotate(SIMD2(local.x, local.z), yaw) + centre + shift
+            out.append(SIMD3(flat.x + noise(), local.y + noise(), flat.y + noise()))
+          }
+          b += step
+        }
+        a += step
+      }
+    }
+  }
+  return out
+}
+
 @main
 struct ProductCaptureMathTests {
   static func main() {
@@ -265,6 +327,13 @@ do {
     highResolution: true, depth: nil, maskWidth: nil, maskHeight: nil, intrinsics: [3352.6, 3352.6, 2011.4, 1508.7], transform: pose,
     light: (812, 4800), exposure: (0, 0), sharpness: 0, timestamp: 81234.52, auto: true)
   check(raw.invalidReason == "exposure", "reason \(raw.invalidReason ?? "nil")")
+  // OC-12 §21.3: a turn-mode still carries its `productYaw` (radians); without one the key is absent; a non-finite one fails.
+  check(frame.json["productYaw"] == nil, "no productYaw without the turn")
+  var turnedFrame = frame
+  turnedFrame.productYaw = 1.2217
+  check(turnedFrame.isValid && turnedFrame.json["productYaw"] as? Double == 1.2217, "productYaw written")
+  turnedFrame.productYaw = .nan
+  check(turnedFrame.invalidReason == "productYaw", "a NaN productYaw fails")
   let badK = ProductCaptureFrameRecord(index: 0, segment: 0, role: "view", target: "front", part: nil, imageWidth: 4032, imageHeight: 3024,
     highResolution: true, depth: nil, maskWidth: nil, maskHeight: nil, intrinsics: [0, 1, 0, 0], transform: pose,
     light: nil, exposure: nil, sharpness: 0, timestamp: 1, auto: true)
@@ -772,9 +841,9 @@ do {
   for refused: [String: Any] in [
     ["event": "ai", "kind": "recognise", "ok": true, "product": "Berjer"], ["event": "ai", "kind": "recognise", "template": "sofa"],
     ["event": "ai", "kind": "describe"], ["event": "ai", "kind": "guide", "ok": "true"], ["event": "ai", "kind": "guide", "reason": "the arm"],
-    // Over the field limit (12 beside the event).
+    // Over the field limit (16 beside the event since §21.6).
     ["event": "ai", "kind": "guide", "ok": true, "ms": 1, "usd": 0, "template": "none", "code": "X", "status": 1, "detail": "x", "azimuth": 1,
-     "elevation": 1, "distance": 1, "targetAzimuth": 1, "targetDistance": 1],
+     "elevation": 1, "distance": 1, "targetAzimuth": 1, "targetDistance": 1, "targetElevation": 1, "confidence": 1, "face": "top", "frame": 1],
   ] {
     check(productDiagnosticsJSLine(refused, at: at) == nil, "refused \(refused)")
   }
@@ -840,6 +909,121 @@ do {
     }
   }
   check(productCaptureEqualRow(width: 320, keys: []).isEmpty, "no keys")
+}
+
+// MARK: - OC-12 §21.6 the AI lines with the answer's template, parts, confidence, faces and reason; the label line
+
+do {
+  let at = Date(timeIntervalSince1970: 1_795_000_000)
+  let parse = { (line: String?) -> [String: Any] in
+    guard let line, let object = (try? JSONSerialization.jsonObject(with: Data(line.utf8))) as? [String: Any] else { return [:] }
+    return object
+  }
+  // The exact lines guidedController.ts writes (objectCaptureFaces.test.ts checks the JS side of the same fields).
+  let reason = "Upholstered bergère on four short wooden legs with a loose seat cushion and padded arms."
+  let recognise: [String: Any] = ["event": "ai", "kind": "recognise", "ok": true, "ms": 2009, "usd": 0.000246, "template": "four_leg_chair",
+    "parts": "leg,seat,back", "confidence": 0.62, "faces": "front,left", "faceConfidences": "0.9,0.55", "aiReason": reason]
+  let line = parse(productDiagnosticsJSLine(recognise, at: at))
+  check(line["parts"] as? String == "leg,seat,back" && line["confidence"] as? Double == 0.62 && line["faces"] as? String == "front,left"
+    && line["faceConfidences"] as? String == "0.9,0.55" && line["aiReason"] as? String == reason && line["template"] as? String == "four_leg_chair",
+    "recognise line \(line)")
+  let guide: [String: Any] = ["event": "ai", "kind": "guide", "ok": true, "ms": 1307, "usd": 0.000161, "parts": "seat,arm", "face": "right",
+    "faceYaw": 88.5, "faceConfidence": 0.71, "aiReason": "The left side has not been seen yet."]
+  check(parse(productDiagnosticsJSLine(guide, at: at))["face"] as? String == "right", "guide line")
+  // Two images may show the same face (the opening's front and three-quarter both "front"): the line is kept whole.
+  for faces in ["front,front", "unknown,unknown", "left"] {
+    let same = parse(productDiagnosticsJSLine(recognise.merging(["faces": faces, "faceConfidences": "0.9,0.8"]) { $1 }, at: at))
+    check(same["faces"] as? String == faces && same["aiReason"] as? String == reason && same["template"] as? String == "four_leg_chair", "faces \(faces): \(same)")
+  }
+  let label = parse(productDiagnosticsJSLine(["event": "label", "frame": 0, "face": "front", "labelSource": "phone"], at: at))
+  check(label["frame"] as? Double == 0 && label["labelSource"] as? String == "phone", "label line \(label)")
+  // A reason of 120 characters of Turkish text fits the line's byte limit.
+  let long = String(repeating: "ğ", count: 120)
+  check(productDiagnosticsJSLine(recognise.merging(["aiReason": long]) { $1 }, at: at) != nil, "a 120-character reason fits")
+  for refused: [String: Any] in [
+    recognise.merging(["parts": "leg,headrest"]) { $1 }, recognise.merging(["parts": "leg,leg"]) { $1 }, recognise.merging(["parts": ""]) { $1 },
+    recognise.merging(["faces": "front,bottom"]) { $1 }, recognise.merging(["faces": "front,front,front,front,front"]) { $1 },
+    recognise.merging(["faceConfidences": "0.9,high"]) { $1 },
+    recognise.merging(["faceConfidences": "1,2,3,4,5"]) { $1 }, recognise.merging(["aiReason": String(repeating: "x", count: 121)]) { $1 },
+    recognise.merging(["aiReason": "see https://x.example"]) { $1 }, recognise.merging(["aiReason": "line\nbreak"]) { $1 },
+    recognise.merging(["aiReason": "trailing "]) { $1 }, guide.merging(["face": "inside"]) { $1 },
+    ["event": "label", "frame": 0, "face": "front", "labelSource": "guess"],
+    // The interruption's `reason` is a closed word and never takes the model's text.
+    ["event": "ai", "kind": "guide", "reason": "the arm"],
+  ] {
+    check(productDiagnosticsJSLine(refused, at: at) == nil, "refused \(refused)")
+  }
+  // The still line's turn fields (native) and the start choice.
+  let still = parse(productDiagnosticsLine(event: "still", fields: productCaptureTurnFields(
+    ProductCaptureTurnResult(yaw: .pi / 2, shift: SIMD2(0.01, 0), rms: 0.0081, inlierShare: 0.93, iterations: 14, accepted: true), mode: .turn), at: at))
+  check(near(still["turnYaw"] as? Double ?? 0, 90) && still["turnRms"] as? Double == 0.0081 && still["turnInliers"] as? Double == 0.93
+    && still["turnIterations"] as? Double == 14 && still["turnAccepted"] as? Bool == true && still["turnMode"] as? String == "turn", "still turn \(still)")
+  check(parse(productDiagnosticsLine(event: "still", fields: productCaptureTurnFields(nil, mode: .walk), at: at)).keys.sorted() == ["event", "t", "turnMode"],
+    "a still without a turn")
+  check(parse(productDiagnosticsLine(event: "turnMode", fields: ["turnMode": "both", "frameCount": 0], at: at))["turnMode"] as? String == "both", "mode line")
+  check(productCaptureTurnJSON(ProductCaptureTurnResult(yaw: 0.1, shift: SIMD2(0, 0), rms: .infinity, inlierShare: 0, iterations: 3, accepted: false))["rms"] is NSNull,
+    "an infinite RMS is null for JS")
+}
+
+// MARK: - OC-12 §21.3 turn mode: the floor-plane ICP on a turning armchair
+
+do {
+  let centre = SIMD2(0.2, -1.3)
+  let radius = 0.6 * 0.8 + 0.15
+  let floor = { (yaw: Double, shift: SIMD2<Double>, seed: UInt64) in
+    productCaptureFloorPoints(turnedArmchairPoints(yaw: yaw, shift: shift, centre: centre, seed: seed), floorY: 0, centre: centre, radius: radius)
+  }
+  // The owner's turning sequence: 0°, 70°, 150°, 230° (steps of at most 80°), with a few centimetres of drift.
+  let degrees = [0.0, 70, 150, 230]
+  let shifts = [SIMD2(0.0, 0.0), SIMD2(0.01, -0.005), SIMD2(-0.008, 0.012), SIMD2(0.015, 0.004)]
+  var tracker = ProductCaptureTurnTracker()
+  for (i, degree) in degrees.enumerated() {
+    let truth = degree * .pi / 180
+    let points = floor(truth, shifts[i], UInt64(i + 1))
+    check(points.count >= ProductCaptureTurnLimits.minPoints, "points at \(degree)°: \(points.count)")
+    guard let result = tracker.still(points, centre: centre) else { check(false, "no result at \(degree)°"); continue }
+    let error = abs(productCaptureWrap(result.yaw - truth)) * 180 / .pi
+    check(result.accepted, "accepted at \(degree)°: rms \(result.rms), inliers \(result.inlierShare), yaw \(result.yaw * 180 / .pi)")
+    check(error <= 3, "yaw at \(degree)° within 3°: off \(error)°")
+    check(simd_length(result.shift - shifts[i]) <= 0.02, "shift at \(degree)°: \(result.shift) vs \(shifts[i])")
+    check(result.iterations <= ProductCaptureTurnLimits.maxIterations, "iterations")
+    print("turn \(Int(degree))°: \(points.count) points, yaw \(String(format: "%.2f", result.yaw * 180 / .pi))° (off \(String(format: "%.2f", error))°), rms \(String(format: "%.4f", result.rms)) m, inliers \(String(format: "%.2f", result.inlierShare)), \(result.iterations) iterations")
+    check(near(tracker.yaw, result.yaw) && !tracker.lost, "the tracker takes the accepted turn")
+  }
+  // The first still is the reference: turn 0, accepted, no ICP.
+  var first = ProductCaptureTurnTracker()
+  let reference = first.still(floor(0, SIMD2(0, 0), 9), centre: centre)
+  check(reference == ProductCaptureTurnResult(yaw: 0, shift: SIMD2(0, 0), rms: 0, inlierShare: 1, iterations: 0, accepted: true), "reference still")
+  check(first.hasReference, "reference kept")
+  // A turn of 150° in one step (over 120°) is not accepted: the tracker keeps its yaw and is lost.
+  let jump = first.still(floor(150 * .pi / 180, SIMD2(0, 0), 10), centre: centre)
+  check(jump != nil && !jump!.accepted, "a 150° step is refused: \(String(describing: jump))")
+  check(first.yaw == 0 && first.lost, "a refused still leaves the yaw, lost")
+  // Another product (a low wide table, 75 cm high: no height of the armchair's) does not align with it.
+  var other = ProductCaptureTurnTracker()
+  _ = other.still(floor(0, SIMD2(0, 0), 11), centre: centre)
+  let table = boxPoints(centre: centre, size: ProductCaptureSize(width: 1.1, depth: 0.6, height: 0.78), yaw: 0.3, floorY: 0)
+  let stranger = other.still(productCaptureFloorPoints(table, floorY: 0, centre: centre, radius: radius), centre: centre)
+  check(stranger != nil && !stranger!.accepted, "a table is not the armchair: \(String(describing: stranger))")
+  // Too few points: no result, nothing changes.
+  check(other.still(Array(floor(0, SIMD2(0, 0), 12).prefix(5)), centre: centre) == nil, "too few points")
+  // The sign: a product turned by -90° shows its right side to a camera that stays at its old front, and the turned box
+  // puts that camera at azimuth +90 (the right side), in productCapturePose as in coverage.ts's poseFromPosition.
+  let locked = ProductCaptureBox(centre: [centre.x, 0.475, centre.y], size: ProductCaptureSize(width: 0.8, depth: 0.8, height: 0.95), yaw: 0, floorY: 0)
+  let camera = SIMD3(centre.x, 1.0, centre.y + 1.4)
+  check(near(productCapturePose(camera: camera, box: locked)!.azimuth, 0, 1e-9), "front before the turn")
+  let turned = productCaptureTurnedBox(locked, yaw: -.pi / 2, shift: SIMD2(0.01, 0))
+  check(near(productCapturePose(camera: camera, box: turned)!.azimuth, 90, 1.0), "right side after a -90° turn: \(productCapturePose(camera: camera, box: turned)!.azimuth)")
+  check(turned.size == locked.size && near(turned.centre[0], centre.x + 0.01) && turned.floorY == 0, "the turned box keeps its size")
+  var right = ProductCaptureTurnTracker()
+  _ = right.still(floor(0, SIMD2(0, 0), 13), centre: centre)
+  let quarter = right.still(floor(-.pi / 2, SIMD2(0, 0), 14), centre: centre)
+  check(quarter?.accepted == true && abs(productCaptureWrap(quarter!.yaw + .pi / 2)) <= 3 * .pi / 180, "a -90° turn is found as -90°: \(String(describing: quarter))")
+  // The face label the manifest keeps.
+  check(productCaptureFrameLabel(face: "front", confidence: 0.82)?["faceConfidence"] as? Double == 0.82, "AI label")
+  check(productCaptureFrameLabel(face: "left", confidence: nil)?["faceConfidence"] == nil, "phone label")
+  check(productCaptureFrameLabel(face: "bottom", confidence: 0.9) == nil && productCaptureFrameLabel(face: "top", confidence: 1.2) == nil
+    && productCaptureFrameLabel(face: "top", confidence: .nan) == nil, "label refusals")
 }
 
 print("ProductCaptureMathTests: OK")

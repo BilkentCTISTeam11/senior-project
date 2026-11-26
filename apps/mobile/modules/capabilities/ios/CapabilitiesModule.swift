@@ -153,6 +153,13 @@ public class CapabilitiesModule: Module {
     AsyncFunction("setProductCaptureUnseen") { (sides: [String], promise: Promise) in
       MainActor.assumeIsolated { promise.resolve(self.productDepthCapture?.setUnseen(sides) ?? false) }
     }.runOnQueue(.main)
+    // OC-12 §21: the start choice (walk / turn / both) and a stored still's face label.
+    AsyncFunction("setProductCaptureTurnMode") { (mode: String, promise: Promise) in
+      MainActor.assumeIsolated { promise.resolve(self.productDepthCapture?.setTurnMode(mode) ?? false) }
+    }.runOnQueue(.main)
+    AsyncFunction("setProductCaptureFrameLabel") { (index: Int, face: String, confidence: Double?, promise: Promise) in
+      MainActor.assumeIsolated { promise.resolve(self.productDepthCapture?.setFrameLabel(index, face: face, confidence: confidence) ?? false) }
+    }.runOnQueue(.main)
     AsyncFunction("endProductCapture") { (kind: String, promise: Promise) in
       MainActor.assumeIsolated { promise.resolve(self.productDepthCapture?.endCapture(kind) ?? false) }
     }.runOnQueue(.main)

@@ -22,8 +22,10 @@ enum ProductDiagnosticsLimits {
   static let retentionDays = 7
   static let maxLineBytes = 1024
   static let maxJSBytes = 768
-  /// Device test 2: a prompt line has the prompt, shutter, step, the pose (3), the target (3) and why: 10.
-  static let maxJSFields = 12
+  /// Device test 2: a prompt line has the prompt, shutter, step, the pose (3), the target (3) and why: 10. OC-12 §21.6: a
+  /// recognise line has its kind, outcome, time, cost, template, parts, confidence, faces (2) and the reason: 10; a guide
+  /// line the face, its yaw and confidence instead of the faces: 11.
+  static let maxJSFields = 16
   /// The longest `detail` (characters).
   static let maxDetailLength = 120
 }
@@ -31,9 +33,15 @@ enum ProductDiagnosticsLimits {
 /// What a value of a key may be.
 enum ProductDiagnosticsKind {
   /// `fine`: a number rounded to 7 decimals (an AI call's cost in USD, about 0.0002 a call).
-  /// `detail` (device test 2): a failed request's short reason (see the header).
-  case number, fine, flag, code, step, detail
+  /// `detail` (device test 2): a failed request's short reason (see the header); OC-12 §21.6 an AI answer's `reason` (its
+  /// first 120 characters, the model's text only) is held to the same rule.
+  /// `list` (§21.6): 1-8 distinct words of a closed list joined by commas ("leg,seat,back"); `sequence`: 1-4 words of a
+  /// closed list joined by commas, repeats allowed (one face per image: "front,front"); `numbers`: 1-4 numbers joined by
+  /// commas ("0.82,0.6"), each at most 4 decimals.
+  case number, fine, flag, code, step, detail, numbers
   case word(Set<String>)
+  case list(Set<String>)
+  case sequence(Set<String>)
 }
 
 enum ProductDiagnosticsVocabulary {
@@ -42,7 +50,9 @@ enum ProductDiagnosticsVocabulary {
                                     // OC-12 §20: the AR measure lines (native) and each AI call (JS).
                                     "measure", "ai", "template",
                                     // Device test 2: the skeleton and submit requests after the capture (JS).
-                                    "request"]
+                                    "request",
+                                    // OC-12 §21: the start choice (native) and a still's face label (JS).
+                                    "turnMode", "label"]
   /// The prompt keys of apps/mobile/src/objectCapture/guidance.ts (`PROMPT_KEYS`) and guidedController.ts's own (the
   /// plan's end, the failed still, the shutter asked for after it). A key not listed here drops the JS line.
   static let prompts: Set<String> = ["tracking", "slow_down", "more_light", "find_floor", "pick_product", "find_product", "size_check",
@@ -61,7 +71,11 @@ enum ProductDiagnosticsVocabulary {
   /// The AI's templates (captureAi.ts `AI_TEMPLATES`).
   static let aiTemplates: Set<String> = ProductCaptureVocabulary.templates.union(["none"])
   static let recordChecks: Set<String> = ["index", "segment", "target", "part", "imageSize", "depth", "mask", "intrinsics", "transform",
-                                          "sharpness", "timestamp", "light", "exposure"]
+                                          "sharpness", "timestamp", "light", "exposure", "productYaw"]
+  /// OC-12 §21.2: the faces an AI answer names and a frame's label takes.
+  static let faces: Set<String> = ProductCaptureFaceVocabulary.faces
+  /// The AI's part roles (captureAi.ts `AI_ROLES`).
+  static let roles: Set<String> = ["runner", "bend", "upright", "arm", "seat", "back", "leg", "body", "plinth", "door", "cushion"]
   static let schema: [String: ProductDiagnosticsKind] = [
     // The plan and the session.
     "step": .step, "target": .step, "role": .word(["view", "closeup"]), "auto": .flag, "segment": .number, "frameCount": .number,
@@ -98,10 +112,21 @@ enum ProductDiagnosticsVocabulary {
     "targetDistance": .number, "why": .word(["opening", "missing_side", "missing_part", "more_views", "retake", "ai"]),
     "yaw": .number, "liveWidth": .number, "liveDepth": .number, "liveHeight": .number, "liveCentreX": .number, "liveCentreZ": .number,
     "lockCentreX": .number, "lockCentreZ": .number,
+    // OC-12 §21.3: the start choice and, per still, the product's turn (its yaw in degrees, the RMS in m, the inlier share,
+    // the iterations, accepted).
+    "turnMode": .word(["walk", "turn", "both"]), "turnYaw": .number, "turnRms": .number, "turnInliers": .number,
+    "turnIterations": .number, "turnAccepted": .flag,
+    // OC-12 §21.6: an AI answer's template, parts, confidence and reason (the model's text, its first 120 characters); its
+    // face(s) (§21.2). A still's label: its frame, face, confidence and where it came from.
+    "parts": .list(roles), "confidence": .number, "aiReason": .detail, "face": .word(faces), "faceConfidence": .number,
+    "faceYaw": .number, "faces": .sequence(faces), "faceConfidences": .numbers, "frame": .number,
+    "labelSource": .word(["ai", "phone", "unknown"]),
   ]
-  static let jsEvents: Set<String> = ["prompt", "stillFailed", "ai", "request"]
+  static let jsEvents: Set<String> = ["prompt", "stillFailed", "ai", "request", "label"]
   static let jsKeys: Set<String> = ["prompt", "shutter", "step", "code", "kind", "ok", "ms", "usd", "template", "status", "detail",
-                                    "azimuth", "elevation", "distance", "targetAzimuth", "targetElevation", "targetDistance", "why"]
+                                    "azimuth", "elevation", "distance", "targetAzimuth", "targetElevation", "targetDistance", "why",
+                                    "parts", "confidence", "aiReason", "face", "faceConfidence", "faceYaw", "faces", "faceConfidences",
+                                    "frame", "labelSource"]
 }
 
 /// A value as a line keeps it, nil when the kind refuses it. Numbers are rounded to 4 decimals.
@@ -133,6 +158,22 @@ func productDiagnosticsValue(_ value: Any, kind: ProductDiagnosticsKind) -> Any?
     return s
   case .detail:
     guard let s = value as? String, productDiagnosticsDetailAllowed(s) else { return nil }
+    return s
+  case .list(let words):
+    guard let s = value as? String else { return nil }
+    let items = s.split(separator: ",", omittingEmptySubsequences: false).map(String.init)
+    guard (1...8).contains(items.count), Set(items).count == items.count, items.allSatisfy({ words.contains($0) }) else { return nil }
+    return s
+  case .sequence(let words):
+    guard let s = value as? String else { return nil }
+    let items = s.split(separator: ",", omittingEmptySubsequences: false).map(String.init)
+    guard (1...4).contains(items.count), items.allSatisfy({ words.contains($0) }) else { return nil }
+    return s
+  case .numbers:
+    guard let s = value as? String else { return nil }
+    let items = s.split(separator: ",", omittingEmptySubsequences: false).map(String.init)
+    guard (1...4).contains(items.count),
+      items.allSatisfy({ $0.range(of: "^-?[0-9]{1,3}(\\.[0-9]{1,4})?\\z", options: .regularExpression) != nil }) else { return nil }
     return s
   }
 }

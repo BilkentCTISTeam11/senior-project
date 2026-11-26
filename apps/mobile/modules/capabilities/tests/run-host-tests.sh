@@ -59,7 +59,7 @@ for t in "${want[@]}"; do
       build ProductCaptureMathTests "$ios/CaptureUtilities.swift" "$ios/SurfacePlacement.swift" "$ios/RoomColorMath.swift" "$ios/RoomDetectorMath.swift" \
         "$ios/RoomCropSelection.swift" "$ios/RoomCropGen.swift" "$ios/RoomScanStore.swift" "$ios/RoomCropStore.swift" "$ios/HomeCaptureMath.swift" \
         "$ios/HomeCaptureStore.swift" "$ios/ProductDepthCaptureStore.swift" "$ios/ProductCaptureMath.swift" "$ios/ProductDepthDiagnostics.swift" \
-        "$ios/ProductCaptureControls.swift" "$ios/ProductCaptureMeasure.swift" "$ios/ProductCaptureAiImage.swift" "$here/ProductCaptureMathTests.swift" ;;
+        "$ios/ProductCaptureControls.swift" "$ios/ProductCaptureMeasure.swift" "$ios/ProductCaptureAiImage.swift" "$ios/ProductCaptureTurn.swift" "$here/ProductCaptureMathTests.swift" ;;
     *) echo "unknown test $t"; exit 2 ;;
   esac
 done

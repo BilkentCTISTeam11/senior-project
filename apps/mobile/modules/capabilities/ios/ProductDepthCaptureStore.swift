@@ -210,6 +210,9 @@ struct ProductCaptureFrameRecord {
   let sharpness: Double
   let timestamp: Double
   let auto: Bool
+  /// OC-12 §21.3: the turn mode's estimate of the product's yaw at this still (radians, world frame, about +y through the
+  /// manifest box's centre, 0 at the reference still); nil when the turn is not tracked or the still did not align.
+  var productYaw: Double? = nil
 
   var isValid: Bool { invalidReason == nil }
 
@@ -231,6 +234,7 @@ struct ProductCaptureFrameRecord {
     guard timestamp.isFinite, timestamp >= 0 else { return "timestamp" }
     if let light, productCaptureLightRecord(ambientIntensity: light.ambientIntensity, colorTemperature: light.colorTemperature) == nil { return "light" }
     if let exposure, productCaptureExposureRecord(durationS: exposure.durationS, offsetEV: exposure.offsetEV) == nil { return "exposure" }
+    if let productYaw, !productYaw.isFinite { return "productYaw" }
     return nil
   }
 
@@ -243,7 +247,7 @@ struct ProductCaptureFrameRecord {
       if depth.hasConfidence { confidenceJSON = ["file": "\(stem).conf"] }
     }
     if let maskWidth, let maskHeight { maskJSON = ["file": "\(stem).mask", "width": maskWidth, "height": maskHeight] as [String: Any] }
-    return [
+    var out: [String: Any] = [
       "index": index, "segment": segment, "role": role, "target": target, "part": part.map { $0 as Any } ?? NSNull(),
       "image": ["file": "\(stem).jpg", "width": imageWidth, "height": imageHeight,
                 "source": highResolution ? "high_resolution" : "preview"] as [String: Any],
@@ -253,6 +257,8 @@ struct ProductCaptureFrameRecord {
       "exposure": exposure.map { ["durationS": $0.durationS, "offsetEV": $0.offsetEV] as Any } ?? NSNull(),
       "sharpness": sharpness, "timestamp": timestamp, "auto": auto,
     ]
+    if let productYaw { out["productYaw"] = productYaw }
+    return out
   }
 }
 

@@ -143,6 +143,23 @@ private func productCaptureTracking(_ state: ARCamera.TrackingState) -> (state: 
   }
 }
 
+/// OC-12 §21.3: what a Vision pass or a still needs to align the product's turn: a copy of the tracker (its reference and
+/// last turn), the pivot (the locked box's centre on the floor), the turned box's centre and the radius its points are kept
+/// in, and the floor's height.
+struct ProductCaptureTurnInput {
+  let tracker: ProductCaptureTurnTracker
+  let pivot: SIMD2<Double>
+  let centre: SIMD2<Double>
+  let radius: Double
+  let floorY: Double
+  /// The host's count of new world frames and modes: a result made for an older one is dropped.
+  let generation: Int
+
+  func floorPoints(_ points: [SIMD3<Double>]) -> [ProductCaptureFloorPoint] {
+    productCaptureFloorPoints(points, floorY: floorY, centre: centre, radius: radius)
+  }
+}
+
 /// One preview frame's numbers for a Vision pass: the retained camera image (not the ARFrame) and a depth copy.
 private final class ProductCaptureVisionInput: @unchecked Sendable {
   let image: CVPixelBuffer
@@ -158,12 +175,15 @@ private final class ProductCaptureVisionInput: @unchecked Sendable {
   /// The tapped point and the typed size: the instance's points are kept near the product (§19).
   let seed: SIMD3<Double>?
   let declared: ProductCaptureSize?
+  /// §21.3: with the turn tracked and a reference, the pass aligns the product's points live too.
+  let turn: ProductCaptureTurnInput?
 
   init(image: CVPixelBuffer, imageSize: CGSize, intrinsics: [Double], depth: RoomDepthMap?, depthIntrinsics: [Double], transform: [Double],
-       camera: SIMD3<Double>, target: SIMD3<Double>?, floorY: Double?, previousYaw: Double?, seed: SIMD3<Double>?, declared: ProductCaptureSize?) {
+       camera: SIMD3<Double>, target: SIMD3<Double>?, floorY: Double?, previousYaw: Double?, seed: SIMD3<Double>?, declared: ProductCaptureSize?,
+       turn: ProductCaptureTurnInput?) {
     self.image = image; self.imageSize = imageSize; self.intrinsics = intrinsics; self.depth = depth; self.depthIntrinsics = depthIntrinsics
     self.transform = transform; self.camera = camera; self.target = target; self.floorY = floorY; self.previousYaw = previousYaw
-    self.seed = seed; self.declared = declared
+    self.seed = seed; self.declared = declared; self.turn = turn
   }
 }
 
@@ -178,6 +198,8 @@ private struct ProductCaptureVisionResult {
   var pointsAfter = 0
   var radius: Double?
   var centre: SIMD2<Double>?
+  /// §21.3: the live alignment of the product's turn (nil without tracking, a reference or enough points).
+  var turn: ProductCaptureTurnResult?
 }
 
 /// What a requested still is: its target, role and part, and whether the auto-shutter asked for it.
@@ -216,15 +238,17 @@ private final class ProductCaptureStill: @unchecked Sendable {
   let light: (ambientIntensity: Double, colorTemperature: Double)?
   let exposure: (durationS: Double, offsetEV: Double)?
   let boxCentre: SIMD3<Double>?
+  /// §21.3: with the turn tracked, the still's own product points are aligned (or become the reference).
+  let turn: ProductCaptureTurnInput?
 
   init(index: Int, segment: Int, request: ProductCaptureStillRequest, image: CVPixelBuffer, highResolution: Bool, imageSize: CGSize,
        intrinsics: simd_float3x3, transform: [Double], timestamp: Double, depth: RoomDepthMap?, depthIntrinsics: [Double],
        depthTransform: [Double], depthTimestamp: Double, light: (ambientIntensity: Double, colorTemperature: Double)?,
-       exposure: (durationS: Double, offsetEV: Double)?, boxCentre: SIMD3<Double>?) {
+       exposure: (durationS: Double, offsetEV: Double)?, boxCentre: SIMD3<Double>?, turn: ProductCaptureTurnInput?) {
     self.index = index; self.segment = segment; self.request = request; self.image = image; self.highResolution = highResolution
     self.imageSize = imageSize; self.intrinsics = intrinsics; self.transform = transform; self.timestamp = timestamp; self.depth = depth
     self.depthIntrinsics = depthIntrinsics; self.depthTransform = depthTransform; self.depthTimestamp = depthTimestamp
-    self.light = light; self.exposure = exposure; self.boxCentre = boxCentre
+    self.light = light; self.exposure = exposure; self.boxCentre = boxCentre; self.turn = turn
   }
 
   /// The JPEG at a long edge of at most `maxEdge`, and its size; nil when it cannot be made.
@@ -254,6 +278,7 @@ private final class ProductCaptureStill: @unchecked Sendable {
     let intrinsicsWritten = productDepthIntrinsics(intrinsics, from: source, to: encoded.width, encoded.height)
     // The mask: Vision on the still, the instance under the box centre projected with the still's own camera.
     var mask: (mask: [UInt8], width: Int, height: Int)?
+    var turned: (result: ProductCaptureTurnResult, tracker: ProductCaptureTurnTracker)?
     if let centre = boxCentre, let instances = productCaptureInstances(image),
       let point = productCaptureProject(centre, transform: transform, intrinsics: productDepthIntrinsics(intrinsics, from: source,
                                                                                                        to: Int(source.width), Int(source.height))) {
@@ -261,6 +286,12 @@ private final class ProductCaptureStill: @unchecked Sendable {
       if label != 0 {
         mask = productCaptureMask(labels: instances.labels, width: instances.width, height: instances.height, label: label,
                                   maxEdge: ProductDepthLimits.maxMaskEdge)
+        // §21.3: the still's masked LiDAR points on the floor plane, aligned to the reference (the first still's becomes it).
+        if let turn, let depth {
+          let points = productCaptureInstancePoints(depth, instances: instances, label: label, intrinsics: depthIntrinsics, transform: depthTransform)
+          var tracker = turn.tracker
+          if let result = tracker.still(turn.floorPoints(points), centre: turn.pivot) { turned = (result, tracker) }
+        }
       }
     }
     let depthRecord = depth.map {
@@ -270,7 +301,8 @@ private final class ProductCaptureStill: @unchecked Sendable {
     let record = ProductCaptureFrameRecord(index: index, segment: segment, role: request.role, target: request.target, part: request.part,
       imageWidth: encoded.width, imageHeight: encoded.height, highResolution: highResolution, depth: depthRecord, maskWidth: mask?.width,
       maskHeight: mask?.height, intrinsics: intrinsicsWritten, transform: transform, light: light, exposure: exposure,
-      sharpness: productCaptureSharpness(image) ?? 0, timestamp: timestamp, auto: request.auto)
+      sharpness: productCaptureSharpness(image) ?? 0, timestamp: timestamp, auto: request.auto,
+      productYaw: turned.flatMap { $0.result.accepted ? $0.result.yaw : nil })
     if let reason = record.invalidReason { return .failure(.invalid(reason)) }
     do {
       try ProductDepthCaptureStore.writeFrame(in: folder, index: index, jpeg: encoded.data, depth: depth?.depth, confidence: depth?.confidence,
@@ -278,15 +310,20 @@ private final class ProductCaptureStill: @unchecked Sendable {
     } catch { return .failure(.write) }
     // OC-12 §20.2: the still's own mask margin (the coverage rules count a side only with the product wholly in frame).
     let margin = mask.flatMap { productCaptureMaskPlacement($0.mask, width: $0.width, height: $0.height)?.margin }
-    return .success(ProductCaptureStillWritten(record: record, jpegEdge: max(encoded.width, encoded.height), maskMargin: margin))
+    return .success(ProductCaptureStillWritten(record: record, jpegEdge: max(encoded.width, encoded.height), maskMargin: margin,
+                                               turn: turned?.result, tracker: turned?.tracker, generation: turn?.generation))
   }
 }
 
 /// A stored still: its record, the long edge its JPEG was written at and its mask's margin to the frame (nil without one).
+/// §21.3: with the turn tracked, its alignment and the tracker after it (for the generation it was made in).
 struct ProductCaptureStillWritten {
   let record: ProductCaptureFrameRecord
   let jpegEdge: Int
   var maskMargin: Double?
+  var turn: ProductCaptureTurnResult?
+  var tracker: ProductCaptureTurnTracker?
+  var generation: Int?
 }
 
 private enum ProductDepthEnd {
@@ -297,6 +334,63 @@ private enum ProductDepthEnd {
     case .paused: return "paused"
     case .interrupted: return "interrupted"
     case .cancelled: return "cancelled"
+    }
+  }
+}
+
+/// OC-12 §21.3: a small top view of the product's five sides (ProductCaptureTurn.swift `ProductCaptureDial`): the four
+/// sides as wedges round the top's disc, the front at the bottom. JS sends each side's state from its coverage: seen is
+/// filled, missing outlined, off (not required) faint and dashed. One accessibility element whose label JS writes.
+final class ProductCaptureDialView: UIView {
+  static let edge: CGFloat = 56
+  private var layers: [String: CAShapeLayer] = [:]
+  private var states: [String: String] = [:]
+
+  override init(frame: CGRect) {
+    super.init(frame: frame)
+    translatesAutoresizingMaskIntoConstraints = false
+    backgroundColor = UIColor.black.withAlphaComponent(0.55)
+    layer.cornerRadius = 8
+    isAccessibilityElement = true
+    accessibilityTraits = .updatesFrequently
+    for side in ProductCaptureDial.sides {
+      let shape = CAShapeLayer()
+      shape.lineWidth = 1.5
+      layer.addSublayer(shape)
+      layers[side] = shape
+    }
+    NSLayoutConstraint.activate([widthAnchor.constraint(equalToConstant: Self.edge), heightAnchor.constraint(equalToConstant: Self.edge)])
+  }
+
+  @available(*, unavailable)
+  required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+  func update(_ next: [String: String], label: String?) {
+    states = next.filter { ProductCaptureDial.sides.contains($0.key) && ProductCaptureDial.states.contains($0.value) }
+    if let label, !label.isEmpty { accessibilityLabel = label }
+    setNeedsLayout()
+  }
+
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    let centre = CGPoint(x: bounds.midX, y: bounds.midY)
+    let outer = min(bounds.width, bounds.height) / 2 - 4, inner = outer * 0.55, disc = outer * 0.38
+    for side in ProductCaptureDial.sides {
+      guard let shape = layers[side] else { continue }
+      let path = UIBezierPath()
+      if let angle = ProductCaptureDial.centreAngle(side) {
+        let start = CGFloat(angle - ProductCaptureDial.wedge / 2), end = CGFloat(angle + ProductCaptureDial.wedge / 2)
+        path.addArc(withCenter: centre, radius: outer, startAngle: start, endAngle: end, clockwise: true)
+        path.addArc(withCenter: centre, radius: inner, startAngle: end, endAngle: start, clockwise: false)
+        path.close()
+      } else {
+        path.addArc(withCenter: centre, radius: disc, startAngle: 0, endAngle: 2 * .pi, clockwise: true)
+      }
+      shape.path = path.cgPath
+      let state = states[side] ?? "missing"
+      shape.fillColor = state == "seen" ? UIColor.white.cgColor : UIColor.clear.cgColor
+      shape.strokeColor = UIColor.white.withAlphaComponent(state == "off" ? 0.35 : 1).cgColor
+      shape.lineDashPattern = state == "off" ? [3, 3] : nil
     }
   }
 }
@@ -372,6 +466,14 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
   private var boxSource: String?
   /// Device test 2: the box frozen at "Doğru" (ProductCaptureMeasure.swift `ProductCaptureBoxLock`); `box` stays the live one.
   private var boxLock = ProductCaptureBoxLock()
+  /// OC-12 §21.3: the start choice (JS's "Etrafında dolaşacağım" / "Ürünü çevireceğim" / "İkisi", the default) and the
+  /// product's tracked turn (ProductCaptureTurn.swift). `turnGeneration` counts new world frames and mode changes, so a
+  /// result made for an older one is dropped.
+  private var turnMode: ProductCaptureTurnMode = .both
+  private var turn = ProductCaptureTurnTracker()
+  private var turnGeneration = 0
+  /// §21.3: the dial of the five sides (JS's coverage).
+  private let dial = ProductCaptureDialView()
   private var placement: (coverage: Double, margin: Double)?
   private var placementAt: TimeInterval?
   private var sharpness: Double?
@@ -494,7 +596,13 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
     choiceStack.spacing = CGFloat(ProductCaptureControlLimits.spacing)
     choiceStack.isHidden = true
 
-    let top = UIStackView(arrangedSubviews: [guidance, choiceStack, retryButton, progress])
+    // §21.3: the dial of the five sides at the progress line's end (hidden until JS sends its first state).
+    dial.isHidden = true
+    let progressRow = UIStackView(arrangedSubviews: [progress, dial])
+    progressRow.axis = .horizontal
+    progressRow.alignment = .center
+    progressRow.spacing = 8
+    let top = UIStackView(arrangedSubviews: [guidance, choiceStack, retryButton, progressRow])
     top.axis = .vertical
     top.spacing = 8
     top.translatesAutoresizingMaskIntoConstraints = false
@@ -678,6 +786,7 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
     visionMisses = 0; lastPose = nil; lastSignalAt = 0; lastVisionAt = 0; lastDepthSize = nil
     // Device test 2: a new world frame: the locked box goes; the first box found in it is locked with the confirmed size.
     boxLock.clear()
+    clearTurn()
     // §20.1: lines not yet confirmed are measured again in the new world frame; a confirmed size stays.
     stopMeasuring()
     log("retry", ["segment": segment, "frameCount": frames.count])
@@ -708,6 +817,35 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
     if let text = state["progress"] as? String { progress.text = text }
     if let enabled = state["notShotEnabled"] as? Bool { notShotButton.isEnabled = enabled && !ended }
     if let list = state["choices"] as? [[String: Any]] { setChoices(list) }
+    // §21.3: the five sides' dial from JS's coverage (`{front: "seen" | "missing" | "off", ..., label}`).
+    if let states = state["dial"] as? [String: Any] {
+      dial.update(states.compactMapValues { $0 as? String }, label: states["label"] as? String)
+      dial.isHidden = false
+    }
+  }
+
+  /// §21.3: the start choice ("walk", "turn" or "both"). Only a change to or from walking starts the turn again: between
+  /// "İkisi" and "Ürünü çevireceğim" (a tap after the first still) the reference and the turn stay. False for another word.
+  func setTurnMode(_ mode: String) -> Bool {
+    guard !ended, let next = ProductCaptureTurnMode(rawValue: mode) else { return false }
+    guard next != turnMode else { return true }
+    let restart = next.tracks != turnMode.tracks
+    turnMode = next
+    if restart { clearTurn() }
+    log("turnMode", ["turnMode": mode, "frameCount": frames.count])
+    return true
+  }
+
+  /// §21.2: a stored still's label, the manifest frame's `face` and (for the AI's label) `faceConfidence`; false for an
+  /// index not stored or a label out of range.
+  func setFrameLabel(_ index: Int, face: String, confidence: Double?) -> Bool {
+    guard !ended, frames.indices.contains(index), let label = productCaptureFrameLabel(face: face, confidence: confidence) else { return false }
+    var frame = frames[index]
+    frame.removeValue(forKey: "faceConfidence")
+    frame.merge(label) { $1 }
+    frames[index] = frame
+    persistDraft()
+    return true
   }
 
   // MARK: - OC-12 §20: JS's choice buttons, the template, the skipped sides, the end and the AI crops
@@ -886,7 +1024,7 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
       // §19: a light estimate or exposure that says nothing (0 on a high-resolution still) is kept as null, never a failed frame.
       light: frame.lightEstimate.flatMap { productCaptureLightRecord(ambientIntensity: Double($0.ambientIntensity), colorTemperature: Double($0.ambientColorTemperature)) },
       exposure: productCaptureExposureRecord(durationS: Double(frame.camera.exposureDuration), offsetEV: Double(frame.camera.exposureOffset)),
-      boxCentre: usedBox.map(productCaptureBoxCentre))
+      boxCentre: usedBox.map(productCaptureBoxCentre), turn: turnInput)
     let folder = self.folder, context = self.context
     let measuredSize = lastDepthSize
     queue.async {
@@ -904,6 +1042,7 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
     capturing = false
     let record: ProductCaptureFrameRecord
     var maskMargin: Double?
+    var turned: ProductCaptureTurnResult?
     switch written {
     case .failure(let error):
       var fields: [String: Any] = ["outcome": "failed", "code": error.code, "frameCount": frames.count]
@@ -915,19 +1054,25 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
     case .success(let stored):
       record = stored.record
       maskMargin = stored.maskMargin
-      log("still", ["outcome": "stored", "target": record.target, "role": record.role, "auto": record.auto, "highResolution": record.highResolution,
-                    "depth": record.depth != nil, "mask": record.maskWidth != nil, "jpegEdge": stored.jpegEdge, "imageWidth": record.imageWidth,
-                    "imageHeight": record.imageHeight, "sharpness": record.sharpness, "lightNil": record.light == nil,
-                    "exposureNil": record.exposure == nil, "segment": record.segment, "frameCount": frames.count + 1])
+      // §21.3: the still's alignment counts only for the world frame and mode it was made in.
+      if let tracker = stored.tracker, stored.generation == turnGeneration { turn = tracker; turned = stored.turn }
+      var fields: [String: Any] = ["outcome": "stored", "target": record.target, "role": record.role, "auto": record.auto,
+        "highResolution": record.highResolution, "depth": record.depth != nil, "mask": record.maskWidth != nil, "jpegEdge": stored.jpegEdge,
+        "imageWidth": record.imageWidth, "imageHeight": record.imageHeight, "sharpness": record.sharpness, "lightNil": record.light == nil,
+        "exposureNil": record.exposure == nil, "segment": record.segment, "frameCount": frames.count + 1]
+      fields.merge(productCaptureTurnFields(turned, mode: turnMode)) { $1 }
+      log("still", fields)
     }
     frames.append(record.json)
     persistDraft()
     updateControls()
     // §20.2: the still's pose (its transform), its mask's margin and the raw depth box with it, for JS's coverage rules.
+    // §21.3: the still's turn (JS poses it against the box turned by it; null without tracking or enough points).
     completion(.success(["index": record.index, "target": record.target, "role": record.role, "highResolution": record.highResolution,
                          "depth": record.depth != nil, "mask": record.maskWidth != nil, "sharpness": record.sharpness,
                          "frameCount": frames.count, "transform": record.transform, "maskMargin": maskMargin.map { $0 as Any } ?? NSNull(),
-                         "measuredSize": measuredSize.map { $0.json as Any } ?? NSNull()]))
+                         "measuredSize": measuredSize.map { $0.json as Any } ?? NSNull(),
+                         "turn": turned.map { productCaptureTurnJSON($0) as Any } ?? NSNull()]))
   }
 
   // MARK: - Controls
@@ -955,6 +1100,7 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
     // measured again; a confirmed size stays (a tap after an interruption finds the same product).
     box = nil; boxSource = nil; placement = nil; placementAt = nil; visionMisses = 0; lastDepthSize = nil
     boxLock.clear()
+    clearTurn()
     stopMeasuring()
     if let seed { log("tap", ["seedSet": true, "seedX": seed.x, "seedY": seed.y, "seedZ": seed.z, "floorFound": floorY != nil, "floorY": floorY as Any]) }
     onEvent("onProductCaptureAction", ["action": "productPicked"])
@@ -969,8 +1115,29 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
 
   // MARK: - OC-12 §20.1: the AR measure lines
 
-  /// The box in use: the live box before "Doğru", the locked one after it (device test 2; see `ProductCaptureBoxLock`).
-  private var usedBox: ProductCaptureBox? { boxLock.used(live: box, sizeConfirmed: header.sizeConfirmed) }
+  /// The box as locked (device test 2; see `ProductCaptureBoxLock`): the live box before "Doğru", the locked one after it.
+  /// The manifest's `box`: the frame `productYaw` turns about.
+  private var referenceBox: ProductCaptureBox? { boxLock.used(live: box, sizeConfirmed: header.sizeConfirmed) }
+
+  /// The box in use: the reference, turned with the product when its turn is tracked (§21.3: its size stays, its centre and
+  /// yaw follow the product).
+  private var usedBox: ProductCaptureBox? {
+    guard let reference = referenceBox else { return nil }
+    return header.sizeConfirmed && turnMode.tracks ? productCaptureTurnedBox(reference, yaw: turn.yaw, shift: turn.shift) : reference
+  }
+
+  /// §21.3: the turn input for a Vision pass or a still: only with the turn tracked and the box locked.
+  private var turnInput: ProductCaptureTurnInput? {
+    guard turnMode.tracks, header.sizeConfirmed, let reference = referenceBox, let used = usedBox else { return nil }
+    return ProductCaptureTurnInput(tracker: turn, pivot: SIMD2(reference.centre[0], reference.centre[2]), centre: SIMD2(used.centre[0], used.centre[2]),
+                                   radius: productCaptureSeedRadius(declared: reference.size), floorY: reference.floorY, generation: turnGeneration)
+  }
+
+  /// A new world frame, a new product or a new mode: the turn starts again from no reference.
+  private func clearTurn() {
+    turn.clear()
+    turnGeneration += 1
+  }
 
   /// A confirmed size without a lock locks the first live box (a resumed draft, after a retry or a new tap).
   private func lockIfConfirmed() {
@@ -1023,6 +1190,7 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
     header = next
     // Device test 2: the box is locked here, as the lines stood, with the confirmed lengths.
     boxLock.confirm(frame: measureFrame, live: box, size: lengths)
+    clearTurn()
     stopMeasuring()
     log("measure", ["measureAction": "confirm", "confirmedWidth": lengths.width, "confirmedDepth": lengths.depth, "confirmedHeight": lengths.height])
     if let locked = boxLock.box { logLock(locked) }
@@ -1036,6 +1204,7 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
     stopMeasuring()
     box = nil; boxSource = nil; placement = nil; placementAt = nil; visionMisses = 0; lastDepthSize = nil
     boxLock.clear()
+    clearTurn()
   }
 
   nonisolated func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
@@ -1159,8 +1328,9 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
     }
     if kind != .finished || frames.isEmpty { keepPaused(kind.reason); return }
     var finished = header
-    finished.box = usedBox
-    finished.boxSource = usedBox == nil ? nil : header.sizeConfirmed ? "confirmed" : boxSource ?? "depth"
+    // §21.3: the box as locked (the frame each still's `productYaw` turns about), never the turned one.
+    finished.box = referenceBox
+    finished.boxSource = referenceBox == nil ? nil : header.sizeConfirmed ? "confirmed" : boxSource ?? "depth"
     guard let manifest = productCaptureManifest(finished, frames: frames),
       (try? ProductDepthCaptureStore.writeManifest(in: folder, manifest)) != nil else {
       // §19: a capture with frames is never discarded; without its manifest it stays a resumable draft.
@@ -1282,6 +1452,11 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
       json["source"] = boxSource ?? "depth"
       signals["liveBox"] = json
     }
+    // §21.3: the product's tracked turn since the reference (JS turns its own copy of the locked box with it).
+    signals["turnMode"] = turnMode.rawValue
+    if header.sizeConfirmed, turnMode.tracks, referenceBox != nil {
+      signals["turn"] = ["yaw": turn.yaw, "shiftX": turn.shift.x, "shiftZ": turn.shift.y, "lost": turn.lost, "reference": turn.hasReference]
+    } else { signals["turn"] = NSNull() }
     if let box = usedBox {
       var json = box.json
       json["source"] = header.sizeConfirmed ? "confirmed" : boxSource ?? "depth"
@@ -1312,9 +1487,11 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
       depth: depth, depthIntrinsics: depth.map { productDepthIntrinsics(frame.camera.intrinsics, from: imageSize, to: $0.width, $0.height) } ?? [],
       transform: productDepthColumnMajor(frame.camera.transform), camera: productCaptureVector(frame.camera.transform),
       // Device test 2: Vision looks for the product at the locked box's centre once there is one (the live box's before).
-      target: (usedBox ?? box).map(productCaptureBoxCentre) ?? seed, floorY: floorY, previousYaw: box?.yaw, seed: seed, declared: header.declared)
+      target: (usedBox ?? box).map(productCaptureBoxCentre) ?? seed, floorY: floorY, previousYaw: box?.yaw, seed: seed, declared: header.declared,
+      turn: turnInput.flatMap { $0.tracker.hasReference ? $0 : nil })
     visionBusy = true
     let timestamp = frame.timestamp
+    let generation = turnGeneration
     visionQueue.async {
       let result = autoreleasepool { () -> ProductCaptureVisionResult in
         let sharpness = productCaptureSharpness(input.image)
@@ -1336,6 +1513,10 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
         if let depth = input.depth, let floorY = input.floorY {
           let points = productCaptureInstancePoints(depth, instances: instances, label: label, intrinsics: input.depthIntrinsics,
                                                     transform: input.transform)
+          // §21.3: the product's turn, live (the auto-shutter's azimuth follows a product the vendor turns).
+          let turned = input.turn.flatMap { turn in
+            productCaptureTurnAlign(reference: turn.tracker.reference, points: turn.floorPoints(points), centre: turn.pivot, previousYaw: turn.tracker.yaw)
+          }
           // §19: only the points near the tapped product (a merged neighbour, a step or the wall behind grew the box).
           var near = points
           if let seed = input.seed {
@@ -1346,19 +1527,22 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
           result.pointsAfter = near.count
           let box = productCaptureBox(points: near, floorY: floorY, viewer: input.camera, previousYaw: input.previousYaw)
           return ProductCaptureVisionResult(box: box, placement: placement, sharpness: sharpness, instanceCount: result.instanceCount,
-            label: result.label, pointsBefore: result.pointsBefore, pointsAfter: result.pointsAfter, radius: result.radius, centre: result.centre)
+            label: result.label, pointsBefore: result.pointsBefore, pointsAfter: result.pointsAfter, radius: result.radius, centre: result.centre,
+            turn: turned)
         }
         return result
       }
       DispatchQueue.main.async {
-        MainActor.assumeIsolated { self.visionFinished(result, at: timestamp) }
+        MainActor.assumeIsolated { self.visionFinished(result, at: timestamp, generation: generation) }
       }
     }
   }
 
-  private func visionFinished(_ result: ProductCaptureVisionResult, at timestamp: TimeInterval) {
+  private func visionFinished(_ result: ProductCaptureVisionResult, at timestamp: TimeInterval, generation: Int) {
     visionBusy = false
     guard !ended else { return }
+    // §21.3: a live alignment moves the box in use with the product (not while a still is being written: its own counts).
+    if let turned = result.turn, generation == turnGeneration, turnMode.tracks, !capturing { turn.apply(turned) }
     sharpness = result.sharpness
     placement = result.placement
     placementAt = result.placement == nil ? nil : timestamp
@@ -1574,6 +1758,9 @@ final class ProductDepthCapturePresenter {
   func setTemplate(_ templateId: String) -> Bool { host?.setTemplate(templateId) ?? false }
   func setUnseen(_ sides: [String]) -> Bool { host?.setUnseen(sides) ?? false }
   func endCapture(_ kind: String) -> Bool { host?.endCapture(kind) ?? false }
+  // OC-12 §21: the start choice and a still's face label.
+  func setTurnMode(_ mode: String) -> Bool { host?.setTurnMode(mode) ?? false }
+  func setFrameLabel(_ index: Int, face: String, confidence: Double?) -> Bool { host?.setFrameLabel(index, face: face, confidence: confidence) ?? false }
   func prepareAiImage(_ index: Int, completion: @escaping (Result<[String: Any], ProductCaptureAiImageError>) -> Void) {
     guard let host else { completion(.failure(.notFound)); return }
     host.prepareAiImage(index, completion: completion)
