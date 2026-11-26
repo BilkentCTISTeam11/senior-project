@@ -13,7 +13,7 @@ import { useStorageView } from './storageView.store';
 import { PERF_RUNS_ROOM } from './three/cabinetTestKit';
 import { STORAGE_LINE_ID, STORAGE_LINE_JSON, storageCatalog, storageProductId, storageProducts } from './three/storageTestKit';
 
-/** CV3-09h: the storage sheet (wall pick, setup, run controls) on the real Turkish copy. */
+/** CV3-09h / 09m1: the storage sheet (the four-step creation flow, run controls) on the real Turkish copy. */
 vi.mock('../auth/auth.api', () => ({ useMe: () => ({ data: { entitlements: { placementsPerDesign: { limit: 50 } } } }) }));
 vi.mock('../lib/device', () => ({ isTouchFirst: () => false, deviceTier: () => 'desktop' }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -49,12 +49,22 @@ const checked = (testId: string) => radios(testId).find((r) => r.getAttribute('a
 const members = (): PlacedItem[] => s().scene!.items.filter((i) => i.runId !== undefined);
 const mains = () => members().filter((i) => ['STORAGE', 'STORAGE_SLIDING'].includes(storageCatalog().get(i.productId)!.moduleType));
 
-async function createOnWall(preset?: Parameters<typeof load>[0]) {
-  await click(button(/^Duvar 1,/));
-  await click(byId('storage-next'));
+const wall = () => button(/^Duvar 1 ·/);
+/** Picks the wall and goes on to step `n` (1-4). */
+async function toStep(n: number) {
+  await click(wall());
+  for (let k = 1; k < n; k++) await click(byId('storage-next'));
+}
+async function createOnWall(preset?: Parameters<typeof load>[0], interior?: string) {
+  await toStep(2);
   if (preset) await click(chip('storage-type', { 'wardrobe-sliding': 'Sürgülü', 'wardrobe-open': 'Açık', 'wardrobe-hinged': 'Kapaklı' }[preset as 'wardrobe-open'] ?? 'Kapaklı'));
+  await click(byId('storage-next'));
+  if (interior) await click(chip('storage-presets', new RegExp(`^${interior}`)));
+  await click(byId('storage-next'));
   await click(byId('storage-create'));
 }
+const step = () => byId('storage-flow').getAttribute('data-step');
+const cardNames = () => radios('storage-presets').map((r) => r.querySelector('span:nth-of-type(2)')!.textContent);
 
 beforeEach(async () => {
   i18n = await testI18n('tr');
@@ -65,53 +75,235 @@ afterEach(() => {
   container.remove();
 });
 
-describe('StorageSheet: pick and setup', () => {
-  it('picks a wall (the next button waits for it), the setup offers the wardrobe types, height with "Tavana kadar" and the look; the plan is previewed', async () => {
+describe('StorageSheet: the creation flow (09m1)', () => {
+  it('step 1: the wall plan, a shape line and one primary button that waits for a wall; the stepper names the four steps', async () => {
     load();
     await render();
-    expect(container.textContent).toContain('Duvarı seç');
+    expect(container.textContent).toContain('Dolabın duracağı duvarı seç');
+    const items = [...byId('storage-stepper').querySelectorAll('li')];
+    expect(items.map((li) => li.textContent)).toEqual(['1Duvar', '2Tür ve ölçü', '3İç düzen', '4Görünüm']);
+    expect(items[0]!.querySelector('[aria-current="step"]')).not.toBeNull();
+    expect(byId('storage-stepper').querySelectorAll('button')).toHaveLength(0); // nothing is done yet
     expect(byId('storage-next').hasAttribute('disabled')).toBe(true);
-    await click(button(/^Duvar 1,/));
+    expect(container.querySelector('[data-testid="storage-back"]')).toBeNull();
+    await click(wall());
     expect(s().storageDraft!.picks).toEqual([{ wallId: 'w0' }]);
-    expect(byId('storage-shape').textContent).toBe('Düz hat');
-    await click(byId('storage-next'));
+    expect(byId('storage-shape').textContent).toBe('Tek duvar');
+    expect(wall().textContent).toMatch(/^Duvar 1 · [\d.,]+ m/);
+    expect(wall().textContent).not.toContain('sıra');
+    expect(byId('storage-next').hasAttribute('disabled')).toBe(false);
+  });
+
+  it('step 1: the legend is one line with an (i) toggle for the full one', async () => {
+    load();
+    await render();
+    expect(container.textContent).toContain('Kapı ve pencereler işaretli');
+    expect(container.querySelector('[data-testid="kitchen-plan-legend"]')).toBeNull();
+    await click(byId('storage-legend-toggle'));
+    expect(byId('storage-legend-toggle').getAttribute('aria-expanded')).toBe('true');
+    expect(byId('kitchen-plan-legend').textContent).toContain('kapı');
+  });
+
+  it('step 2: type cards, "Tavana kadar" first and the default when it fits, the resolved height and the fit line; the look is not here', async () => {
+    load();
+    await render();
+    await toStep(2);
     expect(container.textContent).toContain('Gardırobu ayarla');
     expect(radios('storage-type').map((r) => r.textContent)).toEqual(['Kapaklı', 'Sürgülü', 'Açık']);
-    expect(radios('storage-height').map((r) => r.textContent)).toEqual(['200 cm', '220 cm', '240 cm', '260 cm', '280 cm', 'Tavana kadar']);
-    expect(checked('storage-height')).toBe('240 cm');
-    expect([...container.querySelectorAll('[data-testid^="picker-row-"]')].map((r) => r.getAttribute('data-testid'))).toEqual(['picker-row-frontFinish', 'picker-row-handle', 'picker-row-carcass']);
-    expect(byId('storage-summary').textContent).toMatch(/1 dizi, \d+ modül/);
+    expect(radios('storage-type').every((r) => r.querySelector('svg'))).toBe(true);
+    expect(radios('storage-height').map((r) => r.textContent)).toEqual(['Tavana kadar', '200 cm', '220 cm', '240 cm', '260 cm', '280 cm']);
+    expect(checked('storage-height')).toBe('Tavana kadar');
+    expect(s().storageDraft!.height).toBe('ceiling');
+    expect(byId('storage-height-now').textContent).toBe('Yükseklik: 259 cm');
+    expect(byId('storage-fit').textContent).toMatch(/^[\d.,]+ m duvara \d+ bölüm$/);
+    expect(container.querySelector('[data-testid^="picker-row-"]')).toBeNull();
+    expect(container.textContent).not.toMatch(/dizi|modül/);
     // Nothing is written before "Oluştur".
     expect(s().scene!.kitchenRuns ?? []).toEqual([]);
   });
 
-  it('each setup control changes the draft: type, height, "Tavana kadar"', async () => {
+  it.each([
+    ['a ceiling above the template range', 3.4],
+    ['a ceiling the template cannot reach', 1.9],
+  ])('step 2: %s starts on the template standard height, not "Tavana kadar"', async (_name, ceiling) => {
+    load('wardrobe-hinged', ceiling);
+    await render();
+    await toStep(2);
+    expect(checked('storage-height')).toBe('240 cm');
+    expect(s().storageDraft!.height).toBe(2.4);
+  });
+
+  it('step 2: each control changes the draft: type (clearing the height and the interior), height, "Tavana kadar"', async () => {
     load();
     await render();
-    await click(button(/^Duvar 1,/));
-    await click(byId('storage-next'));
+    await toStep(2);
     await click(chip('storage-type', 'Sürgülü'));
     expect(s().storageDraft!.preset).toBe('wardrobe-sliding');
     expect(s().storageTool!.preset).toBe('wardrobe-sliding');
-    await click(chip('storage-height', '280 cm'));
-    expect(s().storageDraft!.height).toBe(2.8);
+    expect(s().storageDraft!.interiorPreset).toBeUndefined();
+    await click(chip('storage-height', '240 cm'));
+    expect(s().storageDraft!.height).toBe(2.4);
+    expect(byId('storage-height-now').textContent).toBe('Yükseklik: 240 cm');
     await click(chip('storage-height', 'Tavana kadar'));
     expect(s().storageDraft!.height).toBe('ceiling');
     expect(checked('storage-height')).toBe('Tavana kadar');
   });
 
-  it('Oluştur writes the run in one undo step and lands on the run sheet', async () => {
+  it('step 3: picture cards of the interior, the default preselected, no skip; a card sets the draft preset', async () => {
     load();
     await render();
-    await createOnWall();
+    await toStep(3);
+    expect(container.textContent).toContain('İçini nasıl kullanacaksın?');
+    expect(cardNames()).toEqual(['Askı + çekmece', 'Uzun askı', 'Çift askı', 'Çekmeceli', 'Raflı']);
+    expect(checked('storage-presets')).toContain('Askı + çekmece');
+    for (const r of radios('storage-presets')) expect(r.querySelector('[data-testid="storage-elevation-thumb"]')).not.toBeNull();
+    expect(byId('storage-interior-later').textContent).toBe('Sonra her bölmeyi tek tek değiştirebilirsin.');
+    expect(container.textContent).not.toMatch(/Atla|Sonra karar/);
+    expect(s().storageDraft!.interiorPreset).toBeUndefined();
+    await click(chip('storage-presets', /^Uzun askı/));
+    expect(s().storageDraft!.interiorPreset).toBe('longHang');
+    expect(checked('storage-presets')).toContain('Uzun askı');
+    // The ghost's plan carries it.
+    const plan = s().previewStorage(s().storageDraft!);
+    if ('refused' in plan) throw new Error('refused');
+    expect(plan.members.filter((m) => m.role === 'main').every((m) => m.config.interior!.bays.every((b) => b.zones.every((z) => z.kind === 'HANG')))).toBe(true);
+    // The cards keep drawing the standard module (the picture of a card does not follow the chosen one).
+    expect(radios('storage-presets')[0]!.querySelector('svg')!.innerHTML).not.toBe(radios('storage-presets')[1]!.querySelector('svg')!.innerHTML);
+  });
+
+  it('step 3: arrow keys move through the cards and choose; one Tab stop', async () => {
+    load();
+    await render();
+    await toStep(3);
+    const cards = radios('storage-presets');
+    expect(cards.map((c) => c.tabIndex)).toEqual([0, -1, -1, -1, -1]);
+    await act(async () => cards[0]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })));
+    expect(s().storageDraft!.interiorPreset).toBe('longHang');
+  });
+
+  it('step 3: a bookcase offers its own cards (a preset no module takes is not shown, see storage.tool.store.test); a TV unit only its ready layout', async () => {
+    load('bookcase');
+    await render();
+    await toStep(3);
+    expect(cardNames()).toEqual(['Standart', 'Kitaplık', 'Alt kapaklı kitaplık']);
+    act(() => root.unmount());
+    container.remove();
+    load('tv');
+    await render();
+    await toStep(3);
+    expect(cardNames()).toEqual(['Standart']);
+    expect(container.textContent).toContain('Bu ünite hazır düzenle gelir');
+  });
+
+  it('step 4: the three finish pickers, the summary line, "Oluştur" as the one primary button', async () => {
+    load();
+    await render();
+    await toStep(3);
+    await click(chip('storage-presets', /^Uzun askı/));
+    await click(byId('storage-next'));
+    expect(step()).toBe('4');
+    expect(container.textContent).toContain('Kapak, kulp ve gövde');
+    expect([...container.querySelectorAll('[data-testid^="picker-row-"]')].map((r) => r.getAttribute('data-testid'))).toEqual(['picker-row-frontFinish', 'picker-row-handle', 'picker-row-carcass']);
+    expect(byId('storage-summary-line').textContent).toMatch(/^Kapaklı gardırop · [\d.,]+ m × 259 cm · Uzun askı$/);
+    expect(container.querySelector('[data-testid="storage-next"]')).toBeNull();
+    expect(byId('storage-create').textContent).toBe('Oluştur');
+  });
+
+  it('every step has exactly one primary button, in the sticky footer', async () => {
+    load();
+    await render();
+    for (let n = 1; n <= 4; n++) {
+      if (n === 1) await click(wall());
+      else await click(byId('storage-next'));
+      expect(step()).toBe(String(n));
+      const footer = byId('storage-footer');
+      expect(footer.className).toContain('sticky');
+      expect(footer.querySelectorAll('[data-testid="storage-next"], [data-testid="storage-create"]')).toHaveLength(1);
+      expect([...footer.querySelectorAll('button')].filter((b) => /bg-(ink-950|emerald-600)/.test(b.className))).toHaveLength(1);
+    }
+  });
+
+  it('back navigation: Geri and the stepper\'s done steps go back; the draft survives; focus moves to the step heading; later steps are not buttons', async () => {
+    load();
+    await render();
+    await toStep(3);
+    await click(chip('storage-presets', /^Çift askı/));
+    await click(byId('storage-next'));
+    expect([...byId('storage-stepper').querySelectorAll('button')].map((b) => b.getAttribute('aria-label'))).toEqual(['Duvar adımına dön', 'Tür ve ölçü adımına dön', 'İç düzen adımına dön']);
+    await click(byId('storage-stepper').querySelectorAll('button')[1]!);
+    expect(step()).toBe('2');
+    expect(s().storageTool!.step).toBe(2);
+    expect(document.activeElement?.tagName).toBe('H3');
+    expect(s().storageDraft!.interiorPreset).toBe('doubleHang');
+    expect(byId('storage-stepper').querySelectorAll('button')).toHaveLength(1);
+    await click(byId('storage-back'));
+    expect(step()).toBe('1');
+    expect(container.textContent).toContain('Dolabın duracağı duvarı seç');
+    expect(s().storageDraft!.picks).toHaveLength(1);
+  });
+
+  it('un-picking the wall on step 1 keeps the later steps closed', async () => {
+    load();
+    await render();
+    await toStep(2);
+    await click(byId('storage-stepper').querySelectorAll('button')[0]!);
+    await click(wall());
+    expect(byId('storage-next').hasAttribute('disabled')).toBe(true);
+    expect(step()).toBe('1');
+  });
+
+  it('Oluştur writes the run with the chosen interior in one undo step and lands on the run sheet', async () => {
+    load();
+    await render();
+    await createOnWall('wardrobe-hinged', 'Uzun askı');
     expect(s().scene!.kitchenRuns).toHaveLength(1);
     expect(s().past).toHaveLength(1);
+    expect(mains().length).toBeGreaterThan(1);
+    for (const i of mains()) expect(i.config!.interior!.bays.every((b) => b.zones.every((z) => z.kind === 'HANG'))).toBe(true);
     expect(s().storageTool!.runId).toBe(s().scene!.kitchenRuns![0]!.id);
+    expect(s().storageTool!.step).toBe(1);
     expect(byId('storage-run')).not.toBeNull();
     expect(s().storageDraft).toBeNull();
-    // Undo of the creation: the run is gone, the draft was spent, so the sheet is back on the walls.
+    // Undo of the creation (the interior included): the run is gone, the draft was spent, so the sheet is back on the walls.
     await act(async () => s().undo());
-    expect(container.textContent).toContain('Duvarı seç');
+    expect(members()).toEqual([]);
+    expect(container.textContent).toContain('Dolabın duracağı duvarı seç');
+  });
+
+  it('with the default card nothing is imposed: Devam, Devam, Oluştur builds what the plan without a preset builds', async () => {
+    load();
+    await render();
+    await toStep(2);
+    const bare = s().previewStorage({ ...s().storageDraft!, interiorPreset: undefined });
+    if ('refused' in bare) throw new Error('refused');
+    await click(byId('storage-next'));
+    await click(byId('storage-next'));
+    await click(byId('storage-create'));
+    expect(mains().map((i) => i.config!.interior)).toEqual(bare.members.filter((m) => m.role === 'main').map((m) => m.config.interior));
+  });
+
+  it('modules that could not take the chosen layout stay standard and the run sheet says how many', async () => {
+    load('bookcase');
+    await render();
+    await toStep(4);
+    // A bookcase has no hanging zone (no card offers it; a draft kept from another type could still hold it).
+    await act(async () => s().setStorageDraft({ ...s().storageDraft!, interiorPreset: 'longHang' }));
+    await click(byId('storage-create'));
+    expect(s().scene!.kitchenRuns).toHaveLength(1);
+    expect(byId('storage-note').textContent).toMatch(/^\d+ bölümde bu düzen olmadı; standart bırakıldı\.$/);
+    expect(s().past).toHaveLength(1);
+  });
+
+  it('a read-only design refuses Oluştur, says so on step 4 and writes nothing', async () => {
+    load();
+    await render();
+    await toStep(4);
+    await act(async () => useEditorStore.setState({ readOnly: true }));
+    await click(byId('storage-create'));
+    expect(byId('storage-refusal').textContent).not.toBe('');
+    expect(s().scene!.kitchenRuns ?? []).toEqual([]);
+    expect(s().past).toHaveLength(0);
+    expect(byId('storage-live').textContent).toBe(byId('storage-refusal').textContent);
   });
 
   it.each([
@@ -120,13 +312,10 @@ describe('StorageSheet: pick and setup', () => {
   ] as const)('creates the %s type from the wardrobe card', async (preset, label, seed) => {
     load();
     await render();
-    await click(button(/^Duvar 1,/));
-    await click(byId('storage-next'));
-    await click(chip('storage-type', label));
-    await click(byId('storage-create'));
+    await createOnWall(preset);
+    expect(label).toBeTruthy();
     expect(mains().length).toBeGreaterThan(0);
     for (const i of mains()) expect(seedKeys[i.productId]).toMatch(seed);
-    expect(preset).toBeTruthy();
   });
 
   it.each([
@@ -136,10 +325,11 @@ describe('StorageSheet: pick and setup', () => {
   ] as const)('%s: its own setup, no wardrobe types, its template on the wall', async (preset, heading, seed) => {
     load(preset);
     await render();
-    await click(button(/^Duvar 1,/));
-    await click(byId('storage-next'));
+    await toStep(2);
     expect(container.textContent).toContain(heading);
     expect(byId('storage-type')).toBeNull();
+    await click(byId('storage-next'));
+    await click(byId('storage-next'));
     await click(byId('storage-create'));
     for (const i of mains()) expect(seedKeys[i.productId]).toBe(seed);
     expect(mains().length).toBeGreaterThan(0);
@@ -154,7 +344,7 @@ describe('StorageSheet: the run sheet controls', () => {
   });
 
   it('height chips and "Tavana kadar" set the run; the chip follows the scene', async () => {
-    expect(checked('storage-height')).toBe('240 cm');
+    expect(checked('storage-height')).toBe('Tavana kadar');
     await click(chip('storage-height', '220 cm'));
     for (const i of mains()) expect(i.config!.height).toBe(2.2);
     expect(checked('storage-height')).toBe('220 cm');
@@ -220,7 +410,7 @@ describe('StorageSheet: the run sheet controls', () => {
   it('"Yeni dolap" goes back to the walls', async () => {
     await click(button('Yeni dolap'));
     expect(s().storageTool!.runId).toBeNull();
-    expect(container.textContent).toContain('Duvarı seç');
+    expect(container.textContent).toContain('Dolabın duracağı duvarı seç');
   });
 
   it('44 px targets: chips are h-11, the sheet buttons h-11', () => {
