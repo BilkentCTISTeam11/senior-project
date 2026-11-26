@@ -180,7 +180,7 @@ describe('GuidedController (§20: the adaptive loop)', () => {
     expect(deps.capture).toHaveBeenCalledWith({ target: 'front', role: 'view', part: null, auto: true });
     await flush();
     controller.onSignals(POSES.front);
-    expect(lastLine()).toEqual(['Sol ön çapraz henüz yok: kaydedildi', '1/24 kare, 1/5 yüz görüldü', true, []]);
+    expect(lastLine()).toEqual(['Kaydedildi', '1/24 kare, 1/5 yüz görüldü', true, []]);
     tick(STORED_PAUSE_MS); controller.onSignals(POSES.front);
     expect(lastLine()[0]).toBe('Sol ön çapraz henüz yok: sola doğru yürü');
     await shoot(POSES.threeQuarter);
@@ -332,7 +332,7 @@ describe('GuidedController (§20: the adaptive loop)', () => {
     expect(controller.currentRequest).toEqual({ side: 'right' });
     expect(controller.coverage.sidesSeen).toEqual(['front', 'left']);
     tick(STORED_PAUSE_MS); controller.onSignals(POSES.right);
-    expect(lastLine()[0]).toBe('Son kare sayılmadı: bulanık çıktı; biraz daha sabit tut');
+    expect(lastLine()[0]).toBe('Bulanık çıktı; biraz daha sabit tut');
   });
 
   it('auto-finishes when the stop rule holds, and logs each AI call (numbers and closed words only)', async () => {
@@ -385,7 +385,7 @@ describe('GuidedController (§20: the adaptive loop)', () => {
       expect(deps.end).not.toHaveBeenCalled();
       expect(controller.currentRequest).toEqual({ side: 'top' });
       tick(1); controller.onSignals(POSES.top);
-      expect(lastLine()[0]).toBe('Son kare sayılmadı: bulanık çıktı; biraz daha sabit tut');
+      expect(lastLine()[0]).toBe('Bulanık çıktı; biraz daha sabit tut');
       tick(BLURRED_LINE_MS);
       await shoot(POSES.top);
       expect(deps.end).toHaveBeenCalledWith('finished');
@@ -575,7 +575,7 @@ describe('GuidedController (§20: the adaptive loop)', () => {
     const { controller, deps, tick, lastLine } = setup({}, { capture });
     controller.onSignals(POSES.front); tick(HOLD_MS); controller.onSignals(POSES.front);
     await flush();
-    const failed = "Önden başlıyoruz: kare kaydedilemedi (STILL_WRITE_FAILED); Deklanşör'e basıp tekrar dene";
+    const failed = "Kare kaydedilemedi (STILL_WRITE_FAILED); Deklanşör'e basıp tekrar dene";
     expect(lastLine()[0]).toBe(failed);
     for (let i = 0; i < 10; i += 1) { tick(200); controller.onSignals(POSES.front); }
     expect(capture).toHaveBeenCalledTimes(1);

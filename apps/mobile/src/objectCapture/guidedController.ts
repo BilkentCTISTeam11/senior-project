@@ -222,13 +222,18 @@ export class GuidedController {
     return { code: code === 'ai' ? 'ai' : 'more_views', line: t('objectCapture.guided.why.more') };
   }
 
-  /** The line for a step and prompt: why the step is asked, then what to do. */
+  /**
+   * The line for a step and prompt: why the step is asked, then what to do. The shutter's own lines (capturing, stored,
+   * a blurred or failed still) say all there is to say and have no reason clause (it would name the next target).
+   */
   line(step: ShotStep | null, prompt: PromptKey | 'complete' | 'still_failed' | 'press_shutter' | 'blurred' | 'shoot_here', code = ''): string {
     const { t } = this.deps;
     if (!step && prompt === 'still_failed') return t('objectCapture.guided.prompts.still_failed', { code });
     if (!step || prompt === 'complete') return t('objectCapture.guided.prompts.complete');
     if (prompt === 'measure') return t('objectCapture.guided.prompts.measure');
-    return `${this.why(step).line}: ${t(`objectCapture.guided.prompts.${prompt}`, { code })}`;
+    const text = t(`objectCapture.guided.prompts.${prompt}`, { code });
+    if (prompt === 'capturing' || prompt === 'stored' || prompt === 'blurred' || prompt === 'still_failed') return text.charAt(0).toLocaleUpperCase(t('objectCapture.guided.why.locale')) + text.slice(1);
+    return `${this.why(step).line}: ${text}`;
   }
 
   private progressLine(): string {
@@ -511,7 +516,10 @@ export class GuidedController {
   /** One still for the current request. */
   private fire(step: ShotStep, auto: boolean): void {
     const request = this.request;
-    this.deps.capture({ target: step.target, role: step.role, part: step.part, auto }).then((value) => {
+    // Device test 2: a view shot "from here" (the 20 s fallback) does not show its target: it is labelled `manual`
+    // (the server fits by the poses; the label only says what the still was meant to be).
+    const target = this.fallbackShot && step.role === 'view' ? 'manual' : step.target;
+    this.deps.capture({ target, role: step.role, part: step.part, auto }).then((value) => {
       this.state = shutter(this.state, { type: 'stored', now: this.deps.now() }).state;
       this.stepChanged();
       this.stored(value as Partial<GuidedStill> | null, step, request);

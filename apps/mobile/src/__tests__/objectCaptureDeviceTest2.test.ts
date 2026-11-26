@@ -133,9 +133,9 @@ describe('device test 2: hysteresis', () => {
   it('a pose at the edge (9° / 11°) holds "kıpırdama" and the auto-shutter fires; without the latch it would flip', () => {
     const { controller, deps, tick, lines } = setup();
     for (let i = 0; i < 6; i += 1) { controller.onSignals(at(i % 2 === 0 ? 9 : 11)); tick(HOLD_MS / 4); }
-    // Never a direction: "kıpırdama" until the shutter's own "çekiliyor".
+    // Never a direction: "kıpırdama" until the shutter's own "Çekiliyor".
     expect(lines()[0]).toBe('Ön henüz yok: kıpırdama');
-    expect(lines().every((line) => line === 'Ön henüz yok: kıpırdama' || line === 'Ön henüz yok: çekiliyor')).toBe(true);
+    expect(lines().every((line) => line === 'Ön henüz yok: kıpırdama' || line === 'Çekiliyor')).toBe(true);
     expect(deps.capture).toHaveBeenCalledWith({ target: 'front', role: 'view', part: null, auto: true });
     expect(guide(front, at(11)).prompt).toBe('left');
   });
@@ -174,7 +174,8 @@ describe('device test 2: the 20 s fallback ("Buradan çek")', () => {
     tick(200); controller.onSignals(far);
     expect(lines().at(-1)).toBe('Ön henüz yok: buradan çek');
     tick(HOLD_MS); controller.onSignals(far);
-    expect(deps.capture).toHaveBeenCalledWith({ target: 'front', role: 'view', part: null, auto: true });
+    // A view shot from here does not show its target: it is labelled `manual`.
+    expect(deps.capture).toHaveBeenCalledWith({ target: 'manual', role: 'view', part: null, auto: true });
     for (let i = 0; i < 4; i += 1) await new Promise((r) => setImmediate(r));
     // The front is still missing (the pose does not show it) but was tried: another side is asked first.
     expect(controller.coverage.missingSides).toContain('front');

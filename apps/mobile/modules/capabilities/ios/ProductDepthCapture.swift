@@ -974,7 +974,8 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
 
   /// A confirmed size without a lock locks the first live box (a resumed draft, after a retry or a new tap).
   private func lockIfConfirmed() {
-    guard header.sizeConfirmed, boxLock.follow(live: box, confirmed: header.declared), let locked = boxLock.box else { return }
+    guard header.sizeConfirmed, boxLock.follow(live: box, confirmed: header.declared, declared: boxSource == "declared"),
+      let locked = boxLock.box else { return }
     logLock(locked)
   }
 

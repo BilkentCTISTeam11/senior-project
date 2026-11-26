@@ -610,6 +610,13 @@ do {
   check(lock.follow(live: nil, confirmed: confirmedSize) == false, "no live box: no lock")
   check(lock.follow(live: liveBoxes[2], confirmed: confirmedSize) == true && lock.box == productCaptureResizedBox(liveBoxes[2], size: confirmedSize), "relocked")
   check(lock.follow(live: liveBoxes[3], confirmed: confirmedSize) == false && lock.box == productCaptureResizedBox(liveBoxes[2], size: confirmedSize), "kept")
+  // A lock on the three-miss typed-size box (no depth box yet) takes the first depth box once; never a declared one again.
+  var standIn = ProductCaptureBoxLock()
+  check(standIn.follow(live: liveBoxes[0], confirmed: confirmedSize, declared: true) && standIn.onDeclared, "locked on the declared box")
+  check(standIn.follow(live: liveBoxes[1], confirmed: confirmedSize, declared: true) == false, "another declared box does not replace it")
+  check(standIn.follow(live: liveBoxes[2], confirmed: confirmedSize) && !standIn.onDeclared
+        && standIn.box == productCaptureResizedBox(liveBoxes[2], size: confirmedSize), "the first depth box replaces it")
+  check(standIn.follow(live: liveBoxes[3], confirmed: confirmedSize) == false, "then it stays")
   // Without the lines' frame (none at "Doğru"): the live box re-sized.
   var bare = ProductCaptureBoxLock()
   bare.confirm(frame: nil, live: liveBoxes[1], size: confirmedSize)

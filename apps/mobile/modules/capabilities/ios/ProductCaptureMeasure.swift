@@ -143,21 +143,27 @@ func productCaptureConfirmedBox(_ frame: ProductCaptureMeasureFrame, size: Produ
 /// to it about its own footprint centre.
 struct ProductCaptureBoxLock: Equatable {
   private(set) var box: ProductCaptureBox?
+  /// The lock stands on the three-miss typed-size box placed at the tap (no depth box yet): the first depth box replaces it
+  /// once (that box is the product measured; the typed one only stood in for it).
+  private(set) var onDeclared = false
 
   /// "Doğru": the lines' box with the confirmed lengths (or, without the lines' frame, the live box re-sized).
   mutating func confirm(frame: ProductCaptureMeasureFrame?, live: ProductCaptureBox?, size: ProductCaptureSize) {
     box = frame.flatMap { productCaptureConfirmedBox($0, size: size) } ?? live.map { productCaptureResizedBox($0, size: size) }
+    onDeclared = false
   }
 
-  /// With a confirmed size and no lock: the first live box locks (true when this call locked it).
+  /// With a confirmed size and no lock: the first live box locks; a lock on a declared box takes the first depth box
+  /// once. `declared`: the live box is the typed-size stand-in. True when this call (re)locked.
   @discardableResult
-  mutating func follow(live: ProductCaptureBox?, confirmed: ProductCaptureSize?) -> Bool {
-    guard box == nil, let live, let confirmed, confirmed.isValid else { return false }
+  mutating func follow(live: ProductCaptureBox?, confirmed: ProductCaptureSize?, declared: Bool = false) -> Bool {
+    guard let live, let confirmed, confirmed.isValid, box == nil || (onDeclared && !declared) else { return false }
     box = productCaptureResizedBox(live, size: confirmed)
+    onDeclared = declared
     return box != nil
   }
 
-  mutating func clear() { box = nil }
+  mutating func clear() { box = nil; onDeclared = false }
 
   /// The box in use: the lock once the size is confirmed (nil until one is found again), the live box before that.
   func used(live: ProductCaptureBox?, sizeConfirmed: Bool) -> ProductCaptureBox? { sizeConfirmed ? box : live }

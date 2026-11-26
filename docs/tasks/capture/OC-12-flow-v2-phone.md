@@ -244,15 +244,18 @@ Source: the owner's diagnostics file `2026-11-26.jsonl`, 1119 lines, no images. 
 
 ### Causes
 
-- **R1 (fact, from the installed source).**
+- **R1, facts (from the installed source).**
   - `expo` 57.0.26 `src/winter/runtime.native.ts` replaces the global `fetch` with `expo/fetch`. The exception is when
-    `EXPO_PUBLIC_USE_RN_FETCH` is `1` or `true`. It is not set in `app.config`; `.env` was not read.
+    `EXPO_PUBLIC_USE_RN_FETCH` is `1` or `true`.
   - The app loads that runtime: `expo-router/entry` → `renderRootComponent` → `expo` → `Expo.fx` → `winter`.
   - `expo/fetch`'s `convertFormDataAsync` throws `Unsupported FormDataPart implementation` on a React Native `{uri, name,
     type}` part. Its comment says so: "`uri` is not supported for React Native's FormData". The jest test calls that very
     function.
-  - `captureAi.ts` and `skeletonRequest.ts` used the global `fetch` with such parts, so every call rejected before
-    sending. The uploads that work (`upload.ts`, `evidenceUpload.ts`) use XMLHttpRequest.
+  - `captureAi.ts` and `skeletonRequest.ts` used the global `fetch` with such parts. The uploads that work (`upload.ts`,
+    `evidenceUpload.ts`) use XMLHttpRequest.
+- **R1, assumption.** The device build did not set `EXPO_PUBLIC_USE_RN_FETCH`. It is not in `app.config.ts`, and `.env`
+  was not read. So this is what failed on the phone: every call rejected before sending, which fits NETWORK after 18–35 ms
+  and no request in the API log.
 - **R2.** After "Doğru" the box in use was the live box re-sized about its own centre and turn. The azimuth, the distance
   target and the coverage poses all followed the live box's jumps. On top of that, the gates had no margin, so a pose at a
   tolerance edge flipped the prompt.
@@ -285,6 +288,8 @@ Source: the owner's diagnostics file `2026-11-26.jsonl`, 1119 lines, no images. 
    - JS keeps its own copy. It locks the first box after the confirm and poses the camera against it from `camera`, so a
      host that still sent a jumping `box` would be steady too. The lock ends when the host reports no box (a new tap,
      "Tekrar dene"); the next box is then locked with the confirmed size.
+   - After a resume, a retry or a tap, the host locks the first box found again. If that box is the three-miss typed-size
+     stand-in, the first depth box replaces it, once.
 3. **Hysteresis** (`guidance.ts`).
    - A pose gate enters at its tolerance and leaves only past a margin:
      - azimuth and elevation enter at ±10° and leave at ±15°;
@@ -299,17 +304,31 @@ Source: the owner's diagnostics file `2026-11-26.jsonl`, 1119 lines, no images. 
      is no box, while the measure lines are up or a question is asked, and while a still or a guide answer is out.
    - After 20 s of that, the line says "…: buradan çek". The pose gates are waived, and the auto-shutter fires once the
      framing, aim and sharpness pass; a manual press works as always.
-   - The still counts only for what its pose shows. Its request then goes after the other missing ones (`tried`), so the
-     loop moves on. If everything left has been tried, it repeats until the 24-still cap.
+   - The still counts only for what its pose shows. A view still is labelled `manual`, because its pose does not show the
+     target; the server only checks a target against the role and fits by the poses.
+   - Its request then goes after the other missing ones (`tried`), so the loop moves on. If everything left has been
+     tried, it repeats until the 24-still cap.
 5. **Reasoned prompts.**
    - The line's first clause says why the target is asked: "Sağ yan henüz yok", "Arka görünmedi", "Kolçak yakın plan eksik",
      "Önden başlıyoruz", "Ölçü için bir görünüm daha" or "Son kare sayılmadı".
    - The sentences are tr/en, held under `objectCapture.guided.why.*` and `prompts.shoot_here`.
+   - The shutter's own lines have no clause: "Çekiliyor", "Kaydedildi", "Bulanık çıktı…" and the failed still's line.
+     Otherwise they would name the next target.
 6. **R3.**
    - The lines always start at the LiDAR box. The form's size, when typed, is shown beside each length as `(formda 50,0)`
      (`native.measureTyped`).
    - Exception: when the depth finds no box, the three-miss fallback box is the typed size, so the lines start there. It is
      then the only measure there is.
+
+### Decisions and known gaps
+
+- The fallback fires the auto-shutter rather than waiting for a press. The lock is anchored at the lines' corner. JS keeps
+  its own lock as well as the host's.
+- `objectCapture.guided.sides.*`, `steps.*` and `partRequest` are no longer used by the line. They stay in the locales
+  (held, unread).
+- The 1.5 s hold starts again when a precondition prompt (for example `tracking`) comes between two directions.
+- The host's wiring is compile-checked only (device build): the lock, `liveBox` and `camera`, the reference label and the
+  after-capture writer. The lock's maths and the diagnostics rules are host-tested.
 
 ### What the next test should look at
 
