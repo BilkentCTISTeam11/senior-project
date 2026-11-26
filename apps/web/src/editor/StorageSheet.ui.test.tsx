@@ -272,6 +272,21 @@ describe('StorageSheet: the creation flow (09m1)', () => {
     expect(container.textContent).toContain('Dolabın duracağı duvarı seç');
   });
 
+  it('"Tavana kadar" with a long hang needs a top box and the summary says so (09m1 review)', async () => {
+    load();
+    await render();
+    await toStep(3);
+    await click(chip('storage-presets', /^Uzun askı/));
+    await click(byId('storage-next'));
+    expect(s().storageDraft!.height).toBe('ceiling');
+    expect(byId('storage-topbox-note').textContent).toMatch(/^Tavana kadar için \d+ cm üst kutu eklendi\.$/);
+    // Without the long hang there is nothing to say.
+    await click(byId('storage-back'));
+    await click(chip('storage-presets', /^Askı \+ çekmece/));
+    await click(byId('storage-next'));
+    expect(container.querySelector('[data-testid="storage-topbox-note"]')).toBeNull();
+  });
+
   it('with the default card nothing is imposed: Devam, Devam, Oluştur builds what the plan without a preset builds', async () => {
     load();
     await render();

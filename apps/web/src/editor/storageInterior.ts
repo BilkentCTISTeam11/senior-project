@@ -378,7 +378,7 @@ export function canAddZone(interior: StorageInterior, bay: number, ctx: Interior
   return null;
 }
 
-/** "Üstüne bölme ekle": the zone is split in two; the new zone above takes the half (a hanging zone's new neighbour is a shelf zone). */
+/** "Yatay böl": the zone is split in two; the new zone above takes the half (a hanging zone's new neighbour is a shelf zone). */
 export function addZoneAbove(interior: StorageInterior, resolved: ResolvedInterior, ref: ZoneRef, ctx: InteriorContext): InteriorEdit {
   const cap = canAddZone(interior, ref.bay, ctx);
   if (cap) return refuse(cap);

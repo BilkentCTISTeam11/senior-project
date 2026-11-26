@@ -135,6 +135,8 @@ export function StorageCreateFlow({ limit, onSave, onLive, onCreated }: { limit:
   const wallM = chainOk ? chain.walls.reduce((sum, w) => sum + w.length, 0) : 0;
   const mains = planned?.members.filter((m) => m.role === 'main') ?? [];
   const sections = planned?.members.filter((m) => m.role !== 'filler').length ?? 0;
+  // "Tavana kadar" on a tall ceiling adds a top box (the engine's fit); the summary says so instead of leaving it a surprise.
+  const topBoxMm = draft.height === CEILING ? Math.max(0, ...mains.map((m) => (typeof m.config.options.topBox === 'number' ? m.config.options.topBox : 0))) : 0;
   const heightCm = mains.length ? cmOf(Math.max(...mains.map((m) => m.config.height))) : null;
 
   // Step 3's cards draw the module the plan built, without the chosen preset (the plan the ghost shows carries it).
@@ -282,6 +284,11 @@ export function StorageCreateFlow({ limit, onSave, onLive, onCreated }: { limit:
               <p className="text-[13px] font-medium" data-testid="storage-summary-line">
                 {t('editor.storage.flow.summary', { type: kind, m: fmtM(wallM), cm: heightCm ?? '', interior: interiorName(draft.interiorPreset ?? 'standard') })}
               </p>
+              {topBoxMm > 0 && (
+                <p className="mt-1 text-[13px] text-ink-700" data-testid="storage-topbox-note">
+                  {t('editor.storage.flow.topBoxAdded', { cm: Math.round(topBoxMm / 10) })}
+                </p>
+              )}
               <ul className="mt-1 list-disc space-y-0.5 pl-4 text-[13px] text-ink-700 empty:hidden" data-testid="storage-warnings">
                 {planned.warnings.map((w, k) => (
                   <li key={k}>{t(warningKey(w))}</li>
