@@ -90,7 +90,7 @@ function useWidth(fallback: number) {
   return [ref, width] as const;
 }
 
-function ZoneGlyph({ kind, n, x, y, w, h }: { kind: StorageZoneKind; n: number; x: number; y: number; w: number; h: number }) {
+export function ZoneGlyph({ kind, n, x, y, w, h }: { kind: StorageZoneKind; n: number; x: number; y: number; w: number; h: number }) {
   if (w < 14 || h < 10) return null;
   if (kind === 'HANG') {
     const ry = y + Math.min(10, h * 0.2);
