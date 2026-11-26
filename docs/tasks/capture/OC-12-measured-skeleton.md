@@ -1310,3 +1310,133 @@ long side ≤ 1024 px by sharp's header read; 1–2 for recognise, exactly 1 for
 - The coverage/stop rules of §20.2 as a module shared from `@keyif/photo-model` (§20.5 (1)): not built on the server side.
 - No real call has been made, so the image token estimate (800 per 768 px still) and Haiku 5.5's answer quality are
   unmeasured. The first paid device test measures them and is reconciled with the invoice.
+
+## 21. Device test 3 (0e297abc, 2026-11-26) and capture flow v3: faces from the photo, turning the product, fusion
+
+### 21.1 What the test showed
+
+Diagnostics: the owner's file `diag-0046/2026-11-26.jsonl`, the 21:39–21:44 session.
+
+**What worked.**
+- The calls went through over XHR: 1 recognise (2.0 s, 0.000246 USD) and 7 guide calls (1.3–1.7 s, about 0.00016 USD
+  each). The ledger shows 0.0014 USD.
+- `skeleton?model=glb` answered 200 in 645 ms.
+- All 9 stills were `stored`, and the screen never closed.
+- The box locked at "Doğru" (0.439 × 0.572 × 0.94 m, after dragging all three axes).
+
+**Problem 1: the product was turned, not walked around.**
+- The owner turned the product by hand in a tight space, keeping the phone on the same side. The flow assumes a fixed
+  product and a walking phone.
+- Against the world-locked box, the azimuth stayed between −16° and +36°.
+- 232 prompts: back 41, left 40, closer 38, right 35, `shoot_here` 8. 8 of 9 stills were labelled `manual` (from the
+  20 s fallback).
+- The card listed every side as not shot, even the `front` still. Its `unseen` comes from the server fit of a world-frame
+  cloud, which smears the turned product.
+
+**Problem 2: the recognise answer was `four_leg_chair` for a fabric bergère.**
+- The prompt does describe `armchair` (`capture-ai.ts:140`).
+- The request carried the confirmed width of 0.44 m, a dining-chair width.
+- The answer's parts, confidence and reason are not in the diagnostics, so the cause is not proven.
+
+**Problem 3: no preview button.** The model's GLB comes only for a done, matching fit (§12.4).
+
+### 21.2 The face comes from the photo (owner)
+
+**The answer of `guide`** gains these fields:
+- `face`: `front | back | left | right | top | unknown`. This is the product's side the still mostly shows, named as by
+  a person facing the product's front.
+- `faceYawDeg`: −180…180, the angle of the camera around the product from its front, AI estimate.
+- `faceConfidence`: 0–1.
+
+**The answer of `recognise`** gains `faces`: one `{ face, faceYawDeg, faceConfidence }` per image sent.
+
+**A still's label** (`frame.face`, manifest) is decided in this order:
+1. the AI's face when `faceConfidence ≥ 0.6`;
+2. else the phone's own estimate (21.3: in turn mode the product-frame azimuth, in walk mode the world azimuth to the
+   locked box);
+3. else `unknown`.
+
+`target` stays for the plan; `manual` is no longer used for a view still, including the 20 s fallback.
+
+**Coverage (§20.2)** counts sides by these labels. The phone's geometric test is a second signal: when it disagrees with
+an AI label of confidence < 0.8, the still counts for neither side.
+
+### 21.3 Two ways to shoot: walk or turn (owner)
+
+**The choice.** At the start, after "Doğru": "Etrafında dolaşacağım" or "Ürünü çevireceğim". "İkisi" is the default:
+either is accepted.
+
+**Turn mode: the product's yaw is tracked.**
+- At each still, the product's masked LiDAR points are projected on the floor plane and aligned to the first still's
+  with a 2D ICP over yaw and translation.
+- The ICP starts from the previous yaw and runs at most 30 iterations on a 2 cm grid.
+- The result is accepted when the RMS is ≤ 2 cm, at least 60 % of points are inliers, and the step from the previous
+  still is ≤ 120°. Otherwise the yaw is unknown for that still, and the AI's face decides.
+- The camera's product-frame azimuth = world azimuth − product yaw. The locked box keeps its size; its yaw follows the
+  product.
+
+**Prompts.**
+- Turn mode: "Ürünü sola çevir: sağ yanı henüz yok", "Ürünü bize arkasını dönecek kadar çevir: arkası henüz yok".
+- İkisi: "Sağ yanı henüz yok: etrafından dolaş ya da ürünü sola çevir".
+- Distance and height prompts are unchanged.
+- The §20 hysteresis and the 20 s "Buradan çek" stay.
+
+**The dial.** A small top-view dial shows the five sides (front, right, back, left, top). Each segment is filled when its
+side is seen and outlined when it is still missing.
+
+### 21.4 Server fusion (AI Engineer)
+
+**Manifest v2 frames gain optional fields:**
+- `face` and `faceConfidence` (21.2);
+- `productYaw` (radians): the phone's turn-mode estimate, in the world frame, about +y through the locked box centre.
+- Older manifests read as before.
+
+**`skeletonResultOf`, before the cloud is made:**
+- Each view frame's product points (masked, above the floor) are aligned to the first view frame's points by the same
+  floor-plane 2D ICP (yaw + translation).
+- The initial guess is the frame's `productYaw` when present, else 0, else the face's yaw.
+- Acceptance is as in 21.3. A frame that does not align is left out and counted.
+
+**The result and report** carry `alignedFrames` and `droppedFrames`. A capture with fewer than 3 aligned view frames
+fails at `measured` with a reason.
+
+**Unseen sides** come from the aligned cloud, as before. The labels the vendor sees are the AI's face labels when the
+cloud is too thin to decide (coverage < 2 % of points on a face, but a sharp still labelled with that face exists). In
+that case the side is "seen, geometry estimated", not "not shot".
+
+### 21.5 The card says what was made (owner)
+
+- **Title.** "Ölçülerinden şablon modeli kuruldu" plus the template and the still count, e.g. "Berjer şablonu, 9 kare".
+  It never says "Modelin hazır". A line says that the AI named the product and guided the shots, and that the shape is
+  the template fitted to the measured size: no generated 3D model.
+- **The preview button "Gerçek ölçekte önizle" is always shown after a done result.**
+  - With a model it opens the view.
+  - Without one it is disabled, with the reason: "Şablon bu ölçülere uymadı: ekibimiz bakacak" for template mismatch,
+    or "Önizleme için yeterli kare hizalanamadı".
+
+### 21.6 Recognise: armchair
+
+- **The prompt states the decision rule first:**
+  - upholstered with padded arms → `armchair`;
+  - `four_leg_chair` only for a chair without upholstered arms;
+  - the measured size is a hint, never the deciding criterion (a bergère can be 45–90 cm wide).
+- **Logging.** The answer's `template`, `parts`, `confidence` and the first 120 characters of `reason` go to the
+  diagnostics line and the API's structured log (model text only, no user text, no image).
+- **Measured on the next test:** whether the bergère is named `armchair`. If not, the logged reason shows why. "Değiştir"
+  always lets the vendor correct it.
+
+### 21.7 Order and tests
+
+- **AI Engineer:**
+  - the contract (`face`, `faceYawDeg`, `faceConfidence`, `faces`), the prompt rule, the logging;
+  - the manifest's optional fields;
+  - the server fusion ICP;
+  - tests: synthetic turned-product captures aligned within 3° and 1 cm, a non-aligning frame dropped, an old manifest
+    unchanged.
+- **Mobile App Builder:**
+  - the start choice and turn mode (Swift floor-plane ICP, host-tested on a synthetic turning sequence);
+  - labels from faces, with the fallback and the 20 s labels;
+  - coverage by labels; prompts; the dial; the card's wording and button;
+  - diagnostics;
+  - tests: a turning sequence where every side is labelled and the stop rule holds; the front still counted.
+- **Then** Code Reviewer, then the owner's test 4.
