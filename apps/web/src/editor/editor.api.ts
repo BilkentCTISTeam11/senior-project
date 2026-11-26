@@ -175,14 +175,14 @@ export const PRODUCTS_BATCH_LIMIT = 100;
  * CV2-04g: the server hides recessed ceiling spots from new placement while its recess flag is off (the default). Ids that
  * are already in a saved design (the editor load, a family swap of a placed item) pass `{ saved: true }` and always resolve.
  */
-export async function fetchProductsBatch(ids: string[], options: { saved?: boolean } = {}): Promise<EditorProduct[]> {
+export async function fetchProductsBatch(ids: string[], options: { saved?: boolean; signal?: AbortSignal } = {}): Promise<EditorProduct[]> {
   if (ids.length === 0) return [];
   const unique = [...new Set(ids)];
   const chunks: string[][] = [];
   for (let i = 0; i < unique.length; i += PRODUCTS_BATCH_LIMIT) chunks.push(unique.slice(i, i + PRODUCTS_BATCH_LIMIT));
   const pages = await Promise.all(
     chunks.map((chunk) =>
-      api<EditorProduct[]>(`/products/batch?ids=${encodeURIComponent(chunk.join(','))}${options.saved ? '&placement=saved' : ''}`, { anonymous: true }),
+      api<EditorProduct[]>(`/products/batch?ids=${encodeURIComponent(chunk.join(','))}${options.saved ? '&placement=saved' : ''}`, { anonymous: true, ...(options.signal ? { signal: options.signal } : {}) }),
     ),
   );
   return mapEditorAssetUrls(pages.flat());
@@ -352,15 +352,18 @@ export const missingSceneCapabilities = (scene: Pick<SceneDocument, 'items' | 'k
 export function useSaveDesign(id: string | undefined) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: {
+    // Task 68: `designId` (the design the scene belongs to) wins over the hook's route id, so a request never targets a
+    // different design than the scene it carries; it is not part of the request body.
+    mutationFn: ({ designId: target, ...body }: {
       scene: SceneDocument;
       baseVersion: number;
       name?: string;
       autosave?: boolean;
-    }) => api<DesignWithEvaluation>(`/designs/${id}`, { method: 'PUT', body, headers: sceneCapabilityHeaders() }),
-    onSuccess: (data) => {
+      designId?: string;
+    }) => api<DesignWithEvaluation>(`/designs/${target ?? id}`, { method: 'PUT', body, headers: sceneCapabilityHeaders() }),
+    onSuccess: (data, variables) => {
       // Merged, so fields only the read carries (an older API's save had no `features`) stay in the cache.
-      qc.setQueryData<DesignWithEvaluation>(['design', id], (previous) => ({ ...previous, ...data }));
+      qc.setQueryData<DesignWithEvaluation>(['design', variables.designId ?? id], (previous) => ({ ...previous, ...data }));
       void qc.invalidateQueries({ queryKey: ['designs'] });
     },
   });

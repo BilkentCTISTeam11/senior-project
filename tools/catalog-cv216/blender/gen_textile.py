@@ -3,7 +3,7 @@
 Blender is a build tool only: this script runs headless (pinned image `renoda/blender:4.2.3` for the frozen run) and writes, per asset,
 
     <out>/<assetId>/<assetId>.glb   glTF Y-up, metres, +Z toward the room, origin bottom-centre (x-centred, min y = 0 at the hem, bbox z-centre 0)
-    <out>/<assetId>/studio.webp     studio render (Cycles CPU, fixed seed/threads, no denoise)
+    <out>/<assetId>/studio.webp     studio render (Cycles, GPU when BLENDER_GPU allows it (gen_common), fixed seed/threads, no denoise)
     <out>/<assetId>/room.webp       the pair hanging in a window wall with daylight
     <out>/<assetId>/receipt.json    {assetId, paramsSha256, scriptSha256, blender, imageDigest, outputs[{path, sha256, bytes}], measured}
 

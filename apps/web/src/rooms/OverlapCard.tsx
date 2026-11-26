@@ -215,7 +215,7 @@ function OverlapRows({ home, open, onDismiss, mergeSupported, onMergeUnsupported
           <div key={k} data-testid="home-overlap-row" className="space-y-2">
             <p className="text-sm font-medium">{t('homes.overlap.pair', { a: nameOf(p.aId), b: nameOf(p.bId), share: Math.round(p.share * 100) })}</p>
             <p className="text-xs text-ink-500">{t('homes.overlap.hint')}</p>
-            {plan && <p className="text-xs text-ink-700" data-testid="home-overlap-nested">{t('homes.merge.nested', { a: nameOf(plan.intoId), b: nameOf(plan.removedId) })}</p>}
+            {plan && <p className="text-xs text-ink-700" data-testid="home-overlap-nested">{t(plan.kind === 'PARTIAL' ? 'homes.merge.partial' : 'homes.merge.nested', { a: nameOf(plan.intoId), b: nameOf(plan.removedId) })}</p>}
             {choosing === k ? (
               <div className="flex flex-wrap items-center gap-2" role="group" aria-label={t('homes.overlap.which')}>
                 <span className="text-xs text-ink-700">{t('homes.overlap.which')}</span>

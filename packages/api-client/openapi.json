@@ -156,6 +156,253 @@
         ],
         "type": "object"
       },
+      "AiCostTotalsDto": {
+        "properties": {
+          "budgetMicroUsd": {
+            "description": "Current configured monthly budget; historical budget snapshots are not stored.",
+            "type": "string"
+          },
+          "cacheReadTokens": {
+            "type": "number"
+          },
+          "cacheWriteTokens": {
+            "type": "number"
+          },
+          "calls": {
+            "type": "number"
+          },
+          "costMicroUsd": {
+            "description": "Micro-USD integer, including conservative estimates for unknown billed usage.",
+            "type": "string"
+          },
+          "inputTokens": {
+            "type": "number"
+          },
+          "outputTokens": {
+            "type": "number"
+          },
+          "successfulCalls": {
+            "type": "number"
+          },
+          "usedPercent": {
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "calls",
+          "successfulCalls",
+          "costMicroUsd",
+          "inputTokens",
+          "outputTokens",
+          "cacheReadTokens",
+          "cacheWriteTokens",
+          "budgetMicroUsd",
+          "usedPercent"
+        ],
+        "type": "object"
+      },
+      "AiCostsResponseDto": {
+        "properties": {
+          "byDay": {
+            "items": {
+              "$ref": "#/components/schemas/AiDailyCostDto"
+            },
+            "type": "array"
+          },
+          "byFeature": {
+            "items": {
+              "$ref": "#/components/schemas/AiFeatureCostDto"
+            },
+            "type": "array"
+          },
+          "month": {
+            "type": "string"
+          },
+          "recentFailures": {
+            "items": {
+              "$ref": "#/components/schemas/AiFailureDto"
+            },
+            "type": "array"
+          },
+          "threshold": {
+            "enum": [
+              "ok",
+              "warning",
+              "exceeded"
+            ],
+            "type": "string"
+          },
+          "topUsers": {
+            "items": {
+              "$ref": "#/components/schemas/AiSubjectCostDto"
+            },
+            "type": "array"
+          },
+          "topVendors": {
+            "items": {
+              "$ref": "#/components/schemas/AiSubjectCostDto"
+            },
+            "type": "array"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/AiCostTotalsDto"
+          }
+        },
+        "required": [
+          "month",
+          "threshold",
+          "totals",
+          "byFeature",
+          "byDay",
+          "topUsers",
+          "topVendors",
+          "recentFailures"
+        ],
+        "type": "object"
+      },
+      "AiDailyCostDto": {
+        "properties": {
+          "calls": {
+            "type": "number"
+          },
+          "costMicroUsd": {
+            "type": "string"
+          },
+          "date": {
+            "example": "2026-11-09",
+            "type": "string"
+          }
+        },
+        "required": [
+          "date",
+          "calls",
+          "costMicroUsd"
+        ],
+        "type": "object"
+      },
+      "AiFailureDto": {
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "durationMs": {
+            "type": "number"
+          },
+          "feature": {
+            "type": "string"
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "stopReason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "createdAt",
+          "feature",
+          "outcome",
+          "stopReason",
+          "durationMs"
+        ],
+        "type": "object"
+      },
+      "AiFeatureCostDto": {
+        "properties": {
+          "avgDurationMs": {
+            "type": "number"
+          },
+          "calls": {
+            "type": "number"
+          },
+          "costMicroUsd": {
+            "type": "string"
+          },
+          "feature": {
+            "type": "string"
+          },
+          "inputTokens": {
+            "type": "number"
+          },
+          "outcomes": {
+            "$ref": "#/components/schemas/AiOutcomeCountsDto"
+          },
+          "outputTokens": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "feature",
+          "calls",
+          "outcomes",
+          "inputTokens",
+          "outputTokens",
+          "costMicroUsd",
+          "avgDurationMs"
+        ],
+        "type": "object"
+      },
+      "AiOutcomeCountsDto": {
+        "properties": {
+          "aborted": {
+            "type": "number"
+          },
+          "invalid_output": {
+            "type": "number"
+          },
+          "provider_error": {
+            "type": "number"
+          },
+          "refusal": {
+            "type": "number"
+          },
+          "success": {
+            "type": "number"
+          },
+          "truncated": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "success",
+          "refusal",
+          "truncated",
+          "invalid_output",
+          "provider_error",
+          "aborted"
+        ],
+        "type": "object"
+      },
+      "AiSubjectCostDto": {
+        "properties": {
+          "calls": {
+            "type": "number"
+          },
+          "costMicroUsd": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "calls",
+          "costMicroUsd"
+        ],
+        "type": "object"
+      },
       "AlternativesDto": {
         "properties": {
           "exclude": {
@@ -196,6 +443,75 @@
           "SURFACE"
         ],
         "type": "string"
+      },
+      "AnonymousChatDto": {
+        "properties": {
+          "designId": {
+            "description": "Open design context, validated against the authenticated owner.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/AnonymousHistoryDto"
+            },
+            "maxItems": 20,
+            "type": "array"
+          },
+          "image": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ChatImageDto"
+              }
+            ],
+            "description": "One request-only inspiration photo, never stored."
+          },
+          "imageConsent": {
+            "description": "Explicit consent to send the photo to Anthropic; true required when image exists.",
+            "type": "boolean"
+          },
+          "mode": {
+            "default": "auto",
+            "enum": [
+              "auto",
+              "fast",
+              "balanced",
+              "strong"
+            ],
+            "type": "string"
+          },
+          "text": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "type": "object"
+      },
+      "AnonymousHistoryDto": {
+        "properties": {
+          "role": {
+            "enum": [
+              "user",
+              "assistant"
+            ],
+            "type": "string"
+          },
+          "text": {
+            "description": "User history is limited to 4000 characters; assistant history to 32000.",
+            "maxLength": 32000,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "role",
+          "text"
+        ],
+        "type": "object"
       },
       "AnswerDto": {
         "properties": {
@@ -290,6 +606,51 @@
         "required": [
           "itemCount",
           "totalTry"
+        ],
+        "type": "object"
+      },
+      "ApplyHomeDesignDto": {
+        "properties": {
+          "baseVersions": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "`{designId: version}` of every EXISTING member design of the target rooms, as the client last saw them; a missing or stale one is 409.",
+            "type": "object"
+          },
+          "dryRun": {
+            "description": "true: validate and answer `preview` (per room: changed, kept, created, block) without writing or taking any lock beyond reads; the same checks as the write (a stale base version is 409).",
+            "type": "boolean"
+          },
+          "op": {
+            "enum": [
+              "SET_FLOOR",
+              "SET_DEFAULT_WALL",
+              "SET_CEILING",
+              "SET_BASEBOARD"
+            ],
+            "type": "string"
+          },
+          "restore": {
+            "additionalProperties": true,
+            "description": "The inverse of an earlier apply: `{roomId: previous value | null}` for every target room, exactly as the earlier answer reported it. Exactly one of `value` and `restore`.",
+            "type": "object"
+          },
+          "target": {
+            "additionalProperties": true,
+            "description": "`{levelId}` (the placed live rooms of that level of the set’s home) or `{roomIds}` (1 to 64 rooms of the home).",
+            "type": "object"
+          },
+          "value": {
+            "additionalProperties": true,
+            "description": "The finish to set: a `MaterialRef` `{key, productId?, variantId?, colorHex?}` (`colorHex` needs `material-color-v1`, never on a baseboard). Exactly one of `value` and `restore`.",
+            "type": "object"
+          }
+        },
+        "required": [
+          "op",
+          "target",
+          "baseVersions"
         ],
         "type": "object"
       },
@@ -740,6 +1101,28 @@
           "email",
           "emailVerified",
           "rebind"
+        ],
+        "type": "object"
+      },
+      "BriefImageDto": {
+        "properties": {
+          "data": {
+            "description": "Base64 image bytes only (no data URL); at most 4 MB decoded input.",
+            "maxLength": 5592408,
+            "type": "string"
+          },
+          "mediaType": {
+            "enum": [
+              "image/jpeg",
+              "image/png",
+              "image/webp"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "mediaType",
+          "data"
         ],
         "type": "object"
       },
@@ -4157,6 +4540,68 @@
         "required": [
           "currentPassword",
           "newPassword"
+        ],
+        "type": "object"
+      },
+      "ChatImageDto": {
+        "properties": {
+          "data": {
+            "description": "Base64 bytes only, no data URL. Maximum 4 MiB decoded.",
+            "maxLength": 5592408,
+            "type": "string"
+          },
+          "mediaType": {
+            "enum": [
+              "image/jpeg",
+              "image/png",
+              "image/webp"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "mediaType",
+          "data"
+        ],
+        "type": "object"
+      },
+      "ChatMessageDto": {
+        "properties": {
+          "designId": {
+            "description": "Open design context, validated against the authenticated owner.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "image": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ChatImageDto"
+              }
+            ],
+            "description": "One request-only inspiration photo, never stored."
+          },
+          "imageConsent": {
+            "description": "Explicit consent to send the photo to Anthropic; true required when image exists.",
+            "type": "boolean"
+          },
+          "mode": {
+            "default": "auto",
+            "enum": [
+              "auto",
+              "fast",
+              "balanced",
+              "strong"
+            ],
+            "type": "string"
+          },
+          "text": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
         ],
         "type": "object"
       },
@@ -9153,6 +9598,174 @@
         ],
         "type": "object"
       },
+      "HomeDesignApplyBlockResponse": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "type": "object"
+      },
+      "HomeDesignApplyPreviewRoomResponse": {
+        "properties": {
+          "block": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HomeDesignApplyBlockResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the room cannot take the finish (the write would be 400 PLACEMENT_BLOCKED); null when it can"
+          },
+          "changed": {
+            "description": "The op would change the room’s value (false: it already holds it, nothing would be written)",
+            "type": "boolean"
+          },
+          "created": {
+            "description": "A member design would be created (only for a changed room without one)",
+            "type": "boolean"
+          },
+          "designId": {
+            "description": "The room’s member design; null when it has none",
+            "format": "uuid",
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "kept": {
+            "$ref": "#/components/schemas/HomeDesignKeptResponse"
+          },
+          "roomId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "roomId",
+          "designId",
+          "changed",
+          "created",
+          "kept",
+          "block"
+        ],
+        "type": "object"
+      },
+      "HomeDesignApplyResponse": {
+        "properties": {
+          "dryRun": {
+            "description": "true: nothing was written; see `preview`",
+            "type": "boolean"
+          },
+          "homeDesignId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "op": {
+            "enum": [
+              "SET_FLOOR",
+              "SET_DEFAULT_WALL",
+              "SET_CEILING",
+              "SET_BASEBOARD"
+            ],
+            "type": "string"
+          },
+          "preview": {
+            "description": "dryRun only: one entry per target room",
+            "items": {
+              "$ref": "#/components/schemas/HomeDesignApplyPreviewRoomResponse"
+            },
+            "type": "array"
+          },
+          "rooms": {
+            "description": "One entry per target room, by design id",
+            "items": {
+              "$ref": "#/components/schemas/HomeDesignApplyRoomResponse"
+            },
+            "type": "array"
+          },
+          "unchanged": {
+            "description": "Target rooms whose value would not change: not written, no version bump, not in `rooms`, not part of an undo",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "zonesKept": {
+            "description": "Zone finishes kept over all rooms (for the confirmation text)",
+            "type": "number"
+          }
+        },
+        "required": [
+          "homeDesignId",
+          "op",
+          "rooms",
+          "zonesKept",
+          "unchanged",
+          "dryRun"
+        ],
+        "type": "object"
+      },
+      "HomeDesignApplyRoomResponse": {
+        "properties": {
+          "created": {
+            "description": "The member was created by this call (it had none); an undo restores its previous values, it does not delete it",
+            "type": "boolean"
+          },
+          "designId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "kept": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/HomeDesignKeptResponse"
+              }
+            ],
+            "description": "What the op left untouched in this room because it has its own finish"
+          },
+          "previous": {
+            "additionalProperties": true,
+            "description": "The value the touched field had before (a `MaterialRef`, or the whole baseboard; `null` = the field was absent): send it back under `restore[roomId]` to undo.",
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "roomId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "version": {
+            "description": "The design’s NEW version (the base version of an undo)",
+            "type": "number"
+          },
+          "zonesKept": {
+            "description": "Sum of `kept` (zone finishes, wall finishes, structure finishes, baseboard overrides that kept their own look)",
+            "type": "number"
+          }
+        },
+        "required": [
+          "roomId",
+          "designId",
+          "version",
+          "created",
+          "previous",
+          "zonesKept",
+          "kept"
+        ],
+        "type": "object"
+      },
       "HomeDesignCostResponse": {
         "properties": {
           "configuredLines": {
@@ -9236,6 +9849,33 @@
           "configuredLines",
           "runLines",
           "unpriced"
+        ],
+        "type": "object"
+      },
+      "HomeDesignKeptResponse": {
+        "properties": {
+          "baseboardOverrides": {
+            "description": "Per-wall baseboard overrides with their own style (baseboard op)",
+            "type": "number"
+          },
+          "structures": {
+            "description": "Column / interior wall finishes (default-wall op)",
+            "type": "number"
+          },
+          "walls": {
+            "description": "Explicit per-wall finishes (default-wall op)",
+            "type": "number"
+          },
+          "zones": {
+            "description": "Design zones of the op’s family (floor / ceiling / wall zones) with their own finish",
+            "type": "number"
+          }
+        },
+        "required": [
+          "zones",
+          "walls",
+          "structures",
+          "baseboardOverrides"
         ],
         "type": "object"
       },
@@ -11021,6 +11661,64 @@
         ],
         "type": "object"
       },
+      "ListingDraftDto": {
+        "properties": {},
+        "type": "object"
+      },
+      "ListingDraftResponseDto": {
+        "properties": {
+          "categoryNote": {
+            "type": "string"
+          },
+          "colours": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "description": {
+            "type": "string"
+          },
+          "materials": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "styleTags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "usage": {
+            "$ref": "#/components/schemas/ListingDraftUsageDto"
+          }
+        },
+        "required": [
+          "description",
+          "colours",
+          "styleTags",
+          "materials",
+          "usage"
+        ],
+        "type": "object"
+      },
+      "ListingDraftUsageDto": {
+        "properties": {
+          "limit": {
+            "type": "number"
+          },
+          "used": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "used",
+          "limit"
+        ],
+        "type": "object"
+      },
       "LoginDto": {
         "properties": {
           "email": {
@@ -11641,6 +12339,10 @@
             "description": "m²: the part of the removed room outside A's floor, cut off",
             "type": "number"
           },
+          "coloursLost": {
+            "description": "UNION: A's wall colours on a changed wall, gone; 0 for CLIP",
+            "type": "number"
+          },
           "connections": {
             "$ref": "#/components/schemas/MergeConnectionsResponse"
           },
@@ -11649,6 +12351,10 @@
           },
           "duplicates": {
             "description": "Pairs of captured boxes (one per room) that look like the same object scanned twice; kept, the capture check asks",
+            "type": "number"
+          },
+          "edgesChanged": {
+            "description": "UNION: A's walls that no longer exist as they were (an end moved, cut or swallowed); 0 for CLIP",
             "type": "number"
           },
           "floorDelta": {
@@ -11667,8 +12373,28 @@
             "description": "A visible captured stair is in the merged room (a stair from the removed room needs a stair room)",
             "type": "boolean"
           },
+          "mode": {
+            "description": "CLIP: the removed room lies inside A, A's floor is unchanged. UNION: the rooms overlap partly, A's floor becomes the union of both",
+            "enum": [
+              "CLIP",
+              "UNION"
+            ],
+            "type": "string"
+          },
           "moved": {
             "$ref": "#/components/schemas/MergeMovedResponse"
+          },
+          "newArea": {
+            "description": "m²: A's floor area after the merge (CLIP: unchanged)",
+            "type": "number"
+          },
+          "openingsDropped": {
+            "description": "UNION: A's own doors and windows that lost their wall and are removed; 0 for CLIP",
+            "type": "number"
+          },
+          "openingsReattached": {
+            "description": "UNION: A's own doors and windows that follow a cut wall onto the new edge that still carries them; 0 for CLIP",
+            "type": "number"
           },
           "removedSpaceId": {
             "format": "uuid",
@@ -11713,6 +12439,12 @@
           "duplicates",
           "bZones",
           "mergedHasCapturedStair",
+          "mode",
+          "newArea",
+          "edgesChanged",
+          "openingsReattached",
+          "openingsDropped",
+          "coloursLost",
           "connections"
         ],
         "type": "object"
@@ -14146,6 +14878,30 @@
           "captureEnabled": {
             "type": "boolean"
           },
+          "chatDailyMessages": {
+            "maximum": 1000000,
+            "minimum": 0,
+            "type": "number"
+          },
+          "chatEnabled": {
+            "type": "boolean"
+          },
+          "chatMonthlyCredits": {
+            "maximum": 1000000,
+            "minimum": 0,
+            "type": "number"
+          },
+          "chatTiers": {
+            "items": {
+              "enum": [
+                "fast",
+                "balanced",
+                "strong"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          },
           "designQuota": {
             "type": [
               "object",
@@ -14206,6 +14962,28 @@
           },
           "captureEnabled": {
             "type": "boolean"
+          },
+          "chatDailyMessages": {
+            "minimum": 0,
+            "type": "number"
+          },
+          "chatEnabled": {
+            "type": "boolean"
+          },
+          "chatMonthlyCredits": {
+            "minimum": 0,
+            "type": "number"
+          },
+          "chatTiers": {
+            "items": {
+              "enum": [
+                "fast",
+                "balanced",
+                "strong"
+              ],
+              "type": "string"
+            },
+            "type": "array"
           },
           "code": {
             "type": "string"
@@ -14283,6 +15061,10 @@
           "captureEnabled",
           "aiEnabled",
           "aiAllowance",
+          "chatEnabled",
+          "chatTiers",
+          "chatMonthlyCredits",
+          "chatDailyMessages",
           "variantsEnabled",
           "isDefault",
           "sortOrder",
@@ -23075,6 +23857,44 @@
         ]
       }
     },
+    "/api/v1/admin/costs/ai": {
+      "get": {
+        "operationId": "AdminCostsController_ai_v1",
+        "parameters": [
+          {
+            "description": "UTC month; current month or one of the previous 11. Defaults to current.",
+            "in": "query",
+            "name": "month",
+            "required": false,
+            "schema": {
+              "example": "2026-11",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiCostsResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Monthly AI ledger usage, feature and daily costs, top accounts and recent failures (last 12 UTC months)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/admin/costs/assets/{id}/retry": {
       "post": {
         "operationId": "AdminCostsController_retry_v1",
@@ -29627,6 +30447,202 @@
         ]
       }
     },
+    "/api/v1/chat/anonymous/messages": {
+      "post": {
+        "operationId": "AnonymousChatController_send_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnonymousChatDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "chat"
+        ]
+      }
+    },
+    "/api/v1/chat/config": {
+      "get": {
+        "operationId": "AnonymousChatController_settings_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "chat"
+        ]
+      }
+    },
+    "/api/v1/chat/conversations": {
+      "get": {
+        "operationId": "ChatController_list_v1",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "chat"
+        ]
+      },
+      "post": {
+        "operationId": "ChatController_create_v1",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "chat"
+        ]
+      }
+    },
+    "/api/v1/chat/conversations/{id}": {
+      "delete": {
+        "operationId": "ChatController_remove_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "chat"
+        ]
+      },
+      "get": {
+        "operationId": "ChatController_detail_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "chat"
+        ]
+      }
+    },
+    "/api/v1/chat/conversations/{id}/messages": {
+      "post": {
+        "operationId": "ChatController_send_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatMessageDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "tier, delta, tool, products, map, placement, fit, budget, inquiry, modular, notice, usage, done or error SSE events"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Stream a catalogue assistant turn as typed Server-Sent Events; disconnect aborts generation",
+        "tags": [
+          "chat"
+        ]
+      }
+    },
+    "/api/v1/chat/status": {
+      "get": {
+        "operationId": "ChatController_status_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "chat"
+        ]
+      }
+    },
     "/api/v1/config-lines/{id}/options": {
       "get": {
         "operationId": "ConfigLinesController_options_v1",
@@ -30321,6 +31337,43 @@
           }
         ],
         "summary": "Code-only \"başka öner\" for one slot of a stored proposal: product ids and prices, no model call, no allowance",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/api/v1/designs/{id}/ai/proposals/{requestKey}": {
+      "get": {
+        "operationId": "AiProposeController_proposalReceipt_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "requestKey",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "ProposalResponse (see AI-04)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Read an owned proposal receipt without resending private photos or starting generation; AI_BUSY while not ready",
         "tags": [
           "ai"
         ]
@@ -31241,6 +32294,100 @@
           }
         ],
         "summary": "Rename a design set",
+        "tags": [
+          "home-designs"
+        ]
+      }
+    },
+    "/api/v1/home-designs/{id}/apply": {
+      "post": {
+        "description": "The body is an operation, never a scene: `op` (SET_FLOOR, SET_DEFAULT_WALL, SET_CEILING, SET_BASEBOARD), `value` (a MaterialRef) xor `restore` (the inverse: `{roomId: previous value | null}`), `target` (`{levelId}` or `{roomIds}`, at most 64 rooms) and `baseVersions` (`{designId: version}` of every existing member design of the target). Zone floors (`designZones`) keep their own finish (`zonesKept`). A target room without a member gets one (no quota unit). Every design runs the full save path. One transaction: a stale or missing base version is 409 VERSION_CONFLICT `details.designIds`, a BLOCK in any room is 400 PLACEMENT_BLOCKED `details.perRoom`, and nothing is written. The answer carries the new versions and, per room, the previous value of the touched field: undo is this call again with `restore` and those versions (409 after any further edit). Owner only.",
+        "operationId": "HomeDesignsController_apply_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-scene-capabilities",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The scene capabilities the client can save without loss, as on `PUT /designs/:id` (each target design is saved through the same rules).",
+            "in": "header",
+            "name": "X-Scene-Capabilities",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyHomeDesignDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomeDesignApplyResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "VALIDATION_FAILED, PLACEMENT_BLOCKED (details.perRoom), NO_TARGET_ROOMS, ROOM_NOT_DESIGNABLE"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "VERSION_CONFLICT (details.designIds), SCENE_CAPABILITY_REQUIRED"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Bulk finish: one floor, wall, ceiling or baseboard on several rooms at once, all or nothing",
         "tags": [
           "home-designs"
         ]
@@ -32697,7 +33844,7 @@
     },
     "/api/v1/homes/{id}/spaces/{spaceId}/merge": {
       "post": {
-        "description": "P3-4d. The space in the path (B) is removed and becomes the zone `zm_<B space id>` of `intoSpaceId` (A): A’s floor, walls, wall ids, colours, ceiling height and doors stay (the part of B outside A’s floor is cut off); B’s captured objects, structures, interior openings and the wall openings that lie on a wall of A move into A (new opening ids). The server classifies the pair from the stored geometry (nested: at least 85 % of B inside A, B at most 80 % of A, at most 0.5 m² outside); the client’s preview is never trusted. Connections: those between A and B are deleted, those of B are re-pointed to A and become USER rows (duplicates dropped, STAIR rows kept, an opening that did not move is cleared and the row marked stale). A STAIR that starts in B needs A to be a stair room. Designs: an empty design of B goes with it, a design of B with at least one item blocks (409 ROOM_HAS_DESIGN, details roomId, name, count). One transaction: a rejection of the merged document is 422 MERGE_INVALID and nothing is written. dryRun true answers `{ merge }` (no home) after every check, takes no lock and writes nothing. A retry after a lost response (B gone, A carries the zone) answers 200 `{ home, replay: true }` before the baseUpdatedAt check and writes nothing; when the merge made no zone there is no marker and the retry is 404 NOT_FOUND (details.spaceId): reload the home. There is no undo; deleting the zone later does not bring B back.",
+        "description": "P3-4d. The space in the path (B) is removed and becomes the zone `zm_<B space id>` of `intoSpaceId` (A): A’s floor, walls, wall ids, colours, ceiling height and doors stay (the part of B outside A’s floor is cut off); B’s captured objects, structures, interior openings and the wall openings that lie on a wall of A move into A (new opening ids). The server classifies the pair from the stored geometry (nested: at least 85 % of B inside A, B at most 80 % of A, at most 0.5 m² outside: mode CLIP; partial: more than 30 % of B inside A and not nested or a duplicate: mode UNION, A’s floor becomes the union of both floors in one simple ring of at most 40 vertices, A’s walls keep their ids only where both ends are unchanged, wall colours follow their wall, A’s own doors follow a cut wall or are dropped, and a design of A with items blocks); the client’s preview is never trusted. The summary carries `mode`, `newArea`, `edgesChanged`, `openingsReattached`, `openingsDropped`, `coloursLost`. Connections: those between A and B are deleted, those of B are re-pointed to A and become USER rows (duplicates dropped, STAIR rows kept, an opening that did not move is cleared and the row marked stale). A STAIR that starts in B needs A to be a stair room. Designs: an empty design of B goes with it, a design of B with at least one item blocks (409 ROOM_HAS_DESIGN, details roomId, name, count). One transaction: a rejection of the merged document is 422 MERGE_INVALID and nothing is written. dryRun true answers `{ merge }` (no home) after every check, takes no lock and writes nothing. A retry after a lost response (B gone, A carries the zone) answers 200 `{ home, replay: true }` before the baseUpdatedAt check and writes nothing; when the merge made no zone there is no marker and the retry is 404 NOT_FOUND (details.spaceId): reload the home. There is no undo; deleting the zone later does not bring B back.",
         "operationId": "HomeMergeController_mergeSpace_v1",
         "parameters": [
           {
@@ -32776,7 +33923,7 @@
                 }
               }
             },
-            "description": "MERGE_NOT_NESTED (details.reason NOT_PLACED, DIFFERENT_LEVEL, INVALID_DOCUMENT, INVALID_GEOMETRY, B_LARGER, or kind/share/ratio/outside), MERGE_FLOOR_MISMATCH, MERGE_KIND_MISMATCH, MERGE_HAS_AREAS, MERGE_TOO_LARGE, MERGE_NOT_ONE_PIECE, MERGE_INVALID (details.code: the room validator that rejected the merged document), STAIR_ROOM_NOT_ELIGIBLE (details.spaceId: B starts a stair and A is not a stair room)"
+            "description": "MERGE_NOT_NESTED (neither nested nor partial; details.reason NOT_PLACED, DIFFERENT_LEVEL, INVALID_DOCUMENT, INVALID_GEOMETRY, B_LARGER, or kind/share/ratio/outside), MERGE_FLOOR_MISMATCH, MERGE_KIND_MISMATCH, MERGE_HAS_AREAS, MERGE_TOO_LARGE (also: a UNION floor over 40 vertices, details.vertices), MERGE_NOT_ONE_PIECE (UNION: the union has a hole; details.holes), MERGE_INVALID (details.code: the room validator that rejected the merged document), STAIR_ROOM_NOT_ELIGIBLE (details.spaceId: B starts a stair and A is not a stair room)"
           },
           "429": {
             "content": {
@@ -33391,6 +34538,30 @@
             "required": false,
             "schema": {
               "$ref": "#/components/schemas/RoomType"
+            }
+          },
+          {
+            "in": "query",
+            "name": "maxWidthCm",
+            "required": false,
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "maxDepthCm",
+            "required": false,
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "maxHeightCm",
+            "required": false,
+            "schema": {
+              "type": "number"
             }
           },
           {
@@ -36873,6 +38044,52 @@
           }
         ],
         "summary": "Publish the listing — quota enforced server-side (FR-SUB-03); requires ≥1 image",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/products/{id}/ai/listing-draft": {
+      "post": {
+        "operationId": "ListingDraftController_draft_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ListingDraftDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListingDraftResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Draft a Turkish listing description and tags; nothing is saved to the product",
         "tags": [
           "vendor"
         ]

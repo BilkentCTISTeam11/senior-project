@@ -19,12 +19,14 @@ import {
   parseProposal,
   PIN_MAX,
   proposeRequest,
+  proposalReceiptRequest,
   type ProposeForm,
   sameBody,
   submitBlockers,
 } from './ai.api';
 import {
   type AcceptRequest,
+  type BriefImage,
   type AiProposal,
   type AiSelection,
   type ProposeBody,
@@ -74,6 +76,7 @@ export interface AiRequest {
   body: ProposeBody;
   sentAt: number;
   attempts: number;
+  receiptOnly?: true;
 }
 
 export interface AltCard {
@@ -144,7 +147,7 @@ export interface AiState {
 
   setForm: (patch: Partial<ProposeForm>) => void;
   refreshResume: () => void;
-  submit: () => boolean;
+  submit: (photos?: readonly BriefImage[]) => boolean;
   fetchResume: () => void;
   retrySame: () => void;
   renew: () => void;
@@ -178,6 +181,8 @@ let scheduledAt: number | null = null;
 let roundStart = 0;
 let validationTimer: ReturnType<typeof setTimeout> | null = null;
 let productsRun = 0;
+/** Consumed by the FIRST send only; never observable through the reactive/resumable job state. */
+let pendingPhotos: { requestKey: string; images: BriefImage[] } | null = null;
 
 export const bindAiQueryClient = (qc: QueryClient | null) => {
   queryClient = qc;
@@ -229,6 +234,7 @@ function clearTimers() {
 
 /** Aborts the running fetch and makes its settlement a no-op. */
 function supersede() {
+  pendingPhotos = null;
   attemptId += 1;
   controller?.abort();
   controller = null;
@@ -314,7 +320,12 @@ export const useAiStore = create<AiState>()((set, get) => {
     const timeout = setTimeout(() => ctrl.abort(), CLIENT_TIMEOUT_MS);
     let raw: unknown;
     try {
-      raw = await proposeRequest(req.designId, req.body, ctrl.signal);
+      const photos = pendingPhotos?.requestKey === req.requestKey ? pendingPhotos.images : null;
+      pendingPhotos = null;
+      raw = photos
+        ? await proposeRequest(req.designId, { ...req.body, images: photos, imageConsent: true }, ctrl.signal)
+        : req.receiptOnly ? await proposalReceiptRequest(req.designId, req.requestKey, ctrl.signal)
+          : await proposeRequest(req.designId, req.body, ctrl.signal);
     } catch (error) {
       clearTimeout(timeout);
       if (id !== attemptId) return; // superseded: only the latest attempt's settlement counts
@@ -483,8 +494,9 @@ export const useAiStore = create<AiState>()((set, get) => {
 
   // ── a request ──
 
-  const start = (request: AiRequest, options: { persist: boolean }) => {
+  const start = (request: AiRequest, options: { persist: boolean; photos?: readonly BriefImage[] }) => {
     supersede();
+    if (options.photos?.length) pendingPhotos = { requestKey: request.requestKey, images: options.photos.map((photo) => ({ ...photo })) };
     clearTimers();
     roundStart = Date.now();
     editor().setAiPhase('pending');
@@ -506,7 +518,7 @@ export const useAiStore = create<AiState>()((set, get) => {
       drift: false,
     });
     const user = userId();
-    if (options.persist && user) writeResume(user, request.designId, { userId: user, requestKey: request.requestKey, body: request.body, sentAt: request.sentAt });
+    if (options.persist && user) writeResume(user, request.designId, { userId: user, requestKey: request.requestKey, body: request.body, sentAt: request.sentAt, ...(request.receiptOnly ? { receiptOnly: true } : {}) });
     schedule(Date.now());
   };
 
@@ -514,9 +526,10 @@ export const useAiStore = create<AiState>()((set, get) => {
    * One request per body change. A new key (changed body) is refused while a stored earlier request is still unresolved:
    * it may be running or finished and charged, and a new entry would overwrite its only way back.
    */
-  const submitRequest = (supersedeUnresolved: boolean): boolean => {
+  const submitRequest = (supersedeUnresolved: boolean, photos?: readonly BriefImage[]): boolean => {
     const s = get();
     const ed = editor();
+    if (photos && (photos.length > 10 || (photos.length > 0 && s.form.mode === 'PLACE_ONLY'))) return false;
     if (s.phase === 'pending' || ed.aiPhase !== 'idle' || ed.readOnly || !ed.scene || !ed.designId) return false;
     const blockers = submitBlockers(s.form, {
       itemCount: ed.scene.items.length,
@@ -525,7 +538,7 @@ export const useAiStore = create<AiState>()((set, get) => {
     if (blockers.length > 0) return false;
     const draft = buildProposeBody({ requestKey: 'draft', baseVersion: ed.version, scene: ed.scene, form: s.form, locale: uiNoteLocale() });
     // A new key only when the body changed.
-    const reuse = s.request && s.request.designId === ed.designId && sameBody(s.request.body, draft) ? s.request.requestKey : null;
+    const reuse = !photos?.length && !s.request?.receiptOnly && s.request && s.request.designId === ed.designId && sameBody(s.request.body, draft) ? s.request.requestKey : null;
     const requestKey = reuse ?? newRequestKey();
     if (!supersedeUnresolved) {
       const user = userId();
@@ -537,7 +550,7 @@ export const useAiStore = create<AiState>()((set, get) => {
     }
     const body = reuse && s.request ? s.request.body : deepFreeze({ ...draft, requestKey });
     set({ resumeBlocked: false });
-    start({ designId: ed.designId, requestKey, body, sentAt: Date.now(), attempts: 0 }, { persist: true });
+    start({ designId: ed.designId, requestKey, body, sentAt: Date.now(), attempts: 0, ...(photos?.length ? { receiptOnly: true } : {}) }, { persist: true, ...(photos?.length ? { photos } : {}) });
     return true;
   };
 
@@ -552,6 +565,9 @@ export const useAiStore = create<AiState>()((set, get) => {
             ...s.form,
             // Consent and the internal pins are per request and per mode.
             ...(modeChanged ? { moveConsent: false, pins: [] } : {}),
+            // A chat targeted move is per request: any other form edit drops it (the chat intent sets it with its own patch).
+            moveItemIds: undefined,
+            moveReferenceItemId: undefined,
             ...patch,
           },
         };
@@ -564,7 +580,7 @@ export const useAiStore = create<AiState>()((set, get) => {
       set({ resume: entry, ...(entry ? {} : { resumeBlocked: false }) });
     },
 
-    submit: () => submitRequest(false),
+    submit: (photos) => submitRequest(false, photos),
 
     fetchResume: () => {
       const entry = get().resume;
@@ -572,7 +588,7 @@ export const useAiStore = create<AiState>()((set, get) => {
       if (!entry || !ed.designId || get().phase === 'pending') return;
       set({ resumeBlocked: false });
       start(
-        { designId: ed.designId, requestKey: entry.requestKey, body: deepFreeze(entry.body), sentAt: entry.sentAt, attempts: 0 },
+        { designId: ed.designId, requestKey: entry.requestKey, body: deepFreeze(entry.body), sentAt: entry.sentAt, attempts: 0, ...(entry.receiptOnly ? { receiptOnly: true } : {}) },
         { persist: false },
       );
     },
@@ -799,7 +815,7 @@ export const useAiStore = create<AiState>()((set, get) => {
         phase: 'idle',
         applied: null,
         proposal: null,
-        form: { ...s.form, mode: 'PLACE_ONLY', moveConsent: false, pins: unique.slice(0, PIN_MAX) },
+        form: { ...s.form, mode: 'PLACE_ONLY', moveConsent: false, moveItemIds: undefined, moveReferenceItemId: undefined, pins: unique.slice(0, PIN_MAX) },
       }));
     },
 

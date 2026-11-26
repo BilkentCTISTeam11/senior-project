@@ -39,8 +39,8 @@ export interface Analytics {
   };
 }
 
-export type LimitKey = 'listingQuota' | 'modelQuota' | 'visualSearchQuota' | 'roomQuota' | 'designQuota' | 'placementQuota' | 'aiEnabled' | 'aiAllowance' | 'captureEnabled' | 'aiDailyAttempts' | 'aiMonthlyCostCapCents';
-export type Limits = Record<LimitKey, number | boolean | null>;
+export type LimitKey = 'listingQuota' | 'modelQuota' | 'visualSearchQuota' | 'roomQuota' | 'designQuota' | 'placementQuota' | 'aiEnabled' | 'aiAllowance' | 'captureEnabled' | 'aiDailyAttempts' | 'aiMonthlyCostCapCents' | 'chatEnabled' | 'chatTiers' | 'chatMonthlyCredits' | 'chatDailyMessages';
+export type Limits = Record<LimitKey, number | boolean | string[] | null>;
 
 export interface PlanRow {
   id: string;
@@ -95,6 +95,29 @@ export interface CostsOverview {
     product: { id: string; name: string; vendor: { companyName: string } };
   }[];
 }
+
+/** AI-23: costs are integer micro-USD strings to preserve the API ledger's BigInt precision. */
+export interface AiCostsOverview {
+  month: string;
+  threshold: 'ok' | 'warning' | 'exceeded';
+  totals: {
+    calls: number; successfulCalls: number; costMicroUsd: string;
+    inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number;
+    budgetMicroUsd: string; usedPercent: number | null;
+  };
+  byFeature: {
+    feature: string; calls: number;
+    outcomes: Record<'success' | 'refusal' | 'truncated' | 'invalid_output' | 'provider_error' | 'aborted', number>;
+    inputTokens: number; outputTokens: number; costMicroUsd: string; avgDurationMs: number;
+  }[];
+  byDay: { date: string; calls: number; costMicroUsd: string }[];
+  topUsers: { id: string; name: string; calls: number; costMicroUsd: string }[];
+  topVendors: { id: string; name: string; calls: number; costMicroUsd: string }[];
+  recentFailures: { createdAt: string; feature: string; outcome: string; stopReason: string | null; durationMs: number }[];
+}
+
+export const useAiCosts = (month: string) =>
+  useQuery({ queryKey: ['admin', 'costs', 'ai', month], queryFn: () => api<AiCostsOverview>(`/admin/costs/ai?month=${month}`) });
 
 export const useOverview = () => useQuery({ queryKey: ['admin', 'overview'], queryFn: () => api<Overview>('/admin/overview'), refetchInterval: 60_000 });
 

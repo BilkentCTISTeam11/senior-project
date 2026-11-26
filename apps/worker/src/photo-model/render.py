@@ -32,7 +32,8 @@ bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.ops.import_scene.gltf(filepath=os.path.join(work, 'model.glb'))
 scene = bpy.context.scene
 scene.render.engine = 'CYCLES'
-scene.cycles.device = 'CPU'
+# The device is not set here: the worker's GPU prelude (blender/keyif_blender_gpu.py) puts Cycles on the GPU when
+# BLENDER_GPU allows it and enough VRAM is free; without it Cycles stays on its default, the CPU.
 scene.cycles.samples = samples
 scene.cycles.use_denoising = mode == 'views'
 scene.render.resolution_x = scene.render.resolution_y = size

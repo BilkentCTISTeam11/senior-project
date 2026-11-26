@@ -1,0 +1,25 @@
+# AI-25 P4: commerce tools and a photo-based catalogue brief
+
+Base `da7bd6de`, `feat/ai-chat`. Continue owner-approved roadmap; preserve other worktrees, servers, databases and paid-call restrictions. No migration or new paid provider.
+
+## Contracts
+
+All commerce tools are authenticated only. Anonymous chat remains public text catalogue lookup. `draft_inquiry` returns only a pending card; no inquiry/thread/message/email is created by a model call.
+
+- `draft_inquiry {productId:UUID, body:string(1..2000)}` resolves public product and vendor inquiry preference, returns `{productId, productSlug, productName, vendorName, body}`. Vendor disabled/unavailable and nonpublic products fail closed. All fields escaped as untrusted data. Card click opens `/messages/new?product=<slug>` with an account-bound, one-shot navigation draft, body editable and explicit normal form submission required. No draft text in URL/localStorage. Reject wrong-account or wrong-product state and clear consumed state.
+- `configure_modular {productId:UUID, finishKey?:string, modules?:[{moduleKey,finishKey?}](1..8)}` resolves an ACTIVE public system through existing ModularSystemsService. With no configuration, return public available keys/defaults and a configurator link. With configuration, validate keys/visibility/compatibility and use shared compose codec/layout validation to produce `/configure/:slug?compose=...`. Return a bounded `{systemId,systemSlug,systemName,url,summary}` card; never insert into a design or create a bundle. Keep feature flag and public visibility checks.
+- `visual_search {query?:string(max120), priceMax?:number, limit:int(1..6)}` requires one consented photo attached to the current authenticated message. No old photo lookup or anonymous photos. One image/turn and one photo worker execution/turn. Existing repo has embedding columns but no callable visual-search service; use the roadmap's allowed fallback: sanitized photo -> bounded Haiku style/colour/category brief -> current catalogue search tools. Label results as style-based matches, never claim embedding similarity, dimensions, exact identity or room layout.
+
+## Photo privacy and accounting
+
+Add optional `image:{mediaType:'image/jpeg'|'image/png'|'image/webp',data:base64}` plus strict boolean `imageConsent` to authenticated ChatMessageDto. Anonymous requests carrying photo fields fail before spend. Maximum input 4 MiB decoded; scoped message-route JSON limit only (about 6 MiB), other routes unchanged. Validate canonical base64, format and single frame, limit decoded pixels, rotate/re-encode JPEG without metadata, reduce to <=220,000 base64 chars. Never fetch remote URLs, store/log image bytes, filenames, original metadata, or put them in conversation/provider history. Persist text plus a fixed photo placeholder only. Keep sanitized bytes request-local and pass only to a tool-free metered Haiku `chat-worker` call when visual_search executes. Discard after request. No worker prose SSE.
+
+AiClient streaming may accept sanitized base64 JPEG image blocks only for tool-free chat-worker requests with tight count/size/format constraints; reject image blocks for normal chat/router. Share operation/user/lease/signal. Refresh chat/all-feature budgets before photo worker and parent resumption. Use strict structured brief, validate vocabulary/length locally, host catalogue lookups return server cards. One worker call; never retry billed request automatically. Invalid photo/consent error before user message persistence or provider call.
+
+Web image picker appears only authenticated and after explicit consent to send image to Anthropic. File checks before FileReader, removable preview, bounded file size, reset/cleanup on account change/unmount/new conversation. Send button retains anti-replay/abort semantics. Clearing consent clears file. History shows placeholder, no reconstructed photo. New typed photo errors translated Turkish/English.
+
+## Integration and evidence
+
+Extend typed events, parsers, safe history extraction and product references for inquiry/modular cards. Cards emit only after successful final answer, never after refusal/truncation/error. No generated URL accepted without constructing/verifying safe internal route. Stable tool definitions during turn. Prior-turn thinking policy remains unchanged.
+
+Independent architect reviews existing inquiry/modular contracts and this spec; implement owned API/visual/web parts without overwriting other workers. Tests cover public visibility/vendor preferences, no writes or emails before final form submit, user/product draft binding, modular invalid keys/flags/layout, current-only consented photo, malformed/oversized/animated images, metadata removal, zero photo bytes in storage/history/logs, shared metering/abort/caps, forged anonymous tools, card parsers and no auto-submit. Then independent code/security review, lint/typecheck/API+web tests <=4 total workers, regenerated API-client schema checked, local commit only. Real-provider quality and manual/E2E behavior must be reported honestly.

@@ -42,3 +42,46 @@ export {
   type LivingPairOption,
   type LivingPairOptions,
 } from './livingPair';
+export {
+  INTENT_WEIGHTS,
+  evaluateSeatingLayout,
+  seatingArchetypesWithReasons,
+  type SeatingCandidate,
+  type SeatingGeneration,
+  type SeatingLayoutEvaluation,
+  type SeatingOptions,
+  type SeatingReason,
+} from './seatingArchetypes';
+export {
+  BEDROOM_BED,
+  BEDROOM_NIGHTSTAND,
+  BEDROOM_WARDROBE,
+  evaluateBedroomLayout,
+  hasBedroomBed,
+  type BedroomEvaluation,
+} from './bedroomScoring';
+export {
+  DINING_CHAIR,
+  DINING_RUG,
+  DINING_TABLE,
+  MAX_DINING_CHAIRS,
+  MIN_DINING_CHAIRS,
+  diningArchetypesWithReasons,
+  evaluateDiningLayout,
+  type DiningCandidate,
+  type DiningGeneration,
+  type DiningLayoutEvaluation,
+  type DiningReason,
+} from './diningArchetypes';
+export {
+  CORNER_GAP,
+  FLOOR_LAMP_SLUG,
+  INPUT_MARGIN,
+  SPOT_SLUG,
+  lampCost,
+  placeAccents,
+  type AccentArgs,
+  type AccentTrace,
+  type LampCost,
+  type LampDecision,
+} from './accentPlacement';

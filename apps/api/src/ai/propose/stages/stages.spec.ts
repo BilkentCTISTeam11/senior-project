@@ -1,3 +1,5 @@
+import { tracedAi, type StageTrace } from '../proposal-trace';
+import type { AiRequest } from '../../ai.types';
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import type { CompactCandidate } from '../../candidate-query.types';
@@ -12,10 +14,10 @@ import { candidateRow, selectionMessage, selectionParser, selectionPrefix, selec
 const styles = ['loft', 'skandinav tarzı']; // catalogue tags beyond the curated vocabulary
 
 describe('provider schemas', () => {
-  it('brief: pinned by a snapshot, 0 union-typed and 0 optional parameters, no nullable field', () => {
+  it('brief: pinned by a snapshot, 0 union-typed and 1 optional material preference, no nullable field', () => {
     const { provider } = briefStage([]); // the curated vocabulary alone
     expect(provider.unionParams).toBe(0);
-    expect(provider.optionalParams).toBe(0);
+    expect(provider.optionalParams).toBe(1);
     expect(JSON.stringify(provider.schema)).not.toContain('"null"');
     expect(provider.schema).toMatchSnapshot();
   });
@@ -54,8 +56,9 @@ describe('provider schemas', () => {
     // AI-20a0: count 1-16 with the several-tables example, existing categories planned again only for more, the named rule (AI-17
     // hash 4b3c614c…): cached briefs miss once (owner accepted).
     // P3-2m review L3: ENTRANCE, GARDEN and TERRACE joined the ROOM TYPES line (AI-20a0 hash 8012baf3…): cached briefs miss once.
-    // Update deliberately.
-    expect(createHash('sha256').update(briefPrefix()).digest('hex')).toBe('1058c93c476cdd15b6de8e05575056048a8b4c5b99c994cef3fd8fb96ddfebae');
+    // AI-24: photo trust/geometry restrictions and bounded material preferences join the prefix (main hash 1058c93c… before it);
+    // text brief cache keys change once. Photo briefs bypass the cache entirely. Update deliberately.
+    expect(createHash('sha256').update(briefPrefix()).digest('hex')).toBe('50e459ac2cf8a1e041a90474ed1ace35fa9a690c226cb06d53c5e8ff80a97003');
     expect(briefPrefix()).toContain('"count" is the number of identical items (1 to 16).');
     expect(briefPrefix()).toContain('Never plan a category the user has pinned ("pinned"). Do not plan a category the user already has in the room ("existing"), except when the user explicitly asks for more of it or for an additional or larger table or seating group that needs more of it');
     expect(briefPrefix()).toContain('Replacing, restyling or renewing an item never adds more of a category already in "existing".');
@@ -320,6 +323,62 @@ describe('relations: tolerant parsing (AI-07 E6b)', () => {
     { item: 'a4', onWindow: 'o1' }, { item: 'a5', above: 'a1' }, { item: 'a6', centeredOn: { type: 'zone' as const, zoneId: 'z-left' } },
   ];
 
+  it('repairs the captured zone/facing string without mutating raw output', () => {
+    const raw = { relations: [{ item: 'a1', zone: "z-left','facing':'e1" }, ...valid().slice(1)] };
+    const before = JSON.stringify(raw), out = parse(raw);
+    expect(out.relations[0]).toEqual({ item: 'a1', zone: 'z-left', facing: 'e1' });
+    expect(out.repaired).toEqual([{ item: 'a1', source: 'zone', fields: ['facing'] }]);
+    expect(JSON.stringify(raw)).toBe(before);
+  });
+  it('also repairs double-quoted fragments and a scalar reference source', () => {
+    const out = parse({ relations: [
+      { item: 'a1', zone: 'z-left","facing":"a2' },
+      { item: 'a2', facing: "a1','zone':'z-left'" }, ...valid().slice(2),
+    ] });
+    expect(out.relations[0]).toEqual({ item: 'a1', zone: 'z-left', facing: 'a2' });
+    expect(out.relations[1]).toEqual({ item: 'a2', facing: 'a1', zone: 'z-left' });
+  });
+  it('applies self-reference and anchor checks after repair', () => {
+    const out = parse({ relations: [
+      { item: 'a1', zone: "z-left','facing':'a1','onSurface':'a2'" }, ...valid().slice(1),
+    ] });
+    expect(out.relations[0]).toEqual({ item: 'a1', zone: 'z-left' });
+    expect(out.trimmed).toEqual(expect.arrayContaining([{ item: 'a1', fields: ['facing'], code: 'SELF_REF' }, { item: 'a1', fields: ['onSurface'], code: 'ANCHOR_MISMATCH' }]));
+  });
+
+  it('repairs nested wall/beside fields and validates aliases/walls without overwriting explicit values', () => {
+    const out = parse({ relations: [
+      { item: 'a1', zone: "z-left','against':{'wallIndex':2},'beside':{'itemId':'a2','side':'left'},'facing':'a2'", facing: 'e1' },
+      { item: 'a2', zone: "z-left','facing':'e9','against':{'wallIndex':9}" }, ...valid().slice(2),
+    ] });
+    expect(out.relations[0]).toMatchObject({ zone: 'z-left', facing: 'e1', against: { wallIndex: 2 }, beside: { itemId: 'a2', side: 'left' } });
+    expect(out.relations[1]).toEqual({ item: 'a2', zone: 'z-left' });
+    expect(out.trimmed).toEqual(expect.arrayContaining([{ item: 'a2', fields: ['facing'], code: 'UNKNOWN_REF' }, { item: 'a2', fields: ['against'], code: 'UNKNOWN_WALL' }]));
+  });
+  it.each(["z-left','facing':'a2','facing':'a3'", "z-left','facing':'a2' prose", "z-unknown','facing':'a2'", "z-left','invented':'a2'"])(
+    'ambiguous fragments retain old field-drop behaviour: %s', zone => {
+      const out = parse({ relations: [{ item: 'a1', zone, against: { wallIndex: 1 } }, ...valid().slice(1)] });
+      expect(out.relations[0]).toEqual({ item: 'a1', against: { wallIndex: 1 } });
+      expect(out.trimmed).toContainEqual({ item: 'a1', fields: ['zone'], code: 'SHAPE' });
+      expect(out.repaired).toBeUndefined();
+    });
+  it('traces seating facing lost with a TV, without changing the parsed placement', async () => {
+    const events: StageTrace[] = [];
+    const raw = { relations: [{ item: 'a1', zone: "z-left','facing':'e9'" }, ...valid().slice(1)] };
+    const fake = { generate: async <T>(r: AiRequest<T>) => ({ data: r.parse(raw), callId: 'fake', model: 'fake', durationMs: 0 }) };
+    const ai = tracedAi(fake, event => events.push(event));
+    const messages = (tv: boolean) => relationsMessage({ style: [], room: {}, zones: [], fixed: [], brief: '', items: tv ? [
+      { alias: 'a1', slot: 's1', category: 'kanepe', anchor: 'FLOOR', allowedAnchors: ['FLOOR'], sizeM: [2, 1, 1] },
+      { alias: 'a2', slot: 's2', category: 'tv-unitesi', anchor: 'FLOOR', allowedAnchors: ['FLOOR'], sizeM: [2, 1, 1] },
+    ] : [] });
+    const req = { feature: 'relations' as const, operationId: 'test', systemPrefix: relationsPrefix, schema: {}, effort: 'low' as const, maxTokens: 100, messages: messages(true), parse };
+    expect((await ai.generate(req)).data.relations[0]).toEqual({ item: 'a1', zone: 'z-left' });
+    expect(events[0]?.diagnostics?.warnings).toEqual([{ code: 'SEATING_FACING_DROPPED_WITH_TV', item: 'a1' }]);
+    expect(events[0]?.diagnostics?.trimmed).toContainEqual({ item: 'a1', fields: ['facing'], code: 'UNKNOWN_REF' });
+    await ai.generate({ ...req, messages: messages(false) });
+    expect(events[1]?.diagnostics?.warnings).toEqual([]);
+  });
+
   it('an all-valid answer returns exactly the relations it was given, with empty logs (regression)', () => {
     expect(parse({ relations: valid() })).toEqual({ relations: valid(), dropped: [], trimmed: [], forgotten: [], nullItemDrops: 0, bare: 0 });
   });
@@ -487,13 +546,13 @@ describe('AI-07 E10e-b brief prompt, EXAMPLE and block 1 capacity', () => {
 describe('AI-12 F4: the off-topic guard of the brief stage', () => {
   const { zod, provider } = briefStage([]);
   const ok = JSON.parse(briefPrefix().split('EXAMPLE OUTPUT:\n')[1]!.split('\n')[0]!) as Brief;
-  it('onTopic is a required boolean and the FIRST property; still 0 union and 0 optional parameters', () => {
+  it('onTopic is required and FIRST; 0 union and 1 optional material preference', () => {
     const schema = provider.schema as { required: string[]; properties: Record<string, { type: string }> };
     expect(schema.required[0]).toBe('onTopic');
     expect(Object.keys(schema.properties)[0]).toBe('onTopic');
     expect(schema.properties.onTopic).toEqual({ type: 'boolean' });
     expect(provider.unionParams).toBe(0);
-    expect(provider.optionalParams).toBe(0);
+    expect(provider.optionalParams).toBe(1);
   });
   it('the strict schema rejects a brief without onTopic or with a non-boolean onTopic', () => {
     const { onTopic: _o, ...without } = ok;

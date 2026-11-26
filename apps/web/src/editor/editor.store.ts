@@ -3,6 +3,7 @@ import { layeredGuestBase, reseatBeddingLayers } from './beddingLayers';
 import { asProduct, BEDDING_NO_SIZE, chosenProductOf, clearFamilyMembers, beddingOnTopSpot, isFamilyCached, pickBeddingMember } from './beddingFit';
 import { surfaceCameraTarget } from './surfaceCamera';
 import { create } from 'zustand';
+import { useAiPanelStore } from './ai-panel/ai-panel.store';
 import {
   type AnchorType,
   type Composition,
@@ -828,6 +829,12 @@ export interface EditorState extends KitchenSlice, StorageSlice {
   rotateItem: (id: string, deltaRadians: number) => void;
   setRotation: (id: string, radians: number) => void;
   removeItem: (id: string) => void;
+  /**
+   * Several items as ONE undo step (the chat remove card): the same plan as `removeItem` per id (guests on or in a removed item go too, a
+   * run left empty goes with its corner entry). Refused, with nothing changed, for a missing id or a member of a modular group (that
+   * one leaves through its own dialog). `removed` counts every item that left, guests included.
+   */
+  removeItems: (ids: readonly string[]) => { ok: true; removed: number } | { ok: false; reason: string };
   setVariant: (id: string, variantId: string | null) => void;
   setFloor: (material: string | MaterialRef) => void;
   setWall: (material: string | MaterialRef, wallIndex?: number) => void;
@@ -955,7 +962,11 @@ export interface EditorState extends KitchenSlice, StorageSlice {
    * `savedScene` is the scene the server stored; it becomes the validation baseline. `sent` is what the request carried:
    * an edit made while the save was in flight leaves the editor dirty (B7), instead of being marked saved unsaved.
    */
-  markSaved: (version: number, savedScene?: SceneDocument, sent?: { scene: SceneDocument; name: string }) => void;
+  /**
+   * Task 68: `forDesignId` is the design the save was started for; when the store holds another design by now (the route
+   * switched and `load()` ran) the result belongs to the old design and nothing changes. Omitted: always applied.
+   */
+  markSaved: (version: number, savedScene?: SceneDocument, sent?: { scene: SceneDocument; name: string }, forDesignId?: string) => void;
   /**
    * CV2-16d0b: the room PATCH rewrote this design on the server (rails and curtains followed a moved window). The editor keeps its own
    * scene (already reconciled by `setRoom`, with any edit made meanwhile) and takes only the new version, so the next autosave does
@@ -2200,7 +2211,7 @@ const issueKey = (issue: { code: string; itemIds: string[] }) =>
   `${issue.code}|${[...issue.itemIds].sort().join(',')}`;
 
 /** Issues of `severity` that involve `itemId` and were not there before. */
-function newIssuesFor(
+export function newIssuesFor(
   before: ValidationResult,
   after: ValidationResult | null,
   itemId: string,
@@ -2209,7 +2220,7 @@ function newIssuesFor(
   return newIssuesWhere(before, after, itemId, (issue) => issue.severity === severity);
 }
 
-function newIssuesWhere(
+export function newIssuesWhere(
   before: ValidationResult,
   after: ValidationResult | null,
   itemId: string,
@@ -4421,6 +4432,8 @@ const state: EditorState = {
       readOnly,
       publicCost: readOnly ? publicCost ?? null : null,
       ...(readOnly ? { sheet: null, cameraMode: 'ORBIT' as const, ...planZoomState(1) } : {}),
+      // Task 68 (G4): a sheet of the previous design does not stay open on another one (first load and a reload of the same design unchanged).
+      ...(get().designId !== null && get().designId !== designId ? { sheet: null } : {}),
       designId,
       roomId,
       name,
@@ -4743,7 +4756,8 @@ const state: EditorState = {
           }
         : s,
     ),
-  openSheet: (requested, options) =>
+  openSheet: (requested, options) => {
+    if (requested === 'ai' && !get().readOnly) useAiPanelStore.getState().show('proposal');
     set((s) => {
       // Task 66-A: closing a catalogue that was opened from the "Üzerindekiler" list (a finished replace or add, the X,
       // Escape) goes back to that list on the same host instead of to nothing.
@@ -4781,7 +4795,8 @@ const state: EditorState = {
         ...(sheet === 'wall' ? { wallTarget: 'all' as const } : {}),
         ...shellTargets(sheet, shell),
       };
-    }),
+    });
+  },
   selectShell: (selection) =>
     set((s) => ({
       ...(selection ? selectionPatch({ shell: selection }) : { selectedShell: null }),
@@ -6063,15 +6078,30 @@ const state: EditorState = {
       get().removeModuleFromComposition(id);
       return;
     }
-    // CV3-03 §8.5 (m10) and review m4: guests on or in a removed item go too (transitively), and a run left empty goes
-    // with the partner's corner entry.
     // CV3-05a1b review mn8: with run editing on, a member's delete (toolbar, Delete key) is the run action.
     const target = current.items.find((i) => i.id === id);
     if (target && target.runId !== undefined && target.slot === undefined && get().runEditingEnabled()) {
       get().removeModule(id);
       return;
     }
-    const { removed, scene: pruned } = removalPlan(current, id);
+    const result = get().removeItems([id]);
+    void result;
+  },
+  removeItems: (ids) => {
+    const current = get().scene;
+    if (!current || !ids.length) return { ok: false, reason: 'assistant.design.itemMissing' };
+    if (ids.some((id) => !current.items.some((item) => item.id === id))) return { ok: false, reason: 'assistant.design.itemMissing' };
+    if (ids.some((id) => groupOfItem(id)?.comp)) return { ok: false, reason: 'assistant.design.removeModular' };
+    // CV3-03 §8.5 (m10) and review m4: guests on or in a removed item go too (transitively), and a run left empty goes
+    // with the partner's corner entry. Each id is planned on the scene the previous ones left, so the result is the union.
+    const removed = new Set<string>();
+    let pruned = current;
+    for (const id of ids) {
+      if (removed.has(id)) continue;
+      const plan = removalPlan(pruned, id);
+      for (const goneId of plan.removed) removed.add(goneId);
+      pruned = plan.scene;
+    }
     // 66-D: the upper bedding layers on a host whose lower layer is deleted settle in the same commit.
     const hosts = new Set(current.items.filter((i) => removed.has(i.id) && i.parentItemId && !removed.has(i.parentItemId)).map((i) => i.parentItemId!));
     get().commit((s) => {
@@ -6083,6 +6113,7 @@ const state: EditorState = {
     const { selectedId, hoveredItemId } = get();
     if (selectedId && removed.has(selectedId)) set(selectionPatch(null));
     if (hoveredItemId && removed.has(hoveredItemId)) set({ hoveredItemId: null });
+    return { ok: true, removed: removed.size };
   },
   setVariant: (id, variantId) => {
     // Review M1: a variant is part of a CV3 item's identity, so with custom furniture off the server would refuse the
@@ -6849,8 +6880,9 @@ const state: EditorState = {
       validation: validateEditorScene(room, next, products, get().validationBaseline, get().surfaceValidationBaseline, get().customFurnitureBaseline),
     });
   },
-  markSaved: (version, savedScene, sent) =>
+  markSaved: (version, savedScene, sent, forDesignId) =>
     set((s) => {
+      if (forDesignId !== undefined && s.designId !== forDesignId) return s;
       // The server compares the next save with what it stored now, so the editor does too.
       const validationBaseline = previousAnchorsOf(savedScene ?? s.scene ?? { items: [] });
       const surfaceValidationBaseline = savedScene ? previousSurfaceBindingsOf(savedScene) : s.surfaceValidationBaseline;

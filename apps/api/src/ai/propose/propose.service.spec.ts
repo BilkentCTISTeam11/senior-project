@@ -1,5 +1,8 @@
+import sharp from 'sharp';
+import { prepareBriefImages } from './brief-images';
+import type { PipelineInput } from './pipeline';
 import { emptyScene } from '@keyif/scene-schema';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { QuotaExceededException } from '../../entitlements/entitlements.service';
 import { AiHttpException } from '../ai-http';
 import { AiError } from '../ai.errors';
@@ -29,18 +32,18 @@ type PlanLimits = { aiDailyAttempts: number; aiMonthlyCostCapCents: number };
 const FREE: PlanLimits = { aiDailyAttempts: 10, aiMonthlyCostCapCents: 50 };
 const PREMIUM: PlanLimits = { aiDailyAttempts: 30, aiMonthlyCostCapCents: 200 };
 
-function make(opts: { placementLimit?: number | null; plan?: PlanLimits; planInLease?: PlanLimits; receipt?: () => unknown; run?: () => Promise<ProposalCore>; limits?: { daily?: () => void; monthly?: () => void }; design?: { version: number }; blocks?: boolean; pinned?: unknown[] } = {}) {
+function make(opts: { placementLimit?: number | null; plan?: PlanLimits; planInLease?: PlanLimits; receipt?: () => unknown; run?: () => Promise<ProposalCore>; limits?: { daily?: () => void; monthly?: () => void }; design?: { version: number }; blocks?: boolean; pinned?: unknown[]; room?: unknown; evaluate?: () => unknown } = {}) {
   const order: string[] = [];
   const design = { id: designId, roomId, version: opts.design?.version ?? 3, scene };
   const designs = {
     owned: vi.fn(async () => { order.push('owned'); return design; }),
-    roomDocument: vi.fn(async () => world.room),
-    evaluate: vi.fn(async () => ({ validation: { ok: !opts.blocks, issues: opts.blocks ? [{ severity: 'BLOCK', code: 'ITEM_OVERLAP', itemIds: [] }] : [], clearances: [] }, cost: {}, dims: new Map() })),
+    roomDocument: vi.fn(async () => opts.room ?? world.room),
+    evaluate: vi.fn(opts.evaluate ?? (async () => ({ validation: { ok: !opts.blocks, issues: opts.blocks ? [{ severity: 'BLOCK', code: 'ITEM_OVERLAP', itemIds: [] }] : [], clearances: [] }, cost: {}, dims: new Map() }))),
     assertProductRules: vi.fn(async () => undefined),
   };
   const receipts: unknown[] = [];
   const entitlements = {
-    aiProposalReceipt: vi.fn(async () => { order.push('receipt'); return opts.receipt?.() ?? receipts[0] ?? null; }),
+    aiProposalReceipt: vi.fn(async (_userId: string, _identity: unknown) => { order.push('receipt'); return opts.receipt?.() ?? receipts[0] ?? null; }),
     assertUser: vi.fn(async (_u: string, action: string) => { order.push(`assert:${action}`); }),
     // The in-lease check on the in-lease forUser result (mirrors the real one).
     assertAiPropose: vi.fn((ent: { aiAllowanceRemaining: number }) => {
@@ -59,7 +62,7 @@ function make(opts: { placementLimit?: number | null; plan?: PlanLimits; planInL
     assertUserMonthlyBudget: vi.fn(async () => { order.push('monthly'); opts.limits?.monthly?.(); }),
   };
   const candidates = { pinnedFor: vi.fn(async () => { order.push('pinned'); return opts.pinned ?? []; }) };
-  const pipeline = { run: vi.fn(async () => { order.push('run'); return (opts.run ?? (async () => core()))(); }) };
+  const pipeline = { run: vi.fn(async (_input: PipelineInput) => { order.push('run'); return (opts.run ?? (async () => core()))(); }) };
   const prisma = { aiProposalReceipt: { findUnique: vi.fn() }, interactionEvent: { create: vi.fn() } };
   const service = new AiProposeService(
     designs as never, entitlements as never, candidates as never, leases as never, usage as never, limits as never,
@@ -203,6 +206,58 @@ describe('AiProposeService.propose', () => {
     expect(h.entitlements.aiProposalReceipt).not.toHaveBeenCalled();
   });
 
+  describe('AI-29 targeted move (moveItemIds)', () => {
+    const item = (id: string) => ({ id, productId: uuid(60), variantId: null, assetVersion: 1, position: { x: 1, y: 0, z: 1 }, rotationY: 0, anchor: 'FLOOR', origin: 'MANUAL' });
+    const withItems = { ...scene, items: [item('chair-a'), item('chair-b')] } as never;
+    const move = (over: Partial<ProposeDto> = {}) => dto({ mode: 'PLACE_ONLY', allowMoveManual: true, scene: withItems, ...over });
+    const beforeFlag = process.env.AI_TARGETED_MOVE;
+    beforeEach(() => { process.env.AI_TARGETED_MOVE = '1'; });
+    afterEach(() => { if (beforeFlag === undefined) delete process.env.AI_TARGETED_MOVE; else process.env.AI_TARGETED_MOVE = beforeFlag; });
+    it('AI-30 Y2: with AI_TARGETED_MOVE off (AI_SEATING_GROUPS on or off) a request that names items is refused before any spend; on, it runs with seating off', async () => {
+      const seatingBefore = process.env.AI_SEATING_GROUPS;
+      try {
+        delete process.env.AI_TARGETED_MOVE;
+        for (const seating of ['1', undefined]) {
+          if (seating) process.env.AI_SEATING_GROUPS = seating; else delete process.env.AI_SEATING_GROUPS;
+          const off = make();
+          await expect(off.service.propose('u1', designId, move({ moveItemIds: ['chair-a'] }))).rejects.toMatchObject({ response: { code: 'VALIDATION_FAILED', details: { rule: 'TARGETED_MOVE_DISABLED' } } });
+          expect(off.leases.acquire).not.toHaveBeenCalled(); expect(off.pipeline.run).not.toHaveBeenCalled();
+        }
+        process.env.AI_TARGETED_MOVE = '1'; delete process.env.AI_SEATING_GROUPS;
+        const on = make();
+        await on.service.propose('u1', designId, move({ moveItemIds: ['chair-a'] }));
+        expect(on.pipeline.run).toHaveBeenCalledWith(expect.objectContaining({ moveItemIds: ['chair-a'] }));
+      } finally { if (seatingBefore === undefined) delete process.env.AI_SEATING_GROUPS; else process.env.AI_SEATING_GROUPS = seatingBefore; }
+    });
+    it('needs PLACE_ONLY with allowMoveManual, and every id must be an item of the scene, before any spend', async () => {
+      const h = make();
+      await expect(h.service.propose('u1', designId, dto({ mode: 'PLACE_ONLY', scene: withItems, pinnedProductIds: [uuid(9)], moveItemIds: ['chair-a'] }))).rejects.toMatchObject({ response: { details: { rule: 'MOVE_IDS_NEED_ALLOW_MOVE' } } });
+      await expect(h.service.propose('u1', designId, move({ moveItemIds: ['chair-a', 'ghost'] }))).rejects.toMatchObject({ response: { code: 'VALIDATION_FAILED', details: { rule: 'MOVE_ITEM_UNKNOWN' } } });
+      expect(h.leases.acquire).not.toHaveBeenCalled();
+      expect(h.pipeline.run).not.toHaveBeenCalled();
+    });
+    it('moveReferenceItemId needs moveItemIds, must be an item of the scene and not one of the moved ones; it reaches the pipeline', async () => {
+      const h = make();
+      await expect(h.service.propose('u1', designId, move({ moveReferenceItemId: 'chair-b' }))).rejects.toMatchObject({ response: { details: { rule: 'MOVE_REFERENCE_INVALID' } } });
+      await expect(h.service.propose('u1', designId, move({ moveItemIds: ['chair-a'], moveReferenceItemId: 'chair-a' }))).rejects.toMatchObject({ response: { details: { rule: 'MOVE_REFERENCE_INVALID' } } });
+      await expect(h.service.propose('u1', designId, move({ moveItemIds: ['chair-a'], moveReferenceItemId: 'ghost' }))).rejects.toMatchObject({ response: { details: { rule: 'MOVE_ITEM_UNKNOWN' } } });
+      expect(h.pipeline.run).not.toHaveBeenCalled();
+      await h.service.propose('u1', designId, move({ moveItemIds: ['chair-a'], moveReferenceItemId: 'chair-b' }));
+      expect(h.pipeline.run).toHaveBeenCalledWith(expect.objectContaining({ moveItemIds: ['chair-a'], moveReferenceItemId: 'chair-b' }));
+    });
+    it('passes the ids to the pipeline and hashes them; absent leaves the input untouched', async () => {
+      const h = make();
+      await h.service.propose('u1', designId, move({ moveItemIds: ['chair-a'] }));
+      expect(h.pipeline.run).toHaveBeenCalledWith(expect.objectContaining({ mode: 'PLACE_ONLY', allowMoveManual: true, moveItemIds: ['chair-a'] }));
+      const hash = (moveItemIds?: string[]) => proposalInputHash({ designId, baseVersion: 3, scene: withItems, brief: normaliseBrief(dto().brief), priceBand: dto().priceBand!, mode: 'PLACE_ONLY', allowMoveManual: true, pinned: [], moveItemIds });
+      expect(h.entitlements.aiProposalReceipt).toHaveBeenCalledWith('u1', { requestKey: 'key-1', inputHash: hash(['chair-a']) });
+      const whole = make();
+      await whole.service.propose('u1', designId, move());
+      expect((whole.pipeline.run.mock.calls as unknown[][])[0]![0]).not.toHaveProperty('moveItemIds');
+      expect(whole.entitlements.aiProposalReceipt).toHaveBeenCalledWith('u1', { requestKey: 'key-1', inputHash: hash() });
+    });
+  });
+
   it('AI-14 F8: no price band is valid; the pipeline gets priceBand null and the hash records "no budget"', async () => {
     const h = make();
     const { priceBand: _band, ...noBand } = dto();
@@ -245,6 +300,34 @@ describe('AiProposeService.propose', () => {
     await expect(h.service.propose('u1', designId, dto())).rejects.toBeInstanceOf(AiProposalFailedException);
     expect(h.leases.acquire).not.toHaveBeenCalled();
     expect(h.pipeline.run).not.toHaveBeenCalled();
+  });
+
+  describe('AI-29 3b: a baseline blocked only by an object that cannot fit', () => {
+    const room = { schemaVersion: 1, source: 'TEMPLATE', originClass: 'C', floorPolygon: [[0, 0], [1.5, 0], [1.5, 2], [0, 2]], ceilingHeight: 2.7,
+      openings: [{ id: 'entry', type: 'DOOR', wallIndex: 0, offset: 0.2, width: 0.8, height: 2.05, sillHeight: 0, swing: 'INWARD_LEFT' }], capturedObjects: [], raisedAreas: [], ceilingAreas: [] };
+    const bed = { id: 'bed', productId: 'p-bed', position: { x: 1, y: 0, z: 1 }, rotationY: 0, anchor: 'FLOOR', origin: 'MANUAL', variantId: null, assetVersion: 1 };
+    const withBed = { ...scene, items: [bed] };
+    const evaluate = (itemIds: string[]) => async () => ({ validation: { ok: false, issues: [{ severity: 'BLOCK', code: 'ROOM_BOUNDARY', itemIds }], clearances: [] }, cost: {},
+      dims: new Map([['p-bed', { productId: 'p-bed', width: 1.72, depth: 2.14, height: 1.05, anchorType: 'FLOOR', allowedAnchors: ['FLOOR'], categorySlug: 'yatak' }]]) });
+    const move = () => dto({ mode: 'PLACE_ONLY', allowMoveManual: true, scene: withBed as never });
+
+    it('flag on: the proposal runs (the pipeline lists the bed unplaced with its reason)', async () => {
+      process.env.AI_SEATING_GROUPS = '1';
+      try {
+        const h = make({ room, evaluate: evaluate(['bed']) });
+        await h.service.propose('u1', designId, move());
+        expect(h.pipeline.run).toHaveBeenCalled();
+      } finally { delete process.env.AI_SEATING_GROUPS; }
+    });
+    it('flag off: still BASELINE_BLOCKED; flag on with a block that names another item: still BASELINE_BLOCKED', async () => {
+      const off = make({ room, evaluate: evaluate(['bed']) });
+      await expect(off.service.propose('u1', designId, move())).rejects.toMatchObject({ reason: 'BASELINE_BLOCKED' });
+      process.env.AI_SEATING_GROUPS = '1';
+      try {
+        const other = make({ room, evaluate: evaluate(['someone-else']) });
+        await expect(other.service.propose('u1', designId, move())).rejects.toMatchObject({ reason: 'BASELINE_BLOCKED' });
+      } finally { delete process.env.AI_SEATING_GROUPS; }
+    });
   });
 
   it('refuses unusable pinned products before the lease', async () => {
@@ -434,5 +517,90 @@ describe('normaliseBrief', () => {
     expect(normaliseBrief('  a ​ b\n\tc  ')).toBe('a b c');
     expect(normaliseBrief('x'.repeat(5000))).toHaveLength(2000);
     expect(normaliseBrief('x'.repeat(2000))).toHaveLength(2000);
+  });
+});
+
+describe('chat rearrangement at the placement quota', () => {
+  const filled = { ...scene, items: [{ id: 'existing-item', productId: uuid(9), variantId: null, assetVersion: 1, position: { x: 1, y: 0, z: 1 }, rotationY: 0, anchor: 'FLOOR' as const, origin: 'MANUAL' as const }] };
+  function atQuota() {
+    const h = make({ placementLimit: 1 });
+    h.entitlements.assertUser.mockImplementation(async (_user: string, action: string, total?: number) => {
+      if (action === 'design.place' && (total ?? 0) > 1) throw new QuotaExceededException('design.place', { used: total ?? 0, limit: 1 });
+    });
+    return h;
+  }
+  it('allows zero-pin consented rearrangement when the existing design exactly fills the quota', async () => {
+    const h = atQuota();
+    await h.service.propose('u1', designId, dto({ mode: 'PLACE_ONLY', allowMoveManual: true, scene: filled }));
+    expect(h.entitlements.assertUser).toHaveBeenCalledWith('u1', 'design.place', 1);
+    expect(h.pipeline.run).toHaveBeenCalledOnce();
+    expect(h.pipeline.run).toHaveBeenCalledWith(expect.objectContaining({ mode: 'PLACE_ONLY', allowMoveManual: true, pinned: [] }));
+  });
+  it('still refuses a new pinned product beyond the placement quota before any model work', async () => {
+    const h = atQuota();
+    await expect(h.service.propose('u1', designId, dto({ mode: 'PLACE_ONLY', allowMoveManual: true, scene: filled, pinnedProductIds: [uuid(9)] }))).rejects.toBeInstanceOf(QuotaExceededException);
+    expect(h.pipeline.run).not.toHaveBeenCalled();
+  });
+});
+
+describe('AI-24 request-memory photos and receipt-only recovery', () => {
+  const photo = async () => ({ mediaType: 'image/png' as const, data: (await sharp({ create: { width: 12, height: 10, channels: 3, background: 'red' } }).png().toBuffer()).toString('base64') });
+
+  it('passes only re-encoded photos to the pipeline, hashes only their digests and stores a photo-free receipt once', async () => {
+    const image = await photo();
+    const prepared = await prepareBriefImages([image], true, 'FULL_ROOM');
+    const h = make();
+    const out = await h.service.propose('u1', designId, dto({ images: [image], imageConsent: true }));
+    expect(h.pipeline.run.mock.calls[0]![0].images).toEqual(prepared.images);
+    const identity = h.entitlements.aiProposalReceipt.mock.calls[0]![1] as unknown;
+    const charged = h.entitlements.consumeAiProposal.mock.calls[0]![1];
+    const expectedHash = proposalInputHash({ designId, baseVersion: 3, scene: null, brief: 'Sakin bir salon', priceBand: { min: 0, max: 100 }, mode: 'FULL_ROOM', allowMoveManual: false, pinned: [], locale: 'tr', imageDigests: prepared.digests });
+    expect(charged).toEqual({ requestKey: 'key-1', inputHash: expectedHash });
+    expect(identity).toEqual(charged);
+    const persisted = JSON.stringify(h.receipts);
+    for (const bytes of [image.data, prepared.images[0]!.source.data]) {
+      expect(persisted).not.toContain(bytes);
+      expect(JSON.stringify(out)).not.toContain(bytes);
+      expect(JSON.stringify(h.usage.operationUsage.mock.calls)).not.toContain(bytes);
+    }
+    expect(persisted).not.toContain('imageDigests');
+    expect(h.entitlements.consumeAiProposal).toHaveBeenCalledTimes(1);
+    expect(h.limits.assertDailyOperations).toHaveBeenCalledTimes(1);
+    expect(h.limits.assertUserMonthlyBudget).toHaveBeenCalledWith('u1', 30_000, 500_000n);
+  });
+
+  it('rejects an accidental photo-bearing pipeline output before writing the receipt', async () => {
+    const image = await photo();
+    const h = make({ run: async () => ({ ...core(), images: [image] }) as ProposalCore });
+    await expect(h.service.propose('u1', designId, dto({ images: [image], imageConsent: true }))).rejects.toMatchObject({ reason: 'SAVE_RULES' });
+    expect(h.entitlements.consumeAiProposal).not.toHaveBeenCalled();
+  });
+
+  it('reads an owned stored receipt without a POST body, generation, lease, limit check or debit', async () => {
+    const h = make();
+    await h.service.propose('u1', designId, dto());
+    h.prisma.aiProposalReceipt.findUnique.mockResolvedValue(h.receipts[0]);
+    h.pipeline.run.mockClear(); h.leases.acquire.mockClear(); h.entitlements.consumeAiProposal.mockClear();
+    h.limits.assertDailyOperations.mockClear(); h.limits.assertUserMonthlyBudget.mockClear();
+    const out = await h.service.proposalReceipt('u1', designId, 'key-1');
+    expect(out).toMatchObject({ replayed: true, designId, usage: { replayed: true } });
+    expect(h.prisma.aiProposalReceipt.findUnique).toHaveBeenCalledWith({ where: { userId_requestKey: { userId: 'u1', requestKey: 'key-1' } }, select: { id: true, proposalJson: true } });
+    expect(h.pipeline.run).not.toHaveBeenCalled(); expect(h.leases.acquire).not.toHaveBeenCalled();
+    expect(h.entitlements.consumeAiProposal).not.toHaveBeenCalled(); expect(h.limits.assertDailyOperations).not.toHaveBeenCalled();
+    expect(h.limits.assertUserMonthlyBudget).not.toHaveBeenCalled();
+  });
+
+  it('never starts a replacement when the receipt is not ready, and refuses another design or unowned design', async () => {
+    const h = make();
+    h.prisma.aiProposalReceipt.findUnique.mockResolvedValue(null);
+    await expect(h.service.proposalReceipt('u1', designId, 'key-1')).rejects.toMatchObject({ code: 'AI_BUSY' });
+    expect(h.pipeline.run).not.toHaveBeenCalled(); expect(h.leases.acquire).not.toHaveBeenCalled();
+    await h.service.propose('u1', designId, dto());
+    h.prisma.aiProposalReceipt.findUnique.mockResolvedValue(h.receipts[0]);
+    await expect(h.service.proposalReceipt('u1', uuid(999), 'key-1')).rejects.toMatchObject({ status: 404 });
+    h.designs.owned.mockRejectedValueOnce(new Error('not owned'));
+    h.prisma.aiProposalReceipt.findUnique.mockClear();
+    await expect(h.service.proposalReceipt('other', designId, 'key-1')).rejects.toThrow('not owned');
+    expect(h.prisma.aiProposalReceipt.findUnique).not.toHaveBeenCalled();
   });
 });

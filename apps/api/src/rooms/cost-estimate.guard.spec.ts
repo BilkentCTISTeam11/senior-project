@@ -150,6 +150,8 @@ const callers = [...SCANS].filter(([, s]) => s.mentionsSummarizeCost);
 describe('API cost summaries stay estimate-free', () => {
   it('finds the known call sites (designs, inquiry messages, AI budget)', () => {
     expect(callers.map(([f]) => f).sort()).toEqual([
+      // AI-30 chat design tools: replace/remove cards price lines with `{ runLines: false }`, never an estimate.
+      'ai/chat/design-tools.ts',
       'ai/propose/budget.ts',
       'messaging/messaging.service.ts',
       'rooms/designs.service.ts',

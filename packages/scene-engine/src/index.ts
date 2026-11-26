@@ -95,6 +95,7 @@ export * from './homeStairs';
 export * from './homeLevelSuggest';
 export * from './homeWalk';
 export * from './homePortals';
+export * from './homeDesignOps';
 export * from './stairs';
 export * from './stairwell';
 export * from './stairWellGeometry';

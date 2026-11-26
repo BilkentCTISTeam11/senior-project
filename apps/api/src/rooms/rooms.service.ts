@@ -911,7 +911,8 @@ export class RoomsService {
   }
 
   /** 409 `ROOM_HAS_DESIGN_ZONES` while a live design of the room holds a FLOOR_ZONE, CEILING_PRESET, NEW_WALL or CEILING_OPENING (WALL_ZONE, JOINERY and unknown kinds never block). */
-  private async assertNoShiftingDesignZones(roomId: string): Promise<void> {
+  /** Also used by the UNION merge (S4): the merged room may move in its frame like a polygon edit. */
+  async assertNoShiftingDesignZones(roomId: string): Promise<void> {
     const rows = await this.prisma.design.findMany({ where: { roomId, deletedAt: null }, select: { id: true, scene: true } });
     const blocked = rows.filter((row) => frameShiftZoneKinds((row.scene as { designZones?: unknown } | null)?.designZones).length > 0);
     if (blocked.length === 0) return;
@@ -1180,7 +1181,9 @@ export class RoomsService {
 
   /**
    * P3-4d S2: the document of the room A that absorbs a nested room, as `mergeRoomIntoZone` made it (A's frame), put through the
-   * same `buildDocument` a room update uses, with A's polygon and wall ids unchanged. Pure (no database), so a dry run can use it.
+   * same `buildDocument` a room update uses, with A's polygon and wall ids unchanged (CLIP) or A's new union polygon and the wall ids the
+   * engine reconciled (UNION, S4: `merged.floorPolygon` / `merged.walls`; the polygon may reach negative coordinates, `buildDocument`
+   * re-anchors it and the caller moves A's space by the returned `originShift`, B4). Pure (no database), so a dry run can use it.
    * A validator that rejects the document is a 422 `MERGE_INVALID` carrying the inner code, and nothing may be written; the one
    * exception is `OPENING_ABOVE_CEILING`, which keeps its 400 (a moved opening is taller than A's ceiling). `changed` says whether
    * the capture check has to run again (the fingerprint ignores zones, not moved objects or openings; the caller enqueues it after commit).
@@ -1193,7 +1196,7 @@ export class RoomsService {
       built = this.buildDocument(
         existing.source,
         existing.originClass,
-        current.floorPolygon,
+        merged.floorPolygon,
         current.ceilingHeight,
         merged.openings,
         merged.capturedObjects,
@@ -1204,7 +1207,8 @@ export class RoomsService {
         merged.surfaceColors,
         merged.structureOpenings ?? [],
         false,
-        (polygon) => reconcileWallIds(current.floorPolygon, current.walls, polygon).walls,
+        // The engine reconciled the ids against the merged polygon (an unchanged edge keeps its id, UNION); a room without ids gets minted ones.
+        (polygon) => (merged.walls && merged.walls.length === polygon.length ? merged.walls : reconcileWallIds(current.floorPolygon, current.walls, polygon).walls),
         { zones: merged.zones ?? [] },
       );
     } catch (error) {
@@ -1230,7 +1234,7 @@ export class RoomsService {
   /**
    * P3-4d S2: writes `prepareMergeDocument`'s result into A in the caller's transaction (the caller holds the home lock and has read
    * `existing` under it): compare-and-set on A's `updatedAt` (409 `ROOM_CHANGED`), `captureStatus` PENDING when the check has to run
-   * again, and A's `room_openings` rows replaced when the merge added openings (B's rows stay as they are, with the soft-deleted room).
+   * again, and A's `room_openings` rows replaced when A's openings changed (added, dropped, moved to another wall or offset; B's rows stay as they are, with the soft-deleted room).
    */
   async writeMergeInTx(tx: Prisma.TransactionClient, userId: string, existing: Room, prepared: { document: RoomDocument; changed: boolean }): Promise<void> {
     const { document } = prepared;
@@ -1244,9 +1248,12 @@ export class RoomsService {
       },
     });
     if (result.count === 0) throw new ConflictException({ code: 'ROOM_CHANGED', message: 'The room changed. Reload and try again.' });
-    // raw-room: only the stored facts' opening ids are compared
-    const before = new Set(RoomDocumentSchema.parse(existing.document).openings.map((o) => o.id));
-    if (document.openings.some((o) => !before.has(o.id))) {
+    // raw-room: only the stored facts' openings are compared (id, wall and offset: a re-attached door keeps its id but not its wall)
+    const key = (o: { id: string; wallIndex: number; offset: number }) => `${o.id}:${o.wallIndex}:${o.offset}`;
+    // raw-room: see above
+    const before = RoomDocumentSchema.parse(existing.document).openings.map(key).sort();
+    const after = document.openings.map(key).sort();
+    if (before.length !== after.length || before.some((k, i) => k !== after[i])) {
       await tx.roomOpening.deleteMany({ where: { roomId: existing.id } });
       await tx.roomOpening.createMany({ data: document.openings.map((o) => ({ id: o.id, roomId: existing.id, ...openingRow(o) })) });
     }

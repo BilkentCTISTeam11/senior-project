@@ -50,6 +50,7 @@ model User {
   usedCopyInvites    DesignCopyInvite[]  @relation("CopyInviteUser")
   vendorProfile      VendorProfile?
   subscriptions      UserSubscription[]
+  aiConversations    AiConversation[]
   aiCalls            AiCall[]
   aiProposalReceipts AiProposalReceipt[]
   consents           UserConsent[]
@@ -293,6 +294,10 @@ model PlanDefinition {
   aiDailyAttempts Int          @default(10) @map("ai_daily_attempts")
   /// AI-12 F5: per-user ceiling on this UTC month's ai_calls spend, in US cents; END_USER plans.
   aiMonthlyCostCapCents Int    @default(50) @map("ai_monthly_cost_cap_cents")
+  chatEnabled Boolean @default(false) @map("chat_enabled")
+  chatTiers String[] @default([]) @map("chat_tiers")
+  chatMonthlyCredits Int @default(0) @map("chat_monthly_credits")
+  chatDailyMessages Int @default(0) @map("chat_daily_messages")
   variantsEnabled Boolean      @default(true) @map("variants_enabled")
   /// Tier 1 model requests a vendor may open per plan (V31); null = unlimited.
   modelQuota      Int?         @map("model_quota")
@@ -360,6 +365,44 @@ model AiCall {
   @@index([vendorId, createdAt])
   @@index([feature, createdAt])
   @@map("ai_calls")
+}
+
+/// AI-25: append-only SDK content blocks, retained for 30 days.
+model AiConversation {
+  id String @id @default(uuid(7))
+  userId String @map("user_id")
+  title String
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at")
+  deletedAt DateTime? @map("deleted_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messages AiChatMessage[]
+
+  @@index([userId, updatedAt])
+  @@map("ai_conversations")
+}
+
+model AiChatMessage {
+  id String @id @default(uuid(7))
+  conversationId String @map("conversation_id")
+  /// Enforced as user|assistant by the database CHECK constraint.
+  role String
+  content Json
+  tier String?
+  model String @default("")
+  inputTokens Int @default(0) @map("input_tokens")
+  outputTokens Int @default(0) @map("output_tokens")
+  cacheReadTokens Int @default(0) @map("cache_read_tokens")
+  cacheWriteTokens Int @default(0) @map("cache_write_tokens")
+  costMicroUsd BigInt @default(0) @map("cost_micro_usd")
+  truncated Boolean @default(false)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  conversation AiConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, createdAt])
+  @@map("ai_chat_messages")
 }
 
 /// A successful proposal and its one-time allowance charge, replayable only by its owner.

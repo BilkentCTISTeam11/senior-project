@@ -161,3 +161,59 @@ export function mergeCosts(rooms: readonly RoomCostInput[]): HomeCostMerged {
     unpriced,
   };
 }
+
+// ───────────────────────── apply (S6) ─────────────────────────
+
+/** P3-7 S6: at most this many rooms in one bulk finish (a home holds 30 rooms; the cap bounds a crafted `roomIds` list). */
+export const APPLY_MAX_ROOMS = 64;
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+export class ApplyBodyError extends Error {
+  constructor(message: string) {
+    super(message);
+  }
+}
+
+export type ApplyTarget = { levelId: string } | { roomIds: string[] };
+
+/** `{levelId}` xor `{roomIds}` (1..64 distinct room uuids). */
+export function parseApplyTarget(raw: unknown): ApplyTarget {
+  if (!isRecord(raw)) throw new ApplyBodyError('`target` must be {levelId} or {roomIds}.');
+  const keys = Object.keys(raw);
+  if (keys.length !== 1) throw new ApplyBodyError('`target` must be exactly one of {levelId} or {roomIds}.');
+  if (keys[0] === 'levelId') {
+    if (typeof raw.levelId !== 'string' || !UUID_RE.test(raw.levelId)) throw new ApplyBodyError('`target.levelId` must be a level id.');
+    return { levelId: raw.levelId };
+  }
+  if (keys[0] === 'roomIds') {
+    const ids = raw.roomIds;
+    if (!Array.isArray(ids) || ids.length < 1 || ids.length > APPLY_MAX_ROOMS || ids.some((id) => typeof id !== 'string' || !UUID_RE.test(id)))
+      throw new ApplyBodyError(`\`target.roomIds\` must be 1 to ${APPLY_MAX_ROOMS} room ids.`);
+    return { roomIds: [...new Set(ids as string[])] };
+  }
+  throw new ApplyBodyError('`target` must be exactly one of {levelId} or {roomIds}.');
+}
+
+/** `{designId: version}`: uuid keys, integer versions >= 1, at most 64 entries. */
+export function parseBaseVersions(raw: unknown): Map<string, number> {
+  if (!isRecord(raw)) throw new ApplyBodyError('`baseVersions` must map design ids to versions.');
+  const entries = Object.entries(raw);
+  if (entries.length > APPLY_MAX_ROOMS) throw new ApplyBodyError(`\`baseVersions\` holds at most ${APPLY_MAX_ROOMS} designs.`);
+  const out = new Map<string, number>();
+  for (const [id, v] of entries) {
+    if (!UUID_RE.test(id) || typeof v !== 'number' || !Number.isInteger(v) || v < 1) throw new ApplyBodyError('`baseVersions` must map design ids to versions.');
+    out.set(id, v);
+  }
+  return out;
+}
+
+/** `{roomId: previous value | null}` of a restore: uuid keys, at most 64. The values are validated by the engine per room. */
+export function parseRestore(raw: unknown): Map<string, unknown> {
+  if (!isRecord(raw)) throw new ApplyBodyError('`restore` must map room ids to the previous values.');
+  const entries = Object.entries(raw);
+  if (entries.length < 1 || entries.length > APPLY_MAX_ROOMS || entries.some(([id]) => !UUID_RE.test(id)))
+    throw new ApplyBodyError('`restore` must map room ids to the previous values.');
+  return new Map(entries);
+}

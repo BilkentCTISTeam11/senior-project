@@ -28,7 +28,8 @@ import { MatchSheet } from './sheets/MatchSheet';
 import { MatchBanner } from './match/MatchBanner';
 import { MatchEntryChip } from './match/MatchEntryChip';
 import { FloorPlanView } from './FloorPlanView';
-import { AiPreviewBanner, AiRuntime, AiSheet, AiStatusPill } from './sheets/AiSheet';
+import { AiPreviewBanner, AiRuntime, AiStatusPill } from './sheets/AiSheet';
+import { AiPanel } from './ai-panel/AiPanel';
 import { CatalogSheet } from './sheets/CatalogSheet';
 import { KitchenSheet } from './KitchenSheet';
 import { CustomDesignHub } from './CustomDesignHub';
@@ -346,7 +347,7 @@ export function EditorShell({
       {!readOnly && !walking && <CapturedObjectToolbar />}
       {!readOnly && !walking && <ToolRail />}
       {!readOnly && <AiRuntime />}
-      {!readOnly && !walking && store.sheet === 'ai' && <AiSheet onClose={closeSheet} />}
+      {!readOnly && !walking && store.sheet === 'ai' && <AiPanel onClose={closeSheet} />}
       {!readOnly && !walking && store.sheet !== 'ai' && <AiStatusPill />}
       {!readOnly && !walking && <AiPreviewBanner />}
       {!readOnly && !walking && store.sheet === 'catalog' && (

@@ -1,4 +1,4 @@
-import { effectiveRoom, layoutUnreachableOpenings, withSnappedLayer } from '@keyif/scene-engine';
+import { effectiveRoom, itemDims, layoutUnreachableOpenings, withSnappedLayer } from '@keyif/scene-engine';
 import { SceneDocumentSchema, type SceneDocument } from '@keyif/scene-schema';
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { EntitlementsService } from '../../entitlements/entitlements.service';
@@ -11,6 +11,7 @@ import { AiUsageService } from '../ai-usage.service';
 import { AiUserLimitsService, centsToMicroUsd } from '../ai-user-limits.service';
 import { AiError } from '../ai.errors';
 import { CandidateQueryService, displayText } from '../candidate-query.service';
+import { prepareBriefImages } from './brief-images';
 import { proposalInputHash } from './input-hash';
 import { ProposalPipeline, type PipelineInput } from './pipeline';
 import { resolvePinned } from './pinned';
@@ -19,6 +20,9 @@ import { AiProposalFailedException } from './propose.errors';
 import { ProposalResponseSchema, StoredProposalSchema, type ProposalCore, type ProposalResponse, type StoredProposal } from './propose.types';
 import { newOperationId, PROPOSE_COST_CAP_MICRO_USD } from './stage-runner';
 import { AI_MAX_NEW_ITEMS } from './slots';
+import { seatingGroupsEnabled } from './seating-group';
+import { targetedMoveEnabled } from './targeted-move';
+import { unfitFloorItemIds } from './fit-argument';
 import { StyleVocabularyService } from './style-vocabulary.service';
 
 export const MAX_BRIEF_CHARS = 2000;
@@ -61,6 +65,19 @@ export class AiProposeService {
     if (allowMoveManual && dto.mode !== 'PLACE_ONLY') {
       throw new BadRequestException({ code: 'VALIDATION_FAILED', message: 'allowMoveManual is only valid with PLACE_ONLY.', details: { rule: 'ALLOW_MOVE_ONLY_PLACE_ONLY' } });
     }
+    const moveItemIds = dto.moveItemIds?.length ? [...dto.moveItemIds] : undefined;
+    // AI-30 Y2: the targeted move (and with it its lock) is a flag of its own. Off, a request that names items is refused, never run as a
+    // whole-room rearrange that would move everything.
+    if (moveItemIds && !targetedMoveEnabled()) {
+      throw new BadRequestException({ code: 'VALIDATION_FAILED', message: 'Targeted move is not enabled.', details: { rule: 'TARGETED_MOVE_DISABLED' } });
+    }
+    if (moveItemIds && !allowMoveManual) {
+      throw new BadRequestException({ code: 'VALIDATION_FAILED', message: 'moveItemIds needs PLACE_ONLY with allowMoveManual.', details: { rule: 'MOVE_IDS_NEED_ALLOW_MOVE' } });
+    }
+    const moveReferenceItemId = dto.moveReferenceItemId || undefined;
+    if (moveReferenceItemId && (!moveItemIds || moveItemIds.includes(moveReferenceItemId))) {
+      throw new BadRequestException({ code: 'VALIDATION_FAILED', message: 'moveReferenceItemId needs moveItemIds and cannot be one of them.', details: { rule: 'MOVE_REFERENCE_INVALID' } });
+    }
     // AI-14 F8 (D1): no band is valid (no budget); a band that is sent must be a real one.
     const priceBand = dto.priceBand ? { min: dto.priceBand.min, max: dto.priceBand.max } : null;
     if (priceBand && (priceBand.min > priceBand.max || priceBand.max <= 0)) {
@@ -78,10 +95,16 @@ export class AiProposeService {
     }
     const pinnedIds = [...(dto.pinnedProductIds ?? [])];
     const locale = dto.locale ?? 'tr';
+    const photos = await prepareBriefImages(dto.images, dto.imageConsent, dto.mode);
     const inputHash = proposalInputHash({
+      imageDigests: photos.digests,
       designId, baseVersion: dto.baseVersion, scene: dto.scene ?? null, brief, priceBand, mode: dto.mode, allowMoveManual, pinned: pinnedIds, locale,
       // AI-20a: the flag is ignored in PLACE_ONLY, so it is hashed only where it changes the answer.
       existingSuggestions: dto.mode === 'PLACE_ONLY' ? undefined : dto.existingSuggestions,
+      // AI-29: hashed only where it can change the answer (flag on, a rearrange).
+      seatingIntent: seatingGroupsEnabled() && dto.mode === 'PLACE_ONLY' ? dto.seatingIntent : undefined,
+      moveItemIds,
+      moveReferenceItemId,
     });
     const identity = { requestKey: dto.requestKey, inputHash };
 
@@ -97,9 +120,17 @@ export class AiProposeService {
     const working = sent ?? stored;
     // LV-8 ADR-1 §3.4: the AI works on the room as designed (the working scene's layer); `evaluate` below merges it too.
     const room = effectiveRoom(await this.designs.roomDocument(design.roomId), working);
+    // AI-29 targeted move: an id that is not an item of the scene being rearranged is a client error, never silently dropped.
+    if (moveItemIds) {
+      const known = new Set(working.items.map((i) => i.id));
+      const unknown = [...moveItemIds, ...(moveReferenceItemId ? [moveReferenceItemId] : [])].filter((id) => !known.has(id));
+      if (unknown.length) throw new BadRequestException({ code: 'VALIDATION_FAILED', message: 'moveItemIds names an item that is not in the design.', details: { rule: 'MOVE_ITEM_UNKNOWN' } });
+    }
 
     await this.entitlements.assertUser(userId, 'ai.propose');
-    await this.entitlements.assertUser(userId, 'design.place', working.items.length + 1);
+    // Rearranging existing items adds no placements; a full design can still be rearranged.
+    const rearrangeOnly = dto.mode === 'PLACE_ONLY' && allowMoveManual && pinnedIds.length === 0;
+    await this.entitlements.assertUser(userId, 'design.place', working.items.length + (rearrangeOnly ? 0 : 1));
     const ent = await this.entitlements.forUser(userId);
     const limit = ent.placementsPerDesign.limit;
     // AI-17: the AI ceiling combined with what the plan still allows; the model is told this number, never the raw plan quota.
@@ -109,7 +140,7 @@ export class AiProposeService {
     if (dto.mode === 'PLACE_ONLY' && pinnedIds.length === 0 && !(allowMoveManual && working.items.length > 0)) {
       throw new BadRequestException({ code: 'NOTHING_TO_PLACE', message: 'Pin a product or allow moving your own items.' });
     }
-    const moved = dto.mode === 'PLACE_ONLY' && allowMoveManual ? working.items.length : 0;
+    const moved = dto.mode === 'PLACE_ONLY' && allowMoveManual ? (moveItemIds ? moveItemIds.length : working.items.length) : 0;
     // PLACE_ONLY adds exactly the pinned products; the other modes may add as many as the plan and the AI ceiling allow (AI-17: an
     // unlimited plan counts the ceiling too, not only the pinned products).
     const newItems = dto.mode === 'PLACE_ONLY' ? pinnedIds.length : maxNewItems;
@@ -120,7 +151,17 @@ export class AiProposeService {
     const baseline = await this.designs.evaluate(design.roomId, working, stored);
     const blocks = baseline.validation.issues.filter((i) => i.severity === 'BLOCK');
     const unreachable = layoutUnreachableOpenings({ room, products: baseline.dims }, working);
-    if (blocks.length > 0 || unreachable.length > 0) {
+    // AI-29 step 3b (flag on, a rearrange): a baseline blocked ONLY by objects that provably cannot fit this room (a bed larger than the
+    // room) is not an error; the pipeline lists them unplaced with the reason and places the rest. Anything else still blocks.
+    const unfitOnly = (blocks.length > 0 || unreachable.length > 0) && seatingGroupsEnabled() && dto.mode === 'PLACE_ONLY' && allowMoveManual
+      && (() => {
+        const unfit = unfitFloorItemIds(room, working.items.flatMap((it) => {
+          const d = itemDims(it, baseline.dims);
+          return d ? [{ id: it.id, anchor: it.anchor, category: d.categorySlug ?? '', width: d.width, depth: d.depth }] : [];
+        }));
+        return unfit.size > 0 && blocks.every((b) => b.itemIds.some((id) => unfit.has(id)));
+      })();
+    if ((blocks.length > 0 || unreachable.length > 0) && !unfitOnly) {
       throw new AiProposalFailedException('BASELINE_BLOCKED', { issueCodes: [...new Set(blocks.map((b) => b.code))].slice(0, 10), unreachableOpenings: unreachable.length });
     }
     const pinned = resolvePinned(await this.candidates.pinnedFor(pinnedIds, room), design.roomId, room, priceBand);
@@ -146,8 +187,12 @@ export class AiProposeService {
       const input: PipelineInput = {
         roomId: design.roomId, userId, designId, baseVersion: dto.baseVersion, operationId, lease, startedAt,
         mode: dto.mode, brief, priceBand, allowMoveManual, pinned,
+        ...(photos.images.length ? { images: photos.images } : {}),
         room, working, stored, maxNewItems, styles: await this.styles.styles(), locale, catalogueCategories: await this.styles.categories(),
         existingSuggestions: dto.existingSuggestions !== false,
+        ...(seatingGroupsEnabled() && dto.seatingIntent ? { seatingIntent: dto.seatingIntent } : {}),
+        ...(moveItemIds ? { moveItemIds } : {}),
+        ...(moveItemIds && moveReferenceItemId ? { moveReferenceItemId } : {}),
         curtainLayersEnabled: this.config.get('CURTAIN_LAYERS_ENABLED'),
         finalChecks: async (scene) => {
           await this.designs.assertProductRules(room, scene, stored);
@@ -159,6 +204,24 @@ export class AiProposeService {
     } finally {
       await lease.release();
     }
+  }
+
+  /** AI-24: receipt-only recovery; no body, photos, generation, lease or quota charge on this path. */
+  async proposalReceipt(userId: string, designId: string, requestKey: string): Promise<ProposalResponse> {
+    await this.designs.owned(userId, designId);
+    if (!/^[\x21-\x7e]{1,128}$/.test(requestKey))
+      throw new BadRequestException({ code: 'VALIDATION_FAILED', message: 'Invalid request key.' });
+    const receipt = await this.prisma.aiProposalReceipt.findUnique({
+      where: { userId_requestKey: { userId, requestKey } }, select: { id: true, proposalJson: true },
+    });
+    // The initial POST may still be in flight, or may never have arrived. Never replace it with a text-only proposal.
+    if (!receipt) throw new AiError('AI_BUSY');
+    const stored = StoredProposalSchema.parse(receipt.proposalJson);
+    if (stored.designId !== designId) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Proposal not found.' });
+    const ent = await this.entitlements.forUser(userId);
+    return ProposalResponseSchema.parse({
+      ...stored, proposalId: receipt.id, replayed: true, usage: { ...stored.usage, replayed: true }, allowance: { remaining: ent.aiAllowanceRemaining },
+    });
   }
 
   private async finalize(userId: string, identity: { requestKey: string; inputHash: string }, operationId: string, core: ProposalCore): Promise<ProposalResponse> {

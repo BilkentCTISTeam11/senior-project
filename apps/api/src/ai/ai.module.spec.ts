@@ -14,15 +14,21 @@ import { PrismaService } from '../prisma/prisma.service';
 import { DesignsService } from '../rooms/designs.service';
 import { RoomsModule } from '../rooms/rooms.module';
 import { RoomsService } from '../rooms/rooms.service';
+import { StorageService } from '../storage/storage.service';
+import { ListingDraftController } from './listing-draft/listing-draft.controller';
+import { ListingDraftService } from './listing-draft/listing-draft.service';
 import { SettingsService } from '../settings/settings.service';
 import { AiModule } from './ai.module';
 import { AiClient } from './ai.client';
+import { MemoryBudgetStore } from './ai-budget-memory-store';
+import { AI_BUDGET_STORE, AiBudgetReservations } from './ai-budget-reservations';
 import { AI_LEASE_STORE, AiLeaseService, type AiLeaseStore } from './ai-lease.service';
 import { AiUserThrottlerGuard } from './ai-throttle.guard';
 import { AiUsageService } from './ai-usage.service';
 import { AiUserLimitsService } from './ai-user-limits.service';
 import { CandidateQueryService } from './candidate-query.service';
 import { ProposalPipeline } from './propose/pipeline';
+import { PooledLayoutRunner } from './propose/solver-runner';
 import { AiAlternativesService } from './propose/alternatives.service';
 import { AiProposeController } from './propose/propose.controller';
 import { AiProposeService } from './propose/propose.service';
@@ -37,7 +43,7 @@ import { RoomDraftService } from './room-draft/room-draft.service';
  * RoomsService, ProductsService): their own graphs (BullMQ queues, storage, ...) are not what is under test.
  */
 const config = {
-  isTest: true, isProduction: false, get: () => false, redisUrl: 'redis://127.0.0.1:1',
+  isTest: true, isProduction: false, get: () => false, redisUrl: 'redis://127.0.0.1:1', aiSolver: { workers: 0, timeoutMs: 15_000 },
   ai: {
     model: 'claude-haiku-5-5', key: '', baseUrl: 'https://api.anthropic.com', monthlyBudgetMicroUsd: 20_000_000n, leaseTtlSeconds: 120,
     draftDailyLimit: 10,
@@ -52,9 +58,10 @@ const store: AiLeaseStore = { acquire: vi.fn(async () => true), renew: vi.fn(asy
   providers: [
     { provide: AppConfigService, useValue: config },
     { provide: PrismaService, useValue: prisma },
+    { provide: StorageService, useValue: { client: { send: vi.fn() }, bucket: 'test' } },
     { provide: EntitlementsService, useValue: entitlements },
   ],
-  exports: [AppConfigService, PrismaService, EntitlementsService],
+  exports: [AppConfigService, PrismaService, EntitlementsService, StorageService],
 })
 class GlobalFakes {}
 
@@ -86,14 +93,16 @@ describe('AiModule dependency graph (S6)', () => {
       .overrideModule(RoomsModule).useModule(RoomsStub)
       .overrideModule(CatalogModule).useModule(CatalogStub)
       .overrideProvider(AI_LEASE_STORE).useValue(store)
+      .overrideProvider(AI_BUDGET_STORE).useValue(new MemoryBudgetStore())
       .compile();
   });
-  afterAll(async () => { await moduleRef.close(); });
+  let closed = false;
+  afterAll(async () => { if (!closed) await moduleRef.close(); });
 
   it('resolves the propose service, its pipeline and every provider it needs', () => {
     for (const token of [
-      AiProposeService, ProposalPipeline, AiClient, AiUsageService, AiLeaseService, CandidateQueryService, AiUserLimitsService,
-      StyleVocabularyService, RoomDraftService, AiAlternativesService,
+      AiProposeService, ProposalPipeline, AiClient, AiUsageService, AiLeaseService, AiBudgetReservations, CandidateQueryService, AiUserLimitsService,
+      StyleVocabularyService, RoomDraftService, AiAlternativesService, ListingDraftService,
     ]) {
       expect(moduleRef.get(token, { strict: false }), String(token)).toBeDefined();
     }
@@ -104,9 +113,10 @@ describe('AiModule dependency graph (S6)', () => {
     expect(moduleRef.get(AiUserThrottlerGuard, { strict: false })).toBeInstanceOf(AiUserThrottlerGuard);
   });
 
-  it('resolves both AI controllers (AI-04 propose and AI-05 room draft)', () => {
+  it('resolves the proposal, room and vendor listing controllers', () => {
     expect(moduleRef.get(AiProposeController, { strict: false })).toBeInstanceOf(AiProposeController);
     expect(moduleRef.get(RoomDraftController, { strict: false })).toBeInstanceOf(RoomDraftController);
+    expect(moduleRef.get(ListingDraftController, { strict: false })).toBeInstanceOf(ListingDraftController);
   });
 
   it('exports AiUsageService (and the rest) to a controller outside the module: AdminCostsController resolves', () => {
@@ -120,5 +130,14 @@ describe('AiModule dependency graph (S6)', () => {
     expect(store.acquire).toHaveBeenCalledOnce();
     await lease.release();
     expect(store.release).toHaveBeenCalledOnce();
+  });
+
+  it('provides the solver runner from env AI_SOLVER_WORKERS (0 here = inline) and destroys it with the module (the Nest lifecycle reaches the factory instance)', async () => {
+    expect(moduleRef.get(PooledLayoutRunner, { strict: false }).workers).toBe(0);
+    const destroyed = vi.spyOn(PooledLayoutRunner.prototype, 'onModuleDestroy');
+    await moduleRef.close();
+    closed = true;
+    expect(destroyed).toHaveBeenCalledOnce();
+    destroyed.mockRestore();
   });
 });

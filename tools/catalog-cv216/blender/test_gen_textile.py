@@ -287,7 +287,7 @@ class GenerationTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.tmp = tempfile.mkdtemp(prefix="gen16g3a-")
-        env = dict(os.environ, PYTHONHASHSEED="0")
+        env = dict(os.environ, PYTHONHASHSEED="0", BLENDER_GPU="off")  # determinism is pinned on the CPU
         cls.dirs = []
         for run in ("a", "b"):
             out = os.path.join(cls.tmp, run)
@@ -507,7 +507,7 @@ class WholeSetTest(unittest.TestCase):
         cls.tmp = tempfile.mkdtemp(prefix="gen16g3a-all-")
         cmd = [BLENDER, "-b", "--factory-startup", "-P", str(HERE / "gen_textile.py"), "--", "--params", str(PARAMS), "--out", cls.tmp,
                "--allow-other-blender", "--no-render"]
-        res = subprocess.run(cmd, capture_output=True, text=True, env=dict(os.environ, PYTHONHASHSEED="0"))
+        res = subprocess.run(cmd, capture_output=True, text=True, env=dict(os.environ, PYTHONHASHSEED="0", BLENDER_GPU="off"))  # determinism is pinned on the CPU
         if res.returncode != 0:
             raise RuntimeError(res.stdout[-2000:] + res.stderr[-2000:])
 
@@ -552,7 +552,7 @@ class GuardTest(unittest.TestCase):
 
     def run_gen(self, out, *extra, env=None):
         cmd = [BLENDER, "-b", "--factory-startup", "-P", str(HERE / "gen_textile.py"), "--", "--params", str(PARAMS), "--out", out, "--only", self.ID, *extra]
-        return subprocess.run(cmd, capture_output=True, text=True, env=dict(os.environ, **(env or {})))
+        return subprocess.run(cmd, capture_output=True, text=True, env=dict(os.environ, **{"BLENDER_GPU": "off", **(env or {})}))  # determinism is pinned on the CPU
 
     def test_strict_path_refuses_unpinned_blender(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -565,7 +565,7 @@ class GuardTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             cmd = [BLENDER, "-b", "--factory-startup", "-P", str(HERE / "gen_textile.py"), "--", "--params", str(PARAMS), "--out", tmp, "--only", "perde-nope-1",
                    "--allow-other-blender", "--no-render"]
-            res = subprocess.run(cmd, capture_output=True, text=True, env=dict(os.environ, PYTHONHASHSEED="0"))
+            res = subprocess.run(cmd, capture_output=True, text=True, env=dict(os.environ, PYTHONHASHSEED="0", BLENDER_GPU="off"))  # determinism is pinned on the CPU
             self.assertNotEqual(res.returncode, 0)
             self.assertIn("unknown assetId", res.stdout + res.stderr)
 

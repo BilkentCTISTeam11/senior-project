@@ -1,6 +1,16 @@
 # Caddy: automatic TLS, static web client, reverse proxy to the API (Tech Stack §17).
 # DOMAIN is provided by the compose environment (e.g. keyif.example.com or localhost).
 
+# SEO-02: the SPA shell exactly as the catch-all serves it, for the server-rendered pages' fallbacks.
+(spa_shell) {
+	root * /srv/web
+	rewrite * /index.html
+	file_server {
+		status 200
+	}
+	header Cache-Control "public, max-age=0, must-revalidate"
+}
+
 {$DOMAIN:localhost} {
 	encode zstd gzip
 
@@ -10,6 +20,41 @@
 	}
 	handle /docs* {
 		reverse_proxy api:3000
+	}
+
+	# SEO-01: crawl policy and sitemap come from the API (SEO_INDEXING decides; off until launch).
+	handle /robots.txt {
+		rewrite * /api/v1/seo/robots.txt
+		reverse_proxy api:3000
+	}
+	handle /sitemap.xml {
+		rewrite * /api/v1/seo/sitemap.xml
+		reverse_proxy api:3000
+	}
+
+	# SEO-02: product and vendor store pages come from the API (the SPA's index.html with the page's head and a content
+	# block React replaces). Anything but the API's own HTML (5xx, a JSON 4xx such as 429) and an unreachable API
+	# (handle_errors below) serve the plain SPA; an unknown slug is the API's HTML 404. Same as infra/Caddyfile.tunnel.
+	@seoPage path_regexp seoPage ^/(p|v)/[^/]+/?$
+	handle @seoPage {
+		rewrite * /api/v1/seo/pages{path}
+		reverse_proxy api:3000 {
+			# A hung API must not hang the page: after 5 s the error route below serves the SPA.
+			transport http {
+				response_header_timeout 5s
+			}
+			@seoServerError status 5xx
+			handle_response @seoServerError {
+				import spa_shell
+			}
+			@seoJsonError {
+				status 4xx
+				header Content-Type application/json*
+			}
+			handle_response @seoJsonError {
+				import spa_shell
+			}
+		}
 	}
 
 	# Everything else is the SPA; unknown paths fall back to index.html for the client router.
@@ -22,9 +67,25 @@
 		header @assets Cache-Control "public, max-age=31536000, immutable"
 	}
 
+	# SEO-02: the API is down or unreachable (a proxy error, not a response): a product or vendor page still gets the SPA.
+	handle_errors {
+		@seoPageError expression `{http.request.orig_uri.path}.matches("^/(p|v)/[^/]+/?$")`
+		handle @seoPageError {
+			import spa_shell
+		}
+	}
+
 	header {
 		X-Content-Type-Options nosniff
 		Referrer-Policy strict-origin-when-cross-origin
 		X-Frame-Options SAMEORIGIN
 	}
+}
+
+# SEO-02: the API fetches the SPA shell from here (SEO_SPA_INDEX_URL, default http://web/index.html) inside the Docker
+# network; the public site above only answers its own DOMAIN over HTTPS. Plain HTTP, only the public index.html.
+http://web {
+	root * /srv/web
+	rewrite * /index.html
+	file_server
 }

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { AiError } from '../ai.errors';
 import { FakeAi, FakeUsage, World, uuid } from '../propose/__fixtures__/world';
 import { inlineLayoutRunner, ProposalPipeline } from '../propose/pipeline';
@@ -262,5 +262,28 @@ describe('AI-17: AI_EVAL_MAX_NEW_ITEMS', () => {
     expect(evalMaxNewItems('50')).toBe(50);
     for (const bad of ['0', '51', '15.5', 'abc', '-1']) expect(() => evalMaxNewItems(bad)).toThrow(/AI_EVAL_MAX_NEW_ITEMS/);
     expect(MAX_NEW_ITEMS).toBe(evalMaxNewItems(process.env.AI_EVAL_MAX_NEW_ITEMS));
+  });
+});
+
+
+describe('AI-24 eval privacy', () => {
+  it('bypasses every brief cache operation and never serializes/hashes photo messages', async () => {
+    const usage = new FakeUsage();
+    const real = new FakeAi(usage, happy());
+    const cache = { get: vi.fn(), set: vi.fn() };
+    const keyParts = { briefId: 'photo', templateKey: 'living-room', repeat: 1, styles: ['modern'], model: usage.model, priceBand: { min: 30_000, max: 90_000 }, maxNewItems: 15 };
+    const ai = new ReplayAi({ real, cache, keyParts, replayBrief: true, stopAtSelection: false });
+    const image = { type: 'image' as const, source: { type: 'base64' as const, mediaType: 'image/jpeg', data: 'private' } };
+    Object.defineProperty(image.source, 'data', { get: () => { throw new Error('Photo data must not be read by the eval hash/cache'); } });
+    const request = {
+      feature: 'brief' as const, userId: 'u1', operationId: 'photo-request', lease, signal: new AbortController().signal,
+      systemPrefix: 'prefix', schema: {}, messages: [{ role: 'user' as const, content: [image] }], effort: 'low' as const, maxTokens: 4096,
+      parse: (value: unknown) => value,
+    };
+    expect(() => briefCacheKey(keyParts, request)).toThrow('Photo briefs cannot be cached');
+    await expect(ai.generate(request)).resolves.toHaveProperty('data');
+    expect(cache.get).not.toHaveBeenCalled(); expect(cache.set).not.toHaveBeenCalled();
+    expect(ai.briefSource).toBe('live');
+    expect(real.calls).toHaveLength(1);
   });
 });

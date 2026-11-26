@@ -131,6 +131,18 @@ describe('AccountDeletionService.request', () => {
     for (const c of ['message.updateMany', 'tenantAccessLog.updateMany', 'productQuestion.updateMany', 'inquiryThread.updateMany', 'designShare.deleteMany']) expect(h.calls).toContain(c);
   });
 
+  it('AI-30 O8: deletes the user\'s AI chat conversations (messages cascade) in the content step, once', async () => {
+    verifyPassword.mockResolvedValue(true);
+    const h = harness();
+    await h.service.request(USER, 'pw', NOW);
+    expect(h.calls.filter((c) => c === 'aiConversation.deleteMany')).toHaveLength(1);
+    expect(idx(h.calls, 'aiConversation.deleteMany')).toBeLessThan(idx(h.calls, 'room.updateMany'));
+    expect(idx(h.calls, 'aiConversation.deleteMany')).toBeGreaterThan(idx(h.calls, 'purge'));
+    const resumed = harness({ marks: { sessionsRevokedAt: NOW, dataPurgedAt: NOW, contentRemovedAt: NOW } });
+    await resumed.service.request(USER, 'pw', NOW);
+    expect(resumed.calls).not.toContain('aiConversation.deleteMany');
+  });
+
   it('the content step soft-deletes the rooms and clears their detection summary in the same write (M9-4 P3)', async () => {
     verifyPassword.mockResolvedValue(true);
     const h = harness();

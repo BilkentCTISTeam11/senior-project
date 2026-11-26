@@ -605,3 +605,22 @@ it('W4: the toggle drops only the last of several windows', async () => {
   expect(offsets).toContain('50');
   expect(offsets).not.toContain('230');
 });
+
+
+it('preserves separate outward balcony and inward normal door swings when applying and saving an AI draft', async () => {
+  const response = rectDraft();
+  response.draft.body.openings = [
+    { wallIndex: 0, type: 'DOOR', width: 0.9, height: 2.1, sillHeight: 0, offset: 1, swing: 'OUTWARD_LEFT' },
+    { wallIndex: 2, type: 'DOOR', width: 0.9, height: 2.1, sillHeight: 0, offset: 1, swing: 'INWARD_LEFT' },
+  ];
+  routes['POST /rooms/ai/draft'] = () => json(response);
+  routes['POST /rooms/rect'] = () => json({ id: 'room-1', name: 'Salon' }, 201);
+  routes['POST /designs'] = () => json({ id: 'design-1' }, 201);
+  await mount();
+  await askAi('6x7 living room, two doors, one for balcony opens outwards and one for normal door inward left, one normal window');
+  expect(calls('POST /rooms/rect')).toHaveLength(0);
+  await click(buttonByText('Kaydet ve düzenleyiciyi aç'));
+  await flush();
+  const body = JSON.parse(String(calls('POST /rooms/rect')[0]![1]!.body));
+  expect(body.openings.map((o: { swing: string }) => o.swing)).toEqual(['OUTWARD_LEFT', 'INWARD_LEFT']);
+});
