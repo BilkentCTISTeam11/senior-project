@@ -5347,9 +5347,9 @@
       },
       "title": "Dolap",
       "shape": {
-        "straight": "Düz hat",
-        "L": "L hat",
-        "U": "U hat"
+        "straight": "Tek duvar",
+        "L": "L köşe",
+        "U": "U köşe"
       },
       "unavailable": "Dolap aracı şu an kullanılamıyor.",
       "card": {
@@ -5482,6 +5482,64 @@
         "excluded": "Genel toplam dolap tahminini içermez.",
         "total": "Dolap toplamı",
         "totalSr": "Dolap toplamı yaklaşık {{low}} ile {{high}} lira arası, KDV dahil, tahmini"
+      },
+      "flow": {
+        "stepsLabel": "Adımlar",
+        "stepBack": "{{name}} adımına dön",
+        "step": {
+          "wall": "Duvar",
+          "type": "Tür ve ölçü",
+          "interior": "İç düzen",
+          "look": "Görünüm"
+        },
+        "wallTitle": "Dolabın duracağı duvarı seç",
+        "legendShort": "Kapı ve pencereler işaretli",
+        "legendToggle": "İşaretlerin anlamı",
+        "interiorTitle": "İçini nasıl kullanacaksın?",
+        "interiorLater": "Sonra her bölmeyi tek tek değiştirebilirsin.",
+        "interiorFixed": "Bu ünite hazır düzenle gelir; sonra değiştirebilirsin.",
+        "presetsLabel": "İç düzen",
+        "fit": "{{m}} m duvara {{count}} bölüm",
+        "heightResolved": "Yükseklik: {{cm}} cm",
+        "lookTitle": "Kapak, kulp ve gövde",
+        "summary": "{{type}} · {{m}} m × {{cm}} cm · {{interior}}",
+        "presetSkipped": "{{count}} bölümde bu düzen olmadı; standart bırakıldı.",
+        "preset": {
+          "standard": {
+            "wardrobe": {
+              "name": "Askı + çekmece",
+              "use": "Günlük kullanım"
+            },
+            "other": {
+              "name": "Standart",
+              "use": "Hazır düzen"
+            }
+          },
+          "longHang": {
+            "name": "Uzun askı",
+            "use": "Mont, elbise"
+          },
+          "doubleHang": {
+            "name": "Çift askı",
+            "use": "Gömlek, pantolon"
+          },
+          "drawersHang": {
+            "name": "Çekmeceli",
+            "use": "Katlanan giysi ve iç çamaşırı"
+          },
+          "shelves": {
+            "name": "Raflı",
+            "use": "Katlanan giysi"
+          },
+          "bookcase": {
+            "name": "Kitaplık",
+            "use": "Kitap ve obje"
+          },
+          "bookcaseDoors": {
+            "name": "Alt kapaklı kitaplık",
+            "use": "Altta kapalı dolap"
+          }
+        }
       }
     },
     "kitchen": {

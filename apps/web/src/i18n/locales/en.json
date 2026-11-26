@@ -5354,9 +5354,9 @@
       },
       "title": "Storage",
       "shape": {
-        "straight": "Straight run",
-        "L": "L-shaped run",
-        "U": "U-shaped run"
+        "straight": "Single wall",
+        "L": "L corner",
+        "U": "U corner"
       },
       "unavailable": "The storage tool is unavailable right now.",
       "card": {
@@ -5489,6 +5489,64 @@
         "excluded": "The grand total does not include the storage estimate.",
         "total": "Storage total",
         "totalSr": "Storage total about {{low}} to {{high}} lira, VAT included, estimate"
+      },
+      "flow": {
+        "stepsLabel": "Steps",
+        "stepBack": "Back to {{name}}",
+        "step": {
+          "wall": "Wall",
+          "type": "Type & size",
+          "interior": "Interior",
+          "look": "Look"
+        },
+        "wallTitle": "Pick the wall for the wardrobe",
+        "legendShort": "Doors and windows are marked",
+        "legendToggle": "What the marks mean",
+        "interiorTitle": "How will you use the inside?",
+        "interiorLater": "You can change each section later.",
+        "interiorFixed": "This unit comes with a ready layout; you can change it later.",
+        "presetsLabel": "Interior",
+        "fit": "{{count}} sections on a {{m}} m wall",
+        "heightResolved": "Height: {{cm}} cm",
+        "lookTitle": "Door, handle and body",
+        "summary": "{{type}} · {{m}} m × {{cm}} cm · {{interior}}",
+        "presetSkipped": "{{count}} section(s) could not take this layout; left standard.",
+        "preset": {
+          "standard": {
+            "wardrobe": {
+              "name": "Hanging + drawers",
+              "use": "Everyday"
+            },
+            "other": {
+              "name": "Standard",
+              "use": "Ready layout"
+            }
+          },
+          "longHang": {
+            "name": "Long hanging",
+            "use": "Coats, dresses"
+          },
+          "doubleHang": {
+            "name": "Double hanging",
+            "use": "Shirts, trousers"
+          },
+          "drawersHang": {
+            "name": "With drawers",
+            "use": "Folded clothes and underwear"
+          },
+          "shelves": {
+            "name": "Shelves",
+            "use": "Folded clothes"
+          },
+          "bookcase": {
+            "name": "Bookcase",
+            "use": "Books and objects"
+          },
+          "bookcaseDoors": {
+            "name": "Bookcase with lower doors",
+            "use": "Closed storage below"
+          }
+        }
       }
     },
     "kitchen": {
