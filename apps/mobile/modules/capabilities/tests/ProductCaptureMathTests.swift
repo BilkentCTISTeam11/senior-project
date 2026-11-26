@@ -439,6 +439,7 @@ do {
   }
   check(!(line ?? "").contains("siyah") && !(line ?? "").contains("vendor-user"), "no free text, no owner")
   check(productDiagnosticsLine(event: "selfie", fields: [:], at: at) == nil, "unknown event")
+  check(parse(productDiagnosticsLine(event: "prompt", fields: ["step": "closeup_detail:oak_veneer"], at: at))["step"] == nil, "an unknown part is dropped")
   check(productDiagnosticsLine(event: "end", fields: ["event": "start", "t": "x"], at: at).map(parse)?["event"] as? String == "end", "event not overridden")
 
   // JS's lines are refused whole on any key or value outside its whitelist, over the field count or the size cap.

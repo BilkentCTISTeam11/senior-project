@@ -336,6 +336,7 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate {
   private let retryButton = UIButton(type: .system)
   private var appliedButtonLayout: ProductCaptureButtonLayout?
   private var contentSizeObserver: NSObjectProtocol?
+  private var deactivateObserver: NSObjectProtocol?
   /// ARKit stopped the session (an interruption, or the app in the background) or failed: JS's lines wait until it is back.
   private var interrupted = false
   private var failedCode: String?
@@ -523,6 +524,13 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate {
     ) { [weak self] _ in
       MainActor.assumeIsolated { self?.sessionPaused(reason: "background") }
     }
+    // Before the app leaves the foreground (and iOS may end it there), the world map is saved beside the draft, so a
+    // resume relocalises into the same world frame as before (what the old background ending did).
+    deactivateObserver = NotificationCenter.default.addObserver(
+      forName: UIScene.willDeactivateNotification, object: scene, queue: .main
+    ) { [weak self] _ in
+      MainActor.assumeIsolated { self?.saveWorldMap() }
+    }
     previousIdleTimerDisabled = UIApplication.shared.isIdleTimerDisabled
     UIApplication.shared.isIdleTimerDisabled = true
     log("start", ["resumed": segment > 0, "segment": segment, "frameCount": frames.count, "declaredSet": header.declared != nil])
@@ -546,6 +554,23 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate {
   }
 
   // MARK: - Interruptions and failures (§19): pause with a line, never end
+
+  /// With frames stored, ARKit's current world map is written beside the draft (best effort; the session may already
+  /// refuse it).
+  private func saveWorldMap() {
+    guard !ended, !frames.isEmpty else { return }
+    sceneView.session.getCurrentWorldMap { [weak self] map, _ in
+      guard let data = map.flatMap({ try? NSKeyedArchiver.archivedData(withRootObject: $0, requiringSecureCoding: true) }) else { return }
+      DispatchQueue.main.async {
+        MainActor.assumeIsolated {
+          guard let self, !self.ended else { return }
+          self.worldMapData = data
+          let folder = self.folder
+          self.queue.async { try? ProductDepthCaptureStore.writeWorldMap(in: folder, data) }
+        }
+      }
+    }
+  }
 
   /// An ARKit interruption or the app in the background: the line says so; JS's lines wait (no signals arrive).
   private func sessionPaused(reason: String) {
@@ -583,7 +608,8 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate {
     interrupted = false
     retryButton.isHidden = true
     // The world frame starts again: what was found in it goes, and later stills are the next session number (the
-    // draft's `segments`), as after a resume.
+    // draft's `segments`). A resumed capture relocalises to its saved map; a new one has no map, so its stills before
+    // and after the retry are NOT in one world frame (§19.2; the server only reads `segment`, it does not align them).
     if !frames.isEmpty { segment += 1 }
     floorY = nil; floorClassified = false; seed = nil; box = nil; boxSource = nil; placement = nil; placementAt = nil; sharpness = nil
     visionMisses = 0; lastPose = nil; lastSignalAt = 0; lastVisionAt = 0
@@ -724,7 +750,10 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate {
     guard !ended else { return }
     let point = gesture.location(in: sceneView)
     guard let query = sceneView.raycastQuery(from: point, allowing: .estimatedPlane, alignment: .any),
-      let hit = sceneView.session.raycast(query).first else { return }
+      let hit = sceneView.session.raycast(query).first else {
+      log("tap", ["seedSet": false, "floorFound": floorY != nil])
+      return
+    }
     seed = productCaptureVector(hit.worldTransform)
     // A new product: its box is found again, with its front towards the camera.
     box = nil; boxSource = nil; placement = nil; placementAt = nil; visionMisses = 0
@@ -815,7 +844,7 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate {
     if let data = worldMapData { try? ProductDepthCaptureStore.writeWorldMap(in: folder, data) }
     let written = productCaptureDraft(header, frames: frames, segments: segment + 1)
       .map { (try? ProductDepthCaptureStore.writeDraft(in: folder, $0)) != nil } ?? false
-    let onDisk = written || FileManager.default.fileExists(atPath: folder.appendingPathComponent("draft.json").path)
+    let onDisk = written || ProductDepthCaptureStore.hasDraft(in: folder)
     release(discard: false)
     guard onDisk else { complete(.failure("STORAGE_FAILED")); return }
     complete(.finished(["status": "paused", "captureId": captureId, "frameCount": frames.count, "endReason": written ? reason : "storage"]))
@@ -844,6 +873,8 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate {
     sceneObserver = nil
     if let observer = contentSizeObserver { NotificationCenter.default.removeObserver(observer) }
     contentSizeObserver = nil
+    if let observer = deactivateObserver { NotificationCenter.default.removeObserver(observer) }
+    deactivateObserver = nil
     if let previous = previousIdleTimerDisabled { UIApplication.shared.isIdleTimerDisabled = previous }
     previousIdleTimerDisabled = nil
     release(discard: !hasDraft)
@@ -989,14 +1020,17 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate {
     if let count = result.instanceCount { vision["instanceCount"] = count }
     if let reason = lastTracking.reason { vision["trackingReason"] = reason }
     if let placement = result.placement { vision["maskCoverage"] = placement.coverage; vision["maskMargin"] = placement.margin }
-    log("vision", vision)
+    // The seed filter's numbers on every pass, also when it left too few points for a box.
+    var filter: [String: Any] = [:]
+    if result.pointsBefore > 0 || result.radius != nil { filter["pointsBefore"] = result.pointsBefore; filter["pointsAfter"] = result.pointsAfter }
+    if let radius = result.radius { filter["radius"] = radius }
+    if let centre = result.centre { filter["centreX"] = centre.x; filter["centreZ"] = centre.y }
+    log("vision", vision.merging(filter) { $1 })
     guard let found = result.box else { return }
-    var fields: [String: Any] = ["pointsBefore": result.pointsBefore, "pointsAfter": result.pointsAfter, "boxWidth": found.size.width,
-                                 "boxDepth": found.size.depth, "boxHeight": found.size.height, "boxSource": "depth", "floorY": found.floorY,
-                                 "liveTolerance": ProductCaptureMathLimits.liveDeclaredTolerance,
+    var fields: [String: Any] = ["boxWidth": found.size.width, "boxDepth": found.size.depth, "boxHeight": found.size.height, "boxSource": "depth",
+                                 "floorY": found.floorY, "liveTolerance": ProductCaptureMathLimits.liveDeclaredTolerance,
                                  "resultTolerance": ProductCaptureMathLimits.declaredTolerance]
-    if let radius = result.radius { fields["radius"] = radius }
-    if let centre = result.centre { fields["centreX"] = centre.x; fields["centreZ"] = centre.y }
+    fields.merge(filter) { $1 }
     if let declared = header.declared {
       let d = productCaptureDeclaredDifference(measured: found.size, declared: declared, tolerance: ProductCaptureMathLimits.liveDeclaredTolerance)
       fields.merge(["declaredWidth": declared.width, "declaredDepth": declared.depth, "declaredHeight": declared.height,

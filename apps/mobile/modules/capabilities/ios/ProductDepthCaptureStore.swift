@@ -409,6 +409,12 @@ struct ProductDepthCaptureStore {
 
   static func readWorldMap(in folder: URL) -> Data? { try? Data(contentsOf: folder.appendingPathComponent("world.map")) }
 
+  /// Whether the folder holds a draft on disk (OC-12 §19: a capture whose draft could not be rewritten still resumes
+  /// from the last one written).
+  static func hasDraft(in folder: URL) -> Bool {
+    FileManager.default.fileExists(atPath: folder.appendingPathComponent("draft.json").path)
+  }
+
   /// After the manifest: the draft and the world map go.
   /// At the finish: the draft goes. OC-12 S7 (the one request): the world map stays, on the phone only and for the
   /// capture's own life (deleted with it, at the latest by the 14-day prune), so one more still can be taken later in the

@@ -162,6 +162,13 @@ class RoomCropGuardTests(unittest.TestCase):
         for token in ('import ARKit', 'import UIKit', 'import Vision', 'FileManager', 'sceneDepth', 'print(', 'NSLog', 'Logger'):
             self.assertNotIn(token, maths, token)
         swift = {p.name: p.read_text(encoding='utf-8') for p in IOS.glob('*.swift')}
+        # OC-12 §19: the test build's diagnostics file holds whitelisted numbers and words only (no image, depth, owner or
+        # free text), and only the guided capture writes it.
+        diagnostics = swift['ProductDepthDiagnostics.swift']
+        for token in ('import ARKit', 'import UIKit', 'import Vision', 'CVPixelBuffer', 'sceneDepth', 'ownerKey', 'userId', 'print(', 'NSLog', 'os_log', 'Logger'):
+            self.assertNotIn(token, diagnostics, token)
+        self.assertEqual(sorted(n for n, t in swift.items() if 'ProductDepthDiagnostics(' in t or 'ProductDepthDiagnostics.standard' in t),
+                         ['ProductDepthCapture.swift', 'ProductDepthDiagnostics.swift'])
         self.assertEqual(sorted(n for n, t in swift.items() if 'VNGenerateForegroundInstanceMaskRequest' in t), ['ProductDepthCapture.swift'])
         self.assertEqual(sorted(n for n, t in swift.items() if 'captureHighResolutionFrame' in t), ['ProductDepthCapture.swift'])
         self.assertEqual(product.count('session.captureHighResolutionFrame'), 1)

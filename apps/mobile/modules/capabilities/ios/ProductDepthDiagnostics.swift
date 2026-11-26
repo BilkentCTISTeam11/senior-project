@@ -5,8 +5,9 @@ import Foundation
 // host appends one JSON line per event to Documents/ProductDepthDiagnostics/<yyyy-MM-dd>.jsonl (UTC date). The folder is
 // apart from the capture folders, so it survives a discarded capture, is excluded from backup and keeps at most 7 days
 // (pruned when a capture starts).
-// What a line may hold is fixed here: an event from `events`, keys from `schema`, and for each key a number, a flag or
-// a word from a closed list. NO images, NO depth, NO owner key or user id, NO free text from the user (a typed material
+// What a line may hold is fixed here: an event from `events`, keys from `schema`, and for each key a number, a flag, a
+// word from a closed list, a plan step id (a target and a template part id) or a code (an upper-case word of at most
+// 32 characters). NO images, NO depth, NO owner key or user id, NO free text from the user (a typed material
 // hint can never pass: no key takes free words). JS appends its own decision lines (the prompt key and the shutter state)
 // through `appendJS`, which refuses any key outside `jsKeys` and any line over `maxJSBytes`. Host-tested
 // (tests/ProductCaptureMathTests.swift).
@@ -35,6 +36,9 @@ enum ProductDiagnosticsVocabulary {
                                      "back", "closer", "right", "left", "higher", "lower", "tilt_up", "tilt_down", "pan_left", "pan_right",
                                      "reframe", "steady", "hold", "capturing", "stored", "complete", "still_failed", "press_shutter"]
   static let shutterPhases: Set<String> = ["ready", "holding", "capturing", "stored"]
+  /// The templates' material part ids (apps/mobile/src/objectCapture/shotPlan.ts `MATERIAL_PARTS`), the only parts a
+  /// step id may name.
+  static let partIds: Set<String> = ["frame", "seat", "back", "body", "door", "plinth"]
   static let recordChecks: Set<String> = ["index", "segment", "target", "part", "imageSize", "depth", "mask", "intrinsics", "transform",
                                           "sharpness", "timestamp", "light", "exposure"]
   static let schema: [String: ProductDiagnosticsKind] = [
@@ -79,11 +83,11 @@ func productDiagnosticsValue(_ value: Any, kind: ProductDiagnosticsKind) -> Any?
     guard let s = value as? String, s.range(of: "^[A-Z][A-Z0-9_]{0,31}\\z", options: .regularExpression) != nil else { return nil }
     return s
   case .step:
-    // A plan step's id: a target, or a material close-up's `target:part` (the template's part ids, never the hint).
+    // A plan step's id: a target, or a material close-up's `target:part` (a template part id, never the hint).
     guard let s = value as? String else { return nil }
     let pieces = s.split(separator: ":", omittingEmptySubsequences: false).map(String.init)
     guard (1...2).contains(pieces.count), pieces[0] == "manual" || ProductCaptureVocabulary.plannedTargets.contains(pieces[0]),
-      pieces.count == 1 || ProductCaptureVocabulary.isPart(pieces[1]) else { return nil }
+      pieces.count == 1 || ProductDiagnosticsVocabulary.partIds.contains(pieces[1]) else { return nil }
     return s
   case .word(let words):
     guard let s = value as? String, words.contains(s) else { return nil }
