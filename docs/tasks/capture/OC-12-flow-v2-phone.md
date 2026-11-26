@@ -22,8 +22,9 @@ Thresholds marked *assumption* are set by the device tests (D6).
 - A pan that starts within 32 pt of a handle moves that end along its own line. The end goes to the line's point nearest the
   finger's ray, from `unprojectPoint` at depths 0 and 1. The length is clamped to 5 cm–3× the measured length and rounded to
   1 mm.
-- The lines start at a typed size when there is one, else at the measured size. They follow the re-found box until the
-  vendor first drags an end; after that they stay where they are.
+- The lines start at the measured (LiDAR) size, always (device test 2). A typed size is shown beside each label as a
+  reference only ("G 38,0 cm (formda 50,0)"), never applied. They follow the re-found box until the vendor first drags an
+  end; after that they stay where they are.
 
 **The buttons.** "Yeniden ölç" and "Doğru" are a row above the two §19 rows. Their title size is the rows' size, lowered
 only when the longer labels need it (`productCaptureRowFontSize`, host-tested at 320 pt and AX5).
@@ -31,7 +32,8 @@ only when the longer labels need it (`productCaptureRowFontSize`, host-tested at
 **"Doğru".**
 - The lengths become `header.declared`, with `sizeConfirmed = true`, and the lines go.
 - JS gets `{action: "sizeConfirmed", size}`. Signals then carry `measure: "confirmed"` and `box.source: "confirmed"`.
-- From then on, the box in use is the live box re-sized to the confirmed size about its own footprint centre.
+- From then on, the box in use is locked (device test 2): the lines' box with the confirmed lengths, frozen in the world
+  frame. The live box is only used for framing and is logged.
 - The manifest's `box.source` is `"confirmed"`, and the draft keeps `sizeConfirmed` for a resume.
 
 **"Yeniden ölç".** Clears the box. The next box puts the lines up again.
@@ -203,7 +205,8 @@ reader keeps the two flags when they are booleans.
   (device build). Only the pure maths and the CoreImage crop run on the host.
 - The lines follow the live box until the first drag. If Vision's box jitters, the lines jitter until the vendor touches a
   handle.
-- After "Doğru" the box in use is the live box re-sized about its own footprint centre, not about the lines' corner.
+- After a resume, "Tekrar dene" or a new tap, the confirmed size is locked onto the first live box found, re-sized about
+  that box's footprint centre. It is not anchored at the lines' corner, because the lines are not up then.
 - A resumed capture's per-still AI judgements are not stored, so its earlier stills count by the offline part rule only.
 - A draft left by "Fotoğrafla tara" stays in the list until the vendor deletes it; resuming it asks for the template again.
 - A capture capped before its template was confirmed is not measured (its manifest says `templateConfirmed: false`).
@@ -222,3 +225,101 @@ reader keeps the two flags when they are booleans.
    How often a still has no mask (`code: NO_MASK` lines) and so goes without the AI.
 5. "Tekrar dene" mid-capture: the box is found again and the size window starts again (no finish on old-world boxes).
 6. "Fotoğrafla tara" leaves a paused draft in the list, with its stills.
+
+## Device test 2 (2026-11-26)
+
+Source: the owner's diagnostics file `2026-11-26.jsonl`, 1119 lines, no images. The phone build was HEAD 90869518.
+
+### Evidence
+
+- **R1, the AI.** All three `ai` lines (one recognise, two guide) are `code: NETWORK` after 18–35 ms. The API log has no
+  `/product-captures/ai`, `/skeleton` or `/submit` request. Auth refresh, `vendor/me` and `users/me` do arrive.
+- **R2, the box after "Doğru".** The confirm was at 20:47:50, 0.50×0.60×1.01 m. After it, the `box` lines (the live box,
+  `boxSource: "depth"`) keep changing: width×depth 0.38×0.51 → 0.10×0.34 → 0.44×0.23 → 0.33×0.09 → 0.81×0.30 m. The height
+  stays about 0.96 m, the centre moves about 0.15 m, and `disagrees: true` throughout. Of the 125 prompts, 28 were right,
+  24 back, 20 closer and 19 left: the direction flipped back and forth. The owner pressed the shutter by hand in the end.
+- **R3, the measure lines.** The two `measure start` boxes were 0.46×0.34×0.69 m and 0.38×0.50×0.97 m. Both confirms were
+  exactly the form's 50×60×101 cm, and the file has no `drag` line. So the lines started at the typed size and were
+  confirmed untouched. The vendor did not drag them to the form's size.
+
+### Causes
+
+- **R1 (fact, from the installed source).**
+  - `expo` 57.0.26 `src/winter/runtime.native.ts` replaces the global `fetch` with `expo/fetch`. The exception is when
+    `EXPO_PUBLIC_USE_RN_FETCH` is `1` or `true`. It is not set in `app.config`; `.env` was not read.
+  - The app loads that runtime: `expo-router/entry` → `renderRootComponent` → `expo` → `Expo.fx` → `winter`.
+  - `expo/fetch`'s `convertFormDataAsync` throws `Unsupported FormDataPart implementation` on a React Native `{uri, name,
+    type}` part. Its comment says so: "`uri` is not supported for React Native's FormData". The jest test calls that very
+    function.
+  - `captureAi.ts` and `skeletonRequest.ts` used the global `fetch` with such parts, so every call rejected before
+    sending. The uploads that work (`upload.ts`, `evidenceUpload.ts`) use XMLHttpRequest.
+- **R2.** After "Doğru" the box in use was the live box re-sized about its own centre and turn. The azimuth, the distance
+  target and the coverage poses all followed the live box's jumps. On top of that, the gates had no margin, so a pose at a
+  tolerance edge flipped the prompt.
+- **R3.** `productCaptureMeasureStart` preferred the typed size.
+
+### Changes
+
+1. **XMLHttpRequest for the guided capture's POSTs** (`xhrPost.ts`).
+   - It sets open, timeout and the Authorization header. It does not set a Content-Type, so React Native supplies the
+     boundary.
+   - Text fields go first, then the `{uri, name, type}` files.
+   - It handles onload, onerror, ontimeout and onabort. Our own deadline (5 s, 4 s or 60 s) settles TIMEOUT and then
+     aborts.
+   - It is used by the AI calls (`captureAi.ts`) and by `requestSkeleton`, `requestSkeletonResult` and `submitCapture`. The
+     parsers, codes and contracts are unchanged; an abort that is not our deadline reads NETWORK.
+   - Errors carry a `detail` for the diagnostics:
+     - a network error: the native error text;
+     - a timeout: `deadline N ms`;
+     - an HTTP error: `HTTP <status>`.
+   - The detail is one line of at most 120 characters, with `<url>` and `<token>` put in place of a URL or a bearer token.
+     It never holds a body. The host checks it again (`.detail` kind).
+   - The `ai` line adds `status` and `detail`. The skeleton and submit requests write `event: "request"` lines. These go
+     to the last capture's day file once the host has closed, only when that capture had diagnostics.
+2. **The box is locked at "Doğru"** (`ProductCaptureBoxLock`, host-tested with the replayed jumps).
+   - The lock is the lines' box with the confirmed lengths: their corner, their turn and their floor.
+   - It is used for the signals' `box` (with `source: "confirmed"`), pose and aim, for the stills' box centre and for the
+     manifest's `box`.
+   - The live box goes to Vision and the mask, and is sent as `liveBox`. The host also sends `camera`, the world position.
+   - Native logs: `measure` with `measureAction: "lock"`, and the `box` line with the live and the locked centres.
+   - JS keeps its own copy. It locks the first box after the confirm and poses the camera against it from `camera`, so a
+     host that still sent a jumping `box` would be steady too. The lock ends when the host reports no box (a new tap,
+     "Tekrar dene"); the next box is then locked with the confirmed size.
+3. **Hysteresis** (`guidance.ts`).
+   - A pose gate enters at its tolerance and leaves only past a margin:
+     - azimuth and elevation enter at ±10° and leave at ±15°;
+     - distance enters at ±10 cm and leaves at ±20 cm;
+     - a close-up's band widens by 5 cm a side.
+   - A direction prompt shows for at least 1.5 s before another direction replaces it. Anything else is shown at once:
+     `hold`, a precondition, or the shutter's own keys.
+   - Prompt lines now carry `azimuth`, `elevation`, `distance`, `targetAzimuth`, `targetElevation`, `targetDistance` and
+     `why`.
+4. **The 20 s fallback.**
+   - The count runs only while the vendor is being directed. It pauses while the tracking or the light fails, while there
+     is no box, while the measure lines are up or a question is asked, and while a still or a guide answer is out.
+   - After 20 s of that, the line says "…: buradan çek". The pose gates are waived, and the auto-shutter fires once the
+     framing, aim and sharpness pass; a manual press works as always.
+   - The still counts only for what its pose shows. Its request then goes after the other missing ones (`tried`), so the
+     loop moves on. If everything left has been tried, it repeats until the 24-still cap.
+5. **Reasoned prompts.**
+   - The line's first clause says why the target is asked: "Sağ yan henüz yok", "Arka görünmedi", "Kolçak yakın plan eksik",
+     "Önden başlıyoruz", "Ölçü için bir görünüm daha" or "Son kare sayılmadı".
+   - The sentences are tr/en, held under `objectCapture.guided.why.*` and `prompts.shoot_here`.
+6. **R3.**
+   - The lines always start at the LiDAR box. The form's size, when typed, is shown beside each length as `(formda 50,0)`
+     (`native.measureTyped`).
+   - Exception: when the depth finds no box, the three-miss fallback box is the typed size, so the lines start there. It is
+     then the only measure there is.
+
+### What the next test should look at
+
+1. After "Doğru": the `measure lock` line. Then check that the prompt lines' `azimuth` and `distance` change only as the
+   phone moves, and that they never jump while it is still.
+2. The `ai` lines are `ok: true` with `ms` and `usd`. Failures show `status` and `detail`, and the API log shows
+   `/product-captures/ai`. The `request` lines are there for the skeleton and the submit.
+3. How often "buradan çek" comes, and for which side. Its still's `why` and the next request.
+4. Whether 1.5 s of hold and ±15°/±20 cm feel calm without making the vendor overshoot.
+5. Whether the measure lines start on the LiDAR box with the form's size beside them, and whether a drag then sets the
+   confirmed size.
+6. The live box's yaw is not logged (the replay's turns are an *assumption*). If the lock looks wrong, add it to the `box`
+   line.
