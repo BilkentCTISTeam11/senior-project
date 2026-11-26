@@ -29,6 +29,8 @@ const ALLOWED: [string, string, string, number?][] = [
   // CV3-09h: the storage tool reads a member's template (module type, revisions, line carcass), never an item size (the size is its config's).
   ["apps/web/src/editor/KitchenModulePicker.tsx", "const memberType = member ? templates.get(member.productId)?.moduleType : undefined;", "the replaced member's module type: which line's cards the picker lists (no item size)"],
   ["apps/web/src/editor/storage.ts", "const entry = templates.get(i.productId);", "a member's template for the ceiling-fit check (the size read is its config)"],
+  ["apps/web/src/editor/storage.ts", "const entry = templates.get(productId);", "a planned member's template for the creation preset (CV3-09m 09m1); no item size"],
+  ["apps/web/src/editor/storage.ts", "const entry = templates.get(m.productId);", "a planned member's template for the creation preset and its cards (CV3-09m 09m1); no item size", 2],
   ["apps/web/src/editor/storage.ts", "const entry = templates.get(item.productId)!;", "a member's template for the run's declared choices (no item size)"],
   ["apps/web/src/editor/storage.ts", "const entry = templates.get(item.productId);", "a member's template for the run-wide reducer (the size read is its config)"],
   ["apps/web/src/editor/storage.ts", "const t = templates.get(i.productId)?.moduleType;", "a member's module type: storage or not (no item size)", 2],
