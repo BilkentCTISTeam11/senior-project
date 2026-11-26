@@ -5352,15 +5352,16 @@
         "more": "Daha fazla",
         "zoneTitleWords": "{{kind}} · {{cm}} cm",
         "bayPos": {
-          "left": "Sol",
-          "middle": "Orta",
-          "right": "Sağ"
+          "left": "Sol sütun",
+          "middle": "Orta sütun",
+          "right": "Sağ sütun"
         },
         "bayNumber": "{{n}}. sütun",
         "applyToBay": "Bu sütuna hazır düzen",
         "cell": {
           "count": "{{kind}} ×{{n}}"
-        }
+        },
+        "heightWrite": "Yüksekliği yaz"
       },
       "title": "Dolap",
       "shape": {
@@ -5589,7 +5590,9 @@
         "addSection": "Bölüm ekle",
         "removeSection": "Bu bölümü sil",
         "heightNowBox": "Şu an {{cm}} cm, üstte {{box}} cm üst kutu",
-        "scopeLook": "Kapak, kulp ve gövde"
+        "scopeLook": "Kapak, kulp ve gövde",
+        "sizeAllHint": "Yükseklik ve derinlik tüm bölümler için Tümü'nden değişir.",
+        "edit": "Düzenle"
       }
     },
     "kitchen": {

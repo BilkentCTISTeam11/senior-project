@@ -276,7 +276,7 @@ export function ModuleTypeSection({ id, data, onResult }: { id: string; data: Mo
 export function KitchenModuleSheet({ id, extra }: { id: string; extra?: ReactNode }) {
   const { t } = useTranslation();
   const data = useModuleData(id);
-  const { scene, templates, products, item, entry, payload, l, member, config, optionReasons, runId } = data;
+  const { products, item, entry, payload, l, member, config, optionReasons } = data;
   const close = () => useEditorStore.getState().openKitchenModule(null);
   const [notice, setNotice] = useState<string | null>(null);
   const ids = useId();
@@ -295,7 +295,7 @@ export function KitchenModuleSheet({ id, extra }: { id: string; extra?: ReactNod
   const s = () => useEditorStore.getState();
   const resize = (size: { width?: number; height?: number; depth?: number }, coalesce = false) => report(s().resizeModule(id, size, { coalesce }));
   const configure = (patch: ModuleConfigPatch, coalesce = false) => report(s().setModuleConfig(id, patch, { coalesce }));
-  const { width: wr, height: hr, depth: dr } = payload.params;
+  const { height: hr, depth: dr } = payload.params;
   const optionLabel = (key: string, v: string | number | boolean) => t(`editor.kitchen.optionValue.${key}.${String(v)}`, { defaultValue: String(v) });
   const types = moduleTypesOf(data);
 

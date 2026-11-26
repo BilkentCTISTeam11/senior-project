@@ -5359,15 +5359,16 @@
         "more": "More",
         "zoneTitleWords": "{{kind}} · {{cm}} cm",
         "bayPos": {
-          "left": "Left",
-          "middle": "Middle",
-          "right": "Right"
+          "left": "Left column",
+          "middle": "Middle column",
+          "right": "Right column"
         },
         "bayNumber": "Column {{n}}",
         "applyToBay": "Ready layout for this column",
         "cell": {
           "count": "{{kind}} ×{{n}}"
-        }
+        },
+        "heightWrite": "Type the height"
       },
       "title": "Storage",
       "shape": {
@@ -5596,7 +5597,9 @@
         "addSection": "Add section",
         "removeSection": "Delete this section",
         "heightNowBox": "Now {{cm}} cm, with a {{box}} cm top box above",
-        "scopeLook": "Door, handle and body"
+        "scopeLook": "Door, handle and body",
+        "sizeAllHint": "Height and depth change for every section from All.",
+        "edit": "Edit"
       }
     },
     "kitchen": {
