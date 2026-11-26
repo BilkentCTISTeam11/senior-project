@@ -149,11 +149,15 @@ private final class ProductCaptureVisionInput: @unchecked Sendable {
   let target: SIMD3<Double>?
   let floorY: Double?
   let previousYaw: Double?
+  /// The tapped point and the typed size: the instance's points are kept near the product (§19).
+  let seed: SIMD3<Double>?
+  let declared: ProductCaptureSize?
 
   init(image: CVPixelBuffer, imageSize: CGSize, intrinsics: [Double], depth: RoomDepthMap?, depthIntrinsics: [Double], transform: [Double],
-       camera: SIMD3<Double>, target: SIMD3<Double>?, floorY: Double?, previousYaw: Double?) {
+       camera: SIMD3<Double>, target: SIMD3<Double>?, floorY: Double?, previousYaw: Double?, seed: SIMD3<Double>?, declared: ProductCaptureSize?) {
     self.image = image; self.imageSize = imageSize; self.intrinsics = intrinsics; self.depth = depth; self.depthIntrinsics = depthIntrinsics
     self.transform = transform; self.camera = camera; self.target = target; self.floorY = floorY; self.previousYaw = previousYaw
+    self.seed = seed; self.declared = declared
   }
 }
 
@@ -210,10 +214,10 @@ private final class ProductCaptureStill: @unchecked Sendable {
     self.light = light; self.exposure = exposure; self.boxCentre = boxCentre
   }
 
-  /// Encodes and writes the still's files; nil when anything fails.
-  func write(to folder: URL, context: CIContext) -> ProductCaptureFrameRecord? {
+  /// The JPEG at a long edge of at most `maxEdge`, and its size; nil when it cannot be made.
+  private func jpeg(maxEdge: CGFloat, context: CIContext) -> (data: Data, width: Int, height: Int)? {
     let sourceWidth = CVPixelBufferGetWidth(image), sourceHeight = CVPixelBufferGetHeight(image)
-    let size = productDepthImageSize(width: sourceWidth, height: sourceHeight)
+    let size = productDepthImageSize(width: sourceWidth, height: sourceHeight, maxEdge: maxEdge)
     guard size.width > 0, size.height > 0, let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
     var picture = CIImage(cvPixelBuffer: image)
     if size.width != sourceWidth || size.height != sourceHeight {
@@ -222,10 +226,19 @@ private final class ProductCaptureStill: @unchecked Sendable {
         .cropped(to: CGRect(x: 0, y: 0, width: size.width, height: size.height))
     }
     let quality = CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String)
-    guard let jpeg = context.jpegRepresentation(of: picture, colorSpace: space, options: [quality: ProductDepthLimits.jpegQuality])
-    else { return nil }
+    guard let data = context.jpegRepresentation(of: picture, colorSpace: space, options: [quality: ProductDepthLimits.jpegQuality]) else { return nil }
+    return (data, size.width, size.height)
+  }
+
+  /// Encodes and writes the still's files. A JPEG that cannot be made at the full edge is tried once at
+  /// `fallbackImageEdge` (§19); the failure says which step failed (and, for an invalid record, which check).
+  func write(to folder: URL, context: CIContext) -> Result<ProductCaptureStillWritten, ProductCaptureStillError> {
+    let sourceWidth = CVPixelBufferGetWidth(image), sourceHeight = CVPixelBufferGetHeight(image)
+    guard sourceWidth > 0, sourceHeight > 0 else { return .failure(.encode) }
+    guard let encoded = autoreleasepool(invoking: { jpeg(maxEdge: ProductDepthLimits.maxImageEdge, context: context) })
+      ?? autoreleasepool(invoking: { jpeg(maxEdge: ProductDepthLimits.fallbackImageEdge, context: context) }) else { return .failure(.encode) }
     let source = imageSize.width > 0 ? imageSize : CGSize(width: sourceWidth, height: sourceHeight)
-    let intrinsicsWritten = productDepthIntrinsics(intrinsics, from: source, to: size.width, size.height)
+    let intrinsicsWritten = productDepthIntrinsics(intrinsics, from: source, to: encoded.width, encoded.height)
     // The mask: Vision on the still, the instance under the box centre projected with the still's own camera.
     var mask: (mask: [UInt8], width: Int, height: Int)?
     if let centre = boxCentre, let instances = productCaptureInstances(image),
@@ -242,14 +255,22 @@ private final class ProductCaptureStill: @unchecked Sendable {
                                 timestamp: depthTimestamp, hasConfidence: $0.confidence != nil)
     }
     let record = ProductCaptureFrameRecord(index: index, segment: segment, role: request.role, target: request.target, part: request.part,
-      imageWidth: size.width, imageHeight: size.height, highResolution: highResolution, depth: depthRecord, maskWidth: mask?.width,
+      imageWidth: encoded.width, imageHeight: encoded.height, highResolution: highResolution, depth: depthRecord, maskWidth: mask?.width,
       maskHeight: mask?.height, intrinsics: intrinsicsWritten, transform: transform, light: light, exposure: exposure,
       sharpness: productCaptureSharpness(image) ?? 0, timestamp: timestamp, auto: request.auto)
-    guard record.isValid,
-      (try? ProductDepthCaptureStore.writeFrame(in: folder, index: index, jpeg: jpeg, depth: depth?.depth, confidence: depth?.confidence,
-                                                mask: mask?.mask)) != nil else { return nil }
-    return record
+    if let reason = record.invalidReason { return .failure(.invalid(reason)) }
+    do {
+      try ProductDepthCaptureStore.writeFrame(in: folder, index: index, jpeg: encoded.data, depth: depth?.depth, confidence: depth?.confidence,
+                                              mask: mask?.mask)
+    } catch { return .failure(.write) }
+    return .success(ProductCaptureStillWritten(record: record, jpegEdge: max(encoded.width, encoded.height)))
   }
+}
+
+/// A stored still: its record and the long edge its JPEG was written at.
+struct ProductCaptureStillWritten {
+  let record: ProductCaptureFrameRecord
+  let jpegEdge: Int
 }
 
 private enum ProductDepthEnd {
@@ -500,23 +521,32 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate {
       highResolution: still != nil, imageSize: frame.camera.imageResolution, intrinsics: frame.camera.intrinsics,
       transform: productDepthColumnMajor(frame.camera.transform), timestamp: frame.timestamp, depth: depth, depthIntrinsics: depthIntrinsics,
       depthTransform: productDepthColumnMajor(depthFrame.camera.transform), depthTimestamp: depthFrame.timestamp,
-      light: frame.lightEstimate.map { (Double($0.ambientIntensity), Double($0.ambientColorTemperature)) },
-      exposure: (Double(frame.camera.exposureDuration), Double(frame.camera.exposureOffset)), boxCentre: box.map(productCaptureBoxCentre))
+      // §19: a light estimate or exposure that says nothing (0 on a high-resolution still) is kept as null, never a failed frame.
+      light: frame.lightEstimate.flatMap { productCaptureLightRecord(ambientIntensity: Double($0.ambientIntensity), colorTemperature: Double($0.ambientColorTemperature)) },
+      exposure: productCaptureExposureRecord(durationS: Double(frame.camera.exposureDuration), offsetEV: Double(frame.camera.exposureOffset)),
+      boxCentre: box.map(productCaptureBoxCentre))
     let folder = self.folder, context = self.context
     queue.async {
-      let record = autoreleasepool { input.write(to: folder, context: context) }
+      let written = autoreleasepool { input.write(to: folder, context: context) }
       DispatchQueue.main.async {
-        MainActor.assumeIsolated { self.stillWritten(record, completion: completion) }
+        MainActor.assumeIsolated { self.stillWritten(written, completion: completion) }
       }
     }
   }
 
-  private func stillWritten(_ record: ProductCaptureFrameRecord?, completion: (Result<[String: Any], ProductCaptureStillError>) -> Void) {
+  /// A failed still (any reason) never ends the capture (§19): the session stays, nothing stored is discarded, the
+  /// shutter is usable again and JS shows the reason's code on the line.
+  private func stillWritten(_ written: Result<ProductCaptureStillWritten, ProductCaptureStillError>,
+                            completion: (Result<[String: Any], ProductCaptureStillError>) -> Void) {
     capturing = false
-    guard let record else {
-      completion(.failure(.storage))
-      if !ended { end(.storage) }
+    let record: ProductCaptureFrameRecord
+    switch written {
+    case .failure(let error):
+      updateControls()
+      completion(.failure(error))
       return
+    case .success(let stored):
+      record = stored.record
     }
     frames.append(record.json)
     persistDraft()
@@ -706,8 +736,11 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate {
         signals["aim"] = ["pitch": aim.pitch, "yaw": aim.yaw]
       }
       if let declared = header.declared, boxSource == "depth" {
-        let d = productCaptureDeclaredDifference(measured: box.size, declared: declared)
-        signals["declaredDifference"] = ["width": d.width, "depth": d.depth, "height": d.height, "disagrees": d.disagrees]
+        // The live question's own tolerance (§19); the server card keeps the 3 % rule.
+        let tolerance = ProductCaptureMathLimits.liveDeclaredTolerance
+        let d = productCaptureDeclaredDifference(measured: box.size, declared: declared, tolerance: tolerance)
+        signals["declaredDifference"] = ["width": d.width, "depth": d.depth, "height": d.height, "disagrees": d.disagrees,
+                                         "tolerance": tolerance, "declared": declared.json]
       }
     }
     if trackingNormal != (tracking.state == "normal") {
@@ -725,7 +758,7 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate {
       intrinsics: productDepthIntrinsics(frame.camera.intrinsics, from: imageSize, to: Int(imageSize.width), Int(imageSize.height)),
       depth: depth, depthIntrinsics: depth.map { productDepthIntrinsics(frame.camera.intrinsics, from: imageSize, to: $0.width, $0.height) } ?? [],
       transform: productDepthColumnMajor(frame.camera.transform), camera: productCaptureVector(frame.camera.transform),
-      target: box.map(productCaptureBoxCentre) ?? seed, floorY: floorY, previousYaw: box?.yaw)
+      target: box.map(productCaptureBoxCentre) ?? seed, floorY: floorY, previousYaw: box?.yaw, seed: seed, declared: header.declared)
     visionBusy = true
     let timestamp = frame.timestamp
     visionQueue.async {
@@ -743,7 +776,9 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate {
         if let depth = input.depth, let floorY = input.floorY {
           let points = productCaptureInstancePoints(depth, instances: instances, label: label, intrinsics: input.depthIntrinsics,
                                                     transform: input.transform)
-          box = productCaptureBox(points: points, floorY: floorY, viewer: input.camera, previousYaw: input.previousYaw)
+          // §19: only the points near the tapped product (a merged neighbour, a step or the wall behind grew the box).
+          let near = input.seed.map { productCaptureNearSeed(points, seed: $0, floorY: floorY, declared: input.declared).points } ?? points
+          box = productCaptureBox(points: near, floorY: floorY, viewer: input.camera, previousYaw: input.previousYaw)
         }
         return ProductCaptureVisionResult(box: box, placement: placement, sharpness: sharpness)
       }
@@ -787,16 +822,22 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate {
 }
 
 enum ProductCaptureStillError: Error {
-  case busy, notReady, full, storage, invalidArgument
+  /// `encode`: no JPEG at either edge; `invalid`: the record failed a check (named); `write`: the files did not write.
+  case busy, notReady, full, invalidArgument, encode, write
+  case invalid(String)
   var code: String {
     switch self {
     case .busy: return "BUSY"
     case .notReady: return "NOT_READY"
     case .full: return "FULL"
-    case .storage: return "STORAGE_FAILED"
     case .invalidArgument: return "INVALID_ARGUMENT"
+    case .encode: return "STILL_ENCODE_FAILED"
+    case .invalid: return "STILL_INVALID"
+    case .write: return "STILL_WRITE_FAILED"
     }
   }
+  /// The record's failed check (`ProductCaptureFrameRecord.invalidReason`), for the diagnostics line.
+  var check: String? { if case .invalid(let reason) = self { return reason } else { return nil } }
 }
 
 /// Bridge lifecycle for startProductDepthCapture, as HomeCapturePresenter: camera authorisation, scene activation,

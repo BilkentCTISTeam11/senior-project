@@ -28,6 +28,8 @@ enum ProductDepthLimits {
   static let minFreeBytes: Int64 = 500 * 1024 * 1024
   /// A 12 MP still (4032 x 3024) is kept whole: thin parts' thickness comes from its silhouette (S5c).
   static let maxImageEdge: CGFloat = 4096
+  /// OC-12 §19: a still whose JPEG could not be made at `maxImageEdge` is tried once more at this long edge.
+  static let fallbackImageEdge: CGFloat = 3024
   static let jpegQuality: CGFloat = 0.9
   /// The stored product mask's long edge (UInt8, 0 or 255), aligned with the whole image.
   static let maxMaskEdge = 512
@@ -160,6 +162,19 @@ struct ProductCaptureDepthRecord {
   }
 }
 
+/// OC-12 §19 (device test 1): a still's ARKit light estimate as the record keeps it, nil when it says nothing (a
+/// high-resolution still can carry a colour temperature of 0). Optional metadata never fails a frame.
+func productCaptureLightRecord(ambientIntensity: Double, colorTemperature: Double) -> (ambientIntensity: Double, colorTemperature: Double)? {
+  ambientIntensity.isFinite && ambientIntensity >= 0 && colorTemperature.isFinite && colorTemperature > 0
+    ? (ambientIntensity, colorTemperature) : nil
+}
+
+/// The still's exposure as the record keeps it, nil when the duration is not a positive number (it can be 0 on a
+/// high-resolution still).
+func productCaptureExposureRecord(durationS: Double, offsetEV: Double) -> (durationS: Double, offsetEV: Double)? {
+  durationS.isFinite && durationS > 0 && offsetEV.isFinite ? (durationS, offsetEV) : nil
+}
+
 /// One stored frame, numbers only. `intrinsics` are in the written JPEG's pixels; `transform` is the still's
 /// camera-to-world matrix (`ARFrame.camera.transform`), column-major.
 struct ProductCaptureFrameRecord {
@@ -185,19 +200,27 @@ struct ProductCaptureFrameRecord {
   let timestamp: Double
   let auto: Bool
 
-  var isValid: Bool {
-    guard productDepthStem(index) != nil, segment >= 0, role == "view" || role == "closeup",
+  var isValid: Bool { invalidReason == nil }
+
+  /// OC-12 §19: the first check the record fails (a fixed word, for the diagnostics line), nil when it is valid.
+  var invalidReason: String? {
+    guard productDepthStem(index) != nil else { return "index" }
+    guard segment >= 0 else { return "segment" }
+    guard role == "view" || role == "closeup",
       target == "manual" || (role == "view" && ProductCaptureVocabulary.viewTargets.contains(target))
-        || (role == "closeup" && ProductCaptureVocabulary.closeupTargets.contains(target)),
-      part.map(ProductCaptureVocabulary.isPart) ?? true,
-      (1...8192).contains(imageWidth), (1...8192).contains(imageHeight),
-      depth?.isValid ?? true,
-      (maskWidth == nil) == (maskHeight == nil), maskWidth.map({ (1...8192).contains($0) }) ?? true, maskHeight.map({ (1...8192).contains($0) }) ?? true,
-      intrinsics.count == 4, transform.count == 16, (intrinsics + transform).allSatisfy({ $0.isFinite }), intrinsics[0] > 0, intrinsics[1] > 0,
-      sharpness.isFinite, sharpness >= 0, timestamp.isFinite, timestamp >= 0 else { return false }
-    if let light, !(light.ambientIntensity.isFinite && light.ambientIntensity >= 0 && light.colorTemperature.isFinite && light.colorTemperature > 0) { return false }
-    if let exposure, !(exposure.durationS.isFinite && exposure.durationS > 0 && exposure.offsetEV.isFinite) { return false }
-    return true
+        || (role == "closeup" && ProductCaptureVocabulary.closeupTargets.contains(target)) else { return "target" }
+    guard part.map(ProductCaptureVocabulary.isPart) ?? true else { return "part" }
+    guard (1...8192).contains(imageWidth), (1...8192).contains(imageHeight) else { return "imageSize" }
+    guard depth?.isValid ?? true else { return "depth" }
+    guard (maskWidth == nil) == (maskHeight == nil), maskWidth.map({ (1...8192).contains($0) }) ?? true,
+      maskHeight.map({ (1...8192).contains($0) }) ?? true else { return "mask" }
+    guard intrinsics.count == 4, intrinsics.allSatisfy({ $0.isFinite }), intrinsics[0] > 0, intrinsics[1] > 0 else { return "intrinsics" }
+    guard transform.count == 16, transform.allSatisfy({ $0.isFinite }) else { return "transform" }
+    guard sharpness.isFinite, sharpness >= 0 else { return "sharpness" }
+    guard timestamp.isFinite, timestamp >= 0 else { return "timestamp" }
+    if let light, productCaptureLightRecord(ambientIntensity: light.ambientIntensity, colorTemperature: light.colorTemperature) == nil { return "light" }
+    if let exposure, productCaptureExposureRecord(durationS: exposure.durationS, offsetEV: exposure.offsetEV) == nil { return "exposure" }
+    return nil
   }
 
   var json: [String: Any] {

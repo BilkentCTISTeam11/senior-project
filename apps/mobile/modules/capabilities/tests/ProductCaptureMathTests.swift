@@ -149,10 +149,71 @@ do {
   check(!close.disagrees && near(close.width, 0.02), "2 % agrees")
   check(productCaptureDeclaredDifference(measured: ProductCaptureSize(width: 0.5, depth: 0.5, height: 0.83), declared: declared).disagrees, "3.75 % disagrees")
 
+  // The live question's own tolerance (§19): 8 % agrees, 12 % does not; the 3 % rule is the default (the server card).
+  let soft = ProductCaptureSize(width: 0.54, depth: 0.5, height: 0.8)
+  check(productCaptureDeclaredDifference(measured: soft, declared: declared).disagrees, "8 % disagrees at 3 %")
+  check(!productCaptureDeclaredDifference(measured: soft, declared: declared, tolerance: ProductCaptureMathLimits.liveDeclaredTolerance).disagrees,
+        "8 % agrees live")
+  check(productCaptureDeclaredDifference(measured: ProductCaptureSize(width: 0.56, depth: 0.5, height: 0.8), declared: declared,
+                                         tolerance: ProductCaptureMathLimits.liveDeclaredTolerance).disagrees, "12 % disagrees live")
+
   let plane: [UInt8] = (0..<(8 * 6)).map { UInt8($0 % 8 * 30) }
   let grey = plane.withUnsafeBufferPointer { productCaptureGrey($0, width: 6, height: 6, bytesPerRow: 8, maxEdge: 3) }!
   check(grey.width == 3 && grey.height == 3 && grey.grey[0] == 0 && grey.grey[1] == 60, "grey \(grey)")
   check(plane.withUnsafeBufferPointer { productCaptureGrey($0, width: 9, height: 6, bytesPerRow: 8, maxEdge: 3) } == nil, "short rows")
+}
+
+// MARK: - §19 device test 1: a crowded room (the seed-neighbourhood filter)
+
+do {
+  // A brown armchair 80 x 85 x 100 cm facing the camera (+z), on the floor at y = 0, in a narrow room: a neighbouring
+  // chair 0.5 m to its right, a loose cushion on the seat sticking 4 cm out at the front, a rug 0.8 cm high under and
+  // around it, and a step behind it. Vision's instance under the tap holds all of them (the merged instance), and the
+  // mask's edge takes a strip of the wall behind.
+  let floorY = 0.0
+  let armchair = ProductCaptureSize(width: 0.8, depth: 0.85, height: 1.0)
+  var points = boxPoints(centre: SIMD2(0, 0), size: armchair, yaw: 0, floorY: floorY)
+  // The neighbour: 0.5 m of gap from the armchair's right side (x = 0.4), a 50 x 50 x 90 cm chair.
+  points += boxPoints(centre: SIMD2(0.4 + 0.5 + 0.25, 0.05), size: ProductCaptureSize(width: 0.5, depth: 0.5, height: 0.9), yaw: 0, floorY: floorY)
+  // The cushion on the seat (45 cm high), 60 x 60 x 15 cm, its front 4 cm past the armchair's front.
+  for i in 0...12 { for j in 0...12 {
+    points.append(SIMD3(-0.3 + 0.6 * Double(i) / 12, 0.45 + 0.15, 0.425 + 0.04 - 0.6 * Double(j) / 12))
+    points.append(SIMD3(-0.3 + 0.6 * Double(i) / 12, 0.45 + 0.15 * Double(j) / 12, 0.425 + 0.04))
+  } }
+  // The rug: 0.8 cm above the floor, 2.4 x 2 m.
+  for i in 0..<40 { for j in 0..<30 { points.append(SIMD3(-1.2 + Double(i) * 0.06, floorY + 0.008, -1 + Double(j) * 0.066)) } }
+  // The step behind: 1.6 m wide, 30 cm deep, 18 cm high, from z = -0.95.
+  points += boxPoints(centre: SIMD2(-0.2, -1.1), size: ProductCaptureSize(width: 1.6, depth: 0.3, height: 0.18), yaw: 0, floorY: floorY)
+  // The wall behind seen through the mask's edge: a strip 1.4 m back.
+  for i in 0..<30 { for j in 0..<10 { points.append(SIMD3(-0.6 + Double(i) * 0.04, 0.2 + Double(j) * 0.08, -1.4)) } }
+
+  let viewer = SIMD3(0.1, 1.3, 2.2)
+  let live = ProductCaptureMathLimits.liveDeclaredTolerance
+  guard let merged = productCaptureBox(points: points, floorY: floorY, viewer: viewer, previousYaw: nil) else { fatalError("FAIL: merged box") }
+  check(productCaptureDeclaredDifference(measured: merged.size, declared: armchair, tolerance: live).disagrees,
+        "before the filter the merged box disagrees even at 10 %: \(merged.size)")
+  check(merged.size.width > 1.2 || merged.size.depth > 1.2, "the merged box takes the neighbour or the step: \(merged.size)")
+  print("crowded room, merged instance: box \(merged.size)")
+
+  // Two taps: on the front face and on the seat (the near surface either way).
+  for seed in [SIMD3(0.05, 0.5, 0.425), SIMD3(-0.1, 0.6, 0.1)] {
+    let kept = productCaptureNearSeed(points, seed: seed, floorY: floorY, declared: armchair)
+    check(near(kept.radius, 0.6 * 0.85 + 0.15), "radius \(kept.radius)")
+    guard let box = productCaptureBox(points: kept.points, floorY: floorY, viewer: viewer, previousYaw: nil) else { fatalError("FAIL: filtered box") }
+    let d = productCaptureDeclaredDifference(measured: box.size, declared: armchair, tolerance: live)
+    check(!d.disagrees, "after the filter the box agrees within 10 % (seed \(seed)): \(box.size) \(d)")
+    print("crowded room, seed \(seed): \(points.count) -> \(kept.points.count) points, box \(box.size), difference \(d)")
+    check(kept.points.allSatisfy { $0.x < 0.9 && $0.z > -0.95 }, "neither the neighbour nor the step is kept (seed \(seed))")
+  }
+  // Without a typed size the radius is 1.2 m around the seed, and the centre is not pushed.
+  let loose = productCaptureNearSeed(points, seed: SIMD3(0, 0.5, 0.425), floorY: floorY, declared: nil)
+  check(loose.radius == ProductCaptureMathLimits.seedRadius && loose.centre == SIMD2(0, 0.425), "without a size: 1.2 m around the seed")
+  check(!loose.points.contains { $0.z < -1.3 }, "the wall strip is not kept without a size either")
+  // A neighbour merged into the instance never drags the centre more than half the typed longer side from the seed.
+  let crowded = points + (0..<4000).map { SIMD3(0.75 + Double($0 % 40) * 0.01, 0.5, 0.1 + Double($0 / 40) * 0.003) }
+  let dragged = productCaptureNearSeed(crowded, seed: SIMD3(0.05, 0.5, 0.425), floorY: floorY, declared: armchair)
+  check(simd_length(dragged.centre - SIMD2(0.05, 0.425)) <= 0.425 + 1e-9, "clamped centre \(dragged.centre)")
+  check(productCaptureNearSeed([], seed: SIMD3(0, 0, 0), floorY: 0, declared: armchair).points.isEmpty, "no points")
 }
 
 // MARK: - Manifest v2 records (the readers' fixture shape)
@@ -185,6 +246,28 @@ do {
   check((json["image"] as? [String: Any])?["source"] as? String == "high_resolution", "source")
   check((json["confidence"] as? [String: Any])?["file"] as? String == "000.conf" && (json["mask"] as? [String: Any])?["file"] as? String == "000.mask", "files")
   check((json["part"] is NSNull) && (json["depth"] as? [String: Any])?["timestamp"] as? Double == 81234.5, "part null, depth pose")
+  // §19: a high-resolution still's exposure 0 and colour temperature 0 are written as nulls, not a failed frame.
+  let zeroLight = productCaptureLightRecord(ambientIntensity: 812, colorTemperature: 0)
+  let zeroExposure = productCaptureExposureRecord(durationS: 0, offsetEV: 0)
+  check(zeroLight == nil && zeroExposure == nil, "zero metadata becomes nil")
+  check(productCaptureLightRecord(ambientIntensity: .nan, colorTemperature: 5000) == nil && productCaptureExposureRecord(durationS: 0.01, offsetEV: .infinity) == nil,
+        "non-finite metadata becomes nil")
+  check(productCaptureLightRecord(ambientIntensity: 812, colorTemperature: 4800)! == (812, 4800)
+    && productCaptureExposureRecord(durationS: 0.01, offsetEV: -0.5)! == (0.01, -0.5), "good metadata kept")
+  let zeroed = ProductCaptureFrameRecord(index: 0, segment: 0, role: "view", target: "front", part: nil, imageWidth: 4032, imageHeight: 3024,
+    highResolution: true, depth: nil, maskWidth: nil, maskHeight: nil, intrinsics: [3352.6, 3352.6, 2011.4, 1508.7], transform: pose,
+    light: zeroLight, exposure: zeroExposure, sharpness: 0, timestamp: 81234.52, auto: true)
+  check(zeroed.isValid && zeroed.invalidReason == nil, "the zeroed still is a valid frame")
+  check(zeroed.json["light"] is NSNull && zeroed.json["exposure"] is NSNull, "written with light and exposure null")
+  // Unsanitised zeros would fail the frame; the reason names the check.
+  let raw = ProductCaptureFrameRecord(index: 0, segment: 0, role: "view", target: "front", part: nil, imageWidth: 4032, imageHeight: 3024,
+    highResolution: true, depth: nil, maskWidth: nil, maskHeight: nil, intrinsics: [3352.6, 3352.6, 2011.4, 1508.7], transform: pose,
+    light: (812, 4800), exposure: (0, 0), sharpness: 0, timestamp: 81234.52, auto: true)
+  check(raw.invalidReason == "exposure", "reason \(raw.invalidReason ?? "nil")")
+  let badK = ProductCaptureFrameRecord(index: 0, segment: 0, role: "view", target: "front", part: nil, imageWidth: 4032, imageHeight: 3024,
+    highResolution: true, depth: nil, maskWidth: nil, maskHeight: nil, intrinsics: [0, 1, 0, 0], transform: pose,
+    light: nil, exposure: nil, sharpness: 0, timestamp: 1, auto: true)
+  check(badK.invalidReason == "intrinsics", "reason \(badK.invalidReason ?? "nil")")
   let closeupAsView = ProductCaptureFrameRecord(index: 1, segment: 0, role: "view", target: "closeup_detail", part: "seat", imageWidth: 10,
     imageHeight: 10, highResolution: false, depth: nil, maskWidth: nil, maskHeight: nil, intrinsics: [1, 1, 0, 0], transform: pose, light: nil,
     exposure: nil, sharpness: 0, timestamp: 0, auto: false)
@@ -326,6 +409,103 @@ do {
   catch { check((error as? ProductDepthStoreError) == .notFound, "no world map: \(error)") }
 } catch {
   check(false, "append test threw \(error)")
+}
+
+// MARK: - §19 the diagnostics lines (only whitelisted keys and closed values)
+
+do {
+  let at = Date(timeIntervalSince1970: 1_795_000_000)
+  let parse = { (line: String?) -> [String: Any] in
+    guard let line, let object = (try? JSONSerialization.jsonObject(with: Data(line.utf8))) as? [String: Any] else { return [:] }
+    return object
+  }
+  let allowed = Set(ProductDiagnosticsVocabulary.schema.keys).union(["event", "t"])
+  let line = productDiagnosticsLine(event: "box", fields: [
+    "boxWidth": 0.81234567, "disagrees": true, "tracking": "normal", "step": "closeup_detail:seat", "code": "STILL_INVALID", "check": "exposure",
+    // Not whitelisted: dropped.
+    "ownerKey": "vendor-user-1", "userId": "u1", "hint": "siyah deri", "image": [1, 2, 3], "depthMap": [0.5, 0.6],
+    // Whitelisted keys with free text or the wrong kind: dropped.
+    "prompt": "siyah deri", "shutter": "anything", "trackingReason": "because", "seedSet": 1, "frameCount": true, "label": Double.nan,
+    "target": "front; rm", "role": "VIEW",
+  ], at: at)
+  let object = parse(line)
+  check(line != nil && Set(object.keys).isSubset(of: allowed), "only whitelisted keys \(object.keys)")
+  check(object["event"] as? String == "box" && object["t"] as? String == "2026-11-18T11:06:40.000Z", "event and time \(object)")
+  check(object["boxWidth"] as? Double == 0.8123 && object["disagrees"] as? Bool == true && object["tracking"] as? String == "normal"
+    && object["step"] as? String == "closeup_detail:seat" && object["code"] as? String == "STILL_INVALID" && object["check"] as? String == "exposure",
+        "kept values \(object)")
+  for dropped in ["ownerKey", "userId", "hint", "image", "depthMap", "prompt", "shutter", "trackingReason", "seedSet", "frameCount", "label", "target", "role"] {
+    check(object[dropped] == nil, "\(dropped) dropped")
+  }
+  check(!(line ?? "").contains("siyah") && !(line ?? "").contains("vendor-user"), "no free text, no owner")
+  check(productDiagnosticsLine(event: "selfie", fields: [:], at: at) == nil, "unknown event")
+  check(productDiagnosticsLine(event: "end", fields: ["event": "start", "t": "x"], at: at).map(parse)?["event"] as? String == "end", "event not overridden")
+
+  // JS's lines are refused whole on any key or value outside its whitelist, over the field count or the size cap.
+  let js = parse(productDiagnosticsJSLine(["event": "prompt", "prompt": "size_check", "shutter": "ready", "step": "front"], at: at))
+  check(js["by"] as? String == "js" && js["prompt"] as? String == "size_check" && Set(js.keys) == ["event", "t", "by", "prompt", "shutter", "step"], "js line \(js)")
+  check(productDiagnosticsJSLine(["event": "stillFailed", "code": "STILL_WRITE_FAILED", "step": "side"], at: at) != nil, "js still failed")
+  for refused: [String: Any] in [
+    ["event": "prompt", "prompt": "hold", "line": "Önden: kıpırdama"], ["event": "prompt", "prompt": "Önden (siyah deri)"],
+    ["event": "box", "boxWidth": 1], ["prompt": "hold"], ["event": "prompt", "ownerKey": "u"], ["event": "prompt", "code": "lower case"],
+    ["event": "prompt", "prompt": "hold", "shutter": "ready", "step": "front", "code": "A", "by": "native"],
+  ] {
+    check(productDiagnosticsJSLine(refused, at: at) == nil, "refused \(refused)")
+  }
+
+  // The day files and the 7-day prune.
+  let now = Date(timeIntervalSince1970: 1_795_000_000)  // 2026-11-18 UTC
+  check(productDiagnosticsFileName(now) == "2026-11-18.jsonl", "file name \(productDiagnosticsFileName(now))")
+  check(!productDiagnosticsExpired("2026-11-12.jsonl", now: now) && productDiagnosticsExpired("2026-11-11.jsonl", now: now), "7 days kept")
+  check(!productDiagnosticsExpired("notes.txt", now: now) && !productDiagnosticsExpired("2026-11-01.jsonl.bak", now: now), "other names left")
+
+  let tmp = ProcessInfo.processInfo.environment["TMPDIR"] ?? ""
+  check(!tmp.isEmpty, "run with TMPDIR (inside the ignored ios/build-oc12)")
+  let folder = URL(fileURLWithPath: tmp).appendingPathComponent("diagnostics-\(UUID().uuidString)", isDirectory: true)
+  try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+  let diagnostics = ProductDepthDiagnostics(folder: folder)
+  diagnostics.append("start", ["resumed": false, "frameCount": 0], now: now)
+  diagnostics.append("end", ["endKind": "paused", "ownerKey": "x"], now: now)
+  check(diagnostics.appendJS(["event": "prompt", "prompt": "hold", "shutter": "holding"], now: now), "js appended")
+  check(!diagnostics.appendJS(["event": "prompt", "hint": "oak"], now: now), "js refused")
+  try? Data("old\n".utf8).write(to: folder.appendingPathComponent("2026-11-01.jsonl"))
+  diagnostics.flush()
+  let text = (try? String(contentsOf: folder.appendingPathComponent("2026-11-18.jsonl"), encoding: .utf8)) ?? ""
+  let lines = text.split(separator: "\n").map { parse(String($0)) }
+  check(lines.count == 3 && lines.map { $0["event"] as? String } == ["start", "end", "prompt"] && lines[1]["ownerKey"] == nil, "file lines \(text)")
+  diagnostics.prune(now: now)
+  check(!FileManager.default.fileExists(atPath: folder.appendingPathComponent("2026-11-01.jsonl").path)
+    && FileManager.default.fileExists(atPath: folder.appendingPathComponent("2026-11-18.jsonl").path), "pruned the old day only")
+  try? FileManager.default.removeItem(at: folder)
+}
+
+// MARK: - §19 the bottom buttons (two rows, one line each)
+
+do {
+  let tr = ["notShot": "Çekilmedi", "pause": "Ara ver", "cancel": "Vazgeç", "shutter": "Deklanşör", "finish": "Bitir"]
+  let en = ["notShot": "Not shot", "pause": "Pause", "cancel": "Cancel", "shutter": "Shutter", "finish": "Finish"]
+  for labels in [tr, en] {
+    check(labels.values.allSatisfy { $0.count <= ProductCaptureControlLimits.maxLabelLength }, "labels at most 10 characters")
+    // The narrowest phone (320 pt) at the largest accessibility size (AX5 body, 53 pt) and at the default size.
+    for (width, preferred) in [(320.0, 53.0), (320.0, 17.0), (393.0, 53.0), (440.0, 17.0)] {
+      let layout = productCaptureButtonLayout(width: width, preferredFontSize: preferred, labels: labels)
+      check(layout.rows.map { $0.map(\.key) } == [["notShot", "pause", "cancel"], ["shutter", "finish"]], "rows")
+      check(near(layout.rows[1][0].width, 2 * layout.rows[1][1].width), "the shutter is twice Bitir")
+      check(near(layout.rows[0].map(\.width).reduce(0, +) + 2 * ProductCaptureControlLimits.spacing, width - 2 * ProductCaptureControlLimits.sideMargin),
+            "the top row fills the width")
+      check(layout.fontSize <= preferred && layout.fontSize >= ProductCaptureControlLimits.minFontSize, "size \(layout.fontSize)")
+      for slot in layout.rows.joined() {
+        check(productCaptureButtonFits(labels[slot.key]!, slot: slot, fontSize: layout.fontSize), "\(labels[slot.key]!) fits at \(width) pt, \(preferred) pt")
+      }
+    }
+    // The default size stays 17 pt even at 320 pt: no label needs to shrink there.
+    check(productCaptureButtonLayout(width: 320, preferredFontSize: 17, labels: labels).fontSize == 17, "17 pt kept at 320 pt")
+  }
+  // A 10-character label still keeps 17 pt at 320 pt; a longer one makes the titles smaller.
+  let ten = tr.merging(["notShot": "Çekilmedii"]) { $1 }
+  check(productCaptureButtonLayout(width: 320, preferredFontSize: 17, labels: ten).fontSize == 17, "10 characters keep 17 pt")
+  check(productCaptureButtonLayout(width: 320, preferredFontSize: 17, labels: tr.merging(["notShot": "Çekilmedi diye"]) { $1 }).fontSize < 17,
+        "14 characters shrink")
 }
 
 print("ProductCaptureMathTests: OK")

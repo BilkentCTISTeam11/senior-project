@@ -18,8 +18,20 @@ enum ProductCaptureMathLimits {
   /// The box's extents are the 2nd-98th percentiles of the points, so a few stray pixels do not grow it.
   static let lowPercentile = 0.02
   static let highPercentile = 0.98
-  /// A measured size more than this share off the declared one is asked about at once (§12.1.3).
+  /// A measured size more than this share off the declared one is asked about at once (§12.1.3). The server's result
+  /// card keeps this 3 % rule; the live question uses `liveDeclaredTolerance`.
   static let declaredTolerance = 0.03
+  /// OC-12 §19 (device test 1): the live size question's tolerance. *Assumption* (D6): LiDAR (about ±1 cm), the mask's
+  /// edge and the 2nd-98th percentile extents (which alone take about 4 % off a side seen face-on) put a soft armchair's
+  /// live box well over 3 % off its typed size, so the question came at once; 10 % asks only about a real mismatch.
+  static let liveDeclaredTolerance = 0.10
+  /// OC-12 §19: the instance's points are kept within this horizontal radius of the product: 0.6 x the declared size's
+  /// longer side + 0.15 m with a typed size, else `seedRadius`. *Assumption* (D6).
+  static let seedRadiusShare = 0.6
+  static let seedRadiusMargin = 0.15
+  static let seedRadius = 1.2
+  /// Steps from the tapped point to the product's centre (`productCaptureNearSeed`).
+  static let seedCentrePasses = 3
 }
 
 /// The angle (radians) in [-pi, pi).
@@ -226,11 +238,57 @@ func productCaptureLabel(at point: (x: Double, y: Double), labels: [UInt8], widt
 }
 
 /// Per axis, the measured size's share off the declared one (|measured - declared| / declared), and whether any axis is
-/// more than 3 % off (§12.1.3).
-func productCaptureDeclaredDifference(measured: ProductCaptureSize, declared: ProductCaptureSize) -> (width: Double, depth: Double, height: Double, disagrees: Bool) {
+/// more than `tolerance` off (3 % by default, the server card's rule, §12.1.3; the live question passes
+/// `liveDeclaredTolerance`).
+func productCaptureDeclaredDifference(measured: ProductCaptureSize, declared: ProductCaptureSize,
+                                      tolerance: Double = ProductCaptureMathLimits.declaredTolerance) -> (width: Double, depth: Double, height: Double, disagrees: Bool) {
   let share = { (m: Double, d: Double) in abs(m - d) / d }
   let w = share(measured.width, declared.width), d = share(measured.depth, declared.depth), h = share(measured.height, declared.height)
-  return (w, d, h, [w, d, h].contains { $0 > ProductCaptureMathLimits.declaredTolerance })
+  return (w, d, h, [w, d, h].contains { $0 > tolerance })
+}
+
+/// OC-12 §19: the horizontal radius around the product that its points must fall in (see `seedRadiusShare`).
+func productCaptureSeedRadius(declared: ProductCaptureSize?) -> Double {
+  guard let declared, declared.isValid else { return ProductCaptureMathLimits.seedRadius }
+  return ProductCaptureMathLimits.seedRadiusShare * max(declared.width, declared.depth) + ProductCaptureMathLimits.seedRadiusMargin
+}
+
+/// The middle of a list's 2nd-98th percentile extent (nil when empty): the centre of the points' spread, which a dense
+/// front face does not hold back as a median would.
+private func productCaptureMidExtent(_ values: [Double]) -> Double? {
+  let sorted = values.sorted()
+  guard let lo = productCapturePercentile(sorted, ProductCaptureMathLimits.lowPercentile),
+    let hi = productCapturePercentile(sorted, ProductCaptureMathLimits.highPercentile) else { return nil }
+  return (lo + hi) / 2
+}
+
+/// OC-12 §19 (device test 1, a crowded room): Vision's instance under the tap can hold a neighbouring chair, a loose
+/// cushion, a rug's edge or a step, and the mask's edge pixels take the wall behind; all of them grew the box. Only the
+/// points near the product are kept: within `productCaptureSeedRadius` (horizontally) of its centre.
+/// - `seed` is the tapped point, on the product's near surface (its front, or its seat seen from above).
+/// - With a typed size the centre is found from the seed in `seedCentrePasses` steps (each the middle of the 2nd-98th
+///   percentile x and z extents of the points within the radius of the current centre), never more than half the typed
+///   longer side from the seed, so a merged neighbour cannot drag it away; without one the centre is the seed.
+/// Points up to `floorClearance` above `floorY` (the floor, a thin rug) go first, as in `productCaptureBox`, so they
+/// cannot hold the centre at the seed.
+func productCaptureNearSeed(_ points: [SIMD3<Double>], seed: SIMD3<Double>, floorY: Double,
+                            declared: ProductCaptureSize?) -> (points: [SIMD3<Double>], centre: SIMD2<Double>, radius: Double) {
+  let radius = productCaptureSeedRadius(declared: declared)
+  let finite = points.filter { $0.x.isFinite && $0.y.isFinite && $0.z.isFinite && $0.y > floorY + ProductCaptureMathLimits.floorClearance }
+  let within = { (centre: SIMD2<Double>) in finite.filter { simd_length(SIMD2($0.x, $0.z) - centre) <= radius } }
+  let start = SIMD2(seed.x, seed.z)
+  var centre = start
+  if let declared, declared.isValid {
+    let clamp = max(declared.width, declared.depth) / 2
+    for _ in 0..<ProductCaptureMathLimits.seedCentrePasses {
+      let kept = within(centre)
+      guard let mx = productCaptureMidExtent(kept.map { $0.x }), let mz = productCaptureMidExtent(kept.map { $0.z }) else { break }
+      var shift = SIMD2(mx, mz) - start
+      if simd_length(shift) > clamp { shift = simd_normalize(shift) * clamp }
+      centre = start + shift
+    }
+  }
+  return (within(centre), centre, radius)
 }
 
 /// A grey copy of a luma plane (one byte a pixel, `bytesPerRow` a row) at most `maxEdge` on its long side, for the

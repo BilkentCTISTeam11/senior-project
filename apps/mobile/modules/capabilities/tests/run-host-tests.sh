@@ -55,10 +55,11 @@ for t in "${want[@]}"; do
     evidence)  # OC-06 06c-1: frame selection and the encoder on real files (ImageIO on the host)
       build ObjectCaptureEvidenceTests "$ios/CaptureUtilities.swift" "$ios/SurfacePlacement.swift" "$ios/RoomColorMath.swift" "$ios/RoomDetectorMath.swift" \
         "$ios/RoomCropSelection.swift" "$ios/ObjectCaptureEvidence.swift" "$here/ObjectCaptureEvidenceTests.swift" ;;
-    productcapture)  # OC-12 S4R-2: the guided product capture's maths and manifest v2 records
+    productcapture)  # OC-12 S4R-2: the guided product capture's maths and manifest v2 records; §19: diagnostics lines, button layout
       build ProductCaptureMathTests "$ios/CaptureUtilities.swift" "$ios/SurfacePlacement.swift" "$ios/RoomColorMath.swift" "$ios/RoomDetectorMath.swift" \
         "$ios/RoomCropSelection.swift" "$ios/RoomCropGen.swift" "$ios/RoomScanStore.swift" "$ios/RoomCropStore.swift" "$ios/HomeCaptureMath.swift" \
-        "$ios/HomeCaptureStore.swift" "$ios/ProductDepthCaptureStore.swift" "$ios/ProductCaptureMath.swift" "$here/ProductCaptureMathTests.swift" ;;
+        "$ios/HomeCaptureStore.swift" "$ios/ProductDepthCaptureStore.swift" "$ios/ProductCaptureMath.swift" "$ios/ProductDepthDiagnostics.swift" \
+        "$ios/ProductCaptureControls.swift" "$here/ProductCaptureMathTests.swift" ;;
     *) echo "unknown test $t"; exit 2 ;;
   esac
 done
