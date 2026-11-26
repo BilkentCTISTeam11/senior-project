@@ -24,7 +24,7 @@ import { objectCaptureErrorMessage } from './objectCapture';
 import { materialParts, shotPlan } from './shotPlan';
 import { SkeletonResultCard } from './SkeletonResultCard';
 import { GlbPreview } from './GlbPreview';
-import { requestSkeleton } from './skeletonRequest';
+import { requestSkeleton, SkeletonRequestError, submitCapture } from './skeletonRequest';
 import { runningSkeleton, singleRequest, type SkeletonResult } from './skeletonResult';
 
 /**
@@ -94,6 +94,8 @@ export function GuidedCaptureScreen() {
   const [model, setModel] = useState<Uint8Array | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
   const appending = useRef(false);
+  const [submitLine, setSubmitLine] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const enabled = productDepthCaptureEnabled() && isProductDepthCaptureSupported() && guidedCaptureAvailable();
@@ -112,7 +114,7 @@ export function GuidedCaptureScreen() {
     if (!ownerKey || !source) return;
     const id = ++measurement.current;
     const current = () => mounted.current && measurement.current === id;
-    setSkeleton(runningSkeleton()); setSkeletonError(null); setMeasured(captureId); setModel(null); setPreviewOpen(false);
+    setSkeleton(runningSkeleton()); setSkeletonError(null); setMeasured(captureId); setModel(null); setPreviewOpen(false); setSubmitLine(null);
     try {
       const manifest = await readProductDepthManifest(ownerKey, captureId);
       if (!manifest) throw new Error('MANIFEST_INVALID');
@@ -171,6 +173,25 @@ export function GuidedCaptureScreen() {
       if (mounted.current) setSkeletonError(t('objectCapture.skeleton.appendFailed'));
     } finally {
       appending.current = false;
+    }
+  };
+
+  // "Onaya gönder", test stack only (owner 2026-11-26): the server stores it for the listed test accounts and refuses
+  // everyone else (NOT_FOUND / SUBMIT_NOT_OPEN), which reads here as one line.
+  const submitMeasured = async () => {
+    const source = productCaptureFileSource();
+    if (!ownerKey || !measured || !source || submitting) return;
+    setSubmitting(true); setSubmitLine(null);
+    try {
+      const manifest = await readProductDepthManifest(ownerKey, measured);
+      if (!manifest) throw new SkeletonRequestError('MANIFEST_INVALID', 0);
+      const stored = await submitCapture(manifest, await source(ownerKey, measured));
+      if (mounted.current) setSubmitLine(t('objectCapture.skeleton.submitted', { date: stored.expiresAt.slice(0, 10) }));
+    } catch (error) {
+      const code = error instanceof SkeletonRequestError ? error.code : '';
+      if (mounted.current) setSubmitLine(t(code === 'SUBMIT_NOT_OPEN' || code === 'NOT_FOUND' ? 'objectCapture.skeleton.submitNotOpen' : 'objectCapture.skeleton.submitFailed'));
+    } finally {
+      if (mounted.current) setSubmitting(false);
     }
   };
 
@@ -237,12 +258,14 @@ export function GuidedCaptureScreen() {
       {result && <Text testID="guided-result" maxFontSizeMultiplier={MAX_FONT_SCALE}>{result}</Text>}
       {skeleton && <SkeletonResultCard result={skeleton}
         onPreview={model ? () => setPreviewOpen(true) : undefined}
+        onSubmit={skeleton.stage === 'done' && skeleton.templateMatch && measured && !submitting ? () => { void submitMeasured(); } : undefined}
         onRequest={appendSource && measured && singleRequest(skeleton)?.kind === 'photo' ? () => { void requestPhoto(); } : undefined} />}
       {previewOpen && model && <Card testID="skeleton-preview-view" style={{ gap: spacing[3], alignItems: 'center' }}>
         <GlbPreview glb={model} />
         <Button testID="skeleton-preview-close" size="sm" variant="secondary" onPress={() => setPreviewOpen(false)}>{t('objectCapture.skeleton.previewView.close')}</Button>
       </Card>}
       {skeletonError && <ErrorText testID="skeleton-error" style={{ color: colors.danger }}>{skeletonError}</ErrorText>}
+      {submitLine && <Text testID="skeleton-submit-line" maxFontSizeMultiplier={MAX_FONT_SCALE}>{submitLine}</Text>}
       <ErrorText testID="guided-error" style={{ color: colors.danger }}>{error}</ErrorText>
     </View>
   </Screen>;

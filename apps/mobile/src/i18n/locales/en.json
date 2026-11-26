@@ -2664,7 +2664,10 @@
       "submit": "Send for approval",
       "requestFailed": "The measurement could not be sent. Check your connection and try again.",
       "previewView": {"turn": "Drag with your finger to turn the model", "size": "Width {{width}} cm · Depth {{depth}} cm · Height {{height}} cm", "close": "Close the preview", "error": {"INVALID": "The model could not be opened.", "EMPTY": "The model has no parts to show.", "TOO_LARGE": "The model is too large to preview."}},
-      "appendFailed": "A new still could not be added to this capture. You can start a new capture."
+      "appendFailed": "A new still could not be added to this capture. You can start a new capture.",
+      "submitted": "Sent for approval. The test record is deleted by {{date}} at the latest.",
+      "submitNotOpen": "Sending for approval is open to test accounts only for now.",
+      "submitFailed": "It could not be sent for approval. Check your connection and try again."
     },
     "guided": {
       "title": "Measured capture (test)",

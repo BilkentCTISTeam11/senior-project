@@ -45,6 +45,38 @@ function modelOf(json: unknown): Uint8Array | null {
   try { return base64Bytes(base64); } catch { return null; }
 }
 
+/**
+ * "Onaya gönder" (test stack only; the server refuses it elsewhere): the same body to `vendor/product-captures/submit`.
+ * Resolves the stored submission's id and expiry; throws `SkeletonRequestError` with the server's code (NOT_FOUND while the
+ * test switch is off, SUBMIT_NOT_OPEN off the test list, SUBMIT_NOT_READY, …), NETWORK or TIMEOUT.
+ */
+export async function submitCapture(manifest: ProductCaptureManifest, files: readonly ProductCaptureFile[],
+  deps: SkeletonRequestDeps = defaultDeps()): Promise<{ id: string; expiresAt: string }> {
+  const token = await deps.token().catch(() => null);
+  if (!token) throw new SkeletonRequestError('UNAUTHORIZED', 401);
+  const body = new FormData();
+  body.append('manifest', JSON.stringify(manifest));
+  for (const file of skeletonFiles(manifest, files)) body.append('files', { uri: file.uri, name: file.name, type: 'application/octet-stream' } as unknown as Blob);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), deps.timeoutMs ?? SKELETON_REQUEST_TIMEOUT_MS);
+  try {
+    const response = await deps.fetch(`${API_URL.replace(/\/$/, '')}/vendor/product-captures/submit`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body, signal: controller.signal });
+    const json: unknown = await response.json().catch(() => null);
+    if (!response.ok) {
+      const code = json && typeof json === 'object' && 'code' in json && typeof json.code === 'string' ? json.code : 'HTTP_ERROR';
+      throw new SkeletonRequestError(code, response.status);
+    }
+    const value = json as { id?: unknown; expiresAt?: unknown } | null;
+    if (!value || typeof value.id !== 'string' || typeof value.expiresAt !== 'string') throw new SkeletonRequestError('INVALID_RESPONSE', response.status);
+    return { id: value.id, expiresAt: value.expiresAt };
+  } catch (error) {
+    if (error instanceof SkeletonRequestError) throw error;
+    throw new SkeletonRequestError(controller.signal.aborted ? 'TIMEOUT' : 'NETWORK', 0);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** The result only (no model). */
 export async function requestSkeletonResult(manifest: ProductCaptureManifest, files: readonly ProductCaptureFile[],
   deps: SkeletonRequestDeps = defaultDeps()): Promise<SkeletonResult> {

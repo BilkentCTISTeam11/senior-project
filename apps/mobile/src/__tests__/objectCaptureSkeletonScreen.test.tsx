@@ -253,6 +253,30 @@ describe('OC-12 S7 E6: the card on the guided screen', () => {
     expect(native.startProductDepthCapture.mock.calls.length).toBe(starts);
   });
 
+  it('"Onaya gönder" (test stack): posts to the submit route and shows the expiry; off the test list it says so', async () => {
+    jest.mocked(requireOptionalNativeModule).mockReturnValue(nativeModule());
+    const fetch = jest.spyOn(globalThis, 'fetch').mockImplementation(async (url) => (String(url).includes('/submit')
+      ? answer(201, { id: 's1', expiresAt: '2026-12-26T10:00:00.000Z', result: RESULT }) : answer(200, RESULT)));
+    const screen = await wrap();
+    await fireEvent.press(screen.getByTestId('guided-start'));
+    await waitFor(() => expect(screen.getByTestId('skeleton-submit')).toBeTruthy());
+    await fireEvent.press(screen.getByTestId('skeleton-submit'));
+    await waitFor(() => expect(screen.getByTestId('skeleton-submit-line').props.children).toBe('Onaya gönderildi. Test kaydı en geç 2026-12-26 tarihinde silinir.'));
+    expect(fetch.mock.calls.map((c) => String(c[0])).filter((u) => u.endsWith('/vendor/product-captures/submit'))).toHaveLength(1);
+    fetch.mockImplementation(async (url) => (String(url).includes('/submit') ? answer(403, { code: 'SUBMIT_NOT_OPEN' }) : answer(200, RESULT)));
+    await fireEvent.press(screen.getByTestId('skeleton-submit'));
+    await waitFor(() => expect(screen.getByTestId('skeleton-submit-line').props.children).toBe('Onaya gönderme şimdilik yalnız test hesaplarına açık.'));
+  });
+
+  it('"Onaya gönder" is not offered when the template does not match (§12.4)', async () => {
+    jest.mocked(requireOptionalNativeModule).mockReturnValue(nativeModule());
+    jest.spyOn(globalThis, 'fetch').mockResolvedValue(answer(200, { ...RESULT, templateMatch: false, fitted: null }));
+    const screen = await wrap();
+    await fireEvent.press(screen.getByTestId('guided-start'));
+    await waitFor(() => expect(screen.getByTestId('skeleton-title')).toBeTruthy());
+    expect(screen.queryByTestId('skeleton-submit')).toBeNull();
+  });
+
   it('a paused capture is not measured', async () => {
     const native = nativeModule();
     native.startProductDepthCapture.mockResolvedValueOnce({ status: 'paused', captureId: CAPTURE_ID, frameCount: 2, endReason: 'paused' } as never);
