@@ -39,12 +39,16 @@ import { runningSkeleton, singleRequest, type SkeletonResult } from './skeletonR
  * still to the measured capture (`prepareProductDepthAppend`, then a resume) and measures again. No submit yet (the CLO's
  * NO-GO on storage: docs/tasks/capture/OC-12-clo-opinion.md).
  *
- * OC-12 §19 (device test 1): no error takes the vendor off this screen. A failed start or resume shows its own sentence
+ * OC-12 §19 (device test 1): the form's fourth choice, "another product" (an armchair, a sofa, a table...), has no template:
+ * it says so at the start, points to the photo scan and never starts the camera. No error takes the vendor off this screen. A failed start or resume shows its own sentence
  * with the native code and "Tekrar dene", which launches the same capture again (the same form, or the same draft).
  */
 
+/** The form's choice: a template, or another product that has none yet (screen-local, never a template id). */
+export type GuidedFormChoice = ProductCaptureTemplateId | 'other';
+
 export type GuidedFormInput = {
-  templateId: ProductCaptureTemplateId;
+  templateId: GuidedFormChoice;
   width: string; depth: string; height: string;
   againstWall: boolean; bottomVisible: boolean;
   hints: Record<string, string>;
@@ -56,8 +60,10 @@ const cm = (text: string): number | null => {
 };
 
 /** The bridge's form from the inputs: all three sizes (cm → m) or none; hints trimmed, empty ones dropped; a product
- * against a wall declares its back unseen. Null when the sizes are partly filled or out of range. */
+ * against a wall declares its back unseen. Null when the sizes are partly filled or out of range, or for another product
+ * (no template). */
 export function guidedFormOf(input: GuidedFormInput): GuidedCaptureForm | null {
+  if (input.templateId === 'other') return null;
   const texts = [input.width, input.depth, input.height];
   let declared: ProductCaptureSize | null = null;
   if (texts.some((text) => text.trim() !== '')) {
@@ -157,8 +163,9 @@ export function GuidedCaptureScreen() {
   };
 
   const form = guidedFormOf(input);
+  const other = input.templateId === 'other';
   const start = () => {
-    if (!ownerKey || !form) return;
+    if (!ownerKey || !form || other) return;
     void run({ templateId: form.templateId, progress: NO_PROGRESS, hints: form.materialHints, declared: form.declared }, () => startGuidedCapture(ownerKey, form));
   };
   // The card's one request for a photo: the measured (finished) capture takes one more still in its own world frame,
@@ -240,7 +247,12 @@ export function GuidedCaptureScreen() {
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing[2] }}>
             {PRODUCT_CAPTURE_TEMPLATES.map((id) => <Chip key={id} testID={`guided-template-${id}`} active={input.templateId === id}
               onPress={() => setInput({ ...input, templateId: id, hints: {} })}>{t(`objectCapture.guided.templates.${id}`)}</Chip>)}
+            <Chip testID="guided-template-other" active={other} onPress={() => setInput({ ...input, templateId: 'other', hints: {} })}>
+              {t('objectCapture.guided.otherProduct')}</Chip>
           </View>
+          {other && <Text testID="guided-other-note" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>
+            {t('objectCapture.guided.otherProductNote')}</Text>}
+          {!other && <>
           {label('objectCapture.guided.size')}
           {(['width', 'depth', 'height'] as const).map((key) => <Field key={key} testID={`guided-size-${key}`} label={t(`objectCapture.guided.${key}`)}
             keyboardType="decimal-pad" value={input[key]} onChangeText={(text) => setInput({ ...input, [key]: text })} />)}
@@ -250,9 +262,10 @@ export function GuidedCaptureScreen() {
           <Checkbox testID="guided-bottom-visible" label={t('objectCapture.guided.bottomVisible')} checked={input.bottomVisible}
             onChange={(bottomVisible) => setInput({ ...input, bottomVisible })} />
           {label('objectCapture.guided.hints')}
-          {materialParts(input.templateId).map((part) => <Field key={part} testID={`guided-hint-${part}`} label={t(`objectCapture.guided.parts.${part}`)}
+          {(input.templateId === 'other' ? [] : materialParts(input.templateId)).map((part) => <Field key={part} testID={`guided-hint-${part}`} label={t(`objectCapture.guided.parts.${part}`)}
             value={input.hints[part] ?? ''} maxLength={200} onChangeText={(text) => setInput({ ...input, hints: { ...input.hints, [part]: text } })} />)}
-          <Button testID="guided-start" accessibilityLabel={t('objectCapture.guided.start')} loading={busy} disabled={!form || busy}
+          </>}
+          <Button testID="guided-start" accessibilityLabel={t('objectCapture.guided.start')} loading={busy} disabled={!form || other || busy}
             onPress={start}>{t('objectCapture.guided.start')}</Button>
         </Card>
         {drafts.length > 0 && <Card testID="guided-drafts" style={{ gap: spacing[3] }}>

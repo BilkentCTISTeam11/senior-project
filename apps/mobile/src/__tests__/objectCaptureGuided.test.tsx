@@ -436,6 +436,39 @@ describe('GuidedCaptureScreen (own route, test stack only)', () => {
     await waitFor(() => expect(screen.getByTestId('guided-result')).toBeTruthy());
   });
 
+  it('§19: "Başka bir ürün" says at the start that there is no template yet, points to the photo route and never opens the camera', async () => {
+    process.env.EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE = '1';
+    const native = nativeModule();
+    jest.mocked(requireOptionalNativeModule).mockReturnValue(native);
+    const screen = await wrap();
+    expect(screen.queryByTestId('guided-other-note')).toBeNull();
+    expect(screen.getByTestId('guided-template-other')).toBeTruthy();
+    expect(screen.getByText('Başka bir ürün (koltuk, kanepe, masa…)')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('guided-template-other'));
+    expect(screen.getByTestId('guided-other-note').props.children).toBe(i18n.t('objectCapture.guided.otherProductNote'));
+    expect(screen.getByTestId('guided-other-note').props.children).toContain('Ürününü 3D tara');
+    // No size, hint or wall questions for it, no size error, and the start does nothing.
+    expect(screen.queryByTestId('guided-size-width')).toBeNull();
+    expect(screen.queryByTestId('guided-size-error')).toBeNull();
+    await fireEvent.press(screen.getByTestId('guided-start'));
+    expect(native.startProductDepthCapture).not.toHaveBeenCalled();
+    expect(native.addListener).not.toHaveBeenCalled();
+    // Back to a template: the form returns and starts.
+    await fireEvent.press(screen.getByTestId('guided-template-box_cabinet'));
+    expect(screen.queryByTestId('guided-other-note')).toBeNull();
+    await fireEvent.press(screen.getByTestId('guided-start'));
+    await waitFor(() => expect(native.startProductDepthCapture).toHaveBeenCalledTimes(1));
+    expect(guidedFormOf({ templateId: 'other', width: '80', depth: '85', height: '100', againstWall: false, bottomVisible: true, hints: {} })).toBeNull();
+  });
+
+  it('§19: the native buttons\' labels are at most 10 characters (ProductCaptureControls.swift keeps 17 pt at 320 pt with them)', () => {
+    for (const language of ['tr', 'en']) {
+      for (const key of ['shutter', 'notShot', 'pause', 'finish', 'cancel']) {
+        expect(i18n.t(`objectCapture.guided.native.${key}`, { lng: language }).length).toBeLessThanOrEqual(10);
+      }
+    }
+  });
+
   it('shows nothing to start until the OBJECT_CAPTURE consent is granted', async () => {
     process.env.EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE = '1';
     mockConsent = { state: 'declined', userId: 'vendor-user-1', text: null };

@@ -2678,6 +2678,8 @@
         "four_leg_chair": "Four-leg chair",
         "box_cabinet": "Cabinet / box"
       },
+      "otherProduct": "Another product (armchair, sofa, table…)",
+      "otherProductNote": "The measured capture has no template for this kind of product yet, so the camera does not open. Add armchairs, sofas, tables and the like through the photo route, “Scan a product in 3D”, for now.",
       "size": "Size (cm, if known)",
       "width": "Width",
       "depth": "Depth",

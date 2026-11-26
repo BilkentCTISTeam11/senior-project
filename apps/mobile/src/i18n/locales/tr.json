@@ -2670,6 +2670,8 @@
         "four_leg_chair": "Dört ayaklı sandalye",
         "box_cabinet": "Dolap / kutu"
       },
+      "otherProduct": "Başka bir ürün (koltuk, kanepe, masa…)",
+      "otherProductNote": "Ölçülü çekimin bu tür ürünler için henüz bir şablonu yok, bu yüzden kamera açılmaz. Koltuk, kanepe, masa gibi ürünleri şimdilik fotoğraflı yoldan, “Ürününü 3D tara” ile ekle.",
       "size": "Ölçü (cm, biliniyorsa)",
       "width": "Genişlik",
       "depth": "Derinlik",
