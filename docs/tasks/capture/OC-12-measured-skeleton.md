@@ -244,3 +244,36 @@ experiments is listed in the session report; the 58.07 USD subscription estimate
 S5b (recorded input: the stored 2026-11-16 chair mesh as a point cloud, fitted; Blender renders of the fitted GLB) →
 S4 finished on the test stack (the screen; its contract here) → S5c photo boundaries → S5e registration → S6 vendor UI →
 D2–D6 → the owner's hand tests in one list (D1 tape, the new screen, other people trying it, D7).
+
+## 11. As built: S3 renders and S5b on a recorded input (2026-11-26)
+
+**S3 renders.** `apps/worker/src/photo-model/fit-glb.test.ts` has an opt-in Blender case: the fitted cantilever chair and
+cabinet are normalised and rendered by the existing `renderPhotoModelViews`. It gives six 768 × 768 views, none blank, in
+24–27 s each on the Mac (`RUN_BLENDER_REPAIR_INTEGRATION=1 BLENDER_MODE=local`). The judge on these renders is a paid call
+and is left to D4.
+
+**S5b, recorded input.** `fit-recorded.test.ts` is opt-in and commits no data. It reads the owner's stored 2026-11-16
+chair mesh (`model.glb`, outside the repo) and samples it to 13,563 points, as a stand-in for the S4 depth cloud. The
+fused floor is cut at 3 cm (the slab measured 23.4 mm in OC-11), the cloud is turned into the product frame by the declared
+width, and the chair is fitted as `cantilever_chair` with the declared size 0.60 × 0.75 × 0.87 m.
+
+| Axis | Fitted | Points' extent | Source |
+| --- | --- | --- | --- |
+| Width | 568.8 mm | 601.9 mm | points |
+| Depth | 749.4 mm | 673.0 mm | declared |
+| Height | 870.1 mm | — | points |
+
+**This is a finding, not a pass.**
+- RMS is 69.4 mm, against 1–2 mm on the synthetic cases.
+- The tube radius sits at its 20 mm bound and the back thickness at its 8 cm bound.
+- The back is reported unseen.
+
+The real chair's shape does not fit the simple cantilever template: its tube path under the seat, its arms, its seat and
+back shapes, and the scan's swollen chrome.
+
+**Consequence.**
+- Templates need the parts the structure choice names: arms, a tube path through measured joints, and seat and back
+  profiles.
+- The fit must start from the structure Claude picks (S5b-2, paid in D4b), and the thickness must come from photo
+  boundaries (S5c).
+- No vendor-facing step uses the fit until a recorded chair fits under 5 mm RMS.
