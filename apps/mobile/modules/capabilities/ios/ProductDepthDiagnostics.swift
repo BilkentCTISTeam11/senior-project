@@ -11,20 +11,28 @@ import Foundation
 // hint can never pass: no key takes free words). JS appends its own decision lines (the prompt key and the shutter state)
 // through `appendJS`, which refuses any key outside `jsKeys` and any line over `maxJSBytes`. Host-tested
 // (tests/ProductCaptureMathTests.swift).
+// Device test 2 (2026-11-26): a failed request's `detail` is the one text a line may hold: the system's error text
+// (NSURLError's), our deadline or `HTTP <status>`, made by JS (xhrPost.ts `diagnosticsDetail`) and checked again here
+// (`.detail`: one line of at most 120 characters, no URL, no bearer token, no control or bidi character). The prompt lines
+// carry the camera's azimuth, elevation and distance to the (locked) box, the step's target and why it is asked.
 
 enum ProductDiagnosticsLimits {
   static let folderName = "ProductDepthDiagnostics"
   /// Files of the last 7 UTC days (today included) are kept.
   static let retentionDays = 7
   static let maxLineBytes = 1024
-  static let maxJSBytes = 512
-  static let maxJSFields = 5
+  static let maxJSBytes = 768
+  /// Device test 2: a prompt line has the prompt, shutter, step, the pose (3), the target (3) and why: 10.
+  static let maxJSFields = 12
+  /// The longest `detail` (characters).
+  static let maxDetailLength = 120
 }
 
 /// What a value of a key may be.
 enum ProductDiagnosticsKind {
   /// `fine`: a number rounded to 7 decimals (an AI call's cost in USD, about 0.0002 a call).
-  case number, fine, flag, code, step
+  /// `detail` (device test 2): a failed request's short reason (see the header).
+  case number, fine, flag, code, step, detail
   case word(Set<String>)
 }
 
@@ -32,14 +40,18 @@ enum ProductDiagnosticsVocabulary {
   static let events: Set<String> = ["start", "floor", "tap", "vision", "box", "prompt", "shutter", "still", "stillFailed",
                                     "interruption", "interruptionEnded", "failure", "retry", "end",
                                     // OC-12 §20: the AR measure lines (native) and each AI call (JS).
-                                    "measure", "ai", "template"]
+                                    "measure", "ai", "template",
+                                    // Device test 2: the skeleton and submit requests after the capture (JS).
+                                    "request"]
   /// The prompt keys of apps/mobile/src/objectCapture/guidance.ts (`PROMPT_KEYS`) and guidedController.ts's own (the
   /// plan's end, the failed still, the shutter asked for after it). A key not listed here drops the JS line.
   static let prompts: Set<String> = ["tracking", "slow_down", "more_light", "find_floor", "pick_product", "find_product", "size_check",
                                      "back", "closer", "right", "left", "higher", "lower", "tilt_up", "tilt_down", "pan_left", "pan_right",
                                      "reframe", "steady", "hold", "capturing", "stored", "complete", "still_failed", "press_shutter",
                                      // OC-12 §20: the measure lines, a blurred still and the controller's phases.
-                                     "measure", "blurred", "recognising", "proposal", "choose_template", "no_template", "finishing"]
+                                     "measure", "blurred", "recognising", "proposal", "choose_template", "no_template", "finishing",
+                                     // Device test 2: the 20 s fallback ("Buradan çek").
+                                     "shoot_here"]
   static let shutterPhases: Set<String> = ["ready", "holding", "capturing", "stored"]
   /// The templates' material part ids (apps/mobile/src/objectCapture/shotPlan.ts `MATERIAL_PARTS`) and the AI's closed
   /// part roles (captureAi.ts `AI_ROLES`), the only parts a step id may name.
@@ -76,12 +88,20 @@ enum ProductDiagnosticsVocabulary {
     "reason": .word(["background", "session"]), "endKind": .word(["finished", "paused", "interrupted", "cancelled"]),
     // OC-12 §20: the measure lines ("Doğru" / "Yeniden ölç"), the template set from JS and each AI call (its kind, the
     // outcome, the time and the cost; never an image, an answer or its reason).
-    "measureAction": .word(["start", "drag", "confirm", "again"]), "axis": .word(["width", "depth", "height"]),
+    "measureAction": .word(["start", "drag", "confirm", "again", "lock"]), "axis": .word(["width", "depth", "height"]),
     "confirmedWidth": .number, "confirmedDepth": .number, "confirmedHeight": .number,
-    "kind": .word(["recognise", "guide"]), "ok": .flag, "ms": .number, "usd": .fine, "template": .word(aiTemplates),
+    "kind": .word(["recognise", "guide", "skeleton", "submit"]), "ok": .flag, "ms": .number, "usd": .fine, "template": .word(aiTemplates),
+    // Device test 2: a failed request's HTTP status and reason; a prompt's pose, target and why (guidedController.ts
+    // `RequestWhy`); the box locked at "Doğru" (`measureAction: "lock"`) and the live box beside it.
+    "status": .number, "detail": .detail,
+    "azimuth": .number, "elevation": .number, "distance": .number, "targetAzimuth": .number, "targetElevation": .number,
+    "targetDistance": .number, "why": .word(["opening", "missing_side", "missing_part", "more_views", "retake", "ai"]),
+    "yaw": .number, "liveWidth": .number, "liveDepth": .number, "liveHeight": .number, "liveCentreX": .number, "liveCentreZ": .number,
+    "lockCentreX": .number, "lockCentreZ": .number,
   ]
-  static let jsEvents: Set<String> = ["prompt", "stillFailed", "ai"]
-  static let jsKeys: Set<String> = ["prompt", "shutter", "step", "code", "kind", "ok", "ms", "usd", "template"]
+  static let jsEvents: Set<String> = ["prompt", "stillFailed", "ai", "request"]
+  static let jsKeys: Set<String> = ["prompt", "shutter", "step", "code", "kind", "ok", "ms", "usd", "template", "status", "detail",
+                                    "azimuth", "elevation", "distance", "targetAzimuth", "targetElevation", "targetDistance", "why"]
 }
 
 /// A value as a line keeps it, nil when the kind refuses it. Numbers are rounded to 4 decimals.
@@ -111,7 +131,20 @@ func productDiagnosticsValue(_ value: Any, kind: ProductDiagnosticsKind) -> Any?
   case .word(let words):
     guard let s = value as? String, words.contains(s) else { return nil }
     return s
+  case .detail:
+    guard let s = value as? String, productDiagnosticsDetailAllowed(s) else { return nil }
+    return s
   }
+}
+
+/// Device test 2: a `detail` a line may keep: 1-120 characters on one line, no control, line or paragraph separator, no
+/// bidi embedding, override or isolate, no URL (`scheme://`) and no bearer token other than JS's `<token>` placeholder.
+func productDiagnosticsDetailAllowed(_ s: String) -> Bool {
+  guard !s.isEmpty, s.count <= ProductDiagnosticsLimits.maxDetailLength, s.trimmingCharacters(in: .whitespaces) == s else { return false }
+  let banned: [ClosedRange<UInt32>] = [0x00...0x1f, 0x7f...0x9f, 0x2028...0x2029, 0x202a...0x202e, 0x2066...0x2069]
+  guard !s.unicodeScalars.contains(where: { scalar in banned.contains { $0.contains(scalar.value) } }) else { return false }
+  guard !s.contains("://") else { return false }
+  return s.range(of: "(?i)bearer\\s+(?!<token>)\\S", options: .regularExpression) == nil
 }
 
 /// The UTC ISO time of a line, with milliseconds.

@@ -130,8 +130,13 @@ public class CapabilitiesModule: Module {
     }.runOnQueue(.main)
     // OC-12 §19: JS's own diagnostics line (the prompt key, the shutter state), only while a host with the test flag's
     // diagnostics is up; resolves false when there is none or the line is refused (ProductDepthDiagnostics.swift).
+    // Device test 2: after the host has closed, a line still goes to the day file when a capture with diagnostics ran in
+    // this app session (the skeleton and submit requests come after the capture, `event: "request"`).
     AsyncFunction("appendProductCaptureDiagnostics") { (fields: [String: Any], promise: Promise) in
-      MainActor.assumeIsolated { promise.resolve(self.productDepthCapture?.appendDiagnostics(fields) ?? false) }
+      MainActor.assumeIsolated {
+        if self.productDepthCapture?.appendDiagnostics(fields) == true { promise.resolve(true); return }
+        promise.resolve(ProductDepthCapturePresenter.appendAfterCapture(fields))
+      }
     }.runOnQueue(.main)
     AsyncFunction("setProductCaptureNotShot") { (targets: [String], promise: Promise) in
       MainActor.assumeIsolated {

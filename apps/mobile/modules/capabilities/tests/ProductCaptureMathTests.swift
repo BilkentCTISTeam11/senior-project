@@ -550,17 +550,70 @@ do {
   check(near(productCaptureMeasureLength(-3, measured: 0.5), l.minLength), "a negative drag stays at 5 cm")
   check(near(productCaptureMeasureLength(2.0, measured: 0.5), 1.5), "never above 3x measured")
   check(near(productCaptureMeasureLength(.nan, measured: 0.5), l.minLength), "NaN")
-  // The start: a typed size (clamped to its range) or the measured one.
+  // Device test 2: the start is always the measured (LiDAR) box, rounded to 1 mm; a typed size is a reference beside it.
   let measured = ProductCaptureSize(width: 0.9612, depth: 0.88, height: 1.0084)
-  let start = productCaptureMeasureStart(measured: measured, typed: nil)
+  let start = productCaptureMeasureStart(measured: measured)
   check(near(start.width, 0.961) && near(start.depth, 0.88) && near(start.height, 1.008), "measured start \(start)")
-  let typed = productCaptureMeasureStart(measured: measured, typed: ProductCaptureSize(width: 0.5, depth: 0.6, height: 9))
-  check(near(typed.width, 0.5) && near(typed.depth, 0.6) && near(typed.height, 3.025), "typed start, height clamped to 3x \(typed)")
+  // The phone's second measure: LiDAR 0.38×0.50×0.97 with the form's 50×60×101 typed: the lines start at the LiDAR size.
+  let lidar = productCaptureMeasureStart(measured: ProductCaptureSize(width: 0.3804, depth: 0.5013, height: 0.9654))
+  check(near(lidar.width, 0.380) && near(lidar.depth, 0.501) && near(lidar.height, 0.965), "the LiDAR size, not the form's \(lidar)")
+  check(productCaptureMeasureLabel("G {value} cm", length: 0.380, typedLabel: "(formda {value})", typed: 0.5, decimal: ",") == "G 38,0 cm (formda 50,0)",
+        "the typed size beside, as a reference")
+  check(productCaptureMeasureLabel("W {value} cm", length: 0.380, typedLabel: "(form {value})", typed: nil, decimal: ".") == "W 38.0 cm", "no typed size")
+  check(productCaptureMeasureLabel("W {value} cm", length: 0.380, typedLabel: "", typed: 0.5, decimal: ".") == "W 38.0 cm", "an older label set")
   check(productCaptureMeasureSize(start, .depth, 0.7) == ProductCaptureSize(width: start.width, depth: 0.7, height: start.height), "one axis replaced")
   check(productCaptureMeasureValue(start, .height) == start.height, "value of an axis")
   // After "Doğru": the live box keeps its footprint centre, turn and floor and takes the confirmed size.
   let resized = productCaptureResizedBox(box, size: ProductCaptureSize(width: 0.5, depth: 0.6, height: 1.01))
   check(resized.centre == [1, 0.505, -2] && resized.yaw == 0 && resized.floorY == 0 && resized.size.height == 1.01, "resized \(resized)")
+
+  // Device test 2: "Doğru" locks the box as the lines stood (their corner, turn and the confirmed lengths).
+  let confirmedSize = ProductCaptureSize(width: 0.5, depth: 0.6, height: 1.01)
+  let liveTurned = ProductCaptureBox(centre: [0.2, 0.48, -1.46], size: ProductCaptureSize(width: 0.38, depth: 0.51, height: 0.96), yaw: 0.4, floorY: 0)
+  guard let liveFrame = productCaptureMeasureFrame(liveTurned), let fromLines = productCaptureConfirmedBox(liveFrame, size: confirmedSize)
+  else { fatalError("FAIL: confirmed box") }
+  check(near(fromLines.yaw, 0.4) && near(fromLines.floorY, 0) && fromLines.size == confirmedSize && near(fromLines.centre[1], 0.505), "confirmed box \(fromLines)")
+  // Its front-left bottom corner is the lines' corner.
+  guard let lockedFrame = productCaptureMeasureFrame(fromLines) else { fatalError("FAIL: locked frame") }
+  check(simd_length(lockedFrame.origin - liveFrame.origin) < 1e-9, "the corner stays")
+  // The same size: the same box.
+  guard let same = productCaptureConfirmedBox(liveFrame, size: liveTurned.size) else { fatalError("FAIL: same box") }
+  check(zip(same.centre, liveTurned.centre).allSatisfy { near($0, $1) } && near(same.yaw, liveTurned.yaw), "round trip \(same)")
+  check(productCaptureConfirmedBox(liveFrame, size: ProductCaptureSize(width: 0, depth: 1, height: 1)) == nil, "invalid size")
+
+  // The replay: after "Doğru" the phone's live box went 0.38×0.51 → 0.10×0.34 → 0.44×0.23 → 0.33×0.09 → 0.81×0.30 m, its
+  // centre ~0.15 m (the turns below are an assumption: the file does not log them). The box in use stays the locked one and
+  // a still camera's azimuth, elevation and distance to it do not move; to the old box (the live one re-sized) they did.
+  let lives: [(Double, Double, Double, Double, Double)] = [(0.38, 0.51, -0.02, -1.46, 0), (0.10, 0.34, 0.08, -1.40, 0.6), (0.44, 0.23, -0.10, -1.55, -0.5),
+                                                           (0.33, 0.09, 0.13, -1.36, 1.1), (0.81, 0.30, -0.05, -1.60, -0.9)]
+  let liveBoxes = lives.map { ProductCaptureBox(centre: [$0.2, 0.48, $0.3], size: ProductCaptureSize(width: $0.0, depth: $0.1, height: 0.96), yaw: $0.4, floorY: 0) }
+  var lock = ProductCaptureBoxLock()
+  check(lock.used(live: liveBoxes[0], sizeConfirmed: false) == liveBoxes[0], "before Doğru: the live box")
+  guard let firstFrame = productCaptureMeasureFrame(liveBoxes[0]) else { fatalError("FAIL: first frame") }
+  lock.confirm(frame: firstFrame, live: liveBoxes[0], size: confirmedSize)
+  guard let locked = lock.box else { fatalError("FAIL: no lock") }
+  let still = SIMD3(0.3, 1.2, -0.1)
+  guard let lockedPose = productCapturePose(camera: still, box: locked) else { fatalError("FAIL: pose") }
+  var oldAzimuths: [Double] = []
+  for live in liveBoxes {
+    check(lock.follow(live: live, confirmed: confirmedSize) == false, "a lock is never replaced by a live box")
+    let used = lock.used(live: live, sizeConfirmed: true)
+    check(used == locked, "the locked box in use while the live one jumps")
+    guard let pose = productCapturePose(camera: still, box: used!) else { fatalError("FAIL: pose") }
+    check(near(pose.azimuth, lockedPose.azimuth) && near(pose.elevation, lockedPose.elevation) && near(pose.distance, lockedPose.distance), "pose stays")
+    oldAzimuths.append(productCapturePose(camera: still, box: productCaptureResizedBox(live, size: confirmedSize))!.azimuth)
+  }
+  check((oldAzimuths.max()! - oldAzimuths.min()!) > 60, "the old box's azimuth swung \(oldAzimuths)")
+  // A confirmed size without a lock (a resumed draft, a retry, a new tap): the first live box found locks, re-sized.
+  lock.clear()
+  check(lock.used(live: liveBoxes[2], sizeConfirmed: true) == nil, "no box until it is found again")
+  check(lock.follow(live: nil, confirmed: confirmedSize) == false, "no live box: no lock")
+  check(lock.follow(live: liveBoxes[2], confirmed: confirmedSize) == true && lock.box == productCaptureResizedBox(liveBoxes[2], size: confirmedSize), "relocked")
+  check(lock.follow(live: liveBoxes[3], confirmed: confirmedSize) == false && lock.box == productCaptureResizedBox(liveBoxes[2], size: confirmedSize), "kept")
+  // Without the lines' frame (none at "Doğru"): the live box re-sized.
+  var bare = ProductCaptureBoxLock()
+  bare.confirm(frame: nil, live: liveBoxes[1], size: confirmedSize)
+  check(bare.box == productCaptureResizedBox(liveBoxes[1], size: confirmedSize), "no frame: the live box re-sized")
   // The handle under a finger (44 pt target), the nearest of two.
   let handles: [(axis: ProductCaptureMeasureAxis, point: SIMD2<Double>)] = [(.width, SIMD2(100, 100)), (.height, SIMD2(120, 100))]
   check(productCaptureNearestHandle(SIMD2(112, 104), handles: handles) == .height, "nearest handle")
@@ -712,7 +765,9 @@ do {
   for refused: [String: Any] in [
     ["event": "ai", "kind": "recognise", "ok": true, "product": "Berjer"], ["event": "ai", "kind": "recognise", "template": "sofa"],
     ["event": "ai", "kind": "describe"], ["event": "ai", "kind": "guide", "ok": "true"], ["event": "ai", "kind": "guide", "reason": "the arm"],
-    ["event": "ai", "kind": "guide", "ok": true, "ms": 1, "usd": 0, "template": "none", "code": "X"],
+    // Over the field limit (12 beside the event).
+    ["event": "ai", "kind": "guide", "ok": true, "ms": 1, "usd": 0, "template": "none", "code": "X", "status": 1, "detail": "x", "azimuth": 1,
+     "elevation": 1, "distance": 1, "targetAzimuth": 1, "targetDistance": 1],
   ] {
     check(productDiagnosticsJSLine(refused, at: at) == nil, "refused \(refused)")
   }
@@ -731,6 +786,29 @@ do {
   check(measure["measureAction"] as? String == "confirm" && measure["confirmedWidth"] as? Double == 0.8 && measure["boxSource"] as? String == "confirmed"
         && measure["label"] == nil, "measure line \(measure)")
   check(parse(productDiagnosticsLine(event: "template", fields: ["template": "armchair"], at: at))["template"] as? String == "armchair", "template line")
+
+  // Device test 2: a failed request's status and reason; a prompt's pose, target and why; the skeleton/submit requests.
+  let failed = parse(productDiagnosticsJSLine(["event": "ai", "kind": "recognise", "ok": false, "ms": 35, "code": "NETWORK",
+                                               "detail": "Could not connect to the server."], at: at))
+  check(failed["detail"] as? String == "Could not connect to the server." && failed["code"] as? String == "NETWORK", "ai failure line \(failed)")
+  check(productDiagnosticsJSLine(["event": "request", "kind": "skeleton", "ok": false, "ms": 60000, "code": "TIMEOUT", "detail": "deadline 60000 ms"], at: at) != nil,
+        "skeleton line")
+  check(productDiagnosticsJSLine(["event": "request", "kind": "submit", "ok": false, "ms": 120, "code": "SUBMIT_NOT_OPEN", "status": 403, "detail": "HTTP 403"], at: at) != nil,
+        "submit line")
+  let prompt = parse(productDiagnosticsJSLine(["event": "prompt", "prompt": "left", "shutter": "ready", "step": "back", "azimuth": -168.04, "elevation": 15.2,
+                                               "distance": 1.41, "targetAzimuth": 180, "targetElevation": 15, "targetDistance": 1.41, "why": "missing_side"], at: at))
+  check(prompt["azimuth"] as? Double == -168.04 && prompt["targetAzimuth"] as? Double == 180 && prompt["why"] as? String == "missing_side", "prompt line \(prompt)")
+  check(productDiagnosticsJSLine(["event": "prompt", "prompt": "shoot_here", "step": "front"], at: at) != nil, "the fallback's prompt")
+  // The reason is checked here too: no URL, no bearer token, no control or bidi character, at most 120 characters, trimmed.
+  for detail in ["see https://api.example/x?y=1", "Bearer eyJhbGc", "two\nlines", "x\u{202E}y", String(repeating: "x", count: 121), " padded", ""] {
+    check(productDiagnosticsJSLine(["event": "ai", "kind": "guide", "ok": false, "code": "NETWORK", "detail": detail], at: at) == nil, "refused detail \(detail)")
+  }
+  check(productDiagnosticsDetailAllowed("Bearer <token>") && productDiagnosticsDetailAllowed("İnternet bağlantısı çevrimdışı görünüyor."), "kept details")
+  check(productDiagnosticsJSLine(["event": "prompt", "prompt": "hold", "why": "because"], at: at) == nil, "a free why")
+  // The lock line (native).
+  let lockLine = parse(productDiagnosticsLine(event: "measure", fields: ["measureAction": "lock", "boxWidth": 0.5, "lockCentreX": 0.1, "lockCentreZ": -1.46,
+                                                                          "yaw": 0.4, "boxSource": "confirmed"], at: at))
+  check(lockLine["measureAction"] as? String == "lock" && lockLine["lockCentreZ"] as? Double == -1.46 && lockLine["yaw"] as? Double == 0.4, "lock line \(lockLine)")
 }
 
 // MARK: - OC-12 §20.1 the measure row fits its labels at the two rows' title size

@@ -370,6 +370,8 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
   private var seed: SIMD3<Double>?
   private var box: ProductCaptureBox?
   private var boxSource: String?
+  /// Device test 2: the box frozen at "Doğru" (ProductCaptureMeasure.swift `ProductCaptureBoxLock`); `box` stays the live one.
+  private var boxLock = ProductCaptureBoxLock()
   private var placement: (coverage: Double, margin: Double)?
   private var placementAt: TimeInterval?
   private var sharpness: Double?
@@ -674,6 +676,8 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
     if !frames.isEmpty { segment += 1 }
     floorY = nil; floorClassified = false; seed = nil; box = nil; boxSource = nil; placement = nil; placementAt = nil; sharpness = nil
     visionMisses = 0; lastPose = nil; lastSignalAt = 0; lastVisionAt = 0; lastDepthSize = nil
+    // Device test 2: a new world frame: the locked box goes; the first box found in it is locked with the confirmed size.
+    boxLock.clear()
     // §20.1: lines not yet confirmed are measured again in the new world frame; a confirmed size stays.
     stopMeasuring()
     log("retry", ["segment": segment, "frameCount": frames.count])
@@ -950,6 +954,7 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
     // A new product: its box is found again, with its front towards the camera. §20.1: lines not yet confirmed are
     // measured again; a confirmed size stays (a tap after an interruption finds the same product).
     box = nil; boxSource = nil; placement = nil; placementAt = nil; visionMisses = 0; lastDepthSize = nil
+    boxLock.clear()
     stopMeasuring()
     if let seed { log("tap", ["seedSet": true, "seedX": seed.x, "seedY": seed.y, "seedZ": seed.z, "floorFound": floorY != nil, "floorY": floorY as Any]) }
     onEvent("onProductCaptureAction", ["action": "productPicked"])
@@ -964,11 +969,19 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
 
   // MARK: - OC-12 §20.1: the AR measure lines
 
-  /// The box in use: after "Doğru" the live box re-sized to the confirmed size about its own footprint centre.
-  private var usedBox: ProductCaptureBox? {
-    guard let box else { return nil }
-    if header.sizeConfirmed, let size = header.declared { return productCaptureResizedBox(box, size: size) }
-    return box
+  /// The box in use: the live box before "Doğru", the locked one after it (device test 2; see `ProductCaptureBoxLock`).
+  private var usedBox: ProductCaptureBox? { boxLock.used(live: box, sizeConfirmed: header.sizeConfirmed) }
+
+  /// A confirmed size without a lock locks the first live box (a resumed draft, after a retry or a new tap).
+  private func lockIfConfirmed() {
+    guard header.sizeConfirmed, boxLock.follow(live: box, confirmed: header.declared), let locked = boxLock.box else { return }
+    logLock(locked)
+  }
+
+  private func logLock(_ locked: ProductCaptureBox) {
+    log("measure", ["measureAction": "lock", "boxWidth": locked.size.width, "boxDepth": locked.size.depth, "boxHeight": locked.size.height,
+                    "lockCentreX": locked.centre[0], "lockCentreZ": locked.centre[2], "yaw": locked.yaw, "floorY": locked.floorY,
+                    "boxSource": "confirmed"])
   }
 
   private func startMeasuring(_ found: ProductCaptureBox) {
@@ -976,7 +989,7 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
     measuring = true
     measureFrame = frame
     measureBase = found.size
-    measureLengths = productCaptureMeasureStart(measured: found.size, typed: header.declared)
+    measureLengths = productCaptureMeasureStart(measured: found.size)
     measureEdited = false
     measureOverlay.isHidden = false
     measureRow.isHidden = false
@@ -985,12 +998,12 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
     updateControls()
   }
 
-  /// Until the vendor drags an end, the lines follow the re-found box (a typed size keeps its lengths).
+  /// Until the vendor drags an end, the lines follow the re-found box (its measured lengths; device test 2).
   private func followBox(_ found: ProductCaptureBox) {
     guard measuring, !measureEdited, dragging == nil, let frame = productCaptureMeasureFrame(found) else { return }
     measureFrame = frame
     measureBase = found.size
-    measureLengths = productCaptureMeasureStart(measured: found.size, typed: header.declared)
+    measureLengths = productCaptureMeasureStart(measured: found.size)
   }
 
   private func stopMeasuring() {
@@ -1007,8 +1020,11 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
     next.sizeConfirmed = true
     guard next.isValid else { return }
     header = next
+    // Device test 2: the box is locked here, as the lines stood, with the confirmed lengths.
+    boxLock.confirm(frame: measureFrame, live: box, size: lengths)
     stopMeasuring()
     log("measure", ["measureAction": "confirm", "confirmedWidth": lengths.width, "confirmedDepth": lengths.depth, "confirmedHeight": lengths.height])
+    if let locked = boxLock.box { logLock(locked) }
     persistDraftIfStored()
     onEvent("onProductCaptureAction", ["action": "sizeConfirmed", "size": lengths.json])
   }
@@ -1018,6 +1034,7 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
     log("measure", ["measureAction": "again"])
     stopMeasuring()
     box = nil; boxSource = nil; placement = nil; placementAt = nil; visionMisses = 0; lastDepthSize = nil
+    boxLock.clear()
   }
 
   nonisolated func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
@@ -1072,7 +1089,10 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
       let length = productCaptureMeasureValue(lengths, axis)
       guard let end = project(frame.end(axis, length: length)) else { continue }
       let key = axis == .width ? "measureWidth" : axis == .depth ? "measureDepth" : "measureHeight"
-      let text = captureLabel(labels, key).replacingOccurrences(of: "{value}", with: productCaptureCentimetres(length, decimal: decimal))
+      // Device test 2: the lines start at the measurement; a typed size is shown beside it as a reference only.
+      let typed = header.declared.map { productCaptureMeasureValue($0, axis) }
+      let text = productCaptureMeasureLabel(captureLabel(labels, key), length: length, typedLabel: captureLabel(labels, "measureTyped"),
+                                            typed: typed, decimal: decimal)
       lines.append(.init(axis: axis, start: start, end: end, label: text, active: dragging == axis))
       handles.append((axis, SIMD2(Double(end.x), Double(end.y))))
     }
@@ -1234,6 +1254,7 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
     }
     // §20.1: the first box after the tap puts the measure lines up (unless the size is confirmed already).
     if let found = box, !measuring, !header.sizeConfirmed, seed != nil { startMeasuring(found) }
+    lockIfConfirmed()
     if measuring { drawMeasure() }
     var signals: [String: Any] = [
       "tracking": tracking.state, "trackingReason": tracking.reason.map { $0 as Any } ?? NSNull(),
@@ -1251,7 +1272,15 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
       // §20 review: this ARKit session's number; "Tekrar dene" starts the next (a new world frame: JS drops the old box
       // and its size window).
       "segment": segment,
+      // Device test 2: the camera's world position (JS poses it against its own copy of the locked box) and the live box,
+      // which after "Doğru" is no longer `box`.
+      "camera": [camera.x, camera.y, camera.z], "liveBox": NSNull(),
     ]
+    if let live = box {
+      var json = live.json
+      json["source"] = boxSource ?? "depth"
+      signals["liveBox"] = json
+    }
     if let box = usedBox {
       var json = box.json
       json["source"] = header.sizeConfirmed ? "confirmed" : boxSource ?? "depth"
@@ -1281,7 +1310,8 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
       intrinsics: productDepthIntrinsics(frame.camera.intrinsics, from: imageSize, to: Int(imageSize.width), Int(imageSize.height)),
       depth: depth, depthIntrinsics: depth.map { productDepthIntrinsics(frame.camera.intrinsics, from: imageSize, to: $0.width, $0.height) } ?? [],
       transform: productDepthColumnMajor(frame.camera.transform), camera: productCaptureVector(frame.camera.transform),
-      target: box.map(productCaptureBoxCentre) ?? seed, floorY: floorY, previousYaw: box?.yaw, seed: seed, declared: header.declared)
+      // Device test 2: Vision looks for the product at the locked box's centre once there is one (the live box's before).
+      target: (usedBox ?? box).map(productCaptureBoxCentre) ?? seed, floorY: floorY, previousYaw: box?.yaw, seed: seed, declared: header.declared)
     visionBusy = true
     let timestamp = frame.timestamp
     visionQueue.async {
@@ -1357,6 +1387,9 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
       fields.merge(["declaredWidth": declared.width, "declaredDepth": declared.depth, "declaredHeight": declared.height,
                     "diffWidth": d.width, "diffDepth": d.depth, "diffHeight": d.height, "disagrees": d.disagrees]) { $1 }
     }
+    // Device test 2: this line is the live box (`boxSource: "depth"`); after "Doğru" the locked one is beside it.
+    fields["liveCentreX"] = found.centre[0]; fields["liveCentreZ"] = found.centre[2]
+    if header.sizeConfirmed, let locked = boxLock.box { fields["lockCentreX"] = locked.centre[0]; fields["lockCentreZ"] = locked.centre[2] }
     log("box", fields)
   }
 
@@ -1528,6 +1561,13 @@ final class ProductDepthCapturePresenter {
   func setGuidance(_ state: [String: Any]) { host?.setGuidance(state) }
   /// JS's diagnostics line while a host with diagnostics is up; false otherwise.
   func appendDiagnostics(_ fields: [String: Any]) -> Bool { host?.appendDiagnostics(fields) ?? false }
+
+  /// Device test 2: the last capture's diagnostics writer in this app session (only a capture started with the test flag's
+  /// `diagnostics: true` sets it).
+  private static var lastDiagnostics: ProductDepthDiagnostics?
+  /// JS's line after the host has closed (the skeleton and submit requests come after the capture): to the last capture's
+  /// day file; false when no capture with diagnostics ran in this app session or the line is refused.
+  static func appendAfterCapture(_ fields: [String: Any]) -> Bool { lastDiagnostics?.appendJS(fields) ?? false }
   func setNotShot(_ targets: [String]) -> Bool { host?.setNotShot(targets) ?? false }
   // OC-12 §20: the confirmed template, the skipped sides, JS's own end and a still's AI crop.
   func setTemplate(_ templateId: String) -> Bool { host?.setTemplate(templateId) ?? false }
@@ -1556,6 +1596,7 @@ final class ProductDepthCapturePresenter {
         // §19: the test build's diagnostics file, only when JS asks for it (the test-stack flag); pruned to 7 days here.
         let diagnostics = (options["diagnostics"] as? Bool) == true ? ProductDepthDiagnostics.standard() : nil
         diagnostics?.prune()
+        if let diagnostics { Self.lastDiagnostics = diagnostics }
         if let resumeId = options["resumeCaptureId"] as? String {
           // A paused capture: its draft's header and frames, the next session number and the saved world map.
           let opened: (folder: URL, draft: [String: Any])

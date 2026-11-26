@@ -82,13 +82,23 @@ func productCaptureMeasureLength(_ value: Double, measured: Double) -> Double {
   return (clamped / l.step).rounded() * l.step
 }
 
-/// The lines' starting lengths: a typed size when there is one (only the starting value, never a question), else the
-/// measured box, each kept in its own range.
-func productCaptureMeasureStart(measured: ProductCaptureSize, typed: ProductCaptureSize?) -> ProductCaptureSize {
-  let from = typed?.isValid == true ? typed! : measured
-  return ProductCaptureSize(width: productCaptureMeasureLength(from.width, measured: measured.width),
-                            depth: productCaptureMeasureLength(from.depth, measured: measured.depth),
-                            height: productCaptureMeasureLength(from.height, measured: measured.height))
+/// The lines' starting lengths: always the measured (LiDAR) box, each kept in its own range. Device test 2 (2026-11-26):
+/// the lines used to start at the form's typed size, so a vendor who confirmed without dragging confirmed the form, not
+/// the measurement (both confirms on the phone were exactly the typed 50×60×101 cm, no drag logged). A typed size is now
+/// only shown beside each length as a reference (`productCaptureMeasureLabel`), never applied. (When the depth finds no
+/// box, the three-miss fallback box is the typed size itself, so its lines start there: that box is the only measure.)
+func productCaptureMeasureStart(measured: ProductCaptureSize) -> ProductCaptureSize {
+  ProductCaptureSize(width: productCaptureMeasureLength(measured.width, measured: measured.width),
+                     depth: productCaptureMeasureLength(measured.depth, measured: measured.depth),
+                     height: productCaptureMeasureLength(measured.height, measured: measured.height))
+}
+
+/// A line's label: its own ("G {value} cm" with the length) and, with a typed size, the form's length beside it as a
+/// reference ("(formda {value})"): "G 38,0 cm (formda 50,0)".
+func productCaptureMeasureLabel(_ label: String, length: Double, typedLabel: String, typed: Double?, decimal: String) -> String {
+  let own = label.replacingOccurrences(of: "{value}", with: productCaptureCentimetres(length, decimal: decimal))
+  guard let typed, typed.isFinite, typed > 0, !typedLabel.isEmpty else { return own }
+  return own + " " + typedLabel.replacingOccurrences(of: "{value}", with: productCaptureCentimetres(typed, decimal: decimal))
 }
 
 /// A size with one axis replaced.
@@ -112,6 +122,45 @@ func productCaptureMeasureValue(_ size: ProductCaptureSize, _ axis: ProductCaptu
 /// (re-found) box keeps its place and turn, and takes the confirmed size.
 func productCaptureResizedBox(_ box: ProductCaptureBox, size: ProductCaptureSize) -> ProductCaptureBox {
   ProductCaptureBox(centre: [box.centre[0], box.floorY + size.height / 2, box.centre[2]], size: size, yaw: box.yaw, floorY: box.floorY)
+}
+
+/// Device test 2: the box the vendor confirmed at "Doğru", as the lines stood: from their corner (the front-left bottom)
+/// along the width (+x), the depth (to the back) and the height, with the confirmed lengths. Its floor is the corner's
+/// height and its turn the width line's. Nil for an invalid size.
+func productCaptureConfirmedBox(_ frame: ProductCaptureMeasureFrame, size: ProductCaptureSize) -> ProductCaptureBox? {
+  guard size.isValid else { return nil }
+  let centre = frame.origin + frame.width * (size.width / 2) + frame.depth * (size.depth / 2) + frame.height * (size.height / 2)
+  // The width line is product +x, world (cos yaw, 0, -sin yaw).
+  let box = ProductCaptureBox(centre: [centre.x, centre.y, centre.z], size: size, yaw: atan2(-frame.width.z, frame.width.x), floorY: frame.origin.y)
+  return box.isValid ? box : nil
+}
+
+/// Device test 2: the box in the world frame from "Doğru" on. On the phone the live box kept changing after the confirm
+/// (0.38×0.51 → 0.10×0.34 → 0.44×0.23 → 0.81×0.30 m, its centre ~0.15 m), and the azimuth, the distance and so the
+/// prompts followed it. Once locked, the box stays: guidance, poses, the stills' box centre and the manifest's `box` use
+/// it; the live box only frames (Vision's mask, the margin) and is logged. A confirmed size without a lock (a resumed
+/// draft, after "Tekrar dene" or a new tap: a new world frame or a new pick) locks the first live box found, re-sized
+/// to it about its own footprint centre.
+struct ProductCaptureBoxLock: Equatable {
+  private(set) var box: ProductCaptureBox?
+
+  /// "Doğru": the lines' box with the confirmed lengths (or, without the lines' frame, the live box re-sized).
+  mutating func confirm(frame: ProductCaptureMeasureFrame?, live: ProductCaptureBox?, size: ProductCaptureSize) {
+    box = frame.flatMap { productCaptureConfirmedBox($0, size: size) } ?? live.map { productCaptureResizedBox($0, size: size) }
+  }
+
+  /// With a confirmed size and no lock: the first live box locks (true when this call locked it).
+  @discardableResult
+  mutating func follow(live: ProductCaptureBox?, confirmed: ProductCaptureSize?) -> Bool {
+    guard box == nil, let live, let confirmed, confirmed.isValid else { return false }
+    box = productCaptureResizedBox(live, size: confirmed)
+    return box != nil
+  }
+
+  mutating func clear() { box = nil }
+
+  /// The box in use: the lock once the size is confirmed (nil until one is found again), the live box before that.
+  func used(live: ProductCaptureBox?, sizeConfirmed: Bool) -> ProductCaptureBox? { sizeConfirmed ? box : live }
 }
 
 /// The handle nearest a touch within `handleRadius` (screen points); nil when none is that near.
