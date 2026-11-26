@@ -1,27 +1,41 @@
 /**
- * CV3-09 §7.6 (09i) — the interior editor: a to-scale 2D front elevation of the module (bays as columns, zones as cells with an icon
- * and their height in cm, doors hatched, the top box as a band) from `resolveStorageInteriorOf`, and the zone and bay panels under it.
+ * CV3-09 §7.6 (09i) / CV3-09m (09m2) — the interior editor: a to-scale 2D front elevation of the bölüm (sütuns as columns, zones as cells
+ * with an icon, a label in words and their height in cm, doors hatched, the top box as a band) from `resolveStorageInteriorOf`, the zone
+ * toolbar under it and the ready layouts as picture cards.
+ *
+ * Scope: one bölüm (`scope="one"`), or "Tümü" (`scope="all"`): the elevation shows the first bölüm and every edit goes to all the bölüm of
+ * the run that take it (`setRunInterior`; one undo step; the others are skipped, counted and announced). Divider drags need every
+ * compatible bölüm to be alike; else the handles are not drawn and the hint says to pick one bölüm.
  *
  * Desktop: click or arrow a zone to select it (the 3D view opens what uncovers it and the camera frames it), drag a divider (snaps to
  * 1 cm, stops at the bounds; every move is checked with `setModuleConfig(..., { preview: true })`, the release commits ONE undo step),
- * `Alt` + arrows move a divider by 1 cm, `+` / `−` change the count. Phone (< 768 px): no dragging; the zone panel's and bay panel's
- * 44 px steppers change heights and widths, and a zone drawn smaller than 44 px gets an enlarged invisible hit box.
- * An engine refusal is shown inline in the words of its reason, never clamped silently.
+ * `Alt` + arrows move a divider by 1 cm, `+` / `−` change the count. Phone (< 768 px): no dragging; the toolbar's 44 px steppers change
+ * heights and widths, and a zone drawn smaller than 44 px gets an enlarged invisible hit box. The hint, the elevation and the notice go to
+ * `pinTo` (the editor's sticky block) so the picture never scrolls away while the toolbar below is used. An engine refusal is shown
+ * inline in the words of its reason, never clamped silently.
  */
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
-import type { StorageInterior, StorageZoneFront, StorageZoneKind } from '@keyif/scene-schema';
+import type { StorageInterior, StorageZoneFront } from '@keyif/scene-schema';
+import { configuredItemProblem } from '@keyif/scene-engine';
 import { useMediaQuery } from '../lib/useMediaQuery';
 import { cn } from '../lib/cn';
 import { useEditorStore } from './editor.store';
 import { kitchenRefusalText } from './kitchen';
 import { PRESS } from './KitchenControls';
 import { frameCamera } from './kitchenCamera';
-import { StorageBayPanel, StorageZonePanel, type ZoneActions } from './StorageZonePanel';
+import { StorageEditorPresets } from './StorageEditorPresets';
+import { ZoneGlyph } from './StorageZoneGlyph';
+import { StorageZonePanel, type ZoneActions } from './StorageZonePanel';
 import { useStorageView } from './storageView.store';
 import {
   DRAG_SNAP_MM,
+  allAlike,
+  bayName,
+  compatibleMembers,
+  applyPresetToAll,
   STEP_MM,
   addBay,
   addZoneAbove,
@@ -90,46 +104,56 @@ function useWidth(fallback: number) {
   return [ref, width] as const;
 }
 
-export function ZoneGlyph({ kind, n, x, y, w, h }: { kind: StorageZoneKind; n: number; x: number; y: number; w: number; h: number }) {
-  if (w < 14 || h < 10) return null;
-  if (kind === 'HANG') {
-    const ry = y + Math.min(10, h * 0.2);
-    return (
-      <g stroke="currentColor" strokeWidth={1.5} fill="none" opacity={0.55}>
-        <line x1={x + 4} x2={x + w - 4} y1={ry} y2={ry} />
-        {[0.3, 0.5, 0.7].map((f) => (
-          <path key={f} d={`M ${x + w * f} ${ry} l -4 ${Math.min(h * 0.5, 36)} h 8 z`} />
-        ))}
-      </g>
-    );
-  }
-  const lines = kind === 'DRAWERS' ? Math.max(0, n - 1) : n;
-  return (
-    <g stroke="currentColor" strokeWidth={1.5} opacity={0.55}>
-      {Array.from({ length: lines }, (_, i) => {
-        const ly = y + (h * (i + 1)) / (n + (kind === 'DRAWERS' ? 0 : 1));
-        return <line key={i} x1={x + 3} x2={x + w - 3} y1={ly} y2={ly} />;
-      })}
-      {kind === 'DRAWERS' &&
-        Array.from({ length: n }, (_, i) => {
-          const cy = y + (h * (i + 0.5)) / n;
-          return <line key={`h${i}`} x1={x + w / 2 - 6} x2={x + w / 2 + 6} y1={cy} y2={cy} strokeWidth={2.5} />;
-        })}
-    </g>
-  );
+export { ZoneGlyph };
+
+/** The text inside a zone cell: its kind (and count) and the height in cm, as much of it as the cell's width takes (about 5.6 px a character at 11 px). */
+function cellText(t: TFunction, kind: string, n: number | undefined, cm: number, w: number, h: number): string | null {
+  if (h < 28 || w < 24) return h >= 16 && w >= 26 ? String(cm) : null;
+  const name = n === undefined || kind === 'HANG' ? t(`editor.storage.interior.kind.${kind}`) : t('editor.storage.interior.cell.count', { kind: t(`editor.storage.interior.kind.${kind}`), n });
+  const fits = (text: string) => text.length * 5.6 <= w - 6;
+  if (fits(`${name} ${cm}`)) return `${name} ${cm}`;
+  if (fits(name)) return name;
+  return fits(String(cm)) ? String(cm) : null;
 }
 
-export function StorageInteriorEditor({ id }: { id: string }) {
-  const { t } = useTranslation();
+export interface StorageInteriorEditorProps {
+  /** The bölüm drawn and edited (with `scope="all"`: the first bölüm of the run). */
+  id: string;
+  scope?: 'one' | 'all';
+  /** Needed with `scope="all"`. */
+  runId?: string;
+  /** The 1-based number of the bölüm in its run (the "Sadece 2. bölüm" label). */
+  sectionNo?: number;
+  /** Where the hint, the elevation and the notice go (the editor's sticky block); inline when absent. */
+  pinTo?: HTMLElement | null;
+  /** Spoken (a polite live region of the editor) after an edit: where it was applied and what was skipped. */
+  onAnnounce?: (text: string) => void;
+}
+
+export function StorageInteriorEditor({ id, scope = 'one', runId, sectionNo = 1, pinTo, onAnnounce }: StorageInteriorEditorProps) {
+  const { t, i18n } = useTranslation();
+  const all = scope === 'all' && !!runId;
   const phone = useMediaQuery('(max-width: 767px)');
   const item = useEditorStore((s) => s.scene?.items.find((i) => i.id === id));
   const templates = useEditorStore((s) => s.templates);
   const validation = useEditorStore((s) => s.validation);
   const selection = useEditorStore((s) => s.storageSelection);
   const motion = useStorageView((s) => s.motion[id]);
+  const runItems = useEditorStore((s) => (all ? s.scene?.items : undefined));
   const entry = item ? templates.get(item.productId) : undefined;
   const config = item?.config;
   const view = useMemo(() => (config && entry ? interiorViewOf(config, entry) : null), [config, entry]);
+  // "Tümü": a divider drag is one move for every compatible bölüm only when they are all alike (same interior and size).
+  const alike = useMemo(() => {
+    if (!all || !runItems) return true;
+    const members = runItems.filter((i) => i.runId === runId && i.slot === undefined);
+    const views = compatibleMembers(members, templates, id).compatible.flatMap((cid) => {
+      const it = members.find((m) => m.id === cid)!;
+      const v = it.config && templates.get(it.productId) ? interiorViewOf(it.config, templates.get(it.productId)!) : null;
+      return v ? [{ interior: v.interior, width: it.config!.width, height: it.config!.height }] : [];
+    });
+    return allAlike(views);
+  }, [all, runItems, runId, templates, id]);
   const [drag, setDrag] = useState<{ interior: StorageInterior; resolved: NonNullable<InteriorView['resolved']> } | null>(null);
   const dragRef = useRef<Drag | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -137,7 +161,6 @@ export function StorageInteriorEditor({ id }: { id: string }) {
 
   const shown: InteriorView | null = view && drag ? { ...view, interior: drag.interior, resolved: drag.resolved } : view;
   const sel = shown ? validRef(shown.interior, selection?.itemId === id ? { bay: selection.bay, zone: selection.zone } : null) : null;
-  const selBay = sel?.bay ?? 0;
 
   // What the zone's front hides opens in 3D (and closes again with the sheet, `StorageLifecycle`); an edit that changes the door groups re-exposes it.
   const selKey = sel ? zoneKeyOf(sel) : null;
@@ -148,6 +171,8 @@ export function StorageInteriorEditor({ id }: { id: string }) {
   useEffect(
     () => () => {
       if (useEditorStore.getState().storageSelection?.itemId === id) useEditorStore.setState({ storageSelection: null });
+      // What selecting a zone opened in 3D closes with it (the module sheet used to do this when it closed).
+      useStorageView.getState().closeAuto();
     },
     [id],
   );
@@ -165,40 +190,63 @@ export function StorageInteriorEditor({ id }: { id: string }) {
   if (!item || !config || !entry || !view || !shown) return null;
   const s = () => useEditorStore.getState();
 
-  /** Writes an interior (one undo step; `coalesce` chains stepper presses into one) or shows why not. */
-  const write = (edit: InteriorEdit, coalesce = false, after?: ZoneRef | null): boolean => {
-    if (!edit.ok) {
-      setNotice(refusalText(t, edit.refusal, view));
+  /** The result of a run-wide edit as a notice and an announcement. */
+  const reportRun = (r: ReturnType<ReturnType<typeof s>['setRunInterior']>): boolean => {
+    if (!r.ok) {
+      setNotice(kitchenRefusalText(t, r.refusal));
       return false;
     }
-    if (edit.interior === view.interior) return true;
-    const r = s().setModuleConfig(id, { interior: edit.interior }, { coalesce });
-    setNotice(r.ok ? null : kitchenRefusalText(t, r.refusal));
-    if (r.ok && after !== undefined) {
-      if (after) s().setStorageSelection({ itemId: id, bay: after.bay, zone: after.zone });
-      else s().setStorageSelection(null);
+    const skipped = r.interiorSkipped ?? 0;
+    setNotice(skipped ? t('editor.storage.editor.skipped', { count: skipped }) : null);
+    if (r.changed) onAnnounce?.(skipped ? t('editor.storage.editor.appliedSkipped', { applied: r.interiorApplied ?? 0, skipped }) : t('editor.storage.editor.appliedAll'));
+    return true;
+  };
+
+  /**
+   * Writes an interior edit (one undo step; `coalesce` chains stepper presses into one) or shows why not. `edit` is a function of a bölüm's
+   * view, so "Tümü" runs it on each one (`setRunInterior`, only the bölüm of the shown one's shape unless `anyShape`); one bölüm writes
+   * its result. The shown bölüm's own refusal is shown as it is, whatever the scope.
+   */
+  const write = (edit: (v: InteriorView) => InteriorEdit, coalesce = false, after?: ZoneRef | null, anyShape = false): boolean => {
+    const first = edit(view);
+    if (!first.ok) {
+      setNotice(refusalText(t, first.refusal, view));
+      return false;
     }
-    return r.ok;
+    const finish = (ok: boolean) => {
+      if (ok && after !== undefined) {
+        if (after) s().setStorageSelection({ itemId: id, bay: after.bay, zone: after.zone });
+        else s().setStorageSelection(null);
+      }
+      return ok;
+    };
+    if (all) return finish(reportRun(s().setRunInterior(runId!, edit, { ...(anyShape ? {} : { reference: id }), coalesce })));
+    if (first.interior === view.interior) return true;
+    const r = s().setModuleConfig(id, { interior: first.interior }, { coalesce });
+    setNotice(r.ok ? null : kitchenRefusalText(t, r.refusal));
+    if (r.ok && onAnnounce) onAnnounce(t('editor.storage.editor.appliedOne', { n: sectionNo }));
+    return finish(r.ok);
   };
   const resolved = view.resolved;
+  const needs = (v: InteriorView, f: (r: NonNullable<InteriorView['resolved']>) => InteriorEdit): InteriorEdit => (v.resolved ? f(v.resolved) : { ok: false, refusal: 'nothing' });
 
   const actions: ZoneActions | null = sel && resolved
     ? {
-        setKind: (k) => write(setKind(view.interior, sel, k, view.ctx)),
-        setCount: (n) => write(setCount(view.interior, sel, n, view.ctx), true),
-        setFront: (f: StorageZoneFront) => write(setFront(view.interior, sel, f, view.ctx)),
-        setHeight: (mm) => write(setZoneHeight(view.interior, resolved, sel, mm)),
-        stepHeight: (d) => write(stepZoneHeight(view.interior, resolved, sel, d), true),
-        addAbove: () => write(addZoneAbove(view.interior, resolved, sel, view.ctx)),
-        remove: () => write(removeZone(view.interior, sel), false, { bay: sel.bay, zone: Math.max(0, sel.zone - 1) }),
-        stepWidth: (d) => write(stepBayWidth(view.interior, resolved, sel.bay, d, view.ctx), true),
-        addBay: () => write(addBay(view.interior, view.ctx)),
-        removeBay: () => write(removeBay(view.interior, sel.bay, view.ctx), false, null),
-        splitBay: () => write(splitBay(view.interior, sel.bay, view.ctx)),
-        equalize: () => write(equalizeBays(view.interior, view.ctx)),
-        copyBay: () => write(copyBayToAll(view.interior, sel.bay)),
-        setHinge: (h) => write(setHinge(view.interior, sel.bay, h)),
-        preset: (p) => write(applyPreset(view.interior, sel.bay, p, view.ctx)),
+        setKind: (k) => write((v) => setKind(v.interior, sel, k, v.ctx)),
+        setCount: (c) => write((v) => setCount(v.interior, sel, c, v.ctx), true),
+        setFront: (f: StorageZoneFront) => write((v) => setFront(v.interior, sel, f, v.ctx)),
+        setHeight: (mm) => write((v) => needs(v, (r) => setZoneHeight(v.interior, r, sel, mm))),
+        stepHeight: (d) => write((v) => needs(v, (r) => stepZoneHeight(v.interior, r, sel, d)), true),
+        addAbove: () => write((v) => needs(v, (r) => addZoneAbove(v.interior, r, sel, v.ctx))),
+        remove: () => write((v) => removeZone(v.interior, sel), false, { bay: sel.bay, zone: Math.max(0, sel.zone - 1) }),
+        stepWidth: (d) => write((v) => needs(v, (r) => stepBayWidth(v.interior, r, sel.bay, d, v.ctx)), true),
+        addBay: () => write((v) => addBay(v.interior, v.ctx)),
+        removeBay: () => write((v) => removeBay(v.interior, sel.bay, v.ctx), false, null),
+        splitBay: () => write((v) => splitBay(v.interior, sel.bay, v.ctx)),
+        equalize: () => write((v) => equalizeBays(v.interior, v.ctx)),
+        copyBay: () => write((v) => copyBayToAll(v.interior, sel.bay)),
+        setHinge: (h) => write((v) => setHinge(v.interior, sel.bay, h)),
+        preset: (p) => write((v) => applyPreset(v.interior, sel.bay, p, v.ctx)),
       }
     : null;
 
@@ -206,7 +254,8 @@ export function StorageInteriorEditor({ id }: { id: string }) {
   const panelMm = view.ctx.panelMm;
   const envW = config.width * 1000;
   const envH = config.height * 1000;
-  const maxH = phone && typeof window !== 'undefined' ? Math.round(window.innerHeight * 0.4) : MAX_H_DESKTOP;
+  // A phone: the picture stays pinned above the toolbar, so it takes about a third of the screen (never more than 40 %, §5.2).
+  const maxH = phone && typeof window !== 'undefined' ? Math.round(window.innerHeight * 0.34) : MAX_H_DESKTOP;
   const fit = Math.min(frameW / envW, maxH / envH);
   const bays = shown.resolved?.bays ?? [];
   const minBayMm = Math.min(...bays.map((b) => (b.x1 - b.x0) / 10), Infinity);
@@ -265,7 +314,10 @@ export function StorageInteriorEditor({ id }: { id: string }) {
     dragRef.current = null;
     if (!d) return;
     setDrag(null);
-    if (commit && d.last) write({ ok: true, interior: d.last });
+    if (commit && d.last) {
+      const draft = d.last;
+      write(() => ({ ok: true, interior: draft }));
+    }
   };
 
   /** Escape during a drag drops it (and does not close the sheet); otherwise it is the sheet's. */
@@ -284,11 +336,11 @@ export function StorageInteriorEditor({ id }: { id: string }) {
       const count = view.interior.bays[ref.bay]!.zones.length;
       if (count < 2) return false;
       const k = ref.zone < count - 1 ? ref.zone : ref.zone - 1;
-      return write(moveZoneDivider(view.interior, resolved, ref.bay, k, up * STEP_MM, view.ctx), true);
+      return write((v) => needs(v, (r) => moveZoneDivider(v.interior, r, ref.bay, k, up * STEP_MM, v.ctx)), true);
     }
     if (right && view.interior.bays.length > 1) {
       const last = ref.bay === view.interior.bays.length - 1;
-      return write(moveBayDivider(view.interior, resolved, last ? ref.bay - 1 : ref.bay, right * STEP_MM, view.ctx), true);
+      return write((v) => needs(v, (r) => moveBayDivider(v.interior, r, last ? ref.bay - 1 : ref.bay, right * STEP_MM, v.ctx)), true);
     }
     return false;
   };
@@ -304,15 +356,16 @@ export function StorageInteriorEditor({ id }: { id: string }) {
       const zone = view.interior.bays[ref.bay]!.zones[ref.zone]!;
       if (zone.n === undefined) return;
       e.preventDefault();
-      write(setCount(view.interior, ref, zone.n + (e.key === '+' || e.key === '=' ? 1 : -1), view.ctx), true);
+      const delta = e.key === '+' || e.key === '=' ? 1 : -1;
+      write((v) => setCount(v.interior, ref, zone.n! + delta, v.ctx), true);
     }
   };
   const onHandleKey = (kind: 'h' | 'v', bay: number, k: number) => (e: React.KeyboardEvent) => {
     if (!resolved || !['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) return;
     e.preventDefault();
     const sign = e.key === 'ArrowUp' || e.key === 'ArrowRight' ? 1 : -1;
-    if (kind === 'h') write(moveZoneDivider(view.interior, resolved, bay, k, sign * STEP_MM, view.ctx), true);
-    else write(moveBayDivider(view.interior, resolved, k, sign * STEP_MM, view.ctx), true);
+    if (kind === 'h') write((v) => needs(v, (r) => moveZoneDivider(v.interior, r, bay, k, sign * STEP_MM, v.ctx)), true);
+    else write((v) => needs(v, (r) => moveBayDivider(v.interior, r, k, sign * STEP_MM, v.ctx)), true);
   };
 
   // ─── front-blocked warnings of this module (static geometry, never the open state) ───
@@ -325,18 +378,37 @@ export function StorageInteriorEditor({ id }: { id: string }) {
   const blockedKeys = new Set(blocked.map((b) => b.key));
   const stale = !view.resolved ? interiorReasons({ ...config, interior: view.interior }, entry) : [];
 
-  return (
-    <div className="space-y-3" data-testid="storage-interior-editor" data-phone={phone ? 'true' : 'false'}>
-      <div className="flex items-center justify-between gap-2">
-        <button
-          type="button"
-          className={cn('h-11 rounded-full border border-ink-200 px-3 text-[13px] font-medium', PRESS)}
-          onClick={() => write({ ok: true, interior: defaultInterior(view.ctx) }, false, null)}
-          data-testid="storage-reset"
-        >
-          {t('editor.storage.interior.reset')}
-        </button>
-      </div>
+  const canDrag = !phone && alike;
+  const presetNode = shown.resolved ? (
+    <StorageEditorPresets
+      view={shown}
+      config={config}
+      entry={entry}
+      all={all}
+      onApply={(p) => write((v) => applyPresetToAll(v.interior, p, v.ctx), false, null, true)}
+      accepts={(interior) => !configuredItemProblem({ productId: item.productId, config: { ...config, interior } }, templates)}
+      onReset={() => write((v) => ({ ok: true, interior: defaultInterior(v.ctx) }), false, null, true)}
+    />
+  ) : (
+    <button type="button" className={cn('h-11 rounded-full border border-ink-200 px-3 text-[13px] font-medium', PRESS)} onClick={() => write((v) => ({ ok: true, interior: defaultInterior(v.ctx) }), false, null, true)} data-testid="storage-reset">
+      {t('editor.storage.interior.reset')}
+    </button>
+  );
+  const pinned: ReactNode = (
+    <div data-testid="storage-pinned">
+      <p className="mb-1 text-[13px] font-medium text-ink-950" data-testid="storage-scope-hint">
+        {all ? t('editor.storage.editor.allHint') : t('editor.storage.editor.oneHint', { n: sectionNo })}
+      </p>
+      {shown.resolved && !sel && (
+        <p className="mb-1.5 text-[13px] text-ink-700" data-testid="storage-select-hint">
+          {t('editor.storage.interior.selectHint')}
+        </p>
+      )}
+      {!phone && all && !alike && shown.resolved && (
+        <p className="mb-1.5 text-xs text-ink-700" data-testid="storage-drag-hint">
+          {t('editor.storage.editor.dragNeedsOne')}
+        </p>
+      )}
       <div ref={frameRef} className="overflow-x-auto" data-testid="storage-elevation-frame">
         {shown.resolved ? (
           <div className="relative mx-auto select-none" style={{ width: drawW, height: drawH }} role="group" aria-label={t('editor.storage.interior.elevation')} data-testid="storage-elevation" data-scale={sx.toFixed(4)}>
@@ -360,11 +432,14 @@ export function StorageInteriorEditor({ id }: { id: string }) {
                       {z.front === 'DOOR' && <rect x={box.x} y={box.y} width={box.w} height={box.h} fill={`url(#${id}-hatch)`} />}
                       {z.front === 'GLASS' && <rect x={box.x} y={box.y} width={box.w} height={box.h} fill="#7dd3fc" opacity={0.3} />}
                       <ZoneGlyph kind={z.kind} n={z.n} x={box.x} y={box.y} w={box.w} h={box.h} />
-                      {box.h >= 16 && box.w >= 26 && (
-                        <text x={box.x + box.w / 2} y={box.y + box.h - 4} textAnchor="middle" fontSize={11} fill="currentColor" opacity={0.8}>
-                          {Math.round((z.y1 - z.y0) / 100)}
-                        </text>
-                      )}
+                      {(() => {
+                        const label = cellText(t, z.kind, z.n, Math.round((z.y1 - z.y0) / 100), box.w, box.h);
+                        return label ? (
+                          <text x={box.x + box.w / 2} y={box.y + box.h - 5} textAnchor="middle" fontSize={11} fontWeight={500} fill="currentColor" stroke="#fff" strokeWidth={3} paintOrder="stroke" opacity={0.9} data-testid={`storage-cell-label-${z.key}`}>
+                            {label}
+                          </text>
+                        ) : null;
+                      })()}
                     </g>
                   );
                 }),
@@ -384,10 +459,9 @@ export function StorageInteriorEditor({ id }: { id: string }) {
                     data-testid={`storage-zone-${z.key}`}
                     aria-pressed={on}
                     aria-label={t(zoneSpec.h === undefined ? 'editor.storage.interior.zoneLabelRest' : 'editor.storage.interior.zoneLabel', {
-                      bay: bi + 1,
-                      zone: zi + 1,
-                      kind: t(`editor.storage.interior.kind.${z.kind}`),
-                      front: t(`editor.storage.interior.front.${z.front}`),
+                      bay: bayName(t, bi, bays.length),
+                      kind: t(`editor.storage.interior.kind.${z.kind}`).toLocaleLowerCase(i18n.language),
+                      front: t(`editor.storage.interior.front.${z.front}`).toLocaleLowerCase(i18n.language),
                       cm,
                     })}
                     className="absolute rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-600"
@@ -398,7 +472,7 @@ export function StorageInteriorEditor({ id }: { id: string }) {
                 );
               }),
             )}
-            {!phone &&
+            {canDrag &&
               bays.map((b, bi) =>
                 b.zones.slice(0, -1).map((z, k) => {
                   const y = py(z.y1) - HANDLE_PX / 2 - (panelMm * sy) / 2;
@@ -427,7 +501,7 @@ export function StorageInteriorEditor({ id }: { id: string }) {
                   );
                 }),
               )}
-            {!phone &&
+            {canDrag &&
               view.moduleType !== 'STORAGE_CORNER' &&
               bays.slice(0, -1).map((b, bi) => {
                 const w = Math.round((b.x1 - b.x0) / 10);
@@ -472,14 +546,14 @@ export function StorageInteriorEditor({ id }: { id: string }) {
           ))}
         </ul>
       )}
-      {shown.resolved && sel && actions ? (
-        <>
-          <StorageZonePanel view={shown} sel={sel} actions={actions} />
-          <StorageBayPanel view={shown} bay={selBay} actions={actions} />
-        </>
-      ) : shown.resolved ? (
-        <p className="text-[13px] text-ink-700" data-testid="storage-select-hint">{t('editor.storage.interior.selectHint')}</p>
-      ) : null}
+    </div>
+  );
+
+  return (
+    <div className="space-y-3" data-testid="storage-interior-editor" data-phone={phone ? 'true' : 'false'} data-scope={all ? 'all' : 'one'}>
+      {pinTo ? createPortal(pinned, pinTo) : pinned}
+      {shown.resolved && sel && actions && <StorageZonePanel view={shown} sel={sel} actions={actions} />}
+      {presetNode}
     </div>
   );
 }

@@ -5,7 +5,7 @@
  */
 import { useId } from 'react';
 import type { InteriorView } from './storageInterior';
-import { ZoneGlyph } from './StorageInteriorEditor';
+import { ZoneGlyph } from './StorageZoneGlyph';
 
 interface Props {
   view: InteriorView;

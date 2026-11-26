@@ -11,7 +11,7 @@ import { testI18n } from '../test-i18n';
 import { useEditorStore } from './editor.store';
 import { registerCameraFramer, type FrameRequest } from './kitchenCamera';
 import { StorageLifecycle } from './StorageLifecycle';
-import { ModuleSheet } from './StorageModuleSheet';
+import { StorageEditor } from './StorageEditor';
 import type { StorageDraft } from './storage';
 import { useStorageView } from './storageView.store';
 import { configuredModulePlan } from './three/ConfiguredItemMesh';
@@ -53,11 +53,12 @@ async function mount(phone = false) {
   const plan = configuredModulePlan(templates.get(item.productId), item.productId, item.config!)!;
   useStorageView.setState({ open: {}, order: [], motion: {}, announcement: null });
   useStorageView.getState().register(id, storageMotion(carcassLayout(plan.input), plan.input.interior));
-  s().openKitchenModule(id);
+  s().openStorageTool('wardrobe-hinged', s().scene!.kitchenRuns![0]!.id);
+  s().select(id);
   container = document.createElement('div');
   document.body.append(container);
   root = createRoot(container);
-  await act(async () => root.render(<I18nextProvider i18n={i18n}><StorageLifecycle /><ModuleSheet id={id} /></I18nextProvider>));
+  await act(async () => root.render(<I18nextProvider i18n={i18n}><StorageLifecycle /><StorageEditor runId={s().scene!.kitchenRuns![0]!.id} lineOptions={undefined} onClose={() => undefined} onNewRun={() => undefined} setNote={() => undefined} onLive={() => undefined} /></I18nextProvider>));
   return id;
 }
 
@@ -71,7 +72,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe('StorageModuleSheet and the interior editor (desktop)', () => {
+describe('the wardrobe editor and its interior editor (desktop)', () => {
   it('shows the storage sheet with the elevation: one cell per zone, dividers, the template default', async () => {
     await mount();
     expect(by('storage-interior-editor')).not.toBeNull();
@@ -93,7 +94,7 @@ describe('StorageModuleSheet and the interior editor (desktop)', () => {
     expect(frames).toHaveLength(1);
     expect(frames[0]!.normal).toEqual([0, 1]);
     expect(by('storage-zone-panel')).not.toBeNull();
-    act(() => s().openKitchenModule(null));
+    act(() => s().openSheet(null));
     expect(useStorageView.getState().open[id]).toBeUndefined();
     expect(s().storageSelection).toBeNull();
   });
@@ -298,6 +299,42 @@ describe('the interior editor at 390 px', () => {
     await click(by('storage-zone-b1z2'));
     const results = await axe(document.body, { rules: { 'color-contrast': { enabled: false }, region: { enabled: false } } });
     expect(results.violations.map((v) => v.id)).toEqual([]);
+  });
+});
+
+describe('the pinned elevation (09m2)', () => {
+  it('at 390 px the elevation sits in the sticky block, at most 40 % of the screen, and is still there after a zone is selected and the toolbar is used', async () => {
+    await mount(true);
+    const sticky = by('storage-sticky');
+    expect(sticky.contains(by('storage-elevation'))).toBe(true);
+    await click(by('storage-zone-b1z2'));
+    expect(by('storage-zone-panel')).not.toBeNull();
+    // The zone toolbar is below the sticky block, not inside it: the picture is never pushed off by it.
+    expect(sticky.contains(by('storage-zone-panel'))).toBe(false);
+    expect(sticky.contains(by('storage-elevation'))).toBe(true);
+    const scale = Number(by('storage-elevation').getAttribute('data-scale'));
+    expect(scale).toBeGreaterThan(0);
+    expect(Number(by('storage-elevation').style.height.replace('px', ''))).toBeLessThanOrEqual(window.innerHeight * 0.4 + 2);
+    expect(by('storage-interior-editor').getAttribute('data-phone')).toBe('true');
+  });
+
+  it('cells are named by position and in words, and drawn with a label inside', async () => {
+    await mount();
+    const label = by('storage-zone-b1z2').getAttribute('aria-label')!;
+    expect(label).toMatch(/^(Sol|Orta|Sağ) sütun, |^1\. sütun, |^[a-zçğıöşü]+, /i);
+    expect(label).toMatch(/askı|raf|çekmece/);
+    expect(by('storage-cell-label-b1z2').textContent).toMatch(/Askı/);
+  });
+
+  it('the toolbar names the zone by what is in it, with Yatay böl / Dikey böl / Sil and the rarer controls under Daha fazla', async () => {
+    await mount();
+    await click(by('storage-zone-b1z2'));
+    expect(by('storage-zone-title').textContent).toMatch(/^Askı · \d+ cm/);
+    expect(by('storage-add-zone').textContent).toBe('Yatay böl');
+    expect(by('storage-split-bay').textContent).toBe('Dikey böl');
+    expect(by('storage-remove-zone').textContent).toBe('Sil');
+    expect(by('storage-zone-more').textContent).toContain('Daha fazla');
+    expect(by('storage-zone-more').contains(by('storage-front'))).toBe(true);
   });
 });
 

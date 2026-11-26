@@ -1,16 +1,19 @@
 /**
- * CV3-09 §7.6 (09i) — the zone panel and the bay panel of the interior editor: kind chips (Raf / Askı / Çekmece), the count stepper,
- * the height field in cm with −/+ steppers (the remainder zone says "kalan"), the front control (Açık / Kapaklı / Camlı), "Üstüne
- * bölme ekle" and "Sil"; and for the bay: width stepper, "Bölme ekle", "Bölmeyi sil", "Ortadan ikiye böl", "Eşit dağıt", "Bu bölmeyi
- * kopyala", the hinge side and the layout presets. Every control is a 44 px target (`h-11`, `min-w-11`); the same panel serves the
- * desktop side sheet and the phone sheet (steppers replace the drags there). It only reports edits; `StorageInteriorEditor` applies them.
+ * CV3-09 §7.6 (09i) / CV3-09m (09m2) — the zone toolbar of the interior editor, directly under the elevation. A selected zone is named by
+ * what is in it ("Askı · 152 cm"); the kind is three icon-and-text buttons (Raf / Askı / Çekmece), the count and height are −/+ steppers,
+ * and "Yatay böl" (a zone above), "Dikey böl" (split the sütun) and "Sil" are always in reach. Everything rarer sits under "Daha fazla":
+ * the front (Açık / Kapaklı / Camlı), the height in cm, the sütun's width, add / delete / equalise / copy, the hinge side and the layouts
+ * for this sütun (`StorageBayPanel`). Every control is a 44 px target; the same toolbar serves the desktop side sheet and the phone sheet.
+ * It only reports edits; `StorageInteriorEditor` applies them.
  */
 import { useTranslation } from 'react-i18next';
 import type { StorageInterior, StorageZoneFront, StorageZoneKind } from '@keyif/scene-schema';
-import { ChipRadios, PRESS } from './KitchenControls';
+import { Archive, Rows3, SeparatorHorizontal, SeparatorVertical, Shirt, Trash2 } from 'lucide-react';
+import { ChipRadios, Disclosure, PRESS } from './KitchenControls';
 import { cn } from '../lib/cn';
 import {
   BAY_PRESETS,
+  bayName,
   STEP_MM,
   canAddBay,
   canAddZone,
@@ -20,6 +23,7 @@ import {
   type BayPreset,
   type InteriorView,
   type ZoneRef,
+  zoneTitle,
 } from './storageInterior';
 
 export interface ZoneActions {
@@ -82,8 +86,11 @@ function MiniStepper({
   );
 }
 
+const KIND_ICON: Record<StorageZoneKind, typeof Rows3> = { SHELVES: Rows3, HANG: Shirt, DRAWERS: Archive };
+const ACTION = cn('flex h-11 min-w-11 flex-1 items-center justify-center gap-1.5 rounded-full border border-ink-200 px-3 text-[13px] font-medium disabled:opacity-40', PRESS);
+
 export function StorageZonePanel({ view, sel, actions }: { view: InteriorView; sel: ZoneRef; actions: ZoneActions }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const zone = view.interior.bays[sel.bay]?.zones[sel.zone];
   const rz = view.resolved?.bays[sel.bay]?.zones[sel.zone];
   if (!zone) return null;
@@ -92,90 +99,107 @@ export function StorageZonePanel({ view, sel, actions }: { view: InteriorView; s
   const rest = zone.h === undefined;
   const cm = (mm: number) => Math.round(mm / 10);
   const { declared } = view.ctx;
+  const bays = view.interior.bays.length;
   return (
     <div className="space-y-3" data-testid="storage-zone-panel">
-      <h4 className="text-[13px] font-semibold">{t('editor.storage.interior.zoneTitle', { bay: sel.bay + 1, zone: sel.zone + 1 })}</h4>
-      <div>
-        <p id="storage-kind-label" className="mb-1.5 text-xs text-ink-700">{t('editor.storage.interior.kind.label')}</p>
-        <div data-testid="storage-kind">
-          <ChipRadios
-            labelledBy="storage-kind-label"
-            value={zone.kind}
-            onChange={(k) => actions.setKind(k)}
-            options={KINDS.map((k) => ({ value: k, label: t(`editor.storage.interior.kind.${k}`), disabled: declared.zoneKinds.includes(k) ? null : t('editor.storage.interior.refuse.kind-unavailable') }))}
-          />
-        </div>
-      </div>
-      {range && (
-        <MiniStepper
-          label={t(`editor.storage.interior.count.${zone.kind as 'SHELVES' | 'DRAWERS'}`)}
-          value={String(zone.n ?? 0)}
-          minusName={t('editor.storage.interior.countMinus', { label: t(`editor.storage.interior.count.${zone.kind as 'SHELVES' | 'DRAWERS'}`) })}
-          plusName={t('editor.storage.interior.countPlus', { label: t(`editor.storage.interior.count.${zone.kind as 'SHELVES' | 'DRAWERS'}`) })}
-          onMinus={() => actions.setCount((zone.n ?? 0) - 1)}
-          onPlus={() => actions.setCount((zone.n ?? 0) + 1)}
-          minusDisabled={(zone.n ?? 0) <= range.min}
-          plusDisabled={(zone.n ?? 0) >= range.max}
-          testId="storage-count"
+      <h4 className="text-[14px] font-semibold text-ink-950" data-testid="storage-zone-title">
+        {zoneTitle(t, zone.kind, cm(mmNow))}
+        {bays > 1 && <span className="ml-2 text-xs font-normal text-ink-700">{bayName(t, sel.bay, bays).toLocaleLowerCase(i18n.language)}</span>}
+        {rest && <span className="ml-1.5 rounded bg-ink-100 px-1.5 py-0.5 text-[11px] font-normal" data-testid="storage-remainder">{t('editor.storage.interior.remainder')}</span>}
+      </h4>
+      <div data-testid="storage-kind">
+        <ChipRadios
+          label={t('editor.storage.interior.kind.label')}
+          value={zone.kind}
+          onChange={(k) => actions.setKind(k)}
+          options={KINDS.map((k) => {
+            const Icon = KIND_ICON[k];
+            return {
+              value: k,
+              label: (
+                <>
+                  <Icon className="mr-1.5 size-4 shrink-0" aria-hidden />
+                  {t(`editor.storage.interior.kind.${k}`)}
+                </>
+              ),
+              disabled: declared.zoneKinds.includes(k) ? null : t('editor.storage.interior.refuse.kind-unavailable'),
+            };
+          })}
         />
-      )}
-      <div>
-        <p className="mb-1.5 text-xs text-ink-700">
-          {t('editor.storage.interior.height')}
-          {rest && <span className="ml-1.5 rounded bg-ink-100 px-1.5 py-0.5 text-[11px]" data-testid="storage-remainder">{t('editor.storage.interior.remainder')}</span>}
-        </p>
-        <div className="flex flex-wrap items-center gap-2">
+      </div>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        {range && (
           <MiniStepper
-            label={t('editor.storage.interior.height')}
-            value={`${cm(mmNow)} cm`}
-            minusName={t('editor.storage.interior.minus', { label: t('editor.storage.interior.height'), cm: 1 })}
-            plusName={t('editor.storage.interior.plus', { label: t('editor.storage.interior.height'), cm: 1 })}
-            onMinus={() => actions.stepHeight(-STEP_MM)}
-            onPlus={() => actions.stepHeight(STEP_MM)}
-            testId="storage-height-stepper"
+            label={t(`editor.storage.interior.count.${zone.kind as 'SHELVES' | 'DRAWERS'}`)}
+            value={String(zone.n ?? 0)}
+            minusName={t('editor.storage.interior.countMinus', { label: t(`editor.storage.interior.count.${zone.kind as 'SHELVES' | 'DRAWERS'}`) })}
+            plusName={t('editor.storage.interior.countPlus', { label: t(`editor.storage.interior.count.${zone.kind as 'SHELVES' | 'DRAWERS'}`) })}
+            onMinus={() => actions.setCount((zone.n ?? 0) - 1)}
+            onPlus={() => actions.setCount((zone.n ?? 0) + 1)}
+            minusDisabled={(zone.n ?? 0) <= range.min}
+            plusDisabled={(zone.n ?? 0) >= range.max}
+            testId="storage-count"
           />
-          <label className="flex items-center gap-1.5 text-xs text-ink-700">
-            <span className="sr-only">{t('editor.storage.interior.height')} (cm)</span>
-            <input
-              type="number"
-              inputMode="numeric"
-              key={`${sel.bay}-${sel.zone}-${mmNow}`}
-              defaultValue={cm(mmNow)}
-              min={10}
-              max={300}
-              data-testid="storage-height-field"
-              className="h-11 w-20 rounded-lg border border-ink-200 px-2 text-[13px]"
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') actions.setHeight(Number((e.target as HTMLInputElement).value) * 10);
-              }}
-              onBlur={(e) => {
-                const v = Number(e.target.value) * 10;
-                if (Number.isFinite(v) && Math.abs(v - mmNow) >= 1) actions.setHeight(v);
-              }}
+        )}
+        <MiniStepper
+          label={t('editor.storage.interior.height')}
+          value={`${cm(mmNow)} cm`}
+          minusName={t('editor.storage.interior.minus', { label: t('editor.storage.interior.height'), cm: 1 })}
+          plusName={t('editor.storage.interior.plus', { label: t('editor.storage.interior.height'), cm: 1 })}
+          onMinus={() => actions.stepHeight(-STEP_MM)}
+          onPlus={() => actions.stepHeight(STEP_MM)}
+          testId="storage-height-stepper"
+        />
+      </div>
+      <div className="flex gap-1.5">
+        <button type="button" className={ACTION} onClick={actions.addAbove} disabled={canAddZone(view.interior, sel.bay, view.ctx) !== null} data-testid="storage-add-zone">
+          <SeparatorHorizontal className="size-4 shrink-0" aria-hidden />
+          {t('editor.storage.interior.splitH')}
+        </button>
+        <button type="button" className={ACTION} onClick={actions.splitBay} disabled={canAddBay(view.interior, view.ctx) !== null} data-testid="storage-split-bay">
+          <SeparatorVertical className="size-4 shrink-0" aria-hidden />
+          {t('editor.storage.interior.splitV')}
+        </button>
+        <button type="button" className={ACTION} onClick={actions.remove} disabled={(view.interior.bays[sel.bay]?.zones.length ?? 0) <= 1} data-testid="storage-remove-zone">
+          <Trash2 className="size-4 shrink-0" aria-hidden />
+          {t('editor.storage.interior.delete')}
+        </button>
+      </div>
+      <Disclosure title={t('editor.storage.interior.more')} testId="storage-zone-more">
+        <div>
+          <p id="storage-front-label" className="mb-1.5 text-xs text-ink-700">{t('editor.storage.interior.front.label')}</p>
+          <div data-testid="storage-front">
+            <ChipRadios
+              labelledBy="storage-front-label"
+              value={zone.front}
+              onChange={(f) => actions.setFront(f)}
+              options={FRONTS.map((f) => ({ value: f, label: t(`editor.storage.interior.front.${f}`), disabled: declared.fronts.includes(f) ? null : t('editor.storage.interior.refuse.front-unavailable') }))}
             />
-            cm
-          </label>
+          </div>
         </div>
-      </div>
-      <div>
-        <p id="storage-front-label" className="mb-1.5 text-xs text-ink-700">{t('editor.storage.interior.front.label')}</p>
-        <div data-testid="storage-front">
-          <ChipRadios
-            labelledBy="storage-front-label"
-            value={zone.front}
-            onChange={(f) => actions.setFront(f)}
-            options={FRONTS.map((f) => ({ value: f, label: t(`editor.storage.interior.front.${f}`), disabled: declared.fronts.includes(f) ? null : t('editor.storage.interior.refuse.front-unavailable') }))}
+        <label className="flex items-center gap-1.5 text-xs text-ink-700">
+          {t('editor.storage.interior.heightWrite')}
+          <input
+            type="number"
+            inputMode="numeric"
+            key={`${sel.bay}-${sel.zone}-${mmNow}`}
+            defaultValue={cm(mmNow)}
+            min={10}
+            max={300}
+            data-testid="storage-height-field"
+            className="h-11 w-20 rounded-lg border border-ink-200 px-2 text-[13px]"
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') actions.setHeight(Number((e.target as HTMLInputElement).value) * 10);
+            }}
+            onBlur={(e) => {
+              const v = Number(e.target.value) * 10;
+              if (Number.isFinite(v) && Math.abs(v - mmNow) >= 1) actions.setHeight(v);
+            }}
           />
-        </div>
-      </div>
-      <div className="flex flex-wrap gap-1.5">
-        <button type="button" className={BUTTON} onClick={actions.addAbove} disabled={canAddZone(view.interior, sel.bay, view.ctx) !== null} data-testid="storage-add-zone">
-          {t('editor.storage.interior.addZone')}
-        </button>
-        <button type="button" className={BUTTON} onClick={actions.remove} disabled={(view.interior.bays[sel.bay]?.zones.length ?? 0) <= 1} data-testid="storage-remove-zone">
-          {t('editor.storage.interior.removeZone')}
-        </button>
-      </div>
+          cm
+        </label>
+        <StorageBayPanel view={view} bay={sel.bay} actions={actions} />
+      </Disclosure>
     </div>
   );
 }
@@ -192,7 +216,7 @@ export function StorageBayPanel({ view, bay, actions }: { view: InteriorView; ba
   const presets = BAY_PRESETS.filter((p) => presetZones(p, view.ctx, b.zones[0]?.front) !== null);
   return (
     <div className="space-y-3" data-testid="storage-bay-panel">
-      <h4 className="text-[13px] font-semibold">{t('editor.storage.interior.bay.title')} {bay + 1}</h4>
+      <h4 className="text-[13px] font-semibold">{bayName(t, bay, interior.bays.length)}</h4>
       {!corner && interior.bays.length > 1 && (
         <MiniStepper
           label={t('editor.storage.interior.width')}
@@ -207,7 +231,6 @@ export function StorageBayPanel({ view, bay, actions }: { view: InteriorView; ba
       <div className="flex flex-wrap gap-1.5">
         <button type="button" className={BUTTON} onClick={actions.addBay} disabled={canAddBay(interior, view.ctx) !== null} data-testid="storage-add-bay">{t('editor.storage.interior.bay.add')}</button>
         <button type="button" className={BUTTON} onClick={actions.removeBay} disabled={canRemoveBay(interior, view.ctx) !== null} data-testid="storage-remove-bay">{t('editor.storage.interior.bay.remove')}</button>
-        <button type="button" className={BUTTON} onClick={actions.splitBay} disabled={canAddBay(interior, view.ctx) !== null} data-testid="storage-split-bay">{t('editor.storage.interior.bay.split')}</button>
         {!corner && interior.bays.length > 1 && (
           <button type="button" className={BUTTON} onClick={actions.equalize} data-testid="storage-equalize">{t('editor.storage.interior.bay.equalize')}</button>
         )}
@@ -232,7 +255,7 @@ export function StorageBayPanel({ view, bay, actions }: { view: InteriorView; ba
         </div>
       )}
       <div>
-        <p className="mb-1.5 text-xs text-ink-700">{t('editor.storage.interior.presets.title')}</p>
+        <p className="mb-1.5 text-xs text-ink-700">{t('editor.storage.interior.applyToBay')}</p>
         <div className="flex flex-wrap gap-1.5" data-testid="storage-presets">
           {presets.map((p) => (
             <button key={p} type="button" className={BUTTON} onClick={() => actions.preset(p)} data-testid={`storage-preset-${p}`}>
