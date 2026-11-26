@@ -20,7 +20,7 @@ import type { DepthFrame } from './depth.js';
 
 export const CAPTURE_SCHEMA_VERSION = 2;
 export const CAPTURE_MAX_FRAMES = 40;
-export const CAPTURE_TEMPLATES = ['cantilever_chair', 'four_leg_chair', 'box_cabinet'] as const;
+export const CAPTURE_TEMPLATES = ['cantilever_chair', 'four_leg_chair', 'box_cabinet', 'armchair'] as const;
 export const CAPTURE_SIDES = ['front', 'back', 'left', 'right', 'top', 'bottom'] as const;
 export const CAPTURE_VIEW_TARGETS = ['front', 'side', 'three_quarter', 'seat_top', 'top'] as const;
 export const CAPTURE_CLOSEUP_TARGETS = ['closeup_joint', 'closeup_foot', 'closeup_detail'] as const;

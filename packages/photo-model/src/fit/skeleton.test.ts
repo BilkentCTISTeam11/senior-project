@@ -104,7 +104,7 @@ describe('OC-12 S7 E2/E3: mapping and side names', () => {
   });
 
   it('maps the manifest templates to the fit templates', () => {
-    expect(SKELETON_TEMPLATE).toEqual({ cantilever_chair: 'cantilever_chair_v2', four_leg_chair: 'four_leg_chair', box_cabinet: 'box_cabinet' });
+    expect(SKELETON_TEMPLATE).toEqual({ cantilever_chair: 'cantilever_chair_v2', four_leg_chair: 'four_leg_chair', box_cabinet: 'box_cabinet', armchair: 'armchair' });
   });
 });
 

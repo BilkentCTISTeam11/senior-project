@@ -7,16 +7,17 @@
  * left as seen from the front, the blueprint's face order). Every template is built so its parts' union bounds are
  * exactly width × height × depth: tube ends are round caps, so tube paths are inset by the radius.
  */
+import type { MaterialPreset } from '@keyif/scene-engine/blueprint';
 import { fitVec3, tiltedSlab, type FitGeometry } from './primitives.js';
 
-export const FIT_TEMPLATE_IDS = ['cantilever_chair', 'cantilever_chair_v2', 'four_leg_chair', 'box_cabinet'] as const;
+export const FIT_TEMPLATE_IDS = ['cantilever_chair', 'cantilever_chair_v2', 'four_leg_chair', 'box_cabinet', 'armchair'] as const;
 export type FitTemplateId = (typeof FIT_TEMPLATE_IDS)[number];
 
 /** The six faces of a product: front +z, back −z, left −x, right +x, top +y, bottom −y. */
 export const FIT_SIDES = ['front', 'back', 'left', 'right', 'top', 'bottom'] as const;
 export type FitSide = (typeof FIT_SIDES)[number];
 
-export const FIT_PART_ROLES = ['runner', 'bend', 'upright', 'arm', 'seat', 'back', 'leg', 'body', 'plinth', 'door'] as const;
+export const FIT_PART_ROLES = ['runner', 'bend', 'upright', 'arm', 'seat', 'back', 'leg', 'body', 'plinth', 'door', 'cushion'] as const;
 export type FitPartRole = (typeof FIT_PART_ROLES)[number];
 
 export interface FitPart {
@@ -73,6 +74,11 @@ export interface FitTemplate {
   radii?: Readonly<Record<string, readonly FitPartRole[]>>;
   /** This template's evaluation budget when the caller gives none (a richer template needs more). */
   maxEvaluations?: number;
+  /**
+   * OC-12 §20.4: the preset a part of this role gets when its hint names none (instead of `materialFor`'s neutral
+   * defaults), e.g. an armchair's upholstered arms are fabric, not the painted metal of a chair frame.
+   */
+  materialDefaults?: Readonly<Partial<Record<FitPartRole, MaterialPreset>>>;
 }
 
 /** A value held by a constraint: it differs from what `parts` uses by more than this (m or rad). */
@@ -473,9 +479,164 @@ export const BOX_CABINET: FitTemplate = {
   },
 };
 
+/**
+ * OC-12 §20.4: the armchair's numbers. Bounds follow typical bergères and club chairs; the three the design names are
+ * the seat height (the cushion's top, 0.38–0.50 m), the arm height (the arm's top, 0.55–0.75 m) and the leg height
+ * (0.05–0.25 m). The overall height is the back's top (§20.4's "back height").
+ *
+ * Each horizontal surface has a number of its own, so the coordinate search moves one surface per step: the legs' top (the
+ * base's underside) `legHeight`, the base's top (the cushion's underside, where the arms and the back start) `baseTop`, the
+ * cushion's top `seatHeight`. §20.4's seat (base) and cushion thicknesses are their differences (`armchairThicknesses`):
+ * fitted through them, not as numbers of their own. With the cushion's thickness as a number instead, a step of the seat
+ * height moved the cushion's underside too, and a start 5 cm off stopped in a false minimum (seat 9 cm high, RMS 26 mm).
+ */
+const ARMCHAIR_PARAMS: readonly FitParamSpec[] = [
+  ...sizeParams([0.45, 1.3], [0.45, 1.2], [0.6, 1.3]),
+  { name: 'legHeight', min: 0.05, max: 0.25, step: 0.02, minStep: 0.0002 },
+  /** Round legs, 16–70 mm across (a turned wooden foot to a thick block). */
+  { name: 'legRadius', min: 0.008, max: 0.035, step: 0.002, minStep: 0.00005 },
+  { name: 'seatHeight', min: 0.38, max: 0.5, step: 0.02, minStep: 0.0002 },
+  /** The base's top: legs (0.05–0.25) plus a base of at least 3 cm, below a cushion of at least 4 cm. */
+  { name: 'baseTop', min: 0.1, max: 0.46, step: 0.02, minStep: 0.0002 },
+  /** An upholstered back: 5–30 cm deep. */
+  { name: 'backThickness', min: 0.05, max: 0.3, step: 0.01, minStep: 0.0002 },
+  /**
+   * Radians from upright, the top leaning back; −0.1–0.45 (−6° to 26°). Slightly negative (leaning forward) is allowed so an
+   * upright back (0) is not on a bound (§13.2's rule for straight shapes): club chairs stand nearly upright.
+   */
+  { name: 'backTilt', min: -0.1, max: 0.45, step: 0.04, minStep: 0.0002 },
+  { name: 'armHeight', min: 0.55, max: 0.75, step: 0.02, minStep: 0.0002 },
+  /** Each arm's width across x and its length back from the front. */
+  { name: 'armWidth', min: 0.04, max: 0.3, step: 0.01, minStep: 0.0002 },
+  { name: 'armDepth', min: 0.2, max: 1.2, step: 0.02, minStep: 0.0002 },
+];
+/** The legs stand this far in from the seat base's sides, front and rear (fixed, not fitted). */
+const ARMCHAIR_LEG_INSET = 0.03;
+/**
+ * The cushion's front stands this far behind the base's front (fixed). It is also what makes the base's top, and so the
+ * cushion's thickness, visible: flush, the cushion's lower edge would be a hidden seam and its thickness unmeasured.
+ */
+const ARMCHAIR_CUSHION_SETBACK = 0.02;
+/** The least seat base thickness, cushion thickness, cushion depth, cushion width and back length the layout keeps (m). */
+const ARMCHAIR_MIN_BASE = 0.03;
+const ARMCHAIR_MIN_CUSHION = 0.04;
+const ARMCHAIR_MIN_CUSHION_DEPTH = 0.15;
+const ARMCHAIR_MIN_CUSHION_WIDTH = 0.2;
+const ARMCHAIR_MIN_BACK = 0.1;
+
+/** The numbers `ARMCHAIR.parts` uses, after the constraints between parameters; `held` names those it moved. */
+function armchairLayout(p: FitParams) {
+  const get = (n: string) => read(ARMCHAIR_PARAMS, p, n);
+  const held: string[] = [];
+  const hold = (name: string, value: number, lo: number, hi: number): number => {
+    const used = clamp(value, lo, Math.max(lo, hi));
+    if (Math.abs(used - value) > CLAMP_EPS) held.push(name);
+    return used;
+  };
+  const w = get('width');
+  const d = get('depth');
+  const h = get('height');
+  const r = hold('legRadius', get('legRadius'), 0, Math.min(w, d) / 8);
+  const legHeight = get('legHeight');
+  const seatHeight = hold('seatHeight', get('seatHeight'), 0, h - 0.05);
+  // The seat base's top: the cushion sits on it, the arms rise from it, the back stands on its rear.
+  const yb = hold('baseTop', get('baseTop'), legHeight + ARMCHAIR_MIN_BASE, seatHeight - ARMCHAIR_MIN_CUSHION);
+  const tilt = get('backTilt');
+  const tb = get('backThickness');
+  // The back's highest edge is its top front edge when it leans back, its top rear edge when it leans forward.
+  const backLength = Math.max(ARMCHAIR_MIN_BACK, (h - yb - tb * Math.max(0, Math.sin(tilt))) / Math.cos(tilt));
+  if (backLength === ARMCHAIR_MIN_BACK) held.push('backThickness');
+  // Its rearmost edge is the chair's rear (z = −d/2): the top rear edge when it leans back (the lower rear edge then stands
+  // forward of it by the lean), the lower rear edge when it leans forward.
+  let zBackRear = -d / 2 + backLength * Math.max(0, Math.sin(tilt));
+  if (zBackRear > d / 2 - 0.2) {
+    zBackRear = d / 2 - 0.2;
+    held.push('backTilt');
+  }
+  const zCushionFront = d / 2 - ARMCHAIR_CUSHION_SETBACK;
+  let zCushionRear = zBackRear + tb * Math.cos(tilt);
+  if (zCushionRear > zCushionFront - ARMCHAIR_MIN_CUSHION_DEPTH) {
+    zCushionRear = zCushionFront - ARMCHAIR_MIN_CUSHION_DEPTH;
+    held.push('backThickness');
+  }
+  const armWidth = hold('armWidth', get('armWidth'), 0, (w - ARMCHAIR_MIN_CUSHION_WIDTH) / 2);
+  const armHeight = hold('armHeight', get('armHeight'), seatHeight + 0.03, h - 0.02);
+  const armDepth = hold('armDepth', get('armDepth'), 0, d);
+  return { w, d, h, r, legHeight, seatHeight, yb, tilt, tb, backLength, zBackRear, zCushionFront, zCushionRear, armWidth, armHeight, armDepth, held: [...new Set(held)] };
+}
+
+/** §20.4's seat base and cushion thicknesses of a set of armchair numbers (as `ARMCHAIR.parts` uses them). */
+export function armchairThicknesses(p: FitParams): { base: number; cushion: number } {
+  const L = armchairLayout(p);
+  return { base: L.yb - L.legHeight, cushion: L.seatHeight - L.yb };
+}
+
+/**
+ * OC-12 §20.4: an armchair (a bergère or club chair). Four short round legs under a seat base; a loose seat cushion on
+ * the base between the arms, set back a little from the base's front; a full-width upholstered back standing on the
+ * base's rear, leaning back (its top rear edge the chair's rear) or slightly forward (its lower rear edge the chair's
+ * rear); two arms on the base at the sides, from the front
+ * backwards, from the base's top to the arm height.
+ *
+ * Its union bounds are the overall size: the base and the arms' outer sides set the width, the base's front the front, the
+ * back's rearmost edge the rear, the back's highest edge the height, the legs the floor.
+ */
+export const ARMCHAIR: FitTemplate = {
+  id: 'armchair',
+  params: ARMCHAIR_PARAMS,
+  radii: { legRadius: ['leg'] },
+  maxEvaluations: 6000,
+  materialDefaults: { leg: 'wood_matte', seat: 'fabric', cushion: 'fabric', back: 'fabric', arm: 'fabric' },
+  initial: (d) =>
+    initialFrom(ARMCHAIR_PARAMS, {
+      width: d.width,
+      depth: d.depth,
+      height: d.height,
+      legHeight: 0.12,
+      legRadius: 0.018,
+      seatHeight: 0.44,
+      baseTop: 0.34,
+      backThickness: 0.14,
+      backTilt: 0.15,
+      armHeight: 0.64,
+      armWidth: 0.12,
+      armDepth: 0.85 * d.depth,
+    }),
+  clamped: (p) => armchairLayout(p).held,
+  parts: (p) => {
+    const L = armchairLayout(p);
+    const { w, d, r } = L;
+    const xl = w / 2 - ARMCHAIR_LEG_INSET - r;
+    const zFront = d / 2 - ARMCHAIR_LEG_INSET - r;
+    const zRear = L.zBackRear + ARMCHAIR_LEG_INSET + r;
+    const leg = (id: string, sx: number, z: number, sides: FitSide[]): FitPart => ({
+      id, role: 'leg', geometry: tube(r, [sx * xl, r, z], [sx * xl, L.legHeight, z]), sides,
+    });
+    const xi = w / 2 - L.armWidth;
+    const zArmRear = d / 2 - L.armDepth;
+    return [
+      leg('leg_front_left', -1, zFront, ['front', 'left', 'bottom']),
+      leg('leg_front_right', 1, zFront, ['front', 'right', 'bottom']),
+      leg('leg_back_left', -1, zRear, ['back', 'left', 'bottom']),
+      leg('leg_back_right', 1, zRear, ['back', 'right', 'bottom']),
+      { id: 'seat', role: 'seat', geometry: box(-w / 2, L.legHeight, L.zBackRear, w / 2, L.yb, d / 2), sides: ['front', 'left', 'right', 'back', 'bottom'] },
+      { id: 'cushion', role: 'cushion', geometry: box(-xi, L.yb, L.zCushionRear, xi, L.seatHeight, L.zCushionFront), sides: ['top', 'front'] },
+      {
+        id: 'back',
+        role: 'back',
+        geometry: { kind: 'slab', slab: tiltedSlab(fitVec3(0, L.yb, L.zBackRear), w, L.backLength, L.tb, L.tilt) },
+        sides: ['back', 'top', 'left', 'right'],
+      },
+      { id: 'arm_left', role: 'arm', geometry: box(-w / 2, L.yb, zArmRear, -xi, L.armHeight, d / 2), sides: ['left', 'top', 'front'] },
+      { id: 'arm_right', role: 'arm', geometry: box(xi, L.yb, zArmRear, w / 2, L.armHeight, d / 2), sides: ['right', 'top', 'front'] },
+    ];
+  },
+};
+
 export const FIT_TEMPLATES: Readonly<Record<FitTemplateId, FitTemplate>> = {
   cantilever_chair: CANTILEVER_CHAIR,
   cantilever_chair_v2: CANTILEVER_CHAIR_V2,
   four_leg_chair: FOUR_LEG_CHAIR,
   box_cabinet: BOX_CABINET,
+  armchair: ARMCHAIR,
 };

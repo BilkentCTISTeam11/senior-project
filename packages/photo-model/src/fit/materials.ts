@@ -45,9 +45,10 @@ const words = (text: string): string[] => text.toLowerCase().split(/[^\p{L}\p{N}
 /**
  * The preset for one part from its hint. A word of the hint must match a rule's word exactly ("ash" in "ash wood",
  * not in "washed"); a rule word with a space ("lacquered wood") matches as a phrase. With no hint, or a hint no rule
- * knows, the part gets a neutral default: painted metal for a chair frame, matte lacquer for anything else.
+ * knows, the part gets a neutral default: painted metal for a chair frame, matte lacquer for anything else; or, when the
+ * template gives one for the role (`FitTemplate.materialDefaults`, OC-12 §20.4), that one.
  */
-export function materialFor(role: FitPartRole, hint?: string): FitMaterial {
+export function materialFor(role: FitPartRole, hint?: string, templateDefault?: MaterialPreset): FitMaterial {
   const text = hint?.trim();
   if (text) {
     const tokens = words(text);
@@ -58,6 +59,6 @@ export function materialFor(role: FitPartRole, hint?: string): FitMaterial {
       }
     }
   }
-  const preset = FRAME_ROLES.has(role) ? FRAME_DEFAULT : NEUTRAL_DEFAULT;
+  const preset = templateDefault ?? (FRAME_ROLES.has(role) ? FRAME_DEFAULT : NEUTRAL_DEFAULT);
   return text ? { preset, source: 'default', hint: text } : { preset, source: 'default' };
 }

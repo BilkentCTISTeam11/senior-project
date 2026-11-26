@@ -19,10 +19,10 @@ export const FIT_PRESET_COLOURS: Readonly<Record<MaterialPreset, string>> = {
 };
 
 const ROLE: Readonly<Record<FitPartRole, BlueprintRole>> = {
-  runner: 'leg', upright: 'frame', bend: 'frame', arm: 'frame', leg: 'leg', seat: 'cushion', back: 'panel', body: 'body', plinth: 'plinth', door: 'door',
+  runner: 'leg', upright: 'frame', bend: 'frame', arm: 'frame', leg: 'leg', seat: 'cushion', back: 'panel', body: 'body', plinth: 'plinth', door: 'door', cushion: 'cushion',
 };
 const SHAPE: Readonly<Record<FitTemplateId, ShapeClass>> = {
-  cantilever_chair: 'seating', cantilever_chair_v2: 'seating', four_leg_chair: 'seating', box_cabinet: 'case_goods',
+  cantilever_chair: 'seating', cantilever_chair_v2: 'seating', four_leg_chair: 'seating', box_cabinet: 'case_goods', armchair: 'seating',
 };
 
 const v = (p: FitVec3): [number, number, number] => [p.x, p.y, p.z];
@@ -122,9 +122,26 @@ export interface FitGlb {
   build: BlueprintBuild;
 }
 
-/** The fitted parts as a GLB, through the existing builder (declared size = the fitted size) and writer. */
+/**
+ * OC-12 §20.4: how much deeper than the fitted size the builder's box must be so no turned back is cut back. The builder
+ * keeps a bar inside its box by its centre line ± its half-side across the axis, which for a bar leaning by `t` asks
+ * half-side · (1 − cos t) more room behind its top than the bar's own corner takes. An armchair's back has its top rear
+ * edge on the chair's rear, so without this margin the builder would move it forward by up to that much. The geometry is
+ * unchanged: the model's bounds are still the fitted size.
+ */
+export function fitSlabMargin(report: FitReport): number {
+  let margin = 0;
+  for (const part of report.parts) {
+    if (part.geometry.kind !== 'slab') continue;
+    const { axes, half } = part.geometry.slab;
+    margin = Math.max(margin, half[2] * (1 - Math.abs(axes[1].y)));
+  }
+  return margin;
+}
+
+/** The fitted parts as a GLB, through the existing builder (declared size = the fitted size, see `fitSlabMargin`) and writer. */
 export function fitToGlb(report: FitReport, options: FitBlueprintOptions = {}): FitGlb {
   const blueprint = fitToBlueprint(report, options);
-  const build = buildBlueprint(blueprint, { width: report.size.width.fitted, depth: report.size.depth.fitted, height: report.size.height.fitted });
+  const build = buildBlueprint(blueprint, { width: report.size.width.fitted, depth: report.size.depth.fitted + 2 * fitSlabMargin(report), height: report.size.height.fitted });
   return { glb: blueprintGlb(blueprint, build), blueprint, build };
 }

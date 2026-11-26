@@ -214,3 +214,23 @@ describe('OC-12 "Onaya gönder" test switch (owner 2026-11-26: test stack only; 
     expect(validateEnv({ ...base, PRODUCT_CAPTURE_SUBMIT_TEST_USER_IDS: '7A1E5C3A-2B4F-4E6A-8C9D-0A1B2C3D4E5F' }).PRODUCT_CAPTURE_SUBMIT_TEST_USER_IDS).toBe('7A1E5C3A-2B4F-4E6A-8C9D-0A1B2C3D4E5F');
   });
 });
+
+describe('OC-12 §20.3 capture AI test switch (test stack only; CLO NO-GO for real vendors)', () => {
+  const prod = { ...base, NODE_ENV: 'production', CONSENT_EVIDENCE_HMAC_KEY: 'c'.repeat(32) };
+  it('is off by default and needs no ledger while off', () => {
+    const env = validateEnv(base);
+    expect(env.PRODUCT_CAPTURE_AI_TEST_ENABLED).toBe(false);
+    expect(env.OC12_LEDGER).toBeUndefined();
+  });
+  it('the API refuses to start with it on in production, even with a ledger', () => {
+    expect(() => validateEnv({ ...prod, PRODUCT_CAPTURE_AI_TEST_ENABLED: 'true', OC12_LEDGER: '/srv/oc12/ledger.json' })).toThrow(/PRODUCT_CAPTURE_AI_TEST_ENABLED/);
+    expect(validateEnv({ ...prod, PRODUCT_CAPTURE_AI_TEST_ENABLED: 'false' }).PRODUCT_CAPTURE_AI_TEST_ENABLED).toBe(false);
+  });
+  it('outside production it may be on, with the one experiment ledger only', () => {
+    expect(() => validateEnv({ ...base, NODE_ENV: 'development', PRODUCT_CAPTURE_AI_TEST_ENABLED: 'true' })).toThrow(/OC12_LEDGER/);
+    expect(() => validateEnv({ ...base, NODE_ENV: 'development', PRODUCT_CAPTURE_AI_TEST_ENABLED: 'true', OC12_LEDGER: '  ' })).toThrow(/OC12_LEDGER/);
+    const env = validateEnv({ ...base, NODE_ENV: 'development', PRODUCT_CAPTURE_AI_TEST_ENABLED: 'true', OC12_LEDGER: '/srv/oc12/ledger.json' });
+    expect(env.PRODUCT_CAPTURE_AI_TEST_ENABLED).toBe(true);
+    expect(env.OC12_LEDGER).toBe('/srv/oc12/ledger.json');
+  });
+});

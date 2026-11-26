@@ -249,6 +249,20 @@ export const envSchema = z.object({
   /** Where test submissions are kept (default `.capture-submissions-test` beside the API's working directory; git-ignored). */
   PRODUCT_CAPTURE_SUBMIT_TEST_DIR: z.string().optional(),
   /**
+   * OC-12 §20.3, TEST ONLY (capture flow v2; CLO NO-GO for real vendors stays): `POST vendor/product-captures/ai`, the two
+   * low-cost calls (`recognise`, `guide`, claude-haiku-5-5) for the accounts in PRODUCT_CAPTURE_SUBMIT_TEST_USER_IDS only.
+   * False by default (the route answers 404); the API refuses to start with it on when NODE_ENV=production, and with it on
+   * without OC12_LEDGER.
+   */
+  PRODUCT_CAPTURE_AI_TEST_ENABLED: bool.default(false),
+  /**
+   * The ONE OC-12 experiment ledger (the file `packages/photo-model/experiments/oc12/budget.ts` writes; JSON
+   * `{entries:[{experiment, usd, at, note}]}`). Every capture AI call reserves its bound there (experiment D4b) before the
+   * call and settles it after; it is refused when D4b's 4 USD or the 12 USD total would pass. Required while
+   * PRODUCT_CAPTURE_AI_TEST_ENABLED is on.
+   */
+  OC12_LEDGER: z.string().optional(),
+  /**
    * OC-10a (spec D11): the photo model job (`PhotoModelRunner`, the photo-set routes and the "build my model" routes). While
    * false (the default) nothing is enrolled or claimed and rows wait. It also needs AI_CAPTURE_BUILD_MONTHLY_BUDGET_USD and both
    * capture ceilings above 0, S3_REVIEW_BUCKET, the evidence storage, and the OBJECT_CAPTURE text version 2 grantable here.
@@ -345,6 +359,12 @@ export const envSchema = z.object({
   for (const problem of privateStorageProblems(env)) ctx.addIssue({ code: 'custom', path: [problem.path], message: problem.message });
   if (env.NODE_ENV === 'production' && env.PRODUCT_CAPTURE_SUBMIT_TEST_ENABLED) {
     ctx.addIssue({ code: 'custom', path: ['PRODUCT_CAPTURE_SUBMIT_TEST_ENABLED'], message: 'is a test-stack switch and cannot be on when NODE_ENV=production (CLO NO-GO for real vendors)' });
+  }
+  if (env.NODE_ENV === 'production' && env.PRODUCT_CAPTURE_AI_TEST_ENABLED) {
+    ctx.addIssue({ code: 'custom', path: ['PRODUCT_CAPTURE_AI_TEST_ENABLED'], message: 'is a test-stack switch and cannot be on when NODE_ENV=production (CLO NO-GO for real vendors)' });
+  }
+  if (env.PRODUCT_CAPTURE_AI_TEST_ENABLED && !env.OC12_LEDGER?.trim()) {
+    ctx.addIssue({ code: 'custom', path: ['OC12_LEDGER'], message: 'is required while PRODUCT_CAPTURE_AI_TEST_ENABLED is on (the one OC-12 experiment ledger)' });
   }
   if (env.NODE_ENV === 'production' && !env.CONSENT_EVIDENCE_HMAC_KEY) {
     ctx.addIssue({ code: 'custom', path: ['CONSENT_EVIDENCE_HMAC_KEY'], message: 'is required in production (>= 32 characters, kept for as long as consent evidence is kept)' });

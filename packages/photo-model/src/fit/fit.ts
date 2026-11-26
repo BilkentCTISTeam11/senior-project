@@ -475,7 +475,7 @@ export function fit(templateId: FitTemplateId, input: FitInput): FitReport {
 
   const hints = opts.materialHints ?? {};
   const reportParts: FitReportPart[] = parts.map((part) => {
-    const material = materialFor(part.role, hints[part.id] ?? hints[part.role]);
+    const material = materialFor(part.role, hints[part.id] ?? hints[part.role], template.materialDefaults?.[part.role]);
     if (!(material.preset in MATERIAL_LOOKS)) throw new Error(`Material ${material.preset} is not in the material list`);
     return {
       id: part.id,

@@ -1232,3 +1232,81 @@ Written before any code. Thresholds marked *assumption* are set by the device te
   - the adaptive loop with rule fallback and auto-stop;
   - new held sentences tr/en.
 - **Device:** the owner's next test (§20 checklist in the hand-off).
+
+### 20.6 As built: server and AI (2026-11-26)
+
+Nothing paid was run: every test uses a fake model transport; the real call has never been made. Cost and latency below are
+bounds and the test's fake usage, not measurements.
+
+**Armchair template** (`packages/photo-model/src/fit/templates.ts` `ARMCHAIR`; capture template `armchair` in
+`CAPTURE_TEMPLATES`, `SKELETON_TEMPLATE` armchair → armchair, `STRUCTURE_ROLES` and the S5b-2 system text).
+- Parts: `leg` ×4 (round), `seat` (the base), `cushion` (new role in `FIT_PART_ROLES`), `back` (a tilted slab, full width,
+  its top rear edge the chair's rear), `arm` ×2 (boxes from the base's top to the arm height, from the front backwards).
+- Fitted numbers and bounds: width 0.45–1.3, depth 0.45–1.2, height 0.6–1.3 (the back's top, i.e. §20.4's "back height"),
+  legHeight 0.05–0.25, legRadius 0.008–0.035, seatHeight 0.38–0.50 (the cushion's top), baseTop 0.10–0.46 (the base's
+  top), backThickness 0.05–0.30, backTilt −0.1–0.45 rad (slightly forward allowed so an upright back is not on a bound,
+  §13.2's rule), armHeight 0.55–0.75, armWidth 0.04–0.30, armDepth 0.2–1.2.
+- Deviation from §20.4: the seat (base) and cushion thicknesses are fitted through the three surface heights (legHeight,
+  baseTop, seatHeight) and reported by `armchairThicknesses`; they are not numbers of their own. With the cushion's
+  thickness as a number, a step of the seat height also moved the cushion's underside, and a start 5 cm off stopped in a
+  false minimum (seat 9 cm high, RMS 26 mm). Held by constraints: base ≥ 3 cm, cushion ≥ 4 cm. Fixed, not fitted: legs
+  3 cm in from the base's edges; the cushion's front 2 cm behind the base's front (this step makes the base's top
+  visible).
+- Materials: `FitTemplate.materialDefaults` (new, optional) gives the armchair fabric upholstery (seat, cushion, back,
+  arm) and wooden legs when no hint names a preset; a hint still wins ("metal" legs, "deri" cushion). Other templates keep
+  `materialFor`'s defaults.
+- GLB: the builder keeps a turned square bar inside its box conservatively, which would move a back whose top rear edge is
+  on the rear bound forward by half-thickness · (1 − cos tilt). `fitToGlb` gives the builder that much more depth
+  (`fitSlabMargin`); the geometry and its bounds are unchanged.
+- Tests (synthetic, ±3 mm, front half seen, back unseen), `boundSaturated` empty in each:
+  - a bergère: every visible number within 3.8 mm (leg height the largest), RMS 1.72 mm, 410 evaluations;
+  - one far from the starting numbers (legs 7 cm, back 26 cm thick leaning 22°, arms 72 cm high and 22 cm wide): within
+    3.4 mm, tilt within 0.6 mrad, RMS 1.70 mm;
+  - an upright club chair (tilt 0): within 4.7 mm, RMS 1.69 mm.
+  The full-view and front-left-arc acceptance loops of S1 now include it (size within 0.4 mm). The arms' rear ends sit
+  inside the back, so their length is not measured (69 mm off in one case) and not asserted. A four-leg chair fitted as an
+  armchair saturates (legHeight, legRadius, backThickness, armHeight, armWidth).
+- Test edits: `fit.test.ts` (TRUTH and RADIUS entries; the "templates" loop gives the armchair its own sizes, 35 cm wide
+  being under its bounds), `blueprint.test.ts` (a declared size), `structure.test.ts` and `skeleton.test.ts` (the lists).
+
+**The AI contract** (`packages/photo-model/src/fit/capture-ai.ts`, pure): prompts (`CAPTURE_AI_RECOGNISE_SYSTEM`,
+`CAPTURE_AI_GUIDE_SYSTEM`, `captureAiRecogniseText`, `captureAiGuideText`), schemas (embedded in the system text), and
+strict readers `parseCaptureAiRequest`, `parseRecognition`, `parseGuidance`, `parseCaptureAiAnswer` (the JSON object
+read out of the text with `structureJsonOf`, as S5b-2). Unknown keys, values off the closed lists, repeated items, strings
+over their caps or with control characters are refused whole. `next` is exactly one of `{side, reason}` or
+`{part, reason}`, or null. Fixtures (hand-written, not model output): `__fixtures__/capture-ai-recognise.json`,
+`capture-ai-guide.json`, `capture-ai.invalid.json`.
+
+**The route** `POST /api/v1/vendor/product-captures/ai` (`apps/api/src/product-capture/product-capture-ai.*`, its own
+module so the skeleton module stays free of AI). Multipart: `request` (JSON text ≤ 8 KB) and `images` (JPEG, each ≤ 1 MB,
+long side ≤ 1024 px by sharp's header read; 1–2 for recognise, exactly 1 for guide).
+- Order: the skeleton switch middleware (404) → JWT, role, tenant guards, throttles (30 a minute per account) → the AI gate
+  (404 while `PRODUCT_CAPTURE_AI_TEST_ENABLED` is off; env.schema refuses it on in production and refuses it on without
+  `OC12_LEDGER`; 403 `AI_NOT_OPEN` off `PRODUCT_CAPTURE_SUBMIT_TEST_USER_IDS`) → the OBJECT_CAPTURE consent (400) →
+  multer → request and image checks (400) → reserve → call → settle.
+- The stills are re-encoded upright with no metadata (sharp), so no EXIF place, time or device reaches the model (CLO
+  (c): an incidental transfer of a product crop). The crop to the product itself is the phone's.
+- The call: `claude-haiku-5-5`, `max_tokens` 300, `thinking: disabled`, effort low, no sampling parameters, no prefill;
+  the stills first, then the text; no user id, depth or world map; SDK built as `ai.client.ts` does (explicit key and
+  base URL, no retries), with a hard 8 s timer that aborts the request.
+- Answers: 200 `{kind, answer, usd, ms}`; 502 `AI_INVALID_ANSWER` (outside the contract, no JSON, refusal, cut off);
+  504 `AI_TIMEOUT`; 503 `AI_BUDGET`, `AI_UNAVAILABLE`; 400 `AI_REQUEST_INVALID`, `AI_IMAGE_COUNT`, `AI_IMAGE_INVALID`,
+  `AI_IMAGE_TOO_LARGE`; 413 `PAYLOAD_TOO_LARGE` (over 1 MB, as the sibling routes).
+
+**Cost and latency reporting.**
+- Before the call the bound (stills × 1600 + 1500 input tokens, 300 output, at `aiCostMicroUsd`: 0.00046 USD for a guide,
+  0.00062 USD for a two-still recognise) is written as spent in the ONE ledger (`OC12_LEDGER`, the format of
+  `experiments/oc12/budget.ts`, experiment D4b). It is refused when D4b's 4 USD or the 12 USD total of all experiments
+  would pass.
+- After the call the actual cost from the usage replaces it; on a timeout or a lost connection the bound stays.
+  `ledger.lock` is held only around each read-modify-write, with 20 retries of 25 ms; while an experiment script holds it
+  for its run, calls get 503 `AI_BUDGET`.
+- A note is `capture-ai-<random> <kind> <outcome> <ms> ms`: no user id, hint, still or answer. The server log line has the
+  kind, the outcome, the ms and the USD only.
+- `usd` in the response is the actual cost; `ms` is the model call's wall time. A spec reads the API's ledger back with
+  budget.ts's own reader.
+
+**Not done here.**
+- The coverage/stop rules of §20.2 as a module shared from `@keyif/photo-model` (§20.5 (1)): not built on the server side.
+- No real call has been made, so the image token estimate (800 per 768 px still) and Haiku 5.5's answer quality are
+  unmeasured. The first paid device test measures them and is reconciled with the invoice.

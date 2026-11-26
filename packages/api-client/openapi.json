@@ -34625,6 +34625,242 @@
         ]
       }
     },
+    "/api/v1/vendor/product-captures/ai": {
+      "post": {
+        "operationId": "VendorProductCaptureAiController_ai_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "properties": {
+                  "images": {
+                    "description": "JPEG stills cropped to the product mask, long side ≤ 1024 px (768 expected), each ≤ 1 MB: 1–2 for recognise, exactly 1 for guide",
+                    "items": {
+                      "format": "binary",
+                      "type": "string"
+                    },
+                    "maxItems": 2,
+                    "minItems": 1,
+                    "type": "array"
+                  },
+                  "request": {
+                    "description": "JSON text (at most 8 KB), read strictly (unknown keys refused): { kind: \"recognise\" | \"guide\", locale?: \"tr\" | \"en\", hints?: { [key: a–z/_ ≤ 32]: string ≤ 200 } (≤ 8), confirmedSize?: { width, depth, height } in metres (0.05–5), guide only: product?: string ≤ 40, parts: role[] (required), coverage: { sidesSeen: side[], partsSeen: role[] } (required) }. Roles: runner, bend, upright, arm, seat, back, leg, body, plinth, door, cushion. Sides: front, back, left, right, top, bottom. (packages/photo-model/src/fit/capture-ai.ts)",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "request",
+                  "images"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "answer": {
+                      "oneOf": [
+                        {
+                          "properties": {
+                            "confidence": {
+                              "maximum": 1,
+                              "minimum": 0,
+                              "type": "number"
+                            },
+                            "parts": {
+                              "items": {
+                                "enum": [
+                                  "runner",
+                                  "bend",
+                                  "upright",
+                                  "arm",
+                                  "seat",
+                                  "back",
+                                  "leg",
+                                  "body",
+                                  "plinth",
+                                  "door",
+                                  "cushion"
+                                ],
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
+                            "product": {
+                              "maxLength": 40,
+                              "type": "string"
+                            },
+                            "reason": {
+                              "maxLength": 200,
+                              "type": "string"
+                            },
+                            "template": {
+                              "enum": [
+                                "cantilever_chair",
+                                "four_leg_chair",
+                                "box_cabinet",
+                                "armchair",
+                                "none"
+                              ],
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "product",
+                            "parts",
+                            "template",
+                            "confidence",
+                            "reason"
+                          ],
+                          "title": "CaptureRecognition",
+                          "type": "object"
+                        },
+                        {
+                          "properties": {
+                            "blurred": {
+                              "type": "boolean"
+                            },
+                            "next": {
+                              "anyOf": [
+                                {
+                                  "oneOf": [
+                                    {
+                                      "properties": {
+                                        "reason": {
+                                          "maxLength": 120,
+                                          "type": "string"
+                                        },
+                                        "side": {
+                                          "enum": [
+                                            "front",
+                                            "back",
+                                            "left",
+                                            "right",
+                                            "top",
+                                            "bottom"
+                                          ],
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "side",
+                                        "reason"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    {
+                                      "properties": {
+                                        "part": {
+                                          "enum": [
+                                            "runner",
+                                            "bend",
+                                            "upright",
+                                            "arm",
+                                            "seat",
+                                            "back",
+                                            "leg",
+                                            "body",
+                                            "plinth",
+                                            "door",
+                                            "cushion"
+                                          ],
+                                          "type": "string"
+                                        },
+                                        "reason": {
+                                          "maxLength": 120,
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "part",
+                                        "reason"
+                                      ],
+                                      "type": "object"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "partsSeen": {
+                              "items": {
+                                "enum": [
+                                  "runner",
+                                  "bend",
+                                  "upright",
+                                  "arm",
+                                  "seat",
+                                  "back",
+                                  "leg",
+                                  "body",
+                                  "plinth",
+                                  "door",
+                                  "cushion"
+                                ],
+                                "type": "string"
+                              },
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "blurred",
+                            "partsSeen",
+                            "next"
+                          ],
+                          "title": "CaptureGuidance",
+                          "type": "object"
+                        }
+                      ]
+                    },
+                    "kind": {
+                      "enum": [
+                        "recognise",
+                        "guide"
+                      ],
+                      "type": "string"
+                    },
+                    "ms": {
+                      "description": "The model call's wall time",
+                      "type": "integer"
+                    },
+                    "usd": {
+                      "description": "The call's cost from its usage at the repo price table",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "answer",
+                    "usd",
+                    "ms"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The parsed answer, its cost and the model call's time"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "OC-12 §20.3, TEST STACK ONLY: the capture flow v2's AI calls on claude-haiku-5-5 (no extended thinking, 300 tokens out, 8 s): recognise (the product, its parts and the template) and guide (blurred?, the parts the still shows, the next side or part). Stores nothing; sends no user id, depth or world map. 404 NOT_FOUND while PRODUCT_DEPTH_CAPTURE_API_ENABLED (before authentication) or PRODUCT_CAPTURE_AI_TEST_ENABLED (after it) is off, never on in production; 403 AI_NOT_OPEN off PRODUCT_CAPTURE_SUBMIT_TEST_USER_IDS; 400 OBJECT_CAPTURE_CONSENT_REQUIRED / OUTDATED (before the body is read); 400 AI_REQUEST_INVALID, AI_IMAGE_COUNT, AI_IMAGE_INVALID (not a JPEG), AI_IMAGE_TOO_LARGE (long side over 1024 px), MULTIPART_LIMIT, MULTIPART_INVALID; 413 PAYLOAD_TOO_LARGE (a still over 1 MB); 502 AI_INVALID_ANSWER; 503 AI_BUDGET (the OC-12 ledger refuses: D4b 4 USD or 12 USD total), AI_UNAVAILABLE; 504 AI_TIMEOUT; 429 above 30 a minute per account. Every call reserves its bound in the ledger before it and settles after.",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
     "/api/v1/vendor/product-captures/skeleton": {
       "post": {
         "operationId": "VendorProductCaptureController_skeleton_v1",

@@ -23,6 +23,8 @@ export class ProductCaptureModule implements NestModule {
     consumer.apply(ProductCaptureOffMiddleware).forRoutes(
       { path: 'vendor/product-captures/skeleton', method: RequestMethod.ALL },
       { path: 'vendor/product-captures/submit', method: RequestMethod.ALL },
+      // OC-12 §20.3: the capture AI route (ProductCaptureAiModule), off with the skeleton route.
+      { path: 'vendor/product-captures/ai', method: RequestMethod.ALL },
     );
   }
 }

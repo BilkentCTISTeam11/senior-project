@@ -5105,6 +5105,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/vendor/product-captures/ai": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** OC-12 §20.3, TEST STACK ONLY: the capture flow v2's AI calls on claude-haiku-5-5 (no extended thinking, 300 tokens out, 8 s): recognise (the product, its parts and the template) and guide (blurred?, the parts the still shows, the next side or part). Stores nothing; sends no user id, depth or world map. 404 NOT_FOUND while PRODUCT_DEPTH_CAPTURE_API_ENABLED (before authentication) or PRODUCT_CAPTURE_AI_TEST_ENABLED (after it) is off, never on in production; 403 AI_NOT_OPEN off PRODUCT_CAPTURE_SUBMIT_TEST_USER_IDS; 400 OBJECT_CAPTURE_CONSENT_REQUIRED / OUTDATED (before the body is read); 400 AI_REQUEST_INVALID, AI_IMAGE_COUNT, AI_IMAGE_INVALID (not a JPEG), AI_IMAGE_TOO_LARGE (long side over 1024 px), MULTIPART_LIMIT, MULTIPART_INVALID; 413 PAYLOAD_TOO_LARGE (a still over 1 MB); 502 AI_INVALID_ANSWER; 503 AI_BUDGET (the OC-12 ledger refuses: D4b 4 USD or 12 USD total), AI_UNAVAILABLE; 504 AI_TIMEOUT; 429 above 30 a minute per account. Every call reserves its bound in the ledger before it and settles after. */
+        post: operations["VendorProductCaptureAiController_ai_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/vendor/product-captures/skeleton": {
         parameters: {
             query?: never;
@@ -20500,6 +20517,62 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    VendorProductCaptureAiController_ai_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** @description JPEG stills cropped to the product mask, long side ≤ 1024 px (768 expected), each ≤ 1 MB: 1–2 for recognise, exactly 1 for guide */
+                    images: string[];
+                    /** @description JSON text (at most 8 KB), read strictly (unknown keys refused): { kind: "recognise" | "guide", locale?: "tr" | "en", hints?: { [key: a–z/_ ≤ 32]: string ≤ 200 } (≤ 8), confirmedSize?: { width, depth, height } in metres (0.05–5), guide only: product?: string ≤ 40, parts: role[] (required), coverage: { sidesSeen: side[], partsSeen: role[] } (required) }. Roles: runner, bend, upright, arm, seat, back, leg, body, plinth, door, cushion. Sides: front, back, left, right, top, bottom. (packages/photo-model/src/fit/capture-ai.ts) */
+                    request: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The parsed answer, its cost and the model call's time */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        answer: {
+                            confidence: number;
+                            parts: ("runner" | "bend" | "upright" | "arm" | "seat" | "back" | "leg" | "body" | "plinth" | "door" | "cushion")[];
+                            product: string;
+                            reason: string;
+                            /** @enum {string} */
+                            template: "cantilever_chair" | "four_leg_chair" | "box_cabinet" | "armchair" | "none";
+                        } | {
+                            blurred: boolean;
+                            next: ({
+                                reason: string;
+                                /** @enum {string} */
+                                side: "front" | "back" | "left" | "right" | "top" | "bottom";
+                            } | {
+                                /** @enum {string} */
+                                part: "runner" | "bend" | "upright" | "arm" | "seat" | "back" | "leg" | "body" | "plinth" | "door" | "cushion";
+                                reason: string;
+                            }) | null;
+                            partsSeen: ("runner" | "bend" | "upright" | "arm" | "seat" | "back" | "leg" | "body" | "plinth" | "door" | "cushion")[];
+                        };
+                        /** @enum {string} */
+                        kind: "recognise" | "guide";
+                        /** @description The model call's wall time */
+                        ms: number;
+                        /** @description The call's cost from its usage at the repo price table */
+                        usd: number;
+                    };
+                };
             };
         };
     };

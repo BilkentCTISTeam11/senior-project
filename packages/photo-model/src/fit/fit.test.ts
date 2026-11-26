@@ -9,6 +9,7 @@ import {
   FIT_SIDES,
   FIT_SIZE_WEIGHT,
   FIT_TEMPLATES,
+  armchairThicknesses,
   boxSignedDistance,
   fit,
   dominantSide,
@@ -196,8 +197,13 @@ const TRUTH: Record<FitTemplateId, FitParams> = {
   },
   four_leg_chair: { width: 0.44, depth: 0.5, height: 0.86, seatHeight: 0.46, legRadius: 0.014, seatThickness: 0.04, backThickness: 0.03 },
   box_cabinet: { width: 0.8, depth: 0.4, height: 0.9, plinthHeight: 0.08 },
+  // OC-12 §20.4: a bergère; not the template's starting numbers. Its arms reach back into the back (hidden rear ends).
+  armchair: {
+    width: 0.74, depth: 0.78, height: 0.96, legHeight: 0.14, legRadius: 0.02, seatHeight: 0.45, baseTop: 0.33,
+    backThickness: 0.17, backTilt: 0.2, armHeight: 0.66, armWidth: 0.14, armDepth: 0.7,
+  },
 };
-const RADIUS: Partial<Record<FitTemplateId, string>> = { cantilever_chair: 'tubeRadius', cantilever_chair_v2: 'tubeRadius', four_leg_chair: 'legRadius' };
+const RADIUS: Partial<Record<FitTemplateId, string>> = { cantilever_chair: 'tubeRadius', cantilever_chair_v2: 'tubeRadius', four_leg_chair: 'legRadius', armchair: 'legRadius' };
 
 interface Measured {
   case: string;
@@ -357,6 +363,96 @@ describe('cantilever_chair_v2 (OC-12 S5c)', () => {
   });
 });
 
+describe('armchair (OC-12 §20.4)', () => {
+  /** A front half-circle (front, left, right, top) with the back unseen, as a capture against a wall. */
+  const frontHalf = (samples: readonly Sample[]) => samples.filter((s) => ['front', 'left', 'right', 'top'].includes(dominantSide(s.normal)));
+
+  it('a synthetic bergère, front half seen at ±3 mm: size and every visible number within 1 cm, nothing saturated', () => {
+    const truth = TRUTH.armchair;
+    const truthParts = FIT_TEMPLATES.armchair.parts(truth);
+    expect(truthParts.map((p) => p.role)).toEqual(['leg', 'leg', 'leg', 'leg', 'seat', 'cushion', 'back', 'arm', 'arm']);
+    const size = sizeOf(truthParts);
+    expect(size.width).toBeCloseTo(truth.width as number, 9);
+    expect(size.depth).toBeCloseTo(truth.depth as number, 9);
+    expect(size.height).toBeCloseTo(truth.height as number, 9);
+    const points = frontHalf(samplePoints(truthParts, 2500, 41)).map((s) => s.point);
+    const report = fit('armchair', { declared: size, points });
+    const err = (n: string) => Math.abs((report.params[n] as number) - (truth[n] as number));
+    console.log(`[fit-armchair] front half: ${FIT_TEMPLATES.armchair.params.map((p) => `${p.name}=${(1000 * ((report.params[p.name] as number) - (truth[p.name] as number))).toFixed(1)}`).join(' ')}` +
+      ` (mm or mrad) rms=${(1000 * (report.residualRms as number)).toFixed(2)} evals=${report.evaluations}/${report.maxEvaluations}`);
+    expectSizeWithin(report, size, 0.01);
+    // armDepth is not asserted: the arms' rear ends are inside the back, so no point sees them.
+    for (const n of ['legHeight', 'seatHeight', 'baseTop', 'backThickness', 'armHeight', 'armWidth']) expect(err(n), n).toBeLessThan(0.01);
+    // §20.4's seat (base) and cushion thicknesses, from those.
+    const [fitted, true_] = [armchairThicknesses(report.params), armchairThicknesses(truth)];
+    expect(Math.abs(fitted.base - true_.base)).toBeLessThan(0.01);
+    expect(Math.abs(fitted.cushion - true_.cushion)).toBeLessThan(0.01);
+    expect(err('legRadius')).toBeLessThan(0.002);
+    expect(err('backTilt')).toBeLessThan(0.03);
+    expect(report.boundSaturated).toEqual([]);
+    expect(report.budgetExhausted).toBe(false);
+    expect(report.unseen).toContain('back');
+    expect(report.residualRms as number).toBeLessThan(0.004);
+  });
+
+  it.each([
+    ['far from the starting numbers (low legs, thick back leaning 22°, high wide arms)', {
+      width: 1.0, depth: 0.95, height: 0.85, legHeight: 0.07, legRadius: 0.012, seatHeight: 0.4, baseTop: 0.24,
+      backThickness: 0.26, backTilt: 0.38, armHeight: 0.72, armWidth: 0.22, armDepth: 0.9,
+    }],
+    ['an upright club chair (back tilt 0)', {
+      width: 0.82, depth: 0.86, height: 0.78, legHeight: 0.1, legRadius: 0.025, seatHeight: 0.42, baseTop: 0.29,
+      backThickness: 0.2, backTilt: 0, armHeight: 0.62, armWidth: 0.17, armDepth: 0.8,
+    }],
+  ])('%s: front half seen, within 1 cm, nothing saturated', (_name, truth: FitParams) => {
+    const truthParts = FIT_TEMPLATES.armchair.parts(truth);
+    expect(FIT_TEMPLATES.armchair.clamped(truth)).toEqual([]);
+    const size = sizeOf(truthParts);
+    for (const axis of ['width', 'depth', 'height'] as const) expect(size[axis]).toBeCloseTo(truth[axis] as number, 9);
+    const report = fit('armchair', { declared: size, points: frontHalf(samplePoints(truthParts, 2500, 43)).map((s) => s.point) });
+    const err = (n: string) => Math.abs((report.params[n] as number) - (truth[n] as number));
+    console.log(`[fit-armchair] ${_name}: ${FIT_TEMPLATES.armchair.params.map((p) => `${p.name}=${(1000 * ((report.params[p.name] as number) - (truth[p.name] as number))).toFixed(1)}`).join(' ')}` +
+      ` rms=${(1000 * (report.residualRms as number)).toFixed(2)} evals=${report.evaluations}`);
+    expectSizeWithin(report, size, 0.01);
+    for (const n of ['legHeight', 'seatHeight', 'baseTop', 'backThickness', 'armHeight', 'armWidth']) expect(err(n), n).toBeLessThan(0.01);
+    // §20.4's seat (base) and cushion thicknesses, from those.
+    const [fitted, true_] = [armchairThicknesses(report.params), armchairThicknesses(truth)];
+    expect(Math.abs(fitted.base - true_.base)).toBeLessThan(0.01);
+    expect(Math.abs(fitted.cushion - true_.cushion)).toBeLessThan(0.01);
+    expect(err('backTilt')).toBeLessThan(0.03);
+    expect(report.boundSaturated).toEqual([]);
+    expect(report.budgetExhausted).toBe(false);
+  });
+
+  it('a back leaning slightly forward: its lower rear edge is the rear, its top rear edge the height', () => {
+    const parts = FIT_TEMPLATES.armchair.parts({ ...TRUTH.armchair, backTilt: -0.08 });
+    const size = sizeOf(parts);
+    expect(size.depth).toBeCloseTo(TRUTH.armchair.depth as number, 9);
+    expect(size.height).toBeCloseTo(TRUTH.armchair.height as number, 9);
+  });
+
+  it('a four-leg chair fitted as an armchair saturates (template mismatch, §12.4)', () => {
+    const chair = { width: 0.5, depth: 0.52, height: 0.86, seatHeight: 0.46, legRadius: 0.015, seatThickness: 0.04, backThickness: 0.03 };
+    const parts = FIT_TEMPLATES.four_leg_chair.parts(chair);
+    const report = fit('armchair', { declared: sizeOf(parts), points: samplePoints(parts, 2000, 42).map((s) => s.point) });
+    console.log(`[fit-armchair] four-leg chair as armchair: boundSaturated=[${report.boundSaturated.join(',')}] rms=${(1000 * (report.residualRms as number)).toFixed(2)} mm`);
+    expect(report.boundSaturated.length).toBeGreaterThan(0);
+  });
+
+  it('materials: upholstery fabric and wooden legs by default; a hint still wins', () => {
+    const declared = { width: 0.74, depth: 0.78, height: 0.96 };
+    const bare = fit('armchair', { declared });
+    const preset = (role: string) => bare.parts.find((p) => p.role === role)!.material;
+    for (const role of ['seat', 'cushion', 'back', 'arm']) expect(preset(role)).toEqual({ preset: 'fabric', source: 'default' });
+    expect(preset('leg')).toEqual({ preset: 'wood_matte', source: 'default' });
+    const hinted = fit('armchair', { declared, opts: { materialHints: { leg: 'black metal', cushion: 'deri' } } });
+    expect(hinted.parts.find((p) => p.role === 'leg')!.material.preset).toBe('metal_painted');
+    expect(hinted.parts.find((p) => p.role === 'cushion')!.material.preset).toBe('leather');
+    // Other templates keep their defaults: a cantilever chair's arm is still a painted metal tube.
+    expect(fit('cantilever_chair_v2', { declared: { width: 0.56, depth: 0.62, height: 0.84 } }).parts.find((p) => p.role === 'arm')!.material.preset).toBe('metal_painted');
+  });
+});
+
 describe('report quality fields (OC-12 §12.4)', () => {
   it('median: odd and even counts, unsorted input, empty', () => {
     expect(median([3, 1, 2])).toBe(2);
@@ -402,7 +498,12 @@ describe('templates', () => {
   for (const id of Object.keys(FIT_TEMPLATES) as FitTemplateId[]) {
     it(`${id}: its parts stay within the declared size and fill it`, () => {
       const template = FIT_TEMPLATES[id];
-      for (const declared of [
+      // OC-12 §20.4: an armchair is not 35 cm wide (its bounds start at 45 cm), so it has sizes of its own.
+      for (const declared of id === 'armchair' ? [
+        { width: 0.74, depth: 0.78, height: 0.96 },
+        { width: 0.5, depth: 0.55, height: 0.7 },
+        { width: 1.1, depth: 1.0, height: 1.2 },
+      ] : [
         { width: 0.48, depth: 0.56, height: 0.82 },
         { width: 0.35, depth: 0.32, height: 0.55 },
         { width: 0.95, depth: 0.9, height: 1.2 },

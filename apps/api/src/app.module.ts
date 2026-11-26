@@ -10,6 +10,7 @@ import { CaptureEvidenceModule } from './capture-evidence/capture-evidence.modul
 import { CaptureAiModule } from './capture-ai/capture-ai.module';
 import { PhotoModelJobModule } from './photo-model/photo-model-job.module';
 import { ProductCaptureModule } from './product-capture/product-capture.module';
+import { ProductCaptureAiModule } from './product-capture/product-capture-ai.module';
 import { AuditModule } from './audit/audit.module';
 import { SettingsModule } from './settings/settings.module';
 import { AuthModule } from './auth/auth.module';
@@ -84,6 +85,7 @@ import { VendorModule } from './vendor/vendor.module';
     CaptureAiModule,
     PhotoModelJobModule,
     ProductCaptureModule,
+    ProductCaptureAiModule,
     RoomsModule,
     HomeCaptureModule,
     BuildingsModule,

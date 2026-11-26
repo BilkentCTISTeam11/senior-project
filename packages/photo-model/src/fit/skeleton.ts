@@ -45,6 +45,7 @@ export const SKELETON_TEMPLATE: Readonly<Record<CaptureTemplateId, FitTemplateId
   cantilever_chair: 'cantilever_chair_v2',
   four_leg_chair: 'four_leg_chair',
   box_cabinet: 'box_cabinet',
+  armchair: 'armchair',
 };
 
 /** Fewer product points than this is "not measured". */

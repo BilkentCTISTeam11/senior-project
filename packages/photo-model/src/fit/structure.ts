@@ -18,6 +18,7 @@ export const STRUCTURE_ROLES: Readonly<Record<CaptureTemplateId, readonly FitPar
   cantilever_chair: ['runner', 'bend', 'upright', 'arm', 'seat', 'back'],
   four_leg_chair: ['leg', 'seat', 'back'],
   box_cabinet: ['body', 'plinth', 'door'],
+  armchair: ['leg', 'seat', 'cushion', 'back', 'arm'],
 };
 
 export interface StructureChoice {
@@ -69,12 +70,15 @@ export const STRUCTURE_SYSTEM = [
   '  joined at the back, "front" when joined under the front edge).',
   '- four_leg_chair: a chair on four separate legs. No options.',
   '- box_cabinet: a box-shaped cabinet, sideboard or chest. Option: doors (0–4 equal doors across the front).',
+  '- armchair: an upholstered armchair (a bergère or club chair) on four short legs, with a seat cushion, a padded back',
+  '  and two padded arms. No options.',
   'Choose "none" for anything else (a sofa, a table, a round or very irregular piece), and say why in reason.',
   '',
   'For each part role of the chosen template give one material from this list only:',
   MATERIAL_PRESETS.join(', ') + '.',
   'Chair roles: runner/bend/upright/arm are the frame tubes, seat, back. Four-leg roles: leg, seat, back. Cabinet roles:',
-  'body, plinth, door. Leave out a role the product does not have. Use the seller\'s material hints when the photos agree',
+  'body, plinth, door. Armchair roles: leg, seat (the base under the cushion), cushion, back, arm.',
+  'Leave out a role the product does not have. Use the seller\'s material hints when the photos agree',
   'with them; when they disagree, trust the photos and say so in reason.',
   '',
   'Answer with one JSON object only, matching the schema. reason is one sentence for our review team.',

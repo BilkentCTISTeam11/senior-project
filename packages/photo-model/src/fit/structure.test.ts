@@ -62,7 +62,7 @@ describe('OC-12 S5b-2: the structure choice (free part, no model call)', () => {
   });
 
   it('the schema and system text name exactly the templates, roles and presets the reader allows', () => {
-    expect(STRUCTURE_SCHEMA.properties.template.enum).toEqual(['cantilever_chair', 'four_leg_chair', 'box_cabinet', 'none']);
+    expect(STRUCTURE_SCHEMA.properties.template.enum).toEqual(['cantilever_chair', 'four_leg_chair', 'box_cabinet', 'armchair', 'none']);
     expect(Object.keys(STRUCTURE_SCHEMA.properties.materials.properties).sort()).toEqual([...new Set(Object.values(STRUCTURE_ROLES).flat())].sort());
     for (const preset of MATERIAL_PRESETS) expect(STRUCTURE_SYSTEM).toContain(preset);
     expect(structureUserText({ templateId: 'box_cabinet', declared: { width: 0.8, depth: 0.4, height: 0.9 }, materialHints: { door: 'oak' }, againstWall: true }, 6))

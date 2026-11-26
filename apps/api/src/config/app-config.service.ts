@@ -105,6 +105,18 @@ export class AppConfigService {
     };
   }
 
+  /**
+   * OC-12 §20.3 (test only): the capture AI route's switch, its allow-list (the "Onaya gönder" test accounts) and the
+   * experiment ledger. Never on in production (env.schema refuses it).
+   */
+  get productCaptureAiTest(): { enabled: boolean; userIds: readonly string[]; ledger: string | undefined } {
+    return {
+      enabled: this.get('PRODUCT_CAPTURE_AI_TEST_ENABLED') && !this.isProduction,
+      userIds: submitTestUserIdsOf(this.get('PRODUCT_CAPTURE_SUBMIT_TEST_USER_IDS')) ?? [],
+      ledger: this.get('OC12_LEDGER')?.trim() || undefined,
+    };
+  }
+
   /** OC-12 S7a: whether the test-stack skeleton route answers (`PRODUCT_DEPTH_CAPTURE_API_ENABLED`, default false). */
   get productDepthCaptureApiEnabled(): boolean {
     return this.get('PRODUCT_DEPTH_CAPTURE_API_ENABLED');
