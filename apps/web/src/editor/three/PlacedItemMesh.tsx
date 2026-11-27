@@ -111,6 +111,7 @@ import {
   type TouchArbEffect,
   type TouchArbState,
 } from './touchArbitration';
+import { useMediaQuery } from '../../lib/useMediaQuery';
 import { ConfiguredItemMesh } from './ConfiguredItemMesh';
 import { wallHasRoomFor } from '../wallSpans';
 
@@ -345,8 +346,13 @@ export function SelectedItemToolbar() {
   const member = !!item && item.runId !== undefined && item.slot === undefined && runEditing;
   const visible = useEditorStore(selectionToolbarVisible);
   const memberVisible = useEditorStore((s) => selectionToolbarVisible({ ...s, sheet: s.sheet === 'kitchen' ? null : s.sheet }));
+  const phone = useMediaQuery('(max-width: 767px)');
+  const wardrobeEditorOpen = useEditorStore((s) => s.sheet === 'kitchen' && !!s.storageTool?.runId);
+  const wardrobeEditorOnPhone = phone && wardrobeEditorOpen;
   if (!item || !product || kitchenModule) return null;
-  if (member) return memberVisible ? <KitchenMemberToolbar key={item.id} item={item} /> : null;
+  // 09m3 review: on a phone the wardrobe editor takes the screen up to a strip of about 70 px, which holds only the top buttons; the member's floating toolbar
+  // had no free place left and sat on them. The editor has the same things (bölüm strip, "Kapakları aç", Ölçüler) and "Bitti" brings the toolbar back.
+  if (member) return memberVisible && !wardrobeEditorOnPhone ? <KitchenMemberToolbar key={item.id} item={item} /> : null;
   // MOD-3 §3.2: a group member selects its whole group, which has its own toolbar.
   if (item.compositionId !== undefined && visible) return <GroupToolbar key={item.id} item={item} />;
   return visible ? <SelectionToolbar key={item.id} item={item} product={product} /> : null;
