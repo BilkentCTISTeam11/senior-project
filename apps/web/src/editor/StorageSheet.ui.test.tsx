@@ -478,6 +478,9 @@ describe('StorageSheet: the wardrobe editor (09m2)', () => {
   it('Görünüm: front style and metal change the run; the glass colour shows only with a glass front; decor sits under "Daha fazla seçenek"', async () => {
     await click(tab('look'));
     expect(container.querySelector('[data-testid="storage-glass"]')).toBeNull();
+    // 09m3: every front-style chip carries its own picture
+    const pics = [...container.querySelectorAll('[data-testid="storage-front-style"] [role="radio"] svg')].map((p) => p.getAttribute('data-testid'));
+    expect(pics).toEqual(['front-style-flat', 'front-style-shaker', 'front-style-fluted', 'front-style-cane']);
     await click(chip('storage-front-style', 'Şeker'));
     for (const i of mains()) expect(i.config!.options.frontStyle).toBe('shaker');
     await click(chip('storage-metal', 'Bronz'));

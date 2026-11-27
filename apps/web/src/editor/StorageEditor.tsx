@@ -27,6 +27,7 @@ import { KitchenTargetList } from './KitchenTargetList';
 import { selectSteadyScene } from './kitchenPreview';
 import { nounOf } from './StorageOpenButton';
 import { StorageInteriorEditor } from './StorageInteriorEditor';
+import { FrontStylePicture } from './StoragePictures';
 import { StorageModuleStrip, type StripMember } from './StorageModuleStrip';
 import { runFitsCeiling, sizeChoices, STORAGE_LOOK_KINDS, STORAGE_PRESETS, storageRunChoices, visibleParts, type StorageRunPatch } from './storage';
 import { interiorViewOf } from './storageInterior';
@@ -149,6 +150,7 @@ export function StorageEditor({ runId, lineOptions, onClose, onNewRun, setNote, 
     if (key === 'topBox') return value === 0 ? t('editor.storage.option.topBox.none') : t('editor.storage.option.topBox.cm', { cm: Math.round(Number(value) / 10) });
     if (key === 'panels') return t('editor.storage.option.panels.n', { count: Number(value) });
     const text = t(`editor.storage.option.${key}.${String(value)}`, { defaultValue: String(value) });
+    if (key === 'frontStyle') return <><FrontStylePicture style={String(value)} className="mr-2 shrink-0" />{text}</>;
     if (key === 'metal') return <><Dot hex={metalLookOf(String(value)).def.color} />{text}</>;
     if (key === 'glassTint') return <><Dot hex={glassTintLook(String(value)).def.color} />{text}</>;
     return text;
