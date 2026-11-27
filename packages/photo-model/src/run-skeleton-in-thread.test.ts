@@ -15,6 +15,16 @@ describe('OC-12 S7 review finding 1: the skeleton run off the event loop', () =>
     await expect(runSkeletonInThread(capture.manifest, capture.files)).resolves.toEqual({ result: inProcess, glb: null });
   }, 30_000);
 
+  it('§21.10 sends frame diagnostics alongside the public result from the real worker', async () => {
+    const manifest = { ...capture.manifest, captureMode: 'turn' as const };
+    const run = await runSkeletonInThread(manifest, capture.files);
+    expect(run.result).not.toHaveProperty('fusionFrames');
+    expect(run.fusionFrames?.[0]).toMatchObject({ position: 0, status: 'reference' });
+    expect(run.fusionFrames?.[1]).toMatchObject({
+      position: 1, status: 'aligned', candidate: 'identity', consistent: expect.any(Number), violations: expect.any(Number), tested: expect.any(Number),
+    });
+  }, 30_000);
+
   it('the event loop keeps turning while the thread runs', async () => {
     let ticks = 0;
     const timer = setInterval(() => { ticks += 1; }, 5);

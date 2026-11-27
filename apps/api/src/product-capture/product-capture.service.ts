@@ -1,4 +1,4 @@
-import { BadRequestException, Inject, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { parseCaptureManifest, SkeletonRunError, skeletonRunner, type SkeletonResult, type SkeletonRunner } from '@keyif/photo-model';
 import { AppConfigService } from '../config/app-config.service';
 
@@ -24,6 +24,8 @@ export const defaultSkeletonRunner = (): SkeletonRunner => skeletonRunner({ time
  */
 @Injectable()
 export class ProductCaptureService {
+  private readonly logger = new Logger(ProductCaptureService.name);
+
   constructor(
     private readonly config: AppConfigService,
     @Inject(SKELETON_RUNNER) private readonly runner: SkeletonRunner,
@@ -56,7 +58,8 @@ export class ProductCaptureService {
       bytes.set(file.originalname, new Uint8Array(file.buffer.buffer, file.buffer.byteOffset, file.buffer.byteLength));
     }
     try {
-      const { result, glb } = await this.runner.run(manifest, bytes, { withGlb: options.withGlb === true });
+      const { result, glb, fusionFrames } = await this.runner.run(manifest, bytes, { withGlb: options.withGlb === true });
+      if (fusionFrames) this.logger.log({ event: 'capture_skeleton.fusion', frames: fusionFrames });
       // The preview's model (owner 2026-11-26): only when asked for and only of a done, matching fit (none otherwise).
       return glb ? { ...result, model: { format: 'glb', base64: Buffer.from(glb).toString('base64'), bytes: glb.byteLength } } : result;
     } catch (error) {

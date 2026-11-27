@@ -1,4 +1,4 @@
-import { Global, type INestApplication, Module } from '@nestjs/common';
+import { Global, type INestApplication, Logger, Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import { Test } from '@nestjs/testing';
@@ -24,10 +24,10 @@ import { CAPTURE_SUBMISSION_PURGE, CaptureSubmissionService, SUBMISSION_RETENTIO
 
 /** The shared manifest v2 fixture: frames 0 (depth + confidence, 256 × 192) and 2 (depth only), frame 1 a close-up without depth. */
 const MANIFEST = readFileSync(resolve(__dirname, '../../../../packages/photo-model/src/fit/__fixtures__/capture-manifest-v2.json'), 'utf8');
-/** §21.4/§21.9: the same manifest as an older phone writes it (no captureMode; no face, faceConfidence, productYaw, turnEpoch or productShift on any frame). */
+/** §21.4/§21.9: the same manifest as an older phone writes it (no captureMode; no face, faceConfidence, productYaw, turnEpoch, productShift, turnPivot or turnUnresolved on any frame). */
 const MANIFEST_OLDER = JSON.stringify({
   ...(({ captureMode: _m, ...rest }) => rest)(JSON.parse(MANIFEST) as Record<string, unknown>),
-  frames: (JSON.parse(MANIFEST) as { frames: Record<string, unknown>[] }).frames.map(({ face: _f, faceConfidence: _c, productYaw: _y, turnEpoch: _e, productShift: _s, ...frame }) => frame),
+  frames: (JSON.parse(MANIFEST) as { frames: Record<string, unknown>[] }).frames.map(({ face: _f, faceConfidence: _c, productYaw: _y, turnEpoch: _e, productShift: _s, turnPivot: _p, turnUnresolved: _u, ...frame }) => frame),
 });
 const W = 256, H = 192;
 /** A flat wall 1 m in front of the camera: depth everywhere. The wall is taken for the product and fits no chair (§12.4). */
@@ -35,6 +35,21 @@ const depth = (w = W, h = H) => { const b = Buffer.alloc(w * h * 4); for (let i 
 const conf = (w = W, h = H) => Buffer.alloc(w * h, 2);
 const SECRET = 'test-access-secret-at-least-32-characters-long';
 const ROUTE = '/vendor/product-captures/skeleton';
+
+it('§21.10 the skeleton service forwards turn metadata and logs diagnostics outside the public result', async () => {
+  const frames = [{ position: 1, epoch: 0, status: 'aligned', candidate: 'phone', consistent: 88, violations: 5, tested: 110, verified: true, points: 900 }] as const;
+  const result = { stage: 'failed', failedAt: 'measured', fitted: null, declared: null, unseen: [], declaredUnseen: [], bottomVisible: false, declaredDisagrees: false, templateMatch: true } as const;
+  const run = vi.fn<SkeletonRunner['run']>(async () => ({ result: { ...result, unseen: [], declaredUnseen: [] }, glb: null, fusionFrames: [...frames] }));
+  const service = new ProductCaptureService({} as AppConfigService, { running: false, run });
+  const log = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+  try {
+    expect(await service.skeleton(MANIFEST, [])).toEqual(result);
+    expect(run.mock.calls[0]?.[0].frames[0]).toMatchObject({ turnEpoch: 0, turnPivot: [0.12, -1.85], turnUnresolved: true });
+    expect(log).toHaveBeenCalledWith({ event: 'capture_skeleton.fusion', frames });
+  } finally {
+    log.mockRestore();
+  }
+});
 
 describe('OC-12 S7a E5: POST vendor/product-captures/skeleton, through the real JWT, role and tenant guards', () => {
   let app: INestApplication;
