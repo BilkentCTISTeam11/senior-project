@@ -3397,6 +3397,7 @@
       "tapEdge": "Açıklık türünü seç, ardından eklemek istediğin duvara dokun.",
       "wall": "Duvar",
       "toolLabel": "Eklenecek:",
+      "wallFull": "{{number}}. duvarda boş yer yok.",
       "numbered": "{{number}}. {{type}}",
       "wallNumber": "{{number}}. duvar",
       "width": "Açıklık genişliği (cm)",

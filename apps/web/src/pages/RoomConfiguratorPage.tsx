@@ -4,6 +4,8 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate, useSearchParams } from 'react-router';
 import {
   ensureCounterClockwise,
+  findFreeOffsetOnWall,
+  offsetAtPoint,
   polygonArea,
   validatePolygon,
   wallsOf,
@@ -106,6 +108,13 @@ export function RoomConfiguratorPage() {
   const [openingTool, setOpeningTool] = useState<OpeningType>('DOOR');
   // The door/window whose card is hovered or being edited; the plan emphasises the same opening (and the reverse).
   const [activeOpening, setActiveOpening] = useState<string | null>(null);
+  // "No room on this wall" after a tap that could not place the picked opening; fades after a few seconds.
+  const [openingNotice, setOpeningNotice] = useState<string | null>(null);
+  useEffect(() => {
+    if (!openingNotice) return;
+    const timer = window.setTimeout(() => setOpeningNotice(null), 4000);
+    return () => window.clearTimeout(timer);
+  }, [openingNotice]);
   const [selectedEdge, setSelectedEdge] = useState<number>();
   const [edgeLengthCm, setEdgeLengthCm] = useState('');
   const [serverEdges, setServerEdges] = useState<number[]>([]);
@@ -308,7 +317,11 @@ export function RoomConfiguratorPage() {
     setServerEdges([]);
   };
 
-  const addOpening = (edgeIndex: number) => {
+  /**
+   * A tap on a wall adds the picked type where the user tapped. If that spot is taken the opening goes to the nearest
+   * free gap on the wall, and if the wall has no room left nothing is added (a stacked pair would be refused on save).
+   */
+  const addOpening = (edgeIndex: number, along?: number) => {
     if (!freeformDoc || freeformOpenings.length >= 20) return;
     const wall = wallsOf(freeformDoc.floorPolygon)[edgeIndex];
     if (!wall) return;
@@ -316,6 +329,15 @@ export function RoomConfiguratorPage() {
       openingTool === 'DOOR' ? 0.9 : 1.2,
       Math.max(0.3, wall.length - 0.1),
     );
+    const onWall = freeformOpenings.filter((existing) => existing.wallIndex === edgeIndex);
+    const offset =
+      (along === undefined ? null : offsetAtPoint(onWall, wall.length, openingWidth, along)) ??
+      findFreeOffsetOnWall(onWall, wall.length, openingWidth);
+    if (offset === null) {
+      setOpeningNotice(t('rooms.openings.wallFull', { number: edgeIndex + 1 }));
+      return;
+    }
+    setOpeningNotice(null);
     const opening: RoomOpening = {
       id: `opening-${Date.now()}-${freeformOpenings.length}`,
       wallIndex: edgeIndex,
@@ -323,7 +345,7 @@ export function RoomConfiguratorPage() {
       width: openingWidth,
       height: openingTool === 'DOOR' ? 2.1 : 1.2,
       sillHeight: openingTool === 'DOOR' ? 0 : 0.9,
-      offset: Math.max(0, (wall.length - openingWidth) / 2),
+      offset,
       swing: openingTool === 'DOOR' ? 'INWARD_LEFT' : 'NONE',
     };
     setFreeformOpenings((current) => [...current, opening]);
@@ -523,10 +545,22 @@ export function RoomConfiguratorPage() {
             // onto a wall while the opening cards are scrolled far below.
             <div data-testid="opening-tools" className="mt-3 flex items-center gap-2 max-lg:mt-3">
               <span className="text-sm text-ink-500">{t('rooms.openings.toolLabel')}</span>
-              <Chip active={openingTool === 'DOOR'} onClick={() => setOpeningTool('DOOR')}>
+              <Chip
+                active={openingTool === 'DOOR'}
+                onClick={() => {
+                  setOpeningTool('DOOR');
+                  setOpeningNotice(null);
+                }}
+              >
                 {t('rooms.openings.DOOR')}
               </Chip>
-              <Chip active={openingTool === 'WINDOW'} onClick={() => setOpeningTool('WINDOW')}>
+              <Chip
+                active={openingTool === 'WINDOW'}
+                onClick={() => {
+                  setOpeningTool('WINDOW');
+                  setOpeningNotice(null);
+                }}
+              >
                 {t('rooms.openings.WINDOW')}
               </Chip>
             </div>
@@ -576,6 +610,11 @@ export function RoomConfiguratorPage() {
             </div>
           )}
           </div>
+          {openingNotice && (
+            <p data-testid="opening-notice" role="status" className="mt-2 text-sm text-danger-600">
+              {openingNotice}
+            </p>
+          )}
         </div>
 
         <div className="space-y-5">

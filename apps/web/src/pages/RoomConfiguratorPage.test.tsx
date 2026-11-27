@@ -731,3 +731,41 @@ it('keeps the door/window type picker with the pinned plan and adds the picked t
   const cards = [...container.querySelectorAll('[data-testid="opening-card"] p.font-medium')].map((p) => p.textContent);
   expect(cards).toEqual(['1. Pencere']);
 });
+
+it('places a tapped door where it was tapped, moves to a free gap when taken, and refuses when the wall is full', async () => {
+  await mount();
+  await click([...container.querySelectorAll('[role="tab"]')].find((x) => x.textContent?.includes('Serbest çizim'))!);
+  const grid = container.querySelector<SVGSVGElement>('[data-testid="freeform-grid"]')!;
+  const box = { left: 0, top: 0, width: 600, height: 480, right: 600, bottom: 480, x: 0, y: 0, toJSON: () => ({}) };
+  grid.getBoundingClientRect = () => box;
+  // A 4 x 4 m room: (2,2) (6,2) (6,6) (2,6) at 50 px per metre.
+  for (const [x, y] of [[100, 100], [300, 100], [300, 300], [100, 300], [100, 100]] as const) {
+    await act(async () => {
+      grid.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: x, clientY: y }));
+    });
+  }
+  const plan = container.querySelector('[data-testid="plan-panel"] svg')!;
+  (plan as SVGSVGElement).getBoundingClientRect = () => box;
+  // The plan is fitted into 600 x 480 with 42 px padding: 99 px per metre, wall 1 (z = 2) at y = 42, x = 99 * metres - 96.
+  const tapWall1At = async (metres: number) => {
+    const hit = container.querySelector('[data-testid="plan-panel"] line.cursor-pointer')!;
+    await act(async () => {
+      hit.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 99 * (2 + metres) - 96, clientY: 42 }));
+    });
+  };
+  const offsets = () =>
+    [...container.querySelectorAll<HTMLInputElement>('[data-testid="opening-card"] input[type="number"]')]
+      .filter((input) => input.min === '0')
+      .map((input) => input.value);
+
+  await tapWall1At(1); // 0.9 m door centred 1 m along the wall
+  expect(offsets()).toEqual(['55']);
+  await tapWall1At(1); // that spot is taken: the nearest free gap instead (the wall's centre)
+  expect(offsets()).toEqual(['55', '155']);
+  await tapWall1At(1); // the next gap that fits
+  expect(offsets()).toEqual(['55', '155', '250']);
+  expect(container.querySelector('[data-testid="opening-notice"]')).toBeNull();
+  await tapWall1At(3.5); // 4 m wall, no 0.9 m gap left: nothing is added and the user is told why
+  expect(offsets()).toEqual(['55', '155', '250']);
+  expect(container.querySelector('[data-testid="opening-notice"]')!.textContent).toContain('1. duvarda boş yer yok');
+});

@@ -3398,6 +3398,7 @@
       "tapEdge": "Choose an opening type, then tap the wall where you want to add it.",
       "wall": "Wall",
       "toolLabel": "Add:",
+      "wallFull": "No free space left on wall {{number}}.",
       "numbered": "{{type}} {{number}}",
       "wallNumber": "Wall {{number}}",
       "width": "Opening width (cm)",

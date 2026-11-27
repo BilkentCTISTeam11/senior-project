@@ -1,6 +1,6 @@
-import { useId } from 'react';
+import { type MouseEvent, useId } from 'react';
 import { useTranslation } from 'react-i18next';
-import { doorSwingPolygon, wallsOf } from '@keyif/scene-engine';
+import { doorSwingPolygon, wallsOf, type WallSegment } from '@keyif/scene-engine';
 import { type RoomDocument, type Vec2 } from '@keyif/scene-schema';
 import { cn } from '../lib/cn';
 
@@ -11,7 +11,8 @@ interface FloorPlanSvgProps {
   showDimensions?: boolean;
   highlightEdges?: number[];
   className?: string;
-  onEdgeClick?: (edgeIndex: number) => void;
+  /** `along` is where on the wall the tap landed, in metres from the wall's start (absent when it cannot be measured). */
+  onEdgeClick?: (edgeIndex: number, along?: number) => void;
   onDimensionClick?: (edgeIndex: number) => void;
   /** Draws each door/window's list number (1-based, in `document.openings` order) as a badge next to it. */
   numberOpenings?: boolean;
@@ -50,6 +51,21 @@ export function FloorPlanSvg({
   const point = ([x, z]: Vec2): [number, number] => [x * scale + offsetX, z * scale + offsetY];
   const walls = wallsOf(polygon);
   const edgeSet = new Set(highlightEdges);
+
+  /**
+   * Metres from the wall's start where a tap landed, projected onto the wall. The svg letterboxes its viewBox when a
+   * max-height squeezes it ("meet"), so the pointer is mapped through the same uniform scale and centring offset.
+   */
+  const alongWall = (event: MouseEvent<SVGLineElement>, wall: WallSegment): number | undefined => {
+    const rect = event.currentTarget.ownerSVGElement?.getBoundingClientRect();
+    if (!rect || rect.width === 0 || rect.height === 0) return undefined;
+    const fit = Math.min(rect.width / width, rect.height / height);
+    const vx = (event.clientX - rect.left - (rect.width - width * fit) / 2) / fit;
+    const vy = (event.clientY - rect.top - (rect.height - height * fit) / 2) / fit;
+    const px = (vx - offsetX) / scale;
+    const pz = (vy - offsetY) / scale;
+    return (px - wall.start[0]) * wall.dir[0] + (pz - wall.start[1]) * wall.dir[1];
+  };
 
   return (
     <svg
@@ -93,7 +109,7 @@ export function FloorPlanSvg({
                 x2={x2}
                 y2={y2}
                 className="cursor-pointer stroke-transparent stroke-[20]"
-                onClick={() => onEdgeClick(wall.index)}
+                onClick={(event) => onEdgeClick(wall.index, alongWall(event, wall))}
               />
             )}
             {showDimensions && (
