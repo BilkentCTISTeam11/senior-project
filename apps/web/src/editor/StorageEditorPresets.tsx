@@ -51,7 +51,7 @@ export function StorageEditorPresets({
     [view, config, entry, accepts, withTopBox],
   );
   return (
-    <section data-testid="storage-editor-presets" aria-labelledby="storage-editor-presets-title">
+    <section id="storage-editor-presets" data-testid="storage-editor-presets" aria-labelledby="storage-editor-presets-title">
       <h4 id="storage-editor-presets-title" className="mb-1 text-[13px] font-semibold text-ink-950">
         {t('editor.storage.interior.presets.title')}
       </h4>
