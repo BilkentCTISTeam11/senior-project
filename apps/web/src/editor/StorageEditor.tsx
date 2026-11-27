@@ -15,7 +15,6 @@ import { useTranslation } from 'react-i18next';
 import { layoutRuns } from '@keyif/scene-engine';
 import { cn } from '../lib/cn';
 import { useMediaQuery } from '../lib/useMediaQuery';
-import { formatPrice } from '../catalog/catalog.api';
 import { glassTintLook, metalLookOf } from './materials';
 import { dimsOf, useEditorStore } from './editor.store';
 import { kitchenRefusalText } from './kitchen';
