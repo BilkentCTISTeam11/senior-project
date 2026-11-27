@@ -261,6 +261,89 @@ test('09m2 "Tümü": Raf on zone b1z1 changes all four bölüm in one undo step;
   await expect(sheet).toBeHidden();
 });
 
+test('09m3/09m4: the new names (Yatay böl, Dikey böl, Kapaksız, Çerçeveli), front-style pictures, and a layout that needs "Üst dolap" at Tavana kadar', async ({ page }, info) => {
+  test.setTimeout(150_000);
+  const phone = info.project.name === 'mobile';
+  const { designId } = await setup(page);
+  await openEditor(page, designId);
+  const sheet0 = await startStorage(page, 'wardrobe', 1, { height: null });
+  await sheet0.getByTestId('storage-create').click();
+  await expect(sheet0.getByTestId('storage-run')).toBeVisible();
+  const sheet = page.getByTestId('storage-sheet');
+  // Pictures: every front-style chip carries a drawing and the renamed chip reads "Çerçeveli".
+  await sheet.getByTestId('storage-tab-look').click();
+  const styles = sheet.getByTestId('storage-front-style');
+  await expect(styles.getByRole('radio', { name: 'Çerçeveli' })).toBeVisible();
+  await expect(styles.locator('svg')).toHaveCount(await styles.getByRole('radio').count());
+  // The zone toolbar and "Daha fazla" use the new words.
+  await sheet.getByTestId('storage-tab-interior').click();
+  await sheet.getByTestId('storage-zone-b1z2').click();
+  const panel = sheet.getByTestId('storage-zone-panel');
+  await expect(panel.getByRole('button', { name: 'Yatay böl' })).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Dikey böl' })).toBeVisible();
+  await panel.getByTestId('storage-zone-more').getByRole('button').first().click();
+  await expect(panel.getByTestId('storage-front').getByRole('radio', { name: 'Kapaksız' })).toBeVisible();
+  // Tavana kadar: "Uzun askı" needs a top cupboard; the card is disabled and one tap adds it and applies the layout (one undo step).
+  await sheet.getByTestId('storage-strip-all').click();
+  await store(page, 's.getState().setStorageSelection(null)');
+  const card = sheet.getByTestId('storage-editor-preset-longHang');
+  await card.scrollIntoViewIfNeeded();
+  await expect(card).toHaveAttribute('aria-disabled', 'true');
+  await expect(sheet.getByTestId('storage-editor-preset-needs-longHang')).toHaveText('Üst dolap gerekir');
+  const past = await store<number>(page, 'return s.getState().past.length');
+  await sheet.getByTestId('storage-editor-preset-addbox-longHang').click();
+  await expect.poll(async () => (await storageItems(page)).filter((i) => i.type === 'STORAGE').every((i) => Number(i.options.topBox) > 0)).toBe(true);
+  expect(await store<number>(page, 'return s.getState().past.length')).toBe(past + 1);
+  for (const i of (await storageItems(page)).filter((i) => i.type === 'STORAGE')) {
+    expect((i.interior as { bays: { zones: { kind: string }[] }[] }).bays.every((b) => b.zones.every((z) => z.kind === 'HANG'))).toBe(true);
+  }
+  expect(await blocksOf(page)).toEqual([]);
+  if (phone) {
+    // Phone, Tümü: the "Hazır düzenler" link brings the cards into view above the footer.
+    await sheet.getByTestId('storage-tab-interior').click();
+    const jump = sheet.getByTestId('storage-presets-jump');
+    await expect(jump).toBeVisible();
+    await jump.click();
+    const footerTop = (await sheet.getByTestId('storage-footer').boundingBox())!.y;
+    await expect.poll(async () => {
+      const box = await sheet.getByTestId('storage-editor-preset-shelves').boundingBox();
+      return !!box && box.y + box.height <= footerTop + 1;
+    }).toBe(true);
+  }
+});
+
+test('09m4 phone: the member toolbar does not cover the top buttons while the wardrobe editor is open; the floating estimate pill stays clear of them', async ({ page }, info) => {
+  test.skip(info.project.name !== 'mobile', 'phone layout');
+  test.setTimeout(150_000);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { designId } = await setup(page);
+  await openEditor(page, designId);
+  const [first] = await createWardrobe(page);
+  await store(page, 's.getState().select(arg)', first!.id);
+  await page.getByTestId('kitchen-member-toolbar').getByRole('button', { name: 'Ayarla' }).click();
+  await expect(page.getByTestId('storage-sheet')).toBeVisible();
+  await expect(page.getByTestId('kitchen-member-toolbar')).toHaveCount(0);
+  // The estimate lives in the footer while the editor is open, not as the floating pill.
+  await expect(page.getByTestId('running-total-storage')).toHaveCount(0);
+  await expect(page.getByTestId('storage-footer').getByTestId('storage-estimate-line')).toContainText('Tahmini');
+  await page.getByTestId('storage-done').click();
+  await expect(page.getByTestId('storage-sheet')).toBeHidden();
+  // The pill is short below 400 px and no top button of the shell is under it.
+  await store(page, 's.getState().select(null)');
+  const pill = page.getByTestId('running-total-storage');
+  await expect(pill).toBeVisible();
+  await expect(pill).toHaveText(/^~₺\d+–\d+ bin$/);
+  const box = (await pill.boundingBox())!;
+  const others = await page.locator('[data-testid="editor"] button:visible').evaluateAll((els) =>
+    els.map((e) => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height, id: e.getAttribute('data-testid') ?? e.getAttribute('aria-label') ?? '' }; }),
+  );
+  for (const o of others) {
+    if (o.id === 'running-total-storage' || o.w === 0) continue;
+    const overlap = box.x < o.x + o.w && o.x < box.x + box.width && box.y < o.y + o.h && o.y < box.y + box.height;
+    expect(overlap, `pill overlaps ${o.id}`).toBe(false);
+  }
+});
+
 test('sliding wardrobe: Sürgülü type on a wall, created closed, the button exposes one bay at a time and closes', async ({ page }) => {
   test.setTimeout(150_000);
   const { designId } = await setup(page);
