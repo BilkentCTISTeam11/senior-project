@@ -55,7 +55,7 @@ export function StorageEditorPresets({
       <h4 id="storage-editor-presets-title" className="mb-1 text-[13px] font-semibold text-ink-950">
         {t('editor.storage.interior.presets.title')}
       </h4>
-      <p className="mb-1.5 text-xs text-ink-700">{t(all ? 'editor.storage.interior.presets.hintAll' : 'editor.storage.interior.presets.hintOne')}</p>
+      <p className="mb-1.5 text-xs text-ink-700 max-md:sr-only">{t(all ? 'editor.storage.interior.presets.hintAll' : 'editor.storage.interior.presets.hintOne')}</p>
       <ul className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1" role="list">
         {cards.map(({ preset, view: pic, config: shownConfig, needsBox }) => {
           const name = t(`editor.storage.flow.preset.${preset}.name`);
