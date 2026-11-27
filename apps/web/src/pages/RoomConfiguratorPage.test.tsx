@@ -420,7 +420,7 @@ const gate = () => {
   });
   return { promise, release };
 };
-const windowCards = () => [...container.querySelectorAll('p.font-medium')].filter((p) => p.textContent === 'Pencere');
+const windowCards = () => [...container.querySelectorAll('p.font-medium')].filter((p) => /^\d+\. Pencere$/.test(p.textContent ?? ''));
 
 it('W1: retry re-asks before overwriting edits and sends the current text', async () => {
   routes['POST /rooms/ai/draft'] = () => aiError(429, 'AI_BUSY');
@@ -623,4 +623,48 @@ it('preserves separate outward balcony and inward normal door swings when applyi
   await flush();
   const body = JSON.parse(String(calls('POST /rooms/rect')[0]![1]!.body));
   expect(body.openings.map((o: { swing: string }) => o.swing)).toEqual(['OUTWARD_LEFT', 'INWARD_LEFT']);
+});
+
+it('numbers doors and windows on the plan and the cards, and links the two (focus and tap)', async () => {
+  routes['POST /rooms/ai/draft'] = () => json(rectDraft());
+  await mount();
+  await askAi();
+  const cards = [...container.querySelectorAll('[data-testid="opening-card"]')];
+  const groups = [...container.querySelectorAll('svg g[data-opening-id]')];
+  expect(cards.length).toBeGreaterThanOrEqual(2);
+  expect(groups).toHaveLength(cards.length);
+  expect(cards[0]!.querySelector('p.font-medium')!.textContent).toMatch(/^1\. /);
+  expect(groups.map((g) => g.querySelector('text')?.textContent)).toEqual(cards.map((_, index) => String(index + 1)));
+
+  // Editing card 2 emphasises opening 2 on the plan, and only that one.
+  await act(async () => {
+    cards[1]!.querySelector<HTMLElement>('select')!.focus();
+  });
+  expect(groups[1]!.getAttribute('data-active')).toBe('true');
+  expect(groups[0]!.hasAttribute('data-active')).toBe(false);
+  expect(cards[1]!.getAttribute('data-active')).toBe('true');
+
+  // Tapping opening 1 on the plan brings its card into view and focuses its first field.
+  const scrollIntoView = vi.fn();
+  Element.prototype.scrollIntoView = scrollIntoView;
+  const hit = container.querySelector(`[data-testid="plan-opening-${groups[0]!.getAttribute('data-opening-id')}"]`)!;
+  await act(async () => {
+    hit.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+  });
+  expect(scrollIntoView).toHaveBeenCalledTimes(1);
+  expect(document.activeElement).toBe(cards[0]!.querySelector('select'));
+  expect(groups[0]!.getAttribute('data-active')).toBe('true');
+  expect(groups[1]!.hasAttribute('data-active')).toBe(false);
+});
+
+it('pins the plan beside the opening cards, and on narrow screens only once there are openings to edit', async () => {
+  await mount();
+  const panel = () => container.querySelector('[data-testid="plan-panel"]')!;
+  // Quick mode always has openings: sticky on every width.
+  expect(panel().className).toContain('lg:sticky');
+  expect(panel().className).toContain('top-[3.6rem]');
+  // Freeform before the room is closed: only the wide-screen column is pinned, the drawing grid scrolls on phones.
+  await click([...container.querySelectorAll('[role="tab"]')].find((x) => x.textContent?.includes('Serbest çizim'))!);
+  expect(panel().className).toContain('lg:sticky');
+  expect(panel().className).not.toContain('top-[3.6rem]');
 });

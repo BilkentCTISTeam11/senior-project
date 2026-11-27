@@ -1,5 +1,5 @@
 import { RotateCcw, Trash2, Undo2 } from 'lucide-react';
-import { type MouseEvent, useMemo, useState } from 'react';
+import { type MouseEvent, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useSearchParams } from 'react-router';
 import {
@@ -48,6 +48,8 @@ const SWINGS: SwingDirection[] = ['INWARD_LEFT', 'INWARD_RIGHT', 'OUTWARD_LEFT',
 const GRID_WIDTH = 600;
 const GRID_HEIGHT = 480;
 const GRID_SCALE = 50;
+/** Keeps the pinned plan compact: a third of the screen on phones/tablets, the viewport minus chrome on desktop. */
+const PLAN_SVG_CLASS = 'max-h-[32vh] w-auto lg:max-h-[calc(100vh-14rem)]';
 
 function roomDocument(
   floorPolygon: Vec2[],
@@ -102,6 +104,8 @@ export function RoomConfiguratorPage() {
   const [closed, setClosed] = useState(false);
   const [freeformOpenings, setFreeformOpenings] = useState<RoomOpening[]>([]);
   const [openingTool, setOpeningTool] = useState<OpeningType>('DOOR');
+  // The door/window whose card is hovered or being edited; the plan emphasises the same opening (and the reverse).
+  const [activeOpening, setActiveOpening] = useState<string | null>(null);
   const [selectedEdge, setSelectedEdge] = useState<number>();
   const [edgeLengthCm, setEdgeLengthCm] = useState('');
   const [serverEdges, setServerEdges] = useState<number[]>([]);
@@ -159,6 +163,8 @@ export function RoomConfiguratorPage() {
     mode === 'quick' ? quickPolygon : closed ? normalizedPoints : null,
     mode === 'quick' ? quickOpenings : freeformOpenings,
   );
+  // The opening cards exist (and the plan must stay visible beside them) in quick mode and once a freeform room is closed.
+  const hasOpeningEditor = mode === 'quick' || (closed && freeformDoc !== null);
   const busy = createRect.isPending || createPolygon.isPending || createDesign.isPending;
 
   const setActiveMode = (next: Mode) => {
@@ -237,6 +243,14 @@ export function RoomConfiguratorPage() {
         next.freeformOpenings,
       ]),
     );
+  };
+
+  /** Plan -> card: bring the tapped opening's card into view (below the pinned plan) and focus its first field. */
+  const focusOpeningCard = (openingId: string) => {
+    const card = document.getElementById(`opening-card-${openingId}`);
+    if (!card) return;
+    card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    card.querySelector<HTMLElement>('select, input')?.focus({ preventScroll: true });
   };
 
   const handleGridClick = (event: MouseEvent<SVGSVGElement>) => {
@@ -459,11 +473,32 @@ export function RoomConfiguratorPage() {
           {fieldError || (toErrorText(t, error))}
         </Alert>
       )}
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,1.4fr)_minmax(300px,0.8fr)]">
-        <div className="overflow-hidden rounded-2xl bg-ink-100 p-3">
+      {/* Single column below lg is a flex column (not a grid) so the plan can stay pinned while the opening cards scroll. */}
+      <div className="flex flex-col gap-5 lg:grid lg:grid-cols-[minmax(0,1.4fr)_minmax(300px,0.8fr)]">
+        <div
+          data-testid="plan-panel"
+          className={cn(
+            'overflow-hidden rounded-2xl bg-ink-100 p-3',
+            // Wide screens: the plan column stays in view while the right column (opening cards) scrolls.
+            'lg:sticky lg:top-24 lg:self-start',
+            // Narrow screens: once there are walls to put openings on, the plan stays pinned as a compact preview
+            // under the (fixed height) app header; before that, the drawing grid scrolls normally.
+            hasOpeningEditor &&
+              'sticky top-[3.6rem] z-10 shadow-[0_6px_14px_rgba(26,23,20,0.12)] md:top-[4.6rem] lg:shadow-none',
+          )}
+        >
           {mode === 'quick' ? (
-            <div className="flex min-h-72 items-center justify-center rounded-xl bg-ink-50">
-              <FloorPlanSvg document={quickDoc} width={600} height={400} showDimensions />
+            <div className="flex min-h-72 items-center justify-center rounded-xl bg-ink-50 max-lg:min-h-0">
+              <FloorPlanSvg
+                document={quickDoc}
+                width={600}
+                height={400}
+                showDimensions
+                numberOpenings
+                activeOpeningId={activeOpening}
+                onOpeningClick={focusOpeningCard}
+                className={PLAN_SVG_CLASS}
+              />
             </div>
           ) : closed && freeformDoc ? (
             <div className="relative flex min-h-72 items-center justify-center bg-[linear-gradient(to_right,#d9d2c8_1px,transparent_1px),linear-gradient(to_bottom,#d9d2c8_1px,transparent_1px)] bg-[size:50px_50px]">
@@ -475,6 +510,10 @@ export function RoomConfiguratorPage() {
                 highlightEdges={invalidEdges}
                 onEdgeClick={addOpening}
                 onDimensionClick={selectDimension}
+                numberOpenings
+                activeOpeningId={activeOpening}
+                onOpeningClick={focusOpeningCard}
+                className={PLAN_SVG_CLASS}
               />
             </div>
           ) : (
@@ -579,6 +618,7 @@ export function RoomConfiguratorPage() {
               polygon={quickPolygon}
               openings={quickOpenings}
               setOpenings={setQuickOpenings}
+              onActiveChange={setActiveOpening}
               allowWindowToggle
             />
           ) : closed && freeformDoc ? (
@@ -598,6 +638,7 @@ export function RoomConfiguratorPage() {
                   polygon={normalizedPoints}
                   openings={freeformOpenings}
                   setOpenings={setFreeformOpenings}
+                  onActiveChange={setActiveOpening}
                   embedded
                 />
               )}
@@ -681,17 +722,29 @@ function OpeningEditors({
   polygon,
   openings,
   setOpenings,
+  onActiveChange,
   allowWindowToggle = false,
   embedded = false,
 }: {
   polygon: Vec2[];
   openings: RoomOpening[];
   setOpenings: (openings: RoomOpening[]) => void;
+  /** Reports the opening whose card is hovered or focused (null when none), so the plan can emphasise it. */
+  onActiveChange?: (openingId: string | null) => void;
   allowWindowToggle?: boolean;
   embedded?: boolean;
 }) {
   const { t } = useTranslation();
   const walls = wallsOf(polygon);
+  const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const [focusedId, setFocusedId] = useState<string | null>(null);
+  // A removed card never fires blur/leave, so an id that is no longer in the list counts as nothing.
+  const liveId = (id: string | null) => (id && openings.some((opening) => opening.id === id) ? id : null);
+  const activeId = liveId(hoveredId) ?? liveId(focusedId);
+  useEffect(() => {
+    onActiveChange?.(activeId);
+  }, [activeId, onActiveChange]);
+  useEffect(() => () => onActiveChange?.(null), [onActiveChange]);
   const update = (index: number, patch: Partial<RoomOpening>) =>
     setOpenings(
       openings.map((opening, itemIndex) =>
@@ -735,9 +788,34 @@ function OpeningEditors({
       )}
       <div className="mt-3 space-y-4">
         {openings.map((opening, index) => (
-          <div key={opening.id} className="space-y-3 rounded-xl border border-ink-200 p-3">
+          <div
+            key={opening.id}
+            id={`opening-card-${opening.id}`}
+            data-testid="opening-card"
+            data-active={opening.id === activeId || undefined}
+            // Below lg the plan is pinned above the cards, so a card scrolled into view must stop under it.
+            className={cn(
+              'scroll-mt-[calc(32vh+9rem)] space-y-3 rounded-xl border p-3 transition-colors lg:scroll-mt-28',
+              opening.id === activeId
+                ? 'border-emerald-600 bg-emerald-100/40 ring-1 ring-emerald-600'
+                : 'border-ink-200',
+            )}
+            onPointerEnter={() => setHoveredId(opening.id)}
+            onPointerLeave={() => setHoveredId((current) => (current === opening.id ? null : current))}
+            onFocus={() => setFocusedId(opening.id)}
+            onBlur={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+                setFocusedId((current) => (current === opening.id ? null : current));
+              }
+            }}
+          >
             <div className="flex items-center justify-between">
-              <p className="font-medium">{t(`rooms.openings.${opening.type}`)}</p>
+              <p className="font-medium">
+                {t('rooms.openings.numbered', {
+                  number: index + 1,
+                  type: t(`rooms.openings.${opening.type}`),
+                })}
+              </p>
               {(embedded || (allowWindowToggle && opening.type === 'WINDOW' && windowCount > 1)) && (
                 <button
                   type="button"

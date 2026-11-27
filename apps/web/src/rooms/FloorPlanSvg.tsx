@@ -13,6 +13,12 @@ interface FloorPlanSvgProps {
   className?: string;
   onEdgeClick?: (edgeIndex: number) => void;
   onDimensionClick?: (edgeIndex: number) => void;
+  /** Draws each door/window's list number (1-based, in `document.openings` order) as a badge next to it. */
+  numberOpenings?: boolean;
+  /** The opening to emphasise (the card being hovered or edited). */
+  activeOpeningId?: string | null;
+  /** Makes every opening tappable; the page uses it to jump to that opening's card. */
+  onOpeningClick?: (openingId: string) => void;
 }
 
 export function FloorPlanSvg({
@@ -24,6 +30,9 @@ export function FloorPlanSvg({
   className,
   onEdgeClick,
   onDimensionClick,
+  numberOpenings = false,
+  activeOpeningId = null,
+  onOpeningClick,
 }: FloorPlanSvgProps) {
   const { t } = useTranslation();
   const markerId = useId().replace(/:/g, '');
@@ -105,7 +114,7 @@ export function FloorPlanSvg({
           </g>
         );
       })}
-      {document.openings.map((opening) => {
+      {document.openings.map((opening, openingIndex) => {
         const wall = walls[opening.wallIndex];
         if (!wall) return null;
         const start: Vec2 = [
@@ -119,21 +128,84 @@ export function FloorPlanSvg({
         const [sx, sy] = point(start);
         const [ex, ey] = point(end);
         const swing = opening.type === 'DOOR' ? doorSwingPolygon(polygon, opening) : null;
+        const active = opening.id === activeOpeningId;
+        // The badge sits just inside the room, centred on the opening, so it never covers the dimension labels outside.
+        const bx = (sx + ex) / 2 + wall.inwardNormal[0] * 14;
+        const by = (sy + ey) / 2 + wall.inwardNormal[1] * 14;
         return (
-          <g key={opening.id}>
+          <g key={opening.id} data-opening-id={opening.id} data-active={active || undefined}>
+            {active && (
+              <line
+                x1={sx}
+                y1={sy}
+                x2={ex}
+                y2={ey}
+                strokeLinecap="round"
+                className="stroke-[15] stroke-accent-100"
+              />
+            )}
             <line x1={sx} y1={sy} x2={ex} y2={ey} className="stroke-[7] stroke-white" />
             {opening.type === 'WINDOW' ? (
-              <line x1={sx} y1={sy} x2={ex} y2={ey} className="stroke-[5] stroke-accent-500" />
+              <line
+                x1={sx}
+                y1={sy}
+                x2={ex}
+                y2={ey}
+                className={cn('stroke-[5] stroke-accent-500', active && 'stroke-accent-600')}
+              />
             ) : (
               <>
-                <line x1={sx} y1={sy} x2={ex} y2={ey} className="stroke-[2] stroke-accent-600" />
+                <line
+                  x1={sx}
+                  y1={sy}
+                  x2={ex}
+                  y2={ey}
+                  className={cn('stroke-[2] stroke-accent-600', active && 'stroke-[4]')}
+                />
                 {swing && (
                   <polyline
                     points={swing.map((value) => point(value).join(',')).join(' ')}
-                    className="fill-accent-100/50 stroke-accent-600 stroke-[1.5]"
+                    className={cn(
+                      'fill-accent-100/50 stroke-accent-600 stroke-[1.5]',
+                      active && 'fill-accent-100/90 stroke-[2.5]',
+                    )}
                   />
                 )}
               </>
+            )}
+            {numberOpenings && (
+              <g className="pointer-events-none">
+                <circle
+                  cx={bx}
+                  cy={by}
+                  r={active ? 11 : 9}
+                  className={cn(
+                    'stroke-white stroke-[1.5]',
+                    active ? 'fill-emerald-600' : 'fill-accent-600',
+                  )}
+                />
+                <text
+                  x={bx}
+                  y={by}
+                  textAnchor="middle"
+                  dominantBaseline="central"
+                  className="select-none fill-white text-[11px] font-semibold"
+                >
+                  {openingIndex + 1}
+                </text>
+              </g>
+            )}
+            {onOpeningClick && (
+              <line
+                data-testid={`plan-opening-${opening.id}`}
+                x1={sx}
+                y1={sy}
+                x2={ex}
+                y2={ey}
+                strokeLinecap="round"
+                className="cursor-pointer stroke-transparent stroke-[18]"
+                onClick={() => onOpeningClick(opening.id)}
+              />
             )}
           </g>
         );
