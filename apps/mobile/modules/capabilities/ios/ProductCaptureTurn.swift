@@ -406,15 +406,54 @@ func productCaptureTurnFields(_ result: ProductCaptureTurnResult?, mode: Product
 
 // MARK: - The manifest's turn fields (flow v3 review, findings 2 and 3)
 
-/// A frame's turn fields (the shared contract): with the turn tracked (`epoch` set: "turn" or "both"), `turnEpoch`; and
-/// only from an accepted alignment, `productYaw` (radians, relative to the first still of its epoch) and `productShift`
-/// ([x, z] m, the tracker's floor-plane shift in the same convention). Walking (no epoch) writes none of them.
-func productCaptureTurnRecord(_ result: ProductCaptureTurnResult?, epoch: Int?) -> (epoch: Int?, yaw: Double?, shift: [Double]?) {
-  guard let epoch, epoch >= 0 else { return (nil, nil, nil) }
-  guard let result, result.accepted, !result.ambiguous, result.yaw.isFinite, result.shift.x.isFinite, result.shift.y.isFinite else {
-    return (epoch, nil, nil)
+/// A frame's turn fields (the shared contract). Flow v3 review round 2 (findings 5, 6, 7): with the turn tracked (`epoch`
+/// set: "turn" or "both") a frame carries `turnEpoch` and exactly one of
+/// - `productYaw` (radians, relative to the epoch's reference still, the first still of the epoch the tracker could use) and
+///   `productShift` ([x, z] m, the tracker's floor-plane shift in the same convention), from an accepted, not ambiguous
+///   alignment (the reference still itself is yaw 0);
+/// - `turnUnresolved: true`: the tracker ran on the still (or should have: no lock yet, no Vision mask, too few floor points,
+///   no depth) but did not accept, or the alignment was ambiguous.
+/// `turnPivot` ([x, z] world m) is the pivot that alignment used (the lock box centre of the epoch); absent without a lock.
+/// Walking (no epoch) writes none of them. Non-finite numbers are left out, never a failed still.
+struct ProductCaptureTurnRecord: Equatable {
+  var epoch: Int?
+  var yaw: Double?
+  var shift: [Double]?
+  var pivot: [Double]?
+  var unresolved = false
+}
+
+func productCaptureTurnRecord(_ result: ProductCaptureTurnResult?, epoch: Int?, pivot: SIMD2<Double>? = nil) -> ProductCaptureTurnRecord {
+  guard let epoch, epoch >= 0 else { return ProductCaptureTurnRecord() }
+  let pivotXZ = pivot.flatMap { $0.x.isFinite && $0.y.isFinite ? [$0.x, $0.y] : nil }
+  guard let result, result.accepted, !result.ambiguous, result.yaw.isFinite, result.shift.x.isFinite, result.shift.y.isFinite,
+        let pivotXZ else {
+    return ProductCaptureTurnRecord(epoch: epoch, pivot: pivotXZ, unresolved: true)
   }
-  return (epoch, result.yaw, [result.shift.x, result.shift.y])
+  return ProductCaptureTurnRecord(epoch: epoch, yaw: result.yaw, shift: [result.shift.x, result.shift.y], pivot: pivotXZ)
+}
+
+/// Flow v3 review round 2 (finding 6): the host's turn epochs. A still requested with the turn tracked is stamped with the
+/// current epoch, whether or not the tracker can run on it, and marks it used; walking stamps nothing. Every restart of the
+/// tracker's reference (a retry, a tap, "Doğru", "Yeniden ölç", a re-lock, a mode change to or from walking) moves the epoch
+/// on, once a still used it. A host starts past a draft's highest epoch (a resume, an append).
+struct ProductCaptureTurnEpochs {
+  private(set) var current: Int
+  private(set) var used = false
+
+  init(frames: [[String: Any]] = []) { current = productCaptureNextTurnEpoch(frames) }
+
+  /// A still requested now: its epoch with the turn tracked, nil walking.
+  mutating func stamp(tracks: Bool) -> Int? {
+    guard tracks else { return nil }
+    used = true
+    return current
+  }
+
+  /// The tracker restarts its reference: a new epoch once a still used this one.
+  mutating func restart() {
+    if used { current += 1; used = false }
+  }
 }
 
 /// The first turn epoch of a host: one past the highest a stored frame carries (a resume or an append starts a new one),

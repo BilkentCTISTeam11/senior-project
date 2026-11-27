@@ -81,6 +81,8 @@ export type CaptureSignals = {
   /** §21.3: the host's mode and the product's tracked turn (null while it is not tracked); absent from an older host. */
   turnMode?: TurnMode | null;
   turn?: SignalTurn | null;
+  /** Changes when the native turn reference is reset, including replacement of a temporary lock. */
+  turnGeneration?: number;
   pose: { azimuth: number; elevation: number; distance: number } | null;
   aim: { pitch: number; yaw: number } | null;
   maskCoverage: number | null;
@@ -338,5 +340,6 @@ export function parseSignals(value: unknown): CaptureSignals | null {
     declaredDifference, measure, measuredSize, timestamp: v.timestamp,
     segment: Number.isInteger(v.segment) && (v.segment as number) >= 0 ? v.segment as number : null,
     turnMode, turn,
+    ...(Number.isInteger(v.turnGeneration) && (v.turnGeneration as number) >= 0 ? { turnGeneration: v.turnGeneration as number } : {}),
   };
 }

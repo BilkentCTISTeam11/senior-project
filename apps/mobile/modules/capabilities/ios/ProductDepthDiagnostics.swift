@@ -118,6 +118,8 @@ enum ProductDiagnosticsVocabulary {
     "turnIterations": .number, "turnAccepted": .flag,
     // Flow v3 review (finding 4): the outline's inlier share, whether half a turn away fit as well, and the still's epoch.
     "turnOutline": .number, "turnAmbiguous": .flag, "turnEpoch": .number,
+    // Flow v3 review round 2 (finding 5): the still has no productYaw although the turn is tracked.
+    "turnUnresolved": .flag,
     // OC-12 §21.6: an AI answer's template, parts, confidence and reason (the model's text, its first 120 characters); its
     // face(s) (§21.2). A still's label: its frame, face, confidence and where it came from.
     "parts": .list(roles), "confidence": .number, "aiReason": .detail, "face": .word(faces), "faceConfidence": .number,

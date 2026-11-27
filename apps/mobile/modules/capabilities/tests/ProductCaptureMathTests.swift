@@ -393,21 +393,57 @@ do {
                                           outlineShare: 0.9)
   let walked = productCaptureTurnRecord(accepted, epoch: nil)
   check(walked.epoch == nil && walked.yaw == nil && walked.shift == nil, "walking writes no turn field")
-  let firstStill = productCaptureTurnRecord(ProductCaptureTurnResult(yaw: 0, shift: SIMD2(0, 0), rms: 0, inlierShare: 1, iterations: 0, accepted: true), epoch: 0)
-  check(firstStill.epoch == 0 && firstStill.yaw == 0 && firstStill.shift == [0, 0], "the epoch's reference still: yaw 0")
-  let turnedRecord = productCaptureTurnRecord(accepted, epoch: 2)
-  check(turnedRecord.epoch == 2 && turnedRecord.yaw == 0.61 && turnedRecord.shift == [0.012, -0.004], "accepted: epoch, yaw and shift")
   let refused = ProductCaptureTurnResult(yaw: 1.4, shift: SIMD2(0.3, 0.2), rms: 0.03, inlierShare: 0.4, iterations: 30, accepted: false)
-  check(productCaptureTurnRecord(refused, epoch: 1) == (1, nil, nil), "refused: the epoch only")
+  check(productCaptureTurnRecord(refused, epoch: 1) == ProductCaptureTurnRecord(epoch: 1, unresolved: true), "refused: the epoch, unresolved")
   var ambiguousTurn = accepted; ambiguousTurn.ambiguous = true
-  check(productCaptureTurnRecord(ambiguousTurn, epoch: 1) == (1, nil, nil), "ambiguous: the epoch only")
-  check(productCaptureTurnRecord(nil, epoch: 3) == (3, nil, nil), "no alignment (too few points): the epoch only")
+  check(productCaptureTurnRecord(ambiguousTurn, epoch: 1) == ProductCaptureTurnRecord(epoch: 1, unresolved: true), "ambiguous: the epoch, unresolved")
+  check(productCaptureTurnRecord(nil, epoch: 3) == ProductCaptureTurnRecord(epoch: 3, unresolved: true), "no alignment (too few points): the epoch, unresolved")
+  // Flow v3 review round 2 (findings 5-7): with the turn tracked a frame has exactly one of productYaw or turnUnresolved;
+  // `turnPivot` is the pivot the alignment used (absent without a lock, left out when not finite); walking writes nothing.
+  let pivot = SIMD2<Double>(0.42, -1.3)
+  let reference = ProductCaptureTurnResult(yaw: 0, shift: SIMD2(0, 0), rms: 0, inlierShare: 1, iterations: 0, accepted: true)
+  check(productCaptureTurnRecord(reference, epoch: 0, pivot: pivot) == ProductCaptureTurnRecord(epoch: 0, yaw: 0, shift: [0, 0], pivot: [0.42, -1.3]),
+        "the reference still: yaw 0 and the pivot, never unresolved")
+  let turnedRecord = productCaptureTurnRecord(accepted, epoch: 2, pivot: pivot)
+  check(turnedRecord == ProductCaptureTurnRecord(epoch: 2, yaw: 0.61, shift: [0.012, -0.004], pivot: [0.42, -1.3]),
+        "accepted: yaw, shift and pivot")
+  for (name, result) in [("refused", refused as ProductCaptureTurnResult?), ("ambiguous", ambiguousTurn), ("no alignment", nil)] {
+    let record = productCaptureTurnRecord(result, epoch: 4, pivot: pivot)
+    check(record == ProductCaptureTurnRecord(epoch: 4, pivot: [0.42, -1.3], unresolved: true), "\(name): unresolved with the pivot")
+    check(record.unresolved != (record.yaw != nil), "\(name): exactly one of productYaw or turnUnresolved")
+  }
+  check(productCaptureTurnRecord(nil, epoch: 4) == ProductCaptureTurnRecord(epoch: 4, unresolved: true), "no lock yet: unresolved, no pivot")
+  check(productCaptureTurnRecord(accepted, epoch: 1, pivot: SIMD2(.nan, 0)) == ProductCaptureTurnRecord(epoch: 1, unresolved: true),
+        "an invalid pivot cannot produce a tracked yaw")
+  let nonFinite = ProductCaptureTurnResult(yaw: .infinity, shift: SIMD2(0, 0), rms: 0, inlierShare: 1, iterations: 1, accepted: true)
+  check(productCaptureTurnRecord(nonFinite, epoch: 1, pivot: pivot).unresolved, "a non-finite yaw is unresolved, never a failed still")
+  check(productCaptureTurnRecord(refused, epoch: nil, pivot: pivot) == ProductCaptureTurnRecord(), "walking: nothing, also no pivot")
+  check(productCaptureTurnRecord(refused, epoch: -1, pivot: pivot) == ProductCaptureTurnRecord(), "a negative epoch: nothing")
   var epochFrame = frame
   epochFrame.productYaw = turnedRecord.yaw; epochFrame.turnEpoch = turnedRecord.epoch; epochFrame.productShift = turnedRecord.shift
+  epochFrame.turnPivot = turnedRecord.pivot
   check(epochFrame.isValid && epochFrame.json["turnEpoch"] as? Int == 2 && epochFrame.json["productShift"] as? [Double] == [0.012, -0.004], "frame turn fields")
   check(frame.json["turnEpoch"] == nil && frame.json["productShift"] == nil, "absent without the turn")
   var badEpoch = epochFrame; badEpoch.turnEpoch = -1
   check(badEpoch.invalidReason == "turnEpoch", "a negative epoch fails")
+  // Round 2: the pivot and the unresolved flag on the frame (absent stays absent; only a literal true is written).
+  var unresolvedFrame = frame
+  let unresolvedRecord = productCaptureTurnRecord(refused, epoch: 2, pivot: pivot)
+  unresolvedFrame.turnEpoch = unresolvedRecord.epoch; unresolvedFrame.turnPivot = unresolvedRecord.pivot
+  unresolvedFrame.turnUnresolved = unresolvedRecord.unresolved
+  check(unresolvedFrame.isValid && unresolvedFrame.json["turnUnresolved"] as? Bool == true && unresolvedFrame.json["turnPivot"] as? [Double] == [0.42, -1.3]
+    && unresolvedFrame.json["productYaw"] == nil, "an unresolved frame: epoch, pivot, the flag")
+  check(frame.json["turnUnresolved"] == nil && frame.json["turnPivot"] == nil && epochFrame.json["turnUnresolved"] == nil, "absent stays absent")
+  var pivotFrame = epochFrame; pivotFrame.turnPivot = [0.42, -1.3]
+  check(pivotFrame.isValid && pivotFrame.json["turnPivot"] as? [Double] == [0.42, -1.3], "an accepted frame carries its pivot")
+  pivotFrame.turnPivot = [0.1]
+  check(pivotFrame.invalidReason == "turnPivot", "a pivot needs x and z")
+  pivotFrame.turnPivot = [0.1, .nan]
+  check(pivotFrame.invalidReason == "turnPivot", "a non-finite pivot fails")
+  var both = epochFrame; both.turnUnresolved = true
+  check(both.invalidReason == "turnUnresolved", "never productYaw and turnUnresolved together")
+  var noEpoch = frame; noEpoch.turnUnresolved = true
+  check(noEpoch.invalidReason == "turnUnresolved", "turnUnresolved needs an epoch")
   var badShift = epochFrame; badShift.productShift = [0.1]
   check(badShift.invalidReason == "productShift", "a shift needs x and z")
   badShift.productShift = [0.1, .infinity]
@@ -420,6 +456,14 @@ do {
   }
   check(walkManifest["captureMode"] as? String == "walk" && walkFrame["productYaw"] == nil && walkFrame["turnEpoch"] == nil && walkFrame["productShift"] == nil,
         "walk: no turn fields \(walkFrame.keys.sorted())")
+  let walkUnresolved = (productCaptureManifest(walkHeader, frames: [unresolvedFrame.json, epochFrame.json.merging(["index": 1]) { $1 }])?["frames"] as? [[String: Any]]) ?? []
+  check(walkUnresolved.count == 2 && walkUnresolved.allSatisfy { $0["turnUnresolved"] == nil && $0["turnPivot"] == nil && $0["turnEpoch"] == nil },
+        "walk: no turnUnresolved, no turnPivot")
+  var bothHeader = header
+  bothHeader.captureMode = "both"
+  let bothFrame = (productCaptureManifest(bothHeader, frames: [unresolvedFrame.json])?["frames"] as? [[String: Any]])?.first
+  check(bothFrame?["turnUnresolved"] as? Bool == true && bothFrame?["turnPivot"] as? [Double] == [0.42, -1.3] && bothFrame?["turnEpoch"] as? Int == 2,
+        "both: the unresolved frame keeps its fields")
   var turnHeader = header
   turnHeader.captureMode = "turn"
   let turnFrame = (productCaptureManifest(turnHeader, frames: [epochFrame.json])?["frames"] as? [[String: Any]])?.first
@@ -438,6 +482,24 @@ do {
   check(productCaptureNextTurnEpoch(walkResumed.frames) == 3 && productCaptureNextTurnEpoch([]) == 0
     && productCaptureNextTurnEpoch([json, ["turnEpoch": 0], ["turnEpoch": 4]]) == 5, "a resume starts a new epoch")
   check(productCaptureNextTurnEpoch([["productYaw": 0.3]]) == 1, "an older draft's turned frame is epoch 0")
+  // Round 2 (finding 6): the host's epochs. Every tracked still is stamped (also one the tracker cannot run on) and marks
+  // the epoch used; walking stamps nothing; a restart moves on only past a used epoch; a resume or an append starts past
+  // the draft's highest epoch.
+  var epochs = ProductCaptureTurnEpochs()
+  check(epochs.current == 0 && !epochs.used, "a new capture starts at epoch 0")
+  epochs.restart()
+  check(epochs.current == 0, "a restart before any still keeps the epoch")
+  check(epochs.stamp(tracks: false) == nil && !epochs.used, "walking: no epoch, not used")
+  epochs.restart()
+  check(epochs.current == 0, "a walked still does not use the epoch")
+  check(epochs.stamp(tracks: true) == 0 && epochs.stamp(tracks: true) == 0 && epochs.used, "two stills of one epoch (the first may be before the lock)")
+  epochs.restart()
+  check(epochs.current == 1 && !epochs.used, "a restart after a still: a new epoch")
+  epochs.restart(); epochs.restart()
+  check(epochs.current == 1, "restarts with no still in between: one epoch")
+  check(epochs.stamp(tracks: true) == 1, "the next still is in the new epoch")
+  check(ProductCaptureTurnEpochs(frames: walkResumed.frames).current == 3 && ProductCaptureTurnEpochs(frames: [unresolvedFrame.json]).current == 3,
+        "a resume (or an append) starts past the draft's epochs, an unresolved frame counts")
   var noMode = walkReread; noMode.removeValue(forKey: "captureMode")
   check(productCaptureResume(noMode)?.header.captureMode == "both", "an older draft: both")
   var badMode = walkReread; badMode["captureMode"] = "spin"
@@ -1041,6 +1103,11 @@ do {
     ProductCaptureTurnResult(yaw: 0.2, shift: SIMD2(0, 0), rms: 0.009, inlierShare: 0.9, iterations: 8, accepted: false, outlineShare: 0.81, ambiguous: true),
     mode: .both, epoch: 2), at: at))
   check(reviewed["turnOutline"] as? Double == 0.81 && reviewed["turnAmbiguous"] as? Bool == true && reviewed["turnEpoch"] as? Double == 2, "reviewed still \(reviewed)")
+  // Round 2: the still line's unresolved flag.
+  var unresolvedFields = productCaptureTurnFields(nil, mode: .both, epoch: 3)
+  unresolvedFields["turnUnresolved"] = true
+  let unresolvedLine = parse(productDiagnosticsLine(event: "still", fields: unresolvedFields, at: at))
+  check(unresolvedLine["turnUnresolved"] as? Bool == true && unresolvedLine["turnEpoch"] as? Double == 3, "unresolved still line \(unresolvedLine)")
   let turnJSON = productCaptureTurnJSON(ProductCaptureTurnResult(yaw: 0.2, shift: SIMD2(0, 0), rms: 0.009, inlierShare: 0.9, iterations: 8, accepted: false,
                                                              outlineShare: 0.81, ambiguous: true))
   check(turnJSON["ambiguous"] as? Bool == true && turnJSON["outline"] as? Double == 0.81, "JS gets the ambiguity")
@@ -1130,7 +1197,23 @@ do {
   check(flip.ambiguous && !flip.accepted, "a 180°-symmetric footprint is ambiguous, not flipped: \(flip)")
   check(symmetric.yaw == 0 && symmetric.lost && symmetric.ambiguous, "the tracker keeps its turn and is lost, ambiguous")
   check(!first.ambiguous, "a refused (not ambiguous) step is lost, not ambiguous")
-  check(productCaptureTurnRecord(flip, epoch: 0) == (0, nil, nil), "no productYaw for an ambiguous still")
+  check(productCaptureTurnRecord(flip, epoch: 0) == ProductCaptureTurnRecord(epoch: 0, unresolved: true), "no productYaw for an ambiguous still: unresolved")
+  // Flow v3 review round 2 (finding 6): the epoch's reference is the first still the tracker could use. A still before it
+  // (too few floor points: a hand in the mask, no depth) is unresolved; the next usable one is the reference (yaw 0).
+  var late = ProductCaptureTurnTracker()
+  let early = late.still(Array(cabinet(0).prefix(ProductCaptureTurnLimits.minPoints - 1)), centre: centre)
+  check(early == nil && !late.hasReference, "too few points: no result, no reference")
+  check(productCaptureTurnRecord(early, epoch: 5, pivot: centre).unresolved, "the still before the reference is unresolved")
+  let lateReference = late.still(cabinet(0), centre: centre)
+  let lateRecord = productCaptureTurnRecord(lateReference, epoch: 5, pivot: centre)
+  check(late.hasReference && lateRecord.yaw == 0 && !lateRecord.unresolved && lateRecord.pivot == [centre.x, centre.y],
+        "the first usable still is the reference: yaw 0 with its pivot")
+  late.clear()
+  let movedCentre = centre + SIMD2(0.12, -0.08)
+  let movedPoints = cabinet(0).map { ProductCaptureFloorPoint(p: $0.p + movedCentre - centre, height: $0.height) }
+  let moved = productCaptureTurnRecord(late.still(movedPoints, centre: movedCentre), epoch: 6, pivot: movedCentre)
+  check(moved == ProductCaptureTurnRecord(epoch: 6, yaw: 0, shift: [0, 0], pivot: [movedCentre.x, movedCentre.y]),
+        "a lock change clears the reference and captures the new centre")
   print("cabinet turned 150°: yaw \(String(format: "%.1f", flip.yaw * 180 / .pi))°, ambiguous \(flip.ambiguous)")
   // The same cabinet not turned at all (the vendor walks under "İkisi"): 0° and 180° fit alike, so it is ambiguous too
   // (a decision for the owner: see the phone doc's "Flow v3 review fixes").

@@ -427,6 +427,56 @@ describe('flow v3 review fixes (docs/tasks/capture/OC-12-flow-v2-phone.md "Flow 
     expect(draft?.frames[2]?.turnEpoch).toBe(1);
   });
 
+  it('round 2, 5/7: the parser keeps turnPivot and turnUnresolved (they go with the request and the labels) and refuses them malformed', () => {
+    const frames = MANIFEST.frames.map((f, i) => {
+      if (i === 0) { const { productYaw: _y, ...rest } = f as typeof f & { productYaw?: number }; return { ...rest, turnEpoch: 1, turnPivot: [0.42, -1.3], turnUnresolved: true }; }
+      return i === 2 ? { ...f, turnEpoch: 1, productShift: [0.012, -0.004], turnPivot: [0.42, -1.3] } : f;
+    });
+    const parsed = productCaptureManifestOf({ ...MANIFEST, captureMode: 'both', frames });
+    expect(parsed?.frames[0]).toMatchObject({ turnEpoch: 1, turnPivot: [0.42, -1.3], turnUnresolved: true });
+    expect(parsed?.frames[2]).toMatchObject({ turnEpoch: 1, turnPivot: [0.42, -1.3] });
+    expect('turnUnresolved' in parsed!.frames[2]!).toBe(false);
+    // The request posts JSON.stringify of the parsed manifest, with the labels merged in: both keys survive.
+    const labelled = manifestWithLabels(parsed!, [{ index: 0, face: 'right', faceConfidence: 0.9 }, { index: 2, face: 'front', faceConfidence: null }]);
+    expect(JSON.parse(JSON.stringify(labelled))).toMatchObject({ frames: [{ face: 'right', turnPivot: [0.42, -1.3], turnUnresolved: true }, {},
+      { face: 'front', turnPivot: [0.42, -1.3], productShift: [0.012, -0.004] }] });
+    // The shared fixture (the server agent's): frame 0 unresolved, frame 2 with its pivot.
+    const shared = productCaptureManifestOf(MANIFEST)!;
+    expect(shared.frames[0]).toMatchObject({ turnUnresolved: true });
+    expect(shared.frames[2]).toMatchObject({ turnPivot: (MANIFEST.frames[2] as { turnPivot: unknown }).turnPivot });
+    // Absent stays absent.
+    const plain = productCaptureManifestOf({ ...MANIFEST, frames: MANIFEST.frames.map(({ turnPivot: _p, turnUnresolved: _u, ...f }) => f) })!;
+    expect(plain.frames.some((f) => 'turnPivot' in f || 'turnUnresolved' in f)).toBe(false);
+    const missingCoordinate = Array<number>(2);
+    missingCoordinate[0] = 0.2;
+    for (const bad of [{ turnUnresolved: false }, { turnUnresolved: null }, { turnUnresolved: 1 }, { turnUnresolved: 'true' }, { turnUnresolved: true }, { turnPivot: [0.1] },
+      { turnPivot: missingCoordinate },
+      { turnPivot: [0.1, null] }, { turnPivot: [0.1, Number.NaN] }, { turnPivot: [0.1, 0.2, 0.3] }, { turnPivot: '0.1,0.2' }, { turnPivot: null }]) {
+      expect(productCaptureManifestOf({ ...MANIFEST, frames: MANIFEST.frames.map((f, i) => (i === 2 ? { ...f, ...bad } : f)) })).toBeNull();
+    }
+    // The draft keeps them too.
+    const draft = parseProductCaptureDraft(JSON.stringify({ ...MANIFEST, frames, status: 'draft', segments: 1 }));
+    expect(draft?.frames[0]).toMatchObject({ turnUnresolved: true, turnPivot: [0.42, -1.3] });
+  });
+
+  it('round 2 M1: the diagnostics detail keeps file names, dotted code names and versions, and still scrubs hosts', () => {
+    for (const kept of ['manifest.json invalid', 'e.response.status is 0', 'version 1.2.3.4', 'v1.2.3.4', 'at xhrPost.ts:34', 'frame 0003.jpg missing',
+      'read 002.depth failed', 'Cannot read property e.response.data', 'build 1.2.3', '1.2.3.4.5', 'e.g. a timeout', 'objectCapture.test.tsx']) {
+      expect(diagnosticsDetail(kept)).toBe(kept);
+    }
+    for (const [text, scrubbed] of [
+      ['Could not connect to api.renoda.app', 'Could not connect to <host>'],
+      ['connect to API.Renoda.App:443/vendor/product-captures failed', 'connect to <host> failed'],
+      ['10.0.0.12:3100 refused', '<host> refused'], ['host 192.168.1.20 unreachable', 'host <host> unreachable'],
+      ['connect localhost:3100', 'connect <host>'], ['localhost refused', '<host> refused'],
+      ['resolve api.internal.corp:8080 failed', 'resolve <host> failed'], ['GET cdn.example.net/x/y.glb', 'GET <host>'],
+      ['connect private-host:8080 failed', 'connect <host> failed'], ['GET api.internal.corp/v1/path', 'GET <host>'], ['connect api.zone1:8443', 'connect <host>'],
+      ['ai.renoda.com.tr down.', '<host> down.'], ['https://api.renoda.app/x?y=1 down', '<url> down'],
+    ] as const) {
+      expect(diagnosticsDetail(text)).toBe(scrubbed);
+    }
+  });
+
   it('3/7: a capture resumed mid-turn keeps its earlier epoch\'s labels and coverage, and the start choice', () => {
     // The phone stayed at world +z; the product was turned -90° for the second still (its right to the phone).
     const phone = cameraAt(LOCK, 0, 15, 1.3);
@@ -444,6 +494,14 @@ describe('flow v3 review fixes (docs/tasks/capture/OC-12-flow-v2-phone.md "Flow 
     expect(controller.coverage.sidesSeen).toEqual(['front', 'right']);
     // The choice is not offered again.
     expect(JSON.stringify(deps.setLine.mock.calls)).not.toMatch(/mode:/);
+  });
+
+  it('round 2, 7: a new turn reference replaces the provisional centre used for still labels', async () => {
+    const { controller, shoot } = setup({ captureMode: 'turn' });
+    const provisional: SignalBox = { ...LOCK, centre: [-1.3, LOCK.centre[1], LOCK.centre[2]] };
+    controller.onSignals(hostSignals(0, cameraAt(provisional, 0, 15, 1.3), 'turn', { box: provisional, turnGeneration: 1 }));
+    await shoot(hostSignals(0, cameraAt(LOCK, 0, 15, 1.3), 'turn', { turnGeneration: 2 }));
+    expect(controller.labels[0]?.label.face).toBe('front');
   });
 
   it('5: a still whose alignment was refused is posed against the last accepted turn, not the refused one', async () => {

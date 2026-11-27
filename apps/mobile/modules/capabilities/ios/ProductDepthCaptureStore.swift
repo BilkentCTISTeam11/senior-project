@@ -226,6 +226,11 @@ struct ProductCaptureFrameRecord {
   /// reference), with the turn tracked only; and, with `productYaw`, the tracker's floor-plane shift [x, z] (m).
   var turnEpoch: Int? = nil
   var productShift: [Double]? = nil
+  /// Flow v3 review round 2 (findings 5, 7): with the turn tracked, the floor point [x, z] (world m) the still's alignment
+  /// turned about (the epoch's lock box centre; absent without a lock), and `turnUnresolved` (written only as true) when
+  /// the still has no `productYaw`: the tracker could not run on it, refused it or found it ambiguous.
+  var turnPivot: [Double]? = nil
+  var turnUnresolved = false
 
   var isValid: Bool { invalidReason == nil }
 
@@ -250,6 +255,8 @@ struct ProductCaptureFrameRecord {
     if let productYaw, !productYaw.isFinite { return "productYaw" }
     if let turnEpoch, turnEpoch < 0 { return "turnEpoch" }
     if let productShift, productShift.count != 2 || !productShift.allSatisfy({ $0.isFinite }) { return "productShift" }
+    if let turnPivot, turnPivot.count != 2 || !turnPivot.allSatisfy({ $0.isFinite }) { return "turnPivot" }
+    if turnUnresolved && (turnEpoch == nil || productYaw != nil) { return "turnUnresolved" }
     return nil
   }
 
@@ -275,6 +282,8 @@ struct ProductCaptureFrameRecord {
     if let productYaw { out["productYaw"] = productYaw }
     if let turnEpoch { out["turnEpoch"] = turnEpoch }
     if let productShift { out["productShift"] = productShift }
+    if let turnPivot { out["turnPivot"] = turnPivot }
+    if turnUnresolved { out["turnUnresolved"] = true }
     return out
   }
 }
@@ -283,7 +292,7 @@ struct ProductCaptureFrameRecord {
 /// chose walking keeps them in the draft (its epoch) but not in the manifest: the server never turns a walked capture.
 func productCaptureWalkFrame(_ frame: [String: Any]) -> [String: Any] {
   var out = frame
-  for key in ["productYaw", "productShift", "turnEpoch"] { out.removeValue(forKey: key) }
+  for key in ["productYaw", "productShift", "turnEpoch", "turnPivot", "turnUnresolved"] { out.removeValue(forKey: key) }
   return out
 }
 

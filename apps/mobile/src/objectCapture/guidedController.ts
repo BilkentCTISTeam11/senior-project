@@ -193,6 +193,7 @@ export class GuidedController {
   private pendingGuide: { still: Still; until: number } | null = null;
   /** The host's ARKit session number last seen in the signals (null before one, or from an older host). */
   private segment: number | null = null;
+  private turnGeneration: number | null = null;
   private blurredUntil = 0;
   private readonly stills: Still[];
   private storedThisRun = 0;
@@ -488,7 +489,9 @@ export class GuidedController {
     // Device test 2: from "Doğru" on the box is locked; the live one may jump (0.38×0.51 → 0.10×0.34 → 0.81×0.30 m on the
     // phone) and is used only by the host for framing.
     // No box from the host (a new tap, a retry, "Yeniden ölç") ends the lock; the next box is locked again.
-    if (!raw.box) { this.lockedBox = null; this.lastAccepted = null; }
+    const restartedTurn = raw.turnGeneration !== undefined && this.turnGeneration !== null && raw.turnGeneration !== this.turnGeneration;
+    if (raw.turnGeneration !== undefined) this.turnGeneration = raw.turnGeneration;
+    if (!raw.box || restartedTurn) { this.lockedBox = null; this.lastAccepted = null; }
     if (this.sizeConfirmed && !this.lockedBox && raw.box) {
       // §21.3: the host's box is turned with the product; the lock is the box as locked (the turn taken back off).
       const back = raw.turn ? { yaw: -raw.turn.yaw, shiftX: -raw.turn.shiftX, shiftZ: -raw.turn.shiftZ } : null;
