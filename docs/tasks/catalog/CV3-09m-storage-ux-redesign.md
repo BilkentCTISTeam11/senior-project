@@ -138,7 +138,7 @@ step bold, done steps tappable (back-navigation), future steps disabled. Sticky 
 
 ### 4.4 Step 4 — Görünüm (Look)
 - The three finish pickers (`KitchenLookRow`, unchanged) under "Kapak, kulp ve gövde".
-- **Kapak stili** as small picture chips (Düz / Çerçeveli / Çizgili / Hasır — "Şeker" renamed, §8) — only when the type
+- **Kapak stili** as small picture chips (Düz / Çerçeveli / Oluklu / Hasır — "Şeker" and "Çizgili" renamed, §8) — only when the type
   has doors; needs the declared `frontStyle` values of the main template revision (available on `lineOptions`/revision
   params, no API change) written to the draft? **Not supported by `StorageDraft`** → keep front style on the edit
   screen only (§9). Step 4 shows the three finish pickers only.
@@ -381,6 +381,7 @@ Rename (value change, key kept unless noted):
 | `interior.front.label` | Ön yüz | Kapak |
 | `interior.remainder` | kalan | kalan boşluk |
 | `option.frontStyle.shaker` | Şeker | Çerçeveli |
+| `option.frontStyle.fluted` | Çizgili | Oluklu (a fluted front; "Çizgili" reads as striped and is the wallpaper word) |
 | `row.topBox` | Üst kutu | Üst dolap |
 | `option.topBox.none` | Yok | Üst dolap yok |
 | `shape.straight/L/U` | Düz hat / L hat / U hat | Tek duvar / L köşe / U köşe |
