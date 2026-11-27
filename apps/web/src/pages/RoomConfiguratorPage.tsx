@@ -48,8 +48,8 @@ const SWINGS: SwingDirection[] = ['INWARD_LEFT', 'INWARD_RIGHT', 'OUTWARD_LEFT',
 const GRID_WIDTH = 600;
 const GRID_HEIGHT = 480;
 const GRID_SCALE = 50;
-/** Keeps the pinned plan compact: a third of the screen on phones/tablets, the viewport minus chrome on desktop. */
-const PLAN_SVG_CLASS = 'max-h-[32vh] w-auto lg:max-h-[calc(100vh-14rem)]';
+/** Keeps the pinned plan compact: about a quarter of the screen on phones/tablets, the viewport minus chrome on desktop. */
+const PLAN_SVG_CLASS = 'max-h-[28vh] w-auto lg:max-h-[calc(100vh-14rem)]';
 
 function roomDocument(
   floorPolygon: Vec2[],
@@ -498,7 +498,7 @@ export function RoomConfiguratorPage() {
               />
             </div>
           ) : closed && freeformDoc ? (
-            <div className="relative flex min-h-72 items-center justify-center bg-[linear-gradient(to_right,#d9d2c8_1px,transparent_1px),linear-gradient(to_bottom,#d9d2c8_1px,transparent_1px)] bg-[size:50px_50px]">
+            <div className="relative flex min-h-72 items-center justify-center max-lg:min-h-0 bg-[linear-gradient(to_right,#d9d2c8_1px,transparent_1px),linear-gradient(to_bottom,#d9d2c8_1px,transparent_1px)] bg-[size:50px_50px]">
               <FloorPlanSvg
                 document={freeformDoc}
                 width={GRID_WIDTH}
@@ -516,9 +516,29 @@ export function RoomConfiguratorPage() {
           ) : (
             <FreeformGrid points={points} invalidEdges={invalidEdges} onClick={handleGridClick} />
           )}
+          {/* Below lg the pinned plan stays short: the type picker and the undo/clear buttons share one row. */}
+          <div className="max-lg:flex max-lg:items-center max-lg:gap-2">
+          {mode === 'freeform' && closed && freeformDoc && (
+            // The type picker lives with the plan (which stays pinned), so a door or window can be picked and tapped
+            // onto a wall while the opening cards are scrolled far below.
+            <div data-testid="opening-tools" className="mt-3 flex items-center gap-2 max-lg:mt-3">
+              <span className="text-sm text-ink-500">{t('rooms.openings.toolLabel')}</span>
+              <Chip active={openingTool === 'DOOR'} onClick={() => setOpeningTool('DOOR')}>
+                {t('rooms.openings.DOOR')}
+              </Chip>
+              <Chip active={openingTool === 'WINDOW'} onClick={() => setOpeningTool('WINDOW')}>
+                {t('rooms.openings.WINDOW')}
+              </Chip>
+            </div>
+          )}
           {mode === 'freeform' && (
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-              <p className="text-sm text-ink-500">
+            <div
+              className={cn(
+                'mt-3 flex flex-wrap items-center justify-between gap-2 max-lg:flex-1',
+                closed && 'max-lg:justify-end',
+              )}
+            >
+              <p className={cn('text-sm text-ink-500', closed && 'max-lg:hidden')}>
                 {closed
                   ? t('rooms.configurator.area', {
                       area: polygonArea(normalizedPoints).toLocaleString(
@@ -540,7 +560,7 @@ export function RoomConfiguratorPage() {
                   onClick={undoPoint}
                 >
                   <Undo2 className="size-4" aria-hidden />
-                  {t('rooms.configurator.undo')}
+                  <span className={cn(closed && 'max-lg:sr-only')}>{t('rooms.configurator.undo')}</span>
                 </Button>
                 <Button
                   type="button"
@@ -550,11 +570,12 @@ export function RoomConfiguratorPage() {
                   onClick={clearPoints}
                 >
                   <RotateCcw className="size-4" aria-hidden />
-                  {t('rooms.configurator.clear')}
+                  <span className={cn(closed && 'max-lg:sr-only')}>{t('rooms.configurator.clear')}</span>
                 </Button>
               </div>
             </div>
           )}
+          </div>
         </div>
 
         <div className="space-y-5">
@@ -622,14 +643,6 @@ export function RoomConfiguratorPage() {
             <Card className="p-4">
               <SectionLabel>{t('rooms.openings.title')}</SectionLabel>
               <p className="mt-2 text-sm text-ink-500">{t('rooms.openings.tapEdge')}</p>
-              <div className="mt-3 flex gap-2">
-                <Chip active={openingTool === 'DOOR'} onClick={() => setOpeningTool('DOOR')}>
-                  {t('rooms.openings.DOOR')}
-                </Chip>
-                <Chip active={openingTool === 'WINDOW'} onClick={() => setOpeningTool('WINDOW')}>
-                  {t('rooms.openings.WINDOW')}
-                </Chip>
-              </div>
               {freeformOpenings.length > 0 && (
                 <OpeningEditors
                   polygon={normalizedPoints}

@@ -3397,6 +3397,7 @@
       "removeWindow": "Remove window",
       "tapEdge": "Choose an opening type, then tap the wall where you want to add it.",
       "wall": "Wall",
+      "toolLabel": "Add:",
       "numbered": "{{type}} {{number}}",
       "wallNumber": "Wall {{number}}",
       "width": "Opening width (cm)",

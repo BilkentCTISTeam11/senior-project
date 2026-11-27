@@ -3396,6 +3396,7 @@
       "removeWindow": "Pencereyi kaldır",
       "tapEdge": "Açıklık türünü seç, ardından eklemek istediğin duvara dokun.",
       "wall": "Duvar",
+      "toolLabel": "Eklenecek:",
       "numbered": "{{number}}. {{type}}",
       "wallNumber": "{{number}}. duvar",
       "width": "Açıklık genişliği (cm)",

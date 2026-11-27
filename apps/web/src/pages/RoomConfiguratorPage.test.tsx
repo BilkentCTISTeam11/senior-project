@@ -704,3 +704,30 @@ it('freeform drawing shows each finished wall length, a live line with its lengt
   await at('pointerout', 0, 0);
   expect(container.querySelector('[data-testid="freeform-live-line"]')).toBeNull();
 });
+
+it('keeps the door/window type picker with the pinned plan and adds the picked type on a wall tap', async () => {
+  await mount();
+  await click([...container.querySelectorAll('[role="tab"]')].find((x) => x.textContent?.includes('Serbest çizim'))!);
+  const svg = container.querySelector<SVGSVGElement>('[data-testid="freeform-grid"]')!;
+  svg.getBoundingClientRect = () => ({ left: 0, top: 0, width: 600, height: 480, right: 600, bottom: 480, x: 0, y: 0, toJSON: () => ({}) });
+  expect(container.querySelector('[data-testid="opening-tools"]')).toBeNull();
+  for (const [x, y] of [[100, 100], [300, 100], [300, 300], [100, 300], [100, 100]] as const) {
+    await act(async () => {
+      svg.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: x, clientY: y }));
+    });
+  }
+  const panel = container.querySelector('[data-testid="plan-panel"]')!;
+  const tools = panel.querySelector('[data-testid="opening-tools"]')!;
+  expect([...tools.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Kapı', 'Pencere']);
+  // The opening cards' section no longer carries the picker.
+  expect(container.querySelectorAll('[data-testid="opening-tools"]')).toHaveLength(1);
+
+  await click([...tools.querySelectorAll('button')].find((b) => b.textContent === 'Pencere')!);
+  // The wall hit areas are the transparent lines drawn over every wall of the closed plan.
+  const wallHit = panel.querySelector('line.cursor-pointer')!;
+  await act(async () => {
+    wallHit.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+  });
+  const cards = [...container.querySelectorAll('[data-testid="opening-card"] p.font-medium')].map((p) => p.textContent);
+  expect(cards).toEqual(['1. Pencere']);
+});
