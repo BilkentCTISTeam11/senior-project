@@ -10,12 +10,13 @@ import type { AiFace, CaptureAiReply, GuideAnswer, RecogniseAnswer } from '../ob
 import {
   AI_FACE_MIN_CONFIDENCE, AI_FACE_SURE_CONFIDENCE, phoneFace, poseFromPosition, requestStep, sidesOfStill, stillLabel, type CoverageStill,
 } from '../objectCapture/coverage';
-import { productCaptureManifestOf } from '../objectCapture/depthCapture';
+import { manifestWithLabels, parseProductCaptureDraft, productCaptureManifestOf } from '../objectCapture/depthCapture';
 import { HOLD_MS, STORED_PAUSE_MS, type CaptureSignals, type SignalBox, type TurnMode } from '../objectCapture/guidance';
-import { GuidedController, turnedBox, type GuidedControllerDeps, type GuidedStart } from '../objectCapture/guidedController';
+import { GUIDE_WAIT_MS, GuidedController, turnedBox, type GuidedControllerDeps, type GuidedStart, type ResumedStill } from '../objectCapture/guidedController';
 import { captureGuidedStill, setGuidedFrameLabel, setGuidedLine, setGuidedTurnMode, type DialState } from '../objectCapture/guidedCapture';
 import { stepDistance } from '../objectCapture/shotPlan';
 import { parseSkeletonResult, previewState, sideLabels, singleRequest, type SkeletonResult } from '../objectCapture/skeletonResult';
+import { diagnosticsDetail } from '../objectCapture/xhrPost';
 import { SkeletonResultCard } from '../objectCapture/SkeletonResultCard';
 
 /**
@@ -52,13 +53,13 @@ const flush = async () => { for (let i = 0; i < 6; i += 1) await new Promise((r)
 function setup(start: Partial<GuidedStart> = {}, patch: Partial<GuidedControllerDeps> = {}) {
   let now = 0;
   /** The next still's own turn (the host's alignment): its yaw (radians) and whether it was accepted; null: none. */
-  let nextTurn: { yaw: number; accepted: boolean } | null = { yaw: 0, accepted: true };
+  let nextTurn: { yaw: number; accepted: boolean; shiftX?: number; shiftZ?: number; ambiguous?: boolean } | null = { yaw: 0, accepted: true };
   let lastCamera: [number, number, number] = cameraAt(LOCK, 0, 15, 1.3);
   let index = start.stills?.length ?? 0;
   const base = {
     t: (key: string, options?: Record<string, unknown>) => i18n.t(key, options), setLine: jest.fn(), setNotShot: jest.fn(async () => undefined),
     capture: jest.fn(async () => ({ index: index++, sharpness: 300, mask: true, maskMargin: 0.1, transform: transformAt(lastCamera), measuredSize: null,
-      turn: nextTurn ? { ...nextTurn, shiftX: 0, shiftZ: 0, rms: 0.008, inliers: 0.95, iterations: 12 } : null })),
+      turn: nextTurn ? { shiftX: 0, shiftZ: 0, rms: 0.008, inliers: 0.95, iterations: 12, ...nextTurn } : null })),
     now: () => now, hints: {}, log: jest.fn(), setTemplate: jest.fn(async () => true), setUnseen: jest.fn(async () => true), end: jest.fn(async () => true),
     setFrameLabel: jest.fn(async () => true), setTurnMode: jest.fn(async () => true),
   };
@@ -309,12 +310,17 @@ describe('§21.5 the card says what was made', () => {
     expect(JSON.stringify(screen.toJSON())).not.toMatch(/Modelin hazır/);
   });
 
-  it('the preview state: enabled with a model; else the mismatch or the alignment reason; none before done', () => {
+  it('the preview state: enabled with a model; else the mismatch, too few aligned stills, or a neutral reason; none before done', () => {
     expect(previewState({ stage: 'done', templateMatch: true }, true)).toEqual({ enabled: true });
     expect(previewState({ stage: 'done', templateMatch: false }, false)).toEqual({ enabled: false, reasonKey: 'objectCapture.skeleton.previewWhy.mismatch' });
-    expect(previewState({ stage: 'done', templateMatch: true }, false)).toEqual({ enabled: false, reasonKey: 'objectCapture.skeleton.previewWhy.notAligned' });
+    // Flow v3 review (finding 8): "yeterli kare hizalanamadı" only with fewer than 3 aligned stills; else a neutral reason.
+    expect(previewState({ stage: 'done', templateMatch: true, alignedFrames: 2 }, false)).toEqual({ enabled: false, reasonKey: 'objectCapture.skeleton.previewWhy.notAligned' });
+    expect(previewState({ stage: 'done', templateMatch: true, alignedFrames: 3 }, false)).toEqual({ enabled: false, reasonKey: 'objectCapture.skeleton.previewWhy.notReady' });
+    expect(previewState({ stage: 'done', templateMatch: true }, false)).toEqual({ enabled: false, reasonKey: 'objectCapture.skeleton.previewWhy.notReady' });
     expect(previewState({ stage: 'failed', templateMatch: true }, false)).toBeNull();
     expect(i18n.t('objectCapture.skeleton.previewWhy.notAligned')).toBe('Önizleme için yeterli kare hizalanamadı');
+    expect(i18n.t('objectCapture.skeleton.previewWhy.notReady')).toBe('Önizleme şu an hazırlanamadı');
+    expect(i18n.t('objectCapture.skeleton.previewWhy.notReady', { lng: 'en' })).toBe('The preview could not be prepared right now');
     // An estimated side is no photo request.
     expect(sideLabels(done).map((l) => [l.side, l.kind])).toEqual([['front', 'estimated'], ['right', 'notShot']]);
     expect(singleRequest({ ...done, unseen: [] })).toEqual({ kind: 'teamReview' });
@@ -390,5 +396,186 @@ describe('§21 the bridge: the dial, the label, the mode and a still\'s turn rea
     await expect(setGuidedFrameLabel(0, 'front', null)).resolves.toBe(false);
     await expect(setGuidedTurnMode('walk')).resolves.toBe(false);
     expect((await captureGuidedStill({ target: 'front', role: 'view', part: null, auto: true })).turn).toBeNull();
+  });
+});
+
+describe('flow v3 review fixes (docs/tasks/capture/OC-12-flow-v2-phone.md "Flow v3 review fixes")', () => {
+  const FIXTURES = resolve(__dirname, '../../../../packages/photo-model/src/fit/__fixtures__');
+  const MANIFEST = JSON.parse(readFileSync(resolve(FIXTURES, 'capture-manifest-v2.json'), 'utf8')) as Record<string, unknown> & { frames: Record<string, unknown>[] };
+  const guideReply = (face: AiFace, confidence: number): CaptureAiReply<GuideAnswer> => ({ answer: { blurred: false, partsSeen: [], next: null, reason: null, face,
+    faceYawDeg: 0, faceConfidence: confidence }, usd: 0.0002, ms: 900 });
+
+  it('2: the parser keeps captureMode, turnEpoch and productShift (they go with the request) and refuses them malformed', () => {
+    const frames = MANIFEST.frames.map((f, i) => (i === 2 ? { ...f, turnEpoch: 1, productShift: [0.012, -0.004] } : f));
+    const parsed = productCaptureManifestOf({ ...MANIFEST, captureMode: 'turn', frames });
+    expect(parsed?.captureMode).toBe('turn');
+    expect(parsed?.frames[2]).toMatchObject({ productYaw: 0.42, turnEpoch: 1, productShift: [0.012, -0.004] });
+    // What the skeleton request posts is JSON.stringify of the parsed manifest: the fields survive it.
+    expect(JSON.parse(JSON.stringify(parsed))).toMatchObject({ captureMode: 'turn', frames: [{}, {}, { turnEpoch: 1, productShift: [0.012, -0.004] }] });
+    // Absent stays absent (an older manifest).
+    const { captureMode: _mode, ...older } = MANIFEST;
+    const plain = productCaptureManifestOf({ ...older, frames: MANIFEST.frames.map(({ turnEpoch: _e, productShift: _s, ...f }) => f) })!;
+    expect('captureMode' in plain || 'turnEpoch' in plain.frames[2]! || 'productShift' in plain.frames[2]!).toBe(false);
+    for (const mode of ['spin', null, 1, '']) expect(productCaptureManifestOf({ ...MANIFEST, captureMode: mode })).toBeNull();
+    for (const bad of [{ turnEpoch: -1 }, { turnEpoch: 1.5 }, { turnEpoch: '1' }, { turnEpoch: null }, { productShift: [0.1] }, { productShift: [0.1, null] },
+      { productShift: [0.1, 0.2, 0.3] }, { productShift: '0.1,0.2' }, { productShift: null }]) {
+      expect(productCaptureManifestOf({ ...MANIFEST, frames: MANIFEST.frames.map((f, i) => (i === 2 ? { ...f, ...bad } : f)) })).toBeNull();
+    }
+    // The draft keeps them too (a resume reads the epoch and the choice).
+    const draft = parseProductCaptureDraft(JSON.stringify({ ...MANIFEST, captureMode: 'walk', frames, status: 'draft', segments: 1 }));
+    expect(draft?.captureMode).toBe('walk');
+    expect(draft?.frames[2]?.turnEpoch).toBe(1);
+  });
+
+  it('3/7: a capture resumed mid-turn keeps its earlier epoch\'s labels and coverage, and the start choice', () => {
+    // The phone stayed at world +z; the product was turned -90° for the second still (its right to the phone).
+    const phone = cameraAt(LOCK, 0, 15, 1.3);
+    const stills: ResumedStill[] = [
+      { index: 0, role: 'view', sharpness: 300, mask: true, transform: transformAt(phone), face: 'front', faceConfidence: null, productYaw: 0, turnEpoch: 0 },
+      { index: 1, role: 'view', sharpness: 300, mask: true, transform: transformAt(phone), face: 'right', faceConfidence: null, productYaw: rad(-90), turnEpoch: 0 },
+    ];
+    const { controller, deps } = setup({ stills, captureMode: 'turn' });
+    expect(controller.turnMode).toBe('turn');
+    // The resumed session locks the product as it stands now (still turned -90°): a new epoch, its reference not yet set.
+    const newLock = turnedBox(LOCK, { yaw: rad(-90), shiftX: 0, shiftZ: 0 });
+    controller.onSignals(hostSignals(0, phone, 'turn', { box: newLock, pose: poseFromPosition(phone, newLock), turn: { yaw: 0, shiftX: 0, shiftZ: 0, lost: false, reference: false } }));
+    expect(controller.labels.map((l) => l.label)).toEqual([{ face: 'front', confidence: null, source: 'phone' }, { face: 'right', confidence: null, source: 'phone' }]);
+    expect(deps.setFrameLabel).not.toHaveBeenCalled();
+    expect(controller.coverage.sidesSeen).toEqual(['front', 'right']);
+    // The choice is not offered again.
+    expect(JSON.stringify(deps.setLine.mock.calls)).not.toMatch(/mode:/);
+  });
+
+  it('5: a still whose alignment was refused is posed against the last accepted turn, not the refused one', async () => {
+    const guideAi = jest.fn(async () => guideReply('front', 0.7));
+    const { controller, shoot, setTurn } = setup({}, { aiImage: async () => ({ uri: 'file:///a.jpg' }), guideAi } as Partial<GuidedControllerDeps>);
+    controller.onAction('choice', { id: 'mode:turn' });
+    // The refused alignment's shift puts the product 0.37 m from the phone (under the 0.5 m a side needs); the last
+    // accepted turn (none: the lock as it stands) keeps it 1.3 m away.
+    setTurn({ yaw: 1.2, accepted: false, shiftX: 0, shiftZ: 1.1 });
+    await shoot(hostSignals(0, cameraAt(LOCK, 0, 15, 1.3), 'turn'));
+    await flush();
+    // Azimuth unknown: the AI's face (0.7) counts alone, at a distance that counts.
+    expect(controller.labels[0]!.label).toEqual({ face: 'front', confidence: 0.7, source: 'ai' });
+    expect(controller.coverage.sidesSeen).toEqual(['front']);
+  });
+
+  it('4: an ambiguous alignment (half a turn away fits as well) leaves the azimuth unknown: the AI\'s face decides', async () => {
+    let answer: (reply: CaptureAiReply<GuideAnswer>) => void = () => undefined;
+    const guideAi = jest.fn(() => new Promise<CaptureAiReply<GuideAnswer>>((r) => { answer = r; }));
+    const { controller, shoot, setTurn } = setup({}, { aiImage: async () => ({ uri: 'file:///a.jpg' }), guideAi } as Partial<GuidedControllerDeps>);
+    controller.onAction('choice', { id: 'mode:turn' });
+    // The host reports it accepted but ambiguous (an older reading would have trusted it): never a known azimuth.
+    setTurn({ yaw: rad(-30), accepted: true, ambiguous: true });
+    await shoot(hostSignals(0, cameraAt(LOCK, 0, 15, 1.3), 'turn'));
+    expect(controller.labels[0]!.label.source).toBe('unknown');
+    answer(guideReply('back', 0.75));
+    await flush();
+    expect(controller.coverage.sidesSeen).toEqual(['back']);
+  });
+
+  it('9: a face that comes after the host ended is kept for the request, the screen can wait for it, and a late face moves the coverage on', async () => {
+    let answer: (reply: CaptureAiReply<GuideAnswer>) => void = () => undefined;
+    const guideAi = jest.fn(() => new Promise<CaptureAiReply<GuideAnswer>>((r) => { answer = r; }));
+    const onProgress = jest.fn();
+    const { controller, deps, shoot, tick, setTurn } = setup({}, { aiImage: async () => ({ uri: 'file:///a.jpg' }), guideAi, onProgress } as Partial<GuidedControllerDeps>);
+    controller.onAction('choice', { id: 'mode:turn' });
+    setTurn({ yaw: rad(-90), accepted: false });
+    await shoot(hostSignals(0, cameraAt(LOCK, 0, 15, 1.3), 'turn'));
+    expect(controller.labels[0]!.label.face).toBe('unknown');
+    // The answer's 4 s run out: the rules decide. Then the host ends ("Bitir"): it takes no label any more.
+    tick(GUIDE_WAIT_MS + 1);
+    controller.onSignals(hostSignals(0, cameraAt(LOCK, 0, 15, 1.3), 'turn'));
+    deps.setFrameLabel.mockImplementation(async () => false);
+    let settled = false;
+    void controller.settled(10_000).then(() => { settled = true; });
+    await flush();
+    expect(settled).toBe(false);
+    onProgress.mockClear();
+    answer(guideReply('right', 0.9));
+    await flush();
+    expect(settled).toBe(true);
+    // The late face changed what is seen: the progress hears of it.
+    expect(onProgress).toHaveBeenCalled();
+    expect(controller.coverage.sidesSeen).toEqual(['right']);
+    // The request carries it.
+    expect(controller.frameLabels).toEqual([{ index: 0, face: 'right', faceConfidence: 0.9 }]);
+    const manifest = productCaptureManifestOf(MANIFEST)!;
+    const labelled = manifestWithLabels(manifest, [{ index: 0, face: 'right', faceConfidence: 0.9 }, { index: 2, face: 'top', faceConfidence: null }, { index: 7, face: 'back', faceConfidence: 0.8 }]);
+    expect(labelled.frames[0]).toMatchObject({ face: 'right', faceConfidence: 0.9 });
+    // A phone label drops the old confidence; a frame not in the manifest is left out.
+    expect(labelled.frames[2]!.face).toBe('top');
+    expect('faceConfidence' in labelled.frames[2]!).toBe(false);
+    expect(labelled.frames).toHaveLength(manifest.frames.length);
+    // Without an AI call out, settled resolves at once.
+    await expect(controller.settled(10_000)).resolves.toBeUndefined();
+  });
+
+  it('9: a late face that completes the coverage while shooting ends the capture', async () => {
+    let answer: (reply: CaptureAiReply<GuideAnswer>) => void = () => undefined;
+    const guideAi = jest.fn(() => new Promise<CaptureAiReply<GuideAnswer>>((r) => { answer = r; }));
+    const resumed: ResumedStill[] = (['front', 'right', 'left', 'top'] as const).map((face, index) => (
+      { index, role: 'view', sharpness: 300, mask: true, transform: null, face, faceConfidence: 0.9 }));
+    const { controller, deps, shoot, tick, setTurn } = setup({ stills: resumed }, { aiImage: async () => ({ uri: 'file:///a.jpg' }), guideAi } as Partial<GuidedControllerDeps>);
+    // The back is asked; the vendor turns the product half round (the live turn follows), but the still's own alignment is
+    // refused: its azimuth is unknown until the AI names its face.
+    expect(controller.currentRequest).toEqual({ side: 'back' });
+    setTurn({ yaw: rad(178), accepted: false });
+    const phone = cameraAt(turnedBox(LOCK, { yaw: Math.PI, shiftX: 0, shiftZ: 0 }), 180, 15, stepDistance(requestStep({ side: 'back' }), CONFIRMED)!);
+    await shoot(hostSignals(Math.PI, phone, 'turn'));
+    expect(deps.capture).toHaveBeenCalledTimes(1);
+    expect(controller.coverage.missingSides).toEqual(['back']);
+    tick(GUIDE_WAIT_MS + 1);
+    controller.onSignals(hostSignals(Math.PI, phone, 'turn'));
+    expect(deps.end).not.toHaveBeenCalled();
+    answer(guideReply('back', 0.9));
+    await flush();
+    expect(controller.coverage.missingSides).toEqual([]);
+    expect(deps.end).toHaveBeenCalledWith('finished');
+  });
+
+  /** A static, 180°-symmetric cabinet: after the reference still every alignment (live and the still's) is ambiguous. */
+  const AMBIGUOUS_LIVE = { yaw: 0, shiftX: 0, shiftZ: 0, lost: true, reference: true, ambiguous: true };
+  const walkRound = async (mode: TurnMode, maxStills: number) => {
+    const { controller, deps, shoot, setTurn } = setup();
+    if (mode !== 'both') controller.onAction('choice', { id: `mode:${mode}` });
+    for (let i = 0; i < maxStills && deps.end.mock.calls.length === 0; i += 1) {
+      // The first still is the epoch's reference (yaw 0, accepted); every later one is ambiguous.
+      setTurn(i === 0 ? { yaw: 0, accepted: true } : { yaw: Math.PI, accepted: false, ambiguous: true });
+      const request = controller.currentRequest;
+      const side = 'side' in request ? request.side : 'front';
+      const view = SIDE_VIEW[side]!;
+      // The vendor walks: the camera stands at the requested side of the box as locked (world azimuth).
+      const camera = cameraAt(LOCK, view.azimuth, view.elevation, stepDistance(requestStep(request), CONFIRMED)!);
+      await shoot(hostSignals(0, camera, mode, i === 0 ? {} : { turn: AMBIGUOUS_LIVE }));
+    }
+    return { controller, deps };
+  };
+
+  it('follow-up: a static symmetric cabinet walked under "İkisi" gets every side from the world azimuth offline and stops normally', async () => {
+    const { controller, deps } = await walkRound('both', 24);
+    expect(deps.end).toHaveBeenCalledWith('finished');
+    expect(controller.coverage.sidesSeen).toEqual(['front', 'right', 'back', 'left', 'top']);
+    expect(controller.coverage.capped).toBe(false);
+    expect(controller.coverage.stills).toBeLessThan(12);
+    expect(controller.labels.every((l) => l.label.source === 'phone')).toBe(true);
+  });
+
+  it('follow-up: the same cabinet in "turn" mode stays unknown after the reference still (the AI\'s face would decide)', async () => {
+    const { controller, deps } = await walkRound('turn', 6);
+    expect(deps.end).not.toHaveBeenCalledWith('finished');
+    expect(controller.coverage.sidesSeen).toEqual(['front']);
+    expect(controller.labels.slice(1).every((l) => l.label.source === 'unknown')).toBe(true);
+  });
+
+  it('10: the diagnostics detail scrubs bare host names, addresses and localhost, and keeps the plain reasons', () => {
+    expect(diagnosticsDetail('Could not connect to api.renoda.app')).toBe('Could not connect to <host>');
+    expect(diagnosticsDetail('connect to API.Renoda.App:443/vendor/product-captures failed')).toBe('connect to <host> failed');
+    expect(diagnosticsDetail('10.0.0.12:3100 refused')).toBe('<host> refused');
+    expect(diagnosticsDetail('connect localhost:3100')).toBe('connect <host>');
+    expect(diagnosticsDetail('https://api.renoda.app/x?y=1 down')).toBe('<url> down');
+    for (const kept of ['status 0', 'deadline 60000 ms', 'xhr error', 'HTTP 502', 'The network connection was lost.', 'NSURLErrorDomain -1004']) {
+      expect(diagnosticsDetail(kept)).toBe(kept);
+    }
   });
 });

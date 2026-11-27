@@ -5,7 +5,9 @@ import {
   coverage, HORIZONTAL_SIDES, nextRequest, notShotTargetsOf, poseFromPosition, poseFromTransform, requestStep, sameRequest, stillCounts, stillLabel,
   type Coverage, type CoverageRequest, type CoverageStill, type StillLabel,
 } from './coverage';
-import { PRODUCT_CAPTURE_TEMPLATES, type ProductCaptureSide, type ProductCaptureSize, type ProductCaptureTemplateId } from './depthCapture';
+import {
+  PRODUCT_CAPTURE_TEMPLATES, type ProductCaptureFrameLabel, type ProductCaptureSide, type ProductCaptureSize, type ProductCaptureTemplateId,
+} from './depthCapture';
 import {
   DIRECTION_PROMPTS, guide, latchOf, NO_LATCH, NO_PROMPT, parseSignals, promptFor, shutter, SHUTTER_START, steadyPrompt, TARGET_FALLBACK_MS,
   type CaptureSignals, type Guidance, type PoseLatch, type PromptKey, type ShownPrompt, type ShutterState, type SignalBox, type SignalTurn, type TurnMode,
@@ -71,11 +73,15 @@ export type GuidedControllerDeps = {
   guideAi?(image: AiImage, coverage: { sidesSeen: ProductCaptureSide[]; partsSeen: string[] }, parts: string[], product: string | null): Promise<CaptureAiReply<GuideAnswer>>;
 };
 
-/** A resumed draft's stored still: its pose is found once the box is known again. */
+/**
+ * A resumed draft's stored still: its pose is found once the box is known again. Flow v3 review (finding 3): a still shot
+ * with the turn tracked (its `turnEpoch`, or an older draft's `productYaw`) belongs to an earlier epoch: it keeps its stored
+ * label and is never posed against the new lock.
+ */
 export type ResumedStill = {
   index: number; role: 'view' | 'closeup'; sharpness: number; mask: boolean; transform: number[] | null;
-  /** §21.2: the label the draft kept (its face and, for the AI's, the confidence); §21.3: its turn-mode yaw (radians). */
-  face?: AiFace | null; faceConfidence?: number | null; productYaw?: number | null;
+  /** §21.2: the label the draft kept (its face and, for the AI's, the confidence); §21.3: its turn-mode yaw (radians) and epoch. */
+  face?: AiFace | null; faceConfidence?: number | null; productYaw?: number | null; turnEpoch?: number | null;
 };
 
 export type GuidedStart = {
@@ -87,6 +93,8 @@ export type GuidedStart = {
   /** The size was confirmed in AR in an earlier session (a resumed draft). */
   sizeConfirmed?: boolean;
   stills?: readonly ResumedStill[];
+  /** Flow v3 review (finding 7): the start choice a resumed draft kept. */
+  captureMode?: TurnMode;
 };
 
 export type ControllerPhase = 'shooting' | 'recognising' | 'proposal' | 'choosing' | 'noTemplate' | 'finishing' | 'ended';
@@ -144,9 +152,12 @@ const OPENING: readonly CoverageRequest[] = [{ side: 'front' }, { opening: 'thre
  */
 type Still = CoverageStill & {
   transform: number[] | null; hasMask: boolean; request?: CoverageRequest | null; turn?: StillTurn | null; written?: string;
-  /** §21.3: the product's turn the still's pose was made with (radians), to pose a resumed still again. */
-  productYaw?: number | null;
+  /** Flow v3 review (finding 3): a resumed still of an earlier turn epoch: never posed against this session's lock. */
+  earlierEpoch?: boolean;
 };
+
+/** Flow v3 review (finding 9): a still's label as its manifest frame keeps it. */
+export type FrameLabel = ProductCaptureFrameLabel;
 
 /** §21.3: the locked box turned with the product (the same size and floor; its centre shifted, its yaw turned). */
 export function turnedBox(box: SignalBox, turn: { yaw: number; shiftX: number; shiftZ: number } | null | undefined): SignalBox {
@@ -214,17 +225,31 @@ export class GuidedController {
   /** §21.3: the start choice ("İkisi" until the vendor picks one) and whether it was offered and answered. */
   private turnModeValue: TurnMode = 'both';
   private modeChosen = false;
+  /** Flow v3 review (finding 5): the host's last accepted turn (a refused alignment poses its still against it). */
+  private lastAccepted: { yaw: number; shiftX: number; shiftZ: number } | null = null;
+  /** Flow v3 review (finding 9): every label this run decided (the request carries the ones the host could no longer take). */
+  private readonly decided = new Map<number, FrameLabel>();
+  /** The AI calls in flight, so the screen can wait for their labels before the request (`settled`). */
+  private readonly inFlight = new Set<Promise<unknown>>();
 
   constructor(private readonly start: GuidedStart, private readonly deps: GuidedControllerDeps) {
     this.templateId = start.templateId;
     this.templateConfirmed = start.templateConfirmed;
     this.sizeConfirmed = start.sizeConfirmed === true;
-    // §21.2: a resumed still keeps its label: an AI one as the AI's face, a phone one is made again from its pose.
-    this.stills = (start.stills ?? []).map((s) => ({ index: s.index, role: s.role, sharpness: s.sharpness, maskInside: s.mask, pose: null,
-      measuredSize: null, transform: s.transform, hasMask: s.mask, productYaw: s.productYaw ?? null,
-      aiFace: s.face && typeof s.faceConfidence === 'number' ? { face: s.face, confidence: s.faceConfidence } : null,
-      written: s.face ? labelKey({ face: s.face, confidence: s.faceConfidence ?? null }) : undefined }));
-    this.modeChosen = start.stills !== undefined && start.stills.length > 0;
+    // §21.2: a resumed still keeps its label: an AI one as the AI's face; a phone one is made again from its pose, except
+    // (flow v3 review, finding 3) for a still of an earlier turn epoch, whose stored label stands and which is never posed.
+    this.stills = (start.stills ?? []).map((s) => {
+      const earlierEpoch = typeof s.turnEpoch === 'number' || typeof s.productYaw === 'number';
+      const ai = s.face && typeof s.faceConfidence === 'number' ? { face: s.face, confidence: s.faceConfidence } : null;
+      return { index: s.index, role: s.role, sharpness: s.sharpness, maskInside: s.mask, pose: null, measuredSize: null,
+        transform: earlierEpoch ? null : s.transform, hasMask: s.mask, earlierEpoch, aiFace: ai,
+        storedFace: earlierEpoch && !ai && s.face && s.face !== 'unknown' ? s.face : null,
+        ...(earlierEpoch ? { azimuthKnown: false } : {}),
+        written: s.face ? labelKey({ face: s.face, confidence: s.faceConfidence ?? null }) : undefined };
+    });
+    // Flow v3 review (finding 7): the draft's start choice stands; a capture with stills is past the choice.
+    if (start.captureMode) this.turnModeValue = start.captureMode;
+    this.modeChosen = start.captureMode !== undefined || (start.stills !== undefined && start.stills.length > 0);
     // A resumed capture past its opening goes on from its coverage.
     const views = this.stills.filter((s) => s.role === 'view' && stillCounts(s)).length;
     this.openingDone = Math.min(OPENING.length, views);
@@ -243,6 +268,43 @@ export class GuidedController {
   get turnMode(): TurnMode { return this.turnModeValue; }
   /** §21.2: each still's label (index order). */
   get labels(): { index: number; label: StillLabel }[] { return this.stills.map((s) => ({ index: s.index, label: stillLabel(s) })); }
+  /**
+   * Flow v3 review (finding 9): the labels this run decided, by frame (the last of each). A label decided after the host
+   * ended (an AI answer past its 4 s, or after "Bitir") never reached the manifest; the screen sends these with the request.
+   */
+  get frameLabels(): FrameLabel[] { return [...this.decided.values()].sort((a, b) => a.index - b.index); }
+
+  /** Flow v3 review (finding 9): resolves when no AI call is in flight, or after `timeoutMs` (ms), whichever is first. */
+  async settled(timeoutMs: number): Promise<void> {
+    if (this.inFlight.size === 0) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<void>((resolve) => { timer = setTimeout(resolve, timeoutMs); });
+    const calls = Promise.all([...this.inFlight].map((call) => call.catch(() => undefined))).then(() => undefined);
+    try { await Promise.race([calls, timeout]); } finally { clearTimeout(timer); }
+  }
+
+  /** Keeps an AI call in `inFlight` until it settles. */
+  private track<T>(call: Promise<T>): Promise<T> {
+    this.inFlight.add(call);
+    const done = () => { this.inFlight.delete(call); };
+    call.then(done, done);
+    return call;
+  }
+
+  /**
+   * Flow v3 review (finding 9): a late AI face that changed what the coverage sees: the progress, and while shooting with
+   * no other answer out, the rules again (the next request, or the end when the stop rule now holds).
+   */
+  private lateLabel(before: string): void {
+    if (this.coverageKey() === before) return;
+    if (this.phaseValue === 'shooting' && this.pendingGuide === null) this.advance();
+    else this.deps.onProgress?.(this.coverage);
+  }
+
+  private coverageKey(): string {
+    const cov = this.coverage;
+    return JSON.stringify([cov.sidesSeen, cov.missingSides, cov.partsSeen]);
+  }
 
   get coverage(): Coverage {
     return coverage(this.stills, { againstWall: this.start.againstWall, bottomVisible: this.start.bottomVisible, sizeConfirmed: this.sizeConfirmed,
@@ -426,7 +488,7 @@ export class GuidedController {
     // Device test 2: from "Doğru" on the box is locked; the live one may jump (0.38×0.51 → 0.10×0.34 → 0.81×0.30 m on the
     // phone) and is used only by the host for framing.
     // No box from the host (a new tap, a retry, "Yeniden ölç") ends the lock; the next box is locked again.
-    if (!raw.box) this.lockedBox = null;
+    if (!raw.box) { this.lockedBox = null; this.lastAccepted = null; }
     if (this.sizeConfirmed && !this.lockedBox && raw.box) {
       // §21.3: the host's box is turned with the product; the lock is the box as locked (the turn taken back off).
       const back = raw.turn ? { yaw: -raw.turn.yaw, shiftX: -raw.turn.shiftX, shiftZ: -raw.turn.shiftZ } : null;
@@ -434,7 +496,11 @@ export class GuidedController {
       this.lockedBox = { ...base, centre: back ? [base.centre[0] + back.shiftX, base.centre[1], base.centre[2] + back.shiftZ] : [...base.centre] as [number, number, number] };
     }
     this.liveTurn = raw.turn ?? null;
-    const signals = this.lockedBox ? this.withLockedBox(raw, this.turnMode === 'walk' ? this.lockedBox : turnedBox(this.lockedBox, raw.turn)) : raw;
+    if (raw.turn && !raw.turn.lost) this.lastAccepted = { yaw: raw.turn.yaw, shiftX: raw.turn.shiftX, shiftZ: raw.turn.shiftZ };
+    // Flow v3 review follow-up (a safe default the owner may change): under "İkisi" an ambiguous live alignment (a
+    // symmetric footprint) is taken as walking: the lock as it stands, the world azimuth to it.
+    const walkLike = this.turnMode === 'walk' || (this.turnMode === 'both' && raw.turn?.ambiguous === true);
+    const signals = this.lockedBox ? this.withLockedBox(raw, walkLike ? this.lockedBox : turnedBox(this.lockedBox, raw.turn)) : raw;
     this.signals = signals;
     // The box is the host's: none while it is not found (after a retry, a tap or "Yeniden ölç"), so no still is posed
     // against an old one.
@@ -513,10 +579,9 @@ export class GuidedController {
   private fillPoses(): void {
     if (!this.box) return;
     for (const still of this.stills) {
-      if (still.pose !== null || !still.transform) continue;
-      // §21.3: a resumed turn-mode still is posed against the lock turned by its own yaw.
-      const box = this.lockedBox && typeof still.productYaw === 'number' ? turnedBox(this.lockedBox, { yaw: still.productYaw, shiftX: 0, shiftZ: 0 }) : this.box;
-      still.pose = poseFromTransform(still.transform, box);
+      // Flow v3 review (finding 3): a still of an earlier turn epoch is never posed against this lock (it has no transform).
+      if (still.pose !== null || !still.transform || still.earlierEpoch) continue;
+      still.pose = poseFromTransform(still.transform, this.box);
       this.writeLabel(still);
     }
   }
@@ -525,14 +590,23 @@ export class GuidedController {
    * §21.3: the box a new still is posed against and whether its azimuth is known:
    * - walking (or a host without the turn, or before the lock): the box in use, known;
    * - with the turn tracked: the lock turned by the still's own alignment when it was accepted; without one, by the live
-   *   turn unless that is lost; an alignment that was refused leaves the azimuth unknown (the AI's face decides).
+   *   turn unless that is lost; an alignment that was refused (or ambiguous) leaves the azimuth unknown (the AI's face
+   *   decides) and (flow v3 review, finding 5) poses the still against the last accepted turn, never the refused one.
    */
-  private stillBox(turn: StillTurn | null): { box: SignalBox | null; known: boolean; yaw: number | null } {
+  private stillBox(turn: StillTurn | null): { box: SignalBox | null; known: boolean } {
     const tracking = this.turnModeValue !== 'walk' && this.lockedBox !== null && (turn !== null || this.liveTurn !== null);
-    if (!tracking || !this.lockedBox) return { box: this.box, known: true, yaw: null };
-    if (turn) return { box: turnedBox(this.lockedBox, turn), known: turn.accepted, yaw: turn.accepted ? turn.yaw : null };
+    if (!tracking || !this.lockedBox) return { box: this.box, known: true };
+    if (turn && turn.accepted && turn.ambiguous !== true) {
+      this.lastAccepted = { yaw: turn.yaw, shiftX: turn.shiftX, shiftZ: turn.shiftZ };
+      return { box: turnedBox(this.lockedBox, turn), known: true };
+    }
+    // Flow v3 review follow-up: under "İkisi" an ambiguous alignment falls back to the walk assumption (the world azimuth
+    // to the lock, known); in "turn" it stays unknown (the AI's face decides). No productYaw either way (the host's).
+    const ambiguous = turn ? turn.ambiguous === true : this.liveTurn?.ambiguous === true;
+    if (ambiguous && this.turnModeValue === 'both') return { box: this.lockedBox, known: true };
+    if (turn) return { box: turnedBox(this.lockedBox, this.lastAccepted), known: false };
     const live = this.liveTurn!;
-    return { box: turnedBox(this.lockedBox, live), known: !live.lost, yaw: live.lost ? null : live.yaw };
+    return { box: turnedBox(this.lockedBox, live), known: !live.lost };
   }
 
   /**
@@ -544,6 +618,7 @@ export class GuidedController {
     const key = labelKey(label);
     if (still.written === key) return;
     still.written = key;
+    this.decided.set(still.index, { index: still.index, face: label.face, faceConfidence: label.confidence });
     void (this.deps.setFrameLabel?.(still.index, label.face, label.confidence) ?? Promise.resolve(false)).catch(() => false);
     this.deps.log?.({ event: 'label', frame: still.index, face: label.face, labelSource: label.source,
       ...(label.confidence !== null ? { faceConfidence: round(label.confidence, 3) } : {}) });
@@ -556,6 +631,7 @@ export class GuidedController {
   private newWorld(): void {
     this.box = null;
     this.lockedBox = null;
+    this.lastAccepted = null;
     this.resetDirection('');
     for (const still of this.stills) {
       still.measuredSize = null;
@@ -571,7 +647,7 @@ export class GuidedController {
 
   onAction(action: GuidedAction, detail?: GuidedActionDetail): void {
     // A new tap: the host finds the box again (and locks it again with a confirmed size); so does JS.
-    if (action === 'productPicked') { this.sizeAccepted = false; this.lockedBox = null; this.resetDirection(''); return; }
+    if (action === 'productPicked') { this.sizeAccepted = false; this.lockedBox = null; this.lastAccepted = null; this.resetDirection(''); return; }
     if (action === 'sizeConfirmed') {
       if (detail?.size) { this.confirmedSize = { ...detail.size }; this.sizeConfirmed = true; }
       return;
@@ -696,7 +772,7 @@ export class GuidedController {
       sharpness: typeof result.sharpness === 'number' ? result.sharpness : (this.signals?.sharpness ?? 0),
       maskInside: margin !== null ? margin > 0 : result.mask === true,
       pose, measuredSize: result.measuredSize ?? this.signals?.measuredSize ?? null, transform, hasMask: result.mask === true, request,
-      turn, azimuthKnown: posed.known, productYaw: posed.yaw,
+      turn, azimuthKnown: posed.known,
     };
     this.stills.push(still);
     // §21.2: the still is labelled at once (the phone's estimate; the AI's face replaces it when it comes).
@@ -819,8 +895,8 @@ export class GuidedController {
     this.phaseValue = 'recognising';
     this.showPhase();
     const started = this.deps.now();
-    void Promise.all(views.map((s) => aiImage(s.index)))
-      .then((images) => recognise(images, { ...this.deps.hints }, this.confirmedSize))
+    void this.track(Promise.all(views.map((s) => aiImage(s.index)))
+      .then((images) => recognise(images, { ...this.deps.hints }, this.confirmedSize)))
       .then((reply) => {
         this.logAi('recognise', started, reply);
         // §21.2: the opening's stills get their faces from the name call (the guidance call is never made for them), one per
@@ -854,18 +930,20 @@ export class GuidedController {
     // The rules' next request stands until the AI answers in time; the end waits for the answer (advance).
     this.advance(still);
     const cov = this.coverage;
-    void aiImage!(still.index)
-      .then((image) => guideAi!(image, { sidesSeen: cov.sidesSeen, partsSeen: cov.partsSeen }, this.parts, this.answer?.product ?? null))
+    void this.track(aiImage!(still.index)
+      .then((image) => guideAi!(image, { sidesSeen: cov.sidesSeen, partsSeen: cov.partsSeen }, this.parts, this.answer?.product ?? null)))
       .then((reply) => {
         this.logAi('guide', started, reply);
         this.guideFailures = 0;
         // Its time ran out already (the rules decided then) or a later still's call is out: the answer is dropped.
         // §21.2: its face labels the still whenever it comes (a late answer still names what the still shows).
+        const before = this.coverageKey();
         still.aiFace = { face: reply.answer.face, confidence: reply.answer.faceConfidence };
         this.writeLabel(still);
-        if (this.pendingGuide !== pending) return;
+        // Flow v3 review (finding 9): a late face may change what is seen: the progress and the rules hear of it.
+        if (this.pendingGuide !== pending) { this.lateLabel(before); return; }
         this.pendingGuide = null;
-        if (this.phaseValue !== 'shooting') return;
+        if (this.phaseValue !== 'shooting') { this.lateLabel(before); return; }
         if (this.deps.now() > pending.until) { this.advance(still); return; }
         still.ai = { blurred: reply.answer.blurred, partsSeen: reply.answer.partsSeen };
         if (reply.answer.blurred) this.blurredUntil = this.deps.now() + BLURRED_LINE_MS;

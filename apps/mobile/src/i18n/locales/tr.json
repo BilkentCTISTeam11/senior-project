@@ -2644,7 +2644,7 @@
       "resultSubtitle": "{{template}} şablonu, {{count}} kare",
       "whatWasMade": "Ürünü yapay zekâ adlandırdı ve çekimi yönlendirdi. Şekil, ölçülen boyuta uydurulan şablondur; üretilmiş bir 3D model değildir.",
       "estimated": { "front": "Önü görüldü, geometrisi tahmini", "back": "Arkası görüldü, geometrisi tahmini", "left": "Sol yanı görüldü, geometrisi tahmini", "right": "Sağ yanı görüldü, geometrisi tahmini", "top": "Üstü görüldü, geometrisi tahmini", "bottom": "Altı görüldü, geometrisi tahmini" },
-      "previewWhy": { "mismatch": "Şablon bu ölçülere uymadı: ekibimiz bakacak", "notAligned": "Önizleme için yeterli kare hizalanamadı" },
+      "previewWhy": { "mismatch": "Şablon bu ölçülere uymadı: ekibimiz bakacak", "notAligned": "Önizleme için yeterli kare hizalanamadı", "notReady": "Önizleme şu an hazırlanamadı" },
       "sizeRow": "{{axis}}: {{fitted}} cm (girdiğin: {{declared}} cm)",
       "sizeRowNoDeclared": "{{axis}}: {{fitted}} cm",
       "sizeOff": "Girdiğin ölçüden farklı",

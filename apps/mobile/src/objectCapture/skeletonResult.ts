@@ -81,13 +81,18 @@ export function sideLabels(result: Pick<SkeletonResult, 'unseen' | 'declaredUnse
 
 /**
  * OC-12 §21.5: the preview button after a done result: always shown; enabled with the fitted model, else disabled with its
- * reason: the template did not fit the sizes (our team looks), or too few stills aligned for a model.
+ * reason: the template did not fit the sizes (our team looks), too few stills aligned (`alignedFrames` under
+ * MIN_PREVIEW_ALIGNED_FRAMES), or (flow v3 review, finding 8) a neutral "not right now" for any other missing model.
  */
 export type PreviewState = { enabled: true } | { enabled: false; reasonKey: string };
-export function previewState(result: Pick<SkeletonResult, 'stage' | 'templateMatch'>, hasModel: boolean): PreviewState | null {
+/** Flow v3 review (finding 8): the fusion needs at least this many aligned stills (the server's rule). */
+export const MIN_PREVIEW_ALIGNED_FRAMES = 3;
+export function previewState(result: Pick<SkeletonResult, 'stage' | 'templateMatch' | 'alignedFrames'>, hasModel: boolean): PreviewState | null {
   if (result.stage !== 'done') return null;
   if (hasModel) return { enabled: true };
-  return { enabled: false, reasonKey: result.templateMatch ? 'objectCapture.skeleton.previewWhy.notAligned' : 'objectCapture.skeleton.previewWhy.mismatch' };
+  if (!result.templateMatch) return { enabled: false, reasonKey: 'objectCapture.skeleton.previewWhy.mismatch' };
+  const tooFew = typeof result.alignedFrames === 'number' && result.alignedFrames < MIN_PREVIEW_ALIGNED_FRAMES;
+  return { enabled: false, reasonKey: tooFew ? 'objectCapture.skeleton.previewWhy.notAligned' : 'objectCapture.skeleton.previewWhy.notReady' };
 }
 
 /** The order an unseen side is asked for (Q1). */

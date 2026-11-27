@@ -37,7 +37,11 @@ export const TURN_MODES: readonly TurnMode[] = ['walk', 'turn', 'both'];
  * OC-12 §21.3: the product's tracked turn since the reference still: its yaw (radians, about +y through the locked box
  * centre, world frame) and its shift on the floor (m); `lost` when the last alignment failed (the yaw is the last accepted).
  */
-export type SignalTurn = { yaw: number; shiftX: number; shiftZ: number; lost: boolean; reference: boolean };
+export type SignalTurn = {
+  yaw: number; shiftX: number; shiftZ: number; lost: boolean; reference: boolean;
+  /** Flow v3 review follow-up: lost because half a turn away fit as well (absent from an older host: false). */
+  ambiguous?: boolean;
+};
 export type SignalBox = { centre: [number, number, number]; size: ProductCaptureSize; yaw: number; floorY: number; source: 'depth' | 'declared' | 'confirmed' };
 
 export type CaptureSignals = {
@@ -321,7 +325,7 @@ export function parseSignals(value: unknown): CaptureSignals | null {
   const turnValue = rec(v.turn);
   const turn = turnValue && [turnValue.yaw, turnValue.shiftX, turnValue.shiftZ].every(isFiniteNumber) && typeof turnValue.lost === 'boolean'
     ? { yaw: turnValue.yaw as number, shiftX: turnValue.shiftX as number, shiftZ: turnValue.shiftZ as number, lost: turnValue.lost,
-      reference: turnValue.reference === true } : null;
+      reference: turnValue.reference === true, ...(turnValue.ambiguous === true ? { ambiguous: true } : {}) } : null;
   const turnMode = (TURN_MODES as readonly unknown[]).includes(v.turnMode) ? v.turnMode as TurnMode : null;
   return {
     tracking: v.tracking, trackingReason: typeof v.trackingReason === 'string' ? v.trackingReason : null,

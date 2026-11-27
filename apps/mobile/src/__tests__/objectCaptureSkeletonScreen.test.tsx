@@ -5,8 +5,9 @@ import { fireEvent, render, waitFor } from '@testing-library/react-native';
 import { Platform } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import i18n from '../i18n';
-import { parseProductCaptureManifest, productCaptureFileSource } from '../objectCapture/depthCapture';
-import { GuidedCaptureScreen } from '../objectCapture/GuidedCaptureScreen';
+import { parseProductCaptureDraft, parseProductCaptureManifest, productCaptureFileSource } from '../objectCapture/depthCapture';
+import { GuidedController } from '../objectCapture/guidedController';
+import { draftRunning, GuidedCaptureScreen } from '../objectCapture/GuidedCaptureScreen';
 import { requestSkeleton, requestSkeletonResult, skeletonFiles, SkeletonRequestError, submitCapture } from '../objectCapture/skeletonRequest';
 import { fakeXhr, type FakeAnswer, type FakeXhr, type FakeXhrRegistry } from '../test-utils/fakeXhr';
 
@@ -250,7 +251,8 @@ describe('OC-12 S7 E6: the card on the guided screen', () => {
     await fireEvent.press(screen.getByTestId('guided-start'));
     await waitFor(() => expect(screen.getByTestId('skeleton-title')).toBeTruthy());
     expect(screen.getByTestId('skeleton-preview').props.accessibilityState.disabled).toBe(true);
-    expect(screen.getByTestId('skeleton-preview-why').props.children).toBe('Önizleme için yeterli kare hizalanamadı');
+    // Flow v3 review (finding 8): a matching fit without a model and without too few aligned stills reads neutrally.
+    expect(screen.getByTestId('skeleton-preview-why').props.children).toBe('Önizleme şu an hazırlanamadı');
     await fireEvent.press(screen.getByTestId('skeleton-preview'));
     expect(screen.queryByTestId('glb-preview')).toBeNull();
     // The title says what was made, with the manifest's template and still count.
@@ -308,6 +310,37 @@ describe('OC-12 S7 E6: the card on the guided screen', () => {
     registry.responder = (request) => (request.url.includes('/submit') ? answer(403, { code: 'SUBMIT_NOT_OPEN' }) : answer(200, RESULT));
     await fireEvent.press(screen.getByTestId('skeleton-submit'));
     await waitFor(() => expect(screen.getByTestId('skeleton-submit-line').props.children).toBe('Onaya gönderme şimdilik yalnız test hesaplarına açık.'));
+  });
+
+  it('flow v3 review 9: the skeleton and submit requests carry the labels the capture decided (one the host could no longer take)', async () => {
+    jest.mocked(requireOptionalNativeModule).mockReturnValue(nativeModule());
+    // The run decided frame 0 is the right side (an AI answer after the host ended); the stored manifest still says front.
+    jest.spyOn(GuidedController.prototype, 'frameLabels', 'get').mockReturnValue([{ index: 0, face: 'right', faceConfidence: 0.9 }]);
+    const registry = serve((request) => (request.url.includes('/submit')
+      ? answer(201, { id: 's1', expiresAt: '2026-12-26T10:00:00.000Z', result: RESULT }) : answer(200, RESULT)));
+    const screen = await wrap();
+    await fireEvent.press(screen.getByTestId('guided-start'));
+    await waitFor(() => expect(screen.getByTestId('skeleton-submit')).toBeTruthy());
+    await fireEvent.press(screen.getByTestId('skeleton-submit'));
+    await waitFor(() => expect(registry.requests.some((r) => r.url.endsWith('/submit'))).toBe(true));
+    const posted = registry.requests.map((r) => JSON.parse(r.parts[0]![1] as string) as { captureMode?: string; frames: Record<string, unknown>[] });
+    expect(posted).toHaveLength(2);
+    for (const manifest of posted) {
+      expect(manifest.frames[0]).toMatchObject({ face: 'right', faceConfidence: 0.9 });
+      // The shared contract's keys go with it (the fixture's "both" and frame 2's epoch and shift).
+      expect(manifest.captureMode).toBe(JSON.parse(MANIFEST).captureMode);
+      expect(manifest.frames[2]).toMatchObject({ turnEpoch: JSON.parse(MANIFEST).frames[2].turnEpoch, productShift: JSON.parse(MANIFEST).frames[2].productShift });
+    }
+  });
+
+  it('flow v3 review 3/7: a resumed draft starts with its start choice and its stills\' turn epochs', () => {
+    const draft = parseProductCaptureDraft(JSON.stringify({ ...JSON.parse(MANIFEST), captureMode: 'turn', status: 'draft', segments: 1 }))!;
+    const running = draftRunning(draft);
+    expect(running.start.captureMode).toBe('turn');
+    expect(running.start.stills?.map((s) => s.turnEpoch)).toEqual(draft.frames.map((f) => f.turnEpoch ?? null));
+    expect(running.start.stills?.[2]?.turnEpoch).toBe(JSON.parse(MANIFEST).frames[2].turnEpoch);
+    const { captureMode: _m, ...older } = JSON.parse(MANIFEST) as Record<string, unknown>;
+    expect(draftRunning(parseProductCaptureDraft(JSON.stringify({ ...older, status: 'draft', segments: 1 }))!).start.captureMode).toBeUndefined();
   });
 
   it('"Onaya gönder" is not offered when the template does not match (§12.4)', async () => {

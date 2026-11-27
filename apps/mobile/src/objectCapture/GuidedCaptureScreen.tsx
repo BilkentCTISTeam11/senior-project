@@ -10,10 +10,10 @@ import { ErrorText } from '../ui/ErrorText';
 import { MAX_FONT_SCALE } from '../ui/fontScale';
 import { useObjectCaptureConsent } from './consent';
 import {
-  deleteProductDepthCapture, isProductDepthCaptureSupported, listProductDepthCaptures, productCaptureAppendSource, productCaptureFileSource,
-  productDepthCaptureEnabled,
-  readProductCaptureDraft, readProductDepthManifest, type ProductCaptureDraft, type ProductCaptureEntry, type ProductCaptureSize,
-  type ProductCaptureTemplateId,
+  deleteProductDepthCapture, isProductDepthCaptureSupported, listProductDepthCaptures, manifestWithLabels, productCaptureAppendSource,
+  productCaptureFileSource, productDepthCaptureEnabled,
+  readProductCaptureDraft, readProductDepthManifest, type ProductCaptureDraft, type ProductCaptureEntry, type ProductCaptureFrameLabel,
+  type ProductCaptureSize, type ProductCaptureTemplateId,
 } from './depthCapture';
 import { requestGuide, requestRecognise } from './captureAi';
 import {
@@ -22,7 +22,7 @@ import {
   type GuidedCaptureForm,
   type GuidedCaptureResult,
 } from './guidedCapture';
-import { GuidedController, guidedErrorCode, type GuidedStart } from './guidedController';
+import { GUIDE_WAIT_MS, GuidedController, guidedErrorCode, type GuidedStart } from './guidedController';
 import { SkeletonResultCard } from './SkeletonResultCard';
 import { GlbPreview } from './GlbPreview';
 import { requestSkeleton, SkeletonRequestError, submitCapture } from './skeletonRequest';
@@ -110,13 +110,15 @@ const aiLocale = (): 'tr' | 'en' => (i18n.language?.startsWith('en') ? 'en' : 't
 type Running = { start: GuidedStart; hints: Record<string, string>; declared: ProductCaptureSize | null };
 
 /** A resumed or appended draft's start: its template (confirmed or not), its form answers and its stored stills. */
-function draftRunning(draft: ProductCaptureDraft): Running {
+export function draftRunning(draft: ProductCaptureDraft): Running {
   return {
     start: { templateId: draft.templateId, templateConfirmed: draft.templateConfirmed, againstWall: draft.againstWall, bottomVisible: draft.bottomVisible,
       sizeConfirmed: draft.sizeConfirmed,
-      // §21.2/§21.3: a stored still keeps its label and its turn-mode yaw.
+      // Flow v3 review (finding 7): the start choice the draft kept.
+      ...(draft.captureMode ? { captureMode: draft.captureMode } : {}),
+      // §21.2/§21.3: a stored still keeps its label, its turn-mode yaw and (flow v3 review) its turn epoch.
       stills: draft.frames.map((f) => ({ index: f.index, role: f.role, sharpness: f.sharpness, mask: f.mask !== null, transform: f.transform,
-        face: f.face ?? null, faceConfidence: f.faceConfidence ?? null, productYaw: f.productYaw ?? null })) },
+        face: f.face ?? null, faceConfidence: f.faceConfidence ?? null, productYaw: f.productYaw ?? null, turnEpoch: f.turnEpoch ?? null })) },
     hints: draft.materialHints, declared: draft.declared,
   };
 }
@@ -145,6 +147,11 @@ export function GuidedCaptureScreen() {
   const [model, setModel] = useState<Uint8Array | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
   const appending = useRef(false);
+  // Flow v3 review (finding 9): the labels the guided runs of the measured capture decided (an append's run adds to them);
+  // the skeleton and submit requests carry them, so a label decided after the host ended is not lost.
+  const decidedLabels = useRef<{ captureId: string; labels: Map<number, ProductCaptureFrameLabel> } | null>(null);
+  const labelsFor = (captureId: string): ProductCaptureFrameLabel[] =>
+    decidedLabels.current?.captureId === captureId ? [...decidedLabels.current.labels.values()] : [];
   // The last launch, for "Tekrar dene" after a failure (§19).
   const lastRun = useRef<{ running: Running; launch: () => Promise<GuidedCaptureResult> } | null>(null);
   const [canRetry, setCanRetry] = useState(false);
@@ -182,7 +189,8 @@ export function GuidedCaptureScreen() {
         if (current()) { setSkeleton(null); setSkeletonError(t('objectCapture.guided.result.notMeasured')); }
         return;
       }
-      const answer = await timed('skeleton', async () => requestSkeleton(manifest, await source(ownerKey, captureId)));
+      const labelled = manifestWithLabels(manifest, labelsFor(captureId));
+      const answer = await timed('skeleton', async () => requestSkeleton(labelled, await source(ownerKey, captureId)));
       if (current()) { setSkeleton(answer.result); setModel(answer.model); }
     } catch {
       if (current()) { setSkeleton(runningSkeleton('failed')); setSkeletonError(t('objectCapture.skeleton.requestFailed')); }
@@ -216,7 +224,17 @@ export function GuidedCaptureScreen() {
       const storage = outcome.status === 'paused' && outcome.endReason === 'storage';
       setResult(outcome.status === 'cancelled' ? t('objectCapture.guided.result.cancelled')
         : t(`objectCapture.guided.result.${storage ? 'pausedStorage' : outcome.status}`, { count: outcome.frameCount }));
-      if (outcome.status === 'finished') void measure(outcome.captureId);
+      if (outcome.status === 'finished') {
+        // Flow v3 review (finding 9): an AI answer still out may label a still; it gets its 4 s, then the labels go with
+        // the request (a newer run in the meantime makes this one stale).
+        const stale = measurement.current;
+        void controller.settled(GUIDE_WAIT_MS).then(() => {
+          const previous = decidedLabels.current?.captureId === outcome.captureId ? decidedLabels.current.labels : new Map<number, ProductCaptureFrameLabel>();
+          for (const label of controller.frameLabels) previous.set(label.index, label);
+          decidedLabels.current = { captureId: outcome.captureId, labels: previous };
+          if (mounted.current && measurement.current === stale) void measure(outcome.captureId);
+        });
+      }
     } catch (failure) {
       if (mounted.current) { setError(guidedCaptureErrorMessage(failure)); setCanRetry(true); }
     } finally {
@@ -260,7 +278,7 @@ export function GuidedCaptureScreen() {
     try {
       const manifest = await readProductDepthManifest(ownerKey, measured);
       if (!manifest) throw new SkeletonRequestError('MANIFEST_INVALID', 0);
-      const stored = await timed('submit', async () => submitCapture(manifest, await source(ownerKey, measured)));
+      const stored = await timed('submit', async () => submitCapture(manifestWithLabels(manifest, labelsFor(measured)), await source(ownerKey, measured)));
       if (mounted.current) setSubmitLine(t('objectCapture.skeleton.submitted', { date: stored.expiresAt.slice(0, 10) }));
     } catch (error) {
       const code = error instanceof SkeletonRequestError ? error.code : '';

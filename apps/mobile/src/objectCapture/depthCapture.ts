@@ -68,7 +68,17 @@ export type ProductCaptureFrame = {
   face?: ProductCaptureFace;
   faceConfidence?: number;
   productYaw?: number;
+  /**
+   * Flow v3 review (the shared contract, optional): the turn epoch the still was shot in (an integer from 0; a new one
+   * whenever the turn tracker restarts its reference), and with `productYaw` the tracker's floor-plane shift [x, z] (m).
+   * `productYaw` is relative to the first still of its epoch.
+   */
+  turnEpoch?: number;
+  productShift?: [number, number];
 };
+/** Flow v3 review: the vendor's start choice (the manifest's optional `captureMode`). */
+export const PRODUCT_CAPTURE_MODES = ['walk', 'turn', 'both'] as const;
+export type ProductCaptureMode = (typeof PRODUCT_CAPTURE_MODES)[number];
 export type ProductCaptureBox = { centre: [number, number, number]; size: ProductCaptureSize; yaw: number; floorY: number };
 export type ProductCaptureManifest = {
   schemaVersion: 2;
@@ -90,6 +100,8 @@ export type ProductCaptureManifest = {
    */
   templateConfirmed?: boolean;
   sizeConfirmed?: boolean;
+  /** Flow v3 review: the vendor's start choice; absent in a manifest written before it. */
+  captureMode?: ProductCaptureMode;
 };
 
 /** The build flag (never `__DEV__`: the owner's own device build is a Debug build). Off unless set to `1`. */
@@ -202,6 +214,10 @@ function frameOf(value: unknown, position: number): ProductCaptureFrame | null {
   if (has(value, 'face') && !oneOf(PRODUCT_CAPTURE_FACES, value.face)) return null;
   if (has(value, 'faceConfidence') && (!has(value, 'face') || !isFiniteNumber(value.faceConfidence) || value.faceConfidence < 0 || value.faceConfidence > 1)) return null;
   if (has(value, 'productYaw') && !isFiniteNumber(value.productYaw)) return null;
+  // Flow v3 review: the epoch (an integer from 0) and the shift ([x, z], finite), by the same rule.
+  if (has(value, 'turnEpoch') && (!Number.isInteger(value.turnEpoch) || (value.turnEpoch as number) < 0)) return null;
+  const shift = has(value, 'productShift') ? numbers(value.productShift, 2) : null;
+  if (has(value, 'productShift') && !shift) return null;
   return {
     index: position, segment: segment as number, role, target, part,
     image: { file: image.file, width: image.width, height: image.height, source: image.source },
@@ -209,6 +225,8 @@ function frameOf(value: unknown, position: number): ProductCaptureFrame | null {
     ...(has(value, 'face') ? { face: value.face as ProductCaptureFace } : {}),
     ...(has(value, 'faceConfidence') ? { faceConfidence: value.faceConfidence as number } : {}),
     ...(has(value, 'productYaw') ? { productYaw: value.productYaw as number } : {}),
+    ...(has(value, 'turnEpoch') ? { turnEpoch: value.turnEpoch as number } : {}),
+    ...(shift ? { productShift: [shift[0]!, shift[1]!] as [number, number] } : {}),
   };
 }
 
@@ -255,9 +273,35 @@ function headerOf(value: unknown): Omit<ProductCaptureManifest, 'frames'> | null
     ...(typeof value.templateConfirmed === 'boolean' ? { templateConfirmed: value.templateConfirmed } : {}),
     ...(typeof value.sizeConfirmed === 'boolean' ? { sizeConfirmed: value.sizeConfirmed } : {}),
   };
+  // Flow v3 review: the start choice; a present key must be one of the three words.
+  if (has(value, 'captureMode') && !oneOf(PRODUCT_CAPTURE_MODES, value.captureMode)) return null;
   return {
     schemaVersion: 2, captureId, createdAt, templateId, device: { model: device.model }, declared, againstWall, bottomVisible,
     materialHints, declaredUnseen, notShot, box, ...confirmations,
+    ...(has(value, 'captureMode') ? { captureMode: value.captureMode as ProductCaptureMode } : {}),
+  };
+}
+
+/** Flow v3 review (finding 9): a still's label as the guided capture decided it (the AI's carries its confidence). */
+export type ProductCaptureFrameLabel = { index: number; face: ProductCaptureFace; faceConfidence: number | null };
+
+/**
+ * Flow v3 review (finding 9): the manifest with the capture's labels on its frames. A label decided after the host ended
+ * (an AI answer past its 4 s, or after "Bitir") never reached the stored manifest; the skeleton and submit requests carry
+ * it. A label for no frame, or out of range, is left out; a phone label (no confidence) drops the frame's old confidence.
+ */
+export function manifestWithLabels(manifest: ProductCaptureManifest, labels: readonly ProductCaptureFrameLabel[]): ProductCaptureManifest {
+  const byIndex = new Map(labels.filter((l) => oneOf(PRODUCT_CAPTURE_FACES, l.face)
+    && (l.faceConfidence === null || (isFiniteNumber(l.faceConfidence) && l.faceConfidence >= 0 && l.faceConfidence <= 1))).map((l) => [l.index, l]));
+  if (byIndex.size === 0) return manifest;
+  return {
+    ...manifest,
+    frames: manifest.frames.map((frame) => {
+      const label = byIndex.get(frame.index);
+      if (!label) return frame;
+      const { faceConfidence: _old, ...rest } = frame;
+      return { ...rest, face: label.face, ...(label.faceConfidence !== null ? { faceConfidence: label.faceConfidence } : {}) };
+    }),
   };
 }
 

@@ -27,12 +27,18 @@ const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u20
 /**
  * A failure's reason for the diagnostics line: one line of at most MAX_DETAIL_LENGTH characters, a URL replaced by
  * `<url>` (no path, no query), a bearer token by `<token>`, control and bidi characters dropped. Empty when nothing is left.
+ * Flow v3 review (finding 10): a bare host name without a scheme ("connect to api.renoda.app"), an IPv4 address and
+ * `localhost` (each with a port or a path) become `<host>`.
  */
+/** A host name (labels joined by dots, a letter top-level label), an IPv4 address or localhost, with an optional port and path. */
+const HOST = /\b(?:(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}|\d{1,3}(?:\.\d{1,3}){3}|localhost)(?::\d{1,5})?(?:\/\S*)?/giu;
+
 export function diagnosticsDetail(text: unknown): string {
   if (typeof text !== 'string') return '';
   const clean = text
     .replace(/[a-z][a-z0-9+.-]*:\/\/\S*/giu, '<url>')
     .replace(/bearer\s+\S+/giu, 'Bearer <token>')
+    .replace(HOST, '<host>')
     .replace(CONTROL, ' ')
     .replace(/\s+/gu, ' ')
     .trim();

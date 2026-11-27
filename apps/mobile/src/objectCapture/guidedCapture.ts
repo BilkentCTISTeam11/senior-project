@@ -42,7 +42,11 @@ export type GuidedStill = {
    */
   turn?: StillTurn | null;
 };
-export type StillTurn = { yaw: number; shiftX: number; shiftZ: number; rms: number | null; inliers: number; iterations: number; accepted: boolean };
+export type StillTurn = {
+  yaw: number; shiftX: number; shiftZ: number; rms: number | null; inliers: number; iterations: number; accepted: boolean;
+  /** Flow v3 review (finding 4): the outline's inlier share and whether the turn half a turn away fit as well (never accepted). */
+  outline?: number; ambiguous?: boolean;
+};
 
 /** OC-12 §21.3: the dial of the five sides (front, right, back, left, top): seen (filled), missing (outlined), off (not required). */
 export type DialSide = 'front' | 'right' | 'back' | 'left' | 'top';
@@ -257,8 +261,11 @@ const finite = (n: unknown): n is number => typeof n === 'number' && Number.isFi
 function turnOf(value: unknown): StillTurn | null {
   if (!isRecord(value) || ![value.yaw, value.shiftX, value.shiftZ, value.inliers].every(finite) || typeof value.accepted !== 'boolean'
     || !Number.isInteger(value.iterations)) return null;
+  // Flow v3 review (finding 4): an ambiguous alignment is never accepted (the host never accepts one either).
+  const ambiguous = value.ambiguous === true;
   return { yaw: value.yaw as number, shiftX: value.shiftX as number, shiftZ: value.shiftZ as number, rms: finite(value.rms) ? value.rms : null,
-    inliers: value.inliers as number, iterations: value.iterations as number, accepted: value.accepted };
+    inliers: value.inliers as number, iterations: value.iterations as number, accepted: value.accepted && !ambiguous,
+    ...(finite(value.outline) ? { outline: value.outline } : {}), ...(typeof value.ambiguous === 'boolean' ? { ambiguous } : {}) };
 }
 
 function sizeOf(value: unknown): ProductCaptureSize | null {

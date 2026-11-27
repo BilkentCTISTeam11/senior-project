@@ -58,6 +58,12 @@ export type CoverageStill = {
   azimuthKnown?: boolean;
   /** §21.2: the AI's face for this still (from `recognise` or `guide`); null or absent without one. */
   aiFace?: { face: AiFace; confidence: number } | null;
+  /**
+   * Flow v3 review (finding 3): a resumed still of an earlier turn epoch keeps the phone's label its manifest frame holds:
+   * its pose against the new lock would say nothing (the product may have turned since), so it has none, and the label
+   * counts alone.
+   */
+  storedFace?: Exclude<AiFace, 'unknown'> | null;
 };
 
 /** §21.2: an AI face counts as the still's label from this confidence, and against the geometry from AI_FACE_SURE_CONFIDENCE. */
@@ -135,9 +141,11 @@ export function phoneFace(still: Pick<CoverageStill, 'pose' | 'azimuthKnown'>): 
 }
 
 /** §21.2: the AI's face when it is sure enough (and names a side), else the phone's estimate, else unknown. */
-export function stillLabel(still: Pick<CoverageStill, 'pose' | 'azimuthKnown' | 'aiFace'>): StillLabel {
+export function stillLabel(still: Pick<CoverageStill, 'pose' | 'azimuthKnown' | 'aiFace' | 'storedFace'>): StillLabel {
   const ai = still.aiFace;
   if (ai && ai.face !== 'unknown' && ai.confidence >= AI_FACE_MIN_CONFIDENCE) return { face: ai.face, confidence: ai.confidence, source: 'ai' };
+  // Flow v3 review: an earlier epoch's phone label stands as it was written.
+  if (still.storedFace) return { face: still.storedFace, confidence: null, source: 'phone' };
   const phone = phoneFace(still);
   return phone ? { face: phone, confidence: null, source: 'phone' } : { face: 'unknown', confidence: null, source: 'unknown' };
 }
@@ -171,7 +179,9 @@ export function sidesOfStill(still: CoverageStill, bottomVisible: boolean): Prod
   if (!stillCounts(still) || !still.maskInside) return [];
   const label = stillLabel(still);
   const ai = label.source === 'ai' ? (label.face as Exclude<AiFace, 'unknown'>) : null;
-  if (!pose || ![pose.elevation, pose.distance].every(Number.isFinite)) return ai ? [ai] : [];
+  // Flow v3 review (finding 3): without a pose a label counts alone: the AI's, or an earlier epoch's stored phone label.
+  const alone = ai ?? (label.source === 'phone' && still.storedFace ? still.storedFace : null);
+  if (!pose || ![pose.elevation, pose.distance].every(Number.isFinite)) return alone ? [alone] : [];
   if (pose.distance < SIDE_DISTANCE_M[0] || pose.distance > SIDE_DISTANCE_M[1]) return [];
   const geometry = Number.isFinite(pose.azimuth) ? geometricSides(pose, still.azimuthKnown !== false, bottomVisible) : null;
   if (!ai) return geometry ?? [];

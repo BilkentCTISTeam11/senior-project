@@ -2652,7 +2652,7 @@
       "resultSubtitle": "{{template}} template, {{count}} stills",
       "whatWasMade": "The AI named the product and guided the shots. The shape is the template fitted to the measured size, not a generated 3D model.",
       "estimated": { "front": "Front seen, geometry estimated", "back": "Back seen, geometry estimated", "left": "Left side seen, geometry estimated", "right": "Right side seen, geometry estimated", "top": "Top seen, geometry estimated", "bottom": "Bottom seen, geometry estimated" },
-      "previewWhy": { "mismatch": "The template did not fit these sizes: our team will look", "notAligned": "Not enough stills could be aligned for a preview" },
+      "previewWhy": { "mismatch": "The template did not fit these sizes: our team will look", "notAligned": "Not enough stills could be aligned for a preview", "notReady": "The preview could not be prepared right now" },
       "sizeRow": "{{axis}}: {{fitted}} cm (you entered {{declared}} cm)",
       "sizeRowNoDeclared": "{{axis}}: {{fitted}} cm",
       "sizeOff": "Differs from the size you entered",
