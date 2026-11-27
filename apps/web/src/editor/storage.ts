@@ -87,7 +87,7 @@ interface PlannedLike {
  * the engine allows (a long hang at "Tavana kadar") gets the smallest declared top box that makes it fit (the engine's own fix,
  * `STORAGE_DOOR_MAX_H`); anything else that does not resolve (`configuredItemProblem`) is refused.
  */
-function withPreset(templates: TemplateCatalog, productId: string, config: PlacedItemConfig, preset: BayPreset): PlacedItemConfig | null {
+export function withPreset(templates: TemplateCatalog, productId: string, config: PlacedItemConfig, preset: BayPreset): PlacedItemConfig | null {
   const entry = templates.get(productId);
   if (!entry) return null;
   const boxes = declaredValues(entry, config.templateRev, 'topBox')?.filter((v): v is number => typeof v === 'number' && v > 0).sort((a, b) => a - b) ?? [];
@@ -331,6 +331,44 @@ export function applyRunInterior(
   if (applied === 0 && first) return first;
   const same = items.every((i, k) => i === scene.items[k]);
   return { scene: same ? scene : { ...scene, items }, applied, skipped };
+}
+
+/**
+ * 09m3 (review of 09m2): `preset` in every sütun of the run's bölüm (`moduleId`: only that one) with the smallest declared top cupboard a module
+ * needs for it (`withPreset`: a long hang at "Tavana kadar" needs one for its door set). One scene, so one undo step. A bölüm that cannot take
+ * the preset even so, or that `resolveConfig` refuses, keeps its own interior and is counted.
+ */
+export function applyPresetWithTopBox(
+  scene: SceneDocument,
+  templates: TemplateCatalog,
+  runId: string,
+  preset: BayPreset,
+  moduleId?: string,
+): RunInteriorResult | RunRefusal {
+  if (!scene.kitchenRuns?.some((r) => r.id === runId)) return { key: 'editor.kitchen.refuse.detached' };
+  let applied = 0;
+  let skipped = 0;
+  let first: RunRefusal | null = null;
+  const items = scene.items.map((item) => {
+    if (item.runId !== runId || item.slot !== undefined || !item.config || (moduleId && item.id !== moduleId)) return item;
+    const entry = templates.get(item.productId);
+    if (!entry || !interiorViewOf(item.config, entry)) return item;
+    const next = withPreset(templates, item.productId, item.config, preset);
+    if (!next) {
+      skipped++;
+      return item;
+    }
+    const config = reconfigure(templates, item, next);
+    if (isRefusal(config)) {
+      skipped++;
+      first ??= config;
+      return item;
+    }
+    applied++;
+    return { ...item, config };
+  });
+  if (applied === 0 && first) return first;
+  return { scene: { ...scene, items }, applied, skipped };
 }
 
 /**

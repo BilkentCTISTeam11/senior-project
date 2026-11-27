@@ -5318,6 +5318,9 @@
           "bookcase": "Bookcase",
           "bookcaseDoors": "Bookcase with lower doors",
           "hintAll": "The layout you pick goes into every column of every section.",
+          "needsBox": "Needs a top cupboard",
+          "addBox": "Add top cupboard",
+          "addBoxLong": "Add the top cupboard and apply the layout",
           "hintOne": "The layout you pick goes into every column of this section."
         },
         "reset": "Reset to default",

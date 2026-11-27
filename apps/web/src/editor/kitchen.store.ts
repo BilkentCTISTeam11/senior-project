@@ -50,8 +50,8 @@ import type { KitchenPickerTarget } from './kitchenPickerData';
 import { applyLook, applyRunParts, isRefusal, lookOfItems, membersOfRun, neighbourFor, neighbourHeight, reconfigure, round4, runIdsOf } from './kitchenLook';
 import type { EditorProduct } from './editor.api';
 import type { EditorState } from './editor.store';
-import type { InteriorEdit, InteriorView } from './storageInterior';
-import { applyCreationPreset, applyRunInterior, applyStorageRun, availablePresets, fitInteriorOf, STORAGE_PRESETS, storageTemplateCandidates, type StorageDraft, type StorageRunPatch } from './storage';
+import type { BayPreset, InteriorEdit, InteriorView } from './storageInterior';
+import { applyCreationPreset, applyPresetWithTopBox, applyRunInterior, applyStorageRun, availablePresets, fitInteriorOf, STORAGE_PRESETS, storageTemplateCandidates, type StorageDraft, type StorageRunPatch } from './storage';
 import {
   KITCHEN_LINE_SLUG,
   STORAGE_LINE_SLUG,
@@ -143,6 +143,8 @@ export interface KitchenSlice {
   createStorage: (draft: StorageDraft, limit?: number | null) => RunActionResult;
   /** One run-wide change of a storage run (height, "Tavana kadar", depth, declared options); `preview` checks only. */
   setStorageRun: (runId: string, patch: StorageRunPatch, options?: { preview?: boolean }) => RunActionResult;
+  /** 09m3: a ready layout with the top cupboard it needs (`applyPresetWithTopBox`), in one undo step; `moduleId`: one bölüm, else every one of the run. */
+  setRunPresetWithTopBox: (runId: string, preset: BayPreset, moduleId?: string) => RunActionResult;
   /**
    * 09m2 "Tümü": one interior edit (`edit` gets each module's view and returns its next interior) applied to every storage module of the
    * run that takes it, in one undo step. `reference` limits it to the modules of that module's shape; the others, and any module that
@@ -831,6 +833,19 @@ export function createKitchenSlice(set: SetState, get: () => EditorState, deps: 
         return done.scene;
       };
       const r = options.preview ? dryRun(mutate) : options.coalesce ? step(mutate) : commitRun(mutate);
+      return r.ok ? { ...r, interiorApplied: counts.applied, interiorSkipped: counts.skipped } : r;
+    },
+
+    setRunPresetWithTopBox: (runId, preset, moduleId) => {
+      const e = env();
+      if (!storageEnabled() || !e) return fail(RUN_LOCKED);
+      let counts = { applied: 0, skipped: 0 };
+      const r = commitRun((scene) => {
+        const done = applyPresetWithTopBox(scene, e.templates, runId, preset, moduleId);
+        if (isRefusal(done)) return done;
+        counts = done;
+        return done.scene;
+      });
       return r.ok ? { ...r, interiorApplied: counts.applied, interiorSkipped: counts.skipped } : r;
     },
 

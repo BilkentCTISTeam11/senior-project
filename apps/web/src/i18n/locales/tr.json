@@ -5311,6 +5311,9 @@
           "bookcase": "Kitaplık",
           "bookcaseDoors": "Alt kapaklı kitaplık",
           "hintAll": "Seçtiğin düzen her bölümün her sütununa uygulanır.",
+          "needsBox": "Üst dolap gerekir",
+          "addBox": "Üst dolap ekle",
+          "addBoxLong": "Üst dolabı ekle ve düzeni uygula",
           "hintOne": "Seçtiğin düzen bu bölümün her sütununa uygulanır."
         },
         "reset": "Varsayılana dön",

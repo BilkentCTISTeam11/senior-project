@@ -27,6 +27,7 @@ import { kitchenRefusalText } from './kitchen';
 import { PRESS } from './KitchenControls';
 import { frameCamera } from './kitchenCamera';
 import { StorageEditorPresets } from './StorageEditorPresets';
+import { withPreset } from './storage';
 import { ZoneGlyph } from './StorageZoneGlyph';
 import { StorageZonePanel, type ZoneActions } from './StorageZonePanel';
 import { useStorageView } from './storageView.store';
@@ -396,6 +397,12 @@ export function StorageInteriorEditor({ id, scope = 'one', runId, sectionNo = 1,
       all={all}
       onApply={(p) => write((v) => applyPresetToAll(v.interior, p, v.ctx), false, null, true)}
       accepts={(interior) => !configuredItemProblem({ productId: item.productId, config: { ...config, interior } }, templates)}
+      withTopBox={(p) => withPreset(templates, item.productId, config, p)}
+      onApplyWithBox={(p) => {
+        const r = s().setRunPresetWithTopBox(item.runId ?? runId ?? '', p, all ? undefined : id);
+        if (!r.ok) setNotice(kitchenRefusalText(t, r.refusal));
+        else reportRun(r);
+      }}
       onReset={() => write((v) => ({ ok: true, interior: defaultInterior(v.ctx) }), false, null, true)}
     />
   ) : (

@@ -349,6 +349,29 @@ describe('setRunInterior: one interior edit on every module of the run (09m2, "T
     expect(mains().every((i) => kindsOf(i).includes('HANG'))).toBe(true);
   });
 
+  it('setRunPresetWithTopBox: a long hang at "Tavana kadar" gets the smallest top cupboard it needs, every module in ONE undo step; one module only with moduleId', () => {
+    expect(s().createStorage(draft('wardrobe-hinged', { height: 'ceiling' })).ok).toBe(true);
+    const before = mains().map((i) => JSON.stringify(i.config));
+    useEditorStore.setState({ past: [], future: [] });
+    const one = mains()[0]!;
+    const r1 = s().setRunPresetWithTopBox(runOf(), 'longHang', one.id);
+    expect(r1).toMatchObject({ ok: true, changed: true, interiorApplied: 1, interiorSkipped: 0 });
+    expect(Number(mains()[0]!.config!.options.topBox)).toBeGreaterThan(0);
+    expect(mains()[1]!.config!.options.topBox ?? 0).toBe(0);
+    const r = s().setRunPresetWithTopBox(runOf(), 'longHang');
+    expect(r).toMatchObject({ ok: true, interiorApplied: mains().length, interiorSkipped: 0 });
+    for (const i of mains()) {
+      expect(Number(i.config!.options.topBox)).toBeGreaterThan(0);
+      expect(configuredItemProblem({ productId: i.productId, config: i.config! }, templates)).toBeNull();
+      expect(kindsOf(i).every((k) => k === 'HANG')).toBe(true);
+    }
+    expect(s().past).toHaveLength(2);
+    expect(s().validation!.issues.filter((i) => i.severity === 'BLOCK')).toEqual([]);
+    s().undo();
+    s().undo();
+    expect(mains().map((i) => JSON.stringify(i.config))).toEqual(before);
+  });
+
   it('a stepper chain with coalesce is one undo entry; a preview writes nothing', () => {
     expect(s().createStorage(draft('wardrobe-hinged')).ok).toBe(true);
     const ref = mains()[0]!.id;

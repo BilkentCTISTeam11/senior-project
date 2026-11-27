@@ -459,8 +459,23 @@ describe('StorageSheet: the wardrobe editor (09m2)', () => {
   });
 
   it('the ready layouts apply to every bölüm with Tümü', async () => {
-    // At "Tavana kadar" a long hang would need a taller door set than the engine allows: that card is not offered.
-    expect(container.querySelector('[data-testid="storage-editor-preset-longHang"]')).toBeNull();
+    // At "Tavana kadar" a long hang would need a taller door set than the engine allows: the card is shown disabled, saying a top cupboard is needed.
+    const card = byId('storage-editor-preset-longHang');
+    expect(card.getAttribute('aria-disabled')).toBe('true');
+    expect(byId('storage-editor-preset-needs-longHang').textContent).toBe('Üst dolap gerekir');
+    const pastBefore = s().past.length;
+    await click(card);
+    expect(s().past).toHaveLength(pastBefore); // a disabled card does nothing
+    // One tap on "Üst dolap ekle" adds the top cupboard and applies the layout: one undo step.
+    await click(byId('storage-editor-preset-addbox-longHang'));
+    for (const i of mains()) {
+      expect(Number(i.config!.options.topBox)).toBeGreaterThan(0);
+      expect(interiorOf(i)!.bays.every((b) => b.zones.every((z) => z.kind === 'HANG'))).toBe(true);
+    }
+    expect(s().past).toHaveLength(pastBefore + 1);
+    expect(s().validation!.issues.filter((i) => i.severity === 'BLOCK')).toEqual([]);
+    await act(async () => void s().undo());
+    for (const i of mains()) expect(i.config!.options.topBox ?? 0).toBe(0);
     await act(async () => void s().setStorageRun(s().storageTool!.runId!, { height: 2.2 }));
     await click(byId('storage-editor-preset-longHang'));
     for (const i of mains()) expect(interiorOf(i)!.bays.every((b) => b.zones.every((z) => z.kind === 'HANG'))).toBe(true);
