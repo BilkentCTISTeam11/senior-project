@@ -5496,6 +5496,7 @@
       "estimate": {
         "title": "Dolap (tahmini)",
         "label": "Renoda tahmini, bağlayıcı değildir",
+        "chipShort": "~₺{{low}}–{{high}} bin",
         "chip": "+ Dolap ~{{low}}–{{high}} tahmini",
         "chipSr": "Dolap tahmini, KDV dahil, yaklaşık {{low}} ile {{high}} lira arası. Maliyet özetini aç.",
         "excluded": "Genel toplam dolap tahminini içermez.",

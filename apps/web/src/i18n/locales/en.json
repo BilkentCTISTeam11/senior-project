@@ -5503,6 +5503,7 @@
       "estimate": {
         "title": "Storage (estimate)",
         "label": "Renoda estimate, not binding",
+        "chipShort": "~₺{{low}}–{{high}}k",
         "chip": "+ Storage ~{{low}}–{{high}} estimate",
         "chipSr": "Storage estimate, VAT included, about {{low}} to {{high}} lira. Open the cost summary.",
         "excluded": "The grand total does not include the storage estimate.",

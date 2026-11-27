@@ -51,6 +51,7 @@ const ALLOWED = [ // EditorShell mounts the chips; it builds no payload (it is n
   'editor/EditorShell.tsx',
   'editor/KitchenEstimateChip.tsx',
   'editor/KitchenModulePicker.tsx',
+  'editor/StorageEditor.tsx', // 09m4: mounts the estimate line in its footer (placement="footer"); builds no payload
   'editor/KitchenOptionPicker.tsx',
   'editor/costOf.ts',
   'editor/kitchenModuleCards.ts',

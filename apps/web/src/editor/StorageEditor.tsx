@@ -20,7 +20,7 @@ import { glassTintLook, metalLookOf } from './materials';
 import { dimsOf, useEditorStore } from './editor.store';
 import { kitchenRefusalText } from './kitchen';
 import { ChipRadios, Disclosure, PRESS, PRESS_DARK, Tabs, tabIds, Toggle } from './KitchenControls';
-import { useFamilyRange } from './KitchenEstimateChip';
+import { KitchenEstimateChip, useFamilyRange } from './KitchenEstimateChip';
 import { KitchenLookRow } from './KitchenLookRow';
 import { moduleTypesOf, ModulePositionSection, ModuleTypeSection, ModuleWidthSection, useModuleData } from './KitchenModuleSheet';
 import { KitchenTargetList } from './KitchenTargetList';
@@ -344,19 +344,7 @@ export function StorageEditor({ runId, lineOptions, onClose, onNewRun, setNote, 
             {t(anyOpen ? `editor.storage.closeLabel.${noun}` : `editor.storage.openLabel.${noun}`)}
           </button>
         )}
-        {range ? (
-          <button
-            type="button"
-            data-testid="storage-estimate-line"
-            onClick={() => useEditorStore.getState().openSheet('cost')}
-            title={t('editor.storage.estimate.label')}
-            className={cn('min-h-11 min-w-0 flex-1 whitespace-pre-line rounded-lg px-1 text-left text-xs leading-tight text-ink-700', PRESS)}
-          >
-            {t('editor.storage.editor.estimateLine', { low: formatPrice(range.low), high: new Intl.NumberFormat('tr-TR').format(range.high) })}
-          </button>
-        ) : (
-          <span className="flex-1" />
-        )}
+        {range ? <KitchenEstimateChip family="storage" placement="footer" /> : <span className="flex-1" />}
         <button type="button" data-testid="storage-done" onClick={onClose} className={cn('h-11 shrink-0 rounded-full bg-ink-950 px-5 text-sm font-semibold text-ink-50', PRESS_DARK)}>
           {t('editor.storage.editor.done')}
         </button>

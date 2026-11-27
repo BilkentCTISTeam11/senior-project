@@ -119,6 +119,37 @@ describe('storage estimate chip', () => {
   });
 });
 
+describe('storage estimate placement (09m4)', () => {
+  const withMedia = (matches: (q: string) => boolean) => {
+    const before = window.matchMedia;
+    window.matchMedia = ((q: string) => ({ matches: matches(q), media: q, addEventListener: () => {}, removeEventListener: () => {} })) as never;
+    return () => void (window.matchMedia = before);
+  };
+
+  it('below 400 px the floating chip is short ("~₺63–95 bin", no KDV text) and keeps its full spoken name', () => {
+    load(storageScene(false));
+    const restore = withMedia((q) => q === '(max-width: 399px)');
+    mount(<KitchenEstimateChip family="storage" />);
+    expect(chip('storage')!.textContent).toMatch(/^~₺\d+–\d+ bin$/);
+    expect(chip('storage')!.getAttribute('aria-label')).toMatch(/^Dolap tahmini, KDV dahil/);
+    restore();
+    mount(<KitchenEstimateChip family="storage" />);
+    expect(chip('storage')!.textContent).toMatch(/^\+ Dolap ~/);
+  });
+
+  it('the footer placement is the quiet line "Tahmini ₺low–high" and a button to the cost summary; the floating pill hides while the editor is open', () => {
+    load(storageScene(false));
+    mount(<KitchenEstimateChip family="storage" placement="footer" />);
+    const line = container.querySelector<HTMLElement>('[data-testid="storage-estimate-line"]')!;
+    expect(line.textContent).toMatch(/^Tahmini\n?₺[\d.]+–[\d.]+$/);
+    act(() => line.click());
+    expect(useEditorStore.getState().sheet).toBe('cost');
+    useEditorStore.setState({ sheet: 'kitchen', storageTool: { preset: 'wardrobe-hinged', runId: 'sr' } as never });
+    mount(<KitchenEstimateChip family="storage" />);
+    expect(chip('storage')).toBeNull();
+  });
+});
+
 describe('CostSheet "Dolap (tahmini)" group', () => {
   const group = (family: 'kitchen' | 'storage' = 'storage') => container.querySelector<HTMLElement>(`[data-testid="cost-estimate${family === 'storage' ? '-storage' : ''}"]`);
   const render = () => mount(<CostSheet onClose={() => {}} />);
