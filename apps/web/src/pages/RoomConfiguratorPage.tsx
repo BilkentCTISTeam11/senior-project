@@ -1,5 +1,5 @@
 import { RotateCcw, Trash2, Undo2 } from 'lucide-react';
-import { type MouseEvent, useEffect, useMemo, useState } from 'react';
+import { type MouseEvent, type PointerEvent, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useSearchParams } from 'react-router';
 import {
@@ -255,10 +255,7 @@ export function RoomConfiguratorPage() {
 
   const handleGridClick = (event: MouseEvent<SVGSVGElement>) => {
     if (closed) return;
-    const rect = event.currentTarget.getBoundingClientRect();
-    const x = (((event.clientX - rect.left) / rect.width) * GRID_WIDTH) / GRID_SCALE;
-    const z = (((event.clientY - rect.top) / rect.height) * GRID_HEIGHT) / GRID_SCALE;
-    const snapped: Vec2 = [Math.round(x * 10) / 10, Math.round(z * 10) / 10];
+    const snapped = snapToGrid(event);
     if (
       points.length >= 3 &&
       Math.hypot(snapped[0] - points[0]![0], snapped[1] - points[0]![1]) <= 0.3
@@ -657,6 +654,46 @@ export function RoomConfiguratorPage() {
   );
 }
 
+/** Pointer position on the grid in metres, snapped to 10 cm like a click. */
+function snapToGrid(event: {
+  clientX: number;
+  clientY: number;
+  currentTarget: SVGSVGElement;
+}): Vec2 {
+  const rect = event.currentTarget.getBoundingClientRect();
+  const x = (((event.clientX - rect.left) / rect.width) * GRID_WIDTH) / GRID_SCALE;
+  const z = (((event.clientY - rect.top) / rect.height) * GRID_HEIGHT) / GRID_SCALE;
+  return [Math.round(x * 10) / 10, Math.round(z * 10) / 10];
+}
+
+function EdgeLength({ from, to, live = false }: { from: Vec2; to: Vec2; live?: boolean }) {
+  const { t } = useTranslation();
+  const length = Math.hypot(to[0] - from[0], to[1] - from[1]);
+  if (length < 0.05) return null;
+  const dx = to[0] - from[0];
+  const dy = to[1] - from[1];
+  // Offset the label to the side of the segment so it never sits on the stroke.
+  const nx = -dy / (length || 1);
+  const ny = dx / (length || 1);
+  const x = ((from[0] + to[0]) / 2) * GRID_SCALE + nx * 20;
+  const y = ((from[1] + to[1]) / 2) * GRID_SCALE + ny * 20;
+  return (
+    <text
+      data-testid={live ? 'freeform-live-length' : 'freeform-edge-length'}
+      x={x}
+      y={y}
+      textAnchor="middle"
+      dominantBaseline="middle"
+      className={cn(
+        'pointer-events-none select-none text-[17px] font-semibold [paint-order:stroke] stroke-ink-50 stroke-[5]',
+        live ? 'fill-emerald-700' : 'fill-ink-700',
+      )}
+    >
+      {t('rooms.units.metres', { value: length.toFixed(2) })}
+    </text>
+  );
+}
+
 function FreeformGrid({
   points,
   invalidEdges,
@@ -668,12 +705,26 @@ function FreeformGrid({
 }) {
   const { t } = useTranslation();
   const edgeSet = new Set(invalidEdges);
+  const [cursor, setCursor] = useState<Vec2 | null>(null);
+  const first = points[0];
+  const last = points[points.length - 1];
+  const closing =
+    cursor !== null &&
+    first !== undefined &&
+    points.length >= 3 &&
+    Math.hypot(cursor[0] - first[0], cursor[1] - first[1]) <= 0.3;
+  // While hovering the first corner the live segment snaps onto it, showing what a click will close.
+  const target = closing ? first! : cursor;
+  const onMove = (event: PointerEvent<SVGSVGElement>) => setCursor(snapToGrid(event));
   return (
     <svg
       data-testid="freeform-grid"
       viewBox={`0 0 ${GRID_WIDTH} ${GRID_HEIGHT}`}
-      className="aspect-[5/4] w-full cursor-crosshair rounded-xl bg-ink-50"
+      className="aspect-[5/4] w-full cursor-crosshair touch-none rounded-xl bg-ink-50"
       onClick={onClick}
+      onPointerMove={onMove}
+      onPointerDown={onMove}
+      onPointerLeave={() => setCursor(null)}
       role="application"
       aria-label={t('rooms.configurator.gridLabel')}
     >
@@ -696,10 +747,47 @@ function FreeformGrid({
             y1={point[1] * GRID_SCALE}
             x2={next[0] * GRID_SCALE}
             y2={next[1] * GRID_SCALE}
+            strokeLinecap="round"
             className={cn('stroke-ink-900 stroke-[4]', edgeSet.has(index) && 'stroke-danger-600')}
           />
         ) : null;
       })}
+      {points.map((point, index) => {
+        const next = points[index + 1];
+        return next ? <EdgeLength key={`len-${index}`} from={point} to={next} /> : null;
+      })}
+      {last && target && (
+        <g>
+          <line
+            data-testid="freeform-live-line"
+            x1={last[0] * GRID_SCALE}
+            y1={last[1] * GRID_SCALE}
+            x2={target[0] * GRID_SCALE}
+            y2={target[1] * GRID_SCALE}
+            strokeLinecap="round"
+            strokeDasharray="8 6"
+            className="pointer-events-none stroke-emerald-600 stroke-[3]"
+          />
+          <EdgeLength from={last} to={target} live />
+        </g>
+      )}
+      {cursor && !closing && (
+        <circle
+          cx={cursor[0] * GRID_SCALE}
+          cy={cursor[1] * GRID_SCALE}
+          r={4}
+          className="pointer-events-none fill-emerald-600/60"
+        />
+      )}
+      {closing && first && (
+        <circle
+          data-testid="freeform-close-hint"
+          cx={first[0] * GRID_SCALE}
+          cy={first[1] * GRID_SCALE}
+          r={14}
+          className="pointer-events-none fill-emerald-500/20 stroke-emerald-600 stroke-[2]"
+        />
+      )}
       {points.map((point, index) => (
         <circle
           key={`point-${index}`}
