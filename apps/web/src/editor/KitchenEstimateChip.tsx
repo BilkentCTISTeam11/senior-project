@@ -68,6 +68,8 @@ export function KitchenEstimateChip({ family = 'kitchen', placement = 'floating'
       aria-label={sr}
       className={cn(
         'pointer-events-auto flex min-h-11 flex-wrap items-center gap-x-1.5 rounded-full bg-ink-50 px-3.5 py-1 text-xs font-semibold',
+        // 09m4: below md the pill sits under the total, where the tool rail starts at the right edge; the storage pill keeps left of it.
+        family === 'storage' && 'max-md:mr-14',
         FLOAT_SHADOW,
       )}
     >
