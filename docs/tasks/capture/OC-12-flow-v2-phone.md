@@ -473,3 +473,95 @@ The phone's part of `OC-12-measured-skeleton.md` §21.2, §21.3 and §21.5, on t
 - A back asked straight after the front needs a 180° turn. If the live alignment drops mid-turn (hands in the mask), the 120°
   step limit refuses every later alignment until the product is back within range; the still then goes by the 20 s fallback
   and the AI's face. Device test 4 should read the `still` lines' `turnAccepted` for that.
+
+## § Flow v3 review fixes (2026-11-27)
+
+The phone side of the independent review of flow v3 (0cfb49f0, 72e47efa, 9be17ede). The server side (the reader of the same
+contract, the fusion) was done at the same time in `packages/` and `apps/api/`; the phone was tested against the shared
+fixtures as that agent updated them (`capture-manifest-v2.json` with `captureMode: "both"`, a frame with `turnEpoch` 0 and
+`productShift`; the `.invalid.json` cases for the three keys).
+
+### The shared contract (manifest v2, all optional)
+
+- Top level `captureMode`: `"walk" | "turn" | "both"`, the vendor's start choice ("both" when not chosen). The draft keeps
+  it; a resume and an append restore it (native `turnMode` and JS `turnMode`).
+- Frame `turnEpoch` (integer ≥ 0), written only while the turn is tracked ("turn" or "both"). A new epoch starts whenever
+  the tracker restarts its reference: a retry, a new tap, "Yeniden ölç", a mode change to or from walking, a resume and an
+  append (one past the highest epoch stored). The number moves on only once a still used it. A still is stamped with the
+  epoch when it is requested, so a still written across a restart keeps the epoch its yaw belongs to.
+- Frame `productYaw` (radians, relative to the first still of its epoch) and `productShift` ([x, z] m, the tracker's
+  floor-plane shift, same convention), only from an accepted, not ambiguous alignment.
+- A `"walk"` manifest carries none of the three frame keys: a still shot under "İkisi" before the vendor tapped
+  "Etrafında dolaşacağım" keeps them in the draft (its epoch), not in the manifest.
+- JS parser parity: `depthCapture.ts` keeps the three keys (a present key must be valid, as the server reads them), so the
+  skeleton and submit requests, which post the parsed manifest, carry them.
+
+### Per finding
+
+- **2 (blocker).** Native writes `captureMode` and `turnEpoch`; `productYaw`/`productShift` only in "turn"/"both" and only
+  from an accepted alignment (`productCaptureTurnRecord`). Host tests: the manifest block ("captureMode by default", "walk: no
+  turn fields", "the draft keeps the choice", "a resume starts a new epoch"); jest "2: the parser keeps captureMode, turnEpoch
+  and productShift".
+- **3.** Epochs as above. On a resume, a still that carries `turnEpoch` (or an older draft's `productYaw`) keeps its stored
+  label (an AI one as before; a phone one as `storedFace`, which counts alone) and is never posed against the new lock. Walk
+  stills (no epoch) are posed in the relocalised world frame as before. Jest "3/7: a capture resumed mid-turn keeps its
+  earlier epoch's labels and coverage, and the start choice".
+- **4.** `ProductCaptureTurn.swift`:
+  - The outline gate. A still's outline cells (a cell with an empty 4-neighbour) must lie on the reference (within 3 cm, a
+    like height) for at least 75 %, besides the RMS and the all-cells share. On the synthetic data the true poses give
+    0.97–1.00; a filled 0.8 m ottoman top 29° off keeps 88 % of all cells (the old gates accepted it) but 54 % of its
+    outline.
+  - The half-turn check. After an accepted answer, yaw + 180° is refined too (from the same shift and from the one that
+    keeps the matched points' centre). When it passes the same gates and scores within 0.05 of the answer (inlier and
+    outline shares), the alignment is `ambiguous` and not accepted. The tracker keeps its turn and is lost; no
+    `productYaw`; the azimuth is unknown and the AI's face decides.
+  - New fields: `outline` and `ambiguous` in the still's `turn`; `turnOutline`, `turnAmbiguous` and `turnEpoch` on the `still`
+    line (whitelisted).
+  - Host tests: "29° off is rejected by its outline" (with "the old gates pass 29° off"), "a 180°-symmetric footprint is
+    ambiguous, not flipped", and the armchair sequence is never ambiguous. Jest "4: an ambiguous alignment … the AI's face
+    decides".
+- **5.** A refused (or ambiguous) still alignment poses its still against the last accepted turn (JS `lastAccepted`, from
+  accepted stills and live signals that are not lost; cleared with the lock), never the refused one; its azimuth stays
+  unknown. Jest "5: a still whose alignment was refused is posed against the last accepted turn".
+- **7.** Covered with 3: `captureMode` in the draft, restored by the host and by `draftRunning`. The choice is not offered
+  again.
+- **8.** `previewState`: no model with a matching template gives "Önizleme için yeterli kare hizalanamadı" only when
+  `alignedFrames` < 3, else the neutral "Önizleme şu an hazırlanamadı" / "The preview could not be prepared right now"
+  (`objectCapture.skeleton.previewWhy.notReady`, held with the other skeleton sentences). Intended test changes: the
+  `objectCaptureFaces` preview-state case and `objectCaptureSkeletonScreen` "no model" (the fixture has 6 aligned frames).
+- **9.** Both halves. The controller records every label it decides (`frameLabels`). After a finished capture the screen
+  waits for AI calls still in flight (`settled`, at most `GUIDE_WAIT_MS`, 4 s), then the skeleton and submit requests carry the
+  labels (`manifestWithLabels`; an append's run adds to them). A late face that changes the coverage calls `onProgress`, and,
+  while shooting with no other answer out, `advance` (it can end the capture). The stored manifest itself still holds the
+  label the host last took. Jest "9: a face that comes after the host ended is kept for the request …" and "9: a late face
+  that completes the coverage while shooting ends the capture".
+- **10.** `diagnosticsDetail` also replaces bare host names, IPv4 addresses and `localhost` (with a port or a path) by
+  `<host>`. "status 0", "deadline N ms" and "HTTP 502" stay. Jest "10: the diagnostics detail scrubs bare host names".
+
+### Decisions and gaps
+
+- **Safe default (coordinator, 2026-11-27; the owner may change it).** A footprint that repeats every 180° at one height (a
+  box cabinet, a table, a square ottoman) is ambiguous on every alignment, also when it does not turn (host check "a static
+  symmetric cabinet is ambiguous"). An ambiguous alignment must not degrade walking:
+  - in "walk" and "both" it falls back to the walk assumption: the still's phone estimate and the prompts use the world
+    azimuth to the locked box (the host's live `turn` carries `ambiguous`; the tracker keeps it until the next accepted turn);
+  - in "turn" it stays unknown (the AI's face decides), and the box does not follow the product, so the prompts fall back to
+    the 20 s "Buradan çek";
+  - `productYaw` / `productShift` are never written for it, in any mode.
+  - Jest: "follow-up: a static symmetric cabinet walked under 'İkisi' gets every side from the world azimuth offline and stops
+    normally" and "follow-up: the same cabinet in 'turn' mode stays unknown".
+  - A symmetric product really turned under "İkisi" is then read as not turned (its phone labels may be wrong by half a turn;
+    an AI face of 0.8 or more still overrides the geometry).
+- Only a 180° rival is checked. A 90° repeat relies on the outline gate and the step limit.
+- The half-turn check adds two ICP refinements to every accepted alignment, live passes included (every 0.5 s); not
+  measured on the phone.
+- An older draft's frame with `productYaw` and no `turnEpoch` counts as epoch 0 (a resume starts at 1).
+- The 75 % outline gate is set from synthetic data, which has no Vision mask errors and no LiDAR edge noise; outline cells
+  are the noisiest. Device test 4 should read the `still` lines' `turnOutline` next to `turnInliers`.
+- Only compile-checked (device build): the host's wiring of the epoch (stamping, the bump at a restart, the resume start),
+  `setTurnMode` writing `captureMode` into the draft and the host restoring its mode. The screen's wait before the request is
+  tested with no AI call out; the labels it then sends are tested through a stubbed `frameLabels` (jest "flow v3 review 9:
+  the skeleton and submit requests carry the labels"), and `draftRunning` with the fixture ("flow v3 review 3/7: a resumed
+  draft starts with its start choice").
+- Supersedes the flow v3 gaps "Earlier frames' `productYaw` refer to the old lock" (now per epoch) and "'Önizleme için
+  yeterli kare hizalanamadı' cannot show today" (it now shows only for fewer than 3 aligned stills).
