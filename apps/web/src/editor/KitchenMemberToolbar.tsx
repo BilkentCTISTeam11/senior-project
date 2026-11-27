@@ -76,7 +76,7 @@ export function KitchenMemberToolbar({ item }: { item: PlacedItem }) {
         {/* CV3-09 §7.4: storage modules with doors, drawers or sliding panels open and close (view state only). */}
         <StorageOpenButton itemId={item.id} withText={storage} />
         {/* CV3-05a6 F3: with a module selected the toolbar replaces it (adding stays on the sheet's "Modül ekle"). */}
-        <Button label={t('editor.replace')} extra={{ 'aria-haspopup': 'dialog', 'data-replace-trigger': true }} onClick={() => useEditorStore.getState().openKitchenModulePicker(true, item.id)}>
+        <Button label={t('editor.replace')} text={storage ? t('editor.replace') : undefined} extra={{ 'aria-haspopup': 'dialog', 'data-replace-trigger': true }} onClick={() => useEditorStore.getState().openKitchenModulePicker(true, item.id)}>
           <Repeat2 className="size-5" aria-hidden />
         </Button>
         <Button label={t('editor.kitchen.module.adjust')} text={storage ? t('editor.storage.editor.edit') : undefined} onClick={() => (storage ? useEditorStore.getState().openStorageEditor(item.id) : useEditorStore.getState().openKitchenModule(item.id))}>
