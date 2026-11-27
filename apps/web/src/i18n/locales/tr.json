@@ -5258,11 +5258,11 @@
     },
     "storage": {
       "interior": {
-        "title": "Raflar ve bölümler",
+        "title": "İç düzen",
         "elevation": "Ön görünüş",
         "zoneTitle": "{{bay}}. sütun, {{zone}}. alan",
         "selectHint": "Değiştirmek istediğin alana dokun",
-        "remainder": "kalan",
+        "remainder": "kalan boşluk",
         "zoneLabel": "{{bay}}, {{kind}}, {{front}}, {{cm}} cm",
         "zoneLabelRest": "{{bay}}, {{kind}}, {{front}}, kalan alan ({{cm}} cm)",
         "kind": {
@@ -5272,10 +5272,10 @@
           "label": "Alan türü"
         },
         "front": {
-          "OPEN": "Açık",
+          "OPEN": "Kapaksız",
           "DOOR": "Kapaklı",
           "GLASS": "Camlı",
-          "label": "Ön yüz"
+          "label": "Kapak"
         },
         "count": {
           "SHELVES": "Raf sayısı",
@@ -5288,14 +5288,14 @@
         "plus": "{{label}} artır ({{cm}} cm)",
         "countMinus": "{{label}} azalt",
         "countPlus": "{{label}} artır",
-        "addZone": "Üstüne alan ekle",
+        "addZone": "Yatay böl",
         "removeZone": "Alanı sil",
         "bay": {
           "title": "Sütun",
           "menu": "Sütun işlemleri",
           "add": "Sütun ekle",
           "remove": "Sütunu sil",
-          "split": "Ortadan ikiye böl",
+          "split": "Dikey böl",
           "equalize": "Eşit dağıt",
           "copy": "Bu sütunu tüm sütunlara kopyala",
           "hinge": "Menteşe tarafı",
@@ -5340,10 +5340,10 @@
           "zone-height": "Bir alanın yüksekliği uygun değil: raf aralığı en az 12 cm, askı en az 80 cm, çekmece başına 12-32 cm.",
           "zone-count": "Raf ya da çekmece sayısı bu alan için uygun değil.",
           "door-width": "Bir kapak çok geniş; sütunu daraltın veya ikiye bölün.",
-          "front-height": "Kapak seti çok yüksek; üst kutu ekleyin ya da alanı bölün.",
+          "front-height": "Kapak seti çok yüksek; üst dolap ekleyin ya da alanı bölün.",
           "drawer-height": "Çekmece yüksekliği uygun değil (12-32 cm).",
           "shelf-pitch": "Raflar arası en az 12 cm kalmalı.",
-          "top-box": "Üst kutunun altında en az 1,20 m boşluk kalmalı.",
+          "top-box": "Üst dolabın altında en az 1,20 m boşluk kalmalı.",
           "panel-width": "Sürgülü kapak genişliği 55-125 cm arasında olmalı.",
           "envelope": "Bu ölçü bölüme uymuyor."
         },
@@ -5403,7 +5403,7 @@
         "height": "Yükseklik",
         "depth": "Derinlik",
         "frontStyle": "Kapak stili",
-        "topBox": "Üst kutu",
+        "topBox": "Üst dolap",
         "panels": "Sürgü paneli sayısı",
         "metal": "Metal rengi",
         "glassTint": "Cam rengi",
@@ -5420,8 +5420,8 @@
       "option": {
         "frontStyle": {
           "flat": "Düz",
-          "shaker": "Şeker",
-          "fluted": "Çizgili",
+          "shaker": "Çerçeveli",
+          "fluted": "Oluklu",
           "cane": "Hasır"
         },
         "metal": {
@@ -5435,7 +5435,7 @@
           "fume": "Füme"
         },
         "topBox": {
-          "none": "Yok",
+          "none": "Üst dolap yok",
           "cm": "{{cm}} cm"
         },
         "panels": {
@@ -5444,14 +5444,11 @@
       },
       "warning": {
         "ceilingLow": "Tavan alçak: bu duvarda yükseklik tavana göre kısaltıldı.",
-        "cornerPlain": "Köşe, köşe modülü olmadan düz birleşecek.",
-        "nothingFits": "Bu duvarda modül sığacak yer kalmadı."
-      },
-      "summary": {
-        "counts": "{{runs}} dizi, {{modules}} modül"
+        "cornerPlain": "Köşe, köşe bölümü olmadan düz birleşecek.",
+        "nothingFits": "Bu duvarda bölüm sığacak yer kalmadı."
       },
       "closeAll": "Hepsini kapat",
-      "newRun": "Yeni dolap",
+      "newRun": "Yeni dolap ekle",
       "runLabel": "Dolap {{n}}",
       "palette": {
         "group": {
@@ -5468,11 +5465,11 @@
         },
         "scope": {
           "run": "Bu dolap",
-          "module": "Bu modül"
+          "module": "Bu bölüm"
         },
         "total": {
           "run": "Dolap toplamı",
-          "module": "Modül toplamı"
+          "module": "Bölüm toplamı"
         }
       },
       "open": "Aç",
@@ -5560,7 +5557,7 @@
             "use": "Altta kapalı dolap"
           }
         },
-        "topBoxAdded": "Tavana kadar için {{cm}} cm üst kutu eklendi."
+        "topBoxAdded": "Tavana kadar için {{cm}} cm üst dolap eklendi."
       },
       "editor": {
         "all": "Tümü",
@@ -5590,7 +5587,7 @@
         "noInterior": "Bu bölümün içi yok; boyutunu Ölçüler sekmesinden değiştirebilirsin.",
         "addSection": "Bölüm ekle",
         "removeSection": "Bu bölümü sil",
-        "heightNowBox": "Şu an {{cm}} cm, üstte {{box}} cm üst kutu",
+        "heightNowBox": "Şu an {{cm}} cm, üstte {{box}} cm üst dolap",
         "scopeLook": "Kapak, kulp ve gövde",
         "sizeAllHint": "Yükseklik ve derinlik tüm bölümler için Tümü'nden değişir.",
         "edit": "Düzenle"

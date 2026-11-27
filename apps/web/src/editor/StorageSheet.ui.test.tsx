@@ -279,7 +279,7 @@ describe('StorageSheet: the creation flow (09m1)', () => {
     await click(chip('storage-presets', /^Uzun askı/));
     await click(byId('storage-next'));
     expect(s().storageDraft!.height).toBe('ceiling');
-    expect(byId('storage-topbox-note').textContent).toMatch(/^Tavana kadar için \d+ cm üst kutu eklendi\.$/);
+    expect(byId('storage-topbox-note').textContent).toMatch(/^Tavana kadar için \d+ cm üst dolap eklendi\.$/);
     // Without the long hang there is nothing to say.
     await click(byId('storage-back'));
     await click(chip('storage-presets', /^Askı \+ çekmece/));
@@ -481,7 +481,7 @@ describe('StorageSheet: the wardrobe editor (09m2)', () => {
     // 09m3: every front-style chip carries its own picture
     const pics = [...container.querySelectorAll('[data-testid="storage-front-style"] [role="radio"] svg')].map((p) => p.getAttribute('data-testid'));
     expect(pics).toEqual(['front-style-flat', 'front-style-shaker', 'front-style-fluted', 'front-style-cane']);
-    await click(chip('storage-front-style', 'Şeker'));
+    await click(chip('storage-front-style', 'Çerçeveli'));
     for (const i of mains()) expect(i.config!.options.frontStyle).toBe('shaker');
     await click(chip('storage-metal', 'Bronz'));
     for (const i of mains()) expect(i.config!.options.metal).toBe('bronze');
@@ -556,7 +556,7 @@ describe('StorageSheet: the wardrobe editor (09m2)', () => {
     expect(s().storageTool).not.toBeNull();
   });
 
-  it('"Bitti" closes the sheet; "Yeni dolap" goes back to the walls', async () => {
+  it('"Bitti" closes the sheet; "Yeni dolap ekle" goes back to the walls', async () => {
     await click(tab('size'));
     await click(byId('storage-new-run'));
     expect(s().storageTool!.runId).toBeNull();

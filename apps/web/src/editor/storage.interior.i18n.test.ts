@@ -17,17 +17,34 @@ describe.each(['tr', 'en'] as const)('interior texts (%s)', (lang) => {
   });
 });
 
-/** CV3-09m: a module is a "bölüm", a bay a "sütun"; "bölme" (same root as "bölüm") is no longer used in storage copy. */
+/** CV3-09m: a module is a "bölüm", a bay a "sütun"; "bölme" (same root as "bölüm") is no longer used in storage copy, nor "dizi", "modül" or "kanat". */
 describe('storage vocabulary (tr)', () => {
-  it('has no "bölme" in editor.storage.*', async () => {
+  const strings = async () => {
     const tr = (await import('../i18n/locales/tr.json')).default as { editor: { storage: unknown } };
-    const hits: string[] = [];
+    const all: [string, string][] = [];
     const walk = (o: unknown, path: string) => {
-      if (typeof o === 'string') {
-        if (/bölme/i.test(o)) hits.push(`${path}: ${o}`);
-      } else if (o && typeof o === 'object') for (const [k, v] of Object.entries(o)) walk(v, `${path}.${k}`);
+      if (typeof o === 'string') all.push([path, o]);
+      else if (o && typeof o === 'object') for (const [k, v] of Object.entries(o)) walk(v, `${path}.${k}`);
     };
     walk(tr.editor.storage, 'editor.storage');
-    expect(hits).toEqual([]);
+    return all;
+  };
+  const hits = async (re: RegExp) => (await strings()).filter(([, v]) => re.test(v)).map(([p, v]) => `${p}: ${v}`);
+
+  it('has no "bölme" in editor.storage.*', async () => {
+    expect(await hits(/bölme/i)).toEqual([]);
+  });
+  it('has no "dizi", "modül" or "kanat" in editor.storage.*', async () => {
+    expect(await hits(/\b(dizi|modül|kanat)/i)).toEqual([]);
+  });
+  it('uses the renamed words: Yatay böl / Dikey böl, Kapaksız, Üst dolap, Çerçeveli', async () => {
+    const tr = (await import('../i18n/locales/tr.json')).default as { editor: { storage: Record<string, any> } };
+    const s = tr.editor.storage;
+    expect(s.interior.addZone).toBe('Yatay böl');
+    expect(s.interior.bay.split).toBe('Dikey böl');
+    expect(s.interior.front.OPEN).toBe('Kapaksız');
+    expect(s.row.topBox).toBe('Üst dolap');
+    expect(s.option.frontStyle.shaker).toBe('Çerçeveli');
+    expect(s.summary).toBeUndefined();
   });
 });

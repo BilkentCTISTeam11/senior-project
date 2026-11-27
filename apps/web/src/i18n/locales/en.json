@@ -5269,7 +5269,7 @@
         "elevation": "Front view",
         "zoneTitle": "Bay {{bay}}, zone {{zone}}",
         "selectHint": "Tap the area you want to change",
-        "remainder": "rest",
+        "remainder": "remaining space",
         "zoneLabel": "{{bay}}, {{kind}}, {{front}}, {{cm}} cm",
         "zoneLabelRest": "{{bay}}, {{kind}}, {{front}}, remaining area ({{cm}} cm)",
         "kind": {
@@ -5279,10 +5279,10 @@
           "label": "Zone type"
         },
         "front": {
-          "OPEN": "Open",
+          "OPEN": "No door",
           "DOOR": "Door",
           "GLASS": "Glass",
-          "label": "Front"
+          "label": "Door"
         },
         "count": {
           "SHELVES": "Shelves",
@@ -5295,14 +5295,14 @@
         "plus": "Increase {{label}} ({{cm}} cm)",
         "countMinus": "Decrease {{label}}",
         "countPlus": "Increase {{label}}",
-        "addZone": "Add a divider above",
+        "addZone": "Split across",
         "removeZone": "Delete zone",
         "bay": {
           "title": "Bay",
           "menu": "Bay actions",
           "add": "Add a bay",
           "remove": "Delete bay",
-          "split": "Split in two",
+          "split": "Split down",
           "equalize": "Distribute evenly",
           "copy": "Copy this bay to all bays",
           "hinge": "Hinge side",
@@ -5347,10 +5347,10 @@
           "zone-height": "A zone height is not right: shelf gap at least 12 cm, hanging at least 80 cm, 12-32 cm per drawer.",
           "zone-count": "The shelf or drawer count does not suit this zone.",
           "door-width": "A door is too wide; narrow the bay or split it.",
-          "front-height": "The door set is too tall; add a top box or split the zone.",
+          "front-height": "The door set is too tall; add a top cupboard or split the zone.",
           "drawer-height": "The drawer height is not right (12-32 cm).",
           "shelf-pitch": "Shelves need at least 12 cm between them.",
-          "top-box": "At least 1.20 m must stay clear below the top box.",
+          "top-box": "At least 1.20 m must stay clear below the top cupboard.",
           "panel-width": "A sliding panel must be 55-125 cm wide.",
           "envelope": "This size does not suit the module."
         },
@@ -5410,7 +5410,7 @@
         "height": "Height",
         "depth": "Depth",
         "frontStyle": "Front style",
-        "topBox": "Top box",
+        "topBox": "Top cupboard",
         "panels": "Sliding panels",
         "metal": "Metal colour",
         "glassTint": "Glass colour",
@@ -5427,7 +5427,7 @@
       "option": {
         "frontStyle": {
           "flat": "Flat",
-          "shaker": "Shaker",
+          "shaker": "Framed",
           "fluted": "Fluted",
           "cane": "Cane"
         },
@@ -5442,7 +5442,7 @@
           "fume": "Smoked"
         },
         "topBox": {
-          "none": "None",
+          "none": "No top cupboard",
           "cm": "{{cm}} cm"
         },
         "panels": {
@@ -5451,14 +5451,11 @@
       },
       "warning": {
         "ceilingLow": "The ceiling is low: the height was shortened to fit it on this wall.",
-        "cornerPlain": "The corner is a plain joint, without a corner module.",
-        "nothingFits": "No room is left for a module on this wall."
-      },
-      "summary": {
-        "counts": "{{runs}} run(s), {{modules}} module(s)"
+        "cornerPlain": "The corner is a plain joint, without a corner section.",
+        "nothingFits": "No room is left for a section on this wall."
       },
       "closeAll": "Close all",
-      "newRun": "New storage",
+      "newRun": "Add new storage",
       "runLabel": "Storage {{n}}",
       "palette": {
         "group": {
@@ -5567,7 +5564,7 @@
             "use": "Closed storage below"
           }
         },
-        "topBoxAdded": "A {{cm}} cm top box was added to reach the ceiling."
+        "topBoxAdded": "A {{cm}} cm top cupboard was added to reach the ceiling."
       },
       "editor": {
         "all": "All",
@@ -5597,7 +5594,7 @@
         "noInterior": "This section has no interior; change its size on the Size tab.",
         "addSection": "Add section",
         "removeSection": "Delete this section",
-        "heightNowBox": "Now {{cm}} cm, with a {{box}} cm top box above",
+        "heightNowBox": "Now {{cm}} cm, with a {{box}} cm top cupboard above",
         "scopeLook": "Door, handle and body",
         "sizeAllHint": "Height and depth change for every section from All.",
         "edit": "Edit"

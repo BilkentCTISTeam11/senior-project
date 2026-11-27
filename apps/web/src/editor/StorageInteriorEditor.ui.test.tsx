@@ -118,14 +118,14 @@ describe('the wardrobe editor and its interior editor (desktop)', () => {
     await click(chip('storage-kind', 'Raf'));
     expect(interior().bays[0]!.zones[0]).toMatchObject({ kind: 'SHELVES', n: 2 });
     expect(s().past).toHaveLength(1);
-    await click(chip('storage-front', 'Açık'));
+    await click(chip('storage-front', 'Kapaksız'));
     expect(interior().bays[0]!.zones[0]!.front).toBe('OPEN');
     expect(s().past).toHaveLength(2);
     await click(by('storage-count-plus'));
     expect(interior().bays[0]!.zones[0]!.n).toBe(3);
     // The remainder zone is the hanging one: its stepper moves its neighbour above.
     await click(by('storage-zone-b1z2'));
-    expect(by('storage-remainder').textContent).toBe('kalan');
+    expect(by('storage-remainder').textContent).toBe('kalan boşluk');
     const before = interior().bays[0]!.zones[2]!.h!;
     await click(by('storage-height-stepper-plus'));
     expect(interior().bays[0]!.zones[2]!.h).toBe(before - 10);
@@ -180,7 +180,7 @@ describe('the wardrobe editor and its interior editor (desktop)', () => {
     await mount();
     await click(by('storage-zone-b1z2'));
     const chips = [...by('storage-front').querySelectorAll<HTMLButtonElement>('[role="radio"]')];
-    expect(chips.map((c) => c.textContent)).toEqual(['Açık', 'Kapaklı', 'Camlı']);
+    expect(chips.map((c) => c.textContent)).toEqual(['Kapaksız', 'Kapaklı', 'Camlı']);
     expect(chips.every((c) => c.getAttribute('aria-disabled') !== 'true')).toBe(true);
   });
 
