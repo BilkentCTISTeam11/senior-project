@@ -516,6 +516,8 @@ describe('StorageSheet: the wardrobe editor (09m2)', () => {
     await click(chip('storage-top-box', '40 cm'));
     for (const i of mains()) expect(i.config!.options.topBox).toBe(400);
     expect(byId('storage-size-more')).not.toBeNull();
+    // On "Tümü" there is no pointer to "Tümü"; it is shown with one bölüm selected.
+    expect(container.querySelector('[data-testid="storage-size-all-hint"]')).toBeNull();
   });
 
   it('Ölçüler: a ceiling a module cannot take says so', async () => {
@@ -528,6 +530,7 @@ describe('StorageSheet: the wardrobe editor (09m2)', () => {
   it('Ölçüler with one bölüm: its width chips, the refusals said once; position and type under "Daha fazla seçenek"', async () => {
     await click(byId(`storage-strip-${members()[0]!.id}`));
     await click(tab('size'));
+    expect(byId('storage-size-all-hint').textContent).toMatch(/Tümü'nden değişir/);
     expect(byId('storage-size-one')).not.toBeNull();
     expect(container.querySelector('[data-testid="storage-height"]')).toBeNull();
     expect(byId('kitchen-width-stepper')).not.toBeNull();

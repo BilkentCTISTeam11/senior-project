@@ -231,7 +231,11 @@ export function StorageEditor({ runId, lineOptions, onClose, onNewRun, setNote, 
   const sizeBody = (
     <div data-testid="storage-size">
       {moduleId ? (
-        <StorageSizeOne id={moduleId} setNote={(n) => setNote(n ?? '')} />
+        <>
+          <StorageSizeOne id={moduleId} setNote={(n) => setNote(n ?? '')} />
+          {/* The pointer to "Tümü" is for a single bölüm; on "Tümü" itself it would send the user where they already are. */}
+          <p className="mt-3 text-xs text-ink-700" data-testid="storage-size-all-hint">{t('editor.storage.editor.sizeAllHint')}</p>
+        </>
       ) : (
         <>
           {runChoices?.height && (
@@ -265,7 +269,6 @@ export function StorageEditor({ runId, lineOptions, onClose, onNewRun, setNote, 
               {optionRow('panels', 'storage-panels')}
             </Disclosure>
           )}
-          <p className="mt-3 text-xs text-ink-700">{t('editor.storage.editor.sizeAllHint')}</p>
         </>
       )}
       <div className="mt-4 space-y-2">
