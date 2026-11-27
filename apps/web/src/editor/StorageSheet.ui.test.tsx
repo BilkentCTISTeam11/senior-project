@@ -382,10 +382,11 @@ describe('StorageSheet: the wardrobe editor (09m2)', () => {
     expect(byId('storage-summary-heading').textContent).toMatch(/Gardırop · [\d.,]+ m · \d+ cm · \d+ bölüm/);
   });
 
-  it('labels the cells inside in words (kind and count)', () => {
+  it('labels the cells inside: the kind and the size with the unit, or the size alone in a narrow cell', () => {
     const labels = [...container.querySelectorAll('[data-testid^="storage-cell-label-"]')].map((n) => n.textContent);
-    expect(labels.some((l) => /^(Çekmece|Raf)( ×\d)?/.test(l ?? '') || /^\d+$/.test(l ?? ''))).toBe(true);
-    expect(labels.some((l) => /^Askı/.test(l ?? ''))).toBe(true);
+    expect(labels.some((l) => /^Askı(?: · )?\d+ cm$/.test(l ?? ''))).toBe(true);
+    // 09m3 review: every label that is drawn carries its size with the unit
+    expect(labels.every((l) => /\d+ cm$/.test(l ?? ''))).toBe(true);
   });
 
   it('a strip chip selects the bölüm in the scene and scopes the editor ("Sadece 2. bölüm"); Tümü goes back', async () => {

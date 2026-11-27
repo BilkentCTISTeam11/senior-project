@@ -326,6 +326,18 @@ describe('the pinned elevation (09m2)', () => {
     expect(by('storage-cell-label-b1z2').textContent).toMatch(/Askı/);
   });
 
+  it('cell text: kind and size with the unit; two lines or the size alone (the glyph says the kind) in a narrow cell; nothing in a sliver', async () => {
+    const { cellText } = await import('./StorageInteriorEditor');
+    const t = ((k: string, o?: Record<string, unknown>) =>
+      ({ 'editor.storage.interior.cm': `${o?.cm} cm`, 'editor.storage.interior.kind.SHELVES': 'Raf', 'editor.storage.interior.kind.HANG': 'Askı', 'editor.storage.interior.cell.count': `${o?.kind} ×${o?.n}`, 'editor.storage.interior.zoneTitleWords': `${o?.kind} · ${o?.cm} cm` })[k] ?? k) as never;
+    expect(cellText(t, 'SHELVES', 1, 36, 200, 60)).toEqual(['Raf ×1 · 36 cm']);
+    expect(cellText(t, 'HANG', undefined, 152, 200, 150)).toEqual(['Askı · 152 cm']);
+    expect(cellText(t, 'SHELVES', 3, 36, 70, 60)).toEqual(['Raf ×3', '36 cm']);
+    expect(cellText(t, 'SHELVES', 3, 36, 52, 30)).toEqual(['36 cm']);
+    expect(cellText(t, 'SHELVES', 3, 36, 30, 30)).toBeNull();
+    expect(cellText(t, 'SHELVES', 3, 6, 200, 12)).toBeNull();
+  });
+
   it('the toolbar names the zone by what is in it, with Yatay böl / Dikey böl / Sil and the rarer controls under Daha fazla', async () => {
     await mount();
     await click(by('storage-zone-b1z2'));

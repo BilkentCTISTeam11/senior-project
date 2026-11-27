@@ -106,14 +106,23 @@ function useWidth(fallback: number) {
 
 export { ZoneGlyph };
 
-/** The text inside a zone cell: its kind (and count) and the height in cm, as much of it as the cell's width takes (about 5.6 px a character at 11 px). */
-function cellText(t: TFunction, kind: string, n: number | undefined, cm: number, w: number, h: number): string | null {
-  if (h < 28 || w < 24) return h >= 16 && w >= 26 ? String(cm) : null;
-  const name = n === undefined || kind === 'HANG' ? t(`editor.storage.interior.kind.${kind}`) : t('editor.storage.interior.cell.count', { kind: t(`editor.storage.interior.kind.${kind}`), n });
+/**
+ * The text inside a zone cell, lines top to bottom. Always the kind and the size with its unit when the cell takes it ("Raf ×1 · 36 cm", "Askı · 152 cm"),
+ * on one line, or on two ("Çekmece ×3" / "36 cm") when the cell is narrow but tall; a cell too narrow for the words keeps the size with its unit ("36 cm"),
+ * and the zone's glyph (drawn in the cell) says the kind. A sliver too small for any of it has no text (its accessible name still says all).
+ * About 5.6 px a character at 11 px.
+ */
+export function cellText(t: TFunction, kind: string, n: number | undefined, cm: number, w: number, h: number): string[] | null {
+  const size = t('editor.storage.interior.cm', { cm });
   const fits = (text: string) => text.length * 5.6 <= w - 6;
-  if (fits(`${name} ${cm}`)) return `${name} ${cm}`;
-  if (fits(name)) return name;
-  return fits(String(cm)) ? String(cm) : null;
+  if (h < 16 || w < 26) return null;
+  const name = n === undefined || kind === 'HANG' ? t(`editor.storage.interior.kind.${kind}`) : t('editor.storage.interior.cell.count', { kind: t(`editor.storage.interior.kind.${kind}`), n });
+  if (h >= 28) {
+    const one = t('editor.storage.interior.zoneTitleWords', { kind: name, cm });
+    if (fits(one)) return [one];
+    if (h >= 44 && fits(name) && fits(size)) return [name, size];
+  }
+  return fits(size) ? [size] : null;
 }
 
 export interface StorageInteriorEditorProps {
@@ -436,7 +445,11 @@ export function StorageInteriorEditor({ id, scope = 'one', runId, sectionNo = 1,
                         const label = cellText(t, z.kind, z.n, Math.round((z.y1 - z.y0) / 100), box.w, box.h);
                         return label ? (
                           <text x={box.x + box.w / 2} y={box.y + box.h - 5} textAnchor="middle" fontSize={11} fontWeight={500} fill="currentColor" stroke="#fff" strokeWidth={3} paintOrder="stroke" opacity={0.9} data-testid={`storage-cell-label-${z.key}`}>
-                            {label}
+                            {label.map((line, li) => (
+                              <tspan key={li} x={box.x + box.w / 2} dy={li === 0 ? (label.length - 1) * -13 : 13}>
+                                {line}
+                              </tspan>
+                            ))}
                           </text>
                         ) : null;
                       })()}
