@@ -541,3 +541,39 @@ Open questions of rev 2 are closed; the text above is adjusted accordingly.
   `openStorageEditor` state, `Tabs`, the editor (default tab, strip scope, arrow keys, Tümü apply and skip count, pinned elevation at 390 px, labels, toolbar, tabs content,
   footer); Playwright `storage-editor.spec.ts` updated (Ayarla opens the wardrobe editor) plus a "Tümü" case. After-screenshots: `CV3-09m-after/edit-{desktop,phone}-*.png`
   (interior Tümü, zone selected, one bölüm, Görünüm, Ölçüler Tümü, Ölçüler one bölüm).
+
+## 15. As built (09m3 and 09m4)
+
+- **Pictures (09m3).** New `StoragePictures.tsx`: `TypePicture` (Kapaklı, Sürgülü, Açık fronts for the step 2 cards, replacing the placeholder drawings of
+  `StorageTypeCards`), `FrontStylePicture` (düz, çerçeveli, oluklu, hasır swatches inside the Görünüm tab's front-style chips, `data-testid="front-style-<key>"`),
+  `HubPicture` (gardırop, kitaplık, TV ünitesi, vestiyer for the hub cards, with a "Başla" label; the kitchen and the "yakında" wall cards keep their glyph). Plain
+  inline SVG, `currentColor` and the ink fills, `aria-hidden`, no external assets; about 2.2 kB gz of source (the whole 09m3/09m4 source diff is about 7 kB gz before
+  minification; no build was measured, the < 5 kB gz budget is met by the pictures themselves). The interior preset cards already used the real mini elevations
+  (09m1); `StorageEditorPresets` reuses them. Tests: `StoragePictures.ui.test.tsx` (a different picture per type, style and hub art; an inline DOM snapshot) and the
+  front-style chip assertion in `StorageSheet.ui.test.tsx`.
+- **Copy (09m4).** The §8 renames are in `tr.json` and `en.json`: `interior.addZone` "Yatay böl", `interior.bay.split` "Dikey böl", `interior.title` "İç düzen",
+  `interior.front.OPEN` "Kapaksız", `interior.front.label` "Kapak", `interior.remainder` "kalan boşluk", `option.frontStyle.shaker` "Çerçeveli", `row.topBox` "Üst dolap",
+  `option.topBox.none` "Üst dolap yok", `newRun` "Yeni dolap ekle"; `summary.counts` is removed; the remaining "dizi"/"modül" in storage values (the two warnings, the
+  picker scope and total) say "bölüm". `storage.interior.i18n.test.ts` checks that no storage string says "bölme", "dizi", "modül" or "kanat". **Deviations:** (1) the
+  brief named the front style "oluklu", so `fluted` reads "Oluklu" (the spec kept "Çizgili"); (2) the top box is "Üst dolap" in every storage string (the labels, the
+  note "Tavana kadar için N cm üst dolap eklendi.", the refusal reasons), as §8 says, not "Üst kutu".
+- **Estimate placement (09m4).** `KitchenEstimateChip` has `placement="footer"` (storage): the wardrobe editor's footer renders the chip component as the quiet line
+  "Tahmini ₺…" (a button to the cost summary, with the same spoken name as the pill); the floating pill hides while the editor is open. Below 400 px the floating
+  storage pill reads "~₺63–95 bin" (no KDV text) and, below md, keeps left of the tool rail (`max-md:mr-14`): the Playwright bounding-box check found it under
+  "Özelleştir" at 390 px and the margin is the fix. The kitchen pill is unchanged. `estimate.payload.guard.test.ts` allows `StorageEditor.tsx` (mounts the chip).
+- **Toolbar labels, cleanup (09m4).** The storage member toolbar shows text beside the icon from 768 px for Aç, Değiştir, Düzenle and Kaldır (Sil). The `StorageModuleSheet`
+  component is gone (the file keeps `ModuleSheet`, which forwards a storage member to the editor); `KitchenModuleSheet` lost its unused `extra` prop. Two typecheck
+  errors of 09m2 (`headingRef` type, a module type guard in the toolbar) are fixed; `itemDims.guard.test.ts` allow-list updated.
+- **09m2 review leftovers.** (1) At "Tavana kadar" a ready layout that needs a top cupboard shows disabled with "Üst dolap gerekir" and a button "Üst dolap ekle"
+  that adds the smallest declared top cupboard and applies the layout (`setRunPresetWithTopBox`, pure half `applyPresetWithTopBox` reusing `withPreset` of the
+  creation flow): one undo step, "Tümü" or one bölüm; a layout no top cupboard helps is still not shown. (2) Cell labels always carry the size with the unit:
+  "Raf ×1 · 36 cm", "Askı · 152 cm"; in a narrow cell two lines ("Çekmece ×3" / "36 cm"), or the size alone ("36 cm"; the cell's glyph says the kind); a sliver has no text
+  (its accessible name says all). (3) The "…Tümü'nden değişir" line of Ölçüler shows only with one bölüm selected. (4) Phone, one bölüm selected: the floating member toolbar
+  has no free place between the top buttons and the full-height sheet, so it is not rendered while the wardrobe editor is open on a phone ("Bitti" brings it back; the
+  strip, "Kapakları aç" and Ölçüler cover what it does there). (5) Phone, Tümü: a "Hazır düzenler" link beside the scope hint scrolls the cards to the top of the scrolling
+  part; on a phone the cards' explanatory line is spoken only so the whole card fits above the footer.
+- **Tests.** Unit: web 587 files / 7247 tests, scene-engine 8264, scene-schema 518, api 4747 (the web and engine runs include the new tests above). Playwright
+  `storage-editor.spec.ts` and `kitchen-editor.spec.ts` on the desktop and mobile projects against :5574 (45 passed, 3 skipped by design), with two new cases (new names,
+  front-style pictures, the top-cupboard card and the phone jump link; the phone toolbar and pill checks at 390 px).
+- **Screenshots.** `CV3-09m-after/` is re-taken in full at 1280x800 and 390x844: `{desktop,phone}-0-hub`, `-1-wall` to `-4-look` (creation) and
+  `edit-{desktop,phone}-1` to `-7` (interior Tümü, zone selected, one bölüm, Görünüm, Ölçüler Tümü, Ölçüler one bölüm, interior Tümü with the ready layouts).

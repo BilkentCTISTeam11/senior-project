@@ -671,6 +671,16 @@ Phone (bottom sheet, 390 px):
 - Copy: storage texts for the run codes ("Bu dolap bir kapının önünde", "Dolap duvarın sonunu aşıyor", …) are
   chosen by `isStorageModuleType` of the affected member; engine messages stay English.
 
+### 7.8 As built after CV3-09m (storage editor UX redesign)
+The web flow of §7.2 and the interior editor of §7.6 were redesigned in CV3-09m (`CV3-09m-storage-ux-redesign.md`, sections 13 to 15 "As built"); where
+this section and that one differ, that one is current:
+- Creation is four steps (Duvar, Tür ve ölçü, İç düzen, Görünüm) with picture cards for the wardrobe type and the interior presets; the run step is the
+  wardrobe editor (bölüm strip with "Tümü", tabs İç düzen / Görünüm / Ölçüler, sticky footer with the estimate line and "Bitti"). `StorageModuleSheet` no
+  longer holds a sheet: it only forwards a storage member to the editor.
+- Vocabulary in storage copy: a module is a "bölüm", a bay a "sütun", a zone an "alan"; the verbs are "Yatay böl" / "Dikey böl"; the no-door front is
+  "Kapaksız"; the top box is "Üst dolap"; the front style "Şeker" is "Çerçeveli" and "Çizgili" is "Oluklu".
+- The storage estimate is a line in the editor's footer while the editor is open; the floating pill is short ("~₺63–95 bin") below 400 px.
+
 ## 8. Admin and seed
 
 Data file `packages/catalog-manifest/data/renoda-storage-line.v1.json` (same shape as the kitchen line file,
