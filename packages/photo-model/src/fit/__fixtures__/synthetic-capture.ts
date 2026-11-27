@@ -40,11 +40,34 @@ export const DEPTH_H = 96;
 const IMAGE_K = [1500, 1500, 960, 720] as const;
 const DEPTH_K = [100, 100, 64, 48] as const;
 
+/** A seeded uniform generator in [0, 1) (mulberry32): the same seed gives the same noise. */
+function seededRandom(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** A seeded standard normal generator (Box–Muller on `seededRandom`). */
+function seededGaussian(seed: number): () => number {
+  const uniform = seededRandom(seed);
+  return () => Math.sqrt(-2 * Math.log(1 - uniform())) * Math.cos(2 * Math.PI * uniform());
+}
+
+/** OC-12 §21.10: iid Gaussian depth noise, `sigma` metres, from `seed` (each frame gets its own stream). */
+export interface DepthNoise { sigma: number; seed: number }
+
 /**
  * One depth map (little-endian Float32 metres) of `boxes` and the floor from `eye`; `scale` 2 renders ARKit's own
- * 256 × 192 (the same field of view).
+ * 256 × 192 (the same field of view). `noise` adds iid Gaussian depth noise to every pixel that hit something.
  */
-export function renderDepth(boxes: readonly SceneBox[], eye: FitVec3, target: FitVec3, scale = 1): { bytes: Uint8Array; transform: number[] } {
+export function renderDepth(boxes: readonly SceneBox[], eye: FitVec3, target: FitVec3, scale = 1, noise?: DepthNoise): { bytes: Uint8Array; transform: number[] } {
+  const sigma = noise?.sigma ?? 0;
+  const gaussian = noise && sigma > 0 ? seededGaussian(noise.seed) : null;
   const transform = lookAt(eye, target);
   const w = DEPTH_W * scale, h = DEPTH_H * scale;
   const k = DEPTH_K.map((value) => value * scale);
@@ -60,6 +83,7 @@ export function renderDepth(boxes: readonly SceneBox[], eye: FitVec3, target: Fi
       };
       let t = Math.min(...boxes.map((box) => hitBox(eye, dir, box)));
       if (dir.y < 0) t = Math.min(t, -eye.y / dir.y);
+      if (Number.isFinite(t) && gaussian) t = Math.max(0.05, t + sigma * gaussian());
       view.setFloat32((v * w + u) * 4, Number.isFinite(t) ? t : 0, true);
     }
   }
@@ -78,7 +102,7 @@ export function turnBoxes(boxes: readonly SceneBox[], angle: number, pivot: { x:
 }
 
 /** The optional v3 fields of one frame (§21.2–21.4). */
-export type FrameFields = Pick<CaptureFrame, 'face' | 'faceConfidence' | 'productYaw' | 'turnEpoch' | 'productShift'>;
+export type FrameFields = Pick<CaptureFrame, 'face' | 'faceConfidence' | 'productYaw' | 'turnEpoch' | 'productShift' | 'turnPivot' | 'turnUnresolved'>;
 
 /** A manifest v2 with one view frame per eye (all looking at `target`), and its depth files. */
 export function syntheticCapture(options: {
@@ -100,12 +124,15 @@ export function syntheticCapture(options: {
   captureMode?: CaptureManifest['captureMode'];
   /** 2: ARKit's 256 × 192 depth instead of 128 × 96. */
   depthScale?: number;
+  /** §21.10: iid Gaussian depth noise (frame i uses seed + 7919·i). */
+  noise?: DepthNoise;
 }): SyntheticCapture {
   const scale = options.depthScale ?? 1;
   const files = new Map<string, Uint8Array>();
   const frames = options.eyes.map((eye, index) => {
     const name = String(index).padStart(3, '0');
-    const { bytes, transform } = renderDepth(options.scenes?.[index] ?? options.boxes, eye, options.targets?.[index] ?? options.target, scale);
+    const { bytes, transform } = renderDepth(options.scenes?.[index] ?? options.boxes, eye, options.targets?.[index] ?? options.target, scale,
+      options.noise ? { sigma: options.noise.sigma, seed: options.noise.seed + 7919 * index } : undefined);
     files.set(`${name}.depth`, bytes);
     return {
       index, segment: 0, role: 'view' as const, target: 'manual' as const, part: null,

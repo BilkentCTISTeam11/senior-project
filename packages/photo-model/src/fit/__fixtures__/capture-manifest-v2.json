@@ -36,7 +36,10 @@
       "exposure": { "durationS": 0.0166, "offsetEV": -0.25 },
       "sharpness": 412.7,
       "timestamp": 81234.52,
-      "auto": true
+      "auto": true,
+      "turnEpoch": 0,
+      "turnPivot": [0.12, -1.85],
+      "turnUnresolved": true
     },
     {
       "index": 1,
@@ -84,7 +87,8 @@
       "faceConfidence": 0.74,
       "productYaw": 0.42,
       "turnEpoch": 0,
-      "productShift": [0.03, -0.02]
+      "productShift": [0.03, -0.02],
+      "turnPivot": [0.12, -1.85]
     }
   ]
 }

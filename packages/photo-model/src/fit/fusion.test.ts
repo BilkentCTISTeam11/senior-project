@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { captureDepthFrames, type CaptureFrame } from './capture';
-import { applyPose, FUSION_BOX_MARGIN, fuseFrames, type FloorPose } from './fusion';
-import { skeletonResultOf, skeletonResultValue } from './skeleton';
-import { syntheticCapture, turnBoxes, type FrameFields, type SceneBox } from './__fixtures__/synthetic-capture';
+import { applyPose, fuseFrames, type FloorPose } from './fusion';
+import { fusionInputOf, skeletonResultOf, skeletonResultValue } from './skeleton';
+import { syntheticCapture, turnBoxes, type DepthNoise, type FrameFields, type SceneBox } from './__fixtures__/synthetic-capture';
 import turnedFixture from './__fixtures__/skeleton-result.synthetic-turned.json';
 
 /**
@@ -40,10 +40,10 @@ function faceOf(turnDeg: number): FrameFields['face'] {
   return azimuth > 0 ? 'right' : 'left';
 }
 
-function turned(options: { product: SceneBox[]; size: typeof CABINET_SIZE; turns?: number[]; yawError?: number[]; fields?: boolean; productYaw?: boolean; extra?: SceneBox[]; boxShift?: number }) {
+function turned(options: { product: SceneBox[]; size: typeof CABINET_SIZE; turns?: number[]; yawError?: number[]; fields?: boolean; productYaw?: boolean; extra?: SceneBox[]; boxShift?: number; eye?: SceneBox['centre']; target?: SceneBox['centre']; noise?: DepthNoise }) {
   const turns = options.turns ?? TURNS_DEG;
   return syntheticCapture({
-    boxes: [], eyes: turns.map(() => FRONT), target: { x: 0, y: 0.45, z: -2 },
+    boxes: [], eyes: turns.map(() => options.eye ?? FRONT), target: options.target ?? { x: 0, y: 0.45, z: -2 },
     scenes: turns.map((t) => [...turnBoxes(options.product, rad(t), PIVOT), ...(options.extra ?? [])]),
     fields: turns.map((t, i) => ({
       ...(options.fields === false ? {} : { face: faceOf(t), faceConfidence: 0.8 }),
@@ -53,6 +53,7 @@ function turned(options: { product: SceneBox[]; size: typeof CABINET_SIZE; turns
     templateId: options.product.length > 1 ? 'armchair' : 'box_cabinet',
     declared: options.size,
     depthScale: 2,
+    noise: options.noise,
   });
 }
 
@@ -74,20 +75,181 @@ function poseError(pose: FloorPose, turnDeg: number, half: { w: number; d: numbe
   return { yawError, miss };
 }
 
-const FACE_YAW: Partial<Record<string, number>> = { front: 0, right: 90, back: 180, left: -90 };
-
-/** The fusion as `skeletonResultOf` calls it: the frames' yaw, shift, epoch and trusted face label, and the box. */
 function fusionOf(capture: ReturnType<typeof syntheticCapture>) {
   const entries = captureDepthFrames(capture.manifest, bytesOf(capture.files));
-  const byIndex = new Map(capture.manifest.frames.map((f) => [f.index, f]));
-  const box = capture.manifest.box!;
-  const centre = { x: box.centre[0], z: box.centre[2] };
-  return fuseFrames(entries.map((e) => {
-    const f = byIndex.get(e.index)!;
-    const trusted = f.face !== undefined && (f.faceConfidence ?? 0) >= 0.6 && f.sharpness >= 100 ? FACE_YAW[f.face] : undefined;
-    return { frame: e.frame, productYaw: f.productYaw, productShift: f.productShift, turnEpoch: f.turnEpoch, ...(trusted !== undefined ? { faceYawDeg: trusted } : {}) };
-  }), centre, { box: { ...centre, radius: Math.hypot(box.size.width, box.size.depth) / 2 + FUSION_BOX_MARGIN } });
+  const input = fusionInputOf(capture.manifest, entries);
+  return fuseFrames(input.frames, input.pivot, input.options);
 }
+
+describe('OC-12 §21.10: round 2 fusion regressions', () => {
+  const lowEye = { x: 0, y: 0.9, z: -0.8 };
+  const wallAt = (frontZ: number): SceneBox => ({
+    centre: { x: 0, y: 1.25, z: frontZ - 0.05 }, size: { w: 5, h: 2.5, d: 0.1 }, yaw: 0,
+  });
+
+  it.each([
+    { x: 0, y: 1.05, z: -2 },
+    { x: 0.55, y: 0.45, z: -2 },
+  ])('uses the locked cabinet when the phone aims at $x, $y and a wall fills the image centre', (target) => {
+    const capture = turned({ product: [CABINET], size: CABINET_SIZE, target, extra: [wallAt(-3.2)] });
+    const run = skeletonResultOf(capture.manifest, bytesOf(capture.files));
+    expect(run.result).toMatchObject({ stage: 'done', templateMatch: true, alignedFrames: 4, droppedFrames: 0 });
+    expect(run.result.fitted!.height).toBeCloseTo(CABINET_SIZE.height, 2);
+    for (const frame of run.fusion!.aligned) expect(poseError(frame.pose, TURNS_DEG[frame.position]!, { w: 0.4, d: 0.2 }).yawError).toBeLessThan(3);
+  });
+
+  it('keeps a cabinet 2.5 cm from a wall and reports points for a frame with no product in the volume', () => {
+    const turns = [0, 90, 180, 270, 0];
+    const capture = syntheticCapture({
+      boxes: [], eyes: turns.map(() => FRONT), target: { x: 0, y: 0.45, z: -2 },
+      scenes: turns.map((t, i) => i === 4
+        ? [wallAt(-3.2)]
+        : [...turnBoxes([CABINET], rad(t), PIVOT), wallAt(PIVOT.z - (i % 2 === 0 ? 0.2 : 0.4) - 0.025)]),
+      fields: turns.map((t) => ({ face: faceOf(t), faceConfidence: 0.8, productYaw: rad(t) })),
+      box: BOX, declared: CABINET_SIZE, captureMode: 'turn', depthScale: 2,
+    });
+    const run = skeletonResultOf(capture.manifest, bytesOf(capture.files));
+    expect(run.result, JSON.stringify(run.fusion?.frames)).toMatchObject({ stage: 'done', templateMatch: true, alignedFrames: 4, droppedFrames: 1 });
+    expect(run.result.fitted!.width).toBeCloseTo(CABINET_SIZE.width, 2);
+    expect(run.result.fitted!.depth).toBeCloseTo(CABINET_SIZE.depth, 2);
+    expect(run.fusion!.aligned[0]!.points.every((p) => p.z >= -2.21)).toBe(true);
+    expect(run.fusion!.frames[4]).toMatchObject({ status: 'dropped', reason: 'points', points: 0 });
+  });
+
+  it('prefers the verified face to a low, quarter-turn-wrong phone prior', () => {
+    const turns = [0, 90, 180, 270];
+    const cap = turned({ product: [CABINET], size: CABINET_SIZE, turns, yawError: [0, 90, 90, 90], eye: { x: 0, y: 0.9, z: -1.1 } });
+    cap.manifest.frames[1]!.productShift = [0.03, 0.03];
+    const run = skeletonResultOf(cap.manifest, bytesOf(cap.files));
+    expect(run.result).toMatchObject({ stage: 'done', templateMatch: true, alignedFrames: 4 });
+    expect(run.result.fitted!.depth).toBeCloseTo(0.4, 2);
+    expect(run.fusion!.frames[1]).toMatchObject({ candidate: 'face', status: 'aligned', verified: true });
+    expect(run.fusion!.frames[1]!.consistent).toBeGreaterThan(39);
+    expect(run.fusion!.frames[1]!.tested).toBeGreaterThan(0);
+  });
+
+  it('drops an unchecked prior with weak agreement when a quarter turn verifies', () => {
+    const capture = turned({
+      product: [CABINET], size: CABINET_SIZE, turns: [0, 90], yawError: [0, 90], fields: false, eye: { x: 0, y: 0.9, z: -1.1 },
+    });
+    capture.manifest.frames[1]!.productShift = [0.03, 0.03];
+    const fusion = fusionOf(capture);
+    expect(fusion.frames[1]).toMatchObject({ status: 'dropped', reason: 'ambiguous', candidate: 'phone', violations: 0, verified: false });
+    expect(fusion.frames[1]!.consistent).toBeGreaterThan(0);
+  });
+
+  it('drops a prior when neither still sees or contradicts any sample of the other still', () => {
+    const panels: SceneBox[] = [-0.37, 0.16].map((x) => ({
+      centre: { x, y: 0.12, z: -2 }, size: { w: 0.1, h: 0.24, d: 0.04 }, yaw: 0,
+    }));
+    const capture = syntheticCapture({
+      boxes: panels, eyes: panels.map((panel) => ({ x: panel.centre.x, y: 0.35, z: -1.72 })), targets: panels.map((panel) => panel.centre),
+      target: CABINET.centre, box: BOX, declared: CABINET_SIZE, depthScale: 2, fields: [{ productYaw: 0 }, { productYaw: 0 }],
+    });
+    const fusion = fusionOf(capture);
+    expect(fusion.frames[1], JSON.stringify(fusion.frames)).toMatchObject({ status: 'dropped', reason: 'gate', consistent: 0, violations: 0, verified: false });
+    expect(fusion.frames[1]!.tested).toBeGreaterThan(0);
+  });
+
+  it.each([1, 2, 3, 4, 5, 6])('aligns every true low-phone cabinet pose with 1 cm of depth noise, seed %i', (seed) => {
+    const fusion = fusionOf(turned({ product: [CABINET], size: CABINET_SIZE, eye: lowEye, noise: { sigma: 0.01, seed } }));
+    expect(fusion.dropped).toEqual([]);
+    for (const frame of fusion.aligned) expect(poseError(frame.pose, TURNS_DEG[frame.position]!, { w: 0.4, d: 0.2 }).yawError).toBeLessThan(2);
+    if (seed === 1) {
+      const { consistent, violations } = fusion.aligned[1]!.alignment!;
+      expect(violations / (consistent + violations)).toBeLessThan(0.06);
+    }
+  });
+
+  it.each([1, 2, 3, 4, 5])('fits the bergère with 1 cm of depth noise, seed %i', (seed) => {
+    const capture = turned({ product: BERGERE, size: BERGERE_SIZE, noise: { sigma: 0.01, seed } });
+    const run = skeletonResultOf(capture.manifest, bytesOf(capture.files));
+    expect(run.result).toMatchObject({ stage: 'done', templateMatch: true, alignedFrames: 4, droppedFrames: 0 });
+    expect(run.report!.residualRms).toBeLessThan(0.025);
+  });
+
+  it('uses the first usable tracked still as reference even when a still in the epoch comes before it', () => {
+    const turns = [-70, 0, 70, 150];
+    const capture = turned({ product: BERGERE, size: BERGERE_SIZE, turns });
+    capture.manifest.frames.forEach((frame) => { frame.turnEpoch = 2; });
+    const early = capture.manifest.frames[0]!;
+    delete early.productYaw;
+    early.turnUnresolved = true;
+    const fusion = fusionOf(capture);
+    expect(fusion.reference).toBe(1);
+    expect(fusion.frames[1]).toMatchObject({ status: 'reference', epoch: 2 });
+    expect(fusion.dropped).toEqual([]);
+    for (const frame of fusion.aligned) expect(poseError(frame.pose, turns[frame.position]!, { w: W / 2, d: D / 2 }).yawError).toBeLessThan(2);
+  });
+
+  it('groups equal epoch numbers by segment and isolates unstamped stills when the manifest uses epochs', () => {
+    const capture = turned({ product: BERGERE, size: BERGERE_SIZE, turns: [0, 0, 0, 0] });
+    const [first, nextSegment, unstamped, last] = capture.manifest.frames as [CaptureFrame, CaptureFrame, CaptureFrame, CaptureFrame];
+    first.turnEpoch = 0;
+    Object.assign(nextSegment, { segment: 1, turnEpoch: 0, productYaw: rad(90) });
+    Object.assign(unstamped, { segment: 1, productYaw: rad(90) });
+    Object.assign(last, { segment: 1, turnEpoch: 0, productYaw: rad(90) });
+    const fusion = fusionOf(capture);
+    expect(fusion.dropped).toEqual([]);
+    expect(fusion.frames.map((frame) => frame.candidate)).toEqual([undefined, 'identity', 'identity', 'phone']);
+    for (const frame of fusion.aligned) expect(frame.pose.yaw).toBeCloseTo(0, 2);
+  });
+
+  it('uses the old lock centre for an epoch captured before re-locking', () => {
+    const capture = turned({ product: BERGERE, size: BERGERE_SIZE, boxShift: 0.2 });
+    capture.manifest.frames.forEach((frame) => Object.assign(frame, { turnEpoch: 0, turnPivot: [PIVOT.x, PIVOT.z] }));
+    const fusion = fusionOf(capture);
+    expect(fusion.dropped).toEqual([]);
+    for (const frame of fusion.aligned) expect(poseError(frame.pose, TURNS_DEG[frame.position]!, { w: W / 2, d: D / 2 }).miss).toBeLessThan(0.0001);
+  });
+
+  it('fuses a symmetric walk in both mode when alignment was unresolved after the reference', () => {
+    const capture = syntheticCapture({
+      boxes: [CABINET], target: CABINET.centre, eyes: [FRONT, { x: 1.2, y: 1.3, z: -2 }, { x: 0, y: 1.3, z: -3.2 }, { x: -1.2, y: 1.3, z: -2 }],
+      fields: [{ turnEpoch: 0, productYaw: 0 }, ...Array.from({ length: 3 }, () => ({ turnEpoch: 0, turnUnresolved: true as const }))],
+      box: BOX, declared: CABINET_SIZE, captureMode: 'both', depthScale: 2,
+    });
+    const run = skeletonResultOf(capture.manifest, bytesOf(capture.files));
+    expect(run.result).toMatchObject({ stage: 'done', templateMatch: true, alignedFrames: 4, droppedFrames: 0 });
+    expect(run.fusion).toBeDefined();
+    expect(run.fusion!.frames.some((frame) => frame.frontUnknown)).toBe(true);
+    for (const frame of run.fusion!.aligned) expect(frame.pose).toEqual({ yaw: 0, tx: 0, tz: 0 });
+
+    delete capture.manifest.frames[0]!.productYaw;
+    Object.assign(capture.manifest.frames[1]!, { productYaw: 0 });
+    delete capture.manifest.frames[1]!.turnUnresolved;
+    delete capture.manifest.frames[2]!.turnUnresolved;
+    delete capture.manifest.frames[3]!.turnUnresolved;
+    capture.manifest.frames[0]!.turnUnresolved = true;
+    expect(skeletonResultOf(capture.manifest, bytesOf(capture.files)).fusion).toBeUndefined();
+  });
+
+  it('ignores an unusable tracked still when locating the reference for the unresolved trigger', () => {
+    const capture = turned({ product: [CABINET], size: CABINET_SIZE, turns: [0, 0, 0, 0] });
+    capture.manifest.captureMode = 'both';
+    capture.manifest.frames.forEach((frame) => { frame.turnEpoch = 0; });
+    const early = capture.manifest.frames[1]!;
+    delete early.productYaw;
+    early.turnUnresolved = true;
+    capture.files.set('000.depth', new Uint8Array(capture.files.get('000.depth')!.length));
+    const run = skeletonResultOf(capture.manifest, bytesOf(capture.files));
+    expect(run.fusion).toBeUndefined();
+    expect(run.result.stage).toBe('done');
+  });
+
+  it('keeps a resumed symmetric walk on verified identity poses across epochs', () => {
+    const capture = syntheticCapture({
+      boxes: [CABINET], target: CABINET.centre,
+      eyes: [FRONT, { x: 1.2, y: 1.3, z: -2 }, { x: 0, y: 1.3, z: -3.2 }, { x: -1.2, y: 1.3, z: -2 }],
+      fields: [{ turnEpoch: 0, productYaw: 0 }, { turnEpoch: 0, turnUnresolved: true }, { turnEpoch: 1, productYaw: 0 }, { turnEpoch: 1, turnUnresolved: true }],
+      box: BOX, declared: CABINET_SIZE, captureMode: 'both', depthScale: 2,
+    });
+    capture.manifest.frames.slice(2).forEach((frame) => { frame.segment = 1; });
+    const run = skeletonResultOf(capture.manifest, bytesOf(capture.files));
+    expect(run.result).toMatchObject({ stage: 'done', templateMatch: true, alignedFrames: 4, droppedFrames: 0 });
+    expect(run.fusion?.aligned.map((frame) => frame.pose)).toEqual(Array.from({ length: 4 }, () => ({ yaw: 0, tx: 0, tz: 0 })));
+  });
+});
 
 describe('OC-12 §21.4: the floor-plane ICP on a product turned in front of a fixed phone', () => {
   it.each([
@@ -217,15 +379,16 @@ describe('OC-12 §21.9 findings 3 and 4: epochs, the phone\'s shift and the 180�
     }
   });
 
-  it('a 180°-symmetric box turned 0/90/180/270: the face labels choose between a pose and its flip; without labels the turned frames are left out as ambiguous', () => {
+  it('a 180°-symmetric box turned 0/90/180/270: labels choose its front; without labels verified priors preserve its size', () => {
     const turns = [0, 90, 180, 270];
     const labelled = fusionOf(turned({ product: [CABINET], size: CABINET_SIZE, turns }));
     expect(labelled.dropped).toEqual([]);
     expect(labelled.aligned.filter((f) => f.alignment?.ambiguous).length).toBeGreaterThan(0);
     for (const f of labelled.aligned) expect(poseError(f.pose, turns[f.position]!, { w: 0.4, d: 0.2 }).yawError).toBeLessThan(2);
     const bare = fusionOf(turned({ product: [CABINET], size: CABINET_SIZE, turns, fields: false }));
-    expect(bare.aligned.map((f) => f.position)).toEqual([0]);
-    expect(bare.dropped.map((d) => [d.position, d.reason])).toEqual([[1, 'ambiguous'], [2, 'ambiguous'], [3, 'ambiguous']]);
+    expect(bare.dropped).toEqual([]);
+    expect(bare.aligned.slice(1).every((f) => f.alignment?.frontUnknown)).toBe(true);
+    for (const f of bare.aligned) expect(poseError(f.pose, turns[f.position]!, { w: 0.4, d: 0.2 }).miss).toBeLessThan(0.02);
   });
 });
 

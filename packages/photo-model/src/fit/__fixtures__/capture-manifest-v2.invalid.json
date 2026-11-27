@@ -100,5 +100,16 @@
   { "name": "a productShift of one number", "path": ["frames", 2, "productShift"], "value": [0.03] },
   { "name": "a productShift of three numbers", "path": ["frames", 2, "productShift"], "value": [0.03, 0, -0.02] },
   { "name": "a productShift as string", "path": ["frames", 2, "productShift"], "value": ["0.03", "-0.02"] },
-  { "name": "a null productShift", "path": ["frames", 2, "productShift"], "value": null }
+  { "name": "a null productShift", "path": ["frames", 2, "productShift"], "value": null },
+  { "name": "a turnPivot of one number", "path": ["frames", 2, "turnPivot"], "value": [0.12] },
+  { "name": "a turnPivot of three numbers", "path": ["frames", 2, "turnPivot"], "value": [0.12, 0, -1.85] },
+  { "name": "a non-finite turnPivot", "path": ["frames", 2, "turnPivot"], "value": [0.12, null] },
+  { "name": "a turnPivot as string", "path": ["frames", 2, "turnPivot"], "value": ["0.12", "-1.85"] },
+  { "name": "a turnPivot as an object", "path": ["frames", 2, "turnPivot"], "value": { "x": 0.12, "z": -1.85 } },
+  { "name": "a null turnPivot", "path": ["frames", 2, "turnPivot"], "value": null },
+  { "name": "a false turnUnresolved", "path": ["frames", 0, "turnUnresolved"], "value": false },
+  { "name": "a null turnUnresolved", "path": ["frames", 0, "turnUnresolved"], "value": null },
+  { "name": "a turnUnresolved as string", "path": ["frames", 0, "turnUnresolved"], "value": "true" },
+  { "name": "a turnUnresolved as number", "path": ["frames", 0, "turnUnresolved"], "value": 1 },
+  { "name": "a turnUnresolved with productYaw", "path": ["frames", 2, "turnUnresolved"], "value": true }
 ]

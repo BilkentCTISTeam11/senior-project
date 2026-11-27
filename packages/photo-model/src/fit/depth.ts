@@ -195,7 +195,7 @@ export function toProductFrame(product: readonly FitVec3[], floor: number, camer
     // The front's axis is z when the x extent is the width (the wider side matches the wider declared side).
     frontAlongZ = (maxX - minX >= maxZ - minZ) === (declared.width >= declared.depth);
   }
-  const quarter = frontAlongZ ? (toCamera.z >= 0 ? 0 : 2) : toCamera.x >= 0 ? 3 : 1;
+  const quarter = frontAlongZ ? (toCamera.z >= 0 ? 0 : 2) : toCamera.x >= 0 ? 1 : 3;
   const yaw = best + (quarter * Math.PI) / 2;
   const turn = turnedBy(yaw);
   const turned = product.map((p) => ({ ...turn(p), y: p.y - floor }));

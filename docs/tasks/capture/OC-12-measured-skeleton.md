@@ -1662,3 +1662,25 @@ from its face label. Each is refined by the ICP.
 - The box-circle check assumes the product stays near the locked box. A product slid out of it, with nothing to check
   its pose, is dropped.
 - No real or noisy depth has been tried; every threshold was set on exact synthetic depth.
+
+### 21.10 Review round 2 as built
+
+The locked box supplies a circle with the footprint's half-diagonal plus 10 cm and a ceiling 10 cm above the box height. Each still seeds its pixel component nearest the projected box centre, inside that volume. A still with too few product samples is dropped as `points`. The flood crosses a depth step over 2 cm only when a neighbouring pixel supports the slope, so it follows a grazing surface and avoids jumping a small gap to a wall. Without a box the seed still follows the image centre. Synthetic tests aim above and beside a cabinet with a wall 1 m behind it, and place a wall 2.5 cm behind the cabinet.
+
+A verified candidate takes precedence over an unverified prior. An unchecked prior needs positive depth agreement, at most five violations and support inside the box. A verified quarter- or half-turn alternative contradicts it and drops the frame as `ambiguous`. When both orientations independently pass and the rival is within 10° and 3 cm of a half-turn about the product centre, the unlabelled frame can keep its phone or ARKit prior for size. It supplies no front direction. A trusted face can choose between plausible orientations when the label's angular advantage exceeds 2°.
+
+The depth gate counts agreement within the larger of 3 cm and 1.5% of depth. A violation needs at least five valid neighbouring pixels and all valid pixels farther than 1.5 times that tolerance. The verified gate still needs 40 agreements and at most 8% violations among agreements and violations. The tighter band can distinguish two passing variants of a phone pose. A half-turn rival is ambiguous within the larger of 3 percentage points and half the chosen pose's violation share. Internal worker replies carry per-frame candidate, gate counts and drop reason for the API log. The public result and test submission gate are unchanged.
+
+The table checks raw poses for the 70° still against the reference at a phone height of 0.9 m and distance of 1.2 m. Each entry gives consistent / violations / tested and the violation share. Noise is seeded iid Gaussian depth noise (seed 1 for this table). The replacements are a 1.4 × 0.6 × 0.5 m bench and a 0.38 × 0.38 × 0.5 m stool (width × depth × height).
+
+| σ | True | +8° | −8° | Bench | Stool |
+|---|---|---|---|---|---|
+| 0 cm | 3050/0/4086 (0.0%) | 1141/599/4086 (34.4%) | 1441/583/4086 (28.8%) | 214/1190/3846 (84.8%) | 790/624/2909 (44.1%) |
+| 1 cm | 3435/196/5801 (5.4%) | 1783/717/5801 (28.7%) | 2435/593/5801 (19.6%) | 398/989/4921 (71.3%) | 997/915/4200 (47.9%) |
+| 2 cm | 2434/521/6090 (17.6%) | 1564/724/6090 (31.6%) | 2503/592/6090 (19.1%) | 484/682/4299 (58.5%) | 878/904/4313 (50.7%) |
+
+At σ = 1 cm, all four true poses align in 18/18 synthetic sequences at distances of 1.2 m and 1.4 m. At 0.9 m distance every noisy sequence dropped at least one frame. At σ = 2 cm, every sequence also dropped at least one frame at each tested distance. Device depth remains unmeasured.
+
+The noisy bergère exposed a reversed quarter-turn in the fit's front selection when its footprint axes were exchanged. The corrected sign keeps the chosen front pointing along +z. All five 1 cm noise seeds match with residual RMS below 25 mm using the connected per-still samples.
+
+Epochs are keyed by `(segment, turnEpoch)`. If any still in the manifest has an epoch, every unstamped still gets its own group. An epoch anchors at its first usable still with `productYaw`, or its first usable still when none has a yaw. Optional `turnPivot: [x, z]` is the finite world floor point used by that still's phone pose. Optional `turnUnresolved: true` signals that tracking failed or was ambiguous. In explicit `both`, an unresolved depth still after its epoch's reference also activates fusion, alongside the 5° and 5 cm motion triggers. A symmetric walk can keep verified identity poses even when the tracker reports unresolved.

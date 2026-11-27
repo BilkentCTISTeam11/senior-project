@@ -95,6 +95,17 @@ export interface CaptureFrame {
    * R_y(productYaw)·(p − c) + c + (x, 0, z) in this one. Absent: no shift known.
    */
   productShift?: [number, number];
+  /**
+   * §21.10, optional: the world floor point `[x, z]` (metres, finite) this frame's `productYaw` turns about: the lock
+   * centre at the time of its epoch. When present, the server uses it instead of the manifest box centre for this
+   * frame's phone pose (a re-lock moves the centre between epochs). Absent: the box centre.
+   */
+  turnPivot?: [number, number];
+  /**
+   * §21.10, optional, only the literal `true`: the phone's turn tracker ran on this still (turn or both mode) but did
+   * not accept, or was ambiguous, so the still has no `productYaw`. Absent: nothing to say.
+   */
+  turnUnresolved?: true;
 }
 
 export interface CaptureBox { centre: [number, number, number]; size: CaptureSize; yaw: number; floorY: number }
@@ -136,7 +147,9 @@ const oneOf = <T extends string>(list: readonly T[], value: unknown): value is T
 const stem = (index: number) => String(index).padStart(3, '0');
 
 function numbers(value: unknown, count: number): number[] | null {
-  return Array.isArray(value) && value.length === count && value.every(isFiniteNumber) ? [...(value as number[])] : null;
+  if (!Array.isArray(value) || value.length !== count) return null;
+  const values: unknown[] = [...value];
+  return values.every(isFiniteNumber) ? values : null;
 }
 function intrinsicsOf(value: unknown): [number, number, number, number] | null {
   const k = numbers(value, 4);
@@ -221,6 +234,10 @@ function frameOf(value: unknown, position: number): CaptureFrame | null {
   if (has(value, 'turnEpoch') && !(Number.isInteger(value.turnEpoch) && (value.turnEpoch as number) >= 0)) return null;
   const productShift = has(value, 'productShift') ? numbers(value.productShift, 2) : undefined;
   if (productShift === null) return null;
+  // §21.10: the turn's pivot and the tracker's unresolved flag. Absent keys stay absent; null is refused.
+  const turnPivot = has(value, 'turnPivot') ? numbers(value.turnPivot, 2) : undefined;
+  if (turnPivot === null) return null;
+  if (has(value, 'turnUnresolved') && (value.turnUnresolved !== true || has(value, 'productYaw'))) return null;
   return {
     index: position, segment: segment as number, role, target, part,
     image: { file: image.file, width: image.width, height: image.height, source: image.source },
@@ -230,6 +247,8 @@ function frameOf(value: unknown, position: number): CaptureFrame | null {
     ...(has(value, 'productYaw') ? { productYaw: value.productYaw as number } : {}),
     ...(has(value, 'turnEpoch') ? { turnEpoch: value.turnEpoch as number } : {}),
     ...(productShift ? { productShift: [productShift[0]!, productShift[1]!] as [number, number] } : {}),
+    ...(turnPivot ? { turnPivot: [turnPivot[0]!, turnPivot[1]!] as [number, number] } : {}),
+    ...(has(value, 'turnUnresolved') ? { turnUnresolved: true as const } : {}),
   };
 }
 

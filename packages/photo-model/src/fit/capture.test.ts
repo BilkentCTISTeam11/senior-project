@@ -50,13 +50,17 @@ describe('parseCaptureManifest (manifest v2, §12.3)', () => {
   it('§21.2/§21.4/§21.9: face, faceConfidence, productYaw, turnEpoch, productShift and captureMode are optional; an older manifest without them reads unchanged', () => {
     const older = clone(valid) as unknown as { captureMode?: unknown; frames: Record<string, unknown>[] };
     delete older.captureMode;
-    for (const frame of older.frames) { delete frame.face; delete frame.faceConfidence; delete frame.productYaw; delete frame.turnEpoch; delete frame.productShift; }
+    for (const frame of older.frames) {
+      delete frame.face; delete frame.faceConfidence; delete frame.productYaw; delete frame.turnEpoch; delete frame.productShift;
+      delete frame.turnPivot; delete frame.turnUnresolved;
+    }
     const parsed = captureManifestOf(older);
     expect(parsed).toEqual(older);
     expect(parsed).not.toHaveProperty('captureMode');
-    for (const frame of parsed!.frames) for (const key of ['face', 'faceConfidence', 'productYaw', 'turnEpoch', 'productShift']) expect(frame).not.toHaveProperty(key);
+    for (const frame of parsed!.frames) for (const key of ['face', 'faceConfidence', 'productYaw', 'turnEpoch', 'productShift', 'turnPivot', 'turnUnresolved']) expect(frame).not.toHaveProperty(key);
     // A label without the AI's confidence (the phone's own estimate), unknown, and any finite yaw are read.
     const own = clone(valid) as unknown as { frames: Record<string, unknown>[] };
+    delete own.frames[0]!.turnUnresolved;
     Object.assign(own.frames[0]!, { face: 'unknown', productYaw: -7.5 });
     delete own.frames[2]!.faceConfidence;
     expect(captureManifestOf(own)?.frames[0]).toMatchObject({ face: 'unknown', productYaw: -7.5 });
@@ -73,12 +77,27 @@ describe('parseCaptureManifest (manifest v2, §12.3)', () => {
     expect(captureManifestOf(other)?.frames[0]).toMatchObject({ turnEpoch: 7, productShift: [-1.5, 2.25] });
   });
 
+  it('§21.10: the shared fixture carries turnPivot (frame 2) and turnUnresolved (frame 0); any finite pivot is read, only the literal true', () => {
+    const parsed = captureManifestOf(clone(valid));
+    expect(parsed?.frames[2]).toMatchObject({ turnPivot: [0.12, -1.85] });
+    expect(parsed?.frames[0]).toMatchObject({ turnUnresolved: true });
+    expect(parsed?.frames[1]).not.toHaveProperty('turnPivot');
+    expect(parsed?.frames[1]).not.toHaveProperty('turnUnresolved');
+    const other = clone(valid) as unknown as { frames: Record<string, unknown>[] };
+    Object.assign(other.frames[1]!, { turnPivot: [-3.5, 0], turnUnresolved: true });
+    expect(captureManifestOf(other)?.frames[1]).toMatchObject({ turnPivot: [-3.5, 0], turnUnresolved: true });
+    const missingCoordinate = Array<number>(2);
+    missingCoordinate[0] = 0.2;
+    other.frames[1]!.turnPivot = missingCoordinate;
+    expect(captureManifestOf(other)).toBeNull();
+  });
+
   it.each((invalid as Case[]).map((c) => [c.name, c] as const))('rejects %s', (_name, c) => {
     expect(parseCaptureManifest(mutated(c))).toBeNull();
   });
 
   it('has the invalid cases the phone reader is tested with (one shared list)', () => {
-    expect((invalid as Case[]).length).toBeGreaterThanOrEqual(80);
+    expect((invalid as Case[]).length).toBeGreaterThanOrEqual(110);
     expect(new Set((invalid as Case[]).map((c) => c.name)).size).toBe((invalid as Case[]).length);
   });
 });

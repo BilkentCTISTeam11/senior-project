@@ -28,7 +28,7 @@
 import { captureDepthFrames, type CaptureFace, type CaptureFileBytes, type CaptureFrame, type CaptureManifest, type CaptureSide, type CaptureTemplateId } from './capture.js';
 import { productCloud, toProductFrame, type DepthFrame, type ProductCloud } from './depth.js';
 import { fit, type FitReport } from './fit.js';
-import { FUSION_BOX_MARGIN, fuseFrames, type Fusion } from './fusion.js';
+import { FUSION_BOX_MARGIN, fuseFrames, fuseUnresolvedFrames, turnGroupKeys, type Fusion, type FusionFrame, type FusionOptions } from './fusion.js';
 import type { FitVec3 } from './primitives.js';
 import type { FitTemplateId } from './templates.js';
 
@@ -152,6 +152,7 @@ function fusedFront(fusion: Fusion, frameAt: (position: number) => CaptureFrame,
   };
   let x = 0, z = 0;
   for (const aligned of fusion.aligned) {
+    if (aligned.alignment?.frontUnknown) continue;
     const frame = frameAt(aligned.position);
     const angle = frame.face === undefined ? undefined : FACE_YAW_DEG[frame.face];
     if (angle === undefined || !labelled(frame)) continue;
@@ -161,17 +162,19 @@ function fusedFront(fusion: Fusion, frameAt: (position: number) => CaptureFrame,
     z += -d.x * s + d.z * c;
   }
   if (Math.hypot(x, z) > 1e-6) return { x, z };
-  return towards(fusion.aligned[0]!.camera);
+  return towards((fusion.aligned.find((aligned) => !aligned.alignment?.frontUnknown) ?? fusion.aligned[0]!).camera);
 }
 
 /**
- * §21.9: a real turn among the used frames: in some epoch (`turnEpoch`, absent 0) a frame's `productYaw` differs from the
- * epoch's first `productYaw` by `SKELETON_MIN_TURN` or more, or its `productShift` from the first's by `SKELETON_MIN_SHIFT`.
+ * §21.9/§21.10: a real turn among the used frames: in some turn group (`turnGroupKeys`: segment and `turnEpoch`) a
+ * frame's `productYaw` differs from the group's first `productYaw` by `SKELETON_MIN_TURN` or more, or its `productShift`
+ * from the first's by `SKELETON_MIN_SHIFT`.
  */
-export function realTurn(frames: readonly CaptureFrame[]): boolean {
-  const firstYaw = new Map<number, number>(), firstShift = new Map<number, readonly [number, number]>();
-  for (const frame of frames) {
-    const epoch = frame.turnEpoch ?? 0;
+function realTurn(frames: readonly CaptureFrame[], hasTurnEpoch: boolean): boolean {
+  const keys = turnGroupKeys(frames, hasTurnEpoch);
+  const firstYaw = new Map<string, number>(), firstShift = new Map<string, readonly [number, number]>();
+  for (const [i, frame] of frames.entries()) {
+    const epoch = keys[i]!;
     if (frame.productYaw !== undefined) {
       const yaw0 = firstYaw.get(epoch);
       if (yaw0 === undefined) firstYaw.set(epoch, frame.productYaw);
@@ -184,6 +187,33 @@ export function realTurn(frames: readonly CaptureFrame[]): boolean {
     }
   }
   return false;
+}
+
+/**
+ * §21.4/§21.10: the fusion's input as the route builds it: each used frame's depth with its phone fields (`productYaw`,
+ * `productShift`, `turnEpoch`, `segment`, `turnPivot`) and trusted face label, the pivot (the locked box centre) and the
+ * box (its circle and height). The tests call this too, so they test the route's own wiring.
+ */
+export function fusionInputOf(manifest: CaptureManifest, entries: readonly { index: number; frame: DepthFrame }[]): { frames: FusionFrame[]; pivot: { x: number; z: number } | null; options: FusionOptions } {
+  const byIndex = new Map(manifest.frames.map((frame) => [frame.index, frame]));
+  const box = manifest.box
+    ? { x: manifest.box.centre[0], z: manifest.box.centre[2], radius: Math.hypot(manifest.box.size.width, manifest.box.size.depth) / 2 + FUSION_BOX_MARGIN, height: manifest.box.size.height }
+    : null;
+  const frames = entries.map((entry): FusionFrame => {
+    const frame = byIndex.get(entry.index)!;
+    const faceYawDeg = frame.face === undefined || !labelled(frame) ? undefined : FACE_YAW_DEG[frame.face];
+    return {
+      frame: entry.frame,
+      segment: frame.segment,
+      ...(frame.productYaw !== undefined ? { productYaw: frame.productYaw } : {}),
+      ...(frame.productShift !== undefined ? { productShift: frame.productShift } : {}),
+      ...(frame.turnEpoch !== undefined ? { turnEpoch: frame.turnEpoch } : {}),
+      ...(frame.turnPivot !== undefined ? { turnPivot: frame.turnPivot } : {}),
+      ...(frame.turnUnresolved ? { turnUnresolved: true } : {}),
+      ...(faceYawDeg !== undefined ? { faceYawDeg } : {}),
+    };
+  });
+  return { frames, pivot: box ? { x: box.x, z: box.z } : null, options: { box, hasTurnEpoch: manifest.frames.some((frame) => frame.turnEpoch !== undefined) } };
 }
 
 function extent(cloud: ProductCloud): SkeletonSize | null {
@@ -227,32 +257,23 @@ export function skeletonResultOf(manifest: CaptureManifest, bytes: CaptureFileBy
   const declaredFootprint = manifest.declared ? { width: manifest.declared.width, depth: manifest.declared.depth } : undefined;
   // §21.4/§21.9: a v3 phone's manifest; fused in turn mode, or in both mode when a real turn is present.
   const v3 = manifest.captureMode !== undefined || views.frames.some((frame) => frame.face !== undefined || frame.productYaw !== undefined
-    || frame.turnEpoch !== undefined || frame.productShift !== undefined);
+    || frame.turnEpoch !== undefined || frame.productShift !== undefined || frame.turnUnresolved !== undefined || frame.turnPivot !== undefined);
   const byIndex = new Map(manifest.frames.map((frame) => [frame.index, frame]));
   const frameAt = (position: number) => byIndex.get(entries[position]!.index)!;
   const used = entries.map((entry) => byIndex.get(entry.index)!);
   const mode = manifest.captureMode ?? 'both';
-  const tracked = mode === 'turn' || (mode === 'both' && realTurn(used));
+  const hasTurnEpoch = manifest.frames.some((frame) => frame.turnEpoch !== undefined);
+  const tracked = mode === 'turn' || (mode === 'both' && realTurn(used, hasTurnEpoch));
+  const mayBeUnresolved = manifest.captureMode === 'both' && used.some((frame) => frame.turnUnresolved);
 
   let cloud: ProductCloud;
   try {
-    if (v3 && !tracked) {
-      counted = { alignedFrames: frames.length, droppedFrames: 0 };
-      if (frames.length < SKELETON_MIN_ALIGNED_FRAMES) return failed('measured', 0, null, `${frames.length} view frames with depth, ${SKELETON_MIN_ALIGNED_FRAMES} needed`);
+    if (tracked || mayBeUnresolved) {
+      const input = fusionInputOf(manifest, entries);
+      fusion = tracked ? fuseFrames(input.frames, input.pivot, input.options)
+        : fuseUnresolvedFrames(input.frames, input.pivot, input.options) ?? undefined;
     }
-    if (tracked) {
-      const box = manifest.box ? { x: manifest.box.centre[0], z: manifest.box.centre[2], radius: Math.hypot(manifest.box.size.width, manifest.box.size.depth) / 2 + FUSION_BOX_MARGIN } : null;
-      fusion = fuseFrames(entries.map((entry, i) => {
-        const frame = used[i]!;
-        const faceYawDeg = frame.face === undefined || !labelled(frame) ? undefined : FACE_YAW_DEG[frame.face];
-        return {
-          frame: entry.frame,
-          ...(frame.productYaw !== undefined ? { productYaw: frame.productYaw } : {}),
-          ...(frame.productShift !== undefined ? { productShift: frame.productShift } : {}),
-          ...(frame.turnEpoch !== undefined ? { turnEpoch: frame.turnEpoch } : {}),
-          ...(faceYawDeg !== undefined ? { faceYawDeg } : {}),
-        };
-      }), box, { box });
+    if (fusion) {
       counted = { alignedFrames: fusion.aligned.length, droppedFrames: fusion.dropped.length };
       if (fusion.aligned.length < SKELETON_MIN_ALIGNED_FRAMES) {
         return failed('measured', 0, null, `${fusion.aligned.length} view frames aligned, ${SKELETON_MIN_ALIGNED_FRAMES} needed (${fusion.dropped.length} left out)`);
@@ -266,6 +287,10 @@ export function skeletonResultOf(manifest: CaptureManifest, bytes: CaptureFileBy
       const front = fusedFront(fusion, frameAt, mean);
       cloud = toProductFrame(product, fusion.floor, [{ x: mean.x + front.x, y: 0, z: mean.z + front.z }], declaredFootprint);
     } else {
+      if (v3) {
+        counted = { alignedFrames: frames.length, droppedFrames: 0 };
+        if (frames.length < SKELETON_MIN_ALIGNED_FRAMES) return failed('measured', 0, null, `${frames.length} view frames with depth, ${SKELETON_MIN_ALIGNED_FRAMES} needed`);
+      }
       cloud = productCloud(frames, 1, declaredFootprint);
     }
   } catch {
