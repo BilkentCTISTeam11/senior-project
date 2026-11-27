@@ -88,5 +88,17 @@
   { "name": "a faceConfidence as string", "path": ["frames", 2, "faceConfidence"], "value": "0.7" },
   { "name": "a faceConfidence without a face", "path": ["frames", 2, "face"], "delete": true },
   { "name": "a non-finite productYaw", "path": ["frames", 2, "productYaw"], "value": null },
-  { "name": "a productYaw as string", "path": ["frames", 2, "productYaw"], "value": "0.42" }
+  { "name": "a productYaw as string", "path": ["frames", 2, "productYaw"], "value": "0.42" },
+  { "name": "an unknown captureMode", "path": ["captureMode"], "value": "orbit" },
+  { "name": "a null captureMode", "path": ["captureMode"], "value": null },
+  { "name": "an upper-case captureMode", "path": ["captureMode"], "value": "Turn" },
+  { "name": "a negative turnEpoch", "path": ["frames", 2, "turnEpoch"], "value": -1 },
+  { "name": "a fractional turnEpoch", "path": ["frames", 2, "turnEpoch"], "value": 0.5 },
+  { "name": "a turnEpoch as string", "path": ["frames", 2, "turnEpoch"], "value": "0" },
+  { "name": "a null turnEpoch", "path": ["frames", 2, "turnEpoch"], "value": null },
+  { "name": "a non-finite productShift", "path": ["frames", 2, "productShift"], "value": [0.03, null] },
+  { "name": "a productShift of one number", "path": ["frames", 2, "productShift"], "value": [0.03] },
+  { "name": "a productShift of three numbers", "path": ["frames", 2, "productShift"], "value": [0.03, 0, -0.02] },
+  { "name": "a productShift as string", "path": ["frames", 2, "productShift"], "value": ["0.03", "-0.02"] },
+  { "name": "a null productShift", "path": ["frames", 2, "productShift"], "value": null }
 ]

@@ -14,19 +14,21 @@
  * - A fit with a parameter on its bound (`boundSaturated`, §12.4) is "template does not match": `fitted: null`.
  * - The bottom is never in `unseen` in v1 (the templates stand on the floor and the plan has no bottom view).
  * - Synchronous: `done`, or `failed` at the step it failed at.
- * - §21.4 (flow v3): a manifest with `face` or `productYaw` on a view frame is a v3 phone's. When a view frame carries
- *   a `productYaw` (the phone tracked a turned product), the view frames are fused first (`fusion.ts`: each aligned to
- *   the first by a floor-plane ICP, the others left out). Without any `productYaw` (a walk around the product) the
- *   frames keep the phone's world poses, as before, and all count as aligned: a walk's views from opposite sides share
- *   too little of the footprint to be aligned to each other (measured: 0 % overlap between the front and back stills of
- *   the synthetic cabinet), while ARKit already placed them. Fewer than `SKELETON_MIN_ALIGNED_FRAMES` aligned is
- *   `failed` at `measured`. A v3 result carries `alignedFrames`, `droppedFrames` and (when done) `estimatedSides`. A
- *   manifest without those fields (older phones) is read exactly as before and its result has none of the three keys.
+ * - §21.4/§21.9 (flow v3): a manifest with `captureMode`, or `face`, `productYaw`, `turnEpoch` or `productShift` on a
+ *   view frame, is a v3 phone's. It is fused (`fusion.ts`: each frame brought into the first still's placement, the
+ *   others left out) when `captureMode` is `turn`, or, in `both` (and when absent), only when a real turn is present: in
+ *   some epoch a used frame's `productYaw` differs from the epoch's first by `SKELETON_MIN_TURN` or more, or its
+ *   `productShift` by `SKELETON_MIN_SHIFT`. A `walk`, and a `both` capture with no real turn, keep the phone's world
+ *   poses (the untouched `productCloud` path), and all their frames count as aligned: every v3 phone writes
+ *   `productYaw` 0 on its first still, and a walk's views from opposite sides share too little to be aligned to each
+ *   other, while ARKit already placed them. Fewer than `SKELETON_MIN_ALIGNED_FRAMES` aligned is `failed` at
+ *   `measured`. A v3 result carries `alignedFrames`, `droppedFrames` and (when done) `estimatedSides`. A manifest without
+ *   those fields (older phones) is read exactly as before and its result has none of the three keys.
  */
 import { captureDepthFrames, type CaptureFace, type CaptureFileBytes, type CaptureFrame, type CaptureManifest, type CaptureSide, type CaptureTemplateId } from './capture.js';
-import { cameraPose, isolateProduct, productCloud, toProductFrame, type DepthFrame, type ProductCloud } from './depth.js';
+import { productCloud, toProductFrame, type DepthFrame, type ProductCloud } from './depth.js';
 import { fit, type FitReport } from './fit.js';
-import { fuseFrames, type Fusion } from './fusion.js';
+import { FUSION_BOX_MARGIN, fuseFrames, type Fusion } from './fusion.js';
 import type { FitVec3 } from './primitives.js';
 import type { FitTemplateId } from './templates.js';
 
@@ -85,6 +87,9 @@ export const SKELETON_MIN_ALIGNED_FRAMES = 3;
 /** §21.2/§21.4: an AI face label counts from this confidence, on a still at least this sharp (the phone's MIN_SHARPNESS). */
 export const SKELETON_MIN_FACE_CONFIDENCE = 0.6;
 export const SKELETON_MIN_SHARPNESS = 100;
+/** §21.9: a real turn (in `both` mode): a frame's `productYaw` this far from its epoch's first, or its shift this far. */
+export const SKELETON_MIN_TURN = (5 * Math.PI) / 180;
+export const SKELETON_MIN_SHIFT = 0.05;
 
 /**
  * A depth or confidence file whose length does not match the size the manifest gives it (`DEPTH_INVALID`), or a depth
@@ -159,6 +164,28 @@ function fusedFront(fusion: Fusion, frameAt: (position: number) => CaptureFrame,
   return towards(fusion.aligned[0]!.camera);
 }
 
+/**
+ * §21.9: a real turn among the used frames: in some epoch (`turnEpoch`, absent 0) a frame's `productYaw` differs from the
+ * epoch's first `productYaw` by `SKELETON_MIN_TURN` or more, or its `productShift` from the first's by `SKELETON_MIN_SHIFT`.
+ */
+export function realTurn(frames: readonly CaptureFrame[]): boolean {
+  const firstYaw = new Map<number, number>(), firstShift = new Map<number, readonly [number, number]>();
+  for (const frame of frames) {
+    const epoch = frame.turnEpoch ?? 0;
+    if (frame.productYaw !== undefined) {
+      const yaw0 = firstYaw.get(epoch);
+      if (yaw0 === undefined) firstYaw.set(epoch, frame.productYaw);
+      else if (Math.abs(Math.atan2(Math.sin(frame.productYaw - yaw0), Math.cos(frame.productYaw - yaw0))) >= SKELETON_MIN_TURN) return true;
+    }
+    if (frame.productShift !== undefined) {
+      const shift0 = firstShift.get(epoch);
+      if (shift0 === undefined) firstShift.set(epoch, frame.productShift);
+      else if (Math.hypot(frame.productShift[0] - shift0[0], frame.productShift[1] - shift0[1]) >= SKELETON_MIN_SHIFT) return true;
+    }
+  }
+  return false;
+}
+
 function extent(cloud: ProductCloud): SkeletonSize | null {
   let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity, maxY = -Infinity;
   for (const p of cloud.points) {
@@ -198,11 +225,14 @@ export function skeletonResultOf(manifest: CaptureManifest, bytes: CaptureFileBy
   entries = entries.slice(0, framesUsed);
   const frames = entries.map((entry) => entry.frame);
   const declaredFootprint = manifest.declared ? { width: manifest.declared.width, depth: manifest.declared.depth } : undefined;
-  // §21.4: a v3 phone's manifest (a face label or a turn-mode yaw on a view frame); fused when a yaw was tracked.
-  const v3 = views.frames.some((frame) => frame.face !== undefined || frame.productYaw !== undefined);
-  const tracked = views.frames.some((frame) => frame.productYaw !== undefined);
+  // §21.4/§21.9: a v3 phone's manifest; fused in turn mode, or in both mode when a real turn is present.
+  const v3 = manifest.captureMode !== undefined || views.frames.some((frame) => frame.face !== undefined || frame.productYaw !== undefined
+    || frame.turnEpoch !== undefined || frame.productShift !== undefined);
   const byIndex = new Map(manifest.frames.map((frame) => [frame.index, frame]));
   const frameAt = (position: number) => byIndex.get(entries[position]!.index)!;
+  const used = entries.map((entry) => byIndex.get(entry.index)!);
+  const mode = manifest.captureMode ?? 'both';
+  const tracked = mode === 'turn' || (mode === 'both' && realTurn(used));
 
   let cloud: ProductCloud;
   try {
@@ -211,14 +241,25 @@ export function skeletonResultOf(manifest: CaptureManifest, bytes: CaptureFileBy
       if (frames.length < SKELETON_MIN_ALIGNED_FRAMES) return failed('measured', 0, null, `${frames.length} view frames with depth, ${SKELETON_MIN_ALIGNED_FRAMES} needed`);
     }
     if (tracked) {
-      fusion = fuseFrames(entries.map((entry) => ({ frame: entry.frame, productYaw: byIndex.get(entry.index)!.productYaw })),
-        manifest.box ? { x: manifest.box.centre[0], z: manifest.box.centre[2] } : null);
+      const box = manifest.box ? { x: manifest.box.centre[0], z: manifest.box.centre[2], radius: Math.hypot(manifest.box.size.width, manifest.box.size.depth) / 2 + FUSION_BOX_MARGIN } : null;
+      fusion = fuseFrames(entries.map((entry, i) => {
+        const frame = used[i]!;
+        const faceYawDeg = frame.face === undefined || !labelled(frame) ? undefined : FACE_YAW_DEG[frame.face];
+        return {
+          frame: entry.frame,
+          ...(frame.productYaw !== undefined ? { productYaw: frame.productYaw } : {}),
+          ...(frame.productShift !== undefined ? { productShift: frame.productShift } : {}),
+          ...(frame.turnEpoch !== undefined ? { turnEpoch: frame.turnEpoch } : {}),
+          ...(faceYawDeg !== undefined ? { faceYawDeg } : {}),
+        };
+      }), box, { box });
       counted = { alignedFrames: fusion.aligned.length, droppedFrames: fusion.dropped.length };
       if (fusion.aligned.length < SKELETON_MIN_ALIGNED_FRAMES) {
         return failed('measured', 0, null, `${fusion.aligned.length} view frames aligned, ${SKELETON_MIN_ALIGNED_FRAMES} needed (${fusion.dropped.length} left out)`);
       }
-      const first = fusion.aligned[0]!;
-      const product = isolateProduct(fusion.aligned.flatMap((f) => f.points), fusion.floor, { position: first.camera, forward: cameraPose(frames[first.position]!.transform).forward });
+      // Each frame's product was isolated in its own depth map (§21.9); a second voxel fill would cut a top seen at a
+      // grazing angle again.
+      const product = fusion.aligned.flatMap((f) => f.points);
       let mx = 0, mz = 0;
       for (const p of product) { mx += p.x; mz += p.z; }
       const mean = { x: mx / (product.length || 1), z: mz / (product.length || 1) };

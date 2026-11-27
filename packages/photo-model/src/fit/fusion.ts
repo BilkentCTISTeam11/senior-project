@@ -1,91 +1,140 @@
 /**
- * OC-12 §21.4 (capture flow v3): the server's fusion of a guided capture whose product may have been turned in place
- * while the phone stayed (§21.3 "Ürünü çevireceğim"). Each view frame's isolated product points, projected on the floor
- * plane, are aligned to the first view frame's by a 2D ICP over yaw and translation; a frame that does not align is left
- * out. Pure arithmetic, no I/O.
+ * OC-12 §21.4/§21.9 (capture flow v3): the server's fusion of a guided capture whose product may have been turned in
+ * place while the phone stayed (§21.3 "Ürünü çevireceğim"). Each view frame's product is brought into the placement of
+ * one reference still by a floor pose (yaw + translation); a frame whose pose cannot be confirmed is left out. Pure
+ * arithmetic, no I/O.
  *
- * Conventions: world metres, y up (ARKit). A floor pose `{ yaw, tx, tz }` maps a point of its frame into the first view
- * frame's placement of the product: x' = x·cos(yaw) + z·sin(yaw) + tx, z' = −x·sin(yaw) + z·cos(yaw) + tz, y' = y (R_y,
- * right-handed about +y, the sense of `box.yaw` and of a frame's `productYaw`). A product turned by Δ = productYaw −
- * productYaw₀ is brought back by yaw = −Δ.
+ * Conventions: world metres, y up (ARKit). A floor pose `{ yaw, tx, tz }` maps a point of its frame into the reference
+ * placement: x' = x·cos(yaw) + z·sin(yaw) + tx, z' = −x·sin(yaw) + z·cos(yaw) + tz, y' = y (R_y, right-handed about +y,
+ * the sense of `box.yaw` and of a frame's `productYaw`).
  *
- * Rules (§21.3's, applied on the server; deviations marked):
- * - The points: each frame's depth back-projected, above the one floor of all the frames, joined to the product from the
- *   frame's own line of sight (`isolateProduct`), projected on the floor and thinned to one centroid per 2 cm cell.
- * - Deviation: the ICP pairs the outline cells only (a cell with an empty 4-neighbour), and the acceptance is measured on
- *   them. Inside a filled footprint every cell has a neighbour within a cell whatever the pose, so the inside only holds
- *   the ICP back and lets a wrong pose pass (see `alignFloor`).
- * - The reference: the first view frame's cells, and those of each frame already aligned (in capture order), so a walk
- *   around the product is bridged by its neighbours; the frame of reference stays the first frame's.
- * - The initial guess: yaw = −(productYaw − productYaw₀) about the locked box centre when the frame has a `productYaw`
- *   (a missing productYaw₀ is 0). Deviation: without one (the phone lost the turn) the previous aligned frame's pose, as
- *   §21.3's phone starts from the previous yaw (§21.4 says 0). `skeleton.ts` fuses only a capture with a `productYaw`.
- * - At most 30 iterations; the correspondence radius shrinks from 16 cm by 0.85 an iteration to the 4 cm inlier distance.
- * - Accepted when the RMS of the inlier outline cells is ≤ 2 cm, at least 60 % of the outline cells are inliers (a
- *   reference outline cell within 4 cm), and the step from the previous aligned frame's yaw is ≤ 120°. A frame with
- *   fewer than 20 cells does not align.
- * - A result within 1° and 1 cm of an initial guess that is itself accepted keeps the guess: the phone's pose (ARKit, or
- *   its own ICP) is at least as fine as this 2 cm grid.
- *
- * Measured limits (synthetic, 256 × 192 depth, phone 1.5 m high 1.1 m away): started at the exact pose, the ICP settles
- * 9–13 mm off at the footprint's corners (yaw within 0.4°): the far edge of the top is seen at a grazing angle and stops
- * up to one depth row short, so each partial footprint is biased by about half of that. A footprint with a symmetry
- * (a rectangle: 180°) can lock onto the symmetric pose without a `productYaw`.
+ * §21.9 (review fixes; supersedes the outline-cell rules of §21.8):
+ * - The points: each frame's product is the pixels connected to the pixel nearest the image centre (4-neighbours whose
+ *   3D distance is at most max(4 cm, 3 % of the depth)), above the one floor of all the frames. A 2 cm voxel fill cut a
+ *   top seen at a grazing angle, whose depth rows lie 2.7–4.4 cm apart at 1.3 m high and 1.4–1.8 m away.
+ * - The ICP is in the floor plane on edges only, point to line: the floor lines of the vertical faces (points whose
+ *   normal is within 66° of horizontal) and the silhouette rims of the horizontal ones (weighted down where the depth rows
+ *   are sparse). A top's rim and the other frame's face line are the only thing two views of a box 90° apart share.
+ * - The gate is free-space consistency, not outline overlap: each of the frame's points (2 cm voxels), moved by the pose,
+ *   is looked up in the depth map of every frame already aligned (and theirs in its map). Seen there within the
+ *   tolerance: consistent. That frame saw past it: a violation. Occluded or outside the view: not counted. A pose with at
+ *   least `FUSION_MIN_CONSISTENT` consistent points and at most `FUSION_MAX_VIOLATION_SHARE` violations is accepted.
+ * - A pose nothing can check (fewer consistent points; two views that share no surface) is accepted only when it is the
+ *   phone's own (its `productYaw`/`productShift`, else ARKit's identity), with at most `FUSION_MAX_UNVERIFIED_VIOLATIONS`
+ *   and the moved points inside the locked box's circle: the phone's tracker is then the only evidence.
+ * - Candidates per frame, each refined by the ICP (its first `FUSION_TURN_ONLY_ITERATIONS` turn only, about the
+ *   product's centre): the phone's pose (its `productYaw`/`productShift`, else the identity), the identity (ARKit), the
+ *   previous aligned frame's pose, and the pose its AI face label implies. The phone's pose is kept while it passes,
+ *   unless the ICP's has clearly fewer violations; else the passing candidate that overlaps most. The overlap score
+ *   prefers overlap, not truth (a 180° frame of a box overlaps the first still best at the identity), so it only breaks
+ *   ties.
+ * - The 180° flip: when the chosen pose turned 180° (or another passing candidate more than 90° away) passes with a
+ *   violation share within `FUSION_FLIP_MARGIN` of the chosen one's, the frame is ambiguous; the AI face label decides
+ *   (the candidate nearer the label's pose), else the frame is left out.
+ * - Epochs (`turnEpoch`): each epoch is aligned on its own first usable still, with guesses relative to that still; the
+ *   epochs are then joined to the first by the same ICP and gate over all their frames, from the identity and the face
+ *   labels' pose. An epoch that does not join is left out.
  */
-import { backProject, cameraPose, floorHeight, isolateProduct, type DepthFrame } from './depth.js';
+import { cameraPose, DEPTH_MAX, DEPTH_MIN, DEPTH_MIN_CONFIDENCE, floorHeight, FLOOR_CLEARANCE, backProject, type DepthFrame } from './depth.js';
 import type { FitVec3 } from './primitives.js';
 
-export const FUSION_GRID = 0.02;
+/** Pixel connectivity of one frame's product: the larger of this and `FUSION_JOIN_SHARE` of the depth. */
+export const FUSION_JOIN_MIN = 0.04;
+export const FUSION_JOIN_SHARE = 0.03;
+/** The gate's points: one per voxel of this edge. */
+export const FUSION_VOXEL = 0.02;
+/** Edge samples: one per floor cell of this edge. */
+export const FUSION_EDGE_CELL = 0.01;
 export const FUSION_MAX_ITERATIONS = 30;
-export const FUSION_MAX_RMS = 0.02;
-export const FUSION_MIN_INLIER_SHARE = 0.6;
-export const FUSION_MAX_STEP = (120 * Math.PI) / 180;
-/** A cell is an inlier when a reference cell is this close (two grid cells). */
-export const FUSION_INLIER_DISTANCE = 0.04;
-/** The first correspondence radius; it shrinks by `FUSION_RADIUS_DECAY` each iteration down to the inlier distance. */
+/** The first correspondence radius; it shrinks by `FUSION_RADIUS_DECAY` each iteration down to `FUSION_END_RADIUS`. */
 export const FUSION_START_RADIUS = 0.16;
 export const FUSION_RADIUS_DECAY = 0.85;
-export const FUSION_MIN_CELLS = 20;
-/** An ICP result this close to an accepted initial guess keeps the guess. */
-export const FUSION_KEEP_YAW = (1 * Math.PI) / 180;
-export const FUSION_KEEP_SHIFT = 0.01;
+/** The ICP's first iterations solve the yaw only. */
+export const FUSION_TURN_ONLY_ITERATIONS = 8;
+export const FUSION_END_RADIUS = 0.03;
+/** A frame with fewer gate points than this is not used. */
+export const FUSION_MIN_POINTS = 40;
+/** Depth agreement for the gate: the larger of this and `FUSION_TOLERANCE_SHARE` of the depth. */
+export const FUSION_TOLERANCE = 0.03;
+export const FUSION_TOLERANCE_SHARE = 0.015;
+export const FUSION_MIN_CONSISTENT = 40;
+export const FUSION_MAX_VIOLATION_SHARE = 0.08;
+export const FUSION_MAX_UNVERIFIED_VIOLATIONS = 5;
+/** The share of a frame's points that must lie in the locked box's circle for an unverified phone pose. */
+export const FUSION_BOX_SHARE = 0.9;
+export const FUSION_BOX_MARGIN = 0.1;
+/** A flip whose violation share is within this of the best's makes the frame ambiguous. */
+export const FUSION_FLIP_MARGIN = 0.02;
+/** The ICP's pose replaces a passing phone pose only with this many fewer violations (the larger of the two). */
+export const FUSION_CLEARER_MIN = 3;
+export const FUSION_CLEARER_SHARE = 0.005;
+/** A rim sample whose next depth row is farther than this is not used (the far edge of a top seen at a grazing angle). */
+export const FUSION_MAX_RIM_GAP = 0.015;
+/** At most this many of the aligned frames' points are checked in a new frame's depth map. */
+export const FUSION_REVERSE_POINTS = 3000;
 
 export interface FloorPose { yaw: number; tx: number; tz: number }
 export const IDENTITY_POSE: FloorPose = { yaw: 0, tx: 0, tz: 0 };
 
+export type FusionCandidate = 'phone' | 'identity' | 'previous' | 'face' | 'flip';
+
 export interface FloorAlignment {
   pose: FloorPose;
-  /** RMS distance of the inlier cells to their nearest reference cell (m). */
-  rms: number;
-  /** The share of the frame's cells that are inliers. */
-  inlierShare: number;
+  candidate: FusionCandidate;
+  /** Gate points seen within the tolerance by another frame, seen through by one, and all the points tested. */
+  consistent: number;
+  violations: number;
+  tested: number;
+  /** (consistent − 4 · violations) / tested. */
+  score: number;
+  /** Enough consistent points to check the pose (else it rests on the phone's pose). */
+  verified: boolean;
+  /** RMS of the edge residuals of the last ICP iteration (m), or null when nothing paired. */
+  rms: number | null;
   iterations: number;
   accepted: boolean;
+  /** The 180° flip scored within the margin (§21.9); the face label decided, or the frame was left out. */
+  ambiguous?: boolean;
 }
 
 export interface FusionFrame {
   frame: DepthFrame;
-  /** The frame's `productYaw` (radians), when the phone tracked it. */
+  /** The frame's `productYaw` (radians, relative to the first still of its epoch), when the phone tracked it. */
   productYaw?: number;
+  /** The frame's `productShift` [x, z] (metres, relative to the first still of its epoch). */
+  productShift?: readonly [number, number];
+  /** The frame's `turnEpoch` (absent: 0). */
+  turnEpoch?: number;
+  /** §21.2: the camera's angle around the product from its front (degrees, +90 the product's right) of a trusted label. */
+  faceYawDeg?: number;
 }
 
 export interface FusedFrame {
   /** Position among the frames given. */
   position: number;
+  epoch: number;
   pose: FloorPose;
-  /** The product points of this frame, moved by its pose (world metres in the first frame's placement). */
+  /** The product points of this frame, moved by its pose (world metres in the reference placement). */
   points: FitVec3[];
   /** The camera's position moved by the pose. */
   camera: FitVec3;
+  /** Null for the reference still. */
   alignment: FloorAlignment | null;
 }
 
+export type FusionDropReason = 'points' | 'gate' | 'ambiguous' | 'epoch';
+
 export interface Fusion {
   floor: number;
-  /** The aligned frames in their order; the first view frame (the reference) first, with the identity pose. */
+  /** The aligned frames in their order. */
   aligned: FusedFrame[];
-  /** Positions of the frames that did not align, with their alignment (null: too few cells). */
-  dropped: { position: number; alignment: FloorAlignment | null }[];
+  /** The frames left out, with why and their best alignment (null: too few points, or an epoch that did not join). */
+  dropped: { position: number; epoch: number; reason: FusionDropReason; alignment: FloorAlignment | null }[];
+}
+
+export interface FusionOptions {
+  /** The locked box (x, z centre and its footprint's half-diagonal), for unverified phone poses. */
+  box?: { x: number; z: number; radius: number } | null;
 }
 
 const wrap = (angle: number) => Math.atan2(Math.sin(angle), Math.cos(angle));
@@ -101,198 +150,528 @@ export function movePoint(pose: FloorPose, p: FitVec3): FitVec3 {
   return { x: q.x, y: p.y, z: q.z };
 }
 
-/** A floor cell: the centroid (x, z) of the points that project into it. */
-export interface FloorCell { x: number; z: number }
-
-/** One centroid per occupied `FUSION_GRID` floor cell. */
-export function floorCells(points: readonly FitVec3[]): FloorCell[] {
-  const cells = new Map<string, { x: number; z: number; n: number }>();
-  for (const p of points) {
-    const key = `${Math.floor(p.x / FUSION_GRID)},${Math.floor(p.z / FUSION_GRID)}`;
-    const cell = cells.get(key);
-    if (cell) { cell.x += p.x; cell.z += p.z; cell.n += 1; } else cells.set(key, { x: p.x, z: p.z, n: 1 });
-  }
-  return [...cells.values()].map((c) => ({ x: c.x / c.n, z: c.z / c.n }));
+/** `a` after `b`. */
+export function composePose(a: FloorPose, b: FloorPose): FloorPose {
+  const t = applyPose(a, b.tx, b.tz);
+  return { yaw: wrap(a.yaw + b.yaw), tx: t.x, tz: t.z };
 }
+
+export function invertPose(pose: FloorPose): FloorPose {
+  const c = Math.cos(pose.yaw), s = Math.sin(pose.yaw);
+  // R(−yaw)·(−t)
+  return { yaw: wrap(-pose.yaw), tx: -(pose.tx * c - pose.tz * s), tz: -(pose.tx * s + pose.tz * c) };
+}
+
+/** The turn by `yaw` about `pivot`. */
+export function poseAbout(yaw: number, pivot: { x: number; z: number }): FloorPose {
+  const c = Math.cos(yaw), s = Math.sin(yaw);
+  return { yaw: wrap(yaw), tx: pivot.x - (pivot.x * c + pivot.z * s), tz: pivot.z - (-pivot.x * s + pivot.z * c) };
+}
+
+/** The R_y angle of a floor direction (R_y(θ) adds θ to it). */
+const angleOf = (x: number, z: number) => Math.atan2(x, z);
+
+// MARK: - One frame's product
+
+interface Edge { x: number; z: number; nx: number; nz: number; w: number }
+
+interface Prepared {
+  frame: DepthFrame;
+  /** Every product point (world). */
+  points: FitVec3[];
+  /** One product point per `FUSION_VOXEL` voxel (world), for the gate. */
+  sample: FitVec3[];
+  edges: Edge[];
+  camera: FitVec3;
+  /** World → camera, and the depth intrinsics. */
+  view: { m: readonly number[]; fx: number; fy: number; cx: number; cy: number; w: number; h: number };
+}
+
+const viewOf = (frame: DepthFrame): Prepared['view'] => {
+  const sx = frame.depthWidth / frame.imageWidth, sy = frame.depthHeight / frame.imageHeight;
+  const [fx, fy, cx, cy] = frame.intrinsics;
+  return { m: frame.transform, fx: fx * sx, fy: fy * sy, cx: cx * sx, cy: cy * sy, w: frame.depthWidth, h: frame.depthHeight };
+};
+
+/** A world point in a frame's depth map: the pixel and the point's depth, or null outside the view. */
+function project(view: Prepared['view'], p: FitVec3): { u: number; v: number; z: number } | null {
+  const { m } = view;
+  const dx = p.x - m[12]!, dy = p.y - m[13]!, dz = p.z - m[14]!;
+  const x = dx * m[0]! + dy * m[1]! + dz * m[2]!;
+  const y = dx * m[4]! + dy * m[5]! + dz * m[6]!;
+  const z = -(dx * m[8]! + dy * m[9]! + dz * m[10]!);
+  if (z < DEPTH_MIN) return null;
+  const u = Math.round((x / z) * view.fx + view.cx - 0.5), v = Math.round((-y / z) * view.fy + view.cy - 0.5);
+  if (u < 1 || v < 1 || u >= view.w - 1 || v >= view.h - 1) return null;
+  return { u, v, z };
+}
+
+const validDepth = (frame: DepthFrame, i: number) => {
+  const d = frame.depth[i]!;
+  return d >= DEPTH_MIN && d <= DEPTH_MAX && (!frame.confidence || frame.confidence[i]! >= DEPTH_MIN_CONFIDENCE);
+};
 
 /**
- * The cells on the outline of the occupied set (a 4-neighbour cell empty). The ICP pairs outlines: inside a filled
- * footprint every cell has a neighbour within one cell whatever the pose, so those pairs only hold it back.
+ * The frame's product: the pixels above the floor connected to the valid pixel nearest the image centre, with their
+ * normals, the gate's voxel sample and the floor-plane edges.
  */
-export function outlineCells(cells: readonly FloorCell[]): FloorCell[] {
-  const key = (i: number, j: number) => `${i},${j}`;
-  const at = (c: FloorCell) => [Math.floor(c.x / FUSION_GRID), Math.floor(c.z / FUSION_GRID)] as const;
-  const occupied = new Set(cells.map((c) => key(...at(c))));
-  return cells.filter((c) => {
-    const [i, j] = at(c);
-    return !occupied.has(key(i + 1, j)) || !occupied.has(key(i - 1, j)) || !occupied.has(key(i, j + 1)) || !occupied.has(key(i, j - 1));
-  });
-}
-
-/** Floor cells hashed on the grid for the nearest-cell search. */
-export class FloorReference {
-  private readonly grid = new Map<string, FloorCell[]>();
-  readonly cells: FloorCell[] = [];
-
-  constructor(cells: readonly FloorCell[] = []) { this.add(cells); }
-
-  get size(): number { return this.cells.length; }
-
-  add(cells: readonly FloorCell[]): void {
-    for (const c of cells) {
-      const key = `${Math.floor(c.x / FUSION_GRID)},${Math.floor(c.z / FUSION_GRID)}`;
-      const list = this.grid.get(key);
-      if (list) list.push(c); else this.grid.set(key, [c]);
-      this.cells.push(c);
-    }
+function prepare(frame: DepthFrame, floor: number): Prepared {
+  const view = viewOf(frame);
+  const { w, h, m } = view;
+  const camera = cameraPose(frame.transform).position;
+  const at: (FitVec3 | null)[] = new Array<FitVec3 | null>(w * h).fill(null);
+  let seed = -1, best = Infinity;
+  for (let v = 0; v < h; v++) for (let u = 0; u < w; u++) {
+    const i = v * w + u;
+    if (!validDepth(frame, i)) continue;
+    const d = frame.depth[i]!;
+    const x = ((u + 0.5 - view.cx) / view.fx) * d, y = -((v + 0.5 - view.cy) / view.fy) * d, z = -d;
+    const p = { x: m[0]! * x + m[4]! * y + m[8]! * z + m[12]!, y: m[1]! * x + m[5]! * y + m[9]! * z + m[13]!, z: m[2]! * x + m[6]! * y + m[10]! * z + m[14]! };
+    if (p.y <= floor + FLOOR_CLEARANCE) continue;
+    at[i] = p;
+    const r = (u + 0.5 - view.cx) ** 2 + (v + 0.5 - view.cy) ** 2;
+    if (r < best) { best = r; seed = i; }
   }
-
-  /** The nearest cell within `radius`, or null. */
-  nearest(x: number, z: number, radius: number): { cell: FloorCell; distance: number } | null {
-    const reach = Math.ceil(radius / FUSION_GRID);
-    const i0 = Math.floor(x / FUSION_GRID), j0 = Math.floor(z / FUSION_GRID);
-    let best: FloorCell | null = null, bestD2 = radius * radius;
-    for (let i = i0 - reach; i <= i0 + reach; i++) {
-      for (let j = j0 - reach; j <= j0 + reach; j++) {
-        const list = this.grid.get(`${i},${j}`);
-        if (!list) continue;
-        for (const c of list) {
-          const d2 = (c.x - x) ** 2 + (c.z - z) ** 2;
-          if (d2 <= bestD2) { bestD2 = d2; best = c; }
-        }
+  const inside = new Uint8Array(w * h);
+  const points: FitVec3[] = [];
+  const order: number[] = [];
+  if (seed >= 0) {
+    const stack = [seed];
+    inside[seed] = 1;
+    while (stack.length) {
+      const i = stack.pop()!, p = at[i]!;
+      points.push(p); order.push(i);
+      const u = i % w, v = (i - u) / w;
+      const reach = Math.max(FUSION_JOIN_MIN, FUSION_JOIN_SHARE * frame.depth[i]!);
+      for (const [a, b] of [[u + 1, v], [u - 1, v], [u, v + 1], [u, v - 1]] as const) {
+        if (a < 0 || b < 0 || a >= w || b >= h) continue;
+        const j = b * w + a, q = at[j];
+        if (!q || inside[j] || Math.hypot(q.x - p.x, q.y - p.y, q.z - p.z) > reach) continue;
+        inside[j] = 1;
+        stack.push(j);
       }
     }
-    return best ? { cell: best, distance: Math.sqrt(bestD2) } : null;
   }
+  const pointAt = (u: number, v: number) => (u >= 0 && v >= 0 && u < w && v < h && inside[v * w + u] ? at[v * w + u]! : null);
+  // Normals from the pixel neighbours (±2, else ±1, else one-sided).
+  const diff = (u: number, v: number, du: number, dv: number): FitVec3 | null => {
+    for (const k of [2, 1]) {
+      const a = pointAt(u + du * k, v + dv * k), b = pointAt(u - du * k, v - dv * k);
+      if (a && b) return { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z };
+    }
+    const c = pointAt(u, v)!, a = pointAt(u + du, v + dv), b = pointAt(u - du, v - dv);
+    if (a) return { x: a.x - c.x, y: a.y - c.y, z: a.z - c.z };
+    if (b) return { x: c.x - b.x, y: c.y - b.y, z: c.z - b.z };
+    return null;
+  };
+  const cells = new Map<string, { x: number; z: number; nx: number; nz: number; w: number; n: number }>();
+  const addEdge = (p: FitVec3, nx: number, nz: number, weight: number) => {
+    const l = Math.hypot(nx, nz);
+    if (l < 1e-9 || weight <= 0) return;
+    nx /= l; nz /= l;
+    // One sample per cell and outward direction (eighths): the two faces of a thin part stay apart.
+    const key = `${Math.floor(p.x / FUSION_EDGE_CELL)},${Math.floor(p.z / FUSION_EDGE_CELL)},${(Math.round(Math.atan2(nx, nz) / (Math.PI / 4)) + 8) % 8}`;
+    const cell = cells.get(key);
+    if (!cell) { cells.set(key, { x: p.x, z: p.z, nx, nz, w: weight, n: 1 }); return; }
+    cell.x += p.x; cell.z += p.z; cell.nx += nx; cell.nz += nz; cell.n += 1;
+    cell.w = Math.max(cell.w, weight);
+  };
+  for (const i of order) {
+    const u = i % w, v = (i - u) / w, p = at[i]!;
+    const a = diff(u, v, 1, 0), b = diff(u, v, 0, 1);
+    if (!a || !b) continue;
+    let nx = a.y * b.z - a.z * b.y, ny = a.z * b.x - a.x * b.z, nz = a.x * b.y - a.y * b.x;
+    const l = Math.hypot(nx, ny, nz);
+    if (l < 1e-12) continue;
+    nx /= l; ny /= l; nz /= l;
+    // A face seen faces the camera: its normal, turned towards the camera, points out of the product.
+    if (Math.abs(ny) < 0.4) {
+      const toward = (camera.x - p.x) * nx + (camera.y - p.y) * ny + (camera.z - p.z) * nz < 0 ? -1 : 1;
+      addEdge(p, toward * nx, toward * nz, 1);
+      continue;
+    }
+    if (Math.abs(ny) < 0.85) continue;
+    // A rim of a horizontal surface: a 4-neighbour outside the product that is not nearer the camera (not an occluder).
+    for (const [du, dv] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+      const a2 = u + du, b2 = v + dv;
+      if (a2 < 0 || b2 < 0 || a2 >= w || b2 >= h || inside[b2 * w + a2]) continue;
+      const j = b2 * w + a2;
+      if (validDepth(frame, j) && frame.depth[j]! < frame.depth[i]! - FUSION_TOLERANCE) continue;
+      const inner = pointAt(u - du, v - dv);
+      if (!inner) continue;
+      const gap = Math.hypot(p.x - inner.x, p.y - inner.y, p.z - inner.z);
+      if (gap <= FUSION_MAX_RIM_GAP) addEdge(p, p.x - inner.x, p.z - inner.z, 1);
+    }
+  }
+  const edges = [...cells.values()].map((c) => {
+    const l = Math.hypot(c.nx, c.nz) || 1;
+    return { x: c.x / c.n, z: c.z / c.n, nx: c.nx / l, nz: c.nz / l, w: c.w };
+  });
+  const voxels = new Map<string, FitVec3>();
+  for (const p of points) {
+    const key = `${Math.floor(p.x / FUSION_VOXEL)},${Math.floor(p.y / FUSION_VOXEL)},${Math.floor(p.z / FUSION_VOXEL)}`;
+    if (!voxels.has(key)) voxels.set(key, p);
+  }
+  return { frame, points, sample: [...voxels.values()], edges, camera, view };
+}
 
-  centroid(): FloorCell {
-    let x = 0, z = 0;
-    for (const c of this.cells) { x += c.x; z += c.z; }
-    return { x: x / (this.size || 1), z: z / (this.size || 1) };
+// MARK: - The edge ICP (floor plane, point to line)
+
+class EdgeIndex {
+  private readonly grid = new Map<string, Edge[]>();
+  readonly edges: Edge[] = [];
+  constructor(private readonly cell = FUSION_START_RADIUS / 2) {}
+  add(edges: readonly Edge[]): void {
+    for (const e of edges) {
+      const key = `${Math.floor(e.x / this.cell)},${Math.floor(e.z / this.cell)}`;
+      const list = this.grid.get(key);
+      if (list) list.push(e); else this.grid.set(key, [e]);
+      this.edges.push(e);
+    }
+  }
+  /** The nearest edge within `radius` whose outward direction is within 37° of (nx, nz). */
+  nearest(x: number, z: number, nx: number, nz: number, radius: number): Edge | null {
+    const reach = Math.ceil(radius / this.cell);
+    const i0 = Math.floor(x / this.cell), j0 = Math.floor(z / this.cell);
+    let best: Edge | null = null, bestD2 = radius * radius;
+    for (let i = i0 - reach; i <= i0 + reach; i++) for (let j = j0 - reach; j <= j0 + reach; j++) {
+      const list = this.grid.get(`${i},${j}`);
+      if (!list) continue;
+      for (const e of list) {
+        if (e.nx * nx + e.nz * nz < 0.8) continue;
+        const d2 = (e.x - x) ** 2 + (e.z - z) ** 2;
+        if (d2 <= bestD2) { bestD2 = d2; best = e; }
+      }
+    }
+    return best;
   }
 }
 
-/** The RMS distance of the inlier cells and their share (a cell is an inlier with a reference cell within `inlier`). */
-export function floorFit(source: readonly FloorCell[], reference: FloorReference, pose: FloorPose, inlier = FUSION_INLIER_DISTANCE): { rms: number; inlierShare: number } {
-  let sum = 0, inliers = 0;
-  for (const s of source) {
-    const p = applyPose(pose, s.x, s.z);
-    const hit = reference.nearest(p.x, p.z, inlier);
-    if (hit) { inliers += 1; sum += hit.distance ** 2; }
-  }
-  return { rms: inliers > 0 ? Math.sqrt(sum / inliers) : Infinity, inlierShare: source.length > 0 ? inliers / source.length : 0 };
-}
+const moveEdge = (pose: FloorPose, e: Edge): Edge => {
+  const p = applyPose(pose, e.x, e.z), c = Math.cos(pose.yaw), s = Math.sin(pose.yaw);
+  return { x: p.x, z: p.z, nx: e.nx * c + e.nz * s, nz: -e.nx * s + e.nz * c, w: e.w };
+};
 
-/** The floor pose that best maps `from` onto `to` (least squares, pairs in order). */
-function rigid(from: readonly FloorCell[], to: readonly FloorCell[]): FloorPose {
-  let fx = 0, fz = 0, tx = 0, tz = 0;
-  for (let i = 0; i < from.length; i++) { fx += from[i]!.x; fz += from[i]!.z; tx += to[i]!.x; tz += to[i]!.z; }
-  const n = from.length;
-  fx /= n; fz /= n; tx /= n; tz /= n;
-  let dot = 0, cross = 0;
-  for (let i = 0; i < n; i++) {
-    const ax = from[i]!.x - fx, az = from[i]!.z - fz, bx = to[i]!.x - tx, bz = to[i]!.z - tz;
-    dot += bx * ax + bz * az;
-    cross += bx * az - bz * ax;
-  }
-  const yaw = Math.atan2(cross, dot);
-  const c = Math.cos(yaw), s = Math.sin(yaw);
-  return { yaw, tx: tx - (fx * c + fz * s), tz: tz - (-fx * s + fz * c) };
-}
-
-const passes = (fit: { rms: number; inlierShare: number }) => fit.rms <= FUSION_MAX_RMS && fit.inlierShare >= FUSION_MIN_INLIER_SHARE;
-
-/**
- * The 2D ICP of §21.3/§21.4: `source` cells onto the reference from `initial`, pairing the source's outline cells with
- * the reference's outline cells. The RMS and the inlier share are of the outline cells too: a filled footprint turned
- * 29° off still has 78 % of its cells over the reference's (and an RMS of 9 mm, as at the true pose), but only 39 % of
- * its outline (measured on the synthetic turned cabinet; 10° off: 75 %, RMS 22 mm).
- * `previousYaw` is the yaw of the previous aligned frame (the step rule). `keepGuess` false: never keep the guess as is.
- */
-export function alignFloor(source: readonly FloorCell[], reference: FloorReference, initial: FloorPose, options: { previousYaw?: number; keepGuess?: boolean } = {}): FloorAlignment {
-  const previousYaw = options.previousYaw ?? 0;
-  const stepOk = (yaw: number) => Math.abs(wrap(yaw - previousYaw)) <= FUSION_MAX_STEP;
-  if (source.length < FUSION_MIN_CELLS || reference.size < FUSION_MIN_CELLS) {
-    return { pose: initial, rms: Infinity, inlierShare: 0, iterations: 0, accepted: false };
-  }
-  const edge = outlineCells(source);
-  const outline = new FloorReference(outlineCells(reference.cells));
+/** The point-to-line ICP of `edges` onto `reference` from `initial` (yaw and floor translation). */
+function alignEdges(edges: readonly Edge[], reference: EdgeIndex, initial: FloorPose, pivot: { x: number; z: number }): { pose: FloorPose; rms: number | null; iterations: number } {
   let pose = initial;
+  let rms: number | null = null;
   let iterations = 0;
   for (let it = 0; it < FUSION_MAX_ITERATIONS; it++) {
-    const radius = Math.max(FUSION_INLIER_DISTANCE, FUSION_START_RADIUS * FUSION_RADIUS_DECAY ** it);
-    const from: FloorCell[] = [], to: FloorCell[] = [];
-    for (const s of edge) {
-      const p = applyPose(pose, s.x, s.z);
-      const hit = outline.nearest(p.x, p.z, radius);
-      if (hit) { from.push(s); to.push(hit.cell); }
+    const radius = Math.max(FUSION_END_RADIUS, FUSION_START_RADIUS * FUSION_RADIUS_DECAY ** it);
+    const pairs: { p: Edge; q: Edge; w: number }[] = [];
+    // Turned about the product's centre: a direction nothing constrains then keeps the guess's translation.
+    const gx = pivot.x, gz = pivot.z;
+    let gw = 0;
+    for (const e of edges) {
+      const p = moveEdge(pose, e);
+      const q = reference.nearest(p.x, p.z, p.nx, p.nz, radius);
+      if (!q) continue;
+      const w = p.w * q.w;
+      pairs.push({ p, q, w });
+      gw += w;
     }
     iterations = it + 1;
-    if (from.length < 3) break;
-    const next = rigid(from, to);
-    const moved = Math.abs(wrap(next.yaw - pose.yaw)) + Math.hypot(next.tx - pose.tx, next.tz - pose.tz);
-    pose = next;
-    if (radius === FUSION_INLIER_DISTANCE && moved < 1e-5) break;
-  }
-  pose = { ...pose, yaw: wrap(pose.yaw) };
-  const fit = floorFit(edge, outline, pose);
-  if (options.keepGuess ?? true) {
-    // Keep the phone's pose when the grid only moved it within its own noise.
-    let cx = 0, cz = 0;
-    for (const s of source) { cx += s.x; cz += s.z; }
-    cx /= source.length; cz /= source.length;
-    const a = applyPose(pose, cx, cz), b = applyPose(initial, cx, cz);
-    if (Math.abs(wrap(pose.yaw - initial.yaw)) <= FUSION_KEEP_YAW && Math.hypot(a.x - b.x, a.z - b.z) <= FUSION_KEEP_SHIFT && stepOk(initial.yaw)) {
-      const start = floorFit(edge, outline, initial);
-      if (passes(start)) return { pose: initial, ...start, iterations, accepted: true };
+    if (pairs.length < 6 || gw <= 0) break;
+    // Normal equations of Σ w (r + a·dθ + nx·dtx + nz·dtz)², r = n·(p − q), a = nx·(pz − gz) − nz·(px − gx).
+    const A = [0, 0, 0, 0, 0, 0, 0, 0, 0], b = [0, 0, 0];
+    let sum = 0;
+    for (const { p, q, w } of pairs) {
+      const r = q.nx * (p.x - q.x) + q.nz * (p.z - q.z);
+      sum += w * r * r;
+      const row = [q.nx * (p.z - gz) - q.nz * (p.x - gx), q.nx, q.nz];
+      for (let i = 0; i < 3; i++) {
+        b[i]! -= w * row[i]! * r;
+        for (let j = 0; j < 3; j++) A[i * 3 + j]! += w * row[i]! * row[j]!;
+      }
     }
+    rms = Math.sqrt(sum / gw);
+    // Damping keeps a direction nothing constrains (one face seen) where it was.
+    const damp = 1e-2 * gw;
+    A[0]! += damp * 0.1; A[4]! += damp; A[8]! += damp;
+    // The first iterations turn only (about the product's centre): a phone pose is off mostly in yaw, and a wrong pair
+    // while it is far off would otherwise slide it along a face nothing else holds.
+    const step: [number, number, number] | null = it < FUSION_TURN_ONLY_ITERATIONS ? (A[0]! > 0 ? [b[0]! / A[0]!, 0, 0] : null) : solve3(A, b);
+    if (!step) break;
+    const [dyaw, dtx, dtz] = step;
+    const increment = composePose({ yaw: 0, tx: dtx + gx, tz: dtz + gz }, composePose({ yaw: dyaw, tx: 0, tz: 0 }, { yaw: 0, tx: -gx, tz: -gz }));
+    pose = composePose(increment, pose);
+    if (radius === FUSION_END_RADIUS && Math.abs(dyaw) < 1e-6 && Math.hypot(dtx, dtz) < 1e-6) break;
   }
-  return { pose, ...fit, iterations, accepted: passes(fit) && stepOk(pose.yaw) };
+  return { pose: { ...pose, yaw: wrap(pose.yaw) }, rms, iterations };
+}
+
+function solve3(A: readonly number[], b: readonly number[]): [number, number, number] | null {
+  const [a, b1, c, d, e, f, g, h, i] = A as [number, number, number, number, number, number, number, number, number];
+  const det = a * (e * i - f * h) - b1 * (d * i - f * g) + c * (d * h - e * g);
+  if (!Number.isFinite(det) || Math.abs(det) < 1e-18) return null;
+  const x = (b[0]! * (e * i - f * h) - b1 * (b[1]! * i - f * b[2]!) + c * (b[1]! * h - e * b[2]!)) / det;
+  const y = (a * (b[1]! * i - f * b[2]!) - b[0]! * (d * i - f * g) + c * (d * b[2]! - b[1]! * g)) / det;
+  const z = (a * (e * b[2]! - b[1]! * h) - b1 * (d * b[2]! - b[1]! * g) + b[0]! * (d * h - e * g)) / det;
+  return [x, y, z];
+}
+
+// MARK: - The free-space gate
+
+interface Placed { prepared: Prepared; pose: FloorPose }
+
+/** 1 consistent, −1 seen through (a violation), 0 not seen (occluded, outside the view, no depth). */
+function seenAs(target: Prepared, p: FitVec3): number {
+  const hit = project(target.view, p);
+  if (!hit) return 0;
+  const tolerance = Math.max(FUSION_TOLERANCE, FUSION_TOLERANCE_SHARE * hit.z);
+  let beyond = 0, valid = 0;
+  for (let dv = -1; dv <= 1; dv++) for (let du = -1; du <= 1; du++) {
+    const i = (hit.v + dv) * target.view.w + hit.u + du;
+    if (!validDepth(target.frame, i)) continue;
+    valid += 1;
+    const d = target.frame.depth[i]!;
+    if (Math.abs(d - hit.z) <= tolerance) return 1;
+    if (d > hit.z + tolerance) beyond += 1;
+  }
+  return valid >= 5 && beyond === valid ? -1 : 0;
+}
+
+/** Each point (in the reference placement) against the placed frames: consistent if one saw it, else seen through by one. */
+function checkPoints(points: readonly FitVec3[], targets: readonly Placed[]): { consistent: number; violations: number } {
+  let consistent = 0, violations = 0;
+  const back = targets.map((t) => invertPose(t.pose));
+  for (const p of points) {
+    let through = false, seen = false;
+    for (let k = 0; k < targets.length && !seen; k++) {
+      const s = seenAs(targets[k]!.prepared, movePoint(back[k]!, p));
+      if (s === 1) seen = true; else if (s === -1) through = true;
+    }
+    if (seen) consistent += 1; else if (through) violations += 1;
+  }
+  return { consistent, violations };
+}
+
+interface Group {
+  /** The frames placed in this group's placement. */
+  placed: Placed[];
+  edges: EdgeIndex;
 }
 
 /**
- * The frames' product points aligned to the first frame's (§21.4). `pivot` is the locked box centre (x, z), the point a
- * `productYaw` turns about; without it a turned initial guess maps the frame's cell centroid onto the reference's.
- * Throws when there are no frames.
+ * The gate of `members` (their own poses composed with `pose`) against the group: their points in its frames, and (a
+ * stride of) the group's points in theirs.
  */
-export function fuseFrames(frames: readonly FusionFrame[], pivot: { x: number; z: number } | null): Fusion {
+function gate(members: readonly Placed[], pose: FloorPose, group: Group): Omit<FloorAlignment, 'pose' | 'candidate' | 'rms' | 'iterations' | 'accepted'> {
+  const moved = members.map((m) => ({ prepared: m.prepared, pose: composePose(pose, m.pose) }));
+  const forward = moved.flatMap((m) => m.prepared.sample.map((p) => movePoint(m.pose, p)));
+  const own = group.placed.flatMap((g) => g.prepared.sample.map((p) => movePoint(g.pose, p)));
+  const stride = Math.max(1, Math.ceil(own.length / FUSION_REVERSE_POINTS));
+  const reverse = own.filter((_, i) => i % stride === 0);
+  const a = checkPoints(forward, group.placed), b = checkPoints(reverse, moved);
+  const consistent = a.consistent + b.consistent, violations = a.violations + b.violations, tested = forward.length + reverse.length;
+  return { consistent, violations, tested, score: tested > 0 ? (consistent - 4 * violations) / tested : -Infinity, verified: consistent >= FUSION_MIN_CONSISTENT };
+}
+
+const passesVerified = (g: { consistent: number; violations: number; verified: boolean }) =>
+  g.verified && g.violations <= FUSION_MAX_VIOLATION_SHARE * (g.consistent + g.violations);
+
+function insideBox(members: readonly Placed[], pose: FloorPose, box: FusionOptions['box']): boolean {
+  if (!box) return false;
+  let inside = 0, total = 0;
+  for (const m of members) {
+    const p = composePose(pose, m.pose);
+    for (const s of m.prepared.sample) {
+      const q = applyPose(p, s.x, s.z);
+      total += 1;
+      if (Math.hypot(q.x - box.x, q.z - box.z) <= box.radius) inside += 1;
+    }
+  }
+  return total > 0 && inside >= FUSION_BOX_SHARE * total;
+}
+
+interface Start { pose: FloorPose; candidate: FusionCandidate; prior?: boolean }
+
+/**
+ * The best accepted pose of `members` (already placed among themselves) onto `group` from these starts, with the 180°
+ * check. `faceYaw` is the pose the labels imply (null: none); `pivot` the point a flip turns about.
+ */
+function bestPose(members: readonly Placed[], group: Group, starts: readonly Start[], faceYaw: number | null, pivot: { x: number; z: number }, box: FusionOptions['box']): FloorAlignment | null {
+  const edges = members.flatMap((m) => m.prepared.edges.map((e) => moveEdge(m.pose, e)));
+  const tried: FloorAlignment[] = [];
+  const priors = new Set<FloorAlignment>();
+  const run = (start: Start): FloorAlignment => {
+    const icp = alignEdges(edges, group.edges, start.pose, pivot);
+    const refined = gate(members, icp.pose, group);
+    const out = (pose: FloorPose, g: ReturnType<typeof gate>, accepted: boolean): FloorAlignment =>
+      ({ pose, candidate: start.candidate, ...g, rms: icp.rms, iterations: icp.iterations, accepted });
+    if (!start.prior) return out(icp.pose, refined, passesVerified(refined));
+    // The phone's pose stays unless the ICP's is clearly cleaner: the edges of a partial view are coarser than its tracker.
+    const raw = gate(members, start.pose, group);
+    const clear = Math.max(FUSION_CLEARER_MIN, FUSION_CLEARER_SHARE * raw.tested);
+    if (passesVerified(raw) && !(passesVerified(refined) && refined.violations < raw.violations - clear)) return out(start.pose, raw, true);
+    if (passesVerified(refined)) return out(icp.pose, refined, true);
+    // Nothing can check it: the phone's own pose if it is not contradicted and stays in the box.
+    if (!raw.verified && raw.violations <= FUSION_MAX_UNVERIFIED_VIOLATIONS && insideBox(members, start.pose, box)) return out(start.pose, raw, true);
+    return out(icp.pose, refined, false);
+  };
+  const seen: FloorPose[] = [];
+  for (const start of starts) {
+    if (seen.some((pose) => samePose(pose, start.pose))) continue;
+    seen.push(start.pose);
+    const result = run(start);
+    tried.push(result);
+    if (start.prior) priors.add(result);
+  }
+  const accepted = tried.filter((t) => t.accepted);
+  if (accepted.length === 0) return tried.sort((a, b) => b.score - a.score)[0] ?? null;
+  // The phone's own pose (refined) when it passes; else the verified one that overlaps most. The score prefers overlap,
+  // not truth (a 180° frame of a box overlaps the first still best at the identity), so it only breaks ties.
+  const prior = accepted.find((t) => priors.has(t));
+  let best = prior ?? accepted.sort((a, b) => Number(b.verified) - Number(a.verified) || b.score - a.score)[0]!;
+  if (!best.verified) return best;
+  // §21.9: the 180° flip about the pivot, and any other passing candidate more than 90° away. A flip that passes about as
+  // cleanly (violation share within the margin) makes the frame ambiguous: the face label decides, else it is left out.
+  const flips = [run({ pose: composePose(poseAbout(Math.PI, pivot), best.pose), candidate: 'flip' }), ...accepted]
+    .filter((t) => t.accepted && t.verified && Math.abs(wrap(t.pose.yaw - best.pose.yaw)) > Math.PI / 2);
+  const share = (a: FloorAlignment) => a.violations / Math.max(1, a.consistent + a.violations);
+  const rival = flips.sort((a, b) => share(a) - share(b))[0];
+  if (rival && share(rival) <= share(best) + FUSION_FLIP_MARGIN) {
+    if (faceYaw === null) return { ...best, accepted: false, ambiguous: true };
+    const near = (a: FloorAlignment) => Math.abs(wrap(a.pose.yaw - faceYaw));
+    best = near(rival) < near(best) ? rival : best;
+    return { ...best, ambiguous: true };
+  }
+  return best;
+}
+
+const samePose = (a: FloorPose, b: FloorPose) => Math.abs(wrap(a.yaw - b.yaw)) < 1e-6 && Math.hypot(a.tx - b.tx, a.tz - b.tz) < 1e-6;
+
+// MARK: - Labels
+
+const toRad = (deg: number) => (deg * Math.PI) / 180;
+
+/** The product's front direction (R_y angle) a labelled frame implies under its pose: its camera's direction turned back by the label. */
+function frontOf(prepared: Prepared, pose: FloorPose, faceYawDeg: number, centre: { x: number; z: number }): number {
+  const cam = applyPose(pose, prepared.camera.x, prepared.camera.z);
+  return wrap(angleOf(cam.x - centre.x, cam.z - centre.z) - toRad(faceYawDeg));
+}
+
+/** The mean front direction of the labelled placed frames, or null. */
+function meanFront(items: readonly { prepared: Prepared; pose: FloorPose; faceYawDeg?: number }[], centre: { x: number; z: number }): number | null {
+  let x = 0, z = 0;
+  for (const it of items) {
+    if (it.faceYawDeg === undefined) continue;
+    const a = frontOf(it.prepared, it.pose, it.faceYawDeg, centre);
+    x += Math.sin(a); z += Math.cos(a);
+  }
+  return Math.hypot(x, z) > 1e-6 ? Math.atan2(x, z) : null;
+}
+
+// MARK: - The fusion
+
+/**
+ * The frames' product points aligned into the placement of the first usable still (§21.4/§21.9). `pivot` is the locked
+ * box centre (x, z), the point a `productYaw` turns about; without it, the reference still's points' centre. Throws when
+ * there are no frames.
+ */
+export function fuseFrames(frames: readonly FusionFrame[], pivot: { x: number; z: number } | null, options: FusionOptions = {}): Fusion {
   if (frames.length === 0) throw new Error('No frames');
   const world = frames.map((f) => backProject(f.frame));
   const floor = floorHeight(world.flat());
-  const products = frames.map((f, i) => isolateProduct(world[i]!, floor, cameraPose(f.frame.transform)));
-  const cells = products.map(floorCells);
-  const yaw0 = frames[0]!.productYaw ?? 0;
-  const reference = new FloorReference(cells[0]!);
-  const cameraOf = (i: number, pose: FloorPose) => movePoint(pose, cameraPose(frames[i]!.frame.transform).position);
-  const aligned: FusedFrame[] = [];
+  const prepared = frames.map((f) => prepare(f.frame, floor));
+  const epochOf = (i: number) => frames[i]!.turnEpoch ?? 0;
   const dropped: Fusion['dropped'] = [];
-  if (cells[0]!.length < FUSION_MIN_CELLS) dropped.push({ position: 0, alignment: null });
-  else aligned.push({ position: 0, pose: IDENTITY_POSE, points: products[0]!, camera: cameraOf(0, IDENTITY_POSE), alignment: null });
-  let previousYaw = 0;
-  for (let i = 1; i < frames.length; i++) {
-    if (aligned.length === 0 || cells[i]!.length < FUSION_MIN_CELLS) { dropped.push({ position: i, alignment: null }); continue; }
-    const productYaw = frames[i]!.productYaw;
-    // Without a productYaw (the phone lost the turn) the guess is the previous aligned frame's pose (§21.3's start).
-    let initial = aligned[aligned.length - 1]!.pose;
-    if (productYaw !== undefined) initial = IDENTITY_POSE;
-    if (productYaw !== undefined && productYaw !== yaw0) {
-      const yaw = wrap(-(productYaw - yaw0));
-      const c = Math.cos(yaw), s = Math.sin(yaw);
-      if (pivot) initial = { yaw, tx: pivot.x - (pivot.x * c + pivot.z * s), tz: pivot.z - (-pivot.x * s + pivot.z * c) };
-      else {
-        let x = 0, z = 0;
-        for (const cell of cells[i]!) { x += cell.x; z += cell.z; }
-        x /= cells[i]!.length; z /= cells[i]!.length;
-        const r = reference.centroid();
-        initial = { yaw, tx: r.x - (x * c + z * s), tz: r.z - (-x * s + z * c) };
+  const epochs: number[] = [];
+  for (let i = 0; i < frames.length; i++) if (!epochs.includes(epochOf(i))) epochs.push(epochOf(i));
+
+  interface EpochResult { epoch: number; items: { position: number; pose: FloorPose; alignment: FloorAlignment | null }[]; group: Group; centre: { x: number; z: number } }
+  const centreOf = (p: Prepared) => {
+    let x = 0, z = 0;
+    for (const s of p.sample) { x += s.x; z += s.z; }
+    return { x: x / (p.sample.length || 1), z: z / (p.sample.length || 1) };
+  };
+
+  const results: EpochResult[] = [];
+  for (const epoch of epochs) {
+    const positions = frames.map((_, i) => i).filter((i) => epochOf(i) === epoch);
+    const usable = positions.filter((i) => prepared[i]!.sample.length >= FUSION_MIN_POINTS);
+    for (const i of positions) if (!usable.includes(i)) dropped.push({ position: i, epoch, reason: 'points', alignment: null });
+    if (usable.length === 0) continue;
+    const ref = usable[0]!;
+    const centre = pivot ?? centreOf(prepared[ref]!);
+    // The phone's map of the reference still's product into frame i: R(yaw)·(p − c) + c + shift, relative to the reference.
+    const phoneOf = (i: number): FloorPose | null => {
+      const f = frames[i]!, r = frames[ref]!;
+      if (f.productYaw === undefined && f.productShift === undefined) return null;
+      const of = (g: FusionFrame) => composePose({ yaw: 0, tx: g.productShift?.[0] ?? 0, tz: g.productShift?.[1] ?? 0 }, poseAbout(g.productYaw ?? 0, centre));
+      return composePose(of(r), invertPose(of(f)));
+    };
+    const group: Group = { placed: [{ prepared: prepared[ref]!, pose: IDENTITY_POSE }], edges: new EdgeIndex() };
+    group.edges.add(prepared[ref]!.edges);
+    const items: EpochResult['items'] = [{ position: ref, pose: IDENTITY_POSE, alignment: null }];
+    const labelled = () => items.map((it) => ({ prepared: prepared[it.position]!, pose: it.pose, faceYawDeg: frames[it.position]!.faceYawDeg }));
+    for (const i of usable.slice(1)) {
+      const phone = phoneOf(i);
+      const previous = items[items.length - 1]!.pose;
+      const front = meanFront(labelled(), centre);
+      const face = frames[i]!.faceYawDeg;
+      let faceYaw: number | null = null;
+      const starts: Start[] = [];
+      if (phone) starts.push({ pose: phone, candidate: 'phone', prior: true });
+      starts.push({ pose: IDENTITY_POSE, candidate: 'identity', prior: !phone });
+      starts.push({ pose: previous, candidate: 'previous' });
+      if (front !== null && face !== undefined) {
+        // The yaw that puts this camera at the label's angle from the front.
+        const own = angleOf(prepared[i]!.camera.x - centre.x, prepared[i]!.camera.z - centre.z);
+        faceYaw = wrap(front + toRad(face) - own);
+        starts.push({ pose: poseAbout(faceYaw, centre), candidate: 'face' });
+      }
+      const member: Placed[] = [{ prepared: prepared[i]!, pose: IDENTITY_POSE }];
+      const alignment = bestPose(member, group, starts, faceYaw, centre, options.box);
+      if (!alignment || !alignment.accepted) {
+        dropped.push({ position: i, epoch, reason: alignment?.ambiguous ? 'ambiguous' : 'gate', alignment });
+        continue;
+      }
+      group.placed.push({ prepared: prepared[i]!, pose: alignment.pose });
+      group.edges.add(prepared[i]!.edges.map((e) => moveEdge(alignment.pose, e)));
+      items.push({ position: i, pose: alignment.pose, alignment });
+    }
+    results.push({ epoch, items, group, centre });
+  }
+
+  // §21.9: the epochs joined to the first one that has frames.
+  const aligned: FusedFrame[] = [];
+  const place = (position: number, epoch: number, pose: FloorPose, alignment: FloorAlignment | null) => {
+    const p = prepared[position]!;
+    aligned.push({ position, epoch, pose, points: p.points.map((q) => movePoint(pose, q)), camera: movePoint(pose, p.camera), alignment });
+  };
+  const base = results[0];
+  if (base) {
+    for (const it of base.items) place(it.position, base.epoch, it.pose, it.alignment);
+    const joined: Group = { placed: [...base.group.placed], edges: new EdgeIndex() };
+    joined.edges.add(base.group.edges.edges);
+    const joinedLabels = () => aligned.map((a) => ({ prepared: prepared[a.position]!, pose: a.pose, faceYawDeg: frames[a.position]!.faceYawDeg }));
+    for (const result of results.slice(1)) {
+      const members = result.group.placed;
+      const baseFront = meanFront(joinedLabels(), base.centre);
+      const ownFront = meanFront(result.items.map((it) => ({ prepared: prepared[it.position]!, pose: it.pose, faceYawDeg: frames[it.position]!.faceYawDeg })), result.centre);
+      const starts: Start[] = [{ pose: IDENTITY_POSE, candidate: 'identity' }];
+      let faceYaw: number | null = null;
+      if (baseFront !== null && ownFront !== null) {
+        faceYaw = wrap(baseFront - ownFront);
+        for (const off of [0, -20, 20]) starts.push({ pose: poseAbout(faceYaw + toRad(off), result.centre), candidate: 'face' });
+      }
+      const join = bestPose(members, joined, starts, faceYaw, base.centre, null);
+      if (!join || !join.accepted || !join.verified) {
+        for (const it of result.items) dropped.push({ position: it.position, epoch: result.epoch, reason: 'epoch', alignment: join });
+        continue;
+      }
+      for (const it of result.items) {
+        const pose = composePose(join.pose, it.pose);
+        place(it.position, result.epoch, pose, it.alignment ?? join);
+        joined.placed.push({ prepared: prepared[it.position]!, pose });
+        joined.edges.add(prepared[it.position]!.edges.map((e) => moveEdge(pose, e)));
       }
     }
-    const alignment = alignFloor(cells[i]!, reference, initial, { previousYaw });
-    if (!alignment.accepted) { dropped.push({ position: i, alignment }); continue; }
-    const pose = alignment.pose;
-    reference.add(cells[i]!.map((cell) => applyPose(pose, cell.x, cell.z)));
-    aligned.push({ position: i, pose, points: products[i]!.map((p) => movePoint(pose, p)), camera: cameraOf(i, pose), alignment });
-    previousYaw = pose.yaw;
   }
+  aligned.sort((a, b) => a.position - b.position);
+  dropped.sort((a, b) => a.position - b.position);
   return { floor, aligned, dropped };
 }
+

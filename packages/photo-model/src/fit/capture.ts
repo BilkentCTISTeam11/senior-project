@@ -30,11 +30,17 @@ export const CAPTURE_FACES = ['front', 'back', 'left', 'right', 'top', 'unknown'
 export const CAPTURE_VIEW_TARGETS = ['front', 'side', 'three_quarter', 'seat_top', 'top'] as const;
 export const CAPTURE_CLOSEUP_TARGETS = ['closeup_joint', 'closeup_foot', 'closeup_detail'] as const;
 export const CAPTURE_TARGETS = [...CAPTURE_VIEW_TARGETS, ...CAPTURE_CLOSEUP_TARGETS, 'manual'] as const;
+/**
+ * OC-12 §21.9: how the vendor chose to shoot (§21.3): walking round a product that stays, turning the product in front
+ * of a phone that stays, or both (the phone's default). Optional on the manifest; absent in older manifests.
+ */
+export const CAPTURE_MODES = ['walk', 'turn', 'both'] as const;
 
 export type CaptureTemplateId = (typeof CAPTURE_TEMPLATES)[number];
 export type CaptureSide = (typeof CAPTURE_SIDES)[number];
 export type CaptureFace = (typeof CAPTURE_FACES)[number];
 export type CaptureTarget = (typeof CAPTURE_TARGETS)[number];
+export type CaptureMode = (typeof CAPTURE_MODES)[number];
 export type CapturePlannedTarget = Exclude<CaptureTarget, 'manual'>;
 export interface CaptureSize { width: number; depth: number; height: number }
 
@@ -73,11 +79,22 @@ export interface CaptureFrame {
   /** §21.2, optional: the AI's confidence of `face`, 0–1; only with `face` (absent when the label is the phone's own). */
   faceConfidence?: number;
   /**
-   * §21.3/§21.4, optional: the phone's turn-mode estimate of the product's yaw at this still (radians, finite), in the
-   * world frame, right-handed about +y through the locked box centre (the same sense as `box.yaw`): a product point p of
-   * the first still is at R_y(productYaw − productYaw₀)·(p − c) + c in this one.
+   * §21.3/§21.4/§21.9, optional: the phone's turn-mode estimate of the product's yaw at this still (radians, finite), in
+   * the world frame, right-handed about +y through the locked box centre c (the same sense as `box.yaw`), relative to the
+   * first still of its `turnEpoch`.
    */
   productYaw?: number;
+  /**
+   * §21.9, optional: the turn tracker's epoch (an integer ≥ 0). A new epoch starts whenever the phone's turn tracker
+   * restarts its reference (a retry, a new tap, a re-measure, a resume, an append). Absent: epoch 0.
+   */
+  turnEpoch?: number;
+  /**
+   * §21.9, optional: the phone's floor-plane shift of the product `[x, z]` (metres, finite) relative to the first still
+   * of its epoch, in the convention of `productYaw`: a product point p of that still is at
+   * R_y(productYaw)·(p − c) + c + (x, 0, z) in this one. Absent: no shift known.
+   */
+  productShift?: [number, number];
 }
 
 export interface CaptureBox { centre: [number, number, number]; size: CaptureSize; yaw: number; floorY: number }
@@ -96,6 +113,8 @@ export interface CaptureManifest {
   notShot: CapturePlannedTarget[];
   box: CaptureBox | null;
   frames: CaptureFrame[];
+  /** §21.9, optional: the vendor's shooting mode (absent in older manifests, and then omitted here). */
+  captureMode?: CaptureMode;
 }
 
 const MAX_DEPTH_EDGE = 4096;
@@ -198,6 +217,10 @@ function frameOf(value: unknown, position: number): CaptureFrame | null {
   if (has(value, 'face') && !oneOf(CAPTURE_FACES, value.face)) return null;
   if (has(value, 'faceConfidence') && (!has(value, 'face') || !isFiniteNumber(value.faceConfidence) || value.faceConfidence < 0 || value.faceConfidence > 1)) return null;
   if (has(value, 'productYaw') && !isFiniteNumber(value.productYaw)) return null;
+  // §21.9: the turn tracker's epoch and the product's floor shift. Absent keys stay absent; null is refused.
+  if (has(value, 'turnEpoch') && !(Number.isInteger(value.turnEpoch) && (value.turnEpoch as number) >= 0)) return null;
+  const productShift = has(value, 'productShift') ? numbers(value.productShift, 2) : undefined;
+  if (productShift === null) return null;
   return {
     index: position, segment: segment as number, role, target, part,
     image: { file: image.file, width: image.width, height: image.height, source: image.source },
@@ -205,6 +228,8 @@ function frameOf(value: unknown, position: number): CaptureFrame | null {
     ...(has(value, 'face') ? { face: value.face as CaptureFace } : {}),
     ...(has(value, 'faceConfidence') ? { faceConfidence: value.faceConfidence as number } : {}),
     ...(has(value, 'productYaw') ? { productYaw: value.productYaw as number } : {}),
+    ...(has(value, 'turnEpoch') ? { turnEpoch: value.turnEpoch as number } : {}),
+    ...(productShift ? { productShift: [productShift[0]!, productShift[1]!] as [number, number] } : {}),
   };
 }
 
@@ -235,9 +260,12 @@ export function captureManifestOf(value: unknown): CaptureManifest | null {
   if (!Array.isArray(frames) || frames.length < 1 || frames.length > CAPTURE_MAX_FRAMES) return null;
   const parsed = frames.map(frameOf);
   if (parsed.some((frame) => frame === null)) return null;
+  // §21.9, optional: absent stays absent; a present key must be one of the modes (null refused).
+  if (has(value, 'captureMode') && !oneOf(CAPTURE_MODES, value.captureMode)) return null;
   return {
     schemaVersion: 2, captureId, createdAt, templateId, device: { model: device.model }, declared, againstWall, bottomVisible,
     materialHints, declaredUnseen, notShot, box, frames: parsed as CaptureFrame[],
+    ...(has(value, 'captureMode') ? { captureMode: value.captureMode as CaptureMode } : {}),
   };
 }
 

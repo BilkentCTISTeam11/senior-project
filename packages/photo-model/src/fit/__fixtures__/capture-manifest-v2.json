@@ -1,5 +1,6 @@
 {
   "schemaVersion": 2,
+  "captureMode": "both",
   "captureId": "0b5c7a2e-3f41-4d6b-9a8e-1c2d3e4f5a6b",
   "createdAt": "2026-11-26T12:00:00.123Z",
   "templateId": "cantilever_chair",
@@ -81,7 +82,9 @@
       "auto": false,
       "face": "left",
       "faceConfidence": 0.74,
-      "productYaw": 0.42
+      "productYaw": 0.42,
+      "turnEpoch": 0,
+      "productShift": [0.03, -0.02]
     }
   ]
 }

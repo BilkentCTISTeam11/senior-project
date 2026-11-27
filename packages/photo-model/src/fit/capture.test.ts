@@ -47,18 +47,30 @@ describe('parseCaptureManifest (manifest v2, §12.3)', () => {
     expect(captureManifestOf({ ...base, frames: tooMany })).toBeNull();
   });
 
-  it('§21.2/§21.4: face, faceConfidence and productYaw are optional; an older manifest without them reads unchanged', () => {
-    const older = clone(valid) as unknown as { frames: Record<string, unknown>[] };
-    for (const frame of older.frames) { delete frame.face; delete frame.faceConfidence; delete frame.productYaw; }
+  it('§21.2/§21.4/§21.9: face, faceConfidence, productYaw, turnEpoch, productShift and captureMode are optional; an older manifest without them reads unchanged', () => {
+    const older = clone(valid) as unknown as { captureMode?: unknown; frames: Record<string, unknown>[] };
+    delete older.captureMode;
+    for (const frame of older.frames) { delete frame.face; delete frame.faceConfidence; delete frame.productYaw; delete frame.turnEpoch; delete frame.productShift; }
     const parsed = captureManifestOf(older);
     expect(parsed).toEqual(older);
-    for (const frame of parsed!.frames) for (const key of ['face', 'faceConfidence', 'productYaw']) expect(frame).not.toHaveProperty(key);
+    expect(parsed).not.toHaveProperty('captureMode');
+    for (const frame of parsed!.frames) for (const key of ['face', 'faceConfidence', 'productYaw', 'turnEpoch', 'productShift']) expect(frame).not.toHaveProperty(key);
     // A label without the AI's confidence (the phone's own estimate), unknown, and any finite yaw are read.
     const own = clone(valid) as unknown as { frames: Record<string, unknown>[] };
     Object.assign(own.frames[0]!, { face: 'unknown', productYaw: -7.5 });
     delete own.frames[2]!.faceConfidence;
     expect(captureManifestOf(own)?.frames[0]).toMatchObject({ face: 'unknown', productYaw: -7.5 });
     expect(captureManifestOf(own)?.frames[2]).not.toHaveProperty('faceConfidence');
+  });
+
+  it('§21.9: the shared fixture carries captureMode, turnEpoch and productShift; each mode and any epoch ≥ 0 and finite shift are read', () => {
+    const parsed = captureManifestOf(clone(valid));
+    expect(parsed?.captureMode).toBe('both');
+    expect(parsed?.frames[2]).toMatchObject({ productYaw: 0.42, turnEpoch: 0, productShift: [0.03, -0.02] });
+    for (const mode of ['walk', 'turn', 'both'] as const) expect(captureManifestOf({ ...clone(valid), captureMode: mode })?.captureMode).toBe(mode);
+    const other = clone(valid) as unknown as { frames: Record<string, unknown>[] };
+    Object.assign(other.frames[0]!, { turnEpoch: 7, productShift: [-1.5, 2.25] });
+    expect(captureManifestOf(other)?.frames[0]).toMatchObject({ turnEpoch: 7, productShift: [-1.5, 2.25] });
   });
 
   it.each((invalid as Case[]).map((c) => [c.name, c] as const))('rejects %s', (_name, c) => {

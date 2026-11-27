@@ -24,10 +24,10 @@ import { CAPTURE_SUBMISSION_PURGE, CaptureSubmissionService, SUBMISSION_RETENTIO
 
 /** The shared manifest v2 fixture: frames 0 (depth + confidence, 256 × 192) and 2 (depth only), frame 1 a close-up without depth. */
 const MANIFEST = readFileSync(resolve(__dirname, '../../../../packages/photo-model/src/fit/__fixtures__/capture-manifest-v2.json'), 'utf8');
-/** §21.4: the same manifest as an older phone writes it (no face, faceConfidence or productYaw on any frame). */
+/** §21.4/§21.9: the same manifest as an older phone writes it (no captureMode; no face, faceConfidence, productYaw, turnEpoch or productShift on any frame). */
 const MANIFEST_OLDER = JSON.stringify({
-  ...(JSON.parse(MANIFEST) as Record<string, unknown>),
-  frames: (JSON.parse(MANIFEST) as { frames: Record<string, unknown>[] }).frames.map(({ face: _f, faceConfidence: _c, productYaw: _y, ...frame }) => frame),
+  ...(({ captureMode: _m, ...rest }) => rest)(JSON.parse(MANIFEST) as Record<string, unknown>),
+  frames: (JSON.parse(MANIFEST) as { frames: Record<string, unknown>[] }).frames.map(({ face: _f, faceConfidence: _c, productYaw: _y, turnEpoch: _e, productShift: _s, ...frame }) => frame),
 });
 const W = 256, H = 192;
 /** A flat wall 1 m in front of the camera: depth everywhere. The wall is taken for the product and fits no chair (§12.4). */

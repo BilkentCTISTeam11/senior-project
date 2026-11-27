@@ -78,7 +78,7 @@ export function turnBoxes(boxes: readonly SceneBox[], angle: number, pivot: { x:
 }
 
 /** The optional v3 fields of one frame (§21.2–21.4). */
-export type FrameFields = Pick<CaptureFrame, 'face' | 'faceConfidence' | 'productYaw'>;
+export type FrameFields = Pick<CaptureFrame, 'face' | 'faceConfidence' | 'productYaw' | 'turnEpoch' | 'productShift'>;
 
 /** A manifest v2 with one view frame per eye (all looking at `target`), and its depth files. */
 export function syntheticCapture(options: {
@@ -96,6 +96,8 @@ export function syntheticCapture(options: {
   /** §21.2–21.4: the optional v3 fields of each frame. */
   fields?: readonly (FrameFields | undefined)[];
   box?: CaptureBox | null;
+  /** §21.9: the manifest's optional `captureMode`. */
+  captureMode?: CaptureManifest['captureMode'];
   /** 2: ARKit's 256 × 192 depth instead of 128 × 96. */
   depthScale?: number;
 }): SyntheticCapture {
@@ -119,6 +121,7 @@ export function syntheticCapture(options: {
     templateId: options.templateId ?? 'box_cabinet', device: { model: 'iPhone15,3' }, declared: options.declared,
     againstWall: false, bottomVisible: options.bottomVisible ?? false, materialHints: {}, declaredUnseen: options.declaredUnseen ?? [],
     notShot: [], box: options.box ?? null, frames,
+    ...(options.captureMode ? { captureMode: options.captureMode } : {}),
   };
   return { manifest, files };
 }

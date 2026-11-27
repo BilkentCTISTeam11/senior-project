@@ -1546,3 +1546,119 @@ Nothing paid was run: every test uses a fake model transport or synthetic depth.
 - **No turn detection.** A turned product with no `productYaw` at all is read as a walk and smears, as in test 3.
   Detecting that from labels that contradict the cameras is not built.
 - **No real data yet.** No real capture or paid call has been run. The phone's parsers must follow the rules above.
+
+### 21.9 Review fixes (server, 2026-11-27)
+
+Nothing paid was run. The numbers are synthetic: 256 × 192 depth of a cabinet (0.8 × 0.4 × 0.9 m) and a bergère.
+Where this section and §21.8 differ, this section wins.
+
+**The shared contract.** The phone writes exactly this; `capture.ts` reads it. In
+`capture-manifest-v2.json`, frame 2 carries both new frame keys and `captureMode` is `both`. There are 12 new invalid
+cases.
+- `captureMode` (top level, optional): `"walk" | "turn" | "both"`. Absent stays absent; `null`, other strings and other
+  casings are refused.
+- `turnEpoch` (frame, optional): an integer ≥ 0. A new epoch starts whenever the phone's turn tracker restarts its
+  reference: a retry, a new tap, a re-measure, a resume or an append. Absent means epoch 0 (the d5b6d433 phones). Negative,
+  fractional, string and `null` values are refused.
+- `productShift` (frame, optional): `[x, z]` in metres, two finite numbers. It is relative to the first still of the
+  epoch. A product point p of that still is at R_y(productYaw)·(p − c) + c + (x, 0, z) in this still, where c is the box
+  centre. A key that is present must be valid.
+- `productYaw` is now relative to the first still of its epoch. The server does not assume the first value is 0: it
+  takes each frame relative to the first usable still of its epoch.
+- There are no rules across fields. Older manifests read as before. The manifest is not part of the OpenAPI, so nothing
+  was regenerated.
+
+**When a capture is fused (finding 2).**
+- `walk` never fuses.
+- `turn` always fuses.
+- `both`, or no mode, fuses only on a real turn. A real turn means that in some epoch a used frame's `productYaw` is
+  ≥ 5° from the epoch's first, or its `productShift` is ≥ 5 cm from the first's.
+- Otherwise the untouched `productCloud` path runs, and every frame counts as aligned.
+- Tests: a walk with `productYaw` 0 on frame 0 returns a run that `toEqual`s the run without the field, both with the
+  mode absent and with `both`. Yaws under 5° are not a turn. `walk` with real yaws is not fused. A walk read in `turn`
+  mode aligns on the identity, all 4 frames within 1 cm.
+
+**The fusion (`fusion.ts`, rewritten; finding 1).** Three causes were measured.
+- **Isolation.** The 2 cm voxel fill cut each top seen at a grazing angle, because its depth rows lie 2.7–4.4 cm apart.
+  At h 1.3 m, d 1.4 m only 8 cm of the 40 cm top was kept.
+  - Fix: each frame's product is now the set of pixels connected to the pixel nearest the image centre, with a step of
+    at most max(4 cm, 3 % of depth).
+  - The fused cloud is no longer isolated a second time.
+- **The ICP.** Pairing outline-cell centroids drifted 20–60 mm even from the exact pose. It is now a floor-plane
+  point-to-line ICP on edges only:
+  - the floor lines of vertical faces, with their outward normal (turned towards the camera);
+  - the silhouette rims of horizontal faces, used only where the next depth row is ≤ 1.5 cm away.
+  - Pairs must face the same way (within 37°).
+  - The first 8 iterations solve the yaw only, about the product's centre. Without this, a wrong early pair slid a frame
+    up to 2 cm along a face that nothing else holds.
+  - Damping keeps unconstrained directions where they started.
+- **The gate.** It now checks free space instead of outline overlap. Each frame's points (2 cm voxels) are looked up in
+  the depth maps of the frames already aligned, and theirs in its map (3 × 3 pixels, tolerance max(3 cm, 1.5 % of
+  depth)).
+  - Seen within the tolerance counts as consistent. Seen through counts as a violation. Hidden or outside the view is
+    not counted.
+  - A pose is accepted with ≥ 40 consistent points and ≤ 8 % violations.
+  - A pose that nothing can check is accepted only if it is the phone's own pose (`productYaw`/`productShift`, else the
+    identity), has ≤ 5 violations, and has ≥ 90 % of its points within the box's half-diagonal + 10 cm.
+
+Measured gate counts for the 70° frame against the first, as consistent / violations / tested:
+
+| Phone | True pose | +8° | +30° | Flip | Bench | Stool | Bed elsewhere |
+|---|---|---|---|---|---|---|---|
+| 0.9 m, 1.2 m | 3050/0/4086 | 1441/872 | 648/1553 | 144/0 | 216/2173/4933 | 31/1063/2733 | 0/0 (box check drops it) |
+| 1.3 m, 1.4 m | 3817/0/4846 | 2339/857 | 1486/1620 | 1196/0 | 268/3226/5917 | 31/1383/2893 | 0/0 |
+| 1.6 m, 1.8 m | 4586/0/5503 | 2825/966 | 1827/1759 | 1473/0 | 383/3469/6581 | 22/2214/3811 | 0/0 |
+
+**Candidates.** Each frame tries the phone's pose, the identity (always), the previous aligned frame's pose and the pose
+from its face label. Each is refined by the ICP.
+- The phone's pose is kept while it passes the gate, unless the ICP's pose has clearly fewer violations (more than
+  max(3, 0.5 % of tested)).
+- Otherwise the passing candidate with the most overlap wins. Overlap only breaks ties, because it favours overlap over
+  truth.
+
+**The grid test.**
+- Phone heights 0.9, 1.1, 1.3 and 1.6 m; distances 0.9, 1.2, 1.4 and 1.8 m; turn sets 0/70/150/230, 0/90/180/270 and
+  30° steps. That is 48 `it.each` cells, each run with exact `productYaw` and with ±8° noise, with the labels a v3 phone
+  writes.
+- Every frame aligns in every cell. Before the fix, 24 of 96 cell runs aligned. The worst case is a 0.6° yaw error and
+  a 15 mm corner miss (`fusion.test.ts`).
+- At 0.9 m with 90° steps, no two views share a surface. Those frames pass only because the phone's pose is not
+  contradicted.
+
+**Epochs (finding 3).**
+- Each epoch is aligned on its own first usable still, with guesses relative to that still.
+- The epochs are then joined to the first epoch by the same ICP and gate, run over all their frames. The joins start from
+  the identity and from the face labels' pose ±20°.
+- A join must be verified. An epoch that does not join is left out (`reason: 'epoch'`).
+- Tests:
+  - A cabinet and a bergère resumed after a 150° turn: all frames align (< 2°, < 2 cm), and the result is done.
+  - A bergère whose second epoch has no labels: only frames 3 and 4 are dropped (`epoch`); the result is done with 3
+    aligned.
+  - A bergère slid by up to 25 cm with `productShift` aligns.
+
+**The 180° flip (finding 4, server part).**
+- After choosing a pose, the frame is tested against the pose turned 180°, and against any other passing candidate more
+  than 90° away.
+- If one of those passes with a violation share within 2 points of the chosen pose's, the frame is ambiguous. The AI
+  face label decides: the candidate nearer the label's pose wins. A frame without a trusted label is dropped
+  (`ambiguous`).
+- The face yaw comes from the frame's `face` mapped by `FACE_YAW_DEG` (confidence ≥ 0.6, sharpness ≥ 100). The manifest
+  has no `faceYawDeg`.
+- Test: the cabinet turned 0/90/180/270 aligns correctly with labels. Without labels, frames 1–3 are dropped as
+  `ambiguous`.
+
+**Other changes.**
+- The comment in `product-capture-ai.service.ts` now says "1600 each + 2000" instead of "+ 1500".
+- The route spec's older manifest also strips `captureMode`, `turnEpoch` and `productShift`.
+- The test "70° steps without productYaw do not align" now holds only without labels. With labels, the face candidate
+  aligns them.
+
+**Time.** A 12-frame fused skeleton run takes 0.56–0.93 s (synthetic, M-series laptop). The old fusion was not timed.
+
+**Not met / gaps.**
+- A 180°-symmetric product with no trusted label loses its turned frames. This follows the brief, but such a capture
+  can now fail at measured.
+- The face yaw has 90° steps, because the manifest has no `faceYawDeg`.
+- The box-circle check assumes the product stays near the locked box. A product slid out of it, with nothing to check
+  its pose, is dropped.
+- No real or noisy depth has been tried; every threshold was set on exact synthetic depth.

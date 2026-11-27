@@ -47,7 +47,7 @@ export interface CaptureAiResponse {
 
 const usdOf = (microUsd: bigint) => Number(microUsd) / 1_000_000;
 
-/** The reserved upper bound of a call with this many stills (USD): (stills × 1600 + 1500) input tokens and 300 output. */
+/** The reserved upper bound of a call with this many stills (USD): (stills × CAPTURE_AI_IMAGE_TOKEN_BOUND + CAPTURE_AI_TEXT_TOKEN_BOUND, i.e. 1600 each + 2000) input tokens and 300 output. */
 export function captureAiBoundUsd(images: number): number {
   return usdOf(aiCostMicroUsd(CAPTURE_AI_MODEL, { inputTokens: images * CAPTURE_AI_IMAGE_TOKEN_BOUND + CAPTURE_AI_TEXT_TOKEN_BOUND, outputTokens: 300, cacheReadTokens: 0, cacheWriteTokens: 0 }));
 }

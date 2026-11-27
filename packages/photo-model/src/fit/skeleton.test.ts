@@ -135,6 +135,37 @@ describe('OC-12 §21.4: a v3 manifest (face labels) on a walk around the product
     expect(run.result.unseen).toContain('right');
   });
 
+  it('§21.9 finding 2: a walk in both mode (absent or explicit) with productYaw 0 on the first still is not fused: the same run as without the field', () => {
+    const plain = walk(labels.map((l) => ({ ...l })));
+    const before = skeletonResultOf(plain.manifest, bytesOf(plain.files));
+    expect(before.result.stage).toBe('done');
+    for (const captureMode of [undefined, 'both'] as const) {
+      const capture = walk(labels.map((l, i) => ({ ...l, ...(i === 0 ? { productYaw: 0 } : {}) })));
+      const manifest = captureMode ? { ...capture.manifest, captureMode } : capture.manifest;
+      const run = skeletonResultOf(manifest, bytesOf(capture.files));
+      expect(run.fusion).toBeUndefined();
+      expect(run).toEqual(before);
+    }
+  });
+
+  it('§21.9 finding 2: a turn under 5° in both mode is no turn (not fused); walk mode never fuses, whatever the yaws', () => {
+    const plain = walk(labels.map((l) => ({ ...l })));
+    const before = skeletonResultOf(plain.manifest, bytesOf(plain.files));
+    const small = walk(labels.map((l, i) => ({ ...l, productYaw: [0, 0.03, -0.04, 0.08][i]!, productShift: [0, 0] as [number, number] })));
+    expect(skeletonResultOf({ ...small.manifest, captureMode: 'both' }, bytesOf(small.files))).toEqual(before);
+    const turned = walk(labels.map((l, i) => ({ ...l, productYaw: [0, 0.5, 1, 1.5][i]! })));
+    expect(skeletonResultOf({ ...turned.manifest, captureMode: 'walk' }, bytesOf(turned.files))).toEqual(before);
+  });
+
+  it('§21.9 finding 2: turn mode always fuses; a walk read as a turn still aligns on the identity (ARKit) pose', () => {
+    const capture = walk(labels.map((l, i) => ({ ...l, ...(i === 0 ? { productYaw: 0 } : {}) })));
+    const run = skeletonResultOf({ ...capture.manifest, captureMode: 'turn' }, bytesOf(capture.files));
+    console.info(`[skeleton] walk in turn mode: ${JSON.stringify(run.result)} ${JSON.stringify(run.fusion?.aligned.map((a) => [a.position, a.alignment?.candidate, a.alignment?.verified]))}`);
+    expect(run.fusion).toBeDefined();
+    expect(run.result).toMatchObject({ stage: 'done', alignedFrames: 4, droppedFrames: 0 });
+    for (const a of run.fusion!.aligned) expect(Math.abs(a.pose.yaw) + Math.hypot(a.pose.tx, a.pose.tz)).toBeLessThan(0.01);
+  });
+
   it('estimatedSides: right not in the cloud but a sharp still labelled right at ≥ 0.6 → seen, geometry estimated', () => {
     const capture = walk([...labels.map((l) => ({ ...l })), { face: 'right', faceConfidence: 0.8 }]);
     const add = (confidence: number, sharpness = 150) => {
