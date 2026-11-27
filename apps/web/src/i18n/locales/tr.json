@@ -5249,6 +5249,7 @@
           "body": "Duvar lambrisi ve boiserie."
         }
       },
+      "start": "Başla",
       "soon": "Yakında",
       "estimateHint": "Tahmini aralık gösterilir",
       "mine": "Tasarımımdaki özel işler",
@@ -8814,7 +8815,7 @@
         "stairwellGuard": "Üst kat boşluğunda korkuluk",
         "columnNeedsGap": "Kolon için kollar arası boşluğu artırın (en az 11 cm).",
         "noGap": "Kollar arasında boşluk yok",
-        "soon": "yakında",
+      "soon": "yakında",
         "presets": "Hazır örnekler",
         "undo": "Geri al",
         "presetApplied": "Örnek uygulandı: {{name}}",

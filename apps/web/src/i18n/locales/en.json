@@ -5256,6 +5256,7 @@
           "body": "Wall wainscot and boiserie."
         }
       },
+      "start": "Start",
       "soon": "Coming soon",
       "estimateHint": "An estimated range is shown",
       "mine": "Custom work in my design",
@@ -8821,7 +8822,7 @@
         "stairwellGuard": "Guard rail around the upper stairwell",
         "columnNeedsGap": "Increase the gap between flights to add a column (at least 11 cm).",
         "noGap": "No gap between flights",
-        "soon": "soon",
+      "soon": "soon",
         "presets": "Ready examples",
         "undo": "Undo",
         "presetApplied": "Example applied: {{name}}",

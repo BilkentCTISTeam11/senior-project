@@ -15,6 +15,7 @@ import { STORAGE_LINE_SLUG } from './kitchen';
 import { PRESS } from './KitchenControls';
 import { availablePresets, presetOfRun, STORAGE_PRESETS, type StorageFamily } from './storage';
 import { Sheet } from './sheets/Sheet';
+import { HubPicture } from './StoragePictures';
 
 const ART: Record<CustomDesignArt, LucideIcon> = {
   kitchen: ChefHat,
@@ -102,7 +103,13 @@ export function CustomDesignHub({ onClose }: { onClose: () => void }) {
                         soon ? 'opacity-60' : PRESS,
                       )}
                     >
-                      <Icon className="size-6 shrink-0 text-emerald-700" aria-hidden />
+                      {type.group === 'storage' ? (
+                        <span className="flex size-14 shrink-0 items-center justify-center rounded-lg bg-ink-50" data-testid={`hub-art-${type.key}`}>
+                          <HubPicture art={type.cardArt} />
+                        </span>
+                      ) : (
+                        <Icon className="size-6 shrink-0 text-emerald-700" aria-hidden />
+                      )}
                       <span className="min-w-0 flex-1">
                         <span className="block text-sm font-semibold text-ink-950">
                           {t(`editor.customDesign.card.${type.key}.title`)}
@@ -111,6 +118,7 @@ export function CustomDesignHub({ onClose }: { onClose: () => void }) {
                         <span className="block text-xs text-ink-700">{t(`editor.customDesign.card.${type.key}.body`)}</span>
                         {!soon && <span className="block text-xs text-ink-500">{t('editor.customDesign.estimateHint')}</span>}
                       </span>
+                      {!soon && type.group === 'storage' && <span className="shrink-0 rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700">{t('editor.customDesign.start')}</span>}
                     </button>
                   </li>
                 );
