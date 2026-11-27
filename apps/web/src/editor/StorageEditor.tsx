@@ -57,7 +57,7 @@ export interface StorageEditorProps {
   /** The sheet's polite live region. */
   onLive: (text: string) => void;
   /** The heading the sheet focuses when the step changes. */
-  headingRef?: React.RefObject<HTMLHeadingElement>;
+  headingRef?: React.RefObject<HTMLHeadingElement | null>;
 }
 
 export function StorageEditor({ runId, lineOptions, onClose, onNewRun, setNote, onLive, headingRef }: StorageEditorProps) {

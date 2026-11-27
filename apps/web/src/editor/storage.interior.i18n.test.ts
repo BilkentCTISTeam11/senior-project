@@ -38,7 +38,7 @@ describe('storage vocabulary (tr)', () => {
     expect(await hits(/\b(dizi|modül|kanat)/i)).toEqual([]);
   });
   it('uses the renamed words: Yatay böl / Dikey böl, Kapaksız, Üst dolap, Çerçeveli', async () => {
-    const tr = (await import('../i18n/locales/tr.json')).default as { editor: { storage: Record<string, any> } };
+    const tr = (await import('../i18n/locales/tr.json')).default as { editor: { storage: { interior: { addZone: string; bay: { split: string }; front: { OPEN: string } }; row: { topBox: string }; option: { frontStyle: { shaker: string } }; summary?: unknown } } };
     const s = tr.editor.storage;
     expect(s.interior.addZone).toBe('Yatay böl');
     expect(s.interior.bay.split).toBe('Dikey böl');

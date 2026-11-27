@@ -62,7 +62,8 @@ export function KitchenMemberToolbar({ item }: { item: PlacedItem }) {
   const { t } = useTranslation();
   const templates = useEditorStore((s) => s.templates);
   const corner = isCorner(item, templates);
-  const storage = isStorageModuleType(templates.get(item.productId)?.moduleType);
+  const moduleType = templates.get(item.productId)?.moduleType;
+  const storage = !!moduleType && isStorageModuleType(moduleType);
   const swap = (side: -1 | 1) => useEditorStore.getState().swapModule(item.id, screenStep(item, side));
   return (
     <FloatingSelectionToolbar label={t('editor.itemToolbar')} liftAboveKitchenSheet>
