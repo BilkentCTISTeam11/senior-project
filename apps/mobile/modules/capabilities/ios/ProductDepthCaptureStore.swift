@@ -123,6 +123,9 @@ struct ProductCaptureHeader {
   var sizeConfirmed = false
   /// The manifest box's source: "depth", "declared" or "confirmed"; nil before a box.
   var boxSource: String?
+  /// Flow v3 review (finding 2/7): the vendor's start choice, the manifest's `captureMode` ("walk", "turn" or "both", the
+  /// default); the draft keeps it for a resume.
+  var captureMode = "both"
 
   var isValid: Bool {
     productDepthCaptureId(captureId) == captureId && ProductCaptureVocabulary.templates.contains(templateId)
@@ -133,6 +136,7 @@ struct ProductCaptureHeader {
         && $0.value.count <= ProductCaptureVocabulary.maxHintLength }
       && Set(declaredUnseen).count == declaredUnseen.count && declaredUnseen.allSatisfy { ProductCaptureVocabulary.sides.contains($0) }
       && Set(notShot).count == notShot.count && notShot.allSatisfy { ProductCaptureVocabulary.plannedTargets.contains($0) }
+      && ProductCaptureTurnMode(rawValue: captureMode) != nil
   }
 
   /// The form's answers from the bridge's options (JS `startGuidedProductCapture`); nil when any of them is malformed.
@@ -149,10 +153,15 @@ struct ProductCaptureHeader {
     guard let hints = (options["materialHints"] ?? [String: String]()) as? [String: String],
       let unseen = (options["declaredUnseen"] ?? [String]()) as? [String] else { return nil }
     // §20: a draft carries whether the template and the size were confirmed (absent: not).
-    let header = ProductCaptureHeader(captureId: captureId, createdAt: createdAt, deviceModel: deviceModel, templateId: templateId,
+    var header = ProductCaptureHeader(captureId: captureId, createdAt: createdAt, deviceModel: deviceModel, templateId: templateId,
       declared: declared, againstWall: againstWall, bottomVisible: bottomVisible, materialHints: hints, declaredUnseen: unseen,
       notShot: [], box: nil, templateConfirmed: (options["templateConfirmed"] as? Bool) == true,
       sizeConfirmed: (options["sizeConfirmed"] as? Bool) == true && declared != nil)
+    // Flow v3 review (finding 7): a draft carries the start choice (absent: "both"; anything else is malformed).
+    if let mode = options["captureMode"], !(mode is NSNull) {
+      guard let word = mode as? String, ProductCaptureTurnMode(rawValue: word) != nil else { return nil }
+      header.captureMode = word
+    }
     return header.isValid ? header : nil
   }
 }
@@ -211,8 +220,12 @@ struct ProductCaptureFrameRecord {
   let timestamp: Double
   let auto: Bool
   /// OC-12 §21.3: the turn mode's estimate of the product's yaw at this still (radians, world frame, about +y through the
-  /// manifest box's centre, 0 at the reference still); nil when the turn is not tracked or the still did not align.
+  /// manifest box's centre, 0 at the epoch's reference still); nil when the turn is not tracked or the still did not align.
   var productYaw: Double? = nil
+  /// Flow v3 review (findings 2, 3): the turn epoch the still was shot in (a new one whenever the tracker restarts its
+  /// reference), with the turn tracked only; and, with `productYaw`, the tracker's floor-plane shift [x, z] (m).
+  var turnEpoch: Int? = nil
+  var productShift: [Double]? = nil
 
   var isValid: Bool { invalidReason == nil }
 
@@ -235,6 +248,8 @@ struct ProductCaptureFrameRecord {
     if let light, productCaptureLightRecord(ambientIntensity: light.ambientIntensity, colorTemperature: light.colorTemperature) == nil { return "light" }
     if let exposure, productCaptureExposureRecord(durationS: exposure.durationS, offsetEV: exposure.offsetEV) == nil { return "exposure" }
     if let productYaw, !productYaw.isFinite { return "productYaw" }
+    if let turnEpoch, turnEpoch < 0 { return "turnEpoch" }
+    if let productShift, productShift.count != 2 || !productShift.allSatisfy({ $0.isFinite }) { return "productShift" }
     return nil
   }
 
@@ -258,8 +273,18 @@ struct ProductCaptureFrameRecord {
       "sharpness": sharpness, "timestamp": timestamp, "auto": auto,
     ]
     if let productYaw { out["productYaw"] = productYaw }
+    if let turnEpoch { out["turnEpoch"] = turnEpoch }
+    if let productShift { out["productShift"] = productShift }
     return out
   }
+}
+
+/// Flow v3 review (finding 2): a "walk" manifest carries no turn fields. A still shot under "İkisi" before the vendor
+/// chose walking keeps them in the draft (its epoch) but not in the manifest: the server never turns a walked capture.
+func productCaptureWalkFrame(_ frame: [String: Any]) -> [String: Any] {
+  var out = frame
+  for key in ["productYaw", "productShift", "turnEpoch"] { out.removeValue(forKey: key) }
+  return out
 }
 
 /// Manifest v2: nil unless the header and every frame are valid, the frames are 1-40 in index order, and the result is
@@ -277,9 +302,11 @@ func productCaptureManifest(_ header: ProductCaptureHeader, frames: [[String: An
       var json = box.json
       if let source = header.boxSource, ["depth", "declared", "confirmed"].contains(source) { json["source"] = source }
       return json
-    } ?? NSNull(), "frames": frames,
+    } ?? NSNull(), "frames": header.captureMode == "walk" ? frames.map(productCaptureWalkFrame) : frames,
     // §20 (phone and server readers drop keys they do not know).
     "templateConfirmed": header.templateConfirmed, "sizeConfirmed": header.sizeConfirmed,
+    // Flow v3 review (finding 2): the vendor's start choice.
+    "captureMode": header.captureMode,
   ]
   // A NaN or infinity would raise an Objective-C exception in JSONSerialization, not a Swift error.
   return JSONSerialization.isValidJSONObject(manifest) ? manifest : nil
@@ -300,7 +327,7 @@ func productCaptureDraft(_ header: ProductCaptureHeader, frames: [[String: Any]]
     "declared": header.declared.map { $0.json as Any } ?? NSNull(),
     "againstWall": header.againstWall, "bottomVisible": header.bottomVisible, "materialHints": header.materialHints,
     "declaredUnseen": header.declaredUnseen, "notShot": header.notShot, "box": NSNull(), "frames": frames,
-    "templateConfirmed": header.templateConfirmed, "sizeConfirmed": header.sizeConfirmed,
+    "templateConfirmed": header.templateConfirmed, "sizeConfirmed": header.sizeConfirmed, "captureMode": header.captureMode,
   ]
   return JSONSerialization.isValidJSONObject(draft) ? draft : nil
 }

@@ -96,6 +96,23 @@ func turnedArmchairPoints(yaw: Double, shift: SIMD2<Double>, centre: SIMD2<Doubl
   return out
 }
 
+/// Flow v3 review (finding 4): a filled, flat-topped product (an ottoman, a cabinet) as LiDAR sees its top from above:
+/// the top on a 1 cm grid, turned by `yaw` about `centre` (the maths' convention), its front edge seen too.
+func flatTopPoints(centre: SIMD2<Double>, width: Double, depth: Double, height: Double, yaw: Double) -> [SIMD3<Double>] {
+  var out: [SIMD3<Double>] = []
+  var x = -width / 2
+  while x <= width / 2 + 1e-9 {
+    var z = -depth / 2
+    while z <= depth / 2 + 1e-9 {
+      let flat = productCaptureTurnRotate(SIMD2(x, z), yaw) + centre
+      out.append(SIMD3(flat.x, height, flat.y))
+      z += 0.01
+    }
+    x += 0.01
+  }
+  return out
+}
+
 @main
 struct ProductCaptureMathTests {
   static func main() {
@@ -367,6 +384,64 @@ do {
   check(productCaptureResume(nullDeclared)?.header.declared == nil, "null declared resumes")
   header.notShot = ["manual"]
   check(productCaptureManifest(header, frames: [json]) == nil, "manual is never not-shot")
+  header.notShot = ["closeup_foot"]
+
+  // Flow v3 review (findings 2, 3, 7): the shared contract. The manifest's `captureMode` (the start choice, "both" by
+  // default); a frame's `turnEpoch` with the turn tracked, and `productYaw` / `productShift` only from an accepted turn.
+  check(header.captureMode == "both" && productCaptureManifest(header, frames: [json])?["captureMode"] as? String == "both", "captureMode by default")
+  let accepted = ProductCaptureTurnResult(yaw: 0.61, shift: SIMD2(0.012, -0.004), rms: 0.008, inlierShare: 0.95, iterations: 9, accepted: true,
+                                          outlineShare: 0.9)
+  let walked = productCaptureTurnRecord(accepted, epoch: nil)
+  check(walked.epoch == nil && walked.yaw == nil && walked.shift == nil, "walking writes no turn field")
+  let firstStill = productCaptureTurnRecord(ProductCaptureTurnResult(yaw: 0, shift: SIMD2(0, 0), rms: 0, inlierShare: 1, iterations: 0, accepted: true), epoch: 0)
+  check(firstStill.epoch == 0 && firstStill.yaw == 0 && firstStill.shift == [0, 0], "the epoch's reference still: yaw 0")
+  let turnedRecord = productCaptureTurnRecord(accepted, epoch: 2)
+  check(turnedRecord.epoch == 2 && turnedRecord.yaw == 0.61 && turnedRecord.shift == [0.012, -0.004], "accepted: epoch, yaw and shift")
+  let refused = ProductCaptureTurnResult(yaw: 1.4, shift: SIMD2(0.3, 0.2), rms: 0.03, inlierShare: 0.4, iterations: 30, accepted: false)
+  check(productCaptureTurnRecord(refused, epoch: 1) == (1, nil, nil), "refused: the epoch only")
+  var ambiguousTurn = accepted; ambiguousTurn.ambiguous = true
+  check(productCaptureTurnRecord(ambiguousTurn, epoch: 1) == (1, nil, nil), "ambiguous: the epoch only")
+  check(productCaptureTurnRecord(nil, epoch: 3) == (3, nil, nil), "no alignment (too few points): the epoch only")
+  var epochFrame = frame
+  epochFrame.productYaw = turnedRecord.yaw; epochFrame.turnEpoch = turnedRecord.epoch; epochFrame.productShift = turnedRecord.shift
+  check(epochFrame.isValid && epochFrame.json["turnEpoch"] as? Int == 2 && epochFrame.json["productShift"] as? [Double] == [0.012, -0.004], "frame turn fields")
+  check(frame.json["turnEpoch"] == nil && frame.json["productShift"] == nil, "absent without the turn")
+  var badEpoch = epochFrame; badEpoch.turnEpoch = -1
+  check(badEpoch.invalidReason == "turnEpoch", "a negative epoch fails")
+  var badShift = epochFrame; badShift.productShift = [0.1]
+  check(badShift.invalidReason == "productShift", "a shift needs x and z")
+  badShift.productShift = [0.1, .infinity]
+  check(badShift.invalidReason == "productShift", "a non-finite shift fails")
+  // A still shot under "İkisi" before the vendor chose walking: a "walk" manifest drops its turn fields.
+  var walkHeader = header
+  walkHeader.captureMode = "walk"
+  guard let walkManifest = productCaptureManifest(walkHeader, frames: [epochFrame.json]), let walkFrame = (walkManifest["frames"] as? [[String: Any]])?.first else {
+    fatalError("FAIL: walk manifest")
+  }
+  check(walkManifest["captureMode"] as? String == "walk" && walkFrame["productYaw"] == nil && walkFrame["turnEpoch"] == nil && walkFrame["productShift"] == nil,
+        "walk: no turn fields \(walkFrame.keys.sorted())")
+  var turnHeader = header
+  turnHeader.captureMode = "turn"
+  let turnFrame = (productCaptureManifest(turnHeader, frames: [epochFrame.json])?["frames"] as? [[String: Any]])?.first
+  check(turnFrame?["productYaw"] as? Double == 0.61 && turnFrame?["turnEpoch"] as? Int == 2, "turn: the fields stay")
+  turnHeader.captureMode = "spin"
+  check(productCaptureManifest(turnHeader, frames: [json]) == nil, "an unknown mode is no manifest")
+  // The draft keeps the choice and the frames' epochs (a walk draft too: the resume knows the old epoch); a resume restores
+  // it, and starts past the highest epoch stored.
+  guard let walkDraft = productCaptureDraft(walkHeader, frames: [epochFrame.json], segments: 1),
+    let walkData = try? JSONSerialization.data(withJSONObject: walkDraft),
+    let walkReread = (try? JSONSerialization.jsonObject(with: walkData)) as? [String: Any], let walkResumed = productCaptureResume(walkReread) else {
+    fatalError("FAIL: walk draft")
+  }
+  check(walkDraft["captureMode"] as? String == "walk" && walkResumed.header.captureMode == "walk", "the draft keeps the choice")
+  check(walkResumed.frames.first?["turnEpoch"] as? Int == 2, "the draft keeps the epoch")
+  check(productCaptureNextTurnEpoch(walkResumed.frames) == 3 && productCaptureNextTurnEpoch([]) == 0
+    && productCaptureNextTurnEpoch([json, ["turnEpoch": 0], ["turnEpoch": 4]]) == 5, "a resume starts a new epoch")
+  check(productCaptureNextTurnEpoch([["productYaw": 0.3]]) == 1, "an older draft's turned frame is epoch 0")
+  var noMode = walkReread; noMode.removeValue(forKey: "captureMode")
+  check(productCaptureResume(noMode)?.header.captureMode == "both", "an older draft: both")
+  var badMode = walkReread; badMode["captureMode"] = "spin"
+  check(productCaptureResume(badMode) == nil, "an unknown mode is no draft")
 }
 
 // OC-12 S7b: the files the skeleton route takes, from a finished capture only.
@@ -961,6 +1036,14 @@ do {
   check(parse(productDiagnosticsLine(event: "still", fields: productCaptureTurnFields(nil, mode: .walk), at: at)).keys.sorted() == ["event", "t", "turnMode"],
     "a still without a turn")
   check(parse(productDiagnosticsLine(event: "turnMode", fields: ["turnMode": "both", "frameCount": 0], at: at))["turnMode"] as? String == "both", "mode line")
+  // Flow v3 review: the outline, the ambiguity and the epoch on the still line (the native whitelist takes them).
+  let reviewed = parse(productDiagnosticsLine(event: "still", fields: productCaptureTurnFields(
+    ProductCaptureTurnResult(yaw: 0.2, shift: SIMD2(0, 0), rms: 0.009, inlierShare: 0.9, iterations: 8, accepted: false, outlineShare: 0.81, ambiguous: true),
+    mode: .both, epoch: 2), at: at))
+  check(reviewed["turnOutline"] as? Double == 0.81 && reviewed["turnAmbiguous"] as? Bool == true && reviewed["turnEpoch"] as? Double == 2, "reviewed still \(reviewed)")
+  let turnJSON = productCaptureTurnJSON(ProductCaptureTurnResult(yaw: 0.2, shift: SIMD2(0, 0), rms: 0.009, inlierShare: 0.9, iterations: 8, accepted: false,
+                                                             outlineShare: 0.81, ambiguous: true))
+  check(turnJSON["ambiguous"] as? Bool == true && turnJSON["outline"] as? Double == 0.81, "JS gets the ambiguity")
   check(productCaptureTurnJSON(ProductCaptureTurnResult(yaw: 0.1, shift: SIMD2(0, 0), rms: .infinity, inlierShare: 0, iterations: 3, accepted: false))["rms"] is NSNull,
     "an infinite RMS is null for JS")
 }
@@ -987,7 +1070,9 @@ do {
     check(error <= 3, "yaw at \(degree)° within 3°: off \(error)°")
     check(simd_length(result.shift - shifts[i]) <= 0.02, "shift at \(degree)°: \(result.shift) vs \(shifts[i])")
     check(result.iterations <= ProductCaptureTurnLimits.maxIterations, "iterations")
-    print("turn \(Int(degree))°: \(points.count) points, yaw \(String(format: "%.2f", result.yaw * 180 / .pi))° (off \(String(format: "%.2f", error))°), rms \(String(format: "%.4f", result.rms)) m, inliers \(String(format: "%.2f", result.inlierShare)), \(result.iterations) iterations")
+    // Flow v3 review (finding 4): the armchair's back and arms tell its front from its back: never ambiguous.
+    check(!result.ambiguous && (i == 0 || result.outlineShare >= ProductCaptureTurnLimits.minOutlineShare), "outline at \(degree)°: \(result.outlineShare)")
+    print("turn \(Int(degree))°: \(points.count) points, yaw \(String(format: "%.2f", result.yaw * 180 / .pi))° (off \(String(format: "%.2f", error))°), rms \(String(format: "%.4f", result.rms)) m, inliers \(String(format: "%.2f", result.inlierShare)), outline \(String(format: "%.2f", result.outlineShare)), \(result.iterations) iterations")
     check(near(tracker.yaw, result.yaw) && !tracker.lost, "the tracker takes the accepted turn")
   }
   // The first still is the reference: turn 0, accepted, no ICP.
@@ -1019,6 +1104,41 @@ do {
   _ = right.still(floor(0, SIMD2(0, 0), 13), centre: centre)
   let quarter = right.still(floor(-.pi / 2, SIMD2(0, 0), 14), centre: centre)
   check(quarter?.accepted == true && abs(productCaptureWrap(quarter!.yaw + .pi / 2)) <= 3 * .pi / 180, "a -90° turn is found as -90°: \(String(describing: quarter))")
+  // Flow v3 review (finding 4): the gates on a filled, flat-topped footprint (an ottoman, 0.8 x 0.8 x 0.45 m). A pose 29°
+  // off pairs most of its top with the reference's (the all-cells gates pass) but not its outline: rejected.
+  let ottoman = { (yaw: Double) in
+    productCaptureFloorPoints(flatTopPoints(centre: centre, width: 0.8, depth: 0.8, height: 0.45, yaw: yaw), floorY: 0, centre: centre, radius: radius)
+  }
+  let ottomanReference = ProductCaptureTurnReference(ottoman(0))
+  let ottomanTurned = ottoman(0.5)
+  let truePose = productCaptureTurnEvaluate(reference: ottomanReference, points: ottomanTurned, centre: centre, yaw: 0.5, shift: SIMD2(0, 0), previousYaw: 0)
+  check(truePose.accepted, "the true pose is accepted: \(truePose)")
+  let off = productCaptureTurnEvaluate(reference: ottomanReference, points: ottomanTurned, centre: centre, yaw: 0.5 + 29 * .pi / 180,
+                                       shift: SIMD2(0, 0), previousYaw: 0)
+  // The gates before the review (RMS, the inlier share of all cells, the step) would accept it.
+  check(off.rms <= ProductCaptureTurnLimits.maxRms && off.inlierShare >= ProductCaptureTurnLimits.minInlierShare, "the old gates pass 29° off: \(off)")
+  check(!off.accepted && off.outlineShare < ProductCaptureTurnLimits.minOutlineShare, "29° off is rejected by its outline: \(off)")
+  print("ottoman: true pose inliers \(String(format: "%.2f", truePose.inlierShare)) outline \(String(format: "%.2f", truePose.outlineShare)); 29° off inliers \(String(format: "%.2f", off.inlierShare)) outline \(String(format: "%.2f", off.outlineShare)) rms \(String(format: "%.4f", off.rms))")
+  // A footprint that repeats every 180° (a cabinet 1.1 x 0.6 m, one height), turned 150° between alignments: within the
+  // starts' window it fits at -30° as well as at 150°, so it is ambiguous (the AI's face decides), never flipped.
+  let cabinet = { (yaw: Double) in
+    productCaptureFloorPoints(flatTopPoints(centre: centre, width: 1.1, depth: 0.6, height: 0.8, yaw: yaw), floorY: 0, centre: centre, radius: 0.75)
+  }
+  var symmetric = ProductCaptureTurnTracker()
+  _ = symmetric.still(cabinet(0), centre: centre)
+  guard let flip = symmetric.still(cabinet(150 * .pi / 180), centre: centre) else { fatalError("FAIL: no cabinet result") }
+  check(flip.ambiguous && !flip.accepted, "a 180°-symmetric footprint is ambiguous, not flipped: \(flip)")
+  check(symmetric.yaw == 0 && symmetric.lost && symmetric.ambiguous, "the tracker keeps its turn and is lost, ambiguous")
+  check(!first.ambiguous, "a refused (not ambiguous) step is lost, not ambiguous")
+  check(productCaptureTurnRecord(flip, epoch: 0) == (0, nil, nil), "no productYaw for an ambiguous still")
+  print("cabinet turned 150°: yaw \(String(format: "%.1f", flip.yaw * 180 / .pi))°, ambiguous \(flip.ambiguous)")
+  // The same cabinet not turned at all (the vendor walks under "İkisi"): 0° and 180° fit alike, so it is ambiguous too
+  // (a decision for the owner: see the phone doc's "Flow v3 review fixes").
+  var walkedCabinet = ProductCaptureTurnTracker()
+  _ = walkedCabinet.still(cabinet(0), centre: centre)
+  let still = walkedCabinet.still(cabinet(0), centre: centre)
+  check(still?.ambiguous == true && still?.accepted == false, "a static symmetric cabinet is ambiguous: \(String(describing: still))")
+  // The armchair turned 150° in steps (70°, then 150°) is not ambiguous (above).
   // The face label the manifest keeps.
   check(productCaptureFrameLabel(face: "front", confidence: 0.82)?["faceConfidence"] as? Double == 0.82, "AI label")
   check(productCaptureFrameLabel(face: "left", confidence: nil)?["faceConfidence"] == nil, "phone label")

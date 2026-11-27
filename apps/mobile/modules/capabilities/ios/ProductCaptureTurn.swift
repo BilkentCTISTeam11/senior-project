@@ -18,6 +18,18 @@ enum ProductCaptureTurnLimits {
   static let maxRms = 0.02
   static let minInlierShare = 0.6
   static let maxStep = 120 * Double.pi / 180
+  /// Flow v3 review (finding 4): the outline gate. A filled footprint's interior pairs with itself under almost any small
+  /// turn (a near-square seat 29° off still has ~90 % of its cells on reference cells), so the inlier share of all cells
+  /// says little. Its outline does not: the still's outline cells (a cell with an empty 4-neighbour) must lie on the
+  /// reference (within `inlierDistance`, a like height) for at least this share. 29° off leaves about 55 % there.
+  static let minOutlineShare = 0.75
+  /// The outline needs at least this many cells to say anything.
+  static let minOutlinePoints = 12
+  /// Flow v3 review (finding 4): the turn half a turn away (yaw ± 180°) is refined too; when it scores within this much of
+  /// the best (inlier and outline shares) and passes the same gates, the alignment is ambiguous: a footprint that repeats
+  /// every 180° (a box, a table) cannot tell its front from its back. It is then not accepted (the azimuth is unknown and
+  /// the AI's face decides).
+  static let ambiguityMargin = 0.05
   /// A point within this of a reference point is an inlier (m).
   static let inlierDistance = 0.03
   /// Correspondences are paired up to this distance (m): two grid cells, and only with a reference point whose height is
@@ -46,6 +58,8 @@ enum ProductCaptureTurnMode: String {
 
 /// One alignment: the product's turn since the reference (radians, about +y through `centre`), its shift on the floor
 /// (x, z metres), the inliers' RMS, the inlier share, the iterations of the refinement chosen and whether it is accepted.
+/// Flow v3 review (finding 4): also the outline's inlier share and whether the turn half a turn away fits as well
+/// (`ambiguous`, never accepted).
 struct ProductCaptureTurnResult: Equatable {
   let yaw: Double
   let shift: SIMD2<Double>
@@ -53,6 +67,8 @@ struct ProductCaptureTurnResult: Equatable {
   let inlierShare: Double
   let iterations: Int
   let accepted: Bool
+  var outlineShare: Double = 1
+  var ambiguous = false
 }
 
 /// Rotation about +y by `a` of a floor-plane (x, z) vector (see the header).
@@ -168,22 +184,94 @@ private func productCaptureTurnScore(_ points: [ProductCaptureFloorPoint], refer
   return (Double(inliers) / n, inliers > 0 ? (inlierSquares / Double(inliers)).squareRoot() : .infinity, cost / n)
 }
 
+/// Flow v3 review (finding 4): the floor points on the outline of their own footprint: a point whose cell has an empty
+/// 4-neighbour (the footprint's edge, and the edge of what the still saw).
+func productCaptureTurnOutline(_ points: [ProductCaptureFloorPoint]) -> [ProductCaptureFloorPoint] {
+  let cells = Set(points.map { ProductCaptureTurnCell($0.p) })
+  return points.filter { point in
+    let c = ProductCaptureTurnCell(point.p)
+    return [(1, 0), (-1, 0), (0, 1), (0, -1)].contains { !cells.contains(ProductCaptureTurnCell(x: c.x + $0.0, z: c.z + $0.1)) }
+  }
+}
+
+/// Every `limit`-th point, at most about `limit` of them, in order.
+private func productCaptureTurnThin(_ points: [ProductCaptureFloorPoint], _ limit: Int) -> [ProductCaptureFloorPoint] {
+  let every = max(1, Int((Double(points.count) / Double(limit)).rounded(.up)))
+  return Swift.stride(from: 0, to: points.count, by: every).map { points[$0] }
+}
+
+/// The ICP from one start: pairs within `pairDistance` of a like height, a rigid 2D fit, until it no longer moves (at most
+/// `maxIterations`). The yaw, the shift and the iterations.
+private func productCaptureTurnRefine(_ aligned: [ProductCaptureFloorPoint], reference: ProductCaptureTurnReference, centre: SIMD2<Double>,
+                                      yaw start: Double, shift startShift: SIMD2<Double>) -> (yaw: Double, shift: SIMD2<Double>, iterations: Int) {
+  var yaw = start, shift = startShift, iterations = 0
+  while iterations < ProductCaptureTurnLimits.maxIterations {
+    iterations += 1
+    // Pairs: each point moved into the reference frame and its nearest reference point of a like height.
+    var from: [SIMD2<Double>] = [], to: [SIMD2<Double>] = []
+    for point in aligned {
+      let moved = productCaptureTurnUndo(point, yaw: yaw, shift: shift, centre: centre)
+      if let q = reference.nearest(moved) { from.append(moved.p); to.append(q.point) }
+    }
+    guard let step = productCaptureRigid2D(from, to) else { break }
+    // The step S(m) = R(a) m + t composes with the map M(p) = R(-yaw)(p - c - s) + c: S(M(p)) = R(-yaw')(p - c - s') + c
+    // with R(-yaw') = R(a) R(-yaw), so yaw' = yaw - a, and s' = s + R(yaw')(c - R(a) c - t).
+    let nextYaw = productCaptureWrap(yaw - step.a)
+    let nextShift = shift + productCaptureTurnRotate(centre - productCaptureTurnRotate(centre, step.a) - step.t, nextYaw)
+    let moved = abs(productCaptureWrap(nextYaw - yaw)) + simd_length(nextShift - shift)
+    yaw = nextYaw; shift = nextShift
+    if moved < 1e-6 { break }
+  }
+  return (yaw, shift, iterations)
+}
+
+/// The gates without the step limit and the ambiguity: the RMS, the inlier share and the outline's share.
+private func productCaptureTurnFits(_ result: ProductCaptureTurnResult) -> Bool {
+  result.rms <= ProductCaptureTurnLimits.maxRms && result.inlierShare >= ProductCaptureTurnLimits.minInlierShare
+    && result.outlineShare >= ProductCaptureTurnLimits.minOutlineShare
+}
+
+/// One turn (`yaw`, `shift`) scored: the inlier share and RMS on `aligned`, the outline's share on `outline`, and whether
+/// it is accepted (the gates and the step from `previousYaw`; never when `ambiguous`).
+private func productCaptureTurnResult(aligned: [ProductCaptureFloorPoint], outline: [ProductCaptureFloorPoint], reference: ProductCaptureTurnReference,
+                                      centre: SIMD2<Double>, yaw: Double, shift: SIMD2<Double>, previousYaw: Double, iterations: Int,
+                                      ambiguous: Bool = false) -> ProductCaptureTurnResult {
+  let score = productCaptureTurnScore(aligned, reference: reference, yaw: yaw, shift: shift, centre: centre)
+  let outlineShare = outline.count >= ProductCaptureTurnLimits.minOutlinePoints
+    ? productCaptureTurnScore(outline, reference: reference, yaw: yaw, shift: shift, centre: centre).share : 0
+  let stepOK = abs(productCaptureWrap(yaw - previousYaw)) <= ProductCaptureTurnLimits.maxStep + 1e-9
+  let candidate = ProductCaptureTurnResult(yaw: yaw, shift: shift, rms: score.rms, inlierShare: score.share, iterations: iterations, accepted: false,
+                                           outlineShare: outlineShare, ambiguous: ambiguous)
+  return ProductCaptureTurnResult(yaw: yaw, shift: shift, rms: score.rms, inlierShare: score.share, iterations: iterations,
+                                  accepted: !ambiguous && stepOK && productCaptureTurnFits(candidate), outlineShare: outlineShare, ambiguous: ambiguous)
+}
+
+/// Flow v3 review (finding 4): a fixed turn scored by the same gates as an alignment (no ICP, no ambiguity check). For the
+/// host tests: a pose 29° off on a filled footprint passes the old all-cells gates and fails the outline's.
+func productCaptureTurnEvaluate(reference: ProductCaptureTurnReference, points: [ProductCaptureFloorPoint], centre: SIMD2<Double>,
+                                yaw: Double, shift: SIMD2<Double>, previousYaw: Double) -> ProductCaptureTurnResult {
+  productCaptureTurnResult(aligned: productCaptureTurnThin(points, ProductCaptureTurnLimits.alignedPoints),
+                           outline: productCaptureTurnThin(productCaptureTurnOutline(points), ProductCaptureTurnLimits.alignedPoints),
+                           reference: reference, centre: centre, yaw: yaw, shift: shift, previousYaw: previousYaw, iterations: 0)
+}
+
 /// OC-12 §21.3: the product's turn since the reference from its floor-plane points.
 /// - The starts: the previous yaw, then every `startStep` within `maxStep` of it, each turning about `centre` with no shift,
 ///   scored on about `scoredPoints` of the points; the best `refinedStarts` are refined by the ICP (at most `maxIterations`
 ///   each, on at most `alignedPoints`: pairs within `pairDistance` of a like height, a rigid 2D fit, until it no longer moves).
 /// - The refinement with the most inliers (then the lowest RMS) is the answer; it is accepted when its RMS is at most
-///   `maxRms`, its inlier share at least `minInlierShare` and its turn from the previous yaw at most `maxStep`.
+///   `maxRms`, its inlier share at least `minInlierShare`, its outline's share at least `minOutlineShare` and its turn from
+///   the previous yaw at most `maxStep`.
+/// - Flow v3 review (finding 4): the turn half a turn from it (outside the starts' window) is refined too, from the same
+///   shift and from the one that keeps the matched points' centre; when one fits within `ambiguityMargin` of the answer
+///   (or better), the answer is ambiguous and not accepted.
 /// Nil with fewer than `minPoints` points or an empty reference.
 func productCaptureTurnAlign(reference: ProductCaptureTurnReference, points: [ProductCaptureFloorPoint], centre: SIMD2<Double>,
                              previousYaw: Double) -> ProductCaptureTurnResult? {
   guard points.count >= ProductCaptureTurnLimits.minPoints, !reference.isEmpty, previousYaw.isFinite else { return nil }
-  let thin = { (limit: Int) -> [ProductCaptureFloorPoint] in
-    let every = max(1, Int((Double(points.count) / Double(limit)).rounded(.up)))
-    return Swift.stride(from: 0, to: points.count, by: every).map { points[$0] }
-  }
-  let sample = thin(ProductCaptureTurnLimits.scoredPoints)
-  let aligned = thin(ProductCaptureTurnLimits.alignedPoints)
+  let sample = productCaptureTurnThin(points, ProductCaptureTurnLimits.scoredPoints)
+  let aligned = productCaptureTurnThin(points, ProductCaptureTurnLimits.alignedPoints)
+  let outline = productCaptureTurnThin(productCaptureTurnOutline(points), ProductCaptureTurnLimits.alignedPoints)
   let steps = Int((ProductCaptureTurnLimits.maxStep / ProductCaptureTurnLimits.startStep).rounded(.down))
   let offsets = [0] + (1...steps).flatMap { [$0, -$0] }
   let starts = offsets.map { k -> (yaw: Double, cost: Double) in
@@ -193,37 +281,36 @@ func productCaptureTurnAlign(reference: ProductCaptureTurnReference, points: [Pr
   // Stable: an equal cost keeps the start nearer the previous yaw.
   let best = starts.enumerated().sorted { $0.element.cost != $1.element.cost ? $0.element.cost < $1.element.cost : $0.offset < $1.offset }
     .prefix(ProductCaptureTurnLimits.refinedStarts).map { $0.element.yaw }
+  let better = { (a: ProductCaptureTurnResult, b: ProductCaptureTurnResult) -> Bool in
+    a.inlierShare > b.inlierShare + 1e-9 || (abs(a.inlierShare - b.inlierShare) <= 1e-9 && a.rms < b.rms)
+  }
   var chosen: ProductCaptureTurnResult?
   for start in best {
-    var yaw = start, shift = SIMD2<Double>(0, 0), iterations = 0
-    while iterations < ProductCaptureTurnLimits.maxIterations {
-      iterations += 1
-      // Pairs: each point moved into the reference frame and its nearest reference point of a like height.
-      var from: [SIMD2<Double>] = [], to: [SIMD2<Double>] = []
-      for point in aligned {
-        let moved = productCaptureTurnUndo(point, yaw: yaw, shift: shift, centre: centre)
-        if let q = reference.nearest(moved) { from.append(moved.p); to.append(q.point) }
-      }
-      guard let step = productCaptureRigid2D(from, to) else { break }
-      // The step S(m) = R(a) m + t composes with the map M(p) = R(-yaw)(p - c - s) + c: S(M(p)) = R(-yaw')(p - c - s') + c
-      // with R(-yaw') = R(a) R(-yaw), so yaw' = yaw - a, and s' = s + R(yaw')(c - R(a) c - t).
-      let nextYaw = productCaptureWrap(yaw - step.a)
-      let nextShift = shift + productCaptureTurnRotate(centre - productCaptureTurnRotate(centre, step.a) - step.t, nextYaw)
-      let moved = abs(productCaptureWrap(nextYaw - yaw)) + simd_length(nextShift - shift)
-      yaw = nextYaw; shift = nextShift
-      if moved < 1e-6 { break }
-    }
-    let score = productCaptureTurnScore(aligned, reference: reference, yaw: yaw, shift: shift, centre: centre)
-    let stepOK = abs(productCaptureWrap(yaw - previousYaw)) <= ProductCaptureTurnLimits.maxStep + 1e-9
-    let result = ProductCaptureTurnResult(yaw: yaw, shift: shift, rms: score.rms, inlierShare: score.share, iterations: iterations,
-      accepted: score.rms <= ProductCaptureTurnLimits.maxRms && score.share >= ProductCaptureTurnLimits.minInlierShare && stepOK)
-    if let current = chosen {
-      let better = result.inlierShare > current.inlierShare + 1e-9
-        || (abs(result.inlierShare - current.inlierShare) <= 1e-9 && result.rms < current.rms)
-      if better { chosen = result }
-    } else { chosen = result }
+    let refined = productCaptureTurnRefine(aligned, reference: reference, centre: centre, yaw: start, shift: SIMD2(0, 0))
+    let result = productCaptureTurnResult(aligned: aligned, outline: outline, reference: reference, centre: centre, yaw: refined.yaw,
+                                          shift: refined.shift, previousYaw: previousYaw, iterations: refined.iterations)
+    if let current = chosen { if better(result, current) { chosen = result } } else { chosen = result }
   }
-  return chosen
+  guard let answer = chosen, answer.accepted else { return chosen }
+  // Half a turn away. Turning by π about the pivot moves the matched points' centre m to 2c - m; the second start's shift
+  // 2 R(yaw)(m - c) puts it back (a footprint symmetric about its own centre, not the pivot).
+  let matched = aligned.map { productCaptureTurnUndo($0, yaw: answer.yaw, shift: answer.shift, centre: centre).p }
+  let mean = matched.reduce(SIMD2(0, 0), +) / Double(max(1, matched.count))
+  let flipped = productCaptureWrap(answer.yaw + .pi)
+  let alternatives = [answer.shift, answer.shift + 2 * productCaptureTurnRotate(mean - centre, answer.yaw)].map { shift -> ProductCaptureTurnResult in
+    let refined = productCaptureTurnRefine(aligned, reference: reference, centre: centre, yaw: flipped, shift: shift)
+    return productCaptureTurnResult(aligned: aligned, outline: outline, reference: reference, centre: centre, yaw: refined.yaw,
+                                    shift: refined.shift, previousYaw: previousYaw, iterations: refined.iterations)
+  }
+  let margin = ProductCaptureTurnLimits.ambiguityMargin
+  let rival = alternatives.contains { alt in
+    // The refinement must stay about half a turn away (not slide back to the answer) and fit as well.
+    abs(productCaptureWrap(alt.yaw - answer.yaw)) >= .pi / 2 && productCaptureTurnFits(alt)
+      && alt.inlierShare >= answer.inlierShare - margin && alt.outlineShare >= answer.outlineShare - margin
+  }
+  guard rival else { return answer }
+  return productCaptureTurnResult(aligned: aligned, outline: outline, reference: reference, centre: centre, yaw: answer.yaw, shift: answer.shift,
+                                  previousYaw: previousYaw, iterations: answer.iterations, ambiguous: true)
 }
 
 /// The locked box turned with the product: the same size and floor, its centre shifted and its yaw turned.
@@ -241,6 +328,9 @@ struct ProductCaptureTurnTracker {
   private(set) var shift = SIMD2<Double>(0, 0)
   /// The last alignment failed: the yaw is the last accepted one, but the product may have turned since.
   private(set) var lost = false
+  /// Flow v3 review follow-up: the last alignment was lost because half a turn away fit as well (a symmetric footprint).
+  /// Walking ("walk", "both") then keeps the world azimuth to the locked box; only "turn" leaves it unknown.
+  private(set) var ambiguous = false
 
   var hasReference: Bool { !reference.isEmpty }
 
@@ -252,7 +342,7 @@ struct ProductCaptureTurnTracker {
     guard points.count >= ProductCaptureTurnLimits.minPoints else { return nil }
     guard hasReference else {
       reference.add(points)
-      yaw = 0; shift = SIMD2(0, 0); lost = false
+      yaw = 0; shift = SIMD2(0, 0); lost = false; ambiguous = false
       return ProductCaptureTurnResult(yaw: 0, shift: SIMD2(0, 0), rms: 0, inlierShare: 1, iterations: 0, accepted: true)
     }
     guard let result = productCaptureTurnAlign(reference: reference, points: points, centre: centre, previousYaw: yaw) else { return nil }
@@ -265,7 +355,7 @@ struct ProductCaptureTurnTracker {
 
   /// A live alignment (a Vision pass, against a reference that may be older): sets the turn when accepted.
   mutating func apply(_ result: ProductCaptureTurnResult) {
-    if result.accepted { yaw = result.yaw; shift = result.shift; lost = false } else { lost = true }
+    if result.accepted { yaw = result.yaw; shift = result.shift; lost = false; ambiguous = false } else { lost = true; ambiguous = result.ambiguous }
   }
 }
 
@@ -290,23 +380,51 @@ func productCaptureFrameLabel(face: String, confidence: Double?) -> [String: Any
 // MARK: - What JS and the diagnostics get
 
 /// A still's turn for JS (`captureProductStill`'s `turn`): the yaw (radians), the shift (m), the inliers' RMS (m), the
-/// inlier share, the iterations and whether it is accepted.
+/// inlier share, the iterations, whether it is accepted and (flow v3 review) the outline's share and whether it is ambiguous.
 func productCaptureTurnJSON(_ result: ProductCaptureTurnResult) -> [String: Any] {
   ["yaw": result.yaw, "shiftX": result.shift.x, "shiftZ": result.shift.y, "rms": result.rms.isFinite ? result.rms : NSNull(),
-   "inliers": result.inlierShare, "iterations": result.iterations, "accepted": result.accepted]
+   "inliers": result.inlierShare, "iterations": result.iterations, "accepted": result.accepted, "outline": result.outlineShare,
+   "ambiguous": result.ambiguous]
 }
 
-/// The `still` diagnostics line's turn fields (§21.3): the mode and, when the still was aligned, its yaw in degrees, the
-/// RMS, the inlier share, the iterations and whether it was accepted.
-func productCaptureTurnFields(_ result: ProductCaptureTurnResult?, mode: ProductCaptureTurnMode) -> [String: Any] {
+/// The `still` diagnostics line's turn fields (§21.3): the mode, the still's turn epoch when the turn is tracked and, when
+/// the still was aligned, its yaw in degrees, the RMS, the inlier and outline shares, the iterations, whether it was
+/// accepted and whether it was ambiguous.
+func productCaptureTurnFields(_ result: ProductCaptureTurnResult?, mode: ProductCaptureTurnMode, epoch: Int? = nil) -> [String: Any] {
   var fields: [String: Any] = ["turnMode": mode.rawValue]
+  if let epoch { fields["turnEpoch"] = epoch }
   guard let result else { return fields }
   fields["turnYaw"] = result.yaw * 180 / .pi
   if result.rms.isFinite { fields["turnRms"] = result.rms }
   fields["turnInliers"] = result.inlierShare
+  fields["turnOutline"] = result.outlineShare
   fields["turnIterations"] = result.iterations
   fields["turnAccepted"] = result.accepted
+  fields["turnAmbiguous"] = result.ambiguous
   return fields
+}
+
+// MARK: - The manifest's turn fields (flow v3 review, findings 2 and 3)
+
+/// A frame's turn fields (the shared contract): with the turn tracked (`epoch` set: "turn" or "both"), `turnEpoch`; and
+/// only from an accepted alignment, `productYaw` (radians, relative to the first still of its epoch) and `productShift`
+/// ([x, z] m, the tracker's floor-plane shift in the same convention). Walking (no epoch) writes none of them.
+func productCaptureTurnRecord(_ result: ProductCaptureTurnResult?, epoch: Int?) -> (epoch: Int?, yaw: Double?, shift: [Double]?) {
+  guard let epoch, epoch >= 0 else { return (nil, nil, nil) }
+  guard let result, result.accepted, !result.ambiguous, result.yaw.isFinite, result.shift.x.isFinite, result.shift.y.isFinite else {
+    return (epoch, nil, nil)
+  }
+  return (epoch, result.yaw, [result.shift.x, result.shift.y])
+}
+
+/// The first turn epoch of a host: one past the highest a stored frame carries (a resume or an append starts a new one),
+/// else 0. A frame of an older draft with `productYaw` but no `turnEpoch` counts as epoch 0.
+func productCaptureNextTurnEpoch(_ frames: [[String: Any]]) -> Int {
+  let epochs = frames.compactMap { frame -> Int? in
+    if let epoch = frame["turnEpoch"] as? Int, epoch >= 0 { return epoch }
+    return frame["productYaw"] != nil ? 0 : nil
+  }
+  return epochs.max().map { $0 + 1 } ?? 0
 }
 
 // MARK: - The dial (§21.3)

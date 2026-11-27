@@ -154,6 +154,9 @@ struct ProductCaptureTurnInput {
   let floorY: Double
   /// The host's count of new world frames and modes: a result made for an older one is dropped.
   let generation: Int
+  /// Flow v3 review (findings 2, 3): the turn epoch at the still's request, its manifest frame's `turnEpoch`: the yaw the
+  /// still is aligned to belongs to it even when the tracker restarts while the still is written.
+  var epoch: Int = 0
 
   func floorPoints(_ points: [SIMD3<Double>]) -> [ProductCaptureFloorPoint] {
     productCaptureFloorPoints(points, floorY: floorY, centre: centre, radius: radius)
@@ -298,11 +301,14 @@ private final class ProductCaptureStill: @unchecked Sendable {
       ProductCaptureDepthRecord(width: $0.width, height: $0.height, intrinsics: depthIntrinsics, transform: depthTransform,
                                 timestamp: depthTimestamp, hasConfidence: $0.confidence != nil)
     }
+    // Flow v3 review (finding 2): `turnEpoch` with the turn tracked; `productYaw` and `productShift` only from an accepted
+    // (not ambiguous) alignment.
+    let turnRecord = productCaptureTurnRecord(turned?.result, epoch: turn?.epoch)
     let record = ProductCaptureFrameRecord(index: index, segment: segment, role: request.role, target: request.target, part: request.part,
       imageWidth: encoded.width, imageHeight: encoded.height, highResolution: highResolution, depth: depthRecord, maskWidth: mask?.width,
       maskHeight: mask?.height, intrinsics: intrinsicsWritten, transform: transform, light: light, exposure: exposure,
       sharpness: productCaptureSharpness(image) ?? 0, timestamp: timestamp, auto: request.auto,
-      productYaw: turned.flatMap { $0.result.accepted ? $0.result.yaw : nil })
+      productYaw: turnRecord.yaw, turnEpoch: turnRecord.epoch, productShift: turnRecord.shift)
     if let reason = record.invalidReason { return .failure(.invalid(reason)) }
     do {
       try ProductDepthCaptureStore.writeFrame(in: folder, index: index, jpeg: encoded.data, depth: depth?.depth, confidence: depth?.confidence,
@@ -472,6 +478,11 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
   private var turnMode: ProductCaptureTurnMode = .both
   private var turn = ProductCaptureTurnTracker()
   private var turnGeneration = 0
+  /// Flow v3 review (findings 2, 3): the manifest frames' `turnEpoch`: a new one whenever the tracker restarts its reference
+  /// (a retry, a new tap, "Yeniden ölç", a mode change to or from walking; a resume or an append starts past the draft's).
+  /// It moves on only once a still used it.
+  private var turnEpoch = 0
+  private var turnEpochUsed = false
   /// §21.3: the dial of the five sides (JS's coverage).
   private let dial = ProductCaptureDialView()
   private var placement: (coverage: Double, margin: Double)?
@@ -513,6 +524,9 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
     self.labels = labels; self.header = header; self.store = store; self.folder = folder; self.segment = segment
     self.frames = frames; self.worldMap = worldMap; self.hasDraft = segment > 0; self.diagnostics = diagnostics; self.onEvent = onEvent
     self.completion = completion; self.formUnseen = header.declaredUnseen
+    // Flow v3 review (finding 7): a resumed draft keeps the vendor's start choice; its stills' epochs are past.
+    self.turnMode = ProductCaptureTurnMode(rawValue: header.captureMode) ?? .both
+    self.turnEpoch = productCaptureNextTurnEpoch(frames)
     super.init(nibName: nil, bundle: nil)
   }
 
@@ -832,6 +846,9 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
     let restart = next.tracks != turnMode.tracks
     turnMode = next
     if restart { clearTurn() }
+    // Flow v3 review (findings 2, 7): the manifest's `captureMode`, kept in the draft for a resume.
+    header.captureMode = next.rawValue
+    persistDraftIfStored()
     log("turnMode", ["turnMode": mode, "frameCount": frames.count])
     return true
   }
@@ -1017,6 +1034,10 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
     let depthFrame = frame.sceneDepth != nil ? frame : preview
     let depth = depthFrame.sceneDepth.flatMap { RoomDepthMap.copy(depth: $0.depthMap, confidence: $0.confidenceMap) }
     let depthIntrinsics = depth.map { productDepthIntrinsics(depthFrame.camera.intrinsics, from: depthFrame.camera.imageResolution, to: $0.width, $0.height) } ?? []
+    // Flow v3 review: the still is stamped with the epoch now; the epoch moves on at the next restart.
+    var stillTurn = turnInput
+    stillTurn?.epoch = turnEpoch
+    if stillTurn != nil { turnEpochUsed = true }
     let input = ProductCaptureStill(index: frames.count, segment: segment, request: request, image: frame.capturedImage,
       highResolution: still != nil, imageSize: frame.camera.imageResolution, intrinsics: frame.camera.intrinsics,
       transform: productDepthColumnMajor(frame.camera.transform), timestamp: frame.timestamp, depth: depth, depthIntrinsics: depthIntrinsics,
@@ -1024,7 +1045,7 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
       // §19: a light estimate or exposure that says nothing (0 on a high-resolution still) is kept as null, never a failed frame.
       light: frame.lightEstimate.flatMap { productCaptureLightRecord(ambientIntensity: Double($0.ambientIntensity), colorTemperature: Double($0.ambientColorTemperature)) },
       exposure: productCaptureExposureRecord(durationS: Double(frame.camera.exposureDuration), offsetEV: Double(frame.camera.exposureOffset)),
-      boxCentre: usedBox.map(productCaptureBoxCentre), turn: turnInput)
+      boxCentre: usedBox.map(productCaptureBoxCentre), turn: stillTurn)
     let folder = self.folder, context = self.context
     let measuredSize = lastDepthSize
     queue.async {
@@ -1060,7 +1081,7 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
         "highResolution": record.highResolution, "depth": record.depth != nil, "mask": record.maskWidth != nil, "jpegEdge": stored.jpegEdge,
         "imageWidth": record.imageWidth, "imageHeight": record.imageHeight, "sharpness": record.sharpness, "lightNil": record.light == nil,
         "exposureNil": record.exposure == nil, "segment": record.segment, "frameCount": frames.count + 1]
-      fields.merge(productCaptureTurnFields(turned, mode: turnMode)) { $1 }
+      fields.merge(productCaptureTurnFields(turned, mode: turnMode, epoch: record.turnEpoch)) { $1 }
       log("still", fields)
     }
     frames.append(record.json)
@@ -1137,6 +1158,7 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
   private func clearTurn() {
     turn.clear()
     turnGeneration += 1
+    if turnEpochUsed { turnEpoch += 1; turnEpochUsed = false }
   }
 
   /// A confirmed size without a lock locks the first live box (a resumed draft, after a retry or a new tap).
@@ -1455,7 +1477,8 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
     // §21.3: the product's tracked turn since the reference (JS turns its own copy of the locked box with it).
     signals["turnMode"] = turnMode.rawValue
     if header.sizeConfirmed, turnMode.tracks, referenceBox != nil {
-      signals["turn"] = ["yaw": turn.yaw, "shiftX": turn.shift.x, "shiftZ": turn.shift.y, "lost": turn.lost, "reference": turn.hasReference]
+      signals["turn"] = ["yaw": turn.yaw, "shiftX": turn.shift.x, "shiftZ": turn.shift.y, "lost": turn.lost, "reference": turn.hasReference,
+                         "ambiguous": turn.ambiguous]
     } else { signals["turn"] = NSNull() }
     if let box = usedBox {
       var json = box.json
