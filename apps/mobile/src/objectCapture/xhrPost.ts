@@ -25,20 +25,55 @@ export const MAX_DETAIL_LENGTH = 120;
 const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/gu;
 
 /**
+ * Flow v3 review round 2 (M1): what counts as a host.
+ * - A dotted name ending in a label containing a letter: with a port or a path, unless that label is a file extension
+ *   ("xhrPost.ts:34"); without either, only when it is one of these top-level labels.
+ * - An IPv4 address (each part 0-255), with or without a port, unless a version word stands before it ("version 1.2.3.4").
+ * - `localhost`, or a single-label hostname with a port.
+ * So "manifest.json", "e.response.status", "0003.jpg" and "xhrPost.ts:34" stay. Top-level labels that are also common file
+ * extensions (md, py, sh, zip...) are left off the list.
+ */
+const HOST_TLDS = new Set(['com', 'net', 'org', 'edu', 'gov', 'mil', 'int', 'io', 'app', 'dev', 'ai', 'co', 'cloud', 'tech', 'online', 'site',
+  'xyz', 'info', 'biz', 'local', 'internal', 'lan', 'localdomain', 'arpa', 'tr', 'uk', 'de', 'fr', 'nl', 'eu', 'us']);
+const FILE_EXTENSIONS = new Set(['ts', 'tsx', 'js', 'jsx', 'mjs', 'cjs', 'swift', 'mm', 'kt', 'java', 'json', 'py', 'md', 'txt', 'sh', 'rb', 'go',
+  'rs', 'yml', 'yaml', 'xml', 'html', 'css', 'jpg', 'jpeg', 'png', 'heic', 'glb', 'usdz', 'mask', 'depth', 'conf', 'mov', 'mp4', 'zip', 'log',
+  'plist', 'jsonl']);
+const HOST_CANDIDATE = /\b((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?|localhost|[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?(?=:\d{1,5}\b))(:\d{1,5}\b)?(\/\S*)?/giu;
+const VERSION_BEFORE = /\b(?:version|ver|v)\s*$/iu;
+
+function isHost(name: string, port: string | undefined, path: string | undefined, before: string): boolean {
+  const lower = name.toLowerCase();
+  if (lower === 'localhost') return true;
+  const labels = lower.split('.');
+  if (labels.length === 1) return port !== undefined;
+  if (labels.every((label) => /^\d+$/u.test(label))) {
+    // An IPv4 address; "1.2.3" or "1.2.3.4.5" is a number, not a host.
+    if (labels.length !== 4 || !labels.every((label) => Number(label) <= 255)) return false;
+    return port !== undefined || !VERSION_BEFORE.test(before);
+  }
+  const top = labels[labels.length - 1]!;
+  return port !== undefined || path !== undefined ? /[a-z]/u.test(top) && !FILE_EXTENSIONS.has(top) : HOST_TLDS.has(top);
+}
+
+function scrubHosts(text: string): string {
+  return text.replace(HOST_CANDIDATE, (match: string, name: string, port: string | undefined, path: string | undefined, offset: number) => {
+    // A name glued to a word or a dot before it ("x.1.2.3.4") is part of something else.
+    if (offset > 0 && /[\w.-]/u.test(text[offset - 1]!)) return match;
+    return isHost(name, port, path, text.slice(Math.max(0, offset - 12), offset)) ? '<host>' : match;
+  });
+}
+
+/**
  * A failure's reason for the diagnostics line: one line of at most MAX_DETAIL_LENGTH characters, a URL replaced by
  * `<url>` (no path, no query), a bearer token by `<token>`, control and bidi characters dropped. Empty when nothing is left.
  * Flow v3 review (finding 10): a bare host name without a scheme ("connect to api.renoda.app"), an IPv4 address and
- * `localhost` (each with a port or a path) become `<host>`.
+ * `localhost` become `<host>` (with their port and path); round 2 (M1) keeps file names and dotted code names.
  */
-/** A host name (labels joined by dots, a letter top-level label), an IPv4 address or localhost, with an optional port and path. */
-const HOST = /\b(?:(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}|\d{1,3}(?:\.\d{1,3}){3}|localhost)(?::\d{1,5})?(?:\/\S*)?/giu;
-
 export function diagnosticsDetail(text: unknown): string {
   if (typeof text !== 'string') return '';
-  const clean = text
+  const clean = scrubHosts(text
     .replace(/[a-z][a-z0-9+.-]*:\/\/\S*/giu, '<url>')
-    .replace(/bearer\s+\S+/giu, 'Bearer <token>')
-    .replace(HOST, '<host>')
+    .replace(/bearer\s+\S+/giu, 'Bearer <token>'))
     .replace(CONTROL, ' ')
     .replace(/\s+/gu, ' ')
     .trim();

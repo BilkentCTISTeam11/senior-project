@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { requireOptionalNativeModule } from 'expo';
-import { fireEvent, render, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import { Platform } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import i18n from '../i18n';
@@ -326,11 +326,57 @@ describe('OC-12 S7 E6: the card on the guided screen', () => {
     const posted = registry.requests.map((r) => JSON.parse(r.parts[0]![1] as string) as { captureMode?: string; frames: Record<string, unknown>[] });
     expect(posted).toHaveLength(2);
     for (const manifest of posted) {
-      expect(manifest.frames[0]).toMatchObject({ face: 'right', faceConfidence: 0.9 });
+      expect(manifest.frames[0]).toMatchObject({ face: 'right', faceConfidence: 0.9, turnPivot: [0.12, -1.85], turnUnresolved: true });
       // The shared contract's keys go with it (the fixture's "both" and frame 2's epoch and shift).
       expect(manifest.captureMode).toBe(JSON.parse(MANIFEST).captureMode);
       expect(manifest.frames[2]).toMatchObject({ turnEpoch: JSON.parse(MANIFEST).frames[2].turnEpoch, productShift: JSON.parse(MANIFEST).frames[2].productShift });
     }
+  });
+
+  it('flow v3 review round 2 M2: while an AI call is out after the end the card shows measuring, nothing new can start, then the request goes', async () => {
+    const native = nativeModule();
+    jest.mocked(requireOptionalNativeModule).mockReturnValue(native);
+    let release: () => void = () => undefined;
+    const settled = jest.spyOn(GuidedController.prototype, 'settled').mockImplementation(() => new Promise<void>((resolve) => { release = resolve; }));
+    const registry = serve(null);
+    const screen = await wrap();
+    await fireEvent.press(screen.getByTestId('guided-start'));
+    await waitFor(() => expect(settled).toHaveBeenCalledTimes(1));
+    // The wait: the card says measuring, the start is busy (a press starts nothing) and no request is out yet.
+    await waitFor(() => expect(screen.getByTestId('skeleton-step-measured').props.children).toBe('Ölçüldü (sürüyor)'));
+    expect(screen.getByTestId('guided-start').props.accessibilityState).toMatchObject({ disabled: true });
+    await fireEvent.press(screen.getByTestId('guided-start'));
+    expect(native.startProductDepthCapture).toHaveBeenCalledTimes(1);
+    expect(registry.requests).toHaveLength(0);
+    // The AI call settles: the finished capture's request goes, and the start is free again.
+    release();
+    await waitFor(() => expect(registry.requests).toHaveLength(1));
+    registry.requests[0]!.respond(200, RESULT);
+    await waitFor(() => expect(screen.getByTestId('skeleton-title')).toBeTruthy());
+    expect(screen.getByTestId('guided-start').props.accessibilityState).toMatchObject({ disabled: false });
+  });
+
+  it('flow v3 review round 2 M2: a pending draft read cannot resume during another capture’s label wait', async () => {
+    let resolveDraft!: (draft: string) => void;
+    let releaseLabels!: () => void;
+    const entry = { captureId: CAPTURE_ID, createdAt: '2026-11-27T10:00:00Z', frameCount: 3, status: 'draft', templateId: 'box_cabinet' };
+    const native = {
+      ...nativeModule(),
+      listProductDepthCaptures: jest.fn(async () => [entry]),
+      readProductDepthCaptureDraft: jest.fn(() => new Promise<string>((resolve) => { resolveDraft = resolve; })),
+    };
+    jest.mocked(requireOptionalNativeModule).mockReturnValue(native);
+    const settled = jest.spyOn(GuidedController.prototype, 'settled').mockImplementation(() => new Promise<void>((resolve) => { releaseLabels = resolve; }));
+    const registry = serve(() => answer(200, RESULT));
+    const screen = await wrap();
+    await fireEvent.press(await screen.findByTestId(`guided-resume-${CAPTURE_ID}`));
+    await waitFor(() => expect(native.readProductDepthCaptureDraft).toHaveBeenCalledTimes(1));
+    await fireEvent.press(screen.getByTestId('guided-start'));
+    await waitFor(() => expect(settled).toHaveBeenCalledTimes(1));
+    await act(async () => { resolveDraft(JSON.stringify({ ...JSON.parse(MANIFEST), segments: 2, status: 'draft' })); });
+    expect(native.startProductDepthCapture).toHaveBeenCalledTimes(1);
+    await act(async () => { releaseLabels(); });
+    await waitFor(() => expect(registry.requests).toHaveLength(1));
   });
 
   it('flow v3 review 3/7: a resumed draft starts with its start choice and its stills\' turn epochs', () => {

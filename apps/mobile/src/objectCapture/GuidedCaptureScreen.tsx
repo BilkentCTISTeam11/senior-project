@@ -132,6 +132,7 @@ export function GuidedCaptureScreen() {
   const [input, setInput] = useState<GuidedFormInput>({ width: '', depth: '', height: '', againstWall: false, bottomVisible: false, hint: '' });
   const [drafts, setDrafts] = useState<ProductCaptureEntry[]>([]);
   const [busy, setBusy] = useState(false);
+  const runInFlight = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<string | null>(null);
   const [consentBusy, setConsentBusy] = useState(false);
@@ -198,25 +199,42 @@ export function GuidedCaptureScreen() {
   };
 
   const run = async (running: Running, launch: () => Promise<GuidedCaptureResult>) => {
-    if (busy) return;
+    if (runInFlight.current) return;
+    runInFlight.current = true;
     lastRun.current = { running, launch };
     setBusy(true); setError(null); setCanRetry(false); setResult(null); setSkeleton(null); setSkeletonError(null); setMeasured(null); setModel(null); setPreviewOpen(false);
     measurement.current += 1;
     setPhotoRoute(false);
+    // Pending AI answers can still decide labels after native capture ends. Only the active run can write to the host.
+    let nativeActive = true;
     const controller = new GuidedController(running.start, {
       t: (key, options) => t(key, options), hints: running.hints, declared: running.declared, now: () => Date.now(),
-      setLine: (line, progress, notShotEnabled, choices, dial) => { void setGuidedLine(line, progress, notShotEnabled, choices, dial ?? null).catch(() => undefined); },
-      setNotShot: (targets) => setGuidedNotShot(targets), capture: (request) => captureGuidedStill(request),
+      setLine: (line, progress, notShotEnabled, choices, dial) => {
+        if (nativeActive) void setGuidedLine(line, progress, notShotEnabled, choices, dial ?? null).catch(() => undefined);
+      },
+      setNotShot: async (targets) => { if (nativeActive) await setGuidedNotShot(targets); },
+      capture: async (request) => { if (nativeActive) return captureGuidedStill(request); return null; },
       log: (fields) => appendGuidedDiagnostics(fields),
-      setTemplate: (id) => setGuidedTemplate(id), setUnseen: (sides) => setGuidedUnseen(sides), end: (kind) => endGuidedCapture(kind),
-      aiImage: (index) => prepareGuidedAiImage(index),
-      setTurnMode: (mode) => setGuidedTurnMode(mode), setFrameLabel: (index, face, confidence) => setGuidedFrameLabel(index, face, confidence),
+      setTemplate: async (id) => nativeActive && setGuidedTemplate(id),
+      setUnseen: async (sides) => nativeActive && setGuidedUnseen(sides),
+      end: async (kind) => nativeActive && endGuidedCapture(kind),
+      aiImage: async (index) => {
+        if (!nativeActive) throw new Error('NOT_READY');
+        return prepareGuidedAiImage(index);
+      },
+      setTurnMode: async (mode) => nativeActive && setGuidedTurnMode(mode),
+      setFrameLabel: async (index, face, confidence) => nativeActive && setGuidedFrameLabel(index, face, confidence),
       recognise: (images, hints, confirmedSize) => requestRecognise(images, hints, confirmedSize, aiLocale()),
       guideAi: (image, coverage, parts, product) => requestGuide(image, coverage, parts, product, aiLocale()),
     });
     const unsubscribe = subscribeGuidedCapture((body) => controller.onSignals(body), (action, detail) => controller.onAction(action, detail));
+    const detachNative = () => {
+      if (!nativeActive) return;
+      nativeActive = false;
+      unsubscribe();
+    };
     try {
-      const outcome = await launch();
+      const outcome = await launch().finally(detachNative);
       if (!mounted.current) return;
       // §20.1: no template fits and the vendor chose the photo route: the screen points to it.
       if (controller.photoRouteChosen) { setPhotoRoute(true); setResult(null); return; }
@@ -226,19 +244,20 @@ export function GuidedCaptureScreen() {
         : t(`objectCapture.guided.result.${storage ? 'pausedStorage' : outcome.status}`, { count: outcome.frameCount }));
       if (outcome.status === 'finished') {
         // Flow v3 review (finding 9): an AI answer still out may label a still; it gets its 4 s, then the labels go with
-        // the request (a newer run in the meantime makes this one stale).
-        const stale = measurement.current;
-        void controller.settled(GUIDE_WAIT_MS).then(() => {
-          const previous = decidedLabels.current?.captureId === outcome.captureId ? decidedLabels.current.labels : new Map<number, ProductCaptureFrameLabel>();
-          for (const label of controller.frameLabels) previous.set(label.index, label);
-          decidedLabels.current = { captureId: outcome.captureId, labels: previous };
-          if (mounted.current && measurement.current === stale) void measure(outcome.captureId);
-        });
+        // the request. Round 2 (M2): the card shows "measuring" from now, and the run stays busy through the wait (no new
+        // run, resume or append can start in it), so the finished capture's measurement is never dropped.
+        if (productCaptureFileSource()) { setMeasured(outcome.captureId); setSkeleton(runningSkeleton()); setSkeletonError(null); }
+        await controller.settled(GUIDE_WAIT_MS);
+        const previous = decidedLabels.current?.captureId === outcome.captureId ? decidedLabels.current.labels : new Map<number, ProductCaptureFrameLabel>();
+        for (const label of controller.frameLabels) previous.set(label.index, label);
+        decidedLabels.current = { captureId: outcome.captureId, labels: previous };
+        if (mounted.current) void measure(outcome.captureId);
       }
     } catch (failure) {
       if (mounted.current) { setError(guidedCaptureErrorMessage(failure)); setCanRetry(true); }
     } finally {
-      unsubscribe();
+      detachNative();
+      runInFlight.current = false;
       if (mounted.current) { setBusy(false); void refresh(); }
     }
   };
@@ -254,7 +273,7 @@ export function GuidedCaptureScreen() {
   const appendSource = productCaptureAppendSource();
   const requestPhoto = async () => {
     // One append at a time: a second tap while one is being prepared does nothing (it would clear the first's outcome).
-    if (!ownerKey || !measured || !appendSource || appending.current || busy) return;
+    if (!ownerKey || !measured || !appendSource || appending.current || runInFlight.current) return;
     appending.current = true;
     const captureId = measured;
     try {
@@ -289,7 +308,7 @@ export function GuidedCaptureScreen() {
   };
 
   const resume = async (entry: ProductCaptureEntry) => {
-    if (!ownerKey) return;
+    if (!ownerKey || runInFlight.current) return;
     const draft = await readProductCaptureDraft(ownerKey, entry.captureId).catch(() => null);
     if (!draft) { setError(t('objectCapture.errors.notFound')); return; }
     void run(draftRunning(draft), () => resumeGuidedCapture(ownerKey, entry.captureId));

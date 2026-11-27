@@ -565,3 +565,12 @@ fixtures as that agent updated them (`capture-manifest-v2.json` with `captureMod
   draft starts with its start choice").
 - Supersedes the flow v3 gaps "Earlier frames' `productYaw` refer to the old lock" (now per epoch) and "'Önizleme için
   yeterli kare hizalanamadı' cannot show today" (it now shows only for fewer than 3 aligned stills).
+
+## Flow v3 review round 2
+
+- Every still in `turn` and `both` consumes its current `turnEpoch`, even before a usable lock or depth mask. The first still with usable masked floor points becomes the reference and carries yaw and shift zero. Later stills whose tracking failed or was ambiguous carry `turnUnresolved: true`. An unusable still before the reference also carries this flag, and the server can find the reference by looking for its first usable yaw.
+- Accepted stills and unresolved stills with a lock carry `turnPivot: [x, z]` in world metres. It is the pivot captured with the alignment input. Before a lock exists an unresolved still has no pivot. Retry, tap, re-measurement, a change to or from walking, and replacement of a temporary lock clear the reference and advance a used epoch. The native generation change also tells JS to take the new lock for guidance. Resume and append start past the draft's epochs. The finished `walk` manifest strips the turn fields.
+- The JS manifest reader accepts a finite two-number pivot and the literal unresolved flag. The labelled manifest in the skeleton and test-only submit requests keeps both fields. The server can now fuse an unresolved `both` capture after the reference.
+- Diagnostic error details keep filenames, dotted code names and versions. URLs, likely network hostnames and addresses, and bearer tokens are still redacted.
+- The measurement card shows progress during the four-second label wait. Start, resume and append stay blocked through that wait, including when a draft read already started. The controller detaches from the native host when capture ends and can still collect the labels for its own measurement.
+- The half-turn ambiguity check adds two ICP refinements to each accepted live pass. The search starts within 120° of the previous accepted yaw. A symmetric product turned farther than that in one step in `turn` can match at a wrapped angle, so the tracker can report ambiguity and leave yaw unresolved. The device timing and the live ARKit capture and re-lock paths still need a physical-device check.
