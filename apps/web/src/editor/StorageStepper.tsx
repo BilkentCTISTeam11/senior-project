@@ -32,7 +32,7 @@ export function StorageStepper({ step, onStep }: { step: StorageStep; onStep: (s
           );
           const label = <span className={cn('line-clamp-2 min-w-0 text-[12px] leading-tight', current ? 'font-bold text-ink-950' : done ? 'font-medium text-ink-950' : 'text-ink-700')}>{name}</span>;
           return (
-            <li key={n} className="flex min-w-0 flex-1 basis-0 items-center" data-testid={`storage-step-${n}`}>
+            <li key={n} className="flex min-w-min flex-1 basis-0 items-center" data-testid={`storage-step-${n}`}>
               {done ? (
                 <button
                   type="button"
