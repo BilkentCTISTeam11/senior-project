@@ -1,6 +1,6 @@
 /** CV3-05a §6.5: the Mutfak tool's chip radio groups and toggles (shared by the kitchen and module sheets). */
 import { ChevronDown } from 'lucide-react';
-import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { cn } from '../lib/cn';
 
 /** Visible press feedback for the Mutfak sheets' buttons (the editor's `active:` tokens: ink-200 fill, a small squeeze). */
@@ -161,9 +161,15 @@ export function Tabs<T extends string>({
  * A disclosure section (WAI-ARIA disclosure pattern): a button with `aria-expanded` / `aria-controls` and a chevron that
  * turns with the state. The body stays mounted (`hidden`) so live regions and ids inside it keep working.
  */
-export function Disclosure({ title, defaultOpen = false, testId, children }: { title: string; defaultOpen?: boolean; testId?: string; children: ReactNode }) {
+export function Disclosure({ title, defaultOpen = false, testId, reveal = false, children }: { title: string; defaultOpen?: boolean; testId?: string; reveal?: boolean; children: ReactNode }) {
   const id = useId();
   const [open, setOpen] = useState(defaultOpen);
+  const body = useRef<HTMLDivElement>(null);
+  // `reveal` (the storage sheet, whose sticky footer covers the bottom of the scroller): opening scrolls the new content above the footer,
+  // else the expander looks empty (the scroller's scroll padding, set by the editor, keeps it clear of the footer).
+  useEffect(() => {
+    if (reveal && open) body.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [reveal, open]);
   return (
     <section data-testid={testId}>
       <h3 className="text-[13px] font-semibold">
@@ -178,7 +184,7 @@ export function Disclosure({ title, defaultOpen = false, testId, children }: { t
           <ChevronDown className={cn('size-4 shrink-0 text-ink-700 transition-transform motion-reduce:transition-none', open && 'rotate-180')} aria-hidden />
         </button>
       </h3>
-      <div id={`${id}-body`} hidden={!open} className="space-y-4 pt-1.5">
+      <div ref={body} id={`${id}-body`} hidden={!open} className="space-y-4 pt-1.5">
         {children}
       </div>
     </section>

@@ -580,3 +580,23 @@ test('kitchen smoke through the hub: the Mutfak card opens the kitchen sheet, an
   expect(caps).toContain('custom-furniture-v1');
   expect(caps).toContain('custom-furniture-v2');
 });
+
+test('test feedback 1: opening "Daha fazla seçenek" of Görünüm shows its content above the footer (never an empty-looking expander)', async ({ page }) => {
+  test.setTimeout(90_000);
+  const { designId } = await setup(page);
+  await openEditor(page, designId);
+  const sheet0 = await startStorage(page, 'wardrobe', 1, { height: null });
+  await sheet0.getByTestId('storage-create').click();
+  const sheet = page.getByTestId('storage-sheet');
+  await expect(sheet.getByTestId('storage-run')).toBeVisible();
+  await sheet.getByTestId('storage-tab-look').click();
+  await sheet.getByTestId('storage-look-more').getByRole('button').first().click();
+  const decor = sheet.getByTestId('storage-decor');
+  await expect(decor).toBeVisible();
+  // The toggle lies fully above the sticky footer, not under it.
+  await expect.poll(async () => {
+    const d = (await decor.boundingBox())!;
+    const f = (await sheet.getByTestId('storage-footer').boundingBox())!;
+    return d.y + d.height <= f.y + 1;
+  }).toBe(true);
+});

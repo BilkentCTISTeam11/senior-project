@@ -215,7 +215,7 @@ export function StorageEditor({ runId, lineOptions, onClose, onNewRun, setNote, 
       {parts.metal && optionRow('metal', 'storage-metal')}
       {parts.glass && optionRow('glassTint', 'storage-glass')}
       {choices?.options.decor?.includes('none') && (
-        <Disclosure title={t('editor.storage.editor.more')} testId="storage-look-more">
+        <Disclosure reveal title={t('editor.storage.editor.more')} testId="storage-look-more">
           <Toggle label={t('editor.storage.row.decor')} checked={choices.current.decor !== 'none'} onChange={(v) => setOption('decor', v ? 'auto' : 'none')} testId="storage-decor" />
         </Disclosure>
       )}
@@ -263,7 +263,7 @@ export function StorageEditor({ runId, lineOptions, onClose, onNewRun, setNote, 
             </fieldset>
           )}
           {(optionRow('topBox', 'storage-top-box') || optionRow('panels', 'storage-panels')) && (
-            <Disclosure title={t('editor.storage.editor.more')} testId="storage-size-more">
+            <Disclosure reveal title={t('editor.storage.editor.more')} testId="storage-size-more">
               {optionRow('topBox', 'storage-top-box')}
               {optionRow('panels', 'storage-panels')}
             </Disclosure>
@@ -370,7 +370,7 @@ function StorageSizeOne({ id, setNote }: { id: string; setNote: (notice: string 
       <ModuleWidthSection id={id} data={data} onResult={report} compactRefusals />
       <p className="min-h-5 text-[13px] text-warning-700" data-testid="storage-size-notice">{notice}</p>
       {more && (
-        <Disclosure title={t('editor.storage.editor.more')} testId="storage-size-one-more">
+        <Disclosure reveal title={t('editor.storage.editor.more')} testId="storage-size-one-more">
           <ModulePositionSection id={id} data={data} onResult={report} />
           <ModuleTypeSection id={id} data={data} onResult={report} />
         </Disclosure>

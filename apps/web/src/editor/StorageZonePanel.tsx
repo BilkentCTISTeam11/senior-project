@@ -165,7 +165,7 @@ export function StorageZonePanel({ view, sel, actions }: { view: InteriorView; s
           {t('editor.storage.interior.delete')}
         </button>
       </div>
-      <Disclosure title={t('editor.storage.interior.more')} testId="storage-zone-more">
+      <Disclosure reveal title={t('editor.storage.interior.more')} testId="storage-zone-more">
         <div>
           <p id="storage-front-label" className="mb-1.5 text-xs text-ink-700">{t('editor.storage.interior.front.label')}</p>
           <div data-testid="storage-front">
