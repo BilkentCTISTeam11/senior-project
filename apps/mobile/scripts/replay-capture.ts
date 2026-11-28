@@ -19,6 +19,10 @@
  *   TMPDIR=<repo>/oc12-experiments-out/replay/.tmp TSX_DISABLE_CACHE=1 node --require ./scripts/replay/rn-stubs.cjs \
  *     --import <tsx>/dist/esm/index.mjs scripts/replay-capture.ts --capture <folder> --diagnostics <jsonl> [--tag <name>]
  */
+import type * as NodeChildProcess from 'node:child_process';
+import type * as NodeCrypto from 'node:crypto';
+import type * as NodeFs from 'node:fs';
+import type * as NodePath from 'node:path';
 import { CaptureAiError, type AiFace, type GuideAnswer, type GuideNext, type RecogniseAnswer } from '../src/objectCapture/captureAi';
 import { angleDelta } from '../src/objectCapture/shotPlan';
 import {
@@ -646,11 +650,14 @@ export function reportMarkdown(report: ReplayReport, header: Record<string, stri
 
 // MARK: - CLI
 
-async function main(argv: string[]): Promise<void> {
-  const fs = await import('node:fs');
-  const path = await import('node:path');
-  const { execSync } = await import('node:child_process');
-  const { createHash } = await import('node:crypto');
+/** The command line; also run from jest (`objectCaptureReplayRun.test.ts`), because plain node cannot load the RN-flavoured TS cycle. */
+export async function main(argv: string[]): Promise<void> {
+  /* eslint-disable @typescript-eslint/no-require-imports -- node built-ins, loaded only by the command (jest has no dynamic import) */
+  const fs = require('node:fs') as typeof NodeFs;
+  const path = require('node:path') as typeof NodePath;
+  const { execSync } = require('node:child_process') as typeof NodeChildProcess;
+  const { createHash } = require('node:crypto') as typeof NodeCrypto;
+  /* eslint-enable @typescript-eslint/no-require-imports */
   const arg = (name: string) => { const i = argv.indexOf(`--${name}`); return i >= 0 ? argv[i + 1] : undefined; };
   const captureDir = arg('capture'), diagnostics = arg('diagnostics');
   if (!captureDir || !diagnostics) throw new Error('usage: replay-capture.ts --capture <folder> --diagnostics <jsonl> [--tag <name>] [--ai-next none|reason]');
