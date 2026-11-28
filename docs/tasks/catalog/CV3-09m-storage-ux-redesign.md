@@ -586,3 +586,27 @@ Open questions of rev 2 are closed; the text above is adjusted accordingly.
   jump link of §15 is gone. (3) Copy: the hub TV card reads "açık raflı"; the `front-height` and `door-width` reasons say "sen" (daralt / böl / ekle); the i18n guard also
   covers the hub storage cards and the sen form. (4) `applyPresetWithTopBox` returns the same scene when nothing applied (no refusal), so `commitRun` writes no empty undo step
   (test in `storage.tool.store.test.ts`). (5) Re-taken: `phone-2-type`, `phone-3-interior`, `phone-4-look`, `edit-phone-7-interior-tumu-presets`. Kitchen unchanged.
+
+### Test feedback 1 (owner, 2026-11-28)
+
+Four findings from the owner's manual test, each fixed in its own commit with a test; screenshots in `CV3-09m-after/feedback-*` (`-before-` / `-after-`, `desktop` and `phone`).
+
+1. **"Daha fazla seçenek" looked empty (Görünüm).** The expander was not empty: İç dekoru göster (`storage-decor`) was inside it, but under the sheet's sticky footer, and the sheet did not scroll to
+   it, so opening it showed nothing. `Disclosure` has a `reveal` prop (used by the three storage disclosures and the zone one): opening scrolls the content into view; the editor's scroll padding keeps
+   it above the footer. The disclosure is only rendered when the toggle exists (the template declares `decor`), so it is never empty. Playwright: the toggle lies fully above the footer.
+2. **The bookcase showed no books until something changed.** Root cause: `StorageFill.dispose()` also cleared the fill's `group`. The dev root (`StrictMode`) runs an effect's cleanup and then the effect
+   again on the same memoised fill, so the fill that stayed in use had lost its instanced meshes (`storage-fill` had 0 children); a decor toggle, a resize or any edit built a new fill and the books
+   came. `dispose` now only frees the GPU resources (the renderer re-uploads them); the draws stay. Test: `storageFillState.test.ts` (fails before), and a Playwright check that the fill meshes are
+   there on creation and after save and reload. The creation preview is the green ghost box, which draws no fill by design.
+3. **Side view: an empty bottom.** The run's plinth is a board 2 cm behind the carcass front (`toeRecess`); its return at an open end stopped at that board, so from the end a slit of that width stayed open under
+   the side panel. For storage runs (`lineKind` `STORAGE`) the `PLINTH_RETURN` now runs on to the carcass front, flush with the exposed side, so the side looks closed from floor to top. Only
+   `runs/parts.ts` changed, behind the storage check: `kitchen-digest.txt` and the kitchen differential test are unchanged, and no golden file changed (none covers a storage return's length); the new
+   test is in `storageRuns.test.ts`. The end panel (a module that caps the run) is unchanged. If the owner meant another hole (e.g. a run end with a visible gap to the wall), the screenshot is needed.
+4. **Camera in the editor and the pickers.** The default orbit view hid the wardrobe behind the sheet (a dark wall of it filling a corner). `StorageEditor` now asks the camera framer to hold the whole wardrobe,
+   or the selected bölüm, from the front, when the editor opens and when the scope, the tab or a picker changes (not on every edit). `FrameRequest` has an optional `visible` window (fractions of the canvas
+   the sheets leave free) and `height`; the rig's `visibleFramePose` fits the front into it with padding and puts the target at its centre (the zone frame of `exposeZone` is unchanged without `visible`).
+   Desktop: the part left of the 420 px card (the picker's card too). Phone: the editor sheet is full height, so while a picker is open it steps down to `small` and the wardrobe is whole above the picker
+   (back to `full` when the picker closes); with the editor alone the canvas is a 20 px strip, so nothing new can be seen there. The kitchen camera is not touched. Tests: `storageFrame.test.ts` (pose math) and
+   a Playwright check that the projected wardrobe corners lie inside the free part (desktop and 390 px).
+5. **Phone ready layouts (polish review).** A card that needs a top cupboard no longer has a green border and a caption that reads as an add button: the layout name stays the main text, with a small "+ Üst dolap"
+   line (the card is still the add button; its accessible name says so).
