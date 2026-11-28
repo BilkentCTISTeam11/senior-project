@@ -536,8 +536,11 @@ do {
   check(!isProductDepthUploadFile("000.depth\n"), "a trailing newline is not a file name")
   do { _ = try store.listFiles(owner, captureId: id); check(false, "listed while the host writes") }
   catch { check((error as? ProductDepthStoreError) == .busy, "busy while active: \(error)") }
-  // Owner follow-up (2026-11-28): only the manifest's frames are listed (here three: 000-002).
-  try ProductDepthCaptureStore.writeManifest(in: folder, ["schemaVersion": 2, "frames": [[String: Any]](repeating: [:], count: 3)])
+  // Owner follow-up (2026-11-28): only the manifest's frames are listed (here three: 000-002); wave 1 Code Review (M2): only
+  // the files they name (the symbolic link 001.depth is named and still never listed; 003.depth is named by no frame).
+  try ProductDepthCaptureStore.writeManifest(in: folder, ["schemaVersion": 2, "frames": [
+    ["depth": ["file": "000.depth"], "confidence": ["file": "000.conf"]], ["depth": ["file": "001.depth"]], ["depth": ["file": "002.depth"]],
+  ]])
   store.release(folder, discard: false)
   let files = try store.listFiles(owner, captureId: id)
   check(files.map { $0["name"]! } == ["000.conf", "000.depth", "002.depth"], "listed \(files)")
@@ -974,6 +977,33 @@ do {
         && object["iterations"] as? Double == 12 && object["shift"] as? String == "0.0123,-0.5000", "turnLive line \(line)")
   // JS cannot write it.
   check(productDiagnosticsJSLine(["event": "turnLive", "accepted": true], at: Date()) == nil, "turnLive is native only")
+}
+
+// MARK: - OC-12 wave 1 Code Review (M7): a nil alignment for too few points
+
+do {
+  let accepted = ProductCaptureTurnResult(yaw: 0.5, shift: SIMD2(0, 0), rms: 0.01, inlierShare: 0.91, iterations: 12, accepted: true,
+                                          outlineShare: 0.62, ambiguous: false)
+  // Only a count under minPoints is "too few points" (the alignment's own nil rule).
+  check(productCaptureTurnLiveTooFewPoints(0) && productCaptureTurnLiveTooFewPoints(ProductCaptureTurnLimits.minPoints - 1)
+        && !productCaptureTurnLiveTooFewPoints(ProductCaptureTurnLimits.minPoints), "too few points below minPoints")
+  check(productCaptureTurnAlign(reference: ProductCaptureTurnReference((0..<40).map { ProductCaptureFloorPoint(p: SIMD2(Double($0) * 0.03, 0), height: 0.5) }),
+                                points: (0..<(ProductCaptureTurnLimits.minPoints - 1)).map { ProductCaptureFloorPoint(p: SIMD2(Double($0) * 0.03, 0), height: 0.5) },
+                                centre: SIMD2(0, 0), previousYaw: 0) == nil, "the alignment is nil with minPoints - 1 points")
+  // The same throttle: one a second while the points stay too few, at once on a change to or from it.
+  var log = ProductCaptureTurnLiveLog()
+  let passes: [(Double, ProductCaptureTurnResult?)] = [(10.0, nil), (10.2, nil), (10.8, nil), (11.0, nil), (11.2, accepted), (11.4, accepted),
+                                                       (11.6, nil), (11.8, nil), (12.7, nil)]
+  let taken = passes.map { pass in pass.1.map { log.take($0, at: pass.0) } ?? log.takePoints(at: pass.0) }
+  check(taken == [true, false, false, true, true, false, true, false, true], "points throttle \(taken)")
+  log.clear()
+  check(log.takePoints(at: 12.75), "a points line after the turn is cleared")
+  // The line: `reason: "points"` and the count, whitelisted; native only.
+  let line = productDiagnosticsLine(event: "turnLive", fields: productCaptureTurnLivePointsFields(12), at: Date(timeIntervalSince1970: 1_795_000_000)) ?? ""
+  guard let object = (try? JSONSerialization.jsonObject(with: Data(line.utf8))) as? [String: Any] else { fatalError("FAIL: turnLive points line \(line)") }
+  check(Set(object.keys) == ["event", "t", "reason", "turnPoints"] && object["event"] as? String == "turnLive"
+        && object["reason"] as? String == "points" && object["turnPoints"] as? Double == 12, "turnLive points line \(line)")
+  check(productDiagnosticsJSLine(["event": "turnLive", "reason": "points"], at: Date()) == nil, "the points line is native only")
 }
 
 // MARK: - OC-12 §20.1 the AR measure lines
@@ -1650,6 +1680,61 @@ do {
   store.release(freshFolder, discard: false)
 } catch {
   check(false, "atomic append test threw \(error)")
+}
+
+// MARK: - OC-12 wave 1 Code Review (M2): stale frame files after a crashed append
+
+// A crashed append leaves 003.depth, 003.conf and 003.mask unreferenced; the next append's still 3 has none of them. The
+// write removes them, and listFiles names only what the manifest's frames name (`depth.file`, `confidence.file`).
+do {
+  let tmp = ProcessInfo.processInfo.environment["TMPDIR"] ?? ""
+  check(!tmp.isEmpty, "TMPDIR is required for the stale files check (run it through run-host-tests.sh)")
+  let root = URL(fileURLWithPath: tmp, isDirectory: true).appendingPathComponent("product-stale-\(UUID().uuidString)", isDirectory: true)
+  defer { try? FileManager.default.removeItem(at: root) }
+  let store = ProductDepthCaptureStore(root: root)
+  let owner = "vendor-user-1", id = "9b5c7a2e-3f41-4d6b-9a8e-1c2d3e4f5a6b"
+  let options: [String: Any] = ["templateId": "four_leg_chair", "againstWall": false, "bottomVisible": false,
+                                "declared": ["width": 0.45, "depth": 0.5, "height": 0.9], "declaredUnseen": ["bottom"]]
+  guard let header = ProductCaptureHeader.fromOptions(options, captureId: id, createdAt: Date(timeIntervalSince1970: 0), deviceModel: "iPhone15,3")
+  else { fatalError("FAIL: stale header") }
+  let pose: [Double] = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+  func still(_ index: Int, depth: Bool, confidence: Bool) -> [String: Any] {
+    ProductCaptureFrameRecord(index: index, segment: 0, role: "view", target: index == 0 ? "front" : "manual", part: nil, imageWidth: 8,
+      imageHeight: 6, highResolution: true,
+      depth: depth ? ProductCaptureDepthRecord(width: 2, height: 2, intrinsics: [1, 1, 1, 1], transform: pose, timestamp: Double(index),
+                                               hasConfidence: confidence) : nil,
+      maskWidth: nil, maskHeight: nil, intrinsics: [1, 1, 1, 1], transform: pose, light: nil, exposure: nil, sharpness: 1, timestamp: Double(index), auto: true).json
+  }
+  func names(_ folder: URL) -> [String] { ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).sorted() }
+  let folder = try store.create(owner, captureId: id)
+  for i in 0..<3 { try ProductDepthCaptureStore.writeFrame(in: folder, index: i, jpeg: Data([UInt8(i)]), depth: [1, 1, 1, 1], confidence: [2, 2, 2, 2], mask: nil) }
+  // The crashed append's still 3: depth, confidence and a mask, never in a manifest.
+  try ProductDepthCaptureStore.writeFrame(in: folder, index: 3, jpeg: Data([9]), depth: [9, 9, 9, 9], confidence: [2, 2, 2, 2], mask: [255])
+  check(names(folder).filter { $0.hasPrefix("003.") } == ["003.conf", "003.depth", "003.jpg", "003.mask"], "the crashed still's files")
+  // The later still 3 without depth, confidence or a mask: only its JPEG is left at that index.
+  try ProductDepthCaptureStore.writeFrame(in: folder, index: 3, jpeg: Data([7]), depth: nil, confidence: nil, mask: nil)
+  check(names(folder).filter { $0.hasPrefix("003.") } == ["003.jpg"], "writeFrame removes the stale depth, conf and mask: \(names(folder))")
+  // Depth without confidence removes only a stale conf; a mask is written again.
+  try ProductDepthCaptureStore.writeFrame(in: folder, index: 2, jpeg: Data([6]), depth: [6, 6, 6, 6], confidence: nil, mask: [255])
+  check(names(folder).filter { $0.hasPrefix("002.") } == ["002.depth", "002.jpg", "002.mask"], "depth without confidence: no stale conf \(names(folder))")
+  try ProductDepthCaptureStore.writeFrame(in: folder, index: 2, jpeg: Data([6]), depth: [6, 6, 6, 6], confidence: nil, mask: nil)
+  check(names(folder).filter { $0.hasPrefix("002.") } == ["002.depth", "002.jpg"], "a still without a mask removes the stale mask \(names(folder))")
+  // A file nobody names (another crash's leftover written straight to disk) is never listed.
+  try Data([1, 2, 3, 4]).write(to: folder.appendingPathComponent("001.conf"))
+  try Data([1, 2, 3, 4]).write(to: folder.appendingPathComponent("003.depth"))
+  try Data([1, 2, 3, 4]).write(to: folder.appendingPathComponent("003.conf"))
+  let frames = [still(0, depth: true, confidence: true), still(1, depth: true, confidence: false), still(2, depth: true, confidence: false),
+                still(3, depth: false, confidence: false)]
+  guard let manifest = productCaptureManifest(header, frames: frames) else { fatalError("FAIL: stale manifest") }
+  try ProductDepthCaptureStore.writeFinished(in: folder, manifest: manifest, worldMap: nil)
+  store.release(folder, discard: false)
+  let listed = try store.listFiles(owner, captureId: id).map { $0["name"]! }
+  check(listed == ["000.conf", "000.depth", "001.depth", "002.depth"], "listFiles lists only the manifest's depth.file and confidence.file: \(listed)")
+  // A named file that is missing is skipped, not listed.
+  try FileManager.default.removeItem(at: folder.appendingPathComponent("001.depth"))
+  check(try store.listFiles(owner, captureId: id).map { $0["name"]! } == ["000.conf", "000.depth", "002.depth"], "a missing named file is skipped")
+} catch {
+  check(false, "stale files test threw \(error)")
 }
 
 // MARK: - Owner follow-up (2026-11-28) B: bands that must NOT win the widest-band rule

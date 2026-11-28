@@ -847,3 +847,36 @@ Native only (`modules/capabilities/ios`, the host tests, the D6 harness test); n
   (x1 ≈ −0.9).
 - **Remaining gap.** When the camera looks steeply down (|up in the image| ≤ 0.2), the crop takes no turn while the screen
   stays portrait. Top views do not use the front edge.
+
+## Review round (native)
+
+Wave 1 Code Review fixes, native only (`modules/capabilities/ios`, the host tests); nothing in `apps/mobile/src`.
+
+### Round 1 (9e18c4cc)
+
+- **Band pairs.** One band's outliers no longer widen or move the box: 20 stray points (0.15 % of the cloud) 0.30 m out
+  in one band had widened a 0.40 m column to 0.70 m. A length must now hold in two adjacent qualifying bands. The pair's
+  extent is the intersection of their extents, its line the lower band's middle; the widest pair wins (the lowest of
+  equal ones). The pooled extent is still the minimum. The fixtures of "Owner follow-up B" moved the seat's top row so the
+  seat spans two bands. Tests: "wave 1 Code Review: one band's outliers do not widen the box (the band-pair rule)".
+- **The append keeps the box.** An append session finishes with the finished capture's manifest `box` byte for byte
+  (the draft carries it as `appendBox`; the draft's own `box` stays null), never this session's lock or none. Tests:
+  "wave 1 Code Review: a finished append keeps the manifest's box".
+
+### Round 2
+
+- **Stale files (M2).** This closes the stale-file part of the gap noted under "A. Atomic append": a stale `.depth`,
+  `.conf` or `.mask` is neither picked up by a later still nor listed. Orphan stills from a crash still stay until the
+  next append, a delete or the prune.
+  - `writeFrame` first removes any `NNN.depth`, `.conf` or `.mask` that the new still does not have. A file that is
+    not there is fine; one that cannot be removed throws STORAGE_FAILED.
+  - `listFiles` lists only the files the manifest's frames name (`depth.file`, `confidence.file`), after the same
+    checks as before (an upload name, a regular file, inside the folder). It no longer lists every NNN file below the
+    frame count. A named file that is missing is skipped.
+  - Tests: "wave 1 Code Review (M2): stale frame files after a crashed append". The S7b store test's manifest now names
+    its files.
+- **The nil alignment (M7).** A tracked live pass whose alignment is nil for too few floor points (fewer than
+  `minPoints`, 30) logs `{event:"turnLive", reason:"points", turnPoints:N}`. It uses the same throttle as the other
+  `turnLive` lines: "too few points" is a state of its own, so a change to or from it gets a line at once. A pass with no
+  product, no depth or no turn input logs nothing. New diagnostics vocabulary: `reason` takes `points`, and `turnPoints`
+  is a number. Tests: "wave 1 Code Review (M7): a nil alignment for too few points".

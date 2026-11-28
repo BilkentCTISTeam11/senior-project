@@ -413,19 +413,36 @@ func productCaptureTurnLiveFields(_ result: ProductCaptureTurnResult) -> [String
           "outline": result.outlineShare, "iterations": result.iterations, "shift": shift]
 }
 
+/// OC-12 wave 1 Code Review (M7): a live pass whose alignment is nil because the product had fewer than `minPoints` floor
+/// points gets a `turnLive` line too (`reason: "points"` and the count), so a silent stretch reads as "too few points".
+func productCaptureTurnLivePointsFields(_ count: Int) -> [String: Any] {
+  ["reason": "points", "turnPoints": max(0, count)]
+}
+
+/// Whether a live pass's nil alignment was for too few points (the only nil the `turnLive` line reports).
+func productCaptureTurnLiveTooFewPoints(_ count: Int) -> Bool { count < ProductCaptureTurnLimits.minPoints }
+
 /// W1.7: the `turnLive` line's throttle: at most one line a second (by the frames' timestamps), plus one at once whenever
 /// accepted or ambiguous changes against the last line. Cleared with the turn (a new reference, mode or world frame).
+/// Wave 1 Code Review (M7): "too few points" is a state of its own in the same throttle (a change to or from it is a line
+/// at once).
 struct ProductCaptureTurnLiveLog {
   static let interval = 1.0
+  private enum State: Equatable { case aligned(accepted: Bool, ambiguous: Bool), points }
   private var lastAt: Double?
-  private var lastAccepted: Bool?
-  private var lastAmbiguous: Bool?
+  private var last: State?
 
   /// Whether the live alignment at `time` (s) gets a line; when it does, it becomes the last line.
   mutating func take(_ result: ProductCaptureTurnResult, at time: Double) -> Bool {
-    let changed = lastAccepted != result.accepted || lastAmbiguous != result.ambiguous
-    guard changed || lastAt.map({ time - $0 >= Self.interval || time < $0 }) ?? true else { return false }
-    lastAt = time; lastAccepted = result.accepted; lastAmbiguous = result.ambiguous
+    take(.aligned(accepted: result.accepted, ambiguous: result.ambiguous), at: time)
+  }
+
+  /// Whether a live pass at `time` (s) whose alignment was nil for too few points gets a line.
+  mutating func takePoints(at time: Double) -> Bool { take(.points, at: time) }
+
+  private mutating func take(_ state: State, at time: Double) -> Bool {
+    guard last != state || lastAt.map({ time - $0 >= Self.interval || time < $0 }) ?? true else { return false }
+    lastAt = time; last = state
     return true
   }
 

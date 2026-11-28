@@ -101,7 +101,7 @@ enum ProductDiagnosticsVocabulary {
     "mask": .flag, "jpegEdge": .number, "imageWidth": .number, "imageHeight": .number, "sharpness": .number, "lightNil": .flag,
     "exposureNil": .flag,
     // Interruptions and the end.
-    "reason": .word(["background", "session"]), "endKind": .word(["finished", "paused", "interrupted", "cancelled"]),
+    "reason": .word(["background", "session", "points"]), "endKind": .word(["finished", "paused", "interrupted", "cancelled"]),
     // OC-12 §20: the measure lines ("Doğru" / "Yeniden ölç"), the template set from JS and each AI call (its kind, the
     // outcome, the time and the cost; never an image, an answer or its reason).
     "measureAction": .word(["start", "drag", "confirm", "again", "lock"]), "axis": .word(["width", "depth", "height"]),
@@ -131,6 +131,8 @@ enum ProductDiagnosticsVocabulary {
     // radians): whether it was accepted or ambiguous, the inlier and outline shares, the iterations and the shift on the
     // floor in metres ("x,z").
     "accepted": .flag, "ambiguous": .flag, "inliers": .number, "outline": .number, "iterations": .number, "shift": .numbers,
+    // Wave 1 Code Review (M7): a live pass with too few floor points (`reason: "points"`) and how many there were.
+    "turnPoints": .number,
   ]
   static let jsEvents: Set<String> = ["prompt", "stillFailed", "ai", "request", "label"]
   static let jsKeys: Set<String> = ["prompt", "shutter", "step", "code", "kind", "ok", "ms", "usd", "template", "status", "detail",

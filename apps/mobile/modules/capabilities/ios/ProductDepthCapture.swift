@@ -200,6 +200,8 @@ private struct ProductCaptureVisionResult {
   var centre: SIMD2<Double>?
   /// §21.3: the live alignment of the product's turn (nil without tracking, a reference or enough points).
   var turn: ProductCaptureTurnResult?
+  /// Wave 1 Code Review (M7): the floor points of a tracked pass whose alignment was nil for too few of them.
+  var turnTooFewPoints: Int?
   /// §22.3 (W1.6): the heights of the bands the box's width and depth came from (the measure lines are drawn there).
   var lines: ProductCaptureBandHeights?
 }
@@ -1568,8 +1570,12 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
           let points = productCaptureInstancePoints(depth, instances: instances, label: label, intrinsics: input.depthIntrinsics,
                                                     transform: input.transform)
           // §21.3: the product's turn, live (the auto-shutter's azimuth follows a product the vendor turns).
-          let turned = input.turn.flatMap { turn in
-            productCaptureTurnAlign(reference: turn.tracker.reference, points: turn.floorPoints(points), centre: turn.pivot, previousYaw: turn.tracker.yaw)
+          var tooFew: Int?
+          let turned = input.turn.flatMap { turn -> ProductCaptureTurnResult? in
+            let floor = turn.floorPoints(points)
+            let aligned = productCaptureTurnAlign(reference: turn.tracker.reference, points: floor, centre: turn.pivot, previousYaw: turn.tracker.yaw)
+            if aligned == nil, productCaptureTurnLiveTooFewPoints(floor.count) { tooFew = floor.count }
+            return aligned
           }
           // §19: only the points near the tapped product (a merged neighbour, a step or the wall behind grew the box).
           var near = points
@@ -1582,7 +1588,7 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
           let measured = productCaptureMeasuredBox(points: near, floorY: floorY, viewer: input.camera, previousYaw: input.previousYaw)
           return ProductCaptureVisionResult(box: measured?.box, placement: placement, sharpness: sharpness, instanceCount: result.instanceCount,
             label: result.label, pointsBefore: result.pointsBefore, pointsAfter: result.pointsAfter, radius: result.radius, centre: result.centre,
-            turn: turned, lines: measured?.lines)
+            turn: turned, turnTooFewPoints: tooFew, lines: measured?.lines)
         }
         return result
       }
@@ -1600,6 +1606,9 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
       turn.apply(turned)
       // §22.3 (W1.7): the live alignment, throttled (one a second, and at once on a change of accepted or ambiguous).
       if diagnostics != nil, turnLiveLog.take(turned, at: timestamp) { log("turnLive", productCaptureTurnLiveFields(turned)) }
+    } else if let count = result.turnTooFewPoints, generation == turnGeneration, turnMode.tracks, !capturing {
+      // Wave 1 Code Review (M7): a nil alignment for too few points, in the same throttle.
+      if diagnostics != nil, turnLiveLog.takePoints(at: timestamp) { log("turnLive", productCaptureTurnLivePointsFields(count)) }
     }
     sharpness = result.sharpness
     placement = result.placement

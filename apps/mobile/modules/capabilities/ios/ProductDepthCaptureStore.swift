@@ -465,10 +465,17 @@ struct ProductDepthCaptureStore {
   }
 
   /// Writes one frame's files (no lock: only the host's serial queue writes into its own active folder).
+  /// OC-12 wave 1 Code Review (M2): a still without depth, confidence or a mask first removes any file of that kind at its
+  /// index (a crashed append can leave `003.depth`, `.conf` or `.mask` beside a later still 3 that has none).
   static func writeFrame(in folder: URL, index: Int, jpeg: Data, depth: [Float]?, confidence: [UInt8]?, mask: [UInt8]?) throws {
     guard let stem = productDepthStem(index) else { throw ProductDepthStoreError.invalidArgument }
     let options: Data.WritingOptions = [.atomic, .completeFileProtectionUntilFirstUserAuthentication]
+    var stale: [String] = []
+    if depth == nil { stale.append("depth") }
+    if depth == nil || confidence == nil { stale.append("conf") }
+    if mask == nil { stale.append("mask") }
     do {
+      for kind in stale { try removeStaleFile(folder.appendingPathComponent("\(stem).\(kind)", isDirectory: false)) }
       try jpeg.write(to: folder.appendingPathComponent("\(stem).jpg"), options: options)
       // iOS is little-endian: the Float32 values are written as they are in memory.
       if let depth {
@@ -478,6 +485,13 @@ struct ProductDepthCaptureStore {
       if let mask { try Data(mask).write(to: folder.appendingPathComponent("\(stem).mask"), options: options) }
     } catch {
       throw ProductDepthStoreError.storage
+    }
+  }
+
+  /// Removes a frame file that the new still does not have; a file that is not there is fine, one that stays throws.
+  private static func removeStaleFile(_ url: URL) throws {
+    do { try FileManager.default.removeItem(at: url) } catch {
+      if (try? url.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile != nil { throw error }
     }
   }
 
@@ -703,11 +717,15 @@ struct ProductDepthCaptureStore {
     let manifest = folder.appendingPathComponent("manifest.json")
     guard (try? manifest.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else { throw ProductDepthStoreError.notFound }
     // Owner follow-up (2026-11-28): only the manifest's frames (an append interrupted before its manifest leaves stills
-    // past them, which nothing references yet); a manifest that does not read back lists nothing.
+    // past them, which nothing references yet); a manifest that does not read back lists nothing. OC-12 wave 1 Code Review
+    // (M2): only the files the frames name (`depth.file`, `confidence.file`), never another NNN file beside them.
     guard let data = try? Data(contentsOf: manifest), let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-      let kept = (object["frames"] as? [Any])?.count else { throw ProductDepthStoreError.storage }
-    guard let names = try? FileManager.default.contentsOfDirectory(atPath: folder.path) else { throw ProductDepthStoreError.storage }
-    return names.filter { isProductDepthUploadFile($0) && (Int($0.prefix(3)) ?? kept) < kept }.sorted().compactMap { name in
+      let frames = object["frames"] as? [Any] else { throw ProductDepthStoreError.storage }
+    let named = Set(frames.flatMap { frame -> [String] in
+      guard let frame = frame as? [String: Any] else { return [] }
+      return ["depth", "confidence"].compactMap { ((frame[$0] as? [String: Any])?["file"] as? String) }
+    })
+    return named.filter(isProductDepthUploadFile).sorted().compactMap { name in
       let url = folder.appendingPathComponent(name, isDirectory: false)
       guard (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true, isCapturePathContained(url, in: folder) else { return nil }
       return ["name": name, "uri": url.absoluteString]
