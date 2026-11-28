@@ -195,3 +195,61 @@ region the map or the AI did not understand.
   instruction; the orchestrator may not delete outside the checkout, so they are left for the owner to remove.
 - Owner steps from the last turn: the test stack ran `f85451d9` in device test 5 (per the AI Engineer's check of `wt-oc-test`) and
   D6 was run by the owner (report above, 0.001659 USD). Nothing was run by the orchestrator this turn.
+
+
+## 9. Owner decisions (2026-11-28, `/Users/ulasctmac/.claude/jobs/c4cf4548/tmp/t5/DECISIONS-test5.md`)
+
+1. Tape measure: the chair is 50 cm wide, 60 cm deep and 101 cm high (outer sizes). Which part is 50 cm wide was not stated: taken as
+   the widest point (assumption). P2's size gate: every axis within 2 cm of these on t4 and t5.
+2. P1 and P1b approved as the next code wave; gate: the t5 still-level controller replay with the criteria of §4.
+3. "Duvara dayalı" and "altı görünüyor" leave the form; they are inferred from depth + AI and asked on one confirm sheet (P2).
+4. Turn mode stays, with "Ürünü çeyrek tur çevir, sonra 'Çevirdim'e dokun" (P1b) until P3.
+5. The AI is called on events, not on a timer, and never presses the shutter.
+6. Recorder build (P2.5) approved: test stack only, the owner's own captures, kept on the phone, deleted after 7 days, never sent to the
+   server.
+7. Experiment cap raised: paid replays 0.05 USD in total, 0.015 USD per run, through the ledger; the cumulative spend is written before
+   every run.
+8. Android, first stage: walk mode and RGB silhouette only.
+9. Sonnet 5.5's price is added to the repo's price table from the official Anthropic pricing page, with the source and date in a
+   comment; its use does not start before measuring and asking the owner.
+
+Order: P1 + P1b → replay gate → P2 → P2.5 (recorder build) → the owner's device test. P3 and P4 need the owner's explicit instruction.
+Every wave: spec first, specialist agents in the foreground, an independent Code Reviewer, all tests and the iOS build, commit; no push;
+nothing written outside the checkout (/tmp included).
+
+## 10. P1 + P1b spec
+
+Who does what, and why:
+- **Mobile App Builder (JS)**: P1.1–P1.6, the guided controller, coverage, guidance and the card: pure TS on the phone.
+- **AI Engineer (server/AI)**: P1.7–P1.9, the prompt, parsers, route and the skeleton result: the capture AI's code.
+- **Mobile App Builder (native + JS, after P1 JS)**: P1b, the turn tracker and the "Çevirdim" flow.
+- **AI Engineer or Mobile App Builder**: the replay harness (pure TS over a capture folder and its diagnostics, outside the repo, like D6).
+- **Code Reviewer**: the wave's diff.
+
+**P1.1 One predicate.** One pure function decides both "this pose would fill the request" (the shutter) and "this still counts" (the
+credit), with the same thresholds; the AI label may add a side, never take away the side the geometry credits.
+**P1.2 Top and bottom without the azimuth.** Top and bottom are credited from the elevation and distance alone (they do not need the
+azimuth); a still at ≥ the top threshold with the product framed counts as top whatever the AI says; a still below the bottom
+threshold within reach counts as bottom.
+**P1.3 A feasible bottom target.** The target's camera position must be above the floor (e.g. −20° at ~0.6 m from the box centre,
+clamped so the camera stays ≥ 15 cm above the floor); the shutter never asks for an impossible pose.
+**P1.4 Novelty and no third ask.** A still within 15° and 10 cm of an earlier still does not fire the shutter (it can still be taken by
+hand); a request that was shot twice without adding coverage is dropped ("Bu açıyı alamadık, sorun değil…") and the next one is asked;
+`untried()` never falls back to the whole list.
+**P1.5 The guide sees its own still.** The coverage snapshot sent with a still's guide call includes that still's own phone label; the
+AI's `next` never names the side just labelled; the AI's `next` is advice, not the queue (the queue is the phone's coverage).
+**P1.6 No numbers to the vendor; a failed card with a reason.** No percentages and no "x/y" counters in the guidance lines; the
+"Gördüğüm" line names only the face. The card on `stage: failed` shows the server's reason in one sentence and one action (an extra
+still, or "etrafında yürüyerek 4 kare çek", or "Ekibe gönder").
+**P1.7 `bottom` in the AI views** (recognise and guide), with the face rule unchanged for the rest.
+**P1.8 The route.** On a refused answer, log the refused key names (never the text); cache the system prompt (`cache_control`); keep
+the strict parser; `next.reason` over its limit is cut, not refused (the likely cause of test 5's one invalid answer).
+**P1.9 The skeleton result carries `failedReason`** (a closed code, e.g. `too_few_aligned`, `no_depth`, `template_mismatch`), strict in
+both parsers and the shared fixtures.
+**P1b The quarter turn.** In turn mode the next side is asked as "Ürünü çeyrek tur sola/sağa çevir, sonra 'Çevirdim'e dokun"; the tap
+adds a known ±90° (or 180° for "yarım tur") to the product's yaw; the tracker only refines within ±20° of it and reports the ±90°/180°
+rivals as ambiguous; if the AI face or the depth front disagree, the phone asks ("Ne kadar çevirdin?" with chips).
+
+**Gate (t5 still-level replay, before P2):** top credited by still 11 at the latest; bottom credited by still 12; no request asked more
+than twice; done within 12 stills; zero self-requests. P1b on t5: zero accepted stills with a yaw error over 15° (with the taps
+simulated from the depth truth of §1).

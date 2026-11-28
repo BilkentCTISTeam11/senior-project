@@ -1878,3 +1878,5 @@ Research and architecture only, in `OC-12-device-test-5-design.md`: corrected fa
 AI_INVALID_ANSWER, not three; the server read 12 of 21 stills), root causes per finding, verdicts on the options (a)–(g), phases P1–P4
 with replay gates on t4/t5, the vendor-facing lines without numbers, assumptions and the owner's decisions. No code follows until the
 owner decides.
+
+Owner decisions (2026-11-28) and the P1 + P1b spec: `OC-12-device-test-5-design.md` §9–§10. Tape measure 50 × 60 × 101 cm.
