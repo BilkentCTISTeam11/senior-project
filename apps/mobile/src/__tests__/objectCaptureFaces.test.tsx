@@ -79,7 +79,8 @@ function setup(start: Partial<GuidedStart> = {}, patch: Partial<GuidedController
   };
   const lines = () => deps.setLine.mock.calls.map((call) => call[0] as string);
   const lastCall = () => deps.setLine.mock.calls.at(-1) as [string, string, boolean, { id: string; label: string }[], DialState];
-  return { controller, deps, tick, shoot, lines, lastCall, setTurn: (t: typeof nextTurn) => { nextTurn = t; } };
+  return { controller, deps, tick, shoot, lines, lastCall, setTurn: (t: typeof nextTurn) => { nextTurn = t; },
+    setCamera: (c: [number, number, number]) => { lastCamera = c; } };
 }
 
 jest.mock('expo', () => ({ requireOptionalNativeModule: jest.fn() }));
@@ -888,10 +889,20 @@ describe('OC-12 §22.5 wave 2 (phone): whose left, a mind at work, this face is 
       expect(back.lines()).toContain('Sol yan zaten var; ürünü bize arkasını dönecek kadar çevir');
     });
 
-    it('nothing horizontal missing: only the face', async () => {
+    it('wave 2 review (I3): nothing horizontal missing (the top next): the "Gördüğüm" line, never a bare "zaten var"', async () => {
       const { controller, lines } = await run('turn', [[0, 'front'], [90, 'right'], [-90, 'left'], [0, 'front']], { againstWall: true });
       expect(controller.currentRequest).toEqual({ side: 'top' });
-      expect(lines().at(-1)).toBe('Önü zaten var');
+      expect(lines().at(-1)).toBe('Gördüğüm: ön (%90) · Sırada: üst');
+      expect(lines().some((l) => l.includes('zaten var'))).toBe(false);
+    });
+
+    it('wave 2 review (I3): the top again is never "Üstü zaten var"', async () => {
+      // The front, then the top twice (the AI sure each time); the right side is still missing.
+      const { controller, lines } = await run('turn', [[0, 'front'], [0, 'top'], [0, 'top']]);
+      expect(controller.coverage.sidesSeen).toContain('top');
+      expect(controller.coverage.missingSides).toContain('right');
+      expect(lines().some((l) => l.includes('zaten var'))).toBe(false);
+      expect(lines()).toContain('Gördüğüm: üst (%90) · Sırada: sağ yan');
     });
 
     it('"İkisi": walk round or turn', async () => {
@@ -899,22 +910,179 @@ describe('OC-12 §22.5 wave 2 (phone): whose left, a mind at work, this face is 
       expect(lines()).toContain('Önü zaten var; etrafından dolaş ya da ürünü çevir: önü senin soluna baksın');
     });
 
-    it('walk mode: the walk words; its guidance is unchanged after the line', async () => {
-      const { controller, lines, tick } = await run('walk', [[0, 'front'], [0, 'front']]);
-      expect(controller.currentRequest).toEqual({ side: 'right' });
-      expect(lines()).toContain('Önü zaten var; sağa doğru yürü');
-      tick(AI_SEEN_LINE_MS);
-      controller.onSignals(hostSignals(0, cameraAt(LOCK, 0, 10, stepDistance(requestStep({ side: 'right' }), CONFIRMED)!), 'walk'));
-      expect(lines().at(-1)).toBe('Sağ yan henüz yok: sağa doğru yürü');
-      await i18n.changeLanguage('en');
-      const english = await run('walk', [[0, 'front'], [0, 'front']]);
-      expect(english.lines()).toContain('Front already in; walk to the right');
+    it('wave 2 review (I3): walk mode has no repeat line (nor any AI line), in tr and en', async () => {
+      for (const lng of ['tr', 'en'] as const) {
+        await i18n.changeLanguage(lng);
+        const { controller, lines } = await run('walk', [[0, 'front'], [0, 'front']]);
+        expect(controller.currentRequest).toEqual({ side: 'right' });
+        expect(lines().some((l) => /zaten var|already in|Gördüğüm|I see|Yapay zekâ|The AI is/.test(l))).toBe(false);
+      }
     });
 
     it('the new sentences are in both languages', () => {
       const keys = (o: object, prefix = ''): string[] => Object.entries(o).flatMap(([k, v]) => (typeof v === 'object' ? keys(v as object, `${prefix}${k}.`) : [`${prefix}${k}`]));
       type Guided = { objectCapture: { guided: { ai: object } } };
       expect(keys((tr as unknown as Guided).objectCapture.guided.ai).sort()).toEqual(keys((en as unknown as Guided).objectCapture.guided.ai).sort());
+    });
+  });
+
+  describe('wave 2 review fixes (§22.5: I2, I3, M2)', () => {
+    /** A deferred guide call per still: `answer(face)` answers the oldest one still out (0.9). */
+    const deferred = () => {
+      const out: ((r: CaptureAiReply<GuideAnswer>) => void)[] = [];
+      const guideAi = jest.fn(() => new Promise<CaptureAiReply<GuideAnswer>>((r) => { out.push(r); }));
+      return { guideAi, answer: (face: AiFace) => out.shift()!(reply(face, 0.9)), pending: () => out.length };
+    };
+    const AI_WORDS = /Yapay zekâ|Gördüğüm|zaten var|The AI is|I see|already in/;
+
+    it('I2: walk mode gives exactly the lines and prompt keys it gave before wave 2 (a call out, answers in time, repeated faces)', async () => {
+      // Pinned from the controller at 1b83592f^ (before wave 2) running this same sequence.
+      const { guideAi, answer } = deferred();
+      const ctx = setup({}, { aiImage: AI_IMAGE, guideAi } as Partial<GuidedControllerDeps>);
+      const { controller, deps, tick, lines, setTurn, setCamera } = ctx;
+      setTurn(null);
+      controller.onAction('choice', { id: 'mode:walk' });
+      const at = (azimuth: number) => { const camera = cameraAt(LOCK, azimuth, 12, 1.3); setCamera(camera); return hostSignals(0, camera, 'walk'); };
+      for (const [azimuth, face] of [[0, 'front'], [0, 'front'], [-90, 'left'], [-90, 'left'], [90, 'right']] as [number, AiFace][]) {
+        const s = at(azimuth);
+        controller.onSignals(s); controller.onAction('shutter');
+        await flush();
+        tick(100); controller.onSignals(s);
+        tick(STORED_PAUSE_MS); controller.onSignals(s);
+        tick(1000); controller.onSignals(s);
+        answer(face);
+        await flush();
+        controller.onSignals(s);
+        tick(1000); controller.onSignals(s);
+        tick(3000); controller.onSignals(at(azimuth + 30));
+      }
+      expect(guideAi).toHaveBeenCalledTimes(5);
+      expect(lines()).toEqual([
+        'Ön henüz yok: kıpırdama', 'Kaydedildi', 'Sağ yan henüz yok: sağa doğru yürü', 'Kaydedildi', 'Sağ yan henüz yok: sağa doğru yürü', 'Kaydedildi',
+        'Arka görünmedi: sola doğru yürü', 'Kaydedildi', 'Arka görünmedi: sola doğru yürü', 'Arka görünmedi: sağa doğru yürü', 'Kaydedildi',
+        'Arka görünmedi: sağa doğru yürü',
+      ]);
+      expect(prompts(deps.log)).toEqual(['hold', 'stored', 'right', 'stored', 'right', 'stored', 'left', 'stored', 'left', 'right', 'stored', 'right']);
+    });
+
+    it('I2: "Kaydedildi" first, then "Yapay zekâ bakıyor…" (turn mode)', async () => {
+      const { guideAi } = deferred();
+      const { controller, tick, lines, setTurn } = setup({}, { aiImage: AI_IMAGE, guideAi } as Partial<GuidedControllerDeps>);
+      controller.onAction('choice', { id: 'mode:turn' });
+      const front = sideSignals(0, 'turn', setTurn);
+      controller.onSignals(front); controller.onAction('shutter');
+      await flush();
+      expect(guideAi).toHaveBeenCalledTimes(1);
+      expect(lines().at(-1)).not.toBe('Yapay zekâ bakıyor…');
+      tick(100); controller.onSignals(front);
+      expect(lines().at(-1)).toBe('Kaydedildi');
+      tick(STORED_PAUSE_MS); controller.onSignals(front);
+      expect(lines().at(-1)).toBe('Yapay zekâ bakıyor…');
+    });
+
+    it('I2: an answer during the stored pause waits for "Kaydedildi" to end, then says what it saw', async () => {
+      const { guideAi, answer } = deferred();
+      const { controller, tick, lines, setTurn } = setup({}, { aiImage: AI_IMAGE, guideAi } as Partial<GuidedControllerDeps>);
+      controller.onAction('choice', { id: 'mode:turn' });
+      const front = sideSignals(0, 'turn', setTurn);
+      controller.onSignals(front); controller.onAction('shutter');
+      await flush();
+      tick(100); controller.onSignals(front);
+      expect(lines().at(-1)).toBe('Kaydedildi');
+      answer('front');
+      await flush();
+      tick(100); controller.onSignals(front);
+      expect(lines().at(-1)).toBe('Kaydedildi');
+      tick(STORED_PAUSE_MS); controller.onSignals(front);
+      expect(lines().at(-1)).toBe('Gördüğüm: ön (%90) · Sırada: sağ yan');
+    });
+
+    it('I2: never over a tracking or light prompt; the answer\'s line comes back while its time lasts', async () => {
+      const { guideAi, answer } = deferred();
+      const { controller, tick, lines, setTurn } = setup({}, { aiImage: AI_IMAGE, guideAi } as Partial<GuidedControllerDeps>);
+      controller.onAction('choice', { id: 'mode:turn' });
+      const front = sideSignals(0, 'turn', setTurn);
+      controller.onSignals(front); controller.onAction('shutter');
+      await flush();
+      tick(STORED_PAUSE_MS); controller.onSignals(front);
+      expect(lines().at(-1)).toBe('Yapay zekâ bakıyor…');
+      tick(200); controller.onSignals({ ...front, tracking: 'limited', trackingReason: 'insufficient_features' });
+      expect(lines().at(-1)).toBe('Sağ yan henüz yok: telefonu yavaşça gezdir');
+      answer('front');
+      await flush();
+      expect(lines().at(-1)).toBe('Sağ yan henüz yok: telefonu yavaşça gezdir');
+      tick(200); controller.onSignals({ ...front, ambientIntensity: 50 });
+      expect(lines().at(-1)).toMatch(/ışık yetersiz$/);
+      tick(200); controller.onSignals(front);
+      expect(lines().at(-1)).toBe('Gördüğüm: ön (%90) · Sırada: sağ yan');
+    });
+
+    it('I2: a host that does not track the turn walks under "İkisi" and "turn": no AI line', async () => {
+      for (const mode of ['both', 'turn'] as const) {
+        const { guideAi, answer } = deferred();
+        const ctx = setup({}, { aiImage: AI_IMAGE, guideAi } as Partial<GuidedControllerDeps>);
+        ctx.controller.onAction('choice', { id: `mode:${mode}` });
+        ctx.setTurn(null);
+        const s = hostSignals(0, cameraAt(LOCK, 0, 12, stepDistance(requestStep({ side: 'front' }), CONFIRMED)!), null);
+        await press(ctx, s);
+        ctx.tick(1000); ctx.controller.onSignals(s);
+        answer('front');
+        await flush();
+        ctx.controller.onSignals(s);
+        // The front again (I3: before the fix, "Önü zaten var; sağa doğru yürü" from the face's nominal azimuth).
+        ctx.tick(AI_SEEN_LINE_MS);
+        await press(ctx, s);
+        answer('front');
+        await flush();
+        ctx.controller.onSignals(s);
+        expect(guideAi).toHaveBeenCalledTimes(2);
+        expect(ctx.lines().some((l) => AI_WORDS.test(l))).toBe(false);
+      }
+    });
+
+    it('M2: a manual press while the call is out: the earlier still\'s answer shows no line (nor "zaten var" for the still just taken)', async () => {
+      const { guideAi, answer, pending } = deferred();
+      const ctx = setup({}, { aiImage: AI_IMAGE, guideAi } as Partial<GuidedControllerDeps>);
+      const { controller, tick, lines, setTurn } = ctx;
+      controller.onAction('choice', { id: 'mode:turn' });
+      await press(ctx, sideSignals(0, 'turn', setTurn));
+      answer('front');
+      await flush();
+      tick(AI_SEEN_LINE_MS);
+      // A: asked for the right side, shot with the left side to the phone; its call is out.
+      expect(controller.currentRequest).toEqual({ side: 'right' });
+      const left = sideSignals(-90, 'turn', setTurn);
+      await press(ctx, left);
+      expect(pending()).toBe(1);
+      // B: the vendor presses again at once, at the same pose (no call: A's is out).
+      await press(ctx, left);
+      expect(guideAi).toHaveBeenCalledTimes(2);
+      const before = lines().length;
+      // A's answer comes within its 4 s: the left side, which B (labelled by its pose) shows too.
+      answer('left');
+      await flush();
+      tick(100); controller.onSignals(left);
+      tick(100); controller.onSignals(left);
+      const after = lines().slice(before);
+      expect(after.length).toBeGreaterThan(0);
+      expect(after.some((l) => /Gördüğüm|zaten var/.test(l))).toBe(false);
+      expect(controller.labels[1]!.label).toEqual({ face: 'left', confidence: 0.9, source: 'ai' });
+    });
+
+    it('I3: "İkisi" names no walk direction: walk round or turn, from any pose', async () => {
+      // The front twice under "İkisi" (the AI sure), the second press from the front-right corner (live pose 45).
+      const { guideAi, answer } = deferred();
+      const ctx = setup({}, { aiImage: AI_IMAGE, guideAi } as Partial<GuidedControllerDeps>);
+      ctx.controller.onAction('choice', { id: 'mode:both' });
+      await press(ctx, sideSignals(0, 'both', ctx.setTurn));
+      answer('front'); await flush(); ctx.tick(AI_SEEN_LINE_MS);
+      const s = sideSignals(45, 'both', ctx.setTurn);
+      await press(ctx, s);
+      answer('front'); await flush();
+      ctx.controller.onSignals(s);
+      expect(ctx.controller.currentRequest).toEqual({ side: 'back' });
+      expect(ctx.lines().at(-1)).toBe('Önü zaten var; etrafından dolaş ya da ürünü bize arkasını dönecek kadar çevir');
+      expect(ctx.lines().some((l) => /yürü/.test(l) && /zaten var/.test(l))).toBe(false);
     });
   });
 });

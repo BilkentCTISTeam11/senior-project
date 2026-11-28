@@ -9,8 +9,9 @@ import { angleDelta, TEMPLATE_PARTS, VIEW_DISTANCE_FACTOR, type ShotStep } from 
  * lies inside the frame, the raw depth box measured with it and, when the guidance call answered, the AI's judgement) and
  * asks for the next view or part. Every threshold is an *assumption* (D6) until the device tests set it.
  *
- * Product frame (as ProductCaptureMath.swift): azimuth from the front axis (0 front, +90 the product's right, ±180 the
- * back), elevation above the box centre. A side's outward normal: front +z, back -z, right +x, left -x, top +y.
+ * Product frame (as ProductCaptureMath.swift): azimuth from the front axis (0 front, +90: the right of a person standing
+ * in front of the product, facing it, ±180 the back), elevation above the box centre. A side's outward normal: front +z,
+ * back -z, right +x, left -x, top +y.
  *
  * OC-12 §21.2 (capture flow v3): a still's label (its manifest `face`) is the AI's face when its confidence is at least
  * AI_FACE_MIN_CONFIDENCE, else the phone's own estimate (`phoneFace`: in turn mode the product-frame azimuth, in walk mode

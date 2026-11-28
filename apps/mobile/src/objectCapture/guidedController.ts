@@ -14,7 +14,7 @@ import {
 } from './guidance';
 import { failureFacts } from './xhrPost';
 import type { DialSide, DialState, DiagnosticsValue, GuidedAction, GuidedActionDetail, GuidedChoice, GuidedStill, StillTurn } from './guidedCapture';
-import { angleDelta, templateRoles, type ShotStep } from './shotPlan';
+import { templateRoles, type ShotStep } from './shotPlan';
 
 /**
  * OC-12 §20 (capture flow v2, docs/tasks/capture/OC-12-measured-skeleton.md §20.1-20.2): the JS side of a live guided
@@ -41,9 +41,11 @@ import { angleDelta, templateRoles, type ShotStep } from './shotPlan';
  * OC-12 §22.5 (wave 2):
  * 9. The turn words name where the product's front should point ("Ürünü çevir: önü senin soluna baksın"), chosen by the
  *    side asked (`turnAction`).
- * 10. While a guidance call is out the line says the AI is looking; an answer in time shows, for AI_SEEN_LINE_MS, what it
- *    saw and what comes next in closed words (never the model's reason), or, for a face other stills already show, that
- *    the face is done and the turn (or walk) to the next missing side.
+ * 10. While a guidance call is out the line says the AI is looking; an answer in time about the latest still shows, for
+ *    AI_SEEN_LINE_MS, what it saw and what comes next in closed words (never the model's reason), or, for a horizontal
+ *    face other stills already show while a horizontal side is missing, that the face is done and the turn to that side.
+ *    These lines show only in turn and "İkisi" modes with the turn tracked (as `turnLine`), never over a safety,
+ *    tracking, shutter or "stored" line; walk mode (and a host that does not track the turn) keeps its lines as before.
  * Its effects are injected, so it is tested without the native host or the network.
  */
 export type GuidedControllerDeps = {
@@ -153,7 +155,6 @@ export const MAX_GUIDE_FAILURES = 2;
 export const AI_SEEN_LINE_MS = 3000;
 
 type HorizontalSide = (typeof HORIZONTAL_SIDES)[number];
-const SIDE_AZIMUTH: Readonly<Record<HorizontalSide, number>> = { front: 0, right: 90, back: 180, left: -90 };
 const isHorizontal = (side: string | null): side is HorizontalSide => side !== null && (HORIZONTAL_SIDES as readonly string[]).includes(side);
 
 /** The turn words' keys (`objectCapture.guided.turn.actions` / `.lower`). */
@@ -176,6 +177,13 @@ export function turnAction(side: string | null, prompt: 'left' | 'right'): TurnA
   if (side === 'left') return 'turn_right';
   return prompt === 'right' ? 'turn_left' : 'turn_right';
 }
+
+/**
+ * §22.5 W2.3/W2.4 (wave 2 review, I2): the lines the AI's lines never replace: the shutter's own (a still being taken,
+ * stored, failed, blurred, shot from here), the measure lines and the size question, and the safety and tracking prompts.
+ */
+const AI_LINE_BLOCKED: ReadonlySet<string> = new Set(['capturing', 'stored', 'still_failed', 'blurred', 'shoot_here', 'measure', 'size_check',
+  'tracking', 'slow_down', 'more_light', 'find_floor', 'pick_product', 'find_product']);
 
 const OPENING: readonly CoverageRequest[] = [{ side: 'front' }, { opening: 'three_quarter' }];
 
@@ -580,9 +588,6 @@ export class GuidedController {
       return;
     }
     const prompt = promptFor(guidance, this.state);
-    // §22.5 W2.3/W2.4: the AI's own lines (no new prompt key for the diagnostics: the native list would drop the line).
-    const aiText = this.aiText(now, prompt, waiting);
-    if (aiText !== null) { this.send(aiText); return; }
     let shown: PromptKey | 'press_shutter' | 'blurred' | 'shoot_here' = this.autoDisarmed && prompt === 'hold' && guidance.ready ? 'press_shutter' : prompt;
     // Device test 2: past 20 s the target is shot from where the camera is.
     if (fallback && (shown === 'hold' || shown === 'press_shutter')) shown = 'shoot_here';
@@ -592,6 +597,10 @@ export class GuidedController {
       this.shown = steadyPrompt(this.shown, shown as PromptKey, now);
       if (DIRECTION_PROMPTS.has(this.shown.prompt!)) shown = this.shown.prompt!;
     } else this.shown = NO_PROMPT;
+    // §22.5 W2.3/W2.4: the AI's own lines, checked against the line that would show (no new prompt key for the
+    // diagnostics: the native list would drop the line).
+    const aiText = this.aiText(now, shown, waiting);
+    if (aiText !== null) { this.send(aiText); return; }
     this.logPrompt(step.id, shown, guidance);
     if (prompt === 'size_check' && signals.box && this.deps.declared) {
       // §19: the question shows both sizes and the difference, so the vendor can tell a wrong box from a wrong size.
@@ -974,9 +983,8 @@ export class GuidedController {
     const pending = { still, until: started + GUIDE_WAIT_MS };
     this.pendingGuide = pending;
     // The rules' next request stands until the AI answers in time; the end waits for the answer (advance).
+    // §22.5 W2.3 (wave 2 review, I2): "Yapay zekâ bakıyor…" comes with the next signals after "Kaydedildi", never over it.
     this.advance(still);
-    // §22.5 W2.3: the vendor sees that the AI is looking (also before the next signals).
-    if (this.phaseValue === 'shooting' && this.state.phase !== 'capturing') this.send(this.deps.t('objectCapture.guided.ai.looking'));
     const cov = this.coverage;
     void this.track(aiImage!(still.index)
       .then((image) => guideAi!(image, { sidesSeen: cov.sidesSeen, partsSeen: cov.partsSeen }, this.parts, this.answer?.product ?? null)))
@@ -998,11 +1006,11 @@ export class GuidedController {
         // §22.5 W2.4: the sides the other stills show, before this still's answer counts.
         const others = this.coverageOf(this.stills.filter((s) => s !== still)).sidesSeen;
         this.advance(still, reply.answer.blurred ? request : this.aiNext(reply.answer));
-        // §22.5 W2.3: an answer in time (not blurred: that line stands) says what it saw and what comes next.
-        if (!reply.answer.blurred && this.phaseValue === 'shooting') {
-          const text = this.answerLine(reply.answer, others, still.request ?? null);
-          this.aiLine = { text, until: this.deps.now() + AI_SEEN_LINE_MS };
-          if (this.state.phase !== 'capturing') this.send(text);
+        // §22.5 W2.3: an answer in time (not blurred: that line stands) says what it saw and what comes next, with the next
+        // signals (aiText decides whether it may show). Wave 2 review (M2): only about the latest still; after a manual
+        // press while the call was out, the line would describe an older still.
+        if (!reply.answer.blurred && this.phaseValue === 'shooting' && still === this.stills.at(-1)) {
+          this.aiLine = { text: this.answerLine(reply.answer, others, still.request ?? null), until: this.deps.now() + AI_SEEN_LINE_MS };
         }
       }, (error: unknown) => {
         this.logAi('guide', started, null, error);
@@ -1018,29 +1026,35 @@ export class GuidedController {
 
   /**
    * §22.5 W2.3/W2.4: the line the AI's state shows instead of the guidance, or null: "Yapay zekâ bakıyor…" while a call is
-   * out, then the answer's line for AI_SEEN_LINE_MS. A still being taken, a failed still (before), the measure lines and
-   * the size question come first; the answer's line also gives way once the shutter holds for the next still ("kıpırdama").
-   * Neither holds the shutter.
+   * out, then the answer's line for AI_SEEN_LINE_MS. Wave 2 review (I2): only in turn and "İkisi" modes with the turn
+   * tracked (`aiLinesOn`), never while a still is taken or just stored, and never over a line in AI_LINE_BLOCKED; the
+   * answer's line also gives way once the shutter holds for the next still ("kıpırdama"). Neither holds the shutter.
    */
-  private aiText(now: number, prompt: PromptKey, waiting: boolean): string | null {
-    if (this.state.phase === 'capturing' || prompt === 'measure' || prompt === 'size_check') return null;
+  private aiText(now: number, shown: string, waiting: boolean): string | null {
+    if (!this.aiLinesOn() || this.state.phase === 'capturing' || this.state.phase === 'stored' || AI_LINE_BLOCKED.has(shown)) return null;
     if (waiting) return this.deps.t('objectCapture.guided.ai.looking');
     if (this.aiLine && now < this.aiLine.until && this.state.phase !== 'holding') return this.aiLine.text;
     this.aiLine = null;
     return null;
   }
 
+  /** §22.5 (wave 2 review, I2): the AI's lines show in turn and "İkisi" modes with the turn tracked, as `turnLine`'s words. */
+  private aiLinesOn(): boolean {
+    return this.turnModeValue !== 'walk' && !!this.signals?.turnMode;
+  }
+
   /**
    * §22.5 W2.3: "Gördüğüm: sol yan (%85) · Sırada: sağ yan" from the computed face (sure enough to be the still's label,
-   * else "emin değilim") and the request the answer led to; never the model's reason. W2.4: a face the other stills
-   * already show says so, then how to bring the next missing side; not when the still was asked for that side (one more
-   * view for the size, a retake): then the vendor did as asked.
+   * else "emin değilim") and the request the answer led to; never the model's reason. W2.4: a horizontal face the other
+   * stills already show says so, then the turn to the next missing horizontal side (`repeatLine`); not when the still was
+   * asked for that side (one more view for the size, a retake): then the vendor did as asked.
    */
   private answerLine(answer: GuideAnswer, others: readonly ProductCaptureSide[], asked: CoverageRequest | null): string {
     const { t } = this.deps;
     const sure = answer.face !== 'unknown' && answer.faceConfidence >= AI_FACE_MIN_CONFIDENCE;
     const askedFor = asked !== null && 'side' in asked && asked.side === answer.face;
-    if (sure && !askedFor && others.includes(answer.face as ProductCaptureSide)) return this.repeatLine(answer.face as Exclude<AiFace, 'unknown'>);
+    const repeat = sure && !askedFor && isHorizontal(answer.face) && others.includes(answer.face) ? this.repeatLine(answer.face) : null;
+    if (repeat !== null) return repeat;
     const request = this.request;
     const next = 'side' in request ? t(`objectCapture.guided.ai.next.${request.side}`)
       : 'part' in request ? t('objectCapture.guided.ai.next.part', { part: t(`objectCapture.guided.roles.${request.part}`) })
@@ -1050,25 +1064,19 @@ export class GuidedController {
   }
 
   /**
-   * §22.5 W2.4: "Sol yan zaten var; ürünü çevir: önü senin soluna baksın". The turn (W2.2's words, `turnAction`) when the
-   * turn is tracked ("İkisi": walk round or turn); walking, the walk direction from the face to the side. Only the face
-   * when the request is not a missing horizontal side (nothing horizontal is missing, or the top, the bottom or a part).
+   * §22.5 W2.4: "Sol yan zaten var; ürünü çevir: önü senin soluna baksın" (W2.2's words, `turnAction`), and for "İkisi"
+   * "…; etrafından dolaş ya da ürünü çevir: …". Wave 2 review (I3): only for a horizontal face, only while the request is
+   * a missing horizontal side, only in turn and "İkisi" modes with the turn tracked; else null (the "Gördüğüm" line).
+   * No walk direction is ever named here: "İkisi" says "etrafından dolaş" without one, so it cannot disagree with the
+   * live pose the guidance (`guide`) goes by.
    */
-  private repeatLine(face: Exclude<AiFace, 'unknown'>): string {
+  private repeatLine(face: HorizontalSide): string | null {
     const { t } = this.deps;
-    const already = t(`objectCapture.guided.ai.already.${face}`);
     const side = 'side' in this.request ? this.request.side : null;
-    if (!isHorizontal(side) || !this.coverage.missingSides.includes(side)) return already;
-    if (this.turnModeValue !== 'walk' && this.signals?.turnMode) {
-      const action = t(`objectCapture.guided.turn.lower.${turnAction(side, 'right')}`);
-      return t(this.turnModeValue === 'turn' ? 'objectCapture.guided.ai.repeat' : 'objectCapture.guided.ai.repeatBoth', { already, action });
-    }
-    // Walking: from the face's side round to the one asked (the top: from where the camera stands).
-    const from = isHorizontal(face) ? SIDE_AZIMUTH[face] : (this.signals?.pose?.azimuth ?? null);
-    if (from === null || !Number.isFinite(from)) return already;
-    const delta = angleDelta(SIDE_AZIMUTH[side], from);
-    if (Math.abs(delta) < 1) return already;
-    return t('objectCapture.guided.ai.repeat', { already, action: t(`objectCapture.guided.prompts.${delta > 0 ? 'right' : 'left'}`) });
+    if (!this.aiLinesOn() || !isHorizontal(side) || !this.coverage.missingSides.includes(side)) return null;
+    const already = t(`objectCapture.guided.ai.already.${face}`);
+    const action = t(`objectCapture.guided.turn.lower.${turnAction(side, 'right')}`);
+    return t(this.turnModeValue === 'turn' ? 'objectCapture.guided.ai.repeat' : 'objectCapture.guided.ai.repeatBoth', { already, action });
   }
 
   /** The guidance answer's time ran out: it no longer holds the shutter or the end, and the rules decide. */
