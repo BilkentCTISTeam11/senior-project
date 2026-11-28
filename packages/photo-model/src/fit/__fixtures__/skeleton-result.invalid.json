@@ -28,5 +28,9 @@
   { "name": "droppedSides with top", "patch": { "droppedSides": ["top"] } },
   { "name": "droppedSides with bottom", "patch": { "droppedSides": ["bottom"] } },
   { "name": "a dropped side not in unseen", "patch": { "droppedSides": ["front"] } },
-  { "name": "a side both estimated and dropped", "patch": { "unseen": ["right"], "estimatedSides": ["back"], "droppedSides": ["back"] } }
+  { "name": "a side both estimated and dropped", "patch": { "unseen": ["right"], "estimatedSides": ["back"], "droppedSides": ["back"] } },
+  { "name": "failedReason on a done run", "patch": { "failedReason": "other" } },
+  { "name": "unknown failedReason", "patch": { "stage": "failed", "failedAt": "measured", "fitted": null, "failedReason": "blurred" } },
+  { "name": "null failedReason", "patch": { "stage": "failed", "failedAt": "measured", "fitted": null, "failedReason": null } },
+  { "name": "failedReason not a string", "patch": { "stage": "failed", "failedAt": "measured", "fitted": null, "failedReason": ["no_depth"] } }
 ]

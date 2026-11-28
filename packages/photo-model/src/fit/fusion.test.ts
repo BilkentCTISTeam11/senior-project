@@ -457,7 +457,7 @@ describe('OC-12 §21.4: the skeleton of a turned capture', () => {
       capture.files.set(`00${i}.depth`, syntheticCapture({ boxes: [], eyes: [FRONT], target: { x: 0, y: 0.45, z: -2 }, scenes: [turnBoxes([bench], rad(t), PIVOT)], declared: null, depthScale: 2 }).files.get('000.depth')!);
     }
     const run = skeletonResultOf(capture.manifest, bytesOf(capture.files));
-    expect(run.result).toMatchObject({ stage: 'failed', failedAt: 'measured', fitted: null });
+    expect(run.result).toMatchObject({ stage: 'failed', failedAt: 'measured', failedReason: 'too_few_aligned', fitted: null });
     expect(run.result).toMatchObject({ alignedFrames: 2, droppedFrames: 2 });
     expect(run.reason).toMatch(/view frames aligned, 3 needed/);
     expect(skeletonResultValue(run.result)).toEqual(run.result);

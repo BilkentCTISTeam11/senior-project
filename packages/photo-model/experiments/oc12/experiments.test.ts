@@ -387,7 +387,7 @@ describe('OC-12 D6 (§22.5 W2.0, the face from the front edge), dry and with a f
     // Reserve-before: while each call ran its bound was already in the ledger.
     expect(seen.map((s) => [s.entries, s.during])).toEqual([[1, D6_BOUND_USD], [2, expect.closeTo(D6_BOUND_USD + report.stills[0]!.after!.usd, 12)]]);
     const body = seen[0]!.body as ReturnType<typeof captureAiMessageBody>;
-    expect(body).toMatchObject({ model: 'claude-haiku-5-5', max_tokens: 300, thinking: { type: 'disabled' }, output_config: { effort: 'low' }, system: CAPTURE_AI_GUIDE_SYSTEM });
+    expect(body).toMatchObject({ model: 'claude-haiku-5-5', max_tokens: 300, thinking: { type: 'disabled' }, output_config: { effort: 'low' }, system: [{ type: 'text', text: CAPTURE_AI_GUIDE_SYSTEM, cache_control: { type: 'ephemeral' } }] });
     expect(body.messages[0]!.content.map((b) => b.type)).toEqual(['image', 'text']);
     expect((body.messages[0]!.content[0] as { source: { data: string } }).source.data).toBe(readFileSync(join(out, 'crops', '000.jpg')).toString('base64'));
     // Settle-after: the actual cost from the usage at the repo's prices (0.1 / 0.5 USD per million in / out).

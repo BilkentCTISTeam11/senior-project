@@ -12,6 +12,7 @@ import {
   CAPTURE_AI_IMAGES,
   CAPTURE_AI_MODEL,
   captureAiPrompt,
+  captureAiRefusalOf,
   parseCaptureAiRequest,
   readCaptureAiAnswer,
   type CaptureAiAnswer,
@@ -31,7 +32,7 @@ export const CAPTURE_AI_IMAGE_TOKEN_BOUND = 1_600;
 /**
  * The system and user text of either call (measured under it: `capture-ai.test.ts` in @keyif/photo-model). §21.8: raised
  * from 1500 for §21's face convention and armchair rule. §22.5's view convention keeps it: the longest recognise text is
- * 5607 characters (was 5310), under the test's 6000 (about 3 characters a token).
+ * 5657 characters (5607 before §23 P1.7's `bottom`), under the test's 6000 (about 3 characters a token).
  */
 export const CAPTURE_AI_TEXT_TOKEN_BOUND = 2_000;
 /** The phone resizes to 768 px on the long side; anything over this is refused before any spend. */
@@ -146,9 +147,15 @@ export class ProductCaptureAiService {
     const reading = result.text === null ? null : readCaptureAiAnswer(request.kind, result.text, files.length);
     const answer = reading?.answer ?? null;
     await this.settle(ledger, token, usd, `${request.kind} ${answer ? 'ok' : 'invalid answer'} ${result.ms} ms`);
+    // §23 P1.8: a refused answer logs the rule that failed and its key names (`captureAiRefusalOf`), never its text.
+    const refusal = reading || result.text === null ? null : captureAiRefusalOf(request.kind, result.text, files.length);
     this.log.log({
       event: 'capture_ai.answer', kind: request.kind, outcome: answer ? 'ok' : 'invalid_answer', ms: result.ms, usd: Number(usd.toFixed(6)),
-      ...(reading ? captureAiLogOf(reading.answer, reading.views) : { stop: result.stopReason ?? 'none' }),
+      ...(reading ? captureAiLogOf(reading.answer, reading.views) : {
+        stop: result.stopReason ?? 'none',
+        rule: result.text === null ? 'stop' : refusal?.rule ?? 'unknown',
+        keys: refusal?.keys ?? [],
+      }),
     });
     if (!answer) throw new BadGatewayException({ code: 'AI_INVALID_ANSWER', message: 'The capture AI gave no usable answer.' });
     return { kind: request.kind, answer, usd, ms: result.ms };

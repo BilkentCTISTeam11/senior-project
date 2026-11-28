@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import validJson from './__fixtures__/skeleton-result.json';
+import failedJson from './__fixtures__/skeleton-result.failed.json';
 import invalidJson from './__fixtures__/skeleton-result.invalid.json';
 import { captureManifestOf } from './capture';
 import { syntheticCapture, type SceneBox } from './__fixtures__/synthetic-capture';
 import {
-  CaptureDepthError, SKELETON_MIN_POINTS, SKELETON_TEMPLATE, skeletonFramesWithin, skeletonResultOf, skeletonResultValue,
+  CaptureDepthError, SKELETON_FAILED_REASONS, SKELETON_MIN_ALIGNED_FRAMES, SKELETON_MIN_POINTS, SKELETON_TEMPLATE, skeletonFramesWithin, skeletonResultOf, skeletonResultValue,
 } from './skeleton';
 import synthetic from './__fixtures__/skeleton-result.synthetic.json';
 
@@ -47,6 +48,17 @@ describe('OC-12 S7 E1: the SkeletonResult contract', () => {
     for (const droppedSides of [[], ['right'], ['back', 'right'], ['right', 'back']]) {
       expect(skeletonResultValue({ ...VALID, droppedSides })).toEqual({ ...VALID, droppedSides });
     }
+  });
+  it('§23 P1.9: failedReason is optional, only on a failed run, one of the closed codes; the shared failed fixture passes', () => {
+    const FAILED = failedJson as Record<string, unknown>;
+    expect(skeletonResultValue(FAILED)).toEqual(FAILED);
+    const { failedReason: _r, ...older } = FAILED;
+    expect(skeletonResultValue(older)).toEqual(older);
+    expect(skeletonResultValue(older)).not.toHaveProperty('failedReason');
+    for (const failedReason of SKELETON_FAILED_REASONS) expect(skeletonResultValue({ ...FAILED, failedReason })).toEqual({ ...FAILED, failedReason });
+    expect(SKELETON_FAILED_REASONS).toEqual(['too_few_aligned', 'no_depth', 'template_mismatch', 'other']);
+    // The invalid cases' failed base, without the bad failedReason, is valid: each case fails only on failedReason.
+    expect(skeletonResultValue({ ...VALID, stage: 'failed', failedAt: 'measured', fitted: null })).not.toBeNull();
   });
   it.each(INVALID.map((c) => [c.name, c] as const))('refuses: %s', (_name, c) => {
     expect(skeletonResultValue(mutated(c))).toBeNull();
@@ -199,21 +211,36 @@ describe('OC-12 S7 E4: failures', () => {
 
   it('no depth file at all: failed at measured', () => {
     const run = skeletonResultOf(capture.manifest, () => undefined);
-    expect(run.result).toMatchObject({ stage: 'failed', failedAt: 'measured', fitted: null });
+    expect(run.result).toMatchObject({ stage: 'failed', failedAt: 'measured', failedReason: 'no_depth', fitted: null });
     expect(skeletonResultValue(run.result)).toEqual(run.result);
   });
 
   it('only close-up frames: failed at measured (a close-up does not make the cloud)', () => {
     const closeups = { ...capture.manifest, frames: capture.manifest.frames.map((f) => ({ ...f, role: 'closeup' as const, target: 'closeup_detail' as const })) };
-    expect(skeletonResultOf(closeups, bytesOf(capture.files)).result).toMatchObject({ stage: 'failed', failedAt: 'measured' });
+    expect(skeletonResultOf(closeups, bytesOf(capture.files)).result).toMatchObject({ stage: 'failed', failedAt: 'measured', failedReason: 'no_depth' });
   });
 
   it('fewer than 200 product points: failed at measured', () => {
     // The camera looks away from the cabinet, at the empty floor.
     const empty = syntheticCapture({ boxes: [CABINET], eyes: [{ x: 0, y: 1.3, z: 2 }], target: { x: 0, y: 0, z: 4 }, declared: DECLARED });
     const run = skeletonResultOf(empty.manifest, bytesOf(empty.files));
-    expect(run.result).toMatchObject({ stage: 'failed', failedAt: 'measured' });
+    expect(run.result).toMatchObject({ stage: 'failed', failedAt: 'measured', failedReason: 'other' });
     expect(run.pointCount).toBeLessThan(200);
+  });
+
+  it('§23 P1.9: a v3 walk with fewer than SKELETON_MIN_ALIGNED_FRAMES view frames with depth: too_few_aligned', () => {
+    const walk = { ...capture.manifest, captureMode: 'walk' as const };
+    const run = skeletonResultOf(walk, bytesOf(capture.files));
+    expect(capture.manifest.frames.length).toBeLessThan(SKELETON_MIN_ALIGNED_FRAMES);
+    expect(run.result).toMatchObject({ stage: 'failed', failedAt: 'measured', failedReason: 'too_few_aligned', alignedFrames: 2, droppedFrames: 0 });
+    expect(skeletonResultValue(run.result)).toEqual(run.result);
+  });
+
+  it('§23 P1.9: a done run never carries failedReason', () => {
+    const full = syntheticCapture({ boxes: [CABINET], eyes: [FRONT, LEFT, BACK, ABOVE], target: TARGET, declared: DECLARED });
+    const run = skeletonResultOf(full.manifest, bytesOf(full.files));
+    expect(run.result.stage).toBe('done');
+    expect(run.result).not.toHaveProperty('failedReason');
   });
 
   it('a depth file of the wrong length throws CaptureDepthError (the route answers 400, never 500)', () => {
@@ -251,7 +278,8 @@ describe('OC-12 S7 review fixes in the core', () => {
   it('review 4: the fit throws → failed at parts', () => {
     const capture = syntheticCapture({ boxes: [CABINET], eyes: [FRONT, LEFT], target: TARGET, declared: DECLARED });
     const run = skeletonResultOf(capture.manifest, bytesOf(capture.files), { fit: () => { throw new Error('boom'); } });
-    expect(run.result).toMatchObject({ stage: 'failed', failedAt: 'parts', fitted: null });
+    expect(run.result).toMatchObject({ stage: 'failed', failedAt: 'parts', failedReason: 'template_mismatch', fitted: null });
+    expect(skeletonResultValue(run.result)).toEqual(run.result);
     expect(run.pointCount).toBeGreaterThan(SKELETON_MIN_POINTS);
   });
 
@@ -262,7 +290,7 @@ describe('OC-12 S7 review fixes in the core', () => {
     console.info(`[skeleton] pebble: points=${run.pointCount}`);
     expect(run.pointCount).toBeGreaterThan(0);
     expect(run.pointCount).toBeLessThan(SKELETON_MIN_POINTS);
-    expect(run.result).toMatchObject({ stage: 'failed', failedAt: 'measured' });
+    expect(run.result).toMatchObject({ stage: 'failed', failedAt: 'measured', failedReason: 'other' });
   });
 
   it('review 5: the core output equals the committed fixture the phone parses (skeleton-result.synthetic.json)', () => {

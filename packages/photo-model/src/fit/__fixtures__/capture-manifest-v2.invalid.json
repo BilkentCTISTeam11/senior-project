@@ -81,7 +81,6 @@
   { "name": "auto as string", "path": ["frames", 0, "auto"], "value": "true" },
   { "name": "a missing auto", "path": ["frames", 0, "auto"], "delete": true },
   { "name": "an unknown face", "path": ["frames", 2, "face"], "value": "inside" },
-  { "name": "bottom as a face", "path": ["frames", 2, "face"], "value": "bottom" },
   { "name": "a null face", "path": ["frames", 2, "face"], "value": null },
   { "name": "a faceConfidence over 1", "path": ["frames", 2, "faceConfidence"], "value": 1.2 },
   { "name": "a negative faceConfidence", "path": ["frames", 2, "faceConfidence"], "value": -0.1 },

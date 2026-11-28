@@ -1,0 +1,14 @@
+{
+  "stage": "failed",
+  "failedAt": "measured",
+  "failedReason": "too_few_aligned",
+  "fitted": null,
+  "declared": { "width": 0.481, "depth": 0.558, "height": 1.02 },
+  "unseen": [],
+  "declaredUnseen": [],
+  "bottomVisible": true,
+  "declaredDisagrees": false,
+  "templateMatch": true,
+  "alignedFrames": 2,
+  "droppedFrames": 10
+}

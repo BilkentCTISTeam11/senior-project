@@ -1880,3 +1880,45 @@ with replay gates on t4/t5, the vendor-facing lines without numbers, assumptions
 owner decides.
 
 Owner decisions (2026-11-28) and the P1 + P1b spec: `OC-12-device-test-5-design.md` §9–§10. Tape measure 50 × 60 × 101 cm.
+
+### 22.7 P1 server as built (§23, `OC-12-device-test-5-design.md` §10 P1.7–P1.9; no paid call)
+
+**P1.7 `bottom`.** `CAPTURE_AI_VIEWS` is `front, back, side, top, bottom, unknown`; both prompts say "bottom (the underside, seen from
+below)". `captureAiFaceOf`: bottom → face `bottom`, `faceYawDeg` 0, whatever the front edge says; the rest of the rule is unchanged (the
+face test now covers all 6 × 5 combinations). `CAPTURE_FACES` (capture.ts) gains `bottom`, so the manifest's `face` reader takes it and
+the route's OpenAPI `face` enum lists it (`packages/api-client/openapi.json` and `src/schema.d.ts` regenerated: two enum entries and two
+type unions, nothing else). The route's answer keeps its keys. Shared fixtures: in `capture-ai.invalid.json` the model-shape "a view
+of bottom" cases and the route-shape "a face of bottom" cases (recognise and guide), and in `capture-manifest-v2.invalid.json` the
+"bottom as a face" case, are removed, as all are now valid; the phone's parsers accept `bottom` (Mobile App Builder, same wave). The
+skeleton route's spec checks that `failedReason` reaches the response.
+
+**P1.8 The route.**
+- A refused answer logs `rule` (a closed code, `CAPTURE_AI_REFUSAL_RULES`: `json`, `keys`, `product`, `reason`, `parts`, `template`,
+  `confidence`, `faces_count`, `faces_entry`, `blurred`, `parts_seen`, `view`, `next_not_object`, `next_reason`, `next_shape`; `stop` when
+  the model did not end its turn) and `keys`: the answer object's top-level keys and `next.<key>`. A key of either schema (or the old
+  `face`/`faceYawDeg`) is logged as it is; any other key as `?`, because a made-up key could carry the seller's text. No value is logged.
+  The readers now return the first failed rule internally (`checkRecognition`/`checkGuidance`); `captureAiRefusalOf` exposes it.
+- `captureAiMessageBody` sends `system` as one text block with `cache_control: {type: 'ephemeral'}` (five-minute cache). SDK 1.3.0's
+  `TextBlockParam` has `cache_control`; `system` accepts `Array<TextBlockParam>`. Only the system prefix is cached, never the stills or
+  the user text. Haiku 5.5's minimum cacheable prefix is 512 tokens; the system texts are 3802 (recognise) and 2930 (guide) characters,
+  estimated above it (not counted: no network call was made). The client already maps `cache_read_input_tokens` /
+  `cache_creation_input_tokens` into `AiUsage`, and `aiCostMicroUsd` prices them (Haiku 5.5: write 0.125, read 0.01 USD/M); a route spec
+  checks both against the ledger. The D6 harness uses the same body, so it caches too (it already reads the cache fields).
+- `next.reason` over 120 characters is cut to 120 (trimmed, no half surrogate pair), not refused. Everything else stays strict: an empty,
+  blank, multi-line or bidi-control reason, an extra key, or both side and part are still refused; recognise's 200-character `reason`
+  is still refused when over. The model-shape "next reason over 120 characters" case is removed from `guideModel`; the route-shape case
+  stays (the route never sends one).
+
+**P1.9 `failedReason`.** `SkeletonResult.failedReason?: 'too_few_aligned' | 'no_depth' | 'template_mismatch' | 'other'`
+(`SKELETON_FAILED_REASONS`), only with `stage: 'failed'`; every failed run of this server has one. Where: no view frame with depth →
+`no_depth`; a fusion with fewer than `SKELETON_MIN_ALIGNED_FRAMES` aligned, or an unfused v3 capture with fewer view frames with depth
+→ `too_few_aligned`; the fit threw → `template_mismatch` (at `parts`); the cloud could not be made, fewer than 200 product points, no
+extent, a result outside the contract → `other`. `skeletonResultValue` refuses it on a run that is not failed, an unknown code, null or
+a non-string. Shared fixtures: `skeleton-result.failed.json` (new, one valid failed result shaped like test 5: 2 aligned, 10 dropped)
+and four new cases in `skeleton-result.invalid.json`. The skeleton route has no response schema in OpenAPI (description only), so
+`failedReason` changes no generated file.
+
+**Not changed, noted.** `captureAiBoundUsd` still prices the 2000 text tokens at the input rate. With caching, a cache write costs
+1.25× on the system tokens: the theoretical worst case of one 1024 px still (1600 tokens) + 2000 written text tokens + 300 output is
+0.000560 USD against the 0.000510 bound; a measured-size call (≈ 800 + ≈ 1000 + 87) stays far under it. Raising the bound would change
+`D6_BOUND_USD` (an equality is tested), so it is left for a decision.

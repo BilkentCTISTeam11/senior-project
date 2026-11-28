@@ -20550,7 +20550,7 @@ export interface operations {
                             /** @description §21.2: one per still sent, in their order */
                             faces: {
                                 /** @enum {string} */
-                                face: "front" | "back" | "left" | "right" | "top" | "unknown";
+                                face: "front" | "back" | "left" | "right" | "top" | "bottom" | "unknown";
                                 faceConfidence: number;
                                 faceYawDeg: number;
                             }[];
@@ -20562,7 +20562,7 @@ export interface operations {
                         } | {
                             blurred: boolean;
                             /** @enum {string} */
-                            face: "front" | "back" | "left" | "right" | "top" | "unknown";
+                            face: "front" | "back" | "left" | "right" | "top" | "bottom" | "unknown";
                             faceConfidence: number;
                             faceYawDeg: number;
                             next: ({

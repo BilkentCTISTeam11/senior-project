@@ -21,6 +21,7 @@ import {
   captureAiMessageBody,
   captureAiPrompt,
   captureAiRecogniseText,
+  captureAiRefusalOf,
   parseCaptureAiAnswer,
   parseCaptureAiRequest,
   parseGuidance,
@@ -44,16 +45,22 @@ const RECOGNISE_MODEL = recognise.modelAnswers[0]!.answer as Record<string, unkn
 const GUIDE_MODEL = guide.modelAnswers[0]!.answer as Record<string, unknown>;
 
 describe('OC-12 §22.5 (W2.1): the face is worked out from the view and the front edge', () => {
-  // The rule, written out once more by hand for every combination (5 views × 5 front edges).
+  // The rule, written out once more by hand for every combination (6 views × 5 front edges; §23 P1.7 added bottom).
   const expected: Record<CaptureAiViewName, Record<CaptureAiFrontEdge, [string, number]>> = {
     front: { left: ['front', 0], right: ['front', 0], toward: ['front', 0], away: ['front', 0], unknown: ['front', 0] },
     back: { left: ['back', 180], right: ['back', 180], toward: ['back', 180], away: ['back', 180], unknown: ['back', 180] },
     side: { left: ['right', 90], right: ['left', -90], toward: ['unknown', 0], away: ['unknown', 0], unknown: ['unknown', 0] },
     top: { left: ['top', 0], right: ['top', 0], toward: ['top', 0], away: ['top', 0], unknown: ['top', 0] },
+    bottom: { left: ['bottom', 0], right: ['bottom', 0], toward: ['bottom', 0], away: ['bottom', 0], unknown: ['bottom', 0] },
     unknown: { left: ['unknown', 0], right: ['unknown', 0], toward: ['unknown', 0], away: ['unknown', 0], unknown: ['unknown', 0] },
   };
   const cases = CAPTURE_AI_VIEWS.flatMap((view) => CAPTURE_AI_FRONT_EDGES.map((edge) => [view, edge] as const));
-  it('covers all 25 combinations', () => expect(cases).toHaveLength(25));
+  it('covers all 30 combinations', () => expect(cases).toHaveLength(30));
+  it('§23 P1.7: bottom is a view the model may name, a face the manifest and the route accept, and in both prompts', () => {
+    expect(CAPTURE_AI_VIEWS).toContain('bottom');
+    expect(CAPTURE_FACES).toContain('bottom');
+    for (const system of [CAPTURE_AI_RECOGNISE_SYSTEM, CAPTURE_AI_GUIDE_SYSTEM]) expect(system).toContain('bottom (the underside, seen from below)');
+  });
   it.each(cases)('view %s, front edge %s', (view, edge) => {
     const [face, faceYawDeg] = expected[view][edge];
     expect(captureAiFaceOf(view, edge)).toEqual({ face, faceYawDeg });
@@ -237,7 +244,9 @@ describe('§22.5: the request body is built in one place (the route\'s client an
   it('Haiku 5.5, 300 tokens, thinking off at effort low, no sampling parameters; the stills first, then the text', () => {
     const body = captureAiMessageBody('sys', 'txt', [{ data: 'AAA' }, { data: 'BBB' }]);
     expect(body).toEqual({
-      model: CAPTURE_AI_MODEL, max_tokens: CAPTURE_AI_MAX_TOKENS, thinking: { type: 'disabled' }, output_config: { effort: 'low' }, system: 'sys',
+      model: CAPTURE_AI_MODEL, max_tokens: CAPTURE_AI_MAX_TOKENS, thinking: { type: 'disabled' }, output_config: { effort: 'low' },
+      // §23 P1.8: the system text is one block with a cache breakpoint; nothing after it (stills, text) carries one.
+      system: [{ type: 'text', text: 'sys', cache_control: { type: 'ephemeral' } }],
       messages: [{ role: 'user', content: [
         { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: 'AAA' } },
         { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: 'BBB' } },
@@ -246,6 +255,64 @@ describe('§22.5: the request body is built in one place (the route\'s client an
     });
     expect(CAPTURE_AI_MODEL).toBe('claude-haiku-5-5');
     expect(CAPTURE_AI_MAX_TOKENS).toBe(300);
+  });
+});
+
+describe('OC-12 §23 P1.8: next.reason over its cap is cut, not refused; everything else stays strict', () => {
+  const max = CAPTURE_AI_LIMITS.nextReason;
+  it('a reason of 121–300 characters is cut to 120 (trimmed), and the rest of the answer is read unchanged', () => {
+    for (const length of [max + 1, 210, 300]) {
+      const read = parseGuidance({ ...GUIDE_MODEL, next: { side: 'left', reason: 'x'.repeat(length) } });
+      expect(read?.next).toEqual({ side: 'left', reason: 'x'.repeat(max) });
+      expect(read).toEqual({ ...parseGuidance({ ...GUIDE_MODEL, next: { side: 'left', reason: 'ok' } }), next: { side: 'left', reason: 'x'.repeat(max) } });
+    }
+    // The cut is trimmed again, and never ends in half a surrogate pair.
+    expect(parseGuidance({ ...GUIDE_MODEL, next: { part: 'leg', reason: `${'y'.repeat(max - 1)} tail` } })?.next).toEqual({ part: 'leg', reason: 'y'.repeat(max - 1) });
+    const astral = parseGuidance({ ...GUIDE_MODEL, next: { side: 'top', reason: `${'z'.repeat(max - 1)}\u{1F600}more` } })?.next;
+    expect(astral).toEqual({ side: 'top', reason: 'z'.repeat(max - 1) });
+    expect(parseCaptureAiAnswer('guide', JSON.stringify({ ...GUIDE_MODEL, next: { side: 'back', reason: 'r'.repeat(250) } }))).toMatchObject({ next: { side: 'back', reason: 'r'.repeat(max) } });
+  });
+  it.each([
+    ['an empty reason', { side: 'left', reason: '' }],
+    ['a blank reason', { side: 'left', reason: '   ' }],
+    ['a reason with a line break', { side: 'left', reason: `${'x'.repeat(130)}\nmore` }],
+    ['a long reason with a bidi control', { side: 'left', reason: `${'x'.repeat(130)}\u202e` }],
+    ['a reason that is not a string', { side: 'left', reason: 12 }],
+    ['a long reason with an extra key', { side: 'left', reason: 'x'.repeat(130), priority: 1 }],
+    ['a long reason with both side and part', { side: 'left', part: 'leg', reason: 'x'.repeat(130) }],
+  ])('still refused: %s', (_name, next) => {
+    expect(parseGuidance({ ...GUIDE_MODEL, next })).toBeNull();
+  });
+  it('recognise keeps its strict 200-character reason (only next.reason is cut)', () => {
+    expect(parseRecognition({ ...RECOGNISE_MODEL, reason: 'x'.repeat(CAPTURE_AI_LIMITS.reason + 1) })).toBeNull();
+  });
+});
+
+describe('OC-12 §23 P1.8: a refused answer\'s rule and key names for the log (never its text)', () => {
+  const text = (value: unknown) => JSON.stringify(value);
+  it('null when the answer reads', () => {
+    expect(captureAiRefusalOf('recognise', text(RECOGNISE_MODEL))).toBeNull();
+    expect(captureAiRefusalOf('guide', text(GUIDE_MODEL))).toBeNull();
+    expect(captureAiRefusalOf('guide', text({ ...GUIDE_MODEL, next: { side: 'left', reason: 'x'.repeat(200) } }))).toBeNull();
+  });
+  it('names the first rule that failed and the answer\'s keys', () => {
+    expect(captureAiRefusalOf('recognise', 'I cannot tell.')).toEqual({ rule: 'json', keys: [] });
+    expect(captureAiRefusalOf('recognise', text({ ...RECOGNISE_MODEL, product: 3 }))).toEqual({ rule: 'product', keys: Object.keys(RECOGNISE_MODEL) });
+    expect(captureAiRefusalOf('recognise', text(RECOGNISE_MODEL), 1)).toMatchObject({ rule: 'faces_count' });
+    expect(captureAiRefusalOf('recognise', text({ ...RECOGNISE_MODEL, template: 'sofa' }))).toMatchObject({ rule: 'template' });
+    expect(captureAiRefusalOf('guide', text({ ...GUIDE_MODEL, view: 'left' }))).toMatchObject({ rule: 'view' });
+    expect(captureAiRefusalOf('guide', text({ ...GUIDE_MODEL, next: { side: 'left', part: 'leg', reason: 'Both.' } })))
+      .toEqual({ rule: 'next_shape', keys: [...Object.keys(GUIDE_MODEL), 'next.side', 'next.part', 'next.reason'] });
+    expect(captureAiRefusalOf('guide', text({ ...GUIDE_MODEL, next: 'left' }))).toMatchObject({ rule: 'next_not_object' });
+    expect(captureAiRefusalOf('guide', text({ ...GUIDE_MODEL, next: { side: 'left', reason: '' } }))).toMatchObject({ rule: 'next_reason' });
+  });
+  it('an old-shape key is named; a made-up key is written "?" (it could carry the seller\'s text)', () => {
+    const { view: _v, frontEdge: _f, ...rest } = GUIDE_MODEL;
+    const nextKeys = Object.keys(GUIDE_MODEL.next as object).map((key) => `next.${key}`);
+    expect(captureAiRefusalOf('guide', text({ ...rest, face: 'front', faceYawDeg: 0 }))).toEqual({ rule: 'keys', keys: [...Object.keys(rest), 'face', 'faceYawDeg', ...nextKeys] });
+    const refusal = captureAiRefusalOf('recognise', text({ ...RECOGNISE_MODEL, 'nebran deri': 1, Berjer: true }));
+    expect(refusal).toEqual({ rule: 'keys', keys: [...Object.keys(RECOGNISE_MODEL), '?', '?'] });
+    expect(JSON.stringify(refusal)).not.toMatch(/nebran|Berjer/);
   });
 });
 

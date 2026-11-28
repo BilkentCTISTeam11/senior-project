@@ -38,7 +38,7 @@ const ROUTE = '/vendor/product-captures/skeleton';
 
 it('§21.10 the skeleton service forwards turn metadata and logs diagnostics outside the public result', async () => {
   const frames = [{ position: 1, epoch: 0, status: 'aligned', candidate: 'phone', consistent: 88, violations: 5, tested: 110, verified: true, points: 900 }] as const;
-  const result = { stage: 'failed', failedAt: 'measured', fitted: null, declared: null, unseen: [], declaredUnseen: [], bottomVisible: false, declaredDisagrees: false, templateMatch: true } as const;
+  const result = { stage: 'failed', failedAt: 'measured', failedReason: 'too_few_aligned', fitted: null, declared: null, unseen: [], declaredUnseen: [], bottomVisible: false, declaredDisagrees: false, templateMatch: true } as const;
   const run = vi.fn<SkeletonRunner['run']>(async () => ({ result: { ...result, unseen: [], declaredUnseen: [] }, glb: null, fusionFrames: [...frames] }));
   const service = new ProductCaptureService({} as AppConfigService, { running: false, run });
   const log = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
@@ -132,7 +132,8 @@ describe('OC-12 S7a E5: POST vendor/product-captures/skeleton, through the real 
     const res = await post(MANIFEST);
     expect(res.status).toBe(200);
     expect(skeletonResultValue(res.body)).toEqual(res.body);
-    expect(res.body).toMatchObject({ stage: 'failed', failedAt: 'measured', fitted: null });
+    // §23 P1.9: the reason reaches the phone through the route.
+    expect(res.body).toMatchObject({ stage: 'failed', failedAt: 'measured', failedReason: 'too_few_aligned', fitted: null });
     expect(res.body.alignedFrames).toBeLessThan(3);
     expect(res.body.alignedFrames + res.body.droppedFrames).toBe(2);
   }, 30_000);

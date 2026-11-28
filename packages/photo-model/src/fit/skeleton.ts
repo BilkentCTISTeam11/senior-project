@@ -13,7 +13,7 @@
  *   never disagrees.
  * - A fit with a parameter on its bound (`boundSaturated`, §12.4) is "template does not match": `fitted: null`.
  * - The bottom is never in `unseen` in v1 (the templates stand on the floor and the plan has no bottom view).
- * - Synchronous: `done`, or `failed` at the step it failed at.
+ * - Synchronous: `done`, or `failed` at the step it failed at, with why (`failedReason`, §23 P1.9).
  * - §21.4/§21.9 (flow v3): a manifest with `captureMode`, or `face`, `productYaw`, `turnEpoch` or `productShift` on a
  *   view frame, is a v3 phone's. It is fused (`fusion.ts`: each frame brought into the first still's placement, the
  *   others left out) when `captureMode` is `turn`, or, in `both` (and when absent), only when a real turn is present: in
@@ -38,12 +38,25 @@ export type SkeletonStage = (typeof SKELETON_STAGES)[number];
 export const SKELETON_STEPS = ['measured', 'parts', 'material', 'check'] as const;
 export type SkeletonStep = (typeof SKELETON_STEPS)[number];
 export interface SkeletonSize { width: number; depth: number; height: number }
+/**
+ * OC-12 §23 P1.9: why a run failed, a closed code the phone turns into one sentence and one action (§10 P1.6).
+ * `too_few_aligned`: fewer than `SKELETON_MIN_ALIGNED_FRAMES` view frames aligned (or, unfused, had depth);
+ * `no_depth`: no view frame had depth; `template_mismatch`: the template's fit could not be run on the cloud;
+ * `other`: anything else (too few product points, no extent, a result outside the contract, ...).
+ */
+export const SKELETON_FAILED_REASONS = ['too_few_aligned', 'no_depth', 'template_mismatch', 'other'] as const;
+export type SkeletonFailedReason = (typeof SKELETON_FAILED_REASONS)[number];
 
 /** The vendor's view of a measured-skeleton run. Sizes in metres. */
 export interface SkeletonResult {
   stage: SkeletonStage;
   /** Only with `stage: 'failed'`: the step it failed at. */
   failedAt?: SkeletonStep;
+  /**
+   * §23 P1.9, optional (absent from older servers), only with `stage: 'failed'`: why it failed. Every failed run of this
+   * server has it.
+   */
+  failedReason?: SkeletonFailedReason;
   /** Null when the run failed or the template does not match (§12.4). */
   fitted: SkeletonSize | null;
   declared: SkeletonSize | null;
@@ -252,8 +265,8 @@ export function skeletonResultOf(manifest: CaptureManifest, bytes: CaptureFileBy
   let fusion: Fusion | undefined;
   let counted: { alignedFrames: number; droppedFrames: number } | undefined;
   const counts = () => counted ?? {};
-  const failed = (failedAt: SkeletonStep, pointCount = 0, report: FitReport | null = null, reason?: string): SkeletonRun =>
-    ({ result: { stage: 'failed', failedAt, ...base, ...counts() }, report, pointCount, framesUsed, ...(fusion ? { fusion } : {}), ...(reason ? { reason } : {}) });
+  const failed = (failedAt: SkeletonStep, failedReason: SkeletonFailedReason, pointCount = 0, report: FitReport | null = null, reason?: string): SkeletonRun =>
+    ({ result: { stage: 'failed', failedAt, failedReason, ...base, ...counts() }, report, pointCount, framesUsed, ...(fusion ? { fusion } : {}), ...(reason ? { reason } : {}) });
 
   const views = { ...manifest, frames: manifest.frames.filter((frame) => frame.role === 'view') };
   const large = views.frames.find((frame) => frame.depth && frame.depth.width * frame.depth.height > SKELETON_MAX_FRAME_DEPTH_PIXELS);
@@ -264,7 +277,7 @@ export function skeletonResultOf(manifest: CaptureManifest, bytes: CaptureFileBy
   } catch (error) {
     throw new CaptureDepthError(error instanceof Error ? error.message : 'A depth file is invalid');
   }
-  if (entries.length === 0) return failed('measured', 0, null, 'no view frame with depth');
+  if (entries.length === 0) return failed('measured', 'no_depth', 0, null, 'no view frame with depth');
   framesUsed = skeletonFramesWithin(entries.map((entry) => entry.frame.depthWidth * entry.frame.depthHeight));
   entries = entries.slice(0, framesUsed);
   const frames = entries.map((entry) => entry.frame);
@@ -290,7 +303,7 @@ export function skeletonResultOf(manifest: CaptureManifest, bytes: CaptureFileBy
     if (fusion) {
       counted = { alignedFrames: fusion.aligned.length, droppedFrames: fusion.dropped.length };
       if (fusion.aligned.length < SKELETON_MIN_ALIGNED_FRAMES) {
-        return failed('measured', 0, null, `${fusion.aligned.length} view frames aligned, ${SKELETON_MIN_ALIGNED_FRAMES} needed (${fusion.dropped.length} left out)`);
+        return failed('measured', 'too_few_aligned', 0, null, `${fusion.aligned.length} view frames aligned, ${SKELETON_MIN_ALIGNED_FRAMES} needed (${fusion.dropped.length} left out)`);
       }
       // Each frame's product was isolated in its own depth map (§21.9); a second voxel fill would cut a top seen at a
       // grazing angle again.
@@ -303,22 +316,22 @@ export function skeletonResultOf(manifest: CaptureManifest, bytes: CaptureFileBy
     } else {
       if (v3) {
         counted = { alignedFrames: frames.length, droppedFrames: 0 };
-        if (frames.length < SKELETON_MIN_ALIGNED_FRAMES) return failed('measured', 0, null, `${frames.length} view frames with depth, ${SKELETON_MIN_ALIGNED_FRAMES} needed`);
+        if (frames.length < SKELETON_MIN_ALIGNED_FRAMES) return failed('measured', 'too_few_aligned', 0, null, `${frames.length} view frames with depth, ${SKELETON_MIN_ALIGNED_FRAMES} needed`);
       }
       cloud = productCloud(frames, 1, declaredFootprint);
     }
   } catch {
-    return failed('measured', 0, null, 'the cloud could not be made');
+    return failed('measured', 'other', 0, null, 'the cloud could not be made');
   }
-  if (cloud.points.length < SKELETON_MIN_POINTS) return failed('measured', cloud.points.length, null, `${cloud.points.length} product points`);
+  if (cloud.points.length < SKELETON_MIN_POINTS) return failed('measured', 'other', cloud.points.length, null, `${cloud.points.length} product points`);
   const declared = manifest.declared ?? extent(cloud);
-  if (!declared) return failed('measured', cloud.points.length, null, 'the cloud has no extent');
+  if (!declared) return failed('measured', 'other', cloud.points.length, null, 'the cloud has no extent');
 
   let report: FitReport;
   try {
     report = (deps.fit ?? fit)(SKELETON_TEMPLATE[manifest.templateId], { declared, points: cloud.points, opts: { materialHints: manifest.materialHints } });
   } catch {
-    return failed('parts', cloud.points.length, null, 'the fit threw');
+    return failed('parts', 'template_mismatch', cloud.points.length, null, 'the fit threw');
   }
   const templateMatch = report.boundSaturated.length === 0;
   const thin = SIDES.filter((side) => side !== 'bottom' && report.unseen.includes(side));
@@ -346,7 +359,7 @@ export function skeletonResultOf(manifest: CaptureManifest, bytes: CaptureFileBy
   };
   // Review suspicion S1: the answer is checked against the contract the phone reads (a size over 10 m, say a wall taken
   // for the product, would be refused there); an answer outside it is "not measured".
-  if (!skeletonResultValue(done)) return failed('measured', cloud.points.length, report, 'the result is outside the contract');
+  if (!skeletonResultValue(done)) return failed('measured', 'other', cloud.points.length, report, 'the result is outside the contract');
   return { result: done, report, pointCount: cloud.points.length, framesUsed, ...(fusion ? { fusion } : {}) };
 }
 
@@ -375,6 +388,9 @@ export function skeletonResultValue(value: unknown): SkeletonResult | null {
   if (!oneOf(SKELETON_STAGES, value.stage)) return null;
   const failedAt = value.failedAt;
   if (value.stage === 'failed' ? !oneOf(SKELETON_STEPS, failedAt) : failedAt !== undefined) return null;
+  // §23 P1.9: optional, only on a failed run, one of the closed codes (null refused).
+  const failedReason = value.failedReason;
+  if (Object.prototype.hasOwnProperty.call(value, 'failedReason') && (value.stage !== 'failed' || !oneOf(SKELETON_FAILED_REASONS, failedReason))) return null;
   const fitted = sizeOf(value.fitted);
   const declared = sizeOf(value.declared);
   const unseen = sidesOf(value.unseen);
@@ -401,7 +417,8 @@ export function skeletonResultValue(value: unknown): SkeletonResult | null {
     droppedSides = sides;
   }
   return {
-    stage: value.stage, ...(value.stage === 'failed' ? { failedAt: failedAt as SkeletonStep } : {}), fitted, declared, unseen, declaredUnseen,
+    stage: value.stage, ...(value.stage === 'failed' ? { failedAt: failedAt as SkeletonStep } : {}),
+    ...(failedReason !== undefined ? { failedReason: failedReason as SkeletonFailedReason } : {}), fitted, declared, unseen, declaredUnseen,
     bottomVisible: value.bottomVisible, declaredDisagrees: value.declaredDisagrees, templateMatch: value.templateMatch,
     ...(has('alignedFrames') ? { alignedFrames: value.alignedFrames as number } : {}),
     ...(has('droppedFrames') ? { droppedFrames: value.droppedFrames as number } : {}),

@@ -34685,6 +34685,7 @@
                                       "left",
                                       "right",
                                       "top",
+                                      "bottom",
                                       "unknown"
                                     ],
                                     "type": "string"
@@ -34773,6 +34774,7 @@
                                 "left",
                                 "right",
                                 "top",
+                                "bottom",
                                 "unknown"
                               ],
                               "type": "string"

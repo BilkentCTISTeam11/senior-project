@@ -25,8 +25,9 @@ export const CAPTURE_SIDES = ['front', 'back', 'left', 'right', 'top', 'bottom']
 /**
  * OC-12 §21.2: the side of the product a still mostly shows, named as by a person facing the product's front (left and
  * right are that person's), or `unknown`. The AI's labels (`capture-ai.ts`) and a frame's optional `face` use this list.
+ * OC-12 §23 P1.7: `bottom` (the underside, seen from below) too, so a still of the underside can be labelled.
  */
-export const CAPTURE_FACES = ['front', 'back', 'left', 'right', 'top', 'unknown'] as const;
+export const CAPTURE_FACES = ['front', 'back', 'left', 'right', 'top', 'bottom', 'unknown'] as const;
 export const CAPTURE_VIEW_TARGETS = ['front', 'side', 'three_quarter', 'seat_top', 'top'] as const;
 export const CAPTURE_CLOSEUP_TARGETS = ['closeup_joint', 'closeup_foot', 'closeup_detail'] as const;
 export const CAPTURE_TARGETS = [...CAPTURE_VIEW_TARGETS, ...CAPTURE_CLOSEUP_TARGETS, 'manual'] as const;

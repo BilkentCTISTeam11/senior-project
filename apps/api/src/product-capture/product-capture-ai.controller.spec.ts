@@ -206,6 +206,9 @@ describe('OC-12 §20.3: POST vendor/product-captures/ai, through the real JWT, r
     const [body, options] = transport.create.mock.calls[0]!;
     expect(body).toMatchObject({ model: 'claude-haiku-5-5', max_tokens: 300, thinking: { type: 'disabled' }, output_config: { effort: 'low' } });
     for (const key of ['temperature', 'top_p', 'top_k', 'metadata']) expect(body).not.toHaveProperty(key);
+    // §23 P1.8: the system text is one cached block (the five-minute ephemeral cache); no other block carries a breakpoint.
+    expect(body.system).toEqual([{ type: 'text', text: expect.stringContaining('Decide the template by these rules first'), cache_control: { type: 'ephemeral' } }]);
+    expect(body).not.toHaveProperty('cache_control');
     const content = (body.messages[0]!.content as Anthropic.ContentBlockParam[]);
     expect(content.map((block) => block.type)).toEqual(['image', 'image', 'text']);
     const sent = (content[0] as Anthropic.ImageBlockParam).source as Anthropic.Base64ImageSource;
@@ -300,6 +303,8 @@ describe('OC-12 §20.3: POST vendor/product-captures/ai, through the real JWT, r
       view: 'back', frontEdge: 'away' });
     expect(answers[1]).not.toHaveProperty('reason');
     expect(answers[2]).toMatchObject({ kind: 'recognise', outcome: 'invalid_answer', stop: expect.any(String) });
+    // §23 P1.8: the refused answer's rule and key names, never its values.
+    expect(answers[2]).toMatchObject({ rule: 'keys', keys: ['product'] });
     // The hint ("nebran deri"), the product name ("Berjer"), the guide's own reason text and any image data stay out.
     for (const line of lines) expect(line).not.toMatch(/Berjer|nebran|hidden under the seat|base64|\/9j/);
   });
@@ -323,6 +328,49 @@ describe('OC-12 §20.3: POST vendor/product-captures/ai, through the real JWT, r
     expect(res.body.code).toBe('AI_INVALID_ANSWER');
     expect(ledger().entries[0]!.usd).toBe(usdOf());
     expect(ledger().entries[0]!.note).toMatch(/recognise invalid answer/);
+  });
+
+  it('§23 P1.8: a refused answer logs the rule that failed and its key names; a made-up key and every value stay out', async () => {
+    const logged: unknown[] = [];
+    vi.spyOn(Logger.prototype, 'log').mockImplementation((...args: unknown[]) => { logged.push(...args); });
+    const model = guideFixture.modelAnswers[0]!.answer as Record<string, unknown>;
+    reply = async () => message(JSON.stringify({ ...model, next: { side: 'left', part: 'leg', reason: 'Berjer nebran deri' }, 'nebran deri': 'Berjer' }));
+    expect((await post(GUIDE)).status).toBe(502);
+    reply = async () => message(JSON.stringify({ ...ONE_STILL, template: 'sofa' }));
+    expect((await post(RECOGNISE)).status).toBe(502);
+    reply = async () => message('{"product": "Ber', 'max_tokens');
+    expect((await post(RECOGNISE)).status).toBe(502);
+    const answers = logged.filter((entry): entry is Record<string, unknown> => typeof entry === 'object' && entry !== null && (entry as { event?: unknown }).event === 'capture_ai.answer');
+    expect(answers).toHaveLength(3);
+    expect(answers[0]).toMatchObject({ kind: 'guide', outcome: 'invalid_answer', stop: 'end_turn', rule: 'keys', keys: [...Object.keys(model), '?', 'next.side', 'next.part', 'next.reason'] });
+    expect(answers[1]).toMatchObject({ kind: 'recognise', outcome: 'invalid_answer', rule: 'template', keys: Object.keys(ONE_STILL) });
+    expect(answers[2]).toMatchObject({ kind: 'recognise', outcome: 'invalid_answer', stop: 'max_tokens', rule: 'stop', keys: [] });
+    expect(JSON.stringify(logged)).not.toMatch(/Berjer|nebran|sofa/);
+  });
+
+  it('§23 P1.8: a next.reason over 120 characters is cut, not refused (200); a bottom view is the bottom face', async () => {
+    const model = guideFixture.modelAnswers[0]!.answer as Record<string, unknown>;
+    reply = async () => message(JSON.stringify({ ...model, view: 'bottom', frontEdge: 'away', next: { side: 'top', reason: 'x'.repeat(180) } }));
+    const res = await post(GUIDE);
+    expect(res.status).toBe(200);
+    expect(res.body.answer).toMatchObject({ face: 'bottom', faceYawDeg: 0, next: { side: 'top', reason: 'x'.repeat(120) } });
+    // The route's answer keeps the shape the phone reads.
+    expect(Object.keys(res.body.answer).sort()).toEqual(Object.keys(guideFixture.modelAnswers[0]!.route as object).sort());
+  });
+
+  it('§23 P1.8: a cache write and a cache read are priced from the usage (write 1.25×, read 0.1× the input rate)', async () => {
+    const cached = { input_tokens: 900, output_tokens: 87, cache_creation_input_tokens: 0, cache_read_input_tokens: 1500 };
+    reply = async () => message(JSON.stringify(guideFixture.modelAnswers[0]!.answer), 'end_turn', cached);
+    const read = await post(GUIDE);
+    expect(read.status).toBe(200);
+    // 900 × 0.10 + 87 × 0.50 + 1500 × 0.01 USD/M (the table's thousandths of a micro-USD, the total rounded up).
+    expect(read.body.usd).toBe(Math.ceil((900 * 100 + 87 * 500 + 1500 * 10) / 1000) / 1e6);
+    expect(read.body.usd).toBe(usdOf(cached));
+    const written = { input_tokens: 900, output_tokens: 87, cache_creation_input_tokens: 1500, cache_read_input_tokens: 0 };
+    reply = async () => message(JSON.stringify(guideFixture.modelAnswers[0]!.answer), 'end_turn', written);
+    const write = await post(GUIDE);
+    expect(write.body.usd).toBe(Math.ceil((900 * 100 + 87 * 500 + 1500 * 125) / 1000) / 1e6);
+    expect(ledger().entries.map((entry) => entry.usd)).toEqual([usdOf(cached), usdOf(written)]);
   });
 
   it('504 AI_TIMEOUT when the SDK times out; the bound stays in the ledger', async () => {

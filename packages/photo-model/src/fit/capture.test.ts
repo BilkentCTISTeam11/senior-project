@@ -67,6 +67,12 @@ describe('parseCaptureManifest (manifest v2, §12.3)', () => {
     expect(captureManifestOf(own)?.frames[2]).not.toHaveProperty('faceConfidence');
   });
 
+  it('§23 P1.7: bottom is a face the manifest reads (the AI may now label the underside)', () => {
+    const under = clone(valid) as unknown as { frames: Record<string, unknown>[] };
+    Object.assign(under.frames[2]!, { face: 'bottom', faceConfidence: 0.85 });
+    expect(captureManifestOf(under)?.frames[2]).toMatchObject({ face: 'bottom', faceConfidence: 0.85 });
+  });
+
   it('§21.9: the shared fixture carries captureMode, turnEpoch and productShift; each mode and any epoch ≥ 0 and finite shift are read', () => {
     const parsed = captureManifestOf(clone(valid));
     expect(parsed?.captureMode).toBe('both');
