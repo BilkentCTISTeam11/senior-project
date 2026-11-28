@@ -1684,3 +1684,85 @@ At σ = 1 cm, all four true poses align in 18/18 synthetic sequences at distance
 The noisy bergère exposed a reversed quarter-turn in the fit's front selection when its footprint axes were exchanged. The corrected sign keeps the chosen front pointing along +z. All five 1 cm noise seeds match with residual RMS below 25 mm using the connected per-still samples.
 
 Epochs are keyed by `(segment, turnEpoch)`. If any still in the manifest has an epoch, every unstamped still gets its own group. An epoch anchors at its first usable still with `productYaw`, or its first usable still when none has a yaw. Optional `turnPivot: [x, z]` is the finite world floor point used by that still's phone pose. Optional `turnUnresolved: true` signals that tracking failed or was ambiguous. In explicit `both`, an unresolved depth still after its epoch's reference also activates fusion, alongside the 5° and 5 cm motion triggers. A symmetric walk can keep verified identity poses even when the tracker reports unresolved.
+
+## 22. Device test 4 (e14fd19b, 2026-11-28) and the waves of fixes
+
+### 22.1 What the test showed (research turn, evidence in the turn report)
+
+- Product: beige leather dining chair, no arms; recognise `four_leg_chair` (right). Mode "turn"; 8 stills; 7 AI calls,
+  0.00152 USD.
+- Faces: by the contract (`capture-ai.ts` FACE_LINES: named as by a person in front of the product facing it) stills 5, 6
+  and 8 show the right side; the AI said `left` on all six side views, never `right` (3 of 6 wrong under either rule). The
+  phone's turn prompt (`guidedController.ts` turnLine) is right by the contract, but its words do not say whose left.
+- Phone turn tracking: 5 of 8 stills unresolved, the 2 accepted ones false (−5.7° for about +99°, 0° for about −95°): the
+  chair's top-view footprint is near-square (the seat dominates), starts are scored at zero shift.
+- Server: frames 0, 5, 7 fused; the back still (AI `back` 0.95) dropped at the gate (4 consistent points), so the card said
+  "Arkası çekilmedi"; the wrong side labels put the fused front 135° off, so four_leg_chair did not fit.
+- Width: the box takes 2–98 % extents of all points pooled over height (`ProductCaptureMath.swift` productCaptureBox): the
+  narrow dense backrest (54 % of points, 33–38 cm) trims the widest band (seat front edge 43–45 cm): 38.8 cm. The lines start
+  at the floor corner; dragging one end moves the centre (−0.137 → −0.098).
+- "Bu çekime yeni kare eklenemedi": a capture finished in one go never writes `world.map` (only paused/interrupted do),
+  so the append refuses NOT_FOUND; the screen's catch drops the code.
+- "Gerçek ölçekte önizle": no model (template mismatch, 283-byte answer); the disabled secondary button looks enabled.
+- The material-hint field is covered by the keyboard (`Screen` has no keyboard inset).
+
+### 22.2 Owner decisions (2026-11-28)
+
+1. Wave 1 now. 2. Left/right is not asked of the model: it says front/back/side and where the front edge points in the
+   image; code works out the face; phone and server ship together. 3. Try the new prompt on these 8 crops on Haiku
+   (~0.002 USD, through the ledger), report before/after. 4. End-of-capture review: Haiku + thinking first; before Opus,
+   measure and ask. 5. The button is "Modeli döndür" for now; no preview when the template does not fit (§12.4 unchanged);
+   real AR (USDZ) in wave 4. 6. The symmetric-footprint safe default stays. Order: wave 1 → wave 2 (measurement first) →
+   wave 3 → wave 4; each wave: spec, specialist agents, independent Code Reviewer, all tests and the iOS build, commit; no
+   push. The owner installs the build after waves 1+2.
+
+### 22.3 Wave 1 (no paid calls)
+
+Who does what, and why:
+- **Mobile App Builder (native)**: W1.1 native, W1.6, W1.7. They are Swift/ARKit code in
+  `apps/mobile/modules/capabilities/ios/` with host tests; a mobile specialist owns that module.
+- **Mobile App Builder (JS)**: W1.2, W1.3, W1.4, W1.5 card. React Native screens, the card logic and i18n in
+  `apps/mobile/src/`; a second instance so the two file sets stay disjoint.
+- **AI Engineer (server)**: W1.5 `droppedSides`. It is derived from the fusion's dropped frames and the face labels in
+  `packages/photo-model/src/fit/skeleton.ts`, the AI/fusion engineer's code.
+- **Code Reviewer**: independent review of the whole wave's diff.
+
+**W1.1 The appended still (native).** At the finish (`end()` with `.finished`) the world map is fetched like a pause (the
+same 1.5 s cap) and written before the manifest; without one the capture still finishes. The append path writes one
+diagnostics line `{event: "append", ok, code?}`. A host test finishes a capture without a pre-seeded map and appends to
+it; the append draft (`box: null`) must be resumable (`productCaptureResume`, the draft parser). Privacy (CLO limits): the
+map stays on the phone (never in the skeleton or submit files, `ProductDepthCaptureStore` list), and goes with the
+capture's delete and prune; a test asserts both.
+
+**W1.2 The reason is shown (JS).** The append catch keeps the code and shows a line per code: NOT_FOUND "Bu çekime ek kare
+eklenemiyor: AR haritası kaydedilmemiş. Eksik yanı da çekerek yeni bir çekim başlat."; BUSY "Çekim şu an kaydediliyor;
+birkaç saniye sonra yeniden dene."; any other "Ek kare eklenemedi (<KOD>)." (en equivalents).
+
+**W1.3 The keyboard (JS).** `Screen` gets an opt-in prop that sets `automaticallyAdjustKeyboardInsets` on its ScrollView
+(the `StairEditor.tsx` pattern; not global, `auth/register/vendor.tsx` already has a KeyboardAvoidingView); the capture form
+uses it. Device check in the owner's test.
+
+**W1.4 The button (JS).** "Gerçek ölçekte önizle" becomes "Modeli döndür" (en "Rotate the model") wherever it names the
+SVG turntable. A disabled secondary `Button` looks disabled (reduced opacity, `accessibilityState.disabled`); its reason
+stays next to it. Too few aligned stills (`alignedFrames` < 3) is said before the mismatch reason. A mismatch still shows
+no model (§12.4).
+
+**W1.5 Shot but not measured (server + JS).** Optional `SkeletonResult.droppedSides: SkeletonSide[]`: the sides in
+`unseen` that a dropped view frame's face label names with `faceConfidence` ≥ 0.9, in wave 1 only `front` and `back`
+(left/right labels are not trusted until wave 2). Subset of `unseen`, disjoint from `estimatedSides`, never `bottom`/`top`;
+both strict parsers (server `skeletonResultValue`, phone `parseSkeletonResult`) and the shared fixtures. The card: such a
+side reads "çekildi, ölçüye katılamadı" (never "çekilmedi"), and the one request never asks for it; with `alignedFrames`
+and `droppedFrames` it adds "N karenin M'si ölçüye katıldı".
+
+**W1.6 Width from the widest band; centred drag (native).** `productCaptureBox` keeps the pooled rectangle's yaw, then
+takes 2–98 % extents per 5 cm height band from 0.10 m up (a band needs at least max(30, 3 % of the points)); width and
+depth are each the largest band's, the centre along each axis that band's mid. The width and depth lines are drawn at
+their band's height. Dragging an end changes the size about the fixed centre. Host tests on a synthetic chair (a dense
+33 cm backrest, a 45 cm seat edge band, thin legs): width 0.45 ± 0.01. The turn and fusion tests are re-run (the lock
+centre is the pivot and the clip circle).
+
+**W1.7 The live turn log (native).** Live turn alignments write a throttled diagnostics line `{event: "turnLive", yaw,
+accepted, ambiguous, inliers, outline, iterations, shift}`: at most one per second, plus one on any change of accepted or
+ambiguous.
+
+Acceptance: a named test (or log line) for each of W1.1–W1.7; all unit suites, the host tests and the iOS build green.
