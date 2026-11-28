@@ -11,9 +11,16 @@
  * own rules (§20.1: the AI is never required to finish a capture).
  *
  * Shared fixtures (hand-written, NOT model output): `__fixtures__/capture-ai-recognise.json`, `capture-ai-guide.json`
- * (valid requests and answers) and `capture-ai.invalid.json` (cases each reader refuses).
+ * (valid requests; `answers` and `response` in the ROUTE's shape, which the phone reads; `modelAnswers` in the MODEL's shape,
+ * §22.5, which the readers here read) and `capture-ai.invalid.json` (`recognise`/`guide`: route-shape cases the phone
+ * refuses; `recogniseModel`/`guideModel`: model-shape cases the readers here refuse; `request`).
+ *
+ * OC-12 §22.5 (W2.1, owner decision 2 of 2026-11-28): the model no longer names left or right. It says which view a still
+ * shows (`view`: front, back, side, top, unknown) and where the product's front points in the upright image (`frontEdge`:
+ * left, right, toward, away, unknown); `captureAiFaceOf` works out the face and its angle. The route's answer keeps the
+ * shape the phone reads (`face`, `faceYawDeg`, `faceConfidence`); the model's own words go to the log only.
  */
-import { CAPTURE_FACES, CAPTURE_SIDES, CAPTURE_TEMPLATES, type CaptureFace, type CaptureSide, type CaptureTemplateId } from './capture.js';
+import { CAPTURE_SIDES, CAPTURE_TEMPLATES, type CaptureFace, type CaptureSide, type CaptureTemplateId } from './capture.js';
 import { structureJsonOf } from './structure.js';
 import { FIT_PART_ROLES, type FitPartRole } from './templates.js';
 
@@ -24,6 +31,12 @@ export type CaptureAiLocale = (typeof CAPTURE_AI_LOCALES)[number];
 
 /** §20.3: the model and its output cap. No extended thinking (the route sends `thinking: disabled`). */
 export const CAPTURE_AI_MODEL = 'claude-haiku-5-5';
+/** §22.5: the views the model may name (left and right are one `side`: code works them out from `frontEdge`). */
+export const CAPTURE_AI_VIEWS = ['front', 'back', 'side', 'top', 'unknown'] as const;
+export type CaptureAiViewName = (typeof CAPTURE_AI_VIEWS)[number];
+/** §22.5: where the product's front points in the upright image (toward = at the camera, away = from it). */
+export const CAPTURE_AI_FRONT_EDGES = ['left', 'right', 'toward', 'away', 'unknown'] as const;
+export type CaptureAiFrontEdge = (typeof CAPTURE_AI_FRONT_EDGES)[number];
 export const CAPTURE_AI_MAX_TOKENS = 300;
 /** Stills per call: recognise 1–2 (front, then three-quarter), guide exactly 1 (the latest). */
 export const CAPTURE_AI_IMAGES: Readonly<Record<CaptureAiKind, { min: number; max: number }>> = { recognise: { min: 1, max: 2 }, guide: { min: 1, max: 1 } };
@@ -61,14 +74,38 @@ export interface CaptureAiRequest {
 }
 
 /**
- * §21.2: the side a still mostly shows, named as by a person facing the product's front (`CAPTURE_FACES`); the camera's
- * angle around the product from its front in degrees (0 front, +90 the product's right, −90 its left, ±180 the back;
- * the phone's azimuth); and the model's confidence of the face, 0–1.
+ * §21.2 / §22.5: the side a still mostly shows, named as by a person standing in front of the product and facing it
+ * (`CAPTURE_FACES`: that person's left is `left`); the camera's angle around the product from its front in degrees, in the
+ * phone's azimuth sense (0 front, +90 the `right` face, −90 the `left` face, 180 the back; 0 for `top` and `unknown`); and
+ * the model's confidence, 0–1. Since §22.5 `face` and `faceYawDeg` are worked out by `captureAiFaceOf`, never the model's.
+ * This is the route's answer shape (the phone's parser reads exactly these keys).
  */
 export interface CaptureAiFace {
   face: CaptureFace;
   faceYawDeg: number;
   faceConfidence: number;
+}
+
+/** §22.5: the model's own words for a still (logged, never sent to the phone). */
+export interface CaptureAiView {
+  view: CaptureAiViewName;
+  frontEdge: CaptureAiFrontEdge;
+  faceConfidence: number;
+}
+
+/**
+ * §22.5's rule, the only place a face comes from: front → front 0; back → back 180 (whatever the front edge says); side
+ * with the front edge right → left −90 (a camera at the left face sees the front on its right); side with the front edge
+ * left → right +90; top → top 0; anything else (a side toward/away/unknown, unknown) → unknown 0, which the phone never
+ * takes as a label.
+ */
+export function captureAiFaceOf(view: CaptureAiViewName, frontEdge: CaptureAiFrontEdge): { face: CaptureFace; faceYawDeg: number } {
+  if (view === 'front') return { face: 'front', faceYawDeg: 0 };
+  if (view === 'back') return { face: 'back', faceYawDeg: 180 };
+  if (view === 'top') return { face: 'top', faceYawDeg: 0 };
+  if (view === 'side' && frontEdge === 'right') return { face: 'left', faceYawDeg: -90 };
+  if (view === 'side' && frontEdge === 'left') return { face: 'right', faceYawDeg: 90 };
+  return { face: 'unknown', faceYawDeg: 0 };
 }
 
 /** `recognise` → §20.3, with §21.2's `faces`. */
@@ -96,14 +133,21 @@ export interface CaptureGuidance extends CaptureAiFace {
 
 export type CaptureAiAnswer = CaptureRecognition | CaptureGuidance;
 
+/** §22.5: a read answer (route shape, faces worked out) and the model's own view words, one per still in their order. */
+export interface CaptureAiReading {
+  answer: CaptureAiAnswer;
+  views: CaptureAiView[];
+}
+
 // MARK: - Schemas (embedded in the system text; the readers below enforce the same rules and more)
 
-const FACE_PROPERTIES = {
-  face: { type: 'string', enum: [...CAPTURE_FACES] },
-  faceYawDeg: { type: 'number', minimum: -180, maximum: 180 },
+/** §22.5: what the model answers per still (the readers work out `face` and `faceYawDeg` from it). */
+const VIEW_PROPERTIES = {
+  view: { type: 'string', enum: [...CAPTURE_AI_VIEWS] },
+  frontEdge: { type: 'string', enum: [...CAPTURE_AI_FRONT_EDGES] },
   faceConfidence: { type: 'number', minimum: 0, maximum: 1 },
 } as const;
-const FACE_KEYS = ['face', 'faceYawDeg', 'faceConfidence'] as const;
+const VIEW_KEYS = ['view', 'frontEdge', 'faceConfidence'] as const;
 
 export const CAPTURE_RECOGNITION_SCHEMA = {
   type: 'object',
@@ -117,7 +161,7 @@ export const CAPTURE_RECOGNITION_SCHEMA = {
     reason: { type: 'string', minLength: 1, maxLength: CAPTURE_AI_LIMITS.reason },
     faces: {
       type: 'array', minItems: CAPTURE_AI_IMAGES.recognise.min, maxItems: CAPTURE_AI_IMAGES.recognise.max,
-      items: { type: 'object', additionalProperties: false, required: [...FACE_KEYS], properties: FACE_PROPERTIES },
+      items: { type: 'object', additionalProperties: false, required: [...VIEW_KEYS], properties: VIEW_PROPERTIES },
     },
   },
 } as const;
@@ -126,7 +170,7 @@ const NEXT_REASON = { type: 'string', minLength: 1, maxLength: CAPTURE_AI_LIMITS
 export const CAPTURE_GUIDANCE_SCHEMA = {
   type: 'object',
   additionalProperties: false,
-  required: ['blurred', 'partsSeen', 'next', ...FACE_KEYS],
+  required: ['blurred', 'partsSeen', 'next', ...VIEW_KEYS],
   properties: {
     blurred: { type: 'boolean' },
     partsSeen: { type: 'array', uniqueItems: true, items: { type: 'string', enum: [...FIT_PART_ROLES] } },
@@ -137,7 +181,7 @@ export const CAPTURE_GUIDANCE_SCHEMA = {
         { type: 'object', additionalProperties: false, required: ['part', 'reason'], properties: { part: { type: 'string', enum: [...FIT_PART_ROLES] }, reason: NEXT_REASON } },
       ],
     },
-    ...FACE_PROPERTIES,
+    ...VIEW_PROPERTIES,
   },
 } as const;
 
@@ -168,12 +212,17 @@ const TEMPLATE_LINES = [
 
 const json = (value: unknown) => JSON.stringify(value);
 
-/** §21.2: the face convention, the same words in both prompts. */
+/**
+ * §22.5: the view convention, the same words in both prompts. The model never names left or right (device test 4: it said
+ * `left` on all six side views); it says what it sees in the image, and `captureAiFaceOf` names the face.
+ */
 const FACE_LINES = [
-  'face: the side of the product the photo mostly shows, named as by a person standing in front of the product and',
-  'facing it: front, back, left (that person\'s left), right (their right), top (from above), or unknown.',
-  'faceYawDeg: the camera\'s angle around the product from its front, -180 to 180: 0 front, 90 right, -90 left, 180 back.',
-  'faceConfidence: 0-1, how sure you are of face.',
+  'The front of a seat is the side a person sits down from (the front edge of the seat); of a cabinet, its doors or drawers.',
+  'view: the side of the product the photo mostly shows: front, back, side (either side; never say which one), top (from',
+  'above), or unknown. A three-quarter view is the one of these it shows more of.',
+  'frontEdge: where the product\'s front points in the photo as it is shown: left (towards the photo\'s left edge), right',
+  '(towards its right edge), toward (at the camera), away (away from the camera), or unknown. A side view has left or right.',
+  'faceConfidence: 0-1, how sure you are of view and frontEdge.',
 ];
 
 /** The system text of `recognise`: stable, so it can be cached. */
@@ -199,7 +248,7 @@ export const CAPTURE_AI_RECOGNISE_SYSTEM = [
   `product: a short name of the product type (at most ${CAPTURE_AI_LIMITS.product} characters) in the language the user`,
   'text asks for, e.g. "Berjer" in Turkish or "Bergère armchair" in English. reason: one English sentence for our review team.',
   'confidence: 0-1, how sure you are of the template.',
-  'faces: one entry per photo, in their order:',
+  'faces: one entry per photo, in their order, each with view, frontEdge and faceConfidence:',
   ...FACE_LINES,
   '',
   'Answer with one JSON object only, no other text, matching this JSON schema:',
@@ -215,11 +264,12 @@ export const CAPTURE_AI_GUIDE_SYSTEM = [
   'partsSeen: the named parts (from the list the user text gives) that this photo shows clearly; leave out a part that is',
   'hidden, cut off or blurred.',
   'next: what is still missing, as exactly one of:',
-  `- {"side": one of ${CAPTURE_SIDES.join(', ')}, "reason": ...}: a side of the product not seen yet (front faces the`,
-  '  product\'s own front; left and right as seen from the front);',
+  `- {"side": one of ${CAPTURE_SIDES.join(', ')}, "reason": ...}: a required side that is not in the user text's "Sides`,
+  '  seen so far" (take it from those two lists; do not judge left or right from the photo);',
   '- {"part": a named part, "reason": ...}: a part not seen clearly yet;',
   '- null when every required side and every named part has been seen.',
   `Prefer a side over a part. When the photo is blurred, name the same view again. reason: one short English sentence (at most ${CAPTURE_AI_LIMITS.nextReason} characters).`,
+  'For this photo:',
   ...FACE_LINES,
   '',
   'Part roles: ' + FIT_PART_ROLES.join(', ') + '.',
@@ -254,7 +304,8 @@ export function captureAiGuideText(request: CaptureAiRequest): string {
     'The latest photo of the capture.',
     `Product: ${request.product ? json(request.product) : 'not named'}.`,
     `Named parts: ${list(request.parts ?? [])}.`,
-    `Sides seen so far: ${list(coverage.sidesSeen)}. Sides required: ${CAPTURE_SIDES.filter((side) => side !== 'bottom').join(', ')}.`,
+    // §22.5: the phone's coverage counts the faces worked out from the earlier photos (`captureAiFaceOf`), not the model's words.
+    `Sides seen so far (worked out from the earlier photos): ${list(coverage.sidesSeen)}. Sides required: ${CAPTURE_SIDES.filter((side) => side !== 'bottom').join(', ')}.`,
     `Parts seen so far: ${list(coverage.partsSeen)}.`,
     `Confirmed size: ${request.confirmedSize ? cm(request.confirmedSize) : 'not given'}.`,
     hintLine(request.hints),
@@ -351,18 +402,21 @@ export function parseCaptureAiRequest(value: unknown): CaptureAiRequest | null {
 }
 
 const unit = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 1;
-/** §21.2: the three face keys of `value` (range and type only: no rule ties the face to its angle). */
-function faceOf(value: Json): CaptureAiFace | undefined {
-  const { face, faceYawDeg, faceConfidence } = value;
-  if (!oneOf(CAPTURE_FACES, face) || typeof faceYawDeg !== 'number' || !Number.isFinite(faceYawDeg) || faceYawDeg < -180 || faceYawDeg > 180) return undefined;
-  return unit(faceConfidence) ? { face, faceYawDeg, faceConfidence } : undefined;
+/** §22.5: the three view keys of `value` (type and range only). */
+function viewOf(value: Json): CaptureAiView | undefined {
+  const { view, frontEdge, faceConfidence } = value;
+  if (!oneOf(CAPTURE_AI_VIEWS, view) || !oneOf(CAPTURE_AI_FRONT_EDGES, frontEdge) || !unit(faceConfidence)) return undefined;
+  return { view, frontEdge, faceConfidence };
 }
+/** §22.5: the route's face of a still from the model's words. */
+const faceFrom = (view: CaptureAiView): CaptureAiFace => ({ ...captureAiFaceOf(view.view, view.frontEdge), faceConfidence: view.faceConfidence });
 
 /**
- * A recognise answer, strictly (§20.3, §21.2); null when it does not pass. `faces` has 1–2 entries; with `imageCount`
- * (the route passes the stills it sent) exactly that many.
+ * A recognise answer, strictly (§20.3, §21.2, §22.5), and the model's view words; null when it does not pass. `faces` has
+ * 1–2 entries of exactly `{view, frontEdge, faceConfidence}` (an answer still using `face`/`faceYawDeg` is refused whole);
+ * with `imageCount` (the route passes the stills it sent) exactly that many. The answer's faces are worked out.
  */
-export function parseRecognition(value: unknown, imageCount?: number): CaptureRecognition | null {
+export function readRecognition(value: unknown, imageCount?: number): { answer: CaptureRecognition; views: CaptureAiView[] } | null {
   if (!isRecord(value) || !hasExactly(value, ['product', 'parts', 'template', 'confidence', 'reason', 'faces'])) return null;
   const product = text(value.product, CAPTURE_AI_LIMITS.product);
   const reason = text(value.reason, CAPTURE_AI_LIMITS.reason);
@@ -374,37 +428,91 @@ export function parseRecognition(value: unknown, imageCount?: number): CaptureRe
   const rawFaces = value.faces;
   const { min, max } = CAPTURE_AI_IMAGES.recognise;
   if (!Array.isArray(rawFaces) || rawFaces.length < min || rawFaces.length > max || (imageCount !== undefined && rawFaces.length !== imageCount)) return null;
-  const faces: CaptureAiFace[] = [];
+  const views: CaptureAiView[] = [];
   for (const item of rawFaces) {
-    const face = isRecord(item) && hasExactly(item, FACE_KEYS) ? faceOf(item) : undefined;
-    if (!face) return null;
-    faces.push(face);
+    const view = isRecord(item) && hasExactly(item, VIEW_KEYS) ? viewOf(item) : undefined;
+    if (!view) return null;
+    views.push(view);
   }
-  return { product, parts, template, confidence, reason, faces };
+  return { answer: { product, parts, template, confidence, reason, faces: views.map(faceFrom) }, views };
 }
 
-/** A guide answer, strictly (§20.3, §21.2: face, faceYawDeg and faceConfidence required); null when it does not pass. */
-export function parseGuidance(value: unknown): CaptureGuidance | null {
-  if (!isRecord(value) || !hasExactly(value, ['blurred', 'partsSeen', 'next', ...FACE_KEYS])) return null;
-  const partsSeen = listOf(FIT_PART_ROLES, value.partsSeen);
-  const face = faceOf(value);
-  if (typeof value.blurred !== 'boolean' || !partsSeen || !face) return null;
-  const base = { blurred: value.blurred, partsSeen, ...face };
-  const raw = value.next;
-  if (raw === null) return { ...base, next: null };
-  if (!isRecord(raw)) return null;
-  const reason = text(raw.reason, CAPTURE_AI_LIMITS.nextReason);
-  if (reason === undefined) return null;
-  if (hasExactly(raw, ['side', 'reason']) && oneOf(CAPTURE_SIDES, raw.side)) return { ...base, next: { side: raw.side, reason } };
-  if (hasExactly(raw, ['part', 'reason']) && oneOf(FIT_PART_ROLES, raw.part)) return { ...base, next: { part: raw.part, reason } };
-  return null;
+/** `readRecognition`'s answer only (the route's shape). */
+export function parseRecognition(value: unknown, imageCount?: number): CaptureRecognition | null {
+  return readRecognition(value, imageCount)?.answer ?? null;
 }
 
 /**
- * The answer of a call from the model's text: the JSON object in it (`structureJsonOf`, as S5b-2), read by its kind.
- * `imageCount` is the stills sent (recognise: one face each).
+ * A guide answer, strictly (§20.3, §22.5: view, frontEdge and faceConfidence required; an answer still using `face` or
+ * `faceYawDeg` is refused whole), and the model's view words; null when it does not pass. The answer's face is worked out.
  */
-export function parseCaptureAiAnswer(kind: CaptureAiKind, answerText: string, imageCount?: number): CaptureAiAnswer | null {
+export function readGuidance(value: unknown): { answer: CaptureGuidance; views: CaptureAiView[] } | null {
+  if (!isRecord(value) || !hasExactly(value, ['blurred', 'partsSeen', 'next', ...VIEW_KEYS])) return null;
+  const partsSeen = listOf(FIT_PART_ROLES, value.partsSeen);
+  const view = viewOf(value);
+  if (typeof value.blurred !== 'boolean' || !partsSeen || !view) return null;
+  const base = { blurred: value.blurred, partsSeen, ...faceFrom(view) };
+  const read = (answer: CaptureGuidance) => ({ answer, views: [view] });
+  const raw = value.next;
+  if (raw === null) return read({ ...base, next: null });
+  if (!isRecord(raw)) return null;
+  const reason = text(raw.reason, CAPTURE_AI_LIMITS.nextReason);
+  if (reason === undefined) return null;
+  if (hasExactly(raw, ['side', 'reason']) && oneOf(CAPTURE_SIDES, raw.side)) return read({ ...base, next: { side: raw.side, reason } });
+  if (hasExactly(raw, ['part', 'reason']) && oneOf(FIT_PART_ROLES, raw.part)) return read({ ...base, next: { part: raw.part, reason } });
+  return null;
+}
+
+/** `readGuidance`'s answer only (the route's shape). */
+export function parseGuidance(value: unknown): CaptureGuidance | null {
+  return readGuidance(value)?.answer ?? null;
+}
+
+/**
+ * The answer of a call from the model's text: the JSON object in it (`structureJsonOf`, as S5b-2), read by its kind, with
+ * the model's view words (§22.5: for the log). `imageCount` is the stills sent (recognise: one face each).
+ */
+export function readCaptureAiAnswer(kind: CaptureAiKind, answerText: string, imageCount?: number): CaptureAiReading | null {
   const value = structureJsonOf(answerText);
-  return kind === 'recognise' ? parseRecognition(value, imageCount) : parseGuidance(value);
+  return kind === 'recognise' ? readRecognition(value, imageCount) : readGuidance(value);
+}
+
+/** `readCaptureAiAnswer`'s answer only (the route's shape). */
+export function parseCaptureAiAnswer(kind: CaptureAiKind, answerText: string, imageCount?: number): CaptureAiAnswer | null {
+  return readCaptureAiAnswer(kind, answerText, imageCount)?.answer ?? null;
+}
+
+// MARK: - The request body (one place, so the route and the D6 measurement send the same call)
+
+export interface CaptureAiImageBlock { type: 'image'; source: { type: 'base64'; media_type: 'image/jpeg'; data: string } }
+export interface CaptureAiTextBlock { type: 'text'; text: string }
+/** §20.3: the Messages API body of a capture AI call (the route's client sends it through the SDK). */
+export interface CaptureAiMessageBody {
+  model: typeof CAPTURE_AI_MODEL;
+  max_tokens: number;
+  thinking: { type: 'disabled' };
+  output_config: { effort: 'low' };
+  system: string;
+  messages: { role: 'user'; content: (CaptureAiImageBlock | CaptureAiTextBlock)[] }[];
+}
+
+/**
+ * §20.3: `claude-haiku-5-5`, `max_tokens` 300, thinking off (Haiku 5.5 thinks by default, and thinking would use the 300
+ * tokens up) at effort low, no sampling parameters and no prefill; the stills (base64 JPEG) first, then the text.
+ */
+export function captureAiMessageBody(system: string, text: string, images: readonly { data: string }[]): CaptureAiMessageBody {
+  return {
+    model: CAPTURE_AI_MODEL,
+    max_tokens: CAPTURE_AI_MAX_TOKENS,
+    thinking: { type: 'disabled' },
+    output_config: { effort: 'low' },
+    system,
+    messages: [{
+      role: 'user',
+      content: [
+        ...images.map((image): CaptureAiImageBlock => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: image.data } })),
+        { type: 'text', text },
+      ],
+    }],
+  };
 }

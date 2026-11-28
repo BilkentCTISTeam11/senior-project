@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import sharp from 'sharp';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -6,7 +6,11 @@ import { BudgetError, checkReserve, OC12_EXPERIMENT_CAP_USD, OC12_TOTAL_CAP_USD,
 import { runD2 } from './d2-route';
 import { D4B_MAX_TOKENS, d4bFrames, maskCrop, runD4b, usdOf, type Fetch } from './d4b-structure';
 import { D5_BOUND_USD, runD5 } from './d5-sam3d';
+import {
+  D6_BOUND_USD, D6_TRUTH, d6Crop, d6CropRect, d6MaskBounds, d6OutputSize, d6RecordedCalls, d6UprightTurns, runD6, type D6Message, type D6Transport,
+} from './d6-face-eval';
 import { parseCaptureManifest } from '../../src/fit/capture';
+import { CAPTURE_AI_GUIDE_SYSTEM, type captureAiMessageBody } from '../../src/fit/capture-ai';
 
 const MANIFEST = readFileSync(resolve(__dirname, '../../src/fit/__fixtures__/capture-manifest-v2.json'), 'utf8');
 const RECORDED = JSON.parse(readFileSync(resolve(__dirname, '../../src/fit/__fixtures__/structure-response.recorded.json'), 'utf8')) as Record<string, unknown>;
@@ -29,9 +33,10 @@ beforeEach(async () => {
 afterEach(() => { rmSync(dir, { recursive: true, force: true }); });
 
 describe('OC-12 paid experiments: the shared ledger', () => {
-  it('caps: D4b 4, D2 6, D5 2, together 12 USD', () => {
-    expect(OC12_EXPERIMENT_CAP_USD).toEqual({ D4b: 4, D2: 6, D5: 2 });
-    expect(Object.values(OC12_EXPERIMENT_CAP_USD).reduce((a, b) => a + b, 0)).toBe(OC12_TOTAL_CAP_USD);
+  it('caps: D4b 4, D2 6, D5 2 (together 12 USD), D6 0.05 inside the same 12 USD total', () => {
+    expect(OC12_EXPERIMENT_CAP_USD).toEqual({ D4b: 4, D2: 6, D5: 2, D6: 0.05 });
+    expect(OC12_EXPERIMENT_CAP_USD.D4b + OC12_EXPERIMENT_CAP_USD.D2 + OC12_EXPERIMENT_CAP_USD.D5).toBe(OC12_TOTAL_CAP_USD);
+    expect(OC12_TOTAL_CAP_USD).toBe(12);
   });
   it('refuses a call that would pass its experiment\'s cap or the total; prints the cumulative spend before a call', () => {
     let ledger: Ledger = { entries: [] };
@@ -205,5 +210,186 @@ describe('OC-12 D2 (today\'s route baseline), dry and with a fake test stack', (
     await expect(runD2({ api, product: PRODUCT, usdz: usdz(), runs: 1, out, dryRun: false, ownScan: true, token: KEY, fetch: vi.fn() as never, ledger })).rejects.toThrow(/one after another/);
     release();
     await first;
+  });
+});
+
+describe('OC-12 D6 (§22.5 W2.0, the face from the front edge), dry and with a fake model', () => {
+  // Swift's camera-to-world matrix for a camera whose image +x / +y point along world `x` / `y` (ProductCaptureMathTests).
+  const pose = (up: 'y' | 'x' | '-y' | '-x'): number[] => {
+    const axes = { y: [[1, 0, 0], [0, 1, 0]], x: [[0, 1, 0], [-1, 0, 0]], '-y': [[-1, 0, 0], [0, -1, 0]], '-x': [[0, -1, 0], [1, 0, 0]] }[up];
+    const [x, y] = axes as [number[], number[]];
+    const z = [x[1]! * y[2]! - x[2]! * y[1]!, x[2]! * y[0]! - x[0]! * y[2]!, x[0]! * y[1]! - x[1]! * y[0]!];
+    return [...x, 0, ...y, 0, ...z, 0, 0, 1.2, 0, 1];
+  };
+
+  it('the crop maths is the phone\'s (ProductCaptureMathTests.swift\'s values)', () => {
+    const mask = new Uint8Array(100 * 50);
+    for (let y = 10; y < 30; y++) for (let x = 40; x < 60; x++) mask[y * 100 + x] = 255;
+    const bounds = d6MaskBounds(mask, 100, 50);
+    expect(bounds).toEqual({ x: 40, y: 10, width: 20, height: 20 });
+    expect(d6MaskBounds(new Uint8Array(4), 2, 2)).toBeNull();
+    expect(d6MaskBounds(new Uint8Array([1]), 2, 2)).toBeNull();
+    // Nonzero is the product (the phone's test), not >= 128.
+    const faint = new Uint8Array(4); faint[3] = 1;
+    expect(d6MaskBounds(faint, 2, 2)).toEqual({ x: 1, y: 1, width: 1, height: 1 });
+    expect(d6CropRect(bounds, 100, 50, 1000, 500)).toEqual({ x: 380, y: 80, width: 240, height: 240 });
+    expect(d6CropRect({ x: 0, y: 0, width: 100, height: 50 }, 100, 50, 1000, 500)).toEqual({ x: 0, y: 0, width: 1000, height: 500 });
+    expect(d6CropRect(null, 0, 0, 640, 480)).toBeNull();
+    expect(d6CropRect(null, 100, 50, 640, 480)).toBeNull();
+    expect(d6CropRect({ x: 0, y: 0, width: 0, height: 0 }, 100, 50, 640, 480)).toBeNull();
+    expect([d6UprightTurns(pose('y')), d6UprightTurns(pose('x')), d6UprightTurns(pose('-y')), d6UprightTurns(pose('-x'))]).toEqual([0, 1, 2, 3]);
+    expect(d6UprightTurns([1, 0, 0, 0, 0, 0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1])).toBe(0);
+    expect(d6UprightTurns([1, 2])).toBe(0);
+    expect(d6OutputSize({ x: 0, y: 0, width: 3000, height: 2000 }, 1)).toEqual({ width: 512, height: 768 });
+    expect(d6OutputSize({ x: 0, y: 0, width: 300, height: 200 }, 0)).toEqual({ width: 300, height: 200 });
+  });
+
+  it('turns counter-clockwise as CoreImage does: in portrait (image right is up) the image\'s right half ends on top', async () => {
+    const half = (r: number, b: number) => ({ create: { width: 20, height: 20, channels: 3 as const, background: { r, g: 0, b } } });
+    const jpeg = await sharp({ create: { width: 40, height: 20, channels: 3, background: '#000' } })
+      .composite([{ input: await sharp(half(255, 0)).png().toBuffer(), left: 0, top: 0 }, { input: await sharp(half(0, 255)).png().toBuffer(), left: 20, top: 0 }])
+      .jpeg({ quality: 100 }).toBuffer();
+    const made = (await d6Crop(jpeg, new Uint8Array(4).fill(255), 2, 2, pose('x')))!;
+    expect([made.turns, made.width, made.height]).toEqual([1, 20, 40]);
+    const { data, info } = await sharp(made.jpeg).raw().toBuffer({ resolveWithObject: true });
+    const at = (x: number, y: number) => { const i = (y * info.width + x) * info.channels; return [data[i]!, data[i + 2]!]; };
+    expect(at(10, 5)[1]).toBeGreaterThan(200); // the top: the blue right half
+    expect(at(10, 34)[0]).toBeGreaterThan(200); // the bottom: the red left half
+    expect(await d6Crop(jpeg, new Uint8Array(4), 2, 2, pose('x'))).toBeNull();
+  });
+
+  it('the ground truth is §22.5\'s table (stills 1–8 as indices 0–7); the bound is the route\'s one-still bound', () => {
+    expect(Object.values(D6_TRUTH).map((t) => t.face)).toEqual(['front', 'left', 'left', 'back', 'right', 'right', 'left', 'right']);
+    expect(Object.values(D6_TRUTH).filter((t) => t.view === 'side')).toHaveLength(6);
+    expect(D6_BOUND_USD).toBeCloseTo(0.00051, 10);
+    expect(8 * D6_BOUND_USD).toBeLessThan(OC12_EXPERIMENT_CAP_USD.D6);
+  });
+
+  it('reads the recorded answers through the label lines (an ai line has no frame), within the capture\'s window', () => {
+    const lines = [
+      { event: 'ai', kind: 'guide', ok: true, face: 'right', t: '2026-11-26T09:00:00.000Z' }, // before the capture: ignored
+      { event: 'ai', kind: 'recognise', ok: true, faces: 'front,left', parts: 'leg,seat,back', usd: 0.0003, ms: 2170, t: '2026-11-26T10:01:00.000Z' },
+      { event: 'label', frame: 0, face: 'front', labelSource: 'ai', t: '2026-11-26T10:01:00.001Z' },
+      { event: 'label', frame: 2, face: 'left', labelSource: 'ai', t: '2026-11-26T10:01:00.002Z' },
+      { event: 'label', frame: 3, face: 'unknown', labelSource: 'unknown', t: '2026-11-26T10:01:05.000Z' },
+      { event: 'ai', kind: 'guide', ok: true, face: 'left', faceYaw: -60, parts: 'leg', usd: 0.0002, ms: 1400, t: '2026-11-26T10:01:06.000Z' },
+      { event: 'label', frame: 3, face: 'left', labelSource: 'ai', t: '2026-11-26T10:01:06.001Z' },
+      { event: 'end', t: '2026-11-26T10:02:00.000Z' },
+      { event: 'ai', kind: 'guide', ok: true, face: 'back', t: '2026-11-26T10:03:00.000Z' },
+      { event: 'label', frame: 4, face: 'back', labelSource: 'ai', t: '2026-11-26T10:03:00.001Z' },
+    ].map((l) => JSON.stringify(l)).join('\n');
+    const calls = d6RecordedCalls(`${lines}\nnot json\n`, '2026-11-26T10:00:00.000Z');
+    expect([...calls.keys()]).toEqual([0, 2, 3]);
+    expect(calls.get(2)).toEqual({ call: { kind: 'recognise', face: 'left', faceYaw: null, usd: 0.0003, ms: 2170, sharedBy: 2 }, parts: ['leg', 'seat', 'back'] });
+    expect(calls.get(3)!.call).toEqual({ kind: 'guide', face: 'left', faceYaw: -60, usd: 0.0002, ms: 1400, sharedBy: 1 });
+  });
+
+  // A capture of the manifest fixture: view frames 0 (front, no label) and 2 (labelled left), each with a mask box.
+  const withMasks = async () => {
+    const mask = new Uint8Array(512 * 384);
+    for (let y = 100; y < 300; y++) for (let x = 150; x < 350; x++) mask[y * 512 + x] = 255;
+    for (const name of ['000.mask', '002.mask']) writeFileSync(join(capture, name), mask);
+    const photo = await sharp({ create: { width: 640, height: 480, channels: 3, background: { r: 150, g: 120, b: 90 } } }).jpeg().toBuffer();
+    for (const name of ['000.jpg', '002.jpg']) writeFileSync(join(capture, name), photo);
+  };
+  const usage = { input_tokens: 1180, output_tokens: 64, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
+  const said = (view: string, frontEdge: string): D6Message => ({
+    stop_reason: 'end_turn', usage,
+    content: [{ type: 'text', text: JSON.stringify({ blurred: false, partsSeen: ['seat'], next: { side: 'back', reason: 'The back is missing.' }, view, frontEdge, faceConfidence: 0.8 }) }],
+  });
+
+  it('--dry-run: nothing is sent, no key, no SDK, no ledger; the crops, the request sizes and the report are written', async () => {
+    await withMasks();
+    const transport = vi.fn();
+    const lines: string[] = [];
+    const ledger = join(out, 'ledger.json');
+    const report = await runD6({ capture, out, dryRun: true, transport: transport as never, ledger, log: (l) => lines.push(l) });
+    expect(transport).not.toHaveBeenCalled();
+    expect(existsSync(ledger)).toBe(false);
+    expect(existsSync(join(out, 'ledger.lock'))).toBe(false);
+    expect(readdirSync(join(out, 'crops'))).toEqual(['000.jpg', '002.jpg']);
+    expect(readdirSync(out).sort()).toEqual(['crops', 'report.json', 'report.md']);
+    // The mask box 200 × 200 of 512 × 384 on a 640 × 480 still: 250 × 250 px plus 10 % each side (x 162–463, y 100–400).
+    expect(report.stills.map((s) => [s.index, s.after, s.request?.width, s.request?.height])).toEqual([[0, null, 301, 300], [2, null, 301, 300]]);
+    expect(lines[0]).toMatch(/^\[D6\] dry run 000\.jpg: 301×300 px \(turns 0\), \d+ B JPEG, body \d+ B \(system \d+, text \d+ chars\); nothing sent, 0 USD$/);
+    expect(report.counts).toMatchObject({ stills: 2, sideViews: 1, before: { face: 1, faceSide: 1 }, after: null, usd: 0 });
+    // The second still's request counts the first's recorded label (none here) and nothing else.
+    expect(report.stills[1]!.request!.sidesSeen).toEqual([]);
+  });
+
+  it('a still without a mask is never sent whole', async () => {
+    const photo = await sharp({ create: { width: 64, height: 48, channels: 3, background: '#888' } }).jpeg().toBuffer();
+    for (const name of ['000.jpg', '002.jpg']) writeFileSync(join(capture, name), photo);
+    writeFileSync(join(capture, '000.mask'), new Uint8Array(512 * 384));
+    const report = await runD6({ capture, out, dryRun: true, log: () => undefined });
+    expect(report.stills.map((s) => s.skipped)).toEqual([expect.stringMatching(/^NO_MASK/), expect.stringMatching(/^NO_MASK/)]);
+    expect(readdirSync(join(out, 'crops'))).toEqual([]);
+  });
+
+  it('without the key (or without --own-captures) it refuses before ANY file is written: no ledger, no lock, no output', async () => {
+    await withMasks();
+    const ledger = join(dir, 'ledgers', 'ledger.json');
+    const transport = vi.fn();
+    await expect(runD6({ capture, out, dryRun: false, ownCaptures: true, transport: transport as never, ledger, log: () => undefined })).rejects.toThrow(/ANTHROPIC_API_KEY/);
+    await expect(runD6({ capture, out, dryRun: false, key: KEY, transport: transport as never, ledger, log: () => undefined })).rejects.toThrow(/--own-captures/);
+    expect(transport).not.toHaveBeenCalled();
+    expect(existsSync(join(dir, 'ledgers'))).toBe(false);
+    expect(existsSync(out)).toBe(false);
+  });
+
+  it('paid path (fake model): the route\'s body, the bound reserved before each call and settled after; faces worked out; the key nowhere', async () => {
+    await withMasks();
+    const ledger = join(out, 'ledger.json');
+    const seen: { body: unknown; during: number; entries: number }[] = [];
+    let keyGiven = '';
+    const answers = [said('front', 'toward'), said('side', 'right')];
+    const transport = (key: string): D6Transport => {
+      keyGiven = key;
+      return { create: async (body) => { const read = readLedger(ledger); seen.push({ body, during: spentUsd(read, 'D6'), entries: read.entries.length }); return answers[seen.length - 1]!; } };
+    };
+    const lines: string[] = [];
+    const report = await runD6({ capture, out, dryRun: false, ownCaptures: true, key: KEY, transport, ledger, log: (l) => lines.push(l) });
+    expect(keyGiven).toBe(KEY);
+    // Reserve-before: while each call ran its bound was already in the ledger.
+    expect(seen.map((s) => [s.entries, s.during])).toEqual([[1, D6_BOUND_USD], [2, expect.closeTo(D6_BOUND_USD + report.stills[0]!.after!.usd, 12)]]);
+    const body = seen[0]!.body as ReturnType<typeof captureAiMessageBody>;
+    expect(body).toMatchObject({ model: 'claude-haiku-5-5', max_tokens: 300, thinking: { type: 'disabled' }, output_config: { effort: 'low' }, system: CAPTURE_AI_GUIDE_SYSTEM });
+    expect(body.messages[0]!.content.map((b) => b.type)).toEqual(['image', 'text']);
+    expect((body.messages[0]!.content[0] as { source: { data: string } }).source.data).toBe(readFileSync(join(out, 'crops', '000.jpg')).toString('base64'));
+    // Settle-after: the actual cost from the usage at the repo's prices (0.1 / 0.5 USD per million in / out).
+    const each = (1180 * 0.1 + 64 * 0.5) / 1_000_000;
+    expect(report.stills.map((s) => s.after!.usd)).toEqual([each, each]);
+    const entries = readLedger(ledger).entries;
+    expect(entries.map((e) => [e.experiment, e.usd])).toEqual([['D6', each], ['D6', each]]);
+    expect(entries[1]!.note).toMatch(/still 2: guide ok \d+ ms$/);
+    expect(report.stills.map((s) => [s.after!.view, s.after!.frontEdge, s.after!.face, s.after!.faceYawDeg])).toEqual([['front', 'toward', 'front', 0], ['side', 'right', 'left', -90]]);
+    expect(report.counts).toMatchObject({ before: { face: 1 }, after: { calls: 2, face: 2, faceSide: 1, view: 2, frontEdgeSide: 1, invalid: 0 }, usd: 2 * each });
+    // The second still's request counted the first still's (absent) label and the second's own coverage.
+    expect(lines[0]).toMatch(/^\[budget\] cumulative before this run \(2 calls\)/);
+    for (const file of [ledger, join(out, 'report.json'), join(out, 'report.md')]) expect(readFileSync(file, 'utf8')).not.toContain(KEY);
+    expect(lines.join('\n')).not.toContain(KEY);
+  });
+
+  it('an answer in the old shape is an invalid answer (its cost settled); a failed call keeps its bound and stops the run', async () => {
+    await withMasks();
+    const ledger = join(out, 'ledger.json');
+    const old: D6Message = { stop_reason: 'end_turn', usage, content: [{ type: 'text', text: JSON.stringify({ blurred: false, partsSeen: [], next: null, face: 'left', faceYawDeg: -90, faceConfidence: 0.9 }) }] };
+    let calls = 0;
+    const transport = (): D6Transport => ({ create: async () => { calls += 1; if (calls === 1) return old; throw new Error('provider down'); } });
+    await expect(runD6({ capture, out, dryRun: false, ownCaptures: true, key: KEY, transport, ledger, log: () => undefined })).rejects.toThrow(/a call failed at still 2/);
+    const report = JSON.parse(readFileSync(join(out, 'report.json'), 'utf8')) as { stills: { after: { outcome: string; face: unknown } | null; skipped: string | null }[] };
+    expect(report.stills[0]!.after).toMatchObject({ outcome: 'invalid_answer', face: null });
+    expect(report.stills[1]!.skipped).toMatch(/bound stays/);
+    expect(readLedger(ledger).entries.map((e) => e.usd)).toEqual([(1180 * 0.1 + 64 * 0.5) / 1_000_000, D6_BOUND_USD]);
+  });
+
+  it('a run whose bound would pass D6\'s cap sends nothing', async () => {
+    await withMasks();
+    const ledger = join(out, 'ledger.json');
+    writeLedger(ledger, record({ entries: [] }, 'D6', 0.0495, 'earlier'));
+    const transport = vi.fn();
+    await expect(runD6({ capture, out, dryRun: false, ownCaptures: true, key: KEY, transport: transport as never, ledger, log: () => undefined })).rejects.toThrow(BudgetError);
+    expect(transport).not.toHaveBeenCalled();
+    expect(readLedger(ledger).entries).toHaveLength(1);
   });
 });

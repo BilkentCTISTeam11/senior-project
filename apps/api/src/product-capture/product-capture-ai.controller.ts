@@ -75,7 +75,11 @@ export class ProductCaptureAiFilesInterceptor implements NestInterceptor {
 
 const role = { type: 'string', enum: [...FIT_PART_ROLES] };
 const side = { type: 'string', enum: [...CAPTURE_SIDES] };
-/** §21.2: the still's face, as by a person facing the product's front; the camera's angle from the front (+90 its right). */
+/**
+ * §21.2 / §22.5: the still's face, named as by a person standing in front of the product and facing it (that person's left
+ * is `left`), and the camera's angle from the front (0 front, +90 the `right` face, −90 the `left` face, 180 the back). Both
+ * are worked out on the server from the model's view and front edge (`captureAiFaceOf`); the model never names a side.
+ */
 const faceProperties = {
   face: { type: 'string', enum: [...CAPTURE_FACES] },
   faceYawDeg: { type: 'number', minimum: -180, maximum: 180 },

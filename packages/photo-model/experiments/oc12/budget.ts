@@ -9,7 +9,8 @@ import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, write
 import { dirname, join, resolve } from 'node:path';
 
 export const OC12_TOTAL_CAP_USD = 12;
-export const OC12_EXPERIMENT_CAP_USD = { D4b: 4, D2: 6, D5: 2 } as const;
+/** §22.5: D6, the face measurement (8 Haiku guide calls, about 0.002 USD), with its own 0.05 USD cap inside the 12 USD total. */
+export const OC12_EXPERIMENT_CAP_USD = { D4b: 4, D2: 6, D5: 2, D6: 0.05 } as const;
 export type Oc12Experiment = keyof typeof OC12_EXPERIMENT_CAP_USD;
 
 export interface LedgerEntry { experiment: Oc12Experiment; usd: number; at: string; note: string }

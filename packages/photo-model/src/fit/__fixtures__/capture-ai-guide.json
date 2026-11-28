@@ -1,5 +1,5 @@
 {
-  "_note": "Hand-written for the OC-12 §20.3 contract (capture flow v2) with §21.2's face, faceYawDeg and faceConfidence (required; flow v3); NOT real model output: no paid call was made. The phone and the server read these with the same rules (parseCaptureAiRequest, parseGuidance).",
+  "_note": "Hand-written for the OC-12 §20.3 contract (capture flow v2) with §21.2's face, faceYawDeg and faceConfidence (required; flow v3); NOT real model output: no paid call was made. `requests` are read by parseCaptureAiRequest. `answers` and `response` are in the ROUTE's shape, read by the phone (parseGuideResponse); their angles predate §22.5 (the route now sends only 0, 180 or ±90) and stay valid for the phone's range check. §22.5 (W2.1): `modelAnswers` are what the MODEL answers (view, frontEdge, faceConfidence; never left or right), each with the route answer parseGuidance works out from it (captureAiFaceOf).",
   "requests": [
     { "kind": "guide", "locale": "tr", "product": "Berjer", "parts": ["leg", "seat", "cushion", "back", "arm"], "coverage": { "sidesSeen": ["front"], "partsSeen": ["seat", "cushion", "arm"] }, "confirmedSize": { "width": 0.74, "depth": 0.78, "height": 0.96 } },
     { "kind": "guide", "parts": [], "coverage": { "sidesSeen": [], "partsSeen": [] } }
@@ -10,5 +10,19 @@
     { "blurred": true, "partsSeen": [], "next": { "side": "front", "reason": "Blurred; take the same view again, steadier." }, "face": "unknown", "faceYawDeg": 0, "faceConfidence": 0.1 },
     { "blurred": false, "partsSeen": ["leg", "seat", "cushion", "back", "arm"], "next": null, "face": "left", "faceYawDeg": -95, "faceConfidence": 0.66 }
   ],
-  "response": { "kind": "guide", "answer": { "blurred": false, "partsSeen": ["seat", "cushion", "arm", "back"], "next": { "side": "left", "reason": "The left side has not been seen yet." }, "face": "front", "faceYawDeg": 3, "faceConfidence": 0.9 }, "usd": 0.000196, "ms": 980 }
+  "response": { "kind": "guide", "answer": { "blurred": false, "partsSeen": ["seat", "cushion", "arm", "back"], "next": { "side": "left", "reason": "The left side has not been seen yet." }, "face": "front", "faceYawDeg": 3, "faceConfidence": 0.9 }, "usd": 0.000196, "ms": 980 },
+  "modelAnswers": [
+    { "answer": {"blurred": false, "partsSeen": ["seat", "cushion", "arm", "back"], "next": {"side": "left", "reason": "The left side has not been seen yet."}, "view": "front", "frontEdge": "toward", "faceConfidence": 0.9},
+      "route": {"blurred": false, "partsSeen": ["seat", "cushion", "arm", "back"], "next": {"side": "left", "reason": "The left side has not been seen yet."}, "face": "front", "faceYawDeg": 0, "faceConfidence": 0.9} },
+    { "answer": {"blurred": false, "partsSeen": ["back"], "next": {"part": "leg", "reason": "The legs are hidden under the seat skirt; shoot them lower."}, "view": "back", "frontEdge": "away", "faceConfidence": 0.81},
+      "route": {"blurred": false, "partsSeen": ["back"], "next": {"part": "leg", "reason": "The legs are hidden under the seat skirt; shoot them lower."}, "face": "back", "faceYawDeg": 180, "faceConfidence": 0.81} },
+    { "answer": {"blurred": true, "partsSeen": [], "next": {"side": "front", "reason": "Blurred; take the same view again, steadier."}, "view": "unknown", "frontEdge": "unknown", "faceConfidence": 0.1},
+      "route": {"blurred": true, "partsSeen": [], "next": {"side": "front", "reason": "Blurred; take the same view again, steadier."}, "face": "unknown", "faceYawDeg": 0, "faceConfidence": 0.1} },
+    { "answer": {"blurred": false, "partsSeen": ["leg", "seat", "cushion", "back", "arm"], "next": null, "view": "side", "frontEdge": "right", "faceConfidence": 0.66},
+      "route": {"blurred": false, "partsSeen": ["leg", "seat", "cushion", "back", "arm"], "next": null, "face": "left", "faceYawDeg": -90, "faceConfidence": 0.66} },
+    { "answer": {"blurred": false, "partsSeen": ["leg", "seat", "arm"], "next": {"side": "back", "reason": "The back has not been seen yet."}, "view": "side", "frontEdge": "left", "faceConfidence": 0.85},
+      "route": {"blurred": false, "partsSeen": ["leg", "seat", "arm"], "next": {"side": "back", "reason": "The back has not been seen yet."}, "face": "right", "faceYawDeg": 90, "faceConfidence": 0.85} },
+    { "answer": {"blurred": false, "partsSeen": ["seat", "cushion"], "next": null, "view": "top", "frontEdge": "toward", "faceConfidence": 0.7},
+      "route": {"blurred": false, "partsSeen": ["seat", "cushion"], "next": null, "face": "top", "faceYawDeg": 0, "faceConfidence": 0.7} }
+  ]
 }

@@ -12,11 +12,12 @@ import {
   CAPTURE_AI_IMAGES,
   CAPTURE_AI_MODEL,
   captureAiPrompt,
-  parseCaptureAiAnswer,
   parseCaptureAiRequest,
+  readCaptureAiAnswer,
   type CaptureAiAnswer,
   type CaptureAiKind,
   type CaptureAiRequest,
+  type CaptureAiView,
 } from '@keyif/photo-model';
 import sharp from 'sharp';
 import { aiCostMicroUsd } from '../ai/ai-pricing';
@@ -29,7 +30,8 @@ import { CAPTURE_DISABLED, type CaptureUpload } from './product-capture.service'
 export const CAPTURE_AI_IMAGE_TOKEN_BOUND = 1_600;
 /**
  * The system and user text of either call (measured under it: `capture-ai.test.ts` in @keyif/photo-model). §21.8: raised
- * from 1500 for §21's face convention and armchair rule (the longest recognise text is about 5300 characters).
+ * from 1500 for §21's face convention and armchair rule. §22.5's view convention keeps it: the longest recognise text is
+ * 5607 characters (was 5310), under the test's 6000 (about 3 characters a token).
  */
 export const CAPTURE_AI_TEXT_TOKEN_BOUND = 2_000;
 /** The phone resizes to 768 px on the long side; anything over this is refused before any spend. */
@@ -60,17 +62,23 @@ export const CAPTURE_AI_LOG_REASON = 120;
 /**
  * §21.6: what the structured log keeps of an answer: the model's own output, never the seller's hints, the product name
  * or a still. Recognise: the template, the parts, the confidence, the faces and the first 120 characters of the reason;
- * guide: blurred, the parts seen, the face and the side or part it names next (not its reason).
+ * guide: blurred, the parts seen, the face and the side or part it names next (not its reason). §22.5: the faces are the
+ * ones worked out (`captureAiFaceOf`); the model's own words ride along (`views`: `view/frontEdge` per still for
+ * recognise; `view` and `frontEdge` for guide) for the diagnostics. They never go to the phone.
  */
-export function captureAiLogOf(answer: CaptureAiAnswer): Record<string, unknown> {
+export function captureAiLogOf(answer: CaptureAiAnswer, views: readonly CaptureAiView[] = []): Record<string, unknown> {
   if ('template' in answer) {
     return {
       template: answer.template, parts: answer.parts, confidence: answer.confidence, reason: answer.reason.slice(0, CAPTURE_AI_LOG_REASON),
       faces: answer.faces.map((f) => `${f.face}/${f.faceYawDeg}/${f.faceConfidence}`),
+      views: views.map((v) => `${v.view}/${v.frontEdge}`),
     };
   }
   const next = answer.next === null ? null : 'side' in answer.next ? `side:${answer.next.side}` : `part:${answer.next.part}`;
-  return { blurred: answer.blurred, partsSeen: answer.partsSeen, face: answer.face, faceYawDeg: answer.faceYawDeg, faceConfidence: answer.faceConfidence, next };
+  return {
+    blurred: answer.blurred, partsSeen: answer.partsSeen, face: answer.face, faceYawDeg: answer.faceYawDeg, faceConfidence: answer.faceConfidence, next,
+    view: views[0]?.view ?? null, frontEdge: views[0]?.frontEdge ?? null,
+  };
 }
 
 /**
@@ -133,12 +141,14 @@ export class ProductCaptureAiService {
     } catch {
       // Usage the price table cannot read: keep the bound.
     }
-    // §21.2: a recognise answer has one face per still sent.
-    const answer = result.text === null ? null : parseCaptureAiAnswer(request.kind, result.text, files.length);
+    // §21.2: a recognise answer has one face per still sent. §22.5: the model says view and frontEdge; the face is worked
+    // out, and only the route shape (`answer`) goes to the phone.
+    const reading = result.text === null ? null : readCaptureAiAnswer(request.kind, result.text, files.length);
+    const answer = reading?.answer ?? null;
     await this.settle(ledger, token, usd, `${request.kind} ${answer ? 'ok' : 'invalid answer'} ${result.ms} ms`);
     this.log.log({
       event: 'capture_ai.answer', kind: request.kind, outcome: answer ? 'ok' : 'invalid_answer', ms: result.ms, usd: Number(usd.toFixed(6)),
-      ...(answer ? captureAiLogOf(answer) : { stop: result.stopReason ?? 'none' }),
+      ...(reading ? captureAiLogOf(reading.answer, reading.views) : { stop: result.stopReason ?? 'none' }),
     });
     if (!answer) throw new BadGatewayException({ code: 'AI_INVALID_ANSWER', message: 'The capture AI gave no usable answer.' });
     return { kind: request.kind, answer, usd, ms: result.ms };

@@ -9,7 +9,7 @@ import { join, resolve } from 'node:path';
 import sharp from 'sharp';
 import request from 'supertest';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { parseGuidance, parseRecognition, type CaptureRecognition, type SkeletonRunner } from '@keyif/photo-model';
+import { type SkeletonRunner } from '@keyif/photo-model';
 import { aiCostMicroUsd } from '../ai/ai-pricing';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
@@ -30,8 +30,13 @@ import { ProductCaptureModule } from './product-capture.module';
 import { SKELETON_RUNNER } from './product-capture.service';
 
 const FIXTURES = resolve(__dirname, '../../../../packages/photo-model/src/fit/__fixtures__');
-const recogniseFixture = JSON.parse(readFileSync(join(FIXTURES, 'capture-ai-recognise.json'), 'utf8')) as { requests: unknown[]; answers: Record<string, unknown>[] };
-const guideFixture = JSON.parse(readFileSync(join(FIXTURES, 'capture-ai-guide.json'), 'utf8')) as { requests: unknown[]; answers: Record<string, unknown>[] };
+// §22.5: `modelAnswers` are what the model says (view, frontEdge), each with the route answer worked out from it; `answers`
+// are route-shape answers the phone reads (their keys are the keys the route must send).
+type ModelAnswer = { answer: Record<string, unknown> & { faces?: Record<string, unknown>[] }; route: Record<string, unknown> & { faces?: Record<string, unknown>[] } };
+type Fixture = { requests: unknown[]; answers: Record<string, unknown>[]; modelAnswers: ModelAnswer[] };
+const recogniseFixture = JSON.parse(readFileSync(join(FIXTURES, 'capture-ai-recognise.json'), 'utf8')) as Fixture;
+const guideFixture = JSON.parse(readFileSync(join(FIXTURES, 'capture-ai-guide.json'), 'utf8')) as Fixture;
+const keysOf = (value: object) => Object.keys(value).sort();
 const SECRET = 'test-access-secret-at-least-32-characters-long';
 const ROUTE = '/vendor/product-captures/ai';
 const TESTER = '7a1e5c3a-2b4f-4e6a-8c9d-0a1b2c3d4e5f';
@@ -119,9 +124,10 @@ describe('OC-12 §20.3: POST vendor/product-captures/ai, through the real JWT, r
     return r;
   };
   const RECOGNISE = recogniseFixture.requests[0];
-  // §21.2: one face per still sent; most calls here send one still (the fixture's first answer has two faces).
-  const FIRST = recogniseFixture.answers[0]! as unknown as CaptureRecognition;
-  const ONE_STILL: CaptureRecognition = { ...FIRST, faces: [FIRST.faces[0]!] };
+  // §21.2: one face per still sent; most calls here send one still (the fixture's first answer has two faces). §22.5: the
+  // fake model answers in the model's shape; the route answers in the phone's.
+  const FIRST = recogniseFixture.modelAnswers[0]!;
+  const ONE_STILL = { ...FIRST.answer, faces: [FIRST.answer.faces![0]!] };
   const GUIDE = guideFixture.requests[0];
   const ledger = (): Ledger => JSON.parse(readFileSync(ledgerPath, 'utf8')) as Ledger;
 
@@ -179,12 +185,13 @@ describe('OC-12 §20.3: POST vendor/product-captures/ai, through the real JWT, r
 
   it('200 recognise: the parsed answer, its cost and time; the bound is reserved before the call and settled after', async () => {
     let during: Ledger | null = null;
-    reply = async () => { during = ledger(); return message(`Here: ${JSON.stringify(recogniseFixture.answers[0])}`); };
+    reply = async () => { during = ledger(); return message(`Here: ${JSON.stringify(FIRST.answer)}`); };
     const second = await jpeg(700, 768);
     const res = await post(RECOGNISE, [still, second]);
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ kind: 'recognise', answer: recogniseFixture.answers[0], usd: usdOf(), ms: expect.any(Number) });
-    expect(parseRecognition(res.body.answer)).toEqual(res.body.answer);
+    // §22.5: front/toward → front 0; side/left → right +90; the model's view words stay on the server.
+    expect(res.body).toEqual({ kind: 'recognise', answer: FIRST.route, usd: usdOf(), ms: expect.any(Number) });
+    expect(res.body.answer.faces).toEqual([{ face: 'front', faceYawDeg: 0, faceConfidence: 0.92 }, { face: 'right', faceYawDeg: 90, faceConfidence: 0.71 }]);
     // Reserve-before: while the model ran, the ledger held the call's bound as spent.
     expect(during!.entries).toHaveLength(1);
     expect(during!.entries[0]).toMatchObject({ experiment: 'D4b', usd: captureAiBoundUsd(2) });
@@ -210,14 +217,47 @@ describe('OC-12 §20.3: POST vendor/product-captures/ai, through the real JWT, r
   });
 
   it('200 guide: one still, the coverage in the text, the guidance answer', async () => {
-    reply = async () => message(JSON.stringify(guideFixture.answers[0]));
+    reply = async () => message(JSON.stringify(guideFixture.modelAnswers[0]!.answer));
     const res = await post(GUIDE);
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ kind: 'guide', answer: guideFixture.answers[0], usd: usdOf(), ms: expect.any(Number) });
-    expect(parseGuidance(res.body.answer)).toEqual(res.body.answer);
+    expect(res.body).toEqual({ kind: 'guide', answer: guideFixture.modelAnswers[0]!.route, usd: usdOf(), ms: expect.any(Number) });
     const text = ((transport.create.mock.calls[0]![0].messages[0]!.content as Anthropic.ContentBlockParam[])[1] as Anthropic.TextBlockParam).text;
-    expect(text).toContain('Sides seen so far: front.');
+    expect(text).toContain('Sides seen so far (worked out from the earlier photos): front.');
     expect(ledger().entries[0]!.usd).toBe(usdOf());
+  });
+
+  it('§22.5: the answer the phone gets has exactly today\'s keys (face, faceYawDeg, faceConfidence); no view or frontEdge', async () => {
+    // The phone's parser (apps/mobile/src/objectCapture/captureAi.ts) refuses unknown keys; the route-shape fixture
+    // answers are what it reads.
+    for (const { answer } of guideFixture.modelAnswers) {
+      reply = async () => message(JSON.stringify(answer));
+      const res = await post(GUIDE);
+      expect(res.status).toBe(200);
+      expect(keysOf(res.body)).toEqual(['answer', 'kind', 'ms', 'usd']);
+      expect(keysOf(res.body.answer)).toEqual(keysOf(guideFixture.answers[0]!));
+      expect(JSON.stringify(res.body)).not.toMatch(/"view"|"frontEdge"/);
+    }
+    for (const { answer } of recogniseFixture.modelAnswers) {
+      reply = async () => message(JSON.stringify(answer));
+      const images = Array.from({ length: answer.faces!.length }, () => still);
+      const res = await post(RECOGNISE, images);
+      expect(res.status).toBe(200);
+      expect(keysOf(res.body.answer)).toEqual(keysOf(recogniseFixture.answers[0]!));
+      for (const face of res.body.answer.faces as object[]) expect(keysOf(face)).toEqual(['face', 'faceConfidence', 'faceYawDeg']);
+      expect(JSON.stringify(res.body)).not.toMatch(/"view"|"frontEdge"/);
+    }
+  });
+
+  it('§22.5: a model answer still in the old shape (face, faceYawDeg) is 502 AI_INVALID_ANSWER; its cost is settled', async () => {
+    reply = async () => message(JSON.stringify(guideFixture.answers[0]));
+    const guide = await post(GUIDE);
+    expect(guide.status).toBe(502);
+    expect(guide.body.code).toBe('AI_INVALID_ANSWER');
+    reply = async () => message(JSON.stringify({ ...recogniseFixture.answers[1] }));
+    const recognise = await post(RECOGNISE);
+    expect(recognise.status).toBe(502);
+    expect(recognise.body.code).toBe('AI_INVALID_ANSWER');
+    expect(ledger().entries.map((entry) => entry.usd)).toEqual([usdOf(), usdOf()]);
   });
 
   it('sends the stills upright and without metadata (no EXIF place, time or device)', async () => {
@@ -243,7 +283,7 @@ describe('OC-12 §20.3: POST vendor/product-captures/ai, through the real JWT, r
     const long = { ...ONE_STILL, reason: `${'Padded arms and a loose cushion, so an armchair. '.repeat(3)}`.slice(0, 190) };
     reply = async () => message(JSON.stringify(long));
     expect((await post(RECOGNISE)).status).toBe(200);
-    reply = async () => message(JSON.stringify(guideFixture.answers[1]));
+    reply = async () => message(JSON.stringify(guideFixture.modelAnswers[1]!.answer));
     expect((await post(GUIDE)).status).toBe(200);
     reply = async () => message('{"product": 3}');
     await post(RECOGNISE);
@@ -251,10 +291,13 @@ describe('OC-12 §20.3: POST vendor/product-captures/ai, through the real JWT, r
     expect(answers).toHaveLength(3);
     expect(answers[0]).toEqual({
       event: 'capture_ai.answer', kind: 'recognise', outcome: 'ok', ms: expect.any(Number), usd: expect.any(Number),
-      template: 'armchair', parts: long.parts, confidence: long.confidence, reason: long.reason.slice(0, 120), faces: ['front/0/0.92'],
+      template: 'armchair', parts: (long as Record<string, unknown>).parts, confidence: (long as Record<string, unknown>).confidence, reason: long.reason.slice(0, 120), faces: ['front/0/0.92'],
+      views: ['front/toward'],
     });
     expect((answers[0]!.reason as string).length).toBe(120);
-    expect(answers[1]).toMatchObject({ kind: 'guide', outcome: 'ok', blurred: false, partsSeen: ['back'], face: 'back', faceYawDeg: 176, faceConfidence: 0.81, next: 'part:leg' });
+    // §22.5: the worked-out face and, beside it, the model's own words.
+    expect(answers[1]).toMatchObject({ kind: 'guide', outcome: 'ok', blurred: false, partsSeen: ['back'], face: 'back', faceYawDeg: 180, faceConfidence: 0.81, next: 'part:leg',
+      view: 'back', frontEdge: 'away' });
     expect(answers[1]).not.toHaveProperty('reason');
     expect(answers[2]).toMatchObject({ kind: 'recognise', outcome: 'invalid_answer', stop: expect.any(String) });
     // The hint ("nebran deri"), the product name ("Berjer"), the guide's own reason text and any image data stay out.
@@ -262,7 +305,7 @@ describe('OC-12 §20.3: POST vendor/product-captures/ai, through the real JWT, r
   });
 
   it('§21.2: a recognise answer with a face count other than the stills sent is 502 AI_INVALID_ANSWER', async () => {
-    reply = async () => message(JSON.stringify(recogniseFixture.answers[0]));
+    reply = async () => message(JSON.stringify(FIRST.answer));
     const res = await post(RECOGNISE);
     expect(res.status).toBe(502);
     expect(res.body.code).toBe('AI_INVALID_ANSWER');
@@ -329,6 +372,18 @@ describe('OC-12 §20.3: POST vendor/product-captures/ai, through the real JWT, r
     expect((await post(RECOGNISE)).status).toBe(200);
   });
 
+  it('§22.5: a D6 entry (the face measurement) is read, not refused, and counts in the 12 USD total', async () => {
+    const at = '2026-11-28T10:00:00.000Z';
+    writeFileSync(ledgerPath, JSON.stringify({ entries: [{ experiment: 'D6', usd: 0.002, at, note: 'd6 still 0' }] }));
+    expect((await post(RECOGNISE)).status).toBe(200);
+    expect(ledger().entries.map((entry) => entry.experiment)).toEqual(['D6', 'D4b']);
+    const full: Ledger = { entries: [{ experiment: 'D2', usd: 6, at, note: 'd2' }, { experiment: 'D5', usd: 2, at, note: 'd5' }, { experiment: 'D4b', usd: 3.99, at, note: 'd4b' },
+      { experiment: 'D6', usd: OC12_TOTAL_CAP_USD - 11.99 - captureAiBoundUsd(1) / 2, at, note: 'd6' }] };
+    writeFileSync(ledgerPath, JSON.stringify(full));
+    expect((await post(RECOGNISE)).body.code).toBe('AI_BUDGET');
+    expect(ledger()).toEqual(full);
+  });
+
   it('503 AI_BUDGET for an unreadable ledger, and while another run holds its lock (which is left alone)', async () => {
     writeFileSync(ledgerPath, '{"entries": [{"experiment": "X", "usd": 1}]}');
     expect((await post(RECOGNISE)).body.code).toBe('AI_BUDGET');
@@ -349,6 +404,9 @@ describe('OC-12 §20.3: POST vendor/product-captures/ai, through the real JWT, r
     };
     expect(budget.OC12_TOTAL_CAP_USD).toBe(OC12_TOTAL_CAP_USD);
     expect(budget.OC12_EXPERIMENT_CAP_USD).toEqual(OC12_EXPERIMENT_CAP_USD);
+    // §22.5: the D6 measurement reserves exactly this route's one-still bound per call.
+    const d6 = await import(resolve(__dirname, '../../../../packages/photo-model/experiments/oc12/d6-face-eval.ts')) as { D6_BOUND_USD: number };
+    expect(d6.D6_BOUND_USD).toBe(captureAiBoundUsd(1));
     await post(RECOGNISE);
     await post(GUIDE);
     const read = budget.readLedger(ledgerPath);

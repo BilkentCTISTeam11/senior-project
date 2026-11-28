@@ -1,7 +1,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { Inject, Injectable } from '@nestjs/common';
 import { performance } from 'node:perf_hooks';
-import { CAPTURE_AI_MAX_TOKENS, CAPTURE_AI_MODEL } from '@keyif/photo-model';
+import { captureAiMessageBody } from '@keyif/photo-model';
 import type { AiUsage } from '../ai/ai.types';
 import { AppConfigService } from '../config/app-config.service';
 
@@ -54,8 +54,9 @@ export interface CaptureAiImage { data: string }
 
 /**
  * OC-12 §20.3: one `claude-haiku-5-5` call, `max_tokens` 300, thinking off (Haiku 5.5 thinks by default, and thinking would
- * use the 300 tokens up) at effort low, no sampling parameters and no prefill. The stills come first, then the text. A
- * hard 8 s timer aborts the request (the SDK timeout alone covers only the wait for the response headers).
+ * use the 300 tokens up) at effort low, no sampling parameters and no prefill. The stills come first, then the text. The
+ * body is `captureAiMessageBody` (@keyif/photo-model), so the D6 measurement (`experiments/oc12/d6-face-eval.ts`) sends
+ * the same call. A hard 8 s timer aborts the request (the SDK timeout alone covers only the wait for the response headers).
  */
 @Injectable()
 export class CaptureAiClient {
@@ -66,20 +67,7 @@ export class CaptureAiClient {
   }
 
   async call(system: string, text: string, images: readonly CaptureAiImage[], timeoutMs = CAPTURE_AI_TIMEOUT_MS): Promise<CaptureAiCallResult> {
-    const body: Anthropic.MessageCreateParamsNonStreaming = {
-      model: CAPTURE_AI_MODEL,
-      max_tokens: CAPTURE_AI_MAX_TOKENS,
-      thinking: { type: 'disabled' },
-      output_config: { effort: 'low' },
-      system,
-      messages: [{
-        role: 'user',
-        content: [
-          ...images.map((image) => ({ type: 'image' as const, source: { type: 'base64' as const, media_type: 'image/jpeg' as const, data: image.data } })),
-          { type: 'text' as const, text },
-        ],
-      }],
-    };
+    const body: Anthropic.MessageCreateParamsNonStreaming = captureAiMessageBody(system, text, images);
     const controller = new AbortController();
     let timer: NodeJS.Timeout | undefined;
     const expired = new Promise<never>((_, reject) => {
