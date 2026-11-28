@@ -91,8 +91,8 @@ export function sideLabels(result: Pick<SkeletonResult, 'unseen' | 'declaredUnse
 }
 
 /**
- * OC-12 §22.3 W1.5: "N karenin M'si ölçüye katıldı" (N = aligned + dropped view frames, M = aligned), only when the
- * server sent both counts and there was at least one frame.
+ * OC-12 §22.3 W1.5: "Ölçüme giren N görünüm karesinin M'si katıldı" (N = aligned + dropped view frames, M = aligned;
+ * not the capture's every still), only when the server sent both counts and there was at least one frame.
  */
 export function framesUsed(result: Pick<SkeletonResult, 'alignedFrames' | 'droppedFrames'>): { used: number; total: number } | null {
   if (typeof result.alignedFrames !== 'number' || typeof result.droppedFrames !== 'number') return null;

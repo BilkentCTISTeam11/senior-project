@@ -37,7 +37,7 @@ function variablesUnder(locale: unknown, prefix: string): Record<string, string[
 
 /**
  * Grammar-only variables one locale uses and the other does not need (the caller passes them to both). Turkish
- * `framesUsed`: the possessive suffix after the number ("40'ı", SkeletonResultCard.tsx `trPossessiveSuffix`).
+ * `framesUsed`: the possessive suffix after the number ("40'ı", skeletonResult.ts `trPossessiveSuffix`).
  */
 const LOCALE_ONLY_VARIABLES: Record<string, { tr?: string[]; en?: string[] }> = {
   'objectCapture.skeleton.framesUsed': { tr: ['suffix'] },

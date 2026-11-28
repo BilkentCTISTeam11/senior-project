@@ -62,8 +62,9 @@ export function SkeletonResultCard({ result, templateId, frameCount, hasModel = 
       </View>)}
       {sideLabels(result).map((label) => line(`skeleton-label-${label.side}`,
         label.kind === 'againstWall' ? t('objectCapture.skeleton.againstWall') : t(`objectCapture.skeleton.${label.kind}.${label.side}`), { color: colors.ink[700] }))}
-      {frames && line('skeleton-frames-used', t('objectCapture.skeleton.framesUsed', { used: frames.used, total: frames.total, suffix: trPossessiveSuffix(frames.used) }),
-        { color: colors.ink[700] })}
+      {/* Wave 1 review: the view stills sent to the fusion, not the subtitle's every still of the capture. */}
+      {frames && line('skeleton-frames-used', frames.used === 0 ? t('objectCapture.skeleton.framesUsedNone')
+        : t('objectCapture.skeleton.framesUsed', { used: frames.used, total: frames.total, suffix: trPossessiveSuffix(frames.used) }), { color: colors.ink[700] })}
       {key && <View style={{ gap: spacing[2] }}>
         {line('skeleton-request', t(key))}
         {request && request.kind !== 'teamReview' && onRequest &&

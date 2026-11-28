@@ -2652,7 +2652,8 @@
       "notShot": { "front": "Önü çekilmedi", "back": "Arkası çekilmedi", "left": "Sol yanı çekilmedi", "right": "Sağ yanı çekilmedi", "top": "Üstü çekilmedi", "bottom": "Altı çekilmedi" },
       "againstWall": "Arkası duvara dayalı, düz kapatıldı",
       "dropped": { "front": "Önü çekildi, ölçüye katılamadı", "back": "Arkası çekildi, ölçüye katılamadı", "left": "Sol yanı çekildi, ölçüye katılamadı", "right": "Sağ yanı çekildi, ölçüye katılamadı" },
-      "framesUsed": "{{total}} karenin {{used}}{{suffix}} ölçüye katıldı",
+      "framesUsed": "Ölçüme giren {{total}} görünüm karesinin {{used}}{{suffix}} katıldı",
+      "framesUsedNone": "Ölçüme giren görünüm karelerinden hiçbiri katılamadı",
       "request": {
         "photo": { "front": "Önden bir fotoğraf daha çek", "back": "Arkadan bir fotoğraf daha çek", "left": "Sol yandan bir fotoğraf daha çek", "right": "Sağ yandan bir fotoğraf daha çek", "top": "Üstten bir fotoğraf daha çek", "bottom": "Alttan bir fotoğraf daha çek" },
         "checkSize": "Ölçülen boyut girdiğin ölçüden farklı; ölçüyü kontrol et",
@@ -2662,7 +2663,8 @@
       "submit": "Onaya gönder",
       "requestFailed": "Ölçüm sunucuya gönderilemedi. Bağlantını kontrol edip yeniden dene.",
       "previewView": {"turn": "Modeli döndürmek için parmağınla sürükle", "size": "Genişlik {{width}} cm · Derinlik {{depth}} cm · Yükseklik {{height}} cm", "close": "Önizlemeyi kapat", "error": {"INVALID": "Model açılamadı.", "EMPTY": "Modelde gösterilecek parça yok.", "TOO_LARGE": "Model önizleme için çok büyük."}},
-      "appendFailed": { "NOT_FOUND": "Bu çekime ek kare eklenemiyor: AR haritası kaydedilmemiş. Eksik yanı da çekerek yeni bir çekim başlat.", "BUSY": "Çekim şu an kaydediliyor; birkaç saniye sonra yeniden dene.", "other": "Ek kare eklenemedi ({{code}})." },
+      "appendFailed": { "NOT_FOUND": "Bu çekime ek kare eklenemiyor: çekim ya da AR haritası bulunamadı. Eksik yanı da çekerek yeni bir çekim başlat.", "full": "Bu çekim dolu: daha fazla kare eklenemez.", "BUSY": "Çekim şu an kaydediliyor; birkaç saniye sonra yeniden dene.", "other": "Ek kare eklenemedi ({{code}})." },
+      "appendPaused": "Ek kare ara verildi; isteğe yeniden dokununca yeni bir ek kare çekilir.",
       "submitted": "Onaya gönderildi. Test kaydı en geç {{date}} tarihinde silinir.",
       "submitNotOpen": "Onaya gönderme şimdilik yalnız test hesaplarına açık.",
       "submitFailed": "Onaya gönderilemedi. Bağlantını kontrol edip yeniden dene."

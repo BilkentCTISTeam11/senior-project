@@ -318,6 +318,71 @@ describe('OC-12 S7 E6: the card on the guided screen', () => {
     expect(native.prepareProductDepthAppend).toHaveBeenCalledWith('vendor-user-1', CAPTURE_ID);
   });
 
+  /** A finished, measured capture whose one photo request ran an append that ended with `end` (a result or a rejection). */
+  const appendEnding = async (end: { resolve: unknown } | { reject: unknown }, listed: unknown[] = []) => {
+    const native = nativeModule(true, true);
+    native.readProductDepthCaptureDraft.mockResolvedValue(JSON.stringify({ ...JSON.parse(MANIFEST), status: 'draft', segments: 2, append: true }));
+    native.listProductDepthCaptures.mockResolvedValue(listed as never);
+    jest.mocked(requireOptionalNativeModule).mockReturnValue(native);
+    const registry = serve(() => answer(200, RESULT));
+    const screen = await wrap();
+    await fireEvent.press(screen.getByTestId('guided-start'));
+    await waitFor(() => expect(screen.getByTestId('skeleton-request-action')).toBeTruthy());
+    expect(registry.requests).toHaveLength(1);
+    if ('resolve' in end) native.startProductDepthCapture.mockResolvedValueOnce(end.resolve as never);
+    else native.startProductDepthCapture.mockRejectedValueOnce(end.reject);
+    await fireEvent.press(screen.getByTestId('skeleton-request-action'));
+    await waitFor(() => expect(native.startProductDepthCapture).toHaveBeenLastCalledWith('vendor-user-1', expect.any(Object), { resumeCaptureId: CAPTURE_ID, diagnostics: true }));
+    return { native, registry, screen };
+  };
+  const APPEND_PAUSED = 'Ek kare ara verildi; isteğe yeniden dokununca yeni bir ek kare çekilir.';
+
+  it.each([
+    ['paused', { resolve: { status: 'paused', captureId: CAPTURE_ID, frameCount: 4, endReason: 'paused' } }, APPEND_PAUSED],
+    ['paused on a storage failure', { resolve: { status: 'paused', captureId: CAPTURE_ID, frameCount: 4, endReason: 'storage' } }, APPEND_PAUSED],
+    ['interrupted', { reject: Object.assign(new Error('INTERRUPTED'), { code: 'INTERRUPTED' }) }, APPEND_PAUSED],
+    ['cancelled', { resolve: { status: 'cancelled' } }, 'Çekim iptal edildi.'],
+  ])('wave 1 review: an append that ends %s restores the finished capture\'s card (measured again) and promises no resume', async (_name, end, line) => {
+    const { registry, screen } = await appendEnding(end);
+    await waitFor(() => expect(screen.getByTestId('guided-result').props.children).toBe(line));
+    await waitFor(() => expect(registry.requests).toHaveLength(2));
+    await waitFor(() => expect(screen.getByTestId('skeleton-request-action')).toBeTruthy());
+    expect(screen.getByTestId('skeleton-title')).toBeTruthy();
+    expect(screen.getByTestId('guided-result').props.children).not.toMatch(/Kaldığın yerden|Ara verilen çekimlerden/);
+    // "Tekrar dene" would resume the append draft: the request takes a new still instead.
+    expect(screen.queryByTestId('guided-retry')).toBeNull();
+  });
+
+  it('wave 1 review: a paused append\'s folder is never a draft row (its "Sil" would delete the finished capture)', async () => {
+    const row = { captureId: CAPTURE_ID, createdAt: '2026-11-20T10:00:00.000Z', status: 'draft', templateId: 'armchair', frameCount: 3 };
+    const other = { ...row, captureId: '1b5c7a2e-3f41-4d6b-9a8e-1c2d3e4f5a6b' };
+    const { screen } = await appendEnding({ resolve: { status: 'paused', captureId: CAPTURE_ID, frameCount: 4, endReason: 'paused' } }, [row, other]);
+    await waitFor(() => expect(screen.getByTestId('guided-result').props.children).toBe(APPEND_PAUSED));
+    await waitFor(() => expect(screen.getByTestId(`guided-resume-${other.captureId}`)).toBeTruthy());
+    expect(screen.queryByTestId(`guided-resume-${CAPTURE_ID}`)).toBeNull();
+    expect(screen.queryByTestId(`guided-delete-${CAPTURE_ID}`)).toBeNull();
+  });
+
+  it('wave 1 review: a full capture (40 stills) says so and asks the phone for nothing', async () => {
+    const parsed = JSON.parse(MANIFEST) as { frames: Record<string, unknown>[] };
+    const frame = parsed.frames[0]!;
+    const full = { ...parsed, frames: Array.from({ length: 40 }, (_, i) => JSON.parse(JSON.stringify(frame).replace(/"000\./g, `"${String(i).padStart(3, '0')}.`).replace('"index":0', `"index":${i}`))) };
+    expect(parseProductCaptureManifest(JSON.stringify(full))?.frames).toHaveLength(40);
+    const native = nativeModule(true, true);
+    native.readProductDepthCaptureManifest.mockResolvedValue(JSON.stringify(full));
+    jest.mocked(requireOptionalNativeModule).mockReturnValue(native);
+    serve(() => answer(200, RESULT));
+    const screen = await wrap();
+    await fireEvent.press(screen.getByTestId('guided-start'));
+    await waitFor(() => expect(screen.getByTestId('skeleton-request-action')).toBeTruthy());
+    await waitFor(() => expect(screen.getByTestId('skeleton-subtitle').props.children).toMatch(/40 kare$/));
+    await fireEvent.press(screen.getByTestId('skeleton-request-action'));
+    await waitFor(() => expect(screen.getByTestId('skeleton-error').props.children).toBe('Bu çekim dolu: daha fazla kare eklenemez.'));
+    expect(native.prepareProductDepthAppend).not.toHaveBeenCalled();
+    expect(i18n.t('objectCapture.skeleton.appendFailed.full', { lng: 'en' })).toBe('This capture is full: no more stills can be added.');
+    expect(i18n.t('objectCapture.skeleton.appendPaused', { lng: 'en' })).toBe('The extra still was paused; tap the request again to take a new one.');
+  });
+
   it('one request: without the native append there is no action button', async () => {
     jest.mocked(requireOptionalNativeModule).mockReturnValue(nativeModule());
     serve(() => answer(200, RESULT));
@@ -329,7 +394,7 @@ describe('OC-12 S7 E6: the card on the guided screen', () => {
 
   // OC-12 §22.3 W1.2: the append's native code is kept and read as its own line.
   it.each([
-    ['NOT_FOUND', { code: 'NOT_FOUND' }, 'Bu çekime ek kare eklenemiyor: AR haritası kaydedilmemiş. Eksik yanı da çekerek yeni bir çekim başlat.'],
+    ['NOT_FOUND', { code: 'NOT_FOUND' }, 'Bu çekime ek kare eklenemiyor: çekim ya da AR haritası bulunamadı. Eksik yanı da çekerek yeni bir çekim başlat.'],
     ['BUSY', { code: 'BUSY' }, 'Çekim şu an kaydediliyor; birkaç saniye sonra yeniden dene.'],
     ['another code', { code: 'INVALID_ARGUMENT' }, 'Ek kare eklenemedi (INVALID_ARGUMENT).'],
     ['no code', new Error('boom'), 'Ek kare eklenemedi (UNKNOWN).'],
@@ -362,7 +427,7 @@ describe('OC-12 S7 E6: the card on the guided screen', () => {
   it('W1.2 the append lines in English', () => {
     expect(appendFailureMessage({ code: 'NOT_FOUND' })).toBe(i18n.t('objectCapture.skeleton.appendFailed.NOT_FOUND'));
     expect(i18n.t('objectCapture.skeleton.appendFailed.NOT_FOUND', { lng: 'en' }))
-      .toBe('No more stills can be added to this capture: its AR map was not saved. Start a new capture and shoot the missing side too.');
+      .toBe('No more stills can be added to this capture: the capture or its AR map was not found. Start a new capture and shoot the missing side too.');
     expect(i18n.t('objectCapture.skeleton.appendFailed.BUSY', { lng: 'en' })).toBe('The capture is being saved right now; try again in a few seconds.');
     expect(i18n.t('objectCapture.skeleton.appendFailed.other', { lng: 'en', code: 'STORAGE_FAILED' })).toBe('The extra still could not be added (STORAGE_FAILED).');
   });

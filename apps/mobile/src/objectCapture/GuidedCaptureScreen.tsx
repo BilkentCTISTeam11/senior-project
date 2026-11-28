@@ -12,7 +12,7 @@ import { useObjectCaptureConsent } from './consent';
 import {
   deleteProductDepthCapture, isProductDepthCaptureSupported, listProductDepthCaptures, manifestWithLabels, productCaptureAppendSource,
   productCaptureFileSource, productDepthCaptureEnabled,
-  readProductCaptureDraft, readProductDepthManifest, type ProductCaptureDraft, type ProductCaptureEntry, type ProductCaptureFrameLabel,
+  PRODUCT_CAPTURE_MAX_FRAMES, readProductCaptureDraft, readProductDepthManifest, type ProductCaptureDraft, type ProductCaptureEntry, type ProductCaptureFrameLabel,
   type ProductCaptureSize, type ProductCaptureTemplateId,
 } from './depthCapture';
 import { requestGuide, requestRecognise } from './captureAi';
@@ -68,8 +68,9 @@ export type GuidedFormInput = {
 
 /**
  * OC-12 §22.3 W1.2: why the card's one photo request could not append a still, from the native code: NOT_FOUND (the
- * finished capture has no saved AR map), BUSY (the capture is being written), else the generic line with the code
- * (`UNKNOWN` without one).
+ * finished capture or its saved AR map is not there: neutral, the phone cannot tell which), BUSY (the capture is being
+ * written), else the generic line with the code (`UNKNOWN` without one). A full capture (40 stills) has no code of its
+ * own (native INVALID_ARGUMENT also means an unreadable manifest): the screen says "full" before asking (`requestPhoto`).
  */
 export function appendFailureMessage(error: unknown): string {
   const code = guidedErrorCode(error);
@@ -158,6 +159,9 @@ export function GuidedCaptureScreen() {
   const [model, setModel] = useState<Uint8Array | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
   const appending = useRef(false);
+  // Wave 1 review: the finished captures an append reopened. Their folder may hold an append draft next to the manifest;
+  // it is never a draft row (its "Sil" would delete the finished capture).
+  const appended = useRef(new Set<string>());
   // Flow v3 review (finding 9): the labels the guided runs of the measured capture decided (an append's run adds to them);
   // the skeleton and submit requests carry them, so a label decided after the host ended is not lost.
   const decidedLabels = useRef<{ captureId: string; labels: Map<number, ProductCaptureFrameLabel> } | null>(null);
@@ -177,7 +181,7 @@ export function GuidedCaptureScreen() {
   const refresh = useCallback(async () => {
     if (!ownerKey) return;
     const rows = await listProductDepthCaptures(ownerKey).catch(() => []);
-    if (mounted.current) setDrafts(rows.filter((row) => row.status === 'draft'));
+    if (mounted.current) setDrafts(rows.filter((row) => row.status === 'draft' && !appended.current.has(row.captureId)));
   }, [ownerKey]);
   useEffect(() => { if (enabled) void refresh(); }, [enabled, refresh]);
 
@@ -208,10 +212,12 @@ export function GuidedCaptureScreen() {
     }
   };
 
-  const run = async (running: Running, launch: () => Promise<GuidedCaptureResult>) => {
+  /** `appendOf`: the finished capture this run appends one still to (the card's photo request). */
+  const run = async (running: Running, launch: () => Promise<GuidedCaptureResult>, appendOf?: string) => {
     if (runInFlight.current) return;
     runInFlight.current = true;
-    lastRun.current = { running, launch };
+    // Wave 1 review: an append is never relaunched by "Tekrar dene" (a new photo request prepares a new append draft).
+    lastRun.current = appendOf ? null : { running, launch };
     setBusy(true); setError(null); setCanRetry(false); setResult(null); setSkeleton(null); setSkeletonError(null); setMeasured(null); setModel(null); setPreviewOpen(false);
     measurement.current += 1;
     setPhotoRoute(false);
@@ -246,6 +252,13 @@ export function GuidedCaptureScreen() {
     try {
       const outcome = await launch().finally(detachNative);
       if (!mounted.current) return;
+      // Wave 1 review: an append that ends paused or cancelled leaves the finished capture as it was. Its card comes back
+      // (measured again); a paused one says the request takes a new still, not a resume.
+      if (appendOf && outcome.status !== 'finished') {
+        setResult(outcome.status === 'paused' ? t('objectCapture.skeleton.appendPaused') : t('objectCapture.guided.result.cancelled'));
+        void measure(appendOf);
+        return;
+      }
       // §20.1: no template fits and the vendor chose the photo route: the screen points to it.
       if (controller.photoRouteChosen) { setPhotoRoute(true); setResult(null); return; }
       // §19: a capture kept as paused because its manifest or draft could not be written says so, with the code.
@@ -264,7 +277,11 @@ export function GuidedCaptureScreen() {
         if (mounted.current) void measure(outcome.captureId);
       }
     } catch (failure) {
-      if (mounted.current) { setError(guidedCaptureErrorMessage(failure)); setCanRetry(true); }
+      if (mounted.current) {
+        setError(guidedCaptureErrorMessage(failure));
+        // Wave 1 review: an interrupted append restores the finished capture's card; the request takes a new still.
+        if (appendOf) { setResult(t('objectCapture.skeleton.appendPaused')); void measure(appendOf); } else setCanRetry(true);
+      }
     } finally {
       detachNative();
       runInFlight.current = false;
@@ -284,14 +301,17 @@ export function GuidedCaptureScreen() {
   const requestPhoto = async () => {
     // One append at a time: a second tap while one is being prepared does nothing (it would clear the first's outcome).
     if (!ownerKey || !measured || !appendSource || appending.current || runInFlight.current) return;
-    appending.current = true;
     const captureId = measured;
+    // Wave 1 review: a capture with the most stills takes no more (the native code would not say why).
+    if ((measuredFacts?.frameCount ?? 0) >= PRODUCT_CAPTURE_MAX_FRAMES) { setSkeletonError(t('objectCapture.skeleton.appendFailed.full')); return; }
+    appending.current = true;
     try {
+      appended.current.add(captureId);
       await appendSource(ownerKey, captureId);
       const draft = await readProductCaptureDraft(ownerKey, captureId);
       // A prepared append whose draft does not read back is not a missing AR map: its own code, the generic line.
       if (!draft) throw Object.assign(new Error('DRAFT_UNREADABLE'), { code: 'DRAFT_UNREADABLE' });
-      void run(draftRunning(draft), () => resumeGuidedCapture(ownerKey, captureId));
+      void run(draftRunning(draft), () => resumeGuidedCapture(ownerKey, captureId), captureId);
     } catch (failure) {
       if (mounted.current) setSkeletonError(appendFailureMessage(failure));
     } finally {

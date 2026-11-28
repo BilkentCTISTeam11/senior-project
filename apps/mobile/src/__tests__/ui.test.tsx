@@ -86,8 +86,9 @@ it('makes the entire checkbox row one target and visibly dims disabled labels an
   expect(onChange).toHaveBeenCalledTimes(1);
 });
 
-// OC-12 §22.3 W1.4 (contrast follow-up): every disabled button gets the grey face by colour, never by opacity.
-const VARIANTS = ['primary', 'secondary', 'ghost', 'danger', 'dangerOutline'] as const;
+// OC-12 §22.3 W1.4 (contrast follow-up): every disabled filled or outlined button gets the grey face by colour, never by
+// opacity; a disabled ghost stays clear (wave 1 review).
+const VARIANTS = ['primary', 'secondary', 'danger', 'dangerOutline'] as const;
 /** Test-only WCAG 2.x relative luminance and contrast ratio of two #rrggbb colours. */
 function luminance(hex: string): number {
   const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
@@ -119,6 +120,22 @@ it.each(VARIANTS)('W1.4 a disabled %s button is grey by colour (text ≥ 4.5:1 o
   expect(disabled).toMatchObject({ disabled: true, opacity: 1, backgroundColor: '#ece7df', borderColor: '#7d746a', borderWidth: 1, text: '#4f4840' });
   expect(contrast(disabled.text, disabled.backgroundColor)).toBeGreaterThanOrEqual(4.5);
   expect(contrast(disabled.borderColor, disabled.backgroundColor)).toBeGreaterThanOrEqual(3);
+});
+
+it('wave 1 review: a disabled ghost button keeps its clear face and no border, with ink-700 text (≥ 4.5:1 on white)', async () => {
+  const disabled = await face(<Button variant="ghost" disabled>Modeli döndür</Button>);
+  expect(disabled).toMatchObject({ disabled: true, opacity: 1, backgroundColor: 'transparent', borderWidth: 0, text: '#4f4840' });
+  expect(contrast(disabled.text, '#ffffff')).toBeGreaterThanOrEqual(4.5);
+  const loading = await face(<Button variant="ghost" loading>Modeli döndür</Button>);
+  expect(loading).toMatchObject({ backgroundColor: 'transparent', borderWidth: 0 });
+});
+
+it.each(['secondary', 'dangerOutline'] as const)('wave 1 review: a loading %s button keeps its own border (grey only when disabled and not loading)', async (variant) => {
+  const enabled = await face(<Button variant={variant} onPress={jest.fn()}>Modeli döndür</Button>);
+  for (const extra of [{}, { disabled: true }]) {
+    const loading = await face(<Button variant={variant} loading {...extra}>Modeli döndür</Button>);
+    expect(loading).toMatchObject({ backgroundColor: '#ffffff', borderColor: enabled.borderColor, borderWidth: 1 });
+  }
 });
 
 it('W1.4 a disabled secondary button looks clearly different from the enabled white one', async () => {

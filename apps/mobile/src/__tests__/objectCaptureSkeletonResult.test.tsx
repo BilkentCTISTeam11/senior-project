@@ -201,7 +201,7 @@ describe('OC-12 §22.3 W1.5: shot but not measured (droppedSides), on the phone'
     expect(singleRequest({ ...base, unseen: ['back'], droppedSides: ['back'], templateMatch: false })).toEqual({ kind: 'teamReview' });
   });
 
-  it('W1.5 "N karenin M\'si ölçüye katıldı" with both counts, with the Turkish suffix of M; none without them', async () => {
+  it('W1.5 "Ölçüme giren N görünüm karesinin M\'si katıldı" with both counts, with the Turkish suffix of M; none without them', async () => {
     expect(framesUsed(done)).toEqual({ used: 3, total: 8 });
     expect(framesUsed({ alignedFrames: 3 })).toBeNull();
     expect(framesUsed({ droppedFrames: 1 })).toBeNull();
@@ -212,16 +212,21 @@ describe('OC-12 §22.3 W1.5: shot but not measured (droppedSides), on the phone'
     process.env.EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE = '1';
     await i18n.changeLanguage('tr');
     const screen = await render(<SkeletonResultCard result={{ ...done, alignedFrames: 6, droppedFrames: 2 }} />);
-    expect(screen.getByTestId('skeleton-frames-used').props.children).toBe("8 karenin 6'sı ölçüye katıldı");
+    expect(screen.getByTestId('skeleton-frames-used').props.children).toBe("Ölçüme giren 8 görünüm karesinin 6'sı katıldı");
     expect(screen.getByTestId('skeleton-frames-used').props.maxFontSizeMultiplier).toBeDefined();
     await screen.rerender(<SkeletonResultCard result={{ ...done, alignedFrames: 3, droppedFrames: 5 }} />);
-    expect(screen.getByTestId('skeleton-frames-used').props.children).toBe("8 karenin 3'ü ölçüye katıldı");
+    expect(screen.getByTestId('skeleton-frames-used').props.children).toBe("Ölçüme giren 8 görünüm karesinin 3'ü katıldı");
+    // Wave 1 review: none used reads as its own line, not "0'ı".
+    await screen.rerender(<SkeletonResultCard result={{ ...done, alignedFrames: 0, droppedFrames: 4 }} />);
+    expect(screen.getByTestId('skeleton-frames-used').props.children).toBe('Ölçüme giren görünüm karelerinden hiçbiri katılamadı');
     await screen.rerender(<SkeletonResultCard result={base} />);
     expect(screen.queryByTestId('skeleton-frames-used')).toBeNull();
     await screen.unmount();
     await i18n.changeLanguage('en');
     const english = await render(<SkeletonResultCard result={{ ...done, alignedFrames: 6, droppedFrames: 2 }} />);
-    expect(english.getByTestId('skeleton-frames-used').props.children).toBe('6 of 8 stills were used in the measure');
+    expect(english.getByTestId('skeleton-frames-used').props.children).toBe('6 of the 8 view stills sent to the measure were used');
+    await english.rerender(<SkeletonResultCard result={{ ...done, alignedFrames: 0, droppedFrames: 4 }} />);
+    expect(english.getByTestId('skeleton-frames-used').props.children).toBe('None of the view stills sent to the measure could be used');
     await english.unmount();
     await i18n.changeLanguage('tr');
   });

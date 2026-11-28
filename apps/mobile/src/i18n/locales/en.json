@@ -2660,7 +2660,8 @@
       "notShot": { "front": "Front not shot", "back": "Back not shot", "left": "Left side not shot", "right": "Right side not shot", "top": "Top not shot", "bottom": "Bottom not shot" },
       "againstWall": "Back against the wall, closed flat",
       "dropped": { "front": "Front shot, not used in the measure", "back": "Back shot, not used in the measure", "left": "Left side shot, not used in the measure", "right": "Right side shot, not used in the measure" },
-      "framesUsed": "{{used}} of {{total}} stills were used in the measure",
+      "framesUsed": "{{used}} of the {{total}} view stills sent to the measure were used",
+      "framesUsedNone": "None of the view stills sent to the measure could be used",
       "request": {
         "photo": { "front": "Take one more photo from the front", "back": "Take one more photo from the back", "left": "Take one more photo from the left", "right": "Take one more photo from the right", "top": "Take one more photo from the top", "bottom": "Take one more photo from below" },
         "checkSize": "The measured size differs from the size you entered; please check it",
@@ -2670,7 +2671,8 @@
       "submit": "Send for approval",
       "requestFailed": "The measurement could not be sent. Check your connection and try again.",
       "previewView": {"turn": "Drag with your finger to turn the model", "size": "Width {{width}} cm · Depth {{depth}} cm · Height {{height}} cm", "close": "Close the preview", "error": {"INVALID": "The model could not be opened.", "EMPTY": "The model has no parts to show.", "TOO_LARGE": "The model is too large to preview."}},
-      "appendFailed": { "NOT_FOUND": "No more stills can be added to this capture: its AR map was not saved. Start a new capture and shoot the missing side too.", "BUSY": "The capture is being saved right now; try again in a few seconds.", "other": "The extra still could not be added ({{code}})." },
+      "appendFailed": { "NOT_FOUND": "No more stills can be added to this capture: the capture or its AR map was not found. Start a new capture and shoot the missing side too.", "full": "This capture is full: no more stills can be added.", "BUSY": "The capture is being saved right now; try again in a few seconds.", "other": "The extra still could not be added ({{code}})." },
+      "appendPaused": "The extra still was paused; tap the request again to take a new one.",
       "submitted": "Sent for approval. The test record is deleted by {{date}} at the latest.",
       "submitNotOpen": "Sending for approval is open to test accounts only for now.",
       "submitFailed": "It could not be sent for approval. Check your connection and try again."
