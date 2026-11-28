@@ -1756,7 +1756,8 @@ and `droppedFrames` it adds "N karenin M'si ölçüye katıldı".
 
 **W1.6 Width from the widest band; centred drag (native).** `productCaptureBox` keeps the pooled rectangle's yaw, then
 takes 2–98 % extents per 5 cm height band from 0.10 m up (a band needs at least max(30, 3 % of the points)); width and
-depth are each the largest band's, the centre along each axis that band's mid. The width and depth lines are drawn at
+depth are each max(the largest band's, the pooled 2–98 % extent), so the rule only widens (coordinator, after the
+native agent's face-only probe gave a depth near 0), the centre along each axis that winning extent's mid. The width and depth lines are drawn at
 their band's height. Dragging an end changes the size about the fixed centre. Host tests on a synthetic chair (a dense
 33 cm backrest, a 45 cm seat edge band, thin legs): width 0.45 ± 0.01. The turn and fusion tests are re-run (the lock
 centre is the pivot and the clip circle).
