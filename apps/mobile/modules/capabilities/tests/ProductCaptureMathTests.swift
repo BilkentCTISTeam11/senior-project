@@ -703,6 +703,36 @@ do {
   let refused = productDiagnosticsLine(event: "append", fields: productDepthAppendFields(code: "NOT_FOUND"), at: at) ?? ""
   check(okLine == "{\"event\":\"append\",\"ok\":true,\"t\":\"2026-11-18T11:06:40.000Z\"}", "ok line \(okLine)")
   check(refused == "{\"code\":\"NOT_FOUND\",\"event\":\"append\",\"ok\":false,\"t\":\"2026-11-18T11:06:40.000Z\"}", "refused line \(refused)")
+  // §22.3 (W1.1 follow-up): "Vazgeç" in an append session (what the host's release does for an append header) drops
+  // only the session's new stills and its draft; the manifest, the earlier stills and world.map stay as they were.
+  let keptNames = ["000.jpg", "000.depth", "001.jpg", "001.depth", "002.jpg", "002.depth", "manifest.json", "world.map"]
+  let keptBefore = try keptNames.map { try Data(contentsOf: folder.appendingPathComponent($0)) }
+  _ = try store.prepareAppend(owner, captureId: id)
+  let session = try store.reopen(owner, captureId: id)
+  check(productCaptureResume(session.draft)?.header.append == true, "an append session")
+  try ProductDepthCaptureStore.writeFrame(in: session.folder, index: 3, jpeg: Data([9]), depth: [9, 9, 9, 9], confidence: [2, 2, 2, 2], mask: [255])
+  try ProductDepthCaptureStore.writeFrame(in: session.folder, index: 4, jpeg: Data([8]), depth: nil, confidence: nil, mask: nil)
+  _ = try ProductDepthCaptureStore.writeAiImage(in: session.folder, index: 4, Data([1]))
+  try ProductDepthCaptureStore.writeDraft(in: session.folder, paused)
+  ProductDepthCaptureStore.discardAppend(in: session.folder)
+  store.release(session.folder, discard: false)
+  let left = try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted()
+  check(left == keptNames.sorted(), "only the finished capture is left \(left)")
+  check(try keptNames.map { try Data(contentsOf: folder.appendingPathComponent($0)) } == keptBefore, "the finished capture's files are unchanged")
+  check(try store.list(owner).contains { $0["captureId"] as? String == id && $0["status"] as? String == "finished" && $0["frameCount"] as? Int == 3 },
+        "still listed as finished with its 3 stills")
+  check((try? store.prepareAppend(owner, captureId: id)) != nil, "and it can be appended to again")
+  ProductDepthCaptureStore.removeDraft(in: folder)
+  // An unreadable manifest: no still is removed (only the draft).
+  let odd = root.appendingPathComponent("odd", isDirectory: true)
+  try FileManager.default.createDirectory(at: odd, withIntermediateDirectories: true)
+  try Data("{".utf8).write(to: odd.appendingPathComponent("manifest.json"))
+  try Data([1]).write(to: odd.appendingPathComponent("005.jpg"))
+  try Data([1]).write(to: odd.appendingPathComponent("draft.json"))
+  ProductDepthCaptureStore.discardAppend(in: odd)
+  check(FileManager.default.fileExists(atPath: odd.appendingPathComponent("005.jpg").path) && !ProductDepthCaptureStore.hasDraft(in: odd),
+        "an unreadable manifest keeps every still")
+  try FileManager.default.removeItem(at: odd)
   // The map goes with the capture's delete...
   try store.delete(owner, captureId: id)
   check(!FileManager.default.fileExists(atPath: folder.appendingPathComponent("world.map").path) && !FileManager.default.fileExists(atPath: folder.path),
@@ -870,6 +900,28 @@ do {
   check(near(frame.line(.width, lengths: chair.size).start.y, floorY + 0.425), "drawn at its band")
   // `productCaptureBox` is the same box (the live box and the lock take it).
   check(productCaptureBox(points: world, floorY: floorY, viewer: viewer, previousYaw: nil) == chair, "the box alone is the same")
+  // Coordinator decision (W1.6 review): per axis the larger of the widest band and the pooled extent. Seen face-on only
+  // (the seat edge's front face, no side edges), every band's depth is near 0; the depth stays the pooled one (the
+  // backrest behind the seat's front, about 0.42 m), its line on the floor, and the width still comes from the band.
+  let faceOnly = world.enumerated().filter { item in
+    let p = local[item.offset]
+    return !(abs(abs(p.x) - 0.225) < 1e-9 && abs(p.y - 0.425) < 1e-9 && abs(p.z - 0.225) > 1e-9)
+  }.map { $0.element }
+  let pooledDepths = faceOnly.map { $0.x * sin(yaw) + $0.z * cos(yaw) }.sorted()
+  let pooledDepth = productCapturePercentile(pooledDepths, 0.98)! - productCapturePercentile(pooledDepths, 0.02)!
+  guard let face = productCaptureMeasuredBox(points: faceOnly, floorY: floorY, viewer: viewer, previousYaw: nil) else { fatalError("FAIL: face-only box") }
+  print("W1.6 face only: \(faceOnly.count) points, pooled depth \(pooledDepth), box \(face.box.size), lines \(face.lines)")
+  check(near(face.box.size.depth, pooledDepth, 1e-9) && near(face.box.size.depth, 0.42, 0.01), "face-only depth is the pooled one: \(face.box.size.depth)")
+  check(near(face.box.size.width, 0.44, 0.01), "face-only width from the band: \(face.box.size.width)")
+  check(near(face.lines.depth, floorY) && near(face.lines.width, floorY + 0.425, 1e-9), "the pooled depth's line on the floor \(face.lines)")
+  // Never narrower than the pooled extents on either axis (the old box).
+  for (name, points) in [("chair", world), ("face only", faceOnly)] {
+    guard let b = productCaptureBox(points: points, floorY: floorY, viewer: viewer, previousYaw: nil) else { fatalError("FAIL: \(name)") }
+    let us = points.filter { $0.y > floorY + 0.01 }.map { $0.x * cos(b.yaw) - $0.z * sin(b.yaw) }.sorted()
+    let vs = points.filter { $0.y > floorY + 0.01 }.map { $0.x * sin(b.yaw) + $0.z * cos(b.yaw) }.sorted()
+    check(b.size.width >= productCapturePercentile(us, 0.98)! - productCapturePercentile(us, 0.02)! - 1e-9
+          && b.size.depth >= productCapturePercentile(vs, 0.98)! - productCapturePercentile(vs, 0.02)! - 1e-9, "\(name): never narrower than pooled \(b.size)")
+  }
   // A band with too few points does not count: without the seat edge (only the legs below the backrest) the width is the
   // backrest's widest band.
   let backOnly = world.enumerated().filter { local[$0.offset].y >= 0.5 || abs(local[$0.offset].x) == 0.215 }.map { $0.element }

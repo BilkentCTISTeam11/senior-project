@@ -610,10 +610,18 @@ Spec: OC-12-measured-skeleton.md §22.3. This section covers the native part (W1
   - BUSY while a host writes.
   - The two `append` lines.
   - `world.map` absent from `listFiles`, gone after `delete`, kept by a prune at day 0 and gone at day 15.
+- **Cancel in an append session.** Follow-up: "Vazgeç", or any discarding end, in an append session no longer removes the
+  folder, which is the finished capture.
+  - The host's `release(discard:)` calls the new `ProductDepthCaptureStore.discardAppend(in:)` for an append header. That
+    removes only the frame files whose index is past the manifest's frames (jpg, depth, conf, mask and AI crop) and the
+    draft.
+  - The manifest, the earlier stills and `world.map` stay byte for byte. The capture is still listed as finished and can be
+    appended to again.
+  - With an unreadable manifest, no still is removed; only the draft goes.
+  - Test: in the W1.1 block, "Vazgeç in an append session".
+  - Only compile-checked: the host's call in `release`.
 - **Known.**
   - "Bitir" now waits up to 1.5 s for the map, like a pause.
-  - Cancelling an append session discards the folder, which is the finished capture. This was already the case, but W1.1
-    makes append reachable on the device.
 - **Only compile-checked.**
   - The host's `end()` and `settle()` wiring: the ARKit map fetch at the finish.
   - The bridge's `logAppend` calls.
@@ -625,8 +633,10 @@ Spec: OC-12-measured-skeleton.md §22.3. This section covers the native part (W1
   - The pooled least-area rectangle still gives the turn.
   - Within it, every 5 cm band from 0.10 m above the floor that holds at least max(30, 3 % of the points) has its own
     2nd-98th percentile extents.
-  - Width and depth each come from the largest band (the lowest one on a tie). The centre along each axis is that band's
-    middle.
+  - Coordinator decision after review: width and depth are each the larger of the largest band's extent (the lowest band
+    on a tie) and the pooled 2nd-98th percentile extent. So the rule only widens the box compared with the old one. The
+    centre along each axis is the middle of whichever extent won, and so is that line's height. When the pooled extent
+    wins, the line is drawn on the floor.
   - With no such band (a product under 10 cm, a sparse cloud), the pooled extents stay. This is a choice the spec does not
     make.
   - Band heights are returned beside the box (`ProductCaptureBandHeights`). They are not in `ProductCaptureBox.json`, so
@@ -653,20 +663,16 @@ Spec: OC-12-measured-skeleton.md §22.3. This section covers the native part (W1
       m), and that `productCaptureBox` returns the same box.
     - Without the seat edge, the legs make no band (width about 0.37 m). A 0.08 m product keeps the pooled extents and
       floor lines.
-    - The chair's depth is 0.42 m. Only the band's side edges give it; it is not asserted.
-    - The 0.450 m depends on the side-edge points, which pin the band's percentiles to the full width. Run once without
-      them (front face only), the same fixture gives a width of 0.440 m and a depth of about 0: no band has any z spread.
-      So a band seen face-on only still trims about 2 %.
-- **Open risk (for the spec owner).** "Each axis is the largest band's" can undercount an L-shaped side profile, such as
-  a backrest behind the seat, or a band seen face-on only. It returned a near-zero depth in the front-face-only probe,
-  where pooled depth was about 0.42 m. Taking each axis as max(largest band, pooled), or the union of the bands' extents,
-  would keep the width fix and not undercount. Not changed here, because the spec states the largest-band rule.
-  - In the measure lines block: centred width and depth drags (0.95 m, both ends moved, the middle fixed), the height from
-    the floor, the dragged and confirmed box keeping its centre, and band heights clamped within the box.
+    - The chair's depth is 0.425 m, the pooled extent, which is larger than the seat band's 0.42.
+    - Face-only test (in the same block): the same chair without the seat's side edges. Every band's depth is near 0 there.
+      - The depth stays the pooled 0.425 m, and its line is on the floor.
+      - The width still comes from the band: 0.440 m. A band seen face-on only trims about 2 %.
+      - For both fixtures, the box is never narrower than the pooled extents on either axis.
+    - Before the max rule, the face-only case gave a depth of about 0, while a valid box still came out.
 - **Tests changed on purpose.**
   - The frame's `origin` assertions became per-line start and end checks.
   - "the corner stays" became "the centre stays".
-- **Numbers that moved.**
+- **Numbers that moved.** These are unchanged by the max rule.
   - The crowded-room merged-instance box (a negative case, asserted only to disagree) went from 1.781×2.348 to 1.850×2.381
     m.
   - The seed-filtered boxes (0.80×0.89×1.00) and every turn test are unchanged.

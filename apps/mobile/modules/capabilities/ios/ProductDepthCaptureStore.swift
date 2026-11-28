@@ -500,6 +500,24 @@ struct ProductDepthCaptureStore {
     removeDraft(in: folder)
   }
 
+  /// OC-12 §22.3 (W1.1 follow-up): "Vazgeç" in an append session. The folder is a FINISHED capture, so it is never
+  /// removed: only the session's new stills go (every frame file whose index is past the manifest's frames) and the draft.
+  /// The manifest, the earlier stills and world.map stay as they were, so the capture reads exactly as before the append.
+  /// An unreadable manifest leaves every still (only the draft goes). Called by the host on its own active folder.
+  static func discardAppend(in folder: URL) {
+    removeDraft(in: folder)
+    guard let data = try? Data(contentsOf: folder.appendingPathComponent("manifest.json")),
+      let manifest = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+      let kept = (manifest["frames"] as? [Any])?.count,
+      let names = try? FileManager.default.contentsOfDirectory(atPath: folder.path) else { return }
+    for name in names where name.range(of: "^[0-9]{3}\\.(jpg|depth|conf|mask|ai\\.jpg)\\z", options: .regularExpression) != nil {
+      guard let index = Int(name.prefix(3)), index >= kept else { continue }
+      let url = folder.appendingPathComponent(name, isDirectory: false)
+      guard isCapturePathContained(url, in: folder) else { continue }
+      try? FileManager.default.removeItem(at: url)
+    }
+  }
+
   /// A draft's folder, active again for the resuming host, and the draft's JSON. NOT_FOUND without a draft or once the
   /// manifest exists; BUSY while another host writes it.
   func reopen(_ ownerKey: String, captureId: String) throws -> (folder: URL, draft: [String: Any]) {

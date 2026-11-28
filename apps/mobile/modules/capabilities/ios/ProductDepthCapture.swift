@@ -409,7 +409,8 @@ final class ProductCaptureDialView: UIView {
 /// The capture screen: the camera preview, the guidance line and the plan's progress (both set by JS), and the
 /// buttons "Deklanşör" (manual still), "Çekilmedi" (this target is not shot), "Ara ver", "Bitir" and "Vazgeç". A tap on
 /// the preview picks the product. The ending is settled on the main thread behind the last write:
-/// - "Vazgeç" removes the folder (a resumed capture's earlier frames too) and resolves `{status: "cancelled"}`;
+/// - "Vazgeç" removes the folder (a resumed capture's earlier frames too) and resolves `{status: "cancelled"}`; in an
+///   append session (§22.3) only the session's new stills and its draft go, the finished capture stays as it was;
 /// - "Bitir" writes the manifest, removes the draft and resolves `{status: "finished", captureId, frameCount, endReason}`;
 /// - "Ara ver" or an ending forced from outside (module teardown, the presenter giving up, an unexpected dismissal) keep
 ///   the draft (rewritten after every still) and ARKit's world map when it can be had, and resolve
@@ -1398,6 +1399,13 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
   private func release(discard: Bool) {
     guard !released else { return }
     released = true
+    // §22.3 (W1.1 follow-up): an append session's folder is a finished capture: a discard drops only the session's new
+    // stills and its draft (`discardAppend`), never the manifest, the earlier stills or the world map.
+    if discard && header.append {
+      ProductDepthCaptureStore.discardAppend(in: folder)
+      store.release(folder, discard: false)
+      return
+    }
     store.release(folder, discard: discard)
   }
 
