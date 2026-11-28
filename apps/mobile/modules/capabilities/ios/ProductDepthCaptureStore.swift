@@ -491,13 +491,31 @@ struct ProductDepthCaptureStore {
   }
 
   /// OC-12 §22.3 (W1.1): the finish. Device test 4: a capture finished in one go never wrote world.map (only a pause
-  /// did), so its one request could not append a still (NOT_FOUND). The world map fetched at the finish (when there is
-  /// one) is written first, then the manifest, then the draft goes. Without a map, or when it does not write, the capture
-  /// still finishes (it only cannot take an appended still); a failed refetch in an append session leaves the earlier map.
+  /// did), so its one request could not append a still (NOT_FOUND). Without a map, or when it does not write, the capture
+  /// still finishes (it only cannot take an appended still).
+  /// Owner follow-up (2026-11-28, atomic append): the manifest is the one commit point. It is serialised before anything is
+  /// written (a manifest that does not serialise throws INVALID_ARGUMENT and touches nothing), every file is written
+  /// atomically (a temporary file renamed over the old one), and the draft goes only after the manifest is written (a
+  /// failed write leaves the draft, so the capture stays resumable). A first finish writes the fetched map before the
+  /// manifest (a finished capture then always has its map when it has one at all). An append (the folder already holds a
+  /// manifest) replaces the finished capture's map only after the new manifest is written: a failed or interrupted append
+  /// leaves the earlier map, the manifest and the earlier stills byte-identical, and the append's new stills are
+  /// referenced by nothing until the new manifest (`listFiles` and `discardAppend` go by the manifest's frames).
   static func writeFinished(in folder: URL, manifest: [String: Any], worldMap: Data?) throws {
-    if let worldMap { try? writeWorldMap(in: folder, worldMap) }
-    try writeManifest(in: folder, manifest)
+    let data = try manifestData(manifest)
+    let appending = FileManager.default.fileExists(atPath: folder.appendingPathComponent("manifest.json").path)
+    if let worldMap, !appending { try? writeWorldMap(in: folder, worldMap) }
+    try writeManifestData(in: folder, data)
+    if let worldMap, appending { try? writeWorldMap(in: folder, worldMap) }
     removeDraft(in: folder)
+  }
+
+  /// Owner follow-up (2026-11-28): the map a pause or the app leaving the foreground writes beside the draft. An append
+  /// session (`append`) writes none: its folder is a finished capture whose map must stay as it was until the new manifest
+  /// is written (`writeFinished`); a paused append resumes relocalising to that same map, the world frame of every still.
+  static func writeSessionWorldMap(in folder: URL, _ data: Data, append: Bool) throws {
+    guard !append else { return }
+    try writeWorldMap(in: folder, data)
   }
 
   /// OC-12 §22.3 (W1.1 follow-up): "Vazgeç" in an append session. The folder is a FINISHED capture, so it is never
@@ -534,10 +552,20 @@ struct ProductDepthCaptureStore {
   }
 
   static func writeManifest(in folder: URL, _ manifest: [String: Any]) throws {
+    try writeManifestData(in: folder, manifestData(manifest))
+  }
+
+  /// The manifest's JSON bytes (sorted keys); INVALID_ARGUMENT when it does not serialise (NaN, a non-JSON value).
+  static func manifestData(_ manifest: [String: Any]) throws -> Data {
     guard JSONSerialization.isValidJSONObject(manifest),
       let data = try? JSONSerialization.data(withJSONObject: manifest, options: [.sortedKeys]) else {
       throw ProductDepthStoreError.invalidArgument
     }
+    return data
+  }
+
+  /// Atomic: a temporary file renamed over manifest.json, so a failed or interrupted write leaves the earlier one whole.
+  private static func writeManifestData(in folder: URL, _ data: Data) throws {
     do { try data.write(to: folder.appendingPathComponent("manifest.json"), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]) }
     catch { throw ProductDepthStoreError.storage }
   }
@@ -649,8 +677,12 @@ struct ProductDepthCaptureStore {
     guard !Self.active.contains(Self.key(folder)) else { throw ProductDepthStoreError.busy }
     let manifest = folder.appendingPathComponent("manifest.json")
     guard (try? manifest.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else { throw ProductDepthStoreError.notFound }
+    // Owner follow-up (2026-11-28): only the manifest's frames (an append interrupted before its manifest leaves stills
+    // past them, which nothing references yet); a manifest that does not read back lists nothing.
+    guard let data = try? Data(contentsOf: manifest), let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+      let kept = (object["frames"] as? [Any])?.count else { throw ProductDepthStoreError.storage }
     guard let names = try? FileManager.default.contentsOfDirectory(atPath: folder.path) else { throw ProductDepthStoreError.storage }
-    return names.filter(isProductDepthUploadFile).sorted().compactMap { name in
+    return names.filter { isProductDepthUploadFile($0) && (Int($0.prefix(3)) ?? kept) < kept }.sorted().compactMap { name in
       let url = folder.appendingPathComponent(name, isDirectory: false)
       guard (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true, isCapturePathContained(url, in: folder) else { return nil }
       return ["name": name, "uri": url.absoluteString]

@@ -244,7 +244,7 @@ describe('OC-12 D6 (§22.5 W2.0, the face from the front edge), dry and with a f
     expect(d6OutputSize({ x: 0, y: 0, width: 300, height: 200 }, 0)).toEqual({ width: 300, height: 200 });
   });
 
-  it('turns counter-clockwise as CoreImage does: in portrait (image right is up) the image\'s right half ends on top', async () => {
+  it('turns counter-clockwise as CoreImage does: with the image\'s right up (portrait upside down) its right half ends on top', async () => {
     const half = (r: number, b: number) => ({ create: { width: 20, height: 20, channels: 3 as const, background: { r, g: 0, b } } });
     const jpeg = await sharp({ create: { width: 40, height: 20, channels: 3, background: '#000' } })
       .composite([{ input: await sharp(half(255, 0)).png().toBuffer(), left: 0, top: 0 }, { input: await sharp(half(0, 255)).png().toBuffer(), left: 20, top: 0 }])
@@ -256,6 +256,32 @@ describe('OC-12 D6 (§22.5 W2.0, the face from the front edge), dry and with a f
     expect(at(10, 5)[1]).toBeGreaterThan(200); // the top: the blue right half
     expect(at(10, 34)[0]).toBeGreaterThan(200); // the bottom: the red left half
     expect(await d6Crop(jpeg, new Uint8Array(4), 2, 2, pose('x'))).toBeNull();
+  });
+
+  it('device test 4\'s 8 real stills (portrait, held upright): three counter-clockwise quarter turns each, as ProductCaptureMathTests.swift', () => {
+    // Owner follow-up (2026-11-28): the fixture holds only each still's camera rotation (column-major, no translation, no
+    // image, no id); the Swift host test reads the same file and expects the same turns.
+    const fixture = JSON.parse(readFileSync(resolve(__dirname, '../../../../apps/mobile/modules/capabilities/tests/fixtures/device-test-4-rotations.json'), 'utf8')) as { rotations: number[][] };
+    expect(fixture.rotations).toHaveLength(8);
+    const transform = (r: number[]) => [r[0]!, r[1]!, r[2]!, 0, r[3]!, r[4]!, r[5]!, 0, r[6]!, r[7]!, r[8]!, 0, 0, 0, 0, 1];
+    // The layout guard: the camera's +x (the sensor image's right) points down; a transposed rebuild would give 1.
+    expect(fixture.rotations.every((r) => r.length === 9 && r[1]! < -0.8 && Math.abs(r[4]!) < 0.1)).toBe(true);
+    expect(fixture.rotations.map((r) => d6UprightTurns(transform(r)))).toEqual([3, 3, 3, 3, 3, 3, 3, 3]);
+  });
+
+  it('the real portrait pose turns 90° clockwise: the sensor image\'s left half (the world\'s up) ends on top', async () => {
+    const fixture = JSON.parse(readFileSync(resolve(__dirname, '../../../../apps/mobile/modules/capabilities/tests/fixtures/device-test-4-rotations.json'), 'utf8')) as { rotations: number[][] };
+    const r = fixture.rotations[0]!;
+    const half = (red: number, blue: number) => ({ create: { width: 20, height: 20, channels: 3 as const, background: { r: red, g: 0, b: blue } } });
+    const jpeg = await sharp({ create: { width: 40, height: 20, channels: 3, background: '#000' } })
+      .composite([{ input: await sharp(half(255, 0)).png().toBuffer(), left: 0, top: 0 }, { input: await sharp(half(0, 255)).png().toBuffer(), left: 20, top: 0 }])
+      .jpeg({ quality: 100 }).toBuffer();
+    const made = (await d6Crop(jpeg, new Uint8Array(4).fill(255), 2, 2, [r[0]!, r[1]!, r[2]!, 0, r[3]!, r[4]!, r[5]!, 0, r[6]!, r[7]!, r[8]!, 0, 0, 0, 0, 1]))!;
+    expect([made.turns, made.width, made.height]).toEqual([3, 20, 40]);
+    const { data, info } = await sharp(made.jpeg).raw().toBuffer({ resolveWithObject: true });
+    const at = (x: number, y: number) => { const i = (y * info.width + x) * info.channels; return [data[i]!, data[i + 2]!]; };
+    expect(at(10, 5)[0]).toBeGreaterThan(200); // the top: the red left half
+    expect(at(10, 34)[1]).toBeGreaterThan(200); // the bottom: the blue right half
   });
 
   it('the ground truth is §22.5\'s table (stills 1–8 as indices 0–7); the bound is the route\'s one-still bound', () => {

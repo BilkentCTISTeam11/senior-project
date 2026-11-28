@@ -787,3 +787,63 @@ returns the computed `face`/`faceYawDeg`/`faceConfidence`.
   `ai_seen` and `ai_repeat`.
 - 3 s for the answer's line and the hold rule are assumptions. The owner's device test should say whether the line stays
   long enough to read.
+
+## Owner follow-ups (2026-11-28)
+
+Native only (`modules/capabilities/ios`, the host tests, the D6 harness test); nothing in `apps/mobile/src`.
+
+### A. Atomic append
+
+- **Already atomic.** Every write on the finish and append paths was already atomic (`Data.WritingOptions.atomic`: a
+  temporary file renamed over the old one). That covers the stills, the masks, the depth, the draft, world.map, the
+  manifest and the AI crops.
+- **The manifest is the one commit point.**
+  - `writeFinished` serialises the manifest before it writes anything.
+  - A first finish writes the map, then the manifest.
+  - An append writes the manifest first and replaces the finished capture's map only after it. This deviates from
+    "map first": with the map first, a failed manifest left a new map on an unchanged capture. It is a one-line revert.
+  - The draft goes only after the manifest.
+- **Closed holes.**
+  - An append session's pause or backgrounding no longer overwrites world.map (`writeSessionWorldMap(append:)`). A paused
+    append resumes relocalising to the original map.
+  - `listFiles` lists only the manifest's frames. It throws STORAGE_FAILED when the manifest has no `frames`.
+- **Tests ("Owner follow-up (2026-11-28) A").**
+  - (a) A NaN manifest, a read-only folder and an immutable manifest.json all leave the finished capture byte-identical,
+    and the session's still and draft stay.
+  - (b) After a crash before the manifest, the capture is listed as finished with 3 stills, and the orphan is not
+    listed. After `discardAppend` the folder is byte-identical.
+  - (c) The full listing (dotfiles included) is exact after every write.
+- **Gap (from before).** After a real crash nothing calls `discardAppend`. Orphan stills stay until the next append, a
+  delete or the prune. A later append whose still 3 has no depth would pick up a stale `003.depth`.
+
+### B. Bands that must not win
+
+- Host tests ("Owner follow-up (2026-11-28) B"), with yaw 0 and the viewer on +z. The size, the centre and the line
+  heights are checked each time, and each case has a variant that does win:
+  - A sparse stray band (below max(30, 3 %)) does not win; dense, it would.
+  - A ring under 0.10 m does not win; at 0.1125 m, it would.
+  - Off-centre bands narrower than the pooled extent lose: the pooled width, its centre (0, not ±0.10) and the floor
+    lines win.
+- **Finding (not changed).** Points under 0.10 m still enter the pooled 2–98 % extent. A dense low ring wider than the
+  body widened the 0.46 m box: to 0.55 m at 7 % of the points and to 0.90 m at 13 %. This happens because an axis is
+  never narrower than the pooled extent (W1.6). This needs a coordinator decision.
+
+### C. The upright turn of the 8 real stills
+
+- **Fixture.** `modules/capabilities/tests/fixtures/device-test-4-rotations.json` holds only the 3×3 rotations,
+  column-major. Swift and `experiments.test.ts` both read it.
+- **Value.** In all 8 stills the camera's +x points down (x1 is −0.81 to −0.95), so world up is the sensor image's left.
+  `productCaptureUprightTurns` and `d6UprightTurns` give **3** counter-clockwise quarter turns, which is one 90° clockwise
+  turn.
+- **Labels.** The older tests called camera +x up "portrait"; that is portrait upside down. The labels are fixed.
+- **Direction tests.**
+  - Swift paints marks where a point to the camera's left and one above the view project. After `productCaptureAiImage`
+    they land in the crop's left half and top half, on all 8; a reversed turn fails.
+  - The harness's pixel test runs the same rotation with turns 3.
+- **Phone and harness agree.** `prepareAiImage` and `d6Crop` turn by the same still transform, with the same formula and
+  no EXIF. The server's "side + front edge left = right face" matches.
+- **Screen.** The capture host does not lock the orientation, and the preview is upright for the interface orientation.
+  The manifest records no interface orientation. That the screen was portrait for these stills is inferred from gravity
+  (x1 ≈ −0.9).
+- **Remaining gap.** When the camera looks steeply down (|up in the image| ≤ 0.2), the crop takes no turn while the screen
+  stays portrait. Top views do not use the front edge.

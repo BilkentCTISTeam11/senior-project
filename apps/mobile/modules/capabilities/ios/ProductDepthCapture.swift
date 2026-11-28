@@ -760,8 +760,9 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
         MainActor.assumeIsolated {
           guard let self, !self.ended else { return }
           self.worldMapData = data
-          let folder = self.folder
-          self.queue.async { try? ProductDepthCaptureStore.writeWorldMap(in: folder, data) }
+          let folder = self.folder, append = self.header.append
+          // Owner follow-up (2026-11-28): an append session never replaces the finished capture's map before its manifest.
+          self.queue.async { try? ProductDepthCaptureStore.writeSessionWorldMap(in: folder, data, append: append) }
         }
       }
     }
@@ -1372,7 +1373,8 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
     // §21.3: the box as locked (the frame each still's `productYaw` turns about), never the turned one.
     finished.box = referenceBox
     finished.boxSource = referenceBox == nil ? nil : header.sizeConfirmed ? "confirmed" : boxSource ?? "depth"
-    // §22.3 (W1.1): the world map (when fetched) before the manifest, then the draft goes.
+    // §22.3 (W1.1): the world map (when fetched) before the manifest, then the draft goes; owner follow-up (2026-11-28): the
+    // manifest is the commit point, and an append replaces the finished capture's map only after it (`writeFinished`).
     guard let manifest = productCaptureManifest(finished, frames: frames),
       (try? ProductDepthCaptureStore.writeFinished(in: folder, manifest: manifest, worldMap: worldMapData)) != nil else {
       // §19: a capture with frames is never discarded; without its manifest it stays a resumable draft.
@@ -1387,7 +1389,7 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
   /// (after the last stored still), and the capture still resolves paused (endReason `storage`); with no draft on disk it
   /// rejects STORAGE_FAILED, and the folder is left as it is either way.
   private func keepPaused(_ reason: String) {
-    if let data = worldMapData { try? ProductDepthCaptureStore.writeWorldMap(in: folder, data) }
+    if let data = worldMapData { try? ProductDepthCaptureStore.writeSessionWorldMap(in: folder, data, append: header.append) }
     let written = productCaptureDraft(header, frames: frames, segments: segment + 1)
       .map { (try? ProductDepthCaptureStore.writeDraft(in: folder, $0)) != nil } ?? false
     let onDisk = written || ProductDepthCaptureStore.hasDraft(in: folder)

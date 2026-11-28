@@ -1,4 +1,5 @@
 import CoreImage
+import ImageIO
 import Foundation
 import simd
 
@@ -535,7 +536,8 @@ do {
   check(!isProductDepthUploadFile("000.depth\n"), "a trailing newline is not a file name")
   do { _ = try store.listFiles(owner, captureId: id); check(false, "listed while the host writes") }
   catch { check((error as? ProductDepthStoreError) == .busy, "busy while active: \(error)") }
-  try ProductDepthCaptureStore.writeManifest(in: folder, ["schemaVersion": 2])
+  // Owner follow-up (2026-11-28): only the manifest's frames are listed (here three: 000-002).
+  try ProductDepthCaptureStore.writeManifest(in: folder, ["schemaVersion": 2, "frames": [[String: Any]](repeating: [:], count: 3)])
   store.release(folder, discard: false)
   let files = try store.listFiles(owner, captureId: id)
   check(files.map { $0["name"]! } == ["000.conf", "000.depth", "002.depth"], "listed \(files)")
@@ -1135,8 +1137,9 @@ do {
   check(productCaptureAiCropRect(maskBounds: nil, maskWidth: 100, maskHeight: 50, imageWidth: 640, imageHeight: 480) == nil, "no mask box: refused")
   check(productCaptureAiCropRect(maskBounds: ProductCapturePixelRect(x: 0, y: 0, width: 0, height: 0), maskWidth: 100, maskHeight: 50,
                                  imageWidth: 640, imageHeight: 480) == nil, "an empty box: refused")
-  // Upright: the world's up seen in the camera. Landscape (camera +y is up): no turn; the phone held upright in portrait
-  // (camera +x is up): one counter-clockwise turn; upside down: two; the other portrait: three.
+  // Upright: the world's up seen in the camera. Landscape (camera +y is up): no turn; camera +x up (portrait upside down,
+  // the USB port on top): one counter-clockwise turn; upside down: two; camera -x up (the phone held upright in portrait,
+  // as device test 4's 8 stills, the owner follow-up below): three, one 90° clockwise turn.
   func pose(cameraUp: SIMD3<Double>) -> [Double] {
     // Camera axes in world: x, y, z columns; world up (0,1,0) seen in the camera is the matrix's second row.
     let x: SIMD3<Double>, y: SIMD3<Double>
@@ -1150,9 +1153,9 @@ do {
     return [x.x, x.y, x.z, 0, y.x, y.y, y.z, 0, z.x, z.y, z.z, 0, 0, 1.2, 0, 1]
   }
   check(productCaptureUprightTurns(pose(cameraUp: SIMD3(0, 1, 0))) == 0, "landscape upright")
-  check(productCaptureUprightTurns(pose(cameraUp: SIMD3(1, 0, 0))) == 1, "portrait: one turn")
+  check(productCaptureUprightTurns(pose(cameraUp: SIMD3(1, 0, 0))) == 1, "portrait upside down: one turn")
   check(productCaptureUprightTurns(pose(cameraUp: SIMD3(0, -1, 0))) == 2, "upside down: two")
-  check(productCaptureUprightTurns(pose(cameraUp: SIMD3(-1, 0, 0))) == 3, "the other portrait: three")
+  check(productCaptureUprightTurns(pose(cameraUp: SIMD3(-1, 0, 0))) == 3, "portrait held upright: three")
   check(productCaptureUprightTurns([1, 0, 0, 0, 0, 0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1]) == 0, "looking straight down: no turn")
   check(productCaptureUprightTurns([1, 2]) == 0, "malformed transform")
   let size = productCaptureAiOutputSize(crop: ProductCapturePixelRect(x: 0, y: 0, width: 3000, height: 2000), turns: 1)
@@ -1160,7 +1163,8 @@ do {
   let small = productCaptureAiOutputSize(crop: ProductCapturePixelRect(x: 0, y: 0, width: 300, height: 200), turns: 0)
   check(small.width == 300 && small.height == 200, "never enlarged \(small)")
 
-  // The real encode on the host: a 400 x 200 JPEG with the product in its right half, a mask for it, a portrait pose.
+  // The real encode on the host: a 400 x 200 JPEG with the product in its right half, a mask for it, a portrait (upside
+  // down) pose.
   let context = CIContext()
   let picture = CIImage(color: CIColor(red: 0.2, green: 0.4, blue: 0.6)).cropped(to: CGRect(x: 0, y: 0, width: 400, height: 200))
   guard let space = CGColorSpace(name: CGColorSpace.sRGB), let jpeg = context.jpegRepresentation(of: picture, colorSpace: space, options: [:])
@@ -1507,6 +1511,291 @@ do {
   check(productCaptureFrameLabel(face: "left", confidence: nil)?["faceConfidence"] == nil, "phone label")
   check(productCaptureFrameLabel(face: "bottom", confidence: 0.9) == nil && productCaptureFrameLabel(face: "top", confidence: 1.2) == nil
     && productCaptureFrameLabel(face: "top", confidence: .nan) == nil, "label refusals")
+}
+
+// MARK: - Owner follow-up (2026-11-28) A: the atomic append (the manifest is the one commit point)
+
+// Cancelling or a crash during an append never damages the finished capture: every file is written atomically (a temporary
+// file renamed over the old one, none left behind), the manifest is serialised before anything is written, the append's new
+// stills are referenced only by the new manifest, the finished capture's map is replaced only after it, and the draft goes
+// only after it.
+do {
+  let tmp = ProcessInfo.processInfo.environment["TMPDIR"] ?? ""
+  check(!tmp.isEmpty, "TMPDIR is required for the atomic append check (run it through run-host-tests.sh)")
+  let root = URL(fileURLWithPath: tmp, isDirectory: true).appendingPathComponent("product-atomic-\(UUID().uuidString)", isDirectory: true)
+  defer { try? FileManager.default.removeItem(at: root) }
+  let store = ProductDepthCaptureStore(root: root)
+  let owner = "vendor-user-1", id = "7b5c7a2e-3f41-4d6b-9a8e-1c2d3e4f5a6b", fresh = "8b5c7a2e-3f41-4d6b-9a8e-1c2d3e4f5a6b"
+  let options: [String: Any] = ["templateId": "four_leg_chair", "againstWall": false, "bottomVisible": false,
+                                "declared": ["width": 0.45, "depth": 0.5, "height": 0.9], "declaredUnseen": ["bottom"]]
+  guard let header = ProductCaptureHeader.fromOptions(options, captureId: id, createdAt: Date(timeIntervalSince1970: 0), deviceModel: "iPhone15,3")
+  else { fatalError("FAIL: atomic header") }
+  let pose: [Double] = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+  func still(_ index: Int, segment: Int) -> [String: Any] {
+    let record = ProductCaptureFrameRecord(index: index, segment: segment, role: "view", target: index == 0 ? "front" : "manual", part: nil,
+      imageWidth: 8, imageHeight: 6, highResolution: true,
+      depth: ProductCaptureDepthRecord(width: 2, height: 2, intrinsics: [1, 1, 1, 1], transform: pose, timestamp: Double(index), hasConfidence: true),
+      maskWidth: nil, maskHeight: nil, intrinsics: [1, 1, 1, 1], transform: pose, light: nil, exposure: nil, sharpness: 1, timestamp: Double(index), auto: true)
+    check(record.isValid, "atomic frame \(index) valid: \(record.invalidReason ?? "")")
+    return record.json
+  }
+  // The full listing (dotfiles included: `contentsOfDirectory(atPath:)` hides nothing) and every file's bytes.
+  func names(_ folder: URL) -> [String] { ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).sorted() }
+  func bytes(_ folder: URL) -> [String: Data] {
+    Dictionary(uniqueKeysWithValues: names(folder).map { ($0, (try? Data(contentsOf: folder.appendingPathComponent($0))) ?? Data()) })
+  }
+  func storeError(_ body: () throws -> Void) -> ProductDepthStoreError? {
+    do { try body(); return nil } catch { return error as? ProductDepthStoreError }
+  }
+  let stems = ["000", "001", "002"]
+  let finishedNames = (stems.flatMap { ["\($0).conf", "\($0).depth", "\($0).jpg"] } + ["manifest.json", "world.map"]).sorted()
+  let sessionNames = ["003.conf", "003.depth", "003.jpg", "003.mask", "draft.json"]
+
+  // The finished capture: three stills, its draft, then the finish (map, manifest, the draft goes).
+  let folder = try store.create(owner, captureId: id)
+  for i in 0..<3 { try ProductDepthCaptureStore.writeFrame(in: folder, index: i, jpeg: Data([UInt8(i)]), depth: [1, 1, 1, 1], confidence: [2, 2, 2, 2], mask: nil) }
+  let old = (0..<3).map { still($0, segment: 0) }
+  guard let oldDraft = productCaptureDraft(header, frames: old, segments: 1), let oldManifest = productCaptureManifest(header, frames: old)
+  else { fatalError("FAIL: atomic draft/manifest") }
+  try ProductDepthCaptureStore.writeDraft(in: folder, oldDraft)
+  try ProductDepthCaptureStore.writeFinished(in: folder, manifest: oldManifest, worldMap: Data([5, 4, 3]))
+  store.release(folder, discard: false)
+  // (c) no temporary file is left after the writes: exactly the stills, the manifest and the map.
+  check(names(folder) == finishedNames, "(c) after the finish, no leftover file: \(names(folder))")
+  let finished = bytes(folder)
+  let listedBefore = try store.listFiles(owner, captureId: id).map { $0["name"]! }
+  check(listedBefore == ["000.conf", "000.depth", "001.conf", "001.depth", "002.conf", "002.depth"], "listed before \(listedBefore)")
+  let manifestBefore = try store.readManifest(owner, captureId: id)
+
+  // An append session: one new still (index 3, the next session) and its rewritten draft, as the host writes them.
+  _ = try store.prepareAppend(owner, captureId: id)
+  let session = try store.reopen(owner, captureId: id)
+  guard let resumed = productCaptureResume(session.draft), resumed.header.append else { fatalError("FAIL: atomic append resume") }
+  try ProductDepthCaptureStore.writeFrame(in: session.folder, index: 3, jpeg: Data([9]), depth: [9, 9, 9, 9], confidence: [2, 2, 2, 2], mask: [255])
+  let appended = resumed.frames + [still(3, segment: resumed.segments)]
+  guard let appendDraft = productCaptureDraft(resumed.header, frames: appended, segments: resumed.segments + 1),
+    let newManifest = productCaptureManifest(resumed.header, frames: appended) else { fatalError("FAIL: atomic append draft/manifest") }
+  try ProductDepthCaptureStore.writeDraft(in: session.folder, appendDraft)
+  // A pause or the app leaving the foreground in an append session writes no map: the finished capture's stays.
+  try ProductDepthCaptureStore.writeSessionWorldMap(in: session.folder, Data([7, 7]), append: true)
+  check(ProductDepthCaptureStore.readWorldMap(in: session.folder) == Data([5, 4, 3]), "an append session's pause keeps the finished map")
+  let sessionState = bytes(session.folder)
+  func unchanged(_ what: String) {
+    check(names(session.folder) == (finishedNames + sessionNames).sorted(), "(c) \(what): no leftover file \(names(session.folder))")
+    check(finishedNames.allSatisfy { bytes(session.folder)[$0] == finished[$0] }, "\(what): the finished capture is byte-identical")
+    check(bytes(session.folder) == sessionState, "\(what): the session's stills and draft are as they were (still resumable)")
+  }
+  // (a) a finish whose manifest does not serialise (NaN): INVALID_ARGUMENT, nothing is written, not even the map.
+  var broken = newManifest
+  broken["notJSON"] = Double.nan
+  check(storeError { try ProductDepthCaptureStore.writeFinished(in: session.folder, manifest: broken, worldMap: Data([6, 6, 6])) } == .invalidArgument,
+        "(a) an unserialisable manifest throws INVALID_ARGUMENT")
+  unchanged("(a) unserialisable")
+  // (a) a finish whose manifest cannot be written (a read-only folder): STORAGE_FAILED, the earlier manifest and map stay.
+  try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: session.folder.path)
+  let unwritable = storeError { try ProductDepthCaptureStore.writeFinished(in: session.folder, manifest: newManifest, worldMap: Data([6, 6, 6])) }
+  try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: session.folder.path)
+  check(unwritable == .storage, "(a) an unwritable manifest throws STORAGE_FAILED: \(String(describing: unwritable))")
+  unchanged("(a) unwritable")
+  // (a) only the manifest cannot be replaced (an immutable manifest.json; the folder and world.map stay writable): the
+  // append's finish fails before the map, so the finished capture's map is not replaced either.
+  let manifestPath = session.folder.appendingPathComponent("manifest.json").path
+  try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: manifestPath)
+  let locked = storeError { try ProductDepthCaptureStore.writeFinished(in: session.folder, manifest: newManifest, worldMap: Data([6, 6, 6])) }
+  try FileManager.default.setAttributes([.immutable: false], ofItemAtPath: manifestPath)
+  check(locked == .storage, "(a) a manifest that cannot be replaced throws STORAGE_FAILED: \(String(describing: locked))")
+  unchanged("(a) manifest not replaceable")
+  // (b) the crash between the new stills and the manifest: the process ends (the host's hold goes with it). The finished
+  // capture reads exactly as before: listed as finished with its 3 stills, the same manifest, and the orphan still 003
+  // is never listed for the skeleton route (nothing references it).
+  store.release(session.folder, discard: false)
+  check(try store.list(owner).contains { $0["captureId"] as? String == id && $0["status"] as? String == "finished" && $0["frameCount"] as? Int == 3 },
+        "(b) still listed as finished with its 3 stills")
+  check(try store.readManifest(owner, captureId: id) == manifestBefore, "(b) the manifest reads as before")
+  check(try store.listFiles(owner, captureId: id).map { $0["name"]! } == listedBefore, "(b) the orphan still is not listed")
+  // ...then "Vazgeç" (discardAppend): the folder is the finished capture again, byte for byte.
+  ProductDepthCaptureStore.discardAppend(in: folder)
+  check(names(folder) == finishedNames && bytes(folder) == finished, "(b) after discardAppend the finished capture is byte-identical: \(names(folder))")
+
+  // The append that finishes: the new manifest, then the map is replaced, then the draft goes; no leftover file.
+  _ = try store.prepareAppend(owner, captureId: id)
+  let again = try store.reopen(owner, captureId: id)
+  try ProductDepthCaptureStore.writeFrame(in: again.folder, index: 3, jpeg: Data([9]), depth: [9, 9, 9, 9], confidence: [2, 2, 2, 2], mask: [255])
+  try ProductDepthCaptureStore.writeDraft(in: again.folder, appendDraft)
+  try ProductDepthCaptureStore.writeFinished(in: again.folder, manifest: newManifest, worldMap: Data([6, 6, 6]))
+  store.release(again.folder, discard: false)
+  check(names(folder) == (finishedNames + ["003.conf", "003.depth", "003.jpg", "003.mask"]).sorted(), "(c) after the append's finish: \(names(folder))")
+  check(ProductDepthCaptureStore.readWorldMap(in: folder) == Data([6, 6, 6]), "the append's finish replaced the map after the manifest")
+  check(try store.listFiles(owner, captureId: id).map { $0["name"]! } == listedBefore + ["003.conf", "003.depth"], "the new still is listed once committed")
+  check(stems.allSatisfy { bytes(folder)["\($0).jpg"] == finished["\($0).jpg"] && bytes(folder)["\($0).depth"] == finished["\($0).depth"] },
+        "the earlier stills are untouched")
+
+  // A first finish whose manifest does not serialise writes nothing either (not the map); the draft stays.
+  let freshFolder = try store.create(owner, captureId: fresh)
+  try ProductDepthCaptureStore.writeFrame(in: freshFolder, index: 0, jpeg: Data([1]), depth: [1, 1, 1, 1], confidence: [2, 2, 2, 2], mask: nil)
+  try ProductDepthCaptureStore.writeDraft(in: freshFolder, oldDraft)
+  check(storeError { try ProductDepthCaptureStore.writeFinished(in: freshFolder, manifest: ["notJSON": Double.nan], worldMap: Data([1])) } == .invalidArgument,
+        "a first finish with an unserialisable manifest throws")
+  check(names(freshFolder) == ["000.conf", "000.depth", "000.jpg", "draft.json"], "nothing written, the draft stays: \(names(freshFolder))")
+  // Outside an append the session map is written as before (a paused capture resumes relocalising to it).
+  try ProductDepthCaptureStore.writeSessionWorldMap(in: freshFolder, Data([4]), append: false)
+  check(ProductDepthCaptureStore.readWorldMap(in: freshFolder) == Data([4]) && names(freshFolder).count == 5, "a plain pause writes its map")
+  store.release(freshFolder, discard: false)
+} catch {
+  check(false, "atomic append test threw \(error)")
+}
+
+// MARK: - Owner follow-up (2026-11-28) B: bands that must NOT win the widest-band rule
+
+// Fixtures with the product frame pinned (yaw 0, the viewer on +z, so width is world x and depth world z, never swapped),
+// floor at 0. The base: a dense column 0.30 x 0.30 m from 0.10 to 0.80 m and a seat edge 0.46 m wide at 0.40-0.45 m (the
+// widest real band). Each case adds points that the rule must ignore; size, centre and line heights are checked each time.
+do {
+  let viewer = SIMD3<Double>(0, 1.0, 3.0)
+  /// The outline of a rectangle (x0...x1, z0...z1) at height y, on a 1 cm grid.
+  func ring(x0: Double, x1: Double, z0: Double, z1: Double, y: Double, step: Double = 0.01) -> [SIMD3<Double>] {
+    var out: [SIMD3<Double>] = []
+    let nx = Int(((x1 - x0) / step).rounded()), nz = Int(((z1 - z0) / step).rounded())
+    for i in 0...nx { let x = x0 + Double(i) * step; out.append(SIMD3(x, y, z0)); out.append(SIMD3(x, y, z1)) }
+    for j in 1..<nz { let z = z0 + Double(j) * step; out.append(SIMD3(x0, y, z)); out.append(SIMD3(x1, y, z)) }
+    return out
+  }
+  /// Rows every 5 mm from `from` (rows in the middle of their half-centimetre, so none sits on a band edge).
+  func rows(_ from: Double, _ to: Double) -> [Double] { stride(from: from + 0.0025, to: to, by: 0.005).map { $0 } }
+  let column = rows(0.10, 0.80).flatMap { ring(x0: -0.15, x1: 0.15, z0: -0.15, z1: 0.15, y: $0) }
+  let seat = [0.4125, 0.4225, 0.4325, 0.4425].flatMap { ring(x0: -0.23, x1: 0.23, z0: -0.15, z1: 0.15, y: $0) }
+  let base = column + seat
+  func measure(_ points: [SIMD3<Double>], _ name: String) -> (box: ProductCaptureBox, lines: ProductCaptureBandHeights) {
+    guard let m = productCaptureMeasuredBox(points: points, floorY: 0, viewer: viewer, previousYaw: nil) else { fatalError("FAIL: \(name) box") }
+    print("B \(name): \(points.count) points, size \(m.box.size), centre \(m.box.centre), yaw \(m.box.yaw), lines \(m.lines)")
+    check(near(m.box.yaw, 0, 1e-9), "\(name): yaw pinned at 0 \(m.box.yaw)")
+    return m
+  }
+  func pooledWidth(_ points: [SIMD3<Double>]) -> Double {
+    let xs = points.filter { $0.y > 0.01 }.map { $0.x }.sorted()
+    return productCapturePercentile(xs, 0.98)! - productCapturePercentile(xs, 0.02)!
+  }
+  let b = measure(base, "base")
+  check(pooledWidth(base) < 0.31, "the base's pooled width is the column's \(pooledWidth(base))")
+  check(near(b.box.size.width, 0.46, 1e-6) && near(b.box.centre[0], 0, 1e-6) && near(b.lines.width, 0.425, 1e-9), "base: width from the seat band \(b)")
+  check(near(b.box.size.depth, 0.30, 1e-6) && near(b.box.centre[2], 0, 1e-6) && near(b.lines.depth, 0, 1e-9), "base: depth pooled, on the floor \(b)")
+  check(near(b.box.size.height, 0.79, 0.01) && near(b.box.centre[1], b.box.size.height / 2, 1e-9), "base: height \(b.box.size.height)")
+
+  // 1. A stray sparse band (a reflection, a hand) at 0.875 m, 1.2 m wide: fewer points than max(30, 3 % of the points).
+  let need = { (n: Int) in max(ProductCaptureMathLimits.minBandPoints, Int((ProductCaptureMathLimits.minBandShare * Double(n)).rounded(.up))) }
+  let stray = (0..<200).map { SIMD3(-0.60 + Double($0) * 1.2 / 199, 0.875, 0.0) }
+  check(stray.count >= 30 && stray.count < need(base.count + stray.count), "the stray band is sparse: \(stray.count) < \(need(base.count + stray.count))")
+  let s = measure(base + stray, "stray sparse band")
+  check(near(s.box.size.width, 0.46, 1e-6) && near(s.box.centre[0], 0, 1e-6) && near(s.lines.width, 0.425, 1e-9), "1: the stray band does not win \(s)")
+  check(near(s.box.size.depth, 0.30, 1e-6) && near(s.box.centre[2], 0, 1e-6) && near(s.lines.depth, 0, 1e-9), "1: depth as the base \(s)")
+  check(near(s.box.size.height, b.box.size.height, 0.006), "1: the stray band does not raise the height \(s.box.size.height)")
+  // The fixture would break the rule without the threshold: the same band with enough points wins (1.2 m, at 0.875 m).
+  let dense = (0..<700).map { SIMD3(-0.60 + Double($0) * 1.2 / 699, 0.875, 0.0) }
+  check(dense.count >= need(base.count + dense.count), "the dense copy holds enough points")
+  let d = measure(base + dense, "the same band dense")
+  check(d.box.size.width > 1.1 && near(d.lines.width, 0.875, 1e-9), "the dense copy wins: the sparse threshold is what keeps case 1 out \(d)")
+
+  // 2. A band below 0.10 m (a foot, a castor, the floor's edge) wider than the body: a 1.0 m ring at 5 cm, dense enough to
+  // count as a band were it higher, few enough not to reach the pooled 2 %/98 % tails.
+  let feet = ring(x0: -0.50, x1: 0.50, z0: -0.15, z1: 0.15, y: 0.05, step: 0.004)
+  check(feet.count >= need(base.count + feet.count), "the low ring is dense: \(feet.count)")
+  let f = measure(base + feet, "low band")
+  check(near(f.box.size.width, 0.46, 1e-6) && near(f.box.centre[0], 0, 1e-6) && near(f.lines.width, 0.425, 1e-9), "2: the low band does not win \(f)")
+  check(near(f.box.size.depth, 0.30, 1e-6) && near(f.box.centre[2], 0, 1e-6) && near(f.lines.depth, 0, 1e-9), "2: depth as the base \(f)")
+  check(near(f.box.size.height, b.box.size.height, 0.006), "2: height as the base \(f.box.size.height)")
+  // The same ring at 0.1125 m (the first band) would win: the 0.10 m start is what keeps case 2 out.
+  let raised = measure(base + feet.map { SIMD3($0.x, 0.1125, $0.z) }, "the low band raised")
+  check(raised.box.size.width > 0.9 && near(raised.lines.width, 0.125, 1e-9), "raised to the first band it wins \(raised)")
+
+  // 3. Bands narrower than the pooled extent, off centre: a lower slab at x -0.30...0.10 (0.10-0.45 m) and an upper one at
+  // x -0.10...0.30 (0.45-0.80 m). Every band is 0.40 m wide with its middle at x -0.10 or +0.10; pooled, the product is
+  // 0.60 m wide about x 0. The pooled extent wins: its size, its centre (0, not a band's ±0.10) and the floor line.
+  let lower = rows(0.10, 0.45).flatMap { ring(x0: -0.30, x1: 0.10, z0: -0.15, z1: 0.15, y: $0) }
+  let upper = rows(0.45, 0.80).flatMap { ring(x0: -0.10, x1: 0.30, z0: -0.15, z1: 0.15, y: $0) }
+  let o = measure(lower + upper, "offset slabs")
+  check(near(pooledWidth(lower + upper), 0.60, 1e-6), "pooled 0.60 \(pooledWidth(lower + upper))")
+  check(near(o.box.size.width, 0.60, 1e-6) && near(o.box.centre[0], 0, 1e-6) && near(o.lines.width, 0, 1e-9), "3: pooled width and centre win \(o)")
+  check(near(o.box.size.depth, 0.30, 1e-6) && near(o.box.centre[2], 0, 1e-6) && near(o.lines.depth, 0, 1e-9), "3: pooled depth \(o)")
+  check(near(o.box.size.height, 0.79, 0.01), "3: height \(o.box.size.height)")
+  let bands = productCaptureBands((lower + upper).filter { $0.y > 0.01 }, floorY: 0, angle: 0)
+  check(!bands.isEmpty && bands.allSatisfy { near($0.a.1 - $0.a.0, 0.40, 1e-6) && near(abs(($0.a.0 + $0.a.1) / 2), 0.10, 1e-6) },
+        "3: every band is 0.40 m wide, off centre by 0.10 m")
+}
+
+// MARK: - Owner follow-up (2026-11-28) C: the upright turn of device test 4's 8 real stills
+
+// tests/fixtures/device-test-4-rotations.json: only each still's camera-to-world rotation (no translation, no image, no id),
+// column-major as the manifest. The phone was held upright in portrait: the camera's +x (the sensor image's right) points
+// down, the world's up is the sensor image's LEFT, so each still needs three counter-clockwise quarter turns (one 90°
+// clockwise turn). packages/photo-model/experiments/oc12/experiments.test.ts checks `d6UprightTurns` against the same values.
+do {
+  let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("fixtures/device-test-4-rotations.json")
+  guard let data = try? Data(contentsOf: url), let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+    let rotations = object["rotations"] as? [[Double]], rotations.count == 8, rotations.allSatisfy({ $0.count == 9 })
+  else { fatalError("FAIL: the rotations fixture") }
+  func transform(_ r: [Double], at c: SIMD3<Double> = .zero) -> [Double] { [r[0], r[1], r[2], 0, r[3], r[4], r[5], 0, r[6], r[7], r[8], 0, c.x, c.y, c.z, 1] }
+  // The layout guard (a transposed rebuild would read the camera's y axis and give 1): x1 is the camera +x's world up part.
+  check(rotations.allSatisfy { $0[1] < -0.8 && abs($0[4]) < 0.1 }, "portrait: the camera's +x points down in every still")
+  let expectedTurns = [3, 3, 3, 3, 3, 3, 3, 3]
+  let turns = rotations.map { productCaptureUprightTurns(transform($0)) }
+  check(turns == expectedTurns, "device test 4's upright turns \(turns)")
+
+  // The crop as the vendor saw it, independent of the turn's formula: in each real pose, a red mark painted where a point
+  // to the camera's LEFT projects (left = up x forward, as the vendor facing the product sees it) and a blue one where a
+  // point above the view's centre projects. After `productCaptureAiImage` the red mark is in the crop's left half and the
+  // blue one in its top half: a "front edge left" answer is the direction the vendor sees as left on the portrait screen.
+  let width = 160, height = 120
+  let intrinsics: [Double] = [120, 120, 80, 60]
+  let context = CIContext()
+  guard let space = CGColorSpace(name: CGColorSpace.sRGB) else { fatalError("FAIL: sRGB") }
+  for (index, r) in rotations.enumerated() {
+    let camera = SIMD3<Double>(0, 1.2, 0)
+    let pose = transform(r, at: camera)
+    let forward = -simd_normalize(SIMD3(r[6], r[7], r[8])), up = SIMD3<Double>(0, 1, 0)
+    let left = simd_normalize(simd_cross(up, forward))
+    let viewUp = simd_normalize(up - simd_dot(up, forward) * forward)
+    let target = camera + forward
+    guard let l = productCaptureProject(target + 0.25 * left, transform: pose, intrinsics: intrinsics),
+      let u = productCaptureProject(target + 0.25 * viewUp, transform: pose, intrinsics: intrinsics) else { fatalError("FAIL: projection \(index)") }
+    // The sensor image (top-left origin, rows top first), grey with the two 9 x 9 marks.
+    var rgba = [UInt8](repeating: 128, count: width * height * 4)
+    for (mark, colour) in [(l, (255, 0, 0)), (u, (0, 0, 255))] {
+      for y in max(0, Int(mark.v) - 4)...min(height - 1, Int(mark.v) + 4) {
+        for x in max(0, Int(mark.u) - 4)...min(width - 1, Int(mark.u) + 4) {
+          let i = (y * width + x) * 4
+          rgba[i] = UInt8(colour.0); rgba[i + 1] = UInt8(colour.1); rgba[i + 2] = UInt8(colour.2); rgba[i + 3] = 255
+        }
+      }
+    }
+    for i in stride(from: 3, to: rgba.count, by: 4) { rgba[i] = 255 }
+    guard let provider = CGDataProvider(data: Data(rgba) as CFData),
+      let sensor = CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4, space: space,
+                           bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue), provider: provider, decode: nil,
+                           shouldInterpolate: false, intent: .defaultIntent),
+      let jpeg = context.jpegRepresentation(of: CIImage(cgImage: sensor), colorSpace: space, options: [:]) else { fatalError("FAIL: sensor jpeg \(index)") }
+    // The whole frame is the product (the crop is the image), so only the turn moves the marks.
+    guard case .success(let ai) = productCaptureAiImage(jpeg: jpeg, mask: Data(repeating: 255, count: 16 * 12), maskWidth: 16, maskHeight: 12,
+                                                         transform: pose, context: context),
+      let source = CGImageSourceCreateWithData(ai.data as CFData, nil), let decoded = CGImageSourceCreateImageAtIndex(source, 0, nil)
+    else { fatalError("FAIL: AI crop \(index)") }
+    check(ai.width == height && ai.height == width && decoded.width == height && decoded.height == width, "portrait crop \(ai.width)x\(ai.height)")
+    var out = [UInt8](repeating: 0, count: decoded.width * decoded.height * 4)
+    guard let bitmap = CGContext(data: &out, width: decoded.width, height: decoded.height, bitsPerComponent: 8, bytesPerRow: decoded.width * 4,
+                                 space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { fatalError("FAIL: bitmap") }
+    bitmap.draw(decoded, in: CGRect(x: 0, y: 0, width: decoded.width, height: decoded.height))
+    func centroid(_ test: (UInt8, UInt8, UInt8) -> Bool) -> SIMD2<Double>? {
+      var sum = SIMD2<Double>(0, 0), n = 0.0
+      for y in 0..<decoded.height { for x in 0..<decoded.width {
+        let i = (y * decoded.width + x) * 4
+        if test(out[i], out[i + 1], out[i + 2]) { sum += SIMD2(Double(x), Double(y)); n += 1 }
+      } }
+      return n > 0 ? sum / n : nil
+    }
+    guard let red = centroid({ $0 > 180 && $1 < 90 && $2 < 90 }), let blue = centroid({ $0 < 90 && $1 < 90 && $2 > 180 }) else { fatalError("FAIL: marks \(index)") }
+    let w = Double(decoded.width), h = Double(decoded.height)
+    check(red.x < w / 2 - 15 && abs(red.y - h / 2) < 10, "still \(index): the camera's left is the crop's left \(red) in \(w)x\(h)")
+    check(blue.y < h / 2 - 15 && abs(blue.x - w / 2) < 10, "still \(index): up is the crop's top \(blue) in \(w)x\(h)")
+  }
 }
 
 print("ProductCaptureMathTests: OK")
