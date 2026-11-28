@@ -629,3 +629,61 @@ test('test feedback 1: the bookcase shows its books from the first render, on cr
   await waitForR3f(page);
   await expect.poll(fillMeshes).toBeGreaterThan(0);
 });
+
+test('test feedback 1: the editor and a picker frame the whole wardrobe from the front inside the part of the canvas the sheets leave free', async ({ page }, info) => {
+  test.setTimeout(150_000);
+  const phone = info.project.name === 'mobile';
+  const { designId } = await setup(page);
+  await openEditor(page, designId);
+  const sheet0 = await startStorage(page, 'wardrobe', 1, { height: null });
+  await sheet0.getByTestId('storage-create').click();
+  const sheet = page.getByTestId('storage-sheet');
+  await expect(sheet.getByTestId('storage-run')).toBeVisible();
+  /** The wardrobe's front corners on the screen (CSS px) and the canvas rect. */
+  const projected = () =>
+    page.evaluate(async () => {
+      const resources = performance.getEntriesByType('resource').map((e) => e.name);
+      const { _roots } = await import(/* @vite-ignore */ resources.find((n) => n.includes('/@react-three_fiber.js'))!);
+      const { useEditorStore } = await import(/* @vite-ignore */ resources.find((n) => n.includes('/src/editor/editor.store.ts'))!);
+      const canvas = document.querySelector('canvas')!;
+      const { camera } = _roots.get(canvas).store.getState();
+      const rect = canvas.getBoundingClientRect();
+      const V = camera.position.constructor;
+      const items = useEditorStore.getState().scene.items.filter((i: { runId?: string }) => i.runId);
+      const pts: { x: number; y: number }[] = [];
+      for (const i of items)
+        for (const lx of [-i.config.width / 2, i.config.width / 2])
+          for (const y of [0, i.config.height]) {
+            const v = new V(i.position.x + lx * Math.cos(i.rotationY) + (i.config.depth / 2) * Math.sin(i.rotationY), y, i.position.z - lx * Math.sin(i.rotationY) + (i.config.depth / 2) * Math.cos(i.rotationY)).project(camera);
+            pts.push({ x: rect.left + ((v.x + 1) / 2) * rect.width, y: rect.top + ((1 - v.y) / 2) * rect.height });
+          }
+      return { x0: Math.min(...pts.map((p) => p.x)), x1: Math.max(...pts.map((p) => p.x)), y0: Math.min(...pts.map((p) => p.y)), y1: Math.max(...pts.map((p) => p.y)) };
+    });
+  const inside = async (coverLeft: number | null, coverTop: number | null) => {
+    await expect
+      .poll(async () => {
+        const b = await projected();
+        const vp = page.viewportSize()!;
+        const right = coverLeft ?? vp.width;
+        const bottom = coverTop ?? vp.height;
+        return b.x0 >= 0 && b.x1 <= right && b.y0 >= 0 && b.y1 <= bottom;
+      }, { timeout: 8_000 })
+      .toBe(true);
+  };
+  if (!phone) {
+    // Desktop: the editor is a card on the right; the whole wardrobe lies to its left, on the Görünüm tab too.
+    const left = (await sheet.boundingBox())!.x;
+    await inside(left, null);
+    await sheet.getByTestId('storage-tab-look').click();
+    await sheet.getByTestId('storage-look-rows').getByRole('button').first().click();
+    await expect(page.getByTestId('kitchen-picker-sheet')).toBeVisible();
+    await inside((await page.getByTestId('kitchen-picker-sheet').boundingBox())!.x, null);
+  } else {
+    // Phone: the editor sheet is full height; a picker steps it down and the wardrobe is whole above the picker.
+    await sheet.getByTestId('storage-tab-look').click();
+    await sheet.getByTestId('storage-look-rows').getByRole('button').first().click();
+    const picker = page.getByTestId('kitchen-picker-sheet');
+    await expect(picker).toBeVisible();
+    await inside(null, (await picker.boundingBox())!.y);
+  }
+});

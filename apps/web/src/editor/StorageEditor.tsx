@@ -29,7 +29,9 @@ import { StorageInteriorEditor } from './StorageInteriorEditor';
 import { FrontStylePicture } from './StoragePictures';
 import { StorageModuleStrip, type StripMember } from './StorageModuleStrip';
 import { runFitsCeiling, sizeChoices, STORAGE_LOOK_KINDS, STORAGE_PRESETS, storageRunChoices, visibleParts, type StorageRunPatch } from './storage';
+import { frameCamera } from './kitchenCamera';
 import { interiorViewOf } from './storageInterior';
+import { runFrameOf, visibleWindowOf } from './storageFrame';
 import { STORAGE_TABS, type StorageTab } from './storage.store';
 import { isEntryOpen, useStorageView } from './storageView.store';
 
@@ -121,6 +123,34 @@ export function StorageEditor({ runId, lineOptions, onClose, onNewRun, setNote, 
       return { item: m.item, view: m.item.config && entry ? interiorViewOf(m.item.config, entry) : null };
     });
   }, [room, scene, products, templates, runId]);
+  // CV3-09m feedback 4: the camera holds the whole wardrobe (or the selected bölüm) from the front in the part of the canvas the sheets leave
+  // free, when the editor opens and when the scope, the tab or a picker changes (not on every edit: a resize must not fly the view away).
+  const pickerOpen = useEditorStore((s) => s.kitchenPicker !== null);
+  const framed = useRef(members);
+  useEffect(() => {
+    framed.current = members;
+  });
+  const frameScope = selectedId !== null && members.some((m) => m.item.id === selectedId) ? selectedId : null;
+  useEffect(() => {
+    // A phone's editor sheet is full height; while a picker is open it steps down so the wardrobe is in view above the picker.
+    if (phone && pickerOpen) useEditorStore.getState().setSheetSnap('small');
+    const timer = window.setTimeout(() => {
+      const canvas = document.querySelector('canvas');
+      if (!canvas) return;
+      const box = canvas.getBoundingClientRect();
+      const covers = ['storage-sheet', 'kitchen-picker-sheet']
+        .map((id) => document.querySelector(`[data-testid="${id}"]`)?.getBoundingClientRect())
+        .filter((r): r is DOMRect => !!r && r.width > 0)
+        .map((r) => ({ left: r.left - box.left, top: r.top - box.top }));
+      const items = framed.current.map((m) => m.item).filter((i) => !frameScope || i.id === frameScope);
+      const frame = runFrameOf(items);
+      if (frame) frameCamera({ ...frame, visible: visibleWindowOf({ width: box.width, height: box.height }, covers, phone) });
+    }, 450);
+    return () => {
+      window.clearTimeout(timer);
+      if (phone && pickerOpen) useEditorStore.getState().setSheetSnap('full');
+    };
+  }, [phone, pickerOpen, frameScope, tab]);
   const strip: StripMember[] = members.map((m) => ({ id: m.item.id, width: m.item.config?.width ?? 1, height: m.item.config?.height ?? 2, view: m.view }));
   const moduleIndex = members.findIndex((m) => m.item.id === selectedId);
   const moduleId = moduleIndex >= 0 ? members[moduleIndex]!.item.id : null;
