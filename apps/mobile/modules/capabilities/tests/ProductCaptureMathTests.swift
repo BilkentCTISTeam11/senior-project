@@ -857,8 +857,10 @@ do {
   // Device test 4: a dining chair whose dense, narrow backrest (33-38 cm, most of the points) trimmed the pooled 2nd-98th
   // percentile width to 38.8 cm under its 45 cm seat front edge. Product frame (x right, z front, y up above the floor):
   // the backrest's front face at z = -0.20 from 0.50 to 0.90 m, 0.38 m wide at the bottom to 0.33 m at the top (5 mm grid);
-  // the seat's front edge band, 0.45 m wide at z = +0.225, 0.41-0.44 m (5 mm grid, mid-band), with its two side edges
-  // (1 cm steps); four thin legs (2 cm) at the seat's corners, one point every 5 cm (never a band of their own).
+  // the seat's front edge, 0.45 m wide at z = +0.225, 0.38-0.44 m (wave 1 Code Review: it spans two bands, 0.35-0.40 and
+  // 0.40-0.45, as the band-pair rule needs; 5 mm rows below 0.40, 1 cm above, 5 mm points along x), with its two side
+  // edges at 0.3875 and 0.425 (one row in each band; 2 cm steps, where it was one row at 1 cm, so the pooled width stays
+  // the backrest's); four thin legs (2 cm) at the seat's corners, one point every 5 cm (never a band of their own).
   let yaw = 25 * Double.pi / 180, centre = SIMD2(0.4, -1.3), floorY = -0.9
   var local: [SIMD3<Double>] = []
   var y = 0.50
@@ -868,12 +870,15 @@ do {
     while x <= half + 1e-9 { local.append(SIMD3(x, y, -0.20)); x += 0.005 }
     y += 0.005
   }
-  for row in [0.415, 0.425, 0.435] {
+  for row in [0.3825, 0.3875, 0.3925, 0.3975, 0.415, 0.425, 0.435] {
     var x = -0.225
     while x <= 0.225 + 1e-9 { local.append(SIMD3(x, row, 0.225)); x += 0.005 }
   }
   var z = -0.225
-  while z <= 0.225 + 1e-9 { local.append(SIMD3(-0.225, 0.425, z)); local.append(SIMD3(0.225, 0.425, z)); z += 0.01 }
+  while z <= 0.225 + 1e-9 {
+    for edge in [0.3875, 0.425] { local.append(SIMD3(-0.225, edge, z)); local.append(SIMD3(0.225, edge, z)) }
+    z += 0.02
+  }
   for (lx, lz) in [(-0.215, -0.215), (0.215, -0.215), (-0.215, 0.215), (0.215, 0.215)] {
     var ly = 0.02
     while ly <= 0.40 + 1e-9 { local.append(SIMD3(lx, ly, lz)); ly += 0.05 }
@@ -896,10 +901,10 @@ do {
   // The centre along the width is the band's middle (the product's centre line).
   let off = productCaptureLocal(SIMD3(chair.centre[0], 0, chair.centre[2]) - SIMD3(centre.x, 0, centre.y), yaw: chair.yaw)
   check(abs(off.x) < 0.005, "the centre across is the band's middle \(off)")
-  // The width line stands at the seat edge band (0.40-0.45 m above the floor: its middle 0.425).
-  check(near(measured.lines.width, floorY + 0.425, 1e-9), "width line at its band \(measured.lines.width)")
+  // The width line stands at the seat edge's band pair's lower band (wave 1 Code Review: 0.35-0.40 m, its middle 0.375).
+  check(near(measured.lines.width, floorY + 0.375, 1e-9), "width line at its band \(measured.lines.width)")
   guard let frame = productCaptureMeasureFrame(chair, lines: measured.lines) else { fatalError("FAIL: chair frame") }
-  check(near(frame.line(.width, lengths: chair.size).start.y, floorY + 0.425), "drawn at its band")
+  check(near(frame.line(.width, lengths: chair.size).start.y, floorY + 0.375), "drawn at its band")
   // `productCaptureBox` is the same box (the live box and the lock take it).
   check(productCaptureBox(points: world, floorY: floorY, viewer: viewer, previousYaw: nil) == chair, "the box alone is the same")
   // Coordinator decision (W1.6 review): per axis the larger of the widest band and the pooled extent. Seen face-on only
@@ -907,7 +912,7 @@ do {
   // backrest behind the seat's front, about 0.42 m), its line on the floor, and the width still comes from the band.
   let faceOnly = world.enumerated().filter { item in
     let p = local[item.offset]
-    return !(abs(abs(p.x) - 0.225) < 1e-9 && abs(p.y - 0.425) < 1e-9 && abs(p.z - 0.225) > 1e-9)
+    return !(abs(abs(p.x) - 0.225) < 1e-9 && (abs(p.y - 0.425) < 1e-9 || abs(p.y - 0.3875) < 1e-9) && abs(p.z - 0.225) > 1e-9)
   }.map { $0.element }
   let pooledDepths = faceOnly.map { $0.x * sin(yaw) + $0.z * cos(yaw) }.sorted()
   let pooledDepth = productCapturePercentile(pooledDepths, 0.98)! - productCapturePercentile(pooledDepths, 0.02)!
@@ -915,7 +920,8 @@ do {
   print("W1.6 face only: \(faceOnly.count) points, pooled depth \(pooledDepth), box \(face.box.size), lines \(face.lines)")
   check(near(face.box.size.depth, pooledDepth, 1e-9) && near(face.box.size.depth, 0.42, 0.01), "face-only depth is the pooled one: \(face.box.size.depth)")
   check(near(face.box.size.width, 0.44, 0.01), "face-only width from the band: \(face.box.size.width)")
-  check(near(face.lines.depth, floorY) && near(face.lines.width, floorY + 0.425, 1e-9), "the pooled depth's line on the floor \(face.lines)")
+  // (Wave 1 Code Review: the width line at the pair's lower band, 0.375, no longer 0.425.)
+  check(near(face.lines.depth, floorY) && near(face.lines.width, floorY + 0.375, 1e-9), "the pooled depth's line on the floor \(face.lines)")
   // Never narrower than the pooled extents on either axis (the old box).
   for (name, points) in [("chair", world), ("face only", faceOnly)] {
     guard let b = productCaptureBox(points: points, floorY: floorY, viewer: viewer, previousYaw: nil) else { fatalError("FAIL: \(name)") }
@@ -925,10 +931,11 @@ do {
           && b.size.depth >= productCapturePercentile(vs, 0.98)! - productCapturePercentile(vs, 0.02)! - 1e-9, "\(name): never narrower than pooled \(b.size)")
   }
   // A band with too few points does not count: without the seat edge (only the legs below the backrest) the width is the
-  // backrest's widest band.
+  // backrest's widest band pair. (Wave 1 Code Review: the tapered backrest's lowest pair is the narrower of its two bands,
+  // 0.359 m, where the single lowest band gave 0.365; the lower bound goes from 0.36 to 0.35.)
   let backOnly = world.enumerated().filter { local[$0.offset].y >= 0.5 || abs(local[$0.offset].x) == 0.215 }.map { $0.element }
   guard let narrow = productCaptureBox(points: backOnly, floorY: floorY, viewer: viewer, previousYaw: nil) else { fatalError("FAIL: back box") }
-  check(narrow.size.width < 0.39 && narrow.size.width > 0.36, "the legs make no band: \(narrow.size.width)")
+  check(narrow.size.width < 0.39 && narrow.size.width > 0.35, "the legs make no band: \(narrow.size.width)")
   // A product lower than the first band (under 10 cm): the pooled extents stay.
   let low = boxPoints(centre: SIMD2(0, 0), size: ProductCaptureSize(width: 0.6, depth: 0.3, height: 0.08), yaw: 0, floorY: 0)
   guard let flat = productCaptureMeasuredBox(points: low, floorY: 0, viewer: SIMD3(0, 1, 2), previousYaw: nil) else { fatalError("FAIL: low box") }
@@ -1648,8 +1655,10 @@ do {
 // MARK: - Owner follow-up (2026-11-28) B: bands that must NOT win the widest-band rule
 
 // Fixtures with the product frame pinned (yaw 0, the viewer on +z, so width is world x and depth world z, never swapped),
-// floor at 0. The base: a dense column 0.30 x 0.30 m from 0.10 to 0.80 m and a seat edge 0.46 m wide at 0.40-0.45 m (the
-// widest real band). Each case adds points that the rule must ignore; size, centre and line heights are checked each time.
+// floor at 0. The base: a dense column 0.30 x 0.30 m from 0.10 to 0.80 m and a seat edge 0.46 m wide at 0.395-0.435 m (4
+// rows, the widest real band pair; wave 1 Code Review: the seat's top row moved from 0.4425 to 0.3975 so it spans the bands
+// 0.35-0.40 and 0.40-0.45, as the band-pair rule needs, with as many points as before, so every width line below is the pair's lower band, 0.375, where it was 0.425). Each case adds points that the
+// rule must ignore; size, centre and line heights are checked each time.
 do {
   let viewer = SIMD3<Double>(0, 1.0, 3.0)
   /// The outline of a rectangle (x0...x1, z0...z1) at height y, on a 1 cm grid.
@@ -1663,7 +1672,7 @@ do {
   /// Rows every 5 mm from `from` (rows in the middle of their half-centimetre, so none sits on a band edge).
   func rows(_ from: Double, _ to: Double) -> [Double] { stride(from: from + 0.0025, to: to, by: 0.005).map { $0 } }
   let column = rows(0.10, 0.80).flatMap { ring(x0: -0.15, x1: 0.15, z0: -0.15, z1: 0.15, y: $0) }
-  let seat = [0.4125, 0.4225, 0.4325, 0.4425].flatMap { ring(x0: -0.23, x1: 0.23, z0: -0.15, z1: 0.15, y: $0) }
+  let seat = [0.3975, 0.4125, 0.4225, 0.4325].flatMap { ring(x0: -0.23, x1: 0.23, z0: -0.15, z1: 0.15, y: $0) }
   let base = column + seat
   func measure(_ points: [SIMD3<Double>], _ name: String) -> (box: ProductCaptureBox, lines: ProductCaptureBandHeights) {
     guard let m = productCaptureMeasuredBox(points: points, floorY: 0, viewer: viewer, previousYaw: nil) else { fatalError("FAIL: \(name) box") }
@@ -1677,34 +1686,38 @@ do {
   }
   let b = measure(base, "base")
   check(pooledWidth(base) < 0.31, "the base's pooled width is the column's \(pooledWidth(base))")
-  check(near(b.box.size.width, 0.46, 1e-6) && near(b.box.centre[0], 0, 1e-6) && near(b.lines.width, 0.425, 1e-9), "base: width from the seat band \(b)")
+  check(near(b.box.size.width, 0.46, 1e-6) && near(b.box.centre[0], 0, 1e-6) && near(b.lines.width, 0.375, 1e-9), "base: width from the seat band \(b)")
   check(near(b.box.size.depth, 0.30, 1e-6) && near(b.box.centre[2], 0, 1e-6) && near(b.lines.depth, 0, 1e-9), "base: depth pooled, on the floor \(b)")
   check(near(b.box.size.height, 0.79, 0.01) && near(b.box.centre[1], b.box.size.height / 2, 1e-9), "base: height \(b.box.size.height)")
 
-  // 1. A stray sparse band (a reflection, a hand) at 0.875 m, 1.2 m wide: fewer points than max(30, 3 % of the points).
+  // 1. A stray sparse band pair (a reflection, a hand) at 0.825 and 0.875 m, 1.2 m wide: each band fewer points than
+  // max(30, 3 % of the points). (Wave 1 Code Review: two bands, so the threshold,
+  // not the pair rule, is what keeps it out; 100 points each where it was one band of 200, so the pooled tails stay.)
   let need = { (n: Int) in max(ProductCaptureMathLimits.minBandPoints, Int((ProductCaptureMathLimits.minBandShare * Double(n)).rounded(.up))) }
-  let stray = (0..<200).map { SIMD3(-0.60 + Double($0) * 1.2 / 199, 0.875, 0.0) }
-  check(stray.count >= 30 && stray.count < need(base.count + stray.count), "the stray band is sparse: \(stray.count) < \(need(base.count + stray.count))")
+  let stray = [0.825, 0.875].flatMap { y in (0..<100).map { SIMD3(-0.60 + Double($0) * 1.2 / 99, y, 0.0) } }
+  check(stray.count / 2 >= 30 && stray.count / 2 < need(base.count + stray.count), "the stray bands are sparse: \(stray.count / 2) < \(need(base.count + stray.count))")
   let s = measure(base + stray, "stray sparse band")
-  check(near(s.box.size.width, 0.46, 1e-6) && near(s.box.centre[0], 0, 1e-6) && near(s.lines.width, 0.425, 1e-9), "1: the stray band does not win \(s)")
+  check(near(s.box.size.width, 0.46, 1e-6) && near(s.box.centre[0], 0, 1e-6) && near(s.lines.width, 0.375, 1e-9), "1: the stray band does not win \(s)")
   check(near(s.box.size.depth, 0.30, 1e-6) && near(s.box.centre[2], 0, 1e-6) && near(s.lines.depth, 0, 1e-9), "1: depth as the base \(s)")
   check(near(s.box.size.height, b.box.size.height, 0.006), "1: the stray band does not raise the height \(s.box.size.height)")
-  // The fixture would break the rule without the threshold: the same band with enough points wins (1.2 m, at 0.875 m).
-  let dense = (0..<700).map { SIMD3(-0.60 + Double($0) * 1.2 / 699, 0.875, 0.0) }
-  check(dense.count >= need(base.count + dense.count), "the dense copy holds enough points")
+  // The fixture would break the rule without the threshold: the same bands with enough points win (1.2 m, the line at the
+  // lower band's middle, 0.825 m; wave 1 Code Review: it was one band at 0.875).
+  let dense = [0.825, 0.875].flatMap { y in (0..<700).map { SIMD3(-0.60 + Double($0) * 1.2 / 699, y, 0.0) } }
+  check(dense.count / 2 >= need(base.count + dense.count), "the dense copy holds enough points")
   let d = measure(base + dense, "the same band dense")
-  check(d.box.size.width > 1.1 && near(d.lines.width, 0.875, 1e-9), "the dense copy wins: the sparse threshold is what keeps case 1 out \(d)")
+  check(d.box.size.width > 1.1 && near(d.lines.width, 0.825, 1e-9), "the dense copy wins: the sparse threshold is what keeps case 1 out \(d)")
 
   // 2. A band below 0.10 m (a foot, a castor, the floor's edge) wider than the body: a 1.0 m ring at 5 cm, dense enough to
   // count as a band were it higher, few enough not to reach the pooled 2 %/98 % tails.
   let feet = ring(x0: -0.50, x1: 0.50, z0: -0.15, z1: 0.15, y: 0.05, step: 0.004)
   check(feet.count >= need(base.count + feet.count), "the low ring is dense: \(feet.count)")
   let f = measure(base + feet, "low band")
-  check(near(f.box.size.width, 0.46, 1e-6) && near(f.box.centre[0], 0, 1e-6) && near(f.lines.width, 0.425, 1e-9), "2: the low band does not win \(f)")
+  check(near(f.box.size.width, 0.46, 1e-6) && near(f.box.centre[0], 0, 1e-6) && near(f.lines.width, 0.375, 1e-9), "2: the low band does not win \(f)")
   check(near(f.box.size.depth, 0.30, 1e-6) && near(f.box.centre[2], 0, 1e-6) && near(f.lines.depth, 0, 1e-9), "2: depth as the base \(f)")
   check(near(f.box.size.height, b.box.size.height, 0.006), "2: height as the base \(f.box.size.height)")
-  // The same ring at 0.1125 m (the first band) would win: the 0.10 m start is what keeps case 2 out.
-  let raised = measure(base + feet.map { SIMD3($0.x, 0.1125, $0.z) }, "the low band raised")
+  // The same ring at 0.1125 m (the first band) and 0.1625 m (the second; wave 1 Code Review: a pair, where it was one band)
+  // would win: the 0.10 m start is what keeps case 2 out.
+  let raised = measure(base + [0.1125, 0.1625].flatMap { y in feet.map { SIMD3($0.x, y, $0.z) } }, "the low band raised")
   check(raised.box.size.width > 0.9 && near(raised.lines.width, 0.125, 1e-9), "raised to the first band it wins \(raised)")
 
   // 3. Bands narrower than the pooled extent, off centre: a lower slab at x -0.30...0.10 (0.10-0.45 m) and an upper one at
@@ -1720,6 +1733,116 @@ do {
   let bands = productCaptureBands((lower + upper).filter { $0.y > 0.01 }, floorY: 0, angle: 0)
   check(!bands.isEmpty && bands.allSatisfy { near($0.a.1 - $0.a.0, 0.40, 1e-6) && near(abs(($0.a.0 + $0.a.1) / 2), 0.10, 1e-6) },
         "3: every band is 0.40 m wide, off centre by 0.10 m")
+}
+
+// MARK: - OC-12 wave 1 Code Review: one band's outliers do not widen the box (the band-pair rule)
+
+do {
+  // The reviewer's probe: a clean 0.40 x 0.40 m column (its outline every 2 cm, rows every 5 mm from 0.10 to 0.80 m, yaw 0,
+  // the viewer on +z) and 20 stray points 0.30 m out (x = 0.50) within one band (0.40-0.45 m), 0.18 % of the cloud.
+  var column: [SIMD3<Double>] = []
+  for y in stride(from: 0.1025, to: 0.80, by: 0.005) {
+    for i in 0...20 { let x = -0.20 + Double(i) * 0.02; column.append(SIMD3(x, y, -0.20)); column.append(SIMD3(x, y, 0.20)) }
+    for j in 1..<20 { let z = -0.20 + Double(j) * 0.02; column.append(SIMD3(-0.20, y, z)); column.append(SIMD3(0.20, y, z)) }
+  }
+  let strays: [SIMD3<Double>] = (0..<20).map { (i: Int) -> SIMD3<Double> in
+    let y: Double = 0.4125 + Double(i % 4) * 0.01, z: Double = -0.19 + Double(i) * 0.02
+    return SIMD3(0.50, y, z)
+  }
+  let cloud = column + strays
+  // The fixture reproduces the finding: that band alone is 0.70 m wide (the old widest-band rule's width).
+  let alone = productCaptureBands(cloud, floorY: 0, angle: 0).first { $0.k == 6 }
+  check(alone.map { near($0.a.1 - $0.a.0, 0.70, 1e-6) } == true, "the stray band alone is 0.70 m wide \(String(describing: alone))")
+  guard let probe = productCaptureMeasuredBox(points: cloud, floorY: 0, viewer: SIMD3(0, 1, 3), previousYaw: nil) else { fatalError("FAIL: probe box") }
+  print("wave 1 probe: \(cloud.count) points (\(Double(strays.count) / Double(cloud.count) * 100) % stray), box \(probe.box.size), centre \(probe.box.centre), lines \(probe.lines)")
+  check(near(probe.box.yaw, 0, 1e-9), "probe yaw \(probe.box.yaw)")
+  check(near(probe.box.size.width, 0.40, 0.01) && abs(probe.box.centre[0]) <= 0.01, "the strays do not widen the column: \(probe.box.size.width) at \(probe.box.centre[0])")
+  check(near(probe.box.size.depth, 0.40, 0.01) && abs(probe.box.centre[2]) <= 0.01, "nor its depth: \(probe.box.size.depth) at \(probe.box.centre[2])")
+  // A pair is two ADJACENT qualifying bands: the same wide extent in bands 0.10-0.15 and 0.20-0.25 (the band between them
+  // empty of it) makes no pair, so it does not win; in two adjacent bands it does.
+  func slab(_ y0: Double) -> [SIMD3<Double>] {
+    stride(from: y0 + 0.0025, to: y0 + 0.05, by: 0.005).flatMap { y in (0...60).map { SIMD3(-0.30 + Double($0) * 0.01, y, 0.0) } }
+  }
+  let apart = productCaptureMeasuredBox(points: column + slab(0.10) + slab(0.20), floorY: 0, viewer: SIMD3(0, 1, 3), previousYaw: nil)
+  let adjacent = productCaptureMeasuredBox(points: column + slab(0.10) + slab(0.15), floorY: 0, viewer: SIMD3(0, 1, 3), previousYaw: nil)
+  print("wave 1 pairs: apart \(String(describing: apart?.box.size)) \(String(describing: apart?.lines)), adjacent \(String(describing: adjacent?.box.size)) \(String(describing: adjacent?.lines))")
+  check(apart.map { near($0.box.size.width, 0.40, 0.01) && $0.lines.width == 0 } == true, "two wide bands apart make no pair")
+  check(adjacent.map { $0.box.size.width > 0.55 && near($0.lines.width, 0.125, 1e-9) } == true, "two adjacent wide bands win, the line at the lower one")
+}
+
+// MARK: - OC-12 wave 1 Code Review: a finished append keeps the manifest's box
+
+do {
+  let tmp = ProcessInfo.processInfo.environment["TMPDIR"] ?? ""
+  check(!tmp.isEmpty, "TMPDIR is required for the append box check (run it through run-host-tests.sh)")
+  let root = URL(fileURLWithPath: tmp, isDirectory: true).appendingPathComponent("product-appendbox-\(UUID().uuidString)", isDirectory: true)
+  defer { try? FileManager.default.removeItem(at: root) }
+  let store = ProductDepthCaptureStore(root: root)
+  let owner = "vendor-user-1"
+  let options: [String: Any] = ["templateId": "four_leg_chair", "againstWall": false, "bottomVisible": false,
+                                "declared": ["width": 0.45, "depth": 0.5, "height": 0.9], "templateConfirmed": true, "sizeConfirmed": true]
+  let pose: [Double] = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+  func still(_ index: Int) -> [String: Any] {
+    ProductCaptureFrameRecord(index: index, segment: 0, role: "view", target: index == 0 ? "front" : "manual", part: nil, imageWidth: 8,
+      imageHeight: 6, highResolution: true,
+      depth: ProductCaptureDepthRecord(width: 2, height: 2, intrinsics: [1, 1, 1, 1], transform: pose, timestamp: Double(index), hasConfidence: false),
+      maskWidth: nil, maskHeight: nil, intrinsics: [1, 1, 1, 1], transform: pose, light: nil, exposure: nil, sharpness: 1, timestamp: Double(index), auto: true).json
+  }
+  /// A capture finished with `box` (nil: null), appended to once with the session's own box at another yaw (as `settle()`
+  /// sets `finished.box = referenceBox`), paused and resumed in between; returns the box JSON before and after, sorted keys.
+  func appended(_ id: String, box: ProductCaptureBox?) throws -> (before: Data, after: Data, draftBox: Any?) {
+    guard var header = ProductCaptureHeader.fromOptions(options, captureId: id, createdAt: Date(timeIntervalSince1970: 0), deviceModel: "iPhone15,3")
+    else { fatalError("FAIL: append box header") }
+    header.box = box; header.boxSource = box == nil ? nil : "confirmed"
+    let folder = try store.create(owner, captureId: id)
+    for i in 0..<2 { try ProductDepthCaptureStore.writeFrame(in: folder, index: i, jpeg: Data([UInt8(i)]), depth: [1, 1, 1, 1], confidence: nil, mask: nil) }
+    guard let manifest = productCaptureManifest(header, frames: [still(0), still(1)]) else { fatalError("FAIL: append box manifest") }
+    try ProductDepthCaptureStore.writeFinished(in: folder, manifest: manifest, worldMap: Data([7]))
+    store.release(folder, discard: false)
+    let boxBytes = { (url: URL) throws -> Data in
+      let object = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any]
+      return try JSONSerialization.data(withJSONObject: ["box": object?["box"] ?? "missing"], options: [.sortedKeys, .fragmentsAllowed])
+    }
+    let before = try boxBytes(folder.appendingPathComponent("manifest.json"))
+    let draft = try store.prepareAppend(owner, captureId: id)
+    check(draft["box"] is NSNull, "\(id): the append draft's own box stays null")
+    // The session pauses after one still (its draft rewritten from the header) and resumes.
+    let first = try store.reopen(owner, captureId: id)
+    guard var session = productCaptureResume(first.draft)?.header else { fatalError("FAIL: append box resume") }
+    try ProductDepthCaptureStore.writeFrame(in: first.folder, index: 2, jpeg: Data([2]), depth: [2, 2, 2, 2], confidence: nil, mask: nil)
+    guard let paused = productCaptureDraft(session, frames: [still(0), still(1), still(2)], segments: 2) else { fatalError("FAIL: paused draft") }
+    try ProductDepthCaptureStore.writeDraft(in: first.folder, paused)
+    store.release(first.folder, discard: false)
+    let second = try store.reopen(owner, captureId: id)
+    guard let resumed = productCaptureResume(second.draft) else { fatalError("FAIL: append box second resume") }
+    session = resumed.header
+    // The finish: this session's lock, at another yaw and size, is what `referenceBox` would give.
+    session.box = ProductCaptureBox(centre: [0.3, 0.4, -1.0], size: ProductCaptureSize(width: 0.5, depth: 0.55, height: 0.8), yaw: 1.2, floorY: 0)
+    session.boxSource = "depth"
+    try ProductDepthCaptureStore.writeFrame(in: second.folder, index: 3, jpeg: Data([3]), depth: [3, 3, 3, 3], confidence: nil, mask: nil)
+    guard let finished = productCaptureManifest(session, frames: resumed.frames + [still(3)]) else { fatalError("FAIL: append box finish") }
+    try ProductDepthCaptureStore.writeFinished(in: second.folder, manifest: finished, worldMap: nil)
+    store.release(second.folder, discard: false)
+    return (before, try boxBytes(folder.appendingPathComponent("manifest.json")), paused["appendBox"])
+  }
+  let original = ProductCaptureBox(centre: [0.1, 0.45, -1.2], size: ProductCaptureSize(width: 0.45, depth: 0.5, height: 0.9), yaw: 0.3, floorY: 0)
+  let kept = try appended("6b5c7a2e-3f41-4d6b-9a8e-1c2d3e4f5a6b", box: original)
+  print("append box: before \(String(decoding: kept.before, as: UTF8.self)), after \(String(decoding: kept.after, as: UTF8.self))")
+  check(kept.before == kept.after && String(decoding: kept.after, as: UTF8.self).contains("\"source\":\"confirmed\""),
+        "a finished append keeps the manifest's box byte for byte")
+  check((kept.draftBox as? [String: Any]).flatMap(productCaptureBoxFromJSON) == original, "the paused append draft carries the box")
+  let none = try appended("7b5c7a2e-3f41-4d6b-9a8e-1c2d3e4f5a6b", box: nil)
+  check(none.before == none.after && String(decoding: none.after, as: UTF8.self) == "{\"box\":null}", "a null box stays null after an append \(String(decoding: none.after, as: UTF8.self))")
+  // A malformed `appendBox` does not resume (an append draft is only ever written with a valid one or null).
+  guard let header = ProductCaptureHeader.fromOptions(options, captureId: "8b5c7a2e-3f41-4d6b-9a8e-1c2d3e4f5a6b", createdAt: Date(timeIntervalSince1970: 0),
+    deviceModel: "iPhone15,3"), var bad = productCaptureDraft(header, frames: [still(0)], segments: 1) else { fatalError("FAIL: bad draft") }
+  bad["append"] = true
+  bad["appendBox"] = ["centre": [0, 0], "size": ["width": 1, "depth": 1, "height": 1], "yaw": 0, "floorY": 0]
+  check(productCaptureResume(bad) == nil, "a malformed appendBox does not resume")
+  bad["appendBox"] = NSNull()
+  check(productCaptureResume(bad).map { $0.header.appendBox == nil } == true, "a null appendBox resumes with none")
+} catch {
+  check(false, "append box test threw \(error)")
 }
 
 // MARK: - Owner follow-up (2026-11-28) C: the upright turn of device test 4's 8 real stills

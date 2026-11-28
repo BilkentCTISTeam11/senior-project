@@ -102,6 +102,16 @@ struct ProductCaptureBox: Equatable {
   var json: [String: Any] { ["centre": centre, "size": size.json, "yaw": yaw, "floorY": floorY] }
 }
 
+/// A manifest `box` object back to a box (its `source` aside); nil when malformed or invalid.
+func productCaptureBoxFromJSON(_ json: [String: Any]) -> ProductCaptureBox? {
+  guard let centre = (json["centre"] as? [NSNumber])?.map({ $0.doubleValue }), let size = json["size"] as? [String: Any],
+    let w = (size["width"] as? NSNumber)?.doubleValue, let d = (size["depth"] as? NSNumber)?.doubleValue,
+    let h = (size["height"] as? NSNumber)?.doubleValue, let yaw = (json["yaw"] as? NSNumber)?.doubleValue,
+    let floorY = (json["floorY"] as? NSNumber)?.doubleValue else { return nil }
+  let box = ProductCaptureBox(centre: centre, size: ProductCaptureSize(width: w, depth: d, height: h), yaw: yaw, floorY: floorY)
+  return box.isValid ? box : nil
+}
+
 /// The capture's form answers and the session's findings, everything in the manifest but the frames.
 /// OC-12 §20 (capture flow v2): the form no longer asks the template, so the capture starts with a placeholder one
 /// (`templateConfirmed` false) that JS sets once the vendor confirms the AI's name or picks a chip
@@ -129,6 +139,10 @@ struct ProductCaptureHeader {
   /// OC-12 §22.3 (W1.1): the draft of a finished capture reopened for one more still (`prepareAppend`). A paused append
   /// session's draft keeps it, so `reopen` still takes it although the manifest exists.
   var append = false
+  /// OC-12 wave 1 Code Review: an append session's finished capture's manifest `box` as it was (its JSON, `source`
+  /// included; nil when it was null). The append is relocalised into the same world frame, so its manifest keeps this box
+  /// byte for byte instead of one locked at another yaw (or none); the draft carries it as `appendBox`.
+  var appendBox: [String: Any]?
 
   var isValid: Bool {
     productDepthCaptureId(captureId) == captureId && ProductCaptureVocabulary.templates.contains(templateId)
@@ -310,7 +324,8 @@ func productCaptureManifest(_ header: ProductCaptureHeader, frames: [[String: An
     "declared": header.declared.map { $0.json as Any } ?? NSNull(),
     "againstWall": header.againstWall, "bottomVisible": header.bottomVisible, "materialHints": header.materialHints,
     "declaredUnseen": header.declaredUnseen, "notShot": header.notShot,
-    "box": header.box.map { box -> Any in
+    // Wave 1 Code Review: an append session's manifest keeps the finished capture's box as it was.
+    "box": header.append ? (header.appendBox.map { $0 as Any } ?? NSNull()) : header.box.map { box -> Any in
       var json = box.json
       if let source = header.boxSource, ["depth", "declared", "confirmed"].contains(source) { json["source"] = source }
       return json
@@ -341,8 +356,9 @@ func productCaptureDraft(_ header: ProductCaptureHeader, frames: [[String: Any]]
     "declaredUnseen": header.declaredUnseen, "notShot": header.notShot, "box": NSNull(), "frames": frames,
     "templateConfirmed": header.templateConfirmed, "sizeConfirmed": header.sizeConfirmed, "captureMode": header.captureMode,
   ]
-  // §22.3 (W1.1): an append session's draft stays an append draft when it is rewritten (a still, a pause).
-  if header.append { draft["append"] = true }
+  // §22.3 (W1.1): an append session's draft stays an append draft when it is rewritten (a still, a pause), with the
+  // finished capture's box (wave 1 Code Review) for its manifest.
+  if header.append { draft["append"] = true; draft["appendBox"] = header.appendBox.map { $0 as Any } ?? NSNull() }
   return JSONSerialization.isValidJSONObject(draft) ? draft : nil
 }
 
@@ -366,6 +382,11 @@ func productCaptureResume(_ draft: [String: Any]) -> (header: ProductCaptureHead
     let notShot = draft["notShot"] as? [String] else { return nil }
   header.notShot = notShot
   header.append = draft["append"] as? Bool == true
+  // Wave 1 Code Review: the finished capture's box, an object that reads back as a valid box or null (absent: null).
+  if header.append, let appendBox = draft["appendBox"], !(appendBox is NSNull) {
+    guard let json = appendBox as? [String: Any], productCaptureBoxFromJSON(json) != nil else { return nil }
+    header.appendBox = json
+  }
   // `fromOptions` already read the confirmation flags and the unseen sides the draft holds.
   guard header.isValid, productCaptureDraft(header, frames: frames, segments: segments) != nil else { return nil }
   return (header, frames, segments)
@@ -643,7 +664,8 @@ struct ProductDepthCaptureStore {
   }
 
   /// OC-12 S7 (the card's one request, "one more photo from the right"): a FINISHED capture made resumable for more stills
-  /// in the same world frame. Its manifest's frames become a draft (`append: true`, the next session number, no box);
+  /// in the same world frame. Its manifest's frames become a draft (`append: true`, the next session number, no live box,
+  /// the manifest's box kept as `appendBox` for the finish);
   /// the manifest itself and every frame's files are left as they are, so a cancelled append changes nothing that is
   /// read (the manifest still wins in `list`), and a finished one rewrites the manifest with the old frames first and the
   /// new ones after. NOT_FOUND without a manifest or without the kept world map; BUSY while a host writes it;
@@ -661,6 +683,9 @@ struct ProductDepthCaptureStore {
       let frames = draft["frames"] as? [[String: Any]], frames.count < ProductDepthLimits.maxFrames else { throw ProductDepthStoreError.invalidArgument }
     draft["status"] = "draft"
     draft["segments"] = (frames.compactMap { $0["segment"] as? Int }.max() ?? 0) + 1
+    // Wave 1 Code Review: the finished capture's box goes with the append draft (`appendBox`); the finish writes it back
+    // unchanged. The draft's own `box` stays null (the live box is found again in the session).
+    draft["appendBox"] = draft["box"] ?? NSNull()
     draft["box"] = NSNull()
     draft["append"] = true
     guard productCaptureResume(draft) != nil else { throw ProductDepthStoreError.invalidArgument }

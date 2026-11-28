@@ -89,9 +89,10 @@ func productCaptureFrontYaw(_ yaw: Double, centre: SIMD3<Double>, viewer: SIMD3<
 /// dense, narrow backrest (54 % of the points, 33-38 cm wide) trimmed the 2nd-98th percentile of the pooled points to
 /// 38.8 cm, under the 43-45 cm seat front edge. Each 5 cm band from 10 cm above the floor up that holds enough points
 /// (`minBandPoints`, `minBandShare`) has its own 2nd-98th percentile extents along the rectangle's two axes; the width and
-/// the depth are each the larger of the largest band's (the lowest of equal ones) and the pooled extent, the centre along
-/// each axis that extent's middle. With no such band (a low or sparse product) the pooled extents stay. `lines` are the
-/// winning bands' heights (W1.6: the measure lines are drawn there; the floor where the pooled extent won).
+/// the depth are each the larger of the widest adjacent band pair's (the intersection of the two bands' extents, the
+/// lowest of equal pairs; wave 1 review: one band's outliers do not widen it) and the pooled extent, the centre along each
+/// axis that extent's middle. With no such pair (a low or sparse product) the pooled extents stay. `lines` are the
+/// winning pairs' lower bands' heights (W1.6: the measure lines are drawn there; the floor where the pooled extent won).
 func productCaptureMeasuredBox(points: [SIMD3<Double>], floorY: Double, viewer: SIMD3<Double>?,
                                previousYaw: Double?) -> (box: ProductCaptureBox, lines: ProductCaptureBandHeights)? {
   let above = points.filter { $0.x.isFinite && $0.y.isFinite && $0.z.isFinite && $0.y > floorY + ProductCaptureMathLimits.floorClearance }
@@ -114,14 +115,24 @@ func productCaptureMeasuredBox(points: [SIMD3<Double>], floorY: Double, viewer: 
   let height = top - floorY
   // W1.6: the bands, on the pooled rectangle's turn.
   let bands = productCaptureBands(above, floorY: floorY, angle: rect.angle)
-  // Coordinator decision (after the W1.6 review): per axis the larger of the widest band's extent and the pooled one, so
-  // the rule only widens the box against the pooled one (a band seen face-on, or an L-shaped side profile such as a
+  // Coordinator decision (after the W1.6 review): per axis the larger of the widest band pair's extent and the pooled one,
+  // so the rule only widens the box against the pooled one (a band seen face-on, or an L-shaped side profile such as a
   // backrest behind the seat, has a band depth near 0); the centre and the line's height come from the extent that won
   // (the pooled one: the floor).
+  // OC-12 wave 1 Code Review (outliers): a single band's 2nd-98th percentile is not enough. 20 stray points (0.15 % of the
+  // cloud) 0.30 m out within one band widened a 0.40 m column to 0.70 m. A length must hold in two adjacent qualifying
+  // bands (k, k+1): the pair's extent is the intersection of their [lo, hi] (its length never more than the narrower
+  // band's), its centre that intersection's middle, its line the lower band's middle; the widest pair wins (the lowest of
+  // equal ones).
   let widest = { (pick: (ProductCaptureBand) -> (Double, Double), pooled: (Double, Double)) -> (extent: (Double, Double), y: Double) in
-    guard let band = bands.max(by: { pick($0).1 - pick($0).0 < pick($1).1 - pick($1).0 }),
-      pick(band).1 - pick(band).0 > pooled.1 - pooled.0 else { return (pooled, floorY) }
-    return (pick(band), band.y)
+    var best: (extent: (Double, Double), y: Double)?
+    for (lower, upper) in zip(bands, bands.dropFirst()) where upper.k == lower.k + 1 {
+      let extent = (max(pick(lower).0, pick(upper).0), min(pick(lower).1, pick(upper).1))
+      guard extent.1 > extent.0 else { continue }
+      if best == nil || extent.1 - extent.0 > best!.extent.1 - best!.extent.0 { best = (extent, lower.y) }
+    }
+    guard let pair = best, pair.extent.1 - pair.extent.0 > pooled.1 - pooled.0 else { return (pooled, floorY) }
+    return pair
   }
   let first = widest({ $0.a }, rect.a), second = widest({ $0.b }, rect.b)
   let a = first.extent, b = second.extent
@@ -144,9 +155,9 @@ func productCaptureBox(points: [SIMD3<Double>], floorY: Double, viewer: SIMD3<Do
 }
 
 /// W1.6: the 5 cm bands from `bandStart` up that hold enough of `points` (all above the floor): each one's 2nd-98th
-/// percentile extents along the rectangle's first axis (`a`) and second (`b`) at `angle`, and its middle's world height,
-/// lowest band first.
-typealias ProductCaptureBand = (y: Double, a: (Double, Double), b: (Double, Double))
+/// percentile extents along the rectangle's first axis (`a`) and second (`b`) at `angle`, its middle's world height and
+/// its number from `bandStart` (`k`: two bands are adjacent when their numbers are), lowest band first.
+typealias ProductCaptureBand = (y: Double, a: (Double, Double), b: (Double, Double), k: Int)
 
 func productCaptureBands(_ points: [SIMD3<Double>], floorY: Double, angle: Double) -> [ProductCaptureBand] {
   let l = ProductCaptureMathLimits.self
@@ -163,7 +174,7 @@ func productCaptureBands(_ points: [SIMD3<Double>], floorY: Double, angle: Doubl
     let vs = group.map { $0.x * sin(angle) + $0.z * cos(angle) }.sorted()
     guard let u0 = productCapturePercentile(us, l.lowPercentile), let u1 = productCapturePercentile(us, l.highPercentile),
       let v0 = productCapturePercentile(vs, l.lowPercentile), let v1 = productCapturePercentile(vs, l.highPercentile) else { return nil }
-    return (floorY + l.bandStart + (Double(k) + 0.5) * l.bandHeight, (u0, u1), (v0, v1))
+    return (floorY + l.bandStart + (Double(k) + 0.5) * l.bandHeight, (u0, u1), (v0, v1), k)
   }
 }
 

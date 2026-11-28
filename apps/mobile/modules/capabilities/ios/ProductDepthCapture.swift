@@ -1370,7 +1370,9 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
     }
     if kind != .finished || frames.isEmpty { keepPaused(kind.reason); return }
     var finished = header
-    // §21.3: the box as locked (the frame each still's `productYaw` turns about), never the turned one.
+    // §21.3: the box as locked (the frame each still's `productYaw` turns about), never the turned one. Wave 1 Code Review:
+    // an append session (relocalised into the same world frame) finishes with the finished capture's box as it was
+    // (`header.appendBox`, which `productCaptureManifest` writes for an append), never this session's lock or none.
     finished.box = referenceBox
     finished.boxSource = referenceBox == nil ? nil : header.sizeConfirmed ? "confirmed" : boxSource ?? "depth"
     // §22.3 (W1.1): the world map (when fetched) before the manifest, then the draft goes; owner follow-up (2026-11-28): the
