@@ -1783,3 +1783,58 @@ W1.5 `droppedSides` (`packages/photo-model/src/fit/skeleton.ts`). Nothing paid w
   - **Setup.** A cabinet turned 0/50/180/310°. The back still (labelled `back`) is left out at the gate (`[[2, 'gate']]`), because a bench stands where the cabinet stood. This stands in for device test 4's back view, which shared too little with the first still. The synthetic cabinet's real back still is not dropped: it aligned with the exact `productYaw`, with no `productYaw`, and 60° off.
   - **Results.** `droppedSides` is `['back']` at confidence 0.95 and at exactly 0.9, and `back` is in `unseen`. The key is absent at confidence 0.89 and 0.6, at sharpness 99, for a dropped still labelled `right` (turns 0/60/180/270) or `left` (0/300/180/90) at 0.95 while that side is unseen, and for a dropped still labelled with a side that was measured.
 - **API.** The route returns the run's result object unchanged (`run-skeleton-in-thread.ts`). The OpenAPI describes it only in text, so `apps/api` is unchanged and the api-client check produced no diff.
+
+### 22.5 Wave 2: the face from the front edge, measured first
+
+Who does what, and why:
+- **AI Engineer**: W2.0 and W2.1. The prompt, the strict parsers, the face rule and the paid measurement are the capture
+  AI's code (`packages/photo-model/src/fit/capture-ai.ts`, the experiments, `apps/api/src/product-capture/`).
+- **Mobile App Builder**: W2.2–W2.4. Wording, the guide's visible state and the repeat-face line live in the phone's
+  controller, screen and i18n.
+- **Code Reviewer**: independent review of the wave's diff.
+
+**W2.0 The measurement (owner decision 3; first).** `experiments/oc12/d6-face-eval.ts`:
+- Crops: rebuilt from a capture folder's jpg + mask as the phone does (mask box + 10 %, 768 px long side, the upright turn
+  of `productCaptureUprightTurns`); never committed (the owner's photos); outputs under the git-ignored
+  `oc12-experiments-out/`.
+- "Before": the answers recorded in device test 4 (manifest `face`/`faceConfidence`, diagnostics `ai`); no new call.
+- "After": one guide call per still with the W2.1 prompt on `claude-haiku-5-5`, the same parameters as the route; a new
+  ledger experiment `D6` (cap 0.05 USD), each call reserved before and settled after in the ONE ledger; `--dry-run` sends
+  nothing and prints the request sizes. The API key is read from the environment only; without it the command refuses.
+- Ground truth (from the photos and the depth-derived turn, not from any AI answer; the contract names a side as a person
+  in front of the product facing it):
+
+  | Still | View | Front edge in the upright image | Face |
+  |---|---|---|---|
+  | 1 | front | toward the camera | front |
+  | 2 | side | right | left |
+  | 3 | side | right | left |
+  | 4 | back (three-quarter) | away | back |
+  | 5 | side | left | right |
+  | 6 | side (three-quarter) | left | right |
+  | 7 | side | right | left |
+  | 8 | side | left | right |
+
+- Report: counts before/after per still (6 side views, one run: no percentages), cost and latency per call.
+
+**W2.1 The contract (server + phone together, owner decision 2).** The model no longer says left or right. Guide and
+recognise answer `view` (front | back | side | top | unknown) and `frontEdge` (where the product's front points in the
+upright image: left | right | toward | away | unknown) with `faceConfidence`. Code works out `face` and `faceYawDeg`: front
+→ front 0; back → back 180; side + front edge right → left −90; side + front edge left → right +90; top → top; anything
+else → unknown (no label). The route returns the computed `face`/`faceYawDeg`/`faceConfidence` in the same shape as today,
+so the manifest and the coverage keep their vocabulary; the raw `view`/`frontEdge` ride along for the diagnostics. The
+earlier-stills text summary lists each still's computed face, not the model's words. Strict parsers and fixtures on both
+sides; the comment "+90 the product's right" in `capture-ai.ts` is corrected to the contract's rule.
+
+**W2.2 Whose left (phone).** "Ürünü sola çevir" becomes "Ürünü çevir: önü senin soluna baksın" (and "…sağına baksın");
+the lower-case forms the same. The mapping in `turnLine` stays (it is right by the contract).
+
+**W2.3 A mind at work (phone).** While a guide call is out the line shows "Yapay zekâ bakıyor…"; after it, a closed
+vocabulary line from the computed face and the next missing side: "Gördüğüm: sol yan (%85) · Sırada: sağ yan" (never the
+model's English reason).
+
+**W2.4 This face is done (phone).** A sharp still whose computed face is already covered says "Sol yan zaten var; önü
+senin sağına baksın" (the turn that brings the next missing side).
+
+Acceptance: W2.0's report; parser and face-rule tests (every view × front edge); the phone's lines tested; all suites and
+the iOS build green.
