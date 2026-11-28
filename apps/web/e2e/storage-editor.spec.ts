@@ -600,3 +600,32 @@ test('test feedback 1: opening "Daha fazla seçenek" of Görünüm shows its con
     return d.y + d.height <= f.y + 1;
   }).toBe(true);
 });
+
+test('test feedback 1: the bookcase shows its books from the first render, on creation and after a reload', async ({ page }) => {
+  test.setTimeout(120_000);
+  const fillMeshes = () =>
+    page.evaluate(async () => {
+      const resources = performance.getEntriesByType('resource').map((e) => e.name);
+      const { _roots } = await import(/* @vite-ignore */ resources.find((n) => n.includes('/@react-three_fiber.js'))!);
+      const { scene } = _roots.get(document.querySelector('canvas')).store.getState();
+      let shown = 0;
+      scene.traverse((o: { name?: string; count?: number }) => {
+        if (o.name?.startsWith('storage-fill-')) shown += o.count ?? 0;
+      });
+      return shown;
+    });
+  const { designId } = await setup(page);
+  await openEditor(page, designId);
+  const sheet0 = await startStorage(page, 'bookcase', 1);
+  await sheet0.getByTestId('storage-create').click();
+  await expect(page.getByTestId('storage-sheet').getByTestId('storage-run')).toBeVisible();
+  await expect.poll(fillMeshes).toBeGreaterThan(0);
+  // Save, reload: the books are there again without touching anything.
+  const saved = page.waitForResponse((r) => r.request().method() === 'PUT' && r.url().includes(`/api/v1/designs/${designId}`));
+  await page.keyboard.press('Control+s');
+  expect((await saved).ok()).toBeTruthy();
+  await page.reload();
+  await expect(page.getByTestId('editor')).toBeVisible();
+  await waitForR3f(page);
+  await expect.poll(fillMeshes).toBeGreaterThan(0);
+});

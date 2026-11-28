@@ -197,13 +197,13 @@ export class StorageFill {
     return wanted;
   }
 
+  /** Releases the GPU resources only; the draws stay in `group`, so a fill the dev root disposed and then keeps using (StrictMode re-runs effects) still shows and re-uploads. */
   dispose(): void {
     for (const k of this.kinds.values()) {
       k.geometry.dispose();
       k.mesh.dispose();
     }
     this.materials.forEach((m) => m.dispose());
-    this.group.clear();
   }
 }
 
