@@ -51,7 +51,7 @@ import { applyLook, applyRunParts, isRefusal, lookOfItems, membersOfRun, neighbo
 import type { EditorProduct } from './editor.api';
 import type { EditorState } from './editor.store';
 import type { BayPreset, InteriorEdit, InteriorView } from './storageInterior';
-import { applyCreationPreset, applyPresetWithTopBox, applyRunInterior, applyStorageRun, availablePresets, fitInteriorOf, STORAGE_PRESETS, storageTemplateCandidates, type StorageDraft, type StorageRunPatch } from './storage';
+import { applyCreationPreset, applyPresetWithTopBox, applyRunInterior, applyStorageRun, availablePresets, engineSpan, fitInteriorOf, STORAGE_PRESETS, storageTemplateCandidates, type StorageDraft, type StorageRunPatch } from './storage';
 import {
   KITCHEN_LINE_SLUG,
   STORAGE_LINE_SLUG,
@@ -720,15 +720,22 @@ export function createKitchenSlice(set: SetState, get: () => EditorState, deps: 
     const spec = STORAGE_PRESETS[draft.preset];
     const candidates = storageTemplateCandidates(draft.preset, get().storageCatalog.seedKeys);
     let best: { plan: StoragePlan | StoragePlanRefusal; filled: number } | null = null;
+    const span = engineSpan(draft);
     for (const templates of candidates) {
       const plan = planStorage(
         e.room,
         e.scene,
         e.templates,
-        { preset: spec.preset, templates, picks: draft.picks, ...(draft.height !== undefined ? { height: draft.height } : {}), ...(draft.look ? { look: draft.look } : {}) },
+        { preset: spec.preset, templates, picks: draft.picks, ...(draft.height !== undefined ? { height: draft.height } : {}), ...(draft.look ? { look: draft.look } : {}), ...(span ? { span } : {}) },
         { dims: e.dims, ...(newId ? { newId } : {}), maxRuns: KITCHEN_RUN_LIMIT, maxMembers: KITCHEN_MEMBER_LIMIT },
       );
-      const filled = 'refused' in plan ? -1 : plan.members.filter((m) => m.role === 'main').reduce((sum, m) => sum + m.config.width, 0);
+      // A chosen width that no template of the preset builds: the refusal that names the nearest width to it wins (a candidate with none ranks last).
+      const filled =
+        'refused' in plan
+          ? plan.refused === 'span' && span
+            ? -1 - (plan.nearest === null ? 100 : Math.abs(plan.nearest - span.width))
+            : -1
+          : plan.members.filter((m) => m.role === 'main').reduce((sum, m) => sum + m.config.width, 0);
       if (!best || filled > best.filled) best = { plan, filled };
     }
     if (!best) return { refused: 'unavailable' };

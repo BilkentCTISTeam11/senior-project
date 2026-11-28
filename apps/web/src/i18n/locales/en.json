@@ -5569,7 +5569,27 @@
             "use": "Closed storage below"
           }
         },
-        "topBoxAdded": "A {{cm}} cm top cupboard was added to reach the ceiling."
+        "topBoxAdded": "A {{cm}} cm top cupboard was added to reach the ceiling.",
+        "fitSpan": "{{count}} sections across {{m}} m",
+        "width": {
+          "title": "Width",
+          "wall": "Whole wall",
+          "walls": "All walls",
+          "chosen": "{{cm}} cm",
+          "stepperLabel": "Width of the unit",
+          "dec10": "Decrease the width by 10 cm",
+          "dec1": "Decrease the width by 1 cm",
+          "inc1": "Increase the width by 1 cm",
+          "inc10": "Increase the width by 10 cm",
+          "value": "{{cm}} cm",
+          "free": "{{cm}} cm of the wall stays free",
+          "full": "Covers the whole wall",
+          "alignLabel": "Place on the wall",
+          "left": "Left",
+          "center": "Centre",
+          "right": "Right",
+          "multi": "A corner layout uses all the walls you picked; you can change the width later in the Size tab."
+        }
       },
       "editor": {
         "all": "All",
@@ -5644,7 +5664,9 @@
         "dragging": "Finish the drag in progress first.",
         "wallTooLow": "The ceiling is too low for wall units on this wall.",
         "notDragging": "This change can only be made during a drag.",
-        "cornerChoice": "The chosen corner type does not fit this corner."
+        "cornerChoice": "The chosen corner type does not fit this corner.",
+        "span": "This width cannot be built.",
+        "spanNearest": "This width cannot be built; the nearest is {{cm}} cm."
       },
       "shortWorktop": "The worktop is {{cm}} cm in total; at least 180 cm is recommended for comfortable work.",
       "wallTooLow": "The ceiling is {{cm}} cm; no wall units were placed on this wall.",

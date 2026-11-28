@@ -12,6 +12,8 @@ import {
   resolveStorageInteriorOf,
   storageClearOf,
   storageHeadroom,
+  storageFeasibleWidths,
+  type StorageAlign,
   type StoragePreset,
   type StorageTemplates,
   type TemplateCatalog,
@@ -64,7 +66,44 @@ export interface StorageDraft {
   look?: Partial<Record<StorageLookKind, string>>;
   /** 09m1 (web only, never persisted): the interior the creation flow's step 3 chose, put in every bay of every module; absent = `'standard'` (the template's own). */
   interiorPreset?: CreationPreset;
+  /**
+   * CV3-09w (web only): how much of the picked wall the run covers. `width` in metres, or `'wall'` ("Tüm duvar"); `align` is the side of the wall
+   * as seen from inside facing it. Absent = not decided yet (the creation flow sets the family's standard width when a wall is picked); the engine
+   * reads only a number, only for one wall: two or three walls always fill ("Tüm duvarlar").
+   */
+  span?: StorageSpanChoice;
 }
+
+export interface StorageSpanChoice { width: number | 'wall'; align: StorageAlign }
+
+/** The standard width of a new run per preset (metres): a 3-bölüm wardrobe, a sliding pair of panels, a 2-bölüm bookcase, a TV unit, a 2-bölüm hall unit. Clamped to the wall. */
+export const DEFAULT_SPAN_WIDTH: Readonly<Record<StoragePresetKey, number>> = {
+  'wardrobe-hinged': 2.4,
+  'wardrobe-open': 2.4,
+  'wardrobe-sliding': 2.0,
+  bookcase: 1.8,
+  tv: 1.8,
+  vestiyer: 1.2,
+};
+export const DEFAULT_SPAN_ALIGN: StorageAlign = 'center';
+
+/** The span the engine is asked for: a chosen width on exactly one wall; anything else fills. */
+export const engineSpan = (draft: Pick<StorageDraft, 'span' | 'picks'>): { width: number; align: StorageAlign } | undefined =>
+  draft.picks.length === 1 && draft.span && draft.span.width !== 'wall' ? { width: draft.span.width, align: draft.span.align } : undefined;
+
+/**
+ * The widths (metres, ascending) a run of `key` can be built at on a wall stretch of up to `free` metres: the union over the preset's templates
+ * (a sliding wardrobe's wide template covers what the main one cannot). The width stepper snaps to this list.
+ */
+export function spanWidths(key: StoragePresetKey, templates: TemplateCatalog, seedKeys: Readonly<Record<string, string>>, free: number): number[] {
+  const preset = STORAGE_PRESETS[key].preset;
+  const all = storageTemplateCandidates(key, seedKeys).flatMap((c) => storageFeasibleWidths(templates, preset, c.main, free));
+  return [...new Set(all)].sort((a, b) => a - b);
+}
+
+/** The buildable width nearest to `want` (the larger on a tie), or null when there is none. */
+export const nearestWidth = (widths: readonly number[], want: number): number | null =>
+  widths.reduce<number | null>((best, w) => (best === null || Math.abs(w - want) < Math.abs(best - want) - 1e-9 || (Math.abs(Math.abs(w - want) - Math.abs(best - want)) < 1e-9 && w > best) ? w : best), null);
 
 /** An interior card of the creation flow: the template's own interior, or a bay preset. */
 export type CreationPreset = BayPreset | 'standard';

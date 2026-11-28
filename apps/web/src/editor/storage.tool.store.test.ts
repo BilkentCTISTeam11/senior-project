@@ -4,7 +4,8 @@ import { emptyScene, isStorageModuleType, type PlacedItem } from '@keyif/scene-s
 import { useEditorStore } from './editor.store';
 import { STORAGE_LINE_SLUG } from './kitchen';
 import { applyPreset, interiorViewOf, removeZone, setCount, setKind, type InteriorEdit } from './storageInterior';
-import { creationPresetsFor, STORAGE_PRESET_KEYS, STORAGE_PRESETS, type StorageDraft, type StoragePresetKey } from './storage';
+import { planRefusal } from './kitchen';
+import { creationPresetsFor, DEFAULT_SPAN_WIDTH, engineSpan, nearestWidth, spanWidths, STORAGE_PRESET_KEYS, STORAGE_PRESETS, type StorageDraft, type StoragePresetKey } from './storage';
 import { PERF_RUNS_ROOM } from './three/cabinetTestKit';
 import { STORAGE_LINE_ID, STORAGE_LINE_JSON, storageCatalog, storageProducts, storageProductId } from './three/storageTestKit';
 
@@ -159,6 +160,77 @@ describe('the creation flow\'s interior preset (09m1)', () => {
     expect(s().createStorage(draft('wardrobe-hinged', { interiorPreset: 'longHang' })).ok).toBe(false);
     expect(s().scene!.kitchenRuns ?? []).toEqual([]);
     expect(s().past).toHaveLength(0);
+  });
+});
+
+describe('a chosen width on the wall (09w)', () => {
+  const builtWidth = (plan: ReturnType<typeof s>['previewStorage'] extends (d: never) => infer R ? R : never) => {
+    if ('refused' in plan) throw new Error(`refused ${JSON.stringify(plan)}`);
+    return plan.members.reduce((sum, m) => sum + m.config.width, 0);
+  };
+
+  it('a chosen width covers only that much of the wall; "Tüm duvar" (or no choice) fills it', () => {
+    const whole = s().previewStorage(draft('wardrobe-hinged'));
+    const free = builtWidth(whole);
+    expect(free).toBeGreaterThan(3);
+    expect(builtWidth(s().previewStorage(draft('wardrobe-hinged', { span: { width: 'wall', align: 'left' } })))).toBeCloseTo(free, 3);
+    for (const width of [1.2, 1.8, 2.4]) expect(builtWidth(s().previewStorage(draft('wardrobe-hinged', { span: { width, align: 'center' } })))).toBeCloseTo(width, 3);
+  });
+
+  it('the alignment moves the run along the wall (the ghost and the built run agree)', () => {
+    const inset = (align: 'left' | 'center' | 'right') => {
+      const plan = s().previewStorage(draft('wardrobe-hinged', { span: { width: 1.8, align } }));
+      if ('refused' in plan) throw new Error('refused');
+      return [plan.runs[0]!.fixedEnd, plan.runs[0]!.inset] as const;
+    };
+    const [l, c, r] = [inset('left'), inset('center'), inset('right')];
+    // Three different places on one wall: the distance from the fixed end differs, or the fixed end flips.
+    expect(new Set([l, c, r].map((x) => x.join(':'))).size).toBe(3);
+  });
+
+  it('createStorage builds exactly the previewed width in ONE undo step', () => {
+    const d = draft('bookcase', { span: { width: 1.8, align: 'right' } });
+    const planned = builtWidth(s().previewStorage(d));
+    expect(s().createStorage(d).ok).toBe(true);
+    expect(members().reduce((sum, i) => sum + i.config!.width, 0)).toBeCloseTo(planned, 3);
+    expect(planned).toBeCloseTo(1.8, 3);
+    expect(s().past).toHaveLength(1);
+    expect(s().validation!.issues.filter((i) => i.severity === 'BLOCK')).toEqual([]);
+    s().undo();
+    expect(members()).toEqual([]);
+  });
+
+  it('a width that cannot be built is refused in plain Turkish keys with the nearest width', () => {
+    const plan = s().previewStorage(draft('wardrobe-hinged', { span: { width: 0.3, align: 'center' } }));
+    expect(plan).toEqual({ refused: 'span', nearest: 0.4 });
+    if (!('refused' in plan)) return;
+    expect(planRefusal(plan)).toEqual({ key: 'editor.kitchen.refuse.spanNearest', params: { cm: 40 } });
+    expect(s().createStorage(draft('wardrobe-hinged', { span: { width: 0.3, align: 'center' } })).ok).toBe(false);
+    expect(s().scene!.kitchenRuns ?? []).toHaveLength(0);
+  });
+
+  it('a sliding width between the main template and the wide one is built by whichever template can', () => {
+    const plan = s().previewStorage(draft('wardrobe-sliding', { span: { width: 3.0, align: 'center' } }));
+    expect(builtWidth(plan)).toBeCloseTo(3.0, 3);
+  });
+
+  it('two walls ignore the width (a corner layout fills its walls); engineSpan says so', () => {
+    const picks = [WALL, { wallId: 'w1' }];
+    expect(engineSpan({ picks, span: { width: 1.2, align: 'left' } })).toBeUndefined();
+    expect(engineSpan({ picks: [WALL], span: { width: 'wall', align: 'left' } })).toBeUndefined();
+    expect(engineSpan({ picks: [WALL], span: { width: 1.2, align: 'left' } })).toEqual({ width: 1.2, align: 'left' });
+    expect(s().previewStorage(draft('wardrobe-hinged', { picks, span: { width: 1.2, align: 'left' } }))).toEqual(s().previewStorage(draft('wardrobe-hinged', { picks })));
+  });
+
+  it('every preset has a standard width the wall of this room can take, and the width list snaps to buildable ones', () => {
+    for (const key of STORAGE_PRESET_KEYS) {
+      const plan = s().previewStorage(draft(key, { span: { width: DEFAULT_SPAN_WIDTH[key], align: 'center' } }));
+      expect('refused' in plan).toBe(false);
+    }
+    const widths = spanWidths('wardrobe-sliding', templates, seedKeys, 4);
+    expect(widths[0]).toBe(1.7);
+    expect(nearestWidth(widths, 1.0)).toBe(1.7);
+    expect(nearestWidth([], 1)).toBeNull();
   });
 });
 

@@ -5562,7 +5562,27 @@
             "use": "Altta kapalı dolap"
           }
         },
-        "topBoxAdded": "Tavana kadar için {{cm}} cm üst dolap eklendi."
+        "topBoxAdded": "Tavana kadar için {{cm}} cm üst dolap eklendi.",
+        "fitSpan": "{{m}} m genişliğe {{count}} bölüm",
+        "width": {
+          "title": "Genişlik",
+          "wall": "Tüm duvar",
+          "walls": "Tüm duvarlar",
+          "chosen": "{{cm}} cm",
+          "stepperLabel": "Dolabın genişliği",
+          "dec10": "Genişliği 10 cm azalt",
+          "dec1": "Genişliği 1 cm azalt",
+          "inc1": "Genişliği 1 cm artır",
+          "inc10": "Genişliği 10 cm artır",
+          "value": "{{cm}} cm",
+          "free": "Duvarda {{cm}} cm boş kalır",
+          "full": "Duvarın tamamını kaplar",
+          "alignLabel": "Duvardaki yeri",
+          "left": "Sol",
+          "center": "Orta",
+          "right": "Sağ",
+          "multi": "Köşeli yerleşimde seçtiğin duvarların tamamı kullanılır; genişliği sonra Ölçüler sekmesinden ayarlayabilirsin."
+        }
       },
       "editor": {
         "all": "Tümü",
@@ -5637,7 +5657,9 @@
         "dragging": "Önce süren sürüklemeyi bitir.",
         "wallTooLow": "Tavan çok alçak; bu duvara üst dolap konamıyor.",
         "notDragging": "Bu değişiklik yalnızca sürükleme sırasında yapılabilir.",
-        "cornerChoice": "Seçilen köşe türü bu köşeye uymuyor."
+        "cornerChoice": "Seçilen köşe türü bu köşeye uymuyor.",
+        "span": "Bu genişlikte kurulamıyor.",
+        "spanNearest": "Bu genişlikte kurulamıyor; en yakın {{cm}} cm."
       },
       "shortWorktop": "Tezgâh toplam {{cm}} cm; rahat bir çalışma için en az 180 cm önerilir.",
       "wallTooLow": "Tavan {{cm}} cm; bu duvara üst dolap konmadı.",

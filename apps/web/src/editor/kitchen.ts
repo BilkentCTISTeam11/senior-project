@@ -155,6 +155,8 @@ export function planRefusal(r: RunPlanRefusal | StoragePlanRefusal): RunRefusal 
       return { key: 'editor.kitchen.refuse.config', params: { role: 'role' in r ? r.role : 'storage' } };
     case 'unavailable':
       return { key: 'editor.kitchen.unavailable' };
+    case 'span':
+      return r.nearest === null ? { key: 'editor.kitchen.refuse.span' } : { key: 'editor.kitchen.refuse.spanNearest', params: { cm: Math.round(r.nearest * 100) } };
     case 'nothing':
       return { key: 'editor.kitchen.refuse.nothing' };
     case 'limit.runs':
@@ -181,7 +183,7 @@ export const KITCHEN_REFUSAL_KEYS: readonly string[] = [
   ...['empty', 'tooMany', 'notAdjacent', 'faceMixed', 'hasRun', 'unknownWall'].map((k) => `editor.kitchen.chain.${k}`),
   ...[
     'config', 'overflow', 'occupied', 'opening', 'corner', 'obstacle', 'cornerModule', 'cornerSwap', 'noNeighbour', 'kind', 'otherLine',
-    'noWall', 'block', 'nothing', 'detached', 'notACorner', 'notAllowed', 'dragging', 'wallTooLow', 'notDragging', 'cornerChoice',
+    'noWall', 'block', 'nothing', 'detached', 'notACorner', 'notAllowed', 'dragging', 'wallTooLow', 'notDragging', 'cornerChoice', 'span', 'spanNearest',
   ].map((k) => `editor.kitchen.refuse.${k}`),
 ];
 
