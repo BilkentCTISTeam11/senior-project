@@ -1828,14 +1828,18 @@ earlier-stills text summary lists each still's computed face, not the model's wo
 sides; the comment "+90 the product's right" in `capture-ai.ts` is corrected to the contract's rule.
 
 **W2.2 Whose left (phone).** "Ürünü sola çevir" becomes "Ürünü çevir: önü senin soluna baksın" (and "…sağına baksın");
-the lower-case forms the same. The mapping in `turnLine` stays (it is right by the contract).
+the lower-case forms the same. As built, the action is chosen by the side asked (`turnAction`), which also covers the
+back half and agrees with the contract (review round). The W2.3 lines show only in turn and "İkisi" modes and never
+replace a safety, tracking or "stored" prompt; walk mode is unchanged.
 
 **W2.3 A mind at work (phone).** While a guide call is out the line shows "Yapay zekâ bakıyor…"; after it, a closed
 vocabulary line from the computed face and the next missing side: "Gördüğüm: sol yan (%85) · Sırada: sağ yan" (never the
 model's English reason).
 
 **W2.4 This face is done (phone).** A sharp still whose computed face is already covered says "Sol yan zaten var; önü
-senin sağına baksın" (the turn that brings the next missing side).
+senin soluna baksın" (the turn that brings the next missing side, here the right; review round: the earlier example
+had the direction wrong). Only in turn mode ("İkisi" adds "etrafından dolaş ya da"), only for horizontal sides, only for
+the latest still, and never over a safety or tracking prompt.
 
 Acceptance: W2.0's report; parser and face-rule tests (every view × front edge); the phone's lines tested; all suites and
 the iOS build green.
