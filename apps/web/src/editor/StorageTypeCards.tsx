@@ -15,6 +15,7 @@ export function StorageTypeCards({ value, available, onChange }: { value: Storag
       value={value}
       onChange={onChange}
       testId="storage-type"
+      compact
       cardTestId={(p) => `storage-type-${p}`}
       options={WARDROBE_PRESETS.map((p) => ({
         value: p,

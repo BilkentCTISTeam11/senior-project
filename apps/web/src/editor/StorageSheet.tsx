@@ -16,6 +16,9 @@ import { StorageEditor } from './StorageEditor';
 import { StorageCreateFlow } from './StorageCreateFlow';
 import { useSheetHeightReport } from './useSheetHeightReport';
 
+/** Phone: the creation steps need more than half the screen (two preset cards and the sticky footer); the 3D view keeps the top 30 %. */
+const FLOW_HALF_RATIO = 0.7;
+
 export function StorageSheet({ onClose, onSave }: { onClose: () => void; onSave?: () => Promise<void> }) {
   const { t } = useTranslation();
   const tool = useEditorStore((s) => s.storageTool);
@@ -89,7 +92,7 @@ export function StorageSheet({ onClose, onSave }: { onClose: () => void; onSave?
 
   const live = status !== 'ready' ? (status === 'unavailable' ? t('editor.storage.unavailable') : '') : step === 'flow' ? flowLive : editorLive || note;
   return (
-    <Sheet title={step === 'run' ? t(`editor.storage.run.${spec.family}`) : t('editor.storage.title')} onClose={onClose} modal={false} testId="storage-sheet">
+    <Sheet title={step === 'run' ? t(`editor.storage.run.${spec.family}`) : t('editor.storage.title')} onClose={onClose} modal={false} testId="storage-sheet" halfRatio={step === 'flow' ? FLOW_HALF_RATIO : undefined}>
       <p role="status" aria-live="polite" className="sr-only" data-testid="storage-live">
         {live}
       </p>

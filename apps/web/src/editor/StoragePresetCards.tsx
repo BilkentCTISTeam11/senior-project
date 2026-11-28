@@ -29,6 +29,7 @@ export function CardRadios<T extends string>({
   onChange,
   testId,
   cardTestId,
+  compact = false,
 }: {
   label: string;
   value: T | null;
@@ -36,6 +37,8 @@ export function CardRadios<T extends string>({
   onChange: (value: T) => void;
   testId: string;
   cardTestId: (value: T) => string;
+  /** Phone: a few cards in one row with a shorter picture, so the controls below stay above the sticky footer (step 2's three types). */
+  compact?: boolean;
 }) {
   const buttons = useRef<(HTMLButtonElement | null)[]>([]);
   const checked = options.findIndex((o) => o.value === value && !o.disabled);
@@ -54,7 +57,7 @@ export function CardRadios<T extends string>({
     }
   };
   return (
-    <div role="radiogroup" aria-label={label} data-testid={testId} className="grid grid-cols-2 gap-2 max-[359px]:grid-cols-1">
+    <div role="radiogroup" aria-label={label} data-testid={testId} className={cn('grid grid-cols-2 gap-2 max-[359px]:grid-cols-1', compact && 'max-md:grid-cols-3 max-[359px]:grid-cols-1')}>
       {options.map((o, index) => {
         const on = o.value === value;
         return (
@@ -77,7 +80,7 @@ export function CardRadios<T extends string>({
               PRESS,
             )}
           >
-            <span className="flex h-[120px] w-full items-center justify-center" aria-hidden>
+            <span className={cn('flex h-[120px] w-full items-center justify-center', compact && 'max-md:h-[84px] max-md:[&_svg]:h-[84px] max-md:[&_svg]:w-auto')} aria-hidden>
               {o.picture}
             </span>
             <span className="text-[13px] font-semibold text-ink-950">{o.title}</span>
