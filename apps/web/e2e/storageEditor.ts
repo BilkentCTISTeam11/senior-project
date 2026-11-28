@@ -103,6 +103,11 @@ export interface StorageFlowOptions {
   type?: string;
   /** Height chip at step 2: its name, `null` to keep the flow's own default ("Tavana kadar" when it fits). Default for a wardrobe: "240 cm", the geometry the specs were written on. */
   height?: string | null;
+  /**
+   * CV3-09w: the width choice at step 2. A new run no longer fills its wall by default (the family's standard width, centred), so the specs written on
+   * the whole wall ask for "Tüm duvar" (the default of this helper); `'default'` keeps the flow's own choice, a number (cm) picks that width. Ignored for two or three walls.
+   */
+  width?: 'wall' | 'default' | number;
   /** More edits at step 2. */
   setup?: (sheet: Locator) => Promise<void>;
   /** Interior card at step 3 by name ("Uzun askı"); absent keeps the preselected default. */
@@ -126,6 +131,23 @@ export async function startStorage(page: Page, card: 'wardrobe' | 'bookcase' | '
   if (options.type) await sheet.getByTestId('storage-type').getByRole('radio', { name: options.type }).click();
   const height = options.height === undefined ? (card === 'wardrobe' ? '240 cm' : null) : options.height;
   if (height) await sheet.getByTestId('storage-height').getByRole('radio', { name: height }).click();
+  const width = options.width ?? 'wall';
+  if ([wall].flat().length === 1 && width !== 'default') {
+    const group = sheet.getByTestId('storage-width');
+    if (width === 'wall') await group.getByRole('radio', { name: 'Tüm duvar' }).click();
+    else {
+      const chosen = group.getByRole('radio', { name: /^\d+ cm$/ });
+      if ((await chosen.getAttribute('aria-checked')) !== 'true') await chosen.click();
+      // Steps of 10 cm toward the width, then single centimetres.
+      const value = sheet.getByTestId('storage-width-value');
+      for (let guard = 0; guard < 80; guard++) {
+        const now = Number.parseInt((await value.textContent()) ?? '0', 10);
+        if (now === width) break;
+        await sheet.getByTestId(`storage-width-${now < width ? 'inc' : 'dec'}${Math.abs(width - now) >= 10 ? '10' : '1'}`).click();
+      }
+      await expect(value).toHaveText(`${width} cm`);
+    }
+  }
   await options.setup?.(sheet);
   await sheet.getByTestId('storage-next').click();
   await stepIs(3);

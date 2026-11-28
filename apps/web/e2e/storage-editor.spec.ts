@@ -80,6 +80,9 @@ test('09m1 creation flow: four steps, "Tavana kadar" default, a "Uzun askı" war
   await expect(flow).toHaveAttribute('data-step', '2');
   await expect(sheet.getByTestId('storage-height').getByRole('radio', { name: 'Tavana kadar' })).toBeChecked();
   await expect(sheet.getByTestId('storage-height-now')).toHaveText('Yükseklik: 259 cm');
+  // The width is not the whole wall by default: the standard 240 cm, centred.
+  await expect(sheet.getByTestId('storage-width').getByRole('radio', { name: '240 cm' })).toBeChecked();
+  await expect(sheet.getByTestId('storage-align').getByRole('radio', { name: 'Orta' })).toBeChecked();
   await sheet.getByTestId('storage-next').click();
   // Step 3: the default card is preselected; "Uzun askı".
   await expect(flow).toHaveAttribute('data-step', '3');
@@ -97,7 +100,7 @@ test('09m1 creation flow: four steps, "Tavana kadar" default, a "Uzun askı" war
   await sheet.getByTestId('storage-create').click();
   await expect(sheet.getByTestId('storage-run')).toBeVisible();
   const items = (await storageItems(page)).filter((i) => i.type === 'STORAGE');
-  expect(items).toHaveLength(4);
+  expect(items).toHaveLength(2); // 2.40 m of the 4.0 m wall: two 1.20 m bölüm
   for (const i of items) {
     const interior = i.interior as { bays: { zones: { kind: string }[] }[] };
     expect(interior.bays.every((b) => b.zones.every((z) => z.kind === 'HANG'))).toBe(true);
@@ -106,6 +109,33 @@ test('09m1 creation flow: four steps, "Tavana kadar" default, a "Uzun askı" war
   await store(page, 's.getState().undo()');
   expect(await storageItems(page)).toEqual([]);
   await expect(sheet.getByTestId('storage-flow')).toHaveAttribute('data-step', '1');
+});
+
+test('09w width on the wall: the default covers 240 cm centred; Tüm duvar fills; a chosen width and side are built exactly, in one undo step', async ({ page }) => {
+  test.setTimeout(150_000);
+  const { designId } = await setup(page);
+  await openEditor(page, designId);
+  const sheet = await startStorage(page, 'wardrobe', 1, { width: 'default' });
+  await sheet.getByTestId('storage-create').click();
+  await expect(sheet.getByTestId('storage-run')).toBeVisible();
+  // The bölüm of a run stand side by side, so the covered width is the sum of their widths.
+  const covered = async () => Math.round((await store<number>(page, 'return s.getState().scene.items.filter((i) => i.runId !== undefined).reduce((sum, i) => sum + i.config.width, 0)')) * 100);
+  expect(await storageItems(page)).toHaveLength(2);
+  expect(await covered()).toBe(240);
+  await store(page, 's.getState().undo()');
+  expect(await storageItems(page)).toEqual([]);
+  // A chosen width on the left, then Tüm duvar.
+  const sheet2 = await startStorage(page, 'wardrobe', 1, { width: 180, setup: (s) => s.getByTestId('storage-align').getByRole('radio', { name: 'Sol' }).click() });
+  await sheet2.getByTestId('storage-create').click();
+  await expect(sheet2.getByTestId('storage-run')).toBeVisible();
+  expect(await covered()).toBe(180);
+  expect(await store<number>(page, 'return s.getState().past.length')).toBe(1);
+  await store(page, 's.getState().undo()');
+  expect(await storageItems(page)).toEqual([]);
+  const sheet3 = await startStorage(page, 'wardrobe', 1);
+  await sheet3.getByTestId('storage-create').click();
+  await expect(sheet3.getByTestId('storage-run')).toBeVisible();
+  expect(await covered()).toBe(400);
 });
 
 /** Hub → wardrobe on wall 1 → Oluştur → sheet closed; returns the created items. */
