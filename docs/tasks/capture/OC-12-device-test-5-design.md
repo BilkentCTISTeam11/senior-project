@@ -253,3 +253,35 @@ rivals as ambiguous; if the AI face or the depth front disagree, the phone asks 
 **Gate (t5 still-level replay, before P2):** top credited by still 11 at the latest; bottom credited by still 12; no request asked more
 than twice; done within 12 stills; zero self-requests. P1b on t5: zero accepted stills with a yaw error over 15° (with the taps
 simulated from the depth truth of §1).
+
+## 11. P1 + P1b gate result (t5 still-level replay, code at 9b6fcd67)
+
+Run: `OC12_REPLAY_CAPTURE=<t5 folder> OC12_REPLAY_DIAGNOSTICS=<t5 jsonl> npx jest objectCaptureReplayRun` (apps/mobile; TMPDIR and
+`--cacheDirectory` inside the checkout); report under the git-ignored `oc12-experiments-out/replay/88414af5-…/report-9b6fcd67.md`.
+
+| Criterion (§10) | Recorded stills (3 runs) | Strict run (every recorded still charged to the current request) |
+|---|---|---|
+| top credited by still 11 | PASS (11) | FAIL (dropped after 2 misses at 48°) |
+| bottom credited by still 12 | PASS (12) | FAIL (dropped after 2 misses) |
+| no request asked more than twice | FAIL: top × 8 recorded stills, of them on target × 1 | PASS (max 2) |
+| done within 12 stills | FAIL: done after 13 stills (index 12) | FAIL: ended at 8 stills, top and bottom dropped |
+| zero self-requests | PASS (0) | PASS (0) |
+| P1b: zero accepted stills with yaw error > 15° | PASS (0; 10 of 12 truth stills within 10°; taps simulated) | n/a |
+
+Reading (independent Code Reviewer, 2026-11-28): the two recorded-run failures are artefacts of a still-level replay, not defects of
+the new logic. The replay feeds the stills the vendor took under the old app; the new controller would not have fired stills 1–10
+(they are replayed as presses), and a replay cannot model the vendor answering the new prompts ("biraz yukarı"). §10's "bottom by
+still 12" (0-based, the 13th still) and "done within 12 stills" also contradict each other on t5's fixed order. The P1b PASS is
+close to circular (the modelled host accepts exactly the truth within ±20° of the tap).
+
+Fair still-level versions proposed by the reviewer, for the owner to accept (not substituted here): (a) per request, the shots the
+controller itself charges (auto or on target) ≤ 2 and the ask episodes ≤ 2 (t5: top × 1, bottom × 1: PASS); (b) the controller is done
+at the first still at which the coverage of the stills so far is done with no drops (t5: still 12 both: PASS); the absolute "≤ 12
+stills" and P1b's real measurement move to the P2.5 recorder replay and the device test.
+
+**Status: the gate as written is not passed; P2 has not started.**
+
+Open after the review round: I4 (the failed card's one action does not force walk mode or ask for 4 stills; other reasons have no
+action), I5 deviation (under a prior only the half-turn rival is scored: ±90° rivals would refuse every right tap on a seat-only view),
+no dedicated tests for M3 (late label) and I6 (pre-lock box), native `setDropped` only appends (a re-reachable bottom stays listed),
+the cache-write bound (§22.7, owner).
