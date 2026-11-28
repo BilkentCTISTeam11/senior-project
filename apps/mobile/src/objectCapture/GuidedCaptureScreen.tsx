@@ -26,7 +26,7 @@ import { GUIDE_WAIT_MS, GuidedController, guidedErrorCode, type GuidedStart } fr
 import { SkeletonResultCard } from './SkeletonResultCard';
 import { GlbPreview } from './GlbPreview';
 import { requestSkeleton, SkeletonRequestError, submitCapture } from './skeletonRequest';
-import { runningSkeleton, singleRequest, type SkeletonResult } from './skeletonResult';
+import { failedCard, runningSkeleton, singleRequest, type SkeletonResult } from './skeletonResult';
 import { failureFacts } from './xhrPost';
 
 /**
@@ -149,6 +149,7 @@ export function GuidedCaptureScreen() {
   const [consentBusy, setConsentBusy] = useState(false);
   const [skeleton, setSkeleton] = useState<SkeletonResult | null>(null);
   const [skeletonError, setSkeletonError] = useState<string | null>(null);
+  const [requestFailed, setRequestFailed] = useState(false);
   // Review finding 2: the measurement of the latest capture only. A new capture or a newer measurement makes an older
   // reply stale, and a stale reply is dropped (it never shows under another capture).
   const measurement = useRef(0);
@@ -193,7 +194,7 @@ export function GuidedCaptureScreen() {
     const id = ++measurement.current;
     const current = () => mounted.current && measurement.current === id;
     setSkeleton(runningSkeleton()); setSkeletonError(null); setMeasured(captureId); setModel(null); setPreviewOpen(false); setSubmitLine(null);
-    setMeasuredFacts(null);
+    setMeasuredFacts(null); setRequestFailed(false);
     try {
       const manifest = await readProductDepthManifest(ownerKey, captureId);
       if (!manifest) throw new Error('MANIFEST_INVALID');
@@ -208,7 +209,8 @@ export function GuidedCaptureScreen() {
       const answer = await timed('skeleton', async () => requestSkeleton(labelled, await source(ownerKey, captureId)));
       if (current()) { setSkeleton(answer.result); setModel(answer.model); }
     } catch {
-      if (current()) { setSkeleton(runningSkeleton('failed')); setSkeletonError(t('objectCapture.skeleton.requestFailed')); }
+      // §23 P1.6: the request itself failed (no server answer): its own line, not the card's failed-run sentence.
+      if (current()) { setSkeleton(runningSkeleton('failed')); setRequestFailed(true); setSkeletonError(t('objectCapture.skeleton.requestFailed')); }
     }
   };
 
@@ -399,9 +401,10 @@ export function GuidedCaptureScreen() {
       {photoRoute && <Text testID="guided-other-note" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>
         {t('objectCapture.guided.otherProductNote')}</Text>}
       {skeleton && <SkeletonResultCard result={skeleton} templateId={measuredFacts?.templateId ?? null} frameCount={measuredFacts?.frameCount ?? null}
-        hasModel={model !== null} onPreview={model ? () => setPreviewOpen(true) : undefined}
+        failedReasonShown={!requestFailed} hasModel={model !== null} onPreview={model ? () => setPreviewOpen(true) : undefined}
         onSubmit={skeleton.stage === 'done' && skeleton.templateMatch && measured && !submitting ? () => { void submitMeasured(); } : undefined}
-        onRequest={appendSource && measured && singleRequest(skeleton)?.kind === 'photo' ? () => { void requestPhoto(); } : undefined} />}
+        onRequest={appendSource && measured && (skeleton.stage === 'done' ? singleRequest(skeleton)?.kind === 'photo' : failedCard(skeleton)?.append === true)
+          ? () => { void requestPhoto(); } : undefined} />}
       {previewOpen && model && <Card testID="skeleton-preview-view" style={{ gap: spacing[3], alignItems: 'center' }}>
         <GlbPreview glb={model} />
         <Button testID="skeleton-preview-close" size="sm" variant="secondary" onPress={() => setPreviewOpen(false)}>{t('objectCapture.skeleton.previewView.close')}</Button>

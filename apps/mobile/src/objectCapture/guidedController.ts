@@ -2,11 +2,12 @@ import {
   aiReasonForLog, aiTurnedOff, captureAiErrorCode, type AiFace, type AiImage, type AiTemplate, type CaptureAiReply, type GuideAnswer, type RecogniseAnswer,
 } from './captureAi';
 import {
-  AI_FACE_MIN_CONFIDENCE, coverage, HORIZONTAL_SIDES, nextRequest, notShotTargetsOf, poseFromPosition, poseFromTransform, requestStep, sameRequest, stillCounts, stillLabel,
-  type Coverage, type CoverageRequest, type CoverageStill, type StillLabel,
+  AI_FACE_MIN_CONFIDENCE, coverage, floorClampedTarget, HORIZONTAL_SIDES, nextRequest, notShotTargetsOf, phoneFace, poseFromPosition, poseFromTransform,
+  requestStep, sameRequest, sidesOfStill, stillCounts, stillLabel, type Coverage, type CoverageRequest, type CoverageStill, type StillLabel,
 } from './coverage';
 import {
-  PRODUCT_CAPTURE_TEMPLATES, type ProductCaptureFrameLabel, type ProductCaptureSide, type ProductCaptureSize, type ProductCaptureTemplateId,
+  PRODUCT_CAPTURE_TEMPLATES, type ProductCaptureFace, type ProductCaptureFrameLabel, type ProductCaptureSide, type ProductCaptureSize,
+  type ProductCaptureTemplateId,
 } from './depthCapture';
 import {
   DIRECTION_PROMPTS, guide, latchOf, NO_LATCH, NO_PROMPT, parseSignals, promptFor, shutter, SHUTTER_START, steadyPrompt, TARGET_FALLBACK_MS,
@@ -14,7 +15,7 @@ import {
 } from './guidance';
 import { failureFacts } from './xhrPost';
 import type { DialSide, DialState, DiagnosticsValue, GuidedAction, GuidedActionDetail, GuidedChoice, GuidedStill, StillTurn } from './guidedCapture';
-import { templateRoles, type ShotStep } from './shotPlan';
+import { stepDistance, templateRoles, type ShotStep } from './shotPlan';
 
 /**
  * OC-12 §20 (capture flow v2, docs/tasks/capture/OC-12-measured-skeleton.md §20.1-20.2): the JS side of a live guided
@@ -76,7 +77,7 @@ export type GuidedControllerDeps = {
   aiImage?(index: number): Promise<AiImage>;
   /** §21: the start choice into the host, and a stored still's label into its manifest frame. */
   setTurnMode?(mode: TurnMode): Promise<boolean>;
-  setFrameLabel?(index: number, face: AiFace, confidence: number | null): Promise<boolean>;
+  setFrameLabel?(index: number, face: ProductCaptureFace, confidence: number | null): Promise<boolean>;
   recognise?(images: AiImage[], hints: Record<string, string>, confirmedSize: ProductCaptureSize | null): Promise<CaptureAiReply<RecogniseAnswer>>;
   guideAi?(image: AiImage, coverage: { sidesSeen: ProductCaptureSide[]; partsSeen: string[] }, parts: string[], product: string | null): Promise<CaptureAiReply<GuideAnswer>>;
 };
@@ -153,6 +154,16 @@ export const GUIDE_WAIT_MS = 4000;
 export const MAX_GUIDE_FAILURES = 2;
 /** OC-12 §22.5 W2.3: the line on what the AI saw (or W2.4, that the face is done) stays this long after its answer (ms). */
 export const AI_SEEN_LINE_MS = 3000;
+/**
+ * OC-12 §23 P1.4: a view pose within this angle (degrees, between the directions from the box centre) and this distance
+ * difference (m) of an earlier still that counts is not new: the auto-shutter does not fire there (a press still does).
+ */
+export const NOVELTY_ANGLE_DEG = 15;
+export const NOVELTY_DISTANCE_M = 0.1;
+/** P1.4: a request shot this many times without adding coverage is dropped ("Bu açıyı alamadık…") and not asked again. */
+export const MAX_REQUEST_SHOTS = 2;
+/** P1.4: the line that a request was dropped stays this long (ms). */
+export const DROPPED_LINE_MS = 3000;
 
 type HorizontalSide = (typeof HORIZONTAL_SIDES)[number];
 const isHorizontal = (side: string | null): side is HorizontalSide => side !== null && (HORIZONTAL_SIDES as readonly string[]).includes(side);
@@ -182,7 +193,7 @@ export function turnAction(side: string | null, prompt: 'left' | 'right'): TurnA
  * §22.5 W2.3/W2.4 (wave 2 review, I2): the lines the AI's lines never replace: the shutter's own (a still being taken,
  * stored, failed, blurred, shot from here), the measure lines and the size question, and the safety and tracking prompts.
  */
-const AI_LINE_BLOCKED: ReadonlySet<string> = new Set(['capturing', 'stored', 'still_failed', 'blurred', 'shoot_here', 'measure', 'size_check',
+const AI_LINE_BLOCKED: ReadonlySet<string> = new Set(['capturing', 'stored', 'still_failed', 'blurred', 'shoot_here', 'dropped', 'measure', 'size_check',
   'tracking', 'slow_down', 'more_light', 'find_floor', 'pick_product', 'find_product']);
 
 const OPENING: readonly CoverageRequest[] = [{ side: 'front' }, { opening: 'three_quarter' }];
@@ -195,6 +206,8 @@ type Still = CoverageStill & {
   transform: number[] | null; hasMask: boolean; request?: CoverageRequest | null; turn?: StillTurn | null; written?: string;
   /** Flow v3 review (finding 3): a resumed still of an earlier turn epoch: never posed against this session's lock. */
   earlierEpoch?: boolean;
+  /** §23 P1.4: whether this still's shot was counted against its request yet (once its guidance call settled). */
+  evaluated?: boolean;
 };
 
 /** Flow v3 review (finding 9): a still's label as its manifest frame keeps it. */
@@ -213,6 +226,24 @@ export const DIAL_SIDES: readonly DialSide[] = ['front', 'right', 'back', 'left'
 /** The label as its manifest frame keeps it (a change is written again). */
 function labelKey(label: { face: AiFace; confidence: number | null }): string {
   return `${label.face}:${label.confidence ?? ''}`;
+}
+
+/**
+ * OC-12 §23 P1.7: the face a manifest frame (and the native host's word lists) can take: the manifest has no bottom yet, so
+ * a bottom label is written as `unknown` without a confidence (the coverage still counts the bottom).
+ */
+export function manifestFace(label: { face: AiFace; confidence: number | null }): { face: ProductCaptureFace; confidence: number | null } {
+  return label.face === 'bottom' ? { face: 'unknown', confidence: null } : { face: label.face, confidence: label.confidence };
+}
+
+/** §23 P1.4: the angle (degrees) between two poses' directions from the box centre. */
+function poseAngle(a: { azimuth: number; elevation: number }, b: { azimuth: number; elevation: number }): number {
+  const r = Math.PI / 180;
+  const dir = (p: { azimuth: number; elevation: number }) => [Math.sin(p.azimuth * r) * Math.cos(p.elevation * r), Math.sin(p.elevation * r),
+    Math.cos(p.azimuth * r) * Math.cos(p.elevation * r)];
+  const [u, v] = [dir(a), dir(b)];
+  const dot = u[0]! * v[0]! + u[1]! * v[1]! + u[2]! * v[2]!;
+  return (Math.acos(Math.max(-1, Math.min(1, dot))) * 180) / Math.PI;
 }
 
 export class GuidedController {
@@ -254,8 +285,11 @@ export class GuidedController {
   private latchKey = '';
   private directedMs = 0;
   private lastTick: number | null = null;
-  private fallbackShot = false;
+  /** §23 P1.4: requests shot once without adding coverage (asked once more, after the fresh ones) and dropped ones. */
   private tried: CoverageRequest[] = [];
+  private dropped: CoverageRequest[] = [];
+  private readonly misses = new Map<string, number>();
+  private droppedUntil = 0;
   private retake = false;
   private fromAi = false;
   private signals: CaptureSignals | null = null;
@@ -288,7 +322,7 @@ export class GuidedController {
       return { index: s.index, role: s.role, sharpness: s.sharpness, maskInside: s.mask, pose: null, measuredSize: null,
         transform: earlierEpoch ? null : s.transform, hasMask: s.mask, earlierEpoch, aiFace: ai,
         storedFace: earlierEpoch && !ai && s.face && s.face !== 'unknown' ? s.face : null,
-        ...(earlierEpoch ? { azimuthKnown: false } : {}),
+        ...(earlierEpoch ? { azimuthKnown: false } : {}), evaluated: true,
         written: s.face ? labelKey({ face: s.face, confidence: s.faceConfidence ?? null }) : undefined };
     });
     // Flow v3 review (finding 7): the draft's start choice stands; a capture with stills is past the choice.
@@ -297,7 +331,7 @@ export class GuidedController {
     // A resumed capture past its opening goes on from its coverage.
     const views = this.stills.filter((s) => s.role === 'view' && stillCounts(s)).length;
     this.openingDone = Math.min(OPENING.length, views);
-    this.request = this.ruleNext();
+    this.request = this.ruleNext() ?? { side: 'front' };
   }
 
   get phase(): ControllerPhase { return this.phaseValue; }
@@ -354,8 +388,18 @@ export class GuidedController {
 
   private coverageOf(stills: readonly Still[]): Coverage {
     return coverage(stills, { againstWall: this.start.againstWall, bottomVisible: this.start.bottomVisible, sizeConfirmed: this.sizeConfirmed,
-      templateId: this.templateConfirmed ? this.templateId : null, parts: this.templateConfirmed ? this.parts : [], skippedSides: this.skippedSides,
-      skippedParts: this.skippedParts, aiOff: this.aiOff, aiPending: this.pendingGuide?.still.index ?? null });
+      templateId: this.templateConfirmed ? this.templateId : null, parts: this.templateConfirmed ? this.parts : [],
+      // §23 P1.4: a dropped request is no longer required (the server estimates it), but it is not labelled "not shot".
+      skippedSides: [...this.skippedSides, ...this.droppedSides()], skippedParts: [...this.skippedParts, ...this.droppedParts()],
+      aiOff: this.aiOff, aiPending: this.pendingGuide?.still.index ?? null });
+  }
+
+  private droppedSides(): ProductCaptureSide[] {
+    return this.dropped.flatMap((r) => ('side' in r && !this.skippedSides.includes(r.side) ? [r.side] : []));
+  }
+
+  private droppedParts(): string[] {
+    return this.dropped.flatMap((r) => ('part' in r && !this.skippedParts.includes(r.part) ? [r.part] : []));
   }
 
   // MARK: - Lines
@@ -386,11 +430,13 @@ export class GuidedController {
    * The line for a step and prompt: why the step is asked, then what to do. The shutter's own lines (capturing, stored,
    * a blurred or failed still) say all there is to say and have no reason clause (it would name the next target).
    */
-  line(step: ShotStep | null, prompt: PromptKey | 'complete' | 'still_failed' | 'press_shutter' | 'blurred' | 'shoot_here', code = ''): string {
+  line(step: ShotStep | null, prompt: PromptKey | 'complete' | 'still_failed' | 'press_shutter' | 'blurred' | 'shoot_here' | 'dropped', code = ''): string {
     const { t } = this.deps;
     if (!step && prompt === 'still_failed') return t('objectCapture.guided.prompts.still_failed', { code });
     if (!step || prompt === 'complete') return t('objectCapture.guided.prompts.complete');
     if (prompt === 'measure') return t('objectCapture.guided.prompts.measure');
+    // §23 P1.4: a dropped request says so in one sentence of its own (no reason clause: it would name the next target).
+    if (prompt === 'dropped') return t('objectCapture.guided.prompts.dropped');
     const text = t(`objectCapture.guided.prompts.${prompt}`, { code });
     if (prompt === 'capturing' || prompt === 'stored' || prompt === 'blurred' || prompt === 'still_failed') return text.charAt(0).toLocaleUpperCase(t('objectCapture.guided.why.locale')) + text.slice(1);
     const turned = this.turnLine(step, prompt);
@@ -421,10 +467,12 @@ export class GuidedController {
     return t('objectCapture.guided.turn.bothLine', { reason, action: t(`objectCapture.guided.turn.lower.${action}`) });
   }
 
+  /**
+   * OC-12 §23 P1.6: no numbers to the vendor: the progress line under the guidance is empty (it carried "x/24 kare, y/5 yüz";
+   * the dial at its end shows the sides seen and missing).
+   */
   private progressLine(): string {
-    const cov = this.coverage;
-    return this.deps.t('objectCapture.guided.coverageProgress', { count: cov.stills, max: 24, seen: cov.requiredSides.length - cov.missingSides.length,
-      required: cov.requiredSides.length });
+    return '';
   }
 
   /** The line of a phase that is not shooting, with its choice buttons. */
@@ -554,7 +602,7 @@ export class GuidedController {
     // The box is the host's: none while it is not found (after a retry, a tap or "Yeniden ölç"), so no still is posed
     // against an old one.
     this.box = signals.box;
-    if (this.box) this.fillPoses();
+    if (this.box) { this.fillPoses(); this.dropUnreachableBottom(this.box); }
     // A resumed draft past its opening without a confirmed template is named as soon as the capture runs.
     if (this.phaseValue === 'shooting' && !this.templateConfirmed && this.openingDone >= OPENING.length && this.countingViews() >= 2) {
       this.startRecognise();
@@ -566,7 +614,8 @@ export class GuidedController {
     const step = requestStep(this.request);
     const key = JSON.stringify(this.request);
     if (key !== this.latchKey) this.resetDirection(key);
-    let guidance = guide(step, signals, this.sizeAccepted, { latch: this.latch });
+    const azimuthKnown = this.liveAzimuthKnown();
+    let guidance = guide(step, signals, this.sizeAccepted, { latch: this.latch, azimuthKnown });
     // The shutter waits while the guidance call is out (its answer may change the next view), and after a failed still.
     const waiting = this.pendingGuide !== null && now < this.pendingGuide.until;
     // The 20 s count runs only while the vendor is being directed to this target (tracking, light, a box, no measure
@@ -576,11 +625,13 @@ export class GuidedController {
     if (directed && this.lastTick !== null) this.directedMs += Math.min(MAX_TICK_MS, Math.max(0, now - this.lastTick));
     this.lastTick = now;
     const fallback = this.directedMs >= TARGET_FALLBACK_MS;
-    if (fallback) guidance = guide(step, signals, this.sizeAccepted, { latch: this.latch, waivePose: true });
+    if (fallback) guidance = guide(step, signals, this.sizeAccepted, { latch: this.latch, waivePose: true, azimuthKnown });
     this.latch = latchOf(guidance, step);
-    const next = shutter(this.state, { type: 'signals', ready: guidance.ready && !this.autoDisarmed && !waiting, now });
+    // §23 P1.4: a pose an earlier still already shows does not fire the auto-shutter (nor the 20 s fallback); a press does.
+    const novel = this.novel(step, signals.pose, azimuthKnown);
+    const next = shutter(this.state, { type: 'signals', ready: guidance.ready && novel && !this.autoDisarmed && !waiting, now });
     this.state = next.state;
-    if (next.fire) { this.fallbackShot = fallback; this.fire(step, next.fire.auto); }
+    if (next.fire) this.fire(step, next.fire.auto);
     this.lastPrompt = guidance.prompt;
     if (this.failure && now < this.failure.until && this.state.phase !== 'capturing') {
       this.logPrompt(step.id, 'still_failed', guidance);
@@ -588,9 +639,10 @@ export class GuidedController {
       return;
     }
     const prompt = promptFor(guidance, this.state);
-    let shown: PromptKey | 'press_shutter' | 'blurred' | 'shoot_here' = this.autoDisarmed && prompt === 'hold' && guidance.ready ? 'press_shutter' : prompt;
-    // Device test 2: past 20 s the target is shot from where the camera is.
-    if (fallback && (shown === 'hold' || shown === 'press_shutter')) shown = 'shoot_here';
+    let shown: PromptKey | 'press_shutter' | 'blurred' | 'shoot_here' = (this.autoDisarmed || !novel) && prompt === 'hold' && guidance.ready
+      ? 'press_shutter' : prompt;
+    // Device test 2: past 20 s the target is shot from where the camera is (§23 P1.4: not at a pose already shot).
+    if (fallback && novel && (shown === 'hold' || shown === 'press_shutter')) shown = 'shoot_here';
     if (now < this.blurredUntil && this.state.phase !== 'capturing' && this.state.phase !== 'stored' && prompt !== 'measure') shown = 'blurred';
     // Device test 2: a direction stays at least 1.5 s before another direction replaces it.
     if (DIRECTION_PROMPTS.has(shown as PromptKey) || (this.shown.prompt !== null && DIRECTION_PROMPTS.has(this.shown.prompt))) {
@@ -599,6 +651,13 @@ export class GuidedController {
     } else this.shown = NO_PROMPT;
     // §22.5 W2.3/W2.4: the AI's own lines, checked against the line that would show (no new prompt key for the
     // diagnostics: the native list would drop the line).
+    // §23 P1.4: a request just dropped says so for DROPPED_LINE_MS (after the shutter's own lines; the diagnostics keep the
+    // guidance's key: the native list has no word for it).
+    if (now < this.droppedUntil && this.state.phase !== 'capturing' && this.state.phase !== 'stored' && !AI_LINE_BLOCKED.has(shown)) {
+      this.logPrompt(step.id, shown, guidance);
+      this.send(this.line(step, 'dropped'));
+      return;
+    }
     const aiText = this.aiText(now, shown, waiting);
     if (aiText !== null) { this.send(aiText); return; }
     this.logPrompt(step.id, shown, guidance);
@@ -671,10 +730,12 @@ export class GuidedController {
     const key = labelKey(label);
     if (still.written === key) return;
     still.written = key;
-    this.decided.set(still.index, { index: still.index, face: label.face, faceConfidence: label.confidence });
-    void (this.deps.setFrameLabel?.(still.index, label.face, label.confidence) ?? Promise.resolve(false)).catch(() => false);
-    this.deps.log?.({ event: 'label', frame: still.index, face: label.face, labelSource: label.source,
-      ...(label.confidence !== null ? { faceConfidence: round(label.confidence, 3) } : {}) });
+    // §23 P1.7: the manifest and the native word lists have no bottom: it is written (and logged) as unknown.
+    const frame = manifestFace(label);
+    this.decided.set(still.index, { index: still.index, face: frame.face, faceConfidence: frame.confidence });
+    void (this.deps.setFrameLabel?.(still.index, frame.face, frame.confidence) ?? Promise.resolve(false)).catch(() => false);
+    this.deps.log?.({ event: 'label', frame: still.index, face: frame.face, labelSource: label.source,
+      ...(frame.confidence !== null ? { faceConfidence: round(frame.confidence, 3) } : {}) });
   }
 
   /**
@@ -689,6 +750,63 @@ export class GuidedController {
     for (const still of this.stills) {
       still.measuredSize = null;
       if (still.pose === null) still.transform = null;
+    }
+  }
+
+  /**
+   * §23 P1.1: whether the live pose's azimuth is known, as `stillBox` decides it for a still without its own alignment:
+   * walking (or no turn tracked) yes; an ambiguous live turn under "İkisi" yes (the walk assumption); else not when lost.
+   */
+  private liveAzimuthKnown(): boolean {
+    const tracking = this.turnModeValue !== 'walk' && this.lockedBox !== null && this.liveTurn !== null;
+    if (!tracking) return true;
+    if (this.liveTurn!.ambiguous === true && this.turnModeValue === 'both') return true;
+    return !this.liveTurn!.lost;
+  }
+
+  /**
+   * §23 P1.4: whether a view pose is new: not within NOVELTY_ANGLE_DEG and NOVELTY_DISTANCE_M of an earlier view still
+   * that counts (a blurred still never blocks its retake). Poses are compared in the product frame and only when both
+   * azimuths are known; with the live azimuth unknown the phone cannot tell, and the pose counts as new (the drop rule
+   * bounds the repeats). A close-up is always new.
+   */
+  private novel(step: ShotStep, pose: CaptureSignals['pose'], azimuthKnown: boolean): boolean {
+    if (step.role !== 'view' || !pose || !azimuthKnown) return true;
+    return !this.stills.some((s) => s.role === 'view' && stillCounts(s) && s.pose !== null && s.azimuthKnown !== false && !s.earlierEpoch
+      && Math.abs(s.pose.distance - pose.distance) <= NOVELTY_DISTANCE_M && poseAngle(s.pose, pose) <= NOVELTY_ANGLE_DEG);
+  }
+
+  /** §23 P1.3: a required bottom no pose can reach (a box centre too low to shoot from under it) is dropped, never asked. */
+  private dropUnreachableBottom(box: SignalBox): void {
+    if (!this.start.bottomVisible || this.dropped.some((r) => sameRequest(r, { side: 'bottom' }))) return;
+    const step = requestStep({ side: 'bottom' });
+    if (floorClampedTarget(step.elevation!, stepDistance(step, box.size)!, box.centre[1] - box.floorY) !== null) return;
+    this.dropped = [...this.dropped, { side: 'bottom' }];
+    if (sameRequest(this.request, { side: 'bottom' }) && this.phaseValue === 'shooting' && this.pendingGuide === null) this.advance();
+  }
+
+  /**
+   * §23 P1.4: every settled still of this run counts once against the request it was shot for (by the auto-shutter, the
+   * 20 s fallback or a press): a still that counts and leaves its missing side or part missing is a miss. The first miss
+   * puts the request after the fresh ones (`tried`); MAX_REQUEST_SHOTS misses drop it, with its line, so no request is
+   * asked a third time. A blurred still is a retake, not a miss.
+   */
+  private countShots(cov: Coverage): void {
+    for (const still of this.stills) {
+      if (still.evaluated) continue;
+      still.evaluated = true;
+      const request = still.request;
+      if (!request || 'opening' in request || !stillCounts(still)) continue;
+      const missing = 'side' in request ? cov.missingSides.includes(request.side) : cov.missingParts.includes(request.part);
+      if (!missing) continue;
+      if (!this.tried.some((t) => sameRequest(t, request))) this.tried = [...this.tried, request];
+      const key = JSON.stringify(request);
+      const misses = (this.misses.get(key) ?? 0) + 1;
+      this.misses.set(key, misses);
+      if (misses >= MAX_REQUEST_SHOTS && !this.dropped.some((d) => sameRequest(d, request))) {
+        this.dropped = [...this.dropped, request];
+        this.droppedUntil = this.deps.now() + DROPPED_LINE_MS;
+      }
     }
   }
 
@@ -722,7 +840,6 @@ export class GuidedController {
       // The vendor's own press answers the failed still: its line goes and the auto-shutter is armed again.
       this.failure = null;
       this.autoDisarmed = false;
-      this.fallbackShot = this.directedMs >= TARGET_FALLBACK_MS;
       this.fire(requestStep(this.request), false);
     }
   }
@@ -833,9 +950,8 @@ export class GuidedController {
     // §21.2: the still is labelled at once (the phone's estimate; the AI's face replaces it when it comes).
     this.writeLabel(still);
     this.storedThisRun += 1;
-    // Device test 2: a still shot "from here" after the 20 s: its request goes after the others while still missing.
-    if (this.fallbackShot && !this.tried.some((t) => sameRequest(t, request))) this.tried = [...this.tried, request];
-    this.fallbackShot = false;
+    // §23 P1.4: the opening's stills are never counted against a request (the opening has its own rule).
+    if (!this.templateConfirmed) still.evaluated = true;
     // The next target (or this one again after a still that did not count) is directed afresh.
     this.resetDirection('');
     const counts = stillCounts(still);
@@ -860,15 +976,19 @@ export class GuidedController {
     this.advance(still);
   }
 
-  /** The rules' next request (the opening first, while the template is not confirmed). */
-  private ruleNext(last: Still | null = null): CoverageRequest {
+  /**
+   * The rules' next request (the opening first, while the template is not confirmed). Null when nothing is left to ask
+   * (the stop rule holds, or §23 P1.4 every missing side and part was dropped).
+   */
+  private ruleNext(last: Still | null = null): CoverageRequest | null {
     if (!this.templateConfirmed && this.openingDone < OPENING.length) {
       if (last && !stillCounts(last)) return this.request;
       const next = OPENING[this.openingDone]!;
       if ('side' in next && this.skippedSides.includes(next.side)) return OPENING[1]!;
       return next;
     }
-    return nextRequest(this.coverage, { azimuth: this.signals?.pose?.azimuth ?? null, last, lastRequest: this.request, tried: this.tried }) ?? { side: 'front' };
+    return nextRequest(this.coverage, { azimuth: this.signals?.pose?.azimuth ?? null, last, lastRequest: this.request, tried: this.tried,
+      dropped: this.dropped });
   }
 
   /**
@@ -876,14 +996,23 @@ export class GuidedController {
    * next request. While a guidance answer is out neither ends the capture: it may judge the still blurred.
    */
   private advance(last: Still | null = null, next: CoverageRequest | null = null): void {
+    const waiting = this.pendingGuide !== null;
+    // §23 P1.4: the stills settled now count against their requests (a dropped request leaves the required ones).
+    if (!waiting && this.templateConfirmed) this.countShots(this.coverage);
     const cov = this.coverage;
     this.deps.onProgress?.(cov);
-    const waiting = this.pendingGuide !== null;
     if (!waiting && cov.capped) { this.finish(cov, true); return; }
     // An appended capture (one more still) never ends before a new still is stored.
     if (!waiting && this.templateConfirmed && cov.done && this.storedThisRun > 0) { this.finish(cov, false); return; }
-    this.request = next ?? this.ruleNext(last);
-    this.fromAi = next !== null;
+    // The AI's advice only while the request it names is still one to ask (P1.5: not dropped since).
+    const advice = next !== null && !this.dropped.some((d) => sameRequest(d, next)) ? next : null;
+    const rules = advice ?? this.ruleNext(last);
+    if (rules === null) {
+      // Nothing left to ask: a done capture waits for its new still (an append), else (everything dropped) it ends.
+      if (!cov.done && !waiting && this.templateConfirmed) { this.finish(cov, cov.missingSides.length > 0); return; }
+      if (cov.done) this.request = { side: 'front' };
+    } else this.request = rules;
+    this.fromAi = advice !== null;
     // The last still did not count and its own request is asked again.
     this.retake = last !== null && !stillCounts(last) && !!last.request && sameRequest(last.request, this.request);
   }
@@ -916,11 +1045,12 @@ export class GuidedController {
         fields.template = answer.template as AiTemplate;
         if (answer.parts.length > 0) fields.parts = answer.parts.join(',');
         fields.confidence = round(answer.confidence, 3);
-        fields.faces = answer.faces.map((f) => f.face).join(',');
+        // §23 P1.7: the native word lists have no bottom: it is logged as unknown (as its frame label).
+        fields.faces = answer.faces.map((f) => manifestFace({ face: f.face, confidence: null }).face).join(',');
         fields.faceConfidences = answer.faces.map((f) => String(round(f.faceConfidence, 3))).join(',');
       } else {
         if (answer.partsSeen.length > 0) fields.parts = answer.partsSeen.join(',');
-        fields.face = answer.face;
+        fields.face = manifestFace({ face: answer.face, confidence: null }).face;
         fields.faceYaw = round(answer.faceYawDeg, 1);
         fields.faceConfidence = round(answer.faceConfidence, 3);
       }
@@ -985,9 +1115,9 @@ export class GuidedController {
     // The rules' next request stands until the AI answers in time; the end waits for the answer (advance).
     // §22.5 W2.3 (wave 2 review, I2): "Yapay zekâ bakıyor…" comes with the next signals after "Kaydedildi", never over it.
     this.advance(still);
-    const cov = this.coverage;
+    const snapshot = this.guideSnapshot(still);
     void this.track(aiImage!(still.index)
-      .then((image) => guideAi!(image, { sidesSeen: cov.sidesSeen, partsSeen: cov.partsSeen }, this.parts, this.answer?.product ?? null)))
+      .then((image) => guideAi!(image, snapshot, this.parts, this.answer?.product ?? null)))
       .then((reply) => {
         this.logAi('guide', started, reply);
         this.guideFailures = 0;
@@ -1005,7 +1135,7 @@ export class GuidedController {
         if (reply.answer.blurred) this.blurredUntil = this.deps.now() + BLURRED_LINE_MS;
         // §22.5 W2.4: the sides the other stills show, before this still's answer counts.
         const others = this.coverageOf(this.stills.filter((s) => s !== still)).sidesSeen;
-        this.advance(still, reply.answer.blurred ? request : this.aiNext(reply.answer));
+        this.advance(still, reply.answer.blurred ? request : this.aiNext(reply.answer, still));
         // §22.5 W2.3: an answer in time (not blurred: that line stands) says what it saw and what comes next, with the next
         // signals (aiText decides whether it may show). Wave 2 review (M2): only about the latest still; after a manual
         // press while the call was out, the line would describe an older still.
@@ -1059,7 +1189,8 @@ export class GuidedController {
     const next = 'side' in request ? t(`objectCapture.guided.ai.next.${request.side}`)
       : 'part' in request ? t('objectCapture.guided.ai.next.part', { part: t(`objectCapture.guided.roles.${request.part}`) })
         : t('objectCapture.guided.ai.next.three_quarter');
-    return sure ? t('objectCapture.guided.ai.seen', { face: t(`objectCapture.guided.ai.faces.${answer.face}`), percent: Math.round(answer.faceConfidence * 100), next })
+    // §23 P1.6: the face only, never its confidence as a number.
+    return sure ? t('objectCapture.guided.ai.seen', { face: t(`objectCapture.guided.ai.faces.${answer.face}`), next })
       : t('objectCapture.guided.ai.unsure', { next });
   }
 
@@ -1087,12 +1218,34 @@ export class GuidedController {
     if (this.phaseValue === 'shooting') this.advance(pending.still);
   }
 
-  /** The AI's next request when it is one the capture still needs (a required side not seen, a named part not seen); else null (the rules'). */
-  private aiNext(answer: GuideAnswer): CoverageRequest | null {
+  /**
+   * §23 P1.5: the coverage sent with a still's guidance call: the sides seen so far with this still's own (its phone label,
+   * and what the geometry credits it with), so the AI is never asked about the side it is looking at as missing.
+   */
+  private guideSnapshot(still: Still): { sidesSeen: ProductCaptureSide[]; partsSeen: string[] } {
+    const cov = this.coverage;
+    const own = new Set<ProductCaptureSide>([...cov.sidesSeen, ...sidesOfStill(still, this.start.bottomVisible)]);
+    const phone = phoneFace(still);
+    if (phone) own.add(phone);
+    const order: readonly ProductCaptureSide[] = ['front', 'right', 'back', 'left', 'top', 'bottom'];
+    return { sidesSeen: order.filter((side) => own.has(side)), partsSeen: [...cov.partsSeen] };
+  }
+
+  /**
+   * §23 P1.5: the AI's `next` is advice, not the queue (the queue is the phone's coverage): it is taken only when it names
+   * a required side or part still missing that was not dropped, and never a side this still was just labelled with (the
+   * AI's face or the phone's); else null (the rules').
+   */
+  private aiNext(answer: GuideAnswer, still: Still): CoverageRequest | null {
     const cov = this.coverage;
     const next = answer.next;
     if (!next) return null;
-    if ('side' in next) return cov.missingSides.includes(next.side) ? { side: next.side } : null;
-    return cov.missingParts.includes(next.part) ? { part: next.part } : null;
+    const request: CoverageRequest = 'side' in next ? { side: next.side } : { part: next.part };
+    if (this.dropped.some((d) => sameRequest(d, request))) return null;
+    if ('side' in next) {
+      const labelled = next.side === answer.face || next.side === phoneFace(still) || sidesOfStill(still, this.start.bottomVisible).includes(next.side);
+      return cov.missingSides.includes(next.side) && !labelled ? request : null;
+    }
+    return cov.missingParts.includes(next.part) ? request : null;
   }
 }

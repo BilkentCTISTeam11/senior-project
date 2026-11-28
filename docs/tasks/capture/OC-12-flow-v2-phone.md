@@ -880,3 +880,36 @@ Wave 1 Code Review fixes, native only (`modules/capabilities/ios`, the host test
   `turnLive` lines: "too few points" is a state of its own, so a change to or from it gets a line at once. A pass with no
   product, no depth or no turn input logs nothing. New diagnostics vocabulary: `reason` takes `points`, and `turnPoints`
   is a number. Tests: "wave 1 Code Review (M7): a nil alignment for too few points".
+
+## P1 (device test 5)
+
+Spec: `OC-12-device-test-5-design.md` §10, P1.1–P1.6 (the phone's JS). Tests: `src/__tests__/objectCaptureDeviceTest5.test.tsx`.
+
+- **P1.1 One predicate.** `coverage.ts` `poseSeesSide(side, pose, azimuthKnown)` decides both the credit (`sidesOfStill`) and the
+  shutter (`guidance.ts` `guide`: a request's step carries its `side`; `ready` also needs the predicate on the live pose, with no
+  latch widening). The top is seen from `TOP_FACE_ELEVATION_DEG` (50°) for the label, the credit and the shutter alike (the cone
+  test credited it from 40°, the shutter fired from 45°). An AI label adds its side (when the geometry already sees it, the azimuth
+  is unknown or the AI is sure) and never takes away a side the geometry credits.
+- **P1.2.** The top and the bottom come from the elevation and the distance alone: `phoneFace` names the top with the azimuth
+  unknown; the bottom (≤ −15°, 0.5–2.5 m, only with "altı görünüyor") is credited without the azimuth. Their request steps have no
+  azimuth: the shutter fires from any side.
+- **P1.3.** The bottom is asked from −20°; `floorClampedTarget` cuts the distance so the camera stays ≥ 15 cm above the floor
+  (the test 5 chair: 1.04 m, was −25° at 1.43 m), raises the elevation when that is too near, and returns null when no pose inside
+  the credit clears the floor (a box centre below ~0.31 m): such a bottom is dropped, never asked.
+- **P1.4.** Novelty: a view pose within 15° and 10 cm (product frame, both azimuths known) of an earlier still that counts does not
+  fire the auto-shutter or the 20 s fallback; the line says "hazır; Deklanşör'e bas" and a press shoots. Every settled still that
+  counts and leaves its request's side or part missing is a miss (auto, fallback or press): the first puts it after the fresh
+  requests (`tried`), the second drops it ("Bu açıyı alamadık, sorun değil: bu kısmı tahmin edeceğim.", 3 s) and it is no longer
+  required (not labelled "not shot"). `nextRequest` never returns a dropped request and never falls back to the whole list;
+  with everything dropped and the stop rule not holding, the capture ends.
+- **P1.5.** The guide call's coverage includes the still's own phone label and geometric sides. The AI's `next` is advice: it is
+  taken only for a required side or part still missing, not dropped, and never the side the still was just labelled with.
+- **P1.6.** The progress line is empty (no "x/24 kare, y/5 yüz") and "Gördüğüm" names only the face (no "%"). On `stage: failed`
+  the card shows one sentence from `failedReason` (too_few_aligned, no_depth, template_mismatch, other/absent) and, for
+  too_few_aligned, one button that appends stills (the screen's append request); a failed request (no server answer) keeps its
+  own line without the card's sentence. `parseSkeletonResult` takes `failedReason` strictly: optional, only with `stage: failed`.
+- **The AI's bottom (P1.7, phone side).** `AI_FACES` takes `bottom`. The manifest's faces (`PRODUCT_CAPTURE_FACES`) and the native
+  word lists have none yet, so a bottom label is written to its frame (and the diagnostics) as `unknown`; the coverage counts it.
+- **Replay test** (synthetic, modelled on test 5): a turned chair, the turn unresolved after the reference, stills 5–10 from behind
+  at 48° (the AI sure of "back"), still 11 at 52°, still 12 at −25° with the camera 4 cm above the floor: the top is credited by
+  still 11, the bottom by still 12, and no request is asked a third time.

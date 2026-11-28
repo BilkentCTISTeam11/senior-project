@@ -1,3 +1,4 @@
+import { floorClampedTarget, poseSeesSide, SIDE_DISTANCE_M } from './coverage';
 import type { ProductCaptureSize } from './depthCapture';
 import { angleDelta, CLOSEUP_DISTANCE_M, closeupDistance, stepDistance, VIEW_ANGLE_TOLERANCE_DEG, VIEW_DISTANCE_TOLERANCE_M, type ShotStep } from './shotPlan';
 
@@ -142,7 +143,14 @@ export const NO_LATCH: PoseLatch = { distance: false, azimuth: false, elevation:
  * margin, so a pose at the edge does not flip the prompt and reset the hold). `waivePose`: the 20 s fallback, the pose
  * gates pass wherever the camera is (the still is shot "from here"); tracking, light, aim, framing and sharpness stay.
  */
-export type GuideOptions = { latch?: PoseLatch; waivePose?: boolean };
+export type GuideOptions = {
+  latch?: PoseLatch; waivePose?: boolean;
+  /**
+   * OC-12 §23 P1.1: whether the live pose's azimuth is known (false: the product's turn is tracked and lost). The
+   * request's side is then checked as the credit checks a still with its azimuth unknown. Absent: known.
+   */
+  azimuthKnown?: boolean;
+};
 
 const isFiniteNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
@@ -163,14 +171,26 @@ export function guide(step: ShotStep, s: CaptureSignals, acceptedSizeCheck = fal
   let target: Guidance['target'] = null;
   if (s.box && s.pose) {
     if (step.role === 'view') {
-      const targetDistance = stepDistance(step, s.box.size)!;
-      target = { azimuth: step.azimuth!, elevation: step.elevation!, distance: targetDistance };
+      // P1.3: a target below the box centre keeps the camera above the floor (coverage.ts `floorClampedTarget`).
+      const planned = { elevation: step.elevation!, distance: stepDistance(step, s.box.size)! };
+      const reachable = floorClampedTarget(planned.elevation, planned.distance, s.box.centre[1] - s.box.floorY) ?? planned;
+      const targetDistance = reachable.distance;
+      // P1.2: the top and the bottom have no azimuth (any side from above or below).
+      target = { azimuth: step.azimuth, elevation: reachable.elevation, distance: targetDistance };
       distanceError = s.pose.distance - targetDistance;
       distance = Math.abs(distanceError) <= VIEW_DISTANCE_TOLERANCE_M + (latch.distance ? DISTANCE_LEAVE_MARGIN_M : 0);
-      azimuthError = angleDelta(step.azimuth!, s.pose.azimuth);
+      azimuthError = step.azimuth === null ? 0 : angleDelta(step.azimuth, s.pose.azimuth);
       azimuth = Math.abs(azimuthError) <= (latch.azimuth ? AZIMUTH_LEAVE_DEG : VIEW_ANGLE_TOLERANCE_DEG);
-      elevationError = step.elevation! - s.pose.elevation;
+      elevationError = reachable.elevation - s.pose.elevation;
       elevation = Math.abs(elevationError) <= (latch.elevation ? ELEVATION_LEAVE_DEG : VIEW_ANGLE_TOLERANCE_DEG);
+      // P1.1: the one predicate. The pose fills the request only where the credit would count the still for its side,
+      // with no latch widening: the gate that fails says which way (out of reach: the distance; the top or the bottom:
+      // the elevation; a horizontal side: the azimuth).
+      if (step.side && !options.waivePose && distance && azimuth && elevation && !poseSeesSide(step.side, s.pose, options.azimuthKnown !== false)) {
+        if (s.pose.distance < SIDE_DISTANCE_M[0] || s.pose.distance > SIDE_DISTANCE_M[1]) distance = false;
+        else if (step.side === 'top' || step.side === 'bottom') elevation = false;
+        else azimuth = false;
+      }
     } else {
       const near = closeupDistance(s.pose.distance, s.box.size);
       const widen = latch.distance ? CLOSEUP_LEAVE_MARGIN_M : 0;

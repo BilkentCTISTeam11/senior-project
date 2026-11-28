@@ -21,7 +21,9 @@ describe('a side counts as seen', () => {
     // The opening three-quarter view sees the front and the left (48° from each).
     expect(sidesOfStill(still(-45, 20), false)).toEqual(['front', 'left']);
     expect(sidesOfStill(still(0, 55), false)).toEqual(['top']);
-    expect(sidesOfStill(still(0, 45), false)).toEqual(['front', 'top']);
+    // §23 P1.1: the top from TOP_FACE_ELEVATION_DEG (50°) only, for the credit and the shutter alike.
+    expect(sidesOfStill(still(0, 45), false)).toEqual(['front']);
+    expect(sidesOfStill(still(0, 50), false)).toEqual(['front', 'top']);
     expect(sidesOfStill(still(60, 0), false)).toEqual(['right']);
     expect(sidesOfStill(still(180, 10), false)).toEqual(['back']);
   });
@@ -80,7 +82,7 @@ describe('the stop rule', () => {
     const blurred = [...AROUND().slice(0, 4), still(0, 55, { sharpness: 1 })];
     expect(coverage(blurred, ARMCHAIR)).toMatchObject({ missingSides: ['top'], done: false });
     // Every side seen (the left and the top from one close-up stood back), but only three views count.
-    const few = [still(0, 15), still(90, 10), still(180, 15), still(-90, 45, { role: 'closeup' })];
+    const few = [still(0, 15), still(90, 10), still(180, 15), still(-90, 50, { role: 'closeup' })];
     expect(coverage(few, ARMCHAIR)).toMatchObject({ missingSides: [], missingParts: [], viewStills: 3, done: false });
   });
   it('against a wall the back is declared unseen: the capture stops without it', () => {

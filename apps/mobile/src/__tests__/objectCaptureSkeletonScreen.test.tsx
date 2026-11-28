@@ -224,6 +224,22 @@ describe('OC-12 S7 E6: the card on the guided screen', () => {
     await fireEvent.press(screen.getByTestId('guided-start'));
     await waitFor(() => expect(screen.getByTestId('skeleton-error').props.children).toBe(i18n.t('objectCapture.skeleton.requestFailed')));
     expect(screen.getByTestId('skeleton-step-measured').props.children).toBe('Ölçüldü (olmadı)');
+    // OC-12 §23 P1.6: the request's own failure has its line, not the failed run's sentence.
+    expect(screen.queryByTestId('skeleton-failed-reason')).toBeNull();
+  });
+
+  it('OC-12 §23 P1.6: a failed run with too few aligned stills says why and its one action appends stills', async () => {
+    const native = nativeModule(true, true);
+    jest.mocked(requireOptionalNativeModule).mockReturnValue(native);
+    const { estimatedSides: _e, droppedSides: _d, ...rest } = RESULT;
+    serve(() => answer(200, { ...rest, stage: 'failed', failedAt: 'measured', failedReason: 'too_few_aligned', fitted: null, unseen: [] }));
+    const screen = await wrap();
+    await fireEvent.press(screen.getByTestId('guided-start'));
+    await waitFor(() => expect(screen.getByTestId('skeleton-failed-reason').props.children)
+      .toBe('Kareler birleşmedi. Ürünü bırak, etrafında yürüyerek 4 kare çek.'));
+    expect(screen.queryByTestId('skeleton-error')).toBeNull();
+    await fireEvent.press(screen.getByTestId('skeleton-failed-action'));
+    await waitFor(() => expect(native.prepareProductDepthAppend).toHaveBeenCalledTimes(1));
   });
 
   it('device test 2: a failed request writes its code and reason to the diagnostics (no URL, no token, no body)', async () => {

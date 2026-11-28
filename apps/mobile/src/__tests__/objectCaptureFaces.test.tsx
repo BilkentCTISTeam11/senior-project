@@ -205,12 +205,12 @@ describe('§21.2 labels: the AI\'s face, else the phone\'s estimate, else unknow
     expect(phoneFace(still(0, null, { pose: { azimuth: 0, elevation: 55, distance: 1.2 } }))).toBe('top');
   });
 
-  it('counts sides by the label; a less sure AI label the geometry disagrees with counts for neither', () => {
+  it('counts sides by the label; §23 P1.1: an AI label adds its side, never takes the geometry\'s away', () => {
     // Agreeing: the cone's sides (a three-quarter still shows two).
     expect(sidesOfStill(still(-45, { face: 'left', confidence: 0.7 }), false)).toEqual(['front', 'left']);
-    // Disagreeing under 0.8: nothing; from 0.8 the AI's face alone.
-    expect(sidesOfStill(still(0, { face: 'back', confidence: 0.79 }), false)).toEqual([]);
-    expect(sidesOfStill(still(0, { face: 'back', confidence: AI_FACE_SURE_CONFIDENCE }), false)).toEqual(['back']);
+    // Disagreeing under 0.8: the geometry's side stands and the label adds nothing; from 0.8 the label adds its side.
+    expect(sidesOfStill(still(0, { face: 'back', confidence: 0.79 }), false)).toEqual(['front']);
+    expect(sidesOfStill(still(0, { face: 'back', confidence: AI_FACE_SURE_CONFIDENCE }), false)).toEqual(['front', 'back']);
     // The azimuth unknown (a refused alignment): no geometry to disagree; the AI's face counts, nothing without one.
     expect(sidesOfStill(still(0, { face: 'back', confidence: 0.65 }, { azimuthKnown: false }), false)).toEqual(['back']);
     expect(sidesOfStill(still(0, null, { azimuthKnown: false }), false)).toEqual([]);
@@ -713,11 +713,10 @@ describe('OC-12 §22.5 wave 2 (phone): whose left, a mind at work, this face is 
       }
     });
 
-    it('the top is asked with the front to the phone (the top is shot from above the front), also from the side', async () => {
+    it('§23 P1.2: the top is asked from any side (no turn): only the phone\'s height', async () => {
       // All four sides skipped: the top is next. The product stands with its left side to the phone (azimuth -90): the
-      // guidance's way round is "right", whose words would turn the right side to the phone, not the front.
-      for (const [mode, expected] of [['turn', 'Üst görünmedi; ürünü önü bize bakacak kadar çevir'],
-        ['both', 'Üst görünmedi; etrafından dolaş ya da ürünü önü bize bakacak kadar çevir']] as const) {
+      // top needs no azimuth, so nothing asks to turn it; the phone goes up.
+      for (const [mode, expected] of [['turn', 'Üst görünmedi: telefonu yükselt'], ['both', 'Üst görünmedi: telefonu yükselt']] as const) {
         const { controller, deps, lines } = setup();
         controller.onAction('choice', { id: `mode:${mode}` });
         const camera = cameraAt(LOCK, 0, 10, stepDistance(requestStep({ side: 'top' }), CONFIRMED)!);
@@ -726,7 +725,7 @@ describe('OC-12 §22.5 wave 2 (phone): whose left, a mind at work, this face is 
         while (!('side' in controller.currentRequest && controller.currentRequest.side === 'top')) { controller.onAction('notShot'); controller.onSignals(signals); }
         controller.onSignals(signals);
         expect(turnAction('top', 'right')).toBe('show_front');
-        expect(prompts(deps.log).at(-1)).toBe('right');
+        expect(prompts(deps.log).at(-1)).toBe('higher');
         expect(lines().at(-1)).toBe(expected);
       }
     });
@@ -813,7 +812,7 @@ describe('OC-12 §22.5 wave 2 (phone): whose left, a mind at work, this face is 
     });
 
     it('after an answer in time: the face, its confidence and the next side in closed words, never the model\'s reason; then the guidance', async () => {
-      for (const [lng, expected] of [['tr', 'Gördüğüm: sol yan (%85) · Sırada: ön'], ['en', 'I see: the left side (85%) · Next: the front']] as const) {
+      for (const [lng, expected] of [['tr', 'Gördüğüm: sol yan · Sırada: arka'], ['en', 'I see: the left side · Next: the back']] as const) {
         await i18n.changeLanguage(lng);
         const guideAi = jest.fn(async () => reply('left', 0.85, 'The left armrest is clearly visible from this angle.'));
         const ctx = setup({}, { aiImage: AI_IMAGE, guideAi } as Partial<GuidedControllerDeps>);
@@ -821,13 +820,14 @@ describe('OC-12 §22.5 wave 2 (phone): whose left, a mind at work, this face is 
         controller.onAction('choice', { id: 'mode:turn' });
         const left = sideSignals(-90, 'turn', setTurn);
         await press(ctx, left);
-        expect(controller.currentRequest).toEqual({ side: 'front' });
+        // §23 P1.4: the front, asked and shot (the left instead), goes after the fresh sides: the back is next.
+        expect(controller.currentRequest).toEqual({ side: 'back' });
         expect(lines().at(-1)).toBe(expected);
         expect(lines().some((l) => l.includes('armrest'))).toBe(false);
         // It stays AI_SEEN_LINE_MS from the answer, then the turn line for the front.
         tick(AI_SEEN_LINE_MS); controller.onSignals(left);
         expect(lines().at(-1)).not.toBe(expected);
-        expect(lines().at(-1)).toBe(lng === 'tr' ? 'Ürünü önü bize bakacak kadar çevir (önü henüz yok)' : 'Turn the product until its front faces us (its front is not in yet)');
+        expect(lines().at(-1)).toBe(lng === 'tr' ? 'Ürünü bize arkasını dönecek kadar çevir (arkası henüz yok)' : 'Turn the product until its back faces us (its back is not in yet)');
       }
     });
 
@@ -871,28 +871,34 @@ describe('OC-12 §22.5 wave 2 (phone): whose left, a mind at work, this face is 
     it('turn mode: the face again, then the turn (W2.2 words) that brings the next missing side', async () => {
       // Front, left, then the left again (against a wall: no back): the right side is next.
       const { controller, lines } = await run('turn', [[0, 'front'], [-90, 'left'], [-90, 'left']], { againstWall: true });
-      expect(controller.currentRequest).toEqual({ side: 'right' });
-      expect(lines()).toContain('Sol yan zaten var; ürünü çevir: önü senin soluna baksın');
+      // §23 P1.4: the right side (the left shot instead) and then the top (the left again) go after the fresh parts.
+      expect(controller.currentRequest).toEqual({ part: 'leg' });
+      expect(lines()).toContain('Gördüğüm: sol yan · Sırada: ayak yakın planı');
+      // The repeat line still comes when the next request is a missing horizontal side (the front again, the right next).
+      const again = await run('turn', [[0, 'front'], [0, 'front']], { againstWall: true });
+      expect(again.lines()).toContain('Önü zaten var; ürünü çevir: önü senin sağına baksın');
       // The first answers said what they saw.
-      expect(lines()).toContain('Gördüğüm: ön (%90) · Sırada: sağ yan');
-      expect(lines()).toContain('Gördüğüm: sol yan (%90) · Sırada: sağ yan');
+      expect(lines()).toContain('Gördüğüm: ön · Sırada: sağ yan');
+      expect(lines()).toContain('Gördüğüm: sol yan · Sırada: üst');
       await i18n.changeLanguage('en');
-      const english = await run('turn', [[0, 'front'], [-90, 'left'], [-90, 'left']], { againstWall: true });
-      expect(english.lines()).toContain('Left side already in; turn the product: front to your left');
+      const english = await run('turn', [[0, 'front'], [0, 'front']], { againstWall: true });
+      expect(english.lines()).toContain('Front already in; turn the product: front to your right');
     });
 
     it('turn mode: the front again with the right side next; the back next by what faces the phone', async () => {
+      // §23 P1.4: the right side was asked for the second still and shot once without adding coverage: the left comes next.
       const { lines } = await run('turn', [[0, 'front'], [0, 'front']]);
-      expect(lines()).toContain('Önü zaten var; ürünü çevir: önü senin soluna baksın');
-      const back = await run('turn', [[0, 'front'], [90, 'right'], [-90, 'left'], [-90, 'left']]);
+      expect(lines()).toContain('Önü zaten var; ürünü çevir: önü senin sağına baksın');
+      // The front a third time (the left asked, shot once without adding coverage too): the back, by what faces the phone.
+      const back = await run('turn', [[0, 'front'], [0, 'front'], [0, 'front']]);
       expect(back.controller.currentRequest).toEqual({ side: 'back' });
-      expect(back.lines()).toContain('Sol yan zaten var; ürünü bize arkasını dönecek kadar çevir');
+      expect(back.lines()).toContain('Önü zaten var; ürünü bize arkasını dönecek kadar çevir');
     });
 
     it('wave 2 review (I3): nothing horizontal missing (the top next): the "Gördüğüm" line, never a bare "zaten var"', async () => {
-      const { controller, lines } = await run('turn', [[0, 'front'], [90, 'right'], [-90, 'left'], [0, 'front']], { againstWall: true });
+      const { controller, lines } = await run('turn', [[0, 'front'], [90, 'right'], [-90, 'left']], { againstWall: true });
       expect(controller.currentRequest).toEqual({ side: 'top' });
-      expect(lines().at(-1)).toBe('Gördüğüm: ön (%90) · Sırada: üst');
+      expect(lines().at(-1)).toBe('Gördüğüm: sol yan · Sırada: üst');
       expect(lines().some((l) => l.includes('zaten var'))).toBe(false);
     });
 
@@ -902,19 +908,20 @@ describe('OC-12 §22.5 wave 2 (phone): whose left, a mind at work, this face is 
       expect(controller.coverage.sidesSeen).toContain('top');
       expect(controller.coverage.missingSides).toContain('right');
       expect(lines().some((l) => l.includes('zaten var'))).toBe(false);
-      expect(lines()).toContain('Gördüğüm: üst (%90) · Sırada: sağ yan');
+      expect(lines()).toContain('Gördüğüm: üst · Sırada: sol yan');
     });
 
     it('"İkisi": walk round or turn', async () => {
       const { lines } = await run('both', [[0, 'front'], [0, 'front']]);
-      expect(lines()).toContain('Önü zaten var; etrafından dolaş ya da ürünü çevir: önü senin soluna baksın');
+      expect(lines()).toContain('Önü zaten var; etrafından dolaş ya da ürünü çevir: önü senin sağına baksın');
     });
 
     it('wave 2 review (I3): walk mode has no repeat line (nor any AI line), in tr and en', async () => {
       for (const lng of ['tr', 'en'] as const) {
         await i18n.changeLanguage(lng);
         const { controller, lines } = await run('walk', [[0, 'front'], [0, 'front']]);
-        expect(controller.currentRequest).toEqual({ side: 'right' });
+        // §23 P1.4: the right side was shot once without adding coverage: the left comes first.
+        expect(controller.currentRequest).toEqual({ side: 'left' });
         expect(lines().some((l) => /zaten var|already in|Gördüğüm|I see|Yapay zekâ|The AI is/.test(l))).toBe(false);
       }
     });
@@ -957,12 +964,17 @@ describe('OC-12 §22.5 wave 2 (phone): whose left, a mind at work, this face is 
         tick(3000); controller.onSignals(at(azimuth + 30));
       }
       expect(guideAi).toHaveBeenCalledTimes(5);
+      // §23 P1.4 changed the sequence on purpose (pinned again from this controller): the right side, shot once without
+      // adding coverage (the front again), goes after the fresh left; the left again after the back's request makes the
+      // fresh top next. Still no AI line in walk mode.
       expect(lines()).toEqual([
-        'Ön henüz yok: kıpırdama', 'Kaydedildi', 'Sağ yan henüz yok: sağa doğru yürü', 'Kaydedildi', 'Sağ yan henüz yok: sağa doğru yürü', 'Kaydedildi',
-        'Arka görünmedi: sola doğru yürü', 'Kaydedildi', 'Arka görünmedi: sola doğru yürü', 'Arka görünmedi: sağa doğru yürü', 'Kaydedildi',
-        'Arka görünmedi: sağa doğru yürü',
+        'Ön henüz yok: kıpırdama', 'Kaydedildi', 'Sağ yan henüz yok: sağa doğru yürü', 'Kaydedildi', 'Sağ yan henüz yok: sağa doğru yürü',
+        'Sol yan henüz yok: sola doğru yürü', 'Sol yan henüz yok: kıpırdama', 'Kaydedildi',
+        'Arka görünmedi: sola doğru yürü', 'Kaydedildi', 'Arka görünmedi: sola doğru yürü', 'Üst görünmedi: biraz yaklaş', 'Kaydedildi',
+        'Üst görünmedi: biraz yaklaş', 'Ayak yakın plan eksik: biraz yaklaş',
       ]);
-      expect(prompts(deps.log)).toEqual(['hold', 'stored', 'right', 'stored', 'right', 'stored', 'left', 'stored', 'left', 'right', 'stored', 'right']);
+      expect(prompts(deps.log)).toEqual(['hold', 'stored', 'right', 'stored', 'right', 'left', 'hold', 'stored', 'left', 'stored', 'left', 'closer', 'stored',
+        'closer', 'closer']);
     });
 
     it('I2: "Kaydedildi" first, then "Yapay zekâ bakıyor…" (turn mode)', async () => {
@@ -994,7 +1006,7 @@ describe('OC-12 §22.5 wave 2 (phone): whose left, a mind at work, this face is 
       tick(100); controller.onSignals(front);
       expect(lines().at(-1)).toBe('Kaydedildi');
       tick(STORED_PAUSE_MS); controller.onSignals(front);
-      expect(lines().at(-1)).toBe('Gördüğüm: ön (%90) · Sırada: sağ yan');
+      expect(lines().at(-1)).toBe('Gördüğüm: ön · Sırada: sağ yan');
     });
 
     it('I2: never over a tracking or light prompt; the answer\'s line comes back while its time lasts', async () => {
@@ -1014,7 +1026,7 @@ describe('OC-12 §22.5 wave 2 (phone): whose left, a mind at work, this face is 
       tick(200); controller.onSignals({ ...front, ambientIntensity: 50 });
       expect(lines().at(-1)).toMatch(/ışık yetersiz$/);
       tick(200); controller.onSignals(front);
-      expect(lines().at(-1)).toBe('Gördüğüm: ön (%90) · Sırada: sağ yan');
+      expect(lines().at(-1)).toBe('Gördüğüm: ön · Sırada: sağ yan');
     });
 
     it('I2: a host that does not track the turn walks under "İkisi" and "turn": no AI line', async () => {

@@ -2675,7 +2675,14 @@
       "appendPaused": "The extra still was paused; tap the request again to take a new one.",
       "submitted": "Sent for approval. The test record is deleted by {{date}} at the latest.",
       "submitNotOpen": "Sending for approval is open to test accounts only for now.",
-      "submitFailed": "It could not be sent for approval. Check your connection and try again."
+      "submitFailed": "It could not be sent for approval. Check your connection and try again.",
+      "failed": {
+        "too_few_aligned": "The shots did not line up. Leave the product where it is and take 4 shots walking round it.",
+        "no_depth": "The depth could not be read; add more light and shoot again.",
+        "template_mismatch": "The template did not fit this product; our team will look at it.",
+        "other": "The measurement did not work this time; try shooting again.",
+        "action": { "too_few_aligned": "Add shots walking round it" }
+      }
     },
     "guided": {
       "title": "Measured capture (test)",
@@ -2699,9 +2706,9 @@
       },
       "ai": {
         "looking": "The AI is looking…",
-        "seen": "I see: {{face}} ({{percent}}%) · Next: {{next}}",
+        "seen": "I see: {{face}} · Next: {{next}}",
         "unsure": "I see: not sure · Next: {{next}}",
-        "faces": { "front": "the front", "back": "the back", "left": "the left side", "right": "the right side", "top": "the top" },
+        "faces": { "front": "the front", "back": "the back", "left": "the left side", "right": "the right side", "top": "the top", "bottom": "the bottom" },
         "next": { "front": "the front", "back": "the back", "left": "the left side", "right": "the right side", "top": "the top", "bottom": "the bottom", "three_quarter": "the front-left corner", "part": "a close-up of the {{part}}" },
         "already": { "front": "Front already in", "back": "Back already in", "left": "Left side already in", "right": "Right side already in", "top": "Top already in" },
         "repeat": "{{already}}; {{action}}",
@@ -2785,7 +2792,8 @@
         "press_shutter": "ready; press Shutter",
         "measure": "Compare the lines with the product's edges; drag their ends if needed, then press Correct",
         "blurred": "blurred; hold a little steadier",
-        "shoot_here": "shoot from here"
+        "shoot_here": "shoot from here",
+        "dropped": "We could not get this angle, that is fine: I will estimate this part."
       },
       "native": {
         "shutter": "Shutter",
@@ -2870,8 +2878,7 @@
         "confirm": "Confirm",
         "change": "Change",
         "photo": "Photo scan"
-      },
-      "coverageProgress": "{{count}}/{{max}} shots, {{seen}}/{{required}} sides seen"
+      }
     },
     "native": {
       "cancel": "Cancel",

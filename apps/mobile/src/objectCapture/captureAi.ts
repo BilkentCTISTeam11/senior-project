@@ -15,7 +15,7 @@ import { PRODUCT_CAPTURE_SIDES, PRODUCT_CAPTURE_TEMPLATES, type ProductCaptureSi
  * vendor's hint or product name).
  *
  * OC-12 §21.2 (capture flow v3): every answer names the product's face each still mostly shows (`face`: front, back,
- * left, right, top or unknown, as a person facing the product's front names it), the camera's angle round the product from
+ * left, right, top, bottom (§23 P1.7) or unknown, as a person facing the product's front names it), the camera's angle round the product from
  * its front (`faceYawDeg`, -180…180) and its confidence (0-1): `guide` for its one still, `recognise` one per image sent.
  */
 
@@ -24,8 +24,12 @@ export const AI_ROLES = ['runner', 'bend', 'upright', 'arm', 'seat', 'back', 'le
 export type AiRole = (typeof AI_ROLES)[number];
 export const AI_TEMPLATES = [...PRODUCT_CAPTURE_TEMPLATES, 'none'] as const;
 export type AiTemplate = (typeof AI_TEMPLATES)[number];
-/** §21.2: the faces an answer may name (no bottom: a person facing the front names what a still mostly shows). */
-export const AI_FACES = ['front', 'back', 'left', 'right', 'top', 'unknown'] as const;
+/**
+ * §21.2: the faces an answer may name (a person facing the front names what a still mostly shows). OC-12 §23 P1.7: the
+ * bottom too (a still from under the product). The manifest's faces (depthCapture.ts `PRODUCT_CAPTURE_FACES`) have no
+ * bottom yet: a bottom label goes to its frame as `unknown` (guidedController.ts `manifestFace`) and counts in the coverage.
+ */
+export const AI_FACES = ['front', 'back', 'left', 'right', 'top', 'bottom', 'unknown'] as const;
 export type AiFace = (typeof AI_FACES)[number];
 /** One still's face: the side it mostly shows, the camera's angle round the product from its front (degrees) and the confidence. */
 export type AiFaceReading = { face: AiFace; faceYawDeg: number; faceConfidence: number };

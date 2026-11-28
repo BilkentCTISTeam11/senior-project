@@ -44,6 +44,11 @@ export type ShotStep = {
    * lies inside the distance a side counts as seen at (coverage.ts). Absent: VIEW_DISTANCE_MAX_M.
    */
   maxDistance?: number;
+  /**
+   * OC-12 §23 P1.1: the side an adaptive request's view is for; the shutter then fires only where the credit's predicate
+   * (coverage.ts `poseSeesSide`) sees it. Absent for the fixed plan's steps.
+   */
+  side?: ProductCaptureSide;
 };
 
 /** The material parts the vendor gives a hint for, per template: one close-up each (§12.1.8). */

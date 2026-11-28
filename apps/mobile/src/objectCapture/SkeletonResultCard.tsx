@@ -4,7 +4,7 @@ import { colors, spacing, typography } from '../theme';
 import { Button, Card } from '../ui';
 import { MAX_FONT_SCALE } from '../ui/fontScale';
 import { productDepthCaptureEnabled, type ProductCaptureTemplateId } from './depthCapture';
-import { framesUsed, previewState, progressLine, requestKey, sideLabels, singleRequest, sizeRows, trPossessiveSuffix, type SkeletonResult } from './skeletonResult';
+import { failedCard, framesUsed, previewState, progressLine, requestKey, sideLabels, singleRequest, sizeRows, trPossessiveSuffix, type SkeletonResult } from './skeletonResult';
 import { SKELETON_RESULT_SENTENCES_RELEASED } from './unreadSentences';
 
 /**
@@ -20,9 +20,14 @@ import { SKELETON_RESULT_SENTENCES_RELEASED } from './unreadSentences';
  *
  * OC-12 §22.3 W1.5: a side shot but left out of the measure (`droppedSides`) reads "çekildi, ölçüye katılamadı" and is
  * never asked for; with both frame counts one line says "N karenin M'si ölçüye katıldı".
+ *
+ * OC-12 §23 P1.6: a failed run is no dead end: one sentence from the server's `failedReason` and, when too few stills
+ * aligned, one action (`onRequest`: more stills appended to the capture).
  */
-export function SkeletonResultCard({ result, templateId, frameCount, hasModel = false, onPreview, onSubmit, onRequest }: {
+export function SkeletonResultCard({ result, templateId, frameCount, hasModel = false, failedReasonShown = true, onPreview, onSubmit, onRequest }: {
   result: SkeletonResult;
+  /** §23 P1.6: false when the request failed on the phone (its own line says so): no failed-run sentence then. */
+  failedReasonShown?: boolean;
   /** The measured capture's template and its still count (the manifest's), for the title. */
   templateId?: ProductCaptureTemplateId | null;
   frameCount?: number | null;
@@ -40,6 +45,7 @@ export function SkeletonResultCard({ result, templateId, frameCount, hasModel = 
   const key = requestKey(request);
   const preview = previewState(result, hasModel && !!onPreview);
   const frames = framesUsed(result);
+  const failed = failedReasonShown ? failedCard(result) : null;
   const line = (testID: string, text: string, style?: object) =>
     <Text key={testID} testID={testID} maxFontSizeMultiplier={MAX_FONT_SCALE} style={style}>{text}</Text>;
   return <Card testID="skeleton-result" style={{ gap: spacing[3] }}>
@@ -49,6 +55,11 @@ export function SkeletonResultCard({ result, templateId, frameCount, hasModel = 
         { color: state === 'failed' ? colors.danger : state === 'done' ? colors.ink[900] : colors.ink[500],
           fontWeight: state === 'current' ? typography.weights.semibold : undefined }))}
     </View>
+    {failed && <View style={{ gap: spacing[2] }}>
+      {line('skeleton-failed-reason', t(failed.sentenceKey))}
+      {failed.append && failed.actionKey && onRequest &&
+        <Button testID="skeleton-failed-action" size="sm" onPress={onRequest}>{t(failed.actionKey)}</Button>}
+    </View>}
     {done && <>
       {line('skeleton-title', t('objectCapture.skeleton.resultTitle'), { fontWeight: typography.weights.semibold })}
       {templateId && typeof frameCount === 'number' && line('skeleton-subtitle',

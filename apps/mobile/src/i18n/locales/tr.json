@@ -2667,7 +2667,14 @@
       "appendPaused": "Ek kare ara verildi; isteğe yeniden dokununca yeni bir ek kare çekilir.",
       "submitted": "Onaya gönderildi. Test kaydı en geç {{date}} tarihinde silinir.",
       "submitNotOpen": "Onaya gönderme şimdilik yalnız test hesaplarına açık.",
-      "submitFailed": "Onaya gönderilemedi. Bağlantını kontrol edip yeniden dene."
+      "submitFailed": "Onaya gönderilemedi. Bağlantını kontrol edip yeniden dene.",
+      "failed": {
+        "too_few_aligned": "Kareler birleşmedi. Ürünü bırak, etrafında yürüyerek 4 kare çek.",
+        "no_depth": "Derinlik okunamadı; ışığı artırıp yeniden çek.",
+        "template_mismatch": "Şablon bu ürüne uymadı; ekibimiz bakacak.",
+        "other": "Ölçü bu kez çıkmadı; yeniden çekmeyi dene.",
+        "action": { "too_few_aligned": "Etrafında yürüyerek kare ekle" }
+      }
     },
     "guided": {
       "title": "Ölçülü çekim (test)",
@@ -2691,9 +2698,9 @@
       },
       "ai": {
         "looking": "Yapay zekâ bakıyor…",
-        "seen": "Gördüğüm: {{face}} (%{{percent}}) · Sırada: {{next}}",
+        "seen": "Gördüğüm: {{face}} · Sırada: {{next}}",
         "unsure": "Gördüğüm: emin değilim · Sırada: {{next}}",
-        "faces": { "front": "ön", "back": "arka", "left": "sol yan", "right": "sağ yan", "top": "üst" },
+        "faces": { "front": "ön", "back": "arka", "left": "sol yan", "right": "sağ yan", "top": "üst", "bottom": "alt" },
         "next": { "front": "ön", "back": "arka", "left": "sol yan", "right": "sağ yan", "top": "üst", "bottom": "alt", "three_quarter": "sol ön çapraz", "part": "{{part}} yakın planı" },
         "already": { "front": "Önü zaten var", "back": "Arkası zaten var", "left": "Sol yan zaten var", "right": "Sağ yan zaten var", "top": "Üstü zaten var" },
         "repeat": "{{already}}; {{action}}",
@@ -2777,7 +2784,8 @@
         "press_shutter": "hazır; Deklanşör'e bas",
         "measure": "Çizgileri ürünün kenarlarıyla karşılaştır; gerekirse uçlarını sürükle, doğruysa Doğru'ya bas",
         "blurred": "bulanık çıktı; biraz daha sabit tut",
-        "shoot_here": "buradan çek"
+        "shoot_here": "buradan çek",
+        "dropped": "Bu açıyı alamadık, sorun değil: bu kısmı tahmin edeceğim."
       },
       "native": {
         "shutter": "Deklanşör",
@@ -2862,8 +2870,7 @@
         "confirm": "Onayla",
         "change": "Değiştir",
         "photo": "Fotoğrafla tara"
-      },
-      "coverageProgress": "{{count}}/{{max}} kare, {{seen}}/{{required}} yüz görüldü"
+      }
     },
     "native": {
       "cancel": "Vazgeç",

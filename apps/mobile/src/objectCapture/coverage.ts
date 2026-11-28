@@ -1,7 +1,7 @@
 import type { AiFace } from './captureAi';
-import type { ProductCaptureSide, ProductCaptureSize, ProductCaptureTemplateId } from './depthCapture';
+import type { ProductCaptureFace, ProductCaptureSide, ProductCaptureSize, ProductCaptureTemplateId } from './depthCapture';
 import { MIN_SHARPNESS } from './guidance';
-import { angleDelta, TEMPLATE_PARTS, VIEW_DISTANCE_FACTOR, type ShotStep } from './shotPlan';
+import { angleDelta, TEMPLATE_PARTS, VIEW_DISTANCE_FACTOR, VIEW_DISTANCE_MIN_M, type ShotStep } from './shotPlan';
 
 /**
  * OC-12 §20.2 (docs/tasks/capture/OC-12-measured-skeleton.md): the adaptive capture's coverage, consistency and stop rules.
@@ -70,8 +70,34 @@ export type CoverageStill = {
 /** §21.2: an AI face counts as the still's label from this confidence, and against the geometry from AI_FACE_SURE_CONFIDENCE. */
 export const AI_FACE_MIN_CONFIDENCE = 0.6;
 export const AI_FACE_SURE_CONFIDENCE = 0.8;
-/** The phone's estimate names the top from this elevation (the top is then more of the still than any side). */
+/**
+ * OC-12 §23 P1.1: the top is seen from this elevation up, for the phone's label, the credit and the shutter alike (device
+ * test 5: the shutter fired at 48°, the credit wanted 50° and the cone test 40°).
+ */
 export const TOP_FACE_ELEVATION_DEG = 50;
+/** P1.3: a requested pose keeps the camera at least this far above the floor (m); the credit does not need it. */
+export const MIN_CAMERA_FLOOR_CLEARANCE_M = 0.15;
+
+/**
+ * OC-12 §23 P1.1, the one predicate: whether a pose sees a side. The shutter (guidance.ts `guide`, "this pose fills the
+ * request") and the credit (`sidesOfStill`, "this still counts") both ask it, with the same thresholds:
+ * - the distance from the box centre within SIDE_DISTANCE_M;
+ * - P1.2: the top from TOP_FACE_ELEVATION_DEG up and the bottom from BOTTOM_MAX_ELEVATION_DEG down, from the elevation and
+ *   the distance alone (the azimuth is not needed);
+ * - a horizontal side with its azimuth known, the camera within SIDE_MAX_ANGLE_DEG of its outward normal (the cone test).
+ * Whether the bottom is required (the form's "bottom visible") is the caller's.
+ */
+export function poseSeesSide(side: ProductCaptureSide, pose: CoveragePose, azimuthKnown = true): boolean {
+  if (![pose.elevation, pose.distance].every(Number.isFinite)) return false;
+  if (pose.distance < SIDE_DISTANCE_M[0] || pose.distance > SIDE_DISTANCE_M[1]) return false;
+  if (side === 'top') return pose.elevation >= TOP_FACE_ELEVATION_DEG;
+  if (side === 'bottom') return pose.elevation <= BOTTOM_MAX_ELEVATION_DEG;
+  if (!azimuthKnown || !Number.isFinite(pose.azimuth)) return false;
+  const az = rad(pose.azimuth), el = rad(pose.elevation);
+  const toCamera = [Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)] as const;
+  const n = NORMALS[side];
+  return toCamera[0] * n[0] + toCamera[1] * n[1] + toCamera[2] * n[2] >= Math.cos(rad(SIDE_MAX_ANGLE_DEG)) - 1e-12;
+}
 
 export type LabelSource = 'ai' | 'phone' | 'unknown';
 /** A still's label: its face, the AI's confidence when the face is the AI's, and where it came from. */
@@ -128,13 +154,16 @@ export function stillCounts(still: CoverageStill): boolean {
 }
 
 /**
- * §21.2: the phone's own face for a still: the top from TOP_FACE_ELEVATION_DEG up, else the side whose quarter of the
- * azimuth the camera stands in (front within ±45°, right 45-135°, ...). Null without a pose or with its azimuth unknown.
+ * §21.2: the phone's own face for a still: the top from TOP_FACE_ELEVATION_DEG up (P1.2: whether or not the azimuth is
+ * known), else the side whose quarter of the azimuth the camera stands in (front within ±45°, right 45-135°, ...). Null
+ * without a pose, or for a horizontal side with its azimuth unknown. Never the bottom: the manifest's faces have none (the
+ * bottom is credited by `poseSeesSide`).
  */
-export function phoneFace(still: Pick<CoverageStill, 'pose' | 'azimuthKnown'>): Exclude<AiFace, 'unknown'> | null {
+export function phoneFace(still: Pick<CoverageStill, 'pose' | 'azimuthKnown'>): Exclude<ProductCaptureFace, 'unknown'> | null {
   const pose = still.pose;
-  if (!pose || still.azimuthKnown === false || ![pose.azimuth, pose.elevation].every(Number.isFinite)) return null;
+  if (!pose || !Number.isFinite(pose.elevation)) return null;
   if (pose.elevation >= TOP_FACE_ELEVATION_DEG) return 'top';
+  if (still.azimuthKnown === false || !Number.isFinite(pose.azimuth)) return null;
   const a = angleDelta(pose.azimuth, 0);
   if (Math.abs(a) <= 45) return 'front';
   if (Math.abs(a) >= 135) return 'back';
@@ -151,43 +180,35 @@ export function stillLabel(still: Pick<CoverageStill, 'pose' | 'azimuthKnown' | 
   return phone ? { face: phone, confidence: null, source: 'phone' } : { face: 'unknown', confidence: null, source: 'unknown' };
 }
 
-/** The cone test alone (§20.2): the sides within SIDE_MAX_ANGLE_DEG of the camera; null when the azimuth is not known. */
-function geometricSides(pose: CoveragePose, azimuthKnown: boolean, bottomVisible: boolean): ProductCaptureSide[] | null {
-  if (!azimuthKnown) return null;
-  // The direction from the box centre to the camera (the side faces the camera), product frame.
-  const az = rad(pose.azimuth), el = rad(pose.elevation);
-  const toCamera = [Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)] as const;
-  const limit = Math.cos(rad(SIDE_MAX_ANGLE_DEG));
-  const seen = (Object.keys(NORMALS) as (keyof typeof NORMALS)[]).filter((side) => {
-    const n = NORMALS[side];
-    return toCamera[0] * n[0] + toCamera[1] * n[1] + toCamera[2] * n[2] >= limit - 1e-12;
-  });
-  const sides: ProductCaptureSide[] = SIDE_ORDER.filter((side) => side !== 'bottom' && (seen as ProductCaptureSide[]).includes(side));
-  // The bottom has its own rule: from below the box centre by BOTTOM_MAX_ELEVATION_DEG, and only when it is visible.
-  if (bottomVisible && pose.elevation <= BOTTOM_MAX_ELEVATION_DEG) sides.push('bottom');
-  return sides;
+/** The sides a pose sees by the one predicate (`poseSeesSide`), in SIDE_ORDER; the bottom only when it is visible. */
+function geometricSides(pose: CoveragePose, azimuthKnown: boolean, bottomVisible: boolean): ProductCaptureSide[] {
+  return SIDE_ORDER.filter((side) => (side !== 'bottom' || bottomVisible) && poseSeesSide(side, pose, azimuthKnown));
 }
 
 /**
- * The sides one still sees. It must count (sharp, not judged blurred), its mask must lie inside the frame and, with a
- * pose, it must stand 0.5-2.5 m from the box centre (§20.2). Then (§21.2):
- * - without an AI label (the phone's estimate is the cone test's own side): the cone test's sides;
- * - with an AI label: the cone test's sides when they include it (a three-quarter still shows two), the label alone when
- *   the azimuth is not known or the AI is sure (AI_FACE_SURE_CONFIDENCE), and nothing when a less sure label disagrees.
+ * The sides one still sees. It must count (sharp, not judged blurred) and its mask must lie inside the frame (§20.2). Then:
+ * - with a pose, the sides `poseSeesSide` credits (P1.2: the top and the bottom from the elevation and the distance, also
+ *   with the azimuth unknown);
+ * - §21.2 / P1.1: an AI label may add its side, never take away a side the geometry credits. It adds its side when the
+ *   geometry already sees it, when the still has no pose or its azimuth is not known, or when the AI is sure
+ *   (AI_FACE_SURE_CONFIDENCE); a less sure label that disagrees adds nothing. The bottom is added only when it is visible.
+ * - without a pose an earlier epoch's stored phone label counts alone (flow v3 review, finding 3).
  */
 export function sidesOfStill(still: CoverageStill, bottomVisible: boolean): ProductCaptureSide[] {
   const pose = still.pose;
   if (!stillCounts(still) || !still.maskInside) return [];
   const label = stillLabel(still);
   const ai = label.source === 'ai' ? (label.face as Exclude<AiFace, 'unknown'>) : null;
+  const aiSide: ProductCaptureSide | null = ai === 'bottom' && !bottomVisible ? null : ai;
   // Flow v3 review (finding 3): without a pose a label counts alone: the AI's, or an earlier epoch's stored phone label.
-  const alone = ai ?? (label.source === 'phone' && still.storedFace ? still.storedFace : null);
+  const alone = aiSide ?? (label.source === 'phone' && still.storedFace ? still.storedFace : null);
   if (!pose || ![pose.elevation, pose.distance].every(Number.isFinite)) return alone ? [alone] : [];
   if (pose.distance < SIDE_DISTANCE_M[0] || pose.distance > SIDE_DISTANCE_M[1]) return [];
-  const geometry = Number.isFinite(pose.azimuth) ? geometricSides(pose, still.azimuthKnown !== false, bottomVisible) : null;
-  if (!ai) return geometry ?? [];
-  if (geometry === null || geometry.includes(ai)) return geometry ?? [ai];
-  return (label.confidence ?? 0) >= AI_FACE_SURE_CONFIDENCE ? [ai] : [];
+  const geometry = geometricSides(pose, still.azimuthKnown !== false, bottomVisible);
+  if (!aiSide || geometry.includes(aiSide)) return geometry;
+  const azimuthKnown = still.azimuthKnown !== false && Number.isFinite(pose.azimuth);
+  const adds = !azimuthKnown || (label.confidence ?? 0) >= AI_FACE_SURE_CONFIDENCE;
+  return adds ? SIDE_ORDER.filter((side) => side === aiSide || geometry.includes(side)) : geometry;
 }
 
 /** The sides the stop rule requires: front, left, right, top; the back unless against a wall; the bottom only when visible. */
@@ -260,56 +281,82 @@ export type CoverageRequest = { side: ProductCaptureSide } | { part: string } | 
 export type NextContext = {
   azimuth: number | null; last: CoverageStill | null; lastRequest: CoverageRequest | null;
   /**
-   * Device test 2: requests already shot "from here" after the 20 s fallback and still missing. They come after the
-   * others (each is asked again only when every other missing one was tried too), so the loop moves on; the cap ends it.
+   * Device test 2 / OC-12 §23 P1.4: requests already shot once (by the auto-shutter, the 20 s fallback or a press) without
+   * adding coverage. They come after the fresh ones (each is asked once more only when no fresh one is left).
    */
   tried?: readonly CoverageRequest[];
+  /** P1.4: requests shot twice without adding coverage: never asked again (the caller also stops requiring them). */
+  dropped?: readonly CoverageRequest[];
 };
 
 /**
- * The rules' next request (§20.2): the same one after a blurred still ("biraz daha sabit"); else the missing horizontal
- * side nearest to where the camera stands (the least walking), then the top, then the bottom, then a missing part; while
- * the size or the view count is short, the nearest required side again. Null when the stop rule holds.
+ * The rules' next request (§20.2): the same one after a blurred still ("biraz daha sabit") unless it was dropped; else the
+ * missing horizontal side nearest to where the camera stands (the least walking), then the top, then the bottom, then a
+ * missing part; while the size or the view count is short, the nearest required side again. Null when the stop rule
+ * holds. P1.4: a dropped request is never returned, and a tried one only once nothing fresh is left (`untried` never
+ * falls back to the whole list).
  */
 export function nextRequest(cov: Coverage, context: NextContext): CoverageRequest | null {
-  if (context.last && !stillCounts(context.last) && context.lastRequest) return context.lastRequest;
-  if (cov.done) return null;
   const tried = context.tried ?? [];
-  const untried = <T>(list: readonly T[], request: (item: T) => CoverageRequest): T[] => {
-    const fresh = list.filter((item) => !tried.some((t) => sameRequest(t, request(item))));
-    return fresh.length > 0 ? fresh : [...list];
-  };
-  const missingSides = untried(cov.missingSides, (side) => ({ side }));
-  const missingParts = untried(cov.missingParts, (part) => ({ part }));
-  const nearest = (sides: readonly ProductCaptureSide[]): ProductCaptureSide | null => {
-    const horizontal = HORIZONTAL_SIDES.filter((side) => sides.includes(side));
-    if (horizontal.length === 0) return null;
+  const dropped = context.dropped ?? [];
+  const isIn = (list: readonly CoverageRequest[], request: CoverageRequest) => list.some((t) => sameRequest(t, request));
+  if (context.last && !stillCounts(context.last) && context.lastRequest && !isIn(dropped, context.lastRequest)) return context.lastRequest;
+  if (cov.done) return null;
+  const sides = cov.missingSides.filter((side) => !isIn(dropped, { side }));
+  const parts = cov.missingParts.filter((part) => !isIn(dropped, { part }));
+  const untriedSides = sides.filter((side) => !isIn(tried, { side }));
+  const untriedParts = parts.filter((part) => !isIn(tried, { part }));
+  const nearest = (list: readonly ProductCaptureSide[]): ProductCaptureSide | null => {
+    const horizontal = HORIZONTAL_SIDES.filter((side) => list.includes(side));
+    if (horizontal.length === 0) return list[0] ?? null;
     if (context.azimuth === null || !Number.isFinite(context.azimuth)) return horizontal[0]!;
     const azimuth = context.azimuth;
     return [...horizontal].sort((a, b) => Math.abs(angleDelta(SIDE_AZIMUTH[a], azimuth)) - Math.abs(angleDelta(SIDE_AZIMUTH[b], azimuth)))[0]!;
   };
-  // Every missing side tried "from here" already while a part was never asked: the part first.
-  const sidesTried = missingSides.every((side) => tried.some((t) => sameRequest(t, { side })));
-  const partsFresh = missingParts.some((part) => !tried.some((t) => sameRequest(t, { part })));
-  if (!(sidesTried && partsFresh && missingSides.length > 0)) {
-    const side = nearest(missingSides) ?? missingSides[0] ?? null;
-    if (side) return { side };
-  }
-  if (missingParts.length > 0) return { part: missingParts[0]! };
-  const side = nearest(missingSides) ?? missingSides[0] ?? null;
-  if (side) return { side };
-  // Sides and parts are seen, but the size is not consistent yet or too few views count: one more view, close by.
-  const again = nearest(cov.requiredSides) ?? cov.requiredSides[0] ?? 'front';
-  return { side: again };
+  // Fresh sides first, then fresh parts, then (once each) the tried sides and parts.
+  const fresh = nearest(untriedSides);
+  if (fresh) return { side: fresh };
+  if (untriedParts.length > 0) return { part: untriedParts[0]! };
+  const again = nearest(sides);
+  if (again) return { side: again };
+  if (parts.length > 0) return { part: parts[0]! };
+  // Sides and parts are seen (or dropped), but the size is not consistent yet or too few views count: one more view,
+  // close by. Not a missing-side request, so it is never dropped (the cap ends it).
+  if (cov.missingSides.length > 0 || cov.missingParts.length > 0) return null;
+  const more = nearest(cov.requiredSides) ?? 'front';
+  return { side: more };
 }
 
 const SIDE_AZIMUTH: Readonly<Record<(typeof HORIZONTAL_SIDES)[number], number>> = { front: 0, right: 90, back: 180, left: -90 };
 
-/** A side's view: the azimuth of its normal and an elevation inside its cone; the top from above the front, the bottom from below. */
-const SIDE_VIEWS: Readonly<Record<ProductCaptureSide, { azimuth: number; elevation: number }>> = {
+/**
+ * A side's view: the azimuth of its normal and an elevation inside its cone. P1.2: the top and the bottom have no azimuth
+ * (from above or below, any side); P1.3: the bottom from -20° (the floor clamp, `floorClampedTarget`, sets its distance).
+ */
+const SIDE_VIEWS: Readonly<Record<ProductCaptureSide, { azimuth: number | null; elevation: number }>> = {
   front: { azimuth: 0, elevation: 15 }, right: { azimuth: 90, elevation: 10 }, back: { azimuth: 180, elevation: 15 },
-  left: { azimuth: -90, elevation: 10 }, top: { azimuth: 0, elevation: 55 }, bottom: { azimuth: 0, elevation: -25 },
+  left: { azimuth: -90, elevation: 10 }, top: { azimuth: null, elevation: 55 }, bottom: { azimuth: null, elevation: -20 },
 };
+
+/**
+ * OC-12 §23 P1.3: a view target the camera can reach: with a negative elevation the distance is cut so the camera stays at
+ * least MIN_CAMERA_FLOOR_CLEARANCE_M above the floor (`centreHeight`: the box centre above the floor, m), never under
+ * VIEW_DISTANCE_MIN_M; when that is too near, the elevation rises towards the floor-clear one. Null when no such target
+ * still lies inside the credit (the bottom from BOTTOM_MAX_ELEVATION_DEG down): the bottom of a low box cannot be shot.
+ */
+export function floorClampedTarget(elevation: number, distance: number, centreHeight: number): { elevation: number; distance: number } | null {
+  if (!(elevation < 0) || ![elevation, distance, centreHeight].every(Number.isFinite)) return { elevation, distance };
+  const room = centreHeight - MIN_CAMERA_FLOOR_CLEARANCE_M;
+  const below = (el: number, d: number) => d * Math.sin(rad(-el));
+  if (below(elevation, distance) <= room) return { elevation, distance };
+  const reach = room > 0 ? room / Math.sin(rad(-elevation)) : 0;
+  if (reach >= VIEW_DISTANCE_MIN_M) return { elevation, distance: reach };
+  // Too near at this elevation: the farthest elevation that clears the floor at the nearest view distance.
+  const ratio = room / VIEW_DISTANCE_MIN_M;
+  const raised = ratio > 0 ? -(Math.asin(Math.min(1, ratio)) * 180) / Math.PI : 0;
+  if (elevation <= BOTTOM_MAX_ELEVATION_DEG && raised > BOTTOM_MAX_ELEVATION_DEG) return null;
+  return { elevation: raised, distance: VIEW_DISTANCE_MIN_M };
+}
 
 /**
  * The manifest target a request's still is labelled with (the shared closed vocabulary, §12.3): front, side, top, the
@@ -357,7 +404,8 @@ export function requestStep(request: CoverageRequest): ShotStep {
   }
   const view = SIDE_VIEWS[request.side];
   return { id: request.side, target: requestTarget(request), role: 'view', part: null, azimuth: view.azimuth,
-    elevation: view.elevation, distanceFactor: request.side === 'top' ? 1.2 : VIEW_DISTANCE_FACTOR, maxDistance: REQUEST_MAX_DISTANCE_M };
+    elevation: view.elevation, distanceFactor: request.side === 'top' ? 1.2 : VIEW_DISTANCE_FACTOR, maxDistance: REQUEST_MAX_DISTANCE_M,
+    side: request.side };
 }
 
 export function sameRequest(a: CoverageRequest | null, b: CoverageRequest | null): boolean {

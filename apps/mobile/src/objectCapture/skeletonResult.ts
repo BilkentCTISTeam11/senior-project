@@ -12,11 +12,17 @@ export const SKELETON_SIDES = ['front', 'back', 'left', 'right', 'top', 'bottom'
 export type SkeletonSide = (typeof SKELETON_SIDES)[number];
 export type SkeletonSize = { width: number; depth: number; height: number };
 
+/** OC-12 §23 P1.9: why a run failed, a closed code (only with `stage: 'failed'`). */
+export const SKELETON_FAILED_REASONS = ['too_few_aligned', 'no_depth', 'template_mismatch', 'other'] as const;
+export type SkeletonFailedReason = (typeof SKELETON_FAILED_REASONS)[number];
+
 /** The server's answer (S7). Sizes in metres. */
 export interface SkeletonResult {
   stage: SkeletonStage;
   /** The step the run was on when it failed (with `stage: 'failed'`). */
   failedAt?: SkeletonStep;
+  /** §23 P1.9, optional: why it failed (only with `stage: 'failed'`). */
+  failedReason?: SkeletonFailedReason;
   fitted: SkeletonSize | null;
   declared: SkeletonSize | null;
   /** Sides no point was seen on (the fit's `unseen`). */
@@ -168,7 +174,8 @@ export function singleRequest(result: Pick<SkeletonResult, 'unseen' | 'declaredU
  * list; a change here is made there too). Null when it does not pass. Unknown keys are dropped. The optional v3 keys
  * (§21.4, §22.3 W1.5): `alignedFrames` and `droppedFrames` are counts; `estimatedSides` is a unique side list, never the
  * bottom, none unseen; `droppedSides` is a unique list of unseen sides, never top or bottom, none also estimated (wave 1's
- * server sends only front and back; front, back, left and right all pass).
+ * server sends only front and back; front, back, left and right all pass). §23 P1.9: `failedReason`, optional, one of
+ * SKELETON_FAILED_REASONS and only with `stage: 'failed'`.
  */
 export function parseSkeletonResult(value: unknown): SkeletonResult | null {
   const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -177,6 +184,9 @@ export function parseSkeletonResult(value: unknown): SkeletonResult | null {
   if (!isRecord(value) || !keys.every((key) => Object.prototype.hasOwnProperty.call(value, key))) return null;
   if (!oneOf(SKELETON_STAGES, value.stage)) return null;
   if (value.stage === 'failed' ? !oneOf(SKELETON_STEPS, value.failedAt) : value.failedAt !== undefined) return null;
+  // §23 P1.9, optional: a closed code, only on a failed run (absent stays absent; null or another word is refused).
+  const hasReason = Object.prototype.hasOwnProperty.call(value, 'failedReason');
+  if (hasReason && (value.stage !== 'failed' || !oneOf(SKELETON_FAILED_REASONS, value.failedReason))) return null;
   const size = (v: unknown): SkeletonSize | null | undefined => {
     if (v === null) return null;
     const ok = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n > 0 && n <= 10;
@@ -211,7 +221,8 @@ export function parseSkeletonResult(value: unknown): SkeletonResult | null {
     droppedSides = list;
   }
   return {
-    stage: value.stage, ...(value.stage === 'failed' ? { failedAt: value.failedAt as SkeletonStep } : {}), fitted, declared, unseen, declaredUnseen,
+    stage: value.stage, ...(value.stage === 'failed' ? { failedAt: value.failedAt as SkeletonStep } : {}),
+    ...(hasReason ? { failedReason: value.failedReason as SkeletonFailedReason } : {}), fitted, declared, unseen, declaredUnseen,
     bottomVisible: value.bottomVisible, declaredDisagrees: value.declaredDisagrees, templateMatch: value.templateMatch,
     ...(has('alignedFrames') ? { alignedFrames: value.alignedFrames as number } : {}),
     ...(has('droppedFrames') ? { droppedFrames: value.droppedFrames as number } : {}),
@@ -232,4 +243,17 @@ export function runningSkeleton(stage: 'measured' | 'failed' = 'measured'): Skel
 export function requestKey(request: SkeletonRequest): string | null {
   if (!request) return null;
   return request.kind === 'photo' ? `objectCapture.skeleton.request.photo.${request.side}` : `objectCapture.skeleton.request.${request.kind}`;
+}
+
+/**
+ * OC-12 §23 P1.6: a failed run's one sentence and its one action, from the server's `failedReason`: too few stills
+ * aligned asks for more stills walked round the product (the card's append request, `append`); no depth and a template
+ * mismatch say what happens next; any other reason, or none (an older server), asks to shoot again. Null unless failed.
+ */
+export type FailedCard = { reason: SkeletonFailedReason; sentenceKey: string; actionKey: string | null; append: boolean };
+export function failedCard(result: Pick<SkeletonResult, 'stage' | 'failedReason'>): FailedCard | null {
+  if (result.stage !== 'failed') return null;
+  const reason = result.failedReason ?? 'other';
+  const append = reason === 'too_few_aligned';
+  return { reason, sentenceKey: `objectCapture.skeleton.failed.${reason}`, actionKey: append ? 'objectCapture.skeleton.failed.action.too_few_aligned' : null, append };
 }

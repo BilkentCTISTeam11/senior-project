@@ -180,12 +180,12 @@ describe('GuidedController (§20: the adaptive loop)', () => {
   it('opens with the front, then the front-left three-quarter, each fired by the auto-shutter', async () => {
     const { controller, deps, tick, shoot, lastLine } = setup();
     controller.onSignals(POSES.front);
-    expect(lastLine()).toEqual(['Önden başlıyoruz: kıpırdama', '0/24 kare, 0/5 yüz görüldü', true, []]);
+    expect(lastLine()).toEqual(['Önden başlıyoruz: kıpırdama', '', true, []]);
     tick(HOLD_MS); controller.onSignals(POSES.front);
     expect(deps.capture).toHaveBeenCalledWith({ target: 'front', role: 'view', part: null, auto: true });
     await flush();
     controller.onSignals(POSES.front);
-    expect(lastLine()).toEqual(['Kaydedildi', '1/24 kare, 1/5 yüz görüldü', true, []]);
+    expect(lastLine()).toEqual(['Kaydedildi', '', true, []]);
     tick(STORED_PAUSE_MS); controller.onSignals(POSES.front);
     expect(lastLine()[0]).toBe('Sol ön çapraz henüz yok: sola doğru yürü');
     await shoot(POSES.threeQuarter);
@@ -216,7 +216,7 @@ describe('GuidedController (§20: the adaptive loop)', () => {
       { width: 0.74, depth: 0.78, height: 0.96 });
     await flush();
     expect(controller.phase).toBe('proposal');
-    expect(lastLine()).toEqual(['Berjer: ayak, oturak, minder, sırt, kolçak', '2/24 kare, 2/5 yüz görüldü', false,
+    expect(lastLine()).toEqual(['Berjer: ayak, oturak, minder, sırt, kolçak', '', false,
       [{ id: 'confirm', label: 'Onayla' }, { id: 'change', label: 'Değiştir' }]]);
     // No still while the vendor decides.
     const captures = deps.capture.mock.calls.length;
@@ -478,7 +478,8 @@ describe('GuidedController (§20: the adaptive loop)', () => {
     expect(aiImage.mock.calls.map(([n]) => n)).toEqual([0, 1, 3, 4]);
     expect(deps.guideAi).not.toHaveBeenCalled();
     // Two native refusals in a row are not two failures: the AI is still called for the next still.
-    await shoot(at(0, -25));
+    // §23 P1.3: the bottom's target keeps the camera 15 cm above the floor (the centre 0.40 m up: -20° at 0.73 m).
+    await shoot(at(0, -20, 0.73));
     expect(deps.guideAi).toHaveBeenCalledTimes(1);
   });
 
@@ -570,7 +571,11 @@ describe('GuidedController (§20: the adaptive loop)', () => {
     expect(controller.coverage.sidesSeen).toEqual(['front', 'right', 'back', 'left', 'top']);
     expect(controller.coverage.done).toBe(true);
     expect(deps.end).not.toHaveBeenCalled();
+    // §23 P1.4: the resumed front still stands where the camera is: the auto-shutter waits, the vendor's press shoots.
     await shoot(POSES.front);
+    expect(deps.capture).not.toHaveBeenCalled();
+    controller.onAction('shutter');
+    await flush();
     expect(deps.end).toHaveBeenCalledWith('finished');
     expect(deps.recognise).not.toHaveBeenCalled();
   });
