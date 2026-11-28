@@ -1,6 +1,6 @@
 import { Logger } from '@nestjs/common';
 import { z } from 'zod';
-import { isAiModelPriced } from '../ai/ai-pricing';
+import { isAiModelUsable } from '../ai/ai-pricing';
 import { JUDGE_BAND_LIMITS_FORMAT, judgeBandLimitsOf } from '../capture-ai/judge-band';
 import { evidenceStorageError } from './evidence-storage';
 import { layoutCaptureDirError } from './layout-capture-dir';
@@ -392,7 +392,7 @@ export function deprecatedAiEnvWarning(raw: Record<string, unknown>): string | n
 
 /** OC-04: the capture model settings (names only, never values) that name a model missing from the price table. */
 export function unpricedCaptureModelSettings(env: Pick<Env, (typeof CAPTURE_MODEL_SETTINGS)[number]>): string[] {
-  return CAPTURE_MODEL_SETTINGS.filter((name) => !isAiModelPriced(env[name]));
+  return CAPTURE_MODEL_SETTINGS.filter((name) => !isAiModelUsable(env[name]));
 }
 
 export function validateEnv(raw: Record<string, unknown>): Env {

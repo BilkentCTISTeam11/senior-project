@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { AI_EXISTING_FEATURE_MODELS, AI_PRICED_MODELS, AI_PRICING_VERSION, aiCostMicroUsd } from './ai-pricing';
+import { AI_EXISTING_FEATURE_MODELS, AI_PRICED_MODELS, AI_PRICED_NOT_APPROVED, AI_PRICES, AI_PRICING_VERSION, aiCostMicroUsd, isAiModelUsable } from './ai-pricing';
 
 describe('AI token pricing', () => {
   const cost = (inputTokens = 0, outputTokens = 0, cacheReadTokens = 0, cacheWriteTokens = 0) =>
@@ -36,9 +36,20 @@ describe('AI token pricing', () => {
     // Haiku unchanged.
     expect(cost(1000, 1000, 1000, 1000)).toBe(735n);
   });
-  it('OC-04: the version names the price table date, and the priced models are Haiku and Opus 5.5 only', () => {
+  it('OC-04: the version names the price table date; OC-12: the priced models are Haiku, Opus and Sonnet 5.5', () => {
     expect(AI_PRICING_VERSION).toBe('price-table-2026-11-03');
-    expect([...AI_PRICED_MODELS].sort()).toEqual(['claude-haiku-5-5', 'claude-opus-5-5']);
+    expect([...AI_PRICED_MODELS].sort()).toEqual(['claude-haiku-5-5', 'claude-opus-5-5', 'claude-sonnet-5-5']);
+  });
+  it('OC-12 (owner 2026-11-28): prices Sonnet 5.5 at USD/M 2 input, 10 output, 2.50 cache write, 0.10 cache read, no long tier; not usable yet', () => {
+    const rates = { input: 2000n, output: 10000n, cacheWrite: 2500n, cacheRead: 100n };
+    expect(AI_PRICES['claude-sonnet-5-5']).toEqual({ short: rates, long: rates });
+    expect(AI_PRICED_NOT_APPROVED).toEqual(['claude-sonnet-5-5']);
+    expect(isAiModelUsable('claude-sonnet-5-5')).toBe(false);
+    expect(isAiModelUsable('claude-haiku-5-5')).toBe(true);
+    expect(isAiModelUsable('claude-opus-5-5')).toBe(true);
+    expect(AI_EXISTING_FEATURE_MODELS).not.toContain('claude-sonnet-5-5');
+    // Fails closed before any call: the bound cannot be priced, so nothing is reserved or sent.
+    expect(() => aiCostMicroUsd('claude-sonnet-5-5', { inputTokens: 1, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 })).toThrow('AI_MODEL_UNPRICED');
   });
   it('OC-04: the existing features may run only on the models priced before OC-04 (Haiku 5.5)', () => {
     expect(AI_EXISTING_FEATURE_MODELS).toEqual(['claude-haiku-5-5']);

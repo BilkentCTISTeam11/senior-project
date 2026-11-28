@@ -22,18 +22,39 @@ export const AI_PRICES = {
     // The table lists no long-context tier for Opus 5.5, so `long` equals `short` (and the 80K prompt limit never reaches it).
     long: { input: 4000n, output: 20000n, cacheWrite: 5000n, cacheRead: 200n },
   },
+  // OC-12 (owner decision 2026-11-28, device test 5 design §9.9): USD/M 2 input, 10 output, 2.50 cache write (5 min), 0.10 cache
+  // read. Source: https://platform.claude.com/docs/en/about-claude/pricing, read 2026-11-28 ("Claude Sonnet 5.5 | $2 / MTok |
+  // $2.50 / MTok | $4 / MTok | $0.10 / MTok | $10 / MTok"). Priced only: no feature uses it, and no capture call may use it before it
+  // is measured and the owner is asked.
+  'claude-sonnet-5-5': {
+    short: { input: 2000n, output: 10000n, cacheWrite: 2500n, cacheRead: 100n },
+    // The page lists no long-context premium for Sonnet 5.5 (the full context window at standard pricing), so `long` equals `short`.
+    long: { input: 2000n, output: 10000n, cacheWrite: 2500n, cacheRead: 100n },
+  },
 } as const;
 export type AiPricedModel = keyof typeof AI_PRICES;
 export const AI_PRICED_MODELS = Object.keys(AI_PRICES) as [AiPricedModel, ...AiPricedModel[]];
 /** The models the existing (non-capture) features may run on: the ones priced before OC-04. `AI_MODEL` must be one of them. */
 export const AI_EXISTING_FEATURE_MODELS: readonly AiPricedModel[] = ['claude-haiku-5-5'];
 
+/**
+ * OC-12 (owner decision 2026-11-28): priced from the official table but not approved for any call yet: no feature and no capture
+ * setting may name it until it is measured and the owner says so.
+ */
+export const AI_PRICED_NOT_APPROVED: readonly AiPricedModel[] = ['claude-sonnet-5-5'];
+
+/** Priced and approved for use: what a model setting may name. */
+export function isAiModelUsable(model: string): model is AiPricedModel {
+  return isAiModelPriced(model) && !AI_PRICED_NOT_APPROVED.includes(model);
+}
+
 export function isAiModelPriced(model: string): model is AiPricedModel {
   return Object.hasOwn(AI_PRICES, model);
 }
 
+/** OC-12: a priced model that is not approved yet (`AI_PRICED_NOT_APPROVED`) fails closed here too, before any call is reserved. */
 export function assertAiModelPriced(model: string): asserts model is AiPricedModel {
-  if (!isAiModelPriced(model)) throw new AiError('AI_MODEL_UNPRICED');
+  if (!isAiModelUsable(model)) throw new AiError('AI_MODEL_UNPRICED');
 }
 
 /** Round only the final total. */
