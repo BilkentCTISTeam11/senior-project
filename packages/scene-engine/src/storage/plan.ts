@@ -157,7 +157,13 @@ export type StoragePlanWarning =
   | { code: 'ceilingLow'; wallKey: string }
   | { code: 'cornerPlain'; vertex: number }
   | { code: 'nothingFits'; wallKey: string };
-export interface StoragePlan { runs: KitchenRun[]; members: StoragePlannedMember[]; warnings: StoragePlanWarning[] }
+export interface StoragePlan {
+  runs: KitchenRun[];
+  members: StoragePlannedMember[];
+  warnings: StoragePlanWarning[];
+  /** CV3-09w: for one picked wall, the longest free stretch of it (metres): the widest run it can hold, whatever width was asked. */
+  free?: number;
+}
 export type StoragePlanRefusal =
   | { refused: KitchenChainRefusal | 'unavailable' | 'refuse.config' | 'nothing' | 'limit.runs' | 'limit.modules' }
   | { refused: 'span'; /** The nearest width (metres) that can be built on this wall, or null when none can. */ nearest: number | null };
@@ -414,8 +420,8 @@ export function planStorage(
       const out: Placed[] = cornerModule ? [cornerModule] : [];
       // CV3-09w: the window of the chosen width inside the free stretch that holds it at the chosen side (else the longest stretch, clamped).
       const side = spanSide(w);
+      if (walls.length === 1) reach = Math.max(0, ...parts.map(([x, y]) => y - x));
       if (span) {
-        reach = Math.max(0, ...parts.map(([x, y]) => y - x));
         const holds = parts.filter(([x, y]) => y - x >= span.width - 1e-6);
         const pool = holds.length ? holds : [...parts].sort((p, q) => q[1] - q[0] - (p[1] - p[0])).slice(0, 1);
         const mid = (a + b) / 2;
@@ -607,7 +613,7 @@ export function planStorage(
       }
     if ((scene.kitchenRuns?.length ?? 0) + runs.length > (options.maxRuns ?? 8)) return { refused: 'limit.runs' };
     if (scene.items.filter((i) => i.runId !== undefined && i.slot === undefined).length + members.length > (options.maxMembers ?? 60)) return { refused: 'limit.modules' };
-    return { runs, members, warnings };
+    return { runs, members, warnings, ...(walls.length === 1 ? { free: round4(reach) } : {}) };
   };
 
   /** A chosen width the plan did not build is a refusal that names the nearest width the wall and the template can build. */

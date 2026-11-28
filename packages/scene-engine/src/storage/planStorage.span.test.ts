@@ -95,6 +95,18 @@ describe('planStorage: a chosen width', () => {
   });
 });
 
+describe('planStorage: the free width of a wall', () => {
+  it('a single wall reports its longest free stretch whatever width was asked (a TV unit included); two walls report none', () => {
+    const room = rectRoom(4.4, 3);
+    expect(okPlan(planOf(room, requestOf('HINGED', w0))).free).toBeCloseTo(4.4, 3);
+    expect(okPlan(planOf(room, requestOf('HINGED', w0, span(1.2)))).free).toBeCloseTo(4.4, 3);
+    expect(okPlan(planOf(room, requestOf('TV', w0))).free).toBeCloseTo(4.4, 3);
+    const doored = rectRoom(4.4, 3, { openings: [door('d', 0, 1.0, 0.8)] });
+    expect(okPlan(planOf(doored, requestOf('HINGED', w0))).free).toBeLessThan(3.2);
+    expect(okPlan(planOf(room, requestOf('HINGED', [{ wallId: 'w0' }, { wallId: 'w1' }]))).free).toBeUndefined();
+  });
+});
+
 describe('planStorage: a width that cannot be built', () => {
   it('narrower than the template: refused with the narrowest buildable width', () => {
     const r = refusal(planOf(rectRoom(4.4, 3), requestOf('HINGED', w0, span(0.3))));
