@@ -17,8 +17,11 @@ import { dirname, join, resolve } from 'node:path';
  * - A note holds a random call token and the call's kind and outcome; never a user id, a hint, an image or an answer.
  */
 export const OC12_TOTAL_CAP_USD = 12;
-/** §22.5: D6 (the face measurement) shares the ledger; the route reads its entries and counts them in the total. */
-export const OC12_EXPERIMENT_CAP_USD = { D4b: 4, D2: 6, D5: 2, D6: 0.05 } as const;
+/**
+ * §22.5: D6 (the face measurement) shares the ledger; the route reads its entries and counts them in the total. §22.6: its
+ * cap is 0.01 USD, the same as budget.ts (a table without D6 would refuse the whole ledger once a D6 row exists).
+ */
+export const OC12_EXPERIMENT_CAP_USD = { D4b: 4, D2: 6, D5: 2, D6: 0.01 } as const;
 export type Oc12Experiment = keyof typeof OC12_EXPERIMENT_CAP_USD;
 export const CAPTURE_AI_EXPERIMENT: Oc12Experiment = 'D4b';
 export const LEDGER_LOCK_FILE = 'ledger.lock';

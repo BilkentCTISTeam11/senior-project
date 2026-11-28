@@ -2,12 +2,12 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { join, resolve } from 'node:path';
 import sharp from 'sharp';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { BudgetError, checkReserve, OC12_EXPERIMENT_CAP_USD, OC12_TOTAL_CAP_USD, readLedger, record, spentUsd, withLedgerLock, writeLedger, type Ledger } from './budget';
+import { BudgetError, checkReserve, OC12_EXPERIMENT_CAP_USD, OC12_TOTAL_CAP_USD, readLedger, record, requireLedgerFile, spentUsd, withLedgerLock, writeLedger, type Ledger } from './budget';
 import { runD2 } from './d2-route';
 import { D4B_MAX_TOKENS, d4bFrames, maskCrop, runD4b, usdOf, type Fetch } from './d4b-structure';
 import { D5_BOUND_USD, runD5 } from './d5-sam3d';
 import {
-  D6_BOUND_USD, D6_TRUTH, d6Crop, d6CropRect, d6MaskBounds, d6OutputSize, d6RecordedCalls, d6UprightTurns, runD6, type D6Message, type D6Transport,
+  D6_BOUND_USD, D6_MAX_CALLS, D6_RUN_CAP_USD, D6_TRUTH, d6CheckRun, d6Crop, d6CropRect, d6MaskBounds, d6OutputSize, d6RecordedCalls, d6UprightTurns, runD6, type D6Message, type D6Transport,
 } from './d6-face-eval';
 import { parseCaptureManifest } from '../../src/fit/capture';
 import { CAPTURE_AI_GUIDE_SYSTEM, type captureAiMessageBody } from '../../src/fit/capture-ai';
@@ -33,8 +33,12 @@ beforeEach(async () => {
 afterEach(() => { rmSync(dir, { recursive: true, force: true }); });
 
 describe('OC-12 paid experiments: the shared ledger', () => {
-  it('caps: D4b 4, D2 6, D5 2 (together 12 USD), D6 0.05 inside the same 12 USD total', () => {
-    expect(OC12_EXPERIMENT_CAP_USD).toEqual({ D4b: 4, D2: 6, D5: 2, D6: 0.05 });
+  it('caps: D4b 4, D2 6, D5 2 (together 12 USD), D6 0.01 inside the same 12 USD total; the API\'s table is the same', async () => {
+    expect(OC12_EXPERIMENT_CAP_USD).toEqual({ D4b: 4, D2: 6, D5: 2, D6: 0.01 });
+    // §22.6: an API table without D6 (or with another cap) would refuse the whole ledger once a D6 row exists.
+    const api = await import(resolve(__dirname, '../../../../apps/api/src/product-capture/product-capture-ai.ledger.ts')) as { OC12_EXPERIMENT_CAP_USD: unknown; OC12_TOTAL_CAP_USD: number };
+    expect(api.OC12_EXPERIMENT_CAP_USD).toEqual(OC12_EXPERIMENT_CAP_USD);
+    expect(api.OC12_TOTAL_CAP_USD).toBe(OC12_TOTAL_CAP_USD);
     expect(OC12_EXPERIMENT_CAP_USD.D4b + OC12_EXPERIMENT_CAP_USD.D2 + OC12_EXPERIMENT_CAP_USD.D5).toBe(OC12_TOTAL_CAP_USD);
     expect(OC12_TOTAL_CAP_USD).toBe(12);
   });
@@ -289,6 +293,9 @@ describe('OC-12 D6 (§22.5 W2.0, the face from the front edge), dry and with a f
     expect(Object.values(D6_TRUTH).filter((t) => t.view === 'side')).toHaveLength(6);
     expect(D6_BOUND_USD).toBeCloseTo(0.00051, 10);
     expect(8 * D6_BOUND_USD).toBeLessThan(OC12_EXPERIMENT_CAP_USD.D6);
+    // §22.6: 8 calls at most, a run's bound at most 0.005 USD (8 × 0.00051 = 0.00408 fits).
+    expect([D6_MAX_CALLS, D6_RUN_CAP_USD]).toEqual([8, 0.005]);
+    expect(D6_MAX_CALLS * D6_BOUND_USD).toBeLessThanOrEqual(D6_RUN_CAP_USD);
   });
 
   it('reads the recorded answers through the label lines (an ai line has no frame), within the capture\'s window', () => {
@@ -366,6 +373,7 @@ describe('OC-12 D6 (§22.5 W2.0, the face from the front edge), dry and with a f
   it('paid path (fake model): the route\'s body, the bound reserved before each call and settled after; faces worked out; the key nowhere', async () => {
     await withMasks();
     const ledger = join(out, 'ledger.json');
+    writeLedger(ledger, { entries: [] });
     const seen: { body: unknown; during: number; entries: number }[] = [];
     let keyGiven = '';
     const answers = [said('front', 'toward'), said('side', 'right')];
@@ -392,6 +400,7 @@ describe('OC-12 D6 (§22.5 W2.0, the face from the front edge), dry and with a f
     expect(report.counts).toMatchObject({ before: { face: 1 }, after: { calls: 2, face: 2, faceSide: 1, view: 2, frontEdgeSide: 1, invalid: 0 }, usd: 2 * each });
     // The second still's request counted the first still's (absent) label and the second's own coverage.
     expect(lines[0]).toMatch(/^\[budget\] cumulative before this run \(2 calls\)/);
+    expect(lines[0]).toContain(`(run cap 0.005); ledger ${ledger}`);
     for (const file of [ledger, join(out, 'report.json'), join(out, 'report.md')]) expect(readFileSync(file, 'utf8')).not.toContain(KEY);
     expect(lines.join('\n')).not.toContain(KEY);
   });
@@ -399,10 +408,11 @@ describe('OC-12 D6 (§22.5 W2.0, the face from the front edge), dry and with a f
   it('an answer in the old shape is an invalid answer (its cost settled); a failed call keeps its bound and stops the run', async () => {
     await withMasks();
     const ledger = join(out, 'ledger.json');
+    writeLedger(ledger, { entries: [] });
     const old: D6Message = { stop_reason: 'end_turn', usage, content: [{ type: 'text', text: JSON.stringify({ blurred: false, partsSeen: [], next: null, face: 'left', faceYawDeg: -90, faceConfidence: 0.9 }) }] };
     let calls = 0;
     const transport = (): D6Transport => ({ create: async () => { calls += 1; if (calls === 1) return old; throw new Error('provider down'); } });
-    await expect(runD6({ capture, out, dryRun: false, ownCaptures: true, key: KEY, transport, ledger, log: () => undefined })).rejects.toThrow(/a call failed at still 2/);
+    await expect(runD6({ capture, out, dryRun: false, ownCaptures: true, key: KEY, transport, ledger, log: () => undefined })).rejects.toThrow(/a call failed at still 2.*no retry was made: resume with --from-still 2$/);
     const report = JSON.parse(readFileSync(join(out, 'report.json'), 'utf8')) as { stills: { after: { outcome: string; face: unknown } | null; skipped: string | null }[] };
     expect(report.stills[0]!.after).toMatchObject({ outcome: 'invalid_answer', face: null });
     expect(report.stills[1]!.skipped).toMatch(/bound stays/);
@@ -412,10 +422,85 @@ describe('OC-12 D6 (§22.5 W2.0, the face from the front edge), dry and with a f
   it('a run whose bound would pass D6\'s cap sends nothing', async () => {
     await withMasks();
     const ledger = join(out, 'ledger.json');
-    writeLedger(ledger, record({ entries: [] }, 'D6', 0.0495, 'earlier'));
+    writeLedger(ledger, record({ entries: [] }, 'D6', 0.0095, 'earlier'));
     const transport = vi.fn();
     await expect(runD6({ capture, out, dryRun: false, ownCaptures: true, key: KEY, transport: transport as never, ledger, log: () => undefined })).rejects.toThrow(BudgetError);
     expect(transport).not.toHaveBeenCalled();
     expect(readLedger(ledger).entries).toHaveLength(1);
+  });
+
+  it('§22.6 the ledger: a paid run needs OC12_LEDGER, absolute, ending in /ledger.json, already there; else nothing is touched', async () => {
+    await withMasks();
+    const transport = vi.fn();
+    const absent = join(dir, 'ledgers', 'ledger.json');
+    for (const [ledger, why] of [[undefined, /OC12_LEDGER is not set/], ['', /OC12_LEDGER is not set/], ['oc12-experiments-out/ledger.json', /absolute/],
+      [join(dir, 'ledgers', 'spend.json'), /absolute path ending in \/ledger\.json/], [absent, /does not exist/]] as const) {
+      await expect(runD6({ capture, out, dryRun: false, ownCaptures: true, key: KEY, transport: transport as never, ledger, log: () => undefined })).rejects.toThrow(why);
+    }
+    expect(transport).not.toHaveBeenCalled();
+    expect(existsSync(join(dir, 'ledgers'))).toBe(false);
+    expect(existsSync(out)).toBe(false);
+    // Once it exists it is accepted as given (the raw value, never resolved).
+    writeLedger(absent, { entries: [] });
+    expect(requireLedgerFile(absent)).toBe(absent);
+  });
+
+  it('§22.6 the run caps: more than 8 view stills refused; calls × bound over 0.005 refused; both before any call', async () => {
+    expect(() => d6CheckRun(8, 8)).not.toThrow();
+    expect(() => d6CheckRun(9, 1)).toThrow(/9 view stills; D6 sends at most 8/);
+    expect(() => d6CheckRun(8, 8, 0.001)).toThrow(/run cap of 0\.005/);
+    // A capture of 9 view stills: refused before the lock, the ledger or any output.
+    const manifest = JSON.parse(MANIFEST) as { frames: { index: number; role: string }[] };
+    const view = JSON.stringify(manifest.frames.find((f) => f.role === 'view'));
+    manifest.frames = Array.from({ length: 9 }, (_, index) => ({ ...JSON.parse(view.replaceAll('000.', `${String(index).padStart(3, '0')}.`)) as object, index, role: 'view' }));
+    writeFileSync(join(capture, 'manifest.json'), JSON.stringify(manifest));
+    const ledger = join(dir, 'ledger.json');
+    writeLedger(ledger, { entries: [] });
+    const transport = vi.fn();
+    await expect(runD6({ capture, out, dryRun: false, ownCaptures: true, key: KEY, transport: transport as never, ledger, log: () => undefined })).rejects.toThrow(/at most 8/);
+    await expect(runD6({ capture, out, dryRun: true, log: () => undefined })).rejects.toThrow(/at most 8/);
+    expect(transport).not.toHaveBeenCalled();
+    expect(existsSync(join(dir, 'ledger.lock'))).toBe(false);
+    expect(readLedger(ledger).entries).toEqual([]);
+    expect(existsSync(out)).toBe(false);
+  });
+
+  it('§22.6 --from-still N resumes a failed run: the stills before N are not sent again, their answers carried over', async () => {
+    await withMasks();
+    const ledger = join(out, 'ledger.json');
+    writeLedger(ledger, { entries: [] });
+    let calls = 0;
+    const failing = (): D6Transport => ({ create: async () => { calls += 1; if (calls === 1) return said('front', 'toward'); throw new Error('provider down'); } });
+    await expect(runD6({ capture, out, dryRun: false, ownCaptures: true, key: KEY, transport: failing, ledger, log: () => undefined })).rejects.toThrow(/--from-still 2$/);
+    const bodies: unknown[] = [];
+    const resumed = (): D6Transport => ({ create: async (body) => { bodies.push(body); return said('side', 'right'); } });
+    const lines: string[] = [];
+    const report = await runD6({ capture, out, dryRun: false, ownCaptures: true, key: KEY, transport: resumed, ledger, fromStill: 2, log: (l) => lines.push(l) });
+    expect(bodies).toHaveLength(1);
+    expect(lines[0]).toMatch(/^\[budget\] cumulative before this run \(1 calls\)/);
+    expect(lines[1]).toBe(`[D6] resumed at still 2: 1 of 1 earlier answers carried over from ${join(out, 'report.json')}`);
+    expect(report.fromStill).toBe(2);
+    expect(report.stills.map((s) => [s.index, s.fromEarlierRun, s.after?.face])).toEqual([[0, true, 'front'], [2, false, 'left']]);
+    expect(report.counts.after).toMatchObject({ calls: 2, face: 2 });
+    // The ledger: the first run's settled call, its failed call's bound, the resumed call. Nothing repeated.
+    expect(readLedger(ledger).entries).toHaveLength(3);
+    expect(readFileSync(join(out, 'report.md'), 'utf8')).toContain('Resumed with --from-still 2');
+    // N must name a view still and be a whole number; refused before anything is sent.
+    const none = vi.fn();
+    for (const fromStill of [1, 5, -1, Number.NaN, 1.5]) {
+      await expect(runD6({ capture, out, dryRun: false, ownCaptures: true, key: KEY, transport: none as never, ledger, fromStill, log: () => undefined })).rejects.toThrow(/--from-still/);
+    }
+    expect(none).not.toHaveBeenCalled();
+  });
+
+  it('§22.6 report.md states no retries and the confounds (they affect next, not view / frontEdge)', async () => {
+    await withMasks();
+    await runD6({ capture, out, dryRun: true, log: () => undefined });
+    const md = readFileSync(join(out, 'report.md'), 'utf8');
+    expect(md).toContain('No retries: the SDK client and every call have `maxRetries: 0`');
+    expect(md).toContain('They affect `next`, not `view` / `frontEdge`');
+    expect(md).toContain('`sidesSeen` comes from the old recorded labels (device test 4: never `right`, three stills wrongly `left`)');
+    expect(md).toContain('Still 1\'s `partsSeen` includes recognise\'s template parts');
+    expect(md).toContain('Stills 0–1 are sent as guide calls');
   });
 });

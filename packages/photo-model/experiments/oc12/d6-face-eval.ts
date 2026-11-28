@@ -3,8 +3,11 @@
  * call per view still of one capture with the W2.1 prompt (`view`, `frontEdge`; code works out the face), compared with the
  * ground truth of device test 4 and with the answers that test recorded. One command:
  *
- *   ANTHROPIC_API_KEY=… pnpm --filter @keyif/photo-model exec tsx experiments/oc12/d6-face-eval.ts \
- *     --capture <abs dir> [--diagnostics <abs jsonl>] [--out <abs dir>] (--dry-run | --own-captures)
+ *   ANTHROPIC_API_KEY=… OC12_LEDGER=<abs path of the test stack's ledger.json> \
+ *     pnpm --filter @keyif/photo-model exec tsx experiments/oc12/d6-face-eval.ts \
+ *     --capture <abs dir> [--diagnostics <abs jsonl>] [--out <abs dir>] [--from-still N] (--dry-run | --own-captures)
+ *
+ *   (`--dry-run` needs neither variable.)
  *
  * - **Crops** are rebuilt from the capture folder (`NNN.jpg`, `NNN.mask`, `manifest.json`) exactly as the phone makes them
  *   (`apps/mobile/modules/capabilities/ios/ProductCaptureAiImage.swift`): the mask's box (nonzero bytes; the mask covers the
@@ -22,10 +25,16 @@
  *   `sidesSeen` is the distinct recorded labels of the earlier view stills (what the phone counted), `partsSeen` the parts
  *   the diagnostics recorded for them, `parts` the recognise answer's (default leg, seat, back).
  * - **Money**: the key is read from ANTHROPIC_API_KEY only, never printed or written; without it (or without
- *   `--own-captures`, CLO) the command refuses before any file is touched. The run holds the ledger lock; the whole run's
- *   bound must fit first; each call reserves its bound in the ONE ledger (`budget.ts`, experiment D6, cap 0.05 USD) before
- *   it and settles the actual cost (usage at `apps/api/src/ai/ai-pricing.ts`) after it. A failed call keeps its bound and
- *   stops the run. `--dry-run` sends nothing, needs no key, writes no ledger, and prints the request sizes.
+ *   `--own-captures`, CLO) the command refuses before any file is touched. The ledger is the test stack's ONE ledger, from
+ *   OC12_LEDGER only (§22.6: absolute, ending in `/ledger.json`, already there; else refused before any file is touched),
+ *   and its path is printed in the budget line. A capture with more than `D6_MAX_CALLS` (8) view stills is refused; the
+ *   run's calls × the bound per call must fit `D6_RUN_CAP_USD` (0.005) and, with the ledger, D6's cap (0.01 USD) and the
+ *   12 USD total, all before the first call. The run holds the ledger lock; each call reserves its bound in the ledger
+ *   (`budget.ts`, experiment D6) before it and settles the actual cost (usage at `apps/api/src/ai/ai-pricing.ts`) after it.
+ *   **No retries**: the SDK client and each call have `maxRetries: 0`, and each still is sent once. A failed call keeps its
+ *   bound and stops the run; `--from-still N` (N = the failed still's index) resumes there without repeating the calls
+ *   before it: their answers are carried over from `report.json` in `--out` (same capture, a paid run). `--dry-run` sends
+ *   nothing, needs no key and no ledger, writes no ledger, and prints the request sizes.
  * - **Output** under `--out` (default `<repo>/oc12-experiments-out/D6`, git-ignored): `crops/NNN.jpg` (exactly the bytes a
  *   paid run sends; the owner's photos, never committed), `report.json` and `report.md`.
  */
@@ -49,7 +58,7 @@ import {
   type CaptureGuidance,
 } from '../../src/fit/capture-ai.js';
 import { FIT_PART_ROLES, type FitPartRole } from '../../src/fit/templates.js';
-import { BudgetError, checkReserve, ledgerPath as defaultLedger, readLedger, reserve, settle, withLedgerLock } from './budget.js';
+import { BudgetError, checkReserve, readLedger, requireLedgerFile, reserve, settle, withLedgerLock } from './budget.js';
 
 const REPO = resolve(import.meta.dirname, '../../../..');
 export const D6_DEFAULT_OUT = join(REPO, 'oc12-experiments-out', 'D6');
@@ -60,6 +69,9 @@ export const D6_BASE_URL = 'https://api.anthropic.com';
 export const D6_BOUND_TOKENS = { input: 1_600 + 2_000, output: 300 } as const;
 const usdOfUsage = (usage: D6Usage) => Number(aiCostMicroUsd(CAPTURE_AI_MODEL, usage)) / 1_000_000;
 export const D6_BOUND_USD = usdOfUsage({ inputTokens: D6_BOUND_TOKENS.input, outputTokens: D6_BOUND_TOKENS.output, cacheReadTokens: 0, cacheWriteTokens: 0 });
+/** §22.6 (Router expert): at most 8 calls a run (one per view still), and the run's bound at most 0.005 USD. */
+export const D6_MAX_CALLS = 8;
+export const D6_RUN_CAP_USD = 0.005;
 export const D6_AI_EDGE = 768;
 export const D6_MASK_MARGIN = 0.1;
 export const D6_PHONE_JPEG_QUALITY = 85;
@@ -227,6 +239,8 @@ export interface D6Still {
   skipped: string | null;
   before: D6Before;
   after: D6After | null;
+  /** §22.6: `after` carried over from the earlier run's report (`--from-still`), not sent in this run. */
+  fromEarlierRun: boolean;
 }
 
 export interface D6Counts {
@@ -238,6 +252,8 @@ export interface D6Counts {
 
 export interface D6Report {
   experiment: 'D6'; captureId: string; dryRun: boolean; model: string; boundUsdPerCall: number;
+  /** §22.6: the first still sent in this run (`--from-still`, 0 = all); earlier stills' answers are carried over. */
+  fromStill: number;
   stills: D6Still[]; counts: D6Counts;
 }
 
@@ -247,7 +263,31 @@ export interface D6Options {
   key?: string;
   /** The model's transport for a paid run (default: the SDK with `key`). */
   transport?: (key: string) => D6Transport;
-  ledger?: string; log?: (line: string) => void;
+  /** A paid run's ledger: the CLI gives OC12_LEDGER (raw); checked by `requireLedgerFile`. A dry run ignores it. */
+  ledger?: string;
+  /** §22.6: resume at this view still's index (a whole number naming a view still); 0 or absent = from the start. */
+  fromStill?: number;
+  log?: (line: string) => void;
+}
+
+/** §22.6: refuse a capture with more than `D6_MAX_CALLS` view stills, and a run whose bound passes `D6_RUN_CAP_USD`. */
+export function d6CheckRun(viewStills: number, calls: number, boundUsd = D6_BOUND_USD): void {
+  if (viewStills > D6_MAX_CALLS) throw new BudgetError(`the capture has ${viewStills} view stills; D6 sends at most ${D6_MAX_CALLS}; nothing was sent`);
+  if (calls * boundUsd > D6_RUN_CAP_USD) {
+    throw new BudgetError(`${calls} calls × ${boundUsd.toFixed(6)} USD would pass the run cap of ${D6_RUN_CAP_USD} USD; nothing was sent`);
+  }
+}
+
+interface D6Plan { manifest: CaptureManifest; views: CaptureManifest['frames']; fromStill: number; ledger: string | null }
+
+/** The earlier run's answers for a resumed run: only from a paid report of the same capture. */
+function d6EarlierStills(out: string, captureId: string): Map<number, D6Still> {
+  const file = join(out, 'report.json');
+  if (!existsSync(file)) return new Map();
+  let report: Partial<D6Report>;
+  try { report = JSON.parse(readFileSync(file, 'utf8')) as Partial<D6Report>; } catch { return new Map(); }
+  if (report.experiment !== 'D6' || report.captureId !== captureId || report.dryRun !== false || !Array.isArray(report.stills)) return new Map();
+  return new Map(report.stills.filter((s) => s.after).map((s) => [s.index, s]));
 }
 
 const sidesOrder = (sides: Iterable<CaptureSide>) => { const set = new Set(sides); return CAPTURE_SIDES.filter((side) => set.has(side)); };
@@ -256,24 +296,37 @@ export async function runD6(options: D6Options): Promise<D6Report> {
   // Refused before ANY file is touched (no lock, no ledger, no output folder).
   if (!options.dryRun && !options.ownCaptures) throw new BudgetError('--own-captures is required: only the owner\'s or the team\'s own captures, with no people (CLO); nothing was sent');
   if (!options.dryRun && !options.key) throw new BudgetError('ANTHROPIC_API_KEY is not set; nothing was sent');
-  if (options.dryRun) return runD6Inner(options);
-  return withLedgerLock(options.ledger ?? defaultLedger(), () => runD6Inner(options));
-}
-
-async function runD6Inner(options: D6Options): Promise<D6Report> {
-  const log = options.log ?? ((line: string) => console.info(line));
+  const ledger = options.dryRun ? null : requireLedgerFile(options.ledger);
+  const fromStill = options.fromStill ?? 0;
+  if (!(Number.isInteger(fromStill) && fromStill >= 0)) throw new BudgetError(`--from-still must be a whole number ≥ 0 (got ${fromStill}); nothing was sent`);
   const manifest: CaptureManifest | null = parseCaptureManifest(readFileSync(join(options.capture, 'manifest.json'), 'utf8'));
   if (!manifest) throw new Error(`${options.capture}/manifest.json is not a valid manifest v2`);
-  const recorded = options.diagnostics ? d6RecordedCalls(readFileSync(options.diagnostics, 'utf8'), manifest.createdAt) : new Map();
   const views = manifest.frames.filter((frame) => frame.role === 'view');
+  if (fromStill > 0 && !views.some((frame) => frame.index === fromStill)) throw new BudgetError(`--from-still ${fromStill} is not a view still of this capture; nothing was sent`);
+  d6CheckRun(views.length, views.filter((frame) => frame.index >= fromStill).length);
+  const plan: D6Plan = { manifest, views, fromStill, ledger };
+  if (!ledger) return runD6Inner(options, plan);
+  return withLedgerLock(ledger, () => runD6Inner(options, plan));
+}
+
+async function runD6Inner(options: D6Options, plan: D6Plan): Promise<D6Report> {
+  const log = options.log ?? ((line: string) => console.info(line));
+  const { manifest, views, fromStill } = plan;
+  const recorded = options.diagnostics ? d6RecordedCalls(readFileSync(options.diagnostics, 'utf8'), manifest.createdAt) : new Map();
   const parts: FitPartRole[] = [...recorded.values()].find((r) => r.call.kind === 'recognise')?.parts ?? ['leg', 'seat', 'back'];
-  const ledgerPath = options.ledger ?? defaultLedger();
+  const ledgerPath = plan.ledger!;
+  const earlierRun = fromStill > 0 && !options.dryRun ? d6EarlierStills(options.out, manifest.captureId) : new Map<number, D6Still>();
   const crops = join(options.out, 'crops');
   mkdirSync(crops, { recursive: true });
 
   if (!options.dryRun) {
     // The whole run's bound must fit before the first call; each call then reserves its own.
-    log(checkReserve(readLedger(ledgerPath), 'D6', views.length * D6_BOUND_USD).replace('this call', `this run (${views.length} calls)`));
+    const calls = views.filter((frame) => frame.index >= fromStill).length;
+    log(`${checkReserve(readLedger(ledgerPath), 'D6', calls * D6_BOUND_USD).replace('this call', `this run (${calls} calls)`)} (run cap ${D6_RUN_CAP_USD}); ledger ${ledgerPath}`);
+  }
+  if (fromStill > 0) {
+    const before = views.filter((frame) => frame.index < fromStill).length;
+    log(`[D6] resumed at still ${fromStill}: ${[...earlierRun.keys()].filter((index) => index < fromStill).length} of ${before} earlier answers carried over from ${join(options.out, 'report.json')}`);
   }
   const transport = options.dryRun ? null : (options.transport ?? sdkD6Transport)(options.key!);
 
@@ -282,8 +335,14 @@ async function runD6Inner(options: D6Options): Promise<D6Report> {
   for (const [position, frame] of views.entries()) {
     const earlier = views.slice(0, position);
     const before: D6Before = { face: frame.face ?? null, faceConfidence: frame.faceConfidence ?? null, call: recorded.get(frame.index)?.call ?? null };
-    const still: D6Still = { index: frame.index, file: frame.image.file, truth: D6_TRUTH[frame.index] ?? null, request: null, skipped: null, before, after: null };
+    const still: D6Still = { index: frame.index, file: frame.image.file, truth: D6_TRUTH[frame.index] ?? null, request: null, skipped: null, before, after: null, fromEarlierRun: false };
     stills.push(still);
+    if (frame.index < fromStill) {
+      const done = earlierRun.get(frame.index);
+      if (done) Object.assign(still, { request: done.request, after: done.after, fromEarlierRun: true });
+      else still.skipped = `before --from-still ${fromStill}: not sent in this run, no earlier answer`;
+      continue;
+    }
     if (failure) { still.skipped = 'the run stopped at an earlier call'; continue; }
     if (!frame.mask || !existsSync(join(options.capture, frame.mask.file))) { still.skipped = 'NO_MASK: never sent whole (CLO row (c))'; continue; }
     const made = await d6Crop(readFileSync(join(options.capture, frame.image.file)), new Uint8Array(readFileSync(join(options.capture, frame.mask.file))),
@@ -294,7 +353,8 @@ async function runD6Inner(options: D6Options): Promise<D6Report> {
     writeFileSync(join(crops, name), made.jpeg);
 
     // The phone's requestGuide: what it had counted before this still.
-    const sidesSeen = sidesOrder(earlier.map((f) => f.face).filter((face): face is CaptureSide => !!face && face !== 'unknown'));
+    // Every face but `unknown` is a side (CaptureFace minus unknown is inside CaptureSide).
+    const sidesSeen = sidesOrder(earlier.flatMap((f) => (f.face && f.face !== 'unknown' ? [f.face as CaptureSide] : [])));
     const partsSeen = FIT_PART_ROLES.filter((role) => earlier.some((f) => recorded.get(f.index)?.parts.includes(role)));
     const request = parseCaptureAiRequest({ kind: 'guide', locale: 'tr', coverage: { sidesSeen, partsSeen }, parts });
     if (!request) throw new Error('the guide request does not pass the route\'s reader');
@@ -344,11 +404,14 @@ async function runD6Inner(options: D6Options): Promise<D6Report> {
     log(`[D6] ${size}: ${view ? `${view.view}/${view.frontEdge} ${view.faceConfidence} → ${answer!.face}` : 'invalid answer'}; ${usage.inputTokens} in / ${usage.outputTokens} out = ${usd.toFixed(6)} USD, ${ms} ms`);
   }
 
-  const report: D6Report = { experiment: 'D6', captureId: manifest.captureId, dryRun: options.dryRun, model: CAPTURE_AI_MODEL, boundUsdPerCall: D6_BOUND_USD, stills, counts: d6Counts(stills) };
+  const report: D6Report = { experiment: 'D6', captureId: manifest.captureId, dryRun: options.dryRun, model: CAPTURE_AI_MODEL, boundUsdPerCall: D6_BOUND_USD, fromStill, stills, counts: d6Counts(stills) };
   mkdirSync(options.out, { recursive: true });
   writeFileSync(join(options.out, 'report.json'), `${JSON.stringify(report, null, 2)}\n`);
   writeFileSync(join(options.out, 'report.md'), d6Markdown(report));
-  if (failure) throw new Error(`a call failed at still ${stills.find((s) => s.skipped?.startsWith('the call failed'))?.index}; the report has what ran, the bound stays in the ledger`);
+  if (failure) {
+    const at = stills.find((s) => s.skipped?.startsWith('the call failed'))?.index;
+    throw new Error(`a call failed at still ${at}; the report has what ran, the bound stays in the ledger; no retry was made: resume with --from-still ${at}`);
+  }
   return report;
 }
 
@@ -380,13 +443,22 @@ function d6Markdown(report: D6Report): string {
     const r = s.request;
     const a = s.after;
     return `| ${s.index} | ${s.truth ? `${s.truth.view} / ${s.truth.frontEdge} → **${s.truth.face}**` : '–'} | ${cell(s.before.face)} ${cell(s.before.faceConfidence)}${s.before.call ? ` (${s.before.call.kind})` : ''} | `
-      + `${a ? `${cell(a.view)} / ${cell(a.frontEdge)} ${cell(a.faceConfidence)} → **${cell(a.face)}**` : cell(s.skipped ?? (report.dryRun ? 'dry run' : null))} | `
+      + `${a ? `${cell(a.view)} / ${cell(a.frontEdge)} ${cell(a.faceConfidence)} → **${cell(a.face)}**${s.fromEarlierRun ? ' (earlier run)' : ''}` : cell(s.skipped ?? (report.dryRun ? 'dry run' : null))} | `
       + `${a ? `${a.tokens.input} / ${a.tokens.output}` : '–'} | ${a ? a.usd.toFixed(6) : '–'} | ${a ? a.ms : '–'} | ${r ? `${r.width}×${r.height}, ${r.jpegBytes} B, body ${r.bodyBytes} B` : '–'} |`;
   });
   return [
     `# OC-12 D6: the face from the front edge (${report.dryRun ? 'dry run, nothing sent' : report.model})`,
     '',
     `Capture ${report.captureId}. Bound per call ${report.boundUsdPerCall.toFixed(6)} USD. Ground truth: §22.5 (from the photos and the depth-derived turn).`,
+    ...(report.fromStill > 0 ? ['', `Resumed with --from-still ${report.fromStill}: the stills before it were not sent again; their answers are carried over from the earlier run's report.`] : []),
+    '',
+    'No retries: the SDK client and every call have `maxRetries: 0`, and each still is sent once; a failed call keeps its bound in the ledger and stops the run (resume with `--from-still N`).',
+    '',
+    'Confounds (§22.6). They affect `next`, not `view` / `frontEdge` (and so not the face):',
+    '',
+    '- `sidesSeen` comes from the old recorded labels (device test 4: never `right`, three stills wrongly `left`), not from the truth.',
+    '- Still 1\'s `partsSeen` includes recognise\'s template parts (the recorded recognise call covered stills 0–1).',
+    '- Stills 0–1 are sent as guide calls (on the phone recognise labelled them), so recognise is not measured here.',
     '',
     '| Still | Truth (view / front edge → face) | Before (recorded) | After (view / front edge conf → face) | Tokens in / out | USD | ms | Request |',
     '|---|---|---|---|---|---|---|---|',
@@ -416,8 +488,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (!inRepo.startsWith('..') && !(inRepo === 'oc12-experiments-out' || inRepo.startsWith(`oc12-experiments-out${sep}`))) {
     console.error('[D6] --out inside the repo must be under oc12-experiments-out/ (git-ignored)'); process.exit(2);
   }
+  // §22.6: a flag with no number is NaN, which runD6 refuses (never "from the start" by accident).
+  const fromStill = process.argv.includes('--from-still') ? Number(arg('from-still') ?? Number.NaN) : 0;
   runD6({ capture: resolve(capture), diagnostics: diagnostics ? resolve(diagnostics) : undefined, out, dryRun: process.argv.includes('--dry-run'),
-    ownCaptures: process.argv.includes('--own-captures'), key: process.env.ANTHROPIC_API_KEY || undefined }).then(
+    ownCaptures: process.argv.includes('--own-captures'), key: process.env.ANTHROPIC_API_KEY || undefined,
+    ledger: process.env.OC12_LEDGER || undefined, fromStill }).then(
     (report) => {
       const c = report.counts;
       console.info(`[D6] ${report.stills.length} stills; before ${c.before.face}/${c.stills} (sides ${c.before.faceSide}/${c.sideViews})`

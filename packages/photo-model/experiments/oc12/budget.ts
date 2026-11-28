@@ -9,8 +9,11 @@ import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, write
 import { dirname, join, resolve } from 'node:path';
 
 export const OC12_TOTAL_CAP_USD = 12;
-/** §22.5: D6, the face measurement (8 Haiku guide calls, about 0.002 USD), with its own 0.05 USD cap inside the 12 USD total. */
-export const OC12_EXPERIMENT_CAP_USD = { D4b: 4, D2: 6, D5: 2, D6: 0.05 } as const;
+/**
+ * §22.5: D6, the face measurement (8 Haiku guide calls, about 0.002 USD), with its own cap inside the 12 USD total; §22.6
+ * (Router expert): 0.01 USD, the same in the API's table (`product-capture-ai.ledger.ts`).
+ */
+export const OC12_EXPERIMENT_CAP_USD = { D4b: 4, D2: 6, D5: 2, D6: 0.01 } as const;
 export type Oc12Experiment = keyof typeof OC12_EXPERIMENT_CAP_USD;
 
 export interface LedgerEntry { experiment: Oc12Experiment; usd: number; at: string; note: string }
@@ -59,6 +62,18 @@ export function record(ledger: Ledger, experiment: Oc12Experiment, usd: number, 
  */
 export function ledgerPath(env: NodeJS.ProcessEnv = process.env): string {
   return env.OC12_LEDGER ? resolve(env.OC12_LEDGER) : resolve(import.meta.dirname, '../../../../oc12-experiments-out/ledger.json');
+}
+
+/**
+ * §22.6: a paid run that must use the test stack's ledger takes it from OC12_LEDGER only, under the API's rule
+ * (`apps/api/src/config/env.schema.ts`): an absolute path ending in `/ledger.json`. It must already exist, so a paid run
+ * can never start a second, empty ledger. Checked on the raw value (no `resolve`, which would make a relative path pass).
+ */
+export function requireLedgerFile(value: string | undefined): string {
+  if (!value?.trim()) throw new BudgetError('OC12_LEDGER is not set: a paid run needs the ONE ledger (the test stack\'s absolute path ending in /ledger.json); nothing was sent');
+  if (!(value.startsWith('/') && value.endsWith('/ledger.json'))) throw new BudgetError(`OC12_LEDGER must be an absolute path ending in /ledger.json (got ${value}); nothing was sent`);
+  if (!existsSync(value)) throw new BudgetError(`OC12_LEDGER ${value} does not exist; a paid run never starts a second ledger; nothing was sent`);
+  return value;
 }
 
 /** Runs one after another: a lock file beside the ledger, taken exclusively; a second run is refused, not queued. */

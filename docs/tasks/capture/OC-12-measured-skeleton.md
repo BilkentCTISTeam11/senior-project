@@ -1843,3 +1843,30 @@ the latest still, and never over a safety or tracking prompt.
 
 Acceptance: W2.0's report; parser and face-rule tests (every view × front edge); the phone's lines tested; all suites and
 the iOS build green.
+
+### 22.6 D6 harness review fixes (wave 2 Code Review, Router expert; no paid call)
+
+`packages/photo-model/experiments/oc12/{d6-face-eval.ts,budget.ts}`, the API's cap table, tests with fakes only.
+
+- **The ledger.** A paid D6 run takes the ledger from `OC12_LEDGER` only. The API's rule applies (`env.schema.ts`):
+  an absolute path ending in `/ledger.json`, checked on the raw value. The file must already exist (the test stack's
+  ledger), so a paid run never starts a second, empty ledger in this checkout. Otherwise the run is refused before any
+  file, lock or call (`requireLedgerFile`). The budget line prints the path. A dry run needs none of this and writes no
+  ledger.
+- **Caps.** D6 is in both tables (`budget.ts` and `apps/api/.../product-capture-ai.ledger.ts`), now at **0.01 USD** in
+  both. A test asserts the two tables are equal, because an API table without D6 refuses the whole ledger once a D6 row
+  exists. New: a run cap `D6_RUN_CAP_USD` = 0.005, checked as calls × bound before the first call. `D6_MAX_CALLS` = 8
+  refuses a capture with more than 8 view stills (dry run too).
+- **No retries.** The SDK client and each call have `maxRetries: 0`, and each still is sent once. A failed call keeps its
+  bound and stops the run. The error names `--from-still N`, which resumes at view still N. The stills before N are not
+  sent again: their answers are carried over from `report.json` in `--out` (only from a paid report of the same capture).
+  Their requests are unchanged because `sidesSeen`/`partsSeen` still come from all earlier stills. N must name a view
+  still; anything else, NaN included, is refused. The resumed run logs how many earlier answers it carried over. Resume into the
+  same `--out`, with no dry run in between: a dry run rewrites `report.json`, which would leave nothing to carry over.
+- **Confounds**, stated in the `report.md` header. They affect `next`, not `view` / `frontEdge` (so not the face):
+  `sidesSeen` comes from the old recorded labels (never `right`, three stills wrongly `left`); still 1's `partsSeen`
+  includes recognise's template parts; stills 0–1 are sent as guide calls, so recognise is not measured.
+- **Money.** The bound is 0.00051 USD a call (`captureAiBoundUsd(1)`) and 8 × 0.00051 = 0.00408 USD a run, within the
+  0.005 run cap and the 0.01 D6 cap. The expected actual cost, from device test 4's recorded guide calls (mean 0.0002015
+  USD a call), is about 8 × 0.0002015 ≈ 0.0016 USD.
+- **Dry run** on device test 4 (c6854292), with `OC12_LEDGER` unset: 8 stills, nothing sent, no ledger written.
