@@ -1922,3 +1922,24 @@ and four new cases in `skeleton-result.invalid.json`. The skeleton route has no 
 1.25× on the system tokens: the theoretical worst case of one 1024 px still (1600 tokens) + 2000 written text tokens + 300 output is
 0.000560 USD against the 0.000510 bound; a measured-size call (≈ 800 + ≈ 1000 + 87) stays far under it. Raising the bound would change
 `D6_BOUND_USD` (an equality is tested), so it is left for a decision.
+
+**Code Review of the P1 wave, server findings (2026-11-28; AI Engineer; no paid call).**
+- **M7, note only (bound unchanged, pending the owner).** With `cache_control` on the system block, a cache write is priced at
+  1.25× the input rate, while `captureAiBoundUsd` still prices the 2000 text tokens as plain input. In theory one 1024 px still
+  (1600 tokens) + 2000 written text tokens + 300 output costs about 0.000560 USD per call against the reserved 0.000510 USD bound
+  (≈ 0.000050 USD over). The ledger is not wrong by it: `settle` books the call's actual cost from its usage (`aiCostMicroUsd` prices
+  `cacheWriteTokens` and `cacheReadTokens`), replacing the bound, and only a failed call or an unreadable usage keeps the bound. What
+  the gap allows is a cap overshoot of at most that difference per in-flight call, because the cap is checked at `reserve` and not
+  again at `settle`. A measured-size call (≈ 800 + ≈ 1000 + 87 tokens) stays far under the bound. Raising the bound changes
+  `D6_BOUND_USD` (an equality is tested), so it is left unchanged until the owner decides.
+- **M2.** `parseCaptureManifest` now reads the phone's optional `droppedRequests` by the phone's rule (`depthCapture.ts`
+  `headerOf`; `ProductDepthCaptureStore.swift` writes it only when not empty): absent stays absent; a present key must be a list of
+  distinct `CAPTURE_SIDES` (null, a non-list, a repeated or unknown side refused; an empty list is read, as the phone's reader reads
+  it). It is kept on `CaptureManifest.droppedRequests` and is never merged into `declaredUnseen`. Shared fixtures: the valid
+  `capture-manifest-v2.json` carries `"droppedRequests": ["bottom", "left"]`; `capture-manifest-v2.invalid.json` gains eight cases
+  (null, a string, an object, a repeated side, an unknown side, a target, a number, a null item). The phone's reader keeps the key, so
+  its "returns the fixture unchanged" test and the invalid list read the same.
+- **M6.** The start-up error for a capture model setting that is not usable now reads "Not an approved priced model: <setting
+  names>" (Sonnet 5.5 is priced but not approved); it still names the settings only, never their values.
+- **Fail-closed spec.** `ai.client.spec.ts`: every capture feature configured with `claude-sonnet-5-5` is refused with
+  `AI_MODEL_UNPRICED` before the SDK is constructed or called, before a lease, a ceiling read, a reserve or a ledger row.

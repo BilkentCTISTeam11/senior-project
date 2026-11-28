@@ -127,6 +127,11 @@ export interface CaptureManifest {
   frames: CaptureFrame[];
   /** §21.9, optional: the vendor's shooting mode (absent in older manifests, and then omitted here). */
   captureMode?: CaptureMode;
+  /**
+   * OC-12 §23 P1 follow-up 2, optional: the sides the guided capture asked for and dropped (a unique list of sides; the
+   * phone writes it only when not empty, absent in older manifests and then omitted here). Never `declaredUnseen`.
+   */
+  droppedRequests?: CaptureSide[];
 }
 
 const MAX_DEPTH_EDGE = 4096;
@@ -282,10 +287,14 @@ export function captureManifestOf(value: unknown): CaptureManifest | null {
   if (parsed.some((frame) => frame === null)) return null;
   // §21.9, optional: absent stays absent; a present key must be one of the modes (null refused).
   if (has(value, 'captureMode') && !oneOf(CAPTURE_MODES, value.captureMode)) return null;
+  // OC-12 §23 P1 follow-up 2, optional: a present key must be a unique list of sides (null refused), as the phone reads it.
+  const droppedRequests = has(value, 'droppedRequests') ? distinct(CAPTURE_SIDES, value.droppedRequests) : undefined;
+  if (droppedRequests === null) return null;
   return {
     schemaVersion: 2, captureId, createdAt, templateId, device: { model: device.model }, declared, againstWall, bottomVisible,
     materialHints, declaredUnseen, notShot, box, frames: parsed as CaptureFrame[],
     ...(has(value, 'captureMode') ? { captureMode: value.captureMode as CaptureMode } : {}),
+    ...(droppedRequests ? { droppedRequests } : {}),
   };
 }
 

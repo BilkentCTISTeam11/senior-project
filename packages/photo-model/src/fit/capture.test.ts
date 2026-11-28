@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import valid from './__fixtures__/capture-manifest-v2.json';
 import invalid from './__fixtures__/capture-manifest-v2.invalid.json';
-import { CAPTURE_MAX_FRAMES, captureDepthFrames, captureManifestOf, parseCaptureManifest, toDepthFrame, type CaptureDepth } from './capture';
+import { CAPTURE_MAX_FRAMES, CAPTURE_SIDES, captureDepthFrames, captureManifestOf, parseCaptureManifest, toDepthFrame, type CaptureDepth } from './capture';
 import { backProject } from './depth';
 
 /** One invalid case: raw JSON text, or a path into the valid fixture set to `value` or deleted. */
@@ -48,8 +48,9 @@ describe('parseCaptureManifest (manifest v2, §12.3)', () => {
   });
 
   it('§21.2/§21.4/§21.9: face, faceConfidence, productYaw, turnEpoch, productShift and captureMode are optional; an older manifest without them reads unchanged', () => {
-    const older = clone(valid) as unknown as { captureMode?: unknown; frames: Record<string, unknown>[] };
+    const older = clone(valid) as unknown as { captureMode?: unknown; droppedRequests?: unknown; frames: Record<string, unknown>[] };
     delete older.captureMode;
+    delete older.droppedRequests;
     for (const frame of older.frames) {
       delete frame.face; delete frame.faceConfidence; delete frame.productYaw; delete frame.turnEpoch; delete frame.productShift;
       delete frame.turnPivot; delete frame.turnUnresolved;
@@ -57,6 +58,7 @@ describe('parseCaptureManifest (manifest v2, §12.3)', () => {
     const parsed = captureManifestOf(older);
     expect(parsed).toEqual(older);
     expect(parsed).not.toHaveProperty('captureMode');
+    expect(parsed).not.toHaveProperty('droppedRequests');
     for (const frame of parsed!.frames) for (const key of ['face', 'faceConfidence', 'productYaw', 'turnEpoch', 'productShift', 'turnPivot', 'turnUnresolved']) expect(frame).not.toHaveProperty(key);
     // A label without the AI's confidence (the phone's own estimate), unknown, and any finite yaw are read.
     const own = clone(valid) as unknown as { frames: Record<string, unknown>[] };
@@ -65,6 +67,17 @@ describe('parseCaptureManifest (manifest v2, §12.3)', () => {
     delete own.frames[2]!.faceConfidence;
     expect(captureManifestOf(own)?.frames[0]).toMatchObject({ face: 'unknown', productYaw: -7.5 });
     expect(captureManifestOf(own)?.frames[2]).not.toHaveProperty('faceConfidence');
+  });
+
+  it('§23 P1 follow-up 2: droppedRequests is kept as the phone wrote it (a unique list of sides), any side and the empty list read', () => {
+    const parsed = captureManifestOf(clone(valid));
+    expect(parsed?.droppedRequests).toEqual(['bottom', 'left']);
+    expect(parsed?.declaredUnseen).toEqual(['back']);
+    for (const side of CAPTURE_SIDES) expect(captureManifestOf({ ...clone(valid), droppedRequests: [side] })?.droppedRequests).toEqual([side]);
+    expect(captureManifestOf({ ...clone(valid), droppedRequests: [...CAPTURE_SIDES] })?.droppedRequests).toEqual([...CAPTURE_SIDES]);
+    // The phone never writes an empty list, but its reader accepts one; so does this one (it mirrors the rule).
+    expect(captureManifestOf({ ...clone(valid), droppedRequests: [] })?.droppedRequests).toEqual([]);
+    for (const bad of [null, 'left', ['left', 'left'], ['side'], [1], {}]) expect(captureManifestOf({ ...clone(valid), droppedRequests: bad })).toBeNull();
   });
 
   it('§23 P1.7: bottom is a face the manifest reads (the AI may now label the underside)', () => {

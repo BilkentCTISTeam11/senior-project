@@ -45,6 +45,8 @@ describe('OC-04 capture settings', () => {
       expect(error).toHaveBeenCalledOnce();
       const line = String(error.mock.calls[0]![0]);
       expect(line).toContain(name); expect(line).not.toContain(bad); expect(line.split('\n')).toHaveLength(1);
+      // OC-12 M6: Sonnet is priced but not approved; the line says so and names the setting only.
+      expect(line).toMatch(/^Not an approved priced model: /);
     }
   });
   it('lists every unpriced capture model setting by name in one line', () => {

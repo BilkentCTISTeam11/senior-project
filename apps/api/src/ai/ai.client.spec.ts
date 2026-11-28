@@ -504,6 +504,20 @@ describe('AiClient SDK boundary', () => {
       }
       expect(mock.create).toHaveBeenCalledTimes(EXISTING.length); expect(mock.stream).not.toHaveBeenCalled();
     });
+    it('OC-12 (owner 2026-11-28): claude-sonnet-5-5 is priced but not approved, so every capture feature on it fails closed (AI_MODEL_UNPRICED) before any SDK call, lease or ledger reservation', async () => {
+      // A refine setting too (absent here, it would follow the judge's model; set so the refine feature names Sonnet itself).
+      Object.assign(capture, { precheckModel: 'claude-sonnet-5-5', buildModel: 'claude-sonnet-5-5', judgeModel: 'claude-sonnet-5-5', refineModel: 'claude-sonnet-5-5' });
+      for (const feature of AI_CAPTURE_FEATURES) {
+        expect(modelForFeature(feature, { ai: config.ai, aiCapture: capture })).toBe('claude-sonnet-5-5');
+        await expect(captureClient.generate(build({ feature, maxTokens: 100 }))).rejects.toMatchObject({ code: 'AI_MODEL_UNPRICED' });
+      }
+      expect(mock.constructor).not.toHaveBeenCalled();
+      expect(mock.count).not.toHaveBeenCalled(); expect(mock.stream).not.toHaveBeenCalled(); expect(mock.create).not.toHaveBeenCalled();
+      expect(acquire).not.toHaveBeenCalled();
+      // No reservation: neither ceiling was read, nothing is held, and no ledger row was written.
+      expect(spend).not.toHaveBeenCalled(); expect(vendorSpend).not.toHaveBeenCalled(); expect(record).not.toHaveBeenCalled();
+      expect(reserves()).toEqual({ total: 0n, vendors: 0 });
+    });
     it('AI_MODEL=claude-opus-5-5 fails the existing features closed (AI_MODEL_UNPRICED, as before Opus was priced); capture is unaffected', async () => {
       config.ai.model = 'claude-opus-5-5';
       for (const feature of EXISTING) {

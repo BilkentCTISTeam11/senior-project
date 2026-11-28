@@ -11,6 +11,7 @@
   "materialHints": { "seat": "black leather", "runner_left": "chrome tube" },
   "declaredUnseen": ["back"],
   "notShot": ["closeup_foot"],
+  "droppedRequests": ["bottom", "left"],
   "box": { "centre": [0.1, -1.05, -1.6], "size": { "width": 0.53, "depth": 0.57, "height": 0.81 }, "yaw": 0.35, "floorY": -1.46 },
   "frames": [
     {

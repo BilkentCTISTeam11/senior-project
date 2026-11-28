@@ -416,7 +416,7 @@ export function validateEnv(raw: Record<string, unknown>): Env {
   if (evidenceError) throw new Error(`Invalid environment configuration:\n  ${evidenceError}`);
   const unpriced = unpricedCaptureModelSettings(result.data);
   if (unpriced.length > 0) {
-    new Logger('Config').error(`Not a priced model: ${unpriced.join(', ')}. Capture calls on it fail with AI_MODEL_UNPRICED; the other AI features are unaffected.`);
+    new Logger('Config').error(`Not an approved priced model: ${unpriced.join(', ')}. Capture calls on it fail with AI_MODEL_UNPRICED; the other AI features are unaffected.`);
   }
   const deprecated = deprecatedAiEnvWarning(raw);
   if (deprecated) new Logger('Config').warn(deprecated);

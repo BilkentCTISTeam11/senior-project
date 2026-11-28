@@ -110,5 +110,13 @@
   { "name": "a null turnUnresolved", "path": ["frames", 0, "turnUnresolved"], "value": null },
   { "name": "a turnUnresolved as string", "path": ["frames", 0, "turnUnresolved"], "value": "true" },
   { "name": "a turnUnresolved as number", "path": ["frames", 0, "turnUnresolved"], "value": 1 },
-  { "name": "a turnUnresolved with productYaw", "path": ["frames", 2, "turnUnresolved"], "value": true }
+  { "name": "a turnUnresolved with productYaw", "path": ["frames", 2, "turnUnresolved"], "value": true },
+  { "name": "a null droppedRequests", "path": ["droppedRequests"], "value": null },
+  { "name": "droppedRequests as a string", "path": ["droppedRequests"], "value": "left" },
+  { "name": "droppedRequests as an object", "path": ["droppedRequests"], "value": { "left": true } },
+  { "name": "a repeated side in droppedRequests", "path": ["droppedRequests"], "value": ["left", "left"] },
+  { "name": "an unknown side in droppedRequests", "path": ["droppedRequests"], "value": ["side"] },
+  { "name": "a target in droppedRequests", "path": ["droppedRequests"], "value": ["closeup_foot"] },
+  { "name": "a number in droppedRequests", "path": ["droppedRequests"], "value": [1] },
+  { "name": "a null side in droppedRequests", "path": ["droppedRequests"], "value": [null] }
 ]
