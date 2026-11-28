@@ -131,7 +131,18 @@ export interface StoragePlanRequest {
   /** The target height in metres; `'ceiling'` fits each module to the lowest ceiling over its footprint; absent: the template minimum. */
   height?: number | 'ceiling';
   look?: Partial<StorageLook>;
+  /**
+   * CV3-09w: cover only `span.width` of a single picked wall, at `span.align` (the free stretch it fits, doors and windows respected),
+   * with no filler (the width is built exactly). Absent: the whole free wall, as before. Ignored for two or three walls (L and U fill
+   * their walls: the corner modules need both legs). A width the template cannot build, or the wall cannot hold, is refused with the
+   * nearest buildable one (`{ refused: 'span', nearest }`).
+   */
+  span?: StorageSpan;
 }
+/** Where a run of a chosen width stands on its wall, seen from inside the room facing that wall. */
+export type StorageAlign = 'left' | 'center' | 'right';
+/** A chosen width (metres, whole centimetres) and its alignment: the run covers this much of the free wall, not all of it. */
+export interface StorageSpan { width: number; align: StorageAlign }
 export type StorageRole = 'main' | 'filler' | 'corner';
 export interface StoragePlannedMember {
   id: string;
@@ -147,7 +158,9 @@ export type StoragePlanWarning =
   | { code: 'cornerPlain'; vertex: number }
   | { code: 'nothingFits'; wallKey: string };
 export interface StoragePlan { runs: KitchenRun[]; members: StoragePlannedMember[]; warnings: StoragePlanWarning[] }
-export type StoragePlanRefusal = { refused: KitchenChainRefusal | 'unavailable' | 'refuse.config' | 'nothing' | 'limit.runs' | 'limit.modules' };
+export type StoragePlanRefusal =
+  | { refused: KitchenChainRefusal | 'unavailable' | 'refuse.config' | 'nothing' | 'limit.runs' | 'limit.modules' }
+  | { refused: 'span'; /** The nearest width (metres) that can be built on this wall, or null when none can. */ nearest: number | null };
 export interface StoragePlanOptions {
   dims?: ReadonlyMap<string, ProductDims> | null;
   newId?: (kind: 'run' | 'item') => string;
@@ -210,6 +223,33 @@ function splitPart(len: number, range: Range, wmax: number, filler: Range | null
   if (best) return best;
   const f = fit(len);
   return f > 0 ? { widths: [], filler: f, gap: Math.max(0, len - f) } : null;
+}
+
+/** The longest module run of one template: a TV unit is one low module (at most 2.4 m), a sliding wardrobe up to 3.6 m a module. */
+const widthCap = (preset: StoragePreset, range: Range) => (preset === 'TV' ? Math.min(range.max, 2.4) : Infinity);
+
+/** Whether `width` metres (no filler) can be built exactly from `range`: the engine's own split leaves less than a step over. */
+function widthBuildable(preset: StoragePreset, range: Range, width: number): boolean {
+  if (preset === 'TV') return width >= range.min - 1e-9 && width <= widthCap(preset, range) + 1e-9;
+  const step = range.step && range.step > 0 ? range.step : 0.001;
+  const split = splitPart(width, range, preset === 'SLIDING' ? 3.6 : Infinity, null);
+  return !!split && split.widths.length > 0 && split.gap < step - 1e-9;
+}
+
+/**
+ * CV3-09w: the widths (metres, on the template step) a run of the template can be built at on a wall stretch of up to `maxLen`
+ * metres, ascending: the choices of the creation flow's width stepper. A preset's two templates (a sliding wardrobe's wide one) are
+ * passed as separate entries; the caller merges the lists.
+ */
+export function storageFeasibleWidths(catalog: TemplateCatalog, preset: StoragePreset, mainProductId: string, maxLen: number): number[] {
+  const main = tplOf(catalog, mainProductId);
+  if (!main) return [];
+  const range = main.payload.params.width;
+  const step = range.step && range.step > 0 ? range.step : 0.01;
+  const out: number[] = [];
+  const hi = Math.min(maxLen, preset === 'TV' ? widthCap(preset, range) : 12);
+  for (let w = range.min; w <= hi + 1e-9; w = round4(w + step)) if (widthBuildable(preset, range, round4(w))) out.push(round4(w));
+  return out;
 }
 
 interface Placed { role: StorageRole; tpl: Tpl; u0: number; u1: number; config: PlacedItemConfig }
@@ -307,6 +347,19 @@ export function planStorage(
     return { type, owner, ...offsetsOf(c.vertex, type, owner) };
   };
 
+  // CV3-09w: a chosen width on a single wall (corners need both legs, so two or more walls keep filling).
+  const span = request.span && walls.length === 1 && Number.isFinite(request.span.width) && request.span.width > 0 ? request.span : null;
+  /** The longest free stretch the last attempt found (the width the wall can take at most). */
+  let reach = 0;
+  /** `lo` / `hi` in wall coordinates for the span's side as seen from inside the room (the wall's `u` may run either way). */
+  const spanSide = (w: (typeof walls)[number]): 'lo' | 'center' | 'hi' => {
+    if (!span || span.align === 'center') return 'center';
+    const { dir, inwardNormal: n } = w.cw.wall;
+    // Facing the wall (looking along -n, y up) the right-hand side is (n.z, -n.x): `u` grows to the right when dir has a positive part on it.
+    const rightIsHigh = dir[0] * n[1] - dir[1] * n[0] > 0;
+    return (span.align === 'left') === rightIsHigh ? 'lo' : 'hi';
+  };
+
   /** One attempt for the given corner types; `fail` names an L corner that could not be kept. */
   const attempt = (types: ReadonlyMap<number, 'L' | 'NONE'>): { ok: true; placed: Placed[][]; links: Map<number, Choice> } | { ok: false; fail: number } => {
     const choices = new Map<number, Choice>();
@@ -357,8 +410,22 @@ export function planStorage(
         cornerModule = { role: 'corner', tpl: cornerTpl, u0: a, u1, config: undefined as never };
         a = u1;
       }
-      const parts = subtract([[a, b]], w.blocking).filter(([x, y]) => y - x >= FILLER_RANGE[0] - 1e-9);
+      let parts = subtract([[a, b]], w.blocking).filter(([x, y]) => y - x >= FILLER_RANGE[0] - 1e-9);
       const out: Placed[] = cornerModule ? [cornerModule] : [];
+      // CV3-09w: the window of the chosen width inside the free stretch that holds it at the chosen side (else the longest stretch, clamped).
+      const side = spanSide(w);
+      if (span) {
+        reach = Math.max(0, ...parts.map(([x, y]) => y - x));
+        const holds = parts.filter(([x, y]) => y - x >= span.width - 1e-6);
+        const pool = holds.length ? holds : [...parts].sort((p, q) => q[1] - q[0] - (p[1] - p[0])).slice(0, 1);
+        const mid = (a + b) / 2;
+        const part = side === 'lo' ? pool[0] : side === 'hi' ? pool[pool.length - 1] : [...pool].sort((p, q) => Math.abs((p[0] + p[1]) / 2 - mid) - Math.abs((q[0] + q[1]) / 2 - mid))[0];
+        if (part) {
+          const win = Math.min(span.width, part[1] - part[0]);
+          const x0 = side === 'lo' ? part[0] : side === 'hi' ? part[1] - win : Math.min(Math.max(mid - win / 2, part[0]), part[1] - win);
+          parts = [[x0, x0 + win]];
+        } else parts = [];
+      }
       const lengths = request.preset === 'TV' ? [...parts].sort((x, y) => y[1] - y[0] - (x[1] - x[0])).slice(0, 1) : parts;
       for (const [x, y] of lengths) {
         const atLo = x <= a + 1e-6, atHi = y >= b - 1e-6;
@@ -369,18 +436,21 @@ export function planStorage(
         if (request.preset === 'TV') {
           const wTv = Math.min(floorGrid(mainRange, Math.min(len, 2.4)), floorGrid(mainRange, mainRange.max));
           if (wTv >= mainRange.min - 1e-9) {
-            const u0 = Math.min(Math.max(ceil4(x), round4(x + (len - wTv) / 2)), floor4(y - wTv));
+            const lead = span ? (side === 'lo' ? 0 : side === 'hi' ? len - wTv : (len - wTv) / 2) : (len - wTv) / 2;
+            const u0 = Math.min(Math.max(ceil4(x), round4(x + lead)), floor4(y - wTv));
             out.push({ role: 'main', tpl: main, u0, u1: round4(u0 + wTv), config: undefined as never });
           }
           continue;
         }
-        const split = splitPart(len, mainRange, request.preset === 'SLIDING' ? 3.6 : Infinity, fillerRange);
+        const split = splitPart(len, mainRange, request.preset === 'SLIDING' ? 3.6 : Infinity, span ? null : fillerRange);
         if (!split) continue;
         const items: { role: StorageRole; tpl: Tpl; width: number }[] = split.widths.map((width) => ({ role: 'main' as const, tpl: main, width }));
         if (split.filler > 0 && fillerTpl) items.splice(gapSide === 'lo' ? 0 : items.length, 0, { role: 'filler', tpl: fillerTpl, width: split.filler });
         // Rounded inward to the stored 0.1 mm grid, so no module reaches past the free part (the wall or a corner offset).
         const total = items.reduce((s, it) => s + it.width, 0);
-        let cursor = gapSide === 'lo' ? floor4(y - total) : Math.min(ceil4(x), floor4(y - total));
+        let cursor = span
+          ? Math.min(ceil4(side === 'hi' ? y - total : side === 'lo' ? x : x + (len - total) / 2), floor4(y - total))
+          : gapSide === 'lo' ? floor4(y - total) : Math.min(ceil4(x), floor4(y - total));
         for (const it of items) {
           out.push({ role: it.role, tpl: it.tpl, u0: round4(cursor), u1: round4(cursor + it.width), config: undefined as never });
           cursor += it.width;
@@ -540,6 +610,19 @@ export function planStorage(
     return { runs, members, warnings };
   };
 
+  /** A chosen width the plan did not build is a refusal that names the nearest width the wall and the template can build. */
+  const checkSpan = (done: StoragePlan | StoragePlanRefusal): StoragePlan | StoragePlanRefusal => {
+    const want = span!.width;
+    if ('refused' in done && done.refused !== 'nothing') return done;
+    const built = 'refused' in done ? 0 : done.members.reduce((sum, m) => sum + m.config.width, 0);
+    if (!('refused' in done) && built >= want - 0.0099) return done;
+    // No free stretch at all keeps the plain "nothing" refusal.
+    if (reach < FILLER_RANGE[0]) return done;
+    const feasible = storageFeasibleWidths(catalog, request.preset, main.productId, reach);
+    const nearest = feasible.reduce<number | null>((best, w) => (best === null || Math.abs(w - want) < Math.abs(best - want) ? w : best), null);
+    return { refused: 'span', nearest };
+  };
+
   for (let guard = 0; guard <= chain.corners.length + 1; guard++) {
     const attempted = attempt(types);
     if (!attempted.ok) {
@@ -547,7 +630,7 @@ export function planStorage(
       continue;
     }
     const done = finish(attempted);
-    if (!('fail' in done)) return done;
+    if (!('fail' in done)) return span ? checkSpan(done) : done;
     types.set(done.fail, 'NONE');
   }
   return { refused: 'nothing' };
