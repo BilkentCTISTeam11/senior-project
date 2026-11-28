@@ -368,7 +368,8 @@ export function applyPresetWithTopBox(
     return { ...item, config };
   });
   if (applied === 0 && first) return first;
-  return { scene: { ...scene, items }, applied, skipped };
+  // Nothing applied (every bölüm skipped, or none of the run's bölüm has an interior): the same scene object, so `commitRun` writes no empty undo step.
+  return { scene: applied === 0 ? scene : { ...scene, items }, applied, skipped };
 }
 
 /**

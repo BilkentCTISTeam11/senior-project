@@ -372,6 +372,16 @@ describe('setRunInterior: one interior edit on every module of the run (09m2, "T
     expect(mains().map((i) => JSON.stringify(i.config))).toEqual(before);
   });
 
+  it('setRunPresetWithTopBox: nothing applied (no bölüm takes the preset, no refusal) commits no empty undo step', () => {
+    expect(s().createStorage(draft('wardrobe-hinged')).ok).toBe(true);
+    useEditorStore.setState({ past: [], future: [] });
+    const scene = s().scene;
+    const r = s().setRunPresetWithTopBox(runOf(), 'longHang', 'no-such-module');
+    expect(r).toMatchObject({ ok: true, changed: false, interiorApplied: 0 });
+    expect(s().past).toHaveLength(0);
+    expect(s().scene).toBe(scene);
+  });
+
   it('a stepper chain with coalesce is one undo entry; a preview writes nothing', () => {
     expect(s().createStorage(draft('wardrobe-hinged')).ok).toBe(true);
     const ref = mains()[0]!.id;
