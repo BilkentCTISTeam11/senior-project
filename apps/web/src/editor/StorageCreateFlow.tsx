@@ -23,7 +23,12 @@ import {
   applyCreationPreset,
   availablePresets,
   creationPresetsFor,
+  DEFAULT_SPAN_ALIGN,
+  DEFAULT_SPAN_WIDTH,
+  engineSpan,
+  nearestWidth,
   sizeChoices,
+  spanWidths,
   STORAGE_LOOK_KINDS,
   STORAGE_PRESETS,
   storageTemplateCandidates,
@@ -37,6 +42,7 @@ import { selectStoragePreview } from './storagePreview';
 import { STORAGE_STEPS, type StorageStep } from './storage.store';
 import { StorageStepper } from './StorageStepper';
 import { StorageTypeCards } from './StorageTypeCards';
+import { StorageWidthPicker } from './StorageWidthPicker';
 
 const sectionClass = 'mt-4 first:mt-0';
 const legendClass = 'mb-1.5 text-[13px] font-semibold text-ink-950';
@@ -100,7 +106,23 @@ export function StorageCreateFlow({ limit, onSave, onLive, onCreated }: { limit:
         if (fits) height = CEILING;
       }
     }
-    if (stored.height !== height || STORAGE_LOOK_KINDS.some((k) => stored.look?.[k] !== look[k])) setDraft({ ...stored, ...(height !== undefined ? { height } : {}), look });
+    // CV3-09w: a new run does not fill the whole wall by default: the family's standard width, snapped to what can be built and clamped to the wall
+    // ("Tüm duvar" when the wall is no wider than that). Decided once per wall pick (and again after a type change, which clears it); two or three walls fill.
+    let span = stored.span;
+    if (!span && stored.picks.length === 1) {
+      const base: StorageDraft = { ...stored, ...(height !== undefined ? { height } : {}) };
+      const whole = previewStorage(base);
+      if (!('refused' in whole) && whole.free !== undefined) {
+        const want = DEFAULT_SPAN_WIDTH[stored.preset];
+        const widths = spanWidths(stored.preset, templates, seedKeys, whole.free).filter((w) => w <= want + EPS);
+        const chosen = widths.at(-1);
+        const fill = { width: 'wall' as const, align: DEFAULT_SPAN_ALIGN };
+        span = chosen === undefined || whole.free <= want + 0.005 ? fill : { width: chosen, align: DEFAULT_SPAN_ALIGN };
+        if (span.width !== 'wall' && 'refused' in previewStorage({ ...base, span })) span = fill;
+      }
+    }
+    if (stored.height !== height || stored.span !== span || STORAGE_LOOK_KINDS.some((k) => stored.look?.[k] !== look[k]))
+      setDraft({ ...stored, ...(height !== undefined ? { height } : {}), ...(span ? { span } : {}), look });
   }, [lineOptions, heightRange, stored]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const update = (patch: Partial<StorageDraft>) => {
@@ -109,12 +131,21 @@ export function StorageCreateFlow({ limit, onSave, onLive, onCreated }: { limit:
   };
   const toggle = (ref: KitchenRunWallRef) => {
     const key = wallRefKey(ref);
-    update({ picks: draft.picks.some((p) => wallRefKey(p) === key) ? draft.picks.filter((p) => wallRefKey(p) !== key) : [...draft.picks, ref] });
+    // A new wall pick decides the width again (the wall's length differs).
+    update({ picks: draft.picks.some((p) => wallRefKey(p) === key) ? draft.picks.filter((p) => wallRefKey(p) !== key) : [...draft.picks, ref], span: undefined });
   };
   const chain = useMemo(() => (room && draft.picks.length ? kitchenChain(room, draft.picks, scene ?? undefined, templates) : null), [room, scene, templates, draft.picks]);
   const chainOk = !!chain && !('refused' in chain);
   const chainRefusal = chain && 'refused' in chain ? planRefusal(chain) : null;
   const plan = preview?.plan ?? null;
+  const single = draft.picks.length === 1;
+  const wholePlan = useMemo(
+    () => (step === 2 && single && stored ? previewStorage({ ...stored, span: undefined }) : null),
+    [step, single, stored?.preset, stored?.picks, stored?.height, stored?.look, scene, templates, previewStorage], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+  const free = wholePlan && !('refused' in wholePlan) ? (wholePlan.free ?? null) : null;
+  const widths = useMemo(() => (free ? spanWidths(draft.preset, templates, seedKeys, free) : []), [free, draft.preset, templates, seedKeys]);
+  const standardWidth = useMemo(() => nearestWidth(widths.filter((w) => w <= DEFAULT_SPAN_WIDTH[draft.preset] + EPS), DEFAULT_SPAN_WIDTH[draft.preset]) ?? nearestWidth(widths, DEFAULT_SPAN_WIDTH[draft.preset]), [widths, draft.preset]);
   const planned = plan && !('refused' in plan) ? plan : null;
   const go = (n: StorageStep) => {
     setRefusal(null);
@@ -137,6 +168,10 @@ export function StorageCreateFlow({ limit, onSave, onLive, onCreated }: { limit:
   const sections = planned?.members.filter((m) => m.role !== 'filler').length ?? 0;
   // "Tavana kadar" on a tall ceiling adds a top box (the engine's fit); the summary says so instead of leaving it a surprise.
   const topBoxMm = draft.height === CEILING ? Math.max(0, ...mains.map((m) => (typeof m.config.options.topBox === 'number' ? m.config.options.topBox : 0))) : 0;
+  // The width the plan builds (a chosen width, else the walls' length) and the wall's free width: the width section's lines.
+  const builtM = planned ? planned.members.reduce((sum, m) => sum + m.config.width, 0) : 0;
+  const chosenSpan = !!engineSpan(draft);
+  const shownM = chosenSpan && planned ? builtM : wallM;
   const heightCm = mains.length ? cmOf(Math.max(...mains.map((m) => m.config.height))) : null;
 
   // Step 3's cards draw the module the plan built, without the chosen preset (the plan the ghost shows carries it).
@@ -195,7 +230,7 @@ export function StorageCreateFlow({ limit, onSave, onLive, onCreated }: { limit:
           {spec.family === 'wardrobe' && (
             <fieldset className={sectionClass}>
               <legend className={legendClass}>{t('editor.storage.row.type')}</legend>
-              <StorageTypeCards value={draft.preset} available={available} onChange={(p) => update({ preset: p, height: undefined, interiorPreset: undefined })} />
+              <StorageTypeCards value={draft.preset} available={available} onChange={(p) => update({ preset: p, height: undefined, interiorPreset: undefined, span: undefined })} />
             </fieldset>
           )}
           <fieldset className={sectionClass} data-testid="storage-height">
@@ -211,13 +246,22 @@ export function StorageCreateFlow({ limit, onSave, onLive, onCreated }: { limit:
               </p>
             )}
           </fieldset>
+          <StorageWidthPicker
+            multi={draft.picks.length > 1}
+            span={draft.span}
+            widths={widths}
+            free={free}
+            built={planned ? builtM : null}
+            standard={standardWidth}
+            onChange={(span) => update({ span })}
+          />
           <section className={cn(sectionClass, 'rounded-xl bg-white p-3 ring-1 ring-ink-200')} data-testid="storage-summary" aria-label={t('editor.kitchen.summary.title')}>
             {plan && 'refused' in plan ? (
               <p className="text-[13px] text-warning-700">{kitchenRefusalText(t, planRefusal(plan))}</p>
             ) : planned ? (
               <>
                 <p className="text-[13px]" data-testid="storage-fit">
-                  {t('editor.storage.flow.fit', { m: fmtM(wallM), count: sections })}
+                  {t(chosenSpan ? 'editor.storage.flow.fitSpan' : 'editor.storage.flow.fit', { m: fmtM(shownM), count: sections })}
                 </p>
                 <ul className="mt-1 list-disc space-y-0.5 pl-4 text-[13px] text-ink-700 empty:hidden" data-testid="storage-warnings">
                   {planned.warnings.map((w, k) => (
@@ -282,7 +326,7 @@ export function StorageCreateFlow({ limit, onSave, onLive, onCreated }: { limit:
           ) : planned ? (
             <>
               <p className="text-[13px] font-medium" data-testid="storage-summary-line">
-                {t('editor.storage.flow.summary', { type: kind, m: fmtM(wallM), cm: heightCm ?? '', interior: interiorName(draft.interiorPreset ?? 'standard') })}
+                {t('editor.storage.flow.summary', { type: kind, m: fmtM(shownM), cm: heightCm ?? '', interior: interiorName(draft.interiorPreset ?? 'standard') })}
               </p>
               {topBoxMm > 0 && (
                 <p className="mt-1 text-[13px] text-ink-700" data-testid="storage-topbox-note">

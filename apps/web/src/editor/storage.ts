@@ -101,6 +101,14 @@ export function spanWidths(key: StoragePresetKey, templates: TemplateCatalog, se
   return [...new Set(all)].sort((a, b) => a - b);
 }
 
+/** The buildable width one stepper press away: the first one past `from + delta` in that direction (clamped to the ends of the list), or `from` when there is none. */
+export function stepWidth(widths: readonly number[], from: number, delta: number): number {
+  if (!widths.length) return from;
+  const target = from + delta;
+  if (delta > 0) return widths.find((w) => w >= target - 1e-9) ?? widths[widths.length - 1]!;
+  return [...widths].reverse().find((w) => w <= target + 1e-9) ?? widths[0]!;
+}
+
 /** The buildable width nearest to `want` (the larger on a tie), or null when there is none. */
 export const nearestWidth = (widths: readonly number[], want: number): number | null =>
   widths.reduce<number | null>((best, w) => (best === null || Math.abs(w - want) < Math.abs(best - want) - 1e-9 || (Math.abs(Math.abs(w - want) - Math.abs(best - want)) < 1e-9 && w > best) ? w : best), null);

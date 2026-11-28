@@ -115,11 +115,89 @@ describe('StorageSheet: the creation flow (09m1)', () => {
     expect(checked('storage-height')).toBe('Tavana kadar');
     expect(s().storageDraft!.height).toBe('ceiling');
     expect(byId('storage-height-now').textContent).toBe('Yükseklik: 259 cm');
-    expect(byId('storage-fit').textContent).toMatch(/^[\d.,]+ m duvara \d+ bölüm$/);
+    expect(byId('storage-fit').textContent).toMatch(/^[\d.,]+ m genişliğe \d+ bölüm$/);
     expect(container.querySelector('[data-testid^="picker-row-"]')).toBeNull();
     expect(container.textContent).not.toMatch(/dizi|modül/);
     // Nothing is written before "Oluştur".
     expect(s().scene!.kitchenRuns ?? []).toEqual([]);
+  });
+
+  describe('step 2: the width on the wall (09w)', () => {
+    const builtCm = () => Math.round(mains().reduce((sum, i) => sum + i.config!.width, 0) * 100);
+    const plannedCm = () => {
+      const plan = s().previewStorage(s().storageDraft!);
+      return 'refused' in plan ? null : Math.round(plan.members.reduce((sum, m) => sum + m.config.width, 0) * 100);
+    };
+
+    it('a new wardrobe does not fill the wall: the standard width, centred, "Tüm duvar" one tap away, the free space in cm', async () => {
+      load();
+      await render();
+      await toStep(2);
+      expect(s().storageDraft!.span).toEqual({ width: 2.4, align: 'center' });
+      expect(checked('storage-width')).toBe('240 cm');
+      expect(plannedCm()).toBe(240);
+      expect(byId('storage-width-value').textContent).toBe('240 cm');
+      expect(checked('storage-align')).toBe('Orta');
+      expect(byId('storage-width-free').textContent).toMatch(/^Duvarda \d+ cm boş kalır$/);
+      expect(byId('storage-fit').textContent).toMatch(/^2,40 m genişliğe \d+ bölüm$/);
+      await click(chip('storage-width', 'Tüm duvar'));
+      expect(s().storageDraft!.span).toEqual({ width: 'wall', align: 'center' });
+      expect(byId('storage-width-free').textContent).toBe('Duvarın tamamını kaplar');
+      expect(byId('storage-fit').textContent).toMatch(/ m duvara \d+ bölüm$/);
+      expect(plannedCm()!).toBeGreaterThan(300);
+      expect(container.querySelector('[data-testid="storage-width-stepper"]')).toBeNull();
+    });
+
+    it('the stepper snaps to buildable widths and the alignment follows the buttons; the ghost plan is exactly the chosen span', async () => {
+      load();
+      await render();
+      await toStep(2);
+      await click(byId('storage-width-dec10'));
+      expect(s().storageDraft!.span).toEqual({ width: 2.3, align: 'center' });
+      await click(byId('storage-width-inc1'));
+      expect(byId('storage-width-value').textContent).toBe('231 cm');
+      expect(plannedCm()).toBe(231);
+      await click(chip('storage-align', 'Sağ'));
+      expect(s().storageDraft!.span).toEqual({ width: 2.31, align: 'right' });
+      expect(checked('storage-align')).toBe('Sağ');
+      await click(chip('storage-align', 'Sol'));
+      expect(s().storageDraft!.span!.align).toBe('left');
+      // Back to a chosen width from "Tüm duvar" starts at the family's standard.
+      await click(chip('storage-width', 'Tüm duvar'));
+      await click(chip('storage-width', /cm$/));
+      expect(s().storageDraft!.span).toEqual({ width: 2.4, align: 'left' });
+    });
+
+    it('creates the chosen width in one undo step; the standard widths per type (sliding 200 cm), a new type decides again', async () => {
+      load();
+      await render();
+      await toStep(2);
+      await click(chip('storage-type', 'Sürgülü'));
+      expect(s().storageDraft!.span).toEqual({ width: 2, align: 'center' });
+      await click(byId('storage-next'));
+      await click(byId('storage-next'));
+      await click(byId('storage-create'));
+      expect(builtCm()).toBe(200);
+      expect(s().past).toHaveLength(1);
+    });
+
+    it('the vestiyer standard width is 120 cm', async () => {
+      load('vestiyer');
+      await render();
+      await toStep(2);
+      expect(s().storageDraft!.span).toEqual({ width: 1.2, align: 'center' });
+    });
+
+    it('two walls: no choice, a note, all the walls fill', async () => {
+      load();
+      await render();
+      await click(wall());
+      await click(button(/^Duvar 2 ·/));
+      await click(byId('storage-next'));
+      expect(byId('storage-width-multi').textContent).toContain('Köşeli yerleşimde');
+      expect(container.querySelector('[data-testid="storage-width-stepper"]')).toBeNull();
+      expect(s().storageDraft!.span).toBeUndefined();
+    });
   });
 
   it.each([
