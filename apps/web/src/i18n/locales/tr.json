@@ -5234,7 +5234,7 @@
         },
         "tv": {
           "title": "TV ünitesi",
-          "body": "Alçak, çekmeceli veya açık bölmeli TV ünitesi."
+          "body": "Alçak, çekmeceli veya açık raflı TV ünitesi."
         },
         "vestiyer": {
           "title": "Vestiyer",
@@ -5342,8 +5342,8 @@
           "zone-front": "Bu ön yüz bu alan veya bölüm için kullanılamaz (sürgülüde hepsi açık, köşede hepsi aynı).",
           "zone-height": "Bir alanın yüksekliği uygun değil: raf aralığı en az 12 cm, askı en az 80 cm, çekmece başına 12-32 cm.",
           "zone-count": "Raf ya da çekmece sayısı bu alan için uygun değil.",
-          "door-width": "Bir kapak çok geniş; sütunu daraltın veya ikiye bölün.",
-          "front-height": "Kapak seti çok yüksek; üst dolap ekleyin ya da alanı bölün.",
+          "door-width": "Bir kapak çok geniş; sütunu daralt veya ikiye böl.",
+          "front-height": "Kapak seti çok yüksek; üst dolap ekle ya da alanı böl.",
           "drawer-height": "Çekmece yüksekliği uygun değil (12-32 cm).",
           "shelf-pitch": "Raflar arası en az 12 cm kalmalı.",
           "top-box": "Üst dolabın altında en az 1,20 m boşluk kalmalı.",
