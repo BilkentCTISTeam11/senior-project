@@ -1,0 +1,150 @@
+# CV3-09r — Storage realism (plan)
+
+Status: PLAN ONLY, not started. Owner request (Dilara): "ürünlerin gerçekçiliğini de arttıralım" — make the configured
+storage (wardrobe, bookcase, TV unit, vestiyer) look more realistic in the editor and in the Render view.
+Base: `feature/cv3-09m`. Depends on nothing new; every part below is behind `CUSTOM_STORAGE_ENABLED` like the rest of CV3-09.
+
+## 1. What we have today (read before changing anything)
+
+- Geometry: `packages/scene-engine/src/carcass/` (`builder.ts` `Builder.box`, `partFormat.ts`, `mesh.ts`) and
+  `packages/scene-engine/src/storage/` — every Part is an axis-aligned box (12 tris), 0.1 mm integer units.
+  `mesh.ts` already writes UVs in metres with U along the grain axis (`grainAlongLength`), so grain direction is solved.
+- Editor meshes: `apps/web/src/editor/three/StorageItemMesh.tsx` + `storageMeshes.ts` (closed = one merged mesh per
+  material variant, open = static mesh + one group per motion group), `ConfiguredItemMesh.tsx` (kitchen and storage).
+- Materials: `apps/web/src/editor/three/cabinetMaterials.ts` — `MeshStandardMaterial` per module slot; wood keys get
+  a shared 512² procedural canvas grain (colour only, no normal / roughness map); fluted fronts get a 4×64 generated
+  normal map; cane gets a 64² canvas map. Finish defs (colour, roughness, metalness, grain tile) in
+  `apps/web/src/editor/materials.ts`. Glass: `glassMaterial.ts` (live) and `render/renderMaterials.ts` (path tracer:
+  MeshPhysical, transmission 1).
+- Handles: `HandleStyle = 'bar' | 'knob' | 'gola'` (`carcass/constants.ts`, `builder.ts`) — all boxes; gola = no part.
+- Fill: `storage/fill.ts` + `fillMesh.ts` — instanced unit boxes (books, stacks, boxes) and a 24-tri garment, flat colour
+  per tint, untextured.
+- Lights: `Lights.tsx` — ambient + hemisphere-style base, sun, lamp slots, area lights in `high`. The metal
+  environment (`editorEnvironment.ts`) is applied only to catalogue GLB metals in `PlacedItemMesh.tsx`, not to
+  cabinet/storage materials.
+- Render view (LV-8i): `render/buildRenderScene.ts` converts live materials through `renderMaterials.ts`; storage goes
+  through the same conversion, so anything we add must survive it (maps kept, MeshPhysical glass, metals restored).
+- Budgets (`CV3-09-storage-systems.md` §10): S0 ≤ 60 calls / 14k tris, S1 ≤ 85 / 18k, S2 ≤ 100 / 22k; phone gate LPM
+  p50 ≥ 29 / p10 ≥ 25 fps, normal p10 ≥ 45. Measured (`CV3-09-validation.md`): closed 17–21 calls / ~3k tris, two
+  open ~45 / ~3.9k. Triangles have ~4× headroom; draw calls ~2× in S2. §11: textures generated procedurally, no new
+  dependency — this plan keeps that rule (see §4).
+
+## 2. Why it looks fake
+
+Ranked by how much they hurt in the owner's screenshot (dark, flat carcass):
+
+1. **No reflections / dead lighting on panels.** Cabinet materials have no environment map, so a roughness 0.6–0.95
+   lacquer or wood gets only diffuse light + one spec highlight. Dark finishes read as flat black silhouettes. This is the
+   biggest single cause of "dark and flat".
+2. **Razor-sharp box edges, no edge banding.** Real panels have a 1–2 mm radius and a visible banded edge that catches
+   light; ours are 90° with the same shading as the face, so parts merge into one block.
+3. **No contact shadow / AO.** Inside corners, under shelves, behind doors in gaps — all lit the same. The 2–3 mm front
+   gaps disappear, so doors don't read as separate doors.
+4. **Grain is colour-only.** No roughness variation or micro-normal, so wood looks printed; the same 512² tile repeats
+   identically on every part (no per-part offset).
+5. **Interior too dark when open.** A deep carcass behind an open door gets almost no direct light.
+6. **Handles and rails are plain boxes**, metal without environment reads as grey plastic.
+7. **Glass / mirror** in the live view is a flat transparent tint; mirror does not reflect anything.
+8. **Fill too blocky**: books are identical boxes in a row, garments are one tapered slab.
+
+Note: headless screenshots use SwiftShader / software WebGL and look near-black regardless; all before/after evidence
+must come from a real-GPU browser (owner's Mac Chrome via the dev servers on 3201/5374, or the iPhone).
+
+## 3. Improvements, ranked (cost / benefit / phone impact)
+
+| # | Change | Benefit | Cost | Phone impact |
+|---|---|---|---|---|
+| R1 | Environment map on cabinet + storage materials (reuse `editorEnvironment`, low `envMapIntensity` 0.3–0.6 per finish; lacquer gloss higher) | Very high: kills "flat black" | S | 0 draw calls; one shared PMREM already built for GLB metals; small fragment cost |
+| R2 | Edge treatment: a per-face edge mask in the shader (UV-distance-to-edge → slightly lighter + rougher band, and a bevel-like normal tilt within ~1.5 mm) via `onBeforeCompile`, plus banding colour per finish | High: parts separate, edges catch light | M | 0 calls, 0 tris; a few ALU ops. Needs a second UV/attribute with face size (see P2) |
+| R3 | Cheap AO: (a) per-vertex AO baked in `mesh.ts` for interior faces (darken near inside corners, under shelves, back panel) as a vertex colour; (b) a dark "gap" line by tinting front edges | High: depth inside, doors read separately | M | 0 calls; +1 vertex attribute (colour), ~+12 bytes/vertex. No SSAO (too costly on phone) |
+| R4 | Wood: add a generated roughness map + faint normal from the same grain seed, per-part UV offset/flip so neighbouring panels don't match | Medium-high | S–M | +2 shared textures per wood key (512², ~1 MB each uncompressed with mips); 0 calls |
+| R5 | Interior light when open: a cheap "interior lift" (emissive/ambient boost on interior-variant material while open) + optional LED strip (thin emissive box under top / shelves, owner toggle) | Medium: open state readable | S | LED = +1 call per open module max; boost = 0 |
+| R6 | Handle meshes: low-poly bar (8-sided tube + 2 posts, ~60 tris), knob (12-sided, ~50 tris), gola profile (L-section extrusion, 8 tris/length) with brushed-metal material + env | Medium | M | +~100 tris per front; handles are already one merged variant → 0 extra calls |
+| R7 | Glass/mirror: live glass gets env reflection + Fresnel-ish opacity (MeshPhysical without transmission); mirror uses env map at roughness 0.05 (no real-time reflection) | Medium for vitrines / vestiyer mirror | S | 0 calls |
+| R8 | Fill: books with varied height/depth/tilt per instance (already instanced; vary scale + 8–10 spine colours from a muted palette), a spine-band texture atlas (procedural 256²), occasional leaning book; hangers as a thin wire mesh (~40 tris) + garment body with shoulders and hem (~60 tris), fabric roughness 1 | Medium | M | Instanced → 0 extra calls; tris +~40 per garment (fill cap 400 instances → worst +16k; keep garments ≤ 60 per scene or LOD to the old mesh on phone) |
+| R9 | Lacquer/paint: matte vs satin vs gloss roughness per finish (0.85 / 0.5 / 0.2) with a clearcoat on gloss in the Render view only | Low-medium | S | 0 (clearcoat only in tracer) |
+
+Not planned: real geometric bevels (×10 tris per part, breaks merged-mesh + golden snapshots), SSAO/N8AO (new
+dependency + full-screen pass on phone), lightmap baking (no offline pipeline), third-party PBR packs (see §4).
+
+## 4. Textures: source, size, sharing
+
+- **All procedural, in code** (as today in `cabinetMaterials.ts` / `surfaceTextures.ts`): grain colour, roughness and
+  normal from one seed; edge mask is analytic in the shader; book spine atlas painted on canvas. This keeps §11 of the
+  storage spec (no third-party assets) and needs no licence entries.
+- If the owner wants photographic wood later: only CC0 (e.g. ambientCG / Poly Haven), recorded in a new
+  `apps/web/public/textures/LICENSES.md` in the `seed/assets/LICENSES.md` format (file, source URL, author, licence).
+  No GPL/AGPL, no "free for personal use". That is an owner decision (Q3), not part of this plan's parts.
+- Sizes: 512² for wood maps (256² on phone, chosen by `isPhone` tier), 4×64 flutes, 64² cane, 256² spines. KTX2/basis
+  is not used in the app today and would need a transcoder dependency → not used; canvas textures with mipmaps.
+- Sharing: one texture set per finish key in the existing `grains` cache (never per item); materials stay per module
+  slot (fade + recess masks need that) but share programs. Rough memory: worst case 6 wood keys × 3 maps × ~1.4 MB
+  (512² RGBA + mips) ≈ 25 MB desktop, ≈ 6 MB phone at 256². Normal + roughness can be packed into one RGBA (R/G normal,
+  B roughness) to cut to 2 maps per key.
+
+## 5. Budgets after the change
+
+| State | Calls now (measured) | Calls after (target) | Tris after (target) | §10 limit |
+|---|---|---|---|---|
+| S0 all closed | 17–21 | ≤ 24 | ≤ 8k | 60 / 14k |
+| S1 one open + fill | ~30 | ≤ 36 (+LED) | ≤ 12k | 85 / 18k |
+| S2 two open | ~45 | ≤ 52 | ≤ 16k | 100 / 22k |
+
+Texture memory target: ≤ 30 MB desktop, ≤ 8 MB phone for storage. Phone gate unchanged (§10). If it fails, in order:
+drop R2 normal tilt on phone (keep colour band), R8 garments back to the old mesh, LED strips off on phone, 256² → 128².
+`window.__storagePerf` gains `textureBytes` so validation can record it.
+
+## 6. Parts (one implementation agent each)
+
+Each part: own small commits; screenshots before/after taken on a real GPU (owner's Mac Chrome at the 5374 dev server,
+same camera bookmarks as `CV3-09m-before/after`), saved under `docs/tasks/catalog/CV3-09r-<part>-before|after/`;
+`?perf=1` numbers for S0/S2 appended to `CV3-09-validation.md`. Kitchen must look unchanged unless Q1 says otherwise —
+gate every change on a `storage` flag in the material look until Q1 is answered, and add a kitchen screenshot to each
+part's evidence to prove it.
+
+- **09r-1 Environment + finish tuning (R1, R9).** Files: `cabinetMaterials.ts`, `materials.ts` (add `envIntensity`,
+  edge colour fields), `StorageItemMesh.tsx` (pass the shared env), `editorEnvironment.ts` (export getter only).
+  Done when: dark finishes show soft reflections, no new draw call, Render view still matches (tracer ignores envMap or
+  uses its own env — check `renderMaterials.ts` keeps maps), unit test that the env texture is shared, not disposed by a module.
+- **09r-2 Edge attribute + shader edge band (R2).** Files: `carcass/mesh.ts` (add a per-vertex `faceSize` / edge-UV
+  attribute; update golden snapshots deliberately), `cabinetMaterials.ts` (`onBeforeCompile` chunk, composed with the
+  existing recess-mask hook in `recessMaterials.ts`), finish defs (banding colour). Done when: 1–2 mm lighter band visible
+  on every panel edge at 1 m distance, fronts separate visually, golden diff reviewed, recess masks still work, tracer
+  path documented (band baked into nothing → acceptable, or emulate with a tiny emissive term; owner sees both).
+- **09r-3 Baked vertex AO (R3).** Files: `carcass/mesh.ts` (AO per vertex from part role + position: interior faces
+  near corners / under TOP/SHELF darker, 0.55–1.0), `storageMeshes.ts` (keep the attribute through merges),
+  material `vertexColors`. Done when: inside of an open wardrobe has visible corner darkening, closed exterior unchanged,
+  property test: AO in [0.5,1], exterior faces = 1; Render view uses vertex colour or ignores it consistently.
+- **09r-4 Wood maps (R4).** Files: `cabinetMaterials.ts`, `surfaceTextures.ts`, `carcass/mesh.ts` (per-part UV offset
+  from part key hash). Done when: roughness/normal maps from the grain seed, neighbouring doors don't share the same
+  pattern, phone tier uses 256², memory number recorded.
+- **09r-5 Handles (R6).** Files: `carcass/builder.ts` / `storage/front.ts` (handle parts stay boxes for feasibility;
+  mesh swaps the box for a template by `HandleStyle`), new `carcass/handleMesh.ts` (pure, deterministic), brushed metal
+  look + env. Done when: bar/knob/gola read as metal hardware, tri count per handle ≤ 100, raycast `partRanges` still
+  resolve the handle part, open/close animation unchanged.
+- **09r-6 Open-state interior light (R5).** Files: `StorageItemMesh.tsx`, `storageMeshes.ts`, optional LED part in
+  `storage/interior.ts` behind an option `interior.led` (schema change → ask Ulaş/owner first). Done when: an open
+  dark-finish wardrobe interior is readable in the Mac screenshot; LED (if accepted) adds ≤ 1 call per open module.
+- **09r-7 Glass and mirror (R7).** Files: `glassMaterial.ts`, `cabinetMaterials.ts`, `renderMaterials.ts` check.
+  Done when: vitrine glass shows env reflection at grazing angles, mirror reads as a mirror, tracer still converts glass
+  to transmission.
+- **09r-8 Fill realism (R8).** Files: `storage/fill.ts` (deterministic per-slot variation: height 0.75–1.0, depth,
+  tilt, 8–10 spine tints, rare leaning book), `storage/fillMesh.ts` (hanger + garment meshes), `StorageFillLayer.tsx`
+  (spine atlas). Done when: a filled bookcase looks like a shelf of books, wardrobe shows hangers, fill tests updated,
+  fill cap and triangle budget hold in S2.
+- **09r-9 Validation.** Re-run the §10 phone gate on the reference iPhone (LPM + normal), record calls / tris / texture
+  bytes / fps in `CV3-09-validation.md`, plus a Render-view before/after of the perf scene. Done when the gate passes or
+  the §5 fallbacks are applied and recorded.
+
+Order: 09r-1 → 09r-3 → 09r-2 → 09r-4 → 09r-5 → 09r-8 → 09r-6 → 09r-7 → 09r-9. 09r-1 alone probably fixes most of
+the owner's "dark and flat" complaint; ship it first and re-ask the owner before investing in the rest.
+
+## 7. Owner questions
+
+1. **Kitchen:** kitchen modules use the same `cabinetMaterials.ts`. Should the kitchen get the same upgrade (env,
+   edges, AO, handles) now, or must it stay pixel-identical until a separate task? (Default in this plan: storage only.)
+2. **LED strips** in open wardrobes/bookcases: a user-facing option (schema + price impact) or only a visual "interior
+   light" while open?
+3. **Photographic textures:** stay fully procedural (current rule), or allow CC0 photo wood with a recorded licence?
+4. **Fill style:** realistic varied books/clothes, or keep a calm, abstract fill (less visual noise in the editor)?
+5. **Phone priority:** if the phone gate gets tight, may the phone show a simpler look (no edge normals, simple garments)?
