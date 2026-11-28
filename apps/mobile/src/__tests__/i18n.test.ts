@@ -22,6 +22,63 @@ it('keeps Turkish and English keys in parity', () => {
   expect(keys(tr)).toEqual(keys(en));
 });
 
+/** Every key under `prefix` (plural suffixes folded into their base key) → the sorted `{{variables}}` its forms use. */
+function variablesUnder(locale: unknown, prefix: string): Record<string, string[]> {
+  const subtree = prefix.split('.').reduce<unknown>((node, key) => (node && typeof node === 'object' ? (node as Record<string, unknown>)[key] : undefined), locale);
+  const out: Record<string, Set<string>> = {};
+  for (const path of paths(subtree)) {
+    const value = path.split('.').reduce<unknown>((node, key) => (node as Record<string, unknown>)[key], subtree);
+    const key = `${prefix}.${path.replace(/_(zero|one|two|few|many|other)$/, '')}`;
+    const names = typeof value === 'string' ? [...value.matchAll(/\{\{\s*-?\s*([\w.]+)\s*(?:,[^}]*)?\}\}/g)].map((match) => match[1]!) : [];
+    out[key] = new Set([...(out[key] ?? []), ...names]);
+  }
+  return Object.fromEntries(Object.entries(out).sort(([a], [b]) => a.localeCompare(b)).map(([key, names]) => [key, [...names].sort()]));
+}
+
+/**
+ * Grammar-only variables one locale uses and the other does not need (the caller passes them to both). Turkish
+ * `framesUsed`: the possessive suffix after the number ("40'ı", SkeletonResultCard.tsx `trPossessiveSuffix`).
+ */
+const LOCALE_ONLY_VARIABLES: Record<string, { tr?: string[]; en?: string[] }> = {
+  'objectCapture.skeleton.framesUsed': { tr: ['suffix'] },
+};
+const withoutLocaleOnly = (vars: Record<string, string[]>, language: 'tr' | 'en') => Object.fromEntries(Object.entries(vars)
+  .map(([key, names]) => [key, names.filter((name) => !LOCALE_ONLY_VARIABLES[key]?.[language]?.includes(name))]));
+
+// OC-12 follow-up: the capture's result card and turn lines change often; both locales keep the same keys and variables.
+it.each(['objectCapture.skeleton', 'objectCapture.guided.turn'])('keeps %s keys and their {{variables}} the same in Turkish and English', (prefix) => {
+  const trVars = withoutLocaleOnly(variablesUnder(tr, prefix), 'tr');
+  const enVars = withoutLocaleOnly(variablesUnder(en, prefix), 'en');
+  expect(Object.keys(trVars).length).toBeGreaterThan(5);
+  expect(Object.values(trVars).some((names) => names.length > 0)).toBe(true);
+  expect(trVars).toEqual(enVars);
+});
+
+it('every locale-only variable is still used by its locale (no stale exception)', () => {
+  for (const [key, byLanguage] of Object.entries(LOCALE_ONLY_VARIABLES)) {
+    const prefix = key.split('.').slice(0, 2).join('.');
+    for (const [language, names] of Object.entries(byLanguage) as ['tr' | 'en', string[]][]) {
+      expect(variablesUnder(language === 'tr' ? tr : en, prefix)[key]).toEqual(expect.arrayContaining(names));
+    }
+  }
+});
+
+it('the variable reader folds plural forms, reads a renamed variable and ignores format suffixes', () => {
+  const base = { objectCapture: { skeleton: { a: 'x {{width}}', b_one: '{{count}} one', b_other: '{{count}} many' } } };
+  expect(variablesUnder(base, 'objectCapture.skeleton')).toEqual({ 'objectCapture.skeleton.a': ['width'], 'objectCapture.skeleton.b': ['count'] });
+  expect(variablesUnder({ objectCapture: { skeleton: { a: 'x {{genislik}}', b_other: '{{count}}' } } }, 'objectCapture.skeleton'))
+    .toEqual({ 'objectCapture.skeleton.a': ['genislik'], 'objectCapture.skeleton.b': ['count'] });
+  // A format suffix is the same variable.
+  expect(variablesUnder({ objectCapture: { skeleton: { a: '{{ width, number }}' } } }, 'objectCapture.skeleton')).toEqual({ 'objectCapture.skeleton.a': ['width'] });
+});
+
+it('names the preview button "Modeli döndür" in Turkish and "Rotate the model" in English', () => {
+  expect(tr.objectCapture.skeleton.preview).toBe('Modeli döndür');
+  expect(en.objectCapture.skeleton.preview).toBe('Rotate the model');
+  expect(i18n.t('objectCapture.skeleton.preview', { lng: 'tr' })).toBe('Modeli döndür');
+  expect(i18n.t('objectCapture.skeleton.preview', { lng: 'en' })).toBe('Rotate the model');
+});
+
 it.each([
   ['en', en, 'Opening', 'Unknown'],
   ['tr', tr, 'Açıklık', 'Bilinmiyor'],

@@ -29,6 +29,19 @@ const FILES = [
   { name: '001.depth', uri: 'https://elsewhere/001.depth' },
 ];
 
+/**
+ * Follow-up (world.map stays on the phone): a capture folder's other files, as a wrong native list would return them with
+ * `file://` URIs. Only the three view depth/confidence files may ever reach a request body.
+ */
+const PHONE_ONLY = [
+  { name: 'world.map', uri: 'file:///c/world.map' }, { name: 'draft.json', uri: 'file:///c/draft.json' },
+  { name: 'manifest.json', uri: 'file:///c/manifest.json' }, { name: '000.jpg', uri: 'file:///c/000.jpg' },
+  { name: '002.jpg', uri: 'file:///c/002.jpg' },
+];
+const POISONED = [PHONE_ONLY[0]!, ...FILES.slice(0, 2), ...PHONE_ONLY.slice(1), FILES[2]!];
+const SENT = FILES.slice(0, 3).map((f) => ({ uri: f.uri, name: f.name, type: 'application/octet-stream' }));
+const PHONE_ONLY_TEXT = /world\.map|draft\.json|manifest\.json|\.jpg/;
+
 const CABINET_GLB = readFileSync(resolve(__dirname, '__fixtures__/skeleton-cabinet.glb'));
 const WITH_MODEL = { ...RESULT, model: { format: 'glb', base64: CABINET_GLB.toString('base64'), bytes: CABINET_GLB.length } };
 const flag = process.env.EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE;
@@ -139,6 +152,28 @@ describe('OC-12 S7 E1/E5: the phone client of the skeleton route', () => {
     expect(productCaptureFileSource()).toBeNull();
     jest.mocked(requireOptionalNativeModule).mockReturnValue(nativeModule());
     expect((await productCaptureFileSource()!('vendor-user-1', CAPTURE_ID)).map((f) => f.name)).toEqual(['000.depth', '000.conf', '002.depth']);
+  });
+});
+
+describe('follow-up: world.map, draft.json and the stills stay on the phone', () => {
+  const manifest = parseProductCaptureManifest(MANIFEST)!;
+
+  it('the native file source drops every row that is not NNN.depth or NNN.conf (world.map, draft.json, manifest.json, stills)', async () => {
+    jest.mocked(requireOptionalNativeModule).mockReturnValue({ ...nativeModule(), listProductDepthCaptureFiles: jest.fn(async () => POISONED) });
+    const listed = await productCaptureFileSource()!('vendor-user-1', CAPTURE_ID);
+    expect(listed.map((f) => f.name)).toEqual(['000.depth', '000.conf', '002.depth']);
+  });
+
+  it.each([
+    ['skeleton', (files: typeof POISONED, deps: Parameters<typeof requestSkeleton>[2]) => requestSkeleton(manifest, files, deps)],
+    ['submit', (files: typeof POISONED, deps: Parameters<typeof submitCapture>[2]) => submitCapture(manifest, files, deps)],
+  ] as const)('the %s request body is the manifest field and the manifest-named depth files only, even from a poisoned list', async (route, send) => {
+    const registry = serve(() => (route === 'submit' ? answer(201, { id: 's1', expiresAt: '2026-12-26T10:00:00.000Z' }) : answer(200, RESULT)));
+    await send(POISONED, { xhr: registry.create, token: async () => 't' });
+    const parts = registry.requests[0]!.parts;
+    expect(parts.map(([field]) => field)).toEqual(['manifest', 'files', 'files', 'files']);
+    expect(parts.slice(1).map(([, file]) => file)).toEqual(SENT);
+    expect(parts.slice(1).some(([, file]) => PHONE_ONLY_TEXT.test(JSON.stringify(file)))).toBe(false);
   });
 });
 
@@ -359,6 +394,26 @@ describe('OC-12 S7 E6: the card on the guided screen', () => {
     registry.responder = (request) => (request.url.includes('/submit') ? answer(403, { code: 'SUBMIT_NOT_OPEN' }) : answer(200, RESULT));
     await fireEvent.press(screen.getByTestId('skeleton-submit'));
     await waitFor(() => expect(screen.getByTestId('skeleton-submit-line').props.children).toBe('Onaya gönderme şimdilik yalnız test hesaplarına açık.'));
+  });
+
+  it('follow-up: the screen\'s skeleton and "Onaya gönder" bodies take their files from the native list only, filtered', async () => {
+    const native = { ...nativeModule(), listProductDepthCaptureFiles: jest.fn(async () => POISONED) };
+    jest.mocked(requireOptionalNativeModule).mockReturnValue(native);
+    const registry = serve((request) => (request.url.includes('/submit')
+      ? answer(201, { id: 's1', expiresAt: '2026-12-26T10:00:00.000Z', result: RESULT }) : answer(200, RESULT)));
+    const screen = await wrap();
+    await fireEvent.press(screen.getByTestId('guided-start'));
+    await waitFor(() => expect(screen.getByTestId('skeleton-submit')).toBeTruthy());
+    await fireEvent.press(screen.getByTestId('skeleton-submit'));
+    await waitFor(() => expect(registry.requests.some((r) => r.url.endsWith('/submit'))).toBe(true));
+    // Both requests ask the native list for this owner's capture, once each; nothing else names a file.
+    expect(native.listProductDepthCaptureFiles.mock.calls).toEqual([['vendor-user-1', CAPTURE_ID], ['vendor-user-1', CAPTURE_ID]]);
+    expect(registry.requests.map((r) => r.url.replace(/^.*\/vendor\/product-captures\//, ''))).toEqual(['skeleton?model=glb', 'submit']);
+    for (const request of registry.requests) {
+      expect(request.parts.map(([field]) => field)).toEqual(['manifest', 'files', 'files', 'files']);
+      expect(request.parts.slice(1).map(([, file]) => file)).toEqual(SENT);
+      expect(request.parts.slice(1).some(([, file]) => PHONE_ONLY_TEXT.test(JSON.stringify(file)))).toBe(false);
+    }
   });
 
   it('flow v3 review 9: the skeleton and submit requests carry the labels the capture decided (one the host could no longer take)', async () => {
