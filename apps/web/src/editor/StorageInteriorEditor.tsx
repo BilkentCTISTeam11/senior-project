@@ -19,7 +19,6 @@ import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import type { StorageInterior, StorageZoneFront } from '@keyif/scene-schema';
-import { ChevronDown } from 'lucide-react';
 import { configuredItemProblem } from '@keyif/scene-engine';
 import { useMediaQuery } from '../lib/useMediaQuery';
 import { cn } from '../lib/cn';
@@ -390,8 +389,11 @@ export function StorageInteriorEditor({ id, scope = 'one', runId, sectionNo = 1,
   const stale = !view.resolved ? interiorReasons({ ...config, interior: view.interior }, entry) : [];
 
   const canDrag = !phone && alike;
-  const presetNode = shown.resolved ? (
+  // A phone with no zone selected (Tümü / one bölüm): the ready layouts are a compact row pinned right under the picture, so they are in view without scrolling.
+  const presetsPinned = phone && !!shown.resolved && !sel;
+  const presetsOf = (part: 'all' | 'cards' | 'reset') => shown.resolved ? (
     <StorageEditorPresets
+      part={part}
       view={shown}
       config={config}
       entry={entry}
@@ -407,9 +409,11 @@ export function StorageInteriorEditor({ id, scope = 'one', runId, sectionNo = 1,
       onReset={() => write((v) => ({ ok: true, interior: defaultInterior(v.ctx) }), false, null, true)}
     />
   ) : (
+    part === 'cards' ? null : (
     <button type="button" className={cn('h-11 rounded-full border border-ink-200 px-3 text-[13px] font-medium', PRESS)} onClick={() => write((v) => ({ ok: true, interior: defaultInterior(v.ctx) }), false, null, true)} data-testid="storage-reset">
       {t('editor.storage.interior.reset')}
     </button>
+    )
   );
   const pinned: ReactNode = (
     <div data-testid="storage-pinned">
@@ -417,18 +421,6 @@ export function StorageInteriorEditor({ id, scope = 'one', runId, sectionNo = 1,
         <p className="text-[13px] font-medium text-ink-950" data-testid="storage-scope-hint">
           {all ? t('editor.storage.editor.allHint') : t('editor.storage.editor.oneHint', { n: sectionNo })}
         </p>
-        {/* A phone: the ready layouts sit under the pinned picture, below the fold; this link brings them to the top of the scrolling part. */}
-        {phone && shown.resolved && !sel && (
-          <button
-            type="button"
-            data-testid="storage-presets-jump"
-            onClick={() => document.getElementById('storage-editor-presets')?.scrollIntoView?.({ block: 'start', behavior: 'smooth' })}
-            className={cn('-my-1.5 inline-flex h-11 shrink-0 items-center gap-1 rounded-full px-3 text-[13px] font-semibold text-emerald-700', PRESS)}
-          >
-            {t('editor.storage.interior.presets.title')}
-            <ChevronDown className="size-4" aria-hidden />
-          </button>
-        )}
       </div>
       {shown.resolved && !sel && (
         <p className="mb-1.5 text-[13px] text-ink-700" data-testid="storage-select-hint">
@@ -581,6 +573,7 @@ export function StorageInteriorEditor({ id, scope = 'one', runId, sectionNo = 1,
           ))}
         </ul>
       )}
+      {presetsPinned && presetsOf('cards')}
     </div>
   );
 
@@ -588,7 +581,7 @@ export function StorageInteriorEditor({ id, scope = 'one', runId, sectionNo = 1,
     <div className="space-y-3" data-testid="storage-interior-editor" data-phone={phone ? 'true' : 'false'} data-scope={all ? 'all' : 'one'}>
       {pinTo ? createPortal(pinned, pinTo) : pinned}
       {shown.resolved && sel && actions && <StorageZonePanel view={shown} sel={sel} actions={actions} />}
-      {presetNode}
+      {presetsOf(presetsPinned ? 'reset' : 'all')}
     </div>
   );
 }

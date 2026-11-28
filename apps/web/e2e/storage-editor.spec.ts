@@ -287,29 +287,30 @@ test('09m3/09m4: the new names (Yatay böl, Dikey böl, Kapaksız, Çerçeveli),
   await sheet.getByTestId('storage-strip-all').click();
   await store(page, 's.getState().setStorageSelection(null)');
   const card = sheet.getByTestId('storage-editor-preset-longHang');
-  await card.scrollIntoViewIfNeeded();
-  await expect(card).toHaveAttribute('aria-disabled', 'true');
-  await expect(sheet.getByTestId('storage-editor-preset-needs-longHang')).toHaveText('Üst dolap gerekir');
+  if (phone) {
+    // Phone, Tümü: the cards are a compact row pinned under the picture (no scrolling needed); a card that needs a top cupboard is itself the "Üst dolap ekle" button.
+    const footerTop = (await sheet.getByTestId('storage-footer').boundingBox())!.y;
+    const elevation = (await sheet.getByTestId('storage-elevation-frame').boundingBox())!;
+    expect(elevation.height).toBeLessThanOrEqual(page.viewportSize()!.height * 0.4 + 2);
+    for (const key of ['longHang', 'shelves']) {
+      const box = (await sheet.getByTestId(`storage-editor-preset-${key}`).boundingBox())!;
+      expect(box.y).toBeGreaterThanOrEqual(elevation.y + elevation.height - 1);
+      expect(box.y + box.height).toBeLessThanOrEqual(footerTop + 1);
+    }
+    await expect(sheet.getByTestId('storage-editor-preset-needs-longHang')).toHaveText('Üst dolap ekle');
+  } else {
+    await card.scrollIntoViewIfNeeded();
+    await expect(card).toHaveAttribute('aria-disabled', 'true');
+    await expect(sheet.getByTestId('storage-editor-preset-needs-longHang')).toHaveText('Üst dolap gerekir');
+  }
   const past = await store<number>(page, 'return s.getState().past.length');
-  await sheet.getByTestId('storage-editor-preset-addbox-longHang').click();
+  await (phone ? card : sheet.getByTestId('storage-editor-preset-addbox-longHang')).click();
   await expect.poll(async () => (await storageItems(page)).filter((i) => i.type === 'STORAGE').every((i) => Number(i.options.topBox) > 0)).toBe(true);
   expect(await store<number>(page, 'return s.getState().past.length')).toBe(past + 1);
   for (const i of (await storageItems(page)).filter((i) => i.type === 'STORAGE')) {
     expect((i.interior as { bays: { zones: { kind: string }[] }[] }).bays.every((b) => b.zones.every((z) => z.kind === 'HANG'))).toBe(true);
   }
   expect(await blocksOf(page)).toEqual([]);
-  if (phone) {
-    // Phone, Tümü: the "Hazır düzenler" link brings the cards into view above the footer.
-    await sheet.getByTestId('storage-tab-interior').click();
-    const jump = sheet.getByTestId('storage-presets-jump');
-    await expect(jump).toBeVisible();
-    await jump.click();
-    const footerTop = (await sheet.getByTestId('storage-footer').boundingBox())!.y;
-    await expect.poll(async () => {
-      const box = await sheet.getByTestId('storage-editor-preset-shelves').boundingBox();
-      return !!box && box.y + box.height <= footerTop + 1;
-    }).toBe(true);
-  }
 });
 
 test('09m4 phone: the member toolbar does not cover the top buttons while the wardrobe editor is open; the floating estimate pill stays clear of them', async ({ page }, info) => {
