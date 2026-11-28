@@ -76,7 +76,7 @@ export interface StorageDraft {
 
 export interface StorageSpanChoice { width: number | 'wall'; align: StorageAlign }
 
-/** The standard width of a new run per preset (metres): a 3-bölüm wardrobe, a sliding pair of panels, a 2-bölüm bookcase, a TV unit, a 2-bölüm hall unit. Clamped to the wall. */
+/** The standard width of a new run per preset (metres): a hinged wardrobe of two 1.20 m bölüm (four 60 cm doors), a sliding pair of panels, a 2-bölüm bookcase, a TV unit, a 2-bölüm hall unit. Clamped to the wall. */
 export const DEFAULT_SPAN_WIDTH: Readonly<Record<StoragePresetKey, number>> = {
   'wardrobe-hinged': 2.4,
   'wardrobe-open': 2.4,
