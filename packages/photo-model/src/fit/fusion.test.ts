@@ -470,3 +470,68 @@ describe('OC-12 §21.4: the skeleton of a turned capture', () => {
     expect(round(result)).toEqual(turnedFixture);
   });
 });
+
+describe('OC-12 §22.3 W1.5: droppedSides, the sides a left-out still shows (shot, not measured)', () => {
+  /**
+   * The cabinet turned in front of the phone; the still at `drop` is left out at the gate. As in device test 4 the AI
+   * names that still's face (here at `confidence`), but its depth does not agree with the aligned stills: a bench stands
+   * where the cabinet stood (the synthetic stand-in for a back view that shares too little with the first still).
+   */
+  function droppedAt(turns: number[], drop: number, label: { face?: FrameFields['face']; confidence: number; sharpness?: number }) {
+    const capture = syntheticCapture({
+      boxes: [], eyes: turns.map(() => FRONT), target: { x: 0, y: 0.45, z: -2 },
+      scenes: turns.map((t) => turnBoxes([CABINET], rad(t), PIVOT)),
+      fields: turns.map((t, i) => ({ face: i === drop ? label.face ?? faceOf(t) : faceOf(t), faceConfidence: i === drop ? label.confidence : 0.8, productYaw: rad(t) })),
+      box: BOX, declared: CABINET_SIZE, captureMode: 'turn', depthScale: 2,
+    });
+    const bench: SceneBox = { centre: { x: 0, y: 0.25, z: -2 }, size: { w: 1.4, h: 0.5, d: 0.6 }, yaw: 0 };
+    capture.files.set(`00${drop}.depth`, syntheticCapture({ boxes: [], eyes: [FRONT], target: { x: 0, y: 0.45, z: -2 }, scenes: [turnBoxes([bench], rad(turns[drop]!), PIVOT)], declared: null, depthScale: 2 }).files.get('000.depth')!);
+    if (label.sharpness !== undefined) capture.manifest.frames[drop]!.sharpness = label.sharpness;
+    const run = skeletonResultOf(capture.manifest, bytesOf(capture.files));
+    console.info(`[fusion] droppedSides ${JSON.stringify(turns)} drop ${drop} ${JSON.stringify(label)}: unseen=[${run.result.unseen.join(',')}] dropped=${JSON.stringify(run.fusion?.dropped.map((d) => [d.position, d.reason]))} droppedSides=${JSON.stringify(run.result.droppedSides)}`);
+    // Not vacuous: the run is done, the still was left out at the gate and only it, and the result passes the reader.
+    expect(run.result).toMatchObject({ stage: 'done', templateMatch: true, alignedFrames: turns.length - 1, droppedFrames: 1 });
+    expect(run.fusion!.dropped.map((d) => [d.position, d.reason])).toEqual([[drop, 'gate']]);
+    expect(skeletonResultValue(JSON.parse(JSON.stringify(run.result)))).toEqual(run.result);
+    return run.result;
+  }
+
+  it('the back still (AI back at 0.95) left out at the gate: back is unseen and in droppedSides', () => {
+    const result = droppedAt([0, 50, 180, 310], 2, { confidence: 0.95 });
+    expect(result.unseen).toContain('back');
+    expect(result.droppedSides).toEqual(['back']);
+    expect(result.estimatedSides).toEqual([]);
+  });
+
+  it('a label at exactly 0.9 counts', () => {
+    expect(droppedAt([0, 50, 180, 310], 2, { confidence: 0.9 }).droppedSides).toEqual(['back']);
+  });
+
+  it.each([0.89, 0.6])('a label under 0.9 (%s) does not count: back stays unseen, the key is absent', (confidence) => {
+    const result = droppedAt([0, 50, 180, 310], 2, { confidence });
+    expect(result.unseen).toContain('back');
+    expect(result).not.toHaveProperty('droppedSides');
+  });
+
+  it('a still that was not sharp does not count', () => {
+    const result = droppedAt([0, 50, 180, 310], 2, { confidence: 0.95, sharpness: 99 });
+    expect(result.unseen).toContain('back');
+    expect(result).not.toHaveProperty('droppedSides');
+  });
+
+  it.each([
+    ['right', [0, 60, 180, 270]],
+    ['left', [0, 300, 180, 90]],
+  ] as const)('a left-out still labelled %s (0.95) does not count in wave 1: the side stays unseen, the key is absent', (face, turns) => {
+    const result = droppedAt([...turns], 3, { face, confidence: 0.95 });
+    expect(result.unseen).toContain(face);
+    expect(result).not.toHaveProperty('droppedSides');
+  });
+
+  it('a left-out still whose label names a side that is not unseen does not count', () => {
+    // The back still is left out but labelled front: the front is measured, so nothing is listed.
+    const result = droppedAt([0, 50, 180, 310], 2, { face: 'front', confidence: 0.95 });
+    expect(result.unseen).not.toContain('front');
+    expect(result).not.toHaveProperty('droppedSides');
+  });
+});

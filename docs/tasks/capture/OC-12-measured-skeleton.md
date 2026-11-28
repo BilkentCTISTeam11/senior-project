@@ -1766,3 +1766,20 @@ accepted, ambiguous, inliers, outline, iterations, shift}`: at most one per seco
 ambiguous.
 
 Acceptance: a named test (or log line) for each of W1.1–W1.7; all unit suites, the host tests and the iOS build green.
+
+### 22.4 Wave 1 as built (server)
+
+W1.5 `droppedSides` (`packages/photo-model/src/fit/skeleton.ts`). Nothing paid was run, and the tests are synthetic.
+
+- **Who emits it.** Only a done fused run, and only when the list is not empty. Without a fusion nothing is dropped, so the key is absent. A failed run has `unseen: []`, so it is absent there too.
+- **What it holds.** The final `unseen` (after the estimated sides are taken out), filtered to `SKELETON_DROPPED_FACES` (`front`, `back`) that some frame in `fusion.dropped` names. That frame must have `faceConfidence` ≥ `SKELETON_DROPPED_FACE_CONFIDENCE` (0.9; a missing value does not count) and `sharpness` ≥ `SKELETON_MIN_SHARPNESS`.
+- **What counts as dropped.** A frame past the pixel cap, or one without depth, never entered the fusion and does not count. Every fusion drop reason counts (`gate`, `ambiguous`, `points`, `epoch`).
+- **Order.** The list follows `unseen`, which keeps `SIDES` order (front, back, left, right, top), so it is unique and a subset of `unseen`. Because `estimatedSides` is disjoint from `unseen`, the two lists are disjoint too.
+- **The reader** (`skeletonResultValue`) checks only what a valid result must satisfy:
+  - It refuses `null`, a non-list, unknown or duplicate sides, `top`, `bottom`, and any side not in `unseen`. That last rule also refuses a side that is in `estimatedSides`.
+  - It accepts `[]`, `left`/`right` and any order. This lets the wave-2 server add the side faces without breaking a wave-1 phone. The test `§22.3 W1.5: droppedSides is optional` pins this. The phone parser should follow the same rules.
+- **Fixtures.** `skeleton-result.json` gains `"droppedSides": ["back"]`; its `unseen` is `["right","back"]`. `skeleton-result.invalid.json` has 8 new cases. `skeleton-result.synthetic-turned.json` is unchanged: nothing there is dropped.
+- **Tests** (`fusion.test.ts`):
+  - **Setup.** A cabinet turned 0/50/180/310°. The back still (labelled `back`) is left out at the gate (`[[2, 'gate']]`), because a bench stands where the cabinet stood. This stands in for device test 4's back view, which shared too little with the first still. The synthetic cabinet's real back still is not dropped: it aligned with the exact `productYaw`, with no `productYaw`, and 60° off.
+  - **Results.** `droppedSides` is `['back']` at confidence 0.95 and at exactly 0.9, and `back` is in `unseen`. The key is absent at confidence 0.89 and 0.6, at sharpness 99, for a dropped still labelled `right` (turns 0/60/180/270) or `left` (0/300/180/90) at 0.95 while that side is unseen, and for a dropped still labelled with a side that was measured.
+- **API.** The route returns the run's result object unchanged (`run-skeleton-in-thread.ts`). The OpenAPI describes it only in text, so `apps/api` is unchanged and the api-client check produced no diff.

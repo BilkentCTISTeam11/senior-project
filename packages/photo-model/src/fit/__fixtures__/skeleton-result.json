@@ -9,5 +9,6 @@
   "templateMatch": true,
   "alignedFrames": 6,
   "droppedFrames": 1,
-  "estimatedSides": ["top"]
+  "estimatedSides": ["top"],
+  "droppedSides": ["back"]
 }

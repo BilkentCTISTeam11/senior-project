@@ -20,5 +20,13 @@
   { "name": "estimatedSides with bottom", "patch": { "estimatedSides": ["bottom"] } },
   { "name": "a side both unseen and estimated", "patch": { "estimatedSides": ["right"] } },
   { "name": "duplicate estimated side", "patch": { "estimatedSides": ["top", "top"] } },
-  { "name": "estimatedSides not a list", "patch": { "estimatedSides": "top" } }
+  { "name": "estimatedSides not a list", "patch": { "estimatedSides": "top" } },
+  { "name": "null droppedSides", "patch": { "droppedSides": null } },
+  { "name": "droppedSides not a list", "patch": { "droppedSides": "back" } },
+  { "name": "droppedSides with an unknown side", "patch": { "droppedSides": ["inside"] } },
+  { "name": "duplicate dropped side", "patch": { "droppedSides": ["back", "back"] } },
+  { "name": "droppedSides with top", "patch": { "droppedSides": ["top"] } },
+  { "name": "droppedSides with bottom", "patch": { "droppedSides": ["bottom"] } },
+  { "name": "a dropped side not in unseen", "patch": { "droppedSides": ["front"] } },
+  { "name": "a side both estimated and dropped", "patch": { "unseen": ["right"], "estimatedSides": ["back"], "droppedSides": ["back"] } }
 ]

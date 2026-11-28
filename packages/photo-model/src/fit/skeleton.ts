@@ -22,8 +22,9 @@
  *   poses (the untouched `productCloud` path), and all their frames count as aligned: every v3 phone writes
  *   `productYaw` 0 on its first still, and a walk's views from opposite sides share too little to be aligned to each
  *   other, while ARKit already placed them. Fewer than `SKELETON_MIN_ALIGNED_FRAMES` aligned is `failed` at
- *   `measured`. A v3 result carries `alignedFrames`, `droppedFrames` and (when done) `estimatedSides`. A manifest without
- *   those fields (older phones) is read exactly as before and its result has none of the three keys.
+ *   `measured`. A v3 result carries `alignedFrames`, `droppedFrames` and (when done) `estimatedSides`, and a done fused
+ *   one a non-empty `droppedSides` (§22.3). A manifest without those fields (older phones) is read exactly as before and
+ *   its result has none of these keys.
  */
 import { captureDepthFrames, type CaptureFace, type CaptureFileBytes, type CaptureFrame, type CaptureManifest, type CaptureSide, type CaptureTemplateId } from './capture.js';
 import { productCloud, toProductFrame, type DepthFrame, type ProductCloud } from './depth.js';
@@ -59,6 +60,13 @@ export interface SkeletonResult {
    * the AI's face at confidence ≥ 0.6: seen, geometry estimated. Never `bottom`, never also in `unseen`.
    */
   estimatedSides?: CaptureSide[];
+  /**
+   * §22.3 W1.5, only on a done fused run and only when not empty: sides in `unseen` that a sharp view frame the fusion
+   * left out names with the AI's face at confidence ≥ `SKELETON_DROPPED_FACE_CONFIDENCE`: shot, but not measured. Wave 1
+   * names only `SKELETON_DROPPED_FACES` (front, back). A subset of `unseen` (so never also in `estimatedSides`), never
+   * `top` or `bottom`, in `front, back, left, right` order.
+   */
+  droppedSides?: CaptureSide[];
 }
 
 export const SKELETON_TEMPLATE: Readonly<Record<CaptureTemplateId, FitTemplateId>> = {
@@ -87,6 +95,12 @@ export const SKELETON_MIN_ALIGNED_FRAMES = 3;
 /** §21.2/§21.4: an AI face label counts from this confidence, on a still at least this sharp (the phone's MIN_SHARPNESS). */
 export const SKELETON_MIN_FACE_CONFIDENCE = 0.6;
 export const SKELETON_MIN_SHARPNESS = 100;
+/**
+ * §22.3 W1.5: a frame the fusion left out names a `droppedSides` side only with this AI face confidence, and in wave 1
+ * only one of these faces (device test 4: the AI said `left` for every side view, never `right`).
+ */
+export const SKELETON_DROPPED_FACE_CONFIDENCE = 0.9;
+export const SKELETON_DROPPED_FACES: readonly CaptureSide[] = ['front', 'back'];
 /** §21.9: a real turn (in `both` mode): a frame's `productYaw` this far from its epoch's first, or its shift this far. */
 export const SKELETON_MIN_TURN = (5 * Math.PI) / 180;
 export const SKELETON_MIN_SHIFT = 0.05;
@@ -313,15 +327,22 @@ export function skeletonResultOf(manifest: CaptureManifest, bytes: CaptureFileBy
   const droppedIndex = new Set((fusion?.dropped ?? []).map((d) => entries[d.position]!.index));
   const labels = new Set(views.frames.filter((frame) => labelled(frame) && !droppedIndex.has(frame.index)).map((frame) => frame.face));
   const estimated = v3 ? thin.filter((side) => labels.has(side as CaptureFace)) : [];
+  const unseen = thin.filter((side) => !estimated.includes(side));
+  // §22.3 W1.5: an unseen side a left-out frame's sharp still names (front or back, AI face ≥ 0.9) was shot but not
+  // measured. Only frames the fusion itself left out count; a frame past the pixel cap or without depth never entered it.
+  const droppedFaces = new Set(views.frames.filter((frame) => droppedIndex.has(frame.index) && frame.sharpness >= SKELETON_MIN_SHARPNESS
+    && (frame.faceConfidence ?? 0) >= SKELETON_DROPPED_FACE_CONFIDENCE).map((frame) => frame.face));
+  const droppedSides = unseen.filter((side) => SKELETON_DROPPED_FACES.includes(side) && droppedFaces.has(side as CaptureFace));
   const done: SkeletonResult = {
       ...base,
       stage: 'done' as const,
       fitted: templateMatch ? { width: report.size.width.fitted, depth: report.size.depth.fitted, height: report.size.height.fitted } : null,
-      unseen: thin.filter((side) => !estimated.includes(side)),
+      unseen,
       declaredDisagrees: manifest.declared !== null && report.declaredDisagrees,
       templateMatch,
       ...counts(),
       ...(v3 ? { estimatedSides: estimated } : {}),
+      ...(droppedSides.length > 0 ? { droppedSides } : {}),
   };
   // Review suspicion S1: the answer is checked against the contract the phone reads (a size over 10 m, say a wall taken
   // for the product, would be refused there); an answer outside it is "not measured".
@@ -372,11 +393,19 @@ export function skeletonResultValue(value: unknown): SkeletonResult | null {
     if (!sides || sides.includes('bottom') || sides.some((side) => unseen.includes(side))) return null;
     estimatedSides = sides;
   }
+  // §22.3 W1.5: shot but not measured, so a subset of `unseen` (and so never also estimated), never top or bottom.
+  let droppedSides: CaptureSide[] | undefined;
+  if (has('droppedSides')) {
+    const sides = sidesOf(value.droppedSides);
+    if (!sides || sides.includes('top') || sides.includes('bottom') || !sides.every((side) => unseen.includes(side))) return null;
+    droppedSides = sides;
+  }
   return {
     stage: value.stage, ...(value.stage === 'failed' ? { failedAt: failedAt as SkeletonStep } : {}), fitted, declared, unseen, declaredUnseen,
     bottomVisible: value.bottomVisible, declaredDisagrees: value.declaredDisagrees, templateMatch: value.templateMatch,
     ...(has('alignedFrames') ? { alignedFrames: value.alignedFrames as number } : {}),
     ...(has('droppedFrames') ? { droppedFrames: value.droppedFrames as number } : {}),
     ...(estimatedSides ? { estimatedSides } : {}),
+    ...(droppedSides ? { droppedSides } : {}),
   };
 }

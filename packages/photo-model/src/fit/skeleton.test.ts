@@ -34,10 +34,19 @@ describe('OC-12 S7 E1: the SkeletonResult contract', () => {
     expect(skeletonResultValue(VALID)).toEqual(VALID);
   });
   it('§21.4: alignedFrames, droppedFrames and estimatedSides are optional; absent stays absent, zero and empty are kept', () => {
-    const { alignedFrames: _a, droppedFrames: _d, estimatedSides: _e, ...older } = VALID;
+    const { alignedFrames: _a, droppedFrames: _d, estimatedSides: _e, droppedSides: _s, ...older } = VALID;
     expect(skeletonResultValue(older)).toEqual(older);
     expect(skeletonResultValue(older)).not.toHaveProperty('alignedFrames');
     expect(skeletonResultValue({ ...older, alignedFrames: 0, droppedFrames: 0, estimatedSides: [] })).toEqual({ ...older, alignedFrames: 0, droppedFrames: 0, estimatedSides: [] });
+  });
+  it('§22.3 W1.5: droppedSides is optional; the reader takes any horizontal side in unseen, empty, in any order', () => {
+    const { droppedSides: _s, ...without } = VALID;
+    expect(skeletonResultValue(without)).toEqual(without);
+    expect(skeletonResultValue(without)).not.toHaveProperty('droppedSides');
+    // The server sends only front and back in wave 1, never an empty list; the reader stays open for wave 2's sides.
+    for (const droppedSides of [[], ['right'], ['back', 'right'], ['right', 'back']]) {
+      expect(skeletonResultValue({ ...VALID, droppedSides })).toEqual({ ...VALID, droppedSides });
+    }
   });
   it.each(INVALID.map((c) => [c.name, c] as const))('refuses: %s', (_name, c) => {
     expect(skeletonResultValue(mutated(c))).toBeNull();
