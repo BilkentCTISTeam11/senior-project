@@ -1633,6 +1633,42 @@ do {
   _ = corrected.still(footprint([seat, back], -90 * degree, SIMD2(0, 0)), centre: centre)
   corrected.turned(by: 0, replace: true)
   check(near(corrected.expectedYaw!, 0) && corrected.reference.points.count == cells, "P1b: a chip resets the expected yaw and the reference")
+  // Native Code Review I5: the vendor turned the seat half a turn but tapped a quarter one (+90°). Its quarter alias lies in
+  // the window and passes the gates; the half-turn rival (the seat repeats about its own centre) fits as well, so the
+  // alignment is ambiguous, not accepted, and leaves the reference and the yaw.
+  var wrongTap = ProductCaptureTurnTracker()
+  _ = wrongTap.still(chairReference, centre: centre)
+  let wrongCells = wrongTap.reference.points.count
+  wrongTap.turned(by: 90 * degree, replace: false)
+  guard let wrongResult = wrongTap.still(footprint([seat], 180 * degree, SIMD2(0, 0)), centre: centre) else { fatalError("FAIL: no wrong-tap result") }
+  let windowAlias = productCaptureTurnEvaluate(reference: ProductCaptureTurnReference(chairReference), points: footprint([seat], 180 * degree, SIMD2(0, 0)),
+                                               centre: centre, yaw: wrongResult.yaw, shift: wrongResult.shift, previousYaw: 0, expectedYaw: 90 * degree)
+  print("I5 seat turned 180° tapped 90°: yaw \(String(format: "%.1f", wrongResult.yaw / degree))°, accepted \(wrongResult.accepted), ambiguous \(wrongResult.ambiguous), the alias alone passes \(windowAlias.accepted)")
+  check(windowAlias.accepted && abs(productCaptureWrap(wrongResult.yaw - 90 * degree)) <= ProductCaptureTurnLimits.priorWindow,
+        "I5: the quarter alias inside the window passes the gates on its own: \(windowAlias)")
+  check(wrongResult.ambiguous && !wrongResult.accepted, "I5: a half turn tapped as a quarter is ambiguous, not accepted: \(wrongResult)")
+  check(wrongTap.reference.points.count == wrongCells && wrongTap.yaw == 0 && wrongTap.lost, "I5: the ambiguous alignment leaves the reference and the yaw")
+
+  // Native Code Review I1: a chip voids what was accepted under the wrong prior. A +90° tap and a still accepted at about
+  // +92°, then the chip "half turn" (180°) with no still after it: the yaw (and the box in use) is the corrected 180°, the
+  // shift and the reference are the tap's, and the next +90° tap adds to 180° (-90°), not to the 92° the chip voided.
+  var chipped = ProductCaptureTurnTracker()
+  _ = chipped.still(chairReference, centre: centre)
+  let chippedCells = chipped.reference.points.count
+  chipped.turned(by: 90 * degree, replace: false)
+  guard let ninetyTwo = chipped.still(footprint([seat, back], 92 * degree, SIMD2(0, 0)), centre: centre) else { fatalError("FAIL: no 92° result") }
+  print("I1 chair 92° under the +90° tap: yaw \(String(format: "%.1f", ninetyTwo.yaw / degree))°, accepted \(ninetyTwo.accepted)")
+  check(ninetyTwo.accepted && abs(productCaptureWrap(ninetyTwo.yaw - 92 * degree)) <= 3 * degree && chipped.reference.points.count > chippedCells,
+        "I1: the still is accepted at about +92° and joins the reference: \(ninetyTwo)")
+  check(chipped.turned(by: .pi, replace: true), "I1: the chip is taken")
+  check(near(abs(chipped.expectedYaw!), .pi) && near(abs(chipped.yaw), .pi) && chipped.shift == SIMD2(0, 0) && !chipped.lost
+        && chipped.reference.points.count == chippedCells, "I1: the chip sets the yaw to 180° and restores the tap's shift and reference: \(chipped.yaw)")
+  let chippedBox = productCaptureTurnedBox(ProductCaptureBox(centre: [centre.x, 0.45, centre.y], size: ProductCaptureSize(width: 0.48, depth: 0.5, height: 0.9), yaw: 0, floorY: 0),
+                                           yaw: chipped.yaw, shift: chipped.shift)
+  check(near(abs(chippedBox.yaw), .pi), "I1: the box in use follows the corrected yaw: \(chippedBox.yaw)")
+  chipped.turned(by: 90 * degree, replace: false)
+  print("I1 next tap after the chip: expected \(String(format: "%.1f", chipped.expectedYaw! / degree))°")
+  check(near(chipped.expectedYaw!, -90 * degree, 1e-9), "I1: the next tap's base is the corrected 180°, not 92°: \(chipped.expectedYaw! / degree)°")
   // Two taps with nothing accepted between them add up (-90° then -90°: a half turn).
   var twice = ProductCaptureTurnTracker()
   _ = twice.still(chairReference, centre: centre)

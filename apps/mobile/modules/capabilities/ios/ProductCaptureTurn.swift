@@ -34,12 +34,17 @@ enum ProductCaptureTurnLimits {
   /// near-square seat seen from a side shares only its seat cells with the front's reference, so the 0° alias of a 90°
   /// turn fit better than the truth (stills 1 and 2 of test 5); a rival that fits within `ambiguityMargin` makes the
   /// alignment ambiguous (never accepted). A refined rival must stay within `rivalSlack` of its own offset (not slide
-  /// back to the answer).
+  /// back to the answer). Native Code Review I5: with a prior only the half turn (`priorRivalOffsets`) is tested.
   static let rivalOffsets = [Double.pi / 2, -Double.pi / 2, Double.pi]
+  /// Native Code Review I5: the rivals tested after a tap. The tap tells a quarter turn from none (a near-square seat's ±90°
+  /// aliases fit as well as its truth or better, so they would refuse every right tap), but not a footprint that repeats
+  /// about its own centre: a vendor who turned it half a turn and tapped a quarter one gets the seat's quarter alias inside
+  /// the window, and only its half-turn rival shows it.
+  static let priorRivalOffsets = [Double.pi]
   static let rivalSlack = 30 * Double.pi / 180
   /// P1b: after the vendor's "Çevirdim" the product's yaw is known to about this (radians): the alignment's starts and its
-  /// acceptance stay within it of the expected yaw (replacing the `maxStep` window from the previous yaw), and the rivals
-  /// (all outside it) are not tested: the tap tells them apart.
+  /// acceptance stay within it of the expected yaw (replacing the `maxStep` window from the previous yaw); the tap tells the
+  /// quarter-turn rivals apart, the half-turn one is still tested (`priorRivalOffsets`).
   static let priorWindow = 20 * Double.pi / 180
   /// A point within this of a reference point is an inlier (m).
   static let inlierDistance = 0.03
@@ -292,7 +297,8 @@ func productCaptureTurnCentroidShift(_ points: [ProductCaptureFloorPoint], refer
 /// - Without a prior (flow v3 review, finding 4; P1b): the turns a quarter turn either way and half a turn from it
 ///   (`rivalOffsets`) are refined too, from the same shift, the centroid-matched one and (half a turn) the one that keeps
 ///   the matched points' centre; when one fits within `ambiguityMargin` of the answer (or better), the answer is
-///   ambiguous and not accepted. With a prior the rivals lie outside its window and are not tested.
+///   ambiguous and not accepted. Native Code Review I5: with a prior only the half-turn rival (`priorRivalOffsets`) is
+///   tested, the same way: a wrong tap on a footprint that repeats about its own centre is ambiguous, not accepted.
 /// Nil with fewer than `minPoints` points or an empty reference.
 func productCaptureTurnAlign(reference: ProductCaptureTurnReference, points: [ProductCaptureFloorPoint], centre: SIMD2<Double>,
                              previousYaw: Double, expectedYaw: Double? = nil) -> ProductCaptureTurnResult? {
@@ -325,24 +331,26 @@ func productCaptureTurnAlign(reference: ProductCaptureTurnReference, points: [Pr
                                           shift: refined.shift, previousYaw: previousYaw, iterations: refined.iterations, expectedYaw: prior)
     if let current = chosen { if better(result, current) { chosen = result } } else { chosen = result }
   }
-  guard let answer = chosen, answer.accepted, prior == nil else { return chosen }
-  let rivals = productCaptureTurnRivals(answer, aligned: aligned, outline: outline, reference: reference, centre: centre, previousYaw: previousYaw)
+  guard let answer = chosen, answer.accepted else { return chosen }
+  let rivals = productCaptureTurnRivals(answer, aligned: aligned, outline: outline, reference: reference, centre: centre, previousYaw: previousYaw,
+                                        offsets: prior == nil ? ProductCaptureTurnLimits.rivalOffsets : ProductCaptureTurnLimits.priorRivalOffsets)
   guard !rivals.isEmpty else { return answer }
   return productCaptureTurnResult(aligned: aligned, outline: outline, reference: reference, centre: centre, yaw: answer.yaw, shift: answer.shift,
                                   previousYaw: previousYaw, iterations: answer.iterations, ambiguous: true)
 }
 
-/// P1b: the rival offsets (`rivalOffsets`, radians from the answer) whose refinement stays near its own offset and fits
+/// P1b: the rival offsets (`offsets`: `rivalOffsets`, or `priorRivalOffsets` after a tap; radians from the answer) whose refinement stays near its own offset and fits
 /// within `ambiguityMargin` of the answer (inlier and outline shares) under the same gates. Each is refined from the
 /// answer's shift, the centroid-matched one and the one that keeps the matched points' centre (turning by `offset` about
 /// the pivot moves the matched centre m to c + R(offset)(m - c); the shift R(yaw)(m - c) - R(yaw + offset)(m - c) puts it
 /// back: a footprint symmetric about its own centre, not the pivot).
 private func productCaptureTurnRivals(_ answer: ProductCaptureTurnResult, aligned: [ProductCaptureFloorPoint], outline: [ProductCaptureFloorPoint],
-                                      reference: ProductCaptureTurnReference, centre: SIMD2<Double>, previousYaw: Double) -> [Double] {
+                                      reference: ProductCaptureTurnReference, centre: SIMD2<Double>, previousYaw: Double,
+                                      offsets: [Double]) -> [Double] {
   let matched = aligned.map { productCaptureTurnUndo($0, yaw: answer.yaw, shift: answer.shift, centre: centre).p }
   let mean = matched.reduce(SIMD2(0, 0), +) / Double(max(1, matched.count))
   let margin = ProductCaptureTurnLimits.ambiguityMargin
-  return ProductCaptureTurnLimits.rivalOffsets.filter { offset in
+  return offsets.filter { offset in
     let nominal = productCaptureWrap(answer.yaw + offset)
     let keep = answer.shift + productCaptureTurnRotate(mean - centre, answer.yaw) - productCaptureTurnRotate(mean - centre, nominal)
     let shifts = [answer.shift, keep, productCaptureTurnCentroidShift(aligned, reference: reference, centre: centre, yaw: nominal)]
@@ -378,10 +386,15 @@ struct ProductCaptureTurnTracker {
   /// OC-12 §23 P1b: the yaw the vendor's last "Çevirdim" implies (radians, the tracker's convention), the yaw it was added
   /// to and the reference as it stood then (a chip that says the turn was another one restores it: a still aligned under a
   /// wrong prior must not stay in the reference). Nil before the first tap: the alignment then searches within `maxStep`
-  /// of the last yaw and tests the rivals.
+  /// of the last yaw and tests all the rivals (after a tap: the half-turn one, `priorRivalOffsets`).
   private(set) var expectedYaw: Double?
   private var priorBase = 0.0
   private var priorReference: ProductCaptureTurnReference?
+  /// Native Code Review I1: the shift, `lost` and `ambiguous` as they stood at the last tap (a chip restores them with the
+  /// reference: an alignment accepted under the wrong prior must not move the box in use).
+  private var priorShift = SIMD2<Double>(0, 0)
+  private var priorLost = false
+  private var priorAmbiguous = false
   private var acceptedSinceTap = false
 
   var hasReference: Bool { !reference.isEmpty }
@@ -390,16 +403,24 @@ struct ProductCaptureTurnTracker {
   /// last tap's expected yaw when nothing was accepted after it) or the answer to "Ne kadar çevirdin?" (`replace` true: the
   /// last tap's turn was `delta`, from the same base; the reference goes back to the one at that tap). False for a
   /// non-finite delta or before a reference.
+  /// Native Code Review I1: a chip also voids what was accepted since that tap: the yaw becomes the corrected expected yaw
+  /// (the box in use, `usedBox`, follows it), the shift, `lost` and `ambiguous` go back to the tap's, and nothing counts
+  /// as accepted since the tap, so the next tap adds to the corrected yaw (native and JS stay on the same base).
   @discardableResult
   mutating func turned(by delta: Double, replace: Bool) -> Bool {
     guard delta.isFinite, hasReference else { return false }
     if replace, expectedYaw != nil {
       if let saved = priorReference { reference = saved }
-    } else {
-      priorBase = expectedYaw.map { acceptedSinceTap ? yaw : $0 } ?? yaw
-      priorReference = reference
+      shift = priorShift; lost = priorLost; ambiguous = priorAmbiguous
       acceptedSinceTap = false
+      expectedYaw = productCaptureWrap(priorBase + delta)
+      yaw = expectedYaw!
+      return true
     }
+    priorBase = expectedYaw.map { acceptedSinceTap ? yaw : $0 } ?? yaw
+    priorReference = reference
+    priorShift = shift; priorLost = lost; priorAmbiguous = ambiguous
+    acceptedSinceTap = false
     expectedYaw = productCaptureWrap(priorBase + delta)
     return true
   }
