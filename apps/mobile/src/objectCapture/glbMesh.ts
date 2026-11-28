@@ -1,6 +1,6 @@
 /**
- * OC-12 "Gerçek ölçekte önizle" (the card's preview): the fitted model the skeleton route returns with `?model=glb`, read
- * here without any 3D library. The app has no GLB viewer, and AR Quick Look takes USDZ only. The model is a few hundred
+ * OC-12 "Modeli döndür" (the card's preview; "Gerçek ölçekte önizle" before §22.3 W1.4): the fitted model the skeleton
+ * route returns with `?model=glb`, read here without any 3D library. The app has no GLB viewer, and AR Quick Look takes USDZ only. The model is a few hundred
  * flat-shaded primitives (boxes and tubes), so a flat-shaded orthographic drawing that turns under the finger is enough.
  * Pure: `parseGlb` reads the binary glTF 2.0; `projectMesh` gives the polygons `GlbPreview.tsx` draws with SVG.
  */

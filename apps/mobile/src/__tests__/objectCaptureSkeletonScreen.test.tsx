@@ -7,7 +7,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import i18n from '../i18n';
 import { parseProductCaptureDraft, parseProductCaptureManifest, productCaptureFileSource } from '../objectCapture/depthCapture';
 import { GuidedController } from '../objectCapture/guidedController';
-import { draftRunning, GuidedCaptureScreen } from '../objectCapture/GuidedCaptureScreen';
+import { appendFailureMessage, draftRunning, GuidedCaptureScreen } from '../objectCapture/GuidedCaptureScreen';
 import { requestSkeleton, requestSkeletonResult, skeletonFiles, SkeletonRequestError, submitCapture } from '../objectCapture/skeletonRequest';
 import { fakeXhr, type FakeAnswer, type FakeXhr, type FakeXhrRegistry } from '../test-utils/fakeXhr';
 
@@ -154,6 +154,13 @@ describe('OC-12 preview and one request: the client', () => {
     const bad = await requestSkeleton(manifest, [], { xhr: registry.create, token: async () => 't' });
     expect(bad.model).toBeNull();
   });
+
+  it('W1.4 (§12.4): a template mismatch never carries a model, even if the answer had one', async () => {
+    const registry = serve(() => answer(200, { ...WITH_MODEL, templateMatch: false, fitted: null }));
+    const { result, model } = await requestSkeleton(manifest, [], { xhr: registry.create, token: async () => 't' });
+    expect(result.templateMatch).toBe(false);
+    expect(model).toBeNull();
+  });
 });
 
 describe('OC-12 S7 E6: the card on the guided screen', () => {
@@ -230,12 +237,14 @@ describe('OC-12 S7 E6: the card on the guided screen', () => {
     expect(screen.queryByTestId('skeleton-title')).toBeNull();
   });
 
-  it('preview: with a model the card offers "Gerçek ölçekte önizle", which opens the GLB view; close hides it', async () => {
+  it('preview: with a model the card offers "Modeli döndür" (W1.4), which opens the GLB view; close hides it', async () => {
     jest.mocked(requireOptionalNativeModule).mockReturnValue(nativeModule());
     serve(() => answer(200, WITH_MODEL));
     const screen = await wrap();
     await fireEvent.press(screen.getByTestId('guided-start'));
     await waitFor(() => expect(screen.getByTestId('skeleton-preview')).toBeTruthy());
+    expect(screen.getByRole('button', { name: 'Modeli döndür' })).toBe(screen.getByTestId('skeleton-preview'));
+    expect(screen.queryByText('Gerçek ölçekte önizle')).toBeNull();
     expect(screen.queryByTestId('glb-preview')).toBeNull();
     await fireEvent.press(screen.getByTestId('skeleton-preview'));
     expect(screen.getByTestId('glb-preview-size').props.children).toMatch(/^Genişlik 80\.\d cm/);
@@ -283,9 +292,15 @@ describe('OC-12 S7 E6: the card on the guided screen', () => {
     expect(screen.queryByTestId('skeleton-request-action')).toBeNull();
   });
 
-  it('one request: a failed append shows its line and starts nothing', async () => {
+  // OC-12 §22.3 W1.2: the append's native code is kept and read as its own line.
+  it.each([
+    ['NOT_FOUND', { code: 'NOT_FOUND' }, 'Bu çekime ek kare eklenemiyor: AR haritası kaydedilmemiş. Eksik yanı da çekerek yeni bir çekim başlat.'],
+    ['BUSY', { code: 'BUSY' }, 'Çekim şu an kaydediliyor; birkaç saniye sonra yeniden dene.'],
+    ['another code', { code: 'INVALID_ARGUMENT' }, 'Ek kare eklenemedi (INVALID_ARGUMENT).'],
+    ['no code', new Error('boom'), 'Ek kare eklenemedi (UNKNOWN).'],
+  ])('W1.2 one request: a failed append (%s) shows its own line and starts nothing', async (_name, failure, line) => {
     const native = nativeModule(true, true);
-    native.prepareProductDepthAppend!.mockRejectedValueOnce({ code: 'NOT_FOUND' });
+    native.prepareProductDepthAppend!.mockRejectedValueOnce(failure);
     jest.mocked(requireOptionalNativeModule).mockReturnValue(native);
     serve(() => answer(200, RESULT));
     const screen = await wrap();
@@ -293,8 +308,42 @@ describe('OC-12 S7 E6: the card on the guided screen', () => {
     await waitFor(() => expect(screen.getByTestId('skeleton-request-action')).toBeTruthy());
     const starts = native.startProductDepthCapture.mock.calls.length;
     await fireEvent.press(screen.getByTestId('skeleton-request-action'));
-    await waitFor(() => expect(screen.getByTestId('skeleton-error').props.children).toBe(i18n.t('objectCapture.skeleton.appendFailed')));
+    await waitFor(() => expect(screen.getByTestId('skeleton-error').props.children).toBe(line));
     expect(native.startProductDepthCapture.mock.calls.length).toBe(starts);
+  });
+
+  it('W1.2 one request: a prepared append whose draft does not read back is its own code, not a missing AR map', async () => {
+    const native = nativeModule(true, true);
+    native.readProductDepthCaptureDraft.mockResolvedValue(null as never);
+    jest.mocked(requireOptionalNativeModule).mockReturnValue(native);
+    serve(() => answer(200, RESULT));
+    const screen = await wrap();
+    await fireEvent.press(screen.getByTestId('guided-start'));
+    await waitFor(() => expect(screen.getByTestId('skeleton-request-action')).toBeTruthy());
+    await fireEvent.press(screen.getByTestId('skeleton-request-action'));
+    await waitFor(() => expect(screen.getByTestId('skeleton-error').props.children).toBe('Ek kare eklenemedi (DRAFT_UNREADABLE).'));
+  });
+
+  it('W1.2 the append lines in English', () => {
+    expect(appendFailureMessage({ code: 'NOT_FOUND' })).toBe(i18n.t('objectCapture.skeleton.appendFailed.NOT_FOUND'));
+    expect(i18n.t('objectCapture.skeleton.appendFailed.NOT_FOUND', { lng: 'en' }))
+      .toBe('No more stills can be added to this capture: its AR map was not saved. Start a new capture and shoot the missing side too.');
+    expect(i18n.t('objectCapture.skeleton.appendFailed.BUSY', { lng: 'en' })).toBe('The capture is being saved right now; try again in a few seconds.');
+    expect(i18n.t('objectCapture.skeleton.appendFailed.other', { lng: 'en', code: 'STORAGE_FAILED' })).toBe('The extra still could not be added (STORAGE_FAILED).');
+  });
+
+  it('W1.3 the capture form insets its scroll view above the keyboard (the material-hint field stays visible)', async () => {
+    jest.mocked(requireOptionalNativeModule).mockReturnValue(nativeModule());
+    const screen = await wrap();
+    expect(screen.getByTestId('guided-hint')).toBeTruthy();
+    const scrolls: Record<string, unknown>[] = [];
+    const walk = (node: { type: string; props: Record<string, unknown>; children: unknown[] } | string) => {
+      if (typeof node === 'string') return;
+      if (node.type === 'RCTScrollView') scrolls.push(node.props);
+      node.children.forEach((child) => walk(child as never));
+    };
+    walk(screen.root as never);
+    expect(scrolls.map((props) => props.automaticallyAdjustKeyboardInsets)).toEqual([true]);
   });
 
   it('"Onaya gönder" (test stack): posts to the submit route and shows the expiry; off the test list it says so', async () => {
@@ -396,6 +445,18 @@ describe('OC-12 S7 E6: the card on the guided screen', () => {
     await fireEvent.press(screen.getByTestId('guided-start'));
     await waitFor(() => expect(screen.getByTestId('skeleton-title')).toBeTruthy());
     expect(screen.queryByTestId('skeleton-submit')).toBeNull();
+  });
+
+  it('W1.4 a mismatch shows no model on the screen: the preview stays disabled with the mismatch reason', async () => {
+    jest.mocked(requireOptionalNativeModule).mockReturnValue(nativeModule());
+    serve(() => answer(200, { ...WITH_MODEL, templateMatch: false, fitted: null }));
+    const screen = await wrap();
+    await fireEvent.press(screen.getByTestId('guided-start'));
+    await waitFor(() => expect(screen.getByTestId('skeleton-title')).toBeTruthy());
+    expect(screen.getByTestId('skeleton-preview').props.accessibilityState.disabled).toBe(true);
+    expect(screen.getByTestId('skeleton-preview-why').props.children).toBe('Şablon bu ölçülere uymadı: ekibimiz bakacak');
+    await fireEvent.press(screen.getByTestId('skeleton-preview'));
+    expect(screen.queryByTestId('glb-preview')).toBeNull();
   });
 
   it('a paused capture is not measured', async () => {

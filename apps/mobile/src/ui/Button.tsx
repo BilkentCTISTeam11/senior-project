@@ -23,12 +23,15 @@ export function Button({ children, variant = 'primary', size = 'md', loading = f
   const backgroundColor = blocked && filled ? colors.ink[100] : variant === 'primary' ? colors.emerald[500] : variant === 'danger' ? colors.danger : outlined ? colors.white : colors.transparent;
   const borderColor = blocked ? colors.ink[500] : variant === 'dangerOutline' ? colors.danger : colors.ink[200];
   const height = size === 'lg' ? 56 : size === 'sm' ? 44 : 48;
+  // OC-12 §22.3 W1.4: a disabled filled button turns grey; an outlined or ghost one keeps its white or clear face, so it
+  // is dimmed to look disabled. A loading one is not dimmed: its spinner says it is busy, not unavailable.
+  const dimmed = !!disabled && !loading && !filled;
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityState={{ ...accessibilityState, disabled: !!blocked, busy: loading }}
       disabled={blocked}
-      style={({ pressed }) => [{ minHeight: height, minWidth: 44, alignSelf: block ? 'stretch' : 'flex-start', paddingHorizontal: size === 'lg' ? 24 : 16, borderRadius: radii.md, borderWidth: outlined || (blocked && filled) ? 1 : 0, borderColor, backgroundColor, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, opacity: pressed ? 0.75 : 1 }, style]}
+      style={({ pressed }) => [{ minHeight: height, minWidth: 44, alignSelf: block ? 'stretch' : 'flex-start', paddingHorizontal: size === 'lg' ? 24 : 16, borderRadius: radii.md, borderWidth: outlined || (blocked && filled) ? 1 : 0, borderColor, backgroundColor, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, opacity: dimmed ? 0.5 : pressed ? 0.75 : 1 }, style]}
       {...props}
     >
       {loading && <ActivityIndicator size="small" color={foreground} />}

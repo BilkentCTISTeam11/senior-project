@@ -4,19 +4,22 @@ import { colors, spacing, typography } from '../theme';
 import { Button, Card } from '../ui';
 import { MAX_FONT_SCALE } from '../ui/fontScale';
 import { productDepthCaptureEnabled, type ProductCaptureTemplateId } from './depthCapture';
-import { previewState, progressLine, requestKey, sideLabels, singleRequest, sizeRows, type SkeletonResult } from './skeletonResult';
+import { framesUsed, previewState, progressLine, requestKey, sideLabels, singleRequest, sizeRows, trPossessiveSuffix, type SkeletonResult } from './skeletonResult';
 import { SKELETON_RESULT_SENTENCES_RELEASED } from './unreadSentences';
 
 /**
  * OC-12 S6 (§10.5): the progress line ("Ölçüldü → Parçalar çıkarıldı → Malzeme → Kontrol"), the result card (the found
- * sizes against the declared ones, the "not shot" labels) and at most one concrete request, then "Gerçek ölçekte önizle"
- * and "Onaya gönder". Held: renders only with SKELETON_RESULT_SENTENCES_RELEASED or the test-stack flag.
+ * sizes against the declared ones, the "not shot" labels) and at most one concrete request, then the preview ("Modeli
+ * döndür", §22.3 W1.4: the SVG turntable, not a real-scale AR view) and "Onaya gönder". Held: renders only with SKELETON_RESULT_SENTENCES_RELEASED or the test-stack flag.
  *
  * OC-12 §21.5 (capture flow v3): the card says what was made. Its title is "Ölçülerinden şablon modeli kuruldu" with the
  * template and the still count ("Koltuk / berjer şablonu, 9 kare"), never "Modelin hazır"; one line says the AI named the
  * product and guided the shots and the shape is the template fitted to the measured size (no generated 3D model). The
  * preview button is always shown after a done result: enabled with a model, else disabled with its reason. A side whose
  * geometry the server estimated from a labelled still reads "tahmini", not "çekilmedi".
+ *
+ * OC-12 §22.3 W1.5: a side shot but left out of the measure (`droppedSides`) reads "çekildi, ölçüye katılamadı" and is
+ * never asked for; with both frame counts one line says "N karenin M'si ölçüye katıldı".
  */
 export function SkeletonResultCard({ result, templateId, frameCount, hasModel = false, onPreview, onSubmit, onRequest }: {
   result: SkeletonResult;
@@ -36,6 +39,7 @@ export function SkeletonResultCard({ result, templateId, frameCount, hasModel = 
   const request = done ? singleRequest(result) : null;
   const key = requestKey(request);
   const preview = previewState(result, hasModel && !!onPreview);
+  const frames = framesUsed(result);
   const line = (testID: string, text: string, style?: object) =>
     <Text key={testID} testID={testID} maxFontSizeMultiplier={MAX_FONT_SCALE} style={style}>{text}</Text>;
   return <Card testID="skeleton-result" style={{ gap: spacing[3] }}>
@@ -57,8 +61,9 @@ export function SkeletonResultCard({ result, templateId, frameCount, hasModel = 
         {row.off && line(`skeleton-size-off-${row.axis}`, t('objectCapture.skeleton.sizeOff'), { color: colors.danger })}
       </View>)}
       {sideLabels(result).map((label) => line(`skeleton-label-${label.side}`,
-        label.kind === 'againstWall' ? t('objectCapture.skeleton.againstWall')
-          : t(`objectCapture.skeleton.${label.kind === 'estimated' ? 'estimated' : 'notShot'}.${label.side}`), { color: colors.ink[700] }))}
+        label.kind === 'againstWall' ? t('objectCapture.skeleton.againstWall') : t(`objectCapture.skeleton.${label.kind}.${label.side}`), { color: colors.ink[700] }))}
+      {frames && line('skeleton-frames-used', t('objectCapture.skeleton.framesUsed', { used: frames.used, total: frames.total, suffix: trPossessiveSuffix(frames.used) }),
+        { color: colors.ink[700] })}
       {key && <View style={{ gap: spacing[2] }}>
         {line('skeleton-request', t(key))}
         {request && request.kind !== 'teamReview' && onRequest &&

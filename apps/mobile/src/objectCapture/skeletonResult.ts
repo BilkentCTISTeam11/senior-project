@@ -36,6 +36,11 @@ export interface SkeletonResult {
   alignedFrames?: number;
   droppedFrames?: number;
   estimatedSides?: SkeletonSide[];
+  /**
+   * OC-12 §22.3 W1.5: sides in `unseen` that a dropped view frame's AI face names with confidence ≥ 0.9 (shot, but left out
+   * of the measure). Never top or bottom; disjoint from `estimatedSides`. Wave 1's server sends only front and back.
+   */
+  droppedSides?: SkeletonSide[];
 }
 
 export type StepState = 'done' | 'current' | 'waiting' | 'failed';
@@ -67,32 +72,66 @@ export function sizeRows(result: Pick<SkeletonResult, 'fitted' | 'declared'>): S
   });
 }
 
-export type SideLabel = { side: SkeletonSide; kind: 'notShot' | 'againstWall' | 'estimated' };
+export type SideLabel = { side: SkeletonSide; kind: 'notShot' | 'againstWall' | 'estimated' | 'dropped' };
+/** The sides a `dropped` label can name (the parser refuses top and bottom in `droppedSides`). */
+export const DROPPED_SIDES = ['front', 'back', 'left', 'right'] as const;
 
 /**
  * R1: one label per side nobody shot; a side declared unseen against a wall says it was closed flat. OC-12 §21.5: a side
- * whose geometry is estimated from a labelled still (`estimatedSides`) says "tahmini", never "çekilmedi".
+ * whose geometry is estimated from a labelled still (`estimatedSides`) says "tahmini", never "çekilmedi". OC-12 §22.3
+ * W1.5: a side that was shot but whose still was left out of the measure (`droppedSides`) says "çekildi, ölçüye
+ * katılamadı", never "çekilmedi"; it wins over "against a wall" (the vendor did shoot it).
  */
-export function sideLabels(result: Pick<SkeletonResult, 'unseen' | 'declaredUnseen' | 'estimatedSides'>): SideLabel[] {
+export function sideLabels(result: Pick<SkeletonResult, 'unseen' | 'declaredUnseen' | 'estimatedSides' | 'droppedSides'>): SideLabel[] {
   const estimated = result.estimatedSides ?? [];
+  const dropped = result.droppedSides ?? [];
   const sides = SKELETON_SIDES.filter((side) => result.unseen.includes(side) || result.declaredUnseen.includes(side) || estimated.includes(side));
-  return sides.map((side) => ({ side, kind: result.declaredUnseen.includes(side) ? 'againstWall' : estimated.includes(side) && !result.unseen.includes(side) ? 'estimated' : 'notShot' }));
+  return sides.map((side) => ({ side, kind: dropped.includes(side) && result.unseen.includes(side) ? 'dropped'
+    : result.declaredUnseen.includes(side) ? 'againstWall' : estimated.includes(side) && !result.unseen.includes(side) ? 'estimated' : 'notShot' }));
+}
+
+/**
+ * OC-12 §22.3 W1.5: "N karenin M'si ölçüye katıldı" (N = aligned + dropped view frames, M = aligned), only when the
+ * server sent both counts and there was at least one frame.
+ */
+export function framesUsed(result: Pick<SkeletonResult, 'alignedFrames' | 'droppedFrames'>): { used: number; total: number } | null {
+  if (typeof result.alignedFrames !== 'number' || typeof result.droppedFrames !== 'number') return null;
+  const total = result.alignedFrames + result.droppedFrames;
+  return total > 0 ? { used: result.alignedFrames, total } : null;
+}
+
+/**
+ * The Turkish third-person possessive suffix after a numeral, with its apostrophe ("6'sı", "3'ü", "10'u"): vowel harmony
+ * and buffer consonant follow the last spoken word (the last non-zero digit's place: units, tens, hundreds, thousands).
+ */
+export function trPossessiveSuffix(n: number): string {
+  const units = ["'ı", "'i", "'si", "'ü", "'ü", "'i", "'sı", "'si", "'i", "'u"];
+  const tens = ["", "'u", "'si", "'u", "'ı", "'si", "'ı", "'i", "'i", "'ı"];
+  const whole = Math.abs(Math.trunc(n));
+  if (whole === 0) return units[0]!;
+  if (whole % 10 !== 0) return units[whole % 10]!;
+  if (whole % 100 !== 0) return tens[(whole % 100) / 10]!;
+  if (whole % 1000 !== 0) return "'ü";
+  if (whole % 1_000_000 !== 0) return "'i";
+  return "'u";
 }
 
 /**
  * OC-12 §21.5: the preview button after a done result: always shown; enabled with the fitted model, else disabled with its
- * reason: the template did not fit the sizes (our team looks), too few stills aligned (`alignedFrames` under
- * MIN_PREVIEW_ALIGNED_FRAMES), or (flow v3 review, finding 8) a neutral "not right now" for any other missing model.
+ * reason: too few stills aligned (`alignedFrames` under MIN_PREVIEW_ALIGNED_FRAMES; §22.3 W1.4: said before the
+ * mismatch, it is the cause), the template did not fit the sizes (our team looks), or (flow v3 review, finding 8) a
+ * neutral "not right now" for any other missing model. §12.4: a mismatch never opens a model, even if one came.
  */
 export type PreviewState = { enabled: true } | { enabled: false; reasonKey: string };
 /** Flow v3 review (finding 8): the fusion needs at least this many aligned stills (the server's rule). */
 export const MIN_PREVIEW_ALIGNED_FRAMES = 3;
 export function previewState(result: Pick<SkeletonResult, 'stage' | 'templateMatch' | 'alignedFrames'>, hasModel: boolean): PreviewState | null {
   if (result.stage !== 'done') return null;
-  if (hasModel) return { enabled: true };
-  if (!result.templateMatch) return { enabled: false, reasonKey: 'objectCapture.skeleton.previewWhy.mismatch' };
+  if (hasModel && result.templateMatch) return { enabled: true };
   const tooFew = typeof result.alignedFrames === 'number' && result.alignedFrames < MIN_PREVIEW_ALIGNED_FRAMES;
-  return { enabled: false, reasonKey: tooFew ? 'objectCapture.skeleton.previewWhy.notAligned' : 'objectCapture.skeleton.previewWhy.notReady' };
+  if (tooFew) return { enabled: false, reasonKey: 'objectCapture.skeleton.previewWhy.notAligned' };
+  if (!result.templateMatch) return { enabled: false, reasonKey: 'objectCapture.skeleton.previewWhy.mismatch' };
+  return { enabled: false, reasonKey: 'objectCapture.skeleton.previewWhy.notReady' };
 }
 
 /** The order an unseen side is asked for (Q1). */
@@ -107,13 +146,16 @@ export type SkeletonRequest =
 /**
  * Q1: at most one request.
  * - Priority 1: the first unseen side (right, left, back, top, front; the bottom only when the vendor said it is
- *   visible) that was not declared unseen: one more photo from it.
+ *   visible) that was not declared unseen and (§22.3 W1.5) not already shot and dropped (`droppedSides`): one more
+ *   photo from it.
  * - Priority 2: else, a size disagreement: check the size.
  * - Priority 3: else, a template mismatch: our team reviews it (no request to the vendor).
  * - Otherwise nothing.
  */
-export function singleRequest(result: Pick<SkeletonResult, 'unseen' | 'declaredUnseen' | 'bottomVisible' | 'declaredDisagrees' | 'templateMatch'>): SkeletonRequest {
-  const side = REQUEST_ORDER.find((s) => result.unseen.includes(s) && !result.declaredUnseen.includes(s) && (s !== 'bottom' || result.bottomVisible));
+export function singleRequest(result: Pick<SkeletonResult, 'unseen' | 'declaredUnseen' | 'bottomVisible' | 'declaredDisagrees' | 'templateMatch' | 'droppedSides'>): SkeletonRequest {
+  const dropped = result.droppedSides ?? [];
+  const side = REQUEST_ORDER.find((s) => result.unseen.includes(s) && !result.declaredUnseen.includes(s) && !dropped.includes(s)
+    && (s !== 'bottom' || result.bottomVisible));
   if (side) return { kind: 'photo', side };
   if (result.declaredDisagrees) return { kind: 'checkSize' };
   if (!result.templateMatch) return { kind: 'teamReview' };
@@ -123,7 +165,10 @@ export function singleRequest(result: Pick<SkeletonResult, 'unseen' | 'declaredU
 /**
  * OC-12 S7a: the server's answer, strictly (the rules of `skeletonResultValue` in
  * packages/photo-model/src/fit/skeleton.ts; both are tested against `__fixtures__/skeleton-result.json` and its invalid
- * list; a change here is made there too). Null when it does not pass. Unknown keys are dropped.
+ * list; a change here is made there too). Null when it does not pass. Unknown keys are dropped. The optional v3 keys
+ * (§21.4, §22.3 W1.5): `alignedFrames` and `droppedFrames` are counts; `estimatedSides` is a unique side list, never the
+ * bottom, none unseen; `droppedSides` is a unique list of unseen sides, never top or bottom, none also estimated (wave 1's
+ * server sends only front and back; front, back, left and right all pass).
  */
 export function parseSkeletonResult(value: unknown): SkeletonResult | null {
   const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -158,12 +203,20 @@ export function parseSkeletonResult(value: unknown): SkeletonResult | null {
     if (!list || list.includes('bottom') || list.some((side) => unseen.includes(side))) return null;
     estimatedSides = list;
   }
+  // §22.3 W1.5, optional: a unique list of the unseen sides, never top or bottom, none also estimated.
+  let droppedSides: SkeletonSide[] | undefined;
+  if (has('droppedSides')) {
+    const list = sides(value.droppedSides);
+    if (!list || list.some((side) => side === 'top' || side === 'bottom' || !unseen.includes(side) || (estimatedSides ?? []).includes(side))) return null;
+    droppedSides = list;
+  }
   return {
     stage: value.stage, ...(value.stage === 'failed' ? { failedAt: value.failedAt as SkeletonStep } : {}), fitted, declared, unseen, declaredUnseen,
     bottomVisible: value.bottomVisible, declaredDisagrees: value.declaredDisagrees, templateMatch: value.templateMatch,
     ...(has('alignedFrames') ? { alignedFrames: value.alignedFrames as number } : {}),
     ...(has('droppedFrames') ? { droppedFrames: value.droppedFrames as number } : {}),
     ...(estimatedSides ? { estimatedSides } : {}),
+    ...(droppedSides ? { droppedSides } : {}),
   };
 }
 

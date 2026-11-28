@@ -66,6 +66,16 @@ export type GuidedFormInput = {
   hint: string;
 };
 
+/**
+ * OC-12 §22.3 W1.2: why the card's one photo request could not append a still, from the native code: NOT_FOUND (the
+ * finished capture has no saved AR map), BUSY (the capture is being written), else the generic line with the code
+ * (`UNKNOWN` without one).
+ */
+export function appendFailureMessage(error: unknown): string {
+  const code = guidedErrorCode(error);
+  return i18n.t(`objectCapture.skeleton.appendFailed.${code === 'NOT_FOUND' || code === 'BUSY' ? code : 'other'}`, { code });
+}
+
 const cm = (text: string): number | null => {
   const value = Number(text.trim().replace(',', '.'));
   return text.trim() !== '' && Number.isFinite(value) && value >= 1 && value <= 1000 ? value : null;
@@ -279,10 +289,11 @@ export function GuidedCaptureScreen() {
     try {
       await appendSource(ownerKey, captureId);
       const draft = await readProductCaptureDraft(ownerKey, captureId);
-      if (!draft) throw new Error('NOT_FOUND');
+      // A prepared append whose draft does not read back is not a missing AR map: its own code, the generic line.
+      if (!draft) throw Object.assign(new Error('DRAFT_UNREADABLE'), { code: 'DRAFT_UNREADABLE' });
       void run(draftRunning(draft), () => resumeGuidedCapture(ownerKey, captureId));
-    } catch {
-      if (mounted.current) setSkeletonError(t('objectCapture.skeleton.appendFailed'));
+    } catch (failure) {
+      if (mounted.current) setSkeletonError(appendFailureMessage(failure));
     } finally {
       appending.current = false;
     }
@@ -328,7 +339,7 @@ export function GuidedCaptureScreen() {
   };
   const label = (key: string) => <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ fontWeight: typography.weights.semibold }}>{t(key)}</Text>;
 
-  return <Screen scroll>
+  return <Screen scroll keyboardInsets>
     <AppBar title={t('objectCapture.guided.title')} back safeArea={false} />
     <View testID="guided-capture" style={{ gap: spacing[4] }}>
       <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{t('objectCapture.guided.entryHint')}</Text>

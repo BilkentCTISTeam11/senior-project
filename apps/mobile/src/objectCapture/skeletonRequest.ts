@@ -103,5 +103,6 @@ export async function requestSkeleton(manifest: ProductCaptureManifest, files: r
   const { status, json } = await post(`skeleton${withModel ? '?model=glb' : ''}`, manifest, files, deps);
   const result = parseSkeletonResult(json);
   if (!result) throw new SkeletonRequestError('INVALID_RESPONSE', status, 'invalid answer');
-  return { result, model: withModel ? modelOf(json) : null };
+  // §12.4 (§22.3 W1.4): a template that did not fit has no model, even if one came.
+  return { result, model: withModel && result.stage === 'done' && result.templateMatch ? modelOf(json) : null };
 }

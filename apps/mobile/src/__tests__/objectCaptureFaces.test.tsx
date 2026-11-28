@@ -318,6 +318,10 @@ describe('§21.5 the card says what was made', () => {
     expect(previewState({ stage: 'done', templateMatch: true, alignedFrames: 3 }, false)).toEqual({ enabled: false, reasonKey: 'objectCapture.skeleton.previewWhy.notReady' });
     expect(previewState({ stage: 'done', templateMatch: true }, false)).toEqual({ enabled: false, reasonKey: 'objectCapture.skeleton.previewWhy.notReady' });
     expect(previewState({ stage: 'failed', templateMatch: true }, false)).toBeNull();
+    // OC-12 §22.3 W1.4: too few aligned stills is the cause, said before the mismatch; a mismatch never opens a model.
+    expect(previewState({ stage: 'done', templateMatch: false, alignedFrames: 2 }, false)).toEqual({ enabled: false, reasonKey: 'objectCapture.skeleton.previewWhy.notAligned' });
+    expect(previewState({ stage: 'done', templateMatch: false, alignedFrames: 3 }, false)).toEqual({ enabled: false, reasonKey: 'objectCapture.skeleton.previewWhy.mismatch' });
+    expect(previewState({ stage: 'done', templateMatch: false, alignedFrames: 6 }, true)).toEqual({ enabled: false, reasonKey: 'objectCapture.skeleton.previewWhy.mismatch' });
     expect(i18n.t('objectCapture.skeleton.previewWhy.notAligned')).toBe('Önizleme için yeterli kare hizalanamadı');
     expect(i18n.t('objectCapture.skeleton.previewWhy.notReady')).toBe('Önizleme şu an hazırlanamadı');
     expect(i18n.t('objectCapture.skeleton.previewWhy.notReady', { lng: 'en' })).toBe('The preview could not be prepared right now');

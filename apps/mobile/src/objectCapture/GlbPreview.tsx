@@ -7,8 +7,8 @@ import { MAX_FONT_SCALE } from '../ui/fontScale';
 import { GlbError, parseGlb, projectMesh, type GlbMesh } from './glbMesh';
 
 /**
- * OC-12 "Gerçek ölçekte önizle": the fitted model, flat-shaded, turned with a finger, with its size in cm. A GLB that does
- * not read (invalid, empty, too large) shows one error line instead (testID `glb-preview-error`), never a crash. Its
+ * OC-12 "Modeli döndür" (§22.3 W1.4; was "Gerçek ölçekte önizle"): the fitted model, flat-shaded, turned with a finger,
+ * with its size in cm. A GLB that does not read (invalid, empty, too large) shows one error line instead (testID `glb-preview-error`), never a crash. Its
  * sentences are under `objectCapture.skeleton.previewView` (held with the card's).
  */
 const START = { yaw: Math.PI / 6, pitch: -Math.PI / 9 };

@@ -1,6 +1,8 @@
 import '../i18n';
 import { fireEvent, render } from '@testing-library/react-native';
-import { Button, Checkbox, Field, ListRow, useToastStore } from '../ui';
+import { StyleSheet, Text } from 'react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { Button, Checkbox, Field, ListRow, Screen, useToastStore } from '../ui';
 
 it('renders button variants and handles presses', async () => {
   const onPress = jest.fn();
@@ -80,4 +82,58 @@ it('makes the entire checkbox row one target and visibly dims disabled labels an
   expect(screen.getByText('Store A').props.style.color).toBe('#7d746a');
   await fireEvent.press(screen.getByText('Store A'));
   expect(onChange).toHaveBeenCalledTimes(1);
+});
+
+// OC-12 §22.3 W1.4: a disabled outlined button keeps its white face, so it is dimmed; filled ones turn grey instead.
+it('W1.4 dims a disabled secondary button and marks it disabled; enabled and filled buttons keep full opacity', async () => {
+  const opacity = (screen: Awaited<ReturnType<typeof render>>) => StyleSheet.flatten(screen.getByRole('button').props.style).opacity;
+  const disabled = await render(<Button variant="secondary" disabled>Modeli döndür</Button>);
+  expect(disabled.getByRole('button').props.accessibilityState.disabled).toBe(true);
+  expect(opacity(disabled)).toBe(0.5);
+  await disabled.unmount();
+  const enabled = await render(<Button variant="secondary" onPress={jest.fn()}>Modeli döndür</Button>);
+  expect(enabled.getByRole('button').props.accessibilityState.disabled).toBe(false);
+  expect(opacity(enabled)).toBe(1);
+  await enabled.unmount();
+  const primary = await render(<Button disabled>Start</Button>);
+  expect(opacity(primary)).toBe(1);
+  await primary.unmount();
+  // Busy is not unavailable: a loading secondary button (with or without disabled) keeps its spinner at full opacity.
+  for (const extra of [{}, { disabled: true }]) {
+    const loading = await render(<Button variant="secondary" loading {...extra}>AR</Button>);
+    expect(loading.getByRole('button').props.accessibilityState).toMatchObject({ disabled: true, busy: true });
+    expect(opacity(loading)).toBe(1);
+    await loading.unmount();
+  }
+  // The other outlined and clear variants dim the same way.
+  for (const variant of ['ghost', 'dangerOutline'] as const) {
+    const other = await render(<Button variant={variant} disabled>Other</Button>);
+    expect(opacity(other)).toBe(0.5);
+    await other.unmount();
+  }
+});
+
+/** The host scroll views (RCTScrollView) of a render, for their props. */
+function hostScrollViews(screen: { root: unknown }): Record<string, unknown>[] {
+  type Node = { type: string; props: Record<string, unknown>; children: (Node | string)[] };
+  const out: Record<string, unknown>[] = [];
+  const walk = (node: Node | string) => {
+    if (typeof node === 'string') return;
+    if (node.type === 'RCTScrollView') out.push(node.props);
+    node.children.forEach(walk);
+  };
+  walk(screen.root as Node);
+  return out;
+}
+
+// OC-12 §22.3 W1.3: the keyboard inset is opt-in, so a screen with its own KeyboardAvoidingView is not inset twice.
+it('W1.3 Screen passes keyboardInsets to its ScrollView as automaticallyAdjustKeyboardInsets, only when asked', async () => {
+  const metrics = { frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, bottom: 0, left: 0, right: 0 } };
+  const withInsets = await render(<SafeAreaProvider initialMetrics={metrics}><Screen scroll keyboardInsets><Text>Form</Text></Screen></SafeAreaProvider>);
+  expect(hostScrollViews(withInsets).map((props) => props.automaticallyAdjustKeyboardInsets)).toEqual([true]);
+  await withInsets.unmount();
+  const plain = await render(<SafeAreaProvider initialMetrics={metrics}><Screen scroll><Text>Form</Text></Screen></SafeAreaProvider>);
+  expect(hostScrollViews(plain)).toHaveLength(1);
+  expect(hostScrollViews(plain)[0]).not.toHaveProperty('automaticallyAdjustKeyboardInsets');
+  await plain.unmount();
 });

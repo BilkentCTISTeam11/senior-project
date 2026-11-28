@@ -4,7 +4,8 @@ import { render } from '@testing-library/react-native';
 import i18n from '../i18n';
 import { SkeletonResultCard } from '../objectCapture/SkeletonResultCard';
 import {
-  parseSkeletonResult, progressLine, requestKey, runningSkeleton, sideLabels, singleRequest, sizeRows, SKELETON_STAGES, type SkeletonResult,
+  framesUsed, parseSkeletonResult, progressLine, requestKey, runningSkeleton, sideLabels, singleRequest, sizeRows, SKELETON_STAGES,
+  trPossessiveSuffix, type SkeletonResult,
 } from '../objectCapture/skeletonResult';
 import { SKELETON_RESULT_SENTENCES_RELEASED } from '../objectCapture/unreadSentences';
 import tr from '../i18n/locales/tr.json';
@@ -150,5 +151,88 @@ describe('OC-12 S7 E1: the server contract, on the shared fixture (packages/phot
     expect(singleRequest(parseSkeletonResult(valid)!)).toEqual({ kind: 'photo', side: 'right' });
     expect(parseSkeletonResult(runningSkeleton())).toEqual(runningSkeleton());
     expect(parseSkeletonResult(runningSkeleton('failed'))).toEqual(runningSkeleton('failed'));
+  });
+});
+
+describe('OC-12 §22.3 W1.5: shot but not measured (droppedSides), on the phone', () => {
+  const done: SkeletonResult = { ...base, unseen: ['right', 'back', 'front'], estimatedSides: ['top'], alignedFrames: 3, droppedFrames: 5 };
+
+  it('W1.5 the parser takes droppedSides strictly: a unique subset of unseen, never top or bottom, none estimated', () => {
+    const value = { ...done, droppedSides: ['back', 'front'] };
+    expect(parseSkeletonResult(value)).toEqual(value);
+    expect(parseSkeletonResult({ ...done, droppedSides: [] })).toEqual({ ...done, droppedSides: [] });
+    expect(parseSkeletonResult(done)).not.toHaveProperty('droppedSides');
+    // Wave 1's server sends front and back only; left and right pass too (wave 2).
+    const sides = { ...done, unseen: ['left', 'right'], droppedSides: ['left', 'right'] };
+    expect(parseSkeletonResult(sides)).toEqual(sides);
+    const bad: [string, Record<string, unknown>][] = [
+      ['null', { droppedSides: null }],
+      ['not a list', { droppedSides: 'back' }],
+      ['an unknown side', { droppedSides: ['inside'] }],
+      ['a duplicate', { droppedSides: ['back', 'back'] }],
+      ['not unseen', { droppedSides: ['left'] }],
+      ['top', { unseen: ['top'], estimatedSides: [], droppedSides: ['top'] }],
+      ['bottom', { unseen: ['bottom'], droppedSides: ['bottom'] }],
+      ['also estimated', { droppedSides: ['top'] }],
+    ];
+    for (const [name, patch] of bad) expect([name, parseSkeletonResult({ ...done, ...patch })]).toEqual([name, null]);
+  });
+
+  it('W1.5 a dropped side reads "çekildi, ölçüye katılamadı", never "çekilmedi", and wins over against-the-wall', async () => {
+    expect(sideLabels({ ...done, droppedSides: ['back'] }).map((l) => [l.side, l.kind]))
+      .toEqual([['front', 'notShot'], ['back', 'dropped'], ['right', 'notShot'], ['top', 'estimated']]);
+    expect(sideLabels({ unseen: ['back'], declaredUnseen: ['back'], droppedSides: ['back'] })).toEqual([{ side: 'back', kind: 'dropped' }]);
+    process.env.EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE = '1';
+    await i18n.changeLanguage('tr');
+    const screen = await render(<SkeletonResultCard result={{ ...done, droppedSides: ['back', 'front'] }} onRequest={() => undefined} />);
+    expect(screen.getByTestId('skeleton-label-back').props.children).toBe('Arkası çekildi, ölçüye katılamadı');
+    expect(screen.getByTestId('skeleton-label-front').props.children).toBe('Önü çekildi, ölçüye katılamadı');
+    expect(screen.getByTestId('skeleton-label-right').props.children).toBe('Sağ yanı çekilmedi');
+    expect(screen.queryByText('Arkası çekilmedi')).toBeNull();
+    expect(i18n.t('objectCapture.skeleton.dropped.back', { lng: 'en' })).toBe('Back shot, not used in the measure');
+  });
+
+  it('W1.5 the one request never asks for a dropped side', () => {
+    expect(singleRequest({ ...base, unseen: ['back'], droppedSides: ['back'] })).toBeNull();
+    expect(singleRequest({ ...base, unseen: ['back', 'front'], droppedSides: ['back'] })).toEqual({ kind: 'photo', side: 'front' });
+    expect(singleRequest({ ...base, unseen: ['right', 'back'], droppedSides: ['back'] })).toEqual({ kind: 'photo', side: 'right' });
+    expect(singleRequest({ ...base, unseen: ['right', 'left'], droppedSides: ['right'] })).toEqual({ kind: 'photo', side: 'left' });
+    expect(singleRequest({ ...base, unseen: ['back'], droppedSides: ['back'], declaredDisagrees: true })).toEqual({ kind: 'checkSize' });
+    expect(singleRequest({ ...base, unseen: ['back'], droppedSides: ['back'], templateMatch: false })).toEqual({ kind: 'teamReview' });
+  });
+
+  it('W1.5 "N karenin M\'si ölçüye katıldı" with both counts, with the Turkish suffix of M; none without them', async () => {
+    expect(framesUsed(done)).toEqual({ used: 3, total: 8 });
+    expect(framesUsed({ alignedFrames: 3 })).toBeNull();
+    expect(framesUsed({ droppedFrames: 1 })).toBeNull();
+    expect(framesUsed({ alignedFrames: 0, droppedFrames: 0 })).toBeNull();
+    expect([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 1000, 12, 16, 26, 33].map(trPossessiveSuffix)).toEqual([
+      "'ı", "'i", "'si", "'ü", "'ü", "'i", "'sı", "'si", "'i", "'u", "'u", "'si", "'u", "'ı", "'si", "'ı", "'i", "'i", "'ı", "'ü", "'i", "'si", "'sı", "'sı", "'ü",
+    ]);
+    process.env.EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE = '1';
+    await i18n.changeLanguage('tr');
+    const screen = await render(<SkeletonResultCard result={{ ...done, alignedFrames: 6, droppedFrames: 2 }} />);
+    expect(screen.getByTestId('skeleton-frames-used').props.children).toBe("8 karenin 6'sı ölçüye katıldı");
+    expect(screen.getByTestId('skeleton-frames-used').props.maxFontSizeMultiplier).toBeDefined();
+    await screen.rerender(<SkeletonResultCard result={{ ...done, alignedFrames: 3, droppedFrames: 5 }} />);
+    expect(screen.getByTestId('skeleton-frames-used').props.children).toBe("8 karenin 3'ü ölçüye katıldı");
+    await screen.rerender(<SkeletonResultCard result={base} />);
+    expect(screen.queryByTestId('skeleton-frames-used')).toBeNull();
+    await screen.unmount();
+    await i18n.changeLanguage('en');
+    const english = await render(<SkeletonResultCard result={{ ...done, alignedFrames: 6, droppedFrames: 2 }} />);
+    expect(english.getByTestId('skeleton-frames-used').props.children).toBe('6 of 8 stills were used in the measure');
+    await english.unmount();
+    await i18n.changeLanguage('tr');
+  });
+
+  it('W1.4 the card names the SVG turntable "Modeli döndür" (en "Rotate the model"), not a real-scale preview', async () => {
+    process.env.EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE = '1';
+    await i18n.changeLanguage('tr');
+    const screen = await render(<SkeletonResultCard result={base} />);
+    expect(screen.getByRole('button', { name: 'Modeli döndür' })).toBeTruthy();
+    expect(i18n.t('objectCapture.skeleton.preview', { lng: 'en' })).toBe('Rotate the model');
+    // The Apple Object Capture flow's AR Quick Look (USDZ, real scale) keeps its name.
+    expect(i18n.t('objectCapture.flow.preview')).toBe('Gerçek ölçekte önizle');
   });
 });
