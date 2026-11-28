@@ -578,3 +578,11 @@ Open questions of rev 2 are closed; the text above is adjusted accordingly.
   front-style pictures, the top-cupboard card and the phone jump link; the phone toolbar and pill checks at 390 px).
 - **Screenshots.** `CV3-09m-after/` is re-taken in full at 1280x800 and 390x844: `{desktop,phone}-0-hub`, `-1-wall` to `-4-look` (creation) and
   `edit-{desktop,phone}-1` to `-7` (interior Tümü, zone selected, one bölüm, Görünüm, Ölçüler Tümü, Ölçüler one bölüm, interior Tümü with the ready layouts).
+- **Polish (after 09m4).** (1) Phone creation: the sheet opens at 70 % of the screen (`halfRatio`) instead of 50 %, and the three wardrobe types of step 2 sit in one
+  row with a shorter picture (`CardRadios` `compact`); at 390x844 step 3 shows the first row of two preset cards (y 428-615) fully above the footer (top 775), and step 2
+  shows the types and the first height rows without scrolling. (2) Phone editor, Tümü / no zone selected: the ready layouts are a compact sideways row pinned right under
+  the elevation (`StorageEditorPresets` `part="cards"` inside the pinned block; "Varsayılana dön" stays in the scrolling part); the elevation stays 30 % of the screen
+  (cap 40 %). A card that needs a top cupboard is itself the "Üst dolap ekle" button there (no room for a button under it; one undo step as before); the "Hazır düzenler"
+  jump link of §15 is gone. (3) Copy: the hub TV card reads "açık raflı"; the `front-height` and `door-width` reasons say "sen" (daralt / böl / ekle); the i18n guard also
+  covers the hub storage cards and the sen form. (4) `applyPresetWithTopBox` returns the same scene when nothing applied (no refusal), so `commitRun` writes no empty undo step
+  (test in `storage.tool.store.test.ts`). (5) Re-taken: `phone-2-type`, `phone-3-interior`, `phone-4-look`, `edit-phone-7-interior-tumu-presets`. Kitchen unchanged.
