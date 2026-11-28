@@ -34,6 +34,16 @@ describe('storage vocabulary (tr)', () => {
   it('has no "bölme" in editor.storage.*', async () => {
     expect(await hits(/bölme/i)).toEqual([]);
   });
+  it('has no "bölme" in the hub storage cards and group (editor.customDesign)', async () => {
+    const tr = (await import('../i18n/locales/tr.json')).default as { editor: { customDesign: { group: { storage: string }; card: Record<string, { title: string; body: string }> } } };
+    const cd = tr.editor.customDesign;
+    const texts = [cd.group.storage, ...['wardrobe', 'bookcase', 'tv', 'vestiyer'].flatMap((k) => [cd.card[k]!.title, cd.card[k]!.body])];
+    expect(texts.filter((t) => /bölme/i.test(t))).toEqual([]);
+    expect(cd.card.tv!.body).toContain('açık raflı');
+  });
+  it('addresses the user as "sen" in the storage refusals (no "-ın/-in" imperatives)', async () => {
+    expect(await hits(/(daraltın|ekleyin|bölün|seçin|girin|azaltın|artırın|düşürün|deneyin|kaldırın|yapın|kullanın)/i)).toEqual([]);
+  });
   it('has no "dizi", "modül" or "kanat" in editor.storage.*', async () => {
     expect(await hits(/\b(dizi|modül|kanat)/i)).toEqual([]);
   });
