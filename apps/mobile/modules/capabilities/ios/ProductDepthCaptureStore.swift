@@ -143,6 +143,10 @@ struct ProductCaptureHeader {
   /// included; nil when it was null). The append is relocalised into the same world frame, so its manifest keeps this box
   /// byte for byte instead of one locked at another yaw (or none); the draft carries it as `appendBox`.
   var appendBox: [String: Any]?
+  /// OC-12 §23 P1 follow-up 2: the sides the guided capture asked twice without getting them and then dropped ("Bu açıyı
+  /// alamadık"): not shot as asked, not against a wall (never in `declaredUnseen`), the server estimates them. The
+  /// manifest's optional `droppedRequests` (absent when empty); the draft keeps it for a resume.
+  var droppedRequests: [String] = []
 
   var isValid: Bool {
     productDepthCaptureId(captureId) == captureId && ProductCaptureVocabulary.templates.contains(templateId)
@@ -154,6 +158,7 @@ struct ProductCaptureHeader {
       && Set(declaredUnseen).count == declaredUnseen.count && declaredUnseen.allSatisfy { ProductCaptureVocabulary.sides.contains($0) }
       && Set(notShot).count == notShot.count && notShot.allSatisfy { ProductCaptureVocabulary.plannedTargets.contains($0) }
       && ProductCaptureTurnMode(rawValue: captureMode) != nil
+      && Set(droppedRequests).count == droppedRequests.count && droppedRequests.allSatisfy { ProductCaptureVocabulary.sides.contains($0) }
   }
 
   /// The form's answers from the bridge's options (JS `startGuidedProductCapture`); nil when any of them is malformed.
@@ -178,6 +183,11 @@ struct ProductCaptureHeader {
     if let mode = options["captureMode"], !(mode is NSNull) {
       guard let word = mode as? String, ProductCaptureTurnMode(rawValue: word) != nil else { return nil }
       header.captureMode = word
+    }
+    // P1 follow-up 2: a draft's dropped sides (absent: none; anything but a list of words is malformed).
+    if let dropped = options["droppedRequests"], !(dropped is NSNull) {
+      guard let words = dropped as? [String] else { return nil }
+      header.droppedRequests = words
     }
     return header.isValid ? header : nil
   }
@@ -318,7 +328,7 @@ func productCaptureWalkFrame(_ frame: [String: Any]) -> [String: Any] {
 func productCaptureManifest(_ header: ProductCaptureHeader, frames: [[String: Any]]) -> [String: Any]? {
   guard header.isValid, (1...ProductDepthLimits.maxFrames).contains(frames.count),
     frames.enumerated().allSatisfy({ ($0.element["index"] as? Int) == $0.offset }) else { return nil }
-  let manifest: [String: Any] = [
+  var manifest: [String: Any] = [
     "schemaVersion": 2, "captureId": header.captureId, "createdAt": homeCaptureISO(header.createdAt),
     "templateId": header.templateId, "device": ["model": header.deviceModel],
     "declared": header.declared.map { $0.json as Any } ?? NSNull(),
@@ -335,6 +345,8 @@ func productCaptureManifest(_ header: ProductCaptureHeader, frames: [[String: An
     // Flow v3 review (finding 2): the vendor's start choice.
     "captureMode": header.captureMode,
   ]
+  // P1 follow-up 2: the dropped sides, only when there are some (older readers never see the key).
+  if !header.droppedRequests.isEmpty { manifest["droppedRequests"] = header.droppedRequests }
   // A NaN or infinity would raise an Objective-C exception in JSONSerialization, not a Swift error.
   return JSONSerialization.isValidJSONObject(manifest) ? manifest : nil
 }
@@ -359,6 +371,7 @@ func productCaptureDraft(_ header: ProductCaptureHeader, frames: [[String: Any]]
   // §22.3 (W1.1): an append session's draft stays an append draft when it is rewritten (a still, a pause), with the
   // finished capture's box (wave 1 Code Review) for its manifest.
   if header.append { draft["append"] = true; draft["appendBox"] = header.appendBox.map { $0 as Any } ?? NSNull() }
+  if !header.droppedRequests.isEmpty { draft["droppedRequests"] = header.droppedRequests }
   return JSONSerialization.isValidJSONObject(draft) ? draft : nil
 }
 

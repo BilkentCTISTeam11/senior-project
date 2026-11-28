@@ -30,8 +30,11 @@ export const PRODUCT_CAPTURE_SIDES = ['front', 'back', 'left', 'right', 'top', '
 export const PRODUCT_CAPTURE_VIEW_TARGETS = ['front', 'side', 'three_quarter', 'seat_top', 'top'] as const;
 export const PRODUCT_CAPTURE_CLOSEUP_TARGETS = ['closeup_joint', 'closeup_foot', 'closeup_detail'] as const;
 export const PRODUCT_CAPTURE_TARGETS = [...PRODUCT_CAPTURE_VIEW_TARGETS, ...PRODUCT_CAPTURE_CLOSEUP_TARGETS, 'manual'] as const;
-/** OC-12 §21.2: a frame's optional label (packages/photo-model/src/fit/capture.ts `CAPTURE_FACES`). */
-export const PRODUCT_CAPTURE_FACES = ['front', 'back', 'left', 'right', 'top', 'unknown'] as const;
+/**
+ * OC-12 §21.2: a frame's optional label (packages/photo-model/src/fit/capture.ts `CAPTURE_FACES`). §23 P1.7: with the
+ * bottom (the server's reader takes it since 3d4ef84d).
+ */
+export const PRODUCT_CAPTURE_FACES = ['front', 'back', 'left', 'right', 'top', 'bottom', 'unknown'] as const;
 export type ProductCaptureFace = (typeof PRODUCT_CAPTURE_FACES)[number];
 
 export type ProductCaptureTemplateId = (typeof PRODUCT_CAPTURE_TEMPLATES)[number];
@@ -109,6 +112,11 @@ export type ProductCaptureManifest = {
   sizeConfirmed?: boolean;
   /** Flow v3 review: the vendor's start choice; absent in a manifest written before it. */
   captureMode?: ProductCaptureMode;
+  /**
+   * OC-12 §23 P1 follow-up 2: the sides the guided capture asked twice without getting them and dropped (the server
+   * estimates them); never in `declaredUnseen` (that is "against a wall" or "not shot"). Absent when none.
+   */
+  droppedRequests?: ProductCaptureSide[];
 };
 
 /** The build flag (never `__DEV__`: the owner's own device build is a Debug build). Off unless set to `1`. */
@@ -290,10 +298,14 @@ function headerOf(value: unknown): Omit<ProductCaptureManifest, 'frames'> | null
   };
   // Flow v3 review: the start choice; a present key must be one of the three words.
   if (has(value, 'captureMode') && !oneOf(PRODUCT_CAPTURE_MODES, value.captureMode)) return null;
+  // OC-12 §23 P1 follow-up 2: the dropped sides; a present key must be a list of distinct sides (null refused).
+  const droppedRequests = has(value, 'droppedRequests') ? distinct(PRODUCT_CAPTURE_SIDES, value.droppedRequests) : undefined;
+  if (droppedRequests === null) return null;
   return {
     schemaVersion: 2, captureId, createdAt, templateId, device: { model: device.model }, declared, againstWall, bottomVisible,
     materialHints, declaredUnseen, notShot, box, ...confirmations,
     ...(has(value, 'captureMode') ? { captureMode: value.captureMode as ProductCaptureMode } : {}),
+    ...(droppedRequests ? { droppedRequests } : {}),
   };
 }
 

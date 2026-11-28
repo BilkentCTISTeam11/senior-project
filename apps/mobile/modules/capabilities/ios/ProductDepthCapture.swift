@@ -491,6 +491,9 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
   private var turnMode: ProductCaptureTurnMode = .both
   private var turn = ProductCaptureTurnTracker()
   private var turnGeneration = 0
+  /// OC-12 §23 P1b: counts the vendor's "Çevirdim" taps and chip answers: a live alignment made before one is dropped (it
+  /// searched without the new prior). Not `turnGeneration`: JS reads a change of that as a new reference.
+  private var turnPriorSerial = 0
   /// Flow v3 review (findings 2, 3): the manifest frames' `turnEpoch`: a new one whenever the tracker restarts its reference
   /// (a retry, a new tap, "Yeniden ölç", a mode change to or from walking; a resume or an append starts past the draft's).
   /// It moves on only once a still used it (`ProductCaptureTurnEpochs`, host-tested).
@@ -863,6 +866,28 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
     header.captureMode = next.rawValue
     persistDraftIfStored()
     log("turnMode", ["turnMode": mode, "frameCount": frames.count])
+    return true
+  }
+
+  /// OC-12 §23 P1b: the vendor's "Çevirdim" (`replace` false: the product was turned by `delta` radians, the tracker's sign)
+  /// or the answer to "Ne kadar çevirdin?" (`replace` true: the last tap's turn was `delta`). The tracker then searches and
+  /// accepts only within `priorWindow` of the expected yaw. False while walking, before the turn's reference, while a still
+  /// is being written (its alignment runs on a copy of the tracker) or for a non-finite delta.
+  func setTurned(_ delta: Double, replace: Bool) -> Bool {
+    guard !ended, turnMode.tracks, !capturing, turn.turned(by: delta, replace: replace) else { return false }
+    turnPriorSerial += 1
+    return true
+  }
+
+  /// OC-12 §23 P1 follow-up 2: the sides JS dropped (asked twice without getting them), added to the manifest's
+  /// `droppedRequests` (a resumed capture keeps the draft's); false for a word that is not a side.
+  func setDropped(_ sides: [String]) -> Bool {
+    guard !ended else { return false }
+    var next = header
+    next.droppedRequests = sides.reduce(into: header.droppedRequests) { if !$0.contains($1) { $0.append($1) } }
+    guard next.isValid else { return false }
+    header = next
+    persistDraftIfStored()
     return true
   }
 
@@ -1548,6 +1573,7 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
     visionBusy = true
     let timestamp = frame.timestamp
     let generation = turnGeneration
+    let priorSerial = turnPriorSerial
     visionQueue.async {
       let result = autoreleasepool { () -> ProductCaptureVisionResult in
         let sharpness = productCaptureSharpness(input.image)
@@ -1573,7 +1599,8 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
           var tooFew: Int?
           let turned = input.turn.flatMap { turn -> ProductCaptureTurnResult? in
             let floor = turn.floorPoints(points)
-            let aligned = productCaptureTurnAlign(reference: turn.tracker.reference, points: floor, centre: turn.pivot, previousYaw: turn.tracker.yaw)
+            // P1b: with the vendor's last "Çevirdim" as the prior (the tracker's `align`).
+            let aligned = turn.tracker.align(floor, centre: turn.pivot)
             if aligned == nil, productCaptureTurnLiveTooFewPoints(floor.count) { tooFew = floor.count }
             return aligned
           }
@@ -1593,16 +1620,17 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
         return result
       }
       DispatchQueue.main.async {
-        MainActor.assumeIsolated { self.visionFinished(result, at: timestamp, generation: generation) }
+        MainActor.assumeIsolated { self.visionFinished(result, at: timestamp, generation: generation, priorSerial: priorSerial) }
       }
     }
   }
 
-  private func visionFinished(_ result: ProductCaptureVisionResult, at timestamp: TimeInterval, generation: Int) {
+  private func visionFinished(_ result: ProductCaptureVisionResult, at timestamp: TimeInterval, generation: Int, priorSerial: Int) {
     visionBusy = false
     guard !ended else { return }
-    // §21.3: a live alignment moves the box in use with the product (not while a still is being written: its own counts).
-    if let turned = result.turn, generation == turnGeneration, turnMode.tracks, !capturing {
+    // §21.3: a live alignment moves the box in use with the product (not while a still is being written: its own counts;
+    // P1b: not one made before the vendor's last tap).
+    if let turned = result.turn, generation == turnGeneration, priorSerial == turnPriorSerial, turnMode.tracks, !capturing {
       turn.apply(turned)
       // §22.3 (W1.7): the live alignment, throttled (one a second, and at once on a change of accepted or ambiguous).
       if diagnostics != nil, turnLiveLog.take(turned, at: timestamp) { log("turnLive", productCaptureTurnLiveFields(turned)) }
@@ -1832,6 +1860,8 @@ final class ProductDepthCapturePresenter {
   func endCapture(_ kind: String) -> Bool { host?.endCapture(kind) ?? false }
   // OC-12 §21: the start choice and a still's face label.
   func setTurnMode(_ mode: String) -> Bool { host?.setTurnMode(mode) ?? false }
+  func setTurned(_ delta: Double, replace: Bool) -> Bool { host?.setTurned(delta, replace: replace) ?? false }
+  func setDropped(_ sides: [String]) -> Bool { host?.setDropped(sides) ?? false }
   func setFrameLabel(_ index: Int, face: String, confidence: Double?) -> Bool { host?.setFrameLabel(index, face: face, confidence: confidence) ?? false }
   func prepareAiImage(_ index: Int, completion: @escaping (Result<[String: Any], ProductCaptureAiImageError>) -> Void) {
     guard let host else { completion(.failure(.notFound)); return }

@@ -2702,7 +2702,12 @@
         "missingStart": { "front": "Front not in yet", "right": "Right side not in yet", "back": "Back not in yet", "left": "Left side not in yet" },
         "turnLine": "{{action}} ({{reason}})",
         "reasonLine": "{{reason}}; {{action}}",
-        "bothLine": "{{reason}}; walk around it or {{action}}"
+        "bothLine": "{{reason}}; walk around it or {{action}}",
+        "quarter": { "left": "Turn the product a quarter turn to the left, then tap 'Turned it'.", "right": "Turn the product a quarter turn to the right, then tap 'Turned it'.", "half": "Turn the product half a turn, then tap 'Turned it'." },
+        "turned": "Turned it",
+        "settling": "Finding the product again: hold the phone still.",
+        "question": "The product looks turned. How far did you turn it?",
+        "answers": { "quarter_left": "Quarter left", "quarter_right": "Quarter right", "half": "Half turn", "none": "Did not turn it" }
       },
       "ai": {
         "looking": "The AI is looking…",

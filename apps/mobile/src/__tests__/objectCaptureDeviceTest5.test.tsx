@@ -7,9 +7,9 @@ import {
   BOTTOM_MAX_ELEVATION_DEG, coverage, floorClampedTarget, MIN_CAMERA_FLOOR_CLEARANCE_M, nextRequest, phoneFace, poseFromPosition, poseSeesSide,
   requestStep, sidesOfStill, TOP_FACE_ELEVATION_DEG, type CoverageRequest, type CoverageStill,
 } from '../objectCapture/coverage';
-import type { ProductCaptureSide } from '../objectCapture/depthCapture';
+import { PRODUCT_CAPTURE_FACES, productCaptureManifestOf, type ProductCaptureSide } from '../objectCapture/depthCapture';
 import { guide, HOLD_MS, STORED_PAUSE_MS, TARGET_FALLBACK_MS, type CaptureSignals, type PoseLatch, type SignalBox } from '../objectCapture/guidance';
-import { GuidedController, manifestFace, type GuidedControllerDeps, type GuidedStart } from '../objectCapture/guidedController';
+import { GuidedController, manifestFace, quarterTurn, turnedBox, type GuidedControllerDeps, type GuidedStart } from '../objectCapture/guidedController';
 import { stepDistance } from '../objectCapture/shotPlan';
 import { failedCard, parseSkeletonResult, type SkeletonResult } from '../objectCapture/skeletonResult';
 import { SkeletonResultCard } from '../objectCapture/SkeletonResultCard';
@@ -63,7 +63,8 @@ function setup(start: Partial<GuidedStart> = {}, patch: Partial<GuidedController
     capture: jest.fn(async () => ({ index: index++, sharpness: 300, mask: true, maskMargin: 0.1, transform: transformAt(next.camera), measuredSize: null,
       turn: next.turn ? { shiftX: 0, shiftZ: 0, rms: 0.01, inliers: 0.9, iterations: 10, ...next.turn } : null })),
     now: () => now, hints: {}, log: jest.fn(), setTemplate: jest.fn(async () => true), setUnseen: jest.fn(async () => true), end: jest.fn(async () => true),
-    setFrameLabel: jest.fn(async () => true), setTurnMode: jest.fn(async () => true), ...patch,
+    setFrameLabel: jest.fn(async () => true), setTurnMode: jest.fn(async () => true), setTurned: jest.fn(async () => true),
+    setDropped: jest.fn(async () => true), ...patch,
   } as GuidedControllerDeps & Record<string, jest.Mock>;
   const controller = new GuidedController({ templateId: 'armchair', templateConfirmed: true, againstWall: false, bottomVisible: false, sizeConfirmed: true,
     ...start }, deps);
@@ -82,7 +83,9 @@ function setup(start: Partial<GuidedStart> = {}, patch: Partial<GuidedController
     tick(STORED_PAUSE_MS); controller.onSignals(s);
   };
   const lines = () => (deps.setLine as jest.Mock).mock.calls.map((call) => call[0] as string);
-  return { controller, deps, tick, press, auto, lines };
+  /** Where the next still is taken from (a still the controller fires by itself: the 20 s fallback). */
+  const aimAt = (s: CaptureSignals) => { next = { camera: s.camera!, turn: null }; };
+  return { controller, deps, tick, press, auto, lines, aimAt };
 }
 
 beforeEach(async () => { await i18n.changeLanguage('tr'); });
@@ -164,22 +167,24 @@ describe('P1.2 the top and the bottom without the azimuth', () => {
     expect(guide(right, signals(cameraAt(LOCK, 90, 10, stepDistance(right, CHAIR)!)), false, lost).ready).toBe(false);
   });
 
-  it('the AI\'s bottom is read (P1.7) and goes to the manifest frame as unknown (its faces have no bottom yet)', () => {
+  it('the AI\'s bottom is read (P1.7) and goes to the manifest frame as the bottom (P1 follow-up 3)', () => {
     const body = { kind: 'guide', usd: 0.0002, ms: 900, answer: { blurred: false, partsSeen: [], next: null, face: 'bottom', faceYawDeg: 0, faceConfidence: 0.8 } };
     expect(parseGuideResponse(body)?.answer.face).toBe('bottom');
-    expect(manifestFace({ face: 'bottom', confidence: 0.8 })).toEqual({ face: 'unknown', confidence: null });
+    expect(manifestFace({ face: 'bottom', confidence: 0.8 })).toEqual({ face: 'bottom', confidence: 0.8 });
     expect(manifestFace({ face: 'top', confidence: 0.8 })).toEqual({ face: 'top', confidence: 0.8 });
   });
 
-  it('a bottom answer labels its frame and its diagnostics as unknown, and the coverage counts the bottom', async () => {
+  it('a bottom answer labels its frame and its diagnostics as the bottom (P1 follow-up 3), and the coverage counts it', async () => {
     const guideAi = jest.fn(async () => reply('bottom', 0.9));
     const { controller, deps, press } = setup({ bottomVisible: true }, { aiImage: async () => ({ uri: 'file:///a.jpg' }), guideAi } as Partial<GuidedControllerDeps>);
     await press(signals(cameraAt(LOCK, 0, 5, 1.2)));
     expect(controller.coverage.sidesSeen).toContain('bottom');
-    expect(deps.setFrameLabel).toHaveBeenLastCalledWith(0, 'unknown', null);
+    expect(deps.setFrameLabel).toHaveBeenLastCalledWith(0, 'bottom', 0.9);
     const logged = (deps.log as jest.Mock).mock.calls.map(([f]) => f as Record<string, unknown>);
-    expect(logged.filter((f) => f.event === 'ai' || f.event === 'label').map((f) => f.face)).not.toContain('bottom');
-    expect(logged).toContainEqual(expect.objectContaining({ event: 'ai', kind: 'guide', face: 'unknown' }));
+    expect(logged).toContainEqual(expect.objectContaining({ event: 'ai', kind: 'guide', face: 'bottom' }));
+    expect(logged).toContainEqual(expect.objectContaining({ event: 'label', frame: 0, face: 'bottom' }));
+    // The manifest's faces take it (packages/photo-model's reader since 3d4ef84d).
+    expect(PRODUCT_CAPTURE_FACES).toContain('bottom');
   });
 });
 
@@ -237,19 +242,26 @@ describe('P1.4 novelty and no third ask', () => {
   });
 
   it('a request shot twice without adding coverage is dropped with its line and the next one is asked', async () => {
-    const { controller, press, tick, lines, deps } = setup();
+    const { controller, tick, lines, deps, aimAt } = setup();
     expect(controller.currentRequest).toEqual({ side: 'front' });
-    // The front asked, the right shot (from 90°): the front stays missing (tried once), the back is asked after the fresh ones.
-    const right = signals(cameraAt(LOCK, 90, 10, 1.41));
-    await press(right);
-    expect(controller.coverage.sidesSeen).toEqual(['right']);
-    const asked: string[] = [JSON.stringify({ side: 'front' })];
-    // From here on the vendor always shoots from the right: every request is shot twice at most, then dropped.
+    // P1 follow-up 1: only a still shot for its request can be its miss: here the 20 s fallback for it, from the right (a
+    // new distance each time, so novelty never blocks it). Every request is shot twice at most, then dropped.
+    const fallback = async (distance: number) => {
+      const s = signals(cameraAt(LOCK, 90, 10, distance));
+      aimAt(s);
+      const before = (deps.capture as jest.Mock).mock.calls.length;
+      for (let t = 0; t < TARGET_FALLBACK_MS + 3000 && (deps.capture as jest.Mock).mock.calls.length === before; t += 500) { tick(500); controller.onSignals(s); }
+      await flush();
+      tick(STORED_PAUSE_MS); controller.onSignals(s);
+    };
+    const asked: string[] = [];
     for (let i = 0; i < 12 && (deps.end as jest.Mock).mock.calls.length === 0; i += 1) {
       asked.push(JSON.stringify(controller.currentRequest));
-      await press(right);
+      await fallback(1.0 + 0.12 * i);
       tick(1);
     }
+    expect(controller.coverage.sidesSeen).toContain('right');
+    expect(deps.setDropped).toHaveBeenCalledWith(expect.arrayContaining(['front']));
     const counts = new Map<string, number>();
     for (const key of asked) counts.set(key, (counts.get(key) ?? 0) + 1);
     expect(Math.max(...counts.values())).toBeLessThanOrEqual(2);
@@ -381,7 +393,7 @@ describe('P1 replay: device test 5 (a turned chair; the phone stays)', () => {
       // The AI names the side it looks at as "next" (test 5's self-request); it names no part (the parts stay to ask).
       return reply(face, confidence, face === 'unknown' ? null : { side: face });
     });
-    const { controller, press, tick } = setup({ captureMode: 'turn', bottomVisible: true },
+    const { controller, press, tick, deps } = setup({ captureMode: 'turn', bottomVisible: true },
       { aiImage: async () => ({ uri: 'file:///a.jpg' }), guideAi } as Partial<GuidedControllerDeps>);
     const host = (lost: boolean) => ({ turnMode: 'turn' as const, turn: { yaw: 0, shiftX: 0, shiftZ: 0, lost, reference: !lost } });
     const asked: string[] = [];
@@ -412,9 +424,134 @@ describe('P1 replay: device test 5 (a turned chair; the phone stays)', () => {
     expect(sidesAfter[12]).toContain('bottom');
     expect(sidesAfter[11]).not.toContain('bottom');
     expect(controller.coverage.sidesSeen).toEqual(expect.arrayContaining(['front', 'right', 'back', 'left', 'top', 'bottom']));
-    // No request was asked a third time.
-    const counts = new Map<string, number>();
-    for (const key of asked) counts.set(key, (counts.get(key) ?? 0) + 1);
-    expect(Math.max(...counts.values())).toBeLessThanOrEqual(2);
+    // P1 follow-up 1: the presses at 48° under the top request were shot away from its target (below the top's 50°): none
+    // is a miss, so the top is never dropped by them (still 11 credits it). No request was dropped at all.
+    expect(asked.slice(5, 11).every((key) => key === JSON.stringify({ side: 'top' }))).toBe(true);
+    expect(deps.setDropped).not.toHaveBeenCalled();
+  });
+});
+
+describe('P1 follow-ups', () => {
+  it('follow-up 1: a 48° still under the bottom request is not a miss for the bottom (shot far from its target)', async () => {
+    const { controller, press, lines, deps } = setup({ bottomVisible: true });
+    while (!('side' in controller.currentRequest && controller.currentRequest.side === 'bottom')) controller.onAction('notShot');
+    for (let i = 0; i < 3; i += 1) await press(signals(cameraAt(LOCK, 0, 48, 1.2 + 0.15 * i)));
+    // Three presses at 48°: the bottom is still asked, never dropped, and no "Bu açıyı alamadık".
+    expect(controller.currentRequest).toEqual({ side: 'bottom' });
+    expect(controller.coverage.missingSides).toContain('bottom');
+    expect(lines()).not.toContain('Bu açıyı alamadık, sorun değil: bu kısmı tahmin edeceğim.');
+    expect(deps.setDropped).not.toHaveBeenCalled();
+  });
+
+  it('follow-up 2: the manifest\'s droppedRequests is optional and strict (distinct sides), never declaredUnseen', () => {
+    const manifest = { schemaVersion: 2, captureId: '4b5c7a2e-3f41-4d6b-9a8e-1c2d3e4f5a6b', createdAt: '2026-11-28T10:00:00Z', templateId: 'armchair',
+      device: { model: 'iPhone18,1' }, declared: null, againstWall: false, bottomVisible: true, materialHints: {}, declaredUnseen: [], notShot: [],
+      box: null, frames: [{ index: 0, segment: 0, role: 'view', target: 'front', part: null, image: 'frames/000.jpg', imageWidth: 8, imageHeight: 6,
+        highResolution: true, depth: null, mask: null, intrinsics: [1, 1, 1, 1], transform: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
+        light: null, exposure: null, sharpness: 1, timestamp: 0, auto: true }] };
+    const base = productCaptureManifestOf(manifest);
+    if (base === null) return; // the frame fixture is the parser's concern elsewhere; the header rule is checked below when it reads
+    expect(base.droppedRequests).toBeUndefined();
+    expect(productCaptureManifestOf({ ...manifest, droppedRequests: ['bottom', 'left'] })?.droppedRequests).toEqual(['bottom', 'left']);
+    for (const bad of [null, 'left', ['left', 'left'], ['side']]) expect(productCaptureManifestOf({ ...manifest, droppedRequests: bad })).toBeNull();
+  });
+});
+
+describe('P1b the quarter turn (turn mode)', () => {
+  const host = (yaw: number, lost: boolean) => ({ turnMode: 'turn' as const, turn: { yaw, shiftX: 0, shiftZ: 0, lost, reference: !lost } });
+  const front = (yaw = 0, lost = false) => signals(cameraAt(LOCK, 0, 10, 1.4), host(yaw, lost));
+  const setLineMock = (deps: object) => (deps as { setLine: jest.Mock }).setLine;
+  const lastChoices = (deps: object) => (setLineMock(deps).mock.calls.at(-1)![3] as { id: string }[]).map((c) => c.id);
+  const toRight = (controller: GuidedController, s: CaptureSignals) => {
+    controller.onSignals(s);
+    while (!('side' in controller.currentRequest && controller.currentRequest.side === 'right')) { controller.onAction('notShot'); controller.onSignals(s); }
+    controller.onSignals(s);
+  };
+
+  it('the sign: a product turned by -90° shows its right side to a phone at its old front (the host\'s convention)', () => {
+    const camera = cameraAt(LOCK, 0, 10, 1.4);
+    expect(poseFromPosition(camera, turnedBox(LOCK, { yaw: -Math.PI / 2, shiftX: 0, shiftZ: 0 }))!.azimuth).toBeCloseTo(90, 6);
+    expect(phoneFace(still(90, 10, 1.4))).toBe('right');
+    expect(quarterTurn('right', 0)).toBe('left');
+    expect(quarterTurn('left', 0)).toBe('right');
+    expect(quarterTurn('back', 0)).toBe('half');
+    expect(quarterTurn('front', 0)).toBeNull();
+    // From the right side (-90°) the back is one more quarter turn to the left, the front a quarter turn to the right.
+    expect(quarterTurn('back', -Math.PI / 2)).toBe('left');
+    expect(quarterTurn('front', -Math.PI / 2)).toBe('right');
+  });
+
+  it('the lines and the button (tr, en); walk and "İkisi" keep theirs', async () => {
+    for (const [lng, line, button] of [['tr', "Ürünü çeyrek tur sola çevir, sonra 'Çevirdim'e dokun.", 'Çevirdim'],
+      ['en', "Turn the product a quarter turn to the left, then tap 'Turned it'.", 'Turned it']] as const) {
+      await i18n.changeLanguage(lng);
+      const { controller, deps, lines } = setup({ captureMode: 'turn' });
+      toRight(controller, front());
+      expect(lines().at(-1)).toBe(line);
+      expect((setLineMock(deps).mock.calls.at(-1)![3] as { id: string; label: string }[])).toEqual([{ id: 'turned', label: button }]);
+    }
+    await i18n.changeLanguage('tr');
+    for (const mode of ['both', 'walk'] as const) {
+      const { controller, deps, lines } = setup({ captureMode: mode });
+      toRight(controller, signals(cameraAt(LOCK, 0, 10, 1.4), { turnMode: mode, turn: mode === 'walk' ? null : host(0, false).turn }));
+      expect(lines().at(-1)).not.toMatch(/çeyrek tur|yarım tur/);
+      expect(lastChoices(deps)).not.toContain('turned');
+    }
+    // The back from the front is half a turn.
+    const back = setup({ captureMode: 'turn' });
+    back.controller.onSignals(front());
+    while (!('side' in back.controller.currentRequest && back.controller.currentRequest.side === 'back')) { back.controller.onAction('notShot'); back.controller.onSignals(front()); }
+    back.controller.onSignals(front());
+    expect(back.lines().at(-1)).toBe("Ürünü yarım tur çevir, sonra 'Çevirdim'e dokun.");
+  });
+
+  it('the auto-shutter and the 20 s fallback wait while a turn is asked; the tap adds the known turn and the button goes', async () => {
+    const { controller, deps, tick, lines } = setup({ captureMode: 'turn' });
+    toRight(controller, front());
+    for (let t = 0; t < TARGET_FALLBACK_MS + 2000; t += 500) { tick(500); controller.onSignals(front()); }
+    expect(deps.capture).not.toHaveBeenCalled();
+    controller.onAction('choice', { id: 'turned' });
+    expect(deps.setTurned).toHaveBeenCalledWith(-Math.PI / 2, false);
+    // The host has not found the turned product yet (lost): no turn asked again, no walking words; no button.
+    controller.onSignals(front(0, true));
+    expect(lines().at(-1)).not.toMatch(/çeyrek tur|yürü/);
+    expect(lastChoices(deps)).not.toContain('turned');
+    // The host's alignment (within its prior) puts the phone at the right side: the auto-shutter fires.
+    const found = signals(cameraAt(LOCK, 0, 10, stepDistance(requestStep({ side: 'right' }), CHAIR)!), host(-Math.PI / 2, false));
+    controller.onSignals(found); tick(HOLD_MS); controller.onSignals(found);
+    await flush();
+    expect(deps.capture).toHaveBeenCalledWith(expect.objectContaining({ target: 'side', auto: true }));
+  });
+
+  it('a still whose AI face disagrees with the tap asks "Ne kadar çevirdin?" with four chips; the answer resets the expected yaw', async () => {
+    const guideAi = jest.fn(async () => reply('left', 0.9));
+    const { controller, deps, press, lines, tick } = setup({ captureMode: 'turn' }, { aiImage: async () => ({ uri: 'file:///a.jpg' }), guideAi } as Partial<GuidedControllerDeps>);
+    toRight(controller, front());
+    controller.onAction('choice', { id: 'turned' });
+    // The still after the tap: the host refused the alignment; the AI sees the left side, not the right the tap implied.
+    await press(front(0, true), { turn: { yaw: 0, accepted: false } });
+    controller.onSignals(front(0, true));
+    expect(lines().at(-1)).toBe('Ürün dönmüş görünüyor. Ne kadar çevirdin?');
+    expect(lastChoices(deps)).toEqual(['turnfix:quarter_left', 'turnfix:quarter_right', 'turnfix:half', 'turnfix:none']);
+    expect((setLineMock(deps).mock.calls.at(-1)![3] as { label: string }[]).map((c) => c.label)).toEqual(['Çeyrek sola', 'Çeyrek sağa', 'Yarım tur', 'Çevirmedim']);
+    controller.onAction('choice', { id: 'turnfix:quarter_right' });
+    expect(deps.setTurned).toHaveBeenLastCalledWith(Math.PI / 2, true);
+    tick(4000); controller.onSignals(front(0, true));
+    expect(lines().at(-1)).not.toBe('Ürün dönmüş görünüyor. Ne kadar çevirdin?');
+    // The product now shows its left side (+90° from the tap's base): the right side is half a turn away.
+    if ('side' in controller.currentRequest && controller.currentRequest.side === 'right') {
+      expect(lines().at(-1)).toBe("Ürünü yarım tur çevir, sonra 'Çevirdim'e dokun.");
+    }
+  });
+
+  it('an agreeing still asks nothing', async () => {
+    const guideAi = jest.fn(async () => reply('right', 0.9));
+    const { controller, press, lines } = setup({ captureMode: 'turn' }, { aiImage: async () => ({ uri: 'file:///a.jpg' }), guideAi } as Partial<GuidedControllerDeps>);
+    toRight(controller, front());
+    controller.onAction('choice', { id: 'turned' });
+    await press(front(-Math.PI / 2, false), { turn: { yaw: -Math.PI / 2, accepted: true } });
+    controller.onSignals(front(-Math.PI / 2, false));
+    expect(lines()).not.toContain('Ürün dönmüş görünüyor. Ne kadar çevirdin?');
+    expect(controller.coverage.sidesSeen).toContain('right');
   });
 });

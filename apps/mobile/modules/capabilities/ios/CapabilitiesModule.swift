@@ -157,6 +157,14 @@ public class CapabilitiesModule: Module {
     AsyncFunction("setProductCaptureTurnMode") { (mode: String, promise: Promise) in
       MainActor.assumeIsolated { promise.resolve(self.productDepthCapture?.setTurnMode(mode) ?? false) }
     }.runOnQueue(.main)
+    // OC-12 §23 P1b: the vendor's "Çevirdim" (or the chip that says how far the product was turned), as a yaw in radians;
+    // P1 follow-up 2: the sides the guided capture dropped. Both resolve false while no capture is up or when refused.
+    AsyncFunction("setProductCaptureTurned") { (delta: Double, replace: Bool, promise: Promise) in
+      MainActor.assumeIsolated { promise.resolve(self.productDepthCapture?.setTurned(delta, replace: replace) ?? false) }
+    }.runOnQueue(.main)
+    AsyncFunction("setProductCaptureDropped") { (sides: [String], promise: Promise) in
+      MainActor.assumeIsolated { promise.resolve(self.productDepthCapture?.setDropped(sides) ?? false) }
+    }.runOnQueue(.main)
     AsyncFunction("setProductCaptureFrameLabel") { (index: Int, face: String, confidence: Double?, promise: Promise) in
       MainActor.assumeIsolated { promise.resolve(self.productDepthCapture?.setFrameLabel(index, face: face, confidence: confidence) ?? false) }
     }.runOnQueue(.main)

@@ -86,6 +86,9 @@ type FlowModule = {
   endProductCapture?(kind: string): Promise<unknown>;
   prepareProductCaptureAiImage?(index: number): Promise<unknown>;
   setProductCaptureUnseen?(sides: string[]): Promise<unknown>;
+  /** OC-12 §23 P1b: the vendor's "Çevirdim" (or a chip's answer) as a yaw (radians); P1 follow-up 2: the dropped sides. */
+  setProductCaptureTurned?(delta: number, replace: boolean): Promise<unknown>;
+  setProductCaptureDropped?(sides: string[]): Promise<unknown>;
 };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -180,6 +183,24 @@ export async function setGuidedTurnMode(mode: TurnMode): Promise<boolean> {
   const mod = flow();
   if (typeof mod?.setProductCaptureTurnMode !== 'function') return false;
   return (await mod.setProductCaptureTurnMode(mode)) === true;
+}
+
+/**
+ * OC-12 §23 P1b: the vendor's "Çevirdim" into the host's turn tracker: the product turned by `delta` radians (the
+ * tracker's sign: -π/2 shows the right side), or with `replace` the chip's answer for the last tap; false without the
+ * function or when the host refused it (walking, no reference yet, a still being written).
+ */
+export async function setGuidedTurned(delta: number, replace: boolean): Promise<boolean> {
+  const mod = flow();
+  if (typeof mod?.setProductCaptureTurned !== 'function' || !Number.isFinite(delta)) return false;
+  return (await mod.setProductCaptureTurned(delta, replace)) === true;
+}
+
+/** OC-12 §23 P1 follow-up 2: the sides the capture dropped, into the manifest's `droppedRequests`; false without the function. */
+export async function setGuidedDropped(sides: readonly string[]): Promise<boolean> {
+  const mod = flow();
+  if (typeof mod?.setProductCaptureDropped !== 'function') return false;
+  return (await mod.setProductCaptureDropped([...sides])) === true;
 }
 
 /** OC-12 §21.2: a stored still's label into its manifest frame (`face`, and `faceConfidence` for the AI's); false without the function. */

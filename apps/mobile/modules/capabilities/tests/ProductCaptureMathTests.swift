@@ -1275,6 +1275,20 @@ do {
   guard let draft = productCaptureDraft(header, frames: [frame], segments: 1), let resumed = productCaptureResume(draft) else { fatalError("FAIL: draft") }
   check(resumed.header.templateConfirmed && resumed.header.sizeConfirmed && resumed.header.templateId == "four_leg_chair"
         && resumed.header.declaredUnseen == ["back", "bottom"], "resumed confirmations")
+  // OC-12 §23 P1 follow-up 2: the dropped sides: absent when none, written when some, kept by the draft, never unseen.
+  check(manifest["droppedRequests"] == nil && draft["droppedRequests"] == nil, "no droppedRequests key without a dropped side")
+  var droppedHeader = header; droppedHeader.droppedRequests = ["bottom", "left"]
+  guard let droppedManifest = productCaptureManifest(droppedHeader, frames: [frame]),
+    let droppedDraft = productCaptureDraft(droppedHeader, frames: [frame], segments: 1) else { fatalError("FAIL: dropped manifest") }
+  check(droppedManifest["droppedRequests"] as? [String] == ["bottom", "left"] && droppedManifest["declaredUnseen"] as? [String] == ["back", "bottom"],
+        "droppedRequests written, declaredUnseen unchanged")
+  check(productCaptureResume(droppedDraft)?.header.droppedRequests == ["bottom", "left"], "the draft keeps droppedRequests")
+  for bad in [["side"], ["left", "left"]] {
+    var invalid = header; invalid.droppedRequests = bad
+    check(!invalid.isValid, "droppedRequests \(bad) refused")
+  }
+  var badDraft = droppedDraft; badDraft["droppedRequests"] = "left"
+  check(productCaptureResume(badDraft) == nil, "a malformed droppedRequests refuses the draft")
   // A draft from before §20 (no flags) resumes unconfirmed; an unknown box source is never written.
   var old = draft; old.removeValue(forKey: "templateConfirmed"); old.removeValue(forKey: "sizeConfirmed")
   check(productCaptureResume(old).map { !$0.header.templateConfirmed && !$0.header.sizeConfirmed } == true, "old draft")
@@ -1400,7 +1414,7 @@ do {
   check(productDiagnosticsJSLine(recognise.merging(["aiReason": long]) { $1 }, at: at) != nil, "a 120-character reason fits")
   for refused: [String: Any] in [
     recognise.merging(["parts": "leg,headrest"]) { $1 }, recognise.merging(["parts": "leg,leg"]) { $1 }, recognise.merging(["parts": ""]) { $1 },
-    recognise.merging(["faces": "front,bottom"]) { $1 }, recognise.merging(["faces": "front,front,front,front,front"]) { $1 },
+    recognise.merging(["faces": "front,under"]) { $1 }, recognise.merging(["faces": "front,front,front,front,front"]) { $1 },
     recognise.merging(["faceConfidences": "0.9,high"]) { $1 },
     recognise.merging(["faceConfidences": "1,2,3,4,5"]) { $1 }, recognise.merging(["aiReason": String(repeating: "x", count: 121)]) { $1 },
     recognise.merging(["aiReason": "see https://x.example"]) { $1 }, recognise.merging(["aiReason": "line\nbreak"]) { $1 },
@@ -1411,6 +1425,8 @@ do {
   ] {
     check(productDiagnosticsJSLine(refused, at: at) == nil, "refused \(refused)")
   }
+  // OC-12 §23 P1.7: the bottom is a face of the diagnostics lines too.
+  check(productDiagnosticsJSLine(recognise.merging(["faces": "front,bottom"]) { $1 }, at: at) != nil, "a bottom face is logged")
   // The still line's turn fields (native) and the start choice.
   let still = parse(productDiagnosticsLine(event: "still", fields: productCaptureTurnFields(
     ProductCaptureTurnResult(yaw: .pi / 2, shift: SIMD2(0.01, 0), rms: 0.0081, inlierShare: 0.93, iterations: 14, accepted: true), mode: .turn), at: at))
@@ -1546,8 +1562,123 @@ do {
   // The face label the manifest keeps.
   check(productCaptureFrameLabel(face: "front", confidence: 0.82)?["faceConfidence"] as? Double == 0.82, "AI label")
   check(productCaptureFrameLabel(face: "left", confidence: nil)?["faceConfidence"] == nil, "phone label")
-  check(productCaptureFrameLabel(face: "bottom", confidence: 0.9) == nil && productCaptureFrameLabel(face: "top", confidence: 1.2) == nil
+  check(productCaptureFrameLabel(face: "side", confidence: 0.9) == nil && productCaptureFrameLabel(face: "top", confidence: 1.2) == nil
     && productCaptureFrameLabel(face: "top", confidence: .nan) == nil, "label refusals")
+  // OC-12 §23 P1.7: the bottom is a manifest face (the server's reader takes it since 3d4ef84d).
+  check(productCaptureFrameLabel(face: "bottom", confidence: 0.9)?["face"] as? String == "bottom", "a bottom label")
+}
+
+// MARK: - OC-12 §23 P1b: the quarter turn's prior, the centroid start and the ±90° rivals (synthetic footprints)
+
+do {
+  let centre = SIMD2(0.2, -1.3)
+  typealias Region = (lo: SIMD2<Double>, hi: SIMD2<Double>, height: Double)
+  // A top-view footprint on a 1 cm grid (product frame x right, z front), turned by `yaw` about the pivot and shifted; a
+  // later region over an earlier one wins its cells (the floor points keep a cell's highest point).
+  let footprint = { (regions: [Region], yaw: Double, shift: SIMD2<Double>) -> [ProductCaptureFloorPoint] in
+    var points: [SIMD3<Double>] = []
+    for region in regions {
+      var x = region.lo.x
+      while x <= region.hi.x + 1e-9 {
+        var z = region.lo.y
+        while z <= region.hi.y + 1e-9 {
+          let flat = productCaptureTurnRotate(SIMD2(x, z), yaw) + centre + shift
+          points.append(SIMD3(flat.x, region.height, flat.y))
+          z += 0.01
+        }
+        x += 0.01
+      }
+    }
+    return productCaptureFloorPoints(points, floorY: 0, centre: centre + shift, radius: 0.6)
+  }
+  let degree = Double.pi / 180
+  // Test 5's chair: a near-square seat (48 x 50 cm, 45 cm high) and its back (4 cm deep, 101 cm high) at the rear. The front
+  // still (the reference) sees both; a side view shares only the seat cells with it (§2.1).
+  let seat: Region = (SIMD2(-0.24, -0.25), SIMD2(0.24, 0.25), 0.45)
+  let back: Region = (SIMD2(-0.24, -0.25), SIMD2(0.24, -0.21), 1.01)
+  let chairReference = footprint([seat, back], 0, SIMD2(0, 0))
+  let sideView = footprint([seat], 90 * degree, SIMD2(0, 0))
+  // Without a prior the 90° turn is never accepted: its 0° alias fits (it is the answer, or the ±90° rival of the truth).
+  var unaided = ProductCaptureTurnTracker()
+  _ = unaided.still(chairReference, centre: centre)
+  let referenceCells = unaided.reference.points.count
+  guard let blind = unaided.still(sideView, centre: centre) else { fatalError("FAIL: no chair result") }
+  print("P1b chair 90° without a prior: yaw \(String(format: "%.1f", blind.yaw / degree))°, accepted \(blind.accepted), ambiguous \(blind.ambiguous), inliers \(String(format: "%.2f", blind.inlierShare)), outline \(String(format: "%.2f", blind.outlineShare))")
+  check(!blind.accepted, "P1b: the near-square chair turned 90° is not accepted without a prior: \(blind)")
+  check(unaided.reference.points.count == referenceCells && unaided.yaw == 0, "P1b: a refused alignment leaves the reference and the yaw")
+  let alias = productCaptureTurnEvaluate(reference: unaided.reference, points: sideView, centre: centre, yaw: 0, shift: SIMD2(0, 0), previousYaw: 0)
+  print("P1b chair 0° alias: inliers \(String(format: "%.2f", alias.inlierShare)), outline \(String(format: "%.2f", alias.outlineShare)), passes the gates \(alias.accepted)")
+  // With the prior (the vendor's "Çevirdim" after "çeyrek tur sağa": +90°) the truth is accepted and the alias is refused.
+  var aided = ProductCaptureTurnTracker()
+  _ = aided.still(chairReference, centre: centre)
+  check(aided.turned(by: 90 * degree, replace: false) && near(aided.expectedYaw!, 90 * degree), "P1b: the tap sets the expected yaw")
+  guard let truth = aided.still(sideView, centre: centre) else { fatalError("FAIL: no aided chair result") }
+  print("P1b chair 90° with the prior: yaw \(String(format: "%.1f", truth.yaw / degree))°, accepted \(truth.accepted), inliers \(String(format: "%.2f", truth.inlierShare)), outline \(String(format: "%.2f", truth.outlineShare))")
+  check(truth.accepted && !truth.ambiguous && abs(productCaptureWrap(truth.yaw - 90 * degree)) <= 3 * degree, "P1b: the truth is accepted with the prior: \(truth)")
+  // The same side view with the back's top edge in it (seen from 25° above): with the prior the truth again.
+  var aidedBack = ProductCaptureTurnTracker()
+  _ = aidedBack.still(chairReference, centre: centre)
+  aidedBack.turned(by: 90 * degree, replace: false)
+  let withBack = aidedBack.still(footprint([seat, back], 90 * degree, SIMD2(0, 0)), centre: centre)
+  print("P1b chair 90° (seat and back) with the prior: \(String(describing: withBack))")
+  check(withBack?.accepted == true && abs(productCaptureWrap(withBack!.yaw - 90 * degree)) <= 3 * degree, "P1b: seat and back, with the prior: \(String(describing: withBack))")
+  let aliasWithPrior = productCaptureTurnEvaluate(reference: unaided.reference, points: sideView, centre: centre, yaw: 0, shift: SIMD2(0, 0),
+                                                  previousYaw: 0, expectedYaw: 90 * degree)
+  check(!aliasWithPrior.accepted, "P1b: the 0° alias is refused with the prior: \(aliasWithPrior)")
+  // A chip ("Ne kadar çevirdin?" → "Çevirmedim") resets the expected yaw from the tap's base and restores the reference.
+  var corrected = ProductCaptureTurnTracker()
+  _ = corrected.still(chairReference, centre: centre)
+  let cells = corrected.reference.points.count
+  corrected.turned(by: -90 * degree, replace: false)
+  _ = corrected.still(footprint([seat, back], -90 * degree, SIMD2(0, 0)), centre: centre)
+  corrected.turned(by: 0, replace: true)
+  check(near(corrected.expectedYaw!, 0) && corrected.reference.points.count == cells, "P1b: a chip resets the expected yaw and the reference")
+  // Two taps with nothing accepted between them add up (-90° then -90°: a half turn).
+  var twice = ProductCaptureTurnTracker()
+  _ = twice.still(chairReference, centre: centre)
+  twice.turned(by: -90 * degree, replace: false); twice.turned(by: -90 * degree, replace: false)
+  check(near(abs(twice.expectedYaw!), .pi), "P1b: two quarter turns make a half turn: \(twice.expectedYaw!)")
+  var empty = ProductCaptureTurnTracker()
+  check(!empty.turned(by: 1, replace: false) && empty.expectedYaw == nil, "P1b: no tap before a reference")
+
+  // A turned product that moved 8-19 cm (test 5's chair did) is accepted from the centroid-matched start.
+  let radius = 0.6 * 0.8 + 0.15
+  let armchair = { (yaw: Double, shift: SIMD2<Double>, seed: UInt64) in
+    productCaptureFloorPoints(turnedArmchairPoints(yaw: yaw, shift: shift, centre: centre, seed: seed), floorY: 0, centre: centre + shift, radius: radius)
+  }
+  for (name, yaw, shift) in [("8 cm", 40 * degree, SIMD2(0.08, 0.0)), ("19 cm", -35 * degree, SIMD2(0.12, -0.147))] {
+    var moved = ProductCaptureTurnTracker()
+    _ = moved.still(armchair(0, SIMD2(0, 0), 21), centre: centre)
+    guard let result = moved.still(armchair(yaw, shift, 22), centre: centre) else { check(false, "P1b: no result for \(name)"); continue }
+    print("P1b moved \(name): yaw \(String(format: "%.1f", result.yaw / degree))° (truth \(String(format: "%.0f", yaw / degree))°), shift \(result.shift), accepted \(result.accepted)")
+    check(result.accepted && abs(productCaptureWrap(result.yaw - yaw)) <= 3 * degree && simd_length(result.shift - shift) <= 0.02,
+          "P1b: a turn with a \(name) shift is accepted from the centroid start: \(result)")
+    let start = productCaptureTurnCentroidShift(armchair(yaw, shift, 22), reference: moved.reference, centre: centre, yaw: yaw)
+    check(simd_length(start - shift) <= 0.1, "P1b: the centroid start is near the shift (\(name)): \(start)")
+  }
+
+  // A quarter-turn rival without a prior: a square seat with posts at three corners (front right, rear right, rear left);
+  // the still sees the seat and the two right posts. It fits at 0° (the truth) and a quarter turn away ({FR, RR} onto
+  // {RR, RL}), never half a turn (onto {RL, FL}): only the ±90° test makes it ambiguous.
+  let square: Region = (SIMD2(-0.25, -0.25), SIMD2(0.25, 0.25), 0.45)
+  let post = { (x: Double, z: Double) -> Region in (SIMD2(x - 0.1, z - 0.1), SIMD2(x + 0.1, z + 0.1), 1.0) }
+  let (fr, rr, rl) = (post(0.15, 0.15), post(0.15, -0.15), post(-0.15, -0.15))
+  let postsReference = footprint([square, fr, rr, rl], 0, SIMD2(0, 0))
+  let twoPosts = footprint([square, fr, rr], 0, SIMD2(0, 0))
+  var rivalled = ProductCaptureTurnTracker()
+  _ = rivalled.still(postsReference, centre: centre)
+  guard let quarterRival = rivalled.still(twoPosts, centre: centre) else { fatalError("FAIL: no posts result") }
+  let postsRef = ProductCaptureTurnReference(postsReference)
+  let atTruth = productCaptureTurnEvaluate(reference: postsRef, points: twoPosts, centre: centre, yaw: 0, shift: SIMD2(0, 0), previousYaw: 0)
+  let fits = [90.0, -90, 180].map { d -> Bool in
+    let alt = productCaptureTurnEvaluate(reference: postsRef, points: twoPosts, centre: centre, yaw: d * degree, shift: SIMD2(0, 0), previousYaw: d * degree)
+    return alt.accepted && alt.inlierShare >= atTruth.inlierShare - ProductCaptureTurnLimits.ambiguityMargin
+      && alt.outlineShare >= atTruth.outlineShare - ProductCaptureTurnLimits.ambiguityMargin
+  }
+  print("P1b posts: yaw \(String(format: "%.1f", quarterRival.yaw / degree))°, ambiguous \(quarterRival.ambiguous); +90 fits \(fits[0]), -90 fits \(fits[1]), 180 fits \(fits[2])")
+  check((fits[0] || fits[1]) && !fits[2], "P1b: the posts fit a quarter turn away, never half a turn: \(fits)")
+  check(quarterRival.ambiguous && !quarterRival.accepted, "P1b: the ±90° rival marks the alignment ambiguous without a prior: \(quarterRival)")
+  check(rivalled.reference.points.count == postsRef.points.count && rivalled.yaw == 0 && rivalled.lost, "P1b: an ambiguous alignment leaves the reference")
 }
 
 // MARK: - Owner follow-up (2026-11-28) A: the atomic append (the manifest is the one commit point)

@@ -18,7 +18,7 @@ import {
 import { requestGuide, requestRecognise } from './captureAi';
 import {
   appendGuidedDiagnostics, captureGuidedStill, endGuidedCapture, guidedCaptureAvailable, guidedCaptureErrorMessage, prepareGuidedAiImage, resumeGuidedCapture,
-  setGuidedFrameLabel, setGuidedLine, setGuidedNotShot, setGuidedTemplate, setGuidedTurnMode, setGuidedUnseen, startGuidedCapture, subscribeGuidedCapture,
+  setGuidedFrameLabel, setGuidedLine, setGuidedNotShot, setGuidedDropped, setGuidedTemplate, setGuidedTurned, setGuidedTurnMode, setGuidedUnseen, startGuidedCapture, subscribeGuidedCapture,
   type GuidedCaptureForm,
   type GuidedCaptureResult,
 } from './guidedCapture';
@@ -241,6 +241,8 @@ export function GuidedCaptureScreen() {
         return prepareGuidedAiImage(index);
       },
       setTurnMode: async (mode) => nativeActive && setGuidedTurnMode(mode),
+      setTurned: async (delta, replace) => nativeActive && setGuidedTurned(delta, replace),
+      setDropped: async (sides) => nativeActive && setGuidedDropped(sides),
       setFrameLabel: async (index, face, confidence) => nativeActive && setGuidedFrameLabel(index, face, confidence),
       recognise: (images, hints, confirmedSize) => requestRecognise(images, hints, confirmedSize, aiLocale()),
       guideAi: (image, coverage, parts, product) => requestGuide(image, coverage, parts, product, aiLocale()),

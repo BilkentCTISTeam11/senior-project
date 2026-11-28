@@ -2694,7 +2694,12 @@
         "missingStart": { "front": "Önü henüz yok", "right": "Sağ yanı henüz yok", "back": "Arkası henüz yok", "left": "Sol yanı henüz yok" },
         "turnLine": "{{action}} ({{reason}})",
         "reasonLine": "{{reason}}; {{action}}",
-        "bothLine": "{{reason}}; etrafından dolaş ya da {{action}}"
+        "bothLine": "{{reason}}; etrafından dolaş ya da {{action}}",
+        "quarter": { "left": "Ürünü çeyrek tur sola çevir, sonra 'Çevirdim'e dokun.", "right": "Ürünü çeyrek tur sağa çevir, sonra 'Çevirdim'e dokun.", "half": "Ürünü yarım tur çevir, sonra 'Çevirdim'e dokun." },
+        "turned": "Çevirdim",
+        "settling": "Ürünü yeniden buluyorum: telefonu sabit tut.",
+        "question": "Ürün dönmüş görünüyor. Ne kadar çevirdin?",
+        "answers": { "quarter_left": "Çeyrek sola", "quarter_right": "Çeyrek sağa", "half": "Yarım tur", "none": "Çevirmedim" }
       },
       "ai": {
         "looking": "Yapay zekâ bakıyor…",
