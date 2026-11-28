@@ -1870,3 +1870,11 @@ the iOS build green.
   0.005 run cap and the 0.01 D6 cap. The expected actual cost, from device test 4's recorded guide calls (mean 0.0002015
   USD a call), is about 8 × 0.0002015 ≈ 0.0016 USD.
 - **Dry run** on device test 4 (c6854292), with `OC12_LEDGER` unset: 8 stills, nothing sent, no ledger written.
+
+
+## 23. Device test 5 (f85451d9, 2026-11-28): root causes and the observing-capture design
+
+Research and architecture only, in `OC-12-device-test-5-design.md`: corrected facts (the chair turned, the phone stood; one
+AI_INVALID_ANSWER, not three; the server read 12 of 21 stills), root causes per finding, verdicts on the options (a)–(g), phases P1–P4
+with replay gates on t4/t5, the vendor-facing lines without numbers, assumptions and the owner's decisions. No code follows until the
+owner decides.

@@ -1,0 +1,197 @@
+# OC-12 device test 5 (f85451d9): root causes and the observing-capture design
+
+Status: research and architecture only (2026-11-28). No code, no paid call. The owner's brief is
+`/Users/ulasctmac/.claude/jobs/c4cf4548/tmp/t5/BRIEF-test5.md`; this document answers its five points, every test finding and the
+orchestrator's options (a)–(g). Build under test: `f85451d9` (waves 1+2, §22 of `OC-12-measured-skeleton.md`).
+
+Specialists (brief, "Uzmanlar"), all run in the foreground:
+
+| Area | Specialist | Why |
+|---|---|---|
+| Architecture, phases, replay gate | Software Architect | the cross-cutting phone/server/AI split and contracts |
+| Capture AI, model, effort, cost | AI Engineer | prompts, parsers, model choice and pricing are the AI's code (`capture-ai.ts`, the route) |
+| LiDAR coverage map, turn tracking, width | AI Engineer (second instance) | depth geometry and ICP (`ProductCaptureTurn.swift`, `ProductCaptureMath.swift`, `fusion.ts`); it replayed the Swift maths in python on the real depth |
+| Phone experience, ARKit | Mobile App Builder | the controller, screen, shutter, dial and ARKit limits |
+
+Evidence: test 5 diagnostics `…/t5/ProductDepthDiagnostics/2026-11-28.jsonl` (11:36–11:41 UTC); capture
+`…/t5/ProductDepth/330aeab8…/88414af5-0046-4653-93b6-6f3b8ebb5130` (21 stills, `captureMode: turn`, box 0.481 × 0.558 × 1.02 after the
+owner's drag); test 4 capture `c6854292…`; the test stack's API log `/Users/ulasctmac/.claude/jobs/68d19766/tmp/octest-logs/api.log`
+(local time, UTC+3); D6 report `oc12-experiments-out/D6/report.md`. Still numbers below are 0-based (the owner's "still 4" is index 3).
+
+## 1. What actually happened (corrections to the brief)
+
+- **The phone stood still and the chair turned.** The camera's azimuth about the box stayed within −29°…+15° for all 21 stills (manifest
+  transforms). The chair's own turn, from depth (backrest centroid → seat centroid): 1, 98, −99, 177, 174, ~180 (5–10), 84 (11), 64 (13),
+  −2 (15), −65 (19), 80 (20) degrees; it also moved 8–19 cm towards the phone. The AI faces agree with this truth.
+- **AI_INVALID_ANSWER happened once, not three times** (11:38:39 UTC; API log line 4653, `outcome: invalid_answer, stop: end_turn`). The
+  other two failures were `NO_MASK` (11:40:23, 11:40:33): no call was made (`guidedController.ts:858`).
+- **The "top" stills were correctly labelled "back".** Stills 5–10 were shot from above behind a chair that faced away; the high backrest
+  hides the seat (`005.jpg`). The mistake was the phone's, not the AI's (§2.2).
+- **The server read only 12 of the 21 stills** (`SKELETON_MAX_PROJECTED_PIXELS`, `skeleton.ts:92`, 268–269), in capture order: six of them
+  the near-identical top-from-behind stills; the clean front still 15 was never seen. 2 aligned (the reference and still 1), 10 dropped at
+  the gate (`fusion.ts:540`), under `SKELETON_MIN_ALIGNED_FRAMES` 3 (`skeleton.ts:292–293`): the card's "Ölçüldü (olmadı)".
+- D6 (offline, new front-edge prompt): faces 6/8 (5/8 before), side views 4/6 (3/6), 0 invalid answers in 8 calls, 0.001659 USD.
+
+## 2. Root causes (brief: "Test 5 sonuçları" and the owner's points)
+
+### 2.1 Turn tracking unresolved after still 3 (finding 1; owner point 1)
+- Stills 1 and 2 were **false accepts**: truth +97°/−100°, accepted −0.6°/+0.1° (inliers/outline 0.94/0.86 at the 0° alias against
+  0.83/0.64 at the truth). The seat's top-view footprint (~48 × 50 cm) is near-square; a side view shares only the seat cells with the
+  front reference. The ambiguity check tests only yaw+180°, never ±90° (`ProductCaptureTurn.swift:295–313`).
+- The false accepts were added to the reference unrotated (`:351`), pinning the yaw near 0°.
+- Starts cover only ±120° around the previous yaw (`:275–279`) and `stepOK` (`:242`): the back views (~180°) could never be accepted.
+- Starts are scored at zero shift (`:279`) while the chair moved 8–19 cm.
+- With a clean reference, truth start and shift, stills 15, 19 and 20 resolve (0.94/0.86, 0.90/0.82, 0.92/0.92) but stills 1 and 2 still
+  pass an alias and the back view 3 has too little overlap. **Conclusion: aligning each still to the first still's floor projection is
+  ambiguous by design for side and back views.** A search fix helps near-front views only.
+
+### 2.2 The "top" loop, 7 stills (finding 3; owner point 1)
+- The shutter's top target is 55° (`guidance.ts:167–173`), the credit needs ≥ 50° (`coverage.ts:74`) and a sure AI label (≥ 0.8)
+  overrides the geometry (`coverage.ts:189–190`). Stills 5–10 at 48–49° fired, the AI said back (right), nothing counted, it fired again
+  about every 2 s.
+- With the turn lost, the phone posed the request against the last accepted turn (`guidedController.ts:660`), so it believed the front
+  faced the camera.
+- Top and bottom need only the elevation, but `geometricSides` returns null for an unknown azimuth first (`coverage.ts:156`) and
+  `phoneFace` checks `azimuthKnown` before the elevation (`coverage.ts:136`).
+- No novelty gate: a request shot on target repeats without limit (`tried` grows only on fallback shots, `guidedController.ts:837`;
+  `untried()` falls back to the whole list, `coverage.ts:280`).
+
+### 2.3 The "under the seat" loop, 9 stills (finding 3)
+- The bottom can never be credited: geometry is null with the azimuth unknown (`coverage.ts:156, 167`) and the AI's view list has no
+  `bottom` (`captureAi.ts:27–28`, `CAPTURE_AI_VIEWS`). The form's `bottomVisible: true` made it required.
+- Still 12 (elevation −25°, camera 4 cm above the floor) and `018.jpg` (a clear underside; AI `unknown` 0.3) were the bottom, shot and
+  thrown away.
+- The target is physically impossible: −25° at 1.43 m from a box centre 0.51 m high puts the camera 9 cm under the floor, hence nine
+  "geri" (step back) prompts.
+- The guide snapshots the coverage before the still's own label (`guidedController.ts:988–990`), so it asks for the side it is looking at.
+- The AI's own "not photographed yet" answers were taken as the next request (`aiNext`, `guidedController.ts:1008, 1095`).
+- The capture never reached `done`; it ended at 21 stills, by the owner's "Bitir" (inferred; under the 24 cap, `coverage.ts:34`).
+
+### 2.4 "It does not shoot where it asked" (owner point 1)
+- The shutter is pose-only (`guidance.ts` `guide`): distance ±10 cm, azimuth/elevation ±10°, aim ±12°, the mask in frame, 600 ms still;
+  the AI plays no part. In turn mode the live azimuth is measured against the lock turned by the (wrong) live yaw
+  (`guidedController.ts:551–552`), so it stayed ~0 while −45, 90, 180 were asked: only the 20 s fallback fired (5 of 21 stills).
+- Side targets at 10° elevation are lower than the hand-held 17–37° seen in the log; distance is checked before azimuth
+  (`guidance.ts:198`); there is no latch on aim/framing (shoot_here → reframe → tilt_up reset the hold, 14 s lost at 11:39:32).
+
+### 2.5 AI_INVALID_ANSWER (finding 2)
+- The refused text is not logged (`product-capture-ai.service.ts:146`). The call cost 0.000265 USD on the smallest body (92 KB):
+  ~210–250 output tokens against ~85 for a valid answer. Likely, in order: `next.reason` over 120 characters (`capture-ai.ts:333, 459`);
+  an extra key or value (`:450, :453`); `next` with both side and part (`:461–463`). The route parses free text with thinking off and no
+  structured output.
+
+### 2.6 Width 41 cm, true about 50 (finding 5; owner point 3)
+- Replayed on still 0: the device's 0.414 is the k5/k6 band pair (0.38–0.43 m above the floor, 0.423 ∩ 0.414). Lost: ~2.4 cm to edge
+  confidence (the seat-front pixels drop below confidence 2), ~1.8 cm to the 2–98 % trim, ~1 cm to the pair intersection.
+- The mask silhouette's ends back-projected at the interior LiDAR depth give 0.466 (still 0) and 0.474 (still 15): +5 cm.
+- Which part is 50 cm is not established: nothing at confidence 2 reaches it; leg span at confidence ≥ 1 (0.509) is a candidate; glossy
+  leather at grazing angles lowers confidence. The owner's tape measure decides (§7).
+
+### 2.7 "%85" (owner point 4)
+- `guidedController.ts:1062` (`percent: Math.round(faceConfidence * 100)`) and `tr.json:2694` ("Gördüğüm: {{face}} (%{{percent}})"); it
+  was specified in §22.5 W2.3. Also metric-like: "{{count}}/{{max}} kare, {{seen}}/{{required}} yüz" (`guidedController.ts:426`).
+
+### 2.8 The failed card is a dead end (screenshot)
+- The server answered `stage: failed` (request ok, 900 ms); `SkeletonResultCard.tsx:52` shows everything but the progress row only when
+  done, and `SkeletonResult` has no reason field: no sentence, no request, no button.
+
+### 2.9 Wall and bottom on the form (owner point 2)
+- Asked at `GuidedCaptureScreen.tsx:378–381`; the bottom tick made an uncreditable side required (§2.3).
+
+### 2.10 Owner point 5 ("use the AI more cleverly")
+- The AI sees one crop per still, no history but its own labels, cannot say `bottom`, and its answers drive the request queue directly.
+  The failures above are mostly the phone's bookkeeping, not the model's intelligence: the same Haiku labelled the hard views right.
+
+## 3. The options (a)–(g): verdicts
+
+| | Verdict | Reasoning |
+|---|---|---|
+| (a) live surface-coverage map | **Keep, after the tracker.** | A map in the product frame needs the product pose, which is exactly what failed. Proposed: a sparse 2 cm voxel hash with counts and normal buckets (~10–30k voxels, < 2 MB, 1–3 ms a pass at ~2 Hz, masked confidence-2 points). Gaps by normal bucket give concrete prompts. TSDF/`ARMeshAnchor`/`smoothedSceneDepth` assume a static scene and smear in turn mode (to verify); fine for walk mode. |
+| (b) AI every 1–2 s | **Refute the timer, keep the idea.** | Latency is 0.8–1.8 s, so timed answers are always stale; 160 calls per 4 min ≈ 0.016 USD with prompt caching, 0.04 without; it hits the route's own 30/min throttle (`product-capture-ai.controller.ts:29, 103`) and sends more room imagery (a new CLO question). Instead: **event-driven** calls (each still; a dwell at a new pose bin; a tracking loss; a persisting gap): ~25–40 calls ≈ 0.005–0.008 USD per capture on Haiku. The AI never fires the shutter. |
+| (c) wall, bottom, size inferred and confirmed | **Validate.** | Wall: a vertical plane within 5–10 cm behind the box. Bottom: floor or mask holes under the seat height (legs); the template implies it. The AI adds `placement` and `underside` on recognise. One confirm sheet; the form fields go. |
+| (d) end-of-capture review | **Validate, after phase 1.** | Haiku + thinking first (owner decision): ~11k input, ~4k output (unmeasured) ≈ 0.003 USD, 5–15 s (assumption); `max_tokens` well above 300. Opus 5.5 ≈ 0.12 USD on the same input, only after measuring and asking. Sonnet 5.5 has no price in the repo (`ai-pricing.ts`): the route would fail `AI_MODEL_UNPRICED`. |
+| (e) front from depth | **Validate.** | Backrest normal (PCA, h > 0.62) signed towards the seat band (0.30–0.50) worked on stills 0, 1, 2, 11, 15, 19, 20 (5–10° bias); fails when the seat is hidden (3–10). The AI's front edge is the second opinion; disagreement asks. |
+| (f) width from edges / several stills | **Improve.** | An edge bias present in every view is not fixed by merging; use mask-silhouette ends at the interior depth per band, max over near-front stills (+5 cm shown), later refined on the 12 MP RGB (~0.5 mm/px at 1.3 m). |
+| (g) replay gate | **Validate, with a limit.** | t4/t5 hold stills only (no live depth, poses or frames between stills). Gateable now: width, front from depth, face labels, still-to-still alignment, a still-level controller replay. Not gateable yet: the live map, live tracker, event-driven AI. These need a recorder build (an exception to (g) only the owner can allow). |
+
+Also: server fusion stays, as a verifier/refiner seeded by the phone's pose and as Android's safety net; lift the 12-frame cap or select
+frames by pose diversity. The skeleton fit stays on the server (authoritative for templates and the card).
+
+ARKit/Android (assumptions, not verified in this session): Vision masks at reduced resolution and a 2 cm voxel grid fit at 2 Hz next to
+the session on an iPhone 17 Pro; there is no thermal handling today (add a `thermalState` observer). Android: ARCore Depth is mostly
+depth-from-motion (needs a moving camera and static scene): turn mode breaks; start with walk mode, typed size confirmed by hit-test
+corners, ML Kit subject segmentation; raw depth only where supported.
+
+## 4. Recommended architecture and phases (each gated by replay before a device test)
+
+Phone (Swift + pure TS): ARKit session, Vision mask, box, stills store and diagnostics (reused); **one coverage predicate** in pure TS
+that both fires the shutter and credits the still; later a **ProductTracker** (3D, model-to-frame) and a **SurfaceMap**. Server: fusion as
+verifier, skeleton fit, card, end review. AI: event-driven guide with **structured output**, a closed request vocabulary, the gap list and
+the last request in its input; the phone renders Turkish lines from the vocabulary.
+
+| Phase | Content | Effort | Replay gate (offline on t4/t5) |
+|---|---|---|---|
+| P1 | One predicate for shutter and credit; top/bottom credited from elevation and distance without the azimuth; a novelty gate (a still within 15°/10 cm of an earlier one does not fire); no request asked a third time; feasible bottom target (e.g. −20° at ~0.6 m); `bottom` in the AI views; the guide sees its own still's label; no percentages; a failed card with a reason and one action; structured output and logging of refused key names on the route; prompt caching | S–M | t5 still-level controller replay: top credited by still 11, bottom by still 12, no request more than twice, ≤ 12 stills to done, fallback ≤ 10 % |
+| P1b | Turn mode interim: "Ürünü çeyrek tur çevir, sonra 'Çevirdim'e dokun": the vendor's tap adds a known 90°, the tracker only refines ±20°, ±90°/180° rivals reported as ambiguous; the AI face and the depth front as cross-checks | S | t5: zero accepted stills with yaw error > 15°; ≥ 12 of 16 truth stills resolved within 10° |
+| P2 | Silhouette width; front from depth; wall/bottom inferred and confirmed on one sheet (form fields removed); server reads all stills (or the most diverse 12) | M | width/depth/height within 2 cm of the owner's tape on t4 and t5; front right on every still with the seat visible |
+| P2.5 | Recorder build (test stack only): 2 Hz low-res depth+confidence+mask, 10 Hz poses, 512 px frames, every gate/shutter decision, the full AI request summary and answer (~30–60 MB a capture) | S | replaying a new capture reproduces its live decisions exactly |
+| P3 | 3D tracker against the accumulated model + surface-coverage map; gaps drive the requests | L | on recorded data: yaw error < 5° through a full turn; the map's gaps match what was shot; zero false accepts |
+| P4 | End-of-capture review (Haiku + thinking, contact sheet + coverage map); event-driven guide on the gap list | M | paid replay on t4/t5/t6 through the ledger: ≥ 7/8 faces, no request outside the vocabulary, the review lists exactly the true gaps |
+
+This is a plan, not a commitment: waves 3–4 (§22.2) do not start without the owner's explicit instruction.
+
+## 5. How the "mind" shows to the vendor (owner point 4)
+
+No numbers. One sentence, at most ~6 words of action, each tied to a real reason:
+
+| Trigger | Line |
+|---|---|
+| a still stored on target | "Sağ yan tamam." |
+| the pose repeats an earlier still | "Buradan zaten çektim; biraz daha yukarıdan." |
+| top asked, the back hides the seat | "Yüksek sırtlık oturağı kapatıyor; önünü kendine çevir, sonra üstten çek." |
+| no still shows the seat's front edge | "Oturağın ön kenarı hiç görünmedi; önden, diz hizasından bir foto daha çek." |
+| a hole under the seat | "Oturağın altını göremedim; çömel, telefonu önden yukarı tut." |
+| the bottom is covered | "Oturağın altı çekildi; altta başka bir şey gerekmiyor." |
+| the AI named a part it did not see | "Arka bacak bağlantısını anlamadım; arka çaprazdan bir foto daha." |
+| the AI disagrees with the tracker | "Ürün dönmüş görünüyor. Ne kadar çevirdin?" [Çeyrek sola] [Çeyrek sağa] [Yarım tur] |
+| turn mode, next side | "Ürünü çeyrek tur sola çevir, sonra 'Çevirdim'e dokun." |
+| back near a wall | "Arkası duvara dayalı görünüyor, doğru mu?" [Evet] [Hayır, arkasına geçerim] |
+| the same request failed twice | "Bu açıyı alamadık, sorun değil: bu kısmı tahmin edeceğim. Sırada sol yan." |
+| two stills disagree on the width | "Genişlik iki fotoda farklı çıktı; önden bir foto daha çek." |
+| the mask touches the frame edge | "Ürün kadraja sığmıyor, bir adım geri." |
+| the stop rule holds | "Yeterli, her yanını gördüm." (opens the confirm sheet) |
+| fusion failed | "Kareler birleşmedi, ürün çekimde döndü. Ürünü bırak, etrafında yürüyerek 4 kare çek." [4 kare çek] |
+
+On the live view: a floor arc where to stand (walk), an arrow on the box (turn), the dial's missing wedge pulsing, a "?" badge on the box
+region the map or the AI did not understand.
+
+## 6. Assumptions
+
+- The owner's 50 cm is approximate and its part is unknown; the silhouette width (0.466–0.474) is measured, the 50 is not.
+- ARKit/Android performance figures and the static-scene behaviour of `ARMeshAnchor`/`smoothedSceneDepth` were not verified here.
+- The cause of the single AI_INVALID_ANSWER is inferred from its cost, not from its text.
+- The capture ended by the owner's "Bitir" (inferred from the log).
+- Costs of B2 and the end review are estimates from D6's measured tokens (~1.5–1.8k in, ~85 out per crop).
+- Some of the experts' file:line references were not re-read by the orchestrator; they match HEAD `f85451d9` per the experts.
+
+## 7. Open questions and the owner's decisions needed
+
+1. The chair's tape-measured width (seat front edge, widest seat point, front-leg span), depth and height for t4 and t5, and the true
+   face of each of t5's 21 stills (a draft from depth can be prepared for him to check).
+2. Approve phase P1 (+P1b) as the next code wave, gated by the t5 controller replay.
+3. Remove "duvara dayalı" and "altı görünüyor" from the form (inferred, then confirmed on one sheet).
+4. Turn mode: keep it with the interim "Çevirdim" quarter-turn flow (P1b) until P3, or recommend walk mode until P3.
+5. The AI is event-driven, not timed, and never fires the shutter.
+6. A recorder-only device test (P2.5) as an exception to the replay gate: it stores room depth and frames on the phone (test stack, the
+   owner's own captures; retention and deletion to be set, e.g. 7 days).
+7. A new experiment cap for paid replays: a t5 replay (~27 guide + 2 recognise + 2 Haiku-thinking reviews) is ~0.012 USD, above D6's
+   0.005 run / 0.01 total caps (0.0017 spent).
+8. Android scope: walk mode and RGB silhouette only at first.
+9. Sonnet 5.5 is unpriced in the repo; adding it is a pricing decision before any use.
+
+## 8. Housekeeping
+
+- The Software Architect wrote two throwaway scripts outside the checkout, `/tmp/oc12arch/bands.py` and `bands2.py`, against the
+  instruction; the orchestrator may not delete outside the checkout, so they are left for the owner to remove.
+- Owner steps from the last turn: the test stack ran `f85451d9` in device test 5 (per the AI Engineer's check of `wt-oc-test`) and
+  D6 was run by the owner (report above, 0.001659 USD). Nothing was run by the orchestrator this turn.
