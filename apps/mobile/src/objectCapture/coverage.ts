@@ -156,8 +156,8 @@ export function stillCounts(still: CoverageStill): boolean {
 /**
  * §21.2: the phone's own face for a still: the top from TOP_FACE_ELEVATION_DEG up (P1.2: whether or not the azimuth is
  * known), else the side whose quarter of the azimuth the camera stands in (front within ±45°, right 45-135°, ...). Null
- * without a pose, or for a horizontal side with its azimuth unknown. Never the bottom: the manifest's faces have none (the
- * bottom is credited by `poseSeesSide`).
+ * without a pose, or for a horizontal side with its azimuth unknown. Never the bottom: the phone's pose credits it through
+ * `poseSeesSide` (the manifest's faces have the bottom since P1 follow-up 3, but only the AI's label names it).
  */
 export function phoneFace(still: Pick<CoverageStill, 'pose' | 'azimuthKnown'>): Exclude<ProductCaptureFace, 'unknown'> | null {
   const pose = still.pose;

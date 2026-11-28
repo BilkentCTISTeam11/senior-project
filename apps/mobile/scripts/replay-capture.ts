@@ -15,9 +15,15 @@
  * Inputs are read by path at run time (the owner's capture never enters the repo). Outputs only under
  * <repo>/oc12-experiments-out/replay/<capture id>/. No network, no paid call.
  *
- * Run (from apps/mobile; TMPDIR and TSX_DISABLE_CACHE keep everything inside the checkout):
- *   TMPDIR=<repo>/oc12-experiments-out/replay/.tmp TSX_DISABLE_CACHE=1 node --require ./scripts/replay/rn-stubs.cjs \
- *     --import <tsx>/dist/esm/index.mjs scripts/replay-capture.ts --capture <folder> --diagnostics <jsonl> [--tag <name>]
+ * Run through jest (plain node cannot load the RN-flavoured TS cycle), from apps/mobile, with TMPDIR and the jest cache
+ * inside the checkout:
+ *   OC12_REPLAY_CAPTURE=<capture folder> OC12_REPLAY_DIAGNOSTICS=<diagnostics jsonl> TMPDIR=$PWD/ios/build-oc12/host-tmp/ \
+ *     npx jest objectCaptureReplayRun --cacheDirectory=ios/build-oc12/host-tmp/jest-cache
+ * (`objectCaptureReplayRun.test.ts` calls `main`; it is skipped without OC12_REPLAY_CAPTURE.)
+ *
+ * The stricter request criterion runs separately ("strict: fallback for every press"): each recorded press is replaced
+ * by the controller's own 20 s fallback (the virtual clock advanced past TARGET_FALLBACK_MS), so every recorded still is
+ * charged to the request current when it fires; the report gives per request the charged shots and the ask episodes.
  */
 import type * as NodeChildProcess from 'node:child_process';
 import type * as NodeCrypto from 'node:crypto';
@@ -29,7 +35,7 @@ import {
   coverage as coverageOf, poseFromPosition, poseFromTransform, requestStep, type CoverageRequest, type CoverageStill,
 } from '../src/objectCapture/coverage';
 import type { ProductCaptureSide, ProductCaptureTemplateId } from '../src/objectCapture/depthCapture';
-import { guide, parseSignals, type SignalBox, type TurnMode } from '../src/objectCapture/guidance';
+import { guide, parseSignals, TARGET_FALLBACK_MS, type SignalBox, type TurnMode } from '../src/objectCapture/guidance';
 import type { DiagnosticsValue, GuidedStill, StillTurn } from '../src/objectCapture/guidedCapture';
 import * as controllerModule from '../src/objectCapture/guidedController';
 import { GuidedController, turnedBox, type GuidedControllerDeps } from '../src/objectCapture/guidedController';
@@ -190,7 +196,7 @@ export type StillRow = {
   recordedStep: string | null;
   /** The request the still was shot for in the replay and how it fired. */
   shotFor: string | null;
-  fired: 'auto' | 'press' | 'none';
+  fired: 'auto' | 'press' | 'fallback' | 'none';
   /** The pose filled the request (`press_shutter` shown) but the novelty gate held the auto-shutter. */
   noveltyBlocked: boolean;
   /** The last guidance prompt before the still fired. */
@@ -242,6 +248,9 @@ export type ReplayReport = {
   selfRequests: number[];
   noveltyBlocked: number[];
   pressed: number[];
+  /** The stills the controller's own 20 s fallback fired (the strict run advances the clock for them). */
+  fallback: number[];
+  strict: boolean;
   recordedShotsPerStep: Record<string, number>;
   p1b: P1bResult;
   criteria: Criterion[];
@@ -260,6 +269,8 @@ export type ReplayOptions = {
    * when the truth lies within ±20° of it, refused otherwise and for stills without truth.
    */
   p1b?: boolean;
+  /** The stricter request criterion: a still the auto-shutter does not take is left to the 20 s fallback, never pressed. */
+  strict?: boolean;
 };
 
 const TICK_MS = 100;
@@ -501,7 +512,19 @@ export async function replay(capture: ReplayCapture, options: ReplayOptions = {}
       now += TICK_MS;
     }
     const noveltyBlocked = fired === null && pressShown;
-    const liveAzimuthKnown = hostMode === 'walk' || !s.liveTurn || s.liveTurn.accepted;
+    // Review M8: the live azimuth as fed (the P1b simulation replaces the recorded live turn).
+    const liveAzimuthKnown = hostMode === 'walk' || !fed.liveTurn || fed.liveTurn.accepted;
+    let viaFallback = false;
+    if (fired === null && options.strict) {
+      // The strict criterion: the virtual clock runs past the 20 s fallback at the still's pose (the controller fires it).
+      const fallbackUntil = now + TARGET_FALLBACK_MS + 2 * FIRE_WINDOW_MS;
+      while (now <= fallbackUntil && fired === null && controller.phase === 'shooting') {
+        controller.onSignals(signalsAt(fed));
+        await flush();
+        now += TICK_MS;
+      }
+      viaFallback = fired !== null;
+    }
     if (fired === null) { controller.onAction('shutter'); await flush(); }
     const shot = fired as { auto: boolean; request: string | null; requestValue: CoverageRequest; confirmed: boolean } | null;
     if (shot && shot.confirmed && shot.request && shot.requestValue) {
@@ -542,7 +565,7 @@ export async function replay(capture: ReplayCapture, options: ReplayOptions = {}
     }
     rows.push({
       index: s.index, source: 'controller', recordedAuto: s.recordedAuto, recordedStep: s.recordedStep, shotFor: shot?.request ?? null,
-      fired: shot ? (shot.auto ? 'auto' : 'press') : 'none', noveltyBlocked, promptBeforeFire, liveAzimuthKnown,
+      fired: shot ? (viaFallback ? 'fallback' : shot.auto ? 'auto' : 'press') : 'none', noveltyBlocked, promptBeforeFire, liveAzimuthKnown,
       label: label ? `${label.face}${label.confidence !== null ? `@${label.confidence}` : ''}(${label.source})` : 'none',
       aiFace: s.ai?.kind === 'answer' ? `${s.ai.face}@${s.ai.faceConfidence}` : s.ai ? s.ai.code : null,
       requestAfter: requestKey, whyAfter: why, phaseAfter: controller.phase, sidesSeen: cov.sidesSeen, missingSides: cov.missingSides,
@@ -608,6 +631,7 @@ export async function replay(capture: ReplayCapture, options: ReplayOptions = {}
   return {
     captureId: capture.captureId, aiNext: aiNextMode, rows, shotsPerRequest, onTargetPerRequest, askEpisodes, doneAt, endedAt, endReason, selfRequests,
     noveltyBlocked: rows.filter((r) => r.noveltyBlocked).map((r) => r.index), pressed: rows.filter((r) => r.fired === 'press').map((r) => r.index),
+    fallback: rows.filter((r) => r.fired === 'fallback').map((r) => r.index), strict: options.strict === true,
     recordedShotsPerStep, p1b: p1bResult, criteria, limits,
   };
 }
@@ -623,6 +647,12 @@ export function reportMarkdown(report: ReplayReport, header: Record<string, stri
   lines.push('', `Pressed (auto-shutter did not fire in the window): ${report.pressed.join(', ') || 'none'}; novelty-blocked: ${report.noveltyBlocked.join(', ') || 'none'}.`);
   lines.push(`Live azimuth unknown (the novelty gate cannot tell, by design): ${report.rows.filter((r) => r.source === 'controller' && !r.liveAzimuthKnown).map((r) => r.index).join(', ') || 'none'}.`);
   lines.push(`Ask episodes (request became current): ${Object.entries(report.askEpisodes).map(([k, v]) => `${k}×${v}`).join(', ') || 'none'}.`);
+  const fired = report.rows.filter((r) => r.source === 'controller' && r.fired !== 'none').length;
+  lines.push(`Fallback share (stills the 20 s fallback fired, of the controller's fired stills): ${report.fallback.length}/${fired}${report.fallback.length ? ` (${report.fallback.join(', ')})` : ''}.`);
+  if (report.strict) {
+    const requests = [...new Set([...Object.keys(report.shotsPerRequest), ...Object.keys(report.askEpisodes)])];
+    lines.push(`Strict request criterion (every still charged to the current request): ${requests.map((k) => `${k}: ${report.shotsPerRequest[k] ?? 0} charged, ${report.askEpisodes[k] ?? 0} ask episodes`).join('; ') || 'none'}.`);
+  }
   lines.push(`Recorded build, stills per logged step past the opening: ${Object.entries(report.recordedShotsPerStep).map(([k, v]) => `${k}×${v}`).join(', ')}.`, '');
   lines.push('## Per still', '', '| # | src | rec auto | rec step | shot for | fired | prompt before | label | AI | next | why | top | bottom | done | self | missing | dropped |',
     '|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|');
@@ -663,6 +693,8 @@ export async function main(argv: string[]): Promise<void> {
   if (!captureDir || !diagnostics) throw new Error('usage: replay-capture.ts --capture <folder> --diagnostics <jsonl> [--tag <name>] [--ai-next none|reason]');
   const repo = execSync('git rev-parse --show-toplevel', { encoding: 'utf8' }).trim();
   const capture = parseCapture(fs.readFileSync(path.join(captureDir, 'manifest.json'), 'utf8'), fs.readFileSync(diagnostics, 'utf8'));
+  // Review M8: the capture id becomes a path segment: only a UUID.
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(capture.captureId)) throw new Error(`captureId is not a UUID: ${JSON.stringify(capture.captureId)}`);
   const truth = capture.captureId === T5_CAPTURE_ID ? T5_TRUTH_TURN_DEG : null;
   const head = execSync('git rev-parse --short HEAD', { cwd: repo, encoding: 'utf8' }).trim();
   // The replay runs the TS under apps/mobile/src (objectCapture and what it imports); the native modules are not run.
@@ -680,6 +712,7 @@ export async function main(argv: string[]): Promise<void> {
     { name: 'recorded turns, ai-next none', options: { aiNext: 'none', truth } },
     { name: 'recorded turns, ai-next reason (sensitivity)', options: { aiNext: 'reason', truth } },
     ...(p1bOn ? [{ name: 'P1b taps simulated from the depth truth, ai-next none', options: { aiNext: 'none' as const, truth, p1b: true } }] : []),
+    { name: 'strict: fallback for every press, ai-next none', options: { aiNext: 'none', truth, strict: true } },
   ];
   const outDir = path.join(repo, 'oc12-experiments-out', 'replay', capture.captureId);
   fs.mkdirSync(outDir, { recursive: true });
@@ -692,7 +725,7 @@ export async function main(argv: string[]): Promise<void> {
     md += reportMarkdown(report, { Run: run.name, 'Code state': codeState, Stills: String(capture.stills.length), 'Turn mode': capture.turnMode, 'Run at': new Date().toISOString() }) + '\n';
     process.stdout.write(`\n== ${capture.captureId} | ${codeState} | ${run.name}\n`);
     for (const c of report.criteria) process.stdout.write(`${c.pass === null ? 'N/A ' : c.pass ? 'PASS' : 'FAIL'}  ${c.text}: ${c.value}\n`);
-    process.stdout.write(`pressed: ${report.pressed.join(',') || 'none'} | novelty-blocked: ${report.noveltyBlocked.join(',') || 'none'} | recorded build shots: ${JSON.stringify(report.recordedShotsPerStep)}\n`);
+    process.stdout.write(`pressed: ${report.pressed.join(',') || 'none'} | fallback: ${report.fallback.join(',') || 'none'} | novelty-blocked: ${report.noveltyBlocked.join(',') || 'none'} | recorded build shots: ${JSON.stringify(report.recordedShotsPerStep)}\n`);
   }
   const json = JSON.stringify({ codeState, captureDir: '<by path, outside the repo>', reports }, null, 2);
   for (const suffix of tag ? ['', `-${tag}`] : ['']) {

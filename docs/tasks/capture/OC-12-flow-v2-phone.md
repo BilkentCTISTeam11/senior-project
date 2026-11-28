@@ -908,8 +908,9 @@ Spec: `OC-12-device-test-5-design.md` §10, P1.1–P1.6 (the phone's JS). Tests:
   the card shows one sentence from `failedReason` (too_few_aligned, no_depth, template_mismatch, other/absent) and, for
   too_few_aligned, one button that appends stills (the screen's append request); a failed request (no server answer) keeps its
   own line without the card's sentence. `parseSkeletonResult` takes `failedReason` strictly: optional, only with `stage: failed`.
-- **The AI's bottom (P1.7, phone side).** `AI_FACES` takes `bottom`. The manifest's faces (`PRODUCT_CAPTURE_FACES`) and the native
-  word lists have none yet, so a bottom label is written to its frame (and the diagnostics) as `unknown`; the coverage counts it.
+- **The AI's bottom (P1.7, phone side).** `AI_FACES` takes `bottom`. Since P1 follow-up 3 the manifest's faces
+  (`PRODUCT_CAPTURE_FACES`) and the native word lists have it too, so a bottom label is written to its frame (and the
+  diagnostics) as `bottom`; the coverage counts it.
 - **Replay test** (synthetic, modelled on test 5): a turned chair, the turn unresolved after the reference, stills 5–10 from behind
   at 48° (the AI sure of "back"), still 11 at 52°, still 12 at −25° with the camera 4 cm above the floor: the top is credited by
   still 11, the bottom by still 12, and no request is asked a third time.

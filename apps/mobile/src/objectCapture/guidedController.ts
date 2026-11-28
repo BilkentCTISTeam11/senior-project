@@ -157,6 +157,8 @@ export const STILL_FAILED_LINE_MS = 4000;
 export const BLURRED_LINE_MS = 3000;
 /** OC-12 §20.1: the guidance call's answer counts only within this time of the still (ms); the shutter waits for it. */
 export const GUIDE_WAIT_MS = 4000;
+/** Review M3: past GUIDE_WAIT_MS a late label may still land this long; a still's miss is counted after it (or after this). */
+export const LATE_LABEL_WAIT_MS = 4000;
 /** After this many guidance calls in a row without an answer, the capture stops calling (offline). */
 export const MAX_GUIDE_FAILURES = 2;
 /** OC-12 §22.5 W2.3: the line on what the AI saw (or W2.4, that the face is done) stays this long after its answer (ms). */
@@ -222,6 +224,8 @@ type Still = CoverageStill & {
   shotFor?: boolean;
   /** P1b: the side the last "Çevirdim" implied, for the first still after the tap (its label is checked against it). */
   afterTap?: HorizontalSide;
+  /** Review M3: a guidance call's label may still land until then: the still's miss is counted after it (or after the wait). */
+  labelUntil?: number;
 };
 
 /** Flow v3 review (finding 9): a still's label as its manifest frame keeps it. */
@@ -349,8 +353,16 @@ export class GuidedController {
    * last tap (its side, the yaw it was added to, and whether its first still was checked) and the open question.
    */
   private expectedYaw: number | null = null;
-  private tap: { side: HorizontalSide; base: number; checked: boolean } | null = null;
+  private tap: { side: HorizontalSide; base: number; yaw: number; since: number; checked: boolean } | null = null;
   private turnQuestion = false;
+  /**
+   * Review I3: a tap or chip is applied only when the host's `setTurned` resolves true; while it is out the shutter waits
+   * and no button shows. `turnEpoch` changes whenever the turn facts are cleared, so a late answer for an old lock is dropped.
+   */
+  private turnPending = false;
+  private turnEpoch = 0;
+  /** Review I6: whether the current lock's bottom is out of reach (decided from each lock, never from a live box). */
+  private bottomUnreachable = false;
 
   constructor(private readonly start: GuidedStart, private readonly deps: GuidedControllerDeps) {
     this.templateId = start.templateId;
@@ -415,8 +427,9 @@ export class GuidedController {
    * Flow v3 review (finding 9): a late AI face that changed what the coverage sees: the progress, and while shooting with
    * no other answer out, the rules again (the next request, or the end when the stop rule now holds).
    */
-  private lateLabel(before: string): void {
-    if (this.coverageKey() === before) return;
+  private lateLabel(before: string, uncounted = false): void {
+    // Review M3: a still whose miss waited for this label is counted now, whether or not the label changed the coverage.
+    if (this.coverageKey() === before && !uncounted) return;
     if (this.phaseValue === 'shooting' && this.pendingGuide === null) this.advance();
     else this.deps.onProgress?.(this.coverage);
   }
@@ -601,7 +614,7 @@ export class GuidedController {
    * and the box locked, for a horizontal side (a view) the product's yaw (`currentYaw`) does not show, with no question open.
    */
   turnAsk(): { side: HorizontalSide; turn: QuarterTurn } | null {
-    if (this.turnModeValue !== 'turn' || !this.signals?.turnMode || !this.lockedBox || this.turnQuestion || this.phaseValue !== 'shooting') return null;
+    if (this.turnModeValue !== 'turn' || !this.signals?.turnMode || !this.lockedBox || this.turnQuestion || this.turnPending || this.phaseValue !== 'shooting') return null;
     const side = 'side' in this.request ? this.request.side : null;
     if (!isHorizontal(side)) return null;
     const turn = quarterTurn(side, this.currentYaw());
@@ -623,21 +636,56 @@ export class GuidedController {
     const ask = this.turnAsk();
     if (!ask || this.state.phase === 'capturing') return;
     const base = this.currentYaw();
-    this.expectedYaw = wrapAngle(base + QUARTER_TURN_YAW[ask.turn]);
-    this.tap = { side: ask.side, base, checked: false };
-    void (this.deps.setTurned?.(QUARTER_TURN_YAW[ask.turn], false) ?? Promise.resolve(false)).catch(() => false);
-    this.resetDirection('');
+    const yaw = QUARTER_TURN_YAW[ask.turn];
+    this.sendTurn(yaw, false, () => {
+      this.expectedYaw = wrapAngle(base + yaw);
+      this.tap = { side: ask.side, base, yaw, since: this.stills.length, checked: false };
+    });
+  }
+
+  /** Review I3: the turn into the host's tracker; `apply` runs only when the host takes it (resolves true) for this lock. */
+  private sendTurn(yaw: number, replace: boolean, apply: () => void): void {
+    const epoch = this.turnEpoch;
+    this.turnPending = true;
     this.lastSent = '';
+    void (this.deps.setTurned?.(yaw, replace) ?? Promise.resolve(false)).catch(() => false).then((ok) => {
+      if (epoch !== this.turnEpoch) return;
+      this.turnPending = false;
+      if (ok === true) apply();
+      this.resetDirection('');
+      this.lastSent = '';
+    });
+  }
+
+  /** Review I3: the taps' facts go with the lock (or the mode) they were made under. */
+  private clearTurn(): void {
+    this.expectedYaw = null;
+    this.tap = null;
+    this.turnQuestion = false;
+    this.turnPending = false;
+    this.turnEpoch += 1;
   }
 
   /** P1b: the answer to "Ne kadar çevirdin?": the yaw from the tap's base again, in the host too. */
   private answerTurn(answer: TurnAnswer): void {
-    if (!this.turnQuestion || !this.tap) return;
-    this.turnQuestion = false;
-    this.expectedYaw = wrapAngle(this.tap.base + TURN_ANSWER_YAW[answer]);
-    void (this.deps.setTurned?.(TURN_ANSWER_YAW[answer], true) ?? Promise.resolve(false)).catch(() => false);
-    this.resetDirection('');
-    this.lastSent = '';
+    if (!this.turnQuestion || !this.tap || this.turnPending) return;
+    const tap = this.tap;
+    const yaw = TURN_ANSWER_YAW[answer];
+    this.sendTurn(yaw, true, () => {
+      this.turnQuestion = false;
+      this.expectedYaw = wrapAngle(tap.base + yaw);
+      // Review I2: an answer other than the tap takes back what the false accept credited: the stills since the tap keep
+      // only their labels (their azimuth unknown), so the side the tap implied is asked again.
+      if (Math.abs(wrapAngle(yaw - tap.yaw)) > 1e-6) {
+        for (const still of this.stills.slice(tap.since)) {
+          if (still.azimuthKnown === false) continue;
+          still.azimuthKnown = false;
+          this.writeLabel(still);
+        }
+        if (this.phaseValue === 'shooting' && this.pendingGuide === null) this.advance();
+        else this.deps.onProgress?.(this.coverage);
+      }
+    });
   }
 
   /**
@@ -651,6 +699,8 @@ export class GuidedController {
     // The phone's label checks at once; an agreeing one waits for the AI's face (`final`), which may still disagree.
     if (disagrees || (final && isHorizontal(label.face))) this.tap.checked = true;
     if (disagrees) { this.turnQuestion = true; this.lastSent = ''; }
+    // Review I3: an accepted still that agrees with the tap: the host's accepted turn leads again.
+    else if (this.tap.checked && still.turn?.accepted === true && still.turn.ambiguous !== true) this.expectedYaw = null;
   }
 
   /** §21.3: the dial from the coverage: a side seen is filled, one still required outlined, one not required (skipped, against a wall) off. */
@@ -691,12 +741,14 @@ export class GuidedController {
     // No box from the host (a new tap, a retry, "Yeniden ölç") ends the lock; the next box is locked again.
     const restartedTurn = raw.turnGeneration !== undefined && this.turnGeneration !== null && raw.turnGeneration !== this.turnGeneration;
     if (raw.turnGeneration !== undefined) this.turnGeneration = raw.turnGeneration;
-    if (!raw.box || restartedTurn) { this.lockedBox = null; this.lastAccepted = null; }
+    if (!raw.box || restartedTurn) { this.lockedBox = null; this.lastAccepted = null; this.clearTurn(); }
     if (this.sizeConfirmed && !this.lockedBox && raw.box) {
       // §21.3: the host's box is turned with the product; the lock is the box as locked (the turn taken back off).
       const back = raw.turn ? { yaw: -raw.turn.yaw, shiftX: -raw.turn.shiftX, shiftZ: -raw.turn.shiftZ } : null;
       const base = back ? turnedBox(raw.box, { yaw: back.yaw, shiftX: 0, shiftZ: 0 }) : raw.box;
       this.lockedBox = { ...base, centre: back ? [base.centre[0] + back.shiftX, base.centre[1], base.centre[2] + back.shiftZ] : [...base.centre] as [number, number, number] };
+      // Review I6: the bottom's reach is decided from this lock (a live box before it decides nothing).
+      this.bottomReach(this.lockedBox);
     }
     this.liveTurn = raw.turn ?? null;
     if (raw.turn && !raw.turn.lost) this.lastAccepted = { yaw: raw.turn.yaw, shiftX: raw.turn.shiftX, shiftZ: raw.turn.shiftZ };
@@ -708,7 +760,7 @@ export class GuidedController {
     // The box is the host's: none while it is not found (after a retry, a tap or "Yeniden ölç"), so no still is posed
     // against an old one.
     this.box = signals.box;
-    if (this.box) { this.fillPoses(); this.dropUnreachableBottom(this.box); }
+    if (this.box) this.fillPoses();
     // A resumed draft past its opening without a confirmed template is named as soon as the capture runs.
     if (this.phaseValue === 'shooting' && !this.templateConfirmed && this.openingDone >= OPENING.length && this.countingViews() >= 2) {
       this.startRecognise();
@@ -725,7 +777,7 @@ export class GuidedController {
     // The shutter waits while the guidance call is out (its answer may change the next view), and after a failed still.
     // P1b: while a quarter turn is asked (before "Çevirdim") or "Ne kadar çevirdin?" is open, the vendor's hands are on
     // the product: neither the auto-shutter nor the 20 s count runs.
-    const turning = this.turnQuestion || this.turnAsk() !== null;
+    const turning = this.turnQuestion || this.turnPending || this.turnAsk() !== null;
     const waiting = this.pendingGuide !== null && now < this.pendingGuide.until;
     // The 20 s count runs only while the vendor is being directed to this target (tracking, light, a box, no measure
     // lines, no question, no still in flight).
@@ -847,7 +899,7 @@ export class GuidedController {
     const key = labelKey(label);
     if (still.written === key) return;
     still.written = key;
-    // §23 P1.7: the manifest and the native word lists have no bottom: it is written (and logged) as unknown.
+    // §23 P1.7 (P1 follow-up 3): every AI face, the bottom included, is written (and logged) as it is.
     const frame = manifestFace(label);
     this.decided.set(still.index, { index: still.index, face: frame.face, faceConfidence: frame.confidence });
     void (this.deps.setFrameLabel?.(still.index, frame.face, frame.confidence) ?? Promise.resolve(false)).catch(() => false);
@@ -863,6 +915,7 @@ export class GuidedController {
     this.box = null;
     this.lockedBox = null;
     this.lastAccepted = null;
+    this.clearTurn();
     this.resetDirection('');
     for (const still of this.stills) {
       still.measuredSize = null;
@@ -889,18 +942,32 @@ export class GuidedController {
    */
   private novel(step: ShotStep, pose: CaptureSignals['pose'], azimuthKnown: boolean): boolean {
     if (step.role !== 'view' || !pose || !azimuthKnown) return true;
+    // Review I7: only an earlier still that credited something blocks (a still that showed nothing never stops a retry).
     return !this.stills.some((s) => s.role === 'view' && stillCounts(s) && s.pose !== null && s.azimuthKnown !== false && !s.earlierEpoch
-      && Math.abs(s.pose.distance - pose.distance) <= NOVELTY_DISTANCE_M && poseAngle(s.pose, pose) <= NOVELTY_ANGLE_DEG);
+      && sidesOfStill(s, this.start.bottomVisible).length > 0 && Math.abs(s.pose.distance - pose.distance) <= NOVELTY_DISTANCE_M && poseAngle(s.pose, pose) <= NOVELTY_ANGLE_DEG);
   }
 
-  /** §23 P1.3: a required bottom no pose can reach (a box centre too low to shoot from under it) is dropped, never asked. */
-  private dropUnreachableBottom(box: SignalBox): void {
-    if (!this.start.bottomVisible || this.dropped.some((r) => sameRequest(r, { side: 'bottom' }))) return;
-    const step = requestStep({ side: 'bottom' });
-    if (floorClampedTarget(step.elevation!, stepDistance(step, box.size)!, box.centre[1] - box.floorY) !== null) return;
-    this.dropped = [...this.dropped, { side: 'bottom' }];
-    this.noteDropped();
-    if (sameRequest(this.request, { side: 'bottom' }) && this.phaseValue === 'shooting' && this.pendingGuide === null) this.advance();
+  /**
+   * §23 P1.3: a required bottom no pose can reach (a box centre too low to shoot from under it) is dropped, never asked.
+   * Review I6: decided from each locked box (its size confirmed), not sticky: a later lock that can reach it asks it again
+   * (unless its misses dropped it).
+   */
+  private bottomReach(box: SignalBox): void {
+    if (!this.start.bottomVisible) return;
+    const bottom: CoverageRequest = { side: 'bottom' };
+    const step = requestStep(bottom);
+    const unreachable = floorClampedTarget(step.elevation!, stepDistance(step, box.size)!, box.centre[1] - box.floorY) === null;
+    if (unreachable === this.bottomUnreachable) return;
+    this.bottomUnreachable = unreachable;
+    const isDropped = this.dropped.some((r) => sameRequest(r, bottom));
+    if (unreachable && !isDropped) {
+      this.dropped = [...this.dropped, bottom];
+      this.noteDropped();
+      if (sameRequest(this.request, bottom) && this.phaseValue === 'shooting' && this.pendingGuide === null) this.advance();
+    } else if (!unreachable && isDropped && (this.misses.get(JSON.stringify(bottom)) ?? 0) < MAX_REQUEST_SHOTS) {
+      this.dropped = this.dropped.filter((r) => !sameRequest(r, bottom));
+      this.noteDropped(true);
+    }
   }
 
   /**
@@ -910,8 +977,11 @@ export class GuidedController {
    * asked a third time. A blurred still is a retake, not a miss.
    */
   private countShots(cov: Coverage): void {
+    const now = this.deps.now();
     for (const still of this.stills) {
       if (still.evaluated) continue;
+      // Review M3: a guidance call's label may still land: the miss waits for it (or for the end of the wait).
+      if (still.labelUntil !== undefined && now < still.labelUntil) continue;
       still.evaluated = true;
       const request = still.request;
       // P1 follow-up 1: a still shot far from the request's target (a press elsewhere) is never its miss.
@@ -931,9 +1001,9 @@ export class GuidedController {
   }
 
   /** P1 follow-up 2: the dropped sides into the manifest's `droppedRequests` (never `declaredUnseen`: "against a wall"). */
-  private noteDropped(): void {
+  private noteDropped(always = false): void {
     const sides = this.dropped.flatMap((r) => ('side' in r ? [r.side] : []));
-    if (sides.length > 0) void (this.deps.setDropped?.(sides) ?? Promise.resolve(false)).catch(() => false);
+    if (sides.length > 0 || always) void (this.deps.setDropped?.(sides) ?? Promise.resolve(false)).catch(() => false);
   }
 
   private countingViews(): number {
@@ -944,7 +1014,7 @@ export class GuidedController {
 
   onAction(action: GuidedAction, detail?: GuidedActionDetail): void {
     // A new tap: the host finds the box again (and locks it again with a confirmed size); so does JS.
-    if (action === 'productPicked') { this.sizeAccepted = false; this.lockedBox = null; this.lastAccepted = null; this.resetDirection(''); return; }
+    if (action === 'productPicked') { this.sizeAccepted = false; this.lockedBox = null; this.lastAccepted = null; this.clearTurn(); this.resetDirection(''); return; }
     if (action === 'sizeConfirmed') {
       if (detail?.size) { this.confirmedSize = { ...detail.size }; this.sizeConfirmed = true; }
       return;
@@ -994,6 +1064,7 @@ export class GuidedController {
     if (id.startsWith('mode:')) {
       const mode = id.slice('mode:'.length);
       if (mode !== 'walk' && mode !== 'turn' && mode !== 'both') return;
+      if (mode !== this.turnModeValue) this.clearTurn();
       this.turnModeValue = mode;
       this.modeChosen = true;
       void (this.deps.setTurnMode?.(mode) ?? Promise.resolve(false)).catch(() => false);
@@ -1044,7 +1115,8 @@ export class GuidedController {
   private fire(step: ShotStep, auto: boolean): void {
     const request = this.request;
     // P1 follow-up 1: auto (the predicate held, or the 20 s fallback for this request) or a press on the target.
-    const shotFor = auto || this.poseOnTarget;
+    // Review I7: a press while this request's 20 s fallback is armed is a shot of it too (the fallback would have fired).
+    const shotFor = auto || this.poseOnTarget || this.directedMs >= TARGET_FALLBACK_MS;
     // §21.2: the target stays the plan's, also for a still shot "from here" after 20 s or by a press: its face label (from
     // the AI or its pose) says what it shows.
     this.deps.capture({ target: step.target, role: step.role, part: step.part, auto }).then((value) => {
@@ -1182,7 +1254,7 @@ export class GuidedController {
         fields.template = answer.template as AiTemplate;
         if (answer.parts.length > 0) fields.parts = answer.parts.join(',');
         fields.confidence = round(answer.confidence, 3);
-        // §23 P1.7: the native word lists have no bottom: it is logged as unknown (as its frame label).
+        // §23 P1.7 (P1 follow-up 3): every face, the bottom included, is logged as its frame label.
         fields.faces = answer.faces.map((f) => manifestFace({ face: f.face, confidence: null }).face).join(',');
         fields.faceConfidences = answer.faces.map((f) => String(round(f.faceConfidence, 3))).join(',');
       } else {
@@ -1249,6 +1321,7 @@ export class GuidedController {
     const started = this.deps.now();
     const pending = { still, until: started + GUIDE_WAIT_MS };
     this.pendingGuide = pending;
+    still.labelUntil = started + GUIDE_WAIT_MS + LATE_LABEL_WAIT_MS;
     // The rules' next request stands until the AI answers in time; the end waits for the answer (advance).
     // §22.5 W2.3 (wave 2 review, I2): "Yapay zekâ bakıyor…" comes with the next signals after "Kaydedildi", never over it.
     this.advance(still);
@@ -1261,11 +1334,12 @@ export class GuidedController {
         // Its time ran out already (the rules decided then) or a later still's call is out: the answer is dropped.
         // §21.2: its face labels the still whenever it comes (a late answer still names what the still shows).
         const before = this.coverageKey();
+        delete still.labelUntil;
         still.aiFace = { face: reply.answer.face, confidence: reply.answer.faceConfidence };
         this.writeLabel(still);
         this.checkTap(still, true);
         // Flow v3 review (finding 9): a late face may change what is seen: the progress and the rules hear of it.
-        if (this.pendingGuide !== pending) { this.lateLabel(before); return; }
+        if (this.pendingGuide !== pending) { this.lateLabel(before, !still.evaluated); return; }
         this.pendingGuide = null;
         if (this.phaseValue !== 'shooting') { this.lateLabel(before); return; }
         if (this.deps.now() > pending.until) { this.advance(still); return; }
@@ -1282,10 +1356,13 @@ export class GuidedController {
         }
       }, (error: unknown) => {
         this.logAi('guide', started, null, error);
+        // Review M3: no label is coming: the still's miss may be counted.
+        const unlabelled = still.labelUntil !== undefined && !still.evaluated;
+        delete still.labelUntil;
         // The host refusing a still without a mask (NO_MASK) is no failure of the AI.
         if (aiErrorCode(error) !== 'NO_MASK') this.guideFailures += 1;
         if (aiTurnedOff(error) || this.guideFailures >= MAX_GUIDE_FAILURES) this.aiOff = true;
-        if (this.pendingGuide !== pending) return;
+        if (this.pendingGuide !== pending) { if (unlabelled && this.phaseValue === 'shooting' && this.pendingGuide === null) this.advance(); return; }
         this.pendingGuide = null;
         // No answer: the rules decide now (and may end the capture).
         if (this.phaseValue === 'shooting') this.advance(still);
@@ -1351,7 +1428,14 @@ export class GuidedController {
   /** The guidance answer's time ran out: it no longer holds the shutter or the end, and the rules decide. */
   private expireGuide(): void {
     const pending = this.pendingGuide;
-    if (!pending || this.deps.now() <= pending.until) return;
+    const now = this.deps.now();
+    // Review M3: a label that never landed within its late wait: the still's miss is counted now.
+    const lapsed = this.stills.filter((s) => !s.evaluated && s.labelUntil !== undefined && now >= s.labelUntil);
+    for (const still of lapsed) delete still.labelUntil;
+    if (!pending || now <= pending.until) {
+      if (lapsed.length > 0 && !pending && this.phaseValue === 'shooting') this.advance();
+      return;
+    }
     this.pendingGuide = null;
     if (this.phaseValue === 'shooting') this.advance(pending.still);
   }

@@ -26,8 +26,8 @@ export const AI_TEMPLATES = [...PRODUCT_CAPTURE_TEMPLATES, 'none'] as const;
 export type AiTemplate = (typeof AI_TEMPLATES)[number];
 /**
  * §21.2: the faces an answer may name (a person facing the front names what a still mostly shows). OC-12 §23 P1.7: the
- * bottom too (a still from under the product). The manifest's faces (depthCapture.ts `PRODUCT_CAPTURE_FACES`) have no
- * bottom yet: a bottom label goes to its frame as `unknown` (guidedController.ts `manifestFace`) and counts in the coverage.
+ * bottom too (a still from under the product). P1 follow-up 3: the manifest's faces (depthCapture.ts `PRODUCT_CAPTURE_FACES`)
+ * have it too: a bottom label goes to its frame as `bottom` (guidedController.ts `manifestFace`) and counts in the coverage.
  */
 export const AI_FACES = ['front', 'back', 'left', 'right', 'top', 'bottom', 'unknown'] as const;
 export type AiFace = (typeof AI_FACES)[number];

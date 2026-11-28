@@ -84,17 +84,17 @@ describe('OC-12 replay gate harness (synthetic)', () => {
     expect(report.onTargetPerRequest.top ?? 0).toBe(0);
   });
 
-  it('the novelty gate holds the auto-shutter at a pose an earlier still already shows', async () => {
-    // Still 2 is shot for the left with its mask out of the frame (a miss); the left is asked once more at the end (still 7)
-    // and the vendor stands exactly where still 2 was: the pose fills the request but is not new, so it must be pressed.
+  it('review I7: an earlier still that credited nothing never holds the auto-shutter at its pose', async () => {
+    // Still 2 is shot for the left with its mask out of the frame (a miss, no side credited); the left is asked once more at
+    // the end (still 7) and the vendor stands exactly where still 2 was: still 2 showed nothing, so the pose is new and fires.
     const unmasked = { ...still(2, -90, 10, 1.4, null), mask: false };
     const report = await replay(captureOf([
       still(0, 0, 15, 1.4, null), still(1, -45, 30, 1.4, null), unmasked, still(3, 180, 15, 1.4, answer('back')), still(4, 90, 10, 1.4, answer('right')),
       still(5, 0, 55, 1.2, answer('top')), still(6, 0, -20, 1.0, answer('front', 0.5)), still(7, -90, 10, 1.4, answer('left')),
     ]));
     expect(report.rows.map((r) => r.shotFor)).toEqual(['front', 'three_quarter', 'left', 'back', 'right', 'top', 'bottom', 'left']);
-    expect(report.noveltyBlocked).toEqual([7]);
-    expect(report.rows[7]!.fired).toBe('press');
+    expect(report.noveltyBlocked).toEqual([]);
+    expect(report.rows[7]!.fired).toBe('auto');
     expect(report.shotsPerRequest.left).toBe(2);
     expect(report.doneAt).toBe(7);
     expect(status(report)).toMatchObject({ asks: true, done: true, self: true });
