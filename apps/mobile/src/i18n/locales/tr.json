@@ -2679,12 +2679,23 @@
       "otherProduct": "Başka bir ürün (kanepe, masa…)",
       "turn": {
         "modes": { "both": "İkisi", "walk": "Etrafında dolaşacağım", "turn": "Ürünü çevireceğim" },
-        "actions": { "turn_left": "Ürünü sola çevir", "turn_right": "Ürünü sağa çevir", "show_back": "Ürünü bize arkasını dönecek kadar çevir", "show_front": "Ürünü önü bize bakacak kadar çevir" },
-        "lower": { "turn_left": "ürünü sola çevir", "turn_right": "ürünü sağa çevir", "show_back": "ürünü bize arkasını dönecek kadar çevir", "show_front": "ürünü önü bize bakacak kadar çevir" },
+        "actions": { "turn_left": "Ürünü çevir: önü senin soluna baksın", "turn_right": "Ürünü çevir: önü senin sağına baksın", "show_back": "Ürünü bize arkasını dönecek kadar çevir", "show_front": "Ürünü önü bize bakacak kadar çevir" },
+        "lower": { "turn_left": "ürünü çevir: önü senin soluna baksın", "turn_right": "ürünü çevir: önü senin sağına baksın", "show_back": "ürünü bize arkasını dönecek kadar çevir", "show_front": "ürünü önü bize bakacak kadar çevir" },
         "missing": { "front": "önü henüz yok", "right": "sağ yanı henüz yok", "back": "arkası henüz yok", "left": "sol yanı henüz yok" },
         "missingStart": { "front": "Önü henüz yok", "right": "Sağ yanı henüz yok", "back": "Arkası henüz yok", "left": "Sol yanı henüz yok" },
-        "turnLine": "{{action}}: {{reason}}",
-        "bothLine": "{{reason}}: etrafından dolaş ya da {{action}}"
+        "turnLine": "{{action}} ({{reason}})",
+        "reasonLine": "{{reason}}; {{action}}",
+        "bothLine": "{{reason}}; etrafından dolaş ya da {{action}}"
+      },
+      "ai": {
+        "looking": "Yapay zekâ bakıyor…",
+        "seen": "Gördüğüm: {{face}} (%{{percent}}) · Sırada: {{next}}",
+        "unsure": "Gördüğüm: emin değilim · Sırada: {{next}}",
+        "faces": { "front": "ön", "back": "arka", "left": "sol yan", "right": "sağ yan", "top": "üst" },
+        "next": { "front": "ön", "back": "arka", "left": "sol yan", "right": "sağ yan", "top": "üst", "bottom": "alt", "three_quarter": "sol ön çapraz", "part": "{{part}} yakın planı" },
+        "already": { "front": "Önü zaten var", "back": "Arkası zaten var", "left": "Sol yan zaten var", "right": "Sağ yan zaten var", "top": "Üstü zaten var" },
+        "repeat": "{{already}}; {{action}}",
+        "repeatBoth": "{{already}}; etrafından dolaş ya da {{action}}"
       },
       "dial": {
         "label": "Görülen yanlar: {{seen}}. Eksik: {{missing}}.",

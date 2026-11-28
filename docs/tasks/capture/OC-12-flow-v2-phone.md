@@ -698,3 +698,92 @@ Spec: OC-12-measured-skeleton.md §22.3. This section covers the native part (W1
 - **Scope.** Only applied alignments are logged. One that arrives while a still is being written is neither applied nor
   logged.
 - **Only compile-checked.** The call in `visionFinished`.
+
+## Wave 2 (phone)
+
+Spec: OC-12-measured-skeleton.md §22.5, items W2.2–W2.4. JS only: `guidedController.ts`, tr/en i18n and tests in
+`objectCaptureFaces.test.tsx` ("OC-12 §22.5 wave 2 (phone)"). The parser (`captureAi.ts`) is unchanged: the route still
+returns the computed `face`/`faceYawDeg`/`faceConfidence`.
+
+### W2.2 Whose left
+
+- **Words** (`objectCapture.guided.turn.actions` / `.lower`):
+  - tr: "Ürünü çevir: önü senin soluna baksın" (`turn_left`) and "Ürünü çevir: önü senin sağına baksın" (`turn_right`),
+    with lower-case forms "ürünü çevir: …";
+  - en: "Turn the product: front to your left" and "…: front to your right".
+- **Lines.** The words carry their own colon, so the lines around them changed:
+  - `turnLine` is now "{{action}} ({{reason}})": "Ürünü çevir: önü senin soluna baksın (sağ yanı henüz yok)";
+  - the new `reasonLine` "{{reason}}; {{action}}" covers a side asked that is not missing (it was a hard-coded colon);
+  - `bothLine` is "{{reason}}; etrafından dolaş ya da {{action}}".
+- **Which words (a deviation, for the owner).** The new words name an end state: where the front points. The §21.3 mapping
+  takes them from the guidance prompt (the camera should go right round the product → `turn_left`). That only names the
+  right end state while the camera is in the product's front half.
+  - Just after the back still (camera at 180°), the shortest way to the right side is "left". The old mapping then said
+    "önü senin sağına baksın", which by the contract shows the left side.
+  - So `turnAction(side, prompt)` picks the words from the side asked: right → `turn_left`, left → `turn_right`, back →
+    `show_back`, front, top and bottom → `show_front` (the top and the bottom are shot from above and below the front,
+    azimuth 0; the top is usually asked with the camera at a side, where the prompt's "right" would turn the right side to
+    the phone). Only without a side (the opening's three-quarter) does the prompt decide.
+  - From the front half this is the same as before. The test pins it: prompt right → `turn_left`, because the front to the
+    vendor's left shows the product's right side to the camera.
+- **For the owner: the opening's three-quarter.** Under the default "İkisi" on a v3 host it reads "Sol ön çapraz henüz
+  yok; etrafından dolaş ya da ürünü çevir: önü senin sağına baksın": a 90° end state for a 45° target. The words in the
+  spec cannot say "half way"; a test prints the line, the wording is the owner's call.
+
+### W2.3 A mind at work
+
+- While the guide call is out (`pendingGuide`, within GUIDE_WAIT_MS, unchanged at 4 s), the line is "Yapay zekâ bakıyor…" /
+  "The AI is looking…". It is sent from `startGuide` at once, and from every signal while the call is out.
+- An answer in time, not judged blurred, shows for `AI_SEEN_LINE_MS` (3 s):
+  - "Gördüğüm: sol yan (%85) · Sırada: ön" (en "I see: the left side (85%) · Next: the front");
+  - the face from the computed `face`, its percent from `faceConfidence`;
+  - "Sırada" from the request the answer led to (`ai.next`: a side, "oturak yakın planı" for a part);
+  - never the model's `reason`.
+- A face of `unknown`, or under AI_FACE_MIN_CONFIDENCE (0.6, the label rule), reads "Gördüğüm: emin değilim · Sırada: …".
+- **What wins.** A still being taken, a failed still, the measure lines and the size question come before the line. The
+  answer's line also gives way once the shutter holds for the next still. Neither line holds the shutter. A new still
+  clears the line.
+- A failed call, a time-out, a late answer, NO_MASK, the AI turned off and a blurred answer show nothing new. The rules and
+  the offline fallback are unchanged, and a late face still labels its still.
+
+### W2.4 This face is done
+
+- When the computed face (sure, ≥ 0.6) is one the other stills already show (the coverage without this still), the
+  answer's line is "Sol yan zaten var; ürünü çevir: önü senin soluna baksın". That is the face, then the words that bring
+  the next missing side (`turnAction` of the request).
+- **Per mode:**
+  - "İkisi": "…; etrafından dolaş ya da ürünü çevir: …".
+  - Walk mode, or a host that does not track the turn: the walk words from the face's side round to the one asked
+    ("Önü zaten var; sağa doğru yürü").
+  - The request is not a missing horizontal side (the top, the bottom, a part, or nothing horizontal missing): the face
+    only ("Önü zaten var").
+- **Not a repeat when asked.** A still asked for that very side (one more view for the size) shows the W2.3 line, not
+  "zaten var". This guard has no test of its own.
+- **The spec's example, two differences.**
+  - Direction: "Sol yan zaten var; önü senin sağına baksın" contradicts W2.1: front to the right shows the left side
+    again. With the left covered and the right missing the line is "…; ürünü çevir: önü senin soluna baksın".
+  - Prefix: the line keeps W2.2's full words ("ürünü çevir: …"); the example drops "ürünü çevir:".
+  - The example is not in a test.
+
+### Tests
+
+- The tests are in `objectCaptureFaces.test.tsx`, "OC-12 §22.5 wave 2 (phone)":
+  - W2.2: the words in tr/en; the pinned mapping; the right side from the front and from the back (the deviation); the top
+    from a side (turn, "İkisi"); the three-quarter line for the owner; the left side, "İkisi" and `reasonLine`.
+  - W2.3: the line while the call is out (tr/en, the shutter waits, nothing new at the time-out); failed and late calls; the
+    answer's line, then the guidance; unknown and under 0.6; a blurred answer.
+  - W2.4: turn mode (left again → right next; front again; back next); nothing horizontal missing; "İkisi"; walk mode, with
+    its guidance unchanged after the line; the keys in both languages.
+- **Changed on purpose:**
+  - `objectCaptureFaces` "§21.3 … prompts per mode" (turn, both) and "turn mode: the back by what faces the phone": the
+    new words and brackets.
+  - `objectCaptureGuided` "guide: the AI's next request is taken when it answers within 4 s": the answer's line shows,
+    then the hold line.
+
+### Gaps
+
+- The new lines log no `prompt` line. The native whitelist (`ProductDepthDiagnostics.swift` `prompts`) would drop a line
+  with an unknown key. The `ai` line already records the answer. If wanted, the native side can add `ai_looking`,
+  `ai_seen` and `ai_repeat`.
+- 3 s for the answer's line and the hold rule are assumptions. The owner's device test should say whether the line stays
+  long enough to read.

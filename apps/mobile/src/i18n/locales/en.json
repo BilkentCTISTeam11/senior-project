@@ -2687,12 +2687,23 @@
       "otherProduct": "Another product (sofa, table…)",
       "turn": {
         "modes": { "both": "Both", "walk": "I'll walk around it", "turn": "I'll turn the product" },
-        "actions": { "turn_left": "Turn the product to the left", "turn_right": "Turn the product to the right", "show_back": "Turn the product until its back faces us", "show_front": "Turn the product until its front faces us" },
-        "lower": { "turn_left": "turn the product to the left", "turn_right": "turn the product to the right", "show_back": "turn the product until its back faces us", "show_front": "turn the product until its front faces us" },
+        "actions": { "turn_left": "Turn the product: front to your left", "turn_right": "Turn the product: front to your right", "show_back": "Turn the product until its back faces us", "show_front": "Turn the product until its front faces us" },
+        "lower": { "turn_left": "turn the product: front to your left", "turn_right": "turn the product: front to your right", "show_back": "turn the product until its back faces us", "show_front": "turn the product until its front faces us" },
         "missing": { "front": "its front is not in yet", "right": "its right side is not in yet", "back": "its back is not in yet", "left": "its left side is not in yet" },
         "missingStart": { "front": "Front not in yet", "right": "Right side not in yet", "back": "Back not in yet", "left": "Left side not in yet" },
-        "turnLine": "{{action}}: {{reason}}",
-        "bothLine": "{{reason}}: walk around it or {{action}}"
+        "turnLine": "{{action}} ({{reason}})",
+        "reasonLine": "{{reason}}; {{action}}",
+        "bothLine": "{{reason}}; walk around it or {{action}}"
+      },
+      "ai": {
+        "looking": "The AI is looking…",
+        "seen": "I see: {{face}} ({{percent}}%) · Next: {{next}}",
+        "unsure": "I see: not sure · Next: {{next}}",
+        "faces": { "front": "the front", "back": "the back", "left": "the left side", "right": "the right side", "top": "the top" },
+        "next": { "front": "the front", "back": "the back", "left": "the left side", "right": "the right side", "top": "the top", "bottom": "the bottom", "three_quarter": "the front-left corner", "part": "a close-up of the {{part}}" },
+        "already": { "front": "Front already in", "back": "Back already in", "left": "Left side already in", "right": "Right side already in", "top": "Top already in" },
+        "repeat": "{{already}}; {{action}}",
+        "repeatBoth": "{{already}}; walk around it or {{action}}"
       },
       "dial": {
         "label": "Sides seen: {{seen}}. Missing: {{missing}}.",

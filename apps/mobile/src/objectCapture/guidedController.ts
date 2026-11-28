@@ -2,7 +2,7 @@ import {
   aiReasonForLog, aiTurnedOff, captureAiErrorCode, type AiFace, type AiImage, type AiTemplate, type CaptureAiReply, type GuideAnswer, type RecogniseAnswer,
 } from './captureAi';
 import {
-  coverage, HORIZONTAL_SIDES, nextRequest, notShotTargetsOf, poseFromPosition, poseFromTransform, requestStep, sameRequest, stillCounts, stillLabel,
+  AI_FACE_MIN_CONFIDENCE, coverage, HORIZONTAL_SIDES, nextRequest, notShotTargetsOf, poseFromPosition, poseFromTransform, requestStep, sameRequest, stillCounts, stillLabel,
   type Coverage, type CoverageRequest, type CoverageStill, type StillLabel,
 } from './coverage';
 import {
@@ -14,7 +14,7 @@ import {
 } from './guidance';
 import { failureFacts } from './xhrPost';
 import type { DialSide, DialState, DiagnosticsValue, GuidedAction, GuidedActionDetail, GuidedChoice, GuidedStill, StillTurn } from './guidedCapture';
-import { templateRoles, type ShotStep } from './shotPlan';
+import { angleDelta, templateRoles, type ShotStep } from './shotPlan';
 
 /**
  * OC-12 §20 (capture flow v2, docs/tasks/capture/OC-12-measured-skeleton.md §20.1-20.2): the JS side of a live guided
@@ -38,6 +38,12 @@ import { templateRoles, type ShotStep } from './shotPlan';
  *    the turn tracked (the host's floor-plane ICP) the locked box turns with the product, so the poses are in the product's
  *    frame; the direction prompts then say which way to turn the product (or either, for "İkisi").
  * 8. The dial of the five sides goes with every line.
+ * OC-12 §22.5 (wave 2):
+ * 9. The turn words name where the product's front should point ("Ürünü çevir: önü senin soluna baksın"), chosen by the
+ *    side asked (`turnAction`).
+ * 10. While a guidance call is out the line says the AI is looking; an answer in time shows, for AI_SEEN_LINE_MS, what it
+ *    saw and what comes next in closed words (never the model's reason), or, for a face other stills already show, that
+ *    the face is done and the turn (or walk) to the next missing side.
  * Its effects are injected, so it is tested without the native host or the network.
  */
 export type GuidedControllerDeps = {
@@ -143,6 +149,33 @@ export const BLURRED_LINE_MS = 3000;
 export const GUIDE_WAIT_MS = 4000;
 /** After this many guidance calls in a row without an answer, the capture stops calling (offline). */
 export const MAX_GUIDE_FAILURES = 2;
+/** OC-12 §22.5 W2.3: the line on what the AI saw (or W2.4, that the face is done) stays this long after its answer (ms). */
+export const AI_SEEN_LINE_MS = 3000;
+
+type HorizontalSide = (typeof HORIZONTAL_SIDES)[number];
+const SIDE_AZIMUTH: Readonly<Record<HorizontalSide, number>> = { front: 0, right: 90, back: 180, left: -90 };
+const isHorizontal = (side: string | null): side is HorizontalSide => side !== null && (HORIZONTAL_SIDES as readonly string[]).includes(side);
+
+/** The turn words' keys (`objectCapture.guided.turn.actions` / `.lower`). */
+export type TurnAction = 'turn_left' | 'turn_right' | 'show_back' | 'show_front';
+
+/**
+ * OC-12 §22.5 W2.2: the turn that brings a side to the phone. The words name where the product's front should point,
+ * seen by the vendor behind the phone ("önü senin soluna baksın"), so they follow from the side asked, not from where the
+ * camera stands now. The contract names a side as a person in front of the product facing it does: with its front to the
+ * vendor's left the product shows its right side to the camera, so the right side is `turn_left` and the left side
+ * `turn_right`; the back and the front are named by what faces the phone, and so are the top and the bottom (shot from
+ * above and below the front, azimuth 0). Seen from the front half this is the §21.3 mapping (the camera should go right
+ * round the product: `turn_left`); from the back half the prompt's direction would name the wrong end state. Without a
+ * side (the opening's three-quarter, at -45°) the prompt's direction decides.
+ */
+export function turnAction(side: string | null, prompt: 'left' | 'right'): TurnAction {
+  if (side === 'back') return 'show_back';
+  if (side === 'front' || side === 'top' || side === 'bottom') return 'show_front';
+  if (side === 'right') return 'turn_left';
+  if (side === 'left') return 'turn_right';
+  return prompt === 'right' ? 'turn_left' : 'turn_right';
+}
 
 const OPENING: readonly CoverageRequest[] = [{ side: 'front' }, { opening: 'three_quarter' }];
 
@@ -232,6 +265,8 @@ export class GuidedController {
   private readonly decided = new Map<number, FrameLabel>();
   /** The AI calls in flight, so the screen can wait for their labels before the request (`settled`). */
   private readonly inFlight = new Set<Promise<unknown>>();
+  /** OC-12 §22.5 W2.3/W2.4: the line on the last guidance answer and until when it shows. */
+  private aiLine: { text: string; until: number } | null = null;
 
   constructor(private readonly start: GuidedStart, private readonly deps: GuidedControllerDeps) {
     this.templateId = start.templateId;
@@ -307,8 +342,10 @@ export class GuidedController {
     return JSON.stringify([cov.sidesSeen, cov.missingSides, cov.partsSeen]);
   }
 
-  get coverage(): Coverage {
-    return coverage(this.stills, { againstWall: this.start.againstWall, bottomVisible: this.start.bottomVisible, sizeConfirmed: this.sizeConfirmed,
+  get coverage(): Coverage { return this.coverageOf(this.stills); }
+
+  private coverageOf(stills: readonly Still[]): Coverage {
+    return coverage(stills, { againstWall: this.start.againstWall, bottomVisible: this.start.bottomVisible, sizeConfirmed: this.sizeConfirmed,
       templateId: this.templateConfirmed ? this.templateId : null, parts: this.templateConfirmed ? this.parts : [], skippedSides: this.skippedSides,
       skippedParts: this.skippedParts, aiOff: this.aiOff, aiPending: this.pendingGuide?.still.index ?? null });
   }
@@ -363,13 +400,14 @@ export class GuidedController {
     if (this.turnModeValue === 'walk' || !this.signals?.turnMode || (prompt !== 'left' && prompt !== 'right') || step.role !== 'view') return null;
     const { t } = this.deps;
     const side = 'side' in this.request ? this.request.side : null;
-    const horizontal = side && (HORIZONTAL_SIDES as readonly string[]).includes(side) ? side : null;
-    // The camera should go right round the product: the product turns left (its front goes to the vendor's left).
-    const action = horizontal === 'back' ? 'show_back' : horizontal === 'front' ? 'show_front' : prompt === 'right' ? 'turn_left' : 'turn_right';
+    const horizontal = isHorizontal(side) ? side : null;
+    // §22.5 W2.2: the words say where the front should point, so the side asked chooses them (turnAction).
+    const action = turnAction(side, prompt);
     const missing = horizontal !== null && this.coverage.missingSides.includes(horizontal) && !this.retake;
     if (this.turnModeValue === 'turn') {
+      // The action words hold a colon of their own: the reason goes in brackets, or first with a semicolon.
       return missing ? t('objectCapture.guided.turn.turnLine', { action: t(`objectCapture.guided.turn.actions.${action}`), reason: t(`objectCapture.guided.turn.missing.${horizontal}`) })
-        : `${this.why(step).line}: ${t(`objectCapture.guided.turn.lower.${action}`)}`;
+        : t('objectCapture.guided.turn.reasonLine', { reason: this.why(step).line, action: t(`objectCapture.guided.turn.lower.${action}`) });
     }
     const reason = missing ? t(`objectCapture.guided.turn.missingStart.${horizontal}`) : this.why(step).line;
     return t('objectCapture.guided.turn.bothLine', { reason, action: t(`objectCapture.guided.turn.lower.${action}`) });
@@ -542,6 +580,9 @@ export class GuidedController {
       return;
     }
     const prompt = promptFor(guidance, this.state);
+    // §22.5 W2.3/W2.4: the AI's own lines (no new prompt key for the diagnostics: the native list would drop the line).
+    const aiText = this.aiText(now, prompt, waiting);
+    if (aiText !== null) { this.send(aiText); return; }
     let shown: PromptKey | 'press_shutter' | 'blurred' | 'shoot_here' = this.autoDisarmed && prompt === 'hold' && guidance.ready ? 'press_shutter' : prompt;
     // Device test 2: past 20 s the target is shot from where the camera is.
     if (fallback && (shown === 'hold' || shown === 'press_shutter')) shown = 'shoot_here';
@@ -764,6 +805,8 @@ export class GuidedController {
 
   private stored(value: Partial<GuidedStill> | null, step: ShotStep, request: CoverageRequest): void {
     const result = value ?? {};
+    // §22.5 W2.3: the last answer's line is about the last still; a new one replaces it.
+    this.aiLine = null;
     const transform = Array.isArray(result.transform) && result.transform.length === 16 ? result.transform : null;
     const turn = result.turn ?? null;
     const posed = this.stillBox(turn);
@@ -932,6 +975,8 @@ export class GuidedController {
     this.pendingGuide = pending;
     // The rules' next request stands until the AI answers in time; the end waits for the answer (advance).
     this.advance(still);
+    // §22.5 W2.3: the vendor sees that the AI is looking (also before the next signals).
+    if (this.phaseValue === 'shooting' && this.state.phase !== 'capturing') this.send(this.deps.t('objectCapture.guided.ai.looking'));
     const cov = this.coverage;
     void this.track(aiImage!(still.index)
       .then((image) => guideAi!(image, { sidesSeen: cov.sidesSeen, partsSeen: cov.partsSeen }, this.parts, this.answer?.product ?? null)))
@@ -950,7 +995,15 @@ export class GuidedController {
         if (this.deps.now() > pending.until) { this.advance(still); return; }
         still.ai = { blurred: reply.answer.blurred, partsSeen: reply.answer.partsSeen };
         if (reply.answer.blurred) this.blurredUntil = this.deps.now() + BLURRED_LINE_MS;
+        // §22.5 W2.4: the sides the other stills show, before this still's answer counts.
+        const others = this.coverageOf(this.stills.filter((s) => s !== still)).sidesSeen;
         this.advance(still, reply.answer.blurred ? request : this.aiNext(reply.answer));
+        // §22.5 W2.3: an answer in time (not blurred: that line stands) says what it saw and what comes next.
+        if (!reply.answer.blurred && this.phaseValue === 'shooting') {
+          const text = this.answerLine(reply.answer, others, still.request ?? null);
+          this.aiLine = { text, until: this.deps.now() + AI_SEEN_LINE_MS };
+          if (this.state.phase !== 'capturing') this.send(text);
+        }
       }, (error: unknown) => {
         this.logAi('guide', started, null, error);
         // The host refusing a still without a mask (NO_MASK) is no failure of the AI.
@@ -961,6 +1014,61 @@ export class GuidedController {
         // No answer: the rules decide now (and may end the capture).
         if (this.phaseValue === 'shooting') this.advance(still);
       });
+  }
+
+  /**
+   * §22.5 W2.3/W2.4: the line the AI's state shows instead of the guidance, or null: "Yapay zekâ bakıyor…" while a call is
+   * out, then the answer's line for AI_SEEN_LINE_MS. A still being taken, a failed still (before), the measure lines and
+   * the size question come first; the answer's line also gives way once the shutter holds for the next still ("kıpırdama").
+   * Neither holds the shutter.
+   */
+  private aiText(now: number, prompt: PromptKey, waiting: boolean): string | null {
+    if (this.state.phase === 'capturing' || prompt === 'measure' || prompt === 'size_check') return null;
+    if (waiting) return this.deps.t('objectCapture.guided.ai.looking');
+    if (this.aiLine && now < this.aiLine.until && this.state.phase !== 'holding') return this.aiLine.text;
+    this.aiLine = null;
+    return null;
+  }
+
+  /**
+   * §22.5 W2.3: "Gördüğüm: sol yan (%85) · Sırada: sağ yan" from the computed face (sure enough to be the still's label,
+   * else "emin değilim") and the request the answer led to; never the model's reason. W2.4: a face the other stills
+   * already show says so, then how to bring the next missing side; not when the still was asked for that side (one more
+   * view for the size, a retake): then the vendor did as asked.
+   */
+  private answerLine(answer: GuideAnswer, others: readonly ProductCaptureSide[], asked: CoverageRequest | null): string {
+    const { t } = this.deps;
+    const sure = answer.face !== 'unknown' && answer.faceConfidence >= AI_FACE_MIN_CONFIDENCE;
+    const askedFor = asked !== null && 'side' in asked && asked.side === answer.face;
+    if (sure && !askedFor && others.includes(answer.face as ProductCaptureSide)) return this.repeatLine(answer.face as Exclude<AiFace, 'unknown'>);
+    const request = this.request;
+    const next = 'side' in request ? t(`objectCapture.guided.ai.next.${request.side}`)
+      : 'part' in request ? t('objectCapture.guided.ai.next.part', { part: t(`objectCapture.guided.roles.${request.part}`) })
+        : t('objectCapture.guided.ai.next.three_quarter');
+    return sure ? t('objectCapture.guided.ai.seen', { face: t(`objectCapture.guided.ai.faces.${answer.face}`), percent: Math.round(answer.faceConfidence * 100), next })
+      : t('objectCapture.guided.ai.unsure', { next });
+  }
+
+  /**
+   * §22.5 W2.4: "Sol yan zaten var; ürünü çevir: önü senin soluna baksın". The turn (W2.2's words, `turnAction`) when the
+   * turn is tracked ("İkisi": walk round or turn); walking, the walk direction from the face to the side. Only the face
+   * when the request is not a missing horizontal side (nothing horizontal is missing, or the top, the bottom or a part).
+   */
+  private repeatLine(face: Exclude<AiFace, 'unknown'>): string {
+    const { t } = this.deps;
+    const already = t(`objectCapture.guided.ai.already.${face}`);
+    const side = 'side' in this.request ? this.request.side : null;
+    if (!isHorizontal(side) || !this.coverage.missingSides.includes(side)) return already;
+    if (this.turnModeValue !== 'walk' && this.signals?.turnMode) {
+      const action = t(`objectCapture.guided.turn.lower.${turnAction(side, 'right')}`);
+      return t(this.turnModeValue === 'turn' ? 'objectCapture.guided.ai.repeat' : 'objectCapture.guided.ai.repeatBoth', { already, action });
+    }
+    // Walking: from the face's side round to the one asked (the top: from where the camera stands).
+    const from = isHorizontal(face) ? SIDE_AZIMUTH[face] : (this.signals?.pose?.azimuth ?? null);
+    if (from === null || !Number.isFinite(from)) return already;
+    const delta = angleDelta(SIDE_AZIMUTH[side], from);
+    if (Math.abs(delta) < 1) return already;
+    return t('objectCapture.guided.ai.repeat', { already, action: t(`objectCapture.guided.prompts.${delta > 0 ? 'right' : 'left'}`) });
   }
 
   /** The guidance answer's time ran out: it no longer holds the shutter or the end, and the rules decide. */

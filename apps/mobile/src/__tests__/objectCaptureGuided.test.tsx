@@ -310,6 +310,9 @@ describe('GuidedController (§20: the adaptive loop)', () => {
     answer(guided({ partsSeen: ['arm', 'seat'], next: { side: 'top' } }));
     await flush();
     expect(controller.currentRequest).toEqual({ side: 'top' });
+    // OC-12 §22.5 W2.3: the answer says what the AI saw (a neutral face here) and what comes next, for AI_SEEN_LINE_MS; it
+    // gives way as soon as the shutter holds for the next still (the phone is at the top already).
+    expect(lastLine()[0]).toBe('Gördüğüm: emin değilim · Sırada: üst');
     controller.onSignals(POSES.top);
     expect(lastLine()[0]).toBe('Üst görünmedi: kıpırdama');
     expect(controller.coverage.partsSeen).toEqual(['seat', 'arm']);
