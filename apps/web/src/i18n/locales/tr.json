@@ -5313,6 +5313,7 @@
           "hintAll": "Seçtiğin düzen her bölümün her sütununa uygulanır.",
           "needsBox": "Üst dolap gerekir",
           "addBox": "Üst dolap ekle",
+          "addBoxBadge": "+ Üst dolap",
           "addBoxLong": "Üst dolabı ekle ve düzeni uygula",
           "hintOne": "Seçtiğin düzen bu bölümün her sütununa uygulanır."
         },

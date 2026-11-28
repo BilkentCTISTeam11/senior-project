@@ -88,7 +88,7 @@ export function StorageEditorPresets({
                 onClick={needsBox ? (cardIsAdd ? () => onApplyWithBox(preset) : undefined) : () => onApply(preset)}
                 className={cn(
                   'flex min-h-11 flex-col items-center rounded-2xl border-2 bg-white text-center',
-                  cardIsAdd ? 'border-emerald-500' : 'border-ink-200',
+                  'border-ink-200',
                   compact ? 'w-[84px] gap-0.5 p-1.5' : 'w-[104px] gap-1 p-2',
                   needsBox && !cardIsAdd ? 'cursor-not-allowed opacity-60' : cn('hover:bg-ink-50', PRESS),
                 )}
@@ -98,8 +98,8 @@ export function StorageEditorPresets({
                 </span>
                 <span className="text-xs font-semibold text-ink-950">{name}</span>
                 {needsBox && (
-                  <span className={cn('text-[11px] leading-tight', cardIsAdd ? 'font-semibold text-emerald-700' : 'text-ink-700')} data-testid={`storage-editor-preset-needs-${preset}`}>
-                    {t(cardIsAdd ? 'editor.storage.interior.presets.addBox' : 'editor.storage.interior.presets.needsBox')}
+                  <span className={cn('leading-tight text-ink-700', cardIsAdd ? 'text-[10px]' : 'text-[11px]')} data-testid={`storage-editor-preset-needs-${preset}`}>
+                    {t(cardIsAdd ? 'editor.storage.interior.presets.addBoxBadge' : 'editor.storage.interior.presets.needsBox')}
                   </span>
                 )}
               </button>

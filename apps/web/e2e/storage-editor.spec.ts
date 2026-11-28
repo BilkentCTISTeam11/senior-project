@@ -297,7 +297,7 @@ test('09m3/09m4: the new names (Yatay böl, Dikey böl, Kapaksız, Çerçeveli),
       expect(box.y).toBeGreaterThanOrEqual(elevation.y + elevation.height - 1);
       expect(box.y + box.height).toBeLessThanOrEqual(footerTop + 1);
     }
-    await expect(sheet.getByTestId('storage-editor-preset-needs-longHang')).toHaveText('Üst dolap ekle');
+    await expect(sheet.getByTestId('storage-editor-preset-needs-longHang')).toHaveText('+ Üst dolap');
   } else {
     await card.scrollIntoViewIfNeeded();
     await expect(card).toHaveAttribute('aria-disabled', 'true');
