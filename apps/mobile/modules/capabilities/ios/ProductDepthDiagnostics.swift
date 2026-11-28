@@ -52,7 +52,9 @@ enum ProductDiagnosticsVocabulary {
                                     // Device test 2: the skeleton and submit requests after the capture (JS).
                                     "request",
                                     // OC-12 §21: the start choice (native) and a still's face label (JS).
-                                    "turnMode", "label"]
+                                    "turnMode", "label",
+                                    // OC-12 §22.3: the one request's append (W1.1) and the live turn alignments (W1.7), native.
+                                    "append", "turnLive"]
   /// The prompt keys of apps/mobile/src/objectCapture/guidance.ts (`PROMPT_KEYS`) and guidedController.ts's own (the
   /// plan's end, the failed still, the shutter asked for after it). A key not listed here drops the JS line.
   static let prompts: Set<String> = ["tracking", "slow_down", "more_light", "find_floor", "pick_product", "find_product", "size_check",
@@ -125,6 +127,10 @@ enum ProductDiagnosticsVocabulary {
     "parts": .list(roles), "confidence": .number, "aiReason": .detail, "face": .word(faces), "faceConfidence": .number,
     "faceYaw": .number, "faces": .sequence(faces), "faceConfidences": .numbers, "frame": .number,
     "labelSource": .word(["ai", "phone", "unknown"]),
+    // OC-12 §22.3 (W1.7): a live turn alignment (`turnLive`, with `yaw` in DEGREES there; the lock line's `yaw` is
+    // radians): whether it was accepted or ambiguous, the inlier and outline shares, the iterations and the shift on the
+    // floor in metres ("x,z").
+    "accepted": .flag, "ambiguous": .flag, "inliers": .number, "outline": .number, "iterations": .number, "shift": .numbers,
   ]
   static let jsEvents: Set<String> = ["prompt", "stillFailed", "ai", "request", "label"]
   static let jsKeys: Set<String> = ["prompt", "shutter", "step", "code", "kind", "ok", "ms", "usd", "template", "status", "detail",
@@ -327,4 +333,11 @@ final class ProductDepthDiagnostics: @unchecked Sendable {
       try? handle.write(contentsOf: data)
     }
   }
+}
+
+/// OC-12 §22.3 (W1.1): the `append` line of the one request's `prepareProductDepthAppend`: `ok`, and the store's code when
+/// it refused (NOT_FOUND without a manifest or the kept world map, BUSY while a host writes, ...).
+func productDepthAppendFields(code: String?) -> [String: Any] {
+  guard let code else { return ["ok": true] }
+  return ["ok": false, "code": code]
 }

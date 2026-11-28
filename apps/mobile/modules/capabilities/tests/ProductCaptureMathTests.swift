@@ -618,6 +618,109 @@ do {
   check(false, "append test threw \(error)")
 }
 
+// OC-12 §22.3 (W1.1, device test 4): a capture finished in one go writes the world map fetched at the finish (no map is
+// seeded beforehand), so its one request can append a still; the append draft (`box: null`) of a rich manifest (a confirmed
+// box, the typed and confirmed size, "turn" stills) resumes, stays an append draft when paused, and the map never leaves
+// the phone and goes with the capture.
+do {
+  let tmp = ProcessInfo.processInfo.environment["TMPDIR"] ?? ""
+  check(!tmp.isEmpty, "TMPDIR is required for the W1.1 check (run it through run-host-tests.sh)")
+  let root = URL(fileURLWithPath: tmp, isDirectory: true).appendingPathComponent("product-w11-\(UUID().uuidString)", isDirectory: true)
+  defer { try? FileManager.default.removeItem(at: root) }
+  let store = ProductDepthCaptureStore(root: root)
+  let owner = "vendor-user-1", id = "4b5c7a2e-3f41-4d6b-9a8e-1c2d3e4f5a6b", bare = "5b5c7a2e-3f41-4d6b-9a8e-1c2d3e4f5a6b"
+  let options: [String: Any] = ["templateId": "four_leg_chair", "againstWall": false, "bottomVisible": false,
+                                "declared": ["width": 0.45, "depth": 0.5, "height": 0.9], "materialHints": ["seat": "deri"],
+                                "declaredUnseen": ["bottom"], "templateConfirmed": true, "sizeConfirmed": true, "captureMode": "turn"]
+  guard var header = ProductCaptureHeader.fromOptions(options, captureId: id, createdAt: Date(timeIntervalSince1970: 0), deviceModel: "iPhone15,3")
+  else { fatalError("FAIL: W1.1 header") }
+  header.box = ProductCaptureBox(centre: [0.1, 0.45, -1.2], size: ProductCaptureSize(width: 0.45, depth: 0.5, height: 0.9), yaw: 0.3, floorY: 0)
+  header.boxSource = "confirmed"
+  let pose: [Double] = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+  func turned(_ index: Int, _ yaw: Double?) -> [String: Any] {
+    var record = ProductCaptureFrameRecord(index: index, segment: 0, role: "view", target: index == 0 ? "front" : "manual", part: nil, imageWidth: 8,
+      imageHeight: 6, highResolution: true,
+      depth: ProductCaptureDepthRecord(width: 2, height: 2, intrinsics: [1, 1, 1, 1], transform: pose, timestamp: Double(index), hasConfidence: false),
+      maskWidth: nil, maskHeight: nil, intrinsics: [1, 1, 1, 1], transform: pose, light: nil, exposure: nil, sharpness: 1, timestamp: Double(index), auto: true)
+    record.turnEpoch = 0
+    if let yaw { record.productYaw = yaw; record.productShift = [0, 0] } else { record.turnUnresolved = true }
+    check(record.isValid, "W1.1 frame \(index) valid: \(record.invalidReason ?? "")")
+    return record.json
+  }
+  let frames = [turned(0, 0), turned(1, 1.57), turned(2, nil)]
+  guard let manifest = productCaptureManifest(header, frames: frames) else { fatalError("FAIL: W1.1 manifest") }
+  check((manifest["box"] as? [String: Any])?["source"] as? String == "confirmed", "the manifest's box is the confirmed one")
+  // The finish, as `settle()` does it: the map fetched at the finish, then the manifest; nothing seeded the map before.
+  let folder = try store.create(owner, captureId: id)
+  for i in 0..<3 { try ProductDepthCaptureStore.writeFrame(in: folder, index: i, jpeg: Data([UInt8(i)]), depth: [1, 1, 1, 1], confidence: nil, mask: nil) }
+  guard let draftNow = productCaptureDraft(header, frames: frames, segments: 1) else { fatalError("FAIL: W1.1 draft") }
+  try ProductDepthCaptureStore.writeDraft(in: folder, draftNow)
+  check(ProductDepthCaptureStore.readWorldMap(in: folder) == nil, "no map before the finish")
+  try ProductDepthCaptureStore.writeFinished(in: folder, manifest: manifest, worldMap: Data([5, 4, 3]))
+  store.release(folder, discard: false)
+  check(ProductDepthCaptureStore.readWorldMap(in: folder) == Data([5, 4, 3]), "the finish wrote the fetched map")
+  check(!ProductDepthCaptureStore.hasDraft(in: folder), "the finish removed the draft")
+  // The append (the one request) then works, and its draft (`box: null`) resumes with everything the manifest held.
+  let draft = try store.prepareAppend(owner, captureId: id)
+  check(draft["box"] is NSNull && draft["append"] as? Bool == true, "append draft: no box, append")
+  let reopened = try store.reopen(owner, captureId: id)
+  guard let resumed = productCaptureResume(reopened.draft) else { fatalError("FAIL: the append draft does not resume") }
+  check(resumed.header.append && resumed.header.sizeConfirmed && resumed.header.templateConfirmed && resumed.header.captureMode == "turn"
+        && resumed.header.declared == ProductCaptureSize(width: 0.45, depth: 0.5, height: 0.9) && resumed.header.box == nil
+        && resumed.header.materialHints == ["seat": "deri"] && resumed.frames.count == 3 && resumed.segments == 1, "append resume \(resumed.header)")
+  check(resumed.frames[1]["productYaw"] as? Double == 1.57 && resumed.frames[2]["turnUnresolved"] as? Bool == true, "turn fields kept")
+  // The append session pauses after a still: its rewritten draft is still an append draft, so it reopens (the manifest exists).
+  guard let paused = productCaptureDraft(resumed.header, frames: resumed.frames + [turned(3, 0.4)], segments: resumed.segments + 1)
+  else { fatalError("FAIL: paused append draft") }
+  check(paused["append"] as? Bool == true, "a paused append session's draft keeps append")
+  try ProductDepthCaptureStore.writeDraft(in: reopened.folder, paused)
+  store.release(reopened.folder, discard: false)
+  let again = try store.reopen(owner, captureId: id)
+  check(productCaptureResume(again.draft)?.frames.count == 4, "the paused append reopens with its new still")
+  store.release(again.folder, discard: false)
+  // A plain draft (no append) never carries the key.
+  var plain = resumed.header; plain.append = false
+  check(productCaptureDraft(plain, frames: resumed.frames, segments: 1)?["append"] == nil, "a plain draft has no append key")
+  // Privacy (CLO): the map never leaves the phone: never in the skeleton route's files.
+  let names = try store.listFiles(owner, captureId: id).map { $0["name"]! }
+  check(!names.contains("world.map") && names == ["000.depth", "001.depth", "002.depth"], "listed \(names)")
+  // Without a map at the finish the capture still finishes; it only cannot append (NOT_FOUND).
+  let bareFolder = try store.create(owner, captureId: bare)
+  try ProductDepthCaptureStore.writeFrame(in: bareFolder, index: 0, jpeg: Data([1]), depth: [1, 1, 1, 1], confidence: nil, mask: nil)
+  try ProductDepthCaptureStore.writeFinished(in: bareFolder, manifest: manifest.merging(["captureId": bare]) { $1 }, worldMap: nil)
+  store.release(bareFolder, discard: false)
+  check(try store.list(owner).contains { $0["captureId"] as? String == bare && $0["status"] as? String == "finished" }, "finished without a map")
+  do { _ = try store.prepareAppend(owner, captureId: bare); check(false, "appended without a map") }
+  catch { check((error as? ProductDepthStoreError)?.code == "NOT_FOUND", "no map: NOT_FOUND \(error)") }
+  // BUSY while a host writes (the code JS shows).
+  let busy = try store.reopen(owner, captureId: id)
+  do { _ = try store.prepareAppend(owner, captureId: id); check(false, "appended while a host writes") }
+  catch { check((error as? ProductDepthStoreError)?.code == "BUSY", "busy: \(error)") }
+  store.release(busy.folder, discard: false)
+  // The diagnostics line of each outcome: `{event: "append", ok, code?}`.
+  let at = Date(timeIntervalSince1970: 1_795_000_000)
+  let okLine = productDiagnosticsLine(event: "append", fields: productDepthAppendFields(code: nil), at: at) ?? ""
+  let refused = productDiagnosticsLine(event: "append", fields: productDepthAppendFields(code: "NOT_FOUND"), at: at) ?? ""
+  check(okLine == "{\"event\":\"append\",\"ok\":true,\"t\":\"2026-11-18T11:06:40.000Z\"}", "ok line \(okLine)")
+  check(refused == "{\"code\":\"NOT_FOUND\",\"event\":\"append\",\"ok\":false,\"t\":\"2026-11-18T11:06:40.000Z\"}", "refused line \(refused)")
+  // The map goes with the capture's delete...
+  try store.delete(owner, captureId: id)
+  check(!FileManager.default.fileExists(atPath: folder.appendingPathComponent("world.map").path) && !FileManager.default.fileExists(atPath: folder.path),
+        "delete removes the map with the capture")
+  // ...and with the 14-day prune (a finished capture with a map, 15 days on).
+  let pruned = "6b5c7a2e-3f41-4d6b-9a8e-1c2d3e4f5a6b"
+  let prunedFolder = try store.create(owner, captureId: pruned)
+  try ProductDepthCaptureStore.writeFinished(in: prunedFolder, manifest: manifest.merging(["captureId": pruned]) { $1 }, worldMap: Data([1]))
+  store.release(prunedFolder, discard: false)
+  store.prune(now: Date())
+  check(FileManager.default.fileExists(atPath: prunedFolder.appendingPathComponent("world.map").path), "kept within 14 days")
+  store.prune(now: Date().addingTimeInterval(15 * 24 * 60 * 60))
+  check(!FileManager.default.fileExists(atPath: prunedFolder.appendingPathComponent("world.map").path)
+        && !FileManager.default.fileExists(atPath: prunedFolder.path), "the prune removes the map with the capture")
+} catch {
+  check(false, "W1.1 test threw \(error)")
+}
+
 // MARK: - §19 the diagnostics lines (only whitelisted keys and closed values)
 
 do {
@@ -716,38 +819,162 @@ do {
         "14 characters shrink")
 }
 
+// MARK: - OC-12 §22.3 (W1.6) the width from the widest band
+
+do {
+  // Device test 4: a dining chair whose dense, narrow backrest (33-38 cm, most of the points) trimmed the pooled 2nd-98th
+  // percentile width to 38.8 cm under its 45 cm seat front edge. Product frame (x right, z front, y up above the floor):
+  // the backrest's front face at z = -0.20 from 0.50 to 0.90 m, 0.38 m wide at the bottom to 0.33 m at the top (5 mm grid);
+  // the seat's front edge band, 0.45 m wide at z = +0.225, 0.41-0.44 m (5 mm grid, mid-band), with its two side edges
+  // (1 cm steps); four thin legs (2 cm) at the seat's corners, one point every 5 cm (never a band of their own).
+  let yaw = 25 * Double.pi / 180, centre = SIMD2(0.4, -1.3), floorY = -0.9
+  var local: [SIMD3<Double>] = []
+  var y = 0.50
+  while y <= 0.90 + 1e-9 {
+    let half = (0.38 - (y - 0.50) / 0.40 * 0.05) / 2
+    var x = -half
+    while x <= half + 1e-9 { local.append(SIMD3(x, y, -0.20)); x += 0.005 }
+    y += 0.005
+  }
+  for row in [0.415, 0.425, 0.435] {
+    var x = -0.225
+    while x <= 0.225 + 1e-9 { local.append(SIMD3(x, row, 0.225)); x += 0.005 }
+  }
+  var z = -0.225
+  while z <= 0.225 + 1e-9 { local.append(SIMD3(-0.225, 0.425, z)); local.append(SIMD3(0.225, 0.425, z)); z += 0.01 }
+  for (lx, lz) in [(-0.215, -0.215), (0.215, -0.215), (-0.215, 0.215), (0.215, 0.215)] {
+    var ly = 0.02
+    while ly <= 0.40 + 1e-9 { local.append(SIMD3(lx, ly, lz)); ly += 0.05 }
+  }
+  let world = local.map { p -> SIMD3<Double> in
+    let flat = SIMD2(p.x * cos(yaw) + p.z * sin(yaw), -p.x * sin(yaw) + p.z * cos(yaw)) + centre
+    return SIMD3(flat.x, floorY + p.y, flat.y)
+  }
+  // The fixture reproduces the bug: the pooled 2nd-98th percentile width (at the true turn) is the backrest's.
+  let pooled = world.map { $0.x * cos(yaw) - $0.z * sin(yaw) }.sorted()
+  let pooledWidth = productCapturePercentile(pooled, 0.98)! - productCapturePercentile(pooled, 0.02)!
+  check(pooledWidth < 0.40, "the pooled width is the backrest's \(pooledWidth)")
+  let viewer = SIMD3(centre.x + 2 * sin(yaw), floorY + 1.2, centre.y + 2 * cos(yaw))
+  guard let measured = productCaptureMeasuredBox(points: world, floorY: floorY, viewer: viewer, previousYaw: nil) else { fatalError("FAIL: chair box") }
+  let chair = measured.box
+  print("W1.6 chair: \(world.count) points, pooled width \(pooledWidth), box \(chair.size), yaw \(chair.yaw * 180 / .pi)°, centre \(chair.centre), lines \(measured.lines)")
+  check(near(chair.size.width, 0.45, 0.01), "width from the seat edge band: \(chair.size.width)")
+  check(near(productCaptureWrap(chair.yaw - yaw), 0, 1.5 * .pi / 180), "yaw \(chair.yaw * 180 / .pi)")
+  check(near(chair.size.height, 0.9, 0.02), "height \(chair.size.height)")
+  // The centre along the width is the band's middle (the product's centre line).
+  let off = productCaptureLocal(SIMD3(chair.centre[0], 0, chair.centre[2]) - SIMD3(centre.x, 0, centre.y), yaw: chair.yaw)
+  check(abs(off.x) < 0.005, "the centre across is the band's middle \(off)")
+  // The width line stands at the seat edge band (0.40-0.45 m above the floor: its middle 0.425).
+  check(near(measured.lines.width, floorY + 0.425, 1e-9), "width line at its band \(measured.lines.width)")
+  guard let frame = productCaptureMeasureFrame(chair, lines: measured.lines) else { fatalError("FAIL: chair frame") }
+  check(near(frame.line(.width, lengths: chair.size).start.y, floorY + 0.425), "drawn at its band")
+  // `productCaptureBox` is the same box (the live box and the lock take it).
+  check(productCaptureBox(points: world, floorY: floorY, viewer: viewer, previousYaw: nil) == chair, "the box alone is the same")
+  // A band with too few points does not count: without the seat edge (only the legs below the backrest) the width is the
+  // backrest's widest band.
+  let backOnly = world.enumerated().filter { local[$0.offset].y >= 0.5 || abs(local[$0.offset].x) == 0.215 }.map { $0.element }
+  guard let narrow = productCaptureBox(points: backOnly, floorY: floorY, viewer: viewer, previousYaw: nil) else { fatalError("FAIL: back box") }
+  check(narrow.size.width < 0.39 && narrow.size.width > 0.36, "the legs make no band: \(narrow.size.width)")
+  // A product lower than the first band (under 10 cm): the pooled extents stay.
+  let low = boxPoints(centre: SIMD2(0, 0), size: ProductCaptureSize(width: 0.6, depth: 0.3, height: 0.08), yaw: 0, floorY: 0)
+  guard let flat = productCaptureMeasuredBox(points: low, floorY: 0, viewer: SIMD3(0, 1, 2), previousYaw: nil) else { fatalError("FAIL: low box") }
+  check(near(flat.box.size.width, 0.6, 0.02) && near(flat.box.size.depth, 0.3, 0.02) && flat.lines == ProductCaptureBandHeights(width: 0, depth: 0),
+        "a low product: pooled, lines on the floor \(flat)")
+}
+
+// MARK: - OC-12 §22.3 (W1.7) the live turn log
+
+do {
+  func live(_ accepted: Bool, ambiguous: Bool = false) -> ProductCaptureTurnResult {
+    ProductCaptureTurnResult(yaw: 0.5, shift: SIMD2(0.01234, -0.5), rms: 0.01, inlierShare: 0.91, iterations: 12, accepted: accepted,
+                             outlineShare: 0.62, ambiguous: ambiguous)
+  }
+  var log = ProductCaptureTurnLiveLog()
+  // Vision passes every 0.2 s: the first gets a line, then one a second; a change of accepted or ambiguous at once.
+  let passes: [(Double, ProductCaptureTurnResult)] = [(10.0, live(false)), (10.2, live(false)), (10.4, live(false)), (10.6, live(true)),
+                                                      (10.8, live(true)), (11.4, live(true)), (11.6, live(true)), (11.8, live(false, ambiguous: true)),
+                                                      (12.0, live(false, ambiguous: true)), (12.8, live(false, ambiguous: true)), (13.0, live(false))]
+  let taken = passes.map { log.take($0.1, at: $0.0) }
+  check(taken == [true, false, false, true, false, false, true, true, false, true, true], "throttle \(taken)")
+  // At most one a second when nothing changes.
+  var steady = ProductCaptureTurnLiveLog()
+  let lines = stride(from: 0.0, to: 10.0, by: 0.1).filter { steady.take(live(true), at: $0) }.count
+  check(lines == 10, "one a second over 10 s: \(lines)")
+  // Cleared with the turn: the next one is logged at once.
+  steady.clear()
+  check(steady.take(live(true), at: 9.95), "a line after the turn is cleared")
+  // The line holds every field (`yaw` in degrees, the shift as "x,z").
+  let line = productDiagnosticsLine(event: "turnLive", fields: productCaptureTurnLiveFields(live(true, ambiguous: false)),
+                                    at: Date(timeIntervalSince1970: 1_795_000_000)) ?? ""
+  guard let object = (try? JSONSerialization.jsonObject(with: Data(line.utf8))) as? [String: Any] else { fatalError("FAIL: turnLive line \(line)") }
+  check(Set(object.keys) == ["event", "t", "yaw", "accepted", "ambiguous", "inliers", "outline", "iterations", "shift"], "turnLive keys \(object.keys)")
+  check(object["event"] as? String == "turnLive" && near(object["yaw"] as? Double ?? 0, 28.6479, 1e-4) && object["accepted"] as? Bool == true
+        && object["ambiguous"] as? Bool == false && object["inliers"] as? Double == 0.91 && object["outline"] as? Double == 0.62
+        && object["iterations"] as? Double == 12 && object["shift"] as? String == "0.0123,-0.5000", "turnLive line \(line)")
+  // JS cannot write it.
+  check(productDiagnosticsJSLine(["event": "turnLive", "accepted": true], at: Date()) == nil, "turnLive is native only")
+}
+
 // MARK: - OC-12 §20.1 the AR measure lines
 
 do {
   let l = ProductCaptureMeasureLimits.self
-  // The lines' frame: the front-left bottom corner, width along +x, depth to the back (-z), height up.
+  // The lines' frame: the footprint centre on the floor, width along +x, depth to the back (-z), height up. Without band
+  // heights the width runs along the bottom front edge, the depth along the bottom left edge, the height up the
+  // front-left corner.
   let box = ProductCaptureBox(centre: [1, 0.5, -2], size: ProductCaptureSize(width: 0.8, depth: 0.9, height: 1.0), yaw: 0, floorY: 0)
   guard let frame = productCaptureMeasureFrame(box) else { fatalError("FAIL: measure frame") }
-  check(near(frame.origin.x, 0.6) && near(frame.origin.y, 0) && near(frame.origin.z, -1.55), "corner \(frame.origin)")
+  check(simd_length(frame.centre - SIMD3(1, 0, -2)) < 1e-9 && frame.widthY == 0 && frame.depthY == 0, "centre \(frame.centre)")
   check(simd_length(frame.width - SIMD3(1, 0, 0)) < 1e-9 && simd_length(frame.depth - SIMD3(0, 0, -1)) < 1e-9 && frame.height == SIMD3(0, 1, 0), "axes")
-  check(simd_length(frame.end(.width, length: 0.8) - SIMD3(1.4, 0, -1.55)) < 1e-9, "width end on the front-right bottom corner")
-  check(simd_length(frame.end(.depth, length: 0.9) - SIMD3(0.6, 0, -2.45)) < 1e-9, "depth end on the back-left bottom corner")
-  // A turned box keeps the corner at its front-left: yaw 90° turns the front to world +x.
+  let boxLengths = box.size
+  check(simd_length(frame.line(.width, lengths: boxLengths).start - SIMD3(0.6, 0, -1.55)) < 1e-9
+        && simd_length(frame.end(.width, lengths: boxLengths) - SIMD3(1.4, 0, -1.55)) < 1e-9, "width on the bottom front edge")
+  check(simd_length(frame.line(.depth, lengths: boxLengths).start - SIMD3(0.6, 0, -1.55)) < 1e-9
+        && simd_length(frame.end(.depth, lengths: boxLengths) - SIMD3(0.6, 0, -2.45)) < 1e-9, "depth on the bottom left edge")
+  check(simd_length(frame.line(.height, lengths: boxLengths).start - SIMD3(0.6, 0, -1.55)) < 1e-9
+        && simd_length(frame.end(.height, lengths: boxLengths) - SIMD3(0.6, 1, -1.55)) < 1e-9, "height up the front-left corner")
+  // A turned box: yaw 90° turns the front to world +x; the front-left corner is at (0.3, 0, 0.4).
   let turned = ProductCaptureBox(centre: [0, 0.5, 0], size: ProductCaptureSize(width: 0.8, depth: 0.6, height: 1.0), yaw: .pi / 2, floorY: 0)
   guard let tf = productCaptureMeasureFrame(turned) else { fatalError("FAIL: turned frame") }
-  check(simd_length(tf.origin - SIMD3(0.3, 0, 0.4)) < 1e-9 && simd_length(tf.width - SIMD3(0, 0, -1)) < 1e-9 && simd_length(tf.depth - SIMD3(-1, 0, 0)) < 1e-9,
-        "turned corner \(tf.origin) width \(tf.width) depth \(tf.depth)")
+  check(simd_length(tf.line(.height, lengths: turned.size).start - SIMD3(0.3, 0, 0.4)) < 1e-9 && simd_length(tf.width - SIMD3(0, 0, -1)) < 1e-9
+        && simd_length(tf.depth - SIMD3(-1, 0, 0)) < 1e-9, "turned corner width \(tf.width) depth \(tf.depth)")
+  // OC-12 §22.3 (W1.6): with band heights the width and the depth lines stand at them (kept within the box).
+  guard let banded = productCaptureMeasureFrame(box, lines: ProductCaptureBandHeights(width: 0.425, depth: 2.0)) else { fatalError("FAIL: banded frame") }
+  check(near(banded.line(.width, lengths: boxLengths).start.y, 0.425) && near(banded.end(.width, lengths: boxLengths).y, 0.425), "width line at its band")
+  check(near(banded.line(.depth, lengths: boxLengths).start.y, 1.0), "a band height above the box is kept at its top")
+  check(near(banded.line(.height, lengths: boxLengths).start.y, 0), "the height still stands on the floor")
+  check(productCaptureMeasureFrame(box, lines: ProductCaptureBandHeights(width: .nan, depth: 0)) == nil, "a NaN band height: no frame")
   check(productCaptureMeasureFrame(ProductCaptureBox(centre: [0, 0, 0], size: ProductCaptureSize(width: 0, depth: 1, height: 1), yaw: 0, floorY: 0)) == nil,
         "no frame for an invalid box")
 
-  // Axis-constrained drag: the ray from a camera through a point 0.95 m along the width line hits t = 0.95.
+  // Axis-constrained drag: the ray from a camera through a point 0.95 m along the width line (from its start) hits t = 0.95.
+  let corner = frame.line(.width, lengths: boxLengths).start
   let camera = SIMD3(1.0, 1.4, 0.0)
-  let target = frame.end(.width, length: 0.95)
-  guard let t = productCaptureAxisDrag(rayOrigin: camera, rayDirection: target - camera, origin: frame.origin, direction: frame.width) else { fatalError("FAIL: drag") }
+  let target = corner + frame.width * 0.95
+  guard let t = productCaptureAxisDrag(rayOrigin: camera, rayDirection: target - camera, origin: corner, direction: frame.width) else { fatalError("FAIL: drag") }
   check(near(t, 0.95, 1e-9), "drag along the width \(t)")
   // A ray passing beside the line (5 cm above it) still moves the end to the nearest point along the line.
-  let beside = frame.end(.height, length: 0.5) + SIMD3(0, 0.05, 0)
-  guard let th = productCaptureAxisDrag(rayOrigin: camera, rayDirection: beside - SIMD3(camera.x, camera.y, camera.z), origin: frame.origin, direction: frame.height)
+  let beside = corner + SIMD3(0, 0.55, 0)
+  guard let th = productCaptureAxisDrag(rayOrigin: camera, rayDirection: beside - SIMD3(camera.x, camera.y, camera.z), origin: corner, direction: frame.height)
   else { fatalError("FAIL: height drag") }
   check(th > 0.5 && th < 0.6, "height drag near 0.55 \(th)")
+  // OC-12 §22.3 (W1.6, device test 4): dragging an end changes the length about the fixed centre. The width's end dragged
+  // to 0.95 m makes the line 0.95 m long with both ends moved, the centre where it was (on the phone a drag moved it
+  // -0.137 -> -0.098 m); the confirmed box keeps the centre.
+  let widthEnd = frame.anchor(.width, lengths: boxLengths) + frame.width * (0.95 / 2)
+  guard let asked = productCaptureMeasureDrag(frame, .width, lengths: boxLengths, rayOrigin: camera, rayDirection: widthEnd - camera) else { fatalError("FAIL: centred drag") }
+  check(near(asked, 0.95, 1e-9), "centred width drag \(asked)")
+  let dragged = productCaptureMeasureSize(boxLengths, .width, productCaptureMeasureLength(asked, measured: boxLengths.width))
+  let draggedLine = frame.line(.width, lengths: dragged)
+  check(near((draggedLine.start.x + draggedLine.end.x) / 2, 1, 1e-9) && near(draggedLine.start.x, 0.525, 1e-9), "both ends move, the middle stays \(draggedLine)")
+  let depthEnd = frame.anchor(.depth, lengths: boxLengths) + frame.depth * 0.3
+  check(near(productCaptureMeasureDrag(frame, .depth, lengths: boxLengths, rayOrigin: camera, rayDirection: depthEnd - camera) ?? 0, 0.6, 1e-9), "centred depth drag")
+  check(near(productCaptureMeasureDrag(frame, .height, lengths: boxLengths, rayOrigin: camera, rayDirection: beside - camera) ?? 0, th, 1e-9), "height from the floor")
+  guard let draggedBox = productCaptureConfirmedBox(frame, size: dragged) else { fatalError("FAIL: dragged box") }
+  check(near(draggedBox.centre[0], 1) && near(draggedBox.centre[2], -2) && near(draggedBox.size.width, 0.95), "the dragged box keeps the centre \(draggedBox)")
   // Parallel to the line, or the nearest point behind the camera: nothing moves.
   check(productCaptureAxisDrag(rayOrigin: SIMD3(0, 0, 0), rayDirection: SIMD3(1, 0, 0), origin: SIMD3(0, 1, 0), direction: SIMD3(1, 0, 0)) == nil, "parallel")
-  check(productCaptureAxisDrag(rayOrigin: camera, rayDirection: camera - target, origin: frame.origin, direction: frame.width) == nil, "behind the camera")
+  check(productCaptureAxisDrag(rayOrigin: camera, rayDirection: camera - target, origin: corner, direction: frame.width) == nil, "behind the camera")
 
   // Clamping (5 cm to 3x the measured) and 1 mm steps.
   check(near(productCaptureMeasureLength(0.52349, measured: 0.5), 0.523), "rounded to 1 mm")
@@ -773,15 +1000,16 @@ do {
   let resized = productCaptureResizedBox(box, size: ProductCaptureSize(width: 0.5, depth: 0.6, height: 1.01))
   check(resized.centre == [1, 0.505, -2] && resized.yaw == 0 && resized.floorY == 0 && resized.size.height == 1.01, "resized \(resized)")
 
-  // Device test 2: "Doğru" locks the box as the lines stood (their corner, turn and the confirmed lengths).
+  // Device test 2: "Doğru" locks the box as the lines stood (their turn and the confirmed lengths). W1.6: about their
+  // fixed footprint centre (it was the corner before).
   let confirmedSize = ProductCaptureSize(width: 0.5, depth: 0.6, height: 1.01)
   let liveTurned = ProductCaptureBox(centre: [0.2, 0.48, -1.46], size: ProductCaptureSize(width: 0.38, depth: 0.51, height: 0.96), yaw: 0.4, floorY: 0)
   guard let liveFrame = productCaptureMeasureFrame(liveTurned), let fromLines = productCaptureConfirmedBox(liveFrame, size: confirmedSize)
   else { fatalError("FAIL: confirmed box") }
   check(near(fromLines.yaw, 0.4) && near(fromLines.floorY, 0) && fromLines.size == confirmedSize && near(fromLines.centre[1], 0.505), "confirmed box \(fromLines)")
-  // Its front-left bottom corner is the lines' corner.
+  // Its footprint centre is the lines' centre (the live box's).
   guard let lockedFrame = productCaptureMeasureFrame(fromLines) else { fatalError("FAIL: locked frame") }
-  check(simd_length(lockedFrame.origin - liveFrame.origin) < 1e-9, "the corner stays")
+  check(simd_length(lockedFrame.centre - liveFrame.centre) < 1e-9 && near(fromLines.centre[0], 0.2) && near(fromLines.centre[2], -1.46), "the centre stays")
   // The same size: the same box.
   guard let same = productCaptureConfirmedBox(liveFrame, size: liveTurned.size) else { fatalError("FAIL: same box") }
   check(zip(same.centre, liveTurned.centre).allSatisfy { near($0, $1) } && near(same.yaw, liveTurned.yaw), "round trip \(same)")

@@ -197,7 +197,15 @@ public class CapabilitiesModule: Module {
     }
     // OC-12 S7 (the one request): a finished capture made resumable for one more still; then resume it as a paused one.
     AsyncFunction("prepareProductDepthAppend") { (ownerKey: String, captureId: String, promise: Promise) in
-      productDepthFileWork(promise) { try $0.prepareAppend(ownerKey, captureId: captureId); return nil }
+      // §22.3 (W1.1): the outcome goes to the diagnostics day file (`append`); the codes JS reads stay as they are.
+      productDepthFileWork(promise) { store in
+        do { _ = try store.prepareAppend(ownerKey, captureId: captureId) } catch {
+          ProductDepthCapturePresenter.logAppend(code: (error as? ProductDepthStoreError)?.code ?? "STORAGE_FAILED")
+          throw error
+        }
+        ProductDepthCapturePresenter.logAppend(code: nil)
+        return nil
+      }
     }
     // OC-12 S7b: the files the skeleton route takes (JS `productCaptureFileSource`; optional there, so an older client lacks it).
     AsyncFunction("listProductDepthCaptureFiles") { (ownerKey: String, captureId: String, promise: Promise) in

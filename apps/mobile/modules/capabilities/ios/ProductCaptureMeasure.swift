@@ -3,11 +3,15 @@ import simd
 
 // OC-12 §20.1 (capture flow v2, docs/tasks/capture/OC-12-measured-skeleton.md): the AR measure lines' pure maths, no
 // camera, no file and no UI, so tests/ProductCaptureMathTests.swift runs it on the host. Once the box is found after the
-// tap, three lines stand on it from its front-left bottom corner: the width along the bottom front edge (product +x), the
-// depth along the bottom left edge (product -z, to the back) and the height up the front-left corner (+y). Each has a
-// draggable end: a drag moves that end along its own line only, to the point of the line nearest the finger's ray, in
-// 1 mm steps, from 5 cm to 3x the measured length. "Doğru" makes the lengths the confirmed size. World metres, ARKit axes
-// (y up); the product frame as ProductCaptureMath.swift (front +z, right +x; product +x is world (cos yaw, 0, -sin yaw)).
+// tap, three lines stand on it: the width along the front edge (product +x), the depth along the left edge (product -z,
+// to the back) and the height up the front-left corner (+y) from the floor. OC-12 §22.3 (W1.6, device test 4): the width
+// and the depth lines are drawn at the height of the band each length came from (`ProductCaptureBandHeights`; the floor
+// without one), not at the floor corner, and they stay centred on the box's footprint centre: dragging an end changes
+// that length about the fixed centre (the other end moves the other way), so the centre no longer drifts with a drag
+// (device test 4: -0.137 -> -0.098 m). The height stays on the floor. A drag goes to the point of the line nearest the
+// finger's ray, in 1 mm steps, from 5 cm to 3x the measured length. "Doğru" makes the lengths the confirmed size. World
+// metres, ARKit axes (y up); the product frame as ProductCaptureMath.swift (front +z, right +x; product +x is world
+// (cos yaw, 0, -sin yaw)).
 
 enum ProductCaptureMeasureLimits {
   /// A line is never shorter than this (m).
@@ -26,12 +30,15 @@ enum ProductCaptureMeasureAxis: String, CaseIterable {
   case width, depth, height
 }
 
-/// The three lines: their common start (the box's front-left bottom corner) and each one's unit direction.
+/// The three lines' frame: the box's footprint centre on its floor, the product's right (+x) and back (-z) directions,
+/// up, and the heights of the width and the depth lines.
 struct ProductCaptureMeasureFrame: Equatable {
-  let origin: SIMD3<Double>
+  let centre: SIMD3<Double>
   let width: SIMD3<Double>
   let depth: SIMD3<Double>
   let height: SIMD3<Double>
+  let widthY: Double
+  let depthY: Double
 
   func direction(_ axis: ProductCaptureMeasureAxis) -> SIMD3<Double> {
     switch axis {
@@ -41,18 +48,45 @@ struct ProductCaptureMeasureFrame: Equatable {
     }
   }
 
-  /// A line's end for a length along its axis.
-  func end(_ axis: ProductCaptureMeasureAxis, length: Double) -> SIMD3<Double> { origin + direction(axis) * length }
+  /// The point a drag along `axis` is measured from: the middle of the width line (on the front edge) and of the depth
+  /// line (on the left edge), each at its height; the height line's foot (the front-left corner on the floor).
+  func anchor(_ axis: ProductCaptureMeasureAxis, lengths: ProductCaptureSize) -> SIMD3<Double> {
+    let front = -depth * (lengths.depth / 2), left = -width * (lengths.width / 2)
+    switch axis {
+    case .width: return centre + front + SIMD3(0, widthY - centre.y, 0)
+    case .depth: return centre + left + SIMD3(0, depthY - centre.y, 0)
+    case .height: return centre + front + left
+    }
+  }
+
+  /// A line's two ends for the lengths: the width and the depth centred on their anchors, the height up from its foot.
+  func line(_ axis: ProductCaptureMeasureAxis, lengths: ProductCaptureSize) -> (start: SIMD3<Double>, end: SIMD3<Double>) {
+    let anchor = anchor(axis, lengths: lengths), length = productCaptureMeasureValue(lengths, axis), d = direction(axis)
+    return axis == .height ? (anchor, anchor + d * length) : (anchor - d * (length / 2), anchor + d * (length / 2))
+  }
+
+  /// A line's draggable end.
+  func end(_ axis: ProductCaptureMeasureAxis, lengths: ProductCaptureSize) -> SIMD3<Double> { line(axis, lengths: lengths).end }
 }
 
-/// The lines' frame on a box: the corner at the product's front (+z), left (-x) and bottom (the floor).
-func productCaptureMeasureFrame(_ box: ProductCaptureBox) -> ProductCaptureMeasureFrame? {
-  guard box.isValid else { return nil }
+/// The lines' frame on a box; `lines` the width's and the depth's heights (each kept within the box; the floor without).
+func productCaptureMeasureFrame(_ box: ProductCaptureBox, lines: ProductCaptureBandHeights? = nil) -> ProductCaptureMeasureFrame? {
+  guard box.isValid, lines.map({ $0.width.isFinite && $0.depth.isFinite }) ?? true else { return nil }
   let right = SIMD3(cos(box.yaw), 0, -sin(box.yaw))
   let front = SIMD3(sin(box.yaw), 0, cos(box.yaw))
-  let centre = SIMD3(box.centre[0], box.centre[1], box.centre[2])
-  let origin = centre - right * (box.size.width / 2) + front * (box.size.depth / 2) - SIMD3(0, box.size.height / 2, 0)
-  return ProductCaptureMeasureFrame(origin: origin, width: right, depth: -front, height: SIMD3(0, 1, 0))
+  let within = { (y: Double) in min(box.floorY + box.size.height, max(box.floorY, y)) }
+  return ProductCaptureMeasureFrame(centre: SIMD3(box.centre[0], box.floorY, box.centre[2]), width: right, depth: -front, height: SIMD3(0, 1, 0),
+                                    widthY: within(lines?.width ?? box.floorY), depthY: within(lines?.depth ?? box.floorY))
+}
+
+/// W1.6: the length a finger's ray asks of a line (before `productCaptureMeasureLength`): twice the distance from the
+/// width's or the depth's middle (about the fixed centre), the distance from the height's foot. Nil as
+/// `productCaptureAxisDrag`.
+func productCaptureMeasureDrag(_ frame: ProductCaptureMeasureFrame, _ axis: ProductCaptureMeasureAxis, lengths: ProductCaptureSize,
+                               rayOrigin: SIMD3<Double>, rayDirection: SIMD3<Double>) -> Double? {
+  guard let t = productCaptureAxisDrag(rayOrigin: rayOrigin, rayDirection: rayDirection, origin: frame.anchor(axis, lengths: lengths),
+                                       direction: frame.direction(axis)) else { return nil }
+  return axis == .height ? t : 2 * t
 }
 
 /// The distance along a line (`origin` + t `direction`, `direction` a unit vector) of its point nearest a ray from
@@ -124,14 +158,14 @@ func productCaptureResizedBox(_ box: ProductCaptureBox, size: ProductCaptureSize
   ProductCaptureBox(centre: [box.centre[0], box.floorY + size.height / 2, box.centre[2]], size: size, yaw: box.yaw, floorY: box.floorY)
 }
 
-/// Device test 2: the box the vendor confirmed at "Doğru", as the lines stood: from their corner (the front-left bottom)
-/// along the width (+x), the depth (to the back) and the height, with the confirmed lengths. Its floor is the corner's
-/// height and its turn the width line's. Nil for an invalid size.
+/// Device test 2: the box the vendor confirmed at "Doğru", as the lines stood, with the confirmed lengths. W1.6: about the
+/// lines' fixed footprint centre (no longer from their corner), standing on the frame's floor; its turn is the width
+/// line's. Nil for an invalid size.
 func productCaptureConfirmedBox(_ frame: ProductCaptureMeasureFrame, size: ProductCaptureSize) -> ProductCaptureBox? {
   guard size.isValid else { return nil }
-  let centre = frame.origin + frame.width * (size.width / 2) + frame.depth * (size.depth / 2) + frame.height * (size.height / 2)
+  let centre = frame.centre + frame.height * (size.height / 2)
   // The width line is product +x, world (cos yaw, 0, -sin yaw).
-  let box = ProductCaptureBox(centre: [centre.x, centre.y, centre.z], size: size, yaw: atan2(-frame.width.z, frame.width.x), floorY: frame.origin.y)
+  let box = ProductCaptureBox(centre: [centre.x, centre.y, centre.z], size: size, yaw: atan2(-frame.width.z, frame.width.x), floorY: frame.centre.y)
   return box.isValid ? box : nil
 }
 

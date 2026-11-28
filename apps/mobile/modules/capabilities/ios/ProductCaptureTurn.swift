@@ -404,6 +404,34 @@ func productCaptureTurnFields(_ result: ProductCaptureTurnResult?, mode: Product
   return fields
 }
 
+/// OC-12 §22.3 (W1.7, device test 4: 5 of 8 stills unresolved, and nothing said how the live alignments went): the live
+/// turn alignments' diagnostics line (`turnLive`): the yaw in degrees, whether it was accepted or ambiguous, the inlier
+/// and outline shares, the iterations and the shift on the floor ("x,z" in metres, 4 decimals).
+func productCaptureTurnLiveFields(_ result: ProductCaptureTurnResult) -> [String: Any] {
+  let shift = [result.shift.x, result.shift.y].map { $0.isFinite ? String(format: "%.4f", $0) : "0" }.joined(separator: ",")
+  return ["yaw": result.yaw * 180 / .pi, "accepted": result.accepted, "ambiguous": result.ambiguous, "inliers": result.inlierShare,
+          "outline": result.outlineShare, "iterations": result.iterations, "shift": shift]
+}
+
+/// W1.7: the `turnLive` line's throttle: at most one line a second (by the frames' timestamps), plus one at once whenever
+/// accepted or ambiguous changes against the last line. Cleared with the turn (a new reference, mode or world frame).
+struct ProductCaptureTurnLiveLog {
+  static let interval = 1.0
+  private var lastAt: Double?
+  private var lastAccepted: Bool?
+  private var lastAmbiguous: Bool?
+
+  /// Whether the live alignment at `time` (s) gets a line; when it does, it becomes the last line.
+  mutating func take(_ result: ProductCaptureTurnResult, at time: Double) -> Bool {
+    let changed = lastAccepted != result.accepted || lastAmbiguous != result.ambiguous
+    guard changed || lastAt.map({ time - $0 >= Self.interval || time < $0 }) ?? true else { return false }
+    lastAt = time; lastAccepted = result.accepted; lastAmbiguous = result.ambiguous
+    return true
+  }
+
+  mutating func clear() { self = ProductCaptureTurnLiveLog() }
+}
+
 // MARK: - The manifest's turn fields (flow v3 review, findings 2 and 3)
 
 /// A frame's turn fields (the shared contract). Flow v3 review round 2 (findings 5, 6, 7): with the turn tracked (`epoch`

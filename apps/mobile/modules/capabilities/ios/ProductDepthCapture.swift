@@ -200,6 +200,8 @@ private struct ProductCaptureVisionResult {
   var centre: SIMD2<Double>?
   /// §21.3: the live alignment of the product's turn (nil without tracking, a reference or enough points).
   var turn: ProductCaptureTurnResult?
+  /// §22.3 (W1.6): the heights of the bands the box's width and depth came from (the measure lines are drawn there).
+  var lines: ProductCaptureBandHeights?
 }
 
 /// What a requested still is: its target, role and part, and whether the auto-shutter asked for it.
@@ -471,7 +473,12 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
   private var floorY: Double?
   private var floorClassified = false
   private var seed: SIMD3<Double>?
-  private var box: ProductCaptureBox?
+  /// §22.3 (W1.7): the throttle of the live turn alignments' diagnostics line.
+  private var turnLiveLog = ProductCaptureTurnLiveLog()
+  /// The live box; any new one drops the band heights of the last depth box (`boxLines`, set again with a depth box).
+  private var box: ProductCaptureBox? { didSet { boxLines = nil } }
+  /// §22.3 (W1.6): the live depth box's band heights, where the width and the depth lines are drawn (nil: the floor).
+  private var boxLines: ProductCaptureBandHeights?
   private var boxSource: String?
   /// Device test 2: the box frozen at "Doğru" (ProductCaptureMeasure.swift `ProductCaptureBoxLock`); `box` stays the live one.
   private var boxLock = ProductCaptureBoxLock()
@@ -1159,6 +1166,7 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
   /// A new world frame, a new product or a new mode: the turn starts again from no reference.
   private func clearTurn() {
     turn.clear()
+    turnLiveLog.clear()
     turnGeneration += 1
     turnEpochs.restart()
   }
@@ -1181,7 +1189,7 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
   }
 
   private func startMeasuring(_ found: ProductCaptureBox) {
-    guard !header.sizeConfirmed, let frame = productCaptureMeasureFrame(found) else { return }
+    guard !header.sizeConfirmed, let frame = productCaptureMeasureFrame(found, lines: boxLines) else { return }
     measuring = true
     measureFrame = frame
     measureBase = found.size
@@ -1196,7 +1204,7 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
 
   /// Until the vendor drags an end, the lines follow the re-found box (its measured lengths; device test 2).
   private func followBox(_ found: ProductCaptureBox) {
-    guard measuring, !measureEdited, dragging == nil, let frame = productCaptureMeasureFrame(found) else { return }
+    guard measuring, !measureEdited, dragging == nil, let frame = productCaptureMeasureFrame(found, lines: boxLines) else { return }
     measureFrame = frame
     measureBase = found.size
     measureLengths = productCaptureMeasureStart(measured: found.size)
@@ -1259,8 +1267,9 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
       let far = sceneView.unprojectPoint(SCNVector3(Float(point.x), Float(point.y), 1))
       let origin = SIMD3(Double(near.x), Double(near.y), Double(near.z))
       let direction = SIMD3(Double(far.x), Double(far.y), Double(far.z)) - origin
-      guard let t = productCaptureAxisDrag(rayOrigin: origin, rayDirection: direction, origin: frame.origin, direction: frame.direction(axis)) else { return }
-      let length = productCaptureMeasureLength(t, measured: productCaptureMeasureValue(base, axis))
+      // §22.3 (W1.6): about the fixed centre (the width and the depth), from the floor (the height).
+      guard let asked = productCaptureMeasureDrag(frame, axis, lengths: lengths, rayOrigin: origin, rayDirection: direction) else { return }
+      let length = productCaptureMeasureLength(asked, measured: productCaptureMeasureValue(base, axis))
       measureLengths = productCaptureMeasureSize(lengths, axis, length)
       drawMeasure()
     default:
@@ -1282,10 +1291,11 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
       guard v.z > 0, v.z < 1, v.x.isFinite, v.y.isFinite else { return nil }
       return CGPoint(x: CGFloat(v.x), y: CGFloat(v.y))
     }
-    guard let start = project(frame.origin) else { measureOverlay.update(lines: []); handlePoints = []; return }
     for axis in ProductCaptureMeasureAxis.allCases {
       let length = productCaptureMeasureValue(lengths, axis)
-      guard let end = project(frame.end(axis, length: length)) else { continue }
+      // §22.3 (W1.6): each line at its own place (the width and the depth at their bands' heights, centred).
+      let ends = frame.line(axis, lengths: lengths)
+      guard let start = project(ends.start), let end = project(ends.end) else { continue }
       let key = axis == .width ? "measureWidth" : axis == .depth ? "measureDepth" : "measureHeight"
       // Device test 2: the lines start at the measurement; a typed size is shown beside it as a reference only.
       let typed = header.declared.map { productCaptureMeasureValue($0, axis) }
@@ -1313,7 +1323,9 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
     ended = true
     updateControls()
     log("end", ["endKind": kind.reason, "frameCount": frames.count])
-    let keeps = kind == .paused || kind == .interrupted
+    // §22.3 (W1.1): the finish fetches the map too (device test 4: a capture finished in one go had none, so its one
+    // request could not append a still); a pause keeps it for the resume.
+    let keeps = kind == .paused || kind == .interrupted || kind == .finished
     guard keeps, !frames.isEmpty || hasDraft else { pauseAndSettle(kind); return }
     // The world map before the session pauses; at most 1.5 s, then without it.
     sceneView.session.getCurrentWorldMap { [weak self] map, _ in
@@ -1359,13 +1371,13 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
     // §21.3: the box as locked (the frame each still's `productYaw` turns about), never the turned one.
     finished.box = referenceBox
     finished.boxSource = referenceBox == nil ? nil : header.sizeConfirmed ? "confirmed" : boxSource ?? "depth"
+    // §22.3 (W1.1): the world map (when fetched) before the manifest, then the draft goes.
     guard let manifest = productCaptureManifest(finished, frames: frames),
-      (try? ProductDepthCaptureStore.writeManifest(in: folder, manifest)) != nil else {
+      (try? ProductDepthCaptureStore.writeFinished(in: folder, manifest: manifest, worldMap: worldMapData)) != nil else {
       // §19: a capture with frames is never discarded; without its manifest it stays a resumable draft.
       keepPaused("storage")
       return
     }
-    ProductDepthCaptureStore.removeDraft(in: folder)
     release(discard: false)
     complete(.finished(["status": "finished", "captureId": captureId, "frameCount": frames.count, "endReason": kind.reason]))
   }
@@ -1555,10 +1567,10 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
           }
           result.pointsBefore = points.count
           result.pointsAfter = near.count
-          let box = productCaptureBox(points: near, floorY: floorY, viewer: input.camera, previousYaw: input.previousYaw)
-          return ProductCaptureVisionResult(box: box, placement: placement, sharpness: sharpness, instanceCount: result.instanceCount,
+          let measured = productCaptureMeasuredBox(points: near, floorY: floorY, viewer: input.camera, previousYaw: input.previousYaw)
+          return ProductCaptureVisionResult(box: measured?.box, placement: placement, sharpness: sharpness, instanceCount: result.instanceCount,
             label: result.label, pointsBefore: result.pointsBefore, pointsAfter: result.pointsAfter, radius: result.radius, centre: result.centre,
-            turn: turned)
+            turn: turned, lines: measured?.lines)
         }
         return result
       }
@@ -1572,12 +1584,16 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
     visionBusy = false
     guard !ended else { return }
     // §21.3: a live alignment moves the box in use with the product (not while a still is being written: its own counts).
-    if let turned = result.turn, generation == turnGeneration, turnMode.tracks, !capturing { turn.apply(turned) }
+    if let turned = result.turn, generation == turnGeneration, turnMode.tracks, !capturing {
+      turn.apply(turned)
+      // §22.3 (W1.7): the live alignment, throttled (one a second, and at once on a change of accepted or ambiguous).
+      if diagnostics != nil, turnLiveLog.take(turned, at: timestamp) { log("turnLive", productCaptureTurnLiveFields(turned)) }
+    }
     sharpness = result.sharpness
     placement = result.placement
     placementAt = result.placement == nil ? nil : timestamp
     if let found = result.box {
-      box = found; boxSource = "depth"; visionMisses = 0; lastDepthSize = found.size
+      box = found; boxLines = result.lines; boxSource = "depth"; visionMisses = 0; lastDepthSize = found.size
       followBox(found)
     } else if box == nil { visionMisses += 1 }
     guard diagnostics != nil else { return }
@@ -1783,6 +1799,11 @@ final class ProductDepthCapturePresenter {
   /// JS's line after the host has closed (the skeleton and submit requests come after the capture): to the last capture's
   /// day file; false when no capture with diagnostics ran in this app session or the line is refused.
   static func appendAfterCapture(_ fields: [String: Any]) -> Bool { lastDiagnostics?.appendJS(fields) ?? false }
+  /// OC-12 §22.3 (W1.1): the one request's append outcome (`{event: "append", ok, code?}`) to the last capture's day file;
+  /// nothing when no capture with diagnostics ran in this app session. Callable from any queue (the bridge's file work).
+  nonisolated static func logAppend(code: String?) {
+    DispatchQueue.main.async { MainActor.assumeIsolated { lastDiagnostics?.append("append", productDepthAppendFields(code: code)) } }
+  }
   func setNotShot(_ targets: [String]) -> Bool { host?.setNotShot(targets) ?? false }
   // OC-12 §20: the confirmed template, the skipped sides, JS's own end and a still's AI crop.
   func setTemplate(_ templateId: String) -> Bool { host?.setTemplate(templateId) ?? false }

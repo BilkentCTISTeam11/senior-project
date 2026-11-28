@@ -574,3 +574,121 @@ fixtures as that agent updated them (`capture-manifest-v2.json` with `captureMod
 - Diagnostic error details keep filenames, dotted code names and versions. URLs, likely network hostnames and addresses, and bearer tokens are still redacted.
 - The measurement card shows progress during the four-second label wait. Start, resume and append stay blocked through that wait, including when a draft read already started. The controller detaches from the native host when capture ends and can still collect the labels for its own measurement.
 - The half-turn ambiguity check adds two ICP refinements to each accepted live pass. The search starts within 120° of the previous accepted yaw. A symmetric product turned farther than that in one step in `turn` can match at a wrapped angle, so the tracker can report ambiguity and leave yaw unresolved. The device timing and the live ARKit capture and re-lock paths still need a physical-device check.
+
+## Wave 1 (device test 4)
+
+Spec: OC-12-measured-skeleton.md §22.3. This section covers the native part (W1.1 native, W1.6, W1.7). The JS items
+(W1.2-W1.5) are written up separately.
+
+### W1.1 The appended still (native)
+
+- **Cause.** A capture finished in one go never wrote `world.map`. `end()` fetched the map only for a pause or an
+  interruption, and only `keepPaused` wrote it. So `prepareAppend` refused with NOT_FOUND.
+- **Finish.** `end(.finished)` now fetches the map the way a pause does: `getCurrentWorldMap`, capped at 1.5 s. `settle()`
+  calls the new `ProductDepthCaptureStore.writeFinished(in:manifest:worldMap:)`. That writes the map when one was fetched,
+  then the manifest, then removes the draft.
+  - Without a map the capture still finishes. It just cannot take an appended still.
+  - A failed refetch in an append session leaves the earlier map in place.
+- **Paused append.** A paused append session is now resumable natively (`reopen`). JS still lists a capture with a
+  manifest as finished, and its card calls `prepareProductDepthAppend` again, which rebuilds the draft from the manifest.
+  So through today's screens the paused append's stills are dropped. That is a JS-side gap. Before, the host rewrote the draft without `append`, so
+  `reopen` refused it as NOT_FOUND because the manifest exists. Now:
+  - `ProductCaptureHeader.append` is read in `productCaptureResume`.
+  - `productCaptureDraft` writes `append: true` only for such a header. A plain draft's shape is unchanged.
+- **Diagnostics.** `prepareProductDepthAppend` writes `{event: "append", ok, code?}` to the last capture's day file
+  (`ProductDepthCapturePresenter.logAppend`, which hops to main). It writes nothing when no capture with diagnostics ran in
+  this app session. The codes JS receives are unchanged: NOT_FOUND, BUSY, and the others.
+- **Privacy.**
+  - `world.map` is never in `listFiles`, the only files that leave the phone.
+  - It is removed with `delete` and with the 14-day prune.
+- **Test.** `ProductCaptureMathTests` "OC-12 §22.3 (W1.1, device test 4)" covers:
+  - A finish with no seeded map, from a rich manifest: confirmed box, typed and confirmed size, "turn" stills including an
+    unresolved one.
+  - Then `prepareAppend`, `reopen` and `productCaptureResume` with every field kept.
+  - A paused append that reopens with its new still.
+  - The no-map finish: finished, with append NOT_FOUND.
+  - BUSY while a host writes.
+  - The two `append` lines.
+  - `world.map` absent from `listFiles`, gone after `delete`, kept by a prune at day 0 and gone at day 15.
+- **Known.**
+  - "Bitir" now waits up to 1.5 s for the map, like a pause.
+  - Cancelling an append session discards the folder, which is the finished capture. This was already the case, but W1.1
+    makes append reachable on the device.
+- **Only compile-checked.**
+  - The host's `end()` and `settle()` wiring: the ARKit map fetch at the finish.
+  - The bridge's `logAppend` calls.
+
+### W1.6 Width from the widest band; centred lines (native)
+
+- **Box rule.** `productCaptureMeasuredBox` replaces the body of `productCaptureBox`, which now wraps it and returns the
+  same box.
+  - The pooled least-area rectangle still gives the turn.
+  - Within it, every 5 cm band from 0.10 m above the floor that holds at least max(30, 3 % of the points) has its own
+    2nd-98th percentile extents.
+  - Width and depth each come from the largest band (the lowest one on a tie). The centre along each axis is that band's
+    middle.
+  - With no such band (a product under 10 cm, a sparse cloud), the pooled extents stay. This is a choice the spec does not
+    make.
+  - Band heights are returned beside the box (`ProductCaptureBandHeights`). They are not in `ProductCaptureBox.json`, so
+    the manifest and JS signals are unchanged.
+- **Measure lines.** `ProductCaptureMeasureFrame` is now the box's footprint centre plus the line heights.
+  - The width line runs along the front edge at its band's height, centred. The depth line runs along the left edge at its
+    band's height, centred. The height line still goes up the front-left corner from the floor.
+  - Line heights are kept within the box. A declared box, or a box without bands, draws its lines on the floor as before.
+  - `productCaptureMeasureDrag` maps a finger's ray to a length: twice the distance from the line's middle for width and
+    depth, the distance from the foot for height. So a drag changes the size about the fixed centre.
+  - `productCaptureConfirmedBox` keeps the frame's footprint centre. Before, it was rebuilt from the corner, which moved the
+    centre with every drag (device test 4: -0.137 to -0.098 m).
+- **Paths.**
+  - The live box (`startVision`) uses the new rule.
+  - The lock uses it too. `confirm` goes through the frame's centre; `follow` through `productCaptureResizedBox` on the
+    live box's centre.
+  - The turn pivot (`turnInput.pivot`) and the clip circle are the locked box's centre and size, so they follow.
+  - `productCaptureNearSeed` keeps its own pooled mid-extent. It only places the radius filter, not the box.
+- **Tests.**
+  - "OC-12 §22.3 (W1.6) the width from the widest band": a synthetic chair turned 25°. It has a dense 0.38→0.33 m backrest
+    (93 % of 6194 points), a 0.45 m seat-edge band at 0.41-0.44 m with its side edges, and thin legs.
+    - Pooled width at the true turn: 0.362 m. This proves the fixture reproduces the bug.
+    - New width: 0.450 m. Also asserted: yaw 25.0°, height, the centre across, the width line at the band's middle (0.425
+      m), and that `productCaptureBox` returns the same box.
+    - Without the seat edge, the legs make no band (width about 0.37 m). A 0.08 m product keeps the pooled extents and
+      floor lines.
+    - The chair's depth is 0.42 m. Only the band's side edges give it; it is not asserted.
+    - The 0.450 m depends on the side-edge points, which pin the band's percentiles to the full width. Run once without
+      them (front face only), the same fixture gives a width of 0.440 m and a depth of about 0: no band has any z spread.
+      So a band seen face-on only still trims about 2 %.
+- **Open risk (for the spec owner).** "Each axis is the largest band's" can undercount an L-shaped side profile, such as
+  a backrest behind the seat, or a band seen face-on only. It returned a near-zero depth in the front-face-only probe,
+  where pooled depth was about 0.42 m. Taking each axis as max(largest band, pooled), or the union of the bands' extents,
+  would keep the width fix and not undercount. Not changed here, because the spec states the largest-band rule.
+  - In the measure lines block: centred width and depth drags (0.95 m, both ends moved, the middle fixed), the height from
+    the floor, the dragged and confirmed box keeping its centre, and band heights clamped within the box.
+- **Tests changed on purpose.**
+  - The frame's `origin` assertions became per-line start and end checks.
+  - "the corner stays" became "the centre stays".
+- **Numbers that moved.**
+  - The crowded-room merged-instance box (a negative case, asserted only to disagree) went from 1.781×2.348 to 1.850×2.381
+    m.
+  - The seed-filtered boxes (0.80×0.89×1.00) and every turn test are unchanged.
+- **Only compile-checked.** The host's `boxLines` (dropped with any new box, set with a depth box), `drawMeasure` per line,
+  and `measureDragged`.
+
+### W1.7 The live turn log (native)
+
+- `visionFinished` writes `{event: "turnLive", yaw, accepted, ambiguous, inliers, outline, iterations, shift}` for every
+  applied live alignment that passes `ProductCaptureTurnLiveLog`.
+  - The throttle allows at most one line a second by the frames' timestamps, plus one at once on any change of accepted or
+    ambiguous.
+  - It is cleared with the turn (`clearTurn`).
+- **Units.** `yaw` is in degrees here; the `measure` lock line's `yaw` is radians. `shift` is "x,z" in metres with 4
+  decimals.
+- **Schema.** The new keys are native only, not in `jsKeys`.
+- **Test.** "OC-12 §22.3 (W1.7) the live turn log" covers:
+  - The throttle over an 11-pass sequence.
+  - 10 lines over 10 s of steady 0.1 s passes.
+  - A line at once after `clear`.
+  - The line holding all seven fields.
+  - JS refused.
+- **Scope.** Only applied alignments are logged. One that arrives while a still is being written is neither applied nor
+  logged.
+- **Only compile-checked.** The call in `visionFinished`.

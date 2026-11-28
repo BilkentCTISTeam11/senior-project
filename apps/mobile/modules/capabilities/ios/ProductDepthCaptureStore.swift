@@ -126,6 +126,9 @@ struct ProductCaptureHeader {
   /// Flow v3 review (finding 2/7): the vendor's start choice, the manifest's `captureMode` ("walk", "turn" or "both", the
   /// default); the draft keeps it for a resume.
   var captureMode = "both"
+  /// OC-12 §22.3 (W1.1): the draft of a finished capture reopened for one more still (`prepareAppend`). A paused append
+  /// session's draft keeps it, so `reopen` still takes it although the manifest exists.
+  var append = false
 
   var isValid: Bool {
     productDepthCaptureId(captureId) == captureId && ProductCaptureVocabulary.templates.contains(templateId)
@@ -330,7 +333,7 @@ func productCaptureDraft(_ header: ProductCaptureHeader, frames: [[String: Any]]
   guard header.isValid, frames.count <= ProductDepthLimits.maxFrames, segments >= 1,
     frames.enumerated().allSatisfy({ ($0.element["index"] as? Int) == $0.offset }) else { return nil }
   // The box is found again live after a resume; it is not kept across ARKit sessions.
-  let draft: [String: Any] = [
+  var draft: [String: Any] = [
     "schemaVersion": 2, "status": "draft", "segments": segments, "captureId": header.captureId,
     "createdAt": homeCaptureISO(header.createdAt), "templateId": header.templateId, "device": ["model": header.deviceModel],
     "declared": header.declared.map { $0.json as Any } ?? NSNull(),
@@ -338,6 +341,8 @@ func productCaptureDraft(_ header: ProductCaptureHeader, frames: [[String: Any]]
     "declaredUnseen": header.declaredUnseen, "notShot": header.notShot, "box": NSNull(), "frames": frames,
     "templateConfirmed": header.templateConfirmed, "sizeConfirmed": header.sizeConfirmed, "captureMode": header.captureMode,
   ]
+  // §22.3 (W1.1): an append session's draft stays an append draft when it is rewritten (a still, a pause).
+  if header.append { draft["append"] = true }
   return JSONSerialization.isValidJSONObject(draft) ? draft : nil
 }
 
@@ -360,6 +365,7 @@ func productCaptureResume(_ draft: [String: Any]) -> (header: ProductCaptureHead
   guard var header = ProductCaptureHeader.fromOptions(options, captureId: captureId, createdAt: created, deviceModel: model),
     let notShot = draft["notShot"] as? [String] else { return nil }
   header.notShot = notShot
+  header.append = draft["append"] as? Bool == true
   // `fromOptions` already read the confirmation flags and the unseen sides the draft holds.
   guard header.isValid, productCaptureDraft(header, frames: frames, segments: segments) != nil else { return nil }
   return (header, frames, segments)
@@ -482,6 +488,16 @@ struct ProductDepthCaptureStore {
   /// same world frame (`prepareAppend`). It never leaves the phone (`listFiles` never lists it).
   static func removeDraft(in folder: URL) {
     try? FileManager.default.removeItem(at: folder.appendingPathComponent("draft.json"))
+  }
+
+  /// OC-12 §22.3 (W1.1): the finish. Device test 4: a capture finished in one go never wrote world.map (only a pause
+  /// did), so its one request could not append a still (NOT_FOUND). The world map fetched at the finish (when there is
+  /// one) is written first, then the manifest, then the draft goes. Without a map, or when it does not write, the capture
+  /// still finishes (it only cannot take an appended still); a failed refetch in an append session leaves the earlier map.
+  static func writeFinished(in folder: URL, manifest: [String: Any], worldMap: Data?) throws {
+    if let worldMap { try? writeWorldMap(in: folder, worldMap) }
+    try writeManifest(in: folder, manifest)
+    removeDraft(in: folder)
   }
 
   /// A draft's folder, active again for the resuming host, and the draft's JSON. NOT_FOUND without a draft or once the
