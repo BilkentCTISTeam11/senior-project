@@ -64,6 +64,19 @@ describe('a storage run: members, plinth, no worktop', () => {
     expect(capped.openEnds).toEqual([]);
   });
 
+  it('test feedback 1: the plinth return of an open end runs on to the front of the carcass, so the toe recess leaves no slit under the exposed side', () => {
+    const open = derive(room, sceneOf(scene.items.slice(0, 2), [runOf('r', 'w0', { plinth: { height: 0.1, recess: 0.05 } })])).parts.runs.get('r')!;
+    const ret = open.parts.find((p) => p.role === 'PLINTH_RETURN')!;
+    const plinth = open.parts.find((p) => p.role === 'PLINTH')!;
+    const ws = ret.quad.map((q) => q[1]);
+    const depth = derive(room, sceneOf(scene.items.slice(0, 2), [runOf('r', 'w0', {})])).layout.runs.get('r')!.members[0]!.depth;
+    // From the wall to the front of the module, flush with the outer end, as high as the plinth.
+    expect(Math.min(...ws)).toBeCloseTo(0);
+    expect(Math.max(...ws)).toBeCloseTo(depth);
+    expect(Math.max(...ws)).toBeGreaterThan(Math.max(...plinth.quad.map((q) => q[1])));
+    expect(ret.y).toEqual(plinth.y);
+  });
+
   it('a worktop or cornice set on a storage run is RUN_PART_INVALID (not-applicable), the plinth stays valid', () => {
     const bad = sceneOf(scene.items, [runOf('r', 'w0', { plinth: { height: 0.1, recess: 0.05 }, worktop: { finish: 'white-quartz' }, cornice: { height: 0.1, finish: 'white-matt' } })]);
     const issues = runStructuralIssues(bad, STORAGE_CATALOG).filter((i) => i.code === 'RUN_PART_INVALID');
