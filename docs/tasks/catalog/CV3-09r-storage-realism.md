@@ -141,10 +141,15 @@ the owner's "dark and flat" complaint; ship it first and re-ask the owner before
 
 ## 7. Owner questions
 
-1. **Kitchen:** kitchen modules use the same `cabinetMaterials.ts`. Should the kitchen get the same upgrade (env,
-   edges, AO, handles) now, or must it stay pixel-identical until a separate task? (Default in this plan: storage only.)
-2. **LED strips** in open wardrobes/bookcases: a user-facing option (schema + price impact) or only a visual "interior
-   light" while open?
-3. **Photographic textures:** stay fully procedural (current rule), or allow CC0 photo wood with a recorded licence?
-4. **Fill style:** realistic varied books/clothes, or keep a calm, abstract fill (less visual noise in the editor)?
-5. **Phone priority:** if the phone gate gets tight, may the phone show a simpler look (no edge normals, simple garments)?
+**Decisions (owner, 2026-11-28):**
+
+1. **Kitchen:** gets the same upgrade, same material code. Kitchen visuals change intentionally; kitchen geometry and
+   digests stay unchanged, only materials (the "kitchen must look unchanged" and `storage` flag gating above are void).
+2. **LED strips / interior light:** the interior is somewhat lit when open even without LED (default); the LED strip
+   is a user-selectable, priced option (part 09r-6, needs schema + price work).
+3. **Photographic textures:** no, textures stay procedural (no third-party assets).
+4. **Fill style:** realistic and varied.
+5. **Phone:** no simplified look on phone; performance must be kept another way (the "simpler look" fallbacks in §5 are void).
+
+Original questions, for reference: kitchen same upgrade?; LED option vs visual only?; photographic textures?; fill
+style?; phone simpler look?
