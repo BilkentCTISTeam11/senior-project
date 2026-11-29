@@ -2677,8 +2677,8 @@
       "submitNotOpen": "Sending for approval is open to test accounts only for now.",
       "submitFailed": "It could not be sent for approval. Check your connection and try again.",
       "failed": {
-        "too_few_aligned": "The shots did not line up. Leave the product where it is and take 4 shots walking round it.",
-        "no_depth": "The depth could not be read; add more light and shoot again.",
+        "too_few_aligned": "The shots did not line up. Leave the product where it is and take a few more shots walking round it.",
+        "no_depth": "The depth could not be read; add more light and add shots walking round it.",
         "template_mismatch": "The template did not fit this product; our team will look at it.",
         "other": "The measurement did not work this time; try shooting again.",
         "teamSendClosed": "Sending to the team is not open in this build; our team will still look at it.",

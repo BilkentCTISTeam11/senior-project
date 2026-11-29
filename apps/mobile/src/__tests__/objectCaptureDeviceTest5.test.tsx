@@ -361,9 +361,9 @@ describe('P1.6 no numbers to the vendor; a failed card with a reason', () => {
   });
 
   it.each([
-    ['too_few_aligned', 'Kareler birleşmedi. Ürünü bırak, etrafında yürüyerek 4 kare çek.',
-      'The shots did not line up. Leave the product where it is and take 4 shots walking round it.', true],
-    ['no_depth', 'Derinlik okunamadı; ışığı artırıp yeniden çek.', 'The depth could not be read; add more light and shoot again.', true],
+    ['too_few_aligned', 'Kareler birleşmedi. Ürünü bırak, etrafında yürüyerek birkaç kare daha çek.',
+      'The shots did not line up. Leave the product where it is and take a few more shots walking round it.', true],
+    ['no_depth', 'Derinlik okunamadı; ışığı artır, etrafında yürüyerek kare ekle.', 'The depth could not be read; add more light and add shots walking round it.', true],
     ['template_mismatch', 'Şablon bu ürüne uymadı; ekibimiz bakacak.', 'The template did not fit this product; our team will look at it.', false],
     ['other', 'Ölçü bu kez çıkmadı; yeniden çekmeyi dene.', 'The measurement did not work this time; try shooting again.', true],
     [undefined, 'Ölçü bu kez çıkmadı; yeniden çekmeyi dene.', 'The measurement did not work this time; try shooting again.', true],
@@ -787,5 +787,39 @@ describe('OC-12 §12: the missing M3 and I6 tests, and I4 the failed card\'s app
     // A host still in turn mode is put in walk mode, once.
     expect(h.deps.setTurnMode).toHaveBeenCalledTimes(1);
     expect(h.deps.setTurnMode).toHaveBeenCalledWith('walk');
+  });
+
+  it('P2 review B2: a turned capture\'s append puts the host in "both", never "walk"', async () => {
+    const h = setup({ templateId: 'box_cabinet', appendStills: 4, captureMode: 'both', dropped: DROPPED });
+    expect(h.controller.turnMode).toBe('both');
+    await frontPress(h, 0);
+    expect(h.deps.setTurnMode).toHaveBeenCalledTimes(1);
+    expect(h.deps.setTurnMode).toHaveBeenCalledWith('both');
+    expect(h.deps.setTurnMode).not.toHaveBeenCalledWith('walk');
+    // A host already in "both" is not asked again.
+    const calls = (h.deps.setTurnMode as jest.Mock).mock.calls.length;
+    h.controller.onSignals(signals(cameraAt(LOCK, 90, 15, 1.2), { turnMode: 'both' }));
+    expect((h.deps.setTurnMode as jest.Mock).mock.calls.length).toBe(calls);
+    // "İkisi" words for a side round the product say to walk round it ("etrafından dolaş", turn.bothLine).
+    expect(i18n.t('objectCapture.guided.turn.bothLine', { reason: 'r', action: 'a' })).toContain('etrafından dolaş');
+  });
+
+  it('P2 review minor: the append\'s mode is marked set only when the host took it (a refused call is asked again)', async () => {
+    const setTurnMode = jest.fn(async () => false);
+    const h = setup({ templateId: 'box_cabinet', appendStills: 4, captureMode: 'both', dropped: DROPPED }, { setTurnMode });
+    h.controller.onSignals(signals(cameraAt(LOCK, 0, 15, 1.2), { turnMode: 'turn' }));
+    // While the call is out it is not asked twice.
+    h.controller.onSignals(signals(cameraAt(LOCK, 0, 15, 1.2), { turnMode: 'turn' }));
+    expect(setTurnMode).toHaveBeenCalledTimes(1);
+    await flush();
+    h.controller.onSignals(signals(cameraAt(LOCK, 0, 15, 1.2), { turnMode: 'turn' }));
+    expect(setTurnMode).toHaveBeenCalledTimes(2);
+    setTurnMode.mockResolvedValue(true);
+    await flush();
+    h.controller.onSignals(signals(cameraAt(LOCK, 0, 15, 1.2), { turnMode: 'turn' }));
+    await flush();
+    h.controller.onSignals(signals(cameraAt(LOCK, 0, 15, 1.2), { turnMode: 'turn' }));
+    expect(setTurnMode).toHaveBeenCalledTimes(3);
+    expect(setTurnMode).toHaveBeenLastCalledWith('both');
   });
 });

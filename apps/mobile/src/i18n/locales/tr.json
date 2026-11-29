@@ -2669,8 +2669,8 @@
       "submitNotOpen": "Onaya gönderme şimdilik yalnız test hesaplarına açık.",
       "submitFailed": "Onaya gönderilemedi. Bağlantını kontrol edip yeniden dene.",
       "failed": {
-        "too_few_aligned": "Kareler birleşmedi. Ürünü bırak, etrafında yürüyerek 4 kare çek.",
-        "no_depth": "Derinlik okunamadı; ışığı artırıp yeniden çek.",
+        "too_few_aligned": "Kareler birleşmedi. Ürünü bırak, etrafında yürüyerek birkaç kare daha çek.",
+        "no_depth": "Derinlik okunamadı; ışığı artır, etrafında yürüyerek kare ekle.",
         "template_mismatch": "Şablon bu ürüne uymadı; ekibimiz bakacak.",
         "other": "Ölçü bu kez çıkmadı; yeniden çekmeyi dene.",
         "teamSendClosed": "Ekibe gönderme bu yapıda açık değil; ekibimiz yine de bakacak.",

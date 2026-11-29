@@ -6,7 +6,8 @@ import { Platform } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import i18n from '../i18n';
 import { parseProductCaptureDraft, parseProductCaptureManifest, productCaptureFileSource } from '../objectCapture/depthCapture';
-import { GuidedController } from '../objectCapture/guidedController';
+import * as GuidedControllerModule from '../objectCapture/guidedController';
+import { GuidedController, type GuidedControllerDeps, type GuidedStart } from '../objectCapture/guidedController';
 import { appendFailureMessage, confirmedManifest, draftRunning, failedAppendRunning, GuidedCaptureScreen, inferBottomVisible } from '../objectCapture/GuidedCaptureScreen';
 import { requestSkeleton, requestSkeletonResult, skeletonFiles, SkeletonRequestError, submitCapture } from '../objectCapture/skeletonRequest';
 import { fakeXhr, type FakeAnswer, type FakeXhr, type FakeXhrRegistry } from '../test-utils/fakeXhr';
@@ -59,6 +60,8 @@ const nativeModule = (withFiles = true, withAppend = false) => ({
   addListener: jest.fn(() => ({ remove: jest.fn() })),
   ...(withFiles ? { listProductDepthCaptureFiles: jest.fn(async () => FILES) } : {}),
 });
+/** P2 review I3: the real class, kept before a test spies on the module's export. */
+const RealController = GuidedController;
 const answer = (status: number, body: unknown): FakeAnswer => ({ status, body });
 let xhr: FakeXhrRegistry | null = null;
 /** Device test 2: the screen's requests go through the global XMLHttpRequest; this fake answers them. */
@@ -207,10 +210,15 @@ async function startConfirmed(screen: Awaited<ReturnType<typeof render>>, answer
   await confirmSheet(screen, answer);
 }
 
-/** OC-12 §12 P2.3: answers the confirm sheet when it shows (as prefilled; an unknown answer: no). */
+/** A start whose capture shows no sheet (not measured, already confirmed, or still in its label wait). */
+const pressStart = (screen: Awaited<ReturnType<typeof render>>) => fireEvent.press(screen.getByTestId('guided-start'));
+
+/**
+ * OC-12 §12 P2.3: answers the confirm sheet (as prefilled; an unknown answer: no). P2 review minor: a sheet that never
+ * shows fails the test (a capture that is not measured presses "guided-start" itself).
+ */
 async function confirmSheet(screen: Awaited<ReturnType<typeof render>>, answer: (screen: Awaited<ReturnType<typeof render>>) => Promise<void> = async () => undefined) {
-  const sheet = await waitFor(() => screen.getByTestId('guided-confirm-sheet'), { timeout: 400 }).catch(() => null);
-  if (!sheet) return;
+  await waitFor(() => expect(screen.getByTestId('guided-confirm-sheet')).toBeTruthy(), { timeout: 400 });
   await answer(screen);
   if (screen.queryByTestId('guided-confirm-againstWall-no')) await fireEvent.press(screen.getByTestId('guided-confirm-againstWall-no'));
   if (screen.queryByTestId('guided-confirm-bottomVisible-no') && screen.getByTestId('guided-confirm-send').props.accessibilityState?.disabled)
@@ -256,7 +264,7 @@ describe('OC-12 S7 E6: the card on the guided screen', () => {
     const screen = await wrap();
     await startConfirmed(screen);
     await waitFor(() => expect(screen.getByTestId('skeleton-failed-reason').props.children)
-      .toBe('Kareler birleşmedi. Ürünü bırak, etrafında yürüyerek 4 kare çek.'));
+      .toBe('Kareler birleşmedi. Ürünü bırak, etrafında yürüyerek birkaç kare daha çek.'));
     expect(screen.queryByTestId('skeleton-error')).toBeNull();
     await fireEvent.press(screen.getByTestId('skeleton-failed-action'));
     await waitFor(() => expect(native.prepareProductDepthAppend).toHaveBeenCalledTimes(1));
@@ -274,7 +282,7 @@ describe('OC-12 S7 E6: the card on the guided screen', () => {
     xhr!.restore();
     serve(() => answer(400, { code: 'DEPTH_INVALID', message: 'body text never logged' }));
     native.appendProductCaptureDiagnostics.mockClear();
-    await startConfirmed(screen);
+    await pressStart(screen);
     await waitFor(() => expect(native.appendProductCaptureDiagnostics).toHaveBeenCalledWith({ event: 'request', kind: 'skeleton', ok: false,
       ms: expect.any(Number), code: 'DEPTH_INVALID', status: 400, detail: 'HTTP 400' }));
     expect(JSON.stringify(native.appendProductCaptureDiagnostics.mock.calls)).not.toMatch(/body text|test-token/);
@@ -284,7 +292,7 @@ describe('OC-12 S7 E6: the card on the guided screen', () => {
     jest.mocked(requireOptionalNativeModule).mockReturnValue(nativeModule(false));
     const registry = serve(() => answer(200, RESULT));
     const screen = await wrap();
-    await startConfirmed(screen);
+    await pressStart(screen);
     await waitFor(() => expect(screen.getByTestId('guided-result')).toBeTruthy());
     expect(registry.requests).toHaveLength(0);
     expect(screen.queryByTestId('skeleton-result')).toBeNull();
@@ -299,7 +307,7 @@ describe('OC-12 S7 E6: the card on the guided screen', () => {
     await waitFor(() => expect(screen.getByTestId('skeleton-step-measured').props.children).toBe('Ölçüldü (sürüyor)'));
     // The first capture's measurement is still waiting; a second capture starts and is paused.
     native.startProductDepthCapture.mockResolvedValueOnce({ status: 'paused', captureId: CAPTURE_ID, frameCount: 2, endReason: 'paused' } as never);
-    await startConfirmed(screen);
+    await pressStart(screen);
     await waitFor(() => expect(screen.getByTestId('guided-result').props.children).toBe('Ara verildi: 2 kare. Kaldığın yerden devam edebilirsin.'));
     expect(screen.queryByTestId('skeleton-result')).toBeNull();
     registry.requests[0]!.respond(200, RESULT);
@@ -487,11 +495,22 @@ describe('OC-12 S7 E6: the card on the guided screen', () => {
     const registry = serve((request) => (request.url.includes('/submit')
       ? answer(201, { id: 's1', expiresAt: '2026-12-26T10:00:00.000Z', result: RESULT }) : answer(200, RESULT)));
     const screen = await wrap();
-    await startConfirmed(screen);
+    // P2 review I1: the sheet answered "against a wall: yes, bottom: no"; the submit carries them as the skeleton request does.
+    await fireEvent.press(screen.getByTestId('guided-start'));
+    await waitFor(() => expect(screen.getByTestId('guided-confirm-sheet')).toBeTruthy());
+    await fireEvent.press(screen.getByTestId('guided-confirm-againstWall-yes'));
+    await fireEvent.press(screen.getByTestId('guided-confirm-bottomVisible-no'));
+    await fireEvent.press(screen.getByTestId('guided-confirm-send'));
     await waitFor(() => expect(screen.getByTestId('skeleton-submit')).toBeTruthy());
     await fireEvent.press(screen.getByTestId('skeleton-submit'));
     await waitFor(() => expect(screen.getByTestId('skeleton-submit-line').props.children).toBe('Onaya gönderildi. Test kaydı en geç 2026-12-26 tarihinde silinir.'));
-    expect(registry.requests.map((r) => r.url).filter((u) => u.endsWith('/vendor/product-captures/submit'))).toHaveLength(1);
+    const submits = registry.requests.filter((r) => r.url.endsWith('/vendor/product-captures/submit'));
+    expect(submits).toHaveLength(1);
+    const body = JSON.parse(submits[0]!.parts[0]![1] as string) as Record<string, unknown>;
+    expect(body).toMatchObject({ againstWall: true, bottomVisible: false });
+    expect(body.declaredUnseen).toContain('back');
+    const measuredBody = JSON.parse(registry.requests.find((r) => !r.url.includes('/submit'))!.parts[0]![1] as string) as Record<string, unknown>;
+    expect(measuredBody).toMatchObject({ againstWall: true, bottomVisible: false });
     registry.responder = (request) => (request.url.includes('/submit') ? answer(403, { code: 'SUBMIT_NOT_OPEN' }) : answer(200, RESULT));
     await fireEvent.press(screen.getByTestId('skeleton-submit'));
     await waitFor(() => expect(screen.getByTestId('skeleton-submit-line').props.children).toBe('Onaya gönderme şimdilik yalnız test hesaplarına açık.'));
@@ -545,12 +564,12 @@ describe('OC-12 S7 E6: the card on the guided screen', () => {
     const settled = jest.spyOn(GuidedController.prototype, 'settled').mockImplementation(() => new Promise<void>((resolve) => { release = resolve; }));
     const registry = serve(null);
     const screen = await wrap();
-    await startConfirmed(screen);
+    await pressStart(screen);
     await waitFor(() => expect(settled).toHaveBeenCalledTimes(1));
     // The wait: the card says measuring, the start is busy (a press starts nothing) and no request is out yet.
     await waitFor(() => expect(screen.getByTestId('skeleton-step-measured').props.children).toBe('Ölçüldü (sürüyor)'));
     expect(screen.getByTestId('guided-start').props.accessibilityState).toMatchObject({ disabled: true });
-    await startConfirmed(screen);
+    await pressStart(screen);
     expect(native.startProductDepthCapture).toHaveBeenCalledTimes(1);
     expect(registry.requests).toHaveLength(0);
     // The AI call settles: the finished capture's request goes, and the start is free again.
@@ -577,7 +596,7 @@ describe('OC-12 S7 E6: the card on the guided screen', () => {
     const screen = await wrap();
     await fireEvent.press(await screen.findByTestId(`guided-resume-${CAPTURE_ID}`));
     await waitFor(() => expect(native.readProductDepthCaptureDraft).toHaveBeenCalledTimes(1));
-    await startConfirmed(screen);
+    await pressStart(screen);
     await waitFor(() => expect(settled).toHaveBeenCalledTimes(1));
     await act(async () => { resolveDraft(JSON.stringify({ ...JSON.parse(MANIFEST), segments: 2, status: 'draft' })); });
     expect(native.startProductDepthCapture).toHaveBeenCalledTimes(1);
@@ -623,7 +642,7 @@ describe('OC-12 S7 E6: the card on the guided screen', () => {
     jest.mocked(requireOptionalNativeModule).mockReturnValue(native);
     const registry = serve(() => answer(200, RESULT));
     const screen = await wrap();
-    await startConfirmed(screen);
+    await pressStart(screen);
     await waitFor(() => expect(screen.getByTestId('guided-result')).toBeTruthy());
     expect(registry.requests).toHaveLength(0);
     expect(screen.queryByTestId('skeleton-result')).toBeNull();
@@ -636,6 +655,8 @@ describe('OC-12 §12 P2.3 the confirm sheet, I4 the failed card\'s action', () =
 
   it('P2.3 the bottom is inferred from a legged template unless the AI said otherwise', () => {
     expect(inferBottomVisible('four_leg_chair', null)).toBe(true);
+    // P2 review minor: an armchair is legged only with leg evidence; no parts named: unknown (the sheet asks).
+    expect(inferBottomVisible('armchair', null)).toBeNull();
     expect(inferBottomVisible('cantilever_chair', ['runner', 'bend', 'seat'])).toBe(true);
     expect(inferBottomVisible('cantilever_chair_v2', null)).toBe(true);
     expect(inferBottomVisible('armchair', ['seat', 'back', 'arm', 'leg'])).toBe(true);
@@ -663,9 +684,10 @@ describe('OC-12 §12 P2.3 the confirm sheet, I4 the failed card\'s action', () =
     expect(screen.getByTestId('guided-confirm-againstWall-yes')).toBeTruthy();
     expect(screen.queryByTestId('guided-confirm-againstWall-fix')).toBeNull();
     expect(screen.getByTestId('guided-confirm-send').props.accessibilityState).toMatchObject({ disabled: true });
-    // The bottom: the run's template (an armchair, no parts named) is legged: prefilled "Evet", with "Düzelt".
-    expect(screen.getByText('Altı görünüyor mu? Evet')).toBeTruthy();
-    await fireEvent.press(screen.getByTestId('guided-confirm-bottomVisible-fix'));
+    // The bottom: the run's template is an armchair with no parts named (no leg evidence): asked as a plain yes/no too.
+    expect(screen.getByTestId('guided-confirm-bottomVisible-yes')).toBeTruthy();
+    expect(screen.queryByTestId('guided-confirm-bottomVisible-fix')).toBeNull();
+    await fireEvent.press(screen.getByTestId('guided-confirm-bottomVisible-no'));
     expect(screen.getByText('Altı görünüyor mu? Hayır')).toBeTruthy();
     await fireEvent.press(screen.getByTestId('guided-confirm-againstWall-yes'));
     await fireEvent.press(screen.getByTestId('guided-confirm-send'));
@@ -689,12 +711,56 @@ describe('OC-12 §12 P2.3 the confirm sheet, I4 the failed card\'s action', () =
     for (const key of ['title', 'wall', 'bottom', 'yes', 'no', 'fix', 'confirm']) expect(i18n.t(`objectCapture.guided.confirm.${key}`)).not.toMatch(/\d/);
   });
 
-  it('I4 the failed card\'s append runs in walk mode for N = min(4, frames left) stills with the draft\'s dropped list', () => {
-    const draft = parseProductCaptureDraft(JSON.stringify({ ...JSON.parse(MANIFEST), status: 'draft', segments: 1, captureMode: 'turn' }))!;
+  it('I4 the failed card\'s append runs for N = min(4, frames left) stills with the draft\'s dropped list; B2: in "both" for a turned capture, "walk" only for a walked one', () => {
+    const draftOf = (captureMode?: string) => parseProductCaptureDraft(JSON.stringify({ ...JSON.parse(MANIFEST), status: 'draft', segments: 1,
+      ...(captureMode ? { captureMode } : {}) }))!;
+    const draft = draftOf('turn');
     const running = failedAppendRunning(draft, 4);
-    expect(running.start).toMatchObject({ captureMode: 'walk', appendStills: 4, dropped: ['bottom', 'left'] });
+    expect(running.start).toMatchObject({ captureMode: 'both', appendStills: 4, dropped: ['bottom', 'left'] });
+    expect(failedAppendRunning(draftOf('both'), 4).start.captureMode).toBe('both');
+    expect(failedAppendRunning(draftOf('walk'), 4).start.captureMode).toBe('walk');
+    const { captureMode: _m, ...older } = JSON.parse(MANIFEST) as Record<string, unknown>;
+    expect(failedAppendRunning(parseProductCaptureDraft(JSON.stringify({ ...older, status: 'draft', segments: 1 }))!, 4).start.captureMode).toBe('both');
     expect(draftRunning(draft).start.captureMode).toBe('turn');
     expect(draftRunning(draft).start).not.toHaveProperty('appendStills');
+  });
+
+  it('P2 review I3: a resume, a one-still append and a retry start with the draft\'s dropped sides (setDropped replaces the list)', () => {
+    const draft = parseProductCaptureDraft(JSON.stringify({ ...JSON.parse(MANIFEST), status: 'draft', segments: 1 }))!;
+    expect(draft.droppedRequests).toEqual(['bottom', 'left']);
+    const running = draftRunning(draft);
+    expect(running.start.dropped).toEqual(['bottom', 'left']);
+    // The resumed controller holds them (its next setDropped sends them, never a list without them).
+    const controller = new GuidedController(running.start, { t: (key) => key, hints: {}, now: () => 0, setLine: jest.fn(), setNotShot: async () => undefined,
+      capture: async () => null });
+    expect(controller.coverage.requiredSides).not.toContain('left');
+    // Without them the left would be asked again.
+    const { dropped: _x, ...bare } = running.start;
+    expect(new GuidedController(bare, { t: (key) => key, hints: {}, now: () => 0, setLine: jest.fn(), setNotShot: async () => undefined,
+      capture: async () => null }).coverage.requiredSides).toContain('left');
+    const { droppedRequests: _d, ...without } = JSON.parse(MANIFEST) as Record<string, unknown>;
+    expect(draftRunning(parseProductCaptureDraft(JSON.stringify({ ...without, status: 'draft', segments: 1 }))!).start.dropped).toEqual([]);
+  });
+
+  it('P2 review I3: "Devam et" on a draft row resumes with its dropped sides', async () => {
+    const native = nativeModule();
+    const draftJson = JSON.stringify({ ...JSON.parse(MANIFEST), status: 'draft', segments: 1 });
+    native.listProductDepthCaptures.mockResolvedValue([{ captureId: CAPTURE_ID, createdAt: '2026-11-20T10:00:00.000Z', status: 'draft', templateId: 'armchair', frameCount: 3 }] as never);
+    native.readProductDepthCaptureDraft.mockResolvedValue(draftJson);
+    native.startProductDepthCapture.mockResolvedValue({ status: 'paused', captureId: CAPTURE_ID, frameCount: 3, endReason: 'paused' } as never);
+    jest.mocked(requireOptionalNativeModule).mockReturnValue(native);
+    const started: GuidedStart[] = [];
+    const spy = jest.spyOn(GuidedControllerModule, 'GuidedController').mockImplementation(((start: GuidedStart, deps: GuidedControllerDeps) => {
+      started.push(start);
+      return new RealController(start, deps);
+    }) as never);
+    const screen = await wrap();
+    await waitFor(() => expect(screen.getByTestId(`guided-resume-${CAPTURE_ID}`)).toBeTruthy());
+    await fireEvent.press(screen.getByTestId(`guided-resume-${CAPTURE_ID}`));
+    await waitFor(() => expect(native.startProductDepthCapture).toHaveBeenCalledWith('vendor-user-1', expect.any(Object), { resumeCaptureId: CAPTURE_ID, diagnostics: true }));
+    expect(started).toHaveLength(1);
+    expect(started[0]!.dropped).toEqual(['bottom', 'left']);
+    spy.mockRestore();
   });
 
   it('I4 too few aligned: the action appends to the measured capture (a resume of its append draft)', async () => {
@@ -712,18 +778,17 @@ describe('OC-12 §12 P2.3 the confirm sheet, I4 the failed card\'s action', () =
     expect(native.prepareProductDepthAppend).toHaveBeenCalledWith('vendor-user-1', CAPTURE_ID);
   });
 
-  it('I4 a template mismatch: "Ekibe gönder" posts the test stack\'s submit', async () => {
+  it('P2 review I2: a template mismatch offers no "Ekibe gönder" (the submit route refuses it) and says so in one sentence', async () => {
     jest.mocked(requireOptionalNativeModule).mockReturnValue(nativeModule());
     const { estimatedSides: _e, droppedSides: _d, ...rest } = RESULT;
-    const registry = serve((request) => (request.url.includes('/submit') ? answer(201, { id: 's1', expiresAt: '2026-12-26T10:00:00.000Z' })
+    const registry = serve((request) => (request.url.includes('/submit') ? answer(409, { code: 'SUBMIT_NOT_READY' })
       : answer(200, { ...rest, stage: 'failed', failedAt: 'check', failedReason: 'template_mismatch', fitted: null, unseen: [], templateMatch: false })));
     const screen = await wrap();
     await startConfirmed(screen);
-    await waitFor(() => expect(screen.getByTestId('skeleton-failed-action')).toBeTruthy());
-    expect(screen.getByText('Ekibe gönder')).toBeTruthy();
-    await fireEvent.press(screen.getByTestId('skeleton-failed-action'));
-    await waitFor(() => expect(registry.requests.some((r) => r.url.includes('/submit'))).toBe(true));
-    await waitFor(() => expect(screen.getByTestId('skeleton-submit-line')).toBeTruthy());
+    await waitFor(() => expect(screen.getByTestId('skeleton-failed-no-action').props.children).toBe(i18n.t('objectCapture.skeleton.failed.teamSendClosed')));
+    expect(screen.queryByTestId('skeleton-failed-action')).toBeNull();
+    expect(screen.queryByText('Ekibe gönder')).toBeNull();
+    expect(registry.requests.some((r) => r.url.includes('/submit'))).toBe(false);
   });
 });
 

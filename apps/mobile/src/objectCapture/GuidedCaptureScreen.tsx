@@ -103,11 +103,12 @@ export const LEGGED_TEMPLATES: ReadonlySet<string> = new Set(['four_leg_chair', 
 
 /**
  * OC-12 §12 P2.3: "Altı görünüyor" inferred from the recognised template: a legged one, unless the AI said otherwise
- * (it named a plinth, or an armchair without legs). Null parts: the AI named none (the template stands).
+ * (it named a plinth, or an armchair without legs). Null parts: the AI named none (the template stands), except for an
+ * armchair (the spec's "armchair with legs"): without leg evidence it is unknown (null: the sheet asks yes/no).
  */
-export function inferBottomVisible(templateId: string, aiParts: readonly string[] | null): boolean {
+export function inferBottomVisible(templateId: string, aiParts: readonly string[] | null): boolean | null {
   if (!LEGGED_TEMPLATES.has(templateId)) return false;
-  if (aiParts === null) return true;
+  if (aiParts === null) return templateId === 'armchair' ? null : true;
   if (aiParts.includes('plinth')) return false;
   return templateId !== 'armchair' || aiParts.includes('leg');
 }
@@ -196,18 +197,23 @@ export function draftRunning(draft: ProductCaptureDraft): Running {
       ...(draft.captureMode ? { captureMode: draft.captureMode } : {}),
       // §21.2/§21.3: a stored still keeps its label, its turn-mode yaw and (flow v3 review) its turn epoch.
       stills: draft.frames.map((f) => ({ index: f.index, role: f.role, sharpness: f.sharpness, mask: f.mask !== null, transform: f.transform,
-        face: f.face ?? null, faceConfidence: f.faceConfidence ?? null, productYaw: f.productYaw ?? null, turnEpoch: f.turnEpoch ?? null })) },
+        face: f.face ?? null, faceConfidence: f.faceConfidence ?? null, productYaw: f.productYaw ?? null, turnEpoch: f.turnEpoch ?? null })),
+      // OC-12 P2 review I3: the draft's dropped sides (native setDropped replaces the list: a run started without them
+      // would wipe them at its first drop).
+      dropped: [...(draft.droppedRequests ?? [])] },
     hints: draft.materialHints, declared: draft.declared,
   };
 }
 
 /**
- * OC-12 §12 I4: a failed card's append: the draft's start in walk mode, asking for `stills` new stills, with the sides the
- * capture dropped (its `droppedRequests`) kept dropped.
+ * OC-12 §12 I4: a failed card's append: the draft's start asking for `stills` new stills, with the sides the capture
+ * dropped (its `droppedRequests`, `draftRunning`) kept dropped. P2 review B2: the mode is the whole capture's
+ * `captureMode` (the server fuses a turned capture by it), so a turned capture ("turn" or "both", or none stored: the
+ * host's default) appends in "both" (walk directions, its earlier turned stills still fused); only a walked one in "walk".
  */
 export function failedAppendRunning(draft: ProductCaptureDraft, stills: number): Running {
   const running = draftRunning(draft);
-  return { ...running, start: { ...running.start, captureMode: 'walk', appendStills: stills, dropped: [...(draft.droppedRequests ?? [])] } };
+  return { ...running, start: { ...running.start, captureMode: draft.captureMode === 'walk' ? 'walk' : 'both', appendStills: stills } };
 }
 
 export function GuidedCaptureScreen() {
@@ -398,7 +404,7 @@ export function GuidedCaptureScreen() {
   // The card's one request for a photo: the measured (finished) capture takes one more still in its own world frame,
   // then is measured again (the run's `finished` outcome). Earlier frames stay as they are.
   const appendSource = productCaptureAppendSource();
-  /** `failed`: §12 I4, the failed card's append (N new stills in walk mode, the dropped sides kept); else one still. */
+  /** `failed`: §12 I4, the failed card's append (N new stills walking round, the dropped sides kept); else one still. */
   const requestPhoto = async (failed = false) => {
     // One append at a time: a second tap while one is being prepared does nothing (it would clear the first's outcome).
     if (!ownerKey || !measured || !appendSource || appending.current || runInFlight.current) return;
@@ -431,7 +437,10 @@ export function GuidedCaptureScreen() {
     try {
       const manifest = await readProductDepthManifest(ownerKey, measured);
       if (!manifest) throw new SkeletonRequestError('MANIFEST_INVALID', 0);
-      const stored = await timed('submit', async () => submitCapture(manifestWithLabels(manifest, labelsFor(measured)), await source(ownerKey, measured)));
+      // P2 review I1: the sheet's answers go with the submit as with the skeleton request.
+      const facts = confirmedFor.current.get(measured);
+      const sent = manifestWithLabels(facts ? confirmedManifest(manifest, facts) : manifest, labelsFor(measured));
+      const stored = await timed('submit', async () => submitCapture(sent, await source(ownerKey, measured)));
       if (mounted.current) setSubmitLine(t('objectCapture.skeleton.submitted', { date: stored.expiresAt.slice(0, 10) }));
     } catch (error) {
       const code = error instanceof SkeletonRequestError ? error.code : '';
@@ -507,8 +516,9 @@ export function GuidedCaptureScreen() {
         onSubmit={skeleton.stage === 'done' && skeleton.templateMatch && measured && !submitting ? () => { void submitMeasured(); } : undefined}
         onRequest={appendSource && measured && (skeleton.stage === 'done' ? singleRequest(skeleton)?.kind === 'photo' : failedCard(skeleton)?.append === true)
           ? () => { void requestPhoto(skeleton.stage === 'failed'); } : undefined}
-        onTeamSend={skeleton.stage === 'failed' && failedCard(skeleton)?.team && measured && productCaptureFileSource() && !submitting
-          ? () => { void submitMeasured(); } : undefined} />}
+        // P2 review I2: no "Ekibe gönder" yet. The submit route takes only a done, matching capture (409 SUBMIT_NOT_READY
+        // otherwise); until a team-review route exists (an owner/CLO decision) the card says so in one sentence.
+        onTeamSend={undefined} />}
       {previewOpen && model && <Card testID="skeleton-preview-view" style={{ gap: spacing[3], alignItems: 'center' }}>
         <GlbPreview glb={model} />
         <Button testID="skeleton-preview-close" size="sm" variant="secondary" onPress={() => setPreviewOpen(false)}>{t('objectCapture.skeleton.previewView.close')}</Button>

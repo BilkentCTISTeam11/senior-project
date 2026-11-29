@@ -1011,3 +1011,43 @@ OC-12 §12 P2.3 native part and the `setDropped` fix (Mobile App Builder, native
   covers it. Native does not write the verdict into the
   manifest. It is only a signal for JS's confirm sheet (b8418b9d); the confirmed value reaches the manifest through JS's
   existing path.
+
+## P2 review fixes (JS, Mobile App Builder)
+
+Fixes for the JS findings of the OC-12 P2 code review. Only `apps/mobile/src/**` changed; native and server untouched.
+
+- **B2. The failed card's append keeps a turned capture turned.** The host's `setTurnMode` writes the whole capture's
+  `captureMode`. In `walk` the server skips the fusion and stacks every frame in world space, the earlier turned stills
+  included. `failedAppendRunning` now appends in `both` when the draft was `turn` or `both` (or stored none: the host's
+  and the server's default), and in `walk` only when the draft was `walk`. The controller puts the host in the append's
+  own mode (its `turnModeValue`), not always `walk`. Native `setTurnMode` accepts `"both"` (read only:
+  `ProductCaptureTurnMode(rawValue:)` is `walk | turn | both`). Between `turn` and `both` the tracking flag is the same,
+  so the turn is not cleared. The server's `realTurn` keeps the fusion for `both`. Walk guidance under `both`: `guide()`
+  gives the same left/right directions. The line is `turn.bothLine` ("…; etrafından dolaş ya da ürünü … çevir"): walk
+  round or turn, not walk-only. An ambiguous live turn falls back to the walk assumption. The test checks the `bothLine`
+  text, not a controller line.
+- **I1.** `submitMeasured` sends `confirmedManifest(manifest, confirmedFor[measured])`, so the sheet's wall and bottom
+  answers go with the submit as they do with the skeleton request.
+- **I2.** No "Ekibe gönder". `POST /submit` returns 409 SUBMIT_NOT_READY unless the stage is done and the template
+  matches. Until a team-review route exists (an owner/CLO decision), the mismatch card shows the `teamSendClosed`
+  sentence and makes no request.
+- **I3.** `draftRunning` passes `dropped: draft.droppedRequests ?? []`, which covers resume, the one-still append, retry
+  and the failed append. Native `setDropped` replaces the list, so a run without them would wipe the draft's drops at its
+  first `noteDropped()`.
+- **Minors.**
+  - The `too_few_aligned` sentence has no number ("birkaç kare daha" / "a few more shots").
+  - The `no_depth` sentence ends with "kare ekle" / "add shots walking round it", matching its button.
+  - `inferBottomVisible('armchair', null)` is `null`: without leg evidence, the sheet asks yes/no.
+  - The controller marks the append's mode as set only once `setTurnMode` resolves true. It is not asked twice while
+    the call is out, and a refused call is asked again.
+  - The `confirmSheet` test helper fails when no sheet shows. Starts that show none use `pressStart`.
+- **Tests.**
+  - `objectCaptureSkeletonScreen`:
+    - "I4 the failed card's append … B2: in "both" for a turned capture, "walk" only for a walked one";
+    - "P2 review I3: a resume, a one-still append and a retry start with the draft's dropped sides";
+    - "P2 review I3: "Devam et" on a draft row resumes with its dropped sides";
+    - "P2 review I2: a template mismatch offers no "Ekibe gönder" …";
+    - the "Onaya gönder" test asserts the submit body (`againstWall`, `bottomVisible`, back in `declaredUnseen`).
+  - `objectCaptureDeviceTest5`:
+    - "P2 review B2: a turned capture's append puts the host in "both", never "walk"";
+    - "P2 review minor: the append's mode is marked set only when the host took it".

@@ -370,8 +370,12 @@ export class GuidedController {
   private turnEpoch = 0;
   /** Review I6: whether the current lock's bottom is out of reach (decided from each lock, never from a live box). */
   private bottomUnreachable = false;
-  /** OC-12 §12 I4: an append's host was put in walk mode. */
+  /**
+   * OC-12 §12 I4: an append's host was put in the append's mode (P2 review B2: "both" for a turned capture, "walk" for a
+   * walked one); set only once the host said yes (P2 review minor), `walkPending` while it is asked.
+   */
   private walkForced = false;
+  private walkPending = false;
 
   constructor(private readonly start: GuidedStart, private readonly deps: GuidedControllerDeps) {
     this.templateId = start.templateId;
@@ -747,10 +751,15 @@ export class GuidedController {
       if (this.segment !== null && raw.segment !== this.segment) this.newWorld();
       this.segment = raw.segment;
     }
-    // OC-12 §12 I4: a failed card's append is walked round the product: the host is put in walk mode once.
-    if (this.start.appendStills !== undefined && !this.walkForced && raw.turnMode && raw.turnMode !== 'walk') {
-      this.walkForced = true;
-      void (this.deps.setTurnMode?.('walk') ?? Promise.resolve(false)).catch(() => false);
+    // OC-12 §12 I4: a failed card's append is walked round the product. P2 review B2: the host's mode is the whole
+    // capture's `captureMode`, so it is put in the append's own mode ("both" keeps a turned capture's fusion and still gives
+    // walk directions; "walk" only for a walked capture), once, and marked so only when the host took it.
+    const appendMode = this.turnModeValue;
+    if (this.start.appendStills !== undefined && !this.walkForced && !this.walkPending && raw.turnMode && raw.turnMode !== appendMode) {
+      this.walkPending = true;
+      void (this.deps.setTurnMode?.(appendMode) ?? Promise.resolve(false)).catch(() => false)
+        .then((ok) => { if (ok) this.walkForced = true; })
+        .finally(() => { this.walkPending = false; });
     }
     if (raw.box?.source === 'confirmed' || raw.measure === 'confirmed') {
       this.sizeConfirmed = true;
