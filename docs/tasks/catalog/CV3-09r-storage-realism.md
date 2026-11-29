@@ -169,6 +169,8 @@ Before / after (storage and kitchen):
 
 At night every strength is multiplied by interior base light / day base light (same rule as the catalogue metals).
 
+**Night fix (2026-11-29, owner: "at night the white ones glow a lot").** Cause: the room environment is a fixed bright room and lights a surface diffusely too; at night the strength only fell to 0.07/0.15 = 0.47 of day while the real lamps and moon are far weaker, so light finishes (white/cream, matte and gloss) read self-lit. No emissive is set on cabinet materials and tone mapping is unchanged, so neither is involved. Now `cabinetEnvStrength(base, luminance, mode)` (cabinetMaterials.ts): strength = class strength x (light ratio squared, 0.22 at night) x (1 - cut x luminance of the finish colour), cut 0.2 by day (white matte 0.30 -> about 0.25, dark finishes unchanged) and 0.6 at night (white matte about 0.03, dark matte about 0.07, dark gloss about 0.18, so dark finishes keep a faint reflection). Metal, mirror and glass use no colour cut (they reflect, they do not diffuse).
+
 **What the owner should look at (http://localhost:5374, a real GPU; headless screenshots cannot judge this):**
 
 1. Wardrobe in a dark finish (lake-black-matt / anthracite): the doors should show a soft lighter sheen on the upper and edge

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DataTexture, type CanvasTexture } from 'three';
 import { CABINET_MATERIAL_KEYS } from '@keyif/scene-engine';
 import { CABINET_MATERIALS, cabinetLookOf } from '../materials';
-import { CABINET_GRAIN_SIZE, cabinetGrainMap, createCabinetMaterial, setCabinetEnvIntensity } from './cabinetMaterials';
+import { CABINET_GRAIN_SIZE, cabinetEnvStrength, cabinetGrainMap, colorLuminance, createCabinetMaterial, setCabinetEnvIntensity } from './cabinetMaterials';
 
 /** A 2D context that accepts every call jsdom lacks (the painter only fills and strokes). */
 const fakeContext = () =>
@@ -88,10 +88,12 @@ describe('cabinet environment (CV3-09r-1)', () => {
   it('dark matte, gloss, wood, metal and glass get their finish settings', () => {
     const make = (slot: Parameters<typeof cabinetLookOf>[0], key: string) => createCabinetMaterial(cabinetLookOf(slot, { materialKey: key }), environment);
     const dark = make('front', 'front.lake-black-matt');
-    expect([dark.envMapIntensity, dark.roughness, dark.metalness]).toEqual([0.3, 0.75, 0]);
+    expect(dark.envMapIntensity).toBeCloseTo(0.3, 2);
+    expect([dark.roughness, dark.metalness]).toEqual([0.75, 0]);
     const gloss = make('front', 'front.lake-gloss-anthracite');
-    expect([gloss.envMapIntensity, gloss.roughness, gloss.metalness]).toEqual([0.8, 0.15, 0]);
-    expect(make('front', 'front.walnut').envMapIntensity).toBe(0.35);
+    expect(gloss.envMapIntensity).toBeCloseTo(0.8, 1);
+    expect([gloss.roughness, gloss.metalness]).toEqual([0.15, 0]);
+    expect(make('front', 'front.walnut').envMapIntensity).toBeCloseTo(0.35, 1);
     const metal = make('handle', 'handle.bar-steel');
     expect([metal.envMapIntensity, metal.roughness, metal.metalness]).toEqual([0.7, 0.3, 0.9]);
     const glass = make('glass', 'glass.clear');
@@ -111,6 +113,33 @@ describe('cabinet environment (CV3-09r-1)', () => {
     expect(gloss.envMapIntensity).toBeGreaterThan(0);
     expect(plain.envMapIntensity).toBe(1);
     setCabinetEnvIntensity([gloss], 'SUN');
-    expect(gloss.envMapIntensity).toBeCloseTo(0.8);
+    expect(gloss.envMapIntensity).toBeCloseTo(0.8 * (1 - 0.2 * colorLuminance('#f4f4f2')), 1);
+  });
+});
+
+describe('cabinet environment strength at night (CV3-09m)', () => {
+  it('a white finish at night gets a small fraction of its day strength', () => {
+    const day = cabinetEnvStrength(0.8, 0.9, 'SUN');
+    const night = cabinetEnvStrength(0.8, 0.9, 'MOON');
+    expect(night).toBeLessThan(day * 0.2);
+  });
+
+  it('light colours get less than dark ones, a lot less at night, a little by day', () => {
+    expect(cabinetEnvStrength(0.3, 0.9, 'MOON')).toBeLessThan(cabinetEnvStrength(0.3, 0.05, 'MOON') * 0.6);
+    expect(cabinetEnvStrength(0.3, 0.9, 'SUN')).toBeGreaterThan(cabinetEnvStrength(0.3, 0.05, 'SUN') * 0.75);
+  });
+
+  it('dark finishes keep a reflection at night (not flat black) and the day look of dark finishes is unchanged', () => {
+    expect(cabinetEnvStrength(0.3, 0, 'SUN')).toBe(0.3);
+    expect(cabinetEnvStrength(0.8, 0.02, 'MOON')).toBeGreaterThan(0.1);
+  });
+
+  it('a white matte material dims at night through the hook function and comes back by day', () => {
+    const white = createCabinetMaterial(cabinetLookOf('front', { materialKey: 'front.white-matt' }), new DataTexture(new Uint8Array(4), 1, 1));
+    const day = white.envMapIntensity;
+    setCabinetEnvIntensity([white], 'MOON');
+    expect(white.envMapIntensity).toBeLessThan(day * 0.15);
+    setCabinetEnvIntensity([white], 'SUN');
+    expect(white.envMapIntensity).toBeCloseTo(day);
   });
 });

@@ -1,11 +1,10 @@
 import { useThree } from '@react-three/fiber';
-import { type ExteriorMode, resolveExterior } from '@keyif/scene-engine';
+import { type ExteriorMode, INTERIOR_BASE_DAY, interiorBaseIntensity, resolveExterior } from '@keyif/scene-engine';
 import { useLayoutEffect, useMemo } from 'react';
-import { CanvasTexture, MeshStandardMaterial, RepeatWrapping, SRGBColorSpace, type Texture } from 'three';
+import { CanvasTexture, Color, MeshStandardMaterial, RepeatWrapping, SRGBColorSpace, type Texture } from 'three';
 import { CABINET_FINISH_LOOKS, cabinetFinishOf, type CabinetMaterialDef, type CabinetLook } from '../materials';
 import { useEditorStore } from '../editor.store';
 import { editorEnvironment } from './editorEnvironment';
-import { editorMetalEnvIntensity, EDITOR_METAL_ENV_INTENSITY } from './editorMaterial';
 import { grainLine, rgba, rng, shade } from './surfaceTextures';
 
 /**
@@ -161,23 +160,55 @@ export function createCabinetMaterial(look: CabinetLook, environment: Texture | 
     depthWrite: !seeThrough,
   });
   if (environment) {
+    // Only a diffuse surface glows with its colour; metal, mirror and glass reflect instead, so their colour is no albedo.
+    const albedo = finish.metalness !== undefined || seeThrough ? 0 : colorLuminance(look.def.color);
     const data = material.userData as Record<string, unknown>;
     data.renderOriginal = { metalness: material.metalness, envMapIntensity: material.envMapIntensity };
     data.cabinetEnvIntensity = finish.envIntensity;
+    data.cabinetAlbedo = albedo;
     material.envMap = environment;
-    material.envMapIntensity = finish.envIntensity;
+    material.envMapIntensity = cabinetEnvStrength(finish.envIntensity, albedo, 'SUN');
     if (finish.roughness !== undefined) material.roughness = finish.roughness;
     if (finish.metalness !== undefined) material.metalness = finish.metalness;
   }
   return material;
 }
 
+/** Relative luminance (0 black, 1 white) of a CSS colour; a colour three.js cannot parse counts as mid grey. */
+export function colorLuminance(css: string): number {
+  const c = new Color();
+  try {
+    c.set(css);
+  } catch {
+    return 0.5;
+  }
+  return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+}
+
+/** How much of its strength a light surface loses to the environment: little by day, a lot at night (the room is not lit then). */
+const ALBEDO_ENV_CUT_DAY = 0.2;
+const ALBEDO_ENV_CUT_NIGHT = 0.6;
+
+/**
+ * CV3-09m: strength of the room environment on one cabinet material. The environment lights the surface diffusely too, so a white
+ * front catches the most of it and, with the fixed bright room, glowed at night. The strength follows the base light (squared at night,
+ * since the lamps and the moon are far weaker than the fixed environment) and a light colour (high luminance) loses part of it.
+ * By day only a mild albedo cut applies, so the 09r-1 look stays close. Pure; `baseStrength` is the finish class's day strength.
+ */
+export function cabinetEnvStrength(baseStrength: number, luminance: number, mode: ExteriorMode): number {
+  const ratio = interiorBaseIntensity(mode) / INTERIOR_BASE_DAY;
+  const night = mode === 'MOON';
+  const lightFactor = ratio * ratio;
+  const cut = night ? ALBEDO_ENV_CUT_NIGHT : ALBEDO_ENV_CUT_DAY;
+  const lum = Math.min(1, Math.max(0, luminance));
+  return baseStrength * lightFactor * (1 - cut * lum);
+}
+
 /** Day or night strength of the environment on cabinet materials: a uniform only, nothing is recompiled. */
 export function setCabinetEnvIntensity(materials: Iterable<MeshStandardMaterial>, mode: ExteriorMode): void {
-  const factor = editorMetalEnvIntensity(mode) / EDITOR_METAL_ENV_INTENSITY;
   for (const material of materials) {
-    const base = (material.userData as { cabinetEnvIntensity?: number }).cabinetEnvIntensity;
-    if (base !== undefined) material.envMapIntensity = base * factor;
+    const data = material.userData as { cabinetEnvIntensity?: number; cabinetAlbedo?: number };
+    if (data.cabinetEnvIntensity !== undefined) material.envMapIntensity = cabinetEnvStrength(data.cabinetEnvIntensity, data.cabinetAlbedo ?? 0.5, mode);
   }
 }
 
