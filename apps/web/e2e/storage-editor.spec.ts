@@ -879,3 +879,62 @@ test('09w / 09m phone 390x844: step 2 (width, side, bölüm count) fits above th
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await page.screenshot({ path: '../../docs/tasks/catalog/CV3-09m-after/count-mobile-step2.png' });
 });
+
+test('09r-1 owner re-check: Görünüm of the 2nd bölüm changes only that bölüm (config and rendered materials); "Dolabın görünümüne dön" restores it; night dims the white front', async ({ page }) => {
+  test.setTimeout(150_000);
+  const { designId } = await setup(page);
+  await openEditor(page, designId);
+  const sheet0 = await startStorage(page, 'wardrobe', 1, { height: null, width: 'default' });
+  await sheet0.getByTestId('storage-create').click();
+  const sheet = page.getByTestId('storage-sheet');
+  await expect(sheet.getByTestId('storage-run')).toBeVisible();
+  const ids = (await storageItems(page)).filter((i) => i.type === 'STORAGE').map((i) => i.id);
+  expect(ids.length).toBe(2);
+  const looks = () =>
+    store<string[]>(page, 'return arg.map((id) => { const c = s.getState().scene.items.find((i) => i.id === id).config; return [c.frontFinish, c.handle, c.carcass, c.options.frontStyle, c.options.metal].join(); })', ids);
+  /** Colour and environment strength of the front, carcass and handle meshes of each bölüm as drawn. */
+  const drawn = () =>
+    page.evaluate(async (ids) => {
+      const r = performance.getEntriesByType('resource').map((e) => e.name);
+      const { _roots } = await import(/* @vite-ignore */ r.find((n) => n.includes('/@react-three_fiber.js'))!);
+      const { scene } = _roots.get(document.querySelector('canvas')).store.getState();
+      return ids.map((id) => {
+        const out: Record<string, string> = {};
+        scene.getObjectByName(`placed-item-${id}`)?.traverse((o: { isMesh?: boolean; name: string; material?: { color?: { getHexString(): string }; envMapIntensity?: number } }) => {
+          if (o.isMesh && ['cabinet-front', 'cabinet-carcass', 'cabinet-handle'].includes(o.name) && o.material?.color) out[o.name] = `${o.material.color.getHexString()}@${(o.material.envMapIntensity ?? 0).toFixed(3)}`;
+        });
+        return out;
+      });
+    }, ids);
+  const lookBefore = await looks();
+  const drawnBefore = await drawn();
+  expect(lookBefore[0]).toBe(lookBefore[1]);
+  await sheet.getByTestId(`storage-strip-${ids[1]}`).click();
+  await sheet.getByTestId('storage-tab-look').click();
+  await expect(sheet.getByTestId('storage-look-scope')).toHaveText('Sadece 2. bölüm değişir');
+  const grid = page.getByTestId('kitchen-picker-grid');
+  for (const kind of ['frontFinish', 'handle', 'carcass']) {
+    await sheet.getByTestId(`picker-row-${kind}`).click();
+    await grid.locator('[data-card][aria-checked="false"]').nth(1).click();
+    await expect(grid).toBeVisible();
+    await page.getByTestId('kitchen-picker-done').click();
+  }
+  for (const row of ['storage-front-style', 'storage-metal']) await sheet.getByTestId(row).locator('[role=radio][aria-checked="false"]').first().click();
+  // Only the 2nd bölüm: its five look values and its drawn front, carcass and handle change; the 1st stays as it was.
+  await expect.poll(async () => (await looks())[0]).toBe(lookBefore[0]);
+  const lookAfter = await looks();
+  lookAfter[1]!.split(',').forEach((v, i) => expect(v).not.toBe(lookBefore[1]!.split(',')[i]));
+  await expect.poll(async () => (await drawn())[1]!['cabinet-front']).not.toBe(drawnBefore[1]!['cabinet-front']);
+  const drawnAfter = await drawn();
+  expect(drawnAfter[0]).toEqual(drawnBefore[0]);
+  for (const mesh of ['cabinet-carcass', 'cabinet-handle']) expect(drawnAfter[1]![mesh]).not.toBe(drawnBefore[1]![mesh]);
+  // "Dolabın görünümüne dön" brings the bölüm back to the run's look, config and drawing.
+  await sheet.getByTestId('storage-look-reset').click();
+  await expect.poll(looks).toEqual(lookBefore);
+  await expect.poll(drawn).toEqual(drawnBefore);
+  await expect(sheet.getByTestId('storage-look-reset')).toHaveCount(0);
+  // 07bd3d36: at night the white matte front takes far less of the room environment than by day (no glow).
+  const day = Number(drawnBefore[0]!['cabinet-front']!.split('@')[1]);
+  await store(page, 'const st = s.getState(); s.setState({ scene: { ...st.scene, lighting: { ...st.scene.lighting, exterior: { azimuth: 180, elevation: 30, intensity: 1, mode: "MOON" } } } })');
+  await expect.poll(async () => Number((await drawn())[0]!['cabinet-front']!.split('@')[1])).toBeLessThan(day * 0.25);
+});
