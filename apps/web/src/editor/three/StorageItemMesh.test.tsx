@@ -22,6 +22,9 @@ vi.mock('react-i18next', async (original) => ({
   ...(await original<Record<string, unknown>>()),
   useTranslation: () => ({ t: (key: string) => key }),
 }));
+// CV3-09r-1: the stub renderer cannot prefilter an environment; one shared texture stands in for it.
+const roomEnvironment = new THREE.DataTexture(new Uint8Array(4), 1, 1);
+vi.mock('./editorEnvironment', () => ({ editorEnvironment: () => roomEnvironment }));
 vi.mock('./MeasurementOverlay', () => ({ ItemMeasurement: () => null }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 extend(THREE as never);
@@ -124,6 +127,21 @@ describe('closed and open representations', () => {
     expect(meshes.length).toBeLessThanOrEqual(5);
     expect(meshes.reduce((n, m) => n + tris(m), 0)).toBeLessThanOrEqual(600);
     expect(view().motion.w1!.length).toBeGreaterThan(0);
+  });
+
+  it('CV3-09r-1: every material of a module carries the one shared room environment, in the closed and the open representation', async () => {
+    await mountScene(storageScene(wardrobe));
+    const envOf = () => slotMeshes(itemGroup('w1')).map((m) => (m.material as THREE.MeshStandardMaterial).envMap);
+    expect(envOf().length).toBeGreaterThan(0);
+    for (const env of envOf()) expect(env).toBe(roomEnvironment);
+    await act(async () => view().toggleItem('w1'));
+    for (const env of envOf()) expect(env).toBe(roomEnvironment);
+    // Unmounting disposes the module's materials, never the shared environment.
+    const disposed = vi.fn();
+    roomEnvironment.addEventListener('dispose', disposed);
+    await act(async () => root?.unmount());
+    root = undefined;
+    expect(disposed).not.toHaveBeenCalled();
   });
 
   it('swaps to the open representation (static mesh plus one group per motion group) only while open', async () => {

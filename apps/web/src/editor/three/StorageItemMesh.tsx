@@ -7,7 +7,7 @@ import { useEditorStore } from '../editor.store';
 import { isEntryOpen, useStorageView } from '../storageView.store';
 import { type ConfiguredModulePlan } from './ConfiguredItemMesh';
 import { useInRunPickBox } from './configuredPickBox';
-import { createCabinetMaterial } from './cabinetMaterials';
+import { createCabinetMaterial, useCabinetEnvIntensity, useCabinetEnvironment } from './cabinetMaterials';
 import { requestLampShadowRefresh } from './lampShadows';
 import { useRecessMasks } from './useRecessMasks';
 import { prefersReducedMotion, StorageAnimator, targetsOf } from './storageAnimation';
@@ -32,6 +32,7 @@ export function StorageItemMesh({ item, plan, cutouts, fallback }: { item: Place
   const { geometryKey, finishKey, input } = plan;
   const invalidate = useThree((s) => s.invalidate);
   const gl = useThree((s) => s.gl);
+  const environment = useCabinetEnvironment();
   const [, rerender] = useReducer((n: number) => n + 1, 0);
 
   const layout = useMemo(() => {
@@ -68,11 +69,12 @@ export function StorageItemMesh({ item, plan, cutouts, fallback }: { item: Place
     const out: VariantMaterials = {};
     for (const variant of used) {
       const look = variant === 'inset' ? plan.extraLooks?.inset : variant === 'mirror' ? plan.extraLooks?.mirror : plan.looks[variant as MaterialSlot];
-      if (look) out[variant] = createCabinetMaterial(look);
+      if (look) out[variant] = createCabinetMaterial(look, environment);
     }
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `finishKey` names every input the materials read
-  }, [finishKey, used]);
+  }, [finishKey, used, environment]);
+  useCabinetEnvIntensity(materials);
   useEffect(() => () => Object.values(materials).forEach((m) => m.dispose()), [materials]);
 
   // The representation: the open one is built while any group is open or still moving (read from the animator, so the closing

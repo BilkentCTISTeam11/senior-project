@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { type CanvasTexture } from 'three';
+import { DataTexture, type CanvasTexture } from 'three';
 import { CABINET_MATERIAL_KEYS } from '@keyif/scene-engine';
 import { CABINET_MATERIALS, cabinetLookOf } from '../materials';
-import { CABINET_GRAIN_SIZE, cabinetGrainMap, createCabinetMaterial } from './cabinetMaterials';
+import { CABINET_GRAIN_SIZE, cabinetGrainMap, createCabinetMaterial, setCabinetEnvIntensity } from './cabinetMaterials';
 
 /** A 2D context that accepts every call jsdom lacks (the painter only fills and strokes). */
 const fakeContext = () =>
@@ -62,5 +62,55 @@ describe('cabinet materials (CV3-02 §7)', () => {
     const map = fresh.cabinetGrainMap('carcass.oak-light', def);
     expect(map).not.toBeNull();
     expect(fresh.cabinetGrainMap('carcass.oak-light', def)).toBe(map);
+  });
+});
+
+describe('cabinet environment (CV3-09r-1)', () => {
+  const environment = new DataTexture(new Uint8Array(4), 1, 1);
+
+  it('without an environment a material keeps its plain values and no envMap', () => {
+    const handle = createCabinetMaterial(cabinetLookOf('handle', { materialKey: 'handle.bar-steel' }));
+    expect([handle.envMap, handle.metalness, handle.roughness]).toEqual([null, 0, 0.4]);
+  });
+
+  it('every module material shares the one environment texture; disposing a material leaves it alone', () => {
+    const a = createCabinetMaterial(cabinetLookOf('front', { materialKey: 'front.anthracite-matt' }), environment);
+    const b = createCabinetMaterial(cabinetLookOf('carcass', { materialKey: 'carcass.black-matt' }), environment);
+    expect(a.envMap).toBe(environment);
+    expect(b.envMap).toBe(environment);
+    const disposed = vi.fn();
+    environment.addEventListener('dispose', disposed);
+    a.dispose();
+    b.dispose();
+    expect(disposed).not.toHaveBeenCalled();
+  });
+
+  it('dark matte, gloss, wood, metal and glass get their finish settings', () => {
+    const make = (slot: Parameters<typeof cabinetLookOf>[0], key: string) => createCabinetMaterial(cabinetLookOf(slot, { materialKey: key }), environment);
+    const dark = make('front', 'front.lake-black-matt');
+    expect([dark.envMapIntensity, dark.roughness, dark.metalness]).toEqual([0.3, 0.75, 0]);
+    const gloss = make('front', 'front.lake-gloss-anthracite');
+    expect([gloss.envMapIntensity, gloss.roughness, gloss.metalness]).toEqual([0.8, 0.15, 0]);
+    expect(make('front', 'front.walnut').envMapIntensity).toBe(0.35);
+    const metal = make('handle', 'handle.bar-steel');
+    expect([metal.envMapIntensity, metal.roughness, metal.metalness]).toEqual([0.7, 0.3, 0.9]);
+    const glass = make('glass', 'glass.clear');
+    expect([glass.envMapIntensity, glass.transparent, glass.metalness]).toEqual([0.8, true, 0]);
+  });
+
+  it('the plain metalness and strength are stored for the Render view hand-over', () => {
+    const metal = createCabinetMaterial(cabinetLookOf('metal', { materialKey: 'metal.chrome' }), environment);
+    expect(metal.userData.renderOriginal).toEqual({ metalness: 0, envMapIntensity: 1 });
+  });
+
+  it('night scales the reflection down from the day strength, and back', () => {
+    const gloss = createCabinetMaterial(cabinetLookOf('front', { materialKey: 'front.white-gloss' }), environment);
+    const plain = createCabinetMaterial(cabinetLookOf('front', { materialKey: 'front.white-gloss' }));
+    setCabinetEnvIntensity([gloss, plain], 'MOON');
+    expect(gloss.envMapIntensity).toBeLessThan(0.8);
+    expect(gloss.envMapIntensity).toBeGreaterThan(0);
+    expect(plain.envMapIntensity).toBe(1);
+    setCabinetEnvIntensity([gloss], 'SUN');
+    expect(gloss.envMapIntensity).toBeCloseTo(0.8);
   });
 });

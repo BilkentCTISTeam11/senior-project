@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useMemo } from 'react';
-import { type BufferGeometry, Group, Mesh, type MeshBasicMaterial, type MeshStandardMaterial } from 'three';
+import { type BufferGeometry, Group, Mesh, type MeshBasicMaterial, type MeshStandardMaterial, type Texture } from 'three';
 import { type ConfigFinishKind, type PlacedItem, type PlacedItemConfig } from '@keyif/scene-schema';
 import {
   carcassLayout,
@@ -14,7 +14,7 @@ import {
 } from '@keyif/scene-engine';
 import { cabinetLookOf, caneLook, flutedLook, glassTintLook, metalLookOf, mirrorLook, type CabinetLook } from '../materials';
 import { selectRunParts, useEditorStore } from '../editor.store';
-import { createCabinetMaterial } from './cabinetMaterials';
+import { createCabinetMaterial, useCabinetEnvIntensity, useCabinetEnvironment } from './cabinetMaterials';
 import { requestLampShadowRefresh } from './lampShadows';
 import { toGeometry } from './meshData';
 import { useRecessMasks } from './useRecessMasks';
@@ -117,8 +117,8 @@ function slotGeometries(input: CarcassInput): SlotGeometries | null {
   return out;
 }
 
-function slotMaterials(looks: ConfiguredModulePlan['looks'], usesMetal: boolean): SlotMaterials {
-  return Object.fromEntries(MATERIAL_SLOTS.filter((slot) => slot !== 'metal' || usesMetal).map((slot) => [slot, createCabinetMaterial(looks[slot])])) as SlotMaterials;
+function slotMaterials(looks: ConfiguredModulePlan['looks'], usesMetal: boolean, environment: Texture | null): SlotMaterials {
+  return Object.fromEntries(MATERIAL_SLOTS.filter((slot) => slot !== 'metal' || usesMetal).map((slot) => [slot, createCabinetMaterial(looks[slot], environment)])) as SlotMaterials;
 }
 
 /**
@@ -187,8 +187,10 @@ function ConfiguredModule({
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `geometryKey` names every input the geometry reads
   const geometries = useMemo(() => slotGeometries(plan.input), [geometryKey]);
   const usesMetal = Boolean(geometries?.metal);
+  const environment = useCabinetEnvironment();
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `finishKey` names every input the materials read
-  const materials = useMemo(() => slotMaterials(plan.looks, usesMetal), [finishKey, usesMetal]);
+  const materials = useMemo(() => slotMaterials(plan.looks, usesMetal, environment), [finishKey, usesMetal, environment]);
+  useCabinetEnvIntensity(materials);
   // Owned by this instance: released on change and on unmount (shared grain textures are never disposed).
   useEffect(() => () => Object.values(geometries ?? {}).forEach((geometry) => geometry.dispose()), [geometries]);
   useEffect(() => () => Object.values(materials).forEach((material) => material.dispose()), [materials]);

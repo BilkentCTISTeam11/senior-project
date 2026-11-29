@@ -1,5 +1,11 @@
+import { useThree } from '@react-three/fiber';
+import { type ExteriorMode, resolveExterior } from '@keyif/scene-engine';
+import { useLayoutEffect, useMemo } from 'react';
 import { CanvasTexture, MeshStandardMaterial, RepeatWrapping, SRGBColorSpace, type Texture } from 'three';
-import { type CabinetMaterialDef, type CabinetLook } from '../materials';
+import { CABINET_FINISH_LOOKS, cabinetFinishOf, type CabinetMaterialDef, type CabinetLook } from '../materials';
+import { useEditorStore } from '../editor.store';
+import { editorEnvironment } from './editorEnvironment';
+import { editorMetalEnvIntensity, EDITOR_METAL_ENV_INTENSITY } from './editorMaterial';
 import { grainLine, rgba, rng, shade } from './surfaceTextures';
 
 /**
@@ -116,13 +122,34 @@ export function caneMap(def: CabinetMaterialDef): Texture | null {
   return map;
 }
 
-/** A new material for one module's slot; the caller owns and disposes it (never the shared grain map). */
-export function createCabinetMaterial(look: CabinetLook): MeshStandardMaterial {
+/**
+ * CV3-09r-1: the room environment of this renderer for cabinet and storage materials (kitchen included), the same shared prefiltered
+ * texture the catalogue metals use (`editorEnvironment`, cached per renderer, never disposed by a material). Null when the renderer
+ * cannot build one; the materials then keep their plain values.
+ */
+export function useCabinetEnvironment(): Texture | null {
+  const gl = useThree((s) => s.gl);
+  return useMemo(() => {
+    try {
+      return editorEnvironment(gl);
+    } catch {
+      return null;
+    }
+  }, [gl]);
+}
+
+/**
+ * A new material for one module's slot; the caller owns and disposes it (never the shared grain map or environment). With an
+ * `environment` the material gets its finish class's soft reflection (and metal its metalness); the plain values are kept in
+ * `userData.renderOriginal` so the Render view hand-over can restore them (the tracer has its own lighting).
+ */
+export function createCabinetMaterial(look: CabinetLook, environment: Texture | null = null): MeshStandardMaterial {
   const cane = look.def.cane ? caneMap(look.def) : null;
   const map = cane ?? (look.key ? cabinetGrainMap(look.key, look.def) : null);
   const normalMap = look.def.fluted ? flutedNormalMap(look.def.fluted.pitch) : null;
   const seeThrough = look.def.opacity !== undefined;
-  return new MeshStandardMaterial({
+  const finish = CABINET_FINISH_LOOKS[cabinetFinishOf(look.key ?? '', look.def)];
+  const material = new MeshStandardMaterial({
     // The grain map carries the colour; a flat key is its colour alone.
     color: map ? '#ffffff' : look.def.color,
     map,
@@ -133,4 +160,32 @@ export function createCabinetMaterial(look: CabinetLook): MeshStandardMaterial {
     opacity: look.def.opacity ?? 1,
     depthWrite: !seeThrough,
   });
+  if (environment) {
+    const data = material.userData as Record<string, unknown>;
+    data.renderOriginal = { metalness: material.metalness, envMapIntensity: material.envMapIntensity };
+    data.cabinetEnvIntensity = finish.envIntensity;
+    material.envMap = environment;
+    material.envMapIntensity = finish.envIntensity;
+    if (finish.roughness !== undefined) material.roughness = finish.roughness;
+    if (finish.metalness !== undefined) material.metalness = finish.metalness;
+  }
+  return material;
+}
+
+/** Day or night strength of the environment on cabinet materials: a uniform only, nothing is recompiled. */
+export function setCabinetEnvIntensity(materials: Iterable<MeshStandardMaterial>, mode: ExteriorMode): void {
+  const factor = editorMetalEnvIntensity(mode) / EDITOR_METAL_ENV_INTENSITY;
+  for (const material of materials) {
+    const base = (material.userData as { cabinetEnvIntensity?: number }).cabinetEnvIntensity;
+    if (base !== undefined) material.envMapIntensity = base * factor;
+  }
+}
+
+/** Keeps the environment strength of a module's materials (a record or a map, as the callers hold them) on the room's day/night base light. */
+export function useCabinetEnvIntensity(materials: Readonly<Record<string, MeshStandardMaterial | undefined>> | ReadonlyMap<string, MeshStandardMaterial>): void {
+  const mode = useEditorStore((s) => (s.scene ? resolveExterior(s.scene.lighting).mode : 'SUN'));
+  useLayoutEffect(() => {
+    const all = [...(materials instanceof Map ? materials.values() : Object.values(materials))];
+    setCabinetEnvIntensity(all.filter((m): m is MeshStandardMaterial => !!m), mode);
+  }, [materials, mode]);
 }

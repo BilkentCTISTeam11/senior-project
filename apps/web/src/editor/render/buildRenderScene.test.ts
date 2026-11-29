@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import { cabinetLookOf } from '../materials';
+import { createCabinetMaterial } from '../three/cabinetMaterials';
 import {
   Bone,
   BoxGeometry,
   BufferGeometry,
-  type DataTexture,
+  DataTexture,
   DirectionalLight,
   DoubleSide,
   Float32BufferAttribute,
@@ -240,6 +242,16 @@ describe('buildRenderScene: material conversion', () => {
     expect([r.metalness, r.envMapIntensity, r.envMap, r.emissiveIntensity]).toEqual([1, 1, null, 0]);
     expect(m.metalness).toBe(0);
     expect(out.report.materials).toMatchObject({ metalsRestored: 1, highlightsCleared: 1 });
+  });
+
+  it('a cabinet material with the room environment (CV3-09r-1) goes to the tracer without envMap and with plain metalness', () => {
+    const live = new Scene();
+    const metal = createCabinetMaterial(cabinetLookOf('handle', { materialKey: 'handle.bar-steel' }), new DataTexture(new Uint8Array(4), 1, 1));
+    expect([metal.metalness, metal.envMap === null]).toEqual([0.9, false]);
+    live.add(new Mesh(new BoxGeometry(), metal));
+    const r = material(meshes(build(live).scene)[0]!);
+    expect([r.metalness, r.envMap, r.roughness]).toEqual([0, null, 0.3]);
+    expect(metal.envMap).not.toBeNull();
   });
 
   it('a recess shader patch is reported with the item id; the host is rendered uncut', () => {
