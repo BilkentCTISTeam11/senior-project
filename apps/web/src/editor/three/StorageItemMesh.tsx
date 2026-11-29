@@ -69,7 +69,7 @@ export function StorageItemMesh({ item, plan, cutouts, fallback }: { item: Place
     const out: VariantMaterials = {};
     for (const variant of used) {
       const look = variant === 'inset' ? plan.extraLooks?.inset : variant === 'mirror' ? plan.extraLooks?.mirror : plan.looks[variant as MaterialSlot];
-      if (look) out[variant] = createCabinetMaterial(look, environment);
+      if (look) out[variant] = createCabinetMaterial(look, environment, variant === 'carcass');
     }
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `finishKey` names every input the materials read

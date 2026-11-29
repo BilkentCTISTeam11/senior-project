@@ -254,6 +254,15 @@ describe('buildRenderScene: material conversion', () => {
     expect(metal.envMap).not.toBeNull();
   });
 
+  it('a carcass material with baked cavity occlusion (CV3-09r-3) goes to the tracer without vertex colours; the live one keeps them', () => {
+    const live = new Scene();
+    const carcass = createCabinetMaterial(cabinetLookOf('carcass', { materialKey: 'carcass.white-matt' }), null, true);
+    expect(carcass.vertexColors).toBe(true);
+    live.add(new Mesh(new BoxGeometry(), carcass));
+    expect(material(meshes(build(live).scene)[0]!).vertexColors).toBe(false);
+    expect(carcass.vertexColors).toBe(true);
+  });
+
   it('a recess shader patch is reported with the item id; the host is rendered uncut', () => {
     const live = new Scene();
     const item = new Group();

@@ -128,6 +128,8 @@ function standardClone(source: MeshStandardMaterial, ctx: MaterialContext): Mesh
     m.emissiveIntensity = 0;
     ctx.stats.highlightsCleared++;
   }
+  // CV3-09r-3: the baked cavity occlusion is a raster stand-in; the tracer lights the cavity itself, so it never sees the vertex colour.
+  if (source.userData.bakedAo === true) m.vertexColors = false;
   // LV-8i: the tracer ignores these; clearing them keeps a lint of the output honest.
   m.polygonOffset = false;
   return m;

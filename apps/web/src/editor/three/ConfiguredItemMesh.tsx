@@ -108,17 +108,18 @@ type SlotMaterials = Record<Exclude<MaterialSlot, 'metal'>, MeshStandardMaterial
 function slotGeometries(input: CarcassInput): SlotGeometries | null {
   const layout = carcassLayout(input);
   if (layout.issues.length || !layout.parts.length) return null;
-  const meshes = partsToMeshData(layout.parts);
+  // CV3-09r-3: kitchen interiors get the same baked occlusion; fronts cover their cavities, so those faces stay plain.
+  const meshes = partsToMeshData(layout.parts, undefined, { ao: { cullBehindFronts: true } });
   const out: SlotGeometries = {};
   for (const slot of MATERIAL_SLOTS) {
     const mesh = meshes[slot];
-    if (mesh) out[slot] = toGeometry(mesh);
+    if (mesh) out[slot] = toGeometry(mesh, slot === 'carcass');
   }
   return out;
 }
 
 function slotMaterials(looks: ConfiguredModulePlan['looks'], usesMetal: boolean, environment: Texture | null): SlotMaterials {
-  return Object.fromEntries(MATERIAL_SLOTS.filter((slot) => slot !== 'metal' || usesMetal).map((slot) => [slot, createCabinetMaterial(looks[slot], environment)])) as SlotMaterials;
+  return Object.fromEntries(MATERIAL_SLOTS.filter((slot) => slot !== 'metal' || usesMetal).map((slot) => [slot, createCabinetMaterial(looks[slot], environment, slot === 'carcass')])) as SlotMaterials;
 }
 
 /**

@@ -35,16 +35,17 @@ export interface StorageBuild {
 const UNITS = 10_000;
 
 /** Meshes of the parts `keep` accepts, shifted by `shift` (units, x and z), added to `owner`. */
-function addMeshes(owner: Group, build: StorageBuild, parts: readonly Part[], keep: (p: Part) => boolean, materials: VariantMaterials, groupOf: StoragePick['groupOf'], shift: [number, number] = [0, 0]): void {
+function addMeshes(owner: Group, build: StorageBuild, parts: readonly Part[], keep: (p: Part) => boolean, materials: VariantMaterials, groupOf: StoragePick['groupOf'], cullBehindFronts: boolean, shift: [number, number] = [0, 0]): void {
   const moved = shift[0] || shift[1] ? parts.map((p) => ({ ...p, positionMm: [p.positionMm[0] - shift[0], p.positionMm[1], p.positionMm[2] - shift[1]] as Part['positionMm'] })) : parts;
   for (const variant of VARIANTS) {
     const material = materials[variant];
     if (!material) continue;
-    const set = partsToMeshSet(moved, (p) => keep(p) && variantOf(p) === variant);
+    // The occlusion reads the whole module (`parts`, unshifted: only static panels are shaded), not this variant's subset.
+    const set = partsToMeshSet(moved, (p) => keep(p) && variantOf(p) === variant, { ao: { context: parts, cullBehindFronts } });
     const slot = slotOfVariant(variant);
     const data = set.meshes[slot];
     if (!data) continue;
-    const geometry = toGeometry(data);
+    const geometry = toGeometry(data, variant === 'carcass');
     const mesh = new Mesh(geometry, material);
     mesh.name = `cabinet-${variant}`;
     mesh.userData.cabinetSlot = slot;
@@ -62,7 +63,8 @@ const groupMap = (parts: readonly Part[]): StoragePick['groupOf'] => new Map(par
 export function buildClosed(parts: readonly Part[], filter: (p: Part) => boolean, materials: VariantMaterials): StorageBuild {
   const build: StorageBuild = { root: new Group(), geometries: [], meshes: [], groups: new Map() };
   build.root.name = 'storage-closed';
-  addMeshes(build.root, build, parts, filter, materials, groupMap(parts));
+  // Closed: fronts cover their cavities, so those faces are not subdivided.
+  addMeshes(build.root, build, parts, filter, materials, groupMap(parts), true);
   return build;
 }
 
@@ -70,14 +72,14 @@ export function buildOpen(parts: readonly Part[], motion: readonly MotionGroup[]
   const build: StorageBuild = { root: new Group(), geometries: [], meshes: [], groups: new Map() };
   build.root.name = 'storage-open';
   const groupOf = groupMap(parts);
-  addMeshes(build.root, build, parts, (p) => p.visible && p.group === undefined, materials, groupOf);
+  addMeshes(build.root, build, parts, (p) => p.visible && p.group === undefined, materials, groupOf, false);
   for (const g of motion) {
     const holder = new Group();
     holder.name = `storage-group-${g.key}`;
     holder.userData.motionKey = g.key;
     const pivot = g.kind === 'HINGE' && g.pivot ? g.pivot : undefined;
     if (pivot) holder.position.set(pivot[0] / UNITS, 0, pivot[1] / UNITS);
-    addMeshes(holder, build, parts, (p) => p.group === g.key, materials, groupOf, pivot);
+    addMeshes(holder, build, parts, (p) => p.group === g.key, materials, groupOf, false, pivot);
     build.root.add(holder);
     build.groups.set(g.key, holder);
   }

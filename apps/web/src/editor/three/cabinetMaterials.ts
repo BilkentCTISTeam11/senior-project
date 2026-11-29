@@ -142,7 +142,7 @@ export function useCabinetEnvironment(): Texture | null {
  * `environment` the material gets its finish class's soft reflection (and metal its metalness); the plain values are kept in
  * `userData.renderOriginal` so the Render view hand-over can restore them (the tracer has its own lighting).
  */
-export function createCabinetMaterial(look: CabinetLook, environment: Texture | null = null): MeshStandardMaterial {
+export function createCabinetMaterial(look: CabinetLook, environment: Texture | null = null, bakedAo = false): MeshStandardMaterial {
   const cane = look.def.cane ? caneMap(look.def) : null;
   const map = cane ?? (look.key ? cabinetGrainMap(look.key, look.def) : null);
   const normalMap = look.def.fluted ? flutedNormalMap(look.def.fluted.pitch) : null;
@@ -159,6 +159,12 @@ export function createCabinetMaterial(look: CabinetLook, environment: Texture | 
     opacity: look.def.opacity ?? 1,
     depthWrite: !seeThrough,
   });
+  if (bakedAo) {
+    // CV3-09r-3: the geometry carries the cavity occlusion as vertex colour (its `color` attribute is always present, see `toGeometry`).
+    // The Render view clears this again: its tracer lights the cavity itself.
+    material.vertexColors = true;
+    (material.userData as Record<string, unknown>).bakedAo = true;
+  }
   if (environment) {
     // Only a diffuse surface glows with its colour; metal, mirror and glass reflect instead, so their colour is no albedo.
     const albedo = finish.metalness !== undefined || seeThrough ? 0 : colorLuminance(look.def.color);
