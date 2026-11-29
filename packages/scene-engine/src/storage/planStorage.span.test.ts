@@ -4,10 +4,11 @@
  */
 import { describe, expect, it } from 'vitest';
 import { door } from '../runs/plan.testkit';
+import { planStorage as planStoragePre09w } from './plan.pre09w.testkit';
 import { rectRoom } from '../runs/runs.testkit';
 import { storageFeasibleWidths, type StoragePlan, type StoragePlanRefusal, type StoragePlanRequest } from './plan';
-import { planIssues, planOf, okPlan, requestOf } from './planStorage.testkit';
-import { STORAGE_CATALOG } from './storageRuns.testkit';
+import { planIssues, planOf, okPlan, requestOf, sceneFor } from './planStorage.testkit';
+import { STORAGE_CATALOG, storageDims } from './storageRuns.testkit';
 
 const w0 = [{ wallId: 'w0' }];
 const blocks = (issues: { code: string; severity: string }[]) => issues.filter((i) => i.severity === 'BLOCK').map((i) => i.code);
@@ -51,11 +52,29 @@ describe('planStorage: a chosen width', () => {
     expect([fa, fb].map((v) => Math.round(v * 1000) / 1000)).toEqual([0, 2]);
   });
 
-  it('is the whole free stretch without a span, and with an absent width the plan is unchanged', () => {
+  it('is the whole free stretch without a span', () => {
     const room = rectRoom(4.4, 3);
     const whole = okPlan(planOf(room, requestOf('HINGED', w0)));
     expect(covered(whole, 4.4)[1] - covered(whole, 4.4)[0]).toBeCloseTo(4.4, 3);
-    expect(okPlan(planOf(room, requestOf('HINGED', w0, { span: undefined })))).toEqual(whole);
+  });
+
+  it('without a span the plan equals the pre-09w planner, apart from the new free field (frozen copy)', () => {
+    const rooms = [rectRoom(4.4, 3), rectRoom(5.2, 3), rectRoom(3.1, 2.6), rectRoom(4, 3, { openings: [door('d', 0, 1.2)] })];
+    const picks = [[{ wallId: 'w0' }], [{ wallId: 'w2' }], [{ wallId: 'w0' }, { wallId: 'w1' }], [{ wallId: 'w3' }, { wallId: 'w0' }, { wallId: 'w1' }]];
+    const presets = ['HINGED', 'SLIDING', 'TV'] as const;
+    let compared = 0;
+    for (const room of rooms)
+      for (const p of picks)
+        for (const preset of presets)
+          for (const height of [undefined, 'ceiling' as const]) {
+            const req = requestOf(preset, p, height ? { height } : {});
+            const now = planOf(room, req);
+            const before = planStoragePre09w(room, sceneFor(room), STORAGE_CATALOG, req, { dims: storageDims });
+            const { free: _free, ...rest } = now as StoragePlan & { free?: number };
+            expect(rest).toEqual(before);
+            compared++;
+          }
+    expect(compared).toBe(rooms.length * picks.length * presets.length * 2);
   });
 
   it('builds the width exactly, with no filler, on a single module or several', () => {
