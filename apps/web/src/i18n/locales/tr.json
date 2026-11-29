@@ -5577,6 +5577,8 @@
           "value": "{{cm}} cm",
           "free": "Duvarda {{cm}} cm boş kalır",
           "full": "Duvarın tamamını kaplar",
+          "countLabel": "Bölüm sayısı",
+          "countChip": "{{count}} bölüm · {{cm}} cm",
           "alignLabel": "Duvardaki yeri",
           "left": "Sol",
           "center": "Orta",

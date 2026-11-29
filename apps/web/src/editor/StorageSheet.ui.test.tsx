@@ -181,6 +181,40 @@ describe('StorageSheet: the creation flow (09m1)', () => {
       expect(s().past).toHaveLength(1);
     });
 
+    it('bölüm count: only buildable counts, the default selected; a choice builds equal narrower bölüm in one undo step; a new width drops an unbuildable count', async () => {
+      load();
+      await render();
+      await toStep(2);
+      const labels = () => [...byId('storage-count').querySelectorAll('[role="radio"]')].map((b) => b.textContent);
+      expect(labels()).toEqual(['2 bölüm · 120 cm', '3 bölüm · 80 cm', '4 bölüm · 60 cm', '5 bölüm · 48 cm', '6 bölüm · 40 cm']);
+      expect(checked('storage-count')).toBe('2 bölüm · 120 cm');
+      expect(s().storageDraft!.span).toEqual({ width: 2.4, align: 'center' });
+      await click(chip('storage-count', '3 bölüm · 80 cm'));
+      expect(s().storageDraft!.span).toEqual({ width: 2.4, align: 'center', count: 3 });
+      expect(plannedCm()).toBe(240);
+      expect(byId('storage-fit').textContent).toBe('2,40 m genişliğe 3 bölüm');
+      await click(chip('storage-align', 'Sağ'));
+      expect(s().storageDraft!.span).toEqual({ width: 2.4, align: 'right', count: 3 });
+      await click(byId('storage-next'));
+      await click(byId('storage-next'));
+      await click(byId('storage-create'));
+      expect(mains()).toHaveLength(3);
+      expect(builtCm()).toBe(240);
+      expect(s().past).toHaveLength(1);
+    });
+
+    it('bölüm count: a width that cannot hold the chosen count drops it back to the default; Tüm duvar and a narrow width offer no choice', async () => {
+      load();
+      await render();
+      await toStep(2);
+      await click(chip('storage-count', '6 bölüm · 40 cm'));
+      for (let k = 0; k < 4; k++) await click(byId('storage-width-dec10'));
+      expect(s().storageDraft!.span!.width).toBeLessThan(2.1);
+      expect(s().storageDraft!.span!.count).toBeUndefined();
+      await click(chip('storage-width', 'Tüm duvar'));
+      expect(container.querySelector('[data-testid="storage-count"]')).toBeNull();
+    });
+
     it('the vestiyer standard width is 120 cm', async () => {
       load('vestiyer');
       await render();

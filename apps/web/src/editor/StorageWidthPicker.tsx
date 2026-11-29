@@ -25,10 +25,13 @@ export interface StorageWidthPickerProps {
   built: number | null;
   /** The width a tap on the chosen-width chip starts from (the family's standard, snapped). */
   standard: number | null;
+  /** Bölüm counts the chosen width can be built from (each with its bölüm width, metres) and the count the plan builds now. */
+  counts: readonly { count: number; width: number }[];
+  count: number | null;
   onChange: (span: StorageSpanChoice) => void;
 }
 
-export function StorageWidthPicker({ multi, span, widths, free, built, standard, onChange }: StorageWidthPickerProps) {
+export function StorageWidthPicker({ multi, span, widths, free, built, standard, counts, count, onChange }: StorageWidthPickerProps) {
   const { t } = useTranslation();
   if (multi)
     return (
@@ -44,7 +47,7 @@ export function StorageWidthPicker({ multi, span, widths, free, built, standard,
   const width = span.width === 'wall' ? null : span.width;
   const align = span.align;
   const idx = width === null ? -1 : widths.findIndex((w) => Math.abs(w - width) < 1e-6);
-  const set = (next: number) => onChange({ width: next, align });
+  const set = (next: number) => onChange({ ...span, width: next });
   const left = free !== null && built !== null ? Math.max(0, cmOf(free) - cmOf(built)) : null;
   const customLabel = width !== null ? t('editor.storage.flow.width.chosen', { cm: cmOf(width) }) : standard !== null ? t('editor.storage.flow.width.chosen', { cm: cmOf(standard) }) : '…';
   return (
@@ -81,11 +84,21 @@ export function StorageWidthPicker({ multi, span, widths, free, built, standard,
               <span aria-hidden>+10</span>
             </button>
           </div>
+          {counts.length > 1 && (
+            <div className="mt-2" data-testid="storage-count">
+              <ChipRadios<string>
+                label={t('editor.storage.flow.width.countLabel')}
+                value={count === null ? null : String(count)}
+                onChange={(v) => onChange({ ...span, count: Number(v) })}
+                options={counts.map((c) => ({ value: String(c.count), label: t('editor.storage.flow.width.countChip', { count: c.count, cm: cmOf(c.width) }) }))}
+              />
+            </div>
+          )}
           <div className="mt-2" data-testid="storage-align">
             <ChipRadios<StorageAlign>
               label={t('editor.storage.flow.width.alignLabel')}
               value={align}
-              onChange={(a) => onChange({ width: width, align: a })}
+              onChange={(a) => onChange({ ...span, align: a })}
               options={ALIGNS.map((a) => ({ value: a, label: t(`editor.storage.flow.width.${a}`) }))}
             />
           </div>

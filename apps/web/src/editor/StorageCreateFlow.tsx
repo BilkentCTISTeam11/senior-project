@@ -28,7 +28,9 @@ import {
   engineSpan,
   nearestWidth,
   sizeChoices,
+  spanCounts,
   spanWidths,
+  type StorageSpanChoice,
   STORAGE_LOOK_KINDS,
   STORAGE_PRESETS,
   storageTemplateCandidates,
@@ -147,6 +149,14 @@ export function StorageCreateFlow({ limit, onSave, onLive, onCreated }: { limit:
   const widths = useMemo(() => (free ? spanWidths(draft.preset, templates, seedKeys, free) : []), [free, draft.preset, templates, seedKeys]);
   const standardWidth = useMemo(() => nearestWidth(widths.filter((w) => w <= DEFAULT_SPAN_WIDTH[draft.preset] + EPS), DEFAULT_SPAN_WIDTH[draft.preset]) ?? nearestWidth(widths, DEFAULT_SPAN_WIDTH[draft.preset]), [widths, draft.preset]);
   const planned = plan && !('refused' in plan) ? plan : null;
+  // Bölüm counts of the chosen width (a count the new width cannot build is dropped when the width changes).
+  const chosenWidth = engineSpan(draft)?.width;
+  const counts = useMemo(() => (chosenWidth !== undefined ? spanCounts(draft.preset, templates, seedKeys, chosenWidth) : []), [chosenWidth, draft.preset, templates, seedKeys]);
+  const onSpan = (next: StorageSpanChoice) => {
+    const { count, ...rest } = next;
+    const keep = count !== undefined && next.width !== 'wall' && spanCounts(draft.preset, templates, seedKeys, next.width).some((c) => c.count === count);
+    update({ span: keep ? { ...rest, count } : rest });
+  };
   const go = (n: StorageStep) => {
     setRefusal(null);
     setStep(n);
@@ -253,7 +263,9 @@ export function StorageCreateFlow({ limit, onSave, onLive, onCreated }: { limit:
             free={free}
             built={planned ? builtM : null}
             standard={standardWidth}
-            onChange={(span) => update({ span })}
+            counts={counts}
+            count={planned ? planned.members.filter((m) => m.role === 'main').length : null}
+            onChange={onSpan}
           />
           <section className={cn(sectionClass, 'rounded-xl bg-white p-3 ring-1 ring-ink-200')} data-testid="storage-summary" aria-label={t('editor.kitchen.summary.title')}>
             {plan && 'refused' in plan ? (
