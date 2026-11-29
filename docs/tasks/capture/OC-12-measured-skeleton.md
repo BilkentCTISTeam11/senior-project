@@ -1989,3 +1989,71 @@ text as written too only over-reserves. `D6_BOUND_TOKENS` is `{ input: 1600, cac
 Files: `packages/photo-model/src/fit/{skeleton.ts,fusion.ts}` (+ tests), `src/{skeleton-thread.ts,skeleton-thread-protocol.ts,
 run-skeleton-in-thread.ts}` (the `fusionFront` field only), `experiments/oc12/{d6-face-eval.ts,experiments.test.ts}`,
 `apps/api/src/product-capture/{product-capture-ai.service.ts,product-capture.service.ts}`. Not replayed on t4/t5 in this turn.
+
+### 22.9 The server's sizes on t4 and t5 (by-path replay at b8418b9d; no fix, no paid call, no network)
+
+`experiments/oc12/sizes-replay.ts` runs `skeletonResultOf`, which is what the skeleton thread runs for the route, on a capture folder's
+`manifest.json` and its `NNN.depth`/`NNN.conf`. It has three variants: as recorded; `box.size` and `declared` replaced by the phone's auto
+(pre-drag) box; and no declared size. It prints the fused cloud's extents along the box axes (full, and 2–98 % as a diagnostic, since the
+fit uses the full extent) and the fit's size with its source (`pts` follows the points, `decl` echoes the declared size). It also prints
+`templateMatch`, the frames read, aligned and dropped, the front's source and the fused against the box floor. The vitest
+`sizes-replay.test.ts` is skipped unless `OC12_SIZES_CAPTURES` is set and asserts no tape verdict. The auto box comes from the phone's
+host replay (`productreplay`, still 0, silhouette): t4 0.466 × 0.506 × 1.012 m and t5 0.465 × 0.498 × 1.005 m.
+
+**Result: the server returns no size on either capture.** On all six runs `templateMatch` is false, because `legRadius` is saturated
+at its 0.03 m maximum (on t5 `seatThickness` is saturated too). So the route's `fitted` is null whatever the declared size is. The fit's
+internal sizes (cm, tape 50 × 60 × 101 ± 2):
+
+| capture, variant | full W / D / H | fit W / D / H (source) | returned |
+|---|---|---|---|
+| t4 recorded (44.9 × 50.1 × 100.7) | 51.5 / 55.4 / 98.5 | 44.9 decl / 50.1 decl / 96.4 pts FAIL | none |
+| t4 auto | 52.1 / 55.4 / 98.5 | 46.6 decl / 50.6 decl / 96.2 pts FAIL | none |
+| t4 undeclared | 51.5 / 55.4 / 98.5 | 37.8 FAIL / 42.2 FAIL / 98.5 FAIL | none |
+| t5 recorded (48.1 × 55.8 × 102.0) | 46.4 / 58.8 / 98.9 | 48.1 decl / 55.8 decl / 96.9 pts FAIL | none |
+| t5 auto | 46.5 / 58.9 / 98.9 | 46.0 pts FAIL / 49.8 decl / 100.5 pts (= the declared 100.5) | none |
+| t5 undeclared | 46.4 / 58.8 / 98.9 | 45.7 FAIL / 54.0 FAIL / 96.8 FAIL | none |
+
+No measured axis passes. The only fit-level "pass" is t5 auto height 100.5, and that is the declared 100.5 echoed. Of the full extents,
+t4 width 51.5 and t5 depth 58.8 fall within 2 cm, but the t4 width is not trustworthy (next paragraph).
+
+**Why (numbers from the same runs):**
+- **The fused cloud does not span the side views.** In turn mode (the phone stays and the product turns) the fusion keeps only 3 frames
+  each time: t4 aligns 0, 5 and 7 of 8 read, and t5 aligns 0, 18 and 20 of 12 read (21 shot, the pixel cap reads 12). Every other frame
+  is dropped at the gate (t4 frame 1: 236 consistent, 555 violations; frame 6: 848 / 899), and t5 frame 17 is dropped for too few points.
+  The aligned poses span 0°, 57° and 83° on t4 and 0°, 0° and −83° on t5. So the cloud is a front-and-one-side cloud, and the back and the
+  other side are absent. Loosening the gate for these frames would tune to these captures; it is not done.
+- **t4's floor is 1.6 cm high.** The fused floor is −1.355 m against the box's −1.371 m. The cloud sits on a raised floor: its height
+  loses about 1.6 cm, and floor and floor-near points are fitted as product (rms 5.9 cm, against 0.9 cm on t5). The 51.5 width includes
+  them. On t5 the floor agrees (−1.370 / −1.368).
+- **Height.** Even at the right floor (t5) the top of the cloud is at 98.9 cm. The backrest top rim falls below confidence 2. The phone
+  recovers it (100.5–101.2) from the mask silhouette's top at the interior depth (P2.1).
+- **No masks reach the server.** The phone stores `NNN.mask` (512 × 512) and `NNN.jpg` next to the depth. But
+  `ProductCaptureService.skeleton` accepts only the depth and confidence files the manifest names and refuses any other file with
+  `CAPTURE_FILE_UNEXPECTED`. So `silhouette.ts` (or the phone's band-wise silhouette edges) cannot run on the server today. Adding the
+  masks to the upload is a contract change (the route, the manifest reader and the phone's uploader) for the owner to decide.
+
+**Which part is 50 and 60 (the fused cloud's bands above the floor, t5 with the right floor; t4 similar):**
+- Seat band (0.30–0.50 m): x 0.46 (full) / 0.36 (2–98 %), z 0.50 / 0.37–0.43.
+- Backrest (0.50–1.10 m): x 0.33–0.39 and z 0.05–0.08 thick.
+- Legs: almost absent. On t5, 0–0.30 m holds 39 points, all in one 3 cm spot, so thin legs give no confidence-2 return.
+- The 60 cm depth is the seat front (z +0.29) to the backrest top tilted back (z −0.29): the full z 0.588 passes. The backrest leans
+  back about 8 cm from its seat junction (z −0.21) to its top. A template without that lean, and with a 0.03 m leg bound, cannot hold
+  it, hence the 54.0 and the saturation.
+- The 50 cm width is wider than anything seen at confidence 2: the seat is 46, the backrest 39. It is most likely the leg or base span at
+  the floor. That is the phone's 0.509 at confidence ≥ 1 (§2.6 of the design), which the server never sees: legs are missing from the
+  cloud, and the server reads only confidence 2.
+
+**What would fix it (generally, each a design item, not done here):**
+- Align the turn-mode frames. The gate drops 5 of 8 and 9 of 12 frames, so try a yaw search seeded by the AI faces, or the depth
+  front (P2.2), before the gate.
+- Check the fused floor against `box.floorY` (t4: 1.6 cm).
+- Send the masks so that the server can apply silhouette edges per still. This is a contract change.
+- Give the chair template a backrest lean and review the `legRadius` bound against real chairs, with a test chair other than t4/t5.
+- For the width: legs at confidence 1 near the floor, or the mask's bottom silhouette at floor depth.
+
+Rerun (TMPDIR inside the checkout; data read by path):
+`cd packages/photo-model && TMPDIR=<repo>/oc12-experiments-out/sizes/tmp OC12_SIZES_CAPTURES="t4=<t4>:t5=<t5>"
+OC12_SIZES_AUTO="t4=0.466,0.506,1.012:t5=0.465,0.498,1.005" npx vitest run experiments/oc12/sizes-replay.test.ts`. The output goes to
+`oc12-experiments-out/sizes/{sizes.json,table.txt}`.
+
+Files: `packages/photo-model/experiments/oc12/{sizes-replay.ts,sizes-replay.test.ts}`. No code under `src/` changed.
