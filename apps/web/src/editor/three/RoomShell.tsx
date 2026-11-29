@@ -672,8 +672,8 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
       })),
     [geometry],
   );
-  const raisedTopGeos = useMemo(() => cut.raisedTops.map(toGeometry), [cut]);
-  const raisedRiserGeos = useMemo(() => cut.raisedRisers.map(toGeometry), [cut]);
+  const raisedTopGeos = useMemo(() => cut.raisedTops.map((m) => toGeometry(m)), [cut]);
+  const raisedRiserGeos = useMemo(() => cut.raisedRisers.map((m) => toGeometry(m)), [cut]);
   // LV-8c: the closing faces against the walls; `cut` clips the platform caps where a stairwell opening reaches the wall.
   const raisedWallCapGeos = useMemo(
     () => (cut.raisedWallCaps.length > 0 ? [toGeometry(mergeMeshData(cut.raisedWallCaps))] : []),
@@ -684,17 +684,17 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
     [geometry],
   );
   const droppedCeilingTopGeos = useMemo(
-    () => geometry.droppedCeilingTops.map(toGeometry),
+    () => geometry.droppedCeilingTops.map((m) => toGeometry(m)),
     [geometry],
   );
   const droppedCeilingRiserGeos = useMemo(
-    () => geometry.droppedCeilingRisers.map(toGeometry),
+    () => geometry.droppedCeilingRisers.map((m) => toGeometry(m)),
     [geometry],
   );
-  const ceilingFrameTopGeos = useMemo(() => geometry.ceilingFrameTops.map(toGeometry), [geometry]);
+  const ceilingFrameTopGeos = useMemo(() => geometry.ceilingFrameTops.map((m) => toGeometry(m)), [geometry]);
   // LV-8d-3: the top faces of thin slabs (a cloud area, a cove lip). Ceiling material, fades with the ceiling, never picked, and not part
   // of the dropped-top / frame-top lists (their index is the recess hole key).
-  const slabTopGeos = useMemo(() => geometry.slabTops.map(toGeometry), [geometry]);
+  const slabTopGeos = useMemo(() => geometry.slabTops.map((m) => toGeometry(m)), [geometry]);
   // CV2-04g §5.1: the recessed spots' holes. The planes that carry one are rebuilt from their hole polygons (a plane whose
   // holes did not change keeps its geometry); every other plane keeps today's geometry untouched. Holes are frozen while a
   // spot is dragged (`selectCeilingHoles`), so a pointer move rebuilds nothing.
@@ -798,7 +798,7 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
     [skylightGeos],
   );
   const ceilingFrameRiserGeos = useMemo(
-    () => geometry.ceilingFrameRisers.map(toGeometry),
+    () => geometry.ceilingFrameRisers.map((m) => toGeometry(m)),
     [geometry],
   );
   // Task 40: columns and interior walls, floor to ceiling.
