@@ -180,6 +180,8 @@ private final class ProductCaptureVisionInput: @unchecked Sendable {
   /// OC-12 P2.3: the locked box (after "Doğru", world-fixed: not turned with the product, as a wall does not turn),
   /// whose back the pass looks behind for a wall; nil before.
   let wallBox: ProductCaptureBox?
+  /// OC-12 P2.5: this pass's frame is recorded (its index, time and the last signals); nil without a recording or not due.
+  var record: ProductCaptureRecordInput?
 
   init(image: CVPixelBuffer, imageSize: CGSize, intrinsics: [Double], depth: RoomDepthMap?, depthIntrinsics: [Double], transform: [Double],
        camera: SIMD3<Double>, target: SIMD3<Double>?, floorY: Double?, previousYaw: Double?, seed: SIMD3<Double>?, declared: ProductCaptureSize?,
@@ -188,6 +190,43 @@ private final class ProductCaptureVisionInput: @unchecked Sendable {
     self.transform = transform; self.camera = camera; self.target = target; self.floorY = floorY; self.previousYaw = previousYaw
     self.seed = seed; self.declared = declared; self.turn = turn; self.wallBox = wallBox
   }
+}
+
+/// OC-12 P2.5: a recorded frame's numbers taken on the main queue (its index, session time and the last signals to JS).
+final class ProductCaptureRecordInput: @unchecked Sendable {
+  let index: Int
+  let t: TimeInterval
+  let signals: [String: Any]?
+  init(index: Int, t: TimeInterval, signals: [String: Any]?) { self.index = index; self.t = t; self.signals = signals }
+}
+
+/// OC-12 P2.5: the recorded camera image, 512 px long side, JPEG 70 (the sensor orientation, as the stills).
+func productDepthRecordingJPEG(_ image: CVPixelBuffer, context: CIContext) -> (data: Data, width: Int, height: Int)? {
+  let sourceWidth = CVPixelBufferGetWidth(image), sourceHeight = CVPixelBufferGetHeight(image)
+  let size = productDepthImageSize(width: sourceWidth, height: sourceHeight, maxEdge: ProductDepthRecordingLimits.imageEdge)
+  guard size.width > 0, size.height > 0, let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+  let picture = CIImage(cvPixelBuffer: image)
+    .transformed(by: CGAffineTransform(scaleX: CGFloat(size.width) / CGFloat(sourceWidth), y: CGFloat(size.height) / CGFloat(sourceHeight)))
+    .cropped(to: CGRect(x: 0, y: 0, width: size.width, height: size.height))
+  let quality = CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String)
+  guard let data = context.jpegRepresentation(of: picture, colorSpace: space, options: [quality: ProductDepthRecordingLimits.jpegQuality]) else { return nil }
+  return (data, size.width, size.height)
+}
+
+/// OC-12 P2.5: a recorded frame's json: `{t, transform, intrinsics, depthSize, box?, turn?, signals?}`, plus the image's
+/// and the mask's size and the depth's own intrinsics. `intrinsics` are for the recorded JPEG's size.
+func productDepthRecordingFrameJSON(t: TimeInterval, transform: [Double], intrinsics: [Double], imageSize: (width: Int, height: Int)?,
+                                    depth: RoomDepthMap?, depthIntrinsics: [Double], mask: (width: Int, height: Int)?,
+                                    box: [String: Any]?, turn: [String: Any]?, signals: [String: Any]?, source: String) -> [String: Any] {
+  var json: [String: Any] = ["t": t, "transform": transform, "intrinsics": intrinsics, "source": source,
+                             "depthSize": depth.map { [$0.width, $0.height] as Any } ?? NSNull()]
+  if let imageSize { json["imageSize"] = [imageSize.width, imageSize.height] }
+  if depth != nil { json["depthIntrinsics"] = depthIntrinsics; json["hasConfidence"] = depth?.confidence != nil }
+  if let mask { json["maskSize"] = [mask.width, mask.height] }
+  if let box { json["box"] = box }
+  if let turn { json["turn"] = turn }
+  if let signals, JSONSerialization.isValidJSONObject(signals) { json["signals"] = signals }
+  return json
 }
 
 private struct ProductCaptureVisionResult {
@@ -441,6 +480,9 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
   private var segment: Int
   private let onEvent: (String, [String: Any]) -> Void
   private let diagnostics: ProductDepthDiagnostics?
+  /// OC-12 P2.5: the capture's recording (only with `record: true`); the last signals sent to JS go into its frames.
+  private let recorder: ProductDepthRecorder?
+  private var lastSignals: [String: Any]?
   private var captureId: String { header.captureId }
   private var completion: ((ProductDepthOutcome) -> Void)?
   private let queue = DispatchQueue(label: "com.keyif.product-depth", qos: .userInitiated)
@@ -540,8 +582,10 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
   /// and `worldMap` come from the draft.
   init(labels: [String: String], header: ProductCaptureHeader, store: ProductDepthCaptureStore, folder: URL, segment: Int = 0,
        frames: [[String: Any]] = [], worldMap: ARWorldMap? = nil, diagnostics: ProductDepthDiagnostics? = nil,
+       recorder: ProductDepthRecorder? = nil,
        onEvent: @escaping (String, [String: Any]) -> Void, completion: @escaping (ProductDepthOutcome) -> Void) {
     self.labels = labels; self.header = header; self.store = store; self.folder = folder; self.segment = segment
+    self.recorder = recorder
     self.frames = frames; self.worldMap = worldMap; self.hasDraft = segment > 0; self.diagnostics = diagnostics; self.onEvent = onEvent
     self.completion = completion; self.formUnseen = header.declaredUnseen
     // Flow v3 review (finding 7): a resumed draft keeps the vendor's start choice; its stills' epochs are past.
@@ -552,6 +596,9 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
 
   /// One diagnostics line (only with the test flag; ProductDepthDiagnostics.swift decides what a line may hold).
   private func log(_ event: String, _ fields: [String: Any] = [:]) { diagnostics?.append(event, fields) }
+
+  /// OC-12 P2.5: one native events.jsonl line (only while recording).
+  private func record(_ event: String, _ fields: [String: Any] = [:]) { recorder?.event(event, fields) }
 
   /// JS's own decision line (`appendProductCaptureDiagnostics`); false without diagnostics or when refused.
   func appendDiagnostics(_ fields: [String: Any]) -> Bool { diagnostics?.appendJS(fields) ?? false }
@@ -722,6 +769,8 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
     super.viewDidAppear(animated)
     guard !started, !ended else { return }
     started = true
+    record("start", ["captureId": captureId, "segment": segment, "frameCount": frames.count, "append": header.append,
+                     "turnMode": turnMode.rawValue])
     guard let scene = view.window?.windowScene else { end(.interrupted); return }
     // §19: the background pauses (ARKit interrupts the session too) and the capture goes on when the app is back.
     sceneObserver = NotificationCenter.default.addObserver(
@@ -781,7 +830,7 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
   /// An ARKit interruption or the app in the background: the line says so; JS's lines wait (no signals arrive).
   private func sessionPaused(reason: String) {
     guard !ended, failedCode == nil else { return }
-    if !interrupted { log("interruption", ["reason": reason, "frameCount": frames.count]) }
+    if !interrupted { log("interruption", ["reason": reason, "frameCount": frames.count]); record("interruption", ["reason": reason]) }
     interrupted = true
     trackingNormal = false
     showLine(captureLabel(labels, "interrupted"))
@@ -792,6 +841,7 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
     guard !ended, interrupted else { return }
     interrupted = false
     log("interruptionEnded", ["frameCount": frames.count])
+    record("interruptionEnded")
     if failedCode == nil { showLine(captureLabel(labels, "resumed")) }
     updateControls()
   }
@@ -801,6 +851,7 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
     guard !ended else { return }
     let code = "ARKIT_\((error as NSError).code)"
     failedCode = code
+    record("sessionFailed", ["code": code])
     trackingNormal = false
     log("failure", ["code": code, "frameCount": frames.count])
     showLine(captureLabel(labels, "failed").replacingOccurrences(of: "{code}", with: code))
@@ -871,6 +922,7 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
     header.captureMode = next.rawValue
     persistDraftIfStored()
     log("turnMode", ["turnMode": mode, "frameCount": frames.count])
+    record("turnMode", ["turnMode": mode, "restart": restart])
     return true
   }
 
@@ -879,8 +931,11 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
   /// accepts only within `priorWindow` of the expected yaw. False while walking, before the turn's reference, while a still
   /// is being written (its alignment runs on a copy of the tracker) or for a non-finite delta.
   func setTurned(_ delta: Double, replace: Bool) -> Bool {
-    guard !ended, turnMode.tracks, !capturing, turn.turned(by: delta, replace: replace) else { return false }
+    guard !ended, turnMode.tracks, !capturing, turn.turned(by: delta, replace: replace) else {
+      record("turned", ["delta": delta.isFinite ? delta : 0, "replace": replace, "accepted": false]); return false
+    }
     turnPriorSerial += 1
+    record("turned", ["delta": delta, "replace": replace, "accepted": true])
     return true
   }
 
@@ -1056,6 +1111,8 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
     guard !measuring else { completion(.failure(.notReady)); return }
     capturing = true
     updateControls()
+    record("stillRequested", ["target": request.target, "role": request.role, "part": request.part.map { $0 as Any } ?? NSNull(),
+                              "auto": request.auto, "frameCount": frames.count])
     sceneView.session.captureHighResolutionFrame { [weak self] still, _ in
       DispatchQueue.main.async {
         MainActor.assumeIsolated { self?.stillArrived(still, request: request, completion: completion) }
@@ -1068,6 +1125,7 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
     guard !ended, let preview = sceneView.session.currentFrame else {
       capturing = false; updateControls()
       log("stillFailed", ["outcome": "failed", "code": ProductCaptureStillError.notReady.code, "frameCount": frames.count])
+      record("stillFailed", ["code": ProductCaptureStillError.notReady.code, "frameCount": frames.count])
       completion(.failure(.notReady)); return
     }
     let frame = still ?? preview
@@ -1109,6 +1167,7 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
       var fields: [String: Any] = ["outcome": "failed", "code": error.code, "frameCount": frames.count]
       if let check = error.check { fields["check"] = check }
       log("stillFailed", fields)
+      self.record("stillFailed", fields)
       updateControls()
       completion(.failure(error))
       return
@@ -1124,6 +1183,10 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
       fields.merge(productCaptureTurnFields(turned, mode: turnMode, epoch: record.turnEpoch)) { $1 }
       if record.turnEpoch != nil { fields["turnUnresolved"] = record.turnUnresolved }
       log("still", fields)
+      var recorded = fields
+      recorded["index"] = record.index; recorded["timestamp"] = record.timestamp; recorded["transform"] = record.transform
+      if let maskMargin { recorded["maskMargin"] = maskMargin }
+      self.record("still", recorded)
     }
     frames.append(record.json)
     persistDraft()
@@ -1171,6 +1234,7 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
   @objc private func shutterTapped() {
     guard !ended else { return }
     log("shutter", ["frameCount": frames.count])
+    record("shutterTapped", ["frameCount": frames.count])
     onEvent("onProductCaptureAction", ["action": "shutter"])
   }
   @objc private func notShotTapped() { if !ended { onEvent("onProductCaptureAction", ["action": "notShot"]) } }
@@ -1218,6 +1282,9 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
   }
 
   private func logLock(_ locked: ProductCaptureBox) {
+    var json = locked.json
+    json["source"] = "confirmed"
+    record("boxLock", ["box": json])
     log("measure", ["measureAction": "lock", "boxWidth": locked.size.width, "boxDepth": locked.size.depth, "boxHeight": locked.size.height,
                     "lockCentreX": locked.centre[0], "lockCentreZ": locked.centre[2], "yaw": locked.yaw, "floorY": locked.floorY,
                     "boxSource": "confirmed"])
@@ -1254,6 +1321,7 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
 
   @objc private func measureConfirmTapped() {
     guard !ended, measuring, let lengths = measureLengths, lengths.isValid else { return }
+    record("measureConfirm", ["size": lengths.json, "edited": measureEdited])
     var next = header
     next.declared = lengths
     next.sizeConfirmed = true
@@ -1272,6 +1340,7 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
   @objc private func measureAgainTapped() {
     guard !ended, measuring else { return }
     log("measure", ["measureAction": "again"])
+    record("measureAgain")
     stopMeasuring()
     box = nil; boxSource = nil; placement = nil; placementAt = nil; visionMisses = 0; lastDepthSize = nil
     boxLock.clear()
@@ -1358,6 +1427,7 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
     ended = true
     updateControls()
     log("end", ["endKind": kind.reason, "frameCount": frames.count])
+    record("end", ["endKind": kind.reason, "frameCount": frames.count, "droppedFrames": recorder?.dropped ?? 0])
     // §22.3 (W1.1): the finish fetches the map too (device test 4: a capture finished in one go had none, so its one
     // request could not append a still); a pause keeps it for the resume.
     let keeps = kind == .paused || kind == .interrupted || kind == .finished
@@ -1436,6 +1506,8 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
   private func release(discard: Bool) {
     guard !released else { return }
     released = true
+    // OC-12 P2.5: the recording stops (it stays, also for a cancelled capture, until the 7-day prune or the delete).
+    if let recorder { store.closeRecording(recorder) }
     // §22.3 (W1.1 follow-up): an append session's folder is a finished capture: a discard drops only the session's new
     // stills and its draft (`discardAppend`), never the manifest, the earlier stills or the world map.
     if discard && header.append {
@@ -1492,7 +1564,13 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
     // A frame means the session runs again (back from the background without an interruption-ended call).
     if interrupted { sessionResumed() }
     let now = frame.timestamp
-    if now - lastVisionAt >= ProductCaptureCadence.visionInterval && !visionBusy && (seed != nil || box != nil) {
+    // OC-12 P2.5: at most 2 Hz; with a product picked the frame is the Vision pass's (its mask, box and turn), before it
+    // (nothing to mask) the frame alone. A pass that cannot start now leaves the frame for the next one that does.
+    let visionDue = now - lastVisionAt >= ProductCaptureCadence.visionInterval && !visionBusy && (seed != nil || box != nil)
+    if let recorder, recorder.isDue(at: now), visionDue || (seed == nil && box == nil), let index = recorder.reserve(at: now) {
+      let input = ProductCaptureRecordInput(index: index, t: now, signals: lastSignals)
+      if visionDue { startVision(frame, record: input) } else { recordFrame(frame, input) }
+    } else if visionDue {
       startVision(frame)
     }
     guard now - lastSignalAt >= ProductCaptureCadence.signalInterval else { return }
@@ -1564,10 +1642,34 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
       trackingNormal = tracking.state == "normal"
       updateControls()
     }
+    // OC-12 P2.5: JS's events go to the recording by this id (only while recording).
+    if recorder != nil { signals["captureId"] = captureId; lastSignals = signals }
     onEvent("onProductCaptureSignals", signals)
   }
 
-  private func startVision(_ frame: ARFrame) {
+  /// OC-12 P2.5: a recorded frame without a Vision pass (no product picked yet): no mask, box or turn of its own.
+  private func recordFrame(_ frame: ARFrame, _ input: ProductCaptureRecordInput) {
+    guard let recorder else { return }
+    let imageSize = frame.camera.imageResolution
+    let image = frame.capturedImage
+    let depth = frame.sceneDepth.flatMap { RoomDepthMap.copy(depth: $0.depthMap, confidence: $0.confidenceMap) }
+    let k = frame.camera.intrinsics
+    let depthIntrinsics = depth.map { productDepthIntrinsics(k, from: imageSize, to: $0.width, $0.height) } ?? []
+    let transform = productDepthColumnMajor(frame.camera.transform)
+    let context = self.context
+    queue.async {
+      autoreleasepool {
+        let encoded = productDepthRecordingJPEG(image, context: context)
+        let json = productDepthRecordingFrameJSON(t: input.t, transform: transform,
+          intrinsics: encoded.map { productDepthIntrinsics(k, from: imageSize, to: $0.width, $0.height) } ?? [],
+          imageSize: encoded.map { ($0.width, $0.height) }, depth: depth, depthIntrinsics: depthIntrinsics, mask: nil,
+          box: nil, turn: nil, signals: input.signals, source: "frame")
+        recorder.writeFrame(index: input.index, json: json, jpeg: encoded?.data, depth: depth?.depth, confidence: depth?.confidence, mask: nil)
+      }
+    }
+  }
+
+  private func startVision(_ frame: ARFrame, record: ProductCaptureRecordInput? = nil) {
     lastVisionAt = frame.timestamp
     let imageSize = frame.camera.imageResolution
     let depth = frame.sceneDepth.flatMap { RoomDepthMap.copy(depth: $0.depthMap, confidence: $0.confidenceMap) }
@@ -1578,11 +1680,15 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
       // Device test 2: Vision looks for the product at the locked box's centre once there is one (the live box's before).
       target: (usedBox ?? box).map(productCaptureBoxCentre) ?? seed, floorY: floorY, previousYaw: box?.yaw, seed: seed, declared: header.declared,
       turn: turnInput.flatMap { $0.tracker.hasReference ? $0 : nil }, wallBox: header.sizeConfirmed ? referenceBox : nil)
+    input.record = record
     visionBusy = true
+    let recorder = self.recorder, writer = self.queue, context = self.context
     let timestamp = frame.timestamp
     let generation = turnGeneration
     let priorSerial = turnPriorSerial
     visionQueue.async {
+      // OC-12 P2.5: the recorded frame's product mask (the stills' 512 px mask of the instance under the target).
+      var recordedMask: (mask: [UInt8], width: Int, height: Int)?
       let result = autoreleasepool { () -> ProductCaptureVisionResult in
         let sharpness = productCaptureSharpness(input.image)
         guard let target = input.target, let instances = productCaptureInstances(input.image),
@@ -1596,6 +1702,10 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
           return none
         }
         let binary = instances.labels.map { $0 == label ? UInt8(255) : 0 }
+        if input.record != nil {
+          recordedMask = productCaptureMask(labels: instances.labels, width: instances.width, height: instances.height, label: label,
+                                            maxEdge: ProductDepthLimits.maxMaskEdge)
+        }
         let placement = productCaptureMaskPlacement(binary, width: instances.width, height: instances.height)
         var result = ProductCaptureVisionResult(box: nil, placement: placement, sharpness: sharpness)
         result.instanceCount = instances.count
@@ -1641,6 +1751,24 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
         }
         return result
       }
+      if let record = input.record, let recorder {
+        // The writer queue encodes and writes; never this queue nor the ARKit callback.
+        let mask = recordedMask
+        let box: [String: Any]? = result.box.map { var json = $0.json; json["source"] = "depth"; return json }
+        let turn = result.turn.map(productCaptureTurnLiveFields)
+        writer.async {
+          autoreleasepool {
+            let encoded = productDepthRecordingJPEG(input.image, context: context)
+            let full = input.imageSize
+            let json = productDepthRecordingFrameJSON(t: record.t, transform: input.transform,
+              intrinsics: encoded.map { productDepthRecordingScaled(input.intrinsics, from: full, to: $0.width, $0.height) } ?? [],
+              imageSize: encoded.map { ($0.width, $0.height) }, depth: input.depth, depthIntrinsics: input.depthIntrinsics,
+              mask: mask.map { ($0.width, $0.height) }, box: box, turn: turn, signals: record.signals, source: "vision")
+            recorder.writeFrame(index: record.index, json: json, jpeg: encoded?.data, depth: input.depth?.depth,
+                                confidence: input.depth?.confidence, mask: mask?.mask)
+          }
+        }
+      }
       DispatchQueue.main.async {
         MainActor.assumeIsolated { self.visionFinished(result, at: timestamp, generation: generation, priorSerial: priorSerial) }
       }
@@ -1654,6 +1782,7 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
     // P1b: not one made before the vendor's last tap).
     if let turned = result.turn, generation == turnGeneration, priorSerial == turnPriorSerial, turnMode.tracks, !capturing {
       turn.apply(turned)
+      record("turnAlignment", productCaptureTurnLiveFields(turned).merging(["frameT": timestamp]) { $1 })
       // §22.3 (W1.7): the live alignment, throttled (one a second, and at once on a change of accepted or ambiguous).
       if diagnostics != nil, turnLiveLog.take(turned, at: timestamp) { log("turnLive", productCaptureTurnLiveFields(turned)) }
     } else if let count = result.turnTooFewPoints, generation == turnGeneration, turnMode.tracks, !capturing {
@@ -1912,6 +2041,8 @@ final class ProductDepthCapturePresenter {
         let diagnostics = (options["diagnostics"] as? Bool) == true ? ProductDepthDiagnostics.standard() : nil
         diagnostics?.prune()
         if let diagnostics { Self.lastDiagnostics = diagnostics }
+        // OC-12 P2.5: the recorder, only with `record: true` (absent or false: nothing is recorded).
+        let record = (options["record"] as? Bool) == true
         if let resumeId = options["resumeCaptureId"] as? String {
           // A paused capture: its draft's header and frames, the next session number and the saved world map.
           let opened: (folder: URL, draft: [String: Any])
@@ -1924,7 +2055,9 @@ final class ProductDepthCapturePresenter {
           let map = ProductDepthCaptureStore.readWorldMap(in: opened.folder)
             .flatMap { try? NSKeyedUnarchiver.unarchivedObject(ofClass: ARWorldMap.self, from: $0) }
           host = ProductDepthCaptureHost(labels: labels, header: resumed.header, store: store, folder: opened.folder, segment: resumed.segments,
-                                         frames: resumed.frames, worldMap: map, diagnostics: diagnostics, onEvent: onEvent, completion: settle)
+                                         frames: resumed.frames, worldMap: map, diagnostics: diagnostics,
+                                         recorder: record ? try? store.openRecording(ownerKey, captureId: resumed.header.captureId) : nil,
+                                         onEvent: onEvent, completion: settle)
         } else {
           let captureId = UUID().uuidString.lowercased()
           guard let header = ProductCaptureHeader.fromOptions(options, captureId: captureId, createdAt: Date(),
@@ -1932,8 +2065,9 @@ final class ProductDepthCapturePresenter {
             self.finish(.failure("INVALID_ARGUMENT")); return
           }
           guard let folder = try? store.create(ownerKey, captureId: captureId) else { self.finish(.failure("STORAGE_FAILED")); return }
-          host = ProductDepthCaptureHost(labels: labels, header: header, store: store, folder: folder, diagnostics: diagnostics, onEvent: onEvent,
-                                         completion: settle)
+          host = ProductDepthCaptureHost(labels: labels, header: header, store: store, folder: folder, diagnostics: diagnostics,
+                                         recorder: record ? try? store.openRecording(ownerKey, captureId: captureId) : nil,
+                                         onEvent: onEvent, completion: settle)
         }
         self.host = host
         host.modalPresentationStyle = .fullScreen

@@ -222,6 +222,12 @@ public class CapabilitiesModule: Module {
     AsyncFunction("deleteProductDepthCapture") { (ownerKey: String, captureId: String, promise: Promise) in
       productDepthFileWork(promise) { try $0.delete(ownerKey, captureId: captureId); return nil }
     }
+    // OC-12 P2.5: one JS line (`{event, ...fields}`) into a recorded capture's events.jsonl; false (a no-op) when the
+    // capture was not recorded (no `record: true`), or for an invalid owner, id or event. Nothing is read back.
+    AsyncFunction("productDepthRecordEvent") { (ownerKey: String, captureId: String, event: [String: Any], promise: Promise) in
+      guard let store = try? ProductDepthCaptureStore.standard() else { promise.resolve(false); return }
+      promise.resolve(store.recordEvent(ownerKey, captureId: captureId, event: event))
+    }
     // The detector model store is a single-flight actor; these never block or fail a capture. The request carries a
     // presigned link: it is validated natively and never logged or echoed back.
     AsyncFunction("ensureDetectorModel") { (request: [String: Any]) async -> [String: Any] in

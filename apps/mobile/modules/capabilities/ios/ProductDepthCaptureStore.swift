@@ -758,13 +758,17 @@ struct ProductDepthCaptureStore {
     let folder = try captureFolder(ownerKey, captureId: captureId)
     guard !Self.active.contains(Self.key(folder)) else { throw ProductDepthStoreError.busy }
     do { try FileManager.default.removeItem(at: folder) } catch { throw ProductDepthStoreError.storage }
+    // OC-12 P2.5: the capture's recording goes with it.
+    removeRecording(ownerKey, captureId: captureId)
   }
 
   // MARK: Retention
 
+  /// OC-12 P2.5: also the recordings (7 days).
   func prune(now: Date = Date()) {
     Self.lock.lock(); defer { Self.lock.unlock() }
     pruneLocked(now: now)
+    pruneRecordings(now: now)
   }
 
   /// Device-wide: a folder no host writes goes when it has neither a manifest nor a draft, or was made more than 14 days
@@ -787,4 +791,230 @@ struct ProductDepthCaptureStore {
       }
     }
   }
+}
+
+// MARK: - OC-12 P2.5: the capture recorder (docs/tasks/capture/OC-12-device-test-5-design.md §13, "P2.5 recorder build")
+
+// Only a capture started with `record: true` (JS sends it on the test stack only) is recorded, into
+// Documents/ProductDepthRecordings/<sha256(ownerKey)>/<captureId>/: frames/NNNNN.{depth,conf,mask,jpg,json} at most
+// twice a second while the capture runs, and events.jsonl (one JSON object a line, `source` native or js). Excluded
+// from backup, complete file protection; pruned after 7 days and removed with the capture. It never leaves the phone:
+// no bridge function lists or reads it (`listFiles` lists only the capture folder's manifest files), a host test says so.
+
+enum ProductDepthRecordingLimits {
+  /// At most one recorded frame per this many seconds (2 Hz).
+  static let frameInterval: TimeInterval = 0.5
+  /// A frame is dropped rather than a third one queued on the writer queue.
+  static let maxInFlight = 2
+  static let retentionMillis: Int64 = 7 * 24 * 60 * 60 * 1000
+  /// The recorded camera image's long edge and JPEG quality.
+  static let imageEdge: CGFloat = 512
+  static let jpegQuality: CGFloat = 0.7
+  /// One events.jsonl line at most (a parsed AI answer fits; anything larger is refused).
+  static let maxEventBytes = 256 * 1024
+  static let maxFrames = 99_999
+}
+
+/// "00042": a recorded frame's five-digit stem.
+func productDepthRecordingStem(_ index: Int) -> String? {
+  (0...ProductDepthRecordingLimits.maxFrames).contains(index) ? String(format: "%05d", index) : nil
+}
+
+/// One events.jsonl line: the event's own fields, then `t` (seconds on the session clock) and `source` (set here, never
+/// taken from the caller). Nil when `event` is not a non-empty string, the object is not JSON, or the line is too long.
+func productDepthRecordingEventLine(_ fields: [String: Any], source: String, t: TimeInterval) -> Data? {
+  guard let name = fields["event"] as? String, !name.isEmpty, name.count <= 64, t.isFinite else { return nil }
+  var line = fields
+  line["t"] = t
+  line["source"] = source
+  guard JSONSerialization.isValidJSONObject(line),
+    var data = try? JSONSerialization.data(withJSONObject: line, options: [.sortedKeys, .withoutEscapingSlashes]),
+    data.count < ProductDepthRecordingLimits.maxEventBytes else { return nil }
+  data.append(0x0A)
+  return data
+}
+
+/// The session clock: ARKit's frame timestamps run on it (seconds since boot, as `systemUptime`).
+func productDepthRecordingNow() -> TimeInterval { ProcessInfo.processInfo.systemUptime }
+
+/// One capture's recording while its host runs: the 2 Hz throttle, the writer queue's in-flight count and the native
+/// events. Thread-safe (the main queue reserves, the writer queue finishes).
+final class ProductDepthRecorder: @unchecked Sendable {
+  let folder: URL
+  private let lock = NSLock()
+  private var next: Int
+  private var lastAt: TimeInterval?
+  private var inFlight = 0
+  private(set) var dropped = 0
+
+  /// `folder` is the recording folder (`ProductDepthCaptureStore.openRecording`); a resumed capture continues its numbering.
+  init(folder: URL) {
+    self.folder = folder
+    let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.appendingPathComponent("frames").path)) ?? []
+    let indices = names.compactMap { name -> Int? in
+      guard name.hasSuffix(".json") else { return nil }
+      return Int(name.dropLast(5))
+    }
+    next = (indices.max() ?? -1) + 1
+  }
+
+  /// A frame is due at `t` (no side effect).
+  func isDue(at t: TimeInterval) -> Bool {
+    lock.lock(); defer { lock.unlock() }
+    return lastAt.map { t - $0 >= ProductDepthRecordingLimits.frameInterval - 1e-6 } ?? true
+  }
+
+  /// The index of the frame to record at `t`, or nil (not due, or `maxInFlight` already on the writer queue: that frame
+  /// is dropped and the next one is due half a second later). A reserved frame must be ended with `finish()`.
+  func reserve(at t: TimeInterval) -> Int? {
+    lock.lock(); defer { lock.unlock() }
+    guard lastAt.map({ t - $0 >= ProductDepthRecordingLimits.frameInterval - 1e-6 }) ?? true else { return nil }
+    lastAt = t
+    guard inFlight < ProductDepthRecordingLimits.maxInFlight, next <= ProductDepthRecordingLimits.maxFrames else { dropped += 1; return nil }
+    inFlight += 1
+    next += 1
+    return next - 1
+  }
+
+  func finish() {
+    lock.lock(); defer { lock.unlock() }
+    inFlight = max(0, inFlight - 1)
+  }
+
+  /// One native line (`source: "native"`).
+  @discardableResult
+  func event(_ name: String, _ fields: [String: Any] = [:], t: TimeInterval = productDepthRecordingNow()) -> Bool {
+    var line = fields
+    line["event"] = name
+    return ProductDepthCaptureStore.appendRecordingEvent(in: folder, line, source: "native", t: t)
+  }
+
+  /// Writes a reserved frame's files on the writer queue (the json last: a frame without it is not one) and ends it.
+  @discardableResult
+  func writeFrame(index: Int, json: [String: Any], jpeg: Data?, depth: [Float]?, confidence: [UInt8]?, mask: [UInt8]?) -> Bool {
+    defer { finish() }
+    return (try? ProductDepthCaptureStore.writeRecordingFrame(in: folder, index: index, json: json, jpeg: jpeg, depth: depth,
+                                                              confidence: confidence, mask: mask)) != nil
+  }
+}
+
+extension ProductDepthCaptureStore {
+  private static let recordingLock = NSLock()
+  /// Recording folders a host writes: never pruned.
+  private static var activeRecordings = Set<String>()
+  private static let recordingProtection = FileProtectionType.complete
+
+  /// Documents/ProductDepthRecordings (beside the capture root).
+  var recordingsRoot: URL { root.deletingLastPathComponent().appendingPathComponent("ProductDepthRecordings", isDirectory: true) }
+
+  private static func prepareRecording(_ folder: URL) throws {
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.protectionKey: recordingProtection])
+    var values = URLResourceValues()
+    values.isExcludedFromBackup = true
+    var mutable = folder
+    try mutable.setResourceValues(values)
+  }
+
+  /// The capture's recording folder (nil for an invalid owner or id); `create` makes it (root, owner, capture, frames).
+  func recordingFolder(_ ownerKey: String, captureId: String, create: Bool = false) throws -> URL {
+    do { try RoomScanStore.validateOwner(ownerKey) } catch { throw ProductDepthStoreError.invalidArgument }
+    guard let id = productDepthCaptureId(captureId) else { throw ProductDepthStoreError.invalidArgument }
+    let base = recordingsRoot
+    let hash = SHA256.hash(data: Data(ownerKey.utf8)).map { String(format: "%02x", $0) }.joined()
+    let owner = base.appendingPathComponent(hash, isDirectory: true)
+    let folder = owner.appendingPathComponent(id, isDirectory: true)
+    guard isCapturePathContained(owner, in: base), isCapturePathContained(folder, in: owner) else { throw ProductDepthStoreError.invalidArgument }
+    if create {
+      do {
+        for step in [base, owner, folder, folder.appendingPathComponent("frames", isDirectory: true)] { try Self.prepareRecording(step) }
+      } catch { throw ProductDepthStoreError.storage }
+    }
+    return folder
+  }
+
+  /// Opens (creates, or continues on a resume) the capture's recording and marks it active until `closeRecording`.
+  func openRecording(_ ownerKey: String, captureId: String) throws -> ProductDepthRecorder {
+    Self.recordingLock.lock(); defer { Self.recordingLock.unlock() }
+    let folder = try recordingFolder(ownerKey, captureId: captureId, create: true)
+    Self.activeRecordings.insert(folder.standardizedFileURL.path)
+    return ProductDepthRecorder(folder: folder)
+  }
+
+  func closeRecording(_ recorder: ProductDepthRecorder) {
+    Self.recordingLock.lock(); defer { Self.recordingLock.unlock() }
+    Self.activeRecordings.remove(recorder.folder.standardizedFileURL.path)
+  }
+
+  /// Appends one line to the folder's events.jsonl (false: refused line, no recording folder, or a write that failed).
+  static func appendRecordingEvent(in folder: URL, _ fields: [String: Any], source: String, t: TimeInterval) -> Bool {
+    guard let line = productDepthRecordingEventLine(fields, source: source, t: t) else { return false }
+    recordingLock.lock(); defer { recordingLock.unlock() }
+    guard (try? folder.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true else { return false }
+    let url = folder.appendingPathComponent("events.jsonl", isDirectory: false)
+    if !FileManager.default.fileExists(atPath: url.path) {
+      return FileManager.default.createFile(atPath: url.path, contents: line, attributes: [.protectionKey: recordingProtection])
+    }
+    guard let handle = try? FileHandle(forWritingTo: url) else { return false }
+    defer { try? handle.close() }
+    do { _ = try handle.seekToEnd(); try handle.write(contentsOf: line) } catch { return false }
+    return true
+  }
+
+  /// The bridge's `productDepthRecordEvent`: one js line into a capture's recording; false (a no-op) when the capture
+  /// has none (recording was off), or for an invalid owner, id or event.
+  func recordEvent(_ ownerKey: String, captureId: String, event: [String: Any], t: TimeInterval = productDepthRecordingNow()) -> Bool {
+    guard let folder = try? recordingFolder(ownerKey, captureId: captureId) else { return false }
+    return Self.appendRecordingEvent(in: folder, event, source: "js", t: t)
+  }
+
+  /// One recorded frame's files (the stills' binary formats: Float32 little-endian depth, UInt8 confidence and mask).
+  static func writeRecordingFrame(in folder: URL, index: Int, json: [String: Any], jpeg: Data?, depth: [Float]?, confidence: [UInt8]?,
+                                  mask: [UInt8]?) throws {
+    guard let stem = productDepthRecordingStem(index), JSONSerialization.isValidJSONObject(json) else { throw ProductDepthStoreError.invalidArgument }
+    let frames = folder.appendingPathComponent("frames", isDirectory: true)
+    guard (try? frames.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true else { throw ProductDepthStoreError.notFound }
+    let options: Data.WritingOptions = [.atomic, .completeFileProtection]
+    do {
+      if let jpeg { try jpeg.write(to: frames.appendingPathComponent("\(stem).jpg"), options: options) }
+      if let depth {
+        try depth.withUnsafeBufferPointer { try Data(buffer: $0).write(to: frames.appendingPathComponent("\(stem).depth"), options: options) }
+        if let confidence { try Data(confidence).write(to: frames.appendingPathComponent("\(stem).conf"), options: options) }
+      }
+      if let mask { try Data(mask).write(to: frames.appendingPathComponent("\(stem).mask"), options: options) }
+      let data = try JSONSerialization.data(withJSONObject: json, options: [.sortedKeys, .withoutEscapingSlashes])
+      try data.write(to: frames.appendingPathComponent("\(stem).json"), options: options)
+    } catch { throw ProductDepthStoreError.storage }
+  }
+
+  /// Removes the capture's recording (with the capture's delete); no recording is fine.
+  func removeRecording(_ ownerKey: String, captureId: String) {
+    guard let folder = try? recordingFolder(ownerKey, captureId: captureId) else { return }
+    Self.recordingLock.lock(); defer { Self.recordingLock.unlock() }
+    try? FileManager.default.removeItem(at: folder)
+  }
+
+  /// Device-wide: a recording no host writes goes 7 days after it was made (or with no creation date to read).
+  func pruneRecordings(now: Date = Date()) {
+    Self.recordingLock.lock(); defer { Self.recordingLock.unlock() }
+    let base = recordingsRoot
+    let nowMillis = Int64(now.timeIntervalSince1970 * 1000)
+    guard let owners = try? FileManager.default.contentsOfDirectory(at: base, includingPropertiesForKeys: nil, options: .skipsHiddenFiles) else { return }
+    for owner in owners where owner.lastPathComponent.range(of: "^[a-f0-9]{64}$", options: .regularExpression) != nil
+      && isCapturePathContained(owner, in: base) {
+      guard let folders = try? FileManager.default.contentsOfDirectory(at: owner, includingPropertiesForKeys: [.creationDateKey],
+        options: .skipsHiddenFiles) else { continue }
+      for folder in folders where productDepthCaptureId(folder.lastPathComponent) == folder.lastPathComponent
+        && isCapturePathContained(folder, in: owner) && !Self.activeRecordings.contains(folder.standardizedFileURL.path) {
+        let created = (try? folder.resourceValues(forKeys: [.creationDateKey]).creationDate).map { Int64($0.timeIntervalSince1970 * 1000) }
+        if created.map({ $0 < nowMillis - ProductDepthRecordingLimits.retentionMillis }) ?? true { try? FileManager.default.removeItem(at: folder) }
+      }
+    }
+  }
+}
+
+/// OC-12 P2.5: [fx, fy, cx, cy] for `source` scaled to a `width` x `height` image (empty when either is not usable).
+func productDepthRecordingScaled(_ intrinsics: [Double], from source: CGSize, to width: Int, _ height: Int) -> [Double] {
+  guard intrinsics.count == 4, source.width > 0, source.height > 0 else { return [] }
+  let sx = Double(width) / Double(source.width), sy = Double(height) / Double(source.height)
+  return [intrinsics[0] * sx, intrinsics[1] * sy, intrinsics[2] * sx, intrinsics[3] * sy]
 }

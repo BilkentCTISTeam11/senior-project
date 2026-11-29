@@ -2377,6 +2377,135 @@ do {
   check(productCaptureResume(draft)?.header.droppedRequests == [], "a resumed draft has no dropped sides")
 }
 
+// OC-12 P2.5: the capture recorder (store side; the ARKit side is compile-checked only).
+do {
+  let tmp = ProcessInfo.processInfo.environment["TMPDIR"] ?? ""
+  check(!tmp.isEmpty, "TMPDIR is required for the recorder check (run it through run-host-tests.sh)")
+  let base = URL(fileURLWithPath: tmp, isDirectory: true).appendingPathComponent("p25-\(UUID().uuidString)", isDirectory: true)
+  defer { try? FileManager.default.removeItem(at: base) }
+  let store = ProductDepthCaptureStore(root: base.appendingPathComponent("ProductDepth", isDirectory: true))
+  let recordings = base.appendingPathComponent("ProductDepthRecordings", isDirectory: true)
+  check(store.recordingsRoot.standardizedFileURL == recordings.standardizedFileURL, "recordings beside the captures: \(store.recordingsRoot)")
+  let owner = "vendor-user-1"
+  let off = "2b5c7a2e-3f41-4d6b-9a8e-1c2d3e4f5a6b"
+  let on = "3b5c7a2e-3f41-4d6b-9a8e-1c2d3e4f5a6b"
+  func eventLines(_ folder: URL) -> [[String: Any]] {
+    guard let text = try? String(contentsOf: folder.appendingPathComponent("events.jsonl"), encoding: .utf8) else { return [] }
+    return text.split(separator: "\n").map { line in
+      guard let object = (try? JSONSerialization.jsonObject(with: Data(line.utf8))) as? [String: Any] else { fatalError("FAIL: a line is not JSON: \(line)") }
+      return object
+    }
+  }
+
+  // Recording off: a capture without `record: true` writes nothing, and a JS event is a no-op returning false.
+  let offFolder = try store.create(owner, captureId: off)
+  try Data([1]).write(to: offFolder.appendingPathComponent("000.depth"))
+  store.release(offFolder, discard: false)
+  check(!store.recordEvent(owner, captureId: off, event: ["event": "prompt", "key": "front"]), "an unrecorded capture's event is refused")
+  check(!FileManager.default.fileExists(atPath: recordings.path), "recording off: no ProductDepthRecordings folder at all")
+
+  // Recording on: frames at most 2 Hz (60 Hz offered for 2 s: 0, 0.5, 1, 1.5, 2), each with a json that reads back.
+  let capture = try store.create(owner, captureId: on)
+  let recorder = try store.openRecording(owner, captureId: on)
+  check(recorder.folder.path.hasPrefix(recordings.path), "the recording folder under ProductDepthRecordings: \(recorder.folder.path)")
+  check(recorder.folder.lastPathComponent == on && recorder.folder.deletingLastPathComponent().lastPathComponent.count == 64,
+        "<sha256(owner)>/<captureId>: \(recorder.folder.path)")
+  check((try? recorder.folder.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup) == true, "excluded from backup")
+  check((try? recordings.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup) == true, "the root excluded from backup")
+  var recorded: [Int] = []
+  for step in 0...120 {
+    let t = 100 + Double(step) / 60
+    guard recorder.isDue(at: t) else { continue }
+    guard let index = recorder.reserve(at: t) else { continue }
+    recorded.append(index)
+    let json: [String: Any] = ["t": t, "transform": [Double](repeating: 0, count: 16), "intrinsics": [1, 1, 0.5, 0.5], "depthSize": [2, 2],
+                               "box": ["centre": [0, 0, 0]], "signals": ["tracking": "normal"]]
+    check(recorder.writeFrame(index: index, json: json, jpeg: Data([0xFF, 0xD8]), depth: [1, 2, 3, 4], confidence: [2, 2, 1, 0],
+                              mask: [UInt8](repeating: 255, count: 4)), "frame \(index) written")
+  }
+  check(recorded == [0, 1, 2, 3, 4], "2 Hz over 2 s at 60 Hz: \(recorded)")
+  let frameNames = try FileManager.default.contentsOfDirectory(atPath: recorder.folder.appendingPathComponent("frames").path).sorted()
+  check(frameNames.filter { $0.hasSuffix(".json") } == (0...4).map { String(format: "%05d.json", $0) }, "five-digit frame names: \(frameNames)")
+  for kind in ["depth", "conf", "mask", "jpg"] { check(frameNames.contains("00000.\(kind)"), "frame 0 has its .\(kind)") }
+  let depthData = try Data(contentsOf: recorder.folder.appendingPathComponent("frames/00002.depth"))
+  check(depthData.count == 16 && depthData.withUnsafeBytes { Array($0.bindMemory(to: Float.self)) } == [1, 2, 3, 4], "Float32 depth as the stills")
+  var times: [Double] = []
+  for index in 0...4 {
+    let data = try Data(contentsOf: recorder.folder.appendingPathComponent(String(format: "frames/%05d.json", index)))
+    guard let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], let t = json["t"] as? Double,
+      (json["transform"] as? [Double])?.count == 16, (json["intrinsics"] as? [Double])?.count == 4, json["depthSize"] != nil else {
+      fatalError("FAIL: frame \(index) json")
+    }
+    times.append(t)
+  }
+  check(zip(times, times.dropFirst()).allSatisfy { $1 - $0 >= 0.5 - 1e-6 }, "at most one frame per 0.5 s: \(times)")
+  // Cost: never more than two frames on the writer queue; a third due frame is dropped, the next is due 0.5 s later.
+  guard let a = recorder.reserve(at: 200) else { fatalError("FAIL: first in flight") }
+  guard let b = recorder.reserve(at: 200.5) else { fatalError("FAIL: second in flight") }
+  check(recorder.reserve(at: 201) == nil && recorder.dropped == 1, "a third frame in flight is dropped")
+  check(recorder.reserve(at: 201.2) == nil, "the dropped frame's slot counts: not due again before 201.5")
+  recorder.finish()
+  guard let c = recorder.reserve(at: 201.5) else { fatalError("FAIL: a slot freed") }
+  check(a == 5 && b == 6 && c == 7, "indices go on past a drop: \(a) \(b) \(c)")
+  recorder.finish(); recorder.finish()
+  // A json that is not JSON is refused (no frame).
+  check(!recorder.writeFrame(index: 8, json: ["t": Double.nan], jpeg: nil, depth: nil, confidence: nil, mask: nil), "a NaN json refused")
+  check(!FileManager.default.fileExists(atPath: recorder.folder.appendingPathComponent("frames/00008.json").path), "no frame 8")
+
+  // Events append: native and js lines, in order, each a JSON object with t and source; the caller cannot set source.
+  check(recorder.event("start", ["segment": 0], t: 100), "native start")
+  check(store.recordEvent(owner, captureId: on, event: ["event": "prompt", "key": "front", "source": "native", "t": -1], t: 101), "js prompt")
+  check(store.recordEvent(owner, captureId: on, event: ["event": "aiAnswer", "answer": ["parts": ["seat", "back"], "ok": true]], t: 102), "js answer")
+  check(!store.recordEvent(owner, captureId: on, event: ["key": "no event name"]), "an event without a name is refused")
+  check(!store.recordEvent(owner, captureId: on, event: ["event": "big", "text": String(repeating: "x", count: ProductDepthRecordingLimits.maxEventBytes)]),
+        "an over-long line is refused")
+  check(!store.recordEvent(owner, captureId: "../\(on)", event: ["event": "x"]) && !store.recordEvent("../x", captureId: on, event: ["event": "x"]),
+        "a bad id or owner is refused")
+  check(!store.recordEvent("other-owner", captureId: on, event: ["event": "x"]), "another owner's capture has no recording")
+  check(recorder.event("still", ["index": 0, "auto": true], t: 103), "native still")
+  let lines = eventLines(recorder.folder)
+  check(lines.map { $0["event"] as? String ?? "" } == ["start", "prompt", "aiAnswer", "still"], "events in order: \(lines)")
+  check(lines.map { $0["source"] as? String ?? "" } == ["native", "js", "js", "native"], "sources")
+  check(lines.map { $0["t"] as? Double ?? -9 } == [100, 101, 102, 103], "t is the session clock's, never the caller's")
+  check(((lines[2]["answer"] as? [String: Any])?["parts"] as? [String]) == ["seat", "back"], "the parsed answer kept")
+
+  // Never uploaded: the capture's file list holds only its own manifest files, nothing from ProductDepthRecordings.
+  try Data([1]).write(to: capture.appendingPathComponent("000.depth"))
+  try ProductDepthCaptureStore.writeManifest(in: capture, ["schemaVersion": 2, "frames": [["depth": ["file": "000.depth"]]]])
+  store.release(capture, discard: false)
+  let listed = try store.listFiles(owner, captureId: on)
+  check(listed.map { $0["name"]! } == ["000.depth"], "listFiles: \(listed)")
+  check(listed.allSatisfy { !$0["uri"]!.contains("ProductDepthRecordings") && !$0["uri"]!.contains("/frames/") }, "no recording file is listed")
+  check(try store.list(owner).allSatisfy { entry in !"\(entry)".contains("ProductDepthRecordings") }, "list names no recording")
+
+  // Prune: an active recording stays; once closed, it goes after 7 days (and not before).
+  let old = Date().addingTimeInterval(-8 * 24 * 3600)
+  try FileManager.default.setAttributes([.creationDate: old], ofItemAtPath: recorder.folder.path)
+  store.prune()
+  check(FileManager.default.fileExists(atPath: recorder.folder.path), "an active recording is never pruned")
+  store.closeRecording(recorder)
+  store.prune(now: Date().addingTimeInterval(-2 * 24 * 3600))
+  check(FileManager.default.fileExists(atPath: recorder.folder.path), "6 days old: kept")
+  store.prune()
+  check(!FileManager.default.fileExists(atPath: recorder.folder.path), "8 days old: pruned")
+  check(FileManager.default.fileExists(atPath: capture.path), "the capture itself (14-day rule) is not pruned with its recording")
+  check(!store.recordEvent(owner, captureId: on, event: ["event": "late"]), "a pruned recording takes no event")
+
+  // Delete removes the recording with the capture; a resumed recording continues its numbering.
+  let again = try store.openRecording(owner, captureId: on)
+  _ = again.reserve(at: 0).map { again.writeFrame(index: $0, json: ["t": 0], jpeg: nil, depth: nil, confidence: nil, mask: nil) }
+  store.closeRecording(again)
+  check(ProductDepthRecorder(folder: again.folder).reserve(at: 0) == 1, "a resume continues at the next frame")
+  check(again.event("end"), "an event after the host closed still appends to an existing recording")
+  try store.delete(owner, captureId: on)
+  check(!FileManager.default.fileExists(atPath: again.folder.path), "the capture's delete removes its recording")
+  check(!FileManager.default.fileExists(atPath: capture.path), "and the capture")
+  check(productDepthRecordingScaled([1000, 1000, 960, 720], from: CGSize(width: 1920, height: 1440), to: 512, 384) == [1000 * 512 / 1920, 1000 * 384 / 1440, 256, 192],
+        "intrinsics scaled to the recorded JPEG")
+} catch {
+  check(false, "recorder test threw \(error)")
+}
+
 print("ProductCaptureMathTests: OK")
   }
 }
