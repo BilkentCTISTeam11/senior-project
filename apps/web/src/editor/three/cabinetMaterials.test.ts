@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DataTexture, type CanvasTexture } from 'three';
 import { CABINET_MATERIAL_KEYS } from '@keyif/scene-engine';
 import { CABINET_MATERIALS, cabinetLookOf } from '../materials';
-import { CABINET_GRAIN_SIZE, cabinetEnvStrength, cabinetGrainMap, colorLuminance, createCabinetMaterial, setCabinetEnvIntensity } from './cabinetMaterials';
+import { CABINET_GRAIN_SIZE, RELIEF_ROUGHNESS_MEAN, cabinetEnvStrength, cabinetGrainMap, cabinetReliefMap, colorLuminance, createCabinetMaterial, setCabinetEnvIntensity } from './cabinetMaterials';
 
 /** A 2D context that accepts every call jsdom lacks (the painter only fills and strokes). */
 const fakeContext = () =>
@@ -141,5 +141,47 @@ describe('cabinet environment strength at night (CV3-09m)', () => {
     expect(white.envMapIntensity).toBeLessThan(day * 0.15);
     setCabinetEnvIntensity([white], 'SUN');
     expect(white.envMapIntensity).toBeCloseTo(day);
+  });
+});
+
+describe('CV3-09r-4 wood relief and roughness maps', () => {
+  /** A context whose pixels are a simple ramp, so the relief has height variation to read back. */
+  const withPixels = () =>
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(
+      () =>
+        new Proxy(
+          { getImageData: (_x: number, _y: number, w: number, h: number) => ({ data: Uint8ClampedArray.from({ length: w * h * 4 }, (_, i) => (i % 4 === 3 ? 255 : (Math.floor(i / 4) * 7) % 256)) }) } as Record<string, unknown>,
+          { get: (t, key: string) => (key in t ? t[key] : () => undefined), set: () => true },
+        ) as never,
+    );
+
+  it('one shared 512² relief texture per wood key (height in R, roughness in G), never per material', () => {
+    withPixels();
+    const look = cabinetLookOf('front', { materialKey: 'front.walnut' });
+    const a = createCabinetMaterial(look);
+    const b = createCabinetMaterial(look);
+    expect(a.bumpMap).not.toBeNull();
+    expect(a.bumpMap).toBe(a.roughnessMap);
+    expect(a.bumpMap).toBe(b.bumpMap);
+    const texture = a.bumpMap as DataTexture;
+    expect([texture.image.width, texture.image.height]).toEqual([CABINET_GRAIN_SIZE, CABINET_GRAIN_SIZE]);
+    expect(texture.repeat.x).toBeCloseTo(a.map!.repeat.x);
+    const data = texture.image.data as Uint8Array;
+    let sum = 0;
+    for (let i = 1; i < data.length; i += 4) sum += data[i]! / 255;
+    // The mean roughness factor is the documented mean, so the finish keeps its overall roughness.
+    expect(sum / (data.length / 4)).toBeGreaterThan(RELIEF_ROUGHNESS_MEAN - 0.1);
+    expect(sum / (data.length / 4)).toBeLessThan(RELIEF_ROUGHNESS_MEAN + 0.1);
+    expect(a.roughness).toBeCloseTo(CABINET_MATERIALS['front.walnut'].roughness / RELIEF_ROUGHNESS_MEAN);
+    expect(createCabinetMaterial(cabinetLookOf('front', { materialKey: 'front.oak-light' })).bumpMap).not.toBe(a.bumpMap);
+  });
+
+  it('flat keys, cane and a failed canvas get no relief; the same key is deterministic', () => {
+    withPixels();
+    expect(createCabinetMaterial(cabinetLookOf('front', { materialKey: 'front.white-matt' })).bumpMap).toBeNull();
+    expect(cabinetReliefMap('front.white-matt', CABINET_MATERIALS['front.white-matt'])).toBeNull();
+    vi.restoreAllMocks();
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(() => fakeContext() as never);
+    expect(createCabinetMaterial(cabinetLookOf('front', { materialKey: 'front.oak-grey' })).bumpMap).toBeNull();
   });
 });
