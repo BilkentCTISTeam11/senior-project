@@ -87,7 +87,7 @@ function paintRelief(size: number, seed: number): Float32Array {
   const height = new Float32Array(size * size);
   for (let i = 0; i < height.length; i++) {
     // Fine fibre noise on top of the lines.
-    height[i] = Math.min(1, Math.max(0, pixels[i * 4]! / 255 + (noise() - 0.5) * 0.12));
+    height[i] = Math.min(1, Math.max(0, pixels[i * 4]! / 255 + (noise() - 0.5) * 0.05));
   }
   return height;
 }
@@ -96,7 +96,7 @@ function paintRelief(size: number, seed: number): Float32Array {
 export const RELIEF_ROUGHNESS_MEAN = 0.85;
 const RELIEF_ROUGHNESS_SPREAD = 0.22;
 /** Strength of the bump (height differences per pixel are small; the grain must read as texture, not as ridges). */
-export const WOOD_BUMP_SCALE = 1.2;
+export const WOOD_BUMP_SCALE = 0.8;
 
 /**
  * CV3-09r-4: the shared fine-relief map of a wood key, one RGBA texture: R = height (the bump map), G = roughness (the roughness map;
