@@ -88,3 +88,28 @@ describe('storage option picker prices', () => {
     expect(card('mel-white').querySelector('[data-delta="visible"]')).toBeNull();
   });
 });
+
+describe('storage picker scoped to one bölüm (CV3-09m)', () => {
+  it('stays open when the bölüm is selected in the wardrobe editor (no kitchen module sheet) and writes that bölüm only, one undo step', async () => {
+    // The wardrobe editor selects a bölüm through the scene selection; `kitchenModule` belongs to the kitchen module sheet.
+    useEditorStore.setState({ kitchenModule: null, selectedId: 'sb' });
+    const t = target({ scope: 'module', moduleId: 'sb' });
+    s().openKitchenPicker(t);
+    await render(<KitchenOptionPicker target={t} />);
+    expect(s().kitchenPicker).toEqual(t);
+    const past = s().past.length;
+    await act(async () => card('mel-cream').click());
+    const front = (id: string) => s().scene!.items.find((i) => i.id === id)!.config!.frontFinish;
+    expect([front('sw'), front('sb')]).toEqual(['mel-white', 'mel-cream']);
+    expect(s().past).toHaveLength(past + 1);
+  });
+
+  it('closes when another bölüm is selected, or when the selection is cleared', async () => {
+    useEditorStore.setState({ kitchenModule: null, selectedId: 'sb' });
+    const t = target({ scope: 'module', moduleId: 'sb' });
+    s().openKitchenPicker(t);
+    await render(<KitchenOptionPicker target={t} />);
+    await act(async () => s().select('sw'));
+    expect(s().kitchenPicker).toBeNull();
+  });
+});

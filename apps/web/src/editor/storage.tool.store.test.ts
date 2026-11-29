@@ -561,3 +561,20 @@ describe('bölüm count (09m)', () => {
     expect(members()).toEqual([]);
   });
 });
+
+describe('one bölüm look (CV3-09m)', () => {
+  it('setModuleConfig changes the look of the chosen bölüm only; undo is one step', () => {
+    expect(s().createStorage(draft('wardrobe-hinged', { width: 2.4 } as Partial<StorageDraft>)).ok).toBe(true);
+    const [a, b] = mains();
+    expect(b).toBeDefined();
+    const past = s().past.length;
+    const r = s().setModuleConfig(b!.id, { frontFinish: 'mel-anthracite' });
+    expect(r.ok).toBe(true);
+    const after = mains();
+    expect(after.find((i) => i.id === b!.id)!.config!.frontFinish).toBe('mel-anthracite');
+    expect(after.find((i) => i.id === a!.id)!.config!.frontFinish).toBe(a!.config!.frontFinish);
+    expect(s().past).toHaveLength(past + 1);
+    s().undo();
+    expect(mains().find((i) => i.id === b!.id)!.config!.frontFinish).toBe(b!.config!.frontFinish);
+  });
+});

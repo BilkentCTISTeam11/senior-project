@@ -73,9 +73,10 @@ export function KitchenOptionPicker({ target }: { target: KitchenPickerTarget })
   const pk = (key: string) => (storage ? t([`editor.storage.picker.${key}`, `editor.kitchen.picker.${key}`]) : t(`editor.kitchen.picker.${key}`));
   // Web review M1: the picker belongs to the module sheet / run it was opened from. When the module sheet retargets to
   // another module, closes (the selection cleared), the module is gone or the run no longer exists, it closes with them.
+  // CV3-09m: the wardrobe editor has no module sheet, its bölüm is the scene selection (`selectedId`), which a module-scoped storage picker follows.
   const stale = useEditorStore(
     (s) =>
-      (!!target.moduleId && (s.kitchenModule !== target.moduleId || !s.scene?.items.some((i) => i.id === target.moduleId))) ||
+      (!!target.moduleId && ((storage ? s.selectedId : s.kitchenModule) !== target.moduleId || !s.scene?.items.some((i) => i.id === target.moduleId))) ||
       (!!target.runId && !s.scene?.kitchenRuns?.some((r) => r.id === target.runId)),
   );
   const close = () => useEditorStore.getState().openKitchenPicker(null);
