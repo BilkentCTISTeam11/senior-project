@@ -118,11 +118,11 @@ describe('parseProductCaptureDraft', () => {
 });
 
 describe('guidedFormOf (§20: no template asked, sizes optional, one hint)', () => {
-  const base = { width: '', depth: '', height: '', againstWall: false, bottomVisible: false, hint: '' };
-  it('turns cm into metres, keeps the one hint and declares the back unseen against a wall; the template is a placeholder', () => {
-    expect(guidedFormOf({ ...base, width: '52', depth: '58,5', height: '82', againstWall: true, hint: ' kahve kumaş, ahşap ayak ' }))
-      .toEqual({ templateId: PROVISIONAL_TEMPLATE_ID, declared: { width: 0.52, depth: 0.585, height: 0.82 }, againstWall: true, bottomVisible: false,
-        materialHints: { product: 'kahve kumaş, ahşap ayak' }, declaredUnseen: ['back'] });
+  const base = { width: '', depth: '', height: '', hint: '' };
+  it('turns cm into metres and keeps the one hint; §12 P2.3: no wall, no bottom (the sheet asks them); the template is a placeholder', () => {
+    expect(guidedFormOf({ ...base, width: '52', depth: '58,5', height: '82', hint: ' kahve kumaş, ahşap ayak ' }))
+      .toEqual({ templateId: PROVISIONAL_TEMPLATE_ID, declared: { width: 0.52, depth: 0.585, height: 0.82 }, againstWall: false, bottomVisible: false,
+        materialHints: { product: 'kahve kumaş, ahşap ayak' }, declaredUnseen: [] });
     expect(guidedFormOf(base)).toEqual({ templateId: 'armchair', declared: null, againstWall: false, bottomVisible: false, materialHints: {}, declaredUnseen: [] });
   });
   it.each([['partly filled', { width: '52' }], ['zero', { width: '0', depth: '1', height: '1' }], ['text', { width: 'a', depth: '1', height: '1' }],
@@ -685,7 +685,7 @@ describe('the live bridge', () => {
   it('passes the form or the resume id with the Turkish native labels, and checks the results', async () => {
     const native = nativeModule();
     jest.mocked(requireOptionalNativeModule).mockReturnValue(native);
-    const form = guidedFormOf({ width: '', depth: '', height: '', againstWall: false, bottomVisible: false, hint: '' })!;
+    const form = guidedFormOf({ width: '', depth: '', height: '', hint: '' })!;
     await expect(startGuidedCapture('vendor-user-1', form)).resolves.toEqual({ status: 'paused', captureId: CAPTURE_ID, frameCount: 4, endReason: 'paused' });
     expect(native.startProductDepthCapture).toHaveBeenCalledWith('vendor-user-1', guidedCaptureLabels(), form);
     expect(guidedCaptureLabels()).toEqual({ shutter: 'Deklanşör', notShot: 'Çekilmedi', pause: 'Ara ver', finish: 'Bitir', cancel: 'Vazgeç', pickProduct: 'Ürüne dokun',
@@ -750,7 +750,7 @@ describe('the live bridge', () => {
   it('§19: asks for the diagnostics file only with the test-stack flag, and appends JS lines only then', async () => {
     const native = { ...nativeModule(), appendProductCaptureDiagnostics: jest.fn(async () => true) };
     jest.mocked(requireOptionalNativeModule).mockReturnValue(native);
-    const form = guidedFormOf({ width: '', depth: '', height: '', againstWall: false, bottomVisible: false, hint: '' })!;
+    const form = guidedFormOf({ width: '', depth: '', height: '', hint: '' })!;
     delete process.env.EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE;
     await startGuidedCapture('vendor-user-1', form);
     expect(native.startProductDepthCapture).toHaveBeenLastCalledWith('vendor-user-1', expect.any(Object), form);
@@ -773,7 +773,7 @@ describe('the live bridge', () => {
 
   it('is unavailable off iOS or without the functions', async () => {
     jest.mocked(requireOptionalNativeModule).mockReturnValue({ ...nativeModule(), captureProductStill: undefined });
-    await expect(startGuidedCapture('u', guidedFormOf({ width: '', depth: '', height: '', againstWall: false, bottomVisible: false, hint: '' })!))
+    await expect(startGuidedCapture('u', guidedFormOf({ width: '', depth: '', height: '', hint: '' })!))
       .rejects.toMatchObject({ code: 'UNSUPPORTED' });
     expect(subscribeGuidedCapture(jest.fn(), jest.fn())).toEqual(expect.any(Function));
   });
@@ -809,12 +809,15 @@ describe('GuidedCaptureScreen (own route, test stack only)', () => {
     await fireEvent.changeText(screen.getByTestId('guided-size-depth'), '40');
     await fireEvent.changeText(screen.getByTestId('guided-size-height'), '90');
     await fireEvent.changeText(screen.getByTestId('guided-hint'), 'meşe');
-    await fireEvent.press(screen.getByTestId('guided-against-wall'));
+    // OC-12 §12 P2.3: the form asks no wall and no bottom (the sheet after the scan does).
+    expect(screen.queryByTestId('guided-against-wall')).toBeNull();
+    expect(screen.queryByTestId('guided-bottom-visible')).toBeNull();
+    expect(screen.queryByText(/Duvara dayalı|Altı görünüyor/)).toBeNull();
     await fireEvent.press(screen.getByTestId('guided-start'));
     await waitFor(() => expect(screen.getByTestId('guided-result').props.children).toBe('Ara verildi: 4 kare. Kaldığın yerden devam edebilirsin.'));
     expect(native.startProductDepthCapture).toHaveBeenCalledWith('vendor-user-1', expect.any(Object), {
-      templateId: 'armchair', declared: { width: 0.8, depth: 0.4, height: 0.9 }, againstWall: true, bottomVisible: false,
-      materialHints: { product: 'meşe' }, declaredUnseen: ['back'], diagnostics: true });
+      templateId: 'armchair', declared: { width: 0.8, depth: 0.4, height: 0.9 }, againstWall: false, bottomVisible: false,
+      materialHints: { product: 'meşe' }, declaredUnseen: [], diagnostics: true });
     expect(native.addListener).toHaveBeenCalledWith('onProductCaptureSignals', expect.any(Function));
     expect(native.listeners).toEqual({});
     await fireEvent.press(screen.getByTestId(`guided-resume-${CAPTURE_ID}`));

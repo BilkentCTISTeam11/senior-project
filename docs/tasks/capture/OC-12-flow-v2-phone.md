@@ -914,3 +914,53 @@ Spec: `OC-12-device-test-5-design.md` §10, P1.1–P1.6 (the phone's JS). Tests:
 - **Replay test** (synthetic, modelled on test 5): a turned chair, the turn unresolved after the reference, stills 5–10 from behind
   at 48° (the AI sure of "back"), still 11 at 52°, still 12 at −25° with the camera 4 cm above the floor: the top is credited by
   still 11, the bottom by still 12, and no request is asked a third time.
+
+## P2 (JS)
+
+Per OC-12-device-test-5-design.md §12 (P2.3 JS side, I4, the M3/I6 tests). Not committed; native and server parts are other agents'.
+
+- **P2.3, the form.** "Duvara dayalı" and "altı görünüyor" are gone from `GuidedCaptureScreen`; `guidedFormOf` always starts with
+  `againstWall: false`, `bottomVisible: false`, `declaredUnseen: []` (during the capture the back stays required and the bottom
+  is not required, as the old defaults did).
+- **P2.3, inference.** Bottom: `inferBottomVisible(template, aiParts)`: a legged template (four_leg_chair, cantilever_chair(_v2),
+  armchair), unless the AI's parts name a plinth, or name an armchair's parts without `leg`. It uses the run's template
+  (`controller.template.id`, set by the AI's "Onayla" or a chip) and the AI's parts (`controller.aiPartsNamed`). With no run
+  facts (a re-measure from another session) it uses the manifest's template. Wall: the native signal `wallBehind` (an optional
+  boolean in `CaptureSignals`; anything else reads as absent) through `controller.wallBehind`. It is null (unknown) until the
+  native round sends it.
+- **P2.3, the sheet.** A capture's first measure shows one `ConfirmSheet` card before the skeleton request. It has the
+  measured box size in whole cm (the manifest's `box.size`), "Duvara dayalı mı?" and "Altı görünüyor mu?". A known value shows
+  as "Evet"/"Hayır" with a "Düzelt" toggle. An unknown value has plain Evet/Hayır buttons, and "Onayla ve ölç" stays off until
+  it is answered. The answers apply to the read manifest in `confirmedManifest` (`againstWall`, `bottomVisible`; against a
+  wall `back` is added to `declaredUnseen`, and a back labelled there otherwise stays) before `manifestWithLabels` and the
+  request. They are kept per capture, so a re-measure after an append does not ask again. Strings are in en/tr under
+  `objectCapture.guided.confirm`; the old form keys are removed.
+- **I4.** `failedCard` gives every reason one action. too_few_aligned, no_depth and other (or no reason) are `append`, shown
+  as "Etrafında yürüyerek kare ekle" (`action.more`). template_mismatch is `team`: "Ekibe gönder", wired to the existing test
+  stack submit (`submitMeasured`) when the file source is there; otherwise there is no button and the sentence `teamSendClosed`
+  shows. The failed append runs `failedAppendRunning(draft, N)` with N = min(4, 40 − the capture's frames):
+  `captureMode: 'walk'`, `appendStills: N`, and `dropped` taken from the draft's `droppedRequests`. The controller restores the
+  dropped list and puts a host that reports another turn mode in walk mode once (`setTurnMode('walk')`). It does not end
+  before N new stills are stored, whether the coverage is done or every remaining request was dropped, and it asks them round
+  the product (front, right, left, back, skipping dropped sides). The done card's one-photo request is unchanged (N = 1).
+- **Tests.** In `objectCaptureDeviceTest5.test.tsx`:
+  - "§12 I4 the failed card (…)" (×5);
+  - "M3: a late AI label that lands within / after LATE_LABEL_WAIT_MS";
+  - "I6: a pre-lock live box with a low centre drops nothing";
+  - "I6: a lock too low drops the bottom; a reachable re-lock un-drops it";
+  - "I4: an append asks for its N new stills …".
+
+  In `objectCaptureSkeletonScreen.test.tsx`, block "OC-12 §12 P2.3 the confirm sheet, I4 the failed card's action":
+  - the inference;
+  - `confirmedManifest`;
+  - the sheet's prefill, and that "Düzelt" reaches the request's manifest;
+  - no numbers but the size (tr/en);
+  - `failedAppendRunning`;
+  - the no_depth append;
+  - "Ekibe gönder" posts the submit.
+
+  `objectCaptureGuided.test.tsx` checks the form has no wall or bottom field. The existing screen tests answer the sheet
+  through `startConfirmed`/`confirmSheet`.
+- **Open.** The sheet is an in-screen card, not a modal. The capture-time coverage does not follow the inferred bottom: it
+  stays not required, the old default. No controller test shows that the old code ended after one still under the same
+  start, because a one-still done coverage needs a consistent measured size the harness does not give.

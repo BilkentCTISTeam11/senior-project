@@ -2673,7 +2673,8 @@
         "no_depth": "Derinlik okunamadı; ışığı artırıp yeniden çek.",
         "template_mismatch": "Şablon bu ürüne uymadı; ekibimiz bakacak.",
         "other": "Ölçü bu kez çıkmadı; yeniden çekmeyi dene.",
-        "action": { "too_few_aligned": "Etrafında yürüyerek kare ekle" }
+        "teamSendClosed": "Ekibe gönderme bu yapıda açık değil; ekibimiz yine de bakacak.",
+        "action": { "more": "Etrafında yürüyerek kare ekle", "template_mismatch": "Ekibe gönder" }
       }
     },
     "guided": {
@@ -2722,8 +2723,17 @@
       "depth": "Derinlik",
       "height": "Yükseklik",
       "sizeInvalid": "Üç ölçüyü de 1 ile 1000 cm arasında yaz ya da hepsini boş bırak.",
-      "againstWall": "Duvara dayalı (arkası çekilemez)",
-      "bottomVisible": "Altı görünüyor",
+      "confirm": {
+        "title": "Ölçüyü onayla",
+        "size": "Ölçülen: {{width}} × {{depth}} × {{height}} cm",
+        "noSize": "Ölçü kutusu yok.",
+        "wall": "Duvara dayalı mı?",
+        "bottom": "Altı görünüyor mu?",
+        "yes": "Evet",
+        "no": "Hayır",
+        "fix": "Düzelt",
+        "confirm": "Onayla ve ölç"
+      },
       "start": "Çekime başla",
       "resume": "Devam et",
       "delete": "Sil",

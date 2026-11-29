@@ -111,6 +111,13 @@ export type GuidedStart = {
   stills?: readonly ResumedStill[];
   /** Flow v3 review (finding 7): the start choice a resumed draft kept. */
   captureMode?: TurnMode;
+  /**
+   * OC-12 §12 I4: a failed card's append asks for this many new stills (capped by the frames left) before the capture
+   * ends; absent: a normal run (a finished one ends after its first new still once the coverage is done).
+   */
+  appendStills?: number;
+  /** OC-12 §12 I4: the sides already dropped (the draft's `droppedRequests`), never asked again. */
+  dropped?: ProductCaptureSide[];
 };
 
 export type ControllerPhase = 'shooting' | 'recognising' | 'proposal' | 'choosing' | 'noTemplate' | 'finishing' | 'ended';
@@ -363,6 +370,8 @@ export class GuidedController {
   private turnEpoch = 0;
   /** Review I6: whether the current lock's bottom is out of reach (decided from each lock, never from a live box). */
   private bottomUnreachable = false;
+  /** OC-12 §12 I4: an append's host was put in walk mode. */
+  private walkForced = false;
 
   constructor(private readonly start: GuidedStart, private readonly deps: GuidedControllerDeps) {
     this.templateId = start.templateId;
@@ -385,6 +394,8 @@ export class GuidedController {
     // A resumed capture past its opening goes on from its coverage.
     const views = this.stills.filter((s) => s.role === 'view' && stillCounts(s)).length;
     this.openingDone = Math.min(OPENING.length, views);
+    // OC-12 §12 I4: an append keeps the sides its capture dropped (they stay estimated, never asked a third time).
+    if (start.dropped) this.dropped = [...new Set(start.dropped)].map((side) => ({ side }));
     this.request = this.ruleNext() ?? { side: 'front' };
   }
 
@@ -404,6 +415,10 @@ export class GuidedController {
    * Flow v3 review (finding 9): the labels this run decided, by frame (the last of each). A label decided after the host
    * ended (an AI answer past its 4 s, or after "Bitir") never reached the manifest; the screen sends these with the request.
    */
+  /** OC-12 §12 P2.3: the host's last wall-behind reading (null: unknown, also from a host without it). */
+  get wallBehind(): boolean | null { return this.signals?.wallBehind ?? null; }
+  /** OC-12 §12 P2.3: the parts the AI named for the product (null when it named none). */
+  get aiPartsNamed(): readonly string[] | null { return this.aiParts; }
   get frameLabels(): FrameLabel[] { return [...this.decided.values()].sort((a, b) => a.index - b.index); }
 
   /** Flow v3 review (finding 9): resolves when no AI call is in flight, or after `timeoutMs` (ms), whichever is first. */
@@ -731,6 +746,11 @@ export class GuidedController {
     if (typeof raw.segment === 'number') {
       if (this.segment !== null && raw.segment !== this.segment) this.newWorld();
       this.segment = raw.segment;
+    }
+    // OC-12 §12 I4: a failed card's append is walked round the product: the host is put in walk mode once.
+    if (this.start.appendStills !== undefined && !this.walkForced && raw.turnMode && raw.turnMode !== 'walk') {
+      this.walkForced = true;
+      void (this.deps.setTurnMode?.('walk') ?? Promise.resolve(false)).catch(() => false);
     }
     if (raw.box?.source === 'confirmed' || raw.measure === 'confirmed') {
       this.sizeConfirmed = true;
@@ -1211,19 +1231,30 @@ export class GuidedController {
     const cov = this.coverage;
     this.deps.onProgress?.(cov);
     if (!waiting && cov.capped) { this.finish(cov, true); return; }
-    // An appended capture (one more still) never ends before a new still is stored.
-    if (!waiting && this.templateConfirmed && cov.done && this.storedThisRun > 0) { this.finish(cov, false); return; }
+    // An appended capture (one more still) never ends before a new still is stored; §12 I4: a failed card's append not
+    // before its N new stills.
+    const appendLeft = this.storedThisRun < Math.max(1, this.start.appendStills ?? 1);
+    if (!waiting && this.templateConfirmed && cov.done && !appendLeft) { this.finish(cov, false); return; }
     // The AI's advice only while the request it names is still one to ask (P1.5: not dropped since).
     const advice = next !== null && !this.dropped.some((d) => sameRequest(d, next)) ? next : null;
     const rules = advice ?? this.ruleNext(last);
     if (rules === null) {
       // Nothing left to ask: a done capture waits for its new still (an append), else (everything dropped) it ends.
-      if (!cov.done && !waiting && this.templateConfirmed) { this.finish(cov, cov.missingSides.length > 0); return; }
-      if (cov.done) this.request = { side: 'front' };
+      const waitsForAppend = this.start.appendStills !== undefined && appendLeft;
+      if (!cov.done && !waiting && this.templateConfirmed && !waitsForAppend) { this.finish(cov, cov.missingSides.length > 0); return; }
+      // §12 I4: an append's new stills walk round the product (front, right, left, back; not a dropped side).
+      if (this.start.appendStills !== undefined) this.request = this.appendRequest();
+      else if (cov.done) this.request = { side: 'front' };
     } else this.request = rules;
     this.fromAi = advice !== null;
     // The last still did not count and its own request is asked again.
     this.retake = last !== null && !stillCounts(last) && !!last.request && sameRequest(last.request, this.request);
+  }
+
+  /** OC-12 §12 I4: the next side an append's new still is shot from (round the product, skipping dropped sides). */
+  private appendRequest(): CoverageRequest {
+    const round = (['front', 'right', 'left', 'back'] as const).filter((side) => !this.dropped.some((d) => sameRequest(d, { side })));
+    return round.length > 0 ? { side: round[this.storedThisRun % round.length]! } : { side: 'front' };
   }
 
   private finish(cov: Coverage, capped: boolean): void {

@@ -246,14 +246,16 @@ export function requestKey(request: SkeletonRequest): string | null {
 }
 
 /**
- * OC-12 §23 P1.6: a failed run's one sentence and its one action, from the server's `failedReason`: too few stills
- * aligned asks for more stills walked round the product (the card's append request, `append`); no depth and a template
- * mismatch say what happens next; any other reason, or none (an older server), asks to shoot again. Null unless failed.
+ * OC-12 §23 P1.6, §12 I4: a failed run's one sentence and its one action, from the server's `failedReason` (none, from an
+ * older server, reads as `other`). Every reason has one action: too few stills aligned, no depth and any other reason ask
+ * for more stills walked round the product (`append`: the card's append request in walk mode); a template mismatch sends
+ * it to our team (`team`: "Ekibe gönder", the test stack's submit). Null unless failed.
  */
-export type FailedCard = { reason: SkeletonFailedReason; sentenceKey: string; actionKey: string | null; append: boolean };
+export type FailedCard = { reason: SkeletonFailedReason; sentenceKey: string; actionKey: string; append: boolean; team: boolean };
 export function failedCard(result: Pick<SkeletonResult, 'stage' | 'failedReason'>): FailedCard | null {
   if (result.stage !== 'failed') return null;
   const reason = result.failedReason ?? 'other';
-  const append = reason === 'too_few_aligned';
-  return { reason, sentenceKey: `objectCapture.skeleton.failed.${reason}`, actionKey: append ? 'objectCapture.skeleton.failed.action.too_few_aligned' : null, append };
+  const team = reason === 'template_mismatch';
+  return { reason, sentenceKey: `objectCapture.skeleton.failed.${reason}`,
+    actionKey: team ? 'objectCapture.skeleton.failed.action.template_mismatch' : 'objectCapture.skeleton.failed.action.more', append: !team, team };
 }

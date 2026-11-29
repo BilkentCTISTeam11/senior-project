@@ -2681,7 +2681,8 @@
         "no_depth": "The depth could not be read; add more light and shoot again.",
         "template_mismatch": "The template did not fit this product; our team will look at it.",
         "other": "The measurement did not work this time; try shooting again.",
-        "action": { "too_few_aligned": "Add shots walking round it" }
+        "teamSendClosed": "Sending to the team is not open in this build; our team will still look at it.",
+        "action": { "more": "Add shots walking round it", "template_mismatch": "Send to the team" }
       }
     },
     "guided": {
@@ -2730,8 +2731,17 @@
       "depth": "Depth",
       "height": "Height",
       "sizeInvalid": "Enter all three sizes between 1 and 1000 cm, or leave them all empty.",
-      "againstWall": "Against a wall (the back cannot be shot)",
-      "bottomVisible": "Bottom visible",
+      "confirm": {
+        "title": "Confirm the measure",
+        "size": "Measured: {{width}} × {{depth}} × {{height}} cm",
+        "noSize": "No measured box.",
+        "wall": "Is it against a wall?",
+        "bottom": "Can its underside be seen?",
+        "yes": "Yes",
+        "no": "No",
+        "fix": "Change",
+        "confirm": "Confirm and measure"
+      },
       "start": "Start capture",
       "resume": "Resume",
       "delete": "Delete",

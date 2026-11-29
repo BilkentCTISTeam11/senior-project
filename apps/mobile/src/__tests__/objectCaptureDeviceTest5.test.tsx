@@ -9,7 +9,7 @@ import {
 } from '../objectCapture/coverage';
 import { PRODUCT_CAPTURE_FACES, productCaptureManifestOf, type ProductCaptureSide } from '../objectCapture/depthCapture';
 import { guide, HOLD_MS, STORED_PAUSE_MS, TARGET_FALLBACK_MS, type CaptureSignals, type PoseLatch, type SignalBox } from '../objectCapture/guidance';
-import { GuidedController, manifestFace, quarterTurn, turnedBox, type GuidedControllerDeps, type GuidedStart } from '../objectCapture/guidedController';
+import { GUIDE_WAIT_MS, GuidedController, LATE_LABEL_WAIT_MS, manifestFace, quarterTurn, turnedBox, type GuidedControllerDeps, type GuidedStart } from '../objectCapture/guidedController';
 import { stepDistance } from '../objectCapture/shotPlan';
 import { failedCard, parseSkeletonResult, type SkeletonResult } from '../objectCapture/skeletonResult';
 import { SkeletonResultCard } from '../objectCapture/SkeletonResultCard';
@@ -363,24 +363,34 @@ describe('P1.6 no numbers to the vendor; a failed card with a reason', () => {
   it.each([
     ['too_few_aligned', 'Kareler birleşmedi. Ürünü bırak, etrafında yürüyerek 4 kare çek.',
       'The shots did not line up. Leave the product where it is and take 4 shots walking round it.', true],
-    ['no_depth', 'Derinlik okunamadı; ışığı artırıp yeniden çek.', 'The depth could not be read; add more light and shoot again.', false],
+    ['no_depth', 'Derinlik okunamadı; ışığı artırıp yeniden çek.', 'The depth could not be read; add more light and shoot again.', true],
     ['template_mismatch', 'Şablon bu ürüne uymadı; ekibimiz bakacak.', 'The template did not fit this product; our team will look at it.', false],
-    ['other', 'Ölçü bu kez çıkmadı; yeniden çekmeyi dene.', 'The measurement did not work this time; try shooting again.', false],
-    [undefined, 'Ölçü bu kez çıkmadı; yeniden çekmeyi dene.', 'The measurement did not work this time; try shooting again.', false],
-  ] as const)('the failed card (%s): one sentence and, when too few aligned, the append action', async (reason, sentence, english, append) => {
+    ['other', 'Ölçü bu kez çıkmadı; yeniden çekmeyi dene.', 'The measurement did not work this time; try shooting again.', true],
+    [undefined, 'Ölçü bu kez çıkmadı; yeniden çekmeyi dene.', 'The measurement did not work this time; try shooting again.', true],
+  ] as const)('§12 I4 the failed card (%s): one sentence and one action (an append in walk mode, or "Ekibe gönder" for a mismatch)', async (reason, sentence, english, append) => {
     process.env.EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE = '1';
     const result = failed(reason ? { failedReason: reason } : {});
     expect(failedCard(result)?.append).toBe(append);
+    expect(failedCard(result)?.team).toBe(!append);
     for (const [lng, text] of [['tr', sentence], ['en', english]] as const) {
       await i18n.changeLanguage(lng);
       const onRequest = jest.fn();
-      const view = await render(<SkeletonResultCard result={result} onRequest={onRequest} />);
+      const onTeamSend = jest.fn();
+      const view = await render(<SkeletonResultCard result={result} onRequest={onRequest} onTeamSend={onTeamSend} />);
       expect(view.getByTestId('skeleton-failed-reason').props.children).toBe(text);
-      if (append) {
-        await fireEvent.press(view.getByTestId('skeleton-failed-action'));
-        expect(onRequest).toHaveBeenCalledTimes(1);
-      } else expect(view.queryByTestId('skeleton-failed-action')).toBeNull();
+      await fireEvent.press(view.getByTestId('skeleton-failed-action'));
+      expect(view.getByTestId('skeleton-failed-action')).toBeTruthy();
+      expect(onRequest).toHaveBeenCalledTimes(append ? 1 : 0);
+      expect(onTeamSend).toHaveBeenCalledTimes(append ? 0 : 1);
       await view.unmount();
+      // A mismatch without the test stack's submit: no button, one sentence instead.
+      const closed = await render(<SkeletonResultCard result={result} onRequest={onRequest} />);
+      if (append) expect(closed.queryByTestId('skeleton-failed-no-action')).toBeNull();
+      else {
+        expect(closed.queryByTestId('skeleton-failed-action')).toBeNull();
+        expect(closed.getByTestId('skeleton-failed-no-action').props.children).toBe(i18n.t('objectCapture.skeleton.failed.teamSendClosed'));
+      }
+      await closed.unmount();
       // The request's own failure (no server answer) shows no failed-run sentence (its own line says so).
       const local = await render(<SkeletonResultCard result={result} failedReasonShown={false} />);
       expect(local.queryByTestId('skeleton-failed-reason')).toBeNull();
@@ -698,5 +708,84 @@ describe('P1 + P1b review fixes (JS)', () => {
     controller.onSignals(offTarget);
     await flush();
     expect((deps.capture as jest.Mock).mock.calls.length).toBe(count);
+  });
+});
+
+describe('OC-12 §12: the missing M3 and I6 tests, and I4 the failed card\'s append in the controller', () => {
+  /** The 20 s fallback for the current request from the right (a still that misses the front by geometry). */
+  const fromRight = async (h: ReturnType<typeof setup>, distance: number) => {
+    const s = signals(cameraAt(LOCK, 90, 10, distance));
+    h.aimAt(s);
+    const before = (h.deps.capture as jest.Mock).mock.calls.length;
+    for (let t = 0; t < TARGET_FALLBACK_MS + 3000 && (h.deps.capture as jest.Mock).mock.calls.length === before; t += 500) { h.tick(500); h.controller.onSignals(s); }
+    await flush();
+    h.tick(STORED_PAUSE_MS); h.controller.onSignals(s);
+    return s;
+  };
+  const missesOf = (controller: GuidedController) => (controller as unknown as { misses: Map<string, number> }).misses;
+
+  it.each([
+    ['lands within LATE_LABEL_WAIT_MS: no miss, the front is seen', GUIDE_WAIT_MS + LATE_LABEL_WAIT_MS - 500, 0],
+    ['lands after LATE_LABEL_WAIT_MS: the miss is counted when the wait ends', GUIDE_WAIT_MS + LATE_LABEL_WAIT_MS + 500, 1],
+  ])('M3: a late AI label that %s', async (_name, landsAt, misses) => {
+    const answers: ((r: CaptureAiReply<GuideAnswer>) => void)[] = [];
+    let calledAt = 0;
+    const guideAi = jest.fn(() => new Promise<CaptureAiReply<GuideAnswer>>((resolve) => { calledAt = h.deps.now(); answers.push(resolve); }));
+    const h = setup({}, { aiImage: async () => ({ uri: 'file:///a.jpg' }), guideAi } as Partial<GuidedControllerDeps>);
+    expect(h.controller.currentRequest).toEqual({ side: 'front' });
+    const s = await fromRight(h, 1.1);
+    await flush();
+    expect(guideAi).toHaveBeenCalledTimes(1);
+    // The clock walks to the label's arrival with the host's signals (the guidance answer's own time runs out first).
+    while (h.deps.now() - calledAt < landsAt) { h.tick(250); h.controller.onSignals(s); }
+    answers[0]!(reply('front', 0.95));
+    await flush();
+    h.controller.onSignals(s);
+    expect(missesOf(h.controller).get(JSON.stringify({ side: 'front' })) ?? 0).toBe(misses);
+    expect(h.controller.coverage.sidesSeen).toContain('front');
+  });
+
+  it('I6: a pre-lock live box with a low centre drops nothing', () => {
+    const low: SignalBox = { ...LOCK, size: { width: 0.6, depth: 0.6, height: 0.45 }, centre: [0, 0.225, -1.5], source: 'depth' };
+    const { controller, deps } = setup({ bottomVisible: true, sizeConfirmed: false });
+    controller.onSignals(signals(cameraAt(low, 0, 15, 1), { box: low, liveBox: low, measure: 'measuring' }));
+    expect(deps.setDropped).not.toHaveBeenCalled();
+    expect(controller.coverage.requiredSides).toContain('bottom');
+  });
+
+  it('I6: a lock too low drops the bottom; a reachable re-lock un-drops it', () => {
+    const low: SignalBox = { ...LOCK, size: { width: 0.6, depth: 0.6, height: 0.45 }, centre: [0, 0.225, -1.5] };
+    const { controller, deps } = setup({ bottomVisible: true });
+    controller.onSignals(signals(cameraAt(low, 0, 15, 1), { box: low }));
+    expect(deps.setDropped).toHaveBeenLastCalledWith(['bottom']);
+    expect(controller.coverage.requiredSides).not.toContain('bottom');
+    // No box ends the lock (a new tap); the next, reachable box locks again and asks the bottom again.
+    controller.onSignals(signals(cameraAt(LOCK, 0, 15, 1.4), { box: null }));
+    controller.onSignals(signals(cameraAt(LOCK, 0, 15, 1.4)));
+    expect(deps.setDropped).toHaveBeenLastCalledWith([]);
+    expect(controller.coverage.requiredSides).toContain('bottom');
+  });
+
+  /** Only the front left to require: the other sides came dropped from the draft. */
+  const DROPPED: ProductCaptureSide[] = ['back', 'left', 'right', 'top'];
+  const frontPress = (h: ReturnType<typeof setup>, i: number) => h.press(signals(cameraAt(LOCK, 0, 15, 1.2 + 0.15 * i), { turnMode: 'turn' }));
+
+  it('I4: an append asks for its N new stills (it does not end after the first), walks, and keeps the draft\'s dropped sides', async () => {
+    const h = setup({ templateId: 'box_cabinet', appendStills: 4, captureMode: 'walk', dropped: DROPPED });
+    expect(h.controller.turnMode).toBe('walk');
+    expect(h.controller.coverage.requiredSides).toEqual(['front']);
+    for (let i = 0; i < 3; i += 1) {
+      await frontPress(h, i);
+      expect(h.deps.end).not.toHaveBeenCalled();
+      expect(h.controller.phase).toBe('shooting');
+      // The dropped sides are never asked.
+      expect(DROPPED.some((side) => JSON.stringify(h.controller.currentRequest) === JSON.stringify({ side }))).toBe(false);
+    }
+    await frontPress(h, 3);
+    expect(h.deps.end).toHaveBeenCalledWith('finished');
+    expect(h.deps.capture).toHaveBeenCalledTimes(4);
+    // A host still in turn mode is put in walk mode, once.
+    expect(h.deps.setTurnMode).toHaveBeenCalledTimes(1);
+    expect(h.deps.setTurnMode).toHaveBeenCalledWith('walk');
   });
 });

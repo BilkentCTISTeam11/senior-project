@@ -84,6 +84,11 @@ export type CaptureSignals = {
   turn?: SignalTurn | null;
   /** Changes when the native turn reference is reset, including replacement of a temporary lock. */
   turnGeneration?: number;
+  /**
+   * OC-12 §12 P2.3: depth (or a vertical ARKit plane) sees a wall within 10 cm behind the box across ≥ 60 % of its width:
+   * true, false, or null when it cannot tell; absent from a host without it (read as null: unknown).
+   */
+  wallBehind?: boolean | null;
   pose: { azimuth: number; elevation: number; distance: number } | null;
   aim: { pitch: number; yaw: number } | null;
   maskCoverage: number | null;
@@ -360,6 +365,7 @@ export function parseSignals(value: unknown): CaptureSignals | null {
     declaredDifference, measure, measuredSize, timestamp: v.timestamp,
     segment: Number.isInteger(v.segment) && (v.segment as number) >= 0 ? v.segment as number : null,
     turnMode, turn,
+    ...(typeof v.wallBehind === 'boolean' ? { wallBehind: v.wallBehind } : {}),
     ...(Number.isInteger(v.turnGeneration) && (v.turnGeneration as number) >= 0 ? { turnGeneration: v.turnGeneration as number } : {}),
   };
 }

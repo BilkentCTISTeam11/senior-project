@@ -5,7 +5,7 @@ import { Text, View } from 'react-native';
 import i18n from '../i18n';
 import { ConsentCard } from '../legal/ConsentCard';
 import { colors, spacing, typography } from '../theme';
-import { AppBar, Button, Card, Checkbox, Field, Screen, Spinner } from '../ui';
+import { AppBar, Button, Card, Field, Screen, Spinner } from '../ui';
 import { ErrorText } from '../ui/ErrorText';
 import { MAX_FONT_SCALE } from '../ui/fontScale';
 import { useObjectCaptureConsent } from './consent';
@@ -13,7 +13,7 @@ import {
   deleteProductDepthCapture, isProductDepthCaptureSupported, listProductDepthCaptures, manifestWithLabels, productCaptureAppendSource,
   productCaptureFileSource, productDepthCaptureEnabled,
   PRODUCT_CAPTURE_MAX_FRAMES, readProductCaptureDraft, readProductDepthManifest, type ProductCaptureDraft, type ProductCaptureEntry, type ProductCaptureFrameLabel,
-  type ProductCaptureSize, type ProductCaptureTemplateId,
+  type ProductCaptureManifest, type ProductCaptureSize, type ProductCaptureTemplateId,
 } from './depthCapture';
 import { requestGuide, requestRecognise } from './captureAi';
 import {
@@ -59,9 +59,9 @@ export const PROVISIONAL_TEMPLATE_ID: ProductCaptureTemplateId = 'armchair';
 /** The form's one material hint (any part): its key in the manifest's `materialHints`. */
 export const GENERAL_HINT_KEY = 'product';
 
+/** OC-12 §12 P2.3: the form asks no wall and no bottom (inferred, then confirmed on the sheet after the scan). */
 export type GuidedFormInput = {
   width: string; depth: string; height: string;
-  againstWall: boolean; bottomVisible: boolean;
   /** One free material hint (e.g. "kahve kumaş, ahşap ayak"); optional. */
   hint: string;
 };
@@ -83,8 +83,8 @@ const cm = (text: string): number | null => {
 };
 
 /** The bridge's form from the inputs: all three sizes (cm → m) or none (sizes are optional, only the AR lines' start);
- * the hint trimmed (dropped when empty); a product against a wall declares its back unseen. Null when the sizes are
- * partly filled or out of range. */
+ * the hint trimmed (dropped when empty). §12 P2.3: the capture starts not against a wall and with the bottom not required;
+ * the confirm sheet sets both for the manifest. Null when the sizes are partly filled or out of range. */
 export function guidedFormOf(input: GuidedFormInput): GuidedCaptureForm | null {
   const texts = [input.width, input.depth, input.height];
   let declared: ProductCaptureSize | null = null;
@@ -94,9 +94,76 @@ export function guidedFormOf(input: GuidedFormInput): GuidedCaptureForm | null {
     declared = { width: w / 100, depth: d / 100, height: h / 100 };
   }
   const hint = input.hint.trim().slice(0, 200);
-  return { templateId: PROVISIONAL_TEMPLATE_ID, declared, againstWall: input.againstWall, bottomVisible: input.bottomVisible,
-    materialHints: hint ? { [GENERAL_HINT_KEY]: hint } : {}, declaredUnseen: input.againstWall ? ['back'] : [] };
+  return { templateId: PROVISIONAL_TEMPLATE_ID, declared, againstWall: false, bottomVisible: false,
+    materialHints: hint ? { [GENERAL_HINT_KEY]: hint } : {}, declaredUnseen: [] };
 }
+
+/** OC-12 §12 P2.3: the templates whose underside shows (on legs or a cantilever frame, open under the seat). */
+export const LEGGED_TEMPLATES: ReadonlySet<string> = new Set(['four_leg_chair', 'cantilever_chair', 'cantilever_chair_v2', 'armchair']);
+
+/**
+ * OC-12 §12 P2.3: "Altı görünüyor" inferred from the recognised template: a legged one, unless the AI said otherwise
+ * (it named a plinth, or an armchair without legs). Null parts: the AI named none (the template stands).
+ */
+export function inferBottomVisible(templateId: string, aiParts: readonly string[] | null): boolean {
+  if (!LEGGED_TEMPLATES.has(templateId)) return false;
+  if (aiParts === null) return true;
+  if (aiParts.includes('plinth')) return false;
+  return templateId !== 'armchair' || aiParts.includes('leg');
+}
+
+/** OC-12 §12 P2.3: the sheet's answers. */
+export type ConfirmedFacts = { againstWall: boolean; bottomVisible: boolean };
+/** The sheet's prefill: each inferred value, or null (unknown: asked as a plain yes/no). */
+export type InferredFacts = { againstWall: boolean | null; bottomVisible: boolean | null };
+
+/**
+ * OC-12 §12 P2.3: the manifest with the sheet's answers, as the form's were before: `againstWall`, `bottomVisible`, and
+ * against a wall the back in `declaredUnseen` (a back labelled there otherwise, not shot at the cap, stays).
+ */
+export function confirmedManifest(manifest: ProductCaptureManifest, facts: ConfirmedFacts): ProductCaptureManifest {
+  const declaredUnseen = facts.againstWall && !manifest.declaredUnseen.includes('back') ? [...manifest.declaredUnseen, 'back' as const] : manifest.declaredUnseen;
+  return { ...manifest, againstWall: facts.againstWall, bottomVisible: facts.bottomVisible, declaredUnseen };
+}
+
+const sizeCm = (metres: number) => String(Math.round(metres * 100));
+
+/**
+ * OC-12 §12 P2.3: the one sheet after the scan, before the skeleton request: the measured size and the two questions, each
+ * prefilled with its inferred value and a "Düzelt" toggle; an unknown value is a plain yes/no. "Onayla ve ölç" sends.
+ */
+export function ConfirmSheet({ size, inferred, onConfirm }: { size: ProductCaptureSize | null; inferred: InferredFacts; onConfirm: (facts: ConfirmedFacts) => void }) {
+  const { t } = useTranslation();
+  const [values, setValues] = useState<InferredFacts>(inferred);
+  const question = (key: 'againstWall' | 'bottomVisible', textKey: string) => {
+    const value = values[key];
+    const set = (next: boolean) => setValues({ ...values, [key]: next });
+    return <View key={key} testID={`guided-confirm-${key}`} style={{ gap: spacing[2] }}>
+      <Text maxFontSizeMultiplier={MAX_FONT_SCALE}>{t(textKey)}{value === null ? '' : ` ${t(value ? 'objectCapture.guided.confirm.yes' : 'objectCapture.guided.confirm.no')}`}</Text>
+      {inferred[key] === null
+        ? <View style={{ flexDirection: 'row', gap: spacing[2] }}>
+          <Button testID={`guided-confirm-${key}-yes`} size="sm" variant={value === true ? 'primary' : 'secondary'} onPress={() => set(true)}>{t('objectCapture.guided.confirm.yes')}</Button>
+          <Button testID={`guided-confirm-${key}-no`} size="sm" variant={value === false ? 'primary' : 'secondary'} onPress={() => set(false)}>{t('objectCapture.guided.confirm.no')}</Button>
+        </View>
+        : <Button testID={`guided-confirm-${key}-fix`} size="sm" variant="secondary" onPress={() => set(!value)}>{t('objectCapture.guided.confirm.fix')}</Button>}
+    </View>;
+  };
+  const ready = values.againstWall !== null && values.bottomVisible !== null;
+  return <Card testID="guided-confirm-sheet" style={{ gap: spacing[3] }}>
+    <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ fontWeight: typography.weights.semibold }}>{t('objectCapture.guided.confirm.title')}</Text>
+    <Text testID="guided-confirm-size" maxFontSizeMultiplier={MAX_FONT_SCALE}>{size
+      ? t('objectCapture.guided.confirm.size', { width: sizeCm(size.width), depth: sizeCm(size.depth), height: sizeCm(size.height) })
+      : t('objectCapture.guided.confirm.noSize')}</Text>
+    {question('againstWall', 'objectCapture.guided.confirm.wall')}
+    {question('bottomVisible', 'objectCapture.guided.confirm.bottom')}
+    <Button testID="guided-confirm-send" disabled={!ready}
+      onPress={() => { if (values.againstWall !== null && values.bottomVisible !== null) onConfirm({ againstWall: values.againstWall, bottomVisible: values.bottomVisible }); }}>
+      {t('objectCapture.guided.confirm.confirm')}</Button>
+  </Card>;
+}
+
+/** OC-12 §12 I4: a failed card's append asks for this many new stills at most (capped by the frames left). */
+export const FAILED_APPEND_STILLS = 4;
 
 /**
  * Device test 2: the skeleton and submit requests' diagnostics line (the test build's file): the outcome, the time and on a
@@ -134,13 +201,27 @@ export function draftRunning(draft: ProductCaptureDraft): Running {
   };
 }
 
+/**
+ * OC-12 §12 I4: a failed card's append: the draft's start in walk mode, asking for `stills` new stills, with the sides the
+ * capture dropped (its `droppedRequests`) kept dropped.
+ */
+export function failedAppendRunning(draft: ProductCaptureDraft, stills: number): Running {
+  const running = draftRunning(draft);
+  return { ...running, start: { ...running.start, captureMode: 'walk', appendStills: stills, dropped: [...(draft.droppedRequests ?? [])] } };
+}
+
 export function GuidedCaptureScreen() {
   const { t } = useTranslation();
   const consent = useObjectCaptureConsent();
   const ownerKey = consent.userId;
-  // §20.2: "bottom visible" is off by default: the bottom is then not a required side (seeing it needs the phone held
-  // low, from 15° below the box centre).
-  const [input, setInput] = useState<GuidedFormInput>({ width: '', depth: '', height: '', againstWall: false, bottomVisible: false, hint: '' });
+  // §20.2: the capture starts with the bottom not required (seeing it needs the phone held low, from 15° below the box
+  // centre); §12 P2.3: the sheet after the scan sets "bottom visible" for the manifest.
+  const [input, setInput] = useState<GuidedFormInput>({ width: '', depth: '', height: '', hint: '' });
+  // OC-12 §12 P2.3: the last run's inferred wall and bottom, the sheet while it is open, and each capture's answers (a
+  // re-measure after an append keeps them: one sheet per capture).
+  const inferredFor = useRef<{ captureId: string; facts: InferredFacts } | null>(null);
+  const confirmedFor = useRef(new Map<string, ConfirmedFacts>());
+  const [confirming, setConfirming] = useState<{ captureId: string; size: ProductCaptureSize | null; inferred: InferredFacts } | null>(null);
   const [drafts, setDrafts] = useState<ProductCaptureEntry[]>([]);
   const [busy, setBusy] = useState(false);
   const runInFlight = useRef(false);
@@ -194,7 +275,7 @@ export function GuidedCaptureScreen() {
     const id = ++measurement.current;
     const current = () => mounted.current && measurement.current === id;
     setSkeleton(runningSkeleton()); setSkeletonError(null); setMeasured(captureId); setModel(null); setPreviewOpen(false); setSubmitLine(null);
-    setMeasuredFacts(null); setRequestFailed(false);
+    setMeasuredFacts(null); setRequestFailed(false); setConfirming(null);
     try {
       const manifest = await readProductDepthManifest(ownerKey, captureId);
       if (!manifest) throw new Error('MANIFEST_INVALID');
@@ -205,7 +286,18 @@ export function GuidedCaptureScreen() {
         if (current()) { setSkeleton(null); setSkeletonError(t('objectCapture.guided.result.notMeasured')); }
         return;
       }
-      const labelled = manifestWithLabels(manifest, labelsFor(captureId));
+      // OC-12 §12 P2.3: the first measure of a capture waits for the sheet (its answers then go with every request).
+      const facts = confirmedFor.current.get(captureId);
+      if (!facts) {
+        const known = inferredFor.current?.captureId === captureId ? inferredFor.current.facts : null;
+        if (current()) {
+          setSkeleton(null);
+          setConfirming({ captureId, size: manifest.box?.size ?? null,
+            inferred: known ?? { againstWall: null, bottomVisible: inferBottomVisible(manifest.templateId, null) } });
+        }
+        return;
+      }
+      const labelled = manifestWithLabels(confirmedManifest(manifest, facts), labelsFor(captureId));
       const answer = await timed('skeleton', async () => requestSkeleton(labelled, await source(ownerKey, captureId)));
       if (current()) { setSkeleton(answer.result); setModel(answer.model); }
     } catch {
@@ -221,6 +313,7 @@ export function GuidedCaptureScreen() {
     // Wave 1 review: an append is never relaunched by "Tekrar dene" (a new photo request prepares a new append draft).
     lastRun.current = appendOf ? null : { running, launch };
     setBusy(true); setError(null); setCanRetry(false); setResult(null); setSkeleton(null); setSkeletonError(null); setMeasured(null); setModel(null); setPreviewOpen(false);
+    setConfirming(null);
     measurement.current += 1;
     setPhotoRoute(false);
     // Pending AI answers can still decide labels after native capture ends. Only the active run can write to the host.
@@ -278,6 +371,9 @@ export function GuidedCaptureScreen() {
         const previous = decidedLabels.current?.captureId === outcome.captureId ? decidedLabels.current.labels : new Map<number, ProductCaptureFrameLabel>();
         for (const label of controller.frameLabels) previous.set(label.index, label);
         decidedLabels.current = { captureId: outcome.captureId, labels: previous };
+        // OC-12 §12 P2.3: the wall from the host's depth (null: unknown) and the bottom from the recognised template.
+        inferredFor.current = { captureId: outcome.captureId, facts: { againstWall: controller.wallBehind,
+          bottomVisible: inferBottomVisible(controller.template.id, controller.aiPartsNamed) } };
         if (mounted.current) void measure(outcome.captureId);
       }
     } catch (failure) {
@@ -302,7 +398,8 @@ export function GuidedCaptureScreen() {
   // The card's one request for a photo: the measured (finished) capture takes one more still in its own world frame,
   // then is measured again (the run's `finished` outcome). Earlier frames stay as they are.
   const appendSource = productCaptureAppendSource();
-  const requestPhoto = async () => {
+  /** `failed`: §12 I4, the failed card's append (N new stills in walk mode, the dropped sides kept); else one still. */
+  const requestPhoto = async (failed = false) => {
     // One append at a time: a second tap while one is being prepared does nothing (it would clear the first's outcome).
     if (!ownerKey || !measured || !appendSource || appending.current || runInFlight.current) return;
     const captureId = measured;
@@ -315,7 +412,9 @@ export function GuidedCaptureScreen() {
       const draft = await readProductCaptureDraft(ownerKey, captureId);
       // A prepared append whose draft does not read back is not a missing AR map: its own code, the generic line.
       if (!draft) throw Object.assign(new Error('DRAFT_UNREADABLE'), { code: 'DRAFT_UNREADABLE' });
-      void run(draftRunning(draft), () => resumeGuidedCapture(ownerKey, captureId), captureId);
+      const left = PRODUCT_CAPTURE_MAX_FRAMES - (measuredFacts?.frameCount ?? draft.frames.length);
+      const running = failed ? failedAppendRunning(draft, Math.max(1, Math.min(FAILED_APPEND_STILLS, left))) : draftRunning(draft);
+      void run(running, () => resumeGuidedCapture(ownerKey, captureId), captureId);
     } catch (failure) {
       if (mounted.current) setSkeletonError(appendFailureMessage(failure));
     } finally {
@@ -379,10 +478,6 @@ export function GuidedCaptureScreen() {
           {(['width', 'depth', 'height'] as const).map((key) => <Field key={key} testID={`guided-size-${key}`} label={t(`objectCapture.guided.${key}`)}
             keyboardType="decimal-pad" value={input[key]} onChangeText={(text) => setInput({ ...input, [key]: text })} />)}
           {!form && <ErrorText testID="guided-size-error" style={{ color: colors.danger }}>{t('objectCapture.guided.sizeInvalid')}</ErrorText>}
-          <Checkbox testID="guided-against-wall" label={t('objectCapture.guided.againstWall')} checked={input.againstWall}
-            onChange={(againstWall) => setInput({ ...input, againstWall })} />
-          <Checkbox testID="guided-bottom-visible" label={t('objectCapture.guided.bottomVisible')} checked={input.bottomVisible}
-            onChange={(bottomVisible) => setInput({ ...input, bottomVisible })} />
           <Field testID="guided-hint" label={t('objectCapture.guided.hint')} value={input.hint} maxLength={200}
             onChangeText={(hint) => setInput({ ...input, hint })} />
           <Button testID="guided-start" accessibilityLabel={t('objectCapture.guided.start')} loading={busy} disabled={!form || busy}
@@ -402,11 +497,18 @@ export function GuidedCaptureScreen() {
       {result && <Text testID="guided-result" maxFontSizeMultiplier={MAX_FONT_SCALE}>{result}</Text>}
       {photoRoute && <Text testID="guided-other-note" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>
         {t('objectCapture.guided.otherProductNote')}</Text>}
+      {confirming && <ConfirmSheet key={confirming.captureId} size={confirming.size} inferred={confirming.inferred} onConfirm={(facts) => {
+        confirmedFor.current.set(confirming.captureId, facts);
+        setConfirming(null);
+        void measure(confirming.captureId);
+      }} />}
       {skeleton && <SkeletonResultCard result={skeleton} templateId={measuredFacts?.templateId ?? null} frameCount={measuredFacts?.frameCount ?? null}
         failedReasonShown={!requestFailed} hasModel={model !== null} onPreview={model ? () => setPreviewOpen(true) : undefined}
         onSubmit={skeleton.stage === 'done' && skeleton.templateMatch && measured && !submitting ? () => { void submitMeasured(); } : undefined}
         onRequest={appendSource && measured && (skeleton.stage === 'done' ? singleRequest(skeleton)?.kind === 'photo' : failedCard(skeleton)?.append === true)
-          ? () => { void requestPhoto(); } : undefined} />}
+          ? () => { void requestPhoto(skeleton.stage === 'failed'); } : undefined}
+        onTeamSend={skeleton.stage === 'failed' && failedCard(skeleton)?.team && measured && productCaptureFileSource() && !submitting
+          ? () => { void submitMeasured(); } : undefined} />}
       {previewOpen && model && <Card testID="skeleton-preview-view" style={{ gap: spacing[3], alignItems: 'center' }}>
         <GlbPreview glb={model} />
         <Button testID="skeleton-preview-close" size="sm" variant="secondary" onPress={() => setPreviewOpen(false)}>{t('objectCapture.skeleton.previewView.close')}</Button>

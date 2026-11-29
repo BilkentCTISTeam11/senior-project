@@ -22,9 +22,10 @@ import { SKELETON_RESULT_SENTENCES_RELEASED } from './unreadSentences';
  * never asked for; with both frame counts one line says "N karenin M'si ölçüye katıldı".
  *
  * OC-12 §23 P1.6: a failed run is no dead end: one sentence from the server's `failedReason` and, when too few stills
- * aligned, one action (`onRequest`: more stills appended to the capture).
+ * aligned, one action (`onRequest`: more stills appended to the capture). §12 I4: one action for every reason (a template
+ * mismatch: "Ekibe gönder", `onTeamSend`, or a sentence when it is not open).
  */
-export function SkeletonResultCard({ result, templateId, frameCount, hasModel = false, failedReasonShown = true, onPreview, onSubmit, onRequest }: {
+export function SkeletonResultCard({ result, templateId, frameCount, hasModel = false, failedReasonShown = true, onPreview, onSubmit, onRequest, onTeamSend }: {
   result: SkeletonResult;
   /** §23 P1.6: false when the request failed on the phone (its own line says so): no failed-run sentence then. */
   failedReasonShown?: boolean;
@@ -36,6 +37,8 @@ export function SkeletonResultCard({ result, templateId, frameCount, hasModel = 
   onPreview?: () => void;
   onSubmit?: () => void;
   onRequest?: () => void;
+  /** §12 I4: a template mismatch's "Ekibe gönder" (the test stack's submit); absent: hidden, with a sentence. */
+  onTeamSend?: () => void;
 }) {
   const { t } = useTranslation();
   if (!SKELETON_RESULT_SENTENCES_RELEASED && !productDepthCaptureEnabled()) return null;
@@ -57,8 +60,11 @@ export function SkeletonResultCard({ result, templateId, frameCount, hasModel = 
     </View>
     {failed && <View style={{ gap: spacing[2] }}>
       {line('skeleton-failed-reason', t(failed.sentenceKey))}
-      {failed.append && failed.actionKey && onRequest &&
+      {failed.append && onRequest &&
         <Button testID="skeleton-failed-action" size="sm" onPress={onRequest}>{t(failed.actionKey)}</Button>}
+      {failed.team && (onTeamSend
+        ? <Button testID="skeleton-failed-action" size="sm" onPress={onTeamSend}>{t(failed.actionKey)}</Button>
+        : line('skeleton-failed-no-action', t('objectCapture.skeleton.failed.teamSendClosed'), { color: colors.ink[700] }))}
     </View>}
     {done && <>
       {line('skeleton-title', t('objectCapture.skeleton.resultTitle'), { fontWeight: typography.weights.semibold })}
