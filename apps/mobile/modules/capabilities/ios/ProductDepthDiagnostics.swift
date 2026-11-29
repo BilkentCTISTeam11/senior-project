@@ -91,6 +91,8 @@ enum ProductDiagnosticsVocabulary {
     "boxHeight": .number, "boxSource": .word(["depth", "declared", "confirmed"]), "declaredWidth": .number, "declaredDepth": .number,
     "declaredHeight": .number, "diffWidth": .number, "diffDepth": .number, "diffHeight": .number, "liveTolerance": .number,
     "resultTolerance": .number, "disagrees": .flag, "visionMisses": .number,
+    // OC-12 P2.3: the wall behind the locked box, logged when its stable verdict changes.
+    "wallBehind": .flag,
     // Tracking.
     "tracking": .word(["normal", "limited", "not_available"]),
     "trackingReason": .word(["initializing", "relocalizing", "excessive_motion", "insufficient_features"]),

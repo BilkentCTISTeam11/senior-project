@@ -102,6 +102,14 @@ struct ProductCaptureBox: Equatable {
   var json: [String: Any] { ["centre": centre, "size": size.json, "yaw": yaw, "floorY": floorY] }
 }
 
+/// OC-12 P2.3: the header with JS's full current list of dropped sides (repeats removed, order kept) in place of the old
+/// one; `[]` clears it (the manifest and the draft then leave the key out). Nil for a word that is not a side.
+func productCaptureReplacingDropped(_ header: ProductCaptureHeader, with sides: [String]) -> ProductCaptureHeader? {
+  var next = header
+  next.droppedRequests = sides.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
+  return next.isValid ? next : nil
+}
+
 /// A manifest `box` object back to a box (its `source` aside); nil when malformed or invalid.
 func productCaptureBoxFromJSON(_ json: [String: Any]) -> ProductCaptureBox? {
   guard let centre = (json["centre"] as? [NSNumber])?.map({ $0.doubleValue }), let size = json["size"] as? [String: Any],

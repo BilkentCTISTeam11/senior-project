@@ -2253,6 +2253,106 @@ do {
   check(kept == [SIMD3(0, 0, 0)], "near-seed edges \(kept)")
 }
 
+// MARK: - OC-12 P2.3: the wall behind the locked box, and setDropped replacing the list
+
+do {
+  // A 0.8 x 0.4 x 0.9 m cabinet, its front towards the phone at the origin (1.3 m up), on a floor at y 0.
+  let box = ProductCaptureBox(centre: [0, 0.45, -2], size: ProductCaptureSize(width: 0.8, depth: 0.4, height: 0.9), yaw: 0, floorY: 0)
+  let camera = SIMD3<Double>(0, 1.3, 0)
+  // A ray from the camera to `p` is hidden when it passes through the box (the slab test on its axis-aligned bounds).
+  let hidden = { (p: SIMD3<Double>) -> Bool in
+    let lo = SIMD3(-0.4, 0, -2.2), hi = SIMD3(0.4, 0.9, -1.8), d = p - camera
+    var t0 = 0.0, t1 = 0.999
+    for k in 0..<3 {
+      if abs(d[k]) < 1e-12 { if camera[k] < lo[k] || camera[k] > hi[k] { return false }; continue }
+      var a = (lo[k] - camera[k]) / d[k], b = (hi[k] - camera[k]) / d[k]
+      if a > b { swap(&a, &b) }
+      t0 = max(t0, a); t1 = min(t1, b)
+      if t0 > t1 { return false }
+    }
+    return true
+  }
+  // What the phone sees behind and beside the box: a wall at `wallZ` (nil: none) and the floor up to it, 2.5 cm apart.
+  let scene = { (wallZ: Double?) -> [SIMD3<Double>] in
+    var out: [SIMD3<Double>] = []
+    let end = wallZ ?? -4
+    for i in 0...120 {
+      let x = -1.5 + Double(i) * 0.025
+      if let wallZ { for j in 0...96 { out.append(SIMD3(x, Double(j) * 0.025, wallZ)) } }
+      for k in 0...Int((-1.0 - end) / 0.025) { out.append(SIMD3(x, 0, -1.0 - Double(k) * 0.025)) }
+    }
+    return out.filter { p in !(abs(p.x) <= 0.4 && p.y <= 0.9 && p.z >= -2.2 && p.z <= -1.8) && !hidden(p) }
+  }
+  check(productCaptureWallVerdict(points: scene(-2.25), camera: camera, box: box) == true, "a wall 5 cm behind: true")
+  check(productCaptureWallVerdict(points: scene(-2.29), camera: camera, box: box) == true, "a wall 9 cm behind: true")
+  check(productCaptureWallVerdict(points: scene(-2.201), camera: camera, box: box) == true, "a flush wall: true")
+  check(productCaptureWallVerdict(points: scene(-2.18), camera: camera, box: box) == true, "a wall 2 cm inside the estimated back (the box's error): true")
+  // Nothing within the depth range behind (a large room): from the front the box hides the floor behind it, so unknown.
+  check(productCaptureWallVerdict(points: scene(nil), camera: camera, box: box) == nil, "floor only, seen from the front: nil")
+  // Free-standing in the room: the room's wall 1.6 m behind, seen over and beside the box.
+  check(productCaptureWallVerdict(points: scene(-3.8), camera: camera, box: box) == false, "free-standing: false")
+  check(productCaptureWallVerdict(points: scene(-3.0), camera: camera, box: box) == false, "a wall 80 cm behind: false")
+  // A wall behind only one side (30 % of the width), the room's wall beyond the rest, is not across the box: false.
+  let partial = scene(-2.25).filter { $0.z != -2.25 || $0.x >= 0.16 } + scene(-3.8).filter { $0.z == -3.8 && $0.x < 0.16 }
+  check(productCaptureWallVerdict(points: partial, camera: camera, box: box) == false, "a wall across 30 % of the width: false")
+  // The back never in view (only the box's front and the floor in front of it): absent.
+  var front: [SIMD3<Double>] = []
+  for i in 0...40 { for j in 0...20 { front.append(SIMD3<Double>(-0.5 + Double(i) * 0.025, 0, -1.0 - Double(j) * 0.025)) } }
+  check(productCaptureWallVerdict(points: front, camera: camera, box: box) == nil, "the back not in view: nil")
+  check(productCaptureWallVerdict(points: [], camera: camera, box: box) == nil, "no points: nil")
+  // The box turned by 90° (its back to the -x side), the scene turned with it: the same verdicts.
+  let turn = { (p: SIMD3<Double>) -> SIMD3<Double> in
+    let o = p - SIMD3(0, 0, -2); return SIMD3(-o.z, o.y, o.x) + SIMD3(0, 0, -2)
+  }
+  let turnedBox = ProductCaptureBox(centre: [0, 0.45, -2], size: box.size, yaw: -.pi / 2, floorY: 0)
+  let turnedCamera = turn(camera)
+  check(productCaptureLocal(turn(SIMD3(0, 0, -2.25)) - SIMD3(0, 0, -2), yaw: turnedBox.yaw).z < -0.2, "the turned back is behind")
+  check(productCaptureWallVerdict(points: scene(-2.25).map(turn), camera: turnedCamera, box: turnedBox) == true, "turned: a wall behind")
+  check(productCaptureWallVerdict(points: scene(-3.8).map(turn), camera: turnedCamera, box: turnedBox) == false, "turned: free-standing")
+  // A surface leaning back 0.3 m per metre (a ramp, not a wall) leaves the slab: not a wall.
+  var ramp: [SIMD3<Double>] = []
+  for i in 0...120 {
+    for j in 0...40 {
+      let x = -1.5 + Double(i) * 0.025, y = Double(j) * 0.04
+      if !(abs(x) <= 0.4 && y <= 0.9) { ramp.append(SIMD3<Double>(x, y, -2.2 - y * 0.3)) }
+    }
+  }
+  check(productCaptureWallVerdict(points: ramp, camera: camera, box: box) != true, "a leaning surface is not a wall")
+
+  // The vote: the same verdict 3 passes running; a pass without one neither counts nor breaks the run.
+  var vote = ProductCaptureWallVote()
+  check(!vote.add(true) && !vote.add(nil) && !vote.add(true) && vote.stable == nil, "two passes: not yet")
+  check(vote.add(true) && vote.stable == true, "three passes: true")
+  check(!vote.add(false) && !vote.add(false) && vote.stable == true, "two false passes keep true")
+  check(!vote.add(true) && !vote.add(false) && !vote.add(false) && vote.stable == true, "a broken run starts again")
+  check(vote.add(false) && vote.stable == false, "three false passes: false")
+  check(!vote.add(false) && vote.stable == false, "the same verdict again: no change")
+  // The diagnostics keep it.
+  check(ProductDiagnosticsVocabulary.schema["wallBehind"] != nil, "wallBehind in the diagnostics schema")
+}
+
+do {
+  // setDropped replaces the list: JS sends the full current one; [] (the bottom taken back) removes the key.
+  let options: [String: Any] = ["templateId": "armchair", "againstWall": true, "bottomVisible": false, "declared": NSNull(),
+                                "materialHints": ["general": "kahve kumaş"], "declaredUnseen": ["back"]]
+  guard var header = ProductCaptureHeader.fromOptions(options, captureId: "5c6d8b3f-4a52-4e7c-8b9f-2d3e4f5a6b7c", createdAt: Date(timeIntervalSince1970: 0),
+                                                      deviceModel: "iPhone18,1") else { fatalError("FAIL: dropped header") }
+  let pose: [Double] = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+  let frame = ProductCaptureFrameRecord(index: 0, segment: 0, role: "view", target: "front", part: nil, imageWidth: 8, imageHeight: 6, highResolution: true,
+    depth: nil, maskWidth: nil, maskHeight: nil, intrinsics: [1, 1, 1, 1], transform: pose, light: nil, exposure: nil, sharpness: 1, timestamp: 0, auto: true).json
+  header.droppedRequests = ["bottom", "left"]
+  guard let replaced = productCaptureReplacingDropped(header, with: ["left", "left", "top"]) else { fatalError("FAIL: replace") }
+  check(replaced.droppedRequests == ["left", "top"], "the list replaced, repeats removed: \(replaced.droppedRequests)")
+  guard let cleared = productCaptureReplacingDropped(replaced, with: []) else { fatalError("FAIL: clear") }
+  check(cleared.droppedRequests.isEmpty, "[] clears the list")
+  check(productCaptureReplacingDropped(header, with: ["sideways"]) == nil, "a word that is not a side is refused")
+  guard let manifest = productCaptureManifest(cleared, frames: [frame]), let draft = productCaptureDraft(cleared, frames: [frame], segments: 1),
+    let kept = productCaptureManifest(replaced, frames: [frame]) else { fatalError("FAIL: dropped records") }
+  check(manifest["droppedRequests"] == nil && draft["droppedRequests"] == nil, "an empty list leaves the key out of the manifest and the draft")
+  check(kept["droppedRequests"] as? [String] == ["left", "top"], "the replaced list in the manifest")
+  check(productCaptureResume(draft)?.header.droppedRequests == [], "a resumed draft has no dropped sides")
+}
+
 print("ProductCaptureMathTests: OK")
   }
 }

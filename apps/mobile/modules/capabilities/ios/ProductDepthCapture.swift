@@ -177,13 +177,16 @@ private final class ProductCaptureVisionInput: @unchecked Sendable {
   let declared: ProductCaptureSize?
   /// §21.3: with the turn tracked and a reference, the pass aligns the product's points live too.
   let turn: ProductCaptureTurnInput?
+  /// OC-12 P2.3: the locked box (after "Doğru", world-fixed: not turned with the product, as a wall does not turn),
+  /// whose back the pass looks behind for a wall; nil before.
+  let wallBox: ProductCaptureBox?
 
   init(image: CVPixelBuffer, imageSize: CGSize, intrinsics: [Double], depth: RoomDepthMap?, depthIntrinsics: [Double], transform: [Double],
        camera: SIMD3<Double>, target: SIMD3<Double>?, floorY: Double?, previousYaw: Double?, seed: SIMD3<Double>?, declared: ProductCaptureSize?,
-       turn: ProductCaptureTurnInput?) {
+       turn: ProductCaptureTurnInput?, wallBox: ProductCaptureBox?) {
     self.image = image; self.imageSize = imageSize; self.intrinsics = intrinsics; self.depth = depth; self.depthIntrinsics = depthIntrinsics
     self.transform = transform; self.camera = camera; self.target = target; self.floorY = floorY; self.previousYaw = previousYaw
-    self.seed = seed; self.declared = declared; self.turn = turn
+    self.seed = seed; self.declared = declared; self.turn = turn; self.wallBox = wallBox
   }
 }
 
@@ -204,6 +207,8 @@ private struct ProductCaptureVisionResult {
   var turnTooFewPoints: Int?
   /// §22.3 (W1.6): the heights of the bands the box's width and depth came from (the measure lines are drawn there).
   var lines: ProductCaptureBandHeights?
+  /// OC-12 P2.3: this pass's wall verdict behind the locked box (nil: no locked box, or its back not in view enough).
+  var wallBehind: Bool?
 }
 
 /// What a requested still is: its target, role and part, and whether the auto-shutter asked for it.
@@ -879,13 +884,11 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
     return true
   }
 
-  /// OC-12 §23 P1 follow-up 2: the sides JS dropped (asked twice without getting them), added to the manifest's
-  /// `droppedRequests` (a resumed capture keeps the draft's); false for a word that is not a side.
+  /// OC-12 §23 P1 follow-up 2: the sides JS dropped (asked twice without getting them), the manifest's `droppedRequests`
+  /// (a resumed capture keeps the draft's). OC-12 P2.3: JS sends its full current list, which replaces the old one; `[]`
+  /// (the bottom taken back) removes the key. False for a word that is not a side.
   func setDropped(_ sides: [String]) -> Bool {
-    guard !ended else { return false }
-    var next = header
-    next.droppedRequests = sides.reduce(into: header.droppedRequests) { if !$0.contains($1) { $0.append($1) } }
-    guard next.isValid else { return false }
+    guard !ended, let next = productCaptureReplacingDropped(header, with: sides) else { return false }
     header = next
     persistDraftIfStored()
     return true
@@ -1180,6 +1183,9 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
 
   /// The box in use: the reference, turned with the product when its turn is tracked (§21.3: its size stays, its centre and
   /// yaw follow the product).
+  /// OC-12 P2.3: the Vision passes' wall verdicts behind the locked box.
+  private var wallVote = ProductCaptureWallVote()
+
   private var usedBox: ProductCaptureBox? {
     guard let reference = referenceBox else { return nil }
     return header.sizeConfirmed && turnMode.tracks ? productCaptureTurnedBox(reference, yaw: turn.yaw, shift: turn.shift) : reference
@@ -1532,6 +1538,8 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
       signals["liveBox"] = json
     }
     // §21.3: the product's tracked turn since the reference (JS turns its own copy of the locked box with it).
+    // OC-12 P2.3: the wall behind the locked box, once the same verdict came 3 passes running (absent: unknown).
+    if header.sizeConfirmed, usedBox != nil, let wall = wallVote.stable { signals["wallBehind"] = wall }
     signals["turnMode"] = turnMode.rawValue
     signals["turnGeneration"] = turnGeneration
     if header.sizeConfirmed, turnMode.tracks, referenceBox != nil {
@@ -1569,7 +1577,7 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
       transform: productDepthColumnMajor(frame.camera.transform), camera: productCaptureVector(frame.camera.transform),
       // Device test 2: Vision looks for the product at the locked box's centre once there is one (the live box's before).
       target: (usedBox ?? box).map(productCaptureBoxCentre) ?? seed, floorY: floorY, previousYaw: box?.yaw, seed: seed, declared: header.declared,
-      turn: turnInput.flatMap { $0.tracker.hasReference ? $0 : nil })
+      turn: turnInput.flatMap { $0.tracker.hasReference ? $0 : nil }, wallBox: header.sizeConfirmed ? referenceBox : nil)
     visionBusy = true
     let timestamp = frame.timestamp
     let generation = turnGeneration
@@ -1618,9 +1626,18 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
           result.pointsBefore = points.count
           result.pointsAfter = near.count
           let measured = productCaptureMeasuredBox(points: near, edges: edges, floorY: floorY, viewer: input.camera, previousYaw: input.previousYaw)
+          // OC-12 P2.3: the high-confidence depth outside the product's mask, against the locked box's back.
+          let wall = input.wallBox.flatMap { wallBox -> Bool? in
+            let mw = instances.width, mh = instances.height
+            let outside = productCapturePoints(depth: depth.depth, confidence: depth.confidence, width: depth.width, height: depth.height,
+              intrinsics: input.depthIntrinsics, transform: input.transform, step: 2) { u, v in
+              instances.labels[min(mh - 1, (v * mh) / depth.height) * mw + min(mw - 1, (u * mw) / depth.width)] != label
+            }
+            return productCaptureWallVerdict(points: outside, camera: input.camera, box: wallBox)
+          }
           return ProductCaptureVisionResult(box: measured?.box, placement: placement, sharpness: sharpness, instanceCount: result.instanceCount,
             label: result.label, pointsBefore: result.pointsBefore, pointsAfter: result.pointsAfter, radius: result.radius, centre: result.centre,
-            turn: turned, turnTooFewPoints: tooFew, lines: measured?.lines)
+            turn: turned, turnTooFewPoints: tooFew, lines: measured?.lines, wallBehind: wall)
         }
         return result
       }
@@ -1646,6 +1663,9 @@ final class ProductDepthCaptureHost: UIViewController, ARSessionDelegate, UIGest
     sharpness = result.sharpness
     placement = result.placement
     placementAt = result.placement == nil ? nil : timestamp
+    // OC-12 P2.3: the wall verdict only counts against a locked box (a "Yeniden ölç" starts it again).
+    if !header.sizeConfirmed { wallVote = ProductCaptureWallVote() }
+    else if wallVote.add(result.wallBehind), let wall = wallVote.stable { log("box", ["wallBehind": wall]) }
     if let found = result.box {
       box = found; boxLines = result.lines; boxSource = "depth"; visionMisses = 0; lastDepthSize = found.size
       followBox(found)

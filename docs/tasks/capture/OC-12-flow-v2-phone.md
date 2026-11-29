@@ -964,3 +964,50 @@ Per OC-12-device-test-5-design.md §12 (P2.3 JS side, I4, the M3/I6 tests). Not 
 - **Open.** The sheet is an in-screen card, not a modal. The capture-time coverage does not follow the inferred bottom: it
   stays not required, the old default. No controller test shows that the old code ended after one still under the same
   start, because a one-still done coverage needs a consistent measured size the harness does not give.
+
+## P2 (native)
+
+OC-12 §12 P2.3 native part and the `setDropped` fix (Mobile App Builder, native).
+
+- **Wall behind, from depth.** Each live Vision pass after "Doğru" looks behind the locked box. That is `referenceBox`,
+  world-fixed and not turned with the product, because a wall does not turn. It uses the high-confidence depth (confidence 2, every second pixel) outside the
+  product's mask. Function: `productCaptureWallVerdict` in ProductCaptureMath.swift, limits in `ProductCaptureWallLimits`.
+  The back face is the box's local −z face, the face away from the phone when the box was locked. The verdict is per pass:
+  - **true**: points in the slab from 10 cm behind the back face to 3 cm in front of it (a flush wall within the box's
+    error) fill ≥ 60 % of ten bins across the box width (any height
+    from 3 cm over the floor to 50 cm over the box top). They also fill ≥ 80 % of the 5 cm bins from the floor to half the
+    box height (beside the box, up to 30 cm out, where the box hides nothing). Each bin needs at least 3 points. The fitted
+    lean is ≤ 0.27 m per metre.
+  - **false**: the same coverage counts, but each bin may also be seen through: a ray from the camera crosses the
+    slab's middle to a point beyond it.
+  - **nil**: neither. This means the back was not in view enough, or there was no locked box.
+- **Stabilised.** `ProductCaptureWallVote` reports a verdict only after the same one comes on 3 passes running. A nil pass
+  neither counts nor breaks the run. The vote resets while the box is not locked (for example after "Yeniden ölç").
+- **Signals.** `onProductCaptureSignals` sends `wallBehind: true | false` only with a locked box and a stable verdict.
+  Otherwise the key is absent, which means unknown; JS's `CaptureSignals.wallBehind` already reads it. A change of the
+  stable verdict is logged as a `box` line with `wallBehind`, a flag added to the diagnostics schema.
+- **ARKit vertical planes: not used.** The session's `planeDetection` stays `[.horizontal]`. Adding `.vertical` would
+  change the live session's cost and its floor handling, so it is left for a device test.
+- **`setDropped` replaces.** JS sends its full current list. `productCaptureReplacingDropped`
+  (ProductDepthCaptureStore.swift) keeps that list with repeats removed and in its order, and refuses a word that is not
+  a side. `[]` clears the list, and the manifest and the draft then leave `droppedRequests` out.
+- **Tests.** Block "OC-12 P2.3: the wall behind the locked box, and setDropped replacing the list" in
+  `ProductCaptureMathTests.swift`, on a synthetic cabinet with occlusion by the box:
+  - wall 5 cm behind gives true; wall 9 cm behind gives true;
+  - wall flush gives true; wall 2 cm inside the estimated back gives true;
+  - free-standing with the room's wall 1.6 m behind gives false; wall 80 cm behind gives false;
+  - floor only, seen from the front, gives nil;
+  - a wall behind 30 % of the width gives false;
+  - the back not in view gives nil; no points gives nil;
+  - the same verdicts on a box turned 90°;
+  - a surface leaning 0.3 m per metre is not a wall. It fails on coverage (it leaves the slab), so the `maxLean` limit
+    itself has no test;
+  - the vote's runs;
+  - the schema key;
+  - `setDropped`: replace, dedupe, clear, refuse, and the key left out of the manifest and the draft, including after a
+    resume.
+- **Open.** The thresholds are synthetic, and no device capture has been replayed against them yet. "False" needs something within the 4 m depth range behind the box. From the front, the box hides the floor behind
+  it, so a product with nothing in range behind it stays unknown (absent). A side view should give false, but no test
+  covers it. Native does not write the verdict into the
+  manifest. It is only a signal for JS's confirm sheet (b8418b9d); the confirmed value reaches the manifest through JS's
+  existing path.

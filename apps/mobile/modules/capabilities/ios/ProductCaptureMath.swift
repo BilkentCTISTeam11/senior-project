@@ -475,3 +475,88 @@ func productCaptureGrey(_ plane: UnsafeBufferPointer<UInt8>, width: Int, height:
   }
   return (out, w, h)
 }
+
+// MARK: - OC-12 P2.3: a wall behind the locked box, from depth
+
+enum ProductCaptureWallLimits {
+  /// The slab behind the box's back face (the face away from the phone in the locked box's frame, local -z) a wall is looked for in.
+  static let behind = 0.10
+  /// A flush wall's points land up to this in front of the estimated back face (the box's own error); the product's
+  /// points are already left out by its mask.
+  static let inFront = 0.03
+  /// The share of the box width the wall must cover, and of the bins from the floor to half the box height.
+  static let widthShare = 0.6
+  static let heightShare = 0.8
+  static let widthBins = 10
+  static let heightBin = 0.05
+  /// Beside the box (each side) the wall is seen past its edges; above it up to this much over its top.
+  static let sideMargin = 0.30
+  static let topMargin = 0.50
+  /// Points within this of the floor are the floor, not the wall.
+  static let floorBand = 0.03
+  /// Points (or rays through) a bin needs to count.
+  static let binCount = 3
+  /// Near-vertical: the fitted surface leans at most this (local z per metre of height).
+  static let maxLean = 0.27
+  /// The same verdict this many passes running before it is reported.
+  static let stablePasses = 3
+}
+
+/// OC-12 P2.3: one pass's verdict on a wall behind `box` from `points` (world, high-confidence depth outside the product
+/// mask) seen from `camera`. True when the points in the 10 cm slab behind the back face form a near-vertical surface
+/// across ≥ 60 % of the box width (any height up to 50 cm over its top) and over ≥ 80 % of the 5 cm bins from the floor
+/// to half the box height (beside the box up to 30 cm out, where the box does not hide it). False when that much of the
+/// slab was seen through instead (rays from the camera crossing it to a point beyond). Nil when the back was not in view
+/// enough for either.
+func productCaptureWallVerdict(points: [SIMD3<Double>], camera: SIMD3<Double>, box: ProductCaptureBox) -> Bool? {
+  guard box.isValid, !points.isEmpty, camera.x.isFinite, camera.y.isFinite, camera.z.isFinite else { return nil }
+  let l = ProductCaptureWallLimits.self
+  let w = box.size.width, h = box.size.height
+  let back = -box.size.depth / 2, far = back - l.behind, middle = back - l.behind / 2
+  let origin = SIMD3(box.centre[0], box.floorY, box.centre[2])
+  let heightBins = max(1, Int((h / 2 / l.heightBin).rounded(.up)))
+  var wallX = [Int](repeating: 0, count: l.widthBins), seenX = wallX
+  var wallY = [Int](repeating: 0, count: heightBins), seenY = wallY
+  // Least squares z = a + b * y over the wall points (the lean).
+  var n = 0.0, sy = 0.0, sz = 0.0, syy = 0.0, syz = 0.0
+  let mark = { (x: Double, y: Double, xs: inout [Int], ys: inout [Int]) in
+    guard y >= l.floorBand, y <= h + l.topMargin, abs(x) <= w / 2 + l.sideMargin else { return }
+    if abs(x) < w / 2 { xs[min(l.widthBins - 1, Int((x + w / 2) / w * Double(l.widthBins)))] += 1 }
+    if y < h / 2 { ys[min(heightBins - 1, Int(y / l.heightBin))] += 1 }
+  }
+  let c = productCaptureLocal(camera - origin, yaw: box.yaw)
+  for point in points {
+    let p = productCaptureLocal(point - origin, yaw: box.yaw)
+    if p.z <= back + l.inFront && p.z >= far {
+      mark(p.x, p.y, &wallX, &wallY)
+      if p.y >= l.floorBand { n += 1; sy += p.y; sz += p.z; syy += p.y * p.y; syz += p.y * p.z }
+    } else if p.z < far && c.z > middle {
+      // Seen through: where the ray crosses the slab's middle.
+      let t = (c.z - middle) / (c.z - p.z)
+      mark(c.x + t * (p.x - c.x), c.y + t * (p.y - c.y), &seenX, &seenY)
+    }
+  }
+  let share = { (bins: [Int]) in Double(bins.filter { $0 >= l.binCount }.count) / Double(bins.count) }
+  let lean = n >= 2 && n * syy - sy * sy > 1e-9 ? abs((n * syz - sy * sz) / (n * syy - sy * sy)) : .infinity
+  if share(wallX) >= l.widthShare && share(wallY) >= l.heightShare && lean <= l.maxLean { return true }
+  let either = { (a: [Int], b: [Int]) in zip(a, b).map { $0 >= l.binCount || $1 >= l.binCount ? l.binCount : 0 } }
+  if share(either(wallX, seenX)) >= l.widthShare && share(either(wallY, seenY)) >= l.heightShare { return false }
+  return nil
+}
+
+/// OC-12 P2.3: the reported wall verdict, the same one on `stablePasses` passes running (a pass with no verdict neither
+/// counts nor breaks the run). Nil until then.
+struct ProductCaptureWallVote {
+  private(set) var stable: Bool?
+  private var last: Bool?
+  private var run = 0
+  /// Adds a pass's verdict; true when the stable verdict changed.
+  mutating func add(_ verdict: Bool?) -> Bool {
+    guard let verdict else { return false }
+    run = verdict == last ? run + 1 : 1
+    last = verdict
+    guard run >= ProductCaptureWallLimits.stablePasses, stable != verdict else { return false }
+    stable = verdict
+    return true
+  }
+}
