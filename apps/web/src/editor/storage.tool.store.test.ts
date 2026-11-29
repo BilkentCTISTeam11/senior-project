@@ -5,7 +5,7 @@ import { useEditorStore } from './editor.store';
 import { STORAGE_LINE_SLUG } from './kitchen';
 import { applyPreset, interiorViewOf, removeZone, setCount, setKind, type InteriorEdit } from './storageInterior';
 import { planRefusal } from './kitchen';
-import { creationPresetsFor, DEFAULT_SPAN_WIDTH, engineSpan, nearestWidth, spanWidths, STORAGE_PRESET_KEYS, STORAGE_PRESETS, type StorageDraft, type StoragePresetKey } from './storage';
+import { creationPresetsFor, DEFAULT_SPAN_WIDTH, engineSpan, nearestWidth, spanCounts, spanWidths, STORAGE_PRESET_KEYS, STORAGE_PRESETS, type StorageDraft, type StoragePresetKey } from './storage';
 import { PERF_RUNS_ROOM } from './three/cabinetTestKit';
 import { STORAGE_LINE_ID, STORAGE_LINE_JSON, storageCatalog, storageProducts, storageProductId } from './three/storageTestKit';
 
@@ -522,5 +522,42 @@ describe('read-only and AI-lock guards (review)', () => {
   it('loadLineCatalog answers false in a read-only editor', async () => {
     useEditorStore.setState({ readOnly: true });
     await expect(s().loadLineCatalog(STORAGE_LINE_SLUG)).resolves.toBe(false);
+  });
+});
+
+describe('bölüm count (09m)', () => {
+  const mainWidths = (plan: ReturnType<typeof s>['previewStorage'] extends (d: never) => infer R ? R : never) => {
+    if ('refused' in plan) throw new Error(`refused ${JSON.stringify(plan)}`);
+    return plan.members.filter((m) => m.role === 'main').map((m) => Math.round(m.config.width * 100));
+  };
+
+  it('240 cm hinged offers 2 to 6 bölüm, with the bölüm width; a TV unit offers none', () => {
+    const counts = spanCounts('wardrobe-hinged', templates, seedKeys, 2.4);
+    expect(counts.map((c) => c.count)).toEqual([2, 3, 4, 5, 6]);
+    expect(Math.round(counts[0]!.width * 100)).toBe(120);
+    expect(spanCounts('tv', templates, seedKeys, 1.8)).toEqual([]);
+  });
+
+  it('the default is 2 bölüm of 120 cm; a chosen count builds equal narrower bölüm over the same width', () => {
+    const base = { width: 2.4, align: 'center' as const };
+    expect(mainWidths(s().previewStorage(draft('wardrobe-hinged', { span: base })))).toEqual([120, 120]);
+    expect(mainWidths(s().previewStorage(draft('wardrobe-hinged', { span: { ...base, count: 2 } })))).toEqual([120, 120]);
+    expect(mainWidths(s().previewStorage(draft('wardrobe-hinged', { span: { ...base, count: 3 } })))).toEqual([80, 80, 80]);
+    expect(mainWidths(s().previewStorage(draft('wardrobe-hinged', { span: { ...base, count: 4 } })))).toEqual([60, 60, 60, 60]);
+  });
+
+  it('a count that cannot be built is refused; engineSpan carries the count and drops it for several walls', () => {
+    expect(s().previewStorage(draft('wardrobe-hinged', { span: { width: 2.4, align: 'center', count: 1 } }))).toMatchObject({ refused: 'span' });
+    expect(engineSpan({ picks: [WALL], span: { width: 2.4, align: 'left', count: 3 } })).toEqual({ width: 2.4, align: 'left', count: 3 });
+    expect(engineSpan({ picks: [WALL, { wallId: 'w1' }], span: { width: 2.4, align: 'left', count: 3 } })).toBeUndefined();
+  });
+
+  it('createStorage builds the chosen count in ONE undo step', () => {
+    const d = draft('wardrobe-hinged', { span: { width: 2.4, align: 'center', count: 3 } });
+    expect(s().createStorage(d).ok).toBe(true);
+    expect(members().filter((i) => i.config!.width < 0.9)).toHaveLength(3);
+    expect(s().past).toHaveLength(1);
+    s().undo();
+    expect(members()).toEqual([]);
   });
 });

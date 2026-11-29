@@ -12,6 +12,7 @@ import {
   resolveStorageInteriorOf,
   storageClearOf,
   storageHeadroom,
+  storageFeasibleCounts,
   storageFeasibleWidths,
   type StorageAlign,
   type StoragePreset,
@@ -74,7 +75,8 @@ export interface StorageDraft {
   span?: StorageSpanChoice;
 }
 
-export interface StorageSpanChoice { width: number | 'wall'; align: StorageAlign }
+/** `count`: the bölüm count the user chose (absent = the default the engine builds). */
+export interface StorageSpanChoice { width: number | 'wall'; align: StorageAlign; count?: number }
 
 /** The standard width of a new run per preset (metres): a hinged wardrobe of two 1.20 m bölüm (four 60 cm doors), a sliding pair of panels, a 2-bölüm bookcase, a TV unit, a 2-bölüm hall unit. Clamped to the wall. */
 export const DEFAULT_SPAN_WIDTH: Readonly<Record<StoragePresetKey, number>> = {
@@ -88,8 +90,10 @@ export const DEFAULT_SPAN_WIDTH: Readonly<Record<StoragePresetKey, number>> = {
 export const DEFAULT_SPAN_ALIGN: StorageAlign = 'center';
 
 /** The span the engine is asked for: a chosen width on exactly one wall; anything else fills. */
-export const engineSpan = (draft: Pick<StorageDraft, 'span' | 'picks'>): { width: number; align: StorageAlign } | undefined =>
-  draft.picks.length === 1 && draft.span && draft.span.width !== 'wall' ? { width: draft.span.width, align: draft.span.align } : undefined;
+export const engineSpan = (draft: Pick<StorageDraft, 'span' | 'picks'>): { width: number; align: StorageAlign; count?: number } | undefined =>
+  draft.picks.length === 1 && draft.span && draft.span.width !== 'wall'
+    ? { width: draft.span.width, align: draft.span.align, ...(draft.span.count !== undefined ? { count: draft.span.count } : {}) }
+    : undefined;
 
 /**
  * The widths (metres, ascending) a run of `key` can be built at on a wall stretch of up to `free` metres: the union over the preset's templates
@@ -99,6 +103,18 @@ export function spanWidths(key: StoragePresetKey, templates: TemplateCatalog, se
   const preset = STORAGE_PRESETS[key].preset;
   const all = storageTemplateCandidates(key, seedKeys).flatMap((c) => storageFeasibleWidths(templates, preset, c.main, free));
   return [...new Set(all)].sort((a, b) => a - b);
+}
+
+/**
+ * The bölüm counts a run of exactly `width` metres of `key` can be built from (ascending), each with its bölüm width: the union over the
+ * preset's templates (the first template that offers a count names its width). Empty for a TV unit.
+ */
+export function spanCounts(key: StoragePresetKey, templates: TemplateCatalog, seedKeys: Readonly<Record<string, string>>, width: number): { count: number; width: number }[] {
+  const preset = STORAGE_PRESETS[key].preset;
+  const byCount = new Map<number, number>();
+  for (const c of storageTemplateCandidates(key, seedKeys))
+    for (const f of storageFeasibleCounts(templates, preset, c.main, width)) if (!byCount.has(f.count)) byCount.set(f.count, f.width);
+  return [...byCount].map(([count, w]) => ({ count, width: w })).sort((a, b) => a.count - b.count);
 }
 
 /** The buildable width one stepper press away: the first one past `from + delta` in that direction (clamped to the ends of the list), or `from` when there is none. */
