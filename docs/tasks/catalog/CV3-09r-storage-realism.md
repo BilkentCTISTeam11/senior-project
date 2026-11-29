@@ -1,6 +1,6 @@
 # CV3-09r — Storage realism (plan)
 
-Status: PLAN ONLY, not started. Owner request (Dilara): "ürünlerin gerçekçiliğini de arttıralım" — make the configured
+Status: 09r-1 built (see section 6a); the other parts are planned. Owner request (Dilara): "ürünlerin gerçekçiliğini de arttıralım" — make the configured
 storage (wardrobe, bookcase, TV unit, vestiyer) look more realistic in the editor and in the Render view.
 Base: `feature/cv3-09m`. Depends on nothing new; every part below is behind `CUSTOM_STORAGE_ENABLED` like the rest of CV3-09.
 
@@ -138,6 +138,53 @@ part's evidence to prove it.
 
 Order: 09r-1 → 09r-3 → 09r-2 → 09r-4 → 09r-5 → 09r-8 → 09r-6 → 09r-7 → 09r-9. 09r-1 alone probably fixes most of
 the owner's "dark and flat" complaint; ship it first and re-ask the owner before investing in the rest.
+
+## 6a. 09r-1 as built (2026-11-29)
+
+Kitchen and storage both go through `createCabinetMaterial`, so both changed (owner decision 1). Geometry and digests are untouched.
+
+- `materials.ts`: every cabinet def has a `finish` class (`cabinetFinishOf`: handle./metal. keys = metal, glass or see-through = glass,
+  grain = wood, else roughness <= 0.3 gloss, <= 0.6 satin, otherwise matte; mirror and the storage glass tints are named). A colour
+  override keeps its slot default's class. `CABINET_FINISH_LOOKS` holds the per-class settings.
+- `cabinetMaterials.ts`: `useCabinetEnvironment()` takes the same cached, prefiltered `editorEnvironment(gl)` the catalogue metals use
+  (one per renderer, never disposed by a material, rebuilt by `EnvironmentLifecycle` after a context restore because it swaps by
+  traversing the scene). `createCabinetMaterial(look, environment)` sets `envMap`, `envMapIntensity` and the class's roughness /
+  metalness. Without an environment (no usable renderer) the old plain values stay. `useCabinetEnvIntensity` scales the strength with
+  the day/night base light (uniform only, no recompile).
+- Render view: the plain `metalness` / `envMapIntensity` go to `userData.renderOriginal`, which `standardClone` already restores
+  (and it clears `envMap`), so the tracer sees plain materials as before, except gloss roughness 0.18/0.3 -> 0.15.
+- No new draw calls, no new textures (the environment already exists once per renderer). Texture memory: +0.
+
+Before / after (storage and kitchen):
+
+| Class | Example keys | Before: roughness / metalness / env | After: roughness / metalness / env intensity |
+|---|---|---|---|
+| matte | front.lake-black-matt, anthracite-matt, carcass.black-matt, white-matt | 0.75-0.85 / 0 / none | unchanged / 0 / 0.30 |
+| satin | front.lake-navy-deep, lake-white-silk, worktop.black-compact | 0.5-0.6 / 0 / none | unchanged / 0 / 0.45 |
+| gloss | front.white-gloss, lake-gloss-anthracite, carcass.cream-gloss (0.3), worktop quartz | 0.18-0.3 / 0 / none | 0.15 / 0 / 0.80 |
+| wood | front.walnut, oak-*, carcass.oak-light, worktop.oak | 0.55-0.7 / 0 / none | unchanged / 0 / 0.35 |
+| metal | handle.*, metal.chrome/black/bronze | 0.4-0.45 / 0 / none | 0.30 / 0.90 / 0.70 |
+| glass | glass.clear, bronze, fume | 0.05 / 0 / none | unchanged / 0 / 0.80 |
+| mirror | glass.mirror | 0.04 / 0 / none | 0.04 / 0.90 / 1.00 |
+
+At night every strength is multiplied by interior base light / day base light (same rule as the catalogue metals).
+
+**What the owner should look at (http://localhost:5374, a real GPU; headless screenshots cannot judge this):**
+
+1. Wardrobe in a dark finish (lake-black-matt / anthracite): the doors should show a soft lighter sheen on the upper and edge
+   areas and read as a surface, not a flat black cut-out; the carcass sides next to it likewise.
+2. Wardrobe in a light finish (white / cream): must not look washed out or glowing; if it does, matte 0.30 is too high.
+3. Gloss finish (white-gloss, lake-gloss-anthracite): clear soft room reflection that moves when you orbit.
+4. Wood (walnut, oak): grain still visible, slightly more lively, not shiny.
+5. Metal handles and rails (steel, black, bronze, gold): they should look like metal (bright and dark bands while orbiting), not grey
+   or black plastic; knob and bar both.
+6. Glass doors / vitrine: faint reflection; the contents still clearly visible. Mirror: bright and reflective.
+7. A kitchen run (cabinets, handles, worktop): looks different on purpose (decision 1); check nothing is blown out, worktops
+   (quartz, granite) are not too glossy.
+8. Switch the room to night: reflections dim with the room, nothing glows.
+9. Render view: materials look as before (no black metals, no env on cabinets), gloss slightly sharper highlight.
+
+If a class is too strong or too weak, change only its `CABINET_FINISH_LOOKS` row in `apps/web/src/editor/materials.ts`.
 
 ## 7. Owner questions
 
