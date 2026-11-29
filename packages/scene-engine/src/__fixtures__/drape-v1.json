@@ -1,0 +1,2746 @@
+{
+  "assets": {
+    "carsaf-cizgili-lacivert-beyaz-100": {
+      "colourway": "cizgili-lacivert-beyaz",
+      "drape": {
+        "down": 0.233,
+        "foot": 0.0,
+        "side": 0.0
+      },
+      "leaf": "carsaf",
+      "member": "100",
+      "outer": {
+        "h": 0.24,
+        "l": 2.014,
+        "w": 1.014
+      },
+      "realSize": null,
+      "ref": {
+        "l": 2.0,
+        "w": 1.0
+      },
+      "support": {
+        "l": 2.014,
+        "w": 1.014
+      }
+    },
+    "carsaf-cizgili-lacivert-beyaz-120": {
+      "colourway": "cizgili-lacivert-beyaz",
+      "drape": {
+        "down": 0.233,
+        "foot": 0.0,
+        "side": 0.0
+      },
+      "leaf": "carsaf",
+      "member": "120",
+      "outer": {
+        "h": 0.24,
+        "l": 2.014,
+        "w": 1.214
+      },
+      "realSize": null,
+      "ref": {
+        "l": 2.0,
+        "w": 1.2
+      },
+      "support": {
+        "l": 2.014,
+        "w": 1.214
+      }
+    },
+    "carsaf-cizgili-lacivert-beyaz-140": {
+      "colourway": "cizgili-lacivert-beyaz",
+      "drape": {
+        "down": 0.233,
+        "foot": 0.0,
+        "side": 0.0
+      },
+      "leaf": "carsaf",
+      "member": "140",
+      "outer": {
+        "h": 0.24,
+        "l": 1.914,
+        "w": 1.414
+      },
+      "realSize": null,
+      "ref": {
+        "l": 1.9,
+        "w": 1.4
+      },
+      "support": {
+        "l": 1.914,
+        "w": 1.414
+      }
+    },
+    "carsaf-cizgili-lacivert-beyaz-160": {
+      "colourway": "cizgili-lacivert-beyaz",
+      "drape": {
+        "down": 0.233,
+        "foot": 0.0,
+        "side": 0.0
+      },
+      "leaf": "carsaf",
+      "member": "160",
+      "outer": {
+        "h": 0.24,
+        "l": 2.014,
+        "w": 1.614
+      },
+      "realSize": null,
+      "ref": {
+        "l": 2.0,
+        "w": 1.6
+      },
+      "support": {
+        "l": 2.014,
+        "w": 1.614
+      }
+    },
+    "carsaf-cizgili-lacivert-beyaz-180": {
+      "colourway": "cizgili-lacivert-beyaz",
+      "drape": {
+        "down": 0.233,
+        "foot": 0.0,
+        "side": 0.0
+      },
+      "leaf": "carsaf",
+      "member": "180",
+      "outer": {
+        "h": 0.24,
+        "l": 2.014,
+        "w": 1.814
+      },
+      "realSize": null,
+      "ref": {
+        "l": 2.0,
+        "w": 1.8
+      },
+      "support": {
+        "l": 2.014,
+        "w": 1.814
+      }
+    },
+    "carsaf-cizgili-lacivert-beyaz-90": {
+      "colourway": "cizgili-lacivert-beyaz",
+      "drape": {
+        "down": 0.233,
+        "foot": 0.0,
+        "side": 0.0
+      },
+      "leaf": "carsaf",
+      "member": "90",
+      "outer": {
+        "h": 0.24,
+        "l": 1.914,
+        "w": 0.914
+      },
+      "realSize": null,
+      "ref": {
+        "l": 1.9,
+        "w": 0.9
+      },
+      "support": {
+        "l": 1.914,
+        "w": 0.914
+      }
+    },
+    "carsaf-keten-haki-100": {
+      "colourway": "keten-haki",
+      "drape": {
+        "down": 0.233,
+        "foot": 0.0,
+        "side": 0.0
+      },
+      "leaf": "carsaf",
+      "member": "100",
+      "outer": {
+        "h": 0.24,
+        "l": 2.014,
+        "w": 1.014
+      },
+      "realSize": null,
+      "ref": {
+        "l": 2.0,
+        "w": 1.0
+      },
+      "support": {
+        "l": 2.014,
+        "w": 1.014
+      }
+    },
+    "carsaf-keten-haki-120": {
+      "colourway": "keten-haki",
+      "drape": {
+        "down": 0.233,
+        "foot": 0.0,
+        "side": 0.0
+      },
+      "leaf": "carsaf",
+      "member": "120",
+      "outer": {
+        "h": 0.24,
+        "l": 2.014,
+        "w": 1.214
+      },
+      "realSize": null,
+      "ref": {
+        "l": 2.0,
+        "w": 1.2
+      },
+      "support": {
+        "l": 2.014,
+        "w": 1.214
+      }
+    },
+    "carsaf-keten-haki-140": {
+      "colourway": "keten-haki",
+      "drape": {
+        "down": 0.233,
+        "foot": 0.0,
+        "side": 0.0
+      },
+      "leaf": "carsaf",
+      "member": "140",
+      "outer": {
+        "h": 0.24,
+        "l": 1.914,
+        "w": 1.414
+      },
+      "realSize": null,
+      "ref": {
+        "l": 1.9,
+        "w": 1.4
+      },
+      "support": {
+        "l": 1.914,
+        "w": 1.414
+      }
+    },
+    "carsaf-keten-haki-160": {
+      "colourway": "keten-haki",
+      "drape": {
+        "down": 0.233,
+        "foot": 0.0,
+        "side": 0.0
+      },
+      "leaf": "carsaf",
+      "member": "160",
+      "outer": {
+        "h": 0.24,
+        "l": 2.014,
+        "w": 1.614
+      },
+      "realSize": null,
+      "ref": {
+        "l": 2.0,
+        "w": 1.6
+      },
+      "support": {
+        "l": 2.014,
+        "w": 1.614
+      }
+    },
+    "carsaf-keten-haki-180": {
+      "colourway": "keten-haki",
+      "drape": {
+        "down": 0.233,
+        "foot": 0.0,
+        "side": 0.0
+      },
+      "leaf": "carsaf",
+      "member": "180",
+      "outer": {
+        "h": 0.24,
+        "l": 2.014,
+        "w": 1.814
+      },
+      "realSize": null,
+      "ref": {
+        "l": 2.0,
+        "w": 1.8
+      },
+      "support": {
+        "l": 2.014,
+        "w": 1.814
+      }
+    },
+    "carsaf-keten-haki-90": {
+      "colourway": "keten-haki",
+      "drape": {
+        "down": 0.233,
+        "foot": 0.0,
+        "side": 0.0
+      },
+      "leaf": "carsaf",
+      "member": "90",
+      "outer": {
+        "h": 0.24,
+        "l": 1.914,
+        "w": 0.914
+      },
+      "realSize": null,
+      "ref": {
+        "l": 1.9,
+        "w": 0.9
+      },
+      "support": {
+        "l": 1.914,
+        "w": 0.914
+      }
+    },
+    "carsaf-ranforce-bej-100": {
+      "colourway": "ranforce-bej",
+      "drape": {
+        "down": 0.233,
+        "foot": 0.0,
+        "side": 0.0
+      },
+      "leaf": "carsaf",
+      "member": "100",
+      "outer": {
+        "h": 0.24,
+        "l": 2.014,
+        "w": 1.014
+      },
+      "realSize": null,
+      "ref": {
+        "l": 2.0,
+        "w": 1.0
+      },
+      "support": {
+        "l": 2.014,
+        "w": 1.014
+      }
+    },
+    "carsaf-ranforce-bej-120": {
+      "colourway": "ranforce-bej",
+      "drape": {
+        "down": 0.233,
+        "foot": 0.0,
+        "side": 0.0
+      },
+      "leaf": "carsaf",
+      "member": "120",
+      "outer": {
+        "h": 0.24,
+        "l": 2.014,
+        "w": 1.214
+      },
+      "realSize": null,
+      "ref": {
+        "l": 2.0,
+        "w": 1.2
+      },
+      "support": {
+        "l": 2.014,
+        "w": 1.214
+      }
+    },
+    "carsaf-ranforce-bej-140": {
+      "colourway": "ranforce-bej",
+      "drape": {
+        "down": 0.233,
+        "foot": 0.0,
+        "side": 0.0
+      },
+      "leaf": "carsaf",
+      "member": "140",
+      "outer": {
+        "h": 0.24,
+        "l": 1.914,
+        "w": 1.414
+      },
+      "realSize": null,
+      "ref": {
+        "l": 1.9,
+        "w": 1.4
+      },
+      "support": {
+        "l": 1.914,
+        "w": 1.414
+      }
+    },
+    "carsaf-ranforce-bej-160": {
+      "colourway": "ranforce-bej",
+      "drape": {
+        "down": 0.233,
+        "foot": 0.0,
+        "side": 0.0
+      },
+      "leaf": "carsaf",
+      "member": "160",
+      "outer": {
+        "h": 0.24,
+        "l": 2.014,
+        "w": 1.614
+      },
+      "realSize": null,
+      "ref": {
+        "l": 2.0,
+        "w": 1.6
+      },
+      "support": {
+        "l": 2.014,
+        "w": 1.614
+      }
+    },
+    "carsaf-ranforce-bej-180": {
+      "colourway": "ranforce-bej",
+      "drape": {
+        "down": 0.233,
+        "foot": 0.0,
+        "side": 0.0
+      },
+      "leaf": "carsaf",
+      "member": "180",
+      "outer": {
+        "h": 0.24,
+        "l": 2.014,
+        "w": 1.814
+      },
+      "realSize": null,
+      "ref": {
+        "l": 2.0,
+        "w": 1.8
+      },
+      "support": {
+        "l": 2.014,
+        "w": 1.814
+      }
+    },
+    "carsaf-ranforce-bej-90": {
+      "colourway": "ranforce-bej",
+      "drape": {
+        "down": 0.233,
+        "foot": 0.0,
+        "side": 0.0
+      },
+      "leaf": "carsaf",
+      "member": "90",
+      "outer": {
+        "h": 0.24,
+        "l": 1.914,
+        "w": 0.914
+      },
+      "realSize": null,
+      "ref": {
+        "l": 1.9,
+        "w": 0.9
+      },
+      "support": {
+        "l": 1.914,
+        "w": 0.914
+      }
+    },
+    "carsaf-ranforce-beyaz-100": {
+      "colourway": "ranforce-beyaz",
+      "drape": {
+        "down": 0.233,
+        "foot": 0.0,
+        "side": 0.0
+      },
+      "leaf": "carsaf",
+      "member": "100",
+      "outer": {
+        "h": 0.24,
+        "l": 2.014,
+        "w": 1.014
+      },
+      "realSize": null,
+      "ref": {
+        "l": 2.0,
+        "w": 1.0
+      },
+      "support": {
+        "l": 2.014,
+        "w": 1.014
+      }
+    },
+    "carsaf-ranforce-beyaz-120": {
+      "colourway": "ranforce-beyaz",
+      "drape": {
+        "down": 0.233,
+        "foot": 0.0,
+        "side": 0.0
+      },
+      "leaf": "carsaf",
+      "member": "120",
+      "outer": {
+        "h": 0.24,
+        "l": 2.014,
+        "w": 1.214
+      },
+      "realSize": null,
+      "ref": {
+        "l": 2.0,
+        "w": 1.2
+      },
+      "support": {
+        "l": 2.014,
+        "w": 1.214
+      }
+    },
+    "carsaf-ranforce-beyaz-140": {
+      "colourway": "ranforce-beyaz",
+      "drape": {
+        "down": 0.233,
+        "foot": 0.0,
+        "side": 0.0
+      },
+      "leaf": "carsaf",
+      "member": "140",
+      "outer": {
+        "h": 0.24,
+        "l": 1.914,
+        "w": 1.414
+      },
+      "realSize": null,
+      "ref": {
+        "l": 1.9,
+        "w": 1.4
+      },
+      "support": {
+        "l": 1.914,
+        "w": 1.414
+      }
+    },
+    "carsaf-ranforce-beyaz-160": {
+      "colourway": "ranforce-beyaz",
+      "drape": {
+        "down": 0.233,
+        "foot": 0.0,
+        "side": 0.0
+      },
+      "leaf": "carsaf",
+      "member": "160",
+      "outer": {
+        "h": 0.24,
+        "l": 2.014,
+        "w": 1.614
+      },
+      "realSize": null,
+      "ref": {
+        "l": 2.0,
+        "w": 1.6
+      },
+      "support": {
+        "l": 2.014,
+        "w": 1.614
+      }
+    },
+    "carsaf-ranforce-beyaz-180": {
+      "colourway": "ranforce-beyaz",
+      "drape": {
+        "down": 0.233,
+        "foot": 0.0,
+        "side": 0.0
+      },
+      "leaf": "carsaf",
+      "member": "180",
+      "outer": {
+        "h": 0.24,
+        "l": 2.014,
+        "w": 1.814
+      },
+      "realSize": null,
+      "ref": {
+        "l": 2.0,
+        "w": 1.8
+      },
+      "support": {
+        "l": 2.014,
+        "w": 1.814
+      }
+    },
+    "carsaf-ranforce-beyaz-90": {
+      "colourway": "ranforce-beyaz",
+      "drape": {
+        "down": 0.233,
+        "foot": 0.0,
+        "side": 0.0
+      },
+      "leaf": "carsaf",
+      "member": "90",
+      "outer": {
+        "h": 0.24,
+        "l": 1.914,
+        "w": 0.914
+      },
+      "realSize": null,
+      "ref": {
+        "l": 1.9,
+        "w": 0.9
+      },
+      "support": {
+        "l": 1.914,
+        "w": 0.914
+      }
+    },
+    "carsaf-ranforce-gri-100": {
+      "colourway": "ranforce-gri",
+      "drape": {
+        "down": 0.233,
+        "foot": 0.0,
+        "side": 0.0
+      },
+      "leaf": "carsaf",
+      "member": "100",
+      "outer": {
+        "h": 0.24,
+        "l": 2.014,
+        "w": 1.014
+      },
+      "realSize": null,
+      "ref": {
+        "l": 2.0,
+        "w": 1.0
+      },
+      "support": {
+        "l": 2.014,
+        "w": 1.014
+      }
+    },
+    "carsaf-ranforce-gri-120": {
+      "colourway": "ranforce-gri",
+      "drape": {
+        "down": 0.233,
+        "foot": 0.0,
+        "side": 0.0
+      },
+      "leaf": "carsaf",
+      "member": "120",
+      "outer": {
+        "h": 0.24,
+        "l": 2.014,
+        "w": 1.214
+      },
+      "realSize": null,
+      "ref": {
+        "l": 2.0,
+        "w": 1.2
+      },
+      "support": {
+        "l": 2.014,
+        "w": 1.214
+      }
+    },
+    "carsaf-ranforce-gri-140": {
+      "colourway": "ranforce-gri",
+      "drape": {
+        "down": 0.233,
+        "foot": 0.0,
+        "side": 0.0
+      },
+      "leaf": "carsaf",
+      "member": "140",
+      "outer": {
+        "h": 0.24,
+        "l": 1.914,
+        "w": 1.414
+      },
+      "realSize": null,
+      "ref": {
+        "l": 1.9,
+        "w": 1.4
+      },
+      "support": {
+        "l": 1.914,
+        "w": 1.414
+      }
+    },
+    "carsaf-ranforce-gri-160": {
+      "colourway": "ranforce-gri",
+      "drape": {
+        "down": 0.233,
+        "foot": 0.0,
+        "side": 0.0
+      },
+      "leaf": "carsaf",
+      "member": "160",
+      "outer": {
+        "h": 0.24,
+        "l": 2.014,
+        "w": 1.614
+      },
+      "realSize": null,
+      "ref": {
+        "l": 2.0,
+        "w": 1.6
+      },
+      "support": {
+        "l": 2.014,
+        "w": 1.614
+      }
+    },
+    "carsaf-ranforce-gri-180": {
+      "colourway": "ranforce-gri",
+      "drape": {
+        "down": 0.233,
+        "foot": 0.0,
+        "side": 0.0
+      },
+      "leaf": "carsaf",
+      "member": "180",
+      "outer": {
+        "h": 0.24,
+        "l": 2.014,
+        "w": 1.814
+      },
+      "realSize": null,
+      "ref": {
+        "l": 2.0,
+        "w": 1.8
+      },
+      "support": {
+        "l": 2.014,
+        "w": 1.814
+      }
+    },
+    "carsaf-ranforce-gri-90": {
+      "colourway": "ranforce-gri",
+      "drape": {
+        "down": 0.233,
+        "foot": 0.0,
+        "side": 0.0
+      },
+      "leaf": "carsaf",
+      "member": "90",
+      "outer": {
+        "h": 0.24,
+        "l": 1.914,
+        "w": 0.914
+      },
+      "realSize": null,
+      "ref": {
+        "l": 1.9,
+        "w": 0.9
+      },
+      "support": {
+        "l": 1.914,
+        "w": 0.914
+      }
+    },
+    "carsaf-ranforce-toz-pembe-100": {
+      "colourway": "ranforce-toz-pembe",
+      "drape": {
+        "down": 0.233,
+        "foot": 0.0,
+        "side": 0.0
+      },
+      "leaf": "carsaf",
+      "member": "100",
+      "outer": {
+        "h": 0.24,
+        "l": 2.014,
+        "w": 1.014
+      },
+      "realSize": null,
+      "ref": {
+        "l": 2.0,
+        "w": 1.0
+      },
+      "support": {
+        "l": 2.014,
+        "w": 1.014
+      }
+    },
+    "carsaf-ranforce-toz-pembe-120": {
+      "colourway": "ranforce-toz-pembe",
+      "drape": {
+        "down": 0.233,
+        "foot": 0.0,
+        "side": 0.0
+      },
+      "leaf": "carsaf",
+      "member": "120",
+      "outer": {
+        "h": 0.24,
+        "l": 2.014,
+        "w": 1.214
+      },
+      "realSize": null,
+      "ref": {
+        "l": 2.0,
+        "w": 1.2
+      },
+      "support": {
+        "l": 2.014,
+        "w": 1.214
+      }
+    },
+    "carsaf-ranforce-toz-pembe-140": {
+      "colourway": "ranforce-toz-pembe",
+      "drape": {
+        "down": 0.233,
+        "foot": 0.0,
+        "side": 0.0
+      },
+      "leaf": "carsaf",
+      "member": "140",
+      "outer": {
+        "h": 0.24,
+        "l": 1.914,
+        "w": 1.414
+      },
+      "realSize": null,
+      "ref": {
+        "l": 1.9,
+        "w": 1.4
+      },
+      "support": {
+        "l": 1.914,
+        "w": 1.414
+      }
+    },
+    "carsaf-ranforce-toz-pembe-160": {
+      "colourway": "ranforce-toz-pembe",
+      "drape": {
+        "down": 0.233,
+        "foot": 0.0,
+        "side": 0.0
+      },
+      "leaf": "carsaf",
+      "member": "160",
+      "outer": {
+        "h": 0.24,
+        "l": 2.014,
+        "w": 1.614
+      },
+      "realSize": null,
+      "ref": {
+        "l": 2.0,
+        "w": 1.6
+      },
+      "support": {
+        "l": 2.014,
+        "w": 1.614
+      }
+    },
+    "carsaf-ranforce-toz-pembe-180": {
+      "colourway": "ranforce-toz-pembe",
+      "drape": {
+        "down": 0.233,
+        "foot": 0.0,
+        "side": 0.0
+      },
+      "leaf": "carsaf",
+      "member": "180",
+      "outer": {
+        "h": 0.24,
+        "l": 2.014,
+        "w": 1.814
+      },
+      "realSize": null,
+      "ref": {
+        "l": 2.0,
+        "w": 1.8
+      },
+      "support": {
+        "l": 2.014,
+        "w": 1.814
+      }
+    },
+    "carsaf-ranforce-toz-pembe-90": {
+      "colourway": "ranforce-toz-pembe",
+      "drape": {
+        "down": 0.233,
+        "foot": 0.0,
+        "side": 0.0
+      },
+      "leaf": "carsaf",
+      "member": "90",
+      "outer": {
+        "h": 0.24,
+        "l": 1.914,
+        "w": 0.914
+      },
+      "realSize": null,
+      "ref": {
+        "l": 1.9,
+        "w": 0.9
+      },
+      "support": {
+        "l": 1.914,
+        "w": 0.914
+      }
+    },
+    "carsaf-saten-antrasit-100": {
+      "colourway": "saten-antrasit",
+      "drape": {
+        "down": 0.233,
+        "foot": 0.0,
+        "side": 0.0
+      },
+      "leaf": "carsaf",
+      "member": "100",
+      "outer": {
+        "h": 0.24,
+        "l": 2.014,
+        "w": 1.014
+      },
+      "realSize": null,
+      "ref": {
+        "l": 2.0,
+        "w": 1.0
+      },
+      "support": {
+        "l": 2.014,
+        "w": 1.014
+      }
+    },
+    "carsaf-saten-antrasit-120": {
+      "colourway": "saten-antrasit",
+      "drape": {
+        "down": 0.233,
+        "foot": 0.0,
+        "side": 0.0
+      },
+      "leaf": "carsaf",
+      "member": "120",
+      "outer": {
+        "h": 0.24,
+        "l": 2.014,
+        "w": 1.214
+      },
+      "realSize": null,
+      "ref": {
+        "l": 2.0,
+        "w": 1.2
+      },
+      "support": {
+        "l": 2.014,
+        "w": 1.214
+      }
+    },
+    "carsaf-saten-antrasit-140": {
+      "colourway": "saten-antrasit",
+      "drape": {
+        "down": 0.233,
+        "foot": 0.0,
+        "side": 0.0
+      },
+      "leaf": "carsaf",
+      "member": "140",
+      "outer": {
+        "h": 0.24,
+        "l": 1.914,
+        "w": 1.414
+      },
+      "realSize": null,
+      "ref": {
+        "l": 1.9,
+        "w": 1.4
+      },
+      "support": {
+        "l": 1.914,
+        "w": 1.414
+      }
+    },
+    "carsaf-saten-antrasit-160": {
+      "colourway": "saten-antrasit",
+      "drape": {
+        "down": 0.233,
+        "foot": 0.0,
+        "side": 0.0
+      },
+      "leaf": "carsaf",
+      "member": "160",
+      "outer": {
+        "h": 0.24,
+        "l": 2.014,
+        "w": 1.614
+      },
+      "realSize": null,
+      "ref": {
+        "l": 2.0,
+        "w": 1.6
+      },
+      "support": {
+        "l": 2.014,
+        "w": 1.614
+      }
+    },
+    "carsaf-saten-antrasit-180": {
+      "colourway": "saten-antrasit",
+      "drape": {
+        "down": 0.233,
+        "foot": 0.0,
+        "side": 0.0
+      },
+      "leaf": "carsaf",
+      "member": "180",
+      "outer": {
+        "h": 0.24,
+        "l": 2.014,
+        "w": 1.814
+      },
+      "realSize": null,
+      "ref": {
+        "l": 2.0,
+        "w": 1.8
+      },
+      "support": {
+        "l": 2.014,
+        "w": 1.814
+      }
+    },
+    "carsaf-saten-antrasit-90": {
+      "colourway": "saten-antrasit",
+      "drape": {
+        "down": 0.233,
+        "foot": 0.0,
+        "side": 0.0
+      },
+      "leaf": "carsaf",
+      "member": "90",
+      "outer": {
+        "h": 0.24,
+        "l": 1.914,
+        "w": 0.914
+      },
+      "realSize": null,
+      "ref": {
+        "l": 1.9,
+        "w": 0.9
+      },
+      "support": {
+        "l": 1.914,
+        "w": 0.914
+      }
+    },
+    "carsaf-saten-ekru-100": {
+      "colourway": "saten-ekru",
+      "drape": {
+        "down": 0.233,
+        "foot": 0.0,
+        "side": 0.0
+      },
+      "leaf": "carsaf",
+      "member": "100",
+      "outer": {
+        "h": 0.24,
+        "l": 2.014,
+        "w": 1.014
+      },
+      "realSize": null,
+      "ref": {
+        "l": 2.0,
+        "w": 1.0
+      },
+      "support": {
+        "l": 2.014,
+        "w": 1.014
+      }
+    },
+    "carsaf-saten-ekru-120": {
+      "colourway": "saten-ekru",
+      "drape": {
+        "down": 0.233,
+        "foot": 0.0,
+        "side": 0.0
+      },
+      "leaf": "carsaf",
+      "member": "120",
+      "outer": {
+        "h": 0.24,
+        "l": 2.014,
+        "w": 1.214
+      },
+      "realSize": null,
+      "ref": {
+        "l": 2.0,
+        "w": 1.2
+      },
+      "support": {
+        "l": 2.014,
+        "w": 1.214
+      }
+    },
+    "carsaf-saten-ekru-140": {
+      "colourway": "saten-ekru",
+      "drape": {
+        "down": 0.233,
+        "foot": 0.0,
+        "side": 0.0
+      },
+      "leaf": "carsaf",
+      "member": "140",
+      "outer": {
+        "h": 0.24,
+        "l": 1.914,
+        "w": 1.414
+      },
+      "realSize": null,
+      "ref": {
+        "l": 1.9,
+        "w": 1.4
+      },
+      "support": {
+        "l": 1.914,
+        "w": 1.414
+      }
+    },
+    "carsaf-saten-ekru-160": {
+      "colourway": "saten-ekru",
+      "drape": {
+        "down": 0.233,
+        "foot": 0.0,
+        "side": 0.0
+      },
+      "leaf": "carsaf",
+      "member": "160",
+      "outer": {
+        "h": 0.24,
+        "l": 2.014,
+        "w": 1.614
+      },
+      "realSize": null,
+      "ref": {
+        "l": 2.0,
+        "w": 1.6
+      },
+      "support": {
+        "l": 2.014,
+        "w": 1.614
+      }
+    },
+    "carsaf-saten-ekru-180": {
+      "colourway": "saten-ekru",
+      "drape": {
+        "down": 0.233,
+        "foot": 0.0,
+        "side": 0.0
+      },
+      "leaf": "carsaf",
+      "member": "180",
+      "outer": {
+        "h": 0.24,
+        "l": 2.014,
+        "w": 1.814
+      },
+      "realSize": null,
+      "ref": {
+        "l": 2.0,
+        "w": 1.8
+      },
+      "support": {
+        "l": 2.014,
+        "w": 1.814
+      }
+    },
+    "carsaf-saten-ekru-90": {
+      "colourway": "saten-ekru",
+      "drape": {
+        "down": 0.233,
+        "foot": 0.0,
+        "side": 0.0
+      },
+      "leaf": "carsaf",
+      "member": "90",
+      "outer": {
+        "h": 0.24,
+        "l": 1.914,
+        "w": 0.914
+      },
+      "realSize": null,
+      "ref": {
+        "l": 1.9,
+        "w": 0.9
+      },
+      "support": {
+        "l": 1.914,
+        "w": 0.914
+      }
+    },
+    "yorgan-nevresim-cizgili-lacivert-beyaz-100": {
+      "colourway": "cizgili-lacivert-beyaz",
+      "drape": {
+        "down": 0.092924,
+        "foot": 0.155069,
+        "side": 0.193619
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.55,
+        "w": 0.8
+      },
+      "leaf": "yorgan-nevresim",
+      "member": "100",
+      "outer": {
+        "h": 0.222296,
+        "l": 1.615501,
+        "w": 1.412237
+      },
+      "realSize": {
+        "l": 2.2,
+        "w": 1.6
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.0
+      },
+      "support": {
+        "l": 1.458,
+        "w": 1.025
+      }
+    },
+    "yorgan-nevresim-cizgili-lacivert-beyaz-120": {
+      "colourway": "cizgili-lacivert-beyaz",
+      "drape": {
+        "down": 0.09476,
+        "foot": 0.163867,
+        "side": 0.197607
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.55,
+        "w": 0.9
+      },
+      "leaf": "yorgan-nevresim",
+      "member": "120",
+      "outer": {
+        "h": 0.224313,
+        "l": 1.624262,
+        "w": 1.620215
+      },
+      "realSize": {
+        "l": 2.2,
+        "w": 1.8
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.2
+      },
+      "support": {
+        "l": 1.458,
+        "w": 1.225
+      }
+    },
+    "yorgan-nevresim-cizgili-lacivert-beyaz-140": {
+      "colourway": "cizgili-lacivert-beyaz",
+      "drape": {
+        "down": 0.094458,
+        "foot": 0.16187,
+        "side": 0.202082
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.5375,
+        "w": 0.975
+      },
+      "leaf": "yorgan-nevresim",
+      "member": "140",
+      "outer": {
+        "h": 0.224232,
+        "l": 1.522173,
+        "w": 1.829163
+      },
+      "realSize": {
+        "l": 2.15,
+        "w": 1.95
+      },
+      "ref": {
+        "l": 1.9,
+        "w": 1.4
+      },
+      "support": {
+        "l": 1.358,
+        "w": 1.425
+      }
+    },
+    "yorgan-nevresim-cizgili-lacivert-beyaz-160": {
+      "colourway": "cizgili-lacivert-beyaz",
+      "drape": {
+        "down": 0.096634,
+        "foot": 0.166616,
+        "side": 0.202
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.55,
+        "w": 1.0
+      },
+      "leaf": "yorgan-nevresim",
+      "member": "160",
+      "outer": {
+        "h": 0.226071,
+        "l": 1.627501,
+        "w": 2.028999
+      },
+      "realSize": {
+        "l": 2.2,
+        "w": 2.0
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.6
+      },
+      "support": {
+        "l": 1.458,
+        "w": 1.625
+      }
+    },
+    "yorgan-nevresim-cizgili-lacivert-beyaz-180": {
+      "colourway": "cizgili-lacivert-beyaz",
+      "drape": {
+        "down": 0.098826,
+        "foot": 0.164235,
+        "side": 0.200989
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.6,
+        "w": 1.1
+      },
+      "leaf": "yorgan-nevresim",
+      "member": "180",
+      "outer": {
+        "h": 0.228738,
+        "l": 1.624855,
+        "w": 2.226978
+      },
+      "realSize": {
+        "l": 2.4,
+        "w": 2.2
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.8
+      },
+      "support": {
+        "l": 1.458,
+        "w": 1.825
+      }
+    },
+    "yorgan-nevresim-cizgili-lacivert-beyaz-90": {
+      "colourway": "cizgili-lacivert-beyaz",
+      "drape": {
+        "down": 0.096657,
+        "foot": 0.1622,
+        "side": 0.202933
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.5375,
+        "w": 0.775
+      },
+      "leaf": "yorgan-nevresim",
+      "member": "90",
+      "outer": {
+        "h": 0.226488,
+        "l": 1.523057,
+        "w": 1.330867
+      },
+      "realSize": {
+        "l": 2.15,
+        "w": 1.55
+      },
+      "ref": {
+        "l": 1.9,
+        "w": 0.9
+      },
+      "support": {
+        "l": 1.358,
+        "w": 0.925
+      }
+    },
+    "yorgan-nevresim-keten-haki-100": {
+      "colourway": "keten-haki",
+      "drape": {
+        "down": 0.092924,
+        "foot": 0.155069,
+        "side": 0.193619
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.55,
+        "w": 0.8
+      },
+      "leaf": "yorgan-nevresim",
+      "member": "100",
+      "outer": {
+        "h": 0.222296,
+        "l": 1.615501,
+        "w": 1.412237
+      },
+      "realSize": {
+        "l": 2.2,
+        "w": 1.6
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.0
+      },
+      "support": {
+        "l": 1.458,
+        "w": 1.025
+      }
+    },
+    "yorgan-nevresim-keten-haki-120": {
+      "colourway": "keten-haki",
+      "drape": {
+        "down": 0.09476,
+        "foot": 0.163867,
+        "side": 0.197607
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.55,
+        "w": 0.9
+      },
+      "leaf": "yorgan-nevresim",
+      "member": "120",
+      "outer": {
+        "h": 0.224313,
+        "l": 1.624262,
+        "w": 1.620215
+      },
+      "realSize": {
+        "l": 2.2,
+        "w": 1.8
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.2
+      },
+      "support": {
+        "l": 1.458,
+        "w": 1.225
+      }
+    },
+    "yorgan-nevresim-keten-haki-140": {
+      "colourway": "keten-haki",
+      "drape": {
+        "down": 0.094458,
+        "foot": 0.16187,
+        "side": 0.202082
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.5375,
+        "w": 0.975
+      },
+      "leaf": "yorgan-nevresim",
+      "member": "140",
+      "outer": {
+        "h": 0.224232,
+        "l": 1.522173,
+        "w": 1.829163
+      },
+      "realSize": {
+        "l": 2.15,
+        "w": 1.95
+      },
+      "ref": {
+        "l": 1.9,
+        "w": 1.4
+      },
+      "support": {
+        "l": 1.358,
+        "w": 1.425
+      }
+    },
+    "yorgan-nevresim-keten-haki-160": {
+      "colourway": "keten-haki",
+      "drape": {
+        "down": 0.096634,
+        "foot": 0.166616,
+        "side": 0.202
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.55,
+        "w": 1.0
+      },
+      "leaf": "yorgan-nevresim",
+      "member": "160",
+      "outer": {
+        "h": 0.226071,
+        "l": 1.627501,
+        "w": 2.028999
+      },
+      "realSize": {
+        "l": 2.2,
+        "w": 2.0
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.6
+      },
+      "support": {
+        "l": 1.458,
+        "w": 1.625
+      }
+    },
+    "yorgan-nevresim-keten-haki-180": {
+      "colourway": "keten-haki",
+      "drape": {
+        "down": 0.098826,
+        "foot": 0.164235,
+        "side": 0.200989
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.6,
+        "w": 1.1
+      },
+      "leaf": "yorgan-nevresim",
+      "member": "180",
+      "outer": {
+        "h": 0.228738,
+        "l": 1.624855,
+        "w": 2.226978
+      },
+      "realSize": {
+        "l": 2.4,
+        "w": 2.2
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.8
+      },
+      "support": {
+        "l": 1.458,
+        "w": 1.825
+      }
+    },
+    "yorgan-nevresim-keten-haki-90": {
+      "colourway": "keten-haki",
+      "drape": {
+        "down": 0.096657,
+        "foot": 0.1622,
+        "side": 0.202933
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.5375,
+        "w": 0.775
+      },
+      "leaf": "yorgan-nevresim",
+      "member": "90",
+      "outer": {
+        "h": 0.226488,
+        "l": 1.523057,
+        "w": 1.330867
+      },
+      "realSize": {
+        "l": 2.15,
+        "w": 1.55
+      },
+      "ref": {
+        "l": 1.9,
+        "w": 0.9
+      },
+      "support": {
+        "l": 1.358,
+        "w": 0.925
+      }
+    },
+    "yorgan-nevresim-ranforce-bej-100": {
+      "colourway": "ranforce-bej",
+      "drape": {
+        "down": 0.092924,
+        "foot": 0.155069,
+        "side": 0.193619
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.55,
+        "w": 0.8
+      },
+      "leaf": "yorgan-nevresim",
+      "member": "100",
+      "outer": {
+        "h": 0.222296,
+        "l": 1.615501,
+        "w": 1.412237
+      },
+      "realSize": {
+        "l": 2.2,
+        "w": 1.6
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.0
+      },
+      "support": {
+        "l": 1.458,
+        "w": 1.025
+      }
+    },
+    "yorgan-nevresim-ranforce-bej-120": {
+      "colourway": "ranforce-bej",
+      "drape": {
+        "down": 0.09476,
+        "foot": 0.163867,
+        "side": 0.197607
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.55,
+        "w": 0.9
+      },
+      "leaf": "yorgan-nevresim",
+      "member": "120",
+      "outer": {
+        "h": 0.224313,
+        "l": 1.624262,
+        "w": 1.620215
+      },
+      "realSize": {
+        "l": 2.2,
+        "w": 1.8
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.2
+      },
+      "support": {
+        "l": 1.458,
+        "w": 1.225
+      }
+    },
+    "yorgan-nevresim-ranforce-bej-140": {
+      "colourway": "ranforce-bej",
+      "drape": {
+        "down": 0.094458,
+        "foot": 0.16187,
+        "side": 0.202082
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.5375,
+        "w": 0.975
+      },
+      "leaf": "yorgan-nevresim",
+      "member": "140",
+      "outer": {
+        "h": 0.224232,
+        "l": 1.522173,
+        "w": 1.829163
+      },
+      "realSize": {
+        "l": 2.15,
+        "w": 1.95
+      },
+      "ref": {
+        "l": 1.9,
+        "w": 1.4
+      },
+      "support": {
+        "l": 1.358,
+        "w": 1.425
+      }
+    },
+    "yorgan-nevresim-ranforce-bej-160": {
+      "colourway": "ranforce-bej",
+      "drape": {
+        "down": 0.096634,
+        "foot": 0.166616,
+        "side": 0.202
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.55,
+        "w": 1.0
+      },
+      "leaf": "yorgan-nevresim",
+      "member": "160",
+      "outer": {
+        "h": 0.226071,
+        "l": 1.627501,
+        "w": 2.028999
+      },
+      "realSize": {
+        "l": 2.2,
+        "w": 2.0
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.6
+      },
+      "support": {
+        "l": 1.458,
+        "w": 1.625
+      }
+    },
+    "yorgan-nevresim-ranforce-bej-180": {
+      "colourway": "ranforce-bej",
+      "drape": {
+        "down": 0.098826,
+        "foot": 0.164235,
+        "side": 0.200989
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.6,
+        "w": 1.1
+      },
+      "leaf": "yorgan-nevresim",
+      "member": "180",
+      "outer": {
+        "h": 0.228738,
+        "l": 1.624855,
+        "w": 2.226978
+      },
+      "realSize": {
+        "l": 2.4,
+        "w": 2.2
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.8
+      },
+      "support": {
+        "l": 1.458,
+        "w": 1.825
+      }
+    },
+    "yorgan-nevresim-ranforce-bej-90": {
+      "colourway": "ranforce-bej",
+      "drape": {
+        "down": 0.096657,
+        "foot": 0.1622,
+        "side": 0.202933
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.5375,
+        "w": 0.775
+      },
+      "leaf": "yorgan-nevresim",
+      "member": "90",
+      "outer": {
+        "h": 0.226488,
+        "l": 1.523057,
+        "w": 1.330867
+      },
+      "realSize": {
+        "l": 2.15,
+        "w": 1.55
+      },
+      "ref": {
+        "l": 1.9,
+        "w": 0.9
+      },
+      "support": {
+        "l": 1.358,
+        "w": 0.925
+      }
+    },
+    "yorgan-nevresim-ranforce-beyaz-100": {
+      "colourway": "ranforce-beyaz",
+      "drape": {
+        "down": 0.092924,
+        "foot": 0.155069,
+        "side": 0.193619
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.55,
+        "w": 0.8
+      },
+      "leaf": "yorgan-nevresim",
+      "member": "100",
+      "outer": {
+        "h": 0.222296,
+        "l": 1.615501,
+        "w": 1.412237
+      },
+      "realSize": {
+        "l": 2.2,
+        "w": 1.6
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.0
+      },
+      "support": {
+        "l": 1.458,
+        "w": 1.025
+      }
+    },
+    "yorgan-nevresim-ranforce-beyaz-120": {
+      "colourway": "ranforce-beyaz",
+      "drape": {
+        "down": 0.09476,
+        "foot": 0.163867,
+        "side": 0.197607
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.55,
+        "w": 0.9
+      },
+      "leaf": "yorgan-nevresim",
+      "member": "120",
+      "outer": {
+        "h": 0.224313,
+        "l": 1.624262,
+        "w": 1.620215
+      },
+      "realSize": {
+        "l": 2.2,
+        "w": 1.8
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.2
+      },
+      "support": {
+        "l": 1.458,
+        "w": 1.225
+      }
+    },
+    "yorgan-nevresim-ranforce-beyaz-140": {
+      "colourway": "ranforce-beyaz",
+      "drape": {
+        "down": 0.094458,
+        "foot": 0.16187,
+        "side": 0.202082
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.5375,
+        "w": 0.975
+      },
+      "leaf": "yorgan-nevresim",
+      "member": "140",
+      "outer": {
+        "h": 0.224232,
+        "l": 1.522173,
+        "w": 1.829163
+      },
+      "realSize": {
+        "l": 2.15,
+        "w": 1.95
+      },
+      "ref": {
+        "l": 1.9,
+        "w": 1.4
+      },
+      "support": {
+        "l": 1.358,
+        "w": 1.425
+      }
+    },
+    "yorgan-nevresim-ranforce-beyaz-160": {
+      "colourway": "ranforce-beyaz",
+      "drape": {
+        "down": 0.096634,
+        "foot": 0.166616,
+        "side": 0.202
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.55,
+        "w": 1.0
+      },
+      "leaf": "yorgan-nevresim",
+      "member": "160",
+      "outer": {
+        "h": 0.226071,
+        "l": 1.627501,
+        "w": 2.028999
+      },
+      "realSize": {
+        "l": 2.2,
+        "w": 2.0
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.6
+      },
+      "support": {
+        "l": 1.458,
+        "w": 1.625
+      }
+    },
+    "yorgan-nevresim-ranforce-beyaz-180": {
+      "colourway": "ranforce-beyaz",
+      "drape": {
+        "down": 0.098826,
+        "foot": 0.164235,
+        "side": 0.200989
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.6,
+        "w": 1.1
+      },
+      "leaf": "yorgan-nevresim",
+      "member": "180",
+      "outer": {
+        "h": 0.228738,
+        "l": 1.624855,
+        "w": 2.226978
+      },
+      "realSize": {
+        "l": 2.4,
+        "w": 2.2
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.8
+      },
+      "support": {
+        "l": 1.458,
+        "w": 1.825
+      }
+    },
+    "yorgan-nevresim-ranforce-beyaz-90": {
+      "colourway": "ranforce-beyaz",
+      "drape": {
+        "down": 0.096657,
+        "foot": 0.1622,
+        "side": 0.202933
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.5375,
+        "w": 0.775
+      },
+      "leaf": "yorgan-nevresim",
+      "member": "90",
+      "outer": {
+        "h": 0.226488,
+        "l": 1.523057,
+        "w": 1.330867
+      },
+      "realSize": {
+        "l": 2.15,
+        "w": 1.55
+      },
+      "ref": {
+        "l": 1.9,
+        "w": 0.9
+      },
+      "support": {
+        "l": 1.358,
+        "w": 0.925
+      }
+    },
+    "yorgan-nevresim-ranforce-gri-100": {
+      "colourway": "ranforce-gri",
+      "drape": {
+        "down": 0.092924,
+        "foot": 0.155069,
+        "side": 0.193619
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.55,
+        "w": 0.8
+      },
+      "leaf": "yorgan-nevresim",
+      "member": "100",
+      "outer": {
+        "h": 0.222296,
+        "l": 1.615501,
+        "w": 1.412237
+      },
+      "realSize": {
+        "l": 2.2,
+        "w": 1.6
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.0
+      },
+      "support": {
+        "l": 1.458,
+        "w": 1.025
+      }
+    },
+    "yorgan-nevresim-ranforce-gri-120": {
+      "colourway": "ranforce-gri",
+      "drape": {
+        "down": 0.09476,
+        "foot": 0.163867,
+        "side": 0.197607
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.55,
+        "w": 0.9
+      },
+      "leaf": "yorgan-nevresim",
+      "member": "120",
+      "outer": {
+        "h": 0.224313,
+        "l": 1.624262,
+        "w": 1.620215
+      },
+      "realSize": {
+        "l": 2.2,
+        "w": 1.8
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.2
+      },
+      "support": {
+        "l": 1.458,
+        "w": 1.225
+      }
+    },
+    "yorgan-nevresim-ranforce-gri-140": {
+      "colourway": "ranforce-gri",
+      "drape": {
+        "down": 0.094458,
+        "foot": 0.16187,
+        "side": 0.202082
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.5375,
+        "w": 0.975
+      },
+      "leaf": "yorgan-nevresim",
+      "member": "140",
+      "outer": {
+        "h": 0.224232,
+        "l": 1.522173,
+        "w": 1.829163
+      },
+      "realSize": {
+        "l": 2.15,
+        "w": 1.95
+      },
+      "ref": {
+        "l": 1.9,
+        "w": 1.4
+      },
+      "support": {
+        "l": 1.358,
+        "w": 1.425
+      }
+    },
+    "yorgan-nevresim-ranforce-gri-160": {
+      "colourway": "ranforce-gri",
+      "drape": {
+        "down": 0.096634,
+        "foot": 0.166616,
+        "side": 0.202
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.55,
+        "w": 1.0
+      },
+      "leaf": "yorgan-nevresim",
+      "member": "160",
+      "outer": {
+        "h": 0.226071,
+        "l": 1.627501,
+        "w": 2.028999
+      },
+      "realSize": {
+        "l": 2.2,
+        "w": 2.0
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.6
+      },
+      "support": {
+        "l": 1.458,
+        "w": 1.625
+      }
+    },
+    "yorgan-nevresim-ranforce-gri-180": {
+      "colourway": "ranforce-gri",
+      "drape": {
+        "down": 0.098826,
+        "foot": 0.164235,
+        "side": 0.200989
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.6,
+        "w": 1.1
+      },
+      "leaf": "yorgan-nevresim",
+      "member": "180",
+      "outer": {
+        "h": 0.228738,
+        "l": 1.624855,
+        "w": 2.226978
+      },
+      "realSize": {
+        "l": 2.4,
+        "w": 2.2
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.8
+      },
+      "support": {
+        "l": 1.458,
+        "w": 1.825
+      }
+    },
+    "yorgan-nevresim-ranforce-gri-90": {
+      "colourway": "ranforce-gri",
+      "drape": {
+        "down": 0.096657,
+        "foot": 0.1622,
+        "side": 0.202933
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.5375,
+        "w": 0.775
+      },
+      "leaf": "yorgan-nevresim",
+      "member": "90",
+      "outer": {
+        "h": 0.226488,
+        "l": 1.523057,
+        "w": 1.330867
+      },
+      "realSize": {
+        "l": 2.15,
+        "w": 1.55
+      },
+      "ref": {
+        "l": 1.9,
+        "w": 0.9
+      },
+      "support": {
+        "l": 1.358,
+        "w": 0.925
+      }
+    },
+    "yorgan-nevresim-ranforce-toz-pembe-100": {
+      "colourway": "ranforce-toz-pembe",
+      "drape": {
+        "down": 0.092924,
+        "foot": 0.155069,
+        "side": 0.193619
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.55,
+        "w": 0.8
+      },
+      "leaf": "yorgan-nevresim",
+      "member": "100",
+      "outer": {
+        "h": 0.222296,
+        "l": 1.615501,
+        "w": 1.412237
+      },
+      "realSize": {
+        "l": 2.2,
+        "w": 1.6
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.0
+      },
+      "support": {
+        "l": 1.458,
+        "w": 1.025
+      }
+    },
+    "yorgan-nevresim-ranforce-toz-pembe-120": {
+      "colourway": "ranforce-toz-pembe",
+      "drape": {
+        "down": 0.09476,
+        "foot": 0.163867,
+        "side": 0.197607
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.55,
+        "w": 0.9
+      },
+      "leaf": "yorgan-nevresim",
+      "member": "120",
+      "outer": {
+        "h": 0.224313,
+        "l": 1.624262,
+        "w": 1.620215
+      },
+      "realSize": {
+        "l": 2.2,
+        "w": 1.8
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.2
+      },
+      "support": {
+        "l": 1.458,
+        "w": 1.225
+      }
+    },
+    "yorgan-nevresim-ranforce-toz-pembe-140": {
+      "colourway": "ranforce-toz-pembe",
+      "drape": {
+        "down": 0.094458,
+        "foot": 0.16187,
+        "side": 0.202082
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.5375,
+        "w": 0.975
+      },
+      "leaf": "yorgan-nevresim",
+      "member": "140",
+      "outer": {
+        "h": 0.224232,
+        "l": 1.522173,
+        "w": 1.829163
+      },
+      "realSize": {
+        "l": 2.15,
+        "w": 1.95
+      },
+      "ref": {
+        "l": 1.9,
+        "w": 1.4
+      },
+      "support": {
+        "l": 1.358,
+        "w": 1.425
+      }
+    },
+    "yorgan-nevresim-ranforce-toz-pembe-160": {
+      "colourway": "ranforce-toz-pembe",
+      "drape": {
+        "down": 0.096634,
+        "foot": 0.166616,
+        "side": 0.202
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.55,
+        "w": 1.0
+      },
+      "leaf": "yorgan-nevresim",
+      "member": "160",
+      "outer": {
+        "h": 0.226071,
+        "l": 1.627501,
+        "w": 2.028999
+      },
+      "realSize": {
+        "l": 2.2,
+        "w": 2.0
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.6
+      },
+      "support": {
+        "l": 1.458,
+        "w": 1.625
+      }
+    },
+    "yorgan-nevresim-ranforce-toz-pembe-180": {
+      "colourway": "ranforce-toz-pembe",
+      "drape": {
+        "down": 0.098826,
+        "foot": 0.164235,
+        "side": 0.200989
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.6,
+        "w": 1.1
+      },
+      "leaf": "yorgan-nevresim",
+      "member": "180",
+      "outer": {
+        "h": 0.228738,
+        "l": 1.624855,
+        "w": 2.226978
+      },
+      "realSize": {
+        "l": 2.4,
+        "w": 2.2
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.8
+      },
+      "support": {
+        "l": 1.458,
+        "w": 1.825
+      }
+    },
+    "yorgan-nevresim-ranforce-toz-pembe-90": {
+      "colourway": "ranforce-toz-pembe",
+      "drape": {
+        "down": 0.096657,
+        "foot": 0.1622,
+        "side": 0.202933
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.5375,
+        "w": 0.775
+      },
+      "leaf": "yorgan-nevresim",
+      "member": "90",
+      "outer": {
+        "h": 0.226488,
+        "l": 1.523057,
+        "w": 1.330867
+      },
+      "realSize": {
+        "l": 2.15,
+        "w": 1.55
+      },
+      "ref": {
+        "l": 1.9,
+        "w": 0.9
+      },
+      "support": {
+        "l": 1.358,
+        "w": 0.925
+      }
+    },
+    "yorgan-nevresim-saten-antrasit-100": {
+      "colourway": "saten-antrasit",
+      "drape": {
+        "down": 0.092924,
+        "foot": 0.155069,
+        "side": 0.193619
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.55,
+        "w": 0.8
+      },
+      "leaf": "yorgan-nevresim",
+      "member": "100",
+      "outer": {
+        "h": 0.222296,
+        "l": 1.615501,
+        "w": 1.412237
+      },
+      "realSize": {
+        "l": 2.2,
+        "w": 1.6
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.0
+      },
+      "support": {
+        "l": 1.458,
+        "w": 1.025
+      }
+    },
+    "yorgan-nevresim-saten-antrasit-120": {
+      "colourway": "saten-antrasit",
+      "drape": {
+        "down": 0.09476,
+        "foot": 0.163867,
+        "side": 0.197607
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.55,
+        "w": 0.9
+      },
+      "leaf": "yorgan-nevresim",
+      "member": "120",
+      "outer": {
+        "h": 0.224313,
+        "l": 1.624262,
+        "w": 1.620215
+      },
+      "realSize": {
+        "l": 2.2,
+        "w": 1.8
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.2
+      },
+      "support": {
+        "l": 1.458,
+        "w": 1.225
+      }
+    },
+    "yorgan-nevresim-saten-antrasit-140": {
+      "colourway": "saten-antrasit",
+      "drape": {
+        "down": 0.094458,
+        "foot": 0.16187,
+        "side": 0.202082
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.5375,
+        "w": 0.975
+      },
+      "leaf": "yorgan-nevresim",
+      "member": "140",
+      "outer": {
+        "h": 0.224232,
+        "l": 1.522173,
+        "w": 1.829163
+      },
+      "realSize": {
+        "l": 2.15,
+        "w": 1.95
+      },
+      "ref": {
+        "l": 1.9,
+        "w": 1.4
+      },
+      "support": {
+        "l": 1.358,
+        "w": 1.425
+      }
+    },
+    "yorgan-nevresim-saten-antrasit-160": {
+      "colourway": "saten-antrasit",
+      "drape": {
+        "down": 0.096634,
+        "foot": 0.166616,
+        "side": 0.202
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.55,
+        "w": 1.0
+      },
+      "leaf": "yorgan-nevresim",
+      "member": "160",
+      "outer": {
+        "h": 0.226071,
+        "l": 1.627501,
+        "w": 2.028999
+      },
+      "realSize": {
+        "l": 2.2,
+        "w": 2.0
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.6
+      },
+      "support": {
+        "l": 1.458,
+        "w": 1.625
+      }
+    },
+    "yorgan-nevresim-saten-antrasit-180": {
+      "colourway": "saten-antrasit",
+      "drape": {
+        "down": 0.098826,
+        "foot": 0.164235,
+        "side": 0.200989
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.6,
+        "w": 1.1
+      },
+      "leaf": "yorgan-nevresim",
+      "member": "180",
+      "outer": {
+        "h": 0.228738,
+        "l": 1.624855,
+        "w": 2.226978
+      },
+      "realSize": {
+        "l": 2.4,
+        "w": 2.2
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.8
+      },
+      "support": {
+        "l": 1.458,
+        "w": 1.825
+      }
+    },
+    "yorgan-nevresim-saten-antrasit-90": {
+      "colourway": "saten-antrasit",
+      "drape": {
+        "down": 0.096657,
+        "foot": 0.1622,
+        "side": 0.202933
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.5375,
+        "w": 0.775
+      },
+      "leaf": "yorgan-nevresim",
+      "member": "90",
+      "outer": {
+        "h": 0.226488,
+        "l": 1.523057,
+        "w": 1.330867
+      },
+      "realSize": {
+        "l": 2.15,
+        "w": 1.55
+      },
+      "ref": {
+        "l": 1.9,
+        "w": 0.9
+      },
+      "support": {
+        "l": 1.358,
+        "w": 0.925
+      }
+    },
+    "yorgan-nevresim-saten-ekru-100": {
+      "colourway": "saten-ekru",
+      "drape": {
+        "down": 0.092924,
+        "foot": 0.155069,
+        "side": 0.193619
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.55,
+        "w": 0.8
+      },
+      "leaf": "yorgan-nevresim",
+      "member": "100",
+      "outer": {
+        "h": 0.222296,
+        "l": 1.615501,
+        "w": 1.412237
+      },
+      "realSize": {
+        "l": 2.2,
+        "w": 1.6
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.0
+      },
+      "support": {
+        "l": 1.458,
+        "w": 1.025
+      }
+    },
+    "yorgan-nevresim-saten-ekru-120": {
+      "colourway": "saten-ekru",
+      "drape": {
+        "down": 0.09476,
+        "foot": 0.163867,
+        "side": 0.197607
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.55,
+        "w": 0.9
+      },
+      "leaf": "yorgan-nevresim",
+      "member": "120",
+      "outer": {
+        "h": 0.224313,
+        "l": 1.624262,
+        "w": 1.620215
+      },
+      "realSize": {
+        "l": 2.2,
+        "w": 1.8
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.2
+      },
+      "support": {
+        "l": 1.458,
+        "w": 1.225
+      }
+    },
+    "yorgan-nevresim-saten-ekru-140": {
+      "colourway": "saten-ekru",
+      "drape": {
+        "down": 0.094458,
+        "foot": 0.16187,
+        "side": 0.202082
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.5375,
+        "w": 0.975
+      },
+      "leaf": "yorgan-nevresim",
+      "member": "140",
+      "outer": {
+        "h": 0.224232,
+        "l": 1.522173,
+        "w": 1.829163
+      },
+      "realSize": {
+        "l": 2.15,
+        "w": 1.95
+      },
+      "ref": {
+        "l": 1.9,
+        "w": 1.4
+      },
+      "support": {
+        "l": 1.358,
+        "w": 1.425
+      }
+    },
+    "yorgan-nevresim-saten-ekru-160": {
+      "colourway": "saten-ekru",
+      "drape": {
+        "down": 0.096634,
+        "foot": 0.166616,
+        "side": 0.202
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.55,
+        "w": 1.0
+      },
+      "leaf": "yorgan-nevresim",
+      "member": "160",
+      "outer": {
+        "h": 0.226071,
+        "l": 1.627501,
+        "w": 2.028999
+      },
+      "realSize": {
+        "l": 2.2,
+        "w": 2.0
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.6
+      },
+      "support": {
+        "l": 1.458,
+        "w": 1.625
+      }
+    },
+    "yorgan-nevresim-saten-ekru-180": {
+      "colourway": "saten-ekru",
+      "drape": {
+        "down": 0.098826,
+        "foot": 0.164235,
+        "side": 0.200989
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.6,
+        "w": 1.1
+      },
+      "leaf": "yorgan-nevresim",
+      "member": "180",
+      "outer": {
+        "h": 0.228738,
+        "l": 1.624855,
+        "w": 2.226978
+      },
+      "realSize": {
+        "l": 2.4,
+        "w": 2.2
+      },
+      "ref": {
+        "l": 2.0,
+        "w": 1.8
+      },
+      "support": {
+        "l": 1.458,
+        "w": 1.825
+      }
+    },
+    "yorgan-nevresim-saten-ekru-90": {
+      "colourway": "saten-ekru",
+      "drape": {
+        "down": 0.096657,
+        "foot": 0.1622,
+        "side": 0.202933
+      },
+      "fold": {
+        "h": 0.24,
+        "l": 0.5375,
+        "w": 0.775
+      },
+      "leaf": "yorgan-nevresim",
+      "member": "90",
+      "outer": {
+        "h": 0.226488,
+        "l": 1.523057,
+        "w": 1.330867
+      },
+      "realSize": {
+        "l": 2.15,
+        "w": 1.55
+      },
+      "ref": {
+        "l": 1.9,
+        "w": 0.9
+      },
+      "support": {
+        "l": 1.358,
+        "w": 0.925
+      }
+    }
+  },
+  "generatedFrom": [
+    "cloth_drape/frozen/cloth-drape-v1/manifest.json",
+    "bedding-sizes-v1.json",
+    "fitted_sheet.py",
+    "params-24i.json"
+  ],
+  "rules": {
+    "4": {
+      "headOffsetM": {
+        "carsaf": 0.0,
+        "yorgan-nevresim": 0.55
+      },
+      "leaves": {
+        "carsaf": {
+          "footM": {
+            "max": 0.0,
+            "min": 0.0
+          },
+          "heightAboveRestM": {
+            "max": 0.009,
+            "min": 0.005
+          },
+          "sideM": {
+            "max": 0.0,
+            "min": 0.0
+          },
+          "supportMarginM": {
+            "l": 0.014,
+            "w": 0.014
+          }
+        },
+        "yorgan-nevresim": {
+          "footM": {
+            "max": 0.35,
+            "min": 0.0
+          },
+          "heightAboveRestM": {
+            "max": 0.2,
+            "min": 0.05
+          },
+          "sideM": {
+            "max": 0.35,
+            "min": 0.0
+          },
+          "supportMarginM": {
+            "l": 0.008,
+            "w": 0.025
+          }
+        }
+      },
+      "toleranceM": 0.005
+    }
+  },
+  "version": 4
+}

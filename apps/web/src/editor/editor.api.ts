@@ -1,3 +1,4 @@
+import { beddingDrapeDeclared } from './beddingDrapeGate';
 import { designOpeningsDeclared } from './designOpenings/designOpeningsGate';
 import { designWallOpeningsDeclared } from './designWallOpenings/designWallOpeningsGate';
 import { useTranslation } from 'react-i18next';
@@ -99,7 +100,23 @@ export interface EditorProduct {
      *  recess consumers read `currentValidatedAsset` and the resolved fields, never these two on `asset`. */
     recessDepth?: number | null;
     recessShape?: string | null;
+    /** 66-E E0: draped-bedding metadata and the folded model's bounds of the strict-current asset (null on every ordinary asset). */
+    drape?: { version: number; side: number; foot: number; down: number; refW: number; refL: number } | null;
+    fold?: {
+      glbUrl: string;
+      mobileGlbUrl: string;
+      boundsWidth: number;
+      boundsDepth: number;
+      boundsHeight: number;
+      triangleCount: number;
+      fileSize: number;
+    } | null;
   } | null;
+  /**
+   * 66-E: stamped at load from the build flag (`beddingDrapeDeclared()`, see `mapEditorAssetUrls`). The renderer (`foldedAssetOf`) draws the
+   * folded model only for a stamped product, the same acceptance `dimsOf` applies, so the scene never shows what the engine does not model.
+   */
+  drapeEnabled?: boolean;
   /** CV2-09a1: the strict isCurrent && VALIDATED asset (never the legacy fallback above); null when none. */
   currentValidatedAsset?: NonNullable<EditorProduct['asset']> | null;
   assetVersions: { version: number; glbUrl: string | null; mobileGlbUrl?: string | null }[];
@@ -272,12 +289,20 @@ export function mapEditorAssetUrls(products: EditorProduct[]): EditorProduct[] {
   });
 }
 
-function mapEditorProductAsset(product: EditorProduct): EditorProduct {
+function mapEditorProductAsset(source: EditorProduct): EditorProduct {
+  const product = beddingDrapeDeclared() ? { ...source, drapeEnabled: true } : source;
   return (product.resolvedRecessDepth ?? 0) > 0
     ? product
     : {
         ...product,
-        asset: product.asset ? { ...product.asset, glbUrl: product.asset.mobileGlbUrl ?? product.asset.glbUrl } : null,
+        asset: product.asset
+          ? {
+              ...product.asset,
+              glbUrl: product.asset.mobileGlbUrl ?? product.asset.glbUrl,
+              // 66-E E2b: the folded model follows the same tier rule (`fold.mobileGlbUrl`, bounds within 2 mm of the primary).
+              ...(product.asset.fold ? { fold: { ...product.asset.fold, glbUrl: product.asset.fold.mobileGlbUrl || product.asset.fold.glbUrl } } : {}),
+            }
+          : null,
         assetVersions: product.assetVersions.map((asset) => ({
           ...asset,
           glbUrl: asset.mobileGlbUrl ?? asset.glbUrl,
@@ -316,11 +341,13 @@ function mapEditorProductAsset(product: EditorProduct): EditorProduct {
  * wall-family kind before the owner turns it on. `VITE_DECLARE_DESIGN_WALLS` is the override: `0` withdraws the declaration (rollback without a
  * revert), `1` or unset declares it. `design-openings-v1` stays undeclared; LV-8f-4 declares `design-wall-openings-v1` by default (`VITE_DECLARE_DESIGN_WALL_OPENINGS=0` withdraws it). Pure so both lists stay pinned by a test.
  */
-export const declaredSceneCapabilities = (declareDesignWalls: boolean, declareDesignOpenings = false, declareDesignWallOpenings = false): readonly SceneCapability[] => [
+export const declaredSceneCapabilities = (declareDesignWalls: boolean, declareDesignOpenings = false, declareDesignWallOpenings = false, declareBeddingDrape = false): readonly SceneCapability[] => [
   'custom-furniture-v1', 'custom-furniture-v2', 'modular-v1', 'modular-v2', 'recess-ceiling-v1', 'curtain-layers-v1', 'skirting-v1', 'material-color-v1', 'design-zones-v1',
   ...(declareDesignWalls ? (['design-walls-v1'] as const) : []),
   ...(declareDesignOpenings ? (['design-openings-v1'] as const) : []),
   ...(declareDesignWallOpenings ? (['design-wall-openings-v1'] as const) : []),
+  // 66-E E1: the two bedding keys only when this build ships the draped-bedding engine and editor (`VITE_DECLARE_BEDDING_DRAPE=1`). Nothing couples it to the API flag `BEDDING_DRAPE_ENABLED` at run time (the web learns no server flag): the two are deployed together, see docs/tasks/66-E-draped-bedding.md and .env.example.
+  ...(declareBeddingDrape ? (['bedding-fold-v1', 'bedding-drape-v1'] as const) : []),
 ];
 export const SUPPORTED_SCENE_CAPABILITIES: readonly SceneCapability[] = [
   ...declaredSceneCapabilities(
@@ -331,6 +358,7 @@ export const SUPPORTED_SCENE_CAPABILITIES: readonly SceneCapability[] = [
     // LV-8f-4: `design-wall-openings-v1` is declared by default (this build renders every designed wall opening: hole, frame, glass, plan, light), like the
     // walls key; safe while the API flag stays off. `VITE_DECLARE_DESIGN_WALL_OPENINGS=0` withdraws it (rollback without a revert).
     designWallOpeningsDeclared(),
+    beddingDrapeDeclared(),
   ),
   // M9-4 P1c: items the scan-to-editor matcher placed (`origin: 'MATCH'`) round-trip through the schema; the matcher UI is gated by its own flag.
   'match-origin-v1',

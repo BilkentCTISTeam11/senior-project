@@ -4469,6 +4469,13 @@
       "uneven": "Yüzey düz değil",
       "geometry": "Bu yüzey bu ürünü taşıyamaz",
       "no-support": "Bu noktada destek yok",
+      "fold-fit": "Bu yatağa uygun katlı boyut yok",
+      "fold-required": "Bu yorgan bu yatakta katlı gösterilmeli",
+      "drape-undersize": "Yorgan bu yatak için çok küçük",
+      "drape-offset": "Yorgan yatağın ayak ucuna oturmalı",
+      "drape-rotation": "Yorgan yatakla aynı yönde olmalı",
+      "drape-host": "Bu örtü yalnızca yatakta kullanılır",
+      "fold-invalid": "Bu ürün katlı gösterilemez",
       "bundleRefused": "Setteki bazı eşyalar yerleştirilemediği için set eklenemedi",
       "replaceRefused": "Yeni ürün bu yüzeye sığmıyor",
       "rotationRefused": "Bu açıda ürün yüzeyden taşar",
@@ -5586,7 +5593,18 @@
       "designLabel": "Tasarım geneli"
     },
     "bedding": {
-      "noSize": "Bu yatağa uyan boyutta bir ürün yok. Başka bir yatak ya da ürün seçin."
+      "noSize": "Bu yatağa uyan boyutta bir ürün yok. Başka bir yatak ya da ürün seçin.",
+      "tooLow": "Bu yatağa uygun boyut yok",
+      "folded": "Yorgan katlı gösterildi",
+      "foldToggle": "Katlı göster",
+      "topReplaced": "Üst örtü değiştirildi",
+      "sheetReplaced": "Çarşaf değiştirildi",
+      "slot": {
+        "pillow": "Yastık",
+        "sheet": "Çarşaf",
+        "top": "Üst örtü",
+        "throw": "Battaniye"
+      }
     },
     "match": {
       "readyOpenings_one": "Kapı ve pencereler için öneriler hazır ({{count}})",

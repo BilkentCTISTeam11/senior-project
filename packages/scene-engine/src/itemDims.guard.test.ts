@@ -79,7 +79,7 @@ const ALLOWED: [string, string, string, number?][] = [
   ["apps/web/src/editor/editor.store.ts", "out.push({ id: item.id, along, width: geometricSize(product).width, role: curtainLayerRole(product), name: product.name });", "the product is effective (`effectiveProduct`); a curtain's width for the legacy split (CV2-21c)"],
   ["apps/web/src/editor/three/PlacedItemMesh.tsx", "const panelBoxes = layerPlan ? openPanelBoxes(geometricSize(product).width, layerPlan.open) : null;", "Draggable's product is the effective one (`effectiveProduct` in PlacedItemMesh); a curtain's own width for its open touch boxes (CV2-21d)"],
   ["packages/scene-engine/src/geometricSize.ts", "export function geometricSize(product: ProductWithBounds): GeometricSize {", "definition"],
-  ["packages/scene-engine/src/itemDims.ts", "const dims = catalogue.get(item.productId);", "the resolver itself"],
+  ["packages/scene-engine/src/itemDims.ts", "const catalogued = catalogue.get(item.productId);", "the resolver itself"],
   ["packages/scene-engine/src/kitchenFromScan/index.ts", "const entry = ref ? catalog.templates.get(ref.productId) : undefined;", "template entry of a seed key (M9-1e-A staleness check); module sizes come from the revision payload, never from a product"],
   ["packages/scene-engine/src/kitchenFromScan/lineInfo.ts", "const entry = ref ? catalog.templates.get(ref.productId) : undefined;", "template entry of a seed key (M9-1e-A); module sizes come from the revision payload, never from a product"],
   ["packages/scene-engine/src/itemDims.ts", "...geometricSize(product),", "the resolver itself (CV2-16e0b): a stretched effective product keeps the default size on its other axes"],
@@ -97,6 +97,7 @@ const ALLOWED: [string, string, string, number?][] = [
   ["apps/web/src/editor/FloorPlanView.tsx", "const size = geometricSize(p);", "effective product"],
   ["apps/web/src/editor/SurfacePlacementUI.tsx", "return host ? s.products[host.productId]?.name : '';", "host name"],
   ["apps/web/src/editor/buildPlacedItem.ts", "const size = geometricSize(product);", "a new placement from a catalogue product (no item yet)"],
+  ["apps/web/src/editor/beddingSlots.ts", "removed.set(other.id, { kind, name: products[other.productId]?.name ?? other.productId });", "the replaced product's name for the notice (66-E E6b)"],
   ["apps/web/src/editor/capturedAccessibility.tsx", "return item ? s.products[item.productId]?.name : undefined;", "item name"],
   ["apps/web/src/editor/editor.store.ts", "const size = geometricSize(product);", "effective product (settle, mount, move, height, drop, duplicate, curtains) or a catalogue product for a new placement (add, bundle, replace)", 14],
   ["apps/web/src/editor/editor.store.ts", "? (geometricSize(hostProduct).depth + geometricSize(product).depth) / 2 + WALL_RELEASE_STEP", "effective products (standOnFloor)", 2],
@@ -368,5 +369,34 @@ describe('CV3-01a item size guard', () => {
     expect(hits('effectiveProduct(host, useEditorStore.getState().products[host.productId])')).toBe(0);
     expect(hits('effectiveProduct(item, products[item.productId]) ?? products[other.productId]')).toBe(1);
     expect(hits('fetchProductsBatch([item.productId])')).toBe(0); // an array literal, not a lookup
+  });
+});
+
+/**
+ * 66-E E2: `itemDims` trusts the type of its first argument to carry `fold` (optional, so a narrower object would compile and
+ * silently judge a folded guest on its draped dims). No caller may pass an object literal without `fold` (or a spread), and no
+ * source declares a `Pick<PlacedItem, ...>` with `'productId'`, `'config'` and `'params'` but without `'fold'`.
+ */
+function foldGaps(): string[] {
+  const gaps: string[] = [];
+  const LITERAL = /\bitemDims\(\s*\{([^}]*)\}/g;
+  const PICK = /Pick<PlacedItem,\s*([^>]*)>/g;
+  for (const root of ROOTS)
+    for (const path of sources(join(REPO, root))) {
+      const file = relative(REPO, path).split('\\').join('/');
+      const text = readFileSync(path, 'utf8');
+      for (const m of text.matchAll(LITERAL)) if (!/\bfold\b|\.\.\./.test(m[1]!)) gaps.push(`${file} | itemDims({${m[1]}})`);
+      for (const m of text.matchAll(PICK)) if (/'productId'/.test(m[1]!) && /'config'/.test(m[1]!) && /'params'/.test(m[1]!) && !/'fold'/.test(m[1]!)) gaps.push(`${file} | Pick<PlacedItem, ${m[1]!.trim()}>`);
+    }
+  return gaps.sort();
+}
+
+describe('66-E E2 itemDims fold guard', () => {
+  it('has no itemDims caller or item type that would ignore `fold`', () => {
+    expect(foldGaps()).toEqual([]);
+  });
+  it('the item argument type of itemDims names `fold`', () => {
+    const text = readFileSync(join(REPO, 'packages/scene-engine/src/itemDims.ts'), 'utf8');
+    expect(text).toMatch(/item: Pick<PlacedItem, 'productId' \| 'config' \| 'params' \| 'fold'>/);
   });
 });

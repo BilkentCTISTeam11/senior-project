@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { emptyScene, rectangularRoomPolygon, type PlacedItem, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { resupportGuests } from './ceilingCheck';
 import { relevelUnderZoneChange } from './designZoneEdit';
+import { beddingSpot, beddingStackCap } from './bedding';
 import { type ProductDims } from './validation';
 
 const room: RoomDocument = {
@@ -87,5 +88,30 @@ describe('relevelUnderZoneChange keeps the bedding layer lift (66-D)', () => {
     expect(yOf(out.scene, 'spread')).toBeCloseTo(0.15 + SEAT, 6);
     expect(yOf(out.scene, 'pillow')).toBeCloseTo(0.15 + SEAT + 0.012, 6);
     expect(yOf(out.scene, 'throw')).toBe(SEAT + 0.05); // the other bed did not move
+  });
+});
+
+describe('resupportGuests over a draped duvet on a low bed (66-E review: same cap as the editor)', () => {
+  const low = new Map<string, ProductDims>([
+    ['bed', { productId: 'bed', width: 1.65, depth: 2.04, height: 0.46, anchorType: 'FLOOR', categorySlug: 'yatak', softHostGuests: LEAVES, softHostSeatFraction: 0.45 }],
+    ['duvet', {
+      productId: 'duvet', width: 2.029, depth: 1.625, height: 0.226, anchorType: 'SURFACE', categorySlug: 'yorgan-nevresim',
+      drape: { version: 4, side: 0.202, foot: 0.167, down: 0.0966, refW: 1.6, refL: 2.0 },
+    }],
+    ['pillow', { productId: 'pillow', width: 0.7, depth: 0.5, height: 0.13, anchorType: 'SURFACE', categorySlug: 'yastik' }],
+  ]);
+  const seat = 0.9 * 0.46;
+  const host = { id: 'bed', productId: 'bed', variantId: null, assetVersion: 1, position: { x: 3, y: 0, z: 3 }, rotationY: 0, anchor: 'FLOOR', origin: 'MANUAL' } as PlacedItem;
+  const probe = { id: 'duvet', productId: 'duvet', variantId: null, assetVersion: 1, position: { x: 0, y: 0, z: 0 }, rotationY: 0, anchor: 'SURFACE', parentItemId: 'bed', origin: 'MANUAL' } as PlacedItem;
+  it('seats a pillow on the top of the draped duvet (seat + height - down), above the plain seat range, as the editor does', () => {
+    const spot = beddingSpot(host, low.get('bed')!, probe, low.get('duvet')!, room.floorPolygon)!;
+    const duvet = { ...probe, position: spot.position, rotationY: spot.rotationY };
+    const pillow = { ...duvet, id: 'pillow', productId: 'pillow', position: { x: spot.position.x, y: 0.9, z: spot.position.z } } as PlacedItem;
+    const s = scene([host, duvet, pillow]);
+    const out = resupportGuests(room, s, low);
+    const top = seat - 0.0966 + 0.226;
+    expect(top).toBeGreaterThan(0.95 * 0.46); // above the seat range: the allowance is what admits it
+    expect(yOf(out, 'pillow')).toBeCloseTo(top, 6);
+    expect(beddingStackCap({ range: { max: 0.95 * 0.46 } }, [{ item: duvet, dims: low.get('duvet')! }])).toBeCloseTo(0.95 * 0.46 + 0.25, 12);
   });
 });

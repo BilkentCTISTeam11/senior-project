@@ -286,6 +286,14 @@ export class SharingService {
         uses: async () => needs.has('design-wall-openings-v1'),
         message: 'This design uses designed wall openings, which are not available yet.',
       },
+      // 66-E E1: a folded guest does not spread into other accounts while draped bedding is off; a draped guest copies like any bedding
+      // (it renders flat while the flag is off), so `bedding-drape-v1` is never refused (the capability only guards stale clients on write).
+      'bedding-fold-v1': {
+        flag: this.config.get('BEDDING_DRAPE_ENABLED'),
+        uses: async () => needs.has('bedding-fold-v1'),
+        message: 'This design uses folded bedding, which is not available yet.',
+      },
+      'bedding-drape-v1': { flag: this.config.get('BEDDING_DRAPE_ENABLED'), uses: async () => false, message: 'This design uses draped bedding, which is not available yet.' },
       // M9-4 P1c: items the scan-to-editor matcher placed do not spread into other accounts while the matcher is off.
       'match-origin-v1': {
         flag: this.config.get('ROOM_MATCH_ENABLED'),

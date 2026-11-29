@@ -3,13 +3,28 @@ import { footprintCorners, placedItemRotationY } from './geometry';
 import { isRecessGuest, recessGeometry, RECESS_MARGIN } from './recessPlacement';
 import { SURFACE_OVERHANG, surfaceSupport, type SurfaceSupport } from './surfaceSupport';
 import type { ProductDims } from './validation';
-import { footprintOf } from './validation';
+import { footprintOf, supportFootprintOf } from './validation';
+import { drapeDownOf, drapeOf, type DrapeMeta } from './drape';
+import { foldedFits, headOffsetOf } from './beddingState';
 import { itemDims } from './itemDims';
 import { hostCarriesGuest, softSeatFraction, softSeatSupport } from './softHost';
 
-/** Single base-height policy: the guest rests on the top, or `depth` below it for a recessed guest (CV2-09a2). */
-export function surfaceGuestBase(topY: number, depth = 0): number {
-  return topY - depth;
+/**
+ * Base-height policy of every other guest (66-E E2): `topY - down` for a draped guest (its rest plane lands on the top), else
+ * `topY`. `guestDims` is the item's own dims (`itemDims`, so a folded item has no drape) and `item.fold` is also honoured.
+ */
+export function guestBaseY(topY: number, guestDims: { drape?: DrapeMeta | null } | null | undefined, item: Pick<PlacedItem, 'fold'>): number {
+  return topY - drapeDownOf(item, guestDims);
+}
+
+/** The y of a guest's rest plane: its position y plus `down` (0 for a folded or non-drape guest). */
+export function restPlaneY(item: Pick<PlacedItem, 'fold' | 'position'>, dims: { drape?: DrapeMeta | null } | null | undefined): number {
+  return item.position.y + drapeDownOf(item, dims);
+}
+
+/** The footprint a SURFACE guest occupies on its host (`supportFootprintOf`; the guest is a surface guest by construction here). */
+export function surfaceGuestFootprintOf(guest: PlacedItem, dims: ProductDims, polygon: readonly Vec2[]) {
+  return supportFootprintOf(guest.anchor === 'SURFACE' ? guest : { ...guest, anchor: 'SURFACE' }, dims, polygon);
 }
 
 export function itemSurfaceSupport(
@@ -19,17 +34,47 @@ export function itemSurfaceSupport(
   guestDims: ProductDims,
   polygon: readonly Vec2[],
 ): SurfaceSupport {
+  const drape = drapeOf(guestDims);
+  if (drape) return drapedSurfaceSupport(host, hostDims, guest, guestDims, polygon, { down: drape.down, headOffset: headOffsetOf(guestDims) });
+  if (guest.fold === true && guestDims.fold) {
+    // 66-E E3: a folded guest (its dims are the folded bounds, no drape) needs a bed or cot too; the folded model not fitting is `fold-fit`.
+    const seat = softSeatFraction(hostDims, host.anchor, guestDims, { down: 0 });
+    if (seat === null) return { supported: false, reason: 'drape-host' };
+    const result = softSeatSupport(footprintOf(host, hostDims, polygon), host.position.y, hostDims.height, seat, surfaceGuestFootprintOf(guest, guestDims, polygon));
+    return !result.supported && result.reason === 'footprint' ? { supported: false, reason: 'fold-fit' } : result;
+  }
   // Task 63: a host that carries only through the soft-host list (cushions on a sofa) offers the seat plane.
   const fraction = hostCarriesGuest(hostDims, guestDims) ? null : softSeatFraction(hostDims, host.anchor, guestDims);
   if (fraction !== null)
-    return softSeatSupport(footprintOf(host, hostDims, polygon), host.position.y, hostDims.height, fraction, footprintOf(guest, guestDims, polygon));
+    return softSeatSupport(footprintOf(host, hostDims, polygon), host.position.y, hostDims.height, fraction, surfaceGuestFootprintOf(guest, guestDims, polygon));
   return surfaceSupport(
     footprintOf(host, hostDims, polygon),
     host.position.y,
     hostDims.height,
     hostDims.heightMap,
-    footprintOf(guest, guestDims, polygon),
+    surfaceGuestFootprintOf(guest, guestDims, polygon),
   );
+}
+
+/**
+ * 66-E E3: the support of a draped guest (dims with `drape`): only a bed or cot listing its category carries it (`drape-host`
+ * otherwise), at the seat plane. A footprint overflow, a hem that would touch the floor or a cover far smaller than the bed is
+ * `fold-required` when the folded model fits the host and `fold-fit` (`drape-undersize` for the undersize case) when it does not.
+ */
+function drapedSurfaceSupport(
+  host: PlacedItem,
+  hostDims: ProductDims,
+  guest: PlacedItem,
+  guestDims: ProductDims,
+  polygon: readonly Vec2[],
+  drape: { down: number; headOffset: number },
+): SurfaceSupport {
+  const fraction = softSeatFraction(hostDims, host.anchor, guestDims, drape);
+  if (fraction === null) return { supported: false, reason: 'drape-host' };
+  const result = softSeatSupport(footprintOf(host, hostDims, polygon), host.position.y, hostDims.height, fraction, surfaceGuestFootprintOf(guest, guestDims, polygon), drape);
+  if (result.supported || !(result.reason === 'footprint' || result.reason === 'fold-required' || result.reason === 'drape-undersize')) return result;
+  if (foldedFits(hostDims, guestDims)) return { supported: false, reason: 'fold-required' };
+  return { supported: false, reason: result.reason === 'drape-undersize' ? 'drape-undersize' : 'fold-fit' };
 }
 
 /** Rigid world-space carry. Does not mutate either scene or derive a second history entry. */
@@ -92,7 +137,7 @@ export function surfaceSpot(
     }
     const result = itemSurfaceSupport(host, hostDims, probe, guestDims, polygon);
     return result.supported
-      ? { hostId: host.id, position: { x, y: surfaceGuestBase(result.topY), z }, rotationY }
+      ? { hostId: host.id, position: { x, y: guestBaseY(result.topY, guestDims, guest), z }, rotationY }
       : null;
   };
   const centre = check(host.position.x, host.position.z);
@@ -122,9 +167,14 @@ export function clampSurfaceGuest(
   const theta = placedItemRotationY(host, polygon),
     c = Math.cos(theta),
     s = Math.sin(theta);
-  const dx = guest.position.x - host.position.x,
-    dz = guest.position.z - host.position.z;
-  const local = footprintCorners({ ...footprintOf(guest, guestDims, polygon), cx: 0, cz: 0 }).map(
+  // 66-E E2: a draped guest is clamped by its support footprint; (ox, oz) is the support centre's offset from the item position
+  // (0 for every other guest), so the result converts back with +foot/2 along the item's +Z.
+  const support = surfaceGuestFootprintOf(guest, guestDims, polygon);
+  const ox = support.cx - guest.position.x,
+    oz = support.cz - guest.position.z;
+  const dx = support.cx - host.position.x,
+    dz = support.cz - host.position.z;
+  const local = footprintCorners({ ...support, cx: 0, cz: 0 }).map(
     ([x, z]) => [x * c - z * s, x * s + z * c],
   );
   const rx = Math.max(...local.map(([x]) => Math.abs(x!))),
@@ -139,8 +189,8 @@ export function clampSurfaceGuest(
     ...guest,
     position: {
       ...guest.position,
-      x: host.position.x + x * c + z * s,
-      z: host.position.z - x * s + z * c,
+      x: host.position.x + x * c + z * s - ox,
+      z: host.position.z - x * s + z * c - oz,
     },
   };
 }

@@ -22,7 +22,7 @@ const run = KitchenRunSchema.parse({ id: 'r1', kind: 'BASE', wall: { wallId: 'w-
 
 describe('MOD-1a scene capabilities', () => {
   it('modular-v1 is appended after the CV3 keys', () => {
-    expect(SCENE_CAPABILITIES).toEqual(['custom-furniture-v1', 'custom-furniture-v2', 'modular-v1', 'modular-v2', 'recess-ceiling-v1', 'item-params-v1', 'item-host-v1', 'curtain-layers-v1', 'skirting-v1', 'material-color-v1', 'design-zones-v1', 'design-walls-v1', 'design-openings-v1', 'design-wall-openings-v1', 'match-origin-v1']);
+    expect(SCENE_CAPABILITIES).toEqual(['custom-furniture-v1', 'custom-furniture-v2', 'modular-v1', 'modular-v2', 'recess-ceiling-v1', 'item-params-v1', 'item-host-v1', 'curtain-layers-v1', 'skirting-v1', 'material-color-v1', 'design-zones-v1', 'design-walls-v1', 'design-openings-v1', 'design-wall-openings-v1', 'match-origin-v1', 'bedding-fold-v1', 'bedding-drape-v1']);
   });
 
   it('every capability has a flag', () => {
@@ -37,6 +37,8 @@ describe('MOD-1a scene capabilities', () => {
     expect(SCENE_CAPABILITY_FLAGS['item-host-v1']).toBe('ITEM_PARAMS_ENABLED');
     expect(SCENE_CAPABILITY_FLAGS['curtain-layers-v1']).toBe('CURTAIN_LAYERS_ENABLED');
     expect(SCENE_CAPABILITY_FLAGS['match-origin-v1']).toBe('ROOM_MATCH_ENABLED');
+    expect(SCENE_CAPABILITY_FLAGS['bedding-fold-v1']).toBe('BEDDING_DRAPE_ENABLED');
+    expect(SCENE_CAPABILITY_FLAGS['bedding-drape-v1']).toBe('BEDDING_DRAPE_ENABLED');
   });
 
   it('M9-4 P1c: an item with origin MATCH needs match-origin-v1 (last in order); MANUAL and AI need nothing', () => {
@@ -88,6 +90,34 @@ describe('MOD-1a scene capabilities', () => {
   });
 });
 
+describe('66-E E1 bedding fold and drape', () => {
+  const scene = { ...emptyScene('room'), items: [{ ...item, id: 'duvet' }, { ...item, id: 'other' }] };
+
+  it('bedding-fold-v1 is required when any item has fold, true or false', () => {
+    expect(requiredSceneCapabilities(scene)).toEqual([]);
+    expect(requiredSceneCapabilities({ ...scene, items: [{ ...item, fold: true }] })).toEqual(['bedding-fold-v1']);
+    expect(requiredSceneCapabilities({ ...scene, items: [{ ...item, fold: false }] })).toEqual(['bedding-fold-v1']);
+  });
+
+  it('bedding-drape-v1 is required only for the item ids the caller passes (default empty keeps every caller unchanged)', () => {
+    expect(requiredSceneCapabilities(scene, new Set(), new Set())).toEqual([]);
+    expect(requiredSceneCapabilities(scene, new Set(), new Set(['absent']))).toEqual([]);
+    expect(requiredSceneCapabilities(scene, new Set(), new Set(['duvet']))).toEqual(['bedding-drape-v1']);
+    expect(requiredSceneCapabilities(scene, new Set(['other']), new Set(['duvet']))).toEqual(['recess-ceiling-v1', 'bedding-drape-v1']);
+  });
+
+  it('a folded draped guest needs both keys, in SCENE_CAPABILITIES order', () => {
+    const folded = { ...scene, items: [{ ...item, id: 'duvet', fold: true }] };
+    expect(requiredSceneCapabilities(folded, new Set(), new Set(['duvet']))).toEqual(['bedding-fold-v1', 'bedding-drape-v1']);
+  });
+
+  it('PlacedItemSchema keeps fold and an absent fold stays absent', () => {
+    expect(PlacedItemSchema.parse({ ...item, fold: true }).fold).toBe(true);
+    expect('fold' in PlacedItemSchema.parse(item)).toBe(false);
+    expect(PlacedItemSchema.safeParse({ ...item, fold: 'yes' }).success).toBe(false);
+  });
+});
+
 describe('CV2-16e0a item params and host', () => {
   const scene = emptyScene('room');
   const host = { kind: 'RAIL', railId: 'rail-1' } as const;
@@ -123,7 +153,7 @@ describe('CV2-25a1 skirting presets', () => {
   const wall = { wallIndex: 0, at: [0, 0] as [number, number], enabled: false };
 
   it('is gated by SKIRTING_ENABLED and precedes material-color-v1', () => {
-    expect(SCENE_CAPABILITIES.at(-7)).toBe('skirting-v1');
+    expect(SCENE_CAPABILITIES.at(-9)).toBe('skirting-v1');
     expect(SCENE_CAPABILITY_FLAGS['skirting-v1']).toBe('SKIRTING_ENABLED');
   });
 
@@ -156,7 +186,7 @@ describe('LV-8 ADR-1 1a material-color-v1', () => {
   const colour = { key: 'wall/paint-white', colorHex: '#aabbcc' };
 
   it('is gated by MATERIAL_COLOR_ENABLED and precedes the design-layer keys', () => {
-    expect(SCENE_CAPABILITIES.at(-6)).toBe('material-color-v1');
+    expect(SCENE_CAPABILITIES.at(-8)).toBe('material-color-v1');
     expect(SCENE_CAPABILITY_FLAGS['material-color-v1']).toBe('MATERIAL_COLOR_ENABLED');
   });
 

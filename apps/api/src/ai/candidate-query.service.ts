@@ -303,6 +303,8 @@ export class CandidateQueryService {
     // A door/window product only ever answers a slot that names its opening, and vice versa.
     if ((p.opening !== null) !== (opening !== undefined)) return unusable;
 
+    // 66-E: no `drapeEnabled`, so these are the flat dims. The AI path (existing-suggestions and fresh candidates) validates a scene that
+    // may hold a draped or folded duvet with flat dims on both the baseline and the candidate side, so the two issue sets stay consistent.
     const dims = productDimsOf({ ...p, asset: current, currentValidatedAsset: current });
     if (!fitsRoomAndMax(dims, room, slot.maxDims)) return { reject: 'fit' };
     if (!opening && !plausibleForCategory(slot.category, dims)) return unusable;

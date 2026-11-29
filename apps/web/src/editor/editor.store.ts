@@ -1,6 +1,8 @@
-import { beddingFitMode, beddingLayerOf, beddingSpot, capturedYawToGlbFront, type CeilingExposure } from '@keyif/scene-engine';
+import { beddingFitMode, beddingLayerOf, beddingSpot, beddingStateOf, drapeOf, foldedFits, DRAPE_SURFACE_REASONS, capturedYawToGlbFront, type CeilingExposure } from '@keyif/scene-engine';
 import { layeredGuestBase, reseatBeddingLayers } from './beddingLayers';
-import { asProduct, BEDDING_NO_SIZE, chosenProductOf, clearFamilyMembers, beddingOnTopSpot, isFamilyCached, pickBeddingMember } from './beddingFit';
+import { asPicked, BEDDING_NO_SIZE, chosenProductOf, clearFamilyMembers, beddingOnTopSpot, isDerivedBeddingGuest, isFamilyCached, pickBeddingMember, snapDerivedGuest } from './beddingFit';
+import { beddingDrapeDeclared } from './beddingDrapeGate';
+import { replaceExclusiveSlots, type SlotReplacement } from './beddingSlots';
 import { surfaceCameraTarget } from './surfaceCamera';
 import { create } from 'zustand';
 import { useAiPanelStore } from './ai-panel/ai-panel.store';
@@ -744,7 +746,8 @@ export interface EditorState extends KitchenSlice {
   /** Every mutation goes through commit(): pushes undo history, marks dirty, re-validates. */
   commit: (
     mutate: (scene: SceneDocument) => SceneDocument,
-    options?: { transient?: boolean },
+    /** `noSlotReplace` (66-E E6b): the caller validated exactly this scene (AI apply), so no exclusive bedding slot is replaced behind its back. */
+    options?: { transient?: boolean; noSlotReplace?: boolean },
   ) => void;
   /**
    * `options.fallbackMembers` (CV2-04g S2b): the other members of the product's family (loaded by the caller). A recessed
@@ -766,6 +769,13 @@ export interface EditorState extends KitchenSlice {
    * re-levelled for the new dimensions. A product that does not allow the item's current anchor is
    * ignored (CV2-07b D8). */
   replaceItem: (itemId: string, product: EditorProduct) => PlacementResult;
+  /**
+   * 66-E E6a: switches a layer-0 draped-bedding guest (a product with drape and fold metadata) between draped and folded in ONE undo
+   * step: `fold` is set or cleared, the spot of the new state is derived again and the guest and the upper layers are re-seated. A
+   * refusal (`editor.surface.fold-fit`, `fold-required`, `fold-invalid`) changes nothing; a guest without fold metadata, or already in
+   * the target state, is a no-op (ok). A forced fold is NOT remembered across a bed replace or a reload: the state is re-resolved there.
+   */
+  setBeddingFold: (guestId: string, folded: boolean) => PlacementResult;
   /**
    * Task 58-A: copies a placed item (product, variant, pose, mount, its `lighting.fixtures` entry) to the nearest free
    * spot (`findDuplicatePlacement`) in ONE undo step and selects the copy. Guests, captured links and the shared
@@ -1486,7 +1496,7 @@ export function dimsOf(products: Record<string, EditorProduct>): Map<string, Pro
   const cached = dimsCache.get(products);
   if (cached) return cached;
   const m = new Map<string, ProductDims>();
-  for (const p of Object.values(products)) m.set(p.id, productDimsOf(p));
+  for (const p of Object.values(products)) m.set(p.id, productDimsOf({ ...p, drapeEnabled: beddingDrapeDeclared() }));
   dimsCache.set(products, m);
   return m;
 }
@@ -2810,6 +2820,8 @@ export interface SurfaceCandidate extends SurfaceSpot {
   /** 66-D: the member of the guest's size family picked for this host (absent: the chosen product itself). */
   productId?: string;
   assetVersion?: number;
+  /** 66-E: whether the picked member is shown folded (set with `productId`; absent for any other candidate). */
+  fold?: boolean;
 }
 
 const planesCache = new WeakMap<readonly SurfaceCandidate[], readonly SurfaceSpot[]>();
@@ -2858,19 +2870,21 @@ function supportGuestDetailed(
   room: RoomDocument,
   items: readonly PlacedItem[],
   products: Record<string, EditorProduct>,
-  guest: PlacedItem,
+  guestIn: PlacedItem,
   clamp = false,
 ): Supported {
   const refused: Supported = { ok: false, reason: null };
-  if (items.filter((i) => i.id === guest.id).length > 1) return refused;
-  const proposedItems = items.some((i) => i.id === guest.id)
-    ? items.map((i) => (i.id === guest.id ? guest : i))
-    : [...items, guest];
-  const host = surfaceHostOf(guest, surfaceItemIndex({ items: proposedItems }));
+  if (items.filter((i) => i.id === guestIn.id).length > 1) return refused;
+  const proposedItems = items.some((i) => i.id === guestIn.id)
+    ? items.map((i) => (i.id === guestIn.id ? guestIn : i))
+    : [...items, guestIn];
+  const host = surfaceHostOf(guestIn, surfaceItemIndex({ items: proposedItems }));
   const dims = dimsOf(products),
     hd = host && itemDims(host, dims),
-    gd = itemDims(guest, dims);
+    gd = itemDims(guestIn, dims);
   if (!host || !hd || !gd) return refused;
+  // 66-E E3: a draped or folded duvet or bedspread has one position (its spot, the host's rotation): a drag, a rotation or a drop snaps to it.
+  const guest = snapDerivedGuest(host, hd, guestIn, gd, room.floorPolygon);
   if (isRecessGuest(gd)) {
     const rootGeometry = recessRootGeometryMapOf(products);
     const proposed = clamp
@@ -2894,7 +2908,9 @@ function supportGuestDetailed(
   // 66-D: an upper bedding layer rests on the lower layers under it (the seat plane for every other guest).
   return result.supported
     ? { ok: true, item: { ...proposed, position: { ...proposed.position, y: layeredGuestBase(result, proposed, gd, proposedItems, host.id, dims, room.floorPolygon) } } }
-    : refused;
+    : DRAPE_SURFACE_REASONS.has(result.reason)
+      ? { ok: false, reason: 'editor.surface.' + result.reason } // 66-E: the draped-bedding reasons say why
+      : refused;
 }
 function supportGuest(
   room: RoomDocument,
@@ -3075,7 +3091,7 @@ function candidates(
     if (chosen) {
       const picked = pickBeddingMember(hd, chosen, products);
       if (!picked.ok) return [];
-      member = asProduct(guest, picked.product);
+      member = asPicked(guest, picked);
       memberDims = itemDims(member, dims);
       if (!memberDims) return [];
     }
@@ -3097,7 +3113,7 @@ function candidates(
           room.floorPolygon,
           preserveRotation ? guest.rotationY : undefined,
         ));
-    return spot ? [member === guest ? spot : { ...spot, productId: member.productId, assetVersion: member.assetVersion }] : [];
+    return spot ? [member === guest ? spot : { ...spot, productId: member.productId, assetVersion: member.assetVersion, fold: member.fold === true }] : [];
   });
 }
 
@@ -3323,9 +3339,12 @@ function sameSurfacePlacement(a: PlacedItem, b: PlacedItem) {
   );
 }
 function spotGuest(guest: PlacedItem, spot: SurfaceCandidate): PlacedItem {
-  const { wallIndex: _wall, ...rest } = guest;
+  const { wallIndex: _wall, fold: _fold, ...rest } = guest;
+  // 66-E: the picked state (`fold`) follows the spot; a candidate without one keeps the guest's own.
+  const fold = spot.fold !== undefined ? spot.fold : guest.fold === true;
   return {
     ...rest,
+    ...(fold ? { fold: true } : {}),
     // 66-D: the member of the size family picked for this host.
     ...(spot.productId !== undefined && spot.productId !== guest.productId
       ? { productId: spot.productId, assetVersion: spot.assetVersion ?? guest.assetVersion, variantId: null }
@@ -3433,13 +3452,15 @@ function placeOnCarrier(entry: PendingPlacement, product: EditorProduct, carrier
   // An open host pick (or its tray link) is cancelled first: this placement replaces it.
   if (store.surfacePick || store.pendingPick) store.cancelSurfacePick();
   const before = useEditorStore.getState().scene;
+  const seqBefore = useEditorStore.getState().placementNoticeSeq;
   // Owner decision 2026-11-15: a candidate of THIS surface entry on the MATCH host that replaced the carrier is a matcher placement (the server
   // earns it from the run); anything else is the user's own (MANUAL, counted).
   const guest: PlacedItem = { ...plan.guest, origin: carrierGuestOrigin(scene, carrier, product.id) };
   useEditorStore.getState().commit((s) => ({ ...s, items: [...s.items, guest] }));
   // A refused commit keeps its own notice (a run lock) and the chip.
   if (useEditorStore.getState().scene === before) return { ok: false, reason: RUN_LOCKED };
-  useEditorStore.setState({ ...selectionPatch({ item: guest.id }), placementNotice: null });
+  // 66-E: the commit's own notice ("shown folded", a replaced top) stays.
+  useEditorStore.setState({ ...selectionPatch({ item: guest.id }), ...(useEditorStore.getState().placementNoticeSeq === seqBefore ? { placementNotice: null } : {}) });
   finishPendingChip(entry.id);
   return { ok: true, state: 'placed' };
 }
@@ -3479,6 +3500,59 @@ function respotBeddingGuest(
     : beddingSpot(host, hostDims, guest, guestDims, room.floorPolygon);
   return spot ? { ...guest, position: spot.position, rotationY: spot.rotationY } : guest;
 }
+
+/**
+ * 66-E E6a: the pure core of `setBeddingFold`: the scene with `guestId` shown folded or draped, or the reason it cannot be.
+ * `value === scene` (the same object) is the no-op: no fold metadata, not a layer-0 guest on a surface, or already in that state.
+ */
+export function computeBeddingFold(
+  roomFacts: RoomDocument,
+  scene: SceneDocument,
+  products: Record<string, EditorProduct>,
+  guestId: string,
+  folded: boolean,
+): PlacementResult<SceneDocument> {
+  const noop: PlacementResult<SceneDocument> = { ok: true, value: scene };
+  const guest = scene.items.find((i) => i.id === guestId);
+  if (!guest || guest.anchor !== 'SURFACE' || !guest.parentItemId) return noop;
+  const room = effectiveRoom(roomFacts, scene);
+  const dims = dimsOf(products);
+  // The guest's own (unfolded) dims carry the drape and the fold metadata whichever state it is in now.
+  const plain = itemDims({ ...guest, fold: undefined }, dims);
+  if (!plain || !plain.fold) return noop;
+  if (guest.fold === true === folded) return noop;
+  const host = scene.items.find((i) => i.id === guest.parentItemId);
+  const hostDims = host && itemDims(host, dims);
+  if (!host || !hostDims) return noop;
+  if (drapeOf(plain) === null || beddingLayerOf(plain.categorySlug) !== 0) return { ok: false, reason: 'editor.surface.fold-invalid' };
+  if (folded ? !foldedFits(hostDims, plain) : beddingStateOf(hostDims, plain) !== 'draped') {
+    // Draping is refused with `fold-required` when the folded model fits (the cover is too short for this bed), else nothing fits.
+    return { ok: false, reason: !folded && foldedFits(hostDims, plain) ? 'editor.surface.fold-required' : 'editor.surface.fold-fit' };
+  }
+  const { fold: _fold, ...rest } = guest;
+  const next: PlacedItem = folded ? { ...rest, fold: true } : rest;
+  const nextDims = itemDims(next, dims);
+  const spot = nextDims && beddingSpot(host, hostDims, next, nextDims, room.floorPolygon);
+  if (!spot) return { ok: false, reason: 'editor.surface.fold-fit' };
+  const supported = supportGuestDetailed(room, scene.items, products, { ...next, position: spot.position, rotationY: spot.rotationY });
+  if (!supported.ok) return { ok: false, reason: supported.reason ?? 'editor.surface.fold-fit' };
+  const items = scene.items.map((i) => (i.id === guestId ? supported.item : i));
+  return { ok: true, value: { ...scene, items: [...reseatBeddingLayers(items, dims, room.floorPolygon, new Set([host.id]))] } };
+}
+
+/** Notices that describe the scene as it was before an undo/redo: the family-swap ones and the bedding replaced/folded ones. */
+function clearedByHistory(notice: string | null): boolean {
+  return !!notice && (notice.startsWith('editor.family.') || notice === 'editor.bedding.topReplaced' || notice === 'editor.bedding.sheetReplaced' || notice === 'editor.bedding.folded');
+}
+
+/** Whether `after` holds a folded guest that was not folded (or not there) in `before`. */
+function newlyFolded(before: SceneDocument, after: SceneDocument): boolean {
+  const was = new Set(before.items.filter((i) => i.fold === true).map((i) => i.id));
+  return after.items.some((i) => i.fold === true && !was.has(i.id));
+}
+
+/** Set by `setBeddingFold` and `duplicateItem` around their commit: a state the user chose (or copied) is not announced as "set automatically". */
+let explicitFold = false;
 
 /** `computeReplacement`'s answer: the scene, and (66-D) the size-family members the swapped bedding guests now use, for the product cache. */
 export type ReplacementResult = { ok: true; value: SceneDocument; products?: EditorProduct[] } | Extract<PlacementResult<SceneDocument>, { ok: false }>;
@@ -3616,13 +3690,12 @@ export function computeReplacement(
     if (hostItem && beddingFitMode(product.categorySlug)) {
       const hostDims = itemDims(hostItem, dimsOf(updatedProducts));
       const sameFamily = Boolean(product.familyId) && product.familyId === current?.familyId;
-      if (hostDims && !sameFamily) {
-        const picked = pickBeddingMember(hostDims, product, updatedProducts);
+      if (hostDims) {
+        // 66-E: inside one family the member is kept and only its state (draped or folded) is resolved.
+        const picked = pickBeddingMember(hostDims, product, updatedProducts, { only: sameFamily });
         if (!picked.ok) return { ok: false, reason: picked.reason };
-        if (picked.product.id !== product.id) {
-          next = asProduct(next, picked.product);
-          swappedMembers.set(picked.product.id, picked.product);
-        }
+        next = asPicked(next, picked);
+        if (picked.product.id !== product.id) swappedMembers.set(picked.product.id, picked.product);
       }
       next = respotBeddingGuest(room, hostItem, next, item, updatedProducts, scene.items);
     }
@@ -3650,10 +3723,8 @@ export function computeReplacement(
     if (memberOf && hostDims) {
       const picked = pickBeddingMember(hostDims, memberOf, updatedProducts);
       if (!picked.ok) return { ok: false, reason: picked.reason };
-      if (picked.product.id !== memberOf.id) {
-        moved = asProduct(guest, picked.product);
-        swappedMembers.set(picked.product.id, picked.product);
-      }
+      moved = asPicked(guest, picked);
+      if (picked.product.id !== memberOf.id) swappedMembers.set(picked.product.id, picked.product);
       // Always at the category spot of the new bed: the foot-edge and head-zone contract is relative to its bbox.
       moved = respotBeddingGuest(room, next, moved, guest, updatedProducts, items, true);
     }
@@ -4073,14 +4144,16 @@ const state: EditorState = {
         if (pick.preview !== null || pick.reason !== picked.reason || pick.hint !== null) set({ surfacePick: { ...pick, index, preview: null, reason: picked.reason, hint: null } });
         return;
       }
-      base = asProduct(pick.guest, picked.product);
+      base = asPicked(pick.guest, picked);
     }
-    const guest = spotGuest(base, {
+    const spotted = spotGuest(base, {
       hostId: hit.host.id,
       position: hit.position,
       rotationY: placedItemRotationY(hit.host, room.floorPolygon),
     });
-    const guestDims = itemDims(guest, dims)!;
+    const guestDims = itemDims(spotted, dims)!;
+    // 66-E E3: a draped or folded duvet or bedspread previews at its spot, whatever the tapped point.
+    const guest = hitDims ? snapDerivedGuest(hit.host, hitDims, spotted, guestDims, room.floorPolygon) : spotted;
     if (isRecessGuest(guestDims)) {
       // Recessed guest: the shared query decides (margin, clearance, pairs, cap) and gives the derived base.
       const placement = recessPlacement(
@@ -4123,6 +4196,7 @@ const state: EditorState = {
     }
     const supported = result.item;
     const before = get().scene;
+    const seqBefore = get().placementNoticeSeq;
     get().commit((s) => ({
       ...s,
       items: reseatGuestHosts(
@@ -4140,7 +4214,8 @@ const state: EditorState = {
     set((s) => ({
       surfacePick: null,
       ...selectionPatch({ item: guest.id }),
-      placementNotice: null,
+      // 66-E: the commit's own notice ("shown folded", a replaced top) stays; a stale refusal reason of the pick goes.
+      ...(s.placementNoticeSeq === seqBefore ? { placementNotice: null } : {}),
       ...(link?.guestId === guest.id
         ? { pendingPlacements: s.pendingPlacements.filter((e) => e.id !== link.entryId), pendingPick: null }
         : {}),
@@ -4352,7 +4427,8 @@ const state: EditorState = {
       return { ok: false, reason: 'editor.ai.blocked' };
     set({ aiPhase: 'idle', aiPreview: null, aiPreviewValidation: null, selectedId: null });
     // ONE commit: one `past` entry, so one undo() restores the previous scene exactly.
-    get().commit(() => merged);
+    // `noSlotReplace`: the validated scene is the committed scene (the user's existing duvet or sheet is never removed behind the validation).
+    get().commit(() => merged, { noSlotReplace: true });
     // New and moved items are the AI items that are not the very same object as before. AI-20b (architect review 6): an existing
     // item changed by an approved suggestion is not an applied item (suggestions are counted on their own).
     const previous = new Map(scene.items.map((item) => [item.id, item]));
@@ -4987,7 +5063,7 @@ const state: EditorState = {
     const picked = pickBeddingMember(hostDims, product, updatedProducts);
     if (!picked.ok) return { ok: false, reason: picked.reason };
     const placedProduct = picked.product;
-    const guest = asProduct(chosen, placedProduct);
+    const guest = asPicked(chosen, picked);
     const guestDims = guest === chosen ? chosenDims : itemDims(guest, dims);
     if (!guestDims) return { ok: false, reason: 'editor.guests.notAccepted' };
     const recessed = isRecessGuest(guestDims);
@@ -5012,6 +5088,24 @@ const state: EditorState = {
     if (get().scene === before) return { ok: false, reason: get().placementNotice ?? 'editor.guests.noSpot' };
     set({ guestMarkId: guest.id, hoveredItemId: null });
     return { ok: true, value: guest.id };
+  },
+  setBeddingFold: (guestId, folded) => {
+    const { room, scene, products } = get();
+    if (!room || !scene) return { ok: false, reason: 'editor.surface.replaceRefused' };
+    const result = computeBeddingFold(room, scene, products, guestId, folded);
+    if (!result.ok) {
+      set({ placementNotice: result.reason, placementNoticeSeq: get().placementNoticeSeq + 1 });
+      return result;
+    }
+    if (result.value === scene) return { ok: true, value: undefined };
+    explicitFold = true;
+    try {
+      get().commit(() => result.value);
+    } finally {
+      explicitFold = false;
+    }
+    // A refused commit (a run lock) changes nothing.
+    return get().scene === scene ? { ok: false, reason: get().placementNotice ?? 'editor.surface.replaceRefused' } : { ok: true, value: undefined };
   },
   setToolbarPosition: (toolbarPosition) => set({ toolbarPosition }),
   requestCamera: (kind) =>
@@ -5129,8 +5223,16 @@ const state: EditorState = {
     if (!options?.transient && get().runSteps) get().flushRunSteps();
     const { scene, room, products, past, dragging, templates } = get();
     if (!scene || !room) return;
-    const mutated = mutate(scene);
-    if (mutated === scene) return;
+    const mutatedRaw = mutate(scene);
+    if (mutatedRaw === scene) return;
+    // 66-E E6b: a new or swapped duvet, bedspread or sheet replaces the one in its slot in this same commit (one undo entry).
+    // Flag off: nothing is built or evaluated (the gate is checked before the arguments exist).
+    const slotReplacement: SlotReplacement | null =
+      options?.transient || options?.noSlotReplace || !beddingDrapeDeclared()
+        ? null
+        : replaceExclusiveSlots(scene.items, mutatedRaw.items, dimsOf(products), products, effectiveRoom(room, mutatedRaw).floorPolygon);
+    // The replaced guests leave like a delete: lighting entries and fixture link go with them (selection and hover are cleared below).
+    const mutated = slotReplacement ? { ...withoutItems(mutatedRaw, slotReplacement.removedIds), items: slotReplacement.items } : mutatedRaw;
     // CV3-03 §8.5 (m9): until 05a run content changes only by deletion; any other mutation of it is refused.
     if (changesRunContent(scene, mutated)) {
       set({ placementNotice: runContentNotice(scene, mutated, get().runEditingEnabled()), placementNoticeSeq: get().placementNoticeSeq + 1 });
@@ -5162,6 +5264,22 @@ const state: EditorState = {
             skipWalkway: dragging || transient,
           }),
     });
+    if (slotReplacement) {
+      // Like removeItem: neither the selection nor the hover nor the guest mark may point at a replaced (deleted) guest.
+      const { selectedId, hoveredItemId, guestMarkId } = get();
+      if (selectedId && slotReplacement.removedIds.has(selectedId)) set(selectionPatch(null, next));
+      if (hoveredItemId && slotReplacement.removedIds.has(hoveredItemId)) set({ hoveredItemId: null });
+      if (guestMarkId && slotReplacement.removedIds.has(guestMarkId)) set({ guestMarkId: null });
+    }
+    if (slotReplacement?.notice)
+      set({
+        placementNotice: slotReplacement.notice.key,
+        placementNoticeParams: { key: slotReplacement.notice.key, values: { name: slotReplacement.notice.names.join(', ') } },
+        placementNoticeSeq: get().placementNoticeSeq + 1,
+      });
+    // 66-E E6a: a draped-bedding guest that came out folded without the user asking (add on top, drop, replace, bed replace) is announced.
+    // A replacement notice is not overwritten by "folded".
+    if (!transient && !explicitFold && !slotReplacement?.notice && newlyFolded(scene, next)) set({ placementNotice: 'editor.bedding.folded', placementNoticeSeq: get().placementNoticeSeq + 1 });
   },
 
   addItem: (product, position, options) => {
@@ -5650,7 +5768,13 @@ const state: EditorState = {
       layerOut,
     });
     if (!copy) return layerOut.refused ? refuse('LAYERS_FULL', CURTAIN_LAYERS_FULL) : refuse('NO_SPACE', 'editor.duplicateNoSpace');
-    get().commit((s) => (layerOut.railId ? slotCurtain(withDuplicate(s, item.id, copy), copyId, layerOut.railId, layerOut.layer ?? 0) : withDuplicate(s, item.id, copy)));
+    // A copy of a folded guest carries `fold: true` with a new id: that is the user's own state, not an automatic fold to announce.
+    explicitFold = true;
+    try {
+      get().commit((s) => (layerOut.railId ? slotCurtain(withDuplicate(s, item.id, copy), copyId, layerOut.railId, layerOut.layer ?? 0) : withDuplicate(s, item.id, copy)));
+    } finally {
+      explicitFold = false;
+    }
     set({ ...selectionPatch({ item: copyId }), capturedNotice: null, hoveredItemId: null });
     return { ok: true, value: copyId };
   },
@@ -6029,6 +6153,12 @@ const state: EditorState = {
       next = { ...next, position: { ...next.position, y: itemYForDrop(room, next, size, dropOf(room, start ?? item, size)) } };
     }
     if (item.anchor === 'SURFACE') {
+      // 66-E E3: a draped or folded duvet or bedspread shares its host's rotation; a turn is refused (the position is derived).
+      const ownDims = itemDims(item, dimsOf(products));
+      if (ownDims && isDerivedBeddingGuest(item, ownDims)) {
+        set({ placementNotice: 'editor.surface.drape-rotation' });
+        return;
+      }
       const supported = supportGuestDetailed(room, scene!.items, products, next);
       if (!supported.ok) {
         set({ placementNotice: supported.reason ?? 'editor.surface.rotationRefused' });
@@ -6834,7 +6964,7 @@ const state: EditorState = {
     set({
       scene: prev,
       capturedNotice: null,
-      ...(get().placementNotice?.startsWith('editor.family.') ? { placementNotice: null } : {}),
+      ...(clearedByHistory(get().placementNotice) ? { placementNotice: null } : {}),
       ...keptSelection(get(), room, prev),
       surfacePick: null,
       past: past.slice(0, -1),
@@ -6853,6 +6983,7 @@ const state: EditorState = {
     set({
       scene: next,
       capturedNotice: null,
+      ...(clearedByHistory(get().placementNotice) ? { placementNotice: null } : {}),
       ...keptSelection(get(), room, next),
       surfacePick: null,
       future: future.slice(1),

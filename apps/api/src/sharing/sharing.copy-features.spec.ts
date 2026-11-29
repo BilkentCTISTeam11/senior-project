@@ -54,6 +54,18 @@ describe('copy refusal for skirting presets (CV2-25a1)', () => {
   });
 });
 
+describe('copy refusal for folded bedding (66-E E1)', () => {
+  const draped = (flag: boolean) =>
+    new SharingService({} as never, { get: (key: string) => (key === 'BEDDING_DRAPE_ENABLED' ? flag : true) } as never, {} as never, {} as never, {} as never, {} as never, {} as never) as unknown as {
+      assertCopyFeatures(tx: Prisma.TransactionClient, scene: SceneDocument): Promise<void>;
+    };
+  it('flag off: a folded item is 422 FEATURE_DISABLED bedding-fold-v1; a scene without fold copies; flag on copies', async () => {
+    expect(await refusal(draped(false).assertCopyFeatures(tx, scene({ fold: true })))).toEqual([422, 'FEATURE_DISABLED', { feature: 'bedding-fold-v1' }]);
+    expect(await refusal(draped(false).assertCopyFeatures(tx, scene({})))).toBeNull();
+    expect(await refusal(draped(true).assertCopyFeatures(tx, scene({ fold: true })))).toBeNull();
+  });
+});
+
 describe('M9-4 P1c: a design copy demotes matcher items', () => {
   it('turns MATCH into MANUAL and the recipient\'s quota counts them (the owner\'s exemption does not travel)', async () => {
     const { countedPlacements } = await import('@keyif/scene-engine');

@@ -39,6 +39,7 @@ import {
   wallMountPoint,
   wallsOf,
   effectiveProduct,
+  foldedAssetOf,
   itemDims,
   isCustomFurnitureItem,
 } from '@keyif/scene-engine';
@@ -147,7 +148,8 @@ export const PlacedItemMesh = memo(function PlacedItemMesh(listed: Props) {
   // CV3-02 §9: the configured size is applied here, not in the scene loop, so the loop passes the store's own product
   // object and this memo holds; the copy changes only with the product or the config object.
   const config = listed.item.config;
-  const product = useMemo(() => effectiveProduct({ config }, listed.product), [config, listed.product]);
+  const { fold, assetVersion } = listed.item;
+  const product = useMemo(() => effectiveProduct({ config, fold, assetVersion }, listed.product), [config, fold, assetVersion, listed.product]);
   const props = { ...listed, product };
   const surfaceCandidate = useEditorStore(
     (s) => s.surfacePick?.hostIds.has(props.item.id) ?? false,
@@ -797,11 +799,15 @@ function modelGlass(root: Object3D, glassMeshes: readonly Object3D[]): ModelGlas
  * `ConfiguredItemMesh` builds its carcass, or falls back to the proxy box at its configured size.
  */
 export function modelUrlOf(
-  item: Pick<PlacedItem, 'config' | 'assetVersion'>,
+  item: Pick<PlacedItem, 'config' | 'assetVersion'> & Partial<Pick<PlacedItem, 'fold'>>,
   product: Pick<EditorProduct, 'currentValidatedAsset' | 'assetVersions' | 'asset'>,
   recessParticipant: boolean,
 ): string | null {
   if (item.config) return null;
+  // 66-E E2b: a folded item draws the strict-current folded model (the tier-mapped URL, `mobileGlbUrl` on the mobile tier);
+  // a pinned older version has none and falls through to its own flat GLB.
+  const fold = foldedAssetOf(item, product);
+  if (fold) return fold.glbUrl ?? null;
   if (recessParticipant) return product.currentValidatedAsset?.glbUrl ?? null;
   return product.assetVersions.find((a) => a.version === item.assetVersion)?.glbUrl ?? product.asset?.glbUrl ?? null;
 }
