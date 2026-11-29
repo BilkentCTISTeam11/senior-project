@@ -4,10 +4,12 @@ import { createRoot } from 'react-dom/client';
 import { RouterProvider } from 'react-router';
 import { bootstrapEmbed } from './embed/bootstrap';
 import './i18n';
+import { dropServerHeadOnNavigate } from './lib/seoHead';
 import { router } from './router';
 import './styles.css';
 
 bootstrapEmbed();
+dropServerHeadOnNavigate((listener) => router.subscribe(listener));
 
 const queryClient = new QueryClient({
   defaultOptions: {
