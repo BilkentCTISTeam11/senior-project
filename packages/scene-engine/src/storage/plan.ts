@@ -142,7 +142,12 @@ export interface StoragePlanRequest {
 /** Where a run of a chosen width stands on its wall, seen from inside the room facing that wall. */
 export type StorageAlign = 'left' | 'center' | 'right';
 /** A chosen width (metres, whole centimetres) and its alignment: the run covers this much of the free wall, not all of it. */
-export interface StorageSpan { width: number; align: StorageAlign }
+export interface StorageSpan {
+  width: number;
+  align: StorageAlign;
+  /** Bölüm count: build this many modules of equal width (see `storageFeasibleCounts`); absent = the fewest the template maximum allows (the default). */
+  count?: number;
+}
 export type StorageRole = 'main' | 'filler' | 'corner';
 export interface StoragePlannedMember {
   id: string;
@@ -196,7 +201,7 @@ function interiorWithBays(base: StorageInterior, n: number): StorageInterior {
 }
 
 /** Modules of one free part: equal widths on the template step (the smallest module count that leaves nothing, or a filler-sized remainder), then the filler. */
-function splitPart(len: number, range: Range, wmax: number, filler: Range | null): { widths: number[]; filler: number; gap: number } | null {
+function splitPart(len: number, range: Range, wmax: number, filler: Range | null, count?: number): { widths: number[]; filler: number; gap: number } | null {
   const hi = Math.min(range.max, wmax);
   const step = range.step && range.step > 0 ? range.step : 0.001;
   const fit = (rem: number) => {
@@ -205,7 +210,9 @@ function splitPart(len: number, range: Range, wmax: number, filler: Range | null
     return w >= filler.min - 1e-9 ? w : 0;
   };
   let best: { widths: number[]; filler: number; gap: number } | null = null;
-  for (let n = Math.max(1, Math.ceil(len / hi - 1e-9)); n <= Math.floor(len / range.min + 1e-9); n++) {
+  // CV3-09 bölüm count: a chosen count tries only that many modules (never fewer than the maximum width needs, never more than the minimum allows).
+  const nLo = Math.max(1, Math.ceil(len / hi - 1e-9)), nHi = Math.floor(len / range.min + 1e-9);
+  for (let n = count === undefined ? nLo : Math.max(nLo, count); n <= (count === undefined ? nHi : Math.min(nHi, count)); n++) {
     const w = Math.min(floorGrid(range, len / n), floorGrid(range, hi));
     if (w < range.min - 1e-9) continue;
     const widths = Array.from({ length: n }, () => w);
@@ -240,6 +247,24 @@ function widthBuildable(preset: StoragePreset, range: Range, width: number): boo
   const step = range.step && range.step > 0 ? range.step : 0.001;
   const split = splitPart(width, range, preset === 'SLIDING' ? 3.6 : Infinity, null);
   return !!split && split.widths.length > 0 && split.gap < step - 1e-9;
+}
+
+/**
+ * CV3-09 bölüm count: the numbers of bölüm (equal widths on the template step) a run of exactly `width` metres can be built from, ascending,
+ * each with the width of its widest bölüm. Empty for a TV unit (one module) and for a width that cannot be built. The first entry is not
+ * necessarily the default: the default is what `planStorage` builds without `span.count` (the fewest modules the maximum width allows).
+ */
+export function storageFeasibleCounts(catalog: TemplateCatalog, preset: StoragePreset, mainProductId: string, width: number): { count: number; width: number }[] {
+  const main = tplOf(catalog, mainProductId);
+  if (!main || preset === 'TV') return [];
+  const range = main.payload.params.width;
+  const step = range.step && range.step > 0 ? range.step : 0.001;
+  const out: { count: number; width: number }[] = [];
+  for (let n = 1; n <= Math.floor(width / range.min + 1e-9); n++) {
+    const split = splitPart(width, range, preset === 'SLIDING' ? 3.6 : Infinity, null, n);
+    if (split && split.widths.length === n && split.gap < step - 1e-9) out.push({ count: n, width: Math.max(...split.widths) });
+  }
+  return out;
 }
 
 /**
@@ -448,7 +473,7 @@ export function planStorage(
           }
           continue;
         }
-        const split = splitPart(len, mainRange, request.preset === 'SLIDING' ? 3.6 : Infinity, span ? null : fillerRange);
+        const split = splitPart(len, mainRange, request.preset === 'SLIDING' ? 3.6 : Infinity, span ? null : fillerRange, span?.count);
         if (!split) continue;
         const items: { role: StorageRole; tpl: Tpl; width: number }[] = split.widths.map((width) => ({ role: 'main' as const, tpl: main, width }));
         if (split.filler > 0 && fillerTpl) items.splice(gapSide === 'lo' ? 0 : items.length, 0, { role: 'filler', tpl: fillerTpl, width: split.filler });
